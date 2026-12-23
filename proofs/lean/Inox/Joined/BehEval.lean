@@ -226,36 +226,62 @@ theorem hv_clo {ps : List Param} {b : Expr} {tys : List TypeBinding} {vs : List 
     | _ => simp [BStep, scalarV] at this
 
 mutual
-theorem hv_has_closure : ∀ (v : Value) {w : Value}, HV O P v w → has_closure w = has_closure v
+theorem hv_contains_function : ∀ (v : Value) {w : Value}, HV O P v w → contains_function w = contains_function v
   | .TupleV xs, _, h => by
-    obtain ⟨ys, rfl, hl⟩ := hv_tuple h; simp only [has_closure]; exact hl_any_closure xs hl
+    obtain ⟨ys, rfl, hl⟩ := hv_tuple h; simp only [contains_function]; exact hl_any_closure xs hl
   | .ADTV _ _ xs, _, h => by
-    obtain ⟨ys, rfl, hl⟩ := hv_adt h; simp only [has_closure]; exact hl_any_closure xs hl
+    obtain ⟨ys, rfl, hl⟩ := hv_adt h; simp only [contains_function]; exact hl_any_closure xs hl
   | .ClosureV _ _ (.Env _ _), _, h => by
-    obtain ⟨_, _, _, _, _, _, rfl⟩ := hv_clo h; simp [has_closure]
-  | .SetV _ _, _, h => by obtain ⟨_, rfl, _⟩ := hv_set h; simp [has_closure]
-  | .BagV _ _, _, h => by obtain ⟨_, rfl, _⟩ := hv_bag h; simp [has_closure]
-  | .MapV _ _ _ _, _, h => by obtain ⟨_, _, rfl, _⟩ := hv_map h; simp [has_closure]
-  | .PropV _ (.Env _ _), _, h => by obtain ⟨_, rfl, _⟩ := hv_prop h; simp [has_closure]
+    obtain ⟨_, _, _, _, _, _, rfl⟩ := hv_clo h; simp [contains_function]
+  | .SetV _ xs, _, h => by
+    obtain ⟨_, rfl, hl⟩ := hv_set h; simp only [contains_function]; exact hl_any_closure xs hl
+  | .BagV _ xs, _, h => by
+    obtain ⟨_, rfl, hl⟩ := hv_bag h; simp only [contains_function]; exact hb_any_closure xs hl
+  | .MapV _ _ xs d, _, h => by
+    obtain ⟨_, _, rfl, hl, hd⟩ := hv_map h
+    simp only [contains_function, hm_any_closure xs hl, hv_contains_function d hd]
+  | .PropV _ (.Env _ _), _, h => by obtain ⟨_, rfl, _⟩ := hv_prop h; simp [contains_function]
   | .IntV _, _, h | .BoolV _, _, h | .UnitV, _, h | .CharV _, _, h | .RealV _ _, _, h
-  | .StringV _, _, h | .BVV _ _ _, _, h | .FPV _ _ _, _, h | .RoundingModeV _, _, h => by
+  | .StringV _, _, h | .BVV _ _ _, _, h | .FPV _ _ _, _, h | .RoundingModeV _, _, h
+  | .GenericV _ _, _, h => by
     rcases hv_scalar_or h with rfl | ⟨h1, _⟩
     · rfl
     · simp [scalar] at h1
 
 theorem hl_any_closure : ∀ (xs : List Value) {ys : List Value}, HL O P xs ys →
-    any_has_closure ys = any_has_closure xs
+    any_contains_function ys = any_contains_function xs
   | [], _, .nil => rfl
   | x :: xs, _, .cons h t => by
-    simp only [any_has_closure, hv_has_closure x h, hl_any_closure xs t]
+    simp only [any_contains_function, hv_contains_function x h, hl_any_closure xs t]
+
+theorem hb_any_closure : ∀ (xs : List BagEntry) {ys : List BagEntry}, HB O P xs ys →
+    any_contains_function_bag ys = any_contains_function_bag xs
+  | [], _, .nil => rfl
+  | .BagEntry x _ :: xs, _, .cons h t => by
+    simp only [any_contains_function_bag, hv_contains_function x h, hb_any_closure xs t]
+
+theorem hm_any_closure : ∀ (xs : List MapEntry) {ys : List MapEntry}, HM O P xs ys →
+    any_contains_function_map ys = any_contains_function_map xs
+  | [], _, .nil => rfl
+  | .MapEntry k v :: xs, _, .cons h hv t => by
+    simp only [any_contains_function_map, hv_contains_function k h, hv_contains_function v hv, hm_any_closure xs t]
 end
+
+theorem hl_without_functions : ∀ {xs ys : List Value}, HL O P xs ys →
+    HL O P (without_functions xs) (without_functions ys)
+  | _, _, .nil => .nil
+  | _, _, .cons (a := x) h t => by
+    simp only [without_functions, hv_contains_function x h]
+    split
+    · exact hl_without_functions t
+    · exact .cons h (hl_without_functions t)
 
 /-- The constructor of a value. -/
 def vkind : Value → Nat
   | .IntV _ => 0 | .BoolV _ => 1 | .UnitV => 2 | .CharV _ => 3 | .RealV _ _ => 4
   | .StringV _ => 5 | .BVV _ _ _ => 6 | .FPV _ _ _ => 7 | .RoundingModeV _ => 8
   | .TupleV _ => 9 | .ClosureV _ _ _ => 10 | .SetV _ _ => 11 | .BagV _ _ => 12
-  | .MapV _ _ _ _ => 13 | .ADTV _ _ _ => 14 | .PropV _ _ => 15
+  | .MapV _ _ _ _ => 13 | .ADTV _ _ _ => 14 | .PropV _ _ => 15 | .GenericV _ _ => 16
 
 /-- Related values have the same constructor. -/
 theorem hv_kind {v w : Value} (h : HV O P v w) : vkind w = vkind v := by

@@ -19,8 +19,7 @@ open Inox.Joined
 
 section
 variable {O : Oracle} {Ps P : Program} {N : Names}
-  {R : Nat → Value → Value → Prop} {E : Nat → Value → Value → Bool} {T0 : Nat → Ty}
-  {Ko : Value → Prop} {S : Sig}
+  {R : Nat → Value → Value → Prop} {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {S : Sig}
 
 theorem param_types_zip : ∀ {ids : List Id} {ts : List Ty}, ids.length = ts.length →
     param_types (zip_params ids ts) = ts ∧ param_ids (zip_params ids ts) = ids
@@ -144,12 +143,12 @@ type of functions, a function of the type in the input relates to it. -/
 theorem const_back (hO : O.Sound) (hT : O.Answered) {ts : List Ty} {u : Ty} {ks : List Kind}
     {k : Kind} (ht : erase (.FunctionType ts u) = .FunctionType ts u)
     (hty : S.cmpArgs ks = true → ArgTy S N (fun i T => T = T0 i) (.TupleType ts) (.tuple ks))
-    (hk : ∀ b w k', constVal b = some (w, k') → u = constTy b → Rel O P N R E T0 Ko S k w w)
+    (hk : ∀ b w k', constVal b = some (w, k') → u = constTy b → Rel O P N R E T0 S k w w)
     {ps : List Param} {b : Expr} {e : Env} (hb : inert_expr b = true)
     {L : List LambdaEntry}
     (h : admissible O P L (encTy N (.FunctionType ts u)) (.ClosureV ps b e) = true) :
     ∃ f, O.has_type Ps (.Env [] []) f (.FunctionType ts u) = true ∧
-      Rel O P N R E T0 Ko S (.fn ks k) f (.ClosureV ps b e) := by
+      Rel O P N R E T0 S (.fn ks k) f (.ClosureV ps b e) := by
   obtain ⟨tys, vars⟩ := e
   simp only [erase, Ty.FunctionType.injEq] at ht
   rw [encTy] at h

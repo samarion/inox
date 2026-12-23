@@ -18,17 +18,16 @@ open Inox.Semantics Inox.SetOps Inox.Bags Inox.Typing
 
 section
 variable {O : Oracle} {Ps P : Program} {N : Names}
-  {R : Nat → Value → Value → Prop} {E : Nat → Value → Value → Bool} {T0 : Nat → Ty}
-  {Ko : Value → Prop} {S : Sig} {inv bi eq b1 b2 : Id}
+  {R : Nat → Value → Value → Prop} {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {S : Sig} {inv bi eq b1 b2 : Id}
 
 /-- Functions that relate have values that relate, for the answers of the typing of functions,
 where the bodies of functions have no assumptions of propositions. -/
-theorem apply_alike (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
+theorem apply_alike (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
     (hF : Funs O Ps P N T0 S) (ht : S.totalFns = true) (hs : S.asms = false) {ks : List Kind}
-    {k : Kind} {f f' : Value} (hf : Rel O P N R E T0 Ko S (.fn ks k) f f') :
+    {k : Kind} {f f' : Value} (hf : Rel O P N R E T0 S (.fn ks k) f f') :
     FnTyping.ApplyAlike O Ps P
-      (fun vs vs' => Rel O P N R E T0 Ko S (.tuple ks) (.TupleV vs) (.TupleV vs'))
-      (Rel O P N R E T0 Ko S k) f f' := by
+      (fun vs vs' => Rel O P N R E T0 S (.tuple ks) (.TupleV vs) (.TupleV vs'))
+      (Rel O P N R E T0 S k) f f' := by
   refine ⟨fun vs vs' hR n r e qa _ => ?_, fun vs vs' hR qa _ n r' e => ?_⟩
   · obtain ⟨r', m, hr, e'⟩ := apply_fwd hB hSo hF ⟨ht, hs⟩ hf hR _ qa e
     exact ⟨m, r', e' m (Int.le_refl _), hr⟩
@@ -40,16 +39,16 @@ theorem apply_alike (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok
 /-- The value `v` relates to one that is equivalent to `v'`: the names of the variables of functions
 don't matter. -/
 def RelE (O : Oracle) (P : Program) (N : Names) (R : Nat → Value → Value → Prop)
-    (E : Nat → Value → Value → Bool) (T0 : Nat → Ty) (Ko : Value → Prop) (S : Sig) (k : Kind)
-    (v v' : Value) : Prop := ∃ w', Rel O P N R E T0 Ko S k v w' ∧ equiv_value w' v' = true
+    (E : Nat → Value → Value → Bool) (T0 : Nat → Ty) (S : Sig) (k : Kind)
+    (v v' : Value) : Prop := ∃ w', Rel O P N R E T0 S k v w' ∧ equiv_value w' v' = true
 
-theorem Rel.toE {k : Kind} {v v' : Value} (h : Rel O P N R E T0 Ko S k v v') :
-    RelE O P N R E T0 Ko S k v v' := ⟨v', h, Inox.Equivalent.eqv_refl _⟩
+theorem Rel.toE {k : Kind} {v v' : Value} (h : Rel O P N R E T0 S k v v') :
+    RelE O P N R E T0 S k v v' := ⟨v', h, Inox.Equivalent.eqv_refl _⟩
 
 /-- Tuples that relate up to equivalence have components that do. -/
 theorem relE_tuple {ks : List Kind} {vs vs' : List Value}
-    (h : RelE O P N R E T0 Ko S (.tuple ks) (.TupleV vs) (.TupleV vs')) :
-    ∃ ws', Rel O P N R E T0 Ko S (.tuple ks) (.TupleV vs) (.TupleV ws') ∧
+    (h : RelE O P N R E T0 S (.tuple ks) (.TupleV vs) (.TupleV vs')) :
+    ∃ ws', Rel O P N R E T0 S (.tuple ks) (.TupleV vs) (.TupleV ws') ∧
       equiv_values ws' vs' = true := by
   obtain ⟨w', hr, he⟩ := h
   obtain ⟨_, ws', _, rfl⟩ := rel_tuple_inv hr rfl
@@ -70,19 +69,19 @@ structure Keeps (O : Oracle) (P : Program) (plain : Ty → Prop) : Prop where
 /-- `RelE`, where the value of the encoded program type checks at what the encoder makes of the
 type `t`. -/
 def RelA (O : Oracle) (P : Program) (N : Names) (R : Nat → Value → Value → Prop)
-    (E : Nat → Value → Value → Bool) (T0 : Nat → Ty) (Ko : Value → Prop) (S : Sig) (t : Ty) (k : Kind)
-    (v v' : Value) : Prop := RelE O P N R E T0 Ko S k v v' ∧ admissible O P (O.lambdas P) (encTy N t) v' = true
+    (E : Nat → Value → Value → Bool) (T0 : Nat → Ty) (S : Sig) (t : Ty) (k : Kind)
+    (v v' : Value) : Prop := RelE O P N R E T0 S k v v' ∧ admissible O P (O.lambdas P) (encTy N t) v' = true
 
 /-- `apply_alike` for functions and arguments that relate up to equivalence. -/
 theorem apply_alike_ev (hR : O.Respects)
-    (ha : ∀ ks k f f', Rel O P N R E T0 Ko S (.fn ks k) f f' →
+    (ha : ∀ ks k f f', Rel O P N R E T0 S (.fn ks k) f f' →
       FnTyping.ApplyAlike O Ps P
-        (fun vs vs' => Rel O P N R E T0 Ko S (.tuple ks) (.TupleV vs) (.TupleV vs'))
-        (Rel O P N R E T0 Ko S k) f f') {ks : List Kind} {k : Kind} {f f' : Value}
-    (hf : RelE O P N R E T0 Ko S (.fn ks k) f f') :
+        (fun vs vs' => Rel O P N R E T0 S (.tuple ks) (.TupleV vs) (.TupleV vs'))
+        (Rel O P N R E T0 S k) f f') {ks : List Kind} {k : Kind} {f f' : Value}
+    (hf : RelE O P N R E T0 S (.fn ks k) f f') :
     FnTyping.ApplyAlike O Ps P
-      (fun vs vs' => RelE O P N R E T0 Ko S (.tuple ks) (.TupleV vs) (.TupleV vs'))
-      (RelE O P N R E T0 Ko S k) f f' := by
+      (fun vs vs' => RelE O P N R E T0 S (.tuple ks) (.TupleV vs) (.TupleV vs'))
+      (RelE O P N R E T0 S k) f f' := by
   obtain ⟨g', hg, hE⟩ := hf
   have h := ha _ _ _ _ hg
   refine ⟨fun vs vs' hv n r e qa hqa => ?_, fun vs vs' hv qa hqa n r' e => ?_⟩
@@ -98,14 +97,14 @@ theorem apply_alike_ev (hR : O.Respects)
 
 /-- `apply_alike_ev` for functions and arguments that type check. -/
 theorem apply_alike_ad {plain : Ty → Prop} (hR : O.Respects) (hK : Keeps O P plain)
-    (ha : ∀ ks k f f', Rel O P N R E T0 Ko S (.fn ks k) f f' →
+    (ha : ∀ ks k f f', Rel O P N R E T0 S (.fn ks k) f f' →
       FnTyping.ApplyAlike O Ps P
-        (fun vs vs' => Rel O P N R E T0 Ko S (.tuple ks) (.TupleV vs) (.TupleV vs'))
-        (Rel O P N R E T0 Ko S k) f f') {ts : List Ty} {u : Ty} {ks : List Kind} {k : Kind}
-    {f f' : Value} (hf : RelA O P N R E T0 Ko S (.FunctionType ts u) (.fn ks k) f f') :
+        (fun vs vs' => Rel O P N R E T0 S (.tuple ks) (.TupleV vs) (.TupleV vs'))
+        (Rel O P N R E T0 S k) f f') {ts : List Ty} {u : Ty} {ks : List Kind} {k : Kind}
+    {f f' : Value} (hf : RelA O P N R E T0 S (.FunctionType ts u) (.fn ks k) f f') :
     FnTyping.ApplyAlike O Ps P
-      (fun vs vs' => RelA O P N R E T0 Ko S (.TupleType ts) (.tuple ks) (.TupleV vs) (.TupleV vs'))
-      (RelA O P N R E T0 Ko S u k) f f' := by
+      (fun vs vs' => RelA O P N R E T0 S (.TupleType ts) (.tuple ks) (.TupleV vs) (.TupleV vs'))
+      (RelA O P N R E T0 S u k) f f' := by
   have h := apply_alike_ev hR ha hf.1
   have hc := hf.2
   rw [encTy] at hc
@@ -147,27 +146,27 @@ inductive FnsTy (S : Sig) (N : Names) (Te : Nat → Ty → Prop) (ok : Ty → Pr
 correspond, in any environments without type bindings, up to equivalence, where those of the encoded
 program type check. -/
 def EncAlike (O : Oracle) (Ps P : Program) (N : Names) (R : Nat → Value → Value → Prop)
-    (E : Nat → Value → Value → Bool) (T0 : Nat → Ty) (Ko : Value → Prop) (S : Sig) (t : Ty)
+    (E : Nat → Value → Value → Bool) (T0 : Nat → Ty) (S : Sig) (t : Ty)
     (k : Kind) : Prop :=
-  ∀ vars vars', FnTyping.Alike O Ps P (RelA O P N R E T0 Ko S t k) (.Env [] vars) (.Env [] vars') t
+  ∀ vars vars', FnTyping.Alike O Ps P (RelA O P N R E T0 S t k) (.Env [] vars) (.Env [] vars') t
     (encTy N t)
 
 /-- What the correspondence takes of a type of functions of the input: of the functions that type
 check, the encoded program admits those that relate to one of the type, up to equivalence, and no
 others, and each function of the type has one that it relates to. -/
 structure Admits (O : Oracle) (Ps P : Program) (N : Names) (R : Nat → Value → Value → Prop)
-    (E : Nat → Value → Value → Bool) (T0 : Nat → Ty) (Ko : Value → Prop) (S : Sig) (t : Ty)
+    (E : Nat → Value → Value → Bool) (T0 : Nat → Ty) (S : Sig) (t : Ty)
     (k : Kind) : Prop where
   iff : ∀ f', admissible O P (O.lambdas P) (encTy N t) f' = true → (admitted O P (encTy N t) f' = true ↔
-    ∃ f, O.has_type Ps (.Env [] []) f t = true ∧ RelE O P N R E T0 Ko S k f f')
+    ∃ f, O.has_type Ps (.Env [] []) f t = true ∧ RelE O P N R E T0 S k f f')
   fwd : ∀ f, O.has_type Ps (.Env [] []) f t = true → ∃ w f', equiv_value f w = true ∧
-    Rel O P N R E T0 Ko S k w f' ∧ admissible O P (O.lambdas P) (encTy N t) f' = true
+    Rel O P N R E T0 S k w f' ∧ admissible O P (O.lambdas P) (encTy N t) f' = true
 
 /-- The encodings of the functions of the type `t` of the input have equal results at equal arguments. -/
 def CongrFwd (O : Oracle) (Ps P : Program) (N : Names) (R : Nat → Value → Value → Prop)
-    (E : Nat → Value → Value → Bool) (T0 : Nat → Ty) (Ko : Value → Prop) (S : Sig) (t : Ty)
+    (E : Nat → Value → Value → Bool) (T0 : Nat → Ty) (S : Sig) (t : Ty)
     (k : Kind) : Prop :=
-  ∀ f f', RelA O P N R E T0 Ko S t k f f' → O.has_type Ps (.Env [] []) f t = true →
+  ∀ f f', RelA O P N R E T0 S t k f f' → O.has_type Ps (.Env [] []) f t = true →
     O.DetC QEquiv.SQ (.congruent P f') true
 
 /-- Typing at a type without refinements doesn't depend on the variables. -/
@@ -198,19 +197,19 @@ theorem paramsAre_ev (hO : O.Sound) {f g : Value} (h : equiv_value f g = true) {
 
 /-- The functions of a type of the input and those of the type that the encoder makes of it
 correspond, where their arguments and results do. -/
-theorem fn_enc_alike (hB : BaseCore O Ps P N R E T0 Ko S inv bi eq b1 b2) (hR : O.Respects)
+theorem fn_enc_alike (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2) (hR : O.Respects)
     {plain : Ty → Prop} (hK : Keeps O P plain)
     (hs : FnTyping.SameFns Ps P)
-    (ha : ∀ ks k f f', Rel O P N R E T0 Ko S (.fn ks k) f f' →
+    (ha : ∀ ks k f f', Rel O P N R E T0 S (.fn ks k) f f' →
       FnTyping.ApplyAlike O Ps P
-        (fun vs vs' => Rel O P N R E T0 Ko S (.tuple ks) (.TupleV vs) (.TupleV vs'))
-        (Rel O P N R E T0 Ko S k) f f')
+        (fun vs vs' => Rel O P N R E T0 S (.tuple ks) (.TupleV vs) (.TupleV vs'))
+        (Rel O P N R E T0 S k) f f')
     {ts : List Ty} {u : Ty} {ks : List Kind} {k : Kind} (hets : erase_all ts = ts)
-    (heu : erase u = u) (hts : EncAlike O Ps P N R E T0 Ko S (.TupleType ts) (.tuple ks))
-    (hu : EncAlike O Ps P N R E T0 Ko S u k)
-    (hcg : CongrFwd O Ps P N R E T0 Ko S (.FunctionType ts u) (.fn ks k))
-    (hadm : Admits O Ps P N R E T0 Ko S (.FunctionType ts u) (.fn ks k)) :
-    EncAlike O Ps P N R E T0 Ko S (.FunctionType ts u) (.fn ks k) := by
+    (heu : erase u = u) (hts : EncAlike O Ps P N R E T0 S (.TupleType ts) (.tuple ks))
+    (hu : EncAlike O Ps P N R E T0 S u k)
+    (hcg : CongrFwd O Ps P N R E T0 S (.FunctionType ts u) (.fn ks k))
+    (hadm : Admits O Ps P N R E T0 S (.FunctionType ts u) (.fn ks k)) :
+    EncAlike O Ps P N R E T0 S (.FunctionType ts u) (.fn ks k) := by
   have hO := hB.sound
   have hT := hB.typing
   have hef : erase (.FunctionType ts u) = .FunctionType ts u := by simp only [erase, hets, heu]
@@ -226,7 +225,7 @@ theorem fn_enc_alike (hB : BaseCore O Ps P N R E T0 Ko S inv bi eq b1 b2) (hR : 
     intro Q env vs ts h
     rw [(hT.so hO).has_type _ _ _ _ h]
   have args : FnTyping.BackAlike O Ps P
-      (fun vs vs' => RelA O P N R E T0 Ko S (.TupleType ts) (.tuple ks) (.TupleV vs) (.TupleV vs'))
+      (fun vs vs' => RelA O P N R E T0 S (.TupleType ts) (.tuple ks) (.TupleV vs) (.TupleV vs'))
       (.Env [] vars) (.Env [] vars') ts (encTys N ts) := by
     have h := hts vars vars'
     rw [encTy] at h
@@ -236,15 +235,15 @@ theorem fn_enc_alike (hB : BaseCore O Ps P N R E T0 Ko S inv bi eq b1 b2) (hR : 
     obtain ⟨vs, _, rfl, e⟩ := rel_tuple_inv hr.1.choose_spec.1 rfl
     rw [tupA _ _ _ _ (hT.wf (q := .has_type ..) hv)] at hv
     exact ⟨vs, hv, hr⟩
-  have res : FnTyping.PairAlike O Ps P (RelA O P N R E T0 Ko S u k) (.Env [] vars) (.Env [] vars') u
+  have res : FnTyping.PairAlike O Ps P (RelA O P N R E T0 S u k) (.Env [] vars) (.Env [] vars') u
       (encTy N u) := ⟨(hu vars vars').wf, (hu vars vars').pair⟩
   have e1 : erase_all (O.resolve_all [] ts) = ts := by
     rw [Inox.Bridge.resolve_all_empty hO, hets]
   have e2 : erase_all (O.resolve_all [] (encTys N ts)) = encTys N ts := by
     rw [Inox.Bridge.resolve_all_empty hO, erase_all_enc, hets]
   have hF : FnTyping.FnTys O Ps P
-      (fun vs vs' => RelA O P N R E T0 Ko S (.TupleType ts) (.tuple ks) (.TupleV vs) (.TupleV vs'))
-      (RelA O P N R E T0 Ko S u k) (.Env [] vars) (.Env [] vars') ts (encTys N ts) u (encTy N u) := by
+      (fun vs vs' => RelA O P N R E T0 S (.TupleType ts) (.tuple ks) (.TupleV vs) (.TupleV vs'))
+      (RelA O P N R E T0 S u k) (.Env [] vars) (.Env [] vars') ts (encTys N ts) u (encTy N u) := by
     refine ⟨?_, ?_, args, res⟩
     · simp only [env_types, env_vars, e1, e2]
       exact args
@@ -277,7 +276,7 @@ theorem fn_enc_alike (hB : BaseCore O Ps P N R E T0 Ko S inv bi eq b1 b2) (hR : 
       exact (hadm.iff f' hc).2 ⟨f, by rwa [has_type_vars hO hT hef Ps vars []] at h1, h2⟩
 
 /-- What an environment makes of a type of `ArgTy` without refinements has none. -/
-theorem argTy_resolve (hB : BaseCore O Ps P N R E T0 Ko S inv bi eq b1 b2) {Te : Nat → Ty → Prop}
+theorem argTy_resolve (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2) {Te : Nat → Ty → Prop}
     {tys tys' : List TypeBinding} (hT : TysAt O N Te T0 tys tys') {t : Ty} {k : Kind}
     (h : ArgTy S N Te t k) (ht : erase t = t) : erase (O.resolve tys t) = O.resolve tys t := by
   have hO := hB.sound
@@ -303,7 +302,7 @@ theorem argTy_resolve (hB : BaseCore O Ps P N R E T0 Ko S inv bi eq b1 b2) {Te :
     simp only [erase_all, ih ht.1, h2]
 
 /-- What an environment makes of a type of `FnsTy` without refinements has none. -/
-theorem fnTy_erase (hB : BaseCore O Ps P N R E T0 Ko S inv bi eq b1 b2) {Te : Nat → Ty → Prop}
+theorem fnTy_erase (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2) {Te : Nat → Ty → Prop}
     {tys tys' : List TypeBinding} (hT : TysAt O N Te T0 tys tys') {ok : Ty → Prop}
     {G : Ty → Kind → Prop} {t : Ty} {k : Kind} (h : FnsTy S N Te ok G t k) (ht : erase t = t) :
     erase (O.resolve tys t) = O.resolve tys t := by
@@ -396,19 +395,19 @@ theorem admissible_cons {L : List LambdaEntry} {v : Value} {vs : List Value} {t 
         value_checks, hi, hg.2]⟩⟩
 
 /-- Tuples correspond where their components do. -/
-theorem tuple_enc_alike (hB : BaseCore O Ps P N R E T0 Ko S inv bi eq b1 b2)
+theorem tuple_enc_alike (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2)
     {plain : Ty → Prop} (hK : Keeps O P plain) {t : Ty} {ts : List Ty} {k : Kind} {ks : List Kind}
     (he : erase (.TupleType (t :: ts)) = .TupleType (t :: ts))
-    (hp : plain (encTy N (.TupleType (t :: ts)))) (h : EncAlike O Ps P N R E T0 Ko S t k)
-    (hr : EncAlike O Ps P N R E T0 Ko S (.TupleType ts) (.tuple ks)) :
-    EncAlike O Ps P N R E T0 Ko S (.TupleType (t :: ts)) (.tuple (k :: ks)) := by
+    (hp : plain (encTy N (.TupleType (t :: ts)))) (h : EncAlike O Ps P N R E T0 S t k)
+    (hr : EncAlike O Ps P N R E T0 S (.TupleType ts) (.tuple ks)) :
+    EncAlike O Ps P N R E T0 S (.TupleType (t :: ts)) (.tuple (k :: ks)) := by
   have hO := hB.sound
   have hT := hB.typing
   intro vars vars'
   have h := h vars vars'
   have hr := hr vars vars'
-  have pair : ∀ v v' vs vs', RelA O P N R E T0 Ko S t k v v' →
-      RelA O P N R E T0 Ko S (.TupleType ts) (.tuple ks) (.TupleV vs) (.TupleV vs') →
+  have pair : ∀ v v' vs vs', RelA O P N R E T0 S t k v v' →
+      RelA O P N R E T0 S (.TupleType ts) (.tuple ks) (.TupleV vs) (.TupleV vs') →
       O.has_type Ps (.Env [] vars) v t = true →
       O.has_type Ps (.Env [] vars) (.TupleV vs) (.TupleType ts) = true →
       O.has_type P (.Env [] vars') (.TupleV (v' :: vs')) (encTy N (.TupleType (t :: ts))) = true := by
@@ -474,13 +473,13 @@ theorem tuple_enc_alike (hB : BaseCore O Ps P N R E T0 Ko S inv bi eq b1 b2)
         (show equiv_values (v2 :: vs2) (v' :: vs') = true by simp [e1, e2])⟩, hc⟩
 
 /-- A quantifier may range over the values of such a type (`OneWay`). -/
-theorem fnTy_fwd (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2)
+theorem fnTy_fwd (hB : Base O Ps P N R E T0 S inv bi eq b1 b2)
     (hFs : Inox.FEquivalent.FRespects noGraph O Ps)
     (hF : Inox.FEquivalent.FRespects noGraph O P) {Te : Nat → Ty → Prop}
     {tys tys' : List TypeBinding} (hT : TysAt O N Te T0 tys tys') {t : Ty} {k : Kind}
     (h : erase (O.resolve tys t) = O.resolve tys t ∧
-      EncAlike O Ps P N R E T0 Ko S (O.resolve tys t) k) :
-    TypedFwd O Ps P N R E T0 Ko S tys tys' t (encTy N t) k := by
+      EncAlike O Ps P N R E T0 S (O.resolve tys t) k) :
+    TypedFwd O Ps P N R E T0 S tys tys' t (encTy N t) k := by
   have hO := hB.sound
   have hTP := hB.typing
   obtain ⟨e, h⟩ := h

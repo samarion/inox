@@ -1,0 +1,175 @@
+/- Copyright 2009-2026 EPFL, Lausanne -/
+import Inox.Joined.Names
+import Inox.Joined.LamSteps
+
+/-!
+# The lambdas that the steps of a certificate define as calls
+
+A lambda that the body of a function or of another lambda creates is the call of a function of what
+it captures (`Inox.liftLambdas`), at the arguments of an instance of the body: a step defines the
+constant of the query that names the lambda as that call (`Inox.liftDefined`). `liftLams` are these
+lambdas, with the equations of their applications.
+
+A lambda whose body returns a lambda, or passes one, has the call of the function of the inner one
+in its equation: `nestedLams` matches these functions with the lambdas of the bodies of the lambdas
+of the input. They are only candidates, which the check of the link checks.
+-/
+
+namespace Inox.Joined
+
+open Eo SmtEval Smtm Logos
+open Inox Inox.Bridge Inox.Lowered Inox.Semantics
+
+/-- The variables of the input that the lambda that `c` names captures, with those of the query. -/
+def lamCaps (L : Link) (c : Id) : List (Id × Id) := (L.la.lookup c).getD []
+
+/-- A variable that a lambda of the body of a function captures: `src` is the variable of the
+input, `id` that of the lowered body, `ty` its type in the query and `tm` its value in the
+instance. -/
+structure LiftCap where
+  src : Id
+  id : Id
+  ty : Ty
+  tm : SmtTerm
+
+/-- A lambda that an instance of the body of a function creates: the call of the function `sig` at
+the terms of `caps`, whose applications `eq` states of the variables of `caps`. The steps of the
+certificate define the constants of these terms by `defs`. -/
+structure LiftLam where
+  sig : Sig
+  caps : List LiftCap
+  eq : Equation
+  defs : List (SmtTerm × SmtTerm) := []
+
+/-- The captured variables, those of the input with those of the lowered body. -/
+def LiftLam.vars (l : LiftLam) : List (Id × Id) := l.caps.map fun p => (p.src, p.id)
+
+/-- The constant of the `i`-th variable that a lambda of the body of a function captures, of the
+sort `T`: the declared constants of a certificate have smaller numbers. -/
+def capConst (i : Nat) (T : Term) : Term := .UConst (1000000000 + i) T
+
+/-- The definitions of `ds` that the term `u` and its arguments use, to the depth `n`. -/
+def defsIn (ds : List (SmtTerm × SmtTerm)) : Nat → SmtTerm → List (SmtTerm × SmtTerm)
+  | 0, _ => []
+  | n + 1, u => match ds.find? fun d => decide (d.1 = u) with
+    | some d => d :: defsIn ds n d.2
+    | none => (smtArgs u).flatMap (defsIn ds n)
+
+/-- The constants of what the lambda `c` captures and the equation of its applications that reads
+them, from the function that lifts it (`TermSteps.lifts`). -/
+def liftedEq (r : TermSteps) (c : Term) : Option (List Term × Equation) := do
+  let d ← r.lifts.find? fun d => match d.term with
+    | .Apply (.Apply (.UOp .eq) _) v => v == c
+    | _ => false
+  let e ← r.lifts.find? fun e => e.args.head? == some c
+  some (d.args, e)
+
+/-- The lambdas of the certificate that a step defines as the call of a function of the signatures
+`S`, with the constants `capConst` in the place of what they capture: in the body of the lambda that
+the function lifts, and otherwise in the place of the terms of the captures in the equation of the
+lambda, which may have them also where the body doesn't read the captures. -/
+def liftLams (r : TermSteps) (S : List Sig) (L : Link) : List LiftLam :=
+  let ds := r.fresh.filterMap fun
+    | .define k rhs => some (__eo_to_smt k, __eo_to_smt rhs)
+    | _ => none
+  r.lambdas.flatMap fun e => Option.getD (dflt := []) do
+    let c ← e.args.head?
+    let rhs ← r.fresh.findSome? fun
+      | .define k rhs => if k == c then some rhs else none
+      | _ => none
+    let us ← callArgs rhs
+    let f ← headOf (__eo_to_smt rhs)
+    let s ← S.find? fun s => nm s.name == f
+    let ks := us.zipIdx.map fun (u, i) => capConst i (__eo_typeof u)
+    let ids ← ks.mapM fun k => (asConst (__eo_to_smt k)).map (idOf ·.1)
+    let lift (e : Equation) (ts : List Term) : LiftLam := {
+      sig := s
+      caps := ((lamCaps L s.name).zip (ids.zip (s.params.zip us))).map
+        fun (p, x, q, u) => ⟨p.1, x, q.2, __eo_to_smt u⟩
+      eq := { e with
+        term := replaceAll (ts.zip ks) e.term
+        source := e.source.map (replaceAll (ts.zip ks))
+        locals := ids }
+      defs := (us.flatMap fun u => defsIn ds 1000 (__eo_to_smt u)).dedup }
+    let l := lift e us
+    some (match liftedEq r c with
+      | some (xs, b) =>
+        let l' := lift b xs
+        if l'.eq.term == l.eq.term then [l] else [l', l]
+      | none => [l])
+
+/-- A function that lifts a lambda of the input, with the lets around the lambda, its parameters and
+its body, and the variables that it captures, with their types. -/
+abbrev Lifted := Id × List (Id × Expr) × List Param × Expr × List (Id × Ty)
+
+/-- The matches `ms` of lambdas with calls of the functions that lift them, but those of functions
+that `known` has, with the types of the captured variables that `vars` gives. -/
+def liftedOf (known : List Lifted) (vars : List (Id × Id × Ty))
+    (ms : List (Id × List (Id × Expr) × List Param × Expr × List Id)) : List Lifted :=
+  ms.foldl (init := []) fun acc (c, ds, ps, b, ys) =>
+    if (known ++ acc).any (·.1 == c) then acc
+    else match ys.mapM fun y => vars.lookup y with
+      | some xs => acc ++ [(c, ds, ps, b, xs)]
+      | none => acc
+
+/-- The bodies `bs`, and those with the operations that the body `q` of the query applies as lambdas
+as such applications (`asAppliedIn`): those whose equation in the certificate is that of a function
+that `q` calls (`TermSteps.lifts`). `tys` are the types of the variables of the input. -/
+def withLifts (r : TermSteps) (tys : List (Id × Ty)) (q : Expr) (bs : List Expr) : List Expr :=
+  let ms := if r.lifts.isEmpty then [] else (calleesIn 1000 q).eraseDups.filterMap fun c => do
+    let v ← r.lifts.findSome? fun d => match d.term with
+      | .Apply (.Apply (.UOp .eq) u) v => if headOf (__eo_to_smt u) == some (nm c) then some v else none
+      | _ => none
+    let e ← r.lifts.find? fun e => e.args.head? == some v
+    some (asAppliedIn (fun T a => match a with
+      | .Variable x => (tys.lookup x).getD T
+      | _ => T) (sigOf e).params.tail (Inox.Bridge.bodyOf e))
+  if ms.isEmpty then bs else bs ++ bs.map (applyOps ms 100)
+
+/-- The equations of the applications of the lambdas of the certificate, whose bodies read the
+variables of the query as variables, and not as calls of functions of no parameters
+(`globalsOf`). -/
+def lamEqs (r : TermSteps) : List Equation :=
+  r.lambdas.map fun e => { e with locals :=
+    (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst }
+
+/-- The functions that lift the lambdas of the bodies of the lambdas `lams` of the constraints,
+which constants of the query name: the calls of the equations of these constants. They capture the
+variables of the input, which `L` matches with those of the query, and the parameters of the
+lambdas. -/
+def queryLifted (R : InputRead) (r : TermSteps) (L : Link) (lams : List (Id × List Param × Expr)) :
+    List Lifted :=
+  let eqs := lamEqs r
+  let given := R.vars.filterMap fun (x, T) => (L.ρ.lookup x).map fun y => (y, x, T)
+  lams.foldl (init := []) fun acc (y, ps, b) =>
+    match eqs.find? fun e => (sigOf e).params.head?.any (·.1 == y) with
+    | some e =>
+      let vars := ((sigOf e).params.tail.map Prod.fst).zip
+        ((param_ids ps).zip (erase_all (param_types ps))) ++ given
+      let q := Inox.Bridge.bodyOf e
+      acc ++ liftedOf acc vars ((withLifts r (vars.map Prod.snd) q
+        (b :: simpBodies R (lamBodyStep R false) [] ps b)).flatMap fun b => (pairs 1000 b q).lfs)
+    | none => acc
+
+/-- The functions of `ls`, followed by those that lift the lambdas of the bodies of their lambdas,
+`n` deep: the calls of the equations of the lambdas that the certificate defines (`liftLams`), whose
+bodies are those of the input or what the steps of the simplification make of these (`simpBodies`). -/
+def nestedLams (R : InputRead) (r : TermSteps) (S : List Sig) (L : Link) : Nat → List Lifted → List Lifted
+  | 0, ls => ls
+  | n + 1, ls =>
+    let more := (liftLams r S { L with la := ls.map fun (c, _, _, _, xs) =>
+        (c, xs.map fun (x, _) => (x, x)) }).foldl (init := []) fun acc l =>
+      match ls.lookup l.sig.name with
+      | some (ds, ps, b, xs) =>
+        let vars := (l.caps.filterMap fun p => (xs.lookup p.src).map fun T => (p.id, p.src, T)) ++
+          ((sigOf l.eq).params.tail.map Prod.fst).zip
+            ((param_ids ps).zip (erase_all (param_types ps)))
+        let b0 := letsE ds b
+        let q := Inox.Bridge.bodyOf l.eq
+        acc ++ liftedOf (ls ++ acc) vars ((withLifts r (vars.map Prod.snd) q
+          (b0 :: simpBodies R (lamBodyStep R false) (ds.map Prod.fst) ps b0)).flatMap fun b0 =>
+            (pairs 1000 b0 q).lfs)
+      | none => acc
+    if more.isEmpty then ls else nestedLams R r S L n (ls ++ more)
+
+end Inox.Joined

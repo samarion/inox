@@ -100,7 +100,7 @@ theorem noBag_key {N : Names} {t : Ty} (ht : keyTy t = true) : noBag N t = true 
 
 /-- The merge of maps relates to itself. -/
 theorem rel_mergeFn {O : Oracle} {P : Program} {N : Names} {R : Nat → Value → Value → Prop}
-    {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {Ko : Value → Prop} {S : Sig}
+    {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {S : Sig}
     {Te : Nat → Ty → Prop} (hT : TysAt O N Te T0 [] []) {K V : Ty} (hK : keyTy K = true)
     (hV : keyTy V = true) {m a b : Id} (hma : m ≠ a) (hmb : m ≠ b) (hab : a ≠ b) (hfl : S.flatFns = false)
     {kk kv : Kind}
@@ -108,7 +108,7 @@ theorem rel_mergeFn {O : Oracle} {P : Program} {N : Names} {R : Nat → Value �
       ArgTy S N (fun i T => T = T0 i)
         (erase (O.resolve [] (.TupleType (param_types (mergeParams K V m a b)))))
         (.tuple [.set kk, .map kk kv, .map kk kv])) :
-    Rel O P N R E T0 Ko S (.fn [.set kk, .map kk kv, .map kk kv] (.map kk kv))
+    Rel O P N R E T0 S (.fn [.set kk, .map kk kv, .map kk kv] (.map kk kv))
       (.ClosureV (mergeParams K V m a b) (mergeBody m a b) (.Env [] []))
       (.ClosureV (mergeParams K V m a b) (mergeBody m a b) (.Env [] [])) := by
   have h1 : (a == m) = false := by simpa using hma.symm

@@ -16,20 +16,20 @@ namespace Inox.AsmConverse
 open Inox.Semantics Inox.Encoded Inox.QEquiv Inox.Classes Inox.Bags
 
 variable {O : Oracle} {Ps P : Program} {N : Names} {R : Nat → Value → Value → Prop}
-  {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {Ko : Value → Prop} {S : Sig}
+  {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {S : Sig}
   {inv bi eq b1 b2 : Id}
-  (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok) (hF : Funs O Ps P N T0 S)
-  (hasms : S.asms = true) (hR : O.Respects) (hH : Hyps O Ps P N R E T0 Ko S)
+  (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok) (hF : Funs O Ps P N T0 S)
+  (hasms : S.asms = true) (hR : O.Respects) (hH : Hyps O Ps P N R E T0 S)
 include hB hSo hF hasms hR hH
 
 /-- **Determination is the same in the encoded program**: a question of the input determined `β`
 has encodings determined `β`. -/
-theorem detEncoded (hFt : ftOf P = ftOf Ps) : DetEnc O Ps P N R E T0 Ko S :=
-  detEnc hB hSo hF hasms hR hH hFt fun _ => ⟨endsFwd hB hSo hF hasms, endsBack hB hSo hF hasms⟩
+theorem detEncoded (hFt : ftOf P = ftOf Ps) : DetEnc O Ps P N R E T0 S :=
+  detEnc hB hSo hF hasms hR hH hFt fun _ => ⟨endsFwd hB hSo hF, endsBack hB hSo hF hasms⟩
 
 /-- **Determination goes back from the encoded program**: an encoding of a question of the input
 determined `β` has the question determined `β`. -/
-theorem detBacked (hHB : HypsB O Ps N T0 S) (hFt : ftOf P = ftOf Ps) : DetBack O Ps P N R E T0 Ko S :=
-  detBack hB hSo hF hasms hR hH hHB hFt fun _ => ⟨endsFwd hB hSo hF hasms, endsBack hB hSo hF hasms⟩
+theorem detBacked (hHB : HypsB O Ps N T0 S) (hFt : ftOf P = ftOf Ps) : DetBack O Ps P N R E T0 S :=
+  detBack hB hSo hF hasms hR hH hHB hFt fun _ => ⟨endsFwd hB hSo hF, endsBack hB hSo hF hasms⟩
 
 end Inox.AsmConverse

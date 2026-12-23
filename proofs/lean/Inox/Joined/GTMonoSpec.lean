@@ -233,25 +233,26 @@ theorem value_checks_mono (hA : InstAgree (instL gt) (instL gt')) :
       | SetType u =>
         cases v with
         | SetV t' xs =>
-          simp only [value_checks] at h ⊢
-          exact all_check_mono_of (fun a ha h => IHv a
-            (by have := List.sizeOf_lt_of_mem ha; simp; omega) u h) h
+          simp only [value_checks, Bool.and_eq_true] at h ⊢
+          exact ⟨h.1, all_check_mono_of (fun a ha h => IHv a
+            (by have := List.sizeOf_lt_of_mem ha; simp; omega) u h) h.2⟩
         | _ => simp [value_checks] at h
       | BagType u =>
         cases v with
         | BagV t' xs =>
-          simp only [value_checks] at h ⊢
-          exact bag_check_mono_of (fun a k ha h => IHv a
-            (by have := List.sizeOf_lt_of_mem ha; simp at this ⊢; omega) u h) h
+          simp only [value_checks, Bool.and_eq_true] at h ⊢
+          exact ⟨h.1, bag_check_mono_of (fun a k ha h => IHv a
+            (by have := List.sizeOf_lt_of_mem ha; simp at this ⊢; omega) u h) h.2⟩
         | _ => simp [value_checks] at h
       | MapType k w =>
         cases v with
         | MapV k' t' xs d =>
           simp only [value_checks, Bool.and_eq_true] at h ⊢
+          refine ⟨h.1, ?_⟩
           exact ⟨map_check_mono_of (fun a c ha t => ⟨fun h => IHv a
             (by have := List.sizeOf_lt_of_mem ha; simp at this ⊢; omega) t h, fun h => IHv c
-            (by have := List.sizeOf_lt_of_mem ha; simp at this ⊢; omega) t h⟩) h.1,
-            IHv d (by simp) w h.2⟩
+            (by have := List.sizeOf_lt_of_mem ha; simp at this ⊢; omega) t h⟩) h.2.1,
+            IHv d (by simp) w h.2.2⟩
         | _ => simp [value_checks] at h
       | RefinementType y u p =>
         simp only [value_checks] at h ⊢

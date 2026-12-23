@@ -376,7 +376,7 @@ theorem cloSet_val {A : Asm} {O : Oracle} {R : InputRead} {n : Int} {bs : List B
             · rename_i ve hve
               have := cloOf_val hc hve
               subst this
-              simp only [set_insert, set_elems, Clo.val, has_closure] at hw
+              simp only [set_insert, set_elems, Clo.val, contains_function] at hw
               cases hw
               exact ⟨_, rfl⟩
             · cases hw
@@ -444,7 +444,7 @@ theorem no_input_solution_lamClo (hO : O.Sound) (hEC : O.ExtCoherent) {R : Input
   unfold lamCloCheck at h
   simp only [Bool.and_eq_true] at h
   obtain ⟨hext, h⟩ := h
-  obtain ⟨_, _, bs, _, hs⟩ := hsol
+  obtain ⟨_, bs, _, hs⟩ := hsol
   have hq1 : ∀ q, R.query = [q] → ∃ n, ftruth noGraph O R.program n (.Env [] bs) q = .Ok true :=
     fun q hq => hs q (by rw [hq]; exact List.mem_singleton_self _)
   split at h

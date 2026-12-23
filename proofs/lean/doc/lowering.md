@@ -5,11 +5,11 @@ Implemented so far: `lower` on the first-order theories supported by `Lowers` (b
 is `lowerC` (`Lowered/Conjuncts.lean`), and it is true where the typings and the constraints of the
 input are (`lowerC_true`, `Lowered/ConjunctsSound.lean`, from `lowers_eval` through `LowSound`).
 The link check accepts a query expression that is that conjunct (`lowerOk` in `linkCheckAt`),
-and `no_input_solution` covers it through `lowerC_eval`, so the lowering is already sound end to
-end where it applies. The input half of `no_input_solution` is its own theorem, `input_link_model`: a solution of
+and `no_input_solution_rules` covers it through `lowerC_eval`, so the lowering is already sound end to
+end where it applies. The input half is its own theorem, `input_link_model_base`: a solution of
 the input gives a model of the query (`LinkModelBase`: a graph and values that make the query true,
-with what the script half asks of them), and `no_input_solution_atTr` composes it with
-`no_solutionQ_of_reachedTrAt`, as `no_input_solution_rules` does with the rules theorem.
+with what the script half asks of them), which `no_input_solution_rules` composes with the rules
+theorem.
 `lowerCheck` is the link check that the lowering alone decides. Quantified constraints and
 `lower_solution`, below, are next.
 
@@ -50,8 +50,8 @@ simplified input. Nothing in it searches.
   function, but of two arguments: it checks a guess, it doesn't produce the query.
 - `Joined/Foralls.lean`: `linkCheck`, which for each conjunct `q'` of the query looks for any
   input constraint `q` that relates to it, through `holdsCheck` (conjuncts that hold through
-  `And`, `Or`, `IfExpr`, `Assume`, skolemized quantifiers), `letsCheck`, `plowP` (propositions),
-  `litOk` (Booleans of the query) or `witDefOk` (definitions of witnesses). Each of these is a
+  `And`, `Or`, `IfExpr`, `Assume`, skolemized quantifiers), `letsCheck`, `plowP` (propositions)
+  or `litOk` (Booleans of the query). Each of these is a
   different way a query conjunct may come from the input.
 - `Joined/Names.lean`: `Link`, with 20 fields besides the names (`ψ`, `ψr`, `fnT`, `lm`, `gt`,
   `wa`, `ur`, `rf`, `υ`, `θs`, `mg`, `cs`, `fps`, ...). Most fields are a special case of
@@ -157,13 +157,34 @@ Every special case of the link today is this lemma at one type:
 | Today | Is `typed_lower` at |
 | --- | --- |
 | `typings`, `var_typing_holds` (invariants of variables and fields) | an ADT with an invariant |
-| `L.refinements`, `appRefs`, `resultRefsOf` | a refined variable, a refined codomain |
+| `L.refinements` | a refined variable, a refined codomain |
 | `L.ur`, `unintRef` | the refined result of an uninterpreted function: the type of its interpretation |
 | `fnRefM`, `piRefM` (PRs 559, 560) | a function type whose codomain is refined, or a pi type |
-| `SetRefs` (stated as a condition) | a set of a refined element type |
+| the typing clauses (`typingClauses`, [`TypedTerms`](../Inox/TypedTerms)) | a variable of the query, at the type that the input or its constraints give it, and every part of its value |
 
 So refinements enter uniformly by the type of the value they are about, and the guards of a query
 are proved from the input's typing of its solution, which `InputSolution` already gives.
+
+### The guards of quantifiers
+
+The sort of a parameter of a quantifier has more values than the type of the parameter where the
+type is refined, or is a datatype with an invariant or with fields of such types. The query then
+guards the body by the typings of the parameters, and what a guard has to give depends on the
+side the quantifier is on.
+
+- **A quantifier that holds** has every instance at values of the types of its parameters. The
+  query's instance is at a value `w` of the sort, so the guard has to give a value of the type
+  whose lowering is `w` (`GuardUp`). `lowerForallG` lowers a quantifier over any number of
+  parameters, each guarded by the typing symbol of its type (`guardedParam`) or by nothing.
+  `guardUp_link` proves `GuardUp` for all of them at once: the symbol holds of `w` where `w` has
+  the SMT value of a lowering of a value of the type (`typingGS`), and a value of a plain sort
+  (`plainQField`) is given by its SMT value (`trV_inj_plain`), so `w` is that lowering.
+- **A quantifier that fails** has a witness, a value of the types of its parameters, so the guard
+  only has to hold of a value of the type. `typedGuardsOk` takes any conjunction of assumptions
+  that `unfTypingOk` accepts of one of the parameters, for quantifiers of Boolean bodies
+  (`falseCheck`) and over propositions (`falseQ`): the typing symbol of the type, or the typing
+  unfolded to any depth. It is the check of the assumptions that the query makes of the
+  variables of the input, in the context of the witnesses.
 
 ## Function values and dispatchers
 
@@ -193,6 +214,75 @@ for the rule-kinds thread to prove in the intended model, not something the lowe
 lowering needs only that a lambda lowers to the code of its closure. So `mkClo` closures, and the
 question whether `trV` of a `mkClo` equals `trV` of the body closure, go away rather than being
 generalized.
+
+### What the link relates of function values
+
+The query reads function values in one of two ways: as codes that dispatchers apply (kind
+`.code g`), or, with hints, as function values of Logos (kind `.fn h n`), closures that apply their
+code through the graph `h` of their type (`mkClo`). Both cover every type of function values:
+
+- **Graphs.** The types of the function values that the link names each have a graph: those of the
+  variables of the input, of the lambdas, of the parameters of functions and of function values,
+  and of the fields of datatypes. `fnTyGraph` finds the graph of a type, without its refinements.
+- **Lambdas.** `LSig.lams` gives the lambda that a name of the query stands for, with its kind, and
+  `lamArgs` the variables that it captures, of any types. There is one rule (`Lowers.lam`) and one
+  condition on the graph of the query (`LamOk`), for closed and capturing lambdas and for both kinds.
+  A name of the query may stand for several lambdas of the input that are the same up to the names
+  of the variables that they bind (`LSig.lamRens`, `Link.lr`): `Inox.Alpha.lamAlpha` compares them
+  as the semantics does, so that their closures over the same values are of one class.
+- **Captured values.** The call that stands for a lambda takes each captured value at the kind of the
+  type of its variable (`argK`, `LSig.lamKind`, `capAt`). This kind gives the typing of its values
+  and their classes, so that the values that the code of the closure stands for are of the classes
+  of those that the lambda captures (`lamArgs_dec` in
+  [`Applications.lean`](../Inox/Joined/Applications.lean)). It isn't asked that the lowering keeps
+  their equality: captured values may be sets, maps, tuples and values of datatypes with function
+  values in them. The parameters of functions that lambdas capture have these kinds, too, so the
+  arguments of the calls are of them. For the results of operations, `shapeK`
+  ([`Shape.lean`](../Inox/Lowered/Shape.lean)) gives the kind of Booleans, of literal strings and of
+  unsigned bit-vectors.
+- **Quantifiers over function values.** A quantifier of the input over the function values of a type
+  is one over the integers in the query (`dataParam`, `LSig.qfn`). It is lowered because every
+  integer stands for a function value of the type: the one it is the code of, or else a default one
+  (`CodeOf`, `codeOf_total`), so whatever the solver finds for an integer is so for a function value.
+  `Link.qf` lists these types: functions without refinements, of a result that has a closed literal
+  (`dfltV`), where the functions of the input are partial. Values of these types can't be compared
+  extensionally by their codes, as two integers may stand for the default one.
+- **Quantifiers guarded by the typing of a function value.** Over a dependent or refined type of
+  functions, the query guards the quantifier by the typing symbol of the type, which says what the
+  integer stands for, so nothing is asked of the other integers (`guardedFn`, `guardUp_link`). The
+  symbol has to read codes at its type: a function value with no value at any argument is of several
+  types of functions, with a code for each, and the dispatcher of one type doesn't apply its codes
+  at the others. So the typing symbol of a type of functions with a dispatcher holds of the codes
+  that stand for a function value of the type at that type (`Link.fnCodes`), and the query may assume
+  it of a term whose dispatcher applies function values of the same erasure (`Link.fnKindOk`).
+- **Types that the query leaves out.** `Link.na` lists the graphs whose applications the link
+  doesn't lower, as their arguments or results are of types without a sort in the query. The function
+  values of these types are still related, and can be captured, compared and passed on.
+  `Link.fitsAt` is why their typings hold: no dispatcher of the query returns their results.
+- **Variables that the query leaves out.** The query may simplify away every clause on a variable
+  that a lambda captures. `FnHints.named` are the symbols of the variables of the input, and
+  `namedVars` gives the query `k = k` for each that no clause mentions, so that it has a value.
+- **Datatypes with fields of function values.** `Link.cloSort` accepts the sorts whose fields are
+  plain or function values with a graph, recursive sorts included. Values of these sorts are
+  arguments of function values like any other: fields with equal codes are of one class, so
+  constructions of them are too (`cloVal_csame`).
+
+### Typings that the query assumes of values
+
+Inox asserts the typings of the function values that an expression applies, and of what the
+applications give, where the expression does: `(forall ((z Int)) (> (g z) (g x)))` of `g` in
+`Int => Pos` is `(assume (typing g) (assume (typing (g z)) …))` in the query. An expression
+is lowered to such an assumption where the typing holds of a value that the expression evaluates,
+as an assumption that fails would have no value:
+
+- `S.valKinds t` are the kinds of which the typing symbol `t` holds of every value
+  (`ValTypOk`). `Link.valKindsOf` gives them from the type of the symbol: the kind of a parameter
+  of the type, and the kinds of the codes of each dispatcher whose type is that one without
+  refinements. `valKinds_graph` proves them of the graph of the query.
+- `Lowers.valTyp` is the typing of the value of the expression itself, and `Lowers.appTyp` the
+  typing of the function value that an application applies. Both have a value only where the
+  expression does, so an expression that fails or doesn't terminate is still lowered to one that
+  may.
 
 ## What the query is, read from the certificates
 
@@ -229,8 +319,8 @@ reader, `Link.choose` and `queryOf`) show what the function has to produce, beyo
   for each parameter, with the counterexample meaning that the certificate gives (`cx`). The
   lowering lowers `¬ ∀ x. p` to `¬ p[x ↦ c]` with `c` named by the certificate, and `lowerSol`
   extends the lowered solution with a counterexample, which exists because the input's `¬ ∀`
-  holds. This is the one place where `lowerSol` is not `map lowerV`; it replaces `ω`, `skolemVars`,
-  `fwits` and `witDefOk`.
+  holds. This is the one place where `lowerSol` is not `map lowerV`; it replaces `ω`, `skolemVars`
+  and `fwits`.
 - Booleans of the query that the template introduces (`litOk`) are blockers and literals of
   quantifiers; with the meanings of the `where`, they are lowered from the input like any other
   subterm: a blocker is the condition of its path.
@@ -310,7 +400,7 @@ occurs (`propify` for every input, with `isProp` knowing the functions that are 
 `(and (isCommutative f) …)` is a `PropAnd` and the input's quantified constraints have a truth.
 
 `lowerCheck` is the link check (`linkCheckWith`) where every expression of the query is the
-conjunct `lowerC` gives (`lowerOk`) and nothing else of `qArms`, and implies it (`linkCheckWith_mono`), so `input_link_model` is the input
+conjunct `lowerC` gives (`lowerOk`) and nothing else of `qArms`, and implies it (`linkCheckWith_mono`), so `input_link_model_base` is the input
 half under it. What remains of `linkCheckWith` names
 the functions and the variables of the query, and goes away with the types and the intended
 model of function values. Eventually `lowerCheck` checks
@@ -320,11 +410,10 @@ witness names, at its instance.
 
 ## What goes away
 
-- In `linkCheckAt`: the `any` over input constraints, `holdsCheck`, `letsCheck`, `plowP`, `litOk`,
-  `witDefOk` and the retries with `withRefs`. They are replaced by one equality.
+- In `linkCheckAt`: the `any` over input constraints, `holdsCheck`, `letsCheck`, `plowP`, `litOk`
+  and the retries with `withRefs`. They are replaced by one equality.
 - In `Link`: every field but the names read from the witness, once the cases above are covered.
-- The final theorems that exist for one input shape (`lamNe`, `lamApp`, `SetRefs`, the `LamInput`
-  family) become instances of the one theorem, or stay as theorems about inputs that need no
+- The final theorems that exist for one input shape (the `LamInput` family) become instances of the one theorem, or stay as theorems about inputs that need no
   certificate.
 - The `Lowers` constructors that are simplifier rewrites, once the steps are recorded.
 
@@ -353,13 +442,6 @@ counts.
 
 ## Wave 2 additions
 
-- **Intended dispatchers & lambda codes bridge (`Lowered/IntendedBridge.lean`).** Adds computable
-  decidable checks (`dataKindsCheck`, `kindsInCheck`, `kbCheck`/`kbsCheck`, `funTysCheck`,
-  `ctorsInjCheck`, `appsCheck`, `dispCheck`, and domain-typing `dataArgsCheck`/`dispPlainCheck`,
-  plus `lamsCCheck`) with soundness proofs discharging `AppTyped`, `AppCongr`, and `hApp_classes`
-  (`dispCheck_hApp_classes`, `dispPlainCheck_hApp`) and lambda-class congruence (`lamCongr_lamCE`,
-  `lamClass_lamCE`, `lamG_lamCE`), combined into `intendedGraph` to prove `lower_eval_intended_dom`
-  and `lower_eval_intended`.
 - **Non-empty `FiniteMap` & `Lowers` audit (`Lowered/Relation.lean`, `CheckSound.lean`, `Lower.lean`, `LowersEval.lean`, `LowerSound.lean`).**
   Adds `Lowers.finiteMapCons` (and its `lowersCheck`/`lowers_sound` case), left-to-right
   `lowerMapPairs` wrapping `.MapUpdated` around the empty-map constant call (preserving later-pair
@@ -373,30 +455,6 @@ counts.
   `Joined/Foralls.lean` and `Joined/Applications.lean`, and adds `PropIn`/`lowerHoldsEx`/`lowerPropEx`/`lowerCEx`
   for negated quantifiers under nested `PropAnd`/`Assume`/`PropAssume`. `primKs`/`PrimPs` remain
   restricted to `IntegerType`/`BooleanType` because `Joined/Fails.lean` depends on that restriction.
-
-## Stage 6: Intended-model link bridge (`Joined/IntendedLink.lean`)
-
-Connects `Lowered/IntendedBridge.lean`, `Lowered/Conjuncts.lean`, `Rules/FRespectsGraph.lean`, and
-`Rules/AppInj.lean` without modifying legacy `Joined/Applications.lean`:
-
-- **Computable bridge checkers.** Defines purely computable `Bool` checkers `intendedDispCheck` /
-  `intendedDispPlainCheck` (via `dispCheck` / `dispPlainCheck`), `intendedLamsCCheck` (via
-  `lamsCCheck`), `negInCheck` / `propInCheck` / `propInHeadCheck` / `lowerExOk` / `lowerExLit` (for
-  `lowerC` and `lowerCEx` over query arms, plus `litOk`), `noDataApp` / `dispFreeRetOk`, and the
-  combined `intendedLinkCheckWith` / `intendedLinkCheck` / `intendedLinkCheckDom` checkers (with
-  interpretation-independence lemmas `intendedLinkCheck*_interps`).
-- **Intended graph, `FRespects`, and `AppInj`.** Builds `linkIntendedGraph O R L` by extending
-  `intendedBaseG R L` with `Inox.Lowered.intendedGraph` over `R.program`, `.Env [] []`,
-  `intendedTg R L`, and `L.sig R`, and discharges `GraphRespects` (`graphRespects_intendedGraph` via
-  `graphRespects_disp_lam`), `ExtRespects` and
-  `TypesRespect` (from the oracle's laws), `FRespects` (`fRespects_intendedGraph`,
-  `fRespects_intendedGraph_link`), and `AppInj` (`appInj_intendedGraph*` via `appInj_classes`).
-- **Link models & top-level closure.** Proves `intended_link_model_base` (plus
-  `intended_link_model_base_dom`, `_empty`) producing `IntendedLinkModelBase` / query
-  `SolutionQ` under `G := linkIntendedGraph O R L` with `FRespects` and `AppInj` discharged,
-  `intended_link_model` / `intended_link_model_dom`, and the top-level
-  `no_input_solution_intended_link` (plus `_dom`, `_empty`, and closed `Oracle.intended.extVariant`
-  specialization `no_input_solution_intended_link_intended`).
 
 ## Open questions
 

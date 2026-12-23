@@ -467,7 +467,7 @@ def checkEqOne (D : List Data) (S : List Sig) (eqs : List Equation) (valid : Lis
        | none => false) &&
       match s.params with
       | [(x, T), (y, U)] =>
-        x != y && tyBeq T U && checkEqBody D S eqs valid fuel x y T (bodyOf e)
+        x != y && tyBeq T U && e.refs.isEmpty && checkEqBody D S eqs valid fuel x y T (bodyOf e)
       | _ => false
 termination_by fuel _ => (fuel, 1)
 end
@@ -1286,7 +1286,7 @@ end
 private theorem checkEqOne_sound_core {G : Graph} {O : Oracle} {P : Program}
     {D : List Data} {S : List Sig} (hO : O.Sound) (hS : SigOk D S) (hP : ProgTy G O D S P)
     {eqs : List Equation}
-    (hEB : ∀ e ∈ eqs, sigOf e ∈ S ∧ HasBody G P (sigOf e) (bodyOf e) ∧ (sigOf e).prop = false)
+    (hEB : ∀ e ∈ eqs, sigOf e ∈ S ∧ HasBodyW G P (sigOf e) (refsOf e) (bodyOf e) ∧ (sigOf e).prop = false)
     {eqIds : List Id} (hAll : eqLawsCheck D S eqs eqIds = true) :
     ∀ (N : Nat) (fuel : Nat) (id : Id),
       checkEqOne D S eqs eqIds fuel id = true →
@@ -1331,7 +1331,8 @@ private theorem checkEqOne_sound_core {G : Graph} {O : Oracle} {P : Program}
                 rcases p1 with ⟨x, T⟩
                 rcases p2 with ⟨y, U⟩
                 simp only [hps, Bool.and_eq_true, bne_iff_ne] at hc2
-                obtain ⟨⟨hxy, hTU⟩, hbodyCheck⟩ := hc2
+                obtain ⟨⟨⟨hxy, hTU⟩, hre⟩, hbodyCheck⟩ := hc2
+                replace hbody := hasBody_of_refs hbody (refsOf_eq_nil (by simpa using hre))
                 have hTU' : T = U := tyBeq_eq T U hTU
                 subst hTU'
                 refine ⟨T, by simp, fun a b hsz ha hb => ?_⟩
@@ -1543,7 +1544,7 @@ private theorem checkEqOne_sound_core {G : Graph} {O : Oracle} {P : Program}
 `(sigOf e).prop = false` for each equation in `eqs`. -/
 theorem eqLaws_of_check_body (hO : O.Sound) (hS : SigOk D S) (hP : ProgTy G O D S P)
     {eqs : List Equation}
-    (hEB : ∀ e ∈ eqs, sigOf e ∈ S ∧ HasBody G P (sigOf e) (bodyOf e) ∧ (sigOf e).prop = false)
+    (hEB : ∀ e ∈ eqs, sigOf e ∈ S ∧ HasBodyW G P (sigOf e) (refsOf e) (bodyOf e) ∧ (sigOf e).prop = false)
     {eqIds : List Id} (hc : eqLawsCheck D S eqs eqIds = true) :
     EqLaws G O P D S eqIds := by
   have hspec : ∀ s ∈ S, s.name ∈ eqIds →

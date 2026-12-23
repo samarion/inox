@@ -48,9 +48,9 @@ def SameBag (K : Value → Prop) (E : Value → Value → Bool) (t : Ty) (xs : L
 
 /-- Two bags that relate to the same encoding are the same bag. -/
 theorem rel_bag_same (hO : O.Sound) (hN : N.Distinct) (hP : HasBags N P) {R : Nat → Value → Value → Prop}
-    {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {Ko : Value → Prop} {S : Sig} {i : Nat}
-    {v v' w : Value} (h1 : Rel O P N R E T0 Ko S (.bag i) v w)
-    (h2 : Rel O P N R E T0 Ko S (.bag i) v' w) :
+    {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {S : Sig} {i : Nat}
+    {v v' w : Value} (h1 : Rel O P N R E T0 S (.bag i) v w)
+    (h2 : Rel O P N R E T0 S (.bag i) v' w) :
     ∃ t xs u ys, v = .BagV t xs ∧ v' = .BagV u ys ∧ SameBag (Dom (R i)) (E i) t xs u ys := by
   cases h1 with
   | bag _ t xs c args hxs henc hc ht =>

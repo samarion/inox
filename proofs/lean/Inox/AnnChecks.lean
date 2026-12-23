@@ -145,7 +145,7 @@ end NoProp
 
 section
 variable {O : Oracle} {P : Program} {N : Names} {R : Nat → Value → Value → Prop}
-  {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {Ko : Value → Prop} {S : Sig} {K : EncCfg}
+  {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {S : Sig} {K : EncCfg}
   {fs : List FunDef} {cs : List Constructor} {ss : List ADTSort} {is' : List Interpretation}
   {eqv : FunctionEquality} {ft : FunctionTypes} {gt : List Instance} {L : List LambdaEntry}
   {Q : Ty → Value → Prop}
@@ -154,7 +154,7 @@ variable {O : Oracle} {P : Program} {N : Names} {R : Nat → Value → Value →
 /-- What `ann_of_checks` takes of the types `D`: the parts of types of `D` are of `D`, and the values
 that check at them have what `Ann` asks beyond the check. -/
 structure AnnHooks (O : Oracle) (P : Program) (N : Names) (R : Nat → Value → Value → Prop)
-    (E : Nat → Value → Value → Bool) (T0 : Nat → Ty) (Ko : Value → Prop) (S : Sig) (K : EncCfg)
+    (E : Nat → Value → Value → Bool) (T0 : Nat → Ty) (S : Sig) (K : EncCfg)
     (fs : List FunDef) (cs : List Constructor) (ss : List ADTSort) (is' : List Interpretation)
     (eqv : FunctionEquality) (ft : FunctionTypes) (gt : List Instance) (L : List LambdaEntry)
     (Q : Ty → Value → Prop)
@@ -176,7 +176,7 @@ structure AnnHooks (O : Oracle) (P : Program) (N : Names) (R : Nat → Value →
   refine : ∀ x u p, D (.RefinementType x u p) → D u
   prop : ∀ e env, D .PropType →
     value_checks O (Pin fs cs ss is' eqv ft) gt L .PropType (.PropV e env) = true →
-    ∃ v', Rel O P N R E T0 Ko S .prop (.PropV e env) v' ∧ Q .PropType v'
+    ∃ v', Rel O P N R E T0 S .prop (.PropV e env) v' ∧ Q .PropType v'
   closure : ∀ ts u ps b tys vars, D (.FunctionType ts u) →
     value_checks O (Pin fs cs ss is' eqv ft) gt L (.FunctionType ts u)
       (.ClosureV ps b (.Env tys vars)) = true →
@@ -200,10 +200,10 @@ private theorem prim_base {v : Value} {t : Ty} (h : prim_has_type v t = true) : 
 
 /-- **A value that checks at a type of `D` has the annotation `Ann`.** -/
 theorem ann_of_checks {D : Ty → Prop}
-    (hH : AnnHooks O P N R E T0 Ko S K fs cs ss is' eqv ft gt L Q QL D) :
+    (hH : AnnHooks O P N R E T0 S K fs cs ss is' eqv ft gt L Q QL D) :
     ∀ (n : Nat) (v : Value), sizeOf v < n → ∀ (m : Nat) (t : Ty), sizeOf t < m → D t →
       value_checks O (Pin fs cs ss is' eqv ft) gt L t v = true →
-      Ann O P N R E T0 Ko S K fs cs ss is' eqv ft gt L Q QL t v := by
+      Ann O P N R E T0 S K fs cs ss is' eqv ft gt L Q QL t v := by
   intro n
   induction n with
   | zero => intro v hv; omega
@@ -215,7 +215,7 @@ theorem ann_of_checks {D : Ty → Prop}
   intro t ht hD hc
   have hrec : ∀ (w : Value), sizeOf w < sizeOf v → ∀ u, D u →
       value_checks O (Pin fs cs ss is' eqv ft) gt L u w = true →
-      Ann O P N R E T0 Ko S K fs cs ss is' eqv ft gt L Q QL u w :=
+      Ann O P N R E T0 S K fs cs ss is' eqv ft gt L Q QL u w :=
     fun w hw u hu hcu => ihn w (by omega) _ u (Nat.lt_succ_self _) hu hcu
   cases t with
   | TupleType ts =>
@@ -389,7 +389,7 @@ theorem noBags_param_types {N : Names} : ∀ {ps : List Param}, noBagPs N ps = t
 
 section
 variable {O : Oracle} {P : Program} {N : Names} {R : Nat → Value → Value → Prop}
-  {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {Ko : Value → Prop} {S : Sig} {K : EncCfg}
+  {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {S : Sig} {K : EncCfg}
   {fs : List FunDef} {cs : List Constructor} {ss : List ADTSort} {is' : List Interpretation}
   {eqv : FunctionEquality} {ft : FunctionTypes} {gt : List Instance} {L : List LambdaEntry}
   {Q : Ty → Value → Prop}
@@ -416,7 +416,7 @@ theorem annHooks_noBag
         ∀ c x t, PureCtx O (Pin fs cs ss is' eqv ft) gt L u ps b tys vars c ∨
               LamCtx O (Pin fs cs ss is' eqv ft) gt L u ps b tys vars c →
           occurs_free x (.Lambda ps b) = true → ctx_type c x = some t → NoBagProp N (erase t)) :
-    AnnHooks O P N R E T0 Ko S K fs cs ss is' eqv ft gt L Q QL (NoBagProp N) where
+    AnnHooks O P N R E T0 S K fs cs ss is' eqv ft gt L Q QL (NoBagProp N) where
   tuple ts h t ht := by
     simp only [NoBagProp, noBag, noProp] at h
     exact ⟨noBags_mem h.1 t ht, noProps_mem h.2 t ht⟩

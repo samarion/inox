@@ -104,10 +104,9 @@ theorem elems_fo {S : CSig} (h : ∀ e ∈ S.elems, foCheck S e.1 = true) (i : N
 /-- What the theorems assume of the programs for the signature of a coverage holds where it does for the
 signature without the predicates of refined types. -/
 theorem Coverage.base {C : Coverage} (hC : C.Ok) {O : Oracle} {Ps P : Program}
-    {R : Nat → Value → Value → Prop} {E : Nat → Value → Value → Bool} {T0 : Nat → Ty}
-    {Ko : Value → Prop} {inv bi eq b1 b2 : Id}
-    (hB : Base O Ps P C.names R E T0 Ko C.sig.noPreds.sig inv bi eq b1 b2)
-    (hF : C.FunsDefs O Ps P T0) : Base O Ps P C.names R E T0 Ko C.sig.sig inv bi eq b1 b2 := by
+    {R : Nat → Value → Value → Prop} {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {inv bi eq b1 b2 : Id}
+    (hB : Base O Ps P C.names R E T0 C.sig.noPreds.sig inv bi eq b1 b2)
+    (hF : C.FunsDefs O Ps P T0) : Base O Ps P C.names R E T0 C.sig.sig inv bi eq b1 b2 := by
   have hp := hC.2.2.2.1
   simp only [predsCheck, Bool.or_eq_true, List.isEmpty_iff, Bool.and_eq_true, List.all_eq_true] at hp
   rcases hp with hp | ⟨⟨hel, hb⟩, hp⟩
@@ -117,7 +116,7 @@ theorem Coverage.base {C : Coverage} (hC : C.Ok) {O : Oracle} {Ps P : Program}
     exact e ▸ hB
   have hE := elems_fo hel
   have hSo : C.sig.noPreds.sig.Ok := sigOk_sound (S := C.sig) hC.1
-  have hlow : Base O Ps P C.names R E T0 Ko
+  have hlow : Base O Ps P C.names R E T0
       (C.sig.noPreds.sig.under (C.sig.low C.low C.lowAt).sig) inv bi eq b1 b2 :=
     hB.under hE fun _ _ _ _ _ ⟨_, h, _⟩ => by cases h
   refine hB.under (S' := C.sig.sig) hE fun Te k x p p' hr tys tys' hT vars vars' v v' hv => ?_
@@ -156,12 +155,11 @@ theorem bare_sig (S : CSig) (fs : List (Id × List Nat)) (gs : List (Id × List 
 /-- The invariants of the sorts of `ranges` have the same truth on values that relate, where the coverage is
 checked. -/
 theorem Coverage.invs {C : Coverage} (hC : C.Ok) {O : Oracle} {Ps P : Program}
-    {R : Nat → Value → Value → Prop} {E : Nat → Value → Value → Bool} {T0 : Nat → Ty}
-    {Ko : Value → Prop} {inv bi eq b1 b2 : Id}
-    (hB : BaseCore O Ps P C.names R E T0 Ko C.sig.noPreds.sig inv bi eq b1 b2)
+    {R : Nat → Value → Value → Prop} {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {inv bi eq b1 b2 : Id}
+    (hB : BaseCore O Ps P C.names R E T0 C.sig.noPreds.sig inv bi eq b1 b2)
     (hF : C.FunsDefs O Ps P T0) (hT : ∀ i T, (i, T) ∈ C.elems → O.resolve [] T = T0 i)
     {s : Id} {args : List Ty} {k : Kind} (hr : (s, args, k) ∈ C.ranges) :
-    InvAlike O Ps P C.names R E T0 Ko C.sig.noPreds.sig s args k := by
+    InvAlike O Ps P C.names R E T0 C.sig.noPreds.sig s args k := by
   intro g hg v v' hv
   have hi := hC.2.2.2.2.1
   have hg : C.sig.invs.lookup s = some g := hg
@@ -186,12 +184,11 @@ theorem Coverage.invs {C : Coverage} (hC : C.Ok) {O : Oracle} {Ps P : Program}
 /-- The predicates that refine the types of the fields of the sorts of `ranges` have the same truth on values
 that relate, where the coverage is checked. -/
 theorem Coverage.fields {C : Coverage} (hC : C.Ok) {O : Oracle} {Ps P : Program}
-    {R : Nat → Value → Value → Prop} {E : Nat → Value → Value → Bool} {T0 : Nat → Ty}
-    {Ko : Value → Prop} {inv bi eq b1 b2 : Id}
-    (hB : BaseCore O Ps P C.names R E T0 Ko C.sig.noPreds.sig inv bi eq b1 b2)
+    {R : Nat → Value → Value → Prop} {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {inv bi eq b1 b2 : Id}
+    (hB : BaseCore O Ps P C.names R E T0 C.sig.noPreds.sig inv bi eq b1 b2)
     (hF : C.FunsDefs O Ps P T0) (hT : ∀ i T, (i, T) ∈ C.elems → O.resolve [] T = T0 i) {s : Id}
     {args : List Ty} {tps : List Id} (hl : args.length = tps.length) :
-    PredsAlike O Ps P C.names R E T0 Ko C.sig.noPreds.sig
+    PredsAlike O Ps P C.names R E T0 C.sig.noPreds.sig
       (fun k x p p' => (k, x, p, p') ∈ refsFor C.refs s args tps)
       (bind_types tps args []) (bind_types tps (encTys C.names args) []) := by
   intro k x p p' hr vars vars' v v' hv

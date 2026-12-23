@@ -154,14 +154,6 @@ theorem mem_append_types : ∀ {xs ys : List Ty} {t : Ty}, t ∈ append_types xs
 variable. -/
 def Closed (t : Ty) : Prop := ∀ ta tb rho, pair_type ta tb rho t t = some []
 
-theorem closed_list : ∀ (ts : List Ty), (∀ t ∈ ts, Closed t) →
-    ∀ ta tb rho, pair_types ta tb rho ts ts = some []
-  | [], _, _, _, _ => by simp [pair_types]
-  | t :: ts, h, ta, tb, rho => by
-    simp only [pair_types, h t List.mem_cons_self ta tb rho,
-      closed_list ts (fun a ha => h a (List.mem_cons_of_mem _ ha)) ta tb rho, join_some_some,
-      List.append_nil]
-
 theorem mem_erase_params' : ∀ {ps : List Param} {t : Ty}, t ∈ erase_params ps →
     ∃ x a, Param.Param x a ∈ ps ∧ t = erase a
   | [], _, h => by simp [erase_params] at h
@@ -290,8 +282,6 @@ theorem pk_pair {ta tb : List TypeBinding} {rho xs : List IdPair} {t u : Expr}
     pk t = pk u := by
   cases t <;> unfold pair_expr at h <;> split at h <;> first | rfl | (exfalso; simp at h)
 
-/-! ## Equivalent questions -/
-
 /-! ## Shapes of equivalent values -/
 
 theorem ev_bool_right {b : Bool} {w : Value} (h : EV (.BoolV b) w) : w = .BoolV b := by
@@ -331,7 +321,7 @@ theorem distinct_eq (hR : O.Respects) {P : Program} {n : Int} :
     change equiv_values _ _ = true at h
     simp only [values_cons, Bool.and_eq_true] at h
     simp only [distinct_values]
-    rw [has_closure_eqv h.1, set_contains_eq hR h.2 h.1, distinct_eq hR h.2]
+    rw [contains_function_eqv h.1, set_contains_eq hR (without_functions_ev h.2) h.1, distinct_eq hR h.2]
 
 theorem distinct_eq' (hR : O.Respects) (P : Program) {xs ys : List Value} (h : EVs xs ys) :
     ∀ n, distinct_values O P n xs = distinct_values O P n ys := fun _ => distinct_eq hR h
@@ -358,9 +348,6 @@ theorem map_keys_ev : ∀ {xs ys : List MapEntry}, EM xs ys → EVs (map_keys xs
     simp only [map_keys, values_cons, Bool.and_eq_true]
     exact ⟨h.1.1, map_keys_ev h.2⟩
 
-theorem rel_nil (ps : List IdPair) (hd : Diag ps) : Rel [] ps [] [] :=
-  Rel.same hd fun x => lookup_refl [] x fun v h => by simp [lookup_var] at h
-
 /-- Empty environments give no variable a value. -/
 theorem rel_nil_any (rho ps : List IdPair) : Rel rho ps [] [] := by
   intro x y qs _ _
@@ -372,12 +359,6 @@ theorem rel_nil_pairs (v1 v2 : List Binding) : Rel [] [] v1 v2 := by
   simp only [pair_var, Option.some.injEq] at hq
   subst hq
   exact absurd (hm _ List.mem_cons_self) (by simp)
-
-/-- Matches that pair no variable hold of any environments related by some match. -/
-theorem envm_closed {m m' : List TypeBinding → List TypeBinding → List IdPair → Option (List IdPair)}
-    {e1 e2 : Env} (h : EnvM m e1 e2) (hc : ∀ ta tb rho, m' ta tb rho = some []) : EnvM m' e1 e2 := by
-  obtain ⟨ta, tb, v1, v2, rho, rfl, rfl, xs, -, hrel⟩ := h
-  exact ⟨ta, tb, v1, v2, rho, rfl, rfl, [], hc ta tb rho, hrel.mono fun _ h => by cases h⟩
 
 theorem envm_nil {m m' : List TypeBinding → List TypeBinding → List IdPair → Option (List IdPair)}
     {ta tb : List TypeBinding} {v1 v2 : List Binding} (h : EnvM m (.Env ta v1) (.Env tb v2))
@@ -492,14 +473,6 @@ theorem ok2_exists_iff {r1 s1 r2 s2 : Int → Result Value} (h1 : ∀ n, RR EV (
     obtain ⟨b, hb, hbb⟩ := rr_ok_rev (h2 n) hb'
     exact ⟨n, a, b, ⟨ha, hb⟩, (hp _ _ _ _ haa hbb).2 hp1⟩
 
-theorem forall_or_ok_iff {r s : Int → Result Value} (h : ∀ n, RR EV (r n) (s n)) {A : Prop}
-    {p p' : Value → Prop} (hp : ∀ v w, EV v w → (p v ↔ p' w)) :
-    (∀ n v, A ∨ ¬r n = .Ok v ∨ p v) ↔ (∀ n w, A ∨ ¬s n = .Ok w ∨ p' w) := by
-  by_cases hA : A
-  · simp [hA]
-  · simp only [hA, false_or, not_or_iff_imp]
-    exact ok_forall_iff h hp
-
 theorem forall_or_ok_and_iff {r s : Int → Result Value} (h : ∀ n, RR EV (r n) (s n)) {A M : Prop}
     {p p' : Value → Prop} (hp : ∀ v w, EV v w → (p v ↔ p' w)) :
     (∀ n v, A ∨ (¬r n = .Ok v ∨ p v) ∧ M) ↔ (∀ n w, A ∨ (¬s n = .Ok w ∨ p' w) ∧ M) := by
@@ -546,26 +519,6 @@ theorem ok_some_iff {α : Type} {r s : α → Result Value} (h : ∀ n, RR EV (r
   have := ok_exists_iff h (p := fun _ => True) (p' := fun _ => True) (fun _ _ _ => Iff.rfl)
   simpa using this
 
-/-- The proposition of matching expressions in environments related under `rho`. -/
-theorem prop_ev' {ta tb : List TypeBinding} {rho : List IdPair} {v1 v2 : List Binding}
-    {t u : Expr} (h : G rho v1 v2 (pair_expr ta tb rho t u)) :
-    EV (.PropV t (.Env ta v1)) (.PropV u (.Env tb v2)) := by
-  obtain ⟨xs, hx, hrel⟩ := h
-  have hr : Restr rho (pair_expr ta tb ([] ++ rho) t u) (pair_expr ta tb [] t u) :=
-    restr_expr rho [] t u
-  simp only [List.nil_append] at hr
-  obtain ⟨xs0, h0, hcov⟩ := hr xs hx
-  exact ev_prop h0 (hrel.captures hcov)
-
-/-- The environments of equivalent propositions are related by the match of the propositions. -/
-theorem prop_env {t u : Expr} {e1 e2 : Env} (h : EV (.PropV t e1) (.PropV u e2)) :
-    EnvM (fun ta tb rho => pair_expr ta tb rho t u) e1 e2 := by
-  obtain ⟨tys, v1⟩ := e1
-  obtain ⟨_, v2⟩ := e2
-  obtain ⟨u', tys2, vars2, pairs, he, hm, hc⟩ := (eqv_iff _ _).1 h
-  cases he
-  exact ⟨tys, _, _, _, [], rfl, rfl, pairs, hm, Rel.of_captures hc⟩
-
 /-- The environments of equivalent propositions, trimmed to what the propositions read. -/
 theorem capture_env {t u : Expr} {e1 e2 : Env} (h : EV (.PropV t e1) (.PropV u e2)) :
     EnvM (fun ta tb rho => pair_expr ta tb rho t u) (capture e1 t) (capture e2 u) := by
@@ -597,12 +550,6 @@ theorem apply_rr' {P : Program} {gd : Bool} {f g : Value} {vs ws : List Value} (
     RR EV (apply_with O qa P gd n f vs) (apply_with O qa P gd n g ws) := by
   rw [apply_with_eq]
   exact (eqr_iff _ _).1 (apply_respects (respects_qa hR hqa) n hf hv)
-
-theorem call_rr' {P : Program} {gd : Bool} (f : Id) (tps : List Ty) (tenv : List TypeBinding)
-    {vs ws : List Value} (hv : EVs vs ws) (n : Int) :
-    RR EV (call_with O qa P gd n f tps tenv vs) (call_with O qa P gd n f tps tenv ws) := by
-  rw [call_with_eq]
-  exact (eqr_iff _ _).1 (call_respects (respects_qa hR hqa) n f tps tenv hv)
 
 omit hR in
 theorem value_holds_ev {P : Program} {v w : Value} (h : EV v w) :

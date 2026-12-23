@@ -154,8 +154,6 @@ object Embedding {
       case FPIsSubnormal(a) => expr(a).map(S.FPIsSubnormal(_))
       case FractionLiteral(n, d) => Some(S.FractionLiteral(n, d))
       case s: StringLiteral => Some(S.StringLiteral(chars(s.value)))
-      // the values of type parameters are integers in the semantics
-      case GenericValue(_, id) => Some(S.IntegerLiteral(BigInt(id)))
       case Lambda(params, body) => for (ps <- paramList(params); b <- expr(body)) yield S.Lambda(ps, b)
       case Forall(params, body) =>
         for (ps <- paramList(params); b <- expr(body))
@@ -475,7 +473,7 @@ object Embedding {
         ((lookup_type(env_types(env), x)) match {
           case Some(TypeBinding(_, u, uenv)) => has_type(v_P, Env(uenv, Nil()), v, u)
           case None() => ((v) match {
-              case IntV(_) => true
+              case GenericV(y, _) => x == y
               case _ => false
             })
         })
@@ -565,7 +563,7 @@ object Embedding {
       case s: StringLiteral => scala.Some(S.StringV(chars(s.value)))
       case bv: BVLiteral => scala.Some(S.BVV(bv.signed, BigInt(bv.size), bits(bv)))
       case FPLiteral(ex, sig, bs) => scala.Some(S.FPV(BigInt(ex), BigInt(sig), bitSet(bs)))
-      case GenericValue(_, id) => scala.Some(S.IntV(BigInt(id)))
+      case GenericValue(tp, id) => scala.Some(S.GenericV(tp.id, BigInt(id)))
       case Tuple(es) => all(es).map(S.TupleV(_))
       case ADT(id, tps, args) =>
         val ts = tps.map(tpe)

@@ -26,7 +26,7 @@ set_option linter.unusedVariables false
 
 section
 variable {O : Oracle} {Ps P : Program} {N : Names} {R : Nat → Value → Value → Prop}
-  {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {Ko : Value → Prop} {S : Sig}
+  {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {S : Sig}
   {inv bi eq b1 b2 : Id}
 
 /-! ## Values of the same form -/
@@ -34,7 +34,7 @@ variable {O : Oracle} {Ps P : Program} {N : Names} {R : Nat → Value → Value 
 /-- Arguments that relate bind the parameters alike: where the input's don't, the encoded ones
 don't either. -/
 theorem rel_bind_stuck : ∀ {params : List Id} {ks : List Kind} {vs vs' : List Value},
-    Rel O P N R E T0 Ko S (.tuple ks) (.TupleV vs) (.TupleV vs') →
+    Rel O P N R E T0 S (.tuple ks) (.TupleV vs) (.TupleV vs') →
     bind_all params vs = .Stuck → bind_all params vs' = .Stuck
   | [], _, _, _, h, hb => by
     cases h with
@@ -53,7 +53,7 @@ theorem rel_bind_stuck : ∀ {params : List Id} {ks : List Kind} {vs vs' : List 
 /-- Tuples that relate are of the same length: where an index is missing in one, it is in the
 other. -/
 theorem rel_nth_stuck : ∀ {vs vs' : List Value} {ks : List Kind},
-    Rel O P N R E T0 Ko S (.tuple ks) (.TupleV vs) (.TupleV vs') →
+    Rel O P N R E T0 S (.tuple ks) (.TupleV vs) (.TupleV vs') →
     ∀ {i : Int}, nth vs i = .Stuck → nth vs' i = .Stuck
   | [], _, _, h, i, hn => by cases h; simp [nth]
   | w :: ws, _, _, h, i, hn => by
@@ -70,7 +70,7 @@ theorem rel_nth_stuck : ∀ {vs vs' : List Value} {ks : List Kind},
 the other. -/
 theorem rel_select_stuck : ∀ {ps ps' : List Param} {vs vs' : List Value} {ks : List Kind},
     paramNames ps = paramNames ps' →
-    Rel O P N R E T0 Ko S (.tuple ks) (.TupleV vs) (.TupleV vs') →
+    Rel O P N R E T0 S (.tuple ks) (.TupleV vs) (.TupleV vs') →
     ∀ {sel : Id}, select_field ps vs sel = .Stuck → select_field ps' vs' sel = .Stuck
   | [], ps', _, _, _, hp, h, sel, hs => by
     cases ps' with
@@ -211,16 +211,16 @@ theorem tuple_ok {A : Asm} {Q : Program} {fuel : Int} {env : Env} {es : List Exp
 /-! ## The steps -/
 
 namespace FwdCtx
-variable {A A' : Asm} {n : Nat} (C : FwdCtx O Ps P N R E T0 Ko S inv bi eq b1 b2 A A' n)
+variable {A A' : Asm} {n : Nat} (C : FwdCtx O Ps P N R E T0 S inv bi eq b1 b2 A A' n)
   {Te : Nat → Ty → Prop} {Γ : Id → Option Kind}
 include C
 
 /-- The arguments of a call, from the theorem of their tuple. -/
 theorem args {u : Bool} {es es' : List Expr} {ks : List Kind}
     (ha : Encodes N S Te true Γ (.Tuple es) (.Tuple es') (.tuple ks) u) {n' : Int}
-    (iha : StuckAt O Ps P N R E T0 Ko S A A' n' Te Γ (.Tuple es) (.Tuple es')) {env env' : Env}
-    (hE : EnvAlike O P N R E T0 Ko S Te Γ env env') {fuel : Int} (hfn : fuel ≤ n') :
-    SubR (fun vs vs' => Rel O P N R E T0 Ko S (.tuple ks) (.TupleV vs) (.TupleV vs'))
+    (iha : StuckAt O Ps P N R E T0 S A A' n' Te Γ (.Tuple es) (.Tuple es')) {env env' : Env}
+    (hE : EnvAlike O P N R E T0 S Te Γ env env') {fuel : Int} (hfn : fuel ≤ n') :
+    SubR (fun vs vs' => Rel O P N R E T0 S (.tuple ks) (.TupleV vs) (.TupleV vs'))
       (feval_listA A noGraph O Ps fuel env es) (fun f => feval_listA A' noGraph O P f env' es') := by
   have s := C.sub ha iha hE hfn
   refine ⟨fun hs => (s.1 (tuple_stuck.2 hs)).mono fun f h' => tuple_stuck.1 h', fun vs hvs => ?_⟩
@@ -238,7 +238,7 @@ theorem call_stuck {g : Id} {tparams params : List Id} {body body' : Expr}
     (hEnc : Encodes N S Tf true (fun x => (params.zip ks).lookup x) body body' k ub)
     {tps tps' : List Ty} {tys tys' : List TypeBinding}
     (hT : TysAt O N Tf T0 (bind_types tparams tps tys) (bind_types tparams tps' tys'))
-    {vs vs' : List Value} (hR : Rel O P N R E T0 Ko S (.tuple ks) (.TupleV vs) (.TupleV vs'))
+    {vs vs' : List Value} (hR : Rel O P N R E T0 S (.tuple ks) (.TupleV vs) (.TupleV vs'))
     {fuel : Int} (hfn : fuel ≤ n) (hst : fcallA A noGraph O Ps fuel g tps tys vs = .Stuck) :
     Ev fun f => fcallA A' noGraph O P f g tps' tys' vs' = .Stuck := by
   rw [call_eq hFS rfl] at hst
@@ -266,9 +266,9 @@ theorem call_ok {g : Id} {tparams params : List Id} {body body' : Expr}
     (hEnc : Encodes N S Tf true (fun x => (params.zip ks).lookup x) body body' k ub)
     {tps tps' : List Ty} {tys tys' : List TypeBinding}
     (hT : TysAt O N Tf T0 (bind_types tparams tps tys) (bind_types tparams tps' tys'))
-    {vs vs' : List Value} (hR : Rel O P N R E T0 Ko S (.tuple ks) (.TupleV vs) (.TupleV vs'))
+    {vs vs' : List Value} (hR : Rel O P N R E T0 S (.tuple ks) (.TupleV vs) (.TupleV vs'))
     {fuel : Int} {r : Value} (hv : fcallA A noGraph O Ps fuel g tps tys vs = .Ok r) :
-    (∃ r', Rel O P N R E T0 Ko S k r r' ∧ Ev fun f => fcallA A' noGraph O P f g tps' tys' vs' = .Ok r') ∨
+    (∃ r', Rel O P N R E T0 S k r r' ∧ Ev fun f => fcallA A' noGraph O P f g tps' tys' vs' = .Ok r') ∨
       Ev fun f => fcallA A' noGraph O P f g tps' tys' vs' = .Stuck := by
   obtain ⟨hpos, bs, hbs, hbody⟩ := call_inv hFS hv
   obtain ⟨bs', hbs', hl⟩ := rel_bind hR hbs
@@ -290,7 +290,7 @@ theorem construct_stuck {u : Bool} {c s : Id} {fs : List (Id × Kind)}
     (hc : CtorIn S.invs c s fs Ps) (hc' : CtorIn S.invs c s fs P) {tps : List Ty} {k : Kind}
     (hi : ∀ g, S.invs s = some g → InvCall S Te true u g tps k) (hnb : noBags N tps = true)
     {env env' : Env} (hT : TysAt O N Te T0 (env_types env) (env_types env')) {vs vs' : List Value}
-    (hR : Rel O P N R E T0 Ko S k (.ADTV c (erase_all (O.resolve_all (env_types env) tps)) vs)
+    (hR : Rel O P N R E T0 S k (.ADTV c (erase_all (O.resolve_all (env_types env) tps)) vs)
       (.ADTV c (erase_all (O.resolve_all (env_types env') (encTys N tps))) vs'))
     {fuel : Int} (hfn : fuel ≤ n) (hst : fconstructA A noGraph O Ps fuel env c tps vs = .Stuck) :
     Ev fun f => fconstructA A' noGraph O P f env' c (encTys N tps) vs' = .Stuck := by
@@ -315,8 +315,8 @@ theorem construct_stuck {u : Bool} {c s : Id} {fs : List (Id × Kind)}
 /-- An application of a function to arguments that relate: where the input's is stuck, so is the
 encoded one. -/
 theorem apply_stuck (hcl : S.totalFns = true) {ks : List Kind} {k : Kind} {fv fv' : Value}
-    (hRf : Rel O P N R E T0 Ko S (.fn ks k) fv fv') {vs vs' : List Value}
-    (hR : Rel O P N R E T0 Ko S (.tuple ks) (.TupleV vs) (.TupleV vs')) {fuel : Int}
+    (hRf : Rel O P N R E T0 S (.fn ks k) fv fv') {vs vs' : List Value}
+    (hR : Rel O P N R E T0 S (.tuple ks) (.TupleV vs) (.TupleV vs')) {fuel : Int}
     (hfn : fuel ≤ n) (hst : fapplyA A noGraph O Ps fuel fv vs = .Stuck) :
     Ev fun f => fapplyA A' noGraph O P f fv' vs' = .Stuck := by
   cases hRf with
@@ -363,16 +363,16 @@ theorem apply_stuck (hcl : S.totalFns = true) {ks : List Kind} {k : Kind} {fv fv
       cases b <;> simp [constVal] at hb <;> simp [bindR, fevalA] at hst
 
 omit C in
-theorem tupleNil : StuckAt O Ps P N R E T0 Ko S A A' n Te Γ (.Tuple []) (.Tuple []) := by
+theorem tupleNil : StuckAt O Ps P N R E T0 S A A' n Te Γ (.Tuple []) (.Tuple []) := by
   intro env env' hE fuel hfn hst
   simp [fevalA, feval_listA] at hst
 
 theorem tupleCons {u : Bool} {e e' : Expr} {es es' : List Expr} {k : Kind} {ks : List Kind}
     (he : Encodes N S Te true Γ e e' k u)
     (hr : Encodes N S Te true Γ (.Tuple es) (.Tuple es') (.tuple ks) u)
-    (ihe : StuckAt O Ps P N R E T0 Ko S A A' n Te Γ e e')
-    (ihr : StuckAt O Ps P N R E T0 Ko S A A' n Te Γ (.Tuple es) (.Tuple es')) :
-    StuckAt O Ps P N R E T0 Ko S A A' n Te Γ (.Tuple (e :: es)) (.Tuple (e' :: es')) := by
+    (ihe : StuckAt O Ps P N R E T0 S A A' n Te Γ e e')
+    (ihr : StuckAt O Ps P N R E T0 S A A' n Te Γ (.Tuple es) (.Tuple es')) :
+    StuckAt O Ps P N R E T0 S A A' n Te Γ (.Tuple (e :: es)) (.Tuple (e' :: es')) := by
   intro env env' hE fuel hfn hst
   rw [tuple_stuck, feval_listA] at hst
   have s := C.sub he ihe hE hfn
@@ -393,16 +393,16 @@ theorem tupleCons {u : Bool} {e e' : Expr} {es es' : List Expr} {k : Kind} {ks :
 omit C in
 /-- The components of a tuple, from those of the rest. -/
 theorem tupleCons_each {e e' : Expr} {es es' : List Expr}
-    (ihe : StuckAt O Ps P N R E T0 Ko S A A' n Te Γ e e')
-    (ihr : StuckEach O Ps P N R E T0 Ko S A A' n Te Γ es es') :
-    StuckEach O Ps P N R E T0 Ko S A A' n Te Γ (e :: es) (e' :: es') := by
+    (ihe : StuckAt O Ps P N R E T0 S A A' n Te Γ e e')
+    (ihr : StuckEach O Ps P N R E T0 S A A' n Te Γ es es') :
+    StuckEach O Ps P N R E T0 S A A' n Te Γ (e :: es) (e' :: es') := by
   simp only [StuckEach]
   exact ⟨ihe, ihr⟩
 
 theorem tupleSelect {u : Bool} {t t' : Expr} {ks : List Kind} (i : Int)
     (ht : Encodes N S Te true Γ t t' (.tuple ks) u)
-    (iht : StuckAt O Ps P N R E T0 Ko S A A' n Te Γ t t') :
-    StuckAt O Ps P N R E T0 Ko S A A' n Te Γ (.TupleSelect t i) (.TupleSelect t' i) := by
+    (iht : StuckAt O Ps P N R E T0 S A A' n Te Γ t t') :
+    StuckAt O Ps P N R E T0 S A A' n Te Γ (.TupleSelect t i) (.TupleSelect t' i) := by
   intro env env' hE fuel hfn hst
   have s := C.sub ht iht hE hfn
   cases hw : fevalA A noGraph O Ps fuel env t with
@@ -419,8 +419,8 @@ theorem adt {u : Bool} {c s : Id} {fs : List (Id × Kind)} (tps tps' : List Ty) 
     (hc : S.ctors c = some (s, fs)) (htps : tps' = encTys N tps) (hnb : noBags N tps = true)
     (hi : ∀ g, S.invs s = some g → InvCall S Te true u g tps (.adt s))
     (ha : Encodes N S Te true Γ (.Tuple es) (.Tuple es') (.tuple (fs.map Prod.snd)) u)
-    (iha : StuckAt O Ps P N R E T0 Ko S A A' n Te Γ (.Tuple es) (.Tuple es')) :
-    StuckAt O Ps P N R E T0 Ko S A A' n Te Γ (.ADT c tps es) (.ADT c tps' es') := by
+    (iha : StuckAt O Ps P N R E T0 S A A' n Te Γ (.Tuple es) (.Tuple es')) :
+    StuckAt O Ps P N R E T0 S A A' n Te Γ (.ADT c tps es) (.ADT c tps' es') := by
   subst htps
   intro env env' hE fuel hfn hst
   have sa := C.args ha iha hE hfn
@@ -441,8 +441,8 @@ theorem adtApp {u : Bool} {c s : Id} {fs : List (Id × Kind)} {ks : List Kind} (
     (ha : Encodes N S Te true Γ (.Tuple es) (.Tuple es') (.tuple ((substFields ks fs).map Prod.snd)) u)
     (htps : tps' = encTys N tps) (hnb : noBags N tps = true)
     (hi : ∀ g, S.invs s = some g → InvCall S Te true u g tps (.app s ks))
-    (iha : StuckAt O Ps P N R E T0 Ko S A A' n Te Γ (.Tuple es) (.Tuple es')) :
-    StuckAt O Ps P N R E T0 Ko S A A' n Te Γ (.ADT c tps es) (.ADT c tps' es') := by
+    (iha : StuckAt O Ps P N R E T0 S A A' n Te Γ (.Tuple es) (.Tuple es')) :
+    StuckAt O Ps P N R E T0 S A A' n Te Γ (.ADT c tps es) (.ADT c tps' es') := by
   subst htps
   intro env env' hE fuel hfn hst
   have sa := C.args ha iha hE hfn
@@ -460,8 +460,8 @@ theorem adtApp {u : Bool} {c s : Id} {fs : List (Id × Kind)} {ks : List Kind} (
   · cases hst
 
 theorem sel {u : Bool} {e e' : Expr} {s : Id} (sl : Id) (he : Encodes N S Te true Γ e e' (.adt s) u)
-    (ihe : StuckAt O Ps P N R E T0 Ko S A A' n Te Γ e e') :
-    StuckAt O Ps P N R E T0 Ko S A A' n Te Γ (.ADTSelector e sl) (.ADTSelector e' sl) := by
+    (ihe : StuckAt O Ps P N R E T0 S A A' n Te Γ e e') :
+    StuckAt O Ps P N R E T0 S A A' n Te Γ (.ADTSelector e sl) (.ADTSelector e' sl) := by
   intro env env' hE fuel hfn hst
   have s := C.sub he ihe hE hfn
   cases hw : fevalA A noGraph O Ps fuel env e with
@@ -481,8 +481,8 @@ theorem sel {u : Bool} {e e' : Expr} {s : Id} (sl : Id) (he : Encodes N S Te tru
 
 theorem selApp {u : Bool} {e e' : Expr} {s : Id} {ks : List Kind} (sl : Id)
     (he : Encodes N S Te true Γ e e' (.app s ks) u)
-    (ihe : StuckAt O Ps P N R E T0 Ko S A A' n Te Γ e e') :
-    StuckAt O Ps P N R E T0 Ko S A A' n Te Γ (.ADTSelector e sl) (.ADTSelector e' sl) := by
+    (ihe : StuckAt O Ps P N R E T0 S A A' n Te Γ e e') :
+    StuckAt O Ps P N R E T0 S A A' n Te Γ (.ADTSelector e sl) (.ADTSelector e' sl) := by
   intro env env' hE fuel hfn hst
   have s := C.sub he ihe hE hfn
   cases hw : fevalA A noGraph O Ps fuel env e with
@@ -501,8 +501,8 @@ theorem selApp {u : Bool} {e e' : Expr} {s : Id} {ks : List Kind} (sl : Id)
     · exact sw.mono fun f h' => by simp only [fevalA, h']
 
 theorem isCtor {u : Bool} {e e' : Expr} {s : Id} (c : Id) (he : Encodes N S Te true Γ e e' (.adt s) u)
-    (ihe : StuckAt O Ps P N R E T0 Ko S A A' n Te Γ e e') :
-    StuckAt O Ps P N R E T0 Ko S A A' n Te Γ (.IsConstructor e c) (.IsConstructor e' c) := by
+    (ihe : StuckAt O Ps P N R E T0 S A A' n Te Γ e e') :
+    StuckAt O Ps P N R E T0 S A A' n Te Γ (.IsConstructor e c) (.IsConstructor e' c) := by
   intro env env' hE fuel hfn hst
   have s := C.sub he ihe hE hfn
   cases hw : fevalA A noGraph O Ps fuel env e with
@@ -516,8 +516,8 @@ theorem isCtor {u : Bool} {e e' : Expr} {s : Id} (c : Id) (he : Encodes N S Te t
 
 theorem isCtorApp {u : Bool} {e e' : Expr} {s : Id} {ks : List Kind} (c : Id)
     (he : Encodes N S Te true Γ e e' (.app s ks) u)
-    (ihe : StuckAt O Ps P N R E T0 Ko S A A' n Te Γ e e') :
-    StuckAt O Ps P N R E T0 Ko S A A' n Te Γ (.IsConstructor e c) (.IsConstructor e' c) := by
+    (ihe : StuckAt O Ps P N R E T0 S A A' n Te Γ e e') :
+    StuckAt O Ps P N R E T0 S A A' n Te Γ (.IsConstructor e c) (.IsConstructor e' c) := by
   intro env env' hE fuel hfn hst
   have s := C.sub he ihe hE hfn
   cases hw : fevalA A noGraph O Ps fuel env e with
@@ -533,8 +533,8 @@ theorem callPoly {u : Bool} {f : Id} {is : List Nat} {tps : List Ty} {ks : List 
     {es es' : List Expr} (hf : S.funs f is = some (ks, k)) (hts : ElemTys Te is tps)
     (hnb : noBags N tps = true) (hcl : S.total f is = true)
     (ha : Encodes N S Te true Γ (.Tuple es) (.Tuple es') (.tuple ks) u)
-    (iha : StuckAt O Ps P N R E T0 Ko S A A' n Te Γ (.Tuple es) (.Tuple es')) :
-    StuckAt O Ps P N R E T0 Ko S A A' n Te Γ (.FunctionInvocation f tps es)
+    (iha : StuckAt O Ps P N R E T0 S A A' n Te Γ (.Tuple es) (.Tuple es')) :
+    StuckAt O Ps P N R E T0 S A A' n Te Γ (.FunctionInvocation f tps es)
       (.FunctionInvocation f (encTys N tps) es') := by
   intro env env' hE fuel hfn hst
   obtain ⟨Tf, tparams, params, body, body', hFS, hFP, hEnc, hTf⟩ := C.funs.1 _ _ _ _ hf
@@ -558,8 +558,8 @@ theorem callAt {f : Id} {tps : List Ty} {ks : List Kind} {k : Kind} {es es' : Li
     (hf : S.funsAt f tps = some (ks, k))
     (ha : Encodes N S Te true Γ (.Tuple es) (.Tuple es') (.tuple ks) false)
     (hnb : noBags N tps = true) (hcl : S.totalAt f tps = true)
-    (iha : StuckAt O Ps P N R E T0 Ko S A A' n Te Γ (.Tuple es) (.Tuple es')) :
-    StuckAt O Ps P N R E T0 Ko S A A' n Te Γ (.FunctionInvocation f tps es)
+    (iha : StuckAt O Ps P N R E T0 S A A' n Te Γ (.Tuple es) (.Tuple es')) :
+    StuckAt O Ps P N R E T0 S A A' n Te Γ (.FunctionInvocation f tps es)
       (.FunctionInvocation f (encTys N tps) es') := by
   intro env env' hE fuel hfn hst
   obtain ⟨Tf, tparams, params, body, body', hFS, hFP, hEnc, hTf⟩ := C.funs.2.2.1 _ _ _ _ hf
@@ -582,16 +582,16 @@ theorem callAt {f : Id} {tps : List Ty} {ks : List Kind} {k : Kind} {es es' : Li
 omit C in
 /-- A lambda has a value, its closure. -/
 theorem lambda {ps ps' : List Param} {body body' : Expr} :
-    StuckAt O Ps P N R E T0 Ko S A A' n Te Γ (.Lambda ps body) (.Lambda ps' body') := by
+    StuckAt O Ps P N R E T0 S A A' n Te Γ (.Lambda ps body) (.Lambda ps' body') := by
   intro env env' hE fuel hfn hst
   simp [fevalA] at hst
 
 theorem app {u : Bool} {f f' : Expr} {es es' : List Expr} {ks : List Kind} {k : Kind}
     (hcl : S.totalFns = true) (hf : Encodes N S Te true Γ f f' (.fn ks k) u)
     (ha : Encodes N S Te true Γ (.Tuple es) (.Tuple es') (.tuple ks) u)
-    (ihf : StuckAt O Ps P N R E T0 Ko S A A' n Te Γ f f')
-    (iha : StuckAt O Ps P N R E T0 Ko S A A' n Te Γ (.Tuple es) (.Tuple es')) :
-    StuckAt O Ps P N R E T0 Ko S A A' n Te Γ (.Application f es) (.Application f' es') := by
+    (ihf : StuckAt O Ps P N R E T0 S A A' n Te Γ f f')
+    (iha : StuckAt O Ps P N R E T0 S A A' n Te Γ (.Tuple es) (.Tuple es')) :
+    StuckAt O Ps P N R E T0 S A A' n Te Γ (.Application f es) (.Application f' es') := by
   intro env env' hE fuel hfn hst
   have sf := C.sub hf ihf hE hfn
   have sa := C.args ha iha hE hfn
@@ -617,8 +617,8 @@ theorem uninterp {u : Bool} {is : List Nat} {f : Id} {tps : List Ty} {ks : List 
     {es es' : List Expr} (hf : S.unint f is = some (ks, k)) (hts : ElemTys Te is tps)
     (hcl : S.total f is = true)
     (ha : Encodes N S Te true Γ (.Tuple es) (.Tuple es') (.tuple ks) u)
-    (iha : StuckAt O Ps P N R E T0 Ko S A A' n Te Γ (.Tuple es) (.Tuple es')) :
-    StuckAt O Ps P N R E T0 Ko S A A' n Te Γ (.UninterpretedCall f tps es)
+    (iha : StuckAt O Ps P N R E T0 S A A' n Te Γ (.Tuple es) (.Tuple es')) :
+    StuckAt O Ps P N R E T0 S A A' n Te Γ (.UninterpretedCall f tps es)
       (.UninterpretedCall f (encTys N tps) es') := by
   intro env env' hE fuel hfn hst
   obtain ⟨Tu, params, body, body', hIS, hIP, hEnc, hTu⟩ := C.funs.2.1 _ _ _ _ hf

@@ -408,13 +408,13 @@ theorem encTys_length (N : Names) : ∀ ts : List Ty, (encTys N ts).length = ts.
 
 section
 variable {O : Oracle} {Ps P : Program} {N : Names} {R : Nat → Value → Value → Prop}
-  {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {Ko : Value → Prop} {S : Sig}
+  {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {S : Sig}
 
 /-- Values of the fields of a constructor that relate give values that do. -/
 theorem rel_ctor {c s : Id} {args : List Ty} {k : Kind} {ks : List Kind} (h : CtorKind S c s args k ks)
     (he : erase_all args = args) (hn : noBags N args = true) {vs vs' : List Value}
-    (hr : Rel O P N R E T0 Ko S (.tuple ks) (.TupleV vs) (.TupleV vs')) :
-    Rel O P N R E T0 Ko S k (.ADTV c (erase_all args) vs) (.ADTV c (erase_all (encTys N args)) vs') := by
+    (hr : Rel O P N R E T0 S (.tuple ks) (.TupleV vs) (.TupleV vs')) :
+    Rel O P N R E T0 S k (.ADTV c (erase_all args) vs) (.ADTV c (erase_all (encTys N args)) vs') := by
   rcases h with ⟨rfl, rfl, fs, h, rfl⟩ | ⟨fs, κs, rfl, h, rfl⟩
   · exact .adt h hr (.inl (by simp [encTys, erase_all]))
   · exact .app h hr (by rw [erase_all_enc]) (by rw [he]; exact hn)
@@ -422,18 +422,18 @@ theorem rel_ctor {c s : Id} {args : List Ty} {k : Kind} {ks : List Kind} (h : Ct
 /-- The invariant of the sort `s` at the type arguments `args`, if it has one, has the same truth on a value
 and on that of the encoding that it relates to, which is well-founded. -/
 def InvAlike (O : Oracle) (Ps P : Program) (N : Names) (R : Nat → Value → Value → Prop)
-    (E : Nat → Value → Value → Bool) (T0 : Nat → Ty) (Ko : Value → Prop) (S : Sig) (s : Id) (args : List Ty)
+    (E : Nat → Value → Value → Bool) (T0 : Nat → Ty) (S : Sig) (s : Id) (args : List Ty)
     (k : Kind) : Prop :=
-  ∀ g, S.invs s = some g → ∀ v v', Rel O P N R E T0 Ko S k v v' →
+  ∀ g, S.invs s = some g → ∀ v v', Rel O P N R E T0 S k v v' →
     O.WF (.invariant_holds Ps g args [] v) ∧ O.WF (.invariant_holds P g (encTys N args) [] v') ∧
       O.invariant_holds Ps g args [] v = O.invariant_holds P g (encTys N args) [] v'
 
 /-- The predicates of `pred` have the same truth on values that relate, in the types `tys` and `tys'`, which
 is well-founded. -/
 def PredsAlike (O : Oracle) (Ps P : Program) (N : Names) (R : Nat → Value → Value → Prop)
-    (E : Nat → Value → Value → Bool) (T0 : Nat → Ty) (Ko : Value → Prop) (S : Sig)
+    (E : Nat → Value → Value → Bool) (T0 : Nat → Ty) (S : Sig)
     (pred : Kind → Id → Expr → Expr → Prop) (tys tys' : List TypeBinding) : Prop :=
-  ∀ k x p p', pred k x p p' → ∀ vars vars' v v', Rel O P N R E T0 Ko S k v v' →
+  ∀ k x p p', pred k x p p' → ∀ vars vars' v v', Rel O P N R E T0 S k v v' →
     O.WF (.holds Ps (.Env tys (.Binding x v :: vars)) p) ∧
       O.WF (.holds P (.Env tys' (.Binding x v' :: vars')) p') ∧
         O.holds Ps (.Env tys (.Binding x v :: vars)) p = O.holds P (.Env tys' (.Binding x v' :: vars')) p'
@@ -441,12 +441,12 @@ def PredsAlike (O : Oracle) (Ps P : Program) (N : Names) (R : Nat → Value → 
 /-- The values of the type `F` below the size `n` relate to those of the type `F'` in the encoded program,
 whatever the variables. -/
 structure FieldBelow (O : Oracle) (Ps P : Program) (N : Names) (R : Nat → Value → Value → Prop)
-    (E : Nat → Value → Value → Bool) (T0 : Nat → Ty) (Ko : Value → Prop) (S : Sig)
+    (E : Nat → Value → Value → Bool) (T0 : Nat → Ty) (S : Sig)
     (tys tys' : List TypeBinding) (F F' : Ty) (k : Kind) (n : Nat) : Prop where
   steadyS : ∀ v, sizeOf v < n → Steady O Ps tys v F
   steadyP : ∀ v, sizeOf v < n → Steady O P tys' v F'
-  fwd : ∀ v, sizeOf v < n → Typed O Ps tys v F → ∃ v', Typed O P tys' v' F' ∧ Rel O P N R E T0 Ko S k v v'
-  back : ∀ v', sizeOf v' < n → Typed O P tys' v' F' → ∃ v, Typed O Ps tys v F ∧ Rel O P N R E T0 Ko S k v v'
+  fwd : ∀ v, sizeOf v < n → Typed O Ps tys v F → ∃ v', Typed O P tys' v' F' ∧ Rel O P N R E T0 S k v v'
+  back : ∀ v', sizeOf v' < n → Typed O P tys' v' F' → ∃ v, Typed O Ps tys v F ∧ Rel O P N R E T0 S k v v'
 
 /-- The typing at a type that a predicate refines. -/
 theorem refine_det {tys : List TypeBinding} {vars : List Binding} {v : Value} {F : Ty} {x : Id} {p : Expr}
@@ -470,11 +470,11 @@ theorem refine_typed (hO : O.Sound) {tys : List TypeBinding} {v : Value} {F : Ty
 
 theorem field_below (hO : O.Sound) {tps : List Id} {args : List Ty} {n : Nat} {k : Kind}
     (hl : args.length = tps.length) {pred : Kind → Id → Expr → Expr → Prop}
-    (hp : PredsAlike O Ps P N R E T0 Ko S pred (bind_types tps args []) (bind_types tps (encTys N args) []))
+    (hp : PredsAlike O Ps P N R E T0 S pred (bind_types tps args []) (bind_types tps (encTys N args) []))
     {F F' B : Ty} (h : FieldEnc N (pred k) F F' B)
     (hm : Moves O Ps (fieldAt tps args B) ∧ Moves O P (encTy N (fieldAt tps args B)))
-    (hf : TypedBelow O Ps P N R E T0 Ko S [] [] (fieldAt tps args B) (encTy N (fieldAt tps args B)) k n) :
-    FieldBelow O Ps P N R E T0 Ko S (bind_types tps args []) (bind_types tps (encTys N args) []) F F' k n := by
+    (hf : TypedBelow O Ps P N R E T0 S [] [] (fieldAt tps args B) (encTy N (fieldAt tps args B)) k n) :
+    FieldBelow O Ps P N R E T0 S (bind_types tps args []) (bind_types tps (encTys N args) []) F F' k n := by
   induction h with
   | @base B he =>
     have rS := resolve_field hO hl he
@@ -497,7 +497,7 @@ theorem field_below (hO : O.Sound) {tps : List Id} {args : List Ty} {n : Nat} {k
     have hp := fun vars vars' {v v'} hv => hp k x p p' hx vars vars' v v' hv
     -- the typings at the refined types of values that relate
     have both : ∀ v v', Typed O Ps (bind_types tps args []) v F →
-        Typed O P (bind_types tps (encTys N args) []) v' F' → Rel O P N R E T0 Ko S k v v' →
+        Typed O P (bind_types tps (encTys N args) []) v' F' → Rel O P N R E T0 S k v v' →
         ∃ β, (∀ vars, O.Det (.has_type Ps (.Env (bind_types tps args []) vars) v (.RefinementType x F p)) β) ∧
           ∀ vars, O.Det (.has_type P (.Env (bind_types tps (encTys N args) []) vars) v'
             (.RefinementType x F' p')) β := fun v v' h1 h2 hR => by
@@ -542,16 +542,16 @@ theorem field_below (hO : O.Sound) {tps : List Id} {args : List Ty} {n : Nat} {k
 /-- The values below the size `n` of the fields `ps` relate to those of the fields `ps'` in the encoded
 program. -/
 def FieldsBelow (O : Oracle) (Ps P : Program) (N : Names) (R : Nat → Value → Value → Prop)
-    (E : Nat → Value → Value → Bool) (T0 : Nat → Ty) (Ko : Value → Prop) (S : Sig)
+    (E : Nat → Value → Value → Bool) (T0 : Nat → Ty) (S : Sig)
     (tys tys' : List TypeBinding) (ps ps' : List Param) (ks : List Kind) (n : Nat) : Prop :=
   (∀ p ∈ ps, ∀ v, sizeOf v < n → Steady O Ps tys v (paramTy p)) ∧
   (∀ p ∈ ps', ∀ v, sizeOf v < n → Steady O P tys' v (paramTy p)) ∧
   (∀ vs, (∀ v ∈ vs, sizeOf v < n) → List.Forall₂ (fun v p => Typed O Ps tys v (paramTy p)) vs ps →
     ∃ vs', List.Forall₂ (fun v p => Typed O P tys' v (paramTy p)) vs' ps' ∧
-      Rel O P N R E T0 Ko S (.tuple ks) (.TupleV vs) (.TupleV vs')) ∧
+      Rel O P N R E T0 S (.tuple ks) (.TupleV vs) (.TupleV vs')) ∧
   (∀ vs, (∀ v ∈ vs, sizeOf v < n) → List.Forall₂ (fun v p => Typed O P tys' v (paramTy p)) vs ps' →
     ∃ vs', List.Forall₂ (fun v p => Typed O Ps tys v (paramTy p)) vs' ps ∧
-      Rel O P N R E T0 Ko S (.tuple ks) (.TupleV vs') (.TupleV vs))
+      Rel O P N R E T0 S (.tuple ks) (.TupleV vs') (.TupleV vs))
 
 /-- The values of the fields of a constructor relate to those of the fields of its encoding, where those of
 each field do. -/
@@ -559,8 +559,8 @@ theorem fields_below {tps : List Id} {args : List Ty} {n : Nat} {pred : Kind →
     {field : Ty → Kind → Prop} {tys tys' : List TypeBinding} {ps ps' : List Param} {ks : List Kind}
     (h : FieldsEnc N pred field tps args ps ps' ks)
     (hf : ∀ {F F' B k}, FieldEnc N (pred k) F F' B → field (fieldAt tps args B) k →
-      FieldBelow O Ps P N R E T0 Ko S tys tys' F F' k n) :
-    FieldsBelow O Ps P N R E T0 Ko S tys tys' ps ps' ks n := by
+      FieldBelow O Ps P N R E T0 S tys tys' F F' k n) :
+    FieldsBelow O Ps P N R E T0 S tys tys' ps ps' ks n := by
   induction h with
   | nil =>
     refine ⟨by simp, by simp, fun vs _ h => ?_, fun vs _ h => ?_⟩ <;> cases h <;>
@@ -592,21 +592,21 @@ theorem sort_below (hO : O.Sound) {s : Id} {args : List Ty} {k : Kind} {tps : Li
     {pred : Kind → Id → Expr → Expr → Prop} {field : Ty → Kind → Prop}
     (h : SortEnc Ps P N S pred field s args k tps) (he : erase_all args = args)
     (hm : ∀ T k, field T k → Moves O Ps T ∧ Moves O P (encTy N T))
-    (hp : PredsAlike O Ps P N R E T0 Ko S pred (bind_types tps args []) (bind_types tps (encTys N args) []))
-    (hI : InvAlike O Ps P N R E T0 Ko S s args k)
-    (hf : ∀ T k, field T k → TypedBelow O Ps P N R E T0 Ko S [] [] T (encTy N T) k n) :
-    TypedBelow O Ps P N R E T0 Ko S [] [] (.ADTType s args) (.ADTType s (encTys N args)) k (n + 1) := by
+    (hp : PredsAlike O Ps P N R E T0 S pred (bind_types tps args []) (bind_types tps (encTys N args) []))
+    (hI : InvAlike O Ps P N R E T0 S s args k)
+    (hf : ∀ T k, field T k → TypedBelow O Ps P N R E T0 S [] [] T (encTy N T) k n) :
+    TypedBelow O Ps P N R E T0 S [] [] (.ADTType s args) (.ADTType s (encTys N args)) k (n + 1) := by
   have size : ∀ {c tys} {vs : List Value}, sizeOf (Value.ADTV c tys vs) < n + 1 → ∀ v ∈ vs, sizeOf v < n := by
     intro c tys vs hs v hv
     have := List.sizeOf_lt_of_mem hv
     simp at hs
     omega
-  have rel : ∀ {c ks vs vs'}, CtorKind S c s args k ks → Rel O P N R E T0 Ko S (.tuple ks) (.TupleV vs)
-      (.TupleV vs') → Rel O P N R E T0 Ko S k (.ADTV c (erase_all args) vs)
+  have rel : ∀ {c ks vs vs'}, CtorKind S c s args k ks → Rel O P N R E T0 S (.tuple ks) (.TupleV vs)
+      (.TupleV vs') → Rel O P N R E T0 S k (.ADTV c (erase_all args) vs)
         (.ADTV c (erase_all (encTys N args)) vs') := fun hk hr => rel_ctor hk he h.noBag hr
   -- the fields of a constructor
   have fields : ∀ {c ps}, CtorDef Ps c s ps → ∃ ps' ks, CtorDef P c s ps' ∧ CtorKind S c s args k ks ∧
-      FieldsBelow O Ps P N R E T0 Ko S (bind_types tps args []) (bind_types tps (encTys N args) []) ps ps'
+      FieldsBelow O Ps P N R E T0 S (bind_types tps args []) (bind_types tps (encTys N args) []) ps ps'
         ks n := fun {c ps} hc => by
     obtain ⟨ps', ks, hc', hk, hfs⟩ := h.ctorS c ps hc
     exact ⟨ps', ks, hc', hk, fields_below hfs fun h1 h2 =>
@@ -620,14 +620,14 @@ theorem sort_below (hO : O.Sound) {s : Id} {args : List Ty} {k : Kind} {tps : Li
     exact hc2.eq hc' ▸ h1
   have fwd : ∀ {c ps vs}, CtorDef Ps c s ps → sizeOf (Value.ADTV c (erase_all args) vs) < n + 1 →
       FieldsTyped O Ps tps args vs ps → ∃ ps' vs', CtorDef P c s ps' ∧
-        FieldsTyped O P tps (encTys N args) vs' ps' ∧ Rel O P N R E T0 Ko S k (.ADTV c (erase_all args) vs)
+        FieldsTyped O P tps (encTys N args) vs' ps' ∧ Rel O P N R E T0 S k (.ADTV c (erase_all args) vs)
           (.ADTV c (erase_all (encTys N args)) vs') := fun {c ps vs} hc hs hvs => by
     obtain ⟨ps', ks, hc', hk, -, -, h1, -⟩ := fields hc
     obtain ⟨vs', h2, h3⟩ := h1 vs (size hs) hvs
     exact ⟨ps', vs', hc', h2, rel hk h3⟩
   have back : ∀ {c ps' vs}, CtorDef P c s ps' → sizeOf (Value.ADTV c (erase_all (encTys N args)) vs) < n + 1 →
       FieldsTyped O P tps (encTys N args) vs ps' → ∃ ps vs', CtorDef Ps c s ps ∧
-        FieldsTyped O Ps tps args vs' ps ∧ Rel O P N R E T0 Ko S k (.ADTV c (erase_all args) vs')
+        FieldsTyped O Ps tps args vs' ps ∧ Rel O P N R E T0 S k (.ADTV c (erase_all args) vs')
           (.ADTV c (erase_all (encTys N args)) vs) := fun {c ps' vs} hc' hs hvs => by
     obtain ⟨ps, hc⟩ := h.ctorP c ps' hc'
     obtain ⟨_, ks, hc2, hk, -, -, -, h1⟩ := fields hc

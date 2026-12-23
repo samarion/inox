@@ -38,6 +38,7 @@ object Semantics {
   final case class BVV(signed: Boolean, width: BigInt, bits: BigInt) extends Value
   final case class FPV(exponent: BigInt, significand: BigInt, bits: BigInt) extends Value
   final case class RoundingModeV(mode: RoundingMode) extends Value
+  final case class GenericV(tp: Id, id: BigInt) extends Value
   final case class TupleV(elems: List[Value]) extends Value
   final case class ClosureV(params: List[Param], body: Expr, env: Env) extends Value
   final case class SetV(base: Type, elems: List[Value]) extends Value
@@ -1555,6 +1556,11 @@ object Semantics {
           case RoundingModeV(_) => Ok((a == b))
           case _ => Stuck()
         })
+      case GenericV(_, _) =>
+        ((b) match {
+          case GenericV(_, _) => Ok((a == b))
+          case _ => Stuck()
+        })
       case TupleV(xs) =>
         ((b) match {
           case TupleV(ys) => values_eq(v_P, fuel, xs, ys)
@@ -2813,25 +2819,50 @@ object Semantics {
           }
       })
 
-    def has_closure(v: Value): Boolean =
+    def contains_function(v: Value): Boolean =
       ((v) match {
         case ClosureV(_, _, _) => true
-        case TupleV(xs) => any_has_closure(xs)
-        case ADTV(_, _, xs) => any_has_closure(xs)
+        case TupleV(xs) => any_contains_function(xs)
+        case ADTV(_, _, xs) => any_contains_function(xs)
+        case SetV(_, xs) => any_contains_function(xs)
+        case BagV(_, xs) => any_contains_function_bag(xs)
+        case MapV(_, _, xs, d) => (any_contains_function_map(xs) || contains_function(d))
         case _ => false
       })
 
-    def any_has_closure(xs: List[Value]): Boolean =
+    def any_contains_function(xs: List[Value]): Boolean =
       ((xs) match {
         case Nil() => false
-        case Cons(x, rest) => (has_closure(x) || any_has_closure(rest))
+        case Cons(x, rest) => (contains_function(x) || any_contains_function(rest))
+      })
+
+    def any_contains_function_bag(xs: List[BagEntry]): Boolean =
+      ((xs) match {
+        case Nil() => false
+        case Cons(BagEntry(x, _), rest) => (contains_function(x) || any_contains_function_bag(rest))
+      })
+
+    def any_contains_function_map(xs: List[MapEntry]): Boolean =
+      ((xs) match {
+        case Nil() => false
+        case Cons(MapEntry(k, v), rest) => ((contains_function(k) || contains_function(v)) || any_contains_function_map(rest))
+      })
+
+    def without_functions(xs: List[Value]): List[Value] =
+      ((xs) match {
+        case Nil() => Nil()
+        case Cons(x, rest) => (if (contains_function(x)) {
+            without_functions(rest)
+          } else {
+            Cons(x, without_functions(rest))
+          })
       })
 
     def set_insert(v_P: Program, fuel: BigInt, xs: List[Value], v: Value): Result[List[Value]] =
-      (if (has_closure(v)) {
+      (if (contains_function(v)) {
         Ok(Cons(v, xs))
       } else {
-        set_contains(v_P, fuel, xs, v) match {
+        set_contains(v_P, fuel, without_functions(xs), v) match {
           case Ok(in) => (if (in) {
             Ok(xs)
           } else {
@@ -3489,13 +3520,29 @@ object Semantics {
         case Cons(c, rest) => (((BigInt(0) <= c) && (c <= BigInt(196607))) && valid_chars(rest))
       })
 
+    def fp_format(e: BigInt, s: BigInt): Boolean =
+      ((BigInt(1) <= e) && (BigInt(2) <= s))
+
+    def fp_bits_ok(e: BigInt, s: BigInt, x: BigInt): Boolean =
+      (fp_format(e, s) && ((BigInt(0) <= x) && (x < pow2((e + s)))))
+
+    def value_in_range(v: Value): Boolean =
+      ((v) match {
+        case CharV(c) => ((BigInt(0) <= c) && (c < BigInt(65536)))
+        case RealV(n, d) => ((BigInt(0) < d) && (gcd(abs(n), d) == BigInt(1)))
+        case StringV(cs) => valid_chars(cs)
+        case BVV(_, w, x) => ((BigInt(0) < w) && ((BigInt(0) <= x) && (x < pow2(w))))
+        case FPV(e, s, x) => (fp_bits_ok(e, s, x) && (fp_canonical(e, s, x) == x))
+        case _ => true
+      })
+
     def distinct_values(v_P: Program, fuel: BigInt, xs: List[Value]): Result[Boolean] =
       ((xs) match {
         case Nil() => Ok(true)
-        case Cons(x, rest) => (if (has_closure(x)) {
+        case Cons(x, rest) => (if (contains_function(x)) {
             distinct_values(v_P, fuel, rest)
           } else {
-            set_contains(v_P, fuel, rest, x) match {
+            set_contains(v_P, fuel, without_functions(rest), x) match {
               case Ok(in) => (if (in) {
                 Ok(false)
               } else {
@@ -3517,6 +3564,29 @@ object Semantics {
       ((xs) match {
         case Nil() => Nil()
         case Cons(MapEntry(k, _), rest) => Cons(k, map_keys(rest))
+      })
+
+    def eq_prim(v: Value): Boolean =
+      ((v) match {
+        case IntV(_) => true
+        case BoolV(_) => true
+        case RealV(_, _) => true
+        case BVV(_, _, _) => true
+        case StringV(_) => true
+        case GenericV(_, _) => true
+        case _ => false
+      })
+
+    def mem_value(v: Value, xs: List[Value]): Boolean =
+      ((xs) match {
+        case Nil() => false
+        case Cons(y, rest) => ((v == y) || mem_value(v, rest))
+      })
+
+    def prims_distinct(xs: List[Value]): Boolean =
+      ((xs) match {
+        case Nil() => true
+        case Cons(x, rest) => ((!(eq_prim(x)) || !(mem_value(x, rest))) && prims_distinct(rest))
       })
 
     def scalar_type(t: Type): Boolean =
@@ -3663,10 +3733,22 @@ object Semantics {
         case _ => None()
       })
 
+    def same_arity(xs: List[Id], ts: List[Type]): Boolean =
+      ((xs) match {
+        case Nil() => ((ts) match {
+            case Nil() => true
+            case _ => false
+          })
+        case Cons(_, rest) => ((ts) match {
+            case Nil() => false
+            case Cons(_, more) => same_arity(rest, more)
+          })
+      })
+
     def field_types(cs: List[Constructor], ss: List[Sort], s: Id, tps: List[Type], c: Id): Option[List[Type]] =
       ((lookup_ctor(cs, c)) match {
         case Ok(Constructor(_, s2, fields)) => ((lookup_sort(ss, s)) match {
-            case Ok(Sort(_, tparams, _, _)) => (if ((s2 == s)) {
+            case Ok(Sort(_, tparams, _, _)) => (if (((s2 == s) && same_arity(tparams, tps))) {
                 Some(subst_types(zip_params(tparams, tps), param_types(fields)))
               } else {
                 None()
@@ -3775,7 +3857,7 @@ object Semantics {
         (declared_types(ss, ts) && declared_type(ss, u))
       case ADTType(srt, ts) =>
         (((lookup_sort(ss, srt)) match {
-          case Ok(_) => true
+          case Ok(Sort(_, tparams, _, _)) => same_arity(tparams, ts)
           case _ => false
         }) && declared_types(ss, ts))
       case RefinementType(_, u, _) =>
@@ -3886,6 +3968,144 @@ object Semantics {
         })
       }
 
+    def fo_type(ss: List[Sort], es: List[Id], t: Type): Boolean =
+      ((t) match {
+        case IntegerType() => true
+        case BooleanType() => true
+        case UnitType() => true
+        case CharType() => true
+        case RealType() => true
+        case StringType() => true
+        case BVType(_, _) => true
+        case FPType(_, _) => true
+        case RoundingModeType() => true
+        case TypeParameter(_) => true
+        case TupleType(ts) => fo_types(ss, es, ts)
+        case SetType(u) => fo_type(ss, es, u)
+        case MapType(k, v) => (fo_type(ss, es, k) && fo_type(ss, es, v))
+        case ADTType(s, tps) => ((!(sort_has_equality(ss, s)) && mem_id(s, es)) && fo_types(ss, es, tps))
+        case RefinementType(_, u, _) => fo_type(ss, es, u)
+        case _ => false
+      })
+
+    def fo_types(ss: List[Sort], es: List[Id], ts: List[Type]): Boolean =
+      ((ts) match {
+        case Nil() => true
+        case Cons(t, rest) => (fo_type(ss, es, t) && fo_types(ss, es, rest))
+      })
+
+    def sort_fields_fo(cs: List[Constructor], ss: List[Sort], es: List[Id], s: Id): Boolean =
+      ((cs) match {
+        case Nil() => true
+        case Cons(Constructor(_, s2, fs), rest) => ((!((s2 == s)) || fo_types(ss, es, param_types(fs))) && sort_fields_fo(rest, ss, es, s))
+      })
+
+    def filter_fields_fo(cs: List[Constructor], ss: List[Sort], es: List[Id], xs: List[Id]): List[Id] =
+      ((xs) match {
+        case Nil() => Nil()
+        case Cons(x, rest) => (if (sort_fields_fo(cs, ss, es, x)) {
+            Cons(x, filter_fields_fo(cs, ss, es, rest))
+          } else {
+            filter_fields_fo(cs, ss, es, rest)
+          })
+      })
+
+    def all_fields_fo(cs: List[Constructor], ss: List[Sort], es: List[Id], xs: List[Id]): Boolean =
+      ((xs) match {
+        case Nil() => true
+        case Cons(x, rest) => (sort_fields_fo(cs, ss, es, x) && all_fields_fo(cs, ss, es, rest))
+      })
+
+    def fo_sorts_iter(cs: List[Constructor], ss: List[Sort], k: BigInt, es: List[Id]): List[Id] =
+      (if ((k <= BigInt(0))) {
+        es
+      } else {
+        fo_sorts_iter(cs, ss, (k - BigInt(1)), filter_fields_fo(cs, ss, es, es))
+      })
+
+    def fo_sorts(cs: List[Constructor], ss: List[Sort]): List[Id] =
+      {
+        val es = fo_sorts_iter(cs, ss, (sort_count(ss) + BigInt(1)), sort_ids(ss))
+        (if (all_fields_fo(cs, ss, es, es)) {
+          es
+        } else {
+          Nil()
+        })
+      }
+
+    def comparable_type(es: List[Id], t: Type): Boolean =
+      ((t) match {
+        case IntegerType() => true
+        case BooleanType() => true
+        case UnitType() => true
+        case CharType() => true
+        case RealType() => true
+        case StringType() => true
+        case BVType(_, _) => true
+        case FPType(_, _) => true
+        case RoundingModeType() => true
+        case PropType() => true
+        case TypeParameter(_) => true
+        case TupleType(ts) => comparable_types(es, ts)
+        case SetType(u) => comparable_type(es, u)
+        case BagType(u) => comparable_type(es, u)
+        case MapType(k, v) => (comparable_type(es, k) && comparable_type(es, v))
+        case ADTType(s, tps) => (mem_id(s, es) && comparable_types(es, tps))
+        case _ => false
+      })
+
+    def comparable_types(es: List[Id], ts: List[Type]): Boolean =
+      ((ts) match {
+        case Nil() => true
+        case Cons(t, rest) => (comparable_type(es, t) && comparable_types(es, rest))
+      })
+
+    def sort_fields_comparable(cs: List[Constructor], es: List[Id], s: Id): Boolean =
+      ((cs) match {
+        case Nil() => true
+        case Cons(Constructor(_, s2, fs), rest) => ((!((s2 == s)) || comparable_types(es, erase_all(param_types(fs)))) && sort_fields_comparable(rest, es, s))
+      })
+
+    def filter_fields_comparable(cs: List[Constructor], es: List[Id], xs: List[Id]): List[Id] =
+      ((xs) match {
+        case Nil() => Nil()
+        case Cons(x, rest) => (if (sort_fields_comparable(cs, es, x)) {
+            Cons(x, filter_fields_comparable(cs, es, rest))
+          } else {
+            filter_fields_comparable(cs, es, rest)
+          })
+      })
+
+    def all_fields_comparable(cs: List[Constructor], es: List[Id], xs: List[Id]): Boolean =
+      ((xs) match {
+        case Nil() => true
+        case Cons(x, rest) => (sort_fields_comparable(cs, es, x) && all_fields_comparable(cs, es, rest))
+      })
+
+    def comparable_sorts_iter(cs: List[Constructor], k: BigInt, es: List[Id]): List[Id] =
+      (if ((k <= BigInt(0))) {
+        es
+      } else {
+        comparable_sorts_iter(cs, (k - BigInt(1)), filter_fields_comparable(cs, es, es))
+      })
+
+    def comparable_sorts(cs: List[Constructor], ss: List[Sort]): List[Id] =
+      {
+        val es = comparable_sorts_iter(cs, (sort_count(ss) + BigInt(1)), sort_ids(ss))
+        (if (all_fields_comparable(cs, es, es)) {
+          es
+        } else {
+          Nil()
+        })
+      }
+
+    def comparing(cs: List[Constructor], ss: List[Sort], k: Type, t: Type): Option[Type] =
+      (if (comparable_type(comparable_sorts(cs, ss), k)) {
+        Some(t)
+      } else {
+        None()
+      })
+
     def find_instance(gt: List[Instance], g: Id, tps: List[Type]): Option[Instance] =
       ((gt) match {
         case Nil() => None()
@@ -3904,6 +4124,18 @@ object Semantics {
             case None() => true
             case Some(f) => ((find_instance(gt, f, tps)) match {
                 case Some(Instance(_, _, ts, r)) => ((erase(r) == BooleanType()) && (erase_all(ts) == Cons(ADTType(s, tps), Nil())))
+                case None() => false
+              })
+          })
+        case _ => false
+      })
+
+    def equality_ok(ss: List[Sort], gt: List[Instance], s: Id, tps: List[Type], fs: List[Type]): Boolean =
+      ((lookup_sort(ss, s)) match {
+        case Ok(Sort(_, _, _, eq)) => ((eq) match {
+            case None() => true
+            case Some(f) => ((find_instance(gt, f, tps)) match {
+                case Some(Instance(_, _, ts, r)) => ((erase(r) == BooleanType()) && (erase_all(ts) == append_types(erase_all(fs), erase_all(fs))))
                 case None() => false
               })
           })
@@ -4014,23 +4246,23 @@ object Semantics {
                 case Some(ADTType(s, tps)) => selector_type(cs, ss, s, tps, sel)
                 case _ => None()
               })
-            case CharLiteral(c) => (if (prim_has_type(CharV(c), CharType())) {
+            case CharLiteral(c) => (if (value_in_range(CharV(c))) {
                 Some(CharType())
               } else {
                 None()
               })
-            case BVLiteral(sg, w, x) => (if (prim_has_type(BVV(sg, w, x), BVType(sg, w))) {
+            case BVLiteral(sg, w, x) => (if (value_in_range(BVV(sg, w, x))) {
                 Some(BVType(sg, w))
               } else {
                 None()
               })
             case FractionLiteral(_, _) => Some(RealType())
-            case FPLiteral(ex, m, x) => (if (prim_has_type(FPV(ex, m, fp_canonical(ex, m, x)), FPType(ex, m))) {
+            case FPLiteral(ex, m, x) => (if (fp_bits_ok(ex, m, x)) {
                 Some(FPType(ex, m))
               } else {
                 None()
               })
-            case StringLiteral(cs) => (if (valid_chars(cs)) {
+            case StringLiteral(cs) => (if (value_in_range(StringV(cs))) {
                 Some(StringType())
               } else {
                 None()
@@ -4075,11 +4307,19 @@ object Semantics {
             case FPIsNormal(a) => boolean_of(scalar_1(type_of(v_P, gt, sub, ctx, a)))
             case FPIsSubnormal(a) => boolean_of(scalar_1(type_of(v_P, gt, sub, ctx, a)))
             case BVNarrowingCast(a, w) => ((type_of(v_P, gt, sub, ctx, a)) match {
-                case Some(BVType(sg, _)) => Some(BVType(sg, w))
+                case Some(BVType(sg, _)) => (if ((BigInt(0) < w)) {
+                    Some(BVType(sg, w))
+                  } else {
+                    None()
+                  })
                 case _ => None()
               })
             case BVWideningCast(a, w) => ((type_of(v_P, gt, sub, ctx, a)) match {
-                case Some(BVType(sg, _)) => Some(BVType(sg, w))
+                case Some(BVType(sg, _)) => (if ((BigInt(0) < w)) {
+                    Some(BVType(sg, w))
+                  } else {
+                    None()
+                  })
                 case _ => None()
               })
             case BVUnsignedToSigned(a) => ((type_of(v_P, gt, sub, ctx, a)) match {
@@ -4094,7 +4334,7 @@ object Semantics {
                 case Some(BVType(_, _)) => Some(IntegerType())
                 case _ => None()
               })
-            case IntToBV(w, sg, a) => (if (is_type(IntegerType(), type_of(v_P, gt, sub, ctx, a))) {
+            case IntToBV(w, sg, a) => (if (((BigInt(0) < w) && is_type(IntegerType(), type_of(v_P, gt, sub, ctx, a)))) {
                 Some(BVType(sg, w))
               } else {
                 None()
@@ -4149,17 +4389,17 @@ object Semantics {
               } else {
                 None()
               })
-            case FPCast(ex, m, r, a) => (if ((is_type(RoundingModeType(), type_of(v_P, gt, sub, ctx, r)) && is_some_type(scalar_1(type_of(v_P, gt, sub, ctx, a))))) {
+            case FPCast(ex, m, r, a) => (if ((fp_format(ex, m) && (is_type(RoundingModeType(), type_of(v_P, gt, sub, ctx, r)) && is_some_type(scalar_1(type_of(v_P, gt, sub, ctx, a)))))) {
                 Some(FPType(ex, m))
               } else {
                 None()
               })
-            case FPFromBinary(ex, m, a) => (if (is_some_type(scalar_1(type_of(v_P, gt, sub, ctx, a)))) {
+            case FPFromBinary(ex, m, a) => (if ((fp_format(ex, m) && is_some_type(scalar_1(type_of(v_P, gt, sub, ctx, a))))) {
                 Some(FPType(ex, m))
               } else {
                 None()
               })
-            case FPToBV(w, sg, r, a) => (if ((is_type(RoundingModeType(), type_of(v_P, gt, sub, ctx, r)) && is_some_type(scalar_1(type_of(v_P, gt, sub, ctx, a))))) {
+            case FPToBV(w, sg, r, a) => (if (((BigInt(0) < w) && (is_type(RoundingModeType(), type_of(v_P, gt, sub, ctx, r)) && is_some_type(scalar_1(type_of(v_P, gt, sub, ctx, a)))))) {
                 Some(BVType(sg, w))
               } else {
                 None()
@@ -4177,7 +4417,7 @@ object Semantics {
             case Equals(a, b) => ((type_of(v_P, gt, sub, ctx, a)) match {
                 case Some(t) => ((type_of(v_P, gt, sub, ctx, b)) match {
                     case Some(u) => (if ((u == t)) {
-                        Some(BooleanType())
+                        comparing(cs, ss, t, BooleanType())
                       } else {
                         None()
                       })
@@ -4203,7 +4443,7 @@ object Semantics {
                 ((ctor_sort(cs, c)) match {
                   case Some(s) => ((field_types(cs, ss, s, tps2, c)) match {
                       case Some(fs) => ((type_of_list(v_P, gt, sub, ctx, args)) match {
-                          case Some(ats) => (if (((invariant_ok(ss, gt, s, tps2) && (ats == erase_all(fs))) && (!(sort_has_equality(ss, s)) || eq_types(ss, eq_sorts(cs, ss, true), true, fs)))) {
+                          case Some(ats) => (if ((((invariant_ok(ss, gt, s, tps2) && equality_ok(ss, gt, s, tps2, fs)) && (ats == erase_all(fs))) && (!(sort_has_equality(ss, s)) || eq_types(ss, eq_sorts(cs, ss, true), true, fs)))) {
                               Some(ADTType(s, tps2))
                             } else {
                               None()
@@ -4273,7 +4513,7 @@ object Semantics {
             case ElementOfSet(a, b) => ((type_of(v_P, gt, sub, ctx, a)) match {
                 case Some(u) => ((type_of(v_P, gt, sub, ctx, b)) match {
                     case Some(SetType(t)) => (if ((u == t)) {
-                        Some(BooleanType())
+                        comparing(cs, ss, t, BooleanType())
                       } else {
                         None()
                       })
@@ -4284,7 +4524,7 @@ object Semantics {
             case SubsetOf(a, b) => ((type_of(v_P, gt, sub, ctx, a)) match {
                 case Some(SetType(t)) => ((type_of(v_P, gt, sub, ctx, b)) match {
                     case Some(SetType(u)) => (if ((u == t)) {
-                        Some(BooleanType())
+                        comparing(cs, ss, t, BooleanType())
                       } else {
                         None()
                       })
@@ -4292,9 +4532,9 @@ object Semantics {
                   })
                 case _ => None()
               })
-            case SetIntersection(a, b) => set_op_type(type_of(v_P, gt, sub, ctx, a), type_of(v_P, gt, sub, ctx, b))
+            case SetIntersection(a, b) => comparing_set(cs, ss, set_op_type(type_of(v_P, gt, sub, ctx, a), type_of(v_P, gt, sub, ctx, b)))
             case SetUnion(a, b) => set_op_type(type_of(v_P, gt, sub, ctx, a), type_of(v_P, gt, sub, ctx, b))
-            case SetDifference(a, b) => set_op_type(type_of(v_P, gt, sub, ctx, a), type_of(v_P, gt, sub, ctx, b))
+            case SetDifference(a, b) => comparing_set(cs, ss, set_op_type(type_of(v_P, gt, sub, ctx, a), type_of(v_P, gt, sub, ctx, b)))
             case FiniteBag(es, base) => {
                 val t = erase(subst_type(sub, base))
                 (if ((bag_elem_type(v_P, t) && type_of_pairs(v_P, gt, sub, ctx, t, IntegerType(), es))) {
@@ -4333,7 +4573,7 @@ object Semantics {
                 val v = erase(subst_type(sub, vt))
                 ((type_of(v_P, gt, sub, ctx, d)) match {
                   case Some(v2) => (if ((type_of_pairs(v_P, gt, sub, ctx, k, v, es) && (v2 == v))) {
-                      Some(MapType(k, v))
+                      comparing(cs, ss, k, MapType(k, v))
                     } else {
                       None()
                     })
@@ -4343,7 +4583,7 @@ object Semantics {
             case MapApply(a, b) => ((type_of(v_P, gt, sub, ctx, a)) match {
                 case Some(MapType(k, v)) => ((type_of(v_P, gt, sub, ctx, b)) match {
                     case Some(k2) => (if ((k2 == k)) {
-                        Some(v)
+                        comparing(cs, ss, k, v)
                       } else {
                         None()
                       })
@@ -4355,7 +4595,7 @@ object Semantics {
                 case Some(MapType(k, v)) => ((type_of(v_P, gt, sub, ctx, b)) match {
                     case Some(k2) => ((type_of(v_P, gt, sub, ctx, c)) match {
                         case Some(v2) => (if (((k2 == k) && (v2 == v))) {
-                            Some(MapType(k, v))
+                            comparing(cs, ss, k, MapType(k, v))
                           } else {
                             None()
                           })
@@ -4368,7 +4608,7 @@ object Semantics {
             case MapMerge(a, b, c) => ((type_of(v_P, gt, sub, ctx, a)) match {
                 case Some(SetType(k0)) => ((type_of(v_P, gt, sub, ctx, b)) match {
                     case Some(MapType(k, v)) => ((type_of(v_P, gt, sub, ctx, c)) match {
-                        case Some(MapType(k2, v2)) => (if ((((k0 == k) && (k2 == k)) && (v2 == v))) {
+                        case Some(MapType(k2, v2)) => (if (((((k0 == k) && (k2 == k)) && (v2 == v)) && fo_type(ss, fo_sorts(cs, ss), k))) {
                             Some(MapType(k, v))
                           } else {
                             None()
@@ -4448,6 +4688,12 @@ object Semantics {
               })
             case _ => None()
           })
+        case _ => None()
+      })
+
+    def comparing_set(cs: List[Constructor], ss: List[Sort], a: Option[Type]): Option[Type] =
+      ((a) match {
+        case Some(SetType(t)) => comparing(cs, ss, t, SetType(t))
         case _ => None()
       })
 
@@ -4796,8 +5042,8 @@ object Semantics {
             case RoundingModeV(_) => true
             case _ => false
           })
-        case TypeParameter(_) => ((v) match {
-            case IntV(_) => true
+        case TypeParameter(x) => ((v) match {
+            case GenericV(y, _) => (x == y)
             case _ => false
           })
         case BVType(sg, w) => ((v) match {
@@ -6174,6 +6420,8 @@ object Semantics {
       case FPV(_, _, _) =>
         (v == w)
       case RoundingModeV(_) =>
+        (v == w)
+      case GenericV(_, _) =>
         (v == w)
       case TupleV(vs) =>
         ((w) match {

@@ -30,7 +30,7 @@ theorem each_eq {α : Type} {R : α → α → Prop} {xs xs' : List α}
 
 section
 variable {O : Oracle} {Ps P : Program} {N : Names} {R : Nat → Value → Value → Prop}
-  {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {Ko : Value → Prop} {S : Sig}
+  {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {S : Sig}
   {inv bi eq b1 b2 : Id}
 
 /-- Values of types of `PureTy` relate only to themselves. -/
@@ -40,7 +40,7 @@ theorem rel_pure_eq (hO : O.Sound) (hSo : S.Ok) {Q : Program} (hQ : SortsIn S.so
       {tenv : List TypeBinding} (vars : List Binding),
         PureTy S.sorts S.ok (Inox.CallPred.Pred S.calls) B T →
         Cond S.sorts S.ok (Inox.CallPred.Pred S.calls) n B tenv tenv → O.has_type Q (.Env tenv vars) v T = true →
-          ∀ v', Rel O P N R E T0 Ko S (pureKind S.paramKind T) v v' → v' = v := by
+          ∀ v', Rel O P N R E T0 S (pureKind S.paramKind T) v v' → v' = v := by
   have hW := hSo.1
   intro sz
   induction sz using Nat.strongRecOn with
@@ -185,7 +185,7 @@ theorem rel_pure_eq (hO : O.Sound) (hSo : S.Ok) {Q : Program} (hQ : SortsIn S.so
           PureTy S.sorts S.ok (Inox.CallPred.Pred S.calls) B (baseTy t) →
           SigPred (Inox.CallPred.Pred S.calls) (bindIds pre) t → NPL (DCtor S.sorts) pre →
             O.has_type Q (.Env tenv (pre ++ vars)) w t = true →
-              (∀ w', Rel O P N R E T0 Ko S (pureKind S.paramKind t) w w' → w' = w) ∧
+              (∀ w', Rel O P N R E T0 S (pureKind S.paramKind t) w w' → w' = w) ∧
                 Inox.Typing.Good (DCtor S.sorts) w := by
         intro pre w t hw hb hsp hN h
         have hwf := comp_wf hQ hW hR n hC pre vars hN w hb hsp (pure_wf hO hQ hW hR _ hb hC w)
@@ -212,7 +212,7 @@ theorem rel_pure_eq (hO : O.Sound) (hSo : S.Ok) {Q : Program} (hQ : SortsIn S.so
           (∀ w ∈ ws, sizeOf w < sz) →
             SigOk (Inox.CallPred.Pred S.calls) (bindIds pre) qs u → NPL (DCtor S.sorts) pre →
               O.sigma_has_type Q (.Env tenv (pre ++ vars)) ws qs u = true →
-                ∀ ws', Rel O P N R E T0 Ko S (.tuple (pureKindsP S.paramKind qs ++
+                ∀ ws', Rel O P N R E T0 S (.tuple (pureKindsP S.paramKind qs ++
                   [pureKind S.paramKind u])) (.TupleV ws) (.TupleV ws') → ws' = ws := by
         intro qs
         induction qs with
@@ -345,9 +345,9 @@ theorem rel_pure_eq (hO : O.Sound) (hSo : S.Ok) {Q : Program} (hQ : SortsIn S.so
 /-- The values of `P` that relate to a value of the type `t` of `Ps`, at the kind `k`, are of the
 type `t'` of `P`. -/
 def PairTyped (O : Oracle) (Ps P : Program) (N : Names) (R : Nat → Value → Value → Prop)
-    (E : Nat → Value → Value → Bool) (T0 : Nat → Ty) (Ko : Value → Prop) (S : Sig)
+    (E : Nat → Value → Value → Bool) (T0 : Nat → Ty) (S : Sig)
     (tys tys' : List TypeBinding) (t t' : Ty) (k : Kind) : Prop :=
-  ∀ vars vars' v v', Rel O P N R E T0 Ko S k v v' → O.has_type Ps (.Env tys vars) v t = true →
+  ∀ vars vars' v v', Rel O P N R E T0 S k v v' → O.has_type Ps (.Env tys vars) v t = true →
     O.has_type P (.Env tys' vars') v' t' = true
 
 /-- The values of `P` that relate to an element `i` are of the type of these elements. -/
@@ -356,22 +356,22 @@ def Owned (O : Oracle) (P : Program) (N : Names) (R : Nat → Value → Value �
   ElemTy O P (encTy N (T0 i)) ∧
     ∀ v v', R i v v' → O.has_type P (.Env [] []) v' (encTy N (T0 i)) = true
 
-theorem elem_pair (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) {tys tys' : List TypeBinding}
+theorem elem_pair (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) {tys tys' : List TypeBinding}
     {i : Nat} {A A' : Ty} {k : Kind} (hq : S.quant i = true) (hk : BagKind S i k)
     (eS : O.resolve tys A = T0 i) (eP : O.resolve tys' A' = encTy N (T0 i))
     (he : ∀ v v', R i v v' → O.has_type Ps (.Env [] []) v (T0 i) = true →
       O.has_type P (.Env [] []) v' (encTy N (T0 i)) = true) :
-    PairTyped O Ps P N R E T0 Ko S tys tys' A A' k := by
+    PairTyped O Ps P N R E T0 S tys tys' A A' k := by
   intro vars vars' v v' hr hv
   have hA := hB.typed i hq
   rw [hA.tyS.same tys vars _ v eS] at hv
   rw [hA.tyP.same tys' vars' _ v' eP]
   exact he v v' (rel_bagKind hB.toBaseCore hk hr) hv
 
-theorem pure_pair (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
+theorem pure_pair (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
     (hC : Inox.CallPred.Same S.calls Ps P) {tys tys' : List TypeBinding} {t : Ty}
     (h : PureTy S.sorts S.ok (Inox.CallPred.Pred S.calls) [] t) :
-    PairTyped O Ps P N R E T0 Ko S tys tys' t t (pureKind S.paramKind t) := by
+    PairTyped O Ps P N R E T0 S tys tys' t t (pureKind S.paramKind t) := by
   have hO := hB.sound
   intro vars vars' v v' hr hv
   have pS := Inox.CallPred.pred_wf (O := O) hC.1 (invCalls hSo hB.sortsS)
@@ -383,10 +383,10 @@ theorem pure_pair (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
     (Nat.le_refl _) 0 vars vars' h (by simp [Cond])]
   exact hv
 
-theorem bag_pair (hB : BaseCore O Ps P N R E T0 Ko S inv bi eq b1 b2) {i : Nat} {A A' : Ty}
+theorem bag_pair (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2) {i : Nat} {A A' : Ty}
     {tys tys' : List TypeBinding} (ho : Owned O P N R T0 i)
     (eP : O.resolve tys' A' = encTy N (T0 i)) :
-    PairTyped O Ps P N R E T0 Ko S tys tys' (.BagType A) (.ADTType N.wbag [A']) (.bag i) := by
+    PairTyped O Ps P N R E T0 S tys tys' (.BagType A) (.ADTType N.wbag [A']) (.bag i) := by
   intro vars vars' v v' hr _
   have hO := hB.sound
   cases hr with
@@ -401,11 +401,11 @@ theorem bag_pair (hB : BaseCore O Ps P N R E T0 Ko S inv bi eq b1 b2) {i : Nat} 
       simp only [Oracle.answer]
       rw [ho.1.same tys' [] _ k' eP]; exact ho.2 k k' hk)
 
-theorem set_pair (hB : BaseCore O Ps P N R E T0 Ko S inv bi eq b1 b2) {A A' : Ty} {k : Kind}
-    {tys tys' : List TypeBinding} (hA : TypedAlike O Ps P N R E T0 Ko S tys tys' A A' k)
-    (hp : PairTyped O Ps P N R E T0 Ko S tys tys' A A' k) (hk : Fo S k)
+theorem set_pair (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2) {A A' : Ty} {k : Kind}
+    {tys tys' : List TypeBinding} (hA : TypedAlike O Ps P N R E T0 S tys tys' A A' k)
+    (hp : PairTyped O Ps P N R E T0 S tys tys' A A' k) (hk : Fo S k)
     (hT : erase (O.resolve tys' A') = encTy N (erase (O.resolve tys A))) :
-    PairTyped O Ps P N R E T0 Ko S tys tys' (.SetType A) (.SetType A') (.set k) := by
+    PairTyped O Ps P N R E T0 S tys tys' (.SetType A) (.SetType A') (.set k) := by
   intro vars vars' v v' hr hv
   have hO := hB.sound
   obtain ⟨t, t', xs, xs', rfl, rfl, he, ht⟩ := rel_set_inv hr
@@ -418,15 +418,15 @@ theorem set_pair (hB : BaseCore O Ps P N R E T0 Ko S inv bi eq b1 b2) {A A' : Ty
   · obtain ⟨x, hx1, hr⟩ := he.symm.left' x' hx'
     exact hp vars vars' x x' hr (hx x hx1)
 
-theorem map_pair (hB : BaseCore O Ps P N R E T0 Ko S inv bi eq b1 b2) {A A' B B' : Ty}
+theorem map_pair (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2) {A A' B B' : Ty}
     {kk kv : Kind} {tys tys' : List TypeBinding}
-    (hA : TypedAlike O Ps P N R E T0 Ko S tys tys' A A' kk)
-    (hV : TypedAlike O Ps P N R E T0 Ko S tys tys' B B' kv)
-    (pA : PairTyped O Ps P N R E T0 Ko S tys tys' A A' kk)
-    (pV : PairTyped O Ps P N R E T0 Ko S tys tys' B B' kv) (hk : Fo S kk)
+    (hA : TypedAlike O Ps P N R E T0 S tys tys' A A' kk)
+    (hV : TypedAlike O Ps P N R E T0 S tys tys' B B' kv)
+    (pA : PairTyped O Ps P N R E T0 S tys tys' A A' kk)
+    (pV : PairTyped O Ps P N R E T0 S tys tys' B B' kv) (hk : Fo S kk)
     (hT : erase (O.resolve tys' A') = encTy N (erase (O.resolve tys A)))
     (hU : erase (O.resolve tys' B') = encTy N (erase (O.resolve tys B))) :
-    PairTyped O Ps P N R E T0 Ko S tys tys' (.MapType A B) (.MapType A' B') (.map kk kv) := by
+    PairTyped O Ps P N R E T0 S tys tys' (.MapType A B) (.MapType A' B') (.map kk kv) := by
   intro vars vars' v v' hr hv
   have hO := hB.sound
   obtain ⟨kt, kt', vt, vt', xs, xs', d, d', rfl, rfl, he, hd, ht, ht'⟩ := rel_map_inv hr
@@ -443,17 +443,17 @@ theorem map_pair (hB : BaseCore O Ps P N R E T0 Ko S inv bi eq b1 b2) {A A' B B'
     exact ⟨pA vars vars' k k' hr.1 h.1, pV vars vars' w w' hr.2 h.2⟩
 
 theorem nil_pair (hO : O.Sound) {tys tys' : List TypeBinding} :
-    PairTyped O Ps P N R E T0 Ko S tys tys' (.TupleType []) (.TupleType []) (.tuple []) := by
+    PairTyped O Ps P N R E T0 S tys tys' (.TupleType []) (.TupleType []) (.tuple []) := by
   intro vars vars' v v' hr _
   cases hr
   exact (nil_typed hO P _ _).2.2 rfl
 
 theorem cons_pair (hO : O.Sound) {tys tys' : List TypeBinding} {t t' : Ty} {ts ts' : List Ty}
-    {k : Kind} {ks : List Kind} (hA : TypedAlike O Ps P N R E T0 Ko S tys tys' t t' k)
-    (hr : TypedAlike O Ps P N R E T0 Ko S tys tys' (.TupleType ts) (.TupleType ts') (.tuple ks))
-    (pA : PairTyped O Ps P N R E T0 Ko S tys tys' t t' k)
-    (pr : PairTyped O Ps P N R E T0 Ko S tys tys' (.TupleType ts) (.TupleType ts') (.tuple ks)) :
-    PairTyped O Ps P N R E T0 Ko S tys tys' (.TupleType (t :: ts)) (.TupleType (t' :: ts'))
+    {k : Kind} {ks : List Kind} (hA : TypedAlike O Ps P N R E T0 S tys tys' t t' k)
+    (hr : TypedAlike O Ps P N R E T0 S tys tys' (.TupleType ts) (.TupleType ts') (.tuple ks))
+    (pA : PairTyped O Ps P N R E T0 S tys tys' t t' k)
+    (pr : PairTyped O Ps P N R E T0 S tys tys' (.TupleType ts) (.TupleType ts') (.tuple ks)) :
+    PairTyped O Ps P N R E T0 S tys tys' (.TupleType (t :: ts)) (.TupleType (t' :: ts'))
       (.tuple (k :: ks)) := by
   intro vars vars' v v' h hv
   obtain ⟨u, us, rfl, h1, h2⟩ :=
@@ -464,14 +464,14 @@ theorem cons_pair (hO : O.Sound) {tys tys' : List TypeBinding} {t t' : Ty} {ts t
     ⟨_, _, rfl, pA vars vars' _ _ r1 h1, pr vars vars' _ _ r2 h2⟩
 
 theorem refine_pair (hO : O.Sound) {tys tys' : List TypeBinding} {t t' : Ty} {k : Kind} {x : Id}
-    {p p' : Expr} (h : TypedAlike O Ps P N R E T0 Ko S tys tys' t t' k)
-    (pA : PairTyped O Ps P N R E T0 Ko S tys tys' t t' k)
-    (hp : ∀ vars vars' v v', Rel O P N R E T0 Ko S k v v' →
+    {p p' : Expr} (h : TypedAlike O Ps P N R E T0 S tys tys' t t' k)
+    (pA : PairTyped O Ps P N R E T0 S tys tys' t t' k)
+    (hp : ∀ vars vars' v v', Rel O P N R E T0 S k v v' →
       O.WF (.holds Ps (.Env tys (.Binding x v :: vars)) p) ∧
       O.WF (.holds P (.Env tys' (.Binding x v' :: vars')) p') ∧
       O.holds Ps (.Env tys (.Binding x v :: vars)) p =
         O.holds P (.Env tys' (.Binding x v' :: vars')) p') :
-    PairTyped O Ps P N R E T0 Ko S tys tys' (.RefinementType x t p) (.RefinementType x t' p') k := by
+    PairTyped O Ps P N R E T0 S tys tys' (.RefinementType x t p) (.RefinementType x t' p') k := by
   intro vars vars' v v' hr hv
   have h' := refine_alike hO h hp
   have iff : ∀ (Q : Program) (tenv : List TypeBinding) (vars : List Binding) (v : Value) (t : Ty)
@@ -587,14 +587,14 @@ theorem paramKind_erase (hO : O.Sound) {Te : Nat → Ty → Prop} (tys : List Ty
 
 /-- The values of `P` that relate to a value of a type of the input are of the type that the
 encoder makes of it. -/
-theorem param_pair (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
+theorem param_pair (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
     (hC : Inox.CallPred.Same S.calls Ps P) {Te : Nat → Ty → Prop}
     {tys tys' : List TypeBinding} (hT : TysAt O N Te T0 tys tys')
     (he : ∀ i, S.quant i = true → ∀ v v', R i v v' → O.has_type Ps (.Env [] []) v (T0 i) = true →
       O.has_type P (.Env [] []) v' (encTy N (T0 i)) = true)
     {t t' : Ty} {k : Kind} (h : ParamKind S N Te t t' k)
     (hp : BagsPlain t) (ho : BagsOf (fun A => ∀ i, Te i A → Owned O P N R T0 i) t) :
-    PairTyped O Ps P N R E T0 Ko S tys tys' t t' k := by
+    PairTyped O Ps P N R E T0 S tys tys' t t' k := by
   have hO := hB.sound
   induction h with
   | @elem i T T' k h hq hk hT' hn =>
@@ -630,14 +630,14 @@ theorem param_pair (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
 
 /-- `param_pair` for the values of a type without its refinements, in environments without
 bindings. -/
-theorem arg_pair (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
+theorem arg_pair (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
     (hC : Inox.CallPred.Same S.calls Ps P) {Te : Nat → Ty → Prop} {tys tys' : List TypeBinding}
     (hT : TysAt O N Te T0 tys tys')
     (he : ∀ i, S.quant i = true → ∀ v v', R i v v' → O.has_type Ps (.Env [] []) v (T0 i) = true →
       O.has_type P (.Env [] []) v' (encTy N (T0 i)) = true)
     {t : Ty} {k : Kind} (h : ArgTy S N Te t k)
     (ho : BagsOf (fun A => ∀ i, Te i A → Owned O P N R T0 i) t) :
-    PairTyped O Ps P N R E T0 Ko S [] [] (erase (O.resolve tys t))
+    PairTyped O Ps P N R E T0 S [] [] (erase (O.resolve tys t))
       (erase (O.resolve tys' (encTy N t))) k := by
   have hO := hB.sound
   have enc0 : ∀ i, O.resolve [] (encTy N (T0 i)) = encTy N (T0 i) := fun i => by
@@ -790,15 +790,15 @@ theorem Owned.ownedC {i : Nat} (h : Owned O P N R T0 i) : OwnedC O P N R T0 i :=
 
 /-- `PairTyped` for the values of `P` that check at the type of `P`. -/
 def PairTypedC (O : Oracle) (Ps P : Program) (N : Names) (R : Nat → Value → Value → Prop)
-    (E : Nat → Value → Value → Bool) (T0 : Nat → Ty) (Ko : Value → Prop) (S : Sig)
+    (E : Nat → Value → Value → Bool) (T0 : Nat → Ty) (S : Sig)
     (tys tys' : List TypeBinding) (t t' : Ty) (k : Kind) : Prop :=
-  ∀ gt vars vars' v v', Rel O P N R E T0 Ko S k v v' → O.has_type Ps (.Env tys vars) v t = true →
+  ∀ gt vars vars' v v', Rel O P N R E T0 S k v v' → O.has_type Ps (.Env tys vars) v t = true →
     ValChecks O P gt (erase (O.resolve tys' t')) v' →
     O.has_type P (.Env tys' vars') v' t' = true
 
 theorem PairTyped.checked {tys tys' : List TypeBinding} {t t' : Ty} {k : Kind}
-    (h : PairTyped O Ps P N R E T0 Ko S tys tys' t t' k) :
-    PairTypedC O Ps P N R E T0 Ko S tys tys' t t' k :=
+    (h : PairTyped O Ps P N R E T0 S tys tys' t t' k) :
+    PairTypedC O Ps P N R E T0 S tys tys' t t' k :=
   fun _ vars vars' v v' hr hv _ => h vars vars' v v' hr hv
 
 /-- The keys of a tree of the encoder's bags that checks at the elements `A` check at `A`. -/
@@ -847,10 +847,10 @@ theorem wrap_check (hW : HasWrap N eq P) {gt : List Instance} {A : Ty} (hA : era
   simp only [erase_all, erase, hA] at hc
   exact hc.tuple.1
 
-theorem bag_pairC (hB : BaseCore O Ps P N R E T0 Ko S inv bi eq b1 b2) {i : Nat} {A A' : Ty}
+theorem bag_pairC (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2) {i : Nat} {A A' : Ty}
     {tys tys' : List TypeBinding} (ho : OwnedC O P N R T0 i)
     (eP : O.resolve tys' A' = encTy N (T0 i)) :
-    PairTypedC O Ps P N R E T0 Ko S tys tys' (.BagType A) (.ADTType N.wbag [A']) (.bag i) := by
+    PairTypedC O Ps P N R E T0 S tys tys' (.BagType A) (.ADTType N.wbag [A']) (.bag i) := by
   intro gt vars vars' v v' hr _ hc
   have hO := hB.sound
   cases hr with
@@ -870,11 +870,11 @@ theorem bag_pairC (hB : BaseCore O Ps P N R E T0 Ko S inv bi eq b1 b2) {i : Nat}
       simp only [Oracle.answer]
       rw [ho.1.same tys' [] _ k' eP]; exact ho.2 gt k k' hk' (keys k' hk))
 
-theorem set_pairC (hB : BaseCore O Ps P N R E T0 Ko S inv bi eq b1 b2) {A A' : Ty} {k : Kind}
-    {tys tys' : List TypeBinding} (hA : TypedAlike O Ps P N R E T0 Ko S tys tys' A A' k)
-    (hp : PairTypedC O Ps P N R E T0 Ko S tys tys' A A' k) (hk : Fo S k)
+theorem set_pairC (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2) {A A' : Ty} {k : Kind}
+    {tys tys' : List TypeBinding} (hA : TypedAlike O Ps P N R E T0 S tys tys' A A' k)
+    (hp : PairTypedC O Ps P N R E T0 S tys tys' A A' k) (hk : Fo S k)
     (hT : erase (O.resolve tys' A') = encTy N (erase (O.resolve tys A))) :
-    PairTypedC O Ps P N R E T0 Ko S tys tys' (.SetType A) (.SetType A') (.set k) := by
+    PairTypedC O Ps P N R E T0 S tys tys' (.SetType A) (.SetType A') (.set k) := by
   intro gt vars vars' v v' hr hv hc
   have hO := hB.sound
   obtain ⟨t, t', xs, xs', rfl, rfl, he, ht⟩ := rel_set_inv hr
@@ -889,15 +889,15 @@ theorem set_pairC (hB : BaseCore O Ps P N R E T0 Ko S inv bi eq b1 b2) {A A' : T
   · obtain ⟨x, hx1, hr⟩ := he.symm.left' x' hx'
     exact hp gt vars vars' x x' hr (hx x hx1) (hc.set x' hx')
 
-theorem map_pairC (hB : BaseCore O Ps P N R E T0 Ko S inv bi eq b1 b2) {A A' B B' : Ty}
+theorem map_pairC (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2) {A A' B B' : Ty}
     {kk kv : Kind} {tys tys' : List TypeBinding}
-    (hA : TypedAlike O Ps P N R E T0 Ko S tys tys' A A' kk)
-    (hV : TypedAlike O Ps P N R E T0 Ko S tys tys' B B' kv)
-    (pA : PairTypedC O Ps P N R E T0 Ko S tys tys' A A' kk)
-    (pV : PairTypedC O Ps P N R E T0 Ko S tys tys' B B' kv) (hk : Fo S kk)
+    (hA : TypedAlike O Ps P N R E T0 S tys tys' A A' kk)
+    (hV : TypedAlike O Ps P N R E T0 S tys tys' B B' kv)
+    (pA : PairTypedC O Ps P N R E T0 S tys tys' A A' kk)
+    (pV : PairTypedC O Ps P N R E T0 S tys tys' B B' kv) (hk : Fo S kk)
     (hT : erase (O.resolve tys' A') = encTy N (erase (O.resolve tys A)))
     (hU : erase (O.resolve tys' B') = encTy N (erase (O.resolve tys B))) :
-    PairTypedC O Ps P N R E T0 Ko S tys tys' (.MapType A B) (.MapType A' B') (.map kk kv) := by
+    PairTypedC O Ps P N R E T0 S tys tys' (.MapType A B) (.MapType A' B') (.map kk kv) := by
   intro gt vars vars' v v' hr hv hc
   have hO := hB.sound
   obtain ⟨kt, kt', vt, vt', xs, xs', d, d', rfl, rfl, he, hd, ht, ht'⟩ := rel_map_inv hr
@@ -917,11 +917,11 @@ theorem map_pairC (hB : BaseCore O Ps P N R E T0 Ko S inv bi eq b1 b2) {A A' B B
     exact ⟨pA gt vars vars' k k' hr.1 h.1 c.1, pV gt vars vars' w w' hr.2 h.2 c.2⟩
 
 theorem cons_pairC (hO : O.Sound) {tys tys' : List TypeBinding} {t t' : Ty} {ts ts' : List Ty}
-    {k : Kind} {ks : List Kind} (hA : TypedAlike O Ps P N R E T0 Ko S tys tys' t t' k)
-    (hr : TypedAlike O Ps P N R E T0 Ko S tys tys' (.TupleType ts) (.TupleType ts') (.tuple ks))
-    (pA : PairTypedC O Ps P N R E T0 Ko S tys tys' t t' k)
-    (pr : PairTypedC O Ps P N R E T0 Ko S tys tys' (.TupleType ts) (.TupleType ts') (.tuple ks)) :
-    PairTypedC O Ps P N R E T0 Ko S tys tys' (.TupleType (t :: ts)) (.TupleType (t' :: ts'))
+    {k : Kind} {ks : List Kind} (hA : TypedAlike O Ps P N R E T0 S tys tys' t t' k)
+    (hr : TypedAlike O Ps P N R E T0 S tys tys' (.TupleType ts) (.TupleType ts') (.tuple ks))
+    (pA : PairTypedC O Ps P N R E T0 S tys tys' t t' k)
+    (pr : PairTypedC O Ps P N R E T0 S tys tys' (.TupleType ts) (.TupleType ts') (.tuple ks)) :
+    PairTypedC O Ps P N R E T0 S tys tys' (.TupleType (t :: ts)) (.TupleType (t' :: ts'))
       (.tuple (k :: ks)) := by
   intro gt vars vars' v v' h hv hc
   obtain ⟨u, us, rfl, h1, h2⟩ :=
@@ -938,13 +938,13 @@ theorem cons_pairC (hO : O.Sound) {tys tys' : List TypeBinding} {t t' : Ty} {ts 
 
 /-- `elem_pair` for the values of `P` that check, where those that relate to elements `i`, to typed
 values, and check are typed. -/
-theorem elem_pairC (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) {tys tys' : List TypeBinding}
+theorem elem_pairC (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) {tys tys' : List TypeBinding}
     {i : Nat} {A A' : Ty} {k : Kind} (hq : S.quant i = true) (hk : BagKind S i k)
     (eS : O.resolve tys A = T0 i) (eP : O.resolve tys' A' = encTy N (T0 i))
     (he : ∀ gt v v', R i v v' → O.has_type Ps (.Env [] []) v (T0 i) = true →
       ValChecks O P gt (encTy N (T0 i)) v' →
       O.has_type P (.Env [] []) v' (encTy N (T0 i)) = true) :
-    PairTypedC O Ps P N R E T0 Ko S tys tys' A A' k := by
+    PairTypedC O Ps P N R E T0 S tys tys' A A' k := by
   intro gt vars vars' v v' hr hv hc
   have hA := hB.typed i hq
   rw [hA.tyS.same tys vars _ v eS] at hv
@@ -954,7 +954,7 @@ theorem elem_pairC (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) {tys tys' : 
 
 /-- `arg_pair` for the values of `P` that check, where the elements of the bags in the type that
 relate and check are typed (`OwnedC`). -/
-theorem arg_pairC (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
+theorem arg_pairC (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
     (hC : Inox.CallPred.Same S.calls Ps P) {Te : Nat → Ty → Prop} {tys tys' : List TypeBinding}
     (hT : TysAt O N Te T0 tys tys')
     (he : ∀ i, S.quant i = true → ∀ gt v v', R i v v' → O.has_type Ps (.Env [] []) v (T0 i) = true →
@@ -962,7 +962,7 @@ theorem arg_pairC (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
       O.has_type P (.Env [] []) v' (encTy N (T0 i)) = true)
     {t : Ty} {k : Kind} (h : ArgTy S N Te t k)
     (ho : BagsOf (fun A => ∀ i, Te i A → OwnedC O P N R T0 i) t) :
-    PairTypedC O Ps P N R E T0 Ko S [] [] (erase (O.resolve tys t))
+    PairTypedC O Ps P N R E T0 S [] [] (erase (O.resolve tys t))
       (erase (O.resolve tys' (encTy N t))) k := by
   have hO := hB.sound
   have enc0 : ∀ i, O.resolve [] (encTy N (T0 i)) = encTy N (T0 i) := fun i => by

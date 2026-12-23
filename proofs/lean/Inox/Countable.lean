@@ -644,6 +644,7 @@ inductive MValue : Type where
   | BVV : Bool → Int → Int → MValue
   | FPV : Int → Int → Int → MValue
   | RoundingModeV : RoundingMode → MValue
+  | GenericV : Id → Int → MValue
   | TupleV : MLValue → MValue
   | ClosureV : List Param → Expr → MEnv → MValue
   | PropV : Expr → MEnv → MValue
@@ -687,6 +688,7 @@ def toValue : Value → MValue
   | .BVV x0 x1 x2 => .BVV (x0) (x1) (x2)
   | .FPV x0 x1 x2 => .FPV (x0) (x1) (x2)
   | .RoundingModeV x0 => .RoundingModeV (x0)
+  | .GenericV x0 x1 => .GenericV (x0) (x1)
   | .TupleV x0 => .TupleV (toLValue x0)
   | .ClosureV x0 x1 x2 => .ClosureV (x0) (x1) (toEnv x2)
   | .PropV x0 x1 => .PropV (x0) (toEnv x1)
@@ -727,6 +729,7 @@ def ofValue : MValue → Value
   | .BVV x0 x1 x2 => .BVV (x0) (x1) (x2)
   | .FPV x0 x1 x2 => .FPV (x0) (x1) (x2)
   | .RoundingModeV x0 => .RoundingModeV (x0)
+  | .GenericV x0 x1 => .GenericV (x0) (x1)
   | .TupleV x0 => .TupleV (ofLValue x0)
   | .ClosureV x0 x1 x2 => .ClosureV (x0) (x1) (ofEnv x2)
   | .PropV x0 x1 => .PropV (x0) (ofEnv x1)
@@ -767,6 +770,7 @@ theorem back_toValue : ∀ x : Value, ofValue (toValue x) = x
   | .BVV x0 x1 x2 => by simp only [toValue, ofValue]
   | .FPV x0 x1 x2 => by simp only [toValue, ofValue]
   | .RoundingModeV x0 => by simp only [toValue, ofValue]
+  | .GenericV x0 x1 => by simp only [toValue, ofValue]
   | .TupleV x0 => by simp only [toValue, ofValue, back_toLValue x0]
   | .ClosureV x0 x1 x2 => by simp only [toValue, ofValue, back_toEnv x2]
   | .PropV x0 x1 => by simp only [toValue, ofValue, back_toEnv x1]

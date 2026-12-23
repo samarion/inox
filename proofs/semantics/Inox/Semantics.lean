@@ -183,6 +183,7 @@ inductive Value : Type where
   | BVV (signed : Bool) (width : Int) (bits : Int) : Value
   | FPV (exponent : Int) (significand : Int) (bits : Int) : Value
   | RoundingModeV (mode : RoundingMode) : Value
+  | GenericV (tp : Id) (id : Int) : Value
   | TupleV (elems : List Value) : Value
   | ClosureV (params : List Param) (body : Expr) (env : Env) : Value
   | SetV (base : Ty) (elems : List Value) : Value
@@ -1878,30 +1879,60 @@ def nth (vs : List Value) (i : Int) : Result Value :=
       (nth rest (i - (1 : Int)))))
 
 mutual
-def has_closure (v : Value) : Bool :=
+def contains_function (v : Value) : Bool :=
   (match v with
   | (Value.ClosureV _ _ _) =>
     true
   | (Value.TupleV xs) =>
-    (any_has_closure xs)
+    (any_contains_function xs)
   | (Value.ADTV _ _ xs) =>
-    (any_has_closure xs)
+    (any_contains_function xs)
+  | (Value.SetV _ xs) =>
+    (any_contains_function xs)
+  | (Value.BagV _ xs) =>
+    (any_contains_function_bag xs)
+  | (Value.MapV _ _ xs d) =>
+    ((any_contains_function_map xs) || (contains_function d))
   | _ =>
     false)
 
-def any_has_closure (xs : List Value) : Bool :=
+def any_contains_function (xs : List Value) : Bool :=
   (match xs with
   | List.nil =>
     false
   | (List.cons x rest) =>
-    ((has_closure x) || (any_has_closure rest)))
+    ((contains_function x) || (any_contains_function rest)))
+
+def any_contains_function_bag (xs : List BagEntry) : Bool :=
+  (match xs with
+  | List.nil =>
+    false
+  | (List.cons (BagEntry.BagEntry x _) rest) =>
+    ((contains_function x) || (any_contains_function_bag rest)))
+
+def any_contains_function_map (xs : List MapEntry) : Bool :=
+  (match xs with
+  | List.nil =>
+    false
+  | (List.cons (MapEntry.MapEntry k v) rest) =>
+    (((contains_function k) || (contains_function v)) || (any_contains_function_map rest)))
 end
 
+def without_functions (xs : List Value) : List Value :=
+  (match xs with
+  | List.nil =>
+    List.nil
+  | (List.cons x rest) =>
+    (if _h : (contains_function x) = true then
+      (without_functions rest)
+    else
+      (List.cons x (without_functions rest))))
+
 def set_insert (O : Oracle) (P : Program) (fuel : Int) (xs : List Value) (v : Value) : Result (List Value) :=
-  (if _h : (has_closure v) = true then
+  (if _h : (contains_function v) = true then
     (Result.Ok (List.cons v xs))
   else
-    (match (O.set_contains P fuel xs v) with
+    (match (O.set_contains P fuel (without_functions xs) v) with
     | Result.Ok in_ =>
       (if _h : in_ = true then
         (Result.Ok xs)
@@ -3622,15 +3653,36 @@ def same_entry (O : Oracle) (P : Program) (n : Int) (ys : List MapEntry) (e : Va
 termination_by (n.toNat, sizeOf ys + sizeOf e + sizeOf k + sizeOf v, 0)
 end
 
+def fp_format (e : Int) (s : Int) : Bool :=
+  ((decide ((1 : Int) ≤ e)) && (decide ((2 : Int) ≤ s)))
+
+def fp_bits_ok (e : Int) (s : Int) (x : Int) : Bool :=
+  ((fp_format e s) && ((decide ((0 : Int) ≤ x)) && (decide (x < (pow2 (e + s))))))
+
+def value_in_range (v : Value) : Bool :=
+  (match v with
+  | (Value.CharV c) =>
+    ((decide ((0 : Int) ≤ c)) && (decide (c < (65536 : Int))))
+  | (Value.RealV n d) =>
+    ((decide ((0 : Int) < d)) && (decide ((gcd (abs n) d) = (1 : Int))))
+  | (Value.StringV cs) =>
+    (valid_chars cs)
+  | (Value.BVV _ w x) =>
+    ((decide ((0 : Int) < w)) && ((decide ((0 : Int) ≤ x)) && (decide (x < (pow2 w)))))
+  | (Value.FPV e s x) =>
+    ((fp_bits_ok e s x) && (decide ((fp_canonical e s x) = x)))
+  | _ =>
+    true)
+
 def distinct_values (O : Oracle) (P : Program) (fuel : Int) (xs : List Value) : Result Bool :=
   (match xs with
   | List.nil =>
     (Result.Ok true)
   | (List.cons x rest) =>
-    (if _h : (has_closure x) = true then
+    (if _h : (contains_function x) = true then
       (distinct_values O P fuel rest)
     else
-      (match (O.set_contains P fuel rest x) with
+      (match (O.set_contains P fuel (without_functions rest) x) with
       | Result.Ok in_ =>
         (if _h : in_ = true then
           (Result.Ok false)
@@ -3652,6 +3704,37 @@ def map_keys (xs : List MapEntry) : List Value :=
     List.nil
   | (List.cons (MapEntry.MapEntry k _) rest) =>
     (List.cons k (map_keys rest)))
+
+def eq_prim (v : Value) : Bool :=
+  (match v with
+  | (Value.IntV _) =>
+    true
+  | (Value.BoolV _) =>
+    true
+  | (Value.RealV _ _) =>
+    true
+  | (Value.BVV _ _ _) =>
+    true
+  | (Value.StringV _) =>
+    true
+  | (Value.GenericV _ _) =>
+    true
+  | _ =>
+    false)
+
+def mem_value (v : Value) (xs : List Value) : Bool :=
+  (match xs with
+  | List.nil =>
+    false
+  | (List.cons y rest) =>
+    ((decide (v = y)) || (mem_value v rest)))
+
+def prims_distinct (xs : List Value) : Bool :=
+  (match xs with
+  | List.nil =>
+    true
+  | (List.cons x rest) =>
+    (((!(eq_prim x)) || (!(mem_value x rest))) && (prims_distinct rest)))
 
 def scalar_type (t : Ty) : Bool :=
   (match t with
@@ -3819,12 +3902,27 @@ def ctor_sort (cs : List Constructor) (c : Id) : Option Id :=
   | _ =>
     Option.none)
 
+def same_arity (xs : List Id) (ts : List Ty) : Bool :=
+  (match xs with
+  | List.nil =>
+    (match ts with
+    | List.nil =>
+      true
+    | _ =>
+      false)
+  | (List.cons _ rest) =>
+    (match ts with
+    | List.nil =>
+      false
+    | (List.cons _ more) =>
+      (same_arity rest more)))
+
 def field_types (cs : List Constructor) (ss : List ADTSort) (s : Id) (tps : List Ty) (c : Id) : Option (List Ty) :=
   (match (lookup_ctor cs c) with
   | (Result.Ok (Constructor.Constructor _ s2 fields)) =>
     (match (lookup_sort ss s) with
     | (Result.Ok (ADTSort.Sort _ tparams _ _)) =>
-      (if _h : s2 = s then
+      (if _h : (s2 = s) ∧ ((same_arity tparams tps) = true) then
         (Option.some (subst_types (zip_params tparams tps) (param_types fields)))
       else
         Option.none)
@@ -3942,8 +4040,8 @@ def declared_type (ss : List ADTSort) (t : Ty) : Bool :=
     ((declared_types ss ts) && (declared_type ss u))
   | (Ty.ADTType srt ts) =>
     ((match (lookup_sort ss srt) with
-    | (Result.Ok _) =>
-      true
+    | (Result.Ok (ADTSort.Sort _ tparams _ _)) =>
+      (same_arity tparams ts)
     | _ =>
       false) && (declared_types ss ts))
   | (Ty.RefinementType _ u _) =>
@@ -4077,6 +4175,180 @@ def eq_sorts (cs : List Constructor) (ss : List ADTSort) (sets : Bool) : List Id
   else
     List.nil))
 
+mutual
+def fo_type (ss : List ADTSort) (es : List Id) (t : Ty) : Bool :=
+  (match t with
+  | Ty.IntegerType =>
+    true
+  | Ty.BooleanType =>
+    true
+  | Ty.UnitType =>
+    true
+  | Ty.CharType =>
+    true
+  | Ty.RealType =>
+    true
+  | Ty.StringType =>
+    true
+  | (Ty.BVType _ _) =>
+    true
+  | (Ty.FPType _ _) =>
+    true
+  | Ty.RoundingModeType =>
+    true
+  | (Ty.TypeParameter _) =>
+    true
+  | (Ty.TupleType ts) =>
+    (fo_types ss es ts)
+  | (Ty.SetType u) =>
+    (fo_type ss es u)
+  | (Ty.MapType k v) =>
+    ((fo_type ss es k) && (fo_type ss es v))
+  | (Ty.ADTType s tps) =>
+    (((!(sort_has_equality ss s)) && (mem_id s es)) && (fo_types ss es tps))
+  | (Ty.RefinementType _ u _) =>
+    (fo_type ss es u)
+  | _ =>
+    false)
+
+def fo_types (ss : List ADTSort) (es : List Id) (ts : List Ty) : Bool :=
+  (match ts with
+  | List.nil =>
+    true
+  | (List.cons t rest) =>
+    ((fo_type ss es t) && (fo_types ss es rest)))
+end
+
+def sort_fields_fo (cs : List Constructor) (ss : List ADTSort) (es : List Id) (s : Id) : Bool :=
+  (match cs with
+  | List.nil =>
+    true
+  | (List.cons (Constructor.Constructor _ s2 fs) rest) =>
+    (((!(decide (s2 = s))) || (fo_types ss es (param_types fs))) && (sort_fields_fo rest ss es s)))
+
+def filter_fields_fo (cs : List Constructor) (ss : List ADTSort) (es : List Id) (xs : List Id) : List Id :=
+  (match xs with
+  | List.nil =>
+    List.nil
+  | (List.cons x rest) =>
+    (if _h : (sort_fields_fo cs ss es x) = true then
+      (List.cons x (filter_fields_fo cs ss es rest))
+    else
+      (filter_fields_fo cs ss es rest)))
+
+def all_fields_fo (cs : List Constructor) (ss : List ADTSort) (es : List Id) (xs : List Id) : Bool :=
+  (match xs with
+  | List.nil =>
+    true
+  | (List.cons x rest) =>
+    ((sort_fields_fo cs ss es x) && (all_fields_fo cs ss es rest)))
+
+def fo_sorts_iter (cs : List Constructor) (ss : List ADTSort) (k : Int) (es : List Id) : List Id :=
+  (if _h : k ≤ (0 : Int) then
+    es
+  else
+    (fo_sorts_iter cs ss (k - (1 : Int)) (filter_fields_fo cs ss es es)))
+termination_by k.toNat
+decreasing_by omega
+
+def fo_sorts (cs : List Constructor) (ss : List ADTSort) : List Id :=
+  (let es := (fo_sorts_iter cs ss ((sort_count ss) + (1 : Int)) (sort_ids ss))
+  (if _h : (all_fields_fo cs ss es es) = true then
+    es
+  else
+    List.nil))
+
+mutual
+def comparable_type (es : List Id) (t : Ty) : Bool :=
+  (match t with
+  | Ty.IntegerType =>
+    true
+  | Ty.BooleanType =>
+    true
+  | Ty.UnitType =>
+    true
+  | Ty.CharType =>
+    true
+  | Ty.RealType =>
+    true
+  | Ty.StringType =>
+    true
+  | (Ty.BVType _ _) =>
+    true
+  | (Ty.FPType _ _) =>
+    true
+  | Ty.RoundingModeType =>
+    true
+  | Ty.PropType =>
+    true
+  | (Ty.TypeParameter _) =>
+    true
+  | (Ty.TupleType ts) =>
+    (comparable_types es ts)
+  | (Ty.SetType u) =>
+    (comparable_type es u)
+  | (Ty.BagType u) =>
+    (comparable_type es u)
+  | (Ty.MapType k v) =>
+    ((comparable_type es k) && (comparable_type es v))
+  | (Ty.ADTType s tps) =>
+    ((mem_id s es) && (comparable_types es tps))
+  | _ =>
+    false)
+
+def comparable_types (es : List Id) (ts : List Ty) : Bool :=
+  (match ts with
+  | List.nil =>
+    true
+  | (List.cons t rest) =>
+    ((comparable_type es t) && (comparable_types es rest)))
+end
+
+def sort_fields_comparable (cs : List Constructor) (es : List Id) (s : Id) : Bool :=
+  (match cs with
+  | List.nil =>
+    true
+  | (List.cons (Constructor.Constructor _ s2 fs) rest) =>
+    (((!(decide (s2 = s))) || (comparable_types es (erase_all (param_types fs)))) && (sort_fields_comparable rest es s)))
+
+def filter_fields_comparable (cs : List Constructor) (es : List Id) (xs : List Id) : List Id :=
+  (match xs with
+  | List.nil =>
+    List.nil
+  | (List.cons x rest) =>
+    (if _h : (sort_fields_comparable cs es x) = true then
+      (List.cons x (filter_fields_comparable cs es rest))
+    else
+      (filter_fields_comparable cs es rest)))
+
+def all_fields_comparable (cs : List Constructor) (es : List Id) (xs : List Id) : Bool :=
+  (match xs with
+  | List.nil =>
+    true
+  | (List.cons x rest) =>
+    ((sort_fields_comparable cs es x) && (all_fields_comparable cs es rest)))
+
+def comparable_sorts_iter (cs : List Constructor) (k : Int) (es : List Id) : List Id :=
+  (if _h : k ≤ (0 : Int) then
+    es
+  else
+    (comparable_sorts_iter cs (k - (1 : Int)) (filter_fields_comparable cs es es)))
+termination_by k.toNat
+decreasing_by omega
+
+def comparable_sorts (cs : List Constructor) (ss : List ADTSort) : List Id :=
+  (let es := (comparable_sorts_iter cs ((sort_count ss) + (1 : Int)) (sort_ids ss))
+  (if _h : (all_fields_comparable cs es es) = true then
+    es
+  else
+    List.nil))
+
+def comparing (cs : List Constructor) (ss : List ADTSort) (k : Ty) (t : Ty) : Option Ty :=
+  (if _h : (comparable_type (comparable_sorts cs ss) k) = true then
+    (Option.some t)
+  else
+    Option.none)
+
 def find_instance (gt : List Instance) (g : Id) (tps : List Ty) : Option Instance :=
   (match gt with
   | List.nil =>
@@ -4099,6 +4371,21 @@ def invariant_ok (ss : List ADTSort) (gt : List Instance) (s : Id) (tps : List T
       (match (find_instance gt f tps) with
       | (Option.some (Instance.Instance _ _ ts r)) =>
         ((decide ((erase r) = Ty.BooleanType)) && (decide ((erase_all ts) = (List.cons (Ty.ADTType s tps) List.nil))))
+      | Option.none =>
+        false))
+  | _ =>
+    false)
+
+def equality_ok (ss : List ADTSort) (gt : List Instance) (s : Id) (tps : List Ty) (fs : List Ty) : Bool :=
+  (match (lookup_sort ss s) with
+  | (Result.Ok (ADTSort.Sort _ _ _ eq)) =>
+    (match eq with
+    | Option.none =>
+      true
+    | (Option.some f) =>
+      (match (find_instance gt f tps) with
+      | (Option.some (Instance.Instance _ _ ts r)) =>
+        ((decide ((erase r) = Ty.BooleanType)) && (decide ((erase_all ts) = (append_types (erase_all fs) (erase_all fs)))))
       | Option.none =>
         false))
   | _ =>
@@ -4156,6 +4443,13 @@ def bag_elem_type (P : Program) (t : Ty) : Bool :=
   (match P with
   | (Program.Program _ cs ss _ _ _) =>
     (eq_type ss (eq_sorts cs ss true) true t))
+
+def comparing_set (cs : List Constructor) (ss : List ADTSort) (a : Option Ty) : Option Ty :=
+  (match a with
+  | (Option.some (Ty.SetType t)) =>
+    (comparing cs ss t (Ty.SetType t))
+  | _ =>
+    Option.none)
 
 def set_op_type (a : Option Ty) (b : Option Ty) : Option Ty :=
   (match a with
@@ -4256,24 +4550,24 @@ def type_of (P : Program) (gt : List Instance) (sub : List Param) (ctx : List Pa
       | _ =>
         Option.none)
     | (Expr.CharLiteral c) =>
-      (if _h : (prim_has_type (Value.CharV c) Ty.CharType) = true then
+      (if _h : (value_in_range (Value.CharV c)) = true then
         (Option.some Ty.CharType)
       else
         Option.none)
     | (Expr.BVLiteral sg w x) =>
-      (if _h : (prim_has_type (Value.BVV sg w x) (Ty.BVType sg w)) = true then
+      (if _h : (value_in_range (Value.BVV sg w x)) = true then
         (Option.some (Ty.BVType sg w))
       else
         Option.none)
     | (Expr.FractionLiteral _ _) =>
       (Option.some Ty.RealType)
     | (Expr.FPLiteral ex m x) =>
-      (if _h : (prim_has_type (Value.FPV ex m (fp_canonical ex m x)) (Ty.FPType ex m)) = true then
+      (if _h : (fp_bits_ok ex m x) = true then
         (Option.some (Ty.FPType ex m))
       else
         Option.none)
     | (Expr.StringLiteral cs) =>
-      (if _h : (valid_chars cs) = true then
+      (if _h : (value_in_range (Value.StringV cs)) = true then
         (Option.some Ty.StringType)
       else
         Option.none)
@@ -4358,13 +4652,19 @@ def type_of (P : Program) (gt : List Instance) (sub : List Param) (ctx : List Pa
     | (Expr.BVNarrowingCast a w) =>
       (match (type_of P gt sub ctx a) with
       | (Option.some (Ty.BVType sg _)) =>
-        (Option.some (Ty.BVType sg w))
+        (if _h : (0 : Int) < w then
+          (Option.some (Ty.BVType sg w))
+        else
+          Option.none)
       | _ =>
         Option.none)
     | (Expr.BVWideningCast a w) =>
       (match (type_of P gt sub ctx a) with
       | (Option.some (Ty.BVType sg _)) =>
-        (Option.some (Ty.BVType sg w))
+        (if _h : (0 : Int) < w then
+          (Option.some (Ty.BVType sg w))
+        else
+          Option.none)
       | _ =>
         Option.none)
     | (Expr.BVUnsignedToSigned a) =>
@@ -4386,7 +4686,7 @@ def type_of (P : Program) (gt : List Instance) (sub : List Param) (ctx : List Pa
       | _ =>
         Option.none)
     | (Expr.IntToBV w sg a) =>
-      (if _h : (is_type Ty.IntegerType (type_of P gt sub ctx a)) = true then
+      (if _h : ((0 : Int) < w) ∧ ((is_type Ty.IntegerType (type_of P gt sub ctx a)) = true) then
         (Option.some (Ty.BVType sg w))
       else
         Option.none)
@@ -4441,17 +4741,17 @@ def type_of (P : Program) (gt : List Instance) (sub : List Param) (ctx : List Pa
       else
         Option.none)
     | (Expr.FPCast ex m r a) =>
-      (if _h : ((is_type Ty.RoundingModeType (type_of P gt sub ctx r)) = true) ∧ ((is_some_type (scalar_1 (type_of P gt sub ctx a))) = true) then
+      (if _h : ((fp_format ex m) = true) ∧ (((is_type Ty.RoundingModeType (type_of P gt sub ctx r)) = true) ∧ ((is_some_type (scalar_1 (type_of P gt sub ctx a))) = true)) then
         (Option.some (Ty.FPType ex m))
       else
         Option.none)
     | (Expr.FPFromBinary ex m a) =>
-      (if _h : (is_some_type (scalar_1 (type_of P gt sub ctx a))) = true then
+      (if _h : ((fp_format ex m) = true) ∧ ((is_some_type (scalar_1 (type_of P gt sub ctx a))) = true) then
         (Option.some (Ty.FPType ex m))
       else
         Option.none)
     | (Expr.FPToBV w sg r a) =>
-      (if _h : ((is_type Ty.RoundingModeType (type_of P gt sub ctx r)) = true) ∧ ((is_some_type (scalar_1 (type_of P gt sub ctx a))) = true) then
+      (if _h : ((0 : Int) < w) ∧ (((is_type Ty.RoundingModeType (type_of P gt sub ctx r)) = true) ∧ ((is_some_type (scalar_1 (type_of P gt sub ctx a))) = true)) then
         (Option.some (Ty.BVType sg w))
       else
         Option.none)
@@ -4471,7 +4771,7 @@ def type_of (P : Program) (gt : List Instance) (sub : List Param) (ctx : List Pa
         (match (type_of P gt sub ctx b) with
         | (Option.some u) =>
           (if _h : u = t then
-            (Option.some Ty.BooleanType)
+            (comparing cs ss t Ty.BooleanType)
           else
             Option.none)
         | Option.none =>
@@ -4503,7 +4803,7 @@ def type_of (P : Program) (gt : List Instance) (sub : List Param) (ctx : List Pa
         | (Option.some fs) =>
           (match (type_of_list P gt sub ctx args) with
           | (Option.some ats) =>
-            (if _h : (((invariant_ok ss gt s tps2) = true) ∧ (ats = (erase_all fs))) ∧ ((¬ ((sort_has_equality ss s) = true)) ∨ ((eq_types ss (eq_sorts cs ss true) true fs) = true)) then
+            (if _h : ((((invariant_ok ss gt s tps2) = true) ∧ ((equality_ok ss gt s tps2 fs) = true)) ∧ (ats = (erase_all fs))) ∧ ((¬ ((sort_has_equality ss s) = true)) ∨ ((eq_types ss (eq_sorts cs ss true) true fs) = true)) then
               (Option.some (Ty.ADTType s tps2))
             else
               Option.none)
@@ -4581,7 +4881,7 @@ def type_of (P : Program) (gt : List Instance) (sub : List Param) (ctx : List Pa
         (match (type_of P gt sub ctx b) with
         | (Option.some (Ty.SetType t)) =>
           (if _h : u = t then
-            (Option.some Ty.BooleanType)
+            (comparing cs ss t Ty.BooleanType)
           else
             Option.none)
         | _ =>
@@ -4594,7 +4894,7 @@ def type_of (P : Program) (gt : List Instance) (sub : List Param) (ctx : List Pa
         (match (type_of P gt sub ctx b) with
         | (Option.some (Ty.SetType u)) =>
           (if _h : u = t then
-            (Option.some Ty.BooleanType)
+            (comparing cs ss t Ty.BooleanType)
           else
             Option.none)
         | _ =>
@@ -4602,11 +4902,11 @@ def type_of (P : Program) (gt : List Instance) (sub : List Param) (ctx : List Pa
       | _ =>
         Option.none)
     | (Expr.SetIntersection a b) =>
-      (set_op_type (type_of P gt sub ctx a) (type_of P gt sub ctx b))
+      (comparing_set cs ss (set_op_type (type_of P gt sub ctx a) (type_of P gt sub ctx b)))
     | (Expr.SetUnion a b) =>
       (set_op_type (type_of P gt sub ctx a) (type_of P gt sub ctx b))
     | (Expr.SetDifference a b) =>
-      (set_op_type (type_of P gt sub ctx a) (type_of P gt sub ctx b))
+      (comparing_set cs ss (set_op_type (type_of P gt sub ctx a) (type_of P gt sub ctx b)))
     | (Expr.FiniteBag es base) =>
       (let t := (erase (subst_type sub base))
       (if _h : ((bag_elem_type P t) = true) ∧ ((type_of_pairs P gt sub ctx t Ty.IntegerType es) = true) then
@@ -4651,7 +4951,7 @@ def type_of (P : Program) (gt : List Instance) (sub : List Param) (ctx : List Pa
       (match (type_of P gt sub ctx d) with
       | (Option.some v2) =>
         (if _h : ((type_of_pairs P gt sub ctx k v es) = true) ∧ (v2 = v) then
-          (Option.some (Ty.MapType k v))
+          (comparing cs ss k (Ty.MapType k v))
         else
           Option.none)
       | Option.none =>
@@ -4662,7 +4962,7 @@ def type_of (P : Program) (gt : List Instance) (sub : List Param) (ctx : List Pa
         (match (type_of P gt sub ctx b) with
         | (Option.some k2) =>
           (if _h : k2 = k then
-            (Option.some v)
+            (comparing cs ss k v)
           else
             Option.none)
         | Option.none =>
@@ -4677,7 +4977,7 @@ def type_of (P : Program) (gt : List Instance) (sub : List Param) (ctx : List Pa
           (match (type_of P gt sub ctx c) with
           | (Option.some v2) =>
             (if _h : (k2 = k) ∧ (v2 = v) then
-              (Option.some (Ty.MapType k v))
+              (comparing cs ss k (Ty.MapType k v))
             else
               Option.none)
           | Option.none =>
@@ -4693,7 +4993,7 @@ def type_of (P : Program) (gt : List Instance) (sub : List Param) (ctx : List Pa
         | (Option.some (Ty.MapType k v)) =>
           (match (type_of P gt sub ctx c) with
           | (Option.some (Ty.MapType k2 v2)) =>
-            (if _h : ((k0 = k) ∧ (k2 = k)) ∧ (v2 = v) then
+            (if _h : (((k0 = k) ∧ (k2 = k)) ∧ (v2 = v)) ∧ ((fo_type ss (fo_sorts cs ss) k) = true) then
               (Option.some (Ty.MapType k v))
             else
               Option.none)
@@ -5122,10 +5422,10 @@ def base_value (t : Ty) (v : Value) : Bool :=
       true
     | _ =>
       false)
-  | (Ty.TypeParameter _) =>
+  | (Ty.TypeParameter x) =>
     (match v with
-    | (Value.IntV _) =>
-      true
+    | (Value.GenericV y _) =>
+      (decide (x = y))
     | _ =>
       false)
   | (Ty.BVType sg w) =>
@@ -5178,7 +5478,7 @@ def value_checks (O : Oracle) (P : Program) (gt : List Instance) (L : List Lambd
       | (Program.Program _ cs ss _ _ _) =>
         (match (field_types cs ss s tps c) with
         | (Option.some fs) =>
-          ((decide (vtps = (erase_all tps))) && (values_check O P gt L (erase_all fs) xs))
+          (((decide (vtps = (erase_all tps))) && (equality_ok ss gt s tps fs)) && (values_check O P gt L (erase_all fs) xs))
         | Option.none =>
           false))
     | _ =>
@@ -5191,20 +5491,20 @@ def value_checks (O : Oracle) (P : Program) (gt : List Instance) (L : List Lambd
       false)
   | (Ty.SetType u) =>
     (match v with
-    | (Value.SetV a xs) =>
-      (((decide ((erase a) = (erase u))) && (all_check O P gt L u xs)) && (decide (∃ (fuel : Int), (decide ((distinct_values O P fuel xs) = (Result.Ok true))) = true)))
+    | (Value.SetV st xs) =>
+      (((decide ((erase st) = (erase u))) && (prims_distinct xs)) && (all_check O P gt L u xs))
     | _ =>
       false)
   | (Ty.BagType u) =>
     (match v with
-    | (Value.BagV a xs) =>
-      ((((decide ((erase a) = (erase u))) && (bag_elem_type P (erase u))) && (bag_check O P gt L u xs)) && (decide (∃ (fuel : Int), (decide ((distinct_values O P fuel (bag_elems xs)) = (Result.Ok true))) = true)))
+    | (Value.BagV bt xs) =>
+      (((decide ((erase bt) = (erase u))) && (bag_elem_type P (erase u))) && (bag_check O P gt L u xs))
     | _ =>
       false)
   | (Ty.MapType k w) =>
     (match v with
-    | (Value.MapV ka wa xs d) =>
-      ((((decide ((erase ka) = (erase k))) && (decide ((erase wa) = (erase w)))) && ((map_check O P gt L k w xs) && (value_checks O P gt L w d))) && (decide (∃ (fuel : Int), (decide ((distinct_values O P fuel (map_keys xs)) = (Result.Ok true))) = true)))
+    | (Value.MapV kt wt xs d) =>
+      ((((decide ((erase kt) = (erase k))) && (decide ((erase wt) = (erase w)))) && (prims_distinct (map_keys xs))) && ((map_check O P gt L k w xs) && (value_checks O P gt L w d)))
     | _ =>
       false)
   | (Ty.RefinementType _ u _) =>
@@ -5218,10 +5518,8 @@ def value_checks (O : Oracle) (P : Program) (gt : List Instance) (L : List Lambd
         ((((mem_lambda ps b ctx L) && (declared_params (program_sorts P) sub)) && ((ctx_bound c vars) && (captured_typed O P gt L c List.nil vars))) && (is_type (erase u) (type_of P gt sub (append_params (zip_params (param_ids ps) pts) c) b)))) = true))))))
     | _ =>
       false)
-  | (Ty.TypeParameter _) =>
-    (base_value t v)
   | _ =>
-    (prim_has_type v t))
+    ((base_value t v) && (value_in_range v)))
 termination_by (sizeOf v, sizeOf t)
 
 def values_check (O : Oracle) (P : Program) (gt : List Instance) (L : List LambdaEntry) (ts : List Ty) (vs : List Value) : Bool :=
@@ -6337,6 +6635,8 @@ def equiv_value (v : Value) (w : Value) : Bool :=
   | (Value.FPV _ _ _) =>
     (decide (v = w))
   | (Value.RoundingModeV _) =>
+    (decide (v = w))
+  | (Value.GenericV _ _) =>
     (decide (v = w))
   | (Value.TupleV vs) =>
     (match w with
@@ -8184,8 +8484,8 @@ def Oracle.rhs_has_type (O : Oracle) (qa : Question → Bool) (P : Program) (env
       (O.rhs_has_type qa P (Env.Env uenv List.nil) v u)
     | Option.none =>
       (match v with
-      | (Value.IntV _) =>
-        true
+      | (Value.GenericV y _) =>
+        (decide (x = y))
       | _ =>
         false))
   | (Ty.TupleType ts) =>
@@ -8297,8 +8597,8 @@ def Oracle.rhsWith (O : Oracle) (qa : Question → Bool) (q : Question) : Bool :
         (O.rhs_has_type qa P (Env.Env uenv List.nil) v u)
       | Option.none =>
         (match v with
-        | (Value.IntV _) =>
-          true
+        | (Value.GenericV y _) =>
+          (decide (x = y))
         | _ =>
           false))
     | (Ty.TupleType ts) =>
@@ -8673,6 +8973,12 @@ structure Oracle.SoundRest (O : Oracle) : Prop where
         (Result.Ok (decide (a = b)))
       | _ =>
         Result.Stuck)
+    | (Value.GenericV _ _) =>
+      (match b with
+      | (Value.GenericV _ _) =>
+        (Result.Ok (decide (a = b)))
+      | _ =>
+        Result.Stuck)
     | (Value.TupleV xs) =>
       (match b with
       | (Value.TupleV ys) =>
@@ -8965,8 +9271,8 @@ structure Oracle.SoundOn (O : Oracle) (W : Question → Prop) : Prop extends Ora
         (O.has_type P (Env.Env uenv List.nil) v u)
       | Option.none =>
         (match v with
-        | (Value.IntV _) =>
-          true
+        | (Value.GenericV y _) =>
+          (decide (x = y))
         | _ =>
           false))
     | (Ty.TupleType ts) =>

@@ -81,12 +81,12 @@ theorem freshOf_not_free (e : Expr) : occurs_free (freshOf e) e = false := by
   · rfl
   · exact absurd (Inox.Joined.fvE_sound e h) (awayFrom_not_mem _)
 
-/-- The kind of the type parameter `a`: that of the elements of its type of the coverage, or of the
-integers, which its values are. -/
+/-- The kind of the type parameter `a`: that of the elements of its type of the coverage, or of
+its own values. -/
 def tparamKind (C : Coverage) (a : Id) : Kind :=
   match indexOf C (.TypeParameter a) with
   | some i => .elem i
-  | none => .int
+  | none => .other a
 
 /-- The configuration of the encoder for the coverage `C`: bags are numbered by `bagOf`, their
 trees have the erased types of the elements, type parameters are of the kinds of `tparamKind`, and

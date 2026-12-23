@@ -57,7 +57,7 @@ theorem insert_st (he : EqUp O Ps P b fuel R) (hs : StUp O Ps P b fuel R) (hc : 
     simp only [hn]
     split at hr
     · split at hr <;> cases hr
-    · next h1 => exact (contains_st hO he hs hv h h1).mono fun f e => by simp [e]
+    · next h1 => exact (contains_st hO he hs hv (h.without hc) h1).mono fun f e => by simp [e]
     · cases hr
 
 theorem insert_all_st (he : EqUp O Ps P b fuel R) (hs : StUp O Ps P b fuel R) (hc : SameClosure R)

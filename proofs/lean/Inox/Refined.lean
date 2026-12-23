@@ -20,25 +20,25 @@ namespace Inox.Encoded
 open Inox.Semantics Inox.Bags Inox.Typing
 
 variable {O : Oracle} {Ps P : Program} {N : Names} {R : Nat → Value → Value → Prop}
-  {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {Ko : Value → Prop} {S S' : Sig}
+  {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {S S' : Sig}
   {inv bi eq b1 b2 : Id}
 
 /-! ## The truth of a predicate and of its encoding -/
 
 section
-variable (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok) (hF : Funs O Ps P N T0 S)
+variable (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok) (hF : Funs O Ps P N T0 S)
   (hs : S.asms = false) {Te : Nat → Ty → Prop} {Γ : Id → Option Kind} {p p' : Expr} {k : Kind} {u : Bool}
   (h : Encodes N S Te true Γ p p' k u) {env env' : Env}
   (hT : TysAt O N Te T0 (env_types env) (env_types env'))
   (hΓ : ∀ x k, Γ x = some k → ∃ v v', lookup_var (env_vars env) x = .Ok v ∧
-    lookup_var (env_vars env') x = .Ok v' ∧ Rel O P N R E T0 Ko S k v v')
+    lookup_var (env_vars env') x = .Ok v' ∧ Rel O P N R E T0 S k v v')
 include hB hSo hF hs h hT hΓ
 
 /-- The encoding of a term of the input that assumes no proposition has a value that relates to
 that of the term, whatever answers both evaluations read. -/
 theorem eval_fwd (qa qa' : Question → Bool) {n : Int} {v : Value}
     (e : eval_with O qa Ps true n env p = .Ok v) :
-    ∃ v' m, Rel O P N R E T0 Ko S k v v' ∧ eval_with O qa' P true m env' p' = .Ok v' := by
+    ∃ v' m, Rel O P N R E T0 S k v v' ∧ eval_with O qa' P true m env' p' = .Ok v' := by
   rw [← Inox.FMono.feval_with] at e
   obtain ⟨v', m, _, hR, e'⟩ := (encodes_both (w := true) (A := Inox.FMono.asmW qa Ps)
     (A' := Inox.FMono.asmW qa' P) hB hSo hF (fun _ _ _ _ _ _ _ h => by cases h)
@@ -48,9 +48,9 @@ theorem eval_fwd (qa qa' : Question → Bool) {n : Int} {v : Value}
 /-- Its converse, where the term has a value where its encoding does. -/
 theorem eval_back (qa qa' : Question → Bool) {n : Int} {v' : Value}
     (e : eval_with O qa' P true n env' p' = .Ok v') :
-    ∃ v, eval_with O qa Ps true n env p = .Ok v ∧ Rel O P N R E T0 Ko S k v v' := by
+    ∃ v, eval_with O qa Ps true n env p = .Ok v ∧ Rel O P N R E T0 S k v v' := by
   rw [← Inox.FMono.feval_with] at e
-  have hA : AsmFwd true (Inox.FMono.asmW qa Ps) (Inox.FMono.asmW qa' P) O Ps P N R E T0 Ko S :=
+  have hA : AsmFwd true (Inox.FMono.asmW qa Ps) (Inox.FMono.asmW qa' P) O Ps P N R E T0 S :=
     ⟨fun _ _ _ _ _ _ _ h => (by cases h), by simp [hs], nofun, nofun⟩
   obtain ⟨v, e'⟩ := (encodes_back (w := true) (A := Inox.FMono.asmW qa Ps)
     (A' := Inox.FMono.asmW qa' P) (A2 := Inox.FMono.asmW qa' P) hB hSo hF hA (.refl _)
@@ -64,12 +64,12 @@ end
 open Classical in
 /-- A predicate of the input and what the encoder makes of it have the same truth, which is
 well-founded. -/
-theorem pred_alike (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
+theorem pred_alike (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
     (hF : Funs O Ps P N T0 S) (hs : S.asms = false) {Te : Nat → Ty → Prop} {Γ : Id → Option Kind} {p p' : Expr} {u : Bool}
     (h : Encodes N S Te true Γ p p' .bool u) {env env' : Env}
     (hT : TysAt O N Te T0 (env_types env) (env_types env'))
     (hΓ : ∀ x k, Γ x = some k → ∃ v v', lookup_var (env_vars env) x = .Ok v ∧
-      lookup_var (env_vars env') x = .Ok v' ∧ Rel O P N R E T0 Ko S k v v') :
+      lookup_var (env_vars env') x = .Ok v' ∧ Rel O P N R E T0 S k v v') :
     O.WF (.holds Ps env p) ∧ O.WF (.holds P env' p') ∧ O.holds Ps env p = O.holds P env' p' := by
   have hO := hB.sound
   -- the answers don't matter
@@ -120,13 +120,13 @@ theorem pred_alike (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
 def Sig.under (S S' : Sig) : Sig :=
   { S with
     funs := S'.funs, unint := S'.unint, funsAt := S'.funsAt, flat := S'.flat
-    flatFns := S'.flatFns, totalFns := S'.totalFns, asms := S'.asms, total := S'.total, totalAt := S'.totalAt
+    flatFns := S'.flatFns, totalFns := S'.totalFns, asms := S'.asms, skips := S'.skips, total := S'.total, totalAt := S'.totalAt
     refine := S'.refine, oneWay := S'.oneWay }
 
 /-- Values without functions relate alike in signatures with the same constructors. -/
 theorem rel_ctors (h1 : S'.ctors = S.ctors) (h2 : S'.pctors = S.pctors) {A : Id → Bool} (hA : S.fo A)
-    {k : Kind} {v v' : Value} (h : Rel O P N R E T0 Ko S k v v') :
-    foKind A k = true → Rel O P N R E T0 Ko S' k v v' := by
+    {k : Kind} {v v' : Value} (h : Rel O P N R E T0 S k v v') :
+    foKind A k = true → Rel O P N R E T0 S' k v v' := by
   induction h with
   | elem i v v' h => exact fun _ => .elem i v v' h
   | int n => exact fun _ => .int n
@@ -140,7 +140,7 @@ theorem rel_ctors (h1 : S'.ctors = S.ctors) (h2 : S'.pctors = S.pctors) {A : Id 
   | adt h _ htps ih => exact fun hk => .adt (h1 ▸ h) (ih (hA.1 _ _ _ h hk)) htps
   | closure | const => intro hk; simp [foKind] at hk
   | prim c v h => exact fun _ => .prim c v h
-  | other a v h => exact fun _ => .other a v h
+  | other a n => exact fun _ => .other a n
   | app h _ htps hnb ih =>
     intro hk
     simp only [foKind, Bool.and_eq_true] at hk
@@ -158,27 +158,27 @@ theorem rel_ctors (h1 : S'.ctors = S.ctors) (h2 : S'.pctors = S.pctors) {A : Id 
 
 /-- Values without functions relate alike whatever the functions of the signature. -/
 theorem rel_under_iff {A : Id → Bool} (hA : S.fo A) {k : Kind} (hk : foKind A k = true) {v v' : Value} :
-    Rel O P N R E T0 Ko S k v v' ↔ Rel O P N R E T0 Ko (S.under S') k v v' :=
+    Rel O P N R E T0 S k v v' ↔ Rel O P N R E T0 (S.under S') k v v' :=
   ⟨fun h => rel_ctors (S := S) (S' := S.under S') rfl rfl hA h hk,
     fun h => rel_ctors (S := S.under S') (S' := S) rfl rfl hA h hk⟩
 
 /-- What the theorems assume of the programs doesn't depend on the functions of the signature, where the
 elements of bags have no functions, but for the predicates of refined types. -/
-theorem Base.under (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hE : ∀ i, Fo S (S.elemKind i))
+theorem Base.under (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hE : ∀ i, Fo S (S.elemKind i))
     (hr : ∀ Te k x p p', S'.refine Te k x p p' → ∀ tys tys', TysAt O N Te T0 tys tys' →
-      ∀ vars vars' v v', Rel O P N R E T0 Ko (S.under S') k v v' →
+      ∀ vars vars' v v', Rel O P N R E T0 (S.under S') k v v' →
         O.WF (.holds Ps (.Env tys (.Binding x v :: vars)) p) ∧
         O.WF (.holds P (.Env tys' (.Binding x v' :: vars')) p') ∧
         O.holds Ps (.Env tys (.Binding x v :: vars)) p =
           O.holds P (.Env tys' (.Binding x v' :: vars')) p') :
-    Base O Ps P N R E T0 Ko (S.under S') inv bi eq b1 b2 :=
+    Base O Ps P N R E T0 (S.under S') inv bi eq b1 b2 :=
   { hB with
     kindR := fun i v v' h => let ⟨_, hA, hk⟩ := hE i; hB.kindR i v v' ((rel_under_iff hA hk).2 h)
     relK := fun i v v' h => let ⟨_, hA, hk⟩ := hE i; (rel_under_iff hA hk).1 (hB.relK i v v' h)
     keyK := fun k ⟨A, hA, hk⟩ => by
       obtain ⟨E', h⟩ := hB.keyK k ⟨A, hA, hk⟩
       refine ⟨E', ?_⟩
-      have e : Dom (Rel O P N R E T0 Ko (S.under S') k) = Dom (Rel O P N R E T0 Ko S k) := by
+      have e : Dom (Rel O P N R E T0 (S.under S') k) = Dom (Rel O P N R E T0 S k) := by
         funext v
         exact propext (exists_congr fun v' => (rel_under_iff (S := S) hA hk).symm)
       rw [e]
@@ -192,11 +192,11 @@ def PredEnc (N : Names) (S : Sig) (Te : Nat → Ty → Prop) (k : Kind) (x : Id)
 
 /-- The predicates of refined types of a signature are as `Base` assumes them where they are encodings
 for the signature with other functions, those of `S'`. -/
-theorem refined_of (hB : Base O Ps P N R E T0 Ko (S.under S') inv bi eq b1 b2) (hSo : S.Ok)
+theorem refined_of (hB : Base O Ps P N R E T0 (S.under S') inv bi eq b1 b2) (hSo : S.Ok)
     (hF : Funs O Ps P N T0 (S.under S')) (hs : S'.asms = false) {Te : Nat → Ty → Prop} {k : Kind} {x : Id} {p p' : Expr}
     (h : PredEnc N (S.under S') Te k x p p') {tys tys' : List TypeBinding}
     (hT : TysAt O N Te T0 tys tys') (vars vars' : List Binding) {v v' : Value}
-    (hv : Rel O P N R E T0 Ko S k v v') :
+    (hv : Rel O P N R E T0 S k v v') :
     O.WF (.holds Ps (.Env tys (.Binding x v :: vars)) p) ∧
       O.WF (.holds P (.Env tys' (.Binding x v' :: vars')) p') ∧
       O.holds Ps (.Env tys (.Binding x v :: vars)) p =
@@ -219,9 +219,9 @@ def Sig.bare (S S' : Sig) : Sig :=
 
 /-- What the theorems assume of the programs for a signature without quantifiers over the types of
 elements asks nothing of the typing of the values of these types. -/
-theorem BaseCore.bare (hB : BaseCore O Ps P N R E T0 Ko S inv bi eq b1 b2) (hE : ∀ i, Fo S (S.elemKind i)) :
-    Base O Ps P N R E T0 Ko (S.bare S') inv bi eq b1 b2 :=
-  have iff : ∀ {k v v'}, Fo S k → (Rel O P N R E T0 Ko S k v v' ↔ Rel O P N R E T0 Ko (S.bare S') k v v') :=
+theorem BaseCore.bare (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2) (hE : ∀ i, Fo S (S.elemKind i)) :
+    Base O Ps P N R E T0 (S.bare S') inv bi eq b1 b2 :=
+  have iff : ∀ {k v v'}, Fo S k → (Rel O P N R E T0 S k v v' ↔ Rel O P N R E T0 (S.bare S') k v v') :=
     fun ⟨_, hA, hk⟩ => ⟨fun h => rel_ctors (S := S) (S' := S.bare S') rfl rfl hA h hk,
       fun h => rel_ctors (S := S.bare S') (S' := S) rfl rfl hA h hk⟩
   { hB with
@@ -230,7 +230,7 @@ theorem BaseCore.bare (hB : BaseCore O Ps P N R E T0 Ko S inv bi eq b1 b2) (hE :
     keyK := fun k hk => by
       obtain ⟨E', h⟩ := hB.keyK k hk
       refine ⟨E', ?_⟩
-      have e : Dom (Rel O P N R E T0 Ko (S.bare S') k) = Dom (Rel O P N R E T0 Ko S k) := by
+      have e : Dom (Rel O P N R E T0 (S.bare S') k) = Dom (Rel O P N R E T0 S k) := by
         funext v
         exact propext (exists_congr fun v' => (iff hk).symm)
       rw [e]
@@ -241,11 +241,11 @@ theorem BaseCore.bare (hB : BaseCore O Ps P N R E T0 Ko S inv bi eq b1 b2) (hE :
 
 /-- A predicate on values without functions and what the encoder makes of it have the same truth on values that
 relate, which is well-founded. -/
-theorem ref_alike (hB : BaseCore O Ps P N R E T0 Ko S inv bi eq b1 b2) (hE : ∀ i, Fo S (S.elemKind i)) (hSo : S.Ok)
+theorem ref_alike (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2) (hE : ∀ i, Fo S (S.elemKind i)) (hSo : S.Ok)
     (hF : Funs O Ps P N T0 (S.bare S')) (hs : (S.bare S').asms = false) {Te : Nat → Ty → Prop} {tys tys' : List TypeBinding}
     (hT : TysAt O N Te T0 tys tys') {k : Kind} {x : Id} {p p' : Expr}
     (h : PredEnc N (S.bare S') Te k x p p') (vars vars' : List Binding)
-    {v v' : Value} (hv : Rel O P N R E T0 Ko S k v v') :
+    {v v' : Value} (hv : Rel O P N R E T0 S k v v') :
     O.WF (.holds Ps (.Env tys (.Binding x v :: vars)) p) ∧
       O.WF (.holds P (.Env tys' (.Binding x v' :: vars')) p') ∧
         O.holds Ps (.Env tys (.Binding x v :: vars)) p = O.holds P (.Env tys' (.Binding x v' :: vars')) p' := by
@@ -274,11 +274,11 @@ theorem rhs_inv (Q : Program) (g : Id) (tps : List Ty) (tenv : List TypeBinding)
 
 /-- The invariant of a sort of the input, which is a function of a signature, and what the encoder makes of it
 have the same truth on values that relate, which is well-founded. -/
-theorem inv_alike (hB : BaseCore O Ps P N R E T0 Ko S inv bi eq b1 b2) (hE : ∀ i, Fo S (S.elemKind i)) (hSo : S.Ok)
+theorem inv_alike (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2) (hE : ∀ i, Fo S (S.elemKind i)) (hSo : S.Ok)
     (hF : Funs O Ps P N T0 (S.bare S')) (hs : (S.bare S').asms = false) {Te : Nat → Ty → Prop} (hTe : ∀ i T, Te i T → O.resolve [] T = T0 i)
     {k : Kind} {x g : Id} {tps : List Ty}
     (h : PredEnc N (S.bare S') Te k x (invCall g tps x) (invCall g (encTys N tps) x)) {v v' : Value}
-    (hv : Rel O P N R E T0 Ko S k v v') :
+    (hv : Rel O P N R E T0 S k v v') :
     O.WF (.invariant_holds Ps g tps [] v) ∧ O.WF (.invariant_holds P g (encTys N tps) [] v') ∧
       O.invariant_holds Ps g tps [] v = O.invariant_holds P g (encTys N tps) [] v' := by
   obtain ⟨⟨β, w⟩, ⟨γ, w'⟩, e⟩ := ref_alike hB hE hSo hF hs (.of hB.sound hTe (TysRel.nil N)) h [] [] hv

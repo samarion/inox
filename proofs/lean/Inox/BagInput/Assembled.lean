@@ -67,7 +67,7 @@ theorem fnKinds_admits (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hok 
     {Te : Types} (hTy : TysAt O C.names (TeOf Te) (elemsAt C) [] [])
     (hk : fnKindsAdmitCheck C Te = true) :
     ∀ t k, (t, k) ∈ C.fnKinds → Admits (fnOracle O C R0 Re Ls) R0.program Re.program C.names
-      (relAt O C R0 Re) (fun _ => veq O R0.program) (elemsAt C) (fun _ => False) (sigOf C) t k := by
+      (relAt O C R0 Re) (fun _ => veq O R0.program) (elemsAt C) (sigOf C) t k := by
   have hO1 : (fnOracle O C R0 Re Ls).Sound := encOracle_sound hO hTW hR hne
   have hT1 : (fnOracle O C R0 Re Ls).Answered := encOracle_answered hO hTW hR hne
   obtain ⟨-, -, -, hfa, -, hki⟩ := sigOfCheck_sound hc
@@ -127,13 +127,13 @@ theorem fns_applyBack (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hok :
     (hne : R0.program ≠ Re.program)
     (htot : R0.total = Re.total) {Ls : List LambdaEntry} (ht : (sigOf C).totalFns = true) :
     ∀ ks k f f', Rel (fnOracle O C R0 Re Ls) Re.program C.names (relAt O C R0 Re)
-        (fun _ => veq O R0.program) (elemsAt C) (fun _ => False) (sigOf C) (.fn ks k) f f' →
+        (fun _ => veq O R0.program) (elemsAt C) (sigOf C) (.fn ks k) f f' →
       FnTyping.ApplyBack (fnOracle O C R0 Re Ls) R0.program Re.program
         (fun vs vs' => Rel (fnOracle O C R0 Re Ls) Re.program C.names (relAt O C R0 Re)
-          (fun _ => veq O R0.program) (elemsAt C) (fun _ => False) (sigOf C) (.tuple ks) (.TupleV vs)
+          (fun _ => veq O R0.program) (elemsAt C) (sigOf C) (.tuple ks) (.TupleV vs)
           (.TupleV vs'))
         (Rel (fnOracle O C R0 Re Ls) Re.program C.names (relAt O C R0 Re) (fun _ => veq O R0.program)
-          (elemsAt C) (fun _ => False) (sigOf C) k) f f' := by
+          (elemsAt C) (sigOf C) k) f f' := by
   have hO1 : (fnOracle O C R0 Re Ls).Sound := encOracle_sound hO hTW hR hne
   have hT1 : (fnOracle O C R0 Re Ls).Answered := encOracle_answered hO hTW hR hne
   have hR1 : (fnOracle O C R0 Re Ls).Respects := encOracle_respects hO hTW hR hne
@@ -207,7 +207,7 @@ theorem solution_admitsLams (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
     ∃ O1 : Oracle, O1.Sound ∧ O1.Answered ∧ O1.Respects ∧ O1.ExtCoherent ∧
       O1.AdmitsLams Re.program es ∧
       O1.admits Re.program = encAdmits O R0.program Re.program C.names (relAt O C R0 Re)
-        (fun _ => veq O R0.program) (elemsAt C) (fun _ => False) (sigOf C) C.fnKinds Re.program ∧
+        (fun _ => veq O R0.program) (elemsAt C) (sigOf C) C.fnKinds Re.program ∧
       ∃ vs', InputSolution O1 Re vs' := by
   obtain ⟨hcl, hG, hk, -, ht, hpk, hak, hna⟩ := fnsCheck_sound hfc
   have hsame : FnTyping.SameFns R0.program Re.program := by

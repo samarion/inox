@@ -3,6 +3,7 @@ import Inox.Reading
 import Inox.ElemCheck
 import Inox.Refined
 import Inox.PropRead
+import Inox.EncodesTruth
 
 /-!
 # The input of a certificate in the semantics
@@ -669,6 +670,9 @@ structure Read where
   invs : List (Id × Id)
   merge : Option (Id × Id)
   extEq : Bool
+  /-- Whether the values of function types are total, or may be partial: quantifiers then skip the
+  instances that get stuck. -/
+  totalFuns : Bool
   vars : List (Id × Ty)
   constraints : List (Except String (Expr × Expr))
   /-- The types of elements of bags in the constraints and in the variables, and the type parameters. -/
@@ -821,6 +825,9 @@ def readInput (certificate : Sexp) (names : Option Names := none) : Read :=
   -- whether the input may compare functions: unless the certificate says that it doesn't
   let extEq := !(sectionOf certificate "simplifications").contains
     (.expr [.atom "function-equality", .atom "none"])
+  -- whether the values of function types are total, where the certificate says so
+  let totalFuns := (sectionOf certificate "simplifications").contains
+    (.expr [.atom "function-types", .atom "total"])
   let constraints := input.filterMap fun
     | .expr (.atom "constraint" :: i :: .expr [.atom "encoded", e] :: _) =>
       some (unintArgs us i, unintArgs us e)
@@ -948,7 +955,7 @@ def readInput (certificate : Sexp) (names : Option Names := none) : Read :=
     body' := prop (encTy N) (f.params.zip f.sorts) f.body' }
   { names := N, datas := datas, inner := I, sorts := sortsIn, sortsEnc := sortsEnc, fieldUses := fieldUses, funs := funs
     unints := unints, invs := invs.map fun (s, f, _) => (s, f.name)
-    merge := merge, extEq := extEq, vars := vars
+    merge := merge, extEq := extEq, totalFuns := totalFuns, vars := vars
     constraints := pairs.map fun (i, e) =>
       match readExpr cin 1000 i, readExpr cout 1000 e with
       | .error what, _ => Except.error s!"`{what}` is not read"
@@ -1195,6 +1202,10 @@ def Read.mergeAt (R : Read) : List (List Ty) :=
     all.foldl (fun l tps => if l.any (tysEq tps) then l else l ++ [tps]) []
   | none => []
 
+/-- Whether an expression assumes a proposition. -/
+def assumesIn (e : Expr) : Bool :=
+  !(allE (fun | .Assume _ _ | .PropAssume _ _ => [()] | _ => []) e).isEmpty
+
 /-- The coverage of an input, where the type parameters of the sorts of quantifiers are of the kind of
 the type `top`. Where `cmp`, the input may compare functions, whose bodies then have values where
 their encodings do. Quantifiers don't range over the sorts `skip` where their fields hold bags. It also
@@ -1339,7 +1350,14 @@ def coversSkip (R : Read) (cmp : Bool) (top : Ty) (skip : List Id) : Coverage ×
       entries.flatMap fun e => at_ e.scope (e.fn.lams ++
         argsIn (e.fn.ret :: e.fn.sorts ++ e.fn.quants.map (·.1)))
   let cmpArgs := (args.map (·.1)).filter fun ks => args.all fun a => a.2 || !kindsEq a.1 ks
-  let S := { S with unint := unints, totalFns := cmp, cmpArgs := cmpArgs }
+  -- where functions may be partial, quantifiers skip the instances that get stuck, so their bodies have to
+  -- get stuck where their encodings do, which takes the converse
+  let skips := !R.totalFuns
+  -- whether the encodings of bodies keep the converse, and may assume propositions and keep it
+  let conv := cmp || (skips && !(R.quants.isEmpty && R.funs.all (·.quants.isEmpty)))
+  let asms := conv && (R.constraints.any (fun | .ok p => assumesIn p.1 | .error _ => false) ||
+    R.funs.any (assumesIn ·.body))
+  let S := { S with unint := unints, totalFns := cmp, cmpArgs := cmpArgs, asms := asms, skips := skips }
   -- the functions that have values in the input where their encodings do, which the predicates of
   -- refined types on values that hold bags may call, removing the others until none is removed, and
   -- these predicates
@@ -1375,7 +1393,7 @@ def coversSkip (R : Read) (cmp : Bool) (top : Ty) (skip : List Id) : Coverage ×
   -- the signature of the functions `es`
   let sigOf (es : List Entry) (flat : List (Id × List Nat)) (total : List (Id × List Ty)) : CSig :=
     let isTotal (e : Entry) := total.any fun t => t.1 == e.fn.name && tysEq t.2 e.tps
-    { S with total := if !cmp then [] else unints.map (fun u => (u.1, u.2.1)) ++
+    { S with total := if !conv then [] else unints.map (fun u => (u.1, u.2.1)) ++
                (es.filter fun e => e.atElems && isTotal e).map fun e => (e.fn.name, e.is)
              totalAt := total
              funs := (es.filter (·.atElems)).map fun e => (e.fn.name, e.is, e.kinds, e.kind)
@@ -1395,14 +1413,14 @@ def coversSkip (R : Read) (cmp : Bool) (top : Ty) (skip : List Id) : Coverage ×
           e.fn.body e.fn.body' e.kind u
       let flat' := (es.filter fun e => e.atElems && check false true e).map fun e => (e.fn.name, e.is)
       let isFlat (e : Entry) := e.atElems && flat'.contains (e.fn.name, e.is)
-      let total' := if !cmp then [] else
+      let total' := if !conv then [] else
         (es.filter fun e => check true (isFlat e) e).map fun e => (e.fn.name, e.tps)
       let kept := es.filter fun e => isFlat e || check false false e
       if kept.length == es.length && flat'.length == flat.length && total'.length == total.length
       then (es, flat, total) else keep n kept flat' total'
   let (es, flat, total) := keep (3 * entries.length + 2) entries
     ((entries.filter (·.atElems)).map fun e => (e.fn.name, e.is))
-    (if cmp then entries.map fun e => (e.fn.name, e.tps) else [])
+    (if conv then entries.map fun e => (e.fn.name, e.tps) else [])
   let S := sigOf es flat total
   let calls := callsOf (es.map (·.fn))
   let S := { S with calls := calls }
@@ -1631,39 +1649,40 @@ datatype of the encoder as the encoder does, both programs have the constructors
 read and each function that is read, with its body in the input for `Ps` and its body after
 the encoders for `P` (`hF`), and the values of the free variables relate (`hΓ`). -/
 theorem Coverage.encoded {C : Coverage} (hC : C.Ok) {O : Oracle} {Ps P : Program}
-    {R : Nat → Value → Value → Prop} {E : Nat → Value → Value → Bool} {T0 : Nat → Ty}
-    {Ko : Value → Prop} {inv bi eq b1 b2 : Id}
-    (hB : Base O Ps P C.names R E T0 Ko C.sig.sig inv bi eq b1 b2)
-    (hF : C.FunsIn O Ps P T0) (hW : OneWay O Ps P C.names R E T0 Ko C.sig.sig) {env env' : Env}
+    {R : Nat → Value → Value → Prop} {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {inv bi eq b1 b2 : Id}
+    (hB : Base O Ps P C.names R E T0 C.sig.sig inv bi eq b1 b2)
+    (hF : C.FunsIn O Ps P T0) (hW : OneWay O Ps P C.names R E T0 C.sig.sig)
+    (hpe : partialFns P = partialFns Ps) (hsk : partialFns P = true → C.sig.skips = true) {env env' : Env}
     (hT : TysAt O C.names (TeOf C.elems) T0 (env_types env) (env_types env'))
     (hΓ : ∀ x k, C.vars.lookup x = some k → ∃ v v', lookup_var (env_vars env) x = .Ok v ∧
-      lookup_var (env_vars env') x = .Ok v' ∧ Rel O P C.names R E T0 Ko C.sig.sig k v v')
+      lookup_var (env_vars env') x = .Ok v' ∧ Rel O P C.names R E T0 C.sig.sig k v v')
     (hsol : ∀ p ∈ C.covered, ∃ n, ftruth noGraph O Ps n env p.1 = .Ok true) :
     ∀ p ∈ C.covered, ∃ n, ftruth noGraph O P n env' p.2 = .Ok true := by
   intro p hp
   obtain ⟨n, hn⟩ := hsol p hp
   obtain ⟨m, hm⟩ := encodes_truth hB (sigOk_sound hC.1) (C.funs hC hF) hW
-    (ext_alike hB (sigOk_sound hC.1) (C.funs hC hF))
+    (ext_alike hB (sigOk_sound hC.1) (C.funs hC hF)) hpe hsk
     (encodesCheck_sound (hC.2.2.1 p hp)) id (truthKind_ok _ _ _ _) hT hΓ hn
   exact ⟨m, hm m (Int.le_refl m)⟩
 
 /-- `Coverage.encoded` for the constraints of a certificate that `covers` gives. -/
 theorem covers_encoded (certificate : Sexp) {O : Oracle} {Ps P : Program}
-    {R : Nat → Value → Value → Prop} {E : Nat → Value → Value → Bool} {T0 : Nat → Ty}
-    {Ko : Value → Prop} {inv bi eq b1 b2 : Id}
-    (hB : Base O Ps P (covers certificate).names R E T0 Ko (covers certificate).sig.sig
+    {R : Nat → Value → Value → Prop} {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {inv bi eq b1 b2 : Id}
+    (hB : Base O Ps P (covers certificate).names R E T0 (covers certificate).sig.sig
       inv bi eq b1 b2)
     (hF : (covers certificate).FunsIn O Ps P T0)
-    (hW : OneWay O Ps P (covers certificate).names R E T0 Ko (covers certificate).sig.sig)
+    (hW : OneWay O Ps P (covers certificate).names R E T0 (covers certificate).sig.sig)
+    (hpe : partialFns P = partialFns Ps)
+    (hsk : partialFns P = true → (covers certificate).sig.skips = true)
     {env env' : Env}
     (hT : TysAt O (covers certificate).names (TeOf (covers certificate).elems) T0 (env_types env)
       (env_types env'))
     (hΓ : ∀ x k, (covers certificate).vars.lookup x = some k → ∃ v v',
       lookup_var (env_vars env) x = .Ok v ∧ lookup_var (env_vars env') x = .Ok v' ∧
-        Rel O P (covers certificate).names R E T0 Ko (covers certificate).sig.sig k v v')
+        Rel O P (covers certificate).names R E T0 (covers certificate).sig.sig k v v')
     (hsol : ∀ p ∈ (covers certificate).covered,
       ∃ n, ftruth noGraph O Ps n env p.1 = .Ok true) :
     ∀ p ∈ (covers certificate).covered, ∃ n, ftruth noGraph O P n env' p.2 = .Ok true :=
-  Coverage.encoded (covers_ok certificate) hB hF hW hT hΓ hsol
+  Coverage.encoded (covers_ok certificate) hB hF hW hpe hsk hT hΓ hsol
 
 end Inox.Input

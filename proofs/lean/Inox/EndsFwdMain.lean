@@ -19,19 +19,19 @@ set_option linter.unusedVariables false
 
 section
 variable {O : Oracle} {Ps P : Program} {N : Names} {R : Nat → Value → Value → Prop}
-  {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {Ko : Value → Prop} {S : Sig}
+  {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {S : Sig}
   {inv bi eq b1 b2 : Id}
 
 theorem relEq_prim {c : Inox.Prim.PrimC} {v v' : Value}
-    (h : Rel O P N R E T0 Ko S (.prim c) v v') : v = v' := by cases h; rfl
+    (h : Rel O P N R E T0 S (.prim c) v v') : v = v' := by cases h; rfl
 
 theorem relEq_pk {k : Inox.Prim.PrimK} {v v' : Value}
-    (h : Rel O P N R E T0 Ko S (primKind k) v v') : v = v' := (rel_primKind h).1.symm
+    (h : Rel O P N R E T0 S (primKind k) v v') : v = v' := (rel_primKind h).1.symm
 
-theorem relEq_bool {v v' : Value} (h : Rel O P N R E T0 Ko S .bool v v') : v = v' := by
+theorem relEq_bool {v v' : Value} (h : Rel O P N R E T0 S .bool v v') : v = v' := by
   cases h; rfl
 
-theorem relEq_int {v v' : Value} (h : Rel O P N R E T0 Ko S .int v v') : v = v' := by
+theorem relEq_int {v v' : Value} (h : Rel O P N R E T0 S .int v v') : v = v' := by
   cases h; rfl
 
 /-- The components of the encoding of a tuple. -/
@@ -83,18 +83,18 @@ macro "prim_go" : tactic => `(tactic| first
 
 /-- Where an expression of the input is stuck, its encoding with the converse is stuck from some
 fuel on. -/
-theorem stuck_fwd (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
-    (hF : Funs O Ps P N T0 S) (hasms : S.asms = true) {A A' : Asm}
-    (hA : AsmPairs O P N R E T0 Ko S Stops A A') :
+theorem stuck_fwd (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
+    (hF : Funs O Ps P N T0 S) {A A' : Asm}
+    (hA : AsmPairs O P N R E T0 S Stops A A') :
     ∀ (n : Nat) {Te : Nat → Ty → Prop} {cl : Bool} {Γ : Id → Option Kind} {e e' : Expr} {k : Kind}
       {u : Bool}, Encodes N S Te cl Γ e e' k u → cl = true →
-      StuckAt O Ps P N R E T0 Ko S A A' n Te Γ e e' ∧
-        ∀ es es', e = .Tuple es → e' = .Tuple es' → StuckEach O Ps P N R E T0 Ko S A A' n Te Γ es es' := by
+      StuckAt O Ps P N R E T0 S A A' n Te Γ e e' ∧
+        ∀ es es', e = .Tuple es → e' = .Tuple es' → StuckEach O Ps P N R E T0 S A A' n Te Γ es es' := by
   intro n
   induction n using Nat.strongRecOn with
   | _ n ihn =>
-  have C : FwdCtx O Ps P N R E T0 Ko S inv bi eq b1 b2 A A' n :=
-    ⟨hB, hSo, hF, hasms, hA, fun m hm _ _ _ _ _ _ h => (ihn m hm h rfl).1⟩
+  have C : FwdCtx O Ps P N R E T0 S inv bi eq b1 b2 A A' n :=
+    ⟨hB, hSo, hF, hA, fun m hm _ _ _ _ _ _ h => (ihn m hm h rfl).1⟩
   intro Te cl Γ e e' k u h
   induction h with
   | var x k hx =>
@@ -285,7 +285,7 @@ theorem stuck_fwd (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
     · cases hst
   | propAssume hc hkp hp hb ihp ihb =>
     intro hcl; subst hcl; refine ⟨fun env env' hE fuel hfn hst => ?_, by intro _ _ h; cases h⟩
-    have hs := C.pairs.2.2 hp hkp env env' hE
+    have hs := C.pairs hp hkp env env' hE
     simp only [fevalA] at hst
     split at hst
     · rename_i h1
@@ -348,17 +348,17 @@ theorem stuck_fwd (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
   | lambda => intro hcl; subst hcl; exact ⟨FwdCtx.lambda, by intro _ _ h; cases h⟩
 
 /-- **`EndsFwd`.** Where an expression of the input ends, its encoding with the converse ends. -/
-theorem endsFwd (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
-    (hF : Funs O Ps P N T0 S) (hasms : S.asms = true) : EndsFwd O Ps P N R E T0 Ko S := by
+theorem endsFwd (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
+    (hF : Funs O Ps P N T0 S) : EndsFwd O Ps P N R E T0 S := by
   intro A A' hA Te Γ e e' k u h env env' hE n hn
   have ev : ∀ {p : Int → Prop}, Ev p → ∃ m, p m := fun ⟨m, _, hm⟩ => ⟨m, hm m (Int.le_refl m)⟩
   cases hr : fevalA A noGraph O Ps n env e with
   | Ok v =>
-    rcases ok_fwd_ev hB hSo hF hasms hA h hE hr with ⟨v', -, e1⟩ | e1
+    rcases ok_fwd_ev hB hSo hF hA h hE hr with ⟨v', -, e1⟩ | e1
     · obtain ⟨m, hm⟩ := ev e1; exact ⟨m, by rw [hm]; exact nofun⟩
     · obtain ⟨m, hm⟩ := ev e1; exact ⟨m, by rw [hm]; exact nofun⟩
   | Stuck =>
-    obtain ⟨m, hm⟩ := ev ((stuck_fwd hB hSo hF hasms hA n.toNat h rfl).1 env env' hE n
+    obtain ⟨m, hm⟩ := ev ((stuck_fwd hB hSo hF hA n.toNat h rfl).1 env env' hE n
       (by omega) hr)
     exact ⟨m, by rw [hm]; exact nofun⟩
   | OutOfFuel => exact absurd hr hn

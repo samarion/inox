@@ -32,7 +32,7 @@ variable {O : Oracle}
 /-! ## Types decided by the shape of their values -/
 
 /-- The types of keys and values whose typing and equality the shape of a value decides, in an
-environment without type bindings: primitive types, and type parameters, of integers. -/
+environment without type bindings: primitive types and type parameters. -/
 def keyTy : Ty → Bool
   | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType
   | .BVType _ _ | .FPType _ _ | .RoundingModeType | .TypeParameter _ => true
@@ -40,25 +40,23 @@ def keyTy : Ty → Bool
 
 /-- The values of a type of `keyTy`, as Inox types them without type bindings. -/
 def keyOk : Ty → Value → Bool
-  | .TypeParameter _, .IntV _ => true
+  | .TypeParameter a, .GenericV b _ => decide (a = b)
   | .TypeParameter _, _ => false
   | t, v => prim_has_type v t
 
 /-- The values of the shape of the values of a type of `keyTy`, which the equality of the
 semantics compares as values. -/
 def kindOk : Ty → Value → Bool
-  | .IntegerType, .IntV _ | .TypeParameter _, .IntV _ | .BooleanType, .BoolV _
+  | .IntegerType, .IntV _ | .TypeParameter _, .GenericV _ _ | .BooleanType, .BoolV _
   | .UnitType, .UnitV | .CharType, .CharV _ | .RealType, .RealV _ _ | .StringType, .StringV _
   | .BVType _ _, .BVV _ _ _ | .FPType _ _, .FPV _ _ _ | .RoundingModeType, .RoundingModeV _ => true
   | _, _ => false
 
 /-- The type `s` of the bound variable of the predicate has values of the shape of those of the
-type `t` of the keys: both are of `keyTy`, of the same shape, where type parameters and integers
-are of the shape of integers. -/
+type `t` of the keys: both are of `keyTy`, of the same shape. -/
 def subKey (s t : Ty) : Bool :=
   match s, t with
-  | .IntegerType, .IntegerType | .IntegerType, .TypeParameter _
-  | .TypeParameter _, .IntegerType | .TypeParameter _, .TypeParameter _
+  | .IntegerType, .IntegerType | .TypeParameter _, .TypeParameter _
   | .BooleanType, .BooleanType | .UnitType, .UnitType | .CharType, .CharType
   | .RealType, .RealType | .StringType, .StringType | .BVType _ _, .BVType _ _
   | .FPType _ _, .FPType _ _ | .RoundingModeType, .RoundingModeType => true
@@ -82,8 +80,8 @@ theorem subKey_keyTy {s t : Ty} (h : subKey s t = true) : keyTy s = true ∧ key
 theorem erase_key {t : Ty} (ht : keyTy t = true) : erase t = t := by
   cases t <;> simp_all [keyTy, erase]
 
-theorem has_closure_kind {t : Ty} {v : Value} (h : kindOk t v = true) : has_closure v = false := by
-  cases t <;> cases v <;> simp_all [kindOk, has_closure]
+theorem contains_function_kind {t : Ty} {v : Value} (h : kindOk t v = true) : contains_function v = false := by
+  cases t <;> cases v <;> simp_all [kindOk, contains_function]
 
 theorem eqPrim_kind {t : Ty} {a b : Value} (ha : kindOk t a = true) (hb : kindOk t b = true) :
     eqPrim a = eqPrim b := by
@@ -331,7 +329,7 @@ theorem distinct_kind : ∀ {xs : List Value}, (∀ x ∈ xs, kindOk t x = true)
   | x :: xs, h => by
     have hx := h x List.mem_cons_self
     have hxs : ∀ y ∈ xs, kindOk t y = true := fun y hy => h y (List.mem_cons_of_mem _ hy)
-    rw [distinct_values, has_closure_kind hx, set_contains_kind hO hx hxs, distinct_kind hxs]
+    rw [distinct_values, contains_function_kind hx, set_contains_kind hO hx hxs, distinct_kind hxs]
     by_cases hm : x ∈ xs <;> simp [hm]
 end
 

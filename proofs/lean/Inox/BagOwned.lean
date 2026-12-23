@@ -53,7 +53,7 @@ relate at it: a type parameter, whose values are integers, a type of `FlatTy`, t
 of elements `i` of `D`, and tuples of these. The elements `i` of bags are of the type `T0 i`, and their
 values of the kind `κ i`. -/
 inductive Exact (S : Sig) (T0 : Nat → Ty) (κ : Nat → Kind) (D : Nat → Prop) : Ty → Kind → Prop where
-  | tparam (a : Id) : Exact S T0 κ D (.TypeParameter a) .int
+  | tparam (a : Id) : Exact S T0 κ D (.TypeParameter a) (.other a)
   | flat {T : Ty} (h : FlatTy T) : Exact S T0 κ D T (pureKind S.paramKind T)
   | elem {i : Nat} (h : Exact S T0 κ D (T0 i) (κ i)) : Exact S T0 κ D (T0 i) (.elem i)
   | bag {i : Nat} (h : Exact S T0 κ D (T0 i) (κ i)) (hd : D i) :
@@ -73,12 +73,12 @@ theorem FlatTy.enc {N : Names} : ∀ {T : Ty}, FlatTy T → encTy N T = T
 
 section
 variable {O : Oracle} {P : Program} {N : Names} {R : Nat → Value → Value → Prop}
-  {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {Ko : Value → Prop} {S : Sig}
+  {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {S : Sig}
 
 /-- A primitive value of a class whose values are all of its type. -/
 private theorem prim_typed (hO : O.Sound) {env : Env} {T : Ty} {v : Value}
     (hT : T = .UnitType ∨ T = .RoundingModeType ∨ T = .CharType ∨ T = .RealType ∨ T = .StringType)
-    (h : Rel O P N R E T0 Ko S (pureKind S.paramKind T) v v') : O.has_type P env v' T = true := by
+    (h : Rel O P N R E T0 S (pureKind S.paramKind T) v v') : O.has_type P env v' T = true := by
   rcases hT with rfl | rfl | rfl | rfl | rfl <;> simp only [pureKind] at h <;>
   · cases h with
     | prim _ _ h =>
@@ -87,7 +87,7 @@ private theorem prim_typed (hO : O.Sound) {env : Env} {T : Ty} {v : Value}
 
 /-- The values of the encoded program that relate at the kind of a type of `FlatTy` are of that type. -/
 theorem flat_typed (hO : O.Sound) (hT : O.Answered) {env : Env} :
-    ∀ {T : Ty}, FlatTy T → ∀ {v v' : Value}, Rel O P N R E T0 Ko S (pureKind S.paramKind T) v v' →
+    ∀ {T : Ty}, FlatTy T → ∀ {v v' : Value}, Rel O P N R E T0 S (pureKind S.paramKind T) v v' →
       O.has_type P env v' T = true
   | _, .int, _, _, h => by
     simp only [pureKind] at h
@@ -121,7 +121,7 @@ theorem exact_typed {κ : Nat → Kind} {D : Nat → Prop} (hO : O.Sound) (hT : 
     (hW : HasWrap N eq P) (hD : ∀ i, D i → ElemTy O P (encTy N (T0 i)))
     (hR : ∀ i, Exact S T0 κ D (T0 i) (κ i) → ∀ v v', R i v v' →
       O.has_type P (.Env [] []) v' (encTy N (T0 i)) = true) :
-    ∀ {T : Ty} {k : Kind}, Exact S T0 κ D T k → ∀ {v v' : Value}, Rel O P N R E T0 Ko S k v v' →
+    ∀ {T : Ty} {k : Kind}, Exact S T0 κ D T k → ∀ {v v' : Value}, Rel O P N R E T0 S k v v' →
       O.has_type P (.Env [] []) v' (encTy N T) = true := by
   intro T k h
   induction h with
@@ -171,10 +171,10 @@ open Inox.Local in
 /-- Every value that relates to the elements `i` of `base_exists` of a type of `Exact` is of the type of
 these elements, where the encodings of the types of the elements of `D` are types of elements. -/
 theorem elems_owned {Ps : Program} {κ : Nat → Kind} {D : Nat → Prop} {R' : Nat → Value → Value → Prop}
-    {inv bi eq b1 b2 : Id} (hB : BaseCore O Ps P N R' E T0 Ko S inv bi eq b1 b2)
+    {inv bi eq b1 b2 : Id} (hB : BaseCore O Ps P N R' E T0 S inv bi eq b1 b2)
     (hD : ∀ i, D i → ElemTy O P (encTy N (T0 i))) {i : Nat}
-    (hx : Exact S T0 κ D (T0 i) (κ i)) (hi : D i) : Owned O P N (elems O Ps P N T0 Ko S κ) T0 i := by
-  have stage : ∀ n i, Exact S T0 κ D (T0 i) (κ i) → ∀ v v', stage O Ps P N T0 Ko S κ n i v v' →
+    (hx : Exact S T0 κ D (T0 i) (κ i)) (hi : D i) : Owned O P N (elems O Ps P N T0 S κ) T0 i := by
+  have stage : ∀ n i, Exact S T0 κ D (T0 i) (κ i) → ∀ v v', stage O Ps P N T0 S κ n i v v' →
       O.has_type P (.Env [] []) v' (encTy N (T0 i)) = true := by
     intro n
     induction n with
@@ -363,7 +363,7 @@ the typing of the values of the encoded program that relate at it: those of `Exa
 their values of the kind `κ i`. -/
 inductive Checked (S : Sig) (T0 : Nat → Ty) (κ : Nat → Kind) (D : Nat → Prop)
     (G : Id → List Ty → Kind → Prop) : Ty → Kind → Prop where
-  | tparam (a : Id) : Checked S T0 κ D G (.TypeParameter a) .int
+  | tparam (a : Id) : Checked S T0 κ D G (.TypeParameter a) (.other a)
   | flat {T : Ty} (h : FlatTy T) : Checked S T0 κ D G T (pureKind S.paramKind T)
   | elem {i : Nat} (h : Checked S T0 κ D G (T0 i) (κ i)) : Checked S T0 κ D G (T0 i) (.elem i)
   | bag {i : Nat} (h : Checked S T0 κ D G (T0 i) (κ i)) (hd : D i) :
@@ -387,7 +387,7 @@ theorem Exact.checked {S : Sig} {T0 : Nat → Ty} {κ : Nat → Kind} {D : Nat �
 
 section
 variable {O : Oracle} {Ps P : Program} {N : Names} {R : Nat → Value → Value → Prop}
-  {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {Ko : Value → Prop} {S : Sig} {gt : List Instance}
+  {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {S : Sig} {gt : List Instance}
 
 /-- The fields of the sorts of `SortsChecked`: types of `Checked` whose typing in the encoded program is
 fixed. -/
@@ -407,10 +407,10 @@ private theorem fields_typed {κ : Nat → Kind} {D : Nat → Prop} {G : Id → 
     (hO : O.Sound) {tps : List Id} {args : List Ty} (ha : erase_all args = args)
     (hl : (encTys N args).length = tps.length) {m : Nat}
     (ih : ∀ {T : Ty} {k : Kind}, Checked S T0 κ D G T k → erase T = T → ∀ {v v' : Value},
-      sizeOf v' < m → Rel O P N R E T0 Ko S k v v' → ValChecks O P gt (encTy N T) v' →
+      sizeOf v' < m → Rel O P N R E T0 S k v v' → ValChecks O P gt (encTy N T) v' →
       O.has_type P (.Env [] []) v' (encTy N T) = true) {ps ps' : List Param} {ks : List Kind}
     (hF : FieldsEnc N (fun _ _ _ _ => False) (CheckedField O P N S T0 κ D G) tps args ps ps' ks) :
-    ∀ {vs vs' : List Value}, Rel O P N R E T0 Ko S (.tuple ks) (.TupleV vs) (.TupleV vs') →
+    ∀ {vs vs' : List Value}, Rel O P N R E T0 S (.tuple ks) (.TupleV vs) (.TupleV vs') →
       (∀ v' ∈ vs', sizeOf v' < m) →
       ValChecks O P gt (.TupleType (erase_all (subst_types (zip_params tps (encTys N args))
         (param_types ps')))) (.TupleV vs') →
@@ -482,7 +482,7 @@ theorem checked_typed {κ : Nat → Kind} {D : Nat → Prop} {G : Id → List Ty
       ValChecks O P gt (encTy N (T0 i)) v' →
       O.has_type P (.Env [] []) v' (encTy N (T0 i)) = true) :
     ∀ (m : Nat) {T : Ty} {k : Kind}, Checked S T0 κ D G T k → erase T = T → ∀ {v v' : Value},
-      sizeOf v' < m → Rel O P N R E T0 Ko S k v v' → ValChecks O P gt (encTy N T) v' →
+      sizeOf v' < m → Rel O P N R E T0 S k v v' → ValChecks O P gt (encTy N T) v' →
       O.has_type P (.Env [] []) v' (encTy N T) = true := by
   intro m
   induction m with
@@ -528,7 +528,7 @@ theorem checked_typed {κ : Nat → Kind} {D : Nat → Prop} {G : Id → List Ty
     -- the constructor of the value, its fields and their kinds
     have key : ∀ {c : Id} {tps' : List Ty} {vs vs' : List Value},
         v' = .ADTV c tps' vs' → (∀ ks, CtorKind S c s args k ks →
-          Rel O P N R E T0 Ko S (.tuple ks) (.TupleV vs) (.TupleV vs')) →
+          Rel O P N R E T0 S (.tuple ks) (.TupleV vs) (.TupleV vs')) →
         O.has_type P (.Env [] []) v' (.ADTType s (encTys N args)) = true := by
       intro c tps' vs vs' e hrel
       subst e
@@ -584,12 +584,12 @@ theorem checked_typed {κ : Nat → Kind} {D : Nat → Prop} {G : Id → List Ty
 the type of these elements is of that type, where the encodings of the types of the elements of `D` are
 types of elements and the sorts of `G` are encoded as `SortsChecked` says. -/
 theorem elems_ownedC {κ : Nat → Kind} {D : Nat → Prop} {G : Id → List Ty → Kind → Prop}
-    {R' : Nat → Value → Value → Prop} {E' : Nat → Value → Value → Bool} {Ko' : Value → Prop} {S' : Sig}
-    {inv bi eq b1 b2 : Id} (hB : BaseCore O Ps P N R' E' T0 Ko' S' inv bi eq b1 b2)
+    {R' : Nat → Value → Value → Prop} {E' : Nat → Value → Value → Bool} {S' : Sig}
+    {inv bi eq b1 b2 : Id} (hB : BaseCore O Ps P N R' E' T0 S' inv bi eq b1 b2)
     (hD : ∀ i, D i → ElemTy O P (encTy N (T0 i))) (hG : SortsChecked O Ps P N S T0 κ D G) {i : Nat}
     (hx : Checked S T0 κ D G (T0 i) (κ i)) (hi : D i) :
-    OwnedC O P N (elems O Ps P N T0 Ko S κ) T0 i := by
-  have stage : ∀ n gt i, Checked S T0 κ D G (T0 i) (κ i) → ∀ v v', stage O Ps P N T0 Ko S κ n i v v' →
+    OwnedC O P N (elems O Ps P N T0 S κ) T0 i := by
+  have stage : ∀ n gt i, Checked S T0 κ D G (T0 i) (κ i) → ∀ v v', stage O Ps P N T0 S κ n i v v' →
       ValChecks O P gt (encTy N (T0 i)) v' →
       O.has_type P (.Env [] []) v' (encTy N (T0 i)) = true := by
     intro n

@@ -1997,8 +1997,8 @@ theorem called_of_reachesW (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (
   | invoke hs hl hargs hp ih => exact reach_invoke hO hty hS hP hct hs hl hargs hp ih
   | app hs hf hl hargs ihf ih => exact reach_app hO hty hS hP hct hs hf hl hargs ihf ih
   | assume _ _ _ ihb => exact reach_assume ihb
-  | assumeAll _ _ _ _ ihb => exact reach_assumeAll ihb
-  | assumeAlls _ _ _ _ _ _ ihb => exact reach_assumeAlls ihb
+  | assumeAll _ _ _ _ _ ihb => exact reach_assumeAll ihb
+  | assumeAlls _ _ _ _ _ _ _ ihb => exact reach_assumeAlls ihb
   | letIn hx hu ha hb iha ihb => exact reach_let hO hty hS hPD hct hx hu ha hb iha ihb
   | adt hk hl _ ih => exact reach_adt hk hl ih
   | tuple hTT hl hes ih => exact reach_tuple hTT hl hes ih
@@ -2025,7 +2025,8 @@ The body is evaluated in a model `M` where the calls agree and the constants of 
 have the values of the arguments, and the literals have their values in a model where the terms
 have through `w` the values that they have in `M`. -/
 theorem called_of_call (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
-    {s : Sig} {body : Expr} (hbody : HasBody G P s body) (hbty : HasTy D S s.params body s.ret)
+    {s : Sig} {ws : List (Id × Expr)} {body : Expr} (hbody : HasBodyW G P s ws body)
+    (hbty : HasTy D S s.params body s.ret)
     {vs : List Value} (hvs : List.Forall₂ (HasV D) vs (s.params.map Prod.snd)) {n : Int} {v : Value}
     (hcall : fcall G O P n s.name [] [] vs = .Ok v) {M : SmtModel} (hw : model_wf M)
     (hc : ∀ m, CallsOk G O P D S m M)
@@ -2036,9 +2037,10 @@ theorem called_of_call (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP :
     (hr : reachesW w K c true (tr D S s.params body) = true) : CalledW G O P D S N w c := by
   by_cases hn : n ≤ 0
   · rw [fcall_zero hn] at hcall; cases hcall
-  rw [fcall_body hbody hn] at hcall
+  rw [fcall_bodyW hbody hn] at hcall
   ok_split hcall
   rename_i bs hbs
+  replace hcall := feval_wrapRefs_ok ws hcall
   have hE : EnvTy D s.params (Env.Env (bind_types [] [] []) bs) := by
     intro x T hx w hw'
     obtain ⟨u, hu, huT⟩ := bind_lookup s.params vs bs hbs hvs x T hx
@@ -2061,10 +2063,10 @@ def AHolds (_n : Int) (Γ : List (Id × Ty)) (env : Env) (w : SmtTerm → SmtTer
     (φ : SmtTerm) : Prop :=
   ((BinderFree w → noBinder φ = true) ∧ __smtx_model_eval N φ = SmtValue.Boolean true) ∨
     (∃ x T q, QBinder D S x T ∧ HasTy D S ((x, T) :: Γ) q .BooleanType ∧
-      w (tr D S Γ (.Forall [.Param x T] q)) = φ ∧
+      safeB D S ((x, T) :: Γ) q = true ∧ w (tr D S Γ (.Forall [.Param x T] q)) = φ ∧
       asmC G O P env [.Param x T] q = some true) ∨
     ∃ ps q, 1 < ps.length ∧ (∀ p ∈ ps, QBinder D S p.1 p.2) ∧ (ps.map Prod.fst).Nodup ∧
-      HasTy D S (ps ++ Γ) q .BooleanType ∧
+      HasTy D S (ps ++ Γ) q .BooleanType ∧ safeB D S (ps ++ Γ) q = true ∧
       w (tr D S Γ (.Forall (ps.map fun p => .Param p.1 p.2) q)) = φ ∧
       asmC G O P env (ps.map fun p => .Param p.1 p.2) q = some true
 
@@ -2925,26 +2927,27 @@ private theorem assumed_assume (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D 
 /-- The case of a universal assumption of `holds_of_assumesW`. -/
 private theorem assumed_assumeAll (hO : O.Sound) {n : Int} {Γ : List (Id × Ty)} {x : Id} {T : Ty} {q b : Expr}
     (hB : QBinder D S x T) (hq : HasTy D S ((x, T) :: Γ) q .BooleanType)
-    (ihb : Assumed G O P D S n Γ b) :
+    (hsq : safeB D S ((x, T) :: Γ) q = true) (ihb : Assumed G O P D S n Γ b) :
     Assumed G O P D S n Γ (.PropAssume (.Forall [.Param x T] q) b) := by
   intro env v hE he M hw hc hV N w hN hT K hK φ hr
   obtain ⟨hy, he⟩ := Inox.FMono.feval_assume_inv hO he
   simp only [assumesW, Bool.or_eq_true, decide_eq_true_eq] at hr
   rcases hr with (hr | hr) | hr
-  · exact .inr (.inl ⟨_, _, _, hB, hq, hr, hy⟩)
+  · exact .inr (.inl ⟨_, _, _, hB, hq, hsq, hr, hy⟩)
   · simp at hr
   · exact ihb env v hE he M hw hc hV N w hN hT K hK φ hr
 
 /-- The case of a universal assumption of several parameters of `holds_of_assumesW`. -/
 private theorem assumed_assumeAlls (hO : O.Sound) {n : Int} {Γ : List (Id × Ty)} {ps : List (Id × Ty)} {q b : Expr}
     (hne : 1 < ps.length) (hB : ∀ p ∈ ps, QBinder D S p.1 p.2) (hn : (ps.map Prod.fst).Nodup)
-    (hq : HasTy D S (ps ++ Γ) q .BooleanType) (ihb : Assumed G O P D S n Γ b) :
+    (hq : HasTy D S (ps ++ Γ) q .BooleanType) (hsq : safeB D S (ps ++ Γ) q = true)
+    (ihb : Assumed G O P D S n Γ b) :
     Assumed G O P D S n Γ (.PropAssume (.Forall (ps.map fun p => .Param p.1 p.2) q) b) := by
   intro env v hE he M hw hc hV N w hN hT K hK φ hr
   obtain ⟨hy, he⟩ := Inox.FMono.feval_assume_inv hO he
   simp only [assumesW, Bool.or_eq_true, decide_eq_true_eq] at hr
   rcases hr with (hr | hr) | hr
-  · exact .inr (.inr ⟨_, _, hne, hB, hn, hq, hr, hy⟩)
+  · exact .inr (.inr ⟨_, _, hne, hB, hn, hq, hsq, hr, hy⟩)
   · simp at hr
   · exact ihb env v hE he M hw hc hV N w hN hT K hK φ hr
 
@@ -3075,8 +3078,8 @@ theorem holds_of_assumesW (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
   | invoke _ hl _ _ ih => exact assumed_invoke hl ih
   | app _ _ hl _ ihf ih => exact assumed_app hl ihf ih
   | assume htp _ ihp ihb => exact assumed_assume hO hty hS hPD hct htp ihp ihb
-  | assumeAll hB hq _ _ ihb => exact assumed_assumeAll hO hB hq ihb
-  | assumeAlls hne hB hn hq _ _ ihb => exact assumed_assumeAlls hO hne hB hn hq ihb
+  | assumeAll hB hq hsq _ _ ihb => exact assumed_assumeAll hO hB hq hsq ihb
+  | assumeAlls hne hB hn hq hsq _ _ ihb => exact assumed_assumeAlls hO hne hB hn hq hsq ihb
   | letIn =>
     intro env v hE he M hw hc hV N w hN hT K hK φ hr
     simp [assumesW] at hr
@@ -3090,7 +3093,8 @@ theorem holds_of_assumesW (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
 value, the term of each assumption that the evaluation of its body goes through, through `w`, is
 true, with the models of `called_of_call`. -/
 theorem assumed_of_call (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
-    {s : Sig} {body : Expr} (hbody : HasBody G P s body) (hbty : HasTy D S s.params body s.ret)
+    {s : Sig} {ws : List (Id × Expr)} {body : Expr} (hbody : HasBodyW G P s ws body)
+    (hbty : HasTy D S s.params body s.ret)
     {vs : List Value} (hvs : List.Forall₂ (HasV D) vs (s.params.map Prod.snd)) {n : Int} {v : Value}
     (hcall : fcall G O P n s.name [] [] vs = .Ok v) {M : SmtModel} (hw : model_wf M)
     (hc : ∀ m, CallsOk G O P D S m M)
@@ -3103,9 +3107,10 @@ theorem assumed_of_call (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP 
       AHolds G O P D S (n - 1) s.params (Env.Env (bind_types [] [] []) bs) w N φ := by
   by_cases hn : n ≤ 0
   · rw [fcall_zero hn] at hcall; cases hcall
-  rw [fcall_body hbody hn] at hcall
+  rw [fcall_bodyW hbody hn] at hcall
   ok_split hcall
   rename_i bs hbs
+  replace hcall := feval_wrapRefs_ok ws hcall
   have hE : EnvTy D s.params (Env.Env (bind_types [] [] []) bs) := by
     intro x T hx w hw'
     obtain ⟨u, hu, huT⟩ := bind_lookup s.params vs bs hbs hvs x T hx

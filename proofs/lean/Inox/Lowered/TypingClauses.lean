@@ -25,7 +25,7 @@ namespace Inox.Lowered
 
 open Inox.Semantics
 
-variable {A : Asm} {G : Graph} {O : Oracle} {Ps P : Program} {C : Codes} {K : Id → Option Id}
+variable {A : Asm} {G : Graph} {O : Oracle} {Ps P : Program} {C : Codes} {K : CMap}
   {Tys : Id → Option (Env × LK × Ty)}
 
 open Classical in
@@ -188,7 +188,8 @@ theorem tuple_clause (hG : TypingGraph G O Ps K C Tys) {env : Env} {fs : List Id
   congr 2
   refine decide_eq_decide.mpr ⟨typingOf_tuple hO hTW, fun ⟨v, hv⟩ => ?_⟩
   obtain ⟨vs, vs'', rfl, hv', hl⟩ := typed_unfold hO hTW (T := .TupleType Ts) hv
-  cases hv'
+  simp only [LK.TupOf, Value.TupleV.injEq] at hv'
+  subst hv'
   exact typingOfL_of_lTypedL (by simpa [LK.comps] using hl)
 
 end Clauses

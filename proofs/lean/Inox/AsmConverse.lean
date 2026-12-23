@@ -55,15 +55,15 @@ def ftOf : Program → FunctionTypes
 /-- The environments `env` and `env'` relate for the encodings of the types of elements `Te` and the
 kinds of variables `Γ`. -/
 def EnvAlike (O : Oracle) (P : Program) (N : Inox.Bags.Names) (R : Nat → Value → Value → Prop)
-    (E : Nat → Value → Value → Bool) (T0 : Nat → Ty) (Ko : Value → Prop) (S : Sig)
+    (E : Nat → Value → Value → Bool) (T0 : Nat → Ty) (S : Sig)
     (Te : Nat → Ty → Prop) (Γ : Id → Option Kind) (env env' : Env) : Prop :=
   TysAt O N Te T0 (env_types env) (env_types env') ∧
     ∀ x k, Γ x = some k → ∃ v v', lookup_var (env_vars env) x = .Ok v ∧
-      lookup_var (env_vars env') x = .Ok v' ∧ Rel O P N R E T0 Ko S k v v'
+      lookup_var (env_vars env') x = .Ok v' ∧ Rel O P N R E T0 S k v v'
 
 section
 variable (O : Oracle) (Ps P : Program) (N : Inox.Bags.Names) (R : Nat → Value → Value → Prop)
-  (E : Nat → Value → Value → Bool) (T0 : Nat → Ty) (Ko : Value → Prop) (S : Sig)
+  (E : Nat → Value → Value → Bool) (T0 : Nat → Ty) (S : Sig)
 
 /-- An expression `e` of the input in the variables `vq` and an encoding `e'` of it with the
 converse in `vq'`, where these agree, on the free variables of `e` and `e'`, with environments
@@ -72,7 +72,7 @@ def ExprAt (e e' : Expr) (tys tys' : List TypeBinding) (vq vq' : List Binding) (
     Prop :=
   ∃ (Te : Nat → Ty → Prop) (Γ : Id → Option Kind) (k : Kind) (u : Bool) (vars vars' : List Binding),
     Encodes N S Te true Γ e e' k u ∧ (if prop then k = .prop else k = .bool ∨ Inox.FMono.propForm e = true) ∧
-    EnvAlike O P N R E T0 Ko S Te Γ (.Env tys vars) (.Env tys' vars') ∧
+    EnvAlike O P N R E T0 S Te Γ (.Env tys vars) (.Env tys' vars') ∧
     Inox.Local.Agree e vq vars ∧ Inox.Local.Agree e' vq' vars'
 
 /-- The questions of the input and the encoded ones that the theorem relates: whether an expression
@@ -80,22 +80,22 @@ holds or fails, whether a proposition holds or fails, and whether the assumption
 holds or fails. -/
 inductive QRel : Question → Question → Prop
   | holds {e e' : Expr} {tys tys' : List TypeBinding} {vq vq' : List Binding}
-      (h : ExprAt O P N R E T0 Ko S e e' tys tys' vq vq' false) :
+      (h : ExprAt O P N R E T0 S e e' tys tys' vq vq' false) :
       QRel (.holds Ps (.Env tys vq) e) (.holds P (.Env tys' vq') e')
   | fails {e e' : Expr} {tys tys' : List TypeBinding} {vq vq' : List Binding}
-      (h : ExprAt O P N R E T0 Ko S e e' tys tys' vq vq' false) :
+      (h : ExprAt O P N R E T0 S e e' tys tys' vq vq' false) :
       QRel (.fails Ps (.Env tys vq) e) (.fails P (.Env tys' vq') e')
   | prop_holds {t t' : Expr} {tys tys' : List TypeBinding} {vq vq' : List Binding}
-      (h : ExprAt O P N R E T0 Ko S t t' tys tys' vq vq' true) :
+      (h : ExprAt O P N R E T0 S t t' tys tys' vq vq' true) :
       QRel (.prop_holds Ps (.Env tys vq) t) (.prop_holds P (.Env tys' vq') t')
   | prop_fails {t t' : Expr} {tys tys' : List TypeBinding} {vq vq' : List Binding}
-      (h : ExprAt O P N R E T0 Ko S t t' tys tys' vq vq' true) :
+      (h : ExprAt O P N R E T0 S t t' tys tys' vq vq' true) :
       QRel (.prop_fails Ps (.Env tys vq) t) (.prop_fails P (.Env tys' vq') t')
   | asm_holds {p p' : Expr} {tys tys' : List TypeBinding} {vq vq' : List Binding}
-      (h : ExprAt O P N R E T0 Ko S p p' tys tys' vq vq' false) :
+      (h : ExprAt O P N R E T0 S p p' tys tys' vq vq' false) :
       QRel (.assumption_holds Ps (.Env tys vq) p) (.assumption_holds P (.Env tys' vq') p')
   | asm_fails {p p' : Expr} {tys tys' : List TypeBinding} {vq vq' : List Binding}
-      (h : ExprAt O P N R E T0 Ko S p p' tys tys' vq vq' false) :
+      (h : ExprAt O P N R E T0 S p p' tys tys' vq vq' false) :
       QRel (.assumption_fails Ps (.Env tys vq) p) (.assumption_fails P (.Env tys' vq') p')
 
 /-- What the theorem assumes of the typing of the parameters of quantifiers and of the extensional
@@ -108,10 +108,10 @@ structure Hyps : Prop where
       (∀ vs', ∃ β, O.DetC SQ (.params_have_types P (.Env tys' vars') vs' ps') β) ∧
       (∀ vs, O.DetC SQ (.params_have_types Ps (.Env tys vars) vs ps) true →
         ∃ vs', O.DetC SQ (.params_have_types P (.Env tys' vars') vs' ps') true ∧
-          Rel O P N R E T0 Ko S (.tuple ks) (.TupleV vs) (.TupleV vs')) ∧
+          Rel O P N R E T0 S (.tuple ks) (.TupleV vs) (.TupleV vs')) ∧
       (∀ vs', O.DetC SQ (.params_have_types P (.Env tys' vars') vs' ps') true →
         ∃ vs, O.DetC SQ (.params_have_types Ps (.Env tys vars) vs ps) true ∧
-          Rel O P N R E T0 Ko S (.tuple ks) (.TupleV vs) (.TupleV vs'))
+          Rel O P N R E T0 S (.tuple ks) (.TupleV vs) (.TupleV vs'))
   /-- The parameters of quantifiers that the body doesn't read, whose types are inhabited. -/
   unused : ∀ {Te : Nat → Ty → Prop} {tys tys' : List TypeBinding} {ps : List Param},
     TysAt O N Te T0 tys tys' → (∀ p ∈ ps, Inhab S Te (Inox.Typing.paramTy p)) →
@@ -122,8 +122,8 @@ structure Hyps : Prop where
       (∀ vs, O.DetC SQ (.params_have_types Ps (.Env tys vars) vs ps) true → vs.length = ps.length) ∧
       (∀ vs', O.DetC SQ (.params_have_types P (.Env tys' vars') vs' ps) true → vs'.length = ps.length)
   /-- The extensional equalities of the kinds that the input compares. -/
-  ext : ∀ {k : Kind}, CmpExt S k → ∀ {a a' b b' : Value}, Rel O P N R E T0 Ko S k a a' →
-    Rel O P N R E T0 Ko S k b b' →
+  ext : ∀ {k : Kind}, CmpExt S k → ∀ {a a' b b' : Value}, Rel O P N R E T0 S k a a' →
+    Rel O P N R E T0 S k b b' →
       ∃ β, O.DetC SQ (.ext_equal Ps a b) β ∧ O.DetC SQ (.ext_equal P a' b') β
 
 end
@@ -285,15 +285,15 @@ end Step
 
 section Motive
 variable {O : Oracle} {Ps P : Program} {N : Inox.Bags.Names} {R : Nat → Value → Value → Prop}
-  {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {Ko : Value → Prop} {S : Sig}
+  {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {S : Sig}
 
-variable (O Ps P N R E T0 Ko S) in
+variable (O Ps P N R E T0 S) in
 /-- The motive of the induction: a question determined `γ`, whose equivalent questions have encoded
 questions determined `γ`. -/
 def Mot (r : Question) (γ : Bool) : Prop :=
-  O.DetC SQ r γ ∧ ∀ r1, SQ r r1 → ∀ r1', QRel O Ps P N R E T0 Ko S r1 r1' → O.DetC SQ r1' γ
+  O.DetC SQ r γ ∧ ∀ r1, SQ r r1 → ∀ r1', QRel O Ps P N R E T0 S r1 r1' → O.DetC SQ r1' γ
 
-theorem qrel_aux {r r' : Question} (h : QRel O Ps P N R E T0 Ko S r r') : qaux r = false := by
+theorem qrel_aux {r r' : Question} (h : QRel O Ps P N R E T0 S r r') : qaux r = false := by
   cases h <;> rfl
 
 variable (hrhs : ∀ q q' qa, SQ q q' → Respecting SQ qa → O.rhsWith qa q = O.rhsWith qa q')
@@ -302,8 +302,8 @@ include hrhs
 /-- A truth of the input that the answers of a step don't give their default has encoded truths
 that answers which agree with determination answer alike. -/
 theorem sim {Ec : Question → Bool → Prop} (hE : ClassFun SQ Ec)
-    (hM : ∀ r γ, Ec r γ → Mot O Ps P N R E T0 Ko S r γ) (β fa : Bool) {qa' : Question → Bool}
-    (hqa' : O.ConsistentC qa') {r r' : Question} (hq : QRel O Ps P N R E T0 Ko S r r') :
+    (hM : ∀ r γ, Ec r γ → Mot O Ps P N R E T0 S r γ) (β fa : Bool) {qa' : Question → Bool}
+    (hqa' : O.ConsistentC qa') {r r' : Question} (hq : QRel O Ps P N R E T0 S r r') :
     stepAnswers O Ec β fa r = dflt β fa r ∨ qa' r' = stepAnswers O Ec β fa r := by
   have hs := stepAnswers_spec hrhs hE β fa
   by_cases hn : ∃ r0 γ0, SQ r0 r ∧ Ec r0 γ0
@@ -348,9 +348,9 @@ theorem asmW_holdsOnly {qa : Question → Bool} {Q : Program} {env : Env} {p : E
 
 section Eval
 variable {O : Oracle} {Ps P : Program} {N : Inox.Bags.Names} {R : Nat → Value → Value → Prop}
-  {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {Ko : Value → Prop} {S : Sig}
+  {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {S : Sig}
   {inv bi eq b1 b2 : Id}
-  (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok) (hF : Funs O Ps P N T0 S)
+  (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok) (hF : Funs O Ps P N T0 S)
   (hasms : S.asms = true)
 include hB hSo hF hasms
 
@@ -359,18 +359,18 @@ assumptions that they hold than `qa`, the expression of the input has a value th
 theorem eval_back {qa qa' : Question → Bool}
     (hsim : ∀ {Te : Nat → Ty → Prop} {Γ : Id → Option Kind} {p p' : Expr} {kp : Kind} {u : Bool},
       Encodes N S Te true Γ p p' kp u → TruthKind kp p u true →
-      ∀ env env', EnvAlike O P N R E T0 Ko S Te Γ env env' →
+      ∀ env env', EnvAlike O P N R E T0 S Te Γ env env' →
         qa' (.assumption_holds P (capture env' p') p') = true →
         qa (.assumption_holds Ps (capture env p) p) = true)
     {Te : Nat → Ty → Prop} {Γ : Id → Option Kind} {e e' : Expr} {k : Kind} {u : Bool}
     (he : Encodes N S Te true Γ e e' k u) {env env' : Env}
-    (hE : EnvAlike O P N R E T0 Ko S Te Γ env env') {n : Int} {v' : Value}
+    (hE : EnvAlike O P N R E T0 S Te Γ env env') {n : Int} {v' : Value}
     (h : eval_with O qa' P true n env' e' = .Ok v') :
-    ∃ v, eval_with O qa Ps true n env e = .Ok v ∧ Rel O P N R E T0 Ko S k v v' := by
+    ∃ v, eval_with O qa Ps true n env e = .Ok v ∧ Rel O P N R E T0 S k v v' := by
   have h' : fevalA (Inox.FMono.asmW (holdsOnly qa') P) noGraph O P n env' e' = .Ok v' := by
     rw [Inox.FMono.feval_with]
     exact eval_more (qa := qa') (qa' := holdsOnly qa') (fun _ _ h => h) h
-  have hA : AsmFwd true (Inox.FMono.asmW (holdsOnly qa) Ps) allHold O Ps P N R E T0 Ko S :=
+  have hA : AsmFwd true (Inox.FMono.asmW (holdsOnly qa) Ps) allHold O Ps P N R E T0 S :=
     ⟨fun _ _ _ _ _ _ _ hr => by simp [Inox.FMono.asmW] at hr,
       fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ r hr => by
         obtain ⟨rfl, -⟩ := asmW_holdsOnly hr; rfl,
@@ -379,7 +379,7 @@ theorem eval_back {qa qa' : Question → Bool}
     ⟨fun _ _ _ _ hr => by simp [Inox.FMono.asmW] at hr,
       fun _ _ r hr => by obtain ⟨rfl, -⟩ := asmW_holdsOnly hr; rfl⟩
   have hA' : AsmBack true (Inox.FMono.asmW (holdsOnly qa) Ps) (Inox.FMono.asmW (holdsOnly qa') P)
-      O P N R E T0 Ko S :=
+      O P N R E T0 S :=
     ⟨fun _ _ _ _ _ _ r hr => by simp [Inox.FMono.asmW] at hr,
       fun _ Te cl Γ p p' kp u hp _ hcl hkp env env' hT hΓ r hr => by
         obtain ⟨rfl, hh⟩ := asmW_holdsOnly hr
@@ -398,14 +398,14 @@ assumptions that they hold than `qa'`, its encoding has a value that relates wit
 theorem eval_fwd {qa qa' : Question → Bool}
     (hsim : ∀ {Te : Nat → Ty → Prop} {Γ : Id → Option Kind} {p p' : Expr} {kp : Kind} {u : Bool},
       Encodes N S Te true Γ p p' kp u → TruthKind kp p u true →
-      ∀ env env', EnvAlike O P N R E T0 Ko S Te Γ env env' →
+      ∀ env env', EnvAlike O P N R E T0 S Te Γ env env' →
         qa (.assumption_holds Ps (capture env p) p) = true →
         qa' (.assumption_holds P (capture env' p') p') = true)
     {Te : Nat → Ty → Prop} {Γ : Id → Option Kind} {e e' : Expr} {k : Kind} {u : Bool}
     (he : Encodes N S Te true Γ e e' k u) {env env' : Env}
-    (hE : EnvAlike O P N R E T0 Ko S Te Γ env env') {n : Int} {v : Value}
+    (hE : EnvAlike O P N R E T0 S Te Γ env env') {n : Int} {v : Value}
     (h : eval_with O qa Ps true n env e = .Ok v) :
-    ∃ v' m, Rel O P N R E T0 Ko S k v v' ∧
+    ∃ v' m, Rel O P N R E T0 S k v v' ∧
       ∀ n', m ≤ n' → eval_with O qa' P true n' env' e' = .Ok v' := by
   have h' : fevalA (Inox.FMono.asmW (holdsOnly qa) Ps) noGraph O Ps n env e = .Ok v := by
     rw [Inox.FMono.feval_with]
@@ -427,9 +427,9 @@ end Eval
 
 section Props
 variable {O : Oracle} {Ps P : Program} {N : Inox.Bags.Names} {R : Nat → Value → Value → Prop}
-  {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {Ko : Value → Prop} {S : Sig}
+  {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {S : Sig}
 
-variable (O Ps P N R E T0 Ko S) in
+variable (O Ps P N R E T0 S) in
 /-- What the proof reads of the answers `qa` of the input and `qa'` of the encoded program: both
 answer equivalent questions alike and the typings and the equalities as determination does, a
 truth that `qa` doesn't give its default has encoded truths that `qa'` answers alike, and `qa`
@@ -437,7 +437,7 @@ types parameters only where determination does. -/
 structure StepProps (qa qa' : Question → Bool) (β fa : Bool) : Prop where
   cons : Respecting SQ qa' ∧ ∀ r γ, qaux r = true → O.DetC SQ r γ → qa' r = γ
   resp : Respecting SQ qa
-  truth : ∀ {r r'}, QRel O Ps P N R E T0 Ko S r r' → qa r = dflt β fa r ∨ qa' r' = qa r
+  truth : ∀ {r r'}, QRel O Ps P N R E T0 S r r' → qa r = dflt β fa r ∨ qa' r' = qa r
   aux : ∀ {r γ}, qaux r = true → O.DetC SQ r γ → qa r = γ
   paramsT : ∀ {Te : Nat → Ty → Prop} {tys tys' : List TypeBinding} {ps ps' : List Param}
     {ks : List Kind}, TysAt O N Te T0 tys tys' → ParamsOk S N Te true ps ps' ks →
@@ -450,9 +450,9 @@ structure StepProps (qa qa' : Question → Bool) (β fa : Bool) : Prop where
 
 theorem stepProps (hrhs : ∀ q q' qa, SQ q q' → Respecting SQ qa → O.rhsWith qa q = O.rhsWith qa q')
     {Ec : Question → Bool → Prop} (hE : ClassFun SQ Ec)
-    (hM : ∀ r γ, Ec r γ → Mot O Ps P N R E T0 Ko S r γ) (β fa : Bool) {qa' : Question → Bool}
+    (hM : ∀ r γ, Ec r γ → Mot O Ps P N R E T0 S r γ) (β fa : Bool) {qa' : Question → Bool}
     (hqa' : O.ConsistentC qa') :
-    StepProps O Ps P N R E T0 Ko S (stepAnswers O Ec β fa) qa' β fa := by
+    StepProps O Ps P N R E T0 S (stepAnswers O Ec β fa) qa' β fa := by
   have hs := stepAnswers_spec hrhs hE β fa
   have hT : ∀ {env vs ps}, stepAnswers O Ec β fa (.params_have_types Ps env vs ps) = true →
       O.DetC SQ (.params_have_types Ps env vs ps) true := by
@@ -510,13 +510,13 @@ theorem rhs_holds_iff {O : Oracle} {qa : Question → Bool} {Q : Program} {env :
 
 section Truths
 variable {O : Oracle} {Ps P : Program} {N : Inox.Bags.Names} {R : Nat → Value → Value → Prop}
-  {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {Ko : Value → Prop} {S : Sig}
+  {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {S : Sig}
   {qa qa' : Question → Bool} {β fa : Bool}
 
 /-- Values that relate, of the kinds of truths, have truths that a step's answers don't give their
 default or that the encoded program's answers give alike. -/
-theorem val_sim (hasms : S.asms = true) (hP : StepProps O Ps P N R E T0 Ko S qa qa' β fa)
-    {k : Kind} {v v' : Value} (hR : Rel O P N R E T0 Ko S k v v') (hk : k = .bool ∨ k = .prop)
+theorem val_sim (hasms : S.asms = true) (hP : StepProps O Ps P N R E T0 S qa qa' β fa)
+    {k : Kind} {v v' : Value} (hR : Rel O P N R E T0 S k v v') (hk : k = .bool ∨ k = .prop)
     (pos : Bool) : valT O qa Ps pos v = !β ∨ valT O qa' P pos v' = valT O qa Ps pos v := by
   rcases hk with rfl | rfl
   · cases hR
@@ -527,7 +527,7 @@ theorem val_sim (hasms : S.asms = true) (hP : StepProps O Ps P N R E T0 Ko S qa 
       obtain ⟨tys, vars⟩ := env
       obtain ⟨tys', vars'⟩ := env'
       rw [capture_env, capture_env]
-      have hx : ExprAt O P N R E T0 Ko S p p' tys tys' (cvars tys vars p) (cvars tys' vars' p') true :=
+      have hx : ExprAt O P N R E T0 S p p' tys tys' (cvars tys vars p) (cvars tys' vars' p') true :=
         ⟨Te, Γ, .prop, u, vars, vars', he, by simp, ⟨hT, fun x k hx =>
           let ⟨v, v', h1, h2⟩ := hd x k hx; ⟨v, v', h1, h2, hr x k v v' hx h1 h2⟩⟩,
           Inox.Local.agree_capture p tys vars, Inox.Local.agree_capture p' tys' vars'⟩
@@ -691,14 +691,14 @@ theorem agree_part {e a : Expr} {tys : List TypeBinding} {vq vars : List Binding
 
 section Sims
 variable {O : Oracle} {Ps P : Program} {N : Inox.Bags.Names} {R : Nat → Value → Value → Prop}
-  {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {Ko : Value → Prop} {S : Sig}
+  {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {S : Sig}
   {qa qa' : Question → Bool} {β fa : Bool}
 
 /-- The assumptions of encoded propositions and those of the input relate. -/
 theorem asm_qrel {Te : Nat → Ty → Prop} {Γ : Id → Option Kind} {p p' : Expr} {kp : Kind} {u : Bool}
     (hp : Encodes N S Te true Γ p p' kp u) (hkp : TruthKind kp p u true)
-    {env env' : Env} (hE : EnvAlike O P N R E T0 Ko S Te Γ env env') :
-    QRel O Ps P N R E T0 Ko S (.assumption_holds Ps (capture env p) p)
+    {env env' : Env} (hE : EnvAlike O P N R E T0 S Te Γ env env') :
+    QRel O Ps P N R E T0 S (.assumption_holds Ps (capture env p) p)
       (.assumption_holds P (capture env' p') p') := by
   obtain ⟨tys, vars⟩ := env
   obtain ⟨tys', vars'⟩ := env'
@@ -706,11 +706,11 @@ theorem asm_qrel {Te : Nat → Ty → Prop} {Γ : Id → Option Kind} {p p' : Ex
   exact .asm_holds ⟨Te, Γ, kp, u, vars, vars', hp, by simpa using hkp.strict (.inr rfl), hE,
     Inox.Local.agree_capture p tys vars, Inox.Local.agree_capture p' tys' vars'⟩
 
-theorem hsim_up (hP : StepProps O Ps P N R E T0 Ko S qa qa' β fa)
+theorem hsim_up (hP : StepProps O Ps P N R E T0 S qa qa' β fa)
     (hd : (if fa then β else !β) = true) :
     ∀ {Te : Nat → Ty → Prop} {Γ : Id → Option Kind} {p p' : Expr} {kp : Kind} {u : Bool},
       Encodes N S Te true Γ p p' kp u → TruthKind kp p u true →
-      ∀ env env', EnvAlike O P N R E T0 Ko S Te Γ env env' →
+      ∀ env env', EnvAlike O P N R E T0 S Te Γ env env' →
         qa' (.assumption_holds P (capture env' p') p') = true →
         qa (.assumption_holds Ps (capture env p) p) = true := by
   intro _ _ _ _ _ _ hp hkp env env' hE h
@@ -718,11 +718,11 @@ theorem hsim_up (hP : StepProps O Ps P N R E T0 Ko S qa qa' β fa)
   · rw [h1]; simpa [dflt] using hd
   · rw [← h1]; exact h
 
-theorem hsim_down (hP : StepProps O Ps P N R E T0 Ko S qa qa' β fa)
+theorem hsim_down (hP : StepProps O Ps P N R E T0 S qa qa' β fa)
     (hd : (if fa then β else !β) = false) :
     ∀ {Te : Nat → Ty → Prop} {Γ : Id → Option Kind} {p p' : Expr} {kp : Kind} {u : Bool},
       Encodes N S Te true Γ p p' kp u → TruthKind kp p u true →
-      ∀ env env', EnvAlike O P N R E T0 Ko S Te Γ env env' →
+      ∀ env env', EnvAlike O P N R E T0 S Te Γ env env' →
         qa (.assumption_holds Ps (capture env p) p) = true →
         qa' (.assumption_holds P (capture env' p') p') = true := by
   intro _ _ p _ _ _ hp hkp env env' hE h
@@ -733,11 +733,11 @@ theorem hsim_down (hP : StepProps O Ps P N R E T0 Ko S qa qa' β fa)
 
 /-- An atom of a proposition: the answers of a step to whether a part holds or fails, and the
 encoded ones. -/
-theorem atom_sim (hP : StepProps O Ps P N R E T0 Ko S qa qa' β fa)
+theorem atom_sim (hP : StepProps O Ps P N R E T0 S qa qa' β fa)
     {Te : Nat → Ty → Prop} {Γ : Id → Option Kind} {a a' : Expr} {ka : Kind} {u : Bool}
     (ha : Encodes N S Te true Γ a a' ka u) (hka : TruthKind ka a u true)
     {tys tys' : List TypeBinding} {vars vars' : List Binding}
-    (hE : EnvAlike O P N R E T0 Ko S Te Γ (.Env tys vars) (.Env tys' vars'))
+    (hE : EnvAlike O P N R E T0 S Te Γ (.Env tys vars) (.Env tys' vars'))
     {t t' : Expr} {vq vq' : List Binding} (h1 : Inox.Local.Agree t vq vars)
     (h2 : Inox.Local.Agree t' vq' vars')
     (hs : ∀ z, occurs_free z a = true → occurs_free z t = true)
@@ -746,7 +746,7 @@ theorem atom_sim (hP : StepProps O Ps P N R E T0 Ko S qa qa' β fa)
         else .fails Ps (.Env tys (cvars tys vq t)) a))
       (qa' (if pos then .holds P (.Env tys' (cvars tys' vq' t')) a'
         else .fails P (.Env tys' (cvars tys' vq' t')) a')) := by
-  have hx : ExprAt O P N R E T0 Ko S a a' tys tys' (cvars tys vq t) (cvars tys' vq' t') false :=
+  have hx : ExprAt O P N R E T0 S a a' tys tys' (cvars tys vq t) (cvars tys' vq' t') false :=
     ⟨Te, Γ, ka, u, vars, vars', ha, by simpa using hka.strict (.inr rfl), hE, agree_part h1 hs, agree_part h2 hs'⟩
   cases pos
   · rcases hP.truth (.fails hx) with h | h
@@ -757,30 +757,30 @@ theorem atom_sim (hP : StepProps O Ps P N R E T0 Ko S qa qa' β fa)
     · exact .inr h
 
 variable {inv bi eq b1 b2 : Id}
-  (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok) (hF : Funs O Ps P N T0 S)
+  (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok) (hF : Funs O Ps P N T0 S)
   (hasms : S.asms = true)
 include hB hSo hF hasms
 
-theorem eval1_up (hP : StepProps O Ps P N R E T0 Ko S qa qa' β fa)
+theorem eval1_up (hP : StepProps O Ps P N R E T0 S qa qa' β fa)
     (hd : (if fa then β else !β) = true)
     {Te : Nat → Ty → Prop} {Γ : Id → Option Kind} {e e' : Expr} {k : Kind} {u : Bool}
     (he : Encodes N S Te true Γ e e' k u) {tys tys' : List TypeBinding} {vars vars' : List Binding}
-    (hE : EnvAlike O P N R E T0 Ko S Te Γ (.Env tys vars) (.Env tys' vars'))
+    (hE : EnvAlike O P N R E T0 S Te Γ (.Env tys vars) (.Env tys' vars'))
     {cv cv' : List Binding} (h1 : Inox.Local.Agree e cv vars) (h2 : Inox.Local.Agree e' cv' vars')
     {n : Int} {v' : Value} (h : eval_with O qa' P true n (.Env tys' cv') e' = .Ok v') :
-    ∃ v, eval_with O qa Ps true n (.Env tys cv) e = .Ok v ∧ Rel O P N R E T0 Ko S k v v' := by
+    ∃ v, eval_with O qa Ps true n (.Env tys cv) e = .Ok v ∧ Rel O P N R E T0 S k v v' := by
   rw [Inox.Local.eval_with_local h2] at h
   obtain ⟨v, hv, hr⟩ := eval_back hB hSo hF hasms (hsim_up hP hd) he hE h
   exact ⟨v, by rw [Inox.Local.eval_with_local h1]; exact hv, hr⟩
 
-theorem eval1_down (hP : StepProps O Ps P N R E T0 Ko S qa qa' β fa)
+theorem eval1_down (hP : StepProps O Ps P N R E T0 S qa qa' β fa)
     (hd : (if fa then β else !β) = false)
     {Te : Nat → Ty → Prop} {Γ : Id → Option Kind} {e e' : Expr} {k : Kind} {u : Bool}
     (he : Encodes N S Te true Γ e e' k u) {tys tys' : List TypeBinding} {vars vars' : List Binding}
-    (hE : EnvAlike O P N R E T0 Ko S Te Γ (.Env tys vars) (.Env tys' vars'))
+    (hE : EnvAlike O P N R E T0 S Te Γ (.Env tys vars) (.Env tys' vars'))
     {cv cv' : List Binding} (h1 : Inox.Local.Agree e cv vars) (h2 : Inox.Local.Agree e' cv' vars')
     {n : Int} {v : Value} (h : eval_with O qa Ps true n (.Env tys cv) e = .Ok v) :
-    ∃ v' m, Rel O P N R E T0 Ko S k v v' ∧
+    ∃ v' m, Rel O P N R E T0 S k v v' ∧
       ∀ n', m ≤ n' → eval_with O qa' P true n' (.Env tys' cv') e' = .Ok v' := by
   rw [Inox.Local.eval_with_local h1] at h
   obtain ⟨v', m, hr, hv'⟩ := eval_fwd hB hSo hF hasms (hsim_down hP hd) he hE h
@@ -793,9 +793,9 @@ theorem kind_truth' {Te : Nat → Ty → Prop} {Γ : Id → Option Kind} {e e' :
   hk.imp_right (propForm_kind he)
 
 /-- Whether an expression holds or fails. -/
-theorem truth_sim (hP : StepProps O Ps P N R E T0 Ko S qa qa' β fa)
+theorem truth_sim (hP : StepProps O Ps P N R E T0 S qa qa' β fa)
     (hd : (if fa then β else !β) = !β) {e e' : Expr} {tys tys' : List TypeBinding}
-    {vq vq' : List Binding} (hx : ExprAt O P N R E T0 Ko S e e' tys tys' vq vq' false) (pos : Bool) :
+    {vq vq' : List Binding} (hx : ExprAt O P N R E T0 S e e' tys tys' vq vq' false) (pos : Bool) :
     Sim β (O.rhsWith qa (if pos then .holds Ps (.Env tys vq) e else .fails Ps (.Env tys vq) e))
       (O.rhsWith qa' (if pos then .holds P (.Env tys' vq') e' else .fails P (.Env tys' vq') e')) := by
   obtain ⟨Te, Γ, k, u, vars, vars', he, hk, hE, h1, h2⟩ := hx
@@ -814,9 +814,9 @@ theorem truth_sim (hP : StepProps O Ps P N R E T0 Ko S qa qa' β fa)
 
 /-- Whether the assumption of an expression holds or fails. -/
 theorem asm_sim (hR : O.Respects)
-    (hP : StepProps O Ps P N R E T0 Ko S qa qa' β fa)
+    (hP : StepProps O Ps P N R E T0 S qa qa' β fa)
     (hd : (if fa then β else !β) = !β) {p p' : Expr} {tys tys' : List TypeBinding}
-    {vq vq' : List Binding} (hx : ExprAt O P N R E T0 Ko S p p' tys tys' vq vq' false) (pos : Bool) :
+    {vq vq' : List Binding} (hx : ExprAt O P N R E T0 S p p' tys tys' vq vq' false) (pos : Bool) :
     Sim β (O.rhsWith qa (if pos then .assumption_holds Ps (.Env tys vq) p
         else .assumption_fails Ps (.Env tys vq) p))
       (O.rhsWith qa' (if pos then .assumption_holds P (.Env tys' vq') p'
@@ -829,10 +829,10 @@ theorem asm_sim (hR : O.Respects)
 
 omit hB hSo hF hasms in
 /-- The conjunctions and disjunctions of parts of a proposition. -/
-theorem list_sim (hP : StepProps O Ps P N R E T0 Ko S qa qa' β fa)
+theorem list_sim (hP : StepProps O Ps P N R E T0 S qa qa' β fa)
     {Te : Nat → Ty → Prop} {Γ : Id → Option Kind} {u : Bool}
     {tys tys' : List TypeBinding} {vars vars' : List Binding}
-    (hE : EnvAlike O P N R E T0 Ko S Te Γ (.Env tys vars) (.Env tys' vars'))
+    (hE : EnvAlike O P N R E T0 S Te Γ (.Env tys vars) (.Env tys' vars'))
     {t t' : Expr} {vq vq' : List Binding} (h1 : Inox.Local.Agree t vq vars)
     (h2 : Inox.Local.Agree t' vq' vars') (and : Bool) :
     ∀ {es es' : List Expr},
@@ -878,39 +878,39 @@ theorem list_sim (hP : StepProps O Ps P N R E T0 Ko S qa qa' β fa)
 
 omit hB hSo hF hasms in
 /-- Extensional equalities of values that relate. -/
-theorem ext_eq (hH : Hyps O Ps P N R E T0 Ko S) (hP : StepProps O Ps P N R E T0 Ko S qa qa' β fa)
-    {k : Kind} (hc : CmpExt S k) {a a' b b' : Value} (ha : Rel O P N R E T0 Ko S k a a')
-    (hb : Rel O P N R E T0 Ko S k b b') :
+theorem ext_eq (hH : Hyps O Ps P N R E T0 S) (hP : StepProps O Ps P N R E T0 S qa qa' β fa)
+    {k : Kind} (hc : CmpExt S k) {a a' b b' : Value} (ha : Rel O P N R E T0 S k a a')
+    (hb : Rel O P N R E T0 S k b b') :
     qa (.ext_equal Ps a b) = qa' (.ext_equal P a' b') := by
   obtain ⟨γ, d1, d2⟩ := hH.ext hc ha hb
   rw [hP.aux rfl d1, hP.cons.2 _ _ rfl d2]
 
 omit hB hSo hF hasms in
-theorem member_eq (hH : Hyps O Ps P N R E T0 Ko S) (hP : StepProps O Ps P N R E T0 Ko S qa qa' β fa)
-    {k : Kind} (hc : CmpExt S k) {a a' : Value} (ha : Rel O P N R E T0 Ko S k a a') :
-    ∀ {xs xs' : List Value}, Inox.SetOps.Each (Rel O P N R E T0 Ko S k) xs xs' →
+theorem member_eq (hH : Hyps O Ps P N R E T0 S) (hP : StepProps O Ps P N R E T0 S qa qa' β fa)
+    {k : Kind} (hc : CmpExt S k) {a a' : Value} (ha : Rel O P N R E T0 S k a a') :
+    ∀ {xs xs' : List Value}, Inox.SetOps.Each (Rel O P N R E T0 S k) xs xs' →
       ext_member_with O qa Ps xs a = ext_member_with O qa' P xs' a'
   | _, _, .nil => rfl
   | _, _, .cons hx hr => by
     simp only [ext_member_with, ext_eq hH hP hc ha hx, member_eq hH hP hc ha hr]
 
 omit hB hSo hF hasms in
-theorem subset_eq (hH : Hyps O Ps P N R E T0 Ko S) (hP : StepProps O Ps P N R E T0 Ko S qa qa' β fa)
+theorem subset_eq (hH : Hyps O Ps P N R E T0 S) (hP : StepProps O Ps P N R E T0 S qa qa' β fa)
     {k : Kind} (hc : CmpExt S k) {ys ys' : List Value}
-    (hy : Inox.SetOps.Each (Rel O P N R E T0 Ko S k) ys ys') :
-    ∀ {xs xs' : List Value}, Inox.SetOps.Each (Rel O P N R E T0 Ko S k) xs xs' →
+    (hy : Inox.SetOps.Each (Rel O P N R E T0 S k) ys ys') :
+    ∀ {xs xs' : List Value}, Inox.SetOps.Each (Rel O P N R E T0 S k) xs xs' →
       ext_subset_with O qa Ps xs ys = ext_subset_with O qa' P xs' ys'
   | _, _, .nil => rfl
   | _, _, .cons hx hr => by
     simp only [ext_subset_with, member_eq hH hP hc hx hy, subset_eq hH hP hc hy hr]
 
 /-- Two parts of a proposition evaluate back from the encoded program at the same fuel. -/
-theorem eval2_up (hP : StepProps O Ps P N R E T0 Ko S qa qa' β fa)
+theorem eval2_up (hP : StepProps O Ps P N R E T0 S qa qa' β fa)
     (hd : (if fa then β else !β) = true)
     {Te : Nat → Ty → Prop} {Γ : Id → Option Kind} {l l' r r' : Expr} {k1 k2 : Kind} {u : Bool}
     (hl : Encodes N S Te true Γ l l' k1 u) (hr : Encodes N S Te true Γ r r' k2 u)
     {tys tys' : List TypeBinding} {vars vars' : List Binding}
-    (hE : EnvAlike O P N R E T0 Ko S Te Γ (.Env tys vars) (.Env tys' vars'))
+    (hE : EnvAlike O P N R E T0 S Te Γ (.Env tys vars) (.Env tys' vars'))
     {t t' : Expr} {vq vq' : List Binding} (h1 : Inox.Local.Agree t vq vars)
     (h2 : Inox.Local.Agree t' vq' vars')
     (hsl : ∀ z, occurs_free z l = true → occurs_free z t = true)
@@ -922,7 +922,7 @@ theorem eval2_up (hP : StepProps O Ps P N R E T0 Ko S qa qa' β fa)
     (hb : eval_with O qa' P true n (.Env tys' (cvars tys' vq' t')) r' = .Ok b') :
     ∃ a b, eval_with O qa Ps true n (.Env tys (cvars tys vq t)) l = .Ok a ∧
       eval_with O qa Ps true n (.Env tys (cvars tys vq t)) r = .Ok b ∧
-      Rel O P N R E T0 Ko S k1 a a' ∧ Rel O P N R E T0 Ko S k2 b b' := by
+      Rel O P N R E T0 S k1 a a' ∧ Rel O P N R E T0 S k2 b b' := by
   obtain ⟨a, ea, hra⟩ := eval1_up hB hSo hF hasms hP hd hl hE (agree_part h1 hsl)
     (agree_part h2 hsl') ha
   obtain ⟨b, eb, hrb⟩ := eval1_up hB hSo hF hasms hP hd hr hE (agree_part h1 hsr)
@@ -930,12 +930,12 @@ theorem eval2_up (hP : StepProps O Ps P N R E T0 Ko S qa qa' β fa)
   exact ⟨a, b, ea, eb, hra, hrb⟩
 
 /-- Two parts of a proposition evaluate forward to the encoded program with enough fuel. -/
-theorem eval2_down (hP : StepProps O Ps P N R E T0 Ko S qa qa' β fa)
+theorem eval2_down (hP : StepProps O Ps P N R E T0 S qa qa' β fa)
     (hd : (if fa then β else !β) = false)
     {Te : Nat → Ty → Prop} {Γ : Id → Option Kind} {l l' r r' : Expr} {k1 k2 : Kind} {u : Bool}
     (hl : Encodes N S Te true Γ l l' k1 u) (hr : Encodes N S Te true Γ r r' k2 u)
     {tys tys' : List TypeBinding} {vars vars' : List Binding}
-    (hE : EnvAlike O P N R E T0 Ko S Te Γ (.Env tys vars) (.Env tys' vars'))
+    (hE : EnvAlike O P N R E T0 S Te Γ (.Env tys vars) (.Env tys' vars'))
     {t t' : Expr} {vq vq' : List Binding} (h1 : Inox.Local.Agree t vq vars)
     (h2 : Inox.Local.Agree t' vq' vars')
     (hsl : ∀ z, occurs_free z l = true → occurs_free z t = true)
@@ -947,7 +947,7 @@ theorem eval2_down (hP : StepProps O Ps P N R E T0 Ko S qa qa' β fa)
     (hb : eval_with O qa Ps true n (.Env tys (cvars tys vq t)) r = .Ok b) :
     ∃ m a' b', eval_with O qa' P true m (.Env tys' (cvars tys' vq' t')) l' = .Ok a' ∧
       eval_with O qa' P true m (.Env tys' (cvars tys' vq' t')) r' = .Ok b' ∧
-      Rel O P N R E T0 Ko S k1 a a' ∧ Rel O P N R E T0 Ko S k2 b b' := by
+      Rel O P N R E T0 S k1 a a' ∧ Rel O P N R E T0 S k2 b b' := by
   obtain ⟨a', m1, hra, ea⟩ := eval1_down hB hSo hF hasms hP hd hl hE (agree_part h1 hsl)
     (agree_part h2 hsl') ha
   obtain ⟨b', m2, hrb, eb⟩ := eval1_down hB hSo hF hasms hP hd hr hE (agree_part h1 hsr)
@@ -960,9 +960,9 @@ def isForall : Expr → Bool
   | _ => false
 
 /-- Whether a proposition holds or fails, but for quantifiers. -/
-theorem prop_sim (hH : Hyps O Ps P N R E T0 Ko S) (hP : StepProps O Ps P N R E T0 Ko S qa qa' β false)
+theorem prop_sim (hH : Hyps O Ps P N R E T0 S) (hP : StepProps O Ps P N R E T0 S qa qa' β false)
     {t t' : Expr} (hnf : isForall t = false) {tys tys' : List TypeBinding} {vq vq' : List Binding}
-    (hx : ExprAt O P N R E T0 Ko S t t' tys tys' vq vq' true) (pos : Bool) :
+    (hx : ExprAt O P N R E T0 S t t' tys tys' vq vq' true) (pos : Bool) :
     Sim β (O.rhsWith qa (if pos then .prop_holds Ps (.Env tys vq) t else .prop_fails Ps (.Env tys vq) t))
       (O.rhsWith qa' (if pos then .prop_holds P (.Env tys' vq') t'
         else .prop_fails P (.Env tys' vq') t')) := by
@@ -1075,7 +1075,7 @@ theorem prop_sim (hH : Hyps O Ps P N R E T0 Ko S) (hP : StepProps O Ps P N R E T
     exact Sim.refl _ _)
 
 omit hB hSo hF hasms in
-theorem detC_of_cons (hP : StepProps O Ps P N R E T0 Ko S qa qa' β fa) {r : Question}
+theorem detC_of_cons (hP : StepProps O Ps P N R E T0 S qa qa' β fa) {r : Question}
     (hx : qaux r = true) (hd : ∃ γ, O.DetC SQ r γ) (h : qa' r = true) : O.DetC SQ r true := by
   obtain ⟨γ, hγ⟩ := hd
   have := hP.cons.2 _ _ hx hγ
@@ -1093,10 +1093,10 @@ omit hB hSo hF hasms in
 theorem used_alike {Te : Nat → Ty → Prop} {Γ : Id → Option Kind} {ps ps' : List Param}
     {ks : List Kind} {b : Bool} (hk : ParamsOk S N Te b ps ps' ks) {tys tys' : List TypeBinding}
     {vars vars' : List Binding}
-    (hE : EnvAlike O P N R E T0 Ko S Te Γ (.Env tys vars) (.Env tys' vars')) {vs vs' : List Value}
-    (hR : Rel O P N R E T0 Ko S (.tuple ks) (.TupleV vs) (.TupleV vs')) {bs bs' : List Binding}
+    (hE : EnvAlike O P N R E T0 S Te Γ (.Env tys vars) (.Env tys' vars')) {vs vs' : List Value}
+    (hR : Rel O P N R E T0 S (.tuple ks) (.TupleV vs) (.TupleV vs')) {bs bs' : List Binding}
     (hbs : bind_all (param_ids ps) vs = .Ok bs) (hbs' : bind_all (param_ids ps') vs' = .Ok bs') :
-    EnvAlike O P N R E T0 Ko S Te (fun x => (((param_ids ps).zip ks).lookup x).or (Γ x))
+    EnvAlike O P N R E T0 S Te (fun x => (((param_ids ps).zip ks).lookup x).or (Γ x))
       (.Env tys (append_env bs vars)) (.Env tys' (append_env bs' vars')) := by
   obtain ⟨bs'', hbs'', hl, hn⟩ := rel_bind_app vars vars' hR hbs
   rw [(paramsOk_ids hk).1, hbs''] at hbs'
@@ -1113,10 +1113,10 @@ omit hB hSo hF hasms in
 /-- The environments of instances of quantifiers whose parameters the body doesn't read relate. -/
 theorem unused_alike {Te : Nat → Ty → Prop} {Γ : Id → Option Kind} {ps : List Param}
     {tys tys' : List TypeBinding} {vars vars' : List Binding}
-    (hE : EnvAlike O P N R E T0 Ko S Te Γ (.Env tys vars) (.Env tys' vars')) {vs vs' : List Value}
+    (hE : EnvAlike O P N R E T0 S Te Γ (.Env tys vars) (.Env tys' vars')) {vs vs' : List Value}
     {bs bs' : List Binding}
     (hbs : bind_all (param_ids ps) vs = .Ok bs) (hbs' : bind_all (param_ids ps) vs' = .Ok bs') :
-    EnvAlike O P N R E T0 Ko S Te (fun x => if x ∈ param_ids ps then none else Γ x)
+    EnvAlike O P N R E T0 S Te (fun x => if x ∈ param_ids ps then none else Γ x)
       (.Env tys (append_env bs vars)) (.Env tys' (append_env bs' vars')) := by
   refine ⟨hE.1, fun x kx hx => ?_⟩
   simp only [env_vars]
@@ -1130,9 +1130,9 @@ theorem unused_alike {Te : Nat → Ty → Prop} {Γ : Id → Option Kind} {ps : 
 
 /-- Whether a quantifier holds, with answers of a step that give its assumptions `β`. -/
 theorem forall_holds_sim (hFt : ftOf Ps = .TotalFunctions) (hFt' : ftOf P = .TotalFunctions)
-    (hH : Hyps O Ps P N R E T0 Ko S) (hP : StepProps O Ps P N R E T0 Ko S qa qa' β true)
+    (hH : Hyps O Ps P N R E T0 S) (hP : StepProps O Ps P N R E T0 S qa qa' β true)
     {t t' : Expr} (hf : isForall t = true) {tys tys' : List TypeBinding} {vq vq' : List Binding}
-    (hx : ExprAt O P N R E T0 Ko S t t' tys tys' vq vq' true) :
+    (hx : ExprAt O P N R E T0 S t t' tys tys' vq vq' true) :
     Sim β (O.rhsWith qa (.prop_holds Ps (.Env tys vq) t))
       (O.rhsWith qa' (.prop_holds P (.Env tys' vq') t')) := by
   obtain ⟨Te, Γ, k, u, vars, vars', he, hk, hE, h1, h2⟩ := hx
@@ -1140,7 +1140,7 @@ theorem forall_holds_sim (hFt : ftOf Ps = .TotalFunctions) (hFt' : ftOf P = .Tot
   subst hk
   cases he
   case forall_ hk hkb hcb hb hub hb2 =>
-    obtain rfl := hcb rfl
+    obtain rfl := hcb (.inl rfl)
     obtain rfl := hb2 (.inr rfl)
     rename_i ps ps' body body' ks kb
     have P3 := hH.params (tys := tys) (tys' := tys') hE.1 hk
@@ -1188,7 +1188,7 @@ theorem forall_holds_sim (hFt : ftOf Ps = .TotalFunctions) (hFt' : ftOf P = .Tot
         simpa [valT] using
           sim_pos (val_sim hasms hP hRr (kind_truth' hb (hkb.strict (.inr rfl))) true) (by simpa [valT] using this)
   case forallUnused hps hkb hcb hb hub =>
-    obtain rfl := hcb rfl
+    obtain rfl := hcb (.inl rfl)
     rename_i ps body body' kb
     have U := hH.unused (tys := tys) (tys' := tys') hE.1 hps
       (cvars tys vq (.Forall ps (.BooleanLiteral true)))
@@ -1239,10 +1239,10 @@ theorem forall_holds_sim (hFt : ftOf Ps = .TotalFunctions) (hFt' : ftOf P = .Tot
 
 omit hB hSo hF hasms in
 /-- Whether a quantifier fails. -/
-theorem forall_fails_sim (hH : Hyps O Ps P N R E T0 Ko S)
-    (hP : StepProps O Ps P N R E T0 Ko S qa qa' β fa)
+theorem forall_fails_sim (hH : Hyps O Ps P N R E T0 S)
+    (hP : StepProps O Ps P N R E T0 S qa qa' β fa)
     {t t' : Expr} (hf : isForall t = true) {tys tys' : List TypeBinding} {vq vq' : List Binding}
-    (hx : ExprAt O P N R E T0 Ko S t t' tys tys' vq vq' true) :
+    (hx : ExprAt O P N R E T0 S t t' tys tys' vq vq' true) :
     Sim β (O.rhsWith qa (.prop_fails Ps (.Env tys vq) t))
       (O.rhsWith qa' (.prop_fails P (.Env tys' vq') t')) := by
   obtain ⟨Te, Γ, k, u, vars, vars', he, hk, hE, h1, h2⟩ := hx
@@ -1250,7 +1250,7 @@ theorem forall_fails_sim (hH : Hyps O Ps P N R E T0 Ko S)
   subst hk
   cases he
   case forall_ hk hkb hcb hb hub hb2 =>
-    obtain rfl := hcb rfl
+    obtain rfl := hcb (.inl rfl)
     obtain rfl := hb2 (.inr rfl)
     rename_i ps ps' body body' ks kb
     have P3 := hH.params (tys := tys) (tys' := tys') hE.1 hk
@@ -1282,7 +1282,7 @@ theorem forall_fails_sim (hH : Hyps O Ps P N R E T0 Ko S)
       · rw [e] at hf; cases hf
       · rw [e]; exact hf
   case forallUnused hps hkb hcb hb hub =>
-    obtain rfl := hcb rfl
+    obtain rfl := hcb (.inl rfl)
     rename_i ps body body' kb
     have U := hH.unused (tys := tys) (tys' := tys') hE.1 hps
       (cvars tys vq (.Forall ps (.BooleanLiteral true)))
@@ -1325,17 +1325,17 @@ def faOf : Question → Bool
 
 section Main
 variable {O : Oracle} {Ps P : Program} {N : Inox.Bags.Names} {R : Nat → Value → Value → Prop}
-  {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {Ko : Value → Prop} {S : Sig}
+  {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {S : Sig}
   {inv bi eq b1 b2 : Id}
-  (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok) (hF : Funs O Ps P N T0 S)
+  (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok) (hF : Funs O Ps P N T0 S)
   (hasms : S.asms = true) (hFt : ftOf Ps = .TotalFunctions) (hFt' : ftOf P = .TotalFunctions)
-  (hR : O.Respects) (hH : Hyps O Ps P N R E T0 Ko S)
+  (hR : O.Respects) (hH : Hyps O Ps P N R E T0 S)
 include hB hSo hF hasms hFt hFt' hR hH
 
 /-- The definitions of questions that relate, with the answers of a step and answers of the
 encoded program that agree with its determination. -/
 theorem qrel_sim {qa qa' : Question → Bool} {β : Bool} {q q' : Question}
-    (hq : QRel O Ps P N R E T0 Ko S q q') (hP : StepProps O Ps P N R E T0 Ko S qa qa' β (faOf q)) :
+    (hq : QRel O Ps P N R E T0 S q q') (hP : StepProps O Ps P N R E T0 S qa qa' β (faOf q)) :
     Sim β (O.rhsWith qa q) (O.rhsWith qa' q') := by
   cases hq with
   | holds hx => exact truth_sim hB hSo hF hasms hP rfl hx true
@@ -1357,9 +1357,9 @@ theorem qrel_sim {qa qa' : Question → Bool} {β : Bool} {q q' : Question}
 /-- **Determination is the same in the encoded program.** A question of the input that
 determination answers `β` has encoded questions that it answers `β`. -/
 theorem detC_encoded {q : Question} {β : Bool} (h : O.DetC SQ q β) :
-    ∀ q', QRel O Ps P N R E T0 Ko S q q' → O.DetC SQ q' β := by
+    ∀ q', QRel O Ps P N R E T0 S q q' → O.DetC SQ q' β := by
   have hrhs := hB.typing.rhs_sq
-  have key := Oracle.DetC.induct (S := SQ) (Mot O Ps P N R E T0 Ko S) ?_ h
+  have key := Oracle.DetC.induct (S := SQ) (Mot O Ps P N R E T0 S) ?_ h
   · exact fun q' hq => key.2 q (Or.inl rfl) q' hq
   rintro q β ⟨Ec, hEc, hcf, hst⟩
   refine ⟨Oracle.DetC.closed ⟨Ec, fun r γ e => (hEc r γ e).1, hcf, hst⟩, fun q1 hq1 q1' hqr => ?_⟩
@@ -1378,18 +1378,18 @@ theorem detC_encoded {q : Question} {β : Bool} (h : O.DetC SQ q β) :
 
 end Main
 
-variable (O Ps P N R E T0 Ko S) in
+variable (O Ps P N R E T0 S) in
 /-- That determination is the same in the encoded program: a question of the input that
 determination answers `β` has encoded questions that it answers `β`. -/
 def DetEnc : Prop :=
-  ∀ q β, O.DetC SQ q β → ∀ q', QRel O Ps P N R E T0 Ko S q q' → O.DetC SQ q' β
+  ∀ q β, O.DetC SQ q β → ∀ q', QRel O Ps P N R E T0 S q q' → O.DetC SQ q' β
 
 section Cor
 variable {O : Oracle} {Ps P : Program} {N : Inox.Bags.Names} {R : Nat → Value → Value → Prop}
-  {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {Ko : Value → Prop} {S : Sig}
+  {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {S : Sig}
   {inv bi eq b1 b2 : Id}
-  (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok) (hF : Funs O Ps P N T0 S)
-  (hasms : S.asms = true) (hD : DetEnc O Ps P N R E T0 Ko S)
+  (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok) (hF : Funs O Ps P N T0 S)
+  (hasms : S.asms = true) (hD : DetEnc O Ps P N R E T0 S)
 
 include hD in
 /-- An assumption that is determined to hold, or not to hold, in the input is determined alike
@@ -1397,7 +1397,7 @@ in the encoded program. -/
 theorem asm_encoded {Te : Nat → Ty → Prop} {Γ : Id → Option Kind} {p p' : Expr} {kp : Kind}
     {u : Bool} (hp : Encodes N S Te true Γ p p' kp u)
     (hkp : TruthKind kp p u true) {env env' : Env}
-    (hE : EnvAlike O P N R E T0 Ko S Te Γ env env') {β : Bool}
+    (hE : EnvAlike O P N R E T0 S Te Γ env env') {β : Bool}
     (h : O.DetC SQ (.assumption_holds Ps (capture env p) p) β) :
     O.DetC SQ (.assumption_holds P (capture env' p') p') β :=
   hD _ _ h _ (asm_qrel hp hkp hE)
@@ -1409,9 +1409,9 @@ with the hopeful answers. -/
 theorem eval_encoded {qa' : Question → Bool} (hqa' : O.ConsistentC qa')
     {Te : Nat → Ty → Prop} {Γ : Id → Option Kind} {e e' : Expr} {k : Kind} {u : Bool}
     (he : Encodes N S Te true Γ e e' k u) {env env' : Env}
-    (hE : EnvAlike O P N R E T0 Ko S Te Γ env env') {n : Int} {v' : Value}
+    (hE : EnvAlike O P N R E T0 S Te Γ env env') {n : Int} {v' : Value}
     (h : eval_with O qa' P true n env' e' = .Ok v') :
-    ∃ v, eval_with O O.hopeful Ps true n env e = .Ok v ∧ Rel O P N R E T0 Ko S k v v' := by
+    ∃ v, eval_with O O.hopeful Ps true n env e = .Ok v ∧ Rel O P N R E T0 S k v v' := by
   refine eval_back hB hSo hF hasms (fun hp hkp env env' hE hq => ?_) he hE h
   simp only [Oracle.hopeful, decide_eq_true_eq]
   intro hd
@@ -1423,10 +1423,10 @@ include hB hSo hF hasms hD in
 /-- **Where an encoded function has a value, the function of the input has one**, with the hopeful
 answers, given answers of the encoded program that agree with its determination. -/
 theorem apply_encoded (htot : S.totalFns = true) {qa' : Question → Bool} (hqa' : O.ConsistentC qa')
-    {ks : List Kind} {k : Kind} {f f' : Value} (hf : Rel O P N R E T0 Ko S (.fn ks k) f f')
-    {vs vs' : List Value} (hvs : Rel O P N R E T0 Ko S (.tuple ks) (.TupleV vs) (.TupleV vs'))
+    {ks : List Kind} {k : Kind} {f f' : Value} (hf : Rel O P N R E T0 S (.fn ks k) f f')
+    {vs vs' : List Value} (hvs : Rel O P N R E T0 S (.tuple ks) (.TupleV vs) (.TupleV vs'))
     {n : Int} {v' : Value} (h : apply_with O qa' P true n f' vs' = .Ok v') :
-    ∃ v, apply_with O O.hopeful Ps true n f vs = .Ok v ∧ Rel O P N R E T0 Ko S k v v' := by
+    ∃ v, apply_with O O.hopeful Ps true n f vs = .Ok v ∧ Rel O P N R E T0 S k v v' := by
   cases hf with
   | @closure Tc cb ub hub hcb Γ0 ps ps' body body' ks k tys tys' vars vars' cvs cvs' hp hTc hb hr
       hv1 hv2 =>
@@ -1443,7 +1443,7 @@ theorem apply_encoded (htot : S.totalFns = true) {qa' : Question → Bool} (hqa'
         obtain ⟨bs'', hbs'', hl, hn⟩ := rel_bind_app vars vars' hvs hbs
         rw [hp, hbs'] at hbs''
         cases hbs''
-        have hE : EnvAlike O P N R E T0 Ko S Tc (fun x => ((param_ids ps).zip ks ++ Γ0).lookup x)
+        have hE : EnvAlike O P N R E T0 S Tc (fun x => ((param_ids ps).zip ks ++ Γ0).lookup x)
             (.Env tys (append_env bs vars)) (.Env tys' (append_env bs' vars')) := by
           refine ⟨by simpa [env_types] using hTc, fun x kx hx => ?_⟩
           simp only [List.lookup_append] at hx

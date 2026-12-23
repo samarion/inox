@@ -20,7 +20,7 @@ open Inox.Semantics Inox.Bags Inox.Typing Inox.Encoded Inox.Input Inox.Joined
 
 /-- The relation of the elements of bags at `sigOf C`. -/
 noncomputable def relAt (O : Oracle) (C : Coverage) (R0 Re : InputRead) : Nat → Value → Value → Prop :=
-  elems O R0.program Re.program C.names (elemsAt C) (fun _ => False) (sigOf C) (κOf C)
+  elems O R0.program Re.program C.names (elemsAt C) (sigOf C) (κOf C)
 
 /-- The functions of the coverage are at elements of the coverage, and so are the types of elements of
 their bodies. -/
@@ -148,8 +148,8 @@ theorem coverCheck_sigOf (hO : O.Sound) (hTW : O.Answered) {L : BagLink} {C : Co
     (hc : sigOfCheck C = true) :
     C.FunsDefs O R0.program Re.program (elemsAt C) ∧
     Base O R0.program Re.program C.names
-      (elems O R0.program Re.program C.names (elemsAt C) (fun _ => False) (sigOf C) (κOf C))
-      (fun _ => veq O R0.program) (elemsAt C) (fun _ => False) (sigOf C)
+      (elems O R0.program Re.program C.names (elemsAt C) (sigOf C) (κOf C))
+      (fun _ => veq O R0.program) (elemsAt C) (sigOf C)
       L.inv L.bi L.eq L.b1 L.b2 := by
   obtain ⟨hp, hbl, hsb, hfa, -, -⟩ := sigOfCheck_sound hc
   obtain ⟨hFs0, -, -⟩ := coverCheck_base hO hTW hok h hi
@@ -168,7 +168,7 @@ theorem solution_at (hO : O.Sound) (hTW : O.Answered) {L : BagLink} {C : Coverag
     {R0 Re : InputRead} (h : coverCheck L C R0 Re = true) (hi : Re.interps = mergeInterps C.plain.sig Re)
     (hc : sigOfCheck C = true) (hU : UnintsAt C R0.program Re.program (elemsAt C))
     (hW : OneWay O R0.program Re.program C.names (relAt O C R0 Re) (fun _ => veq O R0.program)
-      (elemsAt C) (fun _ => False) (sigOf C))
+      (elemsAt C) (sigOf C))
     {vs : List Value} (hs : Solves O R0 vs) : ∃ vs', InputSolution O Re vs' := by
   obtain ⟨hp, -, -, hfa, -, -⟩ := sigOfCheck_sound hc
   obtain ⟨-, hT, -⟩ := coverCheck_base hO hTW hok h hi
@@ -176,6 +176,7 @@ theorem solution_at (hO : O.Sound) (hTW : O.Answered) {L : BagLink} {C : Coverag
   have e : C.sig.noPreds = C.sig := by unfold CSig.noPreds; rw [← hp]
   have hpl : C.plain = C := by simp only [Coverage.plain, e]
   have h0 := h
+  have hsk := coverCheck_skips h
   simp only [coverCheck, Bool.and_eq_true, decide_eq_true_eq, List.isEmpty_iff] at h0
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, -⟩, -⟩, hel⟩, -⟩, hcs⟩, -⟩, -⟩, -⟩, hftE⟩, -⟩, hvars⟩, hqs⟩ := h0
   rw [hpl] at hel
@@ -188,7 +189,7 @@ theorem solution_at (hO : O.Sound) (hTW : O.Answered) {L : BagLink} {C : Coverag
     simp [InputRead.tyOf, hftE]
   obtain ⟨ws, ws', vs', bs', hE, hw, hbw, hbind', hrel, htys⟩ := vars_enc hX hB (sigOk_sound hok.1) hC
     hT' hW hcs _ _ _ vs bs hvars hbind hty
-  have henc := Coverage.encoded_at hok hX hB hF hW (env := .Env [] ws') (env' := .Env [] bs') hT' hrel
+  have henc := Coverage.encoded_at hok hX hB hF hW hsk.1 hsk.2 (env := .Env [] ws') (env' := .Env [] bs') hT' hrel
     (fun p hp => let ⟨n, hn⟩ := hq p.1 (queries_fst _ _ _ hqs p hp); ⟨n, truth_evs hbind hbw hE hw hn⟩)
   refine ⟨vs', ?_, (htys []).2, bs', hbind', ?_⟩
   · rw [htyOfE, bindsOf_eq hbind']

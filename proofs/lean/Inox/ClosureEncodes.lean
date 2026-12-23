@@ -18,11 +18,11 @@ open Inox.Semantics Inox.Bags
 /-- Values of the captured variables `Γ0` in two environments, related at their kinds, give the
 tuples that `Rel.closure` asks for. -/
 theorem caps_tuple {O : Oracle} {P : Program} {N : Names} {R : Nat → Value → Value → Prop}
-    {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {Ko : Value → Prop} {S : Sig}
+    {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {S : Sig}
     {vars vars' : List Binding} : ∀ (Γ0 : List (Id × Kind)),
     (∀ p ∈ Γ0, ∃ v v', lookup_var vars p.1 = .Ok v ∧ lookup_var vars' p.1 = .Ok v' ∧
-      Rel O P N R E T0 Ko S p.2 v v') →
-    ∃ vs vs', Rel O P N R E T0 Ko S (.tuple (Γ0.map Prod.snd)) (.TupleV vs) (.TupleV vs') ∧
+      Rel O P N R E T0 S p.2 v v') →
+    ∃ vs vs', Rel O P N R E T0 S (.tuple (Γ0.map Prod.snd)) (.TupleV vs) (.TupleV vs') ∧
       (Γ0.map Prod.fst).map (lookup_var vars) = vs.map Result.Ok ∧
       (Γ0.map Prod.fst).map (lookup_var vars') = vs'.map Result.Ok
   | [], _ => ⟨[], [], .tupleNil, rfl, rfl⟩
@@ -36,7 +36,7 @@ theorem caps_tuple {O : Oracle} {P : Program} {N : Names} {R : Nat → Value →
 of the arguments that `Rel.closure` asks, and values of the captured variables that relate at the
 kinds that `Γ` gives them. -/
 theorem lambda_closure_rel {O : Oracle} {P : Program} {N : Names} {R : Nat → Value → Value → Prop}
-    {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {Ko : Value → Prop} {S : Sig}
+    {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {S : Sig}
     {Te : Nat → Ty → Prop} {cl u : Bool} {Γ : Id → Option Kind} {ps ps' : List Param}
     {body body' : Expr} {ks : List Kind} {k : Kind}
     (he : Encodes N S Te cl Γ (.Lambda ps body) (.Lambda ps' body') (.fn ks k) u)
@@ -45,8 +45,8 @@ theorem lambda_closure_rel {O : Oracle} {P : Program} {N : Names} {R : Nat → V
       ArgTy S N (fun i T => T = T0 i) (erase (O.resolve tys (.TupleType (param_types ps)))) (.tuple ks))
     (hcap : ∀ x kx, Γ x = some kx → occurs_free x (.Lambda ps body) = true →
       ∃ v v', lookup_var vars x = .Ok v ∧ lookup_var vars' x = .Ok v' ∧
-        Rel O P N R E T0 Ko S kx v v') :
-    Rel O P N R E T0 Ko S (.fn ks k) (.ClosureV ps body (.Env tys vars))
+        Rel O P N R E T0 S kx v v') :
+    Rel O P N R E T0 S (.fn ks k) (.ClosureV ps body (.Env tys vars))
       (.ClosureV ps' body' (.Env tys' vars')) := by
   cases he with
   | primOp hp => cases hp
@@ -70,7 +70,7 @@ abbrev bodyCtx (sub : List Param) (ctx ps : List Param) : List Param :=
 makes of its function, given related type bindings and related values of the variables that the
 function captures. -/
 theorem closure_rel {O : Oracle} {P : Program} {R : Nat → Value → Value → Prop}
-    {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {Ko : Value → Prop}
+    {E : Nat → Value → Value → Bool} {T0 : Nat → Ty}
     (hF : Fit N S Te K cs ss gt sub) {ctx ps : List Param} {b : Expr}
     {T : Ty} (hT : type_of (.Program fs cs ss is' eqv ft) gt sub ctx (.Lambda ps b) = some T)
     (hg : gapFree N K (.Lambda ps b) = true)
@@ -82,8 +82,8 @@ theorem closure_rel {O : Oracle} {P : Program} {R : Nat → Value → Value → 
         (.tuple (kindsOf K (erase_all (subst_types sub (param_types ps))))))
     (hcap : ∀ x t, occurs_free x (.Lambda ps b) = true → ctx_type ctx x = some t →
       ∃ v v', lookup_var vars x = .Ok v ∧ lookup_var vars' x = .Ok v' ∧
-        Rel O P N R E T0 Ko S (kindOf K t) v v') :
-    Rel O P N R E T0 Ko S (kindOf K T) (.ClosureV ps b (.Env tys vars))
+        Rel O P N R E T0 S (kindOf K t) v v') :
+    Rel O P N R E T0 S (kindOf K T) (.ClosureV ps b (.Env tys vars))
       (.ClosureV (encParams N ps)
         (enc N K (.Program fs cs ss is' eqv ft) gt sub (bodyCtx sub ctx ps) b)
         (.Env tys' vars')) := by

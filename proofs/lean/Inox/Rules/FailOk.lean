@@ -120,52 +120,6 @@ theorem eval_ite_ff {c x y : SmtTerm} (hc : __smtx_model_eval M c = .Boolean fal
   simp only [__smtx_model_eval, hc, hy]
   rfl
 
-omit [FunTyping] [FunCodes] in
-theorem ok_of_int {A : Asm} {n : Int} {e : Expr} {i : Int}
-    (h : feval_intA A G O P n env e = .Ok i) : fevalA A G O P n env e = .Ok (.IntV i) := by
-  rw [feval_intA] at h
-  split at h
-  · next v hv =>
-    split at h
-    · cases h; exact hv
-    · cases h
-  · cases h
-  · cases h
-
-omit [FunTyping] [FunCodes] in
-theorem ok_of_string {A : Asm} {n : Int} {e : Expr} {cs : List Int}
-    (h : feval_stringA A G O P n env e = .Ok cs) : fevalA A G O P n env e = .Ok (.StringV cs) := by
-  rw [feval_stringA] at h
-  split at h
-  · next v hv =>
-    split at h
-    · cases h; exact hv
-    · cases h
-  · cases h
-  · cases h
-
-omit [FunTyping] [FunCodes] in
-theorem ok_of_set {A : Asm} {n : Int} {e : Expr} {v : Value}
-    (h : feval_setA A G O P n env e = .Ok v) : fevalA A G O P n env e = .Ok v := by
-  rw [feval_setA] at h
-  split at h
-  · next w hw =>
-    split at h
-    · cases h; exact hw
-    · cases h
-  · cases h
-  · cases h
-
--- The value of an operand, from what evaluation gives of it.
-set_option hygiene false in
-local macro "val_of " h:ident : tactic => `(tactic|
-  first
-    | exact ⟨n, _, $h⟩
-    | exact ⟨n, _, eval_bool_ok $h⟩
-    | exact ⟨n, _, ok_of_int $h⟩
-    | exact ⟨n, _, ok_of_string $h⟩
-    | exact ⟨n, _, ok_of_set $h⟩)
-
 /-- What `call` is to be for `failO_ok`: its term of a call of a function of `S` is false where
 the call has a value. -/
 def CallOk (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List Sig)
@@ -493,12 +447,12 @@ theorem failO_ok (hcall : CallOk G O P D S call) {Γ : List (Id × Ty)} {e : Exp
         (eval_or_ff ?_ (iha hE hV hwf hC hVars ⟨n, v, hv⟩))
       simp only [__smtx_model_eval, hbc]
       rfl
-  | assumeAll _ _ _ _ ihb =>
+  | assumeAll _ _ _ _ _ ihb =>
     intro env M hE hV hwf hC hVars hval
     obtain ⟨n, v, hv⟩ := hval
     simp only [failO]
     exact ihb hE hV hwf hC hVars ⟨n, v, (Inox.FMono.feval_propAssume_inv hO hv).2⟩
-  | assumeAlls _ _ _ _ _ _ ihb =>
+  | assumeAlls _ _ _ _ _ _ _ ihb =>
     intro env M hE hV hwf hC hVars hval
     obtain ⟨n, v, hv⟩ := hval
     simp only [failO]

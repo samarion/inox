@@ -16,7 +16,7 @@ namespace Inox.Encoded
 open Inox.Semantics Inox.Bags
 
 variable {O : Oracle} {P : Program} {N : Names} {R : Nat → Value → Value → Prop}
-  {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {Ko : Value → Prop} {S : Sig}
+  {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {S : Sig}
   {Te : Nat → Ty → Prop} {K : EncCfg} {fs : List FunDef} {cs : List Constructor}
   {ss : List ADTSort} {is' : List Interpretation} {eqv : FunctionEquality} {ft : FunctionTypes}
 
@@ -29,20 +29,20 @@ theorem fn_rel (hC : ∀ c s tps fts, ctor_sort cs c = some s → field_types cs
     (hBK : ∀ t, K.elemOk t = true → BagKind S (K.bag (erase t)) (kindOf K t))
     (hKS : ∀ i, KeyEq O (Pin fs cs ss is' eqv ft) (Dom (R i)) (E i))
     (hKP : ∀ i, KeyRel O P (R i) (E i))
-    (hkR : ∀ i v v', Rel O P N R E T0 Ko S (S.elemKind i) v v' → R i v v')
-    (hO : O.Sound) (hnc : ∀ i v v', R i v v' → has_closure v = false)
-    (htp : ∀ a n, Rel O P N R E T0 Ko S (K.tparam a) (.IntV n) (.IntV n))
+    (hkR : ∀ i v v', Rel O P N R E T0 S (S.elemKind i) v v' → R i v v')
+    (hO : O.Sound) (hnc : ∀ i v v', R i v v' → contains_function v = false)
+    (htp : ∀ a n, Rel O P N R E T0 S (K.tparam a) (.GenericV a n) (.GenericV a n))
     (hTW : O.TypingWF (Pin fs cs ss is' eqv ft)) {env : Env} {ts : List Ty} {u : Ty} {f : Value}
     {Q : List Instance → Ty → Value → Prop}
     {QL : List Param → Expr → List Param → List TypeBinding → List Param → Expr → List TypeBinding → Prop}
     (hQ : ∀ gt, instances_ok (Pin fs cs ss is' eqv ft) gt gt = true →
-      QHooks O P N R E T0 Ko S K fs cs ss is' eqv ft gt (O.lambdas (Pin fs cs ss is' eqv ft)) (Q gt) QL)
+      QHooks O P N R E T0 S K fs cs ss is' eqv ft gt (O.lambdas (Pin fs cs ss is' eqv ft)) (Q gt) QL)
     (hf : O.has_type (Pin fs cs ss is' eqv ft) env f (.FunctionType ts u) = true)
     (ha : ∀ gt w, instances_ok (Pin fs cs ss is' eqv ft) gt gt = true → equiv_value f w = true →
-      Ann O P N R E T0 Ko S K fs cs ss is' eqv ft gt (O.lambdas (Pin fs cs ss is' eqv ft)) (Q gt) QL
+      Ann O P N R E T0 S K fs cs ss is' eqv ft gt (O.lambdas (Pin fs cs ss is' eqv ft)) (Q gt) QL
         (erase (O.resolve (env_types env) (.FunctionType ts u))) w) :
     ∃ w gt, equiv_value f w = true ∧ instances_ok (Pin fs cs ss is' eqv ft) gt gt = true ∧
-      ∃ w', Rel O P N R E T0 Ko S (kindOf K (O.resolve (env_types env) (.FunctionType ts u))) w w' ∧
+      ∃ w', Rel O P N R E T0 S (kindOf K (O.resolve (env_types env) (.FunctionType ts u))) w w' ∧
         Q gt (erase (O.resolve (env_types env) (.FunctionType ts u))) w' := by
   obtain ⟨_, _, _, -, -, -, -, hadm⟩ := (Inox.Lowered.has_type_fn hO hTW).1 hf
   exact admitted_rel hC hBK hKS hKP hkR hO hnc htp hQ hadm.2 ha

@@ -27,6 +27,22 @@ theorem Each.left' {α : Type} {R : α → α → Prop} {xs xs' : List α} (h : 
     · obtain ⟨x', h1, h2⟩ := ih x hx
       exact ⟨x', by simp [h1], h2⟩
 
+open Inox.Bridge in
+/-- Whether values are distinct is the same with more fuel, where their equality is. -/
+theorem _root_.Inox.Bridge.le_distinct_values {O : Oracle} (hO : O.Sound) {P : Program} {n m : Int}
+    (hve : ∀ a b, VeLe O P n m a b) : ∀ {xs : List Value},
+    Le (distinct_values O P n xs) (distinct_values O P m xs)
+  | [] => by rw [distinct_values, distinct_values]; exact Le.refl _
+  | x :: rest => by
+    rw [distinct_values, distinct_values]
+    by_cases hc : contains_function x = true
+    · rw [dite_eq_left hc, dite_eq_left hc]; exact le_distinct_values hO hve
+    · rw [dite_eq_right hc, dite_eq_right hc]
+      le_step (le_set_contains' hO hve (xs := without_functions rest) (v := x))
+      split
+      · exact Le.refl _
+      · exact le_distinct_values hO hve
+
 section
 variable {O : Oracle} (hO : O.Sound) {Ps P : Program} {R : Value → Value → Prop}
   {K : Value → Prop} {E : Value → Value → Bool}
@@ -53,7 +69,8 @@ theorem distinct_total (hE : KeyEq O Ps K E) (fuel : Int) : ∀ {xs : List Value
     rw [distinct_values]
     split
     · exact hr
-    · obtain ⟨r, hr'⟩ := hc fun y hy => hx y (List.mem_cons_of_mem _ hy)
+    · obtain ⟨r, hr'⟩ := hc (ys := without_functions xs) fun y hy =>
+        hx y (List.mem_cons_of_mem _ (mem_without_functions.1 hy).1)
       simp only [hr']
       split
       · exact ⟨_, rfl⟩
@@ -72,10 +89,10 @@ theorem distinct_up {b : Prop} {fuel : Int} (he : EqUp O Ps P b fuel R) (hc : Sa
       exact (ih hr).mono fun f e => by
         rw [distinct_values, dite_eq_left (by rw [← hc _ _ hx]; exact hcl)]; exact e
     · next hcl =>
-      have hcl' : ¬ has_closure x' = true := by rw [← hc _ _ hx]; exact hcl
+      have hcl' : ¬ contains_function x' = true := by rw [← hc _ _ hx]; exact hcl
       split at hr
       · next c hcc =>
-        have h1 := contains_up hO he hx hxs hcc
+        have h1 := contains_up hO he hx (hxs.without hc) hcc
         split at hr
         · next hct =>
           exact h1.mono fun f e => by

@@ -93,7 +93,7 @@ theorem bagHook_of (hel : elemsOk C.plain = true) {O : Oracle} {fs : List FunDef
 and without propositions, where the fields of the constructors are such types, the sorts satisfy
 `EqSorts`, and the hook of closures holds. -/
 theorem annHooks_of (hel : elemsOk C.plain = true) {O : Oracle} {P : Program}
-    {R : Nat → Value → Value → Prop} {E : Nat → Value → Value → Bool} {Ko : Value → Prop} {S : Sig}
+    {R : Nat → Value → Value → Prop} {E : Nat → Value → Value → Bool} {S : Sig}
     {fs : List FunDef} {cs : List Constructor} {ss : List ADTSort} {is' : List Interpretation}
     {eqv : FunctionEquality} {ft : FunctionTypes} {gt : List Instance} {L : List LambdaEntry}
     {Q : Ty → Value → Prop}
@@ -109,7 +109,7 @@ theorem annHooks_of (hel : elemsOk C.plain = true) {O : Oracle} {P : Program}
         ∀ c x t, PureCtx O (Pin fs cs ss is' eqv ft) gt L u ps b tys vars c ∨
               LamCtx O (Pin fs cs ss is' eqv ft) gt L u ps b tys vars c →
           occurs_free x (.Lambda ps b) = true → ctx_type c x = some t → NoBagProp C.names (erase t)) :
-    AnnHooks O P C.names R E (elemsAt C) Ko S (K_of C) fs cs ss is' eqv ft gt L Q QL (NoBagProp C.names) :=
+    AnnHooks O P C.names R E (elemsAt C) S (K_of C) fs cs ss is' eqv ft gt L Q QL (NoBagProp C.names) :=
   annHooks_noBag hcs (fun _ _ _ h hc => bagHook_of hel hgen (by simpa [noBag] using h.1) hc) hclo
 
 /-- The types of the elements are erased. -/

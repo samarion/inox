@@ -109,14 +109,14 @@ open Inox.Semantics Inox.SetOps Inox.Bags Inox.Typing
 
 section
 variable {O : Oracle} {Ps P : Program} {N : Names} {R R' : Nat → Value → Value → Prop}
-  {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {Ko : Value → Prop} {S : Sig}
+  {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {S : Sig}
   {eq b1 b2 : Id}
 
 /-- Values that relate do so where more elements relate. -/
 theorem rel_lift (hO : O.Sound) (hN : N.Distinct) (hP : HasBags N P)
     (hs : ∀ i v v', R i v v' → R' i v v') (hE : ∀ i, KeyEq O Ps (Dom (R' i)) (E i))
     (hR : ∀ i, KeyRel O P (R' i) (E i)) {k : Kind} {v v' : Value}
-    (h : Rel O P N R E T0 Ko S k v v') : Rel O P N R' E T0 Ko S k v v' := by
+    (h : Rel O P N R E T0 S k v v') : Rel O P N R' E T0 S k v v' := by
   induction h with
   | elem i v v' h => exact .elem i v v' (hs i _ _ h)
   | int n => exact .int n
@@ -132,7 +132,7 @@ theorem rel_lift (hO : O.Sound) (hN : N.Distinct) (hP : HasBags N P)
     exact .closure hub hcb Γ0 hp hT hb ih hv hv' hps hnb hty
   | const hb _ hp ht hty ih => exact .const hb ih hp ht hty
   | prim c v h => exact .prim c v h
-  | other a v h => exact .other a v h
+  | other a n => exact .other a n
   | app h _ htps hnb ih => exact .app h ih htps hnb
   | map kt kt' vt vt' xs xs' d d' hl _ _ _ hkt hvt ihk ihw ihd =>
     exact .map kt kt' vt vt' xs xs' d d' hl ihk ihw ihd hkt hvt
@@ -157,10 +157,10 @@ theorem rel_lower (hO : O.Sound) (hN : N.Distinct) (hP : HasBags N P)
     {St : Nat → Nat → Value → Value → Prop} (hs : ∀ n m i v v', n ≤ m → St n i v v' → St m i v v')
     (hE : ∀ n i, KeyEq O Ps (Dom (St n i)) (E i)) (hR : ∀ n i, KeyRel O P (St n i) (E i))
     {A : Id → Bool} (hA : S.fo A) {k : Kind} {v v' : Value}
-    (h : Rel O P N (fun i v v' => ∃ n, St n i v v') E T0 Ko S k v v') : foKind A k = true →
-      ∃ n, Rel O P N (St n) E T0 Ko S k v v' := by
-  have up : ∀ {n m k v v'}, n ≤ m → Rel O P N (St n) E T0 Ko S k v v' →
-      Rel O P N (St m) E T0 Ko S k v v' := fun {n m k v v'} h =>
+    (h : Rel O P N (fun i v v' => ∃ n, St n i v v') E T0 S k v v') : foKind A k = true →
+      ∃ n, Rel O P N (St n) E T0 S k v v' := by
+  have up : ∀ {n m k v v'}, n ≤ m → Rel O P N (St n) E T0 S k v v' →
+      Rel O P N (St m) E T0 S k v v' := fun {n m k v v'} h =>
     rel_lift hO hN hP (fun i v v' => hs n m i v v' h) (hE m) (hR m)
   induction h with
   | elem i v v' h => exact fun _ => let ⟨n, h⟩ := h; ⟨n, .elem i v v' h⟩
@@ -196,7 +196,7 @@ theorem rel_lower (hO : O.Sound) (hN : N.Distinct) (hP : HasBags N P)
     exact ⟨n, .adt h h' htps⟩
   | closure | const | prop => intro hk; simp [foKind] at hk
   | prim c v h => exact fun _ => ⟨0, .prim c v h⟩
-  | other a v h => exact fun _ => ⟨0, .other a v h⟩
+  | other a n => exact fun _ => ⟨0, .other a n⟩
   | app h _ htps hnb ih =>
     intro hk
     simp only [foKind, Bool.and_eq_true] at hk
@@ -209,7 +209,7 @@ theorem rel_lower (hO : O.Sound) (hN : N.Distinct) (hP : HasBags N P)
     simp only [foKind, Bool.and_eq_true] at hk
     obtain ⟨n, h1⟩ := exists_stage (l := xs.zip xs') (p := fun n p => match p with
         | (.MapEntry k w, .MapEntry k' w') =>
-          Rel O P N (St n) E T0 Ko S kk k k' ∧ Rel O P N (St n) E T0 Ko S kv w w')
+          Rel O P N (St n) E T0 S kk k k' ∧ Rel O P N (St n) E T0 S kv w w')
       (fun n m p h h' => match p, h' with
         | (.MapEntry k w, .MapEntry k' w'), ⟨h1, h2⟩ => ⟨up h h1, up h h2⟩)
       fun p hp => match p, hp with
@@ -225,102 +225,133 @@ theorem rel_lower (hO : O.Sound) (hN : N.Distinct) (hP : HasBags N P)
     intro hk
     simp only [foKind] at hk
     obtain ⟨n, h⟩ := exists_stage (l := xs.zip xs')
-      (p := fun n p => Rel O P N (St n) E T0 Ko S _ p.1 p.2) (fun n m p h => up h)
+      (p := fun n p => Rel O P N (St n) E T0 S _ p.1 p.2) (fun n m p h => up h)
       fun p hp => ih p.1 p.2 hp hk
     exact ⟨n, .set t t' xs xs' hl (fun x x' hm => h (x, x') hm) ht⟩
 
+/-- The elements of lists of the same length are in the pairs of their positions. -/
+theorem mem_zip_both {α β : Type} : ∀ {xs : List α} {ys : List β}, xs.length = ys.length →
+    (∀ x ∈ xs, ∃ y, (x, y) ∈ xs.zip ys) ∧ ∀ y ∈ ys, ∃ x, (x, y) ∈ xs.zip ys
+  | [], [], _ => ⟨nofun, nofun⟩
+  | [], _ :: _, h | _ :: _, [], h => by simp at h
+  | x :: xs, y :: ys, h => by
+    obtain ⟨h1, h2⟩ := mem_zip_both (xs := xs) (ys := ys) (by simpa using h)
+    refine ⟨fun a ha => ?_, fun a ha => ?_⟩ <;> rcases List.mem_cons.1 ha with rfl | ha
+    · exact ⟨y, by simp⟩
+    · exact (h1 a ha).imp fun _ h => by simp [h]
+    · exact ⟨x, by simp⟩
+    · exact (h2 a ha).imp fun _ h => by simp [h]
+
 /-- Values of a kind without functions have no functions in them. -/
 theorem rel_noClosure {A : Id → Bool} (hA : S.fo A)
-    (hR : ∀ i v v', R i v v' → has_closure v = false ∧ has_closure v' = false)
-    (hKo : ∀ v, Ko v → has_closure v = false) {k : Kind} {v v' : Value}
-    (h : Rel O P N R E T0 Ko S k v v') :
-    foKind A k = true → has_closure v = false ∧ has_closure v' = false := by
+    (hR : ∀ i v v', R i v v' → contains_function v = false ∧ contains_function v' = false)
+    {k : Kind} {v v' : Value}
+    (h : Rel O P N R E T0 S k v v') :
+    foKind A k = true → contains_function v = false ∧ contains_function v' = false := by
   induction h with
   | elem i v v' h => exact fun _ => hR i v v' h
-  | other a v h => exact fun _ => ⟨hKo v h, hKo v h⟩
   | bag i t xs c args hxs henc hc ht hto =>
     obtain ⟨⟨_, _, h⟩, _⟩ := henc
     have := shape_closure (fun v' ⟨v, h⟩ => (hR i v v' h).2) h
-    simp only [has_closure, any_has_closure, Bool.or_false] at this ⊢
-    exact fun _ => ⟨trivial, this⟩
+    simp only [contains_function, any_contains_function, Bool.or_false] at this ⊢
+    refine fun _ => ⟨Inox.any_no_closure_bag_iff.2 fun x n hm => ?_, this⟩
+    obtain ⟨v', h⟩ := canon_key hxs hm
+    exact (hR i x v' h).1
+  | set t t' xs xs' hl _ _ ih =>
+    intro hk
+    simp only [foKind] at hk
+    obtain ⟨h1, h2⟩ := mem_zip_both hl
+    simp only [contains_function]
+    exact ⟨Inox.any_no_closure_iff.2 fun x hx => let ⟨y, hy⟩ := h1 x hx; (ih x y hy hk).1,
+      Inox.any_no_closure_iff.2 fun y hy => let ⟨x, hx⟩ := h2 y hy; (ih x y hx hk).2⟩
+  | map kt kt' vt vt' xs xs' d d' hl _ _ _ _ _ ihk ihw ihd =>
+    intro hk
+    simp only [foKind, Bool.and_eq_true] at hk
+    obtain ⟨h1, h2⟩ := mem_zip_both hl
+    simp only [contains_function, Bool.or_eq_false_iff]
+    refine ⟨⟨Inox.any_no_closure_map_iff.2 fun x w hx => ?_, (ihd hk.2).1⟩,
+      Inox.any_no_closure_map_iff.2 fun y z hy => ?_, (ihd hk.2).2⟩
+    · obtain ⟨⟨y, z⟩, hy⟩ := h1 _ hx
+      exact ⟨(ihk x w y z hy hk.1).1, (ihw x w y z hy hk.2).1⟩
+    · obtain ⟨⟨x, w⟩, hx⟩ := h2 _ hy
+      exact ⟨(ihk x w y z hx hk.1).2, (ihw x w y z hx hk.2).2⟩
   | tupleCons _ _ ih ihr =>
     intro hk
     simp only [foKind, foKinds, Bool.and_eq_true] at hk ihr
     have h1 := ih hk.1
     have h2 := ihr hk.2
-    simp only [has_closure, any_has_closure] at h2 ⊢
+    simp only [contains_function, any_contains_function] at h2 ⊢
     simp [h1.1, h1.2, h2.1, h2.2]
   | adt h _ _ ih =>
     intro hk
-    simpa only [has_closure] using
+    simpa only [contains_function] using
       ih (by simpa only [foKind] using hA.1 _ _ _ h (by simpa only [foKind] using hk))
   | app h _ _ _ ih =>
     intro hk
     simp only [foKind, Bool.and_eq_true] at hk
-    simpa only [has_closure] using ih (by
+    simpa only [contains_function] using ih (by
       simp only [foKind, substFields_snd]
       exact foKinds_subst hk.2 _ (hA.2 _ _ _ h hk.1))
   | closure | const | prop => intro hk; simp [foKind] at hk
   | prim c v h =>
     intro _
     cases c <;> cases v <;> simp only [Inox.Prim.PrimC.has, Bool.false_eq_true] at h <;>
-      simp [has_closure]
-  | _ => simp [has_closure, any_has_closure]
+      simp [contains_function]
+  | _ => simp [contains_function, any_contains_function]
 
 /-! ## Stages -/
 
 /-- The elements `i` of bags of the stage `n` and what the encoder makes of them: the values of the
 kind `κ i` that relate where the elements of the bags in them are of the stage before. -/
-def stage (O : Oracle) (Ps P : Program) (N : Names) (T0 : Nat → Ty) (Ko : Value → Prop) (S : Sig)
+def stage (O : Oracle) (Ps P : Program) (N : Names) (T0 : Nat → Ty) (S : Sig)
     (κ : Nat → Kind) : Nat → Nat → Value → Value → Prop
   | 0, _, _, _ => False
   | n + 1, i, v, v' =>
-    Rel O P N (stage O Ps P N T0 Ko S κ n) (fun _ => veq O Ps) T0 Ko S (κ i) v v'
+    Rel O P N (stage O Ps P N T0 S κ n) (fun _ => veq O Ps) T0 S (κ i) v v'
 
 /-- The elements `i` of bags and what the encoder makes of them, of any stage. -/
-def elems (O : Oracle) (Ps P : Program) (N : Names) (T0 : Nat → Ty) (Ko : Value → Prop) (S : Sig)
-    (κ : Nat → Kind) (i : Nat) (v v' : Value) : Prop := ∃ n, stage O Ps P N T0 Ko S κ n i v v'
+def elems (O : Oracle) (Ps P : Program) (N : Names) (T0 : Nat → Ty) (S : Sig)
+    (κ : Nat → Kind) (i : Nat) (v v' : Value) : Prop := ∃ n, stage O Ps P N T0 S κ n i v v'
 
 variable {κ : Nat → Kind}
 
 /-- The equality of the elements of a stage is decided in both programs, and the stages increase. -/
 theorem stage_ok (hO : O.Sound) (hN : N.Distinct) (hP : HasBags N P) (hW : HasWrap N eq P)
-    (hQ : HasEquals N eq b1 b2 P) (h12 : b1 ≠ b2) (hKo : KeyEq O Ps Ko (veq O Ps))
-    (other : ∀ a b, Ko a → Ko b → ∀ fuel fuel', O.value_eq Ps fuel a b = O.value_eq P fuel' a b)
+    (hQ : HasEquals N eq b1 b2 P) (h12 : b1 ≠ b2)
     (cS : ∀ c s fs, S.ctors c = some (s, fs) → CtorIn S.invs c s fs Ps)
     (cP : ∀ c s fs, S.ctors c = some (s, fs) → CtorIn S.invs c s fs P)
     (pS : ∀ c s fs, S.pctors c = some (s, fs) → CtorIn S.invs c s fs Ps)
     (pP : ∀ c s fs, S.pctors c = some (s, fs) → CtorIn S.invs c s fs P)
     {A : Id → Bool} (hA : S.fo A) (hκ : ∀ i, foKind A (κ i) = true)
     (hf : ∀ i, S.flatElem i = true → Nb S (κ i)) : ∀ n,
-      EqBase O Ps P N (stage O Ps P N T0 Ko S κ n) (fun _ => veq O Ps) Ko S eq b1 b2 ∧
-      ∀ i v v', stage O Ps P N T0 Ko S κ n i v v' → stage O Ps P N T0 Ko S κ (n + 1) i v v' := by
+      EqBase O Ps P N (stage O Ps P N T0 S κ n) (fun _ => veq O Ps) S eq b1 b2 ∧
+      ∀ i v v', stage O Ps P N T0 S κ n i v v' → stage O Ps P N T0 S κ (n + 1) i v v' := by
   intro n
   induction n with
   | zero =>
     refine ⟨{
-      sound := hO, names := hN, bags := hP, wrap := hW, equals := hQ, h12 := h12, other := other
+      sound := hO, names := hN, bags := hP, wrap := hW, equals := hQ, h12 := h12
       ctorS := cS, ctor := cP, pctorS := pS, pctor := pP
       keyS := fun i => ?_, key := fun i => ⟨fun _ _ _ _ h => h.elim⟩
       flat := fun _ _ _ _ _ _ h => h.elim }, fun _ _ _ h => h.elim⟩
-    have no : ∀ v, ¬ Dom (stage O Ps P N T0 Ko S κ 0 i) v := fun _ ⟨_, h⟩ => h
+    have no : ∀ v, ¬ Dom (stage O Ps P N T0 S κ 0 i) v := fun _ ⟨_, h⟩ => h
     exact ⟨fun _ a _ h => absurd h (no a), fun a h => absurd h (no a), fun a _ h => absurd h (no a),
       fun a _ _ h => absurd h (no a)⟩
   | succ n ih =>
     obtain ⟨hB, up⟩ := ih
-    have keyS : ∀ i, KeyEq O Ps (Dom (stage O Ps P N T0 Ko S κ (n + 1) i)) (veq O Ps) := fun i =>
-      rel_keyEq hO hB.keyS hKo cS pS hA (hκ i)
-    have at0 : ∀ (fuel : Int) i a a' b b', stage O Ps P N T0 Ko S κ (n + 1) i a a' →
-        stage O Ps P N T0 Ko S κ (n + 1) i b b' →
+    have keyS : ∀ i, KeyEq O Ps (Dom (stage O Ps P N T0 S κ (n + 1) i)) (veq O Ps) := fun i =>
+      rel_keyEq hO hB.keyS cS pS hA (hκ i)
+    have at0 : ∀ (fuel : Int) i a a' b b', stage O Ps P N T0 S κ (n + 1) i a a' →
+        stage O Ps P N T0 S κ (n + 1) i b b' →
         Up (Nb S (κ i)) fuel fun f => O.value_eq P f a' b' = .Ok (veq O Ps a b) :=
       fun fuel i a a' b b' ha hb => hB.value_eq a a' b b' _ ha hb
         ((keyS i).eq fuel a b ⟨_, ha⟩ ⟨_, hb⟩)
-    have key : ∀ i, KeyRel O P (stage O Ps P N T0 Ko S κ (n + 1) i) (veq O Ps) := fun i =>
+    have key : ∀ i, KeyRel O P (stage O Ps P N T0 S κ (n + 1) i) (veq O Ps) := fun i =>
       ⟨fun a a' b b' ha hb => by
         obtain ⟨m, _, h⟩ := at0 0 i a a' b b' ha hb
         exact ⟨m.toNat, fun f hf => h f (by omega)⟩⟩
     refine ⟨{
-      sound := hO, names := hN, bags := hP, wrap := hW, equals := hQ, h12 := h12, other := other
+      sound := hO, names := hN, bags := hP, wrap := hW, equals := hQ, h12 := h12
       ctorS := cS, ctor := cP, pctorS := pS, pctor := pP
       keyS := keyS, key := key
       flat := fun i hi a a' b b' ha hb fuel => by

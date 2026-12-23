@@ -138,12 +138,13 @@ theorem asmD_congr_at (h : O.SameAt O' P) (G : Graph) :
     have hq := fun env vs ps => h.answer (.params_have_types P env vs ps) rfl
     have hw := fun env vs ps => h.wfc (q := .params_have_types P env vs ps) rfl
     simp only [Oracle.answer] at hq
-    simp only [asmD, ih, hq, hw, ftinstanceA, ftruthA_congr_at h]
+    have hf := fun A => feval_rest h.rest h.rest' A G
+    simp only [asmD, ih, hq, hw, ftinstanceA, finstanceA, ftruthA_congr_at h, hf]
     congr 1
     all_goals
       funext env0 b
       try funext c
-      congr <;> simp only [ih, hq, hw, ftruthA_congr_at h]
+      congr <;> simp only [ih, hq, hw, ftruthA_congr_at h, hf]
 
 open Classical in
 /-- The depth of `dstar` for the assignments `F`. -/

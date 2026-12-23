@@ -21,22 +21,22 @@ open Inox.Semantics Inox.SetOps Inox.Bags Inox.Typing
 
 section
 variable {O : Oracle} {Ps P : Program} {N : Names} {R : Nat → Value → Value → Prop}
-  {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {Ko : Value → Prop} {S : Sig}
+  {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {S : Sig}
   {inv bi eq b1 b2 : Id}
 
 /-! ## The types of arguments -/
 
 /-- The types of the elements of bags in environments without type bindings. -/
-theorem tysAt_nil (hB : BaseCore O Ps P N R E T0 Ko S inv bi eq b1 b2) :
+theorem tysAt_nil (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2) :
     TysAt O N (fun i T => T = T0 i) T0 [] [] :=
   .of hB.sound (fun i _ h => h ▸ hB.closed i) (.nil N)
 
 /-- The values that a comparison of functions ranges over relate: those of the erased type of an
 argument, in environments without bindings. -/
-theorem arg_alike (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
+theorem arg_alike (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
     (hC : Inox.CallPred.Same S.calls Ps P) {Te : Nat → Ty → Prop} {tys tys' : List TypeBinding}
     (hT : TysAt O N Te T0 tys tys') {t : Ty} {k : Kind} (h : ArgTy S N Te t k) :
-    TypedAlike O Ps P N R E T0 Ko S [] [] (erase (O.resolve tys t))
+    TypedAlike O Ps P N R E T0 S [] [] (erase (O.resolve tys t))
       (erase (O.resolve tys' (encTy N t))) k := by
   have hO := hB.sound
   have enc0 : ∀ i, O.resolve [] (encTy N (T0 i)) = encTy N (T0 i) := fun i => by
@@ -98,18 +98,18 @@ variable {A A' A2 : Asm}
 /-- The values that the variables of a closure and its parameters have relate. -/
 theorem rel_body_vars {Γ0 : List (Id × Kind)} {ids : List Id} {ks : List Kind}
     {vars vars' bs bs' : List Binding} {cvs cvs' : List Value}
-    (hr : Rel O P N R E T0 Ko S (.tuple (Γ0.map Prod.snd)) (.TupleV cvs) (.TupleV cvs'))
+    (hr : Rel O P N R E T0 S (.tuple (Γ0.map Prod.snd)) (.TupleV cvs) (.TupleV cvs'))
     (hv : (Γ0.map Prod.fst).map (lookup_var vars) = cvs.map Result.Ok)
     (hv' : (Γ0.map Prod.fst).map (lookup_var vars') = cvs'.map Result.Ok)
     (hl : ∀ x k, (ids.zip ks).lookup x = some k → ∃ u u',
       lookup_var (append_env bs vars) x = .Ok u ∧ lookup_var (append_env bs' vars') x = .Ok u' ∧
-        Rel O P N R E T0 Ko S k u u')
+        Rel O P N R E T0 S k u u')
     (hn : ∀ x, (ids.zip ks).lookup x = none →
       lookup_var (append_env bs vars) x = lookup_var vars x ∧
         lookup_var (append_env bs' vars') x = lookup_var vars' x) :
     ∀ x k, (ids.zip ks ++ Γ0).lookup x = some k → ∃ u u',
       lookup_var (append_env bs vars) x = .Ok u ∧ lookup_var (append_env bs' vars') x = .Ok u' ∧
-        Rel O P N R E T0 Ko S k u u' := by
+        Rel O P N R E T0 S k u u' := by
   intro x kx hx
   simp only [List.lookup_append] at hx
   rcases Option.or_eq_some_iff.mp hx with hz | ⟨hz, hx⟩
@@ -125,7 +125,7 @@ theorem param_types_enc (N : Names) : ∀ ps : List Param,
 
 /-- Functions that relate are closures with parameters of types that relate. -/
 theorem rel_fn_inv (hO : O.Sound) {ks : List Kind} {k : Kind} {f f' : Value}
-    (h : Rel O P N R E T0 Ko S (.fn ks k) f f') : ∃ ps b tys vars ps' b' tys' vars',
+    (h : Rel O P N R E T0 S (.fn ks k) f f') : ∃ ps b tys vars ps' b' tys' vars',
       f = .ClosureV ps b (.Env tys vars) ∧ f' = .ClosureV ps' b' (.Env tys' vars') ∧
         erase_all (O.resolve_all tys' (param_types ps')) =
           encTys N (erase_all (O.resolve_all tys (param_types ps))) ∧
@@ -139,13 +139,13 @@ theorem rel_fn_inv (hO : O.Sound) {ks : List Kind} {k : Kind} {f f' : Value}
   | const hb _ hp ht hty => exact ⟨_, _, _, _, _, _, _, _, rfl, rfl, ht, hty⟩
 
 /-- A function has a value where one that it relates to has, and both values relate. -/
-theorem rel_apply (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
-    (hF : Funs O Ps P N T0 S) (hA : AsmFwd true A A2 O Ps P N R E T0 Ko S)
+theorem rel_apply (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
+    (hF : Funs O Ps P N T0 S) (hA : AsmFwd true A A2 O Ps P N R E T0 S)
     (ht : S.totalFns = true) {ks : List Kind} {k : Kind} {f f' : Value} {vs vs' : List Value}
-    (hf : Rel O P N R E T0 Ko S (.fn ks k) f f')
-    (hR : Rel O P N R E T0 Ko S (.tuple ks) (.TupleV vs) (.TupleV vs')) {n : Int} {v : Value}
+    (hf : Rel O P N R E T0 S (.fn ks k) f f')
+    (hR : Rel O P N R E T0 S (.tuple ks) (.TupleV vs) (.TupleV vs')) {n : Int} {v : Value}
     (hv : fapplyA A noGraph O Ps n f vs = .Ok v) :
-    ∃ (v' : Value) (m : Int), Rel O P N R E T0 Ko S k v v' ∧
+    ∃ (v' : Value) (m : Int), Rel O P N R E T0 S k v v' ∧
       ∀ m' : Int, m ≤ m' → fapplyA A2 noGraph O P m' f' vs' = .Ok v' := by
   cases hf with
   | @closure Tc cb ub hub hcb Γ0 ps ps' body body' ks k tys tys' vars vars' cvs cvs' hp hTc hb hr
@@ -175,13 +175,13 @@ theorem rel_apply (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
     exact ⟨_, 1, hw, fun m' hm => const_eval hb (by omega) (hp ▸ hbs')⟩
 
 /-- A function has a value where one that relates to it has. -/
-theorem rel_apply_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
-    (hF : Funs O Ps P N T0 S) (hA : AsmFwd true A A2 O Ps P N R E T0 Ko S) (hle : A'.Le A2)
-    (hA' : AsmBack true A A' O P N R E T0 Ko S) (ht : S.totalFns = true) {ks : List Kind}
-    {k : Kind} {f f' : Value} {vs vs' : List Value} (hf : Rel O P N R E T0 Ko S (.fn ks k) f f')
-    (hR : Rel O P N R E T0 Ko S (.tuple ks) (.TupleV vs) (.TupleV vs')) {n : Int} {v' : Value}
+theorem rel_apply_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
+    (hF : Funs O Ps P N T0 S) (hA : AsmFwd true A A2 O Ps P N R E T0 S) (hle : A'.Le A2)
+    (hA' : AsmBack true A A' O P N R E T0 S) (ht : S.totalFns = true) {ks : List Kind}
+    {k : Kind} {f f' : Value} {vs vs' : List Value} (hf : Rel O P N R E T0 S (.fn ks k) f f')
+    (hR : Rel O P N R E T0 S (.tuple ks) (.TupleV vs) (.TupleV vs')) {n : Int} {v' : Value}
     (hv' : fapplyA A' noGraph O P n f' vs' = .Ok v') :
-    ∃ v, fapplyA A noGraph O Ps n f vs = .Ok v ∧ Rel O P N R E T0 Ko S k v v' := by
+    ∃ v, fapplyA A noGraph O Ps n f vs = .Ok v ∧ Rel O P N R E T0 S k v v' := by
   have hf0' := hf
   cases hf with
   | @closure Tc cb ub hub hcb Γ0 ps ps' body body' ks k tys tys' vars vars' cvs cvs' hp hTc hb hr
@@ -237,16 +237,16 @@ theorem fapply_with (qa : Question → Bool) (Q : Program) (n : Int) (f : Value)
 end
 
 section
-variable (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok) (hF : Funs O Ps P N T0 S)
+variable (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok) (hF : Funs O Ps P N T0 S)
   (ht : S.totalFns = true ∧ S.asms = false) {ks : List Kind} {k : Kind} {f f' : Value} {vs vs' : List Value}
-  (hf : Rel O P N R E T0 Ko S (.fn ks k) f f')
-  (hv : Rel O P N R E T0 Ko S (.tuple ks) (.TupleV vs) (.TupleV vs')) (qa qa' : Question → Bool)
+  (hf : Rel O P N R E T0 S (.fn ks k) f f')
+  (hv : Rel O P N R E T0 S (.tuple ks) (.TupleV vs) (.TupleV vs')) (qa qa' : Question → Bool)
 include hB hSo hF ht hf hv
 
 /-- The value of a function of the input at some arguments relates to that of its encoding at
 related arguments, whatever answers the evaluations read. -/
 theorem apply_fwd {n : Int} {v : Value} (h : apply_with O qa Ps true n f vs = .Ok v) :
-    ∃ v' m, Rel O P N R E T0 Ko S k v v' ∧
+    ∃ v' m, Rel O P N R E T0 S k v v' ∧
       ∀ l, m ≤ l → apply_with O qa' P true l f' vs' = .Ok v' := by
   rw [← fapply_with] at h
   obtain ⟨v', m, hR, e⟩ := rel_apply (A := Inox.FMono.asmW qa Ps) (A2 := Inox.FMono.asmW qa' P)
@@ -283,17 +283,17 @@ def SameAt (O : Oracle) (qa : Question → Bool) (Q : Program) (f g : Value) (vs
 
 open Classical in
 /-- Two functions are equal in the input where their encodings are, where their values are. -/
-theorem fn_sameExt (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
+theorem fn_sameExt (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
     (hF : Funs O Ps P N T0 S) (ht : S.totalFns = true ∧ S.asms = false) {ks : List Kind} {k : Kind}
     (ha : S.cmpArgs ks = true)
-    (hk : ∀ {a a' b b'}, Rel O P N R E T0 Ko S k a a' → Rel O P N R E T0 Ko S k b b' →
+    (hk : ∀ {a a' b b'}, Rel O P N R E T0 S k a a' → Rel O P N R E T0 S k b b' →
       SameExt O Ps P a a' b b')
-    {f f' g g' : Value} (hf : Rel O P N R E T0 Ko S (.fn ks k) f f')
-    (hg : Rel O P N R E T0 Ko S (.fn ks k) g g') : SameExt O Ps P f f' g g' := by
+    {f f' g g' : Value} (hf : Rel O P N R E T0 S (.fn ks k) f f')
+    (hg : Rel O P N R E T0 S (.fn ks k) g g') : SameExt O Ps P f f' g g' := by
   intro qa qa' hqa hqa'
   have hO := hB.sound
   -- the values of both functions at related arguments
-  have same : ∀ {vs vs'}, Rel O P N R E T0 Ko S (.tuple ks) (.TupleV vs) (.TupleV vs') →
+  have same : ∀ {vs vs'}, Rel O P N R E T0 S (.tuple ks) (.TupleV vs) (.TupleV vs') →
       (SameAt O qa Ps f g vs ↔ SameAt O qa' P f' g' vs') := by
     intro vs vs' hv
     constructor
@@ -313,9 +313,9 @@ theorem fn_sameExt (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
           exact (h m x').1 (e m (Int.le_refl m))
         · obtain ⟨x', m, _, e⟩ := apply_fwd hB hSo hF ht hg hv qa qa' h'
           exact (h m x').2 (e m (Int.le_refl m))
-      · have rel : ∀ {f f' : Value} {x' : Value}, Rel O P N R E T0 Ko S (.fn ks k) f f' →
+      · have rel : ∀ {f f' : Value} {x' : Value}, Rel O P N R E T0 S (.fn ks k) f f' →
             apply_with O qa' P true n f' vs' = .Ok x' →
-            ∃ x, apply_with O qa Ps true n f vs = .Ok x ∧ Rel O P N R E T0 Ko S k x x' := by
+            ∃ x, apply_with O qa Ps true n f vs = .Ok x ∧ Rel O P N R E T0 S k x x' := by
           intro f f' x' hf h1
           obtain ⟨x, e⟩ := apply_back hB hSo hF ht hf hv qa qa' h1
           obtain ⟨x2, m, r, e2⟩ := apply_fwd hB hSo hF ht hf hv qa qa' e
@@ -399,9 +399,9 @@ def ExtLeaf (O : Oracle) (Q : Program) (a : Value) : Prop :=
 
 /-- Values that both programs compare as `Equals` does are equal in the input where their encodings
 are. -/
-theorem leaf_sameExt (hB : EqBase O Ps P N R E Ko S eq b1 b2) {k : Kind}
+theorem leaf_sameExt (hB : EqBase O Ps P N R E S eq b1 b2) {k : Kind}
     {a a' b b' : Value} (la : ExtLeaf O Ps a) (la' : ExtLeaf O P a')
-    (ha : Rel O P N R E T0 Ko S k a a') (hb : Rel O P N R E T0 Ko S k b b') :
+    (ha : Rel O P N R E T0 S k a a') (hb : Rel O P N R E T0 S k b b') :
     SameExt O Ps P a a' b b' := by
   intro qa qa' _ _
   rw [la, la', decide_eq_decide]
@@ -416,10 +416,10 @@ theorem leaf_sameExt (hB : EqBase O Ps P N R E Ko S eq b1 b2) {k : Kind}
 
 theorem all_sameExt (hO : O.Sound) {qa qa' : Question → Bool} (hqa : O.Consistent qa)
     (hqa' : O.Consistent qa') : ∀ {ks : List Kind} {vs vs' ws ws' : List Value},
-    Rel O P N R E T0 Ko S (.tuple ks) (.TupleV vs) (.TupleV vs') →
-    Rel O P N R E T0 Ko S (.tuple ks) (.TupleV ws) (.TupleV ws') →
-    (∀ k ∈ ks, ∀ a a' b b', a ∈ vs → b ∈ ws → Rel O P N R E T0 Ko S k a a' →
-      Rel O P N R E T0 Ko S k b b' → SameExt O Ps P a a' b b') →
+    Rel O P N R E T0 S (.tuple ks) (.TupleV vs) (.TupleV vs') →
+    Rel O P N R E T0 S (.tuple ks) (.TupleV ws) (.TupleV ws') →
+    (∀ k ∈ ks, ∀ a a' b b', a ∈ vs → b ∈ ws → Rel O P N R E T0 S k a a' →
+      Rel O P N R E T0 S k b b' → SameExt O Ps P a a' b b') →
     all_ext_equal_with O qa Ps vs ws = all_ext_equal_with O qa' P vs' ws'
   | [], _, _, _, _, h1, h2, _ => by cases h1; cases h2; rfl
   | k :: ks, _, _, _, _, h1, h2, h => by
@@ -457,14 +457,13 @@ theorem subset_sameExt (hO : O.Sound) {qa qa' : Question → Bool} (hqa : O.Cons
 /-- Values of kinds with their parts in a set of kinds `K` are equal in the input where their
 encodings are, where the elements, the values of the other type parameters and the functions in them
 are. -/
-theorem parts_sameExt (hB : EqBase O Ps P N R E Ko S eq b1 b2)
+theorem parts_sameExt (hB : EqBase O Ps P N R E S eq b1 b2)
     (ext : ∀ i a a' b b', R i a a' → R i b b' → SameExt O Ps P a a' b b')
-    (extO : ∀ a b, Ko a → Ko b → SameExt O Ps P a a b b)
     {K : Kind → Prop} {F : List Kind → Kind → Prop} (hK : ∀ k, K k → ExtParts S K F k)
-    (hF : ∀ ks k, F ks k → ∀ f f' g g', Rel O P N R E T0 Ko S (.fn ks k) f f' →
-      Rel O P N R E T0 Ko S (.fn ks k) g g' → SameExt O Ps P f f' g g') :
+    (hF : ∀ ks k, F ks k → ∀ f f' g g', Rel O P N R E T0 S (.fn ks k) f f' →
+      Rel O P N R E T0 S (.fn ks k) g g' → SameExt O Ps P f f' g g') :
     ∀ (n : Nat) {k : Kind}, K k → ∀ {a a' b b' : Value}, sizeOf a + sizeOf b < n →
-      Rel O P N R E T0 Ko S k a a' → Rel O P N R E T0 Ko S k b b' → SameExt O Ps P a a' b b' := by
+      Rel O P N R E T0 S k a a' → Rel O P N R E T0 S k b b' → SameExt O Ps P a a' b b' := by
   have hO := hB.sound
   intro n
   induction n with
@@ -477,8 +476,8 @@ theorem parts_sameExt (hB : EqBase O Ps P N R E Ko S eq b1 b2)
       {tps tps' ups ups' : List Ty} {vs vs' ws ws' : List Value},
       sizeOf (Value.ADTV c tps vs) + sizeOf (Value.ADTV d ups ws) < n + 1 →
       C c = some ks → C d = some ks' → sort_equality Ps c = none → sort_equality P c = none →
-      (∀ k ∈ ks, K k) → Rel O P N R E T0 Ko S (.tuple ks) (.TupleV vs) (.TupleV vs') →
-      Rel O P N R E T0 Ko S (.tuple ks') (.TupleV ws) (.TupleV ws') →
+      (∀ k ∈ ks, K k) → Rel O P N R E T0 S (.tuple ks) (.TupleV vs) (.TupleV vs') →
+      Rel O P N R E T0 S (.tuple ks') (.TupleV ws) (.TupleV ws') →
       SameExt O Ps P (.ADTV c tps vs) (.ADTV c tps' vs') (.ADTV d ups ws) (.ADTV d ups' ws') := by
     intro C c d ks ks' tps tps' ups ups' vs vs' ws ws' hn hc hd e1 e2 hks h1 h2 qa qa' hqa hqa'
     simp only [Oracle.rhsWith, e1, e2]
@@ -495,11 +494,11 @@ theorem parts_sameExt (hB : EqBase O Ps P N R E Ko S eq b1 b2)
   have ha0 := ha
   cases ha with
   | elem i _ _ h => cases hb with | elem _ _ _ h' => exact ext i _ _ _ _ h h'
-  | other a _ h => cases hb with | other _ _ h' => exact extO _ _ h h'
   | closure | const => exact hF _ _ hp _ _ _ _ ha0 hb
   | prop => exact hp.elim
   | int n => exact leaf_sameExt hB (fun _ _ => rfl) (fun _ _ => rfl) (.int n) hb
   | bool c => exact leaf_sameExt hB (fun _ _ => rfl) (fun _ _ => rfl) (.bool c) hb
+  | other c n => exact leaf_sameExt hB (fun _ _ => rfl) (fun _ _ => rfl) (.other c n) hb
   | prim c v h =>
     have l : ∀ Q, ExtLeaf O Q a := fun Q => by
       cases c <;> cases a <;> simp only [Inox.Prim.PrimC.has, Bool.false_eq_true] at h <;>
@@ -581,22 +580,22 @@ theorem fo_parts {A : Id → Bool} (hA : S.fo A) (k : Kind) (h : foKind A k = tr
   | _ => trivial
 
 /-- Values of kinds without functions are equal in the input where their encodings are. -/
-theorem fo_sameExt (hB : EqBase O Ps P N R E Ko S eq b1 b2)
+theorem fo_sameExt (hB : EqBase O Ps P N R E S eq b1 b2)
     (ext : ∀ i a a' b b', R i a a' → R i b b' → SameExt O Ps P a a' b b')
-    (extO : ∀ a b, Ko a → Ko b → SameExt O Ps P a a b b) {A : Id → Bool} (hA : S.fo A) {k : Kind}
-    (hk : foKind A k = true) {a a' b b' : Value} (ha : Rel O P N R E T0 Ko S k a a')
-    (hb : Rel O P N R E T0 Ko S k b b') : SameExt O Ps P a a' b b' :=
-  parts_sameExt hB ext extO (fo_parts hA) (fun _ _ h => h.elim) _ hk (Nat.lt_succ_self _) ha hb
+    {A : Id → Bool} (hA : S.fo A) {k : Kind}
+    (hk : foKind A k = true) {a a' b b' : Value} (ha : Rel O P N R E T0 S k a a')
+    (hb : Rel O P N R E T0 S k b b') : SameExt O Ps P a a' b b' :=
+  parts_sameExt hB ext (fo_parts hA) (fun _ _ h => h.elim) _ hk (Nat.lt_succ_self _) ha hb
 
 /-- Values that relate, of the kinds that the input may compare extensionally, are equal in the
 input where their encodings are. -/
-theorem ext_alike (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
-    (hF : Funs O Ps P N T0 S) : ExtAlike O Ps P N R E T0 Ko S := by
+theorem ext_alike (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
+    (hF : Funs O Ps P N T0 S) : ExtAlike O Ps P N R E T0 S := by
   intro k hk
   induction hk with
   | mk hK ht ha _ h ih =>
     intro a a' b b' h1 h2
-    exact parts_sameExt hB.eqs hB.ext hB.extO hK (fun ks k hF' _ _ _ _ =>
+    exact parts_sameExt hB.eqs hB.ext hK (fun ks k hF' _ _ _ _ =>
       fn_sameExt hB hSo hF (ht ks k hF') (ha ks k hF') (ih ks k hF')) _ h (Nat.lt_succ_self _) h1 h2
 end
 

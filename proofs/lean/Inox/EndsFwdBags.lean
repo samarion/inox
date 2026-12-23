@@ -26,7 +26,7 @@ set_option linter.unusedVariables false
 
 section
 variable {O : Oracle} {Ps P : Program} {N : Names} {R : Nat → Value → Value → Prop}
-  {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {Ko : Value → Prop} {S : Sig}
+  {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {S : Sig}
   {inv bi eq b1 b2 : Id}
 
 theorem up_ev {fuel : Int} {p : Int → Prop} : Up False fuel p → Ev p
@@ -108,7 +108,7 @@ theorem SubR.bind {α β γ δ : Type} {Rk : α → β → Prop} {Rk2 : γ → �
 
 /-- An integer operand, whose encoding is evaluated as a value. -/
 theorem sub_intV {A A' : Asm} {Q Q' : Program} {fuel : Int} {env env' : Env} {a a' : Expr}
-    (h : SubR (Rel O P N R E T0 Ko S .int) (fevalA A noGraph O Q fuel env a)
+    (h : SubR (Rel O P N R E T0 S .int) (fevalA A noGraph O Q fuel env a)
       (fun f => fevalA A' noGraph O Q' f env' a')) :
     SubR (fun n v' => v' = .IntV n) (feval_intA A noGraph O Q fuel env a)
       (fun f => fevalA A' noGraph O Q' f env' a') := by
@@ -185,33 +185,33 @@ theorem bag_set_nil {Q : Program} {fuel : Int} (v : Value) (m : Int) :
 theorem ev_pos : Ev fun f => (0 : Int) < f := .of 1 fun f hf => by omega
 
 namespace FwdCtx
-variable {A A' : Asm} {n : Nat} (C : FwdCtx O Ps P N R E T0 Ko S inv bi eq b1 b2 A A' n)
+variable {A A' : Asm} {n : Nat} (C : FwdCtx O Ps P N R E T0 S inv bi eq b1 b2 A A' n)
   {Te : Nat → Ty → Prop} {Γ : Id → Option Kind}
 include C
 
 /-- The equality of values that relate has a value in the encoded program where it has one in
 the input. -/
-theorem eqUp {fuel : Int} {k : Kind} : EqUp O Ps P False fuel (Rel O P N R E T0 Ko S k) :=
+theorem eqUp {fuel : Int} {k : Kind} : EqUp O Ps P False fuel (Rel O P N R E T0 S k) :=
   C.base.eqs.value_eq_f (T0 := T0) fun _ _ h => h
 
 /-- The equality of values that relate is stuck in the encoded program where it is in the
 input. -/
-theorem stUp {fuel : Int} {k : Kind} : StUp O Ps P False fuel (Rel O P N R E T0 Ko S k) :=
+theorem stUp {fuel : Int} {k : Kind} : StUp O Ps P False fuel (Rel O P N R E T0 S k) :=
   rel_value_eq_stuck C.base.eqs
 
 /-! ## Sets -/
 
 omit C in
 theorem setEmpty {t : Ty} :
-    StuckAt O Ps P N R E T0 Ko S A A' n Te Γ (.FiniteSet [] t) (.FiniteSet [] (encTy N t)) := by
+    StuckAt O Ps P N R E T0 S A A' n Te Γ (.FiniteSet [] t) (.FiniteSet [] (encTy N t)) := by
   intro env env' hE fuel hfn hst
   simp only [fevalA, feval_listA, set_insert_all] at hst
   cases hst
 
 theorem setLit {u : Bool} {k : Kind} {es es' : List Expr} {t : Ty}
     (ha : Encodes N S Te true Γ (.Tuple es) (.Tuple es') (.tuple (List.replicate es.length k)) u)
-    (iha : StuckAt O Ps P N R E T0 Ko S A A' n Te Γ (.Tuple es) (.Tuple es')) :
-    StuckAt O Ps P N R E T0 Ko S A A' n Te Γ (.FiniteSet es t) (.FiniteSet es' (encTy N t)) := by
+    (iha : StuckAt O Ps P N R E T0 S A A' n Te Γ (.Tuple es) (.Tuple es')) :
+    StuckAt O Ps P N R E T0 S A A' n Te Γ (.FiniteSet es t) (.FiniteSet es' (encTy N t)) := by
   intro env env' hE fuel hfn hst
   have s := C.sub ha iha hE hfn
   simp only [fevalA] at hst
@@ -238,9 +238,9 @@ theorem setLit {u : Bool} {k : Kind} {es es' : List Expr} {t : Ty}
 
 theorem setAdd {u : Bool} {k : Kind} {a a' e e' : Expr}
     (ha : Encodes N S Te true Γ a a' (.set k) u) (he : Encodes N S Te true Γ e e' k u)
-    (iha : StuckAt O Ps P N R E T0 Ko S A A' n Te Γ a a')
-    (ihe : StuckAt O Ps P N R E T0 Ko S A A' n Te Γ e e') :
-    StuckAt O Ps P N R E T0 Ko S A A' n Te Γ (.SetAdd a e) (.SetAdd a' e') := by
+    (iha : StuckAt O Ps P N R E T0 S A A' n Te Γ a a')
+    (ihe : StuckAt O Ps P N R E T0 S A A' n Te Γ e e') :
+    StuckAt O Ps P N R E T0 S A A' n Te Γ (.SetAdd a e) (.SetAdd a' e') := by
   intro env env' hE fuel hfn hst
   st2w sub_set (C.sub ha iha hE hfn), C.sub he ihe hE hfn =>
     obtain ⟨t, t', xs, xs', rfl, rfl, hxs, _⟩ := rel_set_inv hRa
@@ -256,9 +256,9 @@ theorem setAdd {u : Bool} {k : Kind} {a a' e e' : Expr}
 
 theorem member {u : Bool} {k : Kind} {e e' a a' : Expr}
     (he : Encodes N S Te true Γ e e' k u) (ha : Encodes N S Te true Γ a a' (.set k) u)
-    (ihe : StuckAt O Ps P N R E T0 Ko S A A' n Te Γ e e')
-    (iha : StuckAt O Ps P N R E T0 Ko S A A' n Te Γ a a') :
-    StuckAt O Ps P N R E T0 Ko S A A' n Te Γ (.ElementOfSet e a) (.ElementOfSet e' a') := by
+    (ihe : StuckAt O Ps P N R E T0 S A A' n Te Γ e e')
+    (iha : StuckAt O Ps P N R E T0 S A A' n Te Γ a a') :
+    StuckAt O Ps P N R E T0 S A A' n Te Γ (.ElementOfSet e a) (.ElementOfSet e' a') := by
   intro env env' hE fuel hfn hst
   st2w C.sub he ihe hE hfn, sub_set (C.sub ha iha hE hfn) =>
     obtain ⟨t, t', xs, xs', rfl, rfl, hxs, _⟩ := rel_set_inv hRb
@@ -273,9 +273,9 @@ theorem member {u : Bool} {k : Kind} {e e' a a' : Expr}
 
 theorem subset {u : Bool} {k : Kind} {a a' b b' : Expr}
     (ha : Encodes N S Te true Γ a a' (.set k) u) (hb : Encodes N S Te true Γ b b' (.set k) u)
-    (iha : StuckAt O Ps P N R E T0 Ko S A A' n Te Γ a a')
-    (ihb : StuckAt O Ps P N R E T0 Ko S A A' n Te Γ b b') :
-    StuckAt O Ps P N R E T0 Ko S A A' n Te Γ (.SubsetOf a b) (.SubsetOf a' b') := by
+    (iha : StuckAt O Ps P N R E T0 S A A' n Te Γ a a')
+    (ihb : StuckAt O Ps P N R E T0 S A A' n Te Γ b b') :
+    StuckAt O Ps P N R E T0 S A A' n Te Γ (.SubsetOf a b) (.SubsetOf a' b') := by
   intro env env' hE fuel hfn hst
   st2w sub_set (C.sub ha iha hE hfn), sub_set (C.sub hb ihb hE hfn) =>
     obtain ⟨t, t', xs, xs', rfl, rfl, hxs, _⟩ := rel_set_inv hRa
@@ -291,9 +291,9 @@ theorem subset {u : Bool} {k : Kind} {a a' b b' : Expr}
 
 theorem setUnion {u : Bool} {k : Kind} {a a' b b' : Expr}
     (ha : Encodes N S Te true Γ a a' (.set k) u) (hb : Encodes N S Te true Γ b b' (.set k) u)
-    (iha : StuckAt O Ps P N R E T0 Ko S A A' n Te Γ a a')
-    (ihb : StuckAt O Ps P N R E T0 Ko S A A' n Te Γ b b') :
-    StuckAt O Ps P N R E T0 Ko S A A' n Te Γ (.SetUnion a b) (.SetUnion a' b') := by
+    (iha : StuckAt O Ps P N R E T0 S A A' n Te Γ a a')
+    (ihb : StuckAt O Ps P N R E T0 S A A' n Te Γ b b') :
+    StuckAt O Ps P N R E T0 S A A' n Te Γ (.SetUnion a b) (.SetUnion a' b') := by
   intro env env' hE fuel hfn hst
   st2w sub_set (C.sub ha iha hE hfn), sub_set (C.sub hb ihb hE hfn) =>
     obtain ⟨t, t', xs, xs', rfl, rfl, hxs, _⟩ := rel_set_inv hRa
@@ -310,9 +310,9 @@ theorem setUnion {u : Bool} {k : Kind} {a a' b b' : Expr}
 
 theorem setInter {u : Bool} {k : Kind} {a a' b b' : Expr}
     (ha : Encodes N S Te true Γ a a' (.set k) u) (hb : Encodes N S Te true Γ b b' (.set k) u)
-    (iha : StuckAt O Ps P N R E T0 Ko S A A' n Te Γ a a')
-    (ihb : StuckAt O Ps P N R E T0 Ko S A A' n Te Γ b b') :
-    StuckAt O Ps P N R E T0 Ko S A A' n Te Γ (.SetIntersection a b) (.SetIntersection a' b') := by
+    (iha : StuckAt O Ps P N R E T0 S A A' n Te Γ a a')
+    (ihb : StuckAt O Ps P N R E T0 S A A' n Te Γ b b') :
+    StuckAt O Ps P N R E T0 S A A' n Te Γ (.SetIntersection a b) (.SetIntersection a' b') := by
   intro env env' hE fuel hfn hst
   st2w sub_set (C.sub ha iha hE hfn), sub_set (C.sub hb ihb hE hfn) =>
     obtain ⟨t, t', xs, xs', rfl, rfl, hxs, _⟩ := rel_set_inv hRa
@@ -328,9 +328,9 @@ theorem setInter {u : Bool} {k : Kind} {a a' b b' : Expr}
 
 theorem setDiff {u : Bool} {k : Kind} {a a' b b' : Expr}
     (ha : Encodes N S Te true Γ a a' (.set k) u) (hb : Encodes N S Te true Γ b b' (.set k) u)
-    (iha : StuckAt O Ps P N R E T0 Ko S A A' n Te Γ a a')
-    (ihb : StuckAt O Ps P N R E T0 Ko S A A' n Te Γ b b') :
-    StuckAt O Ps P N R E T0 Ko S A A' n Te Γ (.SetDifference a b) (.SetDifference a' b') := by
+    (iha : StuckAt O Ps P N R E T0 S A A' n Te Γ a a')
+    (ihb : StuckAt O Ps P N R E T0 S A A' n Te Γ b b') :
+    StuckAt O Ps P N R E T0 S A A' n Te Γ (.SetDifference a b) (.SetDifference a' b') := by
   intro env env' hE fuel hfn hst
   st2w sub_set (C.sub ha iha hE hfn), sub_set (C.sub hb ihb hE hfn) =>
     obtain ⟨t, t', xs, xs', rfl, rfl, hxs, _⟩ := rel_set_inv hRa
@@ -349,8 +349,8 @@ theorem setDiff {u : Bool} {k : Kind} {a a' b b' : Expr}
 omit C in
 theorem mapEmpty {u : Bool} {kv : Kind} {d d' : Expr} {kt vt : Ty}
     (hd : Encodes N S Te true Γ d d' kv u)
-    (ihd : StuckAt O Ps P N R E T0 Ko S A A' n Te Γ d d') :
-    StuckAt O Ps P N R E T0 Ko S A A' n Te Γ (.FiniteMap [] d kt vt)
+    (ihd : StuckAt O Ps P N R E T0 S A A' n Te Γ d d') :
+    StuckAt O Ps P N R E T0 S A A' n Te Γ (.FiniteMap [] d kt vt)
       (.FiniteMap [] d' (encTy N kt) (encTy N vt)) := by
   intro env env' hE fuel hfn hst
   simp only [fevalA, feval_map_entriesA] at hst
@@ -363,9 +363,9 @@ theorem mapEmpty {u : Bool} {kv : Kind} {d d' : Expr} {kt vt : Ty}
 
 theorem mapApply {u : Bool} {kk kv : Kind} {m m' k k' : Expr}
     (hm : Encodes N S Te true Γ m m' (.map kk kv) u) (hk : Encodes N S Te true Γ k k' kk u)
-    (ihm : StuckAt O Ps P N R E T0 Ko S A A' n Te Γ m m')
-    (ihk : StuckAt O Ps P N R E T0 Ko S A A' n Te Γ k k') :
-    StuckAt O Ps P N R E T0 Ko S A A' n Te Γ (.MapApply m k) (.MapApply m' k') := by
+    (ihm : StuckAt O Ps P N R E T0 S A A' n Te Γ m m')
+    (ihk : StuckAt O Ps P N R E T0 S A A' n Te Γ k k') :
+    StuckAt O Ps P N R E T0 S A A' n Te Γ (.MapApply m k) (.MapApply m' k') := by
   intro env env' hE fuel hfn hst
   st2w C.sub hm ihm hE hfn, C.sub hk ihk hE hfn =>
     obtain ⟨kt, kt', vt, vt', xs, xs', d, d', rfl, rfl, hxs, hd, _⟩ := rel_map_inv hRa
@@ -377,10 +377,10 @@ theorem mapApply {u : Bool} {kk kv : Kind} {m m' k k' : Expr}
 theorem mapUpdated {u : Bool} {kk kv : Kind} {m m' k k' w w' : Expr}
     (hm : Encodes N S Te true Γ m m' (.map kk kv) u) (hk : Encodes N S Te true Γ k k' kk u)
     (hw : Encodes N S Te true Γ w w' kv u)
-    (ihm : StuckAt O Ps P N R E T0 Ko S A A' n Te Γ m m')
-    (ihk : StuckAt O Ps P N R E T0 Ko S A A' n Te Γ k k')
-    (ihw : StuckAt O Ps P N R E T0 Ko S A A' n Te Γ w w') :
-    StuckAt O Ps P N R E T0 Ko S A A' n Te Γ (.MapUpdated m k w) (.MapUpdated m' k' w') := by
+    (ihm : StuckAt O Ps P N R E T0 S A A' n Te Γ m m')
+    (ihk : StuckAt O Ps P N R E T0 S A A' n Te Γ k k')
+    (ihw : StuckAt O Ps P N R E T0 S A A' n Te Γ w w') :
+    StuckAt O Ps P N R E T0 S A A' n Te Γ (.MapUpdated m k w) (.MapUpdated m' k' w') := by
   intro env env' hE fuel hfn hst
   st3w C.sub hm ihm hE hfn, C.sub hk ihk hE hfn, C.sub hw ihw hE hfn =>
     obtain ⟨kt, kt', vt, vt', xs, xs', d, d', rfl, rfl, hxs, hd, _⟩ := rel_map_inv hRa
@@ -396,9 +396,9 @@ theorem mapUpdated {u : Bool} {kk kv : Kind} {m m' k k' w w' : Expr}
 
 /-- The tree that the encoder reads of a bag, as an operand. -/
 theorem bag_opnd {i : Nat} {b b' b'' : Expr} (hb : Encodes N S Te true Γ b b' (.bag i) false)
-    (ob : IsOperand N b' b'') {n' : Int} (ih : StuckAt O Ps P N R E T0 Ko S A A' n' Te Γ b b')
-    {env env' : Env} (hE : EnvAlike O P N R E T0 Ko S Te Γ env env') {fuel : Int} (hfn : fuel ≤ n') :
-    SubR (fun v tv => Rel O P N R E T0 Ko S (.bag i) v (.ADTV N.wrap [encTy N (T0 i)] [tv]))
+    (ob : IsOperand N b' b'') {n' : Int} (ih : StuckAt O Ps P N R E T0 S A A' n' Te Γ b b')
+    {env env' : Env} (hE : EnvAlike O P N R E T0 S Te Γ env env') {fuel : Int} (hfn : fuel ≤ n') :
+    SubR (fun v tv => Rel O P N R E T0 S (.bag i) v (.ADTV N.wrap [encTy N (T0 i)] [tv]))
       (feval_bagA A noGraph O Ps fuel env b) (fun f => fevalA A' noGraph O P f env' b'') := by
   have s := C.sub hb ih hE hfn
   constructor
@@ -428,14 +428,14 @@ omit C in
 /-- What the encoder makes of a bag that it reads as an operand: a value related to one of the
 input, of the datatype of the encoder. -/
 theorem bag_rel_inv {i : Nat} {v : Value} {tv : Value}
-    (h : Rel O P N R E T0 Ko S (.bag i) v (.ADTV N.wrap [encTy N (T0 i)] [tv])) :
+    (h : Rel O P N R E T0 S (.bag i) v (.ADTV N.wrap [encTy N (T0 i)] [tv])) :
     ∃ t xs, v = .BagV t xs ∧ Canon (E i) (Dom (R i)) xs := by
   cases h with
   | bag _ t xs _ _ hxs _ _ _ _ => exact ⟨t, xs, rfl, hxs⟩
 
 omit C in
 theorem empty {base A0 : Ty} :
-    StuckAt O Ps P N R E T0 Ko S A A' n Te Γ (.FiniteBag [] base)
+    StuckAt O Ps P N R E T0 S A A' n Te Γ (.FiniteBag [] base)
       (.ADT N.wrap [A0] [.ADT N.leaf [A0] []]) := by
   intro env env' hE fuel hfn hst
   simp only [fevalA, feval_bag_entriesA] at hst
@@ -443,8 +443,8 @@ theorem empty {base A0 : Ty} :
 
 theorem single {e e' : Expr} {k : Kind} {base A0 : Ty} (n0 : Int)
     (he : Encodes N S Te true Γ e e' k false)
-    (ihe : StuckAt O Ps P N R E T0 Ko S A A' n Te Γ e e') :
-    StuckAt O Ps P N R E T0 Ko S A A' n Te Γ (.FiniteBag [.ExprPair e (.IntegerLiteral n0)] base)
+    (ihe : StuckAt O Ps P N R E T0 S A A' n Te Γ e e') :
+    StuckAt O Ps P N R E T0 S A A' n Te Γ (.FiniteBag [.ExprPair e (.IntegerLiteral n0)] base)
       (.ADT N.wrap [A0] [.IfExpr (.BooleanLiteral false) (.ADT N.leaf [A0] [])
         (.ADT N.node [A0] [.IntegerLiteral 0, .ADT N.leaf [A0] [],
           .ADT N.elem [A0] [e', .IntegerLiteral n0]])]) := by
@@ -464,7 +464,7 @@ theorem single {e e' : Expr} {k : Kind} {base A0 : Ty} (n0 : Int)
 
 theorem singleZero {e : Expr} {k : Kind} {base A0 : Ty} (n0 : Int) (hn : n0 ≤ 0)
     (hs : Total S Γ e k) :
-    StuckAt O Ps P N R E T0 Ko S A A' n Te Γ (.FiniteBag [.ExprPair e (.IntegerLiteral n0)] base)
+    StuckAt O Ps P N R E T0 S A A' n Te Γ (.FiniteBag [.ExprPair e (.IntegerLiteral n0)] base)
       (.ADT N.wrap [A0] [.IfExpr (.BooleanLiteral false) (.ADT N.leaf [A0] [])
         (.ADT N.node [A0] [.IntegerLiteral 0, .ADT N.leaf [A0] [], .ADT N.leaf [A0] []])]) := by
   intro env env' hE fuel hfn hst
@@ -474,8 +474,8 @@ theorem singleZero {e : Expr} {k : Kind} {base A0 : Ty} (n0 : Int) (hn : n0 ≤ 
 
 theorem singleIf {e e' m m' m'' : Expr} {k : Kind} {base A0 : Ty}
     (hm : Encodes N S Te true Γ m m' .int false)
-    (ihm : StuckAt O Ps P N R E T0 Ko S A A' n Te Γ m m') (hs : Total S Γ e k) :
-    StuckAt O Ps P N R E T0 Ko S A A' n Te Γ (.FiniteBag [.ExprPair e m] base)
+    (ihm : StuckAt O Ps P N R E T0 S A A' n Te Γ m m') (hs : Total S Γ e k) :
+    StuckAt O Ps P N R E T0 S A A' n Te Γ (.FiniteBag [.ExprPair e m] base)
       (.ADT N.wrap [A0] [.IfExpr (.BooleanLiteral false) (.ADT N.leaf [A0] [])
         (.ADT N.node [A0] [.IntegerLiteral 0, .ADT N.leaf [A0] [],
           .IfExpr (.GreaterThan m' (.IntegerLiteral 0)) (.ADT N.elem [A0] [e', m''])
@@ -500,9 +500,9 @@ theorem singleIf {e e' m m' m'' : Expr} {k : Kind} {base A0 : Ty}
 theorem singleLet {e e' m m' m'' : Expr} {k : Kind} {base A0 : Ty}
     (he : Encodes N S Te true Γ e e' k false) (x : Id)
     (hm : Encodes N S Te true (fun y => if y = x then none else Γ y) m m' .int false)
-    (ihe : StuckAt O Ps P N R E T0 Ko S A A' n Te Γ e e')
-    (ihm : StuckAt O Ps P N R E T0 Ko S A A' n Te (fun y => if y = x then none else Γ y) m m') :
-    StuckAt O Ps P N R E T0 Ko S A A' n Te Γ (.FiniteBag [.ExprPair e m] base)
+    (ihe : StuckAt O Ps P N R E T0 S A A' n Te Γ e e')
+    (ihm : StuckAt O Ps P N R E T0 S A A' n Te (fun y => if y = x then none else Γ y) m m') :
+    StuckAt O Ps P N R E T0 S A A' n Te Γ (.FiniteBag [.ExprPair e m] base)
       (.Let x e' (.ADT N.wrap [A0] [.IfExpr (.BooleanLiteral false) (.ADT N.leaf [A0] [])
         (.ADT N.node [A0] [.IntegerLiteral 0, .ADT N.leaf [A0] [],
           .IfExpr (.GreaterThan m' (.IntegerLiteral 0)) (.ADT N.elem [A0] [.Variable x, m''])
@@ -516,7 +516,7 @@ theorem singleLet {e e' m m' m'' : Expr} {k : Kind} {base A0 : Ty}
     split at hxs
     · rename_i ve hve
       rcases se.2 ve hve with ⟨ve', hRe, ee⟩ | se'
-      · have hEx : EnvAlike O P N R E T0 Ko S Te (fun y => if y = x then none else Γ y) env
+      · have hEx : EnvAlike O P N R E T0 S Te (fun y => if y = x then none else Γ y) env
             (env_bind env' x ve') := ⟨by rw [bind_tys]; exact hE.1, bind_none hE.2⟩
         have sm := sub_intV (C.sub hm ihm hEx hfn)
         split at hxs
@@ -539,11 +539,11 @@ theorem snoc {i : Nat} {ps : List ExprPair} {e e' m m' b' : Expr} {k : Kind} {ba
     (he : Encodes N S Te true (fun z => if z = b then none else Γ z) e e' k false)
     (hm : Encodes N S Te true (fun z => if z = x then none else if z = b then none else Γ z) m m'
       .int false)
-    (ihb : StuckAt O Ps P N R E T0 Ko S A A' n Te Γ (.FiniteBag ps base) b')
-    (ihe : StuckAt O Ps P N R E T0 Ko S A A' n Te (fun z => if z = b then none else Γ z) e e')
-    (ihm : StuckAt O Ps P N R E T0 Ko S A A' n Te
+    (ihb : StuckAt O Ps P N R E T0 S A A' n Te Γ (.FiniteBag ps base) b')
+    (ihe : StuckAt O Ps P N R E T0 S A A' n Te (fun z => if z = b then none else Γ z) e e')
+    (ihm : StuckAt O Ps P N R E T0 S A A' n Te
       (fun z => if z = x then none else if z = b then none else Γ z) m m') :
-    StuckAt O Ps P N R E T0 Ko S A A' n Te Γ (.FiniteBag (ps ++ [.ExprPair e m]) base)
+    StuckAt O Ps P N R E T0 S A A' n Te Γ (.FiniteBag (ps ++ [.ExprPair e m]) base)
       (.Let b b' (.Let x e' (.Let y m' (setTree N A0 b x y)))) := by
   intro env env' hE fuel hfn hst
   have sb := C.sub hb ihb hE hfn
@@ -559,14 +559,14 @@ theorem snoc {i : Nat} {ps : List ExprPair} {e e' m m' b' : Expr} {k : Kind} {ba
           cases hRb with
           | bag _ _ _ _ _ hxs' _ _ _ _ => exact ⟨_, _, rfl, hxs'⟩
         cases h0
-        have hEb : EnvAlike O P N R E T0 Ko S Te (fun z => if z = b then none else Γ z) env
+        have hEb : EnvAlike O P N R E T0 S Te (fun z => if z = b then none else Γ z) env
             (env_bind env' b W) := ⟨by rw [bind_tys]; exact hE.1, bind_none hE.2⟩
         have se := C.sub he ihe hEb hfn
         simp only [feval_bag_entriesA] at hxs
         split at hxs
         · rename_i ve hve
           rcases se.2 ve hve with ⟨ve', hRe, ee⟩ | se'
-          · have hEx : EnvAlike O P N R E T0 Ko S Te
+          · have hEx : EnvAlike O P N R E T0 S Te
                 (fun z => if z = x then none else if z = b then none else Γ z) env
                 (env_bind (env_bind env' b W) x ve') :=
               ⟨by rw [bind_tys, bind_tys]; exact hE.1, bind_none hEb.2⟩
@@ -592,9 +592,9 @@ theorem snoc {i : Nat} {ps : List ExprPair} {e e' m m' b' : Expr} {k : Kind} {ba
 theorem add {i : Nat} {T : Ty} {b b' b'' e e' : Expr} {k : Kind} (hk : BagKind S i k)
     (hb : Encodes N S Te true Γ b b' (.bag i) false) (ob : IsOperand N b' b'')
     (he : Encodes N S Te true Γ e e' k false)
-    (ihb : StuckAt O Ps P N R E T0 Ko S A A' n Te Γ b b')
-    (ihe : StuckAt O Ps P N R E T0 Ko S A A' n Te Γ e e') :
-    StuckAt O Ps P N R E T0 Ko S A A' n Te Γ (.BagAdd b e)
+    (ihb : StuckAt O Ps P N R E T0 S A A' n Te Γ b b')
+    (ihe : StuckAt O Ps P N R E T0 S A A' n Te Γ e e') :
+    StuckAt O Ps P N R E T0 S A A' n Te Γ (.BagAdd b e)
       (.ADT N.wrap [encTy N T] [.ADT N.node [encTy N T] [.IntegerLiteral 0, b'',
         .ADT N.elem [encTy N T] [e', .IntegerLiteral 1]]]) := by
   intro env env' hE fuel hfn hst
@@ -645,9 +645,9 @@ macro "stbag2" s1:term "," s2:term " => " t:tacticSeq : tactic => `(tactic| (
 theorem union {i : Nat} {T : Ty} {a a' a'' b b' b'' : Expr}
     (ha : Encodes N S Te true Γ a a' (.bag i) false) (oa : IsOperand N a' a'')
     (hb : Encodes N S Te true Γ b b' (.bag i) false) (ob : IsOperand N b' b'')
-    (iha : StuckAt O Ps P N R E T0 Ko S A A' n Te Γ a a')
-    (ihb : StuckAt O Ps P N R E T0 Ko S A A' n Te Γ b b') :
-    StuckAt O Ps P N R E T0 Ko S A A' n Te Γ (.BagUnion a b)
+    (iha : StuckAt O Ps P N R E T0 S A A' n Te Γ a a')
+    (ihb : StuckAt O Ps P N R E T0 S A A' n Te Γ b b') :
+    StuckAt O Ps P N R E T0 S A A' n Te Γ (.BagUnion a b)
       (.ADT N.wrap [encTy N T] [.ADT N.node [encTy N T] [.IntegerLiteral 0, a'', b'']]) := by
   intro env env' hE fuel hfn hst
   stbag2 C.bag_opnd ha oa iha hE hfn, C.bag_opnd hb ob ihb hE hfn =>
@@ -659,9 +659,9 @@ theorem union {i : Nat} {T : Ty} {a a' a'' b b' b'' : Expr}
 theorem difference {i : Nat} {T : Ty} {a a' a'' b b' b'' : Expr}
     (ha : Encodes N S Te true Γ a a' (.bag i) false) (oa : IsOperand N a' a'')
     (hb : Encodes N S Te true Γ b b' (.bag i) false) (ob : IsOperand N b' b'')
-    (iha : StuckAt O Ps P N R E T0 Ko S A A' n Te Γ a a')
-    (ihb : StuckAt O Ps P N R E T0 Ko S A A' n Te Γ b b') :
-    StuckAt O Ps P N R E T0 Ko S A A' n Te Γ (.BagDifference a b)
+    (iha : StuckAt O Ps P N R E T0 S A A' n Te Γ a a')
+    (ihb : StuckAt O Ps P N R E T0 S A A' n Te Γ b b') :
+    StuckAt O Ps P N R E T0 S A A' n Te Γ (.BagDifference a b)
       (.ADT N.wrap [encTy N T] [.ADT N.node [encTy N T] [.IntegerLiteral 1, a'', b'']]) := by
   intro env env' hE fuel hfn hst
   stbag2 C.bag_opnd ha oa iha hE hfn, C.bag_opnd hb ob ihb hE hfn =>
@@ -674,9 +674,9 @@ theorem difference {i : Nat} {T : Ty} {a a' a'' b b' b'' : Expr}
 theorem intersection {i : Nat} {T : Ty} {a a' a'' b b' b'' : Expr}
     (ha : Encodes N S Te true Γ a a' (.bag i) false) (oa : IsOperand N a' a'')
     (hb : Encodes N S Te true Γ b b' (.bag i) false) (ob : IsOperand N b' b'')
-    (iha : StuckAt O Ps P N R E T0 Ko S A A' n Te Γ a a')
-    (ihb : StuckAt O Ps P N R E T0 Ko S A A' n Te Γ b b') :
-    StuckAt O Ps P N R E T0 Ko S A A' n Te Γ (.BagIntersection a b)
+    (iha : StuckAt O Ps P N R E T0 S A A' n Te Γ a a')
+    (ihb : StuckAt O Ps P N R E T0 S A A' n Te Γ b b') :
+    StuckAt O Ps P N R E T0 S A A' n Te Γ (.BagIntersection a b)
       (.ADT N.wrap [encTy N T] [.ADT N.node [encTy N T] [.IntegerLiteral 2, a'', b'']]) := by
   intro env env' hE fuel hfn hst
   stbag2 C.bag_opnd ha oa iha hE hfn, C.bag_opnd hb ob ihb hE hfn =>
@@ -693,12 +693,12 @@ runs out of fuel. -/
 theorem mult {i : Nat} {T : Ty} {e e' b b' b'' : Expr} {k : Kind} (hk : BagKind S i k)
     (he : Encodes N S Te true Γ e e' k false) (hb : Encodes N S Te true Γ b b' (.bag i) false)
     (ob : IsOperand N b' b'')
-    (ihe : StuckAt O Ps P N R E T0 Ko S A A' n Te Γ e e')
-    (ihb : StuckAt O Ps P N R E T0 Ko S A A' n Te Γ b b')
-    (hend : ∀ env env', EnvAlike O P N R E T0 Ko S Te Γ env env' → ∀ fuel,
+    (ihe : StuckAt O Ps P N R E T0 S A A' n Te Γ e e')
+    (ihb : StuckAt O Ps P N R E T0 S A A' n Te Γ b b')
+    (hend : ∀ env env', EnvAlike O P N R E T0 S Te Γ env env' → ∀ fuel,
       fevalA A noGraph O Ps fuel env e = .Stuck →
       feval_bagA A noGraph O Ps fuel env b ≠ .OutOfFuel) :
-    StuckAt O Ps P N R E T0 Ko S A A' n Te Γ (.MultiplicityInBag e b)
+    StuckAt O Ps P N R E T0 S A A' n Te Γ (.MultiplicityInBag e b)
       (.FunctionInvocation N.get [encTy N T] [b'', e']) := by
   intro env env' hE fuel hfn hst
   have sb := C.bag_opnd hb ob ihb hE hfn
@@ -733,8 +733,8 @@ theorem mult {i : Nat} {T : Ty} {e e' b b' b'' : Expr} {k : Kind} (hk : BagKind 
 omit C in
 /-- Environments that relate, without the variable `x`, which the encoded one binds. -/
 theorem _root_.Inox.AsmConverse.EnvAlike.hide {Te : Nat → Ty → Prop} {Γ : Id → Option Kind}
-    {env env' : Env} (hE : EnvAlike O P N R E T0 Ko S Te Γ env env') (x : Id) (w : Value) :
-    EnvAlike O P N R E T0 Ko S Te (fun y => if y = x then none else Γ y) env
+    {env env' : Env} (hE : EnvAlike O P N R E T0 S Te Γ env env') (x : Id) (w : Value) :
+    EnvAlike O P N R E T0 S Te (fun y => if y = x then none else Γ y) env
       (env_bind env' x w) := by
   refine ⟨by cases env'; exact hE.1, fun y k hy => ?_⟩
   by_cases hyx : y = x
@@ -749,9 +749,9 @@ theorem multLet {i : Nat} {T : Ty} {e e' b b' b'' : Expr} {k : Kind} (hk : BagKi
     (he : Encodes N S Te true Γ e e' k false) (x : Id)
     (hb : Encodes N S Te true (fun y => if y = x then none else Γ y) b b' (.bag i) false)
     (ob : IsOperand N b' b'')
-    (ihe : StuckAt O Ps P N R E T0 Ko S A A' n Te Γ e e')
-    (ihb : StuckAt O Ps P N R E T0 Ko S A A' n Te (fun y => if y = x then none else Γ y) b b') :
-    StuckAt O Ps P N R E T0 Ko S A A' n Te Γ (.MultiplicityInBag e b)
+    (ihe : StuckAt O Ps P N R E T0 S A A' n Te Γ e e')
+    (ihb : StuckAt O Ps P N R E T0 S A A' n Te (fun y => if y = x then none else Γ y) b b') :
+    StuckAt O Ps P N R E T0 S A A' n Te Γ (.MultiplicityInBag e b)
       (.Let x e' (.FunctionInvocation N.get [encTy N T] [b'', .Variable x])) := by
   intro env env' hE fuel hfn hst
   have se := C.sub he ihe hE hfn
@@ -780,9 +780,9 @@ theorem multLet {i : Nat} {T : Ty} {e e' b b' b'' : Expr} {k : Kind} (hk : BagKi
 theorem multTotal {i : Nat} {T : Ty} {e e' b b' b'' : Expr} {k : Kind} (hk : BagKind S i k)
     (he : Encodes N S Te true Γ e e' k false) (hb : Encodes N S Te true Γ b b' (.bag i) false)
     (ob : IsOperand N b' b'')
-    (ihe : StuckAt O Ps P N R E T0 Ko S A A' n Te Γ e e')
-    (ihb : StuckAt O Ps P N R E T0 Ko S A A' n Te Γ b b') (hs : Total S Γ e k) :
-    StuckAt O Ps P N R E T0 Ko S A A' n Te Γ (.MultiplicityInBag e b)
+    (ihe : StuckAt O Ps P N R E T0 S A A' n Te Γ e e')
+    (ihb : StuckAt O Ps P N R E T0 S A A' n Te Γ b b') (hs : Total S Γ e k) :
+    StuckAt O Ps P N R E T0 S A A' n Te Γ (.MultiplicityInBag e b)
       (.FunctionInvocation N.get [encTy N T] [b'', e']) :=
   C.mult hk he hb ob ihe ihb fun env env' hE fuel hst => by
     obtain ⟨ve, hve, _⟩ := total_eval (O := O) (A := A) (fuel := fuel) C.base.ctorS hs (env := env)
@@ -794,12 +794,12 @@ theorem multTotal {i : Nat} {T : Ty} {e e' b b' b'' : Expr} {k : Kind} (hk : Bag
 theorem map_entries {u : Bool} {kk kv : Kind} : ∀ {ks ks' vs vs' : List Expr} {m : Nat},
     Encodes N S Te true Γ (.Tuple ks) (.Tuple ks') (.tuple (List.replicate m kk)) u →
     Encodes N S Te true Γ (.Tuple vs) (.Tuple vs') (.tuple (List.replicate m kv)) u →
-    StuckEach O Ps P N R E T0 Ko S A A' n Te Γ ks ks' →
-    StuckEach O Ps P N R E T0 Ko S A A' n Te Γ vs vs' →
-    ∀ {env env' : Env}, EnvAlike O P N R E T0 Ko S Te Γ env env' → ∀ {fuel : Int}, fuel ≤ n →
+    StuckEach O Ps P N R E T0 S A A' n Te Γ ks ks' →
+    StuckEach O Ps P N R E T0 S A A' n Te Γ vs vs' →
+    ∀ {env env' : Env}, EnvAlike O P N R E T0 S Te Γ env env' → ∀ {fuel : Int}, fuel ≤ n →
     ∀ {acc acc' : List MapEntry},
-      Each (EntryRel (Rel O P N R E T0 Ko S kk) (Rel O P N R E T0 Ko S kv)) acc acc' →
-      SubR (Each (EntryRel (Rel O P N R E T0 Ko S kk) (Rel O P N R E T0 Ko S kv)))
+      Each (EntryRel (Rel O P N R E T0 S kk) (Rel O P N R E T0 S kv)) acc acc' →
+      SubR (Each (EntryRel (Rel O P N R E T0 S kk) (Rel O P N R E T0 S kv)))
         (feval_map_entriesA A noGraph O Ps fuel env acc (List.zipWith ExprPair.ExprPair ks vs))
         (fun f => feval_map_entriesA A' noGraph O P f env' acc' (List.zipWith ExprPair.ExprPair ks' vs'))
   | [], ks', vs, vs', m, hks, hvs, _, _, env, env', hE, fuel, hfn, acc, acc', hacc => by
@@ -839,7 +839,7 @@ theorem map_entries {u : Bool} {kk kv : Kind} : ∀ {ks ks' vs vs' : List Expr} 
     simp only [List.zipWith]
     simp only [map_entries_cons]
     refine sk.bind _ _ fun x x' hRk _ => sv.bind _ _ fun vv vv' hRv _ => ?_
-    have sp : SubR (Each (EntryRel (Rel O P N R E T0 Ko S kk) (Rel O P N R E T0 Ko S kv)))
+    have sp : SubR (Each (EntryRel (Rel O P N R E T0 S kk) (Rel O P N R E T0 S kv)))
         (map_put O Ps fuel acc x vv) (fun f => map_put O P f acc' x' vv') :=
       ⟨fun h => up_ev (map_put_st C.eqUp C.stUp hRk hacc h), fun ys hys =>
         let ⟨ys', hy, e⟩ := map_put_up C.eqUp hRk hRv hacc hys; .inl ⟨ys', hy, up_ev e⟩⟩
@@ -849,10 +849,10 @@ theorem mapLit {u : Bool} {kk kv : Kind} {ks ks' vs vs' : List Expr} {d d' : Exp
     (hks : Encodes N S Te true Γ (.Tuple ks) (.Tuple ks') (.tuple (List.replicate ks.length kk)) u)
     (hvs : Encodes N S Te true Γ (.Tuple vs) (.Tuple vs') (.tuple (List.replicate ks.length kv)) u)
     (hd : Encodes N S Te true Γ d d' kv u)
-    (ihks : StuckEach O Ps P N R E T0 Ko S A A' n Te Γ ks ks')
-    (ihvs : StuckEach O Ps P N R E T0 Ko S A A' n Te Γ vs vs')
-    (ihd : StuckAt O Ps P N R E T0 Ko S A A' n Te Γ d d') :
-    StuckAt O Ps P N R E T0 Ko S A A' n Te Γ (.FiniteMap (List.zipWith ExprPair.ExprPair ks vs) d kt vt)
+    (ihks : StuckEach O Ps P N R E T0 S A A' n Te Γ ks ks')
+    (ihvs : StuckEach O Ps P N R E T0 S A A' n Te Γ vs vs')
+    (ihd : StuckAt O Ps P N R E T0 S A A' n Te Γ d d') :
+    StuckAt O Ps P N R E T0 S A A' n Te Γ (.FiniteMap (List.zipWith ExprPair.ExprPair ks vs) d kt vt)
       (.FiniteMap (List.zipWith ExprPair.ExprPair ks' vs') d' (encTy N kt) (encTy N vt)) := by
   intro env env' hE fuel hfn hst
   have se := C.map_entries hks hvs ihks ihvs hE hfn (acc := []) (acc' := []) .nil
@@ -908,10 +908,10 @@ theorem mapMerge {f g : Id} {kk kv : Kind} {tps : List Ty} {m m' a a' b b' : Exp
     (hm : Encodes N S Te true Γ m m' (.set kk) false)
     (ha : Encodes N S Te true Γ a a' (.map kk kv) false)
     (hb : Encodes N S Te true Γ b b' (.map kk kv) false)
-    (ihm : StuckAt O Ps P N R E T0 Ko S A A' n Te Γ m m')
-    (iha : StuckAt O Ps P N R E T0 Ko S A A' n Te Γ a a')
-    (ihb : StuckAt O Ps P N R E T0 Ko S A A' n Te Γ b b') :
-    StuckAt O Ps P N R E T0 Ko S A A' n Te Γ (.MapMerge m a b)
+    (ihm : StuckAt O Ps P N R E T0 S A A' n Te Γ m m')
+    (iha : StuckAt O Ps P N R E T0 S A A' n Te Γ a a')
+    (ihb : StuckAt O Ps P N R E T0 S A A' n Te Γ b b') :
+    StuckAt O Ps P N R E T0 S A A' n Te Γ (.MapMerge m a b)
       (.FunctionInvocation f tps [m', a', b']) := by
   intro env env' hE fuel hfn hst
   have sm := C.sub hm ihm hE hfn
@@ -1009,10 +1009,10 @@ theorem mapMergeOp {kk kv : Kind} {m m' a a' b b' : Expr}
     (hm : Encodes N S Te true Γ m m' (.set kk) false)
     (ha : Encodes N S Te true Γ a a' (.map kk kv) false)
     (hb : Encodes N S Te true Γ b b' (.map kk kv) false)
-    (ihm : StuckAt O Ps P N R E T0 Ko S A A' n Te Γ m m')
-    (iha : StuckAt O Ps P N R E T0 Ko S A A' n Te Γ a a')
-    (ihb : StuckAt O Ps P N R E T0 Ko S A A' n Te Γ b b') :
-    StuckAt O Ps P N R E T0 Ko S A A' n Te Γ (.MapMerge m a b)
+    (ihm : StuckAt O Ps P N R E T0 S A A' n Te Γ m m')
+    (iha : StuckAt O Ps P N R E T0 S A A' n Te Γ a a')
+    (ihb : StuckAt O Ps P N R E T0 S A A' n Te Γ b b') :
+    StuckAt O Ps P N R E T0 S A A' n Te Γ (.MapMerge m a b)
       (.MapMerge m' a' b') := by
   intro env env' hE fuel hfn hst
   have sm := C.sub hm ihm hE hfn

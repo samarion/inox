@@ -130,7 +130,7 @@ theorem insert_agree (he : EqBack O P Ps fuel R) (hc : SameClosure R) {v' v : Va
     Agree (Each R) (set_insert O P fuel xs' v') (set_insert O Ps fuel xs v) := by
   simp only [set_insert]
   rw [hc v' v hv]
-  by_cases hn : has_closure v = true
+  by_cases hn : contains_function v = true
   · simp only [hn, dite_true]
     exact ⟨_, rfl, .cons hv h⟩
   · rw [Bool.not_eq_true] at hn
@@ -508,7 +508,7 @@ namespace Inox.Encoded
 open Inox.Semantics Inox.SetOps Inox.Bags Inox.Typing
 
 variable {O : Oracle} {Ps P : Program} {N : Names} {R : Nat → Value → Value → Prop}
-  {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {Ko : Value → Prop} {S : Sig} {eq b1 b2 : Id}
+  {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {S : Sig} {eq b1 b2 : Id}
 
 /-- A comparison of the encoded program that doesn't run out of fuel is one that gives what it
 gives with any larger fuel. -/
@@ -520,9 +520,9 @@ theorem value_eq_settled {Q : Program} (hO : O.Sound) {fuel m : Int} (hm : fuel 
 
 /-- Where the encoded program compares values that relate to those of the input without running
 out of fuel, the input compares them the same way, at the same fuel: equal, distinct, or stuck. -/
-theorem rel_value_eq_agree_size (hB : EqBase O Ps P N R E Ko S eq b1 b2)
+theorem rel_value_eq_agree_size (hB : EqBase O Ps P N R E S eq b1 b2)
     {fuel : Int} : ∀ (n : Nat) {k : Kind},
-      EqBack O P Ps fuel fun v' v => Rel O P N R E T0 Ko S k v v' ∧ sizeOf v < n := by
+      EqBack O P Ps fuel fun v' v => Rel O P N R E T0 S k v v' ∧ sizeOf v < n := by
   intro n
   induction n with
   | zero => exact fun _ _ _ _ h => absurd h.2 (Nat.not_lt_zero _)
@@ -542,10 +542,10 @@ theorem rel_value_eq_agree_size (hB : EqBase O Ps P N R E Ko S eq b1 b2)
     obtain ⟨u, u', ys, ys', rfl, rfl, hy, _⟩ := rel_set_inv hb
     simp only [Value.SetV.sizeOf_spec] at ha hbn
     have small : ∀ {zs zs' : List Value}, sizeOf zs < n →
-        Each (Rel O P N R E T0 Ko S k) zs zs' →
-        Each (fun v' v => Rel O P N R E T0 Ko S k v v' ∧ sizeOf v < n) zs' zs := fun hz h =>
+        Each (Rel O P N R E T0 S k) zs zs' →
+        Each (fun v' v => Rel O P N R E T0 S k v v' ∧ sizeOf v < n) zs' zs := fun hz h =>
       let ⟨h1, h2⟩ := each_iff.1 h
-      Each.symm (R := fun v v' => Rel O P N R E T0 Ko S k v v' ∧ sizeOf v < n)
+      Each.symm (R := fun v v' => Rel O P N R E T0 S k v v' ∧ sizeOf v < n)
         (each_iff.2 ⟨h1, fun x x' hm => ⟨h2 x x' hm, by
           have := List.sizeOf_lt_of_mem (List.of_mem_zip hm).1; omega⟩⟩)
     exact set_eq_back hB.sound ih
@@ -553,17 +553,17 @@ theorem rel_value_eq_agree_size (hB : EqBase O Ps P N R E Ko S eq b1 b2)
   | @map kk kv kt kt' vt vt' xs xs' d d' hl hks hws hd _ _ =>
     obtain ⟨u, u', w, w', ys, ys', e, e', rfl, rfl, hy, he', _⟩ := rel_map_inv hb
     simp only [Value.MapV.sizeOf_spec] at ha hbn
-    have hx : Each (EntryRel (Rel O P N R E T0 Ko S kk) (Rel O P N R E T0 Ko S kv)) xs xs' :=
+    have hx : Each (EntryRel (Rel O P N R E T0 S kk) (Rel O P N R E T0 S kv)) xs xs' :=
       each_iff.2 ⟨hl, fun
         | .MapEntry _ _, .MapEntry _ _, hm => ⟨hks _ _ _ _ hm, hws _ _ _ _ hm⟩⟩
     have small : ∀ {zs zs' : List MapEntry}, sizeOf zs < n →
-        Each (EntryRel (Rel O P N R E T0 Ko S kk) (Rel O P N R E T0 Ko S kv)) zs zs' →
-        Each (EntryRel (fun v' v => Rel O P N R E T0 Ko S kk v v' ∧ sizeOf v < n)
-          (fun v' v => Rel O P N R E T0 Ko S kv v v' ∧ sizeOf v < n)) zs' zs := fun hz h =>
+        Each (EntryRel (Rel O P N R E T0 S kk) (Rel O P N R E T0 S kv)) zs zs' →
+        Each (EntryRel (fun v' v => Rel O P N R E T0 S kk v v' ∧ sizeOf v < n)
+          (fun v' v => Rel O P N R E T0 S kv v v' ∧ sizeOf v < n)) zs' zs := fun hz h =>
       let ⟨h1, h2⟩ := each_iff.1 h
       Each.imp (fun _ _ h => h.symm) (Each.symm (R := EntryRel
-        (fun v v' => Rel O P N R E T0 Ko S kk v v' ∧ sizeOf v < n)
-        (fun v v' => Rel O P N R E T0 Ko S kv v v' ∧ sizeOf v < n)) (each_iff.2 ⟨h1, fun
+        (fun v v' => Rel O P N R E T0 S kk v v' ∧ sizeOf v < n)
+        (fun v v' => Rel O P N R E T0 S kv v v' ∧ sizeOf v < n)) (each_iff.2 ⟨h1, fun
           | .MapEntry k w, .MapEntry k' w', hm => by
             have := List.sizeOf_lt_of_mem (List.of_mem_zip hm).1
             simp only [MapEntry.MapEntry.sizeOf_spec] at this
@@ -576,9 +576,9 @@ theorem rel_value_eq_agree_size (hB : EqBase O Ps P N R E Ko S eq b1 b2)
       obtain ⟨m, hm⟩ := (hB.key i).eq _ _ _ _ hv hw
       rw [value_eq_settled hB.sound (Int.le_max_left fuel m) hn,
         hm _ (Int.le_max_right fuel m), (hB.keyS i).eq _ _ _ ⟨_, hv⟩ ⟨_, hw⟩]
-  | other a v hv =>
-    cases hb with
-    | other _ _ hw => exact hB.other _ _ hv hw _ _
+  | other a n =>
+    cases hb
+    simp only [hB.sound.value_eq Ps, hB.sound.value_eq P]
   | int n =>
     cases hb
     simp only [hB.sound.value_eq Ps, hB.sound.value_eq P]
@@ -677,8 +677,8 @@ theorem rel_value_eq_agree_size (hB : EqBase O Ps P N R E Ko S eq b1 b2)
       · simp only [hcd, dite_false]
 
 /-- `rel_value_eq_agree_size`, for values of any size. -/
-theorem rel_value_eq_agree (hB : EqBase O Ps P N R E Ko S eq b1 b2) {k : Kind} {fuel : Int} :
-    EqBack O P Ps fuel fun v' v => Rel O P N R E T0 Ko S k v v' :=
+theorem rel_value_eq_agree (hB : EqBase O Ps P N R E S eq b1 b2) {k : Kind} {fuel : Int} :
+    EqBack O P Ps fuel fun v' v => Rel O P N R E T0 S k v v' :=
   fun a' a b' b ha hb hn => rel_value_eq_agree_size hB (max (sizeOf a) (sizeOf b) + 1)
     a' a b' b ⟨ha, by omega⟩ ⟨hb, by omega⟩ hn
 

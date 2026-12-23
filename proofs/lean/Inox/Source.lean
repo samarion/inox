@@ -46,35 +46,38 @@ variable [FunTyping] [FunCodes]
 /-- The identifier whose characters have the codes `s`. -/
 def idOf (s : native_String) : Id := String.ofList (s.map Char.ofNat)
 
-mutual
+/-- The sorts of the fields of the first constructor of a datatype. -/
+def firstFields : SmtDatatype → List SmtType
+  | .sum c _ => fields c
+  | .null => []
+where
+  fields : SmtDatatypeCons → List SmtType
+    | .unit => []
+    | .cons T c => T :: fields c
+
+/-- `tyOf`, `n` deep. -/
+def tyOfN (tl : List native_String) : Nat → SmtType → Ty
+  | 0, _ => .UnitType
+  | n + 1, T => match T with
+    | .Int => .IntegerType
+    | .Bool => .BooleanType
+    | .Datatype s dd =>
+      if tl.contains s then
+        .TupleType ((firstFields (__smtx_dt_resolve (__smtx_dd_lookup s dd) dd)).map (tyOfN tl n))
+      else .ADTType (idOf s) []
+    | .TypeRef s => .ADTType (idOf s) []
+    | .BitVec n => .BVType false n
+    | .Real => .RealType
+    | .Set T => .SetType (tyOfN tl n T)
+    | .Map A B => .MapType (tyOfN tl n A) (tyOfN tl n B)
+    | .Seq .Char => .StringType
+    | _ => .UnitType
+
 /-- The type of a sort of the fragment. A datatype of `tl`, the datatypes that the certificate
 has for the tuples, is the type of the tuples of the types of the fields of its first
-constructor. -/
-def tyOf (tl : List native_String) : SmtType → Ty
-  | .Int => .IntegerType
-  | .Bool => .BooleanType
-  | .Datatype s dd => if tl.contains s then .TupleType (tupTysDecl tl s dd) else .ADTType (idOf s) []
-  | .TypeRef s => .ADTType (idOf s) []
-  | .BitVec n => .BVType false n
-  | .Real => .RealType
-  | .Set T => .SetType (tyOf tl T)
-  | .Map A B => .MapType (tyOf tl A) (tyOf tl B)
-  | .Seq .Char => .StringType
-  | _ => .UnitType
-
-/-- The types of the fields of the first constructor of the datatype `s` of a declaration. -/
-def tupTysDecl (tl : List native_String) (s : native_String) : SmtDatatypeDecl → List Ty
-  | .nil => []
-  | .cons s' d dd => if s' = s then tupTysDt tl d else tupTysDecl tl s dd
-
-def tupTysDt (tl : List native_String) : SmtDatatype → List Ty
-  | .null => []
-  | .sum c _ => tupTysCons tl c
-
-def tupTysCons (tl : List native_String) : SmtDatatypeCons → List Ty
-  | .unit => []
-  | .cons T c => tyOf tl T :: tupTysCons tl c
-end
+constructor, where those that its declaration refers to by their names, such as other tuples, are
+the datatypes that it declares. -/
+def tyOf (tl : List native_String) (T : SmtType) : Ty := tyOfN tl 1000 T
 
 /-- The name that the constructor of index `i` of the datatype `s` is read with. Logos has no
 names for the constructors and for the fields. -/
@@ -137,22 +140,30 @@ def BackHints.reSet (al : BackHints) (a : SmtTerm) (e : Expr) : Expr :=
   | some T => reBase T e
   | none => e
 
-/-- The assumptions of the conjuncts `ps`, in turn, around `b`: a `PropAssume` for a quantifier,
-which is a proposition, and an `Assume` for the others. -/
-def assumeEach : List Expr → Expr → Expr
-  | [], b => b
-  | .Forall qs q :: ps, b => .PropAssume (.Forall qs q) (assumeEach ps b)
-  | p :: ps, b => .Assume p (assumeEach ps b)
+/-- The quantifier that the condition `p` of an assumption says holds: `p` itself, or that of
+`p` where it is `true` under the assumption of one, as the source expressions name the truth of a
+quantifier. -/
+def forallOf : Expr → Option Expr
+  | .Forall qs q | .PropAssume (.Forall qs q) (.BooleanLiteral true) => some (.Forall qs q)
+  | _ => none
 
-/-- Whether `p` is a quantifier. -/
-def isForall : Expr → Bool
-  | .Forall _ _ => true
-  | _ => false
+/-- The assumption of `p` around `b`: a `PropAssume` of a quantifier (`forallOf`), which is a
+proposition, and an `Assume` of another condition. -/
+def assumeOf (p b : Expr) : Expr :=
+  match forallOf p with
+  | some q => .PropAssume q b
+  | none => .Assume p b
+
+/-- The assumptions of the conjuncts `ps`, in turn, around `b` (`assumeOf`). -/
+def assumeEach (ps : List Expr) (b : Expr) : Expr := ps.foldr assumeOf b
+
+/-- Whether `p` says that a quantifier holds (`forallOf`). -/
+def isForall (p : Expr) : Bool := (forallOf p).isSome
 
 mutual
 /-- The expression that the term `t` is read as. A term outside the fragment is read as `Error`,
 which no check accepts. An assumption is read from its mark (`markAssumes` of
-`Inox/Terms.lean`), as a `PropAssume` where it is a quantifier, which is a proposition, and as
+`Inox/Terms.lean`), as a `PropAssume` where it says that a quantifier holds (`forallOf`), and as
 the assumptions of its conjuncts in turn where it is a conjunction of which one is (`assumeEach`),
 and `mod` as `Modulo`, which is `Remainder` on integers. A constant of `gl` is read as a call of the
 function of no parameters of its name, and a call of a function of `al` as the application of its
@@ -163,25 +174,26 @@ def backG (tl : List native_String) (al : BackHints) (gl : List native_String) :
   | .Boolean b => .BooleanLiteral b
   | .ite (.xor c (.Boolean false)) a _ =>
     match backG tl al gl c with
-    | .Forall ps q => .PropAssume (.Forall ps q) (backG tl al gl a)
     | .And es =>
       if es.any isForall then assumeEach es (backG tl al gl a)
       else .Assume (.And es) (backG tl al gl a)
     | .PropAnd es =>
       if es.any isForall then assumeEach es (backG tl al gl a)
       else .Assume (.PropAnd es) (backG tl al gl a)
-    | p => .Assume p (backG tl al gl a)
+    | p => assumeOf p (backG tl al gl a)
+  -- a variable of a `let` (`markVar` of `Inox/Terms.lean`), whose value is marked with its name
+  | .ite (.xor (.eq (.String x) (.String _)) (.Boolean true)) _ _ => .Variable (idOf x)
+  -- the body of a `let` (`markBody`), marked with its variables, whose values are those of
+  -- their marks
+  | .ite (.xor c (.Boolean true)) b _ => backLets tl al gl c (backG tl al gl b)
   | .ite c a b =>
     let a' := backG tl al gl a
     let b' := backG tl al gl b
     if al.propE a' || al.propE b' then .PropIf (backG tl al gl c) a' b'
     else .IfExpr (backG tl al gl c) a' b'
-  | .not (.exists s T (.exists s' T' (.exists s'' T'' (.not b)))) =>
-    .Forall [.Param (idOf s) (tyOf tl T), .Param (idOf s') (tyOf tl T'), .Param (idOf s'') (tyOf tl T'')]
-      (backG tl al gl b)
-  | .not (.exists s T (.exists s' T' (.not b))) =>
-    .Forall [.Param (idOf s) (tyOf tl T), .Param (idOf s') (tyOf tl T')] (backG tl al gl b)
-  | .not (.exists s T (.not b)) => .Forall [.Param (idOf s) (tyOf tl T)] (backG tl al gl b)
+  | .not (.exists s T r) =>
+    let (ps, b) := backExG tl al gl r
+    .Forall (.Param (idOf s) (tyOf tl T) :: ps) b
   | .not a =>
     let a' := backG tl al gl a
     if al.propE a' then .PropNot a' else .Not a'
@@ -290,6 +302,32 @@ def backG (tl : List native_String) (al : BackHints) (gl : List native_String) :
       else .FunctionInvocation (backHead f) [] (backArgsG tl al gl f ++ [backG tl al gl a])
   | _ => .Error
 
+/-- The other parameters of the universal quantifier of which `r` is what one of them, negated, is
+said to exist for, and its body: those of a quantifier that is the body of another, or the conclusion
+of an implication that is, are parameters of the one quantifier over both. The quantifiers that the
+query assumes are what the input is checked to give (`Inox.Joined.holdsCheck`), so any reading of
+them is fine that the instances of the certificate are instances of. -/
+def backExG (tl : List native_String) (al : BackHints) (gl : List native_String) :
+    SmtTerm → List Param × Expr
+  | .exists s T r =>
+    let (ps, b) := backExG tl al gl r
+    (.Param (idOf s) (tyOf tl T) :: ps, b)
+  | .not b => match backG tl al gl b with
+    | .Forall ps q => (ps, q)
+    | .PropImplies p (.Forall ps q) => (ps, .Implies p q)
+    | e => ([], e)
+  | _ => ([], .Error)
+
+/-- The `let`s of the variables marked in `c`, each `(= v v)` of the mark `v` of a variable and
+its value, alone or in a conjunction, around the body `b`. -/
+def backLets (tl : List native_String) (al : BackHints) (gl : List native_String) :
+    SmtTerm → Expr → Expr
+  | .and (.eq (.ite (.xor (.eq (.String x) (.String _)) (.Boolean true)) a _) _) r, b =>
+    .Let (idOf x) (backG tl al gl a) (backLets tl al gl r b)
+  | .eq (.ite (.xor (.eq (.String x) (.String _)) (.Boolean true)) a _) _, b =>
+    .Let (idOf x) (backG tl al gl a) b
+  | _, b => b
+
 /-- The conjuncts of the rest `r` of a conjunction, which ends with `true`. -/
 def backAndG (tl : List native_String) (al : BackHints) (gl : List native_String) : SmtTerm → List Expr
   | .and a r => backG tl al gl a :: backAndG tl al gl r
@@ -360,29 +398,6 @@ def heads : SmtTerm → List (native_String × SmtType)
   | .store a b c => heads a ++ heads b ++ heads c
   | .Apply (.UConst s T) a => (s, T) :: heads a
   | .Apply f a => heads f ++ heads a
-  | _ => []
-
-/-- The constants that `t` applies to a constant of `vs` alone, with the type that `vs` gives
-that constant. -/
-def fnArgHeads (vs : List (native_String × Ty)) : SmtTerm → List (native_String × Ty)
-  | .ite c a b => fnArgHeads vs c ++ fnArgHeads vs a ++ fnArgHeads vs b
-  | .not a | .uneg a | .bvneg a | .bvnot a | .extract _ _ a | .zero_extend _ a
-  | .sign_extend _ a | .set_singleton a | .exists _ _ a | .ubv_to_int a | .sbv_to_int a
-  | .int_to_bv _ a | .str_len a => fnArgHeads vs a
-  | .xor a b | .str_concat a b => fnArgHeads vs a ++ fnArgHeads vs b
-  | .str_substr a b c => fnArgHeads vs a ++ fnArgHeads vs b ++ fnArgHeads vs c
-  | .imp a b | .eq a b | .plus a b | .neg a b | .mult a b | .div a b | .mod a b | .lt a b
-  | .gt a b | .leq a b | .geq a b | .and a b | .or a b | .bvadd a b | .bvsub a b | .bvmul a b
-  | .bvudiv a b | .bvurem a b | .bvult a b | .bvugt a b | .bvule a b | .bvuge a b
-  | .qdiv a b | .bvsdiv a b | .bvsrem a b | .bvsmod a b | .bvslt a b | .bvsgt a b | .bvsle a b
-  | .bvsge a b | .bvand a b | .bvor a b | .bvxor a b | .bvshl a b | .bvashr a b
-  | .bvlshr a b | .set_union a b | .set_inter a b | .set_minus a b | .set_member a b
-  | .set_subset a b | .select a b => fnArgHeads vs a ++ fnArgHeads vs b
-  | .store a b c => fnArgHeads vs a ++ fnArgHeads vs b ++ fnArgHeads vs c
-  | .Apply (.UConst s _) (.UConst v _) => match vs.lookup v with
-    | some T => [(s, T)]
-    | none => []
-  | .Apply f a => fnArgHeads vs f ++ fnArgHeads vs a
   | _ => []
 
 /-! ## Typing -/
@@ -908,6 +923,13 @@ def infer (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → Optio
     if infer D S Γ p = some .bool then infer D S Γ b else none
   | .PropAssume p b =>
     if inferForall D S Γ p then infer D S Γ b else none
+  | .Let x a b =>
+    match infer D S Γ a with
+    | some k =>
+      if S.all (fun s => x != s.name) && decide (Unreserved (nm x)) then
+        infer D S ((x, k.ty) :: Γ) b
+      else none
+    | none => none
   | .ADT c [] args =>
     match findCtor D c with
     | some (d, _, fs) =>
@@ -985,18 +1007,19 @@ def inferArgs (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : List Expr 
   | _, _ => false
 
 /-- `p` is an assumption of `HasTy.assumeAll` or `HasTy.assumeAlls`: the universal quantifier of
-parameters of `bindsTy` of distinct names, named after no function, over a Boolean. -/
+parameters of `bindsTy` of distinct names, named after no function, over a Boolean that can't get
+stuck (`safeB`). -/
 def inferForall (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → Bool
   | .Forall ps q =>
     match ps with
     | [.Param x T] =>
       bindsTy D T && S.all (fun s => x != s.name) && decide (Unreserved (nm x)) &&
-        decide (infer D S ((x, T) :: Γ) q = some .bool)
+        decide (infer D S ((x, T) :: Γ) q = some .bool) && safeB D S ((x, T) :: Γ) q
     | _ =>
       !(paramPairs ps).isEmpty && decide ((paramPairs ps).map Prod.fst).Nodup &&
         (paramPairs ps).all (fun p => bindsTy D p.2 && S.all (fun s => p.1 != s.name) &&
           decide (Unreserved (nm p.1))) &&
-        decide (infer D S (paramPairs ps ++ Γ) q = some .bool)
+        decide (infer D S (paramPairs ps ++ Γ) q = some .bool) && safeB D S (paramPairs ps ++ Γ) q
   | _ => false
 end
 
@@ -1007,10 +1030,11 @@ theorem map_paramPairs : ∀ ps : List Param,
 
 theorem inferForall_spec {D : List Data} (hF : FoData D) {S : List Sig} {Γ : List (Id × Ty)} :
     ∀ {p : Expr}, inferForall D S Γ p = true → (∃ x T q, p = .Forall [.Param x T] q ∧
-      QBinder D S x T ∧ infer D S ((x, T) :: Γ) q = some .bool) ∨
+      QBinder D S x T ∧ infer D S ((x, T) :: Γ) q = some .bool ∧
+        safeB D S ((x, T) :: Γ) q = true) ∨
       ∃ ps q, p = .Forall (ps.map fun p => .Param p.1 p.2) q ∧ 1 < ps.length ∧
         (∀ p ∈ ps, QBinder D S p.1 p.2) ∧ (ps.map Prod.fst).Nodup ∧
-        infer D S (ps ++ Γ) q = some .bool := by
+        infer D S (ps ++ Γ) q = some .bool ∧ safeB D S (ps ++ Γ) q = true := by
   intro p h
   cases p with
   | Forall ps q =>
@@ -1018,12 +1042,12 @@ theorem inferForall_spec {D : List Data} (hF : FoData D) {S : List Sig} {Γ : Li
     split at h
     · rename_i x T
       simp only [Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true, bne_iff_ne, ne_eq] at h
-      obtain ⟨⟨⟨hb, hs⟩, hu⟩, hq⟩ := h
-      exact .inl ⟨x, T, q, rfl, bindsTy_spec hF hb hs hu, hq⟩
+      obtain ⟨⟨⟨⟨hb, hs⟩, hu⟩, hq⟩, hsq⟩ := h
+      exact .inl ⟨x, T, q, rfl, bindsTy_spec hF hb hs hu, hq, hsq⟩
     · next hps =>
       simp only [Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true, bne_iff_ne,
         Bool.not_eq_true', List.isEmpty_eq_false_iff] at h
-      obtain ⟨⟨⟨hne, hn⟩, hall⟩, hq⟩ := h
+      obtain ⟨⟨⟨⟨hne, hn⟩, hall⟩, hq⟩, hsq⟩ := h
       have hl : ∀ qs : List Param, (paramPairs qs).length = qs.length := by
         intro qs; induction qs with
         | nil => rfl
@@ -1036,7 +1060,7 @@ theorem inferForall_spec {D : List Data} (hF : FoData D) {S : List Sig} {Γ : Li
         | _ :: _ :: _, _, _ => simp
       refine .inr ⟨paramPairs ps, q, by rw [map_paramPairs], hlen,
         fun p hp => bindsTy_spec hF (hall p hp).1.1 (fun s hs => (hall p hp).1.2 s hs)
-          (hall p hp).2, hn, hq⟩
+          (hall p hp).2, hn, hq, hsq⟩
   | _ => simp [inferForall] at h
 
 /-- The soundness of `infer`, `inferAll`, `inferList` and `inferArgs` below the size `n`. -/
@@ -1911,13 +1935,28 @@ private theorem infer_sound_propAssume (hF : FoData D) (S : List Sig) (Γ : List
   simp only [infer] at h
   split at h
   · rename_i hf
-    rcases inferForall_spec hF hf with ⟨x, T, q, rfl, hB, hq⟩ | ⟨ps, q, rfl, hne, hB, hn, hq⟩
+    rcases inferForall_spec hF hf with ⟨x, T, q, rfl, hB, hq, hsq⟩ | ⟨ps, q, rfl, hne, hB, hn, hq, hsq⟩
     · have : sizeOf q < sizeOf (Expr.PropAssume (.Forall [.Param x T] q) b) := by
         simp only [Expr.PropAssume.sizeOf_spec, Expr.Forall.sizeOf_spec]; omega
-      exact .assumeAll hB (ih.sInfer ((x, T) :: Γ) q (by simp; omega) .bool hq)
+      exact .assumeAll hB (ih.sInfer ((x, T) :: Γ) q (by simp; omega) .bool hq) hsq
           (ih.sInfer Γ b (by simp) k h)
-    · exact .assumeAlls hne hB hn (ih.sInfer (ps ++ Γ) q (by simp; omega) .bool hq)
+    · exact .assumeAlls hne hB hn (ih.sInfer (ps ++ Γ) q (by simp; omega) .bool hq) hsq
           (ih.sInfer Γ b (by simp) k h)
+  · cases h
+
+/-- `infer_sound` for `Expr.Let`. -/
+private theorem infer_sound_letIn (S : List Sig) (Γ : List (Id × Ty)) (k : K)
+    (ih : SoundBelow D S (sizeOf (Expr.Let x a b)))
+    (h : infer D S Γ (Expr.Let x a b) = some k) : HasTy D S Γ (Expr.Let x a b) k.ty := by
+  simp only [infer] at h
+  split at h
+  · rename_i ka hka
+    split at h
+    · rename_i hc
+      simp only [Bool.and_eq_true, List.all_eq_true, bne_iff_ne, ne_eq, decide_eq_true_eq] at hc
+      exact .letIn hc.1 hc.2 (ih.sInfer Γ a (by simp; omega) ka hka)
+        (ih.sInfer ((x, ka.ty) :: Γ) b (by simp) k h)
+    · cases h
   · cases h
 
 /-- `infer_sound` for `Expr.ADT`. -/
@@ -2084,7 +2123,8 @@ private theorem infer_sound_step (_hD : DataOk D) (hF : FoData D) (S : List Sig)
   | .IsConstructor _ _, hlt, k, h => infer_sound_isConstructor S Γ k
       (ih.mono (Nat.le_of_lt_succ hlt)) h
   | .ADTSelector _ _, hlt, k, h => infer_sound_adtSelector S Γ k (ih.mono (Nat.le_of_lt_succ hlt)) h
-  | .Let _ _ _, _, k, h | .Lambda _ _, _, k, h | .Forall _ _, _, k, h
+  | .Let _ _ _, hlt, k, h => infer_sound_letIn S Γ k (ih.mono (Nat.le_of_lt_succ hlt)) h
+  | .Lambda _ _, _, k, h | .Forall _ _, _, k, h
   | .UninterpretedCall _ _ _, _, k, h | .Error, _, k, h | .CharLiteral _, _, k, h
   | .FPLiteral _ _ _, _, k, h | .UnitLiteral, _, k, h
   | .RoundNearestTiesToEven, _, k, h | .RoundNearestTiesToAway, _, k, h
@@ -2213,6 +2253,10 @@ end
 testers and selectors. -/
 def typesOf : SmtTerm → List SmtType
   | .UConst _ T => [T]
+  -- the variables of quantifiers, whose sorts may be mentioned nowhere else, such as those of a
+  -- quantifier that the query assumes over a type of which the script mentions no value
+  | .Var _ T => [T]
+  | .forall _ T b | .exists _ T b => T :: typesOf b
   | .DtCons s dd _ | .DtSel s dd _ _ | .DtTester s dd _ => [.Datatype s dd]
   | .ite c a b => typesOf c ++ typesOf a ++ typesOf b
   | .set_empty T => [T]
@@ -2235,6 +2279,8 @@ def fnTy (tl : List native_String) : FnTy → Ty
   | .base T => tyOf tl T
   | .fn as b => .FunctionType (fnTys tl as) (fnTy tl b)
   | .set a => .SetType (fnTy tl a)
+  | .tup as => .TupleType (fnTys tl as)
+  | .map a b => .MapType (fnTy tl a) (fnTy tl b)
 /-- The types of `fnTy`. -/
 def fnTys (tl : List native_String) : List FnTy → List Ty
   | [] => []
@@ -2520,13 +2566,23 @@ def sigOf (e : Equation) : Sig :=
     { name := backHead lhs
       params := e.params.map fun p => (idOf p.1, ((fnVars e.tuples e.fns).lookup p.1).getD (tyOf e.tuples p.2)),
       ret := tyOf e.tuples (resultTy e.params.length (headTy lhs))
-      prop := ({} : BackHints).propE (bodyOf e) }
+      prop := ({} : BackHints).propE (bodyOf e)
+      safe := e.safe }
   | _ => { name := "", params := [], ret := .UnitType }
 
-/-- The function that the equation `e` defines. -/
+/-- The checks of the refinements of the result of the function of `e`, as expressions of its
+parameters and of the variable of the result (`wrapRefs`). -/
+def refsOf (e : Equation) : List (Id × Expr) :=
+  e.refs.map fun (y, t) => (idOf y,
+    backG e.tuples
+      { apps := e.fns.apps.map fun p => idOf p.1
+        vars := (fnVars e.tuples e.fns).map fun p => (idOf p.1, p.2) }
+      ((globalsOf e).map Prod.fst) (__eo_to_smt t))
+
+/-- The function that the equation `e` defines: its body, with the checks of its result. -/
 def funOf (e : Equation) : FunDef :=
   .FunDef (sigOf e).name [] ((sigOf e).params.map Prod.fst) ((sigOf e).params.map Prod.snd)
-    (sigOf e).ret (bodyOf e)
+    (sigOf e).ret (wrapRefs (refsOf e) (bodyOf e))
 
 /-- The signatures of the functions that the equations define. -/
 def sigsOf (eqs : List Equation) : List Sig := eqs.map sigOf
@@ -2547,12 +2603,11 @@ def freeSig (tl : List native_String) (h : native_String × SmtType) : Sig where
 /-- The signature of the constant `h` that no equation defines: that of a function that applies
 the function values of a type, where `apps` gives it one, whose first parameter is the function
 value, that of one that says where their applications fail (`fails`) or that orders them
-(`ords`), that of a function of one parameter applied to function values of a type (`fargs`),
-such as the typing of a function value, whose parameter is of that type, and that of `freeSig`
-otherwise. -/
+(`ords`), that of a function whose arguments hold function values (`fargs`), such as the typing of a function
+value, whose parameters are of the types of these arguments, and that of `freeSig` otherwise. -/
 def freeSigH (tl : List native_String) (apps : List (native_String × Ty))
     (h : native_String × SmtType) (fails : List (native_String × Ty) := [])
-    (ords : List (native_String × Ty) := []) (fargs : List (native_String × Ty) := []) : Sig :=
+    (ords : List (native_String × Ty) := []) (fargs : List (native_String × List Ty) := []) : Sig :=
   match apps.lookup h.1 with
   | some (.FunctionType As B) =>
     { name := idOf h.1
@@ -2576,12 +2631,14 @@ def freeSigH (tl : List native_String) (apps : List (native_String × Ty))
           ret := .IntegerType
           ord := true }
       | _ =>
-        match fargs.lookup h.1, argSorts h.2 with
-        | some (.FunctionType As B), [_] =>
-          { name := idOf h.1
-            params := [("@p0", .FunctionType As B)]
-            ret := (freeSig tl h).ret }
-        | _, _ => freeSig tl h
+        match fargs.lookup h.1 with
+        | some As =>
+          if As.length == (argSorts h.2).length then
+            { name := idOf h.1
+              params := ((List.range As.length).zip As).map fun p => ("@p" ++ toString p.1, p.2)
+              ret := (freeSig tl h).ret }
+          else freeSig tl h
+        | none => freeSig tl h
 
 /-- The definition `(= c rhs)` of `c` among the steps. -/
 def defOf (r : TermSteps) (c : SmtTerm) : Option SmtTerm :=
@@ -2629,27 +2686,114 @@ def typingHeads (r : TermSteps) : List (native_String × SmtType) :=
     | .eq _ (.Apply (.UConst s T) _) => some (s, T)
     | _ => none
 
-/-- The functions that the query and the equations of `r` apply to a variable of function
-values alone (`fnArgHeads`), such as the typings of these, with the type of that variable. -/
-def fnArgs (r : TermSteps) : List (native_String × Ty) :=
-  ((r.query.map __eo_to_smt ++ r.equations.map fun e => __eo_to_smt e.term).flatMap
-    (fnArgHeads (fnVars r.tuples r.fns))).filter fun p => match p.2 with
-      | .FunctionType _ _ => true
-      | _ => false
+/-- The function that a call applies, or a constant, with its sort. -/
+def callHead : SmtTerm → Option (native_String × SmtType)
+  | .Apply f _ => callHead f
+  | .UConst s T => some (s, T)
+  | _ => none
+
+/-- The functions that lift the lambdas of the query: those of the calls that define the constants
+of the lambdas (`TermSteps.lambdas`). That of a lambda which only the body of another lambda creates
+is in no other equation of `r`. -/
+def liftHeads (r : TermSteps) : List (native_String × SmtType) :=
+  r.lambdas.filterMap fun e => do
+    let c ← e.args.head?
+    r.fresh.findSome? fun
+      | .define k rhs => if k == c then callHead (__eo_to_smt rhs) else none
+      | _ => none
+
+/-- The arguments of the call `t`, in order. -/
+def callArgs : SmtTerm → List SmtTerm
+  | .Apply f a => callArgs f ++ [a]
+  | _ => []
+
+/-- The function that the call `t` applies, with the types of its arguments, if it has all of them and
+some are constants of `vs`: these have the types of `vs`, and the others those of their sorts. -/
+def argTypes (tl : List native_String) (vs : List (native_String × Ty)) (t : SmtTerm) :
+    Option (native_String × List Ty) :=
+  match callHead t with
+  | some (s, T) =>
+    let ts := ((callArgs t).zip (argSorts T)).map fun (a, A) => match a with
+      | .UConst v _ => (vs.lookup v, tyOf tl A)
+      | _ => (none, tyOf tl A)
+    if (callArgs t).length == (argSorts T).length && ts.any (·.1.isSome) then
+      some (s, ts.map fun (U, A) => U.getD A) else none
+  | none => none
+
+/-- The functions that `t` applies to all their arguments, some of which are constants of `vs`, with
+the types of these arguments (`argTypes`). -/
+def fnArgHeads (tl : List native_String) (vs : List (native_String × Ty)) :
+    SmtTerm → List (native_String × List Ty)
+  | .ite c a b => fnArgHeads tl vs c ++ fnArgHeads tl vs a ++ fnArgHeads tl vs b
+  | .not a | .uneg a | .bvneg a | .bvnot a | .extract _ _ a | .zero_extend _ a
+  | .sign_extend _ a | .set_singleton a | .exists _ _ a | .ubv_to_int a | .sbv_to_int a
+  | .int_to_bv _ a | .str_len a => fnArgHeads tl vs a
+  | .xor a b | .str_concat a b => fnArgHeads tl vs a ++ fnArgHeads tl vs b
+  | .str_substr a b c => fnArgHeads tl vs a ++ fnArgHeads tl vs b ++ fnArgHeads tl vs c
+  | .imp a b | .eq a b | .plus a b | .neg a b | .mult a b | .div a b | .mod a b | .lt a b
+  | .gt a b | .leq a b | .geq a b | .and a b | .or a b | .bvadd a b | .bvsub a b | .bvmul a b
+  | .bvudiv a b | .bvurem a b | .bvult a b | .bvugt a b | .bvule a b | .bvuge a b
+  | .qdiv a b | .bvsdiv a b | .bvsrem a b | .bvsmod a b | .bvslt a b | .bvsgt a b | .bvsle a b
+  | .bvsge a b | .bvand a b | .bvor a b | .bvxor a b | .bvshl a b | .bvashr a b
+  | .bvlshr a b | .set_union a b | .set_inter a b | .set_minus a b | .set_member a b
+  | .set_subset a b | .select a b => fnArgHeads tl vs a ++ fnArgHeads tl vs b
+  | .store a b c => fnArgHeads tl vs a ++ fnArgHeads tl vs b ++ fnArgHeads tl vs c
+  | .Apply f a => (argTypes tl vs (.Apply f a)).toList ++ fnArgHeads tl vs f ++ fnArgHeads tl vs a
+  | _ => []
+
+/-- The functions that the query and the equations of `r` apply to variables of function values
+(`fnArgHeads`), such as the typings of these, with the types of their parameters. -/
+def fnArgs (r : TermSteps) : List (native_String × List Ty) :=
+  (r.query.map __eo_to_smt ++ r.equations.map fun e => __eo_to_smt e.term).flatMap
+    (fnArgHeads r.tuples (fnVars r.tuples r.fns))
+
+/-- The constants that the query mentions of those that give the codes of uninterpreted functions
+(`FnHints.codes`). -/
+def unintHeads (r : TermSteps) : List (native_String × SmtType) :=
+  if r.fns.codes.isEmpty then [] else
+  ((r.query.map __eo_to_smt).flatMap consts).filter fun p => r.fns.codes.contains (idOf p.1)
+
+/-- The signature `s`, marked as that of a function whose calls never get stuck where it is named
+in `ns`. -/
+def markSig (ns : List String) (s : Sig) : Sig := { s with safe := ns.contains s.name }
+
+/-- The sort of functions `T` with Booleans for its results. -/
+def boolRes : SmtType → SmtType
+  | .FunType A R => .FunType A (boolRes R)
+  | _ => .Bool
+
+/-- The functions that the hints name as those that apply codes of function values, and as those of
+the failures of these applications, where only the facts call them: the instances of a quantifier
+may apply function values of types that the query applies none of. -/
+def codeHeads (r : TermSteps) : List (native_String × SmtType) :=
+  if r.fns.codeFails.isEmpty then [] else
+    ((r.base ++ r.facts).flatMap fun t => heads (__eo_to_smt t)).filter fun p =>
+      r.fns.codeFails.any fun q => q.1 == p.1 || q.2 == p.1
+
+/-- The functions that the hints name as those of the failures of the applications of codes of
+function values, of the sorts of the arguments of the functions of `hs` that apply these codes. -/
+def codeFailHints (r : TermSteps) (hs : List (native_String × SmtType)) :
+    List (native_String × SmtType) :=
+  r.fns.codeFails.filterMap fun p => (hs.lookup p.2).map fun T => (p.1, boolRes T)
 
 /-- The signatures of the functions that the query and the equations of `r` call and that no
-equation defines, those that only the assumptions of a body call (in the equation's source),
-the typing symbols of the unrollings of typings (`typingHeads`), and those of no parameters that the bodies mention as constants included (`globalsOf`).
-Nothing is known of them: the theorems hold whatever their bodies or their graphs are, among
-those of their types. -/
+equation defines, those that apply codes and those of the failures of these applications that the
+hints name (`codeHeads`, `codeFailHints`), those that only the assumptions of a body call (in the
+equation's source), the typing symbols of the unrollings of typings (`typingHeads`), the functions
+that lift lambdas (`liftHeads`) and those of no parameters that the bodies mention as constants
+(`globalsOf`) and that give the codes of uninterpreted functions in the query (`unintHeads`)
+included.
+Nothing is known of them but which never get stuck (`TermSteps.safe`): the theorems hold whatever
+their bodies or their graphs are, among those of their types. -/
 def freeSigs (r : TermSteps) : List Sig :=
   let hs := ((r.query.map __eo_to_smt ++ r.equations.flatMap fun e =>
         __eo_to_smt e.term :: (e.source.map __eo_to_smt).toList).flatMap heads ++
-      r.equations.flatMap globalsOf ++ failHeads r ++ typingHeads r).eraseDups
-  ((hs ++ (failHints r ++ appHints r ++ ordHints r).filter fun p => hs.all (·.1 != p.1)).filter fun h =>
-    (sigsOf r.equations).all fun s => s.name != idOf h.1).map
-      (freeSigH r.tuples (fnApps r.tuples r.fns) · (fnFails r.tuples r.fns) (fnOrds r.tuples r.fns)
-        (fnArgs r))
+      r.equations.flatMap globalsOf ++ unintHeads r ++ failHeads r ++ typingHeads r ++ codeHeads r ++
+        liftHeads r).eraseDups
+  ((hs ++ (failHints r ++ appHints r ++ ordHints r ++ codeFailHints r hs).filter fun p => hs.all (·.1 != p.1)).filter fun h =>
+    (sigsOf r.equations).all fun s => s.name != idOf h.1).map fun h =>
+      markSig r.safe (freeSigH r.tuples (fnApps r.tuples r.fns) h (fnFails r.tuples r.fns)
+        (fnOrds r.tuples r.fns) (fnArgs r))
 
 /-- No function of an equation is a dispatcher. -/
 theorem sigOf_app (e : Equation) : (sigOf e).app = false := by
@@ -2671,7 +2815,7 @@ theorem freeSigs_ord {r : TermSteps} (hr : r.fns.ords = []) :
     ∀ s ∈ freeSigs r, s.ord = false := by
   intro s hs
   obtain ⟨h, -, rfl⟩ := List.mem_map.mp hs
-  simp only [freeSigH, fnOrds, hr, List.map_nil, List.lookup_nil]
+  simp only [markSig, freeSigH, fnOrds, hr, List.map_nil, List.lookup_nil]
   repeat' split
   all_goals first | rfl
 
@@ -2679,9 +2823,15 @@ theorem freeSigs_ord {r : TermSteps} (hr : r.fns.ords = []) :
 theorem freeSigs_prop (r : TermSteps) : ∀ s ∈ freeSigs r, s.prop = false := by
   intro s hs
   obtain ⟨h, -, rfl⟩ := List.mem_map.mp hs
-  simp only [freeSigH]
+  simp only [markSig, freeSigH]
   repeat' split
   all_goals first | rfl
+
+/-- No function that no equation defines is known not to get stuck where `r` names none. -/
+theorem freeSigs_safe {r : TermSteps} (hr : r.safe = []) : ∀ s ∈ freeSigs r, s.safe = false := by
+  intro s hs
+  obtain ⟨h, -, rfl⟩ := List.mem_map.mp hs
+  simp [markSig, hr]
 
 /-- The functions of the equations that are predicates are those whose bodies read as
 propositions. -/
@@ -2698,7 +2848,7 @@ theorem freeSigs_app {r : TermSteps} (hr : r.fns.apps = []) :
     ∀ s ∈ freeSigs r, s.app = false := by
   intro s hs
   obtain ⟨h, -, rfl⟩ := List.mem_map.mp hs
-  simp only [freeSigH, fnApps, hr, List.map_nil, List.lookup_nil]
+  simp only [markSig, freeSigH, fnApps, hr, List.map_nil, List.lookup_nil]
   repeat' split
   all_goals first | rfl
 
@@ -2711,7 +2861,7 @@ theorem freeSigs_fail {r : TermSteps} (hr : r.fns.fails = []) :
     ∀ s ∈ freeSigs r, s.fail = false := by
   intro s hs
   obtain ⟨h, -, rfl⟩ := List.mem_map.mp hs
-  simp only [freeSigH, fnFails, hr, List.map_nil, List.lookup_nil]
+  simp only [markSig, freeSigH, fnFails, hr, List.map_nil, List.lookup_nil]
   repeat' split
   all_goals first | rfl
 
@@ -2856,7 +3006,7 @@ def varsCheck (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Bool :=
 
 /-- Whether `p` is an assumption of the query (`Formula`): a Boolean, or the universal
 quantifier of parameters of types of `bindsTy`, of distinct names, named after no function, over
-a Boolean. -/
+a Boolean. The body may get stuck: `fsafeB` tells whether it can't. -/
 def formulaCheck (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → Bool
   | .Forall [.Param x T] b =>
     bindsTy D T && S.all (fun s => x != s.name) &&
@@ -2908,7 +3058,8 @@ theorem isBoolTy_eq {T : Ty} (h : isBoolTy T = true) : T = .BooleanType := by
 mutual
 /-- `e` is a proposition of the fragment (`PTy`), which calls predicates where `pc` is set. -/
 def pinfer (D : List Data) (S : List Sig) (pc : Bool) (Γ : List (Id × Ty)) : Expr → Bool
-  | .Forall ps q => formulaCheck D S Γ (.Forall ps q) && qNoReal (tr D S Γ (.Forall ps q))
+  | .Forall ps q => formulaCheck D S Γ (.Forall ps q) && fsafeB D S Γ (.Forall ps q) &&
+      qNoReal (tr D S Γ (.Forall ps q))
   | .PropAnd es => pinferAll D S pc Γ es
   | .PropOr es => pinferAll D S pc Γ es
   | .PropNot a => pinfer D S pc Γ a
@@ -2939,9 +3090,16 @@ def peqCheck (D : List Data) (S : List Sig) (e : Equation) : Bool :=
       (tr D S s.params (bodyOf e))) &&
     isBoolTy s.ret && pinfer D S false s.params (bodyOf e)
 
-/-- The equation `e` is the translation of the function or of the predicate read from it. -/
+/-- The calls of the function of the equation `e` never get stuck, where it is marked so: it
+checks no result, and its body can't get stuck (`safeB`). -/
+def safeCheck (D : List Data) (S : List Sig) (e : Equation) : Bool :=
+  !(sigOf e).safe ||
+    (!(sigOf e).prop && e.refs.isEmpty && safeB D S (sigOf e).params (bodyOf e))
+
+/-- The equation `e` is the translation of the function or of the predicate read from it, whose
+calls never get stuck where it is marked so (`safeCheck`). -/
 def eqCheckP (D : List Data) (S : List Sig) (e : Equation) : Bool :=
-  if (sigOf e).prop then peqCheck D S e else eqCheck D S e
+  (if (sigOf e).prop then peqCheck D S e && e.refs.isEmpty else eqCheck D S e) && safeCheck D S e
 
 /-- A function whose equation is checked as that of a function is not a predicate: its body
 reads as no proposition. -/
@@ -2996,6 +3154,11 @@ def sourceCheck (r : TermSteps) : Bool :=
 
 /-- The equations of `r` that define functions, and not predicates. -/
 def funEqs (r : TermSteps) : List Equation := r.equations.filter fun e => !(sigOf e).prop
+
+/-- The functions of `funEqs r` that check no result, with their bodies: the ones whose calls get
+the values of their bodies. -/
+abbrev failBodies (r : TermSteps) : List (Sig × Expr) :=
+  ((funEqs r).filter fun e => e.refs.isEmpty).map fun e => (sigOf e, bodyOf e)
 
 /-- The expressions of the query of `r` of `QTy`, which are Booleans with assumptions. -/
 def plainQuery (r : TermSteps) : List Expr :=
@@ -3141,7 +3304,7 @@ theorem eqCheck_specR (R : List Refinement) (hD : DataOk D) (hF : FoData D) {eqs
   obtain ⟨k, hk⟩ := Option.isSome_iff_exists.mp hk
   have hnd := (sigOk_of_check hD hF hS).nodup
   rw [List.map_append] at hnd
-  refine ⟨hpf, bodyOf e,
+  refine ⟨hpf, refsOf e, bodyOf e,
     ⟨hG, lookup_fun_append_left extra (lookup_funOf (List.nodup_append.mp hnd).1 e he)⟩, ?_, hp, ht⟩
   rw [kind_spec hk]
   exact infer_sound hD hF _ _ _ k (hi.trans hk)
@@ -3156,12 +3319,15 @@ theorem eqCheck_spec (hD : DataOk D) (hF : FoData D) {eqs : List Equation} {U : 
 `G` answers their calls with values of their types, or they apply function values as the
 semantics does (`AppSig`), or they say where these applications fail, which the model, and not
 the graph, interprets (`FailSig`), as those marked so do, and those that order function values
-are answered by a rank that decreases along captures (`OrdOk`). -/
+are answered by a rank that decreases along captures (`OrdOk`), and those that are marked so
+have bodies that can't get stuck (`safeB`), or the graph answers them so (`AnswersNS`). -/
 def FreeOk (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S U : List Sig) : Prop :=
   (∀ s ∈ U, (s.app = false ∧
-    ((∃ body, HasBody G P s body ∧ HasTy D S s.params body s.ret) ∨ GraphTy G D s ∨
+    ((∃ ws body, HasBodyW G P s ws body ∧ HasTy D S s.params body s.ret) ∨ GraphTy G D s ∨
       FailSig G O P D s)) ∨
-      AppSig G O P D s) ∧ (∀ s ∈ U, s.fail = true → FailSig G O P D s) ∧ OrdOk G U
+      AppSig G O P D s) ∧ (∀ s ∈ U, s.fail = true → FailSig G O P D s) ∧ OrdOk G U ∧
+    ∀ s ∈ U, s.safe = true → (∃ body, HasBody G P s body ∧ HasTy D S s.params body s.ret ∧
+      safeB D S s.params body = true) ∨ AnswersNS G D s
 
 /-- No function orders function values: any rank does. -/
 theorem ordOk_of_none {G : Graph} {U : List Sig} (h : ∀ s ∈ U, s.ord = false) : OrdOk G U :=
@@ -3179,19 +3345,54 @@ theorem ordOk_append {G : Graph} {eqs : List Equation} {U : List Sig} (h : OrdOk
 
 theorem eqCheck_of_P {D : List Data} {S : List Sig} {e : Equation} (h : eqCheckP D S e = true)
     (hp : (sigOf e).prop = false) : eqCheck D S e = true := by
-  simpa [eqCheckP, hp] using h
+  simp only [eqCheckP, hp, Bool.and_eq_true] at h
+  exact h.1
 
 theorem peqCheck_of_P {D : List Data} {S : List Sig} {e : Equation} (h : eqCheckP D S e = true)
     (hp : (sigOf e).prop = true) : peqCheck D S e = true := by
-  simpa [eqCheckP, hp] using h
+  simp only [eqCheckP, hp, ite_true, Bool.and_eq_true] at h
+  exact h.1.1
+
+/-- A predicate checks no result: its equation has no checks of its result. -/
+theorem refsOf_nil_of_P {D : List Data} {S : List Sig} {e : Equation} (h : eqCheckP D S e = true)
+    (hp : (sigOf e).prop = true) : refsOf e = [] := by
+  simp only [eqCheckP, hp, ite_true, Bool.and_eq_true, List.isEmpty_iff] at h
+  simp [refsOf, h.1.2]
+
+/-- A function that is marked so checks no result, and its body can't get stuck. -/
+theorem safe_of_P {D : List Data} {S : List Sig} {e : Equation} (h : eqCheckP D S e = true)
+    (hs : (sigOf e).safe = true) : (sigOf e).prop = false ∧ e.refs = [] ∧
+      safeB D S (sigOf e).params (bodyOf e) = true := by
+  simp only [eqCheckP, Bool.and_eq_true] at h
+  have h := h.2
+  simp only [safeCheck, hs, Bool.not_true, Bool.false_or, Bool.and_eq_true, Bool.not_eq_true',
+    List.isEmpty_iff] at h
+  exact ⟨h.1.1, h.1.2, h.2⟩
 
 theorem hasBody_of_eq (R : List Refinement) (hD : DataOk D) (hF : FoData D) {eqs : List Equation}
     {U : List Sig} {extra : List FunDef} (hS : sigCheck D (sigsOf eqs ++ U) = true) {e : Equation}
     (he : e ∈ eqs) (hG : G (sigOf e).name = none) {fe : FunctionEquality} :
-    HasBody G (programWithR D R eqs extra fe) (sigOf e) (bodyOf e) := by
+    HasBodyW G (programWithR D R eqs extra fe) (sigOf e) (refsOf e) (bodyOf e) := by
   have hnd := (sigOk_of_check hD hF hS).nodup
   rw [List.map_append] at hnd
   exact ⟨hG, lookup_fun_append_left extra (lookup_funOf (List.nodup_append.mp hnd).1 e he)⟩
+
+/-- An equation whose function checks no result has the body read from it as its body. -/
+theorem refsOf_eq_nil {e : Equation} (h : e.refs = []) : refsOf e = [] := by
+  simp [refsOf, h]
+
+theorem hasBody_of_refs {G : Graph} {P : Program} {e : Equation} {ws : List (Id × Expr)}
+    {b : Expr} (hb : HasBodyW G P (sigOf e) ws b) (h : ws = []) : HasBody G P (sigOf e) b := by
+  subst h; exact hb
+
+/-- The body of a predicate, which checks no result. -/
+theorem hasBody_of_eqP (R : List Refinement) (hD : DataOk D) (hF : FoData D) {eqs : List Equation}
+    {U : List Sig} {extra : List FunDef} (hS : sigCheck D (sigsOf eqs ++ U) = true) {e : Equation}
+    (he : e ∈ eqs) (hG : G (sigOf e).name = none) {fe : FunctionEquality}
+    (h : eqCheckP D (sigsOf eqs ++ U) e = true) (hp : (sigOf e).prop = true) :
+    HasBody G (programWithR D R eqs extra fe) (sigOf e) (bodyOf e) := by
+  have hb := hasBody_of_eq R hD hF hS he hG (extra := extra) (fe := fe)
+  rwa [refsOf_nil_of_P h hp] at hb
 
 theorem progTy_of_checkR (R : List Refinement) (hD : DataOk D) (hF : FoData D) {eqs : List Equation} {U : List Sig}
     {extra : List FunDef} (hS : sigCheck D (sigsOf eqs ++ U) = true)
@@ -3201,7 +3402,22 @@ theorem progTy_of_checkR (R : List Refinement) (hD : DataOk D) (hF : FoData D) {
     (hU : FreeOk G O (programWithR D R eqs extra fe) D (sigsOf eqs ++ U) U)
     (hUp : ∀ s ∈ U, s.prop = false) :
     ProgTy G O D (sigsOf eqs ++ U) (programWithR D R eqs extra fe) := by
-  refine ⟨fun s hs => ?_, progData_programWithR D R eqs _ fe, fun s hs hf => ?_, ordOk_append hU.2.2⟩
+  refine ⟨fun s hs => ?_, progData_programWithR D R eqs _ fe, fun s hs hf => ?_, ordOk_append hU.2.2.1,
+    fun s hs hsf => ?_⟩
+  rotate_left 2
+  · rcases List.mem_append.mp hs with hs | hs
+    · obtain ⟨e, he, rfl⟩ := List.mem_map.mp hs
+      have hc := List.all_eq_true.mp h e he
+      obtain ⟨hp, hr, hsb⟩ := safe_of_P hc hsf
+      have hb := hasBody_of_eq R hD hF hS he (hG e he) (extra := extra) (fe := fe)
+      rw [refsOf_eq_nil hr] at hb
+      have hq := eqCheck_of_P hc hp
+      simp only [eqCheck, Bool.and_eq_true, decide_eq_true_eq] at hq
+      obtain ⟨k, hk⟩ := Option.isSome_iff_exists.mp hq.1.2
+      refine .inl ⟨bodyOf e, hb, ?_, hsb⟩
+      rw [kind_spec hk]
+      exact infer_sound hD hF _ _ _ k (hq.2.trans hk)
+    · exact hU.2.2.2 s hs hsf
   swap
   · rcases List.mem_append.mp hs with hs | hs
     · obtain ⟨e, -, rfl⟩ := List.mem_map.mp hs
@@ -3211,12 +3427,12 @@ theorem progTy_of_checkR (R : List Refinement) (hD : DataOk D) (hF : FoData D) {
   · obtain ⟨e, he, rfl⟩ := List.mem_map.mp hs
     have hc := List.all_eq_true.mp h e he
     cases hp : (sigOf e).prop
-    · obtain ⟨-, body, hb, hty, _⟩ := eqCheck_specR R hD hF hS he (eqCheck_of_P hc hp) (hG e he)
-      exact ⟨fun _ => .inl ⟨sigOf_app e, .inl ⟨body, hb, hty⟩⟩, fun hp' => by cases hp'⟩
+    · obtain ⟨-, ws, body, hb, hty, _⟩ := eqCheck_specR R hD hF hS he (eqCheck_of_P hc hp) (hG e he)
+      exact ⟨fun _ => .inl ⟨sigOf_app e, .inl ⟨ws, body, hb, hty⟩⟩, fun hp' => by cases hp'⟩
     · have hq := peqCheck_of_P hc hp
       simp only [peqCheck, Bool.and_eq_true] at hq
       exact ⟨(fun hp' => by cases hp'), fun _ => ⟨sigOf_app e, hp, sigOf_fail e,
-        isBoolTy_eq hq.1.2, bodyOf e, hasBody_of_eq R hD hF hS he (hG e he)⟩⟩
+        isBoolTy_eq hq.1.2, bodyOf e, hasBody_of_eqP R hD hF hS he (hG e he) hc hp⟩⟩
   · exact ⟨fun _ => hU.1 s hs, fun hp => by rw [hUp s hs] at hp; cases hp⟩
 
 
@@ -3235,9 +3451,11 @@ program, or a graph that answers their calls. -/
 theorem freeOk_of_bodiesR (R : List Refinement) (hD : DataOk D) (hF : FoData D) {G : Graph} {eqs : List Equation}
     {U : List Sig} {bodies : List Expr} (hS : sigCheck D (sigsOf eqs ++ U) = true)
     (hB : FreeBodies G D (sigsOf eqs ++ U) U bodies) (hA : ∀ s ∈ U, s.app = false)
-    (hFl : ∀ s ∈ U, s.fail = false) (hOr : ∀ s ∈ U, s.ord = false) {fe : FunctionEquality} :
+    (hFl : ∀ s ∈ U, s.fail = false) (hOr : ∀ s ∈ U, s.ord = false)
+    (hSf : ∀ s ∈ U, s.safe = false) {fe : FunctionEquality} :
     FreeOk G O (programWithR D R eqs (freeDefs U bodies) fe) D (sigsOf eqs ++ U) U := by
-  refine ⟨?_, (fun s hs hf => by rw [hFl s hs] at hf; cases hf), ordOk_of_none hOr⟩
+  refine ⟨?_, (fun s hs hf => by rw [hFl s hs] at hf; cases hf), ordOk_of_none hOr,
+    fun s hs hsf => by rw [hSf s hs] at hsf; cases hsf⟩
   intro s hs
   refine .inl ⟨hA s hs, ?_⟩
   have hnd := (sigOk_of_check hD hF hS).nodup
@@ -3247,7 +3465,7 @@ theorem freeOk_of_bodiesR (R : List Refinement) (hD : DataOk D) (hF : FoData D) 
   rcases hB.2 _ hp with ⟨hG, hty⟩ | hgr
   swap
   · exact .inr (.inl hgr)
-  refine .inl ⟨b, ⟨hG, ?_⟩, hty⟩
+  refine .inl ⟨[], b, ⟨hG, ?_⟩, hty⟩
   show lookup_fun (eqs.map funOf ++ freeDefs U bodies) s.name = _
   rw [lookup_fun_append_right _ (fun fd hfd heq => by
     obtain ⟨e, he, rfl⟩ := List.mem_map.mp hfd
@@ -3279,14 +3497,43 @@ theorem freeOk_of_bodiesApp (R : List Refinement) (hD : DataOk D) (hF : FoData D
     {eqs : List Equation} {U : List Sig} {bodies : List Expr}
     (hS : sigCheck D (sigsOf eqs ++ U) = true) {fe : FunctionEquality}
     (hB : bodies.length = U.length ∧ ∀ p ∈ U.zip bodies, p.1.app = false → p.1.fail = false →
-      (G p.1.name = none ∧ HasTy D (sigsOf eqs ++ U) p.1.params p.2 p.1.ret) ∨ GraphTy G D p.1)
+      (G p.1.name = none ∧ HasTy D (sigsOf eqs ++ U) p.1.params (splitRefs p.2).2 p.1.ret) ∨
+        GraphTy G D p.1)
     (hApp : ∀ s ∈ U, s.app = true →
       AppSig G O (programWithR D R eqs (freeDefs U bodies) fe) D s)
     (hFail : ∀ s ∈ U, s.fail = true →
       FailSig G O (programWithR D R eqs (freeDefs U bodies) fe) D s)
-    (hOr : ∀ s ∈ U, s.ord = false) :
+    (hOr : ∀ s ∈ U, s.ord = false)
+    (hSf : ∀ p ∈ U.zip bodies, p.1.safe = true → (p.1.app = false ∧ p.1.fail = false ∧
+      G p.1.name = none ∧ (splitRefs p.2).1 = [] ∧
+      HasTy D (sigsOf eqs ++ U) p.1.params (splitRefs p.2).2 p.1.ret ∧
+      safeB D (sigsOf eqs ++ U) p.1.params (splitRefs p.2).2 = true) ∨ AnswersNS G D p.1) :
     FreeOk G O (programWithR D R eqs (freeDefs U bodies) fe) D (sigsOf eqs ++ U) U := by
-  refine ⟨?_, hFail, ordOk_of_none hOr⟩
+  have hnd := (sigOk_of_check hD hF hS).nodup
+  rw [List.map_append] at hnd
+  obtain ⟨hnd1, hnd2, hdis⟩ := List.nodup_append.mp hnd
+  -- the bodies of the functions that don't apply function values are those of the program
+  have hBody : ∀ {s : Sig} {b : Expr}, s ∈ U → (s, b) ∈ U.zip bodies → s.app = false →
+      s.fail = false → G s.name = none →
+      HasBodyW G (programWithR D R eqs (freeDefs U bodies) fe) s (splitRefs b).1 (splitRefs b).2 := by
+    intro s b hs hp hA hFl hG
+    refine ⟨hG, ?_⟩
+    rw [wrapRefs_splitRefs]
+    show lookup_fun (eqs.map funOf ++ freeDefs U bodies) s.name = _
+    rw [lookup_fun_append_right _ (fun fd hfd heq => by
+      obtain ⟨e, he, rfl⟩ := List.mem_map.mp hfd
+      exact hdis _ (List.mem_map_of_mem (List.mem_map_of_mem he)) _
+        (List.mem_map_of_mem hs) heq)]
+    exact lookup_freeDefs hnd2 (s, b) hp (by simp [hA, hFl])
+  refine ⟨?_, hFail, ordOk_of_none hOr, fun s hs hsf => ?_⟩
+  swap
+  · obtain ⟨b, hp⟩ := exists_zip_left hB.1.symm hs
+    rcases hSf _ hp hsf with ⟨hA, hFl, hG, hr, hty, hsb⟩ | hns
+    swap
+    · exact .inr hns
+    have hb := hBody hs hp hA hFl hG
+    rw [hr] at hb
+    exact .inl ⟨_, hb, hty, hsb⟩
   intro s hs
   by_cases hA' : s.app = true
   · exact .inr (hApp s hs hA')
@@ -3295,27 +3542,19 @@ theorem freeOk_of_bodiesApp (R : List Refinement) (hD : DataOk D) (hF : FoData D
   by_cases hFl' : s.fail = true
   · exact .inr (.inr (hFail s hs hFl'))
   have hFl : s.fail = false := by simpa using hFl'
-  have hnd := (sigOk_of_check hD hF hS).nodup
-  rw [List.map_append] at hnd
-  obtain ⟨hnd1, hnd2, hdis⟩ := List.nodup_append.mp hnd
   obtain ⟨b, hp⟩ := exists_zip_left hB.1.symm hs
   rcases hB.2 _ hp hA hFl with ⟨hG, hty⟩ | hgr
   swap
   · exact .inr (.inl hgr)
-  refine .inl ⟨b, ⟨hG, ?_⟩, hty⟩
-  show lookup_fun (eqs.map funOf ++ freeDefs U bodies) s.name = _
-  rw [lookup_fun_append_right _ (fun fd hfd heq => by
-    obtain ⟨e, he, rfl⟩ := List.mem_map.mp hfd
-    exact hdis _ (List.mem_map_of_mem (List.mem_map_of_mem he)) _
-      (List.mem_map_of_mem hs) heq)]
-  exact lookup_freeDefs hnd2 (s, b) hp (by simp [hA, hFl])
+  exact .inl ⟨(splitRefs b).1, (splitRefs b).2, hBody hs hp hA hFl hG, hty⟩
 
 theorem freeOk_of_bodies (hD : DataOk D) (hF : FoData D) {G : Graph} {eqs : List Equation} {U : List Sig}
     {bodies : List Expr} (hS : sigCheck D (sigsOf eqs ++ U) = true)
     (hB : FreeBodies G D (sigsOf eqs ++ U) U bodies) (hA : ∀ s ∈ U, s.app = false)
-    (hFl : ∀ s ∈ U, s.fail = false) (hOr : ∀ s ∈ U, s.ord = false) :
+    (hFl : ∀ s ∈ U, s.fail = false) (hOr : ∀ s ∈ U, s.ord = false)
+    (hSf : ∀ s ∈ U, s.safe = false) :
     FreeOk G O (programWith D eqs (freeDefs U bodies)) D (sigsOf eqs ++ U) U := by
-  simpa only [programWithR_nil] using freeOk_of_bodiesR (O := O) [] hD hF hS hB hA hFl hOr (fe := .NoFunctionEquality)
+  simpa only [programWithR_nil] using freeOk_of_bodiesR (O := O) [] hD hF hS hB hA hFl hOr hSf (fe := .NoFunctionEquality)
 
 theorem varsFresh_of_check (hF : FoData D) {S : List Sig} {Γ : List (Id × Ty)}
     (h : varsCheck D S Γ = true) :
@@ -3436,7 +3675,7 @@ theorem pinfer_sound_lt (hD : DataOk D) (hF : FoData D) (S : List Sig) (pc : Boo
     cases e
     case Forall ps q =>
       simp only [pinfer, Bool.and_eq_true] at h
-      exact .of_formula (formula_sound hD hF S Γ _ h.1) h.2
+      exact .of_formula (formula_sound hD hF S Γ _ h.1.1) h.2 (fsafeB_spec h.1.2)
     case PropAnd es =>
       exact .and fun e he => ih e (by have := List.sizeOf_lt_of_mem he; simp at hk; omega)
         ((pinferAll_iff D S pc Γ es).mp h e he)
@@ -3489,7 +3728,7 @@ theorem predBodies_of_check (R : List Refinement) (hD : DataOk D) (hF : FoData D
   · obtain ⟨e, he, rfl⟩ := List.mem_map.mp hs
     have hq := peqCheck_of_P (List.all_eq_true.mp h e he) hp
     simp only [peqCheck, Bool.and_eq_true] at hq
-    rw [hb.unique (hasBody_of_eq R hD hF hS he (hG e he))]
+    rw [hb.unique (hasBody_of_eqP R hD hF hS he (hG e he) (List.all_eq_true.mp h e he) hp)]
     exact pinfer_sound hD hF _ false _ _ hq.2
   · rw [hUp s hs] at hp; cases hp
 

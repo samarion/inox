@@ -133,7 +133,8 @@ def coverCheck (L : BagLink) (C : Coverage) (R0 Re : InputRead) : Bool :=
     rangesCheck L.N C.sig.noPreds C.refs (elemTy C.elems) C.ranges R0.program Re.program &&
     ctorsTyOk Re.ctors Re.sorts &&
     (C.sig.cmpArgs.isEmpty || R0.extEq == Re.extEq) &&
-    (C.sig.fns.isEmpty || (R0.total == Re.total && R0.ctors.length != Re.ctors.length)) &&
+    ((R0.total == Re.total && (R0.total || C.sig.skips)) &&
+      (C.sig.fns.isEmpty || R0.ctors.length != Re.ctors.length)) &&
     R0.funTys.isEmpty && Re.funTys.isEmpty &&
     unintsOk C.plain.sig Re && varsOk C Re.sorts R0.vars Re.vars C.vars &&
     queriesOk R0.query Re.query C.covered

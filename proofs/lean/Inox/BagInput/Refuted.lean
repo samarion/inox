@@ -31,7 +31,7 @@ theorem mergeAdm_encoded (hO : O.Sound) (hTW0 : O.TypingWF R0.program) (hTWF : O
     (hok : C.Ok) (hel : elemsOk C.plain = true) (hfit : fitCheck C R0 = true)
     (hfc : fnsForwardCheck C = true) {O1 : Oracle}
     (ha : O1.admits Re.program = encAdmits O R0.program Re.program C.names (relAt O C R0 Re)
-      (fun _ => veq O R0.program) (elemsAt C) (fun _ => False) (sigOf C) C.fnKinds Re.program)
+      (fun _ => veq O R0.program) (elemsAt C) (sigOf C) C.fnKinds Re.program)
     {K V : Ty} (hK : keyTy K = true) (hV : keyTy V = true) : MergeAdm O1 Re.program K V := by
   intro m a b hma hmb hab
   rw [ha]

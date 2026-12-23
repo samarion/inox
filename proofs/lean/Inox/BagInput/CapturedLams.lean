@@ -191,7 +191,7 @@ theorem capsOk_mem {N : Inox.Bags.Names} {G : List (Ty × Kind)} :
 
 section
 variable {O : Oracle} {Ps P : Program} {N : Inox.Bags.Names} {R : Nat → Value → Value → Prop}
-  {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {Ko : Value → Prop} {S0 : Sig}
+  {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {S0 : Sig}
 
 /-- A value of a type of integers or Booleans in a program is of it in any program. -/
 theorem ib_typed (hO : O.Sound) {Q Q' : Program} {env env' : Env} {T : Ty} {v : Value}
@@ -201,11 +201,11 @@ theorem ib_typed (hO : O.Sound) {Q Q' : Program} {env env' : Env} {T : Ty} {v : 
 
 /-- Typed captured values relate to typed values of the input. -/
 theorem caps_back (hO : O.Sound) (hT : O.Answered) {G : List (Ty × Kind)}
-    (hA : ∀ t k, (t, k) ∈ G → Admits O Ps P N R E T0 Ko S0 t k) {ctx : List Param}
+    (hA : ∀ t k, (t, k) ∈ G → Admits O Ps P N R E T0 S0 t k) {ctx : List Param}
     (hs : capsOk N G ctx = true) {l l' : Expr} (hin : capsIn ctx l l' = true) {ps' : List Param} {b' : Expr}
     (hl' : l' = .Lambda ps' b') {vars' : List Binding} (hc : CtxTyped O P ctx ps' b' vars') :
     ∀ x kx, (capKinds N G ctx).lookup x = some kx → occurs_free x l = true →
-      ∃ v v', lookup_var vars' x = .Ok v' ∧ CapQ O Ps N G ctx x v ∧ RelE O P N R E T0 Ko S0 kx v v' := by
+      ∃ v v', lookup_var vars' x = .Ok v' ∧ CapQ O Ps N G ctx x v ∧ RelE O P N R E T0 S0 kx v v' := by
   intro x kx hx hf
   rw [capKinds_lookup] at hx
   cases hl : ctx_type ctx x with
@@ -263,10 +263,10 @@ theorem capLamsCheck_sound (hO : O.Sound) (hT : O.Answered) {S : CSig} (hS : S.s
       capsWf ps b (capCtx N G (.Lambda ps b) ctx) = true ∧
       Encodes N S0 (TeOf Te) false (fun x => (capKinds N G ctx).lookup x) (.Lambda ps b)
         (.Lambda ps' b') (.fn ((param_types ps').map ibKind) (ibKind u)) false ∧
-      ((∀ t k, (t, k) ∈ G → Admits O Ps P N R E T0 Ko S0 t k) → ∀ vars', CtxTyped O P ctx ps' b' vars' →
+      ((∀ t k, (t, k) ∈ G → Admits O Ps P N R E T0 S0 t k) → ∀ vars', CtxTyped O P ctx ps' b' vars' →
         ∀ x kx, (capKinds N G ctx).lookup x = some kx → occurs_free x (.Lambda ps b) = true →
           ∃ v v', lookup_var vars' x = .Ok v' ∧ CapQ O Ps N G ctx x v ∧
-            RelE O P N R E T0 Ko S0 kx v v') := by
+            RelE O P N R E T0 S0 kx v v') := by
   have h := List.all_eq_true.1 h _ he
   simp only [capLamCheck, Bool.and_eq_true] at h
   obtain ⟨⟨hs, -⟩, hG⟩ := h

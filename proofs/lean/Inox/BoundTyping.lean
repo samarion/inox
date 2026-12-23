@@ -153,51 +153,6 @@ theorem tsubsts_length (σ : Id → Option Ty) : ∀ ts : List Ty, (tsubsts σ t
   | [] => rfl
   | t :: ts => by simp [tsubsts, tsubsts_length σ ts]
 
-mutual
-/-- Erasing commutes with the substitution, where it gives a closed type. -/
-theorem erase_tsubst (σ : Id → Option Ty) :
-    ∀ {t : Ty}, tyClosed (tsubst σ t) = true → tsubst σ (erase t) = erase (tsubst σ t)
-  | .TypeParameter x, h => by
-    cases hx : σ x with
-    | none => simp [tsubst, hx, tyClosed] at h
-    | some u =>
-      simp only [tsubst, hx] at h
-      simp [tsubst, hx, erase, erase_closed h]
-  | .TupleType ts, h => by
-    simp only [tsubst, tyClosed] at h
-    simp [erase, tsubst, erase_tsubsts σ h]
-  | .SetType u, h => by
-    simp only [tsubst, tyClosed] at h
-    simp [erase, tsubst, erase_tsubst σ h]
-  | .BagType u, h => by
-    simp only [tsubst, tyClosed] at h
-    simp [erase, tsubst, erase_tsubst σ h]
-  | .MapType u w, h => by
-    simp only [tsubst, tyClosed, Bool.and_eq_true] at h
-    simp [erase, tsubst, erase_tsubst σ h.1, erase_tsubst σ h.2]
-  | .FunctionType ts u, h => by
-    simp only [tsubst, tyClosed, Bool.and_eq_true] at h
-    simp [erase, tsubst, erase_tsubsts σ h.1, erase_tsubst σ h.2]
-  | .ADTType s ts, h => by
-    simp only [tsubst, tyClosed, List.isEmpty_iff] at h
-    have : ts = [] := List.eq_nil_of_length_eq_zero (by rw [← tsubsts_length σ ts, h]; rfl)
-    subst this
-    simp [erase, erase_all, tsubst, tsubsts]
-  | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RealType, _
-  | .StringType, _ | .BVType _ _, _ | .FPType _ _, _ | .RoundingModeType, _ => by
-    simp [erase, tsubst]
-  | .RefinementType _ _ _, h | .PropType, h | .PiType _ _, h | .SigmaType _ _, h => by
-    simp [tsubst, tyClosed] at h
-/-- `erase_tsubst` of each type. -/
-theorem erase_tsubsts (σ : Id → Option Ty) :
-    ∀ {ts : List Ty}, tysClosed (tsubsts σ ts) = true →
-      tsubsts σ (erase_all ts) = erase_all (tsubsts σ ts)
-  | [], _ => by simp [erase_all, tsubsts]
-  | t :: ts, h => by
-    simp only [tsubsts, tysClosed, Bool.and_eq_true] at h
-    simp [erase_all, tsubsts, erase_tsubst σ h.1, erase_tsubsts σ h.2]
-end
-
 theorem lookup_type_size : ∀ {tenv : List TypeBinding} {x y : Id} {t : Ty}
     {uenv : List TypeBinding}, lookup_type tenv x = some (.TypeBinding y t uenv) →
     sizeOf uenv < sizeOf tenv
@@ -403,38 +358,6 @@ theorem hinv_rel {α : Type} {R : Question → Question → Prop} {G F : α → 
     subst e
     exact hFG y
   · exact hk r'
-
-/-- The questions of four families read back as those of four others. -/
-noncomputable def hinv4 {α β : Type} (GS FS GT FT : α → Question) (GH FH GU FU : β → Question) :
-    Question → Question :=
-  hinv GS FS (hinv GH FH (hinv GT FT (hinv GU FU id)))
-
-section
-variable {α β : Type} {GS FS GT FT : α → Question} {GH FH GU FU : β → Question}
-
-theorem hinv4_s (hS : ∀ x y, GS x = GS y → x = y) (x : α) :
-    hinv4 GS FS GT FT GH FH GU FU (GS x) = FS x := hinv_of hS _ x
-
-theorem hinv4_h (hH : ∀ x y, GH x = GH y → x = y) (n1 : ∀ x y, GS x ≠ GH y) (y : β) :
-    hinv4 GS FS GT FT GH FH GU FU (GH y) = FH y :=
-  (hinv_ne fun x => n1 x y).trans (hinv_of hH _ y)
-
-theorem hinv4_t (hT : ∀ x y, GT x = GT y → x = y) (n1 : ∀ x y, GS x ≠ GT y)
-    (n2 : ∀ x y, GH x ≠ GT y) (y : α) : hinv4 GS FS GT FT GH FH GU FU (GT y) = FT y :=
-  (hinv_ne fun x => n1 x y).trans ((hinv_ne fun x => n2 x y).trans (hinv_of hT _ y))
-
-theorem hinv4_u (hU : ∀ x y, GU x = GU y → x = y) (n1 : ∀ x y, GS x ≠ GU y)
-    (n2 : ∀ x y, GH x ≠ GU y) (n3 : ∀ x y, GT x ≠ GU y) (y : β) :
-    hinv4 GS FS GT FT GH FH GU FU (GU y) = FU y :=
-  (hinv_ne fun x => n1 x y).trans ((hinv_ne fun x => n2 x y).trans
-    ((hinv_ne fun x => n3 x y).trans (hinv_of hU id y)))
-
-theorem hinv4_rel {R : Question → Question → Prop} (hid : ∀ r, R (id r) r)
-    (hS : ∀ x, R (FS x) (GS x)) (hT : ∀ x, R (FT x) (GT x)) (hH : ∀ x, R (FH x) (GH x))
-    (hU : ∀ x, R (FU x) (GU x)) : ∀ r', R (hinv4 GS FS GT FT GH FH GU FU r') r' :=
-  hinv_rel hS (hinv_rel hH (hinv_rel hT (hinv_rel hU hid)))
-
-end
 
 /-- A universal statement of two conjunctions is that of each. -/
 theorem forall_split_and {α β γ : Type} (ap b1 b2 : α → β → γ → Bool) :
@@ -815,7 +738,6 @@ theorem det_rev_st {O : Oracle} (R : Question → Question → Prop) (m : Questi
         hs (qa ∘ g2) fun r' γ er => hqa (g2 r') γ (hE r' γ er (g2 r') (hg2 r'))]
       cases β <;> rfl
   · exact (ih r (by omega) hrq).of_rhs hr
-
 
 /-- `r'` answered as `b` where it is `a`, and as `k r'` elsewhere. -/
 noncomputable def hone (a b : Question) (k : Question → Question) (r' : Question) : Question :=

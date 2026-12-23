@@ -48,7 +48,7 @@ open Classical in
 /-- A closure of the encoding of a lambda relates to a closure of the lambda, where the values that it
 captures relate to values of the input, of which `Q` holds. -/
 theorem lambda_back {O : Oracle} {P : Program} {N : Names} {R : Nat → Value → Value → Prop}
-    {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {Ko : Value → Prop} {S : Sig}
+    {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {S : Sig}
     {Te : Nat → Ty → Prop} {cl u : Bool} {Γ : Id → Option Kind} {ps ps' : List Param}
     {body body' : Expr} {ks : List Kind} {k : Kind}
     (he : Encodes N S Te cl Γ (.Lambda ps body) (.Lambda ps' body') (.fn ks k) u)
@@ -57,17 +57,17 @@ theorem lambda_back {O : Oracle} {P : Program} {N : Names} {R : Nat → Value �
       ArgTy S N (fun i T => T = T0 i) (erase (O.resolve tys (.TupleType (param_types ps)))) (.tuple ks))
     {Q : Id → Value → Prop}
     (hcap : ∀ x kx, Γ x = some kx → occurs_free x (.Lambda ps body) = true →
-      ∃ v v', lookup_var vars' x = .Ok v' ∧ Q x v ∧ RelE O P N R E T0 Ko S kx v v') :
+      ∃ v v', lookup_var vars' x = .Ok v' ∧ Q x v ∧ RelE O P N R E T0 S kx v v') :
     ∃ vars, (∀ x kx, Γ x = some kx → occurs_free x (.Lambda ps body) = true →
         ∃ v, lookup_var vars x = .Ok v ∧ Q x v) ∧
-      RelE O P N R E T0 Ko S (.fn ks k) (.ClosureV ps body (.Env tys vars))
+      RelE O P N R E T0 S (.fn ks k) (.ClosureV ps body (.Env tys vars))
         (.ClosureV ps' body' (.Env tys' vars')) := by
   -- the value of the input for a value `v'` of `x`, and the one that relates to it and is equivalent to `v'`
   have pick : ∀ x v', ∃ p : Value × Value, equiv_value p.2 v' = true ∧
-      ∀ kx, Γ x = some kx → (∃ v, Q x v ∧ RelE O P N R E T0 Ko S kx v v') →
-        Q x p.1 ∧ Rel O P N R E T0 Ko S kx p.1 p.2 := by
+      ∀ kx, Γ x = some kx → (∃ v, Q x v ∧ RelE O P N R E T0 S kx v v') →
+        Q x p.1 ∧ Rel O P N R E T0 S kx p.1 p.2 := by
     intro x v'
-    by_cases h : ∃ kx, Γ x = some kx ∧ ∃ v, Q x v ∧ RelE O P N R E T0 Ko S kx v v'
+    by_cases h : ∃ kx, Γ x = some kx ∧ ∃ v, Q x v ∧ RelE O P N R E T0 S kx v v'
     · obtain ⟨kx, hx, v, hq, w, hr, e⟩ := h
       exact ⟨(v, w), e, fun kx' hx' _ => by rw [hx] at hx'; cases hx'; exact ⟨hq, hr⟩⟩
     · exact ⟨(v', v'), Inox.Equivalent.eqv_refl _, fun kx hx hv => absurd ⟨kx, hx, hv⟩ h⟩

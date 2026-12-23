@@ -163,11 +163,11 @@ theorem Back.refl {α : Type} (r : Result α) : Back Eq r r :=
 
 section
 variable {O : Oracle} {Ps P : Program} {N : Names} {R : Nat → Value → Value → Prop}
-  {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {Ko : Value → Prop} {S : Sig}
+  {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {S : Sig}
   {A A' : Asm} {fuel : Int} {env env' : Env} {a a' : Expr}
 
 theorem Back.bool
-    (h : Back (Rel O P N R E T0 Ko S .bool) (fevalA A noGraph O Ps fuel env a)
+    (h : Back (Rel O P N R E T0 S .bool) (fevalA A noGraph O Ps fuel env a)
       (fevalA A' noGraph O P fuel env' a')) :
     Back Eq (feval_boolA A noGraph O Ps fuel env a) (feval_boolA A' noGraph O P fuel env' a') := by
   rw [feval_boolA, feval_boolA]
@@ -178,7 +178,7 @@ theorem Back.bool
   · simp only [e1, e2]; cases r; exact Back.refl _
 
 theorem Back.int
-    (h : Back (Rel O P N R E T0 Ko S .int) (fevalA A noGraph O Ps fuel env a)
+    (h : Back (Rel O P N R E T0 S .int) (fevalA A noGraph O Ps fuel env a)
       (fevalA A' noGraph O P fuel env' a')) :
     Back Eq (feval_intA A noGraph O Ps fuel env a) (feval_intA A' noGraph O P fuel env' a') := by
   rw [feval_intA, feval_intA]
@@ -189,7 +189,7 @@ theorem Back.int
   · simp only [e1, e2]; cases r; exact Back.refl _
 
 theorem Back.string
-    (h : Back (Rel O P N R E T0 Ko S (.prim .string)) (fevalA A noGraph O Ps fuel env a)
+    (h : Back (Rel O P N R E T0 S (.prim .string)) (fevalA A noGraph O Ps fuel env a)
       (fevalA A' noGraph O P fuel env' a')) :
     Back Eq (feval_stringA A noGraph O Ps fuel env a) (feval_stringA A' noGraph O P fuel env' a') := by
   rw [feval_stringA, feval_stringA]
@@ -201,9 +201,9 @@ theorem Back.string
 
 
 theorem Back.set {k : Kind}
-    (h : Back (Rel O P N R E T0 Ko S (.set k)) (fevalA A noGraph O Ps fuel env a)
+    (h : Back (Rel O P N R E T0 S (.set k)) (fevalA A noGraph O Ps fuel env a)
       (fevalA A' noGraph O P fuel env' a')) :
-    Back (Rel O P N R E T0 Ko S (.set k)) (feval_setA A noGraph O Ps fuel env a)
+    Back (Rel O P N R E T0 S (.set k)) (feval_setA A noGraph O Ps fuel env a)
       (feval_setA A' noGraph O P fuel env' a') := by
   rw [feval_setA, feval_setA]
   rcases Back.cases h with ⟨e1, e2⟩ | e1 | ⟨_, e1, e2⟩ | ⟨v, v', e1, e2, r⟩
@@ -328,26 +328,26 @@ end
 
 section
 variable {O : Oracle} {Ps P : Program} {N : Names} {R : Nat → Value → Value → Prop}
-  {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {Ko : Value → Prop} {S : Sig}
+  {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {S : Sig}
   {inv bi eq b1 b2 : Id}
 
 /-- The `Back` of a subterm, from its being stuck where its encoding is and `ok_back`. -/
-theorem back_of (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
+theorem back_of (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
     (hF : Funs O Ps P N T0 S) (hasms : S.asms = true) {A A' : Asm}
-    (hA : AsmPairs O P N R E T0 Ko S (fun a b => Stops b a) A A') {Te : Nat → Ty → Prop}
+    (hA : AsmPairs O P N R E T0 S (fun a b => Stops b a) A A') {Te : Nat → Ty → Prop}
     {Γ : Id → Option Kind} {e e' : Expr} {k : Kind} {u : Bool} (h : Encodes N S Te true Γ e e' k u)
-    {env env' : Env} (hE : EnvAlike O P N R E T0 Ko S Te Γ env env') {fuel : Int}
+    {env env' : Env} (hE : EnvAlike O P N R E T0 S Te Γ env env') {fuel : Int}
     (hs : fevalA A' noGraph O P fuel env' e' = .Stuck → fevalA A noGraph O Ps fuel env e = .Stuck) :
-    Back (Rel O P N R E T0 Ko S k) (fevalA A noGraph O Ps fuel env e)
+    Back (Rel O P N R E T0 S k) (fevalA A noGraph O Ps fuel env e)
       (fevalA A' noGraph O P fuel env' e') :=
   ⟨hs, fun _ hv' => (ok_back hB hSo hF hasms hA h hE hv').elim
     (fun ⟨v, hR, e⟩ => .inr ⟨v, e, hR⟩) .inl⟩
 
 /-- The `Back` of the values of a tuple is that of its list of terms. -/
 theorem Back.list {A A' : Asm} {fuel : Int} {env env' : Env} {es es' : List Expr} {ks : List Kind}
-    (h : Back (Rel O P N R E T0 Ko S (.tuple ks)) (fevalA A noGraph O Ps fuel env (.Tuple es))
+    (h : Back (Rel O P N R E T0 S (.tuple ks)) (fevalA A noGraph O Ps fuel env (.Tuple es))
       (fevalA A' noGraph O P fuel env' (.Tuple es'))) :
-    Back (fun vs vs' => Rel O P N R E T0 Ko S (.tuple ks) (.TupleV vs) (.TupleV vs'))
+    Back (fun vs vs' => Rel O P N R E T0 S (.tuple ks) (.TupleV vs) (.TupleV vs'))
       (feval_listA A noGraph O Ps fuel env es) (feval_listA A' noGraph O P fuel env' es') := by
   obtain ⟨h1, h2⟩ := h
   simp only [fevalA] at h1 h2
@@ -404,9 +404,9 @@ theorem call_oof {A : Asm} {O : Oracle} {Q : Program} {f : Id} {fuel : Int} (hf 
 
 
 theorem envAlike_bind {Te : Nat → Ty → Prop} {Γ : Id → Option Kind} {env env' : Env}
-    (hE : EnvAlike O P N R E T0 Ko S Te Γ env env') (x : Id) {kx : Kind} {w w' : Value}
-    (hR : Rel O P N R E T0 Ko S kx w w') :
-    EnvAlike O P N R E T0 Ko S Te (fun y => if y = x then some kx else Γ y) (env_bind env x w)
+    (hE : EnvAlike O P N R E T0 S Te Γ env env') (x : Id) {kx : Kind} {w w' : Value}
+    (hR : Rel O P N R E T0 S kx w w') :
+    EnvAlike O P N R E T0 S Te (fun y => if y = x then some kx else Γ y) (env_bind env x w)
       (env_bind env' x w') := by
   refine ⟨by rw [bind_tys, bind_tys]; exact hE.1, fun y k hy => ?_⟩
   by_cases hyx : y = x
@@ -421,40 +421,40 @@ theorem envAlike_bind {Te : Nat → Ty → Prop} {Γ : Id → Option Kind} {env 
       by simpa [env_bind, env_vars, lookup_var, hyx] using h2, hRu⟩
 
 theorem envAlike_bind_none {Te : Nat → Ty → Prop} {Γ : Id → Option Kind} {env env' : Env}
-    (hE : EnvAlike O P N R E T0 Ko S Te Γ env env') (x : Id) (w' : Value) :
-    EnvAlike O P N R E T0 Ko S Te (fun y => if y = x then none else Γ y) env
+    (hE : EnvAlike O P N R E T0 S Te Γ env env') (x : Id) (w' : Value) :
+    EnvAlike O P N R E T0 S Te (fun y => if y = x then none else Γ y) env
       (env_bind env' x w') :=
   ⟨by rw [bind_tys]; exact hE.1, bind_none hE.2⟩
 
-variable (O Ps P N R E T0 Ko S) in
+variable (O Ps P N R E T0 S) in
 /-- The claim of the induction at the fuel `n`: where an encoding with the converse is stuck, the
 expression of the input is stuck at the same fuel. -/
 def SB (A A' : Asm) (n : Nat) : Prop :=
   ∀ {Te : Nat → Ty → Prop} {Γ : Id → Option Kind} {e e' : Expr} {k : Kind} {u : Bool},
-    Encodes N S Te true Γ e e' k u → ∀ env env', EnvAlike O P N R E T0 Ko S Te Γ env env' →
+    Encodes N S Te true Γ e e' k u → ∀ env env', EnvAlike O P N R E T0 S Te Γ env env' →
       ∀ fuel : Int, fuel ≤ n → fevalA A' noGraph O P fuel env' e' = .Stuck →
         fevalA A noGraph O Ps fuel env e = .Stuck
 
 /-- The calls of a function and of its encoding, to arguments that relate, given the claim at
 less fuel. -/
-theorem call_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
+theorem call_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
     (hF : Funs O Ps P N T0 S) (hasms : S.asms = true) {A A' : Asm}
-    (hA : AsmPairs O P N R E T0 Ko S (fun a b => Stops b a) A A') {n : Nat}
-    (hlt : ∀ m < n, SB O Ps P N R E T0 Ko S A A' m) {f : Id} {Tf : Nat → Ty → Prop}
+    (hA : AsmPairs O P N R E T0 S (fun a b => Stops b a) A A') {n : Nat}
+    (hlt : ∀ m < n, SB O Ps P N R E T0 S A A' m) {f : Id} {Tf : Nat → Ty → Prop}
     {tparams params : List Id} {body body' : Expr} {ks : List Kind} {kb : Kind} {ub : Bool}
     (hFS : FunIn f tparams params body Ps) (hFP : FunIn f tparams params body' P)
     (hEnc : Encodes N S Tf true (fun x => (params.zip ks).lookup x) body body' kb ub)
     {tps tps' : List Ty} {tenv tenv' : List TypeBinding}
     (hT : TysAt O N Tf T0 (bind_types tparams tps tenv) (bind_types tparams tps' tenv'))
-    {vs vs' : List Value} (hR : Rel O P N R E T0 Ko S (.tuple ks) (.TupleV vs) (.TupleV vs'))
+    {vs vs' : List Value} (hR : Rel O P N R E T0 S (.tuple ks) (.TupleV vs) (.TupleV vs'))
     {fuel : Int} (hfn : fuel ≤ n) :
-    Back (Rel O P N R E T0 Ko S kb) (fcallA A noGraph O Ps fuel f tps tenv vs)
+    Back (Rel O P N R E T0 S kb) (fcallA A noGraph O Ps fuel f tps tenv vs)
       (fcallA A' noGraph O P fuel f tps' tenv' vs') := by
   by_cases hf : 0 < fuel
   · rcases bind_all_ok_or_stuck params vs' with ⟨bs', hbs'⟩ | hbs'
     · obtain ⟨bs, hbs, hl⟩ := rel_bind_back hR hbs'
       rw [call_fun hFS hf _ _ hbs, call_fun hFP hf _ _ hbs']
-      have hE : EnvAlike O P N R E T0 Ko S Tf (fun x => (params.zip ks).lookup x)
+      have hE : EnvAlike O P N R E T0 S Tf (fun x => (params.zip ks).lookup x)
           (Env.Env (bind_types tparams tps tenv) bs) (Env.Env (bind_types tparams tps' tenv') bs') :=
         ⟨hT, hl⟩
       exact back_of hB hSo hF hasms hA hEnc hE
@@ -467,15 +467,15 @@ theorem call_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
 
 /-- Where the encoded program is stuck constructing a value, so is the input, given the claim at
 less fuel. -/
-theorem construct_stuck (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
+theorem construct_stuck (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
     (hF : Funs O Ps P N T0 S) (hasms : S.asms = true) {A A' : Asm}
-    (hA : AsmPairs O P N R E T0 Ko S (fun a b => Stops b a) A A') {n : Nat}
-    (hlt : ∀ m < n, SB O Ps P N R E T0 Ko S A A' m) {Te : Nat → Ty → Prop} {u : Bool} {c s : Id}
+    (hA : AsmPairs O P N R E T0 S (fun a b => Stops b a) A A') {n : Nat}
+    (hlt : ∀ m < n, SB O Ps P N R E T0 S A A' m) {Te : Nat → Ty → Prop} {u : Bool} {c s : Id}
     {fs : List (Id × Kind)} (hc : CtorIn S.invs c s fs Ps) (hc' : CtorIn S.invs c s fs P)
     {tps : List Ty} {k : Kind} (hi : ∀ g, S.invs s = some g → InvCall S Te true u g tps k)
     (hnb : noBags N tps = true) {env env' : Env}
     (hT : TysAt O N Te T0 (env_types env) (env_types env')) {vs vs' : List Value}
-    (hR : Rel O P N R E T0 Ko S k (.ADTV c (erase_all (O.resolve_all (env_types env) tps)) vs)
+    (hR : Rel O P N R E T0 S k (.ADTV c (erase_all (O.resolve_all (env_types env) tps)) vs)
       (.ADTV c (erase_all (O.resolve_all (env_types env') (encTys N tps))) vs')) {fuel : Int}
     (hfn : fuel ≤ n)
     (hv : fconstructA A' noGraph O P fuel env' c (encTys N tps) vs' = .Stuck) :
@@ -503,34 +503,34 @@ theorem construct_stuck (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : 
       · cases hRr
         simp [invRes] at hv
 
-variable (O Ps P N R E T0 Ko S) in
+variable (O Ps P N R E T0 S) in
 /-- The claim for one encoding `e'` of `e`, of the kinds of variables `Γ`. -/
 def StuckAt (A A' : Asm) (n : Nat) (Te : Nat → Ty → Prop) (Γ : Id → Option Kind) (e e' : Expr) :
     Prop :=
-  ∀ env env', EnvAlike O P N R E T0 Ko S Te Γ env env' → ∀ fuel : Int, fuel ≤ n →
+  ∀ env env', EnvAlike O P N R E T0 S Te Γ env env' → ∀ fuel : Int, fuel ≤ n →
     fevalA A' noGraph O P fuel env' e' = .Stuck → fevalA A noGraph O Ps fuel env e = .Stuck
 
-variable (O Ps P N R E T0 Ko S) in
+variable (O Ps P N R E T0 S) in
 /-- The claim for each term of a tuple, which the operations that read the terms one by one, as
 literals of maps do, need. -/
 def EachStuck (A A' : Asm) (n : Nat) (Te : Nat → Ty → Prop) (Γ : Id → Option Kind) :
     List Kind → List Expr → List Expr → Prop
   | k :: ks, x :: xs, x' :: xs' => (∃ u, Encodes N S Te true Γ x x' k u) ∧
-      StuckAt O Ps P N R E T0 Ko S A A' n Te Γ x x' ∧ EachStuck A A' n Te Γ ks xs xs'
+      StuckAt O Ps P N R E T0 S A A' n Te Γ x x' ∧ EachStuck A A' n Te Γ ks xs xs'
   | [], [], [] => True
   | _, _, _ => False
 
 /-- Environments that relate, without the variable `x`, which the encoded one binds. -/
 theorem envAlike_hide {Te : Nat → Ty → Prop} {Γ : Id → Option Kind} {env env' : Env}
-    (hE : EnvAlike O P N R E T0 Ko S Te Γ env env') (x : Id) (w : Value) :
-    EnvAlike O P N R E T0 Ko S Te (fun y => if y = x then none else Γ y) env
+    (hE : EnvAlike O P N R E T0 S Te Γ env env') (x : Id) (w : Value) :
+    EnvAlike O P N R E T0 S Te (fun y => if y = x then none else Γ y) env
       (env_bind env' x w) :=
   ⟨by rw [bind_tys]; exact hE.1, bind_none hE.2⟩
 
 /-- Where the tree that the encoder reads of a bag is stuck, so is the bag of the input. -/
 theorem opnd_stuck (hW : HasWrap N eq P) {A A' : Asm} {fuel : Int} {env env' : Env} {i : Nat}
     {e e' t : Expr} (ho : IsOperand N e' t)
-    (hb : Back (Rel O P N R E T0 Ko S (.bag i)) (fevalA A noGraph O Ps fuel env e)
+    (hb : Back (Rel O P N R E T0 S (.bag i)) (fevalA A noGraph O Ps fuel env e)
       (fevalA A' noGraph O P fuel env' e'))
     (ht : fevalA A' noGraph O P fuel env' t = .Stuck) :
     feval_bagA A noGraph O Ps fuel env e = .Stuck := by
@@ -545,7 +545,7 @@ theorem opnd_stuck (hW : HasWrap N eq P) {A A' : Asm} {fuel : Int} {env env' : E
 is a bag. -/
 theorem opnd_ok (hW : HasWrap N eq P) {A A' : Asm} {fuel : Int} {env env' : Env} {i : Nat}
     {e e' t : Expr} (ho : IsOperand N e' t)
-    (hb : Back (Rel O P N R E T0 Ko S (.bag i)) (fevalA A noGraph O Ps fuel env e)
+    (hb : Back (Rel O P N R E T0 S (.bag i)) (fevalA A noGraph O Ps fuel env e)
       (fevalA A' noGraph O P fuel env' e'))
     {w : Value} (ht : fevalA A' noGraph O P fuel env' t = .Ok w) :
     feval_bagA A noGraph O Ps fuel env e = .Stuck ∨
@@ -557,7 +557,7 @@ theorem opnd_ok (hW : HasWrap N eq P) {A A' : Asm} {fuel : Int} {env env' : Env}
   · cases hR; rw [e1]; exact .inr ⟨_, _, rfl⟩
 
 /-- The bags of the encoder are never stuck themselves. -/
-theorem wrap_stuck (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) {A' : Asm} {fuel : Int}
+theorem wrap_stuck (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) {A' : Asm} {fuel : Int}
     {env' : Env} {tps : List Ty} {x : Expr}
     (h : fevalA A' noGraph O P fuel env' (.ADT N.wrap tps [x]) = .Stuck) :
     fevalA A' noGraph O P fuel env' x = .Stuck := by
@@ -566,7 +566,7 @@ theorem wrap_stuck (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) {A' : Asm} {
   | OutOfFuel => simp [fevalA, feval_listA, hx] at h
   | Ok w => simp [fevalA, feval_listA, hx, construct_wrap hB.wrap] at h
 
-theorem leaf_ns (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) {A' : Asm} {fuel : Int}
+theorem leaf_ns (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) {A' : Asm} {fuel : Int}
     {env' : Env} {tps : List Ty} :
     fevalA A' noGraph O P fuel env' (.ADT N.leaf tps []) ≠ .Stuck := by
   simp only [fevalA, feval_listA]
@@ -578,7 +578,7 @@ theorem ite_false_eval {A' : Asm} {Q : Program} {fuel : Int} {env' : Env} {a b :
   simp [fevalA, feval_boolA]
 
 /-- Where the encoding of an operation on two bags is stuck, the encoding of one of them is. -/
-theorem node_stuck (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) {A' : Asm} {fuel : Int}
+theorem node_stuck (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) {A' : Asm} {fuel : Int}
     {env' : Env} {tps' : List Ty} {j : Int} {x y : Expr}
     (h : fevalA A' noGraph O P fuel env' (.ADT N.node tps' [.IntegerLiteral j, x, y]) = .Stuck) :
     fevalA A' noGraph O P fuel env' x = .Stuck ∨
@@ -596,7 +596,7 @@ theorem node_stuck (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) {A' : Asm} {
       exact absurd h (construct_node_ns hB.names hB.bags hB.sort _ _)
 
 /-- Where the encoding of an element of a bag is stuck, so is the element. -/
-theorem elem_stuck (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) {A' : Asm} {fuel : Int}
+theorem elem_stuck (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) {A' : Asm} {fuel : Int}
     {env' : Env} {tps : List Ty} {x : Expr} {n : Int} (hn : 0 ≤ n)
     (h : fevalA A' noGraph O P fuel env' (.ADT N.elem tps [x, .IntegerLiteral n]) = .Stuck) :
     fevalA A' noGraph O P fuel env' x = .Stuck := by
@@ -609,7 +609,7 @@ theorem elem_stuck (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) {A' : Asm} {
 
 /-- The encoder's multiplicity of an element in the tree of a bag isn't stuck, whatever the
 fuel. -/
-theorem get_ns (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) {A' : Asm} {i : Nat}
+theorem get_ns (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) {A' : Asm} {i : Nat}
     {xs : List BagEntry} {t : Value} (henc : Enc O P N (R i) (E i) xs t) {w w' : Value}
     (hw : R i w w') (fuel : Int) (tps : List Ty) (tenv : List TypeBinding) :
     fcallA A' noGraph O P fuel N.get tps tenv [t, w'] = .OutOfFuel ∨
@@ -622,13 +622,13 @@ theorem get_ns (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) {A' : Asm} {i : 
   · exact .inr (h ▸ e)
 
 /-- The claim and `ok_back` for each term of a tuple, whose kinds relate only equal values. -/
-theorem each_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
+theorem each_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
     (hF : Funs O Ps P N T0 S) (hasms : S.asms = true) {A A' : Asm}
-    (hA : AsmPairs O P N R E T0 Ko S (fun a b => Stops b a) A A') {n : Nat}
+    (hA : AsmPairs O P N R E T0 S (fun a b => Stops b a) A A') {n : Nat}
     {Te : Nat → Ty → Prop} {Γ : Id → Option Kind} {env env' : Env}
-    (hE : EnvAlike O P N R E T0 Ko S Te Γ env env') {fuel : Int} (hfn : fuel ≤ n) :
-    ∀ {ks : List Kind}, (∀ k ∈ ks, ∀ v v', Rel O P N R E T0 Ko S k v v' → v' = v) →
-      ∀ {es es' : List Expr}, EachStuck O Ps P N R E T0 Ko S A A' n Te Γ ks es es' →
+    (hE : EnvAlike O P N R E T0 S Te Γ env env') {fuel : Int} (hfn : fuel ≤ n) :
+    ∀ {ks : List Kind}, (∀ k ∈ ks, ∀ v v', Rel O P N R E T0 S k v v' → v' = v) →
+      ∀ {es es' : List Expr}, EachStuck O Ps P N R E T0 S A A' n Te Γ ks es es' →
       ∀ x x', (x, x') ∈ es.zip es' →
         (fevalA A' noGraph O P fuel env' x' = .Stuck → fevalA A noGraph O Ps fuel env x = .Stuck) ∧
         ∀ v, fevalA A' noGraph O P fuel env' x' = .Ok v →
@@ -674,7 +674,7 @@ theorem gt_ite_stuck {A' : Asm} {Q : Program} {fuel : Int} {env' : Env} {a x y :
 
 /-- Where the encoding of an element of a bag is stuck, the element is stuck, or its multiplicity
 is stuck or negative. -/
-theorem elem2_stuck (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) {A' : Asm} {fuel : Int}
+theorem elem2_stuck (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) {A' : Asm} {fuel : Int}
     {env' : Env} {tps : List Ty} {x y : Expr}
     (h : fevalA A' noGraph O P fuel env' (.ADT N.elem tps [x, y]) = .Stuck) :
     fevalA A' noGraph O P fuel env' x = .Stuck ∨ ∃ w, fevalA A' noGraph O P fuel env' x = .Ok w ∧
@@ -712,19 +712,19 @@ theorem take_le {O : Oracle} {Q : Program} (hO : O.Sound) {n m : Int} (h : n ≤
   Inox.Bridge.le_map_take hO fun a b => Inox.Bridge.value_eq_mono_all hO h a b
 
 /-- The entries of literals of maps, whose keys and values have the claim, read one by one. -/
-theorem entries_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
+theorem entries_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
     (hF : Funs O Ps P N T0 S) (hasms : S.asms = true) {A A' : Asm}
-    (hA : AsmPairs O P N R E T0 Ko S (fun a b => Stops b a) A A') {n : Nat}
+    (hA : AsmPairs O P N R E T0 S (fun a b => Stops b a) A A') {n : Nat}
     {Te : Nat → Ty → Prop} {Γ : Id → Option Kind} {env env' : Env}
-    (hE : EnvAlike O P N R E T0 Ko S Te Γ env env') {fuel : Int} (hfn : fuel ≤ n) {kk kv : Kind} :
+    (hE : EnvAlike O P N R E T0 S Te Γ env env') {fuel : Int} (hfn : fuel ≤ n) {kk kv : Kind} :
     ∀ (m : Nat) {ks ks' vs vs' : List Expr},
-      EachStuck O Ps P N R E T0 Ko S A A' n Te Γ (List.replicate m kk) ks ks' →
-      EachStuck O Ps P N R E T0 Ko S A A' n Te Γ (List.replicate m kv) vs vs' →
+      EachStuck O Ps P N R E T0 S A A' n Te Γ (List.replicate m kk) ks ks' →
+      EachStuck O Ps P N R E T0 S A A' n Te Γ (List.replicate m kv) vs vs' →
       ∀ {acc acc' : List MapEntry},
-      Inox.SetOps.Each (Inox.SetOps.EntryRel (fun v' v => Rel O P N R E T0 Ko S kk v v')
-        (fun v' v => Rel O P N R E T0 Ko S kv v v')) acc' acc →
-      Back (fun xs xs' => Inox.SetOps.Each (Inox.SetOps.EntryRel (fun v' v => Rel O P N R E T0 Ko S kk v v')
-          (fun v' v => Rel O P N R E T0 Ko S kv v v')) xs' xs)
+      Inox.SetOps.Each (Inox.SetOps.EntryRel (fun v' v => Rel O P N R E T0 S kk v v')
+        (fun v' v => Rel O P N R E T0 S kv v v')) acc' acc →
+      Back (fun xs xs' => Inox.SetOps.Each (Inox.SetOps.EntryRel (fun v' v => Rel O P N R E T0 S kk v v')
+          (fun v' v => Rel O P N R E T0 S kv v v')) xs' xs)
         (feval_map_entriesA A noGraph O Ps fuel env acc (List.zipWith ExprPair.ExprPair ks vs))
         (feval_map_entriesA A' noGraph O P fuel env' acc' (List.zipWith ExprPair.ExprPair ks' vs')) := by
   intro m
@@ -756,7 +756,7 @@ theorem entries_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.O
     simp only [e1, e2]
     have a : Inox.SetOps.Agree _ (map_put O P fuel acc' x' y') (map_put O Ps fuel acc x y) :=
       Inox.SetOps.map_put_agree (rel_value_eq_agree hB.eqs)
-      (R' := fun v' v => Rel O P N R E T0 Ko S kv v v') hRk hRv h
+      (R' := fun v' v => Rel O P N R E T0 S kv v v') hRk hRv h
     cases e : map_put O P fuel acc' x' y' with
     | Ok z' =>
       rw [e] at a
@@ -771,18 +771,18 @@ theorem entries_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.O
 
 /-- **Where an encoding with the converse is stuck, the expression of the input is stuck at the
 same fuel.** -/
-theorem stuck_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
+theorem stuck_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
     (hF : Funs O Ps P N T0 S) (hasms : S.asms = true) {A A' : Asm}
-    (hA : AsmPairs O P N R E T0 Ko S (fun a b => Stops b a) A A') :
-    ∀ n, SB O Ps P N R E T0 Ko S A A' n := by
+    (hA : AsmPairs O P N R E T0 S (fun a b => Stops b a) A A') :
+    ∀ n, SB O Ps P N R E T0 S A A' n := by
   intro n
   induction n using Nat.strongRecOn with
   | _ n ihn =>
   suffices h : ∀ {Te : Nat → Ty → Prop} {cl : Bool} {Γ : Id → Option Kind} {e e' : Expr} {k : Kind}
       {u : Bool}, Encodes N S Te cl Γ e e' k u → cl = true →
-        StuckAt O Ps P N R E T0 Ko S A A' n Te Γ e e' ∧
+        StuckAt O Ps P N R E T0 S A A' n Te Γ e e' ∧
         ∀ es es' ks, e = .Tuple es → e' = .Tuple es' → k = .tuple ks →
-          EachStuck O Ps P N R E T0 Ko S A A' n Te Γ ks es es' from by
+          EachStuck O Ps P N R E T0 S A A' n Te Γ ks es es' from by
     intro _ _ _ _ _ _ he; exact (h he rfl).1
   intro Te cl Γ e e' k u h
   induction h with
@@ -1363,7 +1363,7 @@ theorem stuck_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
     subst hcl
     refine ⟨?_, by intro _ _ _ h; cases h⟩
     intro env env' hE fuel hfn hv'
-    have hS := hA.2.2 hp hkp env env' hE
+    have hS := hA hp hkp env env' hE
     simp only [fevalA] at hv' ⊢
     split at hv'
     · next h1 =>
@@ -1725,7 +1725,7 @@ theorem stuck_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
     simp only [e1, e2] at hv' ⊢
     obtain ⟨kt, kt', vt, vt', xs, xs', d, d', rfl, rfl, hxs, hd, _, _⟩ := rel_map_inv hRm
     simp only [] at hv' ⊢
-    exact Inox.SetOps.map_get_back hB.sound (rel_value_eq_agree hB.eqs) (R' := fun v' v => Rel O P N R E T0 Ko S _ v v') hRk hd
+    exact Inox.SetOps.map_get_back hB.sound (rel_value_eq_agree hB.eqs) (R' := fun v' v => Rel O P N R E T0 S _ v v') hRk hd
       (hxs.symm.imp fun _ _ h => h.symm) hv'
   | mapUpdated hn hm hk hw ihm ihk ihw =>
     intro hcl
@@ -1755,7 +1755,7 @@ theorem stuck_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
     simp only [] at hv' ⊢
     split at hv'
     · cases hv'
-    · next heq => rw [Inox.SetOps.map_put_back (rel_value_eq_agree hB.eqs) (R' := fun v' v => Rel O P N R E T0 Ko S _ v v') hRk hRw
+    · next heq => rw [Inox.SetOps.map_put_back (rel_value_eq_agree hB.eqs) (R' := fun v' v => Rel O P N R E T0 S _ v v') hRk hRw
       (hxs.symm.imp fun _ _ h => h.symm) heq]
     · cases hv'
   | @mapLit cl Γ u kk kv ks ks' vs vs' d d' kt vt hn hkt hvt hks hvs hd ihks ihvs ihd =>
@@ -2107,7 +2107,7 @@ theorem stuck_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
     simp only [set_elems]
     have he := rel_value_eq_agree (T0 := T0) (fuel := fuel - 1 - 1) (k := kk) hB.eqs
     have aw := Inox.SetOps.map_without_agree hB.sound he
-      (R' := fun v' v => Rel O P N R E T0 Ko S kv v v') hks.symm (hys.symm.imp fun _ _ h => h.symm)
+      (R' := fun v' v => Rel O P N R E T0 S kv v v') hks.symm (hys.symm.imp fun _ _ h => h.symm)
     cases hw' : map_without O P (fuel - 1 - 1) ys' ks' with
     | OutOfFuel => simp only [hw', reduceCtorEq] at hv'
     | Stuck =>
@@ -2127,7 +2127,7 @@ theorem stuck_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
       simp only [hw'] at hv'
       simp only [hr2]
       have at' := Inox.SetOps.map_take_agree hB.sound he
-        (R' := fun v' v => Rel O P N R E T0 Ko S kv v v') hd1 (hxs.symm.imp fun _ _ h => h.symm)
+        (R' := fun v' v => Rel O P N R E T0 S kv v v') hd1 (hxs.symm.imp fun _ _ h => h.symm)
         hks.symm hrr
       cases hz' : map_take O P (fuel - 1 - 1) rest' ks' xs' d1' with
       | OutOfFuel => simp only [hz', reduceCtorEq] at hv'
@@ -2169,7 +2169,7 @@ theorem stuck_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
     simp only [set_elems] at hv' ⊢
     have he := rel_value_eq_agree (T0 := T0) (fuel := fuel) (k := kk) hB.eqs
     have aw := Inox.SetOps.map_without_agree hB.sound he
-      (R' := fun v' v => Rel O P N R E T0 Ko S kv v v') hks.symm (hys.symm.imp fun _ _ h => h.symm)
+      (R' := fun v' v => Rel O P N R E T0 S kv v v') hks.symm (hys.symm.imp fun _ _ h => h.symm)
     cases hw' : map_without O P fuel ys' ks' with
     | OutOfFuel => simp only [hw', reduceCtorEq] at hv'
     | Stuck =>
@@ -2181,7 +2181,7 @@ theorem stuck_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
       simp only [hw'] at hv'
       simp only [hr]
       have at' := Inox.SetOps.map_take_agree hB.sound he
-        (R' := fun v' v => Rel O P N R E T0 Ko S kv v v') hd1 (hxs.symm.imp fun _ _ h => h.symm)
+        (R' := fun v' v => Rel O P N R E T0 S kv v v') hd1 (hxs.symm.imp fun _ _ h => h.symm)
         hks.symm hrr
       cases hz' : map_take O P fuel rest' ks' xs' d1' with
       | OutOfFuel => simp only [hz', reduceCtorEq] at hv'
@@ -2195,15 +2195,15 @@ end StuckBack
 
 section
 variable {O : Oracle} {Ps P : Program} {N : Names} {R : Nat → Value → Value → Prop}
-  {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {Ko : Value → Prop} {S : Sig}
+  {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {S : Sig}
   {inv bi eq b1 b2 : Id}
 
 /-- **Where an encoding with the converse ends, the expression of the input ends too**, where its
 assumptions stop evaluation where the encoded ones do: at the same fuel, an encoding with a value
 comes from an input with a value or stuck (`ok_back`), and one that is stuck from one that is
 stuck (`StuckBack.stuck_back`). -/
-theorem endsBack (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
-    (hF : Funs O Ps P N T0 S) (hasms : S.asms = true) : EndsBack O Ps P N R E T0 Ko S := by
+theorem endsBack (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
+    (hF : Funs O Ps P N T0 S) (hasms : S.asms = true) : EndsBack O Ps P N R E T0 S := by
   intro A A' hA Te Γ e e' k u h env env' hE n hn
   refine ⟨n, ?_⟩
   cases hr : fevalA A' noGraph O P n env' e' with

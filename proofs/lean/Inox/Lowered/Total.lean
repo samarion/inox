@@ -13,14 +13,19 @@ their kinds with any fuel, wherever the variables of the context have values of 
 can't get stuck, so the input doesn't get stuck on them where the lowered expression, which
 doesn't evaluate them, wouldn't. -/
 
-theorem total_ok {A : Asm} {G G' : Graph} {O O' : Oracle} {P P' : Program} {K : Id → Option Id}
-    {C : Codes} {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop} {B : Int}
-    {Γ : Id → Option (Expr × LK)} {env env' : Env} (hΓ : EnvOk G' O' P' K C T Cd B Γ env env')
+/-- The variables of `Γ` have values of their kinds in `env`. -/
+def EnvHas (T : Id → List Ty → Option (Id × List LK)) (Cd : Id → Value → Prop)
+    (Γ : Id → Option (Expr × LK)) (env : Env) : Prop :=
+  ∀ x y k, Γ x = some (y, k) → ∃ v, lookup_var (env_vars env) x = .Ok v ∧ Has T Cd k v
+
+theorem total_ok {A : Asm} {G : Graph} {O : Oracle} {P : Program}
+    {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop}
+    {Γ : Id → Option (Expr × LK)} {env : Env} (hΓ : EnvHas T Cd Γ env)
     {a : Expr} {k : LK} (h : TotalK Γ a k) (fuel : Int) :
     ∃ v, fevalA A G O P fuel env a = .Ok v ∧ Has T Cd k v := by
   induction h with
   | var hx =>
-    obtain ⟨v, hl, hk, -⟩ := hΓ _ _ _ hx
+    obtain ⟨v, hl, hk⟩ := hΓ _ _ _ hx
     exact ⟨v, by rw [fevalA]; exact hl, hk⟩
   | int n => exact ⟨_, by rw [fevalA], .int n⟩
   | bool b => exact ⟨_, by rw [fevalA], .bool b⟩
@@ -74,13 +79,109 @@ theorem total_ok {A : Asm} {G G' : Graph} {O O' : Oracle} {P P' : Program} {K : 
   | lambda _ _ => exact ⟨_, by rw [fevalA], .any _⟩
   | forallQ _ _ => exact ⟨_, by rw [fevalA], .any _⟩
 
+theorem EnvOk.has {G : Graph} {O : Oracle} {P : Program} {K : CMap} {C : Codes}
+    {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop} {B : Int}
+    {Γ : Id → Option (Expr × LK)} {env env' : Env} {CT : DCodes}
+    (h : EnvOk G O P K C T Cd B Γ env env' CT) : EnvHas T Cd Γ env := fun x y k hx =>
+  let ⟨v, hl, hk, _⟩ := h x y k hx
+  ⟨v, hl, hk⟩
+
+/-- A lambda with lets around it whose values can't get stuck doesn't get stuck. -/
+theorem lets_not_stuck {A : Asm} {G : Graph} {O : Oracle} {P : Program}
+    {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop} {ps : List Param}
+    {b : Expr} (fuel : Int) : ∀ {ds : List (Id × Expr)} {Γ : Id → Option (Expr × LK)} {env : Env},
+    EnvHas T Cd Γ env → LetsTotal Γ ds →
+    fevalA A G O P fuel env (letsE ds (.Lambda ps b)) ≠ .Stuck
+  | [], _, _, _, _ => by
+    simp only [letsE, List.foldr_nil, fevalA]; exact fun h => by cases h
+  | (x, a) :: ds, Γ, .Env tys vs, hΓ, ⟨ha, hds⟩ => by
+    obtain ⟨v, hv, -⟩ := total_ok (A := A) (G := G) (O := O) (P := P) hΓ ha fuel
+    simp only [letsE, List.foldr_cons, fevalA, hv]
+    refine lets_not_stuck (T := T) (Cd := Cd) fuel (fun z y k hz => ?_) hds
+    simp only [bindCtx] at hz
+    split at hz
+    · next h =>
+      cases hz
+      exact ⟨v, by simp [env_bind, env_vars, lookup_var, h], .any v⟩
+    · next h =>
+      obtain ⟨w, hw, hk⟩ := hΓ _ _ _ hz
+      exact ⟨w, by simpa [env_bind, env_vars, lookup_var, h] using hw, hk⟩
+
 /-- An operand that can't get stuck doesn't. -/
 theorem total_not_stuck {A : Asm} {G G' : Graph} {O O' : Oracle} {P P' : Program}
-    {K : Id → Option Id} {C : Codes} {T : Id → Option (Id × List Ty × List LK)}
+    {K : CMap} {C : Codes} {T : Id → List Ty → Option (Id × List LK)}
     {Cd : Id → Value → Prop} {B : Int} {Γ : Id → Option (Expr × LK)} {env env' : Env}
     (hΓ : EnvOk G' O' P' K C T Cd B Γ env env') {a : Expr} {k : LK} (h : TotalK Γ a k)
     (fuel : Int) : fevalA A G O P fuel env a ≠ .Stuck := by
-  obtain ⟨v, hv, -⟩ := total_ok (A := A) (G := G) (O := O) (P := P) hΓ h fuel
+  obtain ⟨v, hv, -⟩ := total_ok (A := A) (G := G) (O := O) (P := P) hΓ.has h fuel
   rw [hv]; exact fun h => by cases h
+
+mutual
+
+/-- Where `a` gets stuck, so does an expression that always evaluates it. -/
+theorem strict_stuck {A : Asm} {G : Graph} {O : Oracle} {P : Program}
+    {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop}
+    {Γ : Id → Option (Expr × LK)} {env : Env} (hΓ : EnvHas T Cd Γ env) {a : Expr} {fuel : Int}
+    (ha : fevalA A G O P fuel env a = .Stuck) :
+    ∀ (n : Nat) (e : Expr), strictB n Γ a e = true → fevalA A G O P fuel env e = .Stuck
+  | 0, _, h => by simp [strictB] at h
+  | n + 1, e, h => by
+    unfold strictB at h
+    rw [Bool.or_eq_true] at h
+    rcases h with h | h
+    · rw [← exprEq_eq _ _ _ h]; exact ha
+    have ih := fun b hb => strict_stuck hΓ ha n b hb
+    have ihL := fun es hb => strictL_stuck hΓ ha n es hb
+    have tot : ∀ {b : Expr} {k : LK}, totalB 1000 Γ b k = true →
+        ∃ v, fevalA A G O P fuel env b = .Ok v ∧ Has T Cd k v :=
+      fun hb => total_ok hΓ (totalB_sound hb) fuel
+    split at h
+    all_goals
+      first
+      | (cases h)
+      | (have h1 := ih _ h
+         first
+         | (rw [fevalA]; simp only [h1])
+         | (rw [fevalA]; simp only [feval_boolA, h1])
+         | (rw [fevalA, feval_andA]; simp only [feval_boolA, h1])
+         | (rw [fevalA, feval_orA]; simp only [feval_boolA, h1]))
+      | (have h1 := ihL _ h
+         rw [fevalA]; simp only [h1])
+      | (simp only [Bool.or_eq_true, Bool.and_eq_true] at h
+         rcases h with h | ⟨h, h2⟩
+         · have h1 := ih _ h
+           first
+           | (rw [fevalA]; simp only [h1])
+           | (rw [fevalA]; simp only [feval_boolA, h1])
+         · first
+           | (obtain ⟨v, hv, hk⟩ := tot h
+              have h1 := ih _ h2
+              first
+              | (rw [fevalA]; simp only [hv, h1]; done)
+              | (cases hk; rename_i b
+                 rw [fevalA]; simp only [feval_boolA, hv, h1]; cases b <;> simp; done))
+           | (obtain ⟨h, h3⟩ := h
+              obtain ⟨v, hv, hk⟩ := tot h
+              have h1 := ih _ h2
+              have h4 := ih _ h3
+              cases hk; rename_i b
+              rw [fevalA]; simp only [feval_boolA, hv, h1, h4]; cases b <;> simp))
+
+theorem strictL_stuck {A : Asm} {G : Graph} {O : Oracle} {P : Program}
+    {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop}
+    {Γ : Id → Option (Expr × LK)} {env : Env} (hΓ : EnvHas T Cd Γ env) {a : Expr} {fuel : Int}
+    (ha : fevalA A G O P fuel env a = .Stuck) :
+    ∀ (n : Nat) (es : List Expr), strictL n Γ a es = true →
+      feval_listA A G O P fuel env es = .Stuck
+  | 0, _, h => by simp [strictL] at h
+  | _ + 1, [], h => by simp [strictL] at h
+  | n + 1, e :: es, h => by
+    simp only [strictL, Bool.or_eq_true, Bool.and_eq_true] at h
+    rcases h with h | ⟨h, h2⟩
+    · rw [feval_listA]; simp only [strict_stuck hΓ ha n e h]
+    · obtain ⟨v, hv, -⟩ := total_ok (A := A) (G := G) (O := O) (P := P) hΓ (totalB_sound h) fuel
+      rw [feval_listA]; simp only [hv, strictL_stuck hΓ ha n es h2]
+
+end
 
 end Inox.Lowered

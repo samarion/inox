@@ -15,54 +15,54 @@ namespace Inox.Encoded
 open Inox.Semantics Inox.Bags Inox.AsmConverse
 
 variable {O : Oracle} {Ps P : Program} {N : Names} {R : Nat → Value → Value → Prop}
-  {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {Ko : Value → Prop} {S : Sig}
+  {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {S : Sig}
   {inv bi eq b1 b2 : Id}
 
-variable (O Ps P N R E T0 Ko S) in
+variable (O Ps P N R E T0 S) in
 /-- Where a question of the encoded program is determined, those of the input that it encodes are
 determined alike: the converse of `DetEnc`. -/
 def DetBack : Prop := ∀ q' β, O.DetC QEquiv.SQ q' β →
-  ∀ q, QRel O Ps P N R E T0 Ko S q q' → O.DetC QEquiv.SQ q β
+  ∀ q, QRel O Ps P N R E T0 S q q' → O.DetC QEquiv.SQ q β
 
-variable (O Ps P N R E T0 Ko S) in
+variable (O Ps P N R E T0 S) in
 /-- The answers `qa` of the input and `qa'` of the encoded program say of the same assumptions that
 they hold. -/
 def AsmsAlike (qa qa' : Question → Bool) : Prop :=
   ∀ {Te : Nat → Ty → Prop} {Γ : Id → Option Kind} {p p' : Expr} {kp : Kind} {u : Bool},
     Encodes N S Te true Γ p p' kp u → TruthKind kp p u true →
-    ∀ env env', EnvAlike O P N R E T0 Ko S Te Γ env env' →
+    ∀ env env', EnvAlike O P N R E T0 S Te Γ env env' →
       qa (.assumption_holds Ps (capture env p) p) = qa' (.assumption_holds P (capture env' p') p')
 
 /-- The most hopeful answers of programs that determine assumptions alike agree. -/
-theorem hopeful_alike (h1 : DetEnc O Ps P N R E T0 Ko S) (h2 : DetBack O Ps P N R E T0 Ko S) :
-    AsmsAlike O Ps P N R E T0 Ko S O.hopeful O.hopeful := fun hp hkp _ _ hE => by
+theorem hopeful_alike (h1 : DetEnc O Ps P N R E T0 S) (h2 : DetBack O Ps P N R E T0 S) :
+    AsmsAlike O Ps P N R E T0 S O.hopeful O.hopeful := fun hp hkp _ _ hE => by
   have q := asm_qrel (Ps := Ps) hp hkp hE
   unfold Oracle.hopeful
   exact decide_eq_decide.2 (not_congr ⟨fun h => h1 _ _ h _ q, fun h => h2 _ _ h _ q⟩)
 
 /-- So do the most doubtful ones. -/
-theorem doubtful_alike (h1 : DetEnc O Ps P N R E T0 Ko S) (h2 : DetBack O Ps P N R E T0 Ko S) :
-    AsmsAlike O Ps P N R E T0 Ko S O.doubtful O.doubtful := fun hp hkp _ _ hE => by
+theorem doubtful_alike (h1 : DetEnc O Ps P N R E T0 S) (h2 : DetBack O Ps P N R E T0 S) :
+    AsmsAlike O Ps P N R E T0 S O.doubtful O.doubtful := fun hp hkp _ _ hE => by
   have q := asm_qrel (Ps := Ps) hp hkp hE
   unfold Oracle.doubtful
   exact decide_eq_decide.2 ⟨fun h => h1 _ _ h _ q, fun h => h2 _ _ h _ q⟩
 
 section
-variable (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok) (hF : Funs O Ps P N T0 S)
+variable (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok) (hF : Funs O Ps P N T0 S)
   (ht : S.totalFns = true) {ks : List Kind} {k : Kind} {f f' : Value} {vs vs' : List Value}
-  (hf : Rel O P N R E T0 Ko S (.fn ks k) f f')
-  (hR : Rel O P N R E T0 Ko S (.tuple ks) (.TupleV vs) (.TupleV vs')) {qa qa' : Question → Bool}
+  (hf : Rel O P N R E T0 S (.fn ks k) f f')
+  (hR : Rel O P N R E T0 S (.tuple ks) (.TupleV vs) (.TupleV vs')) {qa qa' : Question → Bool}
 include hB hSo hF ht hf hR
 
 /-- The value of a function relates to that of a function that it relates to, for answers `qa'`
 that say of the assumptions that `qa` says hold that they do. -/
 theorem apply_fwd_asm (hsim : S.asms = true → ∀ {Te : Nat → Ty → Prop} {Γ : Id → Option Kind}
       {p p' : Expr} {kp : Kind} {u : Bool}, Encodes N S Te true Γ p p' kp u → TruthKind kp p u true →
-      ∀ env env', EnvAlike O P N R E T0 Ko S Te Γ env env' →
+      ∀ env env', EnvAlike O P N R E T0 S Te Γ env env' →
         qa (.assumption_holds Ps (capture env p) p) = true →
         qa' (.assumption_holds P (capture env' p') p') = true)
     {n : Int} {v : Value} (h : apply_with O qa Ps true n f vs = .Ok v) :
-    ∃ v' m, Rel O P N R E T0 Ko S k v v' ∧ apply_with O qa' P true m f' vs' = .Ok v' := by
+    ∃ v' m, Rel O P N R E T0 S k v v' ∧ apply_with O qa' P true m f' vs' = .Ok v' := by
   have h := apply_more (qa := qa) (qa' := holdsOnly qa) (fun _ _ h => h) h
   rw [← fapply_with] at h
   obtain ⟨v', m, hr, e⟩ := rel_apply (A := Inox.FMono.asmW (holdsOnly qa) Ps)
@@ -79,11 +79,11 @@ theorem apply_fwd_asm (hsim : S.asms = true → ∀ {Te : Nat → Ty → Prop} {
 assumptions that `qa'` says hold that they do. -/
 theorem apply_back_asm (hsim : S.asms = true → ∀ {Te : Nat → Ty → Prop} {Γ : Id → Option Kind}
       {p p' : Expr} {kp : Kind} {u : Bool}, Encodes N S Te true Γ p p' kp u → TruthKind kp p u true →
-      ∀ env env', EnvAlike O P N R E T0 Ko S Te Γ env env' →
+      ∀ env env', EnvAlike O P N R E T0 S Te Γ env env' →
         qa' (.assumption_holds P (capture env' p') p') = true →
         qa (.assumption_holds Ps (capture env p) p) = true)
     {n : Int} {v' : Value} (h : apply_with O qa' P true n f' vs' = .Ok v') :
-    ∃ v, apply_with O qa Ps true n f vs = .Ok v ∧ Rel O P N R E T0 Ko S k v v' := by
+    ∃ v, apply_with O qa Ps true n f vs = .Ok v ∧ Rel O P N R E T0 S k v v' := by
   have h := apply_more (qa := qa') (qa' := holdsOnly qa') (fun _ _ h => h) h
   rw [← fapply_with] at h
   obtain ⟨v, e, hr⟩ := rel_apply_back (A := Inox.FMono.asmW (holdsOnly qa) Ps)
@@ -105,13 +105,13 @@ theorem apply_back_asm (hsim : S.asms = true → ∀ {Te : Nat → Ty → Prop} 
 end
 
 /-- Functions that relate have values that relate, for the answers of the typing of functions. -/
-theorem apply_alike_det (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
+theorem apply_alike_det (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
     (hF : Funs O Ps P N T0 S) (ht : S.totalFns = true)
-    (hD : S.asms = true → DetEnc O Ps P N R E T0 Ko S) {ks : List Kind}
-    {k : Kind} {f f' : Value} (hf : Rel O P N R E T0 Ko S (.fn ks k) f f') :
+    (hD : S.asms = true → DetEnc O Ps P N R E T0 S) {ks : List Kind}
+    {k : Kind} {f f' : Value} (hf : Rel O P N R E T0 S (.fn ks k) f f') :
     FnTyping.ApplyAlike O Ps P
-      (fun vs vs' => Rel O P N R E T0 Ko S (.tuple ks) (.TupleV vs) (.TupleV vs'))
-      (Rel O P N R E T0 Ko S k) f f' := by
+      (fun vs vs' => Rel O P N R E T0 S (.tuple ks) (.TupleV vs) (.TupleV vs'))
+      (Rel O P N R E T0 S k) f f' := by
   refine ⟨fun vs vs' hR n r e qa hqa => ?_, fun vs vs' hR qa hqa n r' e => ?_⟩
   · obtain ⟨r', m, hr, e'⟩ := apply_fwd_asm hB hSo hF ht hf hR (qa' := qa)
       (fun ha _ _ _ _ _ _ hp hkp _ _ hE h => hqa.2 _ _ (asm_encoded (hD ha) hp hkp hE
@@ -126,13 +126,13 @@ theorem apply_alike_det (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : 
     exact ⟨n, r, e1, hr⟩
 
 /-- Functions that relate correspond in both directions. -/
-theorem applyBack (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
+theorem applyBack (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
     (hF : Funs O Ps P N T0 S) (ht : S.totalFns = true)
-    (hD : S.asms = true → DetEnc O Ps P N R E T0 Ko S ∧ DetBack O Ps P N R E T0 Ko S)
-    {ks : List Kind} {k : Kind} {f f' : Value} (hf : Rel O P N R E T0 Ko S (.fn ks k) f f') :
+    (hD : S.asms = true → DetEnc O Ps P N R E T0 S ∧ DetBack O Ps P N R E T0 S)
+    {ks : List Kind} {k : Kind} {f f' : Value} (hf : Rel O P N R E T0 S (.fn ks k) f f') :
     FnTyping.ApplyBack O Ps P
-      (fun vs vs' => Rel O P N R E T0 Ko S (.tuple ks) (.TupleV vs) (.TupleV vs'))
-      (Rel O P N R E T0 Ko S k) f f' := by
+      (fun vs vs' => Rel O P N R E T0 S (.tuple ks) (.TupleV vs) (.TupleV vs'))
+      (Rel O P N R E T0 S k) f f' := by
   refine ⟨fun vs vs' hR n r e => ?_, fun vs vs' hR n r' e => ?_⟩
   · obtain ⟨r', m, hr, e'⟩ := apply_fwd_asm hB hSo hF ht hf hR (qa' := O.hopeful)
       (fun ha _ _ _ _ _ _ hp hkp _ _ hE h => by
@@ -145,14 +145,14 @@ theorem applyBack (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
 
 /-- `applyBack` for functions and arguments that relate up to equivalence. -/
 theorem applyBack_ev (hT : O.Answered) (hR : O.Respects)
-    (ha : ∀ ks k f f', Rel O P N R E T0 Ko S (.fn ks k) f f' →
+    (ha : ∀ ks k f f', Rel O P N R E T0 S (.fn ks k) f f' →
       FnTyping.ApplyBack O Ps P
-        (fun vs vs' => Rel O P N R E T0 Ko S (.tuple ks) (.TupleV vs) (.TupleV vs'))
-        (Rel O P N R E T0 Ko S k) f f') {ks : List Kind} {k : Kind} {f f' : Value}
-    (hf : RelE O P N R E T0 Ko S (.fn ks k) f f') :
+        (fun vs vs' => Rel O P N R E T0 S (.tuple ks) (.TupleV vs) (.TupleV vs'))
+        (Rel O P N R E T0 S k) f f') {ks : List Kind} {k : Kind} {f f' : Value}
+    (hf : RelE O P N R E T0 S (.fn ks k) f f') :
     FnTyping.ApplyBack O Ps P
-      (fun vs vs' => RelE O P N R E T0 Ko S (.tuple ks) (.TupleV vs) (.TupleV vs'))
-      (RelE O P N R E T0 Ko S k) f f' := by
+      (fun vs vs' => RelE O P N R E T0 S (.tuple ks) (.TupleV vs) (.TupleV vs'))
+      (RelE O P N R E T0 S k) f f' := by
   obtain ⟨g', hg, hE⟩ := hf
   have h := ha _ _ _ _ hg
   refine ⟨fun vs vs' hv n r e => ?_, fun vs vs' hv n r' e => ?_⟩

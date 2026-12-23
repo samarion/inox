@@ -25,20 +25,20 @@ open Inox.Semantics Inox.SetOps Inox.Bags
 
 section Values
 variable {O : Oracle} {Ps P : Program} {N : Names} {R : Nat → Value → Value → Prop}
-  {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {Ko : Value → Prop} {S : Sig}
+  {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {S : Sig}
   {eq b1 b2 : Id} {fuel : Int}
 
-theorem EqBase.value_eq_f (hB : EqBase O Ps P N R E Ko S eq b1 b2) {k : Kind}
-    {Q : Value → Value → Prop} (hQ : ∀ v v', Q v v' → Rel O P N R E T0 Ko S k v v') :
+theorem EqBase.value_eq_f (hB : EqBase O Ps P N R E S eq b1 b2) {k : Kind}
+    {Q : Value → Value → Prop} (hQ : ∀ v v', Q v v' → Rel O P N R E T0 S k v v') :
     EqUp O Ps P False fuel Q :=
   fun a a' b b' r ha hb he => (hB.value_eq (T0 := T0) a a' b b' r (hQ _ _ ha) (hQ _ _ hb) he).weaken
     fun h => h.elim
 
 /-- Where the equality of values that relate is stuck in the input, it is stuck in the encoded
 program, with enough fuel. -/
-theorem rel_value_eq_stuck_size (hB : EqBase O Ps P N R E Ko S eq b1 b2) :
+theorem rel_value_eq_stuck_size (hB : EqBase O Ps P N R E S eq b1 b2) :
     ∀ (n : Nat) {k : Kind}, StUp O Ps P False fuel
-      fun v v' => Rel O P N R E T0 Ko S k v v' ∧ sizeOf v < n := by
+      fun v v' => Rel O P N R E T0 S k v v' ∧ sizeOf v < n := by
   have same : ∀ {a' b' : Value}, (∀ f, O.value_eq P f a' b' = .Stuck) →
       Up False fuel fun f => O.value_eq P f a' b' = .Stuck := fun h => .pure h
   intro n
@@ -59,8 +59,8 @@ theorem rel_value_eq_stuck_size (hB : EqBase O Ps P N R E Ko S eq b1 b2) :
     obtain ⟨u, u', ys, ys', rfl, rfl, hy, _⟩ := rel_set_inv hb
     simp only [Value.SetV.sizeOf_spec] at ha hbn
     have small : ∀ {zs zs' : List Value}, sizeOf zs < n →
-        Each (Rel O P N R E T0 Ko S k) zs zs' →
-        Each (fun v v' => Rel O P N R E T0 Ko S k v v' ∧ sizeOf v < n) zs zs' := fun hz h =>
+        Each (Rel O P N R E T0 S k) zs zs' →
+        Each (fun v v' => Rel O P N R E T0 S k v v' ∧ sizeOf v < n) zs zs' := fun hz h =>
       let ⟨h1, h2⟩ := each_iff.1 h
       each_iff.2 ⟨h1, fun x x' hm => ⟨h2 x x' hm, by
         have := List.sizeOf_lt_of_mem (List.of_mem_zip hm).1; omega⟩⟩
@@ -69,13 +69,13 @@ theorem rel_value_eq_stuck_size (hB : EqBase O Ps P N R E Ko S eq b1 b2) :
   | @map kk kv kt kt' vt vt' xs xs' d d' hl hks hws hd _ _ =>
     obtain ⟨u, u', w, w', ys, ys', e, e', rfl, rfl, hy, he', _⟩ := rel_map_inv hb
     simp only [Value.MapV.sizeOf_spec] at ha hbn
-    have hx : Each (EntryRel (Rel O P N R E T0 Ko S kk) (Rel O P N R E T0 Ko S kv)) xs xs' :=
+    have hx : Each (EntryRel (Rel O P N R E T0 S kk) (Rel O P N R E T0 S kv)) xs xs' :=
       each_iff.2 ⟨hl, fun
         | .MapEntry _ _, .MapEntry _ _, hm => ⟨hks _ _ _ _ hm, hws _ _ _ _ hm⟩⟩
     have small : ∀ {zs zs' : List MapEntry}, sizeOf zs < n →
-        Each (EntryRel (Rel O P N R E T0 Ko S kk) (Rel O P N R E T0 Ko S kv)) zs zs' →
-        Each (EntryRel (fun v v' => Rel O P N R E T0 Ko S kk v v' ∧ sizeOf v < n)
-          (fun v v' => Rel O P N R E T0 Ko S kv v v' ∧ sizeOf v < n)) zs zs' := fun hz h =>
+        Each (EntryRel (Rel O P N R E T0 S kk) (Rel O P N R E T0 S kv)) zs zs' →
+        Each (EntryRel (fun v v' => Rel O P N R E T0 S kk v v' ∧ sizeOf v < n)
+          (fun v v' => Rel O P N R E T0 S kv v v' ∧ sizeOf v < n)) zs zs' := fun hz h =>
       let ⟨h1, h2⟩ := each_iff.1 h
       each_iff.2 ⟨h1, fun
         | .MapEntry k w, .MapEntry k' w', hm => by
@@ -90,9 +90,9 @@ theorem rel_value_eq_stuck_size (hB : EqBase O Ps P N R E Ko S eq b1 b2) :
     | elem _ _ _ hw =>
       rw [(hB.keyS i).eq _ _ _ ⟨_, hv⟩ ⟨_, hw⟩] at he
       cases he
-  | other a v hv =>
-    cases hb with
-    | other _ _ hw => exact same fun f => by rw [← hB.other _ _ hv hw fuel f, he]
+  | other a n =>
+    cases hb
+    exact same fun f => by rw [← he, hB.sound.value_eq, hB.sound.value_eq (P := Ps)]
   | int n =>
     cases hb
     simp only [hB.sound.value_eq] at he
@@ -202,8 +202,8 @@ theorem rel_value_eq_stuck_size (hB : EqBase O Ps P N R E Ko S eq b1 b2) :
         cases he
 
 /-- `rel_value_eq_stuck_size`, for values of any size. -/
-theorem rel_value_eq_stuck (hB : EqBase O Ps P N R E Ko S eq b1 b2) {k : Kind} :
-    StUp O Ps P False fuel (Rel O P N R E T0 Ko S k) :=
+theorem rel_value_eq_stuck (hB : EqBase O Ps P N R E S eq b1 b2) {k : Kind} :
+    StUp O Ps P False fuel (Rel O P N R E T0 S k) :=
   fun a a' b b' ha hb he => rel_value_eq_stuck_size hB (max (sizeOf a) (sizeOf b) + 1)
     a a' b b' ⟨ha, by omega⟩ ⟨hb, by omega⟩ he
 
@@ -226,7 +226,7 @@ theorem Ev.of {p : Int → Prop} (m : Int) (h : ∀ f, m ≤ f → p f) : Ev p :
 
 section
 variable {O : Oracle} {Ps P : Program} {N : Names} {R : Nat → Value → Value → Prop}
-  {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {Ko : Value → Prop} {S : Sig}
+  {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {S : Sig}
   {inv bi eq b1 b2 : Id}
 
 theorem ev_stuck (hO : O.Sound) {A : Asm} {Q : Program} {env : Env} {e : Expr} {m : Int}
@@ -235,15 +235,15 @@ theorem ev_stuck (hO : O.Sound) {A : Asm} {Q : Program} {env : Env} {e : Expr} {
   .of m fun f hf => (feval_mono_all hO hf e env).stuck h
 
 /-- `ok_fwd`, from some fuel on. -/
-theorem ok_fwd_ev (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
-    (hF : Funs O Ps P N T0 S) (hasms : S.asms = true) {A A' : Asm}
-    (hA : AsmPairs O P N R E T0 Ko S Stops A A') {Te : Nat → Ty → Prop} {Γ : Id → Option Kind}
+theorem ok_fwd_ev (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
+    (hF : Funs O Ps P N T0 S) {A A' : Asm}
+    (hA : AsmPairs O P N R E T0 S Stops A A') {Te : Nat → Ty → Prop} {Γ : Id → Option Kind}
     {e e' : Expr} {k : Kind} {u : Bool} (h : Encodes N S Te true Γ e e' k u) {env env' : Env}
-    (hE : EnvAlike O P N R E T0 Ko S Te Γ env env') {fuel : Int} {v : Value}
+    (hE : EnvAlike O P N R E T0 S Te Γ env env') {fuel : Int} {v : Value}
     (hv : fevalA A noGraph O Ps fuel env e = .Ok v) :
-    (∃ v', Rel O P N R E T0 Ko S k v v' ∧ Ev fun f => fevalA A' noGraph O P f env' e' = .Ok v') ∨
+    (∃ v', Rel O P N R E T0 S k v v' ∧ Ev fun f => fevalA A' noGraph O P f env' e' = .Ok v') ∨
       Ev fun f => fevalA A' noGraph O P f env' e' = .Stuck := by
-  rcases ok_fwd hB hSo hF hasms hA h hE hv with ⟨v', m, hR, e1⟩ | ⟨m, e1⟩
+  rcases ok_fwd hB hSo hF hA h hE hv with ⟨v', m, hR, e1⟩ | ⟨m, e1⟩
   · exact .inl ⟨v', hR, .of m e1⟩
   · exact .inr (ev_stuck hB.sound e1)
 
@@ -303,7 +303,7 @@ theorem setA_bind {A : Asm} {G : Graph} {Q : Program} {fuel : Int} {env : Env} {
   | OutOfFuel => rfl
 
 theorem sub_bool {A A' : Asm} {Q Q' : Program} {fuel : Int} {env env' : Env} {a a' : Expr}
-    (h : SubR (Rel O P N R E T0 Ko S .bool) (fevalA A noGraph O Q fuel env a)
+    (h : SubR (Rel O P N R E T0 S .bool) (fevalA A noGraph O Q fuel env a)
       (fun f => fevalA A' noGraph O Q' f env' a')) :
     SubR Eq (feval_boolA A noGraph O Q fuel env a) (fun f => feval_boolA A' noGraph O Q' f env' a') := by
   have := h.map (Rk2 := Eq) (fun v => match v with | .BoolV b => .Ok b | _ => .Stuck)
@@ -313,7 +313,7 @@ theorem sub_bool {A A' : Asm} {Q Q' : Program} {fuel : Int} {env env' : Env} {a 
   exact this
 
 theorem sub_int {A A' : Asm} {Q Q' : Program} {fuel : Int} {env env' : Env} {a a' : Expr}
-    (h : SubR (Rel O P N R E T0 Ko S .int) (fevalA A noGraph O Q fuel env a)
+    (h : SubR (Rel O P N R E T0 S .int) (fevalA A noGraph O Q fuel env a)
       (fun f => fevalA A' noGraph O Q' f env' a')) :
     SubR Eq (feval_intA A noGraph O Q fuel env a) (fun f => feval_intA A' noGraph O Q' f env' a') := by
   have := h.map (Rk2 := Eq) (fun v => match v with | .IntV b => .Ok b | _ => .Stuck)
@@ -323,7 +323,7 @@ theorem sub_int {A A' : Asm} {Q Q' : Program} {fuel : Int} {env env' : Env} {a a
   exact this
 
 theorem sub_string {A A' : Asm} {Q Q' : Program} {fuel : Int} {env env' : Env} {a a' : Expr}
-    (h : SubR (Rel O P N R E T0 Ko S (.prim .string)) (fevalA A noGraph O Q fuel env a)
+    (h : SubR (Rel O P N R E T0 S (.prim .string)) (fevalA A noGraph O Q fuel env a)
       (fun f => fevalA A' noGraph O Q' f env' a')) :
     SubR Eq (feval_stringA A noGraph O Q fuel env a)
       (fun f => feval_stringA A' noGraph O Q' f env' a') := by
@@ -334,11 +334,11 @@ theorem sub_string {A A' : Asm} {Q Q' : Program} {fuel : Int} {env env' : Env} {
   exact this
 
 theorem sub_set {A A' : Asm} {Q Q' : Program} {fuel : Int} {env env' : Env} {a a' : Expr}
-    {k : Kind} (h : SubR (Rel O P N R E T0 Ko S (.set k)) (fevalA A noGraph O Q fuel env a)
+    {k : Kind} (h : SubR (Rel O P N R E T0 S (.set k)) (fevalA A noGraph O Q fuel env a)
       (fun f => fevalA A' noGraph O Q' f env' a')) :
-    SubR (Rel O P N R E T0 Ko S (.set k)) (feval_setA A noGraph O Q fuel env a)
+    SubR (Rel O P N R E T0 S (.set k)) (feval_setA A noGraph O Q fuel env a)
       (fun f => feval_setA A' noGraph O Q' f env' a') := by
-  have := h.map (Rk2 := Rel O P N R E T0 Ko S (.set k))
+  have := h.map (Rk2 := Rel O P N R E T0 S (.set k))
     (fun v => match v with | .SetV x y => .Ok (.SetV x y) | _ => .Stuck)
     (fun v => match v with | .SetV x y => .Ok (.SetV x y) | _ => .Stuck) (fun v v' hR => by
       obtain ⟨t, t', xs, xs', rfl, rfl, _⟩ := rel_set_inv hR
@@ -526,55 +526,54 @@ macro "st3" s1:term "," s2:term "," s3:term : tactic => `(tactic| (
     exact (($s1).1 hva).mono fun f e => by simp only [fevalA, e]
   · cases hst))
 
-variable (O Ps P N R E T0 Ko S) in
+variable (O Ps P N R E T0 S) in
 /-- Where the expression `e` of the input is stuck at a fuel up to `n`, in an environment that
 relates to that of its encoding `e'`, the encoding is stuck from some fuel on. -/
 def StuckAt (A A' : Asm) (n : Int) (Te : Nat → Ty → Prop) (Γ : Id → Option Kind) (e e' : Expr) :
     Prop :=
-  ∀ env env', EnvAlike O P N R E T0 Ko S Te Γ env env' → ∀ fuel : Int, fuel ≤ n →
+  ∀ env env', EnvAlike O P N R E T0 S Te Γ env env' → ∀ fuel : Int, fuel ≤ n →
     fevalA A noGraph O Ps fuel env e = .Stuck → Ev fun f => fevalA A' noGraph O P f env' e' = .Stuck
 
-variable (O Ps P N R E T0 Ko S) in
+variable (O Ps P N R E T0 S) in
 /-- `StuckAt` of each of the expressions `es` and its encoding in `es'`: what the induction gives of
 the components of a tuple, for constructs that evaluate them in another order than the tuple, or
 one at a time. -/
 def StuckEach (A A' : Asm) (n : Int) (Te : Nat → Ty → Prop) (Γ : Id → Option Kind) :
     List Expr → List Expr → Prop
   | [], [] => True
-  | e :: es, e' :: es' => StuckAt O Ps P N R E T0 Ko S A A' n Te Γ e e' ∧
+  | e :: es, e' :: es' => StuckAt O Ps P N R E T0 S A A' n Te Γ e e' ∧
     StuckEach A A' n Te Γ es es'
   | _, _ => False
 
-variable (O Ps P N R E T0 Ko S inv bi eq b1 b2) in
+variable (O Ps P N R E T0 S inv bi eq b1 b2) in
 /-- What the steps of the induction of `stuck_fwd` assume: the hypotheses of the theorem, and the
 theorem below the fuel `n`. -/
 structure FwdCtx (A A' : Asm) (n : Nat) : Prop where
-  base : Base O Ps P N R E T0 Ko S inv bi eq b1 b2
+  base : Base O Ps P N R E T0 S inv bi eq b1 b2
   sok : S.Ok
   funs : Funs O Ps P N T0 S
-  asms : S.asms = true
-  pairs : AsmPairs O P N R E T0 Ko S Stops A A'
+  pairs : AsmPairs O P N R E T0 S Stops A A'
   below : ∀ m < n, ∀ {Te : Nat → Ty → Prop} {Γ : Id → Option Kind} {e e' : Expr} {k : Kind}
-    {u : Bool}, Encodes N S Te true Γ e e' k u → StuckAt O Ps P N R E T0 Ko S A A' m Te Γ e e'
+    {u : Bool}, Encodes N S Te true Γ e e' k u → StuckAt O Ps P N R E T0 S A A' m Te Γ e e'
 
 namespace FwdCtx
-variable {A A' : Asm} {n : Nat} (C : FwdCtx O Ps P N R E T0 Ko S inv bi eq b1 b2 A A' n)
+variable {A A' : Asm} {n : Nat} (C : FwdCtx O Ps P N R E T0 S inv bi eq b1 b2 A A' n)
   {Te : Nat → Ty → Prop} {Γ : Id → Option Kind}
 include C
 
 /-- `ok_fwd_ev` under the context. -/
 theorem ok {e e' : Expr} {k : Kind} {u : Bool} (h : Encodes N S Te true Γ e e' k u) {env env' : Env}
-    (hE : EnvAlike O P N R E T0 Ko S Te Γ env env') {fuel : Int} {v : Value}
+    (hE : EnvAlike O P N R E T0 S Te Γ env env') {fuel : Int} {v : Value}
     (hv : fevalA A noGraph O Ps fuel env e = .Ok v) :
-    (∃ v', Rel O P N R E T0 Ko S k v v' ∧ Ev fun f => fevalA A' noGraph O P f env' e' = .Ok v') ∨
+    (∃ v', Rel O P N R E T0 S k v v' ∧ Ev fun f => fevalA A' noGraph O P f env' e' = .Ok v') ∨
       Ev fun f => fevalA A' noGraph O P f env' e' = .Stuck :=
-  ok_fwd_ev C.base C.sok C.funs C.asms C.pairs h hE hv
+  ok_fwd_ev C.base C.sok C.funs C.pairs h hE hv
 
 /-- An operand of which the theorem holds. -/
 theorem sub {e e' : Expr} {k : Kind} {u : Bool} (h : Encodes N S Te true Γ e e' k u)
-    {n' : Int} (ih : StuckAt O Ps P N R E T0 Ko S A A' n' Te Γ e e') {env env' : Env}
-    (hE : EnvAlike O P N R E T0 Ko S Te Γ env env') {fuel : Int} (hfn : fuel ≤ n') :
-    SubR (Rel O P N R E T0 Ko S k) (fevalA A noGraph O Ps fuel env e)
+    {n' : Int} (ih : StuckAt O Ps P N R E T0 S A A' n' Te Γ e e') {env env' : Env}
+    (hE : EnvAlike O P N R E T0 S Te Γ env env') {fuel : Int} (hfn : fuel ≤ n') :
+    SubR (Rel O P N R E T0 S k) (fevalA A noGraph O Ps fuel env e)
       (fun f => fevalA A' noGraph O P f env' e') :=
   ⟨ih env env' hE fuel hfn, fun _ hv => C.ok h hE hv⟩
 
@@ -582,9 +581,9 @@ end FwdCtx
 
 /-- Environments that relate, with a variable bound to values that relate. -/
 theorem EnvAlike.bind {Te : Nat → Ty → Prop} {Γ : Id → Option Kind} {env env' : Env}
-    (hE : EnvAlike O P N R E T0 Ko S Te Γ env env') (x : Id) {kx : Kind} {w w' : Value}
-    (hR : Rel O P N R E T0 Ko S kx w w') :
-    EnvAlike O P N R E T0 Ko S Te (fun y => if y = x then some kx else Γ y)
+    (hE : EnvAlike O P N R E T0 S Te Γ env env') (x : Id) {kx : Kind} {w w' : Value}
+    (hR : Rel O P N R E T0 S kx w w') :
+    EnvAlike O P N R E T0 S Te (fun y => if y = x then some kx else Γ y)
       (env_bind env x w) (env_bind env' x w') := by
   refine ⟨by cases env; cases env'; exact hE.1, fun y k hy => ?_⟩
   by_cases hyx : y = x
@@ -607,16 +606,16 @@ Each step proves `StuckAt` of a construct at the fuel `n`, from `StuckAt` of its
 below `n` (for the bodies of functions, at less fuel). -/
 
 namespace FwdCtx
-variable {A A' : Asm} {n : Nat} (C : FwdCtx O Ps P N R E T0 Ko S inv bi eq b1 b2 A A' n)
+variable {A A' : Asm} {n : Nat} (C : FwdCtx O Ps P N R E T0 S inv bi eq b1 b2 A A' n)
   {Te : Nat → Ty → Prop} {Γ : Id → Option Kind}
 include C
 
 theorem ite {u : Bool} {c c' a a' b b' : Expr} {k : Kind} (hc : Encodes N S Te true Γ c c' .bool u)
     (ha : Encodes N S Te true Γ a a' k u) (hb : Encodes N S Te true Γ b b' k u)
-    (ihc : StuckAt O Ps P N R E T0 Ko S A A' n Te Γ c c')
-    (iha : StuckAt O Ps P N R E T0 Ko S A A' n Te Γ a a')
-    (ihb : StuckAt O Ps P N R E T0 Ko S A A' n Te Γ b b') :
-    StuckAt O Ps P N R E T0 Ko S A A' n Te Γ (.IfExpr c a b) (.IfExpr c' a' b') := by
+    (ihc : StuckAt O Ps P N R E T0 S A A' n Te Γ c c')
+    (iha : StuckAt O Ps P N R E T0 S A A' n Te Γ a a')
+    (ihb : StuckAt O Ps P N R E T0 S A A' n Te Γ b b') :
+    StuckAt O Ps P N R E T0 S A A' n Te Γ (.IfExpr c a b) (.IfExpr c' a' b') := by
   intro env env' hE fuel hfn hst
   have s := sub_bool (C.sub hc ihc hE hfn)
   simp only [fevalA] at hst
@@ -640,9 +639,9 @@ theorem ite {u : Bool} {c c' a a' b b' : Expr} {k : Kind} (hc : Encodes N S Te t
 theorem let_ {u : Bool} (x : Id) {a a' b b' : Expr} {kx k : Kind}
     (ha : Encodes N S Te true Γ a a' kx u)
     (hb : Encodes N S Te true (fun y => if y = x then some kx else Γ y) b b' k u)
-    (iha : StuckAt O Ps P N R E T0 Ko S A A' n Te Γ a a')
-    (ihb : StuckAt O Ps P N R E T0 Ko S A A' n Te (fun y => if y = x then some kx else Γ y) b b') :
-    StuckAt O Ps P N R E T0 Ko S A A' n Te Γ (.Let x a b) (.Let x a' b') := by
+    (iha : StuckAt O Ps P N R E T0 S A A' n Te Γ a a')
+    (ihb : StuckAt O Ps P N R E T0 S A A' n Te (fun y => if y = x then some kx else Γ y) b b') :
+    StuckAt O Ps P N R E T0 S A A' n Te Γ (.Let x a b) (.Let x a' b') := by
   intro env env' hE fuel hfn hst
   have s := C.sub ha iha hE hfn
   simp only [fevalA] at hst
@@ -658,9 +657,9 @@ theorem let_ {u : Bool} (x : Id) {a a' b b' : Expr} {kx k : Kind}
 
 theorem assume {u : Bool} {p p' b b' : Expr} {k : Kind} (hp : Encodes N S Te true Γ p p' .bool u)
     (hb : Encodes N S Te true Γ b b' k u)
-    (ihp : StuckAt O Ps P N R E T0 Ko S A A' n Te Γ p p')
-    (ihb : StuckAt O Ps P N R E T0 Ko S A A' n Te Γ b b') :
-    StuckAt O Ps P N R E T0 Ko S A A' n Te Γ (.Assume p b) (.Assume p' b') := by
+    (ihp : StuckAt O Ps P N R E T0 S A A' n Te Γ p p')
+    (ihb : StuckAt O Ps P N R E T0 S A A' n Te Γ b b') :
+    StuckAt O Ps P N R E T0 S A A' n Te Γ (.Assume p b) (.Assume p' b') := by
   intro env env' hE fuel hfn hst
   have s := sub_bool (C.sub hp ihp hE hfn)
   simp only [fevalA] at hst

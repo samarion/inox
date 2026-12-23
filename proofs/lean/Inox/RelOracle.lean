@@ -56,9 +56,8 @@ theorem tysAt_oracle {Te : Nat → Ty → Prop} {T0 : Nat → Ty} {tys tys' : Li
   rwa [← h.resolve]
 
 /-- Values that relate for an oracle relate for another. -/
-theorem Rel.oracle {R : Nat → Value → Value → Prop} {E : Nat → Value → Value → Bool} {T0 : Nat → Ty}
-    {Ko : Value → Prop} {S : Sig} {k : Kind} {v v' : Value} (hr : Rel O P N R E T0 Ko S k v v') :
-    Rel O' P N R E T0 Ko S k v v' := by
+theorem Rel.oracle {R : Nat → Value → Value → Prop} {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {S : Sig} {k : Kind} {v v' : Value} (hr : Rel O P N R E T0 S k v v') :
+    Rel O' P N R E T0 S k v v' := by
   induction hr with
   | elem i v v' h => exact .elem i v v' h
   | int n => exact .int n
@@ -73,15 +72,14 @@ theorem Rel.oracle {R : Nat → Value → Value → Prop} {E : Nat → Value →
     refine .const hb ih hp ?_ (h.resolve ▸ hty)
     rwa [← h.resolve_all]
   | prim c v hc => exact .prim c v hc
-  | other a v hk => exact .other a v hk
+  | other a n => exact .other a n
   | app hc _ htps hnb ih => exact .app hc ih htps hnb
   | map kt kt' vt vt' xs xs' d d' hl _ _ _ hkt hvt ihk ihw ihd =>
     exact .map kt kt' vt vt' xs xs' d d' hl ihk ihw ihd hkt hvt
   | set t t' xs xs' hl _ ht ih => exact .set t t' xs xs' hl ih ht
   | prop p p' he hcl hT hd _ ih => exact .prop p p' he hcl (tysAt_oracle h hT) hd ih
 
-theorem rel_oracle {R : Nat → Value → Value → Prop} {E : Nat → Value → Value → Bool} {T0 : Nat → Ty}
-    {Ko : Value → Prop} {S : Sig} : Rel O P N R E T0 Ko S = Rel O' P N R E T0 Ko S := by
+theorem rel_oracle {R : Nat → Value → Value → Prop} {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {S : Sig} : Rel O P N R E T0 S = Rel O' P N R E T0 S := by
   funext k v v'
   exact propext ⟨Rel.oracle h, Rel.oracle h.symm⟩
 
@@ -90,8 +88,8 @@ theorem veq_oracle : veq O Ps = veq O' Ps := by
   unfold veq
   rw [h.value_eq]
 
-theorem stage_oracle {T0 : Nat → Ty} {Ko : Value → Prop} {S : Sig} {κ : Nat → Kind} :
-    ∀ n, stage O Ps P N T0 Ko S κ n = stage O' Ps P N T0 Ko S κ n
+theorem stage_oracle {T0 : Nat → Ty} {S : Sig} {κ : Nat → Kind} :
+    ∀ n, stage O Ps P N T0 S κ n = stage O' Ps P N T0 S κ n
   | 0 => rfl
   | n + 1 => by
     funext i v v'
@@ -99,8 +97,8 @@ theorem stage_oracle {T0 : Nat → Ty} {Ko : Value → Prop} {S : Sig} {κ : Nat
     rw [stage_oracle n, veq_oracle h, rel_oracle h]
 
 /-- The elements of bags, and what the encoder makes of them, are the same for both oracles. -/
-theorem elems_oracle {T0 : Nat → Ty} {Ko : Value → Prop} {S : Sig} {κ : Nat → Kind} :
-    elems O Ps P N T0 Ko S κ = elems O' Ps P N T0 Ko S κ := by
+theorem elems_oracle {T0 : Nat → Ty} {S : Sig} {κ : Nat → Kind} :
+    elems O Ps P N T0 S κ = elems O' Ps P N T0 S κ := by
   funext i v v'
   simp only [elems, stage_oracle h]
 

@@ -58,7 +58,7 @@ theorem Encodes.to_false {cl : Bool} {Γ : Id → Option Kind} {e e' : Expr} {k 
     exact Encodes.lambda ‹_› (fun h => ‹_ ∨ _ → _› (h.imp id (fun h => by cases h))) _ ‹_› ‹_› ‹_›
       ‹_› ‹_› ‹_› ‹_› ‹_›
   case forall_ =>
-    exact Encodes.forall_ ‹_› (fun h => by cases h)
+    exact Encodes.forall_ ‹_› (fun h => ‹_ ∨ S.skips = true → _› (h.imp (fun h => by cases h) id))
       (fun h => ‹_ ∨ _ → _› (h.imp id (fun h => by cases h))) ‹_› ‹_› ‹_›
   all_goals first
     | (apply Encodes.var <;> cl_close)

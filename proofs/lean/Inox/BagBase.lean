@@ -25,18 +25,18 @@ namespace Inox.Encoded
 open Inox.Semantics Inox.Bags Inox.Typing
 
 section
-variable {O : Oracle} {Ps P Q : Program} {N : Names} {T0 : Nat → Ty} {Ko : Value → Prop} {S : Sig}
+variable {O : Oracle} {Ps P Q : Program} {N : Names} {T0 : Nat → Ty} {S : Sig}
   {inv bi eq b1 b2 : Id}
 
 open Inox.Local in
 /-- A type of elements that quantifiers may range over, with the kind of its values: a type
-parameter, whose values are integers, a type without refinements nor bags whose sorts with type
+parameter, a type without refinements nor bags whose sorts with type
 arguments are of `oks`, a sort of `F`, whose fields are of these types (`SortsOf`), or a type of bags,
 sets, maps or tuples of these. The elements `i` of bags are of the type `T0 i`, and their values of
 the kind `κ i`. -/
 inductive ElemOf (S : Sig) (N : Names) (oks : Id → Bool) (F : Id → List Ty → Kind → Prop)
     (T0 : Nat → Ty) (κ : Nat → Kind) : Ty → Kind → Prop where
-  | tparam (a : Id) : ElemOf S N oks F T0 κ (.TypeParameter a) .int
+  | tparam (a : Id) : ElemOf S N oks F T0 κ (.TypeParameter a) (.other a)
   | pure {T : Ty} (h : PureTy S.sorts S.ok (Inox.CallPred.Pred S.calls) [] T)
       (hb : encTy N T = T) (hp : plainTy oks (fun _ => true) T = true) :
       ElemOf S N oks F T0 κ T (pureKind S.paramKind T)
@@ -181,15 +181,15 @@ theorem Fixed.elemTy (hO : O.Sound) {T : Ty} (h : ∀ n, Fixed O Q T n) (he : er
   ⟨he, Inox.Bridge.resolve_empty hO T, fun _ vars _ _ hr => (h _).wf hr vars (Nat.lt_succ_self _),
     fun _ vars _ _ hr => (h _).same hO hr vars (Nat.lt_succ_self _)⟩
 
-/-- The values of a type parameter, which are integers. -/
+/-- The values of a type parameter. -/
 theorem tparam_iff (hO : O.Sound) (Q : Program) (vars : List Binding) (v : Value) (a : Id) :
     O.WF (.has_type Q (.Env [] vars) v (.TypeParameter a)) ∧
-      (O.has_type Q (.Env [] vars) v (.TypeParameter a) = true ↔ ∃ n, v = .IntV n) := by
+      (O.has_type Q (.Env [] vars) v (.TypeParameter a) = true ↔ ∃ n, v = .GenericV a n) := by
   have hw : O.WF (.has_type Q (.Env [] vars) v (.TypeParameter a)) := by wf_leaf
   refine ⟨hw, ?_⟩
   rw [hO.has_type _ _ _ _ hw]
   simp only [env_types, lookup_type]
-  cases v <;> simp
+  cases v <;> simp [eq_comm]
 
 /-! ## Typings at types of elements depend only on what the types resolve to -/
 
@@ -426,7 +426,7 @@ theorem plainSorts_encoded {oks : Id → Bool} (hoP : PlainSorts O P oks) {pred 
 /-- Typings at a type of elements that quantifiers may range over depend only on what the type resolves
 to, in the input and in the encoded program. -/
 theorem elemOf_moves {R : Nat → Value → Value → Prop} {E : Nat → Value → Value → Bool}
-    (hB : BaseCore O Ps P N R E T0 Ko S inv bi eq b1 b2) {oks : Id → Bool} (hoS : PlainSorts O Ps oks)
+    (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2) {oks : Id → Bool} (hoS : PlainSorts O Ps oks)
     (hoP : PlainSorts O P oks) {pred : Id → List Ty → List Id → Kind → Id → Expr → Expr → Prop}
     {F : Id → List Ty → Kind → Prop} {κ : Nat → Kind}
     (hF : SortsOf Ps P S N oks pred F T0 κ)
@@ -445,18 +445,18 @@ open Inox.Local in
 /-- The values of a type of elements that quantifiers may range over relate to those of its encoding,
 where those of the kind `κ i` relate as elements `i`. -/
 theorem elemOf_alike {R : Nat → Value → Value → Prop} {E : Nat → Value → Value → Bool}
-    (hB : BaseCore O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
+    (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
     (hC : Inox.CallPred.Same S.calls Ps P) {oks : Id → Bool} (hoS : PlainSorts O Ps oks)
     (hoP : PlainSorts O P oks) {pred : Id → List Ty → List Id → Kind → Id → Expr → Expr → Prop}
     {F : Id → List Ty → Kind → Prop} {κ : Nat → Kind}
     (hF : SortsOf Ps P S N oks pred F T0 κ)
     (hm : SortsMove O Ps P S pred F)
-    (hI : ∀ s args k, F s args k → InvAlike O Ps P N R E T0 Ko S s args k)
-    (hp : ∀ s args k tps, F s args k → args.length = tps.length → PredsAlike O Ps P N R E T0 Ko S
+    (hI : ∀ s args k, F s args k → InvAlike O Ps P N R E T0 S s args k)
+    (hp : ∀ s args k tps, F s args k → args.length = tps.length → PredsAlike O Ps P N R E T0 S
       (pred s args tps) (bind_types tps args []) (bind_types tps (encTys N args) []))
-    (hκ : ∀ i v v', Rel O P N R E T0 Ko S (κ i) v v' → R i v v') (n : Nat) :
+    (hκ : ∀ i v v', Rel O P N R E T0 S (κ i) v v' → R i v v') (n : Nat) :
     ∀ {T : Ty} {k : Kind}, ElemOf S N oks F T0 κ T k → erase T = T → noBag N T = true →
-      TypedBelow O Ps P N R E T0 Ko S [] [] T (encTy N T) k n := by
+      TypedBelow O Ps P N R E T0 S [] [] T (encTy N T) k n := by
   have hO := hB.sound
   have res : ∀ T, O.resolve [] T = T := Inox.Bridge.resolve_empty hO
   have wS := Inox.CallPred.pred_wf (O := O) hC.1 (invCalls hSo hB.sortsS)
@@ -472,8 +472,8 @@ theorem elemOf_alike {R : Nat → Value → Value → Prop} {E : Nat → Value �
   | succ n ihn =>
   intro T k h
   -- the values of `T0 i` are elements `i`
-  have elem : ∀ {i m}, TypedBelow O Ps P N R E T0 Ko S [] [] (T0 i) (encTy N (T0 i)) (κ i) m →
-      TypedBelow O Ps P N R E T0 Ko S [] [] (T0 i) (encTy N (T0 i)) (.elem i) m := fun {i m} h =>
+  have elem : ∀ {i m}, TypedBelow O Ps P N R E T0 S [] [] (T0 i) (encTy N (T0 i)) (κ i) m →
+      TypedBelow O Ps P N R E T0 S [] [] (T0 i) (encTy N (T0 i)) (.elem i) m := fun {i m} h =>
     ⟨h.wfS, h.wfP,
       fun vars vars' v hs hv => let ⟨v', h1, h2⟩ := h.fwd vars vars' v hs hv
         ⟨v', h1, .elem i _ _ (hκ i _ _ h2)⟩,
@@ -487,9 +487,9 @@ theorem elemOf_alike {R : Nat → Value → Value → Prop} {E : Nat → Value �
     refine ⟨fun vars v _ => (i Ps vars v).1, fun vars v _ => (i P vars v).1,
       fun vars vars' v _ hv => ?_, fun vars vars' v _ hv => ?_⟩
     · obtain ⟨m, rfl⟩ := (i Ps vars v).2.1 hv
-      exact ⟨_, hO.det_true (i P vars' _).1 ((i P vars' _).2.2 ⟨m, rfl⟩), .int m⟩
+      exact ⟨_, hO.det_true (i P vars' _).1 ((i P vars' _).2.2 ⟨m, rfl⟩), .other a m⟩
     · obtain ⟨m, rfl⟩ := (i P vars' v).2.1 hv
-      exact ⟨_, hO.det_true (i Ps vars _).1 ((i Ps vars _).2.2 ⟨m, rfl⟩), .int m⟩
+      exact ⟨_, hO.det_true (i Ps vars _).1 ((i Ps vars _).2.2 ⟨m, rfl⟩), .other a m⟩
   | @pure T h hb hp =>
     intro he _
     have wf : ∀ {Q : Program}, SortsIn S.sorts S.invs Q → Inox.CallPred.Defines S.calls Q →
@@ -501,7 +501,7 @@ theorem elemOf_alike {R : Nat → Value → Value → Prop} {E : Nat → Value �
         (Inox.CallPred.pred_same hO hC hB.sortsS hB.sortsP (invCalls hSo hB.sortsS))
         (sizeOf v) v (Nat.le_refl _) 0 vars vars' h (by simp [Cond])
     have rel : ∀ vars v, O.has_type Ps (.Env [] vars) v T = true →
-        Rel O P N R E T0 Ko S (pureKind S.paramKind T) v v := fun vars v hv =>
+        Rel O P N R E T0 S (pureKind S.paramKind T) v v := fun vars v hv =>
       rel_pure hO hSo hB.sortsS wS (sizeOf v) v (Nat.le_refl _) 0 vars h (by simp [Cond]) hv
     have w := wf hB.sortsS hC.1
     have w' := wf hB.sortsP hC.2
@@ -556,7 +556,8 @@ theorem elemOf_inhab (hO : O.Sound) {oks : Id → Bool} {pred : Id → List Ty �
       ∃ v, O.has_type Ps (.Env [] []) v T = true := by
   have res : ∀ T, O.resolve [] T = T := Inox.Bridge.resolve_empty hO
   induction h with
-  | tparam a => exact fun _ _ _ => ⟨.IntV 0, by rw [hO.has_type _ _ _ _ (by wf_leaf)]; rfl⟩
+  | tparam a => exact fun _ _ _ => ⟨.GenericV a 0, by
+    rw [hO.has_type _ _ _ _ (by wf_leaf)]; simp [env_types, lookup_type]⟩
   | pure h _ _ =>
     intro he _ hk
     obtain ⟨v, _, hv⟩ := pure_inhab (Q := Ps) hO h he hk
@@ -610,12 +611,6 @@ theorem base_exists (hO : O.Sound) (hT : O.Answered) (hN : N.Distinct) (hP : Has
     (hS : HasSort N inv bi P) (hW : HasWrap N eq P) (hot : OnlyTrees N P) (how : OnlyWrap N P)
     (hQ : HasEquals N eq b1 b2 P) (h12 : b1 ≠ b2) (hSo : S.Ok)
     (hC : Inox.CallPred.Same S.calls Ps P)
-    (hKo : KeyEq O Ps Ko (veq O Ps)) (hKoC : ∀ v, Ko v → has_closure v = false)
-    (other : ∀ a b, Ko a → Ko b → ∀ fuel fuel', O.value_eq Ps fuel a b = O.value_eq P fuel' a b)
-    (extO : ∀ a b, Ko a → Ko b → SameExt O Ps P a a b b)
-    (sameO : ∀ a b, Ko a → Ko b → SameUp O Ps P a a b b)
-    (sameOS : ∀ a b, Ko a → Ko b → ∀ d, 0 < d → same_upto_with O O.answer Ps d a b =
-      decide (∃ fuel : Int, O.value_eq Ps fuel a b = .Ok true))
     (cS : ∀ c s fs, S.ctors c = some (s, fs) → CtorIn S.invs c s fs Ps)
     (cP : ∀ c s fs, S.ctors c = some (s, fs) → CtorIn S.invs c s fs P)
     (pS : ∀ c s fs, S.pctors c = some (s, fs) → CtorIn S.invs c s fs Ps)
@@ -632,45 +627,45 @@ theorem base_exists (hO : O.Sound) (hT : O.Answered) (hN : N.Distinct) (hP : Has
     {pred : Id → List Ty → List Id → Kind → Id → Expr → Expr → Prop}
     {F : Id → List Ty → Kind → Prop} (hF : SortsOf Ps P S N oks pred F T0 κ)
     (hm' : SortsMove O Ps P S pred F)
-    (hI : BaseCore O Ps P N (elems O Ps P N T0 Ko S κ) (fun _ => veq O Ps) T0 Ko S inv bi eq b1 b2 →
+    (hI : BaseCore O Ps P N (elems O Ps P N T0 S κ) (fun _ => veq O Ps) T0 S inv bi eq b1 b2 →
       ∀ s args k, F s args k →
-        InvAlike O Ps P N (elems O Ps P N T0 Ko S κ) (fun _ => veq O Ps) T0 Ko S s args k)
-    (hp : BaseCore O Ps P N (elems O Ps P N T0 Ko S κ) (fun _ => veq O Ps) T0 Ko S inv bi eq b1 b2 →
+        InvAlike O Ps P N (elems O Ps P N T0 S κ) (fun _ => veq O Ps) T0 S s args k)
+    (hp : BaseCore O Ps P N (elems O Ps P N T0 S κ) (fun _ => veq O Ps) T0 S inv bi eq b1 b2 →
       ∀ s args k tps, F s args k → args.length = tps.length →
-        PredsAlike O Ps P N (elems O Ps P N T0 Ko S κ) (fun _ => veq O Ps) T0 Ko S (pred s args tps)
+        PredsAlike O Ps P N (elems O Ps P N T0 S κ) (fun _ => veq O Ps) T0 S (pred s args tps)
           (bind_types tps args []) (bind_types tps (encTys N args) []))
     (hq : ∀ i, S.quant i = true → ElemOf S N oks F T0 κ (T0 i) (κ i) ∧
       (S.elemKind i = .elem i → inhKind (κ i) = true))
     (hr : ∀ Te k x p p', ¬ S.refine Te k x p p') :
-    Base O Ps P N (elems O Ps P N T0 Ko S κ) (fun _ => veq O Ps) T0 Ko S inv bi eq b1 b2 := by
+    Base O Ps P N (elems O Ps P N T0 S κ) (fun _ => veq O Ps) T0 S inv bi eq b1 b2 := by
   have wS := Inox.CallPred.pred_wf (O := O) hC.1 (invCalls hSo sS)
   have wP := Inox.CallPred.pred_wf (O := O) hC.2 (invCalls hSo sP)
-  have ok := stage_ok (T0 := T0) hO hN hP hW hQ h12 hKo other cS cP pS pP hA hfo hf
-  have up : ∀ n m i v v', n ≤ m → stage O Ps P N T0 Ko S κ n i v v' →
-      stage O Ps P N T0 Ko S κ m i v v' := by
+  have ok := stage_ok (T0 := T0) hO hN hP hW hQ h12 cS cP pS pP hA hfo hf
+  have up : ∀ n m i v v', n ≤ m → stage O Ps P N T0 S κ n i v v' →
+      stage O Ps P N T0 S κ m i v v' := by
     intro n m i v v' h
     induction h with
     | refl => exact id
     | step _ ih => exact fun h => (ok _).2 i v v' (ih h)
-  have noClosure : ∀ n i v v', stage O Ps P N T0 Ko S κ n i v v' →
-      has_closure v = false ∧ has_closure v' = false := by
+  have noClosure : ∀ n i v v', stage O Ps P N T0 S κ n i v v' →
+      contains_function v = false ∧ contains_function v' = false := by
     intro n
     induction n with
     | zero => exact fun _ _ _ h => h.elim
-    | succ n ih => exact fun i v v' h => rel_noClosure hA ih hKoC h (hfo i)
-  have same : ∀ n i a a' b b', stage O Ps P N T0 Ko S κ n i a a' → stage O Ps P N T0 Ko S κ n i b b' →
+    | succ n ih => exact fun i v v' h => rel_noClosure hA ih h (hfo i)
+  have same : ∀ n i a a' b b', stage O Ps P N T0 S κ n i a a' → stage O Ps P N T0 S κ n i b b' →
       SameExt O Ps P a a' b b' := by
     intro n
     induction n with
     | zero => exact fun _ _ _ _ _ h => h.elim
-    | succ n ih => exact fun i _ _ _ _ h h' => fo_sameExt (ok n).1 ih extO hA (hfo i) h h'
+    | succ n ih => exact fun i _ _ _ _ h h' => fo_sameExt (ok n).1 ih hA (hfo i) h h'
   -- facts about finitely many elements hold where they hold at each stage
-  have two : ∀ {i a a' b b'}, elems O Ps P N T0 Ko S κ i a a' → elems O Ps P N T0 Ko S κ i b b' →
-      ∃ n, stage O Ps P N T0 Ko S κ n i a a' ∧ stage O Ps P N T0 Ko S κ n i b b' :=
+  have two : ∀ {i a a' b b'}, elems O Ps P N T0 S κ i a a' → elems O Ps P N T0 S κ i b b' →
+      ∃ n, stage O Ps P N T0 S κ n i a a' ∧ stage O Ps P N T0 S κ n i b b' :=
     fun ⟨n, h⟩ ⟨m, h'⟩ =>
       ⟨max n m, up _ _ _ _ _ (Nat.le_max_left ..) h, up _ _ _ _ _ (Nat.le_max_right ..) h'⟩
-  have sst := stage_same hO (fun n => (ok n).1) hKo cS pS hA hfo sameO sameOS
-  have keyS : ∀ i, KeyEq O Ps (Dom (elems O Ps P N T0 Ko S κ i)) (veq O Ps) := fun i => {
+  have sst := stage_same hO (fun n => (ok n).1) cS pS hA hfo
+  have keyS : ∀ i, KeyEq O Ps (Dom (elems O Ps P N T0 S κ i)) (veq O Ps) := fun i => {
       eq := fun fuel a b ⟨_, ha⟩ ⟨_, hb⟩ =>
         let ⟨n, h1, h2⟩ := two ha hb; ((ok n).1.keyS i).eq fuel a b ⟨_, h1⟩ ⟨_, h2⟩
       refl := fun a ⟨_, n, h⟩ => ((ok n).1.keyS i).refl a ⟨_, h⟩
@@ -680,23 +675,22 @@ theorem base_exists (hO : O.Sound) (hT : O.Answered) (hN : N.Distinct) (hP : Has
         let ⟨n, h1, h2⟩ := two ha hb
         ((ok (max n m)).1.keyS i).trans a b c ⟨_, up _ _ _ _ _ (Nat.le_max_left ..) h1⟩
           ⟨_, up _ _ _ _ _ (Nat.le_max_left ..) h2⟩ ⟨_, up _ _ _ _ _ (Nat.le_max_right ..) hc⟩ }
-  have key : ∀ i, KeyRel O P (elems O Ps P N T0 Ko S κ i) (veq O Ps) := fun i => ⟨fun a a' b b' ha hb =>
+  have key : ∀ i, KeyRel O P (elems O Ps P N T0 S κ i) (veq O Ps) := fun i => ⟨fun a a' b b' ha hb =>
       let ⟨n, h1, h2⟩ := two ha hb; ((ok n).1.key i).eq a a' b b' h1 h2⟩
-  have core : BaseCore O Ps P N (elems O Ps P N T0 Ko S κ) (fun _ => veq O Ps) T0 Ko S inv bi eq b1
+  have core : BaseCore O Ps P N (elems O Ps P N T0 S κ) (fun _ => veq O Ps) T0 S inv bi eq b1
       b2 := {
     sound := hO, typing := hT, names := hN, bags := hP, sort := hS, wrap := hW
-    onlyTrees := hot, onlyWrap := how, equals := hQ, h12 := h12, other := other
+    onlyTrees := hot, onlyWrap := how, equals := hQ, h12 := h12
     ctorS := cS, ctor := cP, pctorS := pS, merge := hm, pctor := pP
     erased := erased, noBag := noBag
-    closed := closed, extO := extO, funEq := hfe
+    closed := closed, funEq := hfe
     ext := fun i a a' b b' ha hb => let ⟨n, h1, h2⟩ := two ha hb; same n i a a' b b' h1 h2
     same := fun i a a' b b' ha hb => let ⟨n, h1, h2⟩ := two ha hb; (sst n i a a' b b' h1 h2).2
     sameS := fun i a b ⟨_, ha⟩ ⟨_, hb⟩ d hd =>
       let ⟨n, h1, h2⟩ := two ha hb; (sst n i _ _ _ _ h1 h2).1 d hd
-    sameO := sameO, sameOS := sameOS
     sortsS := sS, sortsP := sP
     keyS := keyS, key := key
-    keyK := fun k ⟨_, hA', hk⟩ => ⟨_, rel_keyEq hO keyS hKo cS pS hA' hk⟩
+    keyK := fun k ⟨_, hA', hk⟩ => ⟨_, rel_keyEq hO keyS cS pS hA' hk⟩
     flat := fun i hi a a' b b' ha hb =>
       let ⟨n, h1, h2⟩ := two ha hb; (ok n).1.flat i hi a a' b b' h1 h2
     noClosure := fun i v v' ⟨n, h⟩ => noClosure n i v v' h
@@ -717,8 +711,8 @@ theorem base_exists (hO : O.Sound) (hT : O.Answered) (hN : N.Distinct) (hP : Has
         | zero => exact h.elim
         | succ n =>
           exact e ▸ rel_lift hO hN hP (fun i v v' h => ⟨n, h⟩) keyS key h }
-  have kind : ∀ i v v', Rel O P N (elems O Ps P N T0 Ko S κ) (fun _ => veq O Ps) T0 Ko S (κ i) v v' →
-      elems O Ps P N T0 Ko S κ i v v' := fun i v v' h =>
+  have kind : ∀ i v v', Rel O P N (elems O Ps P N T0 S κ) (fun _ => veq O Ps) T0 S (κ i) v v' →
+      elems O Ps P N T0 S κ i v v' := fun i v v' h =>
     let ⟨n, h⟩ := rel_lower hO hN hP up (fun n => (ok n).1.keyS) (fun n => (ok n).1.key) hA h (hfo i)
     ⟨n + 1, h⟩
   have alike := fun {T k} h he hn n =>

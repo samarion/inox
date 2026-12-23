@@ -17,7 +17,7 @@ namespace Inox.Encoded
 open Inox.Semantics Inox.Joined
 
 variable {O : Oracle} {Ps P : Program} {N : Inox.Bags.Names} {R : Nat → Value → Value → Prop}
-  {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {Ko : Value → Prop} {S : Sig}
+  {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {S : Sig}
 
 theorem detC_of (hT : O.Answered) {q : Question} {β : Bool} (h : O.Det q β) :
     O.DetC QEquiv.SQ q β := h.detC QEquiv.sq_equivalence hT.rhs_sq
@@ -46,7 +46,7 @@ private theorem erase_all_ib : ∀ {Ts : List Ty}, (∀ T ∈ Ts, intOrBool T = 
 /-- A value of a type of integers or Booleans relates to itself. -/
 theorem rel_ib (hO : O.Sound) (hT : O.Answered) {Q : Program} {env : Env} {T : Ty} {v : Value}
     (h : intOrBool T = true) (hv : O.has_type Q env v T = true) :
-    Rel O P N R E T0 Ko S (ibKind T) v v := by
+    Rel O P N R E T0 S (ibKind T) v v := by
   rw [(hT.so hO).has_type _ _ _ _ (hT.wf (q := .has_type ..) hv)] at hv
   cases T <;> simp [intOrBool] at h <;> cases v <;> simp at hv
   · exact .int _
@@ -55,7 +55,7 @@ theorem rel_ib (hO : O.Sound) (hT : O.Answered) {Q : Program} {env : Env} {T : T
 theorem rel_ibs (hO : O.Sound) (hT : O.Answered) {Q : Program} {env : Env} :
     ∀ {Ts : List Ty} {vs : List Value}, (∀ T ∈ Ts, intOrBool T = true) →
       O.have_types Q env vs Ts = true →
-        Rel O P N R E T0 Ko S (.tuple (Ts.map ibKind)) (.TupleV vs) (.TupleV vs)
+        Rel O P N R E T0 S (.tuple (Ts.map ibKind)) (.TupleV vs) (.TupleV vs)
   | [], vs, _, hv => by
     rw [(hT.so hO).have_types _ _ _ _ (hT.wf (q := .have_types ..) hv)] at hv
     cases vs with
@@ -72,7 +72,7 @@ theorem rel_ibs (hO : O.Sound) (hT : O.Answered) {Q : Program} {env : Env} :
         (rel_ibs hO hT (fun T hT => h T (.tail _ hT)) hv.2)
 
 /-- Values of a kind of integers or Booleans relate to themselves only. -/
-theorem relE_ib {T : Ty} {v v' : Value} (h : RelE O P N R E T0 Ko S (ibKind T) v v') : v = v' := by
+theorem relE_ib {T : Ty} {v v' : Value} (h : RelE O P N R E T0 S (ibKind T) v v') : v = v' := by
   obtain ⟨w, hr, he⟩ := h
   have : v = w ∧ ((∃ n, w = .IntV n) ∨ ∃ b, w = .BoolV b) := by
     unfold ibKind at hr
@@ -87,19 +87,19 @@ theorem relE_ib {T : Ty} {v v' : Value} (h : RelE O P N R E T0 Ko S (ibKind T) v
 it relates to, where it is admitted. -/
 theorem has_type_back (hO : O.Sound) (hT : O.Answered) (hR : O.Respects)
     (hs : FnTyping.SameFns Ps P)
-    (ha : ∀ ks k f f', Rel O P N R E T0 Ko S (.fn ks k) f f' →
+    (ha : ∀ ks k f f', Rel O P N R E T0 S (.fn ks k) f f' →
       FnTyping.ApplyBack O Ps P
-        (fun vs vs' => Rel O P N R E T0 Ko S (.tuple ks) (.TupleV vs) (.TupleV vs'))
-        (Rel O P N R E T0 Ko S k) f f')
+        (fun vs vs' => Rel O P N R E T0 S (.tuple ks) (.TupleV vs) (.TupleV vs'))
+        (Rel O P N R E T0 S k) f f')
     {ts : List Ty} {u : Ty} (hts : ∀ T ∈ ts, intOrBool T = true) (hu : intOrBool u = true)
-    {f f' : Value} (hr : RelE O P N R E T0 Ko S (.fn (ts.map ibKind) (ibKind u)) f f')
+    {f f' : Value} (hr : RelE O P N R E T0 S (.fn (ts.map ibKind) (ibKind u)) f f')
     (hp : FnTyping.ParamsAre O (.Env [] []) ts f)
     (hadm : admitted O Ps (.FunctionType ts u) f = true)
     (h1 : O.function_has_type P (.Env [] []) f' ts u = true)
     (h2 : O.function_terminates P (.Env [] []) f' ts = true) :
     O.has_type Ps (.Env [] []) f (.FunctionType ts u) = true := by
   have args : FnTyping.FwdAlike O Ps P
-      (fun vs vs' => RelE O P N R E T0 Ko S (.tuple (ts.map ibKind)) (.TupleV vs) (.TupleV vs'))
+      (fun vs vs' => RelE O P N R E T0 S (.tuple (ts.map ibKind)) (.TupleV vs) (.TupleV vs'))
       (.Env [] []) (.Env [] []) ts ts := by
     refine ⟨fun vs => ?_, fun vs hv => ⟨vs, ?_, (rel_ibs hO hT hts hv).toE⟩⟩
     · exact (det_have_types_ib_any vs hts).imp fun _ h => detC_of hT h
@@ -108,7 +108,7 @@ theorem has_type_back (hO : O.Sound) (hT : O.Answered) (hR : O.Respects)
       have e1 := hT.detC _ _ (detC_of hT d1)
       rw [show O.answer (.have_types Ps (.Env [] []) vs ts) = true from hv] at e1
       exact (hT.detC _ _ (detC_of hT d2)).trans e1.symm
-  have res : FnTyping.PairBack O Ps P (RelE O P N R E T0 Ko S (ibKind u)) (.Env [] []) (.Env [] []) u u := by
+  have res : FnTyping.PairBack O Ps P (RelE O P N R E T0 S (ibKind u)) (.Env [] []) (.Env [] []) u u := by
     intro v v' h hv
     obtain rfl := relE_ib h
     obtain ⟨β, d1, d2⟩ := det_has_type_ib_two (O := O) (P := Ps) (Q := P) (env := .Env [] [])
@@ -148,10 +148,10 @@ that it captures relate to values of the input, of which `Q` holds, and the clos
 lambda of the input at such values are admitted. -/
 theorem encOracle_closure (hO : O.Sound) (hT : O.Answered) (hR : O.Respects) (hne : Ps ≠ P)
     (hs : FnTyping.SameFns Ps P)
-    (ha : ∀ ks k f f', Rel (encOracle O Ps P N R E T0 Ko S G L) P N R E T0 Ko S (.fn ks k) f f' →
-      FnTyping.ApplyBack (encOracle O Ps P N R E T0 Ko S G L) Ps P
-        (fun vs vs' => Rel (encOracle O Ps P N R E T0 Ko S G L) P N R E T0 Ko S (.tuple ks) (.TupleV vs) (.TupleV vs'))
-        (Rel (encOracle O Ps P N R E T0 Ko S G L) P N R E T0 Ko S k) f f')
+    (ha : ∀ ks k f f', Rel (encOracle O Ps P N R E T0 S G L) P N R E T0 S (.fn ks k) f f' →
+      FnTyping.ApplyBack (encOracle O Ps P N R E T0 S G L) Ps P
+        (fun vs vs' => Rel (encOracle O Ps P N R E T0 S G L) P N R E T0 S (.tuple ks) (.TupleV vs) (.TupleV vs'))
+        (Rel (encOracle O Ps P N R E T0 S G L) P N R E T0 S k) f f')
     {ts : List Ty} {u : Ty} (hts : ∀ T ∈ ts, intOrBool T = true) (hu : intOrBool u = true)
     (hm : (.FunctionType ts u, .fn (ts.map ibKind) (ibKind u)) ∈ G)
     {Te : Nat → Ty → Prop} {cl w : Bool} {Γ : Id → Option Kind} {ps ps' : List Param}
@@ -162,26 +162,26 @@ theorem encOracle_closure (hO : O.Sound) (hT : O.Answered) (hR : O.Respects) (hn
       ArgTy S N (fun i T => T = T0 i) (.TupleType ts) (.tuple (ts.map ibKind)))
     {Q : Id → Value → Prop} {vars' : List Binding}
     (hcap : ∀ x kx, Γ x = some kx → occurs_free x (.Lambda ps body) = true →
-      ∃ v v', lookup_var vars' x = .Ok v' ∧ Q x v ∧ RelE O P N R E T0 Ko S kx v v')
+      ∃ v v', lookup_var vars' x = .Ok v' ∧ Q x v ∧ RelE O P N R E T0 S kx v v')
     (hadm : ∀ vars, (∀ x kx, Γ x = some kx → occurs_free x (.Lambda ps body) = true →
         ∃ v, lookup_var vars x = .Ok v ∧ Q x v) →
-      admitted (encOracle O Ps P N R E T0 Ko S G L) Ps (.FunctionType ts u) (.ClosureV ps body (.Env [] vars)) = true)
-    (h1 : (encOracle O Ps P N R E T0 Ko S G L).function_has_type P (.Env [] [])
+      admitted (encOracle O Ps P N R E T0 S G L) Ps (.FunctionType ts u) (.ClosureV ps body (.Env [] vars)) = true)
+    (h1 : (encOracle O Ps P N R E T0 S G L).function_has_type P (.Env [] [])
       (.ClosureV ps' body' (.Env [] vars')) ts u = true)
-    (h2 : (encOracle O Ps P N R E T0 Ko S G L).function_terminates P (.Env [] [])
+    (h2 : (encOracle O Ps P N R E T0 S G L).function_terminates P (.Env [] [])
       (.ClosureV ps' body' (.Env [] vars')) ts = true)
-    (hc : admissible (encOracle O Ps P N R E T0 Ko S G L) P L (.FunctionType ts u)
+    (hc : admissible (encOracle O Ps P N R E T0 S G L) P L (.FunctionType ts u)
       (.ClosureV ps' body' (.Env [] vars')) = true) :
-    admitted (encOracle O Ps P N R E T0 Ko S G L) P (.FunctionType ts u)
+    admitted (encOracle O Ps P N R E T0 S G L) P (.FunctionType ts u)
       (.ClosureV ps' body' (.Env [] vars')) = true := by
-  have hO1 := encOracle_sound (Ps := Ps) (P := P) (N := N) (R := R) (E := E) (T0 := T0) (Ko := Ko)
+  have hO1 := encOracle_sound (Ps := Ps) (P := P) (N := N) (R := R) (E := E) (T0 := T0)
     (S := S) (G := G) (L := L) hO hT hR hne
-  have hT1 := encOracle_answered (Ps := Ps) (P := P) (N := N) (R := R) (E := E) (T0 := T0) (Ko := Ko)
+  have hT1 := encOracle_answered (Ps := Ps) (P := P) (N := N) (R := R) (E := E) (T0 := T0)
     (S := S) (G := G) (L := L) hO hT hR hne
-  have hR1 := encOracle_respects (Ps := Ps) (P := P) (N := N) (R := R) (E := E) (T0 := T0) (Ko := Ko)
+  have hR1 := encOracle_respects (Ps := Ps) (P := P) (N := N) (R := R) (E := E) (T0 := T0)
     (S := S) (G := G) (L := L) hO hT hR hne
   have hrel := rel_oracle (encOracle_same (Ps := Ps) (P := P) (N := N) (R := R) (E := E) (T0 := T0)
-    (Ko := Ko) (S := S) (G := G) (L := L) hO) (P := P) (N := N) (R := R) (E := E) (T0 := T0) (Ko := Ko) (S := S)
+    (S := S) (G := G) (L := L) hO) (P := P) (N := N) (R := R) (E := E) (T0 := T0) (S := S)
   have hte : erase_all ts = ts := erase_all_ib hts
   have her : erase (.FunctionType ts u) = .FunctionType ts u := by simp only [erase, hte, erase_ib hu]
   have hr0 : O.resolve [] (.TupleType ts) = .TupleType ts := by
@@ -189,7 +189,7 @@ theorem encOracle_closure (hO : O.Sound) (hT : O.Answered) (hR : O.Respects) (hn
     exact this
   obtain ⟨vars, hq, hf⟩ := lambda_back he (tys := []) (tys' := []) (vars' := vars') hTy
     (by rw [hps, hr0]; simp only [erase, hte]; exact hArg) hcap
-  have hf1 : RelE (encOracle O Ps P N R E T0 Ko S G L) P N R E T0 Ko S (.fn (ts.map ibKind) (ibKind u))
+  have hf1 : RelE (encOracle O Ps P N R E T0 S G L) P N R E T0 S (.fn (ts.map ibKind) (ibKind u))
       (.ClosureV ps body (.Env [] vars)) (.ClosureV ps' body' (.Env [] vars')) := by
     obtain ⟨g, hg, e⟩ := hf
     exact ⟨g, hrel ▸ hg, e⟩
@@ -199,7 +199,7 @@ theorem encOracle_closure (hO : O.Sound) (hT : O.Answered) (hR : O.Respects) (hn
   unfold admitted
   simp only [encOracle_lambdas, hc, Bool.true_and, Bool.or_eq_true]
   right
-  show encAdmits O Ps P N R E T0 Ko S G P (erase (.FunctionType ts u)) _ = true
+  show encAdmits O Ps P N R E T0 S G P (erase (.FunctionType ts u)) _ = true
   have hen : encTy N (.FunctionType ts u) = .FunctionType ts u := by
     simp only [encTy, encs_ib hts, enc_ib hu]
   unfold encAdmits

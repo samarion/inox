@@ -71,29 +71,36 @@ quantifiers, and the connectives, conditions, equalities and assumptions of prop
 reader makes them as the embedding of Inox in the semantics does (`Embedding.isProposition`). -/
 
 /-- Whether an expression that is read is a proposition, where the functions of `props` are
-those whose bodies are propositions, so that their calls are too. -/
-def isProp (e : Expr) (props : List Id := []) : Bool := match e with
+those whose bodies are propositions, so that their calls are too, and the variables of `vars` are
+bound to propositions. -/
+def isProp (e : Expr) (props : List Id := []) (vars : List Id := []) : Bool := match e with
   | .Forall _ _ | .PropAnd _ | .PropOr _ | .PropImplies _ _ | .PropNot _ | .PropEquals _ _
   | .ExtEquals _ _ | .ExtElementOfSet _ _ | .ExtSubsetOf _ _ => true
+  | .Variable x => vars.contains x
   | .FunctionInvocation f _ _ => props.contains f
-  | .IfExpr _ t f | .PropIf _ t f => isProp t props || isProp f props
-  | .Assume _ b | .PropAssume _ b | .Let _ _ b => isProp b props
+  | .IfExpr _ t f | .PropIf _ t f => isProp t props vars || isProp f props vars
+  | .Assume _ b | .PropAssume _ b => isProp b props vars
+  | .Let x v b => isProp b props (letVars x (isProp v props vars) vars)
   | _ => false
+where
+  /-- The variables bound to propositions under a `let` of `x`, to one where `p`. -/
+  letVars (x : Id) (p : Bool) (vars : List Id) : List Id :=
+    if p then x :: vars else vars.filter (· != x)
 
-def mkNot (a : Expr) (props : List Id := []) : Expr :=
-  if isProp a props then .PropNot a else .Not a
-def mkAnd (es : List Expr) (props : List Id := []) : Expr :=
-  if es.any (isProp · props) then .PropAnd es else .And es
-def mkOr (es : List Expr) (props : List Id := []) : Expr :=
-  if es.any (isProp · props) then .PropOr es else .Or es
-def mkImplies (a b : Expr) (props : List Id := []) : Expr :=
-  if isProp a props || isProp b props then .PropImplies a b else .Implies a b
-def mkEquals (a b : Expr) (props : List Id := []) : Expr :=
-  if isProp a props || isProp b props then .PropEquals a b else .Equals a b
-def mkIte (c a b : Expr) (props : List Id := []) : Expr :=
-  if isProp c props then .PropIf c a b else .IfExpr c a b
-def mkAssume (p b : Expr) (props : List Id := []) : Expr :=
-  if isProp p props then .PropAssume p b else .Assume p b
+def mkNot (a : Expr) (props vars : List Id := []) : Expr :=
+  if isProp a props vars then .PropNot a else .Not a
+def mkAnd (es : List Expr) (props vars : List Id := []) : Expr :=
+  if es.any (isProp · props vars) then .PropAnd es else .And es
+def mkOr (es : List Expr) (props vars : List Id := []) : Expr :=
+  if es.any (isProp · props vars) then .PropOr es else .Or es
+def mkImplies (a b : Expr) (props vars : List Id := []) : Expr :=
+  if isProp a props vars || isProp b props vars then .PropImplies a b else .Implies a b
+def mkEquals (a b : Expr) (props vars : List Id := []) : Expr :=
+  if isProp a props vars || isProp b props vars then .PropEquals a b else .Equals a b
+def mkIte (c a b : Expr) (props vars : List Id := []) : Expr :=
+  if isProp c props vars then .PropIf c a b else .IfExpr c a b
+def mkAssume (p b : Expr) (props vars : List Id := []) : Expr :=
+  if isProp p props vars then .PropAssume p b else .Assume p b
 
 /-! ## Reading the input -/
 
@@ -173,9 +180,160 @@ def readTy : Sexp → Ty
   | .atom a => .TypeParameter a
   | _ => .UnitType
 
+/-- The characters of a string literal of printable characters without quotes or escapes. -/
+def strChars (a : String) : Option (List Int) :=
+  let body := (a.toList.drop 1).dropLast
+  if a.length ≥ 2 && a.startsWith "\"" && a.endsWith "\"" &&
+      body.all (fun ch => ch != '"' && ch != '\\' && ' ' ≤ ch && ch ≤ '~') then
+    some (body.map fun ch => (ch.toNat : Int))
+  else none
+
+/-- The value of a numeral. -/
+def numeral (a : String) : Option Int :=
+  if !a.isEmpty && a.all Char.isDigit then some a.toNat! else none
+
+/-- The bits of a binary literal `#b...`, with their number. -/
+def binLit (a : String) : Option (Nat × Int) :=
+  if a.startsWith "#b" then
+    let bits := a.toList.drop 2
+    some (bits.length, bits.foldl (fun n b => 2 * n + if b == '1' then 1 else 0) 0)
+  else none
+
+/-- The rounding modes, as Inox prints them. -/
+def roundingMode : String → Option Expr
+  | "roundNearestTiesToEven" | "RNE" => some .RoundNearestTiesToEven
+  | "roundNearestTiesToAway" | "RNA" => some .RoundNearestTiesToAway
+  | "roundTowardPositive" | "RTP" => some .RoundTowardPositive
+  | "roundTowardNegative" | "RTN" => some .RoundTowardNegative
+  | "roundTowardZero" | "RTZ" => some .RoundTowardZero
+  | _ => none
+
+/-- The value of the hexadecimal digits of a literal. -/
+def hexValue (ds : List Char) : Int :=
+  ds.foldl (fun n d => 16 * n +
+    if '0' ≤ d && d ≤ '9' then (d.toNat - '0'.toNat : Nat)
+    else if 'a' ≤ d && d ≤ 'f' then (d.toNat - 'a'.toNat + 10 : Nat)
+    else if 'A' ≤ d && d ≤ 'F' then (d.toNat - 'A'.toNat + 10 : Nat) else 0) 0
+
+/-- The literal of a scalar type other than the integers and the Booleans that `s` reads as. -/
+def scalarLit : Sexp → Option Expr
+  | .atom a =>
+    if a == "tuple.unit" then some .UnitLiteral
+    else if let some cs := strChars a then some (.StringLiteral cs)
+    else if let some rm := roundingMode a then some rm
+    else if let some (w, v) := binLit a then some (.BVLiteral true w v)
+    else if a.startsWith "#x" then
+      let ds := a.toList.drop 2
+      some (.BVLiteral true (4 * ds.length) (hexValue ds))
+    else none
+  | .expr [.atom "!", .atom a, .atom ":char"] =>
+    if a.startsWith "#x" && a.length == 6 then some (.CharLiteral (hexValue (a.toList.drop 2)))
+    else none
+  | .expr [.atom "/", .expr [.atom "-", .atom a], .atom b] => do
+    pure (.FractionLiteral (-(← numeral a)) (← numeral b))
+  | .expr [.atom "/", .atom a, .atom b] => do pure (.FractionLiteral (← numeral a) (← numeral b))
+  -- the sign, the exponent and the significand, whose hidden bit is in its width
+  | .expr [.atom "fp", .atom sg, .atom ex, .atom sig] =>
+    match binLit sg, binLit ex, binLit sig with
+    | some (1, b), some (e, x), some (m, y) =>
+      some (.FPLiteral e (m + 1) ((b * 2 ^ e + x) * 2 ^ m + y))
+    | _, _, _ => none
+  | _ => none
+
+/-- The operations of one operand on values of scalar types. -/
+def scalarOp1 : String → Option (Expr → Expr)
+  | "str.len" => some .StringLength
+  | "bvneg" => some .UMinus
+  | "bvnot" => some .BVNot
+  | "bv2nat" => some .BVToInt
+  | "fp.isZero" => some .FPIsZero
+  | "fp.isInfinite" => some .FPIsInfinite
+  | "fp.isNaN" => some .FPIsNaN
+  | "fp.isNegative" => some .FPIsNegative
+  | "fp.isPositive" => some .FPIsPositive
+  | "fp.isNormal" => some .FPIsNormal
+  | "fp.isSubnormal" => some .FPIsSubnormal
+  | "fp.neg" => some .FPUMinus
+  | "fp.abs" => some .FPAbs
+  | "fp.to_real" => some .FPToReal
+  | _ => none
+
+/-- The operations of two operands on values of scalar types, sets, bags and maps. -/
+def scalarOp2 : String → Option (Expr → Expr → Expr)
+  | "div" | "/" | "bvudiv" | "bvsdiv" => some .Division
+  | "mod" | "bvsmod" => some .Modulo
+  | "bvurem" | "bvsrem" => some .Remainder
+  | "str.++" => some .StringConcat
+  | "bvadd" => some .Plus
+  | "bvsub" => some .Minus
+  | "bvmul" => some .Times
+  | "bvand" => some .BVAnd
+  | "bvor" => some .BVOr
+  | "bvxor" => some .BVXor
+  | "bvshl" => some .BVShiftLeft
+  | "bvashr" => some .BVAShiftRight
+  | "bvlshr" => some .BVLShiftRight
+  | "bvult" | "bvslt" => some .LessThan
+  | "bvule" | "bvsle" => some .LessEquals
+  | "bvugt" | "bvsgt" => some .GreaterThan
+  | "bvuge" | "bvsge" => some .GreaterEquals
+  | "fp.eq" => some .FPEquals
+  | "fp.lt" => some .FPLessThan
+  | "fp.gt" => some .FPGreaterThan
+  | "fp.leq" => some .FPLessEquals
+  | "fp.geq" => some .FPGreaterEquals
+  | "fp.max" => some .FPMax
+  | "fp.min" => some .FPMin
+  | "fp.sqrt" => some .Sqrt
+  | "fp.roundToIntegral" => some .FPRound
+  | "select" => some .MapApply
+  | "insert" => some .SetAdd
+  | "member" => some .ElementOfSet
+  | "subset" => some .SubsetOf
+  | "union" => some .SetUnion
+  | "intersection" => some .SetIntersection
+  | "setminus" => some .SetDifference
+  | "bag.insert" => some .BagAdd
+  | "bag.union" => some .BagUnion
+  | "bag.difference" => some .BagDifference
+  | "bag.intersection" => some .BagIntersection
+  | "bag.multiplicity" => some .MultiplicityInBag
+  | _ => none
+
+/-- The operations of three operands on values of scalar types and maps. -/
+def scalarOp3 : String → Option (Expr → Expr → Expr → Expr)
+  | "str.substr" => some .SubString
+  | "fp.add" => some .FPAdd
+  | "fp.sub" => some .FPSub
+  | "fp.mul" => some .FPMul
+  | "fp.div" => some .FPDiv
+  | "store" => some .MapUpdated
+  | "map.merge" => some .MapMerge
+  | _ => none
+
+/-- The literal of a scalar type, or the operation on values of scalar types, that `s` reads as,
+as `readExpr` reads it, where `rd` reads the operands. -/
+def readScalar (rd : Sexp → Option Expr) (s : Sexp) : Option Expr :=
+  match scalarLit s with
+  | some e => some e
+  | none => match s with
+    | .expr [.atom "!", a, .atom ":unsigned"] => do pure (.BVSignedToUnsigned (← rd a))
+    | .expr [.atom "!", a, .atom ":signed"] => do pure (.BVUnsignedToSigned (← rd a))
+    | .expr [.atom op, a] => do pure ((← scalarOp1 op) (← rd a))
+    | .expr [.atom op, a, b] => do pure ((← scalarOp2 op) (← rd a) (← rd b))
+    | .expr [.atom op, a, b, d] => do pure ((← scalarOp3 op) (← rd a) (← rd b) (← rd d))
+    | _ => none
+
+/-- Whether the atom `a` occurs in `s`. -/
+partial def sexpMentions (a : String) : Sexp → Bool
+  | .atom b => b == a
+  | .expr xs => xs.any (sexpMentions a)
+
 /-- The predicate of a refinement: one of `PureExpr`, or with equalities, connectives,
-assumptions, calls, applications and selections, as the refinements of parameters have. -/
-def readPure (c : Ctx) : Nat → Sexp → Option Expr
+assumptions, calls, constructions, applications and selections, as the refinements of parameters
+have, or of the literals and the operations of the scalar types, sets, bags and maps. `ty` reads the
+types that it mentions. -/
+def readPure (c : Ctx) (ty : Sexp → Option Ty) : Nat → Sexp → Option Expr
   | 0, _ => none
   | n + 1, s =>
     match s with
@@ -185,56 +343,88 @@ def readPure (c : Ctx) : Nat → Sexp → Option Expr
       else if a == "false" then some (.BooleanLiteral false)
       -- the variables of the input, and those of the refinements of the types of typing symbols,
       -- which their names name by their depth (`Inox.alphaType`)
+      else if c.table.kind a == "constructor" then some (.ADT (c.table.id a) [] [])
       else if a.contains '!' || a.startsWith "_r" then some (.Variable a)
-      else none
-    | .expr [.atom "not", a] => do pure (.Not (← readPure c n a))
-    | .expr [.atom "+", a, b] => do pure (.Plus (← readPure c n a) (← readPure c n b))
-    | .expr [.atom "-", a, b] => do pure (.Minus (← readPure c n a) (← readPure c n b))
-    | .expr [.atom "-", a] => do pure (.UMinus (← readPure c n a))
-    | .expr [.atom "*", a, b] => do pure (.Times (← readPure c n a) (← readPure c n b))
+      else readScalar (readPure c ty n) s
+    | .expr [.atom "not", a] => do pure (.Not (← readPure c ty n a))
+    | .expr [.atom "+", a, b] => do pure (.Plus (← readPure c ty n a) (← readPure c ty n b))
+    | .expr [.atom "-", a, b] => do pure (.Minus (← readPure c ty n a) (← readPure c ty n b))
+    | .expr [.atom "-", a] => do pure (.UMinus (← readPure c ty n a))
+    | .expr [.atom "*", a, b] => do pure (.Times (← readPure c ty n a) (← readPure c ty n b))
     | .expr [.atom "ite", a, b, d] => do
-      pure (.IfExpr (← readPure c n a) (← readPure c n b) (← readPure c n d))
-    | .expr [.atom "<", a, b] => do pure (.LessThan (← readPure c n a) (← readPure c n b))
-    | .expr [.atom ">", a, b] => do pure (.GreaterThan (← readPure c n a) (← readPure c n b))
-    | .expr [.atom "<=", a, b] => do pure (.LessEquals (← readPure c n a) (← readPure c n b))
-    | .expr [.atom ">=", a, b] => do pure (.GreaterEquals (← readPure c n a) (← readPure c n b))
-    | .expr [.atom "=", a, b] => do pure (.Equals (← readPure c n a) (← readPure c n b))
-    | .expr (.atom "and" :: as) => do pure (.And (← as.mapM (readPure c n)))
-    | .expr (.atom "or" :: as) => do pure (.Or (← as.mapM (readPure c n)))
-    | .expr [.atom "=>", a, b] => do pure (.Implies (← readPure c n a) (← readPure c n b))
-    | .expr [.atom "assume", a, b] => do pure (.Assume (← readPure c n a) (← readPure c n b))
+      pure (.IfExpr (← readPure c ty n a) (← readPure c ty n b) (← readPure c ty n d))
+    | .expr [.atom "<", a, b] => do pure (.LessThan (← readPure c ty n a) (← readPure c ty n b))
+    | .expr [.atom ">", a, b] => do pure (.GreaterThan (← readPure c ty n a) (← readPure c ty n b))
+    | .expr [.atom "<=", a, b] => do pure (.LessEquals (← readPure c ty n a) (← readPure c ty n b))
+    | .expr [.atom ">=", a, b] => do pure (.GreaterEquals (← readPure c ty n a) (← readPure c ty n b))
+    | .expr [.atom "=", a, b] => do pure (.Equals (← readPure c ty n a) (← readPure c ty n b))
+    | .expr (.atom "and" :: as) => do pure (.And (← as.mapM (readPure c ty n)))
+    | .expr (.atom "or" :: as) => do pure (.Or (← as.mapM (readPure c ty n)))
+    | .expr [.atom "=>", a, b] => do pure (.Implies (← readPure c ty n a) (← readPure c ty n b))
+    | .expr [.atom "assume", a, b] => do pure (.Assume (← readPure c ty n a) (← readPure c ty n b))
+    | .expr [.atom "as", .atom "emptyset", t] => do pure (.FiniteSet [] (← ty t))
+    | .expr [.atom "as", .atom "bag.empty", t] => do pure (.FiniteBag [] (← ty t))
+    | .expr [.atom "as", .atom k, .expr (.atom t :: ts)] =>
+      if c.table.kind k == "constructor" then do
+        pure (.ADT (c.table.id k) (← ts.mapM ty) [])
+      else if c.table.kind k == "function" then do
+        pure (.FunctionInvocation (c.table.id k) (← (Sexp.atom t :: ts).mapM ty) [])
+      else none
     | .expr (.atom f :: args@(_ :: _)) =>
       if c.table.kind f == "function" then do
-        pure (.FunctionInvocation (c.table.id f) [] (← args.mapM (readPure c n)))
+        pure (.FunctionInvocation (c.table.id f) [] (← args.mapM (readPure c ty n)))
       else if c.table.kind f == "uninterpreted" then do
-        pure (.UninterpretedCall (c.table.id f) [] (← args.mapM (readPure c n)))
+        pure (.UninterpretedCall (c.table.id f) [] (← args.mapM (readPure c ty n)))
       else if c.table.kind f == "selector" then
-        match args with
-        | [e] => do pure (.ADTSelector (← readPure c n e) (c.table.field f))
-        | _ => none
-      else none
+        match c.table.rows.lookup f, args with
+        -- a selector of the lowering of tuples, described by the tuple type and its index, as
+        -- the meanings of the symbols of a template that a type mentions are lowered
+        | some (_, [d, i]), [e] =>
+          if d.startsWith "(" && !i.isEmpty && i.all Char.isDigit then do
+            pure (.TupleSelect (← readPure c ty n e) (i.toNat! + 1))
+          else do pure (.ADTSelector (← readPure c ty n e) (c.table.field f))
+        | _, [e] => do pure (.ADTSelector (← readPure c ty n e) (c.table.field f))
+        | _, _ => none
+      else if c.table.kind f == "constructor" then do
+        pure (.ADT (c.table.id f) [] (← args.mapM (readPure c ty n)))
+      else if let ("insert", a :: e :: e' :: es) := (f, args) then do
+        (e' :: es).foldlM (fun acc x => do pure (.SetAdd acc (← readPure c ty n x)))
+          (.SetAdd (← readPure c ty n a) (← readPure c ty n e))
+      else readScalar (readPure c ty n) s
+    | .expr [.expr [.atom "as", .atom "const", .expr [.atom "Array", k, v]], d] => do
+      pure (.FiniteMap [] (← readPure c ty n d) (← ty k) (← ty v))
+    | .expr (.expr [.atom "as", .atom "tuple", _] :: args) => do
+      pure (.Tuple (← args.mapM (readPure c ty n)))
     | .expr [.expr [.atom "as", .expr [.atom "_", .atom "is", .atom k], _], e] => do
-      pure (.IsConstructor (← readPure c n e) (c.table.id k))
+      pure (.IsConstructor (← readPure c ty n e) (c.table.id k))
     | .expr [.expr [.atom "_", .atom "is", .atom k], e] => do
-      pure (.IsConstructor (← readPure c n e) (c.table.id k))
-    | .expr [.expr [.atom "as", .atom k, _], e] =>
+      pure (.IsConstructor (← readPure c ty n e) (c.table.id k))
+    | .expr [.expr [.atom "as", .atom k, T], e] =>
       if c.table.kind k == "selector" then do
-        pure (.ADTSelector (← readPure c n e) (c.table.field k))
-      else if k == "@" then do pure (.Application (← readPure c n e) [])
+        pure (.ADTSelector (← readPure c ty n e) (c.table.field k))
+      else if k == "@" then do pure (.Application (← readPure c ty n e) [])
+      else if let .expr ts := T then
+        if c.table.kind k == "constructor" then do
+          pure (.ADT (c.table.id k) (← (ts.drop 1).mapM ty) [← readPure c ty n e])
+        else if c.table.kind k == "function" then do
+          pure (.FunctionInvocation (c.table.id k) (← ts.mapM ty) [← readPure c ty n e])
+        else none
       else none
     | .expr (.expr [.atom "as", .atom "@", _] :: f :: args) => do
-      pure (.Application (← readPure c n f) (← args.mapM (readPure c n)))
+      pure (.Application (← readPure c ty n f) (← args.mapM (readPure c ty n)))
+    | .expr (.expr [.atom "as", .atom k, .expr ts] :: args) =>
+      if c.table.kind k == "constructor" then do
+        pure (.ADT (c.table.id k) (← (ts.drop 1).mapM ty) (← args.mapM (readPure c ty n)))
+      else if c.table.kind k == "function" then do
+        pure (.FunctionInvocation (c.table.id k) (← ts.mapM ty) (← args.mapM (readPure c ty n)))
+      else none
     | .expr [.expr [.atom "as", .expr [.atom "_", .atom "tuple.select", .atom i], _], e] => do
-      pure (.TupleSelect (← readPure c n e) (i.toNat! + 1))
+      pure (.TupleSelect (← readPure c ty n e) (i.toNat! + 1))
     | _ => none
 
 /-- The predicate of a refinement: that of `readPure`, or what `c` reads it as. -/
-def readPred (c : Ctx) (p : Sexp) : Option Expr := (readPure c 100 p).orElse fun _ => c.pred p
-
-/-- Whether the atom `a` occurs in `s`. -/
-partial def sexpMentions (a : String) : Sexp → Bool
-  | .atom b => b == a
-  | .expr xs => xs.any (sexpMentions a)
+def readPred (c : Ctx) (ty : Sexp → Option Ty) (p : Sexp) : Option Expr :=
+  (readPure c ty 100 p).orElse fun _ => c.pred p
 
 /-- No component of a tuple sort before the last is only named, and no later one mentions its name:
 the names are those of the refinements of the components, on their own. -/
@@ -269,7 +459,7 @@ def readSortTy (c : Ctx) (B : List String) : Nat → Sexp → Option Ty
       else if c.table.kind a == "usort" then some (.TypeParameter a)
       else none
     | .expr [.atom "!", base, .atom ":var", .atom y, .atom ":restrict", p] => do
-      pure (.RefinementType y (← readSortTy c B n base) (← readPred c p))
+      pure (.RefinementType y (← readSortTy c B n base) (← readPred c (readSortTy c B n) p))
     | .expr [.atom "_", .atom "FloatingPoint", e, s] =>
       fpSortTy (.expr [.atom "_", .atom "FloatingPoint", e, s])
     | .expr [.atom "Array", k, v] => do
@@ -282,7 +472,7 @@ def readSortTy (c : Ctx) (B : List String) : Nat → Sexp → Option Ty
         | .expr [.atom "!", base, .atom ":var", .atom y] => do
           pure (some y, ← readSortTy c B n base)
         | .expr [.atom "!", base, .atom ":var", .atom y, .atom ":restrict", p] => do
-          pure (some y, .RefinementType y (← readSortTy c B n base) (← readPred c p))
+          pure (some y, .RefinementType y (← readSortTy c B n base) (← readPred c (readSortTy c B n) p))
         | s => do pure (none, ← readSortTy c B n s)
       match cs.reverse with
       | (_, U) :: rest =>
@@ -308,7 +498,7 @@ def readSortTy (c : Ctx) (B : List String) : Nat → Sexp → Option Ty
           | .expr [.atom "!", base, .atom ":var", .atom y] => do
             pure (Param.Param y (← readSortTy c B n base))
           | .expr [.atom "!", base, .atom ":var", .atom y, .atom ":restrict", p] => do
-            pure (Param.Param y (.RefinementType y (← readSortTy c B n base) (← readPred c p)))
+            pure (Param.Param y (.RefinementType y (← readSortTy c B n base) (← readPred c (readSortTy c B n) p)))
           | _ => none
         pure (.PiType ps (← readSortTy c B n (← xs.getLast?)))
       else do
@@ -336,7 +526,7 @@ def readElemTy (c : Ctx) (B : List String) : Nat → Sexp → Option Ty
       if ownRefinements xs then do pure (.TupleType (← xs.mapM (readElemTy c B n)))
       else readSortTy c B n s
     | .expr [.atom "!", base, .atom ":var", .atom y, .atom ":restrict", p] => do
-      pure (.RefinementType y (← readElemTy c B n base) (← readPred c p))
+      pure (.RefinementType y (← readElemTy c B n base) (← readPred c (readSortTy c B n) p))
     | s => readSortTy c B n s
 end
 
@@ -356,39 +546,11 @@ def paramTyOf (c : Ctx) (sort : Sexp) : Option Ty :=
   (readSortTy c [] 100 sort).orElse fun _ =>
     readSortTy { c with params := c.params ++ openAtoms c.table (eraseSort sort) } [] 100 sort
 
-/-- The characters of a string literal of printable characters without quotes or escapes. -/
-def strChars (a : String) : Option (List Int) :=
-  let body := (a.toList.drop 1).dropLast
-  if a.length ≥ 2 && a.startsWith "\"" && a.endsWith "\"" &&
-      body.all (fun ch => ch != '"' && ch != '\\' && ' ' ≤ ch && ch ≤ '~') then
-    some (body.map fun ch => (ch.toNat : Int))
-  else none
-
 /-- The width of the bit-vectors of a sort. -/
 def sortWidth : Sexp → Option Int
   | .expr [.atom "_", .atom "BitVec", .atom w] =>
     if !w.isEmpty && w.all Char.isDigit then some w.toNat! else none
   | .expr (.atom "!" :: s :: _) => sortWidth s
-  | _ => none
-
-/-- The value of a numeral. -/
-def numeral (a : String) : Option Int :=
-  if !a.isEmpty && a.all Char.isDigit then some a.toNat! else none
-
-/-- The bits of a binary literal `#b...`, with their number. -/
-def binLit (a : String) : Option (Nat × Int) :=
-  if a.startsWith "#b" then
-    let bits := a.toList.drop 2
-    some (bits.length, bits.foldl (fun n b => 2 * n + if b == '1' then 1 else 0) 0)
-  else none
-
-/-- The rounding modes, as Inox prints them. -/
-def roundingMode : String → Option Expr
-  | "roundNearestTiesToEven" | "RNE" => some .RoundNearestTiesToEven
-  | "roundNearestTiesToAway" | "RNA" => some .RoundNearestTiesToAway
-  | "roundTowardPositive" | "RTP" => some .RoundTowardPositive
-  | "roundTowardNegative" | "RTN" => some .RoundTowardNegative
-  | "roundTowardZero" | "RTZ" => some .RoundTowardZero
   | _ => none
 
 /-- The bits of `v` at the width `w`, as a binary literal. -/
@@ -430,13 +592,6 @@ def fpToBVOf (x : Sexp) : Sexp → Option (Int × Bool × Sexp)
       else none
     | none => none
   | _ => none
-/-- The value of the hexadecimal digits of a literal. -/
-def hexValue (ds : List Char) : Int :=
-  ds.foldl (fun n d => 16 * n +
-    if '0' ≤ d && d ≤ '9' then (d.toNat - '0'.toNat : Nat)
-    else if 'a' ≤ d && d ≤ 'f' then (d.toNat - 'a'.toNat + 10 : Nat)
-    else if 'A' ≤ d && d ≤ 'F' then (d.toNat - 'A'.toNat + 10 : Nat) else 0) 0
-
 /-- The operations on bit-vectors whose result has the width of their first operand. -/
 def bvSameWidth : List String :=
   ["bvadd", "bvsub", "bvmul", "bvneg", "bvnot", "bvand", "bvor", "bvxor", "bvshl", "bvashr",

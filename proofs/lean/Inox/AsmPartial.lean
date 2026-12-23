@@ -67,9 +67,9 @@ theorem dB_sq (E : Question → Bool → Prop) {r r' : Question} (h : SQ r r') :
   · exact dflt_sq false true h
 
 variable {O : Oracle} {Ps P : Program} {N : Names} {R : Nat → Value → Value → Prop}
-  {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {Ko : Value → Prop} {S : Sig}
+  {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {S : Sig}
 
-variable (O Ps P N R E T0 Ko S) in
+variable (O Ps P N R E T0 S) in
 open Classical in
 /-- The defaults of a step that shows that a quantifier with partial functions holds, given the
 answers `qa'` of the encoded program: an assumption holds where its failing is answered `true` and
@@ -77,12 +77,12 @@ an encoded assumption holds, and nothing else fails. -/
 noncomputable def dT (Ec : Question → Bool → Prop) (qa' : Question → Bool) (r : Question) : Bool :=
   if qtag r = 13 then
     decide (InE Ec (partner r) true ∧
-      ∃ r1 r1', SQ r r1 ∧ QRel O Ps P N R E T0 Ko S r1 r1' ∧ qa' r1' = true)
+      ∃ r1 r1', SQ r r1 ∧ QRel O Ps P N R E T0 S r1 r1' ∧ qa' r1' = true)
   else if qtag r = 14 then false
   else dflt true true r
 
 theorem dT_sq (Ec : Question → Bool → Prop) (qa' : Question → Bool) {r r' : Question}
-    (h : SQ r r') : dT O Ps P N R E T0 Ko S Ec qa' r = dT O Ps P N R E T0 Ko S Ec qa' r' := by
+    (h : SQ r r') : dT O Ps P N R E T0 S Ec qa' r = dT O Ps P N R E T0 S Ec qa' r' := by
   unfold dT
   rw [sq_tag h]
   split
@@ -99,33 +99,33 @@ theorem dT_sq (Ec : Question → Bool → Prop) (qa' : Question → Bool) {r r' 
 doesn't run out of fuel. -/
 def Stops (a b : Option Bool) : Prop := (a = some true → b ≠ none) ∧ (a = some false → b = some false)
 
-variable (O P N R E T0 Ko S) in
-/-- Assignments of the input and of the encoded program without quantifiers, whose answers to the
-assumptions of propositions and of their encodings relate by `Φ`. -/
+variable (O P N R E T0 S) in
+/-- Assignments of the input and of the encoded program whose answers to the assumptions of
+propositions and of their encodings relate by `Φ`. What they say of quantifiers doesn't matter, since
+evaluation asks only for assumptions. -/
 def AsmPairs (Φ : Option Bool → Option Bool → Prop) (A A' : Asm) : Prop :=
-  (∀ env ps b, A env ps b = none) ∧ (∀ env ps b, A' env ps b = none) ∧
   ∀ {Te : Nat → Ty → Prop} {Γ : Id → Option Kind} {p p' : Expr} {kp : Kind} {u : Bool},
     Encodes N S Te true Γ p p' kp u → TruthKind kp p u true →
-    ∀ env env', EnvAlike O P N R E T0 Ko S Te Γ env env' → Φ (A.as env p) (A'.as env' p')
+    ∀ env env', EnvAlike O P N R E T0 S Te Γ env env' → Φ (A.as env p) (A'.as env' p')
 
-variable (O Ps P N R E T0 Ko S) in
+variable (O Ps P N R E T0 S) in
 /-- **Hypothesis.** Where an expression of the input ends (has a value or gets stuck), its encodings
 with the converse end too, where the encoded assumptions stop evaluation where those of the input
 do. -/
 def EndsFwd : Prop :=
-  ∀ A A', AsmPairs O P N R E T0 Ko S Stops A A' →
+  ∀ A A', AsmPairs O P N R E T0 S Stops A A' →
     ∀ {Te : Nat → Ty → Prop} {Γ : Id → Option Kind} {e e' : Expr} {k : Kind} {u : Bool},
-      Encodes N S Te true Γ e e' k u → ∀ env env', EnvAlike O P N R E T0 Ko S Te Γ env env' →
+      Encodes N S Te true Γ e e' k u → ∀ env env', EnvAlike O P N R E T0 S Te Γ env env' →
         ∀ n, fevalA A noGraph O Ps n env e ≠ .OutOfFuel →
           ∃ m, fevalA A' noGraph O P m env' e' ≠ .OutOfFuel
 
-variable (O Ps P N R E T0 Ko S) in
+variable (O Ps P N R E T0 S) in
 /-- **Hypothesis.** Where an encoding with the converse ends, the expression of the input ends too,
 where its assumptions stop evaluation where the encoded ones do. -/
 def EndsBack : Prop :=
-  ∀ A A', AsmPairs O P N R E T0 Ko S (fun a b => Stops b a) A A' →
+  ∀ A A', AsmPairs O P N R E T0 S (fun a b => Stops b a) A A' →
     ∀ {Te : Nat → Ty → Prop} {Γ : Id → Option Kind} {e e' : Expr} {k : Kind} {u : Bool},
-      Encodes N S Te true Γ e e' k u → ∀ env env', EnvAlike O P N R E T0 Ko S Te Γ env env' →
+      Encodes N S Te true Γ e e' k u → ∀ env env', EnvAlike O P N R E T0 S Te Γ env env' →
         ∀ n, fevalA A' noGraph O P n env' e' ≠ .OutOfFuel →
           ∃ m, fevalA A noGraph O Ps m env e ≠ .OutOfFuel
 
@@ -303,9 +303,9 @@ theorem stepD_congr {Ec : Question → Bool → Prop} (hE : ClassFun SQ Ec) {d d
 omit hrhs in
 /-- The answers of the encoded program to the encodings of a question that `Ec` answers. -/
 theorem mot_inE {Ec : Question → Bool → Prop}
-    (hM : ∀ r γ, Ec r γ → Mot O Ps P N R E T0 Ko S r γ) {qa' : Question → Bool}
+    (hM : ∀ r γ, Ec r γ → Mot O Ps P N R E T0 S r γ) {qa' : Question → Bool}
     (hqa' : O.ConsistentC qa') {r r' : Question} {γ : Bool} (h : InE Ec r γ)
-    (hq : QRel O Ps P N R E T0 Ko S r r') : qa' r' = γ := by
+    (hq : QRel O Ps P N R E T0 S r r') : qa' r' = γ := by
   obtain ⟨r0, h0, e⟩ := h
   exact hqa'.2 _ _ ((hM r0 γ e).2 r h0 r' hq)
 
@@ -314,8 +314,8 @@ end Step
 /-- The failing of encoded assumptions and of those of the input relate. -/
 theorem asm_qrel_fails {Te : Nat → Ty → Prop} {Γ : Id → Option Kind} {p p' : Expr} {kp : Kind}
     {u : Bool} (hp : Encodes N S Te true Γ p p' kp u) (hkp : TruthKind kp p u true)
-    {env env' : Env} (hE : EnvAlike O P N R E T0 Ko S Te Γ env env') :
-    QRel O Ps P N R E T0 Ko S (.assumption_fails Ps (capture env p) p)
+    {env env' : Env} (hE : EnvAlike O P N R E T0 S Te Γ env env') :
+    QRel O Ps P N R E T0 S (.assumption_fails Ps (capture env p) p)
       (.assumption_fails P (capture env' p') p') := by
   obtain ⟨tys, vars⟩ := env
   obtain ⟨tys', vars'⟩ := env'
@@ -340,16 +340,16 @@ theorem asmW_le_holds (qa' : Question → Bool) (Q : Program) :
 section Pairs
 variable (hrhs : ∀ q q' qa, SQ q q' → Respecting SQ qa → O.rhsWith qa q = O.rhsWith qa q')
   {Ec : Question → Bool → Prop} (hE : ClassFun SQ Ec)
-  (hM : ∀ r γ, Ec r γ → Mot O Ps P N R E T0 Ko S r γ) {qa' : Question → Bool}
+  (hM : ∀ r γ, Ec r γ → Mot O Ps P N R E T0 S r γ) {qa' : Question → Bool}
   (hqa' : O.ConsistentC qa')
 include hrhs hE hM hqa'
 
 open Classical in
 /-- The answers of a step to falsify a quantifier stop where the encoded program stops. -/
 theorem pairs_dB :
-    AsmPairs O P N R E T0 Ko S (fun a b => Stops b a)
+    AsmPairs O P N R E T0 S (fun a b => Stops b a)
       (Inox.FMono.asmW (stepAnswersD O Ec (dB Ec)) Ps) (Inox.FMono.asmW qa' P) := by
-  refine ⟨fun _ _ _ => rfl, fun _ _ _ => rfl, fun hp hkp env env' hEv => ?_⟩
+  intro Te Γ p p' kp u hp hkp env env' hEv
   have qh := asm_qrel (Ps := Ps) hp hkp hEv
   have qf := asm_qrel_fails (Ps := Ps) hp hkp hEv
   have hd := fun r r' (h : SQ r r') => dB_sq Ec h
@@ -373,7 +373,7 @@ open Classical in
 program says so where it doesn't say that it fails. -/
 theorem holds_dB {Te : Nat → Ty → Prop} {Γ : Id → Option Kind} {p p' : Expr} {kp : Kind}
     {u : Bool} (hp : Encodes N S Te true Γ p p' kp u) (hkp : TruthKind kp p u true)
-    (env env' : Env) (hEv : EnvAlike O P N R E T0 Ko S Te Γ env env')
+    (env env' : Env) (hEv : EnvAlike O P N R E T0 S Te Γ env env')
     (hx : stepAnswersD O Ec (dB Ec) (.assumption_holds Ps (capture env p) p) = true) :
     qaHolds qa' (.assumption_holds P (capture env' p') p') = true := by
   have qh := asm_qrel (Ps := Ps) hp hkp hEv
@@ -394,14 +394,14 @@ theorem holds_dB {Te : Nat → Ty → Prop} {Γ : Id → Option Kind} {p p' : Ex
 open Classical in
 /-- The answers of a step that a quantifier holds stop where the encoded program stops. -/
 theorem pairs_dT :
-    AsmPairs O P N R E T0 Ko S Stops
-      (Inox.FMono.asmW (stepAnswersD O Ec (dT O Ps P N R E T0 Ko S Ec qa')) Ps)
+    AsmPairs O P N R E T0 S Stops
+      (Inox.FMono.asmW (stepAnswersD O Ec (dT O Ps P N R E T0 S Ec qa')) Ps)
       (Inox.FMono.asmW qa' P) := by
-  refine ⟨fun _ _ _ => rfl, fun _ _ _ => rfl, fun hp hkp env env' hEv => ?_⟩
+  intro Te Γ p p' kp u hp hkp env env' hEv
   have qh := asm_qrel (Ps := Ps) hp hkp hEv
   have qf := asm_qrel_fails (Ps := Ps) hp hkp hEv
   have hd := fun r r' (h : SQ r r') => dT_sq (O := O) (Ps := Ps) (P := P) (N := N) (R := R)
-    (E := E) (T0 := T0) (Ko := Ko) (S := S) Ec qa' h
+    (E := E) (T0 := T0) (S := S) Ec qa' h
   rw [asmW_as, asmW_as]
   refine stops_dT (Ih := InE Ec (.assumption_holds Ps (capture env _) _))
     (If := InE Ec (.assumption_fails Ps (capture env _) _))
@@ -432,7 +432,7 @@ theorem dB_eq (Ec : Question → Bool → Prop) {q : Question} (h : qtag q ≠ 1
 
 theorem dT_eq (Ec : Question → Bool → Prop) (qa' : Question → Bool) {q : Question}
     (h : qtag q ≠ 13) (h' : qtag q ≠ 14) :
-    dT O Ps P N R E T0 Ko S Ec qa' q = dflt true true q := by
+    dT O Ps P N R E T0 S Ec qa' q = dflt true true q := by
   simp [dT, h, h']
 
 /-- With an end, an evaluation that has a value with an assignment that says more has it. -/
@@ -447,19 +447,19 @@ theorem ends_ok {A A' : Asm} {Q : Program} (hO : O.Sound) (hA : A.Le A') {env : 
 section Inst
 variable (hrhs : ∀ q q' qa, SQ q q' → Respecting SQ qa → O.rhsWith qa q = O.rhsWith qa q')
   {Ec : Question → Bool → Prop} (hE : ClassFun SQ Ec)
-  (hM : ∀ r γ, Ec r γ → Mot O Ps P N R E T0 Ko S r γ) {qa' : Question → Bool}
+  (hM : ∀ r γ, Ec r γ → Mot O Ps P N R E T0 S r γ) {qa' : Question → Bool}
   (hqa' : O.ConsistentC qa')
-  {inv bi eq b1 b2 : Id} (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
+  {inv bi eq b1 b2 : Id} (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
   (hF : Funs O Ps P N T0 S) (hasms : S.asms = true)
 include hrhs hE hM hqa' hB hSo hF hasms
 
 /-- An instance of a quantifier that the input falsifies, with the answers of a step to falsify it,
 where the encoded instance has a value that holds where it has one and ends. -/
-theorem inst_false (hBk : EndsBack O Ps P N R E T0 Ko S)
+theorem inst_false (hBk : EndsBack O Ps P N R E T0 S)
     {Te : Nat → Ty → Prop} {Γ : Id → Option Kind} {e e' : Expr} {k : Kind} {u : Bool}
     (he : Encodes N S Te true Γ e e' k u) (hk : k = .bool ∨ k = .prop)
     {tys tys' : List TypeBinding} {vars vars' cv cv' : List Binding}
-    (hEv : EnvAlike O P N R E T0 Ko S Te Γ (.Env tys vars) (.Env tys' vars'))
+    (hEv : EnvAlike O P N R E T0 S Te Γ (.Env tys vars) (.Env tys' vars'))
     (g1 : Inox.Local.Agree e cv vars) (g2 : Inox.Local.Agree e' cv' vars')
     (hv' : ∀ n r, eval_with O qa' P true n (.Env tys' cv') e' = .Ok r →
       value_holds_with O qa' P r = true)
@@ -490,15 +490,15 @@ theorem inst_false (hBk : EndsBack O Ps P N R E T0 Ko S)
 
 /-- An instance of a quantifier that the input shows to hold, with the answers of a step that it
 holds and with those for its end. -/
-theorem inst_true (hFw : EndsFwd O Ps P N R E T0 Ko S)
+theorem inst_true (hFw : EndsFwd O Ps P N R E T0 S)
     {Te : Nat → Ty → Prop} {Γ : Id → Option Kind} {e e' : Expr} {k : Kind} {u : Bool}
     (he : Encodes N S Te true Γ e e' k u) (hk : k = .bool ∨ k = .prop)
     {tys tys' : List TypeBinding} {vars vars' cv cv' : List Binding}
-    (hEv : EnvAlike O P N R E T0 Ko S Te Γ (.Env tys vars) (.Env tys' vars'))
+    (hEv : EnvAlike O P N R E T0 S Te Γ (.Env tys vars) (.Env tys' vars'))
     (g1 : Inox.Local.Agree e cv vars) (g2 : Inox.Local.Agree e' cv' vars')
     (hv : ∀ n r, eval_with O (stepAnswers O Ec true true) Ps true n (.Env tys cv) e = .Ok r →
       value_holds_with O (stepAnswers O Ec true true) Ps r = true)
-    (ht : ∃ n, eval_with O (stepAnswersD O Ec (dT O Ps P N R E T0 Ko S Ec qa')) Ps true n
+    (ht : ∃ n, eval_with O (stepAnswersD O Ec (dT O Ps P N R E T0 S Ec qa')) Ps true n
       (.Env tys cv) e ≠ .OutOfFuel) :
     (∀ n r', eval_with O qa' P true n (.Env tys' cv') e' = .Ok r' →
       value_holds_with O qa' P r' = true) ∧
@@ -518,9 +518,9 @@ theorem inst_true (hFw : EndsFwd O Ps P N R E T0 Ko S)
 /-- A quantifier that the input falsifies, with the answers of a step to falsify it, has
 encodings that the encoded program falsifies. -/
 theorem forall_false_p (hFt : ftOf Ps = .PartialFunctions) (hFt' : ftOf P = .PartialFunctions)
-    (hH : Hyps O Ps P N R E T0 Ko S) (hBk : EndsBack O Ps P N R E T0 Ko S)
+    (hH : Hyps O Ps P N R E T0 S) (hBk : EndsBack O Ps P N R E T0 S)
     {t t' : Expr} (hf : isForall t = true) {tys tys' : List TypeBinding} {vq vq' : List Binding}
-    (hx : ExprAt O P N R E T0 Ko S t t' tys tys' vq vq' true)
+    (hx : ExprAt O P N R E T0 S t t' tys tys' vq vq' true)
     (hX : O.rhsWith (stepAnswersD O Ec (dB Ec)) (.prop_holds Ps (.Env tys vq) t) = false) :
     O.rhsWith qa' (.prop_holds P (.Env tys' vq') t') = false := by
   have hd := fun r r' (h : SQ r r') => dB_sq Ec h
@@ -536,7 +536,7 @@ theorem forall_false_p (hFt : ftOf Ps = .PartialFunctions) (hFt' : ftOf P = .Par
   subst hk
   cases he
   case forall_ hk hkb hcb hb hub hb2 =>
-    obtain rfl := hcb rfl
+    obtain rfl := hcb (.inl rfl)
     obtain rfl := hb2 (.inr rfl)
     rename_i ps ps' body body' ks kb
     have P3 := hH.params (tys := tys) (tys' := tys') hEv.1 hk
@@ -555,7 +555,7 @@ theorem forall_false_p (hFt : ftOf Ps = .PartialFunctions) (hFt' : ftOf P = .Par
       (kind_truth' hb (hkb.strict (.inr rfl))) hE' (agree_inst (tys := tys) hbs h1)
       (agree_inst (tys := tys') hbs' h2) hv' ht'⟩
   case forallUnused hps hkb hcb hb hub =>
-    obtain rfl := hcb rfl
+    obtain rfl := hcb (.inl rfl)
     rename_i ps body body' kb
     have U := hH.unused (tys := tys) (tys' := tys') hEv.1 hps
       (cvars tys vq (.Forall ps (.BooleanLiteral true)))
@@ -578,25 +578,25 @@ theorem forall_false_p (hFt : ftOf Ps = .PartialFunctions) (hFt' : ftOf P = .Par
 /-- A quantifier that the input shows to hold, with the answers of a step that it holds and with
 those for the end of its instances, has encodings that the encoded program shows to hold. -/
 theorem forall_true_p (hFt : ftOf Ps = .PartialFunctions) (hFt' : ftOf P = .PartialFunctions)
-    (hH : Hyps O Ps P N R E T0 Ko S) (hFw : EndsFwd O Ps P N R E T0 Ko S)
+    (hH : Hyps O Ps P N R E T0 S) (hFw : EndsFwd O Ps P N R E T0 S)
     {t t' : Expr} (hf : isForall t = true) {tys tys' : List TypeBinding} {vq vq' : List Binding}
-    (hx : ExprAt O P N R E T0 Ko S t t' tys tys' vq vq' true)
+    (hx : ExprAt O P N R E T0 S t t' tys tys' vq vq' true)
     (hX : O.rhsWith (stepAnswers O Ec true true) (.prop_holds Ps (.Env tys vq) t) = true)
-    (hT : O.rhsWith (stepAnswersD O Ec (dT O Ps P N R E T0 Ko S Ec qa'))
+    (hT : O.rhsWith (stepAnswersD O Ec (dT O Ps P N R E T0 S Ec qa'))
       (.prop_holds Ps (.Env tys vq) t) = true) :
     O.rhsWith qa' (.prop_holds P (.Env tys' vq') t') = true := by
   have hd := fun r r' (h : SQ r r') => dT_sq (O := O) (Ps := Ps) (P := P) (N := N) (R := R)
-    (E := E) (T0 := T0) (Ko := Ko) (S := S) Ec qa' h
+    (E := E) (T0 := T0) (S := S) Ec qa' h
   have hP1 := stepProps hrhs hE hM true true hqa'
   have hc : ∀ q, qtag q ≠ 13 → qtag q ≠ 14 →
-      stepAnswersD O Ec (dT O Ps P N R E T0 Ko S Ec qa') q = stepAnswers O Ec true true q :=
+      stepAnswersD O Ec (dT O Ps P N R E T0 S Ec qa') q = stepAnswers O Ec true true q :=
     fun q hq hq' => stepD_congr hrhs hE hd (fun _ _ => dflt_sq true true) (dT_eq Ec qa' hq hq')
   obtain ⟨Te, Γ, k, u, vars, vars', he, hk, hEv, h1, h2⟩ := hx
   simp only [ite_true] at hk
   subst hk
   cases he
   case forall_ hk hkb hcb hb hub hb2 =>
-    obtain rfl := hcb rfl
+    obtain rfl := hcb (.inl rfl)
     obtain rfl := hb2 (.inr rfl)
     rename_i ps ps' body body' ks kb
     have P3 := hH.params (tys := tys) (tys' := tys') hEv.1 hk
@@ -618,7 +618,7 @@ theorem forall_true_p (hFt : ftOf Ps = .PartialFunctions) (hFt' : ftOf P = .Part
       (kind_truth' hb (hkb.strict (.inr rfl))) hE' (agree_inst (tys := tys) hbs h1)
       (agree_inst (tys := tys') hbs' h2) hv ht⟩
   case forallUnused hps hkb hcb hb hub =>
-    obtain rfl := hcb rfl
+    obtain rfl := hcb (.inl rfl)
     rename_i ps body body' kb
     have U := hH.unused (tys := tys) (tys' := tys') hEv.1 hps
       (cvars tys vq (.Forall ps (.BooleanLiteral true)))
@@ -653,18 +653,18 @@ theorem sim_fin {β a b : Bool} (ha : a = β) (h : Sim β a b) : b = β := by
 
 section Main
 variable {inv bi eq b1 b2 : Id}
-  (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok) (hF : Funs O Ps P N T0 S)
-  (hasms : S.asms = true) (hR : O.Respects) (hH : Hyps O Ps P N R E T0 Ko S)
+  (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok) (hF : Funs O Ps P N T0 S)
+  (hasms : S.asms = true) (hR : O.Respects) (hH : Hyps O Ps P N R E T0 S)
 include hB hSo hF hasms hR hH
 
 /-- **Determination is the same in the encoded program, with partial functions**, where the
 encoding keeps the end of evaluations. -/
 theorem detC_encoded_p (hFt : ftOf Ps = .PartialFunctions) (hFt' : ftOf P = .PartialFunctions)
-    (hFw : EndsFwd O Ps P N R E T0 Ko S) (hBk : EndsBack O Ps P N R E T0 Ko S) :
-    DetEnc O Ps P N R E T0 Ko S := by
+    (hFw : EndsFwd O Ps P N R E T0 S) (hBk : EndsBack O Ps P N R E T0 S) :
+    DetEnc O Ps P N R E T0 S := by
   intro q β h
   have hrhs := hB.typing.rhs_sq
-  have key := Oracle.DetC.induct (S := SQ) (Mot O Ps P N R E T0 Ko S) ?_ h
+  have key := Oracle.DetC.induct (S := SQ) (Mot O Ps P N R E T0 S) ?_ h
   · exact fun q' hq => key.2 q (Or.inl rfl) q' hq
   rintro q β ⟨Ec, hEc, hcf, hst⟩
   refine ⟨Oracle.DetC.closed ⟨Ec, fun r γ e => (hEc r γ e).1, hcf, hst⟩, fun q1 hq1 q1' hqr => ?_⟩
@@ -703,8 +703,8 @@ theorem detC_encoded_p (hFt : ftOf Ps = .PartialFunctions) (hFt' : ftOf P = .Par
 types, where the encoding keeps the end of evaluations if they are partial. -/
 theorem detEnc (hFt : ftOf P = ftOf Ps)
     (hEnds : ftOf Ps = .PartialFunctions →
-      EndsFwd O Ps P N R E T0 Ko S ∧ EndsBack O Ps P N R E T0 Ko S) :
-    DetEnc O Ps P N R E T0 Ko S := by
+      EndsFwd O Ps P N R E T0 S ∧ EndsBack O Ps P N R E T0 S) :
+    DetEnc O Ps P N R E T0 S := by
   cases h : ftOf Ps
   · rw [h] at hFt
     obtain ⟨hFw, hBk⟩ := hEnds h

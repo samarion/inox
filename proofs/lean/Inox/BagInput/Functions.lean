@@ -24,7 +24,7 @@ variable {O : Oracle} {L : BagLink} {C : Coverage} {R0 Re : InputRead}
 noncomputable def fnOracle (O : Oracle) (C : Coverage) (R0 Re : InputRead) (L : List LambdaEntry) :
     Oracle :=
   encOracle O R0.program Re.program C.names (relAt O C R0 Re) (fun _ => veq O R0.program)
-    (elemsAt C) (fun _ => False) (sigOf C) C.fnKinds L
+    (elemsAt C) (sigOf C) C.fnKinds L
 
 /-- What a solution of the encoded input takes of the elements of bags and of the functions of the input:
 the elements that relate and type check are typed, and each function of the types that quantifiers range
@@ -49,7 +49,7 @@ picks. -/
 def FnsForward (O : Oracle) (C : Coverage) (R0 Re : InputRead) (L : List LambdaEntry) : Prop :=
   ∀ t k, (t, k) ∈ C.fnKinds → erase t = t → ∀ f, O.has_type R0.program (.Env [] []) f t = true →
     ∃ w f', equiv_value f w = true ∧ Encoded.Rel O Re.program C.names (relAt O C R0 Re)
-      (fun _ => veq O R0.program) (elemsAt C) (fun _ => False) (sigOf C) k w f' ∧
+      (fun _ => veq O R0.program) (elemsAt C) (sigOf C) k w f' ∧
         admissible O Re.program L (encTy C.names t) f' = true
 
 /-- A solution of the input with bags gives one of the encoded input for the oracle `fnOracle`, where the

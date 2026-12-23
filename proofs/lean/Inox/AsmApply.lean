@@ -18,39 +18,39 @@ namespace Inox.Encoded
 open Inox.Semantics Inox.Bags
 
 variable {O : Oracle} {Ps P : Program} {N : Names} {R : Nat → Value → Value → Prop}
-  {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {Ko : Value → Prop} {S : Sig}
+  {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {S : Sig}
   {inv bi eq b1 b2 : Id}
 
 section
-variable (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok) (hF : Funs O Ps P N T0 S)
+variable (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok) (hF : Funs O Ps P N T0 S)
   (hR : O.Respects) (hFt : Inox.AsmConverse.ftOf P = Inox.AsmConverse.ftOf Ps)
 include hB hSo hF hR hFt
 
 /-- Determination is the same in the encoded program wherever bodies may assume propositions. -/
-theorem detEnc_base : S.asms = true → Inox.AsmConverse.DetEnc O Ps P N R E T0 Ko S := fun h =>
+theorem detEnc_base : S.asms = true → Inox.AsmConverse.DetEnc O Ps P N R E T0 S := fun h =>
   Inox.AsmConverse.detEncoded hB hSo hF h hR (Inox.AsmConverse.Base.hyps hB hSo hF) hFt
 
 /-- Determination goes back from the encoded program wherever bodies may assume propositions. -/
-theorem detBack_base : S.asms = true → DetBack O Ps P N R E T0 Ko S := fun h =>
+theorem detBack_base : S.asms = true → DetBack O Ps P N R E T0 S := fun h =>
   Inox.AsmConverse.detBacked hB hSo hF h hR (Inox.AsmConverse.Base.hyps hB hSo hF)
     (Inox.AsmConverse.Base.hypsB hB hSo hF) hFt
 
 /-- Functions that relate have values that relate, for the answers of the typing of functions,
 whether or not bodies assume propositions. -/
 theorem apply_alike_base (ht : S.totalFns = true) {ks : List Kind} {k : Kind} {f f' : Value}
-    (hf : Rel O P N R E T0 Ko S (.fn ks k) f f') :
+    (hf : Rel O P N R E T0 S (.fn ks k) f f') :
     FnTyping.ApplyAlike O Ps P
-      (fun vs vs' => Rel O P N R E T0 Ko S (.tuple ks) (.TupleV vs) (.TupleV vs'))
-      (Rel O P N R E T0 Ko S k) f f' :=
+      (fun vs vs' => Rel O P N R E T0 S (.tuple ks) (.TupleV vs) (.TupleV vs'))
+      (Rel O P N R E T0 S k) f f' :=
   apply_alike_det hB hSo hF ht (detEnc_base hB hSo hF hR hFt) hf
 
 /-- Functions that relate correspond in both directions, whether or not bodies assume
 propositions. -/
 theorem applyBack_base (ht : S.totalFns = true) {ks : List Kind} {k : Kind} {f f' : Value}
-    (hf : Rel O P N R E T0 Ko S (.fn ks k) f f') :
+    (hf : Rel O P N R E T0 S (.fn ks k) f f') :
     FnTyping.ApplyBack O Ps P
-      (fun vs vs' => Rel O P N R E T0 Ko S (.tuple ks) (.TupleV vs) (.TupleV vs'))
-      (Rel O P N R E T0 Ko S k) f f' :=
+      (fun vs vs' => Rel O P N R E T0 S (.tuple ks) (.TupleV vs) (.TupleV vs'))
+      (Rel O P N R E T0 S k) f f' :=
   applyBack hB hSo hF ht (fun h => ⟨detEnc_base hB hSo hF hR hFt h, detBack_base hB hSo hF hR hFt h⟩) hf
 
 end

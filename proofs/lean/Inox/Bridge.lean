@@ -1,5 +1,5 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Bridge.Agreement
+import Inox.Bridge.Calls
 
 /-!
 # From the generated semantics to the intended model, on a first-order fragment

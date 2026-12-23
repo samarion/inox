@@ -15,7 +15,7 @@ open Inox.Semantics
 /-- The primitive values other than integers and booleans, whose equality is that of values
 in any program. -/
 def IsPrim : Value → Bool
-  | .IntV _ | .BoolV _ | .UnitV | .CharV _ | .RealV _ _ | .StringV _ | .BVV _ _ _ | .FPV _ _ _
+  | .GenericV _ _ | .IntV _ | .BoolV _ | .UnitV | .CharV _ | .RealV _ _ | .StringV _ | .BVV _ _ _ | .FPV _ _ _
   | .RoundingModeV _ => true
   | _ => false
 

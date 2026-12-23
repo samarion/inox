@@ -28,16 +28,17 @@ def tupleNames : Logos.Sexp → List String
   | _ => []
 
 /-- The datatypes of the script that the table of the solver's symbols gives a type for, other
-than the tuples (`tupleNames`): each type as the table writes it, with the name of its
-datatype in the script. -/
-def dataSorts : Logos.Sexp → List (Logos.Sexp × String)
+than the tuples (`tupleNames`): each type as the table writes it, with its datatype in the
+script. -/
+def dataSorts : Logos.Sexp → List (Logos.Sexp × Smtm.SmtType)
   | .expr items => items.flatMap fun
     | .expr (.atom "solver-symbols" :: symbols) => symbols.filterMap fun
       | .expr [.atom name, .atom "sort", _, ty] => match ty with
         | .atom "Int" | .atom "Bool" | .atom "Char" | .atom "UnitTuple"
         | .expr (.atom "Tuple" :: _) | .expr (.atom "->" :: _)
         | .expr (.atom "!" :: _) | .atom "Real" | .expr (.atom "_" :: _) => none
-        | _ => if name == "Int" || name == "Bool" then none else some (ty, name)
+        | _ => if name == "Int" || name == "Bool" then none
+          else some (ty, .TypeRef (name.toList.map Char.toNat))
       | _ => none
     | _ => []
   | _ => []
@@ -56,12 +57,20 @@ partial def captureOrders : Logos.Sexp → List String
   | .expr items => items.flatMap captureOrders
   | .atom _ => []
 
-/-- The type that the table of the solver's symbols writes as `t`, where it is of integers, of
-Booleans, a datatype of `sorts` or of functions over such types. -/
-partial def hintTy (sorts : List (Logos.Sexp × String)) : Logos.Sexp → Option FnTy
+/-- The type that the table of the solver's symbols writes as `t`, where it is a primitive type, a
+datatype of `sorts`, or of functions, sets, maps or tuples of such types. -/
+partial def hintTy (sorts : List (Logos.Sexp × Smtm.SmtType)) : Logos.Sexp → Option FnTy
   | .atom "Int" => some (.base .Int)
   | .atom "Bool" => some (.base .Bool)
   | .atom "Real" => some (.base .Real)
+  | .atom "String" => some (.base (.Seq .Char))
+  -- the characters, the floating-point numbers and the rounding modes are read as bit vectors
+  | .atom "Char" => some (.base (.BitVec 16))
+  | .atom "RoundingMode" => some (.base (.BitVec 3))
+  | .expr [.atom "_", .atom "FloatingPoint", .atom e, .atom s] =>
+    match e.toNat?, s.toNat? with
+    | some e, some s => some (.base (.BitVec (e + s)))
+    | _, _ => none
   -- a sort of bit vectors is no datatype, whatever the sort of the input that it lowers
   | .expr [.atom "_", .atom "BitVec", .atom n] => n.toNat?.map fun w => .base (.BitVec w)
   | .expr (.atom "->" :: ts) =>
@@ -72,15 +81,25 @@ partial def hintTy (sorts : List (Logos.Sexp × String)) : Logos.Sexp → Option
       | _, _ => none
     | [] => none
   | .expr [.atom "Set", t] => (hintTy sorts t).map .set
+  | .atom "UnitTuple" => some (.tup [])
+  | .expr (.atom "Tuple" :: ts) => (ts.mapM (hintTy sorts)).map .tup
+  -- the maps that the script has as arrays, where no datatype encodes them
+  | .expr [.atom "Array", a, b] => match sorts.lookup (.expr [.atom "Array", a, b]) with
+    | some T => some (.base T)
+    | none => match hintTy sorts a, hintTy sorts b with
+      | some a, some b => some (.map a b)
+      | _, _ => none
   -- a refinement of a type, read as the type
   | .expr (.atom "!" :: t :: _) => hintTy sorts t
-  | t => (sorts.lookup t).map fun name => .base (.TypeRef (name.toList.map Char.toNat))
+  | t => (sorts.lookup t).map .base
 
 /-- Whether a type of the hints has a type of functions in it. -/
 partial def hasFn : FnTy → Bool
   | .base _ => false
   | .fn _ _ => true
   | .set a => hasFn a
+  | .tup as => as.any hasFn
+  | .map a b => hasFn a || hasFn b
 
 /-- The symbols that `t` applies a function of `apps` to, at the positions of function values,
 with the types of these positions. -/
@@ -129,15 +148,42 @@ def sourceDatatypes (items : List Logos.Sexp) : List (String × List String × L
           | _ => none
       | _ => []
 
+/-- The instances of the datatypes `dts` in the type `t`. -/
+partial def dataTysIn (dts : List String) : Logos.Sexp → List Logos.Sexp
+  | .atom a => if dts.contains a then [.atom a] else []
+  | .expr (.atom a :: ts) =>
+    (if dts.contains a then [.expr (.atom a :: ts)] else []) ++ ts.flatMap (dataTysIn dts)
+  | .expr ts => ts.flatMap (dataTysIn dts)
+
+/-- The instances of the datatypes of the sources, in the types that the table of the solver's
+symbols gives, that the script has no sort for, as it mentions no value of them: function values
+have them as the types of their parameters or results, though none is applied. Each is read as a
+type that no symbol of the script has, bit vectors of a width of its own. -/
+def absentSorts (items symbols : List Logos.Sexp) (sorts : List (Logos.Sexp × Smtm.SmtType)) :
+    List (Logos.Sexp × Smtm.SmtType) :=
+  let dts := (sourceDatatypes items).map (·.1)
+  let tys := symbols.flatMap fun
+    | .expr [_, _, _, ty] | .expr [_, _, _, _, ty] => dataTysIn dts ty
+    | _ => []
+  (tys.eraseDups.filter fun t => (sorts.lookup t).isNone).zipIdx.map fun (t, i) =>
+    (t, .BitVec (1000000 + i))
+
 /-- The fields of the datatypes of the script that hold function values: for each datatype of
 the script that the table of the solver's symbols gives as an instance of a datatype of the
-sources, the fields of that datatype whose types, with its parameters instantiated, are of
-functions. The script declares these fields as integers, the codes of the function values. -/
-def fieldHints (items : List Logos.Sexp) (sorts : List (Logos.Sexp × String))
+sources, the fields of that datatype whose types, with its parameters instantiated, have types of
+functions in them; and of the datatypes that encode tuples, the components of such types. The script
+declares the function values of these fields as integers, their codes. -/
+def fieldHints (items : List Logos.Sexp) (sorts : List (Logos.Sexp × Smtm.SmtType))
     (symbols : List Logos.Sexp) : List ((SmtEval.native_String × Nat × Nat) × FnTy) :=
   let dts := sourceDatatypes items
   let nat (s : String) := s.toList.map Char.toNat
+  let hint (name : String) (i : Nat) (fs : List Logos.Sexp) := fs.zipIdx.filterMap fun (f, j) =>
+    match hintTy sorts f with
+    | some t => if hasFn t then some ((nat name, i, j), t) else none
+    | none => none
   symbols.flatMap fun
+    -- a datatype that encodes tuples, whose fields are the components
+    | .expr [.atom name, .atom "sort", _, .expr (.atom "Tuple" :: ts)] => hint name 0 ts
     | .expr [.atom name, .atom "sort", _, ty] =>
       let (src, args) := match ty with
         | .atom src => (src, [])
@@ -146,10 +192,7 @@ def fieldHints (items : List Logos.Sexp) (sorts : List (Logos.Sexp × String))
       match dts.lookup src with
       | some (ps, cs) =>
         if ps.length != args.length then [] else
-        (cs.zipIdx.flatMap fun (fs, i) => fs.zipIdx.filterMap fun (f, j) =>
-          match hintTy sorts (substSexp ps args f) with
-          | some (.fn as b) => some ((nat name, i, j), FnTy.fn as b)
-          | _ => none)
+        cs.zipIdx.flatMap fun (fs, i) => hint name i (fs.map (substSexp ps args))
       | none => []
     | _ => []
 
@@ -158,10 +201,11 @@ variables whose type the table gives a sort of functions, and the functions that
 function values of a type. A hint that nothing relies on (`termSteps`). -/
 def fnHints : Logos.Sexp → FnHints
   | .expr items =>
-    let sorts := dataSorts (.expr items)
     let symbols := items.flatMap fun
       | .expr (.atom "solver-symbols" :: symbols) => symbols
       | _ => []
+    let sorts := dataSorts (.expr items)
+    let sorts := sorts ++ absentSorts items symbols sorts
     let tys := symbols.filterMap fun
       | .expr [_, .atom "sort", text, ty] => match hintTy sorts ty with
         | some (.fn as b) => some (text, FnTy.fn as b)
@@ -183,9 +227,8 @@ def fnHints : Logos.Sexp → FnHints
     let vars := applied ++ symbols.filterMap fun
         | .expr [.atom name, .atom "variable", _, text] => (tys.lookup text).map (nat name, ·)
         | .expr [.atom name, .atom "variable", _, _, ty] => match hintTy sorts ty with
-          | some (.fn as b) => some (nat name, .fn as b)
-          | some (.set a) => if hasFn (.set a) then some (nat name, .set a) else none
-          | _ => none
+          | some t => if hasFn t then some (nat name, t) else none
+          | none => none
         | _ => none
     -- the variables of the source whose type is a set of function values: the table of the
     -- solver's symbols has their types as texts only
@@ -193,8 +236,8 @@ def fnHints : Logos.Sexp → FnHints
       | .expr (.atom "source-symbols" :: symbols) => symbols
       | _ => []).filterMap fun
         | .expr [.atom name, .atom "variable", _, _, ty] => match hintTy sorts ty with
-          | some (.set a) => if hasFn (.set a) then some (nat name, FnTy.set a) else none
-          | _ => none
+          | some (.fn _ _) | none => none
+          | some t => if hasFn t then some (nat name, t) else none
         | _ => none
     let vars := vars ++ sourced.filter fun p => vars.all (·.1 != p.1)
     -- the functions of the failures of applications: the uninterpreted symbols that a rule

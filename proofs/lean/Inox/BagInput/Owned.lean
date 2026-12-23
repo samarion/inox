@@ -57,10 +57,10 @@ theorem checked_move {S S' : Sig} {T0 T0' : Nat → Ty} {κ κ' : Nat → Kind} 
 
 section
 variable {O : Oracle} {C : Coverage} {R0 Re : InputRead} {R : Nat → Value → Value → Prop}
-  {E : Nat → Value → Value → Bool} {Ko : Value → Prop} {inv bi eq b1 b2 : Id}
+  {E : Nat → Value → Value → Bool} {inv bi eq b1 b2 : Id}
 
 theorem ownedC_of_checkedAt (hbl : belowCheck C = true)
-    (hB : Base O R0.program Re.program C.names R E (elemsAt C) Ko (sigOf C) inv bi eq b1 b2) {n i : Nat}
+    (hB : Base O R0.program Re.program C.names R E (elemsAt C) (sigOf C) inv bi eq b1 b2) {n i : Nat}
     (h : checkedAt C n i = true) :
     OwnedC O Re.program C.names (relAt O C R0 Re) (elemsAt C) i := by
   rw [checkedAt, Bool.and_eq_true] at h
@@ -83,7 +83,7 @@ theorem ownedC_of_checkedAt (hbl : belowCheck C = true)
 
 /-- The elements `C.own` of a coverage whose check holds are typed where they relate and check. -/
 theorem own_of_check (hbl : belowCheck C = true)
-    (hB : Base O R0.program Re.program C.names R E (elemsAt C) Ko (sigOf C) inv bi eq b1 b2) {n : Nat}
+    (hB : Base O R0.program Re.program C.names R E (elemsAt C) (sigOf C) inv bi eq b1 b2) {n : Nat}
     (h : ownCheck C n = true) :
     ∀ i ∈ C.own, OwnedC O Re.program C.names (relAt O C R0 Re) (elemsAt C) i :=
   fun i hi => ownedC_of_checkedAt hbl hB (List.all_eq_true.1 h i hi)
@@ -91,7 +91,7 @@ theorem own_of_check (hbl : belowCheck C = true)
 /-- The values of the encoded input that relate to values of the elements that quantifiers range
 over, and check, are typed, where the check holds. -/
 theorem elems_of_check (hbl : belowCheck C = true)
-    (hB : Base O R0.program Re.program C.names R E (elemsAt C) Ko (sigOf C) inv bi eq b1 b2) {n : Nat}
+    (hB : Base O R0.program Re.program C.names R E (elemsAt C) (sigOf C) inv bi eq b1 b2) {n : Nat}
     (h : elemsCheck C n = true) :
     ∀ i, (sigOf C).quant i = true → ∀ gt v v', relAt O C R0 Re i v v' →
       O.has_type R0.program (.Env [] []) v (elemsAt C i) = true →

@@ -44,7 +44,7 @@ theorem lamSet_spec_some {A G O P n bs} {ls : List (Id × Expr)} :
       obtain ⟨base, hb⟩ := ih hs
       refine ⟨base, ?_⟩
       rw [fevalA, feval_setA, hb]
-      simp [fevalA, set_insert, has_closure, set_elems, set_with, intClo]
+      simp [fevalA, set_insert, contains_function, set_elems, set_with, intClo]
     · cases h
 
 theorem ext_member_of_mem {O : Oracle} {P : Program} {xs : List Value} {a x : Value}
@@ -99,7 +99,7 @@ theorem no_input_solution_lamSetMem (hO : O.Sound) (hEC : O.ExtCoherent) {R : In
   split at h
   case h_2 => cases h
   rename_i neg x b ls he
-  obtain ⟨_, _, bs, _, hs⟩ := hsol
+  obtain ⟨_, bs, _, hs⟩ := hsol
   obtain ⟨n, hn⟩ := hs q (by rw [hq]; exact List.mem_singleton_self _)
   -- the outcomes of the bodies that `lamCmp` compares determine the extensional equality
   have hcmp : ∀ p ∈ ls, ∀ β, lamCmp R x b p.1 p.2 = some β →

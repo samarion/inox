@@ -66,6 +66,12 @@ theorem value_eq_sbnd (hS : O.SoundRest) (P : Program) (fuel : Int) (a : Value) 
         (Result.Ok (decide (a = b)))
       | _ =>
         Result.Stuck)
+    | (Value.GenericV _ _) =>
+      (match b with
+      | (Value.GenericV _ _) =>
+        (Result.Ok (decide (a = b)))
+      | _ =>
+        Result.Stuck)
     | (Value.TupleV xs) =>
       (match b with
       | (Value.TupleV ys) =>

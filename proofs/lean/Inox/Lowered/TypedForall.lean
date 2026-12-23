@@ -29,7 +29,7 @@ variable {G : Graph} {O : Oracle} {Ps P : Program} {C : Codes} {Cd : Id → Valu
 
 /-- Binding a parameter of the input to a value of its kind, and the parameter of the query to
 what it is lowered to, keeps the variables of `Γ` related. -/
-theorem envOk_bind {K : Id → Option Id} {T : Id → Option (Id × List Ty × List LK)} {B : Int}
+theorem envOk_bind {K : CMap} {T : Id → List Ty → Option (Id × List LK)} {B : Int}
     {Γ : Id → Option (Expr × LK)} {tys tys' : List TypeBinding} {vars vars' : List Binding}
     {x x' : Id} {k : LK} {u u' : Value}
     (h : EnvOk G O P K C T Cd B Γ (.Env tys vars) (.Env tys' vars')) (hk : Has T Cd k u)
@@ -68,8 +68,8 @@ theorem envOk_bind {K : Id → Option Id} {T : Id → Option (Id × List Ty × L
 
 /-- The values of each type of the parameters `ps` are of the kind at its position in `ks`, in
 any environment. -/
-def KindsOk (O : Oracle) (Ps : Program) (K : Id → Option Id) (C : Codes)
-    (T : Id → Option (Id × List Ty × List LK)) (Cd : Id → Value → Prop) :
+def KindsOk (O : Oracle) (Ps : Program) (K : CMap) (C : Codes)
+    (T : Id → List Ty → Option (Id × List LK)) (Cd : Id → Value → Prop) :
     List LK → List Param → Prop
   | [], [] => True
   | k :: ks, .Param _ t :: ps =>
@@ -79,7 +79,7 @@ def KindsOk (O : Oracle) (Ps : Program) (K : Id → Option Id) (C : Codes)
 /-- Binding the parameters of a quantifier of the input to values of their types, and the
 parameters `xs'` of the quantifier of the query to their lowerings, keeps the variables of `Γ`
 related. -/
-theorem envOk_binds {K : Id → Option Id} {T : Id → Option (Id × List Ty × List LK)} {B : Int}
+theorem envOk_binds {K : CMap} {T : Id → List Ty → Option (Id × List LK)} {B : Int}
     {Γ : Id → Option (Expr × LK)} {tys tys' : List TypeBinding} {vars vars' : List Binding}
     (h : EnvOk G O P K C T Cd B Γ (.Env tys vars) (.Env tys' vars')) {ks : List LK} :
     ∀ {E : Env} {ps : List Param} {xs' : List Id} {us us' : List Value}
@@ -122,7 +122,7 @@ theorem envOk_binds {K : Id → Option Id} {T : Id → Option (Id × List Ty × 
 
 /-- The typings of the parameters of a quantifier at the values of the input hold in the
 semantics. -/
-theorem paramsTyped_of {K : Id → Option Id} :
+theorem paramsTyped_of {K : CMap} :
     ∀ {E : Env} {ks : List LK} {ps : List Param} {us us' : List Value},
       LTypedPs O Ps K C E ks ps us us' → ParamsTyped O Ps E us ps
   | _, [], [], [], [], _ => trivial
@@ -134,8 +134,10 @@ theorem paramsTyped_of {K : Id → Option Id} :
 /-- A quantifier of the input that holds, over parameters of any types, gives the truth of its
 lowered body at the lowerings of values of the types of its parameters: where the body of the
 input holds in an environment that binds its parameters, the lowered body holds in the related
-environment of the query, the parameters of the query bound to the lowerings. -/
-theorem forall_typed (hO : O.Sound) (hTW : O.Answered) {K : Id → Option Id} {T : Id → Option (Id × List Ty × List LK)}
+environment of the query, the parameters of the query bound to the lowerings. Under partial
+functions, the quantifier of the input skips the instances that get stuck, so the instance at the
+values must not (`hns`). -/
+theorem forall_typed (hO : O.Sound) (hTW : O.TypingWF Ps) {K : CMap} {T : Id → List Ty → Option (Id × List LK)}
     {B : Int} {Γ : Id → Option (Expr × LK)} {tys tys' : List TypeBinding}
     {vars vars' : List Binding} {ps : List Param} {b b' : Expr} {xs' : List Id} {ks : List LK}
     {fuel : Int} (ht : ftruth noGraph O Ps fuel (.Env tys vars) (.Forall ps b) = .Ok true)
@@ -147,13 +149,15 @@ theorem forall_typed (hO : O.Sound) (hTW : O.Answered) {K : Id → Option Id} {T
     {us us' : List Value}
     (hu : LTypedPs O Ps K C (capture (.Env tys vars) (.Forall ps (.BooleanLiteral true))) ks ps
       us us')
-    {bs' : List Binding} (hbs' : bind_all xs' us' = .Ok bs') :
+    {bs' : List Binding} (hbs' : bind_all xs' us' = .Ok bs')
+    (hns : partialFns Ps = true → (∃ bs, bind_all (param_ids ps) us = .Ok bs) →
+      ¬ ∃ m, finstanceA (asmC noGraph O Ps) noGraph O Ps m (.Env tys vars) ps us b = .Stuck) :
     ∃ m : Int, ∀ f : Int, m ≤ f → ftruth G O P f (.Env tys' (append_env bs' vars')) b' = .Ok true := by
   rw [Inox.FMono.ftruth_forall] at ht
   have hp : O.params_have_types Ps (capture (.Env tys vars) (.Forall ps (.BooleanLiteral true)))
       us ps = true := by
     exact (params_have_types_iff hO hTW).mpr (paramsTyped_of hu)
-  obtain ⟨m, hm⟩ := (Inox.FLocal.asmC_true_iff hO).1 ht us fun _ => hp
+  obtain ⟨m, hm⟩ := (Inox.FLocal.asmC_true_iff hO).1 ht us (fun _ => hp) hns
   simp only [ftinstanceA] at hm
   split at hm
   · next bs hbs =>

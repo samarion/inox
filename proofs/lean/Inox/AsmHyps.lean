@@ -22,11 +22,11 @@ namespace Inox.AsmConverse
 open Inox.Semantics Inox.Encoded Inox.QEquiv Inox.Classes Inox.Bags
 
 variable {O : Oracle} {Ps P : Program} {N : Names} {R : Nat → Value → Value → Prop}
-  {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {Ko : Value → Prop} {S : Sig}
+  {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {S : Sig}
   {inv bi eq b1 b2 : Id}
 
 section
-variable (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
+variable (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
   (hC : Inox.CallPred.Same S.calls Ps P) {Te : Nat → Ty → Prop} {tys tys' : List TypeBinding}
   (hT : TysAt O N Te T0 tys tys')
 include hB hSo hC hT
@@ -53,7 +53,7 @@ theorem params_fwd_det {b : Bool} (hb : b = true) {ps ps' : List Param} {ks : Li
     (h : ParamsOk S N Te b ps ps' ks) :
     ∀ vars vars' vs, O.params_have_types Ps (.Env tys vars) vs ps = true →
       ∃ vs', O.params_have_types P (.Env tys' vars') vs' ps' = true ∧
-        Rel O P N R E T0 Ko S (.tuple ks) (.TupleV vs) (.TupleV vs') := by
+        Rel O P N R E T0 S (.tuple ks) (.TupleV vs) (.TupleV vs') := by
   have hO := hB.sound
   have hTP := hB.typing
   induction h with
@@ -88,17 +88,17 @@ theorem det_of_same {q q' : Question}
 
 /-- The extensional equalities of values that relate, of the kinds that the input compares, are
 determined alike in both programs. -/
-theorem ext_det (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
+theorem ext_det (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
     (hF : Funs O Ps P N T0 S) {k : Kind} (hc : CmpExt S k) {a a' b b' : Value}
-    (ha : Rel O P N R E T0 Ko S k a a') (hb : Rel O P N R E T0 Ko S k b b') :
+    (ha : Rel O P N R E T0 S k a a') (hb : Rel O P N R E T0 S k b b') :
     ∃ β, O.DetC SQ (.ext_equal Ps a b) β ∧ O.DetC SQ (.ext_equal P a' b') β :=
   let ⟨β, d1, d2⟩ := det_of_same (ext_alike hB hSo hF hc ha hb)
   ⟨β, hB.typing.detC_of_det d1, hB.typing.detC_of_det d2⟩
 
 /-- **The hypotheses of the determination of encodings**, from what the theorems assume of the
 programs. -/
-theorem Base.hyps (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
-    (hF : Funs O Ps P N T0 S) : Hyps O Ps P N R E T0 Ko S := by
+theorem Base.hyps (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
+    (hF : Funs O Ps P N T0 S) : Hyps O Ps P N R E T0 S := by
   have hO := hB.sound
   have hTP := hB.typing
   have hC := hF.2.2.2
@@ -122,7 +122,7 @@ theorem Base.hyps (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
 
 /-- **The hypotheses of the converse of determination**: the input's typings of the parameters of
 quantifiers are determined. -/
-theorem Base.hypsB (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
+theorem Base.hypsB (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
     (hF : Funs O Ps P N T0 S) : HypsB O Ps N T0 S :=
   ⟨fun hT hk vars vs => params_wfS hB hSo hF.2.2.2 hT rfl hk vars vs,
     fun hT hps vars vs => hB.typing.wfc (params_inhab_wf hB.sound (hB.elemsS hT) _ hps vars vs)⟩

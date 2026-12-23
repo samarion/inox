@@ -1127,6 +1127,36 @@ theorem ftinstance_respects (hR : O.Respects) (hG : GraphRespects Gr) (hX : ExtR
     · omega
   · rw [hb] at hi; cases hi
 
+/-- An instance of a quantifier that gets stuck gets stuck, at the same values, in one that
+matches it. -/
+theorem finstance_respects_stuck (hR : O.Respects) (hG : GraphRespects Gr) (hX : ExtRespects O P)
+    {A1 A2 : Asm} (hA : AsmRespects A1 A2) {rho : List IdPair} {v1 v2 : List Binding}
+    {ta tb : List TypeBinding} {ps qs : List Param} {b c : Expr}
+    (hm : G rho v1 v2 (pair_expr ta tb rho (.Forall ps b) (.Forall qs c))) {vs : List Value} {m : Int}
+    (hb : ∃ bs, bind_all (param_ids ps) vs = .Ok bs)
+    (hi : finstanceA A1 Gr O P m (capture (.Env ta v1) (.Forall ps b)) ps vs b = .Stuck) :
+    (∃ bs, bind_all (param_ids qs) vs = .Ok bs) ∧
+      finstanceA A2 Gr O P m (capture (.Env tb v2) (.Forall qs c)) qs vs c = .Stuck := by
+  obtain ⟨bs, hb⟩ := hb
+  have hEv := prop_ev hm
+  simp only [capture] at hEv hi ⊢
+  obtain ⟨pairs, hj, hc⟩ := prop_inv hEv
+  simp only [pair_expr] at hj
+  obtain ⟨xs, ys, hxs, hys, rfl⟩ := join_some hj
+  have hlen := params_length hxs
+  unfold finstanceA at hi ⊢
+  rcases bind_cases (param_ids ps) vs with ⟨bs0, hb0, hl⟩ | ⟨hb0, hl⟩
+  · rcases bind_cases (param_ids qs) vs with ⟨bs', hb', hl'⟩ | ⟨hb', hl'⟩
+    · rw [hb0] at hi
+      refine ⟨⟨bs', hb'⟩, ?_⟩
+      rw [hb']
+      dsimp only at hi ⊢
+      have hrel := ((Rel.of_captures hc).binds ps qs vs vs bs0 bs' hb0 hb' (values_refl' vs)).right
+      exact (feval_respects_k hR hG hA hX _ m (Nat.le_refl _) b c _ _ _ ta tb
+        ⟨ys, hys, hrel⟩).1.stuck hi
+    · omega
+  · rw [hb] at hb0; cases hb0
+
 /-- What a depth says of a quantifier another says of one that matches it, where the depths of their
 instances do. -/
 theorem asmD_node_forall (hO : O.Sound) (hR : O.Respects) (hG : GraphRespects Gr)
@@ -1152,7 +1182,7 @@ theorem asmD_node_forall (hO : O.Sound) (hR : O.Respects) (hG : GraphRespects Gr
     · obtain ⟨β, hdet⟩ := hwf
       exact ⟨β, hdet.inv (Inox.QEquiv.rhs_sq hO.toSoundRest hR) (hSQ vs)⟩
     · rw [← hT _ _ ps qs vs hPv]; exact hpt
-  · refine Inox.FMono.asmD_node_true hO fun vs hpt2 => ?_
+  · refine Inox.FMono.asmD_node_true hO fun vs hpt2 hns => ?_
     have hpt1 : O.WFC (.params_have_types P
         (capture (.Env ta v1) (.Forall ps (.BooleanLiteral true))) vs ps) →
         O.params_have_types P
@@ -1163,7 +1193,9 @@ theorem asmD_node_forall (hO : O.Sound) (hR : O.Respects) (hG : GraphRespects Gr
         ⟨β, hdet.inv (Inox.QEquiv.rhs_sq hO.toSoundRest hR) (hSQ vs)⟩
       rw [hT _ _ ps qs vs hPv]
       exact hpt2 hw2
-    obtain ⟨m, hm'⟩ := ht vs hpt1
+    obtain ⟨m, hm'⟩ := ht vs hpt1 fun hp hb ⟨m, hs⟩ =>
+      let ⟨hb', hs'⟩ := finstance_respects_stuck hR hG hX (hg vs) hm hb hs
+      hns hp hb' ⟨m, hs'⟩
     exact ⟨m, ftinstance_respects hR hG hX (hg vs) hm hm'⟩
 
 /-- What a depth says of an assumed proposition another says of one that matches it, where the depths
@@ -1440,6 +1472,40 @@ theorem ftinstanceA_evs (hR : O.Respects) (hG : GraphRespects Gr) (hX : ExtRespe
       exact hs
     · omega
   · rw [hb] at hi; cases hi
+
+/-- An instance of a quantifier gets stuck at values equivalent to those of one that does, where the
+assumptions of the second say of quantifiers what those of the first say of matching ones. -/
+theorem finstanceA_evs_stuck (hR : O.Respects) (hG : GraphRespects Gr) (hX : ExtRespects O P)
+    {A1 A2 : Asm} (hA : AsmRespects A1 A2) {n : Int} {env : Env} {ps : List Param} {b : Expr}
+    {vs ws : List Value} (hv : EVs vs ws) (hb : ∃ bs, bind_all (param_ids ps) vs = .Ok bs)
+    (hi : finstanceA A1 Gr O P n env ps vs b = .Stuck) :
+    (∃ bs, bind_all (param_ids ps) ws = .Ok bs) ∧ finstanceA A2 Gr O P n env ps ws b = .Stuck := by
+  obtain ⟨bs, hb⟩ := hb
+  obtain ⟨ta, v1⟩ := env
+  obtain ⟨pairs, hj, hc⟩ := prop_inv (eqv_refl (.PropV (.Forall ps b) (.Env ta v1)))
+  simp only [pair_expr] at hj
+  obtain ⟨xs, ys, hxs, hys, rfl⟩ := join_some hj
+  have hlen := values_length hv
+  unfold finstanceA at hi ⊢
+  rcases bind_cases (param_ids ps) vs with ⟨bs0, hb0, hl⟩ | ⟨hb0, hl⟩
+  · rcases bind_cases (param_ids ps) ws with ⟨bs', hb', hl'⟩ | ⟨hb', hl'⟩
+    · rw [hb0] at hi
+      refine ⟨⟨bs', hb'⟩, ?_⟩
+      rw [hb']
+      dsimp only at hi ⊢
+      have hrel := ((Rel.of_captures hc).binds ps ps vs ws bs0 bs' hb0 hb' hv).right
+      exact (feval_respects_k hR hG hA hX _ n (Nat.le_refl _) b b _ _ _ ta ta
+        ⟨ys, hys, hrel⟩).1.stuck hi
+    · omega
+  · rw [hb] at hb0; cases hb0
+
+/-- The instances of a quantifier at equivalent values get stuck alike. -/
+theorem finstance_evs_stuck (h : FRespects Gr O P) {n : Int} {env : Env} {ps : List Param} {b : Expr}
+    {vs ws : List Value} (hv : EVs vs ws) (hb : ∃ bs, bind_all (param_ids ps) vs = .Ok bs)
+    (hi : finstance Gr O P n env ps vs b = .Stuck) :
+    (∃ bs, bind_all (param_ids ps) ws = .Ok bs) ∧ finstance Gr O P n env ps ws b = .Stuck :=
+  finstanceA_evs_stuck h.oracle h.graph h.ext (asmC_respects h.sound h.oracle h.graph h.ext h.types)
+    hv hb hi
 
 /-- The instances of a quantifier at equivalent values are true alike. -/
 theorem ftinstance_evs (h : FRespects Gr O P) {n : Int} {env : Env} {ps : List Param} {b : Expr}

@@ -60,6 +60,11 @@ theorem Oracle.Answered.detC_functional (hT : O.Answered) {q : Question} {β γ 
     (h1 : O.DetC QEquiv.SQ q β) (h2 : O.DetC QEquiv.SQ q γ) : β = γ :=
   Oracle.DetC.classFun QEquiv.sq_equivalence hT.rhs_sq h1 (QEquiv.sq_equivalence.refl q) h2
 
+/-- What the oracle answers `true` isn't determined `false`. -/
+theorem Oracle.TypingWF.not_false (hT : O.TypingWF P') {q : Question} (h : O.answer q = true)
+    (hq : ¬q.IsExt := by simp [Question.IsExt]) : ¬O.DetC QEquiv.SQ q false :=
+  fun hf => Bool.noConfusion (hT.detC_functional (hT.true_detC q hq h) hf)
+
 open Classical in
 /-- The answers `true` wherever determination doesn't determine `false` answer equivalent
 questions alike and agree with determination. -/

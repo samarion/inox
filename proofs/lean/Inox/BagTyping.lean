@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Bags
+import Inox.ContainsFunction
 import Inox.FSound
 
 /-!
@@ -16,6 +17,19 @@ elements is any type, such as a refinement, whose typing is well-founded.
 namespace Inox.Bags
 
 open Inox.Semantics
+
+/-- Two results of a call that don't run out of fuel are the same. -/
+theorem _root_.Inox.Bridge.call_det {O : Oracle} {P : Program} {g : Bool} (hO : O.Sound) {f : Id} {tps : List Ty} {tenv : List TypeBinding}
+    {vs : List Value} {n m : Int}
+    (h : call O P g n f tps tenv vs ≠ .OutOfFuel) (h' : call O P g m f tps tenv vs ≠ .OutOfFuel) :
+    call O P g n f tps tenv vs = call O P g m f tps tenv vs := by
+  rcases Int.le_total n m with hnm | hnm
+  · rcases Inox.Bridge.call_mono_all hO hnm f tps tenv vs with h1 | h1
+    · exact absurd h1 h
+    · exact h1.symm
+  · rcases Inox.Bridge.call_mono_all hO hnm f tps tenv vs with h1 | h1
+    · exact absurd h1 h'
+    · exact h1
 
 /-- The trees of the encoder whose elements are of `K` and of multiplicities of zero or more. -/
 inductive Tree (N : Names) (K : Value → Prop) : Value → Prop where
@@ -929,7 +943,7 @@ theorem keys_of_bag_has_type (hO : O.Sound) (hT : O.Answered) {env : Env}
 positive multiplicities. -/
 theorem canon_of_typed (hO : O.Sound) (hT : O.Answered) (hE : KeyEq O P K E)
     {fuel : Int} {env : Env} {T : Ty} (hK : ∀ v, O.has_type P env v T = true → K v)
-    (hnc : ∀ v, K v → has_closure v = false) :
+    (hnc : ∀ v, K v → contains_function v = false) :
     ∀ {xs : List BagEntry}, O.bag_has_type P env xs T = true →
       distinct_values O P fuel (bag_elems xs) = .Ok true → Canon E K xs
   | [], _, _ => trivial
@@ -948,6 +962,8 @@ theorem canon_of_typed (hO : O.Sound) (hT : O.Answered) (hE : KeyEq O P K E)
         have hc' : c = false := by simpa using hcf
         subst hc'
         refine ⟨hx, h.1.1, ?_, canon_of_typed hO hT hE hK hnc h.2 hd⟩
+        rw [Inox.without_functions_eq fun y hy =>
+          let ⟨m, hm⟩ := Inox.mem_bag_elems hy; hnc y (hks y m (List.mem_cons_of_mem _ hm))] at hc
         exact mult_zero_of_contains hO hE hx
           (fun y m hy => hks y m (List.mem_cons_of_mem _ hy)) hc
     · cases hd

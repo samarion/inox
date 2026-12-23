@@ -87,33 +87,36 @@ def Report.best : List Report → Option Report
 def firstFailing (checks : List (String × (Unit → Bool))) : Option String :=
   (checks.find? fun (_, b) => !b ()).map (·.1)
 
-/-- The facts of `r` that `cov` doesn't cover and that don't follow from the facts before them
-(`follows`), with their kinds, the tags of their clauses and these clauses. The facts after them may follow from them,
-so that these are the ones to cover. -/
-def factsLeft (r : TermSteps) (zs : List Inox.SetTypings.NRef) (cov : Eo.Term → Bool) :
+/-- The facts of `r` that `cov` doesn't cover and that don't follow from the clauses `X` and the facts
+before them (`follows`), with their kinds, the tags of their clauses and these clauses. The facts
+after them may follow from them, so that these are the ones to cover. -/
+def factsLeft (r : TermSteps) (X : List Smtm.SmtTerm) (cov : Eo.Term → Bool) :
     List (String × Logos.Sexp) :=
   let tags := r.tags ++ List.replicate (r.facts.length - r.tags.length) none
-  let (_, _, left) := (r.facts.zip (r.kinds.zip tags)).foldl (fun (c, P, left) (t, (k, clause), tag) =>
-      let ok := cov t || follows r true zs (Thunk.mk fun _ => c) P t
+  let (_, left) := (r.facts.zip (r.kinds.zip tags)).foldl (fun (c, left) (t, (k, clause), tag) =>
+      let ok := cov t || follows r true (Thunk.mk fun _ => c) t
       let kind := match tag with
         | some (x, role) => s!"{k} ({x} {role})"
         | none => k
-      (Inox.Justified.addFact c t, P ++ [t], if ok then left else (kind, clause) :: left))
-    (Inox.Justified.baseCache r, [], [])
+      (Inox.Justified.addFact c t, if ok then left else (kind, clause) :: left))
+    (clauseCache r X, [])
   left.reverse
 
 /-- What fails of `rulesCheck R r L`, where the input `R` is linked with the query of `r`. -/
 def diagnoseRules (R : Inox.Joined.InputRead) (r : TermSteps) (L : Inox.Joined.Link)
     (remaining : Bool) : Report :=
+  let clash := r.fresh.filter fun st =>
+    !apart (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
+      { r with fresh := [st] }
   match firstFailing [
       ("the input is not linked with the query once the steps are arranged", fun _ => linkedCheck R r L),
       ("the assumptions of the proof are not those of its steps", fun _ => Inox.Rules.closedCheck r),
-      ("a fresh symbol is a function of the program or a variable of the query", fun _ =>
-        apart (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r),
+      ("a fresh symbol is a function of the program or a variable of the query: " ++
+        ", ".intercalate (clash.filterMap fun st => (asConst (__eo_to_smt st.const)).map fun c => String.ofList (c.1.map Char.ofNat)), fun _ => clash.isEmpty),
       ("the intended model of the steps is not shown to exist", fun _ => Inox.Rules.intendedCheck r)] with
   | some why => { stage := 4, why }
   | none =>
-    let left := withCovered R r L (factsLeft r (setRefsOf R r L))
+    let left := withCovered R r L (factsLeft r)
     let kinds := left.map (·.1)
     let counts := kinds.eraseDups.map fun k => s!"{k} {kinds.count k}"
     { stage := 5, left := left.length
@@ -124,7 +127,13 @@ def diagnoseRules (R : Inox.Joined.InputRead) (r : TermSteps) (L : Inox.Joined.L
 /-- What fails of the arm of the input `R` with the steps `r` (`linkedWhy`). -/
 def diagnoseLinked (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (remaining : Bool)
     (R : Inox.Joined.InputRead) : Option Report :=
-  let L := Inox.Joined.Link.choose certificate checked R r
+  let L0 := Inox.Joined.Link.choose certificate checked R r
+  let ps := Inox.Joined.chooseParts R r L0
+  let R := R.addParts ps
+  let L0 := L0.addParts ps
+  let ws := Inox.Joined.witDiffs R r L0
+  let R := R.addVarsL ws
+  let L := L0.addWits ws
   (match firstFailing [
       ("the types of its function variables are not read", fun _ => R.funTysOk),
       ("the query has predicates", fun _ => plainCheck r),
@@ -213,6 +222,7 @@ def main (args : List String) : IO UInt32 := do
           IO.println s!"not shown {file} {n}: {d.why}"
           if links then
             if let some (c, checked, R, r) := d.at? then
+              IO.println s!"  result checks: {checked.resultChecks.map fun (f, _, cs) => (f, cs.length)}, read for {(r.equations.filter (!·.refs.isEmpty)).length} equations"
               for line in census c checked R r do IO.println s!"  census: {line}"
       (← IO.getStdout).flush
   IO.println (s!"certify holds of {proved} of {total} certificates " ++

@@ -1,6 +1,11 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Joined.Applications
-import Inox.Joined.WitDefs
+import Inox.Joined.DiffCheck
+import Inox.Joined.DeepTypes
+import Inox.Joined.Retype
+import Inox.Joined.PartsInput
+import Inox.Joined.FnFields
+import Inox.Joined.HasTypeTcv
 
 /-!
 # The input has no solution
@@ -12,7 +17,7 @@ constraints after the steps of their simplifications (`Inox/Simplified.lean`), a
 (`Inox/Lowered.lean`) to the functions and the expressions of the query that Logos reads, up to
 the names of their symbols, which the check matches (`linkCheck`). Then no values of the
 variables of the input make all its constraints evaluate to `true` in its program
-(`no_input_solution`).
+(`no_input_solution_rules`).
 
 The input is read where it is first-order, and its variables are integers, booleans, reals,
 signed bit-vectors or values of datatypes, of their types (`InputSolution`), where the type
