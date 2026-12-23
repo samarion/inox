@@ -142,7 +142,7 @@ def builtAt (g : Id) : Option BuiltSig :=
         if f' == f && R.reached.contains f && (readB P f).isNone && !s.prop &&
             tparams.length == θ.length &&
             xs.length == ks.length && s.params.length == ks.length && decide (zs ++ ps).Nodup && decide xs.Nodup &&
-            ks.all (repKind es.contains) && repKind es.contains k &&
+            (ks.all (repKind es.contains) && ks.all (setTags L.srt (L.instTargs R))) && repKind es.contains k &&
             tysEqB (pts.map (Inox.Lowered.tyAt Θ)) Ts && closedTys Ts && simpleA Ts &&
             Ts.all (fun U => detB (inList (quotInsts R L)) U && flatTyB (pSs P) U) &&
             tysEqB [Inox.Lowered.tyAt Θ ret] [ty k] && closedTy (ty k) && cmpT (cmpSorts P) false (ty k) &&
@@ -150,7 +150,7 @@ def builtAt (g : Id) : Option BuiltSig :=
             decide (rds.map (·.x)).Nodup &&
             (callIds named).all (fun g' => (readB P g').isNone && !isRepB P g') &&
             lowersCheck ((L.sig R).at Θ) 1000 Γ named e' k &&
-            dataCheck D && plainQField (plainDatas D) s.ret &&
+            dataCheck D && qArg (foDatas D) s.ret &&
             (infer D (sigsR r) (zts ++ s.params) e').any (fun K => tysEqB [K.ty] [s.ret]) then
           some { f := g, zs := zts, reads := rds.map fun rd => (rd.i, rd.q), body := e' }
         else none
@@ -208,7 +208,6 @@ section
 variable [FunTyping] {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link} {Q : Quots} {es : List Id}
   {F : Value → Prop}
 
-omit [FunTyping] in
 /-- The values of the kind of a quotient of the query are constructions of the quotient of the input. -/
 theorem class_value (H : QuotBase (cmpSorts R.program) O R r L Q es F)
     {W : List Id} {e : Id × List Ty × Id} {q : ClassSig} (he : classAt R r L Q es W e = some q)
@@ -244,8 +243,9 @@ theorem read_up (hO : O.Sound) (hTW : O.TypingWF R.program) (hty : quotTypesChec
     (hx : Has (L.sig R).kinds (linkVals (cmpSorts R.program) O R L es F) (.data s) (.ADTV e.1 e.2.1 [x]))
     (hxa : VK (L.sig R).cmap (linkCodes (cmpSorts R.program) O R.program (linkCd O R.program)) (.data s)
       (.ADTV e.1 e.2.1 [x]) a (linkCT O (linkCd O R.program) R L))
+    (haT : HasV (dataOf r) a (.ADTType q.d []))
     (hm : HasV (dataOf r) (.ADTV q.c [] [m']) (.ADTType q.d []))
-    (ha : ClassOf (linkGraph (cmpSorts R.program) O R r L Q es F) O (linkProgram R r L) q
+    (ha : ClassOf (linkGraph (cmpSorts R.program) O R r L Q es F) O (linkProgram R r L) (dataOf r) q
       (.ADTV q.c [] [m']) a) :
     HasV (dataOf r) m' (kindLowTy (quotData (dataOf r) L) k) ∧ ∃ f y m,
       sort_equality R.program e.1 = some f ∧
@@ -268,7 +268,7 @@ theorem read_up (hO : O.Sound) (hTW : O.TypingWF R.program) (hty : quotTypesChec
   have hty0 := hty
   simp only [quotTypesCheck, Bool.and_eq_true, List.all_eq_true] at hty0
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨t1, -⟩, -⟩, -⟩, -⟩, t6⟩, -⟩, -⟩, -⟩ := hty0
-  obtain ⟨m, a1, a2, a3⟩ := flat_up hO hTW hty H hW h12 hm'
+  obtain ⟨m, a1, a2, a3⟩ := flat_up hO hTW hty H hW h12 (by simpa using H.tys.tags h1 h7) hm'
   have hd : (linkVals (cmpSorts R.program) O R L es F).data (.ADTV c θ [m]) := by
     rintro c1 tps1 vs1 s1 ks1 e hc1 -
     cases e
@@ -276,15 +276,17 @@ theorem read_up (hO : O.Sound) (hTW : O.TypingWF R.program) (hty : quotTypesChec
     simp only [h7, Bool.not_true, Bool.false_or, H.hyps.kinds.sort h1', Bool.and_eq_true] at h6
     exact ⟨_, (typed_ctor t1 hTW hO (H.hyps.kinds.sort h1') h6.1 h6.2 (H.tys.fields h1 h7) rfl
       (by simpa using a1)).imp fun _ h => h.imp fun _ h => ⟨H.hyps.kinds.sort h1', h⟩⟩
-  obtain ⟨n, hn⟩ := ha
+  obtain ⟨n, a1', hn, ha1, hea⟩ := ha
   have habs : absBy (L.sig R).cmap (linkVals (cmpSorts R.program) O R L es F)
       (linkCodes (cmpSorts R.program) O R.program (linkCd O R.program)) (linkCT O (linkCd O R.program) R L)
-      c θ s1 k1 [.ADTV q.c [] [m']] = .Ok a := by
+      (linkLows r L) c θ s1 k1 [.ADTV q.c [] [m']] = .Ok a1' := by
     by_cases h0 : n ≤ 0
     · rw [fcallA, dite_eq_left h0] at hn; cases hn
     · rwa [fcall_graph (linkGraph_abs H.base h6 h1) h0] at hn
   obtain ⟨y, e1, -⟩ := chosen_spec hO H.hyps.kinds H.hyps.reps H.hyps.laws (H.hyps.kinds.quot h3 h1') h3 hx
-  exact ⟨f, y, m, h3, e1, rep_alike H.hyps h3 h1' h2 hx hxa a2 hd a3 habs, a2, a3⟩
+  exact ⟨f, y, m, h3, e1, rep_alike H.hyps h3 h1' h2 hx hxa a2 hd a3 habs
+    (by rw [h5] at h8; exact h8) (by rw [h5] at haT; exact haT) (by rw [h5] at ha1; exact ha1) hea.symm,
+    a2, a3⟩
 
 omit [FunTyping] in
 /-- What `builtReads` gives. -/
@@ -344,8 +346,9 @@ theorem reads_up (hO : O.Sound) (hTW : O.TypingWF R.program) (hty : quotTypesChe
     (∀ rd ∈ rds, xs[rd.i]? = some rd.x ∧ ∃ sd, ks[rd.i]? = some (.data sd) ∧
       readClass R r L Q es W rd.g sd = some (rd.q, rd.k)) →
     List.Forall₂ (fun (rd : BuiltRead) m => ∃ a, vs'[rd.i]? = some a ∧
+      HasV (dataOf r) a (.ADTType rd.q.d []) ∧
       HasV (dataOf r) (.ADTV rd.q.c [] [m]) (.ADTType rd.q.d []) ∧
-      ClassOf (linkGraph (cmpSorts R.program) O R r L Q es F) O (linkProgram R r L) rd.q
+      ClassOf (linkGraph (cmpSorts R.program) O R r L Q es F) O (linkProgram R r L) (dataOf r) rd.q
         (.ADTV rd.q.c [] [m]) a) rds ms' →
     ∃ ms : List (Value × Value),
       List.Forall₂ (fun (rd : BuiltRead) p => ReadAs O R.program (LinkRep (cmpSorts R.program) O R.program)
@@ -363,12 +366,12 @@ theorem reads_up (hO : O.Sound) (hTW : O.TypingWF R.program) (hty : quotTypesChe
     obtain ⟨ms, a1, a2, a3, a4⟩ := reads_up hO hTW hty H hW hn hbs hv hvs
       (fun rd h => hrd rd (.tail _ h)) h2
     obtain ⟨hx, sd, hk, hq⟩ := hrd rd (.head _)
-    obtain ⟨a, ha, hm, hcl⟩ := h1
+    obtain ⟨a, ha, haT, hm, hcl⟩ := h1
     obtain ⟨sel, e, b1, -, b2, b3, k', s', T, b4⟩ := readClass_spec hq
     obtain ⟨v, a', c1, c2, c3, c4⟩ := vks_get hv hvs _ _ hk
     cases c2.symm.trans ha
     obtain ⟨x, rfl⟩ := class_value H b2 b3 c3
-    obtain ⟨d0, f, y, m, d1, d2, d3, d4, d5⟩ := read_up hO hTW hty H hW b2 b3 c3 c4 hm hcl
+    obtain ⟨d0, f, y, m, d1, d2, d3, d4, d5⟩ := read_up hO hTW hty H hW b2 b3 c3 c4 haT hm hcl
     refine ⟨(y, m) :: ms, .cons ⟨e.1, e.2.1, x, f, sel, lookup_bind_get hn hbs _ _ _ hx c1, d1, b1, ?_, d3⟩ a1,
       .tupleCons d4 a2, ?_, .cons d0 a4⟩
     · rw [d2]; exact readRep_ctor d1 b4
@@ -386,8 +389,6 @@ theorem funs_unique {g h f : Id} {o : Option (List Ty)} {x : Id × List LK × LK
   cases List.mem_singleton.mp h3
   obtain ⟨h4, h5⟩ := nameAt_spec h1
   exact ⟨h4.symm, h5.symm⟩
-
-variable [FunCodes]
 
 /-- **The solver may unfold a call on values that are built in place with their representations.** -/
 theorem builtAt_ok (hO : O.Sound) (hL : Inox.Extend.LogosTyping) (hTW : O.TypingWF R.program)
@@ -422,7 +423,7 @@ theorem builtAt_ok (hO : O.Sound) (hL : Inox.Extend.LogosTyping) (hTW : O.Typing
   next hc =>
   cases h
   simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq, Bool.not_eq_true'] at hc
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨c1, c2⟩, c3⟩, c4⟩, c5⟩, c6⟩, c7⟩, c8⟩, c9⟩, c10⟩, c11⟩, c12⟩, c13⟩,
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨c1, c2⟩, c3⟩, c4⟩, c5⟩, c6⟩, c7⟩, c8⟩, c9⟩, c10, c10'⟩, c11⟩, c12⟩, c13⟩,
     c14⟩, c15⟩, c16⟩, c17⟩, c18⟩, c19⟩, c20⟩, c21⟩, c22⟩, c23⟩, c24⟩, c25⟩, c26⟩ := hc
   subst c1
   intro s hs hsn vs' n v hvs hcall ms' hms' bs' hbs'
@@ -437,7 +438,7 @@ theorem builtAt_ok (hO : O.Sound) (hL : Inox.Extend.LogosTyping) (hTW : O.Typing
     simpa using (List.mem_filter.mp this).2
   -- the call in the input
   obtain ⟨gg, hgg, hans⟩ := ansGraph_ok (Gs := linkSrc (cmpSorts R.program) O R (R.Answers O))
-    (G := baseGraph (cmpSorts R.program) O R L Q es (R.Answers O)) (O := O) (Ps := R.program)
+    (G := baseGraph (cmpSorts R.program) O R r L Q es (R.Answers O)) (O := O) (Ps := R.program)
     (P := linkProgram R r L) (S := L.sig R)
     (C := linkCodes (cmpSorts R.program) O R.program (linkCd O R.program))
     (Cd := linkVals (cmpSorts R.program) O R L es (R.Answers O))
@@ -500,7 +501,7 @@ theorem builtAt_ok (hO : O.Sound) (hL : Inox.Extend.LogosTyping) (hTW : O.Typing
     refine List.map_congr_left fun t ht => resolve_tyAt hO (hTy bs) ?_
     rw [← hTs] at c13
     exact closedTys_all.mp c13 _ (List.mem_map_of_mem ht)
-  have hvE := hasE_of_hass H.hyps.kinds H.tys (fun _ h => h) c10 hv
+  have hvE := hasE_of_hass H.hyps.kinds H.tys (fun _ h => h) c10 c10' hv
   have hargs : TypedArgs O R.program (L.fn h0) tps1 tenv vs :=
     typedArgs_of_has hW1.1.1.1.1.1.1.1.1 hO hTW hlk' hres
       (fun U hU => by simpa [InstTy] using List.all_eq_true.mp c15 U hU) c14 hbs
@@ -552,7 +553,7 @@ theorem builtAt_ok (hO : O.Sound) (hL : Inox.Extend.LogosTyping) (hTW : O.Typing
       obtain ⟨_, _, _, _, f, _, he, -, -, h3, -⟩ := classAt_spec b2
       exact ⟨x, readRep_ctor (by rw [he]; exact h3) b4⟩)
     (List.forall₂_map_left_iff.mpr m1) hbl hbm ((lowers_sound _ _).1 _ _ _ _ c23) hE (hTy bm) hc1
-  refine ⟨m, w', h4 m (Int.le_refl _), congrArg _ ?_⟩
+  refine ⟨m, w', h4 m (Int.le_refl _), ?_⟩
   -- both are values of the result type
   have hDO := dataOk_of_check c24
   have hv1 : HasV (dataOf r) v s.ret := (call_ty' hO hL hS hP n).1 s hs c4 [] vs' v hvs hcall
@@ -568,7 +569,7 @@ theorem builtAt_ok (hO : O.Sound) (hL : Inox.Extend.LogosTyping) (hTW : O.Typing
       simp only [List.map_append]
       exact List.rel_append (by simpa [Function.comp_def] using m4) hvs) x T hx
     rw [lookup_var_det hu hu1]; exact huT
-  exact (lowered_same H.hyps c11 hv0 h2 hvv h3 h1 c25 hv1 hw1).symm
+  exact ((H.hyps.veq_iff c11 hv0 h2 hvv h3 c25 hv1 hw1).1 h1).symm
 
 /-- The functions of `quotBuilts` have `BuiltOk`. -/
 theorem quotBuilts_ok (hO : O.Sound) (hL : Inox.Extend.LogosTyping) (hTW : O.TypingWF R.program)
@@ -590,7 +591,7 @@ theorem quotBuilts_ok (hO : O.Sound) (hL : Inox.Extend.LogosTyping) (hTW : O.Typ
       (List.contains_iff_mem.mpr hg) h
   · cases hb
 
-omit [FunTyping] [FunCodes] in
+omit [FunTyping] in
 /-- The functions of `quotBuilts` read quotients of `quotClasses`. -/
 theorem quotBuilts_reads : ∀ b ∈ quotBuilts R r L Q es, ∀ rd ∈ b.reads, rd.2 ∈ quotClasses R r L Q es := by
   intro b hb rd hrd

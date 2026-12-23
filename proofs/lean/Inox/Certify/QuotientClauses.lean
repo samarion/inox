@@ -33,7 +33,6 @@ clauses hold of any reading of the certificate.
 namespace Inox.Certify
 
 open Eo SmtEval Smtm Inox.Fresh Inox.Extend Inox.Model Inox.Semantics Inox.Bridge
-open Inox.Joined (plainDatas plainData plainQField trV_inj_plain)
 
 set_option linter.unusedSectionVars false
 
@@ -47,10 +46,24 @@ structure ClassShape where
   sg : Sig
   sf : Sig
 
-/-- The types whose SMT values are those of values (`typed_inv1`), on which these are injective
-(`trV_inj_plain`). -/
+/-- The types whose SMT values are those of values (`typed_inv1`): ones without reals, or sets of such
+types, at any depth. -/
 def valTyB (D : List Data) (T : Ty) : Bool :=
-  (kind D T).isSome && noRealB T
+  (kind D T).isSome && noReal T
+where
+  noReal : Ty → Bool
+    | .SetType A => noReal A
+    | T => noRealB T
+
+theorem noReal_sound : ∀ {T : Ty}, valTyB.noReal T = true → NoReal T
+  | .SetType A, h => by
+    unfold valTyB.noReal at h
+    simpa only [NoReal] using noReal_sound h
+  | .IntegerType, h | .BooleanType, h | .UnitType, h | .CharType, h | .RealType, h
+  | .StringType, h | .BVType _ _, h | .FPType _ _, h | .RoundingModeType, h | .TypeParameter _, h
+  | .ADTType _ _, h | .FunctionType _ _, h | .RefinementType _ _ _, h | .PiType _ _, h
+  | .SigmaType _ _, h | .PropType, h | .TupleType _, h | .MapType _ _, h | .BagType _, h =>
+    noRealB_sound (by simpa only [valTyB.noReal] using h)
 
 /-- The shape of the quotient `q` in the datatypes `D` and the signatures `S`, where it has the one
 that the clauses need: its datatype has the constructor `q.c` of one field, the class function is a
@@ -63,9 +76,7 @@ def classShape (D : List Data) (S : List Sig) (q : ClassSig) : Option ClassShape
       if decide (d.name = q.d) && !sg.prop && !sf.prop &&
           tyBeq (.TupleType (sg.params.map Prod.snd)) (.TupleType [.ADTType q.d []]) &&
           tyBeq (.TupleType (sf.params.map Prod.snd)) (.TupleType [T, T]) && dataCheck D && realFreeB D &&
-          valTyB D (.ADTType q.d []) && valTyB D T &&
-          (plainDatas D).all (plainData D (plainDatas D)) &&
-          plainQField (plainDatas D) (.ADTType q.d []) then
+          valTyB D (.ADTType q.d []) && valTyB D T then
         some ⟨d, i, T, sg, sf⟩
       else none
     | _, _ => none
@@ -193,8 +204,7 @@ theorem classShape_spec {q : ClassSig} {k : ClassShape} (h : classShape D S q = 
       k.sg.params.map Prod.snd = [.ADTType q.d []] ∧
       k.sf ∈ S ∧ k.sf.name = q.f ∧ k.sf.prop = false ∧ k.sf.params.map Prod.snd = [k.T, k.T] ∧
       dataCheck D = true ∧ realFreeB D = true ∧ valTyB D (.ADTType q.d []) = true ∧
-      valTyB D k.T = true ∧ (plainDatas D).all (plainData D (plainDatas D)) = true ∧
-      plainQField (plainDatas D) (.ADTType q.d []) = true := by
+      valTyB D k.T = true := by
   unfold classShape at h
   split at h
   · next d i x T hc =>
@@ -204,7 +214,7 @@ theorem classShape_spec {q : ClassSig} {k : ClassShape} (h : classShape D S q = 
       · next hcond =>
         cases h
         simp only [Bool.and_eq_true, decide_eq_true_eq, Bool.not_eq_true'] at hcond
-        obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hd, hgp⟩, hfp⟩, hgs⟩, hfs⟩, hD⟩, hR⟩, hv1⟩, hv2⟩, hpl⟩, hinj⟩ := hcond
+        obtain ⟨⟨⟨⟨⟨⟨⟨⟨hd, hgp⟩, hfp⟩, hgs⟩, hfs⟩, hD⟩, hR⟩, hv1⟩, hv2⟩ := hcond
         have hgs := tyBeq_eq _ _ hgs
         have hfs := tyBeq_eq _ _ hfs
         injection hgs with hgs
@@ -213,7 +223,7 @@ theorem classShape_spec {q : ClassSig} {k : ClassShape} (h : classShape D S q = 
         have hf' := List.find?_some hf
         simp only [beq_iff_eq] at hg' hf'
         exact ⟨x, hc, hd, List.mem_of_find?_eq_some hg, hg', hgp, hgs,
-          List.mem_of_find?_eq_some hf, hf', hfp, hfs, hD, hR, hv1, hv2, hpl, hinj⟩
+          List.mem_of_find?_eq_some hf, hf', hfp, hfs, hD, hR, hv1, hv2⟩
       · cases h
     · cases h
   · cases h
@@ -226,7 +236,7 @@ theorem val_of_typed (hty : LogosTyping) (hD : dataCheck D = true) (hR : realFre
   have hF := fragTy_of_kind (foData_of_check hD) hT.1
   have hne : __smtx_typeof u ≠ SmtType.None := hu ▸ trT_ne (dataOk_of_check hD) hF
   obtain ⟨h1, h2⟩ := hty.1 M u hw hne
-  obtain ⟨v, hv, he⟩ := typed_inv1 (dataOk_of_check hD) (realFree_of hR) hF (noRealB_sound hT.2)
+  obtain ⟨v, hv, he⟩ := typed_inv1 (dataOk_of_check hD) (realFree_of hR) hF (noReal_sound hT.2)
     (h1.trans hu) h2
   exact ⟨v, hv, he⟩
 
@@ -293,13 +303,13 @@ theorem eval_rep (hty : LogosTyping) (hD : dataCheck D = true) (hR : realFreeB D
 theorem eval_cls {q : ClassSig} {k : ClassShape} (hg : k.sg ∈ S) (hgn : k.sg.name = q.g)
     (hgp : k.sg.prop = false) (hgs : k.sg.params.map Prod.snd = [.ADTType q.d []])
     {M : SmtModel} (hC : ∀ m, CallsOk G O P D S m M) {a : SmtTerm} {v w : Value}
-    (hv : HasV D v (.ADTType q.d [])) (hcl : ClassOf G O P q v w)
+    (hv : HasV D v (.ADTType q.d [])) (hcl : ClassOf G O P D q v w)
     (ha : __smtx_model_eval M a = trV D v) : __smtx_model_eval M (k.cls D a) = trV D w := by
-  obtain ⟨n, hn⟩ := hcl
-  have h := (hC n).1 k.sg hg hgp [] [v] w (by rw [hgs]; exact .cons hv .nil) (by rw [hgn]; exact hn)
+  obtain ⟨n, w', hn, -, e⟩ := hcl
+  have h := (hC n).1 k.sg hg hgp [] [v] w' (by rw [hgs]; exact .cons hv .nil) (by rw [hgn]; exact hn)
   simp only [List.map_cons, List.map_nil, applyAll] at h
   simp only [ClassShape.cls, ClassShape.head]
-  rw [eval_apply_plain M rfl, ha, h]
+  rw [eval_apply_plain M rfl, ha, h, e]
 
 /-- The equivalence of two terms is the value that the equivalence gives for their values. -/
 theorem eval_eqv {q : ClassSig} {k : ClassShape} (hf : k.sf ∈ S) (hfn : k.sf.name = q.f)
@@ -322,15 +332,15 @@ variable (G O P D) in
 /-- What the clauses know of a term and the representation of its construction in `M`: the term is
 the class of a construction of the quotient `q`, of which the representation is the field. -/
 def ItemOk (q : ClassSig) (M : SmtModel) (it : SmtTerm × SmtTerm) : Prop :=
-  ∃ x w, HasV D (.ADTV q.c [] [x]) (.ADTType q.d []) ∧ ClassOf G O P q (.ADTV q.c [] [x]) w ∧
-    HasV D w (.ADTType q.d []) ∧ ClassOf G O P q w w ∧
+  ∃ x w, HasV D (.ADTV q.c [] [x]) (.ADTType q.d []) ∧ ClassOf G O P D q (.ADTV q.c [] [x]) w ∧
+    HasV D w (.ADTType q.d []) ∧ ClassOf G O P D q w w ∧
     __smtx_model_eval M it.1 = trV D w ∧ __smtx_model_eval M it.2 = trV D x
 
 theorem classItems_ok (hty : LogosTyping) {q : ClassSig} {k : ClassShape}
     (hk : classShape D S q = some k) (hq : ClassOk G O P D q) {M : SmtModel} (hw : model_wf M)
     (hC : ∀ m, CallsOk G O P D S m M) {ts : List SmtTerm} :
     ∀ it ∈ classItems D q k ts, ItemOk G O P D q M it := by
-  obtain ⟨fx, hc, -, hg, hgn, hgp, hgs, -, -, -, -, hD, hR, hvd, hvT, -, -⟩ := classShape_spec hk
+  obtain ⟨fx, hc, -, hg, hgn, hgp, hgs, -, -, -, -, hD, hR, hvd, hvT⟩ := classShape_spec hk
   intro it hit
   simp only [classItems, List.mem_flatMap] at hit
   obtain ⟨t, -, ht⟩ := hit
@@ -367,10 +377,10 @@ theorem classItems_ok (hty : LogosTyping) {q : ClassSig} {k : ClassShape}
 theorem varItems_ok {q : ClassSig} {k : ClassShape} (hk : classShape D S q = some k)
     (hq : ClassOk G O P D q) {Γ : List (Id × Ty)} {env : Env}
     (hvars : ∀ x, Γ.lookup x = some (.ADTType q.d []) → ∃ v, lookup_var (env_vars env) x = .Ok v ∧
-      HasV D v (.ADTType q.d []) ∧ ClassOf G O P q v v)
+      HasV D v (.ADTType q.d []) ∧ ClassOf G O P D q v v)
     {M : SmtModel} (hV : VarsOk D Γ env M) :
     ∀ it ∈ varItems D q k Γ, ItemOk G O P D q M it := by
-  obtain ⟨fx, hc, -, -, -, -, -, -, -, -, -, hD, -, -, -, -, -⟩ := classShape_spec hk
+  obtain ⟨fx, hc, -, -, -, -, -, -, -, -, -, hD, -, -, -⟩ := classShape_spec hk
   intro it hit
   simp only [varItems, List.mem_filterMap] at hit
   obtain ⟨p, -, ht⟩ := hit
@@ -393,14 +403,12 @@ theorem pair_holds {q : ClassSig} {k : ClassShape} (hk : classShape D S q = some
     (hq : ClassOk G O P D q) {M : SmtModel} (hC : ∀ m, CallsOk G O P D S m M)
     {a b : SmtTerm × SmtTerm} (ha : ItemOk G O P D q M a) (hb : ItemOk G O P D q M b) :
     __smtx_model_eval M (.eq (.eq a.1 b.1) (k.eqv D a.2 b.2)) = .Boolean true := by
-  obtain ⟨fx, hc, -, -, -, -, -, hf, hfn, hfp, hfs, hD, -, -, -, hpl, hinj⟩ := classShape_spec hk
+  obtain ⟨fx, hc, -, -, -, -, -, hf, hfn, hfp, hfs, -, -, -, -⟩ := classShape_spec hk
   obtain ⟨xa, wa, hxa, hca, hwa, -, hea, hra⟩ := ha
   obtain ⟨xb, wb, hxb, hcb, hwb, -, heb, hrb⟩ := hb
   obtain ⟨n, β, hn, hβ⟩ := hq.eqv xa xb wa wb hxa hxb hca hcb
   have he := eval_eqv hf hfn hfp hfs hC (hasV_field hc hxa) (hasV_field hc hxb) hn hra hrb
-  have hD' := dataOk_of_check hD
-  have hiff : trV D wa = trV D wb ↔ β = true :=
-    ⟨fun h => hβ.2 (Inox.Joined.trV_inj_plain hD' hpl wa wb _ hinj hwa hwb h), fun h => by rw [hβ.1 h]⟩
+  have hiff : trV D wa = trV D wb ↔ β = true := hβ.symm
   simp only [__smtx_model_eval, hea, heb, he, eval_eq_trV']
   cases β <;> simp_all [__smtx_model_eval_eq, native_veq]
 
@@ -422,7 +430,7 @@ and the program say of the quotients what `ClassOk` says. -/
 theorem quotClausesWith_hold (hty : LogosTyping) {Γ : List (Id × Ty)} {env : Env}
     {qs : List ClassSig} {ts : List SmtTerm} (hok : ∀ q ∈ qs, ClassOk G O P D q)
     (hvars : ∀ q ∈ qs, ∀ x, Γ.lookup x = some (.ADTType q.d []) →
-      ∃ v, lookup_var (env_vars env) x = .Ok v ∧ HasV D v (.ADTType q.d []) ∧ ClassOf G O P q v v)
+      ∃ v, lookup_var (env_vars env) x = .Ok v ∧ HasV D v (.ADTType q.d []) ∧ ClassOf G O P D q v v)
     {M : SmtModel} (hw : model_wf M) (hC : ∀ m, CallsOk G O P D S m M) (hV : VarsOk D Γ env M) :
     ∀ c ∈ quotClausesWith D S Γ ts qs, __smtx_model_eval M c = .Boolean true := by
   intro c hc
@@ -453,7 +461,7 @@ theorem quotX_holds (hty : LogosTyping) {r : TermSteps} {qs : List ClassSig}
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup x =
         some (.ADTType q.d []) →
       ∃ v, lookup_var (env_vars env) x = .Ok v ∧ HasV (dataOf r) v (.ADTType q.d []) ∧
-        ClassOf G O P q v v) :
+        ClassOf G O P (dataOf r) q v v) :
     ∀ M, Inox.Rules.Intended G O P (dataOf r) (sigsR r)
         (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) env r M →
       Satisfies M (extend r.base r.fresh) →
@@ -472,7 +480,7 @@ theorem inv_quotCalls (hty : LogosTyping) {r : TermSteps} {qs : List ClassSig}
   obtain ⟨q', hq', hk⟩ := List.mem_filterMap.mp hqk
   obtain ⟨k', hk, he⟩ := Option.map_eq_some_iff.mp hk
   cases he
-  obtain ⟨fx, hf, hd, hg, hgn, hgp, hgs, hsf, hfn, hfp, hfs, hD, hR, hvd, hvT, -, -⟩ :=
+  obtain ⟨fx, hf, hd, hg, hgn, hgp, hgs, hsf, hfn, hfp, hfs, hD, hR, hvd, hvT⟩ :=
     classShape_spec hk
   have hq := hok q hq'
   simp only at hc
@@ -481,7 +489,7 @@ theorem inv_quotCalls (hty : LogosTyping) {r : TermSteps} {qs : List ClassSig}
     simp only [Bool.and_eq_true, decide_eq_true_eq] at hc
     obtain ⟨hc, ha⟩ := hc
     obtain ⟨v, hv, hea⟩ := val_of_typed hty hD hR hvd hw ha
-    obtain ⟨w, ⟨n, hn⟩, -, -⟩ := hq.total v hv
+    obtain ⟨-, ⟨n, w, hn, -⟩, -, -⟩ := hq.total v hv
     exact ⟨k.sg, hg, [a], [v], hc, by simp [hea], by rw [hgs]; exact .cons hv .nil, n, w,
       .inl ⟨hgp, by rw [hgn]; exact hn⟩⟩
   · next a b _ =>

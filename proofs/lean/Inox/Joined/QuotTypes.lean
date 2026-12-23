@@ -61,10 +61,12 @@ theorem sortsCmp_cmpSorts {P : Program} (h : cmpSortsB P = true) : SortsCmp (cmp
 /-! ## Flat instances -/
 
 mutual
-/-- The type holds no collection, and its widths, formats and arities are those of values. -/
+/-- The type holds no collection but sets of integers, Booleans, strings and unsigned bit-vectors, and its
+widths, formats and arities are those of values. -/
 def flatTyB (ss : List ADTSort) : Ty → Bool
   | .TupleType ts => flatTysB ss ts
-  | .SetType _ | .BagType _ | .MapType _ _ => false
+  | .SetType A => (collPrim A).isSome && HasTyOk ss A
+  | .BagType _ | .MapType _ _ => false
   | T => HasTyOk ss T
 def flatTysB (ss : List ADTSort) : List Ty → Bool
   | [] => true
@@ -84,7 +86,9 @@ mutual
 theorem flatTyB_ok {ss : List ADTSort} : ∀ {T : Ty}, flatTyB ss T = true → HasTyOk ss T = true
   | .TupleType ts, h => by
     simp only [flatTyB] at h; simp only [HasTyOk]; exact flatTysB_ok h
-  | .SetType _, h | .BagType _, h | .MapType _ _, h => by simp [flatTyB] at h
+  | .SetType _, h => by
+    simp only [flatTyB, Bool.and_eq_true] at h; simp only [HasTyOk]; exact h.2
+  | .BagType _, h | .MapType _ _, h => by simp [flatTyB] at h
   | .IntegerType, h | .BooleanType, h | .UnitType, h | .CharType, h | .RealType, h
   | .StringType, h | .BVType _ _, h | .FPType _ _, h | .RoundingModeType, h | .TypeParameter _, h
   | .ADTType _ _, h | .FunctionType _ _, h | .RefinementType _ _ _, h | .PiType _ _, h
@@ -96,6 +100,49 @@ theorem flatTysB_ok {ss : List ADTSort} : ∀ {ts : List Ty}, flatTysB ss ts = t
     simp only [flatTysB, Bool.and_eq_true] at h
     simp only [HasTysOk, flatTyB_ok h.1, flatTysB_ok h.2, Bool.and_self]
 end
+
+/-- The type of `collPrim` is flat. -/
+theorem flatTyB_elem {ss : List ADTSort} {A : Ty} (h : (collPrim A).isSome = true)
+    (hA : HasTyOk ss A = true) : flatTyB ss A = true := by
+  cases A <;> first
+    | (simpa only [flatTyB] using hA)
+    | simp [collPrim] at h
+
+theorem flatB_collPrim {A : Ty} {p : PK} (h : collPrim A = some p) : Inox.Quotient.flatB A = true := by
+  cases A <;> first | rfl | cases h
+
+theorem ofV_collPrim {O : Oracle} {P : Program} {A : Ty} {p : PK} (h : collPrim A = some p) {v : Value}
+    (hv : HasE O P A v) : p.ofV v := by
+  cases hv with
+  | prim hv =>
+    unfold collPrim at h
+    split at h
+    · cases h; cases v <;> first | exact ⟨_, rfl⟩ | cases hv
+    · cases h; cases v <;> first | exact ⟨_, rfl⟩ | cases hv
+    · cases h; cases v <;> first | exact ⟨_, rfl⟩ | cases hv
+    · split at h
+      · cases h
+        cases v <;> try cases hv
+        simp only [Semantics.prim_has_type, Bool.and_eq_true, decide_eq_true_eq] at hv
+        obtain ⟨⟨rfl, rfl⟩, -⟩ := hv
+        exact ⟨_, rfl⟩
+      · cases h
+    · cases h
+  | _ => cases h
+
+theorem nodup_collPrim {O : Oracle} {P : Program} {A : Ty} {p : PK} (h : collPrim A = some p)
+    {xs : List Value} (hx : ∀ x ∈ xs, HasE O P A x) (hd : prims_distinct xs = true) : xs.Nodup := by
+  refine (prims_nodup_iff fun x hm => ?_).mp hd
+  have hp := ofV_collPrim h (hx x hm)
+  unfold collPrim at h
+  split at h
+  · cases h; obtain ⟨_, rfl⟩ := hp; rfl
+  · cases h; obtain ⟨_, rfl⟩ := hp; rfl
+  · cases h; obtain ⟨_, rfl⟩ := hp; rfl
+  · split at h
+    · cases h; obtain ⟨_, rfl⟩ := hp; rfl
+    · cases h
+  · cases h
 
 /-- The sort `p.1` at the type arguments `p.2` has no invariant, and constructors whose fields are of
 flat types, whose sorts are instances of `W`. -/
@@ -120,6 +167,12 @@ theorem collTyB_flat {P : Program} {W : List (Id × List Ty)} {T : Ty} (h : Inst
   obtain ⟨h1, h2⟩ := h
   cases T <;> first
     | (simp [flatTyB] at h2; done)
+    | (simp only [flatTyB, Bool.and_eq_true] at h2
+       have h3 := flatTyB_elem h2.1 h2.2
+       rename_i A
+       cases A <;> first
+         | (simp [collPrim] at h2; done)
+         | simp only [collTyB, h3, Bool.and_true, detB])
     | (simp only [collTyB, h1, h2, Bool.and_self])
 
 section
@@ -146,7 +199,10 @@ theorem flatTys_inst : FlatTys P (InstTy P W) where
     obtain ⟨h1, h2⟩ := h
     simp only [detB, flatTyB] at h1 h2
     exact ⟨Inox.Quotient.detBs_mem h1 t ht, flatTysB_mem h2 t ht⟩
-  set h := by simp [InstTy, flatTyB] at h
+  set {t} h := by
+    obtain ⟨h1, h2⟩ := h
+    simp only [flatTyB, Bool.and_eq_true] at h2
+    exact ⟨by simpa only [detB] using h1, flatTyB_elem h2.1 h2.2⟩
   map h := by simp [InstTy, flatTyB] at h
   adt {s c tps Fs} h hc F hF := by
     have h1 := h.1
@@ -188,7 +244,7 @@ theorem collTys_inst : ClosedTys (pCs P) (pSs P) (fun T => collTyB P W T = true)
 
 omit hW in
 /-- The values of flat types hold collections in the values of sorts only. -/
-theorem stored_flat {O : Oracle} {T : Ty} {v : Value} (h : HasE O P T v) :
+theorem stored_flat {O : Oracle} (hO : O.Sound) {T : Ty} {v : Value} (h : HasE O P T v) :
     flatTyB (pSs P) T = true → Stored O P T v := by
   induction h with
   | tuple hl _ ih =>
@@ -196,7 +252,14 @@ theorem stored_flat {O : Oracle} {T : Ty} {v : Value} (h : HasE O P T v) :
     simp only [flatTyB] at hT
     exact .tuple fun p hp => ih p hp (flatTysB_mem hT _ (List.of_mem_zip hp).2)
   | @prim T v h => intro hT; refine .flat ?_; cases T <;> first | rfl | cases h
-  | set | bag | map => intro hT; simp [flatTyB] at hT
+  | @set u b xs hb hd h _ =>
+    intro hT
+    simp only [flatTyB, Bool.and_eq_true] at hT
+    obtain ⟨p, hp⟩ := Option.isSome_iff_exists.mp hT.1
+    refine .set hb ⟨0, ?_⟩ fun x _ => .flat (flatB_collPrim hp)
+    rw [distinct_values_pk hO fun x hx => ofV_collPrim hp (h x hx)]
+    simpa using nodup_collPrim hp h hd
+  | bag | map => intro hT; simp [flatTyB] at hT
   | _ => intro _; exact .flat rfl
 
 /-- **What the input constructs has a type of its sort**, at the instances of `W`. -/
@@ -235,7 +298,7 @@ theorem constructsTyped_flat {O : Oracle} {P0 : Program} (hT : O.TypingWF P0) (h
   · simpa [eraseAll_length, Inox.Quotient.resolveA_length, param_types_len] using hn
   · have h := hv _ (List.of_mem_zip hp).2
     exact Inox.Quotient.hasE_closed hT hO hD.fields hD.inv (hx p hp) h.1
-      (stored_flat (hx p hp) h.2)
+      (stored_flat hO (hx p hp) h.2)
 
 end
 
@@ -276,15 +339,24 @@ def quotInsts (R : InputRead) (L : Link) : List (Id × List Ty) :=
   (quotTab R L).filterMap fun (c, θ, _, _) => (ctorSort R.program c).map (·, θ)).foldl
     (fun W p => if inList W p.1 p.2 then W else W ++ [p]) []
 
+/-- The instances of `W` whose values hold no collection nor function value, by at most `n` rounds of
+leaving out others. -/
+def plainInsts (P : Program) : Nat → List (Id × List Ty) → List (Id × List Ty)
+  | 0, _ => []
+  | n + 1, W =>
+    let W' := W.filter (plainInst P W)
+    if W'.length == W.length then W else plainInsts P n W'
+
 /-- The input has variables of function types. -/
 def InputRead.hasFns (R : InputRead) : Bool := R.vars.any fun p => isFunArrow p.2
 
 /-- The dispatchers of the link are of function types whose arguments are of flat types of the instances
-`W`. -/
+`W`, and whose results hold no collection. -/
 def dispatchTys (R : InputRead) (L : Link) (W : List (Id × List Ty)) : Bool :=
-  L.ψ.all fun (_, g) => match erase (L.dTy R g) with
+  let W0 := plainInsts R.program (W.length + 1) W
+  W0.all (plainInst R.program W0) && L.ψ.all fun (_, g) => match erase (L.dTy R g) with
     | .FunctionType ts u => ts.all (fun t => detB (inList W) t && flatTyB (pSs R.program) t &&
-        Inox.Quotient.flatB t) && Inox.Quotient.simpleT u
+        Inox.Quotient.flatB t) && Inox.Quotient.simpleT u && plainTyB W0 u
     | _ => false
 
 /-- The check of the types of an input with quotients, for a link that keeps the equality of the
@@ -398,7 +470,8 @@ theorem quot_model_checked (hO : O.Sound) (hL : Inox.Extend.LogosTyping) (hTW : 
   have hHQ := hasQuotients_of_check hty
   simp only [quotTypesCheck, Bool.and_eq_true, List.all_eq_true] at hty
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨t1, t2⟩, t3⟩, t4⟩, t5⟩, t6⟩, t7⟩, t8⟩, t9⟩ := hty
-  simp only [dispatchTys, List.all_eq_true] at t8
+  simp only [dispatchTys, Bool.and_eq_true, List.all_eq_true] at t8
+  obtain ⟨t10, t8⟩ := t8
   have hA := (hA hHQ).quots
   have hTab := quotTab_in R L
   have hK : QuotKinds R.program (L.ctorKinds R) es.contains (L.instTargs R) L.srt := by
@@ -415,7 +488,7 @@ theorem quot_model_checked (hO : O.Sound) (hL : Inox.Extend.LogosTyping) (hTW : 
       simp only [collTyB, Bool.and_eq_true] at h; exact h)
     (repsTyped_chosen hO hTW hA.laws (fun h h' => hK.inj h h') hD.fields hD.inv ?_) hA
     (fun v h => h.2.2.1) (fun h v hv => by simp [h, hv.1] at t9)
-    (fun ⟨_, h⟩ => decides hO (hR h.1) hTW _) hN ?_
+    (fun ⟨_, h⟩ => decides hO (hR h.1) hTW _) hN ?_ ?_
     (constructsTyped_flat t1 hTW hO ?_) hSol hI ?_ hOwnS hdflt
   · intro s tps s' hm c fs hc hne
     obtain ⟨p, hp, he⟩ := List.mem_map.mp hm
@@ -439,7 +512,17 @@ theorem quot_model_checked (hO : O.Sound) (hL : Inox.Extend.LogosTyping) (hTW : 
     have h5 := tysEqB_eq h.2.2
     simp only [List.cons.injEq, and_true] at h5
     simp only [h5, Bool.and_eq_true, List.all_eq_true] at h8
-    exact (h8.1 _ (List.mem_map_of_mem hi)).1
+    exact (h8.1.1 _ (List.mem_map_of_mem hi)).1
+  · intro g ks k hg v hv
+    obtain ⟨x, hx⟩ := Link.apps_firstOrder hFO hg
+    have h8 := t8 _ hx
+    simp only [quotLinkCheck, dispatchOk, Bool.and_eq_true, List.all_eq_true] at hq
+    have h := hq.2.1 _ hx
+    simp only [hg, Bool.and_eq_true] at h
+    have h5 := tysEqB_eq h.2.2
+    simp only [List.cons.injEq, and_true] at h5
+    simp only [h5, Bool.and_eq_true] at h8
+    exact plain_of_hasE t10 hv h8.2
   · intro c s θ ks h hs
     have h6 := t6 _ (hTab _ _ _ _ h)
     simp only [hs, Bool.not_true, Bool.false_or] at h6
@@ -467,7 +550,7 @@ theorem quot_model_checked (hO : O.Sound) (hL : Inox.Extend.LogosTyping) (hTW : 
         (Nat.lt_succ_self _) ht
       rw [show env_types (.Env [] []) = [] from rfl, resolveT_nil, ← he, erase_erase, he] at hE
       refine ⟨?_, fnTyped_of_type hO hTW hTW hD.fields hD.inv
-        (detBs_of fun t h => (h8.1 t h).1.1) (List.all_eq_true.mpr fun t h => (h8.1 t h).2) h8.2 ht⟩
+        (detBs_of fun t h => (h8.1.1 t h).1.1) (List.all_eq_true.mpr fun t h => (h8.1.1 t h).2) h8.1.2 ht⟩
       cases hE with
       | prim h => simp at h
       | clo h1 h2 => exact (hc _ _ _ h1 h2).2.2

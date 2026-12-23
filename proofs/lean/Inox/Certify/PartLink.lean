@@ -59,9 +59,9 @@ theorem lowOf_data {c : Id} {us : List Value} (h : LowInst O R L es F (.ADTV c [
     obtain ⟨h1, rfl⟩ := hv
     simp at h1
   | tuple => cases u <;> simp [VK] at hv
+  | mset => cases u <;> simp [VK] at hv
   | _ => simp [repKind] at hk
 
-omit [FunTyping] in
 /-- The fields of a construction that a value of the input is lowered to are ones of its fields, or of
 those of the representative of its class. -/
 theorem lowOf_field (H : QuotBase (cmpSorts R.program) O R r L Q es F) {c : Id} {us : List Value}
@@ -124,7 +124,7 @@ theorem quotClasses_parts {vs' : List Value} {Own : Value → Ty → Prop}
     (hbs : bind_all ((queryVars r).map Prod.fst) vs' = .Ok bs') {y : Id} (hy : y ∈ partVars R L es)
     {T : Ty} {v w : Value} (hv : lookup_var bs' y = .Ok v) (hT : HasV (dataOf r) v T)
     (hw : PartOf (dataOf r) v T w (.ADTType q.d [])) :
-    Inox.Certify.ClassOf (linkGraph (cmpSorts R.program) O R r L Q es F) O (linkProgram R r L) q w w := by
+    Inox.Certify.ClassOf (linkGraph (cmpSorts R.program) O R r L Q es F) O (linkProgram R r L) (dataOf r) q w w := by
   obtain ⟨bs, bs1, e1, hE, -⟩ := H.vars
   rw [hbs] at e1; cases e1
   unfold partVars at hy

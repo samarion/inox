@@ -1,7 +1,9 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
+import Inox.Joined.ClassSet
 import Inox.Joined.InputGraph
 import Inox.Joined.QuotAbs
 import Inox.Joined.QuotCall
+import Inox.Lowered.QuotientApps
 import Inox.Certify.ClassOk
 
 /-!
@@ -34,6 +36,12 @@ section
 variable [FunTyping] {O : Oracle} {Ps : Program} {K : CMap} {Cd : Vals} {C : Codes} {CT : DCodes}
   {D : List Data} {E W : Id → Bool} {T : Id → List Ty} {σ nm : Id → Id}
 
+omit [FunTyping] in
+theorem repVs_of_mem {rep : Id → List Ty → List Value → List Value} : ∀ {vs : List Value},
+    (∀ v ∈ vs, RepV rep v v) → RepVs rep vs vs
+  | [], _ => .nil
+  | v :: _, h => .cons (h v (.head _)) (repVs_of_mem fun w hw => h w (.tail _ hw))
+
 /-- A value of a type of the query whose datatypes are of `W`, which have no quotient, is the lowering
 of a value of the kind of that type. -/
 theorem up_ex (hK : KindTys Ps K.kinds E T σ) (hD : KindData D K E nm)
@@ -46,36 +54,36 @@ theorem up_ex (hK : KindTys Ps K.kinds E T σ) (hD : KindData D K E nm)
     (hty : ∀ c s ks vs, K.kinds c (T s) = some (s, ks) → W s = true → vs.length = ks.length →
       (∀ p ∈ vs.zip (ks.map (Inox.Lowered.kindTy σ T)), HasE O Ps p.2 p.1) →
         ∃ env args, O.has_type Ps env (.ADTV c (T s) vs) (.ADTType (σ s) args) = true) :
-    ∀ n : Nat, (∀ (k : LK) (v' : Value), sizeOf v' < n → repKind W k = true →
+    ∀ n : Nat, (∀ (k : LK) (v' : Value), sizeOf v' < n → repKind W k = true → setTags σ T k = true →
         HasV D v' (kindLowTy nm k) → ∃ v, HasE O Ps (Inox.Lowered.kindTy σ T k) v ∧ Has K.kinds Cd k v ∧
           Own.VK K C k v v' CT ∧ RepV C.rep v v) ∧
       ∀ (ks : List LK) (vs' : List Value), (∀ v' ∈ vs', sizeOf v' < n) → ks.all (repKind W) = true →
-        HasVs D vs' (ks.map (kindLowTy nm)) → ∃ vs, vs.length = ks.length ∧
+        ks.all (setTags σ T) = true → HasVs D vs' (ks.map (kindLowTy nm)) → ∃ vs, vs.length = ks.length ∧
           (∀ p ∈ vs.zip (ks.map (Inox.Lowered.kindTy σ T)), HasE O Ps p.2 p.1) ∧
           Has K.kinds Cd (.tuple ks) (.TupleV vs) ∧ Own.VKs K C ks vs vs' CT ∧ RepVs C.rep vs vs := by
-  have hlist : ∀ n : Nat, (∀ (k : LK) (v' : Value), sizeOf v' < n → repKind W k = true →
+  have hlist : ∀ n : Nat, (∀ (k : LK) (v' : Value), sizeOf v' < n → repKind W k = true → setTags σ T k = true →
         HasV D v' (kindLowTy nm k) → ∃ v, HasE O Ps (Inox.Lowered.kindTy σ T k) v ∧ Has K.kinds Cd k v ∧
           Own.VK K C k v v' CT ∧ RepV C.rep v v) →
       ∀ (ks : List LK) (vs' : List Value), (∀ v' ∈ vs', sizeOf v' < n) → ks.all (repKind W) = true →
-        HasVs D vs' (ks.map (kindLowTy nm)) → ∃ vs, vs.length = ks.length ∧
+        ks.all (setTags σ T) = true → HasVs D vs' (ks.map (kindLowTy nm)) → ∃ vs, vs.length = ks.length ∧
           (∀ p ∈ vs.zip (ks.map (Inox.Lowered.kindTy σ T)), HasE O Ps p.2 p.1) ∧
           Has K.kinds Cd (.tuple ks) (.TupleV vs) ∧ Own.VKs K C ks vs vs' CT ∧ RepVs C.rep vs vs := by
     intro n h1 ks
     induction ks with
     | nil =>
-      intro vs' _ _ h
+      intro vs' _ _ _ h
       cases vs' with
       | nil => exact ⟨[], rfl, by simp, .tupleNil, trivial, .nil⟩
       | cons => simp [HasVs] at h
     | cons k ks ih =>
-      intro vs' hn hk h
+      intro vs' hn hk hg h
       cases vs' with
       | nil => simp [HasVs] at h
       | cons v' vs' =>
       simp only [List.map_cons, HasVs] at h
-      simp only [List.all_cons, Bool.and_eq_true] at hk
-      obtain ⟨v, a1, a2, a3, a4⟩ := h1 k v' (hn _ (.head _)) hk.1 h.1
-      obtain ⟨vs, b0, b1, b2, b3, b4⟩ := ih vs' (fun w hw => hn w (.tail _ hw)) hk.2 h.2
+      simp only [List.all_cons, Bool.and_eq_true] at hk hg
+      obtain ⟨v, a1, a2, a3, a4⟩ := h1 k v' (hn _ (.head _)) hk.1 hg.1 h.1
+      obtain ⟨vs, b0, b1, b2, b3, b4⟩ := ih vs' (fun w hw => hn w (.tail _ hw)) hk.2 hg.2 h.2
       refine ⟨v :: vs, by simp [b0], ?_, .tupleCons a2 b2, ⟨a3, b3⟩, .cons a4 b4⟩
       intro p hp
       simp only [List.map_cons, List.zip_cons_cons, List.mem_cons] at hp
@@ -87,7 +95,7 @@ theorem up_ex (hK : KindTys Ps K.kinds E T σ) (hD : KindData D K E nm)
   | zero => exact ⟨fun _ _ h => absurd h (Nat.not_lt_zero _),
       hlist 0 fun _ _ h => absurd h (Nat.not_lt_zero _)⟩
   | succ n ih =>
-    refine (fun h => ⟨h, hlist _ h⟩) fun k v' hn hk h => ?_
+    refine (fun h => ⟨h, hlist _ h⟩) fun k v' hn hk hg h => ?_
     cases k <;> simp only [repKind, Bool.false_eq_true] at hk <;> simp only [kindLowTy] at h
     case int =>
       cases v' <;> simp only [HasV] at h
@@ -112,9 +120,30 @@ theorem up_ex (hK : KindTys Ps K.kinds E T σ) (hD : KindData D K E nm)
       next vs' =>
       rw [kindLowTys_map] at h
       obtain ⟨vs, b0, b1, b2, b3, b4⟩ := ih.2 ks vs' (fun w hw => Nat.lt_of_lt_of_le
-        (Inox.Quotient.size_tuple hw) (Nat.le_of_lt_succ hn)) (repKind_tuple.symm.trans hk) h.2
+        (Inox.Quotient.size_tuple hw) (Nat.le_of_lt_succ hn)) (repKind_tuple.symm.trans hk) ((setTagss_all _).symm.trans hg) h.2
       exact ⟨.TupleV vs, .tuple (by simpa [kindTys_map] using b0) (kindTys_map (σ := σ) (D := T) ks ▸ b1),
         b2, b3, .tuple b4⟩
+    case mset A e =>
+      cases v' <;> simp only [HasV] at h
+      next B xs' =>
+      simp only [setTags, Bool.and_eq_true] at hg
+      have he : erase (Inox.Lowered.kindTy σ T e) = Inox.Lowered.kindTy σ T e :=
+        Option.some.inj (optTyEq_eq hg.1.2)
+      obtain ⟨xs, h1, h2⟩ := pm_ex (xs := xs') (R := fun v' v =>
+        HasE O Ps (Inox.Lowered.kindTy σ T e) v ∧ Has K.kinds Cd e v ∧ Own.VK K C e v v' CT ∧
+          RepV C.rep v v) fun x' hx' => ih.1 e x' (Nat.lt_of_lt_of_le (Inox.Quotient.size_set hx')
+            (Nat.le_of_lt_succ hn)) hk hg.2 (hasVall_iff.mp h.2.2 x' hx')
+      have h2 : ∀ x ∈ dedupPrims xs, ∃ x' ∈ xs', _ := fun x hx => h2 x (mem_dedupPrims.mp hx)
+      refine ⟨.SetV (Inox.Lowered.kindTy σ T e) (dedupPrims xs),
+        .set he (dedupPrims_distinct xs) fun x hx => ?_,
+        .mset (fun x hx => ?_) (fun U hU => ?_) (dedupPrims_distinct xs),
+        ⟨fun x hx => ?_, fun x' hx' => ?_⟩, .set (repVs_of_mem fun x hx => ?_)⟩
+      · obtain ⟨_, -, h, -⟩ := h2 x hx; exact h
+      · obtain ⟨_, -, -, h, -⟩ := h2 x hx; exact h
+      · rw [optTyEq_eq hg.1.1] at hU; cases hU; exact he
+      · obtain ⟨x', hx', -, -, h, -⟩ := h2 x hx; exact ⟨x', hx', h⟩
+      · obtain ⟨x, hx, -, -, h, -⟩ := h1 x' hx'; exact ⟨x, mem_dedupPrims.mpr hx, h⟩
+      · obtain ⟨_, -, -, -, -, h⟩ := h2 x hx; exact h
     case data s =>
       cases v' <;> simp only [HasV] at h
       next c' tps vs' =>
@@ -127,7 +156,7 @@ theorem up_ex (hK : KindTys Ps K.kinds E T σ) (hD : KindData D K E nm)
       obtain ⟨vs, b0, b1, b2, b3, b4⟩ := ih.2 ks vs' (fun w hw => by
         have := List.sizeOf_lt_of_mem hw
         simp at hn
-        omega) (hW _ _ _ _ hks hk) hvs
+        omega) (hW _ _ _ _ hks hk) (hK.tags hks (hWE s hk)) hvs
       obtain ⟨env, args, ht⟩ := hty c s ks vs hks hk b0 b1
       refine ⟨.ADTV c (T s) vs, .adt (hsort hks) (hK.fields hks (hWE s hk)) (by simpa using b0) b1 ⟨env, args, ht⟩,
         .data hks b2 (hd _ ?_), Own.vk_data.mpr (.mk hc hks (Own.vks_rels.mp b3)),
@@ -144,46 +173,19 @@ end
 section
 variable [FunTyping]
 
-mutual
-/-- The constructions in the values of the types of the query have no type arguments. -/
-theorem noTps_of_hasV {D : List Data} : ∀ (v : Value) (T : Ty), HasV D v T → noTps v = true
-  | .ADTV _ tps vs, T, h => by
-    cases T with
-    | ADTType s args =>
-      cases args with
-      | cons => simp [HasV] at h
-      | nil =>
-        simp only [HasV] at h
-        obtain ⟨rfl, _, _, fs, -, -, h⟩ := h
-        simp only [noTps, List.isEmpty_nil, Bool.true_and]
-        exact noTpss_of_hasVs vs _ h
-    | _ => simp [HasV] at h
-  | .TupleV vs, T, h => by
-    cases T with
-    | TupleType Ts =>
-      simp only [HasV] at h
-      exact noTpss_of_hasVs vs _ h.2
-    | _ => simp [HasV] at h
-  | .IntV _, _, _ | .BoolV _, _, _ | .UnitV, _, _ | .CharV _, _, _ | .RealV _ _, _, _
-  | .StringV _, _, _ | .BVV _ _ _, _, _ | .FPV _ _ _, _, _ | .RoundingModeV _, _, _
-  | .SetV _ _, _, _ | .BagV _ _, _, _ | .MapV _ _ _ _, _, _ | .ClosureV _ _ _, _, _
-  | .GenericV _ _, _, _ | .PropV _ _, _, _ => by simp only [noTps]
-/-- `noTps_of_hasV` of each value. -/
-theorem noTpss_of_hasVs {D : List Data} : ∀ (vs : List Value) (Ts : List Ty), HasVs D vs Ts →
-    noTpss vs = true
-  | [], _, _ => rfl
-  | _ :: _, [], h => by simp [HasVs] at h
-  | v :: vs, T :: Ts, h => by
-    simp only [HasVs] at h
-    simp only [noTpss, noTps_of_hasV v T h.1, noTpss_of_hasVs vs Ts h.2, Bool.and_self]
-end
+/-- Values of a type of the query without function values have the same normal form where they are the
+same SMT value. -/
+theorem canonD_iff_trV {D : List Data} (hDO : DataOk D) {S : List Id} (hS : S.all (foData D S) = true)
+    {T : Ty} (hT : qArg S T = true) {v w : Value} (hv : HasV D v T) (hw : HasV D w T) :
+    canonD v = canonD w ↔ trV D v = trV D w :=
+  (trV_canonD hDO hv hw (foV_qArg hDO hS _ _ hT hv) (foV_qArg hDO hS _ _ hT hw)).symm
 
 /-- Values of a plain type of the query with the same normal form are the same. -/
 theorem eq_of_canonD_plain {D : List Data} (hDO : DataOk D) {S : List Id}
     (hS : S.all (plainData D S) = true) {T : Ty} (hT : plainQField S T = true) {v w : Value}
     (hv : HasV D v T) (hw : HasV D w T) (h : canonD v = canonD w) : v = w :=
-  trV_inj_plain hDO hS _ _ _ hT hv hw ((trV_canonD hDO hv hw (foV_qArg hDO (foData_of_plain hS) _ _ (qArg_plain hT) hv)
-    (foV_qArg hDO (foData_of_plain hS) _ _ (qArg_plain hT) hw)).mpr h)
+  trV_inj_plain hDO hS _ _ _ hT hv hw
+    ((canonD_iff_trV hDO (foData_of_plain hS) (qArg_plain hT) hv hw).mp h)
 
 end
 
@@ -211,24 +213,93 @@ structure ClassHyps (O : Oracle) (Ps P : Program) (Cd : Vals) (K : CMap) (C : Co
     Veq O Ps x y true → ∃ n, call O Ps false n f tps [] [x, y] = .Ok (.BoolV true)
   data : KindData D K E nm
   dataOk : DataOk D
-  plain : S.all (plainData D S) = true
+  fo : S.all (foData D S) = true
 
 variable (H : ClassHyps O Ps P Cd K C CT E E' E'' T σ nm F Rep D S)
 include H
 
-/-- What a value of the kind of a quotient is lowered to is of the datatype, and the class function
-gives it for itself. -/
+/-- The values of the kinds of `E` have lowerings of the types of the kinds in the query. -/
+theorem ClassHyps.low : LowersTo K Cd C CT E (LowTyped D nm) (PartsOk D nm) :=
+  lowersTo_typed H.data H.dataOk H.ctors
+
+/-- Two values of a kind whose equality is kept are equal where they are lowered to the same SMT value of
+a type without function values, and only there. -/
+theorem ClassHyps.veq_iff {k : LK} (hk : repKind E k = true) {v w v' w' : Value}
+    (hv : Has K.kinds Cd k v) (hw : Has K.kinds Cd k w) (hv' : VK K C k v v' CT) (hw' : VK K C k w w' CT)
+    {U : Ty} (hU : qArg S U = true) (h1 : HasV D v' U) (h2 : HasV D w' U) :
+    Veq O Ps v w true ↔ trV D v' = trV D w' := by
+  rw [← canonD_iff_trV H.dataOk H.fo hU h1 h2]
+  have hel := fun {n r} (h : O.value_eq Ps n v w = .Ok r) =>
+    (H.keeps.el (repKind_clK H.sub hk)).eq ⟨hv, hv'⟩ ⟨hw, hw'⟩ h
+  constructor
+  · rintro ⟨M, hM⟩
+    simpa using hel (hM M (Int.le_refl _))
+  · intro h
+    obtain ⟨b, M, hM⟩ := Inox.Quotient.veq_total H.sound H.laws (H.reps.hasS hk hv) (H.reps.hasS hk hw)
+    have e := hel (hM M (Int.le_refl _))
+    rw [h] at e
+    simp only [decide_true] at e
+    exact e ▸ ⟨M, hM⟩
+
+omit [FunTyping] in
+/-- `veq_low` of what `ClassHyps` says. -/
+theorem ClassHyps.veq_low {k : LK} (hk : repKind E k = true) {x y x' : Value} (hx : Has K.kinds Cd k x)
+    (hy : Has K.kinds Cd k y) (h : VK K C k x x' CT) : Veq O Ps x y true ↔ VK K C k y x' CT :=
+  Inox.Lowered.veq_low H.sound H.kinds H.reps H.laws H.ctors H.rep H.ok H.sub H.keeps hk hx hy h
+
+/-- `abs_chosen` of what `ClassHyps` says. -/
+theorem ClassHyps.abs {c s f : Id} {tps : List Ty} {k : LK} (hf : sort_equality Ps c = some f)
+    (hc : K.kinds c tps = some (s, [k])) {x x' : Value} (hx : Has K.kinds Cd k x)
+    (hd : Cd.data (.ADTV c tps [x])) (h : VK K C k x x' CT) :
+    ∃ w', (∀ c' tps', K c tps = some c' →
+      absBy K Cd C CT (LowTyped D nm) c tps s k [.ADTV c' tps' [x']] = .Ok w') ∧
+        VK K C (.data s) (.ADTV c tps [x]) w' CT :=
+  abs_chosen H.sound H.kinds H.reps H.laws H.low (fun _ _ => trivial) H.rep H.ok H.sub H.keeps H.congr
+    hf hc hx hd h
+
+omit [FunTyping] in
+/-- The class function gives the same value for the representations of equal values: what it gives is
+the same choice. -/
+theorem ClassHyps.absBy_same {c s f d : Id} {tps θ θ' : List Ty} {k : LK} (hf : sort_equality Ps c = some f)
+    (hc : K.kinds c tps = some (s, [k])) {x y x' y' : Value} (hx : Has K.kinds Cd k x)
+    (hdx : Cd.data (.ADTV c tps [x])) (hvx : VK K C k x x' CT) (hy : Has K.kinds Cd k y)
+    (hdy : Cd.data (.ADTV c tps [y])) (hvy : VK K C k y y' CT)
+    (h : Veq O Ps (.ADTV c tps [x]) (.ADTV c tps [y]) true) {N : LK → Value → Prop} :
+    absBy K Cd C CT N c tps s k [.ADTV d θ [x']] = absBy K Cd C CT N c tps s k [.ADTV d θ' [y']] := by
+  have hs := H.kinds.quot hf hc
+  have hk : repKind E k = true := by simpa using (H.kinds.eqOk _ _ _ _ hc hs).1
+  have hdat : ∀ {y : Value}, Has K.kinds Cd k y → Cd.data (.ADTV c tps [y]) →
+      Has K.kinds Cd (.data s) (.ADTV c tps [y]) := fun h h' => .data hc (.tupleCons h .tupleNil) h'
+  have hsh : ∀ {y : Value}, Has K.kinds Cd k y → Cd.data (.ADTV c tps [y]) → _ := fun h h' =>
+    H.reps.hasS (k := .data s) hs (hdat h h')
+  have half : ∀ {x y x' y' w' : Value}, Has K.kinds Cd k x → Cd.data (.ADTV c tps [x]) →
+      VK K C k x x' CT → Has K.kinds Cd k y → Cd.data (.ADTV c tps [y]) → VK K C k y y' CT →
+        Veq O Ps (.ADTV c tps [x]) (.ADTV c tps [y]) true → AbsTo K Cd C CT N c tps s k x' w' →
+          AbsTo K Cd C CT N c tps s k y' w' := by
+    rintro x y x' y' w' hx hdx hvx hy hdy hvy h ⟨h1, -, h2⟩
+    refine ⟨h1, ⟨y, hy, hdy, hvy⟩, fun z hz hdz hvz => ?_⟩
+    have e : Veq O Ps (.ADTV c tps [y]) (.ADTV c tps [z]) true :=
+      (Inox.Quotient.veq_quot_true H.sound hf).2 (H.congr _ _ _ _ _ hf
+        (H.reps.rep H.kinds hf hc (hdat hy hdy)) (H.reps.rep H.kinds hf hc (hdat hz hdz))
+        ((H.veq_low hk hy hz hvy).2 hvz))
+    exact (H.veq_low (k := .data s) hs (hdat hx hdx) (hdat hz hdz) (h2 x hx hdx hvx)).1
+      (Inox.Quotient.veq_trans H.sound H.laws (hsh hx hdx) (hsh hy hdy) (hsh hz hdz) h e)
+  have e : AbsTo K Cd C CT N c tps s k x' = AbsTo K Cd C CT N c tps s k y' := funext fun w' =>
+    propext ⟨half hx hdx hvx hy hdy hvy h, half hy hdy hvy hx hdx hvx
+      (Inox.Quotient.veq_symm H.sound H.laws (hsh hx hdx) (hsh hy hdy) h)⟩
+  simp only [absBy, e]
+
+/-- What a value of the kind of a quotient is lowered to is its own class: the class function gives the
+same SMT value for it. -/
 theorem own_class {c s f : Id} {tps : List Ty} {k : LK} {c' : Id} (hf : sort_equality Ps c = some f)
     (hc : K.kinds c tps = some (s, [k])) (hc' : K c tps = some c')
-    (hp : plainQField S (.ADTType (nm s) []) = true) {x w' : Value}
+    (hp : qArg S (.ADTType (nm s) []) = true) {x w' : Value}
     (hx : Has K.kinds Cd (.data s) (.ADTV c tps [x])) (h : VK K C (.data s) (.ADTV c tps [x]) w' CT)
-    (hn : noTps w' = true) :
-    HasV D w' (.ADTType (nm s) []) ∧ absBy K Cd C CT c tps s k [w'] = .Ok w' := by
+    (hT : HasV D w' (.ADTType (nm s) [])) :
+    ∃ w'', absBy K Cd C CT (LowTyped D nm) c tps s k [w'] = .Ok w'' ∧
+      HasV D w'' (.ADTType (nm s) []) ∧ trV D w'' = trV D w' := by
   have hs := H.kinds.quot hf hc
   have hB : BaseOk K.kinds E T := H.kinds.eqOk
-  have hT : ∀ {v w}, Has K.kinds Cd (.data s) v → VK K C (.data s) v w CT → noTps w = true →
-      HasV D w (.ADTType (nm s) []) := fun h1 h2 h3 =>
-    hasV_of_low (k := .data s) hB H.data H.dataOk H.ok h1 hs nofun h2 h3
   obtain ⟨y, e1, e2, e3, -⟩ := chosen_spec H.sound H.kinds H.reps H.laws hs hf hx
   obtain ⟨c1, tps1, vs, c2, tps2, tps0, ks, vs', e, rfl, k1, k2, hvs⟩ := vk_data_inv h
   cases e
@@ -244,19 +315,12 @@ theorem own_class {c s f : Id} {tps : List Ty} {k : LK} {c' : Id} (hf : sort_equ
   rw [hc] at h1; cases h1
   cases h2 with
   | tupleCons h2 _ =>
-  obtain ⟨w'', a1, a2⟩ := abs_chosen H.sound H.kinds H.reps H.laws H.ctors H.rep H.ok H.sub H.keeps
-    H.congr hf hc h2 h3 hvs.1
+  obtain ⟨w'', a1, a2⟩ := H.abs hf hc h2 h3 hvs.1
   have a1 := a1 _ tps2 hc'
-  have hn' := (absBy_some a1).1
-  refine ⟨hT hx h hn, ?_⟩
-  have hv : Veq O Ps (.ADTV c tps0 [x]) (.ADTV c tps0 [y]) true := by
-    obtain ⟨_, _, -, -, h3, -⟩ := Inox.Quotient.least_spec H.sound H.laws (H.reps.hasS (k := .data s) hs hx)
-    rwa [e1] at h3
-  obtain ⟨M, hM⟩ := hv
-  have e4 := (H.keeps.el (repKind_clK (k := .data s) H.sub hs)).eq ⟨hx, h⟩ ⟨e3, a2⟩ (hM M (Int.le_refl _))
-  have := eq_of_canonD_plain H.dataOk H.plain hp (hT hx h hn) (hT e3 a2 hn')
-    (by simpa using e4)
-  rw [a1, ← this]
+  have hT' : HasV D w'' (.ADTType (nm s) []) := (absBy_some a1).1
+  refine ⟨w'', a1, hT', ((H.veq_iff (k := .data s) hs hx e3 h a2 hp hT hT').1 ?_).symm⟩
+  obtain ⟨_, _, -, -, h3, -⟩ := Inox.Quotient.least_spec H.sound H.laws (H.reps.hasS (k := .data s) hs hx)
+  rwa [e1] at h3
 
 /-- **The class functions of the graph are those of the equivalences** (`ClassOk`): the graph `G`
 answers the class function `q.g` of the quotient of the constructor `c` at `tps` with the lowerings of
@@ -264,8 +328,8 @@ the classes, each value of the representation in the query is one that the input
 equivalence of the query gives what that of the input does (`hcall`). -/
 theorem classOk_of {G : Graph} {q : Inox.Certify.ClassSig} {c s f : Id} {tps : List Ty} {k : LK}
     (hf : sort_equality Ps c = some f) (hc : K.kinds c tps = some (s, [k])) (hc' : K c tps = some q.c)
-    (hp : plainQField S (.ADTType (nm s) []) = true)
-    (hd : q.d = nm s) (hG : G q.g = some (absBy K Cd C CT c tps s k))
+    (hp : qArg S (.ADTType (nm s) []) = true)
+    (hd : q.d = nm s) (hG : G q.g = some (absBy K Cd C CT (LowTyped D nm) c tps s k))
     (hone : ∀ c' d i fs, findCtor D c' = some (d, i, fs) → d.name = nm s → c' = q.c)
     (hup : ∀ x', HasV D x' (kindLowTy nm k) →
       ∃ x, Has K.kinds Cd k x ∧ Cd.data (.ADTV c tps [x]) ∧ VK K C k x x' CT)
@@ -275,14 +339,18 @@ theorem classOk_of {G : Graph} {q : Inox.Certify.ClassSig} {c s f : Id} {tps : L
     Inox.Certify.ClassOk G O P D q := by
   have hs := H.kinds.quot hf hc
   obtain ⟨-, d, i, fs, h1, h2, h3⟩ := H.data _ _ _ _ _ hc hs hc'
-  have hgo : ∀ {v w}, Inox.Certify.ClassOf G O P q v w ↔ absBy K Cd C CT c tps s k [v] = .Ok w := by
+  have hgo : ∀ {v w}, Inox.Certify.ClassOf G O P D q v w ↔
+      ∃ w', absBy K Cd C CT (LowTyped D nm) c tps s k [v] = .Ok w' ∧
+        HasV D w' (.ADTType (nm s) []) ∧ trV D w' = trV D w := by
     intro v w
+    rw [Inox.Certify.ClassOf, hd]
     constructor
-    · rintro ⟨n, hn⟩
+    · rintro ⟨n, w', hn, h⟩
       by_cases h0 : n ≤ 0
       · rw [fcallA, dite_eq_left h0] at hn; cases hn
-      · rwa [fcall_graph hG h0] at hn
-    · exact fun h => ⟨1, by rw [fcall_graph hG (by decide)]; exact h⟩
+      · rw [fcall_graph hG h0] at hn; exact ⟨w', hn, h⟩
+    · rintro ⟨w', hn, h⟩
+      exact ⟨1, w', by rw [fcall_graph hG (by decide)]; exact hn, h⟩
   have hsh : ∀ v, HasV D v (.ADTType q.d []) → ∃ x', v = .ADTV q.c [] [x'] ∧
       HasV D x' (kindLowTy nm k) := by
     intro v hv
@@ -301,18 +369,16 @@ theorem classOk_of {G : Graph} {q : Inox.Certify.ClassSig} {c s f : Id} {tps : L
   have hdat : ∀ {y : Value}, Has K.kinds Cd k y → Cd.data (.ADTV c tps [y]) →
       Has K.kinds Cd (.data s) (.ADTV c tps [y]) := fun h h' => .data hc (.tupleCons h .tupleNil) h'
   have habs : ∀ {x x'}, Has K.kinds Cd k x → Cd.data (.ADTV c tps [x]) → VK K C k x x' CT →
-      ∃ w', absBy K Cd C CT c tps s k [.ADTV q.c [] [x']] = .Ok w' ∧ noTps w' = true ∧
-        VK K C (.data s) (.ADTV c tps [x]) w' CT := by
+      ∃ w', absBy K Cd C CT (LowTyped D nm) c tps s k [.ADTV q.c [] [x']] = .Ok w' ∧
+        HasV D w' (.ADTType (nm s) []) ∧ VK K C (.data s) (.ADTV c tps [x]) w' CT := by
     intro x x' hx hdx hv
-    obtain ⟨w', a1, a2⟩ := abs_chosen H.sound H.kinds H.reps H.laws H.ctors H.rep H.ok H.sub H.keeps
-      H.congr hf hc hx hdx hv
+    obtain ⟨w', a1, a2⟩ := H.abs hf hc hx hdx hv
     exact ⟨w', a1 _ [] hc', (absBy_some (a1 _ [] hc')).1, a2⟩
   refine ⟨fun v hv => (hsh v hv).imp fun _ h => h.1, fun v hv => ?_, fun x' y' v w hx hy hv hw => ?_⟩
   · obtain ⟨x', rfl, hx'⟩ := hsh v hv
     obtain ⟨x, hx, hdx, hvx⟩ := hup x' hx'
     obtain ⟨w', a1, a2, a3⟩ := habs hx hdx hvx
-    obtain ⟨b1, b2⟩ := own_class H hf hc hc' hp (hdat hx hdx) a3 a2
-    exact ⟨w', hgo.mpr a1, hd ▸ b1, hgo.mpr b2⟩
+    exact ⟨w', hgo.mpr ⟨w', a1, a2, rfl⟩, hd ▸ a2, hgo.mpr (own_class H hf hc hc' hp (hdat hx hdx) a3 a2)⟩
   · obtain ⟨_, e, hx'⟩ := hsh _ hx
     cases e
     obtain ⟨_, e, hy'⟩ := hsh _ hy
@@ -321,19 +387,61 @@ theorem classOk_of {G : Graph} {q : Inox.Certify.ClassSig} {c s f : Id} {tps : L
     obtain ⟨y, hy, hdy, hvy⟩ := hup y' hy'
     obtain ⟨v', a1, a2, a3⟩ := habs hx hdx hvx
     obtain ⟨w', b1, b2, b3⟩ := habs hy hdy hvy
-    rw [hgo, a1] at hv; cases hv
-    rw [hgo, b1] at hw; cases hw
+    obtain ⟨_, hv, -, hv'⟩ := hgo.mp hv
+    obtain ⟨_, hw, -, hw'⟩ := hgo.mp hw
+    rw [a1] at hv; cases hv
+    rw [b1] at hw; cases hw
     obtain ⟨n, b, hb⟩ := H.laws.total c f tps x y hf (H.reps.rep H.kinds hf hc (hdat hx hdx))
       (H.reps.rep H.kinds hf hc (hdat hy hdy))
     obtain ⟨m, hm⟩ := hcall x y x' y' b n hx hy hvx hvy hb
     refine ⟨m, b, hm, ?_⟩
-    have e4 := (H.keeps.el (repKind_clK (k := .data s) H.sub hs)).eq ⟨hdat hx hdx, a3⟩ ⟨hdat hy hdy, b3⟩
-      (Inox.Quotient.ve_adt_quot H.sound.toSoundRest hf hb)
-    refine ⟨fun h => ?_, fun h => by rw [e4, h]; simp⟩
-    rw [h] at e4
-    exact eq_of_canonD_plain H.dataOk H.plain hp
-      (own_class H hf hc hc' hp (hdat hx hdx) a3 a2).1 (own_class H hf hc hc' hp (hdat hy hdy) b3 b2).1
-      (by simpa using e4)
+    rw [← hv', ← hw', ← H.veq_iff (k := .data s) hs (hdat hx hdx) (hdat hy hdy) a3 b3 hp a2 b2]
+    have hve : Veq O Ps (.ADTV c tps [x]) (.ADTV c tps [y]) b := (Inox.Quotient.veq_iff H.sound).2 ⟨_, Inox.Quotient.ve_adt_quot H.sound.toSoundRest hf hb⟩
+    exact ⟨fun h => h ▸ hve, fun h => Inox.Quotient.veq_unique hve h⟩
+
+/-- The class function of a quotient answers with values of the datatype of the quotient, and with the
+same one for the arguments that are the same SMT value. -/
+theorem graphTy_abs {G : Graph} {c s f : Id} {tps : List Ty} {k : LK} (hf : sort_equality Ps c = some f)
+    (hc : K.kinds c tps = some (s, [k])) {g : Sig} {x : Id}
+    (hG : G g.name = some (absBy K Cd C CT (LowTyped D nm) c tps s k))
+    (hret : g.ret = kindLowTy nm (.data s)) (hps : g.params = [(x, kindLowTy nm (.data s))])
+    (hp : qArg S (kindLowTy nm (.data s)) = true) : GraphTy G D g := by
+  have hs := H.kinds.quot hf hc
+  have hk : repKind E k = true := by simpa using (H.kinds.eqOk _ _ _ _ hc hs).1
+  refine ⟨_, hG, fun vs v hvs h => ?_⟩
+  obtain ⟨hn, d, θ, y, y', rfl, hd, hy, hdy, hvy, hv⟩ := absBy_some h
+  refine ⟨hret ▸ hn, fun vs' v' hvs' ht h' => ?_⟩
+  obtain ⟨-, d', θ', z, z', rfl, hd', hz, hdz, hvz, -⟩ := absBy_some h'
+  rw [hd] at hd'; cases hd'
+  rw [hps] at hvs hvs'
+  have hq : Veq O Ps y z true := by
+    obtain ⟨-, d1, i1, fs, h1, hdn, h3⟩ := H.data _ _ _ _ _ hc hs hd
+    have h1' := h1
+    cases hvs with
+    | cons a1 _ => cases hvs' with
+      | cons a2 _ =>
+        simp only [kindLowTy, HasV, h1, Option.some.injEq, Prod.mk.injEq] at a1 a2
+        obtain ⟨-, _, _, _, ⟨rfl, rfl, rfl⟩, -, a1⟩ := a1
+        obtain ⟨-, _, _, _, ⟨rfl, rfl, rfl⟩, -, a2⟩ := a2
+        rw [h3] at a1 a2
+        refine (H.veq_iff hk hy hz hvy hvz (U := kindLowTy nm k) ?_ a1.1 a2.1).2 ?_
+        · obtain ⟨hdm, hcm⟩ := findCtor_spec h1'
+          simp only [kindLowTy, qArg, List.contains_iff_mem] at hp
+          have hfo := List.all_eq_true.mp H.fo _ hp
+          simp only [foData, ← hdn, findData_of_mem H.dataOk.nodup hdm, List.all_eq_true] at hfo
+          have hfo := hfo _ (List.mem_of_getElem? hcm)
+          obtain ⟨p, hp, e⟩ := List.mem_map.mp (h3 ▸ List.mem_singleton.mpr rfl :
+            kindLowTy nm k ∈ fs.map Prod.snd)
+          exact e ▸ hfo p hp
+        · simp only [List.map_cons, List.map_nil, trV, h1', trVs, List.cons.injEq, and_true] at ht
+          injection ht
+  have e := H.absBy_same (d := d) (θ := θ) (θ' := θ') (N := LowTyped D nm) hf hc hy hdy hvy hz hdz hvz
+    ((Inox.Quotient.veq_quot_true H.sound hf).2 (H.congr _ _ _ _ _ hf
+      (H.reps.rep H.kinds hf hc (.data hc (.tupleCons hy .tupleNil) hdy))
+      (H.reps.rep H.kinds hf hc (.data hc (.tupleCons hz .tupleNil) hdz)) hq))
+  rw [h, h'] at e
+  cases e
+  rfl
 
 end
 

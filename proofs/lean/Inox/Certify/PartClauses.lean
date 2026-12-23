@@ -194,9 +194,9 @@ theorem partClausesOf_hold (hty : LogosTyping) {Γ : List (Id × Ty)} {ys : List
     {q : ClassSig} {ts : List SmtTerm} (hq : ClassOk G O P D q)
     (hvars : ∀ x T, Γ.lookup x = some T → ∃ v, lookup_var (env_vars env) x = .Ok v ∧ HasV D v T)
     (hown : ∀ x, Γ.lookup x = some (.ADTType q.d []) → ∀ v, lookup_var (env_vars env) x = .Ok v →
-      ClassOf G O P q v v)
+      ClassOf G O P D q v v)
     (hparts : ∀ y ∈ ys, ∀ T v w, Γ.lookup y = some T → lookup_var (env_vars env) y = .Ok v →
-      PartOf D v T w (.ADTType q.d []) → ClassOf G O P q w w)
+      PartOf D v T w (.ADTType q.d []) → ClassOf G O P D q w w)
     {M : SmtModel} (hw : model_wf M) (hC : ∀ m, CallsOk G O P D S m M) (hV : VarsOk D Γ env M) :
     ∀ c ∈ partClausesOf D S Γ ys ts q, __smtx_model_eval M c = .Boolean true := by
   intro c hc
@@ -266,11 +266,11 @@ theorem partX_holds (hty : LogosTyping) {r : TermSteps} {ys : List Id} {qs : Lis
     (hvars : ∀ x T, (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup x = some T →
       ∃ v, lookup_var (env_vars env) x = .Ok v ∧ HasV (dataOf r) v T)
     (hown : ∀ q ∈ qs, ∀ x, (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup x =
-      some (.ADTType q.d []) → ∀ v, lookup_var (env_vars env) x = .Ok v → ClassOf G O P q v v)
+      some (.ADTType q.d []) → ∀ v, lookup_var (env_vars env) x = .Ok v → ClassOf G O P (dataOf r) q v v)
     (hparts : ∀ q ∈ qs, ∀ y ∈ ys, ∀ T v w,
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup y = some T →
       lookup_var (env_vars env) y = .Ok v → PartOf (dataOf r) v T w (.ADTType q.d []) →
-      ClassOf G O P q w w) :
+      ClassOf G O P (dataOf r) q w w) :
     ∀ M, Inox.Rules.Intended G O P (dataOf r) (sigsR r)
         (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) env r M →
       Satisfies M (extend r.base r.fresh) →
