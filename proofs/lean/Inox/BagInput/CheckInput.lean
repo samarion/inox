@@ -41,14 +41,14 @@ theorem type_of_interps_lt : ∀ n : Nat,
         bag_elem_type (.Program fs cs ss js eqv ft) t := fun _ => rfl
     have ho : ∀ a b, bag_op_type (.Program fs cs ss is eqv ft) a b =
         bag_op_type (.Program fs cs ss js eqv ft) a b := fun a b => by
-      cases a <;> cases b <;> first | rfl | (rename_i t _; cases t <;> rfl) | (rename_i t; cases t <;> rfl)
+      cases a <;> cases b <;> rfl
     refine ⟨fun e ctx h => ?_, fun es ctx h => ?_, fun es ctx k v h => ?_⟩
-    · cases e <;> (try simp at h) <;>
+    · cases e <;> simp at h <;>
         (first
-          | simp (disch := omega) only [type_of, he, hl, hp, ho, hb] <;>
+          | simp (disch := omega) only [type_of, he, hl, hp, ho, hb]
             first | done | rfl | (rw [hp _ _ _ _ (by omega)])
           | (unfold type_of; rfl))
-    · cases es <;> (try simp at h) <;> simp (disch := omega) only [type_of_list, he, hl]
+    · cases es <;> simp at h <;> simp (disch := omega) only [type_of_list, he, hl]
     · cases es with
       | nil => simp only [type_of_pairs]
       | cons p es =>
@@ -129,8 +129,11 @@ theorem checkVars_interps (L : BagLink) (C : Coverage) (G0 : List Instance) (LC 
     have b : ∀ refs base F, sortInvCheck C refs base ({ R0 with interps := is } : InputRead).program Re.program F =
       sortInvCheck C refs base R0.program Re.program F := fun _ _ _ => rfl
     have c : ∀ F refs, nextSorts C refs ({ R0 with interps := is } : InputRead).program Re.program F =
-      nextSorts C refs R0.program Re.program F := fun _ _ => by simp only [nextSorts, funext (b _ _)]
-    simp only [dataSorts, a, funext (c · _)]
+      nextSorts C refs R0.program Re.program F := fun _ _ =>
+        congrArg (fun p => keepAll p _ _) (funext fun F => b _ _ F)
+    unfold dataSorts
+    rw [a]
+    exact congrArg (fun p => growList p _ _) (funext fun F => c F _)
   have h10 : ∀ F, unintInterpsCheck C F { R0 with interps := is } Re = unintInterpsCheck C F R0 Re :=
     fun _ => rfl
   unfold checkVars varsChecks
@@ -194,8 +197,11 @@ theorem checkVars_interps_enc (L : BagLink) (C : Coverage) (G0 : List Instance) 
     have b : ∀ refs base F, sortInvCheck C refs base R0.program ({ Re with interps := js } : InputRead).program F =
       sortInvCheck C refs base R0.program Re.program F := fun _ _ _ => rfl
     have c : ∀ F refs, nextSorts C refs R0.program ({ Re with interps := js } : InputRead).program F =
-      nextSorts C refs R0.program Re.program F := fun _ _ => by simp only [nextSorts, funext (b _ _)]
-    simp only [dataSorts, a, funext (c · _)]
+      nextSorts C refs R0.program Re.program F := fun _ _ =>
+        congrArg (fun p => keepAll p _ _) (funext fun F => b _ _ F)
+    unfold dataSorts
+    rw [a]
+    exact congrArg (fun p => growList p _ _) (funext fun F => c F _)
   have h9 : ∀ F, unintInterpsCheck C F R0 { Re with interps := js } = unintInterpsCheck C F R0 Re :=
     fun _ => rfl
   unfold checkVars varsChecks

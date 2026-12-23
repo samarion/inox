@@ -461,9 +461,14 @@ oracles that don't admit every closure.
 
 Where no quantifier ranges over functions, only the functions that the variables of a solution
 hold need encodings, in one direction: `VarsFwd` says that each value of the type of a variable has one.
-These types are functions of first-order arguments (`foPosTyCheck`) and datatypes that hold such
-functions (`varSortsCheck`), recursive ones included. No oracle is restricted then: `varOracle` admits
-every closure of the encoded program.
+These types are functions of first-order arguments, tuples, and datatypes that hold such functions, recursive
+ones included (`PosTy`, `foPosTyCheck`). No oracle is restricted then: `varOracle` admits every closure of the
+encoded program.
+
+A function may give values of a datatype that holds functions. Its encoding then needs more of the datatype:
+the encoded values that relate to typed values are typed, and values are the same where their encodings are
+(`dataSorts_pos` in [`DataResults.lean`](../Inox/DataResults.lean)). `dataSorts` collects the datatypes in
+layers for this: the functions that a datatype holds may give values of the datatypes of the layers before it.
 
 - `checkVars` decides from the certificate that the definitions and the lambdas of the input have
   encodings that type check, that the types of the values of the elements of bags are those of the
@@ -489,8 +494,12 @@ the certificate check doesn't use `varsOf`.
 
 **Limits.** Next to bags, these inputs are refused:
 
-- variables of functions that take functions, of functions whose results are datatypes that hold
-  functions, and of maps and sets of functions or of datatypes that hold some;
+- variables of functions that take functions, and of maps and sets of functions or of datatypes that hold
+  some;
+- datatypes that hold functions whose results are of the same datatype, such as a stream with a function for its
+  tail;
+- datatypes with type parameters that hold bags, as arguments of functions, at bit vectors or
+  floating-point numbers;
 - sorts with an equality of their own that have type parameters or function fields;
 - functions and lambdas with type parameters, and functions with contracts;
 - uninterpreted functions whose types have type parameters;
