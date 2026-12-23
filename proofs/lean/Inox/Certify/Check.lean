@@ -231,16 +231,21 @@ def choicesOf [ByResults] (R : InputRead) (r : TermSteps) (L : Link) : List Term
   (rs ++ rs.filterMap Inox.Rules.strictInsts).map Inox.Rules.arranged
 
 /-- The choices only change the steps, the facts and what the rules read. -/
-theorem choicesOf_same {R : InputRead} {r r' : TermSteps} {L : Link} (h : r' ∈ choicesOf R r L) :
+theorem choicesOf_same [ByResults] {R : InputRead} {r r' : TermSteps} {L : Link} (h : r' ∈ choicesOf R r L) :
     r'.assums = (markSafe R r L).assums ∧ r'.trusted = (markSafe R r L).trusted := by
+  have key : ∀ r0 : TermSteps, (markSafe R r0 L).assums = r0.assums ∧
+      (markSafe R r0 L).trusted = r0.trusted := fun r0 => by
+    simp only [markSafe, markRound_fields, and_self]
+  have hr := key { r with fresh := r.fresh ++ failDefs r }
   obtain ⟨r1, h1, rfl⟩ := List.mem_map.mp h
+  rw [Inox.Rules.arranged_assums, Inox.Rules.arranged_trusted, (key r).1, (key r).2]
   rcases List.mem_append.mp h1 with h1 | h1
   · obtain ⟨starts, -, rfl⟩ := List.mem_map.mp h1
-    exact ⟨rfl, rfl⟩
+    exact hr
   · obtain ⟨r2, h2, h1⟩ := List.mem_filterMap.mp h1
     obtain ⟨starts, -, rfl⟩ := List.mem_map.mp h2
     obtain ⟨ha, ht, -⟩ := Inox.Rules.strictInsts_same h1
-    exact ⟨ha, ht⟩
+    exact ⟨ha.trans hr.1, ht.trans hr.2⟩
 
 /-- The arm of the input `R` linked with the query of `r` (`no_input_solution_rules`), extended by
 the parts of its sets and maps that the query names (`chooseParts`) and by the arguments where
