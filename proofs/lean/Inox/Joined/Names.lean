@@ -1033,7 +1033,9 @@ def Link.of (R : InputRead) (r : TermSteps) : Link := Link.ofNames R r (Link.fou
 /-- The names that Logos reads the symbols `ss` of the session with, after the declarations of
 the certificate `checked`, as the equations are read: a constructor or a selector by its position in its datatype
 (`ctorName`, `fieldName`), and a constant as what Logos reads it as, in an `assume` of its
-equality with itself. A symbol that Logos doesn't read is left out. -/
+equality with itself. A symbol that Logos doesn't read is left out, as are those that nothing
+declares, such as the parameters of the functions of the sources: Logos would read no name with
+one of them. -/
 def logosNames (checked : Checked) (ss : List String) : List (String × Id) :=
   let ofData : List (String × Id) := (allDeclarations checked).flatMap fun
     | .expr [.atom "declare-datatypes", .expr sorts, .expr bodies] =>
@@ -1047,7 +1049,9 @@ def logosNames (checked : Checked) (ss : List String) : List (String × Id) :=
           | _ => []
         | _ => []
     | _ => []
-  let consts := ss.filter fun x => !ofData.any (·.1 == x)
+  let declared : Std.HashSet String := Std.HashSet.ofList <|
+    (allDeclarations checked).flatMap fun c => (declaredNames c).getD []
+  let consts := ss.filter fun x => declared.contains x && !ofData.any (·.1 == x)
   ofData ++ (namedTerms checked consts).filterMap fun (x, t) => match back [] {} (__eo_to_smt t) with
     | .Equals (.Variable y) _ => some (x, y)
     | .Equals (.FunctionInvocation y _ []) _ => some (x, y)
