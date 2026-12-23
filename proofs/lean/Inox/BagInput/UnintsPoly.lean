@@ -112,8 +112,9 @@ theorem unints_sigOf_poly (hFA : FitAll C R0) (hc : unintsAtCheckP C R0 = true)
       rw [hΓ] at he
       refine ⟨teOf C, ps, b,
         enc C.names (K_of C) R0.program (interpInsts C R0 (tyAtElems C xs T is) ps b) []
-          (interpCtx (tyAtElems C xs T is) ps) b, hl,
-        hP f is ps _ _ _ ⟨_, hm, rfl, rfl⟩ (by simp only [encInterpAt, hl, hT]), ?_, ?_⟩
+          (interpCtx (tyAtElems C xs T is) ps) b, ⟨_, _, hl⟩,
+        hP f is ps (encTys C.names (erase_all (paramTysOf (tyAtElems C xs T is))))
+          (encTy C.names (erase (resTyOf (tyAtElems C xs T is)))) _ ⟨_, hm, rfl, rfl⟩ (by simp only [encInterpAt, hl, hT]), ?_, ?_⟩
       · have hfl' : (sigOf C).flat f is = false := by
           simpa [sigOf, CSig.sig] using hfl
         rw [hfl']

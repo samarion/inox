@@ -13,7 +13,8 @@ coverage of the input without quantifiers over functions (`varsCover`), the inst
 and the encodings of its lambdas (`lamsCertOf`). Where it accepts the certificate, the input has no
 solution where the encoded input has none (`no_solution_of_varsOf`), whatever the interpretations of the
 input. What is left is about the oracle and evaluation: the oracle lists the lambdas of the input
-(`inputLams`), and evaluation keeps closures admissible in the encoded program (`VarKeeps`).
+(`inputLams`), and evaluation keeps closures admissible in the encoded program (`VarKeeps`,
+`KeepsAdmitted`).
 -/
 
 namespace Inox.BagInput
@@ -77,6 +78,13 @@ theorem relInstsOk_interps (U : InterpSigs) (G : List Inst) :
   cases h : G.all isInstance with
   | false => simp
   | true => simp only [Bool.true_and]; exact instances_ok_interps G h
+
+/-- `keepContract` doesn't read the interpretations of the encoded input. -/
+theorem keepContract_interps (C : Coverage) (R0 Re : InputRead) (js : List Interpretation)
+    (rb : Option (Ty → Ty → Kind → Bool)) (c : Contract) :
+    keepContract C R0 { Re with interps := js } rb c = keepContract C R0 Re rb c := by
+  simp only [keepContract, keepsCheck, InputRead.program, type_of_interps (is := js) (js := Re.interps)]
+  rfl
 
 end
 
@@ -350,10 +358,10 @@ theorem lamsIn_intended (P : Program) (Ls : List LambdaEntry) : Oracle.intended.
 
 /-- **The input of a certificate that `varsOf` accepts has no solution, whatever its interpretations are
 where they are typed, where the encoded input has none** under the oracles that admit every function, for
-all typed interpretations, given that these are of the types of its uninterpreted functions (`InterpsDeclared`), the bodies of
-lambdas with type parameters keep their types under substitutions (`LamsCert.Subst`), that the oracle lists
-for the input its lambdas and that evaluation keeps
-closures admissible in the encoded program. -/
+all typed interpretations, given that these are of the types of its uninterpreted functions
+(`InterpsDeclared`), that the bodies of lambdas with type parameters keep their types under substitutions
+(`LamsCert.Subst`), that the oracle lists for the input its lambdas and that evaluation keeps closures
+admissible in the encoded program. -/
 theorem no_solution_of_varsOf {O : Oracle} (hO : O.Sound) (hR : O.Respects) (hE : O.ExtCoherent)
     (hTW : ∀ Q, O.TypingWF Q) {certificate : Logos.Sexp} {R0 Re : InputRead} {L : BagLink} {C : Coverage}
     (h : varsOf certificate R0 Re = some (L, C)) (is : List Interpretation)
@@ -363,6 +371,8 @@ theorem no_solution_of_varsOf {O : Oracle} (hO : O.Sound) (hR : O.Respects) (hE 
     (hit : InputRead.InterpsTyped O { R0 with interps := is }) {plain : Ty → Prop}
     (hk : ∀ js, VarKeeps (varOracle O C { R0 with interps := is } { Re with interps := js }
       (lamsCertOf C R0 (withMerges C Re)).entries) C { R0 with interps := is } { Re with interps := js } plain)
+    (hKA : ∀ js, KeepsAdmitted (varOracle O C { R0 with interps := is } { Re with interps := js }
+      (lamsCertOf C R0 (withMerges C Re)).entries) ({ Re with interps := js } : InputRead).program)
     (hno : ∀ O1 : Oracle, O1.Sound → (∀ Q, O1.TypingWF Q) → O1.Respects → O1.ExtCoherent →
       ∀ js, InputRead.InterpsTyped O1 { Re with interps := js } →
         ∀ vs, ¬ InputSolution O1 { Re with interps := js } vs) :
@@ -370,6 +380,8 @@ theorem no_solution_of_varsOf {O : Oracle} (hO : O.Sound) (hR : O.Respects) (hE 
   obtain ⟨hok, h⟩ := varsOf_sound h
   rw [← checkVars_interps _ _ _ _ _ _ is, withMerges, checkVars_interps_enc,
     ← checkVars_interps_enc _ _ _ _ _ _ (allInterps C { R0 with interps := is } Re)] at h
+  have := hKA (allInterps C { R0 with interps := is } Re)
+  simp only [withMerges] at this
   refine no_solution_of_checkVars hO hR hE hTW hok rfl h hid ?_ (hLS _) hit (hk _)
     fun O1 h1 h2 h3 h4 => hno O1 h1 h2 h3 h4 _
   exact fun ps b ctx hm => lamsCertOf_lams C R0 (withMerges C Re) (hL ps b ctx hm)

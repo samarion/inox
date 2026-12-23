@@ -1656,28 +1656,27 @@ theorem callFit_of (hf : R0.funs.all (funFits C) = true)
   obtain ⟨hm, us, ts', u', he, hus⟩ := find_instance_mem hfi
   cases he
   obtain ⟨name, tparams, ids, pts, r, body, hl, ht1, ht2⟩ := instDecl_of_all hgt _ hm
-  · dsimp only at hl ht1 ht2
-    obtain ⟨hmf, a0, b0, c0, d0, e0, hfd⟩ := lookup_fun_some hl
-    cases hfd
-    have hfi := hfun _ hmf
-    simp only [funFits, Bool.and_eq_true, List.isEmpty_iff] at hfi
-    obtain ⟨⟨htp, hta⟩, hfi⟩ := hfi
-    subst htp
-    split at hfi
-    · rename_i ks k ks' k' hfa hks hk
-      simp only [Bool.and_eq_true] at hfi
-      cases kindsEq_eq hfi.1
-      cases kindEq_eq hfi.2
-      refine .inr ⟨?_, ?_⟩
-      · have h1 : kindsOf (K_of C) ts = ks := by
-          rw [← kindsOf_erase, ht1, show zip_params [] itps = [] from rfl, subst_nils,
-            erase_all_erase_all, kindsOf_erase, pkinds_kind C _ _ hks]
-        have h2 : kindOf (K_of C) u = k := by
-          rw [← kindOf_erase, ht2, show zip_params [] itps = [] from rfl, subst_nil, erase_erase,
-            kindOf_erase, pkind_kind C _ _ hk]
-        simp only [sigOf, hfa, Option.some_or, h1, h2]
-      · simp only [sigOf, hta, Bool.true_or]
-    · cases hfi
+  obtain ⟨hmf, a0, b0, c0, d0, e0, hfd⟩ := lookup_fun_some hl
+  cases hfd
+  have hfi := hfun _ hmf
+  simp only [funFits, Bool.and_eq_true, List.isEmpty_iff] at hfi
+  obtain ⟨⟨htp, hta⟩, hfi⟩ := hfi
+  subst htp
+  split at hfi
+  · rename_i ks k ks' k' hfa hks hk
+    simp only [Bool.and_eq_true] at hfi
+    cases kindsEq_eq hfi.1
+    cases kindEq_eq hfi.2
+    refine .inr ⟨?_, ?_⟩
+    · have h1 : kindsOf (K_of C) ts = ks := by
+        rw [← kindsOf_erase, ht1, show zip_params [] itps = [] from rfl, subst_nils,
+          erase_all_erase_all, kindsOf_erase, pkinds_kind C _ _ hks]
+      have h2 : kindOf (K_of C) u = k := by
+        rw [← kindOf_erase, ht2, show zip_params [] itps = [] from rfl, subst_nil, erase_erase,
+          kindOf_erase, pkind_kind C _ _ hk]
+      simp only [sigOf, hfa, Option.some_or, h1, h2]
+    · simp only [sigOf, hta, Bool.true_or]
+  · cases hfi
 
 /-- `Fit` holds of `K_of C` and `sigOf C` for the closures without type bindings, where the
 checks hold. -/

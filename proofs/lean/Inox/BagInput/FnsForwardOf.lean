@@ -4,9 +4,9 @@ import Inox.BagInput.LamChecks
 /-!
 # The encodings of the functions that the input admits, from checks
 
-`fnsForward_of_checks` gives `FnsForward` from computed checks of the input, of the encoded input and
+`fnsForward_of_checksP` gives `FnsForward` from computed checks of the input, of the encoded input and
 of the coverage. It puts together `fnsForward_of`, the hooks of admissibility (`admHooks_of`) and the
-hook of closures of `Ann` (`closureHook_of`). What it takes that is not computed is that the closures
+hook of closures of `Ann` (`closureHook_of_fit`). What it takes that is not computed is that the closures
 of the lambdas of the program have encodings (`LamsEnc`), which `lamEncD_of` gives from a certificate.
 -/
 
@@ -65,25 +65,6 @@ theorem fnsForward_of_fit (hO : O.Sound) (hTW : O.TypingWF R0.program) (hok : C.
     | nil => rfl
     | cons _ _ => simp [no_type_bindings] at h
   · exact h.1.1.2
-
-
-/-- `fnsForward_of_fit` at the `Fit` of `fit_of`. -/
-theorem fnsForward_of_checks (hO : O.Sound) (hTW : O.TypingWF R0.program) (hok : C.Ok)
-    (h : coverCheck L C R0 Re = true) (hi : Interprets Re.interps (mergeInterps C.plain.sig Re))
-    (hc : sigOfCheck C = true) (hfc : fnsForwardCheck C = true)
-    (hfd : fnKindsDeclaredCheck C R0 = true) (hfit : fitCheck C R0 = true)
-    (hpl : plainCheck C.names R0 = true) (har : sortArityCheck C R0 = true) (hdc : declCheck R0 = true)
-    (hUD : UnintDecl C R0) (hIF : InstsFit C.names (K_of C) R0.program Re.program)
-    (hb : bagsCheck C.names L.inv L.bi L.eq L.b1 L.b2 Re.program = true)
-    (hpf : progFitCheck C.names L.inv L.bi R0.program Re.program = true)
-    (hef : eqFnsCheck C.names L.inv L.eq L.b1 L.b2 Re.funs = true)
-    {Ls : List LambdaEntry}
-    (hL : ∀ gt, instances_ok R0.program gt gt = true →
-      LamsEnc O C R0 gt (QLD O R0.program Re.program Ls R0.sorts C.names)) :
-    FnsForward O C R0 Re Ls :=
-  fnsForward_of_fit hO hTW hok h hi hc hfc hfd (fitAll_of (by
-    simp only [coverCheck, Bool.and_eq_true] at h
-    exact h.1.1.1.1.1.1.1.1.1.2) hfit hUD) (fitBase_of hfit) hpl har hdc hUD hIF hb hpf hef hL
 
 /-- **`FnsForward` with functions with type parameters**. -/
 theorem fnsForward_of_checksP (hO : O.Sound) (hTW : O.TypingWF R0.program) (hok : C.Ok)

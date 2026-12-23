@@ -17,7 +17,7 @@ open Inox.Semantics Inox.Bags Inox.Typing Inox.Encoded Inox.Input Inox.Joined
 
 /-- A closure of a pure body without an environment that type checks at `.FunctionType ts u` checks at
 this type. -/
-theorem value_checks_closed {O : Oracle} {P : Program} {gt : List Instance} {L : List LambdaEntry}
+theorem value_checks_closed {O : Oracle} {P : Program} {gt : List Inst} {L : List LambdaEntry}
     {ts : List Ty} {u : Ty} {qs : List Param} {b : Expr} (hts : erase_all ts = ts) (hu : erase u = u)
     (hq : erase_all (param_types qs) = ts) (hp : pure_expr (program_sorts P) b = true)
     (hT : type_of P gt [] (zip_params (param_ids qs) ts) b = some u) :

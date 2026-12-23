@@ -420,13 +420,16 @@ theorem mergeIn_of {S : CSig} {R : InputRead} (h : mergeCheck S R = true)
   rw [hS] at h
   simp only at h
   split at h
-  · next A B x y z _ _ _ hl =>
+  · next A B x y z pts r _ hl =>
     simp only [Bool.and_eq_true, decide_eq_true_eq] at h
     obtain ⟨⟨⟨⟨hAB, hxy⟩, hxz⟩, hyz⟩, hf⟩ := h
     refine ⟨A, B, x, y, z, x, y, z, hAB, hxy, hxz, hyz, hxy, hxz, hyz,
-      funIn_sound hf, fun tps htps => ⟨_, _, hi _ _ _ ?_⟩⟩
+      funIn_sound hf, fun tps htps => ⟨pts.map (Inox.Local.tsubst fun a => ([A, B].zip tps).lookup a),
+        Inox.Local.tsubst (fun a => ([A, B].zip tps).lookup a) r, hi _ _ _ ?_⟩⟩
     simp only [mergeInterps, hS, hl]
-    exact lookup_mergeInterps g _ _ _ _ htps
+    exact lookup_mergeInterps g [x, y, z]
+      (fun tps => pts.map (Inox.Local.tsubst fun a => ([A, B].zip tps).lookup a))
+      (fun tps => Inox.Local.tsubst (fun a => ([A, B].zip tps).lookup a) r) _ htps
   · cases h
 
 /-- Both programs define the signature of the coverage `C` as the encoding theorem assumes: the

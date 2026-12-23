@@ -10,7 +10,7 @@ import Inox.TypedEncodes
 
 An uninterpreted function of the input has an interpretation, a body of its parameters. The
 encoded input interprets the function as what the encoder makes of that body (`encInterps`), and
-`unints_sigOf` gives what `Funs` assumes of the uninterpreted functions at `sigOf C`: both programs
+`unints_sigOf_fit` gives what `Funs` assumes of the uninterpreted functions at `sigOf C`: both programs
 interpret them, and the encoded body encodes the body (`enc_encodes`, at `cl = true`, which gives the
 encoding at the totality of the signature, `Encodes.mono_cl`; the functions aren't flat).
 
@@ -146,8 +146,8 @@ theorem unints_sigOf_fit (hFA : FitAll C R0)
         rw [interpCtx, ctxKinds_zip, pkinds_kind C _ _ hks]
       rw [hΓ] at he
       refine ⟨teOf C, ps, b,
-        enc C.names (K_of C) R0.program (interpInsts C R0 T ps b) [] (interpCtx T ps) b, hl,
-        hP f ps _ _ _ ⟨_, hm, rfl⟩ (by simp only [encInterp, hl, hT]), ?_, ?_⟩
+        enc C.names (K_of C) R0.program (interpInsts C R0 T ps b) [] (interpCtx T ps) b, ⟨_, _, hl⟩,
+        hP f ps (encTys C.names (erase_all (paramTysOf T))) (encTy C.names (erase (resTyOf T))) _ ⟨_, hm, rfl⟩ (by simp only [encInterp, hl, hT]), ?_, ?_⟩
       · have hfl' : (sigOf C).flat f [] = false := by
           simpa [sigOf, CSig.sig] using hfl
         rw [hfl']
@@ -159,15 +159,6 @@ theorem unints_sigOf_fit (hFA : FitAll C R0)
     · cases hck
   · cases hck
 
-
-/-- `unints_sigOf_fit` at the `Fit` of `fit_of`. -/
-theorem unints_sigOf (hel : elemsOk C.plain = true) (hfit : fitCheck C R0 = true) (hUD : UnintDecl C R0)
-    (hc : unintsAtCheck C R0 = true)
-    (hE : InterpsEncodable C R0) {P : Program}
-    (hP : ∀ f ps pts r b', (∃ u ∈ C.sig.unint, u.1 = f) →
-      encInterp C R0 f = some (.Interpretation f [] ps pts r b') → InterpIn f [] ps b' P) :
-    UnintsAt C R0.program P (elemsAt C) :=
-  unints_sigOf_fit (fitAll_of hel hfit hUD) hc hE hP
 end
 
 end Inox.BagInput

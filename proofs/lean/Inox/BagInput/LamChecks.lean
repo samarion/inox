@@ -227,13 +227,13 @@ theorem qLt_qLD (hO : O.Sound)
     obtain ⟨v', hv', -⟩ := hQv x v t1 hv ht1
     exact ⟨v', hv'⟩
   · -- the variables that the encoded lambda reads have types
-    refine ctx_covers_of fun x v' _ hf => ?_
+    refine Encoded.ctx_covers_of fun x v' _ hf => ?_
     exact ctx_type_zip_some (tys := subst_params (env_subst O (encTBs N tys)) (encParams N ctx))
       (entryTys_length _ _) (by rw [param_ids_encParams]; exact hfv x hf)
   · -- the captured values check
     show captured_typed O _ _ Le (entryCtxS (env_subst O (encTBs N tys)) (encParams N ctx)) [] vars' = true
     rw [hctx]
-    refine captured_typed_of fun x v' t' _ hl' ht' => ?_
+    refine Encoded.captured_typed_of fun x v' t' _ hl' ht' => ?_
     rw [ctx_type_encParams] at ht'
     obtain ⟨t, ht, rfl⟩ := Option.map_eq_some_iff.1 ht'
     obtain ⟨v, hv⟩ := lookup_of_ctx_bound hcb ht

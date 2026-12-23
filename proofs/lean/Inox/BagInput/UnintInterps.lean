@@ -33,8 +33,8 @@ theorem encParams_interpParams (N : Names) : ∀ (ps : List Id) (ts : List Ty),
 theorem ids_fit_interpParams : ∀ {ps : List Id} {ts : List Ty},
     erase_all (param_types (interpParams ps ts)) = ts → ids_fit_exactly ps ts = true
   | [], [], _ => rfl
-  | [], _ :: _, h => by simp [interpParams, param_types, erase_all] at h
-  | _ :: _, [], h => by simp [interpParams, param_types, erase_all] at h
+  | [], _ :: _, h => by simp [interpParams, param_types] at h
+  | _ :: _, [], h => by simp [interpParams, param_types] at h
   | _ :: ps, _ :: ts, h => by
     simp only [interpParams, param_types, erase_all, List.cons.injEq] at h
     simp only [ids_fit_exactly]
@@ -229,8 +229,7 @@ variable {O : Oracle} {L : BagLink} {C : Coverage} {R0 Re : InputRead} {F : List
 
 /-- An uninterpreted function of the coverage has an interpretation in the input, whose closure has
 parameters of the types of the function, and whose body the encoder covers. -/
-theorem interp_of (hO : O.Sound) (hTW : O.Answered) (hok : C.Ok) (h : coverCheck L C R0 Re = true)
-    (hi : Interprets Re.interps (mergeInterps C.plain.sig Re)) (hc : sigOfCheck C = true)
+theorem interp_of (hO : O.Sound) (h : coverCheck L C R0 Re = true)
     (hfit : FitAll C R0 ∧ fitBase C R0 = true) (hpl : plainCheck C.names R0 = true) (har : sortArityCheck C R0 = true)
     (hdc : declCheck R0 = true) (hUD : UnintDecl C R0)
     (hb : bagsCheck C.names L.inv L.bi L.eq L.b1 L.b2 Re.program = true)
@@ -275,8 +274,7 @@ theorem unintInterpsCheck_unint (hck : unintInterpsCheck C F R0 Re = true) {f : 
   · exact h2.2
 
 /-- The interpretations of the input that are typed are those that the encoder covers. -/
-theorem interpsEncodable_of (hO : O.Sound) (hTW : O.Answered) (hok : C.Ok) (h : coverCheck L C R0 Re = true)
-    (hi : Interprets Re.interps (mergeInterps C.plain.sig Re)) (hc : sigOfCheck C = true)
+theorem interpsEncodable_of (hO : O.Sound) (h : coverCheck L C R0 Re = true)
     (hfit : FitAll C R0 ∧ fitBase C R0 = true) (hpl : plainCheck C.names R0 = true) (har : sortArityCheck C R0 = true)
     (hdc : declCheck R0 = true) (hUD : UnintDecl C R0)
     (hb : bagsCheck C.names L.inv L.bi L.eq L.b1 L.b2 Re.program = true)
@@ -289,7 +287,7 @@ theorem interpsEncodable_of (hO : O.Sound) (hTW : O.Answered) (hok : C.Ok) (h : 
   obtain ⟨ts, u, hT1, -, hts, hu, hd, -⟩ := unintCallOk_spec hT'
   rw [hT] at hT1
   cases hT1
-  obtain ⟨ps, pts, r, b, hl, hq, he, -⟩ := interp_of hO hTW hok h hi hc hfit hpl har hdc hUD hb hpf hef hit (hL (List.ne_nil_of_mem hm)) hT hts hu hd
+  obtain ⟨ps, pts, r, b, hl, hq, he, -⟩ := interp_of hO h hfit hpl har hdc hUD hb hpf hef hit (hL (List.ne_nil_of_mem hm)) hT hts hu hd
   exact ⟨ps, pts, r, b, _, hl, ids_fit_interpParams hq, he⟩
 
 /-- What `Funs` assumes of the uninterpreted functions of the coverage, with the encoded
@@ -306,11 +304,12 @@ theorem unintsAt_of (hO : O.Sound) (hTW : O.Answered) (hok : C.Ok) (h : coverChe
   have hel : elemsOk C.plain = true := by
     simp only [coverCheck, Bool.and_eq_true] at h
     exact h.1.1.1.1.1.1.1.1.1.2
-  have hE := interpsEncodable_of hO hTW hok h (allInterps_merges hi) hc hfit hpl har hdc hUD hb hpf hef hck hit hL
+  have hE := interpsEncodable_of hO h hfit hpl har hdc hUD hb hpf hef hck hit hL
   have hck' := hck
   simp only [unintInterpsCheck, Bool.and_eq_true, List.all_eq_true (l := mergeInterps _ _)] at hck
   refine fun f is ks k hu => unints_sigOf_fit hfit.1 hck.1.1.1.1.2 hE (fun g ps pts r b' hm hg => ?_) f is ks k hu
   obtain ⟨-, -, T, k', us, _, _, b, hT, hl, rfl, rfl, rfl⟩ := encInterp_spec hg
+  refine ⟨encTys C.names (erase_all (paramTysOf T)), encTy C.names (erase (resTyOf T)), ?_⟩
   show lookup_interpretation Re.interps g [] = _
   rw [hi, allInterps, lookup_interpretation_append]
   · exact lookup_encInterps hg hm
@@ -330,7 +329,8 @@ theorem resultsRefined_of (hO : O.Sound) (hTW : O.Answered) {R : InputRead} {ts 
   · exact h2 (have_types_arg hO hTW (args_ofTy hxs) h)
 
 /-- **The interpretations of the encoded input are of the types of its uninterpreted functions**, under
-the oracle `varOracle`, where those of the input are. -/
+the oracle `varOracle`, where those of the input are and evaluation of the encoded program keeps the values
+that the semantics admits (`KeepsAdmitted`). -/
 theorem allInterps_typed (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
     (hTWF : ∀ Q, O.TypingWF Q) (hok : C.Ok) (h : coverCheck L C R0 Re = true)
     (hi : Re.interps = allInterps C R0 Re) (hc : sigOfCheck C = true)
@@ -345,6 +345,7 @@ theorem allInterps_typed (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
     {Ls : List LambdaEntry} (hf : FnsForward O C R0 Re Ls) {plain : Ty → Prop}
     (hk : VarKeeps (varOracle O C R0 Re Ls) C R0 Re plain)
     (hD : SortsPos (varOracle O C R0 Re Ls) C R0 Re F)
+    [KeepsAdmitted (varOracle O C R0 Re Ls) Re.program]
     (hck : unintInterpsCheck C F R0 Re = true) (hit : InputRead.InterpsTyped O R0) (hL : C.sig.unint ≠ [] → O.LamsPure R0) :
     InputRead.InterpsTyped (varOracle O C R0 Re Ls) Re := by
   have hO1 : (varOracle O C R0 Re Ls).Sound := encOracle_sound hO hTW hR hne
@@ -383,7 +384,7 @@ theorem allInterps_typed (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
       beq_iff_eq] at h1
     obtain ⟨⟨u, hu, rfl⟩, h1⟩ := h1
     obtain ⟨ts, w, hT, -, hts, hw, hd, -⟩ := unintCallOk_spec h1
-    obtain ⟨ps, _, _, b, hl, -⟩ := interp_of hO hTW hok h hi' hc hfit hpl har hdc hUD hb hpf hef hit (hL (List.ne_nil_of_mem hu)) hT hts hw hd
+    obtain ⟨ps, _, _, b, hl, -⟩ := interp_of hO h hfit hpl har hdc hUD hb hpf hef hit (hL (List.ne_nil_of_mem hu)) hT hts hw hd
     obtain ⟨pts, r, b', he⟩ : ∃ pts r b', encInterp C R0 u.1 = some (.Interpretation u.1 [] ps pts r b') :=
       ⟨_, _, _, by simp only [encInterp, hl, hT]; rfl⟩
     exact ⟨ps, _, _, b', by
@@ -400,7 +401,7 @@ theorem allInterps_typed (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
       simp only [List.isEmpty_nil, Bool.not_true, Bool.false_or, Bool.and_eq_true] at h1
       obtain ⟨ts, w, hT, rfl, hts, hw, hd, hfo, har'⟩ := unintCallOk_spec h1.2
       obtain ⟨qs, _, _, c, hl0, hq, ⟨hgt, hp, hty, -, -⟩, hht⟩ :=
-        interp_of hO hTW hok h hi' hc hfit hpl har hdc hUD hb hpf hef hit (hL (List.ne_nil_of_mem hu)) hT hts hw hd
+        interp_of hO h hfit hpl har hdc hUD hb hpf hef hit (hL (List.ne_nil_of_mem hu)) hT hts hw hd
       simp only [encInterp, hl0, hT, Option.some.injEq, Interpretation.Interpretation.injEq, true_and] at he
       obtain ⟨rfl, -, -, rfl⟩ := he
       simp only [interpCtx, paramTysOf, resTyOf, hts, hw] at hty ⊢

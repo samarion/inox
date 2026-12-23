@@ -68,15 +68,17 @@ def checkVars (L : BagLink) (C : Coverage) (G0 : List Inst) (LC : LamsCert) (R0 
 /-- **`checkVars` decides that the input, whose variables may be functions, has no solution where the
 encoded input has none** under the oracles that admit every function. What is left is about evaluation and
 the oracle, not about the certificate: the lambdas that the oracle lists for the input are those of
-the certificate (`O.LamsIn`), the interpretations of the input are of the types of its uninterpreted functions (`InterpsDeclared`), the
-bodies of lambdas with type parameters keep their types under substitutions (`LamsCert.Subst`), the interpretations of the input are typed (`InterpsTyped`), and evaluation keeps closures admissible in the encoded program
-(`VarKeeps`). -/
+the certificate (`O.LamsIn`), the interpretations of the input are typed (`InterpsTyped`), of the types of its
+uninterpreted functions (`InterpsDeclared`), the bodies of lambdas with type parameters keep their
+types under substitutions (`LamsCert.Subst`), and evaluation keeps closures admissible in the encoded
+program (`VarKeeps`, `KeepsAdmitted`). -/
 theorem no_solution_of_checkVars (hO : O.Sound) (hR : O.Respects) (hE : O.ExtCoherent)
     (hTW : ∀ Q, O.TypingWF Q) (hok : C.Ok) (hi : Re.interps = allInterps C R0 Re)
     {G0 : List Inst} {LC : LamsCert} (h : checkVars L C G0 LC R0 Re = true)
     (hid : InterpsDeclared R0)
     (hL : O.LamsIn R0.program LC.lams) (hLS : LC.Subst C R0 Re) (hit : InputRead.InterpsTyped O R0) {plain : Ty → Prop}
     (hk : VarKeeps (varOracle O C R0 Re LC.entries) C R0 Re plain)
+    [KeepsAdmitted (varOracle O C R0 Re LC.entries) Re.program]
     (hno : ∀ O1 : Oracle, O1.Sound → (∀ Q, O1.TypingWF Q) → O1.Respects → O1.ExtCoherent →
       InputRead.InterpsTyped O1 Re → ∀ vs, ¬ InputSolution O1 Re vs) :
     ∀ vs, ¬ InputSolution O R0 vs := by
@@ -100,7 +102,7 @@ theorem no_solution_of_checkVars (hO : O.Sound) (hR : O.Respects) (hE : O.ExtCoh
   have hfa : FitAll C R0 ∧ fitBase C R0 = true := ⟨fitAll_poly (by
     simp only [coverCheck, Bool.and_eq_true] at h
     exact h.1.1.1.1.1.1.1.1.1.2) hfit hUD, fitBase_of_P hfit⟩
-  have hEn := interpsEncodable_of hO hTA hok h hi' hc hfa hpl har hdc hUD hb hpf hef hm hit hP
+  have hEn := interpsEncodable_of hO h hfa hpl har hdc hUD hb hpf hef hm hit hP
   have hIF := instsFit_of hi hb hpf hef hdc hUD hEn hud hif
   have hmc : mergeSigsCheck C Re = true := by
     have h := hif

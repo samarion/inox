@@ -81,81 +81,80 @@ theorem callFit_poly (hf : R0.funs.all (funFitsP C) = true)
   rw [subst_nils, erase_all_erase_all] at hkey
   obtain ⟨name, tparams, ids, pts, r, body, hl, ht1, ht2⟩ := instDecl_of_all hgt _ hm
   obtain ⟨_, _, _, _, _, _, hl2, hlen⟩ := instances_ok_arity (instances_ok_mem hgt _ hm)
-  · dsimp only at hl ht1 ht2
-    cases hl.symm.trans hl2
-    replace hlen := (ids_fit_exactly_length hlen).symm
-    obtain ⟨hmf, a0, b0, c0, d0, e0, hfd⟩ := lookup_fun_some hl
-    cases hfd
-    have hfi' := hfun _ hmf
-    simp only [funFitsP, Bool.or_eq_true] at hfi'
-    rcases hfi' with hfi' | hfi'
-    · simp only [funFits, Bool.and_eq_true, List.isEmpty_iff] at hfi'
-      obtain ⟨⟨htp, hta⟩, hfi'⟩ := hfi'
-      subst htp
-      split at hfi'
-      · rename_i ks k ks' k' hfa hks hk
-        simp only [Bool.and_eq_true] at hfi'
-        cases kindsEq_eq hfi'.1
-        cases kindEq_eq hfi'.2
-        refine .inr ⟨?_, ?_⟩
-        · have h1 : kindsOf (K_of C) ts = ks := by
-            rw [← kindsOf_erase, ht1, show zip_params [] itps = [] from rfl, subst_nils,
-              erase_all_erase_all, kindsOf_erase, pkinds_kind C _ _ hks]
-          have h2 : kindOf (K_of C) u = k := by
-            rw [← kindOf_erase, ht2, show zip_params [] itps = [] from rfl, subst_nil, erase_erase,
-              kindOf_erase, pkind_kind C _ _ hk]
-          simp only [sigOf, hfa, Option.some_or, h1, h2]
-        · simp only [sigOf, hta, Bool.true_or]
-      · cases hfi'
-    · simp only [Bool.and_eq_true, beq_iff_eq] at hfi'
-      obtain ⟨⟨⟨⟨⟨⟨⟨hpo, hpf⟩, hpl⟩, hpt⟩, hfa⟩, hbp⟩, hbr⟩, hfi'⟩ := hfi'
-      have hel := polyOk_elems hpo
-      rcases polyOk_gen hel hpo hpf with hn | ⟨js, ks, k, c, ps, b, b', hP⟩
-      · split at hfi'
-        · rename_i js' _
-          split at hfi'
-          · rename_i ks k ks' k' hfs _ _
-            rw [hn] at hfs; cases hfs
-          · cases hfi'
-        · cases hfi'
-      · simp only [hP.elems, hP.funs] at hfi'
+  cases hl.symm.trans hl2
+  replace hlen := (ids_fit_exactly_length hlen).symm
+  obtain ⟨hmf, a0, b0, c0, d0, e0, hfd⟩ := lookup_fun_some hl
+  cases hfd
+  have hfi' := hfun _ hmf
+  simp only [funFitsP, Bool.or_eq_true] at hfi'
+  rcases hfi' with hfi' | hfi'
+  · simp only [funFits, Bool.and_eq_true, List.isEmpty_iff] at hfi'
+    obtain ⟨⟨htp, hta⟩, hfi'⟩ := hfi'
+    subst htp
+    split at hfi'
+    · rename_i ks k ks' k' hfa hks hk
+      simp only [Bool.and_eq_true] at hfi'
+      cases kindsEq_eq hfi'.1
+      cases kindEq_eq hfi'.2
+      refine .inr ⟨?_, ?_⟩
+      · have h1 : kindsOf (K_of C) ts = ks := by
+          rw [← kindsOf_erase, ht1, show zip_params [] itps = [] from rfl, subst_nils,
+            erase_all_erase_all, kindsOf_erase, pkinds_kind C _ _ hks]
+        have h2 : kindOf (K_of C) u = k := by
+          rw [← kindOf_erase, ht2, show zip_params [] itps = [] from rfl, subst_nil, erase_erase,
+            kindOf_erase, pkind_kind C _ _ hk]
+        simp only [sigOf, hfa, Option.some_or, h1, h2]
+      · simp only [sigOf, hta, Bool.true_or]
+    · cases hfi'
+  · simp only [Bool.and_eq_true, beq_iff_eq] at hfi'
+    obtain ⟨⟨⟨⟨⟨⟨⟨hpo, hpf⟩, hpl⟩, hpt⟩, hfa⟩, hbp⟩, hbr⟩, hfi'⟩ := hfi'
+    have hel := polyOk_elems hpo
+    rcases polyOk_gen hel hpo hpf with hn | ⟨js, ks, k, c, ps, b, b', hP⟩
+    · split at hfi'
+      · rename_i js' _
         split at hfi'
-        · rename_i ks' k' hks hk
-          simp only [Bool.and_eq_true] at hfi'
-          simp only [Option.some.injEq, Prod.mk.injEq] at k'
-          obtain ⟨rfl, rfl⟩ := k'
-          have e1 := kindsEq_eq hfi'.1
-          have e2 := kindEq_eq hfi'.2
-          have hE : erase_all tps = erase_all itps := hkey.symm
-          have hl' : (erase_all tps).length = tparams.length := by rw [hE, length_erase_all]; exact hlen
-          have hpa : polyAt C g tps = some (ks.map (instSub C tparams itps).kind, (instSub C tparams itps).kind k) := by
-            simp only [polyAt, hpo, hpl, Bool.true_or, Bool.and_self, ↓reduceIte, hE,
-              polyEntry_eq hP hpf, length_erase_all, hlen, instSub_erase]
-          have h0 : C.sig.sig.funs g [] = none := by
-            cases h0 : C.sig.sig.funs g [] with
-            | none => rfl
-            | some x =>
-              obtain ⟨hl0, -⟩ := hP.others [] x.1 x.2 h0
-              exact absurd (List.length_eq_zero_iff.1 hl0.symm) (polyOf_some hpf).1
-          have hna : C.sig.sig.funsAt g tps = none := by
-            simp only [CSig.sig, entryOf, Option.map_eq_none_iff, List.find?_eq_none, Bool.and_eq_true,
-              beq_iff_eq, not_and]
-            intro e he hef
-            have := List.all_eq_true.1 hfa e he
-            simp [hef] at this
-          refine .inr ⟨?_, ?_⟩
-          · have h1 : kindsOf (K_of C) ts = ks.map (instSub C tparams itps).kind := by
-              rw [← kindsOf_erase, ht1, kindsOf_erase, kindsOf_subst hel _ _ _ (bagsInL_sound hel _ _ hbp),
-                pkinds_kind C _ _ hks, ← e1]
-            have h2 : kindOf (K_of C) u = (instSub C tparams itps).kind k := by
-              rw [← kindOf_erase, ht2, kindOf_erase, kindOf_subst hel _ _ _ (bagsIn_sound hel _ _ hbr),
-                pkind_kind C _ _ hk, ← e2]
-            show ((C.sig.sig.funs g []).or (C.sig.sig.funsAt g tps)).or (polyAt C g tps) = _
-            rw [h0, hna, hpa, h1, h2]; rfl
-          · show (C.sig.sig.total g [] || C.sig.sig.totalAt g tps ||
-              ((polyAt C g tps).isSome && polyTotal C g)) = true
-            rw [hpa, hpt]; simp
+        · rename_i ks k ks' k' hfs _ _
+          rw [hn] at hfs; cases hfs
         · cases hfi'
+      · cases hfi'
+    · simp only [hP.elems, hP.funs] at hfi'
+      split at hfi'
+      · rename_i ks' k' hks hk
+        simp only [Bool.and_eq_true] at hfi'
+        simp only [Option.some.injEq, Prod.mk.injEq] at k'
+        obtain ⟨rfl, rfl⟩ := k'
+        have e1 := kindsEq_eq hfi'.1
+        have e2 := kindEq_eq hfi'.2
+        have hE : erase_all tps = erase_all itps := hkey.symm
+        have hl' : (erase_all tps).length = tparams.length := by rw [hE, length_erase_all]; exact hlen
+        have hpa : polyAt C g tps = some (ks.map (instSub C tparams itps).kind, (instSub C tparams itps).kind k) := by
+          simp only [polyAt, hpo, hpl, Bool.true_or, Bool.and_self, ↓reduceIte, hE,
+            polyEntry_eq hP hpf, length_erase_all, hlen, instSub_erase]
+        have h0 : C.sig.sig.funs g [] = none := by
+          cases h0 : C.sig.sig.funs g [] with
+          | none => rfl
+          | some x =>
+            obtain ⟨hl0, -⟩ := hP.others [] x.1 x.2 h0
+            exact absurd (List.length_eq_zero_iff.1 hl0.symm) (polyOf_some hpf).1
+        have hna : C.sig.sig.funsAt g tps = none := by
+          simp only [CSig.sig, entryOf, Option.map_eq_none_iff, List.find?_eq_none, Bool.and_eq_true,
+            beq_iff_eq, not_and]
+          intro e he hef
+          have := List.all_eq_true.1 hfa e he
+          simp [hef] at this
+        refine .inr ⟨?_, ?_⟩
+        · have h1 : kindsOf (K_of C) ts = ks.map (instSub C tparams itps).kind := by
+            rw [← kindsOf_erase, ht1, kindsOf_erase, kindsOf_subst hel _ _ _ (bagsInL_sound hel _ _ hbp),
+              pkinds_kind C _ _ hks, ← e1]
+          have h2 : kindOf (K_of C) u = (instSub C tparams itps).kind k := by
+            rw [← kindOf_erase, ht2, kindOf_erase, kindOf_subst hel _ _ _ (bagsIn_sound hel _ _ hbr),
+              pkind_kind C _ _ hk, ← e2]
+          show ((C.sig.sig.funs g []).or (C.sig.sig.funsAt g tps)).or (polyAt C g tps) = _
+          rw [h0, hna, hpa, h1, h2]; rfl
+        · show (C.sig.sig.total g [] || C.sig.sig.totalAt g tps ||
+            ((polyAt C g tps).isSome && polyTotal C g)) = true
+          rw [hpa, hpt]; simp
+      · cases hfi'
 
 /-- **`Fit` with functions with type parameters.** -/
 theorem fit_of_poly (hel : elemsOk C.plain = true) (hf : fitCheckP C R0 = true)
