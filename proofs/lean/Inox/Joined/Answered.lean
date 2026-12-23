@@ -116,7 +116,7 @@ theorem feval_vars {X : Asm} {n : Int} {Q : Program} {tys : List TypeBinding} : 
       exact h
 
 /-- The calls of the functions that a link without lambdas lowers are lowered on its graph. -/
-theorem LinkLowers.calls [Gs.Reads] [G.Reads] (H : LinkLowers Gs G O Ps P S C Cd CT) (hO : O.Sound) (hTW : O.TypingWF Ps)
+theorem LinkLowers.calls [S.Selects Gs] [G.Reads] (H : LinkLowers Gs G O Ps P S C Cd CT) (hO : O.Sound) (hTW : O.TypingWF Ps)
     (hsrc : Source Gs G O Ps P S C Cd CT) (hAp : AppsOk Gs G O Ps S C Cd CT) :
     CallsLowered Gs G O Ps P S C Cd CT A := by
   intro f o g ks k hf _ Θ tps tenv vs vs' hT hθ hv hvs n
@@ -163,7 +163,7 @@ theorem LinkLowers.calls [Gs.Reads] [G.Reads] (H : LinkLowers Gs G O Ps P S C Cd
 /-- **What a call of a function of the input is lowered to satisfies the equation of the function of the
 query**: the body of this has a value on what the arguments are lowered to, which that of the call is
 lowered to, whether the graph answers the calls of the function or not. -/
-theorem LinkLowers.body [Gs.Reads] [G.Reads] (H : LinkLowers Gs G O Ps P S C Cd CT) (hO : O.Sound) (hTW : O.TypingWF Ps)
+theorem LinkLowers.body [S.Selects Gs] [G.Reads] (H : LinkLowers Gs G O Ps P S C Cd CT) (hO : O.Sound) (hTW : O.TypingWF Ps)
     (hsrc : Source Gs G O Ps P S C Cd CT) (hAp : AppsOk Gs G O Ps S C Cd CT) {f g : Id}
     {o : Option (List Ty)} {ks : List LK} {k : LK} (hf : S.funs f o = some (g, ks, k))
     (hn : Gs f = Option.none) {Θ : List (Id × Ty)} {tps : List Ty} {tenv : List TypeBinding}
@@ -186,7 +186,7 @@ theorem LinkLowers.body [Gs.Reads] [G.Reads] (H : LinkLowers Gs G O Ps P S C Cd 
 
 /-- A link that lowers the input on a graph that answers none of the functions `A` lowers it on the graph
 that answers these by their results in the input. -/
-theorem LinkLowers.answered [Gs.Reads] [G.Reads] (H : LinkLowers Gs G O Ps P S C Cd CT) (hO : O.Sound) (hTW : O.TypingWF Ps)
+theorem LinkLowers.answered [S.Selects Gs] [G.Reads] (H : LinkLowers Gs G O Ps P S C Cd CT) (hO : O.Sound) (hTW : O.TypingWF Ps)
     (hsrc : Source Gs G O Ps P S C Cd CT) (hAp : AppsOk Gs G O Ps S C Cd CT)
     (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = Option.none → G g = Option.none) :
     LinkLowers Gs (ansGraph Gs G O Ps P S C Cd CT A) O Ps P S C Cd CT :=

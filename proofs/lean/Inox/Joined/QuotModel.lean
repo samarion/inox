@@ -204,6 +204,27 @@ noncomputable abbrev linkGraph (E : Bool → Id → Bool) (O : Oracle) (R : Inpu
     (linkCodes E O R.program (linkCd O R.program)) (linkVals E O R L es F)
     (linkCT O (linkCd O R.program) R L) Q.ans.contains
 
+omit [FunTyping] in
+/-- The graph of the chosen members answers the selections of the fields of quotients only. -/
+theorem selects_classGraph {O : Oracle} {Ps P : Program} {S : LSig} {ch : Value → Value}
+    {A : Id → Option (List Ty)} {F : Value → Prop} (hC : Ctors Ps P S)
+    (hq : ∀ c, S.quots c = (sort_equality Ps c).isSome) :
+    S.Selects (Inox.Quotient.classGraph O Ps ch A F) := by
+  refine ⟨fun f hf => ?_⟩
+  simp only [Inox.Quotient.classGraph, Inox.Quotient.readGraph]
+  split
+  · next hr =>
+    exfalso
+    cases Ps with
+    | Program fs cs ss is eqm ft =>
+    obtain ⟨c, k, s, T, hse, hl⟩ := hr
+    obtain ⟨-, s', fs', he⟩ := Inox.Simplified.lookup_ctor_mem hl
+    cases he
+    have := hC.quotF c [.Param f T] ⟨s, hl⟩ (by rw [hq]; exact hse) f (by simp [Inox.Lowered.fieldNames])
+    rw [hf] at this
+    cases this
+  · rfl
+
 /-- What the query of a link with the functions `Q` of the quotients of its input has of the quotients:
 the lowering of the quotients (`ClassHyps`) and of the functions of the input. -/
 structure QuotBase (E : Bool → Id → Bool) (O : Oracle) (R : InputRead) (r : TermSteps) (L : Link)
@@ -220,11 +241,12 @@ structure QuotBase (E : Bool → Id → Bool) (O : Oracle) (R : InputRead) (r : 
     (linkProgram R r L) (L.sig R) (linkCodes E O R.program (linkCd O R.program)) (linkVals E O R L es F)
     (linkCT O (linkCd O R.program) R L)
   applies : (L.sig R).Applies (linkSrc E O R F)
+  selects : (L.sig R).Selects (linkSrc E O R F)
   apps : AppsOk (linkSrc E O R F) (linkGraph E O R r L Q es F) O R.program (L.sig R)
     (linkCodes E O R.program (linkCd O R.program)) (linkVals E O R L es F)
     (linkCT O (linkCd O R.program) R L)
   plain : (plainDatas (dataOf r)).all (plainData (dataOf r) (plainDatas (dataOf r))) = true
-  held : HeldOn (linkSrc E O R F) R.funs R.sorts
+  held : HeldOn (linkSrc E O R F) R.funs R.ctors R.sorts
   base : ∀ g, Q.ans.contains g = true → baseGraph E O R r L Q es F g = none
   typing : ∀ g ∈ typingSyms r L, linkGraph E O R r L Q es F g = none
   srcs : ∀ f o g ks k, (L.sig R).funs f o = some (g, ks, k) → linkSrc E O R F f = none
@@ -258,6 +280,7 @@ theorem QuotBase.body {E : Bool → Id → Bool} {Q : Quots} {es : List Id} {F :
           (linkCT O (linkCd O R.program) R L) ∧
         ∀ m', m ≤ m' → feval (linkGraph E O R r L Q es F) O (linkProgram R r L) m' (.Env [] bs) body = .Ok v' := by
   have := H.applies
+  have := H.selects
   obtain ⟨gg, hgg, h⟩ := ansGraph_ok (Gs := linkSrc E O R F) (G := baseGraph E O R r L Q es F) (O := O)
     (Ps := R.program) (P := linkProgram R r L) (S := L.sig R)
     (C := linkCodes E O R.program (linkCd O R.program)) (Cd := linkVals E O R L es F)
@@ -457,7 +480,7 @@ theorem quot_model (hO : O.Sound) (hty : Inox.Extend.LogosTyping) (hTW : O.Typin
   have hLow : LowersTo (L.sig R).cmap Cd C CT B N0 (PartsOk (dataOf r) (quotData (dataOf r) L)) :=
     lowersTo_typed (kindData_of hTab q11) (dataOk_of_check hsrc.1.1.1.1) hsig.ctors
   have hIn : InputOn Gs G O R.program (linkProgram R r L) (L.sig R) C Cd CT cd (L.sig R).held :=
-    inputOn_quotients hO hTW hheld rfl hRQ.hasQuots (fun f hf => ⟨by
+    inputOn_quotients hO hTW hheld rfl rfl hRQ.hasQuots (fun f hf => ⟨by
         have := q5 f (List.contains_iff_mem.mp hf)
         rw [Inox.Quotient.readB_eq, Option.isNone_iff_eq_none] at this
         exact this, rfl⟩)
@@ -609,12 +632,14 @@ theorem quot_model (hO : O.Sound) (hty : Inox.Extend.LogosTyping) (hTW : O.Typin
     | some p =>
       obtain ⟨x, hx⟩ := Link.apps_firstOrder hFO ha
       exact absurd rfl (hs.1.2 _ hx)
+  have hSel : (L.sig R).Selects Gs := selects_classGraph hC hRQ.quots
   have hBase : QuotBase E O R r L Q es F := {
     hyps := hHyps
     tys := hK
     lowers := hL0.answered hO hTW hIn.src hAp hGn
     source := source_ansGraph hnone hIn.src
     applies := hAps
+    selects := hSel
     apps := hAp.answered hnone
     plain := q15
     held := heldOn_srcGraph fun f hf => ⟨by

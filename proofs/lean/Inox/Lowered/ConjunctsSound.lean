@@ -971,7 +971,7 @@ theorem lowerCEx_true (hO : O.Sound) {n : Nat} {Γ : Id → Option (Expr × LK)}
   (lowerCEx_eval hO hL hCS hDS hRS hRC hbl hFS hX h hc hcs).imp fun _ h f hf => Inox.FMono.ftruth_of_bool (h f hf)
 
 /-- `lowers_eval` gives `LowSound`: a Boolean is a primitive value, which the lowering keeps. -/
-theorem lowSound_of_eval [G.Reads] [Gs.Reads] [S.Applies Gs] [G.Unfolds] (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)
+theorem lowSound_of_eval [G.Reads] [S.Selects Gs] [S.Applies Gs] [G.Unfolds] (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)
     (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none →
       G g = none ∨ AnsCall Gs G O Ps S.kinds Cd S.cmap C DCodes.all f o g ks k)
     (hSrc : Source Gs G O Ps P S C Cd DCodes.all)
@@ -1018,7 +1018,7 @@ theorem lowSound_of_eval [G.Reads] [Gs.Reads] [S.Applies Gs] [G.Unfolds] (hO : O
 
 
 /-- `lowers_truth` and `inline_truth` give `TruthSound`. -/
-theorem truthSound_of_truth [G.Reads] [Gs.Reads] [S.Applies Gs] [G.Unfolds] {CT : DCodes} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)
+theorem truthSound_of_truth [G.Reads] [S.Selects Gs] [S.Applies Gs] [G.Unfolds] {CT : DCodes} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)
     (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none →
       G g = none ∨ AnsCall Gs G O Ps S.kinds Cd S.cmap C CT f o g ks k)
     (hSrc : Source Gs G O Ps P S C Cd CT)
@@ -1063,7 +1063,7 @@ theorem truthSound_of_truth [G.Reads] [Gs.Reads] [S.Applies Gs] [G.Unfolds] {CT 
     (by simpa [propK, hp] using h) hΓ hTy hr
 
 /-- `TruthSound` at the instance `Θ` of the type parameters, as in the body of a function at a call. -/
-theorem truthSound_at [G.Reads] [Gs.Reads] [S.Applies Gs] [G.Unfolds] {CT : DCodes} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)
+theorem truthSound_at [G.Reads] [S.Selects Gs] [S.Applies Gs] [G.Unfolds] {CT : DCodes} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)
     (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none →
       G g = none ∨ AnsCall Gs G O Ps S.kinds Cd S.cmap C CT f o g ks k)
     (hSrc : Source Gs G O Ps P S C Cd CT)

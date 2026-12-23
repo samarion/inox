@@ -1349,6 +1349,17 @@ def LSig.base (S : LSig) : LSig :=
 
 instance {S : LSig} {Gs : Graph} [h : S.Applies Gs] : S.base.Applies Gs := ⟨h.clo, h.beta⟩
 
+/-- The graph `Gs` of the input answers the selections of the fields of quotients only, which the
+lowering lowers as reads. -/
+class LSig.Selects (S : LSig) (Gs : Graph) : Prop where
+  none : ∀ f, S.quotf f = false → Gs.sel f = none
+
+instance {S : LSig} {Gs : Graph} [h : Gs.Reads] : S.Selects Gs := ⟨fun f _ => h.sel f⟩
+
+instance {S : LSig} {Gs : Graph} [h : S.Selects Gs] : S.base.Selects Gs := ⟨h.none⟩
+
+instance {S : LSig} {Θ : List (Id × Ty)} {Gs : Graph} [h : S.Selects Gs] : (S.at Θ).Selects Gs := ⟨h.none⟩
+
 /-- The calls of the typing symbols `ts` of the parameters at the lowered arguments `es`. -/
 def guardCalls (ts : List (Option Id)) (es : List Expr) : List Expr :=
   match ts, es with
@@ -2885,6 +2896,21 @@ are `fields`. -/
 def pick : List Param → List Expr → Id → Option Expr
   | .Param f _ :: fs, a :: as, sel => if f = sel then some a else pick fs as sel
   | _, _, _ => none
+
+/-- The fields `fields` select no field of a quotient, which the input's graph may answer. -/
+def LSig.plainFields (S : LSig) (fields : List Param) : Bool :=
+  fields.all fun | .Param f _ => !S.quotf f
+
+theorem LSig.plainFields_pick {S : LSig} : ∀ {fields : List Param} {args : List Expr} {f : Id}
+    {a : Expr}, S.plainFields fields = true → pick fields args f = some a → S.quotf f = false
+  | .Param g _ :: fs, b :: bs, f, a, h, hp => by
+    simp only [LSig.plainFields, List.all_cons, Bool.and_eq_true, Bool.not_eq_true'] at h
+    simp only [pick] at hp
+    split at hp
+    · next he => subst he; exact h.1
+    · exact LSig.plainFields_pick (fields := fs) (args := bs) (by simpa [LSig.plainFields] using h.2) hp
+  | [], _, _, _, _, hp => by simp [pick] at hp
+  | .Param _ _ :: _, [], _, _, _, hp => by simp [pick] at hp
 
 /-- A comparison, whose value is a Boolean wherever it has one. -/
 def cmpShaped : Expr → Bool

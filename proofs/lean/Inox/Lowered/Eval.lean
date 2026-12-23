@@ -240,17 +240,18 @@ theorem feval_or_false {Am : Asm} {G : Graph} {O : Oracle} {P : Program} {f : In
   | Stuck => rfl
   | OutOfFuel => rfl
 
-theorem instInv_eval [G.Reads] {Am : Asm} {p : Id} {fields : List Param} {args : List Expr} {f1 f2 : Int}
+theorem instInv_eval {Am : Asm} {p : Id} {fields : List Param} {args : List Expr} {f1 f2 : Int}
     {env1 env2 : Env} {c s : Id} {tps : List Ty} {vs : List Value}
     (hp : lookup_var (env_vars env1) p = .Ok (.ADTV c tps vs))
     (hc : ∃ fns cs ss is eqm ft c0, P = .Program fns cs ss is eqm ft ∧
       lookup_ctor cs c = .Ok (.Constructor c0 s fields))
-    (ha : feval_listA Am G O P f2 env2 args = .Ok vs) (hf : f1 = f2) :
+    (ha : feval_listA Am G O P f2 env2 args = .Ok vs) (hf : f1 = f2)
+    (hs : ∀ f a, pick fields args f = some a → G.sel f = none) :
     ∀ n e e', instInv c p fields args n e = some e' → fevalA Am G O P f1 env1 e = fevalA Am G O P f2 env2 e'
   | 0, _, _, h => by simp [instInv] at h
   | n + 1, e, e', h => by
     subst hf
-    have ih := instInv_eval (f1 := f1) hp hc ha rfl n
+    have ih := instInv_eval (f1 := f1) hp hc ha rfl hs n
     cases e
     case IsConstructor a d =>
       simp only [instInv] at h
@@ -317,7 +318,7 @@ theorem instInv_eval [G.Reads] {Am : Asm} {p : Id} {fields : List Param} {args :
       · subst hq
         simp only [ite_true] at h
         obtain ⟨fns, cs, ss, is, eqm, ft, c0, rfl, hcs⟩ := hc
-        simp only [fevalA, hp, hcs, Graph.Reads.sel]
+        simp only [fevalA, hp, hcs, hs _ _ h]
         exact (fpick_eq fields args vs _ ha h).symm
       · simp [hq] at h
     · obtain ⟨a', h1, rfl⟩ := Option.map_eq_some_iff.mp h

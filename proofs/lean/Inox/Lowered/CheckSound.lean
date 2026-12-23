@@ -473,13 +473,13 @@ theorem adtInvLetArm_sound {S : LSig} {Γ : Id → Option (Expr × LK)}
         simp only [Bool.and_eq_true, beq_iff_eq] at h
         obtain ⟨⟨⟨hs, ha⟩, hlk⟩, hJ⟩ := h
         obtain ⟨hcl, hk⟩ := kindsAt_spec hk
-        obtain ⟨p, fields, B, I, hiv, hI, hJ⟩ := invLetChk_spec hJ
-        exact .weaken (.adtInvLet hc hiv hn hlen hlk hf hI (hchk _ _ _ _ hJ) (hargs _ _ _ ha)
+        obtain ⟨p, fields, B, I, hiv, hq, hI, hJ⟩ := invLetChk_spec hJ
+        exact .weaken (.adtInvLet hc hiv hq hn hlen hlk hf hI (hchk _ _ _ _ hJ) (hargs _ _ _ ha)
           (.inr ⟨s0, rfl, hk, hcl⟩)) hs
       · cases h
     · obtain ⟨⟨⟨hs, ha⟩, hlk⟩, hJ⟩ := h
-      obtain ⟨p, fields, B, I, hiv, hI, hJ⟩ := invLetChk_spec hJ
-      exact .weaken (.adtInvLet hc hiv hn hlen (by simpa using hlk) hf hI (hchk _ _ _ _ hJ)
+      obtain ⟨p, fields, B, I, hiv, hq, hI, hJ⟩ := invLetChk_spec hJ
+      exact .weaken (.adtInvLet hc hiv hq hn hlen (by simpa using hlk) hf hI (hchk _ _ _ _ hJ)
         (hargs _ _ _ ha) (.inl ⟨rfl, subAny_map es⟩)) hs
   · cases h
 
@@ -1038,16 +1038,18 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
           obtain ⟨⟨⟨hc, hta⟩, hI⟩, h⟩ := h
           split at hI
           · next I hI0 =>
+            simp only [Bool.and_eq_true] at hI
+            obtain ⟨hq, hI⟩ := hI
             rcases h with h | ⟨hs, ha⟩
             · split at h
               · next s0 ks hk =>
                 simp only [Bool.and_eq_true] at h
                 obtain ⟨hs, ha⟩ := h
                 obtain ⟨hcl, hk⟩ := kindsAt_spec hk
-                exact .weaken (.adtInv (ctorAtB_spec hc) hv hI0 (ih _ _ _ _ hI) (ihs _ _ _ _ ha)
+                exact .weaken (.adtInv (ctorAtB_spec hc) hv hq hI0 (ih _ _ _ _ hI) (ihs _ _ _ _ ha)
                   (.inr ⟨s0, rfl, hk, hcl⟩) (chk_args (Bool.or_eq_true _ _ ▸ hta))) hs
               · cases h
-            · exact .weaken (.adtInv (ctorAtB_spec hc) hv hI0 (ih _ _ _ _ hI) (ihs _ _ _ _ ha)
+            · exact .weaken (.adtInv (ctorAtB_spec hc) hv hq hI0 (ih _ _ _ _ hI) (ihs _ _ _ _ ha)
                 (.inl ⟨rfl, subAny_map _⟩) (chk_args (Bool.or_eq_true _ _ ▸ hta))) hs
           · cases hI
         · cases h

@@ -1583,7 +1583,7 @@ theorem bool_of_eq {O : Oracle} (hO : O.Sound) {P : Program} {a b : Bool}
   simpa using h
 
 /-- Where `q` holds, what `letsCheck` lowers it to holds. -/
-theorem lets_sound [Gs.Reads] {G : Graph} [G.Reads] [G.Unfolds] {O : Oracle} {Ps P : Program} {S : LSig} [S.Applies Gs] (hO : O.Sound) (hTW : O.TypingWF Ps)
+theorem lets_sound {G : Graph} [G.Reads] [G.Unfolds] {O : Oracle} {Ps P : Program} {S : LSig} [S.Applies Gs] [S.Selects Gs] (hO : O.Sound) (hTW : O.TypingWF Ps)
     (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)
     (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none →
       G g = none ∨ AnsCall Gs G O Ps S.kinds Cd S.cmap C CT f o g ks k)
@@ -1722,7 +1722,7 @@ theorem lets_sound [Gs.Reads] {G : Graph} [G.Reads] [G.Unfolds] {O : Oracle} {Ps
       · cases h
 
 set_option maxHeartbeats 1600000 in
-theorem holds_sound [Gs.Reads] {G : Graph} [G.Reads] [G.Unfolds] {O : Oracle} {Ps P Pc : Program} {S : LSig} [S.Applies Gs] (hO : O.Sound) (hTW : O.TypingWF Ps)
+theorem holds_sound {G : Graph} [G.Reads] [G.Unfolds] {O : Oracle} {Ps P Pc : Program} {S : LSig} [S.Applies Gs] [S.Selects Gs] (hO : O.Sound) (hTW : O.TypingWF Ps)
     (hTP : O.TypingWF P)
     (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)
     (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none →
