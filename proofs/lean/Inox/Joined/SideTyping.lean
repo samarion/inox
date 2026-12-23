@@ -44,7 +44,7 @@ def hasVal : Expr → Bool
 of values of one class (`sameB`), as where the classes go by results. -/
 def sideSame (R : InputRead) (e : Expr) : Bool :=
   (fvE e).all (fun x => match (inTys R).lookup x with
-    | some T => foTy R.sorts (foSorts R.ctors R.sorts) (erase T) || toldTy true R.ctors R.sorts T
+    | some T => foTy R.sorts (foSorts R.ctors R.sorts) (erase T) || toldTy true true R.ctors R.sorts T
     | none => false) &&
   lamClosedIn (fvE (.Lambda [] e)) [] e && sameB (defsProg R.funs R.ctors R.sorts) (instL (lamGt R e)) (sideCtx R e) e
 
@@ -157,9 +157,7 @@ theorem sideCtx_same [ByResults] (hO : O.Sound) {R : InputRead} (hTW : O.TypingW
   · exact (val_fo (P := R.program) (T := erase T0) h1 hv1).selfT
   · obtain ⟨w, hw, ht⟩ := inTys_typed h hbs hT0
     rw [hl] at hw; cases hw
-    have he : erase T0 = T0 := by
-      simp only [toldTy, Bool.or_eq_true, Bool.and_eq_true] at h1
-      exact h1.elim sh_erase fun h => knTy_erase _ h.2
+    have he : erase T0 = T0 := toldTy_erase (P := R.program) h1
     rw [he]
     exact ((hR _ h1 _ _).1 ht).selfT
 
@@ -244,8 +242,7 @@ argument, where functions are total. -/
 theorem val_total [ByResults] (on : ByResults.on) {P : Program} (htot : TotalFns P) {Ts : List Ty}
     {U : Ty} {v : Value} (hv : CVal O P (.FunctionType Ts U) v) {ys : List Value} (hy : CVals O P Ts ys) :
     ∃ a, Has O P v ys a := by
-  have h := hv.2 on
-  simp only [PerT] at h
+  have h := perT_fn (hv.2 on)
   obtain ⟨n, r, hr⟩ := (h.2.2 ys ys (hy.2 on)).1 htot
   exact ⟨r, n, hr⟩
 

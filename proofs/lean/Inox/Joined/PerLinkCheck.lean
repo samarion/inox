@@ -1,12 +1,12 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Joined.Applications
-import Inox.Joined.PerType
+import Inox.Joined.PerKnown
 import Inox.Joined.AdmitsSameOf
 
 /-!
 # The checks of the classes by results
 
-Where the questions about the types of the admitted closures are determined (`TypesDet`), the
+Where the questions about the types of the admitted closures are determined (`TypesDetR`), the
 semantics gives the types of `toldTy` exactly to the values of the classes by results
 (`resultsOk_of_det`), and `perLinkCheck` checks that a link reads function values of such types only
 (`perLink_of_check`).
@@ -18,12 +18,13 @@ open Inox.Semantics Inox.Bridge
 
 /-- The semantics gives the types of `toldTy` exactly to the values of the classes by results. -/
 theorem resultsOk_of_det [ByResults] {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P)
-    (on : ByResults.on) (hD : TypesDet O P) : ResultsOk O P where
+    (on : ByResults.on) (hD : TypesDetR O P) : ResultsOk O P where
   told T hT E v := by
-    simp only [toldTy, Bool.true_and, Bool.or_eq_true] at hT
+    have hT : Sh P T ∨ KnR P T := (toldTy_cases hT).imp_right fun h =>
+      h.elim (fun h => knR_of_kn _ h.2) And.right
     rcases hT with hT | hT
     · refine (has_type_told (T := T) hO hTW (by simp only [Told, toldTy, hT, Bool.true_or]) E v).trans ⟨val_fo (sh_fo hT), And.left⟩
-    · exact (has_type_iff_per hO hTW hD (applyMono_withAnswers hO O.answer) hT E v).trans
+    · exact (has_type_iff_perR hO hTW hD (applyMono_withAnswers hO O.answer) hT E v).trans
         ⟨fun h => ⟨perT_tcv _ _ _ h, fun _ => h⟩, fun h => h.2 on⟩
   adm _ := admitsSame_of_typingWF hTW
 
@@ -34,10 +35,10 @@ no quantifier is over the type of an instance of an uninterpreted one, which may
 interpretation. -/
 def perLinkCheck (R : InputRead) (L : Link) : Bool :=
   R.total && L.qt && (L.θs.all fun p => !L.qfTy (erase (interpTy R (L.fn p.1) p.2))) &&
-  (R.vars.all fun p => (L.fk R p.2).isNone || toldTy true R.ctors R.sorts (erase p.2) &&
+  (R.vars.all fun p => (L.fk R p.2).isNone || toldTy true true R.ctors R.sorts (erase p.2) &&
     (Inox.Lowered.tyEq 100 (R.tyOf p.1 p.2) (erase p.2) || isFnTy (R.tyOf p.1 p.2) && totalFnTy (R.tyOf p.1 p.2))) &&
   (L.resGs.all fun g => (L.appTy R g).all fun T =>
-    toldTy true R.ctors R.sorts (erase T) && perTy (defsProg R.funs R.ctors R.sorts) (erase T) &&
+    toldTy true true R.ctors R.sorts (erase T) && perTy (defsProg R.funs R.ctors R.sorts) (erase T) &&
       !R.loose T) &&
   (L.lt.all fun p => perTy (defsProg R.funs R.ctors R.sorts) (erase p.2))
 
@@ -57,7 +58,7 @@ theorem perLink_of_check [ByResults] {O : Oracle} {R : InputRead} {L : Link}
     PerLink O R L := by
   have h : ByResults.on → perLinkCheck R L = true := fun on => by simpa [perLinkOk, on] using hL
   have app : ByResults.on → ∀ g T, L.appTy R g = some T →
-      toldTy true R.ctors R.sorts (erase T) = true ∧ perTy R.program (erase T) = true := by
+      toldTy true true R.ctors R.sorts (erase T) = true ∧ perTy R.program (erase T) = true := by
     intro on g T hT
     have h := h on
     simp only [perLinkCheck, Bool.and_eq_true, List.all_eq_true] at h

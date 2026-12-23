@@ -362,13 +362,13 @@ theorem certify_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Extend.Logos
     ((readInput_shareTuples certificate _ _ _).trans hR)
 
 /-- `certify_sound` for `certifyTotal`, where the questions about the types of the closures that the
-programs of the input, whose functions are total, may use are determined (`TypesDet`), as they are where the program is
+programs of the input, whose functions are total, may use are determined (`TypesDetR`), as they are where the program is
 admissible: no oracle determines them for every program (a lambda whose termination depends on the
 negation of itself has none). -/
 theorem certifyTotal_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Extend.LogosTyping)
     (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.Respects) (hTW : ∀ P, O.TypingWF P)
     {certificate : Logos.Sexp} (hD : ∀ P, InputProgram (shareTuples certificate) P →
-      Inox.Joined.totalFns P = true → TypesDet O P)
+      Inox.Joined.totalFns P = true → TypesDetR O P)
     (h : certifyTotal certificate = true) {R : InputRead}
     (hR : readInput certificate = .ok R) :
     ∀ (is : List Interpretation), InputRead.InterpsOfTypes O { R with interps := is } →

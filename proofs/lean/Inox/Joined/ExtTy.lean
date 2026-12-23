@@ -178,6 +178,13 @@ theorem ext_tuple (hEC : O.ExtCoherent) {xs ys : List Value} :
   rw [ext_rhs hEC]
   simp only [Oracle.rhsWith, all_ext_equal_with_answer]
 
+theorem ext_adt (hEC : O.ExtCoherent) {c d : Id} {t t' : List Ty} {xs ys : List Value}
+    (hse : sort_equality P c = none) :
+    O.ext_equal P (.ADTV c t xs) (.ADTV d t' ys) = true ↔ d = c ∧ all_ext_equal O P xs ys = true := by
+  rw [ext_rhs hEC]
+  simp only [Oracle.rhsWith, hse, all_ext_equal_with_answer, Bool.and_eq_true, decide_eq_true_eq]
+  exact ⟨fun h => ⟨h.1.symm, h.2⟩, fun h => ⟨h.1.symm, h.2⟩⟩
+
 theorem all_ext_cons {x y : Value} {xs ys : List Value} :
     all_ext_equal O P (x :: xs) (y :: ys) = true ↔
       O.ext_equal P x y = true ∧ all_ext_equal O P xs ys = true := by
@@ -212,9 +219,7 @@ theorem val_tuple {Ts : List Ty} {v : Value} (h : CVal O P (.TupleType Ts) v) :
     ∃ xs, v = .TupleV xs ∧ CVals O P Ts xs := by
   obtain ⟨xs, rfl, hx⟩ := tcv_tuple h.1
   refine ⟨xs, rfl, hx, fun on => ?_⟩
-  have h := h.2 on
-  simp only [PerT] at h
-  obtain ⟨_, _, e1, e2, h⟩ := h
+  obtain ⟨_, _, e1, e2, h⟩ := perT_tuple.1 (h.2 on)
   cases e1; cases e2; exact h
 
 /-- The classes don't go by results: what the typing symbols of types with contracts say is known
@@ -254,16 +259,20 @@ theorem vals_iff_forall₂ : ∀ {Ts : List Ty} {xs : List Value},
   | [], _ :: _ => ⟨fun h => (by cases h.1), fun h => (by cases h)⟩
   | _ :: _, [] => ⟨fun h => (by cases h.1), fun h => (by cases h)⟩
 
-/-- The fields of data, whose types are first-order where the classes go by results. -/
+/-- The fields of data. -/
 theorem val_adt {s : Id} {tps : List Ty} {v : Value} (h : CVal O P (.ADTType s tps) v) :
     ∃ c xs Fs, v = .ADTV c tps xs ∧ ctorTys (pCs P) (pSs P) s tps c = some Fs ∧
-      CVals O P (erase_all Fs) xs ∧ (ByResults.on → FoTy P (.ADTType s tps)) := by
+      CVals O P (erase_all Fs) xs ∧ (ByResults.on → perTy P (.ADTType s tps) = true) := by
   obtain ⟨c, xs, Fs, rfl, hF, hx⟩ := tcv_adt h.1
-  have hfo : ByResults.on → FoTy P (.ADTType s tps) := fun on => by
-    have h := h.2 on
-    simp only [PerT] at h
-    exact h.1
-  exact ⟨c, xs, Fs, rfl, hF, ⟨hx, fun on => perL_self_fo (foTys_all.1 (ctorTys_foTys hF (hfo on))) hx⟩, hfo⟩
+  refine ⟨c, xs, Fs, rfl, hF, ⟨hx, fun on => ?_⟩, fun on => perT_perTy (h.2 on)⟩
+  cases hf : foTy (pSs P) (foSorts (pCs P) (pSs P)) (.ADTType s tps)
+  · obtain ⟨-, _, _, _, _, e, -, hF', h⟩ := (perT_adt hf).1 (h.2 on)
+    simp only [Value.ADTV.injEq, true_and] at e
+    obtain ⟨rfl, rfl⟩ := e
+    rw [hF] at hF'
+    cases hF'
+    exact perL_left h
+  · exact perL_self_fo (foTys_all.1 (ctorTys_foTys hF hf)) hx
 
 /-- The elements of sets, whose types are first-order where the classes go by results. -/
 theorem val_set {T : Ty} {v : Value} (h : CVal O P (.SetType T) v) :
@@ -271,32 +280,49 @@ theorem val_set {T : Ty} {v : Value} (h : CVal O P (.SetType T) v) :
       (ByResults.on → FoTy P T) := by
   obtain ⟨t, xs, rfl, hx, ho⟩ := tcv_set h.1
   have hfo : ByResults.on → FoTy P T := fun on => by
-    have h := h.2 on
-    simp only [PerT, foTy] at h
-    exact h.1
+    have h := ((perT_base (fun _ _ h => by cases h) (fun _ h => by cases h)
+      (fun _ _ h => by cases h) (fun _ _ h => by cases h)).1 (h.2 on)).1
+    simpa only [foTy] using h
   exact ⟨t, xs, rfl, fun x hm => ⟨hx x hm, fun on => perT_self_fo (hfo on) (hx x hm)⟩, ho, hfo⟩
 
-/-- The entries of maps, whose types are first-order where the classes go by results. -/
+/-- The entries of maps, at a type of `perTy` where the classes go by results. -/
 theorem val_map {K V : Ty} {v : Value} (h : CVal O P (.MapType K V) v) :
     ∃ k t xs d, v = .MapV k t xs d ∧
       (∀ k w, MapEntry.MapEntry k w ∈ xs → CVal O P K k ∧ CVal O P V w) ∧ CVal O P V d ∧
-      (storedOk K k (map_keys xs) = true ∧ erase t = erase V) ∧ (ByResults.on → FoTy P V) := by
+      (storedOk K k (map_keys xs) = true ∧ erase t = erase V) ∧
+      (ByResults.on → perTy P (.MapType K V) = true) := by
   obtain ⟨k, t, xs, d, rfl, hx, hd, ho⟩ := tcv_map h.1
-  have hfo : ByResults.on → FoTy P K ∧ FoTy P V := fun on => by
-    have h := h.2 on
-    simp only [PerT, foTy, Bool.and_eq_true] at h
-    exact h.1
-  exact ⟨k, t, xs, d, rfl, fun k w hm => ⟨⟨(hx k w hm).1, fun on => perT_self_fo (hfo on).1 (hx k w hm).1⟩,
-    (hx k w hm).2, fun on => perT_self_fo (hfo on).2 (hx k w hm).2⟩,
-    ⟨hd, fun on => perT_self_fo (hfo on).2 hd⟩, ho, fun on => (hfo on).2⟩
+  have hp : ByResults.on → perTy P (.MapType K V) = true := fun on => (h.2 on).1
+  have hK : ByResults.on → FoTy P K := fun on => by
+    have h := hp on
+    simp only [perTy, foTy, Bool.or_eq_true, Bool.and_eq_true] at h
+    rcases h with h | h
+    exacts [h.1, h.1]
+  have hs : ByResults.on → PerS O P V d d ∧ ∀ e ∈ xs, PerS O P V (entryVal e) (entryVal e) :=
+    fun on => by
+      cases hf : foTy (pSs P) (foSorts (pCs P) (pSs P)) (.MapType K V)
+      · exact perT_map_self hf (h.2 on)
+      · have hV : FoTy P V := by simp only [foTy, Bool.and_eq_true] at hf; exact hf.2
+        exact ⟨perT_self_fo hV hd, fun ⟨k, w⟩ hm => perT_self_fo hV (hx k w hm).2⟩
+  exact ⟨k, t, xs, d, rfl, fun k w hm => ⟨⟨(hx k w hm).1, fun on => perT_self_fo (hK on) (hx k w hm).1⟩,
+    (hx k w hm).2, fun on => (hs on).2 _ hm⟩, ⟨hd, fun on => (hs on).1⟩, ho, hp⟩
 
-/-- The first-order types, tuples of types of `ExtT`, and types of functions to such types whose
-parameters are of types that the semantics gives exactly the values that the classes speak of. -/
+/-- The first-order types, tuples of types of `ExtT`, types of functions to such types whose
+parameters are of types that the semantics gives exactly the values that the classes speak of, and
+datatypes without an equality of their own whose fields are of such types. The datatypes come as a
+family `G` closed under fields: a field is of a datatype of `G`, which the values of the fields
+reach by getting smaller, or of a type of `ExtT`. A datatype that comes back to itself through the
+result of a function is not of `ExtT`: its extensional equality needn't be determined. -/
 inductive ExtT (O : Oracle) (P : Program) : Ty → Prop where
   | fo {T : Ty} (h : FoTy P T) : ExtT O P T
   | tuple {Ts : List Ty} (h : ∀ T ∈ Ts, ExtT O P T) : ExtT O P (.TupleType Ts)
   | fn {Ts : List Ty} {U : Ty} (hTs : ArgsVal O P Ts) (hU : ExtT O P U) :
       ExtT O P (.FunctionType Ts U)
+  | adt (G : Ty → Prop) {T : Ty} (hT : G T)
+      (hG : ∀ {U : Ty}, G U → ∃ s tps, U = .ADTType s tps ∧ sortEq (pSs P) s = false)
+      (hF : ∀ {s : Id} {tps : List Ty} {c : Id} {Fs : List Ty} {F : Ty}, G (.ADTType s tps) →
+        ctorTys (pCs P) (pSs P) s tps c = some Fs → F ∈ erase_all Fs → ¬G F → ExtT O P F) :
+      ExtT O P T
 
 /-- Function values of type-checked closures that are extensionally equal, as a leaf relation. -/
 def extLeaf (O : Oracle) (P : Program) : LeafRel where
@@ -365,6 +391,42 @@ theorem trq_ext {T : Ty} (hT : ExtT O P T) : ∀ {a b c : Value},
     intro f g k h he hc
     have hb := trq_extLeaf h
     exact .comp (hs := trivial) h ⟨he, hb.2, hc, .fn hTs hU⟩ (tcv_closure hb.1) (tcv_closure hc)
+  | @adt G T0 hT0 hG hF ih =>
+    suffices key : ∀ n U a b c, sizeOf b < n → G U → TRq (· = O) P (some (extLeaf O P)) U a b →
+        O.ext_equal P b c = true → TCV O P U c → TRq (· = O) P (some (extLeaf O P)) U a c from
+      fun {_ _ _} h he hc => key _ _ _ _ _ (Nat.lt_succ_self _) hT0 h he hc
+    intro n
+    induction n with
+    | zero => intro _ _ _ _ hs; omega
+    | succ n ihn =>
+    intro U a b c hs hU h he hc
+    obtain ⟨s, tps, rfl, heq⟩ := hG hU
+    obtain ⟨d, t, xs, ys, Fs, rfl, rfl, hFs, hl, -⟩ := tr_adt_cases h
+    obtain ⟨_, _, _, e, -⟩ := tcv_adt (trq_extLeaf h).2
+    cases e
+    obtain ⟨d', zs, Fs', rfl, hFs', hz⟩ := tcv_adt hc
+    rw [ext_adt hEC (sort_equality_none_of_cmp hFs heq)] at he
+    obtain ⟨rfl, he⟩ := he
+    rw [hFs] at hFs'
+    cases hFs'
+    simp only [Value.ADTV.sizeOf_spec] at hs
+    refine .adt hFs ?_ (fun h => by simp [heq] at h) rfl
+    have key : ∀ (Us : List Ty), (∀ F ∈ Us, F ∈ erase_all Fs) → ∀ {xs ys zs : List Value},
+        (∀ y ∈ ys, sizeOf y < n) → TRLq (· = O) P (some (extLeaf O P)) Us xs ys →
+        all_ext_equal O P ys zs = true → TCVL O P Us zs → TRLq (· = O) P (some (extLeaf O P)) Us xs zs := by
+      intro Us
+      induction Us with
+      | nil => intro _ xs ys zs _ hl _ hz; cases hl; cases hz; exact .nil
+      | cons F Us ihl =>
+        intro hm xs ys zs hs hl he hz
+        cases hl with | cons h t =>
+        cases hz with | cons hc tc =>
+        rw [all_ext_cons] at he
+        refine .cons ?_ (ihl (fun F h => hm F (.tail _ h)) (fun y h => hs y (.tail _ h)) t he.2 tc)
+        by_cases hg : G F
+        · exact ihn _ _ _ _ (hs _ (.head _)) hg h he.1 hc
+        · exact ih hU hFs (hm F (.head _)) hg h he.1 hc
+    exact key _ (fun _ h => h) (fun y hy => by have := List.sizeOf_lt_of_mem hy; omega) hl he hz
 
 include hTW in
 /-- Extensionally equal function values give related results at related arguments. -/
@@ -377,6 +439,7 @@ theorem extLeaf_ok (off : ¬ByResults.on) : LeafOk (· = O) P (some (extLeaf O P
   obtain ⟨he, hb, hc, hT⟩ := hbc
   cases hT with
   | fo h => simp [FoTy, foTy] at h
+  | adt G hT hG => obtain ⟨_, _, e, -⟩ := hG hT; cases e
   | fn hTs hU =>
   have hy := (trlq_extLeaf hxy).2
   have val : ∀ {T : Ty} {v : Value}, TCV O P T v → CVal O P T v := fun h => ⟨h, fun on => (off on).elim⟩
@@ -419,6 +482,43 @@ theorem ext_symm {T : Ty} (hT : ExtT O P T) : ∀ {a b : Value}, CVal O P T a �
     rcases he xs hx with h | ⟨a, c, ha, hc, h⟩
     · exact .inl h.symm
     · exact .inr ⟨c, a, hc, ha, ih (has_val hO hTW hf hx ha) (has_val hO hTW hg hx hc) h⟩
+  | @adt G T0 hT0 hG hF ih =>
+    suffices key : ∀ n U a b, sizeOf a < n → G U → CVal O P U a → CVal O P U b →
+        O.ext_equal P a b = true → O.ext_equal P b a = true from
+      fun {_ _} ha hb he => key _ _ _ _ (Nat.lt_succ_self _) hT0 ha hb he
+    intro n
+    induction n with
+    | zero => intro _ _ _ hs; omega
+    | succ n ihn =>
+    intro U a b hs hU ha hb he
+    obtain ⟨s, tps, rfl, heq⟩ := hG hU
+    obtain ⟨d, xs, Fs, rfl, hFs, hx, -⟩ := val_adt ha
+    obtain ⟨d', ys, Fs', rfl, hFs', hy, -⟩ := val_adt hb
+    rw [ext_adt hEC (sort_equality_none_of_cmp hFs heq)] at he
+    obtain ⟨rfl, he⟩ := he
+    rw [hFs] at hFs'
+    cases hFs'
+    rw [ext_adt hEC (sort_equality_none_of_cmp hFs heq)]
+    refine ⟨rfl, ?_⟩
+    simp only [Value.ADTV.sizeOf_spec] at hs
+    have key : ∀ (Us : List Ty), (∀ F ∈ Us, F ∈ erase_all Fs) → ∀ {xs ys : List Value},
+        (∀ x ∈ xs, sizeOf x < n) → CVals O P Us xs → CVals O P Us ys →
+        all_ext_equal O P xs ys = true → all_ext_equal O P ys xs = true := by
+      intro Us
+      induction Us with
+      | nil => intro _ xs ys _ hx hy he; cases hx.1; cases hy.1; exact he
+      | cons F Us ihl =>
+        intro hm xs ys hs hx hy he
+        cases xs with | nil => cases hx.1 | cons x xs =>
+        cases ys with | nil => cases hy.1 | cons y ys =>
+        obtain ⟨hx, tx⟩ := vals_cons hx
+        obtain ⟨hy, ty⟩ := vals_cons hy
+        rw [all_ext_cons] at he ⊢
+        refine ⟨?_, ihl (fun F h => hm F (.tail _ h)) (fun x h => hs x (.tail _ h)) tx ty he.2⟩
+        by_cases hg : G F
+        · exact ihn _ _ _ (hs _ (.head _)) hg hx hy he.1
+        · exact ih hU hFs (hm F (.head _)) hg hx hy he.1
+    exact key _ (fun _ h => h) (fun x hx => by have := List.sizeOf_lt_of_mem hx; omega) hx hy he
 
 include hTW in
 /-- Values related both ways with the leaf relation of extensional equality are extensionally
@@ -458,6 +558,41 @@ theorem ext_of_trq (off : ¬ByResults.on) {T : Ty} (hT : ExtT O P T) : ∀ {a b 
       exact .inr ⟨a, r, ⟨n, ha⟩, ⟨m, hr⟩, ih hab hba⟩
     · exact .inl ⟨fun a ha => hx' ⟨a, ha⟩, fun r ⟨n, hr⟩ =>
         let ⟨m, a, ha, _⟩ := tr_apply_allR (Ws := (· = O)) rfl hR hl h' (tcvl_tr hx.1) hr; hx' ⟨a, m, ha⟩⟩
+  | @adt G T0 hT0 hG hF ih =>
+    suffices key : ∀ n U a b, sizeOf a < n → G U → TRq (· = O) P (some (extLeaf O P)) U a b →
+        TRq (· = O) P (some (extLeaf O P)) U b a → O.ext_equal P a b = true from
+      fun {_ _} h h' => key _ _ _ _ (Nat.lt_succ_self _) hT0 h h'
+    intro n
+    induction n with
+    | zero => intro _ _ _ hs; omega
+    | succ n ihn =>
+    intro U a b hs hU h h'
+    obtain ⟨s, tps, rfl, heq⟩ := hG hU
+    obtain ⟨d, t, xs, ys, Fs, rfl, rfl, hFs, hl, -⟩ := tr_adt_cases h
+    obtain ⟨_, _, _, _, Fs', e1, e2, hFs', hl', -⟩ := tr_adt_cases h'
+    cases e1
+    cases e2
+    rw [hFs] at hFs'
+    cases hFs'
+    rw [ext_adt hEC (sort_equality_none_of_cmp hFs heq)]
+    refine ⟨rfl, ?_⟩
+    simp only [Value.ADTV.sizeOf_spec] at hs
+    have key : ∀ (Us : List Ty), (∀ F ∈ Us, F ∈ erase_all Fs) → ∀ {xs ys : List Value},
+        (∀ x ∈ xs, sizeOf x < n) → TRLq (· = O) P (some (extLeaf O P)) Us xs ys →
+        TRLq (· = O) P (some (extLeaf O P)) Us ys xs → all_ext_equal O P xs ys = true := by
+      intro Us
+      induction Us with
+      | nil => intro _ xs ys _ h _; cases h; simp only [all_ext_equal]
+      | cons F Us ihl =>
+        intro hm xs ys hs h h'
+        cases h with | cons h t =>
+        cases h' with | cons h' t' =>
+        rw [all_ext_cons]
+        refine ⟨?_, ihl (fun F h => hm F (.tail _ h)) (fun x h => hs x (.tail _ h)) t t'⟩
+        by_cases hg : G F
+        · exact ihn _ _ _ (hs _ (.head _)) hg h h'
+        · exact ih hU hFs (hm F (.head _)) hg h h'
+    exact key _ (fun _ h => h) (fun x hx => by have := List.sizeOf_lt_of_mem hx; omega) hl hl'
 
 include hTW in
 /-- The leaf relation of extensional equality relates values both ways. -/
@@ -501,6 +636,33 @@ theorem ext_of_csame {T : Ty} (hT : ExtT O P T) : ∀ {a b : Value}, CSame O P T
       exact .inr ⟨a, r, ⟨n, ha⟩, ⟨m, hr⟩, ih hab⟩
     · exact .inl ⟨fun a ha => hx ⟨a, ha⟩, fun r ⟨n, hr⟩ =>
         let ⟨m, a, ha, _⟩ := h2 n r hr; hx ⟨a, m, ha⟩⟩
+  | @adt G T0 hT0 hG hF ih =>
+    suffices key : ∀ n U a b, sizeOf a < n → G U → CSame O P U a b → O.ext_equal P a b = true from
+      fun {_ _} hc => key _ _ _ _ (Nat.lt_succ_self _) hT0 hc
+    intro n
+    induction n with
+    | zero => intro _ _ _ hs; omega
+    | succ n ihn =>
+    intro U a b hs hU hc
+    obtain ⟨s, tps, rfl, heq⟩ := hG hU
+    obtain ⟨d, xs, ys, Fs, rfl, rfl, hFs, h⟩ := csame_adt_inv hc
+    rw [ext_adt hEC (sort_equality_none_of_cmp hFs heq)]
+    refine ⟨rfl, ?_⟩
+    simp only [Value.ADTV.sizeOf_spec] at hs
+    have key : ∀ (Us : List Ty), (∀ F ∈ Us, F ∈ erase_all Fs) → ∀ {xs ys : List Value},
+        (∀ x ∈ xs, sizeOf x < n) → RelTs (CSame O P) Us xs ys → all_ext_equal O P xs ys = true := by
+      intro Us
+      induction Us with
+      | nil => intro _ xs ys _ h; cases xs <;> cases ys <;> first | (simp only [all_ext_equal]; done) | exact h.elim
+      | cons F Us ihl =>
+        intro hm xs ys hs h
+        cases xs <;> cases ys <;> try exact h.elim
+        rw [all_ext_cons]
+        refine ⟨?_, ihl (fun F h => hm F (.tail _ h)) (fun x h => hs x (.tail _ h)) h.2⟩
+        by_cases hg : G F
+        · exact ihn _ _ _ (hs _ (.head _)) hg h.1
+        · exact ih hU hFs (hm F (.head _)) hg h.1
+    exact key _ (fun _ h => h) (fun x hx => by have := List.sizeOf_lt_of_mem hx; omega) h
 
 include hTW in
 /-- Where the classes go by results, extensionally equal values are the same as functions. -/
@@ -515,8 +677,7 @@ theorem per_of_ext (on : ByResults.on) {T : Ty} (hT : ExtT O P T) : ∀ {a b : V
     obtain ⟨xs, rfl, hx⟩ := val_tuple ha
     obtain ⟨ys, rfl, hy⟩ := val_tuple hb
     rw [ext_tuple hEC] at he
-    simp only [PerT]
-    refine ⟨xs, ys, rfl, rfl, ?_⟩
+    refine perT_tuple.2 ⟨xs, ys, rfl, rfl, ?_⟩
     clear ha hb hTs
     induction Ts generalizing xs ys with
     | nil => cases hx.1; cases hy.1; simp only [PerL]
@@ -531,10 +692,10 @@ theorem per_of_ext (on : ByResults.on) {T : Ty} (hT : ExtT O P T) : ∀ {a b : V
   | @fn Ts U hTs _ ih =>
     intro f g hf hg he
     rw [ext_fn hO hEC hE hTs hf.1 hg.1] at he
-    have hf' := hf.2 on
-    have hg' := hg.2 on
-    simp only [PerT] at hf' hg' ⊢
-    refine ⟨hf'.1, hg'.1, fun xs ys hxy => (hf'.2.2 xs ys hxy).trans (perT_trans U) ?_⟩
+    have hf' := perT_fn (hf.2 on)
+    have hg' := perT_fn (hg.2 on)
+    refine perT_fn_intro (perT_perTy (hf.2 on)) hf'.1 hg'.1
+      fun xs ys hxy => (hf'.2.2 xs ys hxy).trans (perT_trans U) ?_
     have hy : CVals O P Ts ys := ⟨perL_tcvl (perL_symm hxy), fun _ => perL_right hxy⟩
     refine ⟨(hf'.2.2 ys ys (perL_right hxy)).1, fun n r hr => ?_, fun m r hr => ?_⟩ <;>
       rcases he ys hy with h | ⟨a, c, ha, hc, h⟩
@@ -550,6 +711,43 @@ theorem per_of_ext (on : ByResults.on) {T : Ty} (hT : ExtT O P T) : ∀ {a b : V
       obtain ⟨_, hc⟩ := hc
       cases apply_ok_unique hO hr hc
       exact ⟨n, a, ha, hp⟩
+  | @adt G T0 hT0 hG hF ih =>
+    suffices key : ∀ n U a b, sizeOf a < n → G U → CVal O P U a → CVal O P U b →
+        O.ext_equal P a b = true → PerS O P U a b from
+      fun {_ _} ha hb he => key _ _ _ _ (Nat.lt_succ_self _) hT0 ha hb he
+    intro n
+    induction n with
+    | zero => intro _ _ _ hs; omega
+    | succ n ihn =>
+    intro U a b hs hU ha hb he
+    obtain ⟨s, tps, rfl, heq⟩ := hG hU
+    obtain ⟨d, xs, Fs, rfl, hFs, hx, -⟩ := val_adt ha
+    obtain ⟨d', ys, Fs', rfl, hFs', hy, -⟩ := val_adt hb
+    rw [ext_adt hEC (sort_equality_none_of_cmp hFs heq)] at he
+    obtain ⟨rfl, he⟩ := he
+    rw [hFs] at hFs'
+    cases hFs'
+    refine perT_adt_intro (perT_perTy (ha.2 on)) hFs ha.1 hb.1 ?_
+    simp only [Value.ADTV.sizeOf_spec] at hs
+    have key : ∀ (Us : List Ty), (∀ F ∈ Us, F ∈ erase_all Fs) → ∀ {xs ys : List Value},
+        (∀ x ∈ xs, sizeOf x < n) → CVals O P Us xs → CVals O P Us ys →
+        all_ext_equal O P xs ys = true → PerL (fnSpec O P) Us xs ys := by
+      intro Us
+      induction Us with
+      | nil => intro _ xs ys _ hx hy _; cases hx.1; cases hy.1; simp only [PerL]
+      | cons F Us ihl =>
+        intro hm xs ys hs hx hy he
+        cases xs with | nil => cases hx.1 | cons x xs =>
+        cases ys with | nil => cases hy.1 | cons y ys =>
+        obtain ⟨hx, tx⟩ := vals_cons hx
+        obtain ⟨hy, ty⟩ := vals_cons hy
+        rw [all_ext_cons] at he
+        simp only [PerL]
+        refine ⟨?_, ihl (fun F h => hm F (.tail _ h)) (fun x h => hs x (.tail _ h)) tx ty he.2⟩
+        by_cases hg : G F
+        · exact ihn _ _ _ (hs _ (.head _)) hg hx hy he.1
+        · exact ih hU hFs (hm F (.head _)) hg hx hy he.1
+    exact key _ (fun _ h => h) (fun x hx => by have := List.sizeOf_lt_of_mem hx; omega) hx hy he
 
 include hTW in
 /-- Where the program compares functions by their values, values that the classes speak of are
@@ -577,6 +775,11 @@ theorem csame_of_results {T : Ty} (hT : ExtT O P T) {f g : Value} (hf : CVal O P
   | tuple _ =>
     obtain ⟨ps, b, e, rfl⟩ := hfc
     obtain ⟨_, h, -⟩ := tcv_tuple hf.1
+    cases h
+  | adt G hT hG =>
+    obtain ⟨_, _, rfl, -⟩ := hG hT
+    obtain ⟨ps, b, e, rfl⟩ := hfc
+    obtain ⟨_, _, _, h, -⟩ := tcv_adt hf.1
     cases h
   | fn hTs hU =>
     rw [ext_fn hO hEC hE hTs hg.1 hf.1]

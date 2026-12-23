@@ -4305,7 +4305,7 @@ def quantFnTys [ByResults] (R : InputRead) : List Ty :=
   ((R.final.flatMap (quantTys 20)).flatMap fun T =>
       T :: partFnTys R 5 (tyEq 100 (erase T) T) T).foldl (fun acc T =>
     if (T matches .FunctionType _ _) && tyEq 100 (erase T) T &&
-      (if R.total then toldTy true R.ctors R.sorts (erase T) else typedTy R.ctors R.sorts (erase T)) &&
+      (if R.total then toldTy true true R.ctors R.sorts (erase T) else typedTy R.ctors R.sorts (erase T)) &&
       (dfltV R.ctors R.sorts (erase T)).isSome && !acc.any (tyEq 100 · T) then acc ++ [T] else acc) []
 
 /-- The types that `T` is made of, `T` first. -/

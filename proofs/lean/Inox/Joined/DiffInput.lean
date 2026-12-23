@@ -158,7 +158,7 @@ theorem forall₂_imp_mem {α β : Type} {r s : α → β → Prop} : ∀ {a : L
       (forall₂_imp_mem t fun x y hy => H x y (List.mem_cons_of_mem _ hy))
 
 theorem sigPlain_told [ByResults] {P : Program} {T : Ty} (hT : ToldR P T) : sigPlain T = T := by
-  cases T <;> first | rfl | simp [ToldR, toldTy, knTy, shTy, shPrim] at hT
+  cases T <;> first | rfl | simp [ToldR, toldTy, knR, knTy, shTy, shPrim] at hT
 
 /-- An expression in which no variable of `ws` occurs free has the same bindings in bindings that
 extend those of `ids` by bindings of `ws`, where `ws` aren't among `ids`. -/
