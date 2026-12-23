@@ -488,7 +488,8 @@ type of elements that the input calls it at.
 (`solution_encoded`). Both programs define the signature of the coverage as
 `Coverage.encoded` assumes, which [`Programs.lean`](../Inox/BagInput/Programs.lean) checks
 (`programsCheck`): each constructor and sort of the signature is one of both programs, with the same
-fields (`ctorsIn`, `sortsIn`); each function is defined in the input with its body and in the encoded
+fields (`ctorsIn`, `sortsIn`); the sorts that may be in elements of bags have no fields of function
+types, whose equality is undefined, and the others may (`foOf`, `foCtors`); each function is defined in the input with its body and in the encoded
 input with its encoded body, and the types of the elements of bags in its body resolve to those of the
 elements where its type parameters are bound to the types it is called at (`resolvesTo`,
 `funsCheck`, `funsIn_of`). The input has no uninterpreted functions: the theorems are about each of
