@@ -566,13 +566,13 @@ theorem lowers_all {es : List Expr} (h : ∀ e ∈ es, Lw S lc Δ e .bool) :
     exact ⟨e' :: es', by simp [anyAll, he, hes, atK, Sub]⟩
 
 /-- The lowerings of the components of a tuple. -/
-theorem lowers_tuple : ∀ {es : List Expr} {ks : List LK} (_ : es.length = ks.length),
+theorem accepts_tuple : ∀ {es : List Expr} {ks : List LK} (_ : es.length = ks.length),
     (∀ (i : Nat) (h : i < es.length) (h' : i < ks.length), Lw S lc Δ es[i] ks[i]) →
     ∃ N, ∀ Γ, CtxAt S Δ Γ → ∀ m, N ≤ m → ∃ es', lowerTuple (lower S lc m Γ) es = some (es', ks)
   | [], [], _, _ => ⟨0, fun _ _ _ _ => ⟨[], rfl⟩⟩
   | e :: es, k :: ks, hl, h => by
     obtain ⟨N, hN⟩ := h 0 (by simp) (by simp)
-    obtain ⟨M, hM⟩ := lowers_tuple (es := es) (ks := ks) (by simpa using hl)
+    obtain ⟨M, hM⟩ := accepts_tuple (es := es) (ks := ks) (by simpa using hl)
       fun i h1 h2 => h (i + 1) (by simpa using h1) (by simpa using h2)
     refine ⟨N + M, fun Γ hΓ m hm => ?_⟩
     obtain ⟨e', he⟩ := hN Γ hΓ m (by omega)
@@ -1061,7 +1061,7 @@ theorem lower_accepts {S : LSig} {lc : List Param → Expr → Option Id} {Δ : 
     obtain ⟨hl', hi⟩ := kindsOfTys_get hks
     have hall : ∀ (i : Nat) (h : i < es.length) (h' : i < ks.length), Lw S lc Δ es[i] ks[i] :=
       fun i h1 h2 => (ih i h1 _ (hi i (by omega) h2)).1
-    obtain ⟨N, h⟩ := lowers_tuple (S := S) (lc := lc) (Δ := Δ) (es := es) (ks := ks) (by omega) hall
+    obtain ⟨N, h⟩ := accepts_tuple (S := S) (lc := lc) (Δ := Δ) (es := es) (ks := ks) (by omega) hall
     refine ⟨.step N fun Γ hΓ m hm => ?_, fun h => (by cases h), fun _ _ he hk => ?_⟩
     · obtain ⟨es', h⟩ := h Γ hΓ m hm
       exact ⟨.Tuple es', by simp [lowerStep, h, shaped, bitsOf]⟩

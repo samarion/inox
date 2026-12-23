@@ -38,7 +38,7 @@ theorem lowerForallG_accepts {S : LSig} {lc : List Param → Expr → Option Id}
     unfold lowerBody
     cases (bodiesOf bs (param_ids ps')).find? _ with
     | some c => exact ⟨c, rfl⟩
-    | none => exact ⟨b', by simp [h, atK, Sub]⟩
+    | none => exact ⟨b', by simp [h, atK, Inox.Lowered.Sub]⟩
   obtain ⟨b'', h⟩ := this
   simp [lowerForallG, ht, sig, hn, h]
 
