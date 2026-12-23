@@ -225,15 +225,25 @@ theorem mem_progLamsWith {P : Program} {S : USig} {x : List (Id × Ty) × List P
     exact ⟨_, _, (mem_genLams.1 hm).1, (mem_genLams.1 hm).2, fun y hy =>
       List.mem_append_right _ (List.mem_flatMap.2 ⟨_, hd, hy⟩)⟩
 
+/-- The fields of the constructors of `P`, the results of its functions, and the results that `S`
+declares of the uninterpreted functions are of declared types. So are the types that the type check
+gives pure expressions (`type_of_declared`), which the lambdas of closures capture. -/
+def TysDeclared (P : Program) (S : USig) : Prop :=
+  (∀ c s fl, Constructor.Constructor c s fl ∈ pCs P → declared_params (pSs P) fl = true) ∧
+    (∀ nm tparams ids pts r body, FunDef.FunDef nm tparams ids pts r body ∈ progFuns P →
+      declared_type (pSs P) r = true) ∧
+    ∀ f, declared_type (pSs P) (erase (S f).2.2) = true
+
 /-- The bodies of the functions of `P` whose evaluation comes to lambdas type check generically,
 where `S` declares the types of uninterpreted functions, which their interpretations have, and these
 lambdas only capture variables of declared types: no closure of one that captures a proposition is
-admitted. -/
+admitted. The program declares its types (`TysDeclared`). -/
 def GenericWith (P : Program) (S : USig) : Prop :=
   SigsOk P S ∧ (∀ g nm tparams ids pts r body,
     lookup_fun (progFuns P) g = .Ok (.FunDef nm tparams ids pts r body) →
       (∃ GT σ Γ Δ ps b, LamIn P GT σ Γ body Δ ps b) → Generic P S (ids.zip (erase_all pts)) body) ∧
-    ∀ t ∈ progLamsWith P S, declared_params (pSs P) (lamFrees t.1 t.2.1 t.2.2) = true
+    (∀ t ∈ progLamsWith P S, declared_params (pSs P) (lamFrees t.1 t.2.1 t.2.2) = true) ∧
+    TysDeclared P S
 
 /-- The bodies of the functions of `P` whose evaluation comes to lambdas type check generically, for
 some types of its uninterpreted functions, which their interpretations have. -/
@@ -258,7 +268,11 @@ noncomputable def progLams (P : Program) : List (List (Id × Ty) × List Param �
 theorem progLams_declared {P : Program} (hG : GenericBodies P)
     {t : List (Id × Ty) × List Param × Expr} (h : t ∈ progLams P) :
     declared_params (pSs P) (lamFrees t.1 t.2.1 t.2.2) = true :=
-  (genSig_spec hG).2.2 t h
+  (genSig_spec hG).2.2.1 t h
+
+/-- The program declares its types. -/
+theorem tysDeclared {P : Program} (hG : GenericBodies P) : TysDeclared P (genSig P) :=
+  (genSig_spec hG).2.2.2
 
 theorem progLams_fn {P : Program} (hG : GenericBodies P)
     {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTSig P (genSig P) GT)
