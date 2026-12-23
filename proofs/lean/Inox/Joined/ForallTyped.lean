@@ -181,6 +181,143 @@ theorem guardPs_len :
   | .Param _ _ :: _, .Param _ _ :: _, _ :: _, _ :: _, _ :: _, _ :: _, h1, h2 => by
     simp only [param_ids, List.length_cons, guardPs_len h1.2 h2.2]
 
+/-- `GuardUp` of a typing symbol of a type that mentions variables, which the guard reads where they
+have the values `E0`: where the guard holds of a value of the sort of the parameter, it is lowered from
+a value that isn't determined not to be of the type in the environments that give the variables of the
+type their values in `E0`. -/
+def GuardUpD (G : Graph) (O : Oracle) (Ps P : Program) (S : LSig) (C : Codes)
+    (Cd : Vals) (CT : DCodes) (E0 : List Binding) (g : Option Id) (T T' : Ty) (k : LK) : Prop :=
+  ∀ (E' : Env) (w : Value), O.WF (.has_type P E' w T') ∧
+    (O.has_type P E' w T' = true → ∃ bb, GuardVal G g w bb ∧
+      (bb = true → ∀ E, env_types E = [] →
+        (∀ z, occurs_free_type z T = true → lookup_var (env_vars E) z = lookup_var E0 z) →
+        ∃ u, ¬O.DetC QEquiv.SQ (.has_type Ps E u T) false ∧
+          Has S.kinds Cd k u ∧ VK S.cmap C k u w CT ∧
+          (isFnTy T = false → O.has_type Ps E u T = true)))
+
+/-- The parameters of a quantifier whose guards are of `GuardUp`, or of `GuardUpD` at types of
+which `Q` holds. -/
+def GuardPsD (G : Graph) (O : Oracle) (Ps P : Program) (S : LSig) (C : Codes)
+    (Cd : Vals) (CT : DCodes) (E0 : List Binding) (Q : Ty → Prop) :
+    List Param → List Param → List LK → List (Option Id) → Prop
+  | [], [], [], [] => True
+  | .Param _ T :: ps, .Param _ T' :: ps', k :: ks, g :: gs =>
+    (GuardUp G O Ps P S C Cd CT g T T' k ∨ Q T ∧ GuardUpD G O Ps P S C Cd CT E0 g T T' k) ∧
+    GuardPsD G O Ps P S C Cd CT E0 Q ps ps' ks gs
+  | _, _, _, _ => False
+
+/-- The parameters of the lowering of `guardedParamsD` are of `GuardPsD` where each is. -/
+theorem guardPsD_of {M : List (Id × List Ty × Id)} {tys : List (Id × LK × Ty)}
+    {tysD : List (Id × LK × Ty × List (Id × Expr))} {vs bad : List Id}
+    {ge fe : Ty → Option (Ty × LK)} {γ : List (Id × Id)} {E0 : List Binding} {Q : Ty → Prop}
+    (h : ∀ x T p k g, guardedParamD S M tys tysD vs bad ge fe γ x T = some (p, k, g) →
+      ∃ T', p = .Param x T' ∧
+        (GuardUp G O Ps P S C Cd CT g T T' k ∨ Q T ∧ GuardUpD G O Ps P S C Cd CT E0 g T T' k)) :
+    ∀ {ps : List Param} {xs : List Id} {ps' : List Param} {ks : List LK} {gs : List (Option Id)},
+      guardedParamsD S M tys tysD vs bad ge fe γ ps xs = some (ps', ks, gs) →
+      GuardPsD G O Ps P S C Cd CT E0 Q ps ps' ks gs
+  | [], [], _, _, _, hp => by
+    simp only [guardedParamsD, Option.some.injEq, Prod.mk.injEq] at hp
+    obtain ⟨rfl, rfl, rfl⟩ := hp
+    trivial
+  | [], _ :: _, _, _, _, hp => by simp [guardedParamsD] at hp
+  | .Param _ _ :: _, [], _, _, _, hp => by simp [guardedParamsD] at hp
+  | .Param _ T :: ps, x :: xs, _, _, _, hp => by
+    simp only [guardedParamsD] at hp
+    split at hp
+    · next p k g ps' ks gs h1 h2 =>
+      simp only [Option.some.injEq, Prod.mk.injEq] at hp
+      obtain ⟨rfl, rfl, rfl⟩ := hp
+      obtain ⟨T', rfl, hu⟩ := h _ _ _ _ _ h1
+      exact ⟨hu, guardPsD_of h h2⟩
+    · cases hp
+
+/-- `guarded_up` of `GuardPsD`: in the environments that give the variables `Z`, which no parameter
+is, their values in `E0`, where the types of `GuardUpD` mention variables of `Z` only. -/
+theorem guarded_upD (hO : O.Sound) (hTW : O.TypingWF Ps) {E0 : List Binding} {Q : Ty → Prop}
+    {Z : Id → Prop} :
+    ∀ {ps ps' : List Param} {ks : List LK} {gs : List (Option Id)},
+      GuardPsD G O Ps P S C Cd CT E0 Q ps ps' ks gs →
+      (∀ x ∈ param_ids ps, ¬ Z x) →
+      (∀ y T, Param.Param y T ∈ ps → Q T → ∀ z, occurs_free_type z T = true → Z z) →
+      ∀ E' : Env,
+      (∀ vs', O.WF (.params_have_types P E' vs' ps')) ∧
+      ∀ vs', O.params_have_types P E' vs' ps' = true →
+        ∃ bbs, GuardVals G gs vs' bbs ∧
+          (bbs.all id = true → ∀ E, env_types E = [] →
+            (∀ z, Z z → lookup_var (env_vars E) z = lookup_var E0 z) →
+            ∃ us, ¬O.DetC QEquiv.SQ (.params_have_types Ps E us ps) false ∧
+              DataVs S.cmap S.kinds Cd C CT ks us vs' ∧ DataTyped O Ps ps us)
+  | [], [], [], [], _, _, _, E' => by
+    have hw : ∀ vs', O.WF (.params_have_types P E' vs' []) := fun vs' => by
+      cases vs' <;> wf_leaf
+    refine ⟨hw, fun vs' h => ?_⟩
+    rw [hO.params_have_types _ _ _ _ (hw vs')] at h
+    cases vs' with
+    | nil =>
+      refine ⟨[], trivial, fun _ E _ _ => ⟨[], ?_, trivial, trivial⟩⟩
+      have hw0 : O.WF (.params_have_types Ps E [] []) := by wf_leaf
+      refine hTW.not_false (q := .params_have_types Ps E [] []) ?_
+      simp only [Oracle.answer]
+      rw [hO.params_have_types _ _ _ _ hw0]
+    | cons _ _ => simp at h
+  | .Param x T :: ps, .Param x' T' :: ps', k :: ks, g :: gs, ⟨hT, hD⟩, hZ, hQ, E' => by
+    have hT2 : ∀ (E' : Env) (w : Value), O.WF (.has_type P E' w T') ∧
+        (O.has_type P E' w T' = true → ∃ bb, GuardVal G g w bb ∧
+          (bb = true → ∀ E, env_types E = [] →
+            (∀ z, Z z → lookup_var (env_vars E) z = lookup_var E0 z) →
+            ∃ u, ¬O.DetC QEquiv.SQ (.has_type Ps E u T) false ∧
+              Has S.kinds Cd k u ∧ VK S.cmap C k u w CT ∧
+              (isFnTy T = false → O.has_type Ps E u T = true))) := by
+      rcases hT with hT | ⟨hQT, hT⟩
+      · exact fun E' w => ⟨(hT E' w).1, fun hw => ((hT E' w).2 hw).imp fun _ ⟨hg, hu⟩ =>
+          ⟨hg, fun hb E hE _ => hu hb E hE⟩⟩
+      · exact fun E' w => ⟨(hT E' w).1, fun hw => ((hT E' w).2 hw).imp fun _ ⟨hg, hu⟩ =>
+          ⟨hg, fun hb E hE hA => hu hb E hE fun z hz =>
+            hA z (hQ x T List.mem_cons_self hQT z hz)⟩⟩
+    have hZ' : ∀ y ∈ param_ids ps, ¬ Z y := fun y hy =>
+      hZ y (by simp only [param_ids, List.mem_cons]; exact .inr hy)
+    have hQ' : ∀ y U, Param.Param y U ∈ ps → Q U → ∀ z, occurs_free_type z U = true → Z z :=
+      fun y U hm => hQ y U (List.mem_cons_of_mem _ hm)
+    have hx : ¬ Z x := hZ x (by simp [param_ids])
+    have hw : ∀ vs', O.WF (.params_have_types P E' vs' (.Param x' T' :: ps')) := by
+      intro vs'
+      cases vs' with
+      | nil => wf_leaf
+      | cons w rest =>
+        exact wf_params_cons (hO.det_answer (hT2 E' w).1) fun _ =>
+          (guarded_upD hO hTW hD hZ' hQ' (env_bind E' x' w)).1 rest
+    refine ⟨hw, fun vs' h => ?_⟩
+    rw [hO.params_have_types _ _ _ _ (hw vs')] at h
+    cases vs' with
+    | nil => simp at h
+    | cons w rest =>
+      simp only [Bool.and_eq_true] at h
+      obtain ⟨hh, hr⟩ := h
+      obtain ⟨bb, hbb, hu⟩ := (hT2 E' w).2 hh
+      obtain ⟨bbs, hbbs, hus⟩ := (guarded_upD hO hTW hD hZ' hQ' (env_bind E' x' w)).2 rest hr
+      refine ⟨bb :: bbs, ⟨hbb, hbbs⟩, fun hall E hE hA => ?_⟩
+      simp only [List.all_cons, id_eq, Bool.and_eq_true] at hall
+      obtain ⟨u, hPs, hk', hv, ht⟩ := hu hall.1 E hE hA
+      obtain ⟨us, hr', hvs, hts⟩ := hus hall.2 (env_bind E x u)
+        (by cases E; simpa [env_bind, env_types] using hE) (fun z hz => by
+          obtain ⟨tys, vars⟩ := E
+          have hzx : z ≠ x := fun e => hx (e ▸ hz)
+          simp only [env_bind, env_vars, lookup_var, hzx, dite_false]
+          exact hA z hz)
+      exact ⟨u :: us, fun hf => (hTW.params_cons_false_inv hf).elim hPs hr', ⟨hk', hv, hvs⟩, fun hn => by
+        obtain ⟨tys, vars⟩ := E
+        cases hE
+        exact ⟨vars, ht hn⟩, hts⟩
+
+theorem guardPsD_len {E0 : List Binding} {Q : Ty → Prop} :
+    ∀ {ps ps' : List Param} {ks : List LK} {gs : List (Option Id)} {ws : List Value}
+      {bbs : List Bool}, GuardPsD G O Ps P S C Cd CT E0 Q ps ps' ks gs → GuardVals G gs ws bbs →
+      (param_ids ps').length = ws.length
+  | [], [], [], [], [], [], _, _ => rfl
+  | .Param _ _ :: _, .Param _ _ :: _, _ :: _, _ :: _, _ :: _, _ :: _, h1, h2 => by
+    simp only [param_ids, List.length_cons, guardPsD_len h1.2 h2.2]
+
 /-- Parameters of different names are bound to their values. -/
 theorem lookup_bind_all : ∀ {ids : List Id} {ws : List Value} {bs : List Binding}
     (vars : List Binding), ids.Nodup → bind_all ids ws = .Ok bs →
