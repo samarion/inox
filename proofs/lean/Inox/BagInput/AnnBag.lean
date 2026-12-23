@@ -52,7 +52,9 @@ theorem foKind_eq_type (hgen : EqSorts C ss es) : ∀ t : Ty,
       · simp only [↓reduceIte, foKind, hfo, Bool.true_and]; exact foKinds_eq_types hgen tps h
   | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RealType, _
   | .StringType, _ | .BVType _ _, _ | .FPType _ _, _ | .RoundingModeType, _
-  | .TypeParameter _, _ => by simp [Encoded.kindOf, foKind, K0]
+  | .TypeParameter _, _ => by
+    simp only [Encoded.kindOf, K0, tparamKind]
+    split <;> rfl
   | .FunctionType _ _, h | .RefinementType _ _ _, h | .PropType, h | .PiType _ _, h
   | .SigmaType _ _, h => by simp [eq_type] at h
 theorem foKinds_eq_types (hgen : EqSorts C ss es) : ∀ ts : List Ty,
@@ -129,18 +131,18 @@ theorem fitCheck_eqSorts {R0 : InputRead} (hf : fitCheck C R0 = true) :
 /-- The part of the hook of a closure without type bindings on the signature, as for pure
 closures: the types of elements of `sigOf C` relate the empty bindings to themselves, the
 configuration fits the program, and the arguments of compared functions are of `ArgTy`. -/
-theorem closureFit_nil {R0 : InputRead} (N : Names) (hel : elemsOk C.plain = true)
+theorem closureFit_nil {R0 : InputRead} (hel : elemsOk C.plain = true)
     (hf : fitCheck C R0 = true) {gt : List Instance} (hgt : instances_ok R0.program gt gt = true)
     {O : Oracle} (hO : O.Sound) :
-    ∃ Te : Nat → Ty → Prop, TysAt O N Te (elemsAt C) [] (encTBs N []) ∧
-      Fit N (sigOf C) Te (K_of C) R0.ctors R0.sorts gt (env_subst O []) ∧
-      ∀ ps : List Param,
+    ∃ Te : Nat → Ty → Prop, TysAt O C.names Te (elemsAt C) [] (encTBs C.names []) ∧
+      Fit C.names (sigOf C) Te (K_of C) R0.ctors R0.sorts gt (env_subst O []) ∧
+      ∀ ps : List Param, (param_types ps).all (paramTyOk C.sig) = true →
         (sigOf C).cmpArgs (kindsOf (K_of C) (erase_all (subst_types (env_subst O []) (param_types ps)))) = true →
-        ArgTy (sigOf C) N (fun i T => T = elemsAt C i) (erase (O.resolve [] (.TupleType (param_types ps))))
+        ArgTy (sigOf C) C.names (fun i T => T = elemsAt C i) (erase (O.resolve [] (.TupleType (param_types ps))))
           (.tuple (kindsOf (K_of C) (erase_all (subst_types (env_subst O []) (param_types ps))))) :=
-  have hT := tysAt_nil (C := C) hO N
-  have hF := fit_of N hel hf hgt
-  ⟨teOf C, hT, hF, fun ps h => argTy_resolved hO (elemsAt_erase hel) hT (hF.cmp ps h)⟩
+  have hT := tysAt_nil (C := C) hO C.names
+  have hF := fit_of hel hf hgt
+  ⟨teOf C, hT, hF, fun ps hp h => hF.cmp ps hp h O hO _ (elemsAt_erase hel) _ _ hT⟩
 
 end
 

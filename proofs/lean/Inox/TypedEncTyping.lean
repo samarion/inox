@@ -1616,7 +1616,7 @@ theorem enc_typed_lt (hF : TypesFit N K cs ss cs' ss' gt gt' sub U)
       have hXb := bagsEqs_erase _ (bagsEqs_subst hF.subEq _ hpb)
       obtain ⟨g1, g2, eb⟩ := IH b (by simp at hs; omega) _ u
         (append_params (zip_params (param_ids ps) (encTys N (erase_all (subst_types sub (param_types ps))))) ctx')
-        hb (by simp only [anyE, gapE, Bool.or_eq_false_iff, Bool.false_or] at hg; exact hg.2)
+        hb (by simp only [anyE, gapE, Bool.or_eq_false_iff] at hg; exact hg.2.2)
         (by simp only [anyE, litNoEq, Bool.or_eq_false_iff, Bool.false_or] at hq; exact hq.2)
         (fun x t hx => by
           rw [ctx_type_zip x _ _ ctx hlen] at hx

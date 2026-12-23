@@ -1966,7 +1966,7 @@ theorem encodesCheck_sound {N : Names} {S : CSig} {Te : Types}
       (fun hc => by simpa [CSig.sig] using hc) _
       (fun p hp => lamKeep_sound hp) (fun p hp => (lamKeep_free hp).1)
       (fun p hp => (lamKeep_free hp).2) (by rw [hps, param_ids_encParams]) (ih h.2) hps h.1.1.2
-      fun hc => argTyCheck_sound _ (Nat.lt_succ_self _) (by simpa [hc] using h.1.2)
+      fun hc => (argTyCheck_sound _ (Nat.lt_succ_self _) (by simpa [hc] using h.1.2)).at
   · next ihf iha =>
     simp only [Bool.and_eq_true] at h
     cases kindEq_eq h.1.1.2

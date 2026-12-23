@@ -21,6 +21,9 @@ open Inox.Semantics Inox.Bags Inox.Typing Inox.Encoded Inox.Input Inox.Joined In
 section
 variable {O : Oracle} {L : BagLink} {C : Coverage} {R0 Re : InputRead}
 
+theorem paramTyOk_key {S : CSig} {t : Ty} (ht : keyTy t = true) : paramTyOk S t = true := by
+  cases t <;> simp_all [keyTy, paramTyOk]
+
 open Classical in
 /-- The oracle of the encoded input admits the merges of maps, which are functions of the input that
 encode to themselves. -/
@@ -56,14 +59,15 @@ theorem mergeAdm_encoded (hO : O.Sound) (hTW0 : O.TypingWF R0.program) (hTWF : O
         exact pkind_kind C _ _ hk'
       · cases hki
     have hgt : instances_ok R0.program [] [] = true := by simp [instances_ok]
-    obtain ⟨Te, hTe, -, harg⟩ := closureFit_nil C.names hel hfit hgt hO
+    obtain ⟨Te, hTe, -, harg⟩ := closureFit_nil hel hfit hgt hO
     have hkp : kindsOf (K_of C) (erase_all (subst_types (env_subst O [])
         (param_types (mergeParams K V m a b)))) =
         [.set (kindOf (K_of C) K), .map (kindOf (K_of C) K) (kindOf (K_of C) V),
           .map (kindOf (K_of C) K) (kindOf (K_of C) V)] := by
       simp [mergeParams, param_types, env_subst, subst_types, subst_type, subst_type_key hK,
         subst_type_key hV, erase_all, erase, erase_key hK, erase_key hV, kindsOf, Encoded.kindOf]
-    have harg := harg (mergeParams K V m a b)
+    have harg := harg (mergeParams K V m a b) (by
+      simp [mergeParams, param_types, paramTyOk, paramTyOk_key hK, paramTyOk_key hV])
     rw [hkp] at harg
     rw [← hk]
     exact (rel_mergeFn hTe hK hV hma hmb hab rfl harg).toE

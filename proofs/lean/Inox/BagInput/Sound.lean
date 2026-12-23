@@ -148,7 +148,7 @@ end
 section
 variable {O : Oracle} {C : Coverage} {R0 Re : InputRead} {R : Nat → Value → Value → Prop}
   {E : Nat → Value → Value → Bool} {Ko : Value → Prop} {inv bi eq b1 b2 : Id} {T0 : Nat → Ty}
-  {ek : Nat → Kind} {fa : Id → List Ty → Option (List Kind × Kind)} {ta : Id → List Ty → Bool}
+  {ek : Nat → Kind} {fa : Id → List Ty → Option (List Kind × Kind)} {ta : Id → List Ty → Bool} {qt : Nat → Bool}
 
 /-- The types of elements `Te` are among those of `L`. -/
 theorem sub {Te L : Types} (h : (Te.all fun p => L.any fun q => q.1 == p.1 && tyEq q.2 p.2) = true)
@@ -162,16 +162,16 @@ theorem sub {Te L : Types} (h : (Te.all fun p => L.any fun q => q.1 == p.1 && ty
 
 /-- A value of a variable of the input with bags relates to a value of the variable in the encoded
 input. -/
-theorem var_enc (hX : C.sig.sig.Extends ek fa ta)
-    (hB : Base O R0.program Re.program C.names R E T0 Ko (C.sig.sig.withElems ek fa ta) inv bi eq b1 b2)
+theorem var_enc (hX : C.sig.sig.Extends ek fa ta qt)
+    (hB : Base O R0.program Re.program C.names R E T0 Ko (C.sig.sig.withElems ek fa ta qt) inv bi eq b1 b2)
     (hSo : C.sig.sig.Ok) (hC : Inox.CallPred.Same C.sig.sig.calls R0.program Re.program)
     (hT : TysAt O C.names (TeOf C.elems) T0 [] [])
-    (hW : OneWay O R0.program Re.program C.names R E T0 Ko (C.sig.sig.withElems ek fa ta))
+    (hW : OneWay O R0.program Re.program C.names R E T0 Ko (C.sig.sig.withElems ek fa ta qt))
     (hcs : ctorsTyOk Re.ctors Re.sorts = true) {T U : Ty} {k : Kind}
     (hk : varOk C Re.sorts T U k = true) {v : Value} {env : List Binding}
     (hv : O.has_type R0.program (.Env [] env) v T = true) :
     ∃ w v', equiv_value v w = true ∧ (w = v ∨ Inox.FEquivalent.FRespects noGraph O R0.program) ∧
-      Rel O Re.program C.names R E T0 Ko (C.sig.sig.withElems ek fa ta) k w v' ∧ ∀ vars,
+      Rel O Re.program C.names R E T0 Ko (C.sig.sig.withElems ek fa ta qt) k w v' ∧ ∀ vars,
       ((OfTy Re.ctors Re.sorts U v' ∧ O.has_type Re.program (.Env [] vars) v' U = true ∧
         isFnTy U = false) ∨ (O.has_type Re.program (.Env [] vars) v' U = true ∧ isFnTy U = true)) ∧
         FieldFns O Re U v' := by
@@ -208,11 +208,11 @@ theorem var_enc (hX : C.sig.sig.Extends ek fa ta)
 
 /-- The values of the variables of the input with bags relate to values of the variables of the
 encoded input, of their types there. -/
-theorem vars_enc (hX : C.sig.sig.Extends ek fa ta)
-    (hB : Base O R0.program Re.program C.names R E T0 Ko (C.sig.sig.withElems ek fa ta) inv bi eq b1 b2)
+theorem vars_enc (hX : C.sig.sig.Extends ek fa ta qt)
+    (hB : Base O R0.program Re.program C.names R E T0 Ko (C.sig.sig.withElems ek fa ta qt) inv bi eq b1 b2)
     (hSo : C.sig.sig.Ok) (hC : Inox.CallPred.Same C.sig.sig.calls R0.program Re.program)
     (hT : TysAt O C.names (TeOf C.elems) T0 [] [])
-    (hW : OneWay O R0.program Re.program C.names R E T0 Ko (C.sig.sig.withElems ek fa ta))
+    (hW : OneWay O R0.program Re.program C.names R E T0 Ko (C.sig.sig.withElems ek fa ta qt))
     (hcs : ctorsTyOk Re.ctors Re.sorts = true) {env : List Binding} :
     ∀ (r0 re : List (Id × Ty)) (rc : List (Id × Kind)) (vs : List Value) (bs : List Binding),
       varsOk C Re.sorts r0 re rc = true → bind_all (r0.map Prod.fst) vs = .Ok bs →
@@ -222,7 +222,7 @@ theorem vars_enc (hX : C.sig.sig.Extends ek fa ta)
         (ws = vs ∨ Inox.FEquivalent.FRespects noGraph O R0.program) ∧
         bind_all (r0.map Prod.fst) ws = .Ok ws' ∧ bind_all (re.map Prod.fst) vs' = .Ok bs' ∧
         (∀ x k, rc.lookup x = some k → ∃ v v', lookup_var ws' x = .Ok v ∧ lookup_var bs' x = .Ok v' ∧
-          Rel O Re.program C.names R E T0 Ko (C.sig.sig.withElems ek fa ta) k v v') ∧ ∀ vars,
+          Rel O Re.program C.names R E T0 Ko (C.sig.sig.withElems ek fa ta qt) k v v') ∧ ∀ vars,
         List.Forall₂ (fun v T => (OfTy Re.ctors Re.sorts T v ∧
             O.has_type Re.program (.Env [] vars) v T = true ∧ isFnTy T = false) ∨
           (O.has_type Re.program (.Env [] vars) v T = true ∧ isFnTy T = true)) vs'

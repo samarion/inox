@@ -78,7 +78,7 @@ theorem ownedC_of_checkedAt (hbl : belowCheck C = true)
     (fun _ _ hd => hd)
     (checkedCheck_sound n h.2) (hb i hi)
   rw [← elemsAt_lt hi, show elemKindAt C.sig.noPreds i = κOf C i from (κOf_lt hi).symm] at hc
-  exact elems_ownedC hB.toBaseCore (fun j hj => (hB.typed j hj).tyP) (fun _ _ _ hg => by simp at hg)
+  exact elems_ownedC hB.toBaseCore (fun j hj => (hB.typed j (by rwa [sigOf_quant_lt (low j hj)])).tyP) (fun _ _ _ hg => by simp at hg)
     hc h.1
 
 /-- The elements `C.own` of a coverage whose check holds are typed where they relate and check. -/
@@ -93,14 +93,19 @@ over, and check, are typed, where the check holds. -/
 theorem elems_of_check (hbl : belowCheck C = true)
     (hB : Base O R0.program Re.program C.names R E (elemsAt C) Ko (sigOf C) inv bi eq b1 b2) {n : Nat}
     (h : elemsCheck C n = true) :
-    ∀ i, C.sig.sig.quant i = true → ∀ gt v v', relAt O C R0 Re i v v' →
+    ∀ i, (sigOf C).quant i = true → ∀ gt v v', relAt O C R0 Re i v v' →
       O.has_type R0.program (.Env [] []) v (elemsAt C i) = true →
       ValChecks O Re.program gt (encTy C.names (elemsAt C i)) v' →
         O.has_type Re.program (.Env [] []) v' (encTy C.names (elemsAt C i)) = true := by
   intro i hq gt v v' hr _ hc
-  have hl : i < C.sig.elems.length := by
-    by_contra hn
-    simp [CSig.sig, List.getElem?_eq_none (Nat.le_of_not_lt hn)] at hq
+  by_cases hl : i < top C
+  swap
+  · obtain ⟨a, he, hk⟩ := sigOf_quant_ge hl hq
+    have hc' : Encoded.Checked (sigOf C) (elemsAt C) (κOf C) (fun j => (sigOf C).quant j = true)
+        (fun _ _ _ => False) (elemsAt C i) (κOf C i) := by rw [he, hk]; exact .tparam a
+    exact (elems_ownedC hB.toBaseCore (fun j hj => (hB.typed j hj).tyP) (fun _ _ _ hg => hg.elim)
+      hc' hq).2 gt v v' hr hc
+  rw [sigOf_quant_lt hl] at hq
   have h := List.all_eq_true.1 h i (List.mem_range.2 hl)
   simp only [hq, Bool.not_true, Bool.false_or] at h
   exact (ownedC_of_checkedAt hbl hB h).2 gt v v' hr hc

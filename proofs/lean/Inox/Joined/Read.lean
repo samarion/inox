@@ -5205,6 +5205,8 @@ def readInputKinds (certificate : Sexp) :
       if B.contains a || t.kind a == "usort" then some .any
       else if t.kind a == "sort" then some (.data (t.id a)) else none
     | none, .expr (.atom "->" :: _) => some .any
+    -- a bag, which only the input before the encoders has
+    | none, .expr [.atom "Bag", _] => some .any
     | none, .expr [.atom "Set", a] =>
       if setKinds then some ((elemOf B a).elim .any (if msets then .mset else .set))
       else some .any

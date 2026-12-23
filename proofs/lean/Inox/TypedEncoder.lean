@@ -42,6 +42,8 @@ structure EncCfg where
   merge : Option Id := none
   /-- The types of elements whose bags the encoder takes: those with an equality. -/
   elemOk : Ty → Bool := fun _ => true
+  /-- The types that the encoder takes as those of the parameters of lambdas. -/
+  paramOk : Ty → Bool := fun _ => true
 
 mutual
 /-- The kind of the values of a type. -/
@@ -229,7 +231,8 @@ def anyPairs (p : Expr → Bool) (q : Ty → Bool) : List ExprPair → Bool
 end
 
 /-- The expressions that `enc_encodes` doesn't cover: the propositions. -/
-def gapE (_K : EncCfg) : Expr → Bool
+def gapE (K : EncCfg) : Expr → Bool
+  | .Lambda ps _ => !(param_types ps).all K.paramOk
   | .Forall _ _ | .PropAnd _ | .PropOr _ | .PropImplies _ _ | .PropNot _ | .PropEquals _ _
   | .PropIf _ _ _ | .PropAssume _ _ | .ExtEquals _ _ | .ExtElementOfSet _ _ | .ExtSubsetOf _ _ => true
   | _ => false
@@ -1062,8 +1065,9 @@ structure Fit (N : Names) (S : Sig) (Te : Nat → Ty → Prop) (K : EncCfg) (cs 
   bagLit : ∀ base, K.elemOk (erase (subst_type sub base)) = true →
     Te (K.bag (erase (subst_type sub base))) (K.elemTy base) ∧ Refines (K.elemTy base) base
   bagKind : ∀ t, K.elemOk t = true → BagKind S (K.bag (erase t)) (kindOf K t)
-  cmp : ∀ ps, S.cmpArgs (kindsOf K (erase_all (subst_types sub (param_types ps)))) = true →
-    ArgTy S N Te (.TupleType (param_types ps)) (.tuple (kindsOf K (erase_all (subst_types sub (param_types ps)))))
+  cmp : ∀ ps, (param_types ps).all K.paramOk = true →
+    S.cmpArgs (kindsOf K (erase_all (subst_types sub (param_types ps)))) = true →
+    ArgTyAt S N Te (.TupleType (param_types ps)) (.tuple (kindsOf K (erase_all (subst_types sub (param_types ps)))))
   closed : ∀ x t, occurs_free_type x (K.elemTy t) = false
   fresh : ∀ x e, K.fresh e = x → occurs_free x e = false
   /-- The function of merges of the encoder is that of the signature. -/

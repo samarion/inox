@@ -652,6 +652,16 @@ theorem argTy_resolved (hO : O.Sound) {S : Sig} {N : Names} {Te : Nat → Ty →
     rw [hO.resolve_all]
     exact .tupleCons ih ihr
 
+/-- Each environment that relates the types of elements `Te` to types without refinements makes `t`,
+without its refinements, a type of `ArgTy`: what the comparison of functions takes of the types of
+their parameters. -/
+def ArgTyAt (S : Sig) (N : Names) (Te : Nat → Ty → Prop) (t : Ty) (k : Kind) : Prop :=
+  ∀ O : Oracle, O.Sound → ∀ T0 : Nat → Ty, (∀ i, erase (T0 i) = T0 i) → ∀ tys tys',
+    TysAt O N Te T0 tys tys' → ArgTy S N (fun i T => T = T0 i) (erase (O.resolve tys t)) k
+
+theorem ArgTy.at {S : Sig} {N : Names} {Te : Nat → Ty → Prop} {t : Ty} {k : Kind} (h : ArgTy S N Te t k) :
+    ArgTyAt S N Te t k := fun _ hO _ he _ _ hT => argTy_resolved hO he hT h
+
 end
 
 /-- `T0` is a type of the elements of bags: it has no refinements, and in the program `Q`, the typing
@@ -1000,7 +1010,7 @@ inductive Encodes (N : Names) (S : Sig) (Te : Nat → Ty → Prop) :
       (hp : param_ids ps = param_ids ps')
       (hb : Encodes N S Te cb (fun x => ((param_ids ps).zip ks ++ Γ0).lookup x) body body' k ub)
       (hps : ps' = encParams N ps) (hnb : noBagPs N ps = true)
-      (hty : S.cmpArgs ks = true → ArgTy S N Te (.TupleType (param_types ps)) (.tuple ks)) :
+      (hty : S.cmpArgs ks = true → ArgTyAt S N Te (.TupleType (param_types ps)) (.tuple ks)) :
       Encodes N S Te cl Γ (.Lambda ps body) (.Lambda ps' body') (.fn ks k) u
   | app {cl : Bool} {Γ : Id → Option Kind} {u : Bool} {f f' : Expr} {es es' : List Expr} {ks : List Kind}
       {k : Kind} (hub : u = true → S.flatFns = true)
@@ -5648,7 +5658,7 @@ theorem encodes_both {w : Bool} (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2)
         · rw [Inox.Canon.lookup_sort_trim (hfree' p hp)]; exact e2)
     exact ⟨_, 0, fun hu => by bnd hu,
         .closure (fun h => hub (.inl h)) (fun h => hcb (.inl h)) Γ0 hp (by simpa [env_types] using hT) (by assumption) hr h1 h2 hps hnb
-          fun h => argTy_resolved hO hB.erased (by simpa [env_types] using hT) (hty h),
+          fun h => hty h _ hO _ hB.erased _ _ (by simpa [env_types] using hT),
       fun _ _ => by rw [fevalA]; rfl⟩
   | app hff hcl _ _ ihf iha =>
     intro hw

@@ -46,12 +46,13 @@ theorem sigOfCheck_sound (h : sigOfCheck C = true) :
   simp only [List.all_eq_true, decide_eq_true_eq] at hn hk
   exact ⟨hp, hb, hf, ha, fun L k t t' hm => hn _ hm, fun t ks i hm => by simpa using hk _ hm⟩
 
-theorem sigOf_eq : sigOf C = C.sig.sig.withElems (sigOf C).elemKind (sigOf C).funsAt (sigOf C).totalAt :=
+theorem sigOf_eq : sigOf C = C.sig.sig.withElems (sigOf C).elemKind (sigOf C).funsAt (sigOf C).totalAt
+    (sigOf C).quant :=
   rfl
 
 /-- `sigOf C` keeps the signature of the coverage. -/
 theorem sigOf_extends (hfa : C.sig.funsAt = []) :
-    C.sig.sig.Extends (sigOf C).elemKind (sigOf C).funsAt (sigOf C).totalAt where
+    C.sig.sig.Extends (sigOf C).elemKind (sigOf C).funsAt (sigOf C).totalAt (sigOf C).quant where
   bag i k h := by
     rcases h with h | h
     · exact .inl h
@@ -64,11 +65,17 @@ theorem sigOf_extends (hfa : C.sig.funsAt = []) :
       rw [sig_quant_ge hi] at h
       cases h
     exact sigOf_elemKind_lt hi
+  quantQ i h := by
+    have hi : i < top C := by
+      by_contra hi
+      rw [sig_quant_ge hi] at h
+      cases h
+    rw [sigOf_quant_lt hi, h]
   funsAt f tps x h := by simp [CSig.sig, hfa, entryOf] at h
   totalAt f tps h := by simp only [sigOf, h, Bool.or_true]
 
 theorem sigOf_grows (hfa : C.sig.funsAt = []) : C.sig.sig.Grows (sigOf C) :=
-  ⟨_, _, _, rfl, sigOf_extends hfa⟩
+  ⟨_, _, _, _, rfl, sigOf_extends hfa⟩
 
 /-- The functions of the coverage at the elements of `sigOf C`, where their scopes are below `top C`
 (`scopesBelow`) and the coverage has no functions at type arguments. -/

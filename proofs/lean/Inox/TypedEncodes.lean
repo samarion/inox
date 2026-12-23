@@ -1382,8 +1382,10 @@ theorem enc_encodes_lt (hF : Fit N S Te K cs ss gt sub) : ∀ n (e : Expr),
     | none => simp [hb] at hT
     | some u =>
       simp only [hb, Option.some.injEq] at hT; subst hT
+      have hpk : (param_types ps).all K.paramOk = true := by
+        simp only [anyE, gapE, Bool.or_eq_false_iff, Bool.not_eq_false'] at hg; exact hg.1
       have hnb : noBagPs N ps = true := noBagPs_of_any (by
-        simp only [anyE, gapE, Bool.or_eq_false_iff, Bool.false_or] at hg; exact hg.1)
+        simp only [anyE, gapE, Bool.or_eq_false_iff] at hg; exact hg.2.1)
       have hlen := param_tys_length sub ps
       simp only [kindOf]
       have hlam : enc N K (.Program fs cs ss is' eqv ft) gt sub ctx (.Lambda ps b) = .Lambda (encParams N ps)
@@ -1394,7 +1396,7 @@ theorem enc_encodes_lt (hF : Fit N S Te K cs ss gt sub) : ∀ n (e : Expr),
         (capKinds K ctx (fun x => occurs_free x (.Lambda ps b) && occurs_free x (.Lambda (encParams N ps)
           (enc N K (.Program fs cs ss is' eqv ft) gt sub (append_params (zip_params (param_ids ps)
             (erase_all (subst_types sub (param_types ps)))) ctx) b))) ctx)
-        ?_ ?_ ?_ (param_ids_encParams N ps).symm ?_ rfl hnb (hF.cmp ps)
+        ?_ ?_ ?_ (param_ids_encParams N ps).symm ?_ rfl hnb (hF.cmp ps hpk)
       · intro p hp
         obtain ⟨hc, t, ht, hk⟩ := mem_capKinds hp
         simp only [Bool.and_eq_true] at hc
@@ -1402,7 +1404,7 @@ theorem enc_encodes_lt (hF : Fit N S Te K cs ss gt sub) : ∀ n (e : Expr),
       · intro p hp; exact (Bool.and_eq_true _ _ ▸ (mem_capKinds hp).1).1
       · intro p hp; exact (Bool.and_eq_true _ _ ▸ (mem_capKinds hp).1).2
       · refine IH b (by simp at hs; omega) _ _ _ hb
-          (by simp only [anyE, gapE, Bool.or_eq_false_iff, Bool.false_or] at hg; exact hg.2)
+          (by simp only [anyE, gapE, Bool.or_eq_false_iff] at hg; exact hg.2.2)
           (by simpa only [bagsOk] using hbo) ?_
         intro x t hx ht
         dsimp only

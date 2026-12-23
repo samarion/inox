@@ -1483,16 +1483,28 @@ theorem bestAt_ok (R : Read) : ∀ (tops : List (Bool × Ty)) {C : Coverage}, C.
       · exact coversAt_ok _ _ _
       · exact h
 
+/-- The types whose kind the type parameters of the sorts of quantifiers may have: the type arguments
+of these sorts, integers, the elements, or no type. -/
+def topsOf (R : Read) : List Ty :=
+  let args := R.vars.foldl (fun l (_, T) => addTys l ((partsTy T).flatMap fun
+    | .ADTType _ ts => ts
+    | _ => [])) []
+  addTys (addTys args [.IntegerType]) R.elems ++ [.TypeParameter ""]
+
+/-- The coverage of the input that covers the most constraints among those where the bodies of functions
+have values where their encodings do, as they need where a solution may give any functions to the
+input. -/
+def coversTotal (R : Read) : Coverage :=
+  bestAt R (coversAt R true ((topsOf R).headD .IntegerType)) (((topsOf R).drop 1).map (true, ·))
+
+theorem coversTotal_ok (R : Read) : (coversTotal R).Ok := bestAt_ok _ _ (coversAt_ok _ _ _)
+
 /-- The coverage of the input that covers the most constraints, where the type parameters of the sorts
 of quantifiers are of the kind of one of the type arguments of these sorts, or of no type, and where
 the bodies of functions have values where their encodings do, as the input may compare functions or
 quantify over them, or need not have them. -/
 def coversRead (R : Read) : Coverage :=
-  let args := R.vars.foldl (fun l (_, T) => addTys l ((partsTy T).flatMap fun
-    | .ADTType _ ts => ts
-    | _ => [])) []
-  let tops := addTys (addTys args [.IntegerType]) R.elems
-  let tops := tops ++ [.TypeParameter ""]
+  let tops := topsOf R
   bestAt R (coversAt R false (tops.headD .IntegerType)) ((tops.drop 1).map (false, ·) ++
     if R.extEq || (R.quants ++ R.funs.flatMap (·.quants)).any (mentionsFns ·.1) then tops.map (true, ·)
     else [])

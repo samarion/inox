@@ -116,7 +116,7 @@ theorem unints_sigOf (hel : elemsOk C.plain = true) (hfit : fitCheck C R0 = true
       cases kindsEq_eq hks'
       cases kindEq_eq hk'
       obtain ⟨ps, b, hl, -, hty, hg, hbo⟩ := hE f [] ks k hm T hT
-      have hF := fit_of C.names hel hfit hgt
+      have hF := fit_of hel hfit hgt
       have he := enc_encodes_ctx hF hty hg hbo
       rw [pkind_kind C _ _ hk] at he
       have hΓ : ctxKinds (K_of C) (interpCtx T ps) = fun x => (ps.zip ks).lookup x := by
