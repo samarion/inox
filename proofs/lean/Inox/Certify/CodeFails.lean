@@ -621,7 +621,7 @@ theorem failsIn_of_code [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Soun
   refine ⟨vs', bs', ⟨hvs, rfl, hbs'⟩, ?_⟩
   obtain ⟨us, hH, hVk⟩ := lamArgs_back (K := (L.sig R).cmap) (Cd := CodeTy O R L)
     (C := codesT O R.program (linkCd O R.program)) (CT := linkCT O (linkCd O R.program) R L) hargs
-    (List.forall₂_map_right_iff.mpr hvs)
+    (fun _ _ _ _ _ _ _ => ⟨rfl, trivial⟩) (List.forall₂_map_right_iff.mpr hvs)
   have hback : AppsTo O R.program false (.ClosureV ps b2 (.Env [] vs)) w := fun ha => by
     obtain ⟨m, v, ha, he⟩ := appsTo_of_runTo hO hb2 (ps := ps) (env := .Env [] vs) (fun h => ⟨_, h⟩) ha
     obtain ⟨m, ha⟩ := hap' ha

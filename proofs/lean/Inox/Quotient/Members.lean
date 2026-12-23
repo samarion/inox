@@ -109,6 +109,7 @@ def D (O : Oracle) : Rules where
   Bnd _ _ _ _ := False
   Ext _ := False
   Cap _ := False
+  Exp _ _ _ := False
 
 /-- An ordered pair. -/
 def pair (a b : Int) : Value := .ADTV "pair" [] [.IntV a, .IntV b]
@@ -489,7 +490,8 @@ theorem checked : Checked (D O) O prog (TypedRep (CmpArgs E) O prog) (SameTys O)
     body := fun h hf => j_body h.1 hf
     interp := False.elim
     bnd := False.elim
-    ext := False.elim }
+    ext := False.elim
+    exp := False.elim }
   refl := .refl
   eucl := .eucl
   lawRel := by
@@ -519,6 +521,7 @@ theorem checked : Checked (D O) O prog (TypedRep (CmpArgs E) O prog) (SameTys O)
     split at hs
     · cases hs
     · split at hs <;> cases hs
+  sort := fun ⟨_, c, _, _, _, h, _⟩ => ⟨c, h⟩
   inv := by
     rintro c θ k s fs n tparams i eq _ _ hs
     simp only [sorts, prog, lookup_sort] at hs
@@ -589,7 +592,7 @@ theorem assumption_of (hT : O.TypingWF P0) (ha : ∀ t v, O.admits prog t v = fa
     hO hT (laws hO hT) (fun _ _ _ h => h) (fun c f tps x y => equal hO hT)
     (discipline_of_admits .refl fun _ T v ts u _ _ h => by rw [ha] at h; cases h)
     (fun h => absurd ⟨"abs", "eqv", abs_eq⟩ h) (fun _ => checked hO hT) sortsCmp
-    (fun _ _ _ _ _ h => h.elim) rfl (fun c θ ts h => by simp [D, h]) (fun _ _ h => h) ?_
+    (fun _ _ _ _ _ h => h.elim) rfl (fun _ _ _ _ _ h => h.elim) (fun _ _ h => h) ?_
     (fun _ h => h.elim) ?_ ?_ (checks hO)
   · intro c θ Ts hf T hm
     by_cases e : c = "abs"
@@ -635,7 +638,7 @@ open Classical in
 theorem assumption : QuotientAssumption (TypedRep (CmpArgs E) oracle prog) oracle prog (fieldShapes prog) A vars constraints := by
   have h0 : ∀ (t : Ty) (v : Value), (fun (P : Program) (_ : Ty) (_ : Value) => decide (P ≠ prog))
       (.Program [] [] [] [] .NoFunctionEquality .TotalFunctions) t v = true := by simp [prog]
-  exact assumption_of (admitting_sound (fun _ _ _ _ _ => rfl) h0)
+  exact assumption_of (admitting_sound fun _ _ _ _ _ => rfl)
     (admitting_typingWF (fun _ _ _ _ _ => rfl) h0) fun _ _ => by
       simp [oracle, admitting_admits]
 

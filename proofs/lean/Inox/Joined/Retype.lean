@@ -137,16 +137,16 @@ def Retypes (D : List Data) (R : LK → Value → Value → Prop) : Prop :=
   ∀ {k v w} (A : Ty), R k v w → R k v (retype D A w)
 
 theorem rels_retypes {R : LK → Value → Value → Prop} (hR : Retypes D R) :
-    ∀ {ks : List LK} {vs ws : List Value} (Ts : List Ty), Rels R ks vs ws → Rels R ks vs (retypes D Ts ws)
+    ∀ {ks : List LK} {vs ws : List Value} (Ts : List Ty), Own.Rels R ks vs ws → Own.Rels R ks vs (retypes D Ts ws)
   | _, _, _, [], h => by simpa only [retypes] using h
-  | [], [], [], _ :: _, _ => by simp only [retypes, Rels]
+  | [], [], [], _ :: _, _ => by simp only [retypes, Own.Rels]
   | _ :: _, _ :: _, _ :: _, T :: Ts, h => by
     simp only [retypes]; exact ⟨hR T h.1, rels_retypes hR Ts h.2⟩
   | [], _ :: _, _, _ :: _, h | [], [], _ :: _, _ :: _, h | _ :: _, [], _, _ :: _, h
   | _ :: _, _ :: _, [], _ :: _, h => h.elim
 
 theorem dataR_retype {R : LK → Value → Value → Prop} (hR : Retypes D R) {s : Id} {v w : Value} (A : Ty)
-    (h : DataR K R s v w) : DataR K R s v (retype D A w) := by
+    (h : Own.DataR K R s v w) : Own.DataR K R s v (retype D A w) := by
   cases h with
   | mk hc hk hs =>
     unfold retype
@@ -158,7 +158,7 @@ theorem dataR_retype {R : LK → Value → Value → Prop} (hR : Retypes D R) {s
 
 mutual
 theorem anyR_retype {R : LK → Value → Value → Prop} (hR : Retypes D R) : ∀ {v w : Value} (A : Ty),
-    AnyR K C R v w → AnyR K C R v (retype D A w)
+    Own.AnyR K C R v w → Own.AnyR K C R v (retype D A w)
   | _, _, A, .prim h => by rw [retype_prim h]; exact .prim h
   | _, _, A, .adt h hs => by
     unfold retype
@@ -174,7 +174,7 @@ theorem anyR_retype {R : LK → Value → Value → Prop} (hR : Retypes D R) : �
     cases A <;> simp only [retype] <;> exact .prop p p' env env'
   | _, _, A, .kind hk h => .kind hk (hR A h)
 theorem anyRs_retypes {R : LK → Value → Value → Prop} (hR : Retypes D R) : ∀ {vs ws : List Value}
-    (Ts : List Ty), AnyRs K C R vs ws → AnyRs K C R vs (retypes D Ts ws)
+    (Ts : List Ty), Own.AnyRs K C R vs ws → Own.AnyRs K C R vs (retypes D Ts ws)
   | _, _, [], h => by simpa only [retypes] using h
   | _, _, _ :: _, .nil => by simp only [retypes]; exact .nil
   | _, _, T :: Ts, .cons h hs => by
@@ -196,13 +196,13 @@ theorem lookRel_retype {Rk Rw : Value → Value → Prop} {A B : Ty}
     obtain ⟨b, h⟩ := h.2.2.2 a0 b0 hm
     exact ⟨b, hw h⟩
 
-theorem vkn_retype : ∀ n : Nat, Retypes D (VKn K C CT n)
+theorem vkn_retype : ∀ n : Nat, Retypes D (Own.VKn K C CT n)
   | 0, _, _, _, _, h => h.elim
   | n + 1, k, v, w, A, h => by
-    have ih : Retypes D (VKn K C CT n) := vkn_retype n
-    have atom : ∀ {k}, AtomR C CT k v w → AtomR C CT k v (retype D A w) := by
+    have ih : Retypes D (Own.VKn K C CT n) := vkn_retype n
+    have atom : ∀ {k}, Own.AtomR C CT k v w → Own.AtomR C CT k v (retype D A w) := by
       intro k h
-      cases k <;> simp only [AtomR] at h ⊢
+      cases k <;> simp only [Own.AtomR] at h ⊢
       case wrap =>
         obtain ⟨i, tps, rfl, rfl⟩ := h
         unfold retype
@@ -235,15 +235,15 @@ theorem vkn_retype : ∀ n : Nat, Retypes D (VKn K C CT n)
       case str => obtain ⟨⟨_, rfl, hb⟩, rfl⟩ := h; rw [retype_prim rfl]; exact ⟨⟨_, rfl, hb⟩, rfl⟩
       case bv => obtain ⟨⟨_, rfl, hb⟩, rfl⟩ := h; rw [retype_prim rfl]; exact ⟨⟨_, rfl, hb⟩, rfl⟩
       case real => obtain ⟨⟨_, _, rfl, hb⟩, rfl⟩ := h; rw [retype_prim rfl]; exact ⟨⟨_, _, rfl, hb⟩, rfl⟩
-    simp only [VKn] at h ⊢
+    simp only [Own.VKn] at h ⊢
     cases k with
     | any => exact anyR_retype ih A h
     | data => exact dataR_retype ih A h
     | tuple ks =>
-      cases v <;> cases w <;> simp only [VKF] at h
-      cases A <;> simp only [retype, VKF] <;> first | exact h | exact rels_retypes ih _ h
+      cases v <;> cases w <;> simp only [Own.VKF] at h
+      cases A <;> simp only [retype, Own.VKF] <;> first | exact h | exact rels_retypes ih _ h
     | tupd c ks =>
-      cases v <;> cases w <;> simp only [VKF] at h
+      cases v <;> cases w <;> simp only [Own.VKF] at h
       unfold retype
       split <;> try exact h
       · next h => cases h
@@ -251,8 +251,8 @@ theorem vkn_retype : ∀ n : Nat, Retypes D (VKn K C CT n)
       · next h => cases h
       · next h' => cases h'; exact ⟨h.1, rels_retypes ih _ h.2⟩
     | mset E e =>
-      cases v <;> cases w <;> simp only [VKF] at h
-      cases A <;> simp only [retype, VKF] <;> try exact h
+      cases v <;> cases w <;> simp only [Own.VKF] at h
+      cases A <;> simp only [retype, Own.VKF] <;> try exact h
       rw [retypeAll_eq]
       refine ⟨fun x hx => ?_, fun y hy => ?_⟩
       · obtain ⟨y, hy, r⟩ := h.1 x hx
@@ -261,15 +261,16 @@ theorem vkn_retype : ∀ n : Nat, Retypes D (VKn K C CT n)
         obtain ⟨x, hx, r⟩ := h.2 y0 hy0
         exact ⟨x, hx, ih _ r⟩
     | mmap E F e f =>
-      cases v <;> cases w <;> simp only [VKF] at h
-      cases A <;> simp only [retype, VKF] <;> first | exact h | exact lookRel_retype (Rk := VKn K C CT n e) (Rw := VKn K C CT n f) (ih _) (ih _) h
-    | _ => simp only [VKF] at h ⊢; exact atom h
+      cases v <;> cases w <;> simp only [Own.VKF] at h
+      cases A <;> simp only [retype, Own.VKF] <;> first | exact h | exact lookRel_retype (Rk := Own.VKn K C CT n e) (Rw := Own.VKn K C CT n f) (ih _) (ih _) h
+    | _ => simp only [Own.VKF] at h ⊢; exact atom h
 
 /-- **What a value is lowered to doesn't depend on the stored types.** -/
 theorem vk_retype {k : LK} {v w : Value} (A : Ty) (h : VK K C k v w CT) :
     VK K C k v (retype D A w) CT := by
-  obtain ⟨n, h⟩ := vk_iff_vkw.mp h
-  exact vk_iff_vkw.mpr ⟨n, vkn_retype n A h⟩
+  obtain ⟨u, r, h⟩ := vk_rep.mp h
+  obtain ⟨n, h⟩ := Own.vk_iff_vkw.mp h
+  exact vk_rep.mpr ⟨u, r, Own.vk_iff_vkw.mpr ⟨n, vkn_retype n A h⟩⟩
 
 end
 

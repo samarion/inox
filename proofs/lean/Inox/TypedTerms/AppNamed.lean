@@ -119,7 +119,7 @@ theorem negsNamed_ok [FunTyping] [FunCodes] {c : BuildSig} {O : Oracle} (hO : O.
     {is : List Interpretation} {fe : FunctionEquality} {ft : FunctionTypes}
     (hTW : O.TypingWF (.Program c.funs c.ctors c.sorts is fe ft)) {C : Codes} {CT : DCodes} {M : SmtModel}
     (hfk : fkOk false (.Program c.funs c.ctors c.sorts is fe ft) c.fk = true)
-    (hpr : PredEvalOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M c.pr)
+    (hpr : PredEvalOk noGraph c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M c.pr)
     (hA : AppsOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M c.apps)
     {tenv : List TypeBinding} {ctx : List CVar} {bs : List Binding}
     (hc : CtxOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M tenv ctx bs)

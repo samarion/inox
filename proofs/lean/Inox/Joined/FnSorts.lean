@@ -159,11 +159,11 @@ section HasData
 variable {O : Oracle} {fns : List FunDef} {cs : List Constructor} {ss : List ADTSort}
   {is : List Interpretation} {eqm : FunctionEquality} {ft : FunctionTypes}
   {S : List Id} {A : Insts} {K : Id → List Ty → Option (Id × List LK)}
-  {Cd : Id → Value → Prop}
+  {Cd : Vals}
 
 /-- The induction hypothesis of `has_data_of_has_type`. -/
 def HdIH (O : Oracle) (Pin : Program) (S : List Id) (A : Insts)
-    (K : Id → List Ty → Option (Id × List LK)) (Cd : Id → Value → Prop) (n : Nat) : Prop :=
+    (K : Id → List Ty → Option (Id × List LK)) (Cd : Vals) (n : Nat) : Prop :=
   ∀ v, sizeOf v < n → ∀ (m : Nat) (T : Ty) (E : Env), sizeOf (env_types E) + sizeOf T < m →
     O.has_type Pin E v T = true → PlainFieldE S A (O.resolve (env_types E) T) →
     Has K Cd (fieldKindOfTy A.name (O.resolve (env_types E) T)) v
@@ -203,7 +203,8 @@ field, from its typing, where the constructors of those sorts are of their field
 `K`. -/
 theorem has_data_of_has_type (hO : O.Sound) (hTW : O.TypingWF (.Program fns cs ss is eqm ft)) (hS : S.all (plainSort cs ss S A) = true)
     (hK : ∀ c s fs, lookup_ctor cs c = .Ok (.Constructor c (A.sort s) fs) → s ∈ S →
-      K c (A.targs s) = some (s, (instFieldsA ss A s fs).map (fieldKindOf A.name))) :
+      K c (A.targs s) = some (s, (instFieldsA ss A s fs).map (fieldKindOf A.name)))
+    (hCd : Cd.Typed O (.Program fns cs ss is eqm ft)) :
     ∀ n, HdIH O (.Program fns cs ss is eqm ft) S A K Cd n
   | 0, _, h, _, _, _, _, _, _ => absurd h (Nat.not_lt_zero _)
   | _ + 1, _, _, 0, _, _, hm, _, _ => absurd hm (Nat.not_lt_zero _)
@@ -225,7 +226,7 @@ theorem has_data_of_has_type (hO : O.Sound) (hTW : O.TypingWF (.Program fns cs s
         have hs := lookup_type_size2 hl
         (rw [(hTW.so hO).has_type] at h <;> try twf)
         simp only [hl] at h
-        exact has_data_of_has_type hO hTW hS hK (n + 1) v hsz m u (.Env uenv [])
+        exact has_data_of_has_type hO hTW hS hK hCd (n + 1) v hsz m u (.Env uenv [])
           (by
             have : sizeOf (Ty.TypeParameter a) = 1 + sizeOf a := rfl
             show sizeOf uenv + sizeOf u < m
@@ -235,11 +236,12 @@ theorem has_data_of_has_type (hO : O.Sound) (hTW : O.TypingWF (.Program fns cs s
       simp only [PlainFieldE, fieldKindOfTy] at hP ⊢
       (rw [(hTW.so hO).has_type] at h <;> try twf)
       simp only [Bool.and_eq_true] at h
-      exact has_data_of_has_type hO hTW hS hK (n + 1) v hsz m U E
+      exact has_data_of_has_type hO hTW hS hK hCd (n + 1) v hsz m U E
         (by simp only [Ty.RefinementType.sizeOf_spec] at hm; omega) h.1 hP
     | ADTType s args =>
       simp only [PlainFieldE, fieldKindOfTy] at hP ⊢
       obtain ⟨hsS, hso, hA⟩ := hP
+      have h0 := h
       (rw [(hTW.so hO).has_type] at h <;> try twf)
       generalize A.name s (erase_all (O.resolve_all (env_types E) args)) = i at hsS hso hA ⊢
       subst hso
@@ -264,8 +266,9 @@ theorem has_data_of_has_type (hO : O.Sound) (hTW : O.TypingWF (.Program fns cs s
               have := List.sizeOf_lt_of_mem hw
               simp only [Value.ADTV.sizeOf_spec] at hsz
               omega
-            refine .data hc (hd_fields hO hTW (has_data_of_has_type hO hTW hS hK n)
+            refine .data hc (hd_fields hO hTW (has_data_of_has_type hO hTW hS hK hCd n)
               fields vs (.Env (bind_types tparams args (env_types E)) []) rfl hvs ?_ hpv)
+              (hCd _ _ _ _ _ _ h0)
             intro f T hm
             have hf := hcs _ _ _ (lookup_ctor_mem hlc).1 rfl
             have := List.all_eq_true.mp hf _ (substParams_mem (σ := tparams.zip (A.targs i)) hm)
@@ -337,14 +340,16 @@ theorem lowerT_baseTy {cs : List Constructor} {ss : List ADTSort} {cd : Ty → V
 /-! ## The values of the instances of `fnSorts` -/
 
 /-- What `has_fnSorts` asks of the value `w` of a field of the type `T0` of the instance `i`, at the
-type arguments `Us`: a value without function values is of the kind of the type of the field, a
-function value is one of the function of Logos that applies it, and a value of an instance is as `Q`
+type arguments `Us`: a value without function values is of the kind of the type of the field, for
+`Cd` and whatever its function values are, a function value is one of the function of Logos that applies it, and a value of an instance is as `Q`
 asks. -/
-structure FnField (R : InputRead) (L : Link) (Cd : Id → Value → Prop) (Q : Ty → Value → Prop) (i : Id)
+structure FnField (R : InputRead) (L : Link) (Cd : Vals) (Q : Ty → Value → Prop) (i : Id)
     (tparams : List Id) (Us : List Ty) (T0 : Ty) (w : Value) : Prop where
   plain : plainField (L.dataSorts R) (L.ins R)
       (Inox.Simplified.substTy (tparams.zip (erase_all Us)) T0) = true →
-    ∀ Cd : Id → Value → Prop, Has (L.sig R).kinds Cd (fieldKindOfTy (L.ins R).name
+    Has (L.sig R).kinds Cd (fieldKindOfTy (L.ins R).name
+      (Inox.Simplified.substTy (tparams.zip (erase_all Us)) T0)) w ∧
+    Has (L.sig R).kinds { code := fun _ _ => True } (fieldKindOfTy (L.ins R).name
       (Inox.Simplified.substTy (tparams.zip (erase_all Us)) T0)) w
   leaf : isFnTy (arrowAt (tparams.zip (erase_all Us)) T0) = true →
     fnFieldOk R (tparams.zip (erase_all Us)) T0 = true → ∀ g ∈ L.instGs R i,
@@ -354,21 +359,21 @@ structure FnField (R : InputRead) (L : Link) (Cd : Id → Value → Prop) (Q : T
       dsubst (fun x => (tparams.zip (erase_all Us)).lookup x) T0) →
     Q (dsubst (fun x => (tparams.zip Us).lookup x) T0) w
 
-/-- The values of the types of instances of `F` that `Q` holds of are those of a constructor, whose
-fields are as `FnField` asks. -/
-def FnStep (R : InputRead) (L : Link) (Cd : Id → Value → Prop) (F : List Id)
+/-- The values of the types of instances of `F` that `Q` holds of are those of a constructor that `Cd`
+has, whose fields are as `FnField` asks. -/
+def FnStep (R : InputRead) (L : Link) (Cd : Vals) (F : List Id)
     (Q : Ty → Value → Prop) : Prop :=
   ∀ {i s : Id} {T : Ty} {Us : List Ty} {v : Value} {tparams : List Id} {inv eq : Option Id},
     i ∈ F → L.srt i = s → baseTy T = .ADTType s Us → Q T v →
     lookup_sort R.sorts s = .Ok (.Sort s tparams inv eq) → tparams.length = Us.length →
-    ∃ c fs vs, v = .ADTV c (erase_all Us) vs ∧
+    ∃ c fs vs, v = .ADTV c (erase_all Us) vs ∧ Cd.data v ∧
       lookup_ctor R.ctors c = .Ok (.Constructor c s fs) ∧
       List.Forall₂ (fun p w => match p with
         | .Param _ T0 => FnField R L Cd Q i tparams Us T0 w) fs vs
 
 /-- The fields of a value are of their kinds, and respect the codes of the link at every types of their
 erasures. -/
-theorem fnSorts_fields {cd : Ty → Value → Int} {R : InputRead} {L : Link} {Cd : Id → Value → Prop}
+theorem fnSorts_fields {cd : Ty → Value → Int} {R : InputRead} {L : Link} {Cd : Vals}
     {i : Id} {tparams : List Id} {Us Us' : List Ty} (hU : erase_all Us' = erase_all Us) :
     ∀ {fs : List Param} {vs : List Value},
       List.Forall₂ (fun p w => match p with
@@ -402,7 +407,7 @@ theorem forall₂_both_mem {α β : Type _} {P : α → β → Prop} : ∀ {xs :
 of are of the kinds of their sorts, and respect the codes of the link where they are lowered at types
 of the erasure of theirs. The function `hdisp` of Logos that a field of function values is matched with
 applies those of its type. -/
-theorem has_fnSorts {R : InputRead} {L : Link} {Cd : Id → Value → Prop} {F : List Id}
+theorem has_fnSorts {R : InputRead} {L : Link} {Cd : Vals} {F : List Id}
     {Q : Ty → Value → Prop} (hD : L.dataSortsOk R (L.dataSorts R) = true)
     (hF : F.all (L.fnSortOk R (L.dataSorts R) F) = true)
     (hdisp : ∀ {i s f g : Id} {T0 T1 : Ty} {tparams : List Id} {inv eq : Option Id},
@@ -435,7 +440,7 @@ theorem has_fnSorts {R : InputRead} {L : Link} {Cd : Id → Value → Prop} {F :
     simp only [Bool.and_eq_true, beq_iff_eq, Bool.not_eq_true'] at hsrt
     obtain ⟨⟨⟨⟨hri, rfl⟩, -⟩, hl⟩, -⟩ := hsrt
     rw [← htp, erase_all_length] at hl
-    obtain ⟨c, fs, vs, rfl, hc, hfs⟩ := hQ hi rfl hT hv hs hl
+    obtain ⟨c, fs, vs, rfl, hcd, hc, hfs⟩ := hQ hi rfl hT hv hs hl
     have hc' := hcs _ (lookup_ctor_mem hc).1
     simp only [bne_self_eq_false, Bool.false_or, Bool.and_eq_true, List.all_eq_true] at hc'
     obtain ⟨hκ, hfs'⟩ := hc'
@@ -470,7 +475,7 @@ theorem has_fnSorts {R : InputRead} {L : Link} {Cd : Id → Value → Prop} {F :
         have hS' := List.all_eq_true.mpr hS
         rw [fieldKind_nfn L R hri (notRich_plain hS' hp) (nfn_of_plainField hp), fieldKindOf]
         have hh := hw.plain hp
-        exact ⟨hh Cd, fun _ _ _ _ => .noClo (has_noClo (dataSorts_kinds_noClo hS) (hh fun _ _ => True)
+        exact ⟨hh.1, fun _ _ _ _ => .noClo (has_noClo (dataSorts_kinds_noClo hS) hh.2
           (noCloK_plainField (A := L.ins R) (fun s hs =>
             (plainSort_spec (hS s hs)).choose_spec.choose_spec.choose_spec.2.2.1) hp))⟩
       · -- a field of function values
@@ -524,7 +529,7 @@ theorem has_fnSorts {R : InputRead} {L : Link} {Cd : Id → Value → Prop} {F :
         · rw [ht] at h; cases h
         · rw [ha] at h; cases h
         · exact Inox.Lowered.tyEq_eq _ _ _ h
-    refine ⟨.data hkc (fnSorts_fields (cd := fun _ _ => 0) (Us' := Us) rfl key).1, fun O cd T' hT' => ?_⟩
+    refine ⟨.data hkc (fnSorts_fields (cd := fun _ _ => 0) (Us' := Us) rfl key).1 hcd, fun O cd T' hT' => ?_⟩
     rw [erase_baseTy T, hT, erase_adt] at hT'
     obtain ⟨Us2, hb, hU2⟩ := baseTy_of_erase_adt hT'
     have hct : ctorTys R.ctors R.sorts (L.srt i) Us2 c =
@@ -665,7 +670,8 @@ def TypedAt (O : Oracle) (R : InputRead) (T : Ty) (v : Value) : Prop :=
 
 /-- The values that Inox types, at types that mention no variable, are such as `FnStep` asks. -/
 theorem fnStep_typed {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
-    {L : Link} {Cd : Id → Value → Prop} {F : List Id} (hD : L.dataSortsOk R (L.dataSorts R) = true)
+    {L : Link} {Cd : Vals} {F : List Id} (hD : L.dataSortsOk R (L.dataSorts R) = true)
+    (hdat : Cd.Typed O R.program)
     (hCd : ∀ g T w, L.appTy R g = some T → FunPlain O R T w →
       (R.loose T = false → ∀ E, O.has_type R.program (.Env [] E) w (erase T) = true) → Cd g w) :
     FnStep R L Cd F (TypedAt O R) := by
@@ -691,7 +697,7 @@ theorem fnStep_typed {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typing
   cases hs'
   simp only [env_types, resolve_all_empty hO] at hvt
   subst hvt
-  refine ⟨c, fs, vs, rfl, hc, ?_⟩
+  refine ⟨c, fs, vs, rfl, hdat _ _ _ _ _ _ hw, hc, ?_⟩
   have hw' : O.answer (.has_type R.program (.Env tenv' w) (.ADTV c (erase_all (dsubsts σ' Us')) vs)
       (.ADTType s Us')) = true := by
     rw [has_type_dsubst hTW hσ'.erc]; exact hw
@@ -703,7 +709,7 @@ theorem fnStep_typed {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typing
   rw [show (bindS σ' (bind_types tparams Us' tenv')) =
     fun x => (tparams.zip (dsubsts σ' Us')).lookup x from funext (bindS_zip σ' tenv' tparams Us')] at hp hE
   generalize dsubsts σ' Us' = Us at hp hUs hE
-  refine ⟨fun hpl Cd => ?_, fun harr hok g hg hgT => ?_, fun hcl htt => ?_⟩
+  refine ⟨fun hpl => ?_, fun harr hok g hg hgT => ?_, fun hcl htt => ?_⟩
   · have hA : ∀ s ∈ L.dataSorts R, erase_all ((L.ins R).targs s) = (L.ins R).targs s := fun s hs =>
       (plainSort_spec (hS s hs)).choose_spec.choose_spec.choose_spec.2.2.1
     have hP : PlainFieldE (L.dataSorts R) (L.ins R) (O.resolve (env_types (.Env [] w'))
@@ -711,10 +717,13 @@ theorem fnStep_typed {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typing
       simp only [env_types, resolve_empty hO]
       rw [← plainFieldE_erase, ← erase_substTy_dsubst, plainFieldE_erase]
       exact plainFieldE_of (A := L.ins R) hA hpl
-    have h1 := has_data_of_has_type (Cd := Cd) hO hTW' (List.all_eq_true.mpr hS) (dataSorts_hK hS hκS)
-      (sizeOf w + 1) w (by omega) _ _ _ (Nat.lt_succ_self _) hp hP
-    simp only [env_types, resolve_empty hO] at h1
-    rwa [← fieldKindOfTy_erase, ← erase_substTy_dsubst, fieldKindOfTy_erase] at h1
+    have key : ∀ Cd : Vals, Cd.Typed O R.program → Has (L.sig R).kinds Cd (fieldKindOfTy
+        (L.ins R).name (Inox.Simplified.substTy (tparams.zip (erase_all Us)) T0)) w := fun Cd hCd => by
+      have h1 := has_data_of_has_type (Cd := Cd) hO hTW' (List.all_eq_true.mpr hS)
+        (dataSorts_hK hS hκS) hCd (sizeOf w + 1) w (by omega) _ _ _ (Nat.lt_succ_self _) hp hP
+      simp only [env_types, resolve_empty hO] at h1
+      rwa [← fieldKindOfTy_erase, ← erase_substTy_dsubst, fieldKindOfTy_erase] at h1
+    exact ⟨key Cd hdat, key _ fun _ _ _ _ _ _ _ => trivial⟩
   · have h := fieldFn_of_has_type hO hTW harr hok hUs (by
       rw [show (bindS noS (bind_types tparams Us [])) = fun x => (tparams.zip Us).lookup x from
         funext (bindS_bind_types_lookup tparams Us)]
@@ -727,11 +736,12 @@ def TcvAt (O : Oracle) (R : InputRead) (T : Ty) (v : Value) : Prop :=
   TCV O R.program (erase T) v ∧ ∃ T', erase T' = erase T ∧ OfTy R.ctors R.sorts T' v
 
 /-- The values of `TcvAt` are such as `FnStep` asks. -/
-theorem fnStep_tcv {O : Oracle} {R : InputRead} {L : Link} {Cd : Id → Value → Prop} {F : List Id}
+theorem fnStep_tcv {O : Oracle} {R : InputRead} {L : Link} {Cd : Vals} {F : List Id}
     (hD : L.dataSortsOk R (L.dataSorts R) = true)
     (hCd : ∀ i ∈ F, ∀ g ∈ L.instGs R i, ∀ σ T0 w, fnFieldOk R σ T0 = true →
       L.appTy R g = some (fnFieldTy (arrowAt σ T0)) →
-      TCV O R.program (erase (fnFieldTy (arrowAt σ T0))) w → Cd g w) :
+      TCV O R.program (erase (fnFieldTy (arrowAt σ T0))) w → Cd g w)
+    (hdat : HasData R.ctors R.sorts Cd) :
     FnStep R L Cd F (TcvAt O R) := by
   intro i s T Us v tparams inv eq hi hsi hT ⟨hv, T', hT', ho⟩ hs hl
   simp only [Link.dataSortsOk, Bool.and_eq_true, List.all_eq_true] at hD
@@ -741,16 +751,17 @@ theorem fnStep_tcv {O : Oracle} {R : InputRead} {L : Link} {Cd : Id → Value �
   have ho := ofTy_baseTy ho
   rw [hb] at ho
   obtain ⟨c, xs, Fs, rfl, hF, hxs⟩ := tcv_adt hv
+  have hcd := hdat _ _ _ _ _ ho
   cases ho with
   | @adt _ _ _ fs _ tparams' inv' eq' hc hs' _ hvs _ _ =>
   rw [hs] at hs'
   cases hs'
-  refine ⟨c, fs, xs, rfl, hc, ?_⟩
+  refine ⟨c, fs, xs, rfl, hcd, hc, ?_⟩
   have hct : ctorTys R.ctors R.sorts s (erase_all Us) c = some Fs := hF
   simp only [ctorTys, hc, hs, erase_all_length, hl, beq_self_eq_true, Bool.and_self, ↓reduceIte,
     Option.some.injEq] at hct
   subst hct
-  clear hF hc hv ho
+  clear hF hc hv ho hcd
   have hA : ∀ s ∈ L.dataSorts R, erase_all ((L.ins R).targs s) = (L.ins R).targs s := fun s hs =>
     (plainSort_spec (hS s hs)).choose_spec.choose_spec.choose_spec.2.2.1
   induction fs generalizing xs with
@@ -771,11 +782,15 @@ theorem fnStep_tcv {O : Oracle} {R : InputRead} {L : Link} {Cd : Id → Value �
       refine erase_tsubst_dsubst (fun x => ?_) T0
       rw [lookup_eraseSub]
       cases (tparams.zip Us').lookup x <;> simp [erase_erase]
-    refine ⟨fun hpl Cd => ?_, fun harr hok g hg hgT => hCd i hi g hg _ T0 _ hok hgT h,
+    refine ⟨fun hpl => ?_, fun harr hok g hg hgT => hCd i hi g hg _ T0 _ hok hgT h,
       fun _ _ => ⟨?_, _, he, ho⟩⟩
-    · have h1 := has_data_of_ofTy (Cd := Cd) (List.all_eq_true.mpr hS) (dataSorts_hK hS hκS) ho (by
-        rw [plainFieldE_subst, hU']; exact plainFieldE_of (A := L.ins R) hA hpl)
-      rwa [← fieldKindOfTy_erase, he, ← erase_substTy_dsubst, fieldKindOfTy_erase] at h1
+    · have key : ∀ Cd : Vals, HasData R.ctors R.sorts Cd → Has (L.sig R).kinds Cd (fieldKindOfTy
+          (L.ins R).name (Inox.Simplified.substTy (tparams.zip (erase_all Us)) T0)) _ :=
+          fun Cd hCd => by
+        have h1 := has_data_of_ofTy (Cd := Cd) (List.all_eq_true.mpr hS) (dataSorts_hK hS hκS) hCd ho
+          (by rw [plainFieldE_subst, hU']; exact plainFieldE_of (A := L.ins R) hA hpl)
+        rwa [← fieldKindOfTy_erase, he, ← erase_substTy_dsubst, fieldKindOfTy_erase] at h1
+      exact ⟨key Cd hdat, key _ fun _ _ _ _ _ _ => trivial⟩
     · rwa [erase_fnFieldTy, erase_arrowAt_dsubst] at h
 
 end Inox.Joined

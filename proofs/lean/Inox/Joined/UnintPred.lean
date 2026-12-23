@@ -60,7 +60,7 @@ def BoolKindsOk (D : List Data) (O : Oracle) (P : Program) (K : CMap) (C : Codes
 
 /-- The conditions of `predAlts` are sound where those under them are. -/
 theorem predAlts_ok (hO : O.Sound) (hTW : O.TypingWF P)
-    (hpr : PredEvalOk c.data O P c.names C CT M c.pr) {kd : List TypeBinding → List CVar → Expr → Bool}
+    (hpr : PredEvalOk noGraph c.data O P c.names C CT M c.pr) {kd : List TypeBinding → List CVar → Expr → Bool}
     (hkd : BoolKindsOk c.data O P c.names C CT M kd) {rec : Alts} (hrec : RecOk c.data O P c.names C CT M rec) :
     RecOk c.data O P c.names C CT M (predAlts c kd rec) := by
   intro full tenv ctx bs z k T A L hc hz hL
@@ -99,9 +99,9 @@ variable {is : List Interpretation} {fe : FunctionEquality} {ft : FunctionTypes}
 /-- What `buildU` gives is sound at every depth. -/
 theorem buildU_ok (hO : O.Sound)
     (hTW : O.TypingWF (.Program c.funs c.ctors c.sorts is fe ft)) (hty : LogosTyping)
-    (hwf : model_wf M) (hD : DataOk c.data)
+    (hwf : model_wf M) (hD : DataOk c.data) (hrp : C.Plain)
     (hfk : fkOk false (.Program c.funs c.ctors c.sorts is fe ft) c.fk = true)
-    (hpr : PredEvalOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M c.pr)
+    (hpr : PredEvalOk noGraph c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M c.pr)
     {kd : List TypeBinding → List CVar → Expr → Bool}
     (hkd : BoolKindsOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M kd)
     (hcmp : CmpOk O (.Program c.funs c.ctors c.sorts is fe ft) c.cmp)
@@ -126,7 +126,7 @@ theorem buildU_ok (hO : O.Sound)
     unfold buildStepU at hL
     split at hL
     · exact predAlts_ok hO hTW hpr hkd hrec _ _ _ _ _ _ _ _ _ hc hz hL
-    · exact buildStep_ok hO hTW hty hwf hD hfk hpr hcmp hkey hup hvals hG hle hcst hcalls hrec
+    · exact buildStep_ok hO hTW hty hwf hD hrp hfk hpr hcmp hkey hup hvals hG hle hcst hcalls hrec
         _ _ _ _ _ _ _ _ _ hc hz hL
   intro n
   induction n with
@@ -139,7 +139,7 @@ theorem buildU_ok (hO : O.Sound)
         (buildU c kd (n + 1)) := by
       intro full tenv ctx bs z k T A L hc hz hL0
       rcases List.mem_append.mp hL0 with hL | hL
-      · exact symAlts_ok hO hTW hD hG hle hcmp hup hcalls hz hL
+      · exact symAlts_ok hO hTW hrp hD hG hle hcmp hup hcalls hz hL
       · exact ih.2 _ _ _ _ _ _ _ _ _ hc hz hL
     exact ⟨h1, hstep h1⟩
 
@@ -174,8 +174,8 @@ theorem typsX_hold [FunTyping] {G : Graph} {O : Oracle} (hO : O.Sound) (hRsp : O
       (codesT O R.program (linkCd O R.program)) (linkCT O (linkCd O R.program) R L) M (boolT R) :=
     fun _ _ _ _ h hc => boolT_ok hO hRsp hTW hit h hc
   exact altsClauses_sound (c := linkBuild R r L V) hty hw hvals
-    (buildU_ok (c := linkBuild R r L V) hO hTW hty hw hS.data (fkOf_ok false _) hpr hkd (cmpTy_ok hO hTW)
-      (linkBuild_key hO hTW hL.typed.inj.1) hL.typed.syms hvals hG fnCodes_le hL.consts
+    (buildU_ok (c := linkBuild R r L V) hO hTW hty hw hS.data codesT_plain (fkOf_ok false _) hpr hkd (cmpTy_ok hO hTW)
+      (linkBuild_key hO hTW codesT_plain hL.typed.inj.1) hL.typed.syms hvals hG fnCodes_le hL.consts
       (hM.1 1) 12).2 hG (fun _ h => fnCodes_none h)
     (fun _ _ _ _ _ => mng_ty) (hM.1 1) ks
 

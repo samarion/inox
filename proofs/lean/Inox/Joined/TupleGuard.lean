@@ -173,7 +173,7 @@ mutual
 /-- The values of a sort of `tupPrim` are of its kind, lowered to themselves alone, and are of the
 sort in any program. -/
 theorem tup_self {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) {D : List Data}
-    {F : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop} {K : CMap}
+    {F : Id → List Ty → Option (Id × List LK)} {Cd : Vals} {K : CMap}
     {C : Codes} {CT : DCodes} :
     ∀ {T : Ty} {k : LK} {v : Value}, tupPrim T = some k → HasV D v T →
       Has F Cd k v ∧ VK K C k v v CT ∧ (∀ v', VK K C .any v v' CT → v' = v) ∧
@@ -213,11 +213,11 @@ theorem tup_self {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) 
     exact vk_primLike (PK.lk_primLike p) h1
 /-- `tup_self` of each value. -/
 theorem tups_self {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) {D : List Data}
-    {F : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop} {K : CMap}
+    {F : Id → List Ty → Option (Id × List LK)} {Cd : Vals} {K : CMap}
     {C : Codes} {CT : DCodes} :
     ∀ {Ts : List Ty} {ks : List LK} {vs : List Value}, tupPrims Ts = some ks →
       List.Forall₂ (HasV D) vs Ts →
-      Has F Cd (.tuple ks) (.TupleV vs) ∧ VKs K C ks vs vs CT ∧ 
+      Has F Cd (.tuple ks) (.TupleV vs) ∧ VKs K C ks vs vs CT ∧
         (∀ vs', AnyRs K C (fun k v v' => VK K C k v v' CT) vs vs' → vs' = vs) ∧
         ∀ E, List.Forall₂ (fun v T => O.has_type P E v T = true) vs Ts
   | [], _, _, h, hv => by
@@ -265,7 +265,7 @@ typing symbol by `typingGS` at a plain kind: the values of the sort of the query
 is `true` are of the type `T`, and are lowered to themselves. -/
 theorem guardUp_tup {G : Graph} {O : Oracle} (hO : O.Sound) {Ps P : Program}
     (hTW : O.TypingWF Ps) {D : List Data} (hD : DataOk D) (hPD : ProgData D P)
-    {S : LSig} {C : Codes} {C' : Ty → Codes} {Cd : Id → Value → Prop} {CT : DCodes}
+    {S : LSig} {C : Codes} {C' : Ty → Codes} {Cd : Vals} {CT : DCodes}
     {tys : List (Id × LK × Ty)} {g : Id} {T T' : Ty} {k : LK}
     {opn : Id → Inox.Joined.Mng}
     (hG : ∀ g0 k1 T1, tys.find? (·.1 == g) = some (g0, k1, T1) →

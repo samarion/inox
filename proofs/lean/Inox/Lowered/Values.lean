@@ -109,7 +109,7 @@ theorem nth_anyRs {K : CMap} {R : LK → Value → Value → Prop} : ∀ {vs vs'
 /-- The component of index `i` of a tuple of components of the kinds `ks` is of the kind at
 that index, and relates to that of the tuple it is lowered to. -/
 theorem nth_vks {K : CMap} {T : Id → List Ty → Option (Id × List LK)}
-    {Cd : Id → Value → Prop} : ∀ {ks : List LK} {vs vs' : List Value} {i : Int} {k : LK}
+    {Cd : Vals} : ∀ {ks : List LK} {vs vs' : List Value} {i : Int} {k : LK}
     {v : Value}, Has T Cd (.tuple ks) (.TupleV vs) → VKs K C ks vs vs' CT → nthK ks i = some k →
       nth vs i = .Ok v → Has T Cd k v ∧ ∃ v', nth vs' i = .Ok v' ∧ VK K C k v v' CT
   | [], _, _, _, _, _, _, _, hk, _ => by simp [nthK] at hk
@@ -217,7 +217,7 @@ theorem anyRs_pos {K : CMap} {R : LK → Value → Value → Prop} : ∀ {vs vs'
   | _, _, _, _, .nil, hn => by simp at hn
 
 theorem rels_pos {R : LK → Value → Value → Prop} : ∀ {ks : List LK} {vs vs' : List Value} {n : Nat}
-    {v : Value}, Rels R ks vs vs' → vs[n]? = some v →
+    {v : Value}, Own.Rels R ks vs vs' → vs[n]? = some v →
       ∃ k v', ks[n]? = some k ∧ vs'[n]? = some v' ∧ R k v v'
   | _ :: _, _ :: _, _ :: _, 0, _, h, hn => by cases hn; exact ⟨_, _, rfl, rfl, h.1⟩
   | _ :: _, _ :: _, _ :: _, n + 1, _, h, hn => rels_pos (n := n) h.2 hn
@@ -230,13 +230,13 @@ are related to those of what it is lowered to: as any values, or by the kinds of
 def AnyAdt (K : CMap) (C : Codes) (CT : DCodes) (c : Id) (θ : List Ty) (vs vs' : List Value) :
     Prop :=
   AnyRs K C (fun k v v' => VK K C k v v' CT) vs vs' ∨
-    ∃ s ks, K.kinds c θ = some (s, ks) ∧ Rels (fun k v v' => VK K C k v v' CT) ks vs vs'
+    ∃ s ks, K.kinds c θ = some (s, ks) ∧ Own.Rels (fun k v v' => VK K C k v v' CT) ks vs vs'
 
 /-- A construction is lowered to one of the constructor that `K` gives at some type arguments, with
-fields related as at them. -/
+the fields of its representative related as at them. -/
 theorem any_adt_inv {K : CMap} {CT : DCodes} {c : Id} {tps : List Ty} {vs : List Value} {t : Value}
     (h : VK K C .any (.ADTV c tps vs) t CT) :
-    ∃ c' tps' vs' θ, t = .ADTV c' tps' vs' ∧ K c θ = some c' ∧ AnyAdt K C CT c θ vs vs' := by
+    ∃ c' tps' vs' θ, t = .ADTV c' tps' vs' ∧ K c θ = some c' ∧ AnyAdt K C CT c θ (C.rep c tps vs) vs' := by
   cases vk_any.mp h with
   | prim hp => simp [IsPrim] at hp
   | adt hc hs => exact ⟨_, _, _, _, rfl, hc, .inl hs⟩

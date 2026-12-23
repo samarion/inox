@@ -200,7 +200,7 @@ theorem eval_args {env : Env} {as : List Expr} {vs : List Value} {n N : Int} (hN
 
 /-- An application of a variable that has a value in the semantics has it in the evaluator of the
 proofs, where the value is an integer or a Boolean. -/
-theorem evs_of_apply (hHE : HoldsEval O P) {tenv : List TypeBinding} {vars : List Binding} {y : Id}
+theorem evs_of_apply (hHE : HoldsEval noGraph O P) {tenv : List TypeBinding} {vars : List Binding} {y : Id}
     {f : Value} (hy : lookup_var vars y = .Ok f) {as : List Expr} {vs : List Value} {n m : Int}
     (hvs : eval_list O P true n (.Env tenv vars) as = .Ok vs) {a : Value}
     (ha : apply O P true m f vs = .Ok a) {k : SK} (hka : k.has a) :
@@ -250,7 +250,7 @@ theorem evs_of_apply (hHE : HoldsEval O P) {tenv : List TypeBinding} {vars : Lis
 /-- An application of a function value of a type of function values to arguments of the kinds of its
 parameters has a value of its kind, under total functions. -/
 theorem app_evs (htot : ∃ fs cs ss is eq, P = .Program fs cs ss is eq .TotalFunctions)
-    (hHE : HoldsEval O P) {fk : GFK} (hfk : fkOk false P fk = true) {tenv : List TypeBinding}
+    (hHE : HoldsEval noGraph O P) {fk : GFK} (hfk : fkOk false P fk = true) {tenv : List TypeBinding}
     {T : Ty} {Γ : List (Id × SK)} {vars : List Binding} (hE : EnvK Γ (.Env tenv vars)) {y : Id}
     {f : Value} {bs : List Binding} (hy : lookup_var vars y = .Ok f)
     (hf : O.has_type P (.Env tenv bs) f T = true) {as : List Expr} {ks : List SK} {n : Nat}
@@ -291,7 +291,7 @@ expression has there the value of the expression where those of `ds` are in the 
 with enough fuel. -/
 theorem named_env {tot : Bool} {sel : Expr → Option SK} {dom : List Id}
     (htot : tot = true → (∃ fs cs ss is eq, P = .Program fs cs ss is eq .TotalFunctions) ∧
-      HoldsEval O P) {fk : GFK} (hfk : fkOk false P fk = true) {tenv : List TypeBinding}
+      HoldsEval noGraph O P) {fk : GFK} (hfk : fkOk false P fk = true) {tenv : List TypeBinding}
     {T : Ty} {y : Id} {f : Value} {bs vars0 : List Binding}
     (hf : tot = true → lookup_var vars0 y = .Ok f ∧ O.has_type P (.Env tenv bs) f T = true)
     (hsel : ∀ t k vars, sel t = some k → (∀ x ∈ dom, lookup_var vars x = lookup_var vars0 x) →
@@ -341,7 +341,7 @@ applies is a function value of its type if functions are total. -/
 theorem negsApp_ok {O : Oracle} (hO : O.Sound) {fs : List FunDef} {cs : List Constructor} {ss : List ADTSort}
     {is : List Interpretation} {fe : FunctionEquality} {ft : FunctionTypes}
     (hTW : O.TypingWF (.Program fs cs ss is fe ft)) {tot : Bool}
-    (htot : tot = true → ft = .TotalFunctions ∧ HoldsEval O (.Program fs cs ss is fe ft))
+    (htot : tot = true → ft = .TotalFunctions ∧ HoldsEval noGraph O (.Program fs cs ss is fe ft))
     {fk : GFK} (hfk : fkOk false (.Program fs cs ss is fe ft) fk = true) {tenv : List TypeBinding}
     {T : Ty} {Γ : List (Id × SK)} {vars : List Binding} (hE : EnvK Γ (.Env tenv vars)) {y : Id}
     {f : Value} {bs : List Binding} (hf : tot = true → lookup_var vars y = .Ok f ∧

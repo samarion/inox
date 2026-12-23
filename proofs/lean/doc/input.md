@@ -1171,8 +1171,12 @@ encoders leave them as they are (`Encodes.strLit` and the like).
   (`Link.kf`, `Link.kfOkAt`): their values are of the kinds (`kA_hasH`), related
   to what they are lowered to (`fnK_vk`), and typed by the program of Logos,
   invariants included (`lowA_typed`).
+- **Function values that the query never applies.** A type of function values that
+  occurs only inside sets, maps, tuples or datatypes has no dispatcher in the query.
+  The link gives such a type a name of its own (`heldCodeGraphs`), at which its
+  values have codes like those of the others.
 - **One code.** Each function value has one code at a dispatcher where the query
-  quantifies over no function values (`oneCode_link`). A value of these kinds is
+  quantifies over no function values of its type (`oneCode_link`, `Link.oneK`). A value of these kinds is
   then lowered to values of one normal form (`vk_canon`), so an equality of the
   query with the empty set or map says that the value of the input is empty.
 - **Elements and entries.** The query names an element, or an entry, of an
@@ -1181,6 +1185,12 @@ encoders leave them as they are (`Encodes.strLit` and the like).
   equations of the query that define them are checked by lowering those of the
   input (`partEqs`, `partLow`) and hold by `set_parts_query` and
   `map_parts_query`.
+- **Tuples named by a datatype.** Logos reads a tuple as the construction of a
+  datatype, whose constructor `Link.td` gives. The components of a tuple with
+  function values are lowered along their types there too (`Link.ctxF`,
+  `Link.tdFnOk`).
+- **Arguments.** The datatypes of `Link.kf` are arguments of function values, at
+  the kind of their type (`Link.argN`).
 - **Typing symbols.** A typing symbol of such a type is read with the kind of the
   type, where the sort that its values are lowered to has no refined fields
   (`plainSym`).
@@ -1491,7 +1501,9 @@ of such typed terms (`TRef`), by recursion on their types:
 A constraint of the input may refine a type as well: where the input has
 `(forall ((y Int)) (=> (member y x) p))`, the variable `x` is of a set of integers
 of `p`, at any depth of sets and for any type of members whose equality is that
-of values (`refOf`, `refOf_sound`). `typingClauses_sound` is the one theorem: every
+of values (`refOf`, `refOf_sound`). Where the functions are partial, the quantifier
+says nothing of the instances that get stuck, so `p` has to have a value whatever the
+values of its variables (`elemTotal`, by `TotalK`). `typingClauses_sound` is the one theorem: every
 clause holds in each model of the definitions of the script where the terms hold
 values of their types. The theorems on the terms take these clauses as extra ones
 (`typedVarsX`).

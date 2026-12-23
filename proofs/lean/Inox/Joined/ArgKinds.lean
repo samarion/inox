@@ -80,8 +80,14 @@ def lamArgsB (D : List Data) (K : Id → List Ty → Option Id) (T : Id → List
 
 section
 variable [FunTyping] {D : List Data} {K : CMap} {cs : List (Id × List Ty)} {A : List (Id × Id)}
-  {Cd : Id → Value → Prop} {C : Codes} {CT : DCodes}
+  {Cd : Vals} {C : Codes} {CT : DCodes}
+  (hdir : ∀ p ∈ A, ∀ c tps ks, K.kinds c tps = some (p.1, ks) → ∀ vs,
+    C.rep c tps vs = vs ∧ Cd.data (.ADTV c tps vs))
 
+include hdir
+
+-- `back_vals` needs `hdir` through `back_val` alone
+set_option linter.unusedSectionVars false in
 mutual
 theorem back_val (hA : dataBackB D K K.kinds cs A = true) : ∀ (w : Value) {k : LK} {U : Ty},
     backB A k U = true → HasV D w U →
@@ -109,7 +115,9 @@ theorem back_val (hA : dataBackB D K K.kinds cs A = true) : ∀ (w : Value) {k :
           simp only [Bool.and_eq_true, decide_eq_true_eq] at h4
           obtain ⟨rfl, h4⟩ := h4
           obtain ⟨us, hH, hV⟩ := back_vals hA vs h4 hvs
-          exact ⟨.ADTV c tps us, .data hT hH, vk_adt_iff.mpr ⟨_, _, _, _, _, rfl, hK, hT, hV⟩⟩
+          have hd := hdir _ (List.contains_iff_mem.mp h) _ _ _ hT us
+          exact ⟨.ADTV c tps us, .data hT hH hd.2,
+            vk_adt_iff.mpr ⟨_, _, _, _, _, rfl, hK, hT, by rw [hd.1]; exact hV⟩⟩
         · cases h4
     case h_12 ks Ts =>
       match w, hw with
@@ -167,13 +175,17 @@ theorem back_vals (hA : dataBackB D K K.kinds cs A = true) : ∀ (ws : List Valu
         exact ⟨v :: vs, .tupleCons h1 h4, by simp only [VKs]; exact ⟨h2, h5⟩⟩
 end
 
+omit hdir in
 /-- **Values of the query of the types `Us` are ones that values of the input are lowered to**, for
 the kinds and types that `lamArgsB` accepts. -/
 theorem lamArgs_back {ks : List LK} {Us : List Ty} {ws : List Value}
-    (h : lamArgsB D K K.kinds cs ks Us = true) (hw : List.Forall₂ (HasV D) ws Us) :
+    (h : lamArgsB D K K.kinds cs ks Us = true)
+    (hdir : ∀ p ∈ closePairs D K K.kinds cs (D.length + 1) (kindsPairs ks Us), ∀ c tps ks',
+      K.kinds c tps = some (p.1, ks') → ∀ vs, C.rep c tps vs = vs ∧ Cd.data (.ADTV c tps vs))
+    (hw : List.Forall₂ (HasV D) ws Us) :
     ∃ vs, Has K.kinds Cd (.tuple ks) (.TupleV vs) ∧ VKs K C ks vs ws CT := by
   simp only [lamArgsB, Bool.and_eq_true] at h
-  exact back_vals h.1 ws h.2 (hasVs_iff.mpr hw)
+  exact back_vals hdir h.1 ws h.2 (hasVs_iff.mpr hw)
 
 end
 

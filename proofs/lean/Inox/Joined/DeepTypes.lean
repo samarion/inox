@@ -30,18 +30,18 @@ theorem coded_tuple {Ts : List Ty} {ys : List Value} {b : Value}
     (h : Coded O P cd K CT (.TupleType Ts) (.TupleV ys) b) (hl : ys.length = Ts.length) :
     ∃ bs, TupleOf b bs ∧ CodedL O P cd K CT Ts ys bs := by
   have go : ∀ {Ts : List Ty} {ks : List LK} {ys bs : List Value}, (∀ T ∈ Ts, FoTy P T ∨ SameTy P T) →
-      ys.length = Ts.length → VKs K (codesT O P cd) ks ys bs CT → CodedL O P cd K CT Ts ys bs := by
+      ys.length = Ts.length → Own.VKs K (codesT O P cd) ks ys bs CT → CodedL O P cd K CT Ts ys bs := by
     intro Ts
     induction Ts with
     | nil =>
       intro ks ys bs _ hl h
       cases ys <;> simp at hl
-      cases ks <;> cases bs <;> simp only [VKs] at h
+      cases ks <;> cases bs <;> simp only [Own.VKs] at h
       exact .nil
     | cons T Ts ih =>
       intro ks ys bs hT hl h
       cases ys <;> simp at hl
-      cases ks <;> cases bs <;> simp only [VKs] at h
+      cases ks <;> cases bs <;> simp only [Own.VKs] at h
       exact .cons (coded_leaf (hT T (.head _)) h.1) (ih (fun U hU => hT U (.tail _ hU)) hl h.2)
   cases h with
   | fo hT h =>
@@ -71,14 +71,14 @@ theorem coded_map {A B t u : Ty} {ys : List MapEntry} {d b : Value}
     (h : Coded O P cd K CT (.MapType A B) (.MapV t u ys d) b) :
     ∃ t' u' bs δ, b = .MapV t' u' bs δ ∧ ∃ (k : LK) (R : Value → Value → Prop),
       (∀ x a, R x a → Coded O P cd K CT B x a) ∧
-      Looks (fun a b => VK K (codesT O P cd) k a b CT) R ys d bs δ ∧
+      Looks (fun a b => Own.VK K (codesT O P cd) k a b CT) R ys d bs δ ∧
       ∀ x, ValOf ys d x → canonD x = canonD d → R x δ := by
   cases h with
   | fo hT h =>
     obtain ⟨e, w, t', u', bs, δ, rfl, h1⟩ := low_map h
     simp only [FoTy, foTy, Bool.and_eq_true] at hT
     exact ⟨t', u', bs, δ, rfl, e, _, fun x a r => .fo hT.2 r.2, looks_of h1,
-      fun x hx he => ⟨hx, vk_leftD w _ _ _ h1.1 he.symm⟩⟩
+      fun x hx he => ⟨hx, Own.vk_leftD w _ _ _ h1.1 he.symm⟩⟩
   | same hT h => exact absurd hT.step (by simp [SameStep, scalarT])
   | map hA hB hR h hd => exact ⟨_, _, _, _, rfl, _, _, hR, h, hd⟩
 
@@ -159,7 +159,7 @@ theorem typed_of_low_class {E : List Binding} {T : Ty}
     (hT : ctOk (pCs P) (pSs P) GT (totalFns P) opn T = true)
     (ht : HasTyOk (pSs P) T = true) {k : LK} {u v a b : Value}
     (hu : O.has_type P (.Env [] E) u T = true) (hv : O.has_type P (.Env [] E) v (erase T) = true)
-    (ha : VK K (codesT O P cd) k u a CT) (hb : Coded O P cd K CT (erase T) v b)
+    (ha : Own.VK K (codesT O P cd) k u a CT) (hb : Coded O P cd K CT (erase T) v b)
     (hn : ¬ DfltIn O P cd (erase T) v b) (hc : canonD a = canonD b) :
     O.has_type P (.Env [] E) v T = true := by
   have tv := tcv_of_has_type_nil hO hTW hF ((hasTyOk_erase _).trans ht) hv
@@ -176,7 +176,7 @@ theorem typed_of_low {E : List Binding} : ∀ {T : Ty},
     deepOk (pCs P) (pSs P) GT (totalFns P) opn T = true →
     HasTyOk (pSs P) T = true → ∀ {k : LK} {u v a b : Value},
       O.has_type P (.Env [] E) u T = true → O.has_type P (.Env [] E) v (erase T) = true →
-      VK K (codesT O P cd) k u a CT → Coded O P cd K CT (erase T) v b → ¬ DfltIn O P cd (erase T) v b →
+      Own.VK K (codesT O P cd) k u a CT → Coded O P cd K CT (erase T) v b → ¬ DfltIn O P cd (erase T) v b →
       canonD a = canonD b → O.has_type P (.Env [] E) v T = true := by
   intro T hT ht k u v a b hu hv ha hb hn hc
   match T, hT with
@@ -243,12 +243,12 @@ theorem typed_of_low {E : List Binding} : ∀ {T : Ty},
       have := tcv_of_has_type_nil hO hTW hF hAt (hve _ _ h).1; rwa [hA] at this
     have H := look_match_eqv (E := fun x y => O.has_type P (.Env [] E) x B = true ↔
         O.has_type P (.Env [] E) y B = true) (fun h => h.symm) (fun h h' => h.trans h')
-      (looks_of h1) h2 hc (vk_leftD e) (vk_leftD e')
+      (looks_of h1) h2 hc (Own.vk_leftD e) (Own.vk_leftD e')
       (fun p hp q hq c c' r1 r2 h => by
         obtain ⟨_, hm⟩ := entryKeys_mem hp
         obtain ⟨_, hm'⟩ := entryKeys_mem hq
         exact low_canonD hK hFA hA (keyU hm) (keyV hm') r1 r2 h)
-      (fun x hx he => ⟨hx, vk_leftD w _ _ _ h1.1 he.symm⟩) hd2
+      (fun x hx he => ⟨hx, Own.vk_leftD w _ _ _ h1.1 he.symm⟩) hd2
       fun x y c c' hx hy _ hc' r1 r2 h => ⟨fun _ => typed_of_low hB ht.2 (valU hx) (valV hy) r1.2
         (hR _ _ r2) (fun h => hn (.map hy hc' h)) h, fun _ => valU hx⟩
     have hdt : O.has_type P (.Env [] E) d' B = true := typed_of_low hB ht.2 hud hvd h1.1 (hR _ _ h2.1)
@@ -276,7 +276,7 @@ theorem typeds_of_low {E : List Binding} : ∀ {Ts : List Ty},
     ∀ {ks : List LK} {us vs as bs : List Value},
       List.Forall₂ (fun v T => O.has_type P (.Env [] E) v T = true) us Ts →
       List.Forall₂ (fun v T => O.has_type P (.Env [] E) v T = true) vs (erase_all Ts) →
-      VKs K (codesT O P cd) ks us as CT → CodedL O P cd K CT (erase_all Ts) vs bs →
+      Own.VKs K (codesT O P cd) ks us as CT → CodedL O P cd K CT (erase_all Ts) vs bs →
       ¬ DfltInL O P cd (erase_all Ts) vs bs → canonDs as = canonDs bs →
       List.Forall₂ (fun v T => O.has_type P (.Env [] E) v T = true) vs Ts
   | [], _, _, _, _, _, _, _, _, hv, _, _, _, _ => by
@@ -286,7 +286,7 @@ theorem typeds_of_low {E : List Binding} : ∀ {Ts : List Ty},
     simp only [HasTysOk, Bool.and_eq_true] at ht
     simp only [erase_all] at hv hb hn
     cases hu with | cons hu hus => cases hv with | cons hv hvs => cases hb with | cons hb hbs =>
-    cases ks <;> cases as <;> simp only [VKs] at ha
+    cases ks <;> cases as <;> simp only [Own.VKs] at ha
     simp only [canonDs, List.cons.injEq] at hc
     exact .cons (typed_of_low hT.1 ht.1 hu hv ha.1 hb (fun h => hn (.head h)) hc.1)
       (typeds_of_low hT.2 ht.2 hus hvs ha.2 hbs (fun h => hn (.tail h)) hc.2)
