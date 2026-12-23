@@ -286,7 +286,7 @@ def totalK [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (ls : List TRe
   K ++ (builtRuns D S ds (defCallIn ds D) 16 (J ++ K)).filter fun q => !(J ++ K).contains q
 
 /-- `totalK`, which reads the equations of the query once for all calls. -/
-def totalKOnce [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (J : List (SmtTerm × SmtTerm)) :
+def totalKOnce [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (ls : List TRef) (J : List (SmtTerm × SmtTerm)) :
     List (SmtTerm × SmtTerm) :=
   let C := totalCands R r L
   let D := dataOf r
@@ -295,12 +295,12 @@ def totalKOnce [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (J : List 
   let fs := freeFns R r L
   let ds := callDefs r fs
   let K := totalIter R r L fs (structFns D S ds (ds.length + 1) []) (C.filter (appCallIn R L D S))
-    (C.filter fun c => (defEqT T c).isSome) (C.filter fun c => (freeOf fs D c).isSome) J 3
+    (C.filter fun c => (defEqT T c).isSome) (C.filter fun c => (freeOf fs D c).isSome) ls J 3
     (modelCalls R r L (linkVals R r L J) C)
   K ++ (builtRuns D S ds (defCallIn ds D) 16 (J ++ K)).filter fun q => !(J ++ K).contains q
 
 @[csimp] theorem totalK_eq_once : @totalK = @totalKOnce := by
-  funext _ R r L J
+  funext _ R r L ls J
   simp only [totalK, totalKOnce, defEqT_eq]
 
 /-- The equations of the calls of functions of `J`, which have values where their guards hold, under
@@ -557,7 +557,7 @@ theorem inv_totalK [ByResults] [PerLink O R L] (hO : O.Sound) (hRsp : O.Respects
       Inv G O (linkProgram R r L) (dataOf r) (sigsR r) M (J ++ K) →
         Inv G O (linkProgram R r L) (dataOf r) (sigsR r) M (J ++ totalIter R r L (freeFns R r L)
           (structFns (dataOf r) (sigsR r) (callDefs r (freeFns R r L))
-            ((callDefs r (freeFns R r L)).length + 1) []) Ca Cd Cf J n K) := by
+            ((callDefs r (freeFns R r L)).length + 1) []) Ca Cd Cf ls J n K) := by
     intro Ca Cd Cf n
     induction n with
     | zero => exact fun _ h => h
