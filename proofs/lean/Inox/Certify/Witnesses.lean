@@ -178,13 +178,42 @@ def argConsts : List SmtTerm → List LK → List Ty → Option (List ArgConst)
   | .UConst n _ :: us, k :: ks, A :: As => (argConsts us ks As).map ((n, k, A) :: ·)
   | _, _, _ => none
 
+mutual
+/-- The types of function values in the type `T` that don't depend on variables, those of the
+parameters of others among them. -/
+def fnTysIn : Ty → List Ty
+  | .FunctionType Ts U =>
+    (if sameClosed [] (.FunctionType Ts U) (.FunctionType Ts U) then [.FunctionType Ts U] else []) ++
+      (fnTysInL Ts ++ fnTysIn U)
+  | .PiType ps U =>
+    (if sameClosed [] (.PiType ps U) (.PiType ps U) then [.PiType ps U] else []) ++
+      (fnTysInP ps ++ fnTysIn U)
+  | .SigmaType ps U => fnTysInP ps ++ fnTysIn U
+  | .RefinementType _ T _ | .SetType T | .BagType T => fnTysIn T
+  | .MapType T U => fnTysIn T ++ fnTysIn U
+  | .TupleType Ts | .ADTType _ Ts => fnTysInL Ts
+  | _ => []
+/-- `fnTysIn` of each type. -/
+def fnTysInL : List Ty → List Ty
+  | [] => []
+  | T :: Ts => fnTysIn T ++ fnTysInL Ts
+/-- `fnTysIn` of the type of each parameter. -/
+def fnTysInP : List Param → List Ty
+  | [] => []
+  | .Param _ T :: ps => fnTysIn T ++ fnTysInP ps
+end
+
 /-- The arguments that the steps of `r` name where a function value of one of the terms `ts` isn't of
-a type of a typing symbol: those of the applications of the term, with the constants that may say
-that it isn't of the type. -/
+a type of a typing symbol, or of one in the types of `ts`, such as that of a parameter, which
+has refinements: those of the applications of the term, with the constants that may say that it isn't
+of the type. -/
 def witCands (R : InputRead) (r : TermSteps) (L : Link) (names : Std.HashSet native_String)
     (ts : List TRef) : List ArgWit :=
   let D := dataOf r
-  let tys := (L.tys.map fun (_, _, T) => T).filter fun T => (fnParts T).isSome
+  let inner : List Ty := List.eraseDupsBy tyBeq (ts.flatMap fun t => fnTysIn t.T)
+  let syms : List Ty := L.tys.map fun (_, _, T) => T
+  let tys := (inner ++ syms).filter fun T =>
+    (fnParts T).isSome && !sameClosed [] T (erase T)
   if tys.isEmpty then [] else
   let A := appTermsOf D (sigsR r) (callsI r) ++ codeFailTerms r L (callsI r)
   ts.flatMap fun t => tys.flatMap fun T =>
