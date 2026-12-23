@@ -26,7 +26,7 @@ def scopedParams : List Param → List (Id × Ty)
 
 /-- The variables of the query that witness the parameters `ps` under `Γc`, and those of the
 variables `xs` that the parameters don't shadow. -/
-def witGroup (S : LSig) (Γc : Id → Option (Expr × LK)) (cg : List (Ty × Id)) (ω : List (Id × Id))
+def witGroup (S : LSig) (Γc : Id → Option (Expr × LK)) (cg : Wits) (ω : List (Id × Id))
     (Γ xs : List (Id × Ty)) (ps : List Param) : List QVar × List QVar :=
   if (param_ids ps).Nodup then
     (lowVars (wctxD S Γc cg ω ps) Γ (scopedParams ps),
@@ -43,10 +43,10 @@ def negParams (R : InputRead) : List (List Param) :=
 /-- The variables of the query, of the types `Γ`, that witness the quantifiers that the input
 negates. -/
 def witGroups (R : InputRead) (L : Link) (Γ : List (Id × Ty)) : List (List QVar × List QVar) :=
-  (negParams R).map (witGroup (L.sig R) (L.ctx R) (L.wg R) L.ω Γ (inputVars R))
+  (negParams R).map (witGroup (L.sig R) (L.ctx R) (L.wits R) L.ω Γ (inputVars R))
 
 theorem wctxD_congr {S S' : LSig} (h : dataWit S = dataWit S') (Γc : Id → Option (Expr × LK))
-    (cg : List (Ty × Id)) (ω : List (Id × Id)) :
+    (cg : Wits) (ω : List (Id × Id)) :
     ∀ ps, wctxD S Γc cg ω ps = wctxD S' Γc cg ω ps
   | [] => rfl
   | .Param x T :: ps => by
@@ -54,10 +54,10 @@ theorem wctxD_congr {S S' : LSig} (h : dataWit S = dataWit S') (Γc : Id → Opt
 
 /-- What links that agree on the variables and on their witnesses give is the same. -/
 theorem witGroups_congr {R : InputRead} {L L' : Link}
-    (hd : dataWit (L.sig R) = dataWit (L'.sig R)) (hc : L.ctx R = L'.ctx R) (hg : L.wg R = L'.wg R)
+    (hd : dataWit (L.sig R) = dataWit (L'.sig R)) (hc : L.ctx R = L'.ctx R) (hg : L.wits R = L'.wits R)
     (hω : L.ω = L'.ω) {Γ : List (Id × Ty)} : witGroups R L Γ = witGroups R L' Γ := by
-  have : witGroup (L.sig R) (L.ctx R) (L.wg R) L.ω Γ (inputVars R) =
-      witGroup (L'.sig R) (L'.ctx R) (L'.wg R) L'.ω Γ (inputVars R) := by
+  have : witGroup (L.sig R) (L.ctx R) (L.wits R) L.ω Γ (inputVars R) =
+      witGroup (L'.sig R) (L'.ctx R) (L'.wits R) L'.ω Γ (inputVars R) := by
     funext ps
     simp only [witGroup, wctxD_congr hd, hc, hg, hω]
   simp only [witGroups, this]
@@ -150,10 +150,9 @@ theorem scopedParams_typed {O : Oracle} {P : Program} (hTW : O.TypingWF P) :
 witness `vs` of the quantifier is of these types and the variables of the query have its values. -/
 theorem witGroup_typed [FunTyping] {D : List Data} {G : Graph} {O : Oracle} {P Q : Program} {S : LSig}
     {C : Codes} {Cd : Id → Value → Prop} {CT : DCodes} {n : Int} {Γc : Id → Option (Expr × LK)}
-    {cg : List (Ty × Id)} {ω : List (Id × Id)} {Γ xs : List (Id × Ty)} {vars bs' : List Binding}
+    {cg : Wits} {ω : List (Id × Id)} {Γ xs : List (Id × Ty)} {vars bs' : List Binding}
     (hO : O.Sound) (hTW : O.TypingWF Q)
-    (hCg : ∀ U g, witFnKind cg U = some (.code g) → ∀ vars v,
-      O.has_type Q (.Env [] vars) v U = true → Cd g v)
+    (hCg : WitsOk O Q cg S.kinds Cd)
     (hDK : ∀ s tps E v, S.dsorts s = true → erase_all tps = S.dtargs s → closedTys tps = true →
       O.has_type Q E v (.ADTType s tps) = true →
       Has S.kinds Cd (.data s) v ∧ contains_function v = false)
@@ -162,7 +161,7 @@ theorem witGroup_typed [FunTyping] {D : List Data} {G : Graph} {O : Oracle} {P Q
     (hV : ∀ q A, Γ.lookup q = some A → ∃ w, lookup_var bs' q = .Ok w ∧ HasV D w A)
     {ps : List Param} {vs : List Value} (hp : O.params_have_types Q (.Env [] vars) vs ps = true)
     (hW : ∀ p ∈ named cg ω ps vs, WitL S.cmap C (.Env [] bs') p cg ω CT (dataWit S))
-    (hK : KeysIn CT (keysOf cg ω ps)) :
+    (hK : KeysIn CT cg (keysOf cg ω ps)) :
     ∃ E, QVarsTyped D O Q S.cmap C CT Γ E (.Env [] bs')
       ((witGroup S Γc cg ω Γ xs ps).1 ++ (witGroup S Γc cg ω Γ xs ps).2) := by
   unfold witGroup

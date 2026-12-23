@@ -127,10 +127,11 @@ theorem mapKeysOk_key {τs : List (Id × Id)} {dk : Id → Bool} :
   | .RefinementType _ T _, h => mapKeysOk_key (A := T) (by simpa only [keyTyOk] using h)
   | .TupleType Ts, h => by
     simp only [mapKeysOk]; exact mapsKeysOk_key (by simpa only [keyTyOk] using h)
-  | .TypeParameter _, h | .FPType _ _, h => by simpa only [keyTyOk, mapKeysOk] using h
+  | .TypeParameter _, h => by simpa only [keyTyOk, mapKeysOk] using h
   | .SetType _, h | .MapType _ _, h => by simp [keyTyOk] at h
   | .IntegerType, _ | .BooleanType, _ | .BVType _ _, _ | .CharType, _ | .UnitType, _
-  | .ADTType _ _, _ | .RealType, _ | .StringType, _ | .RoundingModeType, _ | .BagType _, _
+  | .FPType _ _, _ | .ADTType _ _, _ | .RealType, _ | .StringType, _ | .RoundingModeType, _
+  | .BagType _, _
   | .FunctionType _ _, _ | .PropType, _ | .PiType _ _, _ | .SigmaType _ _, _ => by simp [mapKeysOk]
 /-- `mapKeysOk_key` of each type. -/
 theorem mapsKeysOk_key {τs : List (Id × Id)} {dk : Id → Bool} :
@@ -147,64 +148,64 @@ datatypes in it are. -/
 theorem ek_ofTy (hO : O.Sound) (hTW : O.TypingWF P)
     (hd : ∀ s, ds s = true → ∀ v, O.has_type P (.Env [] vars) v (.ADTType s []) = true →
       OfTy (pCs P) (pSs P) (.ADTType s []) v) :
-    ∀ {A : Ty} {k : LK}, ekOf τ ds A = some k → mapKeysOk τs dk A = true → ∀ {v : Value},
+    ∀ {A : Ty} {k : LK}, ekOf τ ds A = some k → ∀ {v : Value},
       O.has_type P (.Env [] vars) v A = true → OfTy (pCs P) (pSs P) A v
-  | .IntegerType, _, _, _, _, hv | .BooleanType, _, _, _, _, hv | .RealType, _, _, _, _, hv
-  | .StringType, _, _, _, _, hv | .CharType, _, _, _, _, hv | .UnitType, _, _, _, _, hv
-  | .RoundingModeType, _, _, _, _, hv | .TypeParameter _, _, _, _, _, hv =>
+  | .IntegerType, _, _, _, hv | .BooleanType, _, _, _, hv | .RealType, _, _, _, hv
+  | .StringType, _, _, _, hv | .CharType, _, _, _, hv | .UnitType, _, _, _, hv
+  | .RoundingModeType, _, _, _, hv | .TypeParameter _, _, _, _, hv =>
     ofTy_of_typed hO hTW (by simp [erase, tcvTy]) hv
-  | .BVType _ _, _, h, _, _, hv => by
+  | .BVType _ _, _, h, _, hv => by
     simp only [ekOf] at h
     split at h
     · next hw => exact ofTy_of_typed hO hTW (by simpa [erase, tcvTy] using hw) hv
     · cases h
-  | .FPType _ _, _, _, hm, _, hv =>
-    ofTy_of_typed hO hTW (by simpa [erase, tcvTy, mapKeysOk] using hm) hv
-  | .ADTType s [], _, h, _, v, hv => by
+  | .FPType _ _, _, h, _, hv => by
+    simp only [ekOf] at h
+    split at h
+    · next hw => exact ofTy_of_typed hO hTW (by simpa [erase, tcvTy] using hw) hv
+    · cases h
+  | .ADTType s [], _, h, v, hv => by
     simp only [ekOf] at h
     split at h
     · next hs => exact hd s hs v hv
     · cases h
-  | .RefinementType _ T _, _, h, hm, _, hv =>
-    .refine (ek_ofTy hO hTW hd (A := T) h (by simpa only [mapKeysOk] using hm)
-      ((has_type_ref hO hTW).mp hv).1)
-  | .TupleType Ts, _, h, hm, v, hv => by
+  | .RefinementType _ T _, _, h, _, hv =>
+    .refine (ek_ofTy hO hTW hd (A := T) h ((has_type_ref hO hTW).mp hv).1)
+  | .TupleType Ts, _, h, v, hv => by
     obtain ⟨ks, hks, -⟩ := Option.map_eq_some_iff.mp h
     obtain ⟨vs, rfl, hvs⟩ := (has_type_tuple hO hTW).mp hv
-    exact .tuple (ek_ofTys hO hTW hd hks (by simpa only [mapKeysOk] using hm) hvs)
-  | .SetType A, _, h, hm, v, hv => by
+    exact .tuple (ek_ofTys hO hTW hd hks hvs)
+  | .SetType A, _, h, v, hv => by
     obtain ⟨k, hk, -⟩ := Option.map_eq_some_iff.mp h
     obtain ⟨b, xs, rfl, hb, hx, f, hdi⟩ := (has_type_set hO hTW).mp hv
     rw [env_types, resolve_empty hO] at hb
-    exact .set (fun x hx' => ek_ofTy hO hTW hd hk (by simpa only [mapKeysOk] using hm) (hx x hx')) hb
+    exact .set (fun x hx' => ek_ofTy hO hTW hd hk (hx x hx')) hb
       fun hp => nodup_of_distinct_values hO hdi hp
-  | .MapType A B, _, h, hm, v, hv => by
+  | .MapType A B, _, h, v, hv => by
     simp only [ekOf] at h
     split at h
     case h_2 => cases h
     case h_1 hkk hkv =>
-    simp only [mapKeysOk, Bool.and_eq_true] at hm
     obtain ⟨a, b, xs, d, rfl, ha, hb, hdt, hx, f, hdi⟩ := (has_type_map hO hTW).mp hv
     rw [env_types, resolve_empty hO] at ha hb
-    exact .map (fun k w he => ek_ofTy hO hTW hd hkk (mapKeysOk_key hm.1) (hx k w he).1)
-      (fun k w he => ek_ofTy hO hTW hd hkv hm.2 (hx k w he).2)
-      (ek_ofTy hO hTW hd hkv hm.2 hdt) ha hb fun hp => nodup_of_distinct_values hO hdi hp
-  | .ADTType _ (_ :: _), _, h, _, _, _ | .BagType _, _, h, _, _, _ | .FunctionType _ _, _, h, _, _, _
-  | .PropType, _, h, _, _, _ | .PiType _ _, _, h, _, _, _ | .SigmaType _ _, _, h, _, _, _ => by
+    exact .map (fun k w he => ek_ofTy hO hTW hd hkk (hx k w he).1)
+      (fun k w he => ek_ofTy hO hTW hd hkv (hx k w he).2)
+      (ek_ofTy hO hTW hd hkv hdt) ha hb fun hp => nodup_of_distinct_values hO hdi hp
+  | .ADTType _ (_ :: _), _, h, _, _ | .BagType _, _, h, _, _ | .FunctionType _ _, _, h, _, _
+  | .PropType, _, h, _, _ | .PiType _ _, _, h, _, _ | .SigmaType _ _, _, h, _, _ => by
     simp [ekOf] at h
 /-- `ek_ofTy` of each component. -/
 theorem ek_ofTys (hO : O.Sound) (hTW : O.TypingWF P)
     (hd : ∀ s, ds s = true → ∀ v, O.has_type P (.Env [] vars) v (.ADTType s []) = true →
       OfTy (pCs P) (pSs P) (.ADTType s []) v) :
-    ∀ {As : List Ty} {ks : List LK}, ekOfs τ ds As = some ks → mapsKeysOk τs dk As = true → ∀ {vs : List Value},
+    ∀ {As : List Ty} {ks : List LK}, ekOfs τ ds As = some ks → ∀ {vs : List Value},
       List.Forall₂ (fun v T => O.has_type P (.Env [] vars) v T = true) vs As →
         Inox.Simplified.OfTys (pCs P) (pSs P) (As.map (Param.Param "")) vs
-  | [], _, _, _, _, .nil => .nil
-  | A :: As, _, h, hm, _, .cons hv hvs => by
-    simp only [mapsKeysOk, Bool.and_eq_true] at hm
+  | [], _, _, _, .nil => .nil
+  | A :: As, _, h, _, .cons hv hvs => by
     simp only [ekOfs] at h
     split at h <;> cases h
-    next hk hks => exact .cons (ek_ofTy hO hTW hd hk hm.1 hv) (ek_ofTys hO hTW hd hks hm.2 hvs)
+    next hk hks => exact .cons (ek_ofTy hO hTW hd hk hv) (ek_ofTys hO hTW hd hks hvs)
 end
 
 end
@@ -415,12 +416,12 @@ theorem ek_right (hO : O.Sound) (hTW : O.TypingWF P) (hD : DataOk D) (hF : FoDat
       · obtain ⟨⟨_, rfl⟩, rfl⟩ := hk; exact .inl rfl
       · obtain ⟨_, -, rfl⟩ := hk; exact .inl rfl) ((key_right (τs := τs) hD hF hR h hok rfl hk).2 w hw ht)]
     exact hk
-  | .FPType _ _, _, h, hok, hm, v, v', w, _, hk, ht, hw, _ => by
+  | .FPType _ _, _, h, hok, _, v, v', w, _, hk, ht, hw, _ => by
     rw [canonD_atom (b := v') (by
       simp only [ekOf] at h
       split at h <;> cases h
       obtain ⟨_, -, rfl⟩ := hk; exact .inl rfl) ((key_right (τs := τs) hD hF hR h hok
-        (by simpa only [keyTyOk, mapKeysOk] using hm) hk).2 w hw ht)]
+        rfl hk).2 w hw ht)]
     exact hk
   | .RealType, _, h, _, _, v, v', w, hv, hk, ht, hw, _ => by
     cases h
@@ -433,7 +434,7 @@ theorem ek_right (hO : O.Sound) (hTW : O.TypingWF P) (hD : DataOk D) (hF : FoDat
     cases h
     obtain ⟨hv0, rfl⟩ := hk
     have hvV : HasV D v' .StringType := by
-      cases ek_ofTy (τ := τ) (τs := τs) (ds := ds) (dk := dk) hO hTW hd (A := .StringType) rfl rfl hv with
+      cases ek_ofTy (τ := τ) (ds := ds) hO hTW hd (A := .StringType) rfl hv with
       | str h => simpa only [HasV] using h
     have he := (trV_canonD_eq hD (T := .StringType) ⟨trivial, .inl trivial⟩ hvV hw).mp ht
     obtain rfl := canonD_prim_eq (by obtain ⟨_, rfl⟩ := hv0; rfl) he
@@ -530,7 +531,7 @@ theorem ek_right (hO : O.Sound) (hTW : O.TypingWF P) (hD : DataOk D) (hF : FoDat
     have hokB : ekTyOk D τ τs M B = true := by exact hok.1.2
     simp only [lowTy] at hw
     obtain ⟨_, _, es, d, rfl, -, -, hdt, hes, -⟩ := (has_type_map hO hTW).mp hv
-    have hks := fun a b he => ek_ofTy hO hTW hd hkk (mapKeysOk_key hm.1) (hes a b he).1
+    have hks := fun a b he => ek_ofTy hO hTW hd hkk (hes a b he).1
     have hvs := fun a b hm => (hes a b hm).2
     obtain ⟨A', B', ws, dw, rfl, hA', hB', hFA, hFB, hKI, hdw, hws⟩ := hasV_map hw
     cases v' <;> simp only [VK] at hk
