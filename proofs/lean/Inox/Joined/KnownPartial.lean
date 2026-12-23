@@ -1,7 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
-public import Inox.Joined.PerKnown
+public import Inox.Joined.SameData
 import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
@@ -360,33 +360,9 @@ theorem knR_open {T : Ty} (hT : KnR P T) : OpenTcv O P T := by
     (open_type hTW h)
   rwa [QEquiv.resolveT_nil, hE] at this
 
-/-- Types whose values with any answers that agree with determination are values of type-checked
-closures, and that Inox gives exactly to these, are given so by any such answers. -/
-theorem argsTold_open {qa : Question → Bool} (hqa : O.ConsistentC qa) {Ts : List Ty}
-    (hk : ∀ T ∈ Ts, OpenTcv O P T)
-    (h : ∀ T ∈ Ts, ∀ v, O.has_type P (.Env [] []) v T = true ↔ TCV O P T v) :
-    ArgsTold (O.withAnswers qa) P Ts := fun xs => by
-  have hq : (O.withAnswers qa).have_types P (.Env [] []) xs Ts =
-      qa (.have_types P (.Env [] []) xs Ts) :=
-    congrFun (Oracle.answer_withAnswers (O := O) qa) (.have_types P (.Env [] []) xs Ts)
-  rw [hq]
-  refine ⟨fun hx => tcvl_oracle (tcvl_of_openTcv hTW hk (fun _ h => h) (openAns_of hqa hx)),
-    fun hx => ?_⟩
-  exact hqa.2 _ _ (hTW.true_detC (.have_types P (.Env [] []) xs Ts) (by simp [Question.IsExt])
-    ((argsTold_of hO hTW h xs).2 (tcvl_oracle hx)))
-
 end
 
 /-! ## Sameness -/
-
-theorem sameStep_mono {O : Oracle} {E E' : Ty → Prop} (hE : ∀ T, E T → E' T) {T : Ty}
-    (h : SameStep O P E T) : SameStep O P E' T := by
-  cases h with
-  | fo h => exact .fo h
-  | tuple h => exact .tuple fun T hT => hE T (h T hT)
-  | adt heq h => exact .adt heq fun c Fs hF T hT => hE T (h c Fs hF T hT)
-  | fn hG h => exact .fn hG (hE _ h)
-  | map hK hf hC hu h => exact .map hK hf hC hu (hE _ h)
 
 /-- Types built of datatypes of `knSorts` from types of `SameTy` are of `SameTy`. -/
 theorem sameTy_kb {O' : Oracle} (hK : ∀ T, Kn P T → SameTy O' P T) {T : Ty}
@@ -412,8 +388,8 @@ theorem sameTyR {qa : Question → Bool} (hqa : O.ConsistentC qa) : ∀ (T : Ty)
   | .FunctionType Ts U, hk, h => by
     simp only [KnR, knR, Bool.and_eq_true, knRs_iff] at h
     simp only [Ty.FunctionType.sizeOf_spec] at hk
-    exact .of_step (.fn (argsTold_open hO hTW hqa (fun T hT => knR_open hO hTW (h.1 T hT))
-      fun T hT => hk T (by have := List.sizeOf_lt_of_mem hT; omega) (h.1 T hT))
+    exact .of_step (.fn (argsTold_open hO hTW hqa fun T hT =>
+      ⟨hk T (by have := List.sizeOf_lt_of_mem hT; omega) (h.1 T hT), knR_open hO hTW (h.1 T hT)⟩)
       (sameTyR hqa U (fun V hV => hk V (by omega)) h.2))
   | .TupleType Ts, hk, h => by
     simp only [KnR, knR, knRs_iff] at h
