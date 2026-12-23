@@ -3,9 +3,7 @@ import Inox.Input
 import Inox.FnApply
 import Inox.FnAdmit
 import Inox.CoverageMove
-import Inox.FnApplyBack
-import Inox.AsmDet
-import Inox.AsmHyps
+import Inox.AsmApply
 
 /-!
 # The types of functions that the quantifiers of an input range over
@@ -211,9 +209,7 @@ theorem Coverage.oneWay {C : Coverage} (hC : C.Ok) {O : Oracle} {Ps P : Program}
   have hrf := List.all_eq_true.1 hrf
   have hSo : (C.sig.sig.withElems ek fa ta).Ok := sigOk_sound hC.1
   refine fnTy_fwd hB hR hT (fnTy_alike hB hR.oracle hK hSo hFn.2.2.2 hs hT he
-    (fun _ _ _ _ hr => apply_alike_det hB hSo hFn htot (fun h =>
-      Inox.AsmConverse.detEncoded hB hSo hFn h hR.oracle
-        (Inox.AsmConverse.Base.hyps hB hSo hFn) (ftOf_same hs)) hr)
+    (fun _ _ _ _ hr => apply_alike_base hB hSo hFn hR.oracle (ftOf_same hs) htot hr)
     hFT (hp L tys tys' hT) (fun ts u ks k hf hg hc he => ha _ _ ⟨?_, ?_, L, tys, tys', ts, u, ks, k,
       hT, rfl, rfl, hc⟩) (tyEq_eq he1))
   · have e := hT0 _ _ _ _ hm
