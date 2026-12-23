@@ -226,7 +226,7 @@ variable [FunTyping] {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link} {Q 
 theorem class_value (H : QuotBase (cmpSorts R.program) O R r L Q es F)
     {W : List Id} {e : Id × List Ty × Id} {q : ClassSig} (he : classAt R r L Q es W e = some q)
     {s : Id} {k : LK} (hk : L.ctorKinds R e.1 e.2.1 = some (s, [k])) {v : Value}
-    (hv : Has (L.sig R).kinds (linkVals (cmpSorts R.program) O R L es F) (.data s) v) :
+    (hv : Has (L.sig R).kinds (quotVals (cmpSorts R.program) O R L es F) (.data s) v) :
     ∃ x, v = .ADTV e.1 e.2.1 [x] := by
   obtain ⟨c, θ, s1, k1, f, kr, rfl, h1, h2, h3, -, -, h5, h6, h7, h8, -, -, -, -, h13, -⟩ := classAt_spec he
   obtain ⟨rfl, rfl⟩ : s1 = s ∧ k1 = k := by rw [hk] at h1; cases h1; exact ⟨rfl, rfl⟩
@@ -252,7 +252,7 @@ class of the argument. -/
 theorem read_up (hO : O.Sound) (H : QuotBase (cmpSorts R.program) O R r L Q es F) {W : List Id} {e : Id × List Ty × Id}
     {q : ClassSig} (he : classAt R r L Q es W e = some q) {s : Id} {k : LK}
     (hk : L.ctorKinds R e.1 e.2.1 = some (s, [k])) {x a m' : Value}
-    (hx : Has (L.sig R).kinds (linkVals (cmpSorts R.program) O R L es F) (.data s) (.ADTV e.1 e.2.1 [x]))
+    (hx : Has (L.sig R).kinds (quotVals (cmpSorts R.program) O R L es F) (.data s) (.ADTV e.1 e.2.1 [x]))
     (hxa : VK (L.sig R).cmap (linkCodes (cmpSorts R.program) O R.program (linkCd O R.program)) (.data s)
       (.ADTV e.1 e.2.1 [x]) a (linkCT O (linkCd O R.program) R L))
     (haT : HasV (dataOf r) a (.ADTType q.d []))
@@ -263,7 +263,7 @@ theorem read_up (hO : O.Sound) (H : QuotBase (cmpSorts R.program) O R r L Q es F
       sort_equality R.program e.1 = some f ∧
       leastRep (cmpSorts R.program) O R.program (.ADTV e.1 e.2.1 [x]) = .ADTV e.1 e.2.1 [y] ∧
       RepR O R.program (LinkRep (cmpSorts R.program) O R.program) f e.2.1 x m ∧
-      Has (L.sig R).kinds (linkVals (cmpSorts R.program) O R L es F) k m ∧
+      Has (L.sig R).kinds (quotVals (cmpSorts R.program) O R L es F) k m ∧
       VK (L.sig R).cmap (linkCodes (cmpSorts R.program) O R.program (linkCd O R.program)) k m m'
         (linkCT O (linkCd O R.program) R L) := by
   obtain ⟨c, θ, s1, k1, f, kr, rfl, h1, h2, h3, -, -, h5, h6, h7, h8, -, -, -, -, h13, -⟩ := classAt_spec he
@@ -278,7 +278,7 @@ theorem read_up (hO : O.Sound) (H : QuotBase (cmpSorts R.program) O R r L Q es F
     exact a3.1
   refine ⟨hm', ?_⟩
   obtain ⟨n, a1', hn, ha1, hea⟩ := ha
-  have habs : absBy (L.sig R).cmap (linkVals (cmpSorts R.program) O R L es F)
+  have habs : absBy (L.sig R).cmap (quotVals (cmpSorts R.program) O R L es F)
       (linkCodes (cmpSorts R.program) O R.program (linkCd O R.program)) (linkCT O (linkCd O R.program) R L)
       (linkLows r L) c θ s1 k1 [.ADTV q.c [] [m']] = .Ok a1' := by
     by_cases h0 : n ≤ 0
@@ -343,7 +343,7 @@ theorem reads_up (hO : O.Sound) (hTW : O.TypingWF R.program) (hty : quotTypesChe
     (H : QuotBase (cmpSorts R.program) O R r L Q es F) {W : List Id}
     (hW : ∀ s ∈ W, (typedInsts R L es).contains s = true ∧ flatInstB R r L W s = true) {xs : List Id} {ks : List LK}
     {vs vs' : List Value} {bs : List Binding} (hn : xs.Nodup) (hbs : bind_all xs vs = .Ok bs)
-    (hv : Has (L.sig R).kinds (linkVals (cmpSorts R.program) O R L es F) (.tuple ks) (.TupleV vs))
+    (hv : Has (L.sig R).kinds (quotVals (cmpSorts R.program) O R L es F) (.tuple ks) (.TupleV vs))
     (hvs : VKs (L.sig R).cmap (linkCodes (cmpSorts R.program) O R.program (linkCd O R.program)) ks vs vs'
       (linkCT O (linkCd O R.program) R L)) : ∀ {rds : List BuiltRead} {ms' : List Value},
     (∀ rd ∈ rds, xs[rd.i]? = some rd.x ∧ ∃ sd, ks[rd.i]? = some (.data sd) ∧
@@ -356,7 +356,7 @@ theorem reads_up (hO : O.Sound) (hTW : O.TypingWF R.program) (hty : quotTypesChe
     ∃ ms : List (Value × Value),
       List.Forall₂ (fun (rd : BuiltRead) p => ReadAs O R.program (LinkRep (cmpSorts R.program) O R.program)
         (leastRep (cmpSorts R.program) O R.program) bs (rd.z, rd.x, rd.g) p.1 p.2) rds ms ∧
-      Has (L.sig R).kinds (linkVals (cmpSorts R.program) O R L es F) (.tuple (rds.map (·.k)))
+      Has (L.sig R).kinds (quotVals (cmpSorts R.program) O R L es F) (.tuple (rds.map (·.k)))
         (.TupleV (ms.map (·.2))) ∧
       VKs (L.sig R).cmap (linkCodes (cmpSorts R.program) O R.program (linkCd O R.program)) (rds.map (·.k))
         (ms.map (·.2)) ms' (linkCT O (linkCd O R.program) R L) ∧
@@ -456,7 +456,7 @@ theorem builtAt_ok (hO : O.Sound) (hL : Inox.Extend.LogosTyping) (hTW : O.Typing
     (G := baseGraph (cmpSorts R.program) O R r L Q es (R.Answers O)) (O := O) (Ps := R.program)
     (P := linkProgram R r L) (S := L.sig R)
     (C := linkCodes (cmpSorts R.program) O R.program (linkCd O R.program))
-    (Cd := linkVals (cmpSorts R.program) O R L es (R.Answers O))
+    (Cd := quotVals (cmpSorts R.program) O R L es (R.Answers O))
     (CT := linkCT O (linkCd O R.program) R L) hg
   have hgv : gg vs' = .Ok v := by
     by_cases h0 : n ≤ 0
@@ -471,7 +471,7 @@ theorem builtAt_ok (hO : O.Sound) (hL : Inox.Extend.LogosTyping) (hTW : O.Typing
   have hGf : linkSrc (cmpSorts R.program) O R (R.Answers O) (L.fn h0) = none := by
     simp [linkSrc, srcGraph, Inox.Quotient.classGraph, Inox.Quotient.readGraph,
       Inox.Quotient.resultGraph, hrf]
-  obtain ⟨hv0, hvv⟩ : Has (L.sig R).kinds (linkVals (cmpSorts R.program) O R L es (R.Answers O)) k v0 ∧
+  obtain ⟨hv0, hvv⟩ : Has (L.sig R).kinds (quotVals (cmpSorts R.program) O R L es (R.Answers O)) k v0 ∧
       VK (L.sig R).cmap (linkCodes (cmpSorts R.program) O R.program (linkCd O R.program)) k v0 v
         (linkCT O (linkCd O R.program) R L) := by
     rcases H.lowers.none _ _ _ _ _ hfk hGf with h | ⟨gg', h1, h2⟩

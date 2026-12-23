@@ -33,7 +33,7 @@ namespace Inox.Joined
 open Inox.Semantics Inox.Bridge Inox.Lowered
 
 section
-variable [FunTyping] {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link}
+variable [FunTyping] [ByResults] {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link}
 
 omit [FunTyping] in
 /-- The lambda that the signature of such a link names by the constant `c` is one of `Link.lc`, at the
@@ -76,7 +76,7 @@ theorem lamAt_closed (h : lamsClosed R r L = true) {CT : DCodes} {C : Codes} {Cd
 
 /-- **The closures of a lambda that the link names by a code have one code**, that of its closure in
 the empty environment, and are function values of the type of its dispatcher. -/
-theorem lamAt_code (hO : O.Sound) (hTW : O.TypingWF R.program) (h : lamsClosed R r L = true)
+theorem lamAt_code (off : ¬ByResults.on) (hO : O.Sound) (hTW : O.TypingWF R.program) (h : lamsClosed R r L = true)
     {c : Id} {ps : List Param} {b : Expr} {g : Id} (hg : L.lc.lookup c = some (ps, b, g))
     (tys : List TypeBinding) (vs : List Binding) :
     ∃ Ts U, L.appTy R g = some (.FunctionType Ts U) ∧
@@ -90,13 +90,13 @@ theorem lamAt_code (hO : O.Sound) (hTW : O.TypingWF R.program) (h : lamsClosed R
   rw [hla] at hwf
   have hev : ∀ tys vs, eval O R.program true 0 (.Env tys vs) (.Lambda ps b) =
       .Ok (.ClosureV ps b (capture (.Env tys vs) (.Lambda ps b))) := fun _ _ => by simp only [eval]
-  obtain ⟨hf, m, v', hv', hcd⟩ := lamWf_val (vs2 := []) hO hTW hwf (fun p hp => by
+  obtain ⟨hf, m, v', hv', hcd⟩ := lamWf_val (vs2 := []) hO hTW (fun on => absurd on off) hwf (fun p hp => by
       simp [Link.laCtx] at hp) (fun x T hx => by simp [Link.laCtx, ibVarTy] at hx) (hev tys vs)
   simp only [eval, Result.Ok.injEq] at hv'
   subst hv'
-  exact ⟨Ts, U, hT, hf, hcd⟩
+  exact ⟨Ts, U, hT, hf.1, hcd⟩
 
-omit [FunTyping] in
+omit [FunTyping] [ByResults] in
 /-- No binding is kept of the variables that don't occur free in `e`. -/
 theorem trim_vars_closed {e : Expr} (h : ∀ y, occurs_free y e = false) :
     ∀ (seen : List Id) (vs : List Binding), trim_vars e seen vs = []
@@ -131,14 +131,14 @@ theorem capture_lc (h : lamsClosed R r L = true) {c : Id} {ps : List Param} {b :
     capture (.Env tys vs) (.Lambda ps b) = .Env tys [] := by
   simp only [capture, trim_vars_closed (lc_closed h hg), sort_bindings]
 
-omit [FunTyping] in
+omit [FunTyping] [ByResults] in
 theorem codesAt_of_code {CT : DCodes} {C C' : Codes} (hC : C.code = C'.code) (g : Id) (j : Int) :
     codesAt CT g C j = codesAt CT g C' j := by
   simp only [codesAt, hC]
 
 /-- **The closures of a lambda that the link names by a code have one lowering**, the code of its closure
 in the empty environment. -/
-theorem lamOne_link (hO : O.Sound) (hTW : O.TypingWF R.program) (h : lamsClosed R r L = true)
+theorem lamOne_link (off : ¬ByResults.on) (hO : O.Sound) (hTW : O.TypingWF R.program) (h : lamsClosed R r L = true)
     {C : Codes} {Cd : Vals} {Gs : Graph}
     (hC : C.code = (codesT O R.program (linkCd O R.program)).code)
     {c : Id} {ps : List Param} {b : Expr} {g : Id} (hg : L.lc.lookup c = some (ps, b, g)) (ws : List Value) :
@@ -150,10 +150,10 @@ theorem lamOne_link (hO : O.Sound) (hTW : O.TypingWF R.program) (h : lamsClosed 
   obtain ⟨rfl, rfl, rfl⟩ : ps' = ps ∧ b' = b ∧ g' = g := by
     have := hg'.symm.trans hg
     simpa using this
-  obtain ⟨Ts, U, hT, -, hcd⟩ := lamAt_code hO hTW h hg tys vs
+  obtain ⟨Ts, U, hT, -, hcd⟩ := lamAt_code off hO hTW h hg tys vs
   have hdT : L.dTy R g' = .FunctionType Ts U := by simp only [Link.dTy, hT, Option.getD_some]
   obtain ⟨B, hB, hb⟩ := codesAt_cd (O := O) (cd := linkCd O R.program) (R := R) (L := L) (h := g')
-    (T := L.dTy R g') rfl (.ClosureV ps' b' (capture (.Env tys vs) (.Lambda ps' b')))
+    (T := L.dTy R g') linkCT_takes rfl (.ClosureV ps' b' (capture (.Env tys vs) (.Lambda ps' b')))
   have hB' : codesAt (linkCT O (linkCd O R.program) R L) g' (codesT O R.program (linkCd O R.program))
       (linkCd O R.program (L.dTy R g') (.ClosureV ps' b' (capture (.Env [] []) (.Lambda ps' b')))) =
         some B := by
@@ -186,7 +186,7 @@ theorem lams_lc (h : lamsClosed R r L = true) {c : Id} {ps : List Param} {b : Ex
 
 /-- **The graph `lamsBy` answers the constant of a lambda of such a link with the code of its closure in
 the empty environment.** -/
-theorem lamBy_link (hO : O.Sound) (hTW : O.TypingWF R.program) (h : lamsClosed R r L = true)
+theorem lamBy_link (off : ¬ByResults.on) (hO : O.Sound) (hTW : O.TypingWF R.program) (h : lamsClosed R r L = true)
     (hqf : L.qf = []) {C : Codes} {Cd : Vals} {Gs : Graph}
     (hC : C.code = (codesT O R.program (linkCd O R.program)).code)
     {c : Id} {ps : List Param} {b : Expr} {g : Id} (hg : L.lc.lookup c = some (ps, b, g)) :
@@ -205,7 +205,7 @@ theorem lamBy_link (hO : O.Sound) (hTW : O.TypingWF R.program) (h : lamsClosed R
       simp only [letsE, List.foldr_nil, fevalA]
   have hex : ∃ v', ∀ u, LamAt (linkCT O (linkCd O R.program) R L) (L.sig R) C Cd Gs O R.program c [] u →
       VK (L.sig R).cmap C (.code g) u v' (linkCT O (linkCd O R.program) R L) :=
-    ⟨_, lamOne_link hO hTW h hC hg []⟩
+    ⟨_, lamOne_link off hO hTW h hC hg []⟩
   simp only [lamBy, eq_true hex, dite_true]
   have hv := hex.choose_spec _ hat
   obtain ⟨-, -, -, j, -, -, hj, -⟩ := vk_code_clo hv
@@ -215,7 +215,7 @@ theorem lamBy_link (hO : O.Sound) (hTW : O.TypingWF R.program) (h : lamsClosed R
 /-- **The closures of the lambdas that the link names by codes agree**: each is of the kind of its
 dispatcher where `Cd` has the function values of the type of the dispatcher (`hfl`), and all have the code
 of the closure in the empty environment, with any codes `C` of the classes of `codesT`. -/
-theorem lamsAgree_link (hO : O.Sound) (hTW : O.TypingWF R.program) (h : lamsClosed R r L = true)
+theorem lamsAgree_link (off : ¬ByResults.on) (hO : O.Sound) (hTW : O.TypingWF R.program) (h : lamsClosed R r L = true)
     {C : Codes} {Cd : Vals} {Gs : Graph}
     (hC : C.code = (codesT O R.program (linkCd O R.program)).code)
     (hfl : ∀ c ps b g, L.lc.lookup c = some (ps, b, g) → ∀ tys vs,
@@ -228,16 +228,16 @@ theorem lamsAgree_link (hO : O.Sound) (hTW : O.TypingWF R.program) (h : lamsClos
     obtain ⟨rfl, rfl, rfl⟩ : ps' = ps ∧ b' = b ∧ g' = g := by
       have := hg'.symm.trans hg
       simpa using this
-    obtain ⟨Ts, U, hT, hf, -⟩ := lamAt_code hO hTW h hg tys vs
-    exact .code (hfl c ps' b' g' hg tys vs (codeTy_lam hO hTW hT hf
+    obtain ⟨Ts, U, hT, hf, -⟩ := lamAt_code off hO hTW h hg tys vs
+    exact .code (hfl c ps' b' g' hg tys vs (codeTy_lam hO hTW hT ⟨hf, fun on => absurd on off⟩
       (List.mem_append_right _ (List.mem_append_left _ (Inox.Lowered.mem_of_lookup hg)))))
   one c ps b k hl ws v _ := by
     obtain ⟨g, hg, rfl⟩ := lams_closed h hl
-    exact ⟨_, lamOne_link hO hTW h hC hg ws⟩
+    exact ⟨_, lamOne_link off hO hTW h hC hg ws⟩
 
 /-- **The graph that answers the constants of the lambdas by their closures' lowerings gives what the
 lowering asks** of the graph of the query, for a link that names lambdas by codes only. -/
-theorem lamOk_link (hO : O.Sound) (hTW : O.TypingWF R.program) (h : lamsClosed R r L = true)
+theorem lamOk_link (off : ¬ByResults.on) (hO : O.Sound) (hTW : O.TypingWF R.program) (h : lamsClosed R r L = true)
     {C : Codes} {Cd : Vals} {Gs G : Graph}
     (hC : C.code = (codesT O R.program (linkCd O R.program)).code)
     (hfl : ∀ c ps b g, L.lc.lookup c = some (ps, b, g) → ∀ tys vs,
@@ -246,7 +246,7 @@ theorem lamOk_link (hO : O.Sound) (hTW : O.TypingWF R.program) (h : lamsClosed R
     (hG : ∀ c ps b k, (L.sig R).lams c = some (ps, b, k) →
       G c = some (lamBy (linkCT O (linkCd O R.program) R L) (L.sig R) C Cd Gs O R.program c k)) :
     LamOk (linkCT O (linkCd O R.program) R L) (L.sig R) C Cd Gs G O R.program :=
-  lamOk_lamsBy (lamsAgree_link hO hTW h hC hfl) hG
+  lamOk_lamsBy (lamsAgree_link off hO hTW h hC hfl) hG
 
 end
 

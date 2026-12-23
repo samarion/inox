@@ -507,11 +507,11 @@ theorem hasQuotients_of_check {R : InputRead} {L : Link} {es : List Id}
   exact ⟨_, f, h⟩
 
 section
-variable [FunTyping] {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link}
+variable [FunTyping] [ByResults] {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link}
 
 /-- **A solution of an input with quotients gives one of the query**, where the checks of the link
 hold, under what the solver assumes of the quotients, if its function values are congruent. -/
-theorem quot_model_checked (hO : O.Sound) (hL : Inox.Extend.LogosTyping) (hTW : O.TypingWF R.program)
+theorem quot_model_checked (off : ¬ByResults.on) (hO : O.Sound) (hRsp : O.Respects) (hL : Inox.Extend.LogosTyping) (hTW : O.TypingWF R.program)
     (hTQ : O.TypingWF (linkProgram R r L)) (hsrc : sourceCheck r = true) {Q : Quots} {es : List Id}
     (hQL : L.quots = some Q) (hq : quotLinkCheck R r L Q es = true)
     (hchk : firstOrderCheck R r L = true) (hft : R.funTysOk = true)
@@ -520,7 +520,7 @@ theorem quot_model_checked (hO : O.Sound) (hL : Inox.Extend.LogosTyping) (hTW : 
     (hR : R.hasFns = true → O.Respects) {vs : List Value} (hSol : InputSolution O R vs)
     (hI : ∀ v ∈ vs, R.Congruent O v) {Own : Value → Ty → Prop}
     (hOwnS : QuotBase (cmpSorts R.program) O R r L Q es (R.Answers O) → ∀ x y k v v' T0 p w A, x ∈ R.vars.map Prod.fst →
-      L.ctx R x = some (.Variable y, k) → SetPart r y v' T0 p w A → Has (L.sig R).kinds (linkVals (cmpSorts R.program) O R L es (R.Answers O)) k v →
+      L.ctx R x = some (.Variable y, k) → SetPart r y v' T0 p w A → Has (L.sig R).kinds (quotVals (cmpSorts R.program) O R L es (R.Answers O)) k v →
       VK (L.sig R).cmap (linkCodes (cmpSorts R.program) O R.program (linkCd O R.program)) k v v'
         (linkCT O (linkCd O R.program) R L) →
       ∀ B xs, w = .SetV B xs → ∀ u ∈ xs, Own u A)
@@ -571,7 +571,7 @@ theorem quot_model_checked (hO : O.Sound) (hL : Inox.Extend.LogosTyping) (hTW : 
       exact this, rfl⟩
   have hD := detFields_flat t1 O
   have hDi := (invDet_flat hO.toSoundRest hTW hD (Bool.and_eq_true_iff.mp t1).2 : Inox.Quotient.InvDet O _ _)
-  refine quot_model hO hL hTW hTQ hsrc hQL hq hchk hft hinst hHQ (sortsCmp_cmpSorts t2)
+  refine quot_model off hO hRsp hL hTW hTQ hsrc hQL hq hchk hft hinst hHQ (sortsCmp_cmpSorts t2)
     (fun s hs => t3 s (List.contains_iff_mem.mp hs)) (varTys_closed tV) (fun p hp hf => by simpa [hf] using t4 p hp)
     (repsOfTy_chosen hO hTW hA.laws (fun h h' => hK.inj h h') hN (quotTys_var tV))
     (repsTyped_chosen hO hTW hA.laws (fun h h' => hK.inj h h') hD hDi ?_) hA

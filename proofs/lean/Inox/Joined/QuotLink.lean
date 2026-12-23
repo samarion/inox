@@ -1332,7 +1332,7 @@ theorem firstOrder_model [ByResults] (off : ¬ByResults.on) (hO : O.Sound) (hTW 
           | some T => cases T <;> simp
         obtain ⟨p, hp, hpy⟩ := List.any_eq_true.mp hy
         rw [hl' y (List.mem_map.mpr ⟨p, hp, beq_iff_eq.mp hpy⟩)]
-        simp only [g, queryVal, hpre, hwk, List.lookup_nil, hyb]
+        simp only [g, queryVal, hpre, hwk, List.lookup_nil, hyb, Option.getD_none]
       simp only [solverLit, Bool.and_eq_true] at h
       obtain ⟨hy, hlit⟩ := h
       split at hy

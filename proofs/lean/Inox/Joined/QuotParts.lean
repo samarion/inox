@@ -46,7 +46,7 @@ variable [FunTyping] {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link} {Q 
 
 /-- The value `w` is what one of the input of a kind of `es` is lowered to. -/
 def LowInst (O : Oracle) (R : InputRead) (L : Link) (es : List Id) (F : Value → Prop) (w : Value) : Prop :=
-  ∃ k u, repKind es.contains k = true ∧ Has (L.sig R).kinds (linkVals (cmpSorts R.program) O R L es F) k u ∧
+  ∃ k u, repKind es.contains k = true ∧ Has (L.sig R).kinds (quotVals (cmpSorts R.program) O R L es F) k u ∧
     VK (L.sig R).cmap (linkCodes (cmpSorts R.program) O R.program (linkCd O R.program)) k u w
       (linkCT O (linkCd O R.program) R L)
 
@@ -54,7 +54,7 @@ omit [FunTyping] in
 /-- A construction that a value of the input is lowered to is of one of a datatype. -/
 theorem lowOf_data {c : Id} {us : List Value} (h : LowInst O R L es F (.ADTV c [] us)) :
     ∃ s u, es.contains s = true ∧
-      Has (L.sig R).kinds (linkVals (cmpSorts R.program) O R L es F) (.data s) u ∧
+      Has (L.sig R).kinds (quotVals (cmpSorts R.program) O R L es F) (.data s) u ∧
       VK (L.sig R).cmap (linkCodes (cmpSorts R.program) O R.program (linkCd O R.program)) (.data s) u
         (.ADTV c [] us) (linkCT O (linkCd O R.program) R L) := by
   obtain ⟨k, u, hk, hu, hv⟩ := h
@@ -81,7 +81,7 @@ theorem lowOf_field (H : QuotBase (cmpSorts R.program) O R r L Q es F) {c : Id} 
     cases hu with | data hc _ _ => exact ⟨_, hc⟩
   obtain rfl : tps0 = tps := (hB _ _ _ _ k2 hs).2.symm.trans (hB _ _ _ _ hc1 hs).2
   -- the fields that are lowered are of their kinds
-  have hrep : Has (L.sig R).kinds (linkVals (cmpSorts R.program) O R L es F) (.tuple ks)
+  have hrep : Has (L.sig R).kinds (quotVals (cmpSorts R.program) O R L es F) (.tuple ks)
       (.TupleV ((linkCodes (cmpSorts R.program) O R.program (linkCd O R.program)).rep c1 tps0 vs)) := by
     rw [H.hyps.rep]
     cases hf : sort_equality R.program c1 with
@@ -179,7 +179,7 @@ omit [FunTyping] in
 /-- The fields of a tuple of values of the input that is lowered to a construction are such values. -/
 theorem lowOf_tupd {c c' : Id} {ks : List LK} {u : Value} {tps : List Ty} {us : List Value}
     (hk : ks.all (repKind es.contains) = true)
-    (hu : Has (L.sig R).kinds (linkVals (cmpSorts R.program) O R L es F) (.tupd c ks) u)
+    (hu : Has (L.sig R).kinds (quotVals (cmpSorts R.program) O R L es F) (.tupd c ks) u)
     (hv : VK (L.sig R).cmap (linkCodes (cmpSorts R.program) O R.program (linkCd O R.program)) (.tupd c ks) u
       (.ADTV c' tps us) (linkCT O (linkCd O R.program) R L)) {j : Nat} {w : Value} (hw : us[j]? = some w) :
     LowInst O R L es F w := by
@@ -212,7 +212,7 @@ theorem vk_tupd_adt {c : Id} {ks : List LK} {u v : Value}
 such a value. -/
 theorem lowOf_tupdPart (H : QuotBase (cmpSorts R.program) O R r L Q es F) {c : Id} {ks : List LK} {u : Value}
     {v : Value} {T : Ty} (hk : ks.all (repKind es.contains) = true)
-    (hu : Has (L.sig R).kinds (linkVals (cmpSorts R.program) O R L es F) (.tupd c ks) u)
+    (hu : Has (L.sig R).kinds (quotVals (cmpSorts R.program) O R L es F) (.tupd c ks) u)
     (hv : VK (L.sig R).cmap (linkCodes (cmpSorts R.program) O R.program (linkCd O R.program)) (.tupd c ks) u v
       (linkCT O (linkCd O R.program) R L))
     (hT : HasV (dataOf r) v T) {w : Value} {U : Ty} (hw : PartOf (dataOf r) v T w U) :

@@ -134,7 +134,7 @@ theorem flat_up (hO : O.Sound) (hTW : O.TypingWF R.program) (hty : quotTypesChec
     (hk : repKind W.contains k = true) (hg : setTags L.srt (L.instTargs R) k = true)
     (h : HasV (dataOf r) v' (kindLowTy (quotData (dataOf r) L) k)) :
     ∃ v, HasE O R.program (Inox.Lowered.kindTy L.srt (L.instTargs R) k) v ∧
-      Has (L.sig R).kinds (linkVals (cmpSorts R.program) O R L es F) k v ∧
+      Has (L.sig R).kinds (quotVals (cmpSorts R.program) O R L es F) k v ∧
       VK (L.sig R).cmap (linkCodes (cmpSorts R.program) O R.program (linkCd O R.program)) k v v'
         (linkCT O (linkCd O R.program) R L) := by
   simp only [quotTypesCheck, Bool.and_eq_true, List.all_eq_true] at hty
@@ -174,7 +174,7 @@ theorem flat_up (hO : O.Sound) (hTW : O.TypingWF R.program) (hty : quotTypesChec
     exact ⟨_, _, flat_adt t1 hTW hO (H.hyps.kinds.sort h) h6.1 h6.2.1 (H.typedTys.fields h hes) (by simpa using hl) hx
       (.inl ((hq c _ s ks h hs).2.2 _ (H.hyps.kinds.sort h)))⟩
   obtain ⟨v, a1, a2, a3, a4⟩ := (up_ex (O := O) (Ps := R.program) (K := (L.sig R).cmap)
-    (Cd := linkVals (cmpSorts R.program) O R L es F) (C := linkCodes (cmpSorts R.program) O R.program (linkCd O R.program))
+    (Cd := quotVals (cmpSorts R.program) O R L es F) (C := linkCodes (cmpSorts R.program) O R.program (linkCd O R.program))
     (CT := linkCT O (linkCd O R.program) R L) (D := dataOf r) (E := (typedInsts R L es).contains) (W := W.contains)
     (T := L.instTargs R) (σ := L.srt) (nm := quotData (dataOf r) L) H.typedTys
     (fun _ _ _ _ _ h hs hc => ⟨(H.typedKinds.eqOk _ _ _ _ h hs).1,
@@ -269,7 +269,7 @@ theorem quotClasses_mem {q : Inox.Certify.ClassSig} (h : q ∈ quotClasses R r L
 theorem linkGraph_abs {E : Bool → Id → Bool} {c g s : Id} {θ : List Ty} {k : LK}
     (hA : ∀ g, Q.ans.contains g = true → baseGraph E O R r L Q es F g = none)
     (h : Q.absAt c θ = some g) (hk : L.ctorKinds R c θ = some (s, [k])) :
-    linkGraph E O R r L Q es F g = some (absBy (L.sig R).cmap (linkVals E O R L es F)
+    linkGraph E O R r L Q es F g = some (absBy (L.sig R).cmap (quotVals E O R L es F)
       (linkCodes E O R.program (linkCd O R.program)) (linkCT O (linkCd O R.program) R L)
       (linkLows r L) c θ s k) := by
   have hk' : (L.sig R).kinds c θ = some (s, [k]) := hk
@@ -314,7 +314,7 @@ theorem quotClasses_low (H : QuotBase (cmpSorts R.program) O R r L Q es F)
     (h6 : Q.absAt c θ = some q.g) (h7 : es.contains s = true)
     (h8 : qArg (foDatas (dataOf r)) (.ADTType q.d []) = true)
     (h13 : ∀ d' ∈ dataOf r, d'.name = q.d → ∀ p ∈ d'.ctors, p.1 = q.c) {u v : Value}
-    (hu : Has (L.sig R).kinds (linkVals (cmpSorts R.program) O R L es F) (.data s) u)
+    (hu : Has (L.sig R).kinds (quotVals (cmpSorts R.program) O R L es F) (.data s) u)
     (hv : VK (L.sig R).cmap (linkCodes (cmpSorts R.program) O R.program (linkCd O R.program))
       (.data s) u v (linkCT O (linkCd O R.program) R L)) (hT : HasV (dataOf r) v (.ADTType q.d [])) :
     Inox.Certify.ClassOf (linkGraph (cmpSorts R.program) O R r L Q es F) O (linkProgram R r L) (dataOf r) q v v := by
@@ -376,7 +376,7 @@ def OwnClass (O : Oracle) (R : InputRead) (r : TermSteps) (L : Link) (Q : Quots)
 theorem ownClass_set (H : QuotBase (cmpSorts R.program) O R r L Q es F) (x y : Id) (k : LK)
     (v v' : Value) (A : Ty) (hx : x ∈ R.vars.map Prod.fst) (hc : L.ctx R x = some (.Variable y, k))
     (hy : (y, Ty.SetType A) ∈ queryVars r)
-    (hh : Has (L.sig R).kinds (linkVals (cmpSorts R.program) O R L es F) k v)
+    (hh : Has (L.sig R).kinds (quotVals (cmpSorts R.program) O R L es F) k v)
     (hk : VK (L.sig R).cmap (linkCodes (cmpSorts R.program) O R.program (linkCd O R.program)) k v v'
       (linkCT O (linkCd O R.program) R L)) (hT : HasV (dataOf r) v' (.SetType A)) (B : Ty)
     (xs : List Value) (hv : v' = .SetV B xs) : ∀ u ∈ xs, OwnClass O R r L Q es F u A := by
@@ -421,7 +421,7 @@ classes. -/
 theorem ownClass_part (H : QuotBase (cmpSorts R.program) O R r L Q es F) (x y : Id) (k : LK)
     (v v' : Value) (T : Ty) (p : Expr) (w : Value) (A : Ty) (hx : x ∈ R.vars.map Prod.fst)
     (hc : L.ctx R x = some (.Variable y, k)) (hp : SetPart r y v' T p w A)
-    (hh : Has (L.sig R).kinds (linkVals (cmpSorts R.program) O R L es F) k v)
+    (hh : Has (L.sig R).kinds (quotVals (cmpSorts R.program) O R L es F) k v)
     (hk : VK (L.sig R).cmap (linkCodes (cmpSorts R.program) O R.program (linkCd O R.program)) k v v'
       (linkCT O (linkCd O R.program) R L)) (B : Ty)
     (xs : List Value) (hv : w = .SetV B xs) : ∀ u ∈ xs, OwnClass O R r L Q es F u A := by

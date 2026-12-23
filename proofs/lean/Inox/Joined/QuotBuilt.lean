@@ -114,7 +114,7 @@ theorem LinkLowers.expr [G.Reads] [S.Selects Gs] (H : LinkLowers Gs G O Ps P S C
     (fun f _ _ _ h => by rw [hS.unintsT] at h; cases h)
     (fun f _ _ _ h => by rw [hS.gfuns] at h; cases h)
     ⟨H.lam,
-      fun t k h => (by rw [hS.valKinds] at h; cases h)⟩
+      fun t k h => (by rw [hS.valKinds] at h; cases h), fun t h => (by rw [hS.typs] at h; cases h)⟩
     H.inl
     (fun f _ _ _ h => by rw [hS.urefs] at h; cases h)
     ⟨fun g _ h => (by rw [hS.merges] at h; cases h), H.constOk,

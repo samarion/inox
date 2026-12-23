@@ -194,10 +194,11 @@ theorem markRound_fields (R : InputRead) (L : Link) : ∀ (n : Nat) (r : TermSte
     · exact markRound_fields R L n _
 
 /-- `r` with its functions that never get stuck marked: those that its equations define, and those
-that the link lowers from the input. Those of the equations that are `answered` aren't marked. -/
+that the link lowers from the input, where it has no quotients. Those of the equations that are
+`answered` aren't marked. -/
 def markSafe (R : InputRead) (r : TermSteps) (L : Link) : TermSteps :=
   let equations := r.equations.map fun e => { e with safe := !e.answered }
-  let safe := (freeSigs r).map (·.name)
+  let safe := if L.quots.isSome then [] else (freeSigs r).map (·.name)
   markRound R L (equations.length + safe.length + 1) { r with equations, safe }
 
 /-- The Boolean constants of the conjunctions and disjunctions of `t`. -/

@@ -3,6 +3,7 @@ module
 
 public import Inox.Joined.QuotBuilt
 public import Inox.Lowered.Answered
+public import Std.Data.String.ToNat
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -163,7 +164,7 @@ theorem LinkLowers.calls [S.Selects Gs] [G.Reads] (H : LinkLowers Gs G O Ps P S 
       (fun f _ _ _ h => by rw [hS.unintsT] at h; cases h)
       (fun f _ _ _ h => by rw [hS.gfuns] at h; cases h)
       ⟨H.lam,
-        fun t k h => (by rw [hS.valKinds] at h; cases h)⟩
+        fun t k h => (by rw [hS.valKinds] at h; cases h), fun t h => (by rw [hS.typs] at h; cases h)⟩
       H.inl
       (fun f _ _ _ h => by rw [hS.urefs] at h; cases h)
       ⟨fun g _ h => (by rw [hS.merges] at h; cases h), H.constOk,
@@ -231,7 +232,7 @@ theorem AppsOk.answered (h : AppsOk Gs G O Ps S C Cd CT) (hA : ∀ g, A g = true
 
 omit [G.Unfolds] [S.Applies Gs] in
 /-- What the link needs of the graphs holds of the one that answers `A`. -/
-theorem InputOn.answered {cd : Ty → Value → Int} {B : List Id} (h : InputOn Gs G O Ps P S C Cd CT cd B)
+theorem InputOn.answered [ByResults] {cd : Ty → Value → Int} {B : List Id} (h : InputOn Gs G O Ps P S C Cd CT cd B)
     (hA : ∀ g, A g = true → G g = none) :
     InputOn Gs (ansGraph Gs G O Ps P S C Cd CT A) O Ps P S C Cd CT cd B :=
   { h with src := source_ansGraph hA h.src }
