@@ -1177,7 +1177,7 @@ encoder that they call do. -/
 def Read.freeFuns (R : Read) : Nat → List Id → List Id
   | 0, _ => []
   | n + 1, F =>
-    let free := Inox.TypeFree.tyFree (fun f => F.contains f || !R.funs.any (·.name == f)) fun _ => true
+    let free := Inox.TypeFree.tyFree (fun _ => true) (fun f => F.contains f || !R.funs.any (·.name == f)) fun _ => true
     let kept := F.filter fun f => R.funs.all fun g => g.name != f || (free g.body && free g.body')
     if kept.length == F.length then F else R.freeFuns n kept
 
