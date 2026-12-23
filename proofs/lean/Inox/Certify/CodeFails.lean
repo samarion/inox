@@ -214,10 +214,13 @@ def codeCall (D : List Data) (ps : List (Sig × Sig)) (call : Id → List SmtTer
   | none => call g ts
 
 /-- The functions of the query that have a value everywhere: those of the failures of the
-applications of codes, and the typing symbols, which take one argument. -/
+applications of codes, the typing symbols, which take one argument, and the constants of the codes
+of the uninterpreted functions, which take none. -/
 def totalFns (S : List Sig) (L : Link) : List Id :=
-  L.nf.map Prod.fst ++ (L.tys.map (·.1)).filter fun g =>
-    S.all fun s => s.name != g || s.params.length == 1
+  L.nf.map Prod.fst ++ ((L.tys.map (·.1)).filter fun g =>
+    S.all fun s => s.name != g || s.params.length == 1) ++
+  ((L.υ.filter fun p => (L.ψ.lookup p.1).isSome).map (·.2)).filter fun c =>
+    S.all fun s => s.name != c || s.params.isEmpty
 
 /-- The term of whether the call of the function `g` at the terms `ts` has no value: it always has one
 for the functions `fs`, and `call` says it for the others. -/
@@ -361,9 +364,24 @@ theorem totalCall_spec {fs : List Id} (hfs : ∀ g ∈ fs, Answers G S g)
 
 /-- The functions of `totalFns` have a value everywhere in the graph of the link. -/
 theorem totalFns_answer {L : Link} (hnf : ∀ p ∈ L.nf, NoAnswer G p.1 p.2) {Ps : Program}
-    {K : CMap} {C : Ty → Inox.Lowered.Codes} {opn : Id → Inox.Joined.Mng} (hG : Inox.Rules.TysGraph opn G D O Ps K C L.tys) :
+    {K : CMap} {C : Ty → Inox.Lowered.Codes} {opn : Id → Inox.Joined.Mng} (hG : Inox.Rules.TysGraph opn G D O Ps K C L.tys)
+    (hcodes : ∀ f c g, (f, c) ∈ L.υ → L.ψ.lookup f = some g → ∃ gc v, G c = some gc ∧ gc [] = .Ok v) :
     ∀ g ∈ totalFns S L, Answers G S g := by
   intro g hg s hs hsg
+  rcases List.mem_append.mp hg with hg | hg
+  swap
+  · obtain ⟨hg, hl⟩ := List.mem_filter.mp hg
+    have h0 : s.params = [] := by
+      have := List.all_eq_true.mp hl s hs
+      simpa [hsg] using this
+    obtain ⟨⟨f, c⟩, hp, rfl⟩ := List.mem_map.mp hg
+    obtain ⟨hp, hψ⟩ := List.mem_filter.mp hp
+    obtain ⟨g', hg'⟩ := Option.isSome_iff_exists.mp hψ
+    obtain ⟨gc, v, hgc, hv⟩ := hcodes f c g' hp hg'
+    refine ⟨gc, hgc, fun vs hvs => ?_⟩
+    rw [h0, List.length_nil, List.length_eq_zero_iff] at hvs
+    subst hvs
+    exact ⟨v, hv⟩
   rcases List.mem_append.mp hg with hg | hg
   · obtain ⟨p, hp, rfl⟩ := List.mem_map.mp hg
     obtain ⟨gg, ff, -, hff, h⟩ := hnf p hp
@@ -948,7 +966,10 @@ theorem codeFailCall_spec (hO : O.Sound) (hty : LogosTyping) (hsrc : sourceCheck
     CallSpec G O (linkProgram R r L) (dataOf r) (sigsR r) (codeFailCall R r L) :=
   failKW_spec hO hty hS hP
     (codeCall_spec hS (failPairsOf_ok fun p hp => (hL.fails p hp).2)
-      (totalCall_spec (totalFns_answer (fun p hp => (hL.fails p hp).2) hG)
+      (totalCall_spec (totalFns_answer (fun p hp => (hL.fails p hp).2) hG fun f c g hp hg => by
+          obtain ⟨⟨⟨f', tps, T⟩, hx⟩, h⟩ := hL.codes f c g hp hg
+          obtain ⟨gc, j, hgc, hj, -⟩ := h f' tps T hx
+          exact ⟨gc, _, hgc, hj⟩)
         fun _ _ _ _ _ _ _ _ _ _ _ ht => by cases ht))
     (B := failBodies r ++ freeFailBodies R r L) (fun p hp => by
       rcases List.mem_append.mp hp with hp | hp
