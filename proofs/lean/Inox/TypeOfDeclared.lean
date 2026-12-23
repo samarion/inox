@@ -201,31 +201,29 @@ def funs_declared (ss : List ADTSort) : List FunDef → Bool
   | .FunDef _ _ _ pts r _ :: fs => declared_types ss pts && declared_type ss r && funs_declared ss fs
 
 /-- The instances have declared types. -/
-def insts_declared (ss : List ADTSort) : List Instance → Bool
+def insts_declared (ss : List ADTSort) : List Inst → Bool
   | [] => true
-  | .Instance _ us ts u :: gt =>
+  | .Instance _ us ts u :: gt | .Interp _ us ts u :: gt =>
     declared_types ss us && declared_types ss ts && declared_type ss u && insts_declared ss gt
 
 /-- The check that a program and its instances declare their types. -/
-def program_declared : Program → List Instance → Bool
+def program_declared : Program → List Inst → Bool
   | .Program fs cs ss _ _ _, gt => ctors_declared ss cs && funs_declared ss fs && insts_declared ss gt
 
 /-- The sorts `ss` declare the types of the functions `fs`, the constructors `cs` and the
 instances `gt`. -/
 structure DeclaresTypes (ss : List ADTSort) (fs : List FunDef) (cs : List Constructor)
-    (gt : List Instance) : Prop where
+    (gt : List Inst) : Prop where
   ctor_sorts : ∀ c s fl, Constructor.Constructor c s fl ∈ cs → sort_declared ss s = true
   ctor_fields : ∀ c s fl, Constructor.Constructor c s fl ∈ cs → declared_params ss fl = true
   fun_params : ∀ g tps ids pts r b, FunDef.FunDef g tps ids pts r b ∈ fs →
     declared_types ss pts = true
   fun_result : ∀ g tps ids pts r b, FunDef.FunDef g tps ids pts r b ∈ fs →
     declared_type ss r = true
-  inst_tps : ∀ g us ts u, Instance.Instance g us ts u ∈ gt → declared_types ss us = true
-  inst_params : ∀ g us ts u, Instance.Instance g us ts u ∈ gt → declared_types ss ts = true
-  inst_result : ∀ g us ts u, Instance.Instance g us ts u ∈ gt → declared_type ss u = true
+  inst_result : InstResults (declared_type ss) gt
 
 /-- A program and its instances declare their types. -/
-def ProgramDeclared : Program → List Instance → Prop
+def ProgramDeclared : Program → List Inst → Prop
   | .Program fs cs ss _ _ _, gt => DeclaresTypes ss fs cs gt
 
 theorem ctors_declared_mem {ss : List ADTSort} : ∀ {cs : List Constructor},
@@ -248,18 +246,17 @@ theorem funs_declared_mem {ss : List ADTSort} : ∀ {fs : List FunDef},
     · cases he; exact h.1
     · exact funs_declared_mem h.2 g tps ids pts r b hm
 
-theorem insts_declared_mem {ss : List ADTSort} : ∀ {gt : List Instance},
-    insts_declared ss gt = true → ∀ g us ts u, Instance.Instance g us ts u ∈ gt →
-      declared_types ss us = true ∧ declared_types ss ts = true ∧ declared_type ss u = true
-  | [], _, _, _, _, _, h => by simp at h
-  | .Instance .. :: gt, h, g, us, ts, u, hm => by
+theorem insts_declared_mem {ss : List ADTSort} : ∀ {gt : List Inst},
+    insts_declared ss gt = true → InstResults (declared_type ss) gt
+  | [], _ => ⟨fun _ _ _ _ h => (nomatch h), fun _ _ _ _ h => (nomatch h)⟩
+  | .Instance .. :: gt, h | .Interp .. :: gt, h => by
     simp only [insts_declared, Bool.and_eq_true] at h
-    rcases List.mem_cons.1 hm with he | hm
-    · cases he; exact ⟨h.1.1.1, h.1.1.2, h.1.2⟩
-    · exact insts_declared_mem h.2 g us ts u hm
+    have ih := insts_declared_mem h.2
+    refine ⟨fun g us ts u hm => ?_, fun f us ts u hm => ?_⟩ <;> rcases List.mem_cons.1 hm with he | hm
+    all_goals first | (cases he; exact h.1.2) | exact ih.1 _ _ _ _ hm | exact ih.2 _ _ _ _ hm | cases he
 
 /-- The check gives the declarations. -/
-theorem programDeclared_of_check : ∀ {P : Program} {gt : List Instance},
+theorem programDeclared_of_check : ∀ {P : Program} {gt : List Inst},
     program_declared P gt = true → ProgramDeclared P gt
   | .Program fs cs ss _ _ _, gt, h => by
     simp only [program_declared, Bool.and_eq_true] at h
@@ -268,9 +265,7 @@ theorem programDeclared_of_check : ∀ {P : Program} {gt : List Instance},
       ctor_fields := fun c s fl hm => (ctors_declared_mem h.1.1 c s fl hm).2
       fun_params := fun g tps ids pts r b hm => (funs_declared_mem h.1.2 g tps ids pts r b hm).1
       fun_result := fun g tps ids pts r b hm => (funs_declared_mem h.1.2 g tps ids pts r b hm).2
-      inst_tps := fun g us ts u hm => (insts_declared_mem h.2 g us ts u hm).1
-      inst_params := fun g us ts u hm => (insts_declared_mem h.2 g us ts u hm).2.1
-      inst_result := fun g us ts u hm => (insts_declared_mem h.2 g us ts u hm).2.2 }
+      inst_result := insts_declared_mem h.2 }
 
 /-! ## Lemmas on the program and the contexts -/
 
@@ -281,14 +276,29 @@ def CtxDeclared (ss : List ADTSort) (ctx : List Param) : Prop :=
 section
 variable {ss : List ADTSort}
 
-private theorem mem_of_find_instance : ∀ {gt : List Instance} {g : Id} {tps : List Ty}
-    {i : Instance}, find_instance gt g tps = some i → i ∈ gt
+private theorem mem_of_find_instance : ∀ {gt : List Inst} {g : Id} {tps : List Ty}
+    {i : Inst}, find_instance gt g tps = some i → i ∈ gt
   | [], _, _, _, h => by simp [find_instance] at h
   | .Instance h us ts u :: gt, g, tps, i, hf => by
     simp only [find_instance] at hf
     split at hf
     · cases hf; exact List.mem_cons_self
     · exact List.mem_cons_of_mem _ (mem_of_find_instance hf)
+  | .Interp .. :: gt, g, tps, i, hf => by
+    simp only [find_instance] at hf
+    exact List.mem_cons_of_mem _ (mem_of_find_instance hf)
+
+theorem mem_of_find_interp : ∀ {gt : List Inst} {f : Id} {tps : List Ty} {i : Inst},
+    find_interp gt f tps = some i → i ∈ gt
+  | [], _, _, _, h => by simp [find_interp] at h
+  | .Interp h us ts u :: gt, f, tps, i, hf => by
+    simp only [find_interp] at hf
+    split at hf
+    · cases hf; exact List.mem_cons_self
+    · exact List.mem_cons_of_mem _ (mem_of_find_interp hf)
+  | .Instance .. :: gt, f, tps, i, hf => by
+    simp only [find_interp] at hf
+    exact List.mem_cons_of_mem _ (mem_of_find_interp hf)
 
 private theorem field_type_mem' : ∀ {fs : List Param} {sel : Id} {t : Ty},
     field_type sel fs = some t → t ∈ param_types fs
@@ -394,7 +404,7 @@ theorem arity_of_field_types {cs : List Constructor} {s c : Id} {tps fts : List 
     · cases h
   · cases h
 
-theorem sort_declared_of_invariant_ok {gt : List Instance} {s : Id} {tps : List Ty}
+theorem sort_declared_of_invariant_ok {gt : List Inst} {s : Id} {tps : List Ty}
     (h : invariant_ok ss gt s tps = true) :
     (match lookup_sort ss s with | .Ok _ => true | _ => false) = true := by
   unfold invariant_ok at h
@@ -408,7 +418,7 @@ end
 
 section Main
 variable {fs : List FunDef} {cs : List Constructor} {ss : List ADTSort}
-  {is' : List Interpretation} {eqv : FunctionEquality} {ft : FunctionTypes} {gt : List Instance}
+  {is' : List Interpretation} {eqv : FunctionEquality} {ft : FunctionTypes} {gt : List Inst}
   {sub : List Param}
 
 set_option hygiene false in
@@ -425,7 +435,7 @@ set_option maxHeartbeats 4000000 in
 /-- `type_of_declared'`, by induction on the size of the expression. -/
 theorem declared_lt
     (hcs : ∀ c s fl, Constructor.Constructor c s fl ∈ cs → declared_params ss fl = true)
-    (hgt : ∀ g us ts u, Instance.Instance g us ts u ∈ gt → declared_type ss u = true)
+    (hgt : InstResults (declared_type ss) gt)
     (hsub : CtxDeclared ss sub) : ∀ n (e : Expr), sizeOf e < n → ∀ (ctx : List Param) (T : Ty),
     CtxDeclared ss ctx → pure_expr ss e = true →
     type_of (.Program fs cs ss is' eqv ft) gt sub ctx e = some T → declared_type ss T = true := by
@@ -510,7 +520,7 @@ theorem declared_lt
     split at hT
     · cases hT; rfl
     · cases hT
-  | Error | UninterpretedCall _ _ _ => simp [type_of] at hT
+  | Error => simp [type_of] at hT
   | Variable x =>
     simp only [type_of] at hT
     cases h : ctx_type ctx x with
@@ -633,14 +643,31 @@ theorem declared_lt
     cases hfi : find_instance gt g (erase_all (subst_types sub tps)) with
     | none => simp [hfi] at hT
     | some inst =>
-      obtain ⟨nm, itps, ts, u⟩ := inst
+      obtain ⟨nm, itps, ts, u⟩ | ⟨_, _, _, _⟩ := inst
+      rotate_left
+      · simp [hfi] at hT
       cases hats : type_of_list (.Program fs cs ss is' eqv ft) gt sub ctx args with
       | none => simp [hfi, hats] at hT
       | some ats =>
         simp only [hfi, hats] at hT
         split at hT
         · cases hT
-          exact declared_erase ss u (hgt _ _ _ _ (mem_of_find_instance hfi))
+          exact declared_erase ss u (hgt.1 _ _ _ _ (mem_of_find_instance hfi))
+        · cases hT
+  | UninterpretedCall g tps args =>
+    simp only [type_of] at hT
+    cases hfi : find_interp gt g (erase_all (subst_types sub tps)) with
+    | none => simp [hfi] at hT
+    | some inst =>
+      obtain ⟨_, _, _, _⟩ | ⟨nm, itps, ts, u⟩ := inst
+      · simp [hfi] at hT
+      cases hats : type_of_list (.Program fs cs ss is' eqv ft) gt sub ctx args with
+      | none => simp [hfi, hats] at hT
+      | some ats =>
+        simp only [hfi, hats] at hT
+        split at hT
+        · cases hT
+          exact declared_erase ss u (hgt.2 _ _ _ _ (mem_of_find_interp hfi))
         · cases hT
   | Application f args =>
     simp only [type_of] at hT
@@ -771,14 +798,14 @@ end Main
 
 section
 variable {fs : List FunDef} {cs : List Constructor} {ss : List ADTSort}
-  {is' : List Interpretation} {eqv : FunctionEquality} {ft : FunctionTypes} {gt : List Instance}
+  {is' : List Interpretation} {eqv : FunctionEquality} {ft : FunctionTypes} {gt : List Inst}
   {sub ctx : List Param} {e : Expr} {T : Ty}
 
 /-- The type that `type_of` gives a pure expression is declared, where those of the context, the
 substitution, the fields of the constructors and the results of the instances are. -/
 theorem type_of_declared'
     (hcs : ∀ c s fl, Constructor.Constructor c s fl ∈ cs → declared_params ss fl = true)
-    (hgt : ∀ g us ts u, Instance.Instance g us ts u ∈ gt → declared_type ss u = true)
+    (hgt : InstResults (declared_type ss) gt)
     (hsub : ∀ x u, ctx_type sub x = some u → declared_type ss u = true)
     (hctx : ∀ x u, ctx_type ctx x = some u → declared_type ss u = true)
     (hp : pure_expr ss e = true)

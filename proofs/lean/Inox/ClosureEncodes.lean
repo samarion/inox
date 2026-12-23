@@ -59,7 +59,7 @@ theorem lambda_closure_rel {O : Oracle} {P : Program} {N : Names} {R : Nat → V
 section Main
 variable {N : Names} {S : Sig} {Te : Nat → Ty → Prop} {K : EncCfg} {fs : List FunDef}
   {cs : List Constructor} {ss : List ADTSort} {is' : List Interpretation} {eqv : FunctionEquality}
-  {ft : FunctionTypes} {gt : List Instance} {sub : List Param}
+  {ft : FunctionTypes} {gt : List Inst} {sub : List Param}
 
 /-- The context of the body of `.Lambda ps b` in the context `ctx`, as `type_of` and `enc` make
 it. -/

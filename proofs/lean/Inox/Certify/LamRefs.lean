@@ -131,7 +131,7 @@ theorem valLamRefs_closed {R : InputRead} {r : TermSteps} {L : Link} :
 
 /-- The typings of `valLamRefs` hold. -/
 theorem valLamRefs_hold [FunTyping] {O : Oracle} (hO : O.Sound) {R : InputRead}
-    {r : TermSteps} {L : Link} (hTW : O.TypingWF R.program) {env : Env}
+    {r : TermSteps} {L : Link} [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program) {env : Env}
     (hLm : LamVars O R L (env_vars env)) {M : SmtModel}
     (hM : VarsOk (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
       env M) :

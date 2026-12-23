@@ -110,7 +110,7 @@ variable {O : Oracle} {Ps P : Program} {T : Id → List Ty → Option (Id × Lis
 mutual
 /-- A value with its representatives is of the kind of the value. -/
 theorem has_repV (hR : RepsOk O Ps P T Cd E rep) : ∀ {v w : Value} {k : LK}, RepV rep v w →
-    Has T Cd k v → Has T ⟨Cd.code, fun _ => True⟩ k w
+    Has T Cd k v → Has T ⟨Cd.code, fun _ => True, fun _ => True⟩ k w
   | _, _, _, _, .any _ => .any _
   | _, _, _, .leaf hl, h => by
     cases h with
@@ -157,7 +157,7 @@ theorem has_repV (hR : RepsOk O Ps P T Cd E rep) : ∀ {v w : Value} {k : LK}, R
     | prim h => simp [IsPrim] at h
     | code h => obtain ⟨_, _, _, h⟩ := hR.clo h; cases h
     | fn h => obtain ⟨_, _, _, h⟩ := hR.clo h; cases h
-    | mset h hA hn => exact .mset (has_repVs_all hR hs h) hA (repVs_distinct hs hn)
+    | mset h hA hn => exact .mset (has_repVs_all hR hs h) hA (repVs_distinct hs hn) trivial
   | _, _, _, .map hs hd, h => by
     cases h with
     | any => exact .any _
@@ -167,23 +167,23 @@ theorem has_repV (hR : RepsOk O Ps P T Cd E rep) : ∀ {v w : Value} {k : LK}, R
     | mmap hk hw h hA hB hn =>
       have := has_repVE hR hs fun a b hm => ⟨hk a b hm, hw a b hm⟩
       exact .mmap (fun a b hm => (this a b hm).1) (fun a b hm => (this a b hm).2) (has_repV hR hd h)
-        hA hB (repVs_distinct (repVE_keys hs) hn)
+        hA hB (repVs_distinct (repVE_keys hs) hn) trivial
 theorem has_repVs (hR : RepsOk O Ps P T Cd E rep) : ∀ {vs ws : List Value} {ks : List LK},
     RepVs rep vs ws → Has T Cd (.tuple ks) (.TupleV vs) →
-      Has T ⟨Cd.code, fun _ => True⟩ (.tuple ks) (.TupleV ws)
+      Has T ⟨Cd.code, fun _ => True, fun _ => True⟩ (.tuple ks) (.TupleV ws)
   | _, _, _, .nil, h => by cases h; exact .tupleNil
   | _, _, _, .cons hv hs, h => by
     cases h with
     | tupleCons h1 h2 => exact .tupleCons (has_repV hR hv h1) (has_repVs hR hs h2)
 theorem has_repVs_all (hR : RepsOk O Ps P T Cd E rep) : ∀ {vs ws : List Value} {k : LK},
-    RepVs rep vs ws → (∀ v ∈ vs, Has T Cd k v) → ∀ w ∈ ws, Has T ⟨Cd.code, fun _ => True⟩ k w
+    RepVs rep vs ws → (∀ v ∈ vs, Has T Cd k v) → ∀ w ∈ ws, Has T ⟨Cd.code, fun _ => True, fun _ => True⟩ k w
   | _, _, _, .nil, _, _, hw => by cases hw
   | _, _, _, .cons hv _, h, _, .head _ => has_repV hR hv (h _ (.head _))
   | _, _, _, .cons _ hs, h, w, .tail _ hw => has_repVs_all hR hs (fun v hv => h v (.tail _ hv)) w hw
 theorem has_repVE (hR : RepsOk O Ps P T Cd E rep) : ∀ {xs ys : List MapEntry} {k w : LK},
     RepVE rep xs ys → (∀ a b, MapEntry.MapEntry a b ∈ xs → Has T Cd k a ∧ Has T Cd w b) →
-      ∀ a b, MapEntry.MapEntry a b ∈ ys → Has T ⟨Cd.code, fun _ => True⟩ k a ∧
-        Has T ⟨Cd.code, fun _ => True⟩ w b
+      ∀ a b, MapEntry.MapEntry a b ∈ ys → Has T ⟨Cd.code, fun _ => True, fun _ => True⟩ k a ∧
+        Has T ⟨Cd.code, fun _ => True, fun _ => True⟩ w b
   | _, _, _, _, .nil, _, _, _, hm => by cases hm
   | _, _, _, _, .cons ha hb _, h, _, _, .head _ =>
     ⟨has_repV hR ha (h _ _ (.head _)).1, has_repV hR hb (h _ _ (.head _)).2⟩
@@ -533,11 +533,12 @@ values, where the input finds two values equal when they have the same represent
 theorem keepsEq_reps (hO : O.Sound)
     (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d)
     (hE : ElCtors E K.kinds) (hF : ClCtors E F K.kinds) (hne : ∀ c, sort_equality P c = none)
-    (hR : RepsOk O Ps P K.kinds Cd E C.rep) : KeepsEq O Ps P K.kinds Cd K C CT E F := by
+    (hR : RepsOk O Ps P K.kinds Cd E C.rep) (hc : ∀ xs, Cd.coll xs) :
+    KeepsEq O Ps P K.kinds Cd K C CT E F := by
   have hs : ∀ {G : Id → Bool}, NoOwnEq G K.kinds P := fun c _ _ _ _ _ => hne c
   have hq : ∀ {k n}, clK E F k = true →
       EqTo O Ps P n fun v w => Has K.kinds Cd k v ∧ RepV C.rep v w := eqTo_rep hO hE hF hne hR
-  refine ⟨fun {k} hk => ⟨?_, ?_, ?_, ?_⟩, ?_, ?_, ?_, ?_⟩
+  refine ⟨fun {k} hk => ⟨?_, ?_, ?_, ?_⟩, ?_, ?_, ?_, ?_, .true_ok hc⟩
   · rintro n x x' y y' r ⟨hx, rx⟩ ⟨hy, ry⟩ h
     obtain ⟨u, ru, hu⟩ := vk_rep.mp rx
     obtain ⟨v, rv, hv⟩ := vk_rep.mp ry
@@ -572,14 +573,14 @@ theorem keepsEq_reps (hO : O.Sound)
     obtain ⟨v1, rv, hv1⟩ := vk_rep.mp hv.2
     obtain ⟨ws, g1, hw⟩ := map_put_to (hq (elK_clK hF.2.1 hk)) ⟨ha.1, ra⟩
       (Rw := fun v u => Has K.kinds Cd w v ∧ RepV C.rep v u) ⟨hv.1, rv⟩ hx h
-    obtain ⟨-, ys', g2, g3⟩ := Own.map_put_vk (Ps := P) hO hK hE hs hne hk (has_repV hR ru hm) hu
+    obtain ⟨-, ys', g2, g3⟩ := Own.map_put_vk (Ps := P) hO hK hE hs hne (.true_ok fun _ => trivial) hk (has_repV hR ru hm) hu
       ⟨has_repV hR ra ha.1, ha1⟩ ⟨has_repV hR rv hv.1, hv1⟩ g1
     obtain ⟨r1, r2⟩ := repVE_of_pwe hw
     refine ⟨?_, ys', g2, vk_rep.mpr ⟨_, .map r1 hd.2, g3⟩⟩
     cases hm with
     | mmap _ _ h3 hA hB hn =>
       exact .mmap (fun a b h => (r2 a b h).1) (fun a b h => (r2 a b h).2) h3 hA hB
-        (map_put_pd hO.toSoundRest hn h)
+        (map_put_pd hO.toSoundRest hn h) (hc _)
   · intro A B A3 B3 kk w A1 B1 A2 B2 A4 B4 A5 B5 ks ks' xs xs' ys ys' rest zs d d' d2 d2' fuel hk hks
       hx rx hy ry h1 h2
     obtain ⟨u, ru, hu⟩ := vk_rep.mp rx
@@ -592,7 +593,7 @@ theorem keepsEq_reps (hO : O.Sound)
     have pk := pw_of_repVs hls hkh
     obtain ⟨rest1, g1, pr⟩ := map_without_to hO (hq (elK_clK hF.2.1 hk)) pk py h1
     obtain ⟨zs1, g2, pz⟩ := map_take_to hO (hq (elK_clK hF.2.1 hk)) px hd pk pr h2
-    have hls' : Pm (fun a b => Own.VH K.kinds ⟨Cd.code, fun _ => True⟩ K C kk a b CT) ls ks' := by
+    have hls' : Pm (fun a b => Own.VH K.kinds ⟨Cd.code, fun _ => True, fun _ => True⟩ K C kk a b CT) ls ks' := by
       obtain ⟨m1, m2⟩ := repVs_mem hls
       refine ⟨fun l hl => ?_, fun k' hk' => ?_⟩
       · obtain ⟨k, hm, r⟩ := m2 l hl
@@ -603,14 +604,14 @@ theorem keepsEq_reps (hO : O.Sound)
         obtain ⟨l', r', hr'⟩ := vk_rep.mp hr.2
         obtain ⟨l, hl, r⟩ := m1 k hm
         exact ⟨l, hl, has_repV hR r hr.1, repV_det r' r ▸ hr'⟩
-    obtain ⟨-, rest', zs', g3, g4, g5⟩ := Own.map_merge_vk (Ps := P) hO hK hE hs hne hk hls'
+    obtain ⟨-, rest', zs', g3, g4, g5⟩ := Own.map_merge_vk (Ps := P) hO hK hE hs hne (.true_ok fun _ => trivial) hk hls'
       (has_repV hR ru hx) hu (has_repV hR rv hy) hv g1 g2
     obtain ⟨r1, r2⟩ := repVE_of_pwe pz
     refine ⟨?_, rest', zs', g3, g4, vk_rep.mpr ⟨_, .map r1 hd2.2, g5⟩⟩
     cases hy with
     | mmap _ _ h3 hA hB hn =>
       exact .mmap (fun a b h => (r2 a b h).1) (fun a b h => (r2 a b h).2) h3 hA hB
-        (map_take_pd hO.toSoundRest (map_without_pd hn h1) h2)
+        (map_take_pd hO.toSoundRest (map_without_pd hn h1) h2) (hc _)
   · intro k a b fuel hk ha hb
     exact value_eq_ns hO hE hR (max (sizeOf a) (sizeOf b) + 1) (by omega) (by omega) hk ha hb
 

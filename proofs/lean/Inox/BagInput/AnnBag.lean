@@ -11,7 +11,7 @@ import Inox.AnnChecks
 without propositions. The hook of bags comes from the check of the bag itself: the rule of typing on
 the elements of bags (`bag_elem_type`) gives the kind without functions that `okTy` asks
 (`foKind_eq_type`), where the sorts with an equality have no functions in them, and those with a custom
-one aren't sorts with type arguments of the coverage (`eqSortsCheck`). `closureFit_nil` gives the part of the hook of closures on the signature,
+one aren't sorts with type arguments of the coverage (`eqSortsCheck`). `closureFit_nil_of` gives the part of the hook of closures on the signature,
 at the type bindings of pure closures, which are empty.
 -/
 
@@ -74,7 +74,7 @@ end
 the type of their elements is that of the elements of the index that `K_of C` gives them. -/
 theorem bagHook_of (hel : elemsOk C.plain = true) {O : Oracle} {fs : List FunDef}
     {cs : List Constructor} {ss : List ADTSort} {is' : List Interpretation} {eqv : FunctionEquality}
-    {ft : FunctionTypes} {gt : List Instance} {L : List LambdaEntry}
+    {ft : FunctionTypes} {gt : List Inst} {L : List LambdaEntry}
     (hgen : EqSorts C ss (eq_sorts cs ss true)) {u t : Ty} {xs : List BagEntry}
     (hn : noBag C.names u = true)
     (hc : value_checks O (.Program fs cs ss is' eqv ft) gt L (.BagType u) (.BagV t xs) = true) :
@@ -115,7 +115,7 @@ theorem fitCheck_eqSorts {R0 : InputRead} (hf : fitCheck C R0 = true) :
 closures: the types of elements of `sigOf C` relate the empty bindings to themselves, the
 configuration fits the program, and the arguments of compared functions are of `ArgTy`. -/
 theorem closureFit_nil_of {R0 : InputRead} (hel : elemsOk C.plain = true)
-    {gt : List Instance} (hF : Fit C.names (sigOf C) (teOf C) (K_of C) R0.ctors R0.sorts gt [])
+    {gt : List Inst} (hF : Fit C.names (sigOf C) (teOf C) (K_of C) R0.ctors R0.sorts gt [])
     {O : Oracle} (hO : O.Sound) :
     ∃ Te : Nat → Ty → Prop, TysAt O C.names (sigOf C).quant Te (elemsAt C) [] (encTBs C.names []) ∧
       Fit C.names (sigOf C) Te (K_of C) R0.ctors R0.sorts gt (env_subst O []) ∧
@@ -125,18 +125,6 @@ theorem closureFit_nil_of {R0 : InputRead} (hel : elemsOk C.plain = true)
           (.tuple (kindsOf (K_of C) (erase_all (subst_types (env_subst O []) (param_types ps))))) :=
   ⟨teOf C, tysAt_nil (C := C) hO C.names (elemsAt_erase hel), hF, fun ps hp h =>
     hF.cmp ps hp h O hO _ (elemsAt_erase hel) _ _ (tysAt_nil (C := C) hO C.names (elemsAt_erase hel))⟩
-
-/-- `closureFit_nil_of` at the `Fit` of `fit_of`. -/
-theorem closureFit_nil {R0 : InputRead} (hel : elemsOk C.plain = true)
-    (hf : fitCheck C R0 = true) {gt : List Instance} (hgt : instances_ok R0.program gt gt = true)
-    {O : Oracle} (hO : O.Sound) :
-    ∃ Te : Nat → Ty → Prop, TysAt O C.names (sigOf C).quant Te (elemsAt C) [] (encTBs C.names []) ∧
-      Fit C.names (sigOf C) Te (K_of C) R0.ctors R0.sorts gt (env_subst O []) ∧
-      ∀ ps : List Param, (param_types ps).all (paramTyOk C.sig) = true →
-        (sigOf C).cmpArgs (kindsOf (K_of C) (erase_all (subst_types (env_subst O []) (param_types ps)))) = true →
-        ArgTy (sigOf C) C.names (fun i T => T = elemsAt C i) (erase (O.resolve [] (.TupleType (param_types ps))))
-          (.tuple (kindsOf (K_of C) (erase_all (subst_types (env_subst O []) (param_types ps))))) :=
-  closureFit_nil_of hel (fit_of hel hf hgt) hO
 
 end
 

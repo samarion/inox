@@ -20,7 +20,8 @@ variable {O : Oracle} {P : Program}
 
 /-- The type-checked closure of a lambda in an environment is related as the closure of its renaming in the
 same environment is, where the program compares functions by their values. -/
-theorem relK_lamRen (hO : O.Sound) {P' : Program} (hTW : O.TypingWF P') (hEC : O.ExtCoherent)
+theorem relK_lamRen
+    [KeepsAdmitted O P] (hO : O.Sound) {P' : Program} (hTW : O.TypingWF P') (hEC : O.ExtCoherent)
     (hE : IsExt P) {ps ps' : List Param} {b b' : Expr}
     (h : lamRen ps b ps' b' = true) {tys : List TypeBinding} {vars : List Binding}
     {Tk : Inox.Lowered.LK → Ty} {k : Inox.Lowered.LK} {v' : Value}

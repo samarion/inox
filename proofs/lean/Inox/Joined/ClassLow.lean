@@ -302,11 +302,8 @@ omit hG in
 theorem selfT_map {K V k t : Ty} {xs : List MapEntry} {d : Value}
     (h : SelfT O P (.MapType K V) (.MapV k t xs d)) :
     (∀ a w, MapEntry.MapEntry a w ∈ xs → SelfT O P K a ∧ SelfT O P V w) ∧ SelfT O P V d := by
-  have hx : ∀ W, World O P W → (∀ a w, MapEntry.MapEntry a w ∈ xs → TCV W P K a ∧
-      TCV W P V w) ∧ TCV W P V d := fun W hW => by
-    obtain ⟨_, _, _, _, e, h1, h2, -⟩ := tcv_map (h W hW); cases e; exact ⟨h1, h2⟩
-  exact ⟨fun a w hm => ⟨fun W hW => ((hx W hW).1 a w hm).1, fun W hW => ((hx W hW).1 a w hm).2⟩,
-    fun W hW => (hx W hW).2⟩
+  obtain ⟨_, _, _, _, e, h1, h2, -⟩ := tcv_map h
+  cases e; exact ⟨h1, h2⟩
 
 /-- Maps are lowered alike where their defaults are, and what each class of keys finds in them. -/
 theorem lowEq_lookups {A B K' V' k t k' t' : Ty} {xs ys : List MapEntry} {d d' : Value}
@@ -323,12 +320,9 @@ theorem lowEq_lookups {A B K' V' k t k' t' : Ty} {xs ys : List MapEntry} {d d' :
   obtain ⟨hx, hdx⟩ := selfT_map ha
   obtain ⟨hy, hdy⟩ := selfT_map hb
   have hd := hd hdx hdy
-  refine lowEq_map (Q := TCV O P (erase A)) (tcv_keys fun a w h => ⟨(hx a w h).1.tcv, (hx a w h).2.tcv⟩)
-    (tcv_keys fun a w h => ⟨(hy a w h).1.tcv, (hy a w h).2.tcv⟩) hk hd fun a => ?_
-  have h1 : SelfT O P (erase B) (mget xs d a) := fun W hW =>
-    tcv_mget (fun a w h => ⟨(hx a w h).1 W hW, (hx a w h).2 W hW⟩) (hdx W hW) a
-  have h2 : SelfT O P (erase B) (mget ys d' a) := fun W hW =>
-    tcv_mget (fun a w h => ⟨(hy a w h).1 W hW, (hy a w h).2 W hW⟩) (hdy W hW) a
+  refine lowEq_map (Q := TCV O P (erase A)) (tcv_keys hx) (tcv_keys hy) hk hd fun a => ?_
+  have h1 : SelfT O P (erase B) (mget xs d a) := tcv_mget hx hdx a
+  have h2 : SelfT O P (erase B) (mget ys d' a) := tcv_mget hy hdy a
   rw [mget_lookupK] at h1 h2
   rw [mget_lookupK, mget_lookupK]
   exact h _ hd h1 h2
@@ -351,8 +345,8 @@ theorem tre_zip_mem {Ws : Oracle → Prop} {l : Leaf} {T : Ty} : ∀ {xs ys : Li
 
 omit hG in
 theorem selfT_mem {T t : Ty} {xs : List Value} (h : SelfT O P (.SetType T) (.SetV t xs)) :
-    ∀ x ∈ xs, SelfT O P T x := fun x hx W hW => by
-  obtain ⟨_, _, e, h, -⟩ := tcv_set (h W hW); cases e; exact h x hx
+    ∀ x ∈ xs, SelfT O P T x := by
+  obtain ⟨_, _, e, h, -⟩ := tcv_set h; cases e; exact h
 
 omit hG in
 /-- The elements of equivalent lists are each at the position of one of the other. -/
@@ -434,10 +428,8 @@ theorem lowEq_of_ev
       | cons T Ts ih =>
         intro xs ys hs hT hx hy h
         simp only [erase_all] at hx hy
-        cases hx O world_self with | cons _ _ =>
-        cases hy O world_self with | cons _ _ =>
-        obtain ⟨hx, tx⟩ := selfTs_cons hx
-        obtain ⟨hy, ty⟩ := selfTs_cons hy
+        cases hx with | cons hx tx =>
+        cases hy with | cons hy ty =>
         have h' : equiv_values _ _ = true := h
         unfold equiv_values at h'
         obtain ⟨h1, h2⟩ := Bool.and_eq_true_iff.mp h'
@@ -452,8 +444,8 @@ theorem lowEq_of_ev
     | RefinementType x V p => exact absurd rfl (hne.1 x V p)
     | TupleType Ts =>
       simp only [erase] at ha hb
-      obtain ⟨xs, rfl, -⟩ := tcv_tuple ha.tcv
-      obtain ⟨ys, rfl, -⟩ := tcv_tuple hb.tcv
+      obtain ⟨xs, rfl, -⟩ := tcv_tuple ha
+      obtain ⟨ys, rfl, -⟩ := tcv_tuple hb
       obtain ⟨zs, e, he⟩ := (Inox.Equivalent.eqv_iff _ _).1 h
       cases e
       simp only [Value.TupleV.sizeOf_spec] at hsz
@@ -461,8 +453,8 @@ theorem lowEq_of_ev
         (selfT_tuple ha) (selfT_tuple hb) he)
     | ADTType s tps =>
       simp only [erase] at ha hb
-      obtain ⟨c, xs, Fs, rfl, hF1, -⟩ := tcv_adt ha.tcv
-      obtain ⟨c', ys, Fs', rfl, hF', -⟩ := tcv_adt hb.tcv
+      obtain ⟨c, xs, Fs, rfl, hF1, -⟩ := tcv_adt ha
+      obtain ⟨c', ys, Fs', rfl, hF', -⟩ := tcv_adt hb
       obtain ⟨zs, e, he⟩ := (Inox.Equivalent.eqv_iff _ _).1 h
       cases e
       obtain ⟨h1, h2⟩ := hG.adt hU c Fs hF1
@@ -473,8 +465,8 @@ theorem lowEq_of_ev
       exact lowEq_adt (hl (fun x hx => by have := List.sizeOf_lt_of_mem hx; omega) h1 hx hy he)
     | SetType A =>
       simp only [erase] at ha hb
-      obtain ⟨t, xs, rfl, -⟩ := tcv_set ha.tcv
-      obtain ⟨t', ys, rfl, -⟩ := tcv_set hb.tcv
+      obtain ⟨t, xs, rfl, -⟩ := tcv_set ha
+      obtain ⟨t', ys, rfl, -⟩ := tcv_set hb
       obtain ⟨_, zs, e, -, he⟩ := (Inox.Equivalent.eqv_iff _ _).1 h
       cases e
       simp only [Value.SetV.sizeOf_spec] at hsz
@@ -488,8 +480,8 @@ theorem lowEq_of_ev
         fun y hy => let ⟨x, hm⟩ := z2 y hy; ⟨x, (List.of_mem_zip hm).1, ih x y hm⟩
     | MapType A B =>
       simp only [erase] at ha hb
-      obtain ⟨k, t, xs, d, rfl, -⟩ := tcv_map ha.tcv
-      obtain ⟨k', t', ys, d', rfl, -⟩ := tcv_map hb.tcv
+      obtain ⟨k, t, xs, d, rfl, -⟩ := tcv_map ha
+      obtain ⟨k', t', ys, d', rfl, -⟩ := tcv_map hb
       obtain ⟨_, _, _, _, e, -, -, he, hd⟩ := (Inox.Equivalent.eqv_iff _ _).1 h
       cases e
       obtain ⟨hA, hB, hk⟩ := hG.map hU
@@ -503,20 +495,20 @@ theorem lowEq_of_ev
       intro a v b w h1 h2 e1 e2
       have := List.sizeOf_lt_of_mem h1
       simp only [MapEntry.MapEntry.sizeOf_spec] at this
-      exact ⟨(hk a b (hx _ _ h1).1.tcv (hy _ _ h2).1.tcv).mp
+      exact ⟨(hk a b (hx _ _ h1).1 (hy _ _ h2).1).mp
           (lowEq_of_ev hF n (by omega) hA (hx _ _ h1).1 (hy _ _ h2).1 e1),
         lowEq_of_ev hF n (by omega) hB (hx _ _ h1).2 (hy _ _ h2).2 e2⟩
     | PropType => exact absurd hU hG.prop
     | BagType => exact absurd hU hG.bag
     | «SigmaType» => exact absurd rfl (hne.2 _ _)
     | FunctionType | «PiType» =>
-      have ha' := ha.tcv
-      have hb' := hb.tcv
+      have ha' := ha
+      have hb' := hb
       simp only [erase] at ha' hb'
       exact lowEq_fn hG hF hU rfl (tcv_closure ha') (tcv_closure hb')
         (by simpa only [erase] using ⟨ha, hb, .inr h⟩)
     | _ =>
-      have hv := tcv_valTy ha.tcv
+      have hv := tcv_valTy ha
       have : a = b := by
         have hi := (Inox.Equivalent.eqv_iff _ _).1 h
         cases a <;> simp_all [erase, valTy, baseV, Inox.Equivalent.Inv]
@@ -530,7 +522,8 @@ include hF
 /-- `lowEq_fn` of related function values. -/
 theorem lowEq_fnq {Ws : Oracle → Prop} {l : Leaf} {T U' : Ty} {Ts' : List Ty} {a b : Value}
     (hT : G T) (he : erase T = .FunctionType Ts' U') (hf : ∃ ps bd e, a = .ClosureV ps bd e)
-    (hg : ∃ ps bd e, b = .ClosureV ps bd e) (hW : Ws = World O P) (hl : LeafOks Ws P l)
+    (hg : ∃ ps bd e, b = .ClosureV ps bd e) (hW : Ws = World O P)
+    (hl : LeafOks Ws (.admitted O P) P l)
     (h : TRq Ws P l (.FunctionType Ts' U') a b) (ha : SelfT O P (.FunctionType Ts' U') a)
     (hb : SelfT O P (.FunctionType Ts' U') b) : LowEq P cd Kc τ τs M T a b := by
   subst hW
@@ -540,11 +533,11 @@ mutual
 /-- Values of one step of a class are lowered to values of one normal form, where they are related
 with a leaf relation. -/
 theorem lowEq_of_trq : ∀ {Ws : Oracle → Prop} {l : Leaf} {T' : Ty} {a b : Value}, TRq Ws P l T' a b →
-    LeafOks Ws P l → Ws = World O P → ∀ {T : Ty}, G T → erase T = T' → SelfT O P T' a → SelfT O P T' b →
+    LeafOks Ws (.admitted O P) P l → Ws = World O P → ∀ {T : Ty}, G T → erase T = T' → SelfT O P T' a → SelfT O P T' b →
     LowEq P cd Kc τ τs M T a b
   | _, _, _, _, _, .base _, _, _, _, _, _, _, _ => rfl
   | _, _, _, _, _, .perm _ _ _ h, _, _, _, hT, he, ha, hb =>
-    lowEq_of_canonD hG _ (Nat.lt_succ_self _) hT (he ▸ ha.tcv) (he ▸ hb.tcv) h
+    lowEq_of_canonD hG _ (Nat.lt_succ_self _) hT (he ▸ ha) (he ▸ hb) h
   | _, _, _, _, _, .refine _, _, _, _, _, he, _, _ => absurd he (erase_ne_refine _ _ _ _)
   | _, _, _, _, _, .tuple h, hl, hW, _, hT, he, ha, hb => by
     obtain ⟨U, hU, he', hne, hs⟩ := lowEq_bare hG hT
@@ -620,7 +613,7 @@ theorem lowEq_of_trq : ∀ {Ws : Oracle → Prop} {l : Leaf} {T' : Ty} {a b : Va
       have key : ∀ x ∈ xs, ∀ y ∈ ys, ((x, y) ∈ _ ∨ CE x y) → LowEq P cd Kc τ τs M _ x y :=
         fun x hx y hy h => h.elim (fun h => ih x y h (selfT_mem ha x hx) (selfT_mem hb y hy))
           fun h => lowEq_of_canonD hG _ (Nat.lt_succ_self _) (hG.set hU)
-            (he' ▸ (selfT_mem ha x hx).tcv) (he' ▸ (selfT_mem hb y hy).tcv) h.1
+            (he' ▸ (selfT_mem ha x hx)) (he' ▸ (selfT_mem hb y hy)) h.1
       exact lowEq_set (fun x hx => let ⟨y, hy, h⟩ := hm.1 x hx; ⟨y, hy, key x hx y hy h⟩)
         fun y hy => let ⟨x, hx, h⟩ := hm.2 y hy; ⟨x, hx, key x hx y hy h⟩
     | RefinementType => exact absurd rfl (hne.1 _ _ _)
@@ -654,7 +647,7 @@ theorem lowEq_of_trq : ∀ {Ws : Oracle → Prop} {l : Leaf} {T' : Ty} {a b : Va
     | _ => simp only [erase, reduceCtorEq] at he'
 /-- `lowEq_of_trq` position by position. -/
 theorem lowEq_of_trlq : ∀ {Ws : Oracle → Prop} {l : Leaf} {Ts' : List Ty} {xs ys : List Value},
-    TRLq Ws P l Ts' xs ys → LeafOks Ws P l → Ws = World O P →
+    TRLq Ws P l Ts' xs ys → LeafOks Ws (.admitted O P) P l → Ws = World O P →
     ∀ {Ts : List Ty}, (∀ T ∈ Ts, G T) →
     erase_all Ts = Ts' → SelfTs O P Ts' xs → SelfTs O P Ts' ys →
     canonDs (lowAs (pCs P) (pSs P) cd Kc τ τs M Ts xs) =
@@ -670,7 +663,7 @@ theorem lowEq_of_trlq : ∀ {Ws : Oracle → Prop} {l : Leaf} {Ts' : List Ty} {x
       lowEq_of_trlq t hl hW (fun T h => hT T (.tail _ h)) he.2 t1 t2]
 /-- `lowEq_of_trq` of the elements at one position. -/
 theorem lowEq_of_treq : ∀ {Ws : Oracle → Prop} {l : Leaf} {T' : Ty} {xs ys : List Value},
-    TREq Ws P l T' xs ys → LeafOks Ws P l → Ws = World O P → ∀ {T : Ty}, G T → erase T = T' →
+    TREq Ws P l T' xs ys → LeafOks Ws (.admitted O P) P l → Ws = World O P → ∀ {T : Ty}, G T → erase T = T' →
     ∀ x y, (x, y) ∈ xs.zip ys → SelfT O P T' x → SelfT O P T' y → LowEq P cd Kc τ τs M T x y
   | _, _, _, _, _, .nil, _, _, _, _, _, _, _, hm, _, _ => by simp at hm
   | _, _, _, _, _, .cons h t, hl, hW, _, hT, he, x, y, hm, h1, h2 => by
@@ -681,7 +674,7 @@ theorem lowEq_of_treq : ∀ {Ws : Oracle → Prop} {l : Leaf} {T' : Ty} {xs ys :
     · exact lowEq_of_treq t hl hW hT he x y hm h1 h2
 /-- `lowEq_of_trq` of the entries at one position, whose keys have one normal form. -/
 theorem lowEq_of_trmq : ∀ {Ws : Oracle → Prop} {l : Leaf} {A' B' : Ty} {xs ys : List MapEntry},
-    TRMq Ws P l A' B' xs ys → LeafOks Ws P l → Ws = World O P → ∀ {A B : Ty}, G A → erase A = A' →
+    TRMq Ws P l A' B' xs ys → LeafOks Ws (.admitted O P) P l → Ws = World O P → ∀ {A B : Ty}, G A → erase A = A' →
     G B → erase B = B' →
     (∀ a b, TCV O P A' a → TCV O P A' b → (LowEq P cd Kc τ τs M A a b ↔ canonD a = canonD b)) →
     (∀ a w, MapEntry.MapEntry a w ∈ xs → SelfT O P A' a ∧ SelfT O P B' w) →
@@ -690,14 +683,14 @@ theorem lowEq_of_trmq : ∀ {Ws : Oracle → Prop} {l : Leaf} {A' B' : Ty} {xs y
       LowEq P cd Kc τ τs M B (entryVal e) (entryVal e')) xs ys
   | _, _, _, _, _, _, .nil, _, _, _, _, _, _, _, _, _, _, _ => .nil
   | _, _, _, _, _, _, .cons h hv t, hl, hW, _, _, hA, e1, hB, e2, hk, hx, hy =>
-    .cons ⟨(hk _ _ (hx _ _ (.head _)).1.tcv (hy _ _ (.head _)).1.tcv).mp
+    .cons ⟨(hk _ _ (hx _ _ (.head _)).1 (hy _ _ (.head _)).1).mp
         (lowEq_of_trq h hl hW hA e1 (hx _ _ (.head _)).1 (hy _ _ (.head _)).1),
       lowEq_of_trq hv hl hW hB e2 (hx _ _ (.head _)).2 (hy _ _ (.head _)).2⟩
       (lowEq_of_trmq t hl hW hA e1 hB e2 hk (fun a w h => hx a w (.tail _ h))
         fun a w h => hy a w (.tail _ h))
 /-- `lowEq_of_trq` of what the entries of one class of keys give. -/
 theorem lowEq_of_trcq : ∀ {Ws : Oracle → Prop} {l : Leaf} {K V' : Ty} {d d' : Value} {xs ys : List MapEntry},
-    TRCq Ws P l K V' d d' xs ys → LeafOks Ws P l → Ws = World O P → ∀ {V : Ty}, G V → erase V = V' →
+    TRCq Ws P l K V' d d' xs ys → LeafOks Ws (.admitted O P) P l → Ws = World O P → ∀ {V : Ty}, G V → erase V = V' →
     LowEq P cd Kc τ τs M V d d' → SelfT O P V' ((xs.head?.map entryVal).getD d) →
       SelfT O P V' ((ys.head?.map entryVal).getD d') →
       LowEq P cd Kc τ τs M V ((xs.head?.map entryVal).getD d) ((ys.head?.map entryVal).getD d')

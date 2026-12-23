@@ -199,7 +199,7 @@ object Semantics {
 
   final case class Sort(id: Id, tparams: List[Id], invariant: Option[Id], equality: Option[Id])
 
-  final case class Interpretation(id: Id, tps: List[Type], params: List[Id], body: Expr)
+  final case class Interpretation(id: Id, tps: List[Type], params: List[Id], ptypes: List[Type], result: Type, body: Expr)
 
   sealed abstract class FunctionEquality
   final case class NoFunctionEquality() extends FunctionEquality
@@ -261,7 +261,9 @@ object Semantics {
   final case class UnionOp() extends BagOp
   final case class DifferenceOp() extends BagOp
 
-  final case class Instance(id: Id, tps: List[Type], params: List[Type], result: Type)
+  sealed abstract class Inst
+  final case class Instance(id: Id, tps: List[Type], params: List[Type], result: Type) extends Inst
+  final case class Interp(id: Id, tps: List[Type], params: List[Type], result: Type) extends Inst
 
   final case class LambdaEntry(params: List[Param], body: Expr, ctx: List[Param])
 
@@ -447,7 +449,7 @@ object Semantics {
             ((v_P) match {
               case Program(_, _, _, is, _, _) => lookup_interpretation(is, f, erase_all(resolve_all(env_types(env), tps))) match {
                   case Ok(i) => ((i) match {
-                    case Interpretation(_, _, params, body) => bind_all(params, vs) match {
+                    case Interpretation(_, _, params, _, _, body) => bind_all(params, vs) match {
                         case Ok(bs) => eval(v_P, guarded, (fuel - BigInt(1)), Env(Nil(), bs), body)
                         case Stuck() => Stuck()
                         case OutOfFuel() => OutOfFuel()
@@ -2956,7 +2958,7 @@ object Semantics {
         case Nil() => Ok(Nil())
         case Cons(BagEntry(x, n), rest) => value_eq(v_P, fuel, x, v) match {
             case Ok(same) => (if (same) {
-              Ok(rest)
+              bag_remove(v_P, fuel, rest, v)
             } else {
               bag_remove(v_P, fuel, rest, v) match {
                 case Ok(ys) => Ok(Cons(BagEntry(x, n), ys))
@@ -3095,7 +3097,7 @@ object Semantics {
         case Nil() => Ok(Nil())
         case Cons(MapEntry(x, v), rest) => value_eq(v_P, fuel, x, k) match {
             case Ok(same) => (if (same) {
-              Ok(rest)
+              map_remove(v_P, fuel, rest, k)
             } else {
               map_remove(v_P, fuel, rest, k) match {
                 case Ok(ys) => Ok(Cons(MapEntry(x, v), ys))
@@ -3310,7 +3312,7 @@ object Semantics {
       ((is) match {
         case Nil() => Stuck()
         case Cons(i, rest) => ((i) match {
-            case Interpretation(g, us, _, _) => (if (((f == g) && (tps == us))) {
+            case Interpretation(g, us, _, _, _, _) => (if (((f == g) && (tps == us))) {
                 Ok(i)
               } else {
                 lookup_interpretation(rest, f, tps)
@@ -4110,7 +4112,7 @@ object Semantics {
         None()
       })
 
-    def find_instance(gt: List[Instance], g: Id, tps: List[Type]): Option[Instance] =
+    def find_instance(gt: List[Inst], g: Id, tps: List[Type]): Option[Inst] =
       ((gt) match {
         case Nil() => None()
         case Cons(i, rest) => ((i) match {
@@ -4119,28 +4121,42 @@ object Semantics {
               } else {
                 find_instance(rest, g, tps)
               })
+            case Interp(_, _, _, _) => find_instance(rest, g, tps)
           })
       })
 
-    def invariant_ok(ss: List[Sort], gt: List[Instance], s: Id, tps: List[Type]): Boolean =
+    def find_interp(gt: List[Inst], f: Id, tps: List[Type]): Option[Inst] =
+      ((gt) match {
+        case Nil() => None()
+        case Cons(i, rest) => ((i) match {
+            case Instance(_, _, _, _) => find_interp(rest, f, tps)
+            case Interp(h, us, _, _) => (if (((h == f) && (erase_all(us) == tps))) {
+                Some(i)
+              } else {
+                find_interp(rest, f, tps)
+              })
+          })
+      })
+
+    def invariant_ok(ss: List[Sort], gt: List[Inst], s: Id, tps: List[Type]): Boolean =
       ((lookup_sort(ss, s)) match {
         case Ok(Sort(_, _, inv, _)) => ((inv) match {
             case None() => true
             case Some(f) => ((find_instance(gt, f, tps)) match {
                 case Some(Instance(_, _, ts, r)) => ((erase(r) == BooleanType()) && (erase_all(ts) == Cons(ADTType(s, tps), Nil())))
-                case None() => false
+                case _ => false
               })
           })
         case _ => false
       })
 
-    def equality_ok(ss: List[Sort], gt: List[Instance], s: Id, tps: List[Type], fs: List[Type]): Boolean =
+    def equality_ok(ss: List[Sort], gt: List[Inst], s: Id, tps: List[Type], fs: List[Type]): Boolean =
       ((lookup_sort(ss, s)) match {
         case Ok(Sort(_, _, _, eq)) => ((eq) match {
             case None() => true
             case Some(f) => ((find_instance(gt, f, tps)) match {
                 case Some(Instance(_, _, ts, r)) => ((erase(r) == BooleanType()) && (erase_all(ts) == append_types(erase_all(fs), erase_all(fs))))
-                case None() => false
+                case _ => false
               })
           })
         case _ => false
@@ -4191,7 +4207,7 @@ object Semantics {
         case Program(_, cs, ss, _, _, _) => eq_type(ss, eq_sorts(cs, ss, true), true, t)
       })
 
-    def type_of(v_P: Program, gt: List[Instance], sub: List[Param], ctx: List[Param], e: Expr): Option[Type] =
+    def type_of(v_P: Program, gt: List[Inst], sub: List[Param], ctx: List[Param], e: Expr): Option[Type] =
       ((v_P) match {
         case Program(_, cs, ss, _, _, _) => ((e) match {
             case IntegerLiteral(_) => Some(IntegerType())
@@ -4490,7 +4506,18 @@ object Semantics {
                       })
                     case None() => None()
                   })
-                case None() => None()
+                case _ => None()
+              })
+            case UninterpretedCall(f, tps, args) => ((find_interp(gt, f, erase_all(subst_types(sub, tps)))) match {
+                case Some(Interp(_, _, ts, u)) => ((type_of_list(v_P, gt, sub, ctx, args)) match {
+                    case Some(ats) => (if ((ats == erase_all(ts))) {
+                        Some(erase(u))
+                      } else {
+                        None()
+                      })
+                    case None() => None()
+                  })
+                case _ => None()
               })
             case FiniteSet(es, base) => {
                 val t = erase(subst_type(sub, base))
@@ -4714,7 +4741,7 @@ object Semantics {
         case _ => None()
       })
 
-    def type_of_list(v_P: Program, gt: List[Instance], sub: List[Param], ctx: List[Param], es: List[Expr]): Option[List[Type]] =
+    def type_of_list(v_P: Program, gt: List[Inst], sub: List[Param], ctx: List[Param], es: List[Expr]): Option[List[Type]] =
       ((es) match {
         case Nil() => Some(Nil())
         case Cons(e, rest) => ((type_of(v_P, gt, sub, ctx, e)) match {
@@ -4726,24 +4753,30 @@ object Semantics {
           })
       })
 
-    def type_of_pairs(v_P: Program, gt: List[Instance], sub: List[Param], ctx: List[Param], k: Type, v: Type, es: List[ExprPair]): Boolean =
+    def type_of_pairs(v_P: Program, gt: List[Inst], sub: List[Param], ctx: List[Param], k: Type, v: Type, es: List[ExprPair]): Boolean =
       ((es) match {
         case Nil() => true
         case Cons(ExprPair(a, b), rest) => ((is_type(k, type_of(v_P, gt, sub, ctx, a)) && is_type(v, type_of(v_P, gt, sub, ctx, b))) && type_of_pairs(v_P, gt, sub, ctx, k, v, rest))
       })
 
-    def instances_ok(v_P: Program, gt: List[Instance], insts: List[Instance]): Boolean =
+    def instances_ok(v_P: Program, gt: List[Inst], insts: List[Inst]): Boolean =
       ((insts) match {
         case Nil() => true
         case Cons(Instance(g, tps, ts, u), rest) => (((v_P) match {
             case Program(fs, _, _, _, _, _) => ((lookup_fun(fs, g)) match {
                 case Ok(FunDef(_, tparams, ids, pts, r, body)) => {
                     val sub = zip_params(tparams, tps)
-                    (((ids_fit_exactly(ids, ts) && declared_types(program_sorts(v_P), tps)) && ((erase_all(ts) == erase_all(subst_types(sub, pts))) && (erase(u) == erase(subst_type(sub, r))))) && is_type(erase(u), type_of(v_P, gt, sub, zip_params(ids, ts), body)))
+                    ((((ids_fit_exactly(ids, ts) && ids_fit_exactly(tparams, tps)) && declared_types(program_sorts(v_P), tps)) && ((erase_all(ts) == erase_all(subst_types(sub, pts))) && (erase(u) == erase(subst_type(sub, r))))) && is_type(erase(u), type_of(v_P, gt, sub, zip_params(ids, ts), body)))
                   }
                 case _ => false
               })
           }) && instances_ok(v_P, gt, rest))
+        case Cons(Interp(f, tps, ts, u), rest) => ((declared_types(program_sorts(v_P), tps) && ((v_P) match {
+            case Program(_, _, _, is, _, _) => ((lookup_interpretation(is, f, erase_all(tps))) match {
+                case Ok(Interpretation(_, _, params, pts, r, body)) => ((ids_fit_exactly(params, ts) && ((erase_all(ts) == erase_all(pts)) && (erase(u) == erase(r)))) && is_type(erase(u), type_of(v_P, gt, Nil(), zip_params(params, ts), body)))
+                case _ => false
+              })
+          })) && instances_ok(v_P, gt, rest))
       })
 
     def ids_fit_exactly(xs: List[Id], ts: List[Type]): Boolean =
@@ -5085,9 +5118,9 @@ object Semantics {
       })
 
     /** `value-checks` in the semantics, which quantifies over values: an oracle gives it. */
-    def value_checks(v_P: Program, gt: List[Instance], v_L: List[LambdaEntry], t: Type, v: Value): Boolean
+    def value_checks(v_P: Program, gt: List[Inst], v_L: List[LambdaEntry], t: Type, v: Value): Boolean
 
-    def values_check(v_P: Program, gt: List[Instance], v_L: List[LambdaEntry], ts: List[Type], vs: List[Value]): Boolean =
+    def values_check(v_P: Program, gt: List[Inst], v_L: List[LambdaEntry], ts: List[Type], vs: List[Value]): Boolean =
       ((ts) match {
         case Nil() => ((vs) match {
             case Nil() => true
@@ -5099,25 +5132,25 @@ object Semantics {
           })
       })
 
-    def all_check(v_P: Program, gt: List[Instance], v_L: List[LambdaEntry], t: Type, vs: List[Value]): Boolean =
+    def all_check(v_P: Program, gt: List[Inst], v_L: List[LambdaEntry], t: Type, vs: List[Value]): Boolean =
       ((vs) match {
         case Nil() => true
         case Cons(v, rest) => (value_checks(v_P, gt, v_L, t, v) && all_check(v_P, gt, v_L, t, rest))
       })
 
-    def bag_check(v_P: Program, gt: List[Instance], v_L: List[LambdaEntry], t: Type, xs: List[BagEntry]): Boolean =
+    def bag_check(v_P: Program, gt: List[Inst], v_L: List[LambdaEntry], t: Type, xs: List[BagEntry]): Boolean =
       ((xs) match {
         case Nil() => true
         case Cons(BagEntry(v, n), rest) => (((BigInt(0) < n) && value_checks(v_P, gt, v_L, t, v)) && bag_check(v_P, gt, v_L, t, rest))
       })
 
-    def map_check(v_P: Program, gt: List[Instance], v_L: List[LambdaEntry], k: Type, w: Type, xs: List[MapEntry]): Boolean =
+    def map_check(v_P: Program, gt: List[Inst], v_L: List[LambdaEntry], k: Type, w: Type, xs: List[MapEntry]): Boolean =
       ((xs) match {
         case Nil() => true
         case Cons(MapEntry(a, b), rest) => ((value_checks(v_P, gt, v_L, k, a) && value_checks(v_P, gt, v_L, w, b)) && map_check(v_P, gt, v_L, k, w, rest))
       })
 
-    def captured_typed(v_P: Program, gt: List[Instance], v_L: List[LambdaEntry], ctx: List[Param], seen: List[Id], bs: List[Binding]): Boolean =
+    def captured_typed(v_P: Program, gt: List[Inst], v_L: List[LambdaEntry], ctx: List[Param], seen: List[Id], bs: List[Binding]): Boolean =
       ((bs) match {
         case Nil() => true
         case Cons(Binding(x, v), rest) => (if (mem_id(x, seen)) {

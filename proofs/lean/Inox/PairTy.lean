@@ -135,7 +135,7 @@ structure ChecksParts (P : Program) (Chk : Ty → Value → Prop) : Prop where
     Chk (.ADTType s tps) (.ADTV c vtps xs) → ∃ fields, CtorDef P c s fields ∧ vtps = tps ∧
       Chk (.TupleType (erase_all (subst_types (zip_params tparams tps) (param_types fields)))) (.TupleV xs)
 
-theorem ChecksParts.valChecks {O : Oracle} {P : Program} {gt : List Instance} :
+theorem ChecksParts.valChecks {O : Oracle} {P : Program} {gt : List Inst} :
     ChecksParts P (ValChecks O P gt) :=
   ⟨fun h => h.tuple, fun hs he h => by
     obtain ⟨fields, h1, h2, h3⟩ := adt_checks hs h
@@ -158,7 +158,7 @@ theorem ChecksParts.admissible {O : Oracle} {P : Program} {L : List LambdaEntry}
 
 section
 variable {O : Oracle} {Ps P : Program} {N : Names} {R R' : Nat → Value → Value → Prop}
-  {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {S : Sig} {gt : List Instance}
+  {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {S : Sig} {gt : List Inst}
   {inv bi eq b1 b2 : Id} {κ : Nat → Kind} {D : Nat → Prop} {G : Id → List Ty → Kind → Prop}
   {pred : Id → List Ty → List Id → Kind → Id → Expr → Expr → Prop}
 
@@ -416,7 +416,7 @@ theorem elems_pair (hB : Base O Ps P N (elems O Ps P N T0 S κ) (fun _ => veq O 
     (hp : ∀ s args k tps, G s args k → args.length = tps.length →
       PredsFwd O Ps P N (elems O Ps P N T0 S κ) (fun _ => veq O Ps) T0 S
         (pred s args tps) (bind_types tps args []) (bind_types tps (encTys N args) []))
-    {i : Nat} (hi : PairTy S N T0 κ D G (T0 i) (κ i)) (gt : List Instance) (v v' : Value)
+    {i : Nat} (hi : PairTy S N T0 κ D G (T0 i) (κ i)) (gt : List Inst) (v v' : Value)
     (hr : elems O Ps P N T0 S κ i v v') (hv : O.has_type Ps (.Env [] []) v (T0 i) = true)
     (hc : ValChecks O P gt (encTy N (T0 i)) v') : O.has_type P (.Env [] []) v' (encTy N (T0 i)) = true := by
   obtain ⟨n, hr⟩ := hr

@@ -209,7 +209,7 @@ theorem callMono_unguarded {O : Oracle} {P : Program} (hM : CallMono O P) :
   · rw [call_unguarded_false, call_unguarded_false]; exact hM false n m hnm f tps tenv vs
   · rw [← call_false_unguarded, ← call_false_unguarded]; exact hM false n m hnm f tps tenv vs
 
-theorem eqOk_erase {ss : List ADTSort} {GT : List (Id × List Ty × List Ty × Ty)} {s : Id}
+theorem eqOk_erase {ss : List ADTSort} {GT : List (Callee × List Ty × List Ty × Ty)} {s : Id}
     {tps Fs Fs' : List Ty} (h : erase_all Fs = erase_all Fs') : eqOk ss GT s tps Fs = eqOk ss GT s tps Fs' := by
   unfold eqOk; rw [h]
 
@@ -227,10 +227,10 @@ theorem erase_all_esubst_zip (tparams : List Id) (Us : List Ty) : ∀ Ts : List 
     · exact erase_tsubst_zip tparams Us (erase T)
     · exact erase_all_esubst_zip tparams Us Ts
 
-theorem findInst_some' {GT : List (Id × List Ty × List Ty × Ty)} {g : Id} {tps Ts : List Ty} {U : Ty}
+theorem findInst_some' {GT : List (Callee × List Ty × List Ty × Ty)} {g : Id} {tps Ts : List Ty} {U : Ty}
     (h : findInst GT g tps = some (Ts, U)) :
-    ∃ q ∈ GT, q.1 = g ∧ erase_all q.2.1 = tps ∧ q.2.2 = (Ts, U) := by
-  unfold findInst at h
+    ∃ q ∈ GT, q.1 = .DefinedFun g ∧ erase_all q.2.1 = tps ∧ q.2.2 = (Ts, U) := by
+  unfold findInst findK at h
   obtain ⟨q, hq, he⟩ := Option.map_eq_some_iff.mp h
   have hp := List.find?_some hq
   simp only [Bool.and_eq_true, beq_iff_eq] at hp
@@ -238,15 +238,15 @@ theorem findInst_some' {GT : List (Id × List Ty × List Ty × Ty)} {g : Id} {tp
 
 /-- Instances, in instances whose bodies type check, of a function at the same type arguments
 have the same types of parameters up to erasure. -/
-theorem findInst_params {P : Program} {GT GT' : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT)
+theorem findInst_params {P : Program} {GT GT' : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P GT)
     (hGT' : GTOk P GT') {g : Id} {tps Ts Ts' : List Ty} {U U' : Ty}
     (h : findInst GT g tps = some (Ts, U)) (h' : findInst GT' g tps = some (Ts', U')) :
     erase_all Ts = erase_all Ts' := by
-  obtain ⟨q, hq, rfl, e1, e2⟩ := findInst_some' h
+  obtain ⟨q, hq, hq1, e1, e2⟩ := findInst_some' h
   obtain ⟨q', hq', e3, e1', e2'⟩ := findInst_some' h'
-  obtain ⟨nm, tparams, ids, pts, r, body, hl, -, ⟨ht, -⟩, -⟩ := hGT q hq
-  obtain ⟨nm', tparams', ids', pts', r', body', hl', -, ⟨ht', -⟩, -⟩ := hGT' q' hq'
-  rw [e3, hl] at hl'
+  obtain ⟨nm, tparams, ids, pts, r, body, hl, -, ⟨ht, -⟩, -⟩ := hGT.fn hq hq1
+  obtain ⟨nm', tparams', ids', pts', r', body', hl', -, ⟨ht', -⟩, -⟩ := hGT'.fn hq' e3
+  rw [hl] at hl'
   cases hl'
   rw [e2] at ht; rw [e2'] at ht'
   simp only at ht ht'
@@ -336,8 +336,8 @@ theorem eqResp_of {O : Oracle} {P : Program} {n : Int} (hO : O.SoundRest)
   · rename_i r hr
     split at hv
     · cases hv
-      obtain ⟨N, r', hrr, hN⟩ := tr_call (Ws := (· = O.unguarded)) (O := O.unguarded) (l := none) hU hGT
-        hfi t [] hargs hag _ hr
+      obtain ⟨N, r', hrr, hN⟩ := tr_call (Ws := (· = O.unguarded)) (O := O.unguarded) (l := none) hU leafOk_none hGT
+        hfi t [] hargs (asksL_none hargs).1 (asksL_none hargs).2 hag _ hr
       rw [hB] at hrr
       have := tr_eq hrr (by simp [eqTy])
       subst this

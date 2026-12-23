@@ -9,7 +9,7 @@ import Inox.BagInput.ContractsCheck
 # The contracts of the encoded functions
 
 The encoded input assumes the contracts of its functions (`InputRead.ContractsHold`) that `keepContract`
-keeps, where those of the input hold (`contractsHold_of_keep`, in `ContractsBags.lean`). Here, for
+keeps, where those of the input hold (`contractsHold_of_keep`, in `ContractsKeeps.lean`). Here, for
 contracts of the same types in both programs: the body of such a function is, at no
 type arguments, the encoding of that of the function of the input (`Funs`), and so are the checks of
 the refinements of its result (`postBody_enc`); so the closures of the two bodies relate

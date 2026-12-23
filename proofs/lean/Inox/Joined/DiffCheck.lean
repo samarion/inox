@@ -60,6 +60,7 @@ def diffStepCheckP (R : InputRead) (d : DiffDef) : Bool :=
 /-- What `diffTyCheck` gives of a definition in every solution of `R`: as `DiffStepP`, where the
 values of `f` and `g` aren't extensionally equal if the input says that they differ. -/
 theorem diffTy_of_check {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) {R : InputRead}
+    [KeepsAdmitted O R.program]
     (hTW : O.TypingWF R.program) (hE : IsExt R.program) {d : DiffDef}
     (h : diffTyCheck R d = true) :
     (∀ T ∈ d.Ts, Told R.program T) ∧ FoTy R.program d.U ∧ d.ws.Nodup ∧ d.ws.length = d.Ts.length ∧
@@ -186,14 +187,15 @@ def Link.addWits (L : Link) (ds : List DiffDef) : Link :=
     dw := ds.map DiffDef.dw }
 
 theorem diffsOkP_of_check {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) :
-    ∀ (ds : List DiffDef) {R : InputRead}, O.TypingWF R.program → IsExt R.program →
-      diffsCheckP R ds = true → DiffsOkP O R ds
-  | [], _, _, _, _ => trivial
-  | d :: ds, R, hTW, hE, h => by
+    ∀ (ds : List DiffDef) {R : InputRead} [KeepsAdmitted O R.program], O.TypingWF R.program →
+      IsExt R.program → diffsCheckP R ds = true → DiffsOkP O R ds
+  | [], _, _, _, _, _ => trivial
+  | d :: ds, R, _, hTW, hE, h => by
     simp only [diffsCheckP, Bool.and_eq_true] at h
     have h1 := h.1
     simp only [diffStepCheckP, Bool.and_eq_true, Bool.or_eq_true, List.all_eq_true] at h1
     obtain ⟨hTs, hU, -, hlen, hfr, hfg⟩ := diffTy_of_check hO hEC hTW hE h1.1
+    have : KeepsAdmitted O (R.addVars d.ws d.Ts).program := ‹KeepsAdmitted O R.program›
     refine ⟨⟨hTs, hU, hlen, hfr, fun vs hs bs hbs => ?_⟩,
       diffsOkP_of_check hO hEC ds (R := R.addVars d.ws d.Ts) hTW hE h.2⟩
     · obtain ⟨-, hin⟩ := h1
@@ -314,10 +316,11 @@ theorem no_solution_withWits {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent)
         ¬ InputSolution O { R.addVarsL ds with interps := is } vs) :
     ∀ (is : List Interpretation), InputRead.InterpsTyped O { R with interps := is } →
       O.TypingWF { R with interps := is }.program →
+      KeepsAdmitted O { R with interps := is }.program →
       ∀ vs, (∀ bs, bind_all (R.vars.map Prod.fst) vs = .Ok bs → ∀ cs, ∀ d ∈ L.parts,
           PartAt O { R with interps := is } (bs ++ cs) d) →
         ¬ InputSolution O { R with interps := is } vs := by
-  intro is hit hTW vs hparts
+  intro is hit hTW hKA vs hparts
   have h' := h is (by rw [← addVarsL_interps]; exact interpsTyped_addVarsL ds hit)
     (by rw [← addVarsL_interps, addVarsL_program]; exact hTW)
   rcases hE with rfl | hx

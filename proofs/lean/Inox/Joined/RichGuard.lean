@@ -18,7 +18,8 @@ open Inox.Semantics Inox.Bridge Inox.Lowered Logos
 open Inox.Simplified (OfTy)
 
 /-- The datatypes of Logos of `Link.mapFree` are those of values of the types of the link. -/
-theorem mapFree_ofTy {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
+theorem mapFree_ofTy {O : Oracle} (hO : O.Sound) {R : InputRead}
+    [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program)
     {r : TermSteps} {L : Link} {i : Id} (h : i ∈ L.mapFree R r) {s : Id} {Us : List Ty}
     (hd : L.kdom s Us = true) {v : Value}
     (hv : O.has_type R.program (.Env [] []) v (.ADTType s Us) = true) :
@@ -32,6 +33,7 @@ theorem mapFree_ofTy {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typing
   · cases h
 
 theorem rich_guard [FunTyping] [FunCodes] {O : Oracle} (hO : O.Sound) {R : InputRead}
+    [KeepsAdmitted O R.program]
     (hTW : O.TypingWF R.program) {r : TermSteps} {L : Link} {P : Program} {cd : Ty → Value → Int}
     {C : Codes} (hrp : C.Plain) {CT : DCodes} (hDo : DataOk (dataOf r)) (hFo : FoData (dataOf r))
     (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' → (L.sig R).cmap d tps' = some c' → c = d)
@@ -57,7 +59,8 @@ theorem rich_guard [FunTyping] [FunCodes] {O : Oracle} (hO : O.Sound) {R : Input
   have hEl := link_elKinds L R
   have hf : elK (L.sig R).eqSorts (.data (L.nmE s Us)) = true := hE
   have fv := has_foV (ElCtors.fo hEl)
-    (kdom_has (Cd := ⟨fun _ _ => False, fun _ => True⟩) hkd hd (fun _ _ _ _ _ _ => trivial) hof)
+    (kdom_has (Cd := ⟨fun _ _ => False, fun _ => True, fun _ => True⟩) hkd hd (fun _ _ _ _ _ _ => trivial)
+      (fun _ _ _ => by unfold Vals.CollOf; split <;> trivial) hof)
     (elK_foK hf)
   have hc := (vk_keepsD hrp hK (ElCtors.fo hEl) (elK_foK hf) _ _ _ _ fv fv hk hvk).mp rfl
   exact ⟨_, trV_of_canonD hDo (mapFreeD_spec hmf) hm (ek_eq hFo hok) hu hw hc ht, hu,

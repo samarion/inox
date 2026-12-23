@@ -28,7 +28,7 @@ def paramsT (ss : List ADTSort) (tenv : List TypeBinding) : List Param → List 
         else Γ.filter fun p => !decide (p.1 = x))
 
 /-- The parameters have values of their types where the arguments are of these. -/
-theorem paramsT_ok (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) (hF : HasTyFields P)
+theorem paramsT_ok (hO : O.Sound) {P : Program} [KeepsAdmitted O P] (hTW : O.TypingWF P) (hF : HasTyFields P)
     {tenv : List TypeBinding} (hE : HasTyEnv (pSs P) tenv) : ∀ {ps : List Param} {vs : List Value}
     {Γ : List (Id × Ty)} {bs : List Binding}, EnvT O P Γ bs →
       ParamsTyped O P (.Env tenv bs) vs ps →
@@ -58,13 +58,13 @@ def predTy (R : InputRead) (tenv : List TypeBinding) (Γ : List (Id × Ty)) (q :
   | some .BooleanType => true
   | _ => false
 
-theorem boolV_of_tcv {P : Program} {v : Value} (h : TCV O P .BooleanType v) :
+theorem boolV_of_tcv {A : Ask} {P : Program} {v : Value} (h : TCVA A P .BooleanType v) :
     ∃ b, v = .BoolV b := by
   cases h; rename_i hb
   cases v <;> simp [baseV] at hb
   exact ⟨_, rfl⟩
 
-theorem predTy_ok (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
+theorem predTy_ok (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program)
     (hit : R.InterpsTyped O) {tenv : List TypeBinding} {Γ : List (Id × Ty)} {q : Expr}
     (h : predTy R tenv Γ q = true) {vs : List Binding} (hE : EnvT O R.program Γ vs) {n : Int}
     {w : Value} (hw : eval O R.program true n (.Env tenv vs) q = .Ok w) : ∃ b, w = .BoolV b := by
@@ -72,11 +72,11 @@ theorem predTy_ok (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
   rcases h with ⟨hv, h⟩ | h
   · split at h
     · next hT =>
-      refine boolV_of_tcv (O := O) (P := R.program) ?_
+      refine boolV_of_tcv (A := .none O) (P := R.program) ?_
       have := eval_with_tcv hO O.answer (gtOf_ok R.program q) hT (tys := tenv) (vs := vs) (n := n) (v := w)
         (fun x U a hx ha => by
           obtain ⟨b, hb, ht⟩ := hE x U hx
-          rw [ha] at hb; cases hb; exact ht)
+          rw [ha] at hb; cases hb; exact ht.weak)
         (fun x hx => by
           have hs := hv x (fvE_sound _ hx)
           obtain ⟨U, hU⟩ := Option.isSome_iff_exists.mp hs
@@ -102,7 +102,7 @@ def postTy (R : InputRead) (tenv : List TypeBinding) (Γ : List (Id × Ty)) : Ty
   | _ => true
 
 /-- The predicates of the refinements of `U` have Boolean values, at the value `v` of the type `U`. -/
-theorem postTy_ok (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
+theorem postTy_ok (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program)
     (hit : R.InterpsTyped O) (hF : HasTyFields R.program) {tenv : List TypeBinding}
     (hE : HasTyEnv R.sorts tenv) {Γ : List (Id × Ty)} {vs : List Binding}
     (hvs : EnvT O R.program Γ vs) {v : Value} (U : Ty) (h : postTy R tenv Γ U = true)

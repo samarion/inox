@@ -77,12 +77,12 @@ theorem params_erased (hTW : O.TypingWF P) {σ : Id → Option Ty} {tenv : List 
     simp only [param_types, erase_all, List.cons.injEq] at h
     simp only [ParamsTyped, param_types, List.map_cons, List.forall₂_cons, env_bind]
     rw [params_erased hTW hE h.2]
-    have := Inox.TypeSubst.has_type_dsubst_closed hTW hE w [] v F (erased_pair tenv h.1)
+    have := Inox.TypeSubst.has_type_dsubst_closed (P := P) hTW.toAnswered hE w [] v F (erased_pair tenv h.1)
     exact and_congr_left fun _ => by rw [show O.has_type P (.Env tenv w) v F = _ from this]; rfl
 
 /-- The values of type-checked closures of a type of `typedIn` are of the type as Inox types it, in every
 environment of variables, where functions are partial and the instances of `dt` are of `typedDt`. -/
-theorem typed_of_tcvIn (hO : O.Sound) (hTW : O.TypingWF P) (hP : Inox.Typing.PartialFns P)
+theorem typed_of_tcvIn [KeepsAdmitted O P] (hO : O.Sound) (hTW : O.TypingWF P) (hP : Inox.Typing.PartialFns P)
     {dt : Id → List Ty → Bool} (hdt : ∀ s Us, dt s Us = true → typedDt (pCs P) (pSs P) dt s Us = true) :
     ∀ (n : Nat) (v : Value) (T : Ty), sizeOf v < n → typedIn (pCs P) (pSs P) dt T = true → erase T = T →
       TCV O P T v → ∀ E, O.has_type P (.Env [] E) v T = true
@@ -101,7 +101,7 @@ theorem typed_of_tcvIn (hO : O.Sound) (hTW : O.TypingWF P) (hP : Inox.Typing.Par
         exact .cons (typed_of_tcvIn hO hTW hP hdt n x _ (hs _ (.head _)) hT.1 hE.1 h E)
           (ih _ (fun y hy => hs y (.tail _ hy)) hT.2 hE.2 hr)
     have hold : typedTy (pCs P) (pSs P) T = true → O.has_type P (.Env [] E) v T = true := fun h1 =>
-      hTW.detC _ _ (typed_of_tcv hO hTW T (.inl hP) h1 hE E h)
+      hTW.detC _ _ (typed_of_tcv hO hTW T (.inl ⟨hP, h1⟩) hE E h)
     cases T with
     | TupleType Ts =>
       simp only [typedIn] at hT
@@ -129,18 +129,18 @@ theorem typed_of_tcvIn (hO : O.Sound) (hTW : O.TypingWF P) (hP : Inox.Typing.Par
       · obtain ⟨ha, hb⟩ := tcvm_iff.mp h a b hm
         have := Inox.Bridge.sizeOf_entries hm
         simp only [Inox.Bridge.entKey, Inox.Bridge.entVal] at this
-        exact ⟨hTW.detC _ _ (typed_of_tcv hO hTW K (.inl hP) (typedTy_elem hT.1.1 hT.1.2) hE.1 E ha),
+        exact ⟨hTW.detC _ _ (typed_of_flat hO hTW K (.inl hP) (flatTy_elem hT.1.1 hT.1.2) hE.1 E ha),
           typed_of_tcvIn hO hTW hP hdt n b V (by omega) hT.2 hE.2 hb E⟩
       · exact distinct_of_prims hO hT.1.1 _ _ (tcve_keys h) hok.2
     | ADTType s Us =>
       simp only [typedIn, Bool.or_eq_true] at hT
       rcases hT with hT | hT
-      · exact hold (by simpa only [typedTy] using hT)
+      · exact hold (by simp only [typedTy, flatTy, hT, Bool.true_or])
       have hd := hdt _ _ hT
       obtain ⟨fns, cs, ss, is, fe, ft⟩ := P
       cases h with
       | base h => simp [baseV] at h
-      | @adt _ _ c t xs Fs hF h hta =>
+      | @adt _ _ c t xs Fs hF h _ hta =>
       subst hta
       unfold ctorTys at hF
       split at hF

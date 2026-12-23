@@ -224,7 +224,7 @@ theorem lookup_capKinds {K : EncCfg} {ctx : List Param} {c : Id → Bool} {x : I
 section Main
 variable {N : Names} {S : Sig} {Te : Nat → Ty → Prop} {K : EncCfg} {fs : List FunDef}
   {cs : List Constructor} {ss : List ADTSort} {is' : List Interpretation} {eqv : FunctionEquality}
-  {ft : FunctionTypes} {gt : List Instance} {sub : List Param}
+  {ft : FunctionTypes} {gt : List Inst} {sub : List Param}
 
 /-- The types of the subexpressions that `anyE` reads, of an expression without gaps, don't
 mention the datatype of the encoder. -/
@@ -248,7 +248,7 @@ macro "ihl" a:term:max h:term:max : term => `(IHL $a (by simp at hs; omega) _ $h
 /-- The kind of a scalar type. -/
 macro "sck" h:term:max : term => `(scalar_kind _ $h)
 
-theorem type_of_list_length {P : Program} {gt : List Instance} {sub ctx : List Param} :
+theorem type_of_list_length {P : Program} {gt : List Inst} {sub ctx : List Param} :
     ∀ {es : List Expr} {ts : List Ty}, type_of_list P gt sub ctx es = some ts → ts.length = es.length
   | [], ts, h => by simp [type_of_list] at h; subst h; rfl
   | e :: es, ts, h => by
@@ -270,7 +270,7 @@ theorem kindsOf_same {K : EncCfg} {t : Ty} : ∀ {ts : List Ty}, all_same_type t
     obtain ⟨rfl, h⟩ := h
     simp [kindsOf, kindsOf_same h, List.replicate_succ]
 
-theorem pairs_mem {P : Program} {gt : List Instance} {sub ctx : List Param} {k v : Ty} {a b : Expr} :
+theorem pairs_mem {P : Program} {gt : List Inst} {sub ctx : List Param} {k v : Ty} {a b : Expr} :
     ∀ {es : List ExprPair}, type_of_pairs P gt sub ctx k v es = true → ExprPair.ExprPair a b ∈ es →
       is_type k (type_of P gt sub ctx a) = true ∧ is_type v (type_of P gt sub ctx b) = true
   | [], _, hm => by simp at hm
@@ -292,7 +292,7 @@ theorem anyPairs_mem {p : Expr → Bool} {q : Ty → Bool} {a b : Expr} :
     · exact ⟨h.1.1, h.1.2⟩
     · exact anyPairs_mem h.2 hm
 
-theorem bagsOkP_mem {K : EncCfg} {P : Program} {gt : List Instance} {sub ctx : List Param}
+theorem bagsOkP_mem {K : EncCfg} {P : Program} {gt : List Inst} {sub ctx : List Param}
     {a b : Expr} : ∀ {es : List ExprPair}, bagsOkP K P gt sub ctx es = true → ExprPair.ExprPair a b ∈ es →
       bagsOk K P gt sub ctx a = true ∧ bagsOk K P gt sub ctx b = true
   | [], _, hm => by simp at hm
@@ -1321,7 +1321,9 @@ theorem enc_encodes_lt (hF : Fit N S Te K cs ss gt sub) : ∀ n (e : Expr),
     cases hfi : find_instance gt g (erase_all (subst_types sub tps)) with
     | none => simp [hfi] at hT
     | some inst =>
-      obtain ⟨nm, itps, ts, u⟩ := inst
+      obtain ⟨nm, itps, ts, u⟩ | ⟨_, _, _, _⟩ := inst
+      rotate_left
+      · simp [hfi] at hT
       cases hats : type_of_list (.Program fs cs ss is' eqv ft) gt sub ctx args with
       | none => simp [hfi, hats] at hT
       | some ats =>
@@ -1408,7 +1410,27 @@ theorem enc_encodes_lt (hF : Fit N S Te K cs ss gt sub) : ∀ n (e : Expr),
                   simpa [mergeTys, ha] using hF.mergeTys (by simp [hK]) _ _ O hO T0 tys tys' hT)
                 em ea eb
             · cases hT
-  | UninterpretedCall _ _ _ => simp [type_of] at hT
+  | UninterpretedCall g tps args =>
+    simp only [type_of] at hT
+    cases hfi : find_interp gt g (erase_all (subst_types sub tps)) with
+    | none => simp [hfi] at hT
+    | some inst =>
+      obtain ⟨_, _, _, _⟩ | ⟨nm, itps, ts, u⟩ := inst
+      · simp [hfi] at hT
+      cases hats : type_of_list (.Program fs cs ss is' eqv ft) gt sub ctx args with
+      | none => simp [hfi, hats] at hT
+      | some ats =>
+        simp only [hfi, hats] at hT
+        split at hT
+        · cases hT; rename_i h; subst h
+          have eh := ihl args hats
+          rw [kindsOf_erase] at eh
+          have hnb : noBags N tps = true := noBags_of_any (by
+            simp only [anyE, gapE, Bool.or_eq_false_iff, Bool.false_or] at hg; exact hg.1)
+          simp only [enc]; rw [kindOf_erase]
+          obtain ⟨is, hf, hts, htot⟩ := hF.ucall g tps nm itps ts u hfi
+          exact .uninterp hf hts hnb (fun h => nomatch h) (fun _ => htot) eh
+        · cases hT
   | Error => simp [type_of] at hT
   | Lambda ps b =>
     simp only [type_of] at hT

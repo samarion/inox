@@ -150,12 +150,13 @@ theorem sorts_of {S : CSig} {R : InputRead} (h : sortsIn S R = true) :
 /-! ## Types of elements in the bodies of functions -/
 
 mutual
-/-- `T` resolves to `U` where its type parameters resolve as `ps` gives, and the types without type
-parameters resolve to themselves (`resolvesTo_sound`). -/
+/-- `T` resolves to `U` where its type parameters resolve as `ps` gives, and the type parameters that
+`ps` doesn't bind (uninterpreted sorts) and the types without type parameters resolve to themselves
+(`resolvesTo_sound`). -/
 def resolvesTo (ps : List (Id × Ty)) : Ty → Ty → Bool
   | .TypeParameter a, U => match ps.lookup a with
     | some V => tyEq V U
-    | none => false
+    | none => tyEq (.TypeParameter a) U
   | .TupleType ts, U => match U with
     | .TupleType us => resolvesAll ps ts us
     | _ => false
@@ -196,34 +197,35 @@ variable {O : Oracle} {ps : List (Id × Ty)} {env : List TypeBinding}
 
 mutual
 /-- A type of `resolvesTo` resolves to the type it is checked against, where the type parameters
-that `ps` binds resolve to their types there. -/
+that `ps` binds resolve to their types there and the others to themselves. -/
 theorem resolvesTo_sound (hO : O.Sound)
-    (hps : ∀ a V, ps.lookup a = some V → O.resolve env (.TypeParameter a) = V) :
+    (hps : ∀ a V, ps.lookup a = some V → O.resolve env (.TypeParameter a) = V)
+    (hpn : ∀ a, ps.lookup a = none → O.resolve env (.TypeParameter a) = .TypeParameter a) :
     ∀ (T U : Ty), resolvesTo ps T U = true → O.resolve env T = U
   | .TypeParameter a, U, h => by
     simp only [resolvesTo] at h
     split at h
     · next V hl => rw [hps a V hl, tyEq_eq h]
-    · cases h
+    · next hl => rw [hpn a hl, tyEq_eq h]
   | .TupleType ts, U, h => by
     cases U <;> simp only [resolvesTo, Bool.false_eq_true] at h
-    rw [hO.resolve]; simp only [resolvesAll_sound hO hps ts _ h]
+    rw [hO.resolve]; simp only [resolvesAll_sound hO hps hpn ts _ h]
   | .SetType t, U, h => by
     cases U <;> simp only [resolvesTo, Bool.false_eq_true] at h
-    rw [hO.resolve]; simp only [resolvesTo_sound hO hps t _ h]
+    rw [hO.resolve]; simp only [resolvesTo_sound hO hps hpn t _ h]
   | .BagType t, U, h => by
     cases U <;> simp only [resolvesTo, Bool.false_eq_true] at h
-    rw [hO.resolve]; simp only [resolvesTo_sound hO hps t _ h]
+    rw [hO.resolve]; simp only [resolvesTo_sound hO hps hpn t _ h]
   | .MapType t t', U, h => by
     cases U <;> simp only [resolvesTo, Bool.and_eq_true, Bool.false_eq_true] at h
-    rw [hO.resolve]; simp only [resolvesTo_sound hO hps t _ h.1, resolvesTo_sound hO hps t' _ h.2]
+    rw [hO.resolve]; simp only [resolvesTo_sound hO hps hpn t _ h.1, resolvesTo_sound hO hps hpn t' _ h.2]
   | .FunctionType ts t, U, h => by
     cases U <;> simp only [resolvesTo, Bool.and_eq_true, Bool.false_eq_true] at h
-    rw [hO.resolve]; simp only [resolvesAll_sound hO hps ts _ h.1, resolvesTo_sound hO hps t _ h.2]
+    rw [hO.resolve]; simp only [resolvesAll_sound hO hps hpn ts _ h.1, resolvesTo_sound hO hps hpn t _ h.2]
   | .ADTType s ts, U, h => by
     cases U <;> simp only [resolvesTo, Bool.and_eq_true, decide_eq_true_eq, Bool.false_eq_true] at h
     obtain ⟨rfl, h⟩ := h
-    rw [hO.resolve]; simp only [resolvesAll_sound hO hps ts _ h]
+    rw [hO.resolve]; simp only [resolvesAll_sound hO hps hpn ts _ h]
   | .IntegerType, U, h | .BooleanType, U, h | .UnitType, U, h | .CharType, U, h
   | .RealType, U, h | .StringType, U, h | .BVType _ _, U, h | .FPType _ _, U, h
   | .RoundingModeType, U, h => by
@@ -233,13 +235,14 @@ theorem resolvesTo_sound (hO : O.Sound)
     simp [resolvesTo] at h
 /-- Types of `resolvesAll` resolve to the types they are checked against. -/
 theorem resolvesAll_sound (hO : O.Sound)
-    (hps : ∀ a V, ps.lookup a = some V → O.resolve env (.TypeParameter a) = V) :
+    (hps : ∀ a V, ps.lookup a = some V → O.resolve env (.TypeParameter a) = V)
+    (hpn : ∀ a, ps.lookup a = none → O.resolve env (.TypeParameter a) = .TypeParameter a) :
     ∀ (ts us : List Ty), resolvesAll ps ts us = true →
     O.resolve_all env ts = us
   | [], [], _ => by rw [hO.resolve_all]
   | t :: ts, u :: us, h => by
     simp only [resolvesAll, Bool.and_eq_true] at h
-    rw [hO.resolve_all]; simp only [resolvesTo_sound hO hps t u h.1, resolvesAll_sound hO hps ts us h.2]
+    rw [hO.resolve_all]; simp only [resolvesTo_sound hO hps hpn t u h.1, resolvesAll_sound hO hps hpn ts us h.2]
   | [], _ :: _, h | _ :: _, [], h => by simp [resolvesAll] at h
 end
 
@@ -270,6 +273,26 @@ theorem bind_resolves {O : Oracle} (hO : O.Sound) {tys : List TypeBinding} :
       simp only [bind_types, lookup_type, hax, dite_false]
       exact this
 
+/-- **A type parameter that the bindings don't bind resolves to itself**: an instance of a function
+binds the type parameters of the function only. -/
+theorem resolve_unbound {O : Oracle} (hO : O.Sound) {tys : List TypeBinding} :
+    ∀ (tparams : List Id) (tps vals : List Ty), O.resolve_all tys tps = vals →
+      ∀ a, (tparams.zip vals).lookup a = none →
+        O.resolve (bind_types tparams tps tys) (.TypeParameter a) = .TypeParameter a
+  | [], _, _, _, a, _ => by rw [hO.resolve]; simp [bind_types, lookup_type]
+  | _ :: _, [], _, _, a, _ => by rw [hO.resolve]; simp [bind_types, lookup_type]
+  | x :: xs, t :: ts, vals, hr, a, h => by
+    rw [hO.resolve_all] at hr
+    subst hr
+    by_cases hax : a = x
+    · subst hax; simp at h
+    · have hb : (a == x) = false := by simp [hax]
+      simp only [List.zip_cons_cons, List.lookup, hb] at h
+      have := resolve_unbound hO xs ts _ rfl a h
+      rw [hO.resolve] at this ⊢
+      simp only [bind_types, lookup_type, hax, dite_false]
+      exact this
+
 mutual
 /-- The type parameters of `T` are of `p`. -/
 def paramsAll (p : Id → Bool) : Ty → Bool
@@ -295,32 +318,33 @@ mutual
 /-- A type of `resolvesTo` resolves to the type it is checked against up to refinements, where the
 type parameters that `ps` binds resolve to their types there up to refinements. -/
 theorem resolvesTo_erase (hO : O.Sound)
-    (hps : ∀ a V, ps.lookup a = some V → erase (O.resolve env (.TypeParameter a)) = V) :
+    (hps : ∀ a V, ps.lookup a = some V → erase (O.resolve env (.TypeParameter a)) = V)
+    (hpn : ∀ a, ps.lookup a = none → erase (O.resolve env (.TypeParameter a)) = .TypeParameter a) :
     ∀ (T U : Ty), resolvesTo ps T U = true → erase (O.resolve env T) = U
   | .TypeParameter a, U, h => by
     simp only [resolvesTo] at h
     split at h
     · next V hl => rw [hps a V hl, tyEq_eq h]
-    · cases h
+    · next hl => rw [hpn a hl, tyEq_eq h]
   | .TupleType ts, U, h => by
     cases U <;> simp only [resolvesTo, Bool.false_eq_true] at h
-    rw [hO.resolve]; simp only [erase, resolvesAll_erase hO hps ts _ h]
+    rw [hO.resolve]; simp only [erase, resolvesAll_erase hO hps hpn ts _ h]
   | .SetType t, U, h => by
     cases U <;> simp only [resolvesTo, Bool.false_eq_true] at h
-    rw [hO.resolve]; simp only [erase, resolvesTo_erase hO hps t _ h]
+    rw [hO.resolve]; simp only [erase, resolvesTo_erase hO hps hpn t _ h]
   | .BagType t, U, h => by
     cases U <;> simp only [resolvesTo, Bool.false_eq_true] at h
-    rw [hO.resolve]; simp only [erase, resolvesTo_erase hO hps t _ h]
+    rw [hO.resolve]; simp only [erase, resolvesTo_erase hO hps hpn t _ h]
   | .MapType t t', U, h => by
     cases U <;> simp only [resolvesTo, Bool.and_eq_true, Bool.false_eq_true] at h
-    rw [hO.resolve]; simp only [erase, resolvesTo_erase hO hps t _ h.1, resolvesTo_erase hO hps t' _ h.2]
+    rw [hO.resolve]; simp only [erase, resolvesTo_erase hO hps hpn t _ h.1, resolvesTo_erase hO hps hpn t' _ h.2]
   | .FunctionType ts t, U, h => by
     cases U <;> simp only [resolvesTo, Bool.and_eq_true, Bool.false_eq_true] at h
-    rw [hO.resolve]; simp only [erase, resolvesAll_erase hO hps ts _ h.1, resolvesTo_erase hO hps t _ h.2]
+    rw [hO.resolve]; simp only [erase, resolvesAll_erase hO hps hpn ts _ h.1, resolvesTo_erase hO hps hpn t _ h.2]
   | .ADTType s ts, U, h => by
     cases U <;> simp only [resolvesTo, Bool.and_eq_true, decide_eq_true_eq, Bool.false_eq_true] at h
     obtain ⟨rfl, h⟩ := h
-    rw [hO.resolve]; simp only [erase, resolvesAll_erase hO hps ts _ h]
+    rw [hO.resolve]; simp only [erase, resolvesAll_erase hO hps hpn ts _ h]
   | .IntegerType, U, h | .BooleanType, U, h | .UnitType, U, h | .CharType, U, h
   | .RealType, U, h | .StringType, U, h | .BVType _ _, U, h | .FPType _ _, U, h
   | .RoundingModeType, U, h => by
@@ -330,12 +354,13 @@ theorem resolvesTo_erase (hO : O.Sound)
     simp [resolvesTo] at h
 /-- `resolvesTo_erase` of each type. -/
 theorem resolvesAll_erase (hO : O.Sound)
-    (hps : ∀ a V, ps.lookup a = some V → erase (O.resolve env (.TypeParameter a)) = V) :
+    (hps : ∀ a V, ps.lookup a = some V → erase (O.resolve env (.TypeParameter a)) = V)
+    (hpn : ∀ a, ps.lookup a = none → erase (O.resolve env (.TypeParameter a)) = .TypeParameter a) :
     ∀ (ts us : List Ty), resolvesAll ps ts us = true → erase_all (O.resolve_all env ts) = us
   | [], [], _ => by rw [hO.resolve_all]; rfl
   | t :: ts, u :: us, h => by
     simp only [resolvesAll, Bool.and_eq_true] at h
-    rw [hO.resolve_all]; simp only [erase_all, resolvesTo_erase hO hps t u h.1, resolvesAll_erase hO hps ts us h.2]
+    rw [hO.resolve_all]; simp only [erase_all, resolvesTo_erase hO hps hpn t u h.1, resolvesAll_erase hO hps hpn ts us h.2]
   | [], _ :: _, h | _ :: _, [], h => by simp [resolvesAll] at h
 end
 
@@ -343,41 +368,42 @@ mutual
 /-- `resolvesTo_sound`, where only the type parameters of `p` resolve as `ps` gives, and `T` has no
 other type parameters. -/
 theorem resolvesTo_sound_of (hO : O.Sound) {p : Id → Bool}
-    (hps : ∀ a V, ps.lookup a = some V → p a = true → O.resolve env (.TypeParameter a) = V) :
+    (hps : ∀ a V, ps.lookup a = some V → p a = true → O.resolve env (.TypeParameter a) = V)
+    (hpn : ∀ a, ps.lookup a = none → O.resolve env (.TypeParameter a) = .TypeParameter a) :
     ∀ (T U : Ty), resolvesTo ps T U = true → paramsAll p T = true → O.resolve env T = U
   | .TypeParameter a, U, h, hp => by
     simp only [resolvesTo] at h
     simp only [paramsAll] at hp
     split at h
     · next V hl => rw [hps a V hl hp, tyEq_eq h]
-    · cases h
+    · next hl => rw [hpn a hl, tyEq_eq h]
   | .TupleType ts, U, h, hp => by
     cases U <;> simp only [resolvesTo, Bool.false_eq_true] at h
     simp only [paramsAll] at hp
-    rw [hO.resolve]; simp only [resolvesAll_sound_of hO hps ts _ h hp]
+    rw [hO.resolve]; simp only [resolvesAll_sound_of hO hps hpn ts _ h hp]
   | .SetType t, U, h, hp => by
     cases U <;> simp only [resolvesTo, Bool.false_eq_true] at h
     simp only [paramsAll] at hp
-    rw [hO.resolve]; simp only [resolvesTo_sound_of hO hps t _ h hp]
+    rw [hO.resolve]; simp only [resolvesTo_sound_of hO hps hpn t _ h hp]
   | .BagType t, U, h, hp => by
     cases U <;> simp only [resolvesTo, Bool.false_eq_true] at h
     simp only [paramsAll] at hp
-    rw [hO.resolve]; simp only [resolvesTo_sound_of hO hps t _ h hp]
+    rw [hO.resolve]; simp only [resolvesTo_sound_of hO hps hpn t _ h hp]
   | .MapType t t', U, h, hp => by
     cases U <;> simp only [resolvesTo, Bool.and_eq_true, Bool.false_eq_true] at h
     simp only [paramsAll, Bool.and_eq_true] at hp
     rw [hO.resolve]
-    simp only [resolvesTo_sound_of hO hps t _ h.1 hp.1, resolvesTo_sound_of hO hps t' _ h.2 hp.2]
+    simp only [resolvesTo_sound_of hO hps hpn t _ h.1 hp.1, resolvesTo_sound_of hO hps hpn t' _ h.2 hp.2]
   | .FunctionType ts t, U, h, hp => by
     cases U <;> simp only [resolvesTo, Bool.and_eq_true, Bool.false_eq_true] at h
     simp only [paramsAll, Bool.and_eq_true] at hp
     rw [hO.resolve]
-    simp only [resolvesAll_sound_of hO hps ts _ h.1 hp.1, resolvesTo_sound_of hO hps t _ h.2 hp.2]
+    simp only [resolvesAll_sound_of hO hps hpn ts _ h.1 hp.1, resolvesTo_sound_of hO hps hpn t _ h.2 hp.2]
   | .ADTType s ts, U, h, hp => by
     cases U <;> simp only [resolvesTo, Bool.and_eq_true, decide_eq_true_eq, Bool.false_eq_true] at h
     obtain ⟨rfl, h⟩ := h
     simp only [paramsAll] at hp
-    rw [hO.resolve]; simp only [resolvesAll_sound_of hO hps ts _ h hp]
+    rw [hO.resolve]; simp only [resolvesAll_sound_of hO hps hpn ts _ h hp]
   | .IntegerType, U, h, _ | .BooleanType, U, h, _ | .UnitType, U, h, _ | .CharType, U, h, _
   | .RealType, U, h, _ | .StringType, U, h, _ | .BVType _ _, U, h, _ | .FPType _ _, U, h, _
   | .RoundingModeType, U, h, _ => by
@@ -387,18 +413,39 @@ theorem resolvesTo_sound_of (hO : O.Sound) {p : Id → Bool}
     simp [resolvesTo] at h
 /-- `resolvesTo_sound_of` of each type. -/
 theorem resolvesAll_sound_of (hO : O.Sound) {p : Id → Bool}
-    (hps : ∀ a V, ps.lookup a = some V → p a = true → O.resolve env (.TypeParameter a) = V) :
+    (hps : ∀ a V, ps.lookup a = some V → p a = true → O.resolve env (.TypeParameter a) = V)
+    (hpn : ∀ a, ps.lookup a = none → O.resolve env (.TypeParameter a) = .TypeParameter a) :
     ∀ (ts us : List Ty), resolvesAll ps ts us = true → paramsAllL p ts = true → O.resolve_all env ts = us
   | [], [], _, _ => by rw [hO.resolve_all]
   | t :: ts, u :: us, h, hp => by
     simp only [resolvesAll, Bool.and_eq_true] at h
     simp only [paramsAllL, Bool.and_eq_true] at hp
     rw [hO.resolve_all]
-    simp only [resolvesTo_sound_of hO hps t u h.1 hp.1, resolvesAll_sound_of hO hps ts us h.2 hp.2]
+    simp only [resolvesTo_sound_of hO hps hpn t u h.1 hp.1, resolvesAll_sound_of hO hps hpn ts us h.2 hp.2]
   | [], _ :: _, h, _ | _ :: _, [], h, _ => by simp [resolvesAll] at h
 end
 
 end
+
+theorem lookup_zip_none {α β γ : Type} [BEq α] {a : α} :
+    ∀ {xs : List α} {l1 : List β} {l2 : List γ}, (xs.zip l1).lookup a = none → l1.length = l2.length →
+      (xs.zip l2).lookup a = none
+  | [], _, _, _, _ => rfl
+  | _ :: _, [], [], _, _ => rfl
+  | _ :: _, [], _ :: _, _, hl => by simp at hl
+  | _ :: _, _ :: _, [], _, hl => by simp at hl
+  | x :: xs, b :: l1, c :: l2, h, hl => by
+    simp only [List.zip_cons_cons, List.lookup] at h ⊢
+    cases hb : a == x <;> simp only [hb] at h ⊢
+    · exact lookup_zip_none h (by simpa using hl)
+    · cases h
+
+theorem _root_.Inox.Encoded.ResElems.length_eq {Q : Nat → Bool} {T0 : Nat → Ty} :
+    ∀ {is : List Nat} {us : List Ty}, ResElems Q T0 is us → (is.map T0).length = us.length
+  | [], [], .nil => rfl
+  | _ :: _, _ :: _, .cons _ hr => by
+    simp only [List.map_cons, List.length_cons, Nat.add_right_cancel_iff]
+    exact Inox.Encoded.ResElems.length_eq hr
 
 /-- The type parameters `tparams`, bound to types that are those of the elements `is` up to
 refinements and exactly where the elements are of `Q`, resolve to the types of their elements up to
@@ -486,21 +533,26 @@ theorem funsDefs_of {O : Oracle} (hO : O.Sound) {C : Coverage} {T0 : Nat → Ty}
   · have h := List.all_eq_true.1 hf _ (entryAt_mem hl)
     simp only [hd, hc, Bool.and_eq_true, List.all_eq_true] at h
     obtain ⟨⟨h1, h2⟩, h3⟩ := h
-    refine ⟨funIn_sound h1, funIn_sound h2, fun tys tps hr => ⟨fun i T hm => ?_, fun i T hm hq => ?_⟩⟩
+    refine ⟨funIn_sound h1, funIn_sound h2, fun Q tys tps hr => ⟨fun i T hm => ?_, fun i T hm hq => ?_⟩⟩
     · have h3 := h3 _ hm
-      exact resolvesTo_erase hO (fun a V hl => (bind_resElems hO tparams tps is hr a V hl).1) T (T0 i) h3.1
+      exact resolvesTo_erase hO (fun a V hl => (bind_resElems hO tparams tps is hr a V hl).1)
+        (fun a hl => by rw [resolve_unbound hO tparams tps _ rfl a (lookup_zip_none hl hr.length_eq)]; rfl)
+        T (T0 i) h3.1
     · have h3 := h3 _ hm
-      rcases hq with hq | rfl
+      have hpn := fun a (hl : (tparams.zip (is.map T0)).lookup a = none) =>
+        resolve_unbound hO tparams tps _ rfl a (lookup_zip_none hl hr.length_eq)
+      rcases hq with ⟨rfl, hq⟩ | rfl
       · simp only [Bool.or_eq_true, Bool.not_eq_true', hq, Bool.true_eq_false, false_or] at h3
         exact resolvesTo_sound_of hO (fun a V hl hp => (bind_resElems hO tparams tps is hr a V hl).2
-          (by simpa using hp)) T (T0 i) h3.1 h3.2
-      · exact resolvesTo_sound hO (fun a V hl => by simp at hl) T (T0 i) h3.1
+          (by simpa using hp)) hpn T (T0 i) h3.1 h3.2
+      · exact resolvesTo_sound hO (fun a V hl => by simp at hl) hpn T (T0 i) h3.1
   · have h := List.all_eq_true.1 ha _ (entryOf_mem hl)
     simp only [hd, hc, Bool.and_eq_true, List.all_eq_true] at h
     obtain ⟨⟨⟨h1, h2⟩, hg⟩, h3⟩ := h
     refine ⟨funIn_sound h1, funIn_sound h2, fun tys i T hm => ?_⟩
     exact resolvesTo_sound hO
-      (bind_resolves hO tparams tps _ (Inox.Local.resolve_all_ground hO tys hg)) T (T0 i) (h3 _ hm)
+      (bind_resolves hO tparams tps _ (Inox.Local.resolve_all_ground hO tys hg))
+      (resolve_unbound hO tparams tps _ (Inox.Local.resolve_all_ground hO tys hg)) T (T0 i) (h3 _ hm)
 
 /-- `funsDefs_of`, with the uninterpreted functions where the coverage has none. -/
 theorem funsIn_of {O : Oracle} (hO : O.Sound) {C : Coverage} {T0 : Nat → Ty} {R0 Re : InputRead}
@@ -528,15 +580,18 @@ the merges of maps (`CSig.mergeAt`), with the parameters of the encoder's functi
 def mergeInterps (S : CSig) (R : InputRead) : List Interpretation :=
   match S.merge with
   | some (f, g) => match lookup_fun R.funs f with
-    | .Ok (.FunDef _ _ [x, y, z] _ _ _) => S.mergeAt.map fun tps =>
-      .Interpretation g tps [x, y, z] (.MapMerge (.Variable x) (.Variable y) (.Variable z))
+    | .Ok (.FunDef _ tparams [x, y, z] pts r _) => S.mergeAt.map fun tps =>
+      .Interpretation g tps [x, y, z] (pts.map (Inox.Local.tsubst fun a => (tparams.zip tps).lookup a))
+        (Inox.Local.tsubst (fun a => (tparams.zip tps).lookup a) r)
+        (.MapMerge (.Variable x) (.Variable y) (.Variable z))
     | _ => []
   | none => []
 
-theorem lookup_mergeInterps (g : Id) (ps : List Id) (b : Expr) {tps : List Ty} :
+theorem lookup_mergeInterps (g : Id) (ps : List Id) (pts : List Ty → List Ty) (r : List Ty → Ty)
+    (b : Expr) {tps : List Ty} :
     ∀ {L : List (List Ty)}, L.any (tysEq tps) = true →
-      lookup_interpretation (L.map fun us => .Interpretation g us ps b) g tps =
-        .Ok (.Interpretation g tps ps b)
+      lookup_interpretation (L.map fun us => .Interpretation g us ps (pts us) (r us) b) g tps =
+        .Ok (.Interpretation g tps ps (pts tps) (r tps) b)
   | [], h => by simp at h
   | us :: L, h => by
     simp only [List.map_cons, lookup_interpretation]
@@ -544,7 +599,7 @@ theorem lookup_mergeInterps (g : Id) (ps : List Id) (b : Expr) {tps : List Ty} :
     · subst e; simp
     · rw [dite_eq_right_of_eq_false (by simp [e])]
       simp only [List.any_cons, Bool.or_eq_true] at h
-      exact lookup_mergeInterps g ps b (h.resolve_left fun h' => e (tysEq_eq h'))
+      exact lookup_mergeInterps g ps pts r b (h.resolve_left fun h' => e (tysEq_eq h'))
 
 /-- The interpretations `is` have those of `js`: where `js` has one, `is` has the same one. -/
 def Interprets (is js : List Interpretation) : Prop :=
@@ -564,13 +619,16 @@ theorem mergeIn_of {S : CSig} {R : InputRead} (h : mergeCheck S R = true)
   rw [hS] at h
   simp only at h
   split at h
-  · next A B x y z _ _ _ hl =>
+  · next A B x y z pts r _ hl =>
     simp only [Bool.and_eq_true, decide_eq_true_eq] at h
     obtain ⟨⟨⟨⟨hAB, hxy⟩, hxz⟩, hyz⟩, hf⟩ := h
     refine ⟨A, B, x, y, z, x, y, z, hAB, hxy, hxz, hyz, hxy, hxz, hyz,
-      funIn_sound hf, fun tps htps => hi _ _ _ ?_⟩
+      funIn_sound hf, fun tps htps => ⟨pts.map (Inox.Local.tsubst fun a => ([A, B].zip tps).lookup a),
+        Inox.Local.tsubst (fun a => ([A, B].zip tps).lookup a) r, hi _ _ _ ?_⟩⟩
     simp only [mergeInterps, hS, hl]
-    exact lookup_mergeInterps g _ _ htps
+    exact lookup_mergeInterps g [x, y, z]
+      (fun tps => pts.map (Inox.Local.tsubst fun a => ([A, B].zip tps).lookup a))
+      (fun tps => Inox.Local.tsubst (fun a => ([A, B].zip tps).lookup a) r) _ htps
   · cases h
 
 /-- Both programs define the signature of the coverage `C` as the encoding theorem assumes: the

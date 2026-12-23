@@ -113,7 +113,7 @@ noncomputable def lookK (w d : Value) : List MapEntry → Value
 /-- The entries without the first one of the key `w`. -/
 noncomputable def removeK (w : Value) : List MapEntry → List MapEntry
   | [] => []
-  | .MapEntry k v :: es => if κ k = κ w then es else .MapEntry k v :: removeK w es
+  | .MapEntry k v :: es => if κ k = κ w then removeK w es else .MapEntry k v :: removeK w es
 
 /-- The entries without those of the keys of `ks`. -/
 noncomputable def withoutK (ks : List Value) : List MapEntry → List MapEntry
@@ -144,7 +144,7 @@ theorem lookK_remove {k w d : Value} (h : κ k ≠ κ w) :
   | .MapEntry a v :: es => by
     simp only [removeK]
     by_cases ha : κ a = κ k
-    · simp only [ha, ite_true, lookK, h, ite_false]
+    · simp only [ha, ite_true, lookK, h, ite_false, lookK_remove h es]
     · simp only [ha, ite_false, lookK, lookK_remove h es]
 
 theorem lookK_without {w d : Value} (ks : List Value) :
@@ -200,7 +200,7 @@ theorem keysV_remove {w : Value} : ∀ {es : List MapEntry}, KeysV e es → Keys
     obtain ⟨hk, hr⟩ := keysV_cons h
     simp only [removeK]
     split
-    · exact hr
+    · exact keysV_remove hr
     · intro a b hm
       rcases List.mem_cons.mp hm with hm | hm
       · cases hm; exact hk
@@ -301,7 +301,7 @@ theorem map_remove_eq {w : Value} (hw : KeyV e w) :
     obtain ⟨hk, hr⟩ := keysV_cons h
     simp only [map_remove, key_eq hO hne hk hw]
     by_cases hkw : κ k = κ w
-    · simp [hkw, removeK]
+    · simp [hkw, removeK, map_remove_eq hw hr]
     · simp only [hkw, decide_false, Bool.false_eq_true, dite_false, removeK, ite_false,
         map_remove_eq hw hr]
 
@@ -804,7 +804,7 @@ theorem mem_removeK {w : Value} {e : MapEntry} : ∀ {es : List MapEntry}, e ∈
   | .MapEntry a b :: es, h => by
     simp only [removeK] at h
     split at h
-    · exact .tail _ h
+    · exact .tail _ (mem_removeK h)
     · rcases List.mem_cons.mp h with rfl | h
       · exact .head _
       · exact .tail _ (mem_removeK h)

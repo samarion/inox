@@ -177,7 +177,7 @@ theorem map_remove_st (he : EqUp O Ps P b fuel R) (hs : StUp O Ps P b fuel R) {k
     · next c h1 =>
       have e1 := he _ _ _ _ _ hx.1 hk h1
       split at hr
-      · cases hr
+      · next hc => exact (e1.and (ih hr)).mono fun f e => by simp [e.1, hc, e.2]
       · next hc =>
         split at hr
         · cases hr

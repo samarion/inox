@@ -555,7 +555,7 @@ structure Ext (fs : List FunDef) (cs : List Constructor) (ss : List ADTSort)
   noEq : ∀ c, sort_equality (prog fs cs ss is) c = none
   noEq' : ∀ c, sort_equality (prog fs' cs' ss' is) c = none
   bodies : ∀ f g tps ps pts r b, lookup_fun fs f = .Ok (.FunDef g tps ps pts r b) → fo b = true
-  interps : ∀ f tps g us ps b, lookup_interpretation is f tps = .Ok (.Interpretation g us ps b) →
+  interps : ∀ f tps g us ps pts r b, lookup_interpretation is f tps = .Ok (.Interpretation g us ps pts r b) →
     fo b = true
 
 section
@@ -633,7 +633,7 @@ macro "sim_auto" : tactic => `(tactic| repeat' (first
       (foL_mem (by assumption) ha) _ _ _ hv
   | exact hcall _ _ _ _
   | exact sim_construct hX hcall _ _ _ _ _ _
-  | exact hpred (by omega) _ (hX.interps _ _ _ _ _ _ (by assumption)) _ _ _ fun _ => Sim.refl _
+  | exact hpred (by omega) _ (hX.interps _ _ _ _ _ _ _ _ (by assumption)) _ _ _ fun _ => Sim.refl _
   | exact hv _
   | rw [veq hO hX]
   | split

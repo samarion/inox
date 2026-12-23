@@ -275,12 +275,12 @@ theorem sig_quant_ge {i : Nat} (h : ¬ i < top C) : C.sig.sig.quant i = false :=
   simp only [CSig.sig, elems_none h]
 
 theorem sigOf_quant_lt {i : Nat} (h : i < top C) : (sigOf C).quant i = C.sig.sig.quant i := by
-  simp only [sigOf, h, ↓reduceIte]
+  simp only [sigOf, quantOf, h, ↓reduceIte]
 
 /-- Quantifiers range over the elements past those of the coverage that are type parameters. -/
 theorem sigOf_quant_ge {i : Nat} (h : ¬ i < top C) (hq : (sigOf C).quant i = true) :
     ∃ a, elemsAt C i = .TypeParameter a ∧ κOf C i = .other a := by
-  simp only [sigOf, h, ↓reduceIte] at hq
+  simp only [sigOf, quantOf, h, ↓reduceIte] at hq
   have hκ : κOf C i = kindOf (K_of C) (elemsAt C i) := by simp only [κOf, h, ↓reduceIte]
   cases he : elemsAt C i with
   | TypeParameter a =>

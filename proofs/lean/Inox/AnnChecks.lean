@@ -44,7 +44,7 @@ section
 variable {O : Oracle} {P : Program} {N : Names} {R : Nat → Value → Value → Prop}
   {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {S : Sig} {K : EncCfg}
   {fs : List FunDef} {cs : List Constructor} {ss : List ADTSort} {is' : List Interpretation}
-  {eqv : FunctionEquality} {ft : FunctionTypes} {gt : List Instance} {L : List LambdaEntry}
+  {eqv : FunctionEquality} {ft : FunctionTypes} {gt : List Inst} {L : List LambdaEntry}
   {Q : Ty → Value → Prop}
   {QL : List Param → Expr → List Param → List TypeBinding → List Param → Expr → List TypeBinding → Prop}
 
@@ -53,7 +53,7 @@ that check at them have what `Ann` asks beyond the check. -/
 structure AnnHooks (O : Oracle) (P : Program) (N : Names) (R : Nat → Value → Value → Prop)
     (E : Nat → Value → Value → Bool) (T0 : Nat → Ty) (S : Sig) (K : EncCfg)
     (fs : List FunDef) (cs : List Constructor) (ss : List ADTSort) (is' : List Interpretation)
-    (eqv : FunctionEquality) (ft : FunctionTypes) (gt : List Instance) (L : List LambdaEntry)
+    (eqv : FunctionEquality) (ft : FunctionTypes) (gt : List Inst) (L : List LambdaEntry)
     (Q : Ty → Value → Prop)
     (QL : List Param → Expr → List Param → List TypeBinding → List Param → Expr → List TypeBinding → Prop)
     (D : Ty → Prop) : Prop where

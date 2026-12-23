@@ -440,7 +440,7 @@ theorem lamVar_of_info {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L : Link
 
 /-- **The applications of the lambdas of the query run their bodies**, in the graph of the link. -/
 theorem lamCode_runs {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps} {L0 L : Link}
-    {G : Graph} {vs : List Value} (hD : Decides O R.program) (hTW : O.TypingWF R.program)
+    {G : Graph} {vs : List Value} (hD : Decides O R.program) [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program)
     (hG : G = appGraph (linkCd O R.program) O R L (codesT O R.program (linkCd O R.program)) (dataOf r))
     (hL : LamsLinked O R r L0 L G vs) {Hs : List Ty → Ty → Id → Prop} (hinst : inst = mkTyping Hs)
     (hty : LogosTyping) (hS : SigOk (dataOf r) (sigsR r))
@@ -1025,7 +1025,7 @@ theorem liftLam_at {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps} {
 /-- **The applications of the lambdas of the bodies of functions run their bodies**, in the graph of
 the link. -/
 theorem liftLam_runs {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps} {L0 L : Link}
-    {G : Graph} {vs0 : List Value} (hDc : Decides O R.program) (hTW : O.TypingWF R.program)
+    {G : Graph} {vs0 : List Value} (hDc : Decides O R.program) [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program)
     (hG : G = appGraph (linkCd O R.program) O R L (codesT O R.program (linkCd O R.program)) (dataOf r))
     (hL : LamsLinked O R r L0 L G vs0)
     (hty : LogosTyping) (hS : SigOk (dataOf r) (sigsR r))
@@ -1344,7 +1344,7 @@ theorem lamTab_interps (R : InputRead) (is : List Interpretation) (r : TermSteps
 /-- **The codes of the lambdas of the query have their meaning** in the models that agree with the
 graph of the link. -/
 theorem lamTab_means [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) (hR : O.Respects)
-    {R : InputRead} (hTW : O.TypingWF R.program) {r : TermSteps} {L0 L : Link}
+    {R : InputRead} [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program) {r : TermSteps} {L0 L : Link}
     {G : Graph} {vs : List Value}
     (hG : G = appGraph (linkCd O R.program) O R L (codesT O R.program (linkCd O R.program)) (dataOf r))
     (hL : LamsLinked O R r L0 L G vs) {Hs : List Ty → Ty → Id → Prop} (hinst : inst = mkTyping Hs)

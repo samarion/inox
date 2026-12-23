@@ -465,7 +465,7 @@ def mult : List BagEntry → Value → Int
 /-- The entries without that of `v`. -/
 def remove : List BagEntry → Value → List BagEntry
   | [], _ => []
-  | .BagEntry x n :: rest, v => if E x v then rest else .BagEntry x n :: remove rest v
+  | .BagEntry x n :: rest, v => if E x v then remove rest v else .BagEntry x n :: remove rest v
 
 /-- The entries where `v` has the multiplicity `n`, when it is positive, and none otherwise. -/
 def set (xs : List BagEntry) (v : Value) (n : Int) : List BagEntry :=
@@ -519,10 +519,10 @@ theorem mult_remove (hE : KeyEq O P K E) : ∀ {xs : List BagEntry}, Canon E K x
     have ih := mult_remove hE hrest hv hw
     simp only [remove]
     by_cases hxv : E x v = true
-    · rw [ite_eq_left hxv]
+    · rw [ite_eq_left hxv, ih]
       by_cases hvw : E v w = true
-      · rw [ite_eq_left hvw, ← mult_congr hE hrest hx hw (hE.trans x v w hx hv hw hxv hvw), hfresh]
-      · rw [ite_eq_right hvw]
+      · rw [ite_eq_left hvw, ite_eq_left hvw]
+      · rw [ite_eq_right hvw, ite_eq_right hvw]
         have : ¬ E x w = true := fun h =>
           hvw (hE.trans v x w hv hx hw (hE.symm x v hx hv hxv) h)
         simp only [mult, ite_eq_right this]
@@ -540,7 +540,7 @@ theorem canon_remove (hE : KeyEq O P K E) : ∀ {xs : List BagEntry}, Canon E K 
   | .BagEntry x n :: rest, ⟨hx, hn, hfresh, hrest⟩, v, hv => by
     simp only [remove]
     split
-    · exact hrest
+    · exact canon_remove hE hrest hv
     · refine ⟨hx, hn, ?_, canon_remove hE hrest hv⟩
       rw [mult_remove hE hrest hv hx, hfresh]
       split <;> rfl
@@ -628,7 +628,7 @@ theorem bag_remove_eq (hE : KeyEq O P K E) : ∀ {xs : List BagEntry},
     rw [bag_remove]
     simp only [hE.eq _ x v hx hv, remove]
     split
-    · rfl
+    · exact bag_remove_eq hE hrest hv
     · rw [bag_remove_eq hE hrest hv]
 
 theorem bag_set_eq (hE : KeyEq O P K E) {xs : List BagEntry} (hxs : Canon E K xs) {v : Value}

@@ -83,7 +83,7 @@ theorem er2_bag_remove {v w : Value} (hv : HV O P v w) :
     simp (config := {singlePass := true}) only [bag_remove_bnd]
     refine er2_eq_bnd (hR.value_eq _ _ _ _ hx hv) fun b => ?_
     by_cases hb : b = true
-    · simp only [hb, dite_true]; exact er2_const t
+    · simp only [hb, dite_true]; exact er2_bag_remove hv t
     · simp only [hb]
       exact er2_bnd (er2_bag_remove hv t) fun a c hac => er2_const (HB.cons hx hac)
 
@@ -122,7 +122,7 @@ theorem er2_map_remove {k k' : Value} (hk : HV O P k k') :
     simp (config := {singlePass := true}) only [map_remove_bnd]
     refine er2_eq_bnd (hR.value_eq _ _ _ _ hx hk) fun b => ?_
     by_cases hb : b = true
-    · simp only [hb, dite_true]; exact er2_const t
+    · simp only [hb, dite_true]; exact er2_map_remove hk t
     · simp only [hb]
       exact er2_bnd (er2_map_remove hk t) fun a c hac => er2_const (HM.cons hx hv hac)
 

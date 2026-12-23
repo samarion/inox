@@ -89,13 +89,13 @@ theorem ofTys_of_tcvl {O : Oracle} {P : Program} : ∀ {Ts : List Ty} {vs : List
   | _ :: _, _, hp, h => by
     cases h with
     | cons h hs =>
-      refine .cons (ofTy_of_tcv (O := O) ?_) (ofTys_of_tcvl (fun T hT => hp T (.tail _ hT)) hs)
+      refine .cons (ofTy_of_tcv (A := .admitted O P) ?_) (ofTys_of_tcvl (fun T hT => hp T (.tail _ hT)) hs)
       rcases hp _ (.head _) with rfl | rfl <;> exact h
 
 /-- The closure of a lambda that type checks, whose parameters and whose result are integers and
 Booleans, is of the type of its values as Inox types it, where its body is of the expressions that `tk`
 reads and what it captures is of the kinds `Γ`. -/
-theorem typed_lam {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) {Ts : List Ty}
+theorem typed_lam {O : Oracle} (hO : O.Sound) {P : Program} [KeepsAdmitted O P] (hTW : O.TypingWF P) {Ts : List Ty}
     {U : Ty} {ps : List Param} {b : Expr} {e : Env}
     (h : TCV O P (.FunctionType Ts U) (.ClosureV ps b e)) {ks : List SK} {k : SK}
     (hTs : Ts.map skOf = ks.map some) (hU : skOf U = some k) {fk : GFK}
@@ -124,8 +124,8 @@ theorem typed_lam {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P)
     rcases hprim T hT with rfl | rfl <;> simp [tcvTy]
   have hV : ∀ (E : List Binding) vs, openAns O (.have_types P (.Env [] E) vs Ts) = true →
       TCVL O P Ts vs := fun E vs hv => by
-    have := tcvl_of_types hTW (tenv := []) (fun x _ T hm hs =>
-      tcv_of_typed hO hTW x [] T E (by
+    have : TCVLA (.admitted O P) P (erase_all (Intended.resolveA [] Ts)) vs := tcvl_of_types hTW (fun x _ T hm hs =>
+      tcv_of_typed (A := .admitted O P) hO hTW x [] T E (by
         rw [QEquiv.resolveT_nil]
         have := htT T hm
         rcases hprim T hm with rfl | rfl <;> exact this) (open_type hTW hs)) hv
@@ -135,7 +135,7 @@ theorem typed_lam {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P)
       (tcv_params hO.toSoundRest h) fun qa hqa vs fuel r ha hv => by
         have hr := resAll_tcv hO h (hV [] vs (openAns_of hqa (hqa.2 _ _ (hTW.true_detC _
           (by simp [Question.IsExt]) hv)))) qa hqa fuel r ha
-        have hv := ofTy_of_tcv (T := U) (by rcases hU' with rfl | rfl <;> exact hr)
+        have hv := ofTy_of_tcv (A := .admitted O _) (T := U) (by rcases hU' with rfl | rfl <;> exact hr)
         rcases hU' with rfl | rfl <;> cases hv
         · exact .inl ⟨_, rfl⟩
         · exact .inr ⟨_, rfl⟩
@@ -144,7 +144,7 @@ theorem typed_lam {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P)
     (congruent_of_congTy hO hTW h (tcvTys_all.mpr htT) hE1
       (congTys_iff.2 fun T hT => by rcases hprim T hT with rfl | rfl <;> simp [congTy, foTy])
       (by rcases hU' with rfl | rfl <;> simp [congTy, foTy])))
-  · have hv := ofTy_of_tcv (T := U) (by rcases hU' with rfl | rfl <;> exact hr)
+  · have hv := ofTy_of_tcv (A := .admitted O _) (T := U) (by rcases hU' with rfl | rfl <;> exact hr)
     refine hTW.true_detC _ (by simp [Question.IsExt]) ?_
     refine (has_type_prim hO hTW (by rcases hU' with rfl | rfl <;> simp)).mpr ?_
     rcases hU' with rfl | rfl <;> cases hv <;> rfl

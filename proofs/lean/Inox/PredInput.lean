@@ -50,12 +50,18 @@ theorem entryOf_filter {β : Type} {l : List (Id × List Ty × β)} {p : Id → 
     · simp [h1, h2]
   · simp [h1]
 
+/-- Quantifiers of `CSig.bare` range over no element. -/
+theorem CSig.bare_quant (S : CSig) (fs : List (Id × List Nat)) (gs : List (Id × List Ty)) (i : Nat) :
+    (S.bare fs gs).sig.quant i = false := by
+  simp only [CSig.sig, CSig.bare, List.getElem?_map]
+  cases S.elems[i]? <;> rfl
+
 /-- The functions `fs` and `gs` of a coverage are what the theorems assume of them for a signature `S` with
 only these, where their bodies are encoded for it. -/
 theorem Coverage.funsFor {C : Coverage} (hC : C.Ok) {S : CSig} {fs : List (Id × List Nat)}
     {gs : List (Id × List Ty)} (hfs : S.funs = (C.sig.low fs gs).funs)
     (hgs : S.funsAt = (C.sig.low fs gs).funsAt) (hu : S.unint = []) (hc : S.calls = C.sig.calls)
-    (hb : bodiesCheck C.names S C.kinds C.defs C.scopes C.scopesAt = true)
+    (hqt : ∀ i, S.sig.quant i = true → S.sig.quant = C.sig.sig.quant) (hb : bodiesCheck C.names S C.kinds C.defs C.scopes C.scopesAt = true)
     {O : Oracle} {Ps P : Program} {T0 : Nat → Ty} (h : C.FunsDefs O Ps P T0) :
     Funs O Ps P C.names T0 S.sig := by
   have hs : Inox.CallPred.Same S.sig.calls Ps P := by
@@ -74,7 +80,8 @@ theorem Coverage.funsFor {C : Coverage} (hC : C.Ok) {S : CSig} {fs : List (Id ×
         (entryAt_filter (p := fun f is => fs.contains (f, is)) (by
           simp only [CSig.sig, hfs] at hf
           exact hf)) hd he
-      exact ⟨_, tparams, params, body, body', h1, h2, encodesCheck_sound hall, h3⟩
+      exact ⟨_, tparams, params, body, body', h1, h2, encodesCheck_sound hall, fun tys tps hr =>
+        ⟨(h3 _ tys tps hr).1, fun i T hT hq => (h3 _ tys tps hr).2 i T hT (.inl ⟨hqt i hq, hqt i hq ▸ hq⟩)⟩⟩
     · cases hall
   · simp [CSig.sig, hu, entryAt] at hf
   · have hall := List.all_eq_true.1 hb.2 _ (entryOf_mem hf)
@@ -125,7 +132,7 @@ theorem Coverage.base {C : Coverage} (hC : C.Ok) {O : Oracle} {Ps P : Program}
   simp only [predOk, Bool.and_eq_true] at h
   obtain ⟨A, hA, hk⟩ := foCheck_sound h.1
   refine refined_of (S := C.sig.noPreds.sig) (S' := (C.sig.low C.low C.lowAt).sig) hlow hSo
-    (C.funsFor hC rfl rfl rfl rfl hb hF) rfl ⟨⟨A, hA, hk⟩, false, ?_⟩ hT vars vars'
+    (C.funsFor hC rfl rfl rfl rfl (fun _ _ => rfl) hb hF) rfl ⟨⟨A, hA, hk⟩, false, ?_⟩ hT vars vars'
     ((rel_under_iff (S := C.sig.noPreds.sig) (S' := C.sig.sig) hA hk).2 hv)
   have he := encodesCheck_sound h.2
   have e : (fun y => List.lookup y [(x, k)]) = fun y => if y = x then some k else Option.none := by
@@ -171,7 +178,8 @@ theorem Coverage.invs {C : Coverage} (hC : C.Ok) {O : Oracle} {Ps P : Program}
   have hg' : (C.sig.bare C.bare C.bareAt).invs.lookup s = some g := hg
   simp only [invOk, hg', Bool.and_eq_true] at h
   have hSo : C.sig.noPreds.sig.Ok := sigOk_sound (S := C.sig) hC.1
-  have hfuns := C.funsFor hC (S := C.sig.bare C.bare C.bareAt) rfl rfl rfl rfl hb hF
+  have hfuns := C.funsFor hC (S := C.sig.bare C.bare C.bareAt) rfl rfl rfl rfl
+    (fun i h => absurd h (by rw [CSig.bare_quant]; exact Bool.false_ne_true)) hb hF
   have hk := foCheck_sound h.1
   have he := encodesCheck_sound h.2
   rw [bare_sig] at hfuns hk he
@@ -204,7 +212,8 @@ theorem Coverage.fields {C : Coverage} (hC : C.Ok) {O : Oracle} {Ps P : Program}
   obtain ⟨⟨hn, hL⟩, h⟩ := h
   have h := h _ hr
   have hSo : C.sig.noPreds.sig.Ok := sigOk_sound (S := C.sig) hC.1
-  have hfuns := C.funsFor hC (S := C.sig.bare C.bare C.bareAt) rfl rfl rfl rfl hb hF
+  have hfuns := C.funsFor hC (S := C.sig.bare C.bare C.bareAt) rfl rfl rfl rfl
+    (fun i h => absurd h (by rw [CSig.bare_quant]; exact Bool.false_ne_true)) hb hF
   have hk := foCheck_sound h.1
   have he := encodesCheck_sound h.2
   rw [bare_sig] at hfuns hk he

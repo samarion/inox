@@ -41,7 +41,8 @@ include hTW
 
 theorem unrefuted_of_typed {env : Env} {v : Value} {T : Ty} (h : O.has_type P env v T = true) :
     Unrefuted O P env v T :=
-  hTW.not_false (q := .has_type P env v T) h
+  fun hf => Bool.noConfusion (hTW.detC_functional
+    (hTW.true_detC (.has_type P env v T) (by simp [Question.IsExt]) h) hf)
 
 theorem unrefuted_agree {tys : List TypeBinding} {v1 v2 : List Binding} {v : Value} {T : Ty}
     (h : ∀ z ∈ fvT T, lookup_var v1 z = lookup_var v2 z) (hv : Unrefuted O P (.Env tys v1) v T) :

@@ -55,8 +55,8 @@ def decTyB (cs : List Constructor) (ss : List ADTSort) (part : Bool)
   | .RoundingModeType | .BVType _ _ | .FPType _ _ => true
   | .RefinementType x B p => decTyB cs ss part kd Γ B && decide (kd (bindK Γ x B) p = some .bool)
   | .TupleType Ts => decTysB cs ss part kd Γ Ts
-  | T => (part || noFun T) && tyBeq (erase T) T && tyBeq (erase (Intended.resolveT [] T)) T &&
-      tcvTy ss (tcvSorts cs ss) T && typedTy cs ss T
+  | T => (part && typedTy cs ss T || totalTy cs ss T) && tyBeq (erase T) T && tyBeq (erase (Intended.resolveT [] T)) T &&
+      tcvTy ss (tcvSorts cs ss) T
 /-- `decTyB` of each type. -/
 def decTysB (cs : List Constructor) (ss : List ADTSort) (part : Bool)
     (kd : List (Id × SK) → Expr → Option SK) (Γ : List (Id × SK)) : List Ty → Bool
@@ -85,7 +85,8 @@ variable {O : Oracle} {fs : List FunDef} {cs : List Constructor} {ss : List ADTS
 def PartOk (part : Bool) (ft : FunctionTypes) : Prop := part = true → ft = .PartialFunctions
 
 section
-variable (hO : O.Sound) (hTW : O.TypingWF (.Program fs cs ss is fe ft))
+variable [KeepsAdmitted O (.Program fs cs ss is fe ft)] (hO : O.Sound)
+  (hTW : O.TypingWF (.Program fs cs ss is fe ft))
 include hO hTW
 
 theorem envK_bindK {Γ : List (Id × SK)} {E : List Binding} (h : EnvK Γ (.Env [] E)) {x : Id}
@@ -144,13 +145,15 @@ theorem typed_of_open : ∀ {T : Ty} {Γ : List (Id × SK)}, decTyB cs ss part k
   | .MapType _ _, _, h, _, _, _, ho | .TypeParameter _, _, h, _, _, _, ho
   | .PropType, _, h, _, _, _, ho => by
     simp only [decTyB, Bool.and_eq_true] at h
-    obtain ⟨⟨⟨⟨hp, he⟩, hr⟩, ht⟩, hty⟩ := h
+    obtain ⟨⟨⟨hp, he⟩, hr⟩, ht⟩ := h
     have he := tyBeq_eq _ _ he
     have hr := tyBeq_eq _ _ hr
-    have := tcv_of_typed hO hTW _ [] _ _ (hr.symm ▸ ht) (open_type hTW ho)
+    have := tcv_of_typed (A := .admitted O (.Program fs cs ss is fe ft)) hO hTW _ [] _ _
+      (hr.symm ▸ ht) (open_type hTW ho)
     rw [hr] at this
     exact hTW.detC (.has_type _ _ _ _) _ (typed_of_tcv hO hTW _
-      ((Bool.or_eq_true_iff.mp hp).imp_left hpart) hty he _ this)
+      ((Bool.or_eq_true_iff.mp hp).imp_left fun h => by
+        rw [Bool.and_eq_true] at h; exact ⟨hpart h.1, h.2⟩) he _ this)
 /-- `typed_of_open` of each value. -/
 theorem typeds_of_open : ∀ {Ts : List Ty} {Γ : List (Id × SK)}, decTysB cs ss part kd Γ Ts = true →
     ∀ {E : List Binding}, EnvK Γ (.Env [] E) → ∀ {vs : List Value},
@@ -355,7 +358,7 @@ theorem envK_args {Γ : List (Id × SK)} {V : List Binding} (hV : EnvK Γ (.Env 
 
 /-- The applications of a closure of parameters of integers and Booleans whose body is of a kind have
 values. -/
-theorem appsDet_closure (hO : O.Sound) {P : Program} (hTW : O.TypingWF P)
+theorem appsDet_closure (hO : O.Sound) {P : Program} [KeepsAdmitted O P] (hTW : O.TypingWF P)
     {kd : List (Id × SK) → Expr → Option SK} (hkd : KindsOk O P kd) {qs : List Param} {b : Expr}
     {V : List Binding} {Γ : List (Id × SK)} (hV : EnvK Γ (.Env [] V)) {Ts : List Ty} {ks : List SK}
     (hks : kindsOf Ts = some ks) (hl : (param_ids qs).length = ks.length)

@@ -571,11 +571,11 @@ fields of its data: the integers that `v` is lowered to stand for its function v
 of their places. The alternative is that one of them stands for the default function value of its
 type, as the code of none. The lowerings of the values of the type are of a type `A` of the
 query. -/
-theorem lowDecides_coded {D : List Data} (hD : DataOk D) {S : List Id}
+theorem lowDecides_coded [KeepsAdmitted O P] {D : List Data} (hD : DataOk D) {S : List Id}
     (hS : S.all (foData D S) = true) (hO : O.Sound) (hTW : O.TypingWF P) {opn : Bool}
     (hX : opn = true → ¬IsExt P) (hC : ClassCodes O P cd) {K : CMap}
     (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d) {CT : DCodes}
-    {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {Γ : List (Id × Ty)}
+    {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {Γ : List (Id × Ty)}
     {vars : List Binding}
     (hE : ∀ W, EnvV W P Γ vars)
     {k : LK} {T A : Ty} (hT : CtOk P GT true opn true true Γ T)
@@ -592,18 +592,19 @@ theorem lowDecides_coded {D : List Data} (hD : DataOk D) {S : List Id}
   rw [erase_erase] at tv
   have hu' := hlow k' u u' hl hu.1 hu.2
   have hc := (trV_canonD hD hu' hv' (foV_qArg hD hS _ _ hA hu') (foV_qArg hD hS _ _ hA hv')).mp he
-  have h := (coded_csame hC hK (erase_erase T) tu tv ((vk_own codesT_plain).mp hu.2) hd hc).resolve_right hn
+  have h := (coded_csame hO hC hK (erase_erase T) tu tv ((vk_own codesT_plain).mp hu.2) hd hc).resolve_right hn
   exact has_type_of_csame hO hTW hX hGT hE hT h tv hu.1 hv
 
 /-- **What a type check says of an argument that holds function values.** An argument of a type
 that no dispatcher of the link applies the values of, such as one of tuples or of data with function
 values in it, at whose lowering the typing symbol of the type is `true`, is of the type, or one of
 the function values in it is lowered to an integer that is the code of none. -/
-theorem param_typed_coded {s : Mng} {R : InputRead} {L : Link} {D : List Data} (hD : DataOk D) {S : List Id}
+theorem param_typed_coded {s : Mng} {R : InputRead}
+    [KeepsAdmitted O R.program] {L : Link} {D : List Data} (hD : DataOk D) {S : List Id}
     (hS : S.all (foData D S) = true) (hO : O.Sound) (hTW : O.TypingWF R.program) {opn : Bool}
     (hX : opn = true → ¬IsExt R.program) (hC : ClassCodes O R.program cd) {K : CMap}
     (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d) {CT : DCodes}
-    {gt : List Instance} (hgt : instances_ok R.program gt gt = true) {vars : List Binding}
+    {gt : List Inst} (hgt : instances_ok R.program gt gt = true) {vars : List Binding}
     {k : LK} {T A : Ty} (hT : ctOk R.ctors R.sorts (instL gt) (totalFns R.program) opn T = true)
     (hg : (fnTyGraph (L.cg R) T).isNone = true)
     (htc : tcvTy R.sorts (tcvSorts R.ctors R.sorts) (erase T) = true) (hA : qArg S A = true)
@@ -622,11 +623,12 @@ theorem param_typed_coded {s : Mng} {R : InputRead} {L : Link} {D : List Data} (
 
 /-- `param_typed_coded` for data of the sorts of the link whose fields of function values each have a
 dispatcher (`Link.cloArg`), at the codes of the link: they are those of the types of the fields. -/
-theorem param_typed_data {s : Mng} {R : InputRead} {L : Link} {D : List Data} (hD : DataOk D) {S : List Id}
+theorem param_typed_data {s : Mng} {R : InputRead}
+    [KeepsAdmitted O R.program] {L : Link} {D : List Data} (hD : DataOk D) {S : List Id}
     (hS : S.all (foData D S) = true) (hO : O.Sound) (hTW : O.TypingWF R.program) {opn : Bool}
     (hX : opn = true → ¬IsExt R.program) (hC : ClassCodes O R.program cd)
     (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' → (L.sig R).cmap d tps' = some c' → c = d)
-    (hcl : L.CloSorts R (L.cloSorts R)) {gt : List Instance}
+    (hcl : L.CloSorts R (L.cloSorts R)) {gt : List Inst}
     (hgt : instances_ok R.program gt gt = true) {vars : List Binding} {T A : Ty}
     (hT : ctOk R.ctors R.sorts (instL gt) (totalFns R.program) opn T = true)
     (hg : (fnTyGraph (L.cg R) T).isNone = true) (hcA : L.cloArg R (erase T) = true)
@@ -657,12 +659,13 @@ theorem param_typed_data {s : Mng} {R : InputRead} {L : Link} {D : List Data} (h
 
 /-- `param_typed_coded` for the types that the link applies function values to (`Link.argN`), at the
 codes of the link: tuples, data, sets and maps of function values that have a dispatcher each. -/
-theorem param_typed_arg {s : Mng} {R : InputRead} {L : Link} {D : List Data} (hD : DataOk D) {S : List Id}
+theorem param_typed_arg {s : Mng} {R : InputRead}
+    [KeepsAdmitted O R.program] {L : Link} {D : List Data} (hD : DataOk D) {S : List Id}
     (hS : S.all (foData D S) = true) (hO : O.Sound) (hTW : O.TypingWF R.program) {opn : Bool}
     (hX : opn = true → ¬IsExt R.program) (hC : ClassCodes O R.program cd)
     (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' → (L.sig R).cmap d tps' = some c' → c = d)
     (hpl : (L.plainSorts R).all (plainSort R.ctors R.sorts (L.plainSorts R) (L.ins R)) = true)
-    {gt : List Instance} (hgt : instances_ok R.program gt gt = true) {vars : List Binding} {T A : Ty}
+    {gt : List Inst} (hgt : instances_ok R.program gt gt = true) {vars : List Binding} {T A : Ty}
     (hT : ctOk R.ctors R.sorts (instL gt) (totalFns R.program) opn T = true)
     (hg : (fnTyGraph (L.cg R) T).isNone = true) (hN : L.argN R T = true)
     (htc : tcvTy R.sorts (tcvSorts R.ctors R.sorts) (erase T) = true) (hA : qArg S A = true)

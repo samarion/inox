@@ -141,8 +141,8 @@ theorem distinct_fwd {inv bi eq b1 b2 : Id} (hB : BaseCore O Ps P N R E T0 S inv
   exact ⟨m, hm m (Int.le_refl _)⟩
 
 /-- The encoding of a set whose encoded elements are checked. -/
-theorem set_checkD {inv bi eq b1 b2 : Id} (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2) (hR : PrimSame R) {gt0 : List Instance}
-    {L0 : List LambdaEntry} {gt' : List Instance} {L' : List LambdaEntry} {u t t' : Ty}
+theorem set_checkD {inv bi eq b1 b2 : Id} (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2) (hR : PrimSame R) {gt0 : List Inst}
+    {L0 : List LambdaEntry} {gt' : List Inst} {L' : List LambdaEntry} {u t t' : Ty}
     {xs xs' : List Value}
     (hc : value_checks O Ps gt0 L0 (.SetType u) (.SetV t xs) = true)
     (hr : Rel O P N R E T0 S (kindOf K (.SetType u)) (.SetV t xs) (.SetV t' xs'))
@@ -159,8 +159,8 @@ theorem set_checkD {inv bi eq b1 b2 : Id} (hB : BaseCore O Ps P N R E T0 S inv b
   exact ⟨⟨tyEnc_check ht hu, ⟨prims_distinct_rel hR hE hd.1, distinct_fwd hB hE hd.2⟩⟩, all_check_of h⟩
 
 /-- The encoding of a map whose encoded keys, values and default are checked. -/
-theorem map_checkD {inv bi eq b1 b2 : Id} (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2) (hR : PrimSame R) {gt0 : List Instance}
-    {L0 : List LambdaEntry} {gt' : List Instance} {L' : List LambdaEntry} {k w kt vt kt' vt' : Ty}
+theorem map_checkD {inv bi eq b1 b2 : Id} (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2) (hR : PrimSame R) {gt0 : List Inst}
+    {L0 : List LambdaEntry} {gt' : List Inst} {L' : List LambdaEntry} {k w kt vt kt' vt' : Ty}
     {xs xs' : List MapEntry} {d d' : Value}
     (hc : value_checks O Ps gt0 L0 (.MapType k w) (.MapV kt vt xs d) = true)
     (hr : Rel O P N R E T0 S (kindOf K (.MapType k w)) (.MapV kt vt xs d) (.MapV kt' vt' xs' d'))
@@ -216,7 +216,7 @@ variable {O : Oracle} {N : Bags.Names} {R : Nat → Value → Value → Prop}
   {fs : List FunDef} {cs : List Constructor} {ss : List ADTSort} {is' : List Interpretation}
   {eqv : FunctionEquality} {ft : FunctionTypes}
   {fs' : List FunDef} {cs' : List Constructor} {ss' : List ADTSort} {is2 : List Interpretation}
-  {eqv2 : FunctionEquality} {ft2 : FunctionTypes} {gt : List Instance} {L L' : List LambdaEntry}
+  {eqv2 : FunctionEquality} {ft2 : FunctionTypes} {gt : List Inst} {L L' : List LambdaEntry}
   {inv bi eq b1 b2 : Id}
 
 /-- `combine_gen` for checks of encodings, which agreeing instances keep. -/
@@ -283,13 +283,11 @@ theorem qHooksD
     (hgt : instances_ok (.Program fs cs ss is' eqv ft) gt gt = true)
     (hO : O.SoundRest)
     (hRp : PrimSame R)
-    (hKe : ∀ t, erase t = t → erase (K.elemTy t) = t)
-    (hKr : ∀ base, Refines (K.elemTy base) base)
-    (hKf : ∀ x e, K.fresh e = x → occurs_free x e = false) (hKm : K.merge = none)
+    (hIF : InstsFit N K (.Program fs cs ss is' eqv ft) (.Program fs' cs' ss' is2 eqv2 ft2))
     (hKv : ∀ x t, occurs_free_type x (K.elemTy t) = false)
     (hKd : ∀ t, declared_type ss t = true → declared_type ss (K.elemTy t) = true)
     (hcsd : ∀ c s fl, Constructor.Constructor c s fl ∈ cs → declared_params ss fl = true)
-    (hgtd : ∀ g us ts u, Instance.Instance g us ts u ∈ gt → declared_type ss u = true) :
+    (hgtd : InstResults (declared_type ss) gt) :
     QHooks O (.Program fs' cs' ss' is2 eqv2 ft2) N R E T0 S K fs cs ss is' eqv ft gt L
       (QD O (.Program fs' cs' ss' is2 eqv2 ft2) L' ss N)
       (QLD O (.Program fs cs ss is' eqv ft) (.Program fs' cs' ss' is2 eqv2 ft2) L' ss N) where
@@ -312,12 +310,13 @@ theorem qHooksD
         obtain ⟨t', ht', e⟩ := mem_erase_all (List.of_mem_zip hp).1
         rw [e, erase_erase]
         exact declared_erase _ _ (declared_types_mem _ hfd _ ht')))
-    obtain ⟨gE, hokE, hfoE, hcall, -⟩ := value_insts (L := []) hF hgt (by simp) (by simp)
+    obtain ⟨gE, hokE, hcall, -⟩ := value_insts (L := []) hF hIF hgt (by simp) (by simp)
+    have hfoE := Inox.Joined.funsOk_of_ok hokE
     have hA : InstAgree (instL g) (instL (gE ++ g)) := instAgree_shadow hokE hok hfoE
     exact ⟨gE ++ g, instances_ok_append hokE hok hfoE, funsOk_append hfoE hfo,
       adt_check (fun _ _ _ _ _ h => hF.fieldsEnc h) hf hc hr
         (fun hqk _ hfe => equality_ok_append _
-          (equality_ok_enc hF hgt hokE hcall hfe (equality_ok_erase hqk)))
+          (equality_ok_enc hF (instDecl_of_all hgt) (instDecl_of_all hokE) hcall.1 hfe (equality_ok_erase hqk)))
         (hF.fieldsEq (by simp only [field_types] at hf; split at hf
                          · split at hf
                            · next hs => exact ⟨_, hs⟩
@@ -349,8 +348,10 @@ theorem qHooksD
       simp only [bag_elem_type, Bool.and_eq_true] at hc'
       exact hc'.1.1.2
     have hdE := hF.declEnc _ hd
-    obtain ⟨gE, hokE, hfoE, -, -, -, heq⟩ := value_insts (L := [encTy N (erase u)]) hF hgt
+    obtain ⟨gE, hokE, -, hbg, -⟩ := value_insts (L := [encTy N (erase u)]) hF hIF hgt
       (by simp [erase_encTy_erase]) (by simpa using hdE)
+    have hfoE := Inox.Joined.funsOk_of_ok hokE
+    have heq := fun A hA hc => (hbg A hA hc).2.2
     have hA : InstAgree (instL g) (instL (gE ++ g)) := instAgree_shadow hokE hok hfoE
     exact ⟨gE ++ g, instances_ok_append hokE hok hfoE, funsOk_append hfoE hfo,
       bag_check hF.bags hF.bagSort hF.wrap (hB.erased _)
@@ -434,7 +435,7 @@ theorem qHooksD
       have hbp : pure_expr ss' (enc N K (.Program fs cs ss is' eqv ft) gt [] (bodyCtx [] c ps) b) = true :=
         pure_enc (sub := []) hF.declEnc hKd (fun x u h => by simp [ctx_type] at h) hTy _ _
           (bodyCtx_declared hps hdc) hp
-      obtain ⟨gb, hokb, hfob, htb⟩ := enc_typed_insts (K := K) hF hgt hKe hKr hKf hKm hT (gapFree_body hgf) hbp
+      obtain ⟨gb, hokb, hfob, htb⟩ := enc_typed_insts (K := K) hF hIF hgt hT (gapFree_body hgf) hbp
       refine ⟨gb ++ gc, instances_ok_append hokb hokc hfob, funsOk_append hfob hfoc, ?_⟩
       refine closure_enc_check (Pi := .Program fs cs ss is' eqv ft) (P' := .Program fs' cs' ss' is2 eqv2 ft2)
         hO hKv hF.declEnc hKd

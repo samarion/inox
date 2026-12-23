@@ -1008,13 +1008,13 @@ def readInput (certificate : Sexp) (names : Option Names := none) : Read :=
     quants := pairs.flatMap fun (i, e) => quantsIn cin cout i e }
 
 /-- A function at type arguments: at elements of bags where these are types of them. -/
-structure Inst where
+structure FunInst where
   fn : ReadFun
   tps : List Ty
   atElems : Bool
 
 /-- A function at type arguments with its kinds, and with the elements that these are of. -/
-structure Entry extends Inst where
+structure Entry extends FunInst where
   is : List Nat
   scope : Scope
   kinds : List Kind
@@ -1024,7 +1024,7 @@ structure Entry extends Inst where
 without type parameters call them, and those at which these functions do in turn, with the types of
 elements of bags there, and the invariants of the datatypes in these types. The type arguments are types of
 elements too where `ok` holds of them. -/
-def instsOf (R : Read) (ok : Ty → Bool) : List Inst × List Ty × List (Id × List Ty) :=
+def instsOf (R : Read) (ok : Ty → Bool) : List FunInst × List Ty × List (Id × List Ty) :=
   let start := (R.funs.filter (·.tparams.isEmpty)).map fun f => (f, ([] : List Ty))
   let closed := R.datas.foldl (fun l d => d.ctors.foldl (fun l (_, fs) => fs.foldl (fun l (_, T) =>
     addTys l ((elemsOf R.inner [T]).filter (!mentions d.tparams ·))) l) l) R.elems
@@ -1052,8 +1052,8 @@ where
         | none => ([], inv)
       | _ => ([], [])
     (uses.flatMap (·.1), uses.flatMap (·.2))
-  go : Nat → List (ReadFun × List Ty) → List Inst → List Ty → List (Id × List Ty) →
-      List Inst × List Ty × List (Id × List Ty)
+  go : Nat → List (ReadFun × List Ty) → List FunInst → List Ty → List (Id × List Ty) →
+      List FunInst × List Ty × List (Id × List Ty)
     | 0, _, done, elems, us => (done, elems, us)
     | _, [], done, elems, us => (done, elems, us)
     | n + 1, (f, tps) :: rest, done, elems, us =>
@@ -1645,9 +1645,9 @@ def Coverage.FunsIn (C : Coverage) (O : Oracle) (Ps P : Program) (T0 : Nat → T
   (∀ f is ks k tparams params body body' c, C.sig.sig.funs f is = some (ks, k) →
     C.defs.lookup f = some (tparams, params, body, body') → entryAt C.scopes f is = some c →
       FunIn f tparams params body Ps ∧ FunIn f tparams params body' P ∧
-        ∀ tys tps, ResElems C.sig.sig.quant T0 is (O.resolve_all tys tps) →
+        ∀ Q tys tps, ResElems Q T0 is (O.resolve_all tys tps) →
           (∀ i T, (i, T) ∈ c.types → erase (O.resolve (bind_types tparams tps tys) T) = T0 i) ∧
-            ∀ i T, (i, T) ∈ c.types → (C.sig.sig.quant i = true ∨ tparams = []) →
+            ∀ i T, (i, T) ∈ c.types → ((Q = C.sig.sig.quant ∧ C.sig.sig.quant i = true) ∨ tparams = []) →
               O.resolve (bind_types tparams tps tys) T = T0 i) ∧
   (∀ f is ks k, C.sig.sig.unint f is = some (ks, k) →
     ∃ Tu params body body', InterpIn f (is.map T0) params body Ps ∧
@@ -1664,9 +1664,9 @@ def Coverage.FunsDefs (C : Coverage) (O : Oracle) (Ps P : Program) (T0 : Nat →
   (∀ f is ks k tparams params body body' c, C.sig.sig.funs f is = some (ks, k) →
     C.defs.lookup f = some (tparams, params, body, body') → entryAt C.scopes f is = some c →
       FunIn f tparams params body Ps ∧ FunIn f tparams params body' P ∧
-        ∀ tys tps, ResElems C.sig.sig.quant T0 is (O.resolve_all tys tps) →
+        ∀ Q tys tps, ResElems Q T0 is (O.resolve_all tys tps) →
           (∀ i T, (i, T) ∈ c.types → erase (O.resolve (bind_types tparams tps tys) T) = T0 i) ∧
-            ∀ i T, (i, T) ∈ c.types → (C.sig.sig.quant i = true ∨ tparams = []) →
+            ∀ i T, (i, T) ∈ c.types → ((Q = C.sig.sig.quant ∧ C.sig.sig.quant i = true) ∨ tparams = []) →
               O.resolve (bind_types tparams tps tys) T = T0 i) ∧
   ∀ f tps ks k tparams params body body' c, C.sig.sig.funsAt f tps = some (ks, k) →
     C.defs.lookup f = some (tparams, params, body, body') → entryOf C.scopesAt f tps = some c →
@@ -1738,7 +1738,7 @@ theorem Coverage.funs_parts {C : Coverage} (hC : C.Ok) {O : Oracle} {Ps P : Prog
   · obtain ⟨tparams, params, body, body', c, hd, he, hall⟩ := hfun f is ks k hf
     obtain ⟨h1, h2, h3⟩ := hdefs f is ks k tparams params body body' c hf hd he
     exact ⟨_, tparams, params, body, body', h1, h2, encodesCheck_sound hall, fun tys tps hr =>
-      ⟨(h3 tys tps hr).1, fun i T hT hq => (h3 tys tps hr).2 i T hT (.inl hq)⟩⟩
+      ⟨(h3 _ tys tps hr).1, fun i T hT hq => (h3 _ tys tps hr).2 i T hT (.inl ⟨rfl, hq⟩)⟩⟩
   · have hall := List.all_eq_true.1 hD.1.2 _ (entryOf_mem hf)
     dsimp only at hall
     split at hall

@@ -39,29 +39,33 @@ mutual
 /-- The default expression of a type is of the type, where the types of type parameters are those of
 the input. -/
 theorem dfltE_tcS {cs : List Constructor} {ss : List ADTSort}
-    {GT : List (Id × List Ty × List Ty × Ty)} {σ : List (Id × Ty)}
+    {GT : List (Callee × List Ty × List Ty × Ty)} {σ : List (Id × Ty)}
     (hσ : ∀ T : Ty, erase (esubst (fun y => σ.lookup y) T) = erase T) :
-    ∀ {T : Ty} {e : Expr} {Γ : List (Id × Ty)}, dfltE (compSorts cs ss) T = some e →
+    ∀ {T : Ty} {e : Expr} {Γ : List (Id × Ty)}, dfltE (dfltTys cs ss) T = some e →
       tcE cs ss GT σ Γ e = some (erase T)
   | .IntegerType, _, _, h | .BooleanType, _, _, h | .UnitType, _, _, h | .RealType, _, _, h => by
     simp only [dfltE, Option.some.injEq] at h; subst h; simp [tcE, erase]
   | .StringType, _, _, h => by
     simp only [dfltE, Option.some.injEq] at h; subst h; simp [tcE, erase, value_in_range, valid_chars]
   | .SetType T, _, _, h => by
-    simp only [dfltE, Option.some.injEq] at h; subst h
+    simp only [dfltE, Option.ite_none_right_eq_some, Option.some.injEq] at h
+    obtain ⟨-, rfl⟩ := h
     simp [tcE, tcL, erase, hσ T]
   | .BagType T, _, _, h => by
     simp only [dfltE] at h
     split at h
-    · next hE => cases h; simp [tcE, tcP, erase, hσ T, hE]
+    · next hE =>
+      cases h
+      simp only [dfltTys, Bool.and_eq_true] at hE
+      simp [tcE, tcP, erase, hσ T, hE.2]
     · cases h
   | .TupleType Ts, _, _, h => by
     simp only [dfltE, Option.map_eq_some_iff] at h
     obtain ⟨es, h, rfl⟩ := h
     simp [tcE, erase, dfltEs_tcS hσ h]
   | .FunctionType Ts U, _, _, h => by
-    simp only [dfltE, Option.map_eq_some_iff] at h
-    obtain ⟨b, h, rfl⟩ := h
+    simp only [dfltE, Option.ite_none_right_eq_some, Option.map_eq_some_iff] at h
+    obtain ⟨-, b, h, rfl⟩ := h
     simp only [tcE, erase, dfltE_tcS hσ h, Option.map_some, param_types_dflt]
     rw [erases_esubst hσ Ts]
   | .CharType, _, _, h | .BVType _ _, _, _, h | .FPType _ _, _, _, h | .RoundingModeType, _, _, h
@@ -69,9 +73,9 @@ theorem dfltE_tcS {cs : List Constructor} {ss : List ADTSort}
   | .RefinementType _ _ _, _, _, h | .PropType, _, _, h | .PiType _ _, _, _, h
   | .SigmaType _ _, _, _, h => by simp [dfltE] at h
 theorem dfltEs_tcS {cs : List Constructor} {ss : List ADTSort}
-    {GT : List (Id × List Ty × List Ty × Ty)} {σ : List (Id × Ty)}
+    {GT : List (Callee × List Ty × List Ty × Ty)} {σ : List (Id × Ty)}
     (hσ : ∀ T : Ty, erase (esubst (fun y => σ.lookup y) T) = erase T) :
-    ∀ {Ts : List Ty} {es : List Expr} {Γ : List (Id × Ty)}, dfltEs (compSorts cs ss) Ts = some es →
+    ∀ {Ts : List Ty} {es : List Expr} {Γ : List (Id × Ty)}, dfltEs (dfltTys cs ss) Ts = some es →
       tcL cs ss GT σ Γ es = some (erase_all Ts)
   | [], _, _, h => by simp only [dfltEs, Option.some.injEq] at h; subst h; simp [tcL, erase_all]
   | T :: Ts, _, _, h => by
@@ -733,7 +737,7 @@ theorem csame_of_codes (hC : ClassCodes O P cd) {A : Ty} (hA : isArrow A = true)
     · obtain ⟨he, h⟩ := hC (hc'.trans hc.symm)
       rw [he, hT', hE] at h
       rcases h with rfl | h
-      · exact .step (cstep_self (selfT_of_tcv tu))
+      · exact .step (cstep_self tu)
       · exact h
     · have he := dfltV_ty hd tu hA
       rw [erase_erase] at he
@@ -755,7 +759,7 @@ in the components of tuples, in the fields of data, in sets and as the values of
 lowered to their codes at any type. The integers of the second one stand for its function values at
 the types of their places; one of them may do so as the code of no function value of its type, for
 the default one. The kinds that the values are lowered at don't matter. -/
-theorem coded_csame (hC : ClassCodes O P cd) {K : CMap}
+theorem coded_csame [KeepsAdmitted O P] (hO : O.Sound) (hC : ClassCodes O P cd) {K : CMap}
     (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d) {CT CT' : DCodes} {dt : Ty → Prop}
     {T : Ty} {k : LK}
     {u v a b : Value} (hE : erase T = T) (tu : TCV O P T u) (tv : TCV O P T v)
@@ -776,10 +780,10 @@ theorem coded_csame (hC : ClassCodes O P cd) {K : CMap}
       have wu := tcv_valTy tu
       have wv := tcv_valTy tv
       have h := low_canonD hK hT hE tu tv hu hv hc
-      exact .step ⟨selfT_of_tcv tu, selfT_of_tcv tv, .inl ⟨none, leafOks_none, .perm hT wu wv h, .perm hT wv wu h.symm⟩⟩
+      exact .step ⟨tu, tv, .inl ⟨none, leafOks_none, .perm hT wu wv h, .perm hT wv wu h.symm⟩⟩
     | same hT hv =>
       cases low_eq hK hT tu tv hu hv hc
-      exact .step (cstep_self (selfT_of_tcv tu))
+      exact .step (cstep_self tu)
     | fn hj h =>
       obtain ⟨_, _, _, rfl⟩ := tcv_closure tu
       obtain ⟨i, B, hi, hB, hb⟩ := low_clo hu
@@ -811,15 +815,15 @@ theorem coded_csame (hC : ClassCodes O P cd) {K : CMap}
         h1 (codedL_rel (erase_all_erase_all _) ty h fun h => hn (.adt hF h)) hc)
     | @set T _ _ ys bs R hT hR h2 =>
       simp only [erase, Ty.SetType.injEq] at hE
-      obtain ⟨t, xs, rfl, tx, ox⟩ := tcv_set tu
-      obtain ⟨t', _, e, ty, oy⟩ := tcv_set tv; cases e
+      obtain ⟨t, xs, rfl, tx, ox, dx⟩ := tcva_set tu
+      obtain ⟨t', _, e, ty, oy, dy⟩ := tcva_set tv; cases e
       obtain ⟨e, _, as, rfl, h1⟩ := low_set hu
       obtain ⟨c1, c2⟩ := canonD_set_eq.mp hc
       simp only [Value.SetV.sizeOf_spec] at hs
       have H := fun x hx y hy a b (r1 : Own.VK K (codesT O P cd) e x a CT) hb (r2 : R y b) h =>
         ih (by have := List.sizeOf_lt_of_mem hx; omega) (tx x hx) r1
           ⟨⟨hE, ty y hy⟩, hR _ _ r2, fun h => hn (.set hy hb h)⟩ h
-      refine csame_set hT (fun x hx => ?_) (fun y hy => ?_) ox oy
+      refine csame_set hO hT (fun x hx => ?_) (fun y hy => ?_) ox oy dx dy
       · obtain ⟨a, ha, r1⟩ := h1.1 x hx
         obtain ⟨b, hb, he⟩ := c1 a ha
         obtain ⟨y, hy, r2⟩ := h2.2 b hb
@@ -851,11 +855,10 @@ theorem coded_csame (hC : ClassCodes O P cd) {K : CMap}
         fun h ⟨k, w⟩ hm => (h k w hm).1
       have ho := fun {T t : Ty} {l : List Value} (h : storedOk T t l = true) =>
         show prims_distinct l = true by simp only [storedOk, Bool.and_eq_true] at h; exact h.2
-      refine csame_map hKT hB
+      refine csame_map hO hKT hB
         (cls_of_prims (fun e he => keyTy_prim hA (kf tx e he)) (ho ox.1))
         (cls_of_prims (fun e he => keyTy_prim hA (kf ty e he)) (ho oy.1))
-        (fun e he => tcv_valTy (kf tx e he)) (fun e he => tcv_valTy (kf ty e he))
-        (fun κ => ?_) hdd ⟨⟨ox.1, oy.1⟩, ox.2, oy.2⟩
+        (kf tx) (kf ty) (fun κ => ?_) hdd ⟨⟨ox.1, oy.1⟩, ox.2, oy.2⟩
       by_cases h : ∃ e, (e ∈ xs ∨ e ∈ ys) ∧ eqKey (entryKey e) = κ
       · obtain ⟨e, -, rfl⟩ := h
         rw [lookupK_eq_mget, lookupK_eq_mget]

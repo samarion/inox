@@ -82,7 +82,7 @@ theorem noTPs_all : ∀ {ts : List Ty}, (∀ t ∈ ts, noTP t = true) → noTPs 
     exact ⟨h t List.mem_cons_self, noTPs_all fun u hu => h u (List.mem_cons_of_mem _ hu)⟩
 
 /-- The types under two substitutions, at expressions below a size. -/
-theorem type_of_noTP_lt (P : Program) (gt : List Instance) (s1 s2 : List Param) : ∀ n : Nat,
+theorem type_of_noTP_lt (P : Program) (gt : List Inst) (s1 s2 : List Param) : ∀ n : Nat,
     (∀ e ctx, sizeOf e < n → anyE (fun _ => false) (fun t => !noTP t) e = false →
         type_of P gt s1 ctx e = type_of P gt s2 ctx e) ∧
       (∀ es ctx, sizeOf es < n → anyL (fun _ => false) (fun t => !noTP t) es = false →
@@ -131,7 +131,7 @@ theorem type_of_noTP_lt (P : Program) (gt : List Instance) (s1 s2 : List Param) 
         simp (disch := first | omega | simp [ha]) only [type_of_pairs, he, hp]
 
 /-- **An expression without type parameters has the same type under every substitution.** -/
-theorem type_of_noTP {P : Program} {gt : List Instance} (s1 s2 : List Param) {ctx : List Param} {e : Expr}
+theorem type_of_noTP {P : Program} {gt : List Inst} (s1 s2 : List Param) {ctx : List Param} {e : Expr}
     (h : noTPE e = true) : type_of P gt s1 ctx e = type_of P gt s2 ctx e :=
   (type_of_noTP_lt P gt s1 s2 (sizeOf e + 1)).1 e ctx (Nat.lt_succ_self _)
     (by simpa only [noTPE, Bool.not_eq_true'] using h)

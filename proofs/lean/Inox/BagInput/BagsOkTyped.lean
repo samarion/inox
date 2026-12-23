@@ -65,7 +65,7 @@ theorem mem_of_ctor_sort {cs : List Constructor} {c s : Id} (h : ctor_sort cs c 
   · cases h; rename_i c' fl hl; exact ⟨c', fl, mem_of_lookup_ctor hl⟩
   · cases h
 
-theorem mem_of_find_instance : ∀ {gt : List Instance} {g : Id} {tps : List Ty} {i : Instance},
+theorem mem_of_find_instance : ∀ {gt : List Inst} {g : Id} {tps : List Ty} {i : Inst},
     find_instance gt g tps = some i → i ∈ gt
   | [], _, _, _, h => by simp [find_instance] at h
   | .Instance h us ts u :: gt, g, tps, i, hf => by
@@ -73,6 +73,21 @@ theorem mem_of_find_instance : ∀ {gt : List Instance} {g : Id} {tps : List Ty}
     split at hf
     · cases hf; exact List.mem_cons_self
     · exact List.mem_cons_of_mem _ (mem_of_find_instance hf)
+  | .Interp .. :: gt, g, tps, i, hf => by
+    simp only [find_instance] at hf
+    exact List.mem_cons_of_mem _ (mem_of_find_instance hf)
+
+theorem mem_of_find_interp : ∀ {gt : List Inst} {f : Id} {tps : List Ty} {i : Inst},
+    find_interp gt f tps = some i → i ∈ gt
+  | [], _, _, _, h => by simp [find_interp] at h
+  | .Interp h us ts u :: gt, f, tps, i, hf => by
+    simp only [find_interp] at hf
+    split at hf
+    · cases hf; exact List.mem_cons_self
+    · exact List.mem_cons_of_mem _ (mem_of_find_interp hf)
+  | .Instance .. :: gt, f, tps, i, hf => by
+    simp only [find_interp] at hf
+    exact List.mem_cons_of_mem _ (mem_of_find_interp hf)
 
 theorem field_type_mem : ∀ {fs : List Param} {sel : Id} {t : Ty},
     field_type sel fs = some t → t ∈ param_types fs
@@ -156,7 +171,7 @@ end
 
 section Main
 variable {N : Names} {K : EncCfg} {fs : List FunDef} {cs : List Constructor} {ss : List ADTSort}
-  {is' : List Interpretation} {eqv : FunctionEquality} {ft : FunctionTypes} {gt : List Instance}
+  {is' : List Interpretation} {eqv : FunctionEquality} {ft : FunctionTypes} {gt : List Inst}
   {sub : List Param} {p : Expr → Bool}
 
 set_option hygiene false in
@@ -178,7 +193,7 @@ set_option maxHeartbeats 4000000 in
 /-- Both lemmas at once, by induction on the size of the expression. -/
 theorem typed_lt
     (hcs : ∀ c s fl, Constructor.Constructor c s fl ∈ cs → (s != N.wbag) = true ∧ noBagPs N fl = true)
-    (hgt : ∀ g us ts u, Instance.Instance g us ts u ∈ gt → noBag N u = true)
+    (hgt : InstResults (noBag N) gt)
     (hsub : CtxNoBag N sub) : ∀ n (e : Expr), sizeOf e < n → ∀ (ctx : List Param) (T : Ty),
     CtxNoBag N ctx → anyE p (nbq N) e = false →
     type_of (.Program fs cs ss is' eqv ft) gt sub ctx e = some T →
@@ -379,7 +394,7 @@ theorem typed_lt
     split at hT
     · cases hT; exact ⟨by simp [noBag], fun _ => by simp [bagsOk]⟩
     · cases hT
-  | Error | UninterpretedCall _ _ _ => simp [type_of] at hT
+  | Error => simp [type_of] at hT
   | Variable x =>
     simp only [type_of] at hT
     cases h : ctx_type ctx x with
@@ -547,7 +562,9 @@ theorem typed_lt
     cases hfi : find_instance gt g (erase_all (subst_types sub tps)) with
     | none => simp [hfi] at hT
     | some inst =>
-      obtain ⟨nm, itps, ts, u⟩ := inst
+      obtain ⟨nm, itps, ts, u⟩ | ⟨_, _, _, _⟩ := inst
+      rotate_left
+      · simp [hfi] at hT
       cases hats : type_of_list (.Program fs cs ss is' eqv ft) gt sub ctx args with
       | none => simp [hfi, hats] at hT
       | some ats =>
@@ -555,7 +572,24 @@ theorem typed_lt
         split at hT
         · cases hT
           have el := ihl args hats
-          exact ⟨noBag_erase N u (hgt _ _ _ _ (mem_of_find_instance hfi)), fun h => by
+          exact ⟨noBag_erase N u (hgt.1 _ _ _ _ (mem_of_find_instance hfi)), fun h => by
+            simp only [bagsOk]; exact el.2 h⟩
+        · cases hT
+  | UninterpretedCall g tps args =>
+    simp only [type_of] at hT
+    cases hfi : find_interp gt g (erase_all (subst_types sub tps)) with
+    | none => simp [hfi] at hT
+    | some inst =>
+      obtain ⟨_, _, _, _⟩ | ⟨nm, itps, ts, u⟩ := inst
+      · simp [hfi] at hT
+      cases hats : type_of_list (.Program fs cs ss is' eqv ft) gt sub ctx args with
+      | none => simp [hfi, hats] at hT
+      | some ats =>
+        simp only [hfi, hats] at hT
+        split at hT
+        · cases hT
+          have el := ihl args hats
+          exact ⟨noBag_erase N u (hgt.2 _ _ _ _ (mem_of_find_interp hfi)), fun h => by
             simp only [bagsOk]; exact el.2 h⟩
         · cases hT
   | Application f args =>
@@ -753,7 +787,7 @@ end Main
 
 section
 variable {N : Names} {K : EncCfg} {fs : List FunDef} {cs : List Constructor} {ss : List ADTSort}
-  {is' : List Interpretation} {eqv : FunctionEquality} {ft : FunctionTypes} {gt : List Instance}
+  {is' : List Interpretation} {eqv : FunctionEquality} {ft : FunctionTypes} {gt : List Inst}
   {sub ctx : List Param} {e : Expr} {T : Ty}
 
 /-- A configuration, for the part of `typed_lt` that doesn't read it. -/
@@ -769,7 +803,7 @@ context, the annotations of the expression (`anyE`, at any `p`), the substitutio
 fields of the constructors and the results of the instances don't. -/
 theorem noBag_type_of {p : Expr → Bool}
     (hcs : ∀ c s fl, Constructor.Constructor c s fl ∈ cs → (s != N.wbag) = true ∧ noBagPs N fl = true)
-    (hgt : ∀ g us ts u, Instance.Instance g us ts u ∈ gt → noBag N u = true)
+    (hgt : InstResults (noBag N) gt)
     (hsub : ∀ x u, ctx_type sub x = some u → noBag N u = true)
     (hctx : ∀ x u, ctx_type ctx x = some u → noBag N u = true)
     (hg : anyE p (nbq N) e = false)
@@ -781,7 +815,7 @@ passes `bagsOk` at a configuration `K` that takes the bags of the types with an 
 datatype of the encoder, under the hypotheses of `noBag_type_of`. -/
 theorem bagsOk_of_typed {K' : EncCfg}
     (hcs : ∀ c s fl, Constructor.Constructor c s fl ∈ cs → (s != N.wbag) = true ∧ noBagPs N fl = true)
-    (hgt : ∀ g us ts u, Instance.Instance g us ts u ∈ gt → noBag N u = true)
+    (hgt : InstResults (noBag N) gt)
     (hsub : ∀ x u, ctx_type sub x = some u → noBag N u = true)
     (hK : ∀ t, noBag N t = true → bag_elem_type (.Program fs cs ss is' eqv ft) t = true →
       K.elemOk t = true)
@@ -799,7 +833,7 @@ theorem bagsOk_K_of_typed {C : Coverage} {K' : EncCfg}
     (hgen : EqSorts C ss (eq_sorts cs ss true))
     (hcs : ∀ c s fl, Constructor.Constructor c s fl ∈ cs →
       (s != C.names.wbag) = true ∧ noBagPs C.names fl = true)
-    (hgt : ∀ g us ts u, Instance.Instance g us ts u ∈ gt → noBag C.names u = true)
+    (hgt : InstResults (noBag C.names) gt)
     (hsub : ∀ x u, ctx_type sub x = some u → noBag C.names u = true)
     (hctx : ∀ x u, ctx_type ctx x = some u → noBag C.names u = true)
     (hg : gapFree C.names K' e = true)

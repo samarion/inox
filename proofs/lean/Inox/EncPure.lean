@@ -38,7 +38,7 @@ theorem pure_snocs (hA : declared_type ss A = true) : ∀ (l : List ExprPair) {a
 
 end Pure
 section Enc
-variable {N : Names} {K : EncCfg} {P : Program} {gt : List Instance} {sub : List Param}
+variable {N : Names} {K : EncCfg} {P : Program} {gt : List Inst} {sub : List Param}
   {ss ss' : List ADTSort}
   (hD : ∀ t, declared_type ss t = true → declared_type ss' (encTy N t) = true)
   (hKd : ∀ t, declared_type ss t = true → declared_type ss (K.elemTy t) = true)

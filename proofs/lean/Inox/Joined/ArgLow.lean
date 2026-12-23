@@ -184,48 +184,6 @@ inductive CloFree : Value → Prop where
       CloFree (.ADTV c tps vs)
   | tuple {vs : List Value} (h : ∀ x ∈ vs, CloFree x) : CloFree (.TupleV vs)
 
-mutual
-/-- A value without function values, of a type by `valTy`, is a value of it (`TCV`). -/
-theorem tcv_of_cloFree {O : Oracle} {P : Program} : ∀ {v : Value}, CloFree v → ∀ {T : Ty},
-    valTy (pCs P) (pSs P) T v = true → TCV O P T v
-  | w, .prim hp, T, hT => by
-    cases T
-    case RefinementType _ B _ =>
-      exact .refine (tcv_of_cloFree (.prim hp) (by simpa only [valTy] using hT))
-    all_goals exact .base (by
-      cases w <;> simp only [IsPrim, Bool.false_eq_true] at hp <;> simp_all [valTy, baseV])
-  | .ADTV c tps vs, .adt h, T, hT => by
-    cases T
-    case RefinementType _ B _ =>
-      exact .refine (tcv_of_cloFree (.adt h) (by simpa only [valTy] using hT))
-    all_goals simp only [valTy, baseV, Bool.false_eq_true, Bool.and_eq_true] at hT
-    obtain ⟨htag, hT⟩ := hT
-    split at hT
-    · next tps' Fs hF =>
-      exact .adt hF (tcvl_of_cloFree h hT) (by simpa using htag)
-    · cases hT
-  | .TupleV vs, .tuple h, T, hT => by
-    cases T
-    case RefinementType _ B _ =>
-      exact .refine (tcv_of_cloFree (.tuple h) (by simpa only [valTy] using hT))
-    all_goals simp only [valTy, baseV, Bool.false_eq_true] at hT
-    exact .tuple (tcvl_of_cloFree h hT)
-termination_by v _ T => (sizeOf v, 1, sizeOf T)
-
-theorem tcvl_of_cloFree {O : Oracle} {P : Program} : ∀ {xs : List Value}, (∀ x ∈ xs, CloFree x) →
-    ∀ {Ts : List Ty}, valTys (pCs P) (pSs P) Ts xs = true → TCVL O P Ts xs
-  | [], _, Ts, h => by cases Ts <;> simp [valTys] at h; exact .nil
-  | x :: xs, hc, Ts, h => by
-    cases Ts with
-    | nil => simp [valTys] at h
-    | cons T Ts =>
-      simp only [valTys, Bool.and_eq_true] at h
-      exact .cons (tcv_of_cloFree (hc x List.mem_cons_self) h.1)
-        (tcvl_of_cloFree (fun y hy => hc y (List.mem_cons_of_mem _ hy)) h.2)
-termination_by xs _ _Ts => (sizeOf xs, 0, 0)
-
-end
-
 /-- A datatype that `plainField S A` accepts is the sort of an instance of `S` at its type
 arguments. -/
 theorem plainField_adt {cs : List Constructor} {ss : List ADTSort} {S : List Id}
@@ -320,11 +278,66 @@ theorem valTys_plain {cs : List Constructor} {ss : List ADTSort} {S : List Id}
       exact valTy_plain hS h hp.1
 end
 
+mutual
+/-- A value of a type of `plainField S A` is one of type-checked closures of its erased type,
+of what is asked of its parts if this holds of any data value. -/
+theorem tcva_plain {K : Ask} [∀ s tps c t xs, Asked (K (.ADTType s tps) (.ADTV c t xs))]
+    {P : Program} {S : List Id} {A : Insts}
+    (hS : S.all (plainSort (pCs P) (pSs P) S A) = true) :
+    ∀ {T : Ty} {v : Value}, OfTy (pCs P) (pSs P) T v → plainField S A T = true → TCVA K P (erase T) v
+  | _, _, .int _, _ => by simp only [erase]; exact .base (by simp [baseV])
+  | _, _, .bool _, _ => by simp only [erase]; exact .base (by simp [baseV])
+  | _, _, .refine h, hp => by
+    rw [erase_refinement]; exact tcva_plain hS h (by simpa [plainField] using hp)
+  | _, _, @OfTy.adt _ _ c s tps fs vs tparams inv eq hc hs _ hvs _ he, hp => by
+    subst he
+    obtain ⟨i, rfl, rfl, -, hps⟩ := plainField_adt hS hp
+    obtain ⟨tparams', inv', eq', hls, hlen, herase, hcs, -⟩ := plainSort_spec hps
+    rw [hs] at hls
+    cases hls
+    have hcm := (Inox.Simplified.lookup_ctor_mem hc).1
+    rw [erase_adt, herase]
+    exact .adt (Fs := (param_types fs).map (esubst fun x => (tparams.zip (A.targs i)).lookup x))
+      (by simp [ctorTys, hc, hs, hlen])
+      (tcvla_plain hS hvs (hcs c _ fs hcm rfl) fs rfl fun f T hf => plainSort_erase hps hs hcm hf)
+      (fun h => by simp [plainSort_noEq hps] at h) rfl
+  | _, _, .real _, hp | _, _, .bv _, hp | _, _, .tparam _ _, hp
+  | _, _, .fn, hp | _, _, .pi, hp | _, _, .sigma _, hp | _, _, .set _ _ _, hp | _, _, .map _ _ _ _ _ _, hp
+  | _, _, .char _, hp | _, _, .unit, hp | _, _, .fp _ _ _, hp | _, _, .rm _, hp
+  | _, _, .str _, hp => by simp [plainField] at hp
+/-- `tcva_plain` of the fields of a constructor. -/
+theorem tcvla_plain {K : Ask} [∀ s tps c t xs, Asked (K (.ADTType s tps) (.ADTV c t xs))]
+    {P : Program} {S : List Id} {A : Insts}
+    (hS : S.all (plainSort (pCs P) (pSs P) S A) = true) {σ : List (Id × Ty)} :
+    ∀ {gs : List Param} {vs : List Value}, OfTys (pCs P) (pSs P) gs vs →
+      (gs.all fun | .Param _ T => plainField S A T) = true →
+      ∀ fs : List Param, Inox.Simplified.substParams σ fs = gs →
+      (∀ f T, Param.Param f T ∈ fs → erase (Inox.Simplified.substTy σ T) =
+        erase (esubst (fun x => σ.lookup x) T)) →
+      TCVLA K P (erase_all ((param_types fs).map (esubst fun x => σ.lookup x))) vs
+  | _, _, .nil, _, fs, hfs, _ => by
+    cases fs with
+    | nil => exact .nil
+    | cons f fs => obtain ⟨g, T0⟩ := f; simp [Inox.Simplified.substParams] at hfs
+  | _, _, .cons h hr, hp, fs, hfs, he => by
+    cases fs with
+    | nil => simp [Inox.Simplified.substParams] at hfs
+    | cons f fs =>
+      obtain ⟨g, T0⟩ := f
+      simp only [Inox.Simplified.substParams, List.cons.injEq, Param.Param.injEq] at hfs
+      obtain ⟨⟨rfl, rfl⟩, rfl⟩ := hfs
+      simp only [List.all_cons, Bool.and_eq_true] at hp
+      simp only [param_types, List.map_cons, erase_all_cons]
+      refine .cons ?_ (tcvla_plain hS hr hp.2 fs rfl fun f T hf => he f T (List.mem_cons_of_mem _ hf))
+      rw [← he g T0 List.mem_cons_self]
+      exact tcva_plain hS h hp.1
+end
+
 /-- A value of a type of `plainField S A` is a value of its erased type (`TCV`). -/
 theorem tcv_plain {O : Oracle} {P : Program} {S : List Id} {A : Insts}
     (hS : S.all (plainSort (pCs P) (pSs P) S A) = true) {T : Ty} {v : Value}
     (h : OfTy (pCs P) (pSs P) T v) (hp : plainField S A T = true) : TCV O P (erase T) v :=
-  tcv_of_cloFree (cloFree_plain hS h hp) (valTy_plain hS h hp)
+  tcva_plain hS h hp
 
 theorem ofTys_of_forall {cs : List Constructor} {ss : List ADTSort} :
     ∀ {vs : List Value} {Ts : List Ty}, List.Forall₂ (fun x T => OfTy cs ss T x) vs Ts →
@@ -824,59 +837,65 @@ theorem argL_fo {A : Insts} {P : Program} (hfo : ∀ T, fo T = true → FoTy P (
   | _ => first | (simp [erase, FoTy, foTy]; done) | simp [argL] at h
 
 mutual
-/-- A value of a type of `argL` is a value of its erased type (`TCV`), without function values. -/
-theorem argL_tcv {O : Oracle} {P : Program} {A : Insts}
+/-- A value of a type of `argL` is a value of its erased type (`TCVA`), without function values, where the
+sets and the maps that it consists of are as `A'` asks. -/
+theorem argL_tcva {A' : Ask} {C : List Value → Prop} [AskColl A' C] {P : Program}
+    {A : Insts}
     {Tk : Id → List Ty → Option (Id × List LK)} (hR : RichIn ds (pCs P) (pSs P) Tk E fo)
     (hS : S.all (plainSort (pCs P) (pSs P) S A) = true)
     (hfo : ∀ T, fo T = true → FoTy P (erase T)) : ∀ (T : Ty), argL S A τ ds fo T = true →
-    ∀ {x : Value}, OfTy (pCs P) (pSs P) T x → TCV O P (erase T) x ∧ FoV x
-  | .RefinementType _ T _, h, x, hx => by
+    ∀ {x : Value}, OfTy (pCs P) (pSs P) T x → HasColls C x → TCVA A' P (erase T) x ∧ FoV x
+  | .RefinementType _ T _, h, x, hx, hC => by
     simp only [argL] at h
     cases hx with
-    | refine hx => rw [erase_refinement]; exact argL_tcv hR hS hfo T h hx
-  | .ADTType s Us, h, x, hx => by
+    | refine hx => rw [erase_refinement]; exact argL_tcva hR hS hfo T h hx hC
+  | .ADTType s Us, h, x, hx, hC => by
     simp only [argL, Bool.or_eq_true] at h
     rcases h with h | h
     swap
     · obtain ⟨h1, h2⟩ := Bool.and_eq_true_iff.mp h
       have hl := hR.val s Us h1 h2 x hx
-      exact ⟨tcv_of_valTy _ _ _ (Nat.lt_succ_self _) (hfo _ h2) hl.1, hl.2⟩
+      exact ⟨tcva_of_colls _ _ _ (Nat.lt_succ_self _) (hfo _ h2) hl.1 hC, hl.2⟩
     have hp : plainField S A (.ADTType s Us) = true := by simpa only [plainField] using h
-    exact ⟨tcv_plain hS hx hp, foV_of_cloFree (cloFree_plain hS hx hp)⟩
-  | .TupleType Ts, h, x, hx => by
+    have : ∀ s tps c t xs, Asked (A' (.ADTType s tps) (.ADTV c t xs)) :=
+      fun _ _ _ _ _ => ⟨AskColl.adt (C := C)⟩
+    exact ⟨tcva_plain hS hx hp, foV_of_cloFree (cloFree_plain hS hx hp)⟩
+  | .TupleType Ts, h, x, hx, hC => by
     simp only [argL] at h
     cases hx with
     | tuple hx =>
-    have := argLs_tcvl (O := O) hR hS hfo Ts h (forall_of_ofTys hx)
+    have := argLs_tcvla (A' := A') hR hS hfo Ts h (forall_of_ofTys hx) hC.tuple_inv
     simp only [erase]
     exact ⟨.tuple this.1, .tuple this.2⟩
-  | .SigmaType ps U, h, x, hx => by
+  | .SigmaType ps U, h, x, hx, hC => by
     obtain ⟨xs, rfl⟩ : ∃ xs, x = .TupleV xs := by cases hx; exact ⟨_, rfl⟩
-    have := argLs_tcvl (O := O) hR hS hfo _ (argL_sigma h) (ofTy_sigma.mp hx)
+    have := argLs_tcvla (A' := A') hR hS hfo _ (argL_sigma h) (ofTy_sigma.mp hx) hC.tuple_inv
     rw [erase_sigma]
     exact ⟨.tuple this.1, .tuple this.2⟩
-  | .IntegerType, h, x, hx | .BooleanType, h, x, hx | .UnitType, h, x, hx | .CharType, h, x, hx
-  | .RealType, h, x, hx | .StringType, h, x, hx | .FPType _ _, h, x, hx
-  | .RoundingModeType, h, x, hx | .BVType _ _, h, x, hx | .TypeParameter _, h, x, hx
-  | .SetType _, h, x, hx | .MapType _ _, h, x, hx | .BagType _, h, x, hx
-  | .FunctionType _ _, h, x, hx | .PropType, h, x, hx | .PiType _ _, h, x, hx => by
+  | .IntegerType, h, x, hx, hC | .BooleanType, h, x, hx, hC | .UnitType, h, x, hx, hC | .CharType, h, x, hx, hC
+  | .RealType, h, x, hx, hC | .StringType, h, x, hx, hC | .FPType _ _, h, x, hx, hC
+  | .RoundingModeType, h, x, hx, hC | .BVType _ _, h, x, hx, hC | .TypeParameter _, h, x, hx, hC
+  | .SetType _, h, x, hx, hC | .MapType _ _, h, x, hx, hC | .BagType _, h, x, hx, hC
+  | .FunctionType _ _, h, x, hx, hC | .PropType, h, x, hx, hC | .PiType _ _, h, x, hx, hC => by
     have hl := argL_val hR hS _ h hx
-    exact ⟨tcv_of_valTy _ _ _ (Nat.lt_succ_self _) (argL_fo hfo h (by simp) (by simp) (by simp) (by simp)) hl.1,
+    exact ⟨tcva_of_colls _ _ _ (Nat.lt_succ_self _)
+      (argL_fo hfo h (by simp) (by simp) (by simp) (by simp)) hl.1 hC,
       hl.2⟩
 termination_by T => 2 * sizeOf T
 decreasing_by all_goals sigma_dec
-/-- `argL_tcv` position by position. -/
-theorem argLs_tcvl {O : Oracle} {P : Program} {A : Insts}
+/-- `argL_tcva` position by position. -/
+theorem argLs_tcvla {A' : Ask} {C : List Value → Prop} [AskColl A' C] {P : Program}
+    {A : Insts}
     {Tk : Id → List Ty → Option (Id × List LK)} (hR : RichIn ds (pCs P) (pSs P) Tk E fo)
     (hS : S.all (plainSort (pCs P) (pSs P) S A) = true)
     (hfo : ∀ T, fo T = true → FoTy P (erase T)) : ∀ (Ts : List Ty), argLs S A τ ds fo Ts = true →
     ∀ {xs : List Value}, List.Forall₂ (fun x T => OfTy (pCs P) (pSs P) T x) xs Ts →
-      TCVL O P (erase_all Ts) xs ∧ ∀ x ∈ xs, FoV x
-  | [], _, _, .nil => by simp only [erase_all]; exact ⟨.nil, by simp⟩
-  | T :: Ts, h, _, .cons h1 hr => by
+      (∀ x ∈ xs, HasColls C x) → TCVLA A' P (erase_all Ts) xs ∧ ∀ x ∈ xs, FoV x
+  | [], _, _, .nil, _ => by simp only [erase_all]; exact ⟨.nil, by simp⟩
+  | T :: Ts, h, _, .cons h1 hr, hC => by
     simp only [argLs, Bool.and_eq_true] at h
-    have a := argL_tcv (O := O) hR hS hfo T h.1 h1
-    have b := argLs_tcvl (O := O) hR hS hfo Ts h.2 hr
+    have a := argL_tcva (A' := A') hR hS hfo T h.1 h1 (hC _ (.head _))
+    have b := argLs_tcvla (A' := A') hR hS hfo Ts h.2 hr fun x hx => hC x (.tail _ hx)
     simp only [erase_all]
     exact ⟨.cons a.1 b.1, fun x hx => by
       rcases List.mem_cons.mp hx with rfl | hx
@@ -884,6 +903,15 @@ theorem argLs_tcvl {O : Oracle} {P : Program} {A : Insts}
 termination_by Ts => 2 * sizeOf Ts - 1
 decreasing_by all_goals sigma_dec
 end
+
+/-- `argL_tcva`, where nothing more is asked. -/
+theorem argL_tcv {O : Oracle} {P : Program} {A : Insts}
+    {Tk : Id → List Ty → Option (Id × List LK)} (hR : RichIn ds (pCs P) (pSs P) Tk E fo)
+    (hS : S.all (plainSort (pCs P) (pSs P) S A) = true)
+    (hfo : ∀ T, fo T = true → FoTy P (erase T)) (T : Ty) (h : argL S A τ ds fo T = true)
+    {x : Value} (hx : OfTy (pCs P) (pSs P) T x) : TCW O P (erase T) x ∧ FoV x :=
+  have := askColl_of_asked (A := .none O)
+  argL_tcva hR hS hfo T h hx (hasColls_true x)
 
 mutual
 /-- Values of a type of `argL` of the same normal form are related at the erased type. -/
@@ -907,7 +935,7 @@ theorem argL_tr {Ws : Oracle → Prop} {O : Oracle} {P : Program} {A : Insts}
     have hp : plainField S A (.ADTType s Us) = true := by simpa only [plainField] using h
     obtain rfl := eq_of_canonD_noColl x y _ (noColl_of_cloFree (cloFree_plain hS hx hp))
       (valTy_plain hS hx hp) (valTy_plain hS hy hp) hc
-    exact tcv_tr (O := O) (tcv_plain hS hx hp)
+    exact tcv_tr (A := .none O) (tcva_plain hS hx hp)
   | .TupleType Ts, h, x, y, hx, hy, hc => by
     simp only [argL] at h
     cases hx with
@@ -951,6 +979,71 @@ termination_by Ts => 2 * sizeOf Ts - 1
 decreasing_by all_goals sigma_dec
 end
 
+/-- The sets and maps that a value of a first-order kind consists of are as `Cd` asks. -/
+theorem hasColls_of_has {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals} {E : Id → Bool}
+    {C : List Value → Prop} (hC : ∀ xs, Cd.coll xs → C xs) (hE : FoCtors E T) {k : LK} {v : Value}
+    (h : Has T Cd k v) : foK E k = true → HasColls C v := by
+  induction h with
+  | tupleNil => exact fun _ => .tuple fun x hx => by cases hx
+  | tupleCons _ _ ih ihr =>
+    intro hk
+    simp only [foK, foKs, Bool.and_eq_true] at hk
+    refine .tuple fun x hx => ?_
+    rcases List.mem_cons.mp hx with rfl | hx
+    · exact ih hk.1
+    · exact (ihr (by simpa only [foK] using hk.2)).tuple_inv x hx
+  | data hc _ _ ih =>
+    exact fun hk => .adt (ih (by simpa only [foK] using hE.2 _ _ _ _ hc hk)).tuple_inv
+  | tupd _ ih => exact fun hk => ih hk
+  | mset _ _ _ hc ih => exact fun hk => .set (hC _ hc) fun x hx => ih x hx hk
+  | mmap _ _ _ _ _ _ hc ihk ihw ihd =>
+    intro hk
+    simp only [foK, Bool.and_eq_true] at hk
+    rw [show entryKeys _ = map_keys _ from
+      (entryKeys_eq_map _).trans (map_keys_eq _).symm] at hc
+    exact .map (hC _ hc) (fun a b hm => ihk a b hm hk.1) (fun a b hm => ihw a b hm hk.2) (ihd hk.2)
+  | prim h =>
+    exact fun _ => .other (by rintro _ rfl; cases h) (by rintro _ _ _ rfl; cases h)
+      (by rintro _ _ rfl; cases h) (by rintro _ _ _ _ rfl; cases h)
+  | any | code | fn => exact fun hk => by cases hk
+  | _ => exact fun _ => .other (by simp) (by simp) (by simp) (by simp)
+
+mutual
+/-- The sets and maps that a value of `TCV` consists of have distinct elements and keys. -/
+theorem hasColls_of_tcv {O : Oracle} {P : Program} : ∀ {T : Ty} {v : Value},
+    TCVA (.admitted O P) P T v → HasColls (Dist O P) v
+  | T, v, .base h => by
+    refine .other ?_ ?_ ?_ ?_ <;> (intros; rintro rfl; cases T <;> simp [baseV] at h)
+  | _, _, .tuple h => .tuple (hasColls_of_tcvl h)
+  | _, _, .adt (hA := _) _ h _ _ => .adt (hasColls_of_tcvl h)
+  | _, _, .prop _ _ _ _ => .other (by simp) (by simp) (by simp) (by simp)
+  | _, _, .set (hA := hA) h _ => .set hA.out (hasColls_of_tcve h)
+  | _, _, .bag (hA := _) _ _ => .other (by simp) (by simp) (by simp) (by simp)
+  | _, _, .map (hA := hA) h hd _ => .map hA.out (fun a b hm => (hasColls_of_tcvm h a b hm).1)
+      (fun a b hm => (hasColls_of_tcvm h a b hm).2) (hasColls_of_tcv hd)
+  | _, _, .refine h => hasColls_of_tcv h
+  | _, _, .clo (hA := _) _ _ _ _ _ _ _ _ => .other (by simp) (by simp) (by simp) (by simp)
+/-- `hasColls_of_tcv` position by position. -/
+theorem hasColls_of_tcvl {O : Oracle} {P : Program} : ∀ {Ts : List Ty} {xs : List Value},
+    TCVLA (.admitted O P) P Ts xs → ∀ x ∈ xs, HasColls (Dist O P) x
+  | _, _, .nil => fun _ h => by cases h
+  | _, _, .cons h t => List.forall_mem_cons.mpr ⟨hasColls_of_tcv h, hasColls_of_tcvl t⟩
+/-- `hasColls_of_tcv` of the elements of a set. -/
+theorem hasColls_of_tcve {O : Oracle} {P : Program} : ∀ {T : Ty} {xs : List Value},
+    TCVEA (.admitted O P) P T xs → ∀ x ∈ xs, HasColls (Dist O P) x
+  | _, _, .nil => fun _ h => by cases h
+  | _, _, .cons h t => List.forall_mem_cons.mpr ⟨hasColls_of_tcv h, hasColls_of_tcve t⟩
+/-- `hasColls_of_tcv` of the entries of a map. -/
+theorem hasColls_of_tcvm {O : Oracle} {P : Program} : ∀ {K V : Ty} {xs : List MapEntry},
+    TCVMA (.admitted O P) P K V xs → ∀ a b, MapEntry.MapEntry a b ∈ xs →
+      HasColls (Dist O P) a ∧ HasColls (Dist O P) b
+  | _, _, _, .nil => fun _ _ h => by cases h
+  | _, _, _, .cons h hv t => fun a b hm => by
+    rcases List.mem_cons.mp hm with he | hm
+    · cases he; exact ⟨hasColls_of_tcv h, hasColls_of_tcv hv⟩
+    · exact hasColls_of_tcvm t a b hm
+end
+
 /-- Arguments of a type of `argL` that are lowered to values of the same normal form, so to the
 same value up to the order of sets and maps, are of one class. -/
 theorem argL_csame {O : Oracle} {P : Program} {A : Insts} (hds : DsIn ds A) {K : CMap} {C : Codes}
@@ -959,12 +1052,13 @@ theorem argL_csame {O : Oracle} {P : Program} {A : Insts} (hds : DsIn ds A) {K :
     (hE : FoCtors E K.kinds) (hS : S.all (plainSort (pCs P) (pSs P) S A) = true)
     (hfo : ∀ T, fo T = true → FoTy P (erase T)) {T : Ty} (h : argL S A τ ds fo T = true)
     {x y a b : Value} (hx : OfTy (pCs P) (pSs P) T x) (hy : OfTy (pCs P) (pSs P) T y)
+    (hCx : HasColls (Dist O P) x) (hCy : HasColls (Dist O P) y)
     (h1 : VK K C (valK τ ds T) x a CT) (h2 : VK K C (valK τ ds T) y b CT')
     (hc : canonD a = canonD b) : CSame O P (erase T) x y := by
-  have fx := argL_tcv (O := O) hR hS hfo T h hx
-  have fy := argL_tcv (O := O) hR hS hfo T h hy
+  have fx := argL_tcva (A' := .admitted O P) hR hS hfo T h hx hCx
+  have fy := argL_tcva (A' := .admitted O P) hR hS hfo T h hy hCy
   have hxy := (vk_canonD hrp hK hE (argL_foK hds hSE hR.el (plainSorts_erased hS) h) h1 h2 fx.2 fy.2).mpr hc
-  exact .step ⟨selfT_of_tcv fx.1, selfT_of_tcv fy.1, .inl ⟨none, leafOks_none, argL_tr (O := O) hR hS hfo T h hx hy hxy, argL_tr (O := O) hR hS hfo T h hy hx hxy.symm⟩⟩
+  exact .step ⟨fx.1, fy.1, .inl ⟨none, leafOks_none, argL_tr (O := O) hR hS hfo T h hx hy hxy, argL_tr (O := O) hR hS hfo T h hy hx hxy.symm⟩⟩
 
 /-- The kind of a type of a field of a plain sort is first-order. -/
 theorem plainField_foK {A : Insts} : ∀ T : Ty, PlainFieldE S A T →

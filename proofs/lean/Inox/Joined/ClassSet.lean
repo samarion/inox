@@ -1,4 +1,6 @@
+import Inox.Joined.CollDistinct
 import Inox.Joined.CollLow
+import Inox.Joined.MapRel
 import Inox.PrimsDistinct
 
 /-!
@@ -16,34 +18,92 @@ open Inox.Equivalent (EV EVs)
 
 variable {Ws : Oracle → Prop} {O : Oracle} {P : Program} {l : Leaf} {T : Ty}
 
-/-- The elements `xs`, with one of the occurrences of each that equality compares as values. -/
-noncomputable def dedupPrims : List Value → List Value
+/-- Each element of `xs` is one of `ys`, or the equality finds it the same as one of `ys`, where it has
+no closures. -/
+def CoversE (xs ys : List Value) : Prop := ∀ x ∈ xs, x ∈ ys ∨ ∃ y ∈ ys, CE x y
+
+theorem CE.symm {x y : Value} (h : CE x y) : CE y x := ⟨h.1.symm, h.2.2, h.2.1⟩
+
+theorem CE.trans {x y z : Value} (h : CE x y) (h' : CE y z) : CE x z :=
+  ⟨h.1.trans h'.1, h.2.1, h'.2.2⟩
+
+theorem covers_of_mem {xs ys : List Value} (h : ∀ x ∈ xs, x ∈ ys) : CoversE xs ys :=
+  fun x hx => .inl (h x hx)
+
+theorem CoversE.trans {xs ys zs : List Value} (h : CoversE xs ys) (h' : CoversE ys zs) :
+    CoversE xs zs := fun x hx => by
+  rcases h x hx with hy | ⟨y, hy, he⟩
+  · exact h' x hy
+  · rcases h' y hy with hz | ⟨z, hz, he'⟩
+    · exact .inr ⟨y, hz, he⟩
+    · exact .inr ⟨z, hz, he.trans he'⟩
+
+open Classical in
+/-- The elements `xs`, with one of those without closures that the equality finds the same. -/
+noncomputable def dedupV : List Value → List Value
   | [] => []
-  | x :: xs => if eq_prim x && mem_value x xs then dedupPrims xs else x :: dedupPrims xs
+  | x :: xs => if ∃ y ∈ xs, CE x y then dedupV xs else x :: dedupV xs
 
-theorem mem_dedupPrims {a : Value} : ∀ {xs : List Value}, a ∈ dedupPrims xs ↔ a ∈ xs
-  | [] => Iff.rfl
-  | x :: xs => by
-    rw [dedupPrims]
+theorem mem_of_dedup {a : Value} : ∀ {xs : List Value}, a ∈ dedupV xs → a ∈ xs
+  | [], h => h
+  | x :: xs, h => by
+    rw [dedupV] at h
+    split at h
+    · exact .tail _ (mem_of_dedup h)
+    · rcases List.mem_cons.mp h with rfl | h
+      exacts [.head _, .tail _ (mem_of_dedup h)]
+
+theorem covers_dedup : ∀ xs : List Value, CoversE xs (dedupV xs)
+  | [] => fun _ h => absurd h List.not_mem_nil
+  | x :: xs => fun a ha => by
+    have ih := covers_dedup xs
+    rw [dedupV]
     split
     · next h =>
-      simp only [Bool.and_eq_true, mem_value_iff] at h
-      rw [mem_dedupPrims, List.mem_cons]
-      exact ⟨.inr, fun hm => hm.elim (fun e => e ▸ h.2) id⟩
-    · rw [List.mem_cons, List.mem_cons, mem_dedupPrims]
+      rcases List.mem_cons.mp ha with rfl | ha
+      · obtain ⟨y, hy, he⟩ := h
+        rcases ih y hy with hz | ⟨z, hz, he'⟩
+        exacts [.inr ⟨y, hz, he⟩, .inr ⟨z, hz, he.trans he'⟩]
+      · exact ih a ha
+    · rcases List.mem_cons.mp ha with rfl | ha
+      · exact .inl (.head _)
+      · exact (ih a ha).imp (.tail _) fun ⟨y, hy, he⟩ => ⟨y, .tail _ hy, he⟩
 
-theorem dedupPrims_distinct : ∀ xs : List Value, prims_distinct (dedupPrims xs) = true
-  | [] => by simp [dedupPrims, prims_distinct]
+/-- The elements of `xs` are among those of `ys`, so they are where each is taken once. -/
+theorem covers_dedups {xs ys : List Value} (h : ∀ x ∈ xs, x ∈ ys) : CoversE (dedupV xs) (dedupV ys) :=
+  (covers_of_mem fun x hx => h x (mem_of_dedup hx)).trans (covers_dedup ys)
+
+theorem ce_self_of_prim {x : Value} (h : eq_prim x = true) : CE x x := by
+  refine ⟨rfl, ?_⟩
+  cases x <;> simp_all [eq_prim, contains_function]
+
+theorem dedupV_prims : ∀ xs : List Value, prims_distinct (dedupV xs) = true
+  | [] => by simp [dedupV, prims_distinct]
   | x :: xs => by
-    rw [dedupPrims]
+    rw [dedupV]
     split
-    · exact dedupPrims_distinct xs
+    · exact dedupV_prims xs
     · next h =>
-      simp only [Bool.and_eq_true, mem_value_iff, not_and] at h
-      exact prims_distinct_cons (fun hp hm => h hp (mem_dedupPrims.mp hm)) (dedupPrims_distinct xs)
+      exact prims_distinct_cons (fun hp hm => h ⟨x, mem_of_dedup hm, ce_self_of_prim hp⟩)
+        (dedupV_prims xs)
 
-theorem storedOk_dedup (xs : List Value) : storedOk T T (dedupPrims xs) = true := by
-  simp [storedOk, dedupPrims_distinct]
+theorem storedOk_dedup (xs : List Value) : storedOk T T (dedupV xs) = true := by
+  simp [storedOk, dedupV_prims]
+
+theorem dedupV_dist (hO : O.Sound) (hT : CmpTy (pCs P) (pSs P) T) : ∀ {xs : List Value},
+    (∀ x ∈ xs, valTy (pCs P) (pSs P) T x = true) → Dist O P (dedupV xs)
+  | [], _ => by rw [dedupV]; exact dist_nil
+  | x :: xs, hx => by
+    have ih := dedupV_dist hO hT (xs := xs) fun y hy => hx y (.tail _ hy)
+    rw [dedupV]
+    split
+    · exact ih
+    · next h =>
+      refine (dist_cons hO).mpr ⟨fun hc y hy hyc => ⟨0, ?_⟩, ih⟩
+      have hy := mem_of_dedup hy
+      rw [value_eq_cmp hO.toSoundRest hT (hx y (.tail _ hy)) (hx x (.head _)) (.inl (cfV_of_noClo hyc))]
+      simp only [Result.Ok.injEq, decide_eq_false_iff_not]
+      exact fun he => h ⟨y, hy, he.symm, hc, hyc⟩
 
 theorem tre_of_all {xs : List Value} (h : ∀ x ∈ xs, TRq Ws P l T x x) : TREq Ws P l T xs xs := by
   induction xs with
@@ -56,41 +116,54 @@ theorem mem_zip_self {x : Value} : ∀ {xs : List Value}, x ∈ xs → (x, x) �
     · simp
     · exact List.mem_cons_of_mem _ (mem_zip_self h)
 
-/-- Sets of the same elements are related. -/
+/-- Sets of the same elements, up to those that the equality finds the same, are related. -/
 theorem tr_set_mem (hT : CmpTy (pCs P) (pSs P) T) {t t' : Ty} {xs ys : List Value}
-    (hx : ∀ x ∈ xs, TRq Ws P l T x x) (h : ∀ x, x ∈ xs ↔ x ∈ ys) (h1 : storedOk T t xs = true)
+    (hx : ∀ x ∈ xs, TRq Ws P l T x x) (hy : ∀ y ∈ ys, valTy (pCs P) (pSs P) T y = true)
+    (h : CoversE xs ys) (h' : CoversE ys xs) (h1 : storedOk T t xs = true)
     (h2 : storedOk T t' ys = true) : TRq Ws P l (.SetType T) (.SetV t xs) (.SetV t' ys) :=
-  .setS hT (valAll_iff.mpr fun x hm => tr_valTy (hx x hm))
-    (valAll_iff.mpr fun y hm => tr_valTy (hx y ((h y).mpr hm))) (tre_of_all hx)
-    ⟨fun x hm => ⟨x, (h x).mp hm, .inl (mem_zip_self hm)⟩,
-      fun y hm => ⟨y, (h y).mpr hm, .inl (mem_zip_self ((h y).mpr hm))⟩⟩ ⟨h1, h2⟩
+  .setS hT (valAll_iff.mpr fun x hm => tr_valTy (hx x hm)) (valAll_iff.mpr hy) (tre_of_all hx)
+    ⟨fun x hm => (h x hm).elim (fun hy => ⟨x, hy, .inl (mem_zip_self hm)⟩)
+        fun ⟨y, hy, he⟩ => ⟨y, hy, .inr he⟩,
+      fun y hm => (h' y hm).elim (fun hx => ⟨y, hx, .inl (mem_zip_self hx)⟩)
+        fun ⟨x, hx, he⟩ => ⟨x, hx, .inr he.symm⟩⟩ ⟨h1, h2⟩
 
 theorem cstep_set_mem (hT : CmpTy (pCs P) (pSs P) T) {t t' : Ty} {xs ys : List Value}
-    (hx : ∀ x ∈ xs, SelfT O P T x) (h : ∀ x, x ∈ xs ↔ x ∈ ys) (h1 : storedOk T t xs = true)
-    (h2 : storedOk T t' ys = true) : CStep O P (.SetType T) (.SetV t xs) (.SetV t' ys) :=
-  have hx' := fun W hW x hm => hx x hm W hW
-  have hy := fun W hW y hm => hx y ((h y).mpr hm) W hW
-  ⟨fun W hW => .set (tcve_iff.2 (hx' W hW)) h1, fun W hW => .set (tcve_iff.2 (hy W hW)) h2,
-    .inl ⟨none, leafOks_none, tr_set_mem hT (fun x hm => tcv_tr (hx' O world_self x hm)) h h1 h2,
-      tr_set_mem hT (fun x hm => tcv_tr (hy O world_self x hm)) (fun x => (h x).symm) h2 h1⟩⟩
+    (hx : ∀ x ∈ xs, SelfT O P T x) (hy : ∀ y ∈ ys, SelfT O P T y) (h : CoversE xs ys)
+    (h' : CoversE ys xs) (h1 : storedOk T t xs = true) (h2 : storedOk T t' ys = true)
+    (d1 : Dist O P xs) (d2 : Dist O P ys) :
+    CStep O P (.SetType T) (.SetV t xs) (.SetV t' ys) :=
+  ⟨.set (hA := ⟨d1⟩) (tcve_iff.2 hx) h1, .set (hA := ⟨d2⟩) (tcve_iff.2 hy) h2,
+    .inl ⟨none, leafOks_none,
+      tr_set_mem hT (fun x hm => tcv_tr (hx x hm)) (fun y hm => tcv_valTy (hy y hm)) h h' h1 h2,
+      tr_set_mem hT (fun y hm => tcv_tr (hy y hm)) (fun x hm => tcv_valTy (hx x hm)) h' h h2 h1⟩⟩
 
 /-- One element of a set replaced by one related to it. -/
 theorem tr_set_head (hT : CmpTy (pCs P) (pSs P) T) {a b : Value} {xs : List Value}
     (hx : ∀ x ∈ xs, TRq Ws P l T x x) (ha : TRq Ws P l T a a) (hb : TRq Ws P l T b b) (h : TRq Ws P l T a b) :
-    TRq Ws P l (.SetType T) (.SetV T (dedupPrims (a :: xs))) (.SetV T (dedupPrims (b :: xs))) := by
-  have hv : ∀ {c}, TRq Ws P l T c c → valAll (pCs P) (pSs P) T (dedupPrims (c :: xs)) = true :=
+    TRq Ws P l (.SetType T) (.SetV T (dedupV (a :: xs))) (.SetV T (dedupV (b :: xs))) := by
+  have hv : ∀ {c}, TRq Ws P l T c c → valAll (pCs P) (pSs P) T (dedupV (c :: xs)) = true :=
     fun hc => valAll_iff.mpr fun x hm => by
-      rcases List.mem_cons.mp (mem_dedupPrims.mp hm) with rfl | hm
+      rcases List.mem_cons.mp (mem_of_dedup hm) with rfl | hm
       · exact tr_valTy hc
       · exact tr_valTy (hx x hm)
+  have hce : ∀ {y}, CE a y ↔ CE b y := by
+    have he := erel_of_tr h
+    have hf := erel_contains_function he
+    refine fun {y} => ⟨fun ⟨h1, h2, h3⟩ => ⟨?_, hf ▸ h2, h3⟩, fun ⟨h1, h2, h3⟩ => ⟨?_, hf ▸ h2, h3⟩⟩
+    · exact (erel_cf hT he (.inl (cfV_of_noClo h2))).symm.trans h1
+    · exact (erel_cf hT he (.inr (cfV_of_noClo h2))).trans h1
   refine .setS hT (hv ha) (hv hb) (.cons h (tre_of_all hx)) ⟨fun x hm => ?_, fun y hm => ?_⟩
     ⟨storedOk_dedup _, storedOk_dedup _⟩
-  · rcases List.mem_cons.mp (mem_dedupPrims.mp hm) with rfl | hm
-    · exact ⟨b, mem_dedupPrims.mpr (by simp), .inl (by simp)⟩
-    · exact ⟨x, mem_dedupPrims.mpr (by simp [hm]), .inl (by simp [mem_zip_self hm])⟩
-  · rcases List.mem_cons.mp (mem_dedupPrims.mp hm) with rfl | hm
-    · exact ⟨a, mem_dedupPrims.mpr (by simp), .inl (by simp)⟩
-    · exact ⟨y, mem_dedupPrims.mpr (by simp [hm]), .inl (by simp [mem_zip_self hm])⟩
+  · rcases List.mem_cons.mp (mem_of_dedup hm) with rfl | hm
+    · rcases covers_dedup (b :: xs) b (.head _) with hy | ⟨y, hy, he⟩
+      exacts [⟨b, hy, .inl (.head _)⟩, ⟨y, hy, .inr (hce.mpr he)⟩]
+    · rcases covers_dedup (b :: xs) x (.tail _ hm) with hy | ⟨y, hy, he⟩
+      exacts [⟨x, hy, .inl (.tail _ (mem_zip_self hm))⟩, ⟨y, hy, .inr he⟩]
+  · rcases List.mem_cons.mp (mem_of_dedup hm) with rfl | hm
+    · rcases covers_dedup (a :: xs) a (.head _) with hx | ⟨x, hx, he⟩
+      exacts [⟨a, hx, .inl (.head _)⟩, ⟨x, hx, .inr (hce.mp he).symm⟩]
+    · rcases covers_dedup (a :: xs) y (.tail _ hm) with hx | ⟨x, hx, he⟩
+      exacts [⟨y, hx, .inl (.tail _ (mem_zip_self hm))⟩, ⟨x, hx, .inr he.symm⟩]
 
 theorem evs_refl : ∀ xs : List Value, EVs xs xs
   | [] => by simp [EVs]
@@ -99,55 +172,76 @@ theorem evs_refl : ∀ xs : List Value, EVs xs xs
     simp only [EVs, equiv_values, Bool.and_eq_true] at h ⊢
     exact ⟨Inox.Equivalent.eqv_refl x, h⟩
 
-/-- Equivalent values that equality compares as values are the same. -/
-theorem inv_prim : ∀ {a b : Value}, Inox.Equivalent.Inv a b →
-    eq_prim a = eq_prim b ∧ (eq_prim a = true → a = b)
-  | .ClosureV _ _ (.Env _ _), b, h | .PropV _ (.Env _ _), b, h => by
-    revert h; cases b <;> simp [Inox.Equivalent.Inv, eq_prim]
-  | .SetV _ _, b, h | .BagV _ _, b, h | .MapV _ _ _ _, b, h | .ADTV _ _ _, b, h | .TupleV _, b, h => by
-    revert h; cases b <;> simp [Inox.Equivalent.Inv, eq_prim]
-  | .IntV _, b, h | .BoolV _, b, h | .UnitV, b, h | .CharV _, b, h | .RealV _ _, b, h
-  | .StringV _, b, h | .BVV _ _ _, b, h | .FPV _ _ _, b, h | .RoundingModeV _, b, h
-  | .GenericV _ _, b, h => by
-    simp only [Inox.Equivalent.Inv] at h; subst h; simp
+/-- The equality finds equivalent values without closures the same as the same values. -/
+theorem ce_of_ev [KeepsAdmitted O P] (hO : O.Sound) (hT : CmpTy (pCs P) (pSs P) T) {a b y : Value}
+    (ha : valTy (pCs P) (pSs P) T a = true) (hb : valTy (pCs P) (pSs P) T b = true)
+    (hy : valTy (pCs P) (pSs P) T y = true) (h : EV a b) (he : CE a y) : CE b y := by
+  have hcb : contains_function b = false :=
+    (Inox.Equivalent.contains_function_eqv h).symm.trans he.2.1
+  refine ⟨Classical.byContradiction fun hne => ?_, hcb, he.2.2⟩
+  have eq := fun {c} (hc : valTy (pCs P) (pSs P) T c = true) n => value_eq_cmp (n := n)
+    hO.toSoundRest hT hy hc (.inl (cfV_of_noClo he.2.2))
+  have hd : Dist O P [b, y] := (dist_cons hO).mpr ⟨fun _ z hz _ => by
+    cases List.mem_singleton.mp hz
+    exact ⟨0, by
+      rw [eq hb]; simp only [Result.Ok.injEq, decide_eq_false_iff_not]; exact fun h => hne h.symm⟩,
+    (dist_cons hO).mpr ⟨by simp, dist_nil⟩⟩
+  have hev : EVs [b, y] [a, y] := by
+    simp only [EVs, equiv_values, Bool.and_eq_true, Bool.and_true]
+    exact ⟨Inox.Equivalent.eqv_symm h, Inox.Equivalent.eqv_refl y⟩
+  obtain ⟨n, hn⟩ := ((dist_cons hO).mp (distinct_ev KeepsAdmitted.distinct hd hev)).1 he.2.1 y
+    (.head _) he.2.2
+  rw [eq ha] at hn
+  simp only [Result.Ok.injEq, decide_eq_false_iff_not] at hn
+  exact hn he.1.symm
 
-theorem cstep_set_head (hT : CmpTy (pCs P) (pSs P) T) {a b : Value} {xs : List Value}
+theorem cstep_set_head [KeepsAdmitted O P] (hO : O.Sound) (hT : CmpTy (pCs P) (pSs P) T) {a b : Value} {xs : List Value}
     (hx : ∀ x ∈ xs, SelfT O P T x) (h : CStep O P T a b) :
-    CStep O P (.SetType T) (.SetV T (dedupPrims (a :: xs))) (.SetV T (dedupPrims (b :: xs))) := by
+    CStep O P (.SetType T) (.SetV T (dedupV (a :: xs))) (.SetV T (dedupV (b :: xs))) := by
   obtain ⟨ha, hb, h⟩ := h
-  have hx' := fun W hW x hm => hx x hm W hW
-  have hs : ∀ {c}, SelfT O P T c → SelfT O P (.SetType T) (.SetV T (dedupPrims (c :: xs))) :=
-    fun hc W hW => .set (tcve_iff.2 fun x hm => by
-      rcases List.mem_cons.mp (mem_dedupPrims.mp hm) with rfl | hm
-      · exact hc W hW
-      · exact hx' W hW x hm) (storedOk_dedup _)
+  have hs : ∀ {c}, SelfT O P T c → SelfT O P (.SetType T) (.SetV T (dedupV (c :: xs))) :=
+    fun hc => by
+      have hx : ∀ x ∈ _ :: xs, SelfT O P T x := List.forall_mem_cons.mpr ⟨hc, hx⟩
+      exact .set (hA := ⟨dedupV_dist hO hT fun x hm => tcv_valTy (hx x hm)⟩)
+        (tcve_iff.2 fun x hm => hx x (mem_of_dedup hm)) (storedOk_dedup _)
   refine ⟨hs ha, hs hb, ?_⟩
   rcases h with h | h
   · obtain ⟨l, hl, h1, h2⟩ := h
-    have := hl.syn world_self
-    have hx := fun x hm => tcv_tr (l := l) (Ws := World O P) (hx' O world_self x hm)
-    have ha := tcv_tr (l := l) (Ws := World O P) (ha O world_self)
-    have hb := tcv_tr (l := l) (Ws := World O P) (hb O world_self)
+    have := hl.1
+    have hx := fun x hm => tcv_tr (l := l) (Ws := World O P) (hx x hm)
+    have ha := tcv_tr (l := l) (Ws := World O P) ha
+    have hb := tcv_tr (l := l) (Ws := World O P) hb
     exact .inl ⟨l, hl, tr_set_head hT hx ha hb h1, tr_set_head hT hx hb ha h2⟩
   · refine .inr (Inox.Equivalent.ev_set ?_)
-    have hp : eq_prim a = eq_prim b ∧ (eq_prim a = true → a = b) :=
-      inv_prim ((Inox.Equivalent.eqv_iff a b).mp h)
-    rw [dedupPrims, dedupPrims, ← hp.1]
-    cases he : eq_prim a with
-    | true => cases hp.2 he; split <;> exact evs_refl _
-    | false =>
-      simp only [Bool.false_and, Bool.false_eq_true, ite_false]
-      have h0 := evs_refl (dedupPrims xs)
+    have hv := fun y hy => tcv_valTy (hx y hy)
+    have hce : (∃ y ∈ xs, CE a y) ↔ ∃ y ∈ xs, CE b y :=
+      ⟨fun ⟨y, hy, he⟩ => ⟨y, hy, ce_of_ev hO hT (tcv_valTy ha) (tcv_valTy hb) (hv y hy) h he⟩,
+        fun ⟨y, hy, he⟩ => ⟨y, hy, ce_of_ev hO hT (tcv_valTy hb) (tcv_valTy ha) (hv y hy)
+          (Inox.Equivalent.eqv_symm h) he⟩⟩
+    rw [dedupV, dedupV]
+    by_cases hy : ∃ y ∈ xs, CE a y
+    · rw [ite_eq_left hy, ite_eq_left (hce.mp hy)]; exact evs_refl _
+    · rw [ite_eq_right hy, ite_eq_right fun h => hy (hce.mpr h)]
+      have h0 := evs_refl (dedupV xs)
       simp only [EVs, equiv_values, Bool.and_eq_true] at h0 ⊢
       exact ⟨h, h0⟩
 
+/-- Sets of the elements `xs` and `ys`, each once, are of one class if they are the same elements. -/
+theorem csame_set_dedups (hO : O.Sound) (hT : CmpTy (pCs P) (pSs P) T) {xs ys : List Value}
+    (hx : ∀ x ∈ xs, SelfT O P T x) (h : ∀ x, x ∈ xs ↔ x ∈ ys) :
+    CSame O P (.SetType T) (.SetV T (dedupV xs)) (.SetV T (dedupV ys)) :=
+  have hy := fun y hm => hx y ((h y).mpr hm)
+  .step (cstep_set_mem hT (fun x hm => hx x (mem_of_dedup hm)) (fun y hm => hy y (mem_of_dedup hm))
+    (covers_dedups fun x => (h x).mp) (covers_dedups fun x => (h x).mpr) (storedOk_dedup _)
+    (storedOk_dedup _) (dedupV_dist hO hT fun x hm => tcv_valTy (hx x hm))
+    (dedupV_dist hO hT fun x hm => tcv_valTy (hy x hm)))
+
 /-- Sets of pairwise elements of one class. -/
-theorem csame_set_pairs (hT : CmpTy (pCs P) (pSs P) T) : ∀ (ps : List (Value × Value))
+theorem csame_set_pairs [KeepsAdmitted O P] (hO : O.Sound) (hT : CmpTy (pCs P) (pSs P) T) : ∀ (ps : List (Value × Value))
     (acc : List Value), (∀ p ∈ ps, CSame O P T p.1 p.2) → (∀ x ∈ acc, SelfT O P T x) →
-      CSame O P (.SetType T) (.SetV T (dedupPrims (ps.map (·.1) ++ acc)))
-        (.SetV T (dedupPrims (ps.map (·.2) ++ acc)))
-  | [], acc, _, ha => .step (cstep_set_mem hT (fun x hm => ha x (by simpa using mem_dedupPrims.mp hm))
-      (fun _ => Iff.rfl) (storedOk_dedup _) (storedOk_dedup _))
+      CSame O P (.SetType T) (.SetV T (dedupV (ps.map (·.1) ++ acc)))
+        (.SetV T (dedupV (ps.map (·.2) ++ acc)))
+  | [], acc, _, ha => csame_set_dedups hO hT (by simpa using ha) (by simp)
   | (a, b) :: ps, acc, hp, ha => by
     have hab := hp (a, b) (by simp)
     have hr : ∀ p ∈ ps, CSame O P T p.1 p.2 := fun p hm => hp p (by simp [hm])
@@ -155,97 +249,97 @@ theorem csame_set_pairs (hT : CmpTy (pCs P) (pSs P) T) : ∀ (ps : List (Value �
       rcases List.mem_append.mp hm with hm | hm
       · obtain ⟨p, hq, rfl⟩ := List.mem_map.mp hm; exact (csame_self (hr p hq)).1
       · exact ha x hm
-    have hb : ∀ x ∈ b :: acc, SelfT O P T x := fun x hm => by
-      rcases List.mem_cons.mp hm with rfl | hm
-      · exact (csame_self hab).2
-      · exact ha x hm
-    have h2 : ∀ x ∈ b :: (ps.map (·.2) ++ acc), SelfT O P T x := fun x hm => by
-      rcases List.mem_cons.mp hm with rfl | hm
-      · exact (csame_self hab).2
+    have hb : ∀ x ∈ b :: acc, SelfT O P T x := List.forall_mem_cons.mpr ⟨(csame_self hab).2, ha⟩
+    have h2 : ∀ x ∈ ps.map (·.2) ++ b :: acc, SelfT O P T x := fun x hm => by
       rcases List.mem_append.mp hm with hm | hm
       · obtain ⟨p, hq, rfl⟩ := List.mem_map.mp hm; exact (csame_self (hr p hq)).2
-      · exact ha x hm
-    have ih := csame_set_pairs hT ps (b :: acc) hr hb
-    refine .trans (gen_map (fun x => Value.SetV T (dedupPrims (x :: (ps.map (·.1) ++ acc))))
-      (fun _ _ h => cstep_set_head hT h1 h) hab) (.trans (.step (cstep_set_mem hT (fun x hm => ?_)
-        (fun x => ?_) (storedOk_dedup _) (storedOk_dedup _))) (.trans ih (.step (cstep_set_mem hT
-          (fun x hm => ?_) (fun x => ?_) (storedOk_dedup _) (storedOk_dedup _)))))
-    · rcases List.mem_cons.mp (mem_dedupPrims.mp hm) with rfl | hm
-      · exact (csame_self hab).2
-      · exact h1 x hm
-    · simp only [mem_dedupPrims, List.mem_cons, List.mem_append]; tauto
-    · refine h2 x ?_
-      simp only [mem_dedupPrims, List.mem_cons, List.mem_append] at hm ⊢; tauto
-    · simp only [mem_dedupPrims, List.map_cons, List.cons_append, List.mem_cons, List.mem_append]
-      tauto
+      · exact hb x hm
+    refine .trans (gen_map (fun x => Value.SetV T (dedupV (x :: (ps.map (·.1) ++ acc))))
+      (fun _ _ h => cstep_set_head hO hT h1 h) hab) (.trans (csame_set_dedups hO hT
+        (List.forall_mem_cons.mpr ⟨(csame_self hab).2, h1⟩) fun x => ?_)
+        (.trans (csame_set_pairs hO hT ps (b :: acc) hr hb) (csame_set_dedups hO hT h2 fun x => ?_)))
+    all_goals
+      simp only [List.map_cons, List.cons_append, List.mem_cons, List.mem_append]; tauto
 
 /-- Sets whose elements are matched, each with one of the other of the same class, are of one
 class. -/
-theorem csame_set (hT : CmpTy (pCs P) (pSs P) T) {t t' : Ty} {xs ys : List Value}
+theorem csame_set [KeepsAdmitted O P] (hO : O.Sound) (hT : CmpTy (pCs P) (pSs P) T) {t t' : Ty} {xs ys : List Value}
     (h1 : ∀ x ∈ xs, ∃ y ∈ ys, CSame O P T x y) (h2 : ∀ y ∈ ys, ∃ x ∈ xs, CSame O P T x y)
-    (hx : storedOk T t xs = true) (hy : storedOk T t' ys = true) :
-    CSame O P (.SetType T) (.SetV t xs) (.SetV t' ys) := by
+    (hx : storedOk T t xs = true) (hy : storedOk T t' ys = true) (d1 : Dist O P xs)
+    (d2 : Dist O P ys) : CSame O P (.SetType T) (.SetV t xs) (.SetV t' ys) := by
   classical
   -- the pairs of elements of one class
   let ps := (xs.flatMap fun x => ys.map fun y => (x, y)).filter fun p => CSame O P T p.1 p.2
   have hp : ∀ {x y}, (x, y) ∈ ps ↔ (x ∈ xs ∧ y ∈ ys) ∧ CSame O P T x y := by
     intro x y; simp [ps]
-  have m1 : ∀ x, x ∈ xs ↔ x ∈ dedupPrims (ps.map (·.1) ++ []) := fun x => by
-    simp only [mem_dedupPrims, List.append_nil, List.mem_map, Prod.exists, exists_and_right,
-      exists_eq_right, hp]
+  have m1 : ∀ x, x ∈ xs ↔ x ∈ ps.map (·.1) ++ [] := fun x => by
+    simp only [List.append_nil, List.mem_map, Prod.exists, exists_and_right, exists_eq_right, hp]
     exact ⟨fun hm => let ⟨y, hy, h⟩ := h1 x hm; ⟨y, ⟨hm, hy⟩, h⟩, fun ⟨_, h, _⟩ => h.1⟩
-  have m2 : ∀ y, y ∈ dedupPrims (ps.map (·.2) ++ []) ↔ y ∈ ys := fun y => by
-    simp only [mem_dedupPrims, List.append_nil, List.mem_map, Prod.exists, exists_eq_right, hp]
+  have m2 : ∀ y, y ∈ ps.map (·.2) ++ [] ↔ y ∈ ys := fun y => by
+    simp only [List.append_nil, List.mem_map, Prod.exists, exists_eq_right, hp]
     exact ⟨fun ⟨_, h, _⟩ => h.2, fun hm => let ⟨x, hx, h⟩ := h2 y hm; ⟨x, ⟨hx, hm⟩, h⟩⟩
   have r1 : ∀ x ∈ xs, SelfT O P T x := fun x hm => let ⟨_, _, h⟩ := h1 x hm; (csame_self h).1
   have r2 : ∀ y ∈ ys, SelfT O P T y := fun y hm => let ⟨_, _, h⟩ := h2 y hm; (csame_self h).2
-  exact .trans (.step (cstep_set_mem hT r1 m1 hx (storedOk_dedup _)))
-    (.trans (csame_set_pairs hT ps [] (fun p hm => (hp.mp hm).2) (by simp))
-      (.step (cstep_set_mem hT (fun y hm => r2 y ((m2 y).mp hm)) m2 (storedOk_dedup _) hy)))
+  -- each set, with its elements each once
+  have hs : ∀ {t zs}, (∀ z ∈ zs, SelfT O P T z) → storedOk T t zs = true → Dist O P zs →
+      CSame O P (.SetType T) (.SetV t zs) (.SetV T (dedupV zs)) := fun {_ zs} hz ho hd =>
+    .step (cstep_set_mem hT hz (fun z hm => hz z (mem_of_dedup hm)) (covers_dedup zs)
+      (covers_of_mem fun _ => mem_of_dedup) ho (storedOk_dedup _) hd
+      (dedupV_dist hO hT fun z hm => tcv_valTy (hz z hm)))
+  exact .trans (hs r1 hx d1) (.trans (csame_set_dedups hO hT r1 m1)
+    (.trans (csame_set_pairs hO hT ps [] (fun p hm => (hp.mp hm).2) (by simp))
+      (.trans (csame_set_dedups hO hT (fun y hm => r2 y ((m2 y).mp hm)) m2) (.symm (hs r2 hy d2)))))
 
 /-! ## Maps -/
 
 variable {K V : Ty}
 
-/-- Maps that have each class of first-order keys at most once, and map the classes to related
-values, are related. -/
-theorem tr_map_lookup (hK : foTy (pSs P) (foSorts (pCs P) (pSs P)) K = true) (hV : CmpP P V)
-    {k t k' t' : Ty} {xs ys : List MapEntry} {d d' : Value}
-    (ux : ∀ κ, (clsE κ xs).length ≤ 1) (uy : ∀ κ, (clsE κ ys).length ≤ 1)
-    (kx : ∀ e ∈ xs, valTy (pCs P) (pSs P) K (entryKey e) = true)
-    (ky : ∀ e ∈ ys, valTy (pCs P) (pSs P) K (entryKey e) = true)
-    (h : ∀ κ, TRq Ws P l V (lookupK κ xs d) (lookupK κ ys d')) (hd : TRq Ws P l V d d')
-    (hok : MapsOk K V k t k' t' xs ys) :
-    TRq Ws P l (.MapType K V) (.MapV k t xs d) (.MapV k' t' ys d') := by
-  refine .mapS hK (fun κ => ?_) hd hok
-  have h := h κ
-  have ux := ux κ
-  have uy := uy κ
-  have mx : ∀ e ∈ clsE κ xs, valTy (pCs P) (pSs P) K (entryKey e) = true ∧ eqKey (entryKey e) = κ :=
-    fun e he => ⟨kx e (List.mem_filter.mp he).1, by simpa using (List.mem_filter.mp he).2⟩
-  have my : ∀ e ∈ clsE κ ys, valTy (pCs P) (pSs P) K (entryKey e) = true ∧ eqKey (entryKey e) = κ :=
-    fun e he => ⟨ky e (List.mem_filter.mp he).1, by simpa using (List.mem_filter.mp he).2⟩
-  unfold lookupK at h
-  generalize clsE κ xs = l1 at h ux mx ⊢
-  generalize clsE κ ys = l2 at h uy my ⊢
-  match l1, l2, ux, uy with
-  | [], [], _, _ => exact .same .nil
-  | [.MapEntry a v], [], _, _ => exact .left hV (mx _ (.head _)).1 h
-  | [], [.MapEntry b w], _, _ => exact .right hV (my _ (.head _)).1 h
-  | [.MapEntry a v], [.MapEntry b w], _, _ =>
-    have ha := mx _ (.head _)
-    have hb := my _ (.head _)
-    exact .same (.cons (.perm hK ha.1 hb.1 (eqKey_eq_iff.mp (ha.2.trans hb.2.symm))) h .nil)
-  | _ :: _ :: _, _, h, _ => simp at h
-  | _, _ :: _ :: _, _, h => simp at h
+/-- First-order values of different classes of the equality are distinct. -/
+theorem dist_of_eqKey (hO : O.Sound) (hK : foTy (pSs P) (foSorts (pCs P) (pSs P)) K = true) :
+    ∀ {ks : List Value}, (∀ k ∈ ks, valTy (pCs P) (pSs P) K k = true) →
+      ks.Pairwise (fun a b => eqKey a ≠ eqKey b) → Dist O P ks
+  | [], _, _ => dist_nil
+  | k :: ks, hv, h => by
+    obtain ⟨h1, h2⟩ := List.pairwise_cons.mp h
+    refine (dist_cons hO).mpr ⟨fun _ y hy _ => ⟨0, ?_⟩,
+      dist_of_eqKey hO hK (fun y hy => hv y (.tail _ hy)) h2⟩
+    rw [value_eq_canonD hO.toSoundRest hK (hv y (.tail _ hy)) (hv k (.head _))]
+    simp only [Result.Ok.injEq, decide_eq_false_iff_not]
+    exact fun he => h1 y hy (eqKey_eq_iff.mpr he.symm)
 
-/-- The entries of a map of first-order keys that has each class of keys at most once are values of
-type-checked closures, where what the map gives each class is. -/
-theorem tcvm_of_lookup (hK : foTy (pSs P) (foSorts (pCs P) (pSs P)) K = true) {xs : List MapEntry}
-    {d : Value} (ux : ∀ κ, (clsE κ xs).length ≤ 1)
-    (kx : ∀ e ∈ xs, valTy (pCs P) (pSs P) K (entryKey e) = true)
+/-- The keys of a map that has each class of keys at most once are of different classes. -/
+theorem keys_of_cls : ∀ {xs : List MapEntry}, (∀ κ, (clsE κ xs).length ≤ 1) →
+    (map_keys xs).Pairwise fun a b => eqKey a ≠ eqKey b
+  | [], _ => by simp only [map_keys]; exact .nil
+  | .MapEntry k _ :: xs, h => by
+    simp only [map_keys]
+    refine .cons (fun a ha he => ?_) (keys_of_cls fun κ => ?_)
+    · obtain ⟨b, hb⟩ := mem_map_keys_iff.mp ha
+      have h := h (eqKey k)
+      rw [clsE_cons, ite_eq_left (by simp [entryKey])] at h
+      have hb : MapEntry.MapEntry a b ∈ clsE (eqKey k) xs :=
+        List.mem_filter.mpr ⟨hb, by simp [entryKey, he]⟩
+      have := List.length_pos_of_mem hb
+      simp only [List.length_cons] at h; omega
+    · have h := h κ
+      rw [clsE_cons] at h
+      split at h
+      · simp only [List.length_cons] at h; omega
+      · exact h
+
+/-- The keys of a map that has each class of first-order keys at most once are distinct. -/
+theorem dist_of_cls (hO : O.Sound) (hK : foTy (pSs P) (foSorts (pCs P) (pSs P)) K = true)
+    {xs : List MapEntry} (ux : ∀ κ, (clsE κ xs).length ≤ 1)
+    (kx : ∀ e ∈ xs, TCV O P K (entryKey e)) : Dist O P (map_keys xs) :=
+  dist_of_eqKey hO hK (fun _ hk => let ⟨_, h⟩ := mem_map_keys_iff.mp hk; tcv_valTy (kx _ h))
+    (keys_of_cls ux)
+
+/-- The entries of a map that has each class of keys at most once are values of type-checked
+closures, where its keys and what the map gives each class are. -/
+theorem tcvm_of_lookup {xs : List MapEntry} {d : Value} (ux : ∀ κ, (clsE κ xs).length ≤ 1)
+    (kx : ∀ e ∈ xs, TCV O P K (entryKey e))
     (h : ∀ κ, TCV O P V (lookupK κ xs d)) : TCVM O P K V xs :=
-  tcvm_iff.2 fun k w hm => ⟨tcv_of_valTy _ _ _ (Nat.lt_succ_self _) hK (kx _ hm), by
+  tcvm_iff.2 fun k w hm => ⟨kx _ hm, by
     have hc : MapEntry.MapEntry k w ∈ clsE (eqKey k) xs :=
       List.mem_filter.2 ⟨hm, by simp [entryKey]⟩
     have hv := h (eqKey k)
@@ -257,21 +351,23 @@ theorem tcvm_of_lookup (hK : foTy (pSs P) (foSorts (pCs P) (pSs P)) K = true) {x
     | [e], _ => cases List.mem_singleton.mp hc; exact hv
     | _ :: _ :: _, hu => simp at hu⟩
 
-theorem cstep_map_lookup (hK : foTy (pSs P) (foSorts (pCs P) (pSs P)) K = true) (hV : CmpP P V)
-    {k t k' t' : Ty} {xs ys : List MapEntry} {d : Value}
+theorem cstep_map_lookup (hO : O.Sound) (hK : foTy (pSs P) (foSorts (pCs P) (pSs P)) K = true)
+    (hV : CmpP P V) {k t k' t' : Ty} {xs ys : List MapEntry} {d : Value}
     (ux : ∀ κ, (clsE κ xs).length ≤ 1) (uy : ∀ κ, (clsE κ ys).length ≤ 1)
-    (kx : ∀ e ∈ xs, valTy (pCs P) (pSs P) K (entryKey e) = true)
-    (ky : ∀ e ∈ ys, valTy (pCs P) (pSs P) K (entryKey e) = true)
+    (kx : ∀ e ∈ xs, TCV O P K (entryKey e)) (ky : ∀ e ∈ ys, TCV O P K (entryKey e))
     (h : ∀ κ, SelfT O P V (lookupK κ xs d))
     (he : ∀ κ, lookupK κ ys d = lookupK κ xs d) (hd : SelfT O P V d)
     (hok : MapsOk K V k t k' t' xs ys) :
     CStep O P (.MapType K V) (.MapV k t xs d) (.MapV k' t' ys d) :=
-  ⟨fun W hW => .map (tcvm_of_lookup hK ux kx fun κ => h κ W hW) (hd W hW) ⟨hok.1.1, hok.2.1⟩,
-    fun W hW => .map (tcvm_of_lookup hK uy ky fun κ => by rw [he]; exact h κ W hW) (hd W hW)
-      ⟨hok.1.2, hok.2.2⟩,
-    .inl ⟨none, leafOks_none,
-      tr_map_lookup hK hV ux uy kx ky (fun κ => by rw [he]; exact tcv_tr (h κ O world_self)) (tcv_tr (hd O world_self)) hok,
-      tr_map_lookup hK hV uy ux ky kx (fun κ => by rw [he]; exact tcv_tr (h κ O world_self)) (tcv_tr (hd O world_self))
+  have vx := fun e hm => tcv_valTy (kx e hm)
+  have vy := fun e hm => tcv_valTy (ky e hm)
+  have hl := fun κ => tcv_tr (Ws := World O P) (l := none) (h κ)
+  have hd' := tcv_tr (Ws := World O P) (l := none) hd
+  ⟨.map (hA := ⟨dist_of_cls hO hK ux kx⟩) (tcvm_of_lookup ux kx h) hd ⟨hok.1.1, hok.2.1⟩,
+    .map (hA := ⟨dist_of_cls hO hK uy ky⟩)
+      (tcvm_of_lookup uy ky fun κ => by rw [he]; exact h κ) hd ⟨hok.1.2, hok.2.2⟩,
+    .inl ⟨none, leafOks_none, tr_map_lookup hK hV ux uy vx vy (fun κ => by rw [he]; exact hl κ) hd' hok,
+      tr_map_lookup hK hV uy ux vy vx (fun κ => by rw [he]; exact hl κ) hd'
         ⟨⟨hok.1.2, hok.1.1⟩, hok.2.2, hok.2.1⟩⟩⟩
 
 /-- Keys of `l`, one of each of its classes. -/
@@ -365,25 +461,25 @@ theorem clsE_reps {ks : List Value} (f : Value → Value)
 /-- Maps of first-order keys that have each class of keys at most once, and map each class to
 values of one class, are of one class, whatever functions the values contain, in whatever order the
 maps list their entries, and whichever entries of the value of the default they leave out. -/
-theorem csame_map (hK : foTy (pSs P) (foSorts (pCs P) (pSs P)) K = true) (hV : CmpP P V)
-    {k t k' t' : Ty} {xs ys : List MapEntry} {d d' : Value}
+theorem csame_map (hO : O.Sound) (hK : foTy (pSs P) (foSorts (pCs P) (pSs P)) K = true)
+    (hV : CmpP P V) {k t k' t' : Ty} {xs ys : List MapEntry} {d d' : Value}
     (ux : ∀ κ, (clsE κ xs).length ≤ 1) (uy : ∀ κ, (clsE κ ys).length ≤ 1)
-    (kx : ∀ e ∈ xs, valTy (pCs P) (pSs P) K (entryKey e) = true)
-    (ky : ∀ e ∈ ys, valTy (pCs P) (pSs P) K (entryKey e) = true)
+    (kx : ∀ e ∈ xs, TCV O P K (entryKey e)) (ky : ∀ e ∈ ys, TCV O P K (entryKey e))
     (h : ∀ κ, CSame O P V (lookupK κ xs d) (lookupK κ ys d')) (hd : CSame O P V d d')
     (hok : MapsOk K V k t k' t' xs ys) :
     CSame O P (.MapType K V) (.MapV k t xs d) (.MapV k' t' ys d') := by
   obtain ⟨ks, h1, h2, h3⟩ := exists_reps ((xs ++ ys).map entryKey)
-  have hkv : ∀ k ∈ ks, valTy (pCs P) (pSs P) K k = true := fun k hk => by
+  have hkv : ∀ k ∈ ks, TCV O P K k := fun k hk => by
     obtain ⟨e, he, rfl⟩ := List.mem_map.mp (h1 k hk)
     exact (List.mem_append.mp he).elim (kx e) (ky e)
   have hks : storedOk K K ks = true := by
     have : prims_distinct ks = true :=
       (prims_distinct_iff ks).mpr (h2.imp fun hne _ he => hne (by rw [he]))
     simp [storedOk, this]
+  have hdk : Dist O P ks := dist_of_eqKey hO hK (fun k hk => tcv_valTy (hkv k hk)) h2
   -- the map of the keys `ks` that maps them as another does
   have hn : ∀ {k t : Ty} {zs : List MapEntry} {δ : Value}, (∀ κ, (clsE κ zs).length ≤ 1) →
-      (∀ e ∈ zs, valTy (pCs P) (pSs P) K (entryKey e) = true) →
+      (∀ e ∈ zs, TCV O P K (entryKey e)) →
       (∀ e ∈ zs, e ∈ xs ++ ys) → (∀ κ, SelfT O P V (lookupK κ zs δ)) →
       SelfT O P V δ → storedOk K k (map_keys zs) = true → erase t = erase V →
       CStep O P (.MapType K V) (.MapV k t zs δ)
@@ -391,7 +487,7 @@ theorem csame_map (hK : foTy (pSs P) (foSorts (pCs P) (pSs P)) K = true) (hV : C
     intro k t zs δ uz kz hz hl hδ hs ht
     have hcl := clsE_reps (fun k => lookupK (eqKey k) zs δ) h2
     simp only [mapOfKeys, zipWith_map_entry]
-    refine cstep_map_lookup hK hV uz (fun κ => (hcl κ).1) kz (fun e he => ?_) hl (fun κ => ?_) hδ
+    refine cstep_map_lookup hO hK hV uz (fun κ => (hcl κ).1) kz (fun e he => ?_) hl (fun κ => ?_) hδ
       ⟨⟨hs, ?_⟩, ht, rfl⟩
     · obtain ⟨k, hk, rfl⟩ := List.mem_map.mp he
       exact hkv k hk
@@ -409,34 +505,34 @@ theorem csame_map (hK : foTy (pSs P) (foSorts (pCs P) (pSs P)) K = true) (hV : C
   have hr : RelTs (CSame O P) (V :: ks.map fun _ => V)
       (d :: ks.map fun k => lookupK (eqKey k) xs d) (d' :: ks.map fun k => lookupK (eqKey k) ys d') :=
     ⟨hd, by
-      clear h1 h2 h3 hkv hks hn
+      clear h1 h2 h3 hkv hks hdk hn
       induction ks with
       | nil => trivial
       | cons k ks ih => exact ⟨h _, ih⟩⟩
-  refine gen_map (mapOfKeys K V ks) ?_ (gen_of_relTs world_self hr)
+  refine gen_map (mapOfKeys K V ks) ?_ (gen_of_relTs hr)
   rintro as bs ⟨h1, h2, h3⟩
-  have hs : ∀ {W as}, TCVL W P (V :: ks.map fun _ => V) as →
-      TCV W P (.MapType K V) (mapOfKeys K V ks as) := fun h => by
+  have hs : ∀ {as}, TCVL O P (V :: ks.map fun _ => V) as →
+      TCV O P (.MapType K V) (mapOfKeys K V ks as) := fun h => by
     have l1 := (trl_lengths (tcvl_tr (Ws := World O P) (l := none) h)).1
     cases h with
     | cons h t =>
-      refine .map (tcvm_zipWith (fun k hk => tcv_of_valTy _ _ _ (Nat.lt_succ_self _) hK (hkv k hk)) t) h
-        ⟨?_, rfl⟩
-      rw [map_keys_zipWith (by simpa using l1.symm)]; exact hks
+      have hm := map_keys_zipWith (ks := ks) (by simpa using l1.symm)
+      exact .map (hA := ⟨by rw [← hm] at hdk; exact hdk⟩) (tcvm_zipWith hkv t) h
+        ⟨by rw [hm]; exact hks, rfl⟩
   have ht : ∀ {l as bs}, TRLq (World O P) P l (V :: ks.map fun _ => V) as bs →
       TRq (World O P) P l (.MapType K V) (mapOfKeys K V ks as) (mapOfKeys K V ks bs) := fun h => by
     obtain ⟨l1, l2⟩ := trl_lengths h
     cases h with
     | cons h t =>
-      refine .map (trm_zipWith (fun k hk => .perm hK (hkv k hk) (hkv k hk) rfl) t) h
+      refine .map (trm_zipWith (fun k hk => .perm hK (tcv_valTy (hkv k hk)) (tcv_valTy (hkv k hk)) rfl) t) h
         ⟨?_, ?_, rfl⟩
       · rw [map_keys_zipWith (by simpa using l1.symm)]; exact hks
       · rw [map_keys_zipWith (by simpa using l2.symm)]; exact hks
-  refine ⟨fun W hW => hs (h1 W hW), fun W hW => hs (h2 W hW),
+  refine ⟨hs h1, hs h2,
     h3.imp (fun ⟨l, hl, a, b⟩ => ⟨l, hl, ht a, ht b⟩) fun h => ?_⟩
-  cases h1 O world_self with
+  cases h1 with
   | cons =>
-    cases h2 O world_self with
+    cases h2 with
     | cons =>
       simp only [EVs, equiv_values, Bool.and_eq_true] at h
       exact Inox.Equivalent.ev_map (ev_zipWith ks h.2) h.1

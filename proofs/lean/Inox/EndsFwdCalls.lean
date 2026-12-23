@@ -120,7 +120,7 @@ theorem uninterp_eq {A : Asm} {Q : Program} {f : Id} {tps tps0 : List Ty} {param
           bindR (bind_all params vs) fun bs => fevalA A noGraph O Q (fuel - 1) (Env.Env [] bs) body := by
   cases Q with
   | Program fns cs ss is eqs _ =>
-  have h : lookup_interpretation is f tps0 = .Ok (.Interpretation f tps0 params body) := h
+  obtain ⟨_, _, h⟩ := h
   rw [fevalA]
   cases feval_listA A noGraph O (.Program fns cs ss is eqs _) fuel env es with
   | Stuck => rfl

@@ -100,8 +100,8 @@ theorem funsDefs_elemsAt {O : Oracle} {Ps P : Program} (hsb : scopesBelow C = tr
   simp only [Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq] at hb
   obtain ⟨hbi, hbt⟩ := hb
   obtain ⟨h1, h2, h3⟩ := hF.1 f is ks k tparams params body body' c hl hd hc
-  refine ⟨h1, h2, fun tys tps hr => ?_⟩
-  obtain ⟨e1, e2⟩ := h3 tys tps (resElems_congr (fun i hi => elemsAt_lt (hbi i hi)) hr)
+  refine ⟨h1, h2, fun Q tys tps hr => ?_⟩
+  obtain ⟨e1, e2⟩ := h3 Q tys tps (resElems_congr (fun i hi => elemsAt_lt (hbi i hi)) hr)
   exact ⟨fun i T hiT => by rw [elemsAt_lt (hbt _ hiT)]; exact e1 i T hiT,
     fun i T hiT hq => by rw [elemsAt_lt (hbt _ hiT)]; exact e2 i T hiT hq⟩
 
@@ -148,8 +148,8 @@ theorem funs_sigOf {O : Oracle} (hO : O.Sound) (hok : C.Ok) (hfa : C.sig.funsAt 
         simp only [Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq] at hb
         refine ⟨TeOf c.types, tparams, params, body, body', i1, i2,
           ht ▸ (encodesCheck_sound hall).move hX, fun tys tps hrs => ?_⟩
-        obtain ⟨e1, e2⟩ := hr tys tps (hrs.mono hX.quantQ)
-        refine ⟨e1, fun i T hiT hq => e2 i T hiT (.inl ?_)⟩
+        obtain ⟨e1, e2⟩ := hr _ tys tps (hrs.mono hX.quantQ)
+        refine ⟨e1, fun i T hiT hq => e2 i T hiT (.inl ⟨rfl, ?_⟩)⟩
         have hq' : quantOf C i = true := hq
         simpa only [quantOf, hb.2 _ hiT, ↓reduceIte] using hq'
       · cases hall
@@ -182,7 +182,7 @@ theorem funs_sigOf {O : Oracle} (hO : O.Sound) (hok : C.Ok) (hfa : C.sig.funsAt 
           exact (Encodes.move hX (encodesCheck_sound hall)).unflat
         · have h0 : ∀ tps, bind_types [] tps tys = [] := fun tps => by cases tps <;> simp [bind_types]
           rw [h0, ← h0 []]
-          exact (hr tys [] (by rw [hO.resolve_all]; exact .nil)).2 i T hT (.inr rfl)
+          exact (hr C.sig.sig.quant tys [] (by rw [hO.resolve_all]; exact .nil)).2 i T hT (.inr rfl)
       · cases hall
 
 /-- The elements of the coverage are among those below `top C`. -/

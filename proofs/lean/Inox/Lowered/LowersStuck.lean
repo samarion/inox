@@ -776,7 +776,7 @@ theorem so_map_remove {O : Oracle} {P : Program} {fuel : Int}
     rcases hD (hx x y (.head _)) hk with hb | ⟨b, hb, -⟩ <;> simp only [hb]
     · exact .inl rfl
     split
-    · exact .ok rfl fun a c hm => hx a c (.tail _ hm)
+    · exact so_map_remove hD hk (xs := xs) (fun a c hm => hx a c (.tail _ hm))
     rcases so_map_remove hD hk (xs := xs) (fun a c hm => hx a c (.tail _ hm)) with h1 | ⟨ys, h1, h2⟩ <;>
       simp only [h1]
     · exact .inl rfl

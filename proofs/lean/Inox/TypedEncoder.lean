@@ -289,7 +289,7 @@ def snocs (N : Names) (K : EncCfg) (A : Ty) : Expr → List ExprPair → Expr
   | acc, .ExprPair e' m' :: qs => snocs N K A (snocStep N K A acc e' m') qs
 
 section Enc
-variable (N : Names) (K : EncCfg) (P : Program) (gt : List Instance) (sub : List Param)
+variable (N : Names) (K : EncCfg) (P : Program) (gt : List Inst) (sub : List Param)
 
 /-- The type of the elements of the bag `b`, as the encoder gives it to the trees. -/
 noncomputable def bagElemTy (ctx : List Param) (b : Expr) : Ty :=
@@ -616,7 +616,7 @@ theorem fvPs_enc (N : Names) (x : Id) : ∀ ps : List Param,
 end
 
 section Fv
-variable (N : Names) (K : EncCfg) (P : Program) (gt : List Instance) (sub : List Param)
+variable (N : Names) (K : EncCfg) (P : Program) (gt : List Inst) (sub : List Param)
 
 theorem fv_encSingle {N : Names} {K : EncCfg} {A : Ty} {m e' m' : Expr} {x : Id}
     (hA : occurs_free_type x A = false) (h : occurs_free x (encSingle N K A m e' m') = true) :
@@ -1040,12 +1040,22 @@ end Missing
 
 /-! ## The signature of the program -/
 
+/-- The results of the instances `gt`, of functions and of uninterpreted functions, are of types with
+`p`. -/
+def InstResults (p : Ty → Bool) (gt : List Inst) : Prop :=
+  (∀ g us ts u, Inst.Instance g us ts u ∈ gt → p u = true) ∧
+    ∀ f us ts u, Inst.Interp f us ts u ∈ gt → p u = true
+
+theorem InstResults.mono {p q : Ty → Bool} {gt : List Inst} (h : InstResults p gt)
+    (hpq : ∀ u, p u = true → q u = true) : InstResults q gt :=
+  ⟨fun g us ts u hm => hpq u (h.1 g us ts u hm), fun f us ts u hm => hpq u (h.2 f us ts u hm)⟩
+
 /-- The signature `S` describes the constructors `cs` of the sorts `ss`, the instances `gt` of the
 functions that the expression calls in the substitution `sub` of its type parameters, and the
 types of the elements of bags, at the kinds of `K`. The trees of bags have types without free
 variables, and `K.fresh` gives variables that don't occur free. -/
 structure Fit (N : Names) (S : Sig) (Te : Nat → Ty → Prop) (K : EncCfg) (cs : List Constructor)
-    (ss : List ADTSort) (gt : List Instance) (sub : List Param) : Prop where
+    (ss : List ADTSort) (gt : List Inst) (sub : List Param) : Prop where
   totalFns : S.totalFns = true
   flatFns : S.flatFns = false
   ctor : ∀ c s tps fts, ctor_sort cs c = some s → field_types cs ss s tps c = some fts →
@@ -1065,6 +1075,10 @@ structure Fit (N : Names) (S : Sig) (Te : Nat → Ty → Prop) (K : EncCfg) (cs 
       some (.Instance nm itps ts u) →
     (∃ is, S.funs g is = some (kindsOf K ts, kindOf K u) ∧ ElemTys Te is tps ∧ S.total g is = true) ∨
     (S.funsAt g tps = some (kindsOf K ts, kindOf K u) ∧ S.totalAt g tps = true)
+  /-- The calls of uninterpreted functions, as `call`. -/
+  ucall : ∀ f tps nm itps ts u, find_interp gt f (erase_all (subst_types sub tps)) =
+      some (.Interp nm itps ts u) →
+    ∃ is, S.unint f is = some (kindsOf K ts, kindOf K u) ∧ ElemTys Te is tps ∧ S.total f is = true
   bagOp : ∀ t, K.elemOk t = true → Te (K.bag (erase t)) (K.elemTy t)
   bagLit : ∀ base, K.elemOk (erase (subst_type sub base)) = true →
     Te (K.bag (erase (subst_type sub base))) (K.elemTy base) ∧ Refines (K.elemTy base) base

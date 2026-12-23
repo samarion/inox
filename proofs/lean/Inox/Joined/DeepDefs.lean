@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Joined.ContractDefs
 import Inox.Joined.ExtTypes
+import Inox.Joined.RankTy
 import Inox.Joined.TypedTy
 import Inox.Joined.TypeOfBridge
 
@@ -33,7 +34,7 @@ def noDflts (cs : List Constructor) (ss : List ADTSort) (qf : Ty → Bool) : Lis
 end
 
 section
-variable (cs : List Constructor) (ss : List ADTSort) (GT : List (Id × List Ty × List Ty × Ty))
+variable (cs : List Constructor) (ss : List ADTSort) (GT : List (Callee × List Ty × List Ty × Ty))
   (total opn : Bool)
 
 mutual
