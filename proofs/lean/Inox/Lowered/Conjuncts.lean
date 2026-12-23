@@ -136,14 +136,14 @@ def lowerPropPos (S : LSig) (lc : List Param → Expr → Option Id) (M : List (
   match e with
   | .Forall qs b => do
     let xs ← bn e
-    let q ← ((lowerForall S lc n Γ qs b xs).or (lowerForallD S lc M n Γ qs b xs)).or (rf Γ qs b xs)
+    let q ← (rf Γ qs b xs).or ((lowerForall S lc n Γ qs b xs).or (lowerForallD S lc M n Γ qs b xs))
     pure (assumeQ q)
   | .FunctionInvocation f tps es => match S.inl f, S.inlT f with
     | some (ps, .Forall qs b), some tparams =>
       if tysAtB S.tenv tps tps && ps.length == es.length then do
         let xs ← bn e
-        let q ← (lowerForall (S.at (tparams.zip tps)) lc n (inlineCtx Γ ps es) qs b xs).or
-          (rc (S.at (tparams.zip tps)) (inlineCtx Γ ps es) e qs b xs)
+        let q ← (rc (S.at (tparams.zip tps)) (inlineCtx Γ ps es) e qs b xs).or
+          (lowerForall (S.at (tparams.zip tps)) lc n (inlineCtx Γ ps es) qs b xs)
         pure (assumeQ q)
       else none
     | _, _ => lowerBool S lc bl n Γ e
@@ -172,11 +172,17 @@ def lowerPropPosList (S : LSig) (lc : List Param → Expr → Option Id) (M : Li
     pure (flatPropAnd e e' ++ es')
 end
 
+/-- What one of two alternatives gives. -/
+theorem or_some_cases {α : Type} {a b : Option α} {x : α} (h : a.or b = some x) :
+    b = some x ∨ a = some x := by
+  cases a <;> simp_all
+
 /-- What the query has for an operand `e` of a constraint of the input, which holds there: for a
 quantifier, or a call of a function whose body is a quantifier, the assumption of the quantifier,
 lowered (for a call at its arguments and at the instance of its type arguments) with the names
-`bn e` for its parameters, which is `true` where it holds (`passume (forall …) true`), or as `rf`
-lowers it (for a call, `rc`, at the instance and in the environment of the call); for the
+`bn e` for its parameters, which is `true` where it holds (`passume (forall …) true`), as `rf`
+lowers it first (for a call, `rc`, at the instance and in the environment of the call), as it may
+read the body off the query; for the
 negation of a quantifier, or of a call of a function whose body is a quantifier over integers or
 Booleans at the instance of its type arguments, its body at the witnesses of its parameters
 (`lowerFails`); for a nested conjunction (`PropAnd`) or assumption (`Assume`, `PropAssume`), its
@@ -189,14 +195,14 @@ def lowerHolds (S : LSig) (lc : List Param → Expr → Option Id) (M : List (Id
   match e with
   | .Forall qs b => do
     let xs ← bn e
-    let q ← ((lowerForall S lc n Γ qs b xs).or (lowerForallD S lc M n Γ qs b xs)).or (rf Γ qs b xs)
+    let q ← (rf Γ qs b xs).or ((lowerForall S lc n Γ qs b xs).or (lowerForallD S lc M n Γ qs b xs))
     pure (assumeQ q)
   | .FunctionInvocation f tps es => match S.inl f, S.inlT f with
     | some (ps, .Forall qs b), some tparams =>
       if tysAtB S.tenv tps tps && ps.length == es.length then do
         let xs ← bn e
-        let q ← (lowerForall (S.at (tparams.zip tps)) lc n (inlineCtx Γ ps es) qs b xs).or
-          (rc (S.at (tparams.zip tps)) (inlineCtx Γ ps es) e qs b xs)
+        let q ← (rc (S.at (tparams.zip tps)) (inlineCtx Γ ps es) e qs b xs).or
+          (lowerForall (S.at (tparams.zip tps)) lc n (inlineCtx Γ ps es) qs b xs)
         pure (assumeQ q)
       else none
     | _, _ => lowerBool S lc bl n Γ e
@@ -264,14 +270,14 @@ def lowerHoldsEx (S : LSig) (lc : List Param → Expr → Option Id) (M : List (
   match e with
   | .Forall qs b => do
     let xs ← bn e
-    let q ← ((lowerForall S lc n Γ qs b xs).or (lowerForallD S lc M n Γ qs b xs)).or (rf Γ qs b xs)
+    let q ← (rf Γ qs b xs).or ((lowerForall S lc n Γ qs b xs).or (lowerForallD S lc M n Γ qs b xs))
     pure (assumeQ q)
   | .FunctionInvocation f tps es => match S.inl f, S.inlT f with
     | some (ps, .Forall qs b), some tparams =>
       if tysAtB S.tenv tps tps && ps.length == es.length then do
         let xs ← bn e
-        let q ← (lowerForall (S.at (tparams.zip tps)) lc n (inlineCtx Γ ps es) qs b xs).or
-          (rc (S.at (tparams.zip tps)) (inlineCtx Γ ps es) e qs b xs)
+        let q ← (rc (S.at (tparams.zip tps)) (inlineCtx Γ ps es) e qs b xs).or
+          (lowerForall (S.at (tparams.zip tps)) lc n (inlineCtx Γ ps es) qs b xs)
         pure (assumeQ q)
       else none
     | _, _ => lowerBool S lc bl n Γ e

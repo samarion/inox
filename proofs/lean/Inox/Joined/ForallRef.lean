@@ -250,6 +250,13 @@ theorem andOfE_eval {A : Asm} {G : Graph} {O : Oracle} {P : Program} {f : Int} {
   | g1 :: g2 :: gs, _ =>
     simp only [andOfE, feval_boolA, fevalA, h]
 
+theorem lowerBody_lowers {S : LSig} {lc : List Param → Expr → Option Id} {n : Nat}
+    {Γ : Id → Option (Expr × LK)} {bs : List Expr} {b b' : Expr}
+    (h : lowerBody S lc n Γ bs b = some b') : Lowers S Γ b b' .prim := by
+  rcases Option.or_eq_some_iff.mp h with h | ⟨-, h⟩
+  · exact (lowers_sound S n).1 _ _ _ _ (List.find?_some (p := (lowersCheck S n Γ b · .prim)) h)
+  · exact atK_lowers (fun _ _ h => lower_lowers n h) h
+
 /-- `RefTruthSound` of `lowerForallR`: where the quantifier of the input over a chain of
 refinements holds, the quantifier of the query over their type, guarded by the predicates,
 holds. -/
@@ -286,10 +293,11 @@ theorem refTruthSound_of (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Gs O Ps
     (hBase : S.urefs ≠ [] → BaseSound Gs G O Ps P C Cd S CT)
     (hPS : PartialOk Gs G O Ps P S C Cd CT)
     (hTr : TruthOn Gs O Ps (truthOk S))
+    {bs : List (List Id × Expr)}
     {lc : List Param → Expr → Option Id} {n : Nat}
     {Γ : Id → Option (Expr × LK)} {B : Int} {env env' : Env} (hE : env_types env = [])
     (hΓ : EnvOk G O P S.cmap C S.kinds Cd B Γ env env' CT) :
-    RefTruthSound Gs (lowerForallR S lc n) Γ O Ps env G P env' := by
+    RefTruthSound Gs (lowerForallR S lc bs n) Γ O Ps env G P env' := by
   intro qs b xs q hq fuel ht
   match qs, xs, hq with
   | [.Param x T], [x'], hq =>
@@ -375,7 +383,7 @@ theorem refTruthSound_of (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Gs O Ps
                 (.Env tys' (.Binding x' w :: vars')) CT :=
               envOk_forall hΓ (kept_has hw0) (primK_sub b0)
             obtain ⟨m', hm'⟩ := lowers_stuck0 hO hTW hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef
-              hMerge hBase hPS hpf hS0 (atK_lowers (fun _ _ h => lower_lowers n h) hb') hEx hms
+              hMerge hBase hPS hpf hS0 (lowerBody_lowers hb') hEx hms
             refine hns (hC.partialP hpf) ⟨_, rfl⟩ ⟨max N1 m', ?_⟩
             simp [finstanceA, param_ids, bind_all, append_env, fevalA, hg1 _ (le_max_left _ _),
               feval_boolA, (Inox.FMono.feval_mono_all hO (le_max_right _ _) _ _).stuck hm']
@@ -387,7 +395,7 @@ theorem refTruthSound_of (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Gs O Ps
             envOk_forall hΓ (kept_has hw0) (primK_sub b0)
           obtain ⟨hh, v', rv, hm⟩ :=
             lowers_eval0U hO hTW hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS hS0 hNR m.toNat
-              (atK_lowers (fun _ _ h => lower_lowers n h) hb') B _ _ hEx m
+              (lowerBody_lowers hb') B _ _ hEx m
               (Int.self_le_toNat m) _ hev
           obtain rfl := vt_prim_bool hh hvt
           rw [vk_primLike_eq rfl rv] at hm

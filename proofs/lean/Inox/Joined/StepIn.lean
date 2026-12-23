@@ -142,7 +142,7 @@ def letPath (Fs : List Fact) (x : Id) (v : Expr) : List Fact :=
   (if (fvE v).contains x then [] else [.binds x v]) ++ Fs.filterMap (dropPath [x])
 
 /-- The types of the parameters of a lambda, as `tcE` has them in its body. -/
-def lamTys (σ : List (Id × Ty)) (ps : List Param) : List Ty :=
+abbrev lamTys (σ : List (Id × Ty)) (ps : List Param) : List Ty :=
   erase_all ((param_types ps).map (esubst fun x => σ.lookup x))
 
 section
