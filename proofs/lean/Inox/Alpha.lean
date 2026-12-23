@@ -168,13 +168,15 @@ theorem join_ok {a b a' b' : Option (List IdPair)} {ps : List IdPair}
   rw [ha _ rfl, hb _ rfl]
   simp [join_pairs]
 
-/-- What `g` pairs, the semantics does. -/
-abbrev OkE (g : Expr → Expr → Option (List IdPair)) (rho : List IdPair) : Prop :=
-  ∀ e f ps, g e f = some ps → pair_expr [] [] rho e f = some ps
+variable {tys : List TypeBinding}
+
+/-- What `g` pairs, the semantics does, in the type environment `tys` on both sides. -/
+abbrev OkE (tys : List TypeBinding) (g : Expr → Expr → Option (List IdPair)) (rho : List IdPair) : Prop :=
+  ∀ e f ps, g e f = some ps → pair_expr tys tys rho e f = some ps
 
 theorem pairL_expr {g : Expr → Expr → Option (List IdPair)} {rho : List IdPair}
-    (hg : OkE g rho) :
-    ∀ es fs ps, pairL g es fs = some ps → pair_exprs [] [] rho es fs = some ps
+    (hg : OkE tys g rho) :
+    ∀ es fs ps, pairL g es fs = some ps → pair_exprs tys tys rho es fs = some ps
   | [], [], ps, h => by unfold pair_exprs; exact h
   | e :: es, f :: fs, ps, h => by
     unfold pair_exprs
@@ -182,8 +184,8 @@ theorem pairL_expr {g : Expr → Expr → Option (List IdPair)} {rho : List IdPa
   | [], _ :: _, _, h | _ :: _, [], _, h => by cases h
 
 theorem pairL_entries {g : Expr → Expr → Option (List IdPair)} {rho : List IdPair}
-    (hg : OkE g rho) :
-    ∀ es fs ps, pairL (pairEntry g) es fs = some ps → pair_entries [] [] rho es fs = some ps
+    (hg : OkE tys g rho) :
+    ∀ es fs ps, pairL (pairEntry g) es fs = some ps → pair_entries tys tys rho es fs = some ps
   | [], [], ps, h => by unfold pair_entries; exact h
   | .ExprPair a b :: es, .ExprPair c d :: fs, ps, h => by
     unfold pair_entries
@@ -191,8 +193,8 @@ theorem pairL_entries {g : Expr → Expr → Option (List IdPair)} {rho : List I
   | [], _ :: _, _, h | _ :: _, [], _, h => by cases h
 
 theorem pairL_types {g : Ty → Ty → Option (List IdPair)} {rho : List IdPair}
-    (hg : ∀ t u ps, g t u = some ps → pair_type [] [] rho t u = some ps) :
-    ∀ ts us ps, pairL g ts us = some ps → pair_types [] [] rho ts us = some ps
+    (hg : ∀ t u ps, g t u = some ps → pair_type tys tys rho t u = some ps) :
+    ∀ ts us ps, pairL g ts us = some ps → pair_types tys tys rho ts us = some ps
   | [], [], ps, h => by unfold pair_types; exact h
   | t :: ts, u :: us, ps, h => by
     unfold pair_types
@@ -200,8 +202,8 @@ theorem pairL_types {g : Ty → Ty → Option (List IdPair)} {rho : List IdPair}
   | [], _ :: _, _, h | _ :: _, [], _, h => by cases h
 
 theorem pairPs_params {g : List IdPair → Ty → Ty → Option (List IdPair)}
-    (hg : ∀ rho t u ps, g rho t u = some ps → pair_type [] [] rho t u = some ps) :
-    ∀ rho ps qs xs, pairPs g rho ps qs = some xs → pair_params [] [] rho ps qs = some xs
+    (hg : ∀ rho t u ps, g rho t u = some ps → pair_type tys tys rho t u = some ps) :
+    ∀ rho ps qs xs, pairPs g rho ps qs = some xs → pair_params tys tys rho ps qs = some xs
   | _, [], [], xs, h => by unfold pair_params; exact h
   | rho, .Param x t :: ps, .Param y u :: qs, xs, h => by
     unfold pair_params
@@ -209,11 +211,11 @@ theorem pairPs_params {g : List IdPair → Ty → Ty → Option (List IdPair)}
   | _, [], _ :: _, _, h | _, .Param _ _ :: _, [], _, h => by simp [pairPs] at h
 
 /-- What `pairT` pairs, the semantics does. -/
-abbrev OkT (g : List IdPair → Ty → Ty → Option (List IdPair)) : Prop :=
-  ∀ rho t u ps, g rho t u = some ps → pair_type [] [] rho t u = some ps
+abbrev OkT (tys : List TypeBinding) (g : List IdPair → Ty → Ty → Option (List IdPair)) : Prop :=
+  ∀ rho t u ps, g rho t u = some ps → pair_type tys tys rho t u = some ps
 
-theorem pairE_step {n : Nat} (hE : ∀ rho, OkE (pairE n rho) rho) (hT : OkT (pairT n))
-    (rho : List IdPair) : OkE (pairE (n + 1) rho) rho := by
+theorem pairE_step {n : Nat} (hE : ∀ rho, OkE tys (pairE n rho) rho) (hT : OkT tys (pairT n))
+    (rho : List IdPair) : OkE tys (pairE (n + 1) rho) rho := by
   intro e f ps h
   unfold pairE at h
   dsimp only at h
@@ -230,15 +232,27 @@ theorem pairE_step {n : Nat} (hE : ∀ rho, OkE (pairE n rho) rho) (hT : OkT (pa
         | exact hT _ _ _ _ h
         | (refine join_ok h ?_ ?_ <;> clear h <;> intro _ h))
 
-theorem pairT_step {n : Nat} (hE : ∀ rho, OkE (pairE n rho) rho) (hT : OkT (pairT n)) :
-    OkT (pairT (n + 1)) := by
+theorem pairT_step {n : Nat} (hE : ∀ rho, OkE tys (pairE n rho) rho) (hT : OkT tys (pairT n)) :
+    OkT tys (pairT (n + 1)) := by
   intro rho t u ps h
+  by_cases ht : ∃ x, t = .TypeParameter x
+  · obtain ⟨x, rfl⟩ := ht
+    unfold pairT at h
+    cases u <;> simp only [reduceCtorEq] at h
+    rename_i y
+    by_cases hxy : x = y
+    · subst hxy
+      simp only [decide_true, pairs_if_true, Option.some.injEq] at h
+      subst h
+      rw [pair_type_tp_left _ _ rho [], TEq.self tys x]
+    · simp [hxy, pairs_if] at h
   unfold pairT at h
   dsimp only at h
   rw [pair_type_unfold]
   split at h <;> first
     | (cases h; done)
-    | (simp only [bound, lookup_type]
+    | exact absurd ⟨_, rfl⟩ ht
+    | (simp only [bound]
        unfold pair_shape
        repeat' first
         | exact h
@@ -249,7 +263,7 @@ theorem pairT_step {n : Nat} (hE : ∀ rho, OkE (pairE n rho) rho) (hT : OkT (pa
         | (refine join_ok h ?_ ?_ <;> clear h <;> intro _ h))
 
 /-- What `pairE` and `pairT` pair, the semantics does. -/
-theorem pair_ok (n : Nat) : (∀ rho, OkE (pairE n rho) rho) ∧ OkT (pairT n) := by
+theorem pair_ok (n : Nat) : (∀ rho, OkE tys (pairE n rho) rho) ∧ OkT tys (pairT n) := by
   induction n with
   | zero => exact ⟨fun _ _ _ _ h => by simp [pairE] at h, fun _ _ _ _ h => by simp [pairT] at h⟩
   | succ n ih => exact ⟨pairE_step ih.1 ih.2, pairT_step ih.1 ih.2⟩
@@ -262,15 +276,15 @@ def lamAlpha (ps : List Param) (b : Expr) (ps0 : List Param) (b0 : Expr) : Bool 
   | none => false
 
 /-- The closures of lambdas that are the same up to the names of the variables that they bind,
-over the same values of the variables that they capture, are equivalent. -/
+over the same values of the variables that they capture and the same types, are equivalent. -/
 theorem lamAlpha_ev {ps ps0 : List Param} {b b0 : Expr} (h : lamAlpha ps b ps0 b0 = true)
     {vs vs0 : List Binding} (hv : ∀ x, occurs_free x (.Lambda ps b) = true →
       occurs_free x (.Lambda ps0 b0) = true → lookup_var vs x = lookup_var vs0 x) :
-    EV (.ClosureV ps b (.Env [] vs)) (.ClosureV ps0 b0 (.Env [] vs0)) := by
+    EV (.ClosureV ps b (.Env tys vs)) (.ClosureV ps0 b0 (.Env tys vs0)) := by
   unfold lamAlpha at h
   split at h
   · next pairs hp =>
-    have hp := (pair_ok 1000).1 _ _ _ _ hp
+    have hp := (pair_ok (tys := tys) 1000).1 _ _ _ _ hp
     have hc : equiv_captures pairs vs vs0 = true := by
       rw [captures_iff]
       intro x y hm
