@@ -2949,6 +2949,17 @@ theorem witKindT_witTy {T : Ty} (h : (witKindT T).isSome = true) :
   · simpa only [witKindT, collWit, baseTy_baseTy] using h
   · exact h
 
+/-- The sorts, at their type arguments, whose witnesses of quantifiers are of the kind of the sort
+(`wctxK`): those of `dsorts`, and those of `fnSort`, at closed type arguments, which under total
+functions are without refinements, unless the function values of the fields of datatypes needn't
+terminate (`InputRead.looseArgs`). -/
+def Link.witDK (L : Link) (R : InputRead) (s : Id) (tps : List Ty) : Option Id :=
+  let i := L.nm s (erase_all tps)
+  if L.instIs R i s tps && (L.dataKind R i ||
+    L.fnSort R i && tps.all (closedIn 100 []) &&
+      (!R.total || R.looseArgs || tysEqB (erase_all tps) tps))
+  then some i else none
+
 /-- What the variables of the query that witness parameters of quantifiers are: the functions of
 `wg` apply those of function types, those of the other types of elements are lowered by
 `lowC`, at the kinds of `ekOf`, and those of the types with function values inside along the type, at
@@ -2959,6 +2970,7 @@ def Link.wits (L : Link) (R : InputRead) : Wits where
   ek_wit U h := ⟨by simp [h], by simp [witKindT_witTy h]⟩
   ek_fn As B := by simp [ekOf, Link.gk, isFnTy]
   ek_pi ps B := by simp [ekOf, Link.gk, isFnTy]
+  dk := L.witDK R
 
 /-- `lowC` lowers the values of the type `T'` of elements to values of the type `T`. -/
 def witElOk (D : List Data) (L : Link) (T' T : Ty) : Bool :=
@@ -3981,7 +3993,7 @@ graph answers, and no function of the input or equation of the query is: the gra
 with the typing of its type (`typingGraph`). -/
 def tysCheck (R : InputRead) (r : TermSteps) (L : Link) : Id × LK × Ty → Bool
   | (g, k, T) =>
-  (k.plain || ekIs L.τ (L.ds R) T k || (L.fk R T).any (k.eqB ·) || (k matches .wrap _) || !k.noFn ||
+  (k.plain || ekIs L.τ (L.ds R) T k || ((L.gk R T).or (L.fk R T)).any (k.eqB ·) || (k matches .wrap _) || !k.noFn ||
     parOnly T || partSym k T) &&
   (freeSigs r).all (fun s => s.name != g ||
     s.params.length == 1 && (s.ret matches .BooleanType) && !s.app && !s.fail &&
@@ -3990,7 +4002,7 @@ def tysCheck (R : InputRead) (r : TermSteps) (L : Link) : Id × LK × Ty → Boo
           ekIs L.τ (L.ds R) T k && elemSym R r L T A ||
           k.plain && tupSym (dataOf r) T A ||
           wrapSymOk R r L k A || !k.noFn || parOnly T || partSym k T ||
-          (L.fk R T).any (k.eqB ·) && plainSym R r L T A
+          ((L.gk R T).or (L.fk R T)).any (k.eqB ·) && (plainSym R r L T A || tupSym (dataOf r) T A)
         | _ => false)) &&
   (freeSigs r).any (·.name == g) &&
   (L.appTy R g).isNone && L.υ.all (·.2 != g) &&
@@ -4270,11 +4282,13 @@ def partFnTys (R : InputRead) : Nat → Bool → Ty → List Ty
     | _ => []
 
 /-- The types of functions without refinements over which the quantifiers of the constraints
-quantify, or inside the types over which they do (`partFnTys`), each once, that have a default function
-value (`Link.qf`): those of functions that are partial. -/
+quantify, or inside the types over which they do (`partFnTys`; all of them where the type has no
+refinements, as the query then has no guard for it), each once, that have a default function value
+(`Link.qf`): those of functions that are partial. -/
 def quantFnTys (R : InputRead) : List Ty :=
   if R.total then [] else
-  ((R.final.flatMap (quantTys 20)).flatMap fun T => T :: partFnTys R 5 false T).foldl (fun acc T =>
+  ((R.final.flatMap (quantTys 20)).flatMap fun T =>
+      T :: partFnTys R 5 (tyEq 100 (erase T) T) T).foldl (fun acc T =>
     if (T matches .FunctionType _ _) && tyEq 100 (erase T) T && typedTy R.ctors R.sorts (erase T) &&
       (dfltV (compSorts R.ctors R.sorts) (erase T)).isSome && !acc.any (tyEq 100 · T) then acc ++ [T] else acc) []
 
@@ -5691,17 +5705,6 @@ def lowerRc (R : InputRead) (L : Link) (M : List (Id × List Ty × Id)) (q' : Ex
     (Link.operand (R.final.headD (.BooleanLiteral true)) q')
     (fun e q => Inox.Lowered.exprEq 1000 e (lamSub L q))
 
-/-- The sorts, at their type arguments, whose witnesses of quantifiers are of the kind of the sort
-(`wctxK`): those of `dsorts`, and those of `fnSort`, at closed type arguments, which under total
-functions are without refinements, unless the function values of the fields of datatypes needn't
-terminate (`InputRead.looseArgs`). -/
-def Link.witDK (L : Link) (R : InputRead) (s : Id) (tps : List Ty) : Option Id :=
-  let i := L.nm s (erase_all tps)
-  if L.instIs R i s tps && (L.dataKind R i ||
-    L.fnSort R i && tps.all (closedIn 100 []) &&
-      (!R.total || R.looseArgs || tysEqB (erase_all tps) tps))
-  then some i else none
-
 /-- The expression `q'` of the query is the conjunct that the constraints of the input are
 lowered to, under the typings of its variables (`lowerC`), where the operands of the first
 constraint are Booleans or calls of functions whose bodies are quantifiers, and the other
@@ -6110,10 +6113,16 @@ def unfTypingOk (R : InputRead) (L : Link) (Γ : Id → Option (Expr × LK)) (ps
     ps.any (fun d => Inox.Lowered.exprEq 1000 d.path es &&
       partGuard R L Γ (fun e U c => unfTypingOk R L Γ ps n e U none c) T d a)
 
+/-- How deep `unfTypingOk` unfolds a type for the assumption `a`, which mentions the paths to the
+parts that it is about: a selection of a field unfolds a datatype, one of its constructors and a
+refinement. The values of a recursive datatype have twice as many paths at each level, or more, which
+deeper ones than those of `a` would cost for nothing. -/
+def unfFuel (a : Expr) : Nat := min 40 (3 * exprDepth a + 6)
+
 /-- Whether an expression of the query holds where a variable of the input, in a context, has a value
 of a type: it is the typing of the variable, unfolded (`unfTypingOk`). -/
 def typGuards (R : InputRead) (L : Link) : TypGuards :=
-  fun Γ x T g => unfTypingOk R L Γ [] 40 (.Variable x) T none g
+  fun Γ x T g => unfTypingOk R L Γ [] (unfFuel g) (.Variable x) T none g
 
 /-- An operand of a comparison of `pBoolT`: a literal or a variable, of integers. -/
 def pIntT : Expr → Bool
@@ -6412,7 +6421,8 @@ def typedAsm (R : InputRead) (L : Link) (Γs : List (Id × Ty)) (a : Expr) : Boo
       pathTypedAsm R L g e || witTypedAsm R L g e || depTypedAsm R L g e
     | _ => false) ||
   (R.vars.any fun (x, _) => match R.vars.lookup x with
-    | some T => closedIn 100 [] (R.tyOf x T) && unfTypingOk R L (L.ctx R) L.parts 40 (.Variable x) (R.tyOf x T) none a
+    | some T => closedIn 100 [] (R.tyOf x T) &&
+      unfTypingOk R L (L.ctx R) L.parts (unfFuel a) (.Variable x) (R.tyOf x T) none a
     | none => false) ||
   setTypingAsm R L Γs a
 
