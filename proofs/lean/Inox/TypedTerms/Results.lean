@@ -12,8 +12,8 @@ the types of the parameters, the value of the application is of the type of the 
 parameters of a dependent type have the values of the arguments.
 
 - `argAlts` gives the conditions under which the terms of the arguments may not hold values of the
-  types of the parameters: those of `build`, and none for a term that is known to hold one, such as a
-  variable of the query. It binds the parameters to the terms, the last one first.
+  types of the parameters: those of `build`, or of `buildX`, which has more conditions at every step,
+  and none for a term that is known to hold one, such as a variable of the query. It binds the parameters to the terms, the last one first.
 - `has_type_result` is the typing of the result.
 -/
 
@@ -21,31 +21,39 @@ namespace Inox.TypedTerms
 
 open Eo SmtEval Smtm Inox.Fresh Inox.Extend Inox.Bridge Inox.Semantics Inox.Lowered Inox.Joined
 
+/-- `build` with the conditions `ext` at every step, which may use those of the steps under it. -/
+def buildX (c : BuildSig) (ext : Alts → Alts) : Nat → Alts
+  | 0 => fun _ _ _ _ _ _ _ => []
+  | n + 1 => fun full tenv ctx z k T A =>
+    ext (buildX c ext n) full tenv ctx z k T A ++
+      ((if full then [] else symAlts c tenv z k T A) ++
+        buildStep c (buildX c ext n) full tenv ctx z k T A)
+
 /-- Whether a value of a type, in a type environment, whose lowering is known at the first kind is of
 the second. -/
 abbrev KindTo := List TypeBinding → Ty → LK → LK → Bool
 
 /-- The conditions under which the term `u` may not hold a value of the type `T` whose lowering is of
-the type `A` of the query, in several ways, each with the kind at which it is known: those of `build`
-at the kind `k`, and none where a term of `known` is `u` and of the type `T`. -/
-def argWays (c : BuildSig) (known : List TRef) (tenv : List TypeBinding) (ctx : List CVar)
+the type `A` of the query, in several ways, each with the kind at which it is known: those
+`b` at the kind `k`, and none where a term of `known` is `u` and of the type `T`. -/
+def argWays (b : Alts) (known : List TRef) (tenv : List TypeBinding) (ctx : List CVar)
     (u : SmtTerm) (k : LK) (T A : Ty) : List (List SmtTerm × LK) :=
   (known.filterMap fun r =>
     if r.z = u ∧ (r.tenv.isEmpty && tyBeq r.A A && sameClosed tenv T r.T) = true then some ([], r.k)
     else none).take 1 ++
-  (build c 12 true tenv ctx u k T A).map (·, k)
+  (b true tenv ctx u k T A).map (·, k)
 
 /-- The conditions under which the terms `us` may not hold values of the types of the parameters
 `ps`, each where those before it are bound, whose lowerings are of the types `As` of the query and of
 the kinds `ks`, in several ways, each with the context where the parameters are bound to the terms,
 the last one first. -/
-def argAlts (c : BuildSig) (kindTo : KindTo) (known : List TRef) (tenv : List TypeBinding) :
+def argAlts (b : Alts) (kindTo : KindTo) (known : List TRef) (tenv : List TypeBinding) :
     List CVar → List Param → List Ty → List LK → List SmtTerm → List (List SmtTerm × List CVar)
   | ctx, [], [], [], [] => [([], ctx)]
   | ctx, .Param x T :: ps, A :: As, k :: ks, u :: us =>
-    ((argWays c known tenv ctx u k T A).flatMap fun (G, k0) =>
+    ((argWays b known tenv ctx u k T A).flatMap fun (G, k0) =>
       if kindTo tenv T k0 k then
-        (argAlts c kindTo known tenv (⟨x, k0, T, A, u⟩ :: ctx) ps As ks us).map fun (G', ctx') =>
+        (argAlts b kindTo known tenv (⟨x, k0, T, A, u⟩ :: ctx) ps As ks us).map fun (G', ctx') =>
           (G ++ G', ctx')
       else []).take altCap
   | _, _, _, _, _ => []
@@ -61,6 +69,37 @@ variable {c : BuildSig} {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.Typi
   {Ps : Program} {C : Codes} {CT : DCodes} {M : SmtModel}
   {N : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop}
 
+/-- What `buildX` gives is sound at every depth, where the conditions `ext` are. -/
+theorem buildX_ok {is : List Interpretation} {fe : FunctionEquality} {ft : FunctionTypes}
+    (hTW : O.TypingWF PW) (hO : O.Sound)
+    (hty : LogosTyping) (hwf : model_wf M) (hD : DataOk c.data)
+    (hfk : fkOk false (.Program c.funs c.ctors c.sorts is fe ft) c.fk = true)
+    (hpr : PredEvalOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M c.pr)
+    (hcmp : CmpOk O (.Program c.funs c.ctors c.sorts is fe ft) c.cmp)
+    {Pq : Program} {G : Graph} {CF : Ty → Codes}
+    (hG : ∀ g g0 k T, c.tys.find? (·.1 == g) = some (g0, k, T) →
+      G g = some (typingGS c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names (CF T)
+        (.Env [] []) k T))
+    (hle : ∀ T, CodesLe (CF T) C)
+    (hcalls : CallsOk G O Pq c.data c.sigs 1 M) {ext : Alts → Alts}
+    (hext : ∀ rec, RecOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M rec →
+      RecOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M (ext rec)) :
+    ∀ n, RecOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M (buildX c ext n)
+  | 0 => fun _ _ _ _ _ _ _ _ _ _ _ h => by cases h
+  | n + 1 => by
+    have ih := buildX_ok hTW hO hty hwf hD hfk hpr hcmp hG hle hcalls hext n
+    intro full tenv ctx bs z k T A L hc hz hL0
+    rcases List.mem_append.mp hL0 with hL | hL0
+    · exact hext _ ih _ _ _ _ _ _ _ _ _ hc hz hL
+    rcases List.mem_append.mp hL0 with hL | hL
+    · split at hL
+      · cases hL
+      · next hf =>
+        rw [Bool.not_eq_true] at hf
+        subst hf
+        exact symAlts_ok hO hTW hG hle hcalls hz hL
+    · exact buildStep_ok hO hTW hty hwf hD hfk hpr hcmp hG hle hcalls ih _ _ _ _ _ _ _ _ _ hc hz hL
+
 /-- What `kindTo` says of the values of a type. -/
 def KindToOk (O : Oracle) (Ps : Program) (K : CMap) (C : Codes) (CT : DCodes)
     (N : Id → Option (Id × List Ty × List LK)) (Cd : Id → Value → Prop) (kindTo : KindTo) : Prop :=
@@ -69,11 +108,11 @@ def KindToOk (O : Oracle) (Ps : Program) (K : CMap) (C : Codes) (CT : DCodes)
 
 include hTW in
 theorem argWays_ok
-    (hb : ∀ n, RecOk c.data O Ps c.names C CT M (build c n)) {known : List TRef}
+    {b : Alts} (hb : RecOk c.data O Ps c.names C CT M b) {known : List TRef}
     (hk : ∀ r ∈ known, RefHold c.data O Ps c.names C CT M r) {tenv : List TypeBinding}
     {ctx : List CVar} {bs : List Binding} (hc : CtxOk c.data O Ps c.names C CT M tenv ctx bs)
     {u : SmtTerm} {k : LK} {T A : Ty} (hu : AtTy c.data M u A) {G : List SmtTerm} {k0 : LK}
-    (hG : (G, k0) ∈ argWays c known tenv ctx u k T A) :
+    (hG : (G, k0) ∈ argWays b known tenv ctx u k T A) :
     (∃ g ∈ G, __smtx_model_eval M g = .Boolean true) ∨
       ∃ v w, HoldsAt c.data O Ps c.names C CT M (.Env tenv bs) u k0 T A v w := by
   rcases List.mem_append.mp hG with hG | hG
@@ -91,7 +130,7 @@ theorem argWays_ok
     · cases h
   · obtain ⟨G', hG', h⟩ := List.mem_map.mp hG
     cases h
-    rcases hb 12 _ _ _ _ _ _ _ _ _ hc hu hG' with h | ⟨v, w, he, hA, ht, hv⟩
+    rcases hb _ _ _ _ _ _ _ _ _ hc hu hG' with h | ⟨v, w, he, hA, ht, hv⟩
     · exact .inl h
     · exact .inr ⟨v, w, he, (hA rfl).1, ⟨ht, hv⟩, (hA rfl).2⟩
 
@@ -99,14 +138,14 @@ include hTW in
 /-- One of the conditions of `argAlts` holds, or the terms hold values of the types of the
 parameters, to which the context binds these. -/
 theorem argAlts_ok
-    (hb : ∀ n, RecOk c.data O Ps c.names C CT M (build c n)) {kindTo : KindTo}
+    {b : Alts} (hb : RecOk c.data O Ps c.names C CT M b) {kindTo : KindTo}
     (hkt : KindToOk O Ps c.names C CT N Cd kindTo) {known : List TRef}
     (hk : ∀ r ∈ known, RefHold c.data O Ps c.names C CT M r) {tenv : List TypeBinding} :
     ∀ {ps : List Param} {As : List Ty} {ks : List LK} {us : List SmtTerm} {ctx : List CVar}
       {bs : List Binding} {ws0 : List Value} {G : List SmtTerm} {ctx' : List CVar},
       CtxOk c.data O Ps c.names C CT M tenv ctx bs → List.Forall₂ (HasV c.data) ws0 As →
       us.map (__smtx_model_eval M) = ws0.map (trV c.data) →
-      (G, ctx') ∈ argAlts c kindTo known tenv ctx ps As ks us →
+      (G, ctx') ∈ argAlts b kindTo known tenv ctx ps As ks us →
       (∃ g ∈ G, __smtx_model_eval M g = .Boolean true) ∨
         ∃ vs ws, ParamsTyped O Ps (.Env tenv bs) vs ps ∧ List.Forall₂ (HasV c.data) ws As ∧
           us.map (__smtx_model_eval M) = ws.map (trV c.data) ∧

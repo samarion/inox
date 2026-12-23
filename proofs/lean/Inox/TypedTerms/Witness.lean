@@ -1,6 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.TypedTerms.Results
-import Inox.Joined.TypeWitness
+import Inox.Joined.OpenArgs
 
 /-!
 # The arguments where a function value is not of its type
@@ -8,8 +8,9 @@ import Inox.Joined.TypeWitness
 A typing of a type of function values that fails has arguments of the types of the parameters where
 the type fails (`type_witness`). Inox names them: a constant `c` that is true where the typing
 fails, and constants for the arguments. These constants occur in no assumption, so a model of the
-query can choose their values: `c` true exactly where Inox determines that the function value isn't
-of the type, and then the lowerings of such arguments (`choose_witness`, `choose_witnesses`).
+query can choose their values: `c` true where Inox determines that the function value isn't of the
+type, and wherever it isn't if the types of the parameters are of `openTy`, and then the lowerings of
+such arguments (`choose_witness`, `choose_witnesses`).
 
 In the model so chosen, for the type of any parameters and any result, dependent or not:
 
@@ -40,13 +41,14 @@ theorem params_of_forall₂ {P : Program} {tenv : List TypeBinding} : ∀ {Ts : 
 include hO hTW in
 /-- A function value of the erasure of a type of function values that isn't of the type has
 arguments of the types of the parameters at which its application has no value of the type of the
-result. -/
-theorem type_witness {P : Program} {E : List Binding} {T : Ty} {ps : List Param} {U : Ty}
+result, where that is determined or the types of the parameters are of `openTy`. -/
+theorem type_witness {E : List Binding} {T : Ty} {ps : List Param} {U : Ty}
     {dep : Bool} (hT : fnParts T = some (ps, U, dep)) {f : Value}
-    (he : O.has_type P (.Env [] E) f (erase T) = true)
-    (hn : O.DetC QEquiv.SQ (.has_type P (.Env [] E) f T) false) :
-    ∃ vs, ParamsTyped O P (.Env [] E) vs ps ∧ FailsAt O P f vs fun r =>
-      O.has_type P (.Env [] (if dep then bindArgs ps vs E else E)) r U = true := by
+    (he : O.has_type PW (.Env [] E) f (erase T) = true)
+    (hn : O.DetC QEquiv.SQ (.has_type PW (.Env [] E) f T) false ∨
+      openPs (pCs PW) (pSs PW) (fkOf false PW) T = true ∧ ¬O.has_type PW (.Env [] E) f T = true) :
+    ∃ vs, ParamsTyped O PW (.Env [] E) vs ps ∧ FailsAt O PW f vs fun r =>
+      O.has_type PW (.Env [] (if dep then bindArgs ps vs E else E)) r U = true := by
   cases T <;> simp only [fnParts, reduceCtorEq] at hT
   · next Ts W =>
     split at hT
@@ -57,7 +59,8 @@ theorem type_witness {P : Program} {E : List Binding} {T : Ty} {ps : List Param}
     obtain ⟨rfl, rfl, rfl⟩ := hT
     simp only [List.all_eq_true, Bool.not_eq_true', List.contains_eq_mem, decide_eq_false_iff_not]
       at hp
-    obtain ⟨vs, hvs, hf⟩ := fun_type_witness hO hTW he hn
+    obtain ⟨vs, hvs, hf⟩ := hn.elim (fun_type_witness hO hTW he) fun hn =>
+      fn_witness hO hTW (fkOf_ok false PW) hn.1 he hn.2
     exact ⟨vs, params_of_forall₂ hTW hp (fun _ _ => rfl) hvs, hf⟩
   · next qs W =>
     split at hT
@@ -67,7 +70,8 @@ theorem type_witness {P : Program} {E : List Binding} {T : Ty} {ps : List Param}
     simp only [Option.some.injEq, Prod.mk.injEq] at hT
     obtain ⟨rfl, rfl, rfl⟩ := hT
     simp only [decide_eq_true_eq] at hp
-    obtain ⟨vs, bs, hvs, hbs, hf⟩ := pi_type_witness hO hTW he hn
+    obtain ⟨vs, bs, hvs, hbs, hf⟩ := hn.elim (pi_type_witness hO hTW he) fun hn =>
+      pi_witness hO hTW (fkOf_ok false PW) hn.1 he hn.2
     refine ⟨vs, hvs, fun n r hr h => hf n r hr ?_⟩
     exact (has_type_agree hTW fun z _ => (lookup_bindArgs hp hbs).symm).symm.trans h
 
@@ -141,12 +145,14 @@ variable {D : List Data} {O : Oracle} {Ps : Program} {K : CMap} {C : Codes} {CT 
   {M : SmtModel}
 
 /-- The model `M` takes the arguments of `w` where Inox determines that the function value isn't
-of its type. -/
+of its type, and wherever it isn't if the types of the parameters are of `openTy`. -/
 def WitOk (D : List Data) (O : Oracle) (Ps : Program) (K : CMap) (C : Codes) (CT : DCodes)
     (M : SmtModel) (w : ArgWit) : Prop :=
   ∃ f f', HoldsAt D O Ps K C CT M (.Env [] []) w.t.z w.t.k (erase w.T) w.t.A f f' ∧
     ((__smtx_model_eval M w.con = .Boolean false ∧
-        ¬O.DetC QEquiv.SQ (.has_type Ps (.Env [] []) f w.T) false) ∨
+        ¬O.DetC QEquiv.SQ (.has_type Ps (.Env [] []) f w.T) false ∧
+        (openPs (pCs Ps) (pSs Ps) (fkOf false Ps) w.T = true →
+          O.has_type Ps (.Env [] []) f w.T = true)) ∨
       __smtx_model_eval M w.con = .Boolean true ∧ ∃ vs, vs.length = w.ps.length ∧
         CtxOk D O Ps K C CT M [] (argCtx D [] w.ps w.xs) (bindArgs w.ps vs []) ∧
         FailsAt O Ps f vs fun r =>
@@ -276,7 +282,7 @@ theorem WitOk.keeps {w : ArgWit} {s : native_String} {S : SmtType} (hf : w.free 
 
 /-- A model takes the arguments of `w` where Inox determines that the function value isn't of its
 type, and what its other constants say (`Good`) stays. -/
-theorem choose_witness (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hD : DataOk D)
+theorem choose_witness (hO : O.Sound) (hTW : O.TypingWF Ps) (hD : DataOk D)
     {low : Ty → LK → Ty → Bool} (hlow : LowOk D O Ps K C CT low) {w : ArgWit}
     (hok : w.ok D low = true) {Good : SmtModel → Prop}
     (hkeep : ∀ p ∈ w.consts D, Keeps Good p.1 p.2)
@@ -292,7 +298,8 @@ theorem choose_witness (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hD :
   simp only [ArgWit.consts, List.map_cons, List.nodup_cons] at hnd
   have hf : HoldsAt D O Ps K C CT M (.Env [] []) w.t.z w.t.k (erase w.T) w.t.A f f' :=
     ⟨he, hA, ⟨hft, hfk⟩, hfc⟩
-  by_cases hdet : O.DetC QEquiv.SQ (.has_type Ps (.Env [] []) f w.T) false
+  by_cases hdet : O.DetC QEquiv.SQ (.has_type Ps (.Env [] []) f w.T) false ∨
+      openPs (pCs Ps) (pSs Ps) (fkOf false Ps) w.T = true ∧ ¬O.has_type Ps (.Env [] []) f w.T = true
   · obtain ⟨vs, hvs, hfail⟩ := type_witness hO hTW hT hft hdet
     -- first the constant that says that the typing fails, then the arguments
     obtain ⟨M', ⟨h1, h2, h3⟩, h4, h5, h6⟩ := choose_args hD hlow
@@ -314,11 +321,12 @@ theorem choose_witness (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hD :
       ⟨hkeep _ List.mem_cons_self M _ hg, eval_setConst_self M _, hf.setConst hc.1 hc.2⟩
     exact ⟨M', h1, h4, f, f', h3, .inr ⟨h2, vs, h5, h6, hfail⟩⟩
   · exact ⟨setConst w.c .Bool M (.Boolean false), hkeep _ List.mem_cons_self M _ hg,
-      wf_setConst_bool hw false, f, f', hf.setConst hc.1 hc.2, .inl ⟨eval_setConst_self M _, hdet⟩⟩
+      wf_setConst_bool hw false, f, f', hf.setConst hc.1 hc.2, .inl ⟨eval_setConst_self M _,
+        fun h => hdet (.inl h), fun h => Classical.byContradiction fun hn => hdet (.inr ⟨h, hn⟩)⟩⟩
 
 /-- A model takes the arguments of each of `ws` where Inox determines that its function value isn't
 of its type, and what `Good` says stays. -/
-theorem choose_witnesses (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hD : DataOk D)
+theorem choose_witnesses (hO : O.Sound) (hTW : O.TypingWF Ps) (hD : DataOk D)
     {low : Ty → LK → Ty → Bool} (hlow : LowOk D O Ps K C CT low) {Good : SmtModel → Prop} :
     ∀ {ws : List ArgWit}, (∀ w ∈ ws, w.ok D low = true) →
       ws.Pairwise (fun w w' => (w.consts D).all (fun p => w'.free D p.1 p.2) = true) →
@@ -386,7 +394,7 @@ theorem witTyping_hold (hty : LogosTyping) (hw : model_wf M) {G : Graph} {P : Pr
   simp only [Bool.and_eq_true, Bool.not_eq_true', decide_eq_true_eq] at hok
   obtain ⟨⟨⟨⟨⟨⟨hprop, hBA⟩, hk⟩, hTT⟩, hfn⟩, hokT⟩, htb⟩ := hok
   refine or_true hty hw htb ?_
-  rcases h with ⟨-, hdet⟩ | ⟨h, -⟩
+  rcases h with ⟨-, hdet, -⟩ | ⟨h, -⟩
   swap
   · exact .inl h
   right

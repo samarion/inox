@@ -100,7 +100,7 @@ def predCheck (Γ : List (Id × Ty)) (p : Expr) : Bool :=
   | _ => false
 
 mutual
-/-- The check of `EnvOk`. -/
+/-- The check of `EnvTyOk`. -/
 def envCheck (Γ : List (Id × Ty)) : Ty → Bool
   | .RefinementType x B p => envCheck Γ B && predCheck cs ss GT ((x, B) :: Γ) p &&
     tcvTy ss (tcvSorts cs ss) (erase B)
