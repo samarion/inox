@@ -51,15 +51,15 @@ def quotData (D : List Data) (L : Link) (s : Id) : Id :=
     | none => s
   | none => s
 
-/-- The function `s` of the query, where it is a class function of `Q`, takes the lowering of the
-representation of its quotient to that of the quotient. -/
+/-- The function `s` of the query, where it is a class function of `Q`, takes the constructions
+of the datatype of its quotient to values of it. -/
 def absSigOk (R : InputRead) (r : TermSteps) (L : Link) (Q : Quots) (es : List Id) (s : Sig) : Bool :=
   match Q.abs.find? (·.2.2 == s.name) with
   | none => true
   | some (c, θ, _) => match L.ctorKinds R c θ, s.params with
-    | some (i, [k]), [(_, A)] => es.contains i &&
+    | some (i, [_]), [(_, A)] => es.contains i &&
         tysEqB [s.ret, A] [kindLowTy (quotData (dataOf r) L) (.data i),
-          kindLowTy (quotData (dataOf r) L) k] &&
+          kindLowTy (quotData (dataOf r) L) (.data i)] &&
         plainQField (plainDatas (dataOf r)) A
     | _, _ => false
 

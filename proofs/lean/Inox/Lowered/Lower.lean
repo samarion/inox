@@ -689,7 +689,10 @@ def lowerStep (S : LSig) (lc : List Param → Expr → Option Id)
         | _ => none
   | .ADT c tps es => match S.absAt c tps with
     | some (g, s, k) => if S.isPartial && (S.invs c).isSome then none else match es with
-      | [a] => un1 (rec Γ a) k (fun a' => .FunctionInvocation g [] [a']) (.data s)
+      | [a] => match S.ctors c (erase_all (tps.map (tyAt S.tenv))) with
+        | some c' =>
+          un1 (rec Γ a) k (fun a' => .FunctionInvocation g [] [.ADT c' [] [a']]) (.data s)
+        | none => none
       | _ => none
     | none => match S.ctorAt c tps with
     | some c' => if S.isPartial && (S.invs c).isSome then none else

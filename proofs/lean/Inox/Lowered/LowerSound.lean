@@ -1006,11 +1006,14 @@ theorem lower_lowers : ∀ (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : E
         · cases h
         next hpi =>
         split at h
-        · obtain ⟨_, ha, rfl, rfl⟩ := un1_spec h
-          exact .quot hq hcl (ihk ha) fun hp => by
-            cases hi : S.invs c
-            · rfl
-            · simp [hp, hi] at hpi
+        · split at h
+          · next hc =>
+            obtain ⟨_, ha, rfl, rfl⟩ := un1_spec h
+            exact .quot hq hcl hc (ihk ha) fun hp => by
+              cases hi : S.invs c
+              · rfl
+              · simp [hp, hi] at hpi
+          · cases h
         · cases h
       split at h
       · rename_i c' hc

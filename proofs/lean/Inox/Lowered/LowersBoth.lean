@@ -711,7 +711,9 @@ structure Source (Gs G : Graph) (O : Oracle) (Ps P : Program) (S : LSig) (C : Co
   own : ∀ c, S.quots c = false → ∀ tps vs, C.rep c tps vs = vs
   abs : ∀ c tps g s k, S.absf c tps = some (g, s, k) → (∃ c', S.ctors c tps = some c') ∧
     S.kinds c tps = some (s, [k]) ∧ ∃ gg, G g = some gg ∧ ∀ x x', Has S.kinds Cd k x →
-      Cd.data (.ADTV c tps [x]) → VK S.cmap C k x x' CT → ∃ w', gg [x'] = .Ok w' ∧ VK S.cmap C (.data s) (.ADTV c tps [x]) w' CT
+      Cd.data (.ADTV c tps [x]) → VK S.cmap C k x x' CT →
+        ∃ w', (∀ c' tps', S.ctors c tps = some c' → gg [.ADTV c' tps' [x']] = .Ok w') ∧
+          VK S.cmap C (.data s) (.ADTV c tps [x]) w' CT
   read : ∀ f s f' k, S.reads f s = some (f', k) → ∃ hs, Gs f = some hs ∧ ∀ v v',
     Has S.kinds Cd (.data s) v → VK S.cmap C (.data s) v v' CT → ∃ r r', hs [v] = .Ok r ∧
       Has S.kinds Cd k r ∧ VK S.cmap C k r r' CT ∧ selectOf P v' f' = .Ok r'
@@ -5085,7 +5087,7 @@ theorem lowers_bothN {A : Asm} {N : Nat} (hO : O.Sound) (hF : Funs Gs O Ps P S) 
         simp only [fevalA, e1 f (by omega), hcs', hv']
     · cases hv
     · cases hv
-  | @quot _ c g s k tps tps' a a' hq htp _ _ iha =>
+  | @quot _ c c' g s k tps tps' tps0 a a' hq htp hc _ _ iha =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace iha := iha.1
     intro Bf env env' hΓ hTy fuel hfn v hv
@@ -5099,6 +5101,7 @@ theorem lowers_bothN {A : Asm} {N : Nat} (hO : O.Sound) (hF : Funs Gs O Ps P S) 
         cases hvs
         obtain ⟨hkx, x', rx, Ne1, Ue1, e1⟩ := iha Bf env env' hΓ hTy fuel hfn x hx
         obtain ⟨-, hT, gg, hgg, hab⟩ := hSrc.abs c _ g s k hq
+        obtain ⟨_, _, _, -, hP, -⟩ := hC.ctor c _ c' hc
         have hT' := (congrArg (fun l => S.kinds c (erase_all l)) (resolve_all_tyAt hO hTy htp)).trans hT
         have hks := Has.tupleCons hkx .tupleNil
         have hgd := hSrc.good hAle hv hT' hks
@@ -5106,9 +5109,9 @@ theorem lowers_bothN {A : Asm} {N : Nat} (hO : O.Sound) (hF : Funs Gs O Ps P S) 
         obtain ⟨w', hw, rw'⟩ := hab x x' hkx hgd rx
         refine ⟨.data hT hks hgd, w', rw', max Bf (max Ne1 1),
           fun hu => by have := Ue1 hu; omega, fun f hf => ?_⟩
-        simp only [fevalA, feval_listA, e1 f (by omega)]
+        simp only [fevalA, feval_listA, e1 f (by omega), construct_of hP]
         rw [fcallA, dite_eq_right_of_eq_false (eq_false (by omega)), hgg]
-        exact hw
+        exact hw _ _ hc
       · cases hvs
       · cases hvs
     · cases hv

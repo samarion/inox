@@ -6,8 +6,8 @@ import Inox.Lowered.QuotientCheck
 /-!
 # The class functions of the query answer with values of their types
 
-A class function gives the lowering of the quotient of a representation at the lowering of the
-representation (`absBy`). What a value of a kind whose equality is kept is lowered to is of the
+A class function gives the lowering of the quotient of a representation at the construction of its
+datatype from the lowering of the representation (`absBy`). What a value of a kind whose equality is kept is lowered to is of the
 datatype that the kind has in the query (`hasV_of_low`), where the constructors of the datatypes are
 those of the kinds (`KindData`). So the class functions answer with values of their types, and with
 the same one for the arguments that are the same SMT value (`graphTy_abs`).
@@ -123,26 +123,27 @@ theorem hasV_of_low {O : Oracle} {Ps P : Program} {E' : Id → Bool} (hB : BaseO
   obtain ⟨u, hu, hw⟩ := vk_rep.mp hw
   exact (hasV_of_low_aux (Cd := ⟨Cd.code, fun _ => True⟩) hB hD (has_repV hR hu h)).1 hk w hw hn
 
-/-- The class function of a quotient answers the values of the type of its representation, of
-integers, Booleans, strings, bit vectors, reals and datatypes of `S` of those, with the values of the
-datatype of the quotient. -/
+/-- The class function of a quotient answers the values of the datatype of the quotient, one of `S`,
+whose values are of integers, Booleans, strings, bit vectors, reals and datatypes of `S`, with values
+of the datatype. -/
 theorem graphTy_abs {O : Oracle} {Ps P : Program} {E' : Id → Bool} {G : Graph} {S : List Id}
     (hB : BaseOk K.kinds E T) (hD : KindData D K E nm) (hR : RepsOk O Ps P K.kinds Cd E' C.rep)
     (hDO : DataOk D) (hS : S.all (plainData D S) = true) {c s : Id} {tps : List Ty} {k : LK}
     (hc : K.kinds c tps = some (s, [k])) (hs : E s = true) {g : Sig} {x : Id}
     (hG : G g.name = some (absBy K Cd C CT c tps s k)) (hret : g.ret = kindLowTy nm (.data s))
-    (hps : g.params = [(x, kindLowTy nm k)]) (hp : plainQField S (kindLowTy nm k) = true) :
+    (hps : g.params = [(x, kindLowTy nm (.data s))])
+    (hp : plainQField S (kindLowTy nm (.data s)) = true) :
     GraphTy G D g := by
   refine ⟨_, hG, fun vs v hvs h => ?_⟩
-  obtain ⟨hn, y, y', rfl, hy, hd, -, hv⟩ := absBy_some h
+  obtain ⟨hn, d, θ, y, y', rfl, -, hy, hd, -, hv⟩ := absBy_some h
   refine ⟨hret ▸ hasV_of_low hB hD hR (k := .data s) (.data hc (.tupleCons hy .tupleNil) hd) hs hv hn,
     fun vs' v' hvs' ht h' => ?_⟩
-  obtain ⟨-, z, z', rfl, -⟩ := absBy_some h'
+  obtain ⟨-, d', θ', z, z', rfl, -⟩ := absBy_some h'
   rw [hps] at hvs hvs'
-  obtain rfl : y' = z' := by
+  obtain ⟨rfl, rfl, rfl⟩ : d = d' ∧ θ = θ' ∧ y' = z' := by
     cases hvs with
     | cons h1 _ => cases hvs' with
-      | cons h2 _ => exact trV_inj_plain hDO hS _ _ _ hp h1 h2 (by simpa using ht)
+      | cons h2 _ => simpa using trV_inj_plain hDO hS _ _ _ hp h1 h2 (by simpa using ht)
   rw [h] at h'
   cases h'
   rfl

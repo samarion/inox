@@ -10,7 +10,7 @@ The input reads the representation of a value of a quotient by functions that it
 with that of the chosen member of the class (`Inox.Quotient.readChosen`), which the lowered program
 reads by the field of the lowered value (`read_chosen`). The lowered program constructs a value of a
 quotient by a function that its graph answers with the lowering of its class (`absBy`), which is that
-of all values whose representations are lowered to the argument (`abs_chosen`), since the equivalence
+of all values whose representations are lowered to that in the argument (`abs_chosen`), since the equivalence
 holds of representations that the input finds equal. So the lowering reads an input with quotients as
 it needs to where the solver's assumption of the quotients holds (`source_of_assumption`).
 -/
@@ -33,16 +33,16 @@ def noTpss : List Value → Bool
 end
 
 open Classical in
-/-- The function that constructs the values of the quotient of the constructor `c` at `tps`, with a
-representation of the kind `k`, on the graph of the lowered program: the lowering of the values that
-the input constructs of what is lowered to the argument, without type arguments, and nothing where
-it constructs none. -/
+/-- The function that gives the class of a construction of the constructor that `c` is lowered to at
+`tps`, that of a quotient with a representation of the kind `k`, on the graph of the lowered program:
+the lowering of the values that the input constructs of what is lowered to the representation in the
+argument, without type arguments, and nothing where it constructs none. -/
 noncomputable def absBy (K : CMap) (Cd : Vals) (C : Codes) (CT : DCodes) (c : Id) (tps : List Ty)
     (s : Id) (k : LK) : List Value → Result Value
-  | [x'] => if h : ∃ w', noTps w' = true ∧
+  | [.ADTV d _ [x']] => if h : K c tps = some d ∧ ∃ w', noTps w' = true ∧
         (∃ x, Has K.kinds Cd k x ∧ Cd.data (.ADTV c tps [x]) ∧ VK K C k x x' CT) ∧
         ∀ x, Has K.kinds Cd k x → Cd.data (.ADTV c tps [x]) → VK K C k x x' CT →
-          VK K C (.data s) (.ADTV c tps [x]) w' CT then .Ok h.choose else .Stuck
+          VK K C (.data s) (.ADTV c tps [x]) w' CT then .Ok h.2.choose else .Stuck
   | _ => .Stuck
 
 section
@@ -120,7 +120,8 @@ theorem abs_chosen (hO : O.Sound) (hQ : QuotKinds Ps K.kinds E D σ)
     {c s f : Id} {tps : List Ty} {k : LK} (hf : sort_equality Ps c = some f)
     (hc : K.kinds c tps = some (s, [k])) {x x' : Value} (hx : Has K.kinds Cd k x)
     (hd : Cd.data (.ADTV c tps [x])) (h : VK K C k x x' CT) :
-    ∃ w', absBy K Cd C CT c tps s k [x'] = .Ok w' ∧ VK K C (.data s) (.ADTV c tps [x]) w' CT := by
+    ∃ w', (∀ c' tps', K c tps = some c' → absBy K Cd C CT c tps s k [.ADTV c' tps' [x']] = .Ok w') ∧
+      VK K C (.data s) (.ADTV c tps [x]) w' CT := by
   have hs := hQ.quot hf hc
   have hk : eqKind E k = true := by simpa using (hQ.eqOk _ _ _ _ hc hs).1
   have hdat : ∀ {y : Value}, Has K.kinds Cd k y → Cd.data (.ADTV c tps [y]) →
@@ -145,21 +146,23 @@ theorem abs_chosen (hO : O.Sound) (hQ : QuotKinds Ps K.kinds E D σ)
   have h1 : ∃ w', noTps w' = true ∧ (∃ y, Has K.kinds Cd k y ∧ Cd.data (.ADTV c tps [y]) ∧ VK K C k y x' CT) ∧
       ∀ y, Has K.kinds Cd k y → Cd.data (.ADTV c tps [y]) → VK K C k y x' CT →
         VK K C (.data s) (.ADTV c tps [y]) w' CT := h0.imp fun _ h' => ⟨h'.1, ⟨x, hx, hd, h⟩, h'.2⟩
-  exact ⟨_, by rw [absBy, dite_eq_left h1], h1.choose_spec.2.2 x hx hd h⟩
+  exact ⟨_, fun c' tps' hc' => by rw [absBy, dite_eq_left ⟨hc', h1⟩], h1.choose_spec.2.2 x hx hd h⟩
 
 /-- What the class function answers is the lowering of a value that the input constructs of one that
 is lowered to the argument. -/
 theorem absBy_some {c s : Id} {tps : List Ty} {k : LK} {vs : List Value} {w' : Value}
-    (h : absBy K Cd C CT c tps s k vs = .Ok w') : noTps w' = true ∧ ∃ x x', vs = [x'] ∧ Has K.kinds Cd k x ∧
+    (h : absBy K Cd C CT c tps s k vs = .Ok w') : noTps w' = true ∧
+      ∃ d tps' x x', vs = [.ADTV d tps' [x']] ∧ K c tps = some d ∧ Has K.kinds Cd k x ∧
       Cd.data (.ADTV c tps [x]) ∧ VK K C k x x' CT ∧ VK K C (.data s) (.ADTV c tps [x]) w' CT := by
   unfold absBy at h
   split at h
-  · next x' =>
+  · next d tps' x' =>
     split at h
     · next h1 =>
       cases h
+      obtain ⟨hK, h1⟩ := h1
       obtain ⟨hn, ⟨x, hx, hd, hv⟩, h2⟩ := h1.choose_spec
-      exact ⟨hn, x, x', rfl, hx, hd, hv, h2 x hx hd hv⟩
+      exact ⟨hn, d, tps', x, x', rfl, hK, hx, hd, hv, h2 x hx hd hv⟩
     · cases h
   · cases h
 

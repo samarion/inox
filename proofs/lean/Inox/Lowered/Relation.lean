@@ -720,9 +720,9 @@ representative (`read`), with the check `chk` of their arguments. -/
 def quotArm (S : LSig) (chk : (Id → Option (Expr × LK)) → Expr → Expr → LK → Bool)
     (Γ : Id → Option (Expr × LK)) (e e' : Expr) (k : LK) : Bool :=
   match e, e' with
-  | .ADT c tps [a], .FunctionInvocation g _ [a'] =>
+  | .ADT c tps [a], .FunctionInvocation g _ [.ADT c' _ [a']] =>
     match S.absAt c tps with
-    | some (g0, s, k0) => g0 == g && (!S.isPartial || (S.invs c).isNone) && Sub (.data s) k &&
+    | some (g0, s, k0) => g0 == g && S.ctors c (erase_all (tps.map (tyAt S.tenv))) == some c' && (!S.isPartial || (S.invs c).isNone) && Sub (.data s) k &&
       chk Γ a a' k0
     | none => false
   | .FunctionInvocation f _ [a], .ADTSelector a' f' =>
@@ -1904,12 +1904,14 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
       (hqf : S.quotf f = false) (he : Lowers S Γ e e' (.data s)) :
       Lowers S Γ (.ADTSelector e f) (.ADTSelector e' f') k
   /-- A construction of a value of a quotient, which is a call of the function that gives the class
-  of the representation (`LSig.absf`). -/
-  | quot {Γ : Id → Option (Expr × LK)} {c g s : Id} {k : LK} {tps tps' : List Ty} {a a' : Expr}
+  of the construction of the datatype it is lowered to (`LSig.absf`). -/
+  | quot {Γ : Id → Option (Expr × LK)} {c c' g s : Id} {k : LK} {tps tps' tps0 : List Ty}
+      {a a' : Expr}
       (hq : S.absf c (erase_all (tps.map (tyAt S.tenv))) = some (g, s, k))
-      (htp : closedTys (tps.map (tyAt S.tenv)) = true) (ha : Lowers S Γ a a' k)
+      (htp : closedTys (tps.map (tyAt S.tenv)) = true)
+      (hc : S.ctors c (erase_all (tps.map (tyAt S.tenv))) = some c') (ha : Lowers S Γ a a' k)
       (hni : S.isPartial = true → S.invs c = none) :
-      Lowers S Γ (.ADT c tps [a]) (.FunctionInvocation g tps' [a']) (.data s)
+      Lowers S Γ (.ADT c tps [a]) (.FunctionInvocation g tps' [.ADT c' tps0 [a']]) (.data s)
   /-- A call of a function that reads the representative of the class of a value of a quotient, which
   is a selection of the field that has it (`LSig.reads`). -/
   | read {Γ : Id → Option (Expr × LK)} {f f' s : Id} {k : LK} {tps : List Ty} {a a' : Expr}

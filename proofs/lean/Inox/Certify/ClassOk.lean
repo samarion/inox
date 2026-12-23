@@ -1,0 +1,45 @@
+/- Copyright 2009-2026 EPFL, Lausanne -/
+import Inox.Source
+
+/-!
+# What the graph of a query says of the class functions of its quotients
+
+The solver gives a value of a quotient as the class of a construction of its datatype, `g (c r)`. The
+class is itself a construction, that of a member that stands for the class, so that two classes are
+equal where the equivalence `f` holds of the representations of their constructions. `ClassOk` says
+this of the graph and of the program of the query, which `Inox/Joined/QuotFacts.lean` proves of the
+link of an input with quotients, and from which `Inox/Certify/QuotientClauses.lean` takes the clauses
+of the solver.
+-/
+
+namespace Inox.Certify
+open Inox.Semantics Inox.Bridge
+
+/-- A quotient of the query: its datatype `d`, the constructor `c` of `d`, the class function `g`, and
+the equivalence `f` of the representations. -/
+structure ClassSig where
+  d : Id
+  c : Id
+  g : Id
+  f : Id
+deriving DecidableEq, Repr
+
+variable [FunTyping]
+
+/-- The class function of `q` gives the value `w` for `v`. -/
+def ClassOf (G : Graph) (O : Oracle) (P : Program) (q : ClassSig) (v w : Value) : Prop :=
+  ∃ n, fcall G O P n q.g [] [] [v] = .Ok w
+
+/-- Each value of the datatype of `q` is a construction, whose class is a value of the datatype that is
+its own class, and the equivalence of `q` holds of two representations where the classes of their
+constructions are the same, and is false of others. -/
+structure ClassOk (G : Graph) (O : Oracle) (P : Program) (D : List Data) (q : ClassSig) : Prop where
+  shape : ∀ v, HasV D v (.ADTType q.d []) → ∃ x, v = .ADTV q.c [] [x]
+  total : ∀ v, HasV D v (.ADTType q.d []) → ∃ w, ClassOf G O P q v w ∧
+    HasV D w (.ADTType q.d []) ∧ ClassOf G O P q w w
+  eqv : ∀ x y v w, HasV D (.ADTV q.c [] [x]) (.ADTType q.d []) →
+    HasV D (.ADTV q.c [] [y]) (.ADTType q.d []) → ClassOf G O P q (.ADTV q.c [] [x]) v →
+    ClassOf G O P q (.ADTV q.c [] [y]) w →
+    ∃ n b, fcall G O P n q.f [] [] [x, y] = .Ok (.BoolV b) ∧ (b = true ↔ v = w)
+
+end Inox.Certify
