@@ -59,6 +59,11 @@ that nothing covers are of them:
   the result of a call, not at a variable of the query or a ground term, of a body that may fail
   (quantifiers-with-failing-instances, certificate 3); an instance whose domain is a refined call
   (path-refined-call-in-a-quantifier-domain, certificate 1).
+* the `Holds` clause `(=> pathVar inst)` that `QuantificationTemplates.instantiateQuantification`
+  returns where a positive quantifier's structure is subsumed by one instantiated before, `inst`
+  being that quantifier's literal, printed among the clauses of the enclosing `Instance` or
+  `Unfold` rule: its meaning is a quantifier, which has a binder, and it holds where the two
+  quantifiers have the same meaning. No certificate of the corpus has one.
 * `refinement`, `result-typing`, `assumed-refinement` of an uninterpreted call: its result's
   refinement, which the refinements `Rf` give (path-refined-call-in-a-quantifier-domain,
   certificate 1, `(=> rp!0 (and uc!0 (not (= lt!1 0))))`).
