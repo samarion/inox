@@ -120,23 +120,7 @@ theorem lowInst_bag {B : Ty} {xs : List BagEntry} (h : LowInst O R L es F (.BagV
     simp at h1
   | tuple => cases u <;> simp [VK] at hv
   | mset => cases u <;> simp [VK] at hv
-  | _ => simp [repKind] at hk
-
-omit [FunTyping] in
-/-- A value of the input of a kind of `es` isn't lowered to a map. -/
-theorem lowInst_map {A B : Ty} {xs : List MapEntry} {d : Value} (h : LowInst O R L es F (.MapV A B xs d)) :
-    False := by
-  obtain ⟨k, u, hk, -, hv⟩ := h
-  cases k with
-  | data s =>
-    obtain ⟨c1, tps, vs, c', tps', tps0, ks, vs', e, e', -⟩ := vk_data_inv hv
-    cases e'
-  | int | bool | real | str | bv =>
-    unfold VK at hv
-    obtain ⟨h1, rfl⟩ := hv
-    simp at h1
-  | tuple => cases u <;> simp [VK] at hv
-  | mset => cases u <;> simp [VK] at hv
+  | mmap => cases u <;> simp [VK] at hv
   | _ => simp [repKind] at hk
 
 set_option linter.unusedTactic false in
@@ -145,7 +129,7 @@ set_option linter.unusedTactic false in
 theorem own_of_lowInst (H : QuotBase (cmpSorts R.program) O R r L Q es F) (hap : instsApart R L es = true)
     {qs : List ClassSig} (hqs : ∀ q ∈ qs, q ∈ quotClasses R r L Q es)
     (hqd : ∀ q ∈ qs, (findCtor (dataOf r) q.c).all (·.1.name == q.d) = true) :
-    ∀ (n : Nat) (v : Value) (T : Ty), sizeOf v < n → LowInst O R L es F v → HasV (dataOf r) v T →
+    ∀ (n : Nat) (v : Value) (T : Ty), sizeOf v < n → LowTight O R L es F v → HasV (dataOf r) v T →
       Own (linkGraph (cmpSorts R.program) O R r L Q es F) O (linkProgram R r L) (dataOf r) qs v
   | 0, _, _, h, _, _ => absurd h (Nat.not_lt_zero _)
   | n + 1, v, T, hn, hl, hv => by
@@ -163,8 +147,17 @@ theorem own_of_lowInst (H : QuotBase (cmpSorts R.program) O R r L Q es F) (hap :
     | GenericV => exact .generic
     | ClosureV => exact .closure
     | PropV => exact .prop
-    | BagV => exact (lowInst_bag hl).elim
-    | MapV => exact (lowInst_map hl).elim
+    | BagV => exact (lowInst_bag hl.low).elim
+    | MapV A' B' xs d =>
+      cases T <;> try (simp [HasV] at hv; done)
+      simp only [HasV, hasEs_iff] at hv
+      obtain ⟨hle, hld⟩ := lowT_map hl
+      refine .map (fun a b m => ?_) (fun a b m => ?_) ?_
+      · have := List.sizeOf_lt_of_mem m
+        exact ih a _ (by simp at hn this; omega) (hle a b m).1 (hv.2.2.2.2.2.2 _ m).1
+      · have := List.sizeOf_lt_of_mem m
+        exact ih b _ (by simp at hn this; omega) (hle a b m).2 (hv.2.2.2.2.2.2 _ m).2
+      · exact ih d _ (by simp at hn; omega) hld hv.2.2.2.2.2.1
     | TupleV vs =>
       cases T <;> try (simp [HasV] at hv; done)
       rename_i Ts
@@ -174,7 +167,7 @@ theorem own_of_lowInst (H : QuotBase (cmpSorts R.program) O R r L Q es F) (hap :
       obtain ⟨j, hj⟩ := List.mem_iff_getElem?.mp hw
       have hjl : j < Ts.length := hvs.length_eq ▸ (List.getElem?_eq_some_iff.mp hj).1
       have := List.sizeOf_lt_of_mem hw
-      exact ih w Ts[j] (by simp at hn; omega) (lowOf_comp hl hj)
+      exact ih w Ts[j] (by simp at hn; omega) (lowT_comp hl w hw)
         (Inox.Joined.hasV_comp hv hj (List.getElem?_eq_getElem hjl))
     | SetV B xs =>
       cases T <;> try (simp [HasV] at hv; done)
@@ -182,7 +175,7 @@ theorem own_of_lowInst (H : QuotBase (cmpSorts R.program) O R r L Q es F) (hap :
       simp only [HasV, hasVall_iff] at hv
       refine .set fun w hw => ?_
       have := List.sizeOf_lt_of_mem hw
-      exact ih w A (by simp at hn; omega) (lowOf_elem hl w hw) (hv.2.2 w hw)
+      exact ih w A (by simp at hn; omega) (lowT_elem hl w hw) (hv.2.2 w hw)
     | ADTV c tps vs =>
       cases T <;> try (simp [HasV] at hv; done)
       rename_i s targs
@@ -197,14 +190,14 @@ theorem own_of_lowInst (H : QuotBase (cmpSorts R.program) O R r L Q es F) (hap :
         rw [hc] at hn
         simp only [Option.all_some, beq_iff_eq] at hn
         rw [← hd, hn] at hv
-        exact lowInst_own H (hqs q hq) hap hl hv
+        exact lowInst_own H (hqs q hq) hap hl.low hv
       · obtain ⟨j, hj⟩ := List.mem_iff_getElem?.mp hw
         have hjl : j < fs.length := by
           have := hus.length_eq
           simp only [List.length_map] at this
           exact this ▸ (List.getElem?_eq_some_iff.mp hj).1
         have := List.sizeOf_lt_of_mem hw
-        exact ih w fs[j].2 (by simp at hn; omega) (lowOf_field H hl hj)
+        exact ih w fs[j].2 (by simp at hn; omega) (lowT_field H hl w hw)
           (Inox.Joined.hasV_field hv hc hj (List.getElem?_eq_getElem hjl))
 
 /-- **The graph of the query answers own values.** -/

@@ -103,7 +103,8 @@ theorem quotSig_of {Gs G : Graph} {Ps P : Program} {S : LSig} {C : Codes} {Cd : 
           (∀ v, hs vs = .Ok v → Has S.kinds Cd k v ∧ ∃ v', VK S.cmap C k v v' CT ∧ gg vs' = .Ok v') ∧
           (hs vs = .Stuck → gg vs' = .Stuck))
     (ctors : ∀ c tps s ks, S.kinds c tps = some (s, ks) → E s = true →
-      ∃ c', S.ctors c tps = some c') :
+      ∃ c', S.ctors c tps = some c')
+    (keys : ∀ c tps s ks, S.kinds c tps = some (s, ks) → E s = true → keysIns S.eqSorts ks = true) :
     QuotSig Gs (quotGraph S C Cd CT N Q G) Ps P S C Cd CT E ch N where
   inl := inl
   inv := inv
@@ -111,6 +112,7 @@ theorem quotSig_of {Gs G : Graph} {Ps P : Program} {S : LSig} {C : Codes} {Cd : 
   quots c h := by
     simpa only [hS.quots, Option.isSome_eq_false_iff, Option.isNone_iff_eq_none] using h
   ctors := ctors
+  keys := keys
   abs c tps g s k h := by
     rw [hS.absf] at h
     unfold Quots.absf at h

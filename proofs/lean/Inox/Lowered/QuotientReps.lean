@@ -26,7 +26,7 @@ open Inox.Quotient (Ev Veq Shape HasS Laws ctorSort least least_spec choice_leas
 
 mutual
 /-- The kinds of the representations of quotients, whose equality the lowering keeps: integers,
-Booleans, reals, strings, bit-vectors, the values of the datatypes of `E`, and tuples and sets of
+Booleans, reals, strings, bit-vectors, the values of the datatypes of `E`, and tuples, sets and maps of
 these. -/
 def repKind (E : Id → Bool) : LK → Bool
   | .int | .bool | .real | .str => true
@@ -34,12 +34,47 @@ def repKind (E : Id → Bool) : LK → Bool
   | .data s => E s
   | .tuple ks => repKinds E ks
   | .mset _ e => repKind E e
+  | .mmap _ _ k w => repKind E k && repKind E w
   | _ => false
 /-- `repKind` of each kind. -/
 def repKinds (E : Id → Bool) : List LK → Bool
   | [] => true
   | k :: ks => repKind E k && repKinds E ks
 end
+
+mutual
+/-- The keys of the maps in the values of the kind are of kinds of elements of `E` (`elK`): those of
+maps in tuples, sets and the values of maps, not those in the fields of datatypes. -/
+def keysIn (E : Id → Bool) : LK → Bool
+  | .tuple ks => keysIns E ks
+  | .mset _ e => keysIn E e
+  | .mmap _ _ k w => elK E k && keysIn E w
+  | _ => true
+/-- `keysIn` of each kind. -/
+def keysIns (E : Id → Bool) : List LK → Bool
+  | [] => true
+  | k :: ks => keysIn E k && keysIns E ks
+end
+
+mutual
+theorem keysIn_of_elK {E : Id → Bool} : ∀ {k : LK}, elK E k = true → keysIn E k = true
+  | .tuple ks, h => keysIns_of_elKs (ks := ks) h
+  | .mset _ e, h => keysIn_of_elK (k := e) h
+  | .mmap _ _ k w, h => by
+    simp only [elK, keysIn, Bool.and_eq_true] at h ⊢; exact ⟨h.1, keysIn_of_elK h.2⟩
+  | .int, _ | .bool, _ | .real, _ | .bv _ _, _ | .str, _ | .char, _ | .unit, _ | .wrap _, _
+  | .sbv _, _ | .fp _ _, _ | .rm, _ | .data _, _ | .prim, _ | .any, _ | .code _, _ | .fn _ _, _
+  | .tupd _ _, _ => rfl
+theorem keysIns_of_elKs {E : Id → Bool} : ∀ {ks : List LK}, elKs E ks = true → keysIns E ks = true
+  | [], _ => rfl
+  | k :: ks, h => by
+    simp only [elKs, keysIns, Bool.and_eq_true] at h ⊢
+    exact ⟨keysIn_of_elK h.1, keysIns_of_elKs h.2⟩
+end
+
+theorem keysIns_all {E : Id → Bool} : ∀ ks : List LK, keysIns E ks = ks.all (keysIn E)
+  | [] => rfl
+  | k :: ks => by rw [keysIns, keysIns_all ks]; rfl
 
 theorem repKinds_all {E : Id → Bool} : ∀ ks : List LK, repKinds E ks = ks.all (repKind E)
   | [] => rfl
@@ -78,6 +113,7 @@ def kShape (σ : Id → Id) (D : Id → List Ty) : LK → Shape
   | .data s => .adt (σ s) (D s)
   | .tuple ks => .tuple (kShapes σ D ks)
   | .mset _ e => .set (kShape σ D e)
+  | .mmap _ _ k w => .map (kShape σ D k) (kShape σ D w)
   | _ => .base .none
 /-- `kShape` of each kind. -/
 def kShapes (σ : Id → Id) (D : Id → List Ty) : List LK → List Shape
@@ -119,6 +155,9 @@ theorem RepKinds.hasS (hS : RepKinds O Ps T Cd E D σ F Rep) {k : LK} {v : Value
       · exact ih hk.1
       · exact hs p hp
   | mset _ _ _ ih => exact .set fun x hx => ih x hx hk
+  | mmap _ _ _ _ _ _ ihk ihw ihd =>
+    simp only [repKind, Bool.and_eq_true] at hk
+    exact .map (fun a b h => ihk a b h hk.1) (fun a b h => ihw a b h hk.2) (ihd hk.2)
   | _ => simp [repKind] at hk
 
 theorem has_tuple_length : ∀ {vs : List Value} {ks : List LK},
@@ -272,6 +311,27 @@ theorem chosen_ends (hO : O.Sound) (hQ : QuotKinds Ps T E D σ)
           exact ⟨_, .cons hw hws⟩
       obtain ⟨ws, hws⟩ := hex fun _ h => h
       exact ⟨_, .set hws⟩
+    | @mmap k' w' A B A' B' xs d hk' hw' hd _ _ _ =>
+      simp only [repKind, Bool.and_eq_true] at hk
+      have hex : ∀ {ys : List MapEntry}, (∀ e ∈ ys, e ∈ xs) →
+          ∃ zs, RepVE (chosenRep O Ps F Rep) ys zs := by
+        intro ys
+        induction ys with
+        | nil => exact fun _ => ⟨_, .nil⟩
+        | cons e ys ihv =>
+          intro hv
+          obtain ⟨a, b⟩ := e
+          have hm := hv _ (.head _)
+          obtain ⟨a', ha⟩ := ih (k := k') (Nat.lt_of_lt_of_le (Inox.Quotient.size_map_key hm)
+            (Nat.le_of_lt_succ hn)) hk.1 (hk' a b hm)
+          obtain ⟨b', hb⟩ := ih (k := w') (Nat.lt_of_lt_of_le (Inox.Quotient.size_map_val hm)
+            (Nat.le_of_lt_succ hn)) hk.2 (hw' a b hm)
+          obtain ⟨zs, hzs⟩ := ihv fun x hx => hv x (.tail _ hx)
+          exact ⟨_, .cons ha hb hzs⟩
+      obtain ⟨zs, hzs⟩ := hex fun _ h => h
+      obtain ⟨e, he⟩ := ih (k := w') (Nat.lt_of_lt_of_le Inox.Quotient.size_map_default
+        (Nat.le_of_lt_succ hn)) hk.2 hd
+      exact ⟨_, .map hzs he⟩
     | _ => simp [repKind] at hk
 
 open Classical in
@@ -318,7 +378,7 @@ theorem lows_of_repV (hO : O.Sound) (hQ : QuotKinds Ps T E D σ)
       Has T Cd k v → LowsK O Ps F Rep v w
   | _, _, _, .leaf hl, hk, h => by
     cases h with
-    | data | tupleNil | tupleCons | mset => simp [isLeaf] at hl
+    | data | tupleNil | tupleCons | mset | mmap => simp [isLeaf] at hl
     | int | bool | real | str | bv => exact .base rfl
     | _ => simp [repKind] at hk
   | _, _, _, .tuple (vs := vs) hs, hk, h => by
@@ -337,7 +397,13 @@ theorem lows_of_repV (hO : O.Sound) (hQ : QuotKinds Ps T E D σ)
       obtain ⟨ps, rfl, rfl, h3⟩ := lows_of_repSet hO hQ hS hL hs hk h
       exact .set h3
     | _ => simp [repKind] at hk
-  | _, _, _, .map _ _, hk, h => by cases h <;> simp [repKind] at hk
+  | _, _, _, .map hs hd, hk, h => by
+    cases h with
+    | mmap hh hw hdh hA hB hn =>
+      simp only [repKind, Bool.and_eq_true] at hk
+      obtain ⟨ps, rfl, rfl, h3, h4⟩ := lows_of_repVE hO hQ hS hL hs hk.1 hk.2 hh hw
+      exact .map h3 h4 (lows_of_repV hO hQ hS hL hd hk.2 hdh)
+    | _ => simp [repKind] at hk
   | _, _, _, .adt (c := c) (tps := tps) hs, hk, h => by
     have hH := h
     cases h with
@@ -394,6 +460,25 @@ theorem lows_of_repSet (hO : O.Sound) (hQ : QuotKinds Ps T E D σ)
     rcases List.mem_cons.mp hp with rfl | hp
     · exact lows_of_repV hO hQ hS hL hv hk (h _ (.head _))
     · exact h3 p hp
+theorem lows_of_repVE (hO : O.Sound) (hQ : QuotKinds Ps T E D σ)
+    (hS : RepKinds O Ps T Cd E D σ F Rep) (hL : Laws O Ps Rep) :
+    ∀ {xs ys : List MapEntry} {k w : LK}, RepVE (chosenRep O Ps F Rep) xs ys → repKind E k = true →
+      repKind E w = true → (∀ a b, MapEntry.MapEntry a b ∈ xs → Has T Cd k a) →
+      (∀ a b, MapEntry.MapEntry a b ∈ xs → Has T Cd w b) →
+        ∃ ps : List ((Value × Value) × (Value × Value)), Inox.Quotient.mapL ps = xs ∧
+          ys = Inox.Quotient.mapR ps ∧ (∀ p ∈ ps, LowsK O Ps F Rep p.1.1 p.1.2) ∧
+            ∀ p ∈ ps, LowsK O Ps F Rep p.2.1 p.2.2
+  | _, _, _, _, .nil, _, _, _, _ => ⟨[], rfl, rfl, fun _ h => (by cases h), fun _ h => (by cases h)⟩
+  | _, _, _, _, .cons (a := a) (a' := a') (b := b) (b' := b') ha hb hs, hk, hw, hh, hhw => by
+    obtain ⟨ps, rfl, rfl, h3, h4⟩ := lows_of_repVE hO hQ hS hL hs hk hw
+      (fun x y h => hh x y (.tail _ h)) (fun x y h => hhw x y (.tail _ h))
+    refine ⟨((a, a'), (b, b')) :: ps, rfl, rfl, fun p hp => ?_, fun p hp => ?_⟩
+    · rcases List.mem_cons.mp hp with rfl | hp
+      · exact lows_of_repV hO hQ hS hL ha hk (hh _ _ (.head _))
+      · exact h3 p hp
+    · rcases List.mem_cons.mp hp with rfl | hp
+      · exact lows_of_repV hO hQ hS hL hb hw (hhw _ _ (.head _))
+      · exact h4 p hp
 end
 
 /-- The input compares two values of a kind of `E` with enough fuel, and a program without

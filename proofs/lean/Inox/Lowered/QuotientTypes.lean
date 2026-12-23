@@ -37,6 +37,7 @@ def kindTy (σ : Id → Id) (D : Id → List Ty) : LK → Ty
   | .data s => .ADTType (σ s) (D s)
   | .tuple ks => .TupleType (kindTys σ D ks)
   | .mset _ e => .SetType (kindTy σ D e)
+  | .mmap _ _ k w => .MapType (kindTy σ D k) (kindTy σ D w)
   | _ => .UnitType
 /-- `kindTy` of each kind. -/
 def kindTys (σ : Id → Id) (D : Id → List Ty) : List LK → List Ty
@@ -55,6 +56,9 @@ def setTags (σ : Id → Id) (D : Id → List Ty) : LK → Bool
   | .tuple ks => setTagss σ D ks
   | .mset A e => optTyEq A (some (kindTy σ D e)) &&
     optTyEq (some (erase (kindTy σ D e))) (some (kindTy σ D e)) && setTags σ D e
+  | .mmap A B k w => optTyEq A (some (kindTy σ D k)) && optTyEq B (some (kindTy σ D w)) &&
+    optTyEq (some (erase (kindTy σ D k))) (some (kindTy σ D k)) &&
+    optTyEq (some (erase (kindTy σ D w))) (some (kindTy σ D w)) && setTags σ D k && setTags σ D w
   | _ => true
 /-- `setTags` of each kind. -/
 def setTagss (σ : Id → Id) (D : Id → List Ty) : List LK → Bool
@@ -135,6 +139,11 @@ theorem hasE_of_has (hQ : QuotKinds Ps T E D σ) (hK : KindTys Ps T E D σ)
   | mset _ hA hn ih =>
     simp only [setTags, Bool.and_eq_true] at ht
     exact .set (hA _ (optTyEq_eq ht.1.1)) hn fun x hx => ih x hx hk ht.2
+  | mmap _ _ _ hA hB hn ihk ihw ihd =>
+    simp only [repKind, Bool.and_eq_true] at hk
+    simp only [setTags, Bool.and_eq_true] at ht
+    exact .map (fun x v m => ihk x v m hk.1 ht.1.2) (fun x v m => ihw x v m hk.2 ht.2)
+      (ihd hk.2 ht.2) (hA _ (optTyEq_eq ht.1.1.1.1.1)) (hB _ (optTyEq_eq ht.1.1.1.1.2)) hn
   | @data s c tps ks vs hc h hv ih =>
     replace hk : E s = true := hk
     obtain ⟨hks, hD⟩ := hQ.eqOk _ _ _ _ hc hk
@@ -189,7 +198,7 @@ theorem has_of_hasE (hQ : QuotKinds Ps T E D σ) (hK : KindTys Ps T E D σ)
     rintro k rfl hk hT
     cases k <;> simp only [repKind] at hk <;> simp only [kindTy, prim_has_type] at h <;>
       try cases hk
-    case prim.data | prim.tuple | prim.mset => cases h
+    case prim.data | prim.tuple | prim.mset | prim.mmap => cases h
     all_goals split at h <;> try cases h
     · exact .int _
     · exact .bool _
@@ -228,6 +237,14 @@ theorem has_of_hasE (hQ : QuotKinds Ps T E D σ) (hK : KindTys Ps T E D σ)
     simp only [setTags, Bool.and_eq_true] at hT
     exact .mset (fun x hx => ih x hx rfl hk hT.2)
       (fun T h => by rw [optTyEq_eq hT.1.1] at h; cases h; exact hb) hn
+  | map _ _ _ hb hc hn ih1 ih2 ih3 =>
+    intro k hA hk hT
+    cases k <;> simp only [repKind] at hk <;> simp only [kindTy] at hA <;> cases hA
+    simp only [Bool.and_eq_true] at hk
+    simp only [setTags, Bool.and_eq_true] at hT
+    exact .mmap (fun x v m => ih1 x v m rfl hk.1 hT.1.2) (fun x v m => ih2 x v m rfl hk.2 hT.2)
+      (ih3 rfl hk.2 hT.2) (fun T h => by rw [optTyEq_eq hT.1.1.1.1.1] at h; cases h; exact hb)
+      (fun T h => by rw [optTyEq_eq hT.1.1.1.1.2] at h; cases h; exact hc) hn
   | _ =>
     intro k hA hk hT
     cases k <;> simp [repKind, kindTy] at hk hA
@@ -338,6 +355,10 @@ theorem hasS_of_has {C : Bool → Id → Bool} {Et : Id → Bool} (hO : O.Sound)
       · exact ih hk.1
       · exact hs p hp
   | mset _ _ _ ih => exact fun hk => .set fun x hx => ih x hx hk
+  | mmap _ _ _ _ _ _ ihk ihw ihd =>
+    intro hk
+    simp only [repKind, Bool.and_eq_true] at hk
+    exact .map (fun x v m => ihk x v m hk.1) (fun x v m => ihw x v m hk.2) (ihd hk.2)
   | @data s c tps ks vs hc h hv ih =>
     intro hk
     replace hk : E s = true := hk

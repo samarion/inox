@@ -41,6 +41,7 @@ def kindLowTy (nm : Id → Id) : LK → Ty
   | .data s => .ADTType (nm s) []
   | .tuple ks => .TupleType (kindLowTys nm ks)
   | .mset _ e => .SetType (kindLowTy nm e)
+  | .mmap _ _ k w => .MapType (kindLowTy nm k) (kindLowTy nm w)
   | _ => .UnitType
 /-- `kindLowTy` of each kind. -/
 def kindLowTys (nm : Id → Id) : List LK → List Ty
@@ -91,7 +92,7 @@ variable [FunTyping] {D : List Data} {K : CMap} {C : Codes} {CT : DCodes} {Cd : 
 /-- The query has the type of the kind where this is one of tuples or of sets. -/
 def PartsOk (D : List Data) (nm : Id → Id) (k : LK) : Prop :=
   match k with
-  | .tuple _ | .mset _ _ => FragTy D (kindLowTy nm k)
+  | .tuple _ | .mset _ _ | .mmap _ _ _ _ => FragTy D (kindLowTy nm k)
   | _ => True
 
 omit [FunTyping] in
@@ -103,27 +104,33 @@ def LowTyped (D : List Data) (nm : Id → Id) (k : LK) (w : Value) : Prop := Has
 
 /-- The values of the kinds of `E` have lowerings of the types of the kinds in the query, where their
 values of quotients are their own representatives. -/
-theorem lowersTo_typed (hD : KindData D K E nm) (hDO : DataOk D)
-    (hK : ∀ c tps s ks, K.kinds c tps = some (s, ks) → E s = true → ∃ c', K c tps = some c') :
+theorem lowersTo_typed (hD : KindData D K E nm) (hDO : DataOk D) (hKF : KindsFn K.kinds)
+    (hK : ∀ c tps s ks, K.kinds c tps = some (s, ks) → E s = true → ∃ c', K c tps = some c')
+    (hI : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d) :
     LowersTo K Cd C CT E (LowTyped D nm) (PartsOk D nm) := by
+  have hF : FoCtors E K.kinds := ⟨hKF, fun c s tps ks hc hs =>
+    let ⟨_, hc'⟩ := hK _ _ _ _ hc hs
+    repKinds_foKs (by rw [repKinds_all]; exact (hD _ _ _ _ _ hc hs hc').1)⟩
   suffices H : ∀ {k : LK} {v : Value}, Has K.kinds ⟨Cd.code, fun _ => True⟩ k v →
-      (PartsOk D nm k → repKind E k = true → ∃ w, HasV D w (kindLowTy nm k) ∧ Own.VK K C k v w CT) ∧
+      (PartsOk D nm k → repKind E k = true → ∃ w, HasV D w (kindLowTy nm k) ∧ TOwn K C CT k v w) ∧
         ∀ ks vs, k = .tuple ks → v = .TupleV vs → ks.all (repKind E) = true →
           FragTys D (ks.map (kindLowTy nm)) → ∃ ws, HasVs D ws (ks.map (kindLowTy nm)) ∧
-            Own.VKs K C ks vs ws CT from fun k v hG hk h => (H h).1 hG hk
+            TOwns K C CT ks vs ws from fun k v hG hk h => (H h).1 hG hk
   intro k v h
   induction h with
-  | int n => exact ⟨fun _ _ => ⟨.IntV n, trivial, ⟨_, rfl⟩, rfl⟩, fun _ _ h => by cases h⟩
-  | bool b => exact ⟨fun _ _ => ⟨.BoolV b, trivial, ⟨_, rfl⟩, rfl⟩, fun _ _ h => by cases h⟩
+  | int n => exact ⟨fun _ _ => ⟨.IntV n, trivial, .scalar rfl ⟨⟨_, rfl⟩, rfl⟩⟩, fun _ _ h => by cases h⟩
+  | bool b => exact ⟨fun _ _ => ⟨.BoolV b, trivial, .scalar rfl ⟨⟨_, rfl⟩, rfl⟩⟩, fun _ _ h => by cases h⟩
   | @real n d h =>
-    exact ⟨fun _ _ => ⟨.RealV n d, rat_of_canon h.1 h.2, ⟨_, _, rfl, h⟩, rfl⟩, fun _ _ h => by cases h⟩
-  | @str cs h => exact ⟨fun _ _ => ⟨.StringV cs, h, ⟨_, rfl, h⟩, rfl⟩, fun _ _ h => by cases h⟩
+    exact ⟨fun _ _ => ⟨.RealV n d, rat_of_canon h.1 h.2, .scalar rfl ⟨⟨_, _, rfl, h⟩, rfl⟩⟩,
+      fun _ _ h => by cases h⟩
+  | @str cs h =>
+    exact ⟨fun _ _ => ⟨.StringV cs, h, .scalar rfl ⟨⟨_, rfl, h⟩, rfl⟩⟩, fun _ _ h => by cases h⟩
   | @bv s w x h =>
-    exact ⟨fun _ _ => ⟨.BVV s w x, ⟨rfl, rfl, h⟩, ⟨_, rfl, h⟩, rfl⟩, fun _ _ h => by cases h⟩
+    exact ⟨fun _ _ => ⟨.BVV s w x, ⟨rfl, rfl, h⟩, .scalar rfl ⟨⟨_, rfl, h⟩, rfl⟩⟩, fun _ _ h => by cases h⟩
   | tupleNil =>
-    refine ⟨fun hT _ => ⟨.TupleV [], ⟨hT, trivial⟩, trivial⟩, fun ks vs h1 h2 _ _ => ?_⟩
+    refine ⟨fun hT _ => ⟨.TupleV [], ⟨hT, trivial⟩, .tuple .nil⟩, fun ks vs h1 h2 _ _ => ?_⟩
     cases h1; cases h2
-    exact ⟨[], trivial, trivial⟩
+    exact ⟨[], trivial, .nil⟩
   | tupleCons _ _ ih ihr =>
     refine (fun h => ⟨fun hT hk => ?_, h⟩) ?_
     · intro ks vs h1 h2 hk hF
@@ -131,21 +138,64 @@ theorem lowersTo_typed (hD : KindData D K E nm) (hDO : DataOk D)
       simp only [List.all_cons, Bool.and_eq_true] at hk
       obtain ⟨w, a1, a2⟩ := ih.1 (partsOk_of_frag hF.1) hk.1
       obtain ⟨ws, b1, b2⟩ := ihr.2 _ _ rfl rfl hk.2 hF.2
-      exact ⟨w :: ws, ⟨a1, b1⟩, a2, b2⟩
+      exact ⟨w :: ws, ⟨a1, b1⟩, .cons a2 b2⟩
     · have hT : FragTy D (kindLowTy nm (.tuple _)) := hT
       have hF := (fragTy_tuple hT).1
       rw [kindLowTys_map] at hF
       obtain ⟨ws, h1, h2⟩ := h _ _ rfl rfl (repKind_tuple.symm.trans hk) (fragTys_iff.mpr hF)
-      exact ⟨.TupleV ws, by rw [kindLowTy, kindLowTys_map] at hT ⊢; exact ⟨hT, h1⟩, h2⟩
+      exact ⟨.TupleV ws, by rw [kindLowTy, kindLowTys_map] at hT ⊢; exact ⟨hT, h1⟩, .tuple h2⟩
   | @mset e A A' xs _ _ _ ih =>
     refine ⟨fun hT hk => ?_, fun _ _ h => by cases h⟩
     have hT : FragTy D (.SetType (kindLowTy nm e)) := hT
-    obtain ⟨ws, h⟩ := pm_ex (R := fun x w => HasV D w (kindLowTy nm e) ∧ Own.VK K C e x w CT)
+    obtain ⟨ws, h⟩ := pm_ex (R := fun x w => HasV D w (kindLowTy nm e) ∧ TOwn K C CT e x w)
       fun x hx => (ih x hx).1 (partsOk_of_frag hT.1) hk
+    classical
+    let f : Value → Value := fun x' => if h : ∃ x ∈ xs, TOwn K C CT e x x' then h.choose else x'
+    have hf : ∀ x' ∈ ws, f x' ∈ xs ∧ TOwn K C CT e (f x') x' := fun x' hx' => by
+      have h' : ∃ x ∈ xs, TOwn K C CT e x x' := let ⟨x, hx, r⟩ := h.2 x' hx'; ⟨x, hx, r.2⟩
+      simp only [f, dite_eq_left h']
+      exact h'.choose_spec
     refine ⟨.SetV (kindLowTy nm e) ws, ⟨erase_frag hT.1, hT, hasVall_iff.mpr fun w hw => ?_⟩,
-      pm_mono (fun _ _ h => h.2) h⟩
+      .set (pm_mono (fun _ _ h => h.2.vk) h) f (fun x' hx' => (hf x' hx').1) fun x' hx' => (hf x' hx').2⟩
     obtain ⟨_, -, h, -⟩ := h.2 w hw
     exact h
+  | @mmap k w A B A' B' xs d hk' _ _ _ _ _ ihk ihw ihd =>
+    refine ⟨fun hT hk => ?_, fun _ _ h => by cases h⟩
+    have hT : FragTy D (.MapType (kindLowTy nm k) (kindLowTy nm w)) := hT
+    simp only [repKind, Bool.and_eq_true] at hk
+    have hfo := repKind_foK hk.1
+    obtain ⟨d', hd1, hd2⟩ := ihd.1 (partsOk_of_frag hT.2.1) hk.2
+    obtain ⟨xs', h, he⟩ := lowering_maps
+      (Rk := fun x x' => HasV D x' (kindLowTy nm k) ∧ Own.VK K C k x x' CT)
+      (Rw := fun x x' => HasV D x' (kindLowTy nm w) ∧ Own.VK K C w x x' CT)
+      (Pk := TOwn K C CT k) (Pw := TOwn K C CT w)
+      (fun a a' b b' fa fb h1 h2 => Own.vk_keepsD hI hF hfo a a' b b' fa fb h1.2 h2.2)
+      (fun x y x' h he => ⟨h.1, Own.vk_leftD k x y x' h.2 he⟩) ⟨hd1, hd2.vk⟩
+      (fun a b m => has_foV hF (hk' a b m) hfo)
+      fun a b m =>
+        let ⟨a', a1, a2⟩ := (ihk a b m).1 (partsOk_of_frag hT.1) hk.1
+        let ⟨b', b1, b2⟩ := (ihw a b m).1 (partsOk_of_frag hT.2.1) hk.2
+        ⟨⟨a', ⟨a1, a2.vk⟩, a2⟩, b', ⟨b1, b2.vk⟩, b2⟩
+    classical
+    let P : Value → Value → Value × Value → Prop := fun a' b' p =>
+      MapEntry.MapEntry p.1 p.2 ∈ xs ∧ TOwn K C CT k p.1 a' ∧ TOwn K C CT w p.2 b'
+    let g : Value → Value → Value × Value := fun a' b' =>
+      if h : ∃ p, P a' b' p then h.choose else (a', b')
+    have hg : ∀ a' b', MapEntry.MapEntry a' b' ∈ xs' → P a' b' (g a' b') := fun a' b' m => by
+      have h' : ∃ p, P a' b' p := let ⟨a, b, m, r1, r2⟩ := he a' b' m; ⟨(a, b), m, r1, r2⟩
+      simp only [g, dite_eq_left h']
+      exact h'.choose_spec
+    refine ⟨.MapV (kindLowTy nm k) (kindLowTy nm w) xs' d', ⟨erase_frag hT.1, erase_frag hT.2.1, hT.1,
+      hT.2.1, hT.2.2, hd1, hasEs_iff.mpr fun e he => ?_⟩,
+      .map (lookRel_mono (fun _ _ h => h.2) (fun _ _ h => h.2) h) (fun a' b' => (g a' b').1)
+        (fun a' b' => (g a' b').2) (fun a' b' m => (hg a' b' m).1) (fun a' b' m => (hg a' b' m).2.1)
+        (fun a' b' m => (hg a' b' m).2.2) hd2⟩
+    obtain ⟨a', b'⟩ := e
+    refine ⟨?_, ?_⟩
+    · obtain ⟨_, -, r, -⟩ := h.2.2.1 a' (by rw [entryKeys_eq_map]; exact List.mem_map.mpr ⟨_, he, rfl⟩)
+      exact r.1
+    · obtain ⟨_, r⟩ := h.2.2.2 a' b' he
+      exact r.1
   | @data s c tps ks vs hc h hd ih =>
     refine ⟨fun _ hk => ?_, fun _ _ h => by cases h⟩
     obtain ⟨c', hc'⟩ := hK _ _ _ _ hc hk
@@ -158,7 +208,7 @@ theorem lowersTo_typed (hD : KindData D K E nm) (hDO : DataOk D)
       exact hDO.fields d hdm _ (List.mem_of_getElem? hcm) f hf'
     obtain ⟨ws, h1, h2⟩ := ih.2 _ _ rfl rfl he hF
     rw [← hfs] at h1
-    exact ⟨.ADTV c' [] ws, ⟨rfl, d, i, fs, hf, hnm, h1⟩, Own.vk_data.mpr (.mk hc' hc (Own.vks_rels.mp h2))⟩
+    exact ⟨.ADTV c' [] ws, ⟨rfl, d, i, fs, hf, hnm, h1⟩, .data hc' hc h2⟩
   | _ => exact ⟨fun _ h => by simp [repKind] at h, fun _ _ h => by cases h⟩
 
 end

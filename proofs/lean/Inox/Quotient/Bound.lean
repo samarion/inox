@@ -322,7 +322,7 @@ theorem noFn_hasE {O : Oracle} {P : Program} {W : Id → List Ty → Bool}
   | generic => intro _; exact .scalar rfl
   | set _ _ _ ih => intro hd; exact .set fun x m => ih x m (by simpa only [detB] using hd)
   | bag _ _ _ ih => intro hd; exact .bag fun x n m => ih x n m (by simpa only [detB] using hd)
-  | map _ _ _ i1 i2 i3 =>
+  | map _ _ _ _ _ _ i1 i2 i3 =>
     intro hd
     simp only [detB, Bool.and_eq_true] at hd
     exact .map (fun x v m => i1 x v m hd.1) (fun x v m => i2 x v m hd.2) (i3 hd.2)
@@ -895,7 +895,7 @@ theorem det_holds {t : Ty} {v f : Value} (h : HasE O P t v) (ht : detB V t = tru
     exact ih _ m (detBs_mem (by simpa only [detB] using ht) _ (List.of_mem_zip m).2) hf
   | set => cases hf
   | bag => cases hf
-  | map _ _ _ _ ih ih' =>
+  | map _ _ _ _ _ _ _ ih ih' =>
     simp only [detB, Bool.and_eq_true] at ht
     cases hf with
     | entry m hf => exact ih _ _ m ht.2 hf
