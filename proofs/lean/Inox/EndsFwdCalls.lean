@@ -348,7 +348,7 @@ theorem apply_stuck (hcl : S.totalFns = true) {ks : List Kind} {k : Kind} {fv fv
       exact .of (max (m + 1) 1) fun f hf => by
         rw [apply_eq, dite_eq_right_of_eq_false (eq_false (by omega)), ← hp, hbs']
         exact hm _ (by omega)
-  | @const b w _ hb ks ps ps' tys tys' vars vars' hp ht hty =>
+  | @const b w _ _ hb _ ks ps ps' tys tys' vars vars' hp ht hty =>
     rw [apply_eq] at hst
     have hpos : ¬ fuel ≤ 0 := fun h => by rw [dite_eq_left_of_eq_true (eq_true h)] at hst; cases hst
     rw [dite_eq_right_of_eq_false (eq_false hpos)] at hst
