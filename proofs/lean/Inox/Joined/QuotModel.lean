@@ -84,14 +84,14 @@ def dispatchOk (R : InputRead) (r : TermSteps) (L : Link) (Q : Quots) (es : List
         s.params.all fun p => qArg (foDatas (dataOf r)) p.2
     | none => true
 
-/-- The graph may answer the calls of the function of the equation `e`: it is marked so, its results are of a
-kind whose equality is kept, in a plain type, and it is neither a predicate nor marked safe and checks no
+/-- The graph may answer the calls of the function of the equation `e`: it is marked so, its results are
+scalars or of a kind whose equality is kept, in a plain type, and it is neither a predicate nor marked safe and checks no
 refinements of its results. -/
 def ansEqOk (R : InputRead) (r : TermSteps) (L : Link) (es : List Id) (e : Equation) : Bool :=
   e.answered && !(sigOf e).prop && !(sigOf e).safe && e.refs.isEmpty &&
   plainQField (plainDatas (dataOf r)) (sigOf e).ret &&
   L.φ.all fun (h, g) => g != (sigOf e).name || match (L.sig R).funs (L.fn h) (L.θs.lookup h) with
-    | some (_, _, k) => repKind es.contains k
+    | some (_, _, k) => repKind es.contains k || k.eqB .prim
     | none => true
 
 /-- The functions of `Q.ans` are neither class functions, dispatchers nor typing symbols, and their
