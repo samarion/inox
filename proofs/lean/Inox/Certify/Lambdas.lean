@@ -57,12 +57,13 @@ def srcFun (R : InputRead) (f : Id) : Option (List Id × Expr) :=
 variables are those that the link matches with those of `e`, and the functions that it calls are
 those that the link lowers to the functions that `e` calls, at the type arguments of the instance,
 where `pre` and `ctx` are those of the link and `fns` gives the function of the input and the type
-arguments (`Link.callOf`). It is only a candidate, which `capExprB` checks. -/
-def unlink (pre : Id → Option Id) (ctx : Id → Option (Expr × LK))
+arguments (`Link.callOf`). The literals of bit-vectors are signed if `sg` holds: the query has the bits
+only. It is only a candidate, which `capExprB` checks. -/
+def unlink (sg : Bool) (pre : Id → Option Id) (ctx : Id → Option (Expr × LK))
     (fns : Id → Option (Id × List Ty)) : Nat → Expr → Expr
   | 0, e => e
   | n + 1, e =>
-    let re := unlink pre ctx fns n
+    let re := unlink sg pre ctx fns n
     let var (y : Id) : Expr := .Variable ((pre y).getD y)
     match e with
     | .Variable y => var y
@@ -84,6 +85,20 @@ def unlink (pre : Id → Option Id) (ctx : Id → Option (Expr × LK))
     | .And es => .And (es.map re)
     | .Or es => .Or (es.map re)
     | .IfExpr c a b => .IfExpr (re c) (re a) (re b)
+    | .BVLiteral s w x => .BVLiteral (s || sg) w x
+    | .StringConcat a b => .StringConcat (re a) (re b)
+    | .StringLength a => .StringLength (re a)
+    | .SubString a b c => .SubString (re a) (re b) (re c)
+    | .SetAdd s a => .SetAdd (re s) (re a)
+    | .FiniteSet es T => .FiniteSet (es.map re) T
+    | .ElementOfSet a s => .ElementOfSet (re a) (re s)
+    | .SubsetOf a b => .SubsetOf (re a) (re b)
+    | .SetUnion a b => .SetUnion (re a) (re b)
+    | .SetIntersection a b => .SetIntersection (re a) (re b)
+    | .SetDifference a b => .SetDifference (re a) (re b)
+    | .FiniteMap [] d A B => .FiniteMap [] (re d) A B
+    | .MapApply m k => .MapApply (re m) (re k)
+    | .MapUpdated m k v => .MapUpdated (re m) (re k) (re v)
     | .FunctionInvocation g _ es =>
       match fns g with
       | some (f, θ) => .FunctionInvocation f θ (es.map re)
@@ -95,20 +110,25 @@ arguments of its instance. -/
 def _root_.Inox.Joined.Link.callOf (L : Link) (g : Id) : Option (Id × List Ty) :=
   (L.φ.find? (·.2 == g)).map fun (h, _) => (L.fn h, (L.θs.lookup h).getD [])
 
-/-- The expression of the input that is lowered at the kind `k` to an expression of the query whose term
-is `u`, of the type `T`, and that always has a value (`classOf`), if there is one: its variables are those
-of `ctx`, and `pre` gives the candidates (`unlink`). -/
-def exprTerm? (R : InputRead) (L : Link) (D : List Data) (S : List Sig) (Γ : List (Id × Ty))
+/-- `exprTerm?`, for the candidate whose literals of bit-vectors are signed if `sg` holds. -/
+def exprTermAt? (sg : Bool) (R : InputRead) (L : Link) (D : List Data) (S : List Sig) (Γ : List (Id × Ty))
     (pre : Id → Option Id) (ctx : Id → Option (Expr × LK)) (k : LK) (T : Ty) (u : SmtTerm) : Option Expr :=
   let e' := Inox.Bridge.backG ((D.filter (·.tuple)).map fun d => nm d.name) {} [] u
-  let e := unlink pre ctx L.callOf 1000 e'
+  let e := unlink sg pre ctx L.callOf 1000 e'
   if decide (tr D S Γ e' = u) &&
     (match infer D S Γ e' with
       | some k' => tyBeq k'.ty T
       | none => false) &&
     (classOf (srcFun R) 1000 (((fvE e).eraseDups.filterMap fun x =>
       (ctx x).map fun a => (x, ValClass.ofKind a.2))) e).isSome &&
-    lowersCheck (L.sig R) 1000 ctx e e' k then some e else none
+    lamLowersB (L.sig R) ctx e e' k then some e else none
+
+/-- The expression of the input that is lowered at the kind `k` to an expression of the query whose term
+is `u`, of the type `T`, and that always has a value (`classOf`), if there is one: its variables are those
+of `ctx`, and `pre` gives the candidates (`unlink`). -/
+def exprTerm? (R : InputRead) (L : Link) (D : List Data) (S : List Sig) (Γ : List (Id × Ty))
+    (pre : Id → Option Id) (ctx : Id → Option (Expr × LK)) (k : LK) (T : Ty) (u : SmtTerm) : Option Expr :=
+  (exprTermAt? false R L D S Γ pre ctx k T u).or (exprTermAt? true R L D S Γ pre ctx k T u)
 
 /-- The conditions of the input that hold in the closures of a lambda of the parameters `ps`, which
 captures the variables `as` of the kinds `kd`, where the term `u` of the query is true: the conjuncts of
@@ -558,7 +578,9 @@ theorem exprTerm_spec {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps
       Has (L.sig R).kinds (CodeTy O R L) k w ∧
       VK (L.sig R).cmap (codesT O R.program (linkCd O R.program)) k w v
         (linkCT O (linkCd O R.program) R L) := by
-  unfold exprTerm? at h
+  obtain ⟨sg, h⟩ : ∃ sg, exprTermAt? sg R L (dataOf r) (sigsR r) Γ pre ctx k T u = some e :=
+    (Option.or_eq_some_iff.mp h).elim (fun h => ⟨_, h⟩) fun h => ⟨_, h.2⟩
+  unfold exprTermAt? at h
   extract_lets e' e0 at h
   obtain ⟨h, he⟩ := Option.ite_none_right_eq_some.mp h
   rw [← Option.some.inj he]
@@ -578,7 +600,8 @@ theorem exprTerm_spec {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps
     cases he
     obtain ⟨w, h1, h2, -⟩ := hE _ _ _ hctx
     exact ⟨w, h1, ValClass.is_ofKind h2⟩)
-  obtain ⟨hHas, v, hVK, B, hB⟩ := hL.sim.low ((lowers_sound _ _).1 _ _ _ _ hlow) hE rfl m w hwv
+  obtain ⟨hHas, v, hVK, B, hB⟩ := (lamLowersB_sound hlow).elim (fun h => hL.sim.low h hE rfl m w hwv)
+    (fun h => hL.sim.low h (envOk_sbvView hE) rfl m w hwv)
   obtain ⟨hvT, hve⟩ := ev hO hty hS hP.data (call_ty' hO hty hS hP B)
     (infer_sound (dataOk_of_check hD) (foData_of_check hD) _ _ _ _ hk') _ v hEnv (hB B le_rfl)
   exact ⟨m, v, w, hwv, hvT, hu ▸ hve M hw (hcalls B) hV, hHas, hVK⟩
@@ -1481,14 +1504,14 @@ theorem capData_congr {L L' : Link} {R R' : InputRead}
 theorem exprTerm?_inBs (R : InputRead) (L : Link) (bs : List Binding) :
     exprTerm? R (L.withInBs bs) = exprTerm? R L := by
   funext D S Γ pre ctx k T u
-  unfold exprTerm?
+  unfold exprTerm? exprTermAt?
   rw [sig_inBs]
   rfl
 
 theorem exprTerm?_interps (R : InputRead) (is : List Interpretation) (L : Link) :
     exprTerm? { R with interps := is } L = exprTerm? R L := by
   funext D S Γ pre ctx k T u
-  unfold exprTerm?
+  unfold exprTerm? exprTermAt?
   rw [sig_interps]
   rfl
 

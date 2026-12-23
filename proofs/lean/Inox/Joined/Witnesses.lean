@@ -2428,7 +2428,7 @@ theorem sigWit_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} {env' 
   | _ => simp at hvt'
 
 /-- The values of the sorts of `witInst` are of the datatypes of their instances. -/
-theorem witInst_has {O : Oracle} {Q : Program} {S : LSig} {Cd : Id → Value → Prop} {cg : Wits}
+theorem witInst_has {O : Oracle} {Q : Program} {S : LSig} {Cd : Vals} {cg : Wits}
     (hCg : WitsOk O Q cg S.kinds Cd)
     (hDK : ∀ s tps E v, S.dsorts s (erase_all tps) = true → closedTys tps = true →
       O.has_type Q E v (.ADTType s tps) = true →
