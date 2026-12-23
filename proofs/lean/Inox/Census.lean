@@ -580,7 +580,7 @@ def census (certificate : Logos.Sexp) (checked : Checked) (R : InputRead) (r : T
   -- the parts of `lcCheck` and `lamCheck` that fail, for each lambda of the link
   let lamDiag := (L.lc ++ L.lm).filterMap fun (c, ps, b, h) =>
     let as := (L.la.lookup c).getD []
-    let Γl := if (L.lc.lookup c).isSome then L.laCtx R as else as.map fun p => (p.1, .IntegerType)
+    let Γl := if (L.lc.lookup c).isSome then L.laCtx R c as else as.map fun p => (p.1, .IntegerType)
     let parts : List (String × Bool) := [
       ("lc", (L.lc.lookup c).isSome && Inox.Joined.lcCheck R r L (c, ps, b, h)),
       ("lm", (L.lm.lookup c).isSome && Inox.Joined.lamCheck R L (c, ps, b, h)),
@@ -595,7 +595,7 @@ def census (certificate : Logos.Sexp) (checked : Checked) (R : InputRead) (r : T
       ("mg", L.mg.all (fun m => m.h != c && m.c != c)), ("cs", L.cs.all (·.1 != c)),
       ("φ", L.φ.all (·.2 != c)), ("equations", r.equations.all (fun e => (sigOf e).name != c)),
       ("freeSigs", (freeSigs r).all (·.name != c)), ("lm c", (L.lm.lookup c).isNone),
-      ("fps", L.fps.all (·.1 != c)), ("laCheck", as.all (laCheck R r L)),
+      ("fps", L.fps.all (·.1 != c)), ("laCheck", as.all (laCheck R r L c)),
       ("nodup", decide (as.map Prod.fst).Nodup)] ++
       (match L.appTy R h with
         | some (.FunctionType Ts U) =>
@@ -610,13 +610,13 @@ def census (certificate : Logos.Sexp) (checked : Checked) (R : InputRead) (r : T
     let ds := (L.ld.lookup c).getD []
     let parts : List (String × Bool) := [
       ("lfCheck", Inox.Joined.lfCheck R r L (c, ps, b, h)),
-      ("captured types", as.all fun p => (L.laTy R p.1).isSome),
+      ("captured types", as.all fun p => (L.laTy R c p.1).isSome),
       ("lets move into the lambda", Inox.Joined.letsIn ps ds)] ++
       (match L.appTy R h with
         | some T => [
-            ("lamWfB", Inox.Joined.lamWfB R (L.laCtx R as) (Inox.Lowered.letsE ds (.Lambda ps b)) T),
+            ("lamWfB", Inox.Joined.lamWfB R (L.laCtx R c as) (Inox.Lowered.letsE ds (.Lambda ps b)) T),
             ("lamWfB inside",
-              Inox.Joined.lamWfB R (L.laCtx R as) (.Lambda ps (Inox.Lowered.letsE ds b)) T)]
+              Inox.Joined.lamWfB R (L.laCtx R c as) (.Lambda ps (Inox.Lowered.letsE ds b)) T)]
         | none => [("appTy h", false)])
     s!"lifted lambda {c} -> {h} of {as}, {ds.length} lets: fails {(parts.filter (!·.2)).map (·.1)}"
   failed.map (s!"fails: {·}") ++ others.map (s!"fails: {·}") ++ stops ++ varStops ++ funStops ++

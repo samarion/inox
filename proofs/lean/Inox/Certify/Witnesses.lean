@@ -32,7 +32,7 @@ reads the variables that it captures. -/
 def lamRefB (R : InputRead) (L : Link) (c : Id) : Bool :=
   match lamInfo L c with
   | some (_, ps, b, h) => L.clTyped R h && (lamCaps L c).all fun p =>
-      occurs_free p.1 (.Lambda ps b) && !L.ωg.any (·.2 == p.2) && L.capOk R p
+      occurs_free p.1 (.Lambda ps b) && !L.ωg.any (·.2 == p.2) && L.capOk R c p
   | none => false
 
 /-- The variable `c` of the query, of the type `C`, as a term of the type of the function values that

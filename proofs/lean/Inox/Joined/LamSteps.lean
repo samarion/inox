@@ -129,7 +129,7 @@ def calleesIn : Nat → Expr → List Id
     | .Application f es => all (f :: es)
     | .ADT _ _ es => all es
     | .IsConstructor a _ | .ADTSelector a _ => calleesIn n a
-    | e => match kids e with
+    | e => match operands e with
       | some (_, es) => all es
       | none => []
 
