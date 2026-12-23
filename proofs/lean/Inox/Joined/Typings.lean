@@ -675,7 +675,7 @@ theorem isPrim_of_has {k : ValK} (hk : k ≠ .other) {v : Value} (h : k.has v) :
 
 /-- The selection of a field from the value of `p` (`fieldSel`) gives the value of the field of the
 value of the input that it is lowered from. -/
-theorem fieldSel_val {As : Asm} {G : Graph} {O : Oracle} (hO : O.Sound) {Q : Program}
+theorem fieldSel_val {As : Asm} {G : Graph} [G.Reads] {O : Oracle} (hO : O.Sound) {Q : Program}
     (hTQ : O.TypingWF Q) {L : Link} {B : Id → List Ty} {p : Id} {env : Env} {c' : Id}
     {tps : List Ty} {s2 g : Id} {e : Expr} {k : ValK} :
     ∀ (fs fs' pre : List Param) (vpre vs : List Value) (E : Env),
@@ -702,7 +702,7 @@ theorem fieldSel_val {As : Asm} {G : Graph} {O : Oracle} (hO : O.Sound) {Q : Pro
         refine ⟨w, ⟨hw, fun fuel => feval_sel hp hc hpre hnf⟩, ?_⟩
         simp only [upVs, select_field, upV_prim (isPrim_of_has hk hw), dite_true]
     · next hfg =>
-      obtain ⟨w', h1, h2⟩ := fieldSel_val hO hTQ fs fs' (pre ++ [.Param f' T']) (vpre ++ [w]) ws _
+      obtain ⟨w', h1, h2⟩ := fieldSel_val (As := As) (G := G) hO hTQ fs fs' (pre ++ [.Param f' T']) (vpre ++ [w]) ws _
         (by simpa using hp) (by simpa using hc) (by simp [hpre]) hn' ht.2 h
       exact ⟨w', h1, by simpa only [upVs, select_field, hfg, dite_false] using h2⟩
   | [], _, _, _, _, _, _, _, _, _, _, h => by simp [fieldSel] at h
@@ -710,7 +710,7 @@ theorem fieldSel_val {As : Asm} {G : Graph} {O : Oracle} (hO : O.Sound) {Q : Pro
 
 /-- The conjuncts that state an invariant (`invTail`) have a Boolean value, which is that of the
 invariant at the value of the input, with enough fuel. -/
-theorem invTail_val {As : Asm} {G : Graph} {O : Oracle} (hO : O.Sound) {Q : Program}
+theorem invTail_val {As : Asm} {G : Graph} [G.Reads] {O : Oracle} (hO : O.Sound) {Q : Program}
     (hTQ : O.TypingWF Q) {R : InputRead} {L : Link} {B : Id → List Ty} {p : Id} {env : Env}
     {c c' : Id} {tps : List Ty} {s s2 : Id} {σ : List (Id × Ty)} {fs fs' : List Param}
     {vs : List Value} {E : Env} {inv : Option Id} {es : List Expr}

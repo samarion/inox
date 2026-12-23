@@ -381,7 +381,7 @@ theorem appsDet_closure (hO : O.Sound) {P : Program} (hTW : O.TypingWF P)
   have hn := (Inox.FMono.feval_mono_all (n := n) (m := max n 0) (G := noGraph) (P := P) hO
     (Int.le_max_left _ _) b _).ok hn
   refine ⟨max n 0 + 1, v, ?_⟩
-  rw [fapplyA]
+  rw [fapplyA_closure]
   simp only [show ¬ (max n 0 + 1 ≤ 0) by omega, dite_false, hbs]
   rwa [show max n 0 + 1 - 1 = max n 0 by omega]
 

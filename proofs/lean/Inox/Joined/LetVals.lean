@@ -312,7 +312,7 @@ theorem apply_lets (hO : O.Sound) {ps : List Param} {b : Expr} {tys : List TypeB
       refine apply_lets hO (ds := ds) (vs := .Binding x w :: vs)
         (by simpa only [letsIn, Bool.and_eq_true, Bool.not_eq_true', List.all_eq_true] using hd)
         hf ?_
-      rw [fapplyA] at hr ⊢
+      rw [fapplyA_closure] at hr ⊢
       split at hr
       · cases hr
       next hk0 =>

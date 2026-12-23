@@ -506,6 +506,20 @@ theorem instSafe_ns {G : Graph} {O : Oracle} {P : Program} {env : Env} {ps : Lis
   rw [Inox.FMono.feval_propForm hb] at hm
   cases hm
 
+mutual
+/-- The type mentions no types of function values. -/
+def noFnIn : Ty → Bool
+  | .IntegerType | .BooleanType | .RealType | .BVType _ _ | .TypeParameter _ => true
+  | .ADTType _ args => noFnsIn args
+  | .RefinementType _ T _ => noFnIn T
+  | .TupleType Ts => noFnsIn Ts
+  | _ => false
+/-- `noFnIn` of each type. -/
+def noFnsIn : List Ty → Bool
+  | [] => true
+  | T :: Ts => noFnIn T && noFnsIn Ts
+end
+
 /-- The bodies `b` of quantifiers over `ps` that `nx` gives have no instance in `env` that gets stuck,
 at values that Inox gives the types of the parameters (such as those of `noStuck`, which may call
 recursive functions). -/
@@ -1987,9 +2001,10 @@ theorem or_single_stuck {G : Graph} {O : Oracle} {P : Program} {env : Env} {a : 
   · cases h
 
 /-- Where `e` gets stuck, so does what `trueCheck` lowers it to with `sk`. -/
-theorem true_stuck {Gs G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.Sound) (hTW : O.TypingWF Ps)
+theorem true_stuck {G : Graph} [G.Reads] [G.Unfolds] {O : Oracle} {Ps P : Program} {S : LSig} [S.Applies Gs] [S.Selects Gs] (hO : O.Sound) (hTW : O.TypingWF Ps)
     (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)
-    (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none → G g = none)
+    (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none →
+      G g = none ∨ AnsCall Gs G O Ps S.kinds Cd S.cmap C CT f o g ks k)
     (hSrc : Source Gs G O Ps P S C Cd CT)
     (hApp : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w →
       ∀ j B, codesAt CT g C j = some B → B w →
@@ -2022,13 +2037,13 @@ theorem true_stuck {Gs G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO :
     (hPS : PartialOk Gs G O Ps P S C Cd CT)
     (hS0 : S.tenv = []) (hpf : partialFns Ps = true) {M : List (Id × List Ty × Id)}
     {ω : List (Id × Id)} {tps : List (Id × Ty)} {B : Int} {env' : Env} :
-    ∀ (n : Nat) (Γ : Id → Option (Expr × LK)) (env : Env) (e b' : Expr) (fuel : Int),
+    ∀ {nx : List Param → Expr → Bool} (n : Nat) (Γ : Id → Option (Expr × LK)) (env : Env) (e b' : Expr) (fuel : Int),
       EnvOk G O P S.cmap C S.kinds Cd B Γ env env' CT →
-      trueCheck S true M ω tps n Γ e b' = true →
+      trueCheck S true M ω tps nx n Γ e b' = true →
       feval Gs O Ps fuel env e = .Stuck →
       ∃ m, feval G O P m env' b' = .Stuck
-  | 0, _, _, _, _, _, _, h, _ => by simp [trueCheck] at h
-  | n + 1, Γ, env, e, b', fuel, hE, h, he => by
+  | _, 0, _, _, _, _, _, _, h, _ => by simp [trueCheck] at h
+  | nx, n + 1, Γ, env, e, b', fuel, hE, h, he => by
     have low : ∀ {a a' : Expr} {k : LK} {fuel : Int}, Lowers S Γ a a' k →
         feval Gs O Ps fuel env a = .Stuck → ∃ m, feval G O P m env' a' = .Stuck :=
       fun hl hs => lowers_stuck0 hO hTW hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase
@@ -2568,7 +2583,7 @@ theorem true_sound {G : Graph} [G.Reads] [G.Unfolds] {O : Oracle} {Ps P : Progra
             have hpr : O.params_have_types Ps env [up v'] [.Param x T] = true :=
               hTW.params_cons_up hO hty1 (hO.params_of_det Oracle.Det.params_nil)
             obtain ⟨m, hm2⟩ := forall_true hO he _ ((Inox.Local.pht_capture_iff hO hTW).2 hpr)
-              (instSk_ns hC hsafe (by
+              (instSk_ns hC hsafe hNx ((Inox.Local.pht_capture_iff hO hTW).2 hpr) (by
                 rintro rfl hpf tys vars bs heq hbs ⟨m, hm⟩
                 cases heq
                 exact hNS rfl hpf ((let ⟨_, h⟩ := (true_stuck hO hTW hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS hS0 hpf n _ _ body _ m
@@ -5152,7 +5167,7 @@ def Link.chooseWith [ByResults] (certificate : Sexp) (checked : Checked) (R : In
       let T := esubst (fun a => (tps.zip ((L.θs.lookup f).getD [])).lookup a) T
       match T with
       | .TupleType _ | .SetType _ | .MapType _ _ =>
-        if Inox.Simplified.noFnTy T then none else some (i, argK L.τ (L.ds R) (L.cg R) T)
+        if noFnIn T then none else some (i, argK L.τ (L.ds R) (L.cg R) T)
       | _ => none
     | _ => []
   let L : Link := { L with fpk := (L.φ.map Prod.fst).eraseDups.filterMap fun f =>
@@ -7286,7 +7301,7 @@ def linkCheck [ByResults] (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
   L.quots.isNone && (linkCheckAt R r { L with ur := [] } ||
     (!(L.refsOf R).isEmpty && linkCheckAt R r (L.withRefs R r)))
 
-theorem linkCheck_noQuots {R : InputRead} {r : TermSteps} {L : Link} (h : linkCheck R r L = true) :
+theorem linkCheck_noQuots [ByResults] {R : InputRead} {r : TermSteps} {L : Link} (h : linkCheck R r L = true) :
     L.quots = none :=
   Option.isNone_iff_eq_none.mp (Bool.and_eq_true_iff.mp h).1
 

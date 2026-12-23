@@ -90,9 +90,9 @@ def symFnRefs [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (V : ValSig
 
 /-- `T` is a type of tuples, sets or maps that hold function values. -/
 def deepFnTy : Ty → Bool
-  | .TupleType Ts => !Inox.Simplified.noFnTy (.TupleType Ts)
-  | .SetType T => !Inox.Simplified.noFnTy T
-  | .MapType A B => !(Inox.Simplified.noFnTy A && Inox.Simplified.noFnTy B)
+  | .TupleType Ts => !noFnIn (.TupleType Ts)
+  | .SetType T => !noFnIn T
+  | .MapType A B => !(noFnIn A && noFnIn B)
   | _ => false
 
 /-- The typings of the terms of the calls `cs` of the typing symbols of types of tuples, sets and maps

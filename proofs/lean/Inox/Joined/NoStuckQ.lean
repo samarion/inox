@@ -160,7 +160,7 @@ theorem reflGuard_true (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) {G : Gr
       have hfn : ∀ As B, T ≠ .FunctionType As B := by
         rintro As B rfl; simp [erase, foTy] at hfo
       have hty := forall2_lookup hT hx (.inr hfn)
-      have hv := tr_valTy (tcv_tr (tcv_of_typedP hO hTW htc hty))
+      have hv := tr_valTy (tcv_tr (Ws := (· = O)) (l := none) (tcv_of_typedP hO hTW htc hty))
       have hmem : x ∈ Γs.map Prod.fst :=
         List.mem_map_of_mem (f := Prod.fst) (Inox.Input.mem_of_lookup hx)
       rw [fevalA, fevalA]
