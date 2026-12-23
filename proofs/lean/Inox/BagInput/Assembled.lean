@@ -156,15 +156,20 @@ of the encoded input (`capLamsCheck`), of the types of functions (`fnKindsIbChec
 def fnsCheck (P0 : Program) (C : Coverage) (S : CSig) (g : List (Id × Kind) → Expr → Kind)
     (lams : List (List Param × Expr)) (es : List LamEntry) : Bool :=
   capLamsCheck P0 C.names S C.elems g lams C.fnKinds es && fnKindsIbCheck C.names C.fnKinds &&
-    fnKindsAdmitCheck C S C.elems && fnsForwardCheck C && C.sig.sig.totalFns
+    fnKindsAdmitCheck C S C.elems && fnsForwardCheck C && C.sig.sig.totalFns &&
+    foKind (foOf C.sig) C.sig.paramKind && C.sig.fns.all (fun e => argFo (foOf C.sig) e.2.1) &&
+    !C.sig.asms
 
 theorem fnsCheck_sound {C : Coverage} {S : CSig} {g : List (Id × Kind) → Expr → Kind}
     {lams : List (List Param × Expr)} {es : List LamEntry} {P0 : Program} (h : fnsCheck P0 C S g lams es = true) :
     capLamsCheck P0 C.names S C.elems g lams C.fnKinds es = true ∧
       fnKindsIbCheck C.names C.fnKinds = true ∧ fnKindsAdmitCheck C S C.elems = true ∧
-      fnsForwardCheck C = true ∧ (sigOf C).totalFns = true := by
-  simp only [fnsCheck, Bool.and_eq_true] at h
-  exact ⟨h.1.1.1.1, h.1.1.1.2, h.1.1.2, h.1.2, h.2⟩
+      fnsForwardCheck C = true ∧ (sigOf C).totalFns = true ∧
+      foKind (foOf C.sig) C.sig.paramKind = true ∧
+      (∀ L k t t', (L, k, t, t') ∈ C.sig.fns → argFo (foOf C.sig) k = true) ∧ C.sig.asms = false := by
+  simp only [fnsCheck, Bool.and_eq_true, Bool.not_eq_true'] at h
+  exact ⟨h.1.1.1.1.1.1.1, h.1.1.1.1.1.1.2, h.1.1.1.1.1.2, h.1.1.1.1.2, h.1.1.1.2, h.1.1.2,
+    fun L k t t' hm => List.all_eq_true.1 h.1.2 _ hm, h.2⟩
 
 /-- **A solution of the input with bags gives an oracle that admits the lambdas of the encoded input
 and a solution of the encoded input under it**, where the checks hold. -/
@@ -190,11 +195,11 @@ theorem solution_admitsLams (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
     ∃ O1 : Oracle, O1.Sound ∧ O1.Answered ∧ O1.Respects ∧ O1.ExtCoherent ∧
       O1.AdmitsLams Re.program es ∧
       ∃ vs', InputSolution O1 Re vs' := by
-  obtain ⟨hcl, hG, hk, -, ht⟩ := fnsCheck_sound hfc
+  obtain ⟨hcl, hG, hk, -, ht, hpk, hak, hna⟩ := fnsCheck_sound hfc
   have hsame : FnTyping.SameFns R0.program Re.program := by
     simp only [FnTyping.SameFns, InputRead.program, htot]
   refine ⟨fnOracle O C R0 Re Ls, encOracle_sound hO hTW hR hne, encOracle_answered hO hTW hR hne,
-    encOracle_respects hO hTW hR hne, encOracle_extCoherent hO hR hne hE, ?_, solution_fns hO hTW hR hok h hi hc hU hne htot hf he hs⟩
+    encOracle_respects hO hTW hR hne, encOracle_extCoherent hO hR hne hE, ?_, solution_fns hO hTW hR hok h hi hc hU hne htot hpk hak hna hf he hs⟩
   exact encOracle_admitsLams hO hTW hR hne hsame (fns_applyBack hO hTW hR hok h hi hc hU hne htot ht) hS hcl (fnKindsIbCheck_sound hG)
     (fnKinds_admits hO hTW hR hok h hi hc hne hf hS (tysAt_cover hO hTW hok h hi hc) hk)
     (tysAt_cover hO hTW hok h hi hc)

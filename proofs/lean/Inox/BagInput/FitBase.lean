@@ -338,6 +338,7 @@ theorem base_sigOf {O : Oracle} (hO : O.Sound) {L : BagLink} {C : Coverage} {R0 
     { eq := fun _ _ _ h _ => h.elim, refl := fun _ h => h.elim, symm := fun _ _ h _ _ => h.elim
       trans := fun _ _ _ h _ _ _ _ => h.elim }
     (fun _ h => h.elim) (fun _ _ h _ _ _ => h.elim) (fun _ _ h => h.elim)
+    (fun _ _ h => h.elim) (fun _ _ h => h.elim)
     cS cP pS pP hm sS sP
     (fun i => by
       by_cases hi : i < top C
@@ -435,5 +436,30 @@ theorem coverCheck_base_sigOf {O : Oracle} (hO : O.Sound) (hTW : O.Answered) {L 
     (fun hB s args tps hl => by
       have := C.fields hok (e ▸ hB) hFs hTe (s := s) hl
       rwa [e] at this)
+
+/-- The constructors of `sigOf C` have no functions in their fields, and nor do the kinds of the
+elements that quantifiers range over, where the checks hold. -/
+theorem coverCheck_fo_sigOf {L : BagLink} {C : Coverage} {R0 Re : InputRead}
+    (h : coverCheck L C R0 Re = true) (hp : C.sig.preds = []) :
+    (sigOf C).fo (foOf C.sig) ∧
+      ∀ i, (sigOf C).quant i = true → foKind (foOf C.sig) ((sigOf C).elemKind i) = true := by
+  have e : C.sig.noPreds = C.sig := by unfold CSig.noPreds; rw [← hp]
+  have hpl : C.plain = C := by simp only [Coverage.plain, e]
+  simp only [coverCheck, Bool.and_eq_true, decide_eq_true_eq, List.isEmpty_iff] at h
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, -⟩, hsig⟩, hel⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩ := h
+  rw [hpl] at hel hsig
+  simp only [programsCheck, Bool.and_eq_true] at hsig
+  obtain ⟨⟨⟨⟨⟨⟨⟨-, hfo⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩ := hsig
+  refine ⟨fo_of hfo, fun i hq => ?_⟩
+  by_cases hi : i < top C
+  · rw [sigOf_elemKind_lt hi]
+    have ok := elemOk_all hel i
+    rcases elemKind_or _ ok with h | h
+    · rw [h]; rfl
+    · simp only [elemOk, Bool.and_eq_true] at ok
+      rw [h]
+      exact ok.1.1.2
+  · have e : (sigOf C).quant i = C.sig.sig.quant i := rfl
+    simp [e, CSig.sig, elems_none hi] at hq
 
 end Inox.BagInput
