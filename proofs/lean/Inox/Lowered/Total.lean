@@ -317,6 +317,7 @@ theorem goes_ok {A : Asm} {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program}
     | Stuck => exact .inr rfl
     | OutOfFuel => exact absurd hb h'
 
+set_option maxHeartbeats 400000 in
 mutual
 
 /-- Where `a` gets stuck, so does an expression that always evaluates it. -/
@@ -368,11 +369,16 @@ theorem strict_stuck {A : Asm} {G : Graph} {O : Oracle} (hO : O.Sound) {P : Prog
            first
            | (rw [fevalA]; simp only [h1])
            | (rw [fevalA]; simp only [feval_boolA, h1])
+           | (rw [fevalA]; simp only [feval_setA, h1])
          · first
            | (rcases goes_ok hO hΓ hni h with ⟨v, hv⟩ | hv
               · have h1 := ih _ h2
                 rw [fevalA]; simp only [hv, h1]; done
               · rw [fevalA]; simp only [hv])
+           | (rcases goes_ok hO hΓ hni h with ⟨v, hv⟩ | hv
+              · have h1 := ih _ h2
+                rw [fevalA]; cases v <;> simp only [feval_setA, hv, h1]; done
+              · rw [fevalA]; simp only [feval_setA, hv])
            | (obtain ⟨v, hv, hk⟩ := tot h
               have h1 := ih _ h2
               first

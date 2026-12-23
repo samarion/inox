@@ -1339,6 +1339,7 @@ def AsBack (G : Graph) (O : Oracle) (Ps P : Program) (S : LSig) (C : Codes)
     ∀ (B : Int) (env env' : Env), EnvOk G O P S.cmap C S.kinds Cd B Γ env env' CT →
       TyOk O Θ env → Al.as env' p' = some true → (asmC noGraph O Ps).as env p = some true
 
+set_option maxHeartbeats 400000 in
 mutual
 
 /-- Where `a` runs out of fuel, an expression that always evaluates it has no value. -/
@@ -1391,10 +1392,15 @@ theorem strict_oof {A : Asm} {G : Graph} {O : Oracle} (hO : O.Sound) {P : Progra
            first
            | (rw [fevalA]; simp [h1]; done)
            | (rw [fevalA]; simp [feval_boolA, h1])
+           | (rw [fevalA]; simp [feval_setA, h1])
          · first
            | (rcases goes_ok hO hΓ hni h with ⟨v, hv⟩ | hv
-              · rcases ih _ h2 with h1 | h1 <;> (rw [fevalA]; simp [hv, h1])
+              · rcases ih _ h2 with h1 | h1 <;> (rw [fevalA]; simp [hv, h1]; done)
               · rw [fevalA]; simp [hv])
+           | (rcases goes_ok hO hΓ hni h with ⟨v, hv⟩ | hv
+              · rcases ih _ h2 with h1 | h1 <;>
+                  (rw [fevalA]; cases v <;> simp [feval_setA, hv, h1]; done)
+              · rw [fevalA]; simp [feval_setA, hv])
            | (obtain ⟨v, hv, hk⟩ := tot h
               rcases ih _ h2 with h1 | h1 <;>
               first
