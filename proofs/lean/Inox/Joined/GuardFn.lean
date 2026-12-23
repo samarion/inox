@@ -18,7 +18,7 @@ namespace Inox.Joined
 
 open Inox.Semantics Inox.Bridge Inox.Lowered Inox.Simplified
 
-variable {L : Link} {R : InputRead}
+variable {L : Link} {R : InputRead} {br : ByResults}
 
 theorem gk_spec {T : Ty} {k : LK} (h : L.gk R T = some k) :
     R.clTy T = true ∧ isFnTy T = false ∧ L.fnK R T = some k ∧ k.noFn = true := by

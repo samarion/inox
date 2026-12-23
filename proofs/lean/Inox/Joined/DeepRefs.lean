@@ -120,7 +120,7 @@ theorem builtRefs_ok [FunTyping] {O : Oracle} {R : InputRead} {r : TermSteps} {L
   exact .inr ⟨[], trivial, h⟩
 
 /-- The typings of `deepRefs` hold. -/
-theorem deepRefs_ok [FunTyping] {G : Graph} {O : Oracle} (hO : O.Sound) {R : InputRead}
+theorem deepRefs_ok [ByResults] [FunTyping] {G : Graph} {O : Oracle} (hO : O.Sound) {R : InputRead}
     {r : TermSteps} {L : Link} (hTW : O.TypingWF R.program) (hS : SigOk (dataOf r) (sigsR r))
     (hFo : FoData (dataOf r))
     (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' →

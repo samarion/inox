@@ -727,7 +727,7 @@ theorem lowEq_of_per (on : ByResults.on) : ∀ (n : Nat) {T : Ty} {a b : Value},
       lowEq_of_canonD hG _ (Nat.lt_succ_self _) hU (perT_tcv _ _ _ h0) (perT_tcv _ _ _ (perT_symm _ _ _ h0))
         (perT_fo _ _ _ hf h0).2.2
     cases U with
-    | RefinementType x V p => exact absurd rfl (hne x V p)
+    | RefinementType x V p => exact absurd rfl (hne.1 x V p)
     | TupleType Ts =>
       simp only [erase, PerT] at h h0
       obtain ⟨xs, ys, rfl, rfl, -⟩ := h0
@@ -768,7 +768,7 @@ theorem lowEq_of_per (on : ByResults.on) : ∀ (n : Nat) {T : Ty} {a b : Value},
       obtain ⟨_, _, _, rfl⟩ := tcv_closure (by simpa only [erase] using perT_tcv _ _ _ h0)
       obtain ⟨_, _, _, rfl⟩ := tcv_closure (by simpa only [erase] using perT_tcv _ _ _ (perT_symm _ _ _ h0))
       simp only [lowA, hc]
-    | SigmaType ps V => exact absurd hU hG.sigma
+    | SigmaType ps V => exact absurd rfl (hne.2 ps V)
     | _ =>
       refine fo ?_
       simp only [erase, PerT] at h0

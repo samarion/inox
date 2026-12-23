@@ -2309,27 +2309,37 @@ def Link.clS (L : Link) (R : InputRead) (s : Id) : Bool :=
   (L.eqList R).contains s || (L.clList R).contains s
 
 mutual
+/-- The function values inside of the values that Inox gives a type are of types of `ok`, and the type
+arguments of the datatypes inside have no refinements. -/
+def innerOkB (ok : Ty → Bool) : Ty → Bool
+  | .RefinementType _ T _ | .SetType T => innerOkB ok T
+  | .TupleType Ts => innersOkB ok Ts
+  | .SigmaType ps U => paramsOkB ok ps && innerOkB ok U
+  | .MapType K V => innerOkB ok K && innerOkB ok V
+  | .ADTType _ Us => Inox.Lowered.tysEqB (erase_all Us) Us
+  | .FunctionType As U => ok (.FunctionType As U)
+  | .PiType ps U => ok (.PiType ps U)
+  | _ => true
+/-- `innerOkB` of each type. -/
+def innersOkB (ok : Ty → Bool) : List Ty → Bool
+  | [] => true
+  | T :: Ts => innerOkB ok T && innersOkB ok Ts
+/-- `innerOkB` of the types of parameters. -/
+def paramsOkB (ok : Ty → Bool) : List Param → Bool
+  | [] => true
+  | .Param _ T :: ps => innerOkB ok T && paramsOkB ok ps
+end
+
 /-- The function values inside of the values that Inox gives the type `T` are of types whose function
 values terminate at their erasures under total functions (`InputRead.fnOk`), and the type arguments of
 the datatypes inside have no refinements. -/
-def InputRead.innerOk (R : InputRead) : Ty → Bool
-  | .RefinementType _ T _ | .SetType T => R.innerOk T
-  | .TupleType Ts => R.innersOk Ts
-  | .SigmaType ps U => R.paramsOk ps && R.innerOk U
-  | .MapType K V => R.innerOk K && R.innerOk V
-  | .ADTType _ Us => Inox.Lowered.tysEqB (erase_all Us) Us
-  | .FunctionType As U => R.fnOk (.FunctionType As U)
-  | .PiType ps U => R.fnOk (.PiType ps U)
-  | _ => true
+abbrev InputRead.innerOk (R : InputRead) (T : Ty) : Bool := innerOkB R.fnOk T
+
 /-- `innerOk` of each type. -/
-def InputRead.innersOk (R : InputRead) : List Ty → Bool
-  | [] => true
-  | T :: Ts => R.innerOk T && R.innersOk Ts
+abbrev InputRead.innersOk (R : InputRead) (Ts : List Ty) : Bool := innersOkB R.fnOk Ts
+
 /-- `innerOk` of the types of parameters. -/
-def InputRead.paramsOk (R : InputRead) : List Param → Bool
-  | [] => true
-  | .Param _ T :: ps => R.innerOk T && R.paramsOk ps
-end
+abbrev InputRead.paramsOk (R : InputRead) (ps : List Param) : Bool := paramsOkB R.fnOk ps
 
 /-- The types of the fields of the datatypes of `kf`, as Inox instantiates them, are of `innerOk`: Inox
 types the function values inside of the values of these datatypes at their erasures. -/
