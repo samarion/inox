@@ -351,7 +351,7 @@ theorem base_of (hO : O.Sound) {L : BagLink} {C : Coverage} {R0 Re : InputRead}
     have h := elemOk_all hel i
     simp only [elemOk, Bool.and_eq_true] at h
     exact h
-  exact base_exists (κ := elemKindAt C.sig) (A := fun _ => true) (oks := fun _ => false)
+  exact base_exists (κ := elemKindAt C.sig) (A := foOf C.sig) (oks := fun _ => false)
     hO hTW hN hP hS hW hoT hoW hQ h12 hSo hC
     { eq := fun _ _ _ h _ => h.elim, refl := fun _ h => h.elim, symm := fun _ _ h _ _ => h.elim
       trans := fun _ _ _ h _ _ _ _ => h.elim }

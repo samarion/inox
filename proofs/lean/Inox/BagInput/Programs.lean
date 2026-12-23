@@ -61,15 +61,26 @@ theorem pctors_of {S : CSig} {R : InputRead} (h : ctorsIn S R = true) :
   simp only [ctorsIn, Bool.and_eq_true] at h
   exact ctorIn_sound (List.all_eq_true.1 h.2 _ (mem_of_lookup hc))
 
-/-- The fields of the constructors of the signature have no functions (`Inox.Encoded.Sig.fo`). -/
-def foCtors (S : CSig) : Bool :=
-  S.ctors.all (fun (_, _, fs) => foKinds (fun _ => true) (fs.map Prod.snd)) &&
-    S.pctors.all fun (_, _, fs) => foKinds (fun _ => true) (fs.map Prod.snd)
+/-- The sorts without functions in them: those of no constructor of the signature, and those that
+`foSorts` keeps. Only these may be in the elements of bags, whose equality is undefined on
+functions; the other sorts may have fields of function types. -/
+def foOf (S : CSig) (s : Id) : Bool :=
+  !S.allCtors.any (fun e => e.2.1 == s) || (foSorts S).contains s
 
-theorem fo_of {S : CSig} (h : foCtors S = true) : S.sig.fo (fun _ => true) := by
-  simp only [foCtors, Bool.and_eq_true] at h
-  exact ⟨fun c s fs hc _ => List.all_eq_true.1 h.1 _ (mem_of_lookup hc),
-    fun c s fs hc _ => List.all_eq_true.1 h.2 _ (mem_of_lookup hc)⟩
+/-- The constructors of the sorts of `foOf` have no functions in their fields (`Inox.Encoded.Sig.fo`). -/
+def foCtors (S : CSig) : Bool :=
+  S.allCtors.all fun (_, s, fs) => !foOf S s || foKinds (foOf S) (fs.map Prod.snd)
+
+theorem fo_of {S : CSig} (h : foCtors S = true) : S.sig.fo (foOf S) := by
+  have key : ∀ c s fs, (c, s, fs) ∈ S.allCtors → foOf S s = true →
+      foKinds (foOf S) (fs.map Prod.snd) = true := by
+    intro c s fs hmem hs
+    have h := List.all_eq_true.1 h _ hmem
+    simp only [Bool.or_eq_true, Bool.not_eq_true'] at h
+    rw [hs] at h
+    simpa using h
+  exact ⟨fun c s fs hc => key c s fs (List.mem_append_left _ (mem_of_lookup hc)),
+    fun c s fs hc => key c s fs (List.mem_append_right _ (mem_of_lookup hc))⟩
 
 /-- The sorts without bags in them: those of no constructor of the signature, and those that
 `nbSorts` keeps. -/
@@ -322,7 +333,7 @@ theorem funsIn_of {O : Oracle} (hO : O.Sound) {C : Coverage} {T0 : Nat → Ty} {
       (bind_resolves hO tparams tps _ (Inox.Local.resolve_all_ground hO tys hg)) T (T0 i) (h3 _ hm)
 
 /-- Both programs define the signature of the coverage `C` as the encoding theorem assumes: the
-constructors and the sorts (`ctorsIn`, `sortsIn`), of fields without functions (`foCtors`), and
+constructors and the sorts (`ctorsIn`, `sortsIn`), of fields without functions where `foOf` says so (`foCtors`), and
 without bags where `nbOf` says so (`nbCheck`), the functions (`funsCheck`), and the signature has no merges of maps,
 whose encoder needs an interpretation at every type. -/
 def programsCheck (C : Coverage) (T0 : Nat → Ty) (R0 Re : InputRead) : Bool :=

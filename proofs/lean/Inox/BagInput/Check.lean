@@ -84,7 +84,7 @@ def elemOk (N : Inox.Bags.Names) (S : CSig) (T0 : Nat → Ty) (F : List (Id × L
     (i : Nat) : Bool :=
   let k := elemKindAt S i
   (match S.sig.elemKind i with | .elem j => j == i | _ => true) &&
-    tyEq (erase (T0 i)) (T0 i) && noBag N (T0 i) && foKind (fun _ => true) k &&
+    tyEq (erase (T0 i)) (T0 i) && noBag N (T0 i) && foKind (foOf S) k &&
     (!S.sig.flatElem i || nbKind S.sig.flatElem (nbOf S) k) &&
     (!S.sig.quant i || (elemOfCheck N S T0 F 1000 (T0 i) k &&
       ((match S.sig.elemKind i with | .elem _ => false | _ => true) || inhKind k)))
