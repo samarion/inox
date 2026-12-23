@@ -5801,7 +5801,8 @@ def readInputKinds (certificate : Sexp) :
     match primTy s, Inox.Input.readSortTy c [] 100 s with
     | none, some (.FunctionType Ts U) =>
       if closedRefs 100 (.FunctionType Ts U) then some (x, .FunctionType Ts U)
-      else ((readPiSort c intVars s).map fun T => (x, T)).orElse fun _ => written (.FunctionType Ts U)
+      -- as the typing symbols of its sort read it, and not as a dependent type
+      else (written (.FunctionType Ts U)).orElse fun _ => (readPiSort c intVars s).map fun T => (x, T)
     | none, some (.PiType ps U) =>
       ((readPiSort c intVars s).map fun T => (x, T)).orElse fun _ => written (.PiType ps U)
     | _, _ => none
