@@ -33,6 +33,7 @@ knows (`LamCode`). Each kind asks one thing of what the codes mean in the models
   (`LamCode.FailsAs`);
 - `lamSameRule`, the equality of lambdas with equal captured variables: these have one code
   (`LamsSame`);
+- `lamEqRule`, the equality of lambdas that the equality of some terms implies (`LamsEq`);
 - `lamApartRule`, the comparison of lambdas by their closures: the coding of these lambdas is
   injective (`LamsApart`).
 
@@ -240,6 +241,17 @@ def lamSameB (p : Paths) (D : List Data) (S : List Sig) (qs : List LamCode)
       E q1 q2 && lamSameAtB p D S prem lhs rhs q1 q2
     | none => false
 
+/-- The equalities of the lambdas `qs` that follow from the equalities of the terms of one of the lists
+of `Q`, which are known. -/
+def lamEqB (p : Paths) (D : List Data) (S : List Sig) (qs : List LamCode)
+    (Q : LamCode → LamCode → List (List (SmtTerm × SmtTerm))) : Term → Bool :=
+  impB fun prem conc =>
+    match asEq conc with
+    | some (lhs, rhs) => qs.any fun q1 => lamIsB p D S prem lhs q1 && qs.any fun q2 =>
+      lamIsB p D S prem rhs q2 && (Q q1 q2).any fun ts => ts.all fun t =>
+        termEqIn (p.under prem) t.1 t.2
+    | none => false
+
 /-- The comparisons of the lambdas `qs` by their closures. -/
 def lamApartB (p : Paths) (D : List Data) (S : List Sig) (qs : List LamCode)
     (E : LamCode → LamCode → Bool) : Term → Bool :=
@@ -292,6 +304,16 @@ def lamFailClauses (r : TermSteps) (p : Paths) (J : List (SmtTerm × SmtTerm)) (
     | none => []).eraseDups
 
 /-! ## Their soundness -/
+
+/-- **Equal terms give equal lambdas**: two lambdas of `qs` have the same code where the terms of each
+pair of a list of `Q` have the same value. -/
+def LamsEq (qs : List LamCode) (Q : LamCode → LamCode → List (List (SmtTerm × SmtTerm)))
+    (M : SmtModel) : Prop :=
+  ∀ q1 ∈ qs, ∀ q2 ∈ qs, __smtx_model_eval M q1.guard = SmtValue.Boolean true →
+    __smtx_model_eval M q2.guard = SmtValue.Boolean true → ∀ ts ∈ Q q1 q2,
+    (∀ t ∈ ts, (∀ r, __smtx_model_eval M t.2 ≠ .RegLan r) →
+      __smtx_model_eval M t.1 = __smtx_model_eval M t.2) →
+    __smtx_model_eval M q1.code = __smtx_model_eval M q2.code
 
 section Sound
 variable [FunTyping] [FunCodes]
@@ -876,6 +898,33 @@ def lamSameRule (qs : List LamCode) (E : LamCode → LamCode → Bool) (Good : S
         (kSound_under_prem C.hty hctx hp) h1 h2 ht hc
     · cases hat
 
+/-- **The equality of the lambdas `qs` that the equalities of the terms of `Q` imply**, in the models
+where these lambdas have one code (`LamsEq`). -/
+def lamEqRule (qs : List LamCode) (Q : LamCode → LamCode → List (List (SmtTerm × SmtTerm)))
+    (Good : SmtModel → Prop) (keeps : ∀ st ∈ r.fresh, KeepsConst Good st.const)
+    (same : RulesCtx G O P D S Γ env r Rf → ∀ M, Intended G O P D S Γ env r M → Good M →
+      model_wf M → LamsEq qs Q M) : FactRule G O P D S Γ env r Rf where
+  Good := Good
+  keeps := keeps
+  covers := fun t => dataCheck D && lamEqB (pathsI r) D S qs Q t
+  sound := by
+    intro C t h assums hsub M ⟨hI, hG⟩ hsat
+    simp only [Bool.and_eq_true] at h
+    have hctx := lamCtx C hsub hI hsat
+    refine impB_sound C.hty hctx.wf h.2 fun prem conc hp hb hat => ?_
+    split at hat
+    · next lhs rhs he =>
+      simp only [List.any_eq_true, Bool.and_eq_true, List.all_eq_true] at hat
+      obtain ⟨q1, hq1, h1, q2, hq2, h2, ts, hts, hat⟩ := hat
+      obtain ⟨hg1, -, -, hu1⟩ := lamIs_spec C.hty h.1 hctx hp h1
+      obtain ⟨hg2, -, -, hu2⟩ := lamIs_spec C.hty h.1 hctx hp h2
+      rw [asEq_eq he]
+      refine eval_eq_of_eq ?_
+      rw [hu1, hu2]
+      exact same C M hI hG hctx.wf q1 hq1 q2 hq2 hg1 hg2 ts hts fun t ht hne =>
+        eval_eq_of_termEqIn_left (kSound_under_prem C.hty hctx hp) (hat t ht) hne
+    · cases hat
+
 /-- **The comparison of the lambdas `qs` by their closures**, in the models where the coding of
 these lambdas is injective. -/
 def lamApartRule (qs : List LamCode) (E : LamCode → LamCode → Bool) (Good : SmtModel → Prop)
@@ -940,49 +989,55 @@ def lamApartRule (qs : List LamCode) (E : LamCode → LamCode → Bool) (Good : 
       exact lamDiffAt_sound C.hty h.1 hctx ha hq1 hq2 hp hat
 
 /-- What the codes of the lambdas `qs` mean in the model `M`: their applications run the bodies of
-the lambdas, those of `qf` fail where the bodies do, and lambdas that `E` pairs, with the same
-captured values, have one code. It says
+the lambdas, those of `qf` fail where the bodies do, lambdas that `E` pairs, with the same captured
+values, have one code, and so do those with equal terms in a list of `Q`. It says
 nothing of how the codes of function values are chosen: neither that a code has one function value
 nor that lambdas with other closures have other codes. -/
 structure LamsMean (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List Sig)
-    (qs qf : List LamCode) (E : LamCode → LamCode → Bool) (M : SmtModel) : Prop where
+    (qs qf : List LamCode) (E : LamCode → LamCode → Bool)
+    (Q : LamCode → LamCode → List (List (SmtTerm × SmtTerm))) (M : SmtModel) : Prop where
   runs : ∀ q ∈ qs, q.Runs G O P D S M
   fails : ∀ q ∈ qf, q.FailsAs G O P D S M
   same : LamsSame D S qs E M
+  eqs : LamsEq qs Q M
 
 /-- **The lambda rules**: in the models where the codes of the lambdas `qs` have their meaning
 (`LamsMean`), the unfoldings of their applications hold, with the assumptions of their bodies, what
-fails of the lambdas `qf` is what the bodies fail at, and lambdas that `E` pairs, with the same
-captured values, are equal. The parameters, the results and the captured variables have any type. The
+fails of the lambdas `qf` is what the bodies fail at, lambdas that `E` pairs, with the same captured
+values, are equal, and so are those with equal terms in a list of `Q`. The parameters, the results and the captured variables have any type. The
 functions that the bodies call unfold too, and nothing holds where evaluation would go through an
 assumption that is false. -/
-def lamRule (qs qf : List LamCode) (E : LamCode → LamCode → Bool) (J : List (SmtTerm × SmtTerm))
+def lamRule (qs qf : List LamCode) (E : LamCode → LamCode → Bool)
+    (Q : LamCode → LamCode → List (List (SmtTerm × SmtTerm))) (J : List (SmtTerm × SmtTerm))
     (Good : SmtModel → Prop)
     (vals : ∀ M, Intended G O P D S Γ env r M → Satisfies M (extend r.base r.fresh) →
       Inv G O P D S M J)
     (keeps : ∀ st ∈ r.fresh, KeepsConst Good st.const)
     (meaning : RulesCtx G O P D S Γ env r Rf → ∀ M, Intended G O P D S Γ env r M → Good M →
       model_wf M →
-      LamsMean G O P D S qs qf E M) : FactRule G O P D S Γ env r Rf :=
+      LamsMean G O P D S qs qf E Q M) : FactRule G O P D S Γ env r Rf :=
   (lamUnfoldRule qs J Good vals keeps fun C M hI hG hw => (meaning C M hI hG hw).runs).or
     ((lamCallRule qs J Good vals keeps fun C M hI hG hw => (meaning C M hI hG hw).runs).or
     ((lamFailRule qs qf J Good vals keeps fun C M hI hG hw =>
         ⟨(meaning C M hI hG hw).runs, (meaning C M hI hG hw).fails⟩).or
     ((lamSameRule qs E Good keeps fun C M hI hG hw =>
         ⟨fun q hq => ((meaning C M hI hG hw).runs q hq).valued, (meaning C M hI hG hw).same⟩).or
-      (lamUnreachRule qs J Good vals keeps fun C M hI hG hw => (meaning C M hI hG hw).runs))))
+      ((lamUnreachRule qs J Good vals keeps fun C M hI hG hw => (meaning C M hI hG hw).runs).or
+        (lamEqRule qs Q Good keeps fun C M hI hG hw => (meaning C M hI hG hw).eqs)))))
 
 /-- The lambdas that the rules know of a query: those whose applications run their bodies, those
-whose applications also fail where their bodies do, and which pairs come from one lambda. -/
+whose applications also fail where their bodies do, which pairs come from one lambda, and the terms
+whose equality makes two lambdas equal. -/
 structure LamTab where
   run : List LamCode
   fail : List LamCode
   same : LamCode → LamCode → Bool
+  eqs : LamCode → LamCode → List (List (SmtTerm × SmtTerm))
 
 /-- What the codes of the lambdas of `T` mean in the model `M`. -/
 abbrev LamTab.Means (T : LamTab) (G : Graph) (O : Oracle) (P : Program) (D : List Data)
     (S : List Sig) (M : SmtModel) : Prop :=
-  LamsMean G O P D S T.run T.fail T.same M
+  LamsMean G O P D S T.run T.fail T.same T.eqs M
 
 /-- The facts of `lamRule` about the lambdas of `T`, from the paths `p` of the certificate `r` and the
 calls `J` that have values (`lamCalls`). -/
@@ -991,7 +1046,8 @@ def lamFactsB (r : TermSteps) (p : Paths) (J : List (SmtTerm × SmtTerm)) (D : L
   !T.run.isEmpty && ((dataCheck D && lamUnfoldB' p J D S T.run t) ||
     (callFactsB p J D S (__eo_to_smt t) ||
       ((dataCheck D && lamFailB r p J D S T.fail t) || ((dataCheck D && lamSameB p D S T.run T.same t) ||
-        (dataCheck D && impB (fun prem _ => lamUnreachB p J D S T.run prem) t)))))
+        (dataCheck D && impB (fun prem _ => lamUnreachB p J D S T.run prem) t ||
+          dataCheck D && lamEqB p D S T.run T.eqs t)))))
 
 /-- What the failures of the applications of the lambdas of `T` are (`lamFailClauses`), in the
 intended models where their codes have their meaning. -/
@@ -1015,9 +1071,9 @@ theorem holds_lamFactsB (C : RulesCtx G O P D S Γ env r Rf) {T : LamTab}
     (hsub : ∀ a ∈ extend r.base r.fresh ++ r.facts.takeWhile (fun x => !decide (x = t)),
       a ∈ assums) : Holds (Intended G O P D S Γ env r) assums t := by
   simp only [lamFactsB, Bool.and_eq_true] at h
-  exact fun M hM hsat => (lamRule T.run T.fail T.same J (fun _ => True) vals
+  exact fun M hM hsat => (lamRule T.run T.fail T.same T.eqs J (fun _ => True) vals
     (fun _ _ _ _ _ _ _ _ => trivial) fun _ M hM _ hw => hT M hM hw).sound C t h.2 assums hsub M
-      ⟨hM, trivial, trivial, trivial, trivial, trivial⟩ hsat
+      ⟨hM, trivial, trivial, trivial, trivial, trivial, trivial⟩ hsat
 
 end Sound
 
