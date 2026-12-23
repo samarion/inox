@@ -95,7 +95,8 @@ theorem fnsEncoded_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hok :
     FnsEncoded (fnOracle O C R0 Re Ls) C R0 Re plain := by
   obtain ⟨-, hB, hfx⟩ := coverCheck_sigOf_fixed (encOracle_sound hO hTW hR hne : (fnOracle O C R0 Re Ls).Sound)
     (encOracle_answered hO hTW hR hne) hok h hi hc
-  exact ⟨hk, hp, elems_of_check (sigOfCheck_sound hc).1 hbl hB hfx hel, own_of_check (sigOfCheck_sound hc).1 hbl hB hfx how⟩
+  exact ⟨hk, hp, elems_of_check (encOracle_sound hO hTW hR hne)
+    (encOracle_answered hO hTW hR hne) hok h hi hc hbl hel, own_of_check (sigOfCheck_sound hc).1 hbl hB hfx how⟩
 
 /-- **The input has no solution where the encoded input has none** under the oracles that answer as
 determined and admit its lambdas. -/

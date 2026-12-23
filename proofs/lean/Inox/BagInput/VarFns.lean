@@ -183,7 +183,7 @@ theorem foPos_enc (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF : O.
   obtain ⟨⟨ht0, hpk⟩, hna⟩ := hsc
   have hna := hna.imp id totalProg_sound
   have ownd := own_of_check (sigOfCheck_sound hc).1 hbl hB hfx how
-  have elems := elems_of_check (sigOfCheck_sound hc).1 hbl hB hfx hel
+  have elems := elems_of_check hO1 hT1 hok h hi hc hbl hel
   have hfr := Inox.Rules.fRespects_noGraph_answered (P := R0.program) hO1 hR1 hT1
   rw [hrel, hveq] at hro
   generalize varOracle O C R0 Re Ls = O1 at *

@@ -107,12 +107,19 @@ noncomputable def elemsAt (C : Coverage) (i : Nat) : Ty :=
   if i < top C then elemTy C.elems i
   else if okTy C (erase (tyOfCode (i - top C))) then erase (tyOfCode (i - top C)) else .IntegerType
 
+/-- How many type parameters the signature gives the sort `s`: none to those whose constructors have no
+kinds in terms of these, such as the sorts whose fields hold bags. -/
+def sortArity (S : CSig) (s : Id) : Option Nat :=
+  match S.sorts.lookup s with
+  | some (tps, _) => some tps.length
+  | none => if S.ctors.any (·.2.1 == s) && !S.pctors.any (·.2.1 == s) then some 0 else none
+
 mutual
 /-- Whether the sorts of a type have as many type arguments as the signature gives them type
 parameters: a type that a program may declare. -/
 def paramTyOk (S : CSig) : Ty → Bool
-  | .ADTType s ts => (match S.sorts.lookup s with
-      | some (tps, _) => ts.length == tps.length
+  | .ADTType s ts => (match sortArity S s with
+      | some n => ts.length == n
       | none => true) && paramTysOk S ts
   | .TupleType ts => paramTysOk S ts
   | .SetType t | .BagType t | .RefinementType _ t _ => paramTyOk S t
@@ -645,8 +652,8 @@ def tyOfKind (C : Coverage) : Kind → Option Ty
   | .fn ks k => match tysOfKind C ks, tyOfKind C k with
     | some ts, some u => some (.FunctionType ts u)
     | _, _ => none
-  | .adt s => match C.sig.sorts.lookup s with
-    | some ([], _) => some (.ADTType s [])
+  | .adt s => match sortArity C.sig s with
+    | some 0 => some (.ADTType s [])
     | _ => none
   | .app s ks => (tysOfKind C ks).map (.ADTType s)
   | _ => none
@@ -1082,7 +1089,7 @@ theorem erase_of_kind (hel : elemsOk C.plain = true) : ∀ (t u : Ty), paramTyOk
       split at h
       · next hs =>
         cases h
-        simp only [paramTyOk, hs, Bool.and_eq_true, beq_iff_eq, List.length_nil, List.length_eq_zero_iff] at hp
+        simp only [paramTyOk, hs, Bool.and_eq_true, beq_iff_eq, List.length_eq_zero_iff] at hp
         rw [hp.1]; simp only [erase, erase_all]
       · cases h
 theorem erase_of_kinds (hel : elemsOk C.plain = true) : ∀ (ts us : List Ty), paramTysOk C.sig ts = true →
@@ -1185,7 +1192,7 @@ theorem argTy_of_kind (hel : elemsOk C.plain = true) : ∀ t : Ty, paramTyOk C.s
       · simp only [hg, Bool.false_eq_true, ↓reduceIte]; exact h1 h
       split at h
       · next ctors hs =>
-        simp only [paramTyOk, hs, Bool.and_eq_true, beq_iff_eq, List.length_nil,
+        simp only [paramTyOk, sortArity, hs, Bool.and_eq_true, beq_iff_eq, List.length_nil,
           List.length_eq_zero_iff] at hp
         obtain ⟨rfl, -⟩ := hp
         simp only [hg, Bool.false_eq_true, ↓reduceIte, erase, erase_all]

@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.BagOwned
 import Inox.BagInput.SolutionAt
+import Inox.PairTy
 
 /-!
 # The elements of bags whose values check are typed: the check
@@ -8,7 +9,8 @@ import Inox.BagInput.SolutionAt
 `ownCheck` decides that the elements `C.own` of a coverage are of types of `Inox.Encoded.Checked`,
 whose values in the encoded program that relate to elements (`relAt`) and check at the type are of it
 (`own_of_check`, which gives `FnsEncoded.own`). `elemsCheck` decides the same of every element that
-quantifiers range over (`elems_of_check`, which gives `FnsEncoded.elems`). The bags in these types are of
+quantifiers range over, of the values that relate to typed values (`elems_of_check`, which gives
+`FnsEncoded.elems`): these may also be of types of `Inox.Encoded.PairTy`. The bags in these types are of
 elements that quantifiers range over, whose encodings are types of elements (`Base.typed`), and
 the sorts in them are those that quantifiers range over whose fields are of these types (`checkedRanges`).
 -/
@@ -32,10 +34,136 @@ def checkedAt (C : Coverage) (G : List (Id × List Ty × Kind)) (n : Nat) (i : N
 def ownCheck (C : Coverage) (R0 Re : InputRead) (n : Nat) : Bool :=
   C.own.all (checkedAt C (checkedRanges C R0 Re n) n)
 
-/-- Whether the elements that quantifiers range over are of types of `Checked`. -/
+/-- Whether the kind `k` of the type `T` is that of a type of `Inox.Encoded.PairTy`, where the bags in it are
+of elements of `D` and its sorts at type arguments of `G`. -/
+def pairCheck (N : Inox.Bags.Names) (S : CSig) (T0 : Nat → Ty) (D : Nat → Bool)
+    (G : List (Id × List Ty × Kind)) : Nat → Ty → Kind → Bool
+  | 0, _, _ => false
+  | n + 1, T, k =>
+    (pureCheck S [] T && tyEq (encTy N T) T && kindEq k (pureKind S.paramKind T)) ||
+    (match T with
+      | .ADTType s args => G.any fun e => e.1 == s && tysEq e.2.1 args && kindEq e.2.2 k
+      | _ => false) ||
+    match k with
+    | .elem i => tyEq (T0 i) T && pairCheck N S T0 D G n T (elemKindAt S i)
+    | .other a => match T with
+      | .TypeParameter b => a == b
+      | _ => false
+    | .bag i => match T with
+      | .BagType A => tyEq (T0 i) A && D i
+      | _ => false
+    | .set k => match T with
+      | .SetType A => foCheck S k && pairCheck N S T0 D G n A k
+      | _ => false
+    | .map k k' => match T with
+      | .MapType A B => foCheck S k && pairCheck N S T0 D G n A k && pairCheck N S T0 D G n B k'
+      | _ => false
+    | .tuple [] => match T with
+      | .TupleType [] => true
+      | _ => false
+    | .tuple (k :: ks) => match T with
+      | .TupleType (t :: ts) =>
+        pairCheck N S T0 D G n t k && pairCheck N S T0 D G n (.TupleType ts) (.tuple ks)
+      | _ => false
+    | _ => false
+
+theorem pairCheck_sound {N : Inox.Bags.Names} {S : CSig} {T0 : Nat → Ty} {D : Nat → Bool}
+    {G : List (Id × List Ty × Kind)} : ∀ (n : Nat) {T : Ty} {k : Kind}, pairCheck N S T0 D G n T k = true →
+      PairTy S.sig N T0 (elemKindAt S) (fun i => D i = true) (fun s args k => (s, args, k) ∈ G) T k
+  | 0, _, _, h => by simp [pairCheck] at h
+  | n + 1, T, k, h => by
+    unfold pairCheck at h
+    rw [Bool.or_assoc, Bool.or_eq_true] at h
+    rcases h with h | h
+    · simp only [Bool.and_eq_true] at h
+      rw [kindEq_eq h.2]
+      exact .pure (pureCheck_sound h.1.1) (tyEq_eq h.1.2)
+    rw [Bool.or_eq_true] at h
+    rcases h with h | h
+    · split at h
+      · obtain ⟨⟨s', args', k'⟩, he, h⟩ := List.any_eq_true.1 h
+        simp only [Bool.and_eq_true, beq_iff_eq] at h
+        obtain ⟨⟨rfl, h1⟩, h2⟩ := h
+        cases tysEq_eq h1
+        cases kindEq_eq h2
+        exact .sort he
+      · cases h
+    split at h
+    · rw [Bool.and_eq_true] at h
+      cases tyEq_eq h.1
+      exact .elem (pairCheck_sound n h.2)
+    · split at h
+      · cases eq_of_beq h
+        exact .tparam _
+      · cases h
+    · split at h
+      · rw [Bool.and_eq_true] at h
+        cases tyEq_eq h.1
+        exact .bag h.2
+      · cases h
+    · split at h
+      · rw [Bool.and_eq_true] at h
+        exact .set (pairCheck_sound n h.2) (foCheck_sound h.1)
+      · cases h
+    · split at h
+      · simp only [Bool.and_eq_true] at h
+        exact .map (pairCheck_sound n h.1.2) (pairCheck_sound n h.2) (foCheck_sound h.1.1)
+      · cases h
+    · split at h
+      · exact .tupleNil
+      · cases h
+    · split at h
+      · rw [Bool.and_eq_true] at h
+        exact .tupleCons (pairCheck_sound n h.1) (pairCheck_sound n h.2)
+      · cases h
+    · cases h
+
+/-- The largest part of a list whose elements `p` accepts given this part, in at most `m` steps. -/
+def keepAll {α : Type} (p : List α → α → Bool) : Nat → List α → List α
+  | 0, _ => []
+  | m + 1, G => if G.all (p G) then G else keepAll p m (G.filter (p G))
+
+theorem keepAll_all {α : Type} {p : List α → α → Bool} :
+    ∀ (m : Nat) (G : List α), ∀ e ∈ keepAll p m G, p (keepAll p m G) e = true
+  | 0, _, _, h => by simp [keepAll] at h
+  | m + 1, G, e, h => by
+    unfold keepAll at h ⊢
+    split
+    · next hG => exact List.all_eq_true.1 hG e (by simpa only [hG, ite_true] using h)
+    · next hG => exact keepAll_all m _ e (by rwa [ite_eq_right hG] at h)
+
+theorem keepAll_sub {α : Type} {p : List α → α → Bool} :
+    ∀ (m : Nat) {G : List α} {e : α}, e ∈ keepAll p m G → e ∈ G
+  | 0, _, _, h => by simp [keepAll] at h
+  | m + 1, G, e, h => by
+    unfold keepAll at h
+    split at h
+    · exact h
+    · exact (List.mem_filter.1 (keepAll_sub m h)).1
+
+/-- Whether the sort `e` is encoded as `Inox.Encoded.PairSorts` says, where its fields are of types of
+`pairCheck` for the sorts `G`. -/
+def pairSortCheck (C : Coverage) (Ps P : Program) (D : Nat → Bool) (n : Nat)
+    (G : List (Id × List Ty × Kind)) (e : Id × List Ty × Kind) : Bool :=
+  match sortDefCheck Ps P (C.sig.invs.lookup e.1) e.1 with
+  | some d => sortFieldsCheck C.names C.sig C.refs (pairCheck C.names C.sig (elemTy C.elems) D G n) [(e.1, d)] e
+  | none => false
+
+/-- The sorts that quantifiers range over whose values are typed where they relate to typed values and check
+(`Inox.Encoded.PairSorts`). -/
+def pairRanges (C : Coverage) (R0 Re : InputRead) (n : Nat) : List (Id × List Ty × Kind) :=
+  keepAll (pairSortCheck C R0.program Re.program (checkedAt C (checkedRanges C R0 Re n) n) n)
+    (C.ranges.length + 1) C.ranges
+
+/-- Whether the element `i` is of a type of `Inox.Encoded.PairTy`, with bags of elements of `checkedAt`. -/
+def pairAt (C : Coverage) (R0 Re : InputRead) (n i : Nat) : Bool :=
+  pairCheck C.names C.sig (elemTy C.elems) (checkedAt C (checkedRanges C R0 Re n) n) (pairRanges C R0 Re n) n
+    (elemTy C.elems i) (elemKindAt C.sig i)
+
+/-- Whether the elements that quantifiers range over are of types of `Checked` or of `PairTy`. -/
 def elemsCheck (C : Coverage) (R0 Re : InputRead) (n : Nat) : Bool :=
   (List.range C.sig.elems.length).all fun i =>
-    !C.sig.sig.quant i || checkedAt C (checkedRanges C R0 Re n) n i
+    !C.sig.sig.quant i || checkedAt C (checkedRanges C R0 Re n) n i || pairAt C R0 Re n i
 
 /-- A type of `Checked` whose kind mentions only elements below `n` is of `Checked` for signatures, types
 and kinds of elements that agree there, where the kinds of these elements mention only such elements. -/
@@ -121,27 +249,150 @@ theorem own_of_check (hp : C.sig.preds = []) (hbl : belowCheck C = true)
     ∀ i ∈ C.own, OwnedC O Re.program C.names (relAt O C R0 Re) (elemsAt C) i :=
   fun i hi => ownedC_of_checkedAt hp hbl hfx hB (List.all_eq_true.1 h i hi)
 
-/-- The values of the encoded input that relate to values of the elements that quantifiers range
+/-- What `base_sigOf` assumes of the invariants of the sorts that quantifiers range over and of the predicates
+that refine their fields, at `sigOf C`. -/
+theorem coverCheck_alikes (hO : O.Sound) {L : BagLink} (hok : C.Ok) (h : coverCheck L C R0 Re = true)
+    (hp : C.sig.preds = []) (hbl : belowCheck C = true)
+    (hFs : C.FunsDefs O R0.program Re.program (elemsAt C))
+    (hB : BaseCore O R0.program Re.program C.names R E (elemsAt C) (sigOf C) inv bi eq b1 b2) :
+    (∀ s args k, (s, args, k) ∈ C.ranges →
+      InvAlike O R0.program Re.program C.names R E (elemsAt C) (sigOf C) s args k) ∧
+    ∀ s args tps, args.length = tps.length →
+      PredsAlike O R0.program Re.program C.names R E (elemsAt C) (sigOf C)
+        (fun k x p p' => (k, x, p, p') ∈ refsFor C.refs s args tps) (bind_types tps args [])
+          (bind_types tps (encTys C.names args) []) := by
+  have e : C.sig.noPreds = C.sig := by unfold CSig.noPreds; rw [← hp]
+  have hpl : C.plain = C := by simp only [Coverage.plain, e]
+  simp only [coverCheck, Bool.and_eq_true, decide_eq_true_eq, List.isEmpty_iff] at h
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, -⟩, hsig⟩, hel⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩ := h
+  rw [hpl] at hel hsig
+  simp only [programsCheck, Bool.and_eq_true] at hsig
+  have hA := fo_of hsig.1.1.1.1.1.1.2
+  have hTe : ∀ i T, (i, T) ∈ C.elems → O.resolve [] T = elemsAt C i := by
+    intro i T hm
+    have h := hel
+    simp only [elemsOk, Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq] at h
+    rw [elemsAt_lt (h.1 _ hm).1]
+    exact (elems_at hO hel).1 i T hm
+  have hE : ∀ i, C.sig.sig.elemKind i = .elem i ∨ ((sigOf C).elemKind i = C.sig.sig.elemKind i ∧
+      foKind (foOf C.sig) (C.sig.sig.elemKind i) = true) := fun i => by
+    by_cases hi : i < top C
+    · have ok := elemOk_all hel i
+      rcases elemKind_or _ ok with h | h
+      · exact .inl h
+      · simp only [elemOk, Bool.and_eq_true] at ok
+        exact .inr ⟨sigOf_elemKind_lt hi, h ▸ ok.1.1.2⟩
+    · exact .inl (sig_elemKind_ge hi)
+  have hB := BaseCore.restrict hA hE hB
+  simp only [belowCheck, Bool.and_eq_true, List.all_eq_true] at hbl
+  refine ⟨fun s args k hr => invAlike_move hA (hbl.1.1.1.2 _ hr).2 ?_, fun s args tps hl =>
+    predsAlike_move hA (fun k x p p' h => ?_) ?_⟩
+  · have := C.invs hok (e ▸ hB) hFs hTe hr
+    rwa [e] at this
+  · obtain ⟨L', rs, hm', hr'⟩ := refsFor_mem h
+    exact hbl.2 _ hm' _ hr'
+  · have := C.fields hok (e ▸ hB) hFs hTe (s := s) hl
+    rwa [e] at this
+
+/-- `checked_move` for the types of `PairTy`. -/
+theorem pairTy_move {S : Sig} {N : Inox.Bags.Names} {T0 T0' : Nat → Ty} {κ κ' : Nat → Kind} {D : Nat → Prop}
+    {G : Id → List Ty → Kind → Prop} {n : Nat} {ek : Nat → Kind} {fa : Id → List Ty → Option (List Kind × Kind)}
+    {ta : Id → List Ty → Bool} {qt : Nat → Bool} {fu : Id → List Nat → Option (List Kind × Kind)}
+    {fl tot : Id → List Nat → Bool} (hT : ∀ i, i < n → T0' i = T0 i) (hκ : ∀ i, i < n → κ' i = κ i)
+    (hb : ∀ i, i < n → kindBelow n (κ i) = true) {T : Ty} {k : Kind} (h : PairTy S N T0 κ D G T k) :
+    kindBelow n k = true → PairTy (S.withElems ek fa ta qt fu fl tot) N T0' κ' D G T k := by
+  induction h with
+  | tparam a => exact fun _ => .tparam a
+  | pure h hb' => exact fun _ => .pure h hb'
+  | sort h => exact fun _ => .sort h
+  | @elem i _ ih =>
+    intro hk
+    have hi : i < n := by simpa only [kindBelow, decide_eq_true_eq] using hk
+    rw [← hT i hi] at ih ⊢
+    exact .elem (hκ i hi ▸ ih (hb i hi))
+  | @bag i hd =>
+    intro hk
+    have hi : i < n := by simpa only [kindBelow, decide_eq_true_eq] using hk
+    rw [← hT i hi]
+    exact .bag hd
+  | set _ hk ih =>
+    intro hb'
+    simp only [kindBelow] at hb'
+    exact .set (ih hb') hk
+  | map _ _ hk ih ih' =>
+    intro hb'
+    simp only [kindBelow, Bool.and_eq_true] at hb'
+    exact .map (ih hb'.1) (ih' hb'.2) hk
+  | tupleNil => exact fun _ => .tupleNil
+  | tupleCons _ _ ih ihr =>
+    intro hb'
+    simp only [kindBelow, kindsBelow, Bool.and_eq_true] at hb'
+    exact .tupleCons (ih hb'.1) (ihr (by simpa only [kindBelow] using hb'.2))
+
+/-- The sorts of `pairRanges` are encoded as `PairSorts` says at `sigOf C`. -/
+theorem pairSorts_of (hbl : belowCheck C = true) (n : Nat) :
+    PairSorts R0.program Re.program C.names (sigOf C) (elemsAt C) (κOf C)
+      (fun i => checkedAt C (checkedRanges C R0 Re n) n i = true)
+      (fun s args tps k x p p' => (k, x, p, p') ∈ refsFor C.refs s args tps)
+      (fun s args k => (s, args, k) ∈ pairRanges C R0 Re n) := by
+  intro s args k hG
+  have h := keepAll_all _ _ _ hG
+  change pairSortCheck C R0.program Re.program _ n (pairRanges C R0 Re n) _ = true at h
+  unfold pairSortCheck at h
+  split at h
+  case h_2 => cases h
+  next d hd =>
+  dsimp only at hd h
+  obtain ⟨he, tps, hs⟩ := sortFieldsCheck_sound (fun _ _ => pairCheck_sound n) hd h
+  simp only [belowCheck, Bool.and_eq_true, List.all_eq_true, List.mem_range] at hbl
+  obtain ⟨⟨⟨⟨hbe, hbr⟩, hbc⟩, hbp⟩, -⟩ := hbl
+  refine ⟨he, tps, hs.len, hs.noBag, hs.kind, hs.sortS, hs.sortP, fun c ps hd => ?_, hs.ctorP⟩
+  obtain ⟨ps', ks, hd', hck, hfe⟩ := hs.ctorS c ps hd
+  refine ⟨ps', ks, hd', hck, fieldsEnc_move (n := top C) (fun T k hk hf => ?_) hfe ?_⟩
+  · exact ⟨sigOf_eq (C := C) ▸ pairTy_move (fun i => elemsAt_lt) (fun i => κOf_lt) hbe hf.1 hk, hf.2.1⟩
+  · rcases hck with ⟨_, rfl, fs, hfs, rfl⟩ | ⟨fs, κs, rfl, hfs, rfl⟩
+    · exact hbc _ (lookup_mem hfs)
+    · have hk := (hbr _ (keepAll_sub _ hG)).1
+      simp only [kindBelow] at hk
+      exact kindsBelow_map (substKind κs) (hbp _ (lookup_mem hfs)) (kindBelow_subst hk)
+
+/-- The values of the encoded input that relate to typed values of the elements that quantifiers range
 over, and check, are typed, where the check holds. -/
-theorem elems_of_check (hp : C.sig.preds = []) (hbl : belowCheck C = true)
-    (hB : Base O R0.program Re.program C.names R E (elemsAt C) (sigOf C) inv bi eq b1 b2) {n : Nat}
-    (hfx : ElemsFixed O C Re) (h : elemsCheck C R0 Re n = true) :
+theorem elems_of_check (hO : O.Sound) (hTW : O.Answered) {L : BagLink} (hok : C.Ok)
+    (h : coverCheck L C R0 Re = true) (hi : Interprets Re.interps (mergeInterps C.plain.sig Re))
+    (hc : sigOfCheck C = true) (hbl : belowCheck C = true) {n : Nat} (he : elemsCheck C R0 Re n = true) :
     ∀ i, (sigOf C).quant i = true → ∀ gt v v', relAt O C R0 Re i v v' →
       O.has_type R0.program (.Env [] []) v (elemsAt C i) = true →
       ValChecks O Re.program gt (encTy C.names (elemsAt C i)) v' →
         O.has_type Re.program (.Env [] []) v' (encTy C.names (elemsAt C i)) = true := by
-  intro i hq gt v v' hr _ hc
+  intro i hq gt v v' hr hv hv'
+  have hp := (sigOfCheck_sound hc).1
+  obtain ⟨hF, hB, hfx⟩ := coverCheck_sigOf_fixed hO hTW hok h hi hc
   by_cases hl : i < top C
   swap
   · obtain ⟨a, he, hk⟩ := sigOf_quant_ge hl hq
     have hc' : Encoded.Checked (sigOf C) (elemsAt C) (κOf C) (fun j => (sigOf C).quant j = true)
         (fun _ _ _ => False) (elemsAt C i) (κOf C i) := by rw [he, hk]; exact .tparam a
     exact (elems_ownedC hB.toBaseCore (fun j hj => (hB.typed j hj).tyP) (fun _ _ _ hg => hg.elim)
-      hc' hq).2 gt v v' hr hc
+      hc' hq).2 gt v v' hr hv'
   rw [sigOf_quant_lt hl] at hq
-  have h := List.all_eq_true.1 h i (List.mem_range.2 hl)
-  simp only [hq, Bool.not_true, Bool.false_or] at h
-  exact (ownedC_of_checkedAt hp hbl hfx hB h).2 gt v v' hr hc
+  have he := List.all_eq_true.1 he i (List.mem_range.2 hl)
+  simp only [hq, Bool.not_true, Bool.false_or, Bool.or_eq_true] at he
+  rcases he with he | he
+  · exact (ownedC_of_checkedAt hp hbl hfx hB he).2 gt v v' hr hv'
+  obtain ⟨hI, hR⟩ := coverCheck_alikes hO hok h hp hbl hF hB.toBaseCore
+  refine elems_pair hB (sigOk_sound hok.1) (Coverage.funs_parts hok hF).2.2
+    (fun i h => ownedC_of_checkedAt hp hbl hfx hB h) (pairSorts_of hbl n)
+    (fun s args k hs g hg v v' hv => (hI s args k (keepAll_sub _ hs) g hg v v' hv).2.2 ▸ id)
+    (fun s args _ tps _ hl k x p p' hp vars vars' v v' hv =>
+      (hR s args tps hl k x p p' hp vars vars' v v' hv).2.2 ▸ id) ?_ gt v v' hr hv hv'
+  have hbe : ∀ i, i < top C → kindBelow (top C) (elemKindAt C.sig i) = true := fun i hi => by
+    simp only [belowCheck, Bool.and_eq_true, List.all_eq_true] at hbl
+    exact hbl.1.1.1.1 i (List.mem_range.2 hi)
+  rw [κOf_lt hl]
+  have := pairCheck_sound n he
+  rw [← elemsAt_lt hl] at this
+  exact sigOf_eq (C := C) ▸ pairTy_move (fun i => elemsAt_lt) (fun i => κOf_lt) hbe this (hbe i hl)
 
 end
 

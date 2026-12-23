@@ -468,12 +468,17 @@ every closure of the encoded program.
 - `checkVars` decides from the certificate that the definitions and the lambdas of the input have
   encodings that type check, that the types of the values of the elements of bags are those of the
   coverage, and that the interpretations of merges of maps are typed. `varsChecks` names each check.
+- The values of the elements that quantifiers range over are typed in the encoded program where they relate to
+  typed values and check: `elemsCheck` ([`BagInput/Owned.lean`](../Inox/BagInput/Owned.lean)) decides that their types
+  are of `PairTy` ([`PairTy.lean`](../Inox/PairTy.lean)), which includes datatypes with an invariant or with fields
+  whose types predicates refine, sets, maps and bit vectors (`elems_pair`).
 - `no_solution_of_checkVars` then says that the input has no solution where the encoded input has none.
 - `varsOf` computes what `checkVars` takes from a certificate (`lamsCertOf` encodes the lambdas), and
   `no_solution_of_varsOf` states the theorem whatever the interpretations of the input.
 
 **Uninterpreted functions.** `Inox.Joined.readInput` reads an uninterpreted function without type
-parameters that no definition calls as a variable that holds a function. `unintsAsVars`
+parameters that no definition calls as a variable that holds a function. Those that definitions call stay
+in both programs, and `varsOf` covers their interpretations at the types of `unintKinds`. `unintsAsVars`
 ([`BagInput/UnintVars.lean`](../Inox/BagInput/UnintVars.lean)) writes the certificate so for the reading
 of what the encoder makes of the input, so that these functions are covered as variables are. Nothing is
 trusted of the rewritten certificate: the checks compare what is read of it with the input.
@@ -486,11 +491,10 @@ the certificate check doesn't use `varsOf`.
 
 - variables of functions that take functions, of functions whose results are datatypes that hold
   functions, and of maps and sets of functions or of datatypes that hold some;
-- datatypes that hold functions and have an invariant, refined fields, or function fields whose types mention
-  the type parameters of the sort;
+- datatypes that hold functions and have function fields whose types mention the type parameters of the sort;
 - sorts with an equality of their own that have type parameters or function fields;
 - functions and lambdas with type parameters, and functions with contracts;
-- uninterpreted functions that a definition calls, or whose types have type parameters;
+- uninterpreted functions whose types have type parameters;
 - partial functions together with assumptions of propositions.
 
 ### Reading a certificate's input ([`Input.lean`](../Inox/Input.lean))

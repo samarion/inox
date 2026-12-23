@@ -114,8 +114,11 @@ theorem checkVars_interps (L : BagLink) (C : Coverage) (G0 : List Instance) (LC 
     exact this _ _
   have h7 : ∀ n, ownCheck C { R0 with interps := is } Re n = ownCheck C R0 Re n := fun _ => by
     simp only [ownCheck, h0]
-  have h8 : ∀ n, elemsCheck C { R0 with interps := is } Re n = elemsCheck C R0 Re n := fun _ => by
-    simp only [elemsCheck, h0]
+  have h8 : ∀ n, elemsCheck C { R0 with interps := is } Re n = elemsCheck C R0 Re n := fun n => by
+    have hr : pairRanges C { R0 with interps := is } Re n = pairRanges C R0 Re n := by
+      simp only [pairRanges, h0]
+      exact congrArg (fun p => keepAll p _ _) rfl
+    simp only [elemsCheck, pairAt, h0, hr]
   have h9 : varSigCheck C ({ R0 with interps := is } : InputRead).program = varSigCheck C R0.program := by
     unfold varSigCheck InputRead.program
     cases R0.total <;> rfl
@@ -169,8 +172,11 @@ theorem checkVars_interps_enc (L : BagLink) (C : Coverage) (G0 : List Instance) 
     exact this _ _
   have h7 : ∀ n, ownCheck C R0 { Re with interps := js } n = ownCheck C R0 Re n := fun _ => by
     simp only [ownCheck, h0]
-  have h8 : ∀ n, elemsCheck C R0 { Re with interps := js } n = elemsCheck C R0 Re n := fun _ => by
-    simp only [elemsCheck, h0]
+  have h8 : ∀ n, elemsCheck C R0 { Re with interps := js } n = elemsCheck C R0 Re n := fun n => by
+    have hr : pairRanges C R0 { Re with interps := js } n = pairRanges C R0 Re n := by
+      simp only [pairRanges, h0]
+      exact congrArg (fun p => keepAll p _ _) rfl
+    simp only [elemsCheck, pairAt, h0, hr]
   have h9 : unintInterpsCheck C R0 { Re with interps := js } = unintInterpsCheck C R0 Re := rfl
   unfold checkVars varsChecks
   rw [hc, hl, hv, h6, h7, h8, h9, hb]
