@@ -212,9 +212,7 @@ theorem val_tuple {Ts : List Ty} {v : Value} (h : CVal O P (.TupleType Ts) v) :
     ∃ xs, v = .TupleV xs ∧ CVals O P Ts xs := by
   obtain ⟨xs, rfl, hx⟩ := tcv_tuple h.1
   refine ⟨xs, rfl, hx, fun on => ?_⟩
-  have h := h.2 on
-  simp only [PerT] at h
-  obtain ⟨_, _, e1, e2, h⟩ := h
+  obtain ⟨_, _, e1, e2, h⟩ := perT_tuple.1 (h.2 on)
   cases e1; cases e2; exact h
 
 /-- The classes don't go by results: what the typing symbols of types with contracts say is known
@@ -254,16 +252,22 @@ theorem vals_iff_forall₂ : ∀ {Ts : List Ty} {xs : List Value},
   | [], _ :: _ => ⟨fun h => (by cases h.1), fun h => (by cases h)⟩
   | _ :: _, [] => ⟨fun h => (by cases h.1), fun h => (by cases h)⟩
 
-/-- The fields of data, whose types are first-order where the classes go by results. -/
+/-- The fields of data. -/
 theorem val_adt {s : Id} {tps : List Ty} {v : Value} (h : CVal O P (.ADTType s tps) v) :
     ∃ c xs Fs, v = .ADTV c tps xs ∧ ctorTys (pCs P) (pSs P) s tps c = some Fs ∧
-      CVals O P (erase_all Fs) xs ∧ (ByResults.on → FoTy P (.ADTType s tps)) := by
+      CVals O P (erase_all Fs) xs := by
   obtain ⟨c, xs, Fs, rfl, hF, hx⟩ := tcv_adt h.1
-  have hfo : ByResults.on → FoTy P (.ADTType s tps) := fun on => by
-    have h := h.2 on
-    simp only [PerT] at h
-    exact h.1
-  exact ⟨c, xs, Fs, rfl, hF, ⟨hx, fun on => perL_self_fo (foTys_all.1 (ctorTys_foTys hF (hfo on))) hx⟩, hfo⟩
+  refine ⟨c, xs, Fs, rfl, hF, hx, fun on => ?_⟩
+  cases hf : foTy (pSs P) (foSorts (pCs P) (pSs P)) (.ADTType s tps)
+  · obtain ⟨-, _, _, _, _, e, -, hF', h⟩ := (perT_adt hf).1 (h.2 on)
+    simp only [Value.ADTV.injEq, true_and] at e
+    obtain ⟨rfl, rfl⟩ := e
+    rw [hF] at hF'
+    cases hF'
+    have e : ∀ {xs ys : List Value}, PerL (fnSpec O P) (erase_all Fs) xs ys → ys = xs →
+        PerL (fnSpec O P) (erase_all Fs) xs xs := fun h e => e ▸ h
+    exact perL_left h
+  · exact perL_self_fo (foTys_all.1 (ctorTys_foTys hF hf)) hx
 
 /-- The elements of sets, whose types are first-order where the classes go by results. -/
 theorem val_set {T : Ty} {v : Value} (h : CVal O P (.SetType T) v) :
@@ -271,9 +275,9 @@ theorem val_set {T : Ty} {v : Value} (h : CVal O P (.SetType T) v) :
       (ByResults.on → FoTy P T) := by
   obtain ⟨t, xs, rfl, hx, ho⟩ := tcv_set h.1
   have hfo : ByResults.on → FoTy P T := fun on => by
-    have h := h.2 on
-    simp only [PerT, foTy] at h
-    exact h.1
+    have h := ((perT_base (fun _ _ h => by cases h) (fun _ h => by cases h)
+      (fun _ _ h => by cases h)).1 (h.2 on)).1
+    simpa only [foTy] using h
   exact ⟨t, xs, rfl, fun x hm => ⟨hx x hm, fun on => perT_self_fo (hfo on) (hx x hm)⟩, ho, hfo⟩
 
 /-- The entries of maps, whose types are first-order where the classes go by results. -/
@@ -283,9 +287,9 @@ theorem val_map {K V : Ty} {v : Value} (h : CVal O P (.MapType K V) v) :
       (storedOk K k (map_keys xs) = true ∧ erase t = erase V) ∧ (ByResults.on → FoTy P V) := by
   obtain ⟨k, t, xs, d, rfl, hx, hd, ho⟩ := tcv_map h.1
   have hfo : ByResults.on → FoTy P K ∧ FoTy P V := fun on => by
-    have h := h.2 on
-    simp only [PerT, foTy, Bool.and_eq_true] at h
-    exact h.1
+    have h := ((perT_base (fun _ _ h => by cases h) (fun _ h => by cases h)
+      (fun _ _ h => by cases h)).1 (h.2 on)).1
+    simpa only [foTy, Bool.and_eq_true] using h
   exact ⟨k, t, xs, d, rfl, fun k w hm => ⟨⟨(hx k w hm).1, fun on => perT_self_fo (hfo on).1 (hx k w hm).1⟩,
     (hx k w hm).2, fun on => perT_self_fo (hfo on).2 (hx k w hm).2⟩,
     ⟨hd, fun on => perT_self_fo (hfo on).2 hd⟩, ho, fun on => (hfo on).2⟩
@@ -515,8 +519,7 @@ theorem per_of_ext (on : ByResults.on) {T : Ty} (hT : ExtT O P T) : ∀ {a b : V
     obtain ⟨xs, rfl, hx⟩ := val_tuple ha
     obtain ⟨ys, rfl, hy⟩ := val_tuple hb
     rw [ext_tuple hEC] at he
-    simp only [PerT]
-    refine ⟨xs, ys, rfl, rfl, ?_⟩
+    refine perT_tuple.2 ⟨xs, ys, rfl, rfl, ?_⟩
     clear ha hb hTs
     induction Ts generalizing xs ys with
     | nil => cases hx.1; cases hy.1; simp only [PerL]
@@ -531,10 +534,10 @@ theorem per_of_ext (on : ByResults.on) {T : Ty} (hT : ExtT O P T) : ∀ {a b : V
   | @fn Ts U hTs _ ih =>
     intro f g hf hg he
     rw [ext_fn hO hEC hE hTs hf.1 hg.1] at he
-    have hf' := hf.2 on
-    have hg' := hg.2 on
-    simp only [PerT] at hf' hg' ⊢
-    refine ⟨hf'.1, hg'.1, fun xs ys hxy => (hf'.2.2 xs ys hxy).trans (perT_trans U) ?_⟩
+    have hf' := perT_fn (hf.2 on)
+    have hg' := perT_fn (hg.2 on)
+    refine perT_fn_intro (perT_perTy (hf.2 on)) hf'.1 hg'.1
+      fun xs ys hxy => (hf'.2.2 xs ys hxy).trans (perT_trans U) ?_
     have hy : CVals O P Ts ys := ⟨perL_tcvl (perL_symm hxy), fun _ => perL_right hxy⟩
     refine ⟨(hf'.2.2 ys ys (perL_right hxy)).1, fun n r hr => ?_, fun m r hr => ?_⟩ <;>
       rcases he ys hy with h | ⟨a, c, ha, hc, h⟩

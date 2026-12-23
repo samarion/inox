@@ -78,7 +78,7 @@ theorem perTys_eq : ∀ (Ts : List Ty),
 end
 
 /-- The rank of a type: the level at which its functions are related. -/
-def rk (P : Program) (T : Ty) : Nat := rkT (sortRanks (pCs P) (pSs P)) T
+def perRk (P : Program) (T : Ty) : Nat := rkT (sortRanks (pCs P) (pSs P)) T
 
 /-- The values of a first-order type with one normal form. -/
 def FoRel (P : Program) (T : Ty) (a b : Value) : Prop :=
@@ -109,7 +109,7 @@ def Lev {O : Oracle} {P : Program} (S : FnSpec O P) : Nat → Ty → Value → V
 /-- The values of admitted closures of the type that are the same as functions: at a type of
 `perTy`, related at the level of its rank. -/
 def PerT {O : Oracle} {P : Program} (S : FnSpec O P) (T : Ty) (a b : Value) : Prop :=
-  perTy P T = true ∧ Lev S (rk P T + 1) T a b
+  perTy P T = true ∧ Lev S (perRk P T + 1) T a b
 
 /-- `PerT` position by position. -/
 def PerL {O : Oracle} {P : Program} (S : FnSpec O P) : List Ty → List Value → List Value → Prop
@@ -280,23 +280,23 @@ theorem lev_trans : ∀ (k : Nat) {T : Ty} {a b c : Value}, Lev S k T a b → Le
     all_goals simp only [PerF] at u1 u2 ⊢; exact u1.trans u2
 
 theorem perTy_rk_fn {Ts : List Ty} {U : Ty} (h : perTy P (.FunctionType Ts U) = true) :
-    (∀ T ∈ Ts, perTy P T = true ∧ rk P T + 1 ≤ rk P (.FunctionType Ts U)) ∧
-      perTy P U = true ∧ rk P U ≤ rk P (.FunctionType Ts U) := by
+    (∀ T ∈ Ts, perTy P T = true ∧ perRk P T + 1 ≤ perRk P (.FunctionType Ts U)) ∧
+      perTy P U = true ∧ perRk P U ≤ perRk P (.FunctionType Ts U) := by
   simp only [perTy, Bool.and_eq_true, perTys_iff] at h
-  simp only [rk, rkT]
+  simp only [perRk, rkT]
   exact ⟨fun T hT => ⟨h.1 T hT, by have := rkT_le_rkTs (ρ := sortRanks (pCs P) (pSs P)) hT; omega⟩,
     h.2, by omega⟩
 
 theorem perTy_rk_tuple {Ts : List Ty} (h : perTy P (.TupleType Ts) = true) :
-    ∀ T ∈ Ts, perTy P T = true ∧ rk P T ≤ rk P (.TupleType Ts) := by
+    ∀ T ∈ Ts, perTy P T = true ∧ perRk P T ≤ perRk P (.TupleType Ts) := by
   simp only [perTy, perTys_iff] at h
-  exact fun T hT => ⟨h T hT, by simp only [rk, rkT]; exact rkT_le_rkTs hT⟩
+  exact fun T hT => ⟨h T hT, by simp only [perRk, rkT]; exact rkT_le_rkTs hT⟩
 
 theorem perTy_rk_adt {s : Id} {tps : List Ty} {c : Id} {Fs : List Ty}
     (h : perTy P (.ADTType s tps) = true)
     (hf : foTy (pSs P) (foSorts (pCs P) (pSs P)) (.ADTType s tps) = false)
     (hF : ctorTys (pCs P) (pSs P) s tps c = some Fs) :
-    ∀ F ∈ erase_all Fs, perTy P F = true ∧ rk P F ≤ rk P (.ADTType s tps) := by
+    ∀ F ∈ erase_all Fs, perTy P F = true ∧ perRk P F ≤ perRk P (.ADTType s tps) := by
   simp only [perTy, hf, Bool.false_or, Bool.and_eq_true, decide_eq_true_eq] at h
   intro F hF'
   have := perSorts_fields h.1.1 h.1.2 (by rw [← perTys_eq]; exact h.2) hF F hF'
@@ -310,12 +310,12 @@ theorem perTy_adt_noEq {s : Id} {tps : List Ty} (h : perTy P (.ADTType s tps) = 
 
 /-- The relation at a type of `perTy` is the same at every level above its rank. -/
 theorem lev_imp : ∀ (n k k' : Nat), k + k' ≤ n → ∀ {T : Ty} {a b : Value}, perTy P T = true →
-    rk P T < k → rk P T < k' → Lev S k T a b → Lev S k' T a b
+    perRk P T < k → perRk P T < k' → Lev S k T a b → Lev S k' T a b
   | _, 0, _, _, _, _, _, _, h, _, _ => absurd h (Nat.not_lt_zero _)
   | _, _ + 1, 0, _, _, _, _, _, _, h, _ => absurd h (Nat.not_lt_zero _)
   | 0, _ + 1, _ + 1, hn, _, _, _, _, _, _, _ => by omega
   | n + 1, k + 1, k' + 1, hn, T, a, b, hT, hk, hk', h => by
-    refine lev_coind (fun T a b => perTy P T = true ∧ rk P T < k + 1 ∧ rk P T < k' + 1 ∧
+    refine lev_coind (fun T a b => perTy P T = true ∧ perRk P T < k + 1 ∧ perRk P T < k' + 1 ∧
       Lev S (k + 1) T a b) (fun T a b h => ?_) ⟨hT, hk, hk', h⟩
     obtain ⟨hT, hk, hk', h⟩ := h
     have u := lev_unfold.1 h
@@ -343,18 +343,18 @@ theorem lev_imp : ∀ (n k k' : Nat), k + k' ≤ n → ∀ {T : Ty} {a b : Value
     all_goals simpa only [PerF] using u
 termination_by n => n
 
-theorem lev_iff {k k' : Nat} {T : Ty} {a b : Value} (hT : perTy P T = true) (hk : rk P T < k)
-    (hk' : rk P T < k') : Lev S k T a b ↔ Lev S k' T a b :=
+theorem lev_iff {k k' : Nat} {T : Ty} {a b : Value} (hT : perTy P T = true) (hk : perRk P T < k)
+    (hk' : perRk P T < k') : Lev S k T a b ↔ Lev S k' T a b :=
   ⟨lev_imp _ k k' (Nat.le_refl _) hT hk hk', lev_imp _ k' k (Nat.le_refl _) hT hk' hk⟩
 
 /-! ## What `PerT` says of each type -/
 
 theorem perT_perTy {T : Ty} {a b : Value} (h : PerT S T a b) : perTy P T = true := h.1
 
-theorem perT_lev {k : Nat} {T : Ty} {a b : Value} (h : PerT S T a b) (hk : rk P T < k) :
+theorem perT_lev {k : Nat} {T : Ty} {a b : Value} (h : PerT S T a b) (hk : perRk P T < k) :
     Lev S k T a b := (lev_iff h.1 (Nat.lt_succ_self _) hk).1 h.2
 
-theorem perT_of_lev {k : Nat} {T : Ty} {a b : Value} (hT : perTy P T = true) (hk : rk P T < k)
+theorem perT_of_lev {k : Nat} {T : Ty} {a b : Value} (hT : perTy P T = true) (hk : perRk P T < k)
     (h : Lev S k T a b) : PerT S T a b := ⟨hT, (lev_iff hT hk (Nat.lt_succ_self _)).1 h⟩
 
 theorem perL_perTys : ∀ {Ts : List Ty} {xs ys : List Value}, PerL S Ts xs ys → perTys P Ts = true
@@ -364,11 +364,11 @@ theorem perL_perTys : ∀ {Ts : List Ty} {xs ys : List Value}, PerL S Ts xs ys �
   | _ :: _, _ :: _, _ :: _, h => by
     simp only [perTys, Bool.and_eq_true]; exact ⟨h.1.1, perL_perTys h.2⟩
 
-theorem relL_of_perL {k : Nat} {Ts : List Ty} (hk : ∀ T ∈ Ts, rk P T < k) {xs ys : List Value}
+theorem relL_of_perL {k : Nat} {Ts : List Ty} (hk : ∀ T ∈ Ts, perRk P T < k) {xs ys : List Value}
     (h : PerL S Ts xs ys) : RelL (Lev S k) Ts xs ys :=
   relL_imp (fun T hT _ _ h => perT_lev h (hk T hT)) (perL_iff_relL.1 h)
 
-theorem perL_of_relL {k : Nat} {Ts : List Ty} (hk : ∀ T ∈ Ts, perTy P T = true ∧ rk P T < k)
+theorem perL_of_relL {k : Nat} {Ts : List Ty} (hk : ∀ T ∈ Ts, perTy P T = true ∧ perRk P T < k)
     {xs ys : List Value} (h : RelL (Lev S k) Ts xs ys) : PerL S Ts xs ys :=
   perL_iff_relL.2 (relL_imp (fun T hT _ _ h => perT_of_lev (hk T hT).1 (hk T hT).2 h) h)
 
@@ -516,7 +516,7 @@ relates values that `PerT` relates. -/
 theorem perT_coind (C : Ty → Value → Value → Prop)
     (hC : ∀ T a b, C T a b → perTy P T = true ∧ PerF S (PerT S) C T a b) {T : Ty} {a b : Value}
     (h : C T a b) : PerT S T a b := by
-  refine ⟨(hC _ _ _ h).1, lev_coind (fun T' a b => C T' a b ∧ rk P T' < rk P T + 1)
+  refine ⟨(hC _ _ _ h).1, lev_coind (fun T' a b => C T' a b ∧ perRk P T' < perRk P T + 1)
     (fun T a b h => ?_) ⟨h, Nat.lt_succ_self _⟩⟩
   obtain ⟨h, hk⟩ := h
   obtain ⟨hT, u⟩ := hC _ _ _ h

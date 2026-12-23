@@ -63,16 +63,14 @@ theorem gen_map {α β : Type} {R : α → α → Prop} {S : β → β → Prop}
 
 theorem selfsW_tuple {Ws : Oracle → Prop} {Ts : List Ty} {xs : List Value} (h : SelfsW Ws P Ts xs) :
     SelfW Ws P (.TupleType Ts) (.TupleV xs) := fun W hW =>
-  ⟨.tuple (h W hW).1, fun on => by simp only [PerT]; exact ⟨_, _, rfl, rfl, (h W hW).2 on⟩⟩
+  ⟨.tuple (h W hW).1, fun on => perT_tuple.2 ⟨_, _, rfl, rfl, (h W hW).2 on⟩⟩
 
 theorem selfsW_tupleE {Ws : Oracle → Prop} {Ts : List Ty} {xs : List Value}
     (h : SelfW Ws P (.TupleType Ts) (.TupleV xs)) : SelfsW Ws P Ts xs := fun W hW => by
   refine ⟨?_, fun on => ?_⟩
   · obtain ⟨_, h1, h⟩ := tcv_tuple (h W hW).1
     cases h1; exact h
-  · have h := (h W hW).2 on
-    simp only [PerT] at h
-    obtain ⟨_, _, e1, e2, h⟩ := h
+  · obtain ⟨_, _, e1, e2, h⟩ := perT_tuple.1 ((h W hW).2 on)
     cases e1; cases e2; exact h
 
 /-- Values of a constructor of a sort without an equality of its own, whose fields are of one
@@ -102,7 +100,7 @@ theorem csame_tuple {Ts : List Ty} {xs ys : List Value} (h : RelTs (CSame O P) T
   exact ⟨selfsW_tuple h1, selfsW_tuple h2,
     h3.imp (fun h => match h with
       | .tr l hl a b => .tr l hl (.tuple a) (.tuple b)
-      | .per on h => .per on fun W hW => by simp only [PerT]; exact ⟨_, _, rfl, rfl, h W hW⟩) ev_tuple_iff.mpr⟩
+      | .per on h => .per on fun W hW => perT_tuple.2 ⟨_, _, rfl, rfl, h W hW⟩) ev_tuple_iff.mpr⟩
 
 /-- Tuples of one class are of one class component by component. -/
 theorem sameW_tuple_inv {Ws : Oracle → Prop} (hm : Ws O) {Ts : List Ty} {a b : Value} (h : SameW Ws P (.TupleType Ts) a b) :

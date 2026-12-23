@@ -311,9 +311,7 @@ theorem both_tuple {Ws : Oracle → Prop} {Ts : List Ty} {xs ys : List Value}
   cases h with
   | per on h =>
     refine .per on fun W w => ?_
-    have h := h W w
-    simp only [PerT] at h
-    obtain ⟨_, _, e1, e2, h⟩ := h
+    obtain ⟨_, _, e1, e2, h⟩ := perT_tuple.1 (h W w)
     cases e1; cases e2
     exact h
   | tr l hl h1 h2 =>
@@ -326,20 +324,29 @@ theorem both_adt {Ws : Oracle → Prop} {s : Id} {tps Fs : List Ty} {c c' : Id} 
     {xs ys : List Value} (hF : ctorTys (pCs P) (pSs P) s tps c = some Fs)
     (hm : Ws O) (h : Both Ws P (.ADTType s tps) (.ADTV c t xs) (.ADTV c' t' ys)) :
     Boths Ws P (erase_all Fs) xs ys := by
-  obtain ⟨l, hl, h1, h2⟩ : ∃ l, LeafOks Ws P l ∧ TRq Ws P l (.ADTType s tps) (.ADTV c t xs) (.ADTV c' t' ys) ∧
-      TRq Ws P l (.ADTType s tps) (.ADTV c' t' ys) (.ADTV c t xs) := by
-    cases h with
-    | tr l hl h1 h2 => exact ⟨l, hl, h1, h2⟩
-    | per on h =>
-      have h := h O hm
-      simp only [PerT] at h
-      obtain ⟨hT, ha, hb, h⟩ := h
-      exact ⟨none, leafOks_none, .perm hT ha hb h, .perm hT hb ha h.symm⟩
-  obtain ⟨_, _, _, _, F1, e1, e2, hF1, h1, -⟩ := tr_adt_cases h1
-  obtain ⟨_, _, _, _, F2, e3, e4, hF2, h2, -⟩ := tr_adt_cases h2
-  cases e1; cases e2; cases e3; cases e4
-  rw [hF] at hF1 hF2; cases hF1; cases hF2
-  exact .tr l hl h1 h2
+  have fromTr : (∃ l, LeafOks Ws P l ∧ TRq Ws P l (.ADTType s tps) (.ADTV c t xs) (.ADTV c' t' ys) ∧
+      TRq Ws P l (.ADTType s tps) (.ADTV c' t' ys) (.ADTV c t xs)) →
+      Boths Ws P (erase_all Fs) xs ys := by
+    rintro ⟨l, hl, h1, h2⟩
+    obtain ⟨_, _, _, _, F1, e1, e2, hF1, h1, -⟩ := tr_adt_cases h1
+    obtain ⟨_, _, _, _, F2, e3, e4, hF2, h2, -⟩ := tr_adt_cases h2
+    cases e1; cases e2; cases e3; cases e4
+    rw [hF] at hF1 hF2; cases hF1; cases hF2
+    exact .tr l hl h1 h2
+  cases h with
+  | tr l hl h1 h2 => exact fromTr ⟨l, hl, h1, h2⟩
+  | per on h =>
+    cases hf : foTy (pSs P) (foSorts (pCs P) (pSs P)) (.ADTType s tps)
+    · refine .per on fun W w => ?_
+      obtain ⟨-, _, _, _, _, e1, e2, hF', hl⟩ := (perT_adt hf).1 (h W w)
+      simp only [Value.ADTV.injEq] at e1 e2
+      obtain ⟨rfl, rfl, rfl⟩ := e1
+      obtain ⟨-, -, rfl⟩ := e2
+      rw [hF] at hF'
+      cases hF'
+      exact hl
+    · obtain ⟨ha, hb, h⟩ := (perT_fo_iff hf (fun _ h => by cases h)).1 (h O hm)
+      exact fromTr ⟨none, leafOks_none, .perm hf ha hb h, .perm hf hb ha h.symm⟩
 
 theorem boths_cons {Ws : Oracle → Prop} {T : Ty} {Ts : List Ty} {x y : Value} {xs ys : List Value}
     (h : Boths Ws P (T :: Ts) (x :: xs) (y :: ys)) : Both Ws P T x y ∧ Boths Ws P Ts xs ys := by

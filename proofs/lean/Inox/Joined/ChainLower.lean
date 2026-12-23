@@ -40,9 +40,7 @@ theorem selfT_tuple {Ts : List Ty} {xs : List Value} (h : SelfT O P (.TupleType 
   refine ⟨?_, fun on => ?_⟩
   · obtain ⟨_, h1, h⟩ := tcv_tuple (h W hW).1
     cases h1; exact h
-  · have h := (h W hW).2 on
-    simp only [PerT] at h
-    obtain ⟨_, _, e1, e2, h⟩ := h
+  · obtain ⟨_, _, e1, e2, h⟩ := perT_tuple.1 ((h W hW).2 on)
     cases e1; cases e2; exact h
 
 theorem perL_self_fo {S : FnSpec O P} : ∀ {Ts : List Ty} {xs : List Value}, (∀ T ∈ Ts, FoTy P T) →
@@ -57,10 +55,16 @@ theorem selfT_adt {s : Id} {tps Fs : List Ty} {c : Id} {t : List Ty} {xs : List 
     SelfTs O P (erase_all Fs) xs := fun W hW => by
   obtain ⟨_, _, Fs', h1, hF', ht⟩ := tcv_adt (h W hW).1
   cases h1; rw [hF] at hF'; cases hF'
-  refine ⟨ht, fun on => perL_self_fo ?_ ht⟩
+  refine ⟨ht, fun on => ?_⟩
   have h := (h W hW).2 on
-  simp only [PerT] at h
-  exact foTys_all.1 (ctorTys_foTys hF h.1)
+  cases hf : foTy (pSs P) (foSorts (pCs P) (pSs P)) (.ADTType s tps)
+  · obtain ⟨-, _, _, _, _, e, -, hF'', hl⟩ := (perT_adt hf).1 h
+    simp only [Value.ADTV.injEq, true_and] at e
+    obtain ⟨rfl, rfl⟩ := e
+    rw [hF] at hF''
+    cases hF''
+    exact perL_left hl
+  · exact perL_self_fo (foTys_all.1 (ctorTys_foTys hF hf)) ht
 
 theorem selfTs_cons {T : Ty} {Ts : List Ty} {x : Value} {xs : List Value}
     (h : SelfTs O P (T :: Ts) (x :: xs)) : SelfT O P T x ∧ SelfTs O P Ts xs :=
@@ -93,9 +97,9 @@ theorem selfT_unref {T : Ty} {v : Value} (h : SelfT O P T v) : SelfT O P (unrefT
   fun W hW => ⟨tcv_to_unref (h W hW).1, fun on => by
     by_cases hr : ∃ x U p, T = .RefinementType x U p
     · obtain ⟨x, U, p, rfl⟩ := hr
-      have hp := (h W hW).2 on
-      simp only [PerT] at hp
-      exact perT_self_fo (foTy_unrefTy hp.1) (tcv_to_unref (h W hW).1)
+      have hp := ((perT_base (fun _ _ h => by cases h) (fun _ h => by cases h)
+        (fun _ _ h => by cases h)).1 ((h W hW).2 on)).1
+      exact perT_self_fo (foTy_unrefTy hp) (tcv_to_unref (h W hW).1)
     · have : unrefTy T = T := by
         cases T <;> first | rfl | exact absurd ⟨_, _, _, rfl⟩ hr
       rw [this]; exact (h W hW).2 on⟩

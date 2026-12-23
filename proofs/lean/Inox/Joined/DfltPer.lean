@@ -104,9 +104,8 @@ theorem per_clo (hO : O.Sound) (hA : ∀ T v, O.admits P T v = true) {Ts : List 
     exact ⟨erase_erase _, hT, by simp [admitted, this, hA], h⟩
   have a1 := hadm h1
   have a2 := hadm h2
-  simp only [erase] at a1 a2 ⊢
-  simp only [PerT]
-  refine ⟨a1, a2, fun xs ys hxy => ?_⟩
+  simp only [erase] at a1 a2 hT ⊢
+  refine perT_fn_intro hT a1 a2 fun xs ys hxy => ?_
   obtain ⟨n, h⟩ := h
   have l1 := (tcvl_length (perL_tcvl hxy)).symm
   have l2 := (tcvl_length (perL_tcvl (perL_symm hxy))).symm
@@ -188,8 +187,8 @@ theorem dfltE_per (hO : O.Sound) (hA : ∀ T v, O.admits P T v = true) :
       rw [eval.eq_def]
       simp [up_list (evalOk_of_sound hO) (show n ≤ max n 0 + 1 by omega) es h]
     refine ⟨_, _, key h1, key h2, ?_⟩
-    simp only [erase, PerT]
-    exact ⟨_, _, rfl, rfl, hr⟩
+    simp only [erase]
+    exact perT_tuple.2 ⟨_, _, rfl, rfl, hr⟩
   | .IntegerType, _, h, hE, hp | .BooleanType, _, h, hE, hp | .UnitType, _, h, hE, hp | .RealType, _, h, hE, hp
   | .StringType, _, h, hE, hp | .SetType _, _, h, hE, hp => by
     have h0 := h
