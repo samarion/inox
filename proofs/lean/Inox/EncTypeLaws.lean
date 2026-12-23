@@ -217,7 +217,7 @@ theorem eq_type_encTy (hW : (sets && sort_has_equality ss' N.wbag) = true)
   | .TupleType ts, h => by
     simp only [eq_type, encTy] at h ⊢; exact eq_types_encTys hW hE hM hA ts h
   | .ADTType srt ts, h => by
-    simp only [eq_type, encTy, Bool.or_eq_true, Bool.and_eq_true, Bool.true_and] at h ⊢
+    simp only [eq_type, encTy, Bool.or_eq_true, Bool.and_eq_true] at h ⊢
     rcases h with h | ⟨⟨hm, ha⟩, hts⟩
     · exact .inl ⟨h.1, hE _ h.2⟩
     · exact .inr ⟨⟨hM _ hm, hA _ _ ha⟩, eq_types_encTys hW hE hM hA ts hts⟩

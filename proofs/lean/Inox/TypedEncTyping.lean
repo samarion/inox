@@ -105,7 +105,7 @@ theorem type_at_erased : ∀ {ts : List Ty} {i : Int} {T : Ty}, erase_all ts = t
     · cases h; exact he.1
     · exact type_at_erased he.2 h
 
-theorem ctx_type_zip_mem : ∀ {ids : List Id} {ts : List Ty} {x : Id} {u : Ty},
+theorem ctx_type_zip_memT : ∀ {ids : List Id} {ts : List Ty} {x : Id} {u : Ty},
     ctx_type (zip_params ids ts) x = some u → u ∈ ts
   | [], _, _, _, h => by simp [zip_params, ctx_type] at h
   | _ :: _, [], _, _, h => by simp [zip_params, ctx_type] at h
@@ -113,7 +113,7 @@ theorem ctx_type_zip_mem : ∀ {ids : List Id} {ts : List Ty} {x : Id} {u : Ty},
     simp only [zip_params, ctx_type] at h
     split at h
     · cases h; exact List.mem_cons_self
-    · exact List.mem_cons_of_mem _ (ctx_type_zip_mem h)
+    · exact List.mem_cons_of_mem _ (ctx_type_zip_memT h)
 
 /-! ## More of the encoder's terms -/
 
@@ -1514,10 +1514,10 @@ theorem enc_typed_lt (hF : TypesFit N K cs ss cs' ss' gt gt' sub U)
             rename_i k2 v2
             split at hT
             · cases hT; rename_i h; obtain ⟨⟨h1, h2⟩, h3⟩ := h; subst k0 k2 v2
-              obtain ⟨-, -, em⟩ := iht m hm
-              obtain ⟨g1, g2, ea⟩ := iht a ha
-              obtain ⟨-, -, eb⟩ := iht b hb
-              refine ⟨g1, g2, ?_⟩
+              obtain ⟨-, em⟩ := iht m hm
+              obtain ⟨g1, ea⟩ := iht a ha
+              obtain ⟨-, eb⟩ := iht b hb
+              refine ⟨g1, ?_⟩
               simp only [encTy] at em ea eb ⊢
               rw [type_of]
               simp [em, ea, eb]

@@ -1,5 +1,6 @@
 -- SPDX-License-Identifier: Apache-2.0
 import Inox.BagInput.Functions
+import Inox.BagInput.DeclaredChecks
 import Inox.FnEncodes
 
 /-!
@@ -16,35 +17,41 @@ namespace Inox.BagInput
 
 open Inox.Semantics Inox.Bags Inox.Typing Inox.Encoded Inox.Input Inox.Joined
 
-/-- The encodings of values of the type `T` that check in the encoded program, under its instances
-`gte`, at the lambdas `L`. -/
-def EncChk (O : Oracle) (Re : InputRead) (N : Names) (gte : List Instance) (L : List LambdaEntry)
-    (T : Ty) (v' : Value) : Prop :=
-  value_checks O Re.program gte L (erase (encTy N T)) v' = true
+/-- The encodings of values of the type `T` that check in the encoded program, under instances that
+it accepts, chosen for the value, at the lambdas `L`, where `T` is of the sorts of the input (`QD`). -/
+abbrev EncChk (O : Oracle) (R0 Re : InputRead) (N : Bags.Names) (L : List LambdaEntry) (T : Ty) (v' : Value) :
+    Prop :=
+  QD O Re.program L R0.sorts N T v'
 
-/-- The hooks of `value_rel` for `EncChk`, under instances `gt` of the input and `gte` of the encoded
-input. -/
+/-- The hooks of `value_rel` for `EncChk`, under instances `gt` of the input. -/
 abbrev AdmHooks (O : Oracle) (C : Coverage) (R0 Re : InputRead) (L : List LambdaEntry)
     (QL : List Param → Expr → List Param → List TypeBinding → List Param → Expr → List TypeBinding → Prop)
-    (gt gte : List Instance) : Prop :=
+    (gt : List Instance) : Prop :=
   QHooks O Re.program C.names (relAt O C R0 Re) (fun _ => veq O R0.program) (elemsAt C) (fun _ => False)
     (sigOf C) (K_of C) R0.funs R0.ctors R0.sorts R0.interps
     (if R0.extEq then .ExtensionalEquality else .NoFunctionEquality)
     (if R0.total then .TotalFunctions else .PartialFunctions) gt (O.lambdas R0.program)
-    (EncChk O Re C.names gte L) QL
+    (EncChk O R0 Re C.names L) QL
 
-/-- A value that checks in the encoded program under instances that it accepts is admitted there. -/
-theorem admissible_of_encChk {O : Oracle} {Re : InputRead} {N : Names} {gte : List Instance}
-    {L : List LambdaEntry} {T : Ty} {v' : Value} (hg : instances_ok Re.program gte gte = true)
-    (h : EncChk O Re N gte L T v') : admissible O Re.program L (encTy N T) v' = true := by
+/-- A value of a declared type that checks in the encoded program under instances that it accepts is
+admitted there. -/
+theorem admissible_of_encChk {O : Oracle} {R0 Re : InputRead} {N : Bags.Names}
+    {L : List LambdaEntry} {T : Ty} {v' : Value} (hd : declared_type R0.sorts (erase T) = true)
+    (h : EncChk O R0 Re N L T v') : admissible O Re.program L (encTy N (erase T)) v' = true := by
+  obtain ⟨gte, hg, -, hc⟩ := h hd
   unfold admissible
   simp only [decide_eq_true_eq, Bool.and_eq_true]
-  exact ⟨v', gte, Inox.Equivalent.eqv_refl v', hg, h⟩
+  refine ⟨v', gte, Inox.Equivalent.eqv_refl v', hg, ?_⟩
+  rwa [erase_enc, Inox.Semantics.erase_erase]
 
 /-- What `fnsForward_of` takes of the types of functions of the coverage: they are types of
 functions, of the kinds that `K_of C` gives them. -/
 def fnsForwardCheck (C : Coverage) : Bool :=
   C.fnKinds.all fun p => (match p.1 with | .FunctionType _ _ => true | _ => false) && fnKindIn C p
+
+/-- The types of functions of the coverage are of the sorts of the input. -/
+def fnKindsDeclaredCheck (C : Coverage) (R0 : InputRead) : Bool :=
+  C.fnKinds.all fun p => declared_type R0.sorts p.1
 
 theorem fnTy_shape : ∀ {t : Ty}, (match t with | .FunctionType _ _ => true | _ => false) = true →
     ∃ ts u, t = .FunctionType ts u := by
@@ -58,10 +65,10 @@ variable {O : Oracle} {L : BagLink} {C : Coverage} {R0 Re : InputRead}
 theorem fnsForward_of (hO : O.Sound) (hTW : O.TypingWF R0.program) (hok : C.Ok)
     (h : coverCheck L C R0 Re = true) (hi : Re.interps = mergeInterps C.plain.sig Re)
     (hc : sigOfCheck C = true) (hfc : fnsForwardCheck C = true)
+    (hfd : fnKindsDeclaredCheck C R0 = true)
     {Ls : List LambdaEntry}
     {QL : List Param → Expr → List Param → List TypeBinding → List Param → Expr → List TypeBinding → Prop}
-    (hQ : ∀ gt, instances_ok R0.program gt gt = true →
-      ∃ gte, instances_ok Re.program gte gte = true ∧ AdmHooks O C R0 Re Ls QL gt gte)
+    (hQ : ∀ gt, instances_ok R0.program gt gt = true → AdmHooks O C R0 Re Ls QL gt)
     (hC : ∀ gt, instances_ok R0.program gt gt = true → ∀ c s tps fts, ctor_sort R0.ctors c = some s →
       field_types R0.ctors R0.sorts s tps c = some fts →
       ((K_of C).gen s = false → ∃ fs, (sigOf C).ctors c = some (s, fs) ∧
@@ -69,19 +76,20 @@ theorem fnsForward_of (hO : O.Sound) (hTW : O.TypingWF R0.program) (hok : C.Ok)
       ((K_of C).gen s = true → ∃ fs, (sigOf C).pctors c = some (s, fs) ∧
         (substFields (kindsOf (K_of C) tps) fs).map Prod.snd = kindsOf (K_of C) fts))
     (hBK : ∀ t, (K_of C).elemOk t = true → BagKind (sigOf C) ((K_of C).bag (erase t)) (kindOf (K_of C) t))
-    (ha : ∀ gt gte w T k, (T, k) ∈ C.fnKinds → erase T = T → instances_ok R0.program gt gt = true →
+    (ha : ∀ gt w T k, (T, k) ∈ C.fnKinds → erase T = T → instances_ok R0.program gt gt = true →
       value_checks O R0.program gt (O.lambdas R0.program) T w = true →
       Ann O Re.program C.names (relAt O C R0 Re) (fun _ => veq O R0.program) (elemsAt C) (fun _ => False)
         (sigOf C) (K_of C) R0.funs R0.ctors R0.sorts R0.interps
         (if R0.extEq then .ExtensionalEquality else .NoFunctionEquality)
         (if R0.total then .TotalFunctions else .PartialFunctions) gt (O.lambdas R0.program)
-        (EncChk O Re C.names gte Ls) QL T w) :
+        (EncChk O R0 Re C.names Ls) QL T w) :
     FnsForward O C R0 Re Ls := by
   obtain ⟨-, hB⟩ := coverCheck_sigOf hO hTW.toAnswered hok h hi hc
   intro t k hm he f hf
   have hfk := List.all_eq_true.1 hfc _ hm
   simp only [Bool.and_eq_true] at hfk
   obtain ⟨hft, hki⟩ := hfk
+  have hdt : declared_type R0.sorts t = true := List.all_eq_true.1 hfd _ hm
   obtain ⟨ts, u, rfl⟩ := fnTy_shape hft
   have hk : kindOf (K_of C) (.FunctionType ts u) = k := by
     simp only [fnKindIn] at hki
@@ -99,11 +107,11 @@ theorem fnsForward_of (hO : O.Sound) (hTW : O.TypingWF R0.program) (hok : C.Ok)
   simp only [decide_eq_true_eq, Bool.and_eq_true] at hadm
   obtain ⟨w, gt, hew, hgt, hck⟩ := hadm.1
   rw [he] at hck
-  obtain ⟨gte, hge, hQg⟩ := hQ gt hgt
   obtain ⟨w', hrw, hq⟩ := value_rel (hC gt hgt) hBK hB.keyS hB.key hB.kindR hO
-    (fun i v v' h => (hB.noClosure i v v' h).1) (fun _ n => .int n) hQg (ha gt gte w _ _ hm (by rw [he]) hgt hck) hck
+    (fun i v v' h => (hB.noClosure i v v' h).1) (fun _ n => .int n) (hQ gt hgt)
+    (ha gt w _ _ hm (by rw [he]) hgt hck) hck
   refine ⟨w, w', hew, hk ▸ hrw, ?_⟩
-  have := admissible_of_encChk hge hq
+  have := admissible_of_encChk (by rw [he]; exact hdt) hq
   simpa only [he] using this
 
 end

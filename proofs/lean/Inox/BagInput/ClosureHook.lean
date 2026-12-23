@@ -261,7 +261,7 @@ theorem closureHook_of (hel : elemsOk C.plain = true) (hf : fitCheck C R0 = true
       (s != C.names.wbag) = true ∧ noBagPs C.names fl = true)
     (hgtB : ∀ g us ts u, Instance.Instance g us ts u ∈ gt → noBag C.names u = true)
     (hL : ∀ ps b ctx, mem_lambda ps b ctx L = true → ∀ x T, Param.Param x T ∈ ctx →
-      occurs_free x (.Lambda ps b) = true → NoBagProp C.names (erase T))
+      NoBagProp C.names (erase T))
     (hlam : ∀ ts u ps b tys vars, NoBagProp C.names (.FunctionType ts u) →
       value_checks O (Pin fs R0.ctors R0.sorts is' eqv ft) gt L (.FunctionType ts u)
         (.ClosureV ps b (.Env tys vars)) = true →
@@ -274,16 +274,16 @@ theorem closureHook_of (hel : elemsOk C.plain = true) (hf : fitCheck C R0 = true
         LamEnc O C.names (sigOf C) (elemsAt C) (K_of C) (Pin fs R0.ctors R0.sorts is' eqv ft) gt L QL ps b tys ∧
         ∀ c x t, PureCtx O (Pin fs R0.ctors R0.sorts is' eqv ft) gt L u ps b tys vars c ∨
               LamCtx O (Pin fs R0.ctors R0.sorts is' eqv ft) gt L u ps b tys vars c →
-          occurs_free x (.Lambda ps b) = true → ctx_type c x = some t → NoBagProp C.names (erase t) := by
+          ctx_type c x = some t → NoBagProp C.names (erase t) := by
   intro ts u ps b tys vars hD hc
   refine ⟨pureEnc_of hel hf hO hgt hgen hW hcs hgtB hD hc, hlam ts u ps b tys vars hD hc, ?_⟩
-  intro c x t hcc hx ht
+  intro c x t hcc ht
   rcases hcc with ⟨-, -, hd, -⟩ | ⟨⟨ctx, hm, rfl⟩, hd, -⟩
   · simp only [program_sorts] at hd
     exact declared_noBagProp hW (declared_ctx_type hd ht)
   · simp only [program_sorts] at hd
     obtain ⟨T, hT, rfl⟩ := ctx_type_entry _ ht
-    obtain ⟨hb, hp⟩ := hL ps b ctx hm x T hT hx
+    obtain ⟨hb, hp⟩ := hL ps b ctx hm x T hT
     have hs : ∀ y w, ctx_type (env_subst O tys) y = some w → declared_type R0.sorts w = true :=
       fun _ _ h => declared_ctx_type hd h
     rw [← Inox.QEquiv.subst_erase]
