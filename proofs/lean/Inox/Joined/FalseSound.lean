@@ -360,18 +360,22 @@ theorem ctx_target {L : Link} {R : InputRead} {x : Id} {e : Expr} {k : LK}
   split at h
   · next y T _ _ =>
     split at h
-    · obtain ⟨g, -, hg⟩ := Option.map_eq_some_iff.mp h
-      cases hg
-      exact ⟨y, rfl⟩
+    · split at h
+      · cases h; exact ⟨y, rfl⟩
+      · obtain ⟨g, -, hg⟩ := Option.map_eq_some_iff.mp h
+        cases hg
+        exact ⟨y, rfl⟩
     · split at h
       · cases h; exact ⟨y, rfl⟩
       · split at h
         · cases h; exact ⟨y, rfl⟩
-        · have h' : L.ctxD R y T = (e, k) := Option.some.inj h
-          refine ⟨y, ?_⟩
-          have := ctxVar_ctxD L R y T
-          rw [h'] at this
-          exact this
+        · split at h
+          · cases h; exact ⟨y, rfl⟩
+          · have h' : L.ctxD R y T = (e, k) := Option.some.inj h
+            refine ⟨y, ?_⟩
+            have := ctxVar_ctxD L R y T
+            rw [h'] at this
+            exact this
   · cases h
 
 /-- The value `w` of `v` where a binding binds `x` to it: the context of the binding

@@ -643,6 +643,22 @@ theorem lowAe_eq (A B : Ty) : ∀ es : List MapEntry, lowAe cs ss cd K τ τs M 
 end Def
 
 mutual
+/-- The keys of maps in a kind have kinds without function values, and its
+datatypes are of `P`. -/
+def keysFo (E P : Id → Bool) : LK → Bool
+  | .any => false
+  | .data s => P s
+  | .mset _ e => keysFo E P e
+  | .mmap _ _ k w => foK E k && keysFo E P k && keysFo E P w
+  | .tuple ks | .tupd _ ks => keysFos E P ks
+  | _ => true
+/-- `keysFo` of each kind. -/
+def keysFos (E P : Id → Bool) : List LK → Bool
+  | [] => true
+  | k :: ks => keysFo E P k && keysFos E P ks
+end
+
+mutual
 /-- The kind of the values of a type of the input, where it has one: `dom` are the datatypes that
 the link lowers, at their type arguments, whose kinds are those of the names `nm`, and `cg` gives
 the dispatchers of the types of functions. -/
@@ -707,14 +723,17 @@ equal are lowered to one value. -/
 noncomputable def lowerR (T : Ty) (v : Value) : Value := lowC cs ss cd K τ τs M T (canonD v)
 
 /-- The value of the query of a value of a variable of the input of the type `T`: a set or a map of
-elements of `ekOf` is lowered through its elements (`lowC`), and the others are as `lowerIn` has
+elements of `ekOf` is lowered through its elements (`lowC`), a value of a type that `fk` gives a kind
+with function values inside is lowered along the type (`lowA`), and the others are as `lowerIn` has
 them. -/
-noncomputable def lowerQ (ds : Insts) (T : Ty) (v : Value) : Value :=
-  if (smKind τ ds T).isSome then lowC cs ss cd K τ τs M T v else lowerIn cs ss cd K τ T v
+noncomputable def lowerQ (ds : Insts) (fk : Ty → Option LK) (T : Ty) (v : Value) : Value :=
+  if (smKind τ ds T).isSome then lowC cs ss cd K τ τs M T v
+  else if (fk T).isSome then lowA cs ss cd K τ τs M T v else lowerIn cs ss cd K τ T v
 
-theorem lowerQ_none {ds : Insts} {T : Ty} (h : smKind τ ds T = none) (v : Value) :
-    lowerQ cs ss cd K τ τs M ds T v = lowerIn cs ss cd K τ T v := by
-  simp [lowerQ, h]
+theorem lowerQ_none {ds : Insts} {fk : Ty → Option LK} {T : Ty} (h : smKind τ ds T = none)
+    (hf : fk T = none) (v : Value) :
+    lowerQ cs ss cd K τ τs M ds fk T v = lowerIn cs ss cd K τ T v := by
+  simp [lowerQ, h, hf]
 
 end Canonical
 
@@ -833,6 +852,34 @@ theorem tdTyOk_spec {D : List Data} {M : List (Ty × Id)} {c : Id} {T T' : Ty}
       exact ⟨_, _, d, i, fs, rfl, rfl, hc, h.1, h.2⟩
     · cases h
   · cases h
+
+mutual
+/-- The type is one of sets or maps, of a datatype that `M` matches with a datatype of Logos along the
+types of its fields, or of tuples with a component of such a type: the names of the constructors of the
+values alone don't say what these are lowered to. -/
+def alongTy (M : List (Ty × Id)) : Ty → Bool
+  | .SetType _ | .MapType _ _ => true
+  | .ADTType s Us => richIn M s Us
+  | .TupleType Ts => alongTys M Ts
+  | _ => false
+/-- `alongTy` of one of the types. -/
+def alongTys (M : List (Ty × Id)) : List Ty → Bool
+  | [] => false
+  | T :: Ts => alongTy M T || alongTys M Ts
+end
+
+/-- A variable of the input of a type that `fk` gives a kind with function values inside is lowered
+to a variable of the query of the type `T` that its values are lowered to along their type. -/
+def fnTyOk (D : List Data) (τ τs : List (Id × Id)) (fk : Ty → Option LK) (M : List (Ty × Id))
+    (T' T : Ty) : Bool :=
+  (fk T').isSome && Inox.Lowered.tyEq 100 (lowTy τs M T') T && ekTyOk D τ τs M T'
+
+theorem fnTyOk_spec {D : List Data} {τ τs : List (Id × Id)} {fk : Ty → Option LK} {M : List (Ty × Id)}
+    {T' T : Ty} (h : fnTyOk D τ τs fk M T' T = true) :
+    ∃ k, fk T' = some k ∧ T = lowTy τs M T' ∧ ekTyOk D τ τs M T' = true := by
+  simp only [fnTyOk, Bool.and_eq_true] at h
+  obtain ⟨k, hk⟩ := Option.isSome_iff_exists.mp h.1.1
+  exact ⟨k, hk, (Inox.Lowered.tyEq_eq _ _ _ h.1.2).symm, h.2⟩
 
 /-- The value of the query of a value `v` of the input of the type `T`, where the variable of the
 input is lowered to a construction of the constructor `c` of its components (`Link.td`): the
