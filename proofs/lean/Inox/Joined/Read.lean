@@ -4884,7 +4884,7 @@ def undeclaredSorts (t : Table) (symbols definitions : List Sexp) : List String 
   let ofVars := symbols.flatMap fun
     | .expr [.atom _, .atom "variable", _, _, s] => sortAtoms 100 s
     | _ => []
-  let ofFuns := (Inox.Input.funsOf t true "Int" definitions).flatMap fun f =>
+  let ofFuns := (Inox.Input.funsOf t true "Int" definitions (several := true)).flatMap fun f =>
     ((f.ret :: f.sorts).flatMap (sortAtoms 100)).filter (!f.tparams.contains ·)
   ((ofVars ++ ofFuns).filter fun a => a.contains '!' && t.kind a == "").eraseDups
 
