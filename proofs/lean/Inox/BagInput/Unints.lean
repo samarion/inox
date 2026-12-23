@@ -59,7 +59,7 @@ of its parameters, and is one that the encoder covers (`gapFree`, `bagsOk`). -/
 def InterpsEncodable (C : Coverage) (R0 : InputRead) : Prop :=
   ∀ f is ks k, (f, is, ks, k) ∈ C.sig.unint → ∀ T, unintTyOf R0 f = some T →
     ∃ ps b, lookup_interpretation R0.interps f [] = .Ok (.Interpretation f [] ps b) ∧
-      pure_expr b = true ∧
+      pure_expr R0.sorts b = true ∧
       type_of R0.program [] [] (interpCtx T ps) b = some (erase (resTyOf T)) ∧
       gapFree C.names (K_of C) b = true ∧
       bagsOk (K_of C) R0.program [] [] (interpCtx T ps) b = true
