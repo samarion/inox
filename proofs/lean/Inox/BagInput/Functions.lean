@@ -44,15 +44,6 @@ structure FnsEncoded (O : Oracle) (C : Coverage) (R0 Re : InputRead) (plain : Ty
   congr : ∀ t k, (t, k) ∈ C.fnKinds → CongrFwd O R0.program Re.program C.names (relAt O C R0 Re)
     (fun _ => veq O R0.program) (elemsAt C) (fun _ => False) (sigOf C) t k
   own : ∀ i ∈ C.own, OwnedC O Re.program C.names (relAt O C R0 Re) (elemsAt C) i
-  /-- Where bodies may assume propositions, the extensional equalities of values that relate are
-  determined alike in the input and in the encoded program. -/
-  ext : C.sig.asms = true → ∀ {k : Kind}, CmpExt (sigOf C) k → ∀ {a a' b b' : Value},
-    Encoded.Rel O Re.program C.names (relAt O C R0 Re) (fun _ => veq O R0.program) (elemsAt C)
-      (fun _ => False) (sigOf C) k a a' →
-    Encoded.Rel O Re.program C.names (relAt O C R0 Re) (fun _ => veq O R0.program) (elemsAt C)
-      (fun _ => False) (sigOf C) k b b' →
-      ∃ β, O.DetC QEquiv.SQ (.ext_equal R0.program a b) β ∧
-        O.DetC QEquiv.SQ (.ext_equal Re.program a' b') β
 
 /-- Each function of the input of the types that quantifiers range over has an encoding that type
 checks, at `sigOf C`. -/
@@ -87,7 +78,7 @@ theorem solution_fns (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hok : 
   refine solution_at hO1 hT1 hok h hc ?_ (hs.sameAt (encOracle_sameAt hO hTW hR hne))
   refine C.oneWay hok (sigOf_extends hfa) (fun L k t t' hm p hp => elemsAt_lt (hTe L k t t' hm p hp))
     hB hFn (Inox.Rules.fRespects_noGraph_answered hO1 hR1 hT1) ?_ he.keeps he.plain he.elems
-    he.own (fun t k hm => ?_) he.ext
+    he.own fun t k hm => ?_
   · simp only [FnTyping.SameFns, InputRead.program, htot]
   · have := C.admits hok hO hTW hR hne hB.erased hf
       (fun i ⟨_, _, _, hm⟩ _ _ h => ⟨1, by

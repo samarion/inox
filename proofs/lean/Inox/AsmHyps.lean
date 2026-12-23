@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.AsmConverse
+import Inox.AsmBack
+import Inox.Compare
 
 /-!
 # The typing hypotheses of the determination of encodings
@@ -10,7 +11,10 @@ determined alike. The typing parts follow from what the theorems assume of the p
 the parameters of quantifiers that keep the converse are of types whose typing is determined in both
 programs and whose values correspond (`ParamsOk` at `true`, `params_wfP`, `params_fwd_det`,
 `params_back`), and those that the body doesn't read are of inhabited types
-(`params_inhab_det`). `Base.hyps` builds `Hyps` from these and the equalities.
+(`params_inhab_det`). The extensional equalities of values that relate have the same definition with
+all answers that agree with determination in both programs (`ext_alike`), so they are determined, and
+alike (`ext_det`). `Base.hyps` builds `Hyps` from these, and `Base.hypsB` builds `HypsB`, the
+determination of the input's typing of these parameters.
 -/
 
 namespace Inox.AsmConverse
@@ -73,21 +77,36 @@ theorem params_fwd_det {b : Bool} (hb : b = true) {ps ps' : List Param} {ks : Li
 
 end
 
+/-- Questions whose definitions are the same with all answers that agree with determination, in
+two programs, are determined alike. -/
+theorem det_of_same {q q' : Question}
+    (h : ∀ qa qa', O.Consistent qa → O.Consistent qa' → O.rhsWith qa q = O.rhsWith qa' q') :
+    ∃ β, O.Det q β ∧ O.Det q' β := by
+  have c := Oracle.consistent_detAnswer (O := O)
+  refine ⟨O.rhsWith O.detAnswer q', Oracle.Det.step fun qa hqa => h qa _ hqa c,
+    Oracle.Det.step fun qa hqa => (h _ qa c hqa).symm.trans (h _ _ c c)⟩
+
+/-- The extensional equalities of values that relate, of the kinds that the input compares, are
+determined alike in both programs. -/
+theorem ext_det (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
+    (hF : Funs O Ps P N T0 S) {k : Kind} (hc : CmpExt S k) {a a' b b' : Value}
+    (ha : Rel O P N R E T0 Ko S k a a') (hb : Rel O P N R E T0 Ko S k b b') :
+    ∃ β, O.DetC SQ (.ext_equal Ps a b) β ∧ O.DetC SQ (.ext_equal P a' b') β :=
+  let ⟨β, d1, d2⟩ := det_of_same (ext_alike hB hSo hF hc ha hb)
+  ⟨β, hB.typing.detC_of_det d1, hB.typing.detC_of_det d2⟩
+
 /-- **The hypotheses of the determination of encodings**, from what the theorems assume of the
-programs and the determination of the extensional equalities of values that relate. -/
+programs. -/
 theorem Base.hyps (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
-    (hC : Inox.CallPred.Same S.calls Ps P)
-    (hext : ∀ {k : Kind}, CmpExt S k → ∀ {a a' b b' : Value}, Rel O P N R E T0 Ko S k a a' →
-      Rel O P N R E T0 Ko S k b b' →
-        ∃ β, O.DetC SQ (.ext_equal Ps a b) β ∧ O.DetC SQ (.ext_equal P a' b') β) :
-    Hyps O Ps P N R E T0 Ko S := by
+    (hF : Funs O Ps P N T0 S) : Hyps O Ps P N R E T0 Ko S := by
   have hO := hB.sound
   have hTP := hB.typing
+  have hC := hF.2.2.2
   have up : ∀ {q : Question}, ¬q.IsExt → O.answer q = true → O.DetC SQ q true :=
     fun hq h => hTP.true_detC _ hq h
   refine ⟨fun {Te tys tys' ps ps' ks} hT hk vars vars' => ⟨fun vs' => ?_, fun vs hv => ?_,
     fun vs' hv => ?_⟩, fun {Te tys tys' ps} hT hps vars vars' => ⟨fun vs' => ?_, ?_, ?_,
-    fun vs hv => ?_, fun vs' hv => ?_⟩, hext⟩
+    fun vs hv => ?_, fun vs' hv => ?_⟩, fun hc _ _ _ _ ha hb => ext_det hB hSo hF hc ha hb⟩
   · exact params_wfP hB hSo hC hT rfl hk vars' vs'
   · obtain ⟨vs', h1, h2⟩ := params_fwd_det hB hSo hC hT rfl hk vars vars' vs (hTP.detC _ _ hv)
     exact ⟨vs', up (by simp [Question.IsExt]) h1, h2⟩
@@ -100,5 +119,12 @@ theorem Base.hyps (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
     exact ⟨vs', hTP.detC_of_det hvs⟩
   · exact pht_len hO Ps _ vs ps (hTP.detC _ _ hv)
   · exact pht_len hO P _ vs' ps (hTP.detC _ _ hv)
+
+/-- **The hypotheses of the converse of determination**: the input's typings of the parameters of
+quantifiers are determined. -/
+theorem Base.hypsB (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
+    (hF : Funs O Ps P N T0 S) : HypsB O Ps N T0 S :=
+  ⟨fun hT hk vars vs => params_wfS hB hSo hF.2.2.2 hT rfl hk vars vs,
+    fun hT hps vars vs => hB.typing.wfc (params_inhab_wf hB.sound (hB.elemsS hT) _ hps vars vs)⟩
 
 end Inox.AsmConverse
