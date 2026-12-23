@@ -207,7 +207,7 @@ def srcPairs (R : InputRead) (L : Link) (D : List Data) (s1 s2 : LamSrc) :
   match L.appTy R s1.h with
   | some (.FunctionType Ts U) =>
     if s1.clo == s2.clo && s1.h == s2.h && decide (s1.ps.length = s2.ps.length) &&
-        !L.qfTy (erase (L.dTy R s1.h)) &&
+        !L.jfTy (erase (L.dTy R s1.h)) &&
         foTy (pSs R.program) (foSorts (pCs R.program) (pSs R.program)) (erase U) &&
         s1.okB && s2.okB then
       let c2s := sameBodies R (s2.facts R L Ts) s2.ps s2.b
@@ -254,7 +254,7 @@ theorem lamPairs_congr {R : InputRead} {L L' : Link} (h1 : (L'.sig R).kinds = (L
     (hk : (L'.sig R).lamKind = (L.sig R).lamKind) (hl : (L'.sig R).lams = (L.sig R).lams)
     (hd : (L'.sig R).lamDefs = (L.sig R).lamDefs) (h2 : L'.κ = L.κ)
     (h3 : L'.instTargs R = L.instTargs R) (h4 : kindVTy R L' = kindVTy R L) (h5 : L'.appTy R = L.appTy R)
-    (h6 : L'.qfTy = L.qfTy) (h7 : L'.dTy R = L.dTy R) (h8 : lamInfo L' = lamInfo L)
+    (h6 : L'.jfTy = L.jfTy) (h7 : L'.dTy R = L.dTy R) (h8 : lamInfo L' = lamInfo L)
     (h9 : lamCaps L' = lamCaps L) (D : List Data) : lamPairs R L' D = lamPairs R L D := by
   have hs : lamSrc? R L' D = lamSrc? R L D := by
     funext Γ n
