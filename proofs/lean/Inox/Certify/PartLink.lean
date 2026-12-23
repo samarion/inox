@@ -127,6 +127,7 @@ theorem lowOf_comp {us : List Value} (h : LowInst O R L es F (.TupleV us)) {j : 
       unfold VK at hv
       obtain ⟨h1, rfl⟩ := hv
       simp at h1
+    | mset => cases u <;> simp [VK] at hv
     | _ => simp [repKind] at hk
   rw [repKind_tuple] at hk
   obtain ⟨xs, rfl⟩ : ∃ xs, u = .TupleV xs := by
