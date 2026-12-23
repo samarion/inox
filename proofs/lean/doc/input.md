@@ -352,6 +352,12 @@ element and its multiplicity to variables and setting the multiplicity of the el
 `type_of` doesn't type, merges of maps and assumptions of propositions, which have no encoding with `cl = true`, and types
 that mention the datatype of the encoder.
 
+**Which bags it takes** (`bagsOk`): the configuration names the types of elements whose bags the
+encoder takes (`EncCfg.elemOk`), and `Fit` describes the elements of bags only at these. `bagsOk`
+checks, in the contexts that `type_of` gives the subexpressions, that the elements of the operands
+of the operations on bags and the types of bag literals pass `elemOk`. The rule of typing that
+asks the elements of bags to have an equality (`bag_elem_type`) is to replace this check.
+
 ### The encodings of typed expressions type check ([`TypedEncTyping.lean`](../Inox/TypedEncTyping.lean), [`EncTypeLaws.lean`](../Inox/EncTypeLaws.lean))
 
 `enc_typed` shows that what `enc` makes of an expression of the type `T` type checks in the
@@ -475,7 +481,10 @@ sorts whose fields have no functions (`ofTy_of_typed`).
 (`Fit`). A coverage has a finite table of the elements of bags, but a function of the input may
 build bags of any type in its body, so the elements are extended by an enumeration of all types
 (`tyCode`, from `Countable Ty`): the elements of the coverage keep their numbers, and those of
-every other type are numbered past them (`elemsAt`). `sigOf C` is the signature of the coverage
+every other type that doesn't mention the datatype of the encoder and whose values have no
+functions (`okTy`) are numbered past them (`elemsAt`); the encoder takes the bags of these
+(`elemOkOf`), so that the elements of every bag it takes satisfy what `base_exists` assumes of
+all elements. `sigOf C` is the signature of the coverage
 with these elements, of the kinds of their types, where quantifiers don't range, and with the
 functions without type parameters at every type argument, as `type_of` doesn't check the arity of
 calls. `K_of C` numbers bags so (`bagOf`), gives the trees the erased types of the elements, the

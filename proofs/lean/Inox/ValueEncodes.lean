@@ -241,6 +241,8 @@ inductive Ann (O : Oracle) (P : Program) (N : Names) (R : Nat → Value → Valu
       Ann O P N R E T0 Ko S Te K fs cs ss is' eqv ft gt (.RefinementType x u p) v
   | closure (ts : List Ty) (u : Ty) (ps : List Param) (b : Expr) (tys : List TypeBinding)
       (vars : List Binding) (hg : gapFree N (.Lambda ps b) = true)
+      (hbo : ∀ ctx, captured_ctx O (.Program fs cs ss is' eqv ft) gt (.Lambda ps b) [] vars = some ctx →
+        bagsOk K (.Program fs cs ss is' eqv ft) gt (env_subst O tys) ctx (.Lambda ps b) = true)
       (hTy : TysAt O N Te T0 tys (encTBs N tys))
       (hF : Fit N S Te K cs ss gt (env_subst O tys))
       (hArg : S.cmpArgs (kindsOf K (erase_all (subst_types (env_subst O tys) (param_types ps)))) = true →
@@ -387,7 +389,7 @@ theorem value_rel (hC : ∀ c s tps fts, ctor_sort cs c = some s → field_types
     simp only [value_checks] at hc
     simp only [kindOf]
     exact ih hc
-  | closure ts u ps b tys vars hg hTy hF hArg _ ih =>
+  | closure ts u ps b tys vars hg hbo hTy hF hArg _ ih =>
     simp only [value_checks] at hc
     cases hvt : value_type O (.Program fs cs ss is' eqv ft) gt (.ClosureV ps b (.Env tys vars)) with
     | none => simp [hvt] at hc
@@ -422,7 +424,7 @@ theorem value_rel (hC : ∀ c s tps fts, ctor_sort cs c = some s → field_types
           have hs := hex'.choose_spec
           rw [← hfw, hwt] at hs
           exact hs
-        have hr := closure_value_rel hF hcx hv hg hTy hArg f hf
+        have hr := closure_value_rel hF hcx hv hg (hbo ctx hcx) hTy hArg f hf
         rw [← kindOf_erase, hTe, kindOf_erase] at hr
         exact ⟨_, hr⟩
 
