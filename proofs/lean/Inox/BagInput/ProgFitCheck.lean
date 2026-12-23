@@ -96,7 +96,7 @@ theorem funIs_eq {fs : List FunDef} {g : Id} {tp ids : List Id} {pts : List Ty} 
 
 /-- The function `g` of `fs` has no type parameters, and its encoding in `fs'` has the encoded
 types. -/
-def funOk (N : Names) (cs : List Constructor) (ss : List ADTSort) (fs fs' : List FunDef) (g : Id) : Bool :=
+def funOk (N : Names) (fs fs' : List FunDef) (g : Id) : Bool :=
   match lookup_fun fs g with
   | .Ok (.FunDef _ tparams _ pts r _) =>
     tparams.isEmpty &&
@@ -139,7 +139,7 @@ noncomputable def progFitCheck (N : Names) (inv bi : Id) (R0 Re : Program) (G0 :
       .IntegerType (getBody N) &&
     funIs fs' inv [N.T] [bi] [.ADTType N.bag [.TypeParameter N.T]] .BooleanType (invBody N bi) &&
     fs.all (fun d => match d with
-      | .FunDef g _ _ _ _ _ => funOk N cs ss fs fs' g) &&
+      | .FunDef g _ _ _ _ _ => funOk N fs fs' g) &&
     N.get != inv &&
     instances_ok (.Program fs' cs' ss' is2 eqv2 ft2) G0 G0 &&
     fs.all (fun d => match d with

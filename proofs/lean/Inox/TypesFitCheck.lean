@@ -3,7 +3,7 @@ import Inox.TypedEncTyping
 import Inox.EncPure
 import Inox.Joined.GTMonoSpec
 import Inox.Joined.GTCombine
-import Inox.Joined.Admissible
+import Inox.Joined.InstOk
 
 /-!
 # What the two programs give the typing of encodings
@@ -430,6 +430,26 @@ theorem call_types (hF : ProgFit N inv bi eq fs cs ss fs' cs' ss' is2 eqv2 ft2)
   rw [e.1, e.2, e'.1, e'.2]
   exact ⟨hp, hr⟩
 
+/-- The field types of the constructors of the input, in the encoded program, at the encoded type
+arguments. -/
+theorem ProgFit.fieldsEnc (hF : ProgFit N inv bi eq fs cs ss fs' cs' ss' is2 eqv2 ft2) {c s : Id}
+    {tps fts : List Ty} (h : field_types cs ss s tps c = some fts) :
+    field_types cs' ss' s (encTys N tps) c = some (encTys N fts) := by
+  simp only [field_types] at h ⊢
+  split at h
+  · rename_i d s2 fl hl
+    rw [hF.ctor c _ hl]
+    split at h
+    · rename_i id tparams i e hs
+      rw [hF.sort s _ hs]
+      simp only [encCtor]
+      split at h
+      · rename_i h2; cases h; subst h2
+        simp [param_types_encParams, ← encParams_zip, subst_encTys]
+      · cases h
+    · cases h
+  · cases h
+
 theorem typesFit_of (hF : ProgFit N inv bi eq fs cs ss fs' cs' ss' is2 eqv2 ft2)
     (hgt : instances_ok (.Program fs cs ss is' eqv ft) gt gt = true)
     (hgt' : instances_ok (.Program fs' cs' ss' is2 eqv2 ft2) gt' gt' = true)
@@ -439,8 +459,14 @@ theorem typesFit_of (hF : ProgFit N inv bi eq fs cs ss fs' cs' ss' is2 eqv2 ft2)
     (hinv : ∀ T, U T → ∃ i, find_instance gt' inv [T] = some i)
     (hKe : ∀ t, erase t = t → erase (K.elemTy t) = t)
     (hKr : ∀ base, Refines (K.elemTy base) base)
-    (hKf : ∀ x e, K.fresh e = x → occurs_free x e = false) :
+    (hKf : ∀ x e, K.fresh e = x → occurs_free x e = false)
+    (hKm : ∀ f, K.merge = some f → ∀ k v, erase k = k → erase v = v →
+      ∃ nm itps ts u, find_instance gt' f (encTys N (erase_all (subst_types [] [k, v]))) =
+        some (.Instance nm itps ts u) ∧
+        erase_all ts = [.SetType (encTy N k), .MapType (encTy N k) (encTy N v),
+          .MapType (encTy N k) (encTy N v)] ∧ erase u = .MapType (encTy N k) (encTy N v)) :
     TypesFit N K cs ss cs' ss' gt gt' [] U where
+  merge := hKm
   ctor := by
     intro c s h
     simp only [ctor_sort] at h ⊢
@@ -449,22 +475,7 @@ theorem typesFit_of (hF : ProgFit N inv bi eq fs cs ss fs' cs' ss' is2 eqv2 ft2)
       cases h
       rw [hF.ctor c _ hl]; rfl
     · cases h
-  fields := by
-    intro c s tps fts _ h
-    simp only [field_types] at h ⊢
-    split at h
-    · rename_i d s2 fl hl
-      rw [hF.ctor c _ hl]
-      split at h
-      · rename_i id tparams i e hs
-        rw [hF.sort s _ hs]
-        simp only [encCtor]
-        split at h
-        · rename_i h2; cases h; subst h2
-          simp [param_types_encParams, ← encParams_zip, subst_encTys]
-        · cases h
-      · cases h
-    · cases h
+  fields := fun c s tps fts _ h => hF.fieldsEnc h
   inv := by
     intro c s tps _ h
     simp only [invariant_ok] at h ⊢
@@ -800,7 +811,7 @@ theorem enc_typed_insts {K : EncCfg} (hF : ProgFit N inv bi eq fs cs ss fs' cs' 
     {gt : List Instance} (hgt : instances_ok (.Program fs cs ss is' eqv ft) gt gt = true)
     (hKe : ∀ t, erase t = t → erase (K.elemTy t) = t)
     (hKr : ∀ base, Refines (K.elemTy base) base)
-    (hKf : ∀ x e, K.fresh e = x → occurs_free x e = false)
+    (hKf : ∀ x e, K.fresh e = x → occurs_free x e = false) (hKm : K.merge = none)
     {ctx : List Param} {e : Expr} {T : Ty}
     (hT : type_of (.Program fs cs ss is' eqv ft) gt [] ctx e = some T) (hg : gapFree N K e = true) :
     ∃ gt', instances_ok (.Program fs' cs' ss' is2 eqv2 ft2) gt' gt' = true ∧
@@ -815,6 +826,7 @@ theorem enc_typed_insts {K : EncCfg} (hF : ProgFit N inv bi eq fs cs ss fs' cs' 
     exact erase_erase _
   obtain ⟨gt', hok, hfo, hcall, hget, hinv⟩ := value_insts (is' := is') (eqv := eqv) (ft := ft) hF hgt hL
   have hTF := typesFit_of (K := K) (U := fun B => B ∈ L) hF hgt hok hcall hget hinv hKe hKr hKf
+    (fun f h => by simp [hKm] at h)
   refine ⟨gt', hok, hfo, ?_⟩
   have hS := hF.bagSort
   have hW := hF.wrap
