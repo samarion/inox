@@ -45,12 +45,14 @@ structure FnsEncoded (O : Oracle) (C : Coverage) (R0 Re : InputRead) (plain : Ty
     (fun _ => veq O R0.program) (elemsAt C) (fun _ => False) (sigOf C) t k
   own : ∀ i ∈ C.own, OwnedC O Re.program C.names (relAt O C R0 Re) (elemsAt C) i
 
-/-- Each function of the input of the types that quantifiers range over has an encoding that type
-checks, at `sigOf C`. -/
+/-- Each function of the input of the types that quantifiers range over is equivalent to one that has
+an encoding that type checks, at `sigOf C`: the encoding is that of the value that `admissible`
+picks. -/
 def FnsForward (O : Oracle) (C : Coverage) (R0 Re : InputRead) (L : List LambdaEntry) : Prop :=
   ∀ t k, (t, k) ∈ C.fnKinds → erase t = t → ∀ f, O.has_type R0.program (.Env [] []) f t = true →
-    ∃ f', Encoded.Rel O Re.program C.names (relAt O C R0 Re) (fun _ => veq O R0.program) (elemsAt C)
-      (fun _ => False) (sigOf C) k f f' ∧ admissible O Re.program L (encTy C.names t) f' = true
+    ∃ w f', equiv_value f w = true ∧ Encoded.Rel O Re.program C.names (relAt O C R0 Re)
+      (fun _ => veq O R0.program) (elemsAt C) (fun _ => False) (sigOf C) k w f' ∧
+        admissible O Re.program L (encTy C.names t) f' = true
 
 /-- A solution of the input with bags gives one of the encoded input for the oracle `fnOracle`, where the
 checks hold. -/
@@ -77,7 +79,8 @@ theorem solution_fns (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hok : 
     (Coverage.funs hok hF).2.2.2
   refine solution_at hO1 hT1 hok h hc ?_ (hs.sameAt (encOracle_sameAt hO hTW hR hne))
   refine C.oneWay hok (sigOf_extends hfa) (fun L k t t' hm p hp => elemsAt_lt (hTe L k t t' hm p hp))
-    hB hFn (Inox.Rules.fRespects_noGraph_answered hO1 hR1 hT1) ?_ he.keeps he.plain he.elems
+    hB hFn (Inox.Rules.fRespects_noGraph_answered hO1 hR1 hT1)
+    (Inox.Rules.fRespects_noGraph_answered hO1 hR1 hT1) ?_ he.keeps he.plain he.elems
     he.own fun t k hm => ?_
   · simp only [FnTyping.SameFns, InputRead.program, htot]
   · have := C.admits hok hO hTW hR hne hB.erased hf

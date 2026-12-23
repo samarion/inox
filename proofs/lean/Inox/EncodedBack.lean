@@ -2412,11 +2412,14 @@ theorem encodes_asm_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo :
         simp only [Inox.FLocal.ftinstance_capture Inox.FLocal.asmC_local]
         simp only [capture]
         refine fun vs hvs => ?_
-        obtain ⟨vs', hvsP, hr⟩ := alike.fwd _ (sort_bindings (trim_vars
+        obtain ⟨ws, vs', hE, hw, hvsP, hr⟩ := alike.fwd _ (sort_bindings (trim_vars
           (.Forall ps' (.BooleanLiteral true)) [] vars')) vs (hvs (wfS _ vs))
         obtain ⟨m, hm⟩ := hall vs' (fun _ => by simpa only [capture] using hvsP)
         rw [Inox.FLocal.ftinstance_capture (Inox.FLocal.asmD_local _)] at hm
-        exact ⟨m, inst vs vs' hr _ _ hm⟩
+        have hi := inst ws vs' hr _ _ hm
+        rcases hw with rfl | hw
+        · exact ⟨m, hi⟩
+        · exact ⟨m, Inox.FEquivalent.ftinstance_evs hw (Inox.Equivalent.values_symm' hE) hi⟩
     | primOp hp _ _ => cases hp
     | @forallUnused _ _ _ _ ub hub _ _ _ _ kb hps hkb hb =>
       obtain rfl := hub hu

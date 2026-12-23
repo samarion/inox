@@ -111,10 +111,10 @@ theorem solution_at (hO : O.Sound) (hTW : O.Answered) {L : BagLink} {C : Coverag
   obtain ⟨hty, bs, hbind, hq⟩ := hs
   have htyOfE : Re.vars.map (fun p => Re.tyOf p.1 p.2) = Re.vars.map Prod.snd := by
     simp [InputRead.tyOf, hftE]
-  obtain ⟨vs', bs', hbind', hrel, htys⟩ := vars_enc hX hB (sigOk_sound hok.1) hC hT'
-    hW hcs _ _ _ vs bs hvars hbind hty
-  have henc := Coverage.encoded_at hok hX hB hF hW (env := .Env [] bs) (env' := .Env [] bs') hT' hrel
-    (fun p hp => hq p.1 (queries_fst _ _ _ hqs p hp))
+  obtain ⟨ws, ws', vs', bs', hE, hw, hbw, hbind', hrel, htys⟩ := vars_enc hX hB (sigOk_sound hok.1) hC
+    hT' hW hcs _ _ _ vs bs hvars hbind hty
+  have henc := Coverage.encoded_at hok hX hB hF hW (env := .Env [] ws') (env' := .Env [] bs') hT' hrel
+    (fun p hp => let ⟨n, hn⟩ := hq p.1 (queries_fst _ _ _ hqs p hp); ⟨n, truth_evs hbind hbw hE hw hn⟩)
   refine ⟨vs', ?_, (htys []).2, bs', hbind', ?_⟩
   · rw [htyOfE, bindsOf_eq hbind']
     exact (htys _).1

@@ -30,7 +30,8 @@ structure Alike (O : Oracle) (Ps P : Program) (R : Value → Value → Prop) (en
   wf : ∀ v', O.WFC (.has_type P env' v' t')
   /-- A value has the type where one that it relates to has. -/
   pair : ∀ v v', R v v' → O.has_type Ps env v t = true → O.has_type P env' v' t' = true
-  fwd : ∀ v, O.has_type Ps env v t = true → ∃ v', R v v'
+  /-- A value of the type has an equivalent one that relates to some value. -/
+  fwd : ∀ v, O.has_type Ps env v t = true → ∃ w v', equiv_value v w = true ∧ R w v'
   back : ∀ v', O.has_type P env' v' t' = true → ∃ v, O.has_type Ps env v t = true ∧ R v v'
 
 /-- A value of `P` is of the type `t'` where a value of the type `t` of `Ps` relates to it. -/
@@ -176,7 +177,8 @@ theorem fn_alike (hO : O.Sound) (hT : O.Answered) (hs : SameFns Ps P)
       ApplyAlike O Ps P RA RR f f' ∧ ParamsAre O env' ts' f' ∧ O.DetC QEquiv.SQ (.congruent P f') true)
     (hadm : ∀ f', admitted O P (O.resolve (env_types env') (.FunctionType ts' u')) f' = true ↔
       ∃ f, O.has_type Ps env f (.FunctionType ts u) = true ∧ RF f f')
-    (hfwd : ∀ f, O.has_type Ps env f (.FunctionType ts u) = true → ∃ f', RF f f') :
+    (hfwd : ∀ f, O.has_type Ps env f (.FunctionType ts u) = true →
+      ∃ w f', equiv_value f w = true ∧ RF w f') :
     Alike O Ps P RF env env' (.FunctionType ts u) (.FunctionType ts' u') := by
   have typed : ∀ f f', RF f f' → O.has_type Ps env f (.FunctionType ts u) = true →
       O.DetC QEquiv.SQ (.has_type P env' f' (.FunctionType ts' u')) true := fun f f' hr h =>

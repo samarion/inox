@@ -1416,10 +1416,12 @@ theorem fapply_ev (h : FRespects Gr O P) (n : Int) {f g : Value} {vs ws : List V
   fapply_respects h.oracle h.graph (asmC_respects h.sound h.oracle h.graph h.ext h.types) h.ext n
     hf hv
 
-/-- The instances of a quantifier at equivalent values are true alike. -/
-theorem ftinstance_evs (h : FRespects Gr O P) {n : Int} {env : Env} {ps : List Param} {b : Expr}
-    {vs ws : List Value} (hv : EVs vs ws) {r : Bool} (hi : ftinstance Gr O P n env ps vs b = .Ok r) :
-    ftinstance Gr O P n env ps ws b = .Ok r := by
+/-- An instance of a quantifier holds at values equivalent to those of one that does, where the
+assumptions of the second say of quantifiers what those of the first say of matching ones. -/
+theorem ftinstanceA_evs (hR : O.Respects) (hG : GraphRespects Gr) (hX : ExtRespects O P)
+    {A1 A2 : Asm} (hA : AsmRespects A1 A2) {n : Int} {env : Env} {ps : List Param} {b : Expr}
+    {vs ws : List Value} (hv : EVs vs ws) {r : Bool} (hi : ftinstanceA A1 Gr O P n env ps vs b = .Ok r) :
+    ftinstanceA A2 Gr O P n env ps ws b = .Ok r := by
   obtain ⟨ta, v1⟩ := env
   obtain ⟨pairs, hj, hc⟩ := prop_inv (eqv_refl (.PropV (.Forall ps b) (.Env ta v1)))
   simp only [pair_expr] at hj
@@ -1432,13 +1434,18 @@ theorem ftinstance_evs (h : FRespects Gr O P) {n : Int} {env : Env} {ps : List P
       rw [hb']
       dsimp only at hi ⊢
       have hrel := ((Rel.of_captures hc).binds ps ps vs ws bs bs' hb hb' hv).right
-      have := (feval_respects_k h.oracle h.graph
-        (asmC_respects h.sound h.oracle h.graph h.ext h.types) h.ext _ n (Nat.le_refl _) b b _ _ _ ta ta
+      have := (feval_respects_k hR hG hA hX _ n (Nat.le_refl _) b b _ _ _ ta ta
         ⟨ys, hys, hrel⟩).2
       obtain ⟨r'', hs, rfl⟩ := this.ok hi
       exact hs
     · omega
   · rw [hb] at hi; cases hi
+
+/-- The instances of a quantifier at equivalent values are true alike. -/
+theorem ftinstance_evs (h : FRespects Gr O P) {n : Int} {env : Env} {ps : List Param} {b : Expr}
+    {vs ws : List Value} (hv : EVs vs ws) {r : Bool} (hi : ftinstance Gr O P n env ps vs b = .Ok r) :
+    ftinstance Gr O P n env ps ws b = .Ok r :=
+  ftinstanceA_evs h.oracle h.graph h.ext (asmC_respects h.sound h.oracle h.graph h.ext h.types) hv hi
 
 /-- Closures of one class applied with `fapply` to values give results of one class, at the same
 fuel. -/
