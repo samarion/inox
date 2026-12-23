@@ -2653,7 +2653,7 @@ def Link.decTy (L : Link) (R : InputRead) (T : Ty) : Bool :=
   argL (L.plainSorts R) (L.ins R) L.τ (L.ds R) R.fo T &&
     ((argL (L.plainSorts R) (L.ins R) L.τ (L.ds R) R.fo (erase T) &&
         LK.eqB (valK L.τ (L.ds R) (erase T)) (valK L.τ (L.ds R) T)) &&
-      (tcvTy R.sorts (tcvSorts R.ctors R.sorts) (erase T) &&
+      (tcvTyC false R.sorts (tcvSortsC false R.ctors R.sorts) (erase T) &&
           argL (L.plainSorts R) (L.ins R) L.τ {} R.fo T || collTy R.funs R.ctors R.sorts T))
 
 /-- A type of a parameter of function values whose arguments are function values that a graph
@@ -2693,7 +2693,7 @@ mutual
 such values: two such keys are of one SMT value where they have the same members, if they store the
 same types too. -/
 def collKeys (ss : List ADTSort) (tc : List Id) : Ty → Bool
-  | .MapType A B => !tcvTy ss tc (erase A) || collKeys ss tc B
+  | .MapType A B => !tcvTyC false ss tc (erase A) || collKeys ss tc B
   | .SetType A => collKeys ss tc A
   | .TupleType Ts => collKeyss ss tc Ts
   | .RefinementType _ T _ => collKeys ss tc T
@@ -2711,7 +2711,7 @@ def Link.symTy (L : Link) (R : InputRead) (T : Ty) : Option Ty :=
   match (L.sy.find? fun (U, _) => tyBeq U T) with
   | some (_, A) => some A
   | none =>
-    if collKeys R.sorts (tcvSorts R.ctors R.sorts) T || (ekOf L.τ (L.ds R) T).isSome then
+    if collKeys R.sorts (tcvSortsC false R.ctors R.sorts) T || (ekOf L.τ (L.ds R) T).isSome then
       some (lowTy L.τs L.μ T)
     else none
 

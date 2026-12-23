@@ -18,19 +18,12 @@ namespace Inox.Joined
 
 open Inox.Semantics Inox.Bridge
 
-/-- Types whose values, for any answers to the questions that agree with determination, are values of
-type-checked closures: of `tcvTy`, and sets and maps of keys that the semantics compares as values. -/
-def openTy (ss : List ADTSort) (E : List Id) : Ty → Bool
-  | .SetType T => keyTy T
-  | .MapType K V => keyTy K && tcvTy ss E V
-  | T => tcvTy ss E T
-
 mutual
 /-- Types of `shTy`, tuples of types of `knTy`, and functions between them. -/
 def knTy (ss : List ADTSort) (S E : List Id) : Ty → Bool
   | .FunctionType Ts U => knTys ss S E Ts && knTy ss S E U
   | .TupleType Ts => knTys ss S E Ts
-  | T => shTy ss S (fun _ => true) T && openTy ss E T
+  | T => shTy ss S (fun _ => true) T && tcvTy ss E T
 /-- `knTy` of each type. -/
 def knTys (ss : List ADTSort) (S E : List Id) : List Ty → Bool
   | [] => true
@@ -196,83 +189,9 @@ theorem openTcv_tcvTy {T : Ty} (hT : tcvTy (pSs P) (tcvSorts (pCs P) (pSs P)) T 
   have := tcv_of_typed hO hTW v [] T E (by rw [QEquiv.resolveT_nil, hE]; exact hT) (open_type hTW h)
   rwa [QEquiv.resolveT_nil, hE] at this
 
-theorem keyTy_openTcv {T : Ty} (hT : keyTy T = true) : OpenTcv O P T :=
-  openTcv_tcvTy hO hTW (by cases T <;> simp_all [keyTy, tcvTy]) (by cases T <;> simp_all [keyTy, erase])
-
-omit hTW in
-theorem keyTy_distinct {T : Ty} (hT : keyTy T = true) {xs : List Value}
-    (hx : ∀ x ∈ xs, TCV O P T x) {n : Int} (h : distinct_values O P n xs = .Ok true) :
-    prims_distinct xs = true := by
-  have hF : FoTy P T := by cases T <;> simp_all [keyTy, FoTy, foTy]
-  have hv := fun x hm => tcv_valTy (hx x hm)
-  exact (prims_nodup_iff fun x hm => (keyTy_val hT (hv x hm)).2).2 ((distinct_key hO hT hF hv).1 h)
-
-omit hO in
-theorem open_all {T : Ty} (hT : OpenTcv O P T) {E : List Binding} : ∀ {xs : List Value},
-    openAns O (.all_have_type P (.Env [] E) xs T) = true → ∀ x ∈ xs, TCV O P T x
-  | [], _ => by simp
-  | x :: xs, h => by
-    replace h := openAns_rhs hTW (fun _ _ hm h => Oracle.rhs_list_mono (fun r _ => hm r)
-      (.inr (.inr (.inl ⟨_, _, _, _, rfl⟩))) h) h
-    simp only [Oracle.rhsWith, Bool.and_eq_true] at h
-    intro y hy
-    rcases List.mem_cons.mp hy with rfl | hy
-    · exact hT E _ h.1
-    · exact open_all hT h.2 y hy
-
-omit hO in
-theorem open_map {K V : Ty} (hK : OpenTcv O P K) (hV : OpenTcv O P V) {E : List Binding} :
-    ∀ {xs : List MapEntry}, openAns O (.map_has_type P (.Env [] E) xs K V) = true →
-      ∀ k w, MapEntry.MapEntry k w ∈ xs → TCV O P K k ∧ TCV O P V w
-  | [], _ => by simp
-  | .MapEntry x y :: xs, h => by
-    replace h := openAns_rhs hTW (fun _ _ hm h => Oracle.rhs_list_mono (fun r _ => hm r)
-      (.inr (.inr (.inr (.inr ⟨_, _, _, _, _, rfl⟩)))) h) h
-    simp only [Oracle.rhsWith, Bool.and_eq_true] at h
-    intro k w hm
-    rcases List.mem_cons.mp hm with e | hm
-    · cases e; exact ⟨hK E _ h.1.1, hV E _ h.1.2⟩
-    · exact open_map hK hV h.2 k w hm
-
-theorem openTcv_open : ∀ {T : Ty}, openTy (pSs P) (tcvSorts (pCs P) (pSs P)) T = true →
-    erase T = T → OpenTcv O P T
-  | .SetType U, hT, hE => fun E v h => by
-    simp only [openTy] at hT
-    replace h := open_type hTW h
-    simp only [Oracle.rhsWith] at h
-    cases v <;> simp only [Bool.false_eq_true, Bool.and_eq_true, decide_eq_true_eq] at h
-    obtain ⟨ht, ha, n, hd⟩ := h
-    rw [env_types, resolve_empty hO] at ht
-    have hx := open_all hTW (keyTy_openTcv hO hTW hT) ha
-    exact .set (tcve_iff.2 hx) (by
-      simp only [storedOk, Bool.and_eq_true, decide_eq_true_eq]
-      exact ⟨ht, keyTy_distinct hO hT hx hd⟩)
-  | .MapType K V, hT, hE => fun E v h => by
-    simp only [openTy, Bool.and_eq_true] at hT
-    simp only [erase, Ty.MapType.injEq] at hE
-    replace h := open_type hTW h
-    simp only [Oracle.rhsWith] at h
-    cases v <;> simp only [Bool.false_eq_true, Bool.and_eq_true, decide_eq_true_eq] at h
-    obtain ⟨⟨hk, ht⟩, hd, hm, n, hn⟩ := h
-    rw [env_types, resolve_empty hO] at hk ht
-    have hV := openTcv_tcvTy hO hTW hT.2 hE.2
-    have hx := open_map hTW (keyTy_openTcv hO hTW hT.1) hV hm
-    refine .map (tcvm_iff.2 hx) (hV E _ hd) ⟨?_, ht⟩
-    simp only [storedOk, Bool.and_eq_true, decide_eq_true_eq]
-    refine ⟨hk, keyTy_distinct hO hT.1 (fun k hk => ?_) hn⟩
-    rw [map_keys_eq] at hk
-    obtain ⟨⟨a, b⟩, he, rfl⟩ := List.mem_map.mp hk
-    exact (hx a b he).1
-  | .IntegerType, h, hE | .BooleanType, h, hE | .UnitType, h, hE | .CharType, h, hE
-  | .RealType, h, hE | .StringType, h, hE | .BVType _ _, h, hE | .FPType _ _, h, hE
-  | .RoundingModeType, h, hE | .TypeParameter _, h, hE | .TupleType _, h, hE | .BagType _, h, hE
-  | .FunctionType _ _, h, hE | .ADTType _ _, h, hE | .PropType, h, hE | .PiType _ _, h, hE
-  | .SigmaType _ _, h, hE | .RefinementType _ _ _, h, hE =>
-    openTcv_tcvTy hO hTW (by simpa only [openTy] using h) hE
-
 /-- The values that any answers give a type of `knTy` are values of type-checked closures of it. -/
 theorem kn_open : ∀ (T : Ty), Kn P T → OpenTcv O P T
-  | .FunctionType Ts U, h => openTcv_tcvTy hO hTW (by simp only [tcvTy]) (knTy_erase _ h)
+  | .FunctionType Ts U, h => openTcv_tcvTy hO hTW (by simp only [tcvTy, tcvTyC]) (knTy_erase _ h)
   | .TupleType Ts, h => fun E v hv => by
     simp only [Kn, knTy, knTys_iff] at h
     replace hv := open_type hTW hv
@@ -286,7 +205,7 @@ theorem kn_open : ∀ (T : Ty), Kn P T → OpenTcv O P T
   | .TypeParameter _, h | .SetType _, h | .BagType _, h | .MapType _ _, h | .ADTType _ _, h
   | .PropType, h | .PiType _ _, h | .SigmaType _ _, h | .RefinementType _ _ _, h => by
     simp only [Kn, knTy, Bool.and_eq_true] at h
-    exact openTcv_open hO hTW h.2 (sh_erase h.1)
+    exact openTcv_tcvTy hO hTW h.2 (sh_erase h.1)
 
 theorem argsTold_of {Ts : List Ty}
     (h : ∀ T ∈ Ts, ∀ v, O.has_type P (.Env [] []) v T = true ↔ TCV O P T v) : ArgsTold O P Ts :=
