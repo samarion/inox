@@ -4027,11 +4027,24 @@ theorem bind_all_mem : ∀ {xs : List Id} {as : List Value} {bs : List Binding} 
     · cases h
     · cases h
 
+/-- A type without its refinements and those of the elements, the keys and the values of its sets, bags
+and maps, at any nesting. -/
+def setPlain : Ty → Ty
+  | .RefinementType _ T _ => setPlain T
+  | .SetType A => .SetType (setPlain A)
+  | .BagType A => .BagType (setPlain A)
+  | .MapType K V => .MapType (setPlain K) (setPlain V)
+  | T => T
+
 mutual
 /-- The type of tuples of the components of a dependent tuple, at any nesting, each without its
-refinements and of the type of `plainTy` where it is a type of function values. -/
+refinements, nor those inside of its sets, bags and maps (`setPlain`), and of the type of `plainTy`
+where it is a type of function values. -/
 def sigComp : Ty → Ty
   | .RefinementType _ T _ => sigComp T
+  | .SetType A => setPlain (.SetType A)
+  | .BagType A => setPlain (.BagType A)
+  | .MapType K V => setPlain (.MapType K V)
   | .SigmaType ps U => .TupleType (sigComps ps ++ [sigComp U])
   | .TupleType Ts => .TupleType (sigCompAll Ts)
   | T => plainTy T
@@ -4045,17 +4058,13 @@ def sigCompAll : List Ty → List Ty
   | T :: Ts => sigComp T :: sigCompAll Ts
 end
 
-/-- A type without its refinements and those of the elements of its sets, at any nesting. -/
-def setPlain : Ty → Ty
-  | .RefinementType _ T _ => setPlain T
-  | .SetType A => .SetType (setPlain A)
-  | T => T
-
 /-- `setPlain` has the erasure of the type. -/
 theorem erase_setPlain : ∀ T : Ty, erase (setPlain T) = erase T
   | .RefinementType _ T _ => by simp only [setPlain, erase, erase_setPlain T]
   | .SetType A => by simp only [setPlain, erase, erase_setPlain A]
-  | .TypeParameter _ | .BagType _ | .MapType _ _ | .ADTType _ _ | .TupleType _
+  | .BagType A => by simp only [setPlain, erase, erase_setPlain A]
+  | .MapType K V => by simp only [setPlain, erase, erase_setPlain K, erase_setPlain V]
+  | .TypeParameter _ | .ADTType _ _ | .TupleType _
   | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType
   | .BVType _ _ | .FPType _ _ | .RoundingModeType | .PropType | .FunctionType _ _ | .PiType _ _
   | .SigmaType _ _ => rfl
@@ -4067,7 +4076,14 @@ theorem ofTy_setPlain {cs : List Constructor} {ss : List ADTSort} :
   | .SetType A, _, .set h he hn => by
     simp only [setPlain]
     exact .set (fun x hx => ofTy_setPlain A (h x hx)) (he.trans (erase_setPlain A).symm) hn
-  | .TypeParameter _, _, h | .BagType _, _, h | .MapType _ _, _, h | .ADTType _ _, _, h
+  | .BagType A, _, .bag h => by
+    simp only [setPlain]
+    exact .bag fun x k hx => ofTy_setPlain A (h x k hx)
+  | .MapType K V, _, .map hk hw hd hek hew hn => by
+    simp only [setPlain]
+    exact .map (fun k w h => ofTy_setPlain K (hk k w h)) (fun k w h => ofTy_setPlain V (hw k w h))
+      (ofTy_setPlain V hd) (hek.trans (erase_setPlain K).symm) (hew.trans (erase_setPlain V).symm) hn
+  | .TypeParameter _, _, h | .ADTType _ _, _, h
   | .TupleType _, _, h | .IntegerType, _, h | .BooleanType, _, h | .UnitType, _, h
   | .CharType, _, h | .RealType, _, h | .StringType, _, h | .BVType _ _, _, h | .FPType _ _, _, h
   | .RoundingModeType, _, h | .PropType, _, h | .FunctionType _ _, _, h | .PiType _ _, _, h
@@ -4086,7 +4102,24 @@ theorem has_type_setPlain {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.Ty
       ⟨b, xs, rfl, ?_, fun x hm => has_type_setPlain hO hTW A (hx x hm), hd⟩
     rw [env_types, resolve_empty hO] at he ⊢
     rw [he, erase_setPlain]
-  | .TypeParameter _, _, h | .BagType _, _, h | .MapType _ _, _, h | .ADTType _ _, _, h
+  | .BagType A, _, h => by
+    simp only [setPlain]
+    obtain ⟨b, xs, rfl, he, hx, hd⟩ := (has_type_bag hO hTW).1 h
+    refine (has_type_bag hO hTW).2
+      ⟨b, xs, rfl, ?_, fun x n hm => ⟨(hx x n hm).1, has_type_setPlain hO hTW A (hx x n hm).2⟩, hd⟩
+    rw [env_types, resolve_empty hO] at he ⊢
+    rw [he, erase_setPlain]
+  | .MapType K V, _, h => by
+    simp only [setPlain]
+    obtain ⟨kt, vt, xs, d, rfl, hk, hv, hd, hx, hn⟩ := (has_type_map hO hTW).1 h
+    refine (has_type_map hO hTW).2 ⟨kt, vt, xs, d, rfl, ?_, ?_, has_type_setPlain hO hTW V hd,
+      fun a b hm => ⟨has_type_setPlain hO hTW K (hx a b hm).1,
+        has_type_setPlain hO hTW V (hx a b hm).2⟩, hn⟩
+    · rw [env_types, resolve_empty hO] at hk ⊢
+      rw [hk, erase_setPlain]
+    · rw [env_types, resolve_empty hO] at hv ⊢
+      rw [hv, erase_setPlain]
+  | .TypeParameter _, _, h | .ADTType _ _, _, h
   | .TupleType _, _, h | .IntegerType, _, h | .BooleanType, _, h | .UnitType, _, h
   | .CharType, _, h | .RealType, _, h | .StringType, _, h | .BVType _ _, _, h | .FPType _ _, _, h
   | .RoundingModeType, _, h | .PropType, _, h | .FunctionType _ _, _, h | .PiType _ _, _, h
@@ -4169,8 +4202,9 @@ theorem ofTy_sigComp {cs : List Constructor} {ss : List ADTSort} :
   | _, _, .fn | _, _, .pi => by simp only [sigComp, plainTy]; exact .fn
   | _, _, h@(.int _) | _, _, h@(.bool _) | _, _, h@(.real _) | _, _, h@(.adt ..)
   | _, _, h@(.bv _) | _, _, h@(.char _) | _, _, h@.unit | _, _, h@(.fp ..) | _, _, h@(.rm _)
-  | _, _, h@(.str _) | _, _, h@(.tparam ..) | _, _, h@(.set ..) | _, _, h@(.map ..)
-  | _, _, h@(.bag _) | _, _, h@.prop => by simpa only [sigComp, plainTy] using h
+  | _, _, h@(.str _) | _, _, h@(.tparam ..) | _, _, h@.prop => by simpa only [sigComp, plainTy] using h
+  | _, _, h@(.set ..) | _, _, h@(.map ..) | _, _, h@(.bag _) => by
+    simp only [sigComp]; exact ofTy_setPlain _ h
 /-- `ofTy_sigComp` of the components of a dependent tuple. -/
 theorem ofTys_sigComps {cs : List Constructor} {ss : List ADTSort} :
     ∀ {ps : List Param} {U : Ty} {vs : List Value}, OfTys cs ss (ps ++ [.Param "" U]) vs →
@@ -4217,10 +4251,13 @@ theorem hasNA_sigComp {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.Typing
   | .IntegerType, _, _, _, h, hc | .BooleanType, _, _, _, h, hc | .UnitType, _, _, _, h, hc
   | .CharType, _, _, _, h, hc | .RealType, _, _, _, h, hc | .StringType, _, _, _, h, hc
   | .BVType _ _, _, _, _, h, hc | .FPType _ _, _, _, _, h, hc | .RoundingModeType, _, _, _, h, hc
-  | .TypeParameter _, _, _, _, h, hc | .SetType _, _, _, _, h, hc | .BagType _, _, _, _, h, hc
-  | .MapType _ _, _, _, _, h, hc | .ADTType _ _, _, _, _, h, hc | .PropType, _, _, _, h, hc => by
+  | .TypeParameter _, _, _, _, h, hc | .ADTType _ _, _, _, _, h, hc | .PropType, _, _, _, h, hc => by
     simp only [sigComp, plainTy] at hc ⊢
     exact (hasNA_of_not_tuple (by simp)).2 (.inr (has_type_closedC hTW hc h))
+  | .SetType _, _, _, _, h, hc | .BagType _, _, _, _, h, hc | .MapType _ _, _, _, _, h, hc => by
+    simp only [sigComp] at hc ⊢
+    exact (hasNA_of_not_tuple (by simp [setPlain])).2
+      (.inr (has_type_closedC hTW hc (has_type_setPlain hO hTW _ h)))
 theorem hasNAs_sigComps {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
     {P : Program} : ∀ (ps : List Param) (U : Ty) {n : Nat} {E : List Binding} {vs : List Value},
     Inox.Lowered.SigmaTyped O P (Env.Env [] E) vs ps U → (∀ T ∈ sigComps ps ++ [sigComp U], closedIn n [] T = true) →
@@ -4272,7 +4309,8 @@ theorem erase_sigComp : ∀ T : Ty, erase (sigComp T) = erase T
   | .TupleType Ts => by simp only [sigComp, erase, erase_sigCompAll Ts]
   | .FunctionType Ts U => by simp only [sigComp, erase_plainTy]
   | .PiType ps U => by simp only [sigComp, erase_plainTy]
-  | .TypeParameter _ | .SetType _ | .BagType _ | .MapType _ _ | .ADTType _ _
+  | .SetType _ | .BagType _ | .MapType _ _ => by simp only [sigComp, erase_setPlain]
+  | .TypeParameter _ | .ADTType _ _
   | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType
   | .BVType _ _ | .FPType _ _ | .RoundingModeType | .PropType => rfl
 theorem erase_sigComps : ∀ (ps : List Param) {Us : List Ty},
