@@ -441,7 +441,7 @@ def pathsOfOnce (r : TermSteps) : Paths :=
   let D := dataOf r
   let S := sigsR r
   let Γ := varsOf r.tuples (fnVars r.tuples r.fns) S r.query
-  let al := appIds r
+  let al := appIdsW S r
   let qx := queryOf r.tuples al r.query
   let pq := plainQueryW D S Γ qx
   { eqs := funEqs r
@@ -806,6 +806,25 @@ def fwdIter (r : TermSteps) (p : Paths) (cands : List (SmtTerm × SmtTerm)) :
   | 0, J => J
   | n + 1, J => fwdIter r p cands n
     (J ++ cands.filter (p.fwdGuards (dataOf r) (sigsR r) (funEqs r) J))
+
+/-- `fwdIter`, of the datatypes `D`, the signatures `S` and the equations `eqs`. -/
+def fwdIterW (D : List Data) (S : List Sig) (eqs : List Equation) (p : Paths)
+    (cands : List (SmtTerm × SmtTerm)) :
+    Nat → List (SmtTerm × SmtTerm) → List (SmtTerm × SmtTerm)
+  | 0, J => J
+  | n + 1, J => fwdIterW D S eqs p cands n (J ++ cands.filter (p.fwdGuards D S eqs J))
+
+/-- `fwdIter`, reading the datatypes, the signatures and the equations once. -/
+def fwdIterOnce (r : TermSteps) (p : Paths) (cands : List (SmtTerm × SmtTerm)) (n : Nat)
+    (J : List (SmtTerm × SmtTerm)) : List (SmtTerm × SmtTerm) :=
+  fwdIterW (dataOf r) (sigsR r) (funEqs r) p cands n J
+
+omit [FunTyping] [FunCodes] in
+@[csimp] theorem fwdIter_eq_once : @fwdIter = @fwdIterOnce := by
+  funext r p cands n
+  induction n with
+  | zero => rfl
+  | succ n ih => funext J; exact congrFun ih _
 
 /-- The calls `J`, and those that the activation literals guard on the paths `p`, among those of
 the facts of `r` and of the clauses of its instances, those of functions whose calls give values,

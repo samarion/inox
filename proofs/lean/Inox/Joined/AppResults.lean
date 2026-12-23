@@ -1766,15 +1766,17 @@ typing symbols, the predicates of the refinements and the invariants of the data
 the arguments `ws` where function values aren't of their types give. -/
 def typedAppsX [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (J : List (SmtTerm × SmtTerm))
     (B : List AppTerm) (ws : List ArgWit) (gs : List (List SmtTerm × TRef)) : List SmtTerm :=
+  let D := dataOf r
+  let S := sigsR r
   let E := linkPredEval R r L
   leafClauses
-    (fun t => typingLeaf (dataOf r) (sigsR r) L.tys (L.fnKindOk R) t ++
+    (fun t => typingLeaf D S L.tys (L.fnKindOk R) t ++
       (erasedLeaf R r L.tys (L.fnKindOk R) t ++
         (predLeaf E t ++ invLeaf R.sorts E t)))
     (dropRefuted gs) ++ chosenClauses (typedScan R r L) ++
     let V := linkVals R r L J
-    ws.flatMap fun w => witTyping (dataOf r) (sigsR r) (L.openTys R) (L.fnKindOk R) w ++
-      ((if w.typ then [.not w.con] else []) ++ appFails R r L V (appTermsOf (dataOf r) (sigsR r) J ++ B) w)
+    ws.flatMap fun w => witTyping D S (L.openTys R) (L.fnKindOk R) w ++
+      ((if w.typ then [.not w.con] else []) ++ appFails R r L V (appTermsOf D S J ++ B) w)
 
 theorem contractOk_interps (R : InputRead) (is : List Interpretation) (d : Contract) (θ : List Ty) :
     contractOk { R with interps := is } d θ = contractOk R d θ := by
