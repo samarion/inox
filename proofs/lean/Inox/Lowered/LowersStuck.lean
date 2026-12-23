@@ -1106,8 +1106,9 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Gs O Ps P S) (hC : Ctor
       · exact absurd hsa (total_not_stuck hO (envOk_all hΓ) ht fuel)
       · exact ihb Bf env env' hΓ hTy fuel hfn (strict_stuck hO (envOk_all hΓ).has hsa m b' ht)
     · cases hst
-  case lamLet ps a b0 b x c k hl hd args hvar hfr ht =>
+  case lamLet a b0 x c k hl args hvar hfr ht =>
     intro Bf env env' hΓ hTy fuel hfn hst
+    obtain ⟨ps, b, hd⟩ := LSig.NamesLam.lets hl
     exact absurd (hd ▸ hst) (lets_not_stuck hO fuel hΓ.has (ht hSP))
   case minusZeroNeg a a' ha iha =>
     intro Bf env env' hΓ hTy fuel hfn hs
@@ -3221,7 +3222,7 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Gs O Ps P S) (hC : Ctor
     · cases hs
   case inline f tps es e' k0 ps body hf h0 hl hb ht ihb =>
     intro Bf env env' hΓ hTy fuel hfn hs
-    obtain ⟨tparams, hFS, -⟩ := hInl f ps body hf
+    obtain ⟨tparams, hFS, hTp⟩ := hInl f ps body hf
     simp only [fevalA] at hs
     split at hs
     · next vs hvs =>
@@ -3229,9 +3230,8 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Gs O Ps P S) (hC : Ctor
       · obtain ⟨bs, hbs⟩ := bind_all_ok' (ids := ps) (vs := vs) (by rw [hl, list_length hvs])
         rw [hbs] at hb0; cases hb0
       have hE := envOk_inline (tys := bind_types tparams tps (env_types env)) hΓ hvs hbs
-      have hTy0 : TyOk O Θ (Env.Env (bind_types tparams tps (env_types env)) bs) := by
-        have h0' : Θ = [] := h0
-        subst h0'; exact tyOk_nil _ _
+      have hTy0 : TyOk O Θ (Env.Env (bind_types tparams tps (env_types env)) bs) :=
+        tyOk_inl (S := S.at Θ) hO h0 hTp
       exact ihb Bf _ env' hE hTy0 (fuel - 1) (by omega) hbody
     · next hsl =>
       obtain ⟨a, ha', hsa⟩ := list_stuck hsl
@@ -3263,7 +3263,7 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Gs O Ps P S) (hC : Ctor
     · cases hs
   case betaInl f tps ps b es e' k0 hf h0 hb ht hl ihb =>
     intro Bf env env' hΓ hTy fuel hfn hs
-    obtain ⟨tparams, hFS, -⟩ := hInl f [] (.Lambda ps b) hf
+    obtain ⟨tparams, hFS, hTp⟩ := hInl f [] (.Lambda ps b) hf
     simp only [fevalA] at hs
     split at hs
     · next cl hcl =>
@@ -3288,9 +3288,8 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Gs O Ps P S) (hC : Ctor
             · next bs hbs =>
               have hE := envOk_betaInl (tys := bind_types tparams tps (env_types env)) hΓ hvs hbs
               have hTy0 : TyOk O Θ (Env.Env (bind_types tparams tps (env_types env))
-                  (append_env bs [])) := by
-                have h0' : Θ = [] := h0
-                subst h0'; exact tyOk_nil _ _
+                  (append_env bs [])) :=
+                tyOk_inl (S := S.at Θ) hO h0 hTp
               exact ihb Bf _ env' hE hTy0 (fuel - 1) (by omega) hs
             · next hbs =>
               obtain ⟨bs, hb2⟩ := bind_all_ok' (ids := param_ids ps) (vs := vs)

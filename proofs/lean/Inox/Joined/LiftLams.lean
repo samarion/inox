@@ -220,4 +220,36 @@ def nestedLams (R : InputRead) (r : TermSteps) (S : List Sig) (L : Link) : Nat �
       | none => acc
     if more.isEmpty then ls else nestedLams R r S L n (ls ++ more)
 
+/-- The types of the type parameters of the function of the input whose body, at the instance that
+the function of the query is of, has the lambda that `c` lifts: the function whose equation calls
+`c`, or that of the lambda whose body has it. -/
+def instTypes (R : InputRead) (r : TermSteps) (L : Link) (ls : List Lifted) :
+    Nat → Id → List (Id × Ty)
+  | 0, _ => []
+  | n + 1, c =>
+    let outer (c : Id) : List (Id × Ty) := match ls.lookup c with
+      | some (_, ps, b, _) =>
+        match ls.find? fun (c', ds', _, b', _) => c' != c && (lamsIn 1000 (letsE ds' b')).any
+            fun (ps0, b0) => Inox.Lowered.paramsEq 1000 ps0 ps && Inox.Lowered.exprEq 1000 b0 b with
+        | some (c', _) => instTypes R r L ls n c'
+        | none => []
+      | none => []
+    match r.equations.find? fun e => (calleesIn 1000 (Inox.Bridge.bodyOf e)).contains c with
+    | some e => match L.φ.find? (·.2 == (sigOf e).name) with
+      | some (f, _) => match lookup_fun R.funs (L.fn f) with
+        | .Ok (.FunDef _ tps _ _ _ _) => tps.zip ((L.θs.lookup f).getD [])
+        | _ => outer c
+      | none => outer c
+    | none => outer c
+
+/-- The lambdas of `ls` with the types of the instance of the function that has them (`instTypes`) in
+place of its type parameters, which a lifted function has none of. -/
+def atInstances (R : InputRead) (r : TermSteps) (L : Link) (ls : List Lifted) : List Lifted :=
+  ls.map fun (c, ds, ps, b, xs) =>
+    let Θ := instTypes R r L ls 100 c
+    if Θ.isEmpty then (c, ds, ps, b, xs) else
+    let σ := Inox.TypeSubst.instS Θ
+    (c, ds.map fun (x, a) => (x, Inox.TypeSubst.esubst σ a), Inox.TypeSubst.psubst σ ps,
+      Inox.TypeSubst.esubst σ b, xs.map fun (x, T) => (x, erase (Inox.TypeSubst.dsubst σ T)))
+
 end Inox.Joined

@@ -95,7 +95,7 @@ instance. -/
 def lowerForallD (S : LSig) (lc : List Param → Expr → Option Id) (M : List (Id × List Ty × Id))
     (n : Nat) (Γ : Id → Option (Expr × LK)) (ps : List Param) (b : Expr) (xs : List Id) :
     Option Expr :=
-  if S.urefs.isEmpty && S.tenv.isEmpty then
+  if S.urefs.isEmpty && S.baseTy then
     match dataParams S.wraps S.qfn M S.instOf ps xs with
     | some (ps', ks) =>
       (atK (lower S lc n (forallsCtx Γ (param_ids ps) (param_ids ps') ks) b) (propK b)).map
@@ -147,8 +147,8 @@ def lowerPropPos (S : LSig) (lc : List Param → Expr → Option Id) (M : List (
     | some (ps, .Forall qs b), some tparams =>
       if tysAtB S.tenv tps tps && ps.length == es.length then do
         let xs ← bn e
-        let q ← (rc (S.at (tparams.zip tps)) (inlineCtx Γ ps es) e qs b xs).or
-          (lowerForall (S.at (tparams.zip tps)) lc n (inlineCtx Γ ps es) qs b xs)
+        let q ← (rc (S.scope (some tps) tparams) (inlineCtx Γ ps es) e qs b xs).or
+          (lowerForall (S.scope (some tps) tparams) lc n (inlineCtx Γ ps es) qs b xs)
         pure (assumeQ q)
       else none
     | _, _ => lowerBool S lc bl n Γ e
@@ -206,8 +206,8 @@ def lowerHolds (S : LSig) (lc : List Param → Expr → Option Id) (M : List (Id
     | some (ps, .Forall qs b), some tparams =>
       if tysAtB S.tenv tps tps && ps.length == es.length then do
         let xs ← bn e
-        let q ← (rc (S.at (tparams.zip tps)) (inlineCtx Γ ps es) e qs b xs).or
-          (lowerForall (S.at (tparams.zip tps)) lc n (inlineCtx Γ ps es) qs b xs)
+        let q ← (rc (S.scope (some tps) tparams) (inlineCtx Γ ps es) e qs b xs).or
+          (lowerForall (S.scope (some tps) tparams) lc n (inlineCtx Γ ps es) qs b xs)
         pure (assumeQ q)
       else none
     | _, _ => lowerBool S lc bl n Γ e
@@ -216,7 +216,7 @@ def lowerHolds (S : LSig) (lc : List Param → Expr → Option Id) (M : List (Id
     | some (ps, .Forall qs b), some tparams =>
       if tysAtB S.tenv tps tps && ps.length == es.length &&
           (primKs (tparams.zip tps) qs (instParams (tparams.zip tps) qs)).isSome then
-        lowerFails (S.at (tparams.zip tps)) lc wx n (inlineCtx Γ ps es)
+        lowerFails (S.scope (some tps) tparams) lc wx n (inlineCtx Γ ps es)
           (instParams (tparams.zip tps) qs) b
       else none
     | _, _ => lowerBool S lc bl n Γ e
@@ -281,8 +281,8 @@ def lowerHoldsEx (S : LSig) (lc : List Param → Expr → Option Id) (M : List (
     | some (ps, .Forall qs b), some tparams =>
       if tysAtB S.tenv tps tps && ps.length == es.length then do
         let xs ← bn e
-        let q ← (rc (S.at (tparams.zip tps)) (inlineCtx Γ ps es) e qs b xs).or
-          (lowerForall (S.at (tparams.zip tps)) lc n (inlineCtx Γ ps es) qs b xs)
+        let q ← (rc (S.scope (some tps) tparams) (inlineCtx Γ ps es) e qs b xs).or
+          (lowerForall (S.scope (some tps) tparams) lc n (inlineCtx Γ ps es) qs b xs)
         pure (assumeQ q)
       else none
     | _, _ => lowerBool S lc bl n Γ e
@@ -291,7 +291,7 @@ def lowerHoldsEx (S : LSig) (lc : List Param → Expr → Option Id) (M : List (
     | some (ps, .Forall qs b), some tparams =>
       if tysAtB S.tenv tps tps && ps.length == es.length &&
           (primKs (tparams.zip tps) qs (instParams (tparams.zip tps) qs)).isSome then
-        lowerFails (S.at (tparams.zip tps)) lc wx n (inlineCtx Γ ps es)
+        lowerFails (S.scope (some tps) tparams) lc wx n (inlineCtx Γ ps es)
           (instParams (tparams.zip tps) qs) b
       else none
     | _, _ => lowerBool S lc bl n Γ e

@@ -597,7 +597,7 @@ def census [ByResults] (certificate : Logos.Sexp) (checked : Checked) (R : Input
     let parts : List (String × Bool) := [
       ("lc", (L.lc.lookup c).isSome && Inox.Joined.lcCheck R r L (c, ps, b, h)),
       ("lm", (L.lm.lookup c).isSome && Inox.Joined.lamCheck R L (c, ps, b, h)),
-      ("closed in the captured variables, no type parameter",
+      ("closed in the captured variables",
         Inox.Joined.lamClosedIn (as.map Prod.fst) ps b),
       ("no lets", (L.ld.lookup c).isNone),
       ("varsOf c is Int", (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup c matches some .IntegerType),
