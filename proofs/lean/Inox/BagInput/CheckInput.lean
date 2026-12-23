@@ -340,7 +340,7 @@ theorem no_solution_of_varsOf {O : Oracle} (hO : O.Sound) (hR : O.Respects) (hE 
     (hid : InterpsDeclared { R0 with interps := is })
     (hL : O.LamsIn ({ R0 with interps := is } : InputRead).program (inputLams R0))
     (hLS : ∀ js, (lamsCertOf C R0 (withMerges C Re)).Subst C { R0 with interps := is } { Re with interps := js })
-    (hit : InputRead.InterpsTyped O { R0 with interps := is }) (hQc : PolyQClosed C) {plain : Ty → Prop}
+    (hit : InputRead.InterpsTyped O { R0 with interps := is }) {plain : Ty → Prop}
     (hk : ∀ js, VarKeeps (varOracle O C { R0 with interps := is } { Re with interps := js }
       (lamsCertOf C R0 (withMerges C Re)).entries) C { R0 with interps := is } { Re with interps := js } plain)
     (hKA : ∀ js, KeepsAdmitted (varOracle O C { R0 with interps := is } { Re with interps := js }
@@ -354,7 +354,7 @@ theorem no_solution_of_varsOf {O : Oracle} (hO : O.Sound) (hR : O.Respects) (hE 
     ← checkVars_interps_enc _ _ _ _ _ _ (allInterps C { R0 with interps := is } Re)] at h
   have := hKA (allInterps C { R0 with interps := is } Re)
   simp only [withMerges] at this
-  refine no_solution_of_checkVars hO hR hE hTW hok rfl h hid ?_ (hLS _) hQc hit (hk _)
+  refine no_solution_of_checkVars hO hR hE hTW hok rfl h hid ?_ (hLS _) hit (hk _)
     fun O1 h1 h2 h3 h4 => hno O1 h1 h2 h3 h4 _
   exact fun ps b ctx hm => lamsCertOf_lams C R0 (withMerges C Re) (hL ps b ctx hm)
 

@@ -330,7 +330,7 @@ the oracle `varOracle`, where those of the input are and evaluation of the encod
 that the semantics admits (`KeepsAdmitted`). -/
 theorem allInterps_typed (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
     (hTWF : ∀ Q, O.TypingWF Q) (hok : C.Ok) (h : coverCheck L C R0 Re = true)
-    (hi : Re.interps = allInterps C R0 Re) (hc : sigOfCheck C = true) (hQc : PolyQClosed C)
+    (hi : Re.interps = allInterps C R0 Re) (hc : sigOfCheck C = true)
     (hfit : FitAll C R0 ∧ fitBase C R0 = true) (hpl : plainCheck C.names R0 = true) (har : sortArityCheck C R0 = true)
     (hdc : declCheck R0 = true) (hUD : UnintDecl C R0)
     (hIF : InstsFit C.names (K_of C) R0.program Re.program)
@@ -360,7 +360,7 @@ theorem allInterps_typed (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
     obtain ⟨hF, hB, hfx⟩ := coverCheck_sigOf_fixed hO1 hT1 hok h hi' hc
     have r0 := Inox.Bridge.resolve_empty hO1
     exact contractsHold_of_keep (sigOf_extends hfa) hB (sigOk_sound hok.1)
-      (funs_sigOf hO1 hok hfa (sigOfCheck_plainFuns hc) (sigOfCheck_sound hc).2.2.1 hQc hF hU) (encOracle_respects hO hTW hR hne) hT1 hcov
+      (funs_sigOf hO1 hok hfa (sigOfCheck_plainFuns hc) (sigOfCheck_sound hc).2.2.1 hF hU) (encOracle_respects hO hTW hR hne) hT1 hcov
       (fun b hb => by
         cases hb
         have hown := own_of_check (sigOfCheck_sound hc).1 hbl hB hfx how
@@ -371,7 +371,7 @@ theorem allInterps_typed (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
         rcases hr with hr | ⟨⟨h1, h2⟩, h3⟩
         · exact bagBaseCheck_sound (sigOf_extends hfa) hown T T' k hr
         · have he := tyEq_eq h1
-          obtain ⟨-, hp, -⟩ := foPos_enc hO hTW hR (hTWF _) hok h hi' hc hQc hU hne htot hsc hbl how hel hf hk
+          obtain ⟨-, hp, -⟩ := foPos_enc hO hTW hR (hTWF _) hok h hi' hc hU hne htot hsc hbl how hel hf hk
             htb hcov hD h3 he
           rw [r0] at hp
           exact .inr (.inr ⟨he, tyEq_eq h2, hp⟩))
@@ -406,7 +406,7 @@ theorem allInterps_typed (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
         ((varOracle O C R0 Re Ls).lambdas Re.program) hgt hd hts hw hq hp
         (by rw [param_ids_interpParams]; exact hty)
       rw [param_ids_interpParams, encParams_interpParams] at hr ha
-      have hpos := (foPos_enc hO hTW hR (hTWF _) hok h hi' hc hQc hU hne htot hsc hbl how hel hf hk htb hcov
+      have hpos := (foPos_enc hO hTW hR (hTWF _) hok h hi' hc hU hne htot hsc hbl how hel hf hk htb hcov
         hD hfo (by simp only [erase, hts, hw])).2.1
       rw [Inox.Bridge.resolve_empty hO1] at hpos
       have hht' := hpos.pair [] [] _ _ ⟨hr.toE, ha⟩ (by rw [hty1]; exact hht)
