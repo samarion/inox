@@ -2246,7 +2246,8 @@ mutual
 def declsOfType : SmtType → List (native_String × SmtDatatypeDecl)
   | .Datatype _ dd => declNames dd dd ++ declsOfDecl dd
   | .FunType A B => declsOfType A ++ declsOfType B
-  | .Set A => declsOfType A
+  | .Set A | .Seq A => declsOfType A
+  | .Map A B => declsOfType A ++ declsOfType B
   | _ => []
 
 def declsOfDecl : SmtDatatypeDecl → List (native_String × SmtDatatypeDecl)
@@ -2915,13 +2916,17 @@ def freeSorts (r : TermSteps) : List SmtType :=
 
 /-- The datatypes of the certificate: those that its equations and its lambdas, with the
 sorts of their parameters, its base clauses and its query mention, and those of the sorts of the functions that
-no equation defines (`freeSorts`). -/
+no equation defines (`freeSorts`). Where the script has function values, whose types may mention
+others, those that the certificate declares are too (`TermSteps.sorts`), if the bridge reads them. -/
 def dataOf (r : TermSteps) : List Data :=
-  datasOf r.tuples r.fns.fields
+  let datas (Ts : List SmtType) := datasOf r.tuples r.fns.fields
     (((r.equations ++ r.lambdas).flatMap fun e =>
         __eo_to_smt e.term :: (e.source.map __eo_to_smt).toList) ++
       (r.base ++ r.query).map __eo_to_smt)
-    ((r.equations ++ r.lambdas).flatMap (fun e => e.params.map (·.2)) ++ freeSorts r)
+    ((r.equations ++ r.lambdas).flatMap (fun e => e.params.map (·.2)) ++ freeSorts r ++ Ts)
+  if r.sorts.isEmpty then datas [] else
+    let D := datas r.sorts
+    if dataCheck D then D else datas []
 
 /-- The program of the functions that the equations define, with the datatypes `D`, which have no
 type parameters and no invariants. -/

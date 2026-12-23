@@ -1,9 +1,11 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
-public import Inox.Joined.Read
 public import Inox.Joined.ChainCodes
+public import Inox.Joined.FullCodes
 public import Inox.Joined.LeafTcv
+public import Inox.Joined.OneType
+public import Inox.Joined.Read
 public import Inox.Joined.Stored
 import all Inox.Semantics
 import all Cpc.Logos
@@ -297,90 +299,85 @@ theorem lowerT_ev {c : Ty → Value → Int} {K : Id → List Ty → Option Id} 
     | RefinementType x U p => exact absurd rfl (hnr x U p)
     | _ => exact hX _ _ _ hQ ha.tr hb.tr h (by simp) (by simp) (by simp) hnr
 
-/-! ## Codes by classes that tell their type -/
+/-! ## Codes by classes -/
 
 variable [br]
 
+/-- Values of one class at a type without refinements. -/
+def CCls (O : Oracle) (P : Program) (T : Ty) (a b : Value) : Prop :=
+  erase T = T ∧ CSame O P T a b
+
+theorem ccls_per : Full.Per (CCls O P) := ⟨fun h => ⟨h.1, .symm h.2⟩, fun h h' => ⟨h.1, .trans h.2 h'.2⟩⟩
+
+theorem csame_per : Full.Per (CSame O P) := ⟨.symm, .trans⟩
+
+theorem ccls_self {T : Ty} {v : Value} : CCls O P T v v ↔ erase T = T ∧ SelfT O P T v :=
+  ⟨fun h => ⟨h.1, (csame_self h.2).1⟩, fun h => ⟨h.1, .step (cstep_self h.2)⟩⟩
+
+/-- A value has one type without refinements. -/
+theorem ccls_uniq (hO : O.SoundRest) {T T' : Ty} {v : Value} (h : CCls O P T v v) (h' : CCls O P T' v v) :
+    T = T' :=
+  have h := ccls_self.1 h
+  have h' := ccls_self.1 h'
+  tcv_uniq hO h.2.tcv h'.2.tcv h.1 h'.1
+
 open Classical in
-/-- The code of a value used at the type `T`, which tells `T`: odd from the class of the value
-at `T` where it is a value of type-checked closures of `T`, even from the value otherwise, each with `T`. -/
+/-- The code of a value used at the type `T`: that of its class at `T`, where it is a value of
+type-checked closures of `T`, and at the type that it has otherwise (`Full.fullCode`). -/
 noncomputable def chainCodeT (O : Oracle) (P : Program) (T : Ty) (v : Value) : Int :=
-  if SelfT O P T v then 2 * Inox.Countable.valueCode (.SetV T [crep O P T v]) + 1
-  else 2 * Inox.Countable.valueCode (.SetV T [v])
+  if erase T = T then Full.fullCode (CCls O P) (ByResults.full · = true) Inox.Countable.valueCode T v
+  else Full.classCode (CSame O P) (fun _ => False) Inox.Countable.valueCode T v
 
 /-- Values of one class at `T` have one code at `T`. -/
 theorem chainCodeT_eq {T : Ty} {v w : Value} (h : CSame O P T v w) :
     chainCodeT O P T v = chainCodeT O P T w := by
   unfold chainCodeT
-  rw [ite_eq_left (csame_self h).1, ite_eq_left (csame_self h).2, crep_eq h]
+  split
+  · next hT => exact Full.fullCode_eq ccls_per ⟨hT, h⟩
+  · exact Full.classCode_eq csame_per h
 
-/-- Values of one code, at any types, are at one type, and are the same value or of one class
-at that type. -/
-theorem chainCodeT_inv {T T' : Ty} {v w : Value} (h : chainCodeT O P T v = chainCodeT O P T' w) :
-    T = T' ∧ (v = w ∨ CSame O P T v w) := by
-  unfold chainCodeT at h
-  by_cases hv : SelfT O P T v <;> by_cases hw : SelfT O P T' w
-  · rw [ite_eq_left hv, ite_eq_left hw] at h
-    have hr := Inox.Countable.valueCode_inj (show Inox.Countable.valueCode (.SetV T [crep O P T v])
-      = Inox.Countable.valueCode (.SetV T' [crep O P T' w]) by omega)
-    simp only [Value.SetV.injEq, List.cons.injEq, and_true] at hr
-    obtain ⟨rfl, hr⟩ := hr
-    exact ⟨rfl, .inr (.trans (crep_same hv) (hr ▸ .symm (crep_same hw)))⟩
-  · rw [ite_eq_left hv, ite_eq_right hw] at h; omega
-  · rw [ite_eq_right hv, ite_eq_left hw] at h; omega
-  · rw [ite_eq_right hv, ite_eq_right hw] at h
-    have hr := Inox.Countable.valueCode_inj (show Inox.Countable.valueCode (.SetV T [v])
-      = Inox.Countable.valueCode (.SetV T' [w]) by omega)
-    simp only [Value.SetV.injEq, List.cons.injEq, and_true] at hr
-    exact ⟨hr.1, .inl hr.2⟩
+theorem chainCodeT_full {T : Ty} (hT : erase T = T) (v : Value) : chainCodeT O P T v =
+    Full.fullCode (CCls O P) (ByResults.full · = true) Inox.Countable.valueCode T v := by
+  unfold chainCodeT
+  exact ite_eq_left hT
 
-/-- Function values of one code at their type, applied to arguments of one class position by
-position, have results of one class at the type of the results, the function value of the code
-being type checked. -/
-theorem chainCodeT_apply (hO : O.Sound) {P' : Program} (hTW : O.TypingWF P') {Ts : List Ty} {U : Ty} {f g : Value}
-    (hc : chainCodeT O P (.FunctionType Ts U) f = chainCodeT O P (.FunctionType Ts U) g)
-    (hg : SelfT O P (.FunctionType Ts U) g) {xs ys : List Value} (hx : RelTs (CSame O P) Ts xs ys)
-    {n m : Int} {a b : Value} (ha : apply O P true n f xs = .Ok a)
-    (hb : apply O P true m g ys = .Ok b) : CSame O P U a b := by
-  have hfg : CSame O P (.FunctionType Ts U) f g := by
-    rcases (chainCodeT_inv hc).2 with rfl | h
-    · exact .step (cstep_self hg)
-    · exact h
-  obtain ⟨m', b', hb', hab⟩ := csame_apply hO hTW hfg hx ha
-  rw [apply_ok_unique hO hb' hb] at hab
-  exact hab
+/-- Values of a type that have one code, taken at any types, are of one class of their type. -/
+theorem chainCodeT_inv (hO : O.SoundRest) {T T' A : Ty} {v w : Value} (hT : erase T = T) (hT' : erase T' = T')
+    (hA : erase A = A) (h : chainCodeT O P T v = chainCodeT O P T' w) (hv : SelfT O P A v)
+    (hw : SelfT O P A w) : CSame O P A v w := by
+  rw [chainCodeT_full hT, chainCodeT_full hT'] at h
+  exact (Full.fullCode_inv ccls_per (ccls_uniq hO) Inox.Countable.valueCode_inj h (ccls_self.2 ⟨hA, hv⟩)
+    (ccls_self.2 ⟨hA, hw⟩)).2
 
-/-- Codes that tell the erased type they were made at, and the class there of the values that
-have them. -/
-def ClassCodes (O : Oracle) (P : Program) (cd : Ty → Value → Int) : Prop :=
-  ∀ {T T' : Ty} {u w : Value}, cd T u = cd T' w →
-    erase T = erase T' ∧ (u = w ∨ CSame O P (erase T) u w)
+/-- There are values of infinitely many classes at `T`. -/
+def InfT (O : Oracle) (P : Program) (T : Ty) : Prop :=
+  ∃ g : Nat → Value, (∀ n, SelfT O P T (g n)) ∧ ∀ m n, CSame O P T (g m) (g n) → m = n
+
+/-- Codes of classes of values. -/
+structure ClassCodes (O : Oracle) (P : Program) (cd : Ty → Value → Int) : Prop where
+  /-- two values of a type that have one code, taken at any types, are of one class of their type -/
+  same : ∀ {T T' A : Ty} {u w : Value}, cd T u = cd T' w → SelfT O P (erase A) u → SelfT O P (erase A) w →
+    CSame O P (erase A) u w
+  /-- a value that has the code of one of a type is of a type too, unless all integers are codes of
+  the type -/
+  typed : ∀ {T T' A : Ty} {u w : Value}, cd T u = cd T' w → SelfT O P (erase A) w →
+    ByResults.full (erase A) = false → ∃ B, erase B = B ∧ SelfT O P B u
+  /-- each integer is the code of a value of a type of `ByResults.full` -/
+  full : ∀ {A : Ty}, ByResults.full (erase A) = true → InfT O P (erase A) → ∀ j,
+    ∃ w, SelfT O P (erase A) w ∧ cd A w = j
 
 /-- The codes by classes at the erased type. -/
-theorem classCodes_chain : ClassCodes O P (fun T => chainCodeT O P (erase T)) :=
-  fun h => chainCodeT_inv h
-
-/-- Function values of one code made at the erased type of a function, the second a value of
-type-checked closures there: of one class at that type. -/
-theorem classCodes_csame {cd : Ty → Value → Int} (hC : ClassCodes O P cd) {T T' T'' : Ty}
-    {u w : Value} (hu : cd T u = cd T'' w) (hT : erase T = erase T')
-    (hw : SelfT O P (erase T') w) : CSame O P (erase T') u w := by
-  obtain ⟨-, h | h⟩ := hC hu
-  · subst h; exact .step (cstep_self hw)
-  · exact hT ▸ h
-
-/-- Two values whose codes are the code of `v` made at `T`: of one class at the erasure of `T`,
-the first a value of type-checked closures there. -/
-theorem classCodes_join {cd : Ty → Value → Int} (hC : ClassCodes O P cd) {T Tu Tw : Ty}
-    {u w v : Value} (hu : cd Tu u = cd T v) (hw : cd Tw w = cd T v)
-    (hself : SelfT O P (erase T) u) : CSame O P (erase T) u w := by
-  obtain ⟨e1, h1⟩ := hC hu
-  obtain ⟨e2, h2⟩ := hC hw
-  rw [e1] at h1; rw [e2] at h2
-  rcases h1 with rfl | h1 <;> rcases h2 with rfl | h2
-  · exact .step (cstep_self hself)
-  · exact .symm h2
-  · exact h1
-  · exact .trans h1 (.symm h2)
+theorem classCodes_chain (hO : O.SoundRest) : ClassCodes O P (fun T => chainCodeT O P (erase T)) where
+  same h := chainCodeT_inv hO (erase_erase _) (erase_erase _) (erase_erase _) h
+  typed {T T' A u w} h hw hA := by
+    simp only [chainCodeT_full (erase_erase _)] at h
+    obtain ⟨B, hB⟩ := Full.fullCode_typed (ccls_uniq hO) h (ccls_self.2 ⟨erase_erase A, hw⟩)
+      fun hf => by simp [hf.1] at hA
+    exact ⟨B, ccls_self.1 hB⟩
+  full {A} hf hi j := by
+    obtain ⟨g, hg, hi⟩ := hi
+    obtain ⟨w, hw, hj⟩ := Full.fullCode_onto (F := (ByResults.full · = true)) (n := Inox.Countable.valueCode)
+      (ccls_per (O := O) (P := P)) hf ⟨g, fun n => ccls_self.2 ⟨erase_erase A, hg n⟩, fun m n h => hi m n h.2⟩ j
+    exact ⟨w, (ccls_self.1 hw).2, by rw [chainCodeT_full (erase_erase A), hj]⟩
 
 end Inox.Joined

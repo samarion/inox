@@ -121,13 +121,20 @@ theorem hintedWhyS_eq [ByResults] (certificate : Logos.Sexp) (checked : Checked)
 
 /-- `inputSolutionWhy`, with what Logos accepts of the certificate and the readings of its
 script with each of its hints (`tableOf`). -/
-def inputSolutionWhyW [ByResults] (certificate : Logos.Sexp) (acc : Except String (Checked × List Steps)) :
+def inputSolutionWhyW [_inst : ByResults] (certificate : Logos.Sexp) (acc : Except String (Checked × List Steps)) :
     Option String :=
   match acc with
   | .ok (checked, ss) =>
     ss.findSome? (hintedWhyS certificate checked) <|>
       inputWhy certificate
   | .error _ => inputWhy certificate
+
+/-- `solutionWhyWith`, with what `inputSolutionWhyW` takes. -/
+def solutionWhyWithW (on : Bool) (certificate : Logos.Sexp) (acc : Except String (Checked × List Steps)) :
+    Option String :=
+  let Ts := fullsOf on certificate
+  inputSolutionWhyW (_inst := ⟨on, Ts⟩) certificate acc <|>
+    if Ts.isEmpty then none else inputSolutionWhyW (_inst := ⟨on, []⟩) certificate acc
 
 /-- What Logos accepts of the certificate, with the readings of its script with each of its
 hints. -/
@@ -137,14 +144,12 @@ def acceptTable (certificate : Logos.Sexp) : Except String (Checked × List Step
 /-- `certifyWhy`, parsing the certificate once and reading its script once with each hint. -/
 def certifyWhyP (certificate : Logos.Sexp) : Option String :=
   let certificate := shareTuples certificate
-  let _ : ByResults := ⟨false⟩
-  inputSolutionWhyW certificate (acceptTable certificate)
+  solutionWhyWithW false certificate (acceptTable certificate)
 
 /-- `certifyWhyTotal`, parsing the certificate once and reading its script once with each hint. -/
 def certifyWhyTotalP (certificate : Logos.Sexp) : Option String :=
   let certificate := shareTuples certificate
-  let _ : ByResults := ⟨true⟩
-  inputSolutionWhyW certificate (acceptTable certificate)
+  solutionWhyWithW true certificate (acceptTable certificate)
 
 /-- The first of the readings of the script is the plain one (`plainHints`). -/
 theorem tableOf_cons (certificate : Logos.Sexp) (checked : Checked) (p : Parsed) :
@@ -168,10 +173,10 @@ theorem inputSolutionWhyW_eq [ByResults] (certificate : Logos.Sexp) :
 
 @[csimp] theorem certifyWhy_eq_P : @certifyWhy = @certifyWhyP := by
   funext certificate
-  simp only [certifyWhy, certifyWhyP, inputSolutionWhyW_eq]
+  simp only [certifyWhy, certifyWhyP, solutionWhyWith, solutionWhyWithW, inputSolutionWhyW_eq]
 
 @[csimp] theorem certifyWhyTotal_eq_P : @certifyWhyTotal = @certifyWhyTotalP := by
   funext certificate
-  simp only [certifyWhyTotal, certifyWhyTotalP, inputSolutionWhyW_eq]
+  simp only [certifyWhyTotal, certifyWhyTotalP, solutionWhyWith, solutionWhyWithW, inputSolutionWhyW_eq]
 
 end Inox.Certify

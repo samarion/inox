@@ -45,6 +45,8 @@ open Inox.Model
 
 set_option linter.unusedSectionVars false
 
+variable [FunTyping] [FunCodes]
+
 /-! ## 1. Arbitrary-arity, arbitrary-term quantifier instantiation on SMT terms -/
 
 /-- Peels nested `.exists s T ...` binders from an SMT term, returning the binder list and inner
@@ -2015,6 +2017,8 @@ with `substituted r` wrapper. -/
 def bodyInstNI (r : TermSteps) (Rf : List Refinement) (typed : Bool) (t : Term) : Bool :=
   bodyInstNIRaw r Rf typed (__eo_to_smt t) ||
     (substituted r).any fun q => decide (q.1 = t) && bodyInstNIRaw r Rf typed q.2
+
+variable [FunTyping] [FunCodes]
 
 /-- Raw soundness of `bodyInstNIRaw` at `pathsI r` and `callsI r`. -/
 theorem holds_bodyInstNIRaw {G : Graph} {O : Oracle} {P PW : Program} {D : List Data}

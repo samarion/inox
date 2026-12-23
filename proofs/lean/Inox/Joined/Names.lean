@@ -543,6 +543,9 @@ captures, with the code of the closure in the environment of these values, as fo
   over by integers: those that are the code of no function value of such a type stand for its default
   one (`DefCodes`) -/
   qf : List Ty := []
+  /-- those types of `qf` that have integers which are the code of no function value: where there are
+  infinitely many, all integers can be codes (`ByResults.full`), and the query may compare them -/
+  jf : List Ty := []
   /-- where functions are total, quantifiers of the query quantify over function values by integers:
   the classes of these go by their results (`PerLink.quant`), so that the values of the classes are
   those that the semantics types -/
@@ -660,6 +663,10 @@ def Link.instIds (L : Link) (R : InputRead) : List Id :=
 
 /-- A quantifier of the query quantifies over the function values of the erased type `T`. -/
 def Link.qfTy (L : Link) (T : Ty) : Bool := L.qf.any (tyEq 100 · T)
+
+/-- A quantifier of the query quantifies over the function values of the erased type `T`, where some
+integers are the code of none (`Link.jf`). -/
+def Link.jfTy (L : Link) (T : Ty) : Bool := L.jf.any (tyEq 100 · T)
 
 /-- The kinds of the parameters of the function `f` of the input, `ks`, where `fpk` gives those of
 its parameters of function values. -/
@@ -822,6 +829,79 @@ def wrapPairs (D : List Data) : Nat → Ty → Ty → List (Id × Id × Id)
   | n + 1, .MapType A B, .MapType A' B' => wrapPairs D n A A' ++ wrapPairs D n B B'
   | _, _, _ => []
 
+/-- The types of datatypes in the type `T`, also those of the arguments and the results of functions,
+`n` deep. -/
+def typeDatas : Nat → Ty → List Ty
+  | 0, _ => []
+  | n + 1, T => match T with
+    | .ADTType _ tps => T :: tps.flatMap (typeDatas n)
+    | .TupleType Ts => Ts.flatMap (typeDatas n)
+    | .SetType A | .BagType A | .RefinementType _ A _ => typeDatas n A
+    | .MapType A B => typeDatas n A ++ typeDatas n B
+    | .FunctionType Ts U => (U :: Ts).flatMap (typeDatas n)
+    | .PiType ps U | .SigmaType ps U => (U :: param_types ps).flatMap (typeDatas n)
+    | _ => []
+
+/-- The types of datatypes inside of sets and maps in the arguments and the results of the functions of the
+type `T`, `n` deep, where `f` says whether `T` is one of these and `c` whether it is inside of one of these
+collections. -/
+def fnCollDatas : Nat → (f c : Bool) → Ty → List Ty
+  | 0, _, _, _ => []
+  | n + 1, f, c, T => match T with
+    | .ADTType _ tps => (if c then [T] else []) ++ tps.flatMap (fnCollDatas n f false)
+    | .TupleType Ts => Ts.flatMap (fnCollDatas n f c)
+    | .SetType A | .BagType A => fnCollDatas n f f A
+    | .MapType A B => fnCollDatas n f f A ++ fnCollDatas n f f B
+    | .FunctionType Ts U => (U :: Ts).flatMap (fnCollDatas n true false)
+    | .RefinementType _ A _ => fnCollDatas n f c A
+    | _ => []
+
+/-- The types `Ts` of datatypes with those in the types of the fields of their constructors, added `n`
+times. -/
+def typeDatasClosure (cs : List Constructor) (ss : List ADTSort) : Nat → List Ty → List Ty
+  | 0, Ts => Ts
+  | n + 1, Ts =>
+    let more := Ts.flatMap fun
+      | .ADTType s tps => match lookup_sort ss s with
+        | .Ok (.Sort _ tparams _ _) => cs.flatMap fun
+          | .Constructor _ s1 fs => if s1 != s then [] else
+            (param_types (Inox.Simplified.substParams (tparams.zip tps) fs)).flatMap (typeDatas 100)
+        | _ => []
+      | _ => []
+    let new := more.foldl (fun acc T => if (Ts ++ acc).any (sameInst · T) then acc else acc ++ [T]) []
+    if new.isEmpty then Ts else typeDatasClosure cs ss n (Ts ++ new)
+
+/-- The values of the type `T` of the input can be lowered to values of the type `T'`, `n` deep: datatypes
+have constructors with such fields at the same positions, and function values are integers. -/
+def dataFits (cs : List Constructor) (ss : List ADTSort) (D : List Data) : Nat → Ty → Ty → Bool
+  | 0, _, _ => true
+  | n + 1, T, T' => match T, T' with
+    | .RefinementType _ T _, T' => dataFits cs ss D n T T'
+    | .ADTType s tps, .ADTType s' [] => match lookup_sort ss s, findData D s' with
+      | .Ok (.Sort _ tparams _ _), some d =>
+        let fss := cs.filterMap fun
+          | .Constructor _ s1 fs =>
+            if s1 == s then some (param_types (Inox.Simplified.substParams (tparams.zip tps) fs)) else none
+        fss.length == d.ctors.length && (fss.zip d.ctors).all fun (Ts, _, fs') =>
+          Ts.length == fs'.length && (Ts.zip fs').all fun (T, _, T') => dataFits cs ss D n T T'
+      | _, _ => false
+    | .TupleType Ts, .TupleType Ts' =>
+      Ts.length == Ts'.length && (Ts.zip Ts').all fun (T, T') => dataFits cs ss D n T T'
+    | .SetType A, .SetType A' => dataFits cs ss D n A A'
+    | .MapType A B, .MapType A' B' => dataFits cs ss D n A A' && dataFits cs ss D n B B'
+    | T, T' => tyEq 100 (lowTy [] [] T) T'
+
+/-- The types `Ts` of datatypes that `M` has no instance of, with datatypes of `D` that their values can
+be lowered to and that `M` and the types before them don't have: the codes of function values that the
+query never applies tell the values of the types of their arguments and results by any of them. -/
+def dataGuesses (cs : List Constructor) (ss : List ADTSort) (D : List Data) (M : List (Ty × Id))
+    (Ts : List Ty) : List (Ty × Id) :=
+  Ts.foldl (fun acc T => if (M ++ acc).any (sameInst ·.1 T) || !closedTy T then acc else
+    match D.find? fun d => !d.tuple && !(M ++ acc).any (·.2 == d.name) &&
+        dataFits cs ss D 4 T (.ADTType d.name []) with
+    | some d => acc ++ [(T, d.name)]
+    | none => acc) []
+
 /-- The link of the names `N` of the input with those of the query: the names themselves, and
 what follows from them, the constructors of the sorts of the variables and of their fields, the
 fields of the constructors, the datatypes of the types of the variables and the wrappers of the
@@ -934,6 +1014,9 @@ def Link.ofNames (R : InputRead) (r : TermSteps) (N : Names) : Link :=
               dataPairs 100 T T'
           | _, _ => []) ++ inQuants).filter fun (T, s') => !μ1.any fun p =>
             sameInst p.1 T && (p.2 != s' || tyEq 100 p.1 T))
+  -- (and those that only the types of function values that the query never applies have inside)
+  let μ2 := μ2 ++ dataGuesses R.ctors R.sorts D μ2 (typeDatasClosure R.ctors R.sorts (R.ctors.length + 1)
+    ((R.vars.map Prod.snd ++ ps.map Prod.snd ++ μ2.map Prod.fst).flatMap (typeDatas 100)))
   -- the wrappers of the type parameters: of the variables of the query, and of the parameters
   -- and the results of the functions that applications of function values call
   let wrapOf (T T' : Ty) : Option (Id × Id × Id) := (wrapPairs D 1 T T').head?
@@ -997,18 +1080,32 @@ def Link.ofNames (R : InputRead) (r : TermSteps) (N : Names) : Link :=
   let kds := kdsOf fun _ => none
   let kfs := kdsOf fun _ => some ""
   let among (l : List (Ty × Id)) (e : Ty × Id) : Bool := l.any fun p => p.2 == e.2 && tyEq 100 p.1 e.1
-  -- the datatypes that the variables of sets and maps, and the parameters of quantifiers, have inside:
-  -- those with function values, and those of the variables at type arguments, are read at the kinds of
-  -- the types of their fields
-  let inColls := Γt.flatMap fun (y, T') => match (ρ.find? (·.2 == y)).map (·.1) with
-    | some x => ((R.vars.lookup x).map fun T => if alongTy [] T then dataPairs 100 T T' else []).getD []
-    | none => []
+  -- the datatypes that the variables of sets and maps, the parameters and the results of functions of
+  -- these types, and the parameters of quantifiers, have inside: those with function values, and those
+  -- of the variables and the functions at type arguments, are read at the kinds of the types of their
+  -- fields
+  let inColl (T T' : Ty) : List (Ty × Id) := if alongTy [] T then dataPairs 100 T T' else []
+  let inColls := (Γt.flatMap fun (y, T') => match (ρ.find? (·.2 == y)).map (·.1) with
+    | some x => ((R.vars.lookup x).map (inColl · T')).getD []
+    | none => []) ++ (N.apps.eraseDups.flatMap fun (x, g) =>
+      match R.vars.lookup x, (freeSigs r).find? (·.name == g) with
+      | some (.FunctionType Ts U), some s =>
+        ((U :: Ts).zip (s.ret :: (s.params.map Prod.snd).drop 1)).flatMap fun (T, T') => inColl T T'
+      | _, _ => []) ++
+    -- (and of the functions that the query never applies)
+    let Ts := (R.vars.map Prod.snd ++ ps.map Prod.snd ++ μ2.map Prod.fst).flatMap
+      (fnCollDatas 100 false false)
+    μ2.filter fun (T, _) => Ts.any (tyEq 100 T)
   let anyRich := (kfs.any fun e => !among plain e) ||
     (inColls.any fun e => among kfs e && (!among kds e || e.1 matches .ADTType _ (_ :: _))) ||
     inQuants.any fun e => among kfs e && !among kds e
   let μp := if anyRich then μ1 ++ kfs.filter (!among μ1 ·) else μ1
+  -- the types of one instance that differ in the refinements of their type arguments are related by
+  -- the names of their constructors
+  let ofColls (e : Ty × Id) : Bool := among inColls e && μp.all fun p =>
+    !sameInst p.1 e.1 || tyEq 100 p.1 e.1
   let μ := if anyRich then μp.map fun e =>
-      if among kfs e && !among plain e then (richTy e.1, e.2) else e
+      if among kfs e && (!among plain e || ofColls e) then (richTy e.1, e.2) else e
     else μ1
   let atArgs (l : List (Ty × Id)) : List (Id × List Ty) :=
     if anyRich then l.filterMap fun (T, _) => match T with
@@ -2815,7 +2912,7 @@ def Link.decDeep (L : Link) (R : InputRead) (T : Ty) : Bool :=
   !L.decTy R T && !isFnTy T && !R.total && (fnTyGraph (L.cg R) T).isNone &&
     deepOk R.ctors R.sorts (instL (lamGt R (.And (tyPreds T)))) R.total (!R.extEq) T &&
     HasTyOk R.sorts T && hasTyFieldsB R.program && deepTy R.ctors R.sorts (erase T) &&
-    noDflt R.ctors R.sorts L.qfTy (erase T) &&
+    noDflt R.ctors R.sorts L.jfTy (erase T) &&
     LK.eqB (argK L.τ (L.ds R) (L.cg R) (erase T)) (argK L.τ (L.ds R) (L.cg R) T)
 
 /-- The typing symbol of the query that says of the lowered argument of a parameter of the type `T`

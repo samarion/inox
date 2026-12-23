@@ -1,9 +1,10 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
-public import Inox.Joined.Applications
-public import Inox.Joined.PerKnown
 public import Inox.Joined.AdmitsSameOf
+public import Inox.Joined.Applications
+public import Inox.Joined.InfTypes
+public import Inox.Joined.PerKnown
 import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
@@ -58,18 +59,46 @@ def perLinkCheck (R : InputRead) (L : Link) : Bool :=
 theorem perLinkCheck_interps (R : InputRead) (is : List Interpretation) (L : Link) :
     perLinkCheck { R with interps := is } L = perLinkCheck R L := rfl
 
+/-- Whether the checker knows of the type `T` of functions that its values are of infinitely many
+classes, and gives it a default value: all the integers can be codes of its function values then
+(`ByResults.full`). -/
+def fullTy [ByResults] (R : InputRead) (T : Ty) : Bool :=
+  tyBeq (erase T) T &&
+    (if ByResults.on then perTy (defsProg R.funs R.ctors R.sorts) T &&
+        infTy R.ctors R.sorts (selfVal R.ctors R.sorts) 100 T
+      else infTy R.ctors R.sorts (hasValue R.ctors R.sorts) 100 T) &&
+    (dfltV R.ctors R.sorts T).isSome
+
+/-- The types of function values over which the input quantifies, all of whose integers are codes:
+`on` says whether the classes go by results. -/
+def fullTys (on : Bool) (R : InputRead) : List Ty :=
+  let _ : ByResults := ⟨on, []⟩
+  (quantFnTys R).filter (fullTy R)
+
+/-- The types all of whose integers are codes are ones of infinitely many classes (`fullTy`), over which
+the query quantifies where the classes go by results, and the
+link knows of those it quantifies over which are none of these (`Link.jf`). -/
+def fullsOk [ByResults] (R : InputRead) (L : Link) : Bool :=
+  (ByResults.fulls.all fun T => fullTy R T && (!ByResults.on || L.qfTy T)) &&
+    (L.qf.all fun T => L.jfTy T || ByResults.full T) && L.jf.all L.qfTy
+
 /-- `perLinkCheck` where the classes go by results. Otherwise no quantifier over function values is
 read as one over integers where functions are total. -/
 def perLinkOk [ByResults] (R : InputRead) (L : Link) : Bool :=
-  if ByResults.on then perLinkCheck R L else !L.qt
+  (if ByResults.on then perLinkCheck R L else !L.qt) && fullsOk R L
 
 theorem perLinkOk_interps [ByResults] (R : InputRead) (is : List Interpretation) (L : Link) :
     perLinkOk { R with interps := is } L = perLinkOk R L := rfl
 
-theorem perLink_of_check [ByResults] {O : Oracle} {R : InputRead} {L : Link}
+theorem perLink_of_check [ByResults] {O : Oracle} (hO : O.Sound) {R : InputRead}
+    (hTW : O.TypingWF R.program) {L : Link}
     (hR : ByResults.on → ResultsOk O R.program) (hL : perLinkOk R L = true) :
     PerLink O R L := by
-  have h : ByResults.on → perLinkCheck R L = true := fun on => by simpa [perLinkOk, on] using hL
+  have h : ByResults.on → perLinkCheck R L = true := fun on => by
+    simp only [perLinkOk, on, ite_true, Bool.and_eq_true] at hL
+    exact hL.1
+  have hf : fullsOk R L = true := (Bool.and_eq_true_iff.mp hL).2
+  simp only [fullsOk, Bool.and_eq_true, List.all_eq_true, Bool.or_eq_true] at hf
   have app : ByResults.on → ∀ g T, L.appTy R g = some T →
       toldTy true true R.ctors R.sorts (erase T) = true ∧ perTy R.program (erase T) = true := by
     intro on g T hT
@@ -100,7 +129,24 @@ theorem perLink_of_check [ByResults] {O : Oracle} {R : InputRead} {L : Link}
     simpa using h.1.1.1.2 _ (Inox.Lowered.mem_of_lookup hf), fun on => by
     have h := h on
     simp only [perLinkCheck, Bool.and_eq_true] at h
-    exact h.1.1.1.1.2⟩
+    exact h.1.1.1.1.2, fun T hT hfT => ?_, fun T hT hj => ?_, fun T hT => ?_⟩
+  rotate_left
+  · obtain ⟨U, hU, he⟩ := List.any_eq_true.mp hfT
+    obtain rfl := tyBeq_eq _ _ he
+    obtain ⟨h1, h2⟩ := hf.1.1 _ hU
+    simp only [fullTy, Bool.and_eq_true] at h1
+    refine ⟨?_, h1.2, fun on => h2.resolve_left (by simp [on])⟩
+    have h1 := h1.1.2
+    split at h1
+    · simp only [Bool.and_eq_true] at h1
+      exact ((infTy_sound hO hTW (fnVals_on hO hTW) 100 U) ⟨hT, (perTy_defs _).trans h1.1⟩).1 h1.2
+    · next off => exact ((infTy_sound hO hTW (fnVals_off hO hTW off) 100 U) hT).1 h1
+  · obtain ⟨U, hU, he⟩ := List.any_eq_true.mp hT
+    obtain rfl := Inox.Lowered.tyEq_eq _ _ _ he
+    exact (hf.1.2 _ hU).resolve_left (by simp [hj])
+  · obtain ⟨U, hU, he⟩ := List.any_eq_true.mp hT
+    obtain rfl := Inox.Lowered.tyEq_eq _ _ _ he
+    exact hf.2 _ hU
   unfold Link.laTy at hT
   split at hT
   · split at hT
