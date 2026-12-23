@@ -178,6 +178,28 @@ theorem eqFnsCheck_sound {N : Names} {inv eq b1 b2 : Id} {fs' : List FunDef}
     · cases h
   · cases h
 
+/-- What `ProgFit` asks of the comparable and first-order sorts of the two programs. -/
+def sortsFitCheck (N : Names) (cs : List Constructor) (ss : List ADTSort) (cs' : List Constructor)
+    (ss' : List ADTSort) : Bool :=
+  (comparable_sorts cs ss).all (fun s => mem_id s (comparable_sorts cs' ss')) &&
+  mem_id N.wbag (comparable_sorts cs' ss') &&
+  (fo_sorts cs ss).all (fun s =>
+    sort_has_equality ss s || (!sort_has_equality ss' s && mem_id s (fo_sorts cs' ss')))
+
+theorem sortsFitCheck_sound {N : Names} {cs : List Constructor} {ss : List ADTSort}
+    {cs' : List Constructor} {ss' : List ADTSort} (h : sortsFitCheck N cs ss cs' ss' = true) :
+    (∀ s, mem_id s (comparable_sorts cs ss) = true → mem_id s (comparable_sorts cs' ss') = true) ∧
+    mem_id N.wbag (comparable_sorts cs' ss') = true ∧
+    ∀ s, (!sort_has_equality ss s && mem_id s (fo_sorts cs ss)) = true →
+      (!sort_has_equality ss' s && mem_id s (fo_sorts cs' ss')) = true := by
+  simp only [sortsFitCheck, Bool.and_eq_true, List.all_eq_true] at h
+  obtain ⟨⟨hc, hw⟩, hf⟩ := h
+  refine ⟨fun s hs => hc s (mem_id_iff.1 hs), hw, fun s hs => ?_⟩
+  simp only [Bool.and_eq_true, Bool.not_eq_true'] at hs
+  have := hf s (mem_id_iff.1 hs.2)
+  simp only [hs.1, Bool.false_or] at this
+  exact this
+
 /-- `progFitCheck` gives `ProgFit`, with what `bagsCheck` gives of the encoded program. -/
 theorem progFit_of {N : Names} {inv bi eq b1 b2 : Id} {fs : List FunDef} {cs : List Constructor}
     {ss : List ADTSort} {is : List Interpretation} {eqv : FunctionEquality} {ft : FunctionTypes}
@@ -185,8 +207,9 @@ theorem progFit_of {N : Names} {inv bi eq b1 b2 : Id} {fs : List FunDef} {cs : L
     {eqv2 : FunctionEquality} {ft2 : FunctionTypes} {G0 : List Instance}
     (hb : bagsCheck N inv bi eq b1 b2 (.Program fs' cs' ss' is2 eqv2 ft2) = true)
     (h : progFitCheck N inv bi (.Program fs cs ss is eqv ft) (.Program fs' cs' ss' is2 eqv2 ft2) G0 = true)
-    (he : eqFnsCheck N inv eq b1 b2 fs' = true) :
+    (he : eqFnsCheck N inv eq b1 b2 fs' = true) (hsf : sortsFitCheck N cs ss cs' ss' = true) :
     ProgFit N inv bi eq fs cs ss fs' cs' ss' is2 eqv2 ft2 := by
+  obtain ⟨hcs, hcw, hfo⟩ := sortsFitCheck_sound hsf
   obtain ⟨hN, hP, hS, -, -, -, -, hW, -, -⟩ := bagsCheck_sound hb
   simp only [progFitCheck, Bool.and_eq_true, List.all_eq_true, bne_iff_ne, ne_eq] at h
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hct, hso⟩, hsc⟩, hsc'⟩, heq⟩, hbe⟩, hbc⟩, hwc⟩, hap⟩, hget⟩, hinv⟩,
@@ -213,6 +236,9 @@ theorem progFit_of {N : Names} {inv bi eq b1 b2 : Id} {fs : List FunDef} {cs : L
       sortCtors' := fun c s fl hm => ?_
       eqSorts := fun s hs => ?_
       bagEq := hbe
+      cmpSorts := hcs
+      cmpWrap := hcw
+      foSorts := hfo
       bagCtors := fun c fl hm => ?_
       wrapCtors := fun c fl hm => ?_
       apart := ?_
@@ -290,10 +316,11 @@ encoder. -/
 theorem progFit_read {L : BagLink} {R0 Re : InputRead} {G0 : List Instance}
     (hb : bagsCheck L.N L.inv L.bi L.eq L.b1 L.b2 Re.program = true)
     (h : progFitCheck L.N L.inv L.bi R0.program Re.program G0 = true)
-    (he : eqFnsCheck L.N L.inv L.eq L.b1 L.b2 Re.funs = true) :
+    (he : eqFnsCheck L.N L.inv L.eq L.b1 L.b2 Re.funs = true)
+    (hsf : sortsFitCheck L.N R0.ctors R0.sorts Re.ctors Re.sorts = true) :
     ProgFit L.N L.inv L.bi L.eq R0.funs R0.ctors R0.sorts Re.funs Re.ctors Re.sorts Re.interps
       (if Re.extEq then .ExtensionalEquality else .NoFunctionEquality)
       (if Re.total then .TotalFunctions else .PartialFunctions) :=
-  progFit_of hb h he
+  progFit_of hb h he hsf
 
 end Inox.BagInput

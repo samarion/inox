@@ -244,8 +244,7 @@ theorem qHooks
     (hKf : ∀ x e, K.fresh e = x → occurs_free x e = false) (hKm : K.merge = none)
     (hKv : ∀ x t, occurs_free_type x (K.elemTy t) = false)
     (hKd : ∀ t, declared_type ss t = true → declared_type ss (K.elemTy t) = true)
-    (hSs : ∀ s, (∃ d, lookup_sort ss s = .Ok d) → ∃ d, lookup_sort ss' s = .Ok d)
-    (hWs : ∃ d, lookup_sort ss' N.wbag = .Ok d)
+    (hRp : ∀ i v v', R i v v' → eq_prim v' = true → v = v')
     (hcsd : ∀ c s fl, Constructor.Constructor c s fl ∈ cs → declared_params ss fl = true)
     (hgtd : ∀ g us ts u, Instance.Instance g us ts u ∈ gt → declared_type ss u = true) :
     QHooks O (.Program fs' cs' ss' is2 eqv2 ft2) N R E T0 S K fs cs ss is' eqv ft gt L
@@ -277,23 +276,12 @@ theorem qHooks
         fun p hp => value_checks_mono hA _ _ (Nat.lt_succ_self _) _ (hall p hp)⟩
   set := by
     intro u t xs t' xs' hc hr hq hng
-    have hk : Fo S (kindOf K u) := by
-      have hr' := hr
-      simp only [kindOf] at hr'
-      obtain ⟨_, _, _, _, he, he', -, ht⟩ := rel_set_inv hr'
-      cases he; cases he'
-      have hu : erase t = erase u := by
-        rw [value_checks] at hc
-        simp only [Bool.and_eq_true, decide_eq_true_eq] at hc
-        exact hc.1.1
-      by_contra hk
-      exact hng (.set fun hfo => hk (hfo u (by rw [tyEnc_check ht hu, erase_encTy_erase])))
     obtain ⟨g, hok, hfo, hall⟩ := combine_gen
       (fun (x : Value) g => value_checks O (.Program fs' cs' ss' is2 eqv2 ft2) g L'
         (encTy N (erase u)) x = true)
       (fun x g g' hA h => value_checks_mono hA _ _ (Nat.lt_succ_self _) _ h) xs'
       (fun x hx => hq x hx fun hg => hng (.setE hx hg))
-    exact ⟨g, hok, hfo, set_check hB hk hc hr hall⟩
+    exact ⟨g, hok, hfo, set_check hRp hc hr hall⟩
   bag := by
     intro u t xs ys hc hys hr hng
     obtain ⟨g, hok, hfo, hall⟩ := combine_gen
@@ -317,17 +305,6 @@ theorem qHooks
           value_checks_mono hA _ _ (Nat.lt_succ_self _) _ (hall (.BagEntry y n) hm)) hr⟩
   map := by
     intro k w kt vt xs d kt' vt' xs' d' hc hr hq hd hng
-    have hk : Fo S (kindOf K k) := by
-      have hr' := hr
-      simp only [kindOf] at hr'
-      obtain ⟨_, _, _, _, _, _, _, _, he, he', -, -, hkt, -⟩ := rel_map_inv hr'
-      cases he; cases he'
-      have hu : erase kt = erase k := by
-        rw [value_checks] at hc
-        simp only [Bool.and_eq_true, decide_eq_true_eq] at hc
-        exact hc.1.1.1
-      by_contra hk
-      exact hng (.map fun hfo => hk (hfo k (by rw [tyEnc_check hkt hu, erase_encTy_erase])))
     obtain ⟨g, hok, hfo, hall⟩ := combine_gen
       (fun (e : MapEntry) g => match e with
         | .MapEntry a b => value_checks O (.Program fs' cs' ss' is2 eqv2 ft2) g L' (encTy N (erase k)) a = true ∧
@@ -346,7 +323,7 @@ theorem qHooks
     obtain ⟨gd, hokd, hfod, hcd⟩ := hd fun hg => hng (.mapD hg)
     refine ⟨g ++ gd, instances_ok_append hok hokd hfo, funsOk_append hfo hfod, ?_⟩
     have hA1 : InstAgree (instL g) (instL (g ++ gd)) := by rw [instL_append]; exact instAgree_append _ _
-    refine map_check hB hk hc hr (fun a' b' hm => ?_)
+    refine map_check hRp hc hr (fun a' b' hm => ?_)
       (value_checks_mono (instAgree_shadow hok hokd hfo) _ _ (Nat.lt_succ_self _) _ hcd)
     have := hall _ hm
     exact ⟨value_checks_mono hA1 _ _ (Nat.lt_succ_self _) _ this.1,
@@ -397,7 +374,7 @@ theorem qHooks
           rw [decPs_encPs N ps (noBagPs_of_gapFree hgf)]; exact hd
         · rfl
       refine closure_enc_check (Pi := .Program fs cs ss is' eqv ft) (P' := .Program fs' cs' ss' is2 eqv2 ft2)
-        hO hKv (declared_encTy hSs hWs) hKd
+        hO hKv (declared_encTy (fun s d h => hF.sort s d h) ⟨_, _, _, hF.wrap.2⟩) hKd
         (fun ctx e T hc he hT => type_of_declared' hcsd hgtd (fun x u h => by simp [ctx_type] at h) hc he hT)
         hpts hp hps hdc hcb (fun x v t h1 h2 h3 => ?_)
         (type_of_mono (by rw [instL_append]; exact instAgree_append _ _) htb)

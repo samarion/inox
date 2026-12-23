@@ -360,6 +360,12 @@ structure ProgFit (N : Names) (inv bi eq : Id) (fs : List FunDef) (cs : List Con
     Constructor.Constructor c s (encParams N fl) ∈ cs'
   eqSorts : ∀ s, mem_id s (eq_sorts cs ss true) = true → mem_id s (eq_sorts cs' ss' true) = true
   bagEq : mem_id N.bag (eq_sorts cs' ss' true) = true
+  /-- The comparable sorts of the input are comparable in the encoded program, as is the sort of the
+  encoded bags, and the first-order sorts without equality still are. -/
+  cmpSorts : ∀ s, mem_id s (comparable_sorts cs ss) = true → mem_id s (comparable_sorts cs' ss') = true
+  cmpWrap : mem_id N.wbag (comparable_sorts cs' ss') = true
+  foSorts : ∀ s, (!sort_has_equality ss s && mem_id s (fo_sorts cs ss)) = true →
+    (!sort_has_equality ss' s && mem_id s (fo_sorts cs' ss')) = true
   bagCtors : BagCtors N (cs')
   wrapCtors : ∀ c fl, Constructor.Constructor c N.wbag fl ∈ cs' →
     c = N.wrap ∧ fl = [.Param N.tree (.ADTType N.bag [.TypeParameter N.T])]
@@ -694,6 +700,9 @@ theorem typesFit_of (hF : ProgFit N inv bi eq fs cs ss fs' cs' ss' is2 eqv2 ft2)
     rw [e.1, e.2]
     simp [subst_type, subst_types, zip_params, ctx_type, erase, erase_all, erase_enc, ht]
   treeSort := hF.bagEq
+  cmpSorts := hF.cmpSorts
+  cmpWrap := hF.cmpWrap
+  foSorts := hF.foSorts
   eqOk := by
     intro t ht _ hU
     obtain ⟨-, hwbag⟩ := hF.wrap
