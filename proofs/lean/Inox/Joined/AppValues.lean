@@ -4,6 +4,7 @@ import Inox.Joined.Valued
 import Inox.TypedTerms.Refuted
 import Inox.TypedTerms.Results
 import Inox.TypedTerms.Symbols
+import Inox.TypedTerms.TupleVals
 import Inox.TypedTerms.ValuedPreds
 
 /-!
@@ -117,7 +118,7 @@ def appArgVals (R : InputRead) (r : TermSteps) (L : Link) (V : List (Expr × SK)
 
 /-- The kind of the value of the application `e` of a variable of `ctx`, in a predicate at the terms
 of `ctx`, where one of the applications `A` of the script is it, and the conditions unless which it
-has a value. -/
+has a value; or that of the component `e` of a variable of `ctx`, which always has one. -/
 def appVal (R : InputRead) (r : TermSteps) (L : Link) (A : List AppTerm) (V : List (Expr × SK))
     (tenv : List TypeBinding) (ctx : List CVar) : Expr → Option (List SmtTerm × SK)
   | .Application (.Variable x) es =>
@@ -132,9 +133,10 @@ def appVal (R : InputRead) (r : TermSteps) (L : Link) (A : List AppTerm) (V : Li
         | _, _ => none
       else none
     | none => none
+  | .TupleSelect e i => (selK tenv ctx (.TupleSelect e i)).map ([], ·)
   | _ => none
 
-/-- Those of the applications `es` that have values unless one of the conditions holds, each with the
+/-- Those of the applications and components `es` that have values unless one of the conditions holds, each with the
 kind of its value, after those of `V` with the conditions `G`. The arguments of an application may
 have the applications before it. -/
 def appVals (R : InputRead) (r : TermSteps) (L : Link) (A : List AppTerm) (tenv : List TypeBinding)
@@ -145,9 +147,11 @@ def appVals (R : InputRead) (r : TermSteps) (L : Link) (A : List AppTerm) (tenv 
     | none => appVals R r L A tenv ctx V G es
 
 mutual
-/-- The applications in the predicate `e`, those in the arguments of another before it. -/
+/-- The applications and the components of tuples in the predicate `e`, those in the arguments of an
+application before it. -/
 def appsIn : Expr → List Expr
   | .Application f es => appsInL es ++ [.Application f es]
+  | .TupleSelect e i => [.TupleSelect e i]
   | .Not a => appsIn a
   | .Equals a b | .Implies a b | .LessThan a b | .LessEquals a b | .GreaterThan a b
   | .GreaterEquals a b | .Plus a b | .Minus a b | .Times a b | .Assume a b => appsIn a ++ appsIn b
@@ -346,26 +350,6 @@ theorem called_args {P : Program} {D : List Data} {S : List Sig} {M : SmtModel} 
   simp only [List.map_cons, List.cons.injEq] at hus'
   exact ⟨vs1, hvs1, hus'.2⟩
 
-/-- A variable of a context has the value that its term holds. -/
-theorem ctx_find {D : List Data} {P : Program} {K : CMap} {C : Codes} {CT : DCodes} {M : SmtModel}
-    {tenv : List TypeBinding} {x : Id} {u : CVar} : ∀ {ctx : List CVar} {bs : List Binding},
-      CtxOk D O P K C CT M tenv ctx bs → (ctx.find? fun v => decide (v.x = x)) = some u →
-      ∃ bs' v w, lookup_var bs x = .Ok v ∧ HoldsAt D O P K C CT M (.Env tenv bs') u.t u.k u.T u.A v w
-  | [], _, _, h => by cases h
-  | _ :: _, [], h, _ => by simp [CtxOk] at h
-  | c :: ctx, .Binding y v :: bs, ⟨hy, ⟨w, hw⟩, hr⟩, h => by
-    subst hy
-    rw [List.find?_cons] at h
-    split at h
-    · next hx =>
-      cases h
-      rw [decide_eq_true_eq] at hx
-      exact ⟨bs, v, w, by simp [lookup_var, hx], hw⟩
-    · next hx =>
-      obtain ⟨bs', v', w', h1, h2⟩ := ctx_find hr h
-      have hx : ¬ c.x = x := by simpa using hx
-      exact ⟨bs', v', w', by simpa [lookup_var, hx, Ne.symm hx, eq_comm] using h1, h2⟩
-
 /-- What the argument `e` has as its value is what the term `u` holds. -/
 theorem appArgVal_ok (hO : O.Sound) (hTW : O.TypingWF R.program) {M : SmtModel}
     (hpr : PredEvalOk (dataOf r) O R.program (L.sig R).cmap (codesT O R.program (linkCd O R.program))
@@ -515,8 +499,11 @@ theorem appVal_ok (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program
       ∃ v, Evs O R.program (.Env tenv bs) e v ∧ sk.has v := by
   unfold appVal at h
   split at h
-  swap
-  · cases h
+  case h_3 => cases h
+  case h_2 =>
+    obtain ⟨k, hk, he⟩ := Option.map_eq_some_iff.mp h
+    cases he
+    exact .inr (selK_ok hO hTW hc hk)
   next x es =>
   split at h
   swap

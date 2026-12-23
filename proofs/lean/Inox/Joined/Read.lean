@@ -2364,21 +2364,6 @@ def InputRead.InterpsTyped (O : Oracle) (R : InputRead) : Prop :=
         O.has_type R.program (.Env [] []) (interpClosure T' ps b) T' = true ∧
         (R.total = true → ResultsRefined O R T' (interpClosure T' ps b))
 
-/-- The type of the result of a type of function values without its refinements, and without
-those of its own result where it is a type of function values. -/
-def plainRes (U : Ty) : Ty :=
-  match baseTy U with
-  | .FunctionType Ts U' => .FunctionType Ts (baseTy U')
-  | B => B
-
-/-- The plain result type erases to the result type. -/
-theorem erase_plainRes (U : Ty) : erase (plainRes U) = erase U := by
-  rw [erase_baseTy U]
-  unfold plainRes
-  split
-  · next Ts U' h => rw [h]; simp only [erase, ← erase_baseTy U']
-  · rfl
-
 /-- A value of a type without its refinements is one of the type. -/
 theorem ofTy_of_base {cs : List Constructor} {ss : List ADTSort} {x : Value} :
     ∀ T : Ty, OfTy cs ss (baseTy T) x → OfTy cs ss T x
@@ -2415,42 +2400,26 @@ theorem argOfs_of_base {O : Oracle} {R : InputRead} :
   | _ :: _, T :: _, .cons h hs =>
     .cons ⟨ofTy_of_base T h.1, by rw [erase_baseTy]; exact h.2⟩ (argOfs_of_base hs)
 
-/-- The type of function values without the refinements of its result, without the dependency
-of its result on its parameters, and, where its result is not a function value, without the
-refinements of its parameters. -/
+/-- The type of function values without its refinements and dependencies, at any nesting
+(`erase`), so that function values among the parameters and the results are of types of functions
+too. The other types are kept: their values are typed with their refinements. -/
 def plainTy : Ty → Ty
-  | .FunctionType Ts U =>
-    .FunctionType (if isFunArrow (baseTy U) then Ts else Ts.map baseTy) (plainRes U)
-  | .PiType ps U =>
-    .FunctionType (if isFunArrow (baseTy U) then param_types ps else (param_types ps).map baseTy)
-      (baseTy U)
+  | .FunctionType Ts U => .FunctionType (erase_all Ts) (erase U)
+  | .PiType ps U => .FunctionType (erase_params ps) (erase U)
   | T => T
 
 /-- The plain type of a type of function values erases to it. -/
 theorem erase_plainTy : ∀ T : Ty, erase (plainTy T) = erase T
-  | .FunctionType Ts U => by
-    simp only [plainTy, erase]
-    split
-    · rw [erase_plainRes]
-    · rw [erase_all_map_baseTy, erase_plainRes]
-  | .PiType ps U => by
-    simp only [plainTy, erase, erase_params_types, ← erase_baseTy U]
-    split
-    · rfl
-    · rw [erase_all_map_baseTy]
+  | .FunctionType Ts U => erase_erase (.FunctionType Ts U)
+  | .PiType ps U => erase_erase (.PiType ps U)
   | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType
   | .BVType _ _ | .FPType _ _ | .RoundingModeType | .TypeParameter _ | .TupleType _
   | .SetType _ | .BagType _ | .MapType _ _ | .ADTType _ _ | .RefinementType _ _ _ | .PropType
   | .SigmaType _ _ => rfl
 
-/-- The dependent type of function values of parameters without refinements is lowered with
-their types. -/
-theorem plainTy_pi_base {ps : List Param} {U : Ty} (h : ∀ T ∈ param_types ps, baseTy T = T) :
-    plainTy (.PiType ps U) = .FunctionType (param_types ps) (baseTy U) := by
-  simp only [plainTy]
-  split
-  · rfl
-  · rw [List.map_congr_left h]; simp
+/-- The plain type of a type of function values is its erasure. -/
+theorem plainTy_arrow {T : Ty} (h : isArrow T = true) : plainTy T = erase T := by
+  cases T <;> first | rfl | cases h
 
 theorem refHolds_base {O : Oracle} {R : InputRead} {env : Env} {r : Value} :
     ∀ U, RefHolds O R env (baseTy U) r
@@ -3352,14 +3321,11 @@ theorem funTyped_of_has_type {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : 
 def arrowAt (σ : List (Id × Ty)) (T : Ty) : Ty :=
   if isArrow T then esubst (fun x => σ.lookup x) T else T
 
-/-- The type of the function values of a field of the type `T` of function values: `T`, or,
-for a dependent type, the type without its refinements and dependency (`plainTy`). -/
-def fnFieldTy : Ty → Ty
-  | T@(.PiType _ _) => plainTy T
-  | T => T
+/-- The type of the function values of a field of the type `T` of function values: the type
+without its refinements and dependencies (`plainTy`). -/
+def fnFieldTy (T : Ty) : Ty := plainTy T
 
-theorem erase_fnFieldTy (T : Ty) : erase (fnFieldTy T) = erase T := by
-  cases T <;> simp only [fnFieldTy, erase_plainTy]
+theorem erase_fnFieldTy (T : Ty) : erase (fnFieldTy T) = erase T := erase_plainTy T
 
 mutual
 /-- The types whose values are of them as their shape says, whatever the program: those of

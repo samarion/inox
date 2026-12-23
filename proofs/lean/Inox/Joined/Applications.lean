@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Truth
 import Inox.Joined.ArgLow
+import Inox.Joined.EraseKinds
 import Inox.Bridge.Complete
 import Inox.Joined.ChainLower
 import Inox.Joined.ClassLower
@@ -573,6 +574,22 @@ def ArgT (O : Oracle) (R : InputRead) (H : Ty → Bool) (x : Value) (T : Ty) : P
 theorem args_of_argT {O : Oracle} {R : InputRead} {H : Ty → Bool} {xs : List Value} {Ts : List Ty}
     (h : List.Forall₂ (ArgT O R H) xs Ts) : List.Forall₂ (ArgOf O R) xs Ts :=
   h.imp fun _ _ h => h.1
+
+/-- Arguments of the erasures of the types of parameters are arguments of the parameters. -/
+theorem argTs_of_erase {O : Oracle} {R : InputRead} {H : Ty → Bool}
+    (hH : ∀ T, H T = true → H (erase T) = true) : ∀ {xs : List Value} {Ts : List Ty},
+    List.Forall₂ (ArgT O R H) xs (erase_all Ts) → List.Forall₂ (ArgT O R H) xs Ts
+  | [], [], _ => .nil
+  | _ :: _, [], h => by cases h
+  | [], _ :: _, h => by cases h
+  | _ :: _, T :: _, .cons h hs =>
+    .cons ⟨argOf_of_erase h.1, fun hf hT E => by
+      simpa only [erase_erase] using h.2 (isFnTy_erase hf) (hH T hT) E⟩ (argTs_of_erase hH hs)
+
+/-- `Link.argTyped` doesn't read the refinements of a type. -/
+theorem argTyped_erase {L : Link} {R : InputRead} {T : Ty} (h : L.argTyped R T = true) :
+    L.argTyped R (erase T) = true := by
+  simpa only [Link.argTyped, fnTyGraph, erase_erase] using h
 
 section
 variable {O : Oracle} {R : InputRead} {L : Link} {S : List Id}
@@ -3184,23 +3201,19 @@ theorem restyp_graph {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typing
         appCheckL_spec (hψ _ (Inox.Lowered.mem_of_lookup hg))
       obtain ⟨hS, hArgs, -⟩ := hL hna
       rw [xTy_fv (fvTy_unint hvn hfd)] at hxT
-      have hTb : Ts.map baseTy = Ts := by
-        rw [List.map_congr_left fun T h => baseTy_argAsIs (List.all_eq_true.mp hTs T h)]; simp
-      have hT0 : Ts0 = Ts := by
+      have hT0 : Ts0 = erase_all Ts := by
         cases T <;> simp only [unintSigTys, reduceCtorEq, Option.some.injEq, Prod.mk.injEq] at hst
         all_goals
           obtain ⟨rfl, rfl⟩ := hst
           simp only [plainTy, Option.some.injEq, Ty.FunctionType.injEq] at hxT
-          rw [← hxT.1]
-          split
-          · rfl
-          · exact hTb
+          first | exact hxT.1.symm | exact hxT.1.symm.trans (erase_params_types _)
       subst hT0
       simp only [hgT, Option.bind_some, funKinds, Option.map_some,
         Option.some.injEq, Prod.mk.injEq] at hk hks
       obtain ⟨rfl, rfl⟩ := hk
       obtain ⟨-, rfl⟩ := hks
-      have hargs := (args_of_has_fn hS (cloSorts_spec hψ (cloSorts_ok L R)) hgt hArgs hHas).2
+      have hargs := argTs_of_erase (H := L.argTyped R) (fun _ => argTyped_erase)
+        (args_of_has_fn hS (cloSorts_spec hψ (cloSorts_ok L R)) hgt hArgs hHas).2
       -- the result is typed
       have hvT : O.has_type R.program (.Env [] []) v U = true := by
         unfold unintEval at hv
@@ -5617,12 +5630,11 @@ theorem argOfs_plainTy {O : Oracle} {R : InputRead} {T U : Ty} {Ts : List Ty} {x
     (hT : isFnTy T = true) (h : plainTy T = .FunctionType Ts U)
     (hx : List.Forall₂ (ArgOf O R) xs Ts) : List.Forall₂ (ArgOf O R) xs (paramTys T) := by
   cases T <;> simp only [plainTy, reduceCtorEq, Ty.FunctionType.injEq] at h
-  all_goals
-    obtain ⟨rfl, -⟩ := h
-    simp only [paramTys]
-    split at hx
-    · exact hx
-    · exact argOfs_of_base hx
+  · obtain ⟨rfl, -⟩ := h
+    exact argOfs_of_erase hx
+  · obtain ⟨rfl, -⟩ := h
+    rw [erase_params_types] at hx
+    exact argOfs_of_erase hx
 
 /-- The graph of the link answers the constants of the uninterpreted functions so. -/
 theorem codesTruth_link {O : Oracle} (hO : O.Sound) {R : InputRead}
@@ -7352,21 +7364,15 @@ theorem ref_holds {O : Oracle} (hO : O.Sound) (hR : O.Respects) {R : InputRead} 
     obtain ⟨Ts, U, hxT, hgT, -⟩ := appCheckL_spec (hψ _ (Inox.Lowered.mem_of_lookup hgψ))
     obtain ⟨hbase, hsy⟩ := hpt
     rw [xTy_fv (fvTy_unint hvn hfd)] at hxT
-    have hTs : Ts = param_types ps ∨ Ts = (param_types ps).map baseTy := by
-      simp only [plainTy] at hxT
-      split at hxT <;> cases hxT
-      · exact .inl rfl
-      · exact .inr rfl
+    have hTs : Ts = erase_all (param_types ps) := by
+      simp only [plainTy, Option.some.injEq, Ty.FunctionType.injEq] at hxT
+      exact hxT.1.symm.trans (erase_params_types _)
     have hks : ∀ fg cg, Ts.map (paramKind L.τ (L.elemData R) fg cg) =
         valKs L.τ (L.elemData R) (param_types ps) := by
       intro fg cg
-      rw [valKs_eq_map]
-      rcases hTs with rfl | rfl
-      · exact List.map_congr_left fun T hT => argL_paramKind (hbase T hT)
-      · rw [List.map_map]
-        refine List.map_congr_left fun T hT => ?_
-        simp only [Function.comp]
-        rw [argL_paramKind (argL_baseTy (hbase T hT)), valK_baseTy]
+      obtain ⟨h1, h2⟩ := argLs_erase (erase_instTargs L R) (fo_erase R) (argLs_iff.mpr hbase)
+      rw [hTs, ← h2, valKs_eq_map]
+      exact List.map_congr_left fun T hT => argL_paramKind (argLs_iff.mp h1 T hT)
     obtain ⟨-, hg⟩ := sig_apps_inv hg
     simp only [hgT, Option.bind_some, funKinds, Option.map_some, Option.some.injEq,
       Prod.mk.injEq] at hg
