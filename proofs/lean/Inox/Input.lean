@@ -1495,9 +1495,13 @@ def coversSkip (R : Read) (cmp : Bool) (top : Ty) (skip : List Id) : Coverage ×
     let f := i.fn
     let σ := f.tparams.zip i.tps
     let is ← if i.atElems then i.tps.mapM index else some []
-    -- the types of elements in its body, which may read some from the fields of a value
-    let types := addTys (addTys (if i.atElems then f.tparams.map .TypeParameter else []) f.elems)
-      (elems.filter (!mentions f.tparams ·))
+    -- the types of elements in its body, which may read some from the fields of a value; a type
+    -- parameter at itself, that no call, quantifier or lambda of the body mentions and that it has no
+    -- bags of, is of the kind `.other` without one
+    let used (a : Id) : Bool := f.calls.any (fun c => c.2.any (mentions [a])) ||
+      f.quants.any (fun q => mentions [a] q.1) || f.lams.any (·.any (mentions [a]))
+    let types := addTys (addTys (if i.atElems then (σ.filter fun (a, T) => used a || !tyEq T (.TypeParameter a)).map
+      (.TypeParameter ·.1) else []) f.elems) (elems.filter (!mentions f.tparams ·))
     let scope : Scope := ⟨types.filterMap fun T => (index (substTy σ T)).map (·, T),
       if i.atElems then [] else
         (f.tparams.zip i.tps).filterMap fun (a, T) => (E.of closed T).map (.TypeParameter a, ·)⟩

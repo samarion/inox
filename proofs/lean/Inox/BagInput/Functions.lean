@@ -105,12 +105,14 @@ theorem varOracle_typingWF (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
   toAnswered := encOracle_answered hO hTW hR hne
   admits := fun t v => by rw [varOracle_admits hx]; exact hQ.admits t v
 
-/-- It admits the encodings of the functions of the input that type check. -/
+/-- It admits the encodings of the functions that the input admits, of those of the type where bodies may assume
+propositions. -/
 theorem varOracle_adm (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF : O.TypingWF Re.program)
     (hok : C.Ok) (hne : R0.program ≠ Re.program) {Ls : List LambdaEntry} {ts : List Ty} {u : Ty} {ks : List Kind}
     {k : Kind} (hg : (.FunctionType ts u, .fn ks k) ∈ C.fnKinds)
     (he : erase (.FunctionType ts u) = .FunctionType ts u) {f f' : Value}
-    (hf : O.has_type R0.program (.Env [] []) f (.FunctionType ts u) = true)
+    (ha : admitted O R0.program (.FunctionType ts u) f = true)
+    (hf : C.sig.asms = true → O.has_type R0.program (.Env [] []) f (.FunctionType ts u) = true)
     (hr : RelE (varOracle O C R0 Re Ls) Re.program C.names (relAt O C R0 Re) (fun _ => veq O R0.program) (elemsAt C)
       (sigOf C) (.fn ks k) f f')
     (hc : admissible (varOracle O C R0 Re Ls) Re.program ((varOracle O C R0 Re Ls).lambdas Re.program)
@@ -134,7 +136,7 @@ theorem varOracle_adm (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF 
     have hf0 := C.fnKinds_sound hok hg
     cases encTy_inj hf0.1 (C.fnKinds_sound hok (exactFns_sub _ hm)).1 e
     cases hf0.2.1 _ (exactFns_sub _ hm)
-    refine (@decide_eq_true_iff _ (Classical.propDecidable _)).2 ⟨_, _, f, hm, by rw [erase_enc, he], hf, ?_⟩
+    refine (@decide_eq_true_iff _ (Classical.propDecidable _)).2 ⟨_, _, f, hm, by rw [erase_enc, he], ha, hf, ?_⟩
     unfold RelE at hr ⊢
     rw [hro]; exact hr
   · exact hTWF.admits _ _

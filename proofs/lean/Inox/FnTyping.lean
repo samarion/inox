@@ -167,6 +167,17 @@ theorem fn_typed (hO : O.Sound) (hT : O.Answered) (hs : SameFns Ps P)
     | _ => exact hp.elim
   | _ => simp at h
 
+/-- A function that is of a type of functions is admitted at it. -/
+theorem typed_admitted (hO : O.Sound) (hT : O.Answered) {Q : Program} {env : Env} {f : Value} {ts : List Ty} {u : Ty}
+    (h : O.has_type Q env f (.FunctionType ts u) = true) :
+    admitted O Q (O.resolve (env_types env) (.FunctionType ts u)) f = true := by
+  rw [(hT.so hO).has_type _ _ _ _ (hT.wf (q := .has_type ..) h)] at h
+  cases f with
+  | ClosureV ps b e =>
+    simp only [Bool.and_eq_true] at h
+    exact h.2.2
+  | _ => simp at h
+
 /-- The functions of a type of `Ps` and of the type of `P` that corresponds to it correspond, where
 `P` admits those that relate to a function of the type of `Ps`, and no others. -/
 theorem fn_alike (hO : O.Sound) (hT : O.Answered) (hs : SameFns Ps P)
@@ -174,29 +185,27 @@ theorem fn_alike (hO : O.Sound) (hT : O.Answered) (hs : SameFns Ps P)
     {ts ts' : List Ty} {u u' : Ty} (hF : FnTys O Ps P RA RR env env' ts ts' u u')
     (ha : ∀ f f', RF f f' → O.has_type Ps env f (.FunctionType ts u) = true →
       ApplyAlike O Ps P RA RR f f' ∧ ParamsAre O env' ts' f' ∧ O.DetC QEquiv.SQ (.congruent P f') true)
-    (hadm : ∀ f', admitted O P (O.resolve (env_types env') (.FunctionType ts' u')) f' = true ↔
+    (hadm : ∀ f f', O.has_type Ps env f (.FunctionType ts u) = true → RF f f' →
+      admitted O P (O.resolve (env_types env') (.FunctionType ts' u')) f' = true)
+    (hwf : ∀ f', admitted O P (O.resolve (env_types env') (.FunctionType ts' u')) f' = true →
+      (∃ f, O.has_type Ps env f (.FunctionType ts u) = true ∧ RF f f') ∨
+        O.WFC (.has_type P env' f' (.FunctionType ts' u')))
+    (hback : ∀ f', O.has_type P env' f' (.FunctionType ts' u') = true →
       ∃ f, O.has_type Ps env f (.FunctionType ts u) = true ∧ RF f f')
     (hfwd : ∀ f, O.has_type Ps env f (.FunctionType ts u) = true →
       ∃ w f', equiv_value f w = true ∧ RF w f') :
     Alike O Ps P RF env env' (.FunctionType ts u) (.FunctionType ts' u') := by
   have typed : ∀ f f', RF f f' → O.has_type Ps env f (.FunctionType ts u) = true →
       O.DetC QEquiv.SQ (.has_type P env' f' (.FunctionType ts' u')) true := fun f f' hr h =>
-    fn_typed hO hT hs hF (ha f f' hr h).1 (ha f f' hr h).2.1 (ha f f' hr h).2.2 ((hadm f').2 ⟨f, h, hr⟩) h
-  have out : ∀ f', admitted O P (O.resolve (env_types env') (.FunctionType ts' u')) f' = false →
-      O.DetC QEquiv.SQ (.has_type P env' f' (.FunctionType ts' u')) false := fun f' h =>
-    hT.step fun qa _ => by
-      cases f' <;> simp only [Oracle.rhsWith, h, Bool.and_false]
-  refine ⟨fun f' => ?_, fun f f' hr h => hT.detC _ _ (typed f f' hr h), hfwd, fun f' h => ?_⟩
-  · cases h : admitted O P (O.resolve (env_types env') (.FunctionType ts' u')) f' with
-    | false => exact ⟨_, out f' h⟩
-    | true =>
-      obtain ⟨f, h1, h2⟩ := (hadm f').1 h
-      exact ⟨_, typed f f' h2 h1⟩
-  · cases h' : admitted O P (O.resolve (env_types env') (.FunctionType ts' u')) f' with
-    | false =>
-      have := hT.detC _ _ (out f' h')
-      rw [show O.answer (.has_type P env' f' (.FunctionType ts' u')) = true from h] at this
-      cases this
-    | true => exact (hadm f').1 h'
+    fn_typed hO hT hs hF (ha f f' hr h).1 (ha f f' hr h).2.1 (ha f f' hr h).2.2 (hadm f f' h hr) h
+  refine ⟨fun f' => ?_, fun f f' hr h => hT.detC _ _ (typed f f' hr h), hfwd, hback⟩
+  cases h : admitted O P (O.resolve (env_types env') (.FunctionType ts' u')) f' with
+  | false =>
+    exact ⟨_, hT.step fun qa _ => show O.rhsWith qa _ = false by
+      cases f' <;> simp only [Oracle.rhsWith, h, Bool.and_false]⟩
+  | true =>
+    rcases hwf f' h with ⟨f, h1, h2⟩ | h
+    · exact ⟨_, typed f f' h2 h1⟩
+    · exact h
 
 end Inox.FnTyping

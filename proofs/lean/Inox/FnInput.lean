@@ -424,7 +424,7 @@ theorem Coverage.admits {C : Coverage} (hC : C.Ok) {O : Oracle} {Ps P : Program}
     (hlit : ∀ i, (∃ ts u ks, (.FunctionType ts u, .fn ks (.elem i)) ∈ C.fnKinds) → ∀ b w,
       constVal b = some (w, elemKindAt C.sig i) → R i w w) {t : Ty} {k : Kind}
     (h : C.FnsAt (encOracle O Ps P C.names R E T0 S C.fnKinds L) T0 S t k) :
-    Admits (encOracle O Ps P C.names R E T0 S C.fnKinds L) Ps P C.names R E
+    AdmitsEnc (encOracle O Ps P C.names R E T0 S C.fnKinds L) Ps P C.names R E
       T0 S t k := by
   have hO1 := encOracle_sound (P := P) (N := C.names) (R := R) (E := E) (T0 := T0)
     (S := S) (G := C.fnKinds) (L := L) hO hT hR hne

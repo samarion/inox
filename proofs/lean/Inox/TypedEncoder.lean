@@ -46,6 +46,8 @@ structure EncCfg where
   paramOk : Ty → Bool := fun _ => true
   /-- The kinds of the bags in the values of a datatype at erased type arguments that depend on these. -/
   inner : Id → List Ty → List Kind := fun _ _ => []
+  /-- The calls that the encoder takes, by function and type arguments as written. -/
+  callOk : Id → List Ty → Bool := fun _ _ => true
 
 mutual
 /-- The kind of the values of a type. -/
@@ -236,9 +238,11 @@ def anyPairs (p : Expr → Bool) (q : Ty → Bool) : List ExprPair → Bool
   | .ExprPair a b :: es => anyE p q a || anyE p q b || anyPairs p q es
 end
 
-/-- The expressions that `enc_encodes` doesn't cover: the propositions. -/
+/-- The expressions that `enc_encodes` doesn't cover: the propositions, lambdas over parameters that
+the encoder doesn't take, and calls that it doesn't take (`EncCfg.callOk`). -/
 def gapE (K : EncCfg) : Expr → Bool
   | .Lambda ps _ => !(param_types ps).all K.paramOk
+  | .FunctionInvocation g tps _ => !K.callOk g tps
   | .Forall _ _ | .PropAnd _ | .PropOr _ | .PropImplies _ _ | .PropNot _ | .PropEquals _ _
   | .PropIf _ _ _ | .PropAssume _ _ | .ExtEquals _ _ | .ExtElementOfSet _ _ | .ExtSubsetOf _ _ => true
   | _ => false
@@ -1072,7 +1076,7 @@ structure Fit (N : Names) (S : Sig) (Te : Nat → Ty → Prop) (K : EncCfg) (cs 
       k' = kindOf K T) ∧
     (K.gen s = true → ∀ c fs, S.pctors c = some (s, fs) → ∀ k', fieldKind fs sel = some k' →
       substKind (argKinds K s tps) k' = kindOf K T)
-  call : ∀ g tps nm itps ts u, find_instance gt g (erase_all (subst_types sub tps)) =
+  call : ∀ g tps nm itps ts u, K.callOk g tps = true → find_instance gt g (erase_all (subst_types sub tps)) =
       some (.Instance nm itps ts u) →
     (∃ is, S.funs g is = some (kindsOf K ts, kindOf K u) ∧ ElemTys Te is tps ∧ S.total g is = true) ∨
     (S.funsAt g tps = some (kindsOf K ts, kindOf K u) ∧ S.totalAt g tps = true)

@@ -1332,10 +1332,11 @@ theorem enc_encodes_lt (hF : Fit N S Te K cs ss gt sub) : ∀ n (e : Expr),
         · cases hT; rename_i h; subst h
           have eh := ihl args hats
           rw [kindsOf_erase] at eh
-          have hnb : noBags N tps = true := noBags_of_any (by
-            simp only [anyE, gapE, Bool.or_eq_false_iff, Bool.false_or] at hg; exact hg.1)
+          have hg' := hg
+          simp only [anyE, gapE, Bool.or_eq_false_iff, Bool.not_eq_false'] at hg'
+          have hnb : noBags N tps = true := noBags_of_any hg'.2.1
           simp only [enc]; rw [kindOf_erase]
-          rcases hF.call g tps nm itps ts u hfi with ⟨is, hf, hts, htot⟩ | ⟨hf, htot⟩
+          rcases hF.call g tps nm itps ts u hg'.1 hfi with ⟨is, hf, hts, htot⟩ | ⟨hf, htot⟩
           · exact .callPoly hf hts hnb (fun h => nomatch h) (fun _ => htot) eh
           · exact .callAt hf eh hnb (fun _ => htot)
         · cases hT
