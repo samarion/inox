@@ -446,7 +446,8 @@ theorem lowerTruth_of [G.Reads] [G.Unfolds] {S : LSig} [S.Applies Gs] [S.Selects
     (hRef : RefsOk Gs G O Ps C Cd S CT)
     (hMerge : MapsOk G O P S)
     (hBase : S.urefs ≠ [] → BaseSound Gs G O Ps P C Cd S CT)
-    (hPS : PartialOk Gs G O Ps P S C Cd CT) :
+    (hPS : PartialOk Gs G O Ps P S C Cd CT)
+    (hNo : Gs = noGraph → ∀ f o g ks k, S.funs f o = some (g, ks, k) → G g = none) :
     LowerTruth Gs G O Ps P C Cd S CT where
   truth _ _ _ _ h _ _ _ hE hT _ hr := lowers_truth hO hTW hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS h hE hT hr
   inline _ _ _ _ _ _ _ _ _ _ _ hf ht hθ hp hp' himp h _ _ _ hE hT _ hr :=
@@ -457,7 +458,7 @@ theorem lowerTruth_of [G.Reads] [G.Unfolds] {S : LSig} [S.Applies Gs] [S.Selects
     exact ⟨hk, v', rv, max fuel B', e⟩
   back hGs hpS hX := by
     subst hGs
-    exact backHyps_of hO hTW hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS
+    exact backHyps_of hO hTW hF hC (fun f o g ks k h _ => hNo rfl f o g ks k h) hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS
       hpS hX
 
 /-- What `predTr` gives of a predicate that evaluates to true is true, in the models where the calls

@@ -9317,6 +9317,8 @@ structure LinkTruth (O : Oracle) (R : InputRead) (r : TermSteps) (L : Link) (G :
   parameters, without their refinements -/
   args : ∀ g ks k v vs, (L.sig R).apps g = some (ks, k) → CodeTy O R L g v →
     Has (L.sig R).kinds (CodeTy O R L) (.tuple ks) (.TupleV vs) → ArgsOfClo O R.program v vs
+  /-- the input has no quotients -/
+  noQuots : L.quots = none
 
 /-- What holds in the program of an input holds in the evaluator of the proofs, under total and under
 partial functions. -/
