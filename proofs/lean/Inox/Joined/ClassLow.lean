@@ -726,36 +726,83 @@ theorem lowEq_of_per (on : ByResults.on) : ∀ (n : Nat) {T : Ty} {a b : Value},
     have fo : FoTy P (erase U) → LowEq P cd Kc τ τs M U a b := fun hf =>
       lowEq_of_canonD hG _ (Nat.lt_succ_self _) hU (perT_tcv _ _ _ h0) (perT_tcv _ _ _ (perT_symm _ _ _ h0))
         (perT_fo _ _ _ hf h0).2.2
+    have key : ∀ (Ts : List Ty) (xs ys : List Value), (∀ T ∈ Ts, G T) → (∀ x ∈ xs, sizeOf x < n) →
+        (∀ W, World O P W → PerL (fnSpec W P) (erase_all Ts) xs ys) →
+        canonDs (lowAs (pCs P) (pSs P) cd Kc τ τs M Ts xs) =
+          canonDs (lowAs (pCs P) (pSs P) cd Kc τ τs M Ts ys) := by
+      intro Ts
+      induction Ts with
+      | nil => intro xs ys _ _ _; simp only [lowAs]
+      | cons T Ts ih =>
+        intro xs ys hG' hsz' h
+        have h0 := h O world_self
+        simp only [erase_all] at h h0
+        match xs, ys, h0 with
+        | x :: xs, y :: ys, _ =>
+          simp only [PerL] at h
+          simp only [lowAs, canonDs]
+          rw [show canonD _ = canonD _ from lowEq_of_per on n (hsz' _ (.head _)) (hG' _ (.head _))
+              fun W hW => (h W hW).1,
+            ih xs ys (fun T hT => hG' T (.tail _ hT)) (fun x hx => hsz' x (.tail _ hx))
+              fun W hW => (h W hW).2]
     cases U with
     | RefinementType x V p => exact absurd rfl (hne.1 x V p)
     | TupleType Ts =>
-      simp only [erase, PerT] at h h0
-      obtain ⟨xs, ys, rfl, rfl, -⟩ := h0
+      simp only [erase] at h h0
+      obtain ⟨xs, ys, rfl, rfl, -⟩ := perT_tuple.1 h0
       have h : ∀ W, World O P W → PerL (fnSpec W P) (erase_all Ts) xs ys := fun W hW => by
-        obtain ⟨_, _, e1, e2, h⟩ := h W hW
+        obtain ⟨_, _, e1, e2, h⟩ := perT_tuple.1 (h W hW)
         cases e1; cases e2; exact h
       simp only [Value.TupleV.sizeOf_spec] at hsz
-      have key : ∀ (Ts : List Ty) (xs ys : List Value), (∀ T ∈ Ts, G T) → (∀ x ∈ xs, sizeOf x < n) →
-          (∀ W, World O P W → PerL (fnSpec W P) (erase_all Ts) xs ys) →
-          canonDs (lowAs (pCs P) (pSs P) cd Kc τ τs M Ts xs) =
-            canonDs (lowAs (pCs P) (pSs P) cd Kc τ τs M Ts ys) := by
-        intro Ts
-        induction Ts with
-        | nil => intro xs ys _ _ _; simp only [lowAs]
-        | cons T Ts ih =>
-          intro xs ys hG' hsz' h
-          have h0 := h O world_self
-          simp only [erase_all] at h h0
-          match xs, ys, h0 with
-          | x :: xs, y :: ys, _ =>
-            simp only [PerL] at h
-            simp only [lowAs, canonDs]
-            rw [show canonD _ = canonD _ from lowEq_of_per on n (hsz' _ (.head _)) (hG' _ (.head _))
-                fun W hW => (h W hW).1,
-              ih xs ys (fun T hT => hG' T (.tail _ hT)) (fun x hx => hsz' x (.tail _ hx))
-                fun W hW => (h W hW).2]
       exact lowEq_tuple (key Ts xs ys (hG.tuple hU)
         (fun x hx => by have := List.sizeOf_lt_of_mem hx; omega) h)
+    | ADTType s tps =>
+      cases hf : foTy (pSs P) (foSorts (pCs P) (pSs P)) (erase (.ADTType s tps))
+      · simp only [erase] at h h0 hf
+        obtain ⟨-, c, xs, ys, Fs, rfl, rfl, hF, -⟩ := (perT_adt hf).1 h0
+        have h : ∀ W, World O P W → PerL (fnSpec W P) (erase_all Fs) xs ys := fun W hW => by
+          obtain ⟨-, _, _, _, _, e1, e2, hF', h⟩ := (perT_adt hf).1 (h W hW)
+          simp only [Value.ADTV.injEq, true_and] at e1 e2
+          obtain ⟨rfl, rfl⟩ := e1
+          obtain ⟨-, rfl⟩ := e2
+          rw [hF] at hF'
+          cases hF'
+          exact h
+        obtain ⟨h1, h2⟩ := hG.adt hU c Fs hF
+        simp only [Value.ADTV.sizeOf_spec] at hsz
+        exact lowEq_adt (key _ xs ys h1 (fun x hx => by have := List.sizeOf_lt_of_mem hx; omega)
+          fun W hW => by rw [h2]; exact h W hW)
+      · exact fo hf
+    | MapType A B =>
+      cases hf : foTy (pSs P) (foSorts (pCs P) (pSs P)) (erase (.MapType A B))
+      · simp only [erase] at h h0 hf
+        obtain ⟨-, -, k, t, xs, d, k', t', ys, d', rfl, rfl, -, -, -⟩ := (perT_map hf).1 h0
+        have hWs : ∀ W, World O P W → PerS W P (erase B) d d' ∧
+            ∀ κ, PerS W P (erase B) (lookupK κ xs d) (lookupK κ ys d') := fun W hW => by
+          obtain ⟨-, -, _, _, _, _, _, _, _, _, e1, e2, hd, -, hc⟩ := (perT_map hf).1 (h W hW)
+          simp only [Value.MapV.injEq] at e1 e2
+          obtain ⟨rfl, rfl, rfl, rfl⟩ := e1
+          obtain ⟨rfl, rfl, rfl, rfl⟩ := e2
+          exact ⟨hd, fun κ => relC_head (hc κ) hd⟩
+        obtain ⟨gA, gB, hQ⟩ := hG.map hU
+        simp only [Value.MapV.sizeOf_spec] at hsz
+        obtain ⟨_, _, _, _, e1, tx, -⟩ := tcv_map (perT_tcv _ _ _ h0)
+        obtain ⟨_, _, _, _, e2, ty, -⟩ := tcv_map (perT_tcv _ _ _ (perT_symm _ _ _ h0))
+        cases e1; cases e2
+        refine lowEq_map (Q := TCV O P (erase A)) (fun a ha => ?_) (fun a ha => ?_) hQ
+          (lowEq_of_per on n (by omega) gB fun W hW => (hWs W hW).1) fun a => ?_
+        · obtain ⟨w, hm⟩ := entryKeys_mem ha
+          exact (tx a w hm).1
+        · obtain ⟨w, hm⟩ := entryKeys_mem ha
+          exact (ty a w hm).1
+        · have hs : sizeOf (mget xs d a) < n := by
+            rcases mget_mem xs d a with h1 | ⟨b, hm, -⟩
+            · rw [h1]; omega
+            · have := List.sizeOf_lt_of_mem hm
+              simp only [MapEntry.MapEntry.sizeOf_spec] at this; omega
+          exact lowEq_of_per on n hs gB fun W hW => by
+            rw [mget_lookupK, mget_lookupK]; exact (hWs W hW).2 _
+      · exact fo hf
     | FunctionType Ts V =>
       simp only [LowEq]
       have hc := hF _ _ _ rfl hU (stepW_of_per on h)
@@ -771,8 +818,8 @@ theorem lowEq_of_per (on : ByResults.on) : ∀ (n : Nat) {T : Ty} {a b : Value},
     | SigmaType ps V => exact absurd rfl (hne.2 ps V)
     | _ =>
       refine fo ?_
-      simp only [erase, PerT] at h0
-      simpa only [erase, FoTy] using h0.1
+      exact ((perT_base (fun _ _ h => by simp [erase] at h) (fun _ h => by simp [erase] at h)
+        (fun _ _ h => by simp [erase] at h) (fun _ _ h => by simp [erase] at h)).1 h0).1
 
 /-- **Values of one class are lowered to values of one normal form**, along any type of `G`: also sets
 and maps with function values in them. -/
