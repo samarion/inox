@@ -432,6 +432,14 @@ these steps follow from. The quotients inside of the fields of a variable, at an
 classes too (`quotClasses_parts`, `Certify/PartLink.lean`), and `partX` (`Certify/PartClauses.lean`) gives the
 clauses of the terms that select them, under the tests of the constructors that they are fields of.
 
+The representation of a quotient may hold values of other quotients. Not every construction of such a
+quotient has a class then, but those of representations whose quotient parts are their own classes do
+(`nestClasses_ok`, `Certify/NestLink.lean`): such a value is what one of the input is lowered to (`up_own`,
+`Joined/NestFacts.lean`). `ownTm` finds the terms with such values, and `nestX`
+(`Certify/NestClauses.lean`) gives the clauses of the classes of constructions of them, and those of the
+fields of these classes, which are their own classes too (`nestClasses_parts`). A kind of maps of quotients in
+a representation is left out (`nestKind`).
+
 The sort of a representation may have an invariant with Boolean results that assumes nothing (`invsFlat`,
 `Joined/InvFlat.lean`), as the values of the input then have their types whatever the solver assumes. The query
 states it of the parts of its variables, and it holds of these as they are what values of the input are lowered
