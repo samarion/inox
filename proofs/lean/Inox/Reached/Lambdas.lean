@@ -307,11 +307,6 @@ def witConstsOf (r : TermSteps) (D : List Data) (S : List Sig) (Γ : List (Id ×
       else none
     | _ => none
 
-/-- `T` is a type of function values. -/
-def fnTyB : Ty → Bool
-  | .FunctionType _ _ => true
-  | _ => false
-
 /-- The Boolean of a Boolean literal. -/
 def litB : Expr → Option Bool
   | .BooleanLiteral c => some c
@@ -365,10 +360,6 @@ def witClausesV (r : TermSteps) (D : List Data) (S : List Sig) (Γ : List (Id ×
 def tyIs : Option Ty → Ty → Bool
   | some .IntegerType, .IntegerType | some .BooleanType, .BooleanType => true
   | _, _ => false
-
-theorem tyIs_eq {o : Option Ty} {T : Ty} (h : tyIs o T = true) : o = some T := by
-  unfold tyIs at h
-  split at h <;> simp_all
 
 /-- `u` is a term of the sort of `T`, the type of integers or of Booleans. -/
 def argOk (T : Ty) (u : SmtTerm) : Bool :=
@@ -905,18 +896,6 @@ def reachedCovered0T (r : TermSteps) (R : List Refinement) (Rr : List ResultRef)
     decide (__eo_to_smt q.2.2 = q.2.1) && iq q.2.2).map (·.1))
   fun t => ({ r with equations := [] } : TermSteps).covered t || ok (__eo_to_smt t) ||
     inst.contains t || iq t || instE.contains t
-
-/-- `reachedCovered0T` where the variables of the query may not be of their types. -/
-def reachedCovered0X (r : TermSteps) (R : List Refinement) (Rr : List ResultRef) :
-    Term → Bool :=
-  reachedCovered0T r R Rr false []
-
-/-- `reachedCovered0X` without refinements of results. -/
-def reachedCovered0R (r : TermSteps) (R : List Refinement) : Term → Bool :=
-  reachedCovered0X r R []
-
-/-- `reachedCovered0R` in the program without refinements. -/
-def reachedCovered0 (r : TermSteps) : Term → Bool := reachedCovered0R r []
 
 /-- The disjunction of the terms `bs`. -/
 def orAll : List SmtTerm → SmtTerm

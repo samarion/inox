@@ -593,9 +593,10 @@ def lamCodeFailOkB (R : InputRead) (r : TermSteps) (L : Link) (e : Equation) : B
         lamArgsB (dataOf r) (L.sig R).ctors (L.sig R).kinds (L.κ.map Prod.fst) ks
           (xs.map Prod.snd) &&
         decide (ps.length = xs.length) &&
-        reflB (L.sig R) (appReflB R L) (srcFun R) (qryFun r) 1000
-          (lamBodyCtx (lamCapCtx ((L.sig R).lamKind c) (lamCaps L c)) (param_ids ps) (xs.map Prod.fst) ks) b
-          (Inox.Bridge.bodyOf e)
+        (opBodies L (Inox.Bridge.bodyOf e) (b :: simpBodies R (lamBodyStepRev R) [] ps b)).any fun b =>
+          reflB (L.sig R) (appReflB R L) (srcFun R) (qryFun r) 1000
+            (lamBodyCtx (lamCapCtx ((L.sig R).lamKind c) (lamCaps L c)) (param_ids ps)
+              (xs.map Prod.fst) ks) b (Inox.Bridge.bodyOf e)
       | none => false
     | _ => false
   | [] => false
@@ -651,11 +652,18 @@ theorem lamCode_failsIn_link [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O
     split at hc
     · next C' hC' => rw [hC', tyBeq_eq _ _ hc]
     · cases hc
-  obtain ⟨Ts, U, ks, k, hl⟩ :=
-    lamLow_of_B hS.data (q := lamCodeOf (dataOf r)
+  obtain ⟨Ts, U, ks, k, b', hbb, hl⟩ :=
+    lamLow_of_B hO hTW hS.data (q := lamCodeOf (dataOf r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) e c C) hpar hlow
   simp only [hl.kinds, Bool.and_eq_true, decide_eq_true_eq] at hfe
   obtain ⟨⟨⟨hA, hargs⟩, hlen⟩, hr⟩ := hfe
+  obtain ⟨b2, hb2, hr⟩ := List.any_eq_true.mp hr
+  have hb2 : RunTo O R.program false b2 b := by
+    obtain ⟨b1, hb1, -, h1⟩ := runTo_of_opBodies (P := R.program) hO hb2
+    refine runTo_trans h1 ?_
+    rcases List.mem_cons.mp hb1 with rfl | hb1
+    · exact runTo_refl
+    · exact runTo_of_simpBodiesRev hO hb1
   obtain ⟨ws0, ws, B, hcv, hj, hB, hcd, hcap⟩ := lamVar_of_info hL hbs hi hf
   have hcode := hV c C hc _ hcv
   simp only [Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true, decide_eq_true_eq] at hC hcode
@@ -680,7 +688,7 @@ theorem lamCode_failsIn_link [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O
     (C := codesT O R.program (linkCd O R.program)) (CT := linkCT O (linkCd O R.program) R L) hargs
     (List.forall₂_map_right_iff.mpr hvs)
   obtain ⟨gg, hgg, hiff⟩ := answer_iff hO hD hTW classCd_link.1 hG hL.sim (defines_srcFun R)
-    (defines_qryFun hEB) hl hA hr hlen hj hB hcd (envOk_caps hcap) hH hVk hbs'
+    (defines_qryFun hEB) hl hA hr hlen hj hB hcd hbb hb2 (envOk_caps hcap) hH hVk hbs'
   rw [← hij] at hiff
   have hsn : s.name = h := hh.name.trans hname
   refine Iff.trans ⟨fun ⟨n, a, hres⟩ => ⟨a, ?_⟩, fun ⟨a, ha⟩ => ⟨1, a, .inl ⟨hsp, ?_⟩⟩⟩ hiff
@@ -708,7 +716,7 @@ theorem lamCodesOf_interps (R : InputRead) (is : List Interpretation) (r : TermS
     have h : L'.capData { R with interps := is } = L'.capData R := funext fun T =>
       capData_congr (L := L') (L' := L') (R := R) (R' := { R with interps := is }) (fun _ => rfl)
         (fun _ => rfl) T
-    simp only [lamOkB, lamLowB, Link.capOk, h, sig_interps]
+    simp only [lamOkB, lamLowB, Link.capOk, h, sig_interps, simpBodies_interps]
     rfl
   simp only [lamCodesOf, h1, withRefs_interps]
 
@@ -716,7 +724,7 @@ theorem lamCodeFailsOf_interps (R : InputRead) (is : List Interpretation) (r : T
     (L : Link) : lamCodeFailsOf { R with interps := is } r L = lamCodeFailsOf R r L := by
   have h2 : ∀ L', lamCodeFailOkB { R with interps := is } r L' = lamCodeFailOkB R r L' := fun L' => by
     funext e
-    simp only [lamCodeFailOkB, sig_interps]
+    simp only [lamCodeFailOkB, sig_interps, simpBodiesRev_interps]
     rfl
   simp only [lamCodeFailsOf, lamCodesOf_interps, h2, withRefs_interps]
 

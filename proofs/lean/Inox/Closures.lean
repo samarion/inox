@@ -2536,6 +2536,9 @@ theorem facts_mono (hO : O.Sound) {n m : Int} (hnm : n ≤ m) {env : Env} {Fs : 
   | outer e => exact (Inox.FMono.feval_mono_all hO hnm e env).ok this
   | kinded K x k => exact this
   | boolFn f => exact this
+  | refines t t' =>
+    exact ⟨fun k env' e v hk => (Inox.FMono.feval_mono_all hO hk e env').ok,
+      fun k v hk => this.2 k v (Int.le_trans hnm hk)⟩
 
 theorem gholds_mono (hO : O.Sound) {n m : Int} (hnm : n ≤ m) {env : Env} {G : List (Id × Expr)}
     (h : GHolds (O := O) (P := P) G n env) : GHolds (O := O) (P := P) G m env := by
@@ -4615,7 +4618,7 @@ theorem stepV_refines {fns : List FunDef}
   split at h
   · next e2 h1 =>
     cases h
-    refine refinesX_of (rewriteAt_refines hO ?_ ?_ Fs p e e1 h1)
+    refine refinesX_of (rewriteAt_refines hO Inox.FLocal.asmC_local ?_ ?_ Fs p e e1 h1)
     · intro Fs t t' ht
       split at ht
       · next hc =>

@@ -322,12 +322,11 @@ theorem instInv_eval {Am : Asm} {p : Id} {fields : List Param} {args : List Expr
       simp only [fevalA, ih _ _ h1]
 
 /-- The value `w` of the variable `x` that the lambda of the constant `c` of `lams` captures, and
-the argument `v` of the call of `c` that stands for it: a value of the kind `lamKind` of `x`, one of
-`lamK`, and its lowering at this kind, with codes that `CT` accepts. -/
+the argument `v` of the call of `c` that stands for it: a value of the kind `lamKind` of `x`, and its
+lowering at this kind, with codes that `CT` accepts. -/
 def LamArgV (CT : DCodes) (S : LSig) (C : Codes) (Cd : Id → Value → Prop) (c x : Id) (w v : Value) :
     Prop :=
-  lamK S.eqSorts (S.lamKind c x) = true ∧ Has S.kinds Cd (S.lamKind c x) w ∧
-    VK S.cmap C (S.lamKind c x) w v CT
+  Has S.kinds Cd (S.lamKind c x) w ∧ VK S.cmap C (S.lamKind c x) w v CT
 
 /-- The lambdas that `S` names by constants (`LSig.NamesLam`): in any environment, of any type
 environment, the closure that a lambda gives with the lets around it (`LSig.lamDefs`) in the program
