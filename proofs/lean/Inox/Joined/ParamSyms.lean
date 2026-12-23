@@ -37,8 +37,9 @@ theorem fnPar_isFnTy {L : Link} {R : InputRead} {T : Ty} (h : L.fnPar R T = true
     isFnTy T = true := by
   simp only [Link.fnPar, Bool.or_eq_true] at h
   have h : isArrow (erase T) = true := h.elim (fun h => (fnArg_spec h).2) fun h => (fnArg_spec h).2
-  rw [← isFnTy_erase_eq]
-  cases hE : erase T <;> rw [hE] at h <;> first | rfl | cases h
+  cases hT : isFnTy T
+  · rw [isArrow_erase hT] at h; cases h
+  · rfl
 
 /-- The strict symbols: those of function types that guard the results of an uninterpreted
 function. -/
