@@ -352,6 +352,107 @@ theorem tuple_stuck {A : Asm} {Q : Program} {fuel : Int} {env : Env} {es : List 
   simp only [fevalA]
   split <;> simp_all
 
+theorem SubR.weak {α β : Type} {Rk Rk2 : α → β → Prop} {r : Result α} {r' : Int → Result β}
+    (hR : ∀ v v', Rk v v' → Rk2 v v') (h : SubR Rk r r') : SubR Rk2 r r' :=
+  ⟨h.1, fun v hv => (h.2 v hv).imp (fun ⟨v', h1, h2⟩ => ⟨v', hR v v' h1, h2⟩) id⟩
+
+/-- `SubR.weak` to equal values. -/
+theorem SubR.weq {α : Type} {Rk : α → α → Prop} {r : Result α} {r' : Int → Result α}
+    (hR : ∀ v v', Rk v v' → v = v') (h : SubR Rk r r') : SubR Eq r r' := h.weak hR
+
+/-- A step that reads equal values of an operand. -/
+theorem SubR.eqMap {α γ : Type} {r : Result α} {r' : Int → Result α} (h : SubR Eq r r')
+    (g : α → Result γ) : SubR Eq (bindR r g) (fun f => bindR (r' f) g) :=
+  h.map g g fun v v' hv => by subst hv; exact ⟨id, fun x hx => ⟨x, rfl, hx⟩⟩
+
+theorem rmA_bind {A : Asm} {G : Graph} {Q : Program} {fuel : Int} {env : Env} {a : Expr} :
+    feval_rmA A G O Q fuel env a = bindR (fevalA A G O Q fuel env a)
+      (fun v => match v with | .RoundingModeV b => .Ok b | _ => .Stuck) := by
+  rw [feval_rmA]; cases fevalA A G O Q fuel env a <;> rfl
+
+section
+variable {A A' : Asm} {Q Q' : Program} {fuel : Int} {env env' : Env} {a a' : Expr}
+
+theorem SubR.rmE (h : SubR Eq (fevalA A noGraph O Q fuel env a)
+    (fun f => fevalA A' noGraph O Q' f env' a')) :
+    SubR Eq (feval_rmA A noGraph O Q fuel env a) (fun f => feval_rmA A' noGraph O Q' f env' a') := by
+  simp only [rmA_bind]; exact h.eqMap _
+
+theorem SubR.intE (h : SubR Eq (fevalA A noGraph O Q fuel env a)
+    (fun f => fevalA A' noGraph O Q' f env' a')) :
+    SubR Eq (feval_intA A noGraph O Q fuel env a) (fun f => feval_intA A' noGraph O Q' f env' a') := by
+  simp only [intA_bind]; exact h.eqMap _
+
+theorem SubR.boolE (h : SubR Eq (fevalA A noGraph O Q fuel env a)
+    (fun f => fevalA A' noGraph O Q' f env' a')) :
+    SubR Eq (feval_boolA A noGraph O Q fuel env a) (fun f => feval_boolA A' noGraph O Q' f env' a') := by
+  simp only [boolA_bind]; exact h.eqMap _
+
+theorem SubR.stringE (h : SubR Eq (fevalA A noGraph O Q fuel env a)
+    (fun f => fevalA A' noGraph O Q' f env' a')) :
+    SubR Eq (feval_stringA A noGraph O Q fuel env a)
+      (fun f => feval_stringA A' noGraph O Q' f env' a') := by
+  simp only [stringA_bind]; exact h.eqMap _
+
+end
+
+theorem ev_use {p q : Int → Prop} (hp : Ev p) (h : Ev fun f => p f → q f) : Ev q :=
+  (hp.and h).mono fun f e => e.2 e.1
+
+theorem SubR.step {α : Type} {r : Result α} {r' : Int → Result α} {v : α} {q : Int → Prop}
+    (s : SubR Eq r r') (hv : r = .Ok v) (k : (Ev fun f => r' f = .Ok v) → Ev q)
+    (ks : (Ev fun f => r' f = .Stuck) → Ev q) : Ev q := by
+  rcases s.2 v hv with ⟨v', rfl, e⟩ | e
+  · exact k e
+  · exact ks e
+
+theorem SubR.stk {α : Type} {Rk : α → α → Prop} {r : Result α} {r' : Int → Result α}
+    (s : SubR Rk r r') (hv : r = .Stuck) : Ev fun f => r' f = .Stuck := s.1 hv
+
+/-- Reads the operands of a construct of the input that is stuck, one match at a time, with the
+facts `SubR Eq` of the list `ss` of what each match reads, until the input is stuck on values; the
+encoding, which reads the same, is then stuck on the same values. -/
+syntax "stc" "[" term,* "]" : tactic
+/-- `stc`, finding the fact of the match read in the list. -/
+syntax "stfind" "[" term,* "]" "[" term,* "]" : tactic
+/-- `stc`, for the match that is stuck. -/
+syntax "ststuck" "[" term,* "]" : tactic
+
+set_option hygiene false in
+macro_rules
+  | `(tactic| stfind [$ss,*] []) => `(tactic| fail "no fact")
+  | `(tactic| stfind [$ss,*] [$s]) => `(tactic|
+      (refine SubR.step ($s) hva (fun ea => ?_) (fun sa => ?_)
+       · refine ev_use ea ?_
+         stc [$ss,*]
+       · refine sa.mono fun f e => ?_; (intros; (try dsimp only at *); simp only [fevalA, *]; done)))
+  | `(tactic| stfind [$ss,*] [$s, $rest,*]) => `(tactic| first
+      | (refine SubR.step ($s) hva (fun ea => ?_) (fun sa => ?_)
+         · refine ev_use ea ?_
+           stc [$ss,*]
+         · refine sa.mono fun f e => ?_; (intros; (try dsimp only at *); simp only [fevalA, *]; done))
+      | stfind [$ss,*] [$rest,*])
+
+set_option hygiene false in
+macro_rules
+  | `(tactic| ststuck []) => `(tactic| fail "no fact")
+  | `(tactic| ststuck [$s]) => `(tactic|
+      (refine (SubR.stk ($s) hva).mono fun f e => ?_; (intros; (try dsimp only at *); simp only [fevalA, *]; done)))
+  | `(tactic| ststuck [$s, $rest,*]) => `(tactic| first
+      | (refine (SubR.stk ($s) hva).mono fun f e => ?_; (intros; (try dsimp only at *); simp only [fevalA, *]; done))
+      | ststuck [$rest,*])
+
+set_option hygiene false in
+macro_rules
+  | `(tactic| stc [$ss,*]) => `(tactic| first
+      | (split at hst
+         · rename_i va hva
+           stfind [$ss,*] [$ss,*]
+         · rename_i hva
+           ststuck [$ss,*]
+         · cases hst)
+      | (refine Ev.of 0 fun f _ => ?_; (intros; (try dsimp only at *); simp only [fevalA, *]; done)))
+
 set_option hygiene false in
 /-- The values of an operand that relate, made equal. -/
 macro "unify_rel" h:ident : tactic => `(tactic| first | subst $h:ident | cases $h:ident | skip)
