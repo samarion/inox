@@ -5,6 +5,7 @@ import Inox.BagInput.ClosureHook
 import Inox.BagInput.LamChecks
 import Inox.BagInput.Unints
 import Inox.Joined.Read
+import Inox.BagInput.GenericCopies
 
 /-!
 # The typed calls of the uninterpreted functions of an input with bags
@@ -17,7 +18,8 @@ of the functions of the encoded input next to these.
 
 * `unintDecl_of`: the interpretations of the input are of the types that it declares (`UnintDecl`), where
   they are of the types of the uninterpreted functions (`InterpsDeclared`), which `unintDeclCheck` checks;
-* `instsFit_of`: `InstsFit`, which the typing of encodings takes, from `instsFitCheck`;
+* `instsFit_of`: `InstsFit`, which the typing of encodings takes, from `instsFitCheck`, for functions
+  with type parameters too (`copyFit_gen`);
 * `interped_in`, `interped_out`: the uninterpreted functions of both inputs have typed interpretations.
 -/
 
@@ -239,10 +241,17 @@ def mergeSigsCheck (C : Coverage) (Re : InputRead) : Bool :=
       | _ => false
 
 /-- The instances `G0` of the functions of the encoded input are accepted next to the types of its
-uninterpreted functions (`relInstsOk`), and have one of each function of the input. -/
-def instsFitCheck (C : Coverage) (R0 Re : InputRead) (G0 : List Inst) : Bool :=
+uninterpreted functions (`relInstsOk`), and have one of each function of the input without type
+parameters. For a function with type parameters, both programs are closed, the uninterpreted functions
+of the encoded input have types without type parameters, and `genCopyCheck` accepts it with the
+instances `Gi` of the input. -/
+def instsFitCheck (C : Coverage) (R0 Re : InputRead) (Gi G0 : List Inst) : Bool :=
   relInstsOk Re.program (encSigs C R0 Re) G0 && mergeSigsCheck C Re &&
-    R0.funs.all fun | .FunDef g _ _ _ _ _ => G0.any (isInstOf g)
+    R0.funs.all fun
+      | .FunDef g tps _ _ _ _ => tps.isEmpty && G0.any (isInstOf g) ||
+          TypeOfSubst.closedCheck R0.program && TypeOfSubst.closedCheck Re.program &&
+            groundSigs (encSigs C R0 Re) &&
+            genCopyCheck R0.program Gi Re.program (G0 ++ sigInsts (encSigs C R0 Re)) g
 
 theorem encParams_zip (N : Names) : ∀ (ps : List Id) (ts : List Ty),
     encParams N (zip_params ps ts) = zip_params ps (encTys N ts)
@@ -280,9 +289,7 @@ theorem encInterp_of (hi : Re.interps = allInterps C R0 Re)
     cases he
     obtain ⟨ps, pts, r, b, gt, hl, hids, hEn⟩ := hE f is ks k hu _ hT
     obtain ⟨hgt, hp, hty, hg, hbo⟩ := interpInsts_spec hEn
-    have hgtd := instances_declared hUD (fun g nm tparams ids pts r body hl =>
-      ⟨(hF.funs g nm tparams ids pts r body hl).1, declCheck_funs hdc g nm tparams ids pts r body hl⟩)
-      (instDecl_of_all hgt)
+    have hgtd := instances_declared hUD (declCheck_funs hdc) hgt
     have hen : encInterp C R0 f = some (.Interpretation f [] ps (encTys C.names (erase_all ts0))
         (encTy C.names (erase u0)) (enc C.names (K_of C) R0.program
           (interpInsts C R0 (.FunctionType ts0 u0) ps b) [] (zip_params ps (erase_all ts0)) b)) := by
@@ -327,20 +334,32 @@ theorem instsFit_of (hi : Re.interps = allInterps C R0 Re)
     (hpf : progFitCheck C.names L.inv L.bi R0.program Re.program = true)
     (hef : eqFnsCheck C.names L.inv L.eq L.b1 L.b2 Re.funs = true)
     (hdc : declCheck R0 = true) (hUD : UnintDecl C R0) (hE : InterpsEncodable C R0)
-    (h : unintDeclCheck C R0 = true) {G0 : List Inst} (hif : instsFitCheck C R0 Re G0 = true) :
+    (h : unintDeclCheck C R0 = true) {Gi G0 : List Inst} (hwi : ∃ ga, TypeOfSubst.Within R0.program Gi ga)
+    (hif : instsFitCheck C R0 Re Gi G0 = true) :
     InstsFit C.names (K_of C) R0.program Re.program := by
   simp only [instsFitCheck, Bool.and_eq_true] at hif
   obtain ⟨⟨hG, hmc⟩, hfn⟩ := hif
+  obtain ⟨ga, hwi⟩ := hwi
+  have hF := progFit_of hb hpf hef
   refine ⟨fun t ht => by show erase (erase t) = t; rw [erase_erase, ht], refines_erase_self,
-    fun x e hx => hx ▸ freshOf_not_free e, rfl, _, G0, hG, fun g d hl => ?_, fun f us ts u hd => ?_,
+    fun x e hx => hx ▸ freshOf_not_free e, rfl, _, copiesFit_of hF hG
+      fun g nm tparams ids pts r body hl => ?_, fun f us ts u hd => ?_,
     fun f us ts u hm => encInterp_of hi hb hpf hef hdc hUD hE h hmc hm⟩
-  · obtain ⟨hm, a, b, c, d', e, rfl⟩ := lookup_fun_some hl
-    obtain ⟨i, him, hio⟩ := List.any_eq_true.1 (List.all_eq_true.1 hfn _ hm)
-    obtain ⟨g', us, ts, u⟩ | ⟨_, _, _, _⟩ := i
-    · simp only [isInstOf, decide_eq_true_eq] at hio
-      subst hio
-      exact ⟨us, ts, u, him⟩
-    · simp [isInstOf] at hio
+  · obtain ⟨hm, a, b, c, d, e, he⟩ := lookup_fun_some hl
+    simp only [FunDef.FunDef.injEq] at he
+    obtain ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩ := he
+    have h1 := List.all_eq_true.1 hfn _ hm
+    simp only [Bool.or_eq_true, Bool.and_eq_true, List.isEmpty_iff] at h1
+    rcases h1 with ⟨rfl, h1⟩ | ⟨⟨⟨hcl, hcle⟩, hgr⟩, hgen⟩
+    · left
+      obtain ⟨i, him, hio⟩ := List.any_eq_true.1 h1
+      refine ⟨rfl, ?_⟩
+      obtain ⟨g', us, ts, u⟩ | ⟨_, _, _, _⟩ := i
+      · simp only [isInstOf, decide_eq_true_eq] at hio
+        subst hio
+        exact ⟨us, ts, u, him⟩
+      · simp [isInstOf] at hio
+    · exact .inr (copyFit_gen hF hcl hcle hG hgr hwi hgen)
   · obtain ⟨rfl, ts', u', hT, hts, hu, -, hk, -⟩ := hUD f us ts u hd
     rw [hts, hu]
     exact List.mem_append_left _ (List.mem_map.2 ⟨_, mem_inSigs (entryAt_mem hk) hT, rfl⟩)

@@ -35,19 +35,19 @@ theorem declCheck_funs {R0 : InputRead} (h : declCheck R0 = true) :
   simp only [declCheck, Bool.and_eq_true, List.all_eq_true] at h
   exact h.2 _ (lookup_fun_some hl).1
 
-/-- The instances of the declared types have declared results, where the functions have no type parameters
-and have declared results. -/
+/-- The instances that `instances_ok` accepts have declared results, where the functions have declared
+results. -/
 theorem instances_declared {C : Coverage} {R0 : InputRead} (hU : UnintDecl C R0)
     (hfun : ∀ g nm tparams ids pts r body, lookup_fun R0.funs g = .Ok (.FunDef nm tparams ids pts r body) →
-      tparams = [] ∧ declared_type R0.sorts r = true) {gt : List Inst}
-    (hgt : ∀ i ∈ gt, InstDecl R0.program i) : InstResults (declared_type R0.sorts) gt := by
+      declared_type R0.sorts r = true) {gt : List Inst}
+    (hgt : instances_ok R0.program gt gt = true) : InstResults (declared_type R0.sorts) gt := by
   refine ⟨fun g us ts u hm => ?_, fun f us ts u hm => ?_⟩
-  · obtain ⟨nm, tparams, ids, pts, r, body, hl, -, e⟩ := hgt _ hm
-    obtain ⟨rfl, hr⟩ := hfun _ _ _ _ _ _ _ hl
+  · obtain ⟨nm, tparams, ids, pts, r, body, hl, -, e⟩ := instDecl_of_all hgt _ hm
+    have hus := Inox.Encoded.instances_ok_declared (Inox.Joined.instances_ok_mem hgt _ hm)
     refine declared_of_erase _ ?_
-    rw [e]; simp only [zip_params]; rw [erase_subst_nil]
-    exact declared_erase _ _ hr
-  · obtain ⟨-, ts', u', -, -, rfl, hd, -⟩ := hU _ _ _ _ (hgt _ hm)
+    rw [e]
+    exact declared_erase _ _ (declared_subst (ctxDeclared_zip hus) _ (hfun _ _ _ _ _ _ _ hl))
+  · obtain ⟨-, ts', u', -, -, rfl, hd, -⟩ := hU _ _ _ _ (instDecl_of_all hgt _ hm)
     simp only [declared_type, Bool.and_eq_true] at hd
     exact declared_of_erase _ hd.2
 
@@ -80,8 +80,7 @@ theorem admHooks_of (hO : O.Sound) (hTW : O.Answered) (hok : C.Ok) (h : coverChe
     hIF (fun x t => fv_erase x t)
     (fun t ht => declared_erase _ _ ht)
     (declCheck_ctors hdc)
-    (instances_declared hUD (fun g nm tparams ids pts r body hl =>
-      ⟨(hF.funs g nm tparams ids pts r body hl).1, declCheck_funs hdc g nm tparams ids pts r body hl⟩) (instDecl_of_all hgt))
+    (instances_declared hUD (declCheck_funs hdc) hgt)
 
 end
 

@@ -27,41 +27,6 @@ section
 variable {fs : List FunDef} {cs : List Constructor} {ss : List ADTSort} {is js : List Interpretation}
   {eqv : FunctionEquality} {ft : FunctionTypes} {gt : List Inst} {sub : List Param}
 
-theorem type_of_interps_lt : ∀ n : Nat,
-    (∀ e ctx, sizeOf e < n → type_of (.Program fs cs ss is eqv ft) gt sub ctx e =
-      type_of (.Program fs cs ss js eqv ft) gt sub ctx e) ∧
-    (∀ es ctx, sizeOf es < n → type_of_list (.Program fs cs ss is eqv ft) gt sub ctx es =
-      type_of_list (.Program fs cs ss js eqv ft) gt sub ctx es) ∧
-    ∀ es ctx k v, sizeOf es < n → type_of_pairs (.Program fs cs ss is eqv ft) gt sub ctx k v es =
-      type_of_pairs (.Program fs cs ss js eqv ft) gt sub ctx k v es
-  | 0 => ⟨fun _ _ h => absurd h (Nat.not_lt_zero _), fun _ _ h => absurd h (Nat.not_lt_zero _),
-      fun _ _ _ _ h => absurd h (Nat.not_lt_zero _)⟩
-  | n + 1 => by
-    obtain ⟨he, hl, hp⟩ := type_of_interps_lt n
-    have hb : ∀ t, bag_elem_type (.Program fs cs ss is eqv ft) t =
-        bag_elem_type (.Program fs cs ss js eqv ft) t := fun _ => rfl
-    have ho : ∀ a b, bag_op_type (.Program fs cs ss is eqv ft) a b =
-        bag_op_type (.Program fs cs ss js eqv ft) a b := fun a b => by
-      cases a <;> cases b <;> rfl
-    refine ⟨fun e ctx h => ?_, fun es ctx h => ?_, fun es ctx k v h => ?_⟩
-    · cases e <;> simp at h <;>
-        (first
-          | simp (disch := omega) only [type_of, he, hl, hp, ho, hb]
-            first | done | rfl | (rw [hp _ _ _ _ (by omega)])
-          | (unfold type_of; rfl))
-    · cases es <;> simp at h <;> simp (disch := omega) only [type_of_list, he, hl]
-    · cases es with
-      | nil => simp only [type_of_pairs]
-      | cons p es =>
-        obtain ⟨a, b⟩ := p
-        simp at h
-        simp (disch := omega) only [type_of_pairs, he, hp]
-
-/-- The type check of an expression doesn't read the interpretations of the program. -/
-theorem type_of_interps (ctx : List Param) (e : Expr) :
-    type_of (.Program fs cs ss is eqv ft) gt sub ctx e = type_of (.Program fs cs ss js eqv ft) gt sub ctx e :=
-  (type_of_interps_lt (sizeOf e + 1)).1 e ctx (Nat.lt_succ_self _)
-
 theorem instances_ok_interps : ∀ insts : List Inst, insts.all isInstance = true →
     instances_ok (.Program fs cs ss is eqv ft) gt insts = instances_ok (.Program fs cs ss js eqv ft) gt insts
   | [], _ => rfl
@@ -118,7 +83,11 @@ theorem checkVars_interps (L : BagLink) (C : Coverage) (G0 : List Inst) (LC : La
   have h6 : progFitCheck C.names L.inv L.bi ({ R0 with interps := is } : InputRead).program Re.program =
       progFitCheck C.names L.inv L.bi R0.program Re.program := by unfold progFitCheck; rfl
   have u1 : unintDeclCheck C { R0 with interps := is } = unintDeclCheck C R0 := rfl
-  have u2 : instsFitCheck C { R0 with interps := is } Re G0 = instsFitCheck C R0 Re G0 := rfl
+  have u2 : instsFitCheck C { R0 with interps := is } Re (LC.insts C R0) G0 =
+      instsFitCheck C R0 Re (LC.insts C R0) G0 := by
+    unfold instsFitCheck
+    simp only [InputRead.program, genCopyCheck_interps (is := is) (js := R0.interps)]
+    rfl
   have u3 : inSigs C { R0 with interps := is } = inSigs C R0 := rfl
   have u4 : encSigs C { R0 with interps := is } Re = encSigs C R0 Re := rfl
   have u5 : LC.insts C { R0 with interps := is } = LC.insts C R0 := rfl
@@ -189,13 +158,16 @@ theorem checkVars_interps_enc (L : BagLink) (C : Coverage) (G0 : List Inst) (LC 
   have h6 : progFitCheck C.names L.inv L.bi R0.program ({ Re with interps := js } : InputRead).program =
       progFitCheck C.names L.inv L.bi R0.program Re.program := by unfold progFitCheck; rfl
   have u4 : encSigs C R0 { Re with interps := js } = encSigs C R0 Re := rfl
-  have u2 : instsFitCheck C R0 { Re with interps := js } G0 = instsFitCheck C R0 Re G0 := by
+  have u2 : instsFitCheck C R0 { Re with interps := js } (LC.insts C R0) G0 =
+      instsFitCheck C R0 Re (LC.insts C R0) G0 := by
     have hm : mergeSigsCheck C { Re with interps := js } = mergeSigsCheck C Re := by
       unfold mergeSigsCheck
       simp only [t]
       rfl
     unfold instsFitCheck
     rw [hm, i, u4]
+    simp only [InputRead.program, genCopyCheck_interps_enc (is := js) (js := Re.interps)]
+    rfl
   have u6 : LC.instsE C R0 { Re with interps := js } = LC.instsE C R0 Re := rfl
   have h0 : ∀ n, checkedRanges C R0 { Re with interps := js } n = checkedRanges C R0 Re n := fun n => by
     have : ∀ m G, checkedSorts C.names C.sig.noPreds (elemTy C.elems) (fun j => C.sig.sig.quant j) C.ranges

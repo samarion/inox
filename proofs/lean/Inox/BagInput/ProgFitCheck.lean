@@ -10,7 +10,7 @@ import Inox.BagInput.Fit
 the constructors and
 sorts of the input are in the encoded program, with the encoded types of their fields, the sorts with
 an equality keep it, the encoder's datatypes and functions are as the encoder defines them, and the
-functions of the input have no type parameters and are in the encoded program at the encoded types.
+functions of the input are in the encoded program with their type parameters, at the encoded types.
 `progFit_of` gives `ProgFit` from it and from `bagsCheck`.
 -/
 
@@ -95,15 +95,14 @@ theorem funIs_eq {fs : List FunDef} {g : Id} {tp ids : List Id} {pts : List Ty} 
     rw [hl, h1, h2, h3, tysEq_eq h4, tyEq_eq h5, exprEq_eq h6]
   · cases h
 
-/-- The function `g` of `fs` has no type parameters, and its encoding in `fs'` has the encoded
+/-- The encoding in `fs'` of the function `g` of `fs` has its type parameters and the encoded
 types. -/
 def funOk (N : Names) (fs fs' : List FunDef) (g : Id) : Bool :=
   match lookup_fun fs g with
   | .Ok (.FunDef _ tparams _ pts r _) =>
-    tparams.isEmpty &&
       match lookup_fun fs' g with
       | .Ok (.FunDef _ tp' _ pts' r' _) =>
-        tp'.isEmpty && tysEq (erase_all pts') (encTys N (erase_all pts)) && tyEq (erase r') (encTy N (erase r))
+        tp' == tparams && tysEq (erase_all pts') (encTys N (erase_all pts)) && tyEq (erase r') (encTy N (erase r))
       | _ => false
   | _ => false
 
@@ -281,12 +280,10 @@ theorem progFit_of {N : Names} {inv bi eq b1 b2 : Id} {fs : List FunDef} {cs : L
     simp only [FunDef.FunDef.injEq] at he
     obtain ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩ := he
     have h := hfn _ hm
-    simp only [funOk, hl, Bool.and_eq_true, List.isEmpty_iff] at h
-    obtain ⟨rfl, h⟩ := h
-    refine ⟨rfl, ?_⟩
+    simp only [funOk, hl] at h
     split at h
     · rename_i nm' tp' ids' pts' r' body' hl'
-      simp only [Bool.and_eq_true, List.isEmpty_iff] at h
+      simp only [Bool.and_eq_true, beq_iff_eq] at h
       obtain ⟨⟨rfl, h1⟩, h2⟩ := h
       exact ⟨nm', ids', pts', r', body', hl', tysEq_eq h1, tyEq_eq h2⟩
     · cases h

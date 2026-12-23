@@ -36,7 +36,7 @@ def varsChecks (L : BagLink) (C : Coverage) (G0 : List Inst) (LC : LamsCert) (R0
       progFitCheck C.names L.inv L.bi R0.program Re.program),
     ("the uninterpreted functions of the input are of types of functions of the coverage",
       unintDeclCheck C R0),
-    ("the instances of the functions of the encoded input are typed", instsFitCheck C R0 Re G0),
+    ("the instances of the functions of the encoded input are typed", instsFitCheck C R0 Re (LC.insts C R0) G0),
     ("the instances of the functions that the lambdas of the input call are typed",
       relInstsOk R0.program (inSigs C R0) LC.inst),
     ("the instances of the functions that the lambdas of the encoded input call are typed",
@@ -103,7 +103,7 @@ theorem no_solution_of_checkVars (hO : O.Sound) (hR : O.Respects) (hE : O.ExtCoh
     simp only [coverCheck, Bool.and_eq_true] at h
     exact h.1.1.1.1.1.1.1.2) hfit hUD, fitBase_of_P hfit⟩
   have hEn := interpsEncodable_of hO h hfa hpl har hdc hUD hb hpf hef hm hit hP
-  have hIF := instsFit_of hi hb hpf hef hdc hUD hEn hud hif
+  have hIF := instsFit_of hi hb hpf hef hdc hUD hEn hud (within_of_rel (interped_in hud hid hEn) hli) hif
   have hmc : mergeSigsCheck C Re = true := by
     have h := hif
     simp only [instsFitCheck, Bool.and_eq_true] at h

@@ -1,6 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.BagInput.CheckFns
-import Inox.CmpChecked
+import Inox.BagInput.GenericCopies
 
 /-!
 # The bodies of lambdas with type parameters under substitutions
@@ -33,44 +33,6 @@ computable checks alone.
 namespace Inox.BagInput
 
 open Inox.Semantics Inox.Bags Inox.Encoded Inox.Input Inox.Joined
-
-/-- The uninterpreted functions of `U` have types without type parameters. -/
-def groundSigs (U : InterpSigs) : Bool :=
-  U.all fun (_, us, ts, u) => noTPs us && noTPs ts && noTP u
-
-theorem noTPs_mem : ∀ {ts : List Ty}, noTPs ts = true → ∀ t ∈ ts, noTP t = true
-  | [], _, _, h => by cases h
-  | t :: ts, h, x, hx => by
-    simp only [noTPs, Bool.and_eq_true] at h
-    rcases List.mem_cons.1 hx with rfl | hx
-    · exact h.1
-    · exact noTPs_mem h.2 x hx
-
-/-- Instances of functions next to the instances of uninterpreted functions without type parameters
-mention no type parameters in their instances of uninterpreted functions. -/
-theorem ground_of {G : List Inst} {U : InterpSigs} (hG : G.all isInstance = true) (hU : groundSigs U = true) :
-    TypeOfSubst.Ground (G ++ sigInsts U) := by
-  intro f us ts u hm
-  rcases List.mem_append.1 hm with hm | hm
-  · have := List.all_eq_true.1 hG _ hm; simp [isInstance] at this
-  · obtain ⟨⟨f', us', ts', u'⟩, hm', he⟩ := List.mem_map.1 hm
-    simp only [Inst.Interp.injEq] at he
-    obtain ⟨rfl, rfl, rfl, rfl⟩ := he
-    have := List.all_eq_true.1 hU _ hm'
-    simp only [Bool.and_eq_true] at this
-    exact ⟨noTPs_mem this.1.1, noTPs_mem this.1.2, this.2⟩
-
-/-- The instances of functions that `relInstsOk` accepts, next to the instances of uninterpreted
-functions with typed interpretations, are within a table that `instances_ok` accepts. -/
-theorem within_of_rel {P : Program} {U : InterpSigs} {G : List Inst} (hU : Interped P U)
-    (h : relInstsOk P U G = true) : ∃ ga, TypeOfSubst.Within P (G ++ sigInsts U) ga := by
-  obtain ⟨ga, hga, hm, -⟩ := instsOk_complete hU h
-  refine ⟨ga, ⟨hga, hm, fun g us ts u hi => ?_⟩⟩
-  simp only [relInstsOk, Bool.and_eq_true] at h
-  rcases List.mem_append.1 hi with hi | hi
-  · exact instances_ok_mem h.2 _ hi
-  · obtain ⟨⟨f', us', ts', u'⟩, -, he⟩ := List.mem_map.1 hi
-    cases he
 
 /-- The context of the body of an entry is `TypeOfSubst.bodyCtx`. -/
 theorem lamBodyCtx_eq (sub ps ctx : List Param) : lamBodyCtx sub ps ctx = TypeOfSubst.bodyCtx sub ps ctx := rfl
@@ -143,7 +105,8 @@ theorem LamsCert.subst_of (H : FnsChecked L C lams es G0 LC R0 Re)
   have hEn : InterpsEncodable C R0 := fun f is ks k hm => by rw [hun] at hm; cases hm
   have hia : Re.interps = allInterps C R0 Re := by
     rw [hi]; simp [allInterps, encInterps, hun]
-  have hIF := instsFit_of hia H.bags H.prog H.eqFns H.declared hUD hEn H.unintDecl H.instsFit
+  have hIF := instsFit_of hia H.bags H.prog H.eqFns H.declared hUD hEn H.unintDecl
+    (within_of_rel (interped_in H.unintDecl hid hEn) H.instsLams) H.instsFit
   have hmc : mergeSigsCheck C Re = true := by
     have h := H.instsFit
     simp only [instsFitCheck, Bool.and_eq_true] at h
@@ -167,16 +130,6 @@ theorem LamsCert.subst_of (H : FnsChecked L C lams es G0 LC R0 Re)
   exact lamSubst_of hcl0 hcle hwi hgi hwe hge hD hsub htc (hE ps b ctx xs c hm)
 
 
-/-- The type parameters among `xs` that the checks of a body `b` read at `[]`: those that comparisons or
-equalities read (`Sc`), those that equalities read (`Se`), and those that the first-order keys of merges
-read (`Sf`). -/
-def checkedTps (P : Program) (gt : List Inst) (ctx : List Param) (b : Expr) (xs : List Id) :
-    List Id × List Id × List Id :=
-  let Se := xs.filter fun x => !TypeOfSubst.cmpF P gt [] (TypeOfSubst.gE (program_sorts P) x) ctx b
-  let Sc := xs.filter fun x => !TypeOfSubst.cmpF P gt [] (TypeOfSubst.gC x) ctx b || Se.contains x
-  let Sf := xs.filter fun x => !TypeOfSubst.cmpF P gt [] (TypeOfSubst.gFo x) ctx b
-  (Sc, Se, Sf)
-
 /-- **The check of the comparisons of the encoded body of an entry with the type parameters `xs`**:
 the types that the encoded body and the bodies of the instances of `Ge` compare have no type
 parameters, or the body has no `PropAssume` and the type parameters of these types are among those that
@@ -185,10 +138,9 @@ def lamCmpCheck (N : Bags.Names) (Pi : Program) (Gi : List Inst) (Pe : Program) 
     (ps : List Param) (b : Expr) (ctx : List Param) (xs : List Id) (c : LamCert) : Bool :=
   (TypeOfSubst.gcmpE Pe Ge [] (lamBodyCtx [] c.ps' (encParams N ctx)) c.body' && TypeOfSubst.gBodies Pe Ge) ||
     (!anyE TypeOfSubst.isPA (fun _ => false) b &&
-      match checkedTps Pi Gi (lamBodyCtx [] ps ctx) b xs with
-      | (Sc, Se, Sf) =>
-        TypeOfSubst.cmpF Pe Ge [] (TypeOfSubst.kMaps Sc Se Sf) (lamBodyCtx [] c.ps' (encParams N ctx)) c.body' &&
-          TypeOfSubst.bodiesF Pe Ge (TypeOfSubst.kMaps Sc Se Sf))
+      TypeOfSubst.cmpF Pe Ge [] (chkMaps (checkedTps Pi Gi (lamBodyCtx [] ps ctx) b xs) fun _ => false)
+          (lamBodyCtx [] c.ps' (encParams N ctx)) c.body' &&
+        TypeOfSubst.bodiesF Pe Ge (chkMaps (checkedTps Pi Gi (lamBodyCtx [] ps ctx) b xs) fun _ => false))
 
 section
 variable {N : Bags.Names} {inv bi eq : Id} {fs : List FunDef} {cs : List Constructor} {ss : List ADTSort}
@@ -208,45 +160,10 @@ theorem lamEncCmp_of (hF : ProgFit N inv bi eq fs cs ss fs' cs' ss' is2 eqv2 ft2
     LamEncCmp N (.Program fs cs ss is eqv ft) (.Program fs' cs' ss' is2 eqv2 ft2) Ge ps b ctx c := by
   intro σ hd gt0 U hok0 hU
   simp only [lamCmpCheck, Bool.or_eq_true, Bool.and_eq_true, Bool.not_eq_true'] at h
-  rcases h with ⟨h1, h2⟩ | ⟨hpa, h⟩
+  rcases h with ⟨h1, h2⟩ | ⟨⟨hpa, h1⟩, h2⟩
   · exact ⟨TypeOfSubst.gcmpE_sound h1 _, TypeOfSubst.gBodies_sound h2 _⟩
   have hb := (TypeOfSubst.type_of_at_subst hwi.sigOk hwi.arity hwi.interpOk hgi hok0 hcl hU0 hU).2 hpa
-  have hsty : ∀ y, TypeOfSubst.sty (encParams N σ) (.TypeParameter y) =
-      encTy N (TypeOfSubst.sty σ (.TypeParameter y)) := fun y => erase_subst_enc N σ (.TypeParameter y)
-  have hwb : sort_has_equality ss' N.wbag = true := by
-    have := hF.wrap.2
-    unfold sort_has_equality; rw [this]
-  rcases hS : checkedTps (.Program fs cs ss is eqv ft) Gi (lamBodyCtx [] ps ctx) b xs with ⟨Sc, Se, Sf⟩
-  rw [hS] at h
-  obtain ⟨h1, h2⟩ := h
-  simp only [checkedTps, Prod.mk.injEq] at hS
-  obtain ⟨eSc, eSe, eSf⟩ := hS
-  have mSe : ∀ y ∈ Se, eq_type ss (eq_sorts cs ss true) true (TypeOfSubst.sty σ (.TypeParameter y)) = true :=
-    fun y hy => by
-      rw [← eSe] at hy
-      have hx := (List.mem_filter.1 hy).2
-      simp only [Bool.not_eq_true'] at hx
-      exact TypeOfSubst.eq_checked hb hx
-  have hC := TypeOfSubst.chkTo_kMaps (P := .Program fs' cs' ss' is2 eqv2 ft2) (σ := encParams N σ)
-    (Sc := Sc) (Se := Se) (Sf := Sf)
-    (fun y hy => by
-      rw [hsty]
-      refine TypeOfSubst.cmp_enc hF.cmpSorts hF.cmpBag _ ?_
-      rw [← eSc] at hy
-      simp only [List.mem_filter, Bool.or_eq_true, Bool.not_eq_true', List.contains_iff_mem] at hy
-      rcases hy.2 with hx | hx
-      · exact TypeOfSubst.cmp_checked hb hx
-      · exact TypeOfSubst.eq_cmp hF.eqOwn hF.eqCmp _
-          (TypeOfSubst.declared_sty hd (by simp [declared_type])) (TypeOfSubst.eq_checked hb hx.2))
-    (fun y hy => by
-      rw [hsty]
-      exact TypeOfSubst.eq_enc hF.sort hF.eqSorts hwb _ (mSe y hy))
-    (fun y hy => by
-      rw [hsty]
-      rw [← eSf] at hy
-      have hx := (List.mem_filter.1 hy).2
-      simp only [Bool.not_eq_true'] at hx
-      exact TypeOfSubst.fo_enc hF.foSorts _ (TypeOfSubst.fo_checked hb hx))
+  have hC := chkTo_checked hF (xs := xs) hb hd (q := fun _ => false) fun _ h => nomatch h
   exact ⟨TypeOfSubst.cmpF_cmpE hC _ _ h1, TypeOfSubst.bodiesF_sound hC h2⟩
 
 end

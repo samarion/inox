@@ -63,16 +63,13 @@ theorem interp_enc (hO : O.Sound) (h : coverCheck L C R0 Re = true)
     simp only [coverCheck, Bool.and_eq_true] at h
     exact h.1.1.1.1.1.1.1.2
   have hW := plainCheck_sort hpl
-  have hPF := progFit_of hb hpf hef
   have hck : value_checks O R0.program gt (O.lambdas R0.program) (.FunctionType ts u) (.ClosureV qs b (.Env [] [])) = true :=
     value_checks_closed hts hu hq hp hT
   have hbody : bodyCtx [] [] qs = zip_params (param_ids qs) ts := by
     simp only [bodyCtx, subst_nils, hq, hts, QEquiv.append_params_nil']
   exact pureEnc_of_fit hel hfit.1 hO hgt har (fitBase_eqSorts hfit.2) hW
     (fun c s fl hm => ⟨(plainCheck_mem hpl c s fl hm).1, declared_noBagPs hW fl (plainCheck_mem hpl c s fl hm).2⟩)
-    ((instances_declared hUD
-      (fun g nm tparams ids pts r body hl => ⟨(hPF.funs g nm tparams ids pts r body hl).1,
-        declCheck_funs hdc g nm tparams ids pts r body hl⟩) (instDecl_of_all hgt)).mono fun u h =>
+    ((instances_declared hUD (declCheck_funs hdc) hgt).mono fun u h =>
       declared_noBag hW u h) hd hck
 
 /-- The context without variables of an interpretation. -/

@@ -15,9 +15,11 @@ import Inox.Joined.InstOk
 (`ProgFit`), which a check can decide, and from instances of the encoded program built for the
 instances of the input (`value_insts`): instances are monomorphic, so the encoder's `get` and `inv`
 have instances (`getI`, `invI`) at the types of elements that an encoding uses only (`bagIs`), whose
-bodies type check (`getBody_typed`, `invBody_typed`); the functions of the input, which have no
-type parameters, have the instances of `G0`, which `ProgFit` asks `instances_ok` to accept, at the
-encoded type arguments (`copyI`). `enc_typed_insts` puts them together.
+bodies type check (`getBody_typed`, `invBody_typed`); each instance of a function of the input has
+instances of the encoded program, among which one at the encoded type arguments (`CopiesFit`): for a
+function without type parameters, a copy of its instance in a table `G0` that `relInstsOk` accepts
+(`copyI`, `copyFit_mono`), and for one with type parameters, the substituted table of
+`BagInput.copyFit_gen`. `enc_typed_insts` puts them together.
 -/
 
 namespace Inox.Encoded
@@ -408,8 +410,7 @@ structure ProgFit (N : Names) (inv bi eq : Id) (fs : List FunDef) (cs : List Con
   wrap : HasWrap N eq (.Program fs' cs' ss' is2 eqv2 ft2)
   bagFns : HasBagFns N inv bi (.Program fs' cs' ss' is2 eqv2 ft2)
   funs : ∀ g nm tparams ids pts r body, lookup_fun fs g = .Ok (.FunDef nm tparams ids pts r body) →
-    tparams = [] ∧
-    ∃ nm' ids' pts' r' body', lookup_fun (fs') g = .Ok (.FunDef nm' [] ids' pts' r' body') ∧
+    ∃ nm' ids' pts' r' body', lookup_fun (fs') g = .Ok (.FunDef nm' tparams ids' pts' r' body') ∧
       erase_all pts' = encTys N (erase_all pts) ∧ erase r' = encTy N (erase r)
   getInv : N.get ≠ inv
   /-- The encoder's `equals` and `sameOn`. -/
@@ -524,18 +525,18 @@ variable {N : Names} {K : EncCfg} {inv bi eq : Id} {fs : List FunDef} {cs : List
 theorem call_types (hF : ProgFit N inv bi eq fs cs ss fs' cs' ss' is2 eqv2 ft2)
     (hgt : ∀ i ∈ gt, InstDecl (.Program fs cs ss is' eqv ft) i)
     (hgt' : ∀ i ∈ gt', InstDecl (.Program fs' cs' ss' is2 eqv2 ft2) i)
-    {g : Id} {tps tps' : List Ty} {nm : Id} {itps ts : List Ty} {u : Ty}
+    {g : Id} {tps : List Ty} {nm : Id} {itps ts : List Ty} {u : Ty}
     (hf : find_instance gt g tps = some (.Instance nm itps ts u))
     {nm' : Id} {itps' ts' : List Ty} {u' : Ty}
-    (hf' : find_instance gt' g tps' = some (.Instance nm' itps' ts' u')) :
+    (hf' : find_instance gt' g (encTys N tps) = some (.Instance nm' itps' ts' u')) :
     erase_all ts' = encTys N (erase_all ts) ∧ erase u' = encTy N (erase u) := by
   obtain ⟨nm0, tparams, ids, pts, r, body, hl⟩ := found_fun hgt hf
-  obtain ⟨rfl, nm1, ids', pts', r', body', hl', hp, hr⟩ := hF.funs g _ _ _ _ _ _ hl
+  obtain ⟨nm1, ids', pts', r', body', hl', hp, hr⟩ := hF.funs g _ _ _ _ _ _ hl
   have e := found_types hgt hf hl
   have e' := found_types hgt' hf' hl'
-  simp only [zip_params, erase_substs_nil, erase_subst_nil] at e e'
-  rw [e.1, e.2, e'.1, e'.2]
-  exact ⟨hp, hr⟩
+  rw [e.1, e.2, e'.1, e'.2, ← Inox.QEquiv.subst_erase_all, hp, ← Inox.QEquiv.subst_erase, hr, ← encParams_zip,
+    subst_encTys, subst_encTy, erase_all_enc, erase_enc, Inox.QEquiv.subst_erase_all, Inox.QEquiv.subst_erase]
+  exact ⟨rfl, rfl⟩
 
 /-- The field types of the constructors of the input, in the encoded program, at the encoded type
 arguments. -/
@@ -1055,11 +1056,14 @@ of `G0` are. -/
 theorem copyI_ok (hF : ProgFit N inv bi eq fs cs ss fs' cs' ss' is2 eqv2 ft2) {G0 Gx : List Inst}
     (h0 : instances_ok (.Program fs' cs' ss' is2 eqv2 ft2) Gx G0 = true)
     {g : Id} (hhas : ∃ us ts u, Inst.Instance g us ts u ∈ G0) {us ts : List Ty} {u : Ty}
-    {gg : List Inst} (hi : instances_ok (.Program fs cs ss is' eqv ft) gg [.Instance g us ts u] = true) :
+    {gg : List Inst} (hi : instances_ok (.Program fs cs ss is' eqv ft) gg [.Instance g us ts u] = true)
+    (htp : ∀ nm tparams ids pts r body, lookup_fun fs g = .Ok (.FunDef nm tparams ids pts r body) →
+      tparams = []) :
     instances_ok (.Program fs' cs' ss' is2 eqv2 ft2) Gx [copyI N G0 (.Instance g us ts u)] = true ∧
       ∃ ts' u', copyI N G0 (.Instance g us ts u) = .Instance g (encTys N (erase_all us)) ts' u' := by
   obtain ⟨nm, tparams, ids, pts, r, body, hl, hn⟩ := instances_ok_arity hi
-  obtain ⟨rfl, nm', ids', pts', r', body', hl', -⟩ := hF.funs g _ _ _ _ _ _ hl
+  obtain rfl := htp _ _ _ _ _ _ hl
+  obtain ⟨nm', ids', pts', r', body', hl', -⟩ := hF.funs g _ _ _ _ _ _ hl
   obtain rfl : us = [] := by cases us <;> simp [ids_fit_exactly] at hn ⊢
   obtain ⟨us0, ts0, u0, hm0⟩ := hhas
   have hsome : (G0.find? (isInstOf g)).isSome := by
@@ -1094,17 +1098,29 @@ def EncInterp (N : Names) (K : EncCfg) (P P' : Program) (f : Id) (us ts : List T
         b' = enc N K P gi [] ctx b ∧ encParams N ctx = zip_params ps ts ∧ encTy N T = erase u ∧
         pure_expr (program_sorts P') b' = true)
 
-/-- What `value_insts` takes of the instances of the encoded program `P'` of the input `P`: instances of
-the functions, among which one of each function of the input, accepted next to the declared types `U` of
-uninterpreted functions (`relInstsOk`). `U` has the types of those of the input, and typed
-interpretations of all. -/
+/-- The instances of the encoded program `P'` that stand for an instance of the function `g` of the input
+`P` at type arguments `us`, in a table `gi` that `instances_ok` accepts: some instances `Gc`, among which
+one of `g` at the encoded type arguments, each accepted under any table of the declared types that has
+`Gc` and the instances of the uninterpreted functions `U`. -/
+def CopyFit (N : Names) (P P' : Program) (U : InterpSigs) (g : Id) : Prop :=
+  ∀ gi us ts u, instances_ok P gi gi = true → Inst.Instance g us ts u ∈ gi →
+    ∃ Gc : List Inst, (∀ i ∈ Gc, InstDecl P' i) ∧
+      (∃ ts' u', Inst.Instance g (encTys N (erase_all us)) ts' u' ∈ Gc) ∧
+      ∀ T : List Inst, (∀ i ∈ T, InstDecl P' i) → (∀ i ∈ Gc ++ sigInsts U, i ∈ T) →
+        ∀ i ∈ Gc, instances_ok P' T [i] = true
+
+/-- `CopyFit` for every function. -/
+def CopiesFit (N : Names) (P P' : Program) (U : InterpSigs) : Prop := ∀ g, CopyFit N P P' U g
+
+/-- What `value_insts` takes of the instances of the encoded program `P'` of the input `P`: instances
+that stand for those of the functions of the input (`CopiesFit`), next to the declared types `U` of
+uninterpreted functions. `U` has the types of those of the input, and typed interpretations of all. -/
 structure InstsFit (N : Names) (K : EncCfg) (P P' : Program) : Prop where
   elemTy : ∀ t, erase t = t → erase (K.elemTy t) = t
   refines : ∀ base, Refines (K.elemTy base) base
   fresh : ∀ x e, K.fresh e = x → occurs_free x e = false
   merge : K.merge = none
-  insts : ∃ (U : InterpSigs) (G0 : List Inst), relInstsOk P' U G0 = true ∧
-    (∀ g d, lookup_fun (instFuns P) g = .Ok d → ∃ us ts u, Inst.Instance g us ts u ∈ G0) ∧
+  insts : ∃ (U : InterpSigs), CopiesFit N P P' U ∧
     (∀ f us ts u, InstDecl P (.Interp f us ts u) →
       (f, encTys N (erase_all us), encTys N (erase_all ts), encTy N (erase u)) ∈ U) ∧
     ∀ f us ts u, (f, us, ts, u) ∈ U → EncInterp N K P P' f us ts u
@@ -1227,6 +1243,34 @@ theorem interps_need {K : EncCfg} (hF : ProgFit N inv bi eq fs cs ss fs' cs' ss'
           fun A hA => hbg A (List.mem_append_left _ hA)
       · exact hall gt' hdt hsub hc2 (fun A hA => hbg A (List.mem_append_right _ hA)) f' us' ts' u' hm
 
+/-- **`CopyFit` for a function without type parameters**: a copy of an instance of the function in
+instances `G0` of the encoded program that `relInstsOk` accepts. -/
+theorem copyFit_mono (hF : ProgFit N inv bi eq fs cs ss fs' cs' ss' is2 eqv2 ft2) {U : InterpSigs}
+    {G0 : List Inst} (h0 : relInstsOk (.Program fs' cs' ss' is2 eqv2 ft2) U G0 = true) {g : Id}
+    (htp : ∀ nm tparams ids pts r body, lookup_fun fs g = .Ok (.FunDef nm tparams ids pts r body) →
+      tparams = []) (hhas : ∃ us ts u, Inst.Instance g us ts u ∈ G0) :
+    CopyFit N (.Program fs cs ss is' eqv ft) (.Program fs' cs' ss' is2 eqv2 ft2) U g := by
+  intro gi us ts u hgi hm
+  simp only [relInstsOk, Bool.and_eq_true] at h0
+  replace h0 := h0.2
+  have hi := Inox.Joined.instances_ok_mem hgi _ hm
+  have hc := copyI_ok hF h0 hhas hi htp
+  obtain ⟨ts', u', hcp⟩ := hc.2
+  refine ⟨copyI N G0 (.Instance g us ts u) :: G0, fun i hi => ?_, ⟨ts', u', by rw [← hcp]; exact
+    List.mem_cons_self⟩, fun T hT hsub i hi => ?_⟩
+  · rcases List.mem_cons.1 hi with rfl | hi
+    · exact instDecl_of_ok hc.1
+    · exact instDecl_of_all h0 i hi
+  · have hs : ∀ i ∈ G0 ++ sigInsts U, i ∈ T := fun i hi => hsub i (by
+      rcases List.mem_append.1 hi with hi | hi
+      · exact List.mem_append_left _ (List.mem_cons_of_mem _ hi)
+      · exact List.mem_append_right _ hi)
+    have hA : Inox.Joined.InstAgree (Inox.Joined.instL (G0 ++ sigInsts U)) (Inox.Joined.instL T) :=
+      instAgree_of_decl (fun i hi => hT i (hs i hi)) hT hs
+    rcases List.mem_cons.1 hi with rfl | hi
+    · exact instances_ok_mono hA _ hc.1
+    · exact instances_ok_mono hA _ (Inox.Joined.instances_ok_mem h0 _ hi)
+
 /-- The instances under which the encoding of a value with the instances `gt` of the input checks,
 at the types of elements of `L` whose values hold no functions. -/
 theorem value_insts {K : EncCfg} (hF : ProgFit N inv bi eq fs cs ss fs' cs' ss' is2 eqv2 ft2)
@@ -1238,10 +1282,8 @@ theorem value_insts {K : EncCfg} (hF : ProgFit N inv bi eq fs cs ss fs' cs' ss' 
       ∀ i ∈ gt, ∀ f us ts u, i = .Interp f us ts u →
         .Interp f (encTys N (erase_all us)) (encTys N (erase_all ts)) (encTy N (erase u)) ∈ gt' := by
   obtain ⟨b1, b2, same, keys, c1, c2, hn, hE⟩ := hF.eqFns
-  obtain ⟨U, G0, h0, hhas, hUi, hUe⟩ := hK.insts
+  obtain ⟨U, hCF, hUi, hUe⟩ := hK.insts
   obtain ⟨LU, gi, ge, hLU, hgi, hge, hneed⟩ := interps_need hF hK U hUe
-  simp only [relInstsOk, Bool.and_eq_true] at h0
-  replace h0 := h0.2
   have hgg := instances_ok_append hgi hgt (Inox.Joined.funsOk_of_ok hgi)
   have hdgg := instDecl_of_all hgg
   let L0 := (LU ++ L).filter (comparable_type (comparable_sorts cs' ss'))
@@ -1249,22 +1291,37 @@ theorem value_insts {K : EncCfg} (hF : ProgFit N inv bi eq fs cs ss fs' cs' ss' 
     fun B h => List.mem_filter.1 h
   have hLL : ∀ B ∈ LU ++ L, erase B = B ∧ declared_type ss' B = true := fun B h =>
     (List.mem_append.1 h).elim (hLU B) fun h => ⟨hL B h, hLd B h⟩
-  let Gx := G0 ++ sigInsts U
-  let copies := ((gi ++ gt).filter isInstance).map (copyI N G0)
-  let gt' := bagIs N inv eq same L0 ++ (Gx ++ copies ++ ge)
-  have hc : ∀ g us ts u, .Instance g us ts u ∈ gi ++ gt →
-      instances_ok (.Program fs' cs' ss' is2 eqv2 ft2) Gx [copyI N G0 (.Instance g us ts u)] = true ∧
-      ∃ ts' u', copyI N G0 (.Instance g us ts u) = .Instance g (encTys N (erase_all us)) ts' u' := by
-    intro g us ts u hi
-    obtain ⟨d, hd⟩ := Inox.Joined.funsOk_of_ok hgg g us ts u hi
-    exact copyI_ok hF h0 (hhas g _ hd) (Inox.Joined.instances_ok_mem hgg _ hi)
-  have hcop : ∀ i ∈ copies, instances_ok (.Program fs' cs' ss' is2 eqv2 ft2) Gx [i] = true := by
-    intro i hi
-    obtain ⟨j, hj, rfl⟩ := List.mem_map.1 hi
-    obtain ⟨hj, hi'⟩ := List.mem_filter.1 hj
+  have hex : ∀ j : Inst, ∃ Gc : List Inst, j ∈ gi ++ gt → ∀ g us ts u, j = .Instance g us ts u →
+      (∀ i ∈ Gc, InstDecl (.Program fs' cs' ss' is2 eqv2 ft2) i) ∧
+      (∃ ts' u', Inst.Instance g (encTys N (erase_all us)) ts' u' ∈ Gc) ∧
+      ∀ T : List Inst, (∀ i ∈ T, InstDecl (.Program fs' cs' ss' is2 eqv2 ft2) i) →
+        (∀ i ∈ Gc ++ sigInsts U, i ∈ T) → ∀ i ∈ Gc, instances_ok (.Program fs' cs' ss' is2 eqv2 ft2) T [i] = true := by
+    intro j
     cases j with
-    | Instance g us ts u => exact (hc g us ts u hj).1
-    | Interp => cases hi'
+    | Instance g us ts u =>
+      by_cases hj : Inst.Instance g us ts u ∈ gi ++ gt
+      · obtain ⟨Gc, h1, h2, h3⟩ := hCF g _ us ts u hgg hj
+        exact ⟨Gc, fun _ g' us' ts' u' he => by cases he; exact ⟨h1, h2, h3⟩⟩
+      · exact ⟨[], fun h => absurd h hj⟩
+    | Interp => exact ⟨[], fun _ _ _ _ _ he => by cases he⟩
+  let Gc : Inst → List Inst := fun j => Classical.choose (hex j)
+  have hGc : ∀ g us ts u, Inst.Instance g us ts u ∈ gi ++ gt →
+      (∀ i ∈ Gc (.Instance g us ts u), InstDecl (.Program fs' cs' ss' is2 eqv2 ft2) i) ∧
+      (∃ ts' u', Inst.Instance g (encTys N (erase_all us)) ts' u' ∈ Gc (.Instance g us ts u)) ∧
+      ∀ T : List Inst, (∀ i ∈ T, InstDecl (.Program fs' cs' ss' is2 eqv2 ft2) i) →
+        (∀ i ∈ Gc (.Instance g us ts u) ++ sigInsts U, i ∈ T) →
+        ∀ i ∈ Gc (.Instance g us ts u), instances_ok (.Program fs' cs' ss' is2 eqv2 ft2) T [i] = true :=
+    fun g us ts u hm => Classical.choose_spec (hex _) hm g us ts u rfl
+  let copies := (gi ++ gt).flatMap fun j => match j with
+    | .Instance .. => Gc j
+    | .Interp .. => []
+  have hcm : ∀ i ∈ copies, ∃ g us ts u, Inst.Instance g us ts u ∈ gi ++ gt ∧ i ∈ Gc (.Instance g us ts u) := by
+    intro i hi
+    obtain ⟨j, hj, hi⟩ := List.mem_flatMap.1 hi
+    cases j with
+    | Instance g us ts u => exact ⟨g, us, ts, u, hj, hi⟩
+    | Interp => cases hi
+  let gt' := bagIs N inv eq same L0 ++ (sigInsts U ++ copies ++ ge)
   have hb := bagIs_ok hF hn hE (fun B h => (hLL B (hL0 B h).1).1) (fun B h => (hL0 B h).2)
     (fun B h => (hLL B (hL0 B h).1).2)
   have hUd : ∀ i ∈ sigInsts U, InstDecl (.Program fs' cs' ss' is2 eqv2 ft2) i := by
@@ -1272,29 +1329,35 @@ theorem value_insts {K : EncCfg} (hF : ProgFit N inv bi eq fs cs ss fs' cs' ss' 
     obtain ⟨⟨f, us, ts, u⟩, hm, rfl⟩ := List.mem_map.1 hi
     obtain ⟨-, g, vs, ps, pts, r, b', hl, -, hts, hu, -⟩ := hUe f us ts u hm
     exact ⟨g, vs, ps, pts, r, b', hl, hts, hu⟩
-  have hGx : ∀ i ∈ Gx, InstDecl (.Program fs' cs' ss' is2 eqv2 ft2) i := fun i hi =>
-    (List.mem_append.1 hi).elim (instDecl_of_all h0 i) (hUd i)
   have hd : ∀ i ∈ gt', InstDecl (.Program fs' cs' ss' is2 eqv2 ft2) i := by
     intro i hi
     rcases List.mem_append.1 hi with hi | hi
     · exact instDecl_of_all hb i hi
     rcases List.mem_append.1 hi with hi | hi
-    · exact (List.mem_append.1 hi).elim (hGx i) fun h => instDecl_of_ok (hcop i h)
+    · rcases List.mem_append.1 hi with hi | hi
+      · exact hUd i hi
+      · obtain ⟨g, us, ts, u, hm, hi⟩ := hcm i hi
+        exact (hGc g us ts u hm).1 i hi
     · exact instDecl_of_all hge i hi
-  have hAx := instAgree_of_decl hGx hd fun i hi =>
-    List.mem_append_right _ (List.mem_append_left _ (List.mem_append_left _ hi))
+  have hcop : ∀ i ∈ copies, instances_ok (.Program fs' cs' ss' is2 eqv2 ft2) gt' [i] = true := by
+    intro i hi
+    obtain ⟨g, us, ts, u, hm, hi⟩ := hcm i hi
+    refine (hGc g us ts u hm).2.2 gt' hd (fun j hj => ?_) i hi
+    refine List.mem_append_right _ (List.mem_append_left _ ?_)
+    rcases List.mem_append.1 hj with hj | hj
+    · exact List.mem_append_right _ (List.mem_flatMap.2 ⟨.Instance g us ts u, hm, hj⟩)
+    · exact List.mem_append_left _ hj
   have hin : ∀ f us ts u, .Interp f us ts u ∈ gi ++ gt →
       .Interp f (encTys N (erase_all us)) (encTys N (erase_all ts)) (encTy N (erase u)) ∈ gt' := by
     intro f us ts u hm
-    exact List.mem_append_right _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _
-      (List.mem_map.2 ⟨_, hUi f us ts u (hdgg _ hm), rfl⟩))))
+    exact List.mem_append_right _ (List.mem_append_left _ (List.mem_append_left _
+      (List.mem_map.2 ⟨_, hUi f us ts u (hdgg _ hm), rfl⟩)))
   have hcalls : CoversCalls N (gi ++ gt) gt' := by
     refine ⟨fun g tps i hf => ?_, fun f tps nm itps ts u hf => ?_⟩
     · obtain ⟨hm, us, ts, u, rfl, hus⟩ := find_instance_mem hf
-      obtain ⟨-, ts1, u1, hcp⟩ := hc g us ts u hm
-      have hmc : copyI N G0 (.Instance g us ts u) ∈ copies :=
-        List.mem_map_of_mem (List.mem_filter.2 ⟨hm, rfl⟩)
-      rw [hcp] at hmc
+      obtain ⟨ts1, u1, hcp⟩ := (hGc g us ts u hm).2.1
+      have hmc : Inst.Instance g (encTys N (erase_all us)) ts1 u1 ∈ copies :=
+        List.mem_flatMap.2 ⟨.Instance g us ts u, hm, hcp⟩
       exact find_instance_of_mem (List.mem_append_right _ (List.mem_append_left _ (List.mem_append_right _ hmc)))
         (by rw [erase_all_enc, erase_all_erase_all, hus])
     · obtain ⟨hm, us, ts', u', he, hus⟩ := find_interp_mem hf
@@ -1329,10 +1392,8 @@ theorem value_insts {K : EncCfg} (hF : ProgFit N inv bi eq fs cs ss fs' cs' ss' 
       (Inox.Joined.instances_ok_mem hb _ hi)
   rcases List.mem_append.1 hi with hi | hi
   · rcases List.mem_append.1 hi with hi | hi
-    · rcases List.mem_append.1 hi with hi | hi
-      · exact instances_ok_mono hAx _ (Inox.Joined.instances_ok_mem h0 _ hi)
-      · exact hsig i hi
-    · exact instances_ok_mono hAx _ (hcop i hi)
+    · exact hsig i hi
+    · exact hcop i hi
   · exact instances_ok_mono (instAgree_of_decl (instDecl_of_all hge) hd fun i hi =>
       List.mem_append_right _ (List.mem_append_right _ hi)) _ (Inox.Joined.instances_ok_mem hge _ hi)
 
