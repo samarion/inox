@@ -4833,7 +4833,7 @@ def readPiSort (c : Ctx) (outs : List Id) : Sexp → Option Ty
       | (.expr [.atom "!", .atom "Int", .atom ":var", .atom x], _) =>
         if outs.contains x then none else some (Param.Param x .IntegerType)
       | (.expr [.atom "!", .atom "Int", .atom ":var", .atom x, .atom ":restrict", q], i) => do
-        let q' ← Inox.Input.readPure c 100 q
+        let q' ← Inox.Input.readPure c (Inox.Input.readSortTy c [] 100) 100 q
         -- the parameters before it
         let before := (ps.take i).filterMap fun
           | .expr (.atom "!" :: _ :: .atom ":var" :: .atom z :: _) => some z
@@ -4845,7 +4845,7 @@ def readPiSort (c : Ctx) (outs : List Id) : Sexp → Option Ty
       -- their components
       | (.expr [.atom "!", s, .atom ":var", .atom x, .atom ":restrict", q], i) => do
         let T ← piParamTy (← Inox.Input.readSortTy c [] 100 s)
-        let q' ← Inox.Input.readPure c 100 q
+        let q' ← Inox.Input.readPure c (Inox.Input.readSortTy c [] 100) 100 q
         let before := (ps.take i).filterMap fun
           | .expr (.atom "!" :: _ :: .atom ":var" :: .atom z :: _) => some z
           | _ => none
