@@ -1384,7 +1384,7 @@ types `plainField S A`. -/
 def plainSort (cs : List Constructor) (ss : List ADTSort) (S : List Id) (A : Insts)
     (s : Id) : Bool :=
   match lookup_sort ss (A.sort s) with
-  | .Ok (.Sort s' tparams _ _) => s' == A.sort s && A.name (A.sort s) (A.targs s) == s &&
+  | .Ok (.Sort s' tparams _ none) => s' == A.sort s && A.name (A.sort s) (A.targs s) == s &&
     tparams.length == (A.targs s).length &&
     tysEqB (erase_all (A.targs s)) (A.targs s) && !A.richId s &&
     cs.all fun
@@ -1418,14 +1418,22 @@ theorem plainSort_spec {cs : List Constructor} {ss : List ADTSort} {S : List Id}
           | .Param _ T => plainField S A T) = true) ∧ A.name (A.sort s) (A.targs s) = s := by
   unfold plainSort at h
   split at h
-  · next s' tparams inv eq hls =>
+  · next s' tparams inv hls =>
     simp only [Bool.and_eq_true, beq_iff_eq, List.all_eq_true] at h
     obtain ⟨⟨⟨⟨⟨rfl, hnm⟩, hl⟩, he⟩, -⟩, hcs⟩ := h
-    refine ⟨tparams, inv, eq, hls, hl, tysEqB_eq he, fun c s0 fs hm hs => ?_, hnm⟩
+    refine ⟨tparams, inv, none, hls, hl, tysEqB_eq he, fun c s0 fs hm hs => ?_, hnm⟩
     have := hcs _ hm
     subst hs
     simp only [bne_self_eq_false, Bool.false_or, Bool.and_eq_true] at this
     exact this.1
+  · cases h
+
+/-- The sorts that `plainSort` holds of have no equality of their own. -/
+theorem plainSort_noEq {cs : List Constructor} {ss : List ADTSort} {S : List Id} {A : Insts} {s : Id}
+    (h : plainSort cs ss S A s = true) : sortEq ss (A.sort s) = false := by
+  unfold plainSort at h
+  split at h
+  · next hls => simp [sortEq, hls]
   · cases h
 
 /-- The sorts that `plainSort` holds of are none whose values are lowered along the types of their

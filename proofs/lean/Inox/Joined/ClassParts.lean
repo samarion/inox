@@ -70,7 +70,7 @@ theorem csame_adt {s c : Id} {tps Fs : List Ty} (hF : ctorTys (pCs P) (pSs P) s 
     CSame O P (.ADTType s tps) (.ADTV c tps xs) (.ADTV c tps ys) := by
   refine gen_map (R := StepLW (World O P) P (erase_all Fs)) (S := CStep O P (.ADTType s tps)) (Value.ADTV c tps) ?_ (gen_of_relTs world_self h)
   rintro as bs ⟨h1, h2, h3⟩
-  refine ⟨fun W hW => .adt hF (h1 W hW) rfl, fun W hW => .adt hF (h2 W hW) rfl,
+  refine ⟨fun W hW => .adt hF (h1 W hW) (by simp [heq]) rfl, fun W hW => .adt hF (h2 W hW) (by simp [heq]) rfl,
     h3.imp (fun h => let ⟨l, hl, a, b⟩ := h
       ⟨l, hl, .adt hF a (by simp [heq]) rfl, .adt hF b (by simp [heq]) rfl⟩) fun h => ?_⟩
   rw [Inox.Equivalent.EV, Inox.Equivalent.eqv_iff]

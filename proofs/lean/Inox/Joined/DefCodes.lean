@@ -107,7 +107,7 @@ theorem dfltV_tcv {T : Ty} {v : Value} (h : dfltV (compP P) T = some v) : TCV O 
   cases T <;> simp only [dfltV, reduceCtorEq] at h
   case FunctionType Ts U =>
   obtain ⟨b, hb, rfl⟩ := Option.map_eq_some_iff.mp h
-  have := TCV.clo (O := O) (P := P) (ps := Ts.map (.Param "$x")) (b := b) (tys := []) (vs := [])
+  have := TCVA.clo (A := .none O) (P := P) (ps := Ts.map (.Param "$x")) (b := b) (tys := []) (vs := [])
     [] gtOk_nil [] [] (dfltE_tc hb) (fun x _ => by simp [ibVarTy, lookup_var])
     (fun x T a hx => by simp [ibVarTy] at hx) tyAgree_nil
   simpa only [param_types_dflt, esubsts_nil, erase, erase_erase] using this
@@ -118,7 +118,7 @@ theorem stuckV_tcv {T : Ty} {v : Value} (h : dfltV (compP P) T = some v) :
   case FunctionType Ts U =>
   obtain ⟨b, hb, rfl⟩ := Option.map_eq_some_iff.mp h
   simp only [stuckV, hb]
-  have := TCV.clo (O := O) (P := P) (ps := Ts.map (.Param "$x"))
+  have := TCVA.clo (A := .none O) (P := P) (ps := Ts.map (.Param "$x"))
     (b := .Assume (.BooleanLiteral false) b) (U := erase U) (tys := []) (vs := [])
     [] gtOk_nil [] [] (by simp [tcE, isTy, dfltE_tc hb, ebeq]) (fun x _ => by simp [ibVarTy, lookup_var])
     (fun x T a hx => by simp [ibVarTy] at hx) tyAgree_nil
