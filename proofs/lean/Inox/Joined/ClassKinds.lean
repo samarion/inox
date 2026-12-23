@@ -33,7 +33,7 @@ section
 variable (hO : O.Sound) {P' : Program} (hTW : O.TypingWF P') (hEC : O.ExtCoherent) (hE : IsExt P)
 include hO hTW hEC hE
 
-theorem relK_eq {Tk : LK → Ty} {k : LK} {v w v' w' : Value}
+theorem relK_eq [KeepsAdmitted O P] {Tk : LK → Ty} {k : LK} {v w v' w' : Value}
     (hv : RelK O P Tk k v v') (hw : RelK O P Tk k w w') (h : O.ext_equal P v w = true) :
     v' = w' := by
   obtain ⟨rfl, -, hT, hiv⟩ := hv
@@ -42,7 +42,7 @@ theorem relK_eq {Tk : LK → Ty} {k : LK} {v w v' w' : Value}
 
 /-- Function values related by `RelK` at kinds of one type with the same codes are
 extensionally equal. -/
-theorem relK_ext_of_code {Tk : LK → Ty} {k k' : LK} {v w v' w' : Value}
+theorem relK_ext_of_code [KeepsAdmitted O P] {Tk : LK → Ty} {k k' : LK} {v w v' w' : Value}
     (hv : RelK O P Tk k v v') (hw : RelK O P Tk k' w w') (hk : Tk k = Tk k')
     (h : chainCodeT O P (erase (Tk k)) v = chainCodeT O P (erase (Tk k')) w) :
     O.ext_equal P v w = true := by
@@ -56,7 +56,7 @@ theorem relK_ext_of_code {Tk : LK → Ty} {k k' : LK} {v w v' w' : Value}
 
 /-- Function values related by `RelK` at a common code kind are extensionally equal exactly when
 their lowered integer codes are equal. -/
-theorem relK_code_eq {Tk : LK → Ty} {g : Id} {v w : Value} {i j : Int}
+theorem relK_code_eq [KeepsAdmitted O P] {Tk : LK → Ty} {g : Id} {v w : Value} {i j : Int}
     (hv : RelK O P Tk (.code g) v (.IntV i)) (hw : RelK O P Tk (.code g) w (.IntV j)) :
     O.ext_equal P v w = true ↔ i = j := by
   refine ⟨fun h => ?_, fun h => relK_ext_of_code hO hTW hEC hE hv hw rfl ?_⟩
@@ -79,7 +79,8 @@ theorem relK_code_closure {Tk : LK → Ty} {g : Id} {v v' : Value}
 
 /-- A function value at the type of the dispatcher of a kind, a type of `extTy`, is related by
 `RelK` to the value of the kind of its code. -/
-theorem relK_of_funPlain (hO : O.Sound) {R : Inox.Joined.InputRead} {L : Link}
+theorem relK_of_funPlain (hO : O.Sound) {R : Inox.Joined.InputRead}
+    [KeepsAdmitted O R.program] {L : Link}
     (hTW : O.TypingWF R.program) {k : LK} {T : Ty} {v : Value}
     (hk : kindTy R L k = T) (hT : extTy R.program (erase T) = true) (h : FunPlain O R T v) :
     RelK O R.program (kindTy R L) k v
