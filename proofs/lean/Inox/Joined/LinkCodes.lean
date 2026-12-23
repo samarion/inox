@@ -38,6 +38,25 @@ theorem linkCT_ct [ByResults] {O : Oracle} {cd : Ty → Value → Int} {R : Inpu
   simp only [linkCT, decide_eq_true_eq]
   exact .inl ⟨T, hT, rfl⟩
 
+open Classical in
+/-- The codes of the function values themselves, without the integers that stand for the default one
+where the query quantifies over function values: the values of the variables of the query have these. -/
+noncomputable def ownCT (cd : Ty → Value → Int) (R : InputRead) (L : Link) : DCodes where
+  ct h j v := decide (∃ T, erase T = erase (L.dTy R h) ∧ cd T v = j)
+  wk := L.wkeys R
+
+/-- The dispatchers of the link take, with `CT`, the codes of the function values at their types. -/
+def Link.Takes (L : Link) (R : InputRead) (cd : Ty → Value → Int) (CT : DCodes) : Prop :=
+  ∀ (h : Id) (T : Ty) (v : Value), erase T = erase (L.dTy R h) → CT.ct h (cd T v) v = true
+
+theorem linkCT_takes {O : Oracle} {cd : Ty → Value → Int} {R : InputRead} {L : Link} :
+    L.Takes R cd (linkCT O cd R L) := fun _ _ v hT => linkCT_ct hT v
+
+theorem ownCT_takes {cd : Ty → Value → Int} {R : InputRead} {L : Link} :
+    L.Takes R cd (ownCT cd R L) := fun _ T _ hT => by
+  simp only [ownCT, decide_eq_true_eq]
+  exact ⟨T, hT, rfl⟩
+
 /-- A code that a dispatcher takes for a function value stands for it at its type. -/
 theorem linkCT_ct_inv [ByResults] {O : Oracle} {cd : Ty → Value → Int} {R : InputRead} {L : Link} {h : Id}
     {j : Int} {v : Value} (hj : (linkCT O cd R L).ct h j v = true) :

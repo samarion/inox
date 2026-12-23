@@ -918,13 +918,15 @@ def Link.ofNames (R : InputRead) (r : TermSteps) (N : Names) : Link :=
   let kds := kdsOf fun _ => none
   let kfs := kdsOf fun _ => some ""
   let among (l : List (Ty × Id)) (e : Ty × Id) : Bool := l.any fun p => p.2 == e.2 && tyEq 100 p.1 e.1
-  -- the datatypes with function values that the variables of sets and maps and the parameters of
-  -- quantifiers have inside
+  -- the datatypes that the variables of sets and maps, and the parameters of quantifiers, have inside:
+  -- those with function values, and those of the variables at type arguments, are read at the kinds of
+  -- the types of their fields
   let inColls := Γt.flatMap fun (y, T') => match (ρ.find? (·.2 == y)).map (·.1) with
     | some x => ((R.vars.lookup x).map fun T => if alongTy [] T then dataPairs 100 T T' else []).getD []
     | none => []
-  let inColls := inColls ++ inQuants
-  let anyRich := (kfs.any fun e => !among plain e) || inColls.any fun e => among kfs e && !among kds e
+  let anyRich := (kfs.any fun e => !among plain e) ||
+    (inColls.any fun e => among kfs e && (!among kds e || e.1 matches .ADTType _ (_ :: _))) ||
+    inQuants.any fun e => among kfs e && !among kds e
   let μp := if anyRich then μ1 ++ kfs.filter (!among μ1 ·) else μ1
   let μ := if anyRich then μp.map fun e =>
       if among kfs e && !among plain e then (richTy e.1, e.2) else e
