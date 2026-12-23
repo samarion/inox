@@ -696,7 +696,9 @@ def ExprOk (N : Names) (c : Ctx) : Expr → Prop
   | .FPLiteral e s v => 0 ≤ e ∧ 1 ≤ s ∧ 0 ≤ v ∧ v < 2 ^ (e.toNat + s.toNat)
   | .BooleanLiteral _ => True
   -- a string of printable characters other than the quote and the backslash
-  | .StringLiteral cs => ∀ k ∈ cs, 0x20 ≤ k ∧ k ≤ 0x7E ∧ k ≠ 34 ∧ k ≠ 92
+  -- the characters of a string have code points of at most five hexadecimal digits, as the reader
+  -- reads in an escape `\u{…}`
+  | .StringLiteral cs => ∀ k ∈ cs, 0 ≤ k ∧ k < 16 ^ 5
   | .UnitLiteral | .RoundNearestTiesToEven | .RoundNearestTiesToAway | .RoundTowardPositive
   | .RoundTowardNegative | .RoundTowardZero => True
   | .ADT k tps es => SymOk c "constructor" (N.ctor k) k ∧ ExprsOk N c es ∧ ∀ t ∈ tps, TyArgOk N c t

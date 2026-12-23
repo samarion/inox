@@ -1910,13 +1910,6 @@ partial def tyKind : Ty → Kind
   | .RoundingModeType => .prim
   | _ => .elem
 
-/-- The characters of a string literal of printable characters without quotes or escapes. -/
-def strChars (a : String) : Option (List Int) :=
-  let body := (a.toList.drop 1).dropLast
-  if a.length ≥ 2 && a.startsWith "\"" && a.endsWith "\"" &&
-      body.all (fun ch => ch != '"' && ch != '\\' && ' ' ≤ ch && ch ≤ '~') then
-    some (body.map fun ch => (ch.toNat : Int))
-  else none
 
 /-- The value of a numeral. -/
 def numeral (a : String) : Option Int :=
@@ -1944,6 +1937,35 @@ def hexValue (ds : List Char) : Int :=
     if '0' ≤ d && d ≤ '9' then (d.toNat - '0'.toNat : Nat)
     else if 'a' ≤ d && d ≤ 'f' then (d.toNat - 'a'.toNat + 10 : Nat)
     else if 'A' ≤ d && d ≤ 'F' then (d.toNat - 'A'.toNat + 10 : Nat) else 0) 0
+
+/-- Whether `d` is a hexadecimal digit. -/
+def isHex (d : Char) : Bool := ('0' ≤ d && d ≤ '9') || ('a' ≤ d && d ≤ 'f') || ('A' ≤ d && d ≤ 'F')
+
+mutual
+/-- The characters of the text of a string literal between its quotes, as SMT-LIB 2.6 writes them
+and Inox prints them: a printable character other than the quote and the backslash, a quote
+doubled, or `\u{d…}` of one to five hexadecimal digits for any character. -/
+def strBody : List Char → Option (List Int)
+  | [] => some []
+  | '"' :: '"' :: r => (34 :: ·) <$> strBody r
+  | '\\' :: 'u' :: '{' :: r => strEsc [] r
+  | ch :: r =>
+    if ch != '"' && ch != '\\' && ' ' ≤ ch && ch ≤ '~' then ((ch.toNat : Int) :: ·) <$> strBody r
+    else none
+
+/-- The characters of the text of a string literal after the digits `ds` (the last first) of an
+escape `\u{…`. -/
+def strEsc (ds : List Char) : List Char → Option (List Int)
+  | '}' :: r =>
+    if 1 ≤ ds.length then (hexValue ds.reverse :: ·) <$> strBody r else none
+  | d :: r => if isHex d && ds.length < 5 then strEsc (d :: ds) r else none
+  | [] => none
+end
+
+/-- The characters of a string literal. -/
+def strChars (a : String) : Option (List Int) :=
+  if a.length ≥ 2 && a.startsWith "\"" && a.endsWith "\"" then strBody ((a.toList.drop 1).dropLast)
+  else none
 
 /-- The literal of a scalar type other than the integers and the Booleans that `s` reads as. -/
 def scalarLit : Sexp → Option Expr

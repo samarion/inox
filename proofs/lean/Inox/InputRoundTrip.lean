@@ -8,6 +8,7 @@ import all Logos.Sexp
 import Std.Data.String.ToNat
 import all Init.Data.String.Slice
 import all Init.Data.String.Search
+import all Init.Data.Repr
 
 @[expose] public section
 
@@ -587,55 +588,114 @@ theorem read_fp (c : Ctx) (m : Nat) (a b d : String) :
         pure (.FPLiteral e (m + 1) ((b * 2 ^ e + x) * 2 ^ m + y))
       | _, _, _ => .error "fp" := rfl
 
-theorem strChar_plain (k : Int) (h : 0x20 ≤ k ∧ k ≤ 0x7E ∧ k ≠ 34 ∧ k ≠ 92) :
-    strChar k = [Char.ofNat k.toNat] := by
-  obtain ⟨h1, h2, h3, h4⟩ := h
-  simp [strChar, h1, h2, h3, h4]
-
 theorem toNat_ofNat_small : ∀ n, n < 128 → (Char.ofNat n).toNat = n := by decide
 
-theorem strChars_strLit (cs : List Int) (h : ∀ k ∈ cs, 0x20 ≤ k ∧ k ≤ 0x7E ∧ k ≠ 34 ∧ k ≠ 92) :
-    strChars (String.ofList ('"' :: cs.flatMap strChar ++ ['"'])) = some cs := by
-  have hf : cs.flatMap strChar = cs.map fun k => Char.ofNat k.toNat := by
-    induction cs with
-    | nil => rfl
-    | cons k ks ih =>
-      simp only [List.flatMap_cons, List.map_cons]
-      rw [strChar_plain k (h k (by simp)), ih (fun k hk => h k (by simp [hk]))]
+theorem digitChar_hex : ∀ d, d < 16 →
+    isHex (Nat.digitChar d) = true ∧ Nat.digitChar d ≠ '}' ∧ hexVal (Nat.digitChar d) = d := by
+  decide
+
+theorem hexValue_snoc (ds : List Char) (d : Char) :
+    hexValue (ds ++ [d]) = 16 * hexValue ds + (hexVal d : Int) := by
+  simp only [hexValue_eq, List.foldl_append, List.foldl_cons, List.foldl_nil]
+
+/-- The hexadecimal digits that Inox prints for a code point, as `Integer.toHexString`: digits of
+which the reader reads the code point. -/
+theorem toDigits_hex (n : Nat) :
+    (∀ d ∈ Nat.toDigits 16 n, isHex d = true ∧ d ≠ '}') ∧ hexValue (Nat.toDigits 16 n) = n := by
+  induction n using Nat.strongRecOn with
+  | ind n ih =>
+    rw [Nat.toDigits_eq_ite (by omega)]
+    split
+    · next h =>
+      obtain ⟨h1, h2, h3⟩ := digitChar_hex n h
+      refine ⟨by simp [h1, h2], ?_⟩
+      simp [hexValue_eq, h3]
+    · next h =>
+      obtain ⟨i1, i2⟩ := ih (n / 16) (by omega)
+      obtain ⟨h1, h2, h3⟩ := digitChar_hex (n % 16) (Nat.mod_lt _ (by omega))
+      refine ⟨fun d hd => ?_, ?_⟩
+      · rcases List.mem_append.1 hd with hd | hd
+        · exact i1 d hd
+        · simp only [List.mem_singleton] at hd; subst hd; exact ⟨h1, h2⟩
+      · rw [hexValue_snoc, i2, h3]
+        omega
+
+theorem strEsc_digits : ∀ (ds acc r : List Char), (∀ d ∈ ds, isHex d = true ∧ d ≠ '}') →
+    acc.length + ds.length ≤ 5 → 1 ≤ acc.length + ds.length →
+    strEsc acc (ds ++ '}' :: r) = (hexValue (acc.reverse ++ ds) :: ·) <$> strBody r
+  | [], acc, r, _, _, h1 => by
+    simp only [List.nil_append, List.length_nil, Nat.add_zero] at h1 ⊢
+    simp [strEsc, h1]
+  | d :: ds, acc, r, H, h5, _ => by
+    obtain ⟨hx, hn⟩ := H d (by simp)
+    have ih := strEsc_digits ds (d :: acc) r (fun d' hd => H d' (by simp [hd]))
+      (by simp at h5 ⊢; omega) (by simp; omega)
+    have hl : acc.length < 5 := by simp at h5; omega
+    have e : (acc.reverse ++ d :: ds) = (d :: acc).reverse ++ ds := by simp
+    rw [List.cons_append, strEsc.eq_def, e, ← ih]
+    split
+    · next e' => simp only [List.cons.injEq] at e'; exact absurd e'.1 hn
+    · next e' =>
+      simp only [List.cons.injEq] at e'
+      obtain ⟨rfl, rfl⟩ := e'
+      simp [hx, hl]
+    · next e' => simp at e'
+
+theorem strBody_strChar (k : Int) (hk : 0 ≤ k ∧ k < 16 ^ 5) (r : List Char) :
+    strBody (strChar k ++ r) = (k :: ·) <$> strBody r := by
+  unfold strChar
+  by_cases hp : (0x20 ≤ k && k ≤ 0x7E && k != 92) = true
+  · simp only [hp, ite_true]
+    simp only [Bool.and_eq_true, decide_eq_true_eq, bne_iff_ne, ne_eq] at hp
+    obtain ⟨⟨h1, h2⟩, h3⟩ := hp
+    by_cases hq : k = 34
+    · subst hq
       rfl
-  rw [hf]
-  have hc : ∀ k ∈ cs, (Char.ofNat k.toNat).toNat = k := by
-    intro k hk; obtain ⟨h1, h2, _, _⟩ := h k hk
-    rw [toNat_ofNat_small _ (by omega)]; omega
+    · simp only [show (k == 34) = false by simpa using hq, Bool.false_eq_true, ite_false]
+      have e2 : (Char.ofNat k.toNat).toNat = k.toNat := toNat_ofNat_small _ (by omega)
+      have nq : Char.ofNat k.toNat ≠ '"' := by
+        intro e'; rw [e'] at e2; simp at e2; omega
+      have nb : Char.ofNat k.toNat ≠ '\\' := by
+        intro e'; rw [e'] at e2; simp at e2; omega
+      have lo : ' ' ≤ Char.ofNat k.toNat := by
+        rw [Char.le_def, UInt32.le_iff_toNat_le]
+        change (' ').toNat ≤ (Char.ofNat k.toNat).toNat
+        rw [e2]; simp; omega
+      have hi : Char.ofNat k.toNat ≤ '~' := by
+        rw [Char.le_def, UInt32.le_iff_toNat_le]
+        change (Char.ofNat k.toNat).toNat ≤ ('~').toNat
+        rw [e2]; simp; omega
+      have ek : ((Char.ofNat k.toNat).toNat : Int) = k := by rw [e2]; omega
+      rw [List.singleton_append, strBody.eq_def]
+      split <;> simp_all
+  · simp only [hp, Bool.false_eq_true, ite_false]
+    obtain ⟨i1, i2⟩ := toDigits_hex k.toNat
+    have l1 := (Nat.length_toDigits_le_iff (b := 16) (n := k.toNat) (k := 5) (by omega)
+      (by omega)).2 (by omega)
+    have l0 : 0 < (Nat.toDigits 16 k.toNat).length := Nat.length_toDigits_pos
+    have e : "\\u{".toList ++ Nat.toDigits 16 k.toNat ++ ['}'] ++ r =
+        '\\' :: 'u' :: '{' :: (Nat.toDigits 16 k.toNat ++ '}' :: r) := by simp
+    rw [e]
+    change strEsc [] (Nat.toDigits 16 k.toNat ++ '}' :: r) = _
+    rw [strEsc_digits _ [] r i1 (by simpa using l1) (by simp; omega)]
+    simp only [List.reverse_nil, List.nil_append, i2, Int.toNat_of_nonneg hk.1]
+
+theorem strBody_strChars : ∀ (cs : List Int), (∀ k ∈ cs, 0 ≤ k ∧ k < 16 ^ 5) →
+    strBody (cs.flatMap strChar) = some cs
+  | [], _ => by simp [strBody]
+  | k :: ks, h => by
+    rw [List.flatMap_cons, strBody_strChar k (h k (by simp)),
+      strBody_strChars ks (fun k hk => h k (by simp [hk]))]
+    rfl
+
+theorem strChars_strLit (cs : List Int) (h : ∀ k ∈ cs, 0 ≤ k ∧ k < 16 ^ 5) :
+    strChars (String.ofList ('"' :: cs.flatMap strChar ++ ['"'])) = some cs := by
   have hL : ∀ L : List Char, (List.drop 1 ('"' :: L ++ ['"'])).dropLast = L := by simp
-  have hm : (cs.map fun k => Char.ofNat k.toNat).map (fun ch => (ch.toNat : Int)) = cs := by
-    rw [List.map_map]
-    conv => rhs; rw [← List.map_id cs]
-    exact List.map_congr_left (fun k hk => hc k hk)
-  have hall : (cs.map fun k => Char.ofNat k.toNat).all
-      (fun ch => ch != '"' && ch != '\\' && decide (' ' ≤ ch) && decide (ch ≤ '~')) = true := by
-    rw [List.all_eq_true]
-    intro ch hch
-    obtain ⟨k, hk, rfl⟩ := List.mem_map.mp hch
-    obtain ⟨h1, h2, h3, h4⟩ := h k hk
-    have e := hc k hk
-    have e2 : (Char.ofNat k.toNat).toNat = k.toNat := toNat_ofNat_small _ (by omega)
-    simp only [bne_iff_ne, ne_eq, Bool.and_eq_true, decide_eq_true_eq]
-    refine ⟨⟨⟨?_, ?_⟩, ?_⟩, ?_⟩
-    · intro e'; rw [e'] at e2; simp at e2; omega
-    · intro e'; rw [e'] at e2; simp at e2; omega
-    · rw [Char.le_def, UInt32.le_iff_toNat_le]
-      change (' ').toNat ≤ (Char.ofNat k.toNat).toNat
-      rw [e2]; simp; omega
-    · rw [Char.le_def, UInt32.le_iff_toNat_le]
-      change (Char.ofNat k.toNat).toNat ≤ ('~').toNat
-      rw [e2]; simp; omega
-  have hend : (String.ofList ('"' :: (cs.map fun k => Char.ofNat k.toNat) ++ ['"'])).endsWith
-      "\"" = true := by
+  have hend : (String.ofList ('"' :: cs.flatMap strChar ++ ['"'])).endsWith "\"" = true := by
     rw [String.endsWith_eq_endsWith_toSlice]
     exact String.Slice.endsWith_string_iff.mpr (by simp)
   have hq : "\"".length = 1 := rfl
-  simp only [strChars, String.toList_ofList, hL, hall, hm, hend]
+  simp only [strChars, String.toList_ofList, hL, hend, strBody_strChars cs h]
   simp [hq]; omega
 
 /-- The reading of a parameter of a lambda or a quantifier, as `readExpr` reads it. -/
