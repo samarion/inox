@@ -53,7 +53,9 @@ the `Lean checker on the regression suite` workflow does.
   semantics means (`Oracle.intended`) and proves the three, and that every
   sound oracle agrees with it on the well-founded questions
   (`Oracle.Sound.answer_intended`); `certify_sound_intended` is
-  `certify_sound` of that oracle, with no hypothesis on it.
+  `certify_sound` of the oracle that answers so where a program admits the
+  closures of the lambdas that evaluating its bodies comes to
+  (`Oracle.listing`), with no hypothesis on it.
 - **Cycles of `Enables` rules through a value.** Steps that depend on each other are
   introduced together, as the least model of their definitions
   ([`Inox/Rules/Blocks.lean`](../Inox/Rules/Blocks.lean)), where each of them defines a Boolean

@@ -76,36 +76,15 @@ instances of the types that the program and `S` declare. -/
 def Generic (P : Program) (S : USig) (Γ : List (Id × Ty)) (e : Expr) : Prop :=
   ∃ GT T, GTSig P S GT ∧ tcE (pCs P) (pSs P) GT [] Γ e = some T
 
-/-- The bodies of the functions of `P` whose evaluation comes to lambdas type check generically,
-where `S` declares the types of uninterpreted functions, which their interpretations have. -/
-def GenericWith (P : Program) (S : USig) : Prop :=
-  SigsOk P S ∧ ∀ g nm tparams ids pts r body,
-    lookup_fun (progFuns P) g = .Ok (.FunDef nm tparams ids pts r body) →
-      (∃ GT σ Γ Δ ps b, LamIn P GT σ Γ body Δ ps b) → Generic P S (ids.zip (erase_all pts)) body
-
-/-- The bodies of the functions of `P` whose evaluation comes to lambdas type check generically, for
-some types of its uninterpreted functions, which their interpretations have. -/
-def GenericBodies (P : Program) : Prop := ∃ S, GenericWith P S
-
-/-- The types of the uninterpreted functions of `P`, by which the bodies of its functions type check
-generically if any do. -/
-noncomputable def genSig (P : Program) : USig :=
-  if h : GenericBodies P then h.choose else fun _ => ([], [], .UnitType)
-
-theorem genSig_spec {P : Program} (h : GenericBodies P) : GenericWith P (genSig P) := by
-  unfold genSig
-  rw [dite_eq_left h]
-  exact h.choose_spec
-
 /-- The type that the type check gives `a`, with some consistent instances of functions. -/
-noncomputable def someTy (P : Program) (Γ : List (Id × Ty)) (a : Expr) : Ty :=
-  if h : ∃ U GT, GTSig P (genSig P) GT ∧ tcE (pCs P) (pSs P) GT [] Γ a = some U then h.choose
+noncomputable def someTy (P : Program) (S : USig) (Γ : List (Id × Ty)) (a : Expr) : Ty :=
+  if h : ∃ U GT, GTSig P S GT ∧ tcE (pCs P) (pSs P) GT [] Γ a = some U then h.choose
   else .UnitType
 
-theorem someTy_eq {P : Program} {GT : List (Callee × List Ty × List Ty × Ty)}
-    (hGT : GTSig P (genSig P) GT) {Γ : List (Id × Ty)} {a : Expr} {U : Ty}
-    (h : tcE (pCs P) (pSs P) GT [] Γ a = some U) : someTy P Γ a = U := by
-  have he : ∃ U GT, GTSig P (genSig P) GT ∧ tcE (pCs P) (pSs P) GT [] Γ a = some U := ⟨U, GT, hGT, h⟩
+theorem someTy_eq {P : Program} {S : USig} {GT : List (Callee × List Ty × List Ty × Ty)}
+    (hGT : GTSig P S GT) {Γ : List (Id × Ty)} {a : Expr} {U : Ty}
+    (h : tcE (pCs P) (pSs P) GT [] Γ a = some U) : someTy P S Γ a = U := by
+  have he : ∃ U GT, GTSig P S GT ∧ tcE (pCs P) (pSs P) GT [] Γ a = some U := ⟨U, GT, hGT, h⟩
   unfold someTy
   rw [dite_eq_left he]
   obtain ⟨GT', h1, h2⟩ := he.choose_spec
@@ -116,18 +95,18 @@ def lamCtx (ps : List Param) (Γ : List (Id × Ty)) : List (Id × Ty) :=
   (param_ids ps).zip (erase_all (param_types ps)) ++ Γ
 
 /-- The types of the free variables of a lambda in the context `Γ`. -/
-def lamFree (Γ : List (Id × Ty)) (ps : List Param) (b : Expr) : List Param :=
+def lamFrees (Γ : List (Id × Ty)) (ps : List Param) (b : Expr) : List Param :=
   freeCtx (.Lambda ps b) (eCtx Γ)
 
 /-- The lambdas that evaluating `e` in the context `Γ` comes to, those that evaluating their bodies
 in the context of their free variables comes to, and so on, each with its context, for an expression
 smaller than the number. -/
-noncomputable def lamsOf (P : Program) : Nat → List (Id × Ty) → Expr →
+noncomputable def lamsOf (P : Program) (S : USig) : Nat → List (Id × Ty) → Expr →
     List (List (Id × Ty) × List Param × Expr)
   | 0, _, _ => []
-  | n + 1, Γ, .Lambda ps b => (Γ, ps, b) :: lamsOf P n (lamCtx ps (ctxL (lamFree Γ ps b))) b
-  | n + 1, Γ, .Let y a c => lamsOf P n Γ a ++ lamsOf P n ((y, someTy P Γ a) :: Γ) c
-  | n + 1, Γ, e => (valKids e).flatMap (lamsOf P n Γ)
+  | n + 1, Γ, .Lambda ps b => (Γ, ps, b) :: lamsOf P S n (lamCtx ps (ctxL (lamFrees Γ ps b))) b
+  | n + 1, Γ, .Let y a c => lamsOf P S n Γ a ++ lamsOf P S n ((y, someTy P S Γ a) :: Γ) c
+  | n + 1, Γ, e => (valKids e).flatMap (lamsOf P S n Γ)
 
 theorem sizeOf_valKid {a e : Expr} (h : a ∈ valKids e) : sizeOf a < sizeOf e := by
   have hp : ∀ {es : List ExprPair}, a ∈ es.flatMap (fun | .ExprPair a b => [a, b]) →
@@ -150,17 +129,17 @@ theorem sizeOf_valKid {a e : Expr} (h : a ∈ valKids e) : sizeOf a < sizeOf e :
       | (rcases h with rfl | h; · omega
          have := hp h; omega)
 
-theorem lamsOf_kid {P : Program} {n : Nat} {Γ : List (Id × Ty)} {a e : Expr} (h : a ∈ valKids e) :
-    lamsOf P n Γ a ⊆ lamsOf P (n + 1) Γ e := by
+theorem lamsOf_kid {P : Program} {S : USig} {n : Nat} {Γ : List (Id × Ty)} {a e : Expr} (h : a ∈ valKids e) :
+    lamsOf P S n Γ a ⊆ lamsOf P S (n + 1) Γ e := by
   intro x hx
   cases e <;> first
     | exact List.mem_flatMap.2 ⟨a, h, hx⟩
     | simp [valKids] at h
 
 /-- `lamsOf` has the lambdas that evaluating the expression comes to. -/
-theorem lamsOf_of_lamIn {P : Program} {GT : List (Callee × List Ty × List Ty × Ty)}
-    (hGT : GTSig P (genSig P) GT) {Γ Δ : List (Id × Ty)} {e : Expr} {ps : List Param} {b : Expr}
-    (h : LamIn P GT [] Γ e Δ ps b) : ∀ {n : Nat}, sizeOf e < n → (Δ, ps, b) ∈ lamsOf P n Γ e := by
+theorem lamsOf_of_lamIn {P : Program} {S : USig} {GT : List (Callee × List Ty × List Ty × Ty)}
+    (hGT : GTSig P S GT) {Γ Δ : List (Id × Ty)} {e : Expr} {ps : List Param} {b : Expr}
+    (h : LamIn P GT [] Γ e Δ ps b) : ∀ {n : Nat}, sizeOf e < n → (Δ, ps, b) ∈ lamsOf P S n Γ e := by
   induction h with
   | lam => rintro (_ | n) hn
            · omega
@@ -182,13 +161,13 @@ theorem lamsOf_of_lamIn {P : Program} {GT : List (Callee × List Ty × List Ty �
       exact List.mem_append_left _ (ih (by omega))
 
 /-- `lamsOf` has all of the lambdas of the bodies of those that it has. -/
-theorem lamsOf_body {P : Program} : ∀ {n : Nat} {Γ Δ : List (Id × Ty)} {e : Expr} {ps : List Param}
-    {b : Expr}, sizeOf e < n → (Δ, ps, b) ∈ lamsOf P n Γ e →
-      ∃ m, sizeOf b < m ∧ lamsOf P m (lamCtx ps (ctxL (lamFree Δ ps b))) b ⊆ lamsOf P n Γ e
+theorem lamsOf_body {P : Program} {S : USig} : ∀ {n : Nat} {Γ Δ : List (Id × Ty)} {e : Expr} {ps : List Param}
+    {b : Expr}, sizeOf e < n → (Δ, ps, b) ∈ lamsOf P S n Γ e →
+      ∃ m, sizeOf b < m ∧ lamsOf P S m (lamCtx ps (ctxL (lamFrees Δ ps b))) b ⊆ lamsOf P S n Γ e
   | 0, _, _, _, _, _, hn, _ => by omega
   | n + 1, Γ, Δ, e, ps, b, hn, h => by
-    have hk : ∀ {a : Expr}, a ∈ valKids e → (Δ, ps, b) ∈ lamsOf P n Γ a →
-        ∃ m, sizeOf b < m ∧ lamsOf P m (lamCtx ps (ctxL (lamFree Δ ps b))) b ⊆ lamsOf P (n + 1) Γ e := fun ha hm =>
+    have hk : ∀ {a : Expr}, a ∈ valKids e → (Δ, ps, b) ∈ lamsOf P S n Γ a →
+        ∃ m, sizeOf b < m ∧ lamsOf P S m (lamCtx ps (ctxL (lamFrees Δ ps b))) b ⊆ lamsOf P S (n + 1) Γ e := fun ha hm =>
       have ⟨m, h1, h2⟩ := lamsOf_body (by have := sizeOf_valKid ha; omega) hm
       ⟨m, h1, List.Subset.trans h2 (lamsOf_kid ha)⟩
     cases e
@@ -211,33 +190,33 @@ theorem lamsOf_body {P : Program} : ∀ {n : Nat} {Γ Δ : List (Id × Ty)} {e :
 
 /-- The entry of the list of lambdas for a lambda in a context. -/
 def lamEntry : List (Id × Ty) × List Param × Expr → LambdaEntry
-  | (Δ, ps, b) => .LambdaEntry ps b (lamFree Δ ps b)
+  | (Δ, ps, b) => .LambdaEntry ps b (lamFrees Δ ps b)
 
 /-- The lambdas that evaluating `e` in the context `Γ` comes to, directly or in the bodies of
 others. -/
-noncomputable def lamsAll (P : Program) (Γ : List (Id × Ty)) (e : Expr) :
-    List (List (Id × Ty) × List Param × Expr) := lamsOf P (sizeOf e + 1) Γ e
+noncomputable def lamsAll (P : Program) (S : USig) (Γ : List (Id × Ty)) (e : Expr) :
+    List (List (Id × Ty) × List Param × Expr) := lamsOf P S (sizeOf e + 1) Γ e
 
 /-- `lamsAll`, of an expression that type checks generically. -/
-noncomputable def genLams (P : Program) (Γ : List (Id × Ty)) (e : Expr) :
+noncomputable def genLams (P : Program) (S : USig) (Γ : List (Id × Ty)) (e : Expr) :
     List (List (Id × Ty) × List Param × Expr) :=
-  if Generic P (genSig P) Γ e then lamsAll P Γ e else []
+  if Generic P S Γ e then lamsAll P S Γ e else []
 
-theorem mem_genLams {P : Program} {Γ : List (Id × Ty)} {e : Expr}
+theorem mem_genLams {P : Program} {S : USig} {Γ : List (Id × Ty)} {e : Expr}
     {x : List (Id × Ty) × List Param × Expr} :
-    x ∈ genLams P Γ e ↔ Generic P (genSig P) Γ e ∧ x ∈ lamsAll P Γ e := by
+    x ∈ genLams P S Γ e ↔ Generic P S Γ e ∧ x ∈ lamsAll P S Γ e := by
   unfold genLams; split <;> simp_all
 
 /-- The lambdas that evaluating the bodies of functions and interpretations of `P` that type check
-generically comes to, directly or in the bodies of others. -/
-noncomputable def progLams (P : Program) : List (List (Id × Ty) × List Param × Expr) :=
-  (progFuns P).flatMap (fun | .FunDef _ _ ids pts _ body => genLams P (ids.zip (erase_all pts)) body) ++
-    (pIs P).flatMap fun | .Interpretation _ _ ps pts _ body => genLams P (ps.zip (erase_all pts)) body
+generically with the types of `S` comes to, directly or in the bodies of others. -/
+noncomputable def progLamsWith (P : Program) (S : USig) : List (List (Id × Ty) × List Param × Expr) :=
+  (progFuns P).flatMap (fun | .FunDef _ _ ids pts _ body => genLams P S (ids.zip (erase_all pts)) body) ++
+    (pIs P).flatMap fun | .Interpretation _ _ ps pts _ body => genLams P S (ps.zip (erase_all pts)) body
 
-/-- The lambdas of `progLams` are those that evaluating some body that type checks generically comes
+/-- The lambdas of `progLamsWith` are those that evaluating some body that type checks generically comes
 to. -/
-theorem mem_progLams {P : Program} {x : List (Id × Ty) × List Param × Expr} (h : x ∈ progLams P) :
-    ∃ Γ e, Generic P (genSig P) Γ e ∧ x ∈ lamsAll P Γ e ∧ genLams P Γ e ⊆ progLams P := by
+theorem mem_progLamsWith {P : Program} {S : USig} {x : List (Id × Ty) × List Param × Expr} (h : x ∈ progLamsWith P S) :
+    ∃ Γ e, Generic P S Γ e ∧ x ∈ lamsAll P S Γ e ∧ genLams P S Γ e ⊆ progLamsWith P S := by
   rcases List.mem_append.1 h with h | h <;> obtain ⟨d, hd, hm⟩ := List.mem_flatMap.1 h
   · obtain ⟨_, _, _, _, _, _⟩ := d
     exact ⟨_, _, (mem_genLams.1 hm).1, (mem_genLams.1 hm).2, fun y hy =>
@@ -246,6 +225,41 @@ theorem mem_progLams {P : Program} {x : List (Id × Ty) × List Param × Expr} (
     exact ⟨_, _, (mem_genLams.1 hm).1, (mem_genLams.1 hm).2, fun y hy =>
       List.mem_append_right _ (List.mem_flatMap.2 ⟨_, hd, hy⟩)⟩
 
+/-- The bodies of the functions of `P` whose evaluation comes to lambdas type check generically,
+where `S` declares the types of uninterpreted functions, which their interpretations have, and these
+lambdas only capture variables of declared types: no closure of one that captures a proposition is
+admitted. -/
+def GenericWith (P : Program) (S : USig) : Prop :=
+  SigsOk P S ∧ (∀ g nm tparams ids pts r body,
+    lookup_fun (progFuns P) g = .Ok (.FunDef nm tparams ids pts r body) →
+      (∃ GT σ Γ Δ ps b, LamIn P GT σ Γ body Δ ps b) → Generic P S (ids.zip (erase_all pts)) body) ∧
+    ∀ t ∈ progLamsWith P S, declared_params (pSs P) (lamFrees t.1 t.2.1 t.2.2) = true
+
+/-- The bodies of the functions of `P` whose evaluation comes to lambdas type check generically, for
+some types of its uninterpreted functions, which their interpretations have. -/
+def GenericBodies (P : Program) : Prop := ∃ S, GenericWith P S
+
+/-- The types of the uninterpreted functions of `P`, by which the bodies of its functions type check
+generically if any do. -/
+noncomputable def genSig (P : Program) : USig :=
+  if h : GenericBodies P then h.choose else fun _ => ([], [], .UnitType)
+
+theorem genSig_spec {P : Program} (h : GenericBodies P) : GenericWith P (genSig P) := by
+  unfold genSig
+  rw [dite_eq_left h]
+  exact h.choose_spec
+
+/-- The lambdas that evaluating the bodies of functions and interpretations of `P` that type check
+generically comes to, directly or in the bodies of others. -/
+noncomputable def progLams (P : Program) : List (List (Id × Ty) × List Param × Expr) :=
+  progLamsWith P (genSig P)
+
+/-- The lambdas of `progLams P` only capture variables of declared types. -/
+theorem progLams_declared {P : Program} (hG : GenericBodies P)
+    {t : List (Id × Ty) × List Param × Expr} (h : t ∈ progLams P) :
+    declared_params (pSs P) (lamFrees t.1 t.2.1 t.2.2) = true :=
+  (genSig_spec hG).2.2 t h
+
 theorem progLams_fn {P : Program} (hG : GenericBodies P)
     {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTSig P (genSig P) GT)
     {g nm : Id} {tparams ids : List Id} {pts : List Ty} {r : Ty} {body : Expr}
@@ -253,7 +267,7 @@ theorem progLams_fn {P : Program} (hG : GenericBodies P)
     {Δ : List (Id × Ty)} {ps : List Param} {b : Expr}
     (h : LamIn P GT [] (ids.zip (erase_all pts)) body Δ ps b) : (Δ, ps, b) ∈ progLams P :=
   List.mem_append_left _ (List.mem_flatMap.2 ⟨_, lookup_fun_mem hg,
-    mem_genLams.2 ⟨(genSig_spec hG).2 _ _ _ _ _ _ _ hg ⟨_, _, _, _, _, _, h⟩, lamsOf_of_lamIn hGT h (Nat.lt_succ_self _)⟩⟩)
+    mem_genLams.2 ⟨(genSig_spec hG).2.1 _ _ _ _ _ _ _ hg ⟨_, _, _, _, _, _, h⟩, lamsOf_of_lamIn hGT h (Nat.lt_succ_self _)⟩⟩)
 
 theorem progLams_interp {P : Program} {GT : List (Callee × List Ty × List Ty × Ty)}
     (hGT : GTSig P (genSig P) GT) {f : Id} {us : List Ty} {qs : List Id} {pts : List Ty} {r : Ty}
@@ -269,9 +283,9 @@ lambdas of `progLams P` alone. -/
 theorem progLams_closed {P : Program} {GT : List (Callee × List Ty × List Ty × Ty)}
     (hGT : GTSig P (genSig P) GT) {Δ0 Δ : List (Id × Ty)} {ps0 ps : List Param} {b0 b : Expr}
     (h0 : (Δ0, ps0, b0) ∈ progLams P)
-    (h : LamIn P GT [] (lamCtx ps0 (ctxL (lamFree Δ0 ps0 b0))) b0 Δ ps b) :
+    (h : LamIn P GT [] (lamCtx ps0 (ctxL (lamFrees Δ0 ps0 b0))) b0 Δ ps b) :
     (Δ, ps, b) ∈ progLams P := by
-  obtain ⟨Γ, e, hg, hm, hs⟩ := mem_progLams h0
+  obtain ⟨Γ, e, hg, hm, hs⟩ := mem_progLamsWith h0
   obtain ⟨_, h1, h2⟩ := lamsOf_body (Nat.lt_succ_self _) hm
   exact hs (mem_genLams.2 ⟨hg, h2 (lamsOf_of_lamIn hGT h h1)⟩)
 
@@ -287,7 +301,7 @@ theorem mem_lambda_iff {ps : List Param} {b : Expr} {ctx : List Param} : ∀ {L 
 
 theorem mem_lamEntries {P : Program} {ps : List Param} {b : Expr} {ctx : List Param} :
     mem_lambda ps b ctx (lamEntries P) = true ↔
-      ∃ Δ, ctx = lamFree Δ ps b ∧ (Δ, ps, b) ∈ progLams P := by
+      ∃ Δ, ctx = lamFrees Δ ps b ∧ (Δ, ps, b) ∈ progLams P := by
   rw [mem_lambda_iff]
   constructor
   · intro h
@@ -296,5 +310,29 @@ theorem mem_lamEntries {P : Program} {ps : List Param} {b : Expr} {ctx : List Pa
     exact ⟨Δ, rfl, hm⟩
   · rintro ⟨Δ, rfl, h⟩
     exact List.mem_map.2 ⟨_, h, rfl⟩
+
+/-- The oracle that the theorems about answers are of: it answers as the semantics defines, and admits
+the closures of the lambdas that evaluating the bodies of a program comes to, besides those of pure
+lambdas. -/
+noncomputable def _root_.Inox.Semantics.Oracle.listing : Oracle :=
+  admitting (fun _ _ _ => true) lamEntries
+
+section Listing
+open Oracle
+
+theorem equivClosed_all : EquivClosed fun _ _ _ => true := fun _ _ _ _ _ => rfl
+
+theorem _root_.Inox.Semantics.Oracle.listing_sound : listing.Sound := admitting_sound equivClosed_all
+
+theorem _root_.Inox.Semantics.Oracle.listing_respects : listing.Respects :=
+  admitting_respects equivClosed_all
+
+theorem _root_.Inox.Semantics.Oracle.listing_extCoherent : listing.ExtCoherent :=
+  admitting_extCoherent equivClosed_all
+
+theorem _root_.Inox.Semantics.Oracle.listing_typingWF (P : Program) : listing.TypingWF P :=
+  admitting_typingWF equivClosed_all fun _ _ => rfl
+
+end Listing
 
 end Inox.Joined
