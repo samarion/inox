@@ -168,8 +168,8 @@ include hO hTW
 
 theorem symAt_up (hup : UpOk D O P K C CT up) {T A : Ty} {k' k : LK} (h : up T k' k A = true)
     {keep : Bool} {bs : List Binding} : SymAt D O P K C CT keep (.Env [] bs) T k' k A :=
-  fun v v' w ht hr hwT hw => by
-    obtain ⟨u, h1, h2⟩ := hup _ _ _ _ h bs v v' ht hr w hwT hw
+  fun v v' w ht hr hwA hw => by
+    obtain ⟨u, h1, h2⟩ := hup _ _ _ _ h bs v v' ht hr w hwA hw
     exact ⟨v, u, fun _ => rfl, ht, h1.trans hw, h2⟩
 
 theorem symAt_prim {T A : Ty} {k' k : LK} (hk : kindLe k' .any = true) (hp : primElem T A k = true)

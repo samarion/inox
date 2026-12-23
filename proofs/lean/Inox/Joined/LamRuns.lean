@@ -238,8 +238,9 @@ theorem trV_arg {K : CMap} {C : Codes} {CT : DCodes} {D : List Data} (hD : DataO
       first
         | (obtain ⟨hx, rfl⟩ := h; exact hx)
         | (obtain ⟨⟨_, rfl⟩, rfl⟩ := h; rfl)
-        | (obtain ⟨⟨_, _, rfl⟩, rfl⟩ := h; rfl)
-        | (obtain ⟨_, _, rfl⟩ := h; rfl)
+        | (obtain ⟨⟨_, rfl, -⟩, rfl⟩ := h; rfl)
+        | (obtain ⟨⟨_, _, rfl, -⟩, rfl⟩ := h; rfl)
+        | (obtain ⟨_, _, rfl, -⟩ := h; rfl)
     rw [nrm_prim (canonD_prim_eq hp hs ▸ hp)]
   | .fn _ _, _, x, v'', v, _, h, hs, _ => by
     simp only [VK] at h
@@ -403,15 +404,15 @@ theorem has_primRes {P : Program} {O : Oracle} {T : Id → List Ty → Option (I
       decide_eq_true_eq, Bool.false_eq_true] at hb
     obtain ⟨⟨rfl, rfl⟩, hw, h0, h1⟩ := hb
     rw [pow2_eq (Int.le_of_lt hw)] at h1
-    exact ⟨.bv ⟨hw, h0, h1⟩, ⟨_, rfl⟩, h.2⟩
+    exact ⟨.bv ⟨hw, h0, h1⟩, ⟨_, rfl, hw, h0, h1⟩, h.2⟩
   all_goals
     subst hU
     cases v <;> simp only [valTy, baseV, value_in_range, Bool.and_eq_true, decide_eq_true_eq,
       Bool.false_eq_true] at hb
   · exact ⟨.int _, ⟨_, rfl⟩, h.2⟩
   · exact ⟨.bool _, ⟨_, rfl⟩, h.2⟩
-  · exact ⟨.real hb, ⟨_, _, rfl⟩, h.2⟩
-  · exact ⟨.str (bound_of_valid_chars hb), ⟨_, rfl⟩, h.2⟩
+  · exact ⟨.real hb, ⟨_, _, rfl, hb⟩, h.2⟩
+  · exact ⟨.str (bound_of_valid_chars hb), ⟨_, rfl, bound_of_valid_chars hb⟩, h.2⟩
 
 /-- What a computed check says of a lambda of the query: the body `b` of the lambda of the
 parameters `ps`, whose applications `h` calls, is lowered to the body of the equation of `q`, whose

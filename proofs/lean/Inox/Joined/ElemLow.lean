@@ -474,14 +474,19 @@ theorem ek_vk (hD : DataHas cd Cd K C CT cs ss τ τs M ds) (hE : DataFo τ ds K
     cases h; cases rep_prim hy (fun x h => by cases h; rfl)
     exact ⟨⟨_, rfl⟩, by simp [lowC, lowerIn, wrapTy, lowerT, lowerV]⟩
   | .RealType, _, h, _, hy => by
-    cases h; cases rep_prim hy (fun x h => by cases h; rfl)
-    exact ⟨⟨_, _, rfl⟩, by simp [lowC, lowerIn, wrapTy, lowerT, lowerV]⟩
+    cases h
+    cases rep_prim hy (fun x h => by cases h; rfl) with
+    | real h =>
+      obtain ⟨q, rfl, rfl⟩ := h
+      exact ⟨⟨_, _, rfl, rat_canon q⟩, by simp [lowC, lowerIn, wrapTy, lowerT, lowerV]⟩
   | .StringType, _, h, _, hy => by
-    cases h; cases rep_prim hy (fun x h => by cases h; rfl)
-    exact ⟨⟨_, rfl⟩, by simp [lowC, lowerIn, wrapTy, lowerT, lowerV]⟩
+    cases h
+    cases rep_prim hy (fun x h => by cases h; rfl) with
+    | str h => exact ⟨⟨_, rfl, h⟩, by simp [lowC, lowerIn, wrapTy, lowerT, lowerV]⟩
   | .CharType, _, h, _, hy => by
-    cases h; cases rep_prim hy (fun x h => by cases h; rfl)
-    exact ⟨_, rfl, by simp [lowC, lowerIn, wrapTy, lowerT, lowerV]⟩
+    cases h
+    cases rep_prim hy (fun x h => by cases h; rfl) with
+    | char h => exact ⟨_, rfl, by simp [lowC, lowerIn, wrapTy, lowerT, lowerV], by decide, h.1, h.2⟩
   | .UnitType, _, h, _, hy => by
     cases h; cases rep_prim hy (fun x h => by cases h; rfl)
     exact ⟨rfl, by simp [lowC, lowerIn, wrapTy, lowerT, lowerV]⟩
@@ -491,15 +496,16 @@ theorem ek_vk (hD : DataHas cd Cd K C CT cs ss τ τs M ds) (hE : DataFo τ ds K
   | .BVType s w, _, h, _, hy => by
     simp only [ekOf] at h
     split at h <;> cases h
-    cases rep_prim hy (fun x h => by cases h; rfl)
-    cases s
-    · exact ⟨⟨_, rfl⟩, by simp [lowC, lowerIn, wrapTy, lowerT, lowerV]⟩
-    · exact ⟨_, rfl, by simp [lowC, lowerIn, wrapTy, lowerT, lowerV]⟩
+    cases rep_prim hy (fun x h => by cases h; rfl) with
+    | bv h =>
+      cases s
+      · exact ⟨⟨_, rfl, h⟩, by simp [lowC, lowerIn, wrapTy, lowerT, lowerV]⟩
+      · exact ⟨_, rfl, by simp [lowC, lowerIn, wrapTy, lowerT, lowerV], h⟩
   | .FPType _ _, _, h, _, hy => by
     simp only [ekOf] at h
     split at h <;> cases h
-    cases rep_prim hy (fun x h => by cases h; rfl)
-    exact ⟨_, rfl, by simp [lowC, lowerIn, wrapTy, lowerT, lowerV]⟩
+    cases rep_prim hy (fun x h => by cases h; rfl) with
+    | fp h hc => exact ⟨_, rfl, by simp [lowC, lowerIn, wrapTy, lowerT, lowerV], h, hc⟩
   | .TypeParameter _, _, h, _, hy => by
     obtain ⟨c, hc, rfl⟩ := Option.map_eq_some_iff.mp h
     cases rep_prim hy (fun x h => by cases h; rfl)

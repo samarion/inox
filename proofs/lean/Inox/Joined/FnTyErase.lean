@@ -85,10 +85,11 @@ theorem has_type_erase_fun {O : Oracle} (hO : O.Sound) {R : InputRead}
       refine ⟨⟨?_, hqa _ (hTW.detC _ _ hf')⟩, ?_, by
           simpa only [env_types] using hadm'⟩
       swap
-      · cases ht : R.total
+      · refine ⟨?_, hqa _ hterm.2⟩
+        cases ht : R.total
         · exact hqa _ (Inox.Typing.function_terminates_of_partial hO
             (by simp [InputRead.program, Inox.Typing.PartialFns, ht]))
-        · rw [hAs ht]; exact hqa _ hterm
+        · rw [hAs ht]; exact hqa _ hterm.1
       rw [show env_types (.Env [] vars) = [] from rfl, Inox.Bridge.resolve_all_empty hO] at hps
       rw [hps]
       simp only [env_types, Inox.Bridge.resolve_all_empty hO, erase_all_erase_all]
@@ -315,14 +316,14 @@ theorem has_type_erase_pi {O : Oracle} (hO : O.Sound) {R : InputRead}
     exact hTW.up_has_type hO fun qa hqa => by
       simp only [Oracle.rhsWith, Bool.and_eq_true, decide_eq_true_eq]
       refine ⟨⟨?_, hqa _ (hTW.detC _ _ hf')⟩,
-        hqa _ ?_, by
+        ⟨hqa _ ?_, hqa _ hterm.2⟩, by
           simpa only [env_types] using hadm'⟩
       swap
       · cases ht : R.total
         · exact Inox.Typing.function_terminates_of_partial hO
             (by simp [InputRead.program, Inox.Typing.PartialFns, ht])
         · rw [erase_params_types, detTys_erase (hP ht)]
-          exact fterm_of_pterm hO hTW (hP ht) hterm
+          exact fterm_of_pterm hO hTW (hP ht) hterm.1
       rw [hps]
       simp only [env_types, Inox.Bridge.resolve_all_empty hO, erase_params_types,
         erase_all_erase_all]
@@ -465,7 +466,7 @@ arguments of the datatype substituted (as Inox types the fields), is of the type
 gives it where the field is of `fnFieldOk`. -/
 theorem fieldFn_of_has_type {O : Oracle} (hO : O.Sound) {R : InputRead}
     (hTW : O.TypingWF R.program) {tparams : List Id} {Us : List Ty} {T0 : Ty}
-    {w' : List Binding} {v : Value} (hA : isArrow T0 = true)
+    {w' : List Binding} {v : Value} (hA : isFnTy (arrowAt (tparams.zip (erase_all Us)) T0) = true)
     (hok : fnFieldOk R (tparams.zip (erase_all Us)) T0 = true)
     (hUs : R.total = true → erase_all Us = Us)
     (h : O.has_type R.program (.Env [] w') v
@@ -477,33 +478,28 @@ theorem fieldFn_of_has_type {O : Oracle} (hO : O.Sound) {R : InputRead}
   have he : erase (fnFieldTy (arrowAt (tparams.zip (erase_all Us)) T0)) =
       erase (Inox.TypeSubst.dsubst (Inox.TypeSubst.bindS Inox.TypeSubst.noS
         (bind_types tparams Us [])) T0) := by
-    rw [erase_fnFieldTy, arrowAt, ite_eq_left hA]
+    rw [erase_fnFieldTy]
     exact erase_tsubst_dsubst (zip_erase_lookup tparams Us) T0
-  have hs : (∃ As W, Inox.TypeSubst.dsubst (Inox.TypeSubst.bindS Inox.TypeSubst.noS
-        (bind_types tparams Us [])) T0 = .FunctionType As W) ∨
-      ∃ qs W, Inox.TypeSubst.dsubst (Inox.TypeSubst.bindS Inox.TypeSubst.noS
-        (bind_types tparams Us [])) T0 = .PiType qs W := by
-    cases T0 <;> simp [isArrow] at hA <;> simp [Inox.TypeSubst.dsubst]
+  have hD : isFnTy (Inox.TypeSubst.dsubst (Inox.TypeSubst.bindS Inox.TypeSubst.noS
+      (bind_types tparams Us [])) T0) = true := by
+    rw [← isFnTy_erase_eq, ← he, erase_fnFieldTy, isFnTy_erase_eq]
+    exact hA
   simp only [fnFieldOk, Bool.and_eq_true] at hok
   obtain ⟨hok, htot⟩ := hok
   refine ⟨?_, fun E => ?_⟩
   · generalize fnFieldTy (arrowAt (tparams.zip (erase_all Us)) T0) = F at hok he ⊢
     cases F with
     | FunctionType Ts U =>
-      exact funPlain_at hO hTW (isArrow_of hs) h rfl he
+      exact funPlain_at hO hTW (isArrow_of (fnShape_baseTy hD)) (has_type_base hO hTW _ h) rfl
+        (he.trans (erase_baseTy _))
     | _ => simp at hok
   · rw [he]
-    refine has_type_erase_fn hO hTW hs (fun ht => ?_) h E
+    refine has_type_erase_isFn hO hTW hD (fun ht => ?_) h E
     have hσ : (Inox.TypeSubst.bindS Inox.TypeSubst.noS (bind_types tparams Us [])) =
         fun x => (tparams.zip (erase_all Us)).lookup x := by
       funext x; rw [Inox.TypeSubst.bindS_bind_types_lookup, hUs ht]
     rw [← hσ] at htot
-    have h1 := totalFnTy_spec (by simpa [ht] using htot)
-    have hb : baseTy (Inox.TypeSubst.dsubst (Inox.TypeSubst.bindS Inox.TypeSubst.noS
-        (bind_types tparams Us [])) T0) = Inox.TypeSubst.dsubst (Inox.TypeSubst.bindS
-          Inox.TypeSubst.noS (bind_types tparams Us [])) T0 := by
-      rcases hs with ⟨_, _, h⟩ | ⟨_, _, h⟩ <;> rw [h] <;> rfl
-    rwa [hb] at h1
+    simpa [ht] using htot
 
 /-- The function values of the fields of a value of a datatype of closed type arguments, as Inox
 types it, are of the types that `FieldFns` gives them. -/

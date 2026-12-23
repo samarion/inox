@@ -21,12 +21,6 @@ open Inox.Semantics Inox.Bridge Inox.Lowered Logos
 open Inox.Simplified (OfTy OfTys substParams)
 open Inox.Encoded (IsPrim)
 
-/-- The types whose values are lowered to values that are the same to a predicate. -/
-def selfTy : Ty → Bool
-  | .IntegerType | .BooleanType | .RealType | .StringType | .BVType false _ | .ADTType _ _ => true
-  | .RefinementType _ T _ => selfTy T
-  | _ => false
-
 /-- The fields that `Rf` refines have, where their type parameters are the types of `σ`, types of
 `selfTy`. -/
 def refSelf (Rf : List Refinement) (c' : Id) (σ : List (Id × Ty)) :

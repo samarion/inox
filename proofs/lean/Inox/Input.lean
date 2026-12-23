@@ -1982,7 +1982,7 @@ def scalarOp1 : String → Option (Expr → Expr)
   | "fp.to_real" => some .FPToReal
   | _ => none
 
-/-- The operations of two operands on values of scalar types. -/
+/-- The operations of two operands on values of scalar types, sets, bags and maps. -/
 def scalarOp2 : String → Option (Expr → Expr → Expr)
   | "div" | "/" | "bvudiv" | "bvsdiv" => some .Division
   | "mod" | "bvsmod" => some .Modulo
@@ -2010,15 +2010,29 @@ def scalarOp2 : String → Option (Expr → Expr → Expr)
   | "fp.min" => some .FPMin
   | "fp.sqrt" => some .Sqrt
   | "fp.roundToIntegral" => some .FPRound
+  | "select" => some .MapApply
+  | "insert" => some .SetAdd
+  | "member" => some .ElementOfSet
+  | "subset" => some .SubsetOf
+  | "union" => some .SetUnion
+  | "intersection" => some .SetIntersection
+  | "setminus" => some .SetDifference
+  | "bag.insert" => some .BagAdd
+  | "bag.union" => some .BagUnion
+  | "bag.difference" => some .BagDifference
+  | "bag.intersection" => some .BagIntersection
+  | "bag.multiplicity" => some .MultiplicityInBag
   | _ => none
 
-/-- The operations of three operands on values of scalar types. -/
+/-- The operations of three operands on values of scalar types and maps. -/
 def scalarOp3 : String → Option (Expr → Expr → Expr → Expr)
   | "str.substr" => some .SubString
   | "fp.add" => some .FPAdd
   | "fp.sub" => some .FPSub
   | "fp.mul" => some .FPMul
   | "fp.div" => some .FPDiv
+  | "store" => some .MapUpdated
+  | "map.merge" => some .MapMerge
   | _ => none
 
 /-- The literal of a scalar type, or the operation on values of scalar types, that `s` reads as,
@@ -2190,7 +2204,11 @@ def refinedIn : Nat → Sexp → Bool
 def tyOf (c : Ctx) (s : Sexp) : Ty :=
   match s with
   | .atom a =>
-    if a != c.elem && c.table.kind a == "sort" then .ADTType (c.table.id a) [] else readTy s
+    if a != c.elem && c.table.kind a == "sort" then .ADTType (c.table.id a) []
+    -- the other sorts of a symbol, such as the reals, the strings or an uninterpreted sort, as
+    -- the sorts of the parameters are read
+    else if a != c.elem then (readSortTy c [] 100 s).getD (readTy s)
+    else readTy s
   | _ => (readSortTy c [] 100 s).getD (readTy s)
 
 /-- The type of the elements: that of `elem`, or the sort that it gives (`sortElem`). -/

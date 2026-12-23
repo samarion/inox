@@ -210,7 +210,8 @@ def Link.CloField (L : Link) (R : InputRead) (S : List Id) (i : Id) (σ : List (
     (T : Ty) : Prop :=
   (plainField S (L.ins R) (Inox.Simplified.substTy σ T) = true ∧
     erase (Inox.Simplified.substTy σ T) = erase (esubst (fun x => σ.lookup x) T)) ∨
-  isArrow T = true ∧ ∃ g U, L.fieldKind R i (.Param f T) = .code g ∧ L.appTy R g = some U ∧
+  isFnTy (arrowAt σ T) = true ∧
+    ∃ g U, L.fieldKind R i (.Param f (Inox.Simplified.substTy σ T)) = .code g ∧ L.appTy R g = some U ∧
     erase U = erase (esubst (fun x => σ.lookup x) T)
 
 /-- The instances `S` are of `cloSort`, given `S`. -/

@@ -482,7 +482,7 @@ theorem low_hasV {A : Insts} (hds : DsIn ds A) (hS : S.all (plainSort cs ss S A)
     obtain rfl : v' = .BVV false w _ := by
       cases sg
       · exact hk.2
-      · obtain ⟨_, he, rfl⟩ := hk; cases he; rfl
+      · obtain ⟨_, he, rfl, -⟩ := hk; cases he; rfl
     exact ⟨⟨_, rfl, rfl, rfl, rfl, h⟩, h.1, by simp [plainQField, h.1]⟩
   | .CharType, B, _, hB, v, v', hv, hk => by
     cases hv with
@@ -490,7 +490,7 @@ theorem low_hasV {A : Insts} (hds : DsIn ds A) (hS : S.all (plainSort cs ss S A)
     simp only [parSort, scalarSort, plainQField, show decide ((0 : Int) < 16) = true from rfl,
       ite_true, Option.some.injEq] at hB
     subst hB
-    obtain ⟨_, he, rfl⟩ := hk
+    obtain ⟨_, he, rfl, -⟩ := hk
     cases he
     exact ⟨⟨_, rfl, rfl, rfl, rfl, by decide, h.1, h.2⟩, by simp [FragTy], rfl⟩
   | .FPType e s, B, _, hB, v, v', hv, hk => by
@@ -500,7 +500,7 @@ theorem low_hasV {A : Insts} (hds : DsIn ds A) (hS : S.all (plainSort cs ss S A)
     simp only [parSort, scalarSort, hp, plainQField, decide_true, ite_true,
       Option.some.injEq] at hB
     subst hB
-    obtain ⟨_, he, rfl⟩ := hk
+    obtain ⟨_, he, rfl, -⟩ := hk
     cases he
     exact ⟨⟨_, rfl, rfl, rfl, rfl, hp, h⟩, hp, by simp [plainQField, hp]⟩
   | .RoundingModeType, B, _, hB, v, v', hv, hk => by
