@@ -315,7 +315,7 @@ theorem noFn_hasE {O : Oracle} {P : Program} {W : Id → List Ty → Bool}
     cases T <;> simp only [prim_has_type] at h <;> try cases h
     all_goals (split at h <;> first | rfl | cases h)
   | generic => intro _; exact .scalar rfl
-  | set _ ih => intro hd; exact .set fun x m => ih x m (by simpa only [detB] using hd)
+  | set _ _ _ ih => intro hd; exact .set fun x m => ih x m (by simpa only [detB] using hd)
   | bag _ _ _ ih => intro hd; exact .bag fun x n m => ih x n m (by simpa only [detB] using hd)
   | map _ _ _ i1 i2 i3 =>
     intro hd

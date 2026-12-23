@@ -56,20 +56,21 @@ def quotsCheck (Ps P : Program) (K : Id → List Ty → Option Id) (Q : Quots)
     | none => false
 
 /-- The graph that answers the class functions of `Q`, and the others as `G`. -/
-noncomputable def quotGraph (S : LSig) (C : Codes) (Cd : Vals) (CT : DCodes) (Q : Quots)
-    (G : Graph) : Graph where
+noncomputable def quotGraph (S : LSig) (C : Codes) (Cd : Vals) (CT : DCodes)
+    (N : LK → Value → Prop) (Q : Quots) (G : Graph) : Graph where
   call g := match Q.abs.find? (·.2.2 == g) with
   | some (c, tps, _) => match S.kinds c tps with
-    | some (s, [k]) => some (absBy S.cmap Cd C CT c tps s k)
+    | some (s, [k]) => some (absBy S.cmap Cd C CT N c tps s k)
     | _ => G g
   | none => G g
   app := G.app
 
-instance {S : LSig} {C : Codes} {Cd : Vals} {CT : DCodes} {Q : Quots} {G : Graph} [h : G.Unfolds] :
-    (quotGraph S C Cd CT Q G).Unfolds := ⟨h.app⟩
+instance {S : LSig} {C : Codes} {Cd : Vals} {CT : DCodes} {N : LK → Value → Prop} {Q : Quots}
+    {G : Graph} [h : G.Unfolds] : (quotGraph S C Cd CT N Q G).Unfolds := ⟨h.app⟩
 
-theorem quotGraph_none {S : LSig} {C : Codes} {Cd : Vals} {CT : DCodes} {Q : Quots} {G : Graph}
-    {g : Id} (h : ∀ e ∈ Q.abs, e.2.2 ≠ g) : quotGraph S C Cd CT Q G g = G g := by
+theorem quotGraph_none {S : LSig} {C : Codes} {Cd : Vals} {CT : DCodes}
+    {N : LK → Value → Prop} {Q : Quots} {G : Graph} {g : Id} (h : ∀ e ∈ Q.abs, e.2.2 ≠ g) :
+    quotGraph S C Cd CT N Q G g = G g := by
   simp only [quotGraph]
   rw [List.find?_eq_none.mpr fun e he => by simpa using h e he]
 
@@ -77,7 +78,7 @@ theorem quotGraph_none {S : LSig} {C : Codes} {Cd : Vals} {CT : DCodes} {Q : Quo
 for a graph `Gs` that reads the members `ch` and answers no function that is inlined, no invariant,
 and those that are lowered to functions as these are. -/
 theorem quotSig_of {Gs G : Graph} {Ps P : Program} {S : LSig} {C : Codes} {Cd : Vals} {CT : DCodes}
-    {E : Id → Bool} {ch : Value → Value} {Q : Quots} {tab : List (Id × List Ty × Id × List LK)}
+    {N : LK → Value → Prop} {E : Id → Bool} {ch : Value → Value} {Q : Quots} {tab : List (Id × List Ty × Id × List LK)}
     (hT : InTab S.kinds tab) (hS : ReadsQuots Ps S Q)
     (hc : quotsCheck Ps P S.ctors Q tab = true)
     (hr : ∀ f sel, readFn Ps f = some sel → Gs f = some (readChosen Ps ch sel))
@@ -86,13 +87,13 @@ theorem quotSig_of {Gs G : Graph} {Ps P : Program} {S : LSig} {C : Codes} {Cd : 
       Ps = .Program fns cs ss is eqm ft → lookup_ctor cs c = .Ok (.Constructor c0 s fs) →
         lookup_sort ss s = .Ok (.Sort s0 tps (some i) eq) → Gs i = none)
     (ans : ∀ f o g ks k hs, S.funs f o = some (g, ks, k) → Gs f = some hs →
-      ∃ gg, quotGraph S C Cd CT Q G g = some gg ∧ ∀ vs vs',
+      ∃ gg, quotGraph S C Cd CT N Q G g = some gg ∧ ∀ vs vs',
         Has S.kinds Cd (.tuple ks) (.TupleV vs) → VKs S.cmap C ks vs vs' CT →
           (∀ v, hs vs = .Ok v → Has S.kinds Cd k v ∧ ∃ v', VK S.cmap C k v v' CT ∧ gg vs' = .Ok v') ∧
           (hs vs = .Stuck → gg vs' = .Stuck))
     (ctors : ∀ c tps s ks, S.kinds c tps = some (s, ks) → E s = true →
       ∃ c', S.ctors c tps = some c') :
-    QuotSig Gs (quotGraph S C Cd CT Q G) Ps P S C Cd CT E ch where
+    QuotSig Gs (quotGraph S C Cd CT N Q G) Ps P S C Cd CT E ch N where
   inl := inl
   inv := inv
   ans := ans

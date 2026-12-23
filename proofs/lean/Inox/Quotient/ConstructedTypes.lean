@@ -170,7 +170,7 @@ theorem hasE_closed {T : Ty} {v : Value} (h : HasE O P T v) : detB W T = true â†
       have := det_types hT hl fun p m =>
         ih p m (detBs_mem hd _ (List.of_mem_zip (a := p.1) m).2) (hs p m)
       exact hT.step fun qa hq => by simp only [Oracle.rhsWith]; exact hq.2 _ _ this
-  | set _ ih =>
+  | set _ _ _ ih =>
     intro hd hs
     simp only [detB] at hd
     cases hs with

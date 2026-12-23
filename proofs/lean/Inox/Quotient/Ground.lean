@@ -353,7 +353,7 @@ theorem closed_type_of {v : Value} (sub : ∀ w : Value, sizeOf w < sizeOf v →
     simp only [resolveT, erase]
     refine hT.step fun _ _ => ?_
     simp only [Oracle.rhsWith]; exact h
-  | FunctionType | PiType => simp only [resolveT, erase, detB, Bool.false_eq_true] at hd
+  | FunctionType | «PiType» => simp only [resolveT, erase, detB, Bool.false_eq_true] at hd
   | TypeParameter x =>
     dsimp only at h
     split at h
@@ -495,7 +495,7 @@ theorem closed_field_of {v : Value} (hA : ∀ (env : Env) (T : Ty), O.has_type P
   cases t with
   | IntegerType | BooleanType | UnitType | CharType | RealType | StringType | BVType | FPType
   | RoundingModeType | PropType => exact hT.step fun _ _ => by simp only [Oracle.rhsWith]; exact h
-  | FunctionType | PiType => simp only [resolveT, erase, detB, Bool.false_eq_true] at hd
+  | FunctionType | «PiType» => simp only [resolveT, erase, detB, Bool.false_eq_true] at hd
   | SigmaType => simp only [FieldOk] at ht
   | TypeParameter x =>
     cases hl : lookup_type T x with

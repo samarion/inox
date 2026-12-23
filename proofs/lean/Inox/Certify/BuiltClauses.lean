@@ -18,7 +18,6 @@ solution of the query.
 namespace Inox.Certify
 
 open Eo SmtEval Smtm Inox.Fresh Inox.Extend Inox.Model Inox.Semantics Inox.Bridge
-open Inox.Joined (trV_inj_plain)
 
 /-- A function `f` of the query that the graph answers, with its body, where the variables `zs` stand for
 the representations of the arguments at the positions `reads`, each of a quotient. -/
@@ -35,8 +34,8 @@ def BuiltOk [FunTyping] [FunCodes] (G : Graph) (O : Oracle) (P : Program) (D : L
   ∀ s ∈ S, s.name = b.f → ∀ vs n v, List.Forall₂ (HasV D) vs (s.params.map Prod.snd) →
     fcall G O P n s.name [] [] vs = .Ok v →
     ∀ ms, List.Forall₂ (fun (rd : Nat × ClassSig) m => ∃ a, vs[rd.1]? = some a ∧
-      HasV D (.ADTV rd.2.c [] [m]) (.ADTType rd.2.d []) ∧
-      ClassOf G O P rd.2 (.ADTV rd.2.c [] [m]) a) b.reads ms →
+      HasV D a (.ADTType rd.2.d []) ∧ HasV D (.ADTV rd.2.c [] [m]) (.ADTType rd.2.d []) ∧
+      ClassOf G O P D rd.2 (.ADTV rd.2.c [] [m]) a) b.reads ms →
     ∀ bs, bind_all ((b.zs ++ s.params).map Prod.fst) (ms ++ vs) = .Ok bs →
       ∃ m w, feval G O P m (.Env [] bs) b.body = .Ok w ∧ trV D w = trV D v
 
@@ -149,7 +148,7 @@ variable [FunTyping] [FunCodes] {G : Graph} {O : Oracle} {P : Program} {D : List
 theorem itemsOf_ok (hty : LogosTyping) {Γ : List (Id × Ty)} {env : Env} {q : ClassSig}
     (hq : ClassOk G O P D q)
     (hvars : ∀ x, Γ.lookup x = some (.ADTType q.d []) → ∃ v, lookup_var (env_vars env) x = .Ok v ∧
-      HasV D v (.ADTType q.d []) ∧ ClassOf G O P q v v)
+      HasV D v (.ADTType q.d []) ∧ ClassOf G O P D q v v)
     {M : SmtModel} (hw : model_wf M) (hC : ∀ m, CallsOk G O P D S m M) (hV : VarsOk D Γ env M)
     {ts : List SmtTerm} : ∀ it ∈ itemsOf D S Γ ts q, ItemOk G O P D q M it := by
   intro it h
@@ -200,8 +199,8 @@ theorem builtClause_holds (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (h
   have hread : ∃ ms, its.map (fun it => __smtx_model_eval M it.2) = ms.map (trV D) ∧
       List.Forall₂ (HasV D) ms (b.zs.map Prod.snd) ∧
       List.Forall₂ (fun (rd : Nat × ClassSig) m => ∃ a, vs[rd.1]? = some a ∧
-        HasV D (.ADTV rd.2.c [] [m]) (.ADTType rd.2.d []) ∧
-        ClassOf G O P rd.2 (.ADTV rd.2.c [] [m]) a) b.reads ms := by
+        HasV D a (.ADTType rd.2.d []) ∧ HasV D (.ADTV rd.2.c [] [m]) (.ADTType rd.2.d []) ∧
+        ClassOf G O P D rd.2 (.ADTV rd.2.c [] [m]) a) b.reads ms := by
     clear hs hinf hnb hfr hpar het hht hgt
     generalize b.reads = rds at hlen hrds hits hh
     generalize b.zs = zs at hlen hrds
@@ -230,8 +229,8 @@ theorem builtClause_holds (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (h
       obtain ⟨hT, p, hp, hpT⟩ := hz
       have hT := tyBeq_eq _ _ hT
       have hpT := tyBeq_eq _ _ hpT
-      obtain ⟨fx, hf, -, -, -, -, -, -, -, -, -, -, -, -, -, hpl, hinj⟩ := classShape_spec hk
-      obtain ⟨x, w, hx, hcl, hwT, -, he1, he2⟩ := hit
+      obtain ⟨fx, hf, -, -, -, -, -, -, -, -, -, -, -, -, -⟩ := classShape_spec hk
+      obtain ⟨x, w, hx, ⟨n1, w1, hc1, hw1, hcl⟩, -, -, he1, he2⟩ := hit
       -- the argument that is read
       obtain ⟨hi, hp⟩ := List.getElem?_eq_some_iff.mp hp
       have hl := hvs.length_eq
@@ -250,9 +249,8 @@ theorem builtClause_holds (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (h
         exact .head _)
       simp only [__smtx_model_eval, hev, he1, eval_eq_trV', SmtValue.Boolean.injEq,
         decide_eq_true_eq] at heq
-      have hvw := trV_inj_plain (dataOk_of_check hD) hpl _ _ _ hinj hvT hwT heq
       exact ⟨x :: ms, by simp [he2, h1], .cons (hT ▸ hasV_field hf hx) h2,
-        .cons ⟨w, by rw [List.getElem?_eq_getElem hi', hvw], hx, hcl⟩ h3⟩
+        .cons ⟨_, List.getElem?_eq_getElem hi', hvT, hx, n1, w1, hc1, hw1, hcl.trans heq.symm⟩ h3⟩
   obtain ⟨ms, hms, hmT, hrd⟩ := hread
   let s0 : Sig := { name := b.f, params := b.zs ++ s'.params, ret := .IntegerType }
   have hall : List.Forall₂ (HasV D) (ms ++ vs) (s0.params.map Prod.snd) := by
@@ -290,7 +288,7 @@ theorem builtClausesWith_hold (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S
     (hB : ∀ b ∈ Bs, BuiltOk G O P D S b)
     (hok : ∀ b ∈ Bs, ∀ rd ∈ b.reads, ClassOk G O P D rd.2)
     (hvars : ∀ b ∈ Bs, ∀ rd ∈ b.reads, ∀ x, Γ.lookup x = some (.ADTType rd.2.d []) →
-      ∃ v, lookup_var (env_vars env) x = .Ok v ∧ HasV D v (.ADTType rd.2.d []) ∧ ClassOf G O P rd.2 v v)
+      ∃ v, lookup_var (env_vars env) x = .Ok v ∧ HasV D v (.ADTType rd.2.d []) ∧ ClassOf G O P D rd.2 v v)
     {M : SmtModel} (hw : model_wf M) (hC : ∀ m, CallsOk G O P D S m M) (hV : VarsOk D Γ env M)
     {J : List (SmtTerm × SmtTerm)} (hJ : Inv G O P D S M J) :
     ∀ c ∈ builtClausesWith D S Γ ts Bs J, __smtx_model_eval M c = .Boolean true := by

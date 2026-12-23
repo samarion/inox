@@ -86,7 +86,7 @@ abbrev queryVars (r : TermSteps) : List (Id × Ty) :=
   varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query
 
 /-- The parts of the sets whose typings the query unfolds. -/
-def setPartsR (r : TermSteps) : List (Id × Id × Id) := setPartsOf (queryOf r.tuples (appIds r) r.query)
+def setPartsR (r : TermSteps) : List (Expr × Id × Id) := setPartsOf (queryOf r.tuples (appIds r) r.query)
 
 /-- The variables of the query but those of the elements and of the rests of sets whose typings it
 unfolds. -/
@@ -104,10 +104,10 @@ def typingSyms (r : TermSteps) (L : Link) : List Id :=
 def dropQ (r : TermSteps) (L : Link) (q' : Expr) : Expr :=
   dropTypings (dataOf r) (queryVars r) (typingSyms r L) (setPartsR r) q'
 
-/-- The variables of the query that the link matches with sets of the input, where the query unfolds
-their typings. -/
+/-- The variables of the query that the link matches with variables of the input, where the query unfolds
+the typings of these, or of their parts, that are sets. -/
 def coreSets (R : InputRead) (r : TermSteps) (L : Link) : List Id :=
-  ((coreVars r).map Prod.fst).filter fun y => (setPartsR r).any (·.1 == y) &&
+  ((coreVars r).map Prod.fst).filter fun y => (setPartsR r).any (partRoot ·.1 == some y) &&
     R.vars.any fun (x, _) => match L.ctx R x with
       | some (.Variable y', _) => y' == y
       | _ => false
@@ -256,7 +256,7 @@ theorem lamsClosed_spec {R : InputRead} {r : TermSteps} {L : Link} (h : lamsClos
 are scalars, datatypes, sets, maps and functions, and which the query reads by no witness. -/
 def firstOrderCheck (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
   linkCheckOn (coreVars r) (firstOrderArm R r L) R r L &&
-  setPartsOk (queryVars r) (setElTy R r L) (coreSets R r L) (setPartsR r) && L.firstOrder && (L.wkeys R).isEmpty &&
+  setPartsOk (dataOf r) (queryVars r) (setElTy R r L) (coreSets R r L) [] (setPartsR r) && L.firstOrder && (L.wkeys R).isEmpty &&
   R.vars.all (fun p => dataVarTy R L p.2 || fnVarQ R L p) &&
   noFnFields R.ctors &&
   R.sorts.all (fun | .Sort s _ _ _ => (invLowFn R r L s).isNone && (invLowFnA R r L s).isNone) &&
@@ -662,6 +662,18 @@ def GoodV (O : Oracle) (P : Program) (D : List Data) (ok : Ty → Bool) (Own : V
     | .SetType A => ok A = true → ∀ B xs, v = .SetV B xs → ∀ x ∈ xs, Own x A
     | T => Own v T
 
+/-- The query unfolds the typing of the set `p` of values of `A`, a part of the variable `y`, and `p` has the
+value `w` where `y` has the value `v`, of its type `T`. -/
+structure SetPart (r : TermSteps) (y : Id) (v : Value) (T : Ty) (p : Expr) (w : Value) (A : Ty) : Prop where
+  mem : p ∈ (setPartsR r).map Prod.fst
+  root : partRoot p = some y
+  ty : varPart (dataOf r) (queryVars r) [] p = some (.SetType A)
+  var : (queryVars r).lookup y = some T
+  typed : HasV (dataOf r) v T
+  val : partV (dataOf r) (fun _ => .Ok v) p = .Ok w
+  setTyped : HasV (dataOf r) w (.SetType A)
+  part : PartOf (dataOf r) v T w (.SetType A)
+
 omit [FunTyping] in
 theorem distinct_tail {P : Program} {n : Int} {x : Value} {xs : List Value}
     (h : distinct_values O P n (x :: xs) = .Ok true) : distinct_values O P n xs = .Ok true := by
@@ -694,10 +706,10 @@ theorem firstOrder_model (hO : O.Sound) (hTW : O.TypingWF R.program)
     (hGt : ∀ g ∈ typingSyms r L, G g = none)
     (hGf : ∀ s ∈ freeSigs r, G s.name = none ∨ GraphTy G (dataOf r) s)
     {Own : Value → Ty → Prop}
-    (hOwnS : ∀ x y k v v' A, x ∈ R.vars.map Prod.fst → L.ctx R x = some (.Variable y, k) → (y, .SetType A) ∈ queryVars r →
-      setElTy R r L A = true → Has (L.sig R).kinds Cd k v →
+    (hOwnS : ∀ x y k v v' T0 p w A, x ∈ R.vars.map Prod.fst → L.ctx R x = some (.Variable y, k) →
+      SetPart r y v' T0 p w A → Has (L.sig R).kinds Cd k v →
       VK (L.sig R).cmap C k v v' (linkCT O (linkCd O R.program) R L) →
-      HasV (dataOf r) v' (.SetType A) → ∀ B xs, v' = .SetV B xs → ∀ u ∈ xs, Own u A)
+      ∀ B xs, w = .SetV B xs → ∀ u ∈ xs, Own u A)
     (hdflt : ∀ A, FragTy (dataOf r) A → setElTy R r L A = true → ∃ v,
       O.has_type (linkProgram R r L) (.Env [] []) v A = true ∧ HasV (dataOf r) v A ∧ Own v A)
     {vs : List Value} {bs : List Binding}
@@ -1125,15 +1137,17 @@ theorem firstOrder_model (hO : O.Sound) (hTW : O.TypingWF R.program)
       split
       · simp only [setElTy, plainQField, Bool.false_and, Bool.false_eq_true] at hA
       · exact h3)
-    (setPartsR r) (coreSets R r L) g hparts (fun y T hyT hk => by
+    (setPartsR r) [] g hparts (fun _ _ _ h => by cases h) (fun t ht y A hr hk hty hA => by
+      obtain ⟨y', T, hy', hyT⟩ := varPart_root hty
+      cases hr.symm.trans hy'
       have hp := Inox.Lowered.mem_of_lookup hyT
       obtain ⟨hk1, hk2⟩ := List.mem_filter.mp hk
       have hpc := hcore _ hp hk1
       simp only [Bool.and_eq_true, List.any_eq_true, beq_iff_eq] at hk2
-      obtain ⟨⟨t, ht, rfl⟩, ⟨x, T'⟩, hxm, hx⟩ := hk2
-      obtain ⟨A, hA⟩ := setPartsOk_set hparts _ ht
-      cases hyT.symm.trans hA
-      refine ⟨hTg _ hpc, hVg _ hpc, fun hA B xs hv => ?_⟩
+      obtain ⟨-, ⟨x, T'⟩, hxm, hx⟩ := hk2
+      obtain ⟨w, hw, hwT, hwp⟩ := partV_spec hDo _ hty hr hyT (lk := fun y => .Ok (g y)) rfl (hVg _ hpc)
+      obtain ⟨E, hwt⟩ := partOf_typed hO hTQ hwp (hTg _ hpc)
+      refine ⟨w, hw, has_type_vars hTQ (closed_frag (hasV_fragTy hwT)) hwt, hwT, fun hA B xs hv => ?_⟩
       split at hx
       · next y' k hctx =>
         simp only [beq_iff_eq] at hx
@@ -1142,7 +1156,10 @@ theorem firstOrder_model (hO : O.Sound) (hTW : O.TypingWF R.program)
         have hf := hf 0 (le_refl _)
         rw [fevalA] at hf
         cases (hlC _ hk1).symm.trans hf
-        exact hOwnS x _ k v _ A (List.mem_map_of_mem hxm) hctx hp hA hh hvk (hVg _ hpc) B xs hv
+        refine hOwnS x _ k v _ _ _ w A (List.mem_map_of_mem hxm) hctx
+          ⟨List.mem_map_of_mem ht, hr, hty, hyT, hVg _ hpc, ?_, hwT, hwp⟩ hh hvk B xs hv
+        rw [← hw]
+        exact partV_congr fun y' hy' => by cases hr.symm.trans hy'; rfl
       · cases hx)
   obtain ⟨bs', hbs', hl1⟩ := bind_map g1 ((queryVars r).map Prod.fst)
   have hl' : ∀ y ∈ Γt.map Prod.fst, lookup_var bs' y = .Ok (g y) := fun y hy => by
@@ -1172,8 +1189,9 @@ theorem firstOrder_model (hO : O.Sound) (hTW : O.TypingWF R.program)
     · rw [hcg p hc]; exact hVg p hc
     · exact (hGood p hp hc).2.1
   have hSP : SetParts (dataOf r) (lookup_var bs') (setPartsR r) := fun q e rest hm => by
-    obtain ⟨a1, a2, a3⟩ := setPartsOk_mem hparts _ hm
-    rw [hl1 q a1, hl1 e a2, hl1 rest a3]
+    obtain ⟨⟨y, a1, hy⟩, -, a2, a3⟩ := setPartsOk_mem hparts _ hm
+    rw [partV_congr (lk' := fun y => .Ok (g1 y)) fun y' hy' => by
+      cases hy.symm.trans hy'; exact hl1 y a1, hl1 e a2, hl1 rest a3]
     exact j2 q e rest hm
   refine ⟨_, freeOk_of_bodiesApp _ hDo hFd hsrc'.1.1.1.2 ⟨by simp [freeBodies], fun p hp hA hFl => ?_⟩
       (fun s hs h => by have := hfs s hs; simp [h] at this)

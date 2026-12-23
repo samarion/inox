@@ -314,8 +314,10 @@ and of the input. -/
 def inputSolutionWhy (certificate : Logos.Sexp) : Option String :=
   match accept certificate with
   | .ok checked =>
-    (hintsOf certificate checked).findSome? (fun (tups, h) => hintedWhy certificate checked tups h) <|>
-      quotientWhy certificate checked <|> inputWhy certificate
+    -- the arm of quotients first: the others can't apply where the query has some
+    quotientWhy certificate checked <|>
+      (hintsOf certificate checked).findSome? (fun (tups, h) => hintedWhy certificate checked tups h) <|>
+      inputWhy certificate
   | .error _ => inputWhy certificate
 
 /-- Why the input of the certificate has no solution, where a theorem that trusts nothing says

@@ -294,7 +294,7 @@ end Sound
 
 /-- The terms `us` hold values of the types `As` of the query. -/
 def argsTyped (D : List Data) (us : List SmtTerm) (As : List Ty) : Bool :=
-  us.length == As.length && (us.zip As).all fun (u, A) => flatParam A &&
+  us.length == As.length && (us.zip As).all fun (u, A) => noRealB A &&
     decide (__smtx_typeof u = trT D A) && decide (__smtx_typeof u ≠ .None)
 
 /-- The guards of the candidates `C` that apply the function value of the term `t`, of the type `T`

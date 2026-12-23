@@ -1,5 +1,6 @@
 import Inox.Simplified
 import Inox.Steps.Table
+import Inox.Constants
 
 /-!
 # Steps up to the values of closures
@@ -33,6 +34,7 @@ the three-valued logic of their truth (`propLogicCheck_refinesT`).
 namespace Inox.Closures
 
 open Inox.Semantics Inox.Simplified
+open Inox.Constants (constCheck constCheck_refines)
 
 /-- Whether the program compares functions by their values. -/
 def funEq : Program → Bool
@@ -4460,8 +4462,9 @@ closures, through those of `rewriteX`, where the sorts have no equalities of the
 def stepV (cs : List Constructor) (ss : List ADTSort) (fns : List FunDef) (fe : Bool) (s : Step)
     (Fs : List Fact) (p : List Nat) (e : Expr) : Option Expr :=
   match rewriteAt (fun Fs t => if ruleCheck cs ss s.rule Fs t s.result ||
-      Inox.Steps.stepCheck s.rule Fs t s.result then some s.result
-      else none) (fun Fs t t' => revCheck cs ss s.rule Fs t t') Fs p e with
+      Inox.Steps.stepCheck s.rule Fs t s.result ||
+      (s.rule == "evaluate" && constCheck (.Program fns cs ss [] .NoFunctionEquality .PartialFunctions) t s.result)
+      then some s.result else none) (fun Fs t t' => revCheck cs ss s.rule Fs t t') Fs p e with
   | some e1 => some e1
   | none =>
     if noEq ss then rewriteX fe (noInvCtor cs ss) (ruleV cs ss fns s) false Fs [] [] p e
@@ -4623,18 +4626,22 @@ theorem stepV_refines {fns : List FunDef}
       split at ht
       · next hc =>
         cases ht
-        rcases Bool.or_eq_true_iff.mp hc with hc | hc
+        simp only [Bool.or_eq_true, Bool.and_eq_true] at hc
+        rcases hc with (hc | hc) | ⟨_, hc⟩
         · exact ruleCheck_refines hO ⟨fns, is, eqm, _, hP⟩ hc
         · exact Inox.Steps.stepCheck_refines hO Inox.FLocal.asmC_local hc
+        · subst hP; exact constCheck_refines hO hc
       · cases ht
     · intro Fs t t' ht hq
       split at ht
       · next hc =>
         cases ht
         have hr : Refines O P Fs t s.result := by
-          rcases Bool.or_eq_true_iff.mp hc with hc | hc
+          simp only [Bool.or_eq_true, Bool.and_eq_true] at hc
+          rcases hc with (hc | hc) | ⟨_, hc⟩
           · exact ruleCheck_refines hO ⟨fns, is, eqm, _, hP⟩ hc
           · exact Inox.Steps.stepCheck_refines hO Inox.FLocal.asmC_local hc
+          · subst hP; exact constCheck_refines hO hc
         exact revCheck_equiv hP hr hq
       · cases ht
   · split at h

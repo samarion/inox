@@ -111,12 +111,12 @@ theorem KeyEq.set (hO : O.Sound) (hK : KeyEq O P m κ L) {A B : Ty} {xs ys : Lis
 /-- **The unfolded typing of a set** `q` holds where the set is empty, or where its element `e` and its rest
 `rest` are the first of its elements and the set of the others and what `b` states of these holds. -/
 theorem setUnfold_eval {A : Asm} {G : Graph} (hO : O.Sound) (hK : KeyEq O P m κ L) {bs : List Binding}
-    {q e rest : Id} {B0 B1 : Ty} {b : Expr} {B : Ty} {xs : List Value}
-    (hq : lookup_var bs q = .Ok (.SetV B xs)) (hL : ∀ x ∈ xs, L x)
+    {q : Expr} {e rest : Id} {B0 B1 : Ty} {b : Expr} {B : Ty} {xs : List Value}
+    (hq : fevalA A G O P m (.Env [] bs) q = .Ok (.SetV B xs)) (hL : ∀ x ∈ xs, L x)
     (hne : xs ≠ [] → ∃ x xs' B', xs = x :: xs' ∧ lookup_var bs e = .Ok x ∧
       lookup_var bs rest = .Ok (.SetV B' xs') ∧ fevalA A G O P m (.Env [] bs) b = .Ok (.BoolV true)) :
-    feval_boolA A G O P m (.Env [] bs) (.IfExpr (.Equals (.Variable q) (.FiniteSet [] B0))
-      (.BooleanLiteral true) (.Assume (.Equals (.Variable q)
+    feval_boolA A G O P m (.Env [] bs) (.IfExpr (.Equals q (.FiniteSet [] B0))
+      (.BooleanLiteral true) (.Assume (.Equals q
         (.SetUnion (.SetAdd (.FiniteSet [] B1) (.Variable e)) (.Variable rest))) b)) = .Ok true := by
   have hV : ∀ y, fevalA A G O P m (.Env [] bs) (.Variable y) = lookup_var bs y := fun y => by
     rw [fevalA]; rfl
@@ -129,7 +129,7 @@ theorem setUnfold_eval {A : Asm} {G : Graph} (hO : O.Sound) (hK : KeyEq O P m κ
     intro l r a c hl hr
     rw [fevalA, hl, hr]
     rfl
-  have hc0 := hEq _ _ _ _ (by rw [hV]; exact hq) (hF B0)
+  have hc0 := hEq _ _ _ _ hq (hF B0)
   obtain ⟨c, hc, hk⟩ := hK.set hO (A := B) (B := O.resolve [] B0) hL (ys := []) (by simp)
   rw [hc] at hc0
   cases xs with
@@ -159,7 +159,7 @@ theorem setUnfold_eval {A : Asm} {G : Graph} (hO : O.Sound) (hK : KeyEq O P m κ
       dsimp only [set_elems]
       rw [g1]
       rfl
-    have hc1 := hEq _ _ _ _ (by rw [hV]; exact hq) hun
+    have hc1 := hEq _ _ _ _ hq hun
     obtain ⟨c', hc', hk'⟩ := hK.set hO (A := B) (B := O.resolve [] B1) hL g2
     obtain rfl : c' = true := hk'.mpr fun k => by
       rw [g3, h3]
@@ -175,9 +175,67 @@ end
 
 /-! ## The assumptions of typings -/
 
-/-- The parts of the unfolded typings of the sets of the query: the variable of each set, with those of
-its element and of its rest. -/
-def setPartsOf (qs : List Expr) : List (Id × Id × Id) := (qs.flatMap (sdOf 8)).eraseDups
+/-- The unfolded typings of sets in `e`: the expression of each set, with the variables of its element and
+of its rest. -/
+def unfoldedSets : Nat → Expr → List (Expr × Id × Id)
+  | 0, _ => []
+  | n + 1, e => match e with
+    | .IfExpr (.Equals q (.FiniteSet [] _)) (.BooleanLiteral true)
+        (.Assume (.Equals _ (.SetUnion (.SetAdd (.FiniteSet [] _) (.Variable e)) (.Variable rest))) b) =>
+      (q, e, rest) :: unfoldedSets n b
+    | .IfExpr _ b c => unfoldedSets n b ++ unfoldedSets n c
+    | .Assume a b => unfoldedSets n a ++ unfoldedSets n b
+    | .And es => es.flatMap (unfoldedSets n)
+    | _ => []
+
+/-- `t` is a part of a set that `ts` has. -/
+def hasPart (ts : List (Expr × Id × Id)) (t : Expr × Id × Id) : Bool :=
+  ts.any fun t' => Inox.Lowered.exprEq 0 t'.1 t.1 && t'.2 == t.2
+
+/-- The parts of the unfolded typings of the sets of the query: the expression of each set, with the
+variables of its element and of its rest. -/
+def setPartsOf (qs : List Expr) : List (Expr × Id × Id) :=
+  ((qs.flatMap (unfoldedSets 100)).foldl (fun ts t => if hasPart ts t then ts else t :: ts) []).reverse
+
+/-- The value `w`, of the type `U`, is the value `v` of the type `T`, or a field of it or a component of a
+tuple in it, at any depth. -/
+inductive PartOf (D : List Data) (v : Value) (T : Ty) : Value → Ty → Prop
+  | self : PartOf D v T v T
+  | field {c : Id} {us : List Value} {d : Data} {i j : Nat} {fs : List (Id × Ty)} {w : Value} {f : Id × Ty}
+      (h : PartOf D v T (.ADTV c [] us) (.ADTType d.name [])) (hc : findCtor D c = some (d, i, fs))
+      (hw : us[j]? = some w) (hf : fs[j]? = some f) : PartOf D v T w f.2
+  | comp {us : List Value} {Ts : List Ty} {j : Nat} {w : Value} {U : Ty}
+      (h : PartOf D v T (.TupleV us) (.TupleType Ts)) (hw : us[j]? = some w) (hU : Ts[j]? = some U) :
+      PartOf D v T w U
+
+/-- The variable that `e` is, or that it selects a part of. -/
+def partRoot : Expr → Option Id
+  | .Variable y => some y
+  | .ADTSelector a _ => partRoot a
+  | .TupleSelect a _ => partRoot a
+  | _ => none
+
+/-- The value of `e`, a part of a variable, where the variables have the values `lk`. -/
+def partV (D : List Data) (lk : Id → Result Value) : Expr → Result Value
+  | .Variable y => lk y
+  | .ADTSelector a x => match partV D lk a, findSel D x with
+    | .Ok (.ADTV _ _ vs), some (_, _, j, _) => (vs[j]?).elim .Stuck .Ok
+    | _, _ => .Stuck
+  | .TupleSelect a i => match partV D lk a with
+    | .Ok (.TupleV vs) => (vs[(i - 1).toNat]?).elim .Stuck .Ok
+    | _ => .Stuck
+  | _ => .Stuck
+
+theorem partV_congr {D : List Data} {lk lk' : Id → Result Value} : ∀ {e : Expr},
+    (∀ y, partRoot e = some y → lk y = lk' y) → partV D lk e = partV D lk' e := by
+  intro e
+  fun_induction partRoot e with
+  | case1 y => exact fun h => h y rfl
+  | case2 a x ih => intro h; rw [partV, partV, ih h]
+  | case3 a i ih => intro h; rw [partV, partV, ih h]
+  | case4 e h1 h2 h3 =>
+    intro _
+    cases e <;> first | rfl | exact absurd rfl (h1 _) | exact absurd rfl (h2 _ _) | exact absurd rfl (h3 _ _)
 
 /-- The type of `e`, which is one of the variables `Γ`, or a component of a tuple or a field in one: of a
 constructor that is the only one of its datatype, or that `K` says that the value is of. -/
@@ -206,20 +264,21 @@ def typingAtom (D : List Data) (Γ : List (Id × Ty)) (ts : List Id) (K : List (
 /-- `c` is a typing of the variables `Γ`, where `K` holds and within `n` unfoldings of the typings of the sets
 of `sd`: a conjunction of ones of `typingAtom`, of ones of the fields of a constructor, where the value is of
 it, and of unfolded ones of sets. -/
-def isTyping (D : List Data) (Γ : List (Id × Ty)) (ts : List Id) (sd : List (Id × Id × Id)) :
+def isTyping (D : List Data) (Γ : List (Id × Ty)) (ts : List Id) (sd : List (Expr × Id × Id)) :
     Nat → List (Expr × Id) → Expr → Bool
   | 0, _, _ => false
   | n + 1, K, c => (conjsOf c).all fun c => typingAtom D Γ ts K c || match c with
-    | .IfExpr (.Equals (.Variable q) (.FiniteSet [] _)) (.BooleanLiteral true)
-        (.Assume (.Equals (.Variable q') (.SetUnion (.SetAdd (.FiniteSet [] _) (.Variable e))
-          (.Variable rest))) b) => q' == q && sd.contains (q, e, rest) && isTyping D Γ ts sd n K b
+    | .IfExpr (.Equals q (.FiniteSet [] _)) (.BooleanLiteral true)
+        (.Assume (.Equals q' (.SetUnion (.SetAdd (.FiniteSet [] _) (.Variable e))
+          (.Variable rest))) b) => Inox.Lowered.exprEq 0 q' q && hasPart sd (q, e, rest) &&
+            (varPart D Γ K q).isSome && isTyping D Γ ts sd n K b
     | .IfExpr (.BooleanLiteral true) a _ => isTyping D Γ ts sd n K a
     | .IfExpr (.IsConstructor a k) b b' => (varPart D Γ K a).any (fun | .ADTType _ [] => true | _ => false) &&
         isTyping D Γ ts sd n ((a, k) :: K) b && isTyping D Γ ts sd n K b'
     | _ => false
 
 /-- The constraint `q` of the query without the typings that it assumes. -/
-def dropTypings (D : List Data) (Γ : List (Id × Ty)) (ts : List Id) (sd : List (Id × Id × Id)) :
+def dropTypings (D : List Data) (Γ : List (Id × Ty)) (ts : List Id) (sd : List (Expr × Id × Id)) :
     Expr → Expr
   | .Assume a b => if isTyping D Γ ts sd 10 [] a then dropTypings D Γ ts sd b else .Assume a b
   | q => q
@@ -227,8 +286,8 @@ def dropTypings (D : List Data) (Γ : List (Id × Ty)) (ts : List Id) (sd : List
 /-- The variables of the element and of the rest of each set of `sd` have its first element and the set of
 the others as values, where it has some, and each set is one of values of a type that is compared by
 SMT values. -/
-def SetParts [FunTyping] (D : List Data) (lk : Id → Result Value) (sd : List (Id × Id × Id)) : Prop :=
-  ∀ q e rest, (q, e, rest) ∈ sd → ∃ A B xs, EqTy D A ∧ lk q = .Ok (.SetV B xs) ∧
+def SetParts [FunTyping] (D : List Data) (lk : Id → Result Value) (sd : List (Expr × Id × Id)) : Prop :=
+  ∀ q e rest, (q, e, rest) ∈ sd → ∃ A B xs, EqTy D A ∧ partV D lk q = .Ok (.SetV B xs) ∧
     (∀ x ∈ xs, HasV D x A) ∧ (xs ≠ [] → ∃ x xs' B', xs = x :: xs' ∧ lk e = .Ok x ∧
       lk rest = .Ok (.SetV B' xs'))
 
@@ -264,19 +323,19 @@ theorem varPart_eval (hD : DataOk D) (hPD : ProgData D P)
     (hvs : List.Forall₂ (HasV D) vs (Γ.map Prod.snd)) (hbs : bind_all (Γ.map Prod.fst) vs = .Ok bs)
     {m : Int} {K : List (Expr × Id)} (hK : KnownCtors G O P m (.Env [] bs) K) :
     ∀ (e : Expr) {T : Ty}, varPart D Γ K e = some T →
-      ∃ v, feval G O P m (.Env [] bs) e = .Ok v ∧ HasV D v T := by
+      ∃ v, feval G O P m (.Env [] bs) e = .Ok v ∧ HasV D v T ∧ partV D (lookup_var bs) e = .Ok v := by
   intro e
   fun_induction varPart D Γ K e with
   | case1 y =>
     intro T hT
     obtain ⟨v, hx, hv⟩ := bind_lookup_typed Γ vs bs hbs hvs y T hT
-    exact ⟨v, by simp [fevalA, env_vars, hx], hv⟩
+    exact ⟨v, by simp [fevalA, env_vars, hx], hv, hx⟩
   | case2 a x d i j T s ha hx hc ih =>
     intro T' hT
     cases hT
     simp only [Bool.and_eq_true, beq_iff_eq, Bool.or_eq_true, List.any_eq_true, Option.any_eq_true] at hc
     obtain ⟨rfl, hc⟩ := hc
-    obtain ⟨v, he, hv⟩ := ih ha
+    obtain ⟨v, he, hv, hpv⟩ := ih ha
     obtain ⟨c', ws, d', i', fs', rfl, hc', hname, hws⟩ := hasV_data hv
     obtain ⟨hd', hi'⟩ := findCtor_spec hc'
     obtain ⟨hd, c, fs, hi, hj⟩ := findSel_spec hx
@@ -300,7 +359,7 @@ theorem varPart_eval (hD : DataOk D) (hPD : ProgData D P)
     have hfs := findSel_of hD hd hi hj'
     rw [hx] at hfs
     cases hfs
-    refine ⟨w, ?_, Inox.Bridge.forall₂_getElem? hws hwj (by simp [hj'])⟩
+    refine ⟨w, ?_, Inox.Bridge.forall₂_getElem? hws hwj (by simp [hj']), by simp [partV, hpv, hx, hwj]⟩
     cases P with
     | Program fns cs ss is eq _ =>
     obtain ⟨⟨ps, hlc, hps⟩, _⟩ := hPD.1 _ _ _ _ hc'
@@ -310,14 +369,14 @@ theorem varPart_eval (hD : DataOk D) (hPD : ProgData D P)
     exact hw
   | case5 a i Ts ha hi ih =>
     intro T hT
-    obtain ⟨v, he, hv⟩ := ih ha
+    obtain ⟨v, he, hv, hpv⟩ := ih ha
     obtain ⟨ws, rfl, hws⟩ := hasV_tuple hv
     have hl := hws.length_eq
     have hj := (List.getElem?_eq_some_iff.mp hT).1
     have hw : ws[(i - 1).toNat]? = some ws[(i - 1).toNat] := List.getElem?_eq_getElem (by omega)
     have hn := nth_succ_of_getElem? ws _ _ hw
     rw [show (1 : Int) + ((i - 1).toNat : Int) = i by omega] at hn
-    refine ⟨_, ?_, Inox.Bridge.forall₂_getElem? hws hw hT⟩
+    refine ⟨_, ?_, Inox.Bridge.forall₂_getElem? hws hw hT, by simp only [partV, hpv, hw, Option.elim]⟩
     rw [fevalA, he]
     exact hn
   | _ => intro T h; cases h
@@ -336,7 +395,7 @@ theorem typingAtom_eval (hO : O.Sound) (hD : DataOk D) (hF : FoData D) (hPD : Pr
     simp only [Bool.and_eq_true, Option.any_eq_true, Option.bind_eq_some_iff] at h
     obtain ⟨hab, k, ⟨T, hT, hk⟩, hfo⟩ := h
     obtain rfl := Inox.Lowered.exprEq_eq _ _ _ hab
-    obtain ⟨v, hx, hv⟩ := varPart_eval hD hPD hvs hbs hK a hT
+    obtain ⟨v, hx, hv, -⟩ := varPart_eval hD hPD hvs hbs hK a hT
     have he := feval_equals_ok hx hx
     rw [value_eq_hasV hD hO P hPD (eqTy_of_kind hF hk hfo) hv hv] at he
     rw [feval_boolA, he]
@@ -355,7 +414,7 @@ theorem isTyping_eval (hO : O.Sound) (hD : DataOk D) (hF : FoData D) (hPD : Prog
     {Γ : List (Id × Ty)} {vs : List Value} {bs : List Binding}
     (hvs : List.Forall₂ (HasV D) vs (Γ.map Prod.snd)) (hbs : bind_all (Γ.map Prod.fst) vs = .Ok bs)
     {ts : List Id} {m : Int} (hts : ∀ g ∈ ts, ∀ v, fcall G O P m g [] [] [v] = .Ok (.BoolV true))
-    {sd : List (Id × Id × Id)} (hsd : SetParts D (lookup_var bs) sd) :
+    {sd : List (Expr × Id × Id)} (hsd : SetParts D (lookup_var bs) sd) :
     ∀ (n : Nat) {K : List (Expr × Id)} {c : Expr}, KnownCtors G O P m (.Env [] bs) K →
       isTyping D Γ ts sd n K c = true → feval_bool G O P m (.Env [] bs) c = .Ok true
   | 0, _, _, _, h => by simp [isTyping] at h
@@ -368,9 +427,14 @@ theorem isTyping_eval (hO : O.Sound) (hD : DataOk D) (hF : FoData D) (hPD : Prog
       · exact typingAtom_eval hO hD hF hPD hvs hbs hts hK h
       · split at h
         · next q _ q' _ e rest b =>
-          simp only [Bool.and_eq_true, beq_iff_eq, List.contains_iff_mem] at h
-          obtain ⟨⟨rfl, hm⟩, hb⟩ := h
+          simp only [Bool.and_eq_true, hasPart, List.any_eq_true, beq_iff_eq, Option.isSome_iff_exists] at h
+          obtain ⟨⟨⟨hq', ⟨q0, t0⟩, hm, h0, rfl⟩, T, hT⟩, hb⟩ := h
+          obtain rfl := Inox.Lowered.exprEq_eq _ _ _ hq'
+          obtain rfl := Inox.Lowered.exprEq_eq _ _ _ h0
           obtain ⟨A, B, xs, hE, hq, hxs, hne⟩ := hsd _ _ _ hm
+          obtain ⟨v, hv, -, hv'⟩ := varPart_eval hD hPD hvs hbs hK _ hT
+          cases hq.symm.trans hv'
+          have hq := hv
           refine setUnfold_eval hO (keyEq_hasV hO hD hPD hE m) hq hxs fun hn => ?_
           obtain ⟨x, xs', B', h1, h2, h3⟩ := hne hn
           exact ⟨x, xs', B', h1, h2, h3, fevalA_of_boolA (ih hK hb)⟩
@@ -383,7 +447,7 @@ theorem isTyping_eval (hO : O.Sound) (hD : DataOk D) (hF : FoData D) (hPD : Prog
           obtain ⟨⟨⟨T, hT, hT'⟩, hb⟩, hb'⟩ := h
           split at hT'
           · next s =>
-            obtain ⟨v, he, hv⟩ := varPart_eval hD hPD hvs hbs hK a hT
+            obtain ⟨v, he, hv, -⟩ := varPart_eval hD hPD hvs hbs hK a hT
             obtain ⟨c', ws, -, -, -, rfl, -⟩ := hasV_data hv
             have hi : feval_bool G O P m (.Env [] bs) (.IsConstructor a k) = .Ok (decide (k = c')) := by
               simp [feval_boolA, fevalA, he]
@@ -411,7 +475,7 @@ theorem dropTypings_sound (hO : O.Sound) (hD : DataOk D) (hF : FoData D) (hPD : 
     {Γ : List (Id × Ty)} {vs : List Value} {bs : List Binding}
     (hvs : List.Forall₂ (HasV D) vs (Γ.map Prod.snd)) (hbs : bind_all (Γ.map Prod.fst) vs = .Ok bs)
     {ts : List Id} {m : Int} (hts : ∀ g ∈ ts, ∀ v, fcall G O P m g [] [] [v] = .Ok (.BoolV true))
-    {sd : List (Id × Id × Id)} (hsd : SetParts D (lookup_var bs) sd) : ∀ {q : Expr},
+    {sd : List (Expr × Id × Id)} (hsd : SetParts D (lookup_var bs) sd) : ∀ {q : Expr},
     feval G O P m (.Env [] bs) (dropTypings D Γ ts sd q) = .Ok (.BoolV true) →
       feval G O P m (.Env [] bs) q = .Ok (.BoolV true) := by
   intro q
@@ -423,27 +487,86 @@ theorem dropTypings_sound (hO : O.Sound) (hD : DataOk D) (hF : FoData D) (hPD : 
   | case2 => exact id
   | case3 => exact id
 
-end
-
 /-! ## Values of the parts of sets -/
 
+/-- A part of a variable of a value of its type has a value of its type, which is a part of it. -/
+theorem partV_spec (hD : DataOk D) {Γ : List (Id × Ty)} {lk : Id → Result Value} : ∀ (e : Expr)
+    {U : Ty} {y : Id} {T : Ty} {v : Value}, varPart D Γ [] e = some U → partRoot e = some y →
+      Γ.lookup y = some T → lk y = .Ok v → HasV D v T →
+        ∃ w, partV D lk e = .Ok w ∧ HasV D w U ∧ PartOf D v T w U := by
+  intro e
+  generalize hK : ([] : List (Expr × Id)) = K
+  fun_induction varPart D Γ K e with
+  | case1 y =>
+    intro U y' T v hU hr hT hv hw
+    cases hr
+    cases hU.symm.trans hT
+    exact ⟨v, hv, hw, .self⟩
+  | case2 a x d i j T' s ha hx hc ih =>
+    intro U y T v hU hr hT hv hw
+    cases hU
+    subst hK
+    simp only [Bool.and_eq_true, beq_iff_eq, Bool.or_eq_true, List.any_nil, Bool.false_eq_true, or_false] at hc
+    obtain ⟨rfl, hc⟩ := hc
+    obtain ⟨u, h1, h2, h3⟩ := ih ha hr hT hv hw
+    obtain ⟨c', ws, d', i', fs', rfl, hc', hname, hws⟩ := hasV_data h2
+    obtain ⟨hd', hi'⟩ := findCtor_spec hc'
+    obtain ⟨hd, c, fs, hi, hj⟩ := findSel_spec hx
+    obtain rfl : d' = d := data_eq_of_name hD.nodup hd' hd hname
+    obtain rfl : i' = i := by
+      have h1 := (List.getElem?_eq_some_iff.mp hi).1
+      have h2 := (List.getElem?_eq_some_iff.mp hi').1
+      omega
+    simp only [hi, Option.some.injEq, Prod.mk.injEq] at hi'
+    obtain ⟨rfl, rfl⟩ := hi'
+    have hl : ws.length = fs.length := by simpa using hws.length_eq
+    have hjl := (List.getElem?_eq_some_iff.mp hj).1
+    have hwj : ws[j]? = some ws[j] := List.getElem?_eq_getElem (by omega)
+    exact ⟨ws[j], by simp only [partV, h1, hx, hwj, Option.elim],
+      Inox.Bridge.forall₂_getElem? hws hwj (by simp [hj]), .field h3 hc' hwj hj⟩
+  | case5 a i Ts ha hi ih =>
+    intro U y T v hU hr hT hv hw
+    obtain ⟨u, h1, h2, h3⟩ := ih ha hr hT hv hw
+    obtain ⟨ws, rfl, hws⟩ := hasV_tuple h2
+    have hl := hws.length_eq
+    have hj := (List.getElem?_eq_some_iff.mp hU).1
+    have hwj : ws[(i - 1).toNat]? = some ws[(i - 1).toNat] := List.getElem?_eq_getElem (by omega)
+    exact ⟨_, by simp only [partV, h1, hwj, Option.elim], Inox.Bridge.forall₂_getElem? hws hwj hU,
+      .comp h3 hwj hU⟩
+  | _ => intro U y T v h; cases h
+
 /-- The variables of the parts `sd` are of the types of the elements and of the sets that they are parts
-of, among `Γ`, where `ok` holds of the types of the elements, and each names a part of one set, whose
-variable is of `known` or the rest of a set before it. -/
-def setPartsOk (Γ : List (Id × Ty)) (ok : Ty → Bool) : List Id → List (Id × Id × Id) → Bool
+of, among `Γ`, where `ok` holds of the types of the elements, and each names a part of one set. A set is
+the rest of one before it (`known`), or a part of a variable of `own`. -/
+def setPartsOk (D : List Data) (Γ : List (Id × Ty)) (ok : Ty → Bool) (own : List Id) :
+    List Id → List (Expr × Id × Id) → Bool
   | _, [] => true
   | known, (q, e, rest) :: sd =>
-    known.contains q && !known.contains e && !known.contains rest && e != rest &&
-    (match Γ.lookup q with
+    ((partRoot q).any own.contains || (match q with | .Variable y => known.contains y | _ => false)) &&
+    !own.contains e && !own.contains rest && !known.contains e && !known.contains rest && e != rest &&
+    (match varPart D Γ [] q with
       | some (.SetType A) => ok A && Γ.any (·.1 == e) && Γ.any (·.1 == rest) && Γ.all fun p =>
           (p.1 != e || tysEqB [p.2] [A]) && (p.1 != rest || tysEqB [p.2] [.SetType A])
       | _ => false) &&
-    setPartsOk Γ ok (e :: rest :: known) sd
+    setPartsOk D Γ ok own (e :: rest :: known) sd
 
-/-- The sets and the parts that `setPartsOk` accepts are of variables of `Γ`. -/
-theorem setPartsOk_mem {Γ : List (Id × Ty)} {ok : Ty → Bool} : ∀ {sd : List (Id × Id × Id)} {known : List Id},
-    setPartsOk Γ ok known sd = true → ∀ t ∈ sd, t.1 ∈ Γ.map Prod.fst ∧ t.2.1 ∈ Γ.map Prod.fst ∧
-      t.2.2 ∈ Γ.map Prod.fst
+omit [FunTyping] in
+theorem varPart_root {Γ : List (Id × Ty)} {K : List (Expr × Id)} : ∀ {e : Expr} {T : Ty},
+    varPart D Γ K e = some T → ∃ y T0, partRoot e = some y ∧ Γ.lookup y = some T0 := by
+  intro e
+  fun_induction varPart D Γ K e with
+  | case1 y => exact fun h => ⟨y, _, rfl, h⟩
+  | case2 a x d i j T' s ha hx hc ih => exact fun _ => ih ha
+  | case5 a i Ts ha hi ih => exact fun _ => ih ha
+  | _ => exact fun h => nomatch h
+
+omit [FunTyping] in
+/-- The sets that `setPartsOk` accepts are parts of variables of `Γ`, and the parts of these are such
+variables. -/
+theorem setPartsOk_mem {Γ : List (Id × Ty)} {ok : Ty → Bool} {own : List Id} :
+    ∀ {sd : List (Expr × Id × Id)} {known : List Id}, setPartsOk D Γ ok own known sd = true → ∀ t ∈ sd,
+      (∃ y ∈ Γ.map Prod.fst, partRoot t.1 = some y) ∧ (∃ A, varPart D Γ [] t.1 = some (.SetType A) ∧ ok A = true) ∧
+        t.2.1 ∈ Γ.map Prod.fst ∧ t.2.2 ∈ Γ.map Prod.fst
   | [], _, _, _, h => by cases h
   | (q, e, rest) :: sd, known, hok, t, ht => by
     simp only [setPartsOk, Bool.and_eq_true] at hok
@@ -452,53 +575,55 @@ theorem setPartsOk_mem {Γ : List (Id × Ty)} {ok : Ty → Bool} : ∀ {sd : Lis
     · split at h5
       · next A hA =>
         simp only [Bool.and_eq_true, List.any_eq_true, beq_iff_eq] at h5
-        obtain ⟨⟨⟨-, p, hp, h1⟩, p', hp', h2⟩, -⟩ := h5
-        exact ⟨List.mem_map_of_mem (Inox.Lowered.mem_of_lookup hA), h1 ▸ List.mem_map_of_mem hp,
-          h2 ▸ List.mem_map_of_mem hp'⟩
+        obtain ⟨⟨⟨hA', p, hp, h1⟩, p', hp', h2⟩, -⟩ := h5
+        obtain ⟨y, T0, hy, hT⟩ := varPart_root hA
+        exact ⟨⟨y, List.mem_map_of_mem (Inox.Lowered.mem_of_lookup hT), hy⟩, ⟨A, hA, hA'⟩,
+          h1 ▸ List.mem_map_of_mem hp, h2 ▸ List.mem_map_of_mem hp'⟩
       · cases h5
     · exact setPartsOk_mem h6 t ht
-
-/-- The sets that `setPartsOk` accepts are of variables of types of sets. -/
-theorem setPartsOk_set {Γ : List (Id × Ty)} {ok : Ty → Bool} : ∀ {sd : List (Id × Id × Id)} {known : List Id},
-    setPartsOk Γ ok known sd = true → ∀ t ∈ sd, ∃ A, Γ.lookup t.1 = some (.SetType A)
-  | [], _, _, _, h => by cases h
-  | (q, e, rest) :: sd, known, hok, t, ht => by
-    simp only [setPartsOk, Bool.and_eq_true] at hok
-    obtain ⟨⟨-, h5⟩, h6⟩ := hok
-    rcases List.mem_cons.mp ht with rfl | ht
-    · split at h5
-      · next A hA => exact ⟨A, hA⟩
-      · cases h5
-    · exact setPartsOk_set h6 t ht
 
 /-- The parts of sets have values: the first elements of the sets and the others, and any where a set is
 empty. `Good` holds of the values of the variables, at their types, and of the parts of the values that
 it holds of. -/
-theorem setParts_exist [FunTyping] {D : List Data} {Γ : List (Id × Ty)} {ok : Ty → Bool} {Good : Value → Ty → Prop}
+theorem setParts_exist {Γ : List (Id × Ty)} {ok : Ty → Bool} {Good : Value → Ty → Prop}
     (hset : ∀ v A, ok A = true → Good v (.SetType A) → ∃ B xs, v = .SetV B xs ∧ EqTy D A ∧
       ∀ x ∈ xs, HasV D x A)
     (hcons : ∀ B x xs A, ok A = true → Good (.SetV B (x :: xs)) (.SetType A) →
       Good x A ∧ Good (.SetV B xs) (.SetType A))
-    (hdflt : ∀ v A, ok A = true → Good v (.SetType A) → ∃ v, Good v A) :
-    ∀ (sd : List (Id × Id × Id)) (known : List Id) (g0 : Id → Value),
-      setPartsOk Γ ok known sd = true → (∀ y T, Γ.lookup y = some T → y ∈ known → Good (g0 y) T) →
-      ∃ g : Id → Value, (∀ y ∈ known, g y = g0 y) ∧
+    (hdflt : ∀ v A, ok A = true → Good v (.SetType A) → ∃ v, Good v A) {own : List Id} :
+    ∀ (sd : List (Expr × Id × Id)) (known : List Id) (g0 : Id → Value),
+      setPartsOk D Γ ok own known sd = true → (∀ y T, Γ.lookup y = some T → y ∈ known → Good (g0 y) T) →
+      (∀ t ∈ sd, ∀ y A, partRoot t.1 = some y → y ∈ own → varPart D Γ [] t.1 = some (.SetType A) →
+        ok A = true → ∃ w, partV D (fun y => .Ok (g0 y)) t.1 = .Ok w ∧ Good w (.SetType A)) →
+      ∃ g : Id → Value, (∀ y, y ∈ own ∨ y ∈ known → g y = g0 y) ∧
         (∀ y, (∀ t ∈ sd, y ≠ t.2.1 ∧ y ≠ t.2.2) → g y = g0 y) ∧
         (∀ p ∈ Γ, (∃ t ∈ sd, p.1 = t.2.1 ∨ p.1 = t.2.2) → Good (g p.1) p.2) ∧
         SetParts D (fun y => .Ok (g y)) sd
-  | [], known, g0, _, h => ⟨g0, fun _ _ => rfl, fun _ _ => rfl, fun p hp hk => by simp at hk,
+  | [], known, g0, _, h, _ => ⟨g0, fun _ _ => rfl, fun _ _ => rfl, fun p hp hk => by simp at hk,
       fun _ _ _ h => by cases h⟩
-  | (q, e, rest) :: sd, known, g0, hok, h => by
+  | (q, e, rest) :: sd, known, g0, hok, h, hown => by
     simp only [setPartsOk, Bool.and_eq_true, Bool.not_eq_true', bne_iff_ne] at hok
-    obtain ⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩ := hok
-    have h1 := List.contains_iff_mem.mp h1
-    have h2 : e ∉ known := fun h => by rw [List.contains_iff_mem.mpr h] at h2; cases h2
-    have h3 : rest ∉ known := fun h => by rw [List.contains_iff_mem.mpr h] at h3; cases h3
+    obtain ⟨⟨⟨⟨⟨⟨⟨h1, o2⟩, o3⟩, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩ := hok
+    have hno : ∀ {x : Id} {l : List Id}, l.contains x = false → x ∉ l := fun h h' => by
+      rw [List.contains_iff_mem.mpr h'] at h; cases h
+    have o2 := hno o2
+    have o3 := hno o3
+    have h2 := hno h2
+    have h3 := hno h3
     split at h5
     · next A hA =>
       simp only [Bool.and_eq_true, List.all_eq_true, Bool.or_eq_true, bne_iff_ne] at h5
       obtain ⟨⟨⟨hA', -⟩, -⟩, hΓ⟩ := h5
-      have hq := h _ _ hA h1
+      -- the set is that of a variable that has its value already
+      obtain ⟨y0, hy0, hyk, v0, hq0, hq⟩ : ∃ y0, partRoot q = some y0 ∧ (y0 ∈ own ∨ y0 ∈ known) ∧
+          ∃ v, partV D (fun y => .Ok (g0 y)) q = .Ok v ∧ Good v (.SetType A) := by
+        simp only [Bool.or_eq_true, Option.any_eq_true, List.contains_iff_mem] at h1
+        rcases h1 with ⟨y0, hy, ho⟩ | h1
+        · exact ⟨y0, hy, .inl ho, hown _ (.head _) y0 A hy ho hA hA'⟩
+        · split at h1
+          · next y => exact ⟨y, rfl, .inr (List.contains_iff_mem.mp h1), _, rfl,
+              h _ _ hA (List.contains_iff_mem.mp h1)⟩
+          · cases h1
       obtain ⟨B, xs, hv, hE, hxs⟩ := hset _ _ hA' hq
       obtain ⟨ve, vr, hve, hvr, hne⟩ : ∃ ve vr, Good ve A ∧ Good vr (.SetType A) ∧
           (xs ≠ [] → ∃ x xs' B', xs = x :: xs' ∧ ve = x ∧ vr = .SetV B' xs') := by
@@ -513,9 +638,9 @@ theorem setParts_exist [FunTyping] {D : List Data} {Γ : List (Id × Ty)} {ok : 
       let g1 : Id → Value := fun y => if y = e then ve else if y = rest then vr else g0 y
       have hge : g1 e = ve := by simp [g1]
       have hgr : g1 rest = vr := by simp [g1, Ne.symm h4]
-      have hgk : ∀ y ∈ known, g1 y = g0 y := fun y hy => by
-        have a1 : y ≠ e := fun h => h2 (h ▸ hy)
-        have a2 : y ≠ rest := fun h => h3 (h ▸ hy)
+      have hgk : ∀ y, y ∈ own ∨ y ∈ known → g1 y = g0 y := fun y hy => by
+        have a1 : y ≠ e := fun h => hy.elim (fun hy => o2 (h ▸ hy)) fun hy => h2 (h ▸ hy)
+        have a2 : y ≠ rest := fun h => hy.elim (fun hy => o3 (h ▸ hy)) fun hy => h3 (h ▸ hy)
         simp [g1, a1, a2]
       have hpe : ∀ p ∈ Γ, p.1 = e → Good ve p.2 := fun p hp hk => by
         have := tysEqB_eq ((hΓ p hp).1.resolve_left fun h => h hk)
@@ -526,16 +651,24 @@ theorem setParts_exist [FunTyping] {D : List Data} {Γ : List (Id × Ty)} {ok : 
         simp only [List.cons.injEq, and_true] at this
         rw [this]; exact hvr
       obtain ⟨g, i1, i0, i2, i3⟩ := setParts_exist hset hcons hdflt sd (e :: rest :: known) g1 h6
-        fun y T hT hk => by
+        (fun y T hT hk => by
           simp only [List.mem_cons] at hk
           rcases hk with rfl | rfl | hk
           · rw [hge]; exact hpe _ (Inox.Lowered.mem_of_lookup hT) rfl
           · rw [hgr]; exact hpr _ (Inox.Lowered.mem_of_lookup hT) rfl
-          · rw [hgk _ hk]; exact h y T hT hk
-      have hgq : g q = .SetV B xs := by
-        rw [i1 q (by simp [h1]), hgk q h1, hv]
-      refine ⟨g, fun y hy => (i1 y (by simp [hy])).trans (hgk y hy), fun y hy => ?_,
-        fun p hp hk => ?_, ?_⟩
+          · rw [hgk _ (.inr hk)]; exact h y T hT hk)
+        fun t ht y A' hr ho ht' hA' => by
+          rw [partV_congr (lk' := fun y => .Ok (g0 y)) fun y' hy' => by
+            cases hr.symm.trans hy'
+            exact congrArg _ (hgk y (.inl ho))]
+          exact hown t (.tail _ ht) y A' hr ho ht' hA'
+      have hgg : ∀ y, y ∈ own ∨ y ∈ known → g y = g0 y := fun y hy =>
+        (i1 y (hy.imp id fun hy => by simp [hy])).trans (hgk y hy)
+      have hgq : partV D (fun y => .Ok (g y)) q = .Ok (.SetV B xs) := by
+        rw [partV_congr (lk' := fun y => .Ok (g0 y)) fun y' hy' => by
+          cases hy0.symm.trans hy'
+          exact congrArg _ (hgg _ hyk), hq0, hv]
+      refine ⟨g, hgg, fun y hy => ?_, fun p hp hk => ?_, ?_⟩
       · obtain ⟨a1, a2⟩ := hy _ (.head _)
         rw [i0 y fun t ht => hy t (.tail _ ht)]
         simp [g1, a1, a2]
@@ -548,11 +681,67 @@ theorem setParts_exist [FunTyping] {D : List Data} {Γ : List (Id × Ty)} {ok : 
       · intro q' e' rest' hm
         rcases List.mem_cons.mp hm with he | hm
         · cases he
-          refine ⟨A, B, xs, hE, congrArg _ hgq, hxs, fun hn => ?_⟩
+          refine ⟨A, B, xs, hE, hgq, hxs, fun hn => ?_⟩
           obtain ⟨x, xs', B', a1, a2, a3⟩ := hne hn
           exact ⟨x, xs', B', a1, congrArg _ ((i1 e (by simp)).trans (hge.trans a2)),
             congrArg _ ((i1 rest (by simp)).trans (hgr.trans a3))⟩
         · exact i3 _ _ _ hm
     · cases h5
+
+/-! ## The typings of the parts of values -/
+
+omit [FunTyping] in
+/-- The fields of a value are of the types of their parameters, in environments without types. -/
+theorem params_have_field (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {P : Program} {Rf : List Refinement}
+    {c : Id} : ∀ {E : List Binding} {vs : List Value} {fs : List (Id × Ty)} {j : Nat} {w : Value} {f : Id × Ty},
+      O.params_have_types P (.Env [] E) vs (refineParams Rf c fs) = true → vs[j]? = some w → fs[j]? = some f →
+        ∃ E', O.has_type P (.Env [] E') w f.2 = true
+  | _, [], _, _, _, _, _, hv, _ => by cases hv
+  | _, _ :: _, [], _, _, _, _, _, hf => by cases hf
+  | E, u :: vs, g :: fs, j, w, f, h, hv, hf => by
+    rw [(hTW.so hO).params_have_types _ _ _ _ (hTW.wf (q := .params_have_types _ _ _ _) h)] at h
+    simp only [refineParams, List.map_cons, Bool.and_eq_true] at h
+    cases j with
+    | zero =>
+      cases hv; cases hf
+      have h := h.1
+      unfold refineTy at h
+      split at h
+      · rw [(hTW.so hO).has_type _ _ _ _ (hTW.wf (q := .has_type _ _ _ _) h), Bool.and_eq_true] at h
+        exact ⟨E, h.1⟩
+      · exact ⟨E, h⟩
+    | succ j => exact params_have_field hO hTW h.2 hv hf
+
+/-- The parts of a typed value are typed. -/
+theorem partOf_typed (hO : O.Sound) {Rf : List Refinement} {eqs : List Equation} {extra : List FunDef}
+    {fe : FunctionEquality} (hTW : O.TypingWF (programWithR D Rf eqs extra fe)) {v : Value} {T : Ty} {w : Value}
+    {U : Ty} (hw : PartOf D v T w U) (h : O.has_type (programWithR D Rf eqs extra fe) (.Env [] []) v T = true) :
+    ∃ E, O.has_type (programWithR D Rf eqs extra fe) (.Env [] E) w U = true := by
+  induction hw with
+  | self => exact ⟨[], h⟩
+  | field _ hc hw hf ih =>
+    obtain ⟨E, h⟩ := ih
+    rw [(hTW.so hO).has_type _ _ _ _ (hTW.wf (q := .has_type _ _ _ _) h)] at h
+    simp only [programWithR] at h
+    rw [lookup_ctor_ofR Rf hc, lookup_sort_of (findCtor_spec hc).1] at h
+    simp only [decide_true, Bool.true_and, Bool.and_true, hO.resolve_all] at h
+    exact params_have_field hO hTW (by simpa [bind_types, programWithR] using h) hw hf
+  | comp _ hw hU ih =>
+    obtain ⟨E, h⟩ := ih
+    obtain ⟨vs, e, hvs⟩ := (Inox.Lowered.has_type_tuple hO hTW).mp h
+    cases e
+    exact ⟨E, Inox.Bridge.forall₂_getElem? (R := fun v t => O.has_type (programWithR D Rf eqs extra fe) (.Env [] E) v t = true) hvs hw hU⟩
+
+omit [FunTyping] in
+/-- A value of a type that mentions no variable is of it in every environment of variables. -/
+theorem has_type_vars {P' : Program} (hTW : O.TypingWF P') {v : Value} {T : Ty} {tys : List TypeBinding}
+    {E E' : List Binding} (hc : Inox.Local.tyClosed T = true) (h : O.has_type P (.Env tys E) v T = true) :
+    O.has_type P (.Env tys E') v T = true := by
+  have := hTW.respecting _ _ (Inox.Local.sq_has_type_agree (P := P) (tys := tys) (v1 := E) (v2 := E') (v := v)
+    (T := T) fun z hz => by rw [Inox.Local.fv_closed z hc] at hz; cases hz)
+  simp only [Oracle.answer] at this
+  rw [← this]; exact h
+
+end
 
 end Inox.Joined

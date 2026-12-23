@@ -24,22 +24,23 @@ structure ClassSig where
   f : Id
 deriving DecidableEq, Repr
 
-variable [FunTyping]
+variable [FunTyping] [FunCodes]
 
-/-- The class function of `q` gives the value `w` for `v`. -/
-def ClassOf (G : Graph) (O : Oracle) (P : Program) (q : ClassSig) (v w : Value) : Prop :=
-  ∃ n, fcall G O P n q.g [] [] [v] = .Ok w
+/-- The class function of `q` gives a value of the datatype of `q` for `v` that is the same SMT value
+as `w`: the sets in both may list their elements in different orders. -/
+def ClassOf (G : Graph) (O : Oracle) (P : Program) (D : List Data) (q : ClassSig) (v w : Value) : Prop :=
+  ∃ n w', fcall G O P n q.g [] [] [v] = .Ok w' ∧ HasV D w' (.ADTType q.d []) ∧ trV D w' = trV D w
 
 /-- Each value of the datatype of `q` is a construction, whose class is a value of the datatype that is
 its own class, and the equivalence of `q` holds of two representations where the classes of their
-constructions are the same, and is false of others. -/
+constructions are the same SMT value, and is false of others. -/
 structure ClassOk (G : Graph) (O : Oracle) (P : Program) (D : List Data) (q : ClassSig) : Prop where
   shape : ∀ v, HasV D v (.ADTType q.d []) → ∃ x, v = .ADTV q.c [] [x]
-  total : ∀ v, HasV D v (.ADTType q.d []) → ∃ w, ClassOf G O P q v w ∧
-    HasV D w (.ADTType q.d []) ∧ ClassOf G O P q w w
+  total : ∀ v, HasV D v (.ADTType q.d []) → ∃ w, ClassOf G O P D q v w ∧
+    HasV D w (.ADTType q.d []) ∧ ClassOf G O P D q w w
   eqv : ∀ x y v w, HasV D (.ADTV q.c [] [x]) (.ADTType q.d []) →
-    HasV D (.ADTV q.c [] [y]) (.ADTType q.d []) → ClassOf G O P q (.ADTV q.c [] [x]) v →
-    ClassOf G O P q (.ADTV q.c [] [y]) w →
-    ∃ n b, fcall G O P n q.f [] [] [x, y] = .Ok (.BoolV b) ∧ (b = true ↔ v = w)
+    HasV D (.ADTV q.c [] [y]) (.ADTType q.d []) → ClassOf G O P D q (.ADTV q.c [] [x]) v →
+    ClassOf G O P D q (.ADTV q.c [] [y]) w →
+    ∃ n b, fcall G O P n q.f [] [] [x, y] = .Ok (.BoolV b) ∧ (b = true ↔ trV D v = trV D w)
 
 end Inox.Certify

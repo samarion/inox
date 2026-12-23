@@ -2,6 +2,7 @@
 import Inox.SetOps
 import Inox.Quotient.Lowering
 import Inox.CheckEquiv
+import Inox.PrimsDistinct
 import Inox.Typing
 
 /-!
@@ -97,13 +98,15 @@ def fieldTys : Program → Id → List Ty → Option (List Ty)
     | _ => none
 
 /-- The value has the erased type: what the typing of a value says of it without the refinements
-of the type. A value of a sort keeps that it is typed, and a function that it is admitted. -/
+of the type. A set keeps that its type is that of its elements and that these are distinct where they
+are primitive, a value of a sort that it is typed, and a function that it is admitted. -/
 inductive HasE (O : Oracle) (P : Program) : Ty → Value → Prop where
   | prim {T : Ty} {v : Value} : prim_has_type v T = true → HasE O P T v
   | generic {x : Id} {i : Int} : HasE O P (.TypeParameter x) (.GenericV x i)
   | tuple {ts : List Ty} {vs : List Value} : vs.length = ts.length →
       (∀ p ∈ vs.zip ts, HasE O P p.2 p.1) → HasE O P (.TupleType ts) (.TupleV vs)
-  | set {u b : Ty} {xs : List Value} : (∀ x ∈ xs, HasE O P u x) →
+  | set {u b : Ty} {xs : List Value} : erase b = u →
+      prims_distinct xs = true → (∀ x ∈ xs, HasE O P u x) →
       HasE O P (.SetType u) (.SetV b xs)
   | bag {u b : Ty} {xs : List BagEntry} : (∀ x n, BagEntry.BagEntry x n ∈ xs → HasE O P u x) →
       (∃ fuel, distinct_values O P fuel (bag_elems xs) = .Ok true) →
@@ -276,7 +279,7 @@ theorem hasE_of_type : ∀ (n : Nat) (v : Value), sizeOf v < n → ∀ (m : Nat)
     · unfold resolveT; exact .prop (.inl ⟨_, rfl⟩)
     · unfold resolveT; exact .prop (.inr ⟨_, _, rfl⟩)
     · cases h
-  | FunctionType | PiType =>
+  | FunctionType | «PiType» =>
     dsimp only at h
     split at h
     · simp only [Bool.and_eq_true] at h
@@ -316,9 +319,11 @@ theorem hasE_of_type : ∀ (n : Nat) (v : Value), sizeOf v < n → ∀ (m : Nat)
   | SetType u =>
     dsimp only at h
     split at h
-    · simp only [Bool.and_eq_true] at h
+    · simp only [Bool.and_eq_true, decide_eq_true_eq] at h
       rw [resolveT]
-      exact .set fun x hx => sub x (size_set hx) env u (all_typed hT hO h.2.1 x hx)
+      rw [Intended.soundRest_resolve_eq hO.toSoundRest] at h
+      exact .set h.1 (prims_distinct_of_values hO.toSoundRest h.2.2.choose_spec) fun x hx =>
+        sub x (size_set hx) env u (all_typed hT hO h.2.1 x hx)
     · cases h
   | BagType u =>
     dsimp only at h
@@ -649,7 +654,7 @@ theorem no_closure {T : Ty} {v : Value} (h : HasE O P T v) :
     cases T <;> simp only [prim_has_type] at h <;> try cases h
     all_goals (split at h <;> first | simp [contains_function] | cases h)
   | generic => intro _; simp [contains_function]
-  | set _ ih =>
+  | set _ _ _ ih =>
     intro hc
     simp only [cmpT] at hc
     simp only [contains_function]
@@ -742,7 +747,7 @@ theorem hasS_of_reps (hO : O.Sound) {Rep : Id → List Ty → Value → Prop} (h
     exact .tuple (by rw [shapeA_length, hl]) (zip_shapeA fun p hp =>
       ih p hp (by have := List.sizeOf_lt_of_mem (List.of_mem_zip (a := p.1) (b := p.2) hp).1; omega)
         (cmpA_mem hc _ (List.of_mem_zip (a := p.1) (b := p.2) hp).2))
-  | set _ ih =>
+  | set _ _ _ ih =>
     intro hk hc
     simp only [Value.SetV.sizeOf_spec] at hk
     exact .set fun x hx => ih x hx (by have := List.sizeOf_lt_of_mem hx; omega) hc

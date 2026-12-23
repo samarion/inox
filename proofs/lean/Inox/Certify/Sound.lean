@@ -383,10 +383,10 @@ theorem certify_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Extend.Logos
   split at h
   · next checked hAccept =>
     rcases isSome_orElse h with h | h
+    · exact quotientWhy_sound sound hty hO hRsp hTW hAccept h hR is hA
+    rcases isSome_orElse h with h | h
     · obtain ⟨⟨tups, fns⟩, _, h⟩ := isSome_findSome? h
       exact fun vs _ => hintedWhy_sound sound hty hO hEC hRsp hTW hAccept h hR is hit vs
-    rcases isSome_orElse h with h | h
-    · exact quotientWhy_sound sound hty hO hRsp hTW hAccept h hR is hA
     · exact fun vs _ => inputWhy_sound hO hEC hTW h hR is vs
   · exact fun vs _ => inputWhy_sound hO hEC hTW h hR is vs
 
