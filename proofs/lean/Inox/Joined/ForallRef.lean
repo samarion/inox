@@ -101,7 +101,7 @@ theorem lowerPred_eval (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Gs O Ps P
     (hMerge : Inox.Lowered.MapsOk G O P S)
     (hBase : S.urefs ≠ [] → BaseSound Gs G O Ps P C Cd S CT)
     (hPS : PartialOk Gs G O Ps P S C Cd CT)
-    (hS0 : S.tenv = []) (hNR : S.urefs = []) {lc : List Param → Expr → Option Id} {n : Nat}
+    (hS0 : FreeTs S.tenv) (hNR : S.urefs = []) {lc : List Param → Expr → Option Id} {n : Nat}
     {B : Int} {Γ : Id → Option (Expr × LK)} {env' : Env} {kd : Id → Option ValK} :
     ∀ (env : Env) (as : List Expr) (p g : Expr),
       (∀ z κ, kd z = some κ → ∃ w, lookup_var (env_vars env) z = .Ok w ∧ κ.has w) →
@@ -128,7 +128,7 @@ theorem lowerPred_eval (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Gs O Ps P
       have hev := hw (max fu 0) (le_max_left _ _)
       obtain ⟨-, v', rv, hm⟩ :=
         lowers_eval0U hO hTW hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS hS0 hNR
-          (max fu 0).toNat (atK_lowers (fun _ _ h => lower_lowers n h) hlow) B _ env' hE
+          (max fu 0).toNat (atK_lowers (fun _ _ h => lower_lowers n h) hlow) B _ env' hE (by envty)
           (max fu 0) (Int.self_le_toNat _) _ hev
       rw [vk_primLike_eq rfl rv] at hm
       exact ⟨c, _, hm, fun hc => ⟨_, hc ▸ hev⟩⟩
@@ -181,7 +181,7 @@ theorem chainPreds_eval (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Gs O Ps 
     (hMerge : Inox.Lowered.MapsOk G O P S)
     (hBase : S.urefs ≠ [] → BaseSound Gs G O Ps P C Cd S CT)
     (hPS : PartialOk Gs G O Ps P S C Cd CT)
-    (hS0 : S.tenv = []) (hNR : S.urefs = []) {lc : List Param → Expr → Option Id} {n : Nat}
+    (hS0 : FreeTs S.tenv) (hNR : S.urefs = []) {lc : List Param → Expr → Option Id} {n : Nat}
     {B : Int} {Γ : Id → Option (Expr × LK)} {x' : Id} {vars0 : List Binding} {tys' : List TypeBinding}
     {vars' : List Binding} {b : Ty} {v : Value} (hv : WitV.WitV0 v b)
     (hE : EnvOk G O P S.cmap C S.kinds Cd B Γ (.Env [] vars0) (.Env tys' vars') CT) :
@@ -320,6 +320,7 @@ theorem refTruthSound_of (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Gs O Ps
   · next hc =>
     simp only [Bool.and_eq_true, List.isEmpty_iff] at hc
     obtain ⟨hNR, hS0⟩ := hc
+    replace hS0 : FreeTs S.tenv := by rw [hS0]; exact freeTs_nil
     split at hq
     · next b0 rs hrs =>
       have hbk := refChainB_kept hrs
@@ -397,7 +398,7 @@ theorem refTruthSound_of (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Gs O Ps
                 (.Env tys' (.Binding x' w :: vars')) CT :=
               envOk_forall hΓ (kept_has hw0) (primK_sub b0)
             obtain ⟨m', hm'⟩ := lowers_stuck0 hO hTW hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef
-              hMerge hBase hPS hpf hS0 (lowerBody_lowers hb') hEx hms
+              hMerge hBase hPS hpf hS0 (lowerBody_lowers hb') hEx (by envty) hms
             refine hns (hC.partialP hpf) ⟨_, rfl⟩ ⟨max N1 m', ?_⟩
             simp [finstanceA, param_ids, bind_all, append_env, fevalA, hg1 _ (le_max_left _ _),
               feval_boolA, (Inox.FMono.feval_mono_all hO (le_max_right _ _) _ _).stuck hm']
@@ -409,7 +410,7 @@ theorem refTruthSound_of (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Gs O Ps
             envOk_forall hΓ (kept_has hw0) (primK_sub b0)
           obtain ⟨hh, v', rv, hm⟩ :=
             lowers_eval0U hO hTW hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS hS0 hNR m.toNat
-              (lowerBody_lowers hb') B _ _ hEx m
+              (lowerBody_lowers hb') B _ _ hEx (by envty) m
               (Int.self_le_toNat m) _ hev
           obtain rfl := vt_prim_bool hh hvt
           rw [vk_primLike_eq rfl rv] at hm
