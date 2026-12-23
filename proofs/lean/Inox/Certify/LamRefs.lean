@@ -23,7 +23,7 @@ these (`Inox.Lowered.LamVar`). -/
 def LamVars (O : Oracle) (R : InputRead) (L : Link) (bs : List Binding) : Prop :=
   ∀ c ps b h, L.lc.lookup c = some (ps, b, h) →
     (∀ p ∈ (L.la.lookup c).getD [], occurs_free p.1 (.Lambda ps b) = true ∧
-      L.ωg.any (·.2 == p.2) = false ∧ L.capOk R p.1 = true) →
+      L.ωg.any (·.2 == p.2) = false ∧ L.capOk R p = true) →
     LamVar (L.sig R) (codesT O R.program (linkCd O R.program)) (CodeTy O R L)
       (linkCT O (linkCd O R.program) R L) ((L.sig R).lamKind c) .IntV
       (L.lcCode O (linkCd O R.program) R ps b h (((L.la.lookup c).getD []).map Prod.fst)) bs c ps b h
@@ -33,9 +33,12 @@ theorem capOk_congr {L L' : Link} {R R' : InputRead} (hψ : L.ψ = L'.ψ)
     (hk : ∀ x, eqKind (L.sig R).eqSorts (valK L.τ (L.elemData R) (L.ltTy x)) =
       eqKind (L'.sig R').eqSorts (valK L'.τ (L'.elemData R') (L'.ltTy x)))
     (hl : ∀ x, L.ltTy x = L'.ltTy x) (hd : ∀ s, L.dataKind R s = L'.dataKind R' s)
-    (ht : ∀ s, L.instTargs R s = L'.instTargs R' s) (x : Id) : L.capOk R x = L'.capOk R' x := by
+    (ht : ∀ s, L.instTargs R s = L'.instTargs R' s) (hp : ∀ x, L.pre x = L'.pre x)
+    (hc : ∀ x, L.ctx R x = L'.ctx R' x)
+    (ha : ∀ T, argK L.τ (L.elemData R) (L.cg R) T = argK L'.τ (L'.elemData R') (L'.cg R') T)
+    (q : Id × Id) : L.capOk R q = L'.capOk R' q := by
   unfold Link.capOk
-  rw [hψ, hk, hl, capData_congr (L := L') (L' := L) (R := R') (R' := R) hd ht]
+  rw [hψ, hk, hl, hp, hc, ha, capData_congr (L := L') (L' := L) (R := R') (R' := R) hd ht]
 
 /-- What the link gives of the lambdas of the query. -/
 theorem lamVars_of_linked {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L : Link} {G : Graph}
@@ -49,7 +52,7 @@ theorem lamVars_of_linked {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L : L
     obtain ⟨vs, ws, B, h1, h2, h3, h4, h5⟩ := hv hlc fun p hp =>
       have h := hf p hp
       ⟨h.1, h.2.1, Eq.trans (by
-        refine capOk_congr ?_ ?_ ?_ ?_ ?_ _ <;> intros <;> rfl) h.2.2⟩
+        refine capOk_congr ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ _ <;> intros <;> rfl) h.2.2⟩
     exact ⟨vs, ws, B, h1, h2, h3, h4, h5.imp fun _ _ ⟨w, hw, hv, hc⟩ => ⟨w, hw, hv, hc.1, hc.2⟩⟩
 
 /-- The captured variables of a lambda that are integers and Booleans, with these kinds. -/
@@ -72,7 +75,7 @@ def valLamRefs (R : InputRead) (r : TermSteps) (L : Link) : List TRef :=
         | some ks, some k =>
           let as := (L.la.lookup c).getD []
           if (param_ids ps).length == ks.length && as.all (fun p =>
-              occurs_free p.1 (.Lambda ps b) && !L.ωg.any (·.2 == p.2) && L.capOk R p.1) &&
+              occurs_free p.1 (.Lambda ps b) && !L.ωg.any (·.2 == p.2) && L.capOk R p) &&
               ((tk false fk ((param_ids ps).zip ks ++ capKinds ((L.sig R).lamKind c) as) b).map
                 (·.1)) == some k then
             some ⟨[], [], .UConst (nm c) (trT (dataOf r) .IntegerType), .code h, .FunctionType Ts U,
@@ -88,7 +91,7 @@ theorem valLamRefs_interps (R : InputRead) (is : List Interpretation) (r : TermS
   have h1 : fkOf false { R with interps := is }.program = fkOf false R.program := rfl
   have h2 : ∀ g, L.appTy { R with interps := is } g = L.appTy R g := fun _ => rfl
   have h3 : ∀ x, L.capOk { R with interps := is } x = L.capOk R x := fun x => by
-    refine capOk_congr ?_ ?_ ?_ ?_ ?_ _ <;> intros <;> rfl
+    refine capOk_congr ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ _ <;> intros <;> rfl
   have h4 : ∀ c, (L.sig { R with interps := is }).lamKind c = (L.sig R).lamKind c := fun _ => rfl
   simp only [h1, h2, h3, h4]
 
