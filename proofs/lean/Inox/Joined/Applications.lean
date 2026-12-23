@@ -9739,7 +9739,7 @@ theorem noInput_typed {O : Oracle} {R : InputRead} {r : TermSteps} {qOk : Expr �
           simp only [hnf, Bool.false_eq_true, ↓reduceIte]
           simp only [lowerQ, hsk, hk, Option.isSome_none, Option.isSome_some, Bool.false_eq_true,
             ite_false, ite_true]
-          obtain ⟨rfl, -⟩ := hsp.resolve_right (by simp [hsk, hk])
+          obtain ⟨rfl, -⟩ := hsp.resolve_right (by simp [hsk, hk, isDataTy])
           rcases hv with ⟨ho, ht, -⟩ | hf
           swap
           · simp [FunPlain, isArrow] at hf
@@ -9931,7 +9931,7 @@ theorem noInput_typed {O : Oracle} {R : InputRead} {r : TermSteps} {qOk : Expr �
         simp only [hnf, Bool.false_eq_true, ↓reduceIte]
         rcases hsp with ⟨rfl, -⟩ | h | h | h
         rotate_left
-        · rw [h.2.2] at hk; cases hk
+        · rw [h.2] at hk; cases hk
         · rw [hsk] at h; cases h.1
         · exact h.2.2 _ hT
         simp only [lowerQ, hsk, hk, Option.isSome_none, Option.isSome_some, Bool.false_eq_true,
