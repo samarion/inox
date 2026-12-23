@@ -585,7 +585,7 @@ theorem falseQ_sound :
       (e b' : Expr) (fuel : Int), 0 ≤ fuel → EnvOk G O Pq S.cmap C S.kinds Cd B Γ (.Env [] vars) env' CT →
       DeclV O Ps Δ vars → falseQ S R L D Sq Γq τok cg ω n Γ Δ e b' = true →
       ftruth Gs O Ps fuel (.Env [] vars) e = .Ok false →
-      (∀ p ∈ wits Gs O Ps cg ω (.Env [] vars) e, WitL S.cmap C env' p cg ω CT (dataWitI S)) →
+      (∀ p ∈ wits Gs O Ps cg ω (.Env [] vars) e, WitL S.cmap C env' p cg ω CT (witInst S cg.dk)) →
       KeysIn CT cg (witKeys cg ω e) →
       ∃ N, ∀ m, N ≤ m → NF O G Pq D Sq Γq env' m b'
   | 0, _, _, _, _, _, _, _, _, _, h, _, _, _ => by cases h

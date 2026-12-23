@@ -186,6 +186,10 @@ def pairsI (I : Id → Option (List Id × Expr)) : Nat → Expr → Expr → Nam
   | n + 1, e, e' =>
     let all (es es' : List Expr) : Names :=
       (es.zip es').foldl (fun acc (a, a') => acc.app (pairsI I n a a')) {}
+    -- an expression that the query has under an assumption, as that of a typing
+    let under (e e' : Expr) : Names := match e' with
+      | .Assume _ b' => pairsI I n e b'
+      | _ => {}
     match e, e' with
     | .Variable x, .Variable y => { vars := [(x, y)] }
     | .Lambda ps b, .Variable y => { lams := [(y, ps, b)] }
@@ -273,8 +277,8 @@ def pairsI (I : Id → Option (List Id × Expr)) : Nat → Expr → Expr → Nam
     | e, .Implies (.BooleanLiteral true) e' => pairsI I n e e'
     | e, e' =>
       match kids e, kids e' with
-      | some (i, es), some (j, es') => if i == j then all es es' else {}
-      | _, _ => {}
+      | some (i, es), some (j, es') => if i == j then all es es' else under e e'
+      | _, _ => under e e'
 
 /-- `pairsI` without inlining. -/
 def pairs : Nat → Expr → Expr → Names := pairsI fun _ => none
@@ -1076,7 +1080,7 @@ def readLowering (certificate : Sexp) (checked : Checked) : Option Names :=
   let input := sectionOf certificate "input"
   let symbols := input.flatMap fun | .expr (.atom "symbols" :: rows) => rows | _ => []
   let definitions := input.flatMap fun | .expr (.atom "definitions" :: ds) => ds | _ => []
-  let us := ((unintsOf definitions).filter fun (f, _, _) => !calledIn definitions f).map (·.1)
+  let us := (varUnints input definitions).map (·.1)
   let t := unintTable us symbols
   let pairsOf (name : String) : List (String × String) := rows.flatMap fun
     | .expr (.atom n :: ps) =>
@@ -3005,7 +3009,7 @@ quantifier of the query quantifies (`qfTy`), with a default function value, wher
 partial. -/
 def Link.qfn (L : Link) (R : InputRead) (T : Ty) : Option Id :=
   if !R.total && (T matches .FunctionType _ _) && tyEq 100 (erase T) T && L.qfTy (erase T) &&
-    typedTy R.ctors R.sorts (erase T) && (dfltV (compSorts R.ctors R.sorts) (erase T)).isSome then fnTyGraph (L.cg R) T
+    typedTy R.ctors R.sorts (erase T) && (dfltV R.ctors R.sorts (erase T)).isSome then fnTyGraph (L.cg R) T
   else none
 
 /-- The type of a variable `x` that a lambda captures and that `Link.capG` doesn't read as a function
