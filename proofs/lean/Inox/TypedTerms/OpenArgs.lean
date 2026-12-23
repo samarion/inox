@@ -180,7 +180,7 @@ def openAlts (c : BuildSig) (tot : Bool) (kindTo : KindTo) (known : List TRef) (
         underAll G
           (openAlts c tot kindTo known wits tenv true (⟨x, k0, T0, A, u⟩ :: ctx) ps As ks us)
       else []) ++
-    (argWays c tot known tenv ctx u T A).flatMap (fun (G, k0) =>
+    (argWays c tot known tenv ctx u T A k).flatMap (fun (G, k0) =>
       if kindTo tenv T k0 k then
         underAll G (openAlts c tot kindTo known wits tenv o (⟨x, k0, T, A, u⟩ :: ctx) ps As ks us)
       else [])).take altCap

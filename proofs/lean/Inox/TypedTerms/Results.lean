@@ -70,10 +70,13 @@ where
 
 /-- The conditions under which the term `u` may not hold a value of the type `T` whose lowering is of
 the type `A` of the query, in several ways, each with the kind at which it is known: those of `build`,
-and those of `knownWays`. -/
+at any kind and at the kind `k` of the parameter, and those of `knownWays`. -/
 def argWays (c : BuildSig) (tot : Bool) (known : List TRef) (tenv : List TypeBinding)
-    (ctx : List CVar) (u : SmtTerm) (T A : Ty) : List (List SmtTerm × LK) :=
-  knownWays c tot known tenv ctx u A T ++ (build c 12 .any true tenv ctx u T A).map (·, .any)
+    (ctx : List CVar) (u : SmtTerm) (T A : Ty) (k : LK) : List (List SmtTerm × LK) :=
+  knownWays c tot known tenv ctx u A T ++ ((build c 12 .any true tenv ctx u T A).map (·, .any) ++
+    match boundK k with
+    | some k' => if k' matches .any then [] else (build c 12 k true tenv ctx u T A).map (·, k')
+    | none => [])
 
 /-- The conditions under which the terms `us` may not hold values of the types of the parameters
 `ps`, each where those before it are bound, whose lowerings are of the types `As` of the query and of
@@ -83,7 +86,7 @@ def argAlts (c : BuildSig) (tot : Bool) (kindTo : KindTo) (known : List TRef) (t
     List CVar → List Param → List Ty → List LK → List SmtTerm → List (List SmtTerm × List CVar)
   | ctx, [], [], [], [] => [([], ctx)]
   | ctx, .Param x T :: ps, A :: As, k :: ks, u :: us =>
-    ((argWays c tot known tenv ctx u T A).flatMap fun (G, k0) =>
+    ((argWays c tot known tenv ctx u T A k).flatMap fun (G, k0) =>
       if kindTo tenv T k0 k then
         (argAlts c tot kindTo known tenv (⟨x, k0, T, A, u⟩ :: ctx) ps As ks us).map fun (G', ctx') =>
           (G ++ G', ctx')
@@ -232,18 +235,31 @@ theorem argWays_ok
     (hk : ∀ r ∈ known, RefHold c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M r)
     {tenv : List TypeBinding} {ctx : List CVar} {bs : List Binding}
     (hc : CtxOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M tenv ctx bs)
-    {u : SmtTerm} {T A : Ty} (hu : AtTy c.data M u A) {G : List SmtTerm} {k0 : LK}
-    (hG : (G, k0) ∈ argWays c tot known tenv ctx u T A) :
+    {u : SmtTerm} {T A : Ty} (hu : AtTy c.data M u A) {G : List SmtTerm}
+    {k k0 : LK} (hG : (G, k0) ∈ argWays c tot known tenv ctx u T A k) :
     (∃ g ∈ G, __smtx_model_eval M g = .Boolean true) ∨
       ∃ v w, HoldsAt c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M
         (.Env tenv bs) u k0 T A v w := by
   rcases List.mem_append.mp hG with hG | hG
   · exact knownWays_ok hO hTW hfk hpr hap htot hk hc hG
+  rcases List.mem_append.mp hG with hG | hG
   · obtain ⟨G', hG', h⟩ := List.mem_map.mp hG
     cases h
     rcases hb 12 _ _ _ _ _ _ _ _ _ hc hu hG' with h | ⟨v, w, he, hA, ht, hv⟩
     · exact .inl h
     · exact .inr ⟨v, w, he, hA rfl, ⟨ht, hv⟩, hv⟩
+  split at hG
+  swap
+  · cases hG
+  next k' hk' =>
+  split at hG
+  · cases hG
+  obtain ⟨G', hG', h⟩ := List.mem_map.mp hG
+  cases h
+  rcases hb 12 _ _ _ _ _ _ _ _ _ hc hu hG' with h | ⟨v, w, he, hA, ht, hv⟩
+  · exact .inl h
+  · have hr := boundK_ok (CT := CT) hk' hv
+    exact .inr ⟨v, w, he, hA rfl, ⟨ht, hr.1⟩, hr.2⟩
 
 /-- One of the conditions of `argAlts` holds, or the terms hold values of the types of the
 parameters, to which the context binds these. -/
