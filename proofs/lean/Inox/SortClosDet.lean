@@ -337,7 +337,7 @@ theorem sort_refDet {B : Ty → Kind → Prop} {D : Id → List Id → Prop} (hF
       (.ADTType s (args.map erase)) := fun n => by
     refine (fieldTy_induct (G := ClosDet O Ps P N R E T0 S a) hFB hD ?_ ?_ ?_ ?_ ?_ ?_ n).2 hs hl
       (Clos4.of_each (by rw [hl', hl]) (by rw [hk, hl]) fun j A A' k h1 h2 h3 =>
-        ClosDet.of_refDet hO (hE j A A' k h1 h2 h3) (ha j A A' k h1 h2 h3) (noBags_mem hn h1) n)
+        ClosDet.of_refDet hO (hE j A A' k h1 h2 h3) (ha j A A' k h1 h2 h3) (noBags_at hn h1) n)
     · exact fun n tys tys' T T' k U h => ⟨h.eS, h.eP, h.nb, fun vars' v' hs => h.wf vars' v' (by omega),
         fun ha vars v hs => h.wfS ha vars v (by omega), fun ha vars vars' v v' hs => h.back ha vars vars' v v' (by omega),
         fun vars vars' v' hs => h.exist vars vars' v' (by omega), fun vars v hs => h.adm vars v (by omega),

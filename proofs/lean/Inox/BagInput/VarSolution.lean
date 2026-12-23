@@ -182,6 +182,8 @@ theorem varsFwd_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF : �
     (fun A A' i hc => by
       obtain ⟨k, h1, h2, h3⟩ := refBagCheck_sound hc
       exact refArg_bag hB hSo hFn.2.2.2 hT1 hT (h1.move (sigOf_extends hfa)) ((sigOf_extends hfa).bag _ _ h2) h3)
+    (fun t k h => (closedField_sound h.1).1) fieldSort_sound
+    (fun t k h => ⟨(closedField_sound h.1).2 hO1, (closedField_sound h.1).1.1, h.2⟩)
     (refTyOf_sound _ (Nat.lt_succ_self _) hrt)
   obtain ⟨w, v', q, hr, ht⟩ := enc.fwd vars vars v (varsRel_nil _ _) hv
   exact ⟨w, v', q, .inr hfr, hr, fun vars' => ht vars' (varsRel_nil _ _)⟩

@@ -304,7 +304,7 @@ structure ClosEnc (O : Oracle) (Ps P : Program) (N : Names) (R : Nat → Value �
   fwd : ∀ vars v, sizeOf v < n → O.has_type Ps (.Env tys vars) v T = true →
     ∃ w v', equiv_value v w = true ∧ Rel O P N R E T0 S k w v' ∧ ∀ vars', O.has_type P (.Env tys' vars') v' T' = true
 
-theorem noBags_mem : ∀ {ts : List Ty} {j : Nat} {A : Ty}, noBags N (erase_all ts) = true → ts[j]? = some A →
+theorem noBags_at : ∀ {ts : List Ty} {j : Nat} {A : Ty}, noBags N (erase_all ts) = true → ts[j]? = some A →
     noBag N (erase A) = true
   | [], _, _, _, h => by simp at h
   | t :: ts, 0, A, h, h' => by
@@ -313,7 +313,7 @@ theorem noBags_mem : ∀ {ts : List Ty} {j : Nat} {A : Ty}, noBags N (erase_all 
     exact h.1
   | t :: ts, j + 1, A, h, h' => by
     simp only [erase_all, noBags, Bool.and_eq_true] at h
-    exact noBags_mem h.2 (by simpa using h')
+    exact noBags_at h.2 (by simpa using h')
 
 theorem ClosEnc.of_refEnc (hO : O.Sound) {a : Bool} {T T' : Ty} {k : Kind} (h : RefEnc O Ps P N R E T0 S a [] T T' k)
     (hn : noBag N (erase T) = true) (n : Nat) : ClosEnc O Ps P N R E T0 S a n [] [] T T' k (erase T) := by
@@ -477,7 +477,7 @@ theorem sort_refEnc {B : Ty → Kind → Prop} {D : Id → List Id → Prop} (hF
       (.ADTType s (args.map erase)) := fun n => by
     refine (fieldTy_induct (G := ClosEnc O Ps P N R E T0 S a) hFB hD ?_ ?_ ?_ ?_ ?_ ?_ n).2 hs hl
       (Clos4.of_each (by rw [hl', hl]) (by rw [hk, hl]) fun j A A' k h1 h2 h3 =>
-        ClosEnc.of_refEnc hO (ha j A A' k h1 h2 h3) (noBags_mem hn h1) n)
+        ClosEnc.of_refEnc hO (ha j A A' k h1 h2 h3) (noBags_at hn h1) n)
     · exact fun n tys tys' T T' k U h => ⟨h.eS, h.eP, h.nb, fun ha vars vars' v v' hs => h.pair ha vars vars' v v' (by omega),
         fun vars v hs => h.fwd vars v (by omega)⟩
     · intro n tys tys' a y y' T T' u u' k U h1 h2 h

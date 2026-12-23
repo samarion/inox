@@ -1,7 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.BagInput.ExactLams
 import Inox.RefTyDet
-import Inox.TypeSubst
 
 /-!
 # Quantifiers that range over functions
@@ -26,17 +25,6 @@ says, with the sorts of `fnSortsOk`, or have refinements as `refWayCheck` says. 
 def fnsWayCheck (C : Coverage) (R0 Re : InputRead) : Bool :=
   C.sig.fns.isEmpty || fnsFoCheck C && fnSortsOk C R0 Re &&
     C.sig.fns.all fun (_, k, t, t') => tyEq (erase t) t || refWayCheck C t t' k
-
-/-- The typing at a type that mentions no type parameter is that in an environment of no types. -/
-theorem sq_closed {Q : Program} {T : Ty} (hc : Inox.TypeSubst.dsubst Inox.TypeSubst.unitS T = T)
-    (tys : List TypeBinding) (vars : List Binding) (v : Value) :
-    QEquiv.SQ (.has_type Q (.Env tys vars) v T) (.has_type Q (.Env [] vars) v T) := by
-  obtain ⟨ps, hps, hd⟩ := Inox.Equivalent.refl_type (Inox.Equivalent.TEq.self tys) Inox.Equivalent.Diag.nil T
-  refine .inr (.step (.has_type (Inox.Equivalent.eqv_refl v) ⟨tys, [], vars, vars, [], rfl, rfl, ps, ?_,
-    Inox.Equivalent.Rel.same hd fun x => Inox.Equivalent.lookup_refl vars x fun v _ => Inox.Equivalent.eqv_refl v⟩))
-  show pair_type tys [] [] T T = some ps
-  rw [(Inox.TypeSubst.free_all (tys1 := tys) (tys2 := []) _).2 T (Nat.lt_succ_self _) hc]
-  exact hps
 
 section
 variable {O : Oracle} {L : BagLink} {C : Coverage} {R0 Re : InputRead}
@@ -354,7 +342,8 @@ theorem refDet_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
         (.TupleType ts') u ks k = true)
       (fun Γ ps ps' u ks k => (param_ids ps' == param_ids ps && fnDetCheck C (refDetCheck C fuel true) Γ
         (erase_params ps) (argTuple ps) (argTuple ps') u ks k) = true)
-      (fun A A' i => quantBagCheck C A A' i = true) a Γ T T' k →
+      (fun A A' i => quantBagCheck C A A' i = true) (fun s tps => fieldSort C.sig C.names (foFnTyCheck C.names C.sig
+        (elemTy C.elems) C.elems C.own (exactFns C) (foOf C.sig)) s = some tps) a Γ T T' k →
       RefEnc O1 R0.program Re.program C.names (relAt O1 C R0 Re) (fun _ => veq O1 R0.program) (elemsAt C) (sigOf C)
         a Γ T T' k := fun a Γ T T' k h => refTy_enc hB hR1 hk' hSo hFn ht0 (ftOf_same hs) hs hap
     (fun t k ht => ⟨ht.1, (pos t k ht).2.1.pos⟩)
@@ -363,7 +352,9 @@ theorem refDet_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
     (fun Γ ps ps' u ks k h => ⟨(piT Γ ps ps' u ks k h).1, (piT Γ ps ps' u ks k h).2.1.fn⟩)
     (fun A A' i h => by
       obtain ⟨k, h1, h2, h3, -⟩ := bags A A' i h
-      exact refArg_bag hB hSo hFn.2.2.2 hT1 hcov h1 h2 h3) h
+      exact refArg_bag hB hSo hFn.2.2.2 hT1 hcov h1 h2 h3)
+    (fun t k h => (closedField_sound h.1).1) fieldSort_sound
+    (fun t k h => ⟨(closedField_sound h.1).2 hO1, (closedField_sound h.1).1.1, h.2⟩) h
   rw [refDetCheck] at hrt
   have hrt := refTyOf_sound _ (Nat.lt_succ_self _) hrt
   exact ⟨henc _ _ _ _ _ hrt, refTy_det hB hR1 hSo hFn ht0 (ftOf_same hs) hs hk' hkS.keeps hAd henc pos posD pred fnT piT
@@ -377,7 +368,9 @@ theorem refDet_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
         exact hkS.keeps.typed _ (by simp only [erase, erase_erase]) h4 _ _ this
       · have := (refArg_alike hB hSo hFn.2.2.2 hT1 hcov hra).2.2 vars v' hv
         simp only [erase] at this
-        exact hk'.typed _ (by rw [erase_enc]; simp only [erase, erase_erase]) h5 _ _ this) hrt⟩
+        exact hk'.typed _ (by rw [erase_enc]; simp only [erase, erase_erase]) h5 _ _ this)
+    (fun t k h => (closedField_sound h.1).1) fieldSort_sound
+    (fun t k h => ⟨(closedField_sound h.1).2 hO1, (closedField_sound h.1).1.1, h.2⟩) hrt⟩
 
 /-- **The functions of a type with refinements that a quantifier ranges over correspond** under `varOracle`. -/
 theorem TypedFwd.of_refDet {O : Oracle} {Ps P : Program} {N : Names} {R : Nat → Value → Value → Prop}
