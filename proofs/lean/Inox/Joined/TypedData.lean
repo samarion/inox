@@ -17,12 +17,27 @@ open Inox.Semantics Inox.Lowered
 open Inox.TypeSubst (dsubst bindS noS)
 
 mutual
+/-- All values of the type hold function values: it is one of function values, or of tuples with a
+component of such a type. The semantics doesn't compare such values as elements of a set. -/
+def cloTy : Ty → Bool
+  | .FunctionType _ _ => true
+  | .TupleType Ts => cloTys Ts
+  | _ => false
+/-- `cloTy` of one of the types. -/
+def cloTys : List Ty → Bool
+  | [] => false
+  | T :: Ts => cloTy T || cloTys Ts
+end
+
+mutual
 /-- A type without refinements whose values are those of type-checked closures, as Inox types them where
-functions are partial (`typedTy`), with the instances of datatypes of `dt`. -/
+functions are partial (`typedTy`), with the instances of datatypes of `dt`. The elements of a set are
+compared as values (`elemTy`), or not at all (`cloTy`). -/
 def typedIn (cs : List Constructor) (ss : List ADTSort) (dt : Id → List Ty → Bool) : Ty → Bool
   | .TupleType Ts => typedIns cs ss dt Ts
+  | .SetType T => elemTy T && argTyOk0 cs ss T || cloTy T && typedIn cs ss dt T
   | .MapType K V => elemTy K && argTyOk0 cs ss K && typedIn cs ss dt V
-  | .ADTType s Us => argTyOk0 cs ss (.ADTType s Us) || dt s Us
+  | .ADTType s Us => typedTy cs ss (.ADTType s Us) || dt s Us
   | T => typedTy cs ss T
 /-- `typedIn` of each type. -/
 def typedIns (cs : List Constructor) (ss : List ADTSort) (dt : Id → List Ty → Bool) : List Ty → Bool
@@ -80,6 +95,38 @@ theorem params_erased (hTW : O.TypingWF P) {σ : Id → Option Ty} {tenv : List 
     have := Inox.TypeSubst.has_type_dsubst_closed hTW hE w [] v F (erased_pair tenv h.1)
     exact and_congr_left fun _ => by rw [show O.has_type P (.Env tenv w) v F = _ from this]; rfl
 
+mutual
+/-- The values of type-checked closures of a type of `cloTy` hold function values. -/
+theorem contains_cloTy : ∀ {T : Ty} {v : Value}, cloTy T = true → TCV O P T v → contains_function v = true
+  | .FunctionType _ _, v, _, h => by
+    cases h with
+    | base h => simp [baseV] at h
+    | clo => simp [contains_function]
+  | .TupleType Ts, v, hT, h => by
+    cases h with
+    | base h => simp [baseV] at h
+    | tuple h =>
+      rw [contains_function]
+      exact contains_cloTys (by simpa only [cloTy] using hT) h
+/-- `contains_cloTy` of one of the components of a tuple. -/
+theorem contains_cloTys : ∀ {Ts : List Ty} {xs : List Value}, cloTys Ts = true → TCVL O P Ts xs →
+    any_contains_function xs = true
+  | T :: Ts, x :: xs, hT, .cons h hs => by
+    simp only [cloTys, Bool.or_eq_true] at hT
+    rw [any_contains_function]
+    rcases hT with hT | hT
+    · simp [contains_cloTy hT h]
+    · simp [contains_cloTys hT hs]
+end
+
+/-- Elements that hold function values are distinct for the semantics, which doesn't compare them. -/
+theorem distinct_of_clo (Q : Program) (n : Int) : ∀ {xs : List Value},
+    (∀ x ∈ xs, contains_function x = true) → distinct_values O Q n xs = .Ok true
+  | [], _ => by rw [distinct_values]
+  | x :: xs, h => by
+    rw [distinct_values, dite_eq_left (h x (.head _))]
+    exact distinct_of_clo Q n fun y hy => h y (.tail _ hy)
+
 /-- The values of type-checked closures of a type of `typedIn` are of the type as Inox types it, in every
 environment of variables, where functions are partial and the instances of `dt` are of `typedDt`. -/
 theorem typed_of_tcvIn (hO : O.Sound) (hTW : O.TypingWF P) (hP : Inox.Typing.PartialFns P)
@@ -113,6 +160,22 @@ theorem typed_of_tcvIn (hO : O.Sound) (hTW : O.TypingWF P) (hP : Inox.Typing.Par
       have := List.sizeOf_lt_of_mem hx
       simp only [Value.TupleV.sizeOf_spec] at hs
       omega
+    | SetType T =>
+      simp only [typedIn, Bool.or_eq_true] at hT
+      rcases hT with hT | hT
+      · exact hold (by simpa only [typedTy] using hT)
+      simp only [Bool.and_eq_true] at hT
+      simp only [erase, Ty.SetType.injEq] at hE
+      cases h with
+      | base h => simp [baseV] at h
+      | @set _ t xs h hok =>
+      simp only [storedOk, Bool.and_eq_true, decide_eq_true_eq] at hok
+      refine (has_type_set hO hTW).mpr ⟨t, xs, rfl, ?_, fun x hx => ?_, 0,
+        distinct_of_clo _ _ fun x hx => contains_cloTy hT.1 (tcve_iff.mp h x hx)⟩
+      · rw [env_types, Inox.Bridge.resolve_empty hO]; exact hok.1
+      · have := List.sizeOf_lt_of_mem hx
+        simp only [Value.SetV.sizeOf_spec] at hs
+        exact typed_of_tcvIn hO hTW hP hdt n x T (by omega) hT.2 hE (tcve_iff.mp h x hx) E
     | MapType K V =>
       simp only [typedIn, Bool.and_eq_true] at hT
       simp only [erase, Ty.MapType.injEq] at hE
@@ -135,7 +198,7 @@ theorem typed_of_tcvIn (hO : O.Sound) (hTW : O.TypingWF P) (hP : Inox.Typing.Par
     | ADTType s Us =>
       simp only [typedIn, Bool.or_eq_true] at hT
       rcases hT with hT | hT
-      · exact hold (by simpa only [typedTy] using hT)
+      · exact hold hT
       have hd := hdt _ _ hT
       obtain ⟨fns, cs, ss, is, fe, ft⟩ := P
       cases h with

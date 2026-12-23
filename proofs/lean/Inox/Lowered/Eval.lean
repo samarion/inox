@@ -208,21 +208,33 @@ theorem eval_lists_eq {Am : Asm} {f1 f2 : Int} {env1 env2 : Env} {r : Expr → O
     (ih : ∀ e e', r e = some e' → fevalA Am G O P f1 env1 e = fevalA Am G O P f2 env2 e') :
     ∀ (es es' : List Expr), es.mapM r = some es' →
       feval_andA Am G O P f1 env1 es = feval_andA Am G O P f2 env2 es' ∧
-      feval_orA Am G O P f1 env1 es = feval_orA Am G O P f2 env2 es'
+      feval_orA Am G O P f1 env1 es = feval_orA Am G O P f2 env2 es' ∧
+      feval_listA Am G O P f1 env1 es = feval_listA Am G O P f2 env2 es'
   | [], es', h => by
     simp at h; subst h
-    exact ⟨by rw [feval_andA, feval_andA], by rw [feval_orA, feval_orA]⟩
+    exact ⟨by rw [feval_andA, feval_andA], by rw [feval_orA, feval_orA], by rw [feval_listA, feval_listA]⟩
   | a :: as, es', h => by
     simp only [List.mapM_cons, Option.bind_eq_bind, Option.bind_eq_some_iff,
       Option.pure_def, Option.some.injEq] at h
     obtain ⟨a', ha, as', has, rfl⟩ := h
-    obtain ⟨h2, h3⟩ := eval_lists_eq ih as as' has
+    obtain ⟨h2, h3, h4⟩ := eval_lists_eq ih as as' has
     have hae := ih a a' ha
     exact ⟨by rw [feval_andA, feval_andA, feval_boolA, feval_boolA, hae, h2],
-      by rw [feval_orA, feval_orA, feval_boolA, feval_boolA, hae, h3]⟩
+      by rw [feval_orA, feval_orA, feval_boolA, feval_boolA, hae, h3],
+      by rw [feval_listA, feval_listA, hae, h4]⟩
+
+/-- A call without type arguments doesn't depend on the types of its environment. -/
+theorem call_tenv {Am : Asm} {G : Graph} {O : Oracle} {P : Program} {n : Int} (f : Id)
+    (t1 t2 : List TypeBinding) (vs : List Value) :
+    fcallA Am G O P n f [] t1 vs = fcallA Am G O P n f [] t2 vs := by
+  cases P with
+  | Program fs cs ss is eq ft =>
+    have hb : ∀ xs t, bind_types xs [] t = [] := fun xs t => by cases xs <;> rfl
+    unfold fcallA
+    simp only [hb]
 
 /-- Where `p` is a construction of `c` of the values `vs` of the arguments `args`, the body of
-an invariant has the value of what `instInv` makes of it, whatever the fuel and the types. -/
+an invariant has the value of what `instInv` makes of it, whatever the types. -/
 theorem feval_cmpShaped {Am : Asm} {G : Graph} {O : Oracle} {P : Program} {f : Int} {env : Env} {x : Expr}
     {v : Value} (hx : cmpShaped x = true) (h : fevalA Am G O P f env x = .Ok v) : ∃ b, v = .BoolV b := by
   cases x <;> simp only [cmpShaped, Bool.false_eq_true] at hx <;> simp only [fevalA] at h <;>
@@ -276,7 +288,7 @@ theorem instInv_eval {Am : Asm} {p : Id} {fields : List Param} {args : List Expr
       simp only [instInv] at h
       split at h
       · next x hes =>
-        have heq := (eval_lists_eq ih _ _ hes).2
+        have heq := (eval_lists_eq ih _ _ hes).2.1
         split at h
         · next hx =>
           cases h
@@ -287,7 +299,7 @@ theorem instInv_eval {Am : Asm} {p : Id} {fields : List Param} {args : List Expr
           simp only [fevalA]; exact heq
       · obtain ⟨es', hes, rfl⟩ := Option.map_eq_some_iff.mp h
         simp only [fevalA]
-        exact (eval_lists_eq ih _ _ hes).2
+        exact (eval_lists_eq ih _ _ hes).2.1
     case IfExpr d a b =>
       simp only [instInv] at h
       split at h
@@ -302,6 +314,13 @@ theorem instInv_eval {Am : Asm} {p : Id} {fields : List Param} {args : List Expr
       · simp only [Option.bind_eq_some_iff, Option.map_eq_some_iff] at h
         obtain ⟨d', h1, a', h2, b', h3, rfl⟩ := h
         simp only [fevalA, feval_boolA, ih _ _ h1, ih _ _ h2, ih _ _ h3]
+    case FunctionInvocation f tps es =>
+      cases tps with
+      | cons => simp [instInv] at h
+      | nil =>
+        simp only [instInv, Option.map_eq_some_iff] at h
+        obtain ⟨es', hes, rfl⟩ := h
+        simp only [fevalA, (eval_lists_eq ih _ _ hes).2.2, call_tenv f (env_types env1) (env_types env2)]
     all_goals simp only [instInv, Option.bind_eq_some_iff, Option.map_eq_some_iff] at h
     all_goals try first
       | (obtain ⟨a', h1, b', h2, rfl⟩ := h; simp only [fevalA, feval_boolA, ih _ _ h1, ih _ _ h2])

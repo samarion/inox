@@ -186,6 +186,10 @@ def pairsI (I : Id → Option (List Id × Expr)) : Nat → Expr → Expr → Nam
   | n + 1, e, e' =>
     let all (es es' : List Expr) : Names :=
       (es.zip es').foldl (fun acc (a, a') => acc.app (pairsI I n a a')) {}
+    -- an expression that the query has under an assumption, as that of a typing
+    let under (e e' : Expr) : Names := match e' with
+      | .Assume _ b' => pairsI I n e b'
+      | _ => {}
     match e, e' with
     | .Variable x, .Variable y => { vars := [(x, y)] }
     | .Lambda ps b, .Variable y => { lams := [(y, ps, b)] }
@@ -244,6 +248,10 @@ def pairsI (I : Id → Option (List Id × Expr)) : Nat → Expr → Expr → Nam
     | .Times a b, .Times a' (.Times b' (.IntegerLiteral 1)) => all [a, b] [a', b']
     | .Forall _ b, .Forall _ b' => pairsI I n b b'
     | e, .Assume p (.BooleanLiteral true) => pairsI I n e p
+    -- a quantifier at a counterexample, under the guard that its parameters are of their types
+    | .Forall _ b, .Implies τ b' =>
+      let N := pairsI I n b (.Implies τ b')
+      if N.isEmpty && N.lams.isEmpty then pairsI I n b b' else N
     | .Forall _ b, e' => pairsI I n b e'
     | .Not (.Implies a b), .And [a', b'] => all [a, .Not b] [a', b']
     | .Not (.Implies a b), .And qs' => alignBy (pairsI I n) (conjs 1000 (.Not (.Implies a b))) qs'
@@ -273,8 +281,11 @@ def pairsI (I : Id → Option (List Id × Expr)) : Nat → Expr → Expr → Nam
     | e, .Implies (.BooleanLiteral true) e' => pairsI I n e e'
     | e, e' =>
       match kids e, kids e' with
-      | some (i, es), some (j, es') => if i == j then all es es' else {}
-      | _, _ => {}
+      | some (i, es), some (j, es') => if i == j then all es es' else match e' with
+        -- the term of a Boolean expression, or that it may fail
+        | .Or (a' :: _) => pairsI I n e a'
+        | _ => under e e'
+      | _, _ => under e e'
 
 /-- `pairsI` without inlining. -/
 def pairs : Nat → Expr → Expr → Names := pairsI fun _ => none
@@ -498,8 +509,12 @@ captures, with the code of the closure in the environment of these values, as fo
   over by integers: those that are the code of no function value of such a type stand for its default
   one (`DefCodes`) -/
   qf : List Ty := []
-  /-- the functions that apply the function values that the applications of the functions of `ψr` and
-  `wa` give, where these are function values: the results are the codes that these functions
+  /-- where functions are total, quantifiers of the query quantify over function values by integers:
+  the classes of these go by their results (`PerLink.quant`), so that the values of the classes are
+  those that the semantics types -/
+  qt : Bool := false
+  /-- the functions that apply the function values that the applications of the functions of `ψ`,
+  `ψr` and `wa` give, where these are function values: the results are the codes that these functions
   (`Link.resCode`) apply -/
   wr : List (Id × Id) := []
   /-- the free functions of the query that say where the applications of codes of function values
@@ -744,6 +759,17 @@ def ctorInsts : Nat → Expr → List (Id × List Ty)
       | some (_, es) => es.flatMap (ctorInsts n)
       | none => []
 
+/-- The types of datatypes of the parameters and the results of the type `T` of function values,
+at any depth, with the datatypes of Logos of the type `T'` that the query gives them. -/
+def fnPairs : Nat → Ty → Ty → List (Ty × Id)
+  | 0, _, _ => []
+  | n + 1, T, T' => match T, T' with
+    | .FunctionType Ts U, .FunctionType Ts' U' =>
+      ((U :: Ts).zip (U' :: Ts')).flatMap fun (T, T') => fnPairs n T T'
+    | .SetType A, .SetType A' => fnPairs n A A'
+    | .MapType A B, .MapType A' B' => fnPairs n A A' ++ fnPairs n B B'
+    | T, T' => tupPairs 100 T T'
+
 /-- The link of the names `N` of the input with those of the query: the names themselves, and
 what follows from them, the constructors of the sorts of the variables and of their fields, the
 fields of the constructors, the datatypes of the types of the variables and the wrappers of the
@@ -831,15 +857,13 @@ def Link.ofNames (R : InputRead) (r : TermSteps) (N : Names) : Link :=
   -- of no type of a variable of the input
   let μ0 := μ0 ++ ((N.apps.eraseDups.flatMap fun (x, g) => match R.vars.lookup x with
       | some (.FunctionType Ts U) =>
-        let tys' := match (freeSigs r).find? (·.name == g) with
-          | some s => s.ret :: (s.params.map Prod.snd).drop 1
-          | none => match (ρ.lookup x).bind (Γt.lookup ·) with
-            | some (.FunctionType Ts' U') => U' :: Ts'
-            | _ => []
-        ((U :: Ts).zip tys').flatMap fun (T, T') => match T, T' with
-          | .SetType A, .SetType A' => dataOfEl A A'
-          | .MapType A B, .MapType A' B' => dataOfEl A A' ++ dataOfEl B B'
-          | T, T' => tupPairs 100 T T'
+        (match (freeSigs r).find? (·.name == g) with
+          | some s => fnPairs 100 (.FunctionType Ts U)
+              (.FunctionType ((s.params.map Prod.snd).drop 1) s.ret)
+          | none => []) ++
+        match (ρ.lookup x).bind (Γt.lookup ·) with
+          | some T' => fnPairs 100 (.FunctionType Ts U) T'
+          | none => []
       | _ => []).filter fun (T, _) => !μ0.any fun p => sameInst p.1 T)
   let μ1 := tyClosure (fun U U' => match U, U' with
     | .ADTType s tps, .ADTType s' [] => [(.ADTType s tps, s')]
@@ -869,7 +893,8 @@ def Link.ofNames (R : InputRead) (r : TermSteps) (N : Names) : Link :=
   let τs := ((τv ++ τf).eraseDups).map fun (a, _, s) => (a, s)
   -- the types of datatypes that also sets, maps and tuples of the types of variables and of fields are
   -- of: those whose values are lowered by the names of their constructors (`plain`), and those whose
-  -- values have the kinds of the types of their fields (`kds`)
+  -- values have the kinds of the types of their fields (`kds`); of one instance, there may be several
+  -- types, of other refinements in their type arguments
   let μ2 := tyClosure (dataPairs 100) R.ctors R.sorts D (R.ctors.length + 1)
     (μ1 ++ ((Γt.flatMap fun (y, T') => match (ρ.find? (·.2 == y)).map (·.1) with
         | some x => ((R.vars.lookup x).map (dataPairs 100 · T')).getD []
@@ -878,7 +903,8 @@ def Link.ofNames (R : InputRead) (r : TermSteps) (N : Names) : Link :=
           | some (.FunctionType Ts U), some s =>
             ((U :: Ts).zip (s.ret :: (s.params.map Prod.snd).drop 1)).flatMap fun (T, T') =>
               dataPairs 100 T T'
-          | _, _ => []) ++ inQuants).filter fun (T, _) => !μ1.any fun p => sameInst p.1 T)
+          | _, _ => []) ++ inQuants).filter fun (T, s') => !μ1.any fun p =>
+            sameInst p.1 T && (p.2 != s' || tyEq 100 p.1 T))
   let fieldsOfInst (T : Ty) (s' : Id) : Option (List (List Param × List (Id × Ty))) := match T with
     | .ADTType s tps => match lookup_sort R.sorts s with
       | .Ok (.Sort _ tparams _ _) => (R.ctors.filterMap fun
@@ -908,13 +934,15 @@ def Link.ofNames (R : InputRead) (r : TermSteps) (N : Names) : Link :=
   let kds := kdsOf fun _ => none
   let kfs := kdsOf fun _ => some ""
   let among (l : List (Ty × Id)) (e : Ty × Id) : Bool := l.any fun p => p.2 == e.2 && tyEq 100 p.1 e.1
-  -- the datatypes with function values that the variables of sets and maps and the parameters of
-  -- quantifiers have inside
+  -- the datatypes that the variables of sets and maps, and the parameters of quantifiers, have inside:
+  -- those with function values, and those of the variables at type arguments, are read at the kinds of
+  -- the types of their fields
   let inColls := Γt.flatMap fun (y, T') => match (ρ.find? (·.2 == y)).map (·.1) with
     | some x => ((R.vars.lookup x).map fun T => if alongTy [] T then dataPairs 100 T T' else []).getD []
     | none => []
-  let inColls := inColls ++ inQuants
-  let anyRich := (kfs.any fun e => !among plain e) || inColls.any fun e => among kfs e && !among kds e
+  let anyRich := (kfs.any fun e => !among plain e) ||
+    (inColls.any fun e => among kfs e && (!among kds e || e.1 matches .ADTType _ (_ :: _))) ||
+    inQuants.any fun e => among kfs e && !among kds e
   let μp := if anyRich then μ1 ++ kfs.filter (!among μ1 ·) else μ1
   let μ := if anyRich then μp.map fun e =>
       if among kfs e && !among plain e then (richTy e.1, e.2) else e
@@ -1079,7 +1107,7 @@ def readLowering (certificate : Sexp) (checked : Checked) : Option Names :=
   let input := sectionOf certificate "input"
   let symbols := input.flatMap fun | .expr (.atom "symbols" :: rows) => rows | _ => []
   let definitions := input.flatMap fun | .expr (.atom "definitions" :: ds) => ds | _ => []
-  let us := ((unintsOf definitions).filter fun (f, _, _) => !calledIn definitions f).map (·.1)
+  let us := (varUnints input definitions).map (·.1)
   let t := unintTable us symbols
   let pairsOf (name : String) : List (String × String) := rows.flatMap fun
     | .expr (.atom n :: ps) =>
@@ -3005,10 +3033,10 @@ theorem tysKept_spec {q : Option (Id × LK × Ty)} {T b : Ty} {rs : List (Id × 
 /-- The function that applies the codes of the function values of the type `T`, where every integer
 stands for a function value of `T`, as Inox types it: a type without refinements over which a
 quantifier of the query quantifies (`qfTy`), with a default function value, where the functions are
-partial. -/
+partial or the classes go by results (`Link.qt`). -/
 def Link.qfn (L : Link) (R : InputRead) (T : Ty) : Option Id :=
-  if !R.total && (T matches .FunctionType _ _) && tyEq 100 (erase T) T && L.qfTy (erase T) &&
-    typedTy R.ctors R.sorts (erase T) && (dfltV (compSorts R.ctors R.sorts) (erase T)).isSome then fnTyGraph (L.cg R) T
+  if (T matches .FunctionType _ _) && tyEq 100 (erase T) T && L.qfTy (erase T) &&
+    (if R.total then L.qt else typedTy R.ctors R.sorts (erase T)) && (dfltV R.ctors R.sorts (erase T)).isSome then fnTyGraph (L.cg R) T
   else none
 
 /-- The type of a variable `x` that a lambda captures and that `Link.capG` doesn't read as a function
@@ -3336,9 +3364,13 @@ def Link.innerTy (L : Link) (R : InputRead) (T' T : Ty) : Bool :=
 
 /-- The kind of the values of a type `T` other than of function values, along the type: those that may
 have function values inside, type-checked closures (`InputRead.clTy`) of the functions that the link
-types (`Link.innerTy`), and those of dependent tuples. -/
+types (`Link.innerTy`), and those of dependent tuples. Where the classes go by results (`Link.qt`), the
+types are ones whose values are of the classes: without function values inside, or of `toldTy`. -/
 def Link.gk (L : Link) (R : InputRead) (T : Ty) : Option LK :=
-  if R.clTy T && !isFnTy T && L.innerTy R T T then (L.fnK R T).filter (·.noFn) else none
+  if R.clTy T && !isFnTy T && L.innerTy R T T && (!L.qt ||
+      foTy R.sorts (foSorts R.ctors R.sorts) (erase T) ||
+      Inox.Lowered.tyEq 100 (erase T) T && toldTy true true R.ctors R.sorts T)
+  then (L.fnK R T).filter (·.noFn) else none
 
 /-- What a variable of the input of the type `T` is lowered to, where it is matched with the
 variable `y` of the query: of the kind of the values of its sort for a sort of `dataKind` or of

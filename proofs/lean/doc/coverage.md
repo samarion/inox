@@ -269,7 +269,7 @@ Informational summary computed from `proofs/lean/Inox/Certify/Check.lean` (`cert
 
 | Function | Condition | Verdict |
 | --- | --- | --- |
-| `linkedWhy` | `(choicesOf R r L).any fun r' => rulesCheck R r' L && linkedCheck R r' L` | the input has no solution |
+| `linkedWhy` | `(choicesOf R r L).any fun r' => rulesCheck R r' L && linkedCheck R r' L && r'.guards.all (L.guardSyms R r').contains` | the input has no solution |
 | `inputWhy` | `R.isFalse` | the input has no solution: a constraint simplifies to false |
 | `inputWhy` | `Inox.LamInput.lamExtCheck R` | the input has no solution: the bodies of its lambdas decide their extensional equality against it |
 | `inputWhy` | `Inox.LamInput.lamSetMemCheck R` | the input has no solution: the bodies of its lambdas decide the membership of one in a set of the others against it |

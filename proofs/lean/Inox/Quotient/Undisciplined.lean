@@ -56,6 +56,9 @@ def body (z : Int) : Expr :=
 def closure (z : Int) : Value :=
   .ClosureV [.Param "p" Q] (body z) (.Env [] [.Binding "q" (member (z + 1))])
 
+/-- The functions of the program are partial, so the typings take its closures as admitted. -/
+theorem closure_admitNeed {O : Oracle} (z : Int) : O.AdmitNeed prog (closure z) := .inr (.inl rfl)
+
 /-- The sorts whose values are compared. -/
 def E (_ : Bool) (s : Id) : Bool := s == "Q"
 
@@ -262,7 +265,7 @@ theorem det_congruent (z : Int) : O.DetC QEquiv.SQ (.congruent prog (closure z))
       simpa [hc] using h⟩
   · exact .inl fun n x => by simp [hn h1 n x, hn (hl ▸ h1) n x]
 
-theorem det_closure (hA : ∀ t v, O.admits prog t v = true) {env : Env} (z : Int) :
+theorem det_closure {z : Int} (hA : ∀ t, O.admits prog t (closure z) = true) {env : Env} :
     O.DetC QEquiv.SQ (.has_type prog env (closure z) (.FunctionType [Q] .IntegerType)) true := by
   have h1 : ∀ env, O.DetC QEquiv.SQ
       (.function_has_type prog env (closure z) [Q] .IntegerType) true := fun env =>
@@ -282,8 +285,9 @@ theorem det_closure (hA : ∀ t v, O.admits prog t v = true) {env : Env} (z : In
   refine det_true fun qa hq => ?_
   have a : admitted O prog (.FunctionType [Q] .IntegerType) (closure z) = true := by
     have := closure_admissible hO z
-    rw [closure] at this
-    simp only [closure, admitted, this, hA, Bool.or_true, Bool.and_self]
+    have hA' := hA (erase (.FunctionType [Q] .IntegerType))
+    rw [closure] at this hA'
+    simp only [closure, admitted, this, hA', Bool.or_true, Bool.and_self]
   have e1 := hq _ (h1 env)
   have e2 := hq _ (h2 env)
   have e3 := hq _ (det_congruent hO z)
@@ -365,7 +369,7 @@ theorem not_readsChosen {ch : Value → Value}
   intro h
   obtain ⟨m, hm⟩ := h [closure z, member (z + 1)]
     [.Binding "f" (closure z), .Binding "q" (member (z + 1))] rfl
-    (.cons (hT.detC _ _ (det_closure hO hT.admits z)) (.cons (typed _) .nil)) constraint
+    (.cons (hT.detC _ _ (det_closure hO fun t => hT.admits t _ (closure_admitNeed z))) (.cons (typed _) .nil)) constraint
     List.mem_cons_self 3 true (by
       rw [truth hO (by omega) (k := z + 1) fun n hn => call_readFn rfl read_isRead hn (reads _)]
       simp)

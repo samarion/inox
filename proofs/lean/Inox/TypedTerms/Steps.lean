@@ -611,6 +611,28 @@ def steps (D : List Data) (cs : List Constructor) (ss : List ADTSort) (K : CMap)
 
 /-! ## The steps are sound -/
 
+/-- The definitions of constants keep the typings of their terms, and what `Q` says of their values. -/
+theorem aliasSteps_soundAt [FunTyping] [FunCodes] {D : List Data} {O : Oracle} {P : Program} {K : CMap}
+    {C : Codes} {CT : DCodes} {M : SmtModel} {Q : Env → Ty → Value → Prop} {defs : List (SmtTerm × SmtTerm)}
+    (hdefs : DefsOk M defs) {r : TRef} (hr : RefHoldAt D O P K C CT M Q r) :
+    GHoldAt D O P K C CT M Q (aliasSteps defs r) := by
+  intro G r' hm
+  obtain ⟨⟨c, d⟩, hcd, hm⟩ := List.mem_filterMap.mp hm
+  have hd := hdefs _ hcd
+  obtain ⟨bs, hc, v, w, ⟨he, h⟩, hq⟩ := hr
+  simp only at hm hd
+  split at hm
+  · next hz => cases hm; exact .inr ⟨bs, hc, v, w, ⟨by rw [← he, ← hz]; exact hd, h⟩, hq⟩
+  · split at hm
+    · next hz => cases hm; exact .inr ⟨bs, hc, v, w, ⟨by rw [← he, ← hz]; exact hd.symm, h⟩, hq⟩
+    · cases hm
+
+/-- The definitions of constants keep the typings of their terms. -/
+theorem aliasSteps_sound [FunTyping] [FunCodes] {D : List Data} {O : Oracle} {P : Program} {K : CMap} {C : Codes}
+    {CT : DCodes} {M : SmtModel} {defs : List (SmtTerm × SmtTerm)} (hdefs : DefsOk M defs)
+    {r : TRef} (hr : RefHold D O P K C CT M r) : GHold D O P K C CT M (aliasSteps defs r) :=
+  (aliasSteps_soundAt hdefs (refHoldAt_true hr)).hold
+
 section Sound
 variable [FunTyping] [FunCodes] {D : List Data} {O : Oracle} {fns : List FunDef} {cs : List Constructor}
   {ss : List ADTSort} {is : List Interpretation} {fe : FunctionEquality} {ft : FunctionTypes}
@@ -1299,15 +1321,7 @@ theorem steps_soundAt {Q : Env → Ty → Value → Prop}
     GHoldAt D O (.Program fns cs ss is fe ft) K C CT M Q (steps D cs ss K sc r) := by
   intro G r' hm
   rcases List.mem_append.mp hm with hm | hm
-  · obtain ⟨⟨c, d⟩, hcd, hm⟩ := List.mem_filterMap.mp hm
-    have hd := hdefs _ hcd
-    obtain ⟨bs, hc, v, w, ⟨he, h⟩, hq⟩ := hr
-    simp only at hm hd
-    split at hm
-    · next hz => cases hm; exact .inr ⟨bs, hc, v, w, ⟨by rw [← he, ← hz]; exact hd, h⟩, hq⟩
-    · split at hm
-      · next hz => cases hm; exact .inr ⟨bs, hc, v, w, ⟨by rw [← he, ← hz]; exact hd.symm, h⟩, hq⟩
-      · cases hm
+  · exact aliasSteps_soundAt hdefs hr G r' hm
   · exact partSteps_soundAt hO hTW hD hR hK hQ hty hwf hdefs hdf hfo hKA hr G r' hm
 
 /-- Each step from a term that holds a value of its type is one, unless one of its conditions
@@ -1373,12 +1387,13 @@ theorem TRef.same_eq {r r' : TRef} (h : r.same r' = true) : r = r' := by
   obtain ⟨⟨⟨⟨⟨rfl, hk⟩, hT⟩, hA⟩, hc⟩, he⟩ := h
   rw [LK.eqB_eq _ _ hk, tyBeq_eq _ _ hT, tyBeq_eq _ _ hA, ctxBeq_eq hc, tenvBeq_eq he]
 
-/-- The elements of `new` that are not among `seen`, nor before them in `new`. -/
+/-- The elements of `new` whose terms aren't among `seen`, nor before them in `new`, at the same or at
+fewer conditions, which say more. -/
 def fresh (seen : List (List SmtTerm × TRef)) :
     List (List SmtTerm × TRef) → List (List SmtTerm × TRef)
   | [] => []
   | g :: gs =>
-    if seen.any fun g' => decide (g'.1 = g.1) && g'.2.same g.2 then fresh seen gs
+    if seen.any fun g' => g'.2.same g.2 && g'.1.all g.1.contains then fresh seen gs
     else g :: fresh (g :: seen) gs
 
 theorem fresh_sub : ∀ {new seen : List (List SmtTerm × TRef)}, ∀ g ∈ fresh seen new, g ∈ new

@@ -41,7 +41,7 @@ open Inox.Semantics Inox.Bridge Inox.Lowered Inox.Simplified
 
 set_option linter.unusedSectionVars false
 set_option linter.concreteInstances false
-variable [FunTyping]
+variable [FunTyping] {br : ByResults} [NotByResults]
 attribute [local instance] FunCodes.classes
 
 /-- The lowering `v'` of `v` at the kind `k` determines that `v` is of the type `T` in `env`: where
@@ -110,8 +110,8 @@ theorem has_type_of_csame {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.Typ
     cenv_refl (hE _)
   has_type_csame hO hTW hGT T hT (fun _ => rfl) (.inl rfl) (fun h => by cases h) (fun _ => rfl)
     (env _) (fun _ => env _)
-    (fun ho => sameW_mono (fun _ hW => .inr ⟨hX ho, _, openAns_consistent hTW, hW⟩) h)
-    (fun _ => sameW_mono (fun _ hW => .inl hW) h) htv hu fun _ => hv
+    (fun ho => sameW_mono (fun _ hW => .inr ⟨⟨hX ho, NotByResults.off⟩, _, openAns_consistent hTW, hW⟩) h)
+    (fun _ => sameW_mono (fun _ hW => .inl hW) h) htv hu (fun _ => hv) fun h => by cases h
 
 /-- The lowering of a value determines its typing at a type with contracts at any depth whose
 predicates type check, where it determines the class of the value at the erased type. -/
@@ -184,7 +184,7 @@ theorem lowDecides_fn {D : List Data} (hO : O.Sound) (hTW : O.TypingWF R.program
   obtain ⟨tu, ps1, b1, e1, rfl⟩ := clo hfn rfl hu.1
   have hu := hu.2
   suffices h : Own.CodeR (L.fnCodes O cd R (codesT O R.program cd) T) (.ClosureV ps1 b1 e1) (.IntV j) from
-    codeOf_csame hC (codeOf_fnCodes hg h) (codeOf_erase hd hj) tu tv
+    codeOf_csame hC (codeOf_fnCodes hg h) (codeOf_erase hd hj) (.off tu) (.off tv)
   rcases hkg with rfl | ⟨n, rfl⟩
   · obtain ⟨rfl, -⟩ | ⟨qs, rfl⟩ := hv'
     · have hk1 : k0 = .code g ∨ k0 = .any := by
@@ -302,10 +302,11 @@ theorem lowDecides_fo {D : List Data} (hD : DataOk D) {S : List Id}
     ((vk_own hr).mp hu.2) ((vk_own hr).mp hvk)
     ((trV_canonD hD hu' hv' (foV_qArg hD hS _ _ hA hu') (foV_qArg hD hS _ _ hA hv')).mp he)
   have same : ∀ W, SameO W P (erase T) u v := fun _ =>
-    sameO_tr (.perm hfo wu wv hc) (.perm hfo wv wu hc.symm) (tcv_oracle tu) (tcv_oracle tv)
+    sameO_tr (.perm hfo wu wv hc) (.perm hfo wv wu hc.symm) (.off (tcv_oracle tu)) (.off (tcv_oracle tv))
   have env : ∀ W, CEnv W P Γ vars vars := fun _ => cenv_refl (hE _)
   exact has_type_csame hO hTW hGT T hT (fun _ => rfl) (.inl rfl) (fun h => by cases h)
-    (fun _ => rfl) (env _) (fun _ => env _) (fun _ => same _) (fun _ => same _) tv hu.1 fun _ => hv
+    (fun _ => rfl) (env _) (fun _ => env _) (fun _ => same _) (fun _ => same _) tv hu.1
+      (fun _ => hv) fun h => by cases h
 
 /-- `param_typed_fn` for a type without function values in it, such as a type of tuples with
 contracts in their components. The typing symbol of such a type reads all the codes of the link
@@ -325,6 +326,8 @@ theorem param_typed_fo {s : Mng} {D : List Data} (hD : DataOk D) {S : List Id}
     (hvk : VK K C k v v' CT)
     (h : typingGB s D O P K C (.Env [] vars) k T [v'] = .Ok (.BoolV true)) :
     O.has_type P (.Env [] vars) v T = true :=
+  letI : ByResults := ⟨false⟩
+  haveI : NotByResults := ⟨nofun⟩
   typed_of_typingGB (lowDecides_fo hD hS hO hTW hK hr (gtOk_of_instances_ok hgt) (Γ := [])
     (fun _ => envV_nil _) (ctOk_sound hT) hfo htc hA hlow hv hv' hvk)
     (fun _ => not_openNear (isFnTy_of_fo hfo) v') h

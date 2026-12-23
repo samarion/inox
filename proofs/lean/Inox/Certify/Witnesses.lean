@@ -25,6 +25,8 @@ open Inox.Extend Inox.TypedTerms Inox.Fresh
 set_option linter.unusedSectionVars false
 set_option linter.concreteInstances false
 
+variable [ByResults]
+
 /-! ## The lambdas of the query -/
 
 /-- Inox types the closures of the lambda that the variable `c` of the query names, and the link
@@ -312,7 +314,7 @@ theorem clLamRefs_hold [Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) (hRsp
   have hval := hV c C hc _ hcv
   have htyE : O.has_type R.program (.Env [] []) (.ClosureV ps b (.Env [] ws0))
       (erase (L.dTy R h)) = true := by
-    rw [Link.dTy, hT]; exact hty hB.1 []
+    rw [Link.dTy, hT]; exact hty.1 hB.1 []
   refine ⟨rfl, rfl, .ClosureV ps b (.Env [] ws0), _, ⟨hval, hA, ⟨htyE, ?_⟩, ?_⟩, fun T hd => ?_⟩
   · cases clo <;> simp only [Bool.false_eq_true, ↓reduceIte]
     · exact vk_code_of (codesAt_some hB1) ⟨hb1, rfl⟩
@@ -419,7 +421,7 @@ theorem liftLamRefs_hold [Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) (hR
   refine ⟨rfl, rfl, _, v', ⟨hve, hvT, ⟨?_, vk_all hvk⟩, hvk⟩, fun T hd => ?_⟩
   · rw [Link.dTy, hT]
     rcases Bool.or_eq_true _ _ ▸ hcl with hcl | hcl
-    · exact hty' hcl []
+    · exact hty'.1 hcl []
     · simp only [liftValuedB, Bool.and_eq_true, List.isEmpty_iff, List.all_eq_true] at hcl
       obtain ⟨⟨⟨-, hds⟩, hfree⟩, hcl⟩ := hcl
       split at hcl
@@ -533,15 +535,30 @@ theorem takeWits_spec : ∀ {ws : List ArgWit},
 
 end
 
-/-- The Boolean constants of the instances of `r` that `t` occurs in, other than those that a step
-defines and those of `names`: such as one that says that a function value isn't of a type. -/
+/-- `t`, where the selections of its applications of constructors are their arguments. -/
+def selArgs : SmtTerm → SmtTerm
+  | .Apply (.DtSel s dd i j) z => fieldT s dd i (selArgs z) j
+  | .Apply f a => .Apply (selArgs f) (selArgs a)
+  | t => t
+
+/-- The Boolean constants of the instances of `r` that `t` occurs in, up to `selArgs`, other than
+those that a step defines and those of `names`: such as one that says that a function value isn't of a
+type. Those in one clause with `t` are taken alone, where there are any: the instance of a type that
+holds types of function values in several places has the constants of all of these. -/
 def choiceConsts (r : TermSteps) (names : Std.HashSet native_String) (t : SmtTerm) :
     List native_String :=
   let steps := addClauseNames {} (r.fresh.map (·.const))
-  ((r.instances.map fun (ds, cs) => ((ds ++ cs).map __eo_to_smt).flatMap subtermsSmt).filter
-      (·.contains t)).flatten.filterMap (fun
+  let has (us : List SmtTerm) : Bool :=
+    us.contains t || us.any fun u => (u matches .Apply _ _) && selArgs u = t
+  let consts (us : List SmtTerm) : List native_String := us.filterMap fun
     | .UConst n .Bool => if names.contains n || steps.contains n then none else some n
-    | _ => none) |>.eraseDups
+    | _ => none
+  let insts : List (List (List SmtTerm)) := r.instances.filterMap fun (ds, cs) =>
+    let ts := (ds ++ cs).map fun c => subtermsSmt (__eo_to_smt c)
+    if ts.any has then some ts else none
+  match (insts.flatMap fun ts => (ts.filter has).flatMap consts).eraseDups with
+  | [] => (insts.flatMap fun ts => ts.flatMap consts).eraseDups
+  | ns => ns
 
 /-- The constants of the arguments `us` of an application, of the kinds `ks` and of the types `As`
 that its function reads. -/
@@ -550,25 +567,35 @@ def argConsts : List SmtTerm → List LK → List Ty → Option (List ArgConst)
   | .UConst n _ :: us, k :: ks, A :: As => (argConsts us ks As).map ((n, k, A) :: ·)
   | _, _, _ => none
 
-/-- The types of function values in the type `T`, `n` deep: `T`, and those of the parameters and of the
-results of a type of function values, and those of the components of tuples. -/
-def fnTysIn : Nat → Ty → List Ty
+/-- The types of function values in the type `T`, `n` deep: `T`, those of the parameters and of the
+results of a type of function values, those of the components of tuples, of the elements of sets and
+maps, and those of the fields of datatypes. -/
+def fnTysIn (R : InputRead) : Nat → Ty → List Ty
   | 0, _ => []
-  | n + 1, T => match T with
-    | .RefinementType _ U _ => fnTysIn n U
-    | .FunctionType Ts U => T :: ((Ts ++ [U]).flatMap (fnTysIn n))
-    | .PiType ps U => T :: ((param_types ps ++ [U]).flatMap (fnTysIn n))
-    | .TupleType Ts => Ts.flatMap (fnTysIn n)
-    | .SigmaType ps U => (param_types ps ++ [U]).flatMap (fnTysIn n)
+  | n + 1, T =>
+    let all (Ts : List Ty) : List Ty := Ts.flatMap (fnTysIn R n)
+    match T with
+    | .RefinementType _ U _ | .SetType U => fnTysIn R n U
+    | .FunctionType Ts U => T :: all (Ts ++ [U])
+    | .PiType ps U => T :: all (param_types ps ++ [U])
+    | .TupleType Ts => all Ts
+    | .SigmaType ps U => all (param_types ps ++ [U])
+    | .MapType K V => all [K, V]
+    | .ADTType s args => all (args ++ R.ctors.flatMap fun
+        | .Constructor c s' _ => if s' == s then
+            (fieldsAt R.ctors R.sorts s args c).filter fun
+              | .ADTType s' _ => s' != s
+              | _ => true
+          else [])
     | _ => []
 
 /-- The types that the steps of `r` may say that a function value isn't of: those of the typing symbols,
 and those in the types of the terms `ts` and in these, such as the types of the parameters of a
 function value that the query applies; each with the context of its variables, if it has some. -/
-def witTys (L : Link) (ts : List TRef) : List (List CVar × Ty) :=
+def witTys (R : InputRead) (L : Link) (ts : List TRef) : List (List CVar × Ty) :=
   let all := (L.tys.map fun q => ([], q.2.2)) ++
     (ts.filter fun t => t.tenv.isEmpty).map fun t => (t.ctx, t.T)
-  let tys := (all.flatMap fun (ctx, T) => (fnTysIn 8 T).map fun T =>
+  let tys := (all.flatMap fun (ctx, T) => (fnTysIn R 8 T).map fun T =>
       (if sameClosed [] T T then [] else ctx, T)).filter
     fun (_, T) => (fnParts T).isSome && !tyBeq T (erase T)
   tys.foldl (fun Ts (ctx, T) =>
@@ -576,7 +603,7 @@ def witTys (L : Link) (ts : List TRef) : List (List CVar × Ty) :=
     else Ts ++ [(ctx, T)]) []
 
 /-- The contexts of `witTys` are empty or those of terms of `ts`. -/
-theorem witTys_ctx {L : Link} {ts : List TRef} : ∀ p ∈ witTys L ts,
+theorem witTys_ctx {R : InputRead} {L : Link} {ts : List TRef} : ∀ p ∈ witTys R L ts,
     p.1 = [] ∨ ∃ t ∈ ts, t.tenv = [] ∧ p.1 = t.ctx := by
   have hfold : ∀ (l Ts : List (List CVar × Ty)), ∀ p ∈ l.foldl (fun Ts (ctx, T) =>
       if Ts.any (fun (ctx', T') => decide (ctx.map CVar.t = ctx'.map CVar.t) && tyBeq T T') then Ts
@@ -636,16 +663,71 @@ def scriptEqs (r : TermSteps) : List (SmtTerm × SmtTerm) :=
     | .eq a (.UConst n T) => some (a, .UConst n T)
     | _ => none
 
-/-- The fields that the script selects of the terms that it says equal to applications of
-constructors: the arguments of these. -/
+/-- What `t` says where the premises of its implications hold. -/
+def conclusions : SmtTerm → List SmtTerm
+  | .imp _ b => conclusions b
+  | .and a b => conclusions a ++ conclusions b
+  | t => [t]
+
+/-- The equations with constants that the script says, some of them where a guard holds: those among its
+terms that it only tests, such as those of whether a call applies a lambda, are not of them. -/
+def saidEqs (r : TermSteps) : List (SmtTerm × SmtTerm) :=
+  ((extend r.base r.fresh ++ r.facts).flatMap fun t => conclusions (__eo_to_smt t)).filterMap fun
+    | .eq (.UConst n T) b => some (.UConst n T, b)
+    | .eq a (.UConst n T) => some (a, .UConst n T)
+    | _ => none
+
+/-- The terms that the equations `es` lead to from those of `gs` in `n` steps, each with the conditions
+where one of these equations may not hold. -/
+def eqChains (es : List (SmtTerm × SmtTerm)) :
+    Nat → List (List SmtTerm × SmtTerm) → List (List SmtTerm × SmtTerm)
+  | 0, gs => gs
+  | n + 1, gs =>
+    let new := gs.flatMap fun (G, t) => es.filterMap fun (a, b) =>
+      (if a = t then some b else if b = t then some a else none).bind fun u =>
+        if gs.any (decide <| ·.2 = u) then none else (notSame t u).map fun G' => (G' ++ G, u)
+    if new.isEmpty then gs else eqChains es n (gs ++ new)
+
+/-- The terms of `eqChains` have the value of `t` where those that it reads do. -/
+theorem eqChains_ok (hty : LogosTyping) {M : SmtModel} (hw : model_wf M) {es : List (SmtTerm × SmtTerm)}
+    {v : SmtValue} : ∀ (n : Nat) (gs : List (List SmtTerm × SmtTerm)),
+      (∀ g ∈ gs, (∃ x ∈ g.1, __smtx_model_eval M x = .Boolean true) ∨ v = __smtx_model_eval M g.2) →
+      ∀ g ∈ eqChains es n gs,
+        (∃ x ∈ g.1, __smtx_model_eval M x = .Boolean true) ∨ v = __smtx_model_eval M g.2
+  | 0, _, h => h
+  | n + 1, gs, h => by
+    unfold eqChains
+    simp only
+    split
+    · exact h
+    refine eqChains_ok hty hw n _ fun g hg => ?_
+    rcases List.mem_append.mp hg with hg | hg
+    · exact h g hg
+    obtain ⟨⟨G, t⟩, ht, hg⟩ := List.mem_flatMap.mp hg
+    obtain ⟨⟨a, b⟩, -, hg⟩ := List.mem_filterMap.mp hg
+    obtain ⟨u, -, hg⟩ := Option.bind_eq_some_iff.mp hg
+    split at hg
+    · cases hg
+    obtain ⟨G', hG', rfl⟩ := Option.map_eq_some_iff.mp hg
+    rcases h _ ht with ⟨x, hx, hxt⟩ | hv
+    · exact .inl ⟨x, List.mem_append_right _ hx, hxt⟩
+    rcases notSame_ok hty hw hG' with ⟨x, hx, hxt⟩ | he
+    · exact .inl ⟨x, List.mem_append_left _ hx, hxt⟩
+    · exact .inr (hv.trans he)
+
+/-- The fields that the script selects of applications of constructors, and of the terms that it says
+equal to these: the arguments of these, and the terms that it says equal to these (`eqChains`), as where
+an argument is a name of a lambda. -/
 def selClauses (r : TermSteps) : List SmtTerm :=
   let es := scriptEqs r
+  let qs := (saidEqs r).eraseDups
   ((scriptTerms r).flatMap fun
-    | .Apply (.DtSel s d i j) x => es.filterMap fun (a, b) =>
+    | .Apply (.DtSel s d i j) x => ((x, selR x) :: es).flatMap fun (a, b) =>
         let b := if a = x then b else a
         match notSame x b, selArg s d i j b with
-        | some G, some t => some (Inox.TypedTerms.orAll G (.eq (.Apply (.DtSel s d i j) x) t))
-        | _, _ => none
+        | some G, some t => (eqChains qs 4 [(G, t)]).map fun (G, u) =>
+            Inox.TypedTerms.orAll G (.eq (.Apply (.DtSel s d i j) x) u)
+        | _, _ => []
     | _ => []).filter fun c => decide (__smtx_typeof c = .Bool)
 
 /-- They hold in every model. -/
@@ -659,29 +741,37 @@ theorem selClauses_hold (hty : LogosTyping) {r : TermSteps} {M : SmtModel} (hw :
   swap
   · cases hc
   next s d i j x =>
-  obtain ⟨⟨a, b⟩, -, hc⟩ := List.mem_filterMap.mp hc
+  obtain ⟨⟨a, b⟩, -, hc⟩ := List.mem_flatMap.mp hc
   simp only at hc
   split at hc
   swap
   · cases hc
   next G u hG hu =>
-  cases hc
-  refine Inox.TypedTerms.orAll_true hty hw hb ((notSame_ok hty hw hG).imp_right fun he => ?_)
-  have h1 := Inox.eval_selArg hty hw hu
-  simp only [__smtx_model_eval] at h1 ⊢
-  rw [he, h1]
-  exact Inox.Fresh.eval_eq_self _
+  obtain ⟨⟨G', u'⟩, hu', rfl⟩ := List.mem_map.mp hc
+  refine Inox.TypedTerms.orAll_true hty hw hb ((eqChains_ok hty hw
+    (v := __smtx_model_eval M (.Apply (.DtSel s d i j) x)) 4 _ (fun g hg => ?_) _ hu').imp_right
+    fun he => ?_)
+  · rw [List.mem_singleton] at hg
+    subst hg
+    refine (notSame_ok hty hw hG).imp_right fun he => ?_
+    have h1 := Inox.eval_selArg hty hw hu
+    simp only [__smtx_model_eval] at h1 ⊢
+    rw [he, h1]
+  · show __smtx_model_eval_eq _ _ = _
+    rw [he]
+    exact Inox.Fresh.eval_eq_self _
 
 /-- The arguments that the steps of `r` name where a function value of one of the terms `ts` isn't of
 a type of `witTys`: those of the applications of the term, with the constants that may say
-that it isn't of the type. A term of the type itself has no such arguments (`ArgWit.typ`). -/
-def witCands (R : InputRead) (r : TermSteps) (L : Link) (names : Std.HashSet native_String)
-    (ts : List (TRef × (Ty → Bool))) : List ArgWit :=
+that it isn't of the type, where the equations `es` say which terms are the term. A term of the type
+itself has no such arguments (`ArgWit.typ`). -/
+def witCandsBy (es : List (SmtTerm × SmtTerm)) (R : InputRead) (r : TermSteps) (L : Link)
+    (names : Std.HashSet native_String) (ts : List (TRef × (Ty → Bool))) : List ArgWit :=
   let D := dataOf r
-  let tys := witTys L (ts.map Prod.fst)
+  let tys := witTys R L (ts.map Prod.fst)
   if tys.isEmpty then [] else
-  let es := scriptEqs r
-  let A := (appTermsOf D (sigsR r) (callsI r) ++ codeFailTerms r L (linkVals R r L (callsI r)) []).map fun a =>
+  let A := (appTermsOf D (sigsR r) (callsI r) ++ codeFailTerms r L (linkVals R r L (callsI r))
+    (ts.map (·.1.z))).map fun a =>
     (a, equalTerms es 3 a.z)
   ts.flatMap fun (t, det) => tys.flatMap fun (ctx, T) =>
     let cands (t : TRef) (det typ : Bool) : List ArgWit := A.flatMap fun (a, zs) =>
@@ -697,13 +787,13 @@ def witCands (R : InputRead) (r : TermSteps) (L : Link) (names : Std.HashSet nat
       ((eraseRef R t).map fun t' => cands t' false true).getD []
     else []
 
-theorem witCands_mem {R : InputRead} {r : TermSteps} {L : Link} {names : Std.HashSet native_String}
+theorem witCandsBy_mem {es : List (SmtTerm × SmtTerm)} {R : InputRead} {r : TermSteps} {L : Link} {names : Std.HashSet native_String}
     {ts : List (TRef × (Ty → Bool))} :
-    ∀ w ∈ witCands R r L names ts, ∃ p ∈ ts, ((w.t = p.1 ∧ w.det = p.2 w.T ∧ w.typ = false) ∨
+    ∀ w ∈ witCandsBy es R r L names ts, ∃ p ∈ ts, ((w.t = p.1 ∧ w.det = p.2 w.T ∧ w.typ = false) ∨
         (eraseRef R p.1 = some w.t ∧ w.det = false ∧ p.1.tenv = [] ∧ sameClosed [] p.1.T w.T = true)) ∧
       (w.ctx = [] ∨ ∃ t ∈ ts.map Prod.fst, t.tenv = [] ∧ w.ctx = t.ctx) := by
   intro w hw
-  unfold witCands at hw
+  unfold witCandsBy at hw
   simp only at hw
   split at hw
   · cases hw
@@ -747,6 +837,23 @@ theorem witCands_mem {R : InputRead} {r : TermSteps} {L : Link} {names : Std.Has
     simp only [he, Option.map_some, Option.getD_some] at hw
     obtain ⟨h1, h2, h3, h4, -⟩ := key hw
     exact ⟨_, ht, .inr ⟨by rw [h1]; exact he, h4, hc.1, by rw [h3]; exact hc.2⟩, h2 ▸ witTys_ctx _ hT⟩
+
+/-- The arguments of `witCandsBy` by the equations that the script says, after those by all of its
+equations, and before those of the terms that the applied ones are by the selections from constructions
+alone: `takeWits` prefers the last ones, so that arguments for one of two lambdas in a tuple or in a
+list are not taken for the other one, where the script only tests whether a component is that lambda. -/
+def witCands (R : InputRead) (r : TermSteps) (L : Link) (names : Std.HashSet native_String)
+    (ts : List (TRef × (Ty → Bool))) : List ArgWit :=
+  witCandsBy (scriptEqs r) R r L names ts ++ (witCandsBy (saidEqs r).eraseDups R r L names ts ++
+    witCandsBy [] R r L names ts)
+
+theorem witCands_mem {R : InputRead} {r : TermSteps} {L : Link} {names : Std.HashSet native_String}
+    {ts : List (TRef × (Ty → Bool))} :
+    ∀ w ∈ witCands R r L names ts, ∃ p ∈ ts, ((w.t = p.1 ∧ w.det = p.2 w.T ∧ w.typ = false) ∨
+        (eraseRef R p.1 = some w.t ∧ w.det = false ∧ p.1.tenv = [] ∧ sameClosed [] p.1.T w.T = true)) ∧
+      (w.ctx = [] ∨ ∃ t ∈ ts.map Prod.fst, t.tenv = [] ∧ w.ctx = t.ctx) := fun w hw =>
+  (List.mem_append.mp hw).elim (witCandsBy_mem w) fun hw =>
+    (List.mem_append.mp hw).elim (witCandsBy_mem w) (witCandsBy_mem w)
 
 /-- The names that the constants of the arguments of `witsOf` don't have: those of the query, and those
 of the symbols that its model reads as false (`silents`). -/

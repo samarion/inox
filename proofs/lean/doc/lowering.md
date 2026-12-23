@@ -113,7 +113,9 @@ side the quantifier is on.
   query's instance is at a value `w` of the sort, so the guard has to give a value of the type
   whose lowering is `w` (`GuardUp`). `lowerForallG` lowers a quantifier over any number of
   parameters, each guarded by the typing symbol of its type (`guardedParam`) or by nothing
-  (`underGuards`).
+  (`underGuards`). The query may state the body under assumptions of typings that the lowering
+  of the body alone doesn't give, so the rule takes the bodies of the query's own quantifiers
+  (`queryBodies`) and accepts one that the body is lowered to with these assumptions (`lowerBody`).
   `guardUp_link` proves `GuardUp` for all of them at once: the symbol holds of `w` where `w` has
   the SMT value of a lowering of a value of the type (`typingGS`), and a value of a plain sort
   (`plainQField`) is given by its SMT value (`trV_inj_plain`), so `w` is that lowering.
@@ -151,7 +153,12 @@ side the quantifier is on.
   unfolded to any depth. It is the check of the assumptions that the query makes of the
   variables of the input, in the context of the witnesses. A witness is related to what it is lowered to
   at the kind of its type: through its elements (`ekOf`), or along the type where it has function values
-  inside (`Link.gk`), in `Link.wits`.
+  inside (`Link.gk`), in `Link.wits`. One of a datatype is of the kind of the instance of its sort
+  (`Wits.dk`, `Link.witDK`), also with function values in its fields, except where the quantifier is the
+  body of a call with type arguments (`exDK`).
+- **The typing of a counterexample** may stay a local symbol of the certificate, which unrolls the typing of
+  a function value inside. The source expression is then read with the instance as the certificate means it,
+  with the call of the typing symbol for this guard (`termStepsOfW`).
 
 ## Function values
 
@@ -188,8 +195,10 @@ code through the graph `h` of their type (`mkClo`). Both cover every type of fun
   is one over the integers in the query (`dataParam`, `LSig.qfn`). It is lowered because every
   integer stands for a function value of the type: the one it is the code of, or else a default one
   (`CodeOf`, `codeOf_total`), so whatever the solver finds for an integer is so for a function value.
-  `Link.qf` lists these types: functions without refinements, of a result that has a closed literal
-  (`dfltV`), where the functions of the input are partial. Values of these types can't be compared
+  `Link.qf` lists these types: functions without refinements, of a result that has a value (`dfltV`),
+  where the functions of the input are partial. The body of the default function value is a literal of
+  the type (`dfltE`): one of a constructor whose fields have values for a datatype without an invariant,
+  and a captured variable for a type parameter. Values of these types can't be compared
   extensionally by their codes, as two integers may stand for the default one.
 - **Quantifiers guarded by the typing of a function value.** Over a dependent or refined type of
   functions, the query guards the quantifier by the typing symbol of the type, which says what the
@@ -261,10 +270,8 @@ conjunct, and `lowerC_true` says that it holds, with enough fuel, where the typi
 constraints are Booleans that are true; what it takes of the lowering is `LowSound`, that an
 expression lowered at the kind `any` evaluates to the Boolean of the input, which `lowers_eval`
 gives (`lowSound_of_eval`). Constraints whose value is a proposition (quantified ones) are the
-quantifier stage. The other constraints that aren't Booleans, such as the quantifier
-`∀ y. y ∈ s ⟹ p y` that a variable `s` of a set of refined elements gives (`refinedVars`), are
-left out (`lowerInputs`): the query has the typing of the variable instead, and a conjunct with
-fewer assumptions still holds.
+quantifier stage. The other constraints that aren't Booleans are left out (`lowerInputs`): a
+conjunct with fewer assumptions still holds.
 
 Quantifiers, as the certificates show them: a call of a function whose body is a quantifier,
 which holds, is lowered to `(passume (forall ps' b') true)`, whose value is `true` where the

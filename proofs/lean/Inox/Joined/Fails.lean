@@ -309,12 +309,6 @@ theorem wctxK_prim {dk : Id → List Ty → Option Id} {cg : Wits} {ω : List (I
       have hT := hT.1
       cases T <;> simp [keptTy] at hT <;> simp [baseTy])]
 
-/-- The sorts of `dk`, for the witnesses of the quantifier `e`: no sort where `e` is none, whose
-witnesses may be of types at type arguments of a call. -/
-def forallDK (dk : Id → List Ty → Option Id) : Expr → Id → List Ty → Option Id
-  | .Forall _ _ => dk
-  | _ => fun _ _ => none
-
 /-- `fails_lowered` and `fails_call_lowered` give `FalseSound` for the quantifiers and calls `X`
 whose witnesses are the values of the variables of the query that witness them, of the kinds of
 `wctxK`. -/
@@ -358,7 +352,7 @@ theorem falseSound_of {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO :
       O.has_type Ps (.Env [] vars) v (.ADTType s tps) = true → Has S.kinds Cd (.data i) v)
     {Γ : Id → Option (Expr × LK)} {env : Env} {X : List Expr}
     (hty : env_types env = []) (hE : EnvOk G O P S.cmap C S.kinds Cd B Γ env env' CT)
-    (hW : ∀ e ∈ X, ∀ p ∈ witsC Gs O Ps cg ω env e, WitL S.cmap C env' p cg ω CT (forallDK dk e))
+    (hW : ∀ e ∈ X, ∀ p ∈ witsC Gs O Ps cg ω env e, WitL S.cmap C env' p cg ω CT (exDK dk e))
     (hKW : ∀ e ∈ X, KeysIn CT cg (witKeysP Ps cg ω e)) :
     FalseSound Gs S Γ (fun qs Γ => wctxK dk Γ cg ω qs) O Ps env G P env' X :=
   ⟨fun _ _ _ hx hlow _ he => fails_lowered hO hTW hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS hS0 hCg hDK hty hE hlow he

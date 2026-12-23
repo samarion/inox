@@ -19,6 +19,8 @@ open Inox.Extend Inox.TypedTerms Inox.Fresh
 set_option linter.unusedSectionVars false
 set_option linter.concreteInstances false
 
+variable [ByResults]
+
 /-- The types and the kinds of the keys of maps that the conclusions of typings read (`linkBuild`). -/
 def collKey (R : InputRead) (L : Link) : List TypeBinding → Ty → LK → Bool := fun tenv U k =>
   cmpTy false (cmpSorts false R.ctors R.sorts) cmpDepth tenv U && foK (L.sig R).eqSorts k

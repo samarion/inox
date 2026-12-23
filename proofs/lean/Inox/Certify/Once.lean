@@ -55,7 +55,7 @@ def tableOf (certificate : Logos.Sexp) (checked : Checked) (p : Parsed) : List S
   (hintsOf certificate checked).map fun (tups, h) => stepsOf p tups h
 
 /-- `termsWhy`, where `ok` says whether the steps `r` are in the fragment. -/
-def termsWhyC (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (ok : Bool) :
+def termsWhyC [ByResults] (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (ok : Bool) :
     Option String :=
   if !(r.trusted.isEmpty && ok) then none else
   match readInputKinds certificate with
@@ -64,13 +64,13 @@ def termsWhyC (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (ok
       bagsWhy certificate checked r R0
   | .error _ => none
 
-theorem termsWhyC_eq (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) :
+theorem termsWhyC_eq [ByResults] (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) :
     termsWhyC certificate checked r (sourceCheck r) = termsWhy certificate checked r := by
   simp only [termsWhyC, termsWhy]
   rfl
 
 /-- `foldsWhy` of the reading `b`, and `f` with the typings closed. -/
-def foldsWhyS (certificate : Logos.Sexp) (checked : Checked) (b f : Reading) : Option String :=
+def foldsWhyS [ByResults] (certificate : Logos.Sexp) (checked : Checked) (b f : Reading) : Option String :=
   match b.steps.get with
   | .ok r =>
     termsWhyC certificate checked r b.ok.get <|>
@@ -81,13 +81,13 @@ def foldsWhyS (certificate : Logos.Sexp) (checked : Checked) (b f : Reading) : O
   | .error _ => none
 
 /-- `hintedWhy` of the readings `s`. -/
-def hintedWhyS (certificate : Logos.Sexp) (checked : Checked) (s : Steps) : Option String :=
+def hintedWhyS [ByResults] (certificate : Logos.Sexp) (checked : Checked) (s : Steps) : Option String :=
   foldsWhyS certificate checked s.base s.fold <|>
     match s.base.steps.get with
     | .ok r => if r.negs == 0 then none else foldsWhyS certificate checked s.nbase s.nfold
     | .error _ => none
 
-theorem foldsWhyS_eq (certificate : Logos.Sexp) (checked : Checked)
+theorem foldsWhyS_eq [ByResults] (certificate : Logos.Sexp) (checked : Checked)
     (tups : List SmtEval.native_String) (h : FnHints) :
     foldsWhyS certificate checked (readingOf fun _ => termSteps checked tups h)
       (readingOf fun _ => termSteps checked tups { h with fold := true }) =
@@ -99,7 +99,7 @@ theorem foldsWhyS_eq (certificate : Logos.Sexp) (checked : Checked)
     simp only [termsWhyC_eq]
     cases termSteps checked tups { h with fold := true } <;> simp only [termsWhyC_eq]
 
-theorem hintedWhyS_eq (certificate : Logos.Sexp) (checked : Checked)
+theorem hintedWhyS_eq [ByResults] (certificate : Logos.Sexp) (checked : Checked)
     (tups : List SmtEval.native_String) (h : FnHints) :
     hintedWhyS certificate checked (stepsOf (parsed checked) tups h) =
       hintedWhy certificate checked tups h := by
@@ -108,7 +108,7 @@ theorem hintedWhyS_eq (certificate : Logos.Sexp) (checked : Checked)
 
 /-- `inputSolutionWhy`, with what Logos accepts of the certificate and the readings of its
 script with each of its hints (`tableOf`). -/
-def inputSolutionWhyW (certificate : Logos.Sexp) (acc : Except String (Checked × List Steps)) :
+def inputSolutionWhyW [ByResults] (certificate : Logos.Sexp) (acc : Except String (Checked × List Steps)) :
     Option String :=
   match acc with
   | .ok (checked, ss) =>
@@ -124,6 +124,13 @@ def acceptTable (certificate : Logos.Sexp) : Except String (Checked × List Step
 /-- `certifyWhy`, parsing the certificate once and reading its script once with each hint. -/
 def certifyWhyP (certificate : Logos.Sexp) : Option String :=
   let certificate := shareTuples certificate
+  let _ : ByResults := ⟨false⟩
+  inputSolutionWhyW certificate (acceptTable certificate)
+
+/-- `certifyWhyTotal`, parsing the certificate once and reading its script once with each hint. -/
+def certifyWhyTotalP (certificate : Logos.Sexp) : Option String :=
+  let certificate := shareTuples certificate
+  let _ : ByResults := ⟨true⟩
   inputSolutionWhyW certificate (acceptTable certificate)
 
 /-- The first of the readings of the script is the plain one (`plainHints`). -/
@@ -131,7 +138,7 @@ theorem tableOf_cons (certificate : Logos.Sexp) (checked : Checked) (p : Parsed)
     ∃ l, tableOf certificate checked p = stepsOf p [] (plainHints certificate checked) :: l :=
   ⟨_, rfl⟩
 
-theorem inputSolutionWhyW_eq (certificate : Logos.Sexp) :
+theorem inputSolutionWhyW_eq [ByResults] (certificate : Logos.Sexp) :
     inputSolutionWhyW certificate (acceptTable certificate) = inputSolutionWhy certificate := by
   unfold inputSolutionWhyW acceptTable inputSolutionWhy
   cases accept certificate with
@@ -149,5 +156,9 @@ theorem inputSolutionWhyW_eq (certificate : Logos.Sexp) :
 @[csimp] theorem certifyWhy_eq_P : @certifyWhy = @certifyWhyP := by
   funext certificate
   simp only [certifyWhy, certifyWhyP, inputSolutionWhyW_eq]
+
+@[csimp] theorem certifyWhyTotal_eq_P : @certifyWhyTotal = @certifyWhyTotalP := by
+  funext certificate
+  simp only [certifyWhyTotal, certifyWhyTotalP, inputSolutionWhyW_eq]
 
 end Inox.Certify

@@ -1625,13 +1625,15 @@ theorem vr_prim {K : CMap} {C : Codes} {v v' : Value} (h : VR K C v v') (hp : Is
 
 /-- The codes that the function values passed to each dispatcher may have, each code for the function
 value that it stands for there (`ct`). `wk` gives the
-types that the variables of the query that witness function values are coded at. -/
+types that the variables of the query that witness function values are coded at. An integer that is
+the code of no function value stands for the default one at the types of `df`. -/
 structure DCodes where
   ct : Id → Int → Value → Bool
   wk : List (Id × Ty)
+  df : Ty → Prop := fun _ => True
 
 /-- No check of the codes. -/
-def DCodes.all : DCodes := ⟨fun _ _ _ => true, []⟩
+def DCodes.all : DCodes := { ct := fun _ _ _ => true, wk := [] }
 
 /-- The codes `C` of the dispatcher `h`, for the function values that `CT` accepts them for: those
 that the function values passed where `h` applies them may have. -/
@@ -2914,7 +2916,7 @@ def cmpShaped : Expr → Bool
 /-- The body `e` of the invariant of a construction of the constructor `c`, of the parameter `p`,
 where the selection of each field of `p` is the argument `args` of the construction of the fields
 `fields`, whether `p` is of a constructor is whether it is `c`, and a conditional on a literal is
-its branch, `n` deep, for the bodies that don't depend on the fuel or the types: no calls,
+its branch, `n` deep, for the bodies that don't depend on the types: no calls at type arguments, no
 constructions or lets, and no other variables. -/
 def instInv (c p : Id) (fields : List Param) (args : List Expr) : Nat → Expr → Option Expr
   | 0, _ => none
@@ -2961,6 +2963,7 @@ def instInv (c p : Id) (fields : List Param) (args : List Expr) : Nat → Expr �
       match es.mapM r with
       | some [.BooleanLiteral false, x] => if cmpShaped x then some x else some (.Or [.BooleanLiteral false, x])
       | o => o.map .Or
+    | .FunctionInvocation f [] es => (es.mapM r).map (.FunctionInvocation f [])
     | _ => none
 
 /-- `Γ` where the variable `x` is `true`. -/
@@ -4058,6 +4061,13 @@ def pairArgs : List ExprPair → List Expr
 def pairKeys : List ExprPair → List Expr
   | [] => []
   | .ExprPair x _ :: ps => x :: pairKeys ps
+
+theorem mem_pairKeys {x y : Expr} : ∀ {ps : List ExprPair}, ExprPair.ExprPair x y ∈ ps →
+    x ∈ pairKeys ps
+  | .ExprPair _ _ :: _, h => by
+    rcases List.mem_cons.mp h with h | h
+    · cases h; simp [pairKeys]
+    · simp [pairKeys, mem_pairKeys h]
 
 /-- The kinds of the keys and values of key-value pairs, in the order of `pairArgs`. -/
 def pairKs (kk w : LK) : List ExprPair → List LK

@@ -23,6 +23,8 @@ open Inox.Joined Inox.Semantics Inox.Bridge Inox.Lowered Logos
 open Eo SmtEval Smtm Inox.Fresh Inox.Extend
 open Inox.TypedTerms
 
+variable [ByResults]
+
 /-- The variables of the query that name lambdas of `Link.lc` have in `bs` the codes of closures of
 these (`Inox.Lowered.LamVar`). -/
 def LamVars (O : Oracle) (R : InputRead) (L : Link) (bs : List Binding) : Prop :=
@@ -122,7 +124,7 @@ def lamRuns (R : InputRead) (L : Link) (W : List (Id × List Ty × List Ty)) (kd
   (L.plainSorts R).all (plainSort R.ctors R.sorts (L.plainSorts R) (L.ins R)) &&
     tcvTys R.sorts (tcvSorts R.ctors R.sorts) Ts && decide ((param_ids ps).length = Ts.length) &&
     (fvE (.Lambda ps b)).all (fun x => (ibVarTy Γ x).isSome) &&
-    valuedIn W R.funs R.ctors R.sorts (gtOf R.funs R.ctors R.sorts (.Lambda ps b)) 200 []
+    valuedIn W R.funs R.ctors R.sorts (gtOf R.funs R.ctors R.sorts (.Lambda ps b)) noRich 200 false []
       ((capFuns R L kd as).filter fun p => !mem_id p.1 (param_ids ps)) ((param_ids ps).zip Ts ++ Γ) b
 
 /-- The body `b` of a lambda of integers and Booleans has values, by `tk`. -/
@@ -155,18 +157,21 @@ def valLamRefs (R : InputRead) (r : TermSteps) (L : Link) : List TRef :=
       | _ => none
     | _, _ => none
 
+omit [ByResults] in
 theorem contractAtOk_interps (R : InputRead) (is : List Interpretation) :
     contractAtOk { R with interps := is } = contractAtOk R := by
   funext d θ
   unfold contractAtOk
   simp only [contractOk_interps]
 
+omit [ByResults] in
 theorem contractVals_interps (R : InputRead) (is : List Interpretation) :
     contractVals { R with interps := is } = contractVals R := by
   funext insts
   unfold contractVals
   simp only [contractAtOk_interps]
 
+omit [ByResults] in
 theorem contractTys_interps (R : InputRead) (is : List Interpretation) :
     contractTys { R with interps := is } = contractTys R := by
   funext insts
@@ -192,6 +197,7 @@ theorem lamRuns_interps {R : InputRead} {is : List Interpretation} {L : Link} :
   simp only [lamRuns, capTys, capVTy_interps]
   rfl
 
+omit [ByResults] in
 theorem capVTy_inBs (R : InputRead) (L : Link) (bs : List Binding) :
     capVTy R (L.withInBs bs) = capVTy R L := by
   funext x k
@@ -199,12 +205,14 @@ theorem capVTy_inBs (R : InputRead) (L : Link) (bs : List Binding) :
   rw [laTy_inBs]
   rfl
 
+omit [ByResults] in
 theorem lamValued_inBs (R : InputRead) (L : Link) (bs : List Binding) :
     lamValued R (L.withInBs bs) = lamValued R L := by
   funext W V kd as ps b Ts U
   simp only [lamValued, capTys, capVTy_inBs]
   rfl
 
+omit [ByResults] in
 theorem lamRuns_inBs (R : InputRead) (L : Link) (bs : List Binding) :
     lamRuns R (L.withInBs bs) = lamRuns R L := by
   funext W kd as ps b Ts
@@ -231,9 +239,10 @@ theorem valLamRefs_interps (R : InputRead) (is : List Interpretation) (r : TermS
   have h3 : ∀ x, L.capOk { R with interps := is } x = L.capOk R x := fun x => by
     refine capOk_congr ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ _ <;> intros <;> rfl
   have h4 : ∀ c, (L.sig { R with interps := is }).lamKind c = (L.sig R).lamKind c := fun _ => rfl
-  have h5 := @lamValued_interps R is L
+  have h5 := lamValued_interps (R := R) (is := is) (L := L)
   simp only [h1, h2, h3, h4, h5, contractVals_interps, contractTys_interps]
 
+omit [ByResults] in
 theorem mapM_skOf : ∀ {Ts : List Ty} {ks : List SK}, Ts.mapM skOf = some ks →
     Ts.map skOf = ks.map some
   | [], _, h => by simp only [List.mapM_nil, Option.pure_def, Option.some.injEq] at h; subst h; rfl
@@ -243,6 +252,7 @@ theorem mapM_skOf : ∀ {Ts : List Ty} {ks : List SK}, Ts.mapM skOf = some ks �
     obtain ⟨k, hk, ks, hks, rfl⟩ := h
     simp only [List.map_cons, hk, mapM_skOf hks]
 
+omit [ByResults] in
 /-- The captured integers and Booleans have values of their kinds. -/
 theorem envK_capKinds {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals}
     {kd : Id → LK} {vs : List Binding} {as : List (Id × Id)}
@@ -344,7 +354,7 @@ theorem capFuns_vals [FunTyping] {O : Oracle} (hO : O.Sound) {R : InputRead} {L 
   | code hc' =>
     obtain ⟨T, hT', -, hty⟩ := hc'
     rw [hT', Option.map_some, Option.some.injEq] at hT
-    exact funs_of_typed hO hTW htot hc.1.2 hc.2 (E := []) (hT ▸ hty hc.1.1 []) hxs
+    exact funs_of_typed hO hTW htot hc.1.2 hc.2 (E := []) (hT ▸ hty.1 hc.1.1 []) hxs
 
 /-- The captured function values of `capTyped` are of its types. -/
 theorem capTyped_ok [FunTyping] {O : Oracle} {R : InputRead} {L : Link} (hTW : O.TypingWF R.program)
@@ -370,8 +380,9 @@ theorem capTyped_ok [FunTyping] {O : Oracle} {R : InputRead} {L : Link} (hTW : O
   | code hc =>
     obtain ⟨T, hT, -, hty⟩ := hc
     rw [hU] at hT; cases hT
-    exact hTW.true_detC _ (by simp [Question.IsExt]) (hty hg E)
+    exact hTW.true_detC _ (by simp [Question.IsExt]) (hty.1 hg E)
 
+omit [ByResults] in
 /-- The lambdas of `lamTk` are of their types. -/
 theorem lamTk_typed {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
     {kd : Id → LK} {vs : List Binding} {as : List (Id × Id)}
@@ -431,6 +442,7 @@ theorem lamRuns_det [FunTyping] {O : Oracle} (hO : O.Sound) (hRsp : O.Respects) 
     (capFuns_vals hO hTW h) hl hb (hE1 ▸ tcvl_of_open hO hTW (hE1.symm ▸ hTs) ho)
   exact ⟨n, r, fapply_of_apply hO (decides hO hRsp hTW R.program) hr⟩
 
+omit [ByResults] in
 /-- The terms of `valLamRefs` are at types without variables. -/
 theorem valLamRefs_closed {R : InputRead} {r : TermSteps} {L : Link} :
     ∀ t ∈ valLamRefs R r L, t.tenv = [] ∧ t.ctx = [] := by

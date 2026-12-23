@@ -375,9 +375,9 @@ parameters, and each constructor of a sort of `P` is matched by `κ` with a cons
 sort of the input, of these type arguments (`targs`), with fields of the types that `fieldPair`
 matches with theirs once the type parameters are the type arguments, and of the kinds of the names of
 these types. -/
-def dataLinkCheck (R : InputRead) (L : Link) (P : Program) (M : List (Id × List Ty × Id)) :
-    Bool :=
-  M.all fun (s, Ts, s') =>
+def dataPairOk (R : InputRead) (L : Link) (P : Program) (M : List (Id × List Ty × Id)) :
+    Id × List Ty × Id → Bool :=
+  fun (s, Ts, s') =>
     argTys Ts &&
     (match lookup_sort (Inox.Simplified.sortsOf P) s' with
       | .Ok (.Sort s0 tps _ _) => s0 == s' && tps.isEmpty
@@ -398,6 +398,30 @@ def dataLinkCheck (R : InputRead) (L : Link) (P : Program) (M : List (Id × List
             | _ => false
           | none => false
     | _ => false
+
+/-- `dataPairOk` of each sort of `M`. -/
+def dataLinkCheck (R : InputRead) (L : Link) (P : Program) (M : List (Id × List Ty × Id)) :
+    Bool :=
+  M.all (dataPairOk R L P M)
+
+/-- The sorts of the input among `M` whose values are those of their datatypes of Logos: all of them, or
+else those that remain once those that `dataPairOk` refuses are dropped, and in turn those whose fields are
+of these, such as a datatype with an invariant and the lists of its values. -/
+def keptPairs (R : InputRead) (L : Link) (P : Program) (M : List (Id × List Ty × Id)) :
+    List (Id × List Ty × Id) :=
+  if dataLinkCheck R L P M then M else
+  let M' := (List.range 8).foldl (fun M _ => M.filter (dataPairOk R L P M)) M
+  if dataLinkCheck R L P M' then M' else []
+
+theorem keptPairs_ok (R : InputRead) (L : Link) (P : Program) (M : List (Id × List Ty × Id)) :
+    dataLinkCheck R L P (keptPairs R L P M) = true := by
+  unfold keptPairs
+  split
+  · assumption
+  · simp only []
+    split
+    · assumption
+    · rfl
 
 theorem erase_all_mem : ∀ {Vs : List Ty} {U : Ty}, U ∈ erase_all Vs → ∃ V ∈ Vs, U = erase V
   | [], _, h => by simp [erase_all] at h
@@ -1156,6 +1180,7 @@ theorem up_typed (hO : O.Sound) {Q : Program} (hTW : O.TypingWF R.program) (hTQ 
   | 0, _, h, _, _, _, _, _, _, _, _, _ => absurd h (Nat.not_lt_zero _)
   | n + 1, v, hsz, s, Ts, s', E, E', args, hm, hres, h => by
     have hc := List.all_eq_true.mp hM _ hm
+    unfold dataPairOk at hc
     simp only [Bool.and_eq_true] at hc
     obtain ⟨⟨-, hsQ⟩, hsI⟩ := hc
     cases Q with
