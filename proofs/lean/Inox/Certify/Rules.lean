@@ -1282,7 +1282,7 @@ set_option linter.concreteInstances false
 theorem with_rulesIT_model_base {O : Oracle} (hO : O.Sound)
     (hEC : O.ExtCoherent) (hRsp : O.Respects) (hty : LogosTyping)
     {r : TermSteps} (hsrc : sourceCheck r = true)
-    {R : InputRead} (L : Link) (hgL : ∀ g ∈ r.guards, g ∈ L.guardSyms)
+    {R : InputRead} (L : Link) (hgL : ∀ g ∈ r.guards, g ∈ L.guardSyms R r)
     (hplain : plainCheck r = true)
     (hsk : ((r.skolems = [] ∨ Inox.Justified.cxCheck R r L = true) ∨
       Inox.Justified.cxVacCheck r = true) ∨ cxAllsCheck r = true)
@@ -1498,7 +1498,7 @@ theorem with_rulesIT_model_base {O : Oracle} (hO : O.Sound)
 private theorem with_rulesIT_model {O : Oracle} (hO : O.Sound)
     (hEC : O.ExtCoherent) (hRsp : O.Respects) (hty : LogosTyping)
     {r : TermSteps} (hsrc : sourceCheck r = true)
-    {R : InputRead} (L : Link) (hgL : ∀ g ∈ r.guards, g ∈ L.guardSyms)
+    {R : InputRead} (L : Link) (hgL : ∀ g ∈ r.guards, g ∈ L.guardSyms R r)
     (hplain : plainCheck r = true)
     (hin : Inox.Rules.intendedCheck r = true)
     (hsk : ((r.skolems = [] ∨ Inox.Justified.cxCheck R r L = true) ∨
@@ -1953,7 +1953,7 @@ theorem no_input_solution_rules_at {O : Oracle} (sound : LogosSound) (hO : O.Sou
     (hinst : ‹FunTyping› = mkTyping (linkHs R r L))
     (hit : R.InterpsTyped O) (hTW : O.TypingWF R.program)
     (hTQ : O.TypingWF (linkProgram R r L))
-    (hgL : ∀ g ∈ r.guards, g ∈ L.guardSyms) :
+    (hgL : ∀ g ∈ r.guards, g ∈ L.guardSyms R r) :
     ∀ vs, WitFIn O R L vs → ¬ InputSolution O R vs := by
   intro vs hWI hsol
   simp only [rulesCheck, cxsOk, Bool.and_eq_true, Bool.or_eq_true, List.isEmpty_iff] at hrules
@@ -2177,7 +2177,7 @@ theorem no_input_solution_rules {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     (hplain : plainCheck r = true) (hrules : rulesCheck R r L = true)
     (hlink : linkCheck R r L = true) (htyped : typedCheck R r L = true) (hft : R.funTysOk = true)
     (hfnT : fnTCheck R r L = true) (hTQ : O.TypingWF (linkProgram R r L))
-    (hgL : ∀ g ∈ r.guards, g ∈ L.guardSyms) :
+    (hgL : ∀ g ∈ r.guards, g ∈ L.guardSyms R r) :
     ∀ (is : List Interpretation), InputRead.InterpsTyped O { R with interps := is } →
       O.TypingWF { R with interps := is }.program →
       ∀ vs, WitFIn O { R with interps := is } L vs →

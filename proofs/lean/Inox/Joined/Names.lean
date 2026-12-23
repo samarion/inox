@@ -866,7 +866,8 @@ def Link.ofNames (R : InputRead) (r : TermSteps) (N : Names) : Link :=
   let τs := ((τv ++ τf).eraseDups).map fun (a, _, s) => (a, s)
   -- the types of datatypes that also sets, maps and tuples of the types of variables and of fields are
   -- of: those whose values are lowered by the names of their constructors (`plain`), and those whose
-  -- values have the kinds of the types of their fields (`kds`)
+  -- values have the kinds of the types of their fields (`kds`); of one instance, there may be several
+  -- types, of other refinements in their type arguments
   let μ2 := tyClosure (dataPairs 100) R.ctors R.sorts D (R.ctors.length + 1)
     (μ1 ++ ((Γt.flatMap fun (y, T') => match (ρ.find? (·.2 == y)).map (·.1) with
         | some x => ((R.vars.lookup x).map (dataPairs 100 · T')).getD []
@@ -875,7 +876,8 @@ def Link.ofNames (R : InputRead) (r : TermSteps) (N : Names) : Link :=
           | some (.FunctionType Ts U), some s =>
             ((U :: Ts).zip (s.ret :: (s.params.map Prod.snd).drop 1)).flatMap fun (T, T') =>
               dataPairs 100 T T'
-          | _, _ => []) ++ inQuants).filter fun (T, _) => !μ1.any fun p => sameInst p.1 T)
+          | _, _ => []) ++ inQuants).filter fun (T, s') => !μ1.any fun p =>
+            sameInst p.1 T && (p.2 != s' || tyEq 100 p.1 T))
   let fieldsOfInst (T : Ty) (s' : Id) : Option (List (List Param × List (Id × Ty))) := match T with
     | .ADTType s tps => match lookup_sort R.sorts s with
       | .Ok (.Sort _ tparams _ _) => (R.ctors.filterMap fun

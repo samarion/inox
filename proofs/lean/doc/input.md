@@ -1962,7 +1962,15 @@ variable, while `T` has one typing symbol: the symbol holds of the closures of
 any graph (`LK.like`, `TypingAt` in
 [`Lowered/KindLike.lean`](../Inox/Lowered/KindLike.lean)), for every type of
 functions. The symbols of closures are no guards of the quantifiers of the
-query (`Link.guardSyms`), which would need its program to type the closures.
+query (`Link.guardSyms`), which would need its program to type the closures. Nor
+are those whose sort doesn't lower their type as the program of the query types
+it (`symSortOk`), such as the symbol of the sets of a refined datatype, which the
+link still accepts at the variables of the query.
+
+The query names the function values that it never applies by integers too. The link
+gives those of one type one dispatcher, which no function of the query is
+(`Link.ψ`), so that the parameters and the elements of this type take the codes of
+each of them.
 
 ## Inputs with bags ([`BagInput/`](../Inox/BagInput/Sound.lean))
 
