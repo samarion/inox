@@ -326,7 +326,7 @@ theorem built_run [G.Reads] (hS : SigOk D S) {b : BuiltSig} {s : Sig} (hs : S.fi
     exact (hC n).1 s' hsm hpr [] vs v hvs hcall
 
 /-- The equation of a call of `J` holds. -/
-theorem builtClause_holds (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
+theorem builtClause_holds [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
     {b : BuiltSig} {s : Sig} (hs : S.find? (·.name == b.f) = some s) (hsh : builtShape D S b s = true)
     (hb : BuiltOk G O P D S b) {M : SmtModel} (hw : model_wf M) (hC : ∀ m, CallsOk G O P D S m M)
     {g c : SmtTerm} (hc : smtHead c = ClassShape.head D s)

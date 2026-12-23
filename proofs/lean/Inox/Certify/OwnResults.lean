@@ -527,7 +527,7 @@ theorem mem_zip_of_mem {α β : Type} : ∀ {xs : List α} {ys : List β}, xs.le
       exact ⟨y, List.mem_cons_of_mem _ hy⟩
 
 section Eval
-variable (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D P) {n : Int}
+variable [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D P) {n : Int}
   (hct : CallTy G O P D S n)
 include hO hty hS hPD hct
 
@@ -685,7 +685,7 @@ theorem own_core (hco : CallOwn G O P D S qs n) {Γ : List (Id × Ty)} {e : Expr
     rename_i w hw
     have hwo := iha (by simp [tyIn]) k Δ env w hca hE hΔ hEo hw
     obtain ⟨c', vs', d', i', fs', rfl, hc', hd', -⟩ := hasV_data (ev hO hty hS hPD hct ha env w hE hw).1
-    simp only at he
+    simp only [Graph.Reads.sel] at he
     ok_split he
     have hv := select_field_mem he
     cases hwo with
@@ -970,7 +970,7 @@ end Eval
 
 /-- **The calls on own arguments give own values**, with any fuel, where the bodies of the functions
 pass the check and the graph answers own values. -/
-theorem call_own (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P) {K : Nat}
+theorem call_own [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P) {K : Nat}
     (hB : ownProgB D S qs K P = true) (hG : GraphOwn G O P D S qs) :
     ∀ (k : Nat) (n : Int), n.toNat = k → CallOwn G O P D S qs n
   | 0, n, hn => by
@@ -1071,7 +1071,7 @@ theorem own_of_item {q : ClassSig} {k : ClassShape} (hq : q ∈ qs) (hcoh : ∀ 
 
 /-- **A call of a function whose result is of a quotient is an item**: its value, at own arguments, is its
 own class, and the selection of its field is the representation of the construction. -/
-theorem itemOk_of_called (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
+theorem itemOk_of_called [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
     {K : Nat} (hB : ownProgB D S qs K P = true) (hG : GraphOwn G O P D S qs) {q : ClassSig}
     {k : ClassShape} (hq : q ∈ qs) (hk : classShape D S q = some k) (hok : ClassOk G O P D q)
     {M : SmtModel} (hC : ∀ m, CallsOk G O P D S m M) {t : SmtTerm} (ht : Called G O P D S M t)
