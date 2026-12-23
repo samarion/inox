@@ -4491,7 +4491,7 @@ def InputRead.finalOf (R : InputRead) (q : Expr) : Expr :=
       (stepsApplyXC R.ctors R.sorts R.funs R.extEq R.total R.ctx R.facts ss q).getD q
     | none => q)
 
-/-- The constraints after their simplifications, with the bodies of the calls of propositions at type
+/-- The constraints after their simplifications, with the bodies of the calls of propositions with type
 parameters in their places (`inlineCalls`). -/
 def InputRead.final (R : InputRead) : List Expr := R.query.map fun q => inlineCalls R.funs (R.finalOf q)
 
@@ -4826,7 +4826,7 @@ theorem no_input_solution_of_false {O : Oracle} (hO : O.Sound) {R : InputRead} (
     · exact Inox.Closures.refinesH_of Inox.Closures.refinesT_refl
   obtain ⟨m, hm⟩ := hr _ _ _ (varFacts_hold hO hTW hvs hbs _) (ctx_hold hO hTW hvs hbs) hv
   exact neverIs_sound hO hTW (P := R.program) (tot := R.total)
-    (fun h => by simp [InputRead.program, h, partialFns]) 1000 true _ hn m bs hm
+    (by cases h : R.total <;> simp [InputRead.program, h, partialFns]) 1000 true _ hn m bs hm
 
 /-- The expression that a source expression of the simplifications assumes the typing of its
 free variables of, and how many of them it assumes. -/
