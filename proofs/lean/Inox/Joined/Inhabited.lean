@@ -222,7 +222,7 @@ theorem tcad_constV (hO : O.Sound) (hR : DistinctEv O P)
       List.lookup x []))) (erase (erase U))) = erase (.FunctionType Ts U) := by
     simp only [erase, hps, erase_erase, erase_all_erase_all]
   have ha := admissible_of_clo hR hO.toSoundRest gtOk_nil hb tyAgree_nil
-    (by simp [pure_expr]) hbd (fun p hp _ => by simp at hp; subst hp; exact hU) hval
+    (by simp [pure_expr]) hbd (ctxDecl_of_mem fun p hp _ => by simp at hp; subst hp; exact hU) hval
   have ha : admissible O P (O.lambdas P) (.FunctionType Ts U) (constV Ts v) = true := by
     unfold admissible at ha ⊢; rw [← he]; exact ha
   have ha := (admitted_erase he).trans (hC _ _ _ ha)

@@ -47,7 +47,7 @@ theorem lamsOk_of_pure {O : Oracle} {P : Program} (hO : O.SoundRest) (hR : Disti
   refine hE _ _ _ (ev_lam_tys hcl tys [] vs) (hAd _ _ (by simp only [erase, erase_erase,
     erase_all_erase_all]) ?_)
   exact admissible_of_clo hR hO hGT hb tyAgree_nil hp hbd
-    (fun p hp hx => (hd p hp).resolve_left (by simp [hx])) hval
+    (ctxDecl_of_mem fun p hp hx => (hd p hp).resolve_left (by simp [hx])) hval
 
 /-- `lamsOk_of_pure`, where the oracle admits each closure that type checks. -/
 theorem KeepsAdmitted.lamsOk {O : Oracle} {P : Program} [KeepsAdmitted O P] (hO : O.Sound)

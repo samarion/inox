@@ -163,7 +163,8 @@ theorem clo_tcv [KeepsAdmitted O P] (hO : O.Sound) {ps : List Param} {b : Expr} 
   have had := admissible_of_clo (KeepsAdmitted.distinct (O := O) (P := P)) hO.toSoundRest (Γ := [])
     (vs := []) gtOk_nil (hb ((param_ids ps).zip
       (erase_all ((param_types ps).map (esubst fun x => List.lookup x []))) ++ [])) tyAgree_nil hp
-    (fun x _ => by simp [ibVarTy, lookup_var]) (by simp) (fun x T a hx => by simp [ibVarTy] at hx)
+    (fun x _ => by simp [ibVarTy, lookup_var]) (fun _ _ h => by simp [ibVarTy] at h)
+    (fun x T a hx => by simp [ibVarTy] at hx)
   have hA := KeepsAdmitted.checked (O := O) (P := P) _ _
     (by simp only [erase, erase_erase, erase_all_erase_all]) had
   have := TCVA.clo (A := .admitted O P) (P := P) (ps := ps) (b := b) (tys := []) (vs := [])
