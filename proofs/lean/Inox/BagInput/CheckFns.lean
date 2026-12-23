@@ -75,7 +75,7 @@ def fnsChecks (L : BagLink) (C : Coverage) (lams : List (List Param × Expr)) (e
     ("the variables that hold functions are of types of quantifiers", C.varFns.isEmpty),
     ("functions are total in both or neither", R0.total == Re.total),
     ("the programs differ", R0.ctors.length != Re.ctors.length),
-    ("the interpretations of merges are typed", interpsTypedCheck Re (mergeInterps C.plain.sig Re)),
+    ("the interpretations of merges are typed", interpsTypedCheck (mergeWide C R0) Re (mergeInterps C.plain.sig Re)),
     ("the lambdas of the encoded input are encodings",
       fnsCheck R0.program C (Input.kindOf C.kinds C.sig ⟨C.elems, []⟩) lams es),
     ("the sorts whose fields hold functions are encoded", fnSortsOk C R0 Re),
@@ -117,7 +117,7 @@ structure FnsChecked (L : BagLink) (C : Coverage) (lams : List (List Param × Ex
   varFns : C.varFns = []
   total : R0.total = Re.total
   ne : R0.program ≠ Re.program
-  merges : interpsTypedCheck Re (mergeInterps C.plain.sig Re) = true
+  merges : interpsTypedCheck (mergeWide C R0) Re (mergeInterps C.plain.sig Re) = true
   fns : fnsCheck R0.program C (Input.kindOf C.kinds C.sig ⟨C.elems, []⟩) lams es = true
   fnSorts : fnSortsOk C R0 Re = true
   lams : lamsEncCheck C (Input.kindOf C.kinds C.sig ⟨C.elems, []⟩) R0 Re (LC.insts C R0) (LC.instsE C R0 Re)
