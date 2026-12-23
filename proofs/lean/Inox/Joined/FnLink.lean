@@ -411,8 +411,8 @@ theorem alongTys_tup {cs : List Constructor} {ss : List ADTSort} {K : Id → Lis
     simp only [alongTys, Bool.or_eq_false_iff]
     refine ⟨?_, alongTys_tup hM h.2⟩
     rcases h.1 with (h | h) | h
-    · exact alongTy_field hM h
-    · exact alongTy_tup hM h
+    · exact ⟨alongTy_field hM h, by cases T <;> simp_all [fieldTyOk]⟩
+    · exact ⟨alongTy_tup hM h, by cases T <;> simp_all [tupTyOk]⟩
     · revert h; cases T <;> simp [isArrow, alongTy]
 end
 

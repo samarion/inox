@@ -1075,7 +1075,7 @@ def alongTy (M : List (Ty × Id)) : Ty → Bool
 /-- `alongTy` of one of the types. -/
 def alongTys (M : List (Ty × Id)) : List Ty → Bool
   | [] => false
-  | T :: Ts => alongTy M T || alongTys M Ts
+  | T :: Ts => alongTy M T || (T matches .TypeParameter _) || alongTys M Ts
 end
 
 /-- A variable of the input of a type that `fk` gives a kind with function values inside is lowered
