@@ -313,7 +313,7 @@ theorem no_input_solution_quotients [ByResults] (off : ¬ByResults.on) {O : Orac
     obtain ⟨⟨⟨⟨⟨⟨⟨⟨hl, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩ := hfo
     unfold linkCheckOn at hl
     simp only [Bool.and_eq_true] at hl
-    exact hl.1.2.1
+    simpa [hQ] using hl.1.2.1
   obtain ⟨vs', H, h1, h2, h3, h4⟩ := quot_model_checked off hO hRsp hty (hTW _) (hTW _) hsrc hQ hq hfo hft hqt
     rfl hA (fun _ => hRsp) hS hI ownClass_part
     (ownClass_some hO (hTW _) (hTW _) hqt hh)

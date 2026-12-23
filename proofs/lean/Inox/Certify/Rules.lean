@@ -2117,7 +2117,7 @@ private theorem with_rulesIT_model {O : Oracle} (hO : O.Sound)
   exact with_rulesIT_model_base hO hEC hRsp hty hsrc L hgL hplain hsk hlink htyped hft hfnT
     hinst hit hTW hTQ hWI hsol fun {G} [_] [_] {bs} hS_sig hP hEnv => k (G := G) (bs := bs) hS_sig hP hEnv hnd
 
-private theorem holds_coveredITExt {G : Graph} {O : Oracle} (hO : O.Sound) (hty : LogosTyping)
+theorem holds_coveredITExt {G : Graph} [G.Reads] {O : Oracle} (hO : O.Sound) (hty : LogosTyping)
     {R : InputRead} {r : TermSteps} {L : Link} {bs : List Binding}
     (hTQ : O.TypingWF (linkProgram R r L)) [inst : Inox.Bridge.FunTyping]
     (hS_sig : SigOk (dataOf r) (sigsR r))

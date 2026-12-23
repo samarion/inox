@@ -440,7 +440,7 @@ theorem quotLinkedWhy_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Extend
   have hC : Inox.Quotient.HasQuotients ({ R with interps := is } : InputRead).program →
       ∀ v ∈ vs, ({ R with interps := is } : InputRead).Congruent O v := by
     unfold InputRead.CongruentValues at hC; exact hC
-  let _ : ByResults := ⟨false⟩
+  let _ : ByResults := ⟨false, []⟩
   unfold quotLinkedWhy at h
   dsimp only at h
   obtain ⟨r1, L1, ⟨ha1, ht1⟩, -, h⟩ := withCalls_isSome h

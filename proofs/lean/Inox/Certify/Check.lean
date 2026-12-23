@@ -114,7 +114,7 @@ functions say where the applications of codes fail (`failPairs`). -/
 def codeHints (fns : FnHints) : FnHints :=
   { named := fns.named, codeFails := failPairs fns, codes := fns.codes }
 
-/-- The hints of the readings of the script: the plain ones (`plainHints`), and, where the
+/-- The hints of the readings of the script: the plain ones (`codeHints`), and, where the
 certificate's tables name datatypes of tuples or function values, these (`namedHints`), and, where
 they name both, the tuples alone, whose components of types of function values are then the integers
 of their codes. -/
@@ -442,7 +442,7 @@ def inputWhy (certificate : Logos.Sexp) : Option String :=
 /-- The hints of the reading of a certificate with quotients: the plain ones, and the class functions of
 the quotients, which are functions of the query even where only its steps call them. -/
 def quotientHints (certificate : Logos.Sexp) (checked : Checked) : FnHints :=
-  let fns := plainHints certificate checked
+  let fns := codeHints (namedHints certificate checked)
   let gs := (quotientSyms certificate).ctors.map (·.2)
   let names := logosNames checked gs
   { fns with codeFails := gs.filterMap fun g => (names.lookup g).map fun y =>
@@ -455,7 +455,7 @@ holds (`no_input_solution_quotients`). -/
 def quotLinkedWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R : InputRead) :
     Option String :=
   -- function values compare by their own classes, not by their results
-  let _ : ByResults := ⟨false⟩
+  let _ : ByResults := ⟨false, []⟩
   withCalls R r (Link.choose certificate checked R r) fun r L => match L.withQuots R r with
   | some (L, es) => match L.quots with
     | some Q => arm ((choicesOf R (r.answering Q.ans) L).any fun r' =>

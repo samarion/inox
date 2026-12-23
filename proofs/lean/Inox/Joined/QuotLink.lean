@@ -408,7 +408,7 @@ theorem plainTup_noClo {Cd : Vals} : ∀ {T : Ty} {k : LK} {v : Value},
   | .ADTType s Us, _, _, hk, _, h => by
     simp only [compKind, Option.map_eq_some_iff] at hk
     obtain ⟨i, hi, rfl⟩ := hk
-    have : ByResults := ⟨false⟩
+    have : ByResults := ⟨false, []⟩
     exact dataKind_noClo (dataArg_spec hi).1 h
   | .TupleType Ts, _, _, hk, hT, h => by
     simp only [compKind, Option.map_eq_some_iff] at hk
