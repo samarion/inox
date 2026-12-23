@@ -184,7 +184,7 @@ theorem flat_up (hO : O.Sound) (hTW : O.TypingWF R.program) (hty : quotTypesChec
     (sizeOf v' + 1)).1 k v' (Nat.lt_succ_self _) hk hg h
   exact ⟨v, a1, a2, vk_rep.mpr ⟨v, a4, a3⟩⟩
 
-omit [FunTyping] in
+omit [FunTyping] [ByResults] in
 /-- What `classAt` checks. -/
 theorem classAt_spec {W : List Id} {e : Id × List Ty × Id} {q : Inox.Certify.ClassSig}
     (h : classAt R r L Q es W e = some q) : ∃ c θ s k f kr, e = (c, θ, q.g) ∧
@@ -252,7 +252,7 @@ theorem classAt_spec {W : List Id} {e : Id × List Ty × Id} {q : Inox.Certify.C
     · cases h
   · cases h
 
-omit [FunTyping] in
+omit [FunTyping] [ByResults] in
 theorem quotClasses_mem {q : Inox.Certify.ClassSig} (h : q ∈ quotClasses R r L Q es) :
     ∃ W : List Id, (∀ s ∈ W, (typedInsts R L es).contains s = true ∧ flatInstB R r L W s = true) ∧
       ∃ e, classAt R r L Q es W e = some q := by
@@ -304,7 +304,7 @@ theorem quotClasses_ok (hO : O.Sound) (hTW : O.TypingWF R.program) (hty : quotTy
     exact eqv_lowered hO hTW H.lowers.first H.lowers.lam H.lowers.constOk H.apps H.lowers.funs H.lowers.ctors H.lowers.none H.source
       H.lowers.inl H.lowers.part (fun _ _ _ _ _ _ hP => by cases hP; exact ⟨hh, H.held⟩) h4 hkr
       (fun θ' h => by unfold funTargs at h; split at h <;> cases h; rfl)
-      (fun _ _ _ _ _ _ hP => by cases hP; exact h11) h9 h10 hx hy hvx hvy hc
+      (fun _ _ _ _ _ _ hP => by cases hP; exact h11) h9 hx hy hvx hvy hc
 
 /-- What a value of the instance of a quotient is lowered to is its own class. -/
 theorem quotClasses_low (H : QuotBase (cmpSorts R.program) O R r L Q es F)
@@ -460,7 +460,7 @@ theorem ownClass_part (H : QuotBase (cmpSorts R.program) O R r L Q es F) (x y : 
   cases e1
   exact lowInst_own H hq hap (lowOf_elem hl u hu) (hxs u hu)
 
-omit [FunTyping] in
+omit [FunTyping] [ByResults] in
 /-- Quotients of the query of the same datatype have the same class function. -/
 theorem quotClasses_fun {q q' : Inox.Certify.ClassSig} (h : q ∈ quotClasses R r L Q es)
     (h' : q' ∈ quotClasses R r L Q es) (hd : q.d = q'.d) : q.g = q'.g := by
@@ -485,8 +485,8 @@ theorem ownClass_some (hO : O.Sound) (hTW : O.TypingWF R.program) (hTQ : O.Typin
   simp only [setElTy, Bool.and_eq_true] at hA
   obtain ⟨⟨⟨⟨p1, p2⟩, p3⟩, p4⟩, p5⟩ := hA
   obtain ⟨hfo, hin⟩ := foInB_spec p2
-  obtain ⟨v, -, hv⟩ := inhabited_typed hO hTQ _ _ p5
-  have hv := hTQ.detC _ _ (hv [])
+  obtain ⟨v, hv⟩ := inhabited_typed hO hTQ (fun h => by cases h) _ _ p5
+  have hv := hTQ.detC _ _ (hv.2 [])
   have hV : HasV (dataOf r) v A := QBindTy.hasV_C hO hTQ hD hPD (qTyB_spec p3) hF hv
   by_cases hq : ∃ q ∈ quotClasses R r L Q es, q.full = true ∧ A = .ADTType q.d []
   · obtain ⟨q, hq, hfull, rfl⟩ := hq

@@ -291,7 +291,8 @@ theorem inv_defCalls [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hF : FoData (
   · cases hq
   cases hq
   simp only [Bool.and_eq_true, decide_eq_true_eq] at hc
-  obtain ⟨hsp, hpar⟩ := hc
+  obtain ⟨⟨hna, hsp⟩, hpar⟩ := hc
+  have hna : e.answered = false := by simpa using hna
   have hh := List.find?_some he
   simp only [Bool.and_eq_true, decide_eq_true_eq] at hh
   have heb := hE e (List.mem_of_find?_eq_some he)
