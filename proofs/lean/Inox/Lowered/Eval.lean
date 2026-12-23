@@ -1192,16 +1192,21 @@ theorem vk_self {K : CMap} {T : Id → List Ty → Option (Id × List LK)} {k : 
   all_goals exact ⟨⟨_, rfl⟩, rfl⟩
 
 /-- A variable that isn't free in an expression doesn't change its value. -/
-theorem feval_bind_off {z : Id} {e : Expr} (h : occurs_free z e = false) (tys : List TypeBinding)
-    (l : List Binding) (w : Value) (n : Int) :
-    feval G O P n (.Env tys (.Binding z w :: l)) e = feval G O P n (.Env tys l) e := by
-  refine (Inox.FLocal.flocal_all Inox.FLocal.asmC_local _).1 e (Nat.lt_succ_self _) n tys _ _ ?_
+theorem fevalA_bind_off {A : Asm} (hA : Inox.FLocal.ALocal A) {z : Id} {e : Expr}
+    (h : occurs_free z e = false) (tys : List TypeBinding) (l : List Binding) (w : Value) (n : Int) :
+    fevalA A G O P n (.Env tys (.Binding z w :: l)) e = fevalA A G O P n (.Env tys l) e := by
+  refine (Inox.FLocal.flocal_all hA _).1 e (Nat.lt_succ_self _) n tys _ _ ?_
   refine Inox.Local.Agree.of_trim ?_
   rw [Inox.Local.trim_eq, Inox.Local.trim_eq]
   simp only [Inox.Local.tr, h, Bool.false_eq_true, false_and, ite_false]
   refine Inox.Local.tr_seen l fun y hy => ?_
   have hne : y ≠ z := by intro e; subst e; rw [h] at hy; cases hy
   simp [hne, mem_id]
+
+theorem feval_bind_off {z : Id} {e : Expr} (h : occurs_free z e = false) (tys : List TypeBinding)
+    (l : List Binding) (w : Value) (n : Int) :
+    feval G O P n (.Env tys (.Binding z w :: l)) e = feval G O P n (.Env tys l) e :=
+  fevalA_bind_off Inox.FLocal.asmC_local h tys l w n
 
 /-- Binding a parameter of the input to a value of its kind and the parameter of the query to
 the value it is lowered to keeps the variables of `Γ` related. -/

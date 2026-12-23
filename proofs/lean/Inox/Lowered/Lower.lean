@@ -4,6 +4,7 @@ module
 public import Inox.Lowered.Kinds
 public import Inox.Lowered.Shape
 public import Inox.Lowered.SubstA
+public import Inox.Lowered.OffVars
 import all Inox.Semantics
 
 @[expose] public section
@@ -472,6 +473,47 @@ def lowerMapPairs (S : LSig) (rec : Expr → Option (Expr × LK)) (kk w : LK) :
     let y' ← atK (rec y) w
     lowerMapPairs S rec kk w (.MapUpdated acc x' y') ps
 
+/-- The lowering of the variables of `Γ`. -/
+def varsRec (Γ : Id → Option (Expr × LK)) : Expr → Option (Expr × LK)
+  | .Variable x => Γ x
+  | _ => none
+
+/-- The lowering of the finite map of the pairs `ps` and the default `d` to lets of their lowerings, in
+the order in which the map evaluates them, around the map of the variables of the lets. The function
+`g` gives the constant maps. -/
+def lowerMapLet (S : LSig) (rec : Expr → Option (Expr × LK)) (kk w : LK) (g : Id) (ps : List ExprPair)
+    (d : Expr) : Option Expr := do
+  let ks := pairKs kk w ps ++ [w]
+  let es' ← argsAt rec (pairArgs ps ++ [d]) ks
+  match offVars es' (2 * ps.length + 1) with
+  | z :: ws => do
+    let m' ← lowerMapPairs S (varsRec (varsCtx (ws ++ [z]) ks)) kk w
+      (.FunctionInvocation g [] [.Variable z]) (pairVars ws)
+    pure (lets (ws ++ [z]) es' m')
+  | [] => none
+
+/-- The lowering of a construction of a constructor with an invariant to lets of its lowered
+arguments, around the check of the invariant of the variables of the lets. -/
+def lowerInv (S : LSig) (rec : (Id → Option (Expr × LK)) → Expr → Option (Expr × LK))
+    (Γ : Id → Option (Expr × LK)) (c c' : Id) (tps : List Ty) (es : List Expr) :
+    Option (Expr × LK) :=
+  match S.kindsAt c tps, S.invs c with
+  | some (s, ks), some (p, fields, B) => do
+    let es' ← argsAt (rec Γ) es ks
+    let xs := offVars es' ks.length
+    let I ← instInv c p fields (xs.map .Variable) 1000 B
+    let J ← atK (rec (varsCtx xs ks) I) .prim
+    pure (lets xs es' (.Assume J (.ADT c' [] (xs.map .Variable))), .data s)
+  | _, _ => none
+
+/-- The selection of the component `i` of a lowered tuple. -/
+def selectAt (ra : Option (Expr × LK)) (i : Int) : Option (Expr × LK) :=
+  match ra with
+  | some (a', .tuple ks) => match nthK ks i with
+    | some k => some (.TupleSelect a' i, k)
+    | none => none
+  | _ => un1 ra .any (fun a' => .TupleSelect a' i) .any
+
 /-- The parameters `ps` of a quantifier of the input, under the names `xs`, at the instance `Θ`
 of the type parameters. -/
 def renameParams (Θ : List (Id × Ty)) : List Param → List Id → List Param
@@ -531,9 +573,10 @@ def lowerStep (S : LSig) (lc : List Param → Expr → Option Id)
       | .Lambda _ _ =>
         if isLetsLam b then none else (Inox.Simplified.substL x a 1000 b).bind (rec Γ)
       | _ =>
-        if S.isPartial && !isLetsLam b then
-          (Inox.Simplified.substL x a 1000 b).bind fun b' =>
-            if strictB 1000 Γ a b' then rec Γ b' else none
+        if S.isPartial then do
+          let (a', ka) ← rec Γ a
+          let (e', k) ← rec (bindCtx Γ x (some (a', ka))) b
+          pure (.Let (offVar e') a' e', k)
         else none)
   | .IntegerLiteral i => some (.IntegerLiteral i, .int)
   | .BooleanLiteral b => some (.BooleanLiteral b, .bool)
@@ -747,7 +790,7 @@ def lowerStep (S : LSig) (lc : List Param → Expr → Option Id)
       | [a] => un1 (rec Γ a) k (fun a' => .FunctionInvocation g [] [a']) (.data s)
       | _ => none
     | none => match S.ctorAt c tps with
-    | some c' => if S.isPartial && (S.invs c).isSome then none else
+    | some c' => if S.isPartial && (S.invs c).isSome then lowerInv S rec Γ c c' tps es else
       let asAny := (argsAt (rec Γ) es (es.map fun _ => .any)).map
         fun es' => (Expr.ADT c' [] es', LK.any)
       match S.kindsAt c tps with
@@ -779,16 +822,11 @@ def lowerStep (S : LSig) (lc : List Param → Expr → Option Id)
     pure (.Tuple es', .tuple ks)
   | .TupleSelect (.Tuple es) i => match nthE es i with
     | some ei =>
-      if S.isPartial && !(es.all fun a => exprEq 1000 a ei || totalB 1000 Γ a .any) then none
+      if S.isPartial && !(es.all fun a => exprEq 1000 a ei || totalB 1000 Γ a .any) then
+        selectAt (rec Γ (.Tuple es)) i
       else rec Γ ei
     | none => none
-  | .TupleSelect a i =>
-    let ra := rec Γ a
-    match ra with
-    | some (a', .tuple ks) => match nthK ks i with
-      | some k => some (.TupleSelect a' i, k)
-      | none => none
-    | _ => un1 ra .any (fun a' => .TupleSelect a' i) .any
+  | .TupleSelect a i => selectAt (rec Γ a) i
   | .FiniteSet es T =>
     let mkSet (ek : LK) : Option (Expr × LK) :=
       if S.insOk ek then do
@@ -847,9 +885,13 @@ def lowerStep (S : LSig) (lc : List Param → Expr → Option Id)
         match ps with
         | [] => pure (base, km)
         | _ :: _ =>
-          if elK S.eqSorts kk && (!S.isPartial || defTotalB S Γ d) then do
-            let m' ← lowerMapPairs S (rec Γ) kk w base ps
-            pure (m', km)
+          if elK S.eqSorts kk then
+            if !S.isPartial || defTotalB S Γ d then do
+              let m' ← lowerMapPairs S (rec Γ) kk w base ps
+              pure (m', km)
+            else do
+              let e' ← lowerMapLet S (rec Γ) kk w g ps d
+              pure (e', km)
           else none
       else none
     | _, _, _ => none

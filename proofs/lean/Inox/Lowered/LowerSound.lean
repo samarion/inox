@@ -617,13 +617,13 @@ theorem lowerUnint_lowers {Γ : Id → Option (Expr × LK)} {rec : Expr → Opti
     simp only [lowerUnint] at h
     exact hunT h
 
-theorem lowerMapPairs_lowers {Γ : Id → Option (Expr × LK)} {n : Nat}
+theorem lowerMapPairs_lowers {Γ : Id → Option (Expr × LK)} {rec : Expr → Option (Expr × LK)}
     {d : Expr} {K V : Ty} {A B : Option Ty} {kk w : LK}
-    (ihk : ∀ {e e' : Expr} {k : LK}, atK (lower S lc n Γ e) k = some e' → Lowers S Γ e e' k)
+    (ihk : ∀ {e e' : Expr} {k : LK}, atK (rec e) k = some e' → Lowers S Γ e e' k)
     (hok : elK S.eqSorts kk = true) (hd : S.isPartial = true → DefTotal S Γ d) :
     ∀ {ps1 ps2 : List ExprPair} {acc m' : Expr},
       Lowers S Γ (.FiniteMap ps1 d K V) acc (.mmap A B kk w) →
-      lowerMapPairs S (lower S lc n Γ) kk w acc ps2 = some m' →
+      lowerMapPairs S rec kk w acc ps2 = some m' →
       Lowers S Γ (.FiniteMap (ps1 ++ ps2) d K V) m' (.mmap A B kk w)
   | ps1, [], acc, m', hm, h => by
     simp only [lowerMapPairs, pure, Option.some.injEq] at h
@@ -636,6 +636,105 @@ theorem lowerMapPairs_lowers {Γ : Id → Option (Expr × LK)} {n : Nat}
         (.MapUpdated acc x' y') (.mmap A B kk w) :=
       .finiteMapCons hok hm (ihk hx) (ihk hy) hd
     simpa [List.append_assoc] using lowerMapPairs_lowers ihk hok hd hstep hr
+
+theorem varsRec_lowers {Γ : Id → Option (Expr × LK)} {e e' : Expr} {k : LK}
+    (h : varsRec Γ e = some (e', k)) : Lowers S Γ e e' k := by
+  unfold varsRec at h
+  split at h
+  · exact .var h
+  · cases h
+
+/-- The lowered keys of a finite map among those of its keys, values and default. -/
+theorem argsAt_pairs {rec : Expr → Option (Expr × LK)} {kk w : LK} {d : Expr} :
+    ∀ {ps : List ExprPair} {es' : List Expr},
+      argsAt rec (pairArgs ps ++ [d]) (pairKs kk w ps ++ [w]) = some es' →
+      ∀ x y, ExprPair.ExprPair x y ∈ ps → ∃ x', atK (rec x) kk = some x'
+  | .ExprPair a b :: ps, es', h, x, y, hm => by
+    simp only [pairArgs, pairKs, List.cons_append, argsAt, Option.bind_eq_bind,
+      Option.bind_eq_some_iff] at h
+    obtain ⟨a', ha, es1, ⟨b', -, es2, h, -⟩, -⟩ := h
+    rcases List.mem_cons.mp hm with e | hm
+    · cases e; exact ⟨a', ha⟩
+    · exact argsAt_pairs h x y hm
+
+theorem argsAt_length {rec : Expr → Option (Expr × LK)} : ∀ {es : List Expr} {ks : List LK}
+    {es' : List Expr}, argsAt rec es ks = some es' → es'.length = ks.length
+  | [], [], _, h => by cases h; rfl
+  | e :: es, k :: ks, es', h => by
+    simp only [argsAt, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def,
+      Option.some.injEq] at h
+    obtain ⟨_, -, es1, h, rfl⟩ := h
+    simp [argsAt_length h]
+  | [], _ :: _, _, h => by cases h
+  | _ :: _, [], _, h => by cases h
+
+theorem lowerMapLet_lowers {Γ : Id → Option (Expr × LK)} {rec : Expr → Option (Expr × LK)}
+    (hrec : ∀ e e' k, rec e = some (e', k) → Lowers S Γ e e' k) {ps : List ExprPair} {d e' : Expr}
+    {K V : Ty} {A B : Option Ty} {kk w : LK} {g : Id} (hok : elK S.eqSorts kk = true)
+    (hg : S.consts g = true) (hK : storedAtB S.tenv A K = true) (hV : storedAtB S.tenv B V = true)
+    (h : lowerMapLet S rec kk w g ps d = some e') :
+    Lowers S Γ (.FiniteMap ps d K V) e' (.mmap A B kk w) := by
+  simp only [lowerMapLet, Option.bind_eq_bind, Option.bind_eq_some_iff] at h
+  obtain ⟨es', hes, h⟩ := h
+  have hl := argsAt_length hes
+  simp only [List.length_append, pairKs_length, List.length_singleton] at hl
+  split at h
+  · next z ws hz =>
+    simp only [Option.bind_eq_some_iff, Option.pure_def, Option.some.injEq] at h
+    obtain ⟨m', hm, rfl⟩ := h
+    have hlen := offVars_length es' (2 * ps.length + 1)
+    have hnd := offVars_nodup es' (2 * ps.length + 1)
+    rw [hz] at hlen hnd
+    simp only [List.length_cons, Nat.add_right_cancel_iff] at hlen
+    have hzc : varsCtx (ws ++ [z]) (pairKs kk w ps ++ [w]) z = some (.Variable z, w) := by
+      have hn : (ws.zip (pairKs kk w ps)).lookup z = none := by
+        rw [List.lookup_eq_none_iff]
+        intro p hp
+        have := (List.of_mem_zip (a := p.1) (b := p.2) hp).1
+        have hne : z ≠ p.1 := fun e => (List.nodup_cons.mp hnd).1 (e ▸ this)
+        simpa using hne
+      have hl : ws.length = (pairKs kk w ps).length := by rw [hlen, pairKs_length]
+      simp [varsCtx, List.zip_append hl, List.lookup_append, hn]
+    refine .finiteMapLet hok (kf := fun x => (atK (rec x) kk).getD x) (fun x y hx => ?_)
+      ((List.perm_append_singleton z ws).nodup_iff.mpr hnd) (by simp [hlen, hl])
+      (by simp [hlen, pairKs_length]) hlen (fun x hx => ?_) (argsAt_lowers hrec hes)
+      (lowerMapPairs_lowers (ps1 := []) (fun h => atK_lowers (fun _ _ hr => varsRec_lowers hr) h)
+        hok (fun _ => .inl ⟨_, .var hzc⟩)
+        (.constMap hg hK hV (.var hzc)) hm)
+    · obtain ⟨x', hx'⟩ := argsAt_pairs hes x y hx
+      simp only [hx', Option.getD_some]
+      exact atK_lowers (fun _ _ hr => hrec _ _ _ hr) hx'
+    · exact offVars_free (n := 2 * ps.length + 1) (by
+        rw [hz]; simpa [or_comm] using hx)
+  · cases h
+
+theorem lowerInv_lowers {Γ : Id → Option (Expr × LK)}
+    {rec : (Id → Option (Expr × LK)) → Expr → Option (Expr × LK)}
+    (hrec : ∀ Γ e e' k, rec Γ e = some (e', k) → Lowers S Γ e e' k) {c c' : Id} {tps : List Ty}
+    {es : List Expr} {e' : Expr} {k : LK} (hc : S.CtorAt c tps c')
+    (h : lowerInv S rec Γ c c' tps es = some (e', k)) : Lowers S Γ (.ADT c tps es) e' k := by
+  unfold lowerInv at h
+  split at h
+  · next s ks p fields B hk hv =>
+    simp only [Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def, Option.some.injEq,
+      Prod.mk.injEq] at h
+    obtain ⟨es', hes, I, hI, J, hJ, rfl, rfl⟩ := h
+    obtain ⟨hcl, hk⟩ := kindsAt_spec hk
+    exact .adtInvLet hc hv (offVars_nodup _ _) (by rw [offVars_length, argsAt_length hes])
+      (offVars_length _ _) (fun _ hx => offVars_free hx) hI
+      (atK_lowers (fun _ _ hr => hrec _ _ _ _ hr) hJ) (argsAt_lowers (hrec Γ) hes)
+      (.inr ⟨s, rfl, hk, hcl⟩)
+  · cases h
+
+theorem selectAt_lowers {Γ : Id → Option (Expr × LK)} {a : Expr} {ra : Option (Expr × LK)}
+    {i : Int} {e' : Expr} {k : LK} (hrec : ∀ e' k, ra = some (e', k) → Lowers S Γ a e' k)
+    (h : selectAt ra i = some (e', k)) : Lowers S Γ (.TupleSelect a i) e' k := by
+  unfold selectAt at h
+  split at h
+  · split at h
+    · next k0 hk0 => cases h; exact .tupSelK (hrec _ _ rfl) hk0
+    · cases h
+  · obtain ⟨_, ha, rfl, rfl⟩ := un1_spec h; exact .tupSel (atK_lowers hrec ha)
 
 /-- What `lower` gives an expression is what it is lowered to, at the kind it gives. -/
 theorem lower_lowers : ∀ (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : Expr} {k : LK},
@@ -685,10 +784,9 @@ theorem lower_lowers : ∀ (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : E
           obtain ⟨b', hs, hb⟩ := Option.bind_eq_some_iff.mp h
           exact .letSubst hs (ih hb) fun _ => .inl (.lambda _ _)
         · split at h
-          · obtain ⟨b', hs, hb⟩ := Option.bind_eq_some_iff.mp h
-            split at hb
-            · next hst => exact .letSubst hs (ih hb) fun _ => .inr ⟨_, hst⟩
-            · cases hb
+          · simp only [Option.bind_eq_some_iff, Prod.exists, Option.some.injEq, Prod.mk.injEq] at h
+            obtain ⟨a', ka, ha, e', k, hb, rfl, rfl⟩ := h
+            exact .letSeq (offVar_free _) (ih ha) (ih hb)
           · cases h
     case IntegerLiteral => obtain ⟨rfl, rfl⟩ := h; exact .int _
     case BooleanLiteral => obtain ⟨rfl, rfl⟩ := h; exact .bool _
@@ -1068,7 +1166,7 @@ theorem lower_lowers : ∀ (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : E
       split at h
       · rename_i c' hc
         split at h
-        · cases h
+        · exact lowerInv_lowers (fun _ _ _ _ h => ih h) (ctorAt_spec hc) h
         rename_i hpi
         have hni : S.isPartial = true → S.invs c = none := fun hp => by
           cases hi : S.invs c
@@ -1130,7 +1228,7 @@ theorem lower_lowers : ∀ (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : E
         split at h
         · next ei hi =>
           split at h
-          · cases h
+          · exact selectAt_lowers (fun _ _ h => ih h) h
           · next hT =>
             refine .tupleSel hi (ih h) fun hp a ha => ?_
             simp [hp] at hT
@@ -1138,14 +1236,7 @@ theorem lower_lowers : ∀ (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : E
             · exact .inr (totalB_sound (hT a ha h1))
             · exact .inl (exprEq_eq _ _ _ h1)
         · cases h
-      | _ =>
-        simp only at h
-        split at h
-        · next a' ks ha =>
-          split at h
-          · next k0 hk0 => cases h; exact .tupSelK (ih ha) hk0
-          · cases h
-        · obtain ⟨_, ha, rfl, rfl⟩ := un1_spec h; exact .tupSel (ihk ha)
+      | _ => exact selectAt_lowers (fun _ _ h => ih h) h
     case FiniteSet es T =>
       have hmk : ∀ {ek : LK},
           (if S.insOk ek then do
@@ -1227,12 +1318,15 @@ theorem lower_lowers : ∀ (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : E
             simp only [Option.bind_eq_some_iff] at h
             obtain ⟨d', hd, hrest⟩ := h
             split at hrest
-            · next hc =>
-              simp only [Bool.and_eq_true] at hc
-              simp only [Option.bind_eq_some_iff, Option.some.injEq, Prod.mk.injEq] at hrest
-              obtain ⟨m', hm, rfl, rfl⟩ := hrest
-              exact lowerMapPairs_lowers ihk hc.1 (chk_def hc.2)
-                (.constMap hg (storedTy_ok S K) (storedTy_ok S V) (ihk hd)) hm
+            · next hok =>
+              split at hrest <;>
+                simp only [Option.bind_eq_some_iff, Option.some.injEq, Prod.mk.injEq] at hrest
+              · next hdt =>
+                obtain ⟨m', hm, rfl, rfl⟩ := hrest
+                exact lowerMapPairs_lowers ihk hok (chk_def hdt)
+                  (.constMap hg (storedTy_ok S K) (storedTy_ok S V) (ihk hd)) hm
+              · obtain ⟨m', hm, rfl, rfl⟩ := hrest
+                exact lowerMapLet_lowers ihr hok hg (storedTy_ok S K) (storedTy_ok S V) hm
             · cases hrest
         · cases h
       · cases h

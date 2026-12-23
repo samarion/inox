@@ -1391,6 +1391,12 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
       (hfr : ∀ z e kz, Γ z = some (e, kz) → ∃ w, e = .Variable w ∧ w ≠ x')
       (ha : Lowers S Γ a a' ka) (hb : Lowers S (bindCtx Γ x (some (.Variable x', ka))) b b' k) :
       Lowers S Γ (.Let x a b) (.Let x' a' b') k
+  /-- A let whose value the lowering inlines, in a let that evaluates it first, so that it needs no
+  totality under partial functions. -/
+  | letSeq {Γ : Id → Option (Expr × LK)} {x x' : Id} {a a' b e' : Expr} {ka k : LK}
+      (hx : occurs_free x' e' = false) (ha : Lowers S Γ a a' ka)
+      (hb : Lowers S (bindCtx Γ x (some (a', ka))) b e' k) :
+      Lowers S Γ (.Let x a b) (.Let x' a' e') k
   /-- A let whose variable the lowering drops. -/
   | letDrop {Γ : Id → Option (Expr × LK)} {x : Id} {a b e' : Expr} {k : LK}
       (hb : Lowers S (bindCtx Γ x none) b e' k) (ht : S.isPartial = true → TotalK Γ a .any) :

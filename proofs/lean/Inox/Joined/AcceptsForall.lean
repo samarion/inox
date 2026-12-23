@@ -24,7 +24,7 @@ any types, whose body is a well-typed Boolean, where the query's names of the pa
 theorem lowerForallG_accepts {S : LSig} {lc : List Param → Expr → Option Id}
     {M : List (Id × List Ty × Id)} {tys : List (Id × LK × Ty)} {ge fe : Ty → Option (Ty × LK)}
     {γ : List (Id × Id)} {ps ps' : List Param} {b : Expr} {xs : List Id} {ks : List LK}
-    {gs : List (Option Id)} {Δ : Id → Option Ty} (hr : S.urefs.isEmpty = true)
+    {gs : List (Option Id)} {Δ : Id → Option Ty}
     (ht : S.tenv.isEmpty = true) (sig : guardedParams S M tys ge fe γ ps xs = some (ps', ks, gs))
     (hn : (param_ids ps').Nodup) (hl : (param_ids ps').length = ps.length)
     (sigK : ParamKinds S ps ks) (hb : WT S lc (bindPs Δ ps) b .BooleanType) :
@@ -40,6 +40,6 @@ theorem lowerForallG_accepts {S : LSig} {lc : List Param → Expr → Option Id}
     | some c => exact ⟨c, rfl⟩
     | none => exact ⟨b', by simp [h, atK, Sub]⟩
   obtain ⟨b'', h⟩ := this
-  simp [lowerForallG, hr, ht, sig, hn, h]
+  simp [lowerForallG, ht, sig, hn, h]
 
 end Inox.Joined

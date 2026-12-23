@@ -142,12 +142,19 @@ def pairSnd : ExprPair → Expr
 /-- The types of variables, with `T` for `x`. -/
 def bindTy (Δ : Id → Option Ty) (x : Id) (T : Ty) : Id → Option Ty := fun z => if z = x then some T else Δ z
 
+/-- The invariant of the constructor `c`, whose fields are of the kinds `ks`, has a lowering, whatever
+variables stand for the fields. -/
+def InvLw (S : LSig) (lc : List Param → Expr → Option Id) (c : Id) (ks : List LK) : Prop :=
+  ∃ p fields B N, S.invs c = some (p, fields, B) ∧ ∀ xs : List Id, xs.Nodup → xs.length = ks.length →
+    ∀ n, N ≤ n → ∃ I, instInv c p fields (xs.map .Variable) 1000 B = some I ∧
+      ∃ J, atK (lower S lc n (varsCtx xs ks) I) .prim = some J
+
 /-- The expression `e` of Inox is of the type `T`, where its variables are of the types of `Δ`. -/
 inductive WT (S : LSig) (lc : List Param → Expr → Option Id) : (Id → Option Ty) → Expr → Ty → Prop
   /-- Types of one kind differ in their refinements only. -/
   | conv {Δ e T T'} (he : WT S lc Δ e T) (hT : S.kindAt T = S.kindAt T') : WT S lc Δ e T'
   | var {Δ x T} (h : Δ x = some T) : WT S lc Δ (.Variable x) T
-  | letE {Δ x a b T U} (gapPartial : S.isPartial = false) (hT : (S.kindAt T).isSome) (ha : WT S lc Δ a T)
+  | letE {Δ x a b T U} (hT : (S.kindAt T).isSome) (ha : WT S lc Δ a T)
       (hb : WT S lc (bindTy Δ x T) b U) : WT S lc Δ (.Let x a b) U
   | int {Δ} (i : Int) : WT S lc Δ (.IntegerLiteral i) .IntegerType
   | bool {Δ} (b : Bool) : WT S lc Δ (.BooleanLiteral b) .BooleanType
@@ -198,8 +205,7 @@ inductive WT (S : LSig) (lc : List Param → Expr → Option Id) : (Id → Optio
   | tuple {Δ es Ts} (hl : es.length = Ts.length)
       (h : ∀ (i : Nat) (hi : i < es.length), WT S lc Δ es[i] (Ts[i]'(hl ▸ hi))) :
       WT S lc Δ (.Tuple es) (.TupleType Ts)
-  | select {Δ a Ts i T} (gapPartial : S.isPartial = false)
-      (sigT : (S.kindAt (.TupleType Ts)).isSome) (ha : WT S lc Δ a (.TupleType Ts))
+  | select {Δ a Ts i T} (sigT : (S.kindAt (.TupleType Ts)).isSome) (ha : WT S lc Δ a (.TupleType Ts))
       (hi : 0 < i) (hT : Ts[(i - 1).toNat]? = some T) : WT S lc Δ (.TupleSelect a i) T
   /-- An equality of two values of a type whose values the lowering tells apart. -/
   | eq {Δ a b T} (gapEq : ∃ k, S.kindAt T = some k ∧ S.eqOk k.weak = true) (ha : WT S lc Δ a T)
@@ -239,6 +245,15 @@ inductive WT (S : LSig) (lc : List Param → Expr → Option Id) : (Id → Optio
       (sigK : ∀ (i : Nat) (h : i < Ts.length) (h' : i < ks.length), S.kindAt Ts[i] = some ks[i])
       (h : ∀ (i : Nat) (hi : i < es.length), WT S lc Δ es[i] (Ts[i]'(hl ▸ hi))) :
       WT S lc Δ (.ADT c tps es) T
+  /-- A construction of a constructor with an invariant, which the lowering checks under partial
+  functions. -/
+  | adtInv {Δ c tps es c' s ks} {Ts : List Ty} {T : Ty} (hq : S.absAt c tps = none)
+      (hp : S.isPartial = true) (sigI : InvLw S lc c ks) (sig : S.ctorAt c tps = some c')
+      (sigS : S.kindsAt c tps = some (s, ks)) (sigT : S.kindAt T = some (.data s))
+      (hl : es.length = Ts.length) (hl' : es.length = ks.length)
+      (sigK : ∀ (i : Nat) (h : i < Ts.length) (h' : i < ks.length), S.kindAt Ts[i] = some ks[i])
+      (h : ∀ (i : Nat) (hi : i < es.length), WT S lc Δ es[i] (Ts[i]'(hl ▸ hi))) :
+      WT S lc Δ (.ADT c tps es) T
   /-- A construction of a value of a quotient. -/
   | quot {Δ c tps a g s k} {U T : Ty} (sig : S.absAt c tps = some (g, s, k))
       (gapInv : (S.isPartial && (S.invs c).isSome) = false) (sigT : S.kindAt T = some (.data s))
@@ -269,7 +284,7 @@ inductive WT (S : LSig) (lc : List Param → Expr → Option Id) : (Id → Optio
       WT S lc Δ (.SetDifference a b) (.SetType A)
   /-- A finite map, whose pairs are inserted in the constant map of its default value. -/
   | map {Δ ps d A B g} (sig : S.constOf A B = some g) (sigC : S.consts g = true)
-      (gapPartial : S.isPartial = false) (sigB : (S.kindAt B).isSome)
+      (sigB : (S.kindAt B).isSome)
       (gapKey : ∃ k, S.kindAt A = some k ∧ (ps ≠ [] → elK S.eqSorts k = true))
       (hd : WT S lc Δ d B)
       (hx : ∀ (i : Nat) (hi : i < ps.length), WT S lc Δ (pairFst ps[i]) A)
@@ -705,6 +720,75 @@ theorem lowers_pairs : ∀ {ps : List ExprPair} {kk w : LK},
     simp only [List.getElem_cons_zero, pairFst, pairSnd] at h1 h2
     exact ⟨e', by simp [lowerMapPairs, h1, h2, h3, atK_self]⟩
 
+/-- The lowerings of the keys, the values and the default of a finite map. -/
+theorem lowers_pairArgs {d : Expr} : ∀ {ps : List ExprPair} {kk w : LK},
+    (∀ (i : Nat) (h : i < ps.length), Lw S lc Δ (pairFst ps[i]) kk) →
+    (∀ (i : Nat) (h : i < ps.length), Lw S lc Δ (pairSnd ps[i]) w) → Lw S lc Δ d w →
+    ∃ N, ∀ Γ, CtxAt S Δ Γ → ∀ m, N ≤ m → ∃ es',
+      argsAt (lower S lc m Γ) (pairArgs ps ++ [d]) (pairKs kk w ps ++ [w]) = some es'
+  | [], _, _, _, _, ⟨N, hd⟩ => ⟨N, fun Γ hΓ m hm => by
+      obtain ⟨d', hd⟩ := hd Γ hΓ m hm
+      exact ⟨[d'], by simp [pairArgs, pairKs, argsAt, hd, atK_self]⟩⟩
+  | .ExprPair x y :: ps, kk, w, hx, hy, hd => by
+    obtain ⟨N, hN⟩ := hx 0 (by simp)
+    obtain ⟨M, hM⟩ := hy 0 (by simp)
+    obtain ⟨L, hL⟩ := lowers_pairArgs (ps := ps) (fun i h => hx (i + 1) (by simpa using h))
+      (fun i h => hy (i + 1) (by simpa using h)) hd
+    refine ⟨N + M + L, fun Γ hΓ m hm => ?_⟩
+    obtain ⟨x', h1⟩ := hN Γ hΓ m (by omega)
+    obtain ⟨y', h2⟩ := hM Γ hΓ m (by omega)
+    obtain ⟨es', h3⟩ := hL Γ hΓ m (by omega)
+    simp only [List.getElem_cons_zero, pairFst, pairSnd] at h1 h2
+    exact ⟨x' :: y' :: es', by simp [pairArgs, pairKs, argsAt, h1, h2, h3, atK_self]⟩
+
+theorem lookup_zip_nodup {k : LK} {x : Id} : ∀ {xs : List Id} {ks : List LK}, xs.Nodup →
+    (x, k) ∈ xs.zip ks → (xs.zip ks).lookup x = some k
+  | y :: xs, k' :: ks, hn, h => by
+    rw [List.zip_cons_cons] at h ⊢
+    rcases List.mem_cons.mp h with e | h
+    · cases e; simp
+    · have hne : x ≠ y := fun e => (List.nodup_cons.mp hn).1 (e ▸ (List.of_mem_zip h).1)
+      have hb : (x == y) = false := by simpa using hne
+      rw [List.lookup_cons, hb]
+      exact lookup_zip_nodup (List.nodup_cons.mp hn).2 h
+
+/-- The pairs of variables of the kinds of the keys and of the values have lowerings. -/
+theorem lowers_pairVars {Γ : Id → Option (Expr × LK)} {kk w : LK} : ∀ {ps : List ExprPair}
+    {ws : List Id}, ws.length = 2 * ps.length →
+    (∀ p ∈ ws.zip (pairKs kk w ps), Γ p.1 = some (.Variable p.1, p.2)) → ∀ acc,
+    ∃ m', lowerMapPairs S (varsRec Γ) kk w acc (pairVars ws) = some m'
+  | [], [], _, _, acc => ⟨acc, rfl⟩
+  | _ :: ps, x :: y :: ws, hl, h, acc => by
+    simp only [pairKs, List.zip_cons_cons, List.forall_mem_cons] at h
+    obtain ⟨m', hm⟩ := lowers_pairVars (ps := ps) (ws := ws) (by simp at hl; omega) h.2.2
+      (.MapUpdated acc (.Variable x) (.Variable y))
+    exact ⟨m', by simp [pairVars, lowerMapPairs, varsRec, h.1, h.2.1, atK_self, hm]⟩
+  | [], _ :: _, hl, _, _ => by simp at hl
+  | _ :: _, [], hl, _, _ => by simp at hl
+  | _ :: _, [_], hl, _, _ => by simp at hl; omega
+
+theorem lowerMapLet_some {rec : Expr → Option (Expr × LK)} {kk w : LK} {g : Id} {ps : List ExprPair}
+    {d : Expr} {es' : List Expr}
+    (h : argsAt rec (pairArgs ps ++ [d]) (pairKs kk w ps ++ [w]) = some es') :
+    ∃ e', lowerMapLet S rec kk w g ps d = some e' := by
+  have hlen := offVars_length es' (2 * ps.length + 1)
+  have hnd := offVars_nodup es' (2 * ps.length + 1)
+  cases hz : offVars es' (2 * ps.length + 1) with
+  | nil => rw [hz] at hlen; simp at hlen
+  | cons z ws =>
+    rw [hz] at hlen hnd
+    simp only [List.length_cons, Nat.add_right_cancel_iff] at hlen
+    obtain ⟨m', hm⟩ := lowers_pairVars (S := S) (kk := kk) (w := w)
+      (Γ := varsCtx (ws ++ [z]) (pairKs kk w ps ++ [w])) hlen
+      (fun p hp => by
+        have := lookup_zip_nodup (x := p.1) (k := p.2) (xs := ws ++ [z])
+          (ks := pairKs kk w ps ++ [w]) ((List.perm_append_singleton z ws).nodup_iff.mpr hnd)
+          (by rw [List.zip_append (by simp [hlen, pairKs_length])]; exact List.mem_append_left _ hp)
+        simp [varsCtx, this])
+      (.FunctionInvocation g [] [.Variable z])
+    exact ⟨lets (ws ++ [z]) es' m', by
+      simp only [lowerMapLet, h, hz, hm, Option.bind_eq_bind, Option.bind_some, Option.pure_def]⟩
+
 theorem fpToBvDirect_some {w e s : Int} {sg : Bool} {r' a' : Expr} {g : Id} (he : 1 ≤ e) (hs : 2 ≤ s)
     (hw : 0 < w) (h : fpLookup S (.toBv sg w e s) = some g) :
     fpToBvDirect S w sg e s r' a' = some (.FunctionInvocation g [] [r', a'], bvK sg w) := by
@@ -753,7 +837,7 @@ theorem lowerIte_errorR {rec : Expr → Option (Expr × LK)} {c' a a' : Expr} {k
   split
   · simp [ha]
   · simp [ha]
-  · next h => exact absurd rfl (h _)
+  · next h => exact (h rfl).elim
 
 /-- A conditional whose branches are of one kind. -/
 theorem lowerIte_same {rec : Expr → Option (Expr × LK)} {c' a b a' b' : Expr} {k : LK} (hk : TyK k)
@@ -826,7 +910,7 @@ theorem lower_accepts {S : LSig} {lc : List Param → Expr → Option Id} {Δ : 
     cases hk.symm.trans hk'
     have := kindOfTy_tyK hk
     exact ⟨e', by simp only [lowerStep, he]; exact out_self _ _ this.1 this.2.2⟩
-  | letE hp hUn _ _ iha ihb =>
+  | @letE Δ x a b T U hUn _ _ iha ihb =>
     refine .of rfl fun k hk => ?_
     have ht := kindOfTy_tyK hk
     obtain ⟨ka, hka⟩ := Option.isSome_iff_exists.mp hUn
@@ -835,10 +919,20 @@ theorem lower_accepts {S : LSig} {lc : List Param → Expr → Option Id} {Δ : 
     refine .step (N + M) fun Γ hΓ m hm => ?_
     obtain ⟨a', ha⟩ := ha Γ hΓ m (by omega)
     obtain ⟨b', hb⟩ := hb _ (ctxAt_bind hΓ (e' := a') hka) m (by omega)
-    refine ⟨b', ?_⟩
-    simp only [lowerStep, hp, ha, hb, Bool.false_and, Bool.false_eq_true, ite_false,
-      Option.bind_eq_bind, Option.bind_some, HOrElse.hOrElse, OrElse.orElse, Option.orElse]
-    exact out_self _ _ ht.1 ht.2.2
+    have : ∃ e', lowerStep S lc (lower S lc m) Γ (.Let x a b) = some (e', k) := by
+      cases hp : (S.isPartial && !totalB 1000 Γ a .any)
+      · exact ⟨b', by simp only [lowerStep, hp, ha, hb, Bool.false_eq_true, ite_false,
+          Option.bind_eq_bind, Option.bind_some, HOrElse.hOrElse, OrElse.orElse, Option.orElse]⟩
+      · refine ⟨.Let (offVar b') a' b', ?_⟩
+        have hp' := (Bool.and_eq_true_iff.mp hp).1
+        cases a
+        case Lambda => exact absurd (Bool.and_eq_true_iff.mp hp).2 (by simp [totalB, Sub])
+        all_goals
+          simp only [lowerStep, hp, ha, hb, ite_true, Option.bind_eq_bind, Option.bind_some,
+            Option.bind_none, Option.pure_def, HOrElse.hOrElse, OrElse.orElse, Option.orElse]
+          simp only [hp', ite_true]
+    obtain ⟨e', h⟩ := this
+    exact ⟨e', by rw [h]; exact out_self _ _ ht.1 ht.2.2⟩
   | int | bool | real | unit => refine .of rfl fun k hk => ?_; cases hk; exact .leaf fun _ _ => rfl
   | char h0 h => refine .of rfl fun k hk => ?_; cases hk; exact .leaf fun _ _ => by simp [lowerStep, h0, h, shaped, bitsOf]; rfl
   | @str _ cs h =>
@@ -972,7 +1066,7 @@ theorem lower_accepts {S : LSig} {lc : List Param → Expr → Option Id} {Δ : 
     · obtain ⟨es', h⟩ := h Γ hΓ m hm
       exact ⟨.Tuple es', by simp [lowerStep, h, shaped, bitsOf]⟩
     · cases he; cases hk; exact ⟨by omega, hall⟩
-  | @select Δ a Ts i T hp sigT _ hi hT iha =>
+  | @select Δ a Ts i T sigT _ hi hT iha =>
     refine .of rfl fun k hk => ?_
     have ht := kindOfTy_tyK hk
     obtain ⟨hlt, hT⟩ := List.getElem?_eq_some_iff.mp hT
@@ -988,15 +1082,20 @@ theorem lower_accepts {S : LSig} {lc : List Param → Expr → Option Id} {Δ : 
     · obtain ⟨es, rfl⟩ := hes
       obtain ⟨hl, hall⟩ := (iha _ hkt).2.2 es ks rfl rfl
       have hlt' : (i - 1).toNat < es.length := by omega
-      exact (hall _ hlt' (by omega)).un fun Γ m a' ha => ⟨a', by
+      exact (iha _ hkt).1.bin (hall _ hlt' (by omega)) fun Γ m t' a' ht' ha => by
         have hn := nthE_get es hi hlt'
-        simp only [lowerStep, hn, hp, Bool.false_and, Bool.false_eq_true, ite_false]
-        rw [ha]; exact out_self _ _ ht.1 ht.2.2⟩
+        have hk' := nthK_get ks hi (by omega)
+        have : ∃ e', lowerStep S lc (lower S lc m) Γ (.TupleSelect (.Tuple es) i) =
+            some (e', ks[(i - 1).toNat]) := by
+          simp only [lowerStep, hn, ht', ha, selectAt, hk']
+          split <;> exact ⟨_, rfl⟩
+        obtain ⟨e', h⟩ := this
+        exact ⟨e', by rw [h]; exact out_self _ _ ht.1 ht.2.2⟩
     · exact (iha _ hkt).1.un fun Γ m a' ha => ⟨.TupleSelect a' i, by
         have hn := nthK_get ks hi (by omega)
         have : lowerStep S lc (lower S lc m) Γ (.TupleSelect a i) =
             some (.TupleSelect a' i, ks[(i - 1).toNat]) := by
-          cases a <;> first | exact absurd ⟨_, rfl⟩ hes | simp only [lowerStep, ha, hn]
+          cases a <;> first | exact absurd ⟨_, rfl⟩ hes | simp only [lowerStep, selectAt, ha, hn]
         rw [this]; exact out_self _ _ ht.1 ht.2.2⟩
   | @eq Δ a b T hE _ _ iha ihb =>
     refine .of rfl fun k hk => ?_
@@ -1074,6 +1173,20 @@ theorem lower_accepts {S : LSig} {lc : List Param → Expr → Option Id} {Δ : 
     obtain ⟨es', h⟩ := h Γ hΓ m hm
     refine ⟨.ADT c' [] es', ?_⟩
     simp only [lowerStep, hq, hInv, sig, sigS, h, Bool.false_eq_true, ite_false]
+    exact out_self _ _ (by simp) (by simp)
+  | @adtInv Δ c tps es c' s ks Ts T hq hp hI sig sigS sigT hl hl' sigK _ ih =>
+    refine .of rfl fun k' hk => ?_
+    cases sigT.symm.trans hk
+    obtain ⟨p, fields, B, M, hv, hI⟩ := hI
+    obtain ⟨N, h⟩ := lowers_args hl' fun i h1 h2 => (ih i h1 _ (sigK i (by omega) h2)).1
+    refine .step (N + M) fun Γ hΓ m hm => ?_
+    obtain ⟨es', h⟩ := h Γ hΓ m (by omega)
+    obtain ⟨I, hI, J, hJ⟩ := hI (offVars es' ks.length) (offVars_nodup _ _) (offVars_length _ _) m
+      (by omega)
+    refine ⟨lets (offVars es' ks.length) es'
+      (.Assume J (.ADT c' [] ((offVars es' ks.length).map .Variable))), ?_⟩
+    simp only [lowerStep, hq, hp, hv, sig, Option.isSome_some, Bool.and_self, ite_true, lowerInv,
+      sigS, h, hI, hJ, Option.bind_eq_bind, Option.bind_some, Option.pure_def]
     exact out_self _ _ (by simp) (by simp)
   | @quot Δ c tps a g s k U T sig hInv sigT sigK _ iha =>
     refine .of rfl fun k' hk => ?_
@@ -1158,7 +1271,7 @@ theorem lower_accepts {S : LSig} {lc : List Param → Expr → Option Id} {Δ : 
     exact (iha _ (kindAt_set hkA)).1.bin (ihb _ (kindAt_set hkA)).1 fun Γ m a' b' ha hb => ⟨.SetDifference a' b', by
       simp only [lowerStep, ha, hb]; rw [setBinOp_same hE]
       exact out_self _ _ (by simp) (by simp)⟩
-  | @map Δ ps d A B g sig sigC hp hB hK _ _ _ ihd ihx ihy =>
+  | @map Δ ps d A B g sig sigC hB hK _ _ _ ihd ihx ihy =>
     refine .of rfl fun k' hk => ?_
     obtain ⟨k, hkA, hK⟩ := hK
     obtain ⟨w, hkB⟩ := kindAt_map_inv hk
@@ -1166,14 +1279,23 @@ theorem lower_accepts {S : LSig} {lc : List Param → Expr → Option Id} {Δ : 
     obtain ⟨N, hd⟩ := (ihd _ hkB).1
     obtain ⟨M, h⟩ := lowers_pairs (S := S) (lc := lc) (Δ := Δ) (ps := ps) (kk := k) (w := w)
       (fun i hi => (ihx i hi _ hkA).1) (fun i hi => (ihy i hi _ hkB).1)
-    refine .step (N + M) fun Γ hΓ m hm => ?_
+    obtain ⟨L, hs⟩ := lowers_pairArgs (S := S) (lc := lc) (Δ := Δ) (ps := ps) (kk := k) (w := w)
+      (fun i hi => (ihx i hi _ hkA).1) (fun i hi => (ihy i hi _ hkB).1) (ihd _ hkB).1
+    refine .step (N + M + L) fun Γ hΓ m hm => ?_
     obtain ⟨d', hd⟩ := hd Γ hΓ m (by omega)
     obtain ⟨m', h⟩ := h Γ hΓ m (by omega) (.FunctionInvocation g [] [d'])
+    obtain ⟨es', hs⟩ := hs Γ hΓ m (by omega)
+    obtain ⟨l', hl⟩ := lowerMapLet_some (S := S) (g := g) hs
     have : ∃ e', lowerStep S lc (lower S lc m) Γ (.FiniteMap ps d A B) =
         some (e', .mmap (S.storedTy A) (S.storedTy B) k w) := by
       cases ps with
       | nil => simp [lowerStep, hkA, hkB, sig, sigC, hd, atK_self]
-      | cons p ps => simp [lowerStep, hkA, hkB, sig, sigC, hd, atK_self, hK (by simp), hp, h]
+      | cons p ps =>
+        cases hp : (!S.isPartial || defTotalB S Γ d)
+        · exact ⟨l', by simp only [lowerStep, hkA, hkB, sig, sigC, hd, atK_self, hK (by simp), hp, hl,
+            Bool.false_eq_true, ite_true, ite_false, Option.bind_eq_bind, Option.bind_some, Option.pure_def]⟩
+        · exact ⟨m', by simp only [lowerStep, hkA, hkB, sig, sigC, hd, atK_self, hK (by simp), hp, h,
+            ite_true, Option.bind_eq_bind, Option.bind_some, Option.pure_def]⟩
     obtain ⟨e', h⟩ := this
     exact ⟨e', by rw [h]; exact out_self _ _ (by simp) (by simp)⟩
   | @get Δ m x A B hK _ _ ihm ihx =>

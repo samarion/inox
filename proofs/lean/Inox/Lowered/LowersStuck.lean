@@ -1992,6 +1992,24 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Gs O Ps P S) (hC : Ctor
         (tyOk_types hTy (by cases env; rfl)) fuel hfn hs
     · next hsa => exact absurd hsa (total_not_stuck hO (envOk_all hΓ) (ht hSP) fuel)
     · cases hs
+  case letSeq x x' a a' b e' ka k hx ha hb iha ihb =>
+    intro Bf env env' hΓ hTy fuel hfn hs
+    rw [peelK_plain (fun _ h => by cases h) (fun _ _ _ h => by cases h)]
+    simp only [fevalA] at hs
+    split at hs
+    · next va hva =>
+      obtain ⟨hka, va', ra, Ne1, -, e1⟩ := (both n ha).1 Bf env env' hΓ hTy fuel hfn va hva
+      obtain ⟨m, hm⟩ := st_of (ihb (max (max fuel Bf) (max fuel Ne1)) _ env'
+        (envOk_letIn (envOk_mono hΓ (by omega)) hka ra (fun f hf => e1 f (by omega)))
+        (tyOk_types hTy (by cases env; rfl)) fuel hfn hs)
+      exact ⟨max m (max fuel Ne1), fun f hf => by
+        simp only [fevalA, e1 f (by omega)]
+        cases env'
+        exact (fevalA_bind_off Inox.FLocal.asmC_local hx _ _ _ _).trans (hm f (by omega))⟩
+    · next hsa =>
+      obtain ⟨m, hm⟩ := st_of (iha Bf env env' hΓ hTy fuel hfn hsa)
+      exact ⟨m, fun f hf => by simp only [fevalA, hm f hf]⟩
+    · cases hs
   case letDrop x a b e' k hb ht ihb =>
     intro Bf env env' hΓ hTy fuel hfn hs
     simp only [fevalA] at hs
@@ -4139,7 +4157,7 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Gs O Ps P S) (hC : Ctor
   case finiteMapCons ps d x y m' x' y' K V A1 B1 kk w hok hm hx hy hdt ihm ihx ihy =>
     intro Bf env env' hΓ hTy fuel hfn hs
     have hdv : ∃ dv, fevalA A Gs O Ps fuel env d = .Ok dv := by
-      rcases hdt (by simpa [LSig.at] using hSP) with ht | ⟨c, tps, rfl, hc, hni⟩
+      rcases hdt (by simpa [LSig.at] using hSP) with ⟨_, ht⟩ | ⟨c, tps, rfl, hc, hni⟩
       · obtain ⟨dv, h, -⟩ := total_ok hO (A := A) (G := Gs) (O := O) (P := Ps) (envOk_all hΓ).has ht fuel
         exact ⟨dv, h⟩
       · obtain ⟨c', hc'⟩ := Option.isSome_iff_exists.mp hc

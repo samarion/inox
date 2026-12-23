@@ -4169,19 +4169,20 @@ after them: under partial functions it has a value with any fuel, a total operan
 a constructor without fields or invariant, so that an entry that gets stuck in the input doesn't
 leave the lowered map to diverge on the default instead. -/
 def DefTotal (S : LSig) (Γ : Id → Option (Expr × LK)) (d : Expr) : Prop :=
-  TotalK Γ d .any ∨ ∃ c tps, d = .ADT c tps [] ∧ (S.ctorAt c tps).isSome ∧ S.invs c = none
+  (∃ k, TotalK Γ d k) ∨ ∃ c tps, d = .ADT c tps [] ∧ (S.ctorAt c tps).isSome ∧ S.invs c = none
 
 /-- Whether the default of a finite map has a value with any fuel (`DefTotal`). -/
 def defTotalB (S : LSig) (Γ : Id → Option (Expr × LK)) (d : Expr) : Bool :=
   totalB 1000 Γ d .any || match d with
     | .ADT c tps [] => (S.ctorAt c tps).isSome && (S.invs c).isNone
+    | .Variable x => (Γ x).isSome
     | _ => false
 
 theorem defTotalB_sound {S : LSig} {Γ : Id → Option (Expr × LK)} {d : Expr}
     (h : defTotalB S Γ d = true) : DefTotal S Γ d := by
   unfold defTotalB at h
   rcases Bool.or_eq_true _ _ ▸ h with h | h
-  · exact .inl (totalB_sound h)
+  · exact .inl ⟨_, totalB_sound h⟩
   · cases d with
     | ADT c tps args =>
       cases args with
@@ -4189,6 +4190,9 @@ theorem defTotalB_sound {S : LSig} {Γ : Id → Option (Expr × LK)} {d : Expr}
         simp only [Bool.and_eq_true, Option.isNone_iff_eq_none] at h
         exact .inr ⟨c, tps, rfl, h.1, h.2⟩
       | cons _ _ => simp at h
+    | Variable x =>
+      obtain ⟨p, hp⟩ := Option.isSome_iff_exists.mp h
+      exact .inl ⟨p.2, .var hp⟩
     | _ => simp at h
 
 theorem chk_def {S : LSig} {Γ : Id → Option (Expr × LK)} {d : Expr}

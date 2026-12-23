@@ -336,18 +336,29 @@ macro "noOOF" : tactic => `(tactic| (repeat' (first
   | split
   | (simp_all; done))))
 
-/-- A comparison of two values halts. -/
+set_option maxHeartbeats 2000000 in
+/-- A comparison halts where its operands do. -/
 theorem cmpE_halts {Am : Asm} {G : Graph} {O : Oracle} {Q : Program} {fuel : Int} {env : Env} {a b : Expr}
-    {r0 r1 : Value} {o o' : Expr → Expr → Expr} (ho : CmpE o o') (hR0 : fevalA Am G O Q fuel env a = .Ok r0)
-    (hR1 : fevalA Am G O Q fuel env b = .Ok r1) : fevalA Am G O Q fuel env (o a b) ≠ .OutOfFuel := by
+    {r0 r1 : Result Value} {o o' : Expr → Expr → Expr} (ho : CmpE o o')
+    (hR0 : fevalA Am G O Q fuel env a = r0) (hr0 : r0 ≠ .OutOfFuel)
+    (hR1 : fevalA Am G O Q fuel env b = r1) (hr1 : r1 ≠ .OutOfFuel) :
+    fevalA Am G O Q fuel env (o a b) ≠ .OutOfFuel := by
   have hlt : fevalA Am G O Q fuel env (.LessThan a b) ≠ .OutOfFuel := by
-    simp only [fevalA, hR0, hR1]; cases r0 <;> cases r1 <;> noOOF
+    simp only [fevalA, hR0, hR1]
+    repeat' first | (simp; done) | contradiction | split |
+      exact absurd ‹_› (arith_lt_ne _ _) | exact absurd ‹_› (arith_le_ne _ _)
   have hgt : fevalA Am G O Q fuel env (.GreaterThan a b) ≠ .OutOfFuel := by
-    simp only [fevalA, hR0, hR1]; cases r0 <;> cases r1 <;> noOOF
+    simp only [fevalA, hR0, hR1]
+    repeat' first | (simp; done) | contradiction | split |
+      exact absurd ‹_› (arith_lt_ne _ _) | exact absurd ‹_› (arith_le_ne _ _)
   have hle : fevalA Am G O Q fuel env (.LessEquals a b) ≠ .OutOfFuel := by
-    simp only [fevalA, hR0, hR1]; cases r0 <;> cases r1 <;> noOOF
+    simp only [fevalA, hR0, hR1]
+    repeat' first | (simp; done) | contradiction | split |
+      exact absurd ‹_› (arith_lt_ne _ _) | exact absurd ‹_› (arith_le_ne _ _)
   have hge : fevalA Am G O Q fuel env (.GreaterEquals a b) ≠ .OutOfFuel := by
-    simp only [fevalA, hR0, hR1]; cases r0 <;> cases r1 <;> noOOF
+    simp only [fevalA, hR0, hR1]
+    repeat' first | (simp; done) | contradiction | split |
+      exact absurd ‹_› (arith_lt_ne _ _) | exact absurd ‹_› (arith_le_ne _ _)
   have hnot : ∀ x, fevalA Am G O Q fuel env x ≠ .OutOfFuel →
       fevalA Am G O Q fuel env (.Not x) ≠ .OutOfFuel := by
     intro x hx
@@ -966,7 +977,7 @@ theorem defTotal_ok (H : BackHyps G O Ps P S C Cd CT) {Θ : List (Id × Ty)}
     (hTy : TyOk O Θ env)
     (hdt : (S.at Θ).isPartial = true → DefTotal (S.at Θ) Γ d) (fuel : Int) :
     ∃ dv, fevalA (asmC noGraph O Ps) noGraph O Ps fuel env d = .Ok dv := by
-  rcases hdt (by simpa [LSig.at] using H.hSP) with ht | ⟨c, tps, rfl, hc, hni⟩
+  rcases hdt (by simpa [LSig.at] using H.hSP) with ⟨_, ht⟩ | ⟨c, tps, rfl, hc, hni⟩
   · obtain ⟨dv, h, -⟩ := total_ok (A := asmC noGraph O Ps) (G := noGraph) (O := O) (P := Ps)
       H.hO (envOk_all hΓ).has ht fuel
     exact ⟨dv, h⟩
@@ -1931,7 +1942,7 @@ theorem lowers_halts (H : BackHyps G O Ps P S C Cd CT) {Al : Asm} (hAl : Al.Le (
     refine ⟨max N0 N1, ?_⟩
     have hR0 := hN0 (max N0 N1) (by omega)
     have hR1 := hN1 (max N0 N1) (by omega)
-    exact cmpE_halts ho hR0 hR1
+    exact cmpE_halts ho hR0 hr0 hR1 hr1
   case lt a a' b b' ha hb iha ihb =>
     intro Bf env env' hΓ hTy fuel hfn v' hv
     simp only [peelK, peel, fevalA] at hv
@@ -2198,6 +2209,30 @@ theorem lowers_halts (H : BackHyps G O Ps P S C Cd CT) {Al : Asm} (hAl : Al.Le (
       (show (0 : Int) ≤ max Nb 0 by omega) a env).ok hva
     simp only [fevalA, hva', hNb (max Nb 0) (by omega)]
     exact hrb
+  case letSeq x x' a a' b e' ka k hx ha hb iha ihb =>
+    intro Bf env env' hΓ hTy fuel hfn v' hv
+    simp only [peelK, peel, fevalA] at hv
+    split at hv
+    · next wa hwa =>
+      obtain ⟨Na, ra, hra, hNa⟩ := halts_stable hO
+        (iha Bf env env' hΓ hTy fuel hfn _ (peel_ok _ hwa).choose_spec)
+      cases ra with
+      | OutOfFuel => exact absurd rfl hra
+      | Stuck => exact ⟨Na, by simp [fevalA, hNa Na (by omega)]⟩
+      | Ok va =>
+        obtain ⟨hka, va', rva, Ne1, -, e1⟩ :=
+          (both Na.toNat ha).1 Bf env env' hΓ hTy Na (Int.self_le_toNat Na) va (hNa Na (by omega))
+        have hv' : fevalA Al G O P fuel env' e' = .Ok v' := by
+          cases env'; exact (fevalA_bind_off hLoc hx _ _ _ _).symm.trans hv
+        obtain ⟨Nb, rb, hrb, hNb⟩ := halts_stable hO
+          (ihb (max (max Na Bf) (max Na Ne1)) _ env'
+            (envOk_letIn (envOk_mono hΓ (by omega)) hka rva (fun f hf => e1 f (by omega)))
+            (tyOk_types hTy (by cases env; rfl)) fuel hfn _ (peel_ok _ hv').choose_spec)
+        refine ⟨max Na Nb, ?_⟩
+        simp only [fevalA, hNa (max Na Nb) (by omega), hNb (max Na Nb) (by omega)]
+        exact hrb
+    · cases hv
+    · cases hv
   case letDrop x a b e' k hb ht ihb =>
     intro Bf env env' hΓ hTy fuel hfn v' hv
     obtain ⟨va, hva, -⟩ := total_ok (A := asmC noGraph O Ps) (G := noGraph) (O := O) (P := Ps)
@@ -4583,6 +4618,7 @@ theorem lowers_prop {S : LSig} {Γ : Id → Option (Expr × LK)} {e e' : Expr} {
   all_goals try first
     | (simp [Inox.FMono.propForm] at hpf; done)
     | exact ⟨rfl, rfl⟩
+    | (cases ‹CmpE _ _› <;> subst_vars <;> simp [Inox.FMono.propForm] at hpf; done)
     | (cases ‹BvBin› <;> simp [BvBin.e, Inox.FMono.propForm] at hpf; done)
     | (cases ‹BvUn› <;> simp [BvUn.e, Inox.FMono.propForm] at hpf)
     | (cases ‹FpCmp› <;> simp [FpCmp.expr, Inox.FMono.propForm] at hpf)
@@ -4613,6 +4649,7 @@ theorem lowers_propAsm {S : LSig} {Γ : Id → Option (Expr × LK)} {e e' : Expr
   all_goals rintro ⟨p, a, he⟩
   all_goals first
     | (cases he; done)
+    | (cases ‹CmpE _ _› <;> simp_all; done)
     | assumption
     | (cases ‹BvBin› <;> cases he; done)
     | (cases ‹BvUn› <;> cases he)
@@ -4667,10 +4704,6 @@ theorem truth_back (H : BackHyps G O Ps P S C Cd CT) {Al : Asm} (hAl : Al.Le (as
               done)
            | (rw [setArgs_prop ‹setArgs _ = some _›] at hpt; cases hpt))
   case shape e e' k h hs ih =>
-    rcases leaf_or_any hk with ⟨hpf, -⟩ | ⟨hpt, -⟩
-    · exact truth_leaf H hAl hLoc hAs hpf (hk ▸ h0) hΓ hTy hft
-    · cases (lowers_prop h hpt).1
-  case opBv e e' a a' o s w h ho ha ih iha =>
     rcases leaf_or_any hk with ⟨hpf, -⟩ | ⟨hpt, -⟩
     · exact truth_leaf H hAl hLoc hAs hpf (hk ▸ h0) hΓ hTy hft
     · cases (lowers_prop h hpt).1
