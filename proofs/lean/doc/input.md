@@ -1310,7 +1310,11 @@ refinements of the types may mention.
   whose result type is refined, at arguments of the types of the parameters, a
   value of the body is of the type of the result, refinements included. Such a
   function may diverge or get stuck, but under `--assume-checked`, where
-  functions are total: there its body has a value at these arguments.
+  functions are total: there its body has a value at these arguments. This is
+  at every type argument of an input (`contractArgs`), and less than the
+  typing of the closure of the body at the type of the function, which also
+  asks for its results at arguments without refinements and for its congruence
+  (`contractsHold_of_typed`).
 
 **What it covers, in short.** Inputs, with type parameters, over integers,
 booleans, reals and datatypes, whose constructors, testers and selectors have
