@@ -72,6 +72,7 @@ def D : Rules where
   Bnd _ _ _ _ := False
   Ext _ := False
   Cap _ := False
+  Exp _ _ _ := False
 
 theorem eq_abs {c f : Id} (h : sort_equality prog c = some f) : c = "abs" ∧ f = "eqv" := by
   by_cases e : c = "abs"
@@ -110,7 +111,8 @@ theorem laws {Rep : Id → List Ty → Value → Prop} : Laws O prog Rep where
 
 /-- The program satisfies what is asked of its functions, as it has none with a law or a body to
 check. -/
-theorem checked {Rep : Id → List Ty → Value → Prop} :
+theorem checked {Rep : Id → List Ty → Value → Prop}
+    (hS : ∀ {f θ v}, Rep f θ v → ∃ c, sort_equality prog c = some f) :
     Checked D O prog Rep (· = ·) fun _ => none where
   ok := {
     total := False.elim
@@ -120,13 +122,15 @@ theorem checked {Rep : Id → List Ty → Value → Prop} :
     body := False.elim
     interp := False.elim
     bnd := False.elim
-    ext := False.elim }
+    ext := False.elim
+    exp := False.elim }
   refl _ := rfl
   eucl := by rintro _ _ _ rfl rfl; rfl
   lawRel _ h := h.elim
   ctorRel h := h.elim
   lawDef _ h := h.elim
   ctorDef h := h.elim
+  sort := hS
   inv h := h.elim (fun ⟨_, _, h⟩ => h.elim) False.elim
   noRead _ := ⟨rfl, fun _ _ _ => ⟨id, id⟩⟩
   answered h := h.elim
@@ -145,7 +149,7 @@ theorem checks : J D O prog [] ((vars.map Prod.fst).zip
       = [("f", .fn [.sh (.adt "Q" [])] .int), ("q", .sh (.adt "Q" []))] := by
     simp [vars, resolveT, resolveA, erase, erase_all, stT, stA, E, cmpA, shapeT]
   rw [e]
-  refine .eq (S := .base .int) (.app (Ts := [.sh (.adt "Q" [])]) (.var rfl .refl) rfl fun p hp => ?_)
+  refine .eq (S := .base .int) (.app (Ts := [.sh (.adt "Q" [])]) id (.var rfl .refl) rfl fun p hp => ?_)
     (.lit rfl)
   simp only [List.zip_cons_cons, List.zip_nil_right, List.mem_singleton] at hp
   subst hp; exact .var rfl .refl
@@ -378,7 +382,7 @@ theorem undisciplined :
       (J D O prog [] ((vars.map Prod.fst).zip
         ((vars.map Prod.snd).map fun t => stT E (erase (resolveT [] t)))) constraint .bool) ∧
       ¬ QuotientAssumption (TypedRep (CmpArgs E) O prog) O prog (fieldShapes prog) (fun _ => none) vars [constraint] :=
-  ⟨⟨"abs", "eqv", by simp [sort_equality, prog, lookup_ctor, lookup_sort]⟩, laws, checked, sortsCmp,
+  ⟨⟨"abs", "eqv", by simp [sort_equality, prog, lookup_ctor, lookup_sort]⟩, laws, checked fun ⟨_, c, _, _, _, h, _⟩ => ⟨c, h⟩, sortsCmp,
     checks, fun h => not_readsChosen hO hT (choice_least hO laws) h.reads⟩
 
 /-- The program has function values without the discipline. -/
@@ -386,8 +390,8 @@ theorem undisciplined_values : ¬ ReadDiscipline E D O prog (TypedRep (CmpArgs E
   refine (undisciplined hO hT).2.2.2.2.2 (quotientAssumption_of (W := fun _ _ => False) hO hT laws (fun _ _ _ h => h)
     (fun c f tps x y hc _ _ _ => by
       obtain ⟨-, rfl⟩ := eq_abs hc; exact ⟨1, eqv_true 1 (by omega) _ _ _⟩)
-    h (fun _ => rfl) (fun _ => checked) sortsCmp (fun _ _ _ _ _ h => h.elim) rfl
-    (fun c θ ts h => by simp [D, h]) (by rintro _ _ rfl; exact .refl _) ?_ (fun _ h => h.elim)
+    h (fun _ => rfl) (fun _ => checked fun ⟨_, c, _, _, _, h, _⟩ => ⟨c, h⟩) sortsCmp (fun _ _ _ _ _ h => h.elim) rfl
+    (fun _ _ _ _ _ h => h.elim) (by rintro _ _ rfl; exact .refl _) ?_ (fun _ h => h.elim)
     (fun _ _ h => by cases h) ?_ fun q hq => ?_)
   · intro c θ Ts hf T hT
     by_cases e : c = "abs"
