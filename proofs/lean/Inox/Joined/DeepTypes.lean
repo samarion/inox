@@ -200,7 +200,7 @@ theorem typed_of_low {E : List Binding} : ∀ {T : Ty},
     rw [erase_erase] at tv
     have tu := tcv_of_has_type_nil hO hTW hF ht hu.1
     have hs := (coded_csame hC hK (erase_erase B) tu tv ha hb hc).resolve_right hn
-    have hE : CEnv O P [] E E := cenv_nil _ _
+    have hE : CEnv (.admitted O P) O P [] E E := cenv_nil _ _
     have hE' := cenv_cons hE x (sameW_mono (fun _ hW => .inl hW) hs)
     have hp := predCheck_sound hT.2
     have hself := cenv_self hE'

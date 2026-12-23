@@ -293,7 +293,8 @@ theorem inputSolution_addTyped {R : InputRead} (hTW : O.TypingWF R.program)
 
 /-- A solution of `R` extends to one of `R.addVars ws Ts` by values of type-checked closures of the types
 `Ts` of `Told`, for fresh variables `ws`, whether or not functions are total. -/
-theorem inputSolution_addVars (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
+theorem inputSolution_addVars (hO : O.Sound) {R : InputRead}
+    [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program)
     {vs : List Value} (hsol : InputSolution O R vs) {ws : List Id} {Ts : List Ty}
     {xs : List Value} (hTs : ∀ T ∈ Ts, Told R.program T) (hlen : ws.length = Ts.length)
     (hxs : TCVL O R.program Ts xs) (hfr : FreshFor R ws) {bs : List Binding}
@@ -358,12 +359,12 @@ def DiffsHold (O : Oracle) (R : InputRead) : List DiffDef → List Binding → L
 of `DiffsOkP`, where the values of the arguments are where the function values of the
 definitions differ if they do, whether or not functions are total. -/
 theorem inputSolution_addVarsL (hO : O.Sound) (hEC : O.ExtCoherent) :
-    ∀ (ds : List DiffDef) {R : InputRead}, O.TypingWF R.program → IsExt R.program →
+    ∀ (ds : List DiffDef) {R : InputRead} [KeepsAdmitted O R.program], O.TypingWF R.program → IsExt R.program →
     DiffsOkP O R ds → ∀ {vs : List Value}, InputSolution O R vs → ∀ {bs : List Binding},
     bind_all (R.vars.map Prod.fst) vs = .Ok bs →
     ∃ xs, InputSolution O (R.addVarsL ds) (vs ++ xs) ∧ DiffsHold O R ds bs xs
-  | [], _, _, _, _, _, h, _, _ => ⟨[], by simpa [InputRead.addVarsL] using h, rfl⟩
-  | d :: ds, R, hTW, hE, ⟨⟨hTs, hU, hlen, hfr, hfg⟩, hok⟩, vs, hsol, bs, hbs => by
+  | [], _, _, _, _, _, _, h, _, _ => ⟨[], by simpa [InputRead.addVarsL] using h, rfl⟩
+  | d :: ds, R, _, hTW, hE, ⟨⟨hTs, hU, hlen, hfr, hfg⟩, hok⟩, vs, hsol, bs, hbs => by
     obtain ⟨n, fv, gv, hf, hg, hfE, hgE, hne, hT⟩ := hfg vs hsol bs hbs
     have hA := argsTold_told hO hTW hTs
     obtain ⟨ys, hys, hd⟩ : ∃ ys, TCVL O R.program d.Ts ys ∧
@@ -374,6 +375,7 @@ theorem inputSolution_addVarsL (hO : O.Sound) (hEC : O.ExtCoherent) :
       · obtain ⟨ys, hys⟩ := hne.resolve_left (by simp [he])
         exact ⟨ys, hys, .inr ((ext_iff_csame hO hTW hEC hE (.fn hA (.fo hU)) hfE hgE).1 he)⟩
     obtain ⟨hsol', hbs'⟩ := inputSolution_addVars hO hTW hsol hTs hlen hys hfr hbs
+    have : KeepsAdmitted O (R.addVars d.ws d.Ts).program := ‹KeepsAdmitted O R.program›
     obtain ⟨zs, hzs, hh⟩ := inputSolution_addVarsL hO hEC ds (R := R.addVars d.ws d.Ts) hTW hE hok
       hsol' hbs'
     refine ⟨ys ++ zs, by simpa [InputRead.addVarsL, List.append_assoc] using hzs,

@@ -87,10 +87,11 @@ variable (GT : List (Id × List Ty × List Ty × Ty)) (hGT : GTOk P GT) (σ : Li
   (Γ : List (Id × Ty)) {U : Ty} {ps : List Param} {b : Expr} (tys : List TypeBinding)
   (hb : tcE (pCs P) (pSs P) GT σ ((param_ids ps).zip
     (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) ++ Γ) b = some U) (htag : TyAgree σ tys)
+  (hL : LamsOk (.admitted O P) P GT σ Γ (.Lambda ps b))
 
-include hGT hb htag
+include hGT hb htag hL
 
-omit hGT hb htag in
+omit hGT hb htag hL in
 /-- An environment that binds the free variables of the context binds them with another value of one
 of them. -/
 theorem CtxBound.rebind {l : List Binding} {e : Expr} (h : CtxBound Γ l e) {z : Id} {T : Ty}
@@ -105,32 +106,43 @@ theorem clo_self {vs : List Binding} (hbd : CtxBound Γ vs (.Lambda ps b))
     (h : ∀ x T a, ibVarTy Γ x = some T → lookup_var vs x = .Ok a → SelfT O P (erase T) a) :
     SelfT O P (.FunctionType (erase_all ((param_types ps).map (esubst fun x => σ.lookup x)))
       (erase U)) (.ClosureV ps b (.Env tys vs)) :=
-  fun W hW => .clo GT hGT σ Γ hb hbd (fun x T a hx ha => h x T a hx ha W hW) htag
+  have : Asked _ := ⟨hL _ _ _ .lam _ hb _ _ htag hbd h⟩
+  .clo GT hGT σ Γ hb hbd h htag
 
 /-- Closures of environments whose variables of `Γ` have values of type-checked closures, related
 both ways with one leaf relation, are of one step of a class at their type. -/
 theorem clo_cstep {vs1 vs2 : List Binding} (hbd1 : CtxBound Γ vs1 (.Lambda ps b))
     (hbd2 : CtxBound Γ vs2 (.Lambda ps b))
     (hs : EnvRel (fun T a b => SelfT O P T a ∧ SelfT O P T b) Γ vs1 vs2)
-    (h : ∃ l, LeafOks (World O P) P l ∧
+    (h : ∃ l, LeafOks (World O P) (.admitted O P) P l ∧
       EnvRel (fun T a b => TRq (World O P) P l T a b ∧ TRq (World O P) P l T b a) Γ vs1 vs2) :
     CStep O P (.FunctionType (erase_all ((param_types ps).map (esubst fun x => σ.lookup x)))
       (erase U)) (.ClosureV ps b (.Env tys vs1)) (.ClosureV ps b (.Env tys vs2)) := by
-  have tr : ∀ {l : Leaf} {l1 l2 : List Binding}, LeafOk (World O P) P l →
+  have h1 : ∀ x T a, ibVarTy Γ x = some T → lookup_var vs1 x = .Ok a → SelfT O P (erase T) a :=
+    fun x T a hx ha => by
+      rcases hs x T hx with ⟨_, _, h1, -, h2⟩ | ⟨h1, -⟩ <;> rw [h1] at ha <;> cases ha
+      exact h2.1
+  have h2 : ∀ x T a, ibVarTy Γ x = some T → lookup_var vs2 x = .Ok a → SelfT O P (erase T) a :=
+    fun x T a hx ha => by
+      rcases hs x T hx with ⟨_, _, -, h1, h2⟩ | ⟨-, h1⟩ <;> rw [h1] at ha <;> cases ha
+      exact h2.2
+  have tr : ∀ {l : Leaf} {l1 l2 : List Binding}, LeafOks (World O P) (.admitted O P) P l →
+      (∀ x T a, ibVarTy Γ x = some T → lookup_var l1 x = .Ok a → SelfT O P (erase T) a) →
+      (∀ x T a, ibVarTy Γ x = some T → lookup_var l2 x = .Ok a → SelfT O P (erase T) a) →
       CtxBound Γ l1 (.Lambda ps b) →
       CtxBound Γ l2 (.Lambda ps b) → EnvRel (TRq (World O P) P l) Γ l1 l2 →
       TRq (World O P) P l (.FunctionType (erase_all ((param_types ps).map (esubst fun x => σ.lookup x)))
         (erase U)) (.ClosureV ps b (.Env tys l1)) (.ClosureV ps b (.Env tys l2)) :=
-    fun hl b1 b2 h => have h := tenv_of_vals h
-      .clo (hsd := ⟨fun L h => ⟨(hl L h).1, b1, b2⟩⟩) GT hGT σ Γ hb h.1 h.2.1 h.2.2 htag
-  refine ⟨clo_self GT hGT σ Γ tys hb htag hbd1 fun x T a hx ha => ?_,
-    clo_self GT hGT σ Γ tys hb htag hbd2 fun x T a hx ha => ?_, .inl ?_⟩
-  · rcases hs x T hx with ⟨_, _, h1, -, h2⟩ | ⟨h1, -⟩ <;> rw [h1] at ha <;> cases ha
-    exact h2.1
-  · rcases hs x T hx with ⟨_, _, -, h1, h2⟩ | ⟨-, h1⟩ <;> rw [h1] at ha <;> cases ha
-    exact h2.2
+    fun hl s1 s2 b1 b2 h => have h := tenv_of_vals h
+      have c1 := clo_self GT hGT σ Γ tys hb htag hL b1 s1
+      have c2 := clo_self GT hGT σ Γ tys hb htag hL b2 s2
+      .clo (hsd := ⟨fun L h => ⟨hl.1.syn L h, ⟨b1, b2⟩,
+        ⟨fun x T a hx ha => hl.1.asks (s1 x T a hx ha), fun x T a hx ha => hl.1.asks (s2 x T a hx ha)⟩,
+        ⟨hl.1.asks c1, hl.1.asks c2⟩,
+        hl.1.body hGT hb b1 s1 htag (hL _ _ _ .lam _ hb _ _ htag b1 s1)⟩⟩) GT hGT σ Γ hb h.1 h.2.1 h.2.2 htag
+  refine ⟨clo_self GT hGT σ Γ tys hb htag hL hbd1 h1, clo_self GT hGT σ Γ tys hb htag hL hbd2 h2, .inl ?_⟩
   · obtain ⟨l, hl, h⟩ := h
-    exact ⟨l, hl, tr (hl.ok world_self) hbd1 hbd2 (h.mono fun _ _ _ h => h.1), tr (hl.ok world_self) hbd2 hbd1 fun x T hx =>
+    exact ⟨l, hl, tr hl h1 h2 hbd1 hbd2 (h.mono fun _ _ _ h => h.1), tr hl h2 h1 hbd2 hbd1 fun x T hx =>
       (h x T hx).imp (fun ⟨a, a', h1, h2, h3⟩ => ⟨a', a, h2, h1, h3.2⟩) And.symm⟩
 
 /-- Closures of one lambda whose variables of `Γ` have values of one class in their
@@ -144,9 +156,9 @@ theorem clo_csame {vs1 vs2 : List Binding} (hbd1 : CtxBound Γ vs1 (.Lambda ps b
       EnvRel (fun T a b => a = b ∧ SelfT O P T a) Γ l1 l2 →
       CStep O P (.FunctionType (erase_all ((param_types ps).map (esubst fun x => σ.lookup x)))
         (erase U)) (.ClosureV ps b (.Env tys l1)) (.ClosureV ps b (.Env tys l2)) :=
-    fun b1 b2 h => clo_cstep GT hGT σ Γ tys hb htag b1 b2
+    fun b1 b2 h => clo_cstep GT hGT σ Γ tys hb htag hL b1 b2
       (h.mono fun _ _ _ h => ⟨h.2, h.1 ▸ h.2⟩) ⟨none, leafOks_none,
-        h.mono fun _ _ _ h => h.1 ▸ ⟨tcv_tr (h.2 O world_self), tcv_tr (h.2 O world_self)⟩⟩
+        h.mono fun _ _ _ h => h.1 ▸ ⟨tcv_tr h.2, tcv_tr h.2⟩⟩
   -- the environment changed at the variables of `zs`
   suffices key : ∀ (zs : List Id) (l : List Binding), CtxBound Γ l (.Lambda ps b) →
       EnvSame O P Γ l vs2 →
@@ -200,12 +212,12 @@ theorem clo_csame {vs1 vs2 : List Binding} (hbd1 : CtxBound Γ vs1 (.Lambda ps b
         have hs := env (S := fun T a b => SelfT O P T a ∧ SelfT O P T b) ⟨hc.1, hc.2.1⟩
           fun _ _ h => ⟨h, h⟩
         obtain ⟨h11, h22, h12 | hev⟩ := hc
-        · exact .step (clo_cstep GT hGT σ Γ tys hb htag b1 b2 hs (
+        · exact .step (clo_cstep GT hGT σ Γ tys hb htag hL b1 b2 hs (
             let ⟨l, hl, h⟩ := h12
-            have := hl.syn world_self
-            ⟨l, hl, env h fun _ _ h => ⟨tcv_tr (h O world_self), tcv_tr (h O world_self)⟩⟩))
-        · refine .step ⟨clo_self GT hGT σ Γ tys hb htag b1 fun x T a hx ha => ?_,
-            clo_self GT hGT σ Γ tys hb htag b2 fun x T a hx ha => ?_, .inr (clo_ev fun x _ => ?_)⟩
+            have := hl.1
+            ⟨l, hl, env h fun _ _ h => ⟨tcv_tr h, tcv_tr h⟩⟩))
+        · refine .step ⟨clo_self GT hGT σ Γ tys hb htag hL b1 fun x T a hx ha => ?_,
+            clo_self GT hGT σ Γ tys hb htag hL b2 fun x T a hx ha => ?_, .inr (clo_ev fun x _ => ?_)⟩
           · rcases hs x T hx with ⟨_, _, h1, -, h2⟩ | ⟨h1, -⟩ <;> rw [h1] at ha <;> cases ha
             exact h2.1
           · rcases hs x T hx with ⟨_, _, -, h1, h2⟩ | ⟨-, h1⟩ <;> rw [h1] at ha <;> cases ha
@@ -246,7 +258,7 @@ theorem clo_code {vs1 vs2 : List Binding} (hbd1 : CtxBound Γ vs1 (.Lambda ps b)
       (erase U)) :
     chainCodeT O P T (.ClosureV ps b (.Env tys vs1)) =
       chainCodeT O P T (.ClosureV ps b (.Env tys vs2)) :=
-  hT ▸ chainCodeT_eq (clo_csame GT hGT σ Γ tys hb htag hbd1 hbd2 h)
+  hT ▸ chainCodeT_eq (clo_csame GT hGT σ Γ tys hb htag hL hbd1 hbd2 h)
 
 end
 
@@ -266,7 +278,7 @@ environments give lambdas closures of one class. -/
 theorem envSame_of_codes {Γ : List (Id × Ty)} {vs1 vs2 : List Binding}
     (h : EnvRel (fun T a b => TCV O P T a ∧ chainCodeT O P T a = chainCodeT O P T b) Γ vs1 vs2) :
     EnvSame O P Γ vs1 vs2 :=
-  h.mono fun _ _ _ h => csame_of_code (selfT_of_tcv h.1) h.2
+  h.mono fun _ _ _ h => csame_of_code h.1 h.2
 
 /-- The closures of a lambda whose body type checks, capturing values of `TCV` from one
 environment and any values of the same codes from another, have one code: the query passes a
@@ -275,14 +287,15 @@ theorem capture_code {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P 
     {σ Γ : List (Id × Ty)} {U T : Ty} {ps : List Param} {b : Expr} {tys : List TypeBinding}
     (hb : tcE (pCs P) (pSs P) GT σ ((param_ids ps).zip
       (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) ++ Γ) b = some U)
-    (htag : TyAgree σ tys) {vs1 vs2 : List Binding}
+    (htag : TyAgree σ tys) (hL : LamsOk (.admitted O P) P GT σ Γ (.Lambda ps b))
+    {vs1 vs2 : List Binding}
     (hbd1 : CtxBound Γ vs1 (.Lambda ps b)) (hbd2 : CtxBound Γ vs2 (.Lambda ps b))
     (h : EnvRel (fun T a b => TCV O P T a ∧ chainCodeT O P T a = chainCodeT O P T b) Γ vs1 vs2)
     (hT : T = .FunctionType (erase_all ((param_types ps).map (esubst fun x => σ.lookup x)))
       (erase U)) :
     chainCodeT O P T (.ClosureV ps b (capture (.Env tys vs1) (.Lambda ps b))) =
       chainCodeT O P T (.ClosureV ps b (capture (.Env tys vs2) (.Lambda ps b))) :=
-  clo_code GT hGT σ Γ tys hb htag hbd1.trim hbd2.trim ((envSame_of_codes h).trim _) hT
+  clo_code GT hGT σ Γ tys hb htag hL hbd1.trim hbd2.trim ((envSame_of_codes h).trim _) hT
 
 /-- The closure of a lambda in an environment that binds types, equivalent to that in the same
 environment without types, has the code of the closure over any values of the codes of its captured
@@ -291,6 +304,7 @@ theorem lam_code {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT)
     {Γ : List (Id × Ty)} {U T : Ty} {ps : List Param} {b : Expr}
     (hb : tcE (pCs P) (pSs P) GT [] ((param_ids ps).zip
       (erase_all ((param_types ps).map (esubst fun x => List.lookup x []))) ++ Γ) b = some U)
+    (hL : LamsOk (.admitted O P) P GT [] Γ (.Lambda ps b))
     {tys : List TypeBinding} {vs1 vs2 : List Binding}
     (hbd1 : CtxBound Γ vs1 (.Lambda ps b)) (hbd2 : CtxBound Γ vs2 (.Lambda ps b))
     (h : EnvRel (fun T a b => TCV O P T a ∧ chainCodeT O P T a = chainCodeT O P T b) Γ vs1 vs2)
@@ -302,11 +316,11 @@ theorem lam_code {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT)
       chainCodeT O P T (.ClosureV ps b (.Env [] vs2)) := by
   have h1 : SelfT O P T (.ClosureV ps b (.Env [] vs1)) := by
     subst hT
-    refine clo_self GT hGT [] Γ [] hb tyAgree_nil hbd1 fun x T a hx ha => ?_
+    refine clo_self GT hGT [] Γ [] hb tyAgree_nil hL hbd1 fun x T a hx ha => ?_
     rcases h x T hx with ⟨_, _, h1, _, h2, _⟩ | ⟨h1, _⟩ <;> rw [h1] at ha <;> cases ha
-    exact selfT_of_tcv h2
+    exact h2
   exact (chainCodeT_eq (.step ⟨hs, h1, .inr he⟩)).trans
-    (clo_code GT hGT [] Γ [] hb tyAgree_nil hbd1 hbd2 (envSame_of_codes h) hT)
+    (clo_code GT hGT [] Γ [] hb tyAgree_nil hL hbd1 hbd2 (envSame_of_codes h) hT)
 
 end
 end Inox.Joined

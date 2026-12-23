@@ -121,7 +121,8 @@ theorem link_oneCtor {R : InputRead} {L : Link} : OneCtor (L.sig R).cmap (linkSo
 
 /-- What the kinds of `linkPred` say, where the function values of the type of a dispatcher are
 those that it applies. -/
-theorem atomsOk_link {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
+theorem atomsOk_link {O : Oracle} (hO : O.Sound) {R : InputRead}
+    [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program)
     {r : TermSteps} {L : Link} {C : Codes} {Cd : Vals} {CT : DCodes} (hCd : Cd.Typed O R.program)
     (hrep : ∀ c θ i ks, (L.sig R).kinds c θ = some (i, ks) → i ∈ linkSorts R L →
       ∀ vs, C.rep c θ vs = vs)
@@ -159,6 +160,7 @@ theorem atomsOk_link {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typing
 /-- What `predTr` gives of a predicate of a linked input that holds (as the evaluator of the proofs has it) is true, in
 the models where the calls of the query agree with their evaluation. -/
 theorem linkPred_ok [FunTyping] [FunCodes] {G : Graph} {O : Oracle} (hO : O.Sound) {R : InputRead}
+    [KeepsAdmitted O R.program]
     (hTW : O.TypingWF R.program) (hty : LogosTyping) {r : TermSteps} {L : Link}
     {P : Program} {C : Codes} {Cd : Vals} {CT : DCodes} {Γ : List (Id × Ty)}
     {env : Env} {M : SmtModel}

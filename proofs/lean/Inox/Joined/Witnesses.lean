@@ -883,7 +883,7 @@ theorem wit0_spec {O : Oracle} {Q : Program} {E : Env} (hO : O.Sound)
   exact ⟨hw, h1, h2, witV0_prim hw, h3⟩
 
 /-- `wit0_spec` of the components of a tuple. -/
-theorem wits0_spec {O : Oracle} {Q : Program} (hO : O.Sound) (hTW : O.TypingWF Q)
+theorem wits0_spec {O : Oracle} {Q : Program} (hO : O.Sound) (hTW : O.Answered)
     {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals} {K : CMap}
     {C : Codes} : ∀ {Us : List Ty} {ks : List LK} {vs : List Value}, witKinds Us = some ks →
     List.Forall₂ (fun v U => ∃ E, O.has_type Q E v U = true) vs Us →
@@ -907,7 +907,7 @@ theorem wits0_spec {O : Oracle} {Q : Program} (hO : O.Sound) (hTW : O.TypingWF Q
 
 /-- A value of a type of `witKindT` is of the type of its witness, of its kind, and is lowered to
 itself. -/
-theorem witT_spec {ek : Ty → Option LK} {O : Oracle} {Q : Program} {E : Env} (hO : O.Sound) (hTW : O.TypingWF Q)
+theorem witT_spec {ek : Ty → Option LK} {O : Oracle} {Q : Program} {E : Env} (hO : O.Sound) (hTW : O.Answered)
     {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals} {K : CMap}
     {C : Codes} {U : Ty} {k : LK} (hk : witKindT U = some k) {v : Value}
     (ht : O.has_type Q E v U = true) {ty0 : Prop} (h0 : ty0 → env_types E = []) :
@@ -1100,7 +1100,7 @@ theorem witL_of_witV {K : CMap} {C : Codes} {env' : Env} {p : Id × Value} {T : 
       fun _ _ hc => absurd hc (witV_not_collV hp)⟩⟩⟩
 
 /-- A value of a type of `moreKind` is an integer, a Boolean or a tuple of these. -/
-theorem moreKind_witV {O : Oracle} (hO : O.Sound) {Q : Program} (hTW : O.TypingWF Q) {E : Env}
+theorem moreKind_witV {O : Oracle} (hO : O.Sound) {Q : Program} (hTW : O.Answered) {E : Env}
     {T : Ty} {k : LK} {v : Value} (hk : moreKind (baseTy T) = some k)
     (ht : O.has_type Q E v T = true) : WitV v (witTy (baseTy T)) := by
   have hA := (witT_spec (ek := fun _ => none) (T := fun _ _ => none) (Cd := { code := fun _ _ => True })
@@ -1523,7 +1523,7 @@ theorem implies_false_of {G : Graph} {O : Oracle} {P : Program} {f : Int} {env :
     feval G O P f env (.Implies a b) = .Ok (.BoolV false) := by
   simp [fevalA, feval_boolA, ha, hb]
 
-theorem one_param {O : Oracle} (hO : O.Sound) {Q : Program} (hTW : O.TypingWF Q) {env : Env} {vs : List Value}
+theorem one_param {O : Oracle} (hO : O.Sound) {Q : Program} (hTW : O.Answered) {env : Env} {vs : List Value}
     {x : Id} {T : Ty} (h : O.params_have_types Q env vs [.Param x T] = true) :
     ∃ v, vs = [v] ∧ O.has_type Q env v T = true := by
   (rw [(hTW.so hO).params_have_types] at h <;> try twf)

@@ -26,10 +26,6 @@ variable [FunTyping] [FunCodes]
 theorem sub_any_plain {k : LK} (h : k.plain = true) : Sub k .any = true := by
   cases k <;> first | rfl | simp [LK.plain] at h
 
-theorem append_types_eq : ∀ Ts Us : List Ty, append_types Ts Us = Ts ++ Us
-  | [], _ => by simp [append_types]
-  | T :: Ts, Us => by rw [append_types, append_types_eq Ts Us]; rfl
-
 theorem tupKinds_cons {T : Ty} {Ts : List Ty} {ks : List LK} (h : tupPrims (T :: Ts) = some ks) :
     ∃ k ks', ks = k :: ks' ∧ tupPrim T = some k ∧ tupPrims Ts = some ks' := by
   simp only [tupPrims] at h

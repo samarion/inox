@@ -606,8 +606,9 @@ theorem elemOf_inhab (hO : O.Sound) {oks : Id → Bool} {pred : Id → List Ty �
 
 open Inox.Local Classical in
 /-- The hypotheses of `Base` on the elements of bags can be met, given those on the definitions of
-the programs. The elements `i` are of the kind `κ i`, without functions. -/
-theorem base_exists (hO : O.Sound) (hT : O.Answered) (hN : N.Distinct) (hP : HasBags N P)
+the programs. The elements `i` are of the kind `κ i`, without functions. The typing at the encodings of
+the types of elements that quantifiers may range over is then determined. -/
+theorem base_exists_fixed (hO : O.Sound) (hT : O.Answered) (hN : N.Distinct) (hP : HasBags N P)
     (hS : HasSort N inv bi P) (hW : HasWrap N eq P) (hot : OnlyTrees N P) (how : OnlyWrap N P)
     (hQ : HasEquals N eq b1 b2 P) (h12 : b1 ≠ b2) (hSo : S.Ok)
     (hC : Inox.CallPred.Same S.calls Ps P)
@@ -637,7 +638,9 @@ theorem base_exists (hO : O.Sound) (hT : O.Answered) (hN : N.Distinct) (hP : Has
     (hq : ∀ i, S.quant i = true → ElemOf S N oks F T0 κ (T0 i) (κ i) ∧
       (S.elemKind i = .elem i → inhKind (κ i) = true))
     (hr : ∀ Te k x p p', ¬ S.refine Te k x p p') :
-    Base O Ps P N (elems O Ps P N T0 S κ) (fun _ => veq O Ps) T0 S inv bi eq b1 b2 := by
+    Base O Ps P N (elems O Ps P N T0 S κ) (fun _ => veq O Ps) T0 S inv bi eq b1 b2 ∧
+      ∀ T k, ElemOf S N oks F T0 κ T k → erase T = T → Inox.Encoded.noBag N T = true →
+        ∀ n, Fixed O P (encTy N T) n := by
   have wS := Inox.CallPred.pred_wf (O := O) hC.1 (invCalls hSo sS)
   have wP := Inox.CallPred.pred_wf (O := O) hC.2 (invCalls hSo sP)
   have ok := stage_ok (T0 := T0) hO hN hP hW hQ h12 cS cP pS pP hA hfo hf
@@ -721,7 +724,7 @@ theorem base_exists (hO : O.Sound) (hT : O.Answered) (hN : N.Distinct) (hP : Has
     let ⟨m1, m2⟩ := elemOf_moves core hoS hoP hF hm' h
     (⟨m1.fixed hO fun v hv => (alike h he hn n).wfS [] v hv,
       m2.fixed hO fun v hv => (alike h he hn n).wfP [] v hv⟩ : Fixed O Ps T n ∧ Fixed O P (encTy N T) n)
-  exact { core with
+  refine ⟨{ core with
     refined := fun _ _ _ _ _ h => (hr _ _ _ _ _ h).elim
     typed := fun i hi =>
       let h := fixed (hq i hi).1 (erased i) (noBag i)
@@ -735,7 +738,43 @@ theorem base_exists (hO : O.Sound) (hT : O.Answered) (hN : N.Distinct) (hP : Has
       (hq i hi).1 (erased i) (noBag i) (by
         rcases hκ i with e | e
         · exact (hq i hi).2 e
-        · exact e ▸ hk) }
+        · exact e ▸ hk) }, fun _ _ h he hn n => (fixed h he hn n).2⟩
+
+open Inox.Local Classical in
+/-- The hypotheses of `Base` on the elements of bags can be met, given those on the definitions of
+the programs. The elements `i` are of the kind `κ i`, without functions. -/
+theorem base_exists (hO : O.Sound) (hT : O.Answered) (hN : N.Distinct) (hP : HasBags N P)
+    (hS : HasSort N inv bi P) (hW : HasWrap N eq P) (hot : OnlyTrees N P) (how : OnlyWrap N P)
+    (hQ : HasEquals N eq b1 b2 P) (h12 : b1 ≠ b2) (hSo : S.Ok)
+    (hC : Inox.CallPred.Same S.calls Ps P)
+    (cS : ∀ c s fs, S.ctors c = some (s, fs) → CtorIn S.invs c s fs Ps)
+    (cP : ∀ c s fs, S.ctors c = some (s, fs) → CtorIn S.invs c s fs P)
+    (pS : ∀ c s fs, S.pctors c = some (s, fs) → CtorIn S.invs c s fs Ps)
+    (pP : ∀ c s fs, S.pctors c = some (s, fs) → CtorIn S.invs c s fs P)
+    (hm : ∀ f g, S.merge = some (f, g) → MergeIn f g (S.mergeTys T0) P)
+    (sS : SortsIn S.sorts S.invs Ps) (sP : SortsIn S.sorts S.invs P)
+    {κ : Nat → Kind} (hκ : ∀ i, S.elemKind i = .elem i ∨ S.elemKind i = κ i)
+    {A : Id → Bool} (hA : S.fo A) (hfo : ∀ i, foKind A (κ i) = true)
+    (hf : ∀ i, S.flatElem i = true → Nb S (κ i))
+    (hfe : (∃ ks, S.cmpArgs ks = true) → (ComparesFns Ps ↔ ComparesFns P))
+    (closed : ∀ i, O.resolve [] (T0 i) = T0 i)
+    (erased : ∀ i, erase (T0 i) = T0 i) (noBag : ∀ i, noBag N (T0 i) = true)
+    {oks : Id → Bool} (hoS : PlainSorts O Ps oks) (hoP : PlainSorts O P oks)
+    {pred : Id → List Ty → List Id → Kind → Id → Expr → Expr → Prop}
+    {F : Id → List Ty → Kind → Prop} (hF : SortsOf Ps P S N oks pred F T0 κ)
+    (hm' : SortsMove O Ps P S pred F)
+    (hI : BaseCore O Ps P N (elems O Ps P N T0 S κ) (fun _ => veq O Ps) T0 S inv bi eq b1 b2 →
+      ∀ s args k, F s args k →
+        InvAlike O Ps P N (elems O Ps P N T0 S κ) (fun _ => veq O Ps) T0 S s args k)
+    (hp : BaseCore O Ps P N (elems O Ps P N T0 S κ) (fun _ => veq O Ps) T0 S inv bi eq b1 b2 →
+      ∀ s args k tps, F s args k → args.length = tps.length →
+        PredsAlike O Ps P N (elems O Ps P N T0 S κ) (fun _ => veq O Ps) T0 S (pred s args tps)
+          (bind_types tps args []) (bind_types tps (encTys N args) []))
+    (hq : ∀ i, S.quant i = true → ElemOf S N oks F T0 κ (T0 i) (κ i) ∧
+      (S.elemKind i = .elem i → inhKind (κ i) = true))
+    (hr : ∀ Te k x p p', ¬ S.refine Te k x p p') :
+    Base O Ps P N (elems O Ps P N T0 S κ) (fun _ => veq O Ps) T0 S inv bi eq b1 b2 :=
+  (base_exists_fixed hO hT hN hP hS hW hot how hQ h12 hSo hC cS cP pS pP hm sS sP hκ hA hfo hf hfe closed erased noBag hoS hoP hF hm' hI hp hq hr).1
 
 end
 

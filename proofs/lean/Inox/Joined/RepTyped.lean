@@ -82,7 +82,7 @@ theorem tcvl_of_zip {O : Oracle} {P : Program} : ∀ {ts : List Ty} {vs : List V
     .cons (hp (v, t) (.head _)) (tcvl_of_zip (by simpa using h) fun p hm => hp p (.tail _ hm))
 
 /-- A value of an erased type of `N` is one of `TCV`. -/
-theorem tcv_of_hasE {O : Oracle} {P : Program} {N : Ty → Prop} (hO : O.SoundRest)
+theorem tcv_of_hasE {O : Oracle} {P : Program} [KeepsAdmitted O P] {N : Ty → Prop} (hO : O.SoundRest)
     (hN : FlatTys P N) {T : Ty} {v : Value} (h : HasE O P T v) : N T → TCV O P T v := by
   induction h with
   | prim h => exact fun hT => .base (baseV_of_hasTy (hN.ok hT) h)
@@ -95,13 +95,13 @@ theorem tcv_of_hasE {O : Oracle} {P : Program} {N : Ty → Prop} (hO : O.SoundRe
     intro hT
     have ha := hN.ok hT
     simp only [HasTyOk, Bool.and_eq_true] at ha
-    obtain ⟨Fs, h1, h2⟩ := ctorTys_of_fieldTys hc hf ha.1
+    obtain ⟨Fs, h1, h2⟩ := ctorTys_of_fieldTys hc hf ha.1.1
     subst h2
-    exact .adt h1 (tcvl_of_zip hl fun p hp => ih p hp (hN.adt hT h1 _ (List.of_mem_zip hp).2)) rfl
+    exact .adt h1 (tcvl_of_zip hl fun p hp => ih p hp (hN.adt hT h1 _ (List.of_mem_zip hp).2))
+      (fun h => by simp [h] at ha) rfl
   | clo he h =>
     intro _
-    simp only [admitted, Bool.and_eq_true] at h
-    obtain ⟨GT, -, h⟩ := tcv_of_admissible hO h.1
+    have h := AdmitsCaptured.tcv (A := .admitted O P) hO h
     rwa [he] at h
   | prop => exact fun hT => by have := hN.ok hT; simp [HasTyOk] at this
 

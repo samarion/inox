@@ -612,12 +612,12 @@ fuel. -/
 theorem get_ns (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) {A' : Asm} {i : Nat}
     {xs : List BagEntry} {t : Value} (henc : Enc O P N (R i) (E i) xs t) {w w' : Value}
     (hw : R i w w') (fuel : Int) (tps : List Ty) (tenv : List TypeBinding) :
-    fcallA A' noGraph O P fuel N.get tps tenv [t, w'] = .OutOfFuel ∨
-      fcallA A' noGraph O P fuel N.get tps tenv [t, w'] = .Ok (.IntV (Bags.mult (E i) xs w)) := by
+    fcallA A' noGraph O P fuel N.get tps tenv [w', t] = .OutOfFuel ∨
+      fcallA A' noGraph O P fuel N.get tps tenv [w', t] = .Ok (.IntV (Bags.mult (E i) xs w)) := by
   obtain ⟨d, hd⟩ := henc.2 w w' hw
   have e := get_eval (A := A') hB.sound hB.names hB.bags hd (max fuel (d + 1)) tps tenv (by omega)
   rcases fcall_mono_all (A := A') (G := noGraph) hB.sound (show fuel ≤ max fuel (d + 1) by omega) N.get tps tenv
-    [t, w'] with h | h
+    [w', t] with h | h
   · exact .inl h
   · exact .inr (h ▸ e)
 
@@ -1830,41 +1830,7 @@ theorem stuck_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
     rcases node_stuck hB h with hx | ⟨w, hx, hy⟩
     · exact absurd hx (leaf_ns hB)
     · exact absurd hy (leaf_ns hB)
-  | @mult cl Γ i T hT e0 e0' b0 b0' b0'' k0 hk he hb ob hs ihe ihb =>
-    intro hcl
-    subst hcl
-    refine ⟨?_, by intro _ _ _ h; cases h⟩
-    intro env env' hE fuel hfn hv'
-    have Bb := back_of hB hSo hF hasms hA hb hE ((ihb rfl).1 _ _ hE fuel hfn)
-    have Be := back_of hB hSo hF hasms hA he hE ((ihe rfl).1 _ _ hE fuel hfn)
-    obtain ⟨ve, hve, _⟩ := total_eval (O := O) (A := A) (fuel := fuel) hB.ctorS (hs rfl) (env := env)
-      fun x k hx => let ⟨v, _, h1, _, hR⟩ := hE.2 x k hx; ⟨v, h1, rel_ofKind hR⟩
-    simp only [fevalA, feval_listA] at hv'
-    cases hx : fevalA A' noGraph O P fuel env' b0'' with
-    | Stuck => simp only [fevalA, hve, opnd_stuck hB.wrap ob Bb hx]
-    | OutOfFuel => simp [hx] at hv'
-    | Ok tv =>
-      obtain ⟨vb', hb'⟩ := operand_ok hB.wrap ob hx
-      rcases Bb.2 vb' hb' with h3 | ⟨vb, h3, hRb⟩
-      · simp only [fevalA, hve, feval_bagA, h3]
-      cases hRb with
-      | bag _ t xs c args hxs henc hc _ hto =>
-      have e4 := operand_eval hB.wrap ob hb'
-      rw [hx] at e4
-      cases e4
-      cases hy : fevalA A' noGraph O P fuel env' e0' with
-      | Stuck => rw [Be.1 hy] at hve; cases hve
-      | OutOfFuel => simp [hx, hy] at hv'
-      | Ok ve' =>
-        simp only [hx, hy] at hv'
-        rcases Be.2 ve' hy with h2 | ⟨u, h2, hRe⟩
-        · rw [h2] at hve; cases hve
-        rw [h2] at hve
-        cases hve
-        rcases get_ns hB henc (rel_bagKind hB.toBaseCore hk hRe) fuel [encTy N T] (env_types env') with
-          h4 | h4 <;>
-          (rw [h4] at hv'; cases hv')
-  | @multLet cl Γ i T hT e0 e0' b0 b0' b0'' k0 hk he x hb ob ihe ihb =>
+  | @mult cl Γ i T hT e0 e0' b0 b0' b0'' k0 hk he hb ob ihe ihb =>
     intro hcl
     subst hcl
     refine ⟨?_, by intro _ _ _ h; cases h⟩
@@ -1872,14 +1838,13 @@ theorem stuck_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
     have Be := back_of hB hSo hF hasms hA he hE ((ihe rfl).1 _ _ hE fuel hfn)
     cases hy : fevalA A' noGraph O P fuel env' e0' with
     | Stuck => simp only [fevalA, Be.1 hy]
-    | OutOfFuel => simp [fevalA, hy] at hv'
+    | OutOfFuel => simp [fevalA, feval_listA, hy] at hv'
     | Ok ve' =>
       rcases Be.2 ve' hy with h2 | ⟨ve, h2, hRe⟩
       · simp only [fevalA, h2]
-      have hEx := envAlike_hide hE x ve'
-      have Bb := back_of hB hSo hF hasms hA hb hEx ((ihb rfl).1 _ _ hEx fuel hfn)
+      have Bb := back_of hB hSo hF hasms hA hb hE ((ihb rfl).1 _ _ hE fuel hfn)
       simp only [fevalA, hy, feval_listA] at hv'
-      cases hx : fevalA A' noGraph O P fuel (env_bind env' x ve') b0'' with
+      cases hx : fevalA A' noGraph O P fuel env' b0'' with
       | Stuck => simp only [fevalA, h2, opnd_stuck hB.wrap ob Bb hx]
       | OutOfFuel => simp [hx] at hv'
       | Ok tv =>
@@ -1891,8 +1856,8 @@ theorem stuck_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
         have e4 := operand_eval hB.wrap ob hb'
         rw [hx] at e4
         cases e4
-        simp only [hx, lookup_bind_self] at hv'
-        rcases get_ns hB henc (rel_bagKind hB.toBaseCore hk hRe) fuel [encTy N T] (env_types (env_bind env' x ve')) with
+        simp only [hx] at hv'
+        rcases get_ns hB henc (rel_bagKind hB.toBaseCore hk hRe) fuel [encTy N T] (env_types env') with
           h4 | h4 <;>
           (rw [h4] at hv'; cases hv')
   | primOp hp ha hk iha =>

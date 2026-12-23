@@ -55,7 +55,7 @@ structure ExtS (O : Oracle) (P Pq : Program) (Rel : LK → Value → Value → P
       O.subset Pq m xs' ys' = .Ok (ext_subset O P xs ys)
 
 /-- `hEqP` of `plow_sound` for the operands of `fkR`. -/
-theorem extP_kind (hO : O.Sound) {P' : Program} (hTW : O.TypingWF P')
+theorem extP_kind [KeepsAdmitted O P] (hO : O.Sound) {P' : Program} (hTW : O.TypingWF P')
     (hEC : O.ExtCoherent) (hE : IsExt P) {X : LK → Value → Value → Prop} (hX : ExtX O P Pq X)
     {k : LK} {v w v' w' : Value} {a' b' : Expr}
     {m : Int} (hk : OpKind D Sq Γq a' k)
@@ -83,7 +83,7 @@ theorem extP_kind (hO : O.Sound) {P' : Program} (hTW : O.TypingWF P')
     exact ⟨.bool this, fun _ _ => this⟩
 
 /-- `hEqN` of `plow_sound` for the operands of `fkR`. -/
-theorem extN_kind (hO : O.Sound) {P' : Program} (hTW : O.TypingWF P')
+theorem extN_kind [KeepsAdmitted O P] (hO : O.Sound) {P' : Program} (hTW : O.TypingWF P')
     (hEC : O.ExtCoherent) (hE : IsExt P) {X : LK → Value → Value → Prop} (hX : ExtX O P Pq X)
     {k k' : LK} {v w v' w' : Value}
     {a' b' : Expr} {m : Int} (hk : OpKind D Sq Γq a' k) (hk' : OpKind D Sq Γq b' k')
@@ -133,7 +133,8 @@ end Kinds
 /-- The operands of `fkR` have the values that `RelO` relates, where those of `fkE` have: the
 closures of a lambda and of its renaming have one code, as the expressions of `opTyped` have
 type-checked values (`hTy`). -/
-theorem fkR_relK {Gs : Graph} {O : Oracle} {P : Program} {S : LSig} {R : InputRead} {L : Link} {all : Bool}
+theorem fkR_relK {Gs : Graph} {O : Oracle} {P : Program}
+    [KeepsAdmitted O P] {S : LSig} {R : InputRead} {L : Link} {all : Bool}
     {D : List Data} {Sq : List Sig} {Γt : List (Id × Ty)} {Γ : Id → Option (Expr × LK)}
     {Δ : Id → Option Ty}
     {A : Asm} {f : Int} {vars : List Binding} {a' : Expr} {k : LK}
@@ -580,7 +581,7 @@ variable {G : Graph} {O : Oracle} {Ps Pq : Program} {S : LSig} {R : InputRead} {
 include hInl hGi hNf hP hO hEC hTW hE hCg hDK hTk hLow hVal hσ hOp hTy hX hXS
 
 /-- The lowering of negated quantifiers over propositions is sound. -/
-theorem falseQ_sound :
+theorem falseQ_sound [KeepsAdmitted O Ps] :
     ∀ (n : Nat) (Γ : Id → Option (Expr × LK)) (Δ : Id → Option Ty) (vars : List Binding)
       (e b' : Expr) (fuel : Int), 0 ≤ fuel → EnvOk G O Pq S.cmap C S.kinds Cd B Γ (.Env [] vars) env' CT →
       DeclV O Ps Δ vars → falseQ S R L D Sq Γq τok cg ω n Γ Δ e b' = true →

@@ -153,7 +153,6 @@ theorem Encodes.move (hX : S.Extends ek fa ta qt) {cl : Bool} {Γ : Id → Optio
   case difference => apply Encodes.difference <;> mv
   case intersection => apply Encodes.intersection <;> mv
   case mult => apply Encodes.mult <;> mv
-  case multLet => apply Encodes.multLet <;> mv
   case tupleNil => apply Encodes.tupleNil <;> mv
   case tupleCons => apply Encodes.tupleCons <;> mv
   case tupleSelect => apply Encodes.tupleSelect <;> mv

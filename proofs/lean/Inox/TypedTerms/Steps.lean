@@ -966,7 +966,7 @@ theorem onlyCtor_tester (hD : DataOk D) {a : Id} {s : native_String} {dd : SmtDa
   subst this
   exact eval_tester_ctor hc
 
-variable (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hD : DataOk D)
+variable (hO : O.Sound) (hTW : O.Answered) (hD : DataOk D)
   (hR : C.RepTyped O (.Program fns cs ss is fe ft))
   (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d)
 include hO hTW hD hR hK

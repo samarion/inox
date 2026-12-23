@@ -27,11 +27,11 @@ theorem bind_types_zip_nil : ∀ {tparams : List Id} {tps : List Ty} (tenv : Lis
   | _ :: _, _ :: _, _, h => by simp at h
 
 /-- The sorts of `plainOk` are plain (`Inox.Local.PlainSorts`). -/
-theorem plainOk_plain (R : InputRead) : Inox.Local.PlainSorts R.program (plainOk R) := by
+theorem plainOk_plain (O : Oracle) (R : InputRead) : Inox.Local.PlainSorts O R.program (plainOk R) := by
   unfold plainOk
   simp only
   split
-  · next h => exact Inox.Local.plainSorts_of_check (P := R.sorted) h
+  · next h => exact Inox.Local.plainSorts_of_check (O := O) h
   · generalize R.program = P
     cases P
     exact ⟨fun _ _ _ _ _ h => by simp at h, fun _ _ _ _ h => by simp at h⟩
@@ -52,7 +52,7 @@ theorem zip_zip_snd : ∀ (tparams : List Id) (tps : List Ty),
 /-- A field of the declared type `U`, typed where the type parameters of its datatype are bound
 to the type arguments `tps`, is of its type at these type arguments (`fieldTyAt`). -/
 theorem fieldTyAt_typed {O : Oracle} (hO : O.Sound) (hTW : O.Answered)
-    {ok : Id → Bool} (hP : Inox.Local.PlainSorts P ok)
+    {ok : Id → Bool} (hP : Inox.Local.PlainSorts O P ok)
     {tparams : List Id} {tps : List Ty} {E : Env} {u : Value} {U T : Ty}
     (hE : env_types E = bind_types tparams tps [])
     (hT : fieldTyAt ok (tparams.zip tps) U = some T) (hu : O.has_type P E u U = true) :
@@ -83,7 +83,7 @@ theorem fieldTyAt_typed {O : Oracle} (hO : O.Sound) (hTW : O.Answered)
           simp only [env_types] at hE
           subst hE
           refine ⟨.Env [] w, rfl, ?_⟩
-          have h1 := Inox.TypeSubst.has_type_bind_types hTW tparams ((tparams.zip tps).map Prod.snd)
+          have h1 := Inox.TypeSubst.has_type_bind_types (P := P) hTW tparams ((tparams.zip tps).map Prod.snd)
             (fun U hU => by
               obtain ⟨p, hp, rfl⟩ := List.mem_map.mp hU
               exact pair_closed (List.all_eq_true.mp hcl p hp)) w u
@@ -377,7 +377,7 @@ theorem depTy_eval {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF
         obtain ⟨w, E1, hw, hE1, hwU⟩ := select_field_ty hO hTW hps hU
         rw [hσ] at hf
         obtain ⟨⟨ts, E2⟩, hE2, hwT⟩ :=
-          fieldTyAt_typed hO hTW (plainOk_plain R) (by rw [hE1]; rfl) hf hwU
+          fieldTyAt_typed hO hTW (plainOk_plain O R) (by rw [hE1]; rfl) hf hwU
         simp only [env_types] at hE2
         subst hE2
         refine ⟨w, fun A G fuel => ?_, has_type_open hTW hc (has_type_closed hO hTW hc hwT)⟩

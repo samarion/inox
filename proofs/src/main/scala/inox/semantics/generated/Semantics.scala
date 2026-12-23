@@ -3918,7 +3918,7 @@ object Semantics {
     def ctors_fields_eq(cs: List[Constructor], ss: List[Sort], es: List[Id], sets: Boolean, s: Id): Boolean =
       ((cs) match {
         case Nil() => true
-        case Cons(Constructor(_, s2, fs), rest) => ((!((s2 == s)) || all_eq_types(ss, es, sets, param_types(fs))) && ctors_fields_eq(rest, ss, es, sets, s))
+        case Cons(Constructor(_, s2, fs), rest) => ((!((s2 == s)) || all_eq_types(ss, es, sets, erase_all(param_types(fs)))) && ctors_fields_eq(rest, ss, es, sets, s))
       })
 
     def sort_fields_eq(cs: List[Constructor], ss: List[Sort], es: List[Id], sets: Boolean, s: Id): Boolean =
@@ -4447,7 +4447,7 @@ object Semantics {
                 ((ctor_sort(cs, c)) match {
                   case Some(s) => ((field_types(cs, ss, s, tps2, c)) match {
                       case Some(fs) => ((type_of_list(v_P, gt, sub, ctx, args)) match {
-                          case Some(ats) => (if ((((invariant_ok(ss, gt, s, tps2) && equality_ok(ss, gt, s, tps2, fs)) && (ats == erase_all(fs))) && (!(sort_has_equality(ss, s)) || eq_types(ss, eq_sorts(cs, ss, true), true, fs)))) {
+                          case Some(ats) => (if ((((invariant_ok(ss, gt, s, tps2) && equality_ok(ss, gt, s, tps2, fs)) && (ats == erase_all(fs))) && (!(sort_has_equality(ss, s)) || eq_types(ss, eq_sorts(cs, ss, true), true, erase_all(fs))))) {
                               Some(ADTType(s, tps2))
                             } else {
                               None()

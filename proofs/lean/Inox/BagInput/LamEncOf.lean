@@ -22,12 +22,12 @@ section
 variable {O : Oracle} {L : BagLink} {C : Coverage} {R0 Re : InputRead}
 
 theorem lamEnc_of (hO : O.Sound) (hTW : O.Answered) (hok : C.Ok) (h : coverCheck L C R0 Re = true)
-    (hi : Re.interps = mergeInterps C.plain.sig Re) (hc : sigOfCheck C = true)
+    (hi : Interprets Re.interps (mergeInterps C.plain.sig Re)) (hc : sigOfCheck C = true)
     (hcl : elemsClosedCheck C = true)
     {g : List (Id × Kind) → Expr → Kind} {P : Program} {gt : List Instance}
     {Le Ls : List LambdaEntry} {Cc : List (LambdaEntry × LamCert)}
     (hlc : lamsCheck C.names C.sig C.elems g (K_of C) P gt Le Cc = true)
-    {ps : List Param} {b : Expr} {tys : List TypeBinding} (hn : nbTBs C.names tys = true)
+    {ps : List Param} {b : Expr} {tys : List TypeBinding} (hn : TysRel C.names tys (encTBs C.names tys))
     (hin : ∀ ctx, mem_lambda ps b ctx Ls = true →
       ∃ c, (LambdaEntry.LambdaEntry ps b ctx, c) ∈ Cc ∧ c.sub = env_subst O tys) :
     LamEnc O C.names (sigOf C) (elemsAt C) (K_of C) P gt Ls (QLe C.names Le) ps b tys := by
@@ -37,7 +37,7 @@ theorem lamEnc_of (hO : O.Sound) (hTW : O.Answered) (hok : C.Ok) (h : coverCheck
       have := List.all_eq_true.1 hcl _ hm
       simpa using this) hn
   obtain ⟨-, -, -, hfa, -, -⟩ := sigOfCheck_sound hc
-  exact lamsCheck_sound (L := Ls) (sigOf_grows hfa) hlc hT hin
+  exact lamsCheck_sound hO (L := Ls) (sigOf_grows hfa) (coverCheck_sigOf hO hTW hok h hi hc).2.erased hlc hT hin
 
 end
 

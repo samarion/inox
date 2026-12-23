@@ -715,7 +715,7 @@ theorem lowerD_clo (hC : ClassCd O P cd) {U : Ty} (hU : isArrow U = true) {r : V
   have hN : NoColl (.ClosureV ps b e) := by simp [NoColl]
   have hr : canonD r = r := by
     have h1 := (noColl_csame hc).mpr hN
-    have h2 := tcv_valTy ((csame_self hc).1 O world_self)
+    have h2 := tcv_valTy ((csame_self hc).1)
     cases r <;> simp only [NoColl] at h1
     all_goals cases U <;> simp_all [isArrow, erase, valTy, baseV, canonD]
   cases U <;> simp only [isArrow, Bool.false_eq_true] at hU <;>
@@ -756,7 +756,7 @@ theorem resTy_csame (hC : ClassCd O P cd) (hM : dataMapOk (pCs P) (pSs P) K D M 
     have hN := noColl_fieldTy hM hr h
     simp only [lowerD, lowC, richIn_field hM h, Bool.false_eq_true, ite_false]
     rw [unCanon_eq hN (valTy_fieldTy hM hr h),
-      unCanon_eq ((noColl_csame hc).mpr hN) (tcv_valTy ((csame_self hc).1 O world_self)), lowerIn_csame_cd hC hc hN]
+      unCanon_eq ((noColl_csame hc).mpr hN) (tcv_valTy ((csame_self hc).1)), lowerIn_csame_cd hC hc hN]
   | .FunctionType As B, T', r, r0, h, hr, hc | .PiType As B, T', r, r0, h, hr, hc => by
     obtain ⟨ps, b, e, rfl⟩ := ofTy_arrow_clo hr rfl
     exact lowerD_clo hC rfl hc

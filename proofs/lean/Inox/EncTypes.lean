@@ -339,31 +339,12 @@ end
 
 end
 
-mutual
-/-- The types of the binding don't use the datatype of the encoder. -/
-def nbTB (N : Names) : TypeBinding → Bool
-  | .TypeBinding _ t env => noBag N t && nbTBs N env
-/-- `nbTB` of each binding. -/
-def nbTBs (N : Names) : List TypeBinding → Bool
-  | [] => true
-  | b :: bs => nbTB N b && nbTBs N bs
-end
-
 /-- The type bindings of an encoded environment are what the encoder makes of those of the
-input's, which don't use the datatype of the encoder. -/
+input's, which bind type parameters to types that don't use the datatype of the encoder: the
+types that they resolve to, for the oracles that resolve types as the semantics does. The types of a
+binding that nothing reads are any types. -/
 def TysRel (N : Names) (tys tys' : List TypeBinding) : Prop :=
-  tys' = encTBs N tys ∧ nbTBs N tys = true
-
-theorem lookup_nbTBs {N : Names} {x y : Id} {u : Ty} {uenv : List TypeBinding} :
-    ∀ {tenv : List TypeBinding}, nbTBs N tenv = true →
-      lookup_type tenv x = some (.TypeBinding y u uenv) → noBag N u = true ∧ nbTBs N uenv = true
-  | [], _, h => by simp [lookup_type] at h
-  | .TypeBinding z w wenv :: rest, hn, h => by
-    simp only [nbTBs, nbTB, Bool.and_eq_true] at hn
-    simp only [lookup_type] at h
-    split at h
-    · cases h; exact hn.1
-    · exact lookup_nbTBs hn.2 h
+  tys' = encTBs N tys ∧ ∀ O : Oracle, O.Sound → ∀ x, noBag N (O.resolve tys (.TypeParameter x)) = true
 
 mutual
 theorem noBag_erase (N : Names) : ∀ t : Ty, noBag N t = true → noBag N (erase t) = true
@@ -406,52 +387,8 @@ theorem noBags_append (N : Names) : ∀ {ts us : List Ty}, noBags N ts = true �
     exact ⟨h.1, noBags_append N h.2 h'⟩
 end
 
-theorem TysRel.nil (N : Names) : TysRel N [] [] := ⟨rfl, rfl⟩
-
-/-- Binding type parameters to types and to what the encoder makes of them keeps the bindings
-related. -/
-theorem TysRel.bind {N : Names} {tys tys' : List TypeBinding} (h : TysRel N tys tys') :
-    ∀ (ids : List Id) {tps : List Ty}, noBags N tps = true →
-      TysRel N (bind_types ids tps tys) (bind_types ids (encTys N tps) tys')
-  | [], _, _ => by simp only [bind_types]; exact TysRel.nil N
-  | _ :: _, [], _ => by simp only [bind_types, encTys]; exact TysRel.nil N
-  | x :: xs, t :: ts, hn => by
-    simp only [noBags, Bool.and_eq_true] at hn
-    obtain ⟨h1, h2⟩ := h.bind xs hn.2
-    obtain ⟨rfl, h3⟩ := h
-    simp only [bind_types, encTys]
-    refine ⟨by rw [h1]; rfl, ?_⟩
-    simp [nbTBs, nbTB, hn.1, h3, h2]
-
-
-mutual
-/-- `decTy` of the types of a binding. -/
-def decTB (N : Names) : TypeBinding → TypeBinding
-  | .TypeBinding x t env => .TypeBinding x (decTy N t) (decTBs N env)
-/-- `decTB` of each binding. -/
-def decTBs (N : Names) : List TypeBinding → List TypeBinding
-  | [] => []
-  | b :: bs => decTB N b :: decTBs N bs
-end
-
-mutual
-theorem decTB_encTB (N : Names) : ∀ b : TypeBinding, nbTB N b = true → decTB N (encTB N b) = b
-  | .TypeBinding x t env, h => by
-    simp only [nbTB, Bool.and_eq_true] at h
-    simp only [encTB, decTB, dec_enc N t h.1, decTBs_encTBs N env h.2]
-theorem decTBs_encTBs (N : Names) : ∀ bs : List TypeBinding, nbTBs N bs = true →
-    decTBs N (encTBs N bs) = bs
-  | [], _ => rfl
-  | b :: bs, h => by
-    simp only [nbTBs, Bool.and_eq_true] at h
-    simp only [encTBs, decTBs, decTB_encTB N b h.1, decTBs_encTBs N bs h.2]
-end
-
-/-- Encoded type bindings determine the bindings they encode. -/
-theorem TysRel.inj {N : Names} {tys1 tys2 tys' : List TypeBinding} (h1 : TysRel N tys1 tys')
-    (h2 : TysRel N tys2 tys') : tys1 = tys2 := by
-  rw [← decTBs_encTBs N tys1 h1.2, ← h1.1, h2.1, decTBs_encTBs N tys2 h2.2]
-
+theorem TysRel.nil (N : Names) : TysRel N [] [] :=
+  ⟨rfl, fun O hO x => by rw [hO.resolve]; simp [lookup_type, noBag]⟩
 
 section
 variable {O : Oracle} (hO : O.Sound)
@@ -460,18 +397,9 @@ include hO
 mutual
 /-- Resolving type parameters in bindings that don't use the datatype of the encoder doesn't
 use it either. -/
-theorem noBag_resolve (N : Names) : ∀ (tenv : List TypeBinding) (t : Ty), nbTBs N tenv = true →
+theorem noBag_resolve (N : Names) : ∀ (tenv : List TypeBinding) (t : Ty), (∀ x, noBag N (O.resolve tenv (.TypeParameter x)) = true) →
     noBag N t = true → noBag N (O.resolve tenv t) = true
-  | tenv, .TypeParameter x, hn, _ => by
-    rw [hO.resolve]
-    cases hl : lookup_type tenv x with
-    | none => simp only [hl]; rfl
-    | some b =>
-      obtain ⟨y, u, uenv⟩ := b
-      have := lookup_type_size hl
-      obtain ⟨hu, hue⟩ := lookup_nbTBs hn hl
-      simp only [hl]
-      exact noBag_resolve N uenv u hue hu
+  | tenv, .TypeParameter x, hn, _ => hn x
   | tenv, .BagType u, hn, h => by
     rw [hO.resolve]; simp only [noBag] at h ⊢; exact noBag_resolve N tenv u hn h
   | tenv, .TupleType ts, hn, h => by
@@ -499,31 +427,47 @@ theorem noBag_resolve (N : Names) : ∀ (tenv : List TypeBinding) (t : Ty), nbTB
   | tenv, .CharType, _, _ | tenv, .RealType, _, _ | tenv, .StringType, _, _
   | tenv, .BVType _ _, _, _ | tenv, .FPType _ _, _, _ | tenv, .RoundingModeType, _, _
   | tenv, .PropType, _, _ => by rw [hO.resolve]; simp [noBag]
-termination_by tenv t => (sizeOf tenv, sizeOf t)
-decreasing_by
-  all_goals first
-    | (apply Prod.Lex.left; omega)
-    | (apply Prod.Lex.right; simp; done)
-    | (apply Prod.Lex.right; simp; omega)
 /-- `noBag_resolve` of each type. -/
-theorem noBags_resolve (N : Names) : ∀ (tenv : List TypeBinding) (ts : List Ty), nbTBs N tenv = true →
+theorem noBags_resolve (N : Names) : ∀ (tenv : List TypeBinding) (ts : List Ty), (∀ x, noBag N (O.resolve tenv (.TypeParameter x)) = true) →
     noBags N ts = true → noBags N (O.resolve_all tenv ts) = true
   | tenv, [], _, _ => by rw [hO.resolve_all]; rfl
   | tenv, t :: ts, hn, h => by
     rw [hO.resolve_all]; simp only [noBags, Bool.and_eq_true] at h ⊢
     exact ⟨noBag_resolve N tenv t hn h.1, noBags_resolve N tenv ts hn h.2⟩
-termination_by tenv ts => (sizeOf tenv, sizeOf ts)
-decreasing_by all_goals (apply Prod.Lex.right; simp; omega)
 /-- `noBag_resolve` of the types of parameters. -/
 theorem noBagPs_resolve (N : Names) : ∀ (tenv : List TypeBinding) (ps : List Param),
-    nbTBs N tenv = true → noBagPs N ps = true → noBagPs N (O.resolve_params tenv ps) = true
+    (∀ x, noBag N (O.resolve tenv (.TypeParameter x)) = true) → noBagPs N ps = true → noBagPs N (O.resolve_params tenv ps) = true
   | tenv, [], _, _ => by rw [hO.resolve_params]; rfl
   | tenv, .Param x t :: ps, hn, h => by
     rw [hO.resolve_params]; simp only [noBagPs, Bool.and_eq_true] at h ⊢
     exact ⟨noBag_resolve N tenv t hn h.1, noBagPs_resolve N tenv ps hn h.2⟩
-termination_by tenv ps => (sizeOf tenv, sizeOf ps)
-decreasing_by all_goals (apply Prod.Lex.right; simp; omega)
 end
+
+end
+
+/-- Binding type parameters to types and to what the encoder makes of them keeps the bindings
+related. -/
+theorem TysRel.bind {N : Names} {tys tys' : List TypeBinding} (h : TysRel N tys tys') :
+    ∀ (ids : List Id) {tps : List Ty}, noBags N tps = true →
+      TysRel N (bind_types ids tps tys) (bind_types ids (encTys N tps) tys')
+  | [], _, _ => by simp only [bind_types]; exact TysRel.nil N
+  | _ :: _, [], _ => by simp only [bind_types, encTys]; exact TysRel.nil N
+  | x :: xs, t :: ts, hn => by
+    simp only [noBags, Bool.and_eq_true] at hn
+    obtain ⟨h1, h2⟩ := h.bind xs hn.2
+    obtain ⟨rfl, h3⟩ := h
+    simp only [bind_types, encTys]
+    refine ⟨by rw [h1]; rfl, fun O hO y => ?_⟩
+    have h2 := h2 O hO y
+    rw [hO.resolve] at h2 ⊢
+    simp only [lookup_type] at h2 ⊢
+    by_cases hy : y = x
+    · simp only [hy, ↓reduceDIte]; exact noBag_resolve hO N tys t (h3 O hO) hn.1
+    · simp only [hy, ↓reduceDIte]; exact h2
+
+section
+variable {O : Oracle} (hO : O.Sound)
+include hO
 
 /-- The type arguments that a constructor of the encoded program gets are what the encoder
 makes of those of the input, and these don't use the datatype of the encoder. -/
@@ -532,7 +476,7 @@ theorem tps_enc (N : Names) {tys tys' : List TypeBinding} (h : TysRel N tys tys'
     erase_all (O.resolve_all tys' (encTys N tps)) = encTys N (erase_all (O.resolve_all tys tps)) ∧
       noBags N (erase_all (O.resolve_all tys tps)) = true := by
   obtain ⟨rfl, hn⟩ := h
-  exact ⟨by rw [resolve_all_enc hO, erase_all_enc], noBags_erase N _ (noBags_resolve hO N tys tps hn hnb)⟩
+  exact ⟨by rw [resolve_all_enc hO, erase_all_enc], noBags_erase N _ (noBags_resolve hO N tys tps (hn O hO) hnb)⟩
 
 end
 

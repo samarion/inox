@@ -310,7 +310,7 @@ theorem eqTys_all (ss : List ADTSort) (es : List Id) (B : Bool) :
 
 theorem ctors_fields_eq_eq (cs : List Constructor) (ss : List ADTSort) (es : List Id) (B : Bool)
     (s : Id) : ctors_fields_eq cs ss es B s = cs.all fun
-      | .Constructor _ s' fs => s' != s || (param_types fs).all (eqTy ss es B) := by
+      | .Constructor _ s' fs => s' != s || (erase_all (param_types fs)).all (eqTy ss es B) := by
   induction cs with
   | nil => rfl
   | cons k cs ih =>

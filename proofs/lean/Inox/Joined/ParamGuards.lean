@@ -106,7 +106,7 @@ theorem has_type_of_csame {O : Oracle} (hO : O.Sound) (hTW : O.Answered)
     (hu : O.has_type P (.Env [] vars) u T = true)
     (hv : O.has_type P (.Env [] vars) v (erase T) = true) :
     O.has_type P (.Env [] vars) v T = true :=
-  have env : ∀ O', CEnv O' P Γ vars vars := fun _ =>
+  have env : ∀ O', CEnv (.admitted O P) O' P Γ vars vars := fun _ =>
     cenv_refl (hE _)
   has_type_csame hO hTW hGT T hT (fun _ => rfl) (.inl rfl) (fun h => by cases h) (fun _ => rfl)
     (env _) (fun _ => env _)

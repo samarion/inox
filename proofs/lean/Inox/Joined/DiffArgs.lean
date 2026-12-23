@@ -22,7 +22,7 @@ the semantics gives exactly the values of type-checked closures, differ at such 
 them has no value there and the other has one, or both have values that aren't extensionally
 equal. -/
 theorem differ_args (hO : O.Sound) (hEC : O.ExtCoherent) (hE : IsExt P) {Ts : List Ty} {U : Ty}
-    (hTs : ArgsTold O P Ts) {f g : Value} (hf : TCV O P (.FunctionType Ts U) f)
+    (hTs : ArgsTold (.admitted O P) O P Ts) {f g : Value} (hf : TCV O P (.FunctionType Ts U) f)
     (hg : TCV O P (.FunctionType Ts U) g) (hfg : O.ext_equal P f g = false) :
     ∃ xs, TCVL O P Ts xs ∧
       ¬(((∀ a, ¬Has O P f xs a) ∧ ∀ c, ¬Has O P g xs c) ∨
@@ -68,8 +68,9 @@ theorem PDiff.wdiff {O : Oracle} {P : Program} {tot : Bool} {f g : Value} {xs : 
 /-- Type-checked function values that aren't extensionally equal, of results of a first-order type,
 differ at some arguments of type-checked closures (`PDiff`), whether or not they have values
 everywhere. -/
-theorem differ_args_partial (hO : O.Sound) {P' : Program} (hTW : O.TypingWF P') (hEC : O.ExtCoherent)
-    (hE : IsExt P) {Ts : List Ty} {U : Ty} (hTs : ArgsTold O P Ts) (hU : FoTy P U)
+theorem differ_args_partial
+    [KeepsAdmitted O P] (hO : O.Sound) {P' : Program} (hTW : O.TypingWF P') (hEC : O.ExtCoherent)
+    (hE : IsExt P) {Ts : List Ty} {U : Ty} (hTs : ArgsTold (.admitted O P) O P Ts) (hU : FoTy P U)
     {f g : Value} (hf : TCV O P (.FunctionType Ts U) f) (hg : TCV O P (.FunctionType Ts U) g)
     (hfg : O.ext_equal P f g = false) :
     ∃ xs, TCVL O P Ts xs ∧ PDiff O P f g xs := by
