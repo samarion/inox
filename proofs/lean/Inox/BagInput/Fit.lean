@@ -467,9 +467,24 @@ noncomputable def polyFuns (C : Coverage) (f : Id) (is : List Nat) : Option (Lis
   then polyEntry C f (is.map (elemsAt C))
   else none
 
-/-- The entry of a function with type parameters at erased type arguments without type parameters. -/
+/-- Whether the types of the elements of the body of a function with type parameters don't mention
+them: its body then resolves the same types at any type arguments. -/
+def polyPlain (C : Coverage) (f : Id) : Bool :=
+  match polyOf C f with
+  | some xs => match tparamElems C xs with
+    | some js => match entryAt C.scopes f js with
+      | some c => c.types.all fun p => !mentionsIn xs p.2
+      | none => false
+    | none => false
+  | none => false
+
+/-- The entry of a function with type parameters at type arguments: the entry at their erasure, at any
+type arguments if the types of the elements of its body don't mention its type parameters
+(`polyPlain`), and at erased ones of `okTy` without type parameters otherwise. -/
 noncomputable def polyAt (C : Coverage) (f : Id) (tps : List Ty) : Option (List Kind × Kind) :=
-  if polyOk C && !freeTPs tps && tysEq (erase_all tps) tps && okArgs C tps then polyEntry C f tps else none
+  if polyOk C && (polyPlain C f || (!freeTPs tps && okArgs C (erase_all tps) && tysEq (erase_all tps) tps)) then
+    polyEntry C f (erase_all tps)
+  else none
 
 /-- The signature of the coverage, with the elements of every other type, of the kinds of their
 types, where quantifiers may range over those of other type parameters, functions without type
@@ -1517,13 +1532,68 @@ theorem paramTysOk_all {S : CSig} : ∀ {ts : List Ty}, ts.all (paramTyOk S) = t
     simp only [List.all_cons, Bool.and_eq_true] at h
     simp only [paramTysOk, h.1, paramTysOk_all h.2, Bool.and_self]
 
+/-- The calls of `Fit` at the instances `gt` in `sigOf C`, with no type parameters in scope. -/
+def CallFit (C : Coverage) (gt : List Instance) : Prop :=
+  ∀ g tps nm itps ts u, find_instance gt g (erase_all (subst_types [] tps)) =
+      some (.Instance nm itps ts u) →
+    (∃ is, (sigOf C).funs g is = some (kindsOf (K_of C) ts, kindOf (K_of C) u) ∧ ElemTys (teOf C) is tps ∧
+      (sigOf C).total g is = true) ∨
+    ((sigOf C).funsAt g tps = some (kindsOf (K_of C) ts, kindOf (K_of C) u) ∧ (sigOf C).totalAt g tps = true)
+
+/-- `fitCheck` without the check of the functions of the input (`funFits`). -/
+def fitBase (C : Coverage) (R0 : InputRead) : Bool :=
+  C.sig.totalFns && C.sig.cmpArgs.all (argKindsOk C) && R0.ctors.all (ctorFits C) &&
+    C.sig.ctors.all (fun e => genOf C e.2.1 || entryOk C R0.ctors R0.sorts false e) &&
+    C.sig.pctors.all (entryOk C R0.ctors R0.sorts true) && C.sig.invs.all (invIn C) &&
+    C.elems.all (elemKindIn C) && C.fnKinds.all (fnKindIn C) &&
+    eqSortsCheck C R0.ctors R0.sorts
+
+theorem fitBase_of {R0 : InputRead} (h : fitCheck C R0 = true) : fitBase C R0 = true := by
+  simp only [fitCheck, fitBase, Bool.and_eq_true] at h ⊢
+  tauto
+
+/-- The calls of the input are in `sigOf C` when its functions have no type parameters (`funFits`). -/
+theorem callFit_of (hf : R0.funs.all (funFits C) = true)
+    {gt : List Instance} (hgt : instances_ok R0.program gt gt = true) : CallFit C gt := by
+  have hfun := List.all_eq_true.1 hf
+  intro g tps nm itps ts u hfi
+  obtain ⟨hm, us, ts', u', he⟩ := find_instance_some hfi
+  cases he
+  have hok := instances_ok_of_mem hgt _ hm
+  simp only [instances_ok, InputRead.program, Bool.and_true] at hok
+  split at hok
+  · rename_i name tparams ids pts r body hl
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at hok
+    obtain ⟨hmf, a0, b0, c0, d0, e0, hfd⟩ := lookup_fun_some hl
+    cases hfd
+    have hfi := hfun _ hmf
+    simp only [funFits, Bool.and_eq_true, List.isEmpty_iff] at hfi
+    obtain ⟨⟨htp, hta⟩, hfi⟩ := hfi
+    subst htp
+    split at hfi
+    · rename_i ks k ks' k' hfa hks hk
+      simp only [Bool.and_eq_true] at hfi
+      cases kindsEq_eq hfi.1
+      cases kindEq_eq hfi.2
+      refine .inr ⟨?_, ?_⟩
+      · have h1 : kindsOf (K_of C) ts = ks := by
+          rw [← kindsOf_erase, hok.1.2.1, show zip_params [] itps = [] from rfl, subst_nils,
+            erase_all_erase_all, kindsOf_erase, pkinds_kind C _ _ hks]
+        have h2 : kindOf (K_of C) u = k := by
+          rw [← kindOf_erase, hok.1.2.2, show zip_params [] itps = [] from rfl, subst_nil, erase_erase,
+            kindOf_erase, pkind_kind C _ _ hk]
+        simp only [sigOf, hfa, Option.some_or, h1, h2]
+      · simp only [sigOf, hta, Bool.true_or]
+    · cases hfi
+  · cases hok
+
 /-- `Fit` holds of `K_of C` and `sigOf C` for the closures without type bindings, where the
 checks hold. -/
-theorem fit_of (hel : elemsOk C.plain = true) (hf : fitCheck C R0 = true)
-    {gt : List Instance} (hgt : instances_ok R0.program gt gt = true) :
+theorem fit_of_with (hel : elemsOk C.plain = true) (hf : fitBase C R0 = true)
+    {gt : List Instance} (hcall : CallFit C gt) :
     Fit C.names (sigOf C) (teOf C) (K_of C) R0.ctors R0.sorts gt [] := by
-  simp only [fitCheck, Bool.and_eq_true, List.all_eq_true] at hf
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨htot, hcmp⟩, hcin⟩, hce⟩, hpe⟩, hinv⟩, hfun⟩, hek⟩, -⟩, -⟩ := hf
+  simp only [fitBase, Bool.and_eq_true, List.all_eq_true] at hf
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨htot, hcmp⟩, hcin⟩, hce⟩, hpe⟩, hinv⟩, hek⟩, -⟩, -⟩ := hf
   have hgen : ∀ s, (K_of C).gen s = genOf C s := fun _ => rfl
   refine
     { totalFns := by simpa [sigOf, CSig.sig] using htot
@@ -1531,7 +1601,7 @@ theorem fit_of (hel : elemsOk C.plain = true) (hf : fitCheck C R0 = true)
       ctor := ?_
       inv := ?_
       sel := ?_
-      call := ?_
+      call := hcall
       bagOp := fun t hok => (elemsAt_bagOf hel (erase t) (erase_erase t) hok).1
       bagLit := fun base hok => ?_
       bagKind := fun t hok => ?_
@@ -1644,37 +1714,6 @@ theorem fit_of (hel : elemsOk C.plain = true) (hf : fitCheck C R0 = true)
         · cases hT
       · cases hT
     · cases hT
-  · -- calls
-    intro g tps nm itps ts u hfi
-    obtain ⟨hm, us, ts', u', he⟩ := find_instance_some hfi
-    cases he
-    have hok := instances_ok_of_mem hgt _ hm
-    simp only [instances_ok, InputRead.program, Bool.and_true] at hok
-    split at hok
-    · rename_i name tparams ids pts r body hl
-      simp only [Bool.and_eq_true, decide_eq_true_eq] at hok
-      obtain ⟨hmf, a0, b0, c0, d0, e0, hfd⟩ := lookup_fun_some hl
-      cases hfd
-      have hfi := hfun _ hmf
-      simp only [funFits, Bool.and_eq_true, List.isEmpty_iff] at hfi
-      obtain ⟨⟨htp, hta⟩, hfi⟩ := hfi
-      subst htp
-      split at hfi
-      · rename_i ks k ks' k' hfa hks hk
-        simp only [Bool.and_eq_true] at hfi
-        cases kindsEq_eq hfi.1
-        cases kindEq_eq hfi.2
-        refine .inr ⟨?_, ?_⟩
-        · have h1 : kindsOf (K_of C) ts = ks := by
-            rw [← kindsOf_erase, hok.1.2.1, show zip_params [] itps = [] from rfl, subst_nils,
-              erase_all_erase_all, kindsOf_erase, pkinds_kind C _ _ hks]
-          have h2 : kindOf (K_of C) u = k := by
-            rw [← kindOf_erase, hok.1.2.2, show zip_params [] itps = [] from rfl, subst_nil, erase_erase,
-              kindOf_erase, pkind_kind C _ _ hk]
-          simp only [sigOf, hfa, Option.some_or, h1, h2]
-        · simp only [sigOf, hta, Bool.true_or]
-      · cases hfi
-    · cases hok
   · -- bag literals
     rw [subst_nil, erase_erase]
     have hok : okTy C (erase base) = true := by
@@ -1705,6 +1744,14 @@ theorem fit_of (hel : elemsOk C.plain = true) (hf : fitCheck C R0 = true)
   · -- comparisons
     rw [subst_nils, erase_all_erase_all, kindsOf_erase] at h ⊢
     exact argTyAt_of_kinds hel hcmp (paramTysOk_all hp) h
+
+
+/-- `fit_of_with` at the calls of `funFits`. -/
+theorem fit_of (hel : elemsOk C.plain = true) (hf : fitCheck C R0 = true)
+    {gt : List Instance} (hgt : instances_ok R0.program gt gt = true) :
+    Fit C.names (sigOf C) (teOf C) (K_of C) R0.ctors R0.sorts gt [] :=
+  fit_of_with hel (fitBase_of hf) (callFit_of (by
+    simp only [fitCheck, Bool.and_eq_true] at hf; exact hf.1.1.1.2) hgt)
 
 /-- The types of elements of `sigOf` are those of the environments without type bindings. -/
 theorem tysAt_nil {O : Oracle} (hO : O.Sound) (N : Names) :
