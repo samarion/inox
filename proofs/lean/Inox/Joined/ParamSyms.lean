@@ -3,6 +3,7 @@ import Inox.Joined.AlphaTypes
 import Inox.Joined.CollParams
 import Inox.Joined.EraseKinds
 import Inox.Joined.Foralls
+import Inox.Joined.LinkRich
 import Inox.Joined.ParamGuards
 import Inox.Joined.ParamTyping
 
@@ -225,16 +226,20 @@ theorem params_of_syms {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typi
         · have hcs := hA T List.mem_cons_self hdt hn
           simp only [Link.decTy, Bool.and_eq_true] at hdt
           have hkd : L.parKind R T = valK L.τ (L.ds R) T := by
-            obtain ⟨h1, h2⟩ := argL_erase (erase_instTargs L R) (fo_erase R) hdt.1
+            have h1 := hdt.2.1.1
+            have h2 := LK.eqB_eq _ _ hdt.2.1.2
             rw [Link.parKind, argL_paramKind h1, h2]
           rw [hkd] at hk hbv
           rw [fnCodes_none (fnTyGraph_noFn (argL_isFnTy hdt.1)), typingGB_eq (argL_isFnTy hdt.1)] at hbv
           by_cases hcl : collTy R.funs R.ctors R.sorts T = true
-          · exact coll_param_typed hO hTW (dsIn_link L R) (fun _ h => h) (plainSorts_ok L R) hD hdt.1 hcl hvT hk hbv
+          · exact coll_param_typed hO hTW (dsIn_link L R) (richIn_link L R fun _ h => h)
+              (fun i h => Bool.or_eq_true_iff.mpr (.inl h)) (fun _ h => h) (plainSorts_ok L R) hD hdt.1 hcl hvT hk hbv
           · obtain ⟨B, hB⟩ := hcs.resolve_left hcl
+            have hd2 := Bool.and_eq_true_iff.mp ((Bool.or_eq_true _ _ ▸ hdt.2.2).resolve_right hcl)
             exact param_typed (P := R.program) (K := (L.sig R).cmap) hO hTW (dsIn_link L R) (plainSorts_ok L R) hD hQ hK
-              (foCtors_plain (plainSorts_ok L R)) hM (plCtors_plain (plainSorts_ok L R)) (fun _ h => h)
-              hdt.1 ((Bool.or_eq_true _ _ ▸ hdt.2).resolve_right hcl) hB hvT hk hbv
+              (richIn_link L R fun _ h => h) (fun i h => Bool.or_eq_true_iff.mpr (.inl h))
+              (foCtors_link (plainSorts_ok L R)) hM (plCtors_plain (plainSorts_ok L R)) (fun _ h => h)
+              hdt.1 hd2.2 hd2.1 hB hvT hk hbv
     · cases hs
 
 end Inox.Joined

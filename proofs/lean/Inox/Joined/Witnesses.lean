@@ -798,7 +798,7 @@ theorem ewitKind_has {O : Oracle} (hO : O.Sound) {Q : Program} {E : Env} {T : Ty
     · cases hk; exact ⟨.any v, id⟩
     · cases hk
   · have hw := witV0_of_has hO (witKind_spec hk).1 ht
-    refine ⟨(witV0_kind (K := ⟨fun _ _ => none, fun _ _ => none⟩) (C := fun _ => none)
+    refine ⟨(witV0_kind (K := ⟨fun _ _ => none, fun _ _ => none, fun _ => true⟩) (C := fun _ => none)
       (CT := DCodes.all) hk hw).1, fun h => ?_⟩
     rw [any_prim h (witV0_prim hw)]
     exact (witV0_kind (T := Kt) (Cd := Cd) hk hw).2.1
@@ -1026,7 +1026,7 @@ theorem moreKind_witV {O : Oracle} (hO : O.Sound) {Q : Program} (hTW : O.TypingW
     {T : Ty} {k : LK} {v : Value} (hk : moreKind (baseTy T) = some k)
     (ht : O.has_type Q E v T = true) : WitV v (witTy (baseTy T)) := by
   have hA := (witT_spec (T := fun _ _ => none) (Cd := fun _ _ => True)
-    (K := ⟨fun _ _ => none, fun _ _ => none⟩)
+    (K := ⟨fun _ _ => none, fun _ _ => none, fun _ => true⟩)
     (C := fun _ => none) (CT := DCodes.all) hO hTW (moreKind_of hk) (has_type_base hO hTW _ ht)
     (ty0 := False) False.elim).1
   rcases hA with hA | ⟨_, _, _, h, -⟩ | ⟨⟨_, _, h⟩ | ⟨_, _, h⟩, -⟩ | ⟨_, h⟩
@@ -1073,7 +1073,7 @@ theorem named_ty {O : Oracle} {Q : Program} (hO : O.Sound) (hTW : O.TypingWF Q) 
         subst hp
         refine ⟨witTy (baseTy T), ?_, ?_⟩
         · simp [keysOf, witVar, *]
-        · exact (witT_spec (T := fun _ _ => none) (Cd := fun _ _ => True) (K := ⟨fun _ _ => none, fun _ _ => none⟩)
+        · exact (witT_spec (T := fun _ _ => none) (Cd := fun _ _ => True) (K := ⟨fun _ _ => none, fun _ _ => none, fun _ => true⟩)
             (C := fun _ => none) (CT := DCodes.all) hO hTW hk (has_type_base hO hTW _ h.1) h0).1
       · next y _ _ =>
         cases hf : witFnKind cg (baseTy T) with

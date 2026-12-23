@@ -168,6 +168,10 @@ def typFnEntryOk (R : InputRead) (L : Link) (Q : Program) (M : List (Id × List 
           (paramNames fs').Nodup &&
           match lookup_ctor R.ctors c with
           | .Ok (.Constructor c0 s0 fs) => c0 == c && s0 == s && fs.length == fs'.length &&
+            (match lookup_sort R.sorts s with
+              | .Ok (.Sort _ tps _ _) =>
+                L.plainKinds i (Inox.Simplified.substParams (tps.zip (erase_all Ts)) fs)
+              | _ => false) &&
             (fs.zip fs').all fun
               | (.Param _ T, .Param _ _) => !isFnTy (Inox.Simplified.substTy (L.instSub R i) T)
           | _ => false
@@ -845,7 +849,7 @@ theorem up_guarded (hO : O.Sound) {Q : Program} (hTW : O.TypingWF R.program)
             split at hcc
             · next c0 s0 fs hlc0 =>
               simp only [Bool.and_eq_true, beq_iff_eq] at hcc
-              obtain ⟨⟨⟨hc0, hs0⟩, hl⟩, hfs⟩ := hcc
+              obtain ⟨⟨⟨⟨hc0, hs0⟩, hl⟩, hpk⟩, hfs⟩ := hcc
               subst c0 s0
               split at hfn
               · rename_i g0 p _ _ body s4 tps4 eq4 hlf hls4
@@ -912,7 +916,8 @@ theorem up_guarded (hO : O.Sound) {Q : Program} (hTW : O.TypingWF R.program)
                       simpa only [Link.instSub, hsrt, hls4, hIT] using hi
                     simp only [Link.sig, Link.ctorKinds, hlc0, hnm, hκ, hsrt, hIT, tysEqB_refl, Option.isSome_some,
                       beq_self_eq_true, Bool.and_self, ite_true, Link.instFields, hls4, hT]
-                    rw [← fieldKinds_nfn L R (i := j) hn]
+                    simp only [hls4] at hpk
+                    rw [← fieldKinds_nfn L R (plainKinds_spec hpk).1 hn (plainKinds_spec hpk).2]
                   rw [show env_types (Env.Env (bind_types tps4 args (env_types E)) []) =
                       bind_types tps4 args (env_types E) from rfl,
                     fieldKinds_inst hO L.nm tps4 args (env_types E) fs,

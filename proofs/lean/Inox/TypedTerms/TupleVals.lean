@@ -1,6 +1,5 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.TypedTerms.Build
-import Inox.TypedTerms.ValuedPreds
 
 /-!
 # The components of the tuples that terms hold
@@ -63,6 +62,11 @@ theorem ctx_find {O : Oracle} {D : List Data} {P : Program} {K : CMap} {C : Code
       obtain ⟨bs', v', w', h1, h2⟩ := ctx_find hr h
       have hx : ¬ c.x = x := by simpa using hx
       exact ⟨bs', v', w', by simpa [lookup_var, hx, Ne.symm hx, eq_comm] using h1, h2⟩
+
+theorem evs_var {O : Oracle} {P : Program} {E : Env} {x : Id} {v : Value}
+    (h : lookup_var (env_vars E) x = .Ok v) (n : Int) : feval noGraph O P n E (.Variable x) = .Ok v := by
+  show fevalA _ _ _ _ _ _ _ = _
+  rw [fevalA, h]
 
 theorem nth_getElem : ∀ {vs : List Value} {i : Int} {v : Value}, 1 ≤ i →
     vs[(i - 1).toNat]? = some v → nth vs i = .Ok v
@@ -143,12 +147,14 @@ theorem compTy_ok {P : Program} {v : Value} : ∀ {n : Nat} {tenv tenv' : List T
       · next hl => exact ih h ((has_type_tparam_bound hO hTW (env := .Env _ _) hl).mp hv)
       · cases h
 
-/-- The expressions that `selTy` reads have values of its types. -/
+/-- The expressions that `selTy` reads have values of its types, wherever the variables of the context
+have their values. -/
 theorem selTy_ok {D : List Data} {P : Program} {K : CMap} {C : Codes} {CT : DCodes} {M : SmtModel}
     {tenv : List TypeBinding} {ctx : List CVar} {bs : List Binding}
-    (hc : CtxOk D O P K C CT M tenv ctx bs) : ∀ {e : Expr} {tenv' : List TypeBinding} {T : Ty},
-      selTy tenv ctx e = some (tenv', T) →
-      ∃ v bs', (∀ n, feval noGraph O P n (.Env tenv bs) e = .Ok v) ∧
+    (hc : CtxOk D O P K C CT M tenv ctx bs) {vars : List Binding}
+    (hv : ∀ x ∈ ctx.map (·.x), lookup_var vars x = lookup_var bs x) :
+    ∀ {e : Expr} {tenv' : List TypeBinding} {T : Ty}, selTy tenv ctx e = some (tenv', T) →
+      ∃ v bs', (∀ n, feval noGraph O P n (.Env tenv vars) e = .Ok v) ∧
         O.has_type P (.Env tenv' bs') v T = true := by
   intro e
   induction e using selTy.induct with
@@ -157,7 +163,9 @@ theorem selTy_ok {D : List Data} {P : Program} {K : CMap} {C : Codes} {CT : DCod
     obtain ⟨u, hu, he⟩ := Option.map_eq_some_iff.mp h
     cases he
     obtain ⟨bs', v, -, hl, -, -, ⟨hT, -⟩, -⟩ := ctx_find hc hu
-    exact ⟨v, bs', evs_var (E := .Env tenv bs) hl, hT⟩
+    have hx : u.x = x := by simpa using List.find?_some hu
+    exact ⟨v, bs', evs_var (E := .Env tenv vars) ((hv x (List.mem_map.mpr
+      ⟨u, List.mem_of_find?_eq_some hu, hx⟩)).trans hl), hT⟩
   | case2 e i hi ih =>
     intro tenv' T h
     rw [selTy, ite_eq_left hi] at h
@@ -180,14 +188,16 @@ theorem selTy_ok {D : List Data} {P : Program} {K : CMap} {C : Codes} {CT : DCod
     · cases h
     all_goals assumption
 
-/-- The expressions that `selK` reads have values of its kinds. -/
+/-- The expressions that `selK` reads have values of its kinds, wherever the variables of the context
+have their values. -/
 theorem selK_ok {D : List Data} {P : Program} {K : CMap} {C : Codes} {CT : DCodes} {M : SmtModel}
     {tenv : List TypeBinding} {ctx : List CVar} {bs : List Binding}
-    (hc : CtxOk D O P K C CT M tenv ctx bs) {e : Expr} {k : SK} (h : selK tenv ctx e = some k) :
-    ∃ v, Evs O P (.Env tenv bs) e v ∧ k.has v := by
+    (hc : CtxOk D O P K C CT M tenv ctx bs) (e : Expr) (k : SK) (vars : List Binding)
+    (h : selK tenv ctx e = some k) (hv : ∀ x ∈ ctx.map (·.x), lookup_var vars x = lookup_var bs x) :
+    ∃ v, Evs O P (.Env tenv vars) e v ∧ k.has v := by
   obtain ⟨⟨tenv', T⟩, h1, h2⟩ := Option.bind_eq_some_iff.mp h
-  obtain ⟨v, bs', hv, hT⟩ := selTy_ok hO hTW hc h1
-  exact ⟨v, ⟨0, hv 0⟩, tyK_has hO hTW h2 hT⟩
+  obtain ⟨v, bs', he, hT⟩ := selTy_ok hO hTW hc hv h1
+  exact ⟨v, ⟨0, he 0⟩, tyK_has hO hTW h2 hT⟩
 
 end
 
