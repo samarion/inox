@@ -2,6 +2,7 @@
 import Inox.Joined.CodedValues
 import Inox.Joined.DeepTypes
 import Inox.Joined.RetypeTyped
+import Inox.Joined.RkInst
 import Inox.Joined.LamHasType
 import Inox.Joined.TypingGraphTy
 
@@ -24,34 +25,6 @@ open Inox.Semantics Inox.Bridge Inox.Lowered
 set_option linter.unusedSectionVars false
 
 /-! ## The erased type -/
-
-mutual
-/-- The values of the type hold a function value each. -/
-def fnEl : Ty → Bool
-  | .FunctionType _ _ => true
-  | .TupleType Ts => fnEls Ts
-  | _ => false
-/-- `fnEl` of one of the types. -/
-def fnEls : List Ty → Bool
-  | [] => false
-  | T :: Ts => fnEl T || fnEls Ts
-end
-
-mutual
-/-- A type without refinements whose values are those of type-checked closures, as Inox types them
-where functions are partial: of `typedTy`, and tuples, sets and maps of such types, where the elements
-of a set and the keys of a map are primitive or hold a function value each, which makes them distinct
-for the semantics. -/
-def deepTy (cs : List Constructor) (ss : List ADTSort) : Ty → Bool
-  | .TupleType Ts => deepTys cs ss Ts
-  | .SetType T => deepTy cs ss T && (keyTy T || fnEl T)
-  | .MapType K V => deepTy cs ss K && keyTy K && deepTy cs ss V
-  | T => typedTy cs ss T
-/-- `deepTy` of each type. -/
-def deepTys (cs : List Constructor) (ss : List ADTSort) : List Ty → Bool
-  | [] => true
-  | T :: Ts => deepTy cs ss T && deepTys cs ss Ts
-end
 
 section
 variable [FunTyping] {O : Oracle} {P : Program}

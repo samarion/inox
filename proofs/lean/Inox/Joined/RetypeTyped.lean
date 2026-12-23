@@ -24,48 +24,6 @@ open Logos
 
 set_option linter.unusedSectionVars false
 
-/-- The primitive types that Inox and the query have both. -/
-def bothPrim : Ty → Bool
-  | .IntegerType | .BooleanType | .RealType | .StringType | .BVType _ _ => true
-  | _ => false
-
-/-- The type of the elements of a type of sets that may be unknown. -/
-def elemO : Option Ty → Option Ty
-  | some (.SetType T) => some T
-  | _ => none
-
-/-- The types of the components of tuples of a type that may be unknown, of the kinds `ks`. -/
-def compsO (ks : List LK) : Option Ty → List (Option Ty)
-  | some (.TupleType Ts) => Ts.map some
-  | _ => ks.map fun _ => none
-
-mutual
-/-- The values of the kind `k`, of the type `T` of the input where it is known, are lowered to values
-of the type `A` of the query up to the types that sets, maps and constructions store. `Dk` accepts the
-instances of datatypes at the types of the input with the datatypes of the query. -/
-def rk (D : List Data) (Dk : Id → Option Ty → Id → Bool) : LK → Option Ty → Ty → Bool
-  | .int, _, .IntegerType | .bool, _, .BooleanType | .real, _, .RealType | .str, _, .StringType
-  | .code _, _, .IntegerType => true
-  | .bv s w, _, .BVType s' w' => s == s' && w == w'
-  | .char, _, .BVType s w => !s && w == 16
-  | .rm, _, .BVType s w => !s && w == 3
-  | .sbv w, _, .BVType s w' => !s && w == w'
-  | .fp e m, _, .BVType s w => !s && e + m == w
-  | .unit, _, .TupleType Ts => Ts.isEmpty
-  | .wrap c, _, .ADTType s [] => wrapOk D c.2 s
-  | .data i, T, .ADTType s [] => Dk i T s
-  | .tuple ks, T, .TupleType As => rks D Dk ks (compsO ks T) As
-  | .mset _ e, T, .SetType A => rk D Dk e (elemO T) A
-  | .mmap _ _ k w, _, .MapType A B => rk D Dk k none A && rk D Dk w none B
-  | .any, some T, A | .prim, some T, A => bothPrim T && tyBeq T A
-  | _, _, _ => false
-/-- `rk` position by position. -/
-def rks (D : List Data) (Dk : Id → Option Ty → Id → Bool) : List LK → List (Option Ty) → List Ty → Bool
-  | [], [], [] => true
-  | k :: ks, T :: Ts, A :: As => rk D Dk k T A && rks D Dk ks Ts As
-  | _, _, _ => false
-end
-
 variable [FunTyping] {O : Oracle} {P : Program} {D : List Data}
 
 /-- `v` is of the type `T` of the input where it is known. -/
@@ -141,15 +99,6 @@ theorem ofO_comps {ks : List LK} {T : Option Ty} {vs : List Value} (hl : vs.leng
       cases vs with
       | nil => simp at hl
       | cons v vs => exact .cons ofO_none (ih (by simpa using hl))
-
-theorem entryKeys_mem {a b : Value} : ∀ {es : List MapEntry}, MapEntry.MapEntry a b ∈ es →
-    a ∈ entryKeys es
-  | [], h => by cases h
-  | .MapEntry _ _ :: _, h => by
-    simp only [map_keys]
-    rcases List.mem_cons.mp h with h | h
-    · cases h; exact .head _
-    · exact .tail _ (entryKeys_mem h)
 
 variable {K : CMap} {C : Codes} {CT : DCodes} {Dk : Id → Option Ty → Id → Bool}
 
@@ -262,7 +211,7 @@ theorem hasV_retypeN (hD : DataOk D) (hK : RkData O P D K Dk) : ∀ (n : Nat) {k
       obtain ⟨a, b⟩ := e
       obtain ⟨a0, b0, hm, rfl, rfl⟩ := mem_retypeEs he
       obtain ⟨b1, hb⟩ := h.2.2.2 a0 b0 hm
-      obtain ⟨a1, -, ha, -⟩ := h.2.2.1 a0 (entryKeys_mem hm)
+      obtain ⟨a1, -, ha, -⟩ := h.2.2.1 a0 (mem_entryKeys hm)
       exact ⟨ih hr.1 hF.1 ofO_none ha, ih hr.2 hF.2.1 ofO_none hb⟩
     · next T A =>
       simp only [VKF] at h
