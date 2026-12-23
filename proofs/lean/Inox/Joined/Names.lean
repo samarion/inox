@@ -1031,24 +1031,36 @@ def readLowering (certificate : Sexp) (checked : Checked) : Option Names :=
   let session := (W.vars ++ W.funs ++ W.ctors ++ W.fields ++ W.apps ++ W.unints).map (·.2)
   some (W.rename (logosNames checked session.eraseDups))
 
-/-- The type of a sort of the session's table of symbols: the integers, the Booleans, or the
-function values of these. -/
-partial def symbolTy : Sexp → Option Ty
+/-- The type of a sort of the session's table of symbols: the integers, the Booleans, the
+datatypes without type parameters that `ds` names (the sorts of the table, by the names of the
+input), or the function values of these. -/
+partial def symbolTy (ds : List (String × Id)) : Sexp → Option Ty
   | .atom "Int" => some .IntegerType
   | .atom "Bool" => some .BooleanType
+  | .atom d => (ds.lookup d).map (.ADTType · [])
   | .expr (.atom "->" :: ts) => match ts.reverse with
-    | res :: args => match args.reverse.mapM symbolTy, symbolTy res with
+    | res :: args => match args.reverse.mapM (symbolTy ds), symbolTy ds res with
       | some As, some B => some (.FunctionType As B)
       | _, _ => none
     | [] => none
   | _ => none
 
+/-- The datatypes of the table of the solver's symbols, each sort with the name of the input that
+the table gives it, without its quotes. -/
+def symbolSorts (certificate : Sexp) : List (String × Id) :=
+  (sectionOf certificate "solver-symbols").filterMap fun
+    | .expr [.atom _, .atom "sort", .atom n, .atom d] =>
+      if d == "Int" || d == "Bool" then none
+      else some (d, n.replace "\"" "")
+    | _ => none
+
 /-- The functions that the certificate states apply function values (its `application`
 solver-symbols), with the types of these function values, as Logos reads their names
 (`logosNames`). A function whose type the table doesn't give as one of `symbolTy` is left out. -/
 def readApps (certificate : Sexp) (checked : Checked) : List (Id × Ty) :=
+  let ds := symbolSorts certificate
   let apps := (sectionOf certificate "solver-symbols").filterMap fun
-    | .expr [.atom f, .atom "application", _, ty] => match symbolTy ty with
+    | .expr [.atom f, .atom "application", _, ty] => match symbolTy ds ty with
       | some T@(.FunctionType _ _) => some (f, T)
       | _ => none
     | _ => none
