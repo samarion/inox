@@ -93,6 +93,12 @@ marked `answered`: it holds from a call that has a value to the body, which has 
 (`no_solutionQ_rules`). The assumption of the solver is false of a function that returns a representation, and a certificate
 that needs this assumption of one says nothing of the input.
 
+The result of a call of a function is read as the representation that the call builds, which the solver names
+by a function of its own. `quotientRead` (`QuotientRead.lean`) defines that function by the body of the
+function, with the representations that it builds in the place of their classes, so that its clauses are
+those of any other function. What the clauses say of two classes then holds of two calls that give them
+(`eqClauses`, `Certify/DefClauses.lean`).
+
 The clauses that the solver states of the classes of the terms of a query hold in its intended models
 (`quotX_holds`, `Certify/QuotientClauses.lean`), and the calls of the class functions and of the
 equivalences have values in them (`inv_quotCalls`), so that the unfoldings of these calls hold. Where
