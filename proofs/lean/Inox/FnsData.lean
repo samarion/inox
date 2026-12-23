@@ -174,13 +174,76 @@ theorem field_typing_enc (hO : O.Sound) (hT : O.Answered) {tps : List Id} {args 
     (by rw [fieldAt_enc N hB, erase_enc, he]) Q vars v
   rwa [fieldAt_enc N hB] at h
 
-/-- The values of the fields of a constructor below a size have encodings, where those of each field do. -/
+/-- A value of a type that a predicate refines is one of the type of which the predicate holds. -/
+theorem refine_iff (hO : O.Sound) (hT : O.Answered) (Q : Program) (tys : List TypeBinding)
+    (vars : List Binding) (v : Value) (x : Id) (F : Ty) (p : Expr) :
+    O.has_type Q (.Env tys vars) v (.RefinementType x F p) = true ↔
+      O.has_type Q (.Env tys vars) v F = true ∧
+        O.holds Q (.Env tys (.Binding x v :: vars)) p = true := by
+  constructor
+  · intro h
+    rw [(hT.so hO).has_type _ _ _ _ (hT.wf (q := .has_type ..) h)] at h
+    simpa only [env_bind, Bool.and_eq_true] using h
+  · intro h
+    refine hT.has_type_up hO ?_
+    simpa only [Oracle.rhsWith, Oracle.answer, env_bind, Bool.and_eq_true] using h
+
+/-- The predicates of `pred` hold of a value that relates to one of which they hold, in the types `tys` and
+`tys'`: the first direction of `PredsAlike`, of values that may hold functions. -/
+def PredsFwd (O : Oracle) (Ps P : Program) (N : Names) (R : Nat → Value → Value → Prop)
+    (E : Nat → Value → Value → Bool) (T0 : Nat → Ty) (S : Sig)
+    (pred : Kind → Id → Expr → Expr → Prop) (tys tys' : List TypeBinding) : Prop :=
+  ∀ k x p p', pred k x p p' → ∀ vars vars' v v', Rel O P N R E T0 S k v v' →
+    O.holds Ps (.Env tys (.Binding x v :: vars)) p = true →
+      O.holds P (.Env tys' (.Binding x v' :: vars')) p' = true
+
+/-- The invariant of the sort `s` at the type arguments `args`, if it has one, holds of a value of the
+encoding that relates to one of which it holds: the first direction of `InvAlike`. -/
+def InvFwd (O : Oracle) (Ps P : Program) (N : Names) (R : Nat → Value → Value → Prop)
+    (E : Nat → Value → Value → Bool) (T0 : Nat → Ty) (S : Sig) (s : Id) (args : List Ty)
+    (k : Kind) : Prop :=
+  ∀ g, S.invs s = some g → ∀ v v', Rel O P N R E T0 S k v v' →
+    O.invariant_holds Ps g args [] v = true → O.invariant_holds P g (encTys N args) [] v' = true
+
+theorem predsFwd_none {tys tys' : List TypeBinding} :
+    PredsFwd O Ps P N R E T0 S (fun _ _ _ _ => False) tys tys' := fun _ _ _ _ h => h.elim
+
+theorem invFwd_none {s : Id} {args : List Ty} {k : Kind} (hi : S.invs s = none) :
+    InvFwd O Ps P N R E T0 S s args k := fun g h => by rw [hi] at h; cases h
+
+/-- A value of the type of a field is one of the type that it refines. -/
+theorem field_base (hO : O.Sound) (hT : O.Answered) {pred : Id → Expr → Expr → Prop} {F F' B : Ty}
+    (h : FieldEnc N pred F F' B) {Q : Program} {tys : List TypeBinding} {vars : List Binding} {v : Value}
+    (hv : O.has_type Q (.Env tys vars) v F = true) : O.has_type Q (.Env tys vars) v B = true := by
+  induction h with
+  | base => exact hv
+  | refine _ _ ih => exact ih ((refine_iff hO hT _ _ _ _ _ _ _).1 hv).1
+
+/-- A value of the type `B` of the encoding that relates to one of the type `F` of a field, which refines
+`B`, is of the type of the field of the encoding. -/
+theorem field_fwd (hO : O.Sound) (hT : O.Answered) {tps : List Id} {args : List Ty}
+    (hl : args.length = tps.length) {pred : Kind → Id → Expr → Expr → Prop} {k : Kind}
+    (hp : PredsFwd O Ps P N R E T0 S pred (bind_types tps args []) (bind_types tps (encTys N args) []))
+    {F F' B : Ty} (h : FieldEnc N (pred k) F F' B) (he : erase (fieldAt tps args B) = fieldAt tps args B)
+    {w u' : Value} (hr : Rel O P N R E T0 S k w u')
+    (hu : O.has_type P (.Env [] []) u' (encTy N (fieldAt tps args B)) = true) (vars vars' : List Binding)
+    (hw : O.has_type Ps (.Env (bind_types tps args []) vars) w F = true) :
+    O.has_type P (.Env (bind_types tps (encTys N args) []) vars') u' F' = true := by
+  induction h with
+  | base hB => rw [(field_typing_enc hO hT hl hB he P vars' u').1]; exact hu
+  | refine _ hx ih =>
+    obtain ⟨h1, h2⟩ := (refine_iff hO hT _ _ _ _ _ _ _).1 hw
+    exact (refine_iff hO hT _ _ _ _ _ _ _).2 ⟨ih he hu h1, hp _ _ _ _ hx vars vars' _ _ hr h2⟩
+
+/-- The values of the fields of a constructor below a size have encodings, where those of each field do,
+and the predicates that refine the types of the fields hold of the encodings (`PredsFwd`). -/
 theorem fields_fwdBelow (hO : O.Sound) (hT : O.Answered) {tps : List Id} {args : List Ty} {n : Nat}
-    (hl : args.length = tps.length) {field : Ty → Kind → Prop}
+    (hl : args.length = tps.length) {pred : Kind → Id → Expr → Expr → Prop} {field : Ty → Kind → Prop}
+    (hp : PredsFwd O Ps P N R E T0 S pred (bind_types tps args []) (bind_types tps (encTys N args) []))
     (hfe : ∀ T k, field T k → erase T = T)
     (hf : ∀ T k, field T k → FwdBelow O Ps P N R E T0 S T (encTy N T) k n)
     {ps ps' : List Param} {ks : List Kind}
-    (h : FieldsEnc N (fun _ _ _ _ => False) field tps args ps ps' ks) :
+    (h : FieldsEnc N pred field tps args ps ps' ks) :
     ∀ vs, (∀ v ∈ vs, sizeOf v < n) → ∀ vars,
       O.params_have_types Ps (.Env (bind_types tps args []) vars) vs ps = true →
       ∃ ws vs', equiv_values vs ws = true ∧
@@ -197,20 +260,21 @@ theorem fields_fwdBelow (hO : O.Sound) (hT : O.Answered) {tps : List Id} {args :
       rw [(hT.so hO).params_have_types _ _ _ _ (hT.wf (q := .params_have_types ..) hv)] at hv
       cases hv
   | @cons x x' F F' B k ps ps' ks hF hk _ ih =>
-    cases hF with
-    | refine _ hx => exact hx.elim
-    | base hB =>
     have he := hfe _ _ hk
-    have tS := field_typing hO hT hl hB he
-    have tP := field_typing_enc (N := N) hO hT hl hB he
     intro vs hs vars hv
     obtain ⟨u, us, rfl, h1, h2⟩ := (params_parts hO hT _ _ _ _ _ _).1 hv
-    rw [(tS Ps vars u).1] at h1
-    obtain ⟨w1, u', q1, t1, r1⟩ := hf _ _ hk u (hs u List.mem_cons_self) h1
+    have hB : erase B = B := by
+      clear h1 hv
+      induction hF with
+      | base h => exact h
+      | refine _ _ ih => exact ih hk he
+    have h0 := field_base hO hT hF h1
+    rw [(field_typing hO hT hl hB he Ps vars u).1] at h0
+    obtain ⟨w1, u', q1, t1, r1⟩ := hf _ _ hk u (hs u List.mem_cons_self) h0
     obtain ⟨ws, us', q2, t2, r2⟩ := ih us (fun v hv => hs v (List.mem_cons_of_mem _ hv)) _ h2
     refine ⟨w1 :: ws, u' :: us', by simp [q1, q2], fun vars' => ?_, .tupleCons r1 r2⟩
     refine (params_parts hO hT _ _ _ _ _ _).2 ⟨u', us', rfl, ?_, t2 _⟩
-    rw [(tP P vars' u').1]; exact t1
+    exact field_fwd hO hT hl hp hF he r1 t1 vars vars' (by rw [← has_type_ev hT q1]; exact h1)
 
 /-- The values of the fields of a constructor of the encoding below a size are of types that are
 determined, and relate to values of the fields of the constructor, where those of each field do. -/
@@ -264,12 +328,13 @@ theorem fields_encBelow (hO : O.Sound) (hT : O.Answered) {tps : List Id} {args :
       refine (params_parts hO hT _ _ _ _ _ _).2 ⟨u, us, rfl, ?_, t2 _⟩
       rw [(tS Ps vars u).1]; exact t1
 
-/-- The values of a sort below a size have encodings where those of its fields do below the size, for a
-sort without invariant whose fields have no refinements. -/
+/-- The values of a sort below a size have encodings where those of its fields do below the size, and where
+the predicates of the types of its fields (`PredsFwd`) and its invariant (`InvFwd`) hold of the encodings. -/
 theorem sort_fwdBelow (hO : O.Sound) (hT : O.Answered) {s : Id} {args : List Ty} {k : Kind}
-    {tps : List Id} {n : Nat} {field : Ty → Kind → Prop}
-    (h : SortEnc Ps P N S (fun _ _ _ _ => False) field s args k tps) (he : erase_all args = args)
-    (hi : S.invs s = none) (hfe : ∀ T k, field T k → erase T = T)
+    {tps : List Id} {n : Nat} {pred : Kind → Id → Expr → Expr → Prop} {field : Ty → Kind → Prop}
+    (h : SortEnc Ps P N S pred field s args k tps) (he : erase_all args = args)
+    (hp : PredsFwd O Ps P N R E T0 S pred (bind_types tps args []) (bind_types tps (encTys N args) []))
+    (hI : InvFwd O Ps P N R E T0 S s args k) (hfe : ∀ T k, field T k → erase T = T)
     (hf : ∀ T k, field T k → FwdBelow O Ps P N R E T0 S T (encTy N T) k n) :
     FwdBelow O Ps P N R E T0 S (.ADTType s args) (.ADTType s (encTys N args)) k (n + 1) := by
   have size : ∀ {c tys} {vs : List Value}, sizeOf (Value.ADTV c tys vs) < n + 1 →
@@ -281,8 +346,9 @@ theorem sort_fwdBelow (hO : O.Sound) (hT : O.Answered) {s : Id} {args : List Ty}
   have r0 := Inox.Bridge.resolve_all_empty hO
   have hS := h.sortS
   have hP := h.sortP
-  rw [hi] at hS hP
   have hcS := h.ctorS
+  unfold InvFwd at hI
+  generalize S.invs s = I at hS hP hI
   rcases Ps with ⟨fsS, csS, ssS, isS, eqS, ftS⟩
   rcases P with ⟨fsP, csP, ssP, isP, eqP, ftP⟩
   obtain ⟨s3, eqf, hss⟩ := hS
@@ -295,18 +361,27 @@ theorem sort_fwdBelow (hO : O.Sound) (hT : O.Answered) {s : Id} {args : List Ty}
     simp only [hss, env_types, r0] at hv'
     split at hv'
     · next c1 s2 fields hc =>
-      simp only [Bool.and_eq_true, decide_eq_true_eq, Bool.and_true] at hv'
-      obtain ⟨⟨rfl, htp⟩, hpar⟩ := hv'
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at hv'
+      obtain ⟨⟨rfl, htp⟩, hpar, -⟩ := hv'
       have htp := dec_true htp
       rw [r0] at htp
       subst htp
       obtain ⟨ps', ks, ⟨c1', hc'⟩, hk, hF⟩ := hcS c fields ⟨c1, hc⟩
-      obtain ⟨ws, vs', q, t, r⟩ := fields_fwdBelow (R := R) (E := E) (T0 := T0) hO hT h.len hfe hf hF vs (size hs) [] hpar
-      refine ⟨.ADTV c (erase_all args) ws, .ADTV c (erase_all (encTys N args)) vs',
-        Inox.Equivalent.ev_adt q, hT.has_type_up hO ?_, rel_ctor hk he h.noBag r⟩
-      simp only [Oracle.rhsWith, hc', hssP, env_types, r0, decide_true, Bool.true_and, Bool.and_true,
+      obtain ⟨ws, vs', q, t, r⟩ := fields_fwdBelow (R := R) (E := E) (T0 := T0) hO hT h.len hp hfe hf hF vs (size hs) [] hpar
+      have q := Inox.Equivalent.ev_adt (c := c) (tps := erase_all args) q
+      have hr := rel_ctor (R := R) (E := E) (T0 := T0) hk he h.noBag r
+      refine ⟨.ADTV c (erase_all args) ws, .ADTV c (erase_all (encTys N args)) vs', q, hT.has_type_up hO ?_, hr⟩
+      -- the invariant holds of the equivalent value, as that one is of the type too
+      have hw := (has_type_ev hT q _ _ _).symm.trans hv
+      rw [(hT.so hO).has_type _ _ _ _ (hT.wf (q := .has_type ..) hw)] at hw
+      simp only [hss, hc, env_types, Bool.and_eq_true] at hw
+      have hi := hw.2.2
+      simp only [Oracle.rhsWith, hc', hssP, env_types, r0, decide_true, Bool.true_and, Bool.and_eq_true,
         Oracle.answer]
-      exact t []
+      refine ⟨t [], ?_⟩
+      cases I with
+      | none => rfl
+      | some g => exact hI g rfl _ _ hr hi
     · cases hv'
   | _ => simp at hv'
 
@@ -328,7 +403,7 @@ theorem sort_encBelow (hO : O.Sound) (hT : O.Answered) {s : Id} {args : List Ty}
     have := List.sizeOf_lt_of_mem hv
     simp at hs
     omega
-  have fwd := sort_fwdBelow (R := R) (E := E) (T0 := T0) hO hT h he hi hfe fun T k h => (hf T k h).fwd
+  have fwd := sort_fwdBelow (R := R) (E := E) (T0 := T0) hO hT h he predsFwd_none (invFwd_none hi) hfe fun T k h => (hf T k h).fwd
   have r0 := Inox.Bridge.resolve_all_empty hO
   have hS := h.sortS
   have hP := h.sortP
@@ -412,6 +487,16 @@ def DataSorts (O : Oracle) (Ps P : Program) (S : Sig) (N : Names) (B : Ty → Ki
     ∃ tps, SortEnc Ps P N S (fun _ _ _ _ => False)
       (fun T k => DataTy B D T k ∧ erase T = T) s args k tps
 
+/-- The sorts `D` as `DataSorts` takes them, but that they may have invariants, which are those of their
+encodings (`Sig.invs`), and that their fields may be of types that refine such types by the predicates
+`pred`, at the type arguments and the type parameters of the sort. -/
+def DataSortsInv (O : Oracle) (Ps P : Program) (S : Sig) (N : Names)
+    (pred : Id → List Ty → List Id → Kind → Id → Expr → Expr → Prop) (B : Ty → Kind → Prop)
+    (D : Id → List Ty → Kind → Prop) : Prop :=
+  ∀ s args k, D s args k → erase_all args = args ∧
+    (∀ tys, O.resolve tys (.ADTType s args) = .ADTType s args) ∧
+    ∃ tps, SortEnc Ps P N S (pred s args tps) (fun T k => DataTy B D T k ∧ erase T = T) s args k tps
+
 /-- The types of `FnsTy`, in the environment `Te` of the elements, of kinds whose parts outside of
 functions have none, given the sorts `A` without functions. -/
 def FoFnsTy (S : Sig) (N : Names) (A : Id → Bool) (Te : Nat → Ty → Prop) (ok : Ty → Prop)
@@ -455,21 +540,28 @@ theorem data_fwdBelow (hO : O.Sound) (hT : O.Answered) {B : Ty → Kind → Prop
     simp only [encTy, encTys] at h2 ⊢
     exact tuple_fwdBelow hO hT h1 h2
 
-/-- The values of the sorts of `DataSorts` have encodings, where those of the types of `B` do. -/
+/-- The values of the sorts of `DataSortsInv` have encodings, where those of the types of `B` do, and where
+the invariants of the sorts and the predicates of the types of their fields hold of the encodings of values
+of which they hold. -/
 theorem sorts_fwdBelow (hO : O.Sound) (hT : O.Answered) {B : Ty → Kind → Prop}
-    {D : Id → List Ty → Kind → Prop} (hD : DataSorts O Ps P S N B D)
+    {pred : Id → List Ty → List Id → Kind → Id → Expr → Expr → Prop}
+    {D : Id → List Ty → Kind → Prop} (hD : DataSortsInv O Ps P S N pred B D)
+    (hp : ∀ s args k, D s args k → ∀ tps, args.length = tps.length → PredsFwd O Ps P N R E T0 S
+      (pred s args tps) (bind_types tps args []) (bind_types tps (encTys N args) []))
+    (hI : ∀ s args k, D s args k → InvFwd O Ps P N R E T0 S s args k)
     (hb : ∀ t k, B t k → erase t = t → ∀ n, FwdBelow O Ps P N R E T0 S t (encTy N t) k n) :
     ∀ n s args k, D s args k →
       FwdBelow O Ps P N R E T0 S (.ADTType s args) (.ADTType s (encTys N args)) k n
   | 0, _, _, _, _ => fun _ h => absurd h (Nat.not_lt_zero _)
   | n + 1, s, args, k, hd => by
-    obtain ⟨hea, hi, -, tps, hE⟩ := hD s args k hd
-    refine sort_fwdBelow hO hT hE hea hi (fun T k h => h.2) fun T k h => ?_
+    obtain ⟨hea, -, tps, hE⟩ := hD s args k hd
+    refine sort_fwdBelow hO hT hE hea (hp s args k hd tps hE.len) (hI s args k hd) (fun T k h => h.2)
+      fun T k h => ?_
     have := data_fwdBelow (R := R) (E := E) (T0 := T0) (tys := []) (n := n) hO hT (B := B)
       (fun t k h he => by
         rw [Inox.Bridge.resolve_empty hO]
         exact hb t k h he n)
-      (fun s args k hd => (hD s args k hd).2.2.1 []) (sorts_fwdBelow hO hT hD hb n) h.1 h.2
+      (fun s args k hd => (hD s args k hd).2.1 []) (sorts_fwdBelow hO hT hD hp hI hb n) h.1 h.2
     rwa [Inox.Bridge.resolve_empty hO] at this
 
 end

@@ -2,6 +2,7 @@
 import Inox.BagInput.Functions
 import Inox.BagInput.LamsEncOf
 import Inox.BagInput.CheckFns
+import Inox.BagInput.InvFwd
 import Inox.FnVars
 
 /-!
@@ -99,10 +100,12 @@ def varFnsCheck (C : Coverage) : Bool :=
       dataCheck (foPosTyCheck C Te) C.fnSorts t k
 
 /-- Whether the sorts of the coverage whose fields hold functions do so in types of `foPosTyCheck` and in
-these sorts (`DataSorts`). -/
+these sorts, or in types that refine such types (`DataSortsInv`), and whether their invariants and these
+predicates are encoded. -/
 def varSortsCheck (C : Coverage) (Ps P : Program) : Bool :=
   C.fnSorts.isEmpty || typesBelow C C.elems &&
-    dataSortsCheck C.names C.sig (foPosTyCheck C C.elems) C.fnSorts Ps P
+    sortsInvCheck C (fnRefs C Ps P) (foPosTyCheck C C.elems) Ps P && invsFwdCheck C &&
+      refsFwdCheck C (fnRefs C Ps P)
 
 section
 variable {O : Oracle} {L : BagLink} {C : Coverage} {R0 Re : InputRead}
@@ -147,7 +150,8 @@ theorem varsFwd_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF : O
     (hok : C.Ok) (h : coverCheck L C R0 Re = true)
     (hi : Interprets Re.interps (mergeInterps C.plain.sig Re)) (hc : sigOfCheck C = true)
     (hU : UnintsAt C R0.program Re.program (elemsAt C)) (hne : R0.program ≠ Re.program)
-    (htot : R0.total = Re.total) (hsc : varSigCheck C R0.program = true) (hvc : varFnsCheck C = true)
+    (htot : R0.total = Re.total) (hfns : C.sig.fns = []) (hsc : varSigCheck C R0.program = true)
+    (hvc : varFnsCheck C = true)
     (hvs : varSortsCheck C R0.program Re.program = true) {n : Nat} (hbl : belowCheck C = true) (how : ownCheck C R0 Re n = true) (hel : elemsCheck C R0 Re n = true)
     {Ls : List LambdaEntry} (hf : FnsForward O C R0 Re Ls) {plain : Ty → Prop}
     (hk : VarKeeps (varOracle O C R0 Re Ls) C R0 Re plain) :
@@ -216,15 +220,30 @@ theorem varsFwd_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF : O
           exact ⟨w, f', q, h1, by rw [← ha, hl]; exact h2⟩) ht hc.2
     exact ⟨e, henc⟩
   -- the sorts whose fields hold functions
-  have sorts : DataSorts O1 R0.program Re.program (sigOf C) C.names
+  have sorts : DataSortsInv O1 R0.program Re.program (sigOf C) C.names
+      (fun s args tps k x p p' => (k, x, p, p') ∈ refsFor (fnRefs C R0.program Re.program) s args tps)
       (fun t k => foPosTyCheck C C.elems t k = true) (fun s args k => (s, args, k) ∈ C.fnSorts) := by
     simp only [varSortsCheck, Bool.or_eq_true, List.isEmpty_iff, Bool.and_eq_true] at hvs
     rcases hvs with hvs | hvs
     · intro s args k hd
       rw [hvs] at hd; cases hd
-    · exact (dataSortsCheck_sound hO1 (fun _ _ h => h) hvs.2).move fun _ _ h => h
+    · exact (sortsInvCheck_sound hO1 (fun _ _ h => h) hvs.1.1.2).move
+  -- no quantifier ranges over functions
+  have hW : OneWay O1 R0.program Re.program C.names (relAt O1 C R0 Re) (fun _ => veq O1 R0.program)
+      (elemsAt C) (sigOf C) := fun _ _ _ _ ⟨_, h, _⟩ => by simp [hfns] at h
+  obtain ⟨hpe, hsk⟩ := coverCheck_skips h
   have sortsFwd := sorts_fwdBelow (R := relAt O1 C R0 Re) (E := fun _ => veq O1 R0.program)
     (T0 := elemsAt C) (S := sigOf C) hO1 hT1 sorts
+    (fun s args k hs tps _ => by
+      simp only [varSortsCheck, Bool.or_eq_true, List.isEmpty_iff, Bool.and_eq_true] at hvs
+      rcases hvs with hvs | hvs
+      · rw [hvs] at hs; cases hs
+      · exact predsFwd_of_check hB hok hfa hFn hW hpe hsk hR1 hT1 hvs.2 hcov)
+    (fun s args k hs => by
+      simp only [varSortsCheck, Bool.or_eq_true, List.isEmpty_iff, Bool.and_eq_true] at hvs
+      rcases hvs with hvs | hvs
+      · rw [hvs] at hs; cases hs
+      · exact invsFwd_of_check hB hok hfa hFn hW hpe hsk hR1 hT1 hvs.1.2 hcov hs)
   intro Te k t t' hm tys tys' hT vars vars' v hv
   have hv1 := List.all_eq_true.1 hvc _ hm
   simp only [Bool.and_eq_true] at hv1
@@ -234,17 +253,17 @@ theorem varsFwd_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF : O
   have hd := dataCheck_sound (B := fun t k => foPosTyCheck C Te t k = true) (fun _ _ h => h) _
     (Nat.lt_succ_self _) hdc
   have e := data_erase hO1 (tys := tys) (fun t k hc ht => (base hTe hT t k hc ht).1)
-    (fun s args k hs => ⟨(sorts s args k hs).2.2.1 tys, (sorts s args k hs).1⟩) hd he1
+    (fun s args k hs => ⟨(sorts s args k hs).2.1 tys, (sorts s args k hs).1⟩) hd he1
   obtain ⟨w, v', h1, h2, h3⟩ := FwdBelow.typed hO1 hT1 hT e (fun n =>
     data_fwdBelow hO1 hT1 (tys := tys) (fun t k hc ht => (base hTe hT t k hc ht).2.below hT1 n)
-      (fun s args k hs => (sorts s args k hs).2.2.1 tys)
+      (fun s args k hs => (sorts s args k hs).2.1 tys)
       (fun s args k hs => by
         refine sortsFwd (fun t k hc ht n => ?_) n s args k hs
         have hTe0 : typesBelow C C.elems = true := by
           simp only [varSortsCheck, Bool.or_eq_true, List.isEmpty_iff, Bool.and_eq_true] at hvs
           rcases hvs with hvs | hvs
           · rw [hvs] at hs; cases hs
-          · exact hvs.1
+          · exact hvs.1.1.1
         have := (base hTe0 hcov t k hc ht).2.below hT1 n
         rwa [Inox.Bridge.resolve_empty hO1] at this) hd he1) vars vars' hv
   exact ⟨w, v', h1, .inr hfr, h2, h3⟩
@@ -263,7 +282,7 @@ theorem solution_vars (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF 
     ∃ vs', InputSolution (varOracle O C R0 Re Ls) Re vs' :=
   solution_at (encOracle_sound hO hTW hR hne) (encOracle_answered hO hTW hR hne) hok h hi hc hU
     (fun _ _ _ _ ⟨_, h, _⟩ => by simp [hfns] at h)
-    (varsFwd_of hO hTW hR hTWF hok h hi hc hU hne htot hsc hvc hvs hbl how hel hf hk)
+    (varsFwd_of hO hTW hR hTWF hok h hi hc hU hne htot hfns hsc hvc hvs hbl how hel hf hk)
     (hs.sameAt (encOracle_sameAt hO hTW hR hne))
 
 /-- The computed hypotheses of `no_solution_of_checkVars`, each with its name. -/

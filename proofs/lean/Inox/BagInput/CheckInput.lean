@@ -86,8 +86,6 @@ theorem checkVars_interps (L : BagLink) (C : Coverage) (G0 : List Instance) (LC 
   have hl : ∀ g Gi Ge Le Cc, lamsEncCheck C g { R0 with interps := is } Re Gi Ge Le Cc =
       lamsEncCheck C g R0 Re Gi Ge Le Cc := fun _ _ _ _ _ => by
     simp only [lamsEncCheck, lamsCheckC, lamCheckC, lamTypedCheck, t, i]
-  have hs : ∀ B F, dataSortsCheck C.names C.sig B F ({ R0 with interps := is } : InputRead).program Re.program =
-      dataSortsCheck C.names C.sig B F R0.program Re.program := fun _ _ => rfl
   have hv : varSortsCheck C ({ R0 with interps := is } : InputRead).program Re.program =
       varSortsCheck C R0.program Re.program := by unfold varSortsCheck; rfl
   have h1 : fitCheck C { R0 with interps := is } = fitCheck C R0 := rfl
