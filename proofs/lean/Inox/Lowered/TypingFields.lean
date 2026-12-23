@@ -17,7 +17,7 @@ namespace Inox.Lowered
 
 open Inox.Semantics
 
-variable {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
+variable {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.Answered)
 
 /-- The field `j` of values whose fields `LTypedPs` types: its value, its lowering and its kind,
 of its type in the environment with the values of the fields before it bound. -/

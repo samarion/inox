@@ -51,7 +51,7 @@ theorem zip_zip_snd : ∀ (tparams : List Id) (tps : List Ty),
 
 /-- A field of the declared type `U`, typed where the type parameters of its datatype are bound
 to the type arguments `tps`, is of its type at these type arguments (`fieldTyAt`). -/
-theorem fieldTyAt_typed {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P)
+theorem fieldTyAt_typed {O : Oracle} (hO : O.Sound) (hTW : O.Answered)
     {ok : Id → Bool} (hP : Inox.Local.PlainSorts P ok)
     {tparams : List Id} {tps : List Ty} {E : Env} {u : Value} {U T : Ty}
     (hE : env_types E = bind_types tparams tps [])
@@ -119,7 +119,7 @@ theorem closedTy_some {T T' : Ty} (h : pathClosedTy T = some T') :
   · cases h
 
 /-- A value of a type is of the type without the refinements around it. -/
-theorem has_type_stripRefs {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
+theorem has_type_stripRefs {O : Oracle} (hO : O.Sound) (hTW : O.Answered)
     {P : Program} {E : Env} {v : Value} :
     ∀ {T : Ty}, O.has_type P E v T = true → O.has_type P E v (stripRefs T) = true
   | .RefinementType _ B _, h => by
@@ -192,7 +192,7 @@ noncomputable def depEnv (O : Oracle) (R : InputRead) (bs : List Binding) (δ : 
   (δ.map fun d => .Binding d.1 (inVal O R bs d.2)) ++ bs
 
 /-- A value of a type that mentions no variable is of it in every environment of variables. -/
-theorem has_type_open {O : Oracle} {P' : Program} (hT : O.TypingWF P') {P : Program} {v : Value}
+theorem has_type_open {O : Oracle} (hT : O.Answered) {P : Program} {v : Value}
     {T : Ty} {E : List Binding} (hc : closedIn 100 [] T = true)
     (ht : O.has_type P (.Env [] []) v T = true) : O.has_type P (.Env [] E) v T = true := by
   have := hT.respecting _ _ (sq_has_type_closed (P := P) (v := v) (tys := []) (E := []) (E' := E) hc)
@@ -250,7 +250,7 @@ theorem sigma_comp {O : Oracle} {P : Program} {a : Expr} {f : Expr → Value} :
       exact hwT
 
 /-- A value of a type of tuples, dependent or not, is a tuple. -/
-theorem tuple_of_compTys {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
+theorem tuple_of_compTys {O : Oracle} (hO : O.Sound) (hTW : O.Answered)
     {P : Program} {E : Env} {v : Value} {T : Ty} {ts : List Ty} (hT : partTys T = some ts)
     (h : O.has_type P E v T = true) : ∃ vs, v = .TupleV vs := by
   cases T <;> simp only [partTys, reduceCtorEq] at hT
@@ -770,7 +770,7 @@ theorem fevalA_of_boolA {A : Asm} {G : Graph} {O : Oracle} {P : Program} {n : In
   | Stuck => rw [hv] at h; cases h
   | OutOfFuel => rw [hv] at h; cases h
 
-theorem params_have_types_single {O : Oracle} {PW : Program} (hTW : O.TypingWF PW)
+theorem params_have_types_single {O : Oracle} (hTW : O.Answered)
     {P : Program} {env : Env} {v : Value} {x : Id} {T : Ty}
     (hv : O.has_type P env v T = true) :
     O.params_have_types P env [v] [.Param x T] = true := by

@@ -35,7 +35,7 @@ def ParamsOpen (O : Oracle) (P : Program) : Env → List Value → List Param �
   | _, _, _ => False
 
 section Semantics
-variable {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {P : Program}
+variable {O : Oracle} (hO : O.Sound) (hTW : O.Answered) {P : Program}
 
 include hTW
 

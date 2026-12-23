@@ -441,7 +441,7 @@ theorem ftruth_all_at {A : Asm} {G : Graph} {m : Int} {env : Env} {t t' : Expr}
   exact h
 
 /-- A step of `stepL` keeps whether the proposition holds or fails, with each fuel. -/
-theorem stepL_truth (hO : O.Sound) (hTW : O.TypingWF P) {fns : List FunDef} {cs : List Constructor}
+theorem stepL_truth (hO : O.Sound) (hTW : O.Answered) {fns : List FunDef} {cs : List Constructor}
     {ss : List ADTSort} {is : List Interpretation} {eqm : FunctionEquality} {ft : FunctionTypes}
     (hP : P = .Program fns cs ss is eqm ft) {fe : Bool} (hfe : fe = true → IsExt P) (s : Step) :
     ∀ (p : List Nat) (e e' : Expr), stepL cs ss fe s p e = some e' →
@@ -520,7 +520,7 @@ def stepsPartialXL (cs : List Constructor) (ss : List ADTSort) (fns : List FunDe
 section
 variable {O : Oracle} {P : Program}
 
-theorem stepXL_refines (hO : O.Sound) (hTW : O.TypingWF P) {fns : List FunDef} {cs : List Constructor}
+theorem stepXL_refines (hO : O.Sound) (hTW : O.Answered) {fns : List FunDef} {cs : List Constructor}
     {ss : List ADTSort} {is : List Interpretation} {eqm : FunctionEquality} {ft : FunctionTypes}
     (hP : P = .Program fns cs ss is eqm ft) {fe : Bool} (hfe : fe = false → funEq P = false)
     (hfe' : fe = true → funEq P = true) (Fs : List Fact) (s0 : Step) (e e1 : Expr)
@@ -529,7 +529,7 @@ theorem stepXL_refines (hO : O.Sound) (hTW : O.TypingWF P) {fns : List FunDef} {
   · exact stepX_refines hO hTW hP hfe Fs s0 e e1 h
   · exact refinesT_of_truth (stepL_truth hO hTW hP (fun h => isExt_of_funEq (hfe' h)) s0 _ e e1 h)
 
-theorem stepsApplyXL_refines (hO : O.Sound) (hTW : O.TypingWF P) {fns : List FunDef} {cs : List Constructor}
+theorem stepsApplyXL_refines (hO : O.Sound) (hTW : O.Answered) {fns : List FunDef} {cs : List Constructor}
     {ss : List ADTSort} {is : List Interpretation} {eqm : FunctionEquality} {ft : FunctionTypes}
     (hP : P = .Program fns cs ss is eqm ft) {fe : Bool} (hfe : fe = false → funEq P = false)
     (hfe' : fe = true → funEq P = true) (Fs : List Fact) :
@@ -543,7 +543,7 @@ theorem stepsApplyXL_refines (hO : O.Sound) (hTW : O.TypingWF P) {fns : List Fun
     exact refinesT_trans hO (stepXL_refines hO hTW hP hfe hfe' Fs s0 e e1 h1)
       (stepsApplyXL_refines hO hTW hP hfe hfe' Fs steps e1 e' h2)
 
-theorem stepsPartialXL_refines (hO : O.Sound) (hTW : O.TypingWF P) {fns : List FunDef} {cs : List Constructor}
+theorem stepsPartialXL_refines (hO : O.Sound) (hTW : O.Answered) {fns : List FunDef} {cs : List Constructor}
     {ss : List ADTSort} {is : List Interpretation} {eqm : FunctionEquality} {ft : FunctionTypes}
     (hP : P = .Program fns cs ss is eqm ft) {fe : Bool} (hfe : fe = false → funEq P = false)
     (hfe' : fe = true → funEq P = true) (Fs : List Fact) :

@@ -112,7 +112,7 @@ theorem ofV_collPrim {D : List Data} {A : Ty} {p : PK} (h : collPrim A = some p)
   (collPrim_has (T := fun _ _ => none) (Cd := fun _ _ => False) h hv).2
 
 section
-variable {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
+variable {O : Oracle} (hO : O.Sound) (hTW : O.Answered)
 include hO hTW
 
 /-- A value of a refinement of a primitive type of the query is a value of that type. -/
@@ -335,7 +335,7 @@ theorem exists_map_of {α β : Type} {f : α → β} {Q : α → Prop} : ∀ {ws
     exact ⟨a :: l, by simp [ha, hl], List.forall_mem_cons.mpr ⟨hq, hql⟩⟩
 
 section
-variable (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
+variable (hO : O.Sound) (hTW : O.Answered)
 include hO hTW
 
 /-- The elements of a set are typed where the set has the value of a typed set. -/

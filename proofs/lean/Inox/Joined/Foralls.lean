@@ -683,7 +683,7 @@ theorem chainGuard_eval {α : Type} {A : Asm} {G : Graph} {O : Oracle} {P : Prog
 
 /-- A quantifier that holds has instances, at values that aren't determined not to be of the types of
 its parameters, that hold, but for those that get stuck under `PartialFunctions`. -/
-theorem forall_true_open {G : Graph} {O : Oracle} (hO : O.Sound) {P' : Program} (hTW : O.TypingWF P')
+theorem forall_true_open {G : Graph} {O : Oracle} (hO : O.Sound) (hTW : O.Answered)
     {P : Program} {fuel : Int} {env : Env} {ps : List Param} {body : Expr}
     (h : ftruth G O P fuel env (.Forall ps body) = .Ok true) :
     ∀ vs, ¬O.DetC QEquiv.SQ
@@ -1171,7 +1171,7 @@ theorem has_uwitV {O : Oracle} {Q : Program} {E : Env} (hO : O.Sound) (hTW : O.T
     exact tupWit_of hO hTW hk h'
   | _ => exact .inl (has_witV hO h (by simpa [uwitKind] using hk))
 
-theorem tps_spec {O : Oracle} {Q : Program} (hO : O.Sound) (hTW : O.TypingWF Q) (vars : List Binding)
+theorem tps_spec {O : Oracle} (hO : O.Sound) (hTW : O.Answered) (vars : List Binding)
     {nm : Id → List Ty → Id} :
     ∀ {ps : List Param} {ws : List Value} {bs : List Binding} {E : Env},
       O.params_have_types Q E ws ps = true → bind_all (param_ids ps) ws = .Ok bs →
@@ -1523,7 +1523,7 @@ theorem chainCheck_eval {S : LSig} {Γ : Id → Option (Expr × LK)} {W : Id →
 
 /-- A value of the base of a chain of refinements that satisfies each of their predicates is of
 the chain. -/
-theorem refChainB_has_type {O : Oracle} {PW : Program} (hTW : O.TypingWF PW) {Ps : Program} {env : Env} {v : Value} :
+theorem refChainB_has_type {O : Oracle} (hTW : O.Answered) {Ps : Program} {env : Env} {v : Value} :
     ∀ (T b : Ty) (rs : List (Id × Expr)), refChainB T = some (b, rs) → WitV.WitV0 v b →
       (∀ a ∈ rs, O.DetC QEquiv.SQ (.holds Ps (env_bind env a.1 v) a.2) true) →
       O.DetC QEquiv.SQ (.has_type Ps env v T) true
@@ -1576,7 +1576,7 @@ theorem drop_cons_spec {full us : List Value} {v : Value} {i : Nat} (hi : 1 ≤ 
 
 /-- The components of a tuple of the bases of a domain of tuples that satisfy the predicates of
 their refinements are of their types. -/
-theorem domParts_tuple {O : Oracle} {PW : Program} (hTW : O.TypingWF PW) {Ps : Program} {env : Env} {full : List Value} :
+theorem domParts_tuple {O : Oracle} (hTW : O.Answered) {Ps : Program} {env : Env} {full : List Value} :
     ∀ (Ts : List Ty) (i : Nat) (us : List Value) (bs : List Ty) (parts : List (Binds × Expr)),
       domParts [] i (Ts.map fun T => (none, T)) = some (bs, parts) → 1 ≤ i →
       full.drop (i - 1) = us → List.Forall₂ WitV.WitV0 us bs →
@@ -1611,7 +1611,7 @@ theorem domParts_tuple {O : Oracle} {PW : Program} (hTW : O.TypingWF PW) {Ps : P
 
 /-- The components of a dependent tuple of the bases of a domain of tuples that satisfy the
 predicates of their refinements are of their types. -/
-theorem domParts_sigma {O : Oracle} {PW : Program} (hTW : O.TypingWF PW) {Ps : Program} {env : Env} {full : List Value} (U : Ty) :
+theorem domParts_sigma {O : Oracle} (hTW : O.Answered) {Ps : Program} {env : Env} {full : List Value} (U : Ty) :
     ∀ (ps : List Param) (names : Binds) (i : Nat) (us : List Value) (bs : List Ty)
       (parts : List (Binds × Expr)),
       domParts names i (ps.map (fun | .Param y T => (some y, T)) ++ [(none, U)]) =
@@ -1660,7 +1660,7 @@ theorem domParts_sigma {O : Oracle} {PW : Program} (hTW : O.TypingWF PW) {Ps : P
 
 /-- A tuple of the bases of a domain of tuples that satisfies the predicates of their refinements
 is of the domain. -/
-theorem tupDom_has_type {O : Oracle} {PW : Program} (hTW : O.TypingWF PW) {Ps : Program} {env : Env} {T : Ty} {bs : List Ty}
+theorem tupDom_has_type {O : Oracle} (hTW : O.Answered) {Ps : Program} {env : Env} {T : Ty} {bs : List Ty}
     {parts : List (Binds × Expr)} {vs : List Value} (h : tupDom T = some (bs, parts))
     (hw : List.Forall₂ WitV.WitV0 vs bs)
     (hall : ∀ a ∈ parts, O.DetC QEquiv.SQ (.holds Ps (bindsEnv env vs a.1) a.2) true) :

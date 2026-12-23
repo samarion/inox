@@ -628,7 +628,7 @@ theorem altsClauses_sound (hty : LogosTyping) (hwf : model_wf M) (hvals : ValsOk
   rfl
 
 section
-variable (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
+variable (hO : O.Sound) (hTW : O.Answered)
 include hO hTW
 
 theorem tyK_has {P : Program} {v : Value} : ∀ {n : Nat} {tenv : List TypeBinding} {T : Ty} {k : SK}

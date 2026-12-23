@@ -119,7 +119,7 @@ def nullaryRefs (D : List Data) (cs : List Constructor) (ss : List ADTSort) (K :
 variable [FunTyping] [FunCodes] {O : Oracle}
 
 /-- A constructor that `nullaryOf` accepts lowers a value of the sort, of no fields. -/
-theorem typingOf_nullary (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
+theorem typingOf_nullary (hO : O.Sound) (hTW : O.Answered)
     {fns : List FunDef} {cs : List Constructor} {ss : List ADTSort} {is : List Interpretation}
     {fe : FunctionEquality} {ft : FunctionTypes} {K : CMap} {C : Codes} {sI c' : Id}
     (h : nullaryOf cs ss K sI c' = true) :
@@ -143,7 +143,7 @@ theorem typingOf_nullary (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
   · cases h
 
 /-- The terms that `nullaryRefs` gives hold values of the sorts that it gives them. -/
-theorem nullaryRefs_hold {D : List Data} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
+theorem nullaryRefs_hold {D : List Data} (hO : O.Sound) (hTW : O.Answered)
     {fns : List FunDef} {cs : List Constructor} {ss : List ADTSort} {is : List Interpretation}
     {fe : FunctionEquality} {ft : FunctionTypes} {K : CMap} {C : Codes} {CT : DCodes} {M : SmtModel}
     {ts : List SmtTerm} :

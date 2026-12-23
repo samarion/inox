@@ -152,7 +152,7 @@ structure AtomsOk (O : Oracle) (Ps : Program) (K : CMap) (C : Codes)
   rel : ∀ k, atomR k = true → ∀ v w, Has N Cd k v → VK K C .any v w CT → VK K C k v w CT
 
 section Sound
-variable {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {Ps : Program}
+variable {O : Oracle} (hO : O.Sound) (hTW : O.Answered) {Ps : Program}
   {K : CMap} {C : Codes} {N : Id → List Ty → Option (Id × List LK)}
   {Cd : Id → Value → Prop} {CT : DCodes} {atomH : List TypeBinding → Ty → LK → Bool}
   {atomR : LK → Bool}

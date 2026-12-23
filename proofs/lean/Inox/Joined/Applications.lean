@@ -293,7 +293,7 @@ theorem sdInts_nodup (bs : List Binding) (x : Id) : (sdInts bs x).Nodup := by
   · exact List.nodup_nil
 
 /-- A set of distinct integers is of the type of sets of integers. -/
-theorem has_type_intSet {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
+theorem has_type_intSet {O : Oracle} (hO : O.Sound) (hTW : O.Answered)
     {P : Program} (env : Env) {is : List Int} (hn : is.Nodup) :
     O.has_type P env (.SetV .IntegerType (is.map .IntV)) (.SetType .IntegerType) = true := by
   refine (Inox.Lowered.has_type_set hO hTW).mpr ⟨_, _, rfl, ?_, fun x hx => ?_, 0, ?_⟩
@@ -1171,7 +1171,7 @@ noncomputable def typingGraph (cd : Ty → Value → Int) (O : Oracle) (R : Inpu
 
 /-- A value of an uninterpreted function in the evaluator of the proofs is its value in the
 semantics. -/
-theorem unintSem_of_eval {O : Oracle} (hO : O.Sound) {Ps : Program} (hTW : O.TypingWF Ps)
+theorem unintSem_of_eval {O : Oracle} (hO : O.Sound) (hTW : O.Answered)
     {n : Int} {u : Id} {vs : List Value} {v : Value} (h : unintEval O Ps n u vs = .Ok v) :
     unintSem O Ps n u vs = .Ok v := by
   unfold unintEval at h
@@ -2444,7 +2444,7 @@ theorem appFun_stuck {O : Oracle} {R : InputRead} {K : CMap}
 
 /-- With codes at erased types that give the function values of one class one code, results of one
 class are lowered alike (`resOk_csame`), function values in their fields included. -/
-theorem appFun_app_classN {O : Oracle} (hO : O.Sound) {P' : Program} (hTW : O.TypingWF P')
+theorem appFun_app_classN {O : Oracle} (hO : O.Sound) (hTW : O.Answered)
     {R : InputRead} {K : CMap} (hC : ClassCd O R.program cd)
     {τ τs : List (Id × Id)} {μ : List (Ty × Id)} {fg cg : List (Ty × Id)} {Ts : List Ty} {U : Ty}
     {j : Int} {w : Value} {xs xs' : List Value} {n : Int} {r : Value}
@@ -3997,7 +3997,7 @@ theorem feval_andA_true {A : Asm} {G : Graph} {O : Oracle} {P : Program} {n : In
     exact feval_andA_true fun c' hc' => h c' (List.mem_cons_of_mem _ hc')
 
 /-- The component of a tuple of a tuple type is of the type at its position. -/
-theorem nth_have_types {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) {E : Env} :
+theorem nth_have_types {O : Oracle} (hO : O.Sound) (hTW : O.Answered) {E : Env} :
     ∀ {Ts : List Ty} {vs : List Value} {i : Nat} {U : Ty},
       O.have_types P E vs Ts = true → Ts[i]? = some U →
       ∃ u, nth vs (i + 1) = .Ok u ∧ O.has_type P E u U = true
@@ -5275,7 +5275,7 @@ theorem dataHas_link {O : Oracle} {R : InputRead} {L : Link} {D : List Data}
     fun _ _ hs => ⟨fun _ hx => rich_has hs hx, fun _ hy => rich_vk hK hs hy⟩
 
 /-- `apply_has_type` of an oracle that types the values that it answers for. -/
-theorem apply_has_type_tw {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P)
+theorem apply_has_type_tw {O : Oracle} (hO : O.Sound) (hTW : O.Answered)
     {env : Env} {f : Value} {As : List Ty} {B : Ty}
     (hf : O.has_type P env f (.FunctionType As B) = true) {vs : List Value}
     (hvs : O.have_types P env vs As = true) {n : Int} {r : Value}
@@ -6549,7 +6549,7 @@ theorem conv_typed {cd : Value → Int} (hO : O.Sound) (hTQ : O.TypingWF (progra
     rw [pow2_eq (by omega)]
     cases m <;> decide
 
-theorem params_of_have_types (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) :
+theorem params_of_have_types (hO : O.Sound) (hTW : O.Answered) :
     ∀ (fs : List (Id × Ty)) (ws : List Value) (E : Env),
       (∀ E, O.have_types P E ws (fs.map Prod.snd) = true) →
       O.params_have_types P E ws (fs.map fun f => .Param f.1 f.2) = true
@@ -6670,14 +6670,14 @@ theorem wrap_has_type {O : Oracle} (hO : O.Sound) {D : List Data} {Rf : List Ref
     simp [hO.resolve_all]
   · cases hw
 
-theorem all_have_type_of {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) {E : Env} {t : Ty} :
+theorem all_have_type_of {O : Oracle} (hO : O.Sound) (hTW : O.Answered) {E : Env} {t : Ty} :
     ∀ {xs : List Value}, (∀ x ∈ xs, O.has_type P E x t = true) → O.all_have_type P E xs t = true
   | [], _ => by rw [(hTW.so hO).all_have_type]; twf
   | x :: xs, h => by
     up_typing
     simp only [h x (.head _), all_have_type_of hO hTW (fun y hy => h y (.tail _ hy)), Bool.and_self]
 
-theorem map_has_type_of {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) {E : Env} {t u : Ty} :
+theorem map_has_type_of {O : Oracle} (hO : O.Sound) (hTW : O.Answered) {E : Env} {t u : Ty} :
     ∀ {es : List MapEntry}, (∀ a b, MapEntry.MapEntry a b ∈ es →
       O.has_type P E a t = true ∧ O.has_type P E b u = true) → O.map_has_type P E es t u = true
   | [], _ => by rw [(hTW.so hO).map_has_type]; twf
@@ -6686,7 +6686,7 @@ theorem map_has_type_of {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.Typin
     simp only [(h a b (.head _)).1, (h a b (.head _)).2,
       map_has_type_of hO hTW (fun a' b' hm => h a' b' (.tail _ hm)), Bool.and_self]
 
-theorem all_have_type_mem {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) {E : Env} {t : Ty} :
+theorem all_have_type_mem {O : Oracle} (hO : O.Sound) (hTW : O.Answered) {E : Env} {t : Ty} :
     ∀ {xs : List Value}, O.all_have_type P E xs t = true → ∀ x ∈ xs, O.has_type P E x t = true
   | [], _, _, hx => by cases hx
   | y :: ys, h, x, hx => by
@@ -6696,7 +6696,7 @@ theorem all_have_type_mem {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.Typ
     · exact h.1
     · exact all_have_type_mem hO hTW h.2 x hx
 
-theorem map_has_type_mem {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) {E : Env} {t u : Ty} :
+theorem map_has_type_mem {O : Oracle} (hO : O.Sound) (hTW : O.Answered) {E : Env} {t u : Ty} :
     ∀ {es : List MapEntry}, O.map_has_type P E es t u = true → ∀ a b,
       MapEntry.MapEntry a b ∈ es → O.has_type P E a t = true ∧ O.has_type P E b u = true
   | [], _, _, _, hm => by cases hm
@@ -6756,7 +6756,7 @@ theorem mem_map_keys {x : Value} : ∀ {es : List MapEntry}, x ∈ map_keys es �
 section
 variable {cd : Ty → Value → Int} {O : Oracle} (hO : O.Sound) {D : List Data} {Rf : List Refinement}
   {eqs : List Equation} {extra : List FunDef} {τ τs : List (Id × Id)} {ds : Insts} {E : Id → Bool}
-  {M : List (Ty × Id)} {K : CMap} {P : Program} (hTW : O.TypingWF P)
+  {M : List (Ty × Id)} {K : CMap} (hTW : O.Answered)
   (hTQ : O.TypingWF (programWithR D Rf eqs extra fe)) {cs : List Constructor} {ss : List ADTSort}
   {fns : List FunDef} {I : Id → Option Id} {Cd : Id → Value → Prop} {C : Codes} {CT : DCodes}
   (hM : dataMapOk cs ss K D M = true) (hRC : RefCtors fns cs ss K D Rf I M)
@@ -6930,7 +6930,7 @@ theorem sm_has_type {fk : Ty → Option LK} {T' T : Ty} (hT : smTyOk D τ τs ds
 
 end
 
-theorem witV_has_type {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) {E : Env} {v : Value} {T : Ty}
+theorem witV_has_type {O : Oracle} (hO : O.Sound) (hTW : O.Answered) {E : Env} {v : Value} {T : Ty}
     (h : WitV v T) : O.has_type P E v T = true := witV_has hO hTW h
 
 theorem awit_has {O : Oracle} (hO : O.Sound) {Q : Program} (hTW : O.TypingWF Q) {ek : Ty → Option LK}
@@ -7273,7 +7273,7 @@ theorem gf_unint_ofTy {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typin
 
 /-- Where the evaluator of the proofs gets stuck on an uninterpreted function, the function has
 no value in the semantics, whatever the fuel. -/
-theorem unintSem_ne_of_stuck {O : Oracle} (hO : O.Sound) {Ps : Program} (hTW : O.TypingWF Ps)
+theorem unintSem_ne_of_stuck {O : Oracle} (hO : O.Sound) (hTW : O.Answered)
     {n : Int} {u : Id} {vs : List Value} (h : unintEval O Ps n u vs = .Stuck) (m : Int)
     (v : Value) : unintSem O Ps m u vs ≠ .Ok v := by
   intro hv
@@ -7542,8 +7542,7 @@ theorem gfFn_ty {O : Oracle} {R : InputRead} {u : Id} {Ts : List Ty} {U : Ty} {D
 /-- An expression of any type that holds in the semantics holds in the truth evaluator of the
 proofs, with some fuel, in programs of total and of partial functions
 (`Complete.ftruth_of_detC_holds`). -/
-theorem ftruth_of_holds {O : Oracle} (hO : O.Sound) (hR : O.Respects) {PW : Program}
-    (hTW : O.TypingWF PW) {P : Program} {E : Env} {p : Expr} (hh : O.holds P E p = true) :
+theorem ftruth_of_holds {O : Oracle} (hO : O.Sound) (hR : O.Respects) (hTW : O.Answered) {P : Program} {E : Env} {p : Expr} (hh : O.holds P E p = true) :
     ∃ n, ftruth noGraph O P n E p = .Ok true :=
   Inox.Complete.ftruth_of_detC_holds hO hR hTW (hTW.true_detC _ (by simp [Question.IsExt]) hh)
 
@@ -8211,7 +8210,7 @@ theorem conjNegs_false {G : Graph} {O : Oracle} {P : Program} {m : Int} {env : E
 open Classical in
 /-- Where the members of the set `x` are constrained, `(forall ((y Int)) (=> (member y x) e))`,
 each integer member satisfies the predicate `e` of `y`. -/
-theorem setForall_members {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {P : Program} {n : Int}
+theorem setForall_members {O : Oracle} (hO : O.Sound) (hTW : O.Answered) {P : Program} {n : Int}
     {bs : List Binding} {x y : Id} {e : Expr} (hxy : x ≠ y) (hshape : pShape e = true)
     (hbt : pBoolT e = true) (hvars : ∀ z ∈ pVars e, z = y) {A : Ty} {xs : List Value}
     (hx : lookup_var bs x = .Ok (.SetV A xs)) (hints : ∀ w ∈ xs, ∃ a, w = .IntV a)
@@ -10942,7 +10941,7 @@ theorem guardUp_link {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L
 
 /-- The lowerings of a value of a type of tuples, from those of the values of the types of its
 components. -/
-theorem lowers_tup {O : Oracle} (hO : O.Sound) {P PW : Program} (hTW : O.TypingWF PW) {D : List Data}
+theorem lowers_tup {O : Oracle} (hO : O.Sound) {P PW : Program} (hTW : O.Answered) {D : List Data}
     {M : List (Ty × Id)} {K : CMap} {C : Codes}
     (hf : ∀ T A, fieldTyOk M T A = true → ∀ E v, O.has_type P (.Env [] E) v T = true →
       ∃ w, HasV D w A ∧ VR K C v w)
@@ -10993,7 +10992,7 @@ theorem lowers_tup {O : Oracle} (hO : O.Sound) {P PW : Program} (hTW : O.TypingW
 set_option linter.unusedTactic false in
 set_option linter.unnecessarySeqFocus false in
 /-- A lowering of a value of a type of primitive values is of the kinds of its values. -/
-theorem primKindTy_vk {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) {K : CMap}
+theorem primKindTy_vk {O : Oracle} (hO : O.Sound) (hTW : O.Answered) {K : CMap}
     {C : Codes} {CT : DCodes} {k : LK} {v w : Value} : ∀ {T : Ty}, primKindTy k T = true →
     ∀ {E : Env}, O.has_type P E v T = true → VR K C v w → VK K C k v w CT := by
   intro T hk

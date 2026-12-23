@@ -115,14 +115,14 @@ theorem captured_ctx_mono (hA : InstAgree (instL gt) (instL gt')) {e : Expr} {bs
 
 /-- `captured_check` with checks of the captured values that are kept. -/
 theorem captured_check_mono_of {e : Expr} : ∀ {bs : List Binding} {seen : List Id},
-    (∀ y a, Binding.Binding y a ∈ bs → ∀ t, value_checks O P gt t a = true →
-      value_checks O P gt' t a = true) →
+    (∀ y a, Binding.Binding y a ∈ bs → ∀ t, value_checks O P gt (O.lambdas P) t a = true →
+      value_checks O P gt' (O.lambdas P) t a = true) →
     (∀ a T, value_type O P gt a = some T → value_type O P gt' a = some T) →
     captured_check O P gt e seen bs = true → captured_check O P gt' e seen bs = true
   | [], _, _, _, h => by simp [captured_check]
   | .Binding y w :: rest, seen, ih, hvt, h => by
-    have ih' : ∀ z a, Binding.Binding z a ∈ rest → ∀ t, value_checks O P gt t a = true →
-        value_checks O P gt' t a = true := fun z a hm => ih z a (.tail _ hm)
+    have ih' : ∀ z a, Binding.Binding z a ∈ rest → ∀ t, value_checks O P gt (O.lambdas P) t a = true →
+        value_checks O P gt' (O.lambdas P) t a = true := fun z a hm => ih z a (.tail _ hm)
     simp only [captured_check] at h ⊢
     by_cases hy : occurs_free y e = true ∧ ¬mem_id y seen = true
     · rw [dite_eq_left hy, Bool.and_eq_true] at h ⊢
@@ -137,8 +137,8 @@ theorem captured_check_mono_of {e : Expr} : ∀ {bs : List Binding} {seen : List
       exact captured_check_mono_of ih' hvt h
 
 theorem values_check_mono_of : ∀ {ts : List Ty} {xs : List Value},
-    (∀ a ∈ xs, ∀ t, value_checks O P gt t a = true → value_checks O P gt' t a = true) →
-    values_check O P gt ts xs = true → values_check O P gt' ts xs = true
+    (∀ a ∈ xs, ∀ t, value_checks O P gt (O.lambdas P) t a = true → value_checks O P gt' (O.lambdas P) t a = true) →
+    values_check O P gt (O.lambdas P) ts xs = true → values_check O P gt' (O.lambdas P) ts xs = true
   | [], [], _, _ => by simp [values_check]
   | [], _ :: _, _, h => by simp [values_check] at h
   | _ :: _, [], _, h => by simp [values_check] at h
@@ -147,27 +147,27 @@ theorem values_check_mono_of : ∀ {ts : List Ty} {xs : List Value},
     exact ⟨ih a (.head _) t h.1, values_check_mono_of (fun b hb => ih b (.tail _ hb)) h.2⟩
 
 theorem all_check_mono_of {t : Ty} : ∀ {xs : List Value},
-    (∀ a ∈ xs, value_checks O P gt t a = true → value_checks O P gt' t a = true) →
-    all_check O P gt t xs = true → all_check O P gt' t xs = true
+    (∀ a ∈ xs, value_checks O P gt (O.lambdas P) t a = true → value_checks O P gt' (O.lambdas P) t a = true) →
+    all_check O P gt (O.lambdas P) t xs = true → all_check O P gt' (O.lambdas P) t xs = true
   | [], _, _ => by simp [all_check]
   | a :: xs, ih, h => by
     simp only [all_check, Bool.and_eq_true] at h ⊢
     exact ⟨ih a (.head _) h.1, all_check_mono_of (fun b hb => ih b (.tail _ hb)) h.2⟩
 
 theorem bag_check_mono_of {t : Ty} : ∀ {xs : List BagEntry},
-    (∀ a k, BagEntry.BagEntry a k ∈ xs → value_checks O P gt t a = true →
-      value_checks O P gt' t a = true) →
-    bag_check O P gt t xs = true → bag_check O P gt' t xs = true
+    (∀ a k, BagEntry.BagEntry a k ∈ xs → value_checks O P gt (O.lambdas P) t a = true →
+      value_checks O P gt' (O.lambdas P) t a = true) →
+    bag_check O P gt (O.lambdas P) t xs = true → bag_check O P gt' (O.lambdas P) t xs = true
   | [], _, _ => by simp [bag_check]
   | .BagEntry a k :: xs, ih, h => by
     simp only [bag_check, Bool.and_eq_true] at h ⊢
     exact ⟨ih a k (.head _) h.1, bag_check_mono_of (fun b j hb => ih b j (.tail _ hb)) h.2⟩
 
 theorem map_check_mono_of {k w : Ty} : ∀ {xs : List MapEntry},
-    (∀ a c, MapEntry.MapEntry a c ∈ xs → ∀ t, (value_checks O P gt t a = true →
-      value_checks O P gt' t a = true) ∧ (value_checks O P gt t c = true →
-      value_checks O P gt' t c = true)) →
-    map_check O P gt k w xs = true → map_check O P gt' k w xs = true
+    (∀ a c, MapEntry.MapEntry a c ∈ xs → ∀ t, (value_checks O P gt (O.lambdas P) t a = true →
+      value_checks O P gt' (O.lambdas P) t a = true) ∧ (value_checks O P gt (O.lambdas P) t c = true →
+      value_checks O P gt' (O.lambdas P) t c = true)) →
+    map_check O P gt (O.lambdas P) k w xs = true → map_check O P gt' (O.lambdas P) k w xs = true
   | [], _, _ => by simp [map_check]
   | .MapEntry a c :: xs, ih, h => by
     simp only [map_check, Bool.and_eq_true] at h ⊢
@@ -176,8 +176,8 @@ theorem map_check_mono_of {k w : Ty} : ∀ {xs : List MapEntry},
 
 /-- `value-checks` accepts the same values with instances that agree with those of `gt`. -/
 theorem value_checks_mono (hA : InstAgree (instL gt) (instL gt')) :
-    ∀ n (v : Value), sizeOf v < n → ∀ t, value_checks O P gt t v = true →
-      value_checks O P gt' t v = true := by
+    ∀ n (v : Value), sizeOf v < n → ∀ t, value_checks O P gt (O.lambdas P) t v = true →
+      value_checks O P gt' (O.lambdas P) t v = true := by
   have hvt : ∀ a T, value_type O P gt a = some T → value_type O P gt' a = some T :=
     fun a T h => value_type_mono hA _ a (Nat.lt_succ_self _) T h
   intro n
@@ -185,10 +185,10 @@ theorem value_checks_mono (hA : InstAgree (instL gt) (instL gt')) :
   | zero => intro v hv; omega
   | succ n ihn =>
     intro v hv
-    have IHv : ∀ a, sizeOf a < sizeOf v → ∀ t, value_checks O P gt t a = true →
-        value_checks O P gt' t a = true := fun a ha t h => ihn a (by omega) t h
-    suffices H : ∀ m, ∀ t, sizeOf t < m → value_checks O P gt t v = true →
-        value_checks O P gt' t v = true from fun t => H _ t (Nat.lt_succ_self _)
+    have IHv : ∀ a, sizeOf a < sizeOf v → ∀ t, value_checks O P gt (O.lambdas P) t a = true →
+        value_checks O P gt' (O.lambdas P) t a = true := fun a ha t h => ihn a (by omega) t h
+    suffices H : ∀ m, ∀ t, sizeOf t < m → value_checks O P gt (O.lambdas P) t v = true →
+        value_checks O P gt' (O.lambdas P) t v = true from fun t => H _ t (Nat.lt_succ_self _)
     intro m
     induction m with
     | zero => intro t ht; omega

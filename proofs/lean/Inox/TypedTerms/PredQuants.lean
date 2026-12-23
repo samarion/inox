@@ -39,7 +39,7 @@ def bindsPlain (ns : List Id) (D : List Data) (ps : List Param) : Bool :=
   fieldDataN ns D && (paramPairs ps).all fun p => fieldTyN ns p.2
 
 section Sound
-variable {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {D : List Data}
+variable {O : Oracle} (hO : O.Sound) (hTW : O.Answered) {D : List Data}
   {S : List Sig} {P : Program} {ns : List Id}
 
 include hO hTW in

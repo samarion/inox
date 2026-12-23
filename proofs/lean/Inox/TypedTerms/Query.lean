@@ -58,7 +58,7 @@ section Sound
 variable {D : List Data} {O : Oracle} {Ps : Program} {K : CMap} {C : Codes} {CT : DCodes}
   {M : SmtModel} {E : List Binding}
 
-theorem has_type_agree {PW : Program} (hTW : O.TypingWF PW) {tys : List TypeBinding}
+theorem has_type_agree (hTW : O.Answered) {tys : List TypeBinding}
     {v1 v2 : List Binding} {v : Value} {T : Ty}
     (h : ∀ z ∈ fvT T, lookup_var v1 z = lookup_var v2 z) :
     O.has_type Ps (.Env tys v1) v T = O.has_type Ps (.Env tys v2) v T := by
@@ -67,7 +67,7 @@ theorem has_type_agree {PW : Program} (hTW : O.TypingWF PW) {tys : List TypeBind
   simpa only [Oracle.answer] using this
 
 /-- The kept variables make a context, whose variables have the values of `E`. -/
-theorem tele_ok {PW : Program} (hTW : O.TypingWF PW) : ∀ {vs : List CVar},
+theorem tele_ok (hTW : O.Answered) : ∀ {vs : List CVar},
     VarsHold D O Ps K C CT M E vs → ∃ bs, CtxOk D O Ps K C CT M [] (tele vs) bs ∧
       ∀ z ∈ cnames (tele vs), lookup_var bs z = lookup_var E z
   | [], _ => ⟨[], trivial, fun _ h => by cases h⟩
@@ -91,7 +91,7 @@ theorem tele_ok {PW : Program} (hTW : O.TypingWF PW) : ∀ {vs : List CVar},
           · exact hz
     · exact ⟨bs, hc, hl⟩
 
-theorem ctxOver_ok {PW : Program} (hTW : O.TypingWF PW) {vs : List CVar}
+theorem ctxOver_ok (hTW : O.Answered) {vs : List CVar}
     (h : VarsHold D O Ps K C CT M E vs) {xs : List Id} {ctx : List CVar}
     (hc : ctxOver vs xs = some ctx) : ∃ bs, CtxOk D O Ps K C CT M [] ctx bs ∧
       ∀ z ∈ xs, lookup_var bs z = lookup_var E z := by
@@ -106,7 +106,7 @@ theorem ctxOver_ok {PW : Program} (hTW : O.TypingWF PW) {vs : List CVar}
 
 /-- The terms of the variables hold values of the types that the input declares and that its
 constraints give, where the constraints hold. -/
-theorem varRefs_hold (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {tot : Bool}
+theorem varRefs_hold (hO : O.Sound) (hTW : O.Answered) {tot : Bool}
     (htot : tot = true → partialFns Ps = false) {vs : List CVar}
     (h : VarsHold D O Ps K C CT M E vs) {query : List Expr}
     (hq : ∀ q ∈ query, ∃ n, ftruth noGraph O Ps n (.Env [] E) q = .Ok true) :
@@ -201,7 +201,7 @@ theorem varsHold_of {Ps : Program} {Γ : List (Id × Ty)} {E : List Binding} {en
   obtain ⟨hB, v, w, u, hx, hu, he, hA, hT⟩ := h c hc'
   exact ⟨v, w, hx, (hvars _ _ hB _ hu).trans he, hA, hT⟩
 
-theorem declRefs_hold {Ps PW : Program} (hTW : O.TypingWF PW) {E : List Binding} {ws vs : List CVar}
+theorem declRefs_hold {Ps PW : Program} (hTW : O.Answered) {E : List Binding} {ws vs : List CVar}
     (h : VarsHold D O Ps K C CT M E (ws ++ vs)) :
     RefsHold D O Ps K C CT M (declRefs ws vs) := by
   intro r hr
@@ -213,7 +213,7 @@ theorem declRefs_hold {Ps PW : Program} (hTW : O.TypingWF PW) {E : List Binding}
 
 /-- The typed terms of a query hold values of their types in each model where its variables have
 the values that a solution of the input gives them. -/
-theorem queryRefs_hold (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {fns : List FunDef}
+theorem queryRefs_hold (hO : O.Sound) (hTW : O.Answered) {fns : List FunDef}
     {cs : List Constructor} {ss : List ADTSort} {is : List Interpretation}
     {fe : FunctionEquality} {ft : FunctionTypes} {Γ : List (Id × Ty)} {env : Env}
     {qs : List QVar} {query : List Expr} {ws : List (List QVar × List QVar)} {tot : Bool}

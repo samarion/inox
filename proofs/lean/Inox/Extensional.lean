@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Applied
+import Inox.ClosedTyping
 import Inox.Typing
 import Inox.MonoWith
 import Inox.ExtCoherent
@@ -63,36 +64,6 @@ theorem resolve_all_base (hO : O.Sound) (tenv : List TypeBinding) :
   | T :: Ts, h => by
     rw [resolve_cons hO, resolve_base hO tenv (h T List.mem_cons_self),
       resolve_all_base hO tenv fun U hU => h U (List.mem_cons_of_mem _ hU)]
-
-mutual
-/-- Without bindings, a type has no type parameters to resolve. -/
-theorem resolve_empty (hO : O.Sound) : ∀ T : Ty, O.resolve [] T = T
-  | .TypeParameter _ => by rw [hO.resolve]; simp only [lookup_type]
-  | .TupleType ts => by rw [hO.resolve]; simp only [resolve_all_empty hO ts]
-  | .SetType u => by rw [hO.resolve]; simp only [resolve_empty hO u]
-  | .BagType u => by rw [hO.resolve]; simp only [resolve_empty hO u]
-  | .MapType u w => by rw [hO.resolve]; simp only [resolve_empty hO u, resolve_empty hO w]
-  | .FunctionType ts u => by
-    rw [hO.resolve]; simp only [resolve_all_empty hO ts, resolve_empty hO u]
-  | .ADTType _ ts => by rw [hO.resolve]; simp only [resolve_all_empty hO ts]
-  | .RefinementType _ u _ => by rw [hO.resolve]; simp only [resolve_empty hO u]
-  | .PiType ps u => by
-    rw [hO.resolve]; simp only [resolve_params_empty hO ps, resolve_empty hO u]
-  | .SigmaType ps u => by
-    rw [hO.resolve]; simp only [resolve_params_empty hO ps, resolve_empty hO u]
-  | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType
-  | .BVType _ _ | .FPType _ _ | .RoundingModeType | .PropType => by rw [hO.resolve]
-
-theorem resolve_all_empty (hO : O.Sound) : ∀ Ts : List Ty, O.resolve_all [] Ts = Ts
-  | [] => by rw [hO.resolve_all]
-  | T :: Ts => by
-    rw [hO.resolve_all]; simp only [resolve_empty hO T, resolve_all_empty hO Ts]
-
-theorem resolve_params_empty (hO : O.Sound) : ∀ ps : List Param, O.resolve_params [] ps = ps
-  | [] => by rw [hO.resolve_params]
-  | .Param _ T :: ps => by
-    rw [hO.resolve_params]; simp only [resolve_empty hO T, resolve_params_empty hO ps]
-end
 
 /-- The values of the types of `BaseTy`. -/
 def BaseV : Value → Prop
@@ -215,7 +186,7 @@ theorem ExtEqn.of_wf (hO : O.Sound) {a b : Value} (hw : O.WF (.ext_equal P a b))
 
 /-- An extensional equality that is determined by class, by an oracle that answers as class
 determination does, is answered as its definition says. -/
-theorem ExtEqn.of_wfc (hO : O.Sound) {PW : Program} (hT : O.TypingWF PW) {a b : Value}
+theorem ExtEqn.of_wfc (hO : O.Sound) (hT : O.Answered) {a b : Value}
     (hw : O.WFC (.ext_equal P a b)) : ExtEqn O P a b := by
   have e := (hT.so hO).ext_equal _ _ _ hw
   unfold ExtEqn

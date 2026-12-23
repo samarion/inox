@@ -248,7 +248,7 @@ theorem tcvl_of_paramsTyped {tenv : List TypeBinding} {σ : List (Id × Ty)} (ha
       fun a ha => ih a (List.mem_cons_of_mem _ ha))
   | _, [], _ :: _, _, h, _, _ | _, _ :: _, [], _, h, _, _ => by simp [Lowered.ParamsTyped] at h
 
-variable (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
+variable (hO : O.Sound) (hTW : O.Answered)
 include hO hTW
 
 /-- A value that the semantics types at a restricted type, in an environment of restricted types,
@@ -456,7 +456,7 @@ def declParams (ps : List Param) : List (Id × Ty) := ps.map fun | .Param x T =>
 
 /-- Under quantified parameters that have values of their types, the variables in scope are values
 of `TCV` at their declared types. -/
-theorem declV_params {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P)
+theorem declV_params {O : Oracle} (hO : O.Sound) (hTW : O.Answered)
     {Δ : Id → Option Ty} {vars : List Binding} (hΔ : DeclV O P Δ vars) :
     ∀ {ps : List Param} {vs : List Value} {E : Env} {bs : List Binding}, env_types E = [] →
       O.params_have_types P E vs ps = true → bind_all (param_ids ps) vs = .Ok bs →

@@ -898,7 +898,7 @@ private theorem contraIn_false (hty : LogosTyping) {Γ : List (Id × Ty)} {env :
     have ht := hsat.2 b (hsub (mem_extend hb))
     rw [ht] at hf; cases hf
 
-theorem holds_dispatchedB (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
+theorem holds_dispatchedB (hO : O.Sound) (hTW : O.Answered)
     (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
     {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
     {r : TermSteps} (hnd : (targetsOf r.fresh).Nodup)
@@ -942,7 +942,7 @@ theorem holds_dispatchedB (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
           exact eval_not_of_false hbf
         · exact False.elim (contraIn_false hty hM hsub hsat hK hprem h)
 
-theorem holds_sameLambdaB (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
+theorem holds_sameLambdaB (hO : O.Sound) (hTW : O.Answered)
     (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
     {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
     {r : TermSteps} (hnd : (targetsOf r.fresh).Nodup)
@@ -1099,7 +1099,7 @@ private theorem witConcEntailsIn_sound (hty : LogosTyping) {Γ : List (Id × Ty)
         boolFromTermIn_sound hty hM hsub hsat hKd hprem (List.all_eq_true.mp hd2all c2 hc2)
     exact disjuncts_eval hty hsat.1 hConclBool ⟨d2, hd2, hd2Eval⟩
 
-theorem holds_witnessB (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
+theorem holds_witnessB (hO : O.Sound) (hTW : O.Answered)
     (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
     {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
     {r : TermSteps}
@@ -1167,7 +1167,7 @@ theorem holds_witnessB (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
     simp only [himp] at h
     exact core rfl h
 
-theorem holds_extraRulesB (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
+theorem holds_extraRulesB (hO : O.Sound) (hTW : O.Answered)
     (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
     {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
     {r : TermSteps}

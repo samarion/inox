@@ -1,0 +1,538 @@
+/- Copyright 2009-2026 EPFL, Lausanne -/
+import Inox.Encoded
+
+/-!
+# The equality of values is an equivalence
+
+`O.value_eq` compares two values of a kind without functions (`foKind`) in the program of the input:
+it gives a Boolean, with any fuel, and the same one, and it is reflexive, symmetric and transitive
+(`rel_keyEq`), where it is so on the elements of bags and on the values of type parameters. Two sets
+are equal when they have the same elements, two maps when they give each key equal values, and two
+bags when they give each element the same multiplicity.
+-/
+
+namespace Inox.Bags
+open Inox.Semantics
+
+open Classical in
+/-- Whether two values are equal in the program. -/
+noncomputable def veq (O : Oracle) (P : Program) (a b : Value) : Bool :=
+  decide (O.value_eq P 0 a b = .Ok true)
+
+section
+variable {O : Oracle} {P : Program} {K : Value → Prop} {E : Value → Value → Bool} {fuel : Int}
+
+open Classical in
+/-- An equality of the program that decides an equivalence. -/
+theorem KeyEq.of (r : Value → Value → Prop)
+    (h : ∀ fuel a b, K a → K b → O.value_eq P fuel a b = .Ok (decide (r a b)))
+    (refl : ∀ a, K a → r a a) (symm : ∀ a b, K a → K b → r a b → r b a)
+    (trans : ∀ a b c, K a → K b → K c → r a b → r b c → r a c) : KeyEq O P K (veq O P) := by
+  have e : ∀ {a b}, K a → K b → (veq O P a b = true ↔ r a b) := fun {a b} ha hb => by
+    simp [veq, h 0 a b ha hb]
+  exact {
+    eq := fun fuel a b ha hb => by
+      rw [h fuel a b ha hb]
+      congr 1
+      rw [Bool.eq_iff_iff, e ha hb, decide_eq_true_eq]
+    refl := fun a ha => (e ha ha).2 (refl a ha)
+    symm := fun a b ha hb hab => (e hb ha).2 (symm a b ha hb ((e ha hb).1 hab))
+    trans := fun a b c ha hb hc hab hbc =>
+      (e ha hc).2 (trans a b c ha hb hc ((e ha hb).1 hab) ((e hb hc).1 hbc)) }
+
+/-- Any equality that the program decides as an equivalence is `veq`. -/
+theorem KeyEq.veq (hE : KeyEq O P K E) : KeyEq O P K (veq O P) :=
+  .of (fun a b => E a b = true) (fun fuel a b ha hb => by rw [hE.eq fuel a b ha hb]; simp)
+    hE.refl hE.symm hE.trans
+
+theorem KeyEq.sub {K' : Value → Prop} (hE : KeyEq O P K E) (h : ∀ v, K' v → K v) :
+    KeyEq O P K' E where
+  eq fuel a b ha hb := hE.eq fuel a b (h a ha) (h b hb)
+  refl a ha := hE.refl a (h a ha)
+  symm a b ha hb := hE.symm a b (h a ha) (h b hb)
+  trans a b c ha hb hc := hE.trans a b c (h a ha) (h b hb) (h c hc)
+
+variable (hO : O.Sound) (hE : KeyEq O P K E)
+include hO hE
+
+/-! ## Sets -/
+
+theorem contains_eq {v : Value} (hv : K v) : ∀ {xs : List Value}, (∀ x ∈ xs, K x) →
+    O.set_contains P fuel xs v = .Ok (xs.any (E · v))
+  | [], _ => by rw [hO.set_contains]; rfl
+  | x :: xs, h => by
+    rw [hO.set_contains]
+    simp only [hE.eq fuel x v (h x (by simp)) hv, contains_eq hv (xs := xs) (fun y hy => h y (by simp [hy])),
+      List.any_cons]
+    cases E x v <;> simp
+
+theorem subset_eq {ys : List Value} (hy : ∀ y ∈ ys, K y) : ∀ {xs : List Value}, (∀ x ∈ xs, K x) →
+    O.subset P fuel xs ys = .Ok (xs.all fun x => ys.any (E · x))
+  | [], _ => by rw [hO.subset]; rfl
+  | x :: xs, h => by
+    rw [hO.subset]
+    simp only [contains_eq hO hE (h x (by simp)) hy, subset_eq hy (xs := xs) (fun y hy => h y (by simp [hy])),
+      List.all_cons]
+    cases ys.any (E · x) <;> simp
+
+open Classical in
+/-- Two sets are equal when they have the same elements. -/
+theorem set_value_eq {xs ys : List Value} (hx : ∀ x ∈ xs, K x) (hy : ∀ y ∈ ys, K y) (t u : Ty) :
+    O.value_eq P fuel (.SetV t xs) (.SetV u ys) =
+      .Ok (decide (∀ w, K w → xs.any (E · w) = ys.any (E · w))) := by
+  rw [hO.value_eq]
+  simp only [subset_eq hO hE hy hx, subset_eq hO hE hx hy]
+  have half : ∀ {xs ys : List Value}, (∀ x ∈ xs, K x) → (∀ y ∈ ys, K y) →
+      ((xs.all fun x => ys.any (E · x)) = true ↔
+        ∀ w, K w → xs.any (E · w) = true → ys.any (E · w) = true) := by
+    intro xs ys hx hy
+    simp only [List.all_eq_true, List.any_eq_true]
+    constructor
+    · rintro h w hw ⟨x, hm, e⟩
+      obtain ⟨y, hm', e'⟩ := h x hm
+      exact ⟨y, hm', hE.trans y x w (hy y hm') (hx x hm) hw e' e⟩
+    · exact fun h x hm => h x (hx x hm) ⟨x, hm, hE.refl x (hx x hm)⟩
+  have key : (∀ w, K w → xs.any (E · w) = ys.any (E · w)) ↔
+      (xs.all fun x => ys.any (E · x)) = true ∧ (ys.all fun y => xs.any (E · y)) = true := by
+    rw [half hx hy, half hy hx]
+    constructor
+    · exact fun h => ⟨fun w hw e => h w hw ▸ e, fun w hw e => (h w hw).symm ▸ e⟩
+    · exact fun h w hw => Bool.eq_iff_iff.2 ⟨h.1 w hw, h.2 w hw⟩
+  simp only [key]
+  generalize (xs.all fun x => ys.any (E · x)) = a, (ys.all fun y => xs.any (E · y)) = b
+  cases a <;> cases b <;> simp
+
+omit hO in
+theorem any_congr {xs : List Value} (hx : ∀ x ∈ xs, K x) {v w : Value} (hv : K v) (hw : K w)
+    (h : E v w = true) : xs.any (E · v) = xs.any (E · w) := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih =>
+    simp only [List.any_cons]
+    rw [ih fun y hy => hx y (by simp [hy]), keyEq_iff hE hv hw (hx x (by simp)) h]
+
+/-! ## Maps -/
+
+end
+
+/-- The key of an entry. -/
+def ekey : MapEntry → Value
+  | .MapEntry k _ => k
+
+/-- The value of a key in the entries of a map with the default `d`. -/
+def mget (E : Value → Value → Bool) : List MapEntry → Value → Value → Value
+  | [], _, d => d
+  | .MapEntry x v :: rest, k, d => if E x k = true then v else mget E rest k d
+
+section
+variable {O : Oracle} {P : Program} {K K' : Value → Prop} {E E' : Value → Value → Bool}
+  {fuel : Int} (hO : O.Sound) (hE : KeyEq O P K E) (hE' : KeyEq O P K' E')
+
+/-- The keys and the values of the entries are of `K` and `K'`. -/
+def EntriesOf (K K' : Value → Prop) (xs : List MapEntry) : Prop :=
+  ∀ k v, MapEntry.MapEntry k v ∈ xs → K k ∧ K' v
+
+theorem EntriesOf.tail {e : MapEntry} {xs : List MapEntry} (h : EntriesOf K K' (e :: xs)) :
+    EntriesOf K K' xs := fun k v hm => h k v (List.mem_cons_of_mem _ hm)
+
+theorem mget_of {k d : Value} (hd : K' d) : ∀ {xs : List MapEntry}, EntriesOf K K' xs →
+    K' (mget E xs k d)
+  | [], _ => hd
+  | .MapEntry x v :: xs, h => by
+    simp only [mget]
+    split
+    · exact (h x v (by simp)).2
+    · exact mget_of hd h.tail
+
+include hO hE in
+theorem map_get_eq {k d : Value} (hk : K k) : ∀ {xs : List MapEntry}, EntriesOf K K' xs →
+    O.map_get P fuel xs k d = .Ok (mget E xs k d)
+  | [], _ => by rw [hO.map_get]; rfl
+  | .MapEntry x v :: xs, h => by
+    rw [hO.map_get]
+    simp only [hE.eq fuel x k (h x v (by simp)).1 hk, map_get_eq hk h.tail, mget]
+    cases E x k <;> simp
+
+include hE in
+theorem mget_congr {k l d : Value} (hk : K k) (hl : K l) (h : E k l = true) :
+    ∀ {xs : List MapEntry}, EntriesOf K K' xs → mget E xs k d = mget E xs l d
+  | [], _ => rfl
+  | .MapEntry x v :: xs, hx => by
+    simp only [mget, keyEq_iff hE hk hl (hx x v (by simp)).1 h, mget_congr hk hl h hx.tail]
+
+theorem mget_default {k d : Value} : ∀ {xs : List MapEntry},
+    (∀ x v, MapEntry.MapEntry x v ∈ xs → E x k = false) → mget E xs k d = d
+  | [], _ => rfl
+  | .MapEntry x v :: xs, h => by
+    simp only [mget, h x v (by simp), Bool.false_eq_true, ite_false]
+    exact mget_default fun y w hm => h y w (by simp [hm])
+
+include hO hE hE' in
+theorem same_entries_eq {d u : Value} (hd : K' d) (hu : K' u) {xs ys : List MapEntry}
+    (hx : EntriesOf K K' xs) (hy : EntriesOf K K' ys) : ∀ {ks : List MapEntry}, EntriesOf K K' ks →
+      O.same_entries P fuel ks xs d ys u = .Ok (ks.all fun e =>
+        E' (mget E xs (ekey e) d) (mget E ys (ekey e) u))
+  | [], _ => by rw [hO.same_entries]; rfl
+  | .MapEntry k v :: ks, h => by
+    have hk := (h k v (by simp)).1
+    rw [hO.same_entries]
+    simp only [map_get_eq hO hE hk hx, map_get_eq hO hE hk hy,
+      hE'.eq fuel _ _ (mget_of hd hx) (mget_of hu hy), same_entries_eq hd hu hx hy h.tail,
+      List.all_cons, ekey]
+
+open Classical in
+include hO hE hE' in
+/-- Two maps are equal when their defaults are equal and they give each key equal values. -/
+theorem map_value_eq {xs ys : List MapEntry} {d u : Value} (hd : K' d) (hu : K' u)
+    (hx : EntriesOf K K' xs) (hy : EntriesOf K K' ys) (t t' s s' : Ty) :
+    O.value_eq P fuel (.MapV t t' xs d) (.MapV s s' ys u) =
+      .Ok (decide (E' d u = true ∧ ∀ k, K k → E' (mget E xs k d) (mget E ys k u) = true)) := by
+  rw [hO.value_eq]
+  simp only [hE'.eq fuel d u hd hu, same_entries_eq hO hE hE' hd hu hx hy hx,
+    same_entries_eq hO hE hE' hd hu hx hy hy]
+  have key : (E' d u = true ∧ ∀ k, K k → E' (mget E xs k d) (mget E ys k u) = true) ↔
+      E' d u = true ∧ (xs.all fun e => E' (mget E xs (ekey e) d) (mget E ys (ekey e) u)) = true ∧
+        (ys.all fun e => E' (mget E xs (ekey e) d) (mget E ys (ekey e) u)) = true := by
+    simp only [List.all_eq_true]
+    constructor
+    · rintro ⟨h1, h⟩
+      exact ⟨h1, fun
+        | .MapEntry k v, hm => h k (hx k v hm).1, fun
+        | .MapEntry k v, hm => h k (hy k v hm).1⟩
+    · rintro ⟨h1, h2, h3⟩
+      refine ⟨h1, fun k hk => ?_⟩
+      by_cases c : ∃ x v, .MapEntry x v ∈ xs ∧ E x k = true
+      · obtain ⟨x, v, hm, e⟩ := c
+        rw [← mget_congr hE (hx x v hm).1 hk e hx, ← mget_congr hE (hx x v hm).1 hk e hy]
+        exact h2 _ hm
+      · by_cases c' : ∃ x v, .MapEntry x v ∈ ys ∧ E x k = true
+        · obtain ⟨x, v, hm, e⟩ := c'
+          rw [← mget_congr hE (hy x v hm).1 hk e hx, ← mget_congr hE (hy x v hm).1 hk e hy]
+          exact h3 _ hm
+        · rw [mget_default fun x v hm => by simpa using fun e => c ⟨x, v, hm, e⟩,
+            mget_default fun x v hm => by simpa using fun e => c' ⟨x, v, hm, e⟩]
+          exact h1
+  simp only [key]
+  generalize E' d u = a, (xs.all fun e => E' (mget E xs (ekey e) d) (mget E ys (ekey e) u)) = b,
+    (ys.all fun e => E' (mget E xs (ekey e) d) (mget E ys (ekey e) u)) = c
+  cases a <;> cases b <;> cases c <;> simp
+end
+
+end Inox.Bags
+
+namespace Inox.Encoded
+open Inox.Semantics Inox.SetOps Inox.Bags
+
+section
+variable {O : Oracle} {Ps P : Program} {N : Names} {R : Nat → Value → Value → Prop}
+  {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {S : Sig}
+
+theorem Each.left {R : α → α → Prop} {xs xs' : List α} (h : Each R xs xs') :
+    ∀ x ∈ xs, ∃ x' ∈ xs', R x x' := by
+  induction h with
+  | nil => intro _ h; cases h
+  | @cons a a' xs xs' h _ ih =>
+    intro x hx
+    rcases List.mem_cons.1 hx with rfl | hx
+    · exact ⟨a', by simp, h⟩
+    · obtain ⟨x', h1, h2⟩ := ih x hx
+      exact ⟨x', by simp [h1], h2⟩
+
+open Classical in
+theorem prim_value_eq (hO : O.Sound) {c : Inox.Prim.PrimC} {a b : Value} (ha : c.has a = true)
+    (hb : c.has b = true) {fuel : Int} : O.value_eq Ps fuel a b = .Ok (decide (a = b)) := by
+  rw [hO.value_eq]
+  cases c <;> cases a <;> simp only [Inox.Prim.PrimC.has, Bool.false_eq_true] at ha <;>
+    cases b <;> simp only [Inox.Prim.PrimC.has, Bool.false_eq_true] at hb <;> simp
+
+open Classical in
+/-- `rel_keyEq`, for values of a size below `n`. -/
+theorem rel_keyEq_size (hO : O.Sound) (hR : ∀ i, KeyEq O Ps (Dom (R i)) (E i))
+    (cS : ∀ c s fs, S.ctors c = some (s, fs) → CtorIn S.invs c s fs Ps)
+    (pS : ∀ c s fs, S.pctors c = some (s, fs) → CtorIn S.invs c s fs Ps) {A : Id → Bool} (hA : S.fo A) :
+    ∀ (n : Nat) (k : Kind), foKind A k = true →
+      KeyEq O Ps (fun v => (∃ v', Rel O P N R E T0 S k v v') ∧ sizeOf v < n) (veq O Ps) := by
+  -- values of constructors, whose fields are of a kind given by the constructor
+  have ctors : ∀ {n : Nat} {C : Id → Option (List Kind)} {J : Value → Prop},
+      (∀ c ks, C c = some ks → sort_equality Ps c = none ∧ KeyEq O Ps (fun v =>
+        (∃ v', Rel O P N R E T0 S (.tuple ks) v v') ∧ sizeOf v < n) (veq O Ps)) →
+      (∀ v, J v → ∃ c ks tps vs, v = .ADTV c tps vs ∧ C c = some ks ∧
+        (∃ v', Rel O P N R E T0 S (.tuple ks) (.TupleV vs) v') ∧ sizeOf (Value.TupleV vs) < n) →
+      KeyEq O Ps J (veq O Ps) := by
+    intro n C J hC hJ
+    refine .of (fun
+      | .ADTV c _ vs, .ADTV d _ ws => c = d ∧ veq O Ps (.TupleV vs) (.TupleV ws) = true
+      | _, _ => False) ?_ ?_ ?_ ?_
+    · intro fuel a b ha hb
+      obtain ⟨c, ks, tps, vs, rfl, hc, hv⟩ := hJ a ha
+      obtain ⟨d, ls, tps', ws, rfl, hd, hw⟩ := hJ b hb
+      rw [hO.value_eq]
+      simp only [(hC c ks hc).1]
+      by_cases e : c = d
+      · subst e
+        cases hc.symm.trans hd
+        have := (hC c ks hc).2.eq fuel _ _ hv hw
+        rw [hO.value_eq] at this
+        simpa using this
+      · simp [e]
+    · intro a ha
+      obtain ⟨c, ks, tps, vs, rfl, hc, hv⟩ := hJ a ha
+      exact ⟨rfl, (hC c ks hc).2.refl _ hv⟩
+    · intro a b ha hb h
+      obtain ⟨c, ks, tps, vs, rfl, hc, hv⟩ := hJ a ha
+      obtain ⟨d, ls, tps', ws, rfl, hd, hw⟩ := hJ b hb
+      obtain ⟨rfl, h⟩ := h
+      cases hc.symm.trans hd
+      exact ⟨rfl, (hC c ks hc).2.symm _ _ hv hw h⟩
+    · intro a b c ha hb hc h h'
+      obtain ⟨c1, ks, tps, vs, rfl, hc1, hv⟩ := hJ a ha
+      obtain ⟨c2, ls, tps', ws, rfl, hc2, hw⟩ := hJ b hb
+      obtain ⟨c3, ls', tps', us, rfl, hc3, hu⟩ := hJ c hc
+      obtain ⟨rfl, h⟩ := h
+      obtain ⟨rfl, h'⟩ := h'
+      cases hc1.symm.trans hc2
+      cases hc1.symm.trans hc3
+      exact ⟨rfl, (hC _ ks hc1).2.trans _ _ _ hv hw hu h h'⟩
+  -- values that are equal only to themselves
+  have same : ∀ {J : Value → Prop}, (∀ fuel a b, J a → J b →
+      O.value_eq Ps fuel a b = .Ok (decide (a = b))) → KeyEq O Ps J (veq O Ps) := fun h =>
+    .of (· = ·) (fun fuel a b ha hb => by rw [h fuel a b ha hb]) (fun _ _ => rfl)
+      (fun _ _ _ _ h => h.symm) fun _ _ _ _ _ _ h h' => h.trans h'
+  intro n
+  induction n with
+  | zero =>
+    intro k _
+    exact .of (fun _ _ => False) (fun _ _ _ h => absurd h.2 (Nat.not_lt_zero _))
+      (fun _ h => absurd h.2 (Nat.not_lt_zero _)) (fun _ _ h => absurd h.2 (Nat.not_lt_zero _))
+      (fun _ _ _ h => absurd h.2 (Nat.not_lt_zero _))
+  | succ n ih =>
+  intro k hk
+  cases k with
+  | fn | prop => simp [foKind] at hk
+  | param i =>
+    exact .of (fun _ _ => False) (fun _ _ _ ⟨⟨_, h⟩, _⟩ => nomatch h) (fun _ ⟨⟨_, h⟩, _⟩ => nomatch h)
+      (fun _ _ ⟨⟨_, h⟩, _⟩ => nomatch h) fun _ _ _ ⟨⟨_, h⟩, _⟩ => nomatch h
+  | elem i => exact (hR i).veq.sub fun v ⟨⟨_, h⟩, _⟩ => by cases h with | elem _ _ _ h => exact ⟨_, h⟩
+  | int =>
+    refine same fun fuel a b ⟨⟨_, h⟩, _⟩ ⟨⟨_, h'⟩, _⟩ => ?_
+    cases h; cases h'
+    rw [hO.value_eq]
+  | other a =>
+    refine same fun fuel a b ⟨⟨_, h⟩, _⟩ ⟨⟨_, h'⟩, _⟩ => ?_
+    cases h; cases h'
+    rw [hO.value_eq]
+  | bool =>
+    refine same fun fuel a b ⟨⟨_, h⟩, _⟩ ⟨⟨_, h'⟩, _⟩ => ?_
+    cases h; cases h'
+    rw [hO.value_eq]
+  | prim c =>
+    refine same fun fuel a b ⟨⟨_, h⟩, _⟩ ⟨⟨_, h'⟩, _⟩ => ?_
+    cases h with
+    | prim _ _ h =>
+    cases h' with
+    | prim _ _ h' =>
+    exact prim_value_eq hO h h'
+  | bag i =>
+    have inv : ∀ v, ((∃ v', Rel O P N R E T0 S (.bag i) v v') ∧ sizeOf v < n + 1) →
+        ∃ t xs, v = .BagV t xs ∧ Canon (E i) (Dom (R i)) xs := fun v ⟨⟨_, h⟩, _⟩ => by
+      cases h with
+      | bag _ t xs _ _ h => exact ⟨t, xs, rfl, h⟩
+    refine .of (fun
+      | .BagV _ xs, .BagV _ ys => ∀ w, Dom (R i) w → mult (E i) xs w = mult (E i) ys w
+      | _, _ => False) ?_ ?_ ?_ ?_
+    · intro fuel a b ha hb
+      obtain ⟨t, xs, rfl, hx⟩ := inv a ha
+      obtain ⟨u, ys, rfl, hy⟩ := inv b hb
+      rw [bag_value_eq hO (hR i) hx hy]
+    · intro a ha
+      obtain ⟨t, xs, rfl, hx⟩ := inv a ha
+      exact fun _ _ => rfl
+    · intro a b ha hb h
+      obtain ⟨t, xs, rfl, hx⟩ := inv a ha
+      obtain ⟨u, ys, rfl, hy⟩ := inv b hb
+      exact fun w hw => (h w hw).symm
+    · intro a b c ha hb hc h h'
+      obtain ⟨t, xs, rfl, hx⟩ := inv a ha
+      obtain ⟨u, ys, rfl, hy⟩ := inv b hb
+      obtain ⟨u', zs, rfl, hz⟩ := inv c hc
+      exact fun w hw => (h w hw).trans (h' w hw)
+  | set k =>
+    have hE := ih k (by simpa only [foKind] using hk)
+    have inv : ∀ v, ((∃ v', Rel O P N R E T0 S (.set k) v v') ∧ sizeOf v < n + 1) →
+        ∃ t xs, v = .SetV t xs ∧ ∀ x ∈ xs, (∃ x', Rel O P N R E T0 S k x x') ∧ sizeOf x < n :=
+      fun v ⟨⟨_, h⟩, hn⟩ => by
+        obtain ⟨t, t', xs, xs', rfl, rfl, h, _⟩ := rel_set_inv h
+        refine ⟨t, xs, rfl, fun x hx => ?_⟩
+        obtain ⟨x', _, h⟩ := Each.left h x hx
+        have := List.sizeOf_lt_of_mem hx
+        simp only [Value.SetV.sizeOf_spec] at hn
+        exact ⟨⟨x', h⟩, by omega⟩
+    refine .of (fun
+      | .SetV _ xs, .SetV _ ys => ∀ w, ((∃ w', Rel O P N R E T0 S k w w') ∧ sizeOf w < n) →
+        xs.any (veq O Ps · w) = ys.any (veq O Ps · w)
+      | _, _ => False) ?_ ?_ ?_ ?_
+    · intro fuel a b ha hb
+      obtain ⟨t, xs, rfl, hx⟩ := inv a ha
+      obtain ⟨u, ys, rfl, hy⟩ := inv b hb
+      rw [set_value_eq hO hE hx hy]
+    · intro a ha
+      obtain ⟨t, xs, rfl, hx⟩ := inv a ha
+      exact fun _ _ => rfl
+    · intro a b ha hb h
+      obtain ⟨t, xs, rfl, hx⟩ := inv a ha
+      obtain ⟨u, ys, rfl, hy⟩ := inv b hb
+      exact fun w hw => (h w hw).symm
+    · intro a b c ha hb hc h h'
+      obtain ⟨t, xs, rfl, hx⟩ := inv a ha
+      obtain ⟨u, ys, rfl, hy⟩ := inv b hb
+      obtain ⟨u', zs, rfl, hz⟩ := inv c hc
+      exact fun w hw => (h w hw).trans (h' w hw)
+  | map k l =>
+    simp only [foKind, Bool.and_eq_true] at hk
+    have hE := ih k hk.1
+    have hE' := ih l hk.2
+    have inv : ∀ v, ((∃ v', Rel O P N R E T0 S (.map k l) v v') ∧ sizeOf v < n + 1) →
+        ∃ t t' xs d, v = .MapV t t' xs d ∧ EntriesOf
+          (fun x => (∃ x', Rel O P N R E T0 S k x x') ∧ sizeOf x < n)
+          (fun x => (∃ x', Rel O P N R E T0 S l x x') ∧ sizeOf x < n) xs ∧
+          (∃ d', Rel O P N R E T0 S l d d') ∧ sizeOf d < n := fun v ⟨⟨_, h⟩, hn⟩ => by
+      obtain ⟨t, t', u, u', xs, xs', d, d', rfl, rfl, h, hd, _⟩ := rel_map_inv h
+      simp only [Value.MapV.sizeOf_spec] at hn
+      refine ⟨t, u, xs, d, rfl, fun x w hx => ?_, ⟨d', hd⟩, by omega⟩
+      obtain ⟨⟨x', w'⟩, _, h1, h2⟩ := Each.left h _ hx
+      have := List.sizeOf_lt_of_mem hx
+      simp only [MapEntry.MapEntry.sizeOf_spec] at this
+      exact ⟨⟨⟨x', h1⟩, by omega⟩, ⟨w', h2⟩, by omega⟩
+    refine .of (fun
+      | .MapV _ _ xs d, .MapV _ _ ys u => veq O Ps d u = true ∧
+        ∀ w, ((∃ w', Rel O P N R E T0 S k w w') ∧ sizeOf w < n) →
+          veq O Ps (mget (veq O Ps) xs w d) (mget (veq O Ps) ys w u) = true
+      | _, _ => False) ?_ ?_ ?_ ?_
+    · intro fuel a b ha hb
+      obtain ⟨t, t', xs, d, rfl, hx, hd⟩ := inv a ha
+      obtain ⟨u, u', ys, e, rfl, hy, he⟩ := inv b hb
+      rw [map_value_eq hO hE hE' hd he hx hy]
+      exact congrArg Result.Ok (decide_eq_decide.2 Iff.rfl)
+    · intro a ha
+      obtain ⟨t, t', xs, d, rfl, hx, hd⟩ := inv a ha
+      exact ⟨hE'.refl _ hd, fun _ _ => hE'.refl _ (mget_of hd hx)⟩
+    · intro a b ha hb h
+      obtain ⟨t, t', xs, d, rfl, hx, hd⟩ := inv a ha
+      obtain ⟨u, u', ys, e, rfl, hy, he⟩ := inv b hb
+      exact ⟨hE'.symm _ _ hd he h.1, fun w hw =>
+        hE'.symm _ _ (mget_of hd hx) (mget_of he hy) (h.2 w hw)⟩
+    · intro a b c ha hb hc h h'
+      obtain ⟨t, t', xs, d, rfl, hx, hd⟩ := inv a ha
+      obtain ⟨u, u', ys, e, rfl, hy, he⟩ := inv b hb
+      obtain ⟨s, s', zs, f, rfl, hz, hf⟩ := inv c hc
+      exact ⟨hE'.trans _ _ _ hd he hf h.1 h'.1, fun w hw =>
+        hE'.trans _ _ _ (mget_of hd hx) (mget_of he hy) (mget_of hf hz) (h.2 w hw) (h'.2 w hw)⟩
+  | tuple ks =>
+    cases ks with
+    | nil =>
+      refine same fun fuel a b ⟨⟨_, h⟩, _⟩ ⟨⟨_, h'⟩, _⟩ => ?_
+      cases h; cases h'
+      rw [hO.value_eq]
+      simp only []
+      rw [hO.values_eq]
+      simp
+    | cons k ks =>
+      simp only [foKind, foKinds, Bool.and_eq_true] at hk
+      have hE := ih k hk.1
+      have hE' := ih (.tuple ks) (by simpa only [foKind] using hk.2)
+      have inv : ∀ v, ((∃ v', Rel O P N R E T0 S (.tuple (k :: ks)) v v') ∧ sizeOf v < n + 1) →
+          ∃ w ws, v = .TupleV (w :: ws) ∧ ((∃ w', Rel O P N R E T0 S k w w') ∧ sizeOf w < n) ∧
+            (∃ v', Rel O P N R E T0 S (.tuple ks) (.TupleV ws) v') ∧
+              sizeOf (Value.TupleV ws) < n := fun v ⟨⟨_, h⟩, hn⟩ => by
+        cases h with
+        | tupleCons h hr =>
+          simp only [Value.TupleV.sizeOf_spec, List.cons.sizeOf_spec] at hn ⊢
+          exact ⟨_, _, rfl, ⟨⟨_, h⟩, by omega⟩, ⟨_, hr⟩, by omega⟩
+      refine .of (fun
+        | .TupleV (v :: vs), .TupleV (w :: ws) =>
+          veq O Ps v w = true ∧ veq O Ps (.TupleV vs) (.TupleV ws) = true
+        | _, _ => False) ?_ ?_ ?_ ?_
+      · intro fuel a b ha hb
+        obtain ⟨v, vs, rfl, hv, hvs⟩ := inv a ha
+        obtain ⟨w, ws, rfl, hw, hws⟩ := inv b hb
+        have := hE'.eq fuel _ _ hvs hws
+        rw [hO.value_eq] at this ⊢
+        simp only [] at this ⊢
+        rw [hO.values_eq]
+        simp only [hE.eq fuel _ _ hv hw, this]
+        by_cases c : veq O Ps v w = true <;> simp [c]
+      · intro a ha
+        obtain ⟨v, vs, rfl, hv, hvs⟩ := inv a ha
+        exact ⟨hE.refl _ hv, hE'.refl _ hvs⟩
+      · intro a b ha hb h
+        obtain ⟨v, vs, rfl, hv, hvs⟩ := inv a ha
+        obtain ⟨w, ws, rfl, hw, hws⟩ := inv b hb
+        exact ⟨hE.symm _ _ hv hw h.1, hE'.symm _ _ hvs hws h.2⟩
+      · intro a b c ha hb hc h h'
+        obtain ⟨v, vs, rfl, hv, hvs⟩ := inv a ha
+        obtain ⟨w, ws, rfl, hw, hws⟩ := inv b hb
+        obtain ⟨u, us, rfl, hu, hus⟩ := inv c hc
+        exact ⟨hE.trans _ _ _ hv hw hu h.1 h'.1, hE'.trans _ _ _ hvs hws hus h.2 h'.2⟩
+  | adt s =>
+    refine ctors (n := n) (C := fun c => match S.ctors c with
+      | some (s', fs) => if s' = s then some (fs.map Prod.snd) else none
+      | none => none) (fun c ks h => ?_) fun v ⟨⟨_, h⟩, hn⟩ => ?_
+    · split at h
+      · next s' fs hc =>
+        split at h
+        · next hs =>
+          subst hs
+          cases h
+          exact ⟨sort_equality_ctor (cS _ _ _ hc), ih _ (by
+            simpa only [foKind] using hA.1 _ _ _ hc (by simpa only [foKind] using hk))⟩
+        · cases h
+      · cases h
+    · cases h with
+      | @adt c _ fs tps tps' vs vs' hc hr _ =>
+        have := size_pos tps
+        simp only [Value.ADTV.sizeOf_spec] at hn
+        exact ⟨c, _, tps, vs, rfl, by simp [hc], ⟨_, hr⟩, by
+          simp only [Value.TupleV.sizeOf_spec]; omega⟩
+  | app s ks =>
+    simp only [foKind, Bool.and_eq_true] at hk
+    refine ctors (n := n) (C := fun c => match S.pctors c with
+      | some (s', fs) => if s' = s then some ((substFields ks fs).map Prod.snd) else none
+      | none => none) (fun c ls h => ?_) fun v ⟨⟨_, h⟩, hn⟩ => ?_
+    · split at h
+      · next s' fs hc =>
+        split at h
+        · next hs =>
+          subst hs
+          cases h
+          exact ⟨sort_equality_ctor (pS _ _ _ hc), ih _ (by
+            simp only [foKind, substFields_snd]
+            exact foKinds_subst hk.2 _ (hA.2 _ _ _ hc hk.1))⟩
+        · cases h
+      · cases h
+    · cases h with
+      | @app c _ fs _ tps tps' vs vs' hc hr _ _ =>
+        have := size_pos tps
+        simp only [Value.ADTV.sizeOf_spec] at hn
+        exact ⟨c, _, tps, vs, rfl, by simp [hc], ⟨_, hr⟩, by
+          simp only [Value.TupleV.sizeOf_spec]; omega⟩
+
+/-- The equality of the program of the input is an equivalence on the values of a kind without
+functions that relate, given that of the elements and of the values of type parameters. -/
+theorem rel_keyEq (hO : O.Sound) (hR : ∀ i, KeyEq O Ps (Dom (R i)) (E i))
+    (cS : ∀ c s fs, S.ctors c = some (s, fs) → CtorIn S.invs c s fs Ps)
+    (pS : ∀ c s fs, S.pctors c = some (s, fs) → CtorIn S.invs c s fs Ps) {A : Id → Bool} (hA : S.fo A)
+    {k : Kind} (hk : foKind A k = true) :
+    KeyEq O Ps (Dom (Rel O P N R E T0 S k)) (veq O Ps) := by
+  have h := fun n => rel_keyEq_size (P := P) (N := N) (T0 := T0) hO hR cS pS hA n k hk
+  exact {
+    eq := fun fuel a b ha hb => (h (max (sizeOf a) (sizeOf b) + 1)).eq fuel a b ⟨ha, by omega⟩
+      ⟨hb, by omega⟩
+    refl := fun a ha => (h (sizeOf a + 1)).refl a ⟨ha, by omega⟩
+    symm := fun a b ha hb => (h (max (sizeOf a) (sizeOf b) + 1)).symm a b ⟨ha, by omega⟩
+      ⟨hb, by omega⟩
+    trans := fun a b c ha hb hc => (h (max (max (sizeOf a) (sizeOf b)) (sizeOf c) + 1)).trans a b c
+      ⟨ha, by omega⟩ ⟨hb, by omega⟩ ⟨hc, by omega⟩ }
+
+end
+
+end Inox.Encoded

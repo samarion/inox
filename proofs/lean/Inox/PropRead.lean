@@ -1,5 +1,5 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Input
+import Inox.Reading
 
 /-!
 # Propositions of the input

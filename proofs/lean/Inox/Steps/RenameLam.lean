@@ -208,7 +208,7 @@ theorem rhs_ext_equal (hO : O.Sound) {a a' c c' : Value} (ha : AppSame O P a a')
 
 /-- The extensional equalities of values that it compares alike are determined alike, with the
 same answers. -/
-theorem ext_equal_same (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {a a' c c' : Value}
+theorem ext_equal_same (hO : O.Sound) (hTW : O.Answered) {a a' c c' : Value}
     (ha : AppSame O P a a') (hc : AppSame O P c c') :
     (O.Det (.ext_equal P a c) (O.ext_equal P a c) ↔
       O.Det (.ext_equal P a' c') (O.ext_equal P a' c')) ∧
@@ -253,7 +253,7 @@ theorem relR_oof {R R' : Result Value} (h : RelR O P R R') (hv : R = .OutOfFuel)
   · rw [hv] at h1; cases h1
 
 /-- An extensional equality of operands whose results are related holds or fails as the other. -/
-theorem ftruth_extEq_same (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {A : Asm} {G : Graph} {m : Int} {env : Env}
+theorem ftruth_extEq_same (hO : O.Sound) (hTW : O.Answered) {A : Asm} {G : Graph} {m : Int} {env : Env}
     {l r l' r' : Expr} (hl : RelR O P (fevalA A G O P m env l) (fevalA A G O P m env l'))
     (hr : RelR O P (fevalA A G O P m env r) (fevalA A G O P m env r')) :
     ftruthA A G O P m env (.ExtEquals l r) = ftruthA A G O P m env (.ExtEquals l' r') := by
@@ -326,7 +326,7 @@ theorem renV_rel (hO : O.Sound) {prs : List (Id × Id)} {tys : List TypeBinding}
       rw [← exprEq_eq _ _ _ he]
       exact .inl (substs_eval (env := .Env tys V) prs (fun p hm => hp p hm) a e1 hs)
 
-theorem renP_truth (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {prs : List (Id × Id)} {tys : List TypeBinding}
+theorem renP_truth (hO : O.Sound) (hTW : O.Answered) {prs : List (Id × Id)} {tys : List TypeBinding}
     {V : List Binding} (hp : ∀ p ∈ prs, lookup_var V p.1 = lookup_var V p.2) :
     ∀ (n : Nat) (e e' : Expr), renP prs n e e' = true → ∀ m,
       ftruth noGraph O P m (.Env tys V) e = ftruth noGraph O P m (.Env tys V) e'
@@ -437,7 +437,7 @@ theorem ftruth_offX {X : List Id} {e : Expr} (he : offX X e = true) {m : Int}
       have := List.all_eq_true.mp he z hzX
       rw [hz] at this; cases this
 
-theorem inst_renamesP (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {zs : List Param} {ys : List Id} {b b' : Expr}
+theorem inst_renamesP (hO : O.Sound) (hTW : O.Answered) {zs : List Param} {ys : List Id} {b b' : Expr}
     (hn : renamesP zs ys b b' = true) {E : Env} {ws : List Value} (hl : ws.length = zs.length)
     {m : Int} : ftinstance noGraph O P m E zs ws b = ftinstance noGraph O P m E (rn zs ys) ws b' := by
   unfold renamesP at hn
@@ -474,7 +474,7 @@ theorem inst_renamesP (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {zs : 
     ftruth_offX (X := param_ids zs) hof' (fun y hy => lookup_append_out cs _ y (by rw [hk]; exact hy))
   rw [h1, h2, h3]
 
-theorem inst_renOK (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {zs : List Param} {ys : List Id} {b b' : Expr}
+theorem inst_renOK (hO : O.Sound) (hTW : O.Answered) {zs : List Param} {ys : List Id} {b b' : Expr}
     (hn : renOK zs ys b b' = true) {E : Env} {ws : List Value} (hl : ws.length = zs.length)
     {m : Int} : ftinstance noGraph O P m E zs ws b = ftinstance noGraph O P m E (rn zs ys) ws b' := by
   rcases Bool.or_eq_true_iff.mp hn with hn | hn

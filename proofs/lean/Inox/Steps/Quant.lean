@@ -201,7 +201,7 @@ theorem pht_cons (hO : O.Sound) {env : Env} {v : Value} {vs : List Value} {x : I
       (O.has_type P env v T && O.params_have_types P (env_bind env x v) vs ps) := by
   rw [hO.params_have_types _ _ _ _ hw]
 
-theorem pht_consC (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {env : Env} {v : Value}
+theorem pht_consC (hO : O.Sound) (hTW : O.Answered) {env : Env} {v : Value}
     {vs : List Value} {x : Id} {T : Ty} {ps : List Param}
     (hw : O.WFC (.params_have_types P env (v :: vs) (.Param x T :: ps))) :
     O.params_have_types P env (v :: vs) (.Param x T :: ps) =
@@ -430,7 +430,7 @@ def tav (X : List Id) (e : Expr) : Bool :=
     | .Forall ps b => simplePs ps && avoids X b
     | _ => false
 
-theorem tav_transfer (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {X : List Id} {tys : List TypeBinding} {vs vs' : List Binding}
+theorem tav_transfer (hO : O.Sound) (hTW : O.Answered) {X : List Id} {tys : List TypeBinding} {vs vs' : List Binding}
     (h : ∀ y, y ∉ X → lookup_var vs y = lookup_var vs' y) {e : Expr} (he : tav X e = true)
     {m : Int} {c : Bool} (ht : ftruth noGraph O P m (.Env tys vs) e = .Ok c) :
     ftruth noGraph O P m (.Env tys vs') e = .Ok c := by
@@ -500,7 +500,7 @@ theorem envInv (R : Expr) : EnvInv O P R := fun m tys _ _ _ hl ht => by
 /-- The quantifier over `x :: xr` of `S` is the quantifier over `x :: xr ++ zs` of `R`, where `S`
 holds where `R` holds for all values of `zs`, and fails where `R` fails for some, in the
 environments that `Q` holds of: those that bind the parameters of the first quantifier. -/
-theorem qextQ (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {x : Id} {T : Ty}
+theorem qextQ (hO : O.Sound) (hTW : O.Answered) {x : Id} {T : Ty}
     {xr zs : List Param} {S R : Expr} {Q : Env → Prop}
     (hxr : simplePs xr = true) (hzs : simplePs zs = true)
     (hd : ∀ y ∈ param_ids (.Param x T :: xr), y ∉ param_ids zs)
@@ -661,7 +661,7 @@ theorem qextQ (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {x : Id} {T : 
       exact ⟨m', hinst u _ _ B m' true hB hl2 hm'⟩
 
 /-- `qextQ` in all environments. -/
-theorem qext (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {x : Id} {T : Ty}
+theorem qext (hO : O.Sound) (hTW : O.Answered) {x : Id} {T : Ty}
     {xr zs : List Param} {S R : Expr}
     (hxr : simplePs xr = true) (_hin : inhab xr = true) (hzs : simplePs zs = true)
     (hd : ∀ y ∈ param_ids (.Param x T :: xr), y ∉ param_ids zs)
@@ -767,7 +767,7 @@ theorem renames_len {zs : List Param} {ys : List Id} {b b' : Expr} (h : renames 
 
 /-- The environment of an instance of the renamed parameters, where the expressions that don't
 read their names hold or fail as without them. -/
-theorem inst_env (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {zs : List Param} {ys : List Id} (hly : ys.length = zs.length)
+theorem inst_env (hO : O.Sound) (hTW : O.Answered) {zs : List Param} {ys : List Id} (hly : ys.length = zs.length)
     (E : Env) {ws : List Value} (hl : ws.length = zs.length) :
     ∃ E'', (∀ n e, ftinstance noGraph O P n E (rn zs ys) ws e = ftruth noGraph O P n E'' e) ∧
       (∀ a n c, tav ys a = true → ftruth noGraph O P n E a = .Ok c →

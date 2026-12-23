@@ -54,7 +54,7 @@ theorem Decls.stable {dc : Decls} (hO : O.SoundRest) (hf : dc.flat = true) :
 /-! ## Representations -/
 
 /-- Equivalent values have the same types. -/
-theorem has_type_ev {PW : Program} (hT : O.TypingWF PW) {env : Env} {v w : Value} {t : Ty}
+theorem has_type_ev (hT : O.Answered) {env : Env} {v w : Value} {t : Ty}
     (h : equiv_value v w = true) : O.has_type P env v t = O.has_type P env w t := by
   obtain ⟨tys, vs⟩ := env
   obtain ⟨ps, hp, hd⟩ := refl_type (TEq.self tys) Diag.nil t
@@ -62,8 +62,7 @@ theorem has_type_ev {PW : Program} (hT : O.TypingWF PW) {env : Env} {v w : Value
     (.has_type h ⟨tys, tys, vs, vs, [], rfl, rfl, ps, hp, Rel.same hd fun x => lookup_refl vs x fun v _ => eqv_refl v⟩)
 
 /-- Equivalent values are representations alike, for those of the types of the quotients. -/
-theorem respRep_typed {C : List Ty → Prop} {PW : Program}
-    (hT : O.TypingWF PW) : RespRep P (TypedRep C O P) where
+theorem respRep_typed {C : List Ty → Prop} (hT : O.Answered) : RespRep P (TypedRep C O P) where
   rep := by
     rintro f θ v w h ⟨hC, c, env, s, args, h1, h2⟩
     exact ⟨hC, c, env, s, args, h1, by

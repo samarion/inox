@@ -552,7 +552,7 @@ theorem tenvRf_sound {rfm : LSig → (Id → Option (Expr × LK)) → List Param
 /-- `CallRefSound` of `callRc`, given that, where such a call holds, its body holds in an
 environment where the lowerings of the body are sound (`hIn`), as in the environment of the call
 (`inline_env`). -/
-theorem callRc_sound (hO : O.Sound) (hpf : S.isPartial = false → partialFns Ps = false) {PW : Program} (hTW : O.TypingWF PW) {n : Nat}
+theorem callRc_sound (hO : O.Sound) (hpf : S.isPartial = false → partialFns Ps = false) (hTW : O.Answered) {n : Nat}
     {Γ : Id → Option (Expr × LK)} {env env' : Env} {hint : Expr → Option Expr}
     {mt : Expr → Expr → Bool} {bl : Expr → Bool}
     {rfm : LSig → (Id → Option (Expr × LK)) → List Param → Expr → List Id → Option Expr}

@@ -138,7 +138,7 @@ theorem feval_typing_calls (hG : TypingGraph G O Ps K C Tys) {env : Env} {n : In
   | _ :: _, _ :: _, [], _, _, h, _, _ => by simp [TypingSyms] at h
 
 section Clauses
-variable (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
+variable (hO : O.Sound) {PW : Program} (hTW : O.Answered)
 include hO hTW
 
 open Classical in

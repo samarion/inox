@@ -91,7 +91,7 @@ theorem termsBefore_clauses {c : Term} {bs : List Term} {assums : List Term}
 
 /-- A block of steps that `blocksOkB` accepts extends a model of the clauses before it that `Good`
 selects, with the meanings of the targets of the steps before it and of its own. -/
-theorem extend_sat_blocks (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
+theorem extend_sat_blocks (hO : O.Sound) (hTW : O.Answered) (hty : LogosTyping)
     (hS : SigOk D S) (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env}
     (hEnv : EnvTy D Γ env) {r : TermSteps} {cands : List (SmtTerm × SmtTerm)}
     {cyc : List SmtTerm} {all : List Step} (hnd : (targetsOf all).Nodup)
@@ -247,8 +247,8 @@ are the closures of their bodies.
 
 The steps `r` may be read from the certificate in any way (`hassums`), as long as every assumption
 of its proof is one of their clauses (`closedCheck`). -/
-theorem no_agreeing_model_of_intended (sound : LogosSound) (hO : O.Sound) {PW : Program}
-    (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
+theorem no_agreeing_model_of_intended (sound : LogosSound) (hO : O.Sound)
+    (hTW : O.Answered) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
     {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env) {certificate : Logos.Sexp}
     {checked : Checked} {r : TermSteps} (hAccept : accept certificate = .ok checked)
     (hassums : ∃ cmds, parseProof checked.proof = .ok (r.assums, cmds))

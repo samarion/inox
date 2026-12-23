@@ -96,7 +96,7 @@ theorem typingGB_iff {s : Mng} {D : List Data} {O : Oracle} {Ps : Program} {K : 
 `has_type_csame` for the classes of the codes, in one environment. In a program that compares
 functions, the classes are those of the oracle's answers only, and `opn` is `false`: the contracts
 of the results of its functions are then those of total functions. -/
-theorem has_type_of_csame {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P)
+theorem has_type_of_csame {O : Oracle} (hO : O.Sound) (hTW : O.Answered)
     {opn : Bool} (hX : opn = true → ¬IsExt P) {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT)
     {Γ : List (Id × Ty)} {vars : List Binding}
     (hE : ∀ W, EnvV W P Γ vars)
@@ -115,8 +115,7 @@ theorem has_type_of_csame {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.Typ
 
 /-- The lowering of a value determines its typing at a type with contracts at any depth whose
 predicates type check, where it determines the class of the value at the erased type. -/
-theorem lowDecides_csame {D : List Data} {O : Oracle} (hO : O.Sound) {P : Program}
-    (hTW : O.TypingWF P) {opn : Bool} (hX : opn = true → ¬IsExt P) {K : CMap} {C : Codes}
+theorem lowDecides_csame {D : List Data} {O : Oracle} (hO : O.Sound) (hTW : O.Answered) {opn : Bool} (hX : opn = true → ¬IsExt P) {K : CMap} {C : Codes}
     {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {Γ : List (Id × Ty)}
     {vars : List Binding}
     (hE : ∀ W, EnvV W P Γ vars)
@@ -257,7 +256,7 @@ end Link
 /-! ## First-order values -/
 
 /-- A value of a type is of type-checked closures at the erased type. -/
-theorem tcv_of_type {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) {T : Ty}
+theorem tcv_of_type {O : Oracle} (hO : O.Sound) (hTW : O.Answered) {T : Ty}
     {vars : List Binding} {v : Value}
     (hT : tcvTy (pSs P) (tcvSorts (pCs P) (pSs P)) (erase T) = true)
     (h : O.has_type P (.Env [] vars) v T = true) : TCV O P (erase T) v :=
@@ -277,8 +276,7 @@ typing at a type with contracts at any depth, in the components of tuples and of
 that is first-order when erased. The lowerings of the values of the type are of a type `A` of the
 query without function values. -/
 theorem lowDecides_fo {D : List Data} (hD : DataOk D) {S : List Id}
-    (hS : S.all (foData D S) = true) {O : Oracle} (hO : O.Sound) {P : Program}
-    (hTW : O.TypingWF P) {K : CMap}
+    (hS : S.all (foData D S) = true) {O : Oracle} (hO : O.Sound) (hTW : O.Answered) {K : CMap}
     (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d) {C : Codes}
     {CT : DCodes} {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {Γ : List (Id × Ty)}
     {vars : List Binding}
@@ -310,8 +308,7 @@ theorem lowDecides_fo {D : List Data} (hD : DataOk D) {S : List Id}
 contracts in their components. The typing symbol of such a type reads all the codes of the link
 (`fnCodes_none`). -/
 theorem param_typed_fo {s : Mng} {D : List Data} (hD : DataOk D) {S : List Id}
-    (hS : S.all (foData D S) = true) {O : Oracle} (hO : O.Sound) {P : Program}
-    (hTW : O.TypingWF P) {K : CMap}
+    (hS : S.all (foData D S) = true) {O : Oracle} (hO : O.Sound) (hTW : O.Answered) {K : CMap}
     (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d) {C : Codes}
     {CT : DCodes} {gt : List Instance} (hgt : instances_ok P gt gt = true) {vars : List Binding}
     {k : LK} {T A : Ty}
@@ -377,7 +374,7 @@ theorem paramsTyped_of_guards {s : Mng} {D : List Data} {O : Oracle} {Ps : Progr
 
 /-- Arguments that the typing symbols of the parameters accept are of the types of the
 parameters. -/
-theorem params_of_guards {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
+theorem params_of_guards {O : Oracle} (hO : O.Sound) (hTW : O.Answered)
     {D : List Data} {Ps : Program} {K : CMap} {C : Codes} {env : Env} {ks : List LK}
     {ps : List Param} {vs vs' : List Value} (h : ParamGuards s D O Ps K C env ks ps vs vs') :
     O.params_have_types Ps env vs ps = true :=

@@ -240,7 +240,7 @@ theorem fcall_noGraph (n : Int) (f : Id) (tps : List Ty) (tys : List TypeBinding
   feq_call (fun _ env e => feval_eq_asmC O P _ env e) f tps tys vs
 
 /-- The invariant that is known of a value with an oracle is known with another. -/
-theorem valid_mono (h : SameData O O') {PW : Program} (hT : O.TypingWF PW) (hO : O.Sound)
+theorem valid_mono (h : SameData O O') (hT : O.Answered) (hO : O.Sound)
     (X : Id → List Ty → List Value → Prop)
     (hX : ∀ {c θ xs ys}, X c θ xs → equiv_values xs ys = true → X c θ ys)
     (hC : ∀ {c k s fs n ys f eq θ xs}, lookup_ctor (ctors P) c = .Ok (.Constructor k s fs) →
@@ -354,7 +354,7 @@ theorem r_mono (h : SameData O O')
 
 /-- Two oracles that agree on the values relate the same ones, where the invariants of the sorts have
 the same results whatever is assumed. -/
-theorem related_same {dc : Decls} {PW PW' : Program} (hT : O.TypingWF PW) (hO : O.Sound)
+theorem related_same {dc : Decls} {PW PW' : Program} (hT : O.Answered) (hO : O.Sound)
     (hR : O.Respects) (hT' : O'.TypingWF PW') (hO' : O'.Sound) (h : SameData O O')
     (hL : Laws O P Rep) (hs : RespRep P Rep) (hS : (dc.rules P O).Stable P)
     (hI : InvAlike (dc.rules P O) O P Rep (SameTys O)) :
@@ -414,7 +414,7 @@ theorem exists_exact {dc : Decls} (hf : dc.flat = true) (hC : SortsCmp E P)
     (hD : InvDet (admitting a₀) P (dataSort E))
     (hI : InvAlike (dc.rules P (admitting a₀)) (admitting a₀) P
       (TypedRep (CmpArgs E) (admitting a₀) P) (SameTys (admitting a₀))) :
-    ∃ O : Oracle, O.Sound ∧ (∃ P', O.TypingWF P') ∧ O.Respects ∧
+    ∃ O : Oracle, O.Sound ∧ (∃ P', O.Answered) ∧ O.Respects ∧
       Laws O P (TypedRep (CmpArgs E) O P) ∧ ∀ T v, O.admits P T v = true ↔
         Disciplined E (dc.rules P O) O P (TypedRep (CmpArgs E) O P) (SameTys O) T v := by
   have hW := hP.sorts hC

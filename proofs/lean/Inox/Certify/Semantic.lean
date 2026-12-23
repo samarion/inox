@@ -39,7 +39,7 @@ def SemanticSolution (O : Oracle) (R : InputRead) (vs : List Value) : Prop :=
 
 /-- Where the evaluator of the proofs is complete for the input's program, a solution of the
 semantics is a solution of the input. -/
-theorem inputSolution_of_semantic {O : Oracle} {PW : Program} (hT : O.TypingWF PW)
+theorem inputSolution_of_semantic {O : Oracle} (hT : O.Answered)
     {R : InputRead} (hC : HoldsComplete O R.program) {vs : List Value}
     (h : SemanticSolution O R vs) : InputSolution O R vs := by
   obtain ⟨h1, bs, hbs, hq⟩ := h
@@ -62,7 +62,7 @@ theorem certify_sound_semantic {O : Oracle} (sound : LogosSound) (hty : Inox.Ext
       ∀ vs, ¬ SemanticSolution O { R with interps := is } vs :=
   fun is hit hC vs hs =>
     certify_sound sound hty hO hEC hRsp hTW h hR is hit vs
-      (inputSolution_of_semantic (hTW R.program) hC hs)
+      (inputSolution_of_semantic (hTW R.program).toAnswered hC hs)
 
 /-- Where `certify` holds of a certificate, no values of the variables of its input, of their
 types, make its constraints hold in the semantics, whatever the interpretations of its

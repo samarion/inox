@@ -105,7 +105,7 @@ theorem refCtors_of {fns : List FunDef} {cs : List Constructor} {ss : List ADTSo
   simpa [hK, hf] using h2
 
 /-- A value of a type that resolves to a refinement satisfies its predicate. -/
-theorem has_type_refined {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) {y : Id} {U : Ty}
+theorem has_type_refined {O : Oracle} (hO : O.Sound) (hTW : O.Answered) {y : Id} {U : Ty}
     {p : Expr} : ∀ (m : Nat) (T : Ty) (E : Env) (v : Value), sizeOf (env_types E) + sizeOf T < m →
       O.has_type P E v T = true → O.resolve (env_types E) T = .RefinementType y U p →
         ∃ E2, O.WFC (.holds P (env_bind E2 y v) p) ∧ O.holds P (env_bind E2 y v) p = true
@@ -199,7 +199,7 @@ theorem has_type_chain {O : Oracle} (hO : O.Sound) {fns : List FunDef} {cs : Lis
     | _ => simp at hr
 
 /-- A type that Inox gives a function value is a type of function values, once resolved. -/
-theorem closure_resolve {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) {ps : List Param} {b : Expr}
+theorem closure_resolve {O : Oracle} (hO : O.Sound) (hTW : O.Answered) {ps : List Param} {b : Expr}
     {e : Env} : ∀ (m : Nat) (T : Ty) (E : Env), sizeOf (env_types E) + sizeOf T < m →
       O.has_type P E (.ClosureV ps b e) T = true → isFnTy (O.resolve (env_types E) T) = true
   | 0, _, _, hm, _ => absurd hm (Nat.not_lt_zero _)
@@ -226,7 +226,7 @@ theorem closure_resolve {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.Typin
     | _ => first | (simp [isFnTy]; done) | ((rw [(hTW.so hO).has_type] at h <;> try twf); simp at h)
 
 /-- A value that Inox gives a type of function values is a closure. -/
-theorem fn_of_has_type {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) :
+theorem fn_of_has_type {O : Oracle} (hO : O.Sound) (hTW : O.Answered) :
     ∀ (m : Nat) (T : Ty) (E : Env) (v : Value), sizeOf (env_types E) + sizeOf T < m →
       O.has_type P E v T = true → isArrow (O.resolve (env_types E) T) = true →
         ∃ ps b e, v = .ClosureV ps b e
@@ -255,7 +255,7 @@ theorem fn_of_has_type {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.Typing
          exact ⟨_, _, _, rfl⟩)
 
 /-- A value of the input of a type that `fieldTyOk` lowers is of `SelfLow`. -/
-theorem fieldTyOk_self {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P)
+theorem fieldTyOk_self {O : Oracle} (hO : O.Sound) (hTW : O.Answered)
     {M : List (Ty × Id)} {T' : Ty} : ∀ (m : Nat) (T : Ty) (E : Env) (v : Value),
       sizeOf (env_types E) + sizeOf T < m → O.has_type P E v T = true →
       fieldTyOk M (O.resolve (env_types E) T) T' = true → SelfLow v
@@ -315,7 +315,7 @@ def InvLow (cd : Ty → Value → Int) (O : Oracle) (Pin Pout : Program) (K : Id
       ∀ qa, O.ConsistentC qa → eval_with O qa Pout true fuel (env_bind E1 y w')
         (.FunctionInvocation g [] [.Variable y]) = .Ok (.BoolV true)
 
-theorem lower_fields {cd : Ty → Value → Int} (hO : O.Sound) {Pin : Program} (hTW : O.TypingWF Pin) {F : List FunDef}
+theorem lower_fields {cd : Ty → Value → Int} (hO : O.Sound) (hTW : O.Answered) {F : List FunDef}
     (hPF : ∃ cs ss is eqm ft, Pin = .Program F cs ss is eqm ft)
     (hTQ : O.TypingWF (programWithR D Rf eqs extra fe))
     (hI : InvLow cd O Pin (programWithR D Rf eqs extra fe) K I) {n : Nat}
@@ -609,7 +609,7 @@ def VhIH (cd : Value → Int) (O : Oracle) (Pin : Program) (K : CMap) (C : Codes
     O.has_type Pin E v T = true → fieldTyOk M (O.resolve (env_types E) T) T' = true →
     VR K C v (lowerV cd K v) ∧ HasV D (lowerV cd K v) T'
 
-theorem vh_fields {cd : Ty → Value → Int} (hO : O.Sound) {Pin : Program} (hTW : O.TypingWF Pin)
+theorem vh_fields {cd : Ty → Value → Int} (hO : O.Sound) (hTW : O.Answered)
     {F : List FunDef} {n : Nat}
     (hC : ∀ T v, ∃ B, C (cd T v) = some B ∧ B v)
     (ih : VhIHL cd O Pin K C D M n) {c' : Id} {tps : List Id} {args : List Ty}
@@ -932,7 +932,7 @@ theorem more_sub (ω : List (Id × Id)) (ps : List Param) (vs : List Value) :
     cases moreKind (baseTy T) <;> simp [List.map_map, Function.comp_def]
   · simp
 
-theorem more_ty {O : Oracle} {Q : Program} (hO : O.Sound) (hTW : O.TypingWF Q) (ω : List (Id × Id))
+theorem more_ty {O : Oracle} (hO : O.Sound) (hTW : O.Answered) (ω : List (Id × Id))
     {ps : List Param} {vs : List Value} {E : Env} (h : O.params_have_types Q E vs ps = true) :
     ∀ p ∈ more ω ps vs, ∃ T, (p.1, T) ∈ moreKeys ω ps ∧ WitV p.2 T := by
   intro p hp
@@ -1395,7 +1395,7 @@ theorem feval_or_bool' {G : Graph} {O : Oracle} {P : Program} {f : Int} {env : E
   simp only [fevalA] at h; exact Inox.Lowered.feval_or_bool _ h
 
 /-- The parts of a constraint that holds hold. -/
-theorem conjs_holds {O : Oracle} (hO : O.Sound) {P PW : Program} (hTW : O.TypingWF PW) {env : Env} :
+theorem conjs_holds {O : Oracle} (hO : O.Sound) {P PW : Program} (hTW : O.Answered) {env : Env} :
     ∀ (n : Nat) (q : Expr) {f : Int}, ftruth noGraph O P f env q = .Ok true →
       ∀ a ∈ conjs n q, ∃ m : Int, 0 ≤ m ∧ ftruth noGraph O P m env a = .Ok true
   | 0, q, f, h, a, ha => by
@@ -1652,7 +1652,7 @@ theorem boolOfP_spec {O : Oracle} {P : Program} {bx : Expr → Bool} (hBx : Bool
     · cases h
 
 /-- The quantifier `pullQ` holds where that of the propositions does. -/
-theorem pullQ_holds {O : Oracle} (hO : O.Sound) {P PW : Program} (hTW : O.TypingWF PW)
+theorem pullQ_holds {O : Oracle} (hO : O.Sound) {P PW : Program} (hTW : O.Answered)
     {bx : Expr → Bool} (hBx : BoolsOk bx O P) {f : Int} {env : Env} {q q1 : Expr}
     (h : pullQ bx q = some q1) (hq : ftruth noGraph O P f env q = .Ok true) :
     ftruth noGraph O P f env q1 = .Ok true := by

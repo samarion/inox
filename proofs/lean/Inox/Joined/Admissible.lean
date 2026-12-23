@@ -99,7 +99,7 @@ theorem captured_vals {O : Oracle} {P : Program} {gt : List Instance} {e : Expr}
     ∀ {seen : List Id} {vars : List Binding} {ctx : List Param},
     captured_ctx O P gt e seen vars = some ctx →
     captured_check O P gt e seen vars = true → ∀ x T a, ibVarTy (ctxL ctx) x = some T →
-    lookup_var vars x = .Ok a → value_checks O P gt (erase T) a = true
+    lookup_var vars x = .Ok a → value_checks O P gt (O.lambdas P) (erase T) a = true
   | _, [], ctx, hc, _, x, T, a, _, ha => by simp [lookup_var] at ha
   | seen, .Binding y w :: rest, ctx, hc, hk, x, T, a, hx, ha => by
     simp only [captured_ctx] at hc
@@ -174,8 +174,8 @@ theorem captured_typed {O : Oracle} {P : Program} {gt : List Instance} {e : Expr
 
 theorem tcvl_of_checks {O : Oracle} {P : Program} {gt : List Instance} :
     ∀ {ts : List Ty} {xs : List Value},
-    (∀ a ∈ xs, ∀ t, value_checks O P gt t a = true → TCV O P (erase t) a) →
-    values_check O P gt ts xs = true → TCVL O P (erase_all ts) xs
+    (∀ a ∈ xs, ∀ t, value_checks O P gt (O.lambdas P) t a = true → TCV O P (erase t) a) →
+    values_check O P gt (O.lambdas P) ts xs = true → TCVL O P (erase_all ts) xs
   | [], [], _, _ => .nil
   | [], _ :: _, _, h => by simp [values_check] at h
   | _ :: _, [], _, h => by simp [values_check] at h
@@ -186,8 +186,8 @@ theorem tcvl_of_checks {O : Oracle} {P : Program} {gt : List Instance} :
 
 theorem tcve_of_checks {O : Oracle} {P : Program} {gt : List Instance} {t : Ty} :
     ∀ {xs : List Value},
-    (∀ a ∈ xs, ∀ t, value_checks O P gt t a = true → TCV O P (erase t) a) →
-    all_check O P gt t xs = true → TCVE O P (erase t) xs
+    (∀ a ∈ xs, ∀ t, value_checks O P gt (O.lambdas P) t a = true → TCV O P (erase t) a) →
+    all_check O P gt (O.lambdas P) t xs = true → TCVE O P (erase t) xs
   | [], _, _ => .nil
   | a :: xs, ih, h => by
     simp only [all_check, Bool.and_eq_true] at h
@@ -195,8 +195,8 @@ theorem tcve_of_checks {O : Oracle} {P : Program} {gt : List Instance} {t : Ty} 
 
 theorem tcvb_of_checks {O : Oracle} {P : Program} {gt : List Instance} {t : Ty} :
     ∀ {xs : List BagEntry},
-    (∀ a k, BagEntry.BagEntry a k ∈ xs → ∀ t, value_checks O P gt t a = true → TCV O P (erase t) a) →
-    bag_check O P gt t xs = true → TCVB O P (erase t) xs
+    (∀ a k, BagEntry.BagEntry a k ∈ xs → ∀ t, value_checks O P gt (O.lambdas P) t a = true → TCV O P (erase t) a) →
+    bag_check O P gt (O.lambdas P) t xs = true → TCVB O P (erase t) xs
   | [], _, _ => .nil
   | .BagEntry a k :: xs, ih, h => by
     simp only [bag_check, Bool.and_eq_true] at h
@@ -205,9 +205,9 @@ theorem tcvb_of_checks {O : Oracle} {P : Program} {gt : List Instance} {t : Ty} 
 
 theorem tcvm_of_checks {O : Oracle} {P : Program} {gt : List Instance} {k w : Ty} :
     ∀ {xs : List MapEntry},
-    (∀ a c, MapEntry.MapEntry a c ∈ xs → ∀ t, (value_checks O P gt t a = true → TCV O P (erase t) a) ∧
-      (value_checks O P gt t c = true → TCV O P (erase t) c)) →
-    map_check O P gt k w xs = true → TCVM O P (erase k) (erase w) xs
+    (∀ a c, MapEntry.MapEntry a c ∈ xs → ∀ t, (value_checks O P gt (O.lambdas P) t a = true → TCV O P (erase t) a) ∧
+      (value_checks O P gt (O.lambdas P) t c = true → TCV O P (erase t) c)) →
+    map_check O P gt (O.lambdas P) k w xs = true → TCVM O P (erase k) (erase w) xs
   | [], _, _ => .nil
   | .MapEntry a c :: xs, ih, h => by
     simp only [map_check, Bool.and_eq_true] at h
@@ -242,15 +242,15 @@ theorem tyAgree_env_subst {O : Oracle} (hO : O.SoundRest) :
 `TCV` at the erased `t`. -/
 theorem tcv_of_checks {O : Oracle} (hO : O.SoundRest) {P : Program} {gt : List Instance}
     (hGT : GTOk P (instL gt)) :
-    ∀ n, ∀ v : Value, sizeOf v < n → ∀ t, value_checks O P gt t v = true → TCV O P (erase t) v := by
+    ∀ n, ∀ v : Value, sizeOf v < n → ∀ t, value_checks O P gt (O.lambdas P) t v = true → TCV O P (erase t) v := by
   intro n
   induction n with
   | zero => intro v hv; omega
   | succ n ihn =>
     intro v hv
-    have IHv : ∀ a, sizeOf a < sizeOf v → ∀ t, value_checks O P gt t a = true → TCV O P (erase t) a :=
+    have IHv : ∀ a, sizeOf a < sizeOf v → ∀ t, value_checks O P gt (O.lambdas P) t a = true → TCV O P (erase t) a :=
       fun a ha t h => ihn a (by omega) t h
-    suffices H : ∀ m, ∀ t, sizeOf t < m → value_checks O P gt t v = true → TCV O P (erase t) v from
+    suffices H : ∀ m, ∀ t, sizeOf t < m → value_checks O P gt (O.lambdas P) t v = true → TCV O P (erase t) v from
       fun t => H _ t (Nat.lt_succ_self _)
     intro m
     induction m with
@@ -380,7 +380,7 @@ open Classical in
 /-- A value that the semantics admits at `t` is a value of `TCV` at the erased `t`, with instances
 whose bodies type check. -/
 theorem tcv_of_admissible {O : Oracle} (hO : O.SoundRest) {P : Program} {t : Ty} {v : Value}
-    (h : admissible O P t v = true) : ∃ GT, GTOk P GT ∧ TCV O P (erase t) v := by
+    (h : admissible O P (O.lambdas P) t v = true) : ∃ GT, GTOk P GT ∧ TCV O P (erase t) v := by
   unfold admissible at h
   obtain ⟨gt, hg⟩ := of_decide_eq_true h
   simp only [Bool.and_eq_true] at hg

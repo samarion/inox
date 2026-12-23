@@ -186,7 +186,7 @@ theorem mapIs_store {tenv : List TypeBinding} {bs : List Binding} {a b : LK} {U 
     · exact hes p hp
 
 section
-variable (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
+variable (hO : O.Sound) (hTW : O.Answered)
 include hO hTW
 
 /-- The map of a term that has the value of a lowering of a typed map. -/

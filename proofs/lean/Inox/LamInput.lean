@@ -682,7 +682,7 @@ theorem apply_lam {O : Oracle} {P : Program} {x : Id} {b : Expr} {bs : List Bind
 /-- A solution of an input whose only constraint is that two lambdas differ, whose bodies have
 outcomes, gives a point where one gives a value and the other doesn't, or both give different
 values. -/
-theorem input_differ {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {R : InputRead} {x1 x2 : Id} {b1 b2 : Expr}
+theorem input_differ {O : Oracle} (hO : O.Sound) (hTW : O.Answered) {R : InputRead} {x1 x2 : Id} {b1 b2 : Expr}
     (hq : R.query = [.Not (.Equals (.Lambda [.Param x1 .IntegerType] b1)
       (.Lambda [.Param x2 .IntegerType] b2))]) {D1 D2 : Out}
     (_h1 : outOf (inFun R.funs) [(x1, (1, 0))] b1 = some D1)

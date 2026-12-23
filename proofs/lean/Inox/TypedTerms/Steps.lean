@@ -741,7 +741,7 @@ theorem paramRefs_sound {P : Program} {sel : Nat → SmtTerm} {As : List Ty}
     · cases hr
 
 /-- The elements of a lowered set are lowerings of elements of the type. -/
-theorem set_elems_typed (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {P : Program}
+theorem set_elems_typed (hO : O.Sound) (hTW : O.Answered) {P : Program}
     {E : Env} {A : Option Ty} {k : LK} {U : Ty} {v : Value} {B : Ty} {xs' : List Value}
     (h : LTyped O P K C E (.mset A k) (.SetType U) v (.SetV B xs'))
     (hc : VK K C (.mset A k) v (.SetV B xs') CT) :
@@ -827,7 +827,7 @@ theorem distinct_sublist (hO : O.Sound) {P : Program} {fuel : Int} {xs ys : List
       · cases h
 
 /-- The subsets of a lowered set are lowerings of sets of the type. -/
-theorem set_sub_typed (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {P : Program}
+theorem set_sub_typed (hO : O.Sound) (hTW : O.Answered) {P : Program}
     {E : Env} {A : Option Ty} {k : LK} {U : Ty} {v : Value} {B : Ty} {xs' : List Value}
     (h : LTyped O P K C E (.mset A k) (.SetType U) v (.SetV B xs'))
     (hc : VK K C (.mset A k) v (.SetV B xs') CT) (p : Value → Bool) :
@@ -846,7 +846,7 @@ theorem set_sub_typed (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {P : P
 
 /-- The default and the values that keys find in a lowered map are lowerings of values of the
 types, and, where a value has one lowering, so are the keys that find another than the default. -/
-theorem map_typed (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {P : Program}
+theorem map_typed (hO : O.Sound) (hTW : O.Answered) {P : Program}
     {E : Env} {A B : Option Ty} {k w : LK} {U W : Ty} {v : Value} {A' B' : Ty}
     {es : List MapEntry} {d : Value}
     (h : LTyped O P K C E (.mmap A B k w) (.MapType U W) v (.MapV A' B' es d))
@@ -957,7 +957,7 @@ theorem onlyCtor_tester (hD : DataOk D) {a : Id} {s : native_String} {dd : SmtDa
   subst this
   exact eval_tester_ctor hc
 
-variable (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hD : DataOk D)
+variable (hO : O.Sound) (hTW : O.Answered) (hD : DataOk D)
   (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d)
 include hO hTW hD hK
 

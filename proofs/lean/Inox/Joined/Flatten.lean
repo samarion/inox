@@ -27,7 +27,7 @@ section
 variable {G : Graph} {O : Oracle} {P PW : Program}
 
 /-- The typing of values of parameters is determined `false` where that of the first ones is. -/
-theorem pht_false_left (hO : O.Sound) (hTW : O.TypingWF PW) {ws : List Value} {qs : List Param} :
+theorem pht_false_left (hO : O.Sound) (hTW : O.Answered) {ws : List Value} {qs : List Param} :
     ∀ {ps : List Param} {us : List Value} {env : Env}, us.length = ps.length →
       O.DetC QEquiv.SQ (.params_have_types P env us ps) false →
       O.DetC QEquiv.SQ (.params_have_types P env (us ++ ws) (ps ++ qs)) false
@@ -45,7 +45,7 @@ theorem pht_false_left (hO : O.Sound) (hTW : O.TypingWF PW) {ws : List Value} {q
 
 /-- The typing of values of parameters is determined `false` where that of the last ones is, where
 the first ones have their values. -/
-theorem pht_false_right (hTW : O.TypingWF PW) {ws : List Value} {qs : List Param}
+theorem pht_false_right (hTW : O.Answered) {ws : List Value} {qs : List Param}
     {tys : List TypeBinding} :
     ∀ {ps : List Param} {us : List Value} {bs V : List Binding}, (param_ids ps).Nodup →
       bind_all (param_ids ps) us = .Ok bs →
@@ -86,7 +86,7 @@ theorem sq_pht_capture {tys : List TypeBinding} {vars : List Binding} {vs : List
   exact sq_pht_agree fun z hz => agree_capture _ tys vars z (by simp [occurs_free, hz])
 
 /-- Values that the typing of parameters doesn't rule out: it isn't determined `false`. -/
-theorem openVals_iff (hTW : O.TypingWF PW) {tys : List TypeBinding} {vars : List Binding}
+theorem openVals_iff (hTW : O.Answered) {tys : List TypeBinding} {vars : List Binding}
     {vs : List Value} {ps : List Param} :
     (O.WFC (.params_have_types P (capture (.Env tys vars) (.Forall ps (.BooleanLiteral true))) vs ps) →
       O.params_have_types P (capture (.Env tys vars) (.Forall ps (.BooleanLiteral true))) vs ps = true) ↔
@@ -105,7 +105,7 @@ theorem openVals_iff (hTW : O.TypingWF PW) {tys : List TypeBinding} {vars : List
     | false => exact absurd (hβ.inv hTW.rhs_sq sq_pht_capture) h
 
 /-- A quantifier of a quantifier that holds is one over the parameters of both that holds. -/
-theorem forall_flatten (hO : O.Sound) (hTW : O.TypingWF PW) {ps qs : List Param} {b : Expr}
+theorem forall_flatten (hO : O.Sound) (hTW : O.Answered) {ps qs : List Param} {b : Expr}
     (hn : (param_ids (ps ++ qs)).Nodup) {f : Int} {env : Env}
     (h : ftruth G O P f env (.Forall ps (.Forall qs b)) = .Ok true) :
     ftruth G O P f env (.Forall (ps ++ qs) b) = .Ok true := by
@@ -249,7 +249,7 @@ theorem forall_prop_mono (hO : O.Sound) {ps : List Param} {b b' : Expr}
 
 /-- A quantifier over `ps` of an implication whose conclusion is a quantifier over `qs`, which the
 premise doesn't read, is one over both of the implication, in terms of Booleans. -/
-theorem forall_implies_pull (hO : O.Sound) (hTW : O.TypingWF PW) {ps qs : List Param}
+theorem forall_implies_pull (hO : O.Sound) (hTW : O.Answered) {ps qs : List Param}
     {p p' b : Expr} (hn : (param_ids (ps ++ qs)).Nodup)
     (hq : ∀ y ∈ param_ids qs, occurs_free y p' = false)
     (hp : TruthAs G O P p p') (hbb : BoolE G O P b) {f : Int} {env : Env}
