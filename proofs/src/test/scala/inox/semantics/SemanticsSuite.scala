@@ -346,7 +346,14 @@ class SemanticsSuite extends AnyFunSuite {
       list(Seq(S.Sort(tree, list(Seq(a)), S.None(), S.None()), S.Sort(wrap, S.Nil(), S.None(), S.Some(weq)),
         S.Sort(gen, list(Seq(a)), S.None(), S.Some(weq)))),
       S.Nil(), S.NoFunctionEquality(), S.TotalFunctions())
-    def checksIn(e: S.Expr) = Sem.type_of(Q, S.Nil(), S.Nil(), S.Nil(), e) != S.None()
+    // the instances of the custom equality, which compare two fields (`equality-ok`)
+    val treeSI = S.ADTType(tree, list(Seq(sI)))
+    val gt = list(Seq(
+      S.Instance(weq, S.Nil(), list(Seq(treeSI, treeSI)), S.BooleanType()),
+      S.Instance(weq, list(Seq(sI)), list(Seq(S.BagType(sI), S.BagType(sI))), S.BooleanType())))
+    def checksIn(e: S.Expr) = Sem.type_of(Q, gt, S.Nil(), S.Nil(), e) != S.None()
+    // without an instance of its equality, a constructor of such a sort doesn't type check
+    assert(Sem.type_of(Q, S.Nil(), S.Nil(), S.Nil(), S.ADT(wrapC, S.Nil(), list(Seq(S.ADT(leaf, list(Seq(sI)), S.Nil()))))) == S.None())
     assert(checksIn(S.ADT(wrapC, S.Nil(), list(Seq(S.ADT(leaf, list(Seq(sI)), S.Nil()))))))
     assert(checksIn(S.ADT(genC, list(Seq(sI)), list(Seq(expr(FiniteBag(Seq(set -> lit(1)), SetType(I))).get)))))
     assert(!checksIn(S.ADT(genC, list(Seq(S.FunctionType(S.Nil(), S.IntegerType()))),

@@ -2768,7 +2768,9 @@ Two forms are checked more strictly than their values need, as the proofs
 relate the values of a type by their parts. A constructor of a sort with an
 equality of its own has fields of types with an equality (`eq-type`), the types
 that bags hold: not functions nor propositions, which the custom equality could
-tell apart where they are related. A proposition's assumption has free
+tell apart where they are related, and its equality has an instance that
+compares two such lists of fields to Booleans (`equality-ok`), as `value-eq`
+calls it on the fields of the values it compares. A proposition's assumption has free
 variables of types whose related values are the same, without sets and maps,
 which related values may list in another order, so that the assumption tells
 apart only values that are the same anyway. A
@@ -2800,7 +2802,9 @@ inferred from the values: a value doesn't tell the type it is used at (an
 integer may stand for a type parameter). Collections are well formed as
 `has-type` asks: annotated with the erasure of their type, of distinct elements
 or keys, and of positive multiplicities; bags hold elements of types with an
-equality (`bag-elem-type`), as `type-of` asks of their operations.
+equality (`bag-elem-type`), as `type-of` asks of their operations; data of a
+sort with a custom equality has an instance of it at its type arguments
+(`equality-ok`), as `type-of` asks of its constructor.
 
 A value is admissible at a type where an equivalent value (`equiv-value`)
 checks at it, under instances whose bodies type check. Two closures that read
@@ -3157,6 +3161,21 @@ through one variable is admissible where the other is.
             ((None) false)))))
     (_ false)))
 
+;; the custom equality of the sort `s`, if any, has an instance at `tps` that compares two
+;; lists of fields of the types `fs`: value-eq calls it on the fields of the values it compares
+(define (equality-ok (ss (List Sort)) (gt (List Instance)) (s Id) (tps (List Type)) (fs (List Type))) Bool
+  (match (lookup-sort ss s)
+    ((Ok (Sort _ _ _ eq))
+      (match eq
+        ((None) true)
+        ((Some f)
+          (match (find-instance gt f tps)
+            ((Some (Instance _ _ ts r))
+              (and (= (erase r) (BooleanType))
+                (= (erase-all ts) (append-types (erase-all fs) (erase-all fs)))))
+            ((None) false)))))
+    (_ false)))
+
 (define (is-error (e Expr)) Bool
   (match e
     ((Error) true)
@@ -3370,7 +3389,8 @@ through one variable is admissible where the other is.
                   ((Some fs)
                     (match (type-of-list P gt sub ctx args)
                       ((Some ats)
-                        (if (and (and (invariant-ok ss gt s tps2) (= ats (erase-all fs)))
+                        (if (and (and (and (invariant-ok ss gt s tps2) (equality-ok ss gt s tps2 fs))
+                                (= ats (erase-all fs)))
                               (or (not (sort-has-equality ss s)) (eq-types ss (eq-sorts cs ss true) true fs)))
                           (Some (ADTType s tps2)) (None)))
                       ((None) (None))))
@@ -3858,7 +3878,9 @@ through one variable is admissible where the other is.
           (match P
             ((Program _ cs ss _ _ _)
               (match (field-types cs ss s tps c)
-                ((Some fs) (and (= vtps (erase-all tps)) (values-check P gt L (erase-all fs) xs)))
+                ((Some fs)
+                  (and (and (= vtps (erase-all tps)) (equality-ok ss gt s tps fs))
+                    (values-check P gt L (erase-all fs) xs)))
                 ((None) false)))))
         (_ false)))
     ((PropType)
