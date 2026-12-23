@@ -48,6 +48,11 @@ structure QuotientSyms where
   sorts : List Sexp := []
   /-- the functions with results of quotients, each with the one of the representation of its result -/
   calls : List (String × String) := []
+  /-- the variables of the input -/
+  inputs : List String := []
+  /-- the symbols that the solver compares with representations rather than with their classes: those of the
+  classes that it chooses itself (`quotientTies`) -/
+  ties : List Sexp := []
 
 /-- The quotients of the table of the symbols of the solver. -/
 def quotientSyms (certificate : Sexp) : QuotientSyms :=
@@ -68,7 +73,12 @@ def quotientSyms (certificate : Sexp) : QuotientSyms :=
       rows.filterMap fun
         | .expr (.atom g :: .atom "call-representation" :: inst) =>
           (functions.lookup (.expr inst)).map (·, g)
-        | _ => none }
+        | _ => none
+    inputs := (Input.sectionOf certificate "input").flatMap fun
+      | .expr (.atom "symbols" :: ss) => ss.filterMap fun
+        | .expr (.atom x :: .atom "variable" :: _) => some x
+        | _ => none
+      | _ => [] }
 
 /-- The function that gives the class of the constructions with the head `h`. -/
 def QuotientSyms.classOf (Q : QuotientSyms) : Sexp → Option String
@@ -78,12 +88,12 @@ def QuotientSyms.classOf (Q : QuotientSyms) : Sexp → Option String
 
 mutual
 /-- `e` with the classes of the constructions of quotients in their place, but for those that a class
-is already taken of (`inClass`). -/
+is already taken of (`inClass`), and for those that a symbol of `Q.ties` is compared with. -/
 def QuotientSyms.wrap (Q : QuotientSyms) (inClass : Bool) : Sexp → Sexp
   | .expr (h :: as) =>
     -- the head of the bindings of a `let` is the first of them
     let e := .expr (Q.wrap false h :: Q.wrapAll (match h with
-      | .atom g => Q.ctors.any (·.2 == g)
+      | .atom g => Q.ctors.any (·.2 == g) || g == "=" && as.any Q.ties.contains
       | _ => false) as)
     match Q.classOf h with
     | some g => if inClass || as.isEmpty then e else .expr [.atom g, e]
@@ -110,14 +120,18 @@ def QuotientSyms.callEquations (Q : QuotientSyms) (sources : List Sexp) : List S
       (Q.calls.lookup f).map fun g => .expr [.atom "=", .expr (.atom g :: xs), Q.built 1000 body]
     | _ => none
 
+/-- The symbols of the script of the sorts of quotients. -/
+def quotientVars (Q : QuotientSyms) (checked : Checked) : List Sexp :=
+  checked.script.filterMap fun
+    | .expr [.atom "declare-fun", x, .expr [], T] | .expr [.atom "declare-const", x, T] =>
+      if Q.sorts.contains T then some x else none
+    | _ => none
+
 /-- The representations that the local symbols of the sorts of quotients are read as, by the
 instances whose only clause says so, where these say one: the one that they are built from, or that of
 the result of a call. -/
 def quotientReads (Q : QuotientSyms) (checked : Checked) : List (Sexp × Sexp) :=
-  let vars := checked.script.filterMap fun
-    | .expr [.atom "declare-fun", x, .expr [], T] | .expr [.atom "declare-const", x, T] =>
-      if Q.sorts.contains T then some x else none
-    | _ => none
+  let vars := quotientVars Q checked
   let reads := checked.applied.filterMap fun
     | ("Unfold", [.expr [.atom "=>", _, .expr [.atom "=", v, r]]]) =>
       if vars.contains v then some (v, r) else none
@@ -129,22 +143,34 @@ def quotientReads (Q : QuotientSyms) (checked : Checked) : List (Sexp × Sexp) :
     rs.filter fun (v, r) => rs.all fun (v', r') => v' != v || r' == r
   only built ++ only ofCall
 
+/-- The symbols that the rules define by `f`, each by the first that does, where neither an instance makes
+nor the certificate defines them. -/
+def firstDefs (checked : Checked) (f : String → Sexp → Option (Sexp × Sexp)) : List (List (Sexp × Sexp)) :=
+  let known := checked.defined.flatMap (·.map Prod.fst) ++ checked.made.flatten
+  (checked.applied.foldl (fun (seen, out) (kind, cs) =>
+    let new := (cs.filterMap (f kind)).filter fun p => !seen.contains p.1
+    (new.map Prod.fst ++ seen, new :: out)) (known, [])).2.reverse
+
 /-- The classes that symbols of the script are defined as, for each rule: those of the constructions of a
 template whose arguments are constants, which the template names by symbols that all of its instances
 share, so that no instance makes them. The first rule that says so defines the symbol. -/
 def quotientClassDefs (Q : QuotientSyms) (checked : Checked) : List (List (Sexp × Sexp)) :=
-  let vars := checked.script.filterMap fun
-    | .expr [.atom "declare-fun", x, .expr [], T] | .expr [.atom "declare-const", x, T] =>
-      if Q.sorts.contains T then some x else none
+  let vars := quotientVars Q checked
+  firstDefs checked fun kind c => match c with
+    | .expr [.atom "=>", _, .expr [.atom "=", v, .expr [.atom g, r]]] =>
+      if kind == "Instance" && vars.contains v && Q.ctors.any (·.2 == g) then
+        some (v, .expr [.atom g, r]) else none
     | _ => none
-  let known := checked.defined.flatMap (·.map Prod.fst) ++ checked.made.flatten
-  (checked.applied.foldl (fun (seen, out) (kind, cs) =>
-    let new := if kind != "Instance" then [] else cs.filterMap fun
-      | .expr [.atom "=>", _, .expr [.atom "=", v, .expr [.atom g, r]]] =>
-        if vars.contains v && !seen.contains v && Q.ctors.any (·.2 == g) then
-          some (v, .expr [.atom g, r]) else none
-      | _ => none
-    (new.map Prod.fst ++ seen, new :: out)) (known, [])).2.reverse
+
+/-- The symbols of classes that the solver chooses, for each rule, with the class that they are: an instance
+says that the symbol `v`, which nothing else constrains, is the class `u`, by its clause
+`(= b (and c (= v u)))`, and that it is the representation that `u` is built from, or equivalent to it. -/
+def quotientTies (Q : QuotientSyms) (checked : Checked) : List (List (Sexp × Sexp)) :=
+  let vars := quotientVars Q checked
+  firstDefs checked fun _ c => match c with
+    | .expr [.atom "=", _, .expr [.atom "and", _, .expr [.atom "=", .atom v, u]]] =>
+      if vars.contains (.atom v) && vars.contains u && !Q.inputs.contains v then some (.atom v, u) else none
+    | _ => none
 
 /-- The definitions of `d` with the sorts of their parameters: `f ((x S) ..) R body` and
 `(par (A ..) (f ((x S) ..) R body))`, as the function, the sort parameters and the sorts. -/
@@ -204,12 +230,14 @@ def quotientReadWith (Q : QuotientSyms) (checked : Checked) : Checked :=
   if Q.ctors.isEmpty then checked else
   let reads := quotientReads Q checked
   let classes := quotientClassDefs Q checked
+  let ties := quotientTies Q checked
+  let Q := { Q with ties := ties.flatten.map Prod.fst }
   let defined := checked.defined.map (·.map fun (v, m) => (v, (reads.lookup v).getD (Q.wrap false m)))
   { checked with
     expressions := Q.wrapAll false checked.expressions
     sources := Q.wrapAll false checked.sources ++ Q.callEquations checked.sources
     lambdaSources := Q.wrapAll false checked.lambdaSources
-    defined := (defined.zipIdx).map fun (ds, i) => ds ++ classes.getD i [] }
+    defined := (defined.zipIdx).map fun (ds, i) => ds ++ classes.getD i [] ++ ties.getD i [] }
 
 /-- `quotientReadWith` of the quotients of the certificate, with the equations of their equivalences. -/
 def quotientRead (certificate : Sexp) (checked : Checked) : Checked :=

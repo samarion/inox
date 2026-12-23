@@ -28,6 +28,13 @@ the functions of the query that return a value of a quotient have the clauses of
 namespace Inox.Certify
 open Inox.Semantics Inox.Bridge Inox.Lowered Inox.Joined
 
+/-- The graph of the link doesn't answer the function `g` of the query (`linkGraph_none`). -/
+def noAnswerB (R : InputRead) (L : Link) (g : Id) : Bool :=
+  (match L.quots with
+    | some Q => !Q.ans.contains g && !Q.abs.any (·.2.2 == g)
+    | none => false) &&
+  ((L.sig R).apps g).isNone && ((L.sig R).lams g).isNone && !L.cs.any (·.1 == g)
+
 /-- Each function of the query is a class function of the quotients `qs`, or has results without quotient
 part, or isn't answered by the graph of the link. The quotients are of different constructors, and all
 their constructions have a class. -/
@@ -36,10 +43,7 @@ def ownAnswersB (R : InputRead) (r : TermSteps) (L : Link) (qs : List ClassSig) 
   (sigsR r).all fun s => s.prop || (if qs.any (·.g == s.name) then
       qs.all fun q => q.g != s.name || tyBeq s.ret (.ADTType q.d []) &&
         tyBeq (.TupleType (s.params.map Prod.snd)) (.TupleType [.ADTType q.d []])
-    else qFree (dataOf r) qs s.ret || (match L.quots with
-        | some Q => !Q.ans.contains s.name && !Q.abs.any (·.2.2 == s.name)
-        | none => false) &&
-      ((L.sig R).apps s.name).isNone && ((L.sig R).lams s.name).isNone && !L.cs.any (·.1 == s.name))
+    else qFree (dataOf r) qs s.ret || noAnswerB R L s.name)
 
 variable [FunTyping] {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link} {Q : Quots} {es : List Id}
   {F : Value → Prop}
@@ -62,6 +66,18 @@ theorem ownAnswersB_coh {qs : List ClassSig} (h : ownAnswersB R r L qs = true) :
     ∀ q ∈ qs, ∀ q' ∈ qs, q'.c = q.c → q' = q := by
   simp only [ownAnswersB, Bool.and_eq_true, decide_eq_true_eq] at h
   exact eq_of_nodup_map h.1.2
+
+/-- Where `noAnswerB` holds, the graph of the link doesn't answer the function. -/
+theorem linkGraph_none (hQ : L.quots = some Q) {g : Id} (h : noAnswerB R L g = true) :
+    linkGraph (cmpSorts R.program) O R r L Q es F g = none := by
+  unfold noAnswerB at h
+  rw [hQ] at h
+  simp only [Bool.and_eq_true, Bool.not_eq_true', Option.isNone_iff_eq_none] at h
+  obtain ⟨⟨⟨h2, h3⟩, h4⟩, h5⟩ := h
+  refine (ansGraph_none h2.1).trans ((quotGraph_none fun e he h => ?_).trans
+    ((appsBy_none h3).trans ((lamsBy_none h4).trans ((Inox.Lowered.constsBy_none fun c hc h => ?_).trans rfl))))
+  · exact absurd (List.any_eq_false.mp h2.2 e he) (by simp [h])
+  · exact absurd (List.any_eq_false.mp h5 c hc) (by simp [h])
 
 /-- **The graph of the query answers own values.** -/
 theorem graphOwn_link (hO : O.Sound) (hty : Inox.Extend.LogosTyping)
@@ -103,18 +119,9 @@ theorem graphOwn_link (hO : O.Sound) (hty : Inox.Extend.LogosTyping)
         | cons hu h => cases h; exact ⟨_, rfl, hu⟩
       obtain ⟨h2, h3⟩ := classOf_answer (hok q hq) (hfull q hq) hqg.symm hg hgT hps hret hu hv
       exact own_of_classOf hq (hcoh q hq) (hok q hq) h3 h2
-    · simp only [Bool.or_eq_true, Bool.and_eq_true] at hc
-      rcases hc with hc | ⟨⟨⟨h2, h3⟩, h4⟩, h5⟩
+    · rcases Bool.or_eq_true_iff.mp hc with hc | hc
       · exact own_of_qFree hc ((call_ty' hO hty hS hP 1).1 s hs hp [] vs v hvs (hcall _))
-      · exfalso
-        rw [hQ] at h2
-        simp only [Bool.and_eq_true, Bool.not_eq_true', Option.isNone_iff_eq_none] at h2 h3 h4 h5
-        have hn : linkGraph (cmpSorts R.program) O R r L Q es F s.name = none := by
-          refine (ansGraph_none h2.1).trans ((quotGraph_none fun e he h => ?_).trans
-            ((appsBy_none h3).trans ((lamsBy_none h4).trans ((Inox.Lowered.constsBy_none fun c hc h => ?_).trans rfl))))
-          · exact absurd (List.any_eq_false.mp h2.2 e he) (by simp [h])
-          · exact absurd (List.any_eq_false.mp h5 c hc) (by simp [h])
-        rw [hn] at hg
+      · rw [linkGraph_none hQ hc] at hg
         cases hg
   · intro s hs hcls
     obtain ⟨q, hq, hqg⟩ := List.any_eq_true.mp hcls

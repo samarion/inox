@@ -188,14 +188,19 @@ def quotCallOk (D : List Data) (Γ : List (Id × Ty)) (ks : List (ClassSig × Cl
         decide (__smtx_typeof b = trT D k.T)
     | _ => false
 
+/-- The calls of the class functions and of the equivalences of the quotients `qs` among the terms `C`. -/
+def quotCallsOf (r : TermSteps) (qs : List ClassSig) : List SmtTerm → List (SmtTerm × SmtTerm) :=
+  let ks := qs.filterMap fun q => (classShape (dataOf r) (sigsR r) q).map (q, ·)
+  let ok := quotCallOk (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) ks
+  fun C => (C.filter ok).map (.Boolean true, ·)
+
 /-- The calls of the class functions and of the equivalences of the quotients `qs` in the steps of
 `r`, and in the bodies of the functions that these call. -/
 def quotCalls (r : TermSteps) (qs : List ClassSig) : List (SmtTerm × SmtTerm) :=
   let ks := qs.filterMap fun q => (classShape (dataOf r) (sigsR r) q).map (q, ·)
   let ok := quotCallOk (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) ks
   let keep := fun c => (Inox.Joined.defEq r c).isSome || ok c
-  ((Inox.Joined.bodyCands r keep 2 ((Inox.Rules.clauseCalls r keep).map Prod.snd).eraseDups).filter
-    ok).map (.Boolean true, ·)
+  quotCallsOf r qs (Inox.Joined.bodyCands r keep 2 ((Inox.Rules.clauseCalls r keep).map Prod.snd).eraseDups)
 
 /-! ## The clauses hold -/
 
@@ -473,16 +478,16 @@ theorem quotX_holds (hty : LogosTyping) {r : TermSteps} {qs : List ClassSig}
       ∀ c ∈ quotX r qs, __smtx_model_eval M c = SmtValue.Boolean true :=
   fun _ hM hsat => quotClausesWith_hold hty hok hvars hsat.1 hM.1.1 hM.1.2.1
 
-/-- The calls of `quotCalls` have values. -/
-theorem inv_quotCalls (hty : LogosTyping) {r : TermSteps} {qs : List ClassSig}
+/-- The calls of `quotCallsOf` have values. -/
+theorem inv_quotCallsOf (hty : LogosTyping) {r : TermSteps} {qs : List ClassSig}
     {env : Env} (hok : ∀ q ∈ qs, ClassOk G O P (dataOf r) q)
     (hvars : ∀ q ∈ qs, ∀ x,
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup x =
         some (.ADTType q.d []) →
       ∃ v, lookup_var (env_vars env) x = .Ok v ∧ HasV (dataOf r) v (.ADTType q.d []) ∧
         ClassOf G O P (dataOf r) q v v) {M : SmtModel} (hw : model_wf M)
-    (hV : VarsOk (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) env M) :
-    Inv G O P (dataOf r) (sigsR r) M (quotCalls r qs) := by
+    (hV : VarsOk (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) env M)
+    (C : List SmtTerm) : Inv G O P (dataOf r) (sigsR r) M (quotCallsOf r qs C) := by
   rintro ⟨g, c⟩ hq -
   obtain ⟨c', hc, he⟩ := List.mem_map.mp hq
   cases he
@@ -533,6 +538,18 @@ theorem inv_quotCalls (hty : LogosTyping) {r : TermSteps} {qs : List ClassSig}
     exact ⟨k.sf, hsf, [a, b], [x, y], hc, by simp [hea, heb],
       by rw [hfs]; exact .cons hx (.cons hy .nil), n, _, .inl ⟨hfp, by rw [hfn]; exact hn⟩⟩
   · cases hc
+
+/-- The calls of `quotCalls` have values. -/
+theorem inv_quotCalls (hty : LogosTyping) {r : TermSteps} {qs : List ClassSig}
+    {env : Env} (hok : ∀ q ∈ qs, ClassOk G O P (dataOf r) q)
+    (hvars : ∀ q ∈ qs, ∀ x,
+      (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup x =
+        some (.ADTType q.d []) →
+      ∃ v, lookup_var (env_vars env) x = .Ok v ∧ HasV (dataOf r) v (.ADTType q.d []) ∧
+        ClassOf G O P (dataOf r) q v v) {M : SmtModel} (hw : model_wf M)
+    (hV : VarsOk (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) env M) :
+    Inv G O P (dataOf r) (sigsR r) M (quotCalls r qs) :=
+  inv_quotCallsOf hty hok hvars hw hV _
 
 end Sound
 
