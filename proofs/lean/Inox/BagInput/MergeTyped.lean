@@ -1965,13 +1965,13 @@ theorem mapOk_of_tcv {O : Oracle} {P : Program} {K V : Ty} {v : Value} (hK : key
 /-! ## The check of the type of the function of merges -/
 
 /-- The types of the keys of merges that the check takes: primitive types and type parameters, and,
-where `wide`, the plain first-order types of the program (`PlainTy.plainTy`, `FoTy`). -/
-def mergeKeyTy (wide : Bool) (cs : List Constructor) (ss : List ADTSort) (K : Ty) : Bool :=
-  keyTy K || wide && PlainTy.plainTy ss (PlainTy.plainSorts cs ss) (fun _ => true) K &&
+of `wide`, the plain first-order types of the program (`PlainTy.plainTy`, `FoTy`). -/
+def mergeKeyTy (wide : Ty → Bool) (cs : List Constructor) (ss : List ADTSort) (K : Ty) : Bool :=
+  keyTy K || wide K && PlainTy.plainTy ss (PlainTy.plainSorts cs ss) (fun _ => true) K &&
     foTy ss (foSorts cs ss) K
 
 /-- The types of the values of merges that the check takes: the same as those of keys. -/
-def mergeValTy (wide : Bool) (cs : List Constructor) (ss : List ADTSort) (V : Ty) : Bool :=
+def mergeValTy (wide : Ty → Bool) (cs : List Constructor) (ss : List ADTSort) (V : Ty) : Bool :=
   mergeKeyTy wide cs ss V
 
 /-- The type of the bound variable of the predicate that the check takes: the type of the keys, or,
@@ -1988,7 +1988,7 @@ theorem binderOk_self {P : Program} {cs : List Constructor} {ss : List ADTSort} 
 
 /-- Keys and values of the types that the check takes are as the merges ask. -/
 theorem mergeOk_of (hO : O.Sound) {fs : List FunDef} {cs : List Constructor} {ss : List ADTSort}
-    {is : List Interpretation} {eqs : FunctionEquality} {ft : FunctionTypes} {wide : Bool}
+    {is : List Interpretation} {eqs : FunctionEquality} {ft : FunctionTypes} {wide : Ty → Bool}
     {K V s : Ty} (hK : mergeKeyTy wide cs ss K = true) (hV : mergeValTy wide cs ss V = true)
     (hs : mergeBinderTy (partialFns (.Program fs cs ss is eqs ft)) s K = true) :
     MergeOk O (.Program fs cs ss is eqs ft) cs ss K V s := by
@@ -2015,7 +2015,7 @@ theorem mergeOk_of (hO : O.Sound) {fs : List FunDef} {cs : List Constructor} {ss
 bound variable is of a type that it takes, where `skips`, quantifiers skip stuck instances, and whose
 names are distinct: the check that `mergeInterp_typed` asks of the type of the uninterpreted
 function. -/
-def mergeTyOk (wide skips : Bool) (cs : List Constructor) (ss : List ADTSort) (T : Ty) : Bool :=
+def mergeTyOk (wide : Ty → Bool) (skips : Bool) (cs : List Constructor) (ss : List ADTSort) (T : Ty) : Bool :=
   match T with
   | .PiType [.Param m (.SetType K), .Param a (.MapType _ V), .Param b _]
       (.RefinementType y _ (.Forall [.Param x s] _)) =>
@@ -2023,7 +2023,7 @@ def mergeTyOk (wide skips : Bool) (cs : List Constructor) (ss : List ADTSort) (T
       decide [x, y, m, a, b].Nodup && tyBeq T (mergeTy K V s x y m a b)
   | _ => false
 
-theorem mergeTyOk_spec {wide skips : Bool} {cs : List Constructor} {ss : List ADTSort} {T : Ty}
+theorem mergeTyOk_spec {wide : Ty → Bool} {skips : Bool} {cs : List Constructor} {ss : List ADTSort} {T : Ty}
     (h : mergeTyOk wide skips cs ss T = true) :
     ∃ K V s x y m a b, T = mergeTy K V s x y m a b ∧ mergeKeyTy wide cs ss K = true ∧
       mergeValTy wide cs ss V = true ∧ mergeBinderTy skips s K = true ∧ [x, y, m, a, b].Nodup := by
@@ -2041,7 +2041,7 @@ theorem mergeTyOk_spec {wide skips : Bool} {cs : List Constructor} {ss : List AD
 `b` is typed at the type `T` of the function, as `InputRead.InterpsTyped` asks of each
 interpretation: where `T` passes `mergeTyOk`, the closure that the interpretation is at `T` is a
 function value of `T` for `FunTyped`, and Inox types it so. -/
-theorem mergeInterp_typed (hO : O.Sound) {R : InputRead} {wide : Bool}
+theorem mergeInterp_typed (hO : O.Sound) {R : InputRead} {wide : Ty → Bool}
     (hadm : ∀ K V, mergeKeyTy wide R.ctors R.sorts K = true → mergeValTy wide R.ctors R.sorts V = true →
       MergeAdm O R.program K V) {T : Ty}
     (hT : mergeTyOk wide (partialFns R.program) R.ctors R.sorts T = true) {m a b : Id} (hn : [m, a, b].Nodup) :
@@ -2069,7 +2069,7 @@ def mergeTcvOk : Ty → Bool
 
 /-- The results of the merge are of the type of the result of the function, at all the arguments that
 are of the types of its parameters as closures check them, where these are of `mergeTcvOk`. -/
-theorem mergeInterp_refined (hO : O.Sound) {R : InputRead} {T : Ty} {wide : Bool}
+theorem mergeInterp_refined (hO : O.Sound) {R : InputRead} {T : Ty} {wide : Ty → Bool}
     (hT : mergeTyOk wide (partialFns R.program) R.ctors R.sorts T = true) (hk : mergeTcvOk T = true) {m a b : Id}
     (hn : [m, a, b].Nodup) :
     ResultsRefined O R T (interpClosure T [m, a, b] (mergeBody m a b)) := by
@@ -2118,7 +2118,7 @@ theorem mergeInterpOk_spec {f : Id} {tps : List Ty} {ps : List Id} {b : Expr}
 
 /-- The interpretations `is` are merges, and the uninterpreted functions of `R` that they interpret are
 of the type of a function of merges at the type arguments of each. -/
-def mergesTypedCheck (wide : Bool) (R : InputRead) (is : List Interpretation) : Bool :=
+def mergesTypedCheck (wide : Ty → Bool) (R : InputRead) (is : List Interpretation) : Bool :=
   is.all fun i => mergeInterpOk i && match i with
     | .Interpretation f tps _ _ => R.unintTys.all fun (g, tparams, T) =>
       g != f || tparams.length != tps.length ||
@@ -2128,20 +2128,20 @@ def mergesTypedCheck (wide : Bool) (R : InputRead) (is : List Interpretation) : 
 /-- The interpretations `is` are merges that are typed (`mergesTypedCheck`), and the uninterpreted
 functions of `R` have type parameters: then `is` is typed as `InputRead.InterpsTyped` asks, where the
 contracts of `R` hold (`interpsTyped_of_merges`). -/
-def mergesOnlyCheck (wide : Bool) (R : InputRead) (is : List Interpretation) : Bool :=
+def mergesOnlyCheck (wide : Ty → Bool) (R : InputRead) (is : List Interpretation) : Bool :=
   R.unintTys.all (fun (_, tparams, _) => !tparams.isEmpty) && mergesTypedCheck wide R is
 
 /-- `mergesOnlyCheck` of merges of primitive keys and values, where the functions of the input have
 no contracts to hold. -/
 def interpsTypedCheck (R : InputRead) (is : List Interpretation) : Bool :=
-  R.contracts.isEmpty && mergesOnlyCheck false R is
+  R.contracts.isEmpty && mergesOnlyCheck (fun _ => false) R is
 
 theorem partialFns_program (R : InputRead) : partialFns R.program = !R.total := by
   unfold InputRead.program; cases R.total <;> rfl
 
 /-- The merges of `mergesTypedCheck` are of the types of the uninterpreted functions that they interpret,
 whatever the interpretations of the input. -/
-theorem mergesTyped_of_check (hO : O.Sound) {R : InputRead} {is : List Interpretation} {wide : Bool}
+theorem mergesTyped_of_check (hO : O.Sound) {R : InputRead} {is : List Interpretation} {wide : Ty → Bool}
     (hadm : ∀ K V, mergeKeyTy wide R.ctors R.sorts K = true → mergeValTy wide R.ctors R.sorts V = true →
       MergeAdm O R.program K V)
     (h : mergesTypedCheck wide R is = true) {f : Id} {tparams : List Id} {T : Ty}
@@ -2162,7 +2162,7 @@ theorem mergesTyped_of_check (hO : O.Sound) {R : InputRead} {is : List Interpret
   refine ⟨h1, h2, fun ht => mergeInterp_refined hO hT1 (hT.2.resolve_left ?_) hn⟩
   simpa using ht
 
-theorem interpsTyped_of_merges (hO : O.Sound) {R : InputRead} {is : List Interpretation} {wide : Bool}
+theorem interpsTyped_of_merges (hO : O.Sound) {R : InputRead} {is : List Interpretation} {wide : Ty → Bool}
     (hadm : ∀ K V, mergeKeyTy wide R.ctors R.sorts K = true → mergeValTy wide R.ctors R.sorts V = true →
       MergeAdm O { R with interps := is }.program K V)
     (h : mergesOnlyCheck wide R is = true) (hC : InputRead.ContractsHold O { R with interps := is }) :

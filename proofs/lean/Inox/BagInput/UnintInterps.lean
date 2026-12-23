@@ -147,7 +147,7 @@ def unintInterpsCheck (C : Coverage) (F : List (Id × List Ty × Kind)) (R0 Re :
     Re.unintTys.all (fun p => !p.2.1.isEmpty ||
       C.sig.unint.any (fun u => u.1 == p.1) && unintCallOk C F R0 Re p.1 p.2.2) &&
     (mergeInterps C.plain.sig Re).all (fun | .Interpretation _ tps _ _ => !tps.isEmpty) &&
-    mergesTypedCheck true Re (mergeInterps C.plain.sig Re)
+    mergesTypedCheck (fun _ => true) Re (mergeInterps C.plain.sig Re)
 
 /-- What `unintCallOk` says of the type of an uninterpreted function. -/
 theorem unintCallOk_spec {C : Coverage} {F : List (Id × List Ty × Kind)} {R0 Re : InputRead} {f : Id} {T' : Ty}

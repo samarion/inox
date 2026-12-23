@@ -240,7 +240,7 @@ contracts hold. -/
 theorem no_solution_of_encoded {O : Oracle} (hO : O.Sound) {certificate : Logos.Sexp} {R0 Re : InputRead}
     (hTW : O.TypingWF { Re with interps := encodedInterps certificate R0 Re }.program)
     (h : check certificate R0 Re = true) (hcc : contractsCheck certificate R0 Re = true)
-    (ht : mergesOnlyCheck true Re (encodedInterps certificate R0 Re) = true) (is : List Interpretation)
+    (ht : mergesOnlyCheck (fun _ => true) Re (encodedInterps certificate R0 Re) = true) (is : List Interpretation)
     (hC0 : InputRead.ContractsHold O { R0 with interps := is })
     (hno : InputRead.InterpsTyped O { Re with interps := encodedInterps certificate R0 Re } →
       ∀ vs, ¬ InputSolution O { Re with interps := encodedInterps certificate R0 Re } vs) :
