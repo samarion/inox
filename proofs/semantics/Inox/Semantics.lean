@@ -5488,7 +5488,7 @@ def value_checks (O : Oracle) (P : Program) (gt : List Instance) (L : List Lambd
       | (Program.Program _ cs ss _ _ _) =>
         (match (field_types cs ss s tps c) with
         | (Option.some fs) =>
-          (((decide (vtps = (erase_all tps))) && (equality_ok ss gt s tps fs)) && (values_check O P gt L (erase_all fs) xs))
+          (((decide (vtps = (erase_all tps))) && ((equality_ok ss gt s tps fs) && ((!(sort_has_equality ss s)) || (eq_types ss (eq_sorts cs ss true) true fs)))) && (values_check O P gt L (erase_all fs) xs))
         | Option.none =>
           false))
     | _ =>
@@ -5502,7 +5502,7 @@ def value_checks (O : Oracle) (P : Program) (gt : List Instance) (L : List Lambd
   | (Ty.SetType u) =>
     (match v with
     | (Value.SetV st xs) =>
-      (((decide ((erase st) = (erase u))) && (prims_distinct xs)) && (all_check O P gt L u xs))
+      (((decide ((erase st) = (erase u))) && ((prims_distinct xs) && (decide (∃ (fuel : Int), (decide ((distinct_values O P fuel xs) = (Result.Ok true))) = true)))) && (all_check O P gt L u xs))
     | _ =>
       false)
   | (Ty.BagType u) =>
@@ -5514,7 +5514,7 @@ def value_checks (O : Oracle) (P : Program) (gt : List Instance) (L : List Lambd
   | (Ty.MapType k w) =>
     (match v with
     | (Value.MapV kt wt xs d) =>
-      ((((decide ((erase kt) = (erase k))) && (decide ((erase wt) = (erase w)))) && (prims_distinct (map_keys xs))) && ((map_check O P gt L k w xs) && (value_checks O P gt L w d)))
+      ((((decide ((erase kt) = (erase k))) && (decide ((erase wt) = (erase w)))) && ((prims_distinct (map_keys xs)) && (decide (∃ (fuel : Int), (decide ((distinct_values O P fuel (map_keys xs)) = (Result.Ok true))) = true)))) && ((map_check O P gt L k w xs) && (value_checks O P gt L w d)))
     | _ =>
       false)
   | (Ty.RefinementType _ u _) =>
