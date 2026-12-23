@@ -27,11 +27,13 @@ theorem resultsOk_of_det [ByResults] {O : Oracle} (hO : O.Sound) {P : Program} (
   adm _ := admitsSame_of hTW.admits
 
 /-- The types of the function values that the link reads are ones whose values the semantics tells,
-and that the relation of the classes speaks of, as the types of the variables that lambdas capture. -/
+and that the relation of the classes speaks of, as the types of the variables that lambdas capture,
+functions are total, and the uninterpreted ones have no type parameters. -/
 def perLinkCheck (R : InputRead) (L : Link) : Bool :=
+  R.total && L.θs.isEmpty &&
   (L.resGs.all fun g => (L.appTy R g).all fun T =>
     toldTy true R.ctors R.sorts (erase T) && perTy (defsProg R.funs R.ctors R.sorts) (erase T)) &&
-  L.lt.all fun p => perTy (defsProg R.funs R.ctors R.sorts) (erase p.2)
+  (L.lt.all fun p => perTy (defsProg R.funs R.ctors R.sorts) (erase p.2))
 
 theorem perLinkCheck_interps (R : InputRead) (is : List Interpretation) (L : Link) :
     perLinkCheck { R with interps := is } L = perLinkCheck R L := rfl
@@ -44,10 +46,16 @@ theorem perLink_of_check [ByResults] {O : Oracle} {R : InputRead} {L : Link}
     intro on g T hT
     have h := h on
     simp only [perLinkCheck, Bool.and_eq_true, List.all_eq_true] at h
-    have := h.1 g (appTy_resGs hT)
+    have := h.1.2 g (appTy_resGs hT)
     simp only [hT, Option.all_some, Bool.and_eq_true] at this
     exact ⟨this.1, (perTy_defs _).trans this.2⟩
-  refine ⟨hR, app, fun on x T hT => ?_⟩
+  refine ⟨hR, app, fun on x T hT => ?_, fun on => by
+    have h := h on
+    simp only [perLinkCheck, Bool.and_eq_true] at h
+    exact h.1.1.1, fun on f => by
+    have h := h on
+    simp only [perLinkCheck, Bool.and_eq_true, List.isEmpty_iff] at h
+    rw [h.1.1.2]; rfl⟩
   simp only [Link.laTy] at hT
   split at hT
   · split at hT

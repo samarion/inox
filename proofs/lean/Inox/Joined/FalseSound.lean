@@ -26,7 +26,7 @@ variable {O : Oracle} {P : Program} {br : ByResults} {G : Graph} {Pq : Program} 
 
 /-- How the link relates the operands of extensional equalities to their values in the query: by
 their codes at the kinds of function values (`RelK`), and by `X` at the others. -/
-def RelO (O : Oracle) (P : Program) (Tk : LK → Ty) (X : LK → Value → Value → Prop) (k : LK)
+def RelO [ByResults] (O : Oracle) (P : Program) (Tk : LK → Ty) (X : LK → Value → Value → Prop) (k : LK)
     (v v' : Value) : Prop :=
   fnKind k = true ∧ RelK O P Tk k v v' ∨ fnKind k = false ∧ X k v v'
 
@@ -131,7 +131,7 @@ end Kinds
 /-- The operands of `fkR` have the values that `RelO` relates, where those of `fkE` have: the
 closures of a lambda and of its renaming have one code, as the expressions of `opTyped` have
 type-checked values (`hTy`). -/
-theorem fkR_relK {O : Oracle} {P : Program} {S : LSig} {R : InputRead} {L : Link} {all : Bool}
+theorem fkR_relK [ByResults] {O : Oracle} {P : Program} {S : LSig} {R : InputRead} {L : Link} {all : Bool}
     {D : List Data} {Sq : List Sig} {Γt : List (Id × Ty)} {Γ : Id → Option (Expr × LK)}
     {Δ : Id → Option Ty}
     {A : Asm} {f : Int} {vars : List Binding} {a' : Expr} {k : LK}
@@ -428,7 +428,7 @@ theorem envOk_bind {G : Graph} {O : Oracle} {P Pq : Program} {S : LSig} {C : Cod
 
 section Sound
 
-variable {G : Graph} {O : Oracle} {Ps Pq : Program} {S : LSig} {R : InputRead} {L : Link}
+variable [ByResults] {G : Graph} {O : Oracle} {Ps Pq : Program} {S : LSig} {R : InputRead} {L : Link}
   {D : List Data} {Sq : List Sig} {Γq : List (Id × Ty)} {cg : List (Ty × Id × Bool)} {ω : List (Id × Id)} {C : Codes}
   {Cd : Id → Value → Prop} {B : Int} {env' : Env} {τok : TypGuards}
   {X : LK → Value → Value → Prop}
