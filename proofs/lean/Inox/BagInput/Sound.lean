@@ -360,6 +360,7 @@ theorem base_of (hO : O.Sound) {L : BagLink} {C : Coverage} {R0 Re : InputRead}
     { eq := fun _ _ _ h _ => h.elim, refl := fun _ h => h.elim, symm := fun _ _ h _ _ => h.elim
       trans := fun _ _ _ h _ _ _ _ => h.elim }
     (fun _ h => h.elim) (fun _ _ h _ _ _ => h.elim) (fun _ _ h => h.elim)
+    (fun _ _ h => h.elim) (fun _ _ h => h.elim)
     (ctors_of hc0) (ctors_of hce) (pctors_of hc0) (pctors_of hce)
     (fun f g h => by simp [CSig.sig, hm] at h)
     (sorts_of hs0) (sorts_of hse) (fun i => elemKind_or _ (elemOk_all hel i))

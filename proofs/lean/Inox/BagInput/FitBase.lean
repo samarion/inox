@@ -338,6 +338,7 @@ theorem base_sigOf {O : Oracle} (hO : O.Sound) {L : BagLink} {C : Coverage} {R0 
     { eq := fun _ _ _ h _ => h.elim, refl := fun _ h => h.elim, symm := fun _ _ h _ _ => h.elim
       trans := fun _ _ _ h _ _ _ _ => h.elim }
     (fun _ h => h.elim) (fun _ _ h _ _ _ => h.elim) (fun _ _ h => h.elim)
+    (fun _ _ h => h.elim) (fun _ _ h => h.elim)
     cS cP pS pP hm sS sP
     (fun i => by
       by_cases hi : i < top C

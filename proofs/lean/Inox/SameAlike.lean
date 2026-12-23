@@ -1,0 +1,290 @@
+/- Copyright 2009-2026 EPFL, Lausanne -/
+import Inox.FnApply
+import Inox.SameFo
+
+/-!
+# The encodings of the functions of the input are congruent
+
+The values of a type of `FnsTy` that relate are the same in the input, with its answers, where their
+encodings are the same in the encoded program, with any answers consistent with determination
+(`SameTy`): values without functions by `fo_sameUp`, tuples by their components, and functions by their
+values at the arguments of the types of their parameters, which relate in both directions
+(`EncAlike`), and whose values relate (`apply_fwd`, `apply_back`) and are the same where those of the
+input are (`fn_sameTy`).
+
+A function of the input that type checks is congruent: it has results that are the same, at every
+depth, at arguments that are the same at every depth. Its encoding is then congruent too
+(`congr_fwd`): arguments of the encoded program that are the same at every depth have arguments of the
+input that relate to them and are the same at every depth, at which the function of the input has
+results that are the same, and so are those of the encoding, which relate to them.
+-/
+
+namespace Inox.Encoded
+open Inox.Semantics Inox.SetOps Inox.Bags
+
+section
+variable {O : Oracle} {Ps P : Program} {N : Names} {R : Nat → Value → Value → Prop}
+  {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {Ko : Value → Prop} {S : Sig}
+  {inv bi eq b1 b2 : Id}
+
+/-- The values of the type `t` of the input that relate at the kind `k` are the same in the input
+where their encodings are. -/
+def SameTy (O : Oracle) (Ps P : Program) (N : Names) (R : Nat → Value → Value → Prop)
+    (E : Nat → Value → Value → Bool) (T0 : Nat → Ty) (Ko : Value → Prop) (S : Sig) (t : Ty)
+    (k : Kind) : Prop :=
+  ∀ a a' b b', Rel O P N R E T0 Ko S k a a' → Rel O P N R E T0 Ko S k b b' →
+    O.has_type Ps (.Env [] []) a t = true → O.has_type Ps (.Env [] []) b t = true →
+    SameUp O Ps P a a' b b'
+
+/-- Sameness in the encoded program reads values up to equivalence. -/
+theorem SameUp.ev (hO : O.Sound) (hR : O.Respects) {a a' b b' a2 b2 : Value}
+    (h : SameUp O Ps P a a' b b') (ha : equiv_value a' a2 = true) (hb : equiv_value b' b2 = true) :
+    SameUp O Ps P a a2 b b2 := fun qa hqa d => by
+  rw [h qa hqa d, Inox.QEquiv.same_upto_ev hR hqa.1 hO.toSoundRest d ha hb]
+
+/-- Values of the kinds without functions are the same in the input where their encodings are. -/
+theorem fo_sameUp (hB : BaseCore O Ps P N R E T0 Ko S inv bi eq b1 b2) {A : Id → Bool}
+    (hA : S.fo A) {k : Kind} (hk : foKind A k = true) {a a' b b' : Value}
+    (ha : Rel O P N R E T0 Ko S k a a') (hb : Rel O P N R E T0 Ko S k b b') :
+    SameUp O Ps P a a' b b' :=
+  fo_sameUp_size hB.eqs hB.same hB.sameS hB.sameO hA (sizeOf a + sizeOf b + 1) hk (by omega)
+    (by omega) ha hb
+
+/-- Tuples are the same where their components are. -/
+theorem tuple_sameTy (hO : O.Sound) (hT : O.Answered) {t : Ty} {ts : List Ty} {k : Kind}
+    {ks : List Kind} (h1 : SameTy O Ps P N R E T0 Ko S t k)
+    (h2 : SameTy O Ps P N R E T0 Ko S (.TupleType ts) (.tuple ks)) :
+    SameTy O Ps P N R E T0 Ko S (.TupleType (t :: ts)) (.tuple (k :: ks)) := by
+  intro a a' b b' ha hb ta tb
+  cases ha with
+  | tupleCons r1 r2 =>
+  cases hb with
+  | tupleCons r3 r4 =>
+  obtain ⟨v, vs, e1, hv, hvs⟩ := (tuple_cons_iff hO hT).1 ta
+  obtain ⟨w, ws, e2, hw, hws⟩ := (tuple_cons_iff hO hT).1 tb
+  cases e1
+  cases e2
+  refine SameUp.nonpos fun qa hqa d hd => ?_
+  have c1 := h1 _ _ _ _ r1 r3 hv hw qa hqa d
+  have c2 := h2 _ _ _ _ r2 r4 hvs hws qa hqa d
+  rw [same_upto_tuple hd, same_upto_tuple hd] at c2
+  rw [same_upto_tuple hd, same_upto_tuple hd]
+  simp only [all_same_upto_with]
+  rw [c1, c2]
+
+/-! ## Applications up to equivalence -/
+
+section Apply
+variable (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok) (hF : Funs O Ps P N T0 S)
+  (ht : S.totalFns = true ∧ S.asms = false) (hR : O.Respects) {ks : List Kind} {k : Kind}
+  {f g' f' : Value} {vs ws' vs' : List Value} (hf : Rel O P N R E T0 Ko S (.fn ks k) f g')
+  (hfe : equiv_value g' f' = true)
+  (hv : Rel O P N R E T0 Ko S (.tuple ks) (.TupleV vs) (.TupleV ws'))
+  (hve : equiv_values ws' vs' = true) {qa qa' : Question → Bool}
+  (hqa' : Respecting QEquiv.SQ qa')
+include hB hSo hF ht hR hf hfe hv hve hqa'
+
+/-- `apply_fwd`, for a function and arguments equivalent to those that relate. -/
+theorem apply_fwdE {n : Int} {x : Value} (h : apply_with O qa Ps true n f vs = .Ok x) :
+    ∃ m x' x2, Rel O P N R E T0 Ko S k x x' ∧ equiv_value x' x2 = true ∧
+      ∀ l, m ≤ l → apply_with O qa' P true l f' vs' = .Ok x2 := by
+  obtain ⟨x', m, r, e⟩ := apply_fwd hB hSo hF ht hf hv qa qa' h
+  obtain ⟨x2, e2, h2⟩ := (Inox.QEquiv.apply_rr' hR hqa' (P := P) (gd := true) hfe hve m).ok
+    (e m (Int.le_refl m))
+  exact ⟨m, x', x2, r, h2, fun l hl => (Inox.BridgeWith.apply_mono_all hB.sound hl _ _).ok e2⟩
+
+/-- `apply_back`, for a function and arguments equivalent to those that relate. -/
+theorem apply_backE {n : Int} {x2 : Value} (h : apply_with O qa' P true n f' vs' = .Ok x2) :
+    ∃ x, apply_with O qa Ps true n f vs = .Ok x := by
+  obtain ⟨x', e, -⟩ := (Inox.QEquiv.apply_rr' hR hqa' (P := P) (gd := true)
+    (Inox.Equivalent.eqv_symm hfe) (Inox.Equivalent.values_symm' hve) n).ok h
+  exact apply_back hB hSo hF ht hf hv qa qa' e
+
+end Apply
+
+/-! ## Functions -/
+
+/-- Two functions have values that are the same at the depth `d`, at the arguments `vs`, or neither
+has a value. -/
+def SameApp (O : Oracle) (qa : Question → Bool) (Q : Program) (f g : Value) (vs : List Value)
+    (d : Int) : Prop :=
+  (∀ (n : Int) (x : Value), ¬apply_with O qa Q true n f vs = .Ok x ∧
+    ¬apply_with O qa Q true n g vs = .Ok x) ∨
+  ∃ (n : Int) (x y : Value), apply_with O qa Q true n f vs = .Ok x ∧
+    apply_with O qa Q true n g vs = .Ok y ∧ same_upto_with O qa Q d x y = true
+
+open Classical in
+theorem same_upto_closure {qa : Question → Bool} {Q : Program} {d : Int} (hd : 0 < d)
+    (ps : List Param) (b : Expr) (tys : List TypeBinding) (vars : List Binding) (g : Value)
+    (hg : ∃ qs c e, g = .ClosureV qs c e) :
+    same_upto_with O qa Q d (.ClosureV ps b (.Env tys vars)) g =
+      decide (∀ vs, qa (.have_types Q (.Env [] []) vs
+        (erase_all (O.resolve_all tys (param_types ps)))) = true →
+        SameApp O qa Q (.ClosureV ps b (.Env tys vars)) g vs (d - 1)) := by
+  obtain ⟨qs, c, e, rfl⟩ := hg
+  rw [same_upto_with.eq_def]
+  simp only [show ¬ d ≤ 0 by omega, dite_false]
+  rw [Bool.eq_iff_iff, decide_eq_true_iff, decide_eq_true_iff]
+  simp only [env_types]
+  refine forall_congr' fun vs => ?_
+  cases qa (.have_types Q (.Env [] []) vs (erase_all (O.resolve_all tys (param_types ps)))) <;>
+    simp [SameApp, and_assoc]
+
+/-- A tuple has a type of tuples where its components have the types. -/
+theorem tupleV_iff (hO : O.Sound) (hT : O.Answered) {Q : Program} {env : Env} {vs : List Value}
+    {ts : List Ty} :
+    O.has_type Q env (.TupleV vs) (.TupleType ts) = true ↔ O.have_types Q env vs ts = true := by
+  constructor
+  · intro h
+    rwa [(hT.so hO).has_type _ _ _ _ (hT.wf (q := .has_type ..) h)] at h
+  · intro h
+    exact hT.has_type_up hO (by simpa only [Oracle.rhsWith, Oracle.answer] using h)
+
+/-- Answers consistent with determination give the answer of the oracle to a question that it
+determines. -/
+theorem wfc_answer (hT : O.Answered) {qa : Question → Bool} (hqa : O.ConsistentC qa) {q : Question}
+    (h : O.WFC q) : qa q = O.answer q :=
+  let ⟨β, d⟩ := h
+  (hqa.2 q β d).trans (hT.detC q β d).symm
+
+/-- The parts of the typing of a closure at a type of functions. -/
+theorem typed_closure (hO : O.Sound) (hT : O.Answered) {ps : List Param} {b : Expr}
+    {tys : List TypeBinding} {vars : List Binding} {ts : List Ty} {u : Ty}
+    (h : O.has_type Ps (.Env [] []) (.ClosureV ps b (.Env tys vars)) (.FunctionType ts u) = true) :
+    erase_all (O.resolve_all tys (param_types ps)) = erase_all ts ∧
+      O.function_has_type Ps (.Env [] []) (.ClosureV ps b (.Env tys vars)) ts u = true ∧
+      O.congruent Ps (.ClosureV ps b (.Env tys vars)) = true := by
+  rw [(hT.so hO).has_type _ _ _ _ (hT.wf (q := .has_type ..) h)] at h
+  simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+  refine ⟨?_, h.1.2, h.2.1.2⟩
+  have e := h.1.1
+  simp only [env_types, Inox.Bridge.resolve_all_empty hO] at e
+  exact e
+
+/-- The arguments of the encoded program that relate to a tuple. -/
+theorem tuple_of_relE {ks : List Kind} {v : Value} {vs' : List Value}
+    (h : RelE O P N R E T0 Ko S (.tuple ks) v (.TupleV vs')) :
+    ∃ vs ws', v = .TupleV vs ∧ Rel O P N R E T0 Ko S (.tuple ks) (.TupleV vs) (.TupleV ws') ∧
+      equiv_values ws' vs' = true := by
+  obtain ⟨w', hr, he⟩ := h
+  obtain ⟨vs, ws', rfl, rfl⟩ := rel_tuple_inv hr rfl
+  obtain ⟨ys, e, h⟩ := (Inox.Equivalent.eqv_iff _ _).1 he
+  cases e
+  exact ⟨vs, ws', rfl, hr, h⟩
+
+/-- The tuple of the encoded program that relates to one of the input. -/
+theorem relE_of_tuple {ks : List Kind} {vs : List Value} {v' : Value}
+    (h : RelE O P N R E T0 Ko S (.tuple ks) (.TupleV vs) v') :
+    ∃ ws' vs', v' = .TupleV vs' ∧ Rel O P N R E T0 Ko S (.tuple ks) (.TupleV vs) (.TupleV ws') ∧
+      equiv_values ws' vs' = true := by
+  obtain ⟨w', hr, he⟩ := h
+  obtain ⟨_, ws', e0, rfl⟩ := rel_tuple_inv hr rfl
+  obtain ⟨ys, rfl, h⟩ := (Inox.Equivalent.eqv_iff _ _).1 he
+  exact ⟨ws', ys, rfl, hr, h⟩
+
+/-- Functions of the input are the same where their encodings are, where they relate at arguments
+that relate in both directions and their values are the same where those of their encodings are. -/
+theorem fn_sameTy (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
+    (hF : Funs O Ps P N T0 S) (ht : S.totalFns = true ∧ S.asms = false) (hR : O.Respects)
+    {ts : List Ty} {u : Ty} {ks : List Kind} {k : Kind} (hets : erase_all ts = ts)
+    (hargs : EncAlike O Ps P N R E T0 Ko S (.TupleType ts) (.tuple ks))
+    (hres : SameTy O Ps P N R E T0 Ko S u k) :
+    SameTy O Ps P N R E T0 Ko S (.FunctionType ts u) (.fn ks k) := by
+  have hO := hB.sound
+  have hT := hB.typing
+  intro g g' h h' hg hh tg th
+  obtain ⟨ps, body, tys, vars, ps', body', tys', vars', rfl, rfl, het, -⟩ := rel_fn_inv hO hg
+  obtain ⟨qs, c, uys, wars, qs', c', uys', wars', rfl, rfl, -, -⟩ := rel_fn_inv hO hh
+  obtain ⟨pg, fg, -⟩ := typed_closure hO hT tg
+  obtain ⟨-, fh, -⟩ := typed_closure hO hT th
+  rw [hets] at pg
+  rw [pg] at het
+  have al := hargs [] []
+  rw [encTy] at al
+  -- the values of the functions of the input at typed arguments are typed
+  have res : ∀ {f : Value}, O.function_has_type Ps (.Env [] []) f ts u = true → ∀ {vs n x},
+      O.has_type Ps (.Env [] []) (.TupleV vs) (.TupleType ts) = true →
+      apply_with O O.answer Ps true n f vs = .Ok x → O.has_type Ps (.Env [] []) x u = true :=
+    fun hf _ _ _ tv e => (Inox.Joined.fht_with hO hT hf hT.consistentC e).2 ((tupleV_iff hO hT).1 tv)
+  refine SameUp.nonpos fun qa hqa d hd => ?_
+  -- the values of both functions at arguments that relate up to equivalence
+  have same : ∀ {vs ws' vs'}, O.has_type Ps (.Env [] []) (.TupleV vs) (.TupleType ts) = true →
+      Rel O P N R E T0 Ko S (.tuple ks) (.TupleV vs) (.TupleV ws') → equiv_values ws' vs' = true →
+      (SameApp O O.answer Ps (.ClosureV ps body (.Env tys vars)) (.ClosureV qs c (.Env uys wars))
+        vs (d - 1) ↔
+      SameApp O qa P (.ClosureV ps' body' (.Env tys' vars')) (.ClosureV qs' c' (.Env uys' wars'))
+        vs' (d - 1)) := by
+    intro vs ws' vs' tv hv hve
+    have fwd := fun {f f'} (hf : Rel O P N R E T0 Ko S (.fn ks k) f f') {n x}
+      (e : apply_with O O.answer Ps true n f vs = .Ok x) =>
+      apply_fwdE hB hSo hF ht hR hf (Inox.Equivalent.eqv_refl _) hv hve hqa.1 e
+    have back := fun {f f'} (hf : Rel O P N R E T0 Ko S (.fn ks k) f f') {n x2}
+      (e : apply_with O qa P true n f' vs' = .Ok x2) =>
+      apply_backE hB hSo hF ht hR hf (Inox.Equivalent.eqv_refl _) hv hve hqa.1 (qa := O.answer) e
+    -- a value of an encoding is one that relates to the value of the function of the input
+    have rel : ∀ {f f' : Value} {n : Int} {x2 : Value}, Rel O P N R E T0 Ko S (.fn ks k) f f' →
+        apply_with O qa P true n f' vs' = .Ok x2 → ∃ x x', apply_with O O.answer Ps true n f vs = .Ok x ∧
+          Rel O P N R E T0 Ko S k x x' ∧ equiv_value x' x2 = true := by
+      intro f f' n x2 hf e
+      obtain ⟨x, ex⟩ := back hf e
+      obtain ⟨m, x', x3, r, hE, e3⟩ := fwd hf ex
+      have e4 := (Inox.BridgeWith.apply_mono_all hO (Int.le_max_left n m) _ vs').ok e
+      rw [e3 _ (Int.le_max_right ..)] at e4
+      cases e4
+      exact ⟨x, x', ex, r, hE⟩
+    constructor
+    · rintro (hn | ⟨n, x, y, e1, e2, hs⟩)
+      · refine .inl fun n x2 => ⟨fun e => ?_, fun e => ?_⟩
+        · obtain ⟨x, ex⟩ := back hg e
+          exact (hn n x).1 ex
+        · obtain ⟨x, ex⟩ := back hh e
+          exact (hn n x).2 ex
+      · obtain ⟨m1, x', x2, r1, hE1, ex⟩ := fwd hg e1
+        obtain ⟨m2, y', y2, r2, hE2, ey⟩ := fwd hh e2
+        have su := (hres _ _ _ _ r1 r2 (res fg tv e1) (res fh tv e2)).ev hO hR hE1 hE2
+        refine .inr ⟨max m1 m2, x2, y2, ex _ (Int.le_max_left ..), ey _ (Int.le_max_right ..), ?_⟩
+        rw [← su qa hqa (d - 1)]
+        exact hs
+    · rintro (hn | ⟨n, x2, y2, e1, e2, hs⟩)
+      · refine .inl fun n x => ⟨fun e => ?_, fun e => ?_⟩
+        · obtain ⟨m, _, x2, -, -, ex⟩ := fwd hg e
+          exact (hn m x2).1 (ex m (Int.le_refl m))
+        · obtain ⟨m, _, x2, -, -, ex⟩ := fwd hh e
+          exact (hn m x2).2 (ex m (Int.le_refl m))
+      · obtain ⟨x, x', ex, r1, hE1⟩ := rel hg e1
+        obtain ⟨y, y', ey, r2, hE2⟩ := rel hh e2
+        have su := (hres _ _ _ _ r1 r2 (res fg tv ex) (res fh tv ey)).ev hO hR hE1 hE2
+        refine .inr ⟨n, x, y, ex, ey, ?_⟩
+        rw [su qa hqa (d - 1)]
+        exact hs
+  -- the arguments of the encoded program at which both programs compare the functions
+  have wP : ∀ vs', qa (.have_types P (.Env [] []) vs' (encTys N ts)) =
+      O.has_type P (.Env [] []) (.TupleV vs') (.TupleType (encTys N ts)) := fun vs' => by
+    have w := hT.wfc_asked (r := .have_types P (.Env [] []) vs' (encTys N ts))
+      (fun qa => by simp only [Oracle.rhsWith]) (al.wf (.TupleV vs'))
+    rw [wfc_answer hT hqa w]
+    cases e : O.has_type P (.Env [] []) (.TupleV vs') (.TupleType (encTys N ts))
+    · cases e' : O.answer (.have_types P (.Env [] []) vs' (encTys N ts))
+      · rfl
+      · rw [(tupleV_iff hO hT).2 e'] at e
+        cases e
+    · exact (tupleV_iff hO hT).1 e
+  rw [same_upto_closure hd _ _ _ _ _ ⟨_, _, _, rfl⟩, same_upto_closure hd _ _ _ _ _ ⟨_, _, _, rfl⟩,
+    pg, het]
+  refine Bool.eq_iff_iff.2 ?_
+  simp only [decide_eq_true_eq]
+  constructor
+  · intro H vs' hv
+    rw [wP] at hv
+    obtain ⟨v, tv, hr, -⟩ := al.back _ hv
+    obtain ⟨vs, ws', rfl, hr, hve⟩ := tuple_of_relE hr
+    exact (same tv hr hve).1 (H vs ((tupleV_iff hO hT).1 tv))
+  · intro H vs hv
+    have tv := (tupleV_iff hO hT).2 hv
+    obtain ⟨v', hr⟩ := al.fwd _ tv
+    have tv' := al.pair _ _ hr tv
+    obtain ⟨ws', vs', rfl, hr', hve⟩ := relE_of_tuple hr.1
+    exact (same tv hr' hve).2 (H vs' (by rw [wP]; exact tv'))
+end
+
+end Inox.Encoded

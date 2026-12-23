@@ -1319,6 +1319,11 @@ def SameExt (O : Oracle) (Ps P : Program) (a a' b b' : Value) : Prop :=
   ∀ qa qa', O.Consistent qa → O.Consistent qa' →
     O.rhsWith qa (.ext_equal Ps a b) = O.rhsWith qa' (.ext_equal P a' b')
 
+/-- The values `a` and `b` of the input are the same, at each depth, with its answers, where `a'` and
+`b'` are in the encoded program, with any answers consistent with determination. -/
+def SameUp (O : Oracle) (Ps P : Program) (a a' b b' : Value) : Prop :=
+  ∀ qa, O.ConsistentC qa → ∀ d, same_upto_with O O.answer Ps d a b = same_upto_with O qa P d a' b'
+
 /-- The program compares functions by their values. -/
 def ComparesFns : Program → Prop
   | .Program _ _ _ _ eq _ => eq = .ExtensionalEquality
@@ -1330,6 +1335,7 @@ def ExtAlike (O : Oracle) (Ps P : Program) (N : Names) (R : Nat → Value → Va
   ∀ {k : Kind}, CmpExt S k → ∀ {a a' b b' : Value}, Rel O P N R E T0 Ko S k a a' →
     Rel O P N R E T0 Ko S k b b' → SameExt O Ps P a a' b b'
 
+open Classical in
 /-- What the theorems assume of the program `Ps` of the input and of the encoded program `P`,
 other than of their functions: `P` defines the datatype of the encoder as the encoder does,
 both have the same equality on the elements and on the values of other type parameters, and
@@ -1377,6 +1383,14 @@ structure BaseCore (O : Oracle) (Ps P : Program) (N : Names) (R : Nat → Value 
   /-- The extensional equality of the elements is the same in both programs. -/
   ext : ∀ i a a' b b', R i a a' → R i b b' → SameExt O Ps P a a' b b'
   extO : ∀ a b, Ko a → Ko b → SameExt O Ps P a a b b
+  /-- Elements that relate are the same in the input where their encodings are, and where `E` says
+  they are equal; so are the values of the other type parameters. -/
+  same : ∀ i a a' b b', R i a a' → R i b b' → SameUp O Ps P a a' b b'
+  sameS : ∀ i a b, Dom (R i) a → Dom (R i) b → ∀ d, 0 < d →
+    same_upto_with O O.answer Ps d a b = E i a b
+  sameO : ∀ a b, Ko a → Ko b → SameUp O Ps P a a b b
+  sameOS : ∀ a b, Ko a → Ko b → ∀ d, 0 < d → same_upto_with O O.answer Ps d a b =
+    decide (∃ fuel : Int, O.value_eq Ps fuel a b = .Ok true)
   /-- Where the input may compare functions, both programs compare them by their values, or neither
   does. -/
   funEq : (∃ ks, S.cmpArgs ks = true) → (ComparesFns Ps ↔ ComparesFns P)
