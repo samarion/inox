@@ -145,7 +145,8 @@ gives each function at the elements it is called at).
 - The bag operations above and multiplicities, where integers may be the
   elements of bags when the elements are integers. A bag of one element has
   any multiplicity: a positive literal, a literal that isn't positive (the
-  empty bag), or an expression that the encoder tests. The type of the elements
+  empty bag, whose encoding keeps the element with the multiplicity 0), or an
+  expression that the encoder tests, and replaces by 0 where it isn't positive. The type of the elements
   of a bag literal is that of the elements of the encoding, or a refinement of
   it, whole or of the components of a tuple (`Refines`), which the value of the
   literal doesn't keep. A bag of several
@@ -1714,8 +1715,8 @@ invariants of these terms (`typedAppsX`, `typedAppsX_hold`).
   as type parameters (`uninterpTy`), the unit type, and types that the link
   doesn't relate to the query, such as bags, sets and maps. Bags are related by
   the encoded input, whose functions take the datatype of the encoder. The link
-  doesn't relate the functions of the other types to the query, and a certificate
-  with one isn't checked by the link.
+  doesn't relate the functions of the other types to the query: their lowering
+  stays trusted, which the certificate check doesn't accept.
 - **Calls without type parameters.** A call of one without type parameters is
   lowered to the application of the code of its interpretation, which a
   function of Logos of no parameters gives (`Lowers.unint`, `unintsCheck`), so
