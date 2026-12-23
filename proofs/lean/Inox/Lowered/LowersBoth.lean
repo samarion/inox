@@ -3600,6 +3600,14 @@ theorem lowers_bothN {A : Asm} {N : Nat} (hO : O.Sound) (hF : Funs Gs O Ps P S) 
         simp [feval_boolA, e1 f (by omega)]
     · cases hv
     · cases hv
+  | orGroup j _ ih =>
+    refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
+    intro Bf env env' hΓ hTy fuel hfn v hv
+    exact ih.1 Bf env env' hΓ hTy fuel hfn v (by rw [feval_or_group]; exact hv)
+  | andGroup j _ ih =>
+    refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
+    intro Bf env env' hΓ hTy fuel hfn v hv
+    exact ih.1 Bf env env' hΓ hTy fuel hfn v (by rw [feval_and_group]; exact hv)
   | ite _ _ _ ihc iha ihb =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace ihc := ihc.1

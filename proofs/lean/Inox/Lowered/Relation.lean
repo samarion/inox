@@ -1026,14 +1026,26 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
       | [a, b], [a', .IfExpr c' b' (.BooleanLiteral false)] =>
         lowersCheck S n Γ a a' .any && lowersCheck S n Γ a c' .any &&
           lowersCheck S n Γ b b' .any
-      | _, _ => false)
-    | .Or es, .Or es' => Sub .prim k && lowersAll S n Γ es es'
+      | _, _ => false) ||
+      -- the first operands grouped into a conjunction of their own, as the query has them
+      (match es' with
+      | .And ys :: _ => 2 ≤ ys.length && es.length + 1 == es'.length + ys.length &&
+          lowersCheck S n Γ (.And (.And (es.take ys.length) :: es.drop ys.length)) (.And es') k
+      | _ => false)
+    | .Or es, .Or es' => Sub .prim k && lowersAll S n Γ es es' ||
+      -- the first operands grouped into a disjunction of their own, as Inox encodes those
+      -- before an operand that needs a path of its own
+      (match es' with
+      | .Or ys :: _ => 2 ≤ ys.length && es.length + 1 == es'.length + ys.length &&
+          lowersCheck S n Γ (.Or (.Or (es.take ys.length) :: es.drop ys.length)) (.Or es') k
+      | _ => false)
     | .IfExpr c a b, .IfExpr c' a' b' =>
       lowersCheck S n Γ c c' .any && lowersCheck S n Γ b b' k &&
         (lowersCheck S n Γ a a' k || match c with
           | .Variable x => lowersCheck S n (trueCtx Γ x) a a' k
           | _ => false)
-    | .Assume p a, .Assume p' a' => lowersCheck S n Γ p p' .any && lowersCheck S n Γ a a' k
+    | .Assume p a, .Assume p' a' => lowersCheck S n Γ p p' .any && lowersCheck S n Γ a a' k ||
+      !S.isPartial && lowersCheck S n Γ a (.Assume p' a') k
     | .FunctionInvocation f tps es, .FunctionInvocation g tps' es' =>
       (match S.funAt f tps with
       | some (g0, ks, k0) => g0 == g && Sub k0 k && lowersArgs S n Γ es es' ks
@@ -1169,7 +1181,8 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
           lowersCheck S n (forallsCtx Γ (param_ids ps) (param_ids ps') ks) b b' (propK b)
         | none => false
     | .PropAssume p a, .PropAssume p' a' =>
-      (S.propAsm && lowersCheck S n Γ p p' (propK p)) && lowersCheck S n Γ a a' k
+      (S.propAsm && lowersCheck S n Γ p p' (propK p)) && lowersCheck S n Γ a a' k ||
+      !S.isPartial && lowersCheck S n Γ a (.PropAssume p' a') k
     | .PropNot a, .PropNot a' => Sub .any k && lowersCheck S n Γ a a' (propK a)
     | .PropImplies a b, .PropImplies a' b' =>
       Sub .any k && lowersCheck S n Γ a a' (propK a) && lowersCheck S n Γ b b' (propK b)
@@ -1334,6 +1347,11 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
         | .BVUnsignedToSigned e0 => match signedWidth S Γ e e0 with
           | some w => Sub (.bv true w) k && lowersCheck S n Γ e e0 (.sbv w)
           | none => false
+        | _ => false) ||
+      -- the body of an assumption that the query leaves out, where functions are total: Inox
+      -- lifts the assumptions of the body of a quantifier that don't read its parameters out of it
+      (match e with
+        | .Assume _ a | .PropAssume _ a => !S.isPartial && lowersCheck S n Γ a e' k
         | _ => false)
 
 /-- Whether each of `es` is lowered to the expression of `es'` at its position, with any
@@ -1369,6 +1387,59 @@ inductive CmpE : (Expr → Expr → Expr) → (Expr → Expr → Expr) → Prop
   | notGt : CmpE (fun a b => .Not (.GreaterThan a b)) .LessEquals
   | notLe : CmpE (fun a b => .Not (.LessEquals a b)) .GreaterThan
   | notGe : CmpE (fun a b => .Not (.GreaterEquals a b)) .LessThan
+
+||||||| f0057489d
+/-- A disjunction whose first operands are grouped into a disjunction of their own has the value
+of the disjunction: its operands are evaluated from left to right, with the same fuel. -/
+theorem feval_orA_group {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env : Env} :
+    ∀ (xs ys : List Expr),
+      feval_orA A G O P fuel env (.Or xs :: ys) = feval_orA A G O P fuel env (xs ++ ys)
+  | [], ys => by
+    conv => lhs; rw [feval_orA]
+    simp [feval_boolA, fevalA, feval_orA]
+  | x :: xs, ys => by
+    have ih := feval_orA_group (A := A) (G := G) (O := O) (P := P) (fuel := fuel) (env := env) xs ys
+    conv => lhs; rw [feval_orA]
+    conv => rhs; rw [List.cons_append, feval_orA]
+    rw [feval_orA] at ih
+    simp only [feval_boolA, fevalA] at ih ⊢
+    rw [feval_orA]
+    cases hx : feval_boolA A G O P fuel env x with
+    | Ok b => cases b <;> simp_all [feval_boolA]
+    | Stuck => simp_all [feval_boolA]
+    | OutOfFuel => simp_all [feval_boolA]
+
+/-- A conjunction whose first operands are grouped into a conjunction of their own has the value
+of the conjunction. -/
+theorem feval_andA_group {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env : Env} :
+    ∀ (xs ys : List Expr),
+      feval_andA A G O P fuel env (.And xs :: ys) = feval_andA A G O P fuel env (xs ++ ys)
+  | [], ys => by
+    conv => lhs; rw [feval_andA]
+    simp [feval_boolA, fevalA, feval_andA]
+  | x :: xs, ys => by
+    have ih := feval_andA_group (A := A) (G := G) (O := O) (P := P) (fuel := fuel) (env := env) xs ys
+    conv => lhs; rw [feval_andA]
+    conv => rhs; rw [List.cons_append, feval_andA]
+    rw [feval_andA] at ih
+    simp only [feval_boolA, fevalA] at ih ⊢
+    rw [feval_andA]
+    cases hx : feval_boolA A G O P fuel env x with
+    | Ok b => cases b <;> simp_all [feval_boolA]
+    | Stuck => simp_all [feval_boolA]
+    | OutOfFuel => simp_all [feval_boolA]
+
+/-- The disjunction of `es` evaluates as the one whose first `j` operands are grouped. -/
+theorem feval_or_group {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env : Env}
+    (es : List Expr) (j : Nat) :
+    fevalA A G O P fuel env (.Or (.Or (es.take j) :: es.drop j)) = fevalA A G O P fuel env (.Or es) := by
+  simp only [fevalA]; rw [feval_orA_group, List.take_append_drop]
+
+/-- The conjunction of `es` evaluates as the one whose first `j` operands are grouped. -/
+theorem feval_and_group {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env : Env}
+    (es : List Expr) (j : Nat) :
+    fevalA A G O P fuel env (.And (.And (es.take j) :: es.drop j)) = fevalA A G O P fuel env (.And es) := by
+  simp only [fevalA]; rw [feval_andA_group, List.take_append_drop]
 
 /-- `Lowers S Γ e e' k`: the expression `e` of the input is lowered to `e'`, and its values are
 of the kind `k`, where each variable `x` of `Γ` is lowered to the expression `y` of
@@ -1699,6 +1770,13 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
   | orCons {Γ : Id → Option (Expr × LK)} {a a' : Expr} {es es' : List Expr}
       (ha : Lowers S Γ a a' .any) (hr : Lowers S Γ (.Or es) (.Or es') .prim) :
       Lowers S Γ (.Or (a :: es)) (.Or (a' :: es')) .prim
+  /-- A disjunction whose first `j` operands the query groups into a disjunction of their own, as
+  Inox encodes the operands before one that needs a path of its own (`feval_or_group`). -/
+  | orGroup {Γ : Id → Option (Expr × LK)} {es : List Expr} {e' : Expr} {k : LK} (j : Nat)
+      (h : Lowers S Γ (.Or (.Or (es.take j) :: es.drop j)) e' k) : Lowers S Γ (.Or es) e' k
+  /-- A conjunction whose first `j` operands the query groups (`feval_and_group`). -/
+  | andGroup {Γ : Id → Option (Expr × LK)} {es : List Expr} {e' : Expr} {k : LK} (j : Nat)
+      (h : Lowers S Γ (.And (.And (es.take j) :: es.drop j)) e' k) : Lowers S Γ (.And es) e' k
   | ite {Γ : Id → Option (Expr × LK)} {c c' a a' b b' : Expr} {k : LK}
       (hc : Lowers S Γ c c' .any) (ha : Lowers S Γ a a' k) (hb : Lowers S Γ b b' k) :
       Lowers S Γ (.IfExpr c a b) (.IfExpr c' a' b') k
