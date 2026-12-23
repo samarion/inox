@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Joined.Link
 import Inox.Joined.ElemLow
+import Inox.Joined.Flatten
 import Inox.Lowered.ConjunctsSound
 
 namespace Inox.Joined
@@ -1363,24 +1364,6 @@ theorem lookup_nodup {β : Type} {l : List (Id × β)} {p : Id × β}
   have := List.inj_on_of_nodup_map hn hm h rfl
   rw [hb, ← this]
 
-theorem ftruth_all_mem' {A : Asm} {G : Graph} {O : Oracle} {P : Program} {n : Int} {env : Env} :
-    ∀ {es : List Expr},
-    ftruth_allA A G O P n env es = .Ok true → ∀ e ∈ es, ftruthA A G O P n env e = .Ok true
-  | [], _, e, he => by cases he
-  | e :: es, h, e', he' => by
-    rw [ftruth_allA] at h
-    split at h
-    · next b hb =>
-      split at h
-      · next hbt =>
-        subst hbt
-        rcases List.mem_cons.mp he' with rfl | he'
-        · exact hb
-        · exact ftruth_all_mem' h e' he'
-      · cases h
-    · cases h
-    · cases h
-
 theorem feval_and_bool' {G : Graph} {O : Oracle} {P : Program} {f : Int} {env : Env}
     {es : List Expr} {v : Value} (h : feval G O P f env (.And es) = .Ok v) : ∃ c, v = .BoolV c := by
   simp only [fevalA] at h; exact Inox.Lowered.feval_and_bool _ h
@@ -1390,7 +1373,7 @@ theorem feval_or_bool' {G : Graph} {O : Oracle} {P : Program} {f : Int} {env : E
   simp only [fevalA] at h; exact Inox.Lowered.feval_or_bool _ h
 
 /-- The parts of a constraint that holds hold. -/
-theorem conjs_holds {O : Oracle} (hO : O.Sound) {P : Program} {env : Env} :
+theorem conjs_holds {O : Oracle} (hO : O.Sound) {P PW : Program} (hTW : O.TypingWF PW) {env : Env} :
     ∀ (n : Nat) (q : Expr) {f : Int}, ftruth noGraph O P f env q = .Ok true →
       ∀ a ∈ conjs n q, ∃ m : Int, 0 ≤ m ∧ ftruth noGraph O P m env a = .Ok true
   | 0, q, f, h, a, ha => by
@@ -1406,30 +1389,41 @@ theorem conjs_holds {O : Oracle} (hO : O.Sound) {P : Program} {env : Env} :
       obtain ⟨e, he, hae⟩ := List.mem_flatMap.mp ha
       have h := Inox.FMono.ftruth_bool h fun _ hv => feval_and_bool' hv
       simp only [fevalA] at h
-      exact conjs_holds hO _ e (Inox.FMono.ftruth_of_bool ((eval_and_true _).mp h e he)) a hae
+      exact conjs_holds hO hTW _ e (Inox.FMono.ftruth_of_bool ((eval_and_true _).mp h e he)) a hae
     · next k qs hk =>
       cases hk
       obtain ⟨e, he, hae⟩ := List.mem_flatMap.mp ha
       rw [ftruthA] at h
-      exact conjs_holds hO _ e (ftruth_all_mem' h e he) a hae
+      exact conjs_holds hO hTW _ e (ftruth_allA_parts h e he) a hae
     · next k x y hk =>
       cases hk
       obtain ⟨h1, h2⟩ := not_implies_true (Inox.FMono.ftruth_bool h fun _ hv => feval_not_bool hv)
       rcases List.mem_append.mp ha with ha | ha
-      · exact conjs_holds hO _ _ (Inox.FMono.ftruth_of_bool h1) a ha
-      · exact conjs_holds hO _ _ (Inox.FMono.ftruth_of_bool h2) a ha
+      · exact conjs_holds hO hTW _ _ (Inox.FMono.ftruth_of_bool h1) a ha
+      · exact conjs_holds hO hTW _ _ (Inox.FMono.ftruth_of_bool h2) a ha
     · next k p b hk =>
       cases hk
       obtain ⟨h1, _, h2⟩ := Inox.Lowered.ftruth_assume_inv h
       rcases List.mem_append.mp ha with ha | ha
-      · exact conjs_holds hO _ _ (Inox.FMono.ftruth_of_bool h1) a ha
-      · exact conjs_holds hO _ _ h2 a ha
+      · exact conjs_holds hO hTW _ _ (Inox.FMono.ftruth_of_bool h1) a ha
+      · exact conjs_holds hO hTW _ _ h2 a ha
     · next k p b hk =>
       cases hk
       obtain ⟨⟨_, h1⟩, _, h2⟩ := Inox.Lowered.ftruth_propAssume_inv hO h
       rcases List.mem_append.mp ha with ha | ha
-      · exact conjs_holds hO _ _ h1 a ha
-      · exact conjs_holds hO _ _ h2 a ha
+      · exact conjs_holds hO hTW _ _ h1 a ha
+      · exact conjs_holds hO hTW _ _ h2 a ha
+    · next k ps bs hk =>
+      cases hk
+      obtain ⟨b, hb, ha⟩ := List.mem_flatMap.mp ha
+      exact conjs_holds hO hTW _ _ (forall_propAnd_mem hO hb h) a ha
+    · next k ps qs b hk =>
+      cases hk
+      split at ha
+      · next hn => exact conjs_holds hO hTW _ _ (forall_flatten hO hTW hn h) a ha
+      · rw [List.mem_singleton.mp ha]
+        exact ⟨max f 0, by omega,
+          (Inox.FMono.ftruth_mono_allA hO (Asm.Le.refl _) (by omega) _ _).ok h⟩
     · simp only [List.mem_singleton] at ha
       subst ha
       exact ⟨max f 0, by omega, (Inox.FMono.ftruth_mono_allA hO (Asm.Le.refl _) (by omega) _ _).ok h⟩
@@ -1936,7 +1930,7 @@ theorem holds_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
       obtain ⟨Bq, hBq⟩ := bound_all (l := qs')
         (Q := fun a' f => feval G O P f env' a' = .Ok (.BoolV true)) (fun a' ha' => by
           obtain ⟨a, ha, hh⟩ := List.any_eq_true.mp (List.all_eq_true.mp h a' ha')
-          obtain ⟨m, hm0, hm⟩ := conjs_holds hO 1000 q hq a ha
+          obtain ⟨m, hm0, hm⟩ := conjs_holds hO hTW 1000 q hq a ha
           exact holds_sound hO hTW hTP hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS hS0 hPc hDK hBI hIH hRH hGFs hTI hU hty hCg hE hW hKW hQW hTk hBx
             n a a' m hm0 hT hh hm)
       refine ⟨Bq, fun f hf => ?_⟩
@@ -1945,7 +1939,7 @@ theorem holds_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
       exact hBq f hf
     · obtain ⟨-, h⟩ := Bool.and_eq_true_iff.mp h
       obtain ⟨a, ha, hh⟩ := List.any_eq_true.mp h
-      obtain ⟨m, hm0, hm⟩ := conjs_holds hO 1000 q hq a ha
+      obtain ⟨m, hm0, hm⟩ := conjs_holds hO hTW 1000 q hq a ha
       exact holds_sound hO hTW hTP hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS hS0 hPc hDK hBI hIH hRH hGFs hTI hU hty hCg hE hW hKW hQW hTk hBx
         n a q' m hm0 hT hh hm
     · split at h
@@ -1964,7 +1958,7 @@ theorem holds_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
           · obtain ⟨m, hm⟩ := hT e he
             exact ⟨max m 0, by omega,
               (Inox.FMono.ftruth_mono_allA hO (Asm.Le.refl _) (by omega) _ _).ok hm⟩
-          · exact conjs_holds hO 1000 q hq e he
+          · exact conjs_holds hO hTW 1000 q hq e he
         obtain ⟨B1, hm⟩ := holds_sound hO hTW hTP hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS hS0 hPc hDK hBI hIH hRH hGFs hTI hU hty hCg hE hW hKW hQW hTk hBx
           n e p m hm0 hT hep hTe
         obtain ⟨B2, h2⟩ :=

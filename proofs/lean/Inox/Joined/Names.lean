@@ -51,15 +51,25 @@ def Names.app (a b : Names) : Names :=
     a.apps ++ b.apps, a.unints ++ b.unints, a.rapps ++ b.rapps, a.lams ++ b.lams, a.lfs ++ b.lfs⟩
 
 /-- The expressions that hold where `q` does: the conjuncts of a conjunction, the premise and the
-negation of the conclusion of the negation of an implication, and what an assumption assumes and
-what it gives, `n` deep. -/
+negation of the conclusion of the negation of an implication, what an assumption assumes and what
+it gives, the quantifiers of the conjuncts of a quantifier over a conjunction of propositions, and
+the quantifier over all parameters of nested quantifiers, `n` deep. -/
 def conjs : Nat → Expr → List Expr
   | 0, q => [q]
   | n + 1, .And qs => qs.flatMap (conjs n)
   | n + 1, .PropAnd qs => qs.flatMap (conjs n)
   | n + 1, .Not (.Implies a b) => conjs n a ++ conjs n (.Not b)
   | n + 1, .Assume p a | n + 1, .PropAssume p a => conjs n p ++ conjs n a
+  | n + 1, .Forall ps (.PropAnd bs) => bs.flatMap fun b => conjs n (.Forall ps b)
+  | n + 1, .Forall ps (.Forall qs b) =>
+    if (param_ids (ps ++ qs)).Nodup then conjs n (.Forall (ps ++ qs) b) else [.Forall ps (.Forall qs b)]
   | _ + 1, q => [q]
+
+/-- Whether `conjs` gives other quantifiers for the quantifier `q`. -/
+def nestedQ : Expr → Bool
+  | .Forall _ (.PropAnd _) => true
+  | .Forall ps (.Forall qs _) => (param_ids (ps ++ qs)).Nodup
+  | _ => false
 
 /-- Whether there are no names. -/
 def Names.isEmpty (N : Names) : Bool :=
