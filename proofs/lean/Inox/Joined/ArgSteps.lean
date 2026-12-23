@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Joined.SameUpto
+import Inox.Joined.TypedEval
 import Inox.Local
 import Inox.MonoAll
 import Inox.Quant
@@ -86,26 +87,40 @@ theorem SameVal.congr {r r' s s' : Int → Result Value} (hs : Up s) (hs' : Up s
     obtain ⟨l, hl⟩ := (h2 y).1 ⟨m, hy⟩
     exact .inr ⟨max k l, x, y, hs (Int.le_max_left ..) hk, hs' (Int.le_max_right ..) hl, hxy⟩
 
-theorem eval_le (hO : O.Sound) {m k : Int} {env : Env} {e : Expr} {v : Value} (hm : m ≤ k)
-    (h : eval O P true m env e = .Ok v) : eval O P true k env e = .Ok v :=
-  (eval_mono_all hO hm e env).ok h
+/-- What the steps ask of the oracle, which any answers to the questions of a sound one keep
+(`evalOk_withAnswers`): the equality of values, and evaluation that is monotone in the fuel. -/
+structure EvalOk (O : Oracle) (P : Program) : Prop where
+  rest : O.SoundRest
+  eval : ∀ {n m : Int}, n ≤ m → ∀ e env, Le (eval O P true n env e) (eval O P true m env e)
+  apply : ∀ {n m : Int}, n ≤ m → ∀ f vs, Le (apply O P true n f vs) (apply O P true m f vs)
+  call : CallMono O P
 
-theorem list_le (hO : O.Sound) {m k : Int} {env : Env} (hm : m ≤ k) (es : List Expr)
+theorem evalOk_withAnswers (hO : O.Sound) (qa : Question → Bool) : EvalOk (O.withAnswers qa) P where
+  rest := Oracle.soundRest_withAnswers hO.toSoundRest qa
+  eval h e env := by rw [← Inox.QEquiv.eval_with_eq]; exact Inox.BridgeWith.eval_mono_all hO h e env
+  apply h f vs := by rw [← Inox.QEquiv.apply_with_eq]; exact Inox.BridgeWith.apply_mono_all hO h f vs
+  call := callMono_withAnswers hO qa
+
+theorem eval_le (hO : EvalOk O P) {m k : Int} {env : Env} {e : Expr} {v : Value} (hm : m ≤ k)
+    (h : eval O P true m env e = .Ok v) : eval O P true k env e = .Ok v :=
+  (hO.eval hm e env).ok h
+
+theorem list_le (hO : EvalOk O P) {m k : Int} {env : Env} (hm : m ≤ k) (es : List Expr)
     {xs : List Value} (h : eval_list O P true m env es = .Ok xs) :
     eval_list O P true k env es = .Ok xs :=
-  (le_list fun a _ => eval_mono_all hO hm a env).ok h
+  (le_list fun a _ => hO.eval hm a env).ok h
 
-theorem up_eval (hO : O.Sound) (E : Env) (e : Expr) : Up fun m => eval O P true m E e :=
+theorem up_eval (hO : EvalOk O P) (E : Env) (e : Expr) : Up fun m => eval O P true m E e :=
   fun h => eval_le hO h
 
-theorem up_eval_list (hO : O.Sound) (E : Env) (es : List Expr) :
+theorem up_eval_list (hO : EvalOk O P) (E : Env) (es : List Expr) :
     Up fun m => eval_list O P true m E es := fun h => list_le hO h es
 
 /-! ## Operands -/
 
 /-- Lists of terms that have the same values, position by position, have values together, and these
 are the same. -/
-theorem sameVal_list (hO : O.Sound) {E E' : Env} : ∀ {es es' : List Expr},
+theorem sameVal_list (hO : EvalOk O P) {E E' : Env} : ∀ {es es' : List Expr},
     List.Forall₂ (fun e e' => SameVal O P (fun m => eval O P true m E e)
       (fun m => eval O P true m E' e')) es es' →
     (∀ m xs, eval_list O P true m E es ≠ .Ok xs ∧ eval_list O P true m E' es' ≠ .Ok xs) ∨
@@ -194,7 +209,7 @@ theorem apply_body {m : Int} {ps : List Param} {b : Expr} {tys : List TypeBindin
   simp only [append_env_eq, show m + 1 - 1 = m by omega]
 
 /-- A closure has a value where its body does. -/
-theorem apply_iff (hO : O.Sound) {ps : List Param} {b : Expr} {tys : List TypeBinding}
+theorem apply_iff (hO : EvalOk O P) {ps : List Param} {b : Expr} {tys : List TypeBinding}
     {vars bs : List Binding} {vs : List Value} (hb : bind_all (param_ids ps) vs = .Ok bs) (x : Value) :
     (∃ m, apply O P true m (.ClosureV ps b (.Env tys vars)) vs = .Ok x) ↔
       ∃ m, eval O P true m (.Env tys (bs ++ vars)) b = .Ok x := by
@@ -207,13 +222,13 @@ theorem apply_iff (hO : O.Sound) {ps : List Param} {b : Expr} {tys : List TypeBi
   · rintro ⟨m, h⟩
     exact ⟨max m 0 + 1, by rw [apply_body (Int.le_max_right ..) hb]; exact eval_le hO (Int.le_max_left ..) h⟩
 
-theorem up_apply (hO : O.Sound) (f : Value) (vs : List Value) : Up fun m => apply O P true m f vs :=
-  fun hm h => (Inox.Bridge.apply_mono_all hO hm f vs).ok h
+theorem up_apply (hO : EvalOk O P) (f : Value) (vs : List Value) : Up fun m => apply O P true m f vs :=
+  fun hm h => (hO.apply hm f vs).ok h
 
 /-! ## Operations -/
 
 /-- The closure of an operation gives what the operation does. -/
-theorem strict_apply (hO : O.Sound) {k : Nat} {op : List Expr → Expr} (hop : Strict O P k op)
+theorem strict_apply (hO : EvalOk O P) {k : Nat} {op : List Expr → Expr} (hop : Strict O P k op)
     {ps : List Param} (hn : (param_ids ps).Nodup) (hk : ps.length = k) {tys : List TypeBinding}
     {vars vars0 : List Binding} {es : List Expr} (hes : es.length = k) {m : Int} {vs : List Value}
     (hv : eval_list O P true m (.Env tys vars) es = .Ok vs) (x : Value) :
@@ -272,7 +287,7 @@ abbrev argTys (O : Oracle) (tys : List TypeBinding) (ps : List Param) : List Ty 
 
 /-- Operands that have the same values, of the types `ps`, may replace each other in an operation
 whose closure is congruent. -/
-theorem sameVal_strict (hO : O.Sound) {k : Nat} {op : List Expr → Expr} (hop : Strict O P k op)
+theorem sameVal_strict (hO : EvalOk O P) {k : Nat} {op : List Expr → Expr} (hop : Strict O P k op)
     {ps : List Param} (hn : (param_ids ps).Nodup) (hk : ps.length = k) {tys : List TypeBinding}
     {vars vars' vars0 : List Binding}
     (hC : TakesSame O P ps (op ((param_ids ps).map .Variable)) (.Env tys vars0))
@@ -636,7 +651,7 @@ variable {O : Oracle} {P : Program}
 /-! ## Lets -/
 
 /-- The closure of the body of a let gives what the let does. -/
-theorem let_apply (hO : O.Sound) {x : Id} {T : Ty} {e b : Expr} {tys : List TypeBinding}
+theorem let_apply (hO : EvalOk O P) {x : Id} {T : Ty} {e b : Expr} {tys : List TypeBinding}
     {vars : List Binding} {m : Int} {v : Value} (hv : eval O P true m (.Env tys vars) e = .Ok v)
     (y : Value) :
     (∃ m, apply O P true m (.ClosureV [.Param x T] b (.Env tys vars)) [v] = .Ok y) ↔
@@ -658,7 +673,7 @@ theorem let_apply (hO : O.Sound) {x : Id} {T : Ty} {e b : Expr} {tys : List Type
 
 /-- Values that are the same, of the type `T`, may replace each other in a let whose body is a
 congruent closure of the variable. -/
-theorem sameVal_let (hO : O.Sound) {x : Id} {T : Ty} {e e' b : Expr} {tys : List TypeBinding}
+theorem sameVal_let (hO : EvalOk O P) {x : Id} {T : Ty} {e e' b : Expr} {tys : List TypeBinding}
     {vars : List Binding} (hC : TakesSame O P [.Param x T] b (.Env tys vars))
     (hs : SameVal O P (fun m => eval O P true m (.Env tys vars) e)
       (fun m => eval O P true m (.Env tys vars) e'))
@@ -684,7 +699,7 @@ theorem sameVal_let (hO : O.Sound) {x : Id} {T : Ty} {e e' b : Expr} {tys : List
       (hC [v] [w] (hT m v hv) (hT' m w hw) fun n _ => .cons (h n) .nil)
 
 /-- A step in the body of a let. -/
-theorem sameVal_let_body (hO : O.Sound) {x : Id} {e b b' : Expr} {tys : List TypeBinding}
+theorem sameVal_let_body (hO : EvalOk O P) {x : Id} {e b b' : Expr} {tys : List TypeBinding}
     {vars vars' : List Binding}
     (he : ∀ m, eval O P true m (.Env tys vars) e = eval O P true m (.Env tys vars') e)
     (hs : ∀ m v, eval O P true m (.Env tys vars) e = .Ok v →
@@ -722,7 +737,7 @@ theorem mem_bkeys {z : Id} : ∀ {bs : List Binding}, z ∈ Inox.Scoped.bkeys bs
     · obtain ⟨b, hb, e⟩ := mem_bkeys h; exact ⟨b, .tail _ hb, e⟩
 
 /-- Lambdas whose bodies have the same values at the arguments of their types are the same. -/
-theorem sameVal_lambda (hO : O.Sound) {ps ps' : List Param} {b b' : Expr} {tys : List TypeBinding}
+theorem sameVal_lambda (hO : EvalOk O P) {ps ps' : List Param} {b b' : Expr} {tys : List TypeBinding}
     {vars vars' : List Binding} (hl : ps.length = ps'.length)
     (h : ∀ vs bs bs', O.have_types P (.Env [] []) vs (argTys O tys ps) = true →
       bind_all (param_ids ps) vs = .Ok bs → bind_all (param_ids ps') vs = .Ok bs' →
@@ -787,7 +802,7 @@ theorem sameVal_lambda (hO : O.Sound) {ps ps' : List Param} {b b' : Expr} {tys :
 /-! ## At the root -/
 
 /-- Terms that have the same values are the same Boolean together. -/
-theorem sameVal_bool (hO : O.Sound) {r r' : Int → Result Value} (hr : Up r) (hr' : Up r')
+theorem sameVal_bool (hO : EvalOk O P) {r r' : Int → Result Value} (hr : Up r) (hr' : Up r')
     (h : SameVal O P r r') (b : Bool) : (∃ m, r m = .Ok (.BoolV b)) ↔ ∃ m, r' m = .Ok (.BoolV b) := by
   have key : ∀ {x y : Value}, (∀ n, sameR O P n x y) → (x = .BoolV b ↔ y = .BoolV b) := by
     intro x y hs
@@ -795,7 +810,7 @@ theorem sameVal_bool (hO : O.Sound) {r r' : Int → Result Value} (hr : Up r) (h
     constructor
     · rintro rfl
       obtain ⟨m, hm⟩ := (same_value_eq (T := .BooleanType) (by omega) rfl).1 hs
-      rw [hO.value_eq] at hm
+      rw [hO.rest.value_eq] at hm
       cases y <;> simp at hm
       exact congrArg _ hm.symm
     · rintro rfl
@@ -805,10 +820,10 @@ theorem sameVal_bool (hO : O.Sound) {r r' : Int → Result Value} (hr : Up r) (h
         | (obtain ⟨m, hm⟩ := hs; done)
         | (simp only [decide_eq_true_eq] at hs
            obtain ⟨m, hm⟩ := hs
-           rw [hO.value_eq] at hm
+           rw [hO.rest.value_eq] at hm
            simp at hm)
         | (obtain ⟨m, hm⟩ := hs
-           rw [hO.value_eq] at hm
+           rw [hO.rest.value_eq] at hm
            simp at hm)
       exact congrArg _ hm
   constructor
@@ -820,7 +835,7 @@ theorem sameVal_bool (hO : O.Sound) {r r' : Int → Result Value} (hr : Up r) (h
     exact ⟨k, by rw [hx, (key hs).2 rfl]⟩
 
 /-- Values that are the same hold and fail together. -/
-theorem same_truth (hO : O.Sound) {x y : Value} (h : ∀ n, sameR O P n x y) :
+theorem same_truth (hO : EvalOk O P) {x y : Value} (h : ∀ n, sameR O P n x y) :
     value_holds O P x = value_holds O P y ∧ value_fails O P x = value_fails O P y := by
   have hb : ∀ b, x = .BoolV b ↔ y = .BoolV b := fun b => by
     have := sameVal_bool hO (r := fun _ => .Ok x) (r' := fun _ => .Ok y) (fun _ h => h)
@@ -843,15 +858,15 @@ theorem same_truth (hO : O.Sound) {x y : Value} (h : ∀ n, sameR O P n x y) :
         | (obtain ⟨m, hm⟩ := h; done)
         | (simp only [decide_eq_true_eq] at h
            obtain ⟨m, hm⟩ := h
-           rw [hO.value_eq] at hm
+           rw [hO.rest.value_eq] at hm
            simp at hm)
         | (obtain ⟨m, hm⟩ := h
-           rw [hO.value_eq] at hm
+           rw [hO.rest.value_eq] at hm
            simp at hm)
     | _ => exact ⟨rfl, rfl⟩
 
 /-- Terms that have the same values hold together, and fail together. -/
-theorem sameVal_truth (hO : O.Sound) {r r' : Int → Result Value} (hr : Up r) (hr' : Up r')
+theorem sameVal_truth (hO : EvalOk O P) {r r' : Int → Result Value} (hr : Up r) (hr' : Up r')
     (h : SameVal O P r r') :
     ((∃ m x, r m = .Ok x ∧ value_holds O P x = true) ↔
       ∃ m x, r' m = .Ok x ∧ value_holds O P x = true) ∧
@@ -866,13 +881,13 @@ theorem sameVal_truth (hO : O.Sound) {r r' : Int → Result Value} (hr : Up r) (
 /-! ## Conditionals and connectives -/
 
 /-- A value of a scalar type has the same value as itself. -/
-theorem sameVal_lit (hO : O.Sound) {r r' : Int → Result Value} {T : Ty} {v : Value}
+theorem sameVal_lit (hO : EvalOk O P) {r r' : Int → Result Value} {T : Ty} {v : Value}
     (hv : baseV T v = true) (h : r 0 = .Ok v) (h' : r' 0 = .Ok v) : SameVal O P r r' :=
-  .inr ⟨0, v, v, h, h', fun _ => sameR_base hO.toSoundRest hv⟩
+  .inr ⟨0, v, v, h, h', fun _ => sameR_base hO.rest hv⟩
 
 /-- A step in a conditional: the branches only need the same values where the condition sends to
 them. -/
-theorem sameVal_if (hO : O.Sound) {E E' : Env} {c c' a a' b b' : Expr}
+theorem sameVal_if (hO : EvalOk O P) {E E' : Env} {c c' a a' b b' : Expr}
     (hc : SameVal O P (fun m => eval O P true m E c) (fun m => eval O P true m E' c'))
     (ha : (∃ m, eval O P true m E c = .Ok (.BoolV true)) →
       SameVal O P (fun m => eval O P true m E a) (fun m => eval O P true m E' a'))
@@ -921,7 +936,7 @@ theorem sameVal_if (hO : O.Sound) {E E' : Env} {c c' a a' b b' : Expr}
       exact hv ⟨v, k, h⟩
 
 /-- A step in an assumption. -/
-theorem sameVal_assume (hO : O.Sound) {E E' : Env} {c c' a a' : Expr}
+theorem sameVal_assume (hO : EvalOk O P) {E E' : Env} {c c' a a' : Expr}
     (hc : SameVal O P (fun m => eval O P true m E c) (fun m => eval O P true m E' c'))
     (ha : (∃ m, eval O P true m E c = .Ok (.BoolV true)) →
       SameVal O P (fun m => eval O P true m E a) (fun m => eval O P true m E' a')) :
@@ -938,7 +953,7 @@ theorem sameVal_assume (hO : O.Sound) {E E' : Env} {c c' a a' : Expr}
   exact sameVal_if hO hc ha fun _ => .inl fun m x => by simp [eval]
 
 /-- A step in the body of an assumption of a proposition. -/
-theorem sameVal_propAssume (hO : O.Sound) {E : Env} {c a a' : Expr}
+theorem sameVal_propAssume (hO : EvalOk O P) {E : Env} {c a a' : Expr}
     (ha : SameVal O P (fun m => eval O P true m E a) (fun m => eval O P true m E a')) :
     SameVal O P (fun m => eval O P true m E (.PropAssume c a))
       (fun m => eval O P true m E (.PropAssume c a')) := by
@@ -949,7 +964,7 @@ theorem sameVal_propAssume (hO : O.Sound) {E : Env} {c a a' : Expr}
     by_cases h' : O.assumption_fails P (capture E c) c = true <;> simp [eval, h, h']
 
 /-- A step in a negation. -/
-theorem sameVal_not (hO : O.Sound) {E E' : Env} {a a' : Expr}
+theorem sameVal_not (hO : EvalOk O P) {E E' : Env} {a a' : Expr}
     (h : SameVal O P (fun m => eval O P true m E a) (fun m => eval O P true m E' a')) :
     SameVal O P (fun m => eval O P true m E (.Not a)) (fun m => eval O P true m E' (.Not a')) := by
   have inv : ∀ {E : Env} {a : Expr} {m : Int} {x : Value}, eval O P true m E (.Not a) = .Ok x →
@@ -965,7 +980,7 @@ theorem sameVal_not (hO : O.Sound) {E E' : Env} {a a' : Expr}
   · obtain ⟨b, rfl, hb⟩ := inv hx
     obtain ⟨k, hk⟩ := (sameVal_bool hO (up_eval hO _ _) (up_eval hO _ _) h b).1 ⟨m, hb⟩
     dsimp only at hk
-    exact ⟨k, _, by rw [eval, eval_bool, hk], fun _ => sameR_base (T := .BooleanType) hO.toSoundRest rfl⟩
+    exact ⟨k, _, by rw [eval, eval_bool, hk], fun _ => sameR_base (T := .BooleanType) hO.rest rfl⟩
   · obtain ⟨b, rfl, hb⟩ := inv hy
     obtain ⟨k, hk⟩ := (sameVal_bool hO (up_eval hO _ _) (up_eval hO _ _) h b).2 ⟨m, hb⟩
     dsimp only at hk
@@ -973,7 +988,7 @@ theorem sameVal_not (hO : O.Sound) {E E' : Env} {a a' : Expr}
 
 /-- A step in an implication, whose conclusion only needs the same values where its hypothesis
 holds. -/
-theorem sameVal_implies (hO : O.Sound) {E E' : Env} {c c' a a' : Expr}
+theorem sameVal_implies (hO : EvalOk O P) {E E' : Env} {c c' a a' : Expr}
     (hc : SameVal O P (fun m => eval O P true m E c) (fun m => eval O P true m E' c'))
     (ha : (∃ m, eval O P true m E c = .Ok (.BoolV true)) →
       SameVal O P (fun m => eval O P true m E a) (fun m => eval O P true m E' a')) :
@@ -1002,7 +1017,7 @@ theorem sameVal_implies (hO : O.Sound) {E E' : Env} {c c' a a' : Expr}
     fun _ => sameVal_lit hO (T := .BooleanType) (v := .BoolV true) rfl (by rw [eval]) (by rw [eval])
 
 /-- Steps in the parts of a conjunction. -/
-theorem sameVal_and (hO : O.Sound) {E E' : Env} : ∀ {es es' : List Expr},
+theorem sameVal_and (hO : EvalOk O P) {E E' : Env} : ∀ {es es' : List Expr},
     List.Forall₂ (fun e e' => SameVal O P (fun m => eval O P true m E e)
       (fun m => eval O P true m E' e')) es es' →
     SameVal O P (fun m => eval O P true m E (.And es)) (fun m => eval O P true m E' (.And es'))
@@ -1022,7 +1037,7 @@ theorem sameVal_and (hO : O.Sound) {E E' : Env} : ∀ {es es' : List Expr},
       fun _ => sameVal_lit hO (T := .BooleanType) (v := .BoolV false) rfl (by rw [eval]) (by rw [eval])
 
 /-- Steps in the parts of a disjunction. -/
-theorem sameVal_or (hO : O.Sound) {E E' : Env} : ∀ {es es' : List Expr},
+theorem sameVal_or (hO : EvalOk O P) {E E' : Env} : ∀ {es es' : List Expr},
     List.Forall₂ (fun e e' => SameVal O P (fun m => eval O P true m E e)
       (fun m => eval O P true m E' e')) es es' →
     SameVal O P (fun m => eval O P true m E (.Or es)) (fun m => eval O P true m E' (.Or es'))

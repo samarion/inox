@@ -115,12 +115,14 @@ def view : Expr → Option ((List Expr → Expr) × List Expr)
   | .FiniteMap es d K V => some (ofMap K V, d :: partsOf es)
   | _ => none
 
-/-- What Inox says of the types of `gk`: they are those of the values of type-checked closures, and
-type-checked closures between them are congruent. -/
+/-- What the types of `gk` are to the oracle: those of the values of type-checked closures, and
+type-checked closures between them take arguments that are the same to results that are. -/
 structure Known (O : Oracle) (P : Program) (gk : Ty → Bool) : Prop where
-  typed : ∀ {T : Ty}, gk T = true → ∀ v, O.has_type P (.Env [] []) v T = true ↔ TCV O P T v
-  congr : ∀ {Ts : List Ty} {U : Ty} {f : Value}, (∀ T ∈ Ts, gk T = true) → gk U = true →
-    TCV O P (.FunctionType Ts U) f → O.congruent P f = true
+  typed : ∀ {Ts : List Ty}, (∀ T ∈ Ts, gk T = true) → ∀ vs,
+    O.have_types P (.Env [] []) vs Ts = true ↔ TCVL O P Ts vs
+  takes : ∀ {Ts : List Ty} {U : Ty} {ps : List Param} {b : Expr} {e : Env},
+    (∀ T ∈ Ts, gk T = true) → gk U = true → TCV O P (.FunctionType Ts U) (.ClosureV ps b e) →
+    TakesSame O P ps b e
 
 /-- The variables of `Γ` are those that the environment binds. -/
 def Bnd (Γ : List (Id × Ty)) (vs : List Binding) : Prop :=
@@ -235,25 +237,6 @@ theorem bnd_bind {Γ : List (Id × Ty)} {vs : List Binding} (h : Bnd Γ vs) {ids
 section
 variable {O : Oracle} {P : Program}
 
-theorem have_tcvl (hO : O.Sound) (hTW : O.TypingWF P) {gk : Ty → Bool} (hK : Known O P gk) :
-    ∀ {Ts : List Ty} {vs : List Value}, (∀ T ∈ Ts, gk T = true) →
-    (O.have_types P (.Env [] []) vs Ts = true ↔ TCVL O P Ts vs) := by
-  intro Ts vs hT
-  rw [Inox.Lowered.have_types_iff hO hTW]
-  constructor
-  · intro h
-    induction h with
-    | nil => exact .nil
-    | cons h _ ih =>
-      exact .cons ((hK.typed (hT _ (.head _)) _).1 h) (ih fun T hT' => hT T (.tail _ hT'))
-  · intro h
-    induction Ts generalizing vs with
-    | nil => cases h; exact .nil
-    | cons T Ts ih =>
-      cases h with
-      | cons h t =>
-        exact .cons ((hK.typed (hT _ (.head _)) _).2 h) (ih (fun T hT' => hT T (.tail _ hT')) t)
-
 theorem param_types_len : ∀ ps : List Param, (param_types ps).length = ps.length
   | [] => by simp [param_types]
   | .Param _ _ :: ps => by simp [param_types, param_types_len ps]
@@ -311,14 +294,14 @@ theorem view_strict {e : Expr} {op : List Expr → Expr} {es : List Expr} (h : v
     | exact ⟨rfl, strict_app _⟩
 
 /-- The types that a closure asks of its arguments are those that `tcE` has for its body. -/
-theorem argTys_eq (hO : O.Sound) {σ : List (Id × Ty)} {tys : List TypeBinding} (hσ : TyAgree σ tys)
+theorem argTys_eq (hO : EvalOk O P) {σ : List (Id × Ty)} {tys : List TypeBinding} (hσ : TyAgree σ tys)
     (ps : List Param) : argTys O tys ps = lamTys σ ps := by
-  rw [argTys, lamTys, Intended.soundRest_resolve_all_eq hO.toSoundRest, tyAgree_map hσ]
+  rw [argTys, lamTys, Intended.soundRest_resolve_all_eq hO.rest, tyAgree_map hσ]
 
 section
-variable (hO : O.Sound) (hTW : O.TypingWF P) {gk : Ty → Bool} (hK : Known O P gk)
+variable (hO : EvalOk O P) {gk : Ty → Bool} (hK : Known O P gk)
   {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {σ : List (Id × Ty)}
-include hO hTW hK hGT
+include hO hK hGT
 
 omit hO in
 /-- A type-checked closure between types of `gk` takes arguments that are the same to results that
@@ -328,7 +311,7 @@ theorem takes_of_tc {tys : List TypeBinding} (hσ : TyAgree σ tys) {Γ : List (
     (hps : ∀ T ∈ lamTys σ ps, gk T = true) (hU : gk (erase U) = true)
     (ht : tcE (pCs P) (pSs P) GT σ ((param_ids ps).zip (lamTys σ ps) ++ Γ) b = some U) :
     TakesSame O P ps b (.Env tys vs) :=
-  takesSame_of_congruent hTW (hK.congr hps hU
+  (hK.takes hps hU
     (.clo GT hGT σ Γ ht (bnd_bound hb _) hv hσ))
 
 /-- A type-checked term of a type of `gk` has the same values as itself. -/
@@ -341,18 +324,18 @@ theorem sameAt_self {Γ : List (Id × Ty)} {e : Expr}
     exact .inl fun m x => by simp [eval]
   · split at h
     · next T ht =>
-      have hC := takes_of_tc hTW hK hGT hσ hb hv (ps := []) (b := e) (U := T)
+      have hC := takes_of_tc hK hGT hσ hb hv (ps := []) (b := e) (U := T)
         (by simp [lamTys, param_types]) h (by simpa [param_ids] using ht)
       have hn : O.have_types P (.Env [] []) [] (erase_all (O.resolve_all tys (param_types []))) = true := by
         rw [show erase_all (O.resolve_all tys (param_types [])) = lamTys σ [] from argTys_eq hO hσ []]
-        exact (have_tcvl hO hTW hK (by simp [lamTys, param_types])).2 (by
+        exact (hK.typed (by simp [lamTys, param_types]) _).2 (by
           simp only [lamTys, param_types, List.map_nil, erase_all]; exact .nil)
       have hi := fun x => apply_iff (P := P) hO (ps := []) (b := e) (tys := tys) (vars := vs)
         (bs := []) (vs := []) (by simp [param_ids, bind_all]) x
       exact SameVal.congr (up_eval hO _ _) (up_eval hO _ _) hi hi (hC [] [] hn hn fun _ _ => .nil)
     · cases h
 
-omit hTW hK in
+omit hK in
 /-- Type-checked operands have values of type-checked closures. -/
 theorem tcvl_of_eval {tys : List TypeBinding} (hσ : TyAgree σ tys) {Γ : List (Id × Ty)}
     {vs : List Binding} (hb : Bnd Γ vs) (hv : CtxV O P Γ vs) {m : Int} : ∀ {es : List Expr}
@@ -367,7 +350,7 @@ theorem tcvl_of_eval {tys : List TypeBinding} (hσ : TyAgree σ tys) {Γ : List 
       cases ht
       obtain ⟨x, xs, hx, hxs, rfl⟩ := list_cons.1 h
       rw [erase_all_cons]
-      exact .cons (tcv_eval hO.toSoundRest (callMono_of_sound hO) m GT hGT σ Γ e T tys vs h1 hv
+      exact .cons (tcv_eval hO.rest hO.call m GT hGT σ Γ e T tys vs h1 hv
         (bnd_bound hb _) hσ x hx) (tcvl_of_eval hσ hb hv h2 hxs)
     · cases ht
 
@@ -381,27 +364,27 @@ theorem sameAt_let {Γ : List (Id × Ty)} {x : Id} {v v' b : Expr} {T T' U : Ty}
   intro tys vs hσ hB hV
   have hl : lamTys σ [.Param x T] = [erase T] := by
     simp only [lamTys, param_types, List.map_cons, List.map_nil, erase_all, hs]
-  have hC := takes_of_tc hTW hK hGT hσ hB hV (ps := [.Param x T]) (b := b) (U := U)
+  have hC := takes_of_tc hK hGT hσ hB hV (ps := [.Param x T]) (b := b) (U := U)
     (by rw [hl]; simpa using hT) hU (by rw [hl]; simpa [param_ids] using hb)
   have typed : ∀ {e : Expr} {T' : Ty}, tcE (pCs P) (pSs P) GT σ Γ e = some T' → erase T = erase T' →
       ∀ m w, eval O P true m (.Env tys vs) e = .Ok w →
       O.have_types P (.Env [] []) [w] (argTys O tys [.Param x T]) = true := by
     intro e T' he hE m w hw
     rw [argTys_eq hO hσ, hl]
-    refine (have_tcvl hO hTW hK (by simpa using hT)).2 (.cons ?_ .nil)
+    refine (hK.typed (by simpa using hT) _).2 (.cons ?_ .nil)
     rw [hE]
-    exact tcv_eval hO.toSoundRest (callMono_of_sound hO) m GT hGT σ Γ e T' tys vs he hV
+    exact tcv_eval hO.rest hO.call m GT hGT σ Γ e T' tys vs he hV
       (bnd_bound hB _) hσ w hw
   exact sameVal_let hO hC (h tys vs hσ hB hV) (typed hv rfl) (typed hv' hTT)
 
-omit hTW hK in
+omit hK in
 /-- A step in the body of a let. -/
 theorem sameAt_let_body {Γ : List (Id × Ty)} {x : Id} {v b b' : Expr} {T : Ty}
     (hv : tcE (pCs P) (pSs P) GT σ Γ v = some T) (h : SameAt O P σ ((x, T) :: Γ) b b') :
     SameAt O P σ Γ (.Let x v b) (.Let x v b') := by
   intro tys vs hσ hB hV
   exact sameVal_let_body hO (fun _ => rfl) fun m w hw => h tys _ hσ (bnd_cons hB x T w)
-    (ctxV_cons hV x (tcv_eval hO.toSoundRest (callMono_of_sound hO) m GT hGT σ Γ v T tys vs hv hV
+    (ctxV_cons hV x (tcv_eval hO.rest hO.call m GT hGT σ Γ v T tys vs hv hV
       (bnd_bound hB _) hσ w hw))
 
 omit hGT in
@@ -413,7 +396,7 @@ theorem sameAt_lambda {Γ : List (Id × Ty)} {ps : List Param} {b b' : Expr}
   intro tys vs hσ hB hV
   refine sameVal_lambda hO rfl fun ws bs bs' hw hb hb' => ?_
   rw [hb] at hb'; cases hb'
-  rw [argTys_eq hO hσ, have_tcvl hO hTW hK hps] at hw
+  rw [argTys_eq hO hσ, hK.typed hps _] at hw
   refine h tys _ hσ (bnd_bind hB ?_ hb) ?_
   · rw [param_ids_length, lamTys, erase_all_len, List.length_map, param_types_len]
   · rw [← append_env_eq]
@@ -436,7 +419,7 @@ theorem sameAt_op {Γ : List (Id × Ty)} {op : List Expr → Expr} {es es' : Lis
       obtain ⟨h1, h2⟩ := mkPs_eq hlen
       have hl : lamTys σ (mkPs (opIds es.length) Ts) = erase_all Ts := by
         rw [lamTys, h2, etysEq_eq hS]
-      have hC := takes_of_tc hTW hK hGT hσ (Γ := []) (vs := [])
+      have hC := takes_of_tc hK hGT hσ (Γ := []) (vs := [])
         (fun x => by simp [ibVarTy, lookup_var]) ctxV_nil
         (ps := mkPs (opIds es.length) Ts) (U := U)
         (b := op ((param_ids (mkPs (opIds es.length) Ts)).map .Variable))
@@ -445,9 +428,9 @@ theorem sameAt_op {Γ : List (Id × Ty)} {op : List Expr → Expr} {es es' : Lis
         (by rw [← param_ids_length, h1]; simp [opIds]) hC rfl
         (h.imp fun _ _ h => h tys vs hσ hB hV) (fun m xs hx => ?_) (fun m xs hx => ?_)
       · rw [argTys_eq hO hσ, hl]
-        exact (have_tcvl hO hTW hK hG).2 (tcvl_of_eval hO hGT hσ hB hV ht hx)
+        exact (hK.typed hG _).2 (tcvl_of_eval hO hGT hσ hB hV ht hx)
       · rw [argTys_eq hO hσ, hl, etysEq_eq hE]
-        exact (have_tcvl hO hTW hK (by rw [← etysEq_eq hE]; exact hG)).2
+        exact (hK.typed (by rw [← etysEq_eq hE]; exact hG) _).2
           (tcvl_of_eval hO hGT hσ hB hV ht' hx)
     · cases hU
   · cases hk
@@ -458,7 +441,7 @@ theorem stepIn_same {r : List (Id × Ty) → Expr → Option Expr}
     (e e' : Expr), stepIn (pCs P) (pSs P) GT σ gk r Γ p e = some e' → SameAt O P σ Γ e e'
   | [], Γ, e, e', h => hr Γ e e' (by simpa only [stepIn] using h)
   | i :: p, Γ, e, e', h => by
-    have self := fun {Γ : List (Id × Ty)} {e : Expr} => sameAt_self hO hTW hK hGT (σ := σ) (Γ := Γ) (e := e)
+    have self := fun {Γ : List (Id × Ty)} {e : Expr} => sameAt_self hO hK hGT (σ := σ) (Γ := Γ) (e := e)
     have ih := stepIn_same hr p
     have list : ∀ {es : List Expr} {a : Expr}, es.all (selfOk (pCs P) (pSs P) GT σ gk Γ) = true →
         es[i - 1]?.bind (stepIn (pCs P) (pSs P) GT σ gk r Γ p) = some a →
@@ -485,7 +468,7 @@ theorem stepIn_same {r : List (Id × Ty) → Expr → Option Expr}
             · next T' hT' =>
               split at h4
               · next U hU =>
-                exact sameAt_let hO hTW hK hGT hT hT' (etyEq_eq h1) h2 (etyEq_eq h3) hU h4
+                exact sameAt_let hO hK hGT hT hT' (etyEq_eq h1) h2 (etyEq_eq h3) hU h4
                   (stepIn_same hr q _ _ _ hv)
               · cases h4
             · cases h1
@@ -495,7 +478,7 @@ theorem stepIn_same {r : List (Id × Ty) → Expr → Option Expr}
       · next hc =>
         simp only [Bool.and_eq_true, List.all_eq_true] at hc
         obtain ⟨b', hb, rfl⟩ := Option.map_eq_some_iff.1 h
-        exact sameAt_lambda hO hTW hK hc.2 (ih _ _ _ hb)
+        exact sameAt_lambda hO hK hc.2 (ih _ _ _ hb)
       · cases h
     · next c a b =>
       split at h
@@ -570,7 +553,7 @@ theorem stepIn_same {r : List (Id × Ty) → Expr → Option Expr}
           cases h
           simp only [Bool.and_eq_true] at hc
           obtain ⟨rfl, hop⟩ := view_strict (O := O) (P := P) hw
-          exact sameAt_op hO hTW hK hGT hop hc.2 (list hc.1 ha)
+          exact sameAt_op hO hK hGT hop hc.2 (list hc.1 ha)
         · cases h
 termination_by p => p.length
 
