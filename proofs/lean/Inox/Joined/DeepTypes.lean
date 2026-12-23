@@ -21,16 +21,17 @@ namespace Inox.Joined
 open Inox.Semantics Inox.Bridge Inox.Lowered Inox.Classes Inox.Encoded
 
 set_option linter.unusedSectionVars false
-variable {O : Oracle} {P : Program} {cd : Ty → Value → Int} {K : CMap} {CT : DCodes}
+variable {O : Oracle} {P : Program} {cd : Ty → Value → Int} {K : CMap} {CT CT' : DCodes}
+  {dt : Ty → Prop}
 
 /-! ## The parts of coded values -/
 
 /-- The components of a tuple that is lowered with the codes of its function values. -/
 theorem coded_tuple {Ts : List Ty} {ys : List Value} {b : Value}
-    (h : Coded O P cd K CT (.TupleType Ts) (.TupleV ys) b) (hl : ys.length = Ts.length) :
-    ∃ bs, TupleOf b bs ∧ CodedL O P cd K CT Ts ys bs := by
+    (h : Coded O P cd K CT dt (.TupleType Ts) (.TupleV ys) b) (hl : ys.length = Ts.length) :
+    ∃ bs, TupleOf b bs ∧ CodedL O P cd K CT dt Ts ys bs := by
   have go : ∀ {Ts : List Ty} {ks : List LK} {ys bs : List Value}, (∀ T ∈ Ts, FoTy P T ∨ SameTy P T) →
-      ys.length = Ts.length → VKs K (codesT O P cd) ks ys bs CT → CodedL O P cd K CT Ts ys bs := by
+      ys.length = Ts.length → VKs K (codesT O P cd) ks ys bs CT → CodedL O P cd K CT dt Ts ys bs := by
     intro Ts
     induction Ts with
     | nil =>
@@ -54,8 +55,8 @@ theorem coded_tuple {Ts : List Ty} {ys : List Value} {b : Value}
 
 /-- The elements of a set that is lowered with the codes of its function values. -/
 theorem coded_set {T t : Ty} {ys : List Value} {b : Value}
-    (h : Coded O P cd K CT (.SetType T) (.SetV t ys) b) :
-    ∃ t' bs, b = .SetV t' bs ∧ Pm (Coded O P cd K CT T) ys bs := by
+    (h : Coded O P cd K CT dt (.SetType T) (.SetV t ys) b) :
+    ∃ t' bs, b = .SetV t' bs ∧ Pm (Coded O P cd K CT dt T) ys bs := by
   cases h with
   | fo hT h =>
     obtain ⟨e, t', bs, rfl, h1⟩ := low_set h
@@ -68,9 +69,9 @@ theorem coded_set {T t : Ty} {ys : List Value} {b : Value}
 
 /-- The lookups of a map that is lowered with the codes of its function values. -/
 theorem coded_map {A B t u : Ty} {ys : List MapEntry} {d b : Value}
-    (h : Coded O P cd K CT (.MapType A B) (.MapV t u ys d) b) :
+    (h : Coded O P cd K CT dt (.MapType A B) (.MapV t u ys d) b) :
     ∃ t' u' bs δ, b = .MapV t' u' bs δ ∧ ∃ (k : LK) (R : Value → Value → Prop),
-      (∀ x a, R x a → Coded O P cd K CT B x a) ∧
+      (∀ x a, R x a → Coded O P cd K CT dt B x a) ∧
       Looks (fun a b => VK K (codesT O P cd) k a b CT) R ys d bs δ ∧
       ∀ x, ValOf ys d x → canonD x = canonD d → R x δ := by
   cases h with
@@ -161,6 +162,53 @@ theorem hasPsOk_erase {ss : List ADTSort} : ∀ {ps : List Param} {U : Ty}, HasP
     exact ⟨hasTyOk_erase h.1, hasPsOk_erase h.2 hU⟩
 end
 
+/-! ## Integers that are the code of no function value -/
+
+mutual
+/-- The types of function values in the erased type are none of `qf`, up to those in the fields of
+data, which has none. -/
+def noDflt (cs : List Constructor) (ss : List ADTSort) (qf : Ty → Bool) : Ty → Bool
+  | .FunctionType Ts U => !qf (erase (.FunctionType Ts U))
+  | .TupleType Ts => noDflts cs ss qf Ts
+  | .SetType T => noDflt cs ss qf T
+  | .MapType _ B => noDflt cs ss qf B
+  | .ADTType s tps => foTy ss (foSorts cs ss) (.ADTType s tps)
+  | _ => true
+/-- `noDflt` of each type. -/
+def noDflts (cs : List Constructor) (ss : List ADTSort) (qf : Ty → Bool) : List Ty → Bool
+  | [] => true
+  | T :: Ts => noDflt cs ss qf T && noDflts cs ss qf Ts
+end
+
+mutual
+theorem fo_noDflt : ∀ {T : Ty} {v a : Value}, DfltIn O P cd dt T v a → ¬ FoTy P T
+  | _, _, _, .here _ _ _, hT => by simp [FoTy, foTy] at hT
+  | _, _, _, .tuple _ h, hT => fos_noDflt h (by simpa only [FoTy, foTy] using hT)
+  | _, _, _, .adt hF h, hT => fos_noDflt h (ctorTys_foTys hF hT)
+  | _, _, _, .set _ _ h, hT => fo_noDflt h (by simpa only [FoTy, foTy] using hT)
+  | _, _, _, .map _ _ h, hT => fo_noDflt h (by
+      simp only [FoTy, foTy, Bool.and_eq_true] at hT; exact hT.2)
+theorem fos_noDflt : ∀ {Ts : List Ty} {vs as : List Value}, DfltInL O P cd dt Ts vs as →
+    ¬ foTys (pSs P) (foSorts (pCs P) (pSs P)) Ts = true
+  | _, _, _, .head h, hT => fo_noDflt h (by simp only [foTys, Bool.and_eq_true] at hT; exact hT.1)
+  | _, _, _, .tail h, hT => fos_noDflt h (by simp only [foTys, Bool.and_eq_true] at hT; exact hT.2)
+end
+
+mutual
+/-- No integer in the lowering of a value of a type of `noDflt` is the code of no function value. -/
+theorem noDflt_ok {qf : Ty → Bool} : ∀ {T : Ty} {v a : Value},
+    DfltIn O P cd (qf · = true) T v a → ¬ noDflt (pCs P) (pSs P) qf T = true
+  | _, _, _, .here _ hq _, hT => by simp only [noDflt, hq] at hT; cases hT
+  | _, _, _, .tuple _ h, hT => noDflts_ok h (by simpa only [noDflt] using hT)
+  | _, _, _, .adt hF h, hT => fos_noDflt h (ctorTys_foTys hF (by simpa only [noDflt] using hT))
+  | _, _, _, .set _ _ h, hT => noDflt_ok h (by simpa only [noDflt] using hT)
+  | _, _, _, .map _ _ h, hT => noDflt_ok h (by simpa only [noDflt] using hT)
+theorem noDflts_ok {qf : Ty → Bool} : ∀ {Ts : List Ty} {vs as : List Value},
+    DfltInL O P cd (qf · = true) Ts vs as → ¬ noDflts (pCs P) (pSs P) qf Ts = true
+  | _, _, _, .head h, hT => noDflt_ok h (by simp only [noDflts, Bool.and_eq_true] at hT; exact hT.1)
+  | _, _, _, .tail h, hT => noDflts_ok h (by simp only [noDflts, Bool.and_eq_true] at hT; exact hT.2)
+end
+
 section
 variable (cs : List Constructor) (ss : List ADTSort) (GT : List (Id × List Ty × List Ty × Ty))
   (total opn : Bool)
@@ -196,8 +244,8 @@ theorem typed_of_low_class {E : List Binding} {T : Ty}
     (hT : ctOk (pCs P) (pSs P) GT (totalFns P) opn T = true)
     (ht : HasTyOk (pSs P) T = true) {k : LK} {u v a b : Value}
     (hu : O.has_type P (.Env [] E) u T = true) (hv : O.has_type P (.Env [] E) v (erase T) = true)
-    (ha : VK K (codesT O P cd) k u a CT) (hb : Coded O P cd K CT (erase T) v b)
-    (hn : ¬ DfltIn O P cd (erase T) v b) (hc : canonD a = canonD b) :
+    (ha : VK K (codesT O P cd) k u a CT') (hb : Coded O P cd K CT dt (erase T) v b)
+    (hn : ¬ DfltIn O P cd dt (erase T) v b) (hc : canonD a = canonD b) :
     O.has_type P (.Env [] E) v T = true := by
   have tv := tcv_of_has_type_nil hO hTW hF (hasTyOk_erase ht) hv
   rw [erase_erase] at tv
@@ -213,7 +261,7 @@ theorem typed_of_low {E : List Binding} : ∀ {T : Ty},
     deepOk (pCs P) (pSs P) GT (totalFns P) opn T = true →
     HasTyOk (pSs P) T = true → ∀ {k : LK} {u v a b : Value},
       O.has_type P (.Env [] E) u T = true → O.has_type P (.Env [] E) v (erase T) = true →
-      VK K (codesT O P cd) k u a CT → Coded O P cd K CT (erase T) v b → ¬ DfltIn O P cd (erase T) v b →
+      VK K (codesT O P cd) k u a CT' → Coded O P cd K CT dt (erase T) v b → ¬ DfltIn O P cd dt (erase T) v b →
       canonD a = canonD b → O.has_type P (.Env [] E) v T = true := by
   intro T hT ht k u v a b hu hv ha hb hn hc
   match T, hT with
@@ -313,8 +361,8 @@ theorem typeds_of_low {E : List Binding} : ∀ {Ts : List Ty},
     ∀ {ks : List LK} {us vs as bs : List Value},
       List.Forall₂ (fun v T => O.has_type P (.Env [] E) v T = true) us Ts →
       List.Forall₂ (fun v T => O.has_type P (.Env [] E) v T = true) vs (erase_all Ts) →
-      VKs K (codesT O P cd) ks us as CT → CodedL O P cd K CT (erase_all Ts) vs bs →
-      ¬ DfltInL O P cd (erase_all Ts) vs bs → canonDs as = canonDs bs →
+      VKs K (codesT O P cd) ks us as CT' → CodedL O P cd K CT dt (erase_all Ts) vs bs →
+      ¬ DfltInL O P cd dt (erase_all Ts) vs bs → canonDs as = canonDs bs →
       List.Forall₂ (fun v T => O.has_type P (.Env [] E) v T = true) vs Ts
   | [], _, _, _, _, _, _, _, _, hv, _, _, _, _ => by
     simp only [erase_all] at hv; cases hv; exact .nil
