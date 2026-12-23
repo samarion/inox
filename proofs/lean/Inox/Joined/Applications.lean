@@ -2518,7 +2518,8 @@ theorem appCheck_spec {R : InputRead} {r : TermSteps} {L : Link} {x g : Id}
       (foDatas (dataOf r)).all (foData (dataOf r) (foDatas (dataOf r))) = true ∧
       ((∃ s ∈ freeSigs r, s.name = g ∧
         (L.resCode g = none → resOk (dataOf r) L.μ L.τ L.τs (L.ds R) R.fo U s.ret = true) ∧
-        (∀ g0, L.resCode g = some g0 → s.ret = .IntegerType) ∧ ∃ Ts',
+        (∀ g0, L.resCode g = some g0 → s.ret = .IntegerType ∧ fnRes L.fg U = none ∧
+          L.appTy R g0 = some U ∧ ∃ Ts1 U1, U = .FunctionType Ts1 U1) ∧ ∃ Ts',
         s.params.map Prod.snd = .IntegerType :: Ts' ∧
           ∀ T ∈ Ts', qArg (foDatas (dataOf r)) T = true) ∨
         (∀ s ∈ freeSigs r, s.name ≠ g) ∧ L.resCode g = none ∧
@@ -2541,9 +2542,15 @@ theorem appCheck_spec {R : InputRead} {r : TermSteps} {L : Link} {x g : Id}
       rcases hm with ⟨s, hs', ⟨hn, hr⟩, hp⟩ | ⟨⟨hno, hrc⟩, hUU⟩
       · split at hp
         · next Ts' hps =>
-          exact .inl ⟨s, hs', hn, fun h0 => by simpa [h0] using hr,
-            fun g0 h0 => by revert hr; rw [h0]; cases s.ret <;> simp,
+          refine .inl ⟨s, hs', hn, fun h0 => ?_, fun g0 h0 => ?_,
             Ts', hps, fun T hT => List.all_eq_true.mp hp T hT⟩
+          · rcases resTo_spec hr with ⟨-, h⟩ | ⟨g1, _, _, h, -⟩
+            · exact h
+            · rw [h0] at h; cases h
+          · rcases resTo_spec hr with ⟨h, -⟩ | ⟨g1, Ts1, U1, h, hU, hT, hf, ha⟩
+            · rw [h0] at h; cases h
+            · rw [h0] at h; cases h
+              exact ⟨hT, hf, ha, Ts1, U1, hU⟩
         · cases hp
       · simp only [List.all_eq_true, bne_iff_ne, ne_eq] at hno
         exact .inr ⟨hno, Option.isNone_iff_eq_none.mp hrc, hUU⟩
@@ -5729,19 +5736,15 @@ theorem app_link_sem {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typing
       exact clsR Ts U rfl hrc hS hTs (hU hrc)
         (.inl ⟨_, List.mem_of_find?_eq_some hf, by simp⟩)
     | some g0 =>
-      obtain ⟨Tsc, Uc, -, -, -, -, -, -, -, hsig⟩ :=
+      obtain ⟨Tsc, Uc, hxc, -, -, -, -, -, -, hsig⟩ :=
         appCheck_spec (appCheckL_res (hψ _ (List.mem_of_find?_eq_some hf)) hrc)
+      rw [hx] at hxc
+      cases hxc
       have hsig' := hsig.resolve_right fun h => by
         rw [hrc] at h; exact absurd h.2.1 (by simp)
-      obtain ⟨-, -, -, -, hUc, -⟩ := hsig'
-      have hl : L.ψr.lookup x = some g0 := by simpa [Link.resCode, hf] using hrc
-      obtain ⟨Ts0, Ts1, U1, hxT', hgT0, hc1, -⟩ :=
-        rappCheck_spec (hψr _ (Inox.Lowered.mem_of_lookup hl))
-      rw [hx] at hxT'
-      simp only [Option.some.injEq, Ty.FunctionType.injEq] at hxT'
-      obtain ⟨rfl, rfl⟩ := hxT'
-      exact clsC Ts Ts1 U1 g0 rfl hrc hgT0
-        (rappCheck_fnRes (hψr _ (Inox.Lowered.mem_of_lookup hl)) hx) hS hTs
+      obtain ⟨_, -, -, -, hUc, -⟩ := hsig'
+      obtain ⟨-, hnf, hgT0, Ts1, U1, rfl⟩ := hUc g0 hrc
+      exact clsC Ts Ts1 U1 g0 rfl hrc hgT0 hnf hS hTs
         (mem_resGs.mpr (.inl (List.mem_map.mpr ⟨_, List.mem_of_find?_eq_some hf, rfl⟩)))
   · obtain ⟨Ts0, Ts1, U1, hxT, hgT0, hc1, hS, -, -, -, -, s0, -, -, hU, -⟩ :=
       rappCheck_spec (hψr _ (List.mem_of_find?_eq_some hf))
@@ -9881,13 +9884,8 @@ private theorem noInput_bodies {O : Oracle} {R : InputRead} {r : TermSteps} {L0 
         cases hrc : L.resCode p.1.name with
         | none => exact .inl (hsr hrc)
         | some g0 =>
-          have hl : L.ψr.lookup x = some g0 := by simpa [Link.resCode, hf] using hrc
-          refine .inr ⟨?_, hsc g0 hrc, rappCheck_fnRes (hψr _ (Inox.Lowered.mem_of_lookup hl)) hxT⟩
-          obtain ⟨Ts0, Ts1, U1, hxT', -⟩ :=
-            rappCheck_spec (hψr _ (Inox.Lowered.mem_of_lookup hl))
-          rw [hxT] at hxT'
-          simp only [Option.some.injEq, Ty.FunctionType.injEq] at hxT'
-          exact ⟨Ts1, U1, hxT'.2⟩
+          obtain ⟨hret, hnf, -, hU1⟩ := hsc g0 hrc
+          exact .inr ⟨hU1, hret, hnf⟩
       rw [hps] at hgT ⊢
       exact appGraph_ty hD (foData_of_source hsrc) hgT hSD hsp hTs' hdm hrm hr
     · obtain ⟨Ts0, Ts1, U1, -, hgT, -, -, -, -, -, hSD, s, hs, hsn, hsr, Ts', hsp,
@@ -16223,10 +16221,14 @@ theorem pathsFrom_interps (R : InputRead) (is : List Interpretation) :
       funext (pathsFrom_interps R is n)
     simp only [pathsFrom, pathSels, depTy_interps, h]
 
+theorem depsOn_interps (R : InputRead) (is : List Interpretation) :
+    depsOn { R with interps := is } = depsOn R := by
+  funext δ; simp only [depsOn, depTy_interps]
+
 theorem heldFacts_interps (R : InputRead) (is : List Interpretation) :
     InputRead.heldFacts { R with interps := is } = R.heldFacts := by
   simp only [InputRead.heldFacts, pathTypings, typings_interps, final_interps, pathsFrom_interps,
-    pathTy_interps]
+    depTy_interps, depsOn_interps]
 
 theorem guardOk_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
     guardOk { R with interps := is } r L = guardOk R r L := by

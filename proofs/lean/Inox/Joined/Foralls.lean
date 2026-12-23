@@ -4502,10 +4502,11 @@ function values, that no function of `cg` applies, one for each type without ref
     if (fnTyGraph (L.cg R) T).isSome || acc.any (tyEq 100 ·.2 T) then acc
     else acc ++ [("comp$" ++ toString acc.length, T)]) []
 
-/-- The functions that apply the results of the function values of `ψr` and `wa` by their codes
-(`Link.wr`). -/
-def resCodes (R : InputRead) (L : Link) : List (Id × Id) :=
-  (L.ψr.map (·.2) ++ L.wa.map (·.1)).filterMap fun g => match L.appTy R g with
+/-- The functions that apply the results of the function values of `ψr` and `wa`, and of those of `ψ`
+that the query applies by their codes, by their codes (`Link.wr`). -/
+def resCodes (R : InputRead) (r : TermSteps) (L : Link) : List (Id × Id) :=
+  (L.ψr.map (·.2) ++ L.wa.map (·.1) ++ ((L.ψ.map (·.2)).filter fun g =>
+      (L.fnT.lookup g).isNone && (freeSigs r).any (·.name == g))).filterMap fun g => match L.appTy R g with
     | some (.FunctionType _ U) =>
       if isFnTy U && (fnRes L.fg U).isNone then (L.codeApp R U).map (g, ·) else none
     | _ => none
@@ -4927,7 +4928,7 @@ def Link.chooseWith (certificate : Sexp) (checked : Checked) (R : InputRead) (r 
       !(Inox.Lowered.paramsEq 1000 m.2.1 ps && exprEq 1000 m.2.2.1 b)) &&
     lrNamed L (y, ps, b)
   let L : Link := { L with lr := L.lr ++ lr }
-  let L : Link := { L with wr := resCodes R L }
+  let L : Link := { L with wr := resCodes R r L }
   -- the graphs that the query doesn't call, of types that the link doesn't lower
   let L : Link := { L with na :=
     ((L.ψ.filter fun (x, g) => !appCheckL R r L x g).map (·.2) ++
@@ -6141,16 +6142,36 @@ def pathsFrom (R : InputRead) : Nat → Expr → List Expr
   | 0, p => [p]
   | n + 1, p => p :: (pathSels R p).flatMap (pathsFrom R n)
 
+/-- The expression `e` selects components of a variable of `xs`. -/
+def pathOn (xs : List Id) : Expr → Bool
+  | .Variable x => xs.contains x
+  | .TupleSelect a _ | .ADTSelector a _ => pathOn xs a
+  | _ => false
+
+/-- The expression `e` with the paths of `δ` in place of their variables, the first ones first. -/
+def depSubst : List (Id × Expr) → Expr → Option Expr
+  | [], e => some e
+  | (x, p) :: δ, e => (Inox.Simplified.subst x p 1000 e).bind (depSubst δ)
+
+/-- The variables of `δ` are none of the input, and their values are paths of the input that have
+types (`depTy`): `depSubst` gives an expression over the variables of the input. -/
+def depsOn (R : InputRead) (δ : List (Id × Expr)) : Bool :=
+  δ.all fun d => !(R.vars.map Prod.fst).contains d.1 && pathOn (R.vars.map Prod.fst) d.2 &&
+    (depTy R 1000 d.2).isSome
+
 /-- The refinements of the types of the paths of the input (`pathsFrom`, within three selections)
-hold of their values, where these types mention no variable and the predicates are of the functions
-that the evaluators agree on (`heldE`): the predicates, which are Booleans, with the path in place
-of their variable. -/
+hold of their values, where the predicates are of the functions that the evaluators agree on
+(`heldE`): the predicates, which are Booleans, with the path in place of their variable, and, in the
+type of a component of a dependent tuple, with the paths of the components before it in place of the
+parameters that the type mentions (`depTy`). -/
 def pathTypings (R : InputRead) : List Expr :=
   R.vars.flatMap fun (x, _) => (pathsFrom R 3 (.Variable x)).flatMap fun p =>
-    match pathTy R 1000 p with
-    | some T =>
-      if (refsOf 100 T).all fun r => heldE (heldSet R.funs) r.2.2 && boolExpr R.funs r.2.2 then
-        (refsOf 100 T).filterMap fun r => Inox.Simplified.subst r.1 p 1000 r.2.2
+    match depTy R 1000 p with
+    | some (T, δ) =>
+      if pathOn (R.vars.map Prod.fst) p && depsOn R δ && (refsOf 100 T).all fun r =>
+          heldE (heldSet R.funs) r.2.2 && boolExpr R.funs r.2.2 then
+        (refsOf 100 T).filterMap fun r =>
+          (Inox.Simplified.subst r.1 p 1000 r.2.2).bind (depSubst δ)
       else []
     | none => []
 
