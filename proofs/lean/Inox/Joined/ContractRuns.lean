@@ -237,7 +237,7 @@ theorem linkKindTo_ok {C : Codes} (hC : C.Plain) (hO : O.Sound) (hTW : O.TypingW
   have hh := hasK_sound hO hTW (m := sizeOf v + 1) (fun tenv T k h bs v _ hv => by
     rcases Bool.or_eq_true_iff.mp h with h | h
     · exact hA.has tenv T k h bs v hv
-    · exact dataH_sound hO hTW hfn h bs v hv) _ h1 (Nat.lt_succ_self _) hv
+    · exact dataH_sound hO hTW (fun _ _ _ _ _ _ _ => trivial) hfn h bs v hv) _ h1 (Nat.lt_succ_self _) hv
   refine ⟨hh, ?_⟩
   rcases h2 with h2 | h2
   · exact LK.eqB_eq _ _ h2 ▸ hw

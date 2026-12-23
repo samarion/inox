@@ -65,7 +65,7 @@ theorem fcall_of_call {P : Program} (hO : O.Sound) (hD : Decides O P) {n : Int} 
 
 omit [FunTyping] in
 /-- A tuple of the kind of `ks` has as many components. -/
-theorem has_tuple_length {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop} :
+theorem has_tuple_length {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals} :
     ∀ {ks : List LK} {vs : List Value}, Has T Cd (.tuple ks) (.TupleV vs) → vs.length = ks.length
   | [], [], _ => rfl
   | _ :: _, _ :: _, .tupleCons _ h => by simp [has_tuple_length h]
@@ -101,6 +101,8 @@ theorem link_backExtra (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.pr
     BackExtra G O R.program (linkProgram R r L) ((L.accepted R r).sig R)
       (codesT O R.program (linkCd O R.program)) (CodeTy O R L)
       (linkCT O (linkCd O R.program) R L) where
+  own c s tps ks hk hs := link_noOwnEq (L.accepted R r) R c s tps ks hk
+    (Bool.or_eq_true_iff.mpr (.inl hs))
   app g ks k hg w hw j B hj hB vs vs' hHas hvks := by
     obtain ⟨ha, -, -, hk, hc, -⟩ := accepted_sig_parts L R r
     rw [ha] at hg
@@ -217,7 +219,7 @@ theorem def_call_back (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.pro
     exact ⟨v1, by simpa [env_vars] using h1, h3, w1, h4,
       fun _ _ => by rw [fevalA]; simpa [env_vars] using h2⟩
   have hpS : partialFns R.program = true := by simp [InputRead.program, partialFns, htot]
-  have H := hL.truth.back hpS (link_backExtra hO hRsp hTW hL hAsQ)
+  have H := hL.truth.back rfl hpS (link_backExtra hO hRsp hTW hL hAsQ)
   have hl := Inox.Lowered.feval_list_vars (G := G) (O := O) (P := linkProgram R r L) (n := m)
     (env := .Env [] bs') (forall2_imp_mem (bind_lookups hnd hbs') fun x _ _ h => by
       simpa [env_vars] using h)

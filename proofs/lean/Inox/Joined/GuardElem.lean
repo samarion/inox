@@ -37,7 +37,7 @@ of `T` is lowered to, which is of the same type, so the two have one normal form
 So `w` is what `v` is lowered to (`kA_right`). -/
 theorem guardUp_ek {G : Graph} {O : Oracle} (hO : O.Sound) {Ps P : Program} (hTW : O.TypingWF Ps)
     (hTP : O.TypingWF P) {D : List Data} (hD : DataOk D) (hF : FoData D) (hPD : ProgData D P)
-    {S : LSig} {C C' : Codes} {Cd : Id → Value → Prop} {CT : DCodes} {cd : Ty → Value → Int}
+    {S : LSig} {C C' : Codes} (hrep : C'.rep = C.rep) {Cd : Vals} {CT : DCodes} {cd : Ty → Value → Int}
     {τ τs : List (Id × Id)} {ds : Insts} {dk : Id → List Ty → Bool} {ky : Ty → Bool} {E : Id → Bool}
     {M : List (Ty × Id)} {ns : List Id}
     (hd : ∀ s Us e, ekOf τ ds (.ADTType s Us) = some e → ∀ v,
@@ -67,7 +67,7 @@ theorem guardUp_ek {G : Graph} {O : Oracle} (hO : O.Sound) {Ps P : Program} (hTW
     typingGB_typed (ekOf_isFnTy hk) hty hw (congrArg (fun b => Result.Ok (Value.BoolV b)) hb)
   cases like_eq (noFn_foK (elK_foK hel)) hlk
   have hof := ek_ofTy hO hTW hd hk ht
-  have hvk := vk_elK_codes (C' := C) (CT' := CT) hE hel hvk
+  have hvk := vk_elK_codes (C' := C) (CT' := CT) hE hrep hel hvk
   have hc := (trV_canonD_eq hD (ek_eq hF hok) hv' hw).mp htr
   have hvw : VK S.cmap C k v w CT := kA_right (E := E) (Q := E) (cg := fun _ => none) hO hTP (hU _)
     (fun _ _ _ h => by cases h) hK hE.fo hky
