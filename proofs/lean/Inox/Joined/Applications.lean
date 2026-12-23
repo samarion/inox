@@ -9037,7 +9037,7 @@ variables of the input by the context of the link. -/
 theorem noInput_env {O : Oracle} {R : InputRead} {r : TermSteps} {qOk : Expr → Bool} {L0 L : Link}
     {vs : List Value} {bs bs' : List Binding} {g : Id → Value}
     {Pq P0 : Program} {G : Graph} (hC : Ctors R.program Pq (L.sig R))
-    (hlink : linkCheckWith qOk R r L = true) (hLp0 : linkProgram R r L0 = linkProgram R r L)
+    {Γq : List (Id × Ty)} (hlink : linkCheckOn Γq qOk R r L = true) (hLp0 : linkProgram R r L0 = linkProgram R r L)
     (hFb0 : freeBodies R r L0 = freeBodies R r L)
     (hbs : bind_all (R.vars.map Prod.fst) vs = .Ok bs)
     (hff : List.Forall₂ (fun v T => FieldFns O R T v) vs (R.vars.map Prod.snd))
@@ -9046,7 +9046,7 @@ theorem noInput_env {O : Oracle} {R : InputRead} {r : TermSteps} {qOk : Expr →
         ((OfTy R.ctors R.sorts T v ∧ isFnTy T = false) ∨ (FunPlain O R T v ∧ ∀ E, O.has_type R.program (.Env [] E) v (erase T) = true)) ∧
         g y = if isFunArrow T then L.fnVal x (cd (L.xCodeTy R x) v)
           else tdWrap (L.td.lookup y) T (lowerQ R.ctors R.sorts cd (L.sig R).ctors L.τ L.τs L.μ (L.ds R) (L.fk R) T v))
-    (hl' : ∀ y ∈ (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst,
+    (hl' : ∀ y ∈ Γq.map Prod.fst,
       lookup_var bs' y = .Ok (g y))
     (hDH : DataHas cd (CodeTy O R L) (L.sig R).cmap (codesT O R.program cd) (linkCT O cd R L)
       R.ctors R.sorts L.τ L.τs L.μ (L.ds R))
@@ -9059,7 +9059,7 @@ theorem noInput_env {O : Oracle} {R : InputRead} {r : TermSteps} {qOk : Expr →
     EnvOk G O P0
       (L.sig R).cmap (codesT O R.program cd) (L.sig R).kinds (CodeTy O R L) 0
       (L.ctx R) (Env.Env [] bs) (Env.Env [] bs') (linkCT O cd R L) := by
-  unfold linkCheckWith at hlink
+  unfold linkCheckOn at hlink
   rw [← hLp0, ← hFb0] at hlink
   simp only [Bool.and_eq_true, List.all_eq_true] at hlink
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, -⟩, -⟩, -⟩, -⟩, hvars⟩, hρ⟩, -⟩, -⟩, -⟩, -⟩, hdm⟩, ⟨hrm, hrmF⟩⟩, hψ⟩, -⟩, -⟩,
@@ -9388,7 +9388,8 @@ theorem noInput_env {O : Oracle} {R : InputRead} {r : TermSteps} {qOk : Expr →
 input. -/
 theorem noInput_hasV {O : Oracle} {R : InputRead} {r : TermSteps} {qOk : Expr → Bool} {L0 L : Link}
     {bs : List Binding} {AW AWg : List (Id × Value)} {sk : Id → Int} (hO : O.Sound) (hTW : O.TypingWF R.program)
-    (hsrc : sourceCheck r = true) (hlink : linkCheckWith qOk R r L = true)
+    (hsrc : sourceCheck r = true) {Γq : List (Id × Ty)}
+    (hlink : linkCheckOn Γq qOk R r L = true)
     (hinst : ‹FunTyping› = mkTyping (linkHs R r L0)) (hLap : L0.appTy R = L.appTy R)
     (hLμ : L0.μ = L.μ) (hLτ : L0.τ = L.τ) (hLτs : L0.τs = L.τs) (hLed : L0.ds R = L.ds R)
     (hLfg : L0.fg = L.fg) (hLna : L0.na = L.na)
@@ -9407,10 +9408,10 @@ theorem noInput_hasV {O : Oracle} {R : InputRead} {r : TermSteps} {qOk : Expr �
     (hAWty : ∀ p ∈ AW, ∃ T, (p.1, T) ∈ L.wkeys R ∧ AWitV O R.program p.2 T)
     (hAWadt : ∀ y, adtWitOk R L y = true → ∃ v, (y, v) ∈ AW) :
     List.Forall₂ (HasV (dataOf r))
-      (((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst).map
+      ((Γq.map Prod.fst).map
         (queryVal O cd R r L bs AW AWg sk))
-      ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.snd) := by
-  unfold linkCheckWith at hlink
+      (Γq.map Prod.snd) := by
+  unfold linkCheckOn at hlink
   simp only [Bool.and_eq_true, List.all_eq_true] at hlink
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, -⟩, -⟩, -⟩, -⟩, hvars⟩, -⟩, -⟩, -⟩, -⟩, -⟩, hdm⟩, ⟨hrm, hrmF⟩⟩, -⟩, -⟩, -⟩,
     -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, hlmc⟩, -⟩, -⟩, -⟩, -⟩ := hlink
@@ -9623,7 +9624,8 @@ theorem noInput_hasV {O : Oracle} {R : InputRead} {r : TermSteps} {qOk : Expr �
 theorem noInput_typed {O : Oracle} {R : InputRead} {r : TermSteps} {qOk : Expr → Bool} {L0 L : Link}
     {bs : List Binding} {AW AWg : List (Id × Value)} {sk : Id → Int} (hO : O.Sound) (hTW : O.TypingWF R.program)
     (hTQ : O.TypingWF (linkProgram R r L0))
-    (htyped : typedCheck R r L0 = true) (hlink : linkCheckWith qOk R r L = true)
+    (htyped : typedCheck R r L0 = true) {Γq : List (Id × Ty)}
+    (hlink : linkCheckOn Γq qOk R r L = true)
     (hLc : (L0.sig R).ctors = (L.sig R).ctors) (hLrefs : L0.refinements R = L.refinements R)
     (hLμ : L0.μ = L.μ) (hLτ : L0.τ = L.τ) (_hLτs : L0.τs = L.τs) (_hLed : L0.ds R = L.ds R)
     (_hLfg : L0.fg = L.fg) (hLkd : L0.kd = L.kd) (hLkf : L0.kf = L.kf)
@@ -9672,10 +9674,10 @@ theorem noInput_typed {O : Oracle} {R : InputRead} {r : TermSteps} {qOk : Expr �
     List.Forall₂
       (fun v T => (L0.fnT = [] ∨ ∀ As B, T ≠ .FunctionType As B) →
         O.has_type (linkProgram R r L0) (Env.Env [] []) v T = true)
-      (((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst).map
+      ((Γq.map Prod.fst).map
         (queryVal O cd R r L bs AW AWg sk))
-      ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.snd) := by
-  unfold linkCheckWith at hlink
+      (Γq.map Prod.snd) := by
+  unfold linkCheckOn at hlink
   rw [← hLp0, ← hFb0] at hlink
   simp only [Bool.and_eq_true, List.all_eq_true] at hlink
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, -⟩, -⟩, -⟩, -⟩, hvars⟩, -⟩, -⟩, -⟩, -⟩, -⟩, hdm⟩, ⟨hrm, hrmF⟩⟩, -⟩, -⟩, -⟩,
@@ -10052,7 +10054,7 @@ theorem noInput_bodies {O : Oracle} {R : InputRead} {r : TermSteps} {qOk : Expr 
         (appGraph cd O R L (codesT O R.program cd) (dataOf r) p.1.name = none ∧
           HasTy (dataOf r) (sigsR r) p.1.params (splitRefs p.2).2 p.1.ret) ∨
         GraphTy (appGraph cd O R L (codesT O R.program cd) (dataOf r)) (dataOf r) p.1 := by
-  unfold linkCheckWith at hlink
+  unfold linkCheckWith linkCheckOn at hlink
   rw [← hLp0, ← hFb0] at hlink
   simp only [Bool.and_eq_true, List.all_eq_true] at hlink
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, hfree⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, hdm⟩, ⟨hrm, hrmF⟩⟩, hψ⟩, hψr⟩,
@@ -10933,7 +10935,7 @@ theorem guardsOk_link {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L : Link}
     (env : Env) :
     GuardsOk (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O (linkProgram R r L0) (dataOf r) (sigsR r)
       env L.guardSyms := by
-  unfold linkCheckAt linkCheckWith qArms at hlink
+  unfold linkCheckAt linkCheckWith linkCheckOn qArms at hlink
   rw [← hLp0, ← hFb0] at hlink
   simp only [Bool.and_eq_true, List.all_eq_true] at hlink
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, hκ⟩, -⟩, -⟩, hdm⟩, ⟨hrm, hrmF⟩⟩, -⟩, -⟩,
@@ -11553,7 +11555,7 @@ theorem linkTyped_link {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L : Link
     (hIL : InvLow (allCd O R.program (linkCd O R.program)) O R.program (programWithR (dataOf r) (L.refinements R)
       r.equations (freeDefs (freeSigs r) (freeBodies R r L0)) .NoFunctionEquality) (L.sig R).ctors
       (invLowFn R r L0)) (hI : Inox.Lowered.CapInj (L0.sig R)) : LinkTyped O R r L0 := by
-  unfold linkCheckAt linkCheckWith qArms at hlink
+  unfold linkCheckAt linkCheckWith linkCheckOn qArms at hlink
   rw [← hLp0, ← hFb0] at hlink
   simp only [Bool.and_eq_true, List.all_eq_true] at hlink
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, hκ⟩, -⟩, -⟩, hdm⟩, ⟨hrm, hrmF⟩⟩, -⟩, -⟩,

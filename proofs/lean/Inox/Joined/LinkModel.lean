@@ -116,7 +116,7 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
     refine ⟨v, hv, ?_⟩
     rcases hvT with ⟨-, h, -⟩ | ⟨h, -⟩ <;> exact h
   have hlinkL := hlink
-  unfold linkCheckAt linkCheckWith qArms at hlink
+  unfold linkCheckAt linkCheckWith linkCheckOn qArms at hlink
   rw [← hLp0, ← hFb0] at hlink
   simp only [Bool.and_eq_true, List.all_eq_true] at hlink
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hdl, hfree⟩, hprim⟩, hq⟩, hfuns⟩, hvars⟩, hρ⟩, hctors⟩, hκ⟩, hσ⟩,
@@ -3069,7 +3069,7 @@ theorem ctorInj_link {R : InputRead} {r : TermSteps} {L : Link}
   change ∀ c θ d θ' c', (L.sig R).ctors c θ = some c' → (L.sig R).ctors d θ' = some c' → c = d
   rw [hc]
   generalize L.accepted R r = L at hlink
-  unfold linkCheckAt linkCheckWith qArms at hlink
+  unfold linkCheckAt linkCheckWith linkCheckOn qArms at hlink
   simp only [Bool.and_eq_true, List.all_eq_true] at hlink
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, hκ⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩,
     -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩ := hlink
@@ -3338,7 +3338,7 @@ theorem plowOk_interps (R : InputRead) (is : List Interpretation) (r : TermSteps
 
 theorem linkCheckAt_interps (R : InputRead) (is : List Interpretation) (r : TermSteps)
     (L : Link) : linkCheckAt { R with interps := is } r L = linkCheckAt R r L := by
-  unfold linkCheckAt linkCheckWith qArms
+  unfold linkCheckAt linkCheckWith linkCheckOn qArms
   simp only [sig_interps, ctx_interps, wkeys_interps, dlc_interps, lp_interps,
     fb_interps, final_interps, heldFacts_interps, exs_interps, typGuards_interps, refs_interps, app_interps,
     instFields_interps, unints_interps, fieldKind_interps, typedAsmsOk_interps, strippedOk_interps,

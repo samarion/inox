@@ -83,16 +83,17 @@ theorem no_congruent_solution_quotients {O : Oracle} (sound : LogosSound) (hO : 
   let _ : FunTyping := mkTyping (linkHs R r L)
   simp only [quotCheckFns, Bool.and_eq_true] at h
   obtain ⟨⟨⟨⟨⟨⟨⟨hsrc, hplain⟩, hq⟩, hfo⟩, htyped⟩, hft⟩, hqt⟩, hrules⟩ := h
-  obtain ⟨vs', H, h1, h2, h3, h4⟩ := quot_model_checked hO (hTW _) (hTW _) hsrc hQ hq hfo htyped hft hqt
-    rfl hA hR hS hI
   have hh : heldOk R.funs R.sorts = true := by
     simp only [firstOrderCheck, Bool.and_eq_true] at hfo
-    obtain ⟨⟨⟨⟨⟨⟨⟨hl, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩ := hfo
-    unfold linkCheckWith at hl
+    obtain ⟨⟨⟨⟨⟨⟨⟨⟨hl, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩ := hfo
+    unfold linkCheckOn at hl
     simp only [Bool.and_eq_true] at hl
     exact hl.1.2.1
+  obtain ⟨vs', H, h1, h2, h3, h4⟩ := quot_model_checked hO (hTW _) (hTW _) hsrc hQ hq hfo htyped hft hqt
+    rfl hA hR hS hI (fun H x y k v v' A hx hc hy _ => ownClass_set H x y k v v' A hx hc hy)
+    (ownClass_some hO (hTW _) (hTW _) hqt hh)
   exact no_solutionQ_rules sound hO hty hAccept hassums htrust hsrc L hplain hrules (hTW _) h1 h2 h3
-    (fun hbs => hX hO (hTW _) h2 h3 h4.1 (fun q hq => quotClasses_ok hO (hTW _) hqt H hh hq) hbs
+    (fun hbs => hX hO (hTW _) h2 h3 h4.1 (fun q hq => quotClasses_ok hO (hTW _) hqt H.toQuotBase hh hq) hbs
       fun q hq _ _ hy hv hT => quotClasses_vars H hq hbs hy hv hT) h4
 
 /-- **An input with quotients whose certificate the checks accept has no solution**, under what the
@@ -125,7 +126,7 @@ theorem quotLinkCheck_interps :
 
 theorem firstOrderCheck_interps :
     firstOrderCheck { R with interps := is } r L = firstOrderCheck R r L := by
-  unfold firstOrderCheck firstOrderArm linkCheckWith
+  unfold firstOrderCheck firstOrderArm setElTy coreSets dropQ linkCheckOn
   simp only [sig_interps, ctx_interps, wkeys_interps, dlc_interps, lp_interps, fb_interps,
     final_interps, refs_interps, app_interps, instFields_interps, unints_interps, fieldKind_interps,
     rapp_interps, gt_interps, wa_interps, lamFree_interps]

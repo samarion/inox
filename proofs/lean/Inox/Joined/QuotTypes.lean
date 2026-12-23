@@ -343,9 +343,18 @@ theorem quot_model_checked (hO : O.Sound) (hTW : O.TypingWF R.program)
     (hty : quotTypesCheck R L es = true)
     (hinst : ‹FunTyping› = mkTyping (linkHs R r L)) (hA : HasQuotients R.program → R.QuotientsOk O)
     (hR : R.hasFns = true → O.Respects) {vs : List Value} (hSol : InputSolution O R vs)
-    (hI : ∀ v ∈ vs, R.Congruent O v) :
+    (hI : ∀ v ∈ vs, R.Congruent O v) {Own : Value → Ty → Prop}
+    (hOwnS : QuotBase (cmpSorts R.program) O R r L Q es (R.Answers O) → ∀ x y k v v' A, x ∈ R.vars.map Prod.fst →
+      L.ctx R x = some (.Variable y, k) → (y, .SetType A) ∈ queryVars r →
+      setElTy R r L A = true → Has (L.sig R).kinds (linkVals (cmpSorts R.program) O R L es (R.Answers O)) k v →
+      VK (L.sig R).cmap (linkCodes (cmpSorts R.program) O R.program (linkCd O R.program)) k v v'
+        (linkCT O (linkCd O R.program) R L) →
+      HasV (dataOf r) v' (.SetType A) → ∀ B xs, v' = .SetV B xs → ∀ u ∈ xs, Own u A)
+    (hdflt : QuotBase (cmpSorts R.program) O R r L Q es (R.Answers O) → ∀ A,
+      FragTy (dataOf r) A → setElTy R r L A = true → ∃ v,
+      O.has_type (linkProgram R r L) (.Env [] []) v A = true ∧ HasV (dataOf r) v A ∧ Own v A) :
     ∃ vs', let G := linkGraph (cmpSorts R.program) O R L Q es (R.Answers O)
-      QuotCtx (cmpSorts R.program) O R r L Q es (R.Answers O) vs' ∧ (∀ e ∈ r.equations, G (sigOf e).name = none) ∧
+      QuotCtx (cmpSorts R.program) O R r L Q es (R.Answers O) Own vs' ∧ (∀ e ∈ r.equations, G (sigOf e).name = none) ∧
       FreeOk G O (linkProgram R r L) (dataOf r) (sigsR r) (freeSigs r) ∧
       List.Forall₂ (fun v T => O.has_type (linkProgram R r L) (Env.Env [] []) v T = true) vs'
         ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.snd) ∧
@@ -376,7 +385,7 @@ theorem quot_model_checked (hO : O.Sound) (hTW : O.TypingWF R.program)
     (repsTyped_chosen hO hTW hA.laws (fun h h' => hK.inj h h') hD.fields hD.inv ?_) hA
     (fun v h => h.2.2.1) (fun h v hv => by simp [h, hv.1] at t9)
     (fun ⟨_, h⟩ => decides hO (hR h.1) hTW _) hN ?_
-    (constructsTyped_flat t1 hTW hO ?_) hSol hI ?_
+    (constructsTyped_flat t1 hTW hO ?_) hSol hI ?_ hOwnS hdflt
   · intro s tps s' hm c fs hc hne
     have h := allCtors_ok (t5 _ hm) (c := c) (by
       revert hc
