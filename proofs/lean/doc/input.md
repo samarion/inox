@@ -1487,8 +1487,16 @@ function says (`ContractsHold`), which the theorem assumes. Under
 `--assume-checked`, a call of the query of a function of the input at arguments
 of the types of the parameters so holds a value of the type of the result
 (`contractResults`, [`Joined/AppResults.lean`](../Inox/Joined/AppResults.lean)).
-Without it, the checker doesn't use the contracts yet: the call of the query may
-have a value where that of the input has none.
+Without it, a call of the query may have a value where that of the input has none.
+The converse of the lowering decides this: where the lowering of an expression
+has a value, the expression has one, and the first is a lowering of it
+(`lowers_back`, [`Lowered/LowersBack.lean`](../Inox/Lowered/LowersBack.lean)). So the
+calls of the query that have values are those of calls of the input that have some, whose
+results the contracts type (`contractRuns`,
+[`Joined/ContractRuns.lean`](../Inox/Joined/ContractRuns.lean)). This holds in inputs that
+assume no proposition, as an assumed quantifier may be true where Inox determines no value of it,
+and of the functions whose parameters reach neither maps nor function values: the values of Logos are
+their normal forms, which drop the entries of maps that no lookup needs.
 
 The width of a bit-vector that a parameter of a function is comes from the
 sort of the parameter (`widthOf` reads the sorts of the parameters, with
@@ -1634,14 +1642,23 @@ arguments: those of the typing symbols, and the codes of the uninterpreted funct
 A body with an expression that `valC`
 has no case for, such as a division or a selection of a field, gets no such calls.
 
-A predicate that calls uninterpreted functions, itself or through definitions, has a value then, too
-(`kindU`, `kindU_ok`, [`Joined/UnintPred.lean`](../Inox/Joined/UnintPred.lean)), so a term is of a
-refinement by it where the predicate is true of the term. The checker takes the clauses that say so
-(`typsX`, `typsX_hold`): with them it knows the terms that are in the domain of a quantifier over such a
-refinement, and has the instances at them. `kindU` has the fragment of integers and Booleans, and
-the uninterpreted functions whose parameters are of these types without refinements. It has no case
-for assumptions, so a predicate that both assumes and calls an uninterpreted function gets no such
-clause.
+Predicates of strings, bit-vectors, reals and rounding modes, and those that call uninterpreted
+functions, themselves or through definitions, have a Boolean value where their expressions have values of
+their types (`boolT`, `boolT_ok`, [`Joined/TotalPred.lean`](../Inox/Joined/TotalPred.lean)). A term is
+then of a refinement by such a predicate unless the negation of the predicate is true of the term
+(`boolNeg`, [`TypedTerms/Build.lean`](../Inox/TypedTerms/Build.lean)). The checker takes the clauses
+that say so (`typsX`, `typsX_hold`,
+[`Joined/UnintPred.lean`](../Inox/Joined/UnintPred.lean)): with them it knows the terms that are in the
+domain of a quantifier over such a refinement, and has the instances at them. The same conditions
+type the arguments of uninterpreted functions and of function values (`appBuild`,
+[`Joined/AppResults.lean`](../Inox/Joined/AppResults.lean)), along with the typings that the
+typing symbols of the query give (`symRefs`).
+
+The constant maps of the query are calls of a function that the checker declares, as Logos doesn't
+read them, and the steps of a proof that select from one are steps that it trusts. The equations of
+these selections with the values of the maps hold where the graph answers the calls with the constant
+maps, and the checker takes them as clauses (`constSelects`,
+[`Joined/ConstSelect.lean`](../Inox/Joined/ConstSelect.lean)).
 
 The values that `admissible` admits at a type are exactly the values of type-checked closures at
 the type without refinements (`admissible_iff_tcv`,
@@ -1663,10 +1680,17 @@ that return them do, applied to arguments of their parameters' types (`apply_has
 graphs whose function values are typed are the largest set of graphs that this holds of
 (`Link.typedGs`), so that function values may return and take each other's.
 
+A function value whose applications have values is of a type whose typings are all determined, unless
+some arguments show that it isn't (`has_type_of_open_fn`,
+[`Joined/DecidedTypes.lean`](../Inox/Joined/DecidedTypes.lean)). So the constant that a certificate
+introduces to say that a lambda fails its type also types the lambda where it is false (`fnRefs`),
+and the typing symbol of a type of function values gives the typing of the codes that it holds of where it
+holds of no others (`BuildSig.fnSym`).
+
 The converse, that a term is of a type, comes from the same types
-(`buildClauses`, [`TypedTerms/Build.lean`](../Inox/TypedTerms/Build.lean)): the
+(`altsClauses`, [`TypedTerms/Build.lean`](../Inox/TypedTerms/Build.lean)): the
 call of a typing symbol at a term holds where the predicates of the type hold of
-its parts (`buildClauses_sound`), in programs of partial functions too, as the
+its parts (`altsClauses_sound`), in programs of partial functions too, as the
 predicates are among those that evaluate to a Boolean (`negs`). The conditions on literals are evaluated
 (`groundVal`, [`TypedTerms/Literals.lean`](../Inox/TypedTerms/Literals.lean)), as
 no assumption of the certificate says that `(> 1 0)`: the clause for `1` at the
@@ -1674,6 +1698,11 @@ positive integers is `(typing.T 1)`. A value without parts is of its type where 
 the type (`leafAlts_ok`, [`TypedTerms/Leaves.lean`](../Inox/TypedTerms/Leaves.lean)): the bits of a
 floating-point number are not those of a NaN other than that of the semantics, and those of a rounding
 mode are at most `4`.
+A typing symbol gives the typing of its term at the kind of the lowerings that the query reads there
+(`symKind`, [`TypedTerms/Symbols.lean`](../Inox/TypedTerms/Symbols.lean)): that of any value where the
+SMT values tell the lowerings apart, and else the kind of the symbol. This one it gives for the scalars that
+the query reads as their codes or their bits (`codeTy`), for sets and maps of scalars, and for tuples
+and dependent pairs of these, component by component (`collTy`, `collPs`).
 A set of elements of any type is of a type of sets
 where it is empty, or where the element that Logos chooses of it
 is of the type of the elements and the others are a typed set, and a set of one element and a union
@@ -1703,6 +1732,10 @@ to be that of a lowering of the type of the term in the query. A typing symbol s
 the types that are lowered to datatypes of the query (`Link.upTy`), and at refinements, tuples and sets of
 such types. It doesn't at the types of maps, nor at refinements of sets, whose values may have
 elements that no value of the query has.
+
+The value of a term of the query is a value of the input for most types, but a real of a model needs
+not be a fraction. A clause for a term of a type with reals needs one of the typings that the checker
+knows already, as those of the variables and of the results of calls (`knownAlts`, `atAlts`).
 
 A type of function values over integers and Booleans may refine its parameters and its result, as
 `(x: {x | x > 0}) => {r | r > x}` does. A function value of the type without refinements is of it unless,

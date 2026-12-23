@@ -24,6 +24,7 @@ import Inox.PropLets
 import Inox.Extensional
 import Inox.BoundTyping
 import Inox.Lowered.TypingOf
+import Inox.Lowered.PropAssumes
 import Inox.Joined.SetGuard
 import Inox.Joined.StepTypes
 
@@ -1468,6 +1469,9 @@ structure InputRead where
   is at type arguments with refinements -/
   looseArgs : Bool := false
 
+  /-- whether an expression of the input may assume a proposition (`LSig.propAsm`) -/
+  propAsm : Bool := true
+
 mutual
 /-- Whether `T` is an instance of `p`, a type without refinements. -/
 def tyMatch : Ty → Ty → Bool
@@ -1494,6 +1498,15 @@ def InputRead.loose (R : InputRead) (T : Ty) : Bool :=
 
 theorem loose_erase {R : InputRead} {T U : Ty} (h : erase T = erase U) : R.loose T = R.loose U := by
   simp only [InputRead.loose, h]
+
+/-- Whether an expression of the input assumes a proposition: one of the bodies of its functions, of
+its query, of the steps of its simplifications, or of the types of its functions and variables. -/
+def InputRead.hasPropAsm (R : InputRead) : Bool :=
+  R.funs.any (fun | .FunDef _ _ _ ts r b => hasPATys ts || hasPATy r || hasPA b) ||
+    R.query.any hasPA || R.simps.any (fun (e, ss) => hasPA e || ss.any (hasPA ·.result)) ||
+    R.vars.any (hasPATy ·.2) || R.funTys.any (hasPATy ·.2) || R.unintTys.any (hasPATy ·.2.2) ||
+    R.contracts.any (fun c => hasPAParams c.ps || hasPATy c.U || hasPA c.body) ||
+    R.ctors.any fun | .Constructor _ _ ps => hasPAParams ps
 
 /-- The type of the variable `x` of the input, of the type `T` in `vars`. -/
 def InputRead.tyOf (R : InputRead) (x : Id) (T : Ty) : Ty := (R.funTys.lookup x).getD T
@@ -3791,6 +3804,7 @@ def CompFn (O : Oracle) (R : InputRead) : Ty → Value → Prop
   | .TupleType Ts, .TupleV vs => CompFns O R Ts vs
   | .FunctionType As W, w => FnPlainAt O R (.FunctionType As W) w
   | .PiType qs W, w => FnPlainAt O R (.PiType qs W) w
+  | .RefinementType _ T _, w => CompFn O R T w
   | _, _ => True
 /-- `CompFn` of each component. -/
 def CompFns (O : Oracle) (R : InputRead) : List Ty → List Value → Prop
@@ -5647,7 +5661,7 @@ def readInputKinds (certificate : Sexp) :
   let propSimp : Expr × List Step → Expr × List Step := fun (e, ss) =>
     let Γs := Γq ++ (e :: ss.map (·.result)).flatMap (binders 1000)
     (prop Γq e, ss.map fun s => { s with result := prop Γs s.result })
-  pure (InputRead.withLoose {
+  let R := InputRead.withLoose {
       funs := read ++ invFuns,
       query := (query ++ refinedVars.map (·.2.2)).map (prop Γq), unintTys
       contracts
@@ -5675,8 +5689,8 @@ def readInputKinds (certificate : Sexp) :
         -- an uninterpreted sort, which Inox reads as a type parameter, as the variables of
         -- the input are read
         fun _ => uninterpTy t s
-      total },
-    sigsAt, readSimps certificate us c encs)
+      total }
+  pure ({ R with propAsm := R.hasPropAsm }, sigsAt, readSimps certificate us c encs)
 
 /-- The input of the certificate (`readInputKinds`), with the kinds of the reading `setKinds`,
 `genData` (`SigsAt`), and, without `propSteps`, the steps of its simplifications as they

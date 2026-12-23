@@ -5,6 +5,7 @@ import Inox.Joined.Valued
 import Inox.Rules.Complete
 import Inox.SameClosures
 import Inox.Rules.LamRule
+import Inox.TypedTerms.Symbols
 
 /-!
 # The lambdas of the query of a certificate
