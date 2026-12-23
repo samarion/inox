@@ -94,7 +94,7 @@ theorem lowers_stuckV {Gs : Graph} (hO : O.Sound) (hC : Ctors Ps P S) (hN : Ctor
     (fun _ _ _ h => by simp [LSig.vals] at h) (fun _ _ _ _ h => by simp [LSig.vals] at h)
     hMerge (fun h => absurd rfl h) ⟨fun _ _ _ _ h => by simp [noAsm] at h,
       fun _ _ _ h => by simp [noAsm] at h⟩
-    ⟨fun _ _ _ _ _ _ => rfl, fun _ _ _ _ _ => rfl⟩ (fun _ _ _ _ _ _ _ _ _ h => by simp [noAsm] at h)
+    ⟨fun _ _ _ _ _ _ => rfl, fun _ _ _ _ _ => rfl⟩ (fun _ _ _ _ _ _ _ _ h => by simp [noAsm] at h)
     (fun _ _ _ _ _ _ _ h => by simp [noAsm] at h) rfl (fun _ _ _ h => by simp [LSig.vals] at h)
     (fun _ _ _ h => by simp [LSig.vals] at h) (fun _ _ _ _ h => by simp [LSig.vals] at h)
     (fun _ _ _ _ h => by simp [LSig.vals] at h) fuel.toNat h B env env' hE hTy fuel (Int.self_le_toNat fuel) hs

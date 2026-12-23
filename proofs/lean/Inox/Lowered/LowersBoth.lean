@@ -603,15 +603,6 @@ theorem fpRU_range {u : FpRU} {m : RoundingMode} {e s x : Int} (hes : 1 ≤ e �
   · exact FpRange.fp_sqrt_range hes.1 hes.2 hx
   · exact FpRange.fp_round_integral_range hes.1 hes.2 hx
 
-/-- A call without type arguments doesn't read the types of its environment. -/
-theorem fcall_nil_tenv {G : Graph} {O : Oracle} {P : Program} {n : Int} (f : Id)
-    (tenv : List TypeBinding) (vs : List Value) :
-    fcall G O P n f [] tenv vs = fcall G O P n f [] [] vs := by
-  rw [fcallA, fcallA]
-  have : ∀ ids : List Id, bind_types ids [] tenv = bind_types ids [] [] := fun ids => by
-    cases ids <;> rfl
-  simp only [this]
-
 /-- The environment of the body of a function that is inlined: its parameters are bound to the
 values of its arguments, which the variables or integer literals among them have in the query. -/
 theorem envOk_inline {A : Asm} {C : Codes} {Cd : Vals} {Bf : Int}
@@ -638,6 +629,62 @@ theorem envOk_inline {A : Asm} {C : Codes} {Cd : Vals} {Bf : Int}
     exact ⟨_, by simpa [env_vars] using hw1, .int i, _, ⟨⟨_, rfl⟩, rfl⟩,
       fun _ _ => by simp only [fevalA]⟩
   · cases hp
+
+/-- The environment of the body of a function that is inlined at arguments that aren't all variables or
+integers: from the bound `B'` on, that of those that the body reads (`argsCtx`), which have values in
+the query as `H` tells. -/
+theorem envOk_args {A : Asm} {C : Codes} {Cd : Vals} {Bf M : Int} {q : Prop}
+    {Γ ω : Id → Option (Expr × LK)} {es : List Expr} {env env' : Env} {fuel : Int} {E : Id → Expr}
+    {tys : List TypeBinding} (hΓ : EnvOk G O P S.cmap C S.kinds Cd Bf Γ env env' CT)
+    {ps : List Id} {vs : List Value} {bs : List Binding}
+    (hvs : feval_listA A Gs O Ps fuel env es = .Ok vs) (hbs : bind_all ps vs = .Ok bs)
+    (hz : ∀ p a k, ω p = some (a, k) → (ps.zip es).lookup p = some (E p))
+    (H : ∀ p a k, ω p = some (a, k) → ∀ v, fevalA A Gs O Ps fuel env (E p) = .Ok v →
+      Has S.kinds Cd k v ∧ ∃ v' : Value, VK S.cmap C k v v' CT ∧
+        ∃ B' : Int, (q → B' ≤ M) ∧ ∀ f : Int, max fuel B' ≤ f → feval G O P f env' a = .Ok v') :
+    ∃ B' : Int, Bf ≤ B' ∧ (q → B' ≤ max Bf (max fuel M)) ∧
+      EnvOk G O P S.cmap C S.kinds Cd B' (argsCtx Γ ps es ω) (Env.Env tys bs) env' CT := by
+  have hl : ∀ l : List Id, ∃ B' : Int, Bf ≤ B' ∧ (q → B' ≤ max Bf (max fuel M)) ∧
+      ∀ p ∈ l, ∀ a k, ω p = some (a, k) → ∀ v, fevalA A Gs O Ps fuel env (E p) = .Ok v →
+        Has S.kinds Cd k v ∧ ∃ v' : Value, VK S.cmap C k v v' CT ∧
+          ∀ f : Int, B' ≤ f → feval G O P f env' a = .Ok v' := by
+    intro l
+    induction l with
+    | nil => exact ⟨Bf, Int.le_refl _, fun _ => by omega, fun _ h => absurd h List.not_mem_nil⟩
+    | cons p l ih =>
+      obtain ⟨B1, h1, hu1, hl1⟩ := ih
+      by_cases hp : ∃ a k v, ω p = some (a, k) ∧ fevalA A Gs O Ps fuel env (E p) = .Ok v
+      · obtain ⟨a, k, v, hp, hv⟩ := hp
+        obtain ⟨hk, v', hv', B2, hu2, h2⟩ := H p a k hp v hv
+        refine ⟨max B1 (max fuel B2), by omega, fun h => by
+          have := hu1 h; have := hu2 h; omega, fun z hz a1 k1 hz1 w hw => ?_⟩
+        rcases List.mem_cons.mp hz with rfl | hz
+        · rw [hp] at hz1; cases hz1
+          rw [hv] at hw; cases hw
+          exact ⟨hk, v', hv', fun f hf => h2 f (by omega)⟩
+        · obtain ⟨hk1, w', hw', h3⟩ := hl1 z hz a1 k1 hz1 w hw
+          exact ⟨hk1, w', hw', fun f hf => h3 f (by omega)⟩
+      · refine ⟨B1, h1, hu1, fun z hz a1 k1 hz1 w hw => ?_⟩
+        rcases List.mem_cons.mp hz with rfl | hz
+        · exact absurd ⟨a1, k1, w, hz1, hw⟩ hp
+        · exact hl1 z hz a1 k1 hz1 w hw
+  obtain ⟨B', h1, hu, h2⟩ := hl ps
+  refine ⟨B', h1, hu, fun p y k hp => ?_⟩
+  unfold argsCtx at hp
+  cases hi : inlineCtx Γ ps es p with
+  | some r =>
+    rw [hi] at hp
+    cases hp
+    exact envOk_mono (envOk_inline (tys := tys) hΓ hvs hbs) h1 p y k hi
+  | none =>
+    rw [hi, Option.none_or] at hp
+    have hzp := hz p y k hp
+    obtain ⟨w, hw1, hw2⟩ := zip_lookup_eval ps es hvs hbs p _ hzp
+    have hmem : p ∈ ps := by
+      obtain ⟨l1, l2, hl, -⟩ := List.lookup_eq_some_iff.mp hzp
+      exact (List.of_mem_zip (show (p, E p) ∈ ps.zip es by rw [hl]; simp)).1
+    obtain ⟨hk, w', hw', h3⟩ := h2 p hmem y k hp w hw2
+    exact ⟨w, by simpa [env_vars] using hw1, hk, w', hw', h3⟩
 
 private theorem feval_map_entriesA_append {A : Asm} {G : Graph} {O : Oracle} {P : Program}
     {fuel : Int} {env : Env} :
@@ -934,7 +981,7 @@ theorem lowers_bothN {A : Asm} {N : Nat} (hO : O.Sound) (hF : Funs Gs O Ps P S) 
     (hAle : A.Le (asmC Gs O Ps)) (hAl : Inox.FLocal.ALocal A)
     (hA : ∀ {Θ : List (Id × Ty)} {Γ : Id → Option (Expr × LK)} {ps ps' : List Param}
       {ks : List LK} {b b' : Expr}, PrimPs Θ ps ps' ks →
-      S.urefs = [] → Lowers (S.at Θ) (forallsCtx Γ (param_ids ps) (param_ids ps') ks) b b'
+      Lowers (S.at Θ) (forallsCtx Γ (param_ids ps) (param_ids ps') ks) b b'
         (propK b) →
       ∀ (B : Int) (env env' : Env), EnvOk G O P S.cmap C S.kinds Cd B Γ env env' CT →
         TyOk O Θ env → ∀ r, A env ps b = some r →
@@ -3631,7 +3678,7 @@ theorem lowers_bothN {A : Asm} {N : Nat} (hO : O.Sound) (hF : Funs Gs O Ps P S) 
     replace iha := iha.1
     intro Bf env env' hΓ hTy fuel hfn v hv
     exact iha Bf env env' hΓ hTy fuel hfn v (Inox.FMono.feval_propAssume_body hv)
-  | @forallQ Γ ps ps' ks b b' hT hnr hb ihb =>
+  | @forallQ Γ ps ps' ks b b' hT hb ihb =>
     refine ⟨?_, fun _ => ?_⟩
     · intro Bf env env' hΓ hTy fuel hfn v hv
       simp only [fevalA] at hv
@@ -3644,7 +3691,7 @@ theorem lowers_bothN {A : Asm} {N : Nat} (hO : O.Sound) (hF : Funs Gs O Ps P S) 
       | some c =>
         rw [hq] at hr
         cases hr
-        have := hA hT hnr hb Bf env env' hΓ hTy r hq
+        have := hA hT hb Bf env env' hΓ hTy r hq
         exact ⟨Bf, fun _ => by omega, fun f _ => by rw [ftruthA, this]⟩
   | @propNot Γ a a' _ iha =>
     refine ⟨?_, fun _ => ?_⟩
@@ -4584,6 +4631,25 @@ theorem lowers_bothN {A : Asm} {N : Nat} (hO : O.Sound) (hF : Funs Gs O Ps P S) 
           (by omega)⟩
     · cases hv
     · cases hv
+  | @inlineArgs Γ ω f tps es e' k ps body E st b0 hf h0 hl hz _ _ _ _ iha ihb _ =>
+    refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
+    replace ihb := ihb.1
+    intro Bf env env' hΓ hTy fuel hfn v hv
+    obtain ⟨tparams, hFS, -⟩ := hInl f ps body hf
+    simp only [fevalA] at hv
+    split at hv
+    · next vs hvs =>
+      obtain ⟨hpos, bs, hbs, hbody⟩ := fcall_inv (hSrc.inl _ _ _ hf) hFS hv
+      obtain ⟨B1, hB1, hu1, hE⟩ := envOk_args (tys := bind_types tparams tps (env_types env)) hΓ hvs
+        hbs hz fun p a k hp => (iha p a k hp).1 Bf env env' hΓ hTy fuel hfn
+      have hTy0 : TyOk O Θ (Env.Env (bind_types tparams tps (env_types env)) bs) := by
+        have h0' : Θ = [] := h0
+        subst h0'; exact tyOk_nil _ _
+      obtain ⟨hk, v', rv, Ne2, Ue2, e2⟩ := ihb B1 _ env' hE hTy0 (fuel - 1) (by omega) v hbody
+      exact ⟨hk, v', rv, (max Bf Ne2), fun hu => by have := Ue2 hu; have := hu1 hu; omega,
+        fun f' hf' => e2 f' (by omega)⟩
+    · cases hv
+    · cases hv
   | @beta Γ ps b es e' k _ _ _ ihb =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace ihb := ihb.1
@@ -5266,7 +5332,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs Gs O Ps P S) (hC : Ctors
     (hAle : A.Le (asmC Gs O Ps)) (hAl : Inox.FLocal.ALocal A)
     (hA : ∀ {Θ : List (Id × Ty)} {Γ : Id → Option (Expr × LK)} {ps ps' : List Param}
       {ks : List LK} {b b' : Expr}, PrimPs Θ ps ps' ks →
-      S.urefs = [] → Lowers (S.at Θ) (forallsCtx Γ (param_ids ps) (param_ids ps') ks) b b'
+      Lowers (S.at Θ) (forallsCtx Γ (param_ids ps) (param_ids ps') ks) b b'
         (propK b) →
       ∀ (B : Int) (env env' : Env), EnvOk G O P S.cmap C S.kinds Cd B Γ env env' CT →
         TyOk O Θ env → ∀ r, A env ps b = some r →

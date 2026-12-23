@@ -1252,6 +1252,12 @@ structure LSig where
   arguments that the lowering guards the quantifiers over them with: each type of the input, with
   its typing function and the datatype of Logos of its values (`Inox.Joined.typFnOk`) -/
   typFns : List (Ty × Id × Id) := []
+  /-- the sorts of the input with an invariant, at type arguments, that the lowering guards the
+  quantifiers over with the invariant, each with its invariant and the datatype of Logos of its
+  values (`Inox.Joined.invSortOk`) -/
+  invSorts : List (Ty × Id × Id) := []
+  /-- the constructors of the values of each instance of a datatype, with the names of their fields -/
+  shapes : Id → Option (List (Id × List Id)) := fun _ => none
   /-- the constants of the query that name the function values of the closures of lambdas of the
   input, with the parameters and the body of the lambda and the kind of these function values: the
   closures that call the function that applies their codes (`.fn`), or their codes (`.code`). The
@@ -3073,8 +3079,8 @@ def cmpShaped : Expr → Bool
 /-- The body `e` of the invariant of a construction of the constructor `c`, of the parameter `p`,
 where the selection of each field of `p` is the argument `args` of the construction of the fields
 `fields`, whether `p` is of a constructor is whether it is `c`, and a conditional on a literal is
-its branch, `n` deep, for the bodies that don't depend on the types: no calls at type arguments, no
-constructions or lets, and no other variables. -/
+its branch, `n` deep, for the bodies that don't depend on the types: no constructions, lets or calls
+with type arguments, and no other variables. -/
 def instInv (c p : Id) (fields : List Param) (args : List Expr) : Nat → Expr → Option Expr
   | 0, _ => none
   | n + 1, e =>
@@ -3260,6 +3266,12 @@ def inlineCtx (Γ : Id → Option (Expr × LK)) (ps : List Id) (es : List Expr) 
     | some (.Variable x) => Γ x
     | some (.IntegerLiteral i) => some (.IntegerLiteral i, .int)
     | _ => none
+
+/-- `inlineCtx`, where `ω` says what the parameters whose arguments aren't variables or integers are
+lowered to. -/
+def argsCtx (Γ : Id → Option (Expr × LK)) (ps : List Id) (es : List Expr)
+    (ω : Id → Option (Expr × LK)) : Id → Option (Expr × LK) :=
+  fun p => (inlineCtx Γ ps es p).or (ω p)
 
 /-- The variables of the body of a lambda that is applied to the arguments `es`: each of its
 parameters `ps` is as in `inlineCtx`, and the other variables, which it captures, are those of

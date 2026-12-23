@@ -767,6 +767,52 @@ def mayStr (S : LSig) (Γ : Id → Option (Expr × LK)) : Expr → Bool
   | .IfExpr _ a _ | .Let _ _ a | .Assume _ a => mayStr S Γ a
   | _ => false
 
+/-- What the parameters `ps` of a function whose body `b` is lowered to `e'` are lowered to, where
+their arguments `es` aren't variables or integers: the expressions at the first positions where the
+body reads them (`findVar`), of the first of the kinds that `chk` accepts for the argument. -/
+def argLows (S : LSig) (Γ : Id → Option (Expr × LK)) (chk : Expr → Expr → LK → Bool)
+    (ps : List Id) (es : List Expr) (b e' : Expr) : List (Id × Expr × LK) :=
+  ps.filterMap fun p => ((ps.zip es).lookup p).bind fun a => (findVar p 1000 b e').bind fun a' =>
+    (((kindOf S Γ a).toList ++ [LK.int, .real, .prim, .any]).find? (chk a a')).map fun k => (p, a', k)
+
+/-- `argLows` gives what the arguments of the parameters are lowered to, as `chk` tells. -/
+theorem argLows_spec {S : LSig} {Γ : Id → Option (Expr × LK)} {chk : Expr → Expr → LK → Bool}
+    {ps : List Id} {es : List Expr} {b e' : Expr} {p : Id} {a' : Expr} {k : LK}
+    (h : (argLows S Γ chk ps es b e').lookup p = some (a', k)) :
+    ∃ a, (ps.zip es).lookup p = some a ∧ chk a a' k = true := by
+  obtain ⟨l1, l2, hl, -⟩ := List.lookup_eq_some_iff.mp h
+  obtain ⟨q, -, hq⟩ := List.mem_filterMap.mp
+    (show (p, a', k) ∈ argLows S Γ chk ps es b e' by rw [hl]; simp)
+  simp only [Option.bind_eq_some_iff, Option.map_eq_some_iff] at hq
+  obtain ⟨a, ha, a1, -, k1, hk, he⟩ := hq
+  cases he
+  exact ⟨a, ha, by simpa using List.find?_some hk⟩
+
+/-- The body `b` of a function of the parameters `ps`, at the arguments `es`. -/
+def inlineBody (ps : List Id) (es : List Expr) (b : Expr) : Option Expr :=
+  (ps.zip es).foldlM (m := Option) (fun e (x, a) => Inox.Simplified.substL x a 1000 e) b
+
+/-- Whether `e` is a variable or an integer, which `inlineCtx` reads. -/
+def isAtomArg : Expr → Bool
+  | .Variable _ | .IntegerLiteral _ => true
+  | _ => false
+
+/-- The check of a call of a function that the query has inlined, with the check `chk` of expressions:
+its body at the parameters is lowered to `e'`. -/
+def inlineArm (S : LSig) (chk : (Id → Option (Expr × LK)) → Expr → Expr → LK → Bool)
+    (Γ : Id → Option (Expr × LK)) (k : LK) (f : Id) (es : List Expr) (e' : Expr) : Bool :=
+  match S.inl f with
+  | some (ps, b) => S.tenv.isEmpty && ps.length == es.length &&
+    ((!S.isPartial || es.all (totalB 1000 Γ · .any)) && chk (inlineCtx Γ ps es) b e' k ||
+      -- the arguments that aren't variables or integers, inlined where the body reads them
+      !es.all isAtomArg && (let ω := argLows S Γ (chk Γ) ps es b e'
+        chk (argsCtx Γ ps es (ω.lookup ·)) b e' k) &&
+        (!S.isPartial || es.all (totalB 1000 Γ · .any) ||
+          match inlineBody ps es b with
+          | some b0 => es.all (fun a => totalB 1000 Γ a .any || strictB 1000 Γ a b0) && chk Γ b0 e' k
+          | none => false))
+  | none => false
+
 mutual
 /-- The arguments of the application `e`, or of the call of a function. -/
 def argsOf : Expr → List Expr
@@ -989,14 +1035,16 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
           | .Variable x => lowersCheck S n (trueCtx Γ x) a a' k
           | _ => false)
     | .Assume p a, .Assume p' a' => lowersCheck S n Γ p p' .any && lowersCheck S n Γ a a' k
-    | .FunctionInvocation f tps es, .FunctionInvocation g _ es' =>
+    | .FunctionInvocation f tps es, .FunctionInvocation g tps' es' =>
       (match S.funAt f tps with
       | some (g0, ks, k0) => g0 == g && Sub k0 k && lowersArgs S n Γ es es' ks
       | none => false) ||
       (match S.gfuns f with
       | some (g0, ks, k0) => g0 == g && Sub k0 k && k0.primLike && ks.all LK.primLike &&
         lowersArgs S n Γ es es' ks
-      | none => false)
+      | none => false) ||
+      -- a function whose body is itself such a call
+      inlineArm S (lowersCheck S n) Γ k f es (.FunctionInvocation g tps' es')
     | .Application f es, .FunctionInvocation g _ (f' :: es') =>
       match S.apps g with
       | some (ks, k0) =>
@@ -1071,11 +1119,7 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
         | none => false
       | _, _ => false)
     | .FunctionInvocation f tps es, e' =>
-      (match S.inl f with
-      | some (ps, b) => S.tenv.isEmpty && ps.length == es.length &&
-        (!S.isPartial || es.all (totalB 1000 Γ · .any)) &&
-        lowersCheck S n (inlineCtx Γ ps es) b e' k
-      | none => false) ||
+      inlineArm S (lowersCheck S n) Γ k f es e' ||
       (match e', S.funAt f tps with
       | .BVUnsignedToSigned (.FunctionInvocation g _ es'), some (g0, ks, .sbv w) =>
         g0 == g && Sub (.bv true w) k && lowersArgs S n Γ es es' ks
@@ -1120,7 +1164,7 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
           | none => false) ||
         (S.fields1 f == some f' && Sub .any k && lowersCheck S n Γ a a' .any))
     | .Forall ps b, .Forall ps' b' =>
-      Sub .any k && S.urefs.isEmpty &&
+      Sub .any k &&
         match primKs S.tenv ps ps' with
         | some ks =>
           lowersCheck S n (forallsCtx Γ (param_ids ps) (param_ids ps') ks) b b' (propK b)
@@ -1673,7 +1717,6 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
   one or has a primitive value. -/
   | forallQ {Γ : Id → Option (Expr × LK)} {ps ps' : List Param} {ks : List LK} {b b' : Expr}
       (hT : PrimPs S.tenv ps ps' ks)
-      (hnr : S.urefs = [])
       (hb : Lowers S (forallsCtx Γ (param_ids ps) (param_ids ps') ks) b b' (propK b)) :
       Lowers S Γ (.Forall ps b) (.Forall ps' b') .any
   /-- An assumption of a proposition. -/
@@ -1916,6 +1959,19 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
       {k : LK} {ps : List Id} {body : Expr} (hf : S.inl f = some (ps, body))
       (h0 : S.tenv = []) (hl : ps.length = es.length)
       (hb : Lowers S (inlineCtx Γ ps es) body e' k) (ht : ArgsTotal S Γ es) :
+      Lowers S Γ (.FunctionInvocation f tps es) e' k
+  /-- A call of a function of the input that is inlined, also at arguments `A p` that aren't
+  variables or integers, which are lowered where the body reads the parameters `p`. Under partial
+  functions, no argument can get stuck, unless it is one that an expression `b0`, such as the body at
+  the arguments, always reads (`st`), which is lowered to the same as the call. -/
+  | inlineArgs {Γ ω : Id → Option (Expr × LK)} {f : Id} {tps : List Ty} {es : List Expr}
+      {e' : Expr} {k : LK} {ps : List Id} {body : Expr} {A : Id → Expr} {st : Bool} {b0 : Expr}
+      (hf : S.inl f = some (ps, body)) (h0 : S.tenv = []) (hl : ps.length = es.length)
+      (hz : ∀ p a' ka, ω p = some (a', ka) → (ps.zip es).lookup p = some (A p))
+      (ha : ∀ p a' ka, ω p = some (a', ka) → Lowers S Γ (A p) a' ka)
+      (hb : Lowers S (argsCtx Γ ps es ω) body e' k) (hs : st = true → Lowers S Γ b0 e' k)
+      (ht : S.isPartial = true → ∀ a ∈ es, TotalK Γ a .any ∨
+        st = true ∧ ∃ m, strictB m Γ a b0 = true) :
       Lowers S Γ (.FunctionInvocation f tps es) e' k
   /-- The selection of a component of a tuple that is constructed: the component. -/
   | tupleSel {Γ : Id → Option (Expr × LK)} {es : List Expr} {i : Int} {e e' : Expr} {k : LK}

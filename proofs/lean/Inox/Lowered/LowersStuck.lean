@@ -219,6 +219,20 @@ theorem int_of_ok {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel : Int} 
     feval_intA A G O P fuel env e = .Ok i := by
   rw [feval_intA, h]
 
+theorem list_oof {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env : Env} :
+    ∀ {es : List Expr}, feval_listA A G O P fuel env es = .OutOfFuel →
+      ∃ a ∈ es, fevalA A G O P fuel env a = .OutOfFuel
+  | [], h => by simp [feval_listA] at h
+  | e :: es, h => by
+    rw [feval_listA] at h
+    split at h
+    · split at h
+      · cases h
+      · cases h
+      · next hr => obtain ⟨a, ha, h⟩ := list_oof hr; exact ⟨a, .tail _ ha, h⟩
+    · cases h
+    · next hr => exact ⟨e, .head _, hr⟩
+
 theorem list_stuck {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env : Env} :
     ∀ {es : List Expr}, feval_listA A G O P fuel env es = .Stuck →
       ∃ a ∈ es, fevalA A G O P fuel env a = .Stuck
@@ -1026,7 +1040,7 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Gs O Ps P S) (hC : Ctor
     (hAle : A.Le (asmC Gs O Ps)) (hAl : Inox.FLocal.ALocal A)
     (hA : ∀ {Θ : List (Id × Ty)} {Γ : Id → Option (Expr × LK)} {ps ps' : List Param}
       {ks : List LK} {b b' : Expr}, PrimPs Θ ps ps' ks →
-      S.urefs = [] → Lowers (S.at Θ) (forallsCtx Γ (param_ids ps) (param_ids ps') ks) b b'
+      Lowers (S.at Θ) (forallsCtx Γ (param_ids ps) (param_ids ps') ks) b b'
         (propK b) →
       ∀ (B : Int) (env env' : Env), EnvOk G O P S.cmap C S.kinds Cd B Γ env env' CT →
         TyOk O Θ env → ∀ r, A env ps b = some r →
@@ -2575,7 +2589,7 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Gs O Ps P S) (hC : Ctor
       obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy fuel hfn hsa
       exact ⟨m, fun f hf => by simp only [peelK, peel, fevalA, peelK_stuck (hm f hf)]⟩
     · cases hs
-  case forallQ ps ps' ks b b' hT hnr hb ihb =>
+  case forallQ ps ps' ks b b' hT hb ihb =>
     intro Bf env env' hΓ hTy fuel hfn hs
     simp only [fevalA] at hs
     cases hs
@@ -3252,6 +3266,27 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Gs O Ps P S) (hC : Ctor
     · next hsl =>
       obtain ⟨a, ha', hsa⟩ := list_stuck hsl
       exact absurd hsa (total_not_stuck hO (envOk_all hΓ) (ht (by simpa [LSig.at] using hSP) a ha') fuel)
+    · cases hs
+  case inlineArgs ω f tps es e' k0 ps body E st b0 hf h0 hl hz ha hb hs0 ht _ ihb ihs =>
+    intro Bf env env' hΓ hTy fuel hfn hs
+    obtain ⟨tparams, hFS, -⟩ := hInl f ps body hf
+    simp only [fevalA] at hs
+    split at hs
+    · next vs hvs =>
+      obtain ⟨hpos, hb0 | ⟨bs, hbs, hbody⟩⟩ := fcall_stuck_inv (hSrc.inl _ _ _ hf) hFS hs
+      · obtain ⟨bs, hbs⟩ := bind_all_ok' (ids := ps) (vs := vs) (by rw [hl, list_length hvs])
+        rw [hbs] at hb0; cases hb0
+      obtain ⟨B1, -, -, hE⟩ := envOk_args (tys := bind_types tparams tps (env_types env)) hΓ hvs
+        hbs hz fun p a k hp => (both n (ha p a k hp)).1 Bf env env' hΓ hTy fuel hfn
+      have hTy0 : TyOk O Θ (Env.Env (bind_types tparams tps (env_types env)) bs) := by
+        have h0' : Θ = [] := h0
+        subst h0'; exact tyOk_nil _ _
+      exact ihb B1 _ env' hE hTy0 (fuel - 1) (by omega) hbody
+    · next hsl =>
+      obtain ⟨a, ha', hsa⟩ := list_stuck hsl
+      rcases ht (by simpa [LSig.at] using hSP) a ha' with ht | ⟨hst, m, ht⟩
+      · exact absurd hsa (total_not_stuck hO (envOk_all hΓ) ht fuel)
+      · exact ihs hst Bf env env' hΓ hTy fuel hfn (strict_stuck hO (envOk_all hΓ).has hsa m b0 ht)
     · cases hs
   case beta ps b es e' k0 hb ht hl ihb =>
     intro Bf env env' hΓ hTy fuel hfn hs

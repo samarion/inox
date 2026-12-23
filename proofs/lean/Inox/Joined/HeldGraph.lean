@@ -119,6 +119,12 @@ theorem map_entries_graph {env : Env} :
     split <;> try first | exact Sub.stuck _ | exact Sub.oof _
     exact map_entries_graph _ fun k c hm => h k c (List.mem_cons_of_mem _ hm)
 
+theorem held_body (hB : heldFuns fs B = true) {f g : Id} {tps ps pts r} {body : Expr}
+    (hf : B.contains f = true) (hl : lookup_fun fs f = .Ok (.FunDef g tps ps pts r body)) :
+    heldE B body = true := by
+  have := List.all_eq_true.mp hB f (List.contains_iff_mem.mp hf)
+  simpa [hl] using this
+
 theorem call_graph_of (hB : heldFuns fs B = true) (hG : ∀ f, B.contains f = true → G f = none)
     (hG' : ∀ f, B.contains f = true → G' f = none)
     (hpred : 0 < n → ∀ e env, heldE B e = true →
@@ -253,8 +259,8 @@ variable {Gs : Graph} {O : Oracle} {fs : List FunDef} {cs : List Constructor} {s
 local notation "P" => Program.Program fs cs ss is eqs ft
 
 /-- The invariants have on the graph the values that they have in the semantics. -/
-theorem invsOn_of_heldOk (h : heldOk fs ss = true) (hG : HeldOn Gs fs) : InvsOn Gs O P := by
-  have h0 := invsHeld_of_heldOk (O := O) (cs := cs) (is := is) (eqs := eqs) (ft := ft) h
+theorem invsOn_of_heldOk (hO : O.Sound) (hD : Decides O P) (h : heldOk fs ss = true) (hG : HeldOn Gs fs) : InvsOn Gs O P := by
+  have h0 := invsHeld hO hD
   simp only [heldOk, Bool.and_eq_true] at h
   intro s s0 tps f eq hs fuel targs tenv vs r hr
   exact ⟨fuel, call_graph_of h.1 (fun _ _ => rfl) hG
@@ -262,20 +268,26 @@ theorem invsOn_of_heldOk (h : heldOk fs ss = true) (hG : HeldOn Gs fs) : InvsOn 
     (List.all_eq_true.mp h.2 f (lookup_sort_inv hs)) targs tenv vs r (h0 _ _ _ _ _ hs _ _ _ _ _ hr)⟩
 
 /-- So have the predicates of refinements that are held. -/
-theorem refsOn_value (h : heldOk fs ss = true) (hG : HeldOn Gs fs) {E : Env} {p : Expr}
+theorem refsOn_value (hO : O.Sound) (hD : Decides O P) (h : heldOk fs ss = true) (hG : HeldOn Gs fs) {E : Env} {p : Expr}
     (hp : heldE (heldSet fs) p = true) {fuel : Int} {w : Value}
     (he : eval O P true fuel E p = .Ok w) : feval Gs O P fuel E p = .Ok w := by
-  have h0 := refHeld_of_heldOk (cs := cs) (is := is) (eqs := eqs) (ft := ft) h hp he
+  have h0 := feval_of_eval hO hD he
   simp only [heldOk, Bool.and_eq_true] at h
   exact held_graph h.1 h.2 (fun _ _ => rfl) hG hp h0
+
+/-- A held expression has the value without a graph that it has on the graph. -/
+theorem value_held (h : heldOk fs ss = true) (hG : HeldOn Gs fs) {E : Env} {p : Expr}
+    (hp : heldE (heldSet fs) p = true) {fuel : Int} {v : Value}
+    (he : feval Gs O P fuel E p = .Ok v) : feval noGraph O P fuel E p = .Ok v := by
+  simp only [heldOk, Bool.and_eq_true] at h
+  exact held_graph h.1 h.2 hG (fun _ _ => rfl) hp he
 
 /-- The truth of a held Boolean on the graph is its truth in the semantics. -/
 theorem truth_held (hO : O.Sound) {Q : Program} (hT : O.TypingWF Q) (h : heldOk fs ss = true) (hG : HeldOn Gs fs)
     {E : Env} {p : Expr} (hp : heldE (heldSet fs) p = true) {fuel : Int} {b : Bool}
     (he : feval Gs O P fuel E p = .Ok (.BoolV b)) :
-    O.WFC (.holds P E p) ∧ O.holds P E p = b := by
-  simp only [heldOk, Bool.and_eq_true] at h
-  exact Inox.Truth.ftruth_holds hO hT (ftruth_of_bool (held_graph h.1 h.2 hG (fun _ _ => rfl) hp he))
+    O.WFC (.holds P E p) ∧ O.holds P E p = b :=
+  Inox.Truth.ftruth_holds hO hT (ftruth_of_bool (value_held h hG hp he))
 end
 
 end Inox.Joined

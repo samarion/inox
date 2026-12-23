@@ -865,14 +865,23 @@ facts. -/
 def scriptTerms (r : TermSteps) : List SmtTerm :=
   ((extend r.base r.fresh ++ r.facts).flatMap fun t => subterms (__eo_to_smt t)).eraseDups
 
+/-- The functions of the query that no equation defines and that the link lowers from the input, with
+their bodies, where the graph of the link model doesn't answer their calls (`Link.answers`) and the
+bodies check no refinements of their results. -/
+def freeFailBodies (R : InputRead) (r : TermSteps) (L : Link) : List (Sig × Expr) :=
+  ((freeSigs r).zip (freeBodies R r L)).filter fun (s, b) =>
+    !s.app && !s.fail && !L.answers s.name && (splitRefs b).1.isEmpty && (kind (dataOf r) s.ret).isSome &&
+      infer (dataOf r) (sigsR r) s.params b == kind (dataOf r) s.ret
+
 /-- The term of whether the call of a function of the query has no value: that of the functions of the
 failures for the applications of codes (`failPairsOf`), none for the functions that always have one
-(`totalFns`), and the failure of the body at the arguments for the functions that have a body. -/
-@[inline] def codeFailCall (r : TermSteps) (L : Link) : Id → List SmtTerm → Option SmtTerm :=
-  let D := dataOf r
-  let S := sigsR r
-  failKW D S (codeCall D (failPairsOf S L.nf) (totalCall (totalFns S L) fun _ _ => none))
-    (failBodies r) ((funEqs r).length + 1)
+(`totalFns`), and the failure of the body at the arguments for the functions that have a body, by an
+equation of the query or by the link (`freeFailBodies`). -/
+@[macro_inline] def codeFailCall (R : InputRead) (r : TermSteps) (L : Link) :
+    Id → List SmtTerm → Option SmtTerm :=
+  failKW (dataOf r) (sigsR r) (codeCall (dataOf r) (failPairsOf (sigsR r) L.nf)
+      (totalCall (totalFns (sigsR r) L) fun _ _ => none))
+    (failBodies r ++ freeFailBodies R r L) ((failBodies r ++ freeFailBodies R r L).length + 1)
 
 /-- The applications of codes that the script `r` says the failures of, and those of the codes `zs`
 to the same arguments, given what `V` knows of the values of the terms (`failTerms`). -/
@@ -890,12 +899,15 @@ def codeFailClauses (R : InputRead) (r : TermSteps) (L : Link) (V : ValSig)
   if ps.isEmpty then [] else
     calledClauses (dataOf r) ps J ++
       lamClauses (dataOf r) (sigsR r) V ps
-        (codeFailCall r L) (fun _ _ _ => [[]]) run (lamCodeFailsOf true R r L) (scriptTerms r)
+        (codeFailCall R r L) (fun _ _ _ => [[]]) run (lamCodeFailsOf true R r L) (scriptTerms r)
+
+theorem codeFailCall_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
+    codeFailCall { R with interps := is } r L = codeFailCall R r L := rfl
 
 theorem codeFailClauses_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link)
     (V : ValSig) (J : List (SmtTerm × SmtTerm)) (run : List LamCode) :
     codeFailClauses { R with interps := is } r L V J run = codeFailClauses R r L V J run := by
-  simp only [codeFailClauses, lamCodeFailsOf_interps]
+  simp only [codeFailClauses, lamCodeFailsOf_interps, codeFailCall_interps]
 
 section
 variable [FunTyping] {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link}
@@ -910,22 +922,51 @@ theorem codeFailTerms_ok (hL : LinkTruth O R r L G) {M : SmtModel}
   · intro a ha; cases ha
   · exact failTerms_ok hC hvals (failPairsOf_ok fun p hp => (hL.fails p hp).2)
 
-theorem codeFailCall_spec (hO : O.Sound) (hty : LogosTyping) (hS : SigOk (dataOf r) (sigsR r))
+/-- A function of the query that no equation defines, whose calls the graph doesn't answer, has the body
+that the link gives it. -/
+theorem hasBody_free (hS : ((sigsR r).map Sig.name).Nodup) {s : Sig} {b : Expr}
+    (hp : (s, b) ∈ (freeSigs r).zip (freeBodies R r L)) (hA : (s.app || s.fail) = false)
+    (hG : G s.name = none) : HasBody G (linkProgram R r L) s b := by
+  refine ⟨hG, ?_⟩
+  unfold sigsR at hS
+  rw [List.map_append] at hS
+  obtain ⟨-, hnd2, hdis⟩ := List.nodup_append.mp hS
+  show lookup_fun (r.equations.map funOf ++ freeDefs (freeSigs r) (freeBodies R r L)) s.name = _
+  rw [lookup_fun_append_right _ (fun fd hfd heq => by
+    obtain ⟨e, he, rfl⟩ := List.mem_map.mp hfd
+    exact hdis _ (List.mem_map_of_mem (List.mem_map_of_mem he)) _
+      (List.mem_map_of_mem (List.of_mem_zip hp).1) heq)]
+  exact lookup_freeDefs hS.of_append_right (s, b) hp hA
+
+theorem codeFailCall_spec (hO : O.Sound) (hty : LogosTyping) (hsrc : sourceCheck r = true)
+    (hS : SigOk (dataOf r) (sigsR r))
     (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L)) (hL : LinkTruth O R r L G)
     {Ps : Program} {K : CMap} {C : Ty → Inox.Lowered.Codes} {opn : Id → Inox.Joined.Mng}
     (hG : Inox.Rules.TysGraph opn G (dataOf r) O Ps K C L.tys)
-    (hEB : ∀ e ∈ funEqs r, EqBody G (linkProgram R r L) (dataOf r) (sigsR r) e) :
-    CallSpec G O (linkProgram R r L) (dataOf r) (sigsR r) (codeFailCall r L) :=
+    (hEB : ∀ e ∈ funEqs r, EqBody G (linkProgram R r L) (dataOf r) (sigsR r) e)
+    (hAns : ∀ g, L.answers g = false → G g = none) :
+    CallSpec G O (linkProgram R r L) (dataOf r) (sigsR r) (codeFailCall R r L) :=
   failKW_spec hO hty hS hP
     (codeCall_spec hS (failPairsOf_ok fun p hp => (hL.fails p hp).2)
       (totalCall_spec (totalFns_answer (fun p hp => (hL.fails p hp).2) hG)
         fun _ _ _ _ _ _ _ _ _ _ _ ht => by cases ht))
-    (B := failBodies r) (fun p hp => by
-      obtain ⟨e, he, rfl⟩ := List.mem_map.mp hp
-      obtain ⟨he, hr⟩ := List.mem_filter.mp he
-      exact ⟨(hEB e he).1, hasBody_of_refs (hEB e he).2.1 (refsOf_eq_nil (by simpa using hr)),
-        (hEB e he).2.2.1⟩)
-    ((funEqs r).length + 1)
+    (B := failBodies r ++ freeFailBodies R r L) (fun p hp => by
+      rcases List.mem_append.mp hp with hp | hp
+      · obtain ⟨e, he, rfl⟩ := List.mem_map.mp hp
+        obtain ⟨he, hr⟩ := List.mem_filter.mp he
+        exact ⟨(hEB e he).1, hasBody_of_refs (hEB e he).2.1 (refsOf_eq_nil (by simpa using hr)),
+          (hEB e he).2.2.1⟩
+      · obtain ⟨hz, hc⟩ := List.mem_filter.mp hp
+        simp only [Bool.and_eq_true, Bool.not_eq_true', beq_iff_eq] at hc
+        obtain ⟨⟨⟨⟨⟨hA, hFl⟩, hans⟩, -⟩, hk⟩, hi⟩ := hc
+        obtain ⟨k, hk⟩ := Option.isSome_iff_exists.mp hk
+        refine ⟨List.mem_append_right _ (List.of_mem_zip hz).1,
+          hasBody_free hS.nodup hz (by simp [hA, hFl]) (hAns _ hans), ?_⟩
+        rw [kind_spec hk]
+        simp only [sourceCheck, Bool.and_eq_true] at hsrc
+        exact infer_sound (dataOk_of_check hsrc.1.1.1.1) (foData_of_check hsrc.1.1.1.1) _ _ _ _
+          (hi.trans hk))
+    _
 
 theorem codeFailClauses_ok (hO : O.Sound) (hty : LogosTyping) (hsrc : sourceCheck r = true)
     (hS : SigOk (dataOf r) (sigsR r)) (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L))
@@ -934,7 +975,7 @@ theorem codeFailClauses_ok (hO : O.Sound) (hty : LogosTyping) (hsrc : sourceChec
     {V : ValSig} (hvals : ValsOk (dataOf r) M V.vals)
     {J : List (SmtTerm × SmtTerm)}
     (hJ : Inv G O (linkProgram R r L) (dataOf r) (sigsR r) M J)
-    (hcall : CallSpec G O (linkProgram R r L) (dataOf r) (sigsR r) (codeFailCall r L)) {run : List LamCode}
+    (hcall : CallSpec G O (linkProgram R r L) (dataOf r) (sigsR r) (codeFailCall R r L)) {run : List LamCode}
     (hrun : ∀ q ∈ run, q.Runs G O (linkProgram R r L) (dataOf r) (sigsR r) M)
     (hfail : ∀ q ∈ lamCodeFailsOf true R r L,
       q.FailsIn (CodeArgs O R L true) G O (linkProgram R r L) (dataOf r) (sigsR r) M) :

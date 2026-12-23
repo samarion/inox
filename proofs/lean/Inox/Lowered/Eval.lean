@@ -211,6 +211,15 @@ theorem fpick_eq {Am : Asm} {fuel : Int} {env : Env} :
   | [], _, _, _, _, _, hp => by simp [pick] at hp
   | .Param _ _ :: _, [], _, _, _, _, hp => by simp [pick] at hp
 
+/-- A call without type arguments doesn't read the types of its environment. -/
+theorem fcall_nil_tenv {A : Asm} {G : Graph} {O : Oracle} {P : Program} {n : Int} (f : Id)
+    (tenv : List TypeBinding) (vs : List Value) :
+    fcallA A G O P n f [] tenv vs = fcallA A G O P n f [] [] vs := by
+  rw [fcallA, fcallA]
+  have : ∀ ids : List Id, bind_types ids [] tenv = bind_types ids [] [] := fun ids => by
+    cases ids <;> rfl
+  simp only [this]
+
 theorem eval_lists_eq {Am : Asm} {f1 f2 : Int} {env1 env2 : Env} {r : Expr → Option Expr}
     (ih : ∀ e e', r e = some e' → fevalA Am G O P f1 env1 e = fevalA Am G O P f2 env2 e') :
     ∀ (es es' : List Expr), es.mapM r = some es' →
@@ -229,16 +238,6 @@ theorem eval_lists_eq {Am : Asm} {f1 f2 : Int} {env1 env2 : Env} {r : Expr → O
     exact ⟨by rw [feval_andA, feval_andA, feval_boolA, feval_boolA, hae, h2],
       by rw [feval_orA, feval_orA, feval_boolA, feval_boolA, hae, h3],
       by rw [feval_listA, feval_listA, hae, h4]⟩
-
-/-- A call without type arguments doesn't depend on the types of its environment. -/
-theorem call_tenv {Am : Asm} {G : Graph} {O : Oracle} {P : Program} {n : Int} (f : Id)
-    (t1 t2 : List TypeBinding) (vs : List Value) :
-    fcallA Am G O P n f [] t1 vs = fcallA Am G O P n f [] t2 vs := by
-  cases P with
-  | Program fs cs ss is eq ft =>
-    have hb : ∀ xs t, bind_types xs [] t = [] := fun xs t => by cases xs <;> rfl
-    unfold fcallA
-    simp only [hb]
 
 /-- Where `p` is a construction of `c` of the values `vs` of the arguments `args`, the body of
 an invariant has the value of what `instInv` makes of it, whatever the types. -/
@@ -327,7 +326,8 @@ theorem instInv_eval {Am : Asm} {p : Id} {fields : List Param} {args : List Expr
       | nil =>
         simp only [instInv, Option.map_eq_some_iff] at h
         obtain ⟨es', hes, rfl⟩ := h
-        simp only [fevalA, (eval_lists_eq ih _ _ hes).2.2, call_tenv f (env_types env1) (env_types env2)]
+        simp only [fevalA, (eval_lists_eq ih _ _ hes).2.2, fcall_nil_tenv f (env_types env1),
+          fcall_nil_tenv f (env_types env2)]
     all_goals simp only [instInv, Option.bind_eq_some_iff, Option.map_eq_some_iff] at h
     all_goals try first
       | (obtain ⟨a', h1, b', h2, rfl⟩ := h; simp only [fevalA, feval_boolA, ih _ _ h1, ih _ _ h2])

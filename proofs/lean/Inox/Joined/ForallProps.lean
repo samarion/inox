@@ -122,7 +122,7 @@ theorem lowerForallP_sound (hO : O.Sound) (hTW : O.TypingWF Ps) {M : List (Id ×
   case h_1 _ _ _ ps b ps' e1 hn =>
   cases hn
   simp only [Bool.and_eq_true, List.isEmpty_iff] at h
-  obtain ⟨⟨⟨hNR, hS0⟩, hpf⟩, h⟩ := h
+  obtain ⟨⟨hS0, hpf⟩, h⟩ := h
   split at h
   case h_2 => cases h
   case h_1 qs' ks gs hps =>
