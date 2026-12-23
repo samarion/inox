@@ -37,10 +37,14 @@ theorem type_of_interps_lt : ∀ n : Nat,
     obtain ⟨he, hl, hp⟩ := type_of_interps_lt n
     have hb : ∀ t, bag_elem_type (.Program fs cs ss is eqv ft) t =
         bag_elem_type (.Program fs cs ss js eqv ft) t := fun _ => rfl
+    have ho : ∀ a b, bag_op_type (.Program fs cs ss is eqv ft) a b =
+        bag_op_type (.Program fs cs ss js eqv ft) a b := fun a b => by
+      cases a <;> cases b <;> first | rfl | (rename_i t _; cases t <;> rfl) | (rename_i t; cases t <;> rfl)
     refine ⟨fun e ctx h => ?_, fun es ctx h => ?_, fun es ctx k v h => ?_⟩
     · cases e <;> (try simp at h) <;>
         (first
-          | simp (disch := omega) only [type_of, he, hl, hp, bag_op_type, hb]
+          | simp (disch := omega) only [type_of, he, hl, hp, ho, hb] <;>
+            first | done | rfl | (rw [hp _ _ _ _ (by omega)])
           | (unfold type_of; rfl))
     · cases es <;> (try simp at h) <;> simp (disch := omega) only [type_of_list, he, hl]
     · cases es with
@@ -64,6 +68,7 @@ theorem instances_ok_interps : ∀ insts : List Instance,
 
 end
 
+/-- `checkVars` doesn't read the interpretations of the input. -/
 theorem checkVars_interps (L : BagLink) (C : Coverage) (G0 : List Instance) (LC : LamsCert)
     (R0 Re : InputRead) (is : List Interpretation) :
     checkVars L C G0 LC { R0 with interps := is } Re = checkVars L C G0 LC R0 Re := by
@@ -82,8 +87,40 @@ theorem checkVars_interps (L : BagLink) (C : Coverage) (G0 : List Instance) (LC 
     simp only [lamsEncCheck, lamsCheckC, lamCheckC, lamTypedCheck, t, i]
   have hs : ∀ B F, dataSortsCheck C.names C.sig B F ({ R0 with interps := is } : InputRead).program Re.program =
       dataSortsCheck C.names C.sig B F R0.program Re.program := fun _ _ => rfl
-  simp only [checkVars, varsChecks, List.all_cons, hc, hl, varSortsCheck, hs]
-  rfl
+  have hv : varSortsCheck C ({ R0 with interps := is } : InputRead).program Re.program =
+      varSortsCheck C R0.program Re.program := by unfold varSortsCheck; rfl
+  have h1 : fitCheck C { R0 with interps := is } = fitCheck C R0 := rfl
+  have h2 : fnKindsDeclaredCheck C { R0 with interps := is } = fnKindsDeclaredCheck C R0 := rfl
+  have h3 : plainCheck C.names { R0 with interps := is } = plainCheck C.names R0 := rfl
+  have h4 : sortArityCheck C { R0 with interps := is } = sortArityCheck C R0 := rfl
+  have h5 : declCheck { R0 with interps := is } = declCheck R0 := rfl
+  have h6 : progFitCheck C.names L.inv L.bi ({ R0 with interps := is } : InputRead).program Re.program G0 =
+      progFitCheck C.names L.inv L.bi R0.program Re.program G0 := by unfold progFitCheck; rfl
+  have h0 : ∀ n, checkedRanges C { R0 with interps := is } Re n = checkedRanges C R0 Re n := fun n => by
+    have : ∀ m G, checkedSorts C.names C.sig.noPreds (elemTy C.elems) (fun j => C.sig.sig.quant j) C.ranges
+        ({ R0 with interps := is } : InputRead).program Re.program n m G =
+        checkedSorts C.names C.sig.noPreds (elemTy C.elems) (fun j => C.sig.sig.quant j) C.ranges
+          R0.program Re.program n m G := by
+      intro m
+      induction m with
+      | zero => exact fun _ => rfl
+      | succ m ih =>
+        intro G
+        have hd : ∀ G, checkedSortCheck C.names C.sig.noPreds (elemTy C.elems) (fun j => C.sig.sig.quant j)
+            C.ranges G ({ R0 with interps := is } : InputRead).program Re.program n =
+            checkedSortCheck C.names C.sig.noPreds (elemTy C.elems) (fun j => C.sig.sig.quant j) C.ranges G
+              R0.program Re.program n := fun _ => rfl
+        simp only [checkedSorts, hd, ih]
+    exact this _ _
+  have h7 : ∀ n, ownCheck C { R0 with interps := is } Re n = ownCheck C R0 Re n := fun _ => by
+    simp only [ownCheck, h0]
+  have h8 : ∀ n, elemsCheck C { R0 with interps := is } Re n = elemsCheck C R0 Re n := fun _ => by
+    simp only [elemsCheck, h0]
+  have h9 : varSigCheck C ({ R0 with interps := is } : InputRead).program = varSigCheck C R0.program := by
+    unfold varSigCheck InputRead.program
+    cases R0.total <;> rfl
+  unfold checkVars varsChecks
+  rw [hc, hl, hv, h1, h2, h3, h4, h5, h6, h7, h8, h9]
 
 /-! ## The check of a certificate -/
 
