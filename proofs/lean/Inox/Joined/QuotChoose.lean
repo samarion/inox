@@ -76,6 +76,7 @@ def Link.withQuots (R : InputRead) (r : TermSteps) (L : Link) : Option (Link × 
       (callInsts [] 10000 b).any fun c => readFns.any (·.1 == c.1)
     | _ => false).map (·.2)
   let Q : Quots := { abs, reads, sels := fields, readFns := readFns.map (·.1), ans }
-  some ({ L with quots := some Q }, es)
+  -- the typing symbols hold of every value here (`typingSyms`), so that none is of the function variables
+  some ({ L with quots := some Q, tys := [], nf := [] }, es)
 
 end Inox.Joined
