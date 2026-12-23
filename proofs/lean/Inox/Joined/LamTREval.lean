@@ -1801,7 +1801,7 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs1 vs
           · rename_i hc
             cases hok
             simp only [Bool.and_eq_true, Bool.or_eq_true] at hc
-            obtain ⟨⟨hni, hsame⟩, hce⟩ := hc
+            obtain ⟨⟨⟨hni, -⟩, hsame⟩, hce⟩ := hc
             have hAF := ebeqs_sound hsame
             subst hAF
             rw [eval] at hv
