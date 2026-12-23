@@ -285,7 +285,8 @@ theorem no_input_solution_quotients [ByResults] (off : ¬ByResults.on) {O : Orac
       (fun _ h => linkGraph_none hQ h) hbs
       (fun q hq _ _ hy hv hT => quotClasses_vars H hq hbs hy hv hT)
       (fun q hq _ hy _ _ _ hv hT hw => quotClasses_parts H hq hbs hy hv hT hw)
-      fun q hq hfull _ hy hyT _ _ hv hT => quotClasses_sets H hq hfull hbs hy hyT hv hT) h4
+      fun q hq hfull _ hy hyT _ _ hv hT => quotClasses_sets H hq hfull hbs hy hyT hv hT)
+    Inox.Rules.predTotal_none h4
 
 /-! ## The interpretations of the uninterpreted functions -/
 
