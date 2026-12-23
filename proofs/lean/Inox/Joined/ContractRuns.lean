@@ -202,7 +202,7 @@ variable [FunTyping]
 variable {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link}
 
 /-- `CodeTy` of the values of a type that `fnKindOk` accepts. -/
-theorem fnKindOk_sound (hO : O.Sound) (hTW : O.TypingWF R.program) {tenv : List TypeBinding}
+theorem fnKindOk_sound (hO : O.Sound) [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program) {tenv : List TypeBinding}
     {T : Ty} {g : Id} (h : fnKindOk R L tenv T g = true) {bs : List Binding} {v : Value}
     (hv : O.has_type R.program (.Env tenv bs) v T = true) : CodeTy O R L g v := by
   unfold fnKindOk at h
@@ -217,7 +217,7 @@ theorem fnKindOk_sound (hO : O.Sound) (hTW : O.TypingWF R.program) {tenv : List 
     exact has_type_erase_isFn hO hTW hT (fnOk_spec htot ((loose_erase he).symm.trans hlo)) hv E
   · cases h
 
-theorem linkKindTo_ok {C : Codes} (hC : C.Plain) (hO : O.Sound) (hTW : O.TypingWF R.program)
+theorem linkKindTo_ok {C : Codes} (hC : C.Plain) (hO : O.Sound) [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program)
     {CT : DCodes} :
     KindToOk O R.program (L.sig R).cmap C CT (L.sig R).kinds (CodeTy O R L) (linkKindTo R r L) := by
   intro tenv T k0 k h bs v w hv hw
@@ -317,11 +317,11 @@ theorem contract_result (hO : O.Sound) (hTW : O.TypingWF R.program) (hC : R.Cont
 /-- The typings of `contractRuns` hold: the calls of the functions of the input that have a value
 where their guards hold, at arguments of the types of the parameters, hold the lowering of a value
 of their declared type. -/
-theorem contractRuns_ok (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program)
+theorem contractRuns_ok (hO : O.Sound) (hRsp : O.Respects) [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program)
     (hty : LogosTyping) (hsrc : sourceCheck r = true)
     (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L))
     {env : Env} {M : SmtModel}
-    (hG : Inox.Rules.TysGraph (L.mng R) G (dataOf r) O R.program (L.sig R).cmap
+    (hG : Inox.Rules.TysGraph (L.mngC O (linkCd O R.program) R) G (dataOf r) O R.program (L.sig R).cmap
       (L.fnCodes O (linkCd O R.program) R (codesT O R.program (linkCd O R.program))) L.tys)
     (hL : LinkTruth O R r L G)
     (hM : Agrees G O (linkProgram R r L) (dataOf r) (sigsR r)

@@ -71,9 +71,9 @@ theorem inputOn_quotients {E : Bool → Id → Bool} {A : Id → Option (List Ty
     (hA : QuotientAssumption (LinkRep E O Ps) O Ps (fieldShapes Ps) A vars qs)
     (hcon : ConstructsTyped (srcGraph E O Ps A) O Ps S.kinds B)
     (hsig : QuotSig (srcGraph E O Ps A) G Ps P S (linkCodes E O Ps cd)
-      ⟨code, TypedData O Ps S.kinds B⟩ CT B (leastRep E O Ps)) :
+      ⟨code, TypedData O Ps S.kinds B, fun _ => True⟩ CT B (leastRep E O Ps)) :
     InputOn (srcGraph E O Ps A) G O Ps P S (linkCodes E O Ps cd)
-      ⟨code, TypedData O Ps S.kinds B⟩ CT cd (heldSet fns) where
+      ⟨code, TypedData O Ps S.kinds B, fun _ => True⟩ CT cd (heldSet fns) where
   invs := invsOn_of_heldOk hh (heldOn_srcGraph hr)
   refs := {
     value := fun E p h fuel w hw => ⟨fuel, refsOn_value hh (heldOn_srcGraph hr) h hw⟩

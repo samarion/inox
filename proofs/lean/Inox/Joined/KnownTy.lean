@@ -68,26 +68,26 @@ end
 
 mutual
 /-- A type without refinements whose values are those of type-checked closures, as Inox types them
-where functions are partial, or where the type has no function values (`typed_of_tcv`): of
+where functions are partial, or where the type has no function values (`typed_of_flat`): of
 `argTyOk0`, tuples, sets and maps of such types, whose elements and keys equality compares as values
 (`elemTy`), and function values of such results. The parameters and the results of the function
 values are of types whose values evaluation tells apart (`sameTy`), and the values that Inox gives
 the types of the parameters are values of type-checked closures (`tcvTy`, `knTy`). -/
-def typedTy (cs : List Constructor) (ss : List ADTSort) : Ty → Bool
+def flatTy (cs : List Constructor) (ss : List ADTSort) : Ty → Bool
   | .FunctionType Ts U => Ts.all (fun T => (tcvTy ss (tcvSorts cs ss) T ||
-      knTy ss (shSorts cs ss) (tcvSorts cs ss) T) && sameTy cs ss T) && typedTy cs ss U && sameTy cs ss U
-  | .TupleType Ts => typedTys cs ss Ts
+      knTy ss (shSorts cs ss) (tcvSorts cs ss) T) && sameTy cs ss T) && flatTy cs ss U && sameTy cs ss U
+  | .TupleType Ts => flatTys cs ss Ts
   | .SetType T => elemTy T && argTyOk0 cs ss T
-  | .MapType K V => elemTy K && argTyOk0 cs ss K && typedTy cs ss V
+  | .MapType K V => elemTy K && argTyOk0 cs ss K && flatTy cs ss V
   | T => argTyOk0 cs ss T
-/-- `typedTy` of each type. -/
-def typedTys (cs : List Constructor) (ss : List ADTSort) : List Ty → Bool
+/-- `flatTy` of each type. -/
+def flatTys (cs : List Constructor) (ss : List ADTSort) : List Ty → Bool
   | [] => true
-  | T :: Ts => typedTy cs ss T && typedTys cs ss Ts
+  | T :: Ts => flatTy cs ss T && flatTys cs ss Ts
 end
 
 mutual
-/-- The values of the type keep no function values, where it is of `typedTy`. -/
+/-- The values of the type keep no function values, where it is of `flatTy`. -/
 def noFun : Ty → Bool
   | .FunctionType _ _ => false
   | .TupleType Ts => noFuns Ts
@@ -300,18 +300,17 @@ theorem argsTold_of {Ts : List Ty}
     rw [Inox.Lowered.have_types_iff hO hTW, tcvla_iff_forall₂]
     exact forall₂_congr_mem fun a _ T hT => h T hT a
 
-/-- Types of `knTy` that Inox gives exactly to the values of type-checked closures are given so by
-any answers that agree with determination. -/
+/-- Types whose values are values of type-checked closures for any answers that agree with
+determination (`OpenTcv`), and that Inox gives exactly to these, are given so by any such answers. -/
 theorem argsTold_with {qa : Question → Bool} (hqa : O.ConsistentC qa) {Ts : List Ty}
-    (hk : ∀ T ∈ Ts, Kn P T)
+    (hk : ∀ T ∈ Ts, OpenTcv O P T)
     (h : ∀ T ∈ Ts, ∀ v, O.has_type P (.Env [] []) v T = true ↔ TCV O P T v) :
     ArgsTold (.admitted O P) (O.withAnswers qa) P Ts := fun xs => by
   have hq : (O.withAnswers qa).have_types P (.Env [] []) xs Ts =
       qa (.have_types P (.Env [] []) xs Ts) :=
     congrFun (Oracle.answer_withAnswers (O := O) qa) (.have_types P (.Env [] []) xs Ts)
   rw [hq]
-  refine ⟨fun hx => tcvl_of_openTcv hTW (fun T hT => kn_open hO hTW T (hk T hT))
-    (fun _ h => h) (openAns_of hqa hx), fun hx => ?_⟩
+  refine ⟨fun hx => tcvl_of_openTcv hTW hk (fun _ h => h) (openAns_of hqa hx), fun hx => ?_⟩
   exact hqa.2 _ _ (hTW.true_detC (.have_types P (.Env [] []) xs Ts) (by simp [Question.IsExt])
     ((argsTold_of hO hTW h xs).2 hx))
 
@@ -323,7 +322,7 @@ theorem sameTy_of {qa : Question → Bool} (hqa : O.ConsistentC qa) : ∀ (T : T
   | .FunctionType Ts U, hk, h => by
     simp only [sameTy, Bool.and_eq_true, knTys_iff] at h
     simp only [Ty.FunctionType.sizeOf_spec] at hk
-    exact .of_step (.fn (argsTold_with hO hTW hqa h.1 fun T hT => hk T
+    exact .of_step (.fn (argsTold_with hO hTW hqa (fun T hT => kn_open hO hTW T (h.1 T hT)) fun T hT => hk T
       (by have := List.sizeOf_lt_of_mem hT; omega) (h.1 T hT))
       (sameTy_of hqa U (fun V hV => hk V (by omega)) h.2))
   | .TupleType Ts, hk, h => by
@@ -339,12 +338,13 @@ theorem sameTy_of {qa : Question → Bool} (hqa : O.ConsistentC qa) : ∀ (T : T
   | .RefinementType _ _ _, _, h => .of_step (.fo (by simpa only [sameTy] using h))
 
 include hTW in
-/-- A type-checked closure whose parameters and results are of `SameTy` is congruent, where the
+/-- A type-checked closure whose parameters and results are of `SameTyW` is congruent, where the
 arguments that Inox types, with any answers that agree with determination, are values of type-checked
 closures. -/
 theorem congruent_of_tcv {Ts : List Ty} {U : Ty} {f : Value} (hf : TCV O P (.FunctionType Ts U) f)
-    (hTs : ∀ qa, O.ConsistentC qa → ∀ T ∈ Ts, SameTy (.admitted O P) (O.withAnswers qa) P T)
-    (hU : ∀ qa, O.ConsistentC qa → SameTy (.admitted O P) (O.withAnswers qa) P U)
+    (hTs : ∀ qa, O.ConsistentC qa → ∀ T ∈ Ts, SameTyW False True (.admitted O P) (O.withAnswers qa) P T)
+    (hU : ∀ qa, O.ConsistentC qa →
+      SameTyW True (∀ T ∈ Ts, FoTy P T) (.admitted O P) (O.withAnswers qa) P U)
     (hA : ∀ xs, openAns O (.have_types P (.Env [] []) xs Ts) = true → TCVL O P Ts xs) :
     O.congruent P f = true := by
   obtain ⟨ps, b, e, rfl⟩ := tcv_closure hf
@@ -358,8 +358,11 @@ theorem congruent_of_tcv {Ts : List Ty} {U : Ty} {f : Value} (hf : TCV O P (.Fun
       exact (congrFun (Oracle.answer_withAnswers (O := O) qa)
         (.have_types P (.Env [] []) xs Ts)).symm))
   rw [tcv_params hS hf] at hv hw
-  exact same_results hS (callMono_withAnswers hO qa) (applyMono_withAnswers hO qa)
-    (sameUpto_sameR hS) hf (hTs qa hqa) (hU qa hqa) (hq _ hv) (hq _ hw) h
+  by_cases hfo : ∀ T ∈ Ts, FoTy P T
+  · exact same_results_fo hS (callMono_withAnswers hO qa) (applyMono_withAnswers hO qa)
+      (sameUpto_sameR hS) hf hfo ((hU qa hqa).mono id fun _ => trivial) (hq _ hv) (hq _ hw) h
+  · exact same_results hS (callMono_withAnswers hO qa) (applyMono_withAnswers hO qa)
+      (sameUpto_sameR hS) hf (hTs qa hqa) ((hU qa hqa).mono id hfo) (hq _ hv) (hq _ hw) h
 
 /-- Types of `congTy` are of `SameTy` with any answers that agree with determination, whether or not
 functions are total. -/
@@ -367,7 +370,7 @@ theorem sameTy_of_congTy {qa : Question → Bool} (hqa : O.ConsistentC qa) : ∀
     congTy (pCs P) (pSs P) T = true → SameTy (.admitted O P) (O.withAnswers qa) P T
   | .FunctionType Ts U, h => by
     simp only [congTy, Bool.and_eq_true, List.all_eq_true] at h
-    exact .of_step (.fn (argsTold_with hO hTW hqa (fun T hT => (h.1 T hT).2) fun T hT v =>
+    exact .of_step (.fn (argsTold_with hO hTW hqa (fun T hT => kn_open hO hTW T (h.1 T hT).2) fun T hT v =>
       (has_type_sh hO hTW hTW _ T v [] (Nat.lt_succ_self _) (h.1 T hT).1).trans
         ⟨tcv_of_sh hO _ _ _ (Nat.lt_succ_self _) (h.1 T hT).1, tcv_valTy⟩)
       (sameTy_of_congTy hqa U h.2))
@@ -388,8 +391,9 @@ theorem congruent_of_congTy {Ts : List Ty} {U : Ty} {f : Value} (hf : TCV O P (.
     (hT : tcvTys (pSs P) (tcvSorts (pCs P) (pSs P)) Ts = true) (hE : erase_all Ts = Ts)
     (hTs : congTys (pCs P) (pSs P) Ts = true) (hU : congTy (pCs P) (pSs P) U = true) :
     O.congruent P f = true :=
-  congruent_of_tcv hO hTW hf (fun _ hqa T hm => sameTy_of_congTy hO hTW hqa T (congTys_iff.1 hTs T hm))
-    (fun _ hqa => sameTy_of_congTy hO hTW hqa U hU)
+  congruent_of_tcv hO hTW hf
+    (fun _ hqa T hm => (sameTy_of_congTy hO hTW hqa T (congTys_iff.1 hTs T hm)).mono id False.elim)
+    (fun _ hqa => (sameTy_of_congTy hO hTW hqa U hU).mono False.elim False.elim)
     fun _ h => tcvl_of_openTcv hTW (fun T hm => openTcv_tcvTy hO hTW (tcvTys_all.mp hT T hm)
       (he hE hm)) (fun _ h => h) h
 where
@@ -407,7 +411,8 @@ theorem has_type_fn_of_tcv (hP : Inox.Typing.PartialFns P) {Ts : List Ty} {U : T
     (hr : ∀ r, TCV O P U r → O.has_type P (.Env [] E) r U = true)
     (hEr : erase (.FunctionType Ts U) = .FunctionType Ts U) :
     O.has_type P (.Env [] E) f (.FunctionType Ts U) = true := by
-  have hc := congruent_of_tcv hO hTW hf hTs hU (hA [])
+  have hc := congruent_of_tcv hO hTW hf (fun qa hqa T hT => (hTs qa hqa T hT).mono id False.elim)
+    (fun qa hqa => (hU qa hqa).mono False.elim False.elim) (hA [])
   obtain ⟨ps, b, e, rfl⟩ := tcv_closure hf
   have hE := hEr
   simp only [erase, Ty.FunctionType.injEq] at hE

@@ -909,7 +909,7 @@ theorem wits0_spec {O : Oracle} {Q : Program} (hO : O.Sound) (hTW : O.Answered)
 itself. -/
 theorem witT_spec {ek : Ty → Option LK} {O : Oracle} {Q : Program} {E : Env} (hO : O.Sound) (hTW : O.Answered)
     {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals} {K : CMap}
-    {C : Codes} {U : Ty} {k : LK} (hk : witKindT U = some k) {v : Value}
+    {C : Codes} (hcl : Cd.DistColl O Q) {U : Ty} {k : LK} (hk : witKindT U = some k) {v : Value}
     (ht : O.has_type Q E v U = true) {ty0 : Prop} (h0 : ty0 → env_types E = []) :
     AWitV O Q ek v (witTy U) ty0 ∧ Has T Cd k v ∧ ∀ {v'}, VK K C .any v v' CT →
       (∀ T k, CollV v T k → VK K C k v v' CT) → VK K C k v v' CT := by
@@ -962,7 +962,7 @@ theorem witT_spec {ek : Ty → Option LK} {O : Oracle} {Q : Program} {E : Env} (
       obtain ⟨p, -, he⟩ := Option.map_eq_some_iff.mp hU
       cases he; rfl
     subst hU'
-    exact ⟨.inr (.inr (.inr (.inl ⟨_, hv⟩))), collV_has hv, fun _ hc => hc _ _ hv⟩
+    exact ⟨.inr (.inr (.inr (.inl ⟨_, hv⟩))), collV_has hO hcl hv, fun _ hc => hc _ _ hv⟩
   · next A B =>
     obtain ⟨⟨U', k'⟩, hU, rfl⟩ := Option.map_eq_some_iff.mp hk
     have hv := collWit_v hO hTW hU ht
@@ -971,7 +971,7 @@ theorem witT_spec {ek : Ty → Option LK} {O : Oracle} {Q : Program} {E : Env} (
       split at hU <;> cases hU
       rfl
     subst hU'
-    exact ⟨.inr (.inr (.inr (.inl ⟨_, hv⟩))), collV_has hv, fun _ hc => hc _ _ hv⟩
+    exact ⟨.inr (.inr (.inr (.inl ⟨_, hv⟩))), collV_has hO hcl hv, fun _ hc => hc _ _ hv⟩
   · have hw : witTy U = U := by unfold witTy; split <;> simp_all
     obtain ⟨h1, h2⟩ := ewitKind_has (Kt := T) (Cd := Cd) hO hk ht
     exact ⟨by rw [hw]; exact ewitKind_awit hO hk ht h0, h1,
@@ -1105,7 +1105,7 @@ theorem moreKind_witV {O : Oracle} (hO : O.Sound) {Q : Program} (hTW : O.Answere
     (ht : O.has_type Q E v T = true) : WitV v (witTy (baseTy T)) := by
   have hA := (witT_spec (ek := fun _ => none) (T := fun _ _ => none) (Cd := { code := fun _ _ => True })
     (K := ⟨fun _ _ => none, fun _ _ => none, fun _ => true⟩)
-    (C := { code := fun _ => none }) (CT := DCodes.all) hO hTW (moreKind_of hk) (has_type_base hO hTW _ ht)
+    (C := { code := fun _ => none }) (CT := DCodes.all) hO hTW (fun _ _ => trivial) (moreKind_of hk) (has_type_base hO hTW _ ht)
     (ty0 := False) False.elim).1
   rcases hA with hA | ⟨_, _, _, h, -⟩ | ⟨⟨_, _, h⟩ | ⟨_, _, h⟩, -⟩ | ⟨_, h⟩ | ⟨h, -⟩
   · exact hA
@@ -1156,7 +1156,7 @@ theorem named_ty {O : Oracle} {Q : Program} (hO : O.Sound) (hTW : O.TypingWF Q) 
         rcases (witVar_cases hv).2 with hk | ⟨hn, hk | ⟨-, hk⟩⟩
         · simp only [witKeyTy, hk, Option.isSome_some, ite_true]
           exact (witT_spec (T := fun _ _ => none) (Cd := { code := fun _ _ => True })
-            (K := ⟨fun _ _ => none, fun _ _ => none, fun _ => true⟩) (C := { code := fun _ => none }) (CT := DCodes.all) hO hTW hk
+            (K := ⟨fun _ _ => none, fun _ _ => none, fun _ => true⟩) (C := { code := fun _ => none }) (CT := DCodes.all) hO hTW (fun _ _ => trivial) hk
             (has_type_base hO hTW _ h.1) h0).1
         all_goals
           simp only [witKeyTy, hn, Option.isSome_none, Bool.false_eq_true, ite_false]
@@ -1356,10 +1356,11 @@ structure WitsOk (O : Oracle) (Q : Program) (cg : Wits)
   fns : ∀ U g, witFnKind cg U = some (.code g) → ∀ vars v,
     O.has_type Q (.Env [] vars) v U = true → Cd g v
   ek : ∀ U k, cg.ek U = some k → ∀ vars v, O.has_type Q (.Env [] vars) v U = true → Has T Cd k v
+  coll : Cd.DistColl O Q
 
 theorem witsOk_nil {O : Oracle} {Q : Program} {T : Id → List Ty → Option (Id × List LK)}
-    {Cd : Vals} : WitsOk O Q {} T Cd :=
-  ⟨fun _ _ h => by simp at h, fun _ _ h => by cases h⟩
+    {Cd : Vals} (hcl : Cd.DistColl O Q) : WitsOk O Q {} T Cd :=
+  ⟨fun _ _ h => by simp at h, fun _ _ h => (by cases h), hcl⟩
 
 /-- `envOk_wctx` for `wctxK`, where the values of a sort of `dk` that Inox types are of the kind
 of the sort. -/
@@ -1418,7 +1419,7 @@ theorem envOk_wctxK {G : Graph} {O : Oracle} {P : Program} {K : CMap}
         obtain ⟨hKy, hKn⟩ := hK _ _ _ _ List.mem_cons_self hw
         rcases (witVar_cases hw).2 with hk | ⟨-, hf | ⟨-, hk⟩⟩
         · obtain ⟨-, hk', hvk⟩ := witT_spec (ek := fun _ => none) (T := T) (Cd := Cd) (K := K)
-            (C := C) (CT := CT) hO hTW hk ht (ty0 := False) False.elim
+            (C := C) (CT := CT) hO hTW hCg.coll hk ht (ty0 := False) False.elim
           obtain ⟨v', hl, hr, hc⟩ := hl.old (hKn (cg.ek_wit _ (by simp [hk])).1)
           exact ⟨v, by simp [env_vars, append_env, lookup_var], hk', v',
             hvk hr (hc.elim (fun hp _ _ h => absurd hp (collV_np h)) fun h => h.2.2),
@@ -2370,7 +2371,8 @@ theorem sigGuard_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} {env
 /-- The guard that `sigGuardOk` lowers from the refinements of a dependent pair holds where a
 variable of the query is of a value of the type of these pairs. -/
 theorem sigWit_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} {env' : Env}
-    (hO : O.Sound) (hTW : O.TypingWF Ps) (hRH : RefsOn Gs O Ps S.held !S.hasQuots) {B : Int}
+    (hO : O.Sound) (hTW : O.TypingWF Ps) (hRH : RefsOn Gs O Ps S.held !S.hasQuots)
+    (hcl : Cd.DistColl O Ps) {B : Int}
     (hL : ∀ Γ0 env0 e t (fl : Int) (w : Value),
       EnvOk G O P S.cmap C S.kinds Cd B Γ0 env0 env' CT → env_types env0 = [] →
       lowersCheck S 1000 Γ0 e t .prim = true →
@@ -2384,7 +2386,7 @@ theorem sigWit_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} {env' 
     (hkv : lookup_var (env_vars env') k = .Ok v) (hτ : sigGuardOk S Γ k ka kb a A U τ = true) :
     ∃ B' : Int, ∀ f, B' ≤ f → feval G O P f env' τ = .Ok (.BoolV true) := by
   obtain ⟨-, hH, hV⟩ := witT_spec (T := S.kinds) (Cd := Cd) (K := S.cmap) (C := C) (CT := CT)
-    (ek := fun _ => none) hO hTW hkT hvt (ty0 := False) False.elim
+    (ek := fun _ => none) hO hTW hcl hkT hvt (ty0 := False) False.elim
   have hw := moreKind_witV (T := .SigmaType [.Param a A] U) hO hTW
     (by simpa [baseTy, moreKind] using hkT) hvt
   have hV := hV (vk_any_of_vr (witV_vr hw)) fun _ _ hc => absurd hc (witV_not_collV hw)
@@ -3024,7 +3026,7 @@ theorem false_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
             subst hβ
             rw [vk_primLike_eq rfl rv] at hm
             exact ⟨max fl B', fun f hf => hm f hf⟩
-          obtain ⟨B', hg⟩ := sigWit_sound hO hTW hRH hL hE (by ety) hkT hvt hkv hτ
+          obtain ⟨B', hg⟩ := sigWit_sound hO hTW hRH hCg.coll hL hE (by ety) hkT hvt hkv hτ
           rw [hx] at hb hw
           obtain ⟨B1, h1⟩ := false_sound hO hTW hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS hS0 hPc hDK hBI hIH hRH hGFs
             hCg hTk n _ _ body b'' Nw hNw (by ety) hE' hb'' hb (fun p hp' => hw p (.inr (.inr hp')))
@@ -3097,7 +3099,7 @@ theorem false_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
             intro z k U hU hkv
             have hEz := envOk_wctx (dk := fun _ _ => none) (cg := {}) (ω := [(z, k)])
               (ps := [.Param z U]) (vs := [v]) (bs := [.Binding z v]) (Q := Ps)
-              (E := .Env tys vars) hO hTW witsOk_nil hty hE
+              (E := .Env tys vars) hO hTW (witsOk_nil hCg.coll) hty hE
               (hTW.params_cons_up hO hU (hO.params_of_det Oracle.Det.params_nil))
               (by simp [param_ids, bind_all])
               (fun q hq => by
@@ -3106,7 +3108,7 @@ theorem false_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
           obtain ⟨B', hB'⟩ := split_sound
             (Good := fun Γ0 env0 => EnvOk G O P S.cmap C S.kinds Cd B Γ0 env0 env' CT ∧
               env_types env0 = [])
-            hO hTW hRH hL hX (fun k a A U ka kb τ hkT ht hkv hτ => sigWit_sound hO hTW hRH
+            hO hTW hRH hL hX (fun k a A U ka kb τ hkT ht hkv hτ => sigWit_sound hO hTW hRH hCg.coll
               (fun Γ0 env0 e t fl w hE0 hty0 => hL Γ0 env0 e t fl w ⟨hE0, hty0⟩) hE (by ety) hkT ht hkv hτ)
             hvt _ cs bs hks hsc hcs
           exact ⟨B', fun f hf => by rw [fevalA]; exact hB' f hf⟩
@@ -3236,7 +3238,7 @@ theorem false_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
             simp only [decide_eq_true_eq, Bool.and_eq_true] at hvp
             obtain ⟨f0, w0, hf0, hw0⟩ := hvp
             have hEy := envOk_wctx (cg := {}) (ω := [(y, k)]) (ps := [.Param y b0]) (vs := [v])
-              (bs := [.Binding y v]) (Q := Ps) (E := .Env tys vars) hO hTW witsOk_nil hty hE
+              (bs := [.Binding y v]) (Q := Ps) (E := .Env tys vars) hO hTW (witsOk_nil hCg.coll) hty hE
               (hTW.params_cons_up hO hvI (hO.params_of_det Oracle.Det.params_nil))
               (by simp [param_ids, bind_all])
               (fun q hq => named_at hq ▸ witL_nil hkv (noEk_wit hk

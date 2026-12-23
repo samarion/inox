@@ -88,9 +88,7 @@ class AskColl (A : Ask) (C : outParam (List Value → Prop)) : Prop where
     A (.MapType K V) (.MapV k t xs d)
   adt : ∀ {s c : Id} {tps t : List Ty} {xs : List Value}, A (.ADTType s tps) (.ADTV c t xs)
 
-/-- The elements `xs` are distinct, as `value-checks` asks. -/
-def Dist (O : Oracle) (P : Program) (xs : List Value) : Prop :=
-  ∃ n, distinct_values O P n xs = .Ok true
+export Inox.Lowered (Dist)
 
 instance {O : Oracle} {P : Program} : AskColl (.admitted O P) (Dist O P) := ⟨id, id, trivial⟩
 

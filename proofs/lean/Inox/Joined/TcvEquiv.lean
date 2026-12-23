@@ -40,22 +40,36 @@ theorem gtOk_of_instances_ok {P : Program} {gt : List Inst} (h : instances_ok P 
     GTOk P (instL gt) := by
   intro q hq
   obtain ⟨i, hi, rfl⟩ := List.mem_map.mp hq
-  obtain ⟨g, tps, ts, u⟩ := i
   have hc := instances_ok_mem h _ hi
-  cases P with
-  | Program fs cs ss is eqs x =>
+  obtain ⟨fs, cs, ss, is, eqs, x⟩ := P
+  cases i with
+  | Instance g tps ts u =>
     simp only [instances_ok, Bool.and_true] at hc
     split at hc
     rotate_left; · cases hc
     rename_i nm tparams ids pts r body hl
     simp only [Bool.and_eq_true, decide_eq_true_eq] at hc
-    obtain ⟨⟨⟨hlen, hd⟩, hts, hu⟩, hty⟩ := hc
-    refine ⟨nm, tparams, ids, pts, r, body, hl, ids_fit_exactly_iff _ _ hlen, ⟨?_, ?_, hd⟩, ?_⟩
+    obtain ⟨⟨⟨⟨hlen, hlt⟩, hd⟩, hts, hu⟩, hty⟩ := hc
+    refine ⟨nm, tparams, ids, pts, r, body, hl, ids_fit_exactly_iff _ _ hlen,
+      ⟨?_, ?_, hd, ids_fit_exactly_iff _ _ hlt⟩, ?_⟩
     · rw [subst_types_map, ctxL_zip] at hts; exact hts
     · rw [subst_type_eq, ctxL_zip] at hu; exact hu
     rw [is_type_eq (erase_erase u)] at hty
     have := isTy_inv hty
     rw [type_of_eq fs cs ss is eqs x gt _ body (Nat.lt_succ_self _), ctxL_zip, ctxL_zip] at this
+    exact this
+  | Interp f tps ts u =>
+    simp only [instances_ok, Bool.and_true, Bool.and_eq_true] at hc
+    obtain ⟨hd, hc⟩ := hc
+    split at hc
+    rotate_left; · cases hc
+    rename_i f' us params pts r body hl
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at hc
+    obtain ⟨⟨hlen, hts, hu⟩, hty⟩ := hc
+    refine ⟨hd, f', us, params, pts, r, body, hl, ids_fit_exactly_iff _ _ hlen, ⟨hts, hu⟩, ?_⟩
+    rw [is_type_eq (erase_erase u)] at hty
+    have := isTy_inv hty
+    rw [type_of_eq fs cs ss is eqs x gt _ body (Nat.lt_succ_self _), ctxL_zip] at this
     exact this
 
 /-- `semantics.md` accepts the instances `gt`. -/
@@ -69,10 +83,17 @@ theorem GoodInsts.merge {gt1 gt2 : List Inst} (h1 : GoodInsts P gt1) (h2 : GoodI
   ⟨gt1 ++ gt2, instances_ok_append h1 h2 (funsOk_of_ok h1),
     by rw [instL_append]; exact instAgree_append _ _, instAgree_shadow h1 h2 (funsOk_of_ok h1)⟩
 
+/-- An instance of the semantics from a tuple. -/
+def instOf : Callee × List Ty × List Ty × Ty → Inst
+  | (.DefinedFun g, tps, ts, u) => .Instance g tps ts u
+  | (.UninterpretedFun f, tps, ts, u) => .Interp f tps ts u
+
 /-- Instances as tuples are those of a list of instances of the semantics. -/
-theorem instL_surj (GT : List (Callee × List Ty × List Ty × Ty)) :
-    instL (GT.map fun q => .Instance q.1 q.2.1 q.2.2.1 q.2.2.2) = GT := by
-  simp [instL, Function.comp_def]
+theorem instL_surj (GT : List (Callee × List Ty × List Ty × Ty)) : instL (GT.map instOf) = GT := by
+  unfold instL
+  rw [List.map_map]
+  refine (List.map_congr_left fun q _ => ?_).trans (List.map_id _)
+  obtain ⟨_ | _, _, _, _⟩ := q <;> rfl
 
 theorem ids_fit_exactly_of_length : ∀ {xs : List Id} {ts : List Ty},
     xs.length = ts.length → ids_fit_exactly xs ts = true
@@ -90,33 +111,48 @@ theorem instances_ok_of_mem : ∀ {insts : List Inst},
     simp only [instances_ok, Bool.and_true] at h1
     simp only [instances_ok, Bool.and_eq_true]
     exact ⟨h1, instances_ok_of_mem fun i hi => h i (.tail _ hi)⟩
+  | .Interp g tps ts u :: rest, h => by
+    have h1 := h _ (.head _)
+    simp only [instances_ok, Bool.and_true] at h1
+    simp only [instances_ok, Bool.and_eq_true]
+    exact ⟨Bool.and_eq_true _ _ ▸ h1, instances_ok_of_mem fun i hi => h i (.tail _ hi)⟩
 
 /-- Instances whose bodies `tcE` accepts are instances that `semantics.md` accepts. -/
 theorem instances_ok_of_gtOk (h : GTOk P (instL gt)) : GoodInsts P gt := by
   refine instances_ok_of_mem fun i hi => ?_
-  obtain ⟨nm, tparams, ids, pts, r, body, hl, hlen, ⟨hts, hu, hd⟩, hb⟩ :=
-    h _ (List.mem_map.mpr ⟨i, hi, rfl⟩)
-  obtain ⟨g, tps, ts, u⟩ := i
+  have hq := h _ (List.mem_map.mpr ⟨i, hi, rfl⟩)
   obtain ⟨fs, cs, ss, is, eqs, x⟩ := P
-  simp only [progFuns] at hl
-  simp only [instances_ok, hl, Bool.and_true, Bool.and_eq_true, decide_eq_true_eq]
-  refine ⟨⟨⟨ids_fit_exactly_of_length hlen, hd⟩, ?_, ?_⟩, ?_⟩
-  · rw [subst_types_map, ctxL_zip]; exact hts
-  · rw [subst_type_eq, ctxL_zip]; exact hu
-  · rw [is_type_eq (erase_erase u), type_of_eq fs cs ss is eqs x gt _ body (Nat.lt_succ_self _),
-      ctxL_zip, ctxL_zip]
-    have hb : tcE cs ss (instL gt) (tparams.zip tps) (ids.zip ts) body = some (erase u) := hb
-    rw [hb]
-    exact (ebeq_iff_l (erase_erase u)).2 rfl
+  cases i with
+  | Instance g tps ts u =>
+    obtain ⟨nm, tparams, ids, pts, r, body, hl, hlen, ⟨hts, hu, hd, hlt⟩, hb⟩ := hq
+    simp only [progFuns] at hl
+    simp only [instances_ok, hl, Bool.and_true, Bool.and_eq_true, decide_eq_true_eq]
+    refine ⟨⟨⟨⟨ids_fit_exactly_of_length hlen, ids_fit_exactly_of_length hlt⟩, hd⟩, ?_, ?_⟩, ?_⟩
+    · rw [subst_types_map, ctxL_zip]; exact hts
+    · rw [subst_type_eq, ctxL_zip]; exact hu
+    · rw [is_type_eq (erase_erase u), type_of_eq fs cs ss is eqs x gt _ body (Nat.lt_succ_self _),
+        ctxL_zip, ctxL_zip]
+      have hb : tcE cs ss (instL gt) (tparams.zip tps) (ids.zip ts) body = some (erase u) := hb
+      rw [hb]
+      exact (ebeq_iff_l (erase_erase u)).2 rfl
+  | Interp f tps ts u =>
+    obtain ⟨hd, f', us, params, pts, r, body, hl, hlen, ⟨hts, hu⟩, hb⟩ := hq
+    simp only [pIs] at hl
+    simp only [instances_ok, hl, Bool.and_true, Bool.and_eq_true, decide_eq_true_eq]
+    refine ⟨hd, ⟨ids_fit_exactly_of_length hlen, hts, hu⟩, ?_⟩
+    rw [is_type_eq (erase_erase u), type_of_eq fs cs ss is eqs x gt _ body (Nat.lt_succ_self _),
+      ctxL_zip]
+    have hb : tcE cs ss (instL gt) [] (params.zip ts) body = some (erase u) := hb
+    exact (congrArg _ hb).trans ((ebeq_iff_l (erase_erase u)).2 rfl)
 
 /-- An instance of `GT1` that shadows one of `GT2` has the same types up to erasure. -/
 theorem instAgree_shadow_gt {GT1 GT2 : List (Callee × List Ty × List Ty × Ty)} (h1 : GTOk P GT1)
     (h2 : GTOk P GT2) : InstAgree GT2 (GT1 ++ GT2) := by
   intro g tps Ts U h
-  obtain ⟨⟨g2, us, Ts2, U2⟩, hq, hg, hus, hTU⟩ := findInst_some h
+  obtain ⟨⟨g2, us, Ts2, U2⟩, hq, hg, hus, hTU⟩ := findK_some h
   simp only at hg hus hTU
   cases hTU; subst hg
-  unfold findInst findK at h ⊢
+  unfold findK at h ⊢
   rw [List.find?_append]
   cases hf : GT1.find? (fun q => q.1 == g2 && ebeqs (erase_all q.2.1) tps) with
   | none => simp only [Option.none_or]; exact ⟨Ts, U, h, rfl, rfl⟩
@@ -127,21 +163,30 @@ theorem instAgree_shadow_gt {GT1 GT2 : List (Callee × List Ty × List Ty × Ty)
     obtain ⟨rfl, hus1⟩ := hp
     replace hus1 := ebeqs_sound hus1
     refine ⟨Ts1, U1, by simp, ?_⟩
-    obtain ⟨_, tparams, _, pts, r, _, hl1, -, ⟨e1, e2, -⟩, -⟩ := h1 _ (List.mem_of_find?_eq_some hf)
-    obtain ⟨_, _, _, _, _, _, hl2, -, ⟨e3, e4, -⟩, -⟩ := h2 _ hq
-    simp only at hl1 hl2 e1 e2 e3 e4
-    cases hl1.symm.trans hl2
-    have hu := hus1.trans hus.symm
-    have ha := erase_all_subst_types_zip tparams hu pts
-    have hr := erase_subst_type_zip tparams hu r
-    rw [subst_types_map, subst_types_map, ctxL_zip, ctxL_zip] at ha
-    rw [subst_type_eq, subst_type_eq, ctxL_zip, ctxL_zip] at hr
-    exact ⟨e1.trans (ha.trans e3.symm), e2.trans (hr.trans e4.symm)⟩
+    have h1 := h1 _ (List.mem_of_find?_eq_some hf)
+    have h2 := h2 _ hq
+    cases g1 with
+    | DefinedFun =>
+      obtain ⟨_, tparams, _, pts, r, _, hl1, -, ⟨e1, e2, -⟩, -⟩ := h1
+      obtain ⟨_, _, _, _, _, _, hl2, -, ⟨e3, e4, -⟩, -⟩ := h2
+      cases hl1.symm.trans hl2
+      have hu := hus1.trans hus.symm
+      have ha := erase_all_subst_types_zip tparams hu pts
+      have hr := erase_subst_type_zip tparams hu r
+      rw [subst_types_map, subst_types_map, ctxL_zip, ctxL_zip] at ha
+      rw [subst_type_eq, subst_type_eq, ctxL_zip, ctxL_zip] at hr
+      exact ⟨e1.trans (ha.trans e3.symm), e2.trans (hr.trans e4.symm)⟩
+    | UninterpretedFun =>
+      obtain ⟨-, _, _, _, _, _, _, hl1, -, ⟨e1, e2⟩, -⟩ := h1
+      obtain ⟨-, _, _, _, _, _, _, hl2, -, ⟨e3, e4⟩, -⟩ := h2
+      rw [hus1, ← hus] at hl1
+      cases hl1.symm.trans hl2
+      exact ⟨e1.trans e3.symm, e2.trans e4.symm⟩
 
 /-- Two lists of instances have one of the semantics that agrees with both. -/
 theorem gtOk_merge {GT1 GT2 : List (Callee × List Ty × List Ty × Ty)} (h1 : GTOk P GT1) (h2 : GTOk P GT2) :
     ∃ gt, InstAgree GT1 (instL gt) ∧ InstAgree GT2 (instL gt) :=
-  ⟨(GT1 ++ GT2).map fun q => .Instance q.1 q.2.1 q.2.2.1 q.2.2.2,
+  ⟨(GT1 ++ GT2).map instOf,
     by rw [instL_surj]; exact instAgree_append _ _, by rw [instL_surj]; exact instAgree_shadow_gt h1 h2⟩
 
 /-- The substitution that `value-type` types closures with agrees with their type environment. -/
@@ -589,7 +634,7 @@ theorem tcva_ev (hO : O.SoundRest) (hE : AskEv A) : ∀ {T : Ty} {w : Value}, TC
     obtain ⟨_, _, _, _, pairs, he, hp, hc⟩ := (Inox.Equivalent.eqv_iff _ _).1 hev
     cases he
     obtain ⟨h1, h2⟩ := pairCtx_ok hO (pair_lambda hp) hc hbd fun x T a hT ha => (hval x T a hT ha).weak (O := O)
-    obtain ⟨e1, t1⟩ := clo_type_of hO (gt := GT.map fun q => .Instance q.1 q.2.1 q.2.2.1 q.2.2.2)
+    obtain ⟨e1, t1⟩ := clo_type_of hO (gt := GT.map instOf)
       (by rw [instL_surj]; exact instAgree_refl _) hb hag
     obtain ⟨e2, t2⟩ := clo_pair_type (P := P) hO hp h2
     rw [← t2] at t1

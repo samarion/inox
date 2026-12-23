@@ -586,18 +586,17 @@ theorem map_remove_fo {k : Value} (hk : valTy (pCs P) (pSs P) K k = true) : ∀ 
   | .MapEntry x v :: es, hx => by
     have hx0 := hx _ List.mem_cons_self
     simp only [entryKey] at hx0
+    obtain ⟨r, hr, hs, hc⟩ := map_remove_fo (es := es) hk fun z hz => hx z (List.mem_cons_of_mem _ hz)
     by_cases h : canonD x = canonD k
-    · obtain ⟨r, hr, hs, hc⟩ := map_remove_fo (es := es) hk fun z hz => hx z (List.mem_cons_of_mem _ hz)
-      refine ⟨r, ?_, hs.trans (List.sublist_cons_self _ _), fun κ => ?_⟩
+    · refine ⟨r, ?_, hs.cons _, fun κ => ?_⟩
       · unfold map_remove; rw [value_eq_canonD hO hK hx0 hk]; dsimp only
         rw [dite_eq_left (decide_eq_true h), hr]
       · rw [clsE_cons, hc κ]; simp only [entryKey]
         have hxk := eqKey_eq_iff.mpr h
         by_cases hκ : κ = eqKey k
-        · subst hκ; simp
+        · simp [hκ]
         · simp [hκ, hxk, Ne.symm hκ]
-    · obtain ⟨r, hr, hs, hc⟩ := map_remove_fo (es := es) hk fun z hz => hx z (List.mem_cons_of_mem _ hz)
-      refine ⟨.MapEntry x v :: r, ?_, hs.cons_cons _, fun κ => ?_⟩
+    · refine ⟨.MapEntry x v :: r, ?_, hs.cons_cons _, fun κ => ?_⟩
       · unfold map_remove; rw [value_eq_canonD hO hK hx0 hk]; dsimp only
         rw [dite_eq_right (by simpa only [decide_eq_true_eq] using h), hr]
       · rw [clsE_cons, clsE_cons, hc κ]; simp only [entryKey]

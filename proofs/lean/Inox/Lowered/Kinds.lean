@@ -922,11 +922,14 @@ def nthI : List Id → Int → Option Id
   | f :: fs, i => if i = 1 then some f else nthI fs (i - 1)
 
 /-- Which values are of the kinds that kinds don't tell apart: the function values of each
-dispatcher (`code`), and the values of datatypes (`data`), by default all. The laws of a quotient
-hold of the representations that satisfy its invariant, so `data` can ask for that. -/
+dispatcher (`code`), the values of datatypes (`data`), by default all, and the lists of the
+elements of sets and of the keys of maps (`coll`), by default all. The laws of a quotient hold of the
+representations that satisfy its invariant, so `data` can ask for that, and the semantics admits the
+sets and maps whose elements it finds distinct, so `coll` can ask for that. -/
 structure Vals where
   code : Id → Value → Prop
   data : Value → Prop := fun _ => True
+  coll : List Value → Prop := fun _ => True
 
 instance : CoeFun Vals fun _ => Id → Value → Prop := ⟨Vals.code⟩
 
@@ -947,16 +950,18 @@ inductive Has (T : Id → List Ty → Option (Id × List LK)) (Cd : Vals) :
   | wrap {w : Id × Id} (i : Int) : Has T Cd (.wrap w) (.GenericV w.1 i)
   | bool (b : Bool) : Has T Cd .bool (.BoolV b)
   /-- a set of elements of the kind `e`, of a stored type of the erasure of the kind (`StoredAt`),
-  whose elements are distinct where they are primitive (`prims_distinct`) -/
+  whose elements are distinct where they are primitive (`prims_distinct`), and of `Cd.coll` -/
   | mset {e : LK} {A : Option Ty} {A' : Ty} {xs : List Value} (h : ∀ x ∈ xs, Has T Cd e x)
-      (hA : StoredAt A A') (hn : prims_distinct xs = true) : Has T Cd (.mset A e) (.SetV A' xs)
+      (hA : StoredAt A A') (hn : prims_distinct xs = true) (hc : Cd.coll xs) :
+      Has T Cd (.mset A e) (.SetV A' xs)
   /-- a map of keys of the kind `k` and values of the kind `w`, of stored types of the erasures of
-  the kind, whose keys are distinct where they are primitive -/
+  the kind, whose keys are distinct where they are primitive, and of `Cd.coll` -/
   | mmap {k w : LK} {A B : Option Ty} {A' B' : Ty} {xs : List MapEntry} {d : Value}
       (hk : ∀ a b, MapEntry.MapEntry a b ∈ xs → Has T Cd k a)
       (hw : ∀ a b, MapEntry.MapEntry a b ∈ xs → Has T Cd w b)
       (hd : Has T Cd w d) (hA : StoredAt A A') (hB : StoredAt B B')
-      (hn : prims_distinct (entryKeys xs) = true) : Has T Cd (.mmap A B k w) (.MapV A' B' xs d)
+      (hn : prims_distinct (entryKeys xs) = true) (hc : Cd.coll (entryKeys xs)) :
+      Has T Cd (.mmap A B k w) (.MapV A' B' xs d)
   | bv {s : Bool} {w x : Int} (h : 0 < w ∧ 0 ≤ x ∧ x < 2 ^ w.toNat) :
       Has T Cd (.bv s w) (.BVV s w x)
   | char {c : Int} (h : 0 ≤ c ∧ c < 65536) : Has T Cd .char (.CharV c)
@@ -1048,15 +1053,15 @@ theorem has_sub {T : Id → List Ty → Option (Id × List LK)} : ∀ {k k' : LK
     cases k' <;> simp [Sub] at hs
     · exact .any v
     cases h with
-    | mset h hA hn => exact .mset (fun x hx => has_sub hs.2 (h x hx)) (storedAt_sub (by simpa using hs.1) hA) hn
+    | mset h hA hn hc => exact .mset (fun x hx => has_sub hs.2 (h x hx)) (storedAt_sub (by simpa using hs.1) hA) hn hc
   | .mmap A B k w, k', hs, v, h => by
     cases k' <;> simp [Sub] at hs
     · exact .any v
     cases h with
-    | mmap hk hw hd hA hB hn =>
+    | mmap hk hw hd hA hB hn hc =>
       exact .mmap (fun a b hx => has_sub hs.1.2 (hk a b hx)) (fun a b hx => has_sub hs.2 (hw a b hx))
         (has_sub hs.2 hd) (storedAt_sub (by simpa using hs.1.1.1) hA)
-        (storedAt_sub (by simpa using hs.1.1.2) hB) hn
+        (storedAt_sub (by simpa using hs.1.1.2) hB) hn hc
   | .int, k', hs, v, h | .prim, k', hs, v, h | .any, k', hs, v, h | .wrap _, k', hs, v, h
   | .bool, k', hs, v, h | .bv _ _, k', hs, v, h | .real, k', hs, v, h | .char, k', hs, v, h
   | .unit, k', hs, v, h | .sbv _, k', hs, v, h | .fp _ _, k', hs, v, h | .rm, k', hs, v, h

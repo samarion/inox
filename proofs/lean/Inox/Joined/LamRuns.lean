@@ -42,7 +42,7 @@ is complete for `P` (`Inox.Complete.good_of_detC`). -/
 def Decides (O : Oracle) (P : Program) : Prop :=
   ∀ q, ¬ q.IsExt → Inox.Complete.OnP P q → O.answer q = true → Inox.Complete.Good O q
 
-theorem decides {O : Oracle} {PW : Program} (hO : O.Sound) (hR : O.Respects)
+theorem decides {O : Oracle} (hO : O.Sound) (hR : O.Respects)
     (hT : O.Answered) (P : Program) : Decides O P :=
   fun q hq hon ha => Inox.Complete.good_of_detC hO hR hT (hT.true_detC q hq ha) hon
 
@@ -110,7 +110,7 @@ theorem relTs_self {O : Oracle} {P : Program} : ∀ {xs : List Value} {Ts : List
 value of the type `Ts → U` that `j` stands for, and `appFun` answers
 `j` and the arguments `ws`, then `v` has a value at arguments related to values of the normal forms
 of `ws`, of the class of its result type. -/
-theorem fapply_of_appFun {O : Oracle} (hO : O.Sound) {R : InputRead} (hD : Decides O R.program) (hTW : O.TypingWF R.program)
+theorem fapply_of_appFun {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] (hD : Decides O R.program) (hTW : O.TypingWF R.program)
     {K : CMap} (hC : ClassCodes O R.program cd)
     {τ τs : List (Id × Id)} {μ : List (Ty × Id)} {ds : Insts} {fg cg : List (Ty × Id)} {Ts : List Ty} {U : Ty}
     {H : Ty → Bool} {CT : DCodes} {W : List Value → List Value → Prop} {j : Int} {v : Value}
@@ -123,7 +123,7 @@ theorem fapply_of_appFun {O : Oracle} (hO : O.Sound) {R : InputRead} (hD : Decid
   simp only [erase] at hwv
   have hargs : RelTs (CSame O R.program) (erase_all Ts) xs xs := relTs_self hS
   obtain ⟨m, r, hr, hrr⟩ := csame_apply hO hTW hwv hargs hn
-  exact ⟨xs, m, r, hW, fapply_of_apply hO hD hr, (csame_self hrr).2 O world_self⟩
+  exact ⟨xs, m, r, hW, fapply_of_apply hO hD hr, (csame_self hrr).2⟩
 
 /-! ## The arguments -/
 
@@ -457,7 +457,7 @@ function value `w` whose applications have values of the closure of the lambda o
 environment `vs` (`AppsTo`), the answers `a` of the graph of the
 link to `h` at `j` and the arguments `ws` are the values of the lowered body. -/
 theorem runs_of_answer {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
-    (hD : Decides O R.program) (hTW : O.TypingWF R.program) (hCC : ClassCd O R.program cd) {D D' : List Data} {S : List Sig}
+    [KeepsAdmitted O R.program] (hD : Decides O R.program) (hTW : O.TypingWF R.program) (hCC : ClassCd O R.program cd) {D D' : List Data} {S : List Sig}
     {G : Graph} {P : Program} (hG : G = appGraph cd O R L (codesT O R.program cd) D')
     (hsim : LinkSim noGraph G O P R.program (L.sig R) (codesT O R.program cd) (CodeTy O R L) (linkCT O cd R L))
     (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P) {q : LamCode} {h : Id}
@@ -552,7 +552,7 @@ theorem runs_of_answer {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
 /-- **The applications of a code that is an integer run the lambda.** Where the functions `h` of the
 graph apply the codes, and the code of `q` is `j`. -/
 theorem runsIn_of_code {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
-    (hD : Decides O R.program) (hTW : O.TypingWF R.program) (hCC : ClassCd O R.program cd) {D D' : List Data} {S : List Sig}
+    [KeepsAdmitted O R.program] (hD : Decides O R.program) (hTW : O.TypingWF R.program) (hCC : ClassCd O R.program cd) {D D' : List Data} {S : List Sig}
     {G : Graph} {P : Program} (hG : G = appGraph cd O R L (codesT O R.program cd) D')
     (hsim : LinkSim noGraph G O P R.program (L.sig R) (codesT O R.program cd) (CodeTy O R L) (linkCT O cd R L))
     (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P) {q : LamCode} {h : Id}
@@ -614,7 +614,7 @@ of the query are closures `mkClo` (`mkTyping`), a dispatcher applies them, and t
 that of `mkClo h` at `j`. The body `b` has the values of that of the closure, `b0`. -/
 theorem runsIn_of_clo {Hs : List Ty → Ty → Id → Prop} [inst : FunTyping] (hinst : inst = mkTyping Hs)
     {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
-    (hD : Decides O R.program) (hTW : O.TypingWF R.program) (hCC : ClassCd O R.program cd) {D D' : List Data} {S : List Sig}
+    [KeepsAdmitted O R.program] (hD : Decides O R.program) (hTW : O.TypingWF R.program) (hCC : ClassCd O R.program cd) {D D' : List Data} {S : List Sig}
     {G : Graph} {P : Program} (hG : G = appGraph cd O R L (codesT O R.program cd) D')
     (hsim : LinkSim noGraph G O P R.program (L.sig R) (codesT O R.program cd) (CodeTy O R L) (linkCT O cd R L))
     (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P) {q : LamCode} {h : Id}

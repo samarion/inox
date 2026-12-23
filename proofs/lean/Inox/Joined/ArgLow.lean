@@ -979,12 +979,10 @@ termination_by Ts => 2 * sizeOf Ts - 1
 decreasing_by all_goals sigma_dec
 end
 
-set_option warn.sorry false in -- TEMP: `hC` comes from `coll`
 /-- The sets and maps that a value of a first-order kind consists of are as `Cd` asks. -/
 theorem hasColls_of_has {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals} {E : Id → Bool}
-    {C : List Value → Prop} (hE : FoCtors E T) {k : LK} {v : Value} (h : Has T Cd k v) :
-    foK E k = true → HasColls C v := by
-  have hC : ∀ xs, C xs := sorry -- TEMP
+    {C : List Value → Prop} (hC : ∀ xs, Cd.coll xs → C xs) (hE : FoCtors E T) {k : LK} {v : Value}
+    (h : Has T Cd k v) : foK E k = true → HasColls C v := by
   induction h with
   | tupleNil => exact fun _ => .tuple fun x hx => by cases hx
   | tupleCons _ _ ih ihr =>
@@ -997,11 +995,13 @@ theorem hasColls_of_has {T : Id → List Ty → Option (Id × List LK)} {Cd : Va
   | data hc _ _ ih =>
     exact fun hk => .adt (ih (by simpa only [foK] using hE.2 _ _ _ _ hc hk)).tuple_inv
   | tupd _ ih => exact fun hk => ih hk
-  | mset _ _ _ ih => exact fun hk => .set (hC _) fun x hx => ih x hx hk
-  | mmap _ _ _ _ _ _ ihk ihw ihd =>
+  | mset _ _ _ hc ih => exact fun hk => .set (hC _ hc) fun x hx => ih x hx hk
+  | mmap _ _ _ _ _ _ hc ihk ihw ihd =>
     intro hk
     simp only [foK, Bool.and_eq_true] at hk
-    exact .map (hC _) (fun a b hm => ihk a b hm hk.1) (fun a b hm => ihw a b hm hk.2) (ihd hk.2)
+    rw [show entryKeys _ = map_keys _ from
+      (entryKeys_eq_map _).trans (map_keys_eq _).symm] at hc
+    exact .map (hC _ hc) (fun a b hm => ihk a b hm hk.1) (fun a b hm => ihw a b hm hk.2) (ihd hk.2)
   | prim h =>
     exact fun _ => .other (by rintro _ rfl; cases h) (by rintro _ _ _ rfl; cases h)
       (by rintro _ _ rfl; cases h) (by rintro _ _ _ _ rfl; cases h)

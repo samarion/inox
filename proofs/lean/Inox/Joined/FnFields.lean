@@ -89,13 +89,13 @@ theorem partsH_tcv {O : Oracle} {P : Program} (hT : KindsA (pCs P) (pSs P) T τ 
         exact tcvl_erase (by rw [erase_fieldsAt hT hd hc hs]; exact h)
       · cases hF
 
-set_option warn.sorry false in -- TEMP
 /-- The values of the kind of a type are of the type and their closures are type-checked, where the
 function values of the code kinds are. -/
 theorem kA_tcv {O : Oracle} {P : Program} (hT : KindsA (pCs P) (pSs P) T τ dom nm cg)
     (hq : ∀ s tps, dom s tps = true → sortEq (pSs P) s = true → ∀ c Fs,
       ctorTys (pCs P) (pSs P) s (erase_all tps) c = some Fs → EqEv P s (erase_all tps) Fs)
-    (hC : ∀ F g v, cg (erase F) = some g → Cd g v → TCV O P (erase F) v) :
+    (hC : ∀ F g v, cg (erase F) = some g → Cd g v → TCV O P (erase F) v)
+    (hcl : ∀ xs, Cd.coll xs → Dist O P xs) :
     ∀ (n : Nat) (x : Value) (A : Ty), sizeOf x < n → ∀ {k : LK}, kA τ dom nm cg A = some k →
       Lowered.Has T Cd k x → OfTy (pCs P) (pSs P) A x → TCV O P (erase A) x
   | 0, _, _, h, _, _, _, _ => absurd h (Nat.not_lt_zero _)
@@ -114,7 +114,7 @@ theorem kA_tcv {O : Oracle} {P : Program} (hT : KindsA (pCs P) (pSs P) T τ dom 
         cases h with
         | cons h hr =>
         simp only [erase_all]
-        exact .cons (kA_tcv hT hq hC n y A (hs _ (.head _)) hk1 h ho)
+        exact .cons (kA_tcv hT hq hC hcl n y A (hs _ (.head _)) hk1 h ho)
           (ih _ (fun z hz => hs z (.tail _ hz)) hr hks)
     rw [← erase_bareTy]
     replace ho := ofTy_bareTy.mpr ho
@@ -140,13 +140,13 @@ theorem kA_tcv {O : Oracle} {P : Program} (hT : KindsA (pCs P) (pSs P) T τ dom 
       have := List.sizeOf_lt_of_mem hy
       simp only [Value.TupleV.sizeOf_spec] at hsz
       omega
-    | set h he hn =>
+    | @set E E' xs h he hn =>
       obtain ⟨k, hkk, rfl⟩ := Option.map_eq_some_iff.mp hk
       cases hx with
-      | mset hy hA hd =>
+      | mset hy hA hd hc =>
       simp only [erase]
-      have hcoll : ∀ E t xs, Asked (Ask.admitted O P (.SetType E) (.SetV t xs)) := sorry -- TEMP: from `coll`
-      refine .set (tcve_iff.mpr fun y hm => kA_tcv hT hq hC n y _ ?_ hkk (hy y hm) (h y hm))
+      have hcoll : Asked (Ask.admitted O P (.SetType (erase E)) (.SetV E' xs)) := ⟨hcl _ hc⟩
+      refine .set (tcve_iff.mpr fun y hm => kA_tcv hT hq hC hcl n y _ ?_ hkk (hy y hm) (h y hm))
         (storedOk_iff.mpr ⟨he.trans (erase_erase _).symm, hd⟩)
       have := List.sizeOf_lt_of_mem hm
       simp only [Value.SetV.sizeOf_spec] at hsz
@@ -156,20 +156,21 @@ theorem kA_tcv {O : Oracle} {P : Program} (hT : KindsA (pCs P) (pSs P) T τ dom 
       split at hk <;> cases hk
       next hk1 hk2 =>
       cases hx with
-      | mmap hx1 hx2 hxd _ _ hdk =>
+      | mmap hx1 hx2 hxd _ _ hdk hc =>
       simp only [Value.MapV.sizeOf_spec] at hsz
       have hs : ∀ a b, MapEntry.MapEntry a b ∈ es → sizeOf a < n ∧ sizeOf b < n := fun a b h => by
         have := List.sizeOf_lt_of_mem h
         simp only [MapEntry.MapEntry.sizeOf_spec] at this
         omega
       rw [show entryKeys _ = map_keys _ from
-        (entryKeys_eq_map _).trans (map_keys_eq _).symm] at hdk
+        (entryKeys_eq_map _).trans (map_keys_eq _).symm] at hdk hc
       simp only [erase]
-      have hcoll : Asked (Ask.admitted O P (.MapType (erase A) (erase B)) (.MapV A' B' es d)) := sorry -- TEMP: from `coll`
+      have hcoll : Asked (Ask.admitted O P (.MapType (erase A) (erase B)) (.MapV A' B' es d)) :=
+        ⟨hcl _ hc⟩
       exact .map (tcvm_iff.mpr fun a b hm =>
-          ⟨kA_tcv hT hq hC n a A (hs a b hm).1 hk1 (hx1 a b hm) (h1 a b hm),
-            kA_tcv hT hq hC n b B (hs a b hm).2 hk2 (hx2 a b hm) (h2 a b hm)⟩)
-        (kA_tcv hT hq hC n d B (by omega) hk2 hxd hd)
+          ⟨kA_tcv hT hq hC hcl n a A (hs a b hm).1 hk1 (hx1 a b hm) (h1 a b hm),
+            kA_tcv hT hq hC hcl n b B (hs a b hm).2 hk2 (hx2 a b hm) (h2 a b hm)⟩)
+        (kA_tcv hT hq hC hcl n d B (by omega) hk2 hxd hd)
         ⟨storedOk_iff.mpr ⟨hA.trans (erase_erase _).symm, hdk⟩, hB.trans (erase_erase _).symm⟩
     | @adt c s tps fs vs tparams inv eq hc hs hlen hvs vtps he =>
       simp only [kA] at hk

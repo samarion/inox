@@ -199,11 +199,13 @@ theorem fnK_has {O : Oracle} {T : Ty} {k : LK} (h : L.fnK R T = some k)
     {Cd : Vals}
     (hC : ∀ F g ps b e, L.cgFn R (erase F) = some g →
       TCV O R.program (erase F) (.ClosureV ps b e) → Cd g (.ClosureV ps b e))
-    (hCd : HasData R.ctors R.sorts Cd) {x : Value} (hx : OfTy R.ctors R.sorts T x) (ht : TCV O R.program (erase T) x) :
+    (hCd : HasData R.ctors R.sorts Cd)
+    (hcl : ∀ A x, OfTy R.ctors R.sorts A x → TCV O R.program (erase A) x → Cd.CollOf x)
+    {x : Value} (hx : OfTy R.ctors R.sorts T x) (ht : TCV O R.program (erase T) x) :
     Has (L.sig R).kinds Cd k x := by
   obtain ⟨hk, h1, -⟩ := fnK_spec h
   have hA := kindsF_link hk
-  exact kA_hasH (H := fun A v => TCV O R.program (erase A) v) (partsH_tcv (P := R.program) hA) hA hC hCd _ x _
+  exact kA_hasH (H := fun A v => TCV O R.program (erase A) v) (partsH_tcv (P := R.program) hA) hA hC hCd hcl _ x _
     (Nat.lt_succ_self _) hx ht h1
 
 theorem clKs_eq_all (E F : Id → Bool) : ∀ ks : List LK, clKs E F ks = ks.all (clK E F)

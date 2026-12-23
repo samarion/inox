@@ -86,24 +86,6 @@ theorem coded_map {A B t u : Ty} {ys : List MapEntry} {d b : Value}
 
 /-! ## Keys of maps -/
 
-/-- The elements of a set of a first-order type are distinct up to their normal forms. -/
-theorem distinct_fo (hO : O.Sound) {n : Int} {T : Ty} (hF : FoTy P T) :
-    ∀ {xs : List Value}, (∀ x ∈ xs, valTy (pCs P) (pSs P) T x = true) →
-      distinct_values O P n xs = .Ok true → xs.Pairwise fun a b => canonD a ≠ canonD b
-  | [], _, _ => .nil
-  | x :: xs, h, hd => by
-    classical
-    have hx := h x (.head _)
-    have hs := set_contains_c hO.toSoundRest (n := n) fun y hy =>
-      value_eq_canonD hO.toSoundRest hF (h y (.tail _ hy)) hx
-    simp only [distinct_values, without_functions_eq fun y hy => fo_no_closure hF (h y (.tail _ hy)),
-      fo_no_closure hF hx, hs, Bool.false_eq_true, dite_false] at hd
-    by_cases hm : ∃ y ∈ xs, canonD y = canonD x
-    · simp [hm] at hd
-    · simp only [hm, decide_false] at hd
-      exact .cons (fun y hy he => hm ⟨y, hy, he.symm⟩)
-        (distinct_fo hO hF (fun y hy => h y (.tail _ hy)) (by simpa using hd))
-
 /-- The value of an entry is what its key finds, where the keys are distinct. -/
 theorem mget_of_mem {xs : List MapEntry} {d k w : Value}
     (h : (map_keys xs).Pairwise fun a b => canonD a ≠ canonD b) (hm : MapEntry.MapEntry k w ∈ xs) :
@@ -159,6 +141,7 @@ section Main
 variable [FunTyping]
 attribute [local instance] FunCodes.classes
 
+variable [KeepsAdmitted O P]
 variable (hO : O.Sound) (hTW : O.TypingWF P) (hC : ClassCodes O P cd)
   (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d)
   {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P GT) (hF : HasTyFields P) {opn : Bool} (hX : opn = true → ¬IsExt P)
@@ -202,11 +185,12 @@ theorem typed_of_low {E : List Binding} : ∀ {T : Ty},
     have hs := (coded_csame hO hC hK (erase_erase B) tu tv ha hb hc).resolve_right hn
     have hE : CEnv (.admitted O P) O P [] E E := cenv_nil _ _
     have hE' := cenv_cons hE x (sameW_mono (fun _ hW => .inl hW) hs)
-    have hp := predCheck_sound hT.2
+    obtain ⟨hp, hpure⟩ := predCheck_sound hT.2
     have hself := cenv_self hE'
     simp only [env_bind] at hu ⊢
     exact (holds_iff_evals hO hTW hGT hp hself.2.tenvq).2
-      ((evals_cenv (runs_of_sound hO hTW) hGT hp hE').1 ((holds_iff_evals hO hTW hGT hp hself.1.tenvq).1 hu.2))
+      ((evals_cenv (runs_of_sound hO hTW) hGT hp (KeepsAdmitted.lamsOk hO hGT hpure) hE').1
+        ((holds_iff_evals hO hTW hGT hp hself.1.tenvq).1 hu.2))
   | .TupleType Ts, hT =>
     simp only [deepOk] at hT
     simp only [HasTyOk] at ht
