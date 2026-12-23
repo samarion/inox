@@ -538,7 +538,8 @@ theorem runs_of_answer {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
   cases hans'
   have hbT := (ev hO hty hS hP.data (call_ty' hO hty hS hP N) hbody _ r1
     (envTy_bounds hEt hwsT hbs2) (hN N le_rfl)).1
-  exact vk_det hO hsim hS.data hP.data (fun _ _ _ _ => detSorts_spec)
+  exact vk_det hO hsim hS.data hP.data (fun _ _ _ _ h => (kinds_targs h).1)
+    (fun _ _ _ _ => detSorts_spec)
     (fun h' hk' v j j' h1 h2 => by
       have hn : L.qfTy (erase (L.dTy R h')) = false := by simpa using hk'
       obtain ⟨T1, hT1, rfl⟩ := linkCT_ct_cd h1 hn

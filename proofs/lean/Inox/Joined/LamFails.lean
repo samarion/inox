@@ -47,12 +47,11 @@ theorem answer_iff {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
     (hsim : LinkSim G O P R.program (L.sig R) (codesT O R.program cd) (CodeTy O R L) (linkCT O cd R L))
     (hAB : ∀ h ks k, (L.sig R).apps h = some (ks, k) → AppsBoth G O R.program (L.sig R).cmap
       (L.sig R).kinds (codesT O R.program cd) (CodeTy O R L) (linkCT O cd R L) h ks k)
-    {F F' : Id → Option (List Id × Expr)} (hF : Defines noGraph R.program F)
-    (hF' : Defines G P F') {q : LamCode} {h : Id}
+    {F' : Id → Option (List Id × Expr)} (hF' : Defines G P F') {q : LamCode} {h : Id}
     {ps : List Param} {b b' : Expr} {Γ : Id → Option (Expr × LK)} {xs0 : List (Id × Ty)}
     {Ts : List Ty} {U : Ty} {ks : List LK} {k : LK}
     (hl : LamLow R L D q h ps b Γ xs0 Ts U ks k)
-    (hr : reflB R.program (L.sig R) F' 1000
+    (hr : reflB R (L.sig R) F' 1000
       (lamBodyCtx Γ (param_ids ps) (xs0.map Prod.fst) ks) b' (Inox.Bridge.bodyOf q.eq) = true)
     (hlen : ps.length = xs0.length)
     {vs : List Binding} {i : Int} {w : Value}
@@ -88,7 +87,7 @@ theorem answer_iff {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
     obtain ⟨k0, hlow, -⟩ := hl.low
     obtain ⟨-, r1, -, N, hN⟩ := hsim.low hlow hE' rfl _ _ hv
     exact ⟨N, r1, hN N le_rfl⟩
-  · obtain ⟨n, v, hv⟩ := reflB_sound hO hsim.ops hF' hrefl 1000 hr hE' (tyOk_nil _ _) hv
+  · obtain ⟨n, v, hv⟩ := reflB_sound hO hsim.ops (fun _ _ _ _ h => ⟨(kinds_targs h).1, kinds_ctorIn h⟩) hF' hrefl 1000 hr hE' (tyOk_nil _ _) hv
     have hf : fapply noGraph O R.program (max n 0 + 1) (.ClosureV ps b' (.Env [] vs)) xs = .Ok v := by
       rw [fapplyA, dite_eq_right (by omega), hbs1]
       exact (feval_mono_all hO (by omega) b' _).ok hv
@@ -112,15 +111,14 @@ theorem failsAs_of_clo {Hs : List Ty → Ty → Id → Prop} [inst : FunTyping] 
     (hsim : LinkSim G O P R.program (L.sig R) (codesT O R.program cd) (CodeTy O R L) (linkCT O cd R L))
     (hAB : ∀ h ks k, (L.sig R).apps h = some (ks, k) → AppsBoth G O R.program (L.sig R).cmap
       (L.sig R).kinds (codesT O R.program cd) (CodeTy O R L) (linkCT O cd R L) h ks k)
-    {F F' : Id → Option (List Id × Expr)} (hF : Defines noGraph R.program F)
-    (hF' : Defines G P F') {q : LamCode} {h : Id}
+    {F' : Id → Option (List Id × Expr)} (hF' : Defines G P F') {q : LamCode} {h : Id}
     {ps : List Param} {b0 b b' : Expr} {Γ : Id → Option (Expr × LK)} {c : Id} {xs0 : List (Id × Ty)}
     {Ts : List Ty} {U : Ty} {ks : List LK} {k : LK}
     (hl : LamLow R L D q h ps b Γ xs0 Ts U ks k) {As : List Ty} {B' : Ty}
     (hpar : (sigOf q.eq).params = (c, .FunctionType As B') :: xs0) (hAs : xs0.map Prod.snd = As)
     {cs : List (Id × List Ty)}
     (hargs : lamArgsB D (L.sig R).ctors (L.sig R).kinds cs ks (xs0.map Prod.snd) = true)
-    (hr : reflB R.program (L.sig R) F' 1000
+    (hr : reflB R (L.sig R) F' 1000
       (lamBodyCtx Γ (param_ids ps) (xs0.map Prod.fst) ks) b' (Inox.Bridge.bodyOf q.eq) = true)
     (hlen : ps.length = xs0.length)
     {vs : List Binding} {j : Int}
@@ -147,7 +145,7 @@ theorem failsAs_of_clo {Hs : List Ty → Ty → Id → Prop} [inst : FunTyping] 
   obtain ⟨us, hH, hV⟩ := lamArgs_back (K := (L.sig R).cmap) (Cd := CodeTy O R L) (C := codesT O R.program cd)
     (CT := linkCT O cd R L) hargs
     (List.forall₂_map_right_iff.mpr hws)
-  obtain ⟨gg, hgg, hiff⟩ := answer_iff hO hD hTW hC hG hsim hAB hF hF' hl hr hlen hj hB hcd
+  obtain ⟨gg, hgg, hiff⟩ := answer_iff hO hD hTW hC hG hsim hAB hF' hl hr hlen hj hB hcd
     (appsTo_of_runTo hO hb1 fun h => ⟨_, h⟩) (appsTo_of_runTo hO hb2 fun h => ⟨_, h⟩) hE hH hV hbs
   subst hinst
   let _ := mkTyping Hs

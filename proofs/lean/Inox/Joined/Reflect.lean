@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Abstracted
 import Inox.Joined.LamRuns
+import Inox.Joined.BodySteps
 import Inox.Lowered.CheckSound
 import Inox.Lowered.Total
 import Inox.ExprEq
@@ -15,7 +16,7 @@ a lambda may have a value where the body of the input has none.
 
 `reflB` accepts pairs of an expression and one that it is lowered to for which the converse holds
 (`reflB_sound`): each operand that the evaluation of the input reads can't get stuck (`totalB`),
-or has its lowering read as well (`readsB`), with `reflB` again. It follows calls into the bodies
+or has its lowering read as well (`readAll`), with `reflB` again. It follows calls into the bodies
 of the functions, and takes that applications of function values reflect (`AppRefl`), which the
 graph of the link gives. The weakest premise about a let is that its value has one wherever the
 lowered expression does, and this is what `reflB` asks of it.
@@ -410,20 +411,19 @@ theorem FunInsts.mem_of_has {T : FunInsts} {f g : Id} {o : Option (List Ty)}
   exact hp
 
 /-- **Whether `e` has a value wherever `e'`, which it is lowered to, has one**, in at most `n`
-steps, where `F` and `F'` give the parameters and the bodies of the functions of the input and of
-the lowered program (`reflB_sound`). -/
-def reflIn (T : FunInsts) (Q : Program) (S : LSig) (F' : Id → Option (List Id × Expr)) :
+steps, where `F'` gives the parameters and the bodies of the functions of the lowered program (`reflB_sound`). -/
+def reflIn (T : FunInsts) (R : Inox.Joined.InputRead) (S : LSig) (F' : Id → Option (List Id × Expr)) :
     Nat → (Id → Option (Expr × LK)) → Expr → Expr → Bool
   | 0, _, _, _ => false
   | n + 1, Γ, e, e' =>
     let lc := lowersCheck S 1000
-    let re := reflIn T Q S F' n
+    let re := reflIn T R S F' n
     let args (Γ : Id → Option (Expr × LK)) (es es' : List Expr) (ks : List LK) : Bool :=
       decide (es.length = es'.length) && (es.zip es').all (fun p => re Γ p.1 p.2) &&
         lc Γ (.Tuple es) (.Tuple es') (.tuple ks)
     let int2 (a b a' b' : Expr) : Bool :=
       re Γ a a' && lc Γ a a' .int && re Γ b b' && lc Γ b b' .int
-    totalB 1000 Γ e .any || opB Q S Γ re e e' ||
+    totalB 1000 Γ e .any || opB R.program S Γ re e e' ||
     (match ofTrue e' with
       | some x => re Γ e x
       | none => false) ||
@@ -489,24 +489,53 @@ def reflIn (T : FunInsts) (Q : Program) (S : LSig) (F' : Id → Option (List Id 
       | _ => false
     | _, _ => false
 
+/-- The bodies that stand for the body `b` of a function of the parameters `ps` of the kinds `ks`: it
+and what the steps of its simplification that keep its failures make of it. -/
+def fnBodies (R : Inox.Joined.InputRead) (S : LSig) (ps : List Id) (ks : List LK) (b : Expr) : List Expr :=
+  [b, Inox.Joined.bodySimp R.funs R.ctors R.sorts true ⟨S.kinds, S.dtargs⟩ R.simps ps ks b]
+
+/-- The body of a function has a value where one that stands for it has. -/
+theorem fnBodies_ok {O : Oracle} (hO : O.Sound) {R : Inox.Joined.InputRead} {S : LSig}
+    (hK : ∀ c s tps ks, S.kinds c tps = some (s, ks) →
+      S.dtargs s = tps ∧ ∃ fs, CtorIn c fs R.program)
+    {ps : List Id} {ks : List LK} {b b1 : Expr} (h : b1 ∈ fnBodies R S ps ks b)
+    {Cd : Id → Value → Prop} {vs : List Value} (hH : Has S.kinds Cd (.tuple ks) (.TupleV vs))
+    {bs : List Binding} (hbs : bind_all ps vs = .Ok bs) {tys : List TypeBinding}
+    (hv : HasVal noGraph O R.program (.Env tys bs) b1) :
+    HasVal noGraph O R.program (.Env tys bs) b := by
+  rcases List.mem_cons.mp h with rfl | h
+  · exact hv
+  cases List.mem_singleton.mp h
+  revert hv
+  unfold Inox.Joined.bodySimp
+  split
+  · next steps _ =>
+    rintro ⟨n, v, hv⟩
+    refine ⟨n, v, ?_⟩
+    rw [← hv]
+    exact (Inox.Joined.bodySteps_keeps (part := true) hO Inox.FLocal.asmC_local
+      ⟨_, _, _, _, rfl⟩ steps b).2 rfl n _ fun f hf => (List.mem_append.mp hf).elim
+        (Inox.Joined.kindFacts_hold (K := ⟨S.kinds, S.dtargs⟩) hK hH hbs n f) (Inox.Steps.Exact.boolFns_hold n _ f)
+  · exact id
+
 /-- Whether the function `p.2.2` of the query has a value only where the function `p.1` of the input
 has one at the instance `p.2.1`, as far as those of `T` do. -/
-def funReflB (T : FunInsts) (Q : Program) (S : LSig) (F' : Id → Option (List Id × Expr))
+def funReflB (T : FunInsts) (R : Inox.Joined.InputRead) (S : LSig) (F' : Id → Option (List Id × Expr))
     (p : Id × Option (List Ty) × Id) : Bool :=
-  match S.funs p.1 p.2.1, srcOf Q p.1, F' p.2.2 with
+  match S.funs p.1 p.2.1, srcOf R.program p.1, F' p.2.2 with
   | some (_, ks, _), some (tparams, ps, b), some (ys, b') =>
     decide ys.Nodup && decide (ps.length = ks.length) &&
-      reflIn T Q (S.scope p.2.1 tparams) F' 1000
+      (fnBodies R S ps ks b).any fun b => reflIn T R (S.scope p.2.1 tparams) F' 1000
         (Inox.Joined.lamBodyCtx (fun _ => none) ps ys ks) b b'
   | _, _, _ => false
 
 /-- The functions of `T` of which `funReflB` holds together. -/
-def reflFix (Q : Program) (S : LSig) (F' : Id → Option (List Id × Expr)) :
+def reflFix (R : Inox.Joined.InputRead) (S : LSig) (F' : Id → Option (List Id × Expr)) :
     Nat → FunInsts → FunInsts
   | 0, _ => []
   | n + 1, T =>
-    let T' := T.filter (funReflB T Q S F')
-    if T'.length = T.length then T else reflFix Q S F' n T'
+    let T' := T.filter (funReflB T R S F')
+    if T'.length = T.length then T else reflFix R S F' n T'
 
 /-- The functions that `e` calls at instances, to the depth `n`. -/
 def callsIn (S : LSig) : Nat → Expr → List (Id × Option (List Ty))
@@ -519,27 +548,28 @@ def callsIn (S : LSig) : Nat → Expr → List (Id × Option (List Ty))
 
 /-- The functions of `fs`, and those that their bodies call, each with the function that its calls
 are lowered to calls of. -/
-def reflFuns (Q : Program) (S : LSig) : Nat → FunInsts → List (Id × Option (List Ty)) → FunInsts
+def reflFuns (R : Inox.Joined.InputRead) (S : LSig) : Nat → FunInsts → List (Id × Option (List Ty)) → FunInsts
   | 0, T, _ => T
   | _ + 1, T, [] => T
   | n + 1, T, (f, o) :: fs =>
-    if T.any fun p => p.1 == f && instEq p.2.1 o then reflFuns Q S n T fs
-    else match S.funs f o, srcOf Q f with
-      | some (g, _), some (tparams, _, b) =>
-        reflFuns Q S n ((f, o, g) :: T) (callsIn (S.scope o tparams) 1000 b ++ fs)
-      | _, _ => reflFuns Q S n T fs
+    if T.any fun p => p.1 == f && instEq p.2.1 o then reflFuns R S n T fs
+    else match S.funs f o, srcOf R.program f with
+      | some (g, ks, _), some (tparams, ps, b) =>
+        reflFuns R S n ((f, o, g) :: T) 
+          ((fnBodies R S ps ks b).flatMap (callsIn (S.scope o tparams) 1000) ++ fs)
+      | _, _ => reflFuns R S n T fs
 
 /-- Whether the expression `e` of the input has a value wherever `e'`, that it is lowered to, has
 one: `reflIn`, with the functions that `e` calls of which this holds too, recursive ones
 included. -/
-def reflB (Q : Program) (S : LSig) (F' : Id → Option (List Id × Expr)) (n : Nat)
+def reflB (R : Inox.Joined.InputRead) (S : LSig) (F' : Id → Option (List Id × Expr)) (n : Nat)
     (Γ : Id → Option (Expr × LK)) (e e' : Expr) : Bool :=
-  reflIn (reflFix Q S F' 1000 (reflFuns Q S 1000 [] (callsIn S 1000 e))) Q S F'
+  reflIn (reflFix R S F' 1000 (reflFuns R S 1000 [] (callsIn S 1000 e))) R S F'
     n Γ e e'
 
-theorem reflFix_ok {Q : Program} {S : LSig} {F' : Id → Option (List Id × Expr)} :
-    ∀ {n : Nat} {T : FunInsts}, ∀ p ∈ reflFix Q S F' n T,
-      funReflB (reflFix Q S F' n T) Q S F' p = true
+theorem reflFix_ok {R : Inox.Joined.InputRead} {S : LSig} {F' : Id → Option (List Id × Expr)} :
+    ∀ {n : Nat} {T : FunInsts}, ∀ p ∈ reflFix R S F' n T,
+      funReflB (reflFix R S F' n T) R S F' p = true
   | 0, _, _, h => by cases h
   | n + 1, T, p, h => by
     unfold reflFix at h ⊢
@@ -746,58 +776,68 @@ theorem opB_sound {Γ : Id → Option (Expr × LK)}
     have h2 := (feval_mono_all hO (Int.le_max_right m m') e' env').stuck hs
     rw [h1] at h2; cases h2
 
-variable (hF' : Defines G P F') (hA : AppRefl G O Ps S C Cd CT)
+end Sound
 
-include hO hsim hF' hA in
+section Sound
+variable {G : Graph} {O : Oracle} {P : Program} {R : Inox.Joined.InputRead} {S : LSig} {C : Codes}
+  {Cd : Id → Value → Prop} {CT : DCodes} {F' : Id → Option (List Id × Expr)}
+variable (hO : O.Sound) (hsim : OpSim G O P R.program S C Cd CT)
+  (hKd : ∀ c s tps ks, S.kinds c tps = some (s, ks) →
+    S.dtargs s = tps ∧ ∃ fs, CtorIn c fs R.program)
+  (hF' : Defines G P F') (hA : AppRefl G O R.program S C Cd CT)
+
+include hO hsim hKd hF' hA in
 /-- **An expression that `reflIn` accepts has a value wherever the one it is lowered to does.** -/
-theorem reflIn_sound {T : FunInsts} (hT : ∀ p ∈ T, funReflB T Ps S F' p = true) :
+theorem reflIn_sound {T : FunInsts} (hT : ∀ p ∈ T, funReflB T R S F' p = true) :
     ∀ (N : Nat) (m : Int), m.toNat ≤ N → ∀ {S' : LSig}, (∃ Θ, S' = S.at Θ) → ∀ (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : Expr},
-    reflIn T Ps S' F' n Γ e e' = true → ∀ {B : Int} {env env' : Env},
+    reflIn T R S' F' n Γ e e' = true → ∀ {B : Int} {env env' : Env},
     EnvOk G O P S'.cmap C S'.kinds Cd B Γ env env' CT → TyOk O S'.tenv env →
-    HasValAt G O P m env' e' → HasVal noGraph O Ps env e := by
+    HasValAt G O P m env' e' → HasVal noGraph O R.program env e := by
   intro N
   induction N using Nat.strongRecOn with
   | ind N ihN =>
   intro m hm S' hS' n
-  have hsim : OpSim G O P Ps S' C Cd CT := by obtain ⟨Θ, rfl⟩ := hS'; exact hsim.at Θ
-  have hA : AppRefl G O Ps S' C Cd CT := by obtain ⟨Θ, rfl⟩ := hS'; exact hA
-  have hT : ∀ p ∈ T, funReflB T Ps S' F' p = true := by obtain ⟨Θ, rfl⟩ := hS'; exact hT
+  have hsim : OpSim G O P R.program S' C Cd CT := by obtain ⟨Θ, rfl⟩ := hS'; exact hsim.at Θ
+  have hKd : ∀ c s tps ks, S'.kinds c tps = some (s, ks) →
+      S'.dtargs s = tps ∧ ∃ fs, CtorIn c fs R.program := by obtain ⟨Θ, rfl⟩ := hS'; exact hKd
+  have hA : AppRefl G O R.program S' C Cd CT := by obtain ⟨Θ, rfl⟩ := hS'; exact hA
+  have hT : ∀ p ∈ T, funReflB T R S' F' p = true := by obtain ⟨Θ, rfl⟩ := hS'; exact hT
   induction n with
   | zero => intro _ _ _ h; exact Bool.noConfusion (show false = true from h)
   | succ n ih =>
   intro Γ e e' h B env env' hE ht hv
-  have tot : ∀ {a : Expr}, totalB 1000 Γ a .any = true → HasVal noGraph O Ps env a := fun ha =>
+  have tot : ∀ {a : Expr}, totalB 1000 Γ a .any = true → HasVal noGraph O R.program env a := fun ha =>
     let ⟨v, hv, _⟩ := total_ok (envOk_all hE).has (totalB_sound ha) 0
     ⟨0, v, hv⟩
   -- two integer operands
-  have ints : ∀ {a b a' b' : Expr}, reflIn T Ps S' F' n Γ a a' = true →
-      lowersCheck S' 1000 Γ a a' .int = true → reflIn T Ps S' F' n Γ b b' = true →
+  have ints : ∀ {a b a' b' : Expr}, reflIn T R S' F' n Γ a a' = true →
+      lowersCheck S' 1000 Γ a a' .int = true → reflIn T R S' F' n Γ b b' = true →
       lowersCheck S' 1000 Γ b b' .int = true → HasValAt G O P m env' a' → HasValAt G O P m env' b' →
-      ∃ m x y, feval noGraph O Ps m env a = .Ok (.IntV x) ∧
-        feval noGraph O Ps m env b = .Ok (.IntV y) := by
+      ∃ m x y, feval noGraph O R.program m env a = .Ok (.IntV x) ∧
+        feval noGraph O R.program m env b = .Ok (.IntV y) := by
     intro a b a' b' h1 h2 h3 h4 ⟨_, ha'⟩ ⟨_, hb'⟩
     obtain ⟨m, va, vb, hva, hvb⟩ := hasVal_both hO (ih h1 hE ht ⟨_, ha'⟩) (ih h3 hE ht ⟨_, hb'⟩)
     obtain ⟨x, rfl⟩ := low_int hO hsim h2 hE ht hva ha'
     obtain ⟨y, rfl⟩ := low_int hO hsim h4 hE ht hvb hb'
     exact ⟨m, x, y, hva, hvb⟩
   -- a primitive operand
-  have prims : ∀ {a a' : Expr} {v : Value}, reflIn T Ps S' F' n Γ a a' = true →
+  have prims : ∀ {a a' : Expr} {v : Value}, reflIn T R S' F' n Γ a a' = true →
       lowersCheck S' 1000 Γ a a' .prim = true → feval G O P m env' a' = .Ok v →
-      ∃ m, feval noGraph O Ps m env a = .Ok v ∧ IsPrim v = true := by
+      ∃ m, feval noGraph O R.program m env a = .Ok v ∧ IsPrim v = true := by
     intro a a' v h1 h2 ha'
     obtain ⟨m', w, hw⟩ := ih h1 hE ht ⟨_, ha'⟩
     obtain ⟨rfl, hp⟩ := low_prim hO hsim h2 hE ht hw ha'
     exact ⟨m', hw, hp⟩
-  have two : ∀ {a b : Expr} {m m' : Int} {va vb : Value}, feval noGraph O Ps m env a = .Ok va →
-      feval noGraph O Ps m' env b = .Ok vb → feval noGraph O Ps (max m m') env a = .Ok va ∧
-        feval noGraph O Ps (max m m') env b = .Ok vb := fun ha hb =>
+  have two : ∀ {a b : Expr} {m m' : Int} {va vb : Value}, feval noGraph O R.program m env a = .Ok va →
+      feval noGraph O R.program m' env b = .Ok vb → feval noGraph O R.program (max m m') env a = .Ok va ∧
+        feval noGraph O R.program (max m m') env b = .Ok vb := fun ha hb =>
     ⟨(feval_mono_all hO (Int.le_max_left _ _) _ env).ok ha,
       (feval_mono_all hO (Int.le_max_right _ _) _ env).ok hb⟩
   -- the arguments of a call
   have argsV : ∀ {es es' : List Expr} {ks : List LK} {vs' : List Value},
-      (decide (es.length = es'.length) && (es.zip es').all (fun p => reflIn T Ps S' F' n Γ p.1 p.2) &&
+      (decide (es.length = es'.length) && (es.zip es').all (fun p => reflIn T R S' F' n Γ p.1 p.2) &&
         lowersCheck S' 1000 Γ (.Tuple es) (.Tuple es') (.tuple ks)) = true →
-      feval_list G O P m env' es' = .Ok vs' → ∃ m vs, feval_list noGraph O Ps m env es = .Ok vs ∧
+      feval_list G O P m env' es' = .Ok vs' → ∃ m vs, feval_list noGraph O R.program m env es = .Ok vs ∧
         vs.length = es.length ∧ Has S'.kinds Cd (.tuple ks) (.TupleV vs) ∧ VKs S'.cmap C ks vs vs' CT := by
     intro es es' ks vs' h hvs'
     simp only [Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true] at h
@@ -829,9 +869,9 @@ theorem reflIn_sound {T : FunInsts} (hT : ∀ p ∈ T, funReflB T Ps S F' p = tr
     obtain ⟨va, vb, hva, hvb, hop⟩ := binOp_vals hb' hv
     simp only [Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq] at h
     have fin : ∀ {b1 : Expr}, i < 7 → HasValAt G O P m env' b1 →
-        (((reflIn T Ps S' F' n Γ a a' = true ∧ lowersCheck S' 1000 Γ a a' .int = true) ∧
-          reflIn T Ps S' F' n Γ b b1 = true) ∧ lowersCheck S' 1000 Γ b b1 .int = true) →
-        HasVal noGraph O Ps env e := by
+        (((reflIn T R S' F' n Γ a a' = true ∧ lowersCheck S' 1000 Γ a a' .int = true) ∧
+          reflIn T R S' F' n Γ b b1 = true) ∧ lowersCheck S' 1000 Γ b b1 .int = true) →
+        HasVal noGraph O R.program env e := by
       intro b1 hi hv1 ⟨⟨⟨h1, h2⟩, h3⟩, h4⟩
       obtain ⟨k, x, y, hx, hy⟩ := ints h1 h2 h3 h4 ⟨_, hva⟩ hv1
       obtain ⟨w, hw⟩ := opOf_int hi x y
@@ -861,8 +901,8 @@ theorem reflIn_sound {T : FunInsts} (hT : ∀ p ∈ T, funReflB T Ps S F' p = tr
       exact ⟨0, v, by rw [fevalA]; exact hv⟩
     · -- a let
       next x a b =>
-      have fin : ∀ {va : Value} {m : Int}, feval noGraph O Ps m env a = .Ok va →
-          HasVal noGraph O Ps (env_bind env x va) b → HasVal noGraph O Ps env (.Let x a b) := by
+      have fin : ∀ {va : Value} {m : Int}, feval noGraph O R.program m env a = .Ok va →
+          HasVal noGraph O R.program (env_bind env x va) b → HasVal noGraph O R.program env (.Let x a b) := by
         intro va m hva ⟨m', v, hv⟩
         refine ⟨max m m', v, ?_⟩
         rw [fevalA, (feval_mono_all hO (Int.le_max_left m m') a env).ok hva]
@@ -880,7 +920,7 @@ theorem reflIn_sound {T : FunInsts} (hT : ∀ p ∈ T, funReflB T Ps S F' p = tr
         rw [Bool.and_eq_true] at h23
         obtain ⟨h2, h3⟩ := h23
         rw [Bool.or_eq_true, Bool.and_eq_true] at h1
-        obtain ⟨m, va, hva⟩ : HasVal noGraph O Ps env a := by
+        obtain ⟨m, va, hva⟩ : HasVal noGraph O R.program env a := by
           rcases h1 with h1 | ⟨h1, h4⟩
           · exact tot h1
           · obtain ⟨a1, ha1, h1⟩ := List.any_eq_true.mp h1
@@ -896,8 +936,8 @@ theorem reflIn_sound {T : FunInsts} (hT : ∀ p ∈ T, funReflB T Ps S F' p = tr
         exact fin hva (ih h2 (envOk_letDrop hE) (htb va) hv)
     · -- a negation
       next a =>
-      have fin : ∀ {m : Int} {x : Bool}, feval noGraph O Ps m env a = .Ok (.BoolV x) →
-          HasVal noGraph O Ps env (.Not a) := fun ha =>
+      have fin : ∀ {m : Int} {x : Bool}, feval noGraph O R.program m env a = .Ok (.BoolV x) →
+          HasVal noGraph O R.program env (.Not a) := fun ha =>
         ⟨_, _, by rw [fevalA, val_bool' ha]⟩
       simp only [Bool.or_eq_true] at h
       rcases h with h | h
@@ -947,7 +987,7 @@ theorem reflIn_sound {T : FunInsts} (hT : ∀ p ∈ T, funReflB T Ps S F' p = tr
       refine ⟨max m (max m1 m2), .BoolV r, ?_⟩
       have hr' := (Inox.Bridge.value_eq_mono_all hO (P := P) (show m ≤ max m (max m1 m2) by omega) va vb).ok hr
       rw [fevalA, hx, hy]
-      simp only [value_eq_prims hO (Ps := Ps) (P := P) hp, hr']
+      simp only [value_eq_prims hO (Ps := R.program) (P := P) hp, hr']
     · -- a conditional
       next c a b c' a' b' =>
       simp only [Bool.and_eq_true] at h
@@ -955,7 +995,7 @@ theorem reflIn_sound {T : FunInsts} (hT : ∀ p ∈ T, funReflB T Ps S F' p = tr
       obtain ⟨v, hv⟩ := hv
       obtain ⟨x, hx, hv⟩ := ite_val hv
       obtain ⟨m1, hx, -⟩ := prims h1 h2 hx
-      obtain ⟨m2, w, hw⟩ : HasVal noGraph O Ps env (if x then a else b) := by
+      obtain ⟨m2, w, hw⟩ : HasVal noGraph O R.program env (if x then a else b) := by
         cases x
         · simpa using ih h4 hE ht ⟨_, hv⟩
         · simpa using ih h3 hE ht ⟨_, hv⟩
@@ -1053,6 +1093,7 @@ theorem reflIn_sound {T : FunInsts} (hT : ∀ p ∈ T, funReflB T Ps S F' p = tr
       cases he
       rw [Bool.and_eq_true, Bool.and_eq_true] at hb
       obtain ⟨⟨hnd, hlen⟩, hb⟩ := hb
+      obtain ⟨b1, hb1, hb⟩ := List.any_eq_true.mp hb
       simp only [decide_eq_true_eq] at hnd hlen
       obtain ⟨v, hv⟩ := hv
       rw [fevalA] at hv
@@ -1080,8 +1121,8 @@ theorem reflIn_sound {T : FunInsts} (hT : ∀ p ∈ T, funReflB T Ps S F' p = tr
           · cases hθ
           · cases hθ; exact tysAt_of (by simpa using hi)
       obtain ⟨m2, w, hle, hw⟩ := call_of_body hO hf hbs
-        (ihN (m - 1).toNat (by omega) (m - 1) (Nat.le_refl _)
-          (by obtain ⟨Θ, rfl⟩ := hS'; exact ⟨_, rfl⟩) _ hb hE' hTy hv') m1
+        (fnBodies_ok hO hKd hb1 hH hbs (ihN (m - 1).toNat (by omega) (m - 1) (Nat.le_refl _)
+          (by obtain ⟨Θ, rfl⟩ := hS'; exact ⟨_, rfl⟩) _ hb hE' hTy hv')) m1
       refine ⟨m2, w, ?_⟩
       rw [fevalA, (Inox.FMono.le_eval_list fun a _ => feval_mono_all hO hle a env).ok hvs]
       exact hw
@@ -1205,14 +1246,14 @@ theorem reflIn_sound {T : FunInsts} (hT : ∀ p ∈ T, funReflB T Ps S F' p = tr
       exact (fapply_mono_all hO (Int.le_max_left _ _) w vs).ok hr
     · cases h
 
-include hO hsim hF' hA in
+include hO hsim hKd hF' hA in
 /-- **An expression that `reflB` accepts has a value wherever the one it is lowered to does.** -/
 theorem reflB_sound (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : Expr}
-    (h : reflB Ps S F' n Γ e e' = true) {B : Int} {env env' : Env}
+    (h : reflB R S F' n Γ e e' = true) {B : Int} {env env' : Env}
     (hE : EnvOk G O P S.cmap C S.kinds Cd B Γ env env' CT) (ht : TyOk O S.tenv env)
-    (hv : HasVal G O P env' e') : HasVal noGraph O Ps env e :=
+    (hv : HasVal G O P env' e') : HasVal noGraph O R.program env e :=
   let ⟨m, v, hv⟩ := hv
-  reflIn_sound hO hsim hF' hA reflFix_ok _ m (Nat.le_refl _) ⟨S.tenv, rfl⟩ n h hE ht ⟨v, hv⟩
+  reflIn_sound hO hsim hKd hF' hA reflFix_ok _ m (Nat.le_refl _) ⟨S.tenv, rfl⟩ n h hE ht ⟨v, hv⟩
 
 end Sound
 
