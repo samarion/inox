@@ -55,7 +55,7 @@ theorem fnsForward_of_fit (hO : O.Sound) (hTW : O.TypingWF R0.program) (hok : C.
       (fun c s fl hm => ⟨(plainCheck_mem hpl c s fl hm).1, declared_noBagPs hW fl (plainCheck_mem hpl c s fl hm).2⟩)
       ((instances_declared hUD (declCheck_funs hdc) hgt).mono fun u h =>
         declared_noBag hW u h)
-      (fun g ts => callOk_of_vals hvc (List.ne_nil_of_mem hm) g ts)
+      (fun g ts => callOk_of_vals hvc (.inl (List.ne_nil_of_mem hm)) g ts)
       fun ts u ps b tys vars _ hcv => ?_))
     _ w (Nat.lt_succ_self _) _ _ (Nat.lt_succ_self _) hd hck
   refine hL gt hgt ps b tys ?_

@@ -16,6 +16,9 @@ the sorts in them are those that quantifiers range over whose fields are of thes
 -/
 
 namespace Inox.BagInput
+
+/-- The fuel of the checks of the types of elements. -/
+def ownFuel : Nat := 1000
 open Inox.Semantics Inox.Encoded Inox.Input Inox.Joined
 
 /-- The sorts that quantifiers range over whose values are typed where they relate and check

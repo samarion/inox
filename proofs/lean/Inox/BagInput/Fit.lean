@@ -192,11 +192,11 @@ def callOkOf (C : Coverage) (g : Id) (tps : List Ty) : Bool :=
   (polyOf C g).isNone || polyPlain C g || tysEq (erase_all tps) tps
 
 /-- **Values of functions next to functions with type parameters whose bags mention them**: where the
-coverage has kinds of functions, so that the input may hold closures, its functions with type parameters
+coverage has kinds of functions or uninterpreted functions, so that the input may hold closures, its functions with type parameters
 are of `polyPlain`. A closure may call a function at refined type arguments, which `callOkOf` doesn't
 take of the others. -/
 def valsPlainCheck (C : Coverage) : Bool :=
-  C.fnKinds.isEmpty || C.defs.all fun d => d.2.1.isEmpty || polyPlain C d.1
+  C.fnKinds.isEmpty && C.sig.unint.isEmpty || C.defs.all fun d => d.2.1.isEmpty || polyPlain C d.1
 
 /-- `K0` with the elements and the calls that the encoder takes. -/
 noncomputable def K_of (C : Coverage) : EncCfg :=
@@ -1757,10 +1757,13 @@ def InvFit (C : Coverage) (R0 : InputRead) : Prop :=
 
 theorem FnsFit.inv (h : FnsFit C R0) : InvFit C R0 := fun _ g _ _ => h g
 
-/-- Where the coverage has kinds of functions, `valsPlainCheck` makes every call one of `callOkOf`. -/
-theorem callOk_of_vals (h : valsPlainCheck C = true) (hne : C.fnKinds ≠ []) (g : Id) (tps : List Ty) :
-    callOkOf C g tps = true := by
-  simp only [valsPlainCheck, Bool.or_eq_true, List.isEmpty_iff, hne, false_or, List.all_eq_true] at h
+/-- Where the coverage has kinds of functions or uninterpreted functions, `valsPlainCheck` makes every
+call one of `callOkOf`. -/
+theorem callOk_of_vals (h : valsPlainCheck C = true) (hne : C.fnKinds ≠ [] ∨ C.sig.unint ≠ []) (g : Id)
+    (tps : List Ty) : callOkOf C g tps = true := by
+  have hne' : ¬(C.fnKinds = [] ∧ C.sig.unint = []) := fun ⟨a, b⟩ => hne.elim (· a) (· b)
+  simp only [valsPlainCheck, Bool.or_eq_true, Bool.and_eq_true, List.isEmpty_iff, hne', false_or,
+    List.all_eq_true] at h
   simp only [callOkOf, Bool.or_eq_true]
   cases hp : polyOf C g with
   | none => exact .inl (.inl rfl)

@@ -38,7 +38,7 @@ inductive RefTy (N : Names) (pos : Ty → Kind → Prop) (pred : Kind → Id →
 
 /-- What the encodings of the functions of the type `ts → u` take, of its parameters `ts'` in the encoding: the
 arguments of the types without refinements correspond, and are the same where their encodings are; the results do
-in one direction; the encoded program admits the encodings of the functions, and each admitted function has one;
+in one direction; the encoded program admits the encodings of the functions of the type, and each admitted function has one;
 and typed arguments of the encoding relate to typed ones. Where bodies may have assumptions, functions have to be
 total and their parameters without refinements. -/
 structure FnEnc (O : Oracle) (Ps P : Program) (N : Names) (R : Nat → Value → Value → Prop)
@@ -48,7 +48,7 @@ structure FnEnc (O : Oracle) (Ps P : Program) (N : Names) (R : Nat → Value →
   sameA : SameTy O Ps P N R E T0 S (.TupleType (erase_all ts)) (.tuple ks)
   res0 : EncPos O Ps P N R E T0 S (erase u) k
   sameR : SameTy O Ps P N R E T0 S (erase u) k
-  adm : ∀ f f', RelE O P N R E T0 S (.fn ks k) f f' →
+  adm : ∀ vars f f', O.has_type Ps (.Env [] vars) f (.FunctionType ts u) = true → RelE O P N R E T0 S (.fn ks k) f f' →
     admissible O P (O.lambdas P) (encTy N (erase (.FunctionType ts u))) f' = true →
       admitted O P (encTy N (erase (.FunctionType ts u))) f' = true
   fwd : ∀ f, admitted O Ps (erase (.FunctionType ts u)) f = true → ∃ w f', equiv_value f w = true ∧
@@ -137,7 +137,7 @@ theorem fn_refEnc {ts ts' : List Ty} {u u' : Ty} {ks : List Kind} {k : Kind}
       rw [het, hps, h.erased]
     · simp only [env_types, Inox.Bridge.resolve_empty hO]
       rw [admitted_erase (u := encTy N (erase (.FunctionType ts u))) (by rw [← e0, erase_erase])]
-      exact h.adm f f' hr.1 (by rw [ee]; exact hr.2)
+      exact h.adm vars f f' hf hr.1 (by rw [ee]; exact hr.2)
   refine ⟨e0, pair, fun vars f hf => ?_⟩
   obtain ⟨-, -, -, -, had⟩ := fn_parts hO hT hf
   obtain ⟨w, f', q, hr, hc⟩ := h.fwd f (by rwa [admitted_erase (u := .FunctionType ts u) (erase_erase _)])
