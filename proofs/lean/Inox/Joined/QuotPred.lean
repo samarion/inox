@@ -174,4 +174,208 @@ theorem eqvP_lowered [G.Reads] [S.Selects Gs] (hO : O.Sound) (hTW : O.TypingWF P
   · cases Inox.Quotient.call_ok_det hO hc h'
     exact hans.symm.trans ht
 
+/-! ## The truth of a predicate on two graphs -/
+
+/-- An expression whose value, where it has one, is a Boolean: a comparison, a negation, an
+implication, a test of a constructor or a Boolean literal. -/
+def leafB : Expr → Bool
+  | .Equals _ _ | .LessThan _ _ | .GreaterThan _ _ | .LessEquals _ _ | .GreaterEquals _ _
+  | .Not _ | .Implies _ _ | .IsConstructor _ _ | .BooleanLiteral _ => true
+  | _ => false
+
+theorem leafB_bool {A : Asm} {G : Graph} {O : Oracle} {P : Program} {n : Int} {env : Env} {e : Expr}
+    (hl : leafB e = true) {v : Value} (h : fevalA A G O P n env e = .Ok v) : ∃ b, v = .BoolV b := by
+  cases e <;> simp only [leafB, Bool.false_eq_true] at hl <;> rw [fevalA] at h <;>
+    (repeat' split at h) <;> cases h <;> exact ⟨_, rfl⟩
+
+/-- A proposition that holds or fails on any graph that answers none of the functions of `B` as it does
+on any other: quantifiers, negations, implications, equivalences and conditionals of propositions,
+over held expressions whose values are Booleans (`leafB`). -/
+def heldTP (Q : Id → Bool) (B : List Id) : Expr → Bool
+  | .Forall _ b => heldTP Q B b
+  | .PropNot a => heldTP Q B a
+  | .PropImplies a b | .PropEquals a b => heldTP Q B a && heldTP Q B b
+  | .PropIf c a b => heldTP Q B c && heldTP Q B a && heldTP Q B b
+  | e => !Inox.FMono.propForm e && leafB e && heldE Q B e
+
+theorem opt_bool_eq {a b : Option Bool} (h1 : a = some true ↔ b = some true)
+    (h2 : a = some false ↔ b = some false) : a = b := by
+  rcases a with _ | _ | _ <;> rcases b with _ | _ | _ <;> simp_all
+
+section
+variable {O : Oracle} {fs : List FunDef} {cs : List Constructor} {ss : List ADTSort}
+  {is : List Interpretation} {eqs : FunctionEquality} {ft : FunctionTypes} {Q : Id → Bool} {B : List Id}
+
+local notation "PP" => Program.Program fs cs ss is eqs ft
+
+/-- A held Boolean expression holds or fails on any two graphs alike. -/
+theorem ftruth_graphs_leaf (hB : heldFuns Q fs B = true) (hI : (invNames ss).all B.contains = true)
+    {G G' : Graph} (hG : ∀ f, B.contains f = true → G f = none)
+    (hG' : ∀ f, B.contains f = true → G' f = none) (hS : ∀ s, Q s = true → G.sel s = none ∧ G'.sel s = none)
+    {e : Expr} (he : Inox.FMono.propForm e = false ∧ leafB e = true ∧ heldE Q B e = true)
+    {fuel : Int} {env : Env} {r : Bool} (h : ftruthA (asmC G O PP) G O PP fuel env e = .Ok r) :
+    ftruthA (asmC G' O PP) G' O PP fuel env e = .Ok r := by
+  rw [Inox.FMono.ftruthA_leaf _ _ _ _ _ _ he.1] at h ⊢
+  cases hv : fevalA (asmC G O PP) G O PP fuel env e with
+  | Ok v =>
+    rw [hv] at h
+    obtain ⟨c, rfl⟩ := leafB_bool he.2.1 hv
+    rw [held_graph hB hI hG hG' hS he.2.2 hv]
+    exact h
+  | Stuck => rw [hv] at h; cases h
+  | OutOfFuel => rw [hv] at h; cases h
+
+/-- **A held proposition holds or fails on any two graphs alike**, in a program whose functions are
+total: those that answer none of the functions of `B`, where `B` holds the functions that its
+functions call. The quantifiers have the same truth on both, as their instances do. -/
+theorem ftruth_graphs (hO : O.Sound) (hpf : partialFns PP = false) (hB : heldFuns Q fs B = true)
+    (hI : (invNames ss).all B.contains = true) :
+    ∀ e, heldTP Q B e = true → ∀ {G G' : Graph}, (∀ f, B.contains f = true → G f = none) →
+      (∀ f, B.contains f = true → G' f = none) → (∀ s, Q s = true → G.sel s = none ∧ G'.sel s = none) →
+      ∀ fuel env r, ftruthA (asmC G O PP) G O PP fuel env e = .Ok r →
+        ftruthA (asmC G' O PP) G' O PP fuel env e = .Ok r
+  | e, he, G, G', hG, hG', hS, fuel, env, r, h => by
+    have ih : ∀ a, sizeOf a < sizeOf e → heldTP Q B a = true → ∀ {G G' : Graph},
+        (∀ f, B.contains f = true → G f = none) → (∀ f, B.contains f = true → G' f = none) →
+        (∀ s, Q s = true → G.sel s = none ∧ G'.sel s = none) →
+        ∀ fuel env r, ftruthA (asmC G O PP) G O PP fuel env a = .Ok r →
+          ftruthA (asmC G' O PP) G' O PP fuel env a = .Ok r :=
+      fun a _ ha => ftruth_graphs hO hpf hB hI a ha
+    cases e
+    case Forall ps b =>
+      simp only [heldTP] at he
+      -- the instances have the same truth on both graphs
+      have hinst : ∀ {G G' : Graph}, (∀ f, B.contains f = true → G f = none) →
+          (∀ f, B.contains f = true → G' f = none) → (∀ s, Q s = true → G.sel s = none ∧ G'.sel s = none) →
+          ∀ m env vs r, ftinstanceA (asmC G O PP) G O PP m env ps vs b = .Ok r →
+            ftinstanceA (asmC G' O PP) G' O PP m env ps vs b = .Ok r := by
+        intro G G' hG hG' hS m env vs r h
+        cases env with
+        | Env tys vars =>
+          simp only [ftinstanceA] at h ⊢
+          cases hbs : bind_all (param_ids ps) vs with
+          | Ok bs => rw [hbs] at h; exact ih b (by simp) he hG hG' hS _ _ _ h
+          | Stuck => rw [hbs] at h; cases h
+          | OutOfFuel => rw [hbs] at h; cases h
+      have hS' : ∀ s, Q s = true → G'.sel s = none ∧ G.sel s = none := fun s hs => (hS s hs).symm
+      have hq : asmC G O PP env ps b = asmC G' O PP env ps b := by
+        apply opt_bool_eq
+        · rw [Inox.FLocal.asmC_true_iff_total hO hpf, Inox.FLocal.asmC_true_iff_total hO hpf]
+          exact forall_congr' fun vs => imp_congr_right fun _ =>
+            ⟨fun ⟨m, hm⟩ => ⟨m, hinst hG hG' hS _ _ _ _ hm⟩, fun ⟨m, hm⟩ => ⟨m, hinst hG' hG hS' _ _ _ _ hm⟩⟩
+        · rw [Inox.FLocal.asmC_false_iff hO, Inox.FLocal.asmC_false_iff hO]
+          exact exists_congr fun vs => and_congr_right fun _ => and_congr_right fun _ =>
+            ⟨fun ⟨m, hm⟩ => ⟨m, hinst hG hG' hS _ _ _ _ hm⟩, fun ⟨m, hm⟩ => ⟨m, hinst hG' hG hS' _ _ _ _ hm⟩⟩
+      rw [ftruthA] at h ⊢
+      rw [← hq] ; exact h
+    case PropNot a =>
+      simp only [heldTP] at he
+      rw [ftruthA] at h ⊢
+      split at h
+      · next c hc => rw [ih a (by simp) he hG hG' hS _ _ _ hc] ; exact h
+      all_goals cases h
+    case PropImplies a b =>
+      simp only [heldTP, Bool.and_eq_true] at he
+      rw [ftruthA] at h ⊢
+      split at h
+      · next c hc =>
+        rw [ih a (by simp ; omega) he.1 hG hG' hS _ _ _ hc]
+        split at h
+        · next hct => simp only [hct, dite_true] ; exact ih b (by simp) he.2 hG hG' hS _ _ _ h
+        · next hct => simp only [hct] ; exact h
+      all_goals cases h
+    case PropEquals a b =>
+      simp only [heldTP, Bool.and_eq_true] at he
+      rw [ftruthA] at h ⊢
+      split at h
+      · next c hc =>
+        rw [ih a (by simp ; omega) he.1 hG hG' hS _ _ _ hc]
+        split at h
+        · next d hd => rw [ih b (by simp) he.2 hG hG' hS _ _ _ hd] ; exact h
+        all_goals cases h
+      all_goals cases h
+    case PropIf c a b =>
+      simp only [heldTP, Bool.and_eq_true] at he
+      rw [ftruthA] at h ⊢
+      split at h
+      · next d hd =>
+        rw [ih c (by simp ; omega) he.1.1 hG hG' hS _ _ _ hd]
+        split at h
+        · next hdt => simp only [hdt, dite_true] ; exact ih a (by simp ; omega) he.1.2 hG hG' hS _ _ _ h
+        · next hdt => simp only [hdt] ; exact ih b (by simp) he.2 hG hG' hS _ _ _ h
+      all_goals cases h
+    all_goals first
+      | (simp only [heldTP, Bool.and_eq_true, Bool.not_eq_true', Inox.FMono.propForm] at he; done)
+      | exact ftruth_graphs_leaf hB hI hG hG' hS
+          (by simp only [heldTP, Bool.and_eq_true, Bool.not_eq_true'] at he; exact ⟨he.1.1, he.1.2, he.2⟩) h
+termination_by e => sizeOf e
+end
+
+/-- The semantics decides the proposition of each call of the equivalence `f` on `x` and `y`, with
+some fuel: the form of the decidedness that the laws of the equivalences may assume. -/
+def PredDecided (O : Oracle) (Ps : Program) (f : Id) (tps : List Ty) (x y : Value) : Prop :=
+  ∀ n t env, call O Ps false n f tps [] [x, y] = .Ok (.PropV t env) →
+    ∃ m b, ftruth noGraph O Ps m env t = .Ok b
+
+/-- The decidedness of the semantics holds on a graph that answers none of the held functions, where
+the propositions of the calls are held (`heldTP`): the oracle answers them as the semantics decides
+them (`ftruth_prop`), and the graph decides them alike (`ftruth_graphs`). -/
+theorem predDecidedOn_of {Gs : Graph} {O : Oracle} {fs : List FunDef} {cs : List Constructor}
+    {ss : List ADTSort} {is : List Interpretation} {eqs : FunctionEquality} {ft : FunctionTypes}
+    (hO : O.Sound) (hTW : O.TypingWF (.Program fs cs ss is eqs ft))
+    (hpf : partialFns (.Program fs cs ss is eqs ft) = false)
+    (hh : heldOk fs cs ss = true) (hG : HeldOn Gs fs cs ss) {f : Id} {tps : List Ty} {x y : Value}
+    (hT : ∀ n t env, call O (.Program fs cs ss is eqs ft) false n f tps [] [x, y] = .Ok (.PropV t env) →
+      Inox.FMono.propForm t = true ∧ heldTP (nonRep cs ss) (heldSet fs cs ss) t = true)
+    (hd : PredDecided O (.Program fs cs ss is eqs ft) f tps x y) :
+    PredDecidedOn Gs O (.Program fs cs ss is eqs ft) f tps x y := by
+  intro n t env hc
+  obtain ⟨hp, ht⟩ := hT n t env hc
+  obtain ⟨m, b, hb⟩ := hd n t env hc
+  simp only [heldOk, Bool.and_eq_true] at hh
+  refine ⟨m, b, ftruth_graphs hO hpf hh.1 hh.2 t ht (fun _ _ => rfl) hG.1
+    (fun s hs => ⟨rfl, hG.2 s hs⟩) _ _ _ hb, ?_⟩
+  exact (Inox.Truth.ftruth_prop hO hTW hp hb).2.1
+
+/-- **`eqvP_lowered` from the decidedness of the semantics** (`PredDecided`), in a program whose
+functions are total and where the body of the equivalence is held (`heldTP`): what `classOk_of` needs
+of an equivalence that is a predicate. -/
+theorem eqvP_lowered_of [G.Reads] [S.Selects Gs] (hO : O.Sound) (hTW : O.TypingWF Ps)
+    (hS : ApplyLams S) (hLam : LamOk CT S C Cd Gs G O Ps)
+    (hK : ∀ g, S.consts g = true → ConstOk G O P g)
+    (hM : ∀ g kk, S.merges g kk = true → MergeOk G O P g kk) (hAp : AppsOk Gs G O Ps S C Cd CT)
+    (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)
+    (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none →
+      G g = none ∨ AnsCall Gs G O Ps S.kinds Cd S.cmap C CT f o g ks k)
+    (hsrc : Source Gs G O Ps P S C Cd CT)
+    (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧
+      ∀ ts, S.inlT f = some ts → ts = tparams)
+    (hpt : partialFns Ps = true → S.isPartial = true) (hpf : partialFns Ps = false)
+    (hheld : ∀ fs cs ss is eqs ft, Ps = .Program fs cs ss is eqs ft →
+      heldOk fs cs ss = true ∧ HeldOn Gs fs cs ss)
+    {f g : Id} {k : LK} {tps : List Ty} {o : Option (List Ty)}
+    (hL : PredLow Gs G Ps P S f g o [k, k])
+    (hb : ∀ fs cs ss is eqs ft, Ps = .Program fs cs ss is eqs ft → ∀ tparams params body,
+      FunIn f tparams params body Ps → heldTP (nonRep cs ss) (heldSet fs cs ss) body = true)
+    (ho : ∀ θ, o = some θ → θ = tps)
+    (hh : ∀ fs cs ss is eqs ft, Ps = .Program fs cs ss is eqs ft → (heldSet fs cs ss).contains f = true)
+    (hcl : closedTys tps = true)
+    {x y x' y' : Value} (hx : Has S.kinds Cd k x) (hy : Has S.kinds Cd k y)
+    (hvx : VK S.cmap C k x x' CT) (hvy : VK S.cmap C k y y' CT)
+    (htot : ∃ n, (∃ b, call O Ps false n f tps [] [x, y] = .Ok (.BoolV b)) ∨
+      ∃ t env, call O Ps false n f tps [] [x, y] = .Ok (.PropV t env))
+    (hdec : PredDecided O Ps f tps x y) :
+    ∃ n β, ptruth G O P n g [] [x', y'] = .Ok β ∧ (β = true ↔ Inox.Quotient.EqvH O Ps f tps x y) := by
+  refine eqvP_lowered hO hTW hS hLam hK hM hAp hF hC hG hsrc hInl hpt hheld hL ho hh hcl hx hy hvx hvy
+    htot ?_
+  cases Ps with
+  | Program fs cs ss is eqs ft =>
+    obtain ⟨h1, h2⟩ := hheld _ _ _ _ _ _ rfl
+    refine predDecidedOn_of hO hTW hpf h1 h2 (fun n t env hc => ?_) hdec
+    obtain ⟨tparams, params, params', body, body', hFS, -, -, -, -, hp, -⟩ := hL.low
+    obtain ⟨-, bs, -, hbody⟩ := fcall_inv hL.free hFS (call_heldOn h1 h2 (hh _ _ _ _ _ _ rfl) hc)
+    rw [Inox.FMono.feval_propForm hp] at hbody
+    cases hbody
+    exact ⟨hp, hb _ _ _ _ _ _ rfl _ _ _ hFS⟩
+
 end Inox.Joined
