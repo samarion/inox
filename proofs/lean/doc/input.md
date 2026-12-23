@@ -405,6 +405,21 @@ the same up to the names of their parameters, of integers or Booleans, whose
 bodies have integers or Booleans as values, is `true`, which the oracle
 determines (`lamEq_det`) ([`LamBodies.lean`](../Inox/LamBodies.lean)).
 
+Under a quantifier, the facts of a step include the types of the parameters and
+the conditions around the position ([`ParamFacts.lean`](../Inox/ParamFacts.lean)).
+Under partial functions a quantifier skips the instances that get stuck, so a
+step in its body must also keep stuckness (`StuckG`). It does in three cases:
+
+- what it rewrites never gets stuck (`noStuck`): literals, bound variables,
+  lambdas, and lets, constructions, selections, applications of lambdas and
+  calls of these;
+- its result gets stuck where what it rewrites does (`keepsStuck`): a selection
+  from a construction whose other arguments never get stuck, and the
+  application of a lambda;
+- both have the same results (`revCheck`, and `boolTermEquiv` between terms
+  whose values are Booleans, as told from the types of variables and from the
+  bodies of the functions and lambdas that they apply).
+
 At the positions of propositions, where a step only needs to keep whether the
 proposition holds or fails, `Closures.lean` also takes the checks of the second
 table of `Steps/Table.lean` (`truthTable`, `TruthRefines`): a quantifier over
