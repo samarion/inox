@@ -63,8 +63,8 @@ def lamLowB (R : InputRead) (L : Link) (D : List Data) (e : Equation) (kd : Id �
     (vs : List Id) (ps : List Param) (b : Expr) (as : List (Id × Id)) (xs : List (Id × Ty)) : Bool :=
   match L.appTy R h, (L.sig R).apps h with
   | some (.FunctionType _ U), some (ks, k) =>
-    argKindsB (plainDatas D) ks (xs.map Prod.snd) &&
-    (plainDatas D).all (plainData D (plainDatas D)) && decide (xs.map Prod.fst).Nodup &&
+    argKindsB (foDatas D) ks (xs.map Prod.snd) &&
+    (foDatas D).all (foData D (foDatas D)) && decide (xs.map Prod.fst).Nodup &&
     as.all (fun p => decide (p.2 ∉ xs.map Prod.fst)) &&
     (opBodies L (Inox.Bridge.bodyOf e)
       (b :: simpBodies R (lamBodyStep R (stepResTy (erase U))) vs ps b)).any (fun b =>

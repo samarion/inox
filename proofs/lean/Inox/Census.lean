@@ -483,6 +483,9 @@ def forallPairs : Nat → Expr → Expr → List (Expr × Expr)
 where the lowering of the constraint at their position stops. -/
 def census (certificate : Logos.Sexp) (checked : Checked) (R : InputRead) (r : TermSteps) : List String :=
   let L := Link.choose certificate checked R r
+  let ps := chooseParts R r L
+  let R := R.addParts ps
+  let L := L.addParts ps
   let S := L.sig R
   let Γ := L.ctx R
   let Γt := varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query
