@@ -72,15 +72,16 @@ theorem coded_of_ck {G : Id → Bool} {Fn : LK → Ty → Bool} {D : Id → Id �
     · next i s tps =>
       simp only [Bool.or_eq_true, Bool.and_eq_true] at hk
       rcases hk with hk | hk
-      · obtain ⟨c, xs, Fs, rfl, hF, tx⟩ := tcv_adt tx
+      · obtain ⟨c, xs, Fs, rfl, hF, txs⟩ := tcv_adt tx
         cases vk_data.mp h1 with | mk hc1 hk1 r1 =>
+        have r1 := vks_rels.mpr r1
         have hsc := hD _ _ _ hk
         obtain ⟨_, hk3, hks⟩ := ckSort_ctor hsc hF
         obtain rfl := hKF hk1 hk3
         rw [hk1] at hk3; cases hk3
         simp only [Value.ADTV.sizeOf_spec] at hs
         exact .adt hc1 (by simp only [ckSort, Bool.and_eq_true, Bool.not_eq_true'] at hsc; exact hsc.1) hF
-          (codedL_of ih (fun x hx => by have := List.sizeOf_lt_of_mem hx; omega) (cks_forall hks) tx r1)
+          (codedL_of ih (fun x hx => by have := List.sizeOf_lt_of_mem hx; omega) (cks_forall hks) txs r1)
       · exact .fo hk.2 h1
     · next A e T =>
       simp only [Bool.or_eq_true, Bool.and_eq_true] at hk
@@ -398,8 +399,9 @@ theorem coded_of_clo (hS : L.CloSorts R S) : ∀ (n : Nat) (U : Ty) {x a : Value
     generalize hi : L.nm s Us = i at *
     subst hsi hU
     simp only [erase, herase] at tx ⊢
-    obtain ⟨c, xs, Fs, rfl, hF, tx⟩ := tcv_adt tx
-    cases vk_data.mp h1 with | mk hc hk h1 =>
+    obtain ⟨c, xs, Fs, rfl, hF, txs⟩ := tcv_adt tx
+    cases vk_data.mp h1 with | mk hc hk hr =>
+    have h2 := vks_rels.mpr hr
     have hse : sortEq (pSs R.program) (L.srt i) = false :=
       show sortEq R.sorts (L.srt i) = false by simp [sortEq, hsl]
     refine .adt hc hse hF ?_
@@ -501,7 +503,7 @@ theorem coded_of_argN
     simp only [erase] at tx ⊢
     refine coded_of_classOk ?_ tx h1
     simp only [Link.classOk, ck, Bool.or_eq_true, Bool.and_eq_true]
-    exact .inl ⟨⟨by rw [argL_argK ha]; exact argL_foK ha, hkt⟩, hk⟩
+    exact .inl ⟨⟨by rw [argL_argK ha]; exact argL_foK (dsIn_link L R) (plainSorts_erased hS) ha, hkt⟩, hk⟩
   | .ADTType s Us, hT, x, a, tx, h1 => by
     simp only [Link.argN, Bool.or_eq_true, Bool.and_eq_true] at hT
     rcases hT with hT | ⟨-, hk⟩
@@ -630,7 +632,7 @@ theorem param_typed_data {s : Bool} {R : InputRead} {L : Link} {D : List Data} (
   have tv := tcv_of_type hO hTW (T := erase T) (by rw [erase_erase]; exact htc) hv
   have hp : plainField (L.cloSorts R) (L.ins R) (erase T) = true := by
     rw [hTs] at hcA ⊢
-    simpa only [plainField, Link.cloArg] using hcA
+    simpa only [plainField, Link.cloArg, Link.ins] using hcA
   have := coded_of_clo hcl _ (erase T) (Nat.lt_succ_self _) hp tv hvk
   rwa [erase_erase] at this
 

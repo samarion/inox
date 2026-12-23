@@ -8471,7 +8471,7 @@ structure LinkTyped (O : Oracle) (R : InputRead) (r : TermSteps) (L : Link) : Pr
 
 /-- The fields of the datatypes of `eqSorts` are of kinds of `elK`. -/
 theorem link_eqKinds {L : Link} {R : InputRead} {c s : Id} {tps : List Ty} {ks : List LK}
-    (hk : (L.sig R).kinds c = some (s, tps, ks)) (hs : (L.sig R).eqSorts s = true) :
+    (hk : (L.sig R).kinds c tps = some (s, ks)) (hs : (L.sig R).eqSorts s = true) :
     elKs (L.sig R).eqSorts ks = true := by
   have e1 : (L.sig R).eqSorts = (L.eqList R).contains := rfl
   rw [e1] at hs ⊢
@@ -8581,14 +8581,15 @@ def linkBuild (R : InputRead) (r : TermSteps) (L : Link) : Inox.TypedTerms.Build
 /-- The keys of maps that the conclusions of typings read are as `KeyOk` asks. -/
 theorem linkBuild_key {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps} {L : Link}
     (hTW : O.TypingWF R.program) {C : Codes}
-    (hK : ∀ c d c', (L.sig R).ctors c = some c' → (L.sig R).ctors d = some c' → c = d) :
+    (hK : ∀ c tps d tps' c', (L.sig R).ctors c tps = some c' →
+      (L.sig R).ctors d tps' = some c' → c = d) :
     Inox.TypedTerms.KeyOk O R.program (L.sig R).cmap C (linkBuild R r L).key := by
   intro tenv U k h
   simp only [linkBuild, Bool.and_eq_true] at h
   have hF := fun bs a => Inox.TypedTerms.foTy_ok hO hTW h.1 (bs := bs) (a := a)
   exact ⟨hF, fun bs a b ha hb => Inox.TypedTerms.cmpTy_ok hO hTW tenv U h.1 bs a b ha hb
     (foV_noClo (hF bs a ha)) (foV_noClo (hF bs b hb)),
-    fun CT => vk_keepsD hK (ElCtors.fo fun _ _ _ _ => link_eqKinds) h.2⟩
+    fun CT => vk_keepsD hK (ElCtors.fo ⟨link_kindsFn L R, fun _ _ _ _ => link_eqKinds⟩) h.2⟩
 
 open Eo SmtEval Smtm in
 /-- The clauses that conclude that the terms `ks` are of the types of the typing symbols of the
@@ -11243,7 +11244,7 @@ theorem aw_values {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF 
     rw [hT] at hTT
     cases hTT
     obtain ⟨p, hp, rfl⟩ := List.mem_map.mp hy
-    have hv := (awit_vh (CT := CT) hO hTW hM hRC hC hwv (hw p hp _ hT) (lowerT_low _ _ _ _ _ _)).1
+    have hv := (awit_vh (K := (L.sig R).cmap) (CT := CT) hO hTW hM hRC hC hwv (hw p hp _ hT) (lowerT_low R.ctors R.sorts _ _ T v)).1
     exact ⟨hwv, hv.elim vk_any_of_vr And.left, hv.imp_right And.right⟩
   · obtain ⟨p, hp, rfl⟩ := List.mem_map.mp hy
     have hc := hw p hp _ hT
@@ -12203,33 +12204,20 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
   have hBI : InvsBool O R.program := invsBool_sound hO hinvb
   have hIH : InvsHeld O R.program := invsHeld_of_heldOk hheld
   have hRH : RefsHeld O R.program (heldSet R.funs) := refsHeld_of_heldOk hheld
-  nf f := (L.nf.find? (·.1 == f)).map (·.2)
-  have hF : Funs R.program (linkProgram R r L0) (L.sig R) := by
+  have hF : Funs O R.program (linkProgram R r L0) (L.sig R) := by
     intro f o g ks k hf
     obtain ⟨h, hn, hm⟩ := funs_name hf
     obtain ⟨hfn, hθ⟩ := nameAt_spec hn
     have hc := hfuns (h, g) hm
     simp only [hfn, hθ, hf] at hc
-    unfold funCheck at hc
-    split at hc
-    · next f0 tp ps _ _ b g1 tp' ps' _ _ b' hb hb' =>
-      simp only [Bool.and_eq_true, beq_iff_eq, List.isEmpty_iff, decide_eq_true_eq] at hc
-      obtain ⟨⟨⟨⟨⟨⟨rfl, rfl⟩, rfl⟩, hnd⟩, hl1⟩, hl2⟩, hl⟩ := hc
-      exact ⟨tp, ps, ps', b, b', ⟨_, _, hb⟩, ⟨_, _, hb'⟩, hnd, hl1, hl2, funBodyCheck_sound hl (paramsCtx_fresh _ _ _)⟩
-    · cases hc
-  have hFb : Funs R.program (linkProgram R r L0) (L.sig R).base := by
+    exact funCheck_sound hO hc
+  have hFb : Funs O R.program (linkProgram R r L0) (L.sig R).base := by
     intro f o g ks k hf
     obtain ⟨-, h, g0, hn, hm⟩ := rfuns_funs (L := L) (R := R) hf
     obtain ⟨hfn, hθ⟩ := nameAt_spec hn
     have hc := hrfuns (h, g0) hm
     simp only [hfn, hθ, show (L.sig R).rfuns f o = some (g, ks, k) from hf] at hc
-    unfold funCheck at hc
-    split at hc
-    · next f0 tp ps _ _ b g1 tp' ps' _ _ b' hb hb' =>
-      simp only [Bool.and_eq_true, beq_iff_eq, List.isEmpty_iff, decide_eq_true_eq] at hc
-      obtain ⟨⟨⟨⟨⟨⟨rfl, rfl⟩, rfl⟩, hnd⟩, hl1⟩, hl2⟩, hl⟩ := hc
-      exact ⟨tp, ps, ps', b, b', ⟨_, _, hb⟩, ⟨_, _, hb'⟩, hnd, hl1, hl2, funBodyCheck_sound hl (paramsCtx_fresh _ _ _)⟩
-    · cases hc
+    exact funCheck_sound hO hc
   clear hrfuns
   have hC : Ctors R.program (linkProgram R r L0) (L.sig R) :=
     ctors_link hLrefs hctors (fun p hp q hq => Bool.and_eq_true_iff.mpr (hκ p hp q hq))
@@ -12936,7 +12924,8 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
           split at hv
           · next f0 tps0 ps b hl =>
             obtain ⟨T, hw, hcd, B, hB, hb, gc, hgc, hgcv⟩ :=
-              hUnI u _ _ [] hc hg (by rw [hθ]; rfl) hl
+              hUnI u _ _ [] hc hg (by rw [(plainFn_spec hθ).2]; rfl)
+                (by rw [(plainFn_spec hθ).1]; exact hl)
             split at hv
             · next bs hbs =>
               obtain ⟨hkr, r', rr, gg, hgg, hggv⟩ := hAppSem _ ks k hk _ hcd _ B hB hb vs vs' hHas hvks

@@ -232,7 +232,7 @@ theorem vr_of_plain {cs : List Constructor} {ss : List ADTSort} {S : List Id} {A
     | mk hc' hkc hr =>
     obtain ⟨rfl, fs', hl', rfl⟩ := hP _ _ _ _ hkc h
     cases hc.symm.trans hl'
-    have hf := hcs _ _ _ (lookup_ctor_mem hc).1 rfl
+    have hf := hcs _ _ _ (Inox.Simplified.lookup_ctor_mem hc).1 rfl
     rw [instFieldsA_of hs, show (Inox.Simplified.substParams (tparams.zip (A.targs i)) fs).map
       (fieldKindOf A.name) = (Inox.Simplified.substParams (tparams.zip tps) fs).map
         (fieldKindOf A.name) by rw [← htp, fieldKinds_subst_erase]] at hr

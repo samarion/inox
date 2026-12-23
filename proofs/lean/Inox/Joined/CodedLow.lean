@@ -232,7 +232,7 @@ theorem low_adt {c : Id} {t : List Ty} {xs : List Value} {a : Value}
   have data : ∀ {s}, VK K C (.data s) (.ADTV c t xs) a CT →
       ∃ c' t' ks as, a = .ADTV c' t' as ∧ (∃ θ, K c θ = some c') ∧ VKs K C ks xs as CT := fun h => by
     cases vk_data.mp h with
-    | mk hc hk hs => exact ⟨_, _, _, _, rfl, ⟨_, hc⟩, hs⟩
+    | mk hc hk hs => exact ⟨_, _, _, _, rfl, ⟨_, hc⟩, vks_rels.mpr hs⟩
   cases k with
   | any =>
     simp only [VK] at h
