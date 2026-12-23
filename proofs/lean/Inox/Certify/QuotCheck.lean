@@ -33,7 +33,7 @@ values, where the quotients have `ClassOk`, the functions have `BuiltOk` and the
 of the datatypes of quotients are their own classes. -/
 def ClausesHold (R : InputRead) (r : TermSteps) (L : Link) (qs : List ClassSig)
     (Bs : List BuiltSig) (X : OfCalls SmtTerm) (V : OfCalls (SmtTerm × SmtTerm)) : Prop :=
-  ∀ [FunTyping] {O : Oracle} {G : Graph} {vs' : List Value} {bs : List Binding},
+  ∀ [FunTyping] {O : Oracle} {G : Graph} [G.Reads] {vs' : List Value} {bs : List Binding},
     O.Sound → O.TypingWF (linkProgram R r L) →
     FreeOk G O (linkProgram R r L) (dataOf r) (sigsR r) (freeSigs r) →
     List.Forall₂ (fun v T => O.has_type (linkProgram R r L) (Env.Env [] []) v T = true) vs'
@@ -65,7 +65,7 @@ have values, where the functions `Bs` read the quotients `qs`. -/
 theorem quotX_clausesHold (hty : LogosTyping) {R : InputRead} {r : TermSteps} {L : Link}
     {qs : List ClassSig} {Bs : List BuiltSig} (hB : ∀ b ∈ Bs, ∀ rd ∈ b.reads, rd.2 ∈ qs) :
     ClausesHold R r L qs Bs (quotXs r qs Bs) (fun _ => quotCalls r qs) := by
-  intro _ O G vs' bs hO _ _ _ hvs hok hBs hbs hvars hS hP M hM hsat J hJ
+  intro _ O G _ vs' bs hO _ _ _ hvs hok hBs hbs hvars hS hP M hM hsat J hJ
   have hvars' : ∀ q ∈ qs, ∀ x,
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup x =
         some (.ADTType q.d []) →

@@ -346,7 +346,8 @@ theorem classGraph_code (hch : Choice O P D.F Rep ch) (h : Coded O P Rep)
   have hO := h.code.sound
   have hC : FEquivalent.AsmRespects (asmC noGraph O P) (asmC noGraph O P) :=
     asmD_code h.code (dstar noGraph O P)
-  refine { h.code with graph := ⟨fun f g hg vs ws hv => ?_, fun f f' hf => ?_⟩ }
+  refine { h.code with graph := ⟨fun f g hg vs ws hv => ?_, fun f f' hf => ?_,
+    fun _ _ h => by simp [classGraph] at h⟩ }
   case refine_2 =>
     by_cases ha : F f
     case neg =>

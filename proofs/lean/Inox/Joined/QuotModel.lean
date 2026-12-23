@@ -556,7 +556,7 @@ theorem quot_model (hO : O.Sound) (hty : Inox.Extend.LogosTyping) (hTW : O.Typin
     base := hnone
     typing := fun g hg => (ansGraph_none (hansT g hg)).trans (hGt g hg) }
   -- the link lowers the input on the graph that answers no function of `Q.ans`, and then on the one that does
-  have model := fun {G1 : Graph} [G1.Unfolds] hL hIn hGt hGf hAp hGa => firstOrder_model hO hTW hTQ hsrc0 hchk
+  have model := fun {G1 : Graph} [G1.Reads] [G1.Unfolds] hL hIn hGt hGf hAp hGa => firstOrder_model hO hTW hTQ hsrc0 hchk
     htyped hft hinst (Gs := Gs) (G := G1) (C := C) (Cd := Cd) hflat
     (hCrep ▸ repsSmaller_chosen hO hA.laws fun h h' => hQ.inj h h') (hCrep ▸ hRT) hGT (hCrep ▸ hRO)
     hvG hL hIn hGt hGf (hOwnS hBase) (hdflt hBase) hvsT hbs hHas

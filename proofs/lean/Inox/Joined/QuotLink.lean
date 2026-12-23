@@ -500,7 +500,7 @@ lowerings of sets (`hOwnS`), and of some value of each of these types (`hdflt`).
 theorem firstOrder_model (hO : O.Sound) (hTW : O.TypingWF R.program)
     (hTQ : O.TypingWF (linkProgram R r L)) (hsrc : sourceCheck r = true)
     (hchk : firstOrderCheck R r L = true) (htyped : typedCheck R r L = true) (hft : R.funTysOk = true)
-    (hinst : ‹FunTyping› = mkTyping (linkHs R r L)) {Gs G : Graph} [(L.sig R).Applies Gs] [G.Unfolds] {C : Codes} {Cd : Vals}
+    (hinst : ‹FunTyping› = mkTyping (linkHs R r L)) {Gs G : Graph} [Gs.Reads] [G.Reads] [(L.sig R).Applies Gs] [G.Unfolds] {C : Codes} {Cd : Vals}
     {GT : Ty → Prop} (hflat : C.flat = codesT O R.program (linkCd O R.program))
     (hRs : RepsSmaller C.rep) (hRT : RepsTyped O R.program L.μ C.rep)
     (hGT : ClosedTys R.ctors R.sorts GT) (hRO : RepsOfTy R.ctors R.sorts GT C.rep)

@@ -21,7 +21,7 @@ variable {Gs G : Graph} [G.Unfolds] {O : Oracle} {Ps P : Program} {S : LSig} [S.
 
 /-- A held function has, on a graph that answers none of the held functions, the values that it has in
 the semantics, whether guarded or not. -/
-theorem call_heldOn {fs : List FunDef} {cs : List Constructor} {ss : List ADTSort}
+theorem call_heldOn [Gs.Reads] {fs : List FunDef} {cs : List Constructor} {ss : List ADTSort}
     {is : List Interpretation} {eqs : FunctionEquality} {ft : FunctionTypes} {gd : Bool}
     (h : heldOk fs ss = true) (hG : HeldOn Gs fs ss) {f : Id} (hf : (heldSet fs ss).contains f = true)
     {tps : List Ty} {tenv : List TypeBinding} {vs : List Value} {v : Value} {n : Int}
@@ -33,7 +33,7 @@ theorem call_heldOn {fs : List FunDef} {cs : List Constructor} {ss : List ADTSor
     (call_held (A := asmC noGraph O (.Program fs cs ss is eqs ft)) h.1 h.2 hf hv)
 
 /-- A call of a function that a link without lambdas lowers has in the query the lowering of its value. -/
-theorem call_lowered (hO : O.Sound) (hTW : O.TypingWF Ps)
+theorem call_lowered [G.Reads] [Gs.Reads] (hO : O.Sound) (hTW : O.TypingWF Ps)
     (hS : ApplyOnly S) (hAp : AppsOk Gs G O Ps S C Cd CT) (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)
     (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none →
       G g = none ∨ AnsCall Gs G O Ps S.kinds Cd S.cmap C CT f o g ks k)
@@ -94,7 +94,7 @@ theorem call_lowered (hO : O.Sound) (hTW : O.TypingWF Ps)
   simpa [fevalA, feval_listA, lookup_var, env_vars, env_types] using h2 _ (Int.le_refl _)
 
 /-- **The equivalence of a quotient has the same value in the query**: what `classOk_of` needs of it. -/
-theorem eqv_lowered (hO : O.Sound) (hTW : O.TypingWF Ps)
+theorem eqv_lowered [G.Reads] [Gs.Reads] (hO : O.Sound) (hTW : O.TypingWF Ps)
     (hS : ApplyOnly S) (hAp : AppsOk Gs G O Ps S C Cd CT) (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)
     (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none →
       G g = none ∨ AnsCall Gs G O Ps S.kinds Cd S.cmap C CT f o g ks k)

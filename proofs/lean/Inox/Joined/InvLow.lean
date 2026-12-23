@@ -79,7 +79,7 @@ theorem invLowFnW_ok {kd : Id → LK} {ok : Id → Ty → Bool} {R : InputRead} 
 
 /-- The functions of `invLowFnW` hold of what the values of their sorts are lowered to, values of the
 kind that `kd` gives them and of the types that `ok` accepts. -/
-theorem invLowW_sound {kd : Id → LK} {ok : Id → Ty → Bool} {G Gs : Graph} [G.Unfolds] {O : Oracle} {R : InputRead}
+theorem invLowW_sound {kd : Id → LK} {ok : Id → Ty → Bool} {G Gs : Graph} [G.Reads] [Gs.Reads] [G.Unfolds] {O : Oracle} {R : InputRead}
     {r : TermSteps} {L : Link} [(L.sig R).Applies Gs] {Rf : List Refinement} {extra : List FunDef} {C : Codes}
     {Cd : Vals} (hO : O.Sound) (hTW : O.TypingWF R.program)
     (hBI : InvsBool O R.program) (hIH : InvsOn Gs O R.program)
@@ -191,8 +191,8 @@ theorem invLowW_sound {kd : Id → LK} {ok : Id → Ty → Bool} {G Gs : Graph} 
           have hfree : ∀ f ∈ totalFns (dataOf r) (funEqs r), G f = none := fun f hf => by
             obtain ⟨e', he', hname', -⟩ := totalFns_spec hf
             exact hname' ▸ (hEq e' he').2.1.1
-          have hrG := hr G hfree
-          have hrN := hr noGraph fun _ _ => rfl
+          have hrG := hr G hfree Graph.Reads.sel
+          have hrN := hr noGraph (fun _ _ => rfl) (fun _ => rfl)
           have hr0 : r0 = .BoolV true := by
             rw [Inox.Lowered.fcall_nil_tenv, hsgn] at hrG
             have h1 := (Inox.FMono.fcall_mono_all hO (le_max_left n (max N B')) g [] []
@@ -216,7 +216,7 @@ theorem invLowW_sound {kd : Id → LK} {ok : Id → Ty → Bool} {G Gs : Graph} 
   · cases hg
 
 /-- The functions of `invLowFn` hold of the lowerings of the values of their sorts. -/
-theorem invLow_sound {G Gs : Graph} [G.Unfolds] {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link} [(L.sig R).Applies Gs]
+theorem invLow_sound {G Gs : Graph} [G.Reads] [Gs.Reads] [G.Unfolds] {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link} [(L.sig R).Applies Gs]
     {Rf : List Refinement} {extra : List FunDef} {C : Codes}
     {Cd : Vals} (hO : O.Sound) (hTW : O.TypingWF R.program)
     (hBI : InvsBool O R.program) (hIH : InvsOn Gs O R.program)

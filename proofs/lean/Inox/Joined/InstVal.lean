@@ -49,7 +49,7 @@ def instC (D : List Data) (S : List Sig) (J : List (SmtTerm × SmtTerm)) (Γ ps 
 /-- The instance of a universal quantifier that holds, at terms `us` of the sorts of its parameters
 whose values are those of values `vs` that the program gives the types of the parameters, is true
 unless one of the conditions of `instC` holds. -/
-theorem eval_allsInstC (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
+theorem eval_allsInstC [G.Reads] (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
     (hS : SigOk D S) (hP : ProgTy G O D S P) {vars : List Binding}
     (hE : EnvTy D Γ (.Env [] vars)) {M : SmtModel} (hw : model_wf M)
     (hc : ∀ m, CallsOk G O P D S m M) (hV : VarsOk D Γ (.Env [] vars) M)

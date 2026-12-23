@@ -158,7 +158,7 @@ theorem atomsOk_link {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typing
 
 /-- What `predTr` gives of a predicate of a linked input that holds (as the evaluator of the proofs has it) is true, in
 the models where the calls of the query agree with their evaluation. -/
-theorem linkPred_ok [FunTyping] [FunCodes] {G : Graph} {O : Oracle} (hO : O.Sound) {R : InputRead}
+theorem linkPred_ok [FunTyping] [FunCodes] {G : Graph} [G.Reads] {O : Oracle} (hO : O.Sound) {R : InputRead}
     (hTW : O.TypingWF R.program) (hty : LogosTyping) {r : TermSteps} {L : Link}
     {P : Program} {C : Codes} {Cd : Vals} {CT : DCodes} {Γ : List (Id × Ty)}
     {env : Env} {M : SmtModel}

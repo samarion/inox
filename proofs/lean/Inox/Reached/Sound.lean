@@ -751,7 +751,7 @@ theorem uconst_inj {a b : native_String} {A B : SmtType}
   cases h; rfl
 
 /-- A call that the body of a call that gives a value reaches gives a value. -/
-theorem called_of_reachesBody (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+theorem called_of_reachesBody [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {eqs : List Equation} (hE : ∀ e ∈ eqs, ∃ s ∈ S, EqFor G P D S s e)
     {M : SmtModel} (hw : model_wf M) (hcalls : ∀ m, CallsOk G O P D S m M)
     {K : List (SmtTerm × Bool)} (hK : KSound M K) {c c' : SmtTerm}
@@ -892,7 +892,7 @@ theorem noVarB_tr {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
 
 /-- A call that an expression `e` over `x` reaches, with an argument `u` of the call for `x` whose
 value is that of a value `u'` of the type of `x` where `e` has a value, gives a value. -/
-theorem called_of_reaches_at (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+theorem called_of_reaches_at [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {tys : List TypeBinding} {vars : List Binding}
     (hE : EnvTy D Γ (.Env tys vars))
     {M : SmtModel} (hw : model_wf M) (hc : ∀ m, CallsOk G O P D S m M)
@@ -929,7 +929,7 @@ theorem called_of_reaches_at (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
 call for the parameter, gives a value, where the program gives the type of the parameter to its
 values (`QTyped`), or where the body is guarded by a guard that says so where it holds
 (`QGuarded`). -/
-theorem called_of_reachesAll (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S)
+theorem called_of_reachesAll [G.Reads] (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env)
     {M : SmtModel} (hw : model_wf M) (hc : ∀ m, CallsOk G O P D S m M) (hV : VarsOk D Γ env M)
     {K : List (SmtTerm × Bool)} (hK : KSound M K) {x : Id} {T : Ty} {b : Expr}
@@ -996,7 +996,7 @@ theorem called_of_reachesAll (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
 quantifier that holds, where the program gives the type of the parameter to its values
 (`QTyped`), or where the body is guarded by a guard that says so where it holds (`QGuarded`), is
 true: the value of `u` is that of a value of the type. -/
-theorem eval_allInst (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
+theorem eval_allInst [G.Reads] (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
     (hS : SigOk D S) (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env)
     {M : SmtModel} (hw : model_wf M) (hc : ∀ m, CallsOk G O P D S m M) (hV : VarsOk D Γ env M)
     {x : Id} {T : Ty} {b : Expr}
@@ -1080,7 +1080,7 @@ theorem varsOk_push {Γ : List (Id × Ty)} {env : Env} {M : SmtModel} (hV : Vars
 
 /-- `eval_allForall`, of the quantifier with any name `s` of its bound variable, which the body
 of `Paths.alls` has as the constant of the parameter (`eval_allInst` at the variable). -/
-theorem eval_allForallAs (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
+theorem eval_allForallAs [G.Reads] (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
     (hS : SigOk D S) (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env)
     {M : SmtModel} (hw : model_wf M) (hc : ∀ m, CallsOk G O P D S m M) (hV : VarsOk D Γ env M)
     {x : Id} {T : Ty} {b : Expr}
@@ -1210,7 +1210,7 @@ theorem called_of_eqAlts {M : SmtModel} {K : List (SmtTerm × Bool)} (hK : KSoun
 
 /-- A call that evaluation goes through, from the query or from a call that gives a value, gives
 a value. -/
-theorem called_of_reachedBy0 (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S)
+theorem called_of_reachedBy0 [G.Reads] (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env) {p : Paths}
     {M : SmtModel} (hM : Ctx G O P D S Γ env p M) {J : List (SmtTerm × SmtTerm)}
     (hJ : Inv G O P D S M J) {K : List (SmtTerm × Bool)} (hK : KSound M K) {c : SmtTerm}
@@ -1232,7 +1232,7 @@ theorem called_of_reachedBy0 (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
 
 /-- A call that evaluation goes through, or that the literals make the same as one that it goes
 through, gives a value. -/
-theorem called_of_reachedBy (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S)
+theorem called_of_reachedBy [G.Reads] (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env) {p : Paths}
     {M : SmtModel} (hM : Ctx G O P D S Γ env p M) {J : List (SmtTerm × SmtTerm)}
     (hJ : Inv G O P D S M J) {K : List (SmtTerm × Bool)} (hK : KSound M K) {c : SmtTerm}
@@ -1243,7 +1243,7 @@ theorem called_of_reachedBy (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) 
   · exact called_of_eqAlts hK hc' (called_of_reachedBy0 hO hTW hty hS hP hE hM hJ hK h)
 
 /-- An activation literal that guards a call implies that the call gives a value. -/
-theorem inv_guards (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
+theorem inv_guards [G.Reads] (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
     {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env) {p : Paths} {M : SmtModel}
     (hM : Ctx G O P D S Γ env p M) {J : List (SmtTerm × SmtTerm)} (hJ : Inv G O P D S M J)
     {d c : SmtTerm} (h : p.guards J d c = true) : Inv G O P D S M ((d, c) :: J) := by
@@ -1260,7 +1260,7 @@ theorem inv_guards (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : Lo
           (lits_sound b true hbv)) hM.known)) (hall b hb)
   · exact hJ q hq hd
 
-theorem inv_calls (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
+theorem inv_calls [G.Reads] (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
     {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env) {p : Paths} {M : SmtModel}
     (hM : Ctx G O P D S Γ env p M) (cands : List (SmtTerm × SmtTerm))
     {J : List (SmtTerm × SmtTerm)} (hJ : Inv G O P D S M J) :
@@ -1279,7 +1279,7 @@ theorem inv_calls (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : Log
   exact this cands J hJ
 
 /-- `guardedEq0` gives an equation that holds. -/
-theorem guardedEq0_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
+theorem guardedEq0_sound [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
     {Γ : List (Id × Ty)} {env : Env} {p : Paths} {M : SmtModel} (hM : Ctx G O P D S Γ env p M)
     {J : List (SmtTerm × SmtTerm)} (hJ : Inv G O P D S M J) {g lhs rhs : SmtTerm}
     (h : guardedEq0 p.eqs J g lhs rhs = true) :
@@ -1315,7 +1315,7 @@ theorem guardedEq0_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP
       exact ⟨vs, hvs, hus, n, v, hcall.call hP hs hbody⟩
 
 /-- An instance of a defining equation whose guard guards its call holds. -/
-theorem guardedEq_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
+theorem guardedEq_sound [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
     {Γ : List (Id × Ty)} {env : Env} {p : Paths} {M : SmtModel} (hM : Ctx G O P D S Γ env p M)
     {J : List (SmtTerm × SmtTerm)} (hJ : Inv G O P D S M J) {φ : SmtTerm}
     (h : guardedEq p.eqs J φ = true) : __smtx_model_eval M φ = SmtValue.Boolean true := by
@@ -1727,7 +1727,7 @@ theorem varsOk_closure {Γ : List (Id × Ty)} {tys : List TypeBinding} {vars : L
 /-- The literal of the failure of an application that evaluation goes through is false: the
 application has a value, and the function of the failures of applications is true only where
 they have none (`FailSig`). -/
-theorem failsAt_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S)
+theorem failsAt_sound [G.Reads] (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env) {p : Paths}
     {M : SmtModel} (hM : Ctx G O P D S Γ env p M) {J : List (SmtTerm × SmtTerm)}
     (hJ : Inv G O P D S M J) {K : List (SmtTerm × Bool)} (hK : KSound M K) {c : SmtTerm}
@@ -1752,7 +1752,7 @@ theorem failsAt_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty :
   exact Inox.eval_eq_bool (hM.defs d hd) hev
 
 /-- A fact that `Paths.unreach` accepts holds. -/
-theorem unreach_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S)
+theorem unreach_sound [G.Reads] (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env) {p : Paths}
     {M : SmtModel} (hM : Ctx G O P D S Γ env p M) {J : List (SmtTerm × SmtTerm)}
     (hJ : Inv G O P D S M J) {φ : SmtTerm}
@@ -1812,7 +1812,7 @@ def WitOk (G : Graph) (O : Oracle) (P : Program) (D : List Data) (env : Env)
     (trV D ca ≠ trV D cb → ba ≠ bb ∨ ba = false ∧ bb = false ∧ cd = .BoolV true)
 
 /-- An assumption that the body of a call that gives a value goes through holds. -/
-theorem assumesBody_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
+theorem assumesBody_sound [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
     {eqs : List Equation} (hE : ∀ e ∈ eqs, EqBody G P D S e) {M : SmtModel} (hw : model_wf M)
     (hcalls : ∀ m, CallsOk G O P D S m M) {K : List (SmtTerm × Bool)} (hK : KSound M K)
     {ψ c' : SmtTerm} (hpar : Called G O P D S M c') (h : assumesBody D S eqs K ψ c' = true) :
@@ -1856,7 +1856,7 @@ theorem mem_bindParams_snd : ∀ {ps : List (native_String × SmtType)} {us : Li
 /-- Where a universal quantifier that a body assumes is true for Inox, its body is true in the
 model where the parameters of the function have the values of the call and its variable a value
 of its sort. -/
-theorem bodyForall_at (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
+theorem bodyForall_at [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
     (hpl : ProgPlain D P) {s : Sig} (hs : s ∈ S) {vs : List Value}
     (hvs : List.Forall₂ (HasV D) vs (s.params.map Prod.snd)) {bs : List Binding}
     (hbs : bind_all (s.params.map Prod.fst) vs = .Ok bs) {x : Id} {T : Ty} {q : Expr}
@@ -1906,7 +1906,7 @@ theorem bodyForall_at (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : 
 
 /-- An instance of a universal quantifier that a body assumes, where evaluation goes through the
 assumption in a call that gives a value, holds, in a program without refinements. -/
-theorem bodyInstB_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+theorem bodyInstB_sound [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) (hpl : ProgPlain D P)
     {eqs : List Equation} (hE : ∀ e ∈ eqs, EqBody G P D S e) {M : SmtModel} (hw : model_wf M)
     (hcalls : ∀ m, CallsOk G O P D S m M) {K : List (SmtTerm × Bool)} (hK : KSound M K)
@@ -1971,7 +1971,7 @@ theorem bodyInstB_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
 
 /-- A clause that states an instance of a universal quantifier that a body assumes, where the
 guard of the call holds, is true, in a program without refinements. -/
-theorem bodyInst_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
+theorem bodyInst_sound [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
     (hpl : ProgPlain D P)
     {Γ : List (Id × Ty)} {env : Env} {p : Paths} {M : SmtModel} (hM : Ctx G O P D S Γ env p M)
     (hE : ∀ e ∈ p.eqs, EqBody G P D S e) {J : List (SmtTerm × SmtTerm)} (hJ : Inv G O P D S M J)
@@ -2006,7 +2006,7 @@ theorem bodyInst_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP :
   · simp at h
 
 /-- A clause that states an assumption of a call whose guard holds is true. -/
-theorem assumed_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
+theorem assumed_sound [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
     {Γ : List (Id × Ty)} {env : Env} {p : Paths} {M : SmtModel} (hM : Ctx G O P D S Γ env p M)
     (hE : ∀ e ∈ p.eqs, EqBody G P D S e) {J : List (SmtTerm × SmtTerm)} (hJ : Inv G O P D S M J)
     {φ : SmtTerm} (h : p.assumed D S J φ = true) :
@@ -2120,7 +2120,7 @@ theorem lookup_filterMap_cons_ne {β : Type} {f : Id × Id × Nat → Option (Id
 
 set_option linter.internalConstructors false in
 /-- The instance at a ground term of a quantifier of one variable whose Inox quantifier is true. -/
-theorem groundInst_at (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S) {R : List Refinement}
+theorem groundInst_at [G.Reads] (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S) {R : List Refinement}
     {eqs : List Equation} {extra : List FunDef} (hpw : P = programWithR D R eqs extra fe)
     (hct : ∀ m, CallTy G O P D S m) {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env)
     (hBd : EnvBd Γ env)
@@ -2158,7 +2158,7 @@ theorem groundInst_at (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty :
   exact hat
 
 /-- An instance at a ground term of a quantifier of one variable that holds as `QHolds` says. -/
-theorem groundInst_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S)
+theorem groundInst_sound [G.Reads] (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S)
     {R : List Refinement} {eqs : List Equation} {extra : List FunDef}
     (hpw : P = programWithR D R eqs extra fe) {n : Int} (hct : ∀ m, CallTy G O P D S m)
     {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env) (hBd : EnvBd Γ env) {M : SmtModel} (hw : model_wf M)
@@ -2197,7 +2197,7 @@ theorem groundInst_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (ht
     · cases hg
   · cases h
 
-theorem groundInstW_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S)
+theorem groundInstW_sound [G.Reads] (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S)
     {R : List Refinement} {eqs : List Equation} {extra : List FunDef}
     (hpw : P = programWithR D R eqs extra fe) {n : Int} (hct : ∀ m, CallTy G O P D S m)
     {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env) (hBd : EnvBd Γ env) {M : SmtModel} (hw : model_wf M)
@@ -2223,7 +2223,7 @@ theorem groundInstW_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (h
 set_option linter.internalConstructors false in
 /-- The instance at a variable of the query, of a value of its type in the program, of a
 quantifier of one variable whose Inox quantifier is true. -/
-theorem varInst_at (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S) {R : List Refinement}
+theorem varInst_at [G.Reads] (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S) {R : List Refinement}
     {eqs : List Equation} {extra : List FunDef} (hpw : P = programWithR D R eqs extra fe)
     (hct : ∀ m, CallTy G O P D S m) {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env)
     (hBd : EnvBd Γ env)
@@ -2270,7 +2270,7 @@ set_option linter.internalConstructors false in
 quantifier of one variable whose Inox quantifier is true, or the failure term of the body there
 (`failAt`): the body's instance holds where it has a value (`forall_at_or_stuck`), and the
 failure term where it has none (`failT_spec`). -/
-theorem orFail_atV (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
+theorem orFail_atV [G.Reads] (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
     (hS : SigOk D S) (hP : ProgTy G O D S P)
     {B : List (Sig × Expr)}
     (hBs : ∀ q ∈ B, q.1 ∈ S ∧ HasBody G P q.1 q.2 ∧ HasTy D S q.1.params q.2 q.1.ret)
@@ -2365,7 +2365,7 @@ theorem orFail_atV (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : Lo
 
 set_option linter.internalConstructors false in
 /-- `orFail_atV` at a variable of the query. -/
-theorem orFail_at (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
+theorem orFail_at [G.Reads] (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
     (hS : SigOk D S) (hP : ProgTy G O D S P)
     {B : List (Sig × Expr)}
     (hBs : ∀ q ∈ B, q.1 ∈ S ∧ HasBody G P q.1 q.2 ∧ HasTy D S q.1.params q.2 q.1.ret)
@@ -2400,7 +2400,7 @@ theorem orFail_at (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : Log
     (by rw [huy]; rfl) hcap hf
 
 set_option linter.internalConstructors false in
-theorem varInst_core (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S)
+theorem varInst_core [G.Reads] (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S)
     {R : List Refinement} {eqs : List Equation} {extra : List FunDef}
     (hpw : P = programWithR D R eqs extra fe) {n : Int} (hct : ∀ m, CallTy G O P D S m)
     {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env) (hBd : EnvBd Γ env) {M : SmtModel} (hw : model_wf M)
@@ -2463,7 +2463,7 @@ set_option linter.internalConstructors false in
 /-- An instance "body or failure" at a variable of the query (`orFailInst`) of a quantifier of
 one variable that holds as `QHolds` says, of the quantifiers `qForalls q` that the expression `q`
 of the query assumes, where the variables of the query are of their types in the program. -/
-theorem orFailInst_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
+theorem orFailInst_sound [G.Reads] (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
     (hS : SigOk D S) (hP : ProgTy G O D S P)
     {R : List Refinement} {eqs : List Equation} {extra : List FunDef}
     (hpw : P = programWithR D R eqs extra fe) {n : Int}
@@ -2564,7 +2564,7 @@ theorem orFailInst_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (ht
 set_option linter.internalConstructors false in
 /-- An instance at a variable of the query of a quantifier of one variable that holds as
 `QHolds` says, where the variables of the query are of their types in the program. -/
-theorem varInst_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S)
+theorem varInst_sound [G.Reads] (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S)
     {R : List Refinement} {eqs : List Equation} {extra : List FunDef}
     (hpw : P = programWithR D R eqs extra fe) {n : Int} (hct : ∀ m, CallTy G O P D S m)
     {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env) (hBd : EnvBd Γ env) {M : SmtModel} (hw : model_wf M)
@@ -2592,7 +2592,7 @@ theorem varInst_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty :
     · cases hg
   · cases h
 
-theorem varInstW_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S)
+theorem varInstW_sound [G.Reads] (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S)
     {R : List Refinement} {eqs : List Equation} {extra : List FunDef}
     (hpw : P = programWithR D R eqs extra fe) {n : Int} (hct : ∀ m, CallTy G O P D S m)
     {Γ : List (Id × Ty)} {env : Env} (hE : EnvTy D Γ env) (hBd : EnvBd Γ env) {M : SmtModel} (hw : model_wf M)
@@ -2618,7 +2618,7 @@ theorem varInstW_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty 
       exact eval_imp_true hty hw h.1
 
 /-- What `QHolds` says, in a program without refinements. -/
-theorem qHolds_eval (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D P)
+theorem qHolds_eval [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D P)
     (hpl : ProgPlain D P) {n : Int} (hct : ∀ m, CallTy G O P D S m) {Γ : List (Id × Ty)} {env : Env}
     (hE : EnvTy D Γ env) (hBd : EnvBd Γ env) {M : SmtModel} (hw : model_wf M) (hc : ∀ m, CallsOk G O P D S m M)
     (hV : VarsOk D Γ env M) {φ : SmtTerm} {QF : List Expr} (hQS : QSafe D S Γ QF φ)
@@ -2636,7 +2636,7 @@ theorem progPlain_programWithR_nil {D : List Data} {R : List Refinement} {eqs : 
   exact fun c d i fs h => lookup_ctor_of h
 
 /-- A clause that states an assumption of the query is true, where the query has values. -/
-theorem assumedQuery_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
+theorem assumedQuery_sound [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
     {R : List Refinement} {eqs : List Equation} {extra : List FunDef}
     (hpw : P = programWithR D R eqs extra fe)
     {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env) {p : Paths} {M : SmtModel}
@@ -2675,7 +2675,7 @@ theorem assumedQuery_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (
 
 /-- A clause that states an instance of a quantifier that is an assumption of the query is true,
 where the query has values. -/
-theorem instQuery_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
+theorem instQuery_sound [G.Reads] (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
     {R : List Refinement} {eqs : List Equation} {extra : List FunDef}
     (hpw : P = programWithR D R eqs extra fe)
     {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env) {p : Paths} {M : SmtModel}
@@ -2722,7 +2722,7 @@ theorem instQuery_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty
   · simp at h
 
 /-- `orFailInst` under an optional guard (`orFailInstW`). -/
-theorem orFailInstW_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
+theorem orFailInstW_sound [G.Reads] (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
     (hS : SigOk D S) (hP : ProgTy G O D S P)
     {R : List Refinement} {eqs : List Equation} {extra : List FunDef}
     (hpw : P = programWithR D R eqs extra fe) {n : Int}
@@ -2754,7 +2754,7 @@ theorem orFailInstW_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (h
 
 /-- A query clause `g → ψ` where `ψ` is, possibly under a guard, an instance of a quantifier that
 an expression of the query assumes, or the failure of its body there (`orFailQuery`). -/
-theorem orFailQuery_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
+theorem orFailQuery_sound [G.Reads] (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
     (hS : SigOk D S) (hP : ProgTy G O D S P)
     {R : List Refinement} {eqs : List Equation} {extra : List FunDef}
     (hpw : P = programWithR D R eqs extra fe)

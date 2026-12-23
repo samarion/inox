@@ -231,10 +231,10 @@ theorem select_field_none : ∀ {fs : List Param} {vs : List Value} {f : Id}, fi
 
 /-- The expression `p` of the input has a value of the type `T`, one value at any fuel, or none. -/
 def PartVal (O : Oracle) (R : InputRead) (bs : List Binding) (p : Expr) (T : Ty) : Prop :=
-  (∃ v, (∀ A G fuel, fevalA A G O R.program fuel (.Env [] bs) p = .Ok v) ∧
+  (∃ v, (∀ A (G : Graph), G.Reads → ∀ fuel, fevalA A G O R.program fuel (.Env [] bs) p = .Ok v) ∧
     O.has_type R.program (.Env [] []) v T = true ∧
     (isFnTy T = false → OfTy R.ctors R.sorts T v)) ∨
-  ∀ A G fuel v, fevalA A G O R.program fuel (.Env [] bs) p ≠ .Ok v
+  ∀ A (G : Graph), G.Reads → ∀ fuel v, fevalA A G O R.program fuel (.Env [] bs) p ≠ .Ok v
 
 /-- A path of the input has a value of its type or none. -/
 theorem partTy_eval {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
@@ -252,7 +252,7 @@ theorem partTy_eval {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingW
     · next x =>
       obtain ⟨T0, hx, rfl⟩ := Option.map_eq_some_iff.mp hp
       obtain ⟨v, hv, hvT, hvO⟩ := hV x T0 hx
-      refine .inl ⟨v, fun A G fuel => by simpa [fevalA, env_vars] using hv,
+      refine .inl ⟨v, fun A G hG fuel => by simpa [fevalA, env_vars] using hv,
         has_type_closed hO hTW hcl hvT, fun hf => ?_⟩
       have := hvO hf
       rwa [sigPlain_noSig hsg] at this
@@ -278,12 +278,12 @@ theorem partTy_eval {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingW
               rw [show (1 : Int) + ((i - 1).toNat : Int) = i by omega, hw] at h1
               rw [List.getElem?_eq_getElem hlt]
               cases h1; rfl
-            exact .inl ⟨w, fun A G fuel => by simp [fevalA, hva A G fuel, hw], hwT,
+            exact .inl ⟨w, fun A G hG fuel => by simp [fevalA, hva A G hG fuel, hw], hwT,
               fun _ => forall2_nth hys hp hg⟩
-          · refine .inr fun A G fuel v hv => ?_
+          · refine .inr fun A G hG fuel v hv => ?_
             rw [fevalA] at hv
             cases ha' : fevalA A G O R.program fuel (.Env [] bs) a with
-            | Ok u => exact hn _ _ _ _ ha'
+            | Ok u => exact hn A G hG fuel u ha'
             | _ => simp [ha'] at hv
         · cases hp
       · cases hp
@@ -301,13 +301,13 @@ theorem partTy_eval {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingW
           cases he
           rw [hc] at hc'
           cases hc'
-          have hev : ∀ A G fuel, fevalA A G O R.program fuel (.Env [] bs) (.ADTSelector a sel) =
-              select_field fs vs sel := fun A G fuel => by
-            have := hva A G fuel
+          have hev : ∀ A (G : Graph), G.Reads → ∀ fuel, fevalA A G O R.program fuel (.Env [] bs) (.ADTSelector a sel) =
+              select_field fs vs sel := fun A G hG fuel => by
+            have := hva A G hG fuel
             simp only [InputRead.program] at this ⊢
-            simp only [fevalA, this, hc]
+            simp only [fevalA, this, hc, Graph.Reads.sel]
           rcases partSelTy_spec hp (lookup_ctor_mem' hc) with hnf | hf
-          · exact .inr fun A G fuel v hv => select_field_none hnf v (by rw [← hev A G fuel]; exact hv)
+          · exact .inr fun A G hG fuel v hv => select_field_none hnf v (by rw [← hev A G hG fuel]; exact hv)
           · obtain ⟨U0, hU0, hT', hT2⟩ := hf
             obtain ⟨u, E'', hsel, hE'', ht⟩ := select_field_ty hO hTW hp0 hU0
             have hσ' : sortSub R.sorts s tps = tparams'.zip tps := by simp only [sortSub, hs']
@@ -316,16 +316,16 @@ theorem partTy_eval {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingW
               fieldTyAt_typed hO hTW (plainOk_plain R) (by rw [hE'']; rfl) hT' ht
             simp only [env_types] at hE'
             subst hE'
-            refine .inl ⟨u, fun A G fuel => by rw [hev, hsel],
+            refine .inl ⟨u, fun A G hG fuel => by rw [hev A G hG fuel, hsel],
               has_type_closed hO hTW hcl ht', fun _ => ?_⟩
             rw [hσ'] at hT2
             rw [← hT2]
             simp only [fieldsAt, hc, hs'] at hys
             exact select_field_ofTy hys hU0 hsel
-        · refine .inr fun A G fuel v hv => ?_
+        · refine .inr fun A G hG fuel v hv => ?_
           rw [fevalA] at hv
           cases ha' : fevalA A G O R.program fuel (.Env [] bs) a with
-          | Ok u => exact hn _ _ _ _ ha'
+          | Ok u => exact hn A G hG fuel u ha'
           | _ => simp [ha'] at hv
       · cases hp
     · cases hp

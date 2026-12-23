@@ -64,9 +64,13 @@ noncomputable def quotGraph (S : LSig) (C : Codes) (Cd : Vals) (CT : DCodes) (Q 
     | _ => G g
   | none => G g
   app := G.app
+  sel := G.sel
 
 instance {S : LSig} {C : Codes} {Cd : Vals} {CT : DCodes} {Q : Quots} {G : Graph} [h : G.Unfolds] :
     (quotGraph S C Cd CT Q G).Unfolds := ⟨h.app⟩
+
+instance {S : LSig} {C : Codes} {Cd : Vals} {CT : DCodes} {Q : Quots} {G : Graph} [h : G.Reads] :
+    (quotGraph S C Cd CT Q G).Reads := ⟨h.sel⟩
 
 theorem quotGraph_none {S : LSig} {C : Codes} {Cd : Vals} {CT : DCodes} {Q : Quots} {G : Graph}
     {g : Id} (h : ∀ e ∈ Q.abs, e.2.2 ≠ g) : quotGraph S C Cd CT Q G g = G g := by

@@ -799,7 +799,7 @@ private theorem kSound_paths_under {G : Graph} {O : Oracle} {P : Program} {D : L
   refine kSound_under hty hC.wf (Inox.kSound_append ?_ hC.known)
   exact kSound_closeK hC.close _ (fun _ hp => Inox.lits_sound g true hg _ hp)
 
-private theorem called_of_callOk {G : Graph} {O : Oracle} {P PW : Program} {D : List Data}
+private theorem called_of_callOk {G : Graph} [G.Reads] {O : Oracle} {P PW : Program} {D : List Data}
     {S : List Sig} {Γ : List (Id × Ty)} {env : Env} (hO : O.Sound) (hTW : O.TypingWF PW)
     (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P) (hEnv : EnvTy D Γ env)
     {p : Paths} {M : SmtModel} (hC : Ctx G O P D S Γ env p M)
@@ -895,7 +895,7 @@ private theorem eval_stripImpsLits (hty : LogosTyping) {M : SmtModel} (hw : mode
   eval_stripImpsLits_aux hty hw (stripImpsDepth u) u K K' body (Nat.le_refl _) hu hK hst hbody
 
 /-- Soundness of plain N-ary function-body quantifier instantiation `bodyInstNB`. -/
-theorem bodyInstNB_sound {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
+theorem bodyInstNB_sound {G : Graph} [G.Reads] {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
     (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
     (hpl : ProgPlain D P) {eqs : List Equation} (hE : ∀ e ∈ eqs, EqBody G P D S e)
     {M : SmtModel} (hw : model_wf M) (hcalls : ∀ m, CallsOk G O P D S m M)
@@ -986,7 +986,7 @@ theorem bodyInstNB_sound {G : Graph} {O : Oracle} {P : Program} {D : List Data} 
   | _ => simp at hasm
 
 /-- Soundness of `Paths.bodyInstN` for plain programs (`ProgPlain D P`). -/
-theorem bodyInstN_sound {G : Graph} {O : Oracle} {P PW : Program} {D : List Data}
+theorem bodyInstN_sound {G : Graph} [G.Reads] {O : Oracle} {P PW : Program} {D : List Data}
     {S : List Sig} (hO : O.Sound) (hTW : O.TypingWF PW) (hty : LogosTyping)
     (hS : SigOk D S) (hP : ProgTy G O D S P) (hpl : ProgPlain D P)
     {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env) {p : Paths} {M : SmtModel}
@@ -1683,7 +1683,7 @@ private theorem hasV_boolean_iff {D : List Data} {v : Value} (h : HasV D v .Bool
   | ADTV _ _ _ => simp [HasV] at h
   | _ => cases h
 
-private theorem bodyInstNRB_asmC_sound {G : Graph} {O : Oracle} {P PW : Program} {D : List Data}
+private theorem bodyInstNRB_asmC_sound {G : Graph} [G.Reads] {O : Oracle} {P PW : Program} {D : List Data}
     {S : List Sig} (hO : O.Sound) (hTW : O.TypingWF PW) (hty : LogosTyping)
     (hS : SigOk D S) (hP : ProgTy G O D S P)
     {R : List Refinement} {eqs : List Equation} {extra : List FunDef} {fe : FunctionEquality}
@@ -1826,7 +1826,7 @@ private theorem bodyInstNRB_asmC_sound {G : Graph} {O : Oracle} {P PW : Program}
     simpa [ks, wsQ, hks, hEvalQ] using hSubPush
 
 /-- Soundness of refined N-ary function-body quantifier instantiation `bodyInstNRB`. -/
-theorem bodyInstNRB_sound {G : Graph} {O : Oracle} {P PW : Program} {D : List Data} {S : List Sig}
+theorem bodyInstNRB_sound {G : Graph} [G.Reads] {O : Oracle} {P PW : Program} {D : List Data} {S : List Sig}
     (hO : O.Sound) (hTW : O.TypingWF PW) (hty : LogosTyping)
     (hS : SigOk D S) (hP : ProgTy G O D S P)
     {R : List Refinement} {eqsP : List Equation} {extra : List FunDef} {fe : FunctionEquality}
@@ -1927,7 +1927,7 @@ theorem bodyInstNRB_sound {G : Graph} {O : Oracle} {P PW : Program} {D : List Da
   | _ => simp at hasm
 
 /-- Soundness of `Paths.bodyInstNR` for refined programs. -/
-theorem bodyInstNR_sound {G : Graph} {O : Oracle} {P PW : Program} {D : List Data}
+theorem bodyInstNR_sound {G : Graph} [G.Reads] {O : Oracle} {P PW : Program} {D : List Data}
     {S : List Sig} (hO : O.Sound) (hTW : O.TypingWF PW) (hty : LogosTyping)
     (hS : SigOk D S) (hP : ProgTy G O D S P)
     {R : List Refinement} {eqsP : List Equation} {extra : List FunDef} {fe : FunctionEquality}
@@ -2002,7 +2002,7 @@ def bodyInstNI (r : TermSteps) (Rf : List Refinement) (typed : Bool) (t : Term) 
     (substituted r).any fun q => decide (q.1 = t) && bodyInstNIRaw r Rf typed q.2
 
 /-- Raw soundness of `bodyInstNIRaw` at `pathsI r` and `callsI r`. -/
-theorem holds_bodyInstNIRaw {G : Graph} {O : Oracle} {P PW : Program} {D : List Data}
+theorem holds_bodyInstNIRaw {G : Graph} [G.Reads] {O : Oracle} {P PW : Program} {D : List Data}
     {S : List Sig} (hO : O.Sound) (hTW : O.TypingWF PW) (hty : LogosTyping)
     (hS : SigOk D S) (hP : ProgTy G O D S P)
     {Rf : List Refinement} {eqs : List Equation} {extra : List FunDef} {fe : FunctionEquality}
@@ -2032,7 +2032,7 @@ theorem holds_bodyInstNIRaw {G : Graph} {O : Oracle} {P PW : Program} {D : List 
     exact bodyInstNR_sound hO hTW hty hS hP hpw hEnv hbound hAdt hC hEB hJ h
 
 /-- Any fact accepted by `bodyInstNI` holds in the intended models of `r` satisfying `extend r.base r.fresh`. -/
-theorem holds_bodyInstNI {G : Graph} {O : Oracle} {P PW : Program} {D : List Data}
+theorem holds_bodyInstNI {G : Graph} [G.Reads] {O : Oracle} {P PW : Program} {D : List Data}
     {S : List Sig} (hO : O.Sound) (hTW : O.TypingWF PW) (hty : LogosTyping)
     (hS : SigOk D S) (hP : ProgTy G O D S P)
     {Rf : List Refinement} {eqs : List Equation} {extra : List FunDef} {fe : FunctionEquality}

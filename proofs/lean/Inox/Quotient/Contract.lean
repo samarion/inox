@@ -99,6 +99,11 @@ noncomputable def classGraph (O : Oracle) (P : Program) (ch : Value → Value)
 
 instance (P : Program) (ch : Value → Value) : (readGraph P ch).Unfolds := ⟨fun _ => rfl⟩
 
+instance (P : Program) (ch : Value → Value) : (readGraph P ch).Reads := ⟨fun _ => rfl⟩
+
+instance (O : Oracle) (P : Program) (ch : Value → Value) (A : Id → Option (List Ty))
+    (F : Value → Prop) : (classGraph O P ch A F).Reads := ⟨fun _ => rfl⟩
+
 instance (O : Oracle) (P : Program) (ch : Value → Value) (A : Id → Option (List Ty)) :
     (classGraph O P ch A).Unfolds := ⟨fun _ => by simp only [classGraph, resultApps_none]⟩
 

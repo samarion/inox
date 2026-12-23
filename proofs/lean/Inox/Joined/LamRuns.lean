@@ -488,7 +488,7 @@ environment `vs` (`AppsTo`), the answers `a` of the graph of the
 link to `h` at `j` and the arguments `ws` are the values of the lowered body. -/
 theorem runs_of_answer {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
     (hD : Decides O R.program) (hTW : O.TypingWF R.program) (hCC : ClassCd O R.program cd) {D D' : List Data} {S : List Sig}
-    {G : Graph} {P : Program} (hG : G = appGraph cd O R L (codesT O R.program cd) D')
+    {G : Graph} [G.Reads] {P : Program} (hG : G = appGraph cd O R L (codesT O R.program cd) D')
     (hsim : LinkSim noGraph G O P R.program (L.sig R) (codesT O R.program cd) (CodeTy O R L) (linkCT O cd R L))
     (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P) {q : LamCode} {h : Id}
     {ps : List Param} {b : Expr} {Γ : Id → Option (Expr × LK)} {xs0 : List (Id × Ty)}
@@ -583,7 +583,7 @@ theorem runs_of_answer {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
 graph apply the codes, and the code of `q` is `j`. -/
 theorem runsIn_of_code {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
     (hD : Decides O R.program) (hTW : O.TypingWF R.program) (hCC : ClassCd O R.program cd) {D D' : List Data} {S : List Sig}
-    {G : Graph} {P : Program} (hG : G = appGraph cd O R L (codesT O R.program cd) D')
+    {G : Graph} [G.Reads] {P : Program} (hG : G = appGraph cd O R L (codesT O R.program cd) D')
     (hsim : LinkSim noGraph G O P R.program (L.sig R) (codesT O R.program cd) (CodeTy O R L) (linkCT O cd R L))
     (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P) {q : LamCode} {h : Id}
     {ps : List Param} {b : Expr} {Γ : Id → Option (Expr × LK)} {c : Id} {xs : List (Id × Ty)}
@@ -645,7 +645,7 @@ that of `mkClo h` at `j`. The body `b` has the values of that of the closure, `b
 theorem runsIn_of_clo {Hs : List Ty → Ty → Id → Prop} [inst : FunTyping] (hinst : inst = mkTyping Hs)
     {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
     (hD : Decides O R.program) (hTW : O.TypingWF R.program) (hCC : ClassCd O R.program cd) {D D' : List Data} {S : List Sig}
-    {G : Graph} {P : Program} (hG : G = appGraph cd O R L (codesT O R.program cd) D')
+    {G : Graph} [G.Reads] {P : Program} (hG : G = appGraph cd O R L (codesT O R.program cd) D')
     (hsim : LinkSim noGraph G O P R.program (L.sig R) (codesT O R.program cd) (CodeTy O R L) (linkCT O cd R L))
     (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P) {q : LamCode} {h : Id}
     {ps : List Param} {b0 b : Expr} {Γ : Id → Option (Expr × LK)} {c : Id} {xs : List (Id × Ty)}

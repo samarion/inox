@@ -116,7 +116,7 @@ theorem feval_vars {X : Asm} {n : Int} {Q : Program} {tys : List TypeBinding} : 
       exact h
 
 /-- The calls of the functions that a link without lambdas lowers are lowered on its graph. -/
-theorem LinkLowers.calls (H : LinkLowers Gs G O Ps P S C Cd CT) (hO : O.Sound) (hTW : O.TypingWF Ps)
+theorem LinkLowers.calls [Gs.Reads] [G.Reads] (H : LinkLowers Gs G O Ps P S C Cd CT) (hO : O.Sound) (hTW : O.TypingWF Ps)
     (hsrc : Source Gs G O Ps P S C Cd CT) (hAp : AppsOk Gs G O Ps S C Cd CT) :
     CallsLowered Gs G O Ps P S C Cd CT A := by
   intro f o g ks k hf _ Θ tps tenv vs vs' hT hθ hv hvs n
@@ -162,7 +162,7 @@ theorem LinkLowers.calls (H : LinkLowers Gs G O Ps P S C Cd CT) (hO : O.Sound) (
 
 /-- A link that lowers the input on a graph that answers none of the functions `A` lowers it on the graph
 that answers these by their results in the input. -/
-theorem LinkLowers.answered (H : LinkLowers Gs G O Ps P S C Cd CT) (hO : O.Sound) (hTW : O.TypingWF Ps)
+theorem LinkLowers.answered [Gs.Reads] [G.Reads] (H : LinkLowers Gs G O Ps P S C Cd CT) (hO : O.Sound) (hTW : O.TypingWF Ps)
     (hsrc : Source Gs G O Ps P S C Cd CT) (hAp : AppsOk Gs G O Ps S C Cd CT)
     (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = Option.none → G g = Option.none) :
     LinkLowers Gs (ansGraph Gs G O Ps P S C Cd CT A) O Ps P S C Cd CT :=
@@ -192,7 +192,7 @@ theorem InputOn.answered {cd : Ty → Value → Int} {B : List Id} (h : InputOn 
 omit [G.Unfolds] [S.Applies Gs] in
 /-- The graph answers the functions of `A` by values of their types, the same SMT values for arguments
 with the same SMT values, as the calls of these functions on `G` do. -/
-theorem graphTy_answered [FunTyping] {D : List Data} {U : List Sig} (hO : O.Sound) (hty : Inox.Extend.LogosTyping)
+theorem graphTy_answered [G.Reads] [FunTyping] {D : List Data} {U : List Sig} (hO : O.Sound) (hty : Inox.Extend.LogosTyping)
     (hS : SigOk D U) (hP : ProgTy G O D U P) {s : Sig} (hs : s ∈ U) (hA : A s.name = true)
     (hprop : s.prop = false) :
     GraphTy (ansGraph Gs G O Ps P S C Cd CT A) D s := by

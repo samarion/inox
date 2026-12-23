@@ -3720,7 +3720,7 @@ the check of this file holds (`hsrc`) and every call of the program gives a valu
 that the facts that the check of the certificate doesn't cover hold in the models of the defining
 equations (`hfacts`). The functions that no equation defines have bodies of their types in the
 program, or the graph `G` answers their calls (`hU`). -/
-theorem no_solution_of_check (sound : LogosSound) (hO : O.Sound) (hty : LogosTyping)
+theorem no_solution_of_check [G.Reads] (sound : LogosSound) (hO : O.Sound) (hty : LogosTyping)
     {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
     (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
     (hr : termSteps checked tups fns = .ok r)
@@ -3752,7 +3752,7 @@ theorem no_solution_of_check (sound : LogosSound) (hO : O.Sound) (hty : LogosTyp
 
 /-- As `no_solution_of_check`, for a certificate of which the check covers every fact
 (`hcovered`): nothing is assumed of its clauses. -/
-theorem no_solution_of_covered (sound : LogosSound) (hO : O.Sound) (hty : LogosTyping)
+theorem no_solution_of_covered [G.Reads] (sound : LogosSound) (hO : O.Sound) (hty : LogosTyping)
     {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
     (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}
     (hr : termSteps checked tups fns = .ok r)

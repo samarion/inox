@@ -37,6 +37,7 @@ noncomputable def ansGraph (A : Id → Bool) : Graph where
       else if ∃ m, fcall G O P m g [] [] vs' = .Stuck then .Stuck else .OutOfFuel
     else G g
   app := G.app
+  sel := G.sel
 
 /-- The calls of the functions of the input that are lowered to those of `A` are lowered on `G`. -/
 def CallsLowered (A : Id → Bool) : Prop :=
@@ -52,6 +53,8 @@ variable {Gs G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} {C : Codes} {Cd
   {A : Id → Bool}
 
 instance [h : G.Unfolds] : (ansGraph Gs G O Ps P S C Cd CT A).Unfolds := ⟨h.app⟩
+
+instance [h : G.Reads] : (ansGraph Gs G O Ps P S C Cd CT A).Reads := ⟨h.sel⟩
 
 theorem ansGraph_none {g : Id} (h : A g = false) : ansGraph Gs G O Ps P S C Cd CT A g = G g := by
   simp [ansGraph, h]

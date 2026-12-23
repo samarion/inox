@@ -166,7 +166,7 @@ include hO hTW in
 /-- `pev`, in a program whose fields may be refined, for the propositions whose quantifiers range
 over types that reach no refined field. -/
 theorem pev_plain (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D P) {plain : Bool}
-    (hpl : plain = true → ProgPlain D P) (hpn : PlainOn ns D P) (hct : ∀ m, CallTy G O P D S m)
+    (hpl : plain = true → ProgPlain D P) (hpn : PlainOn ns D P) (hct : ∀ m, CallTy G O P D S m) [G.Reads]
     {Γ : List (Id × Ty)} {e : Expr} {pc : Bool} (h : PTy D S pc Γ e)
     (hk : quantsB (bindsOk plain ns D) e = true) :
     ∀ n env b, EnvTy D Γ env → EnvBd Γ env → ftruth G O P n env e = .Ok b →

@@ -335,7 +335,7 @@ theorem called_of_callEqAlts {G : Graph} {O : Oracle} {P : Program} {D : List Da
 
 /-- Equality-aware `Enables`: a fact `(=> b c)` accepted by `enablesEqB r` holds in
 `Intended G O P D S Γ env r`. -/
-theorem holds_enablesEqB {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
+theorem holds_enablesEqB {G : Graph} [G.Reads] {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
     (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
     {r : TermSteps} (hDr : D = dataOf r) (hSr : S = sigsR r)

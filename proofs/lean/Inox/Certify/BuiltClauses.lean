@@ -160,7 +160,7 @@ theorem itemsOf_ok (hty : LogosTyping) {Γ : List (Id × Ty)} {env : Env} {q : C
     exact (List.mem_append.mp h).elim (classItems_ok hty hk hq hw hC it) (varItems_ok hk hq hvars hV it)
 
 /-- The equation of a call of `J` holds. -/
-theorem builtClause_holds (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
+theorem builtClause_holds [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
     {b : BuiltSig} {s : Sig} (hs : S.find? (·.name == b.f) = some s) (hsh : builtShape D S b s = true)
     (hb : BuiltOk G O P D S b) {M : SmtModel} (hw : model_wf M) (hC : ∀ m, CallsOk G O P D S m M)
     {g c : SmtTerm} (hc : smtHead c = ClassShape.head D s)
@@ -285,7 +285,7 @@ theorem builtClause_holds (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (h
 /-- **The equations of the calls on values that are built in place hold** in a model of a solution of the
 query, where the graph and the program say of the quotients what `ClassOk` says, and of the functions
 what `BuiltOk` does. -/
-theorem builtClausesWith_hold (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+theorem builtClausesWith_hold [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} {ts : List SmtTerm} {Bs : List BuiltSig}
     (hB : ∀ b ∈ Bs, BuiltOk G O P D S b)
     (hok : ∀ b ∈ Bs, ∀ rd ∈ b.reads, ClassOk G O P D rd.2)
