@@ -18,6 +18,7 @@ import Inox.Joined.LamInstances
 import Inox.Joined.ScopedTyping
 import Inox.Joined.BodySteps
 import Inox.Joined.PlainSorts
+import Inox.Joined.HasTypeTcv
 
 namespace Inox.Joined
 
@@ -2823,6 +2824,19 @@ whose values are lowered along the types of their fields. -/
 def invLowFnA (R : InputRead) (r : TermSteps) (L : Link) : Id → Option Id :=
   invLowFnW (fun s => .data (L.nmE s [])) (fun s B => Inox.Lowered.tyEq 100 (lowTy L.τs L.μ (.ADTType s [])) B) R r L
 
+/-- The types whose values are lowered to values that are the same to a predicate. -/
+def selfTy : Ty → Bool
+  | .IntegerType | .BooleanType | .RealType | .StringType | .BVType false _ | .ADTType _ _ => true
+  | .RefinementType _ T _ => selfTy T
+  | _ => false
+
+/-- Whether the refinement of a field by the predicate `p` on the values `y` of the type `U`, whose
+chain of refinements has the conjunction `q` of predicates, is one that the constructors of Logos have
+(`refPos`, `refSelf`): of a type of `selfTy`, by predicates on the value alone. The values that the input
+is lowered to are typed without the others, which only hold of fewer values. -/
+def refKept (F : List FunDef) (y : Id) (U : Ty) (p q : Expr) : Bool :=
+  selfTy U && (Inox.Lowered.exprEq 100 p q && Inox.Input.pureExprCheck y p || chainPure F y U p)
+
 /-- The refinements of the fields of the constructors of Logos: those of the fields of the
 constructors of the input that `κ` and `σ` match with them, at the type arguments of the values
 that are lowered to them (`targs`). -/
@@ -2838,9 +2852,10 @@ def Link.refinements (L : Link) (R : InputRead) : List Refinement :=
         fs.filterMap fun
         | .Param f T => match Inox.Simplified.substTy (tps.zip (L.targs c')) T with
           -- (of a chain of refinements, the conjunction of their predicates, with their
-          -- assumptions as conjunctions)
+          -- assumptions as conjunctions, where the constructors of Logos can have it)
           | .RefinementType y U p =>
-            (L.σ.lookup (i, f)).map fun f' => (c', f', y, normTop (chainPred R.funs y U p))
+            let q := normTop (chainPred R.funs y U p)
+            if refKept R.funs y U p q then (L.σ.lookup (i, f)).map fun f' => (c', f', y, q) else none
           -- a field of a sort with an invariant, which holds of its values
           | .ADTType s' [] => if L.iv.contains s' then match lookup_sort R.sorts s' with
             | .Ok (.Sort _ [] (some inv) _) => match L.φ.lookup inv, L.σ.lookup (i, f) with
@@ -3422,15 +3437,25 @@ def wrapSymOk (R : InputRead) (r : TermSteps) (L : Link) (k : LK) (A : Ty) : Boo
   | .wrap (_, c), .ADTType s [] => wrapOk (dataOf r) c s && (L.refinements R).all (·.1 != c)
   | _, _ => false
 
+/-- The datatypes of Logos whose values have no maps, where the semantics' types of the datatypes that
+are lowered along the types of their fields are of `HasTyOk`: the values of these types are then of the
+types of the link. -/
+def Link.mapFree (L : Link) (R : InputRead) (r : TermSteps) : List Id :=
+  if hasTyFieldsB R.program && L.kd.all fun (s, tps) => HasTyOk R.sorts (.ADTType s tps) then
+    mapFreeNames (dataOf r)
+  else []
+
 /-- `A` is the sort of the sets or the maps that the values of the type `T` are lowered to, where the
 wrappers of the type parameters have no refinements, nor have the datatypes of the keys and the
-values of maps: a value of this sort that a typing symbol of `T` holds of has the SMT value of one
+values of maps, nor those lowered along the types of their fields whose values may have maps: a value of this sort that a typing symbol of `T` holds of has the SMT value of one
 that the program of the query types (`ek_guard`). -/
 def collSym (R : InputRead) (r : TermSteps) (L : Link) (T A : Ty) : Bool :=
   smTyOk (dataOf r) L.τ L.τs (L.ds R) L.μ T A &&
   (let Rf := L.refinements R
   let ns := plainNames (dataOf r) Rf
-  L.τ.all (fun p => Rf.all (·.1 != p.2)) && plainFields (dataOf r) Rf ns && mapsPlain L.τs L.μ ns T)
+  let ms := L.mapFree R r
+  L.τ.all (fun p => Rf.all (·.1 != p.2)) && plainFields (dataOf r) Rf ns &&
+    mapFreeD (dataOf r) ms && mapsPlain L.τs L.μ ns ms T)
 
 /-- The typing symbols of the link, with their kinds and types. -/
 def Link.tysAll (L : Link) : List (Id × LK × Ty) := L.tys ++ L.tysD.map fun t => (t.1, t.2.1, t.2.2.1)

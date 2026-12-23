@@ -1296,16 +1296,10 @@ def plainDatas (D : List Data) : List Id := plainDataOf D (D.length + 1) (D.map 
 def paramName : Param → Id
   | .Param f _ => f
 
-/-- Two kinds that are the same, other than of tuples. -/
-def kindEq : LK → LK → Bool
-  | .int, .int | .prim, .prim | .any, .any | .bool, .bool => true
-  | .data s, .data s' => s == s'
-  | .code g, .code g' => g == g'
-  | _, _ => false
+/-- Two kinds that are the same. -/
+def kindEq (a b : LK) : Bool := LK.eqB a b
 
-theorem kindEq_eq {a b : LK} (h : kindEq a b = true) : a = b := by
-  unfold kindEq at h
-  split at h <;> simp_all
+theorem kindEq_eq {a b : LK} (h : kindEq a b = true) : a = b := LK.eqB_eq a b h
 
 /-- `F` gives the field `p` the datatype `s` and its kind. -/
 def fieldKindOk (F : Id → Option LK) (K : Param → LK) (p : Param) : Bool :=
