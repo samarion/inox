@@ -68,7 +68,8 @@ def CoverIT.covers (c : CoverIT) (r : TermSteps) (t : Term) : Bool :=
               (plainSubstC r.fresh c.clauses.get t ||
                 (Coverage.hornFact c.chains.get (__eo_to_smt t) ||
                   (Coverage.hornSubst r.fresh c.chains.get t ||
-                    Coverage.unitFact c.chains.get (__eo_to_smt t))))))))))
+                    (Coverage.unitFact c.chains.get (__eo_to_smt t) ||
+                      Coverage.splitFact c.chains.get (__eo_to_smt t)))))))))))
 
 /-- What `coveredITX r Rf typed X` reads from the certificate. -/
 def coverITX (r : TermSteps) (Rf : List Refinement) (typed : Bool)

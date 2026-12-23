@@ -99,9 +99,12 @@ theorem ev_ite {M : SmtModel} {k x y : SmtTerm} {c : Bool}
 /-- A term with its truth value. -/
 abbrev Lit := SmtTerm × Bool
 
-/-- `x` has the value `w`: it is that constant, or `S` says so. -/
+/-- `x` has the value `w`: it is that constant, `S` says so, or it is the negation of a term that
+`S` gives the other value. -/
 def known (S : List Lit) (x : SmtTerm) (w : Bool) : Bool :=
-  decide (x = .Boolean w) || S.contains (x, w)
+  decide (x = .Boolean w) || S.contains (x, w) || match x with
+    | .not y => S.contains (y, !w)
+    | _ => false
 
 /-- The literals that `φ` having the value `v` gives where those of `S` hold. -/
 def ugive (S : List Lit) : SmtTerm → Bool → List Lit
@@ -169,9 +172,15 @@ def LitsHold (M : SmtModel) (S : List Lit) : Prop :=
 theorem known_sound {M : SmtModel} {S : List Lit} (hS : LitsHold M S) {x : SmtTerm} {w : Bool}
     (h : known S x w = true) : __smtx_model_eval M x = .Boolean w := by
   simp only [known, Bool.or_eq_true, decide_eq_true_eq, List.contains_iff_mem] at h
-  rcases h with rfl | h
+  rcases h with (rfl | h) | h
   · simp [__smtx_model_eval]
   · exact hS _ h
+  · split at h
+    · next y =>
+      have hy := hS _ (List.contains_iff_mem.mp h)
+      simp only at hy
+      simp only [__smtx_model_eval, hy, __smtx_model_eval_not, native_not, Bool.not_not]
+    · cases h
 
 theorem ugive_sound (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) {S : List Lit}
     (hS : LitsHold M S) (φ : SmtTerm) (v : Bool) (hφ : __smtx_model_eval M φ = .Boolean v) :
