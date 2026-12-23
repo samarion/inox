@@ -366,18 +366,22 @@ theorem ctx_target {L : Link} {R : InputRead} {x : Id} {e : Expr} {k : LK}
   split at h
   · next y T _ _ =>
     split at h
-    · obtain ⟨g, -, hg⟩ := Option.map_eq_some_iff.mp h
-      cases hg
-      exact ⟨y, rfl⟩
+    · split at h
+      · cases h; exact ⟨y, rfl⟩
+      · obtain ⟨g, -, hg⟩ := Option.map_eq_some_iff.mp h
+        cases hg
+        exact ⟨y, rfl⟩
     · split at h
       · cases h; exact ⟨y, rfl⟩
       · split at h
         · cases h; exact ⟨y, rfl⟩
-        · have h' : L.ctxD R y T = (e, k) := Option.some.inj h
-          refine ⟨y, ?_⟩
-          have := ctxVar_ctxD L R y T
-          rw [h'] at this
-          exact this
+        · split at h
+          · cases h; exact ⟨y, rfl⟩
+          · have h' : L.ctxD R y T = (e, k) := Option.some.inj h
+            refine ⟨y, ?_⟩
+            have := ctxVar_ctxD L R y T
+            rw [h'] at this
+            exact this
   · cases h
 
 /-- The value `w` of `v` where a binding binds `x` to it: the context of the binding
@@ -428,8 +432,8 @@ variable {G : Graph} {O : Oracle} {Ps Pq : Program} {S : LSig} {R : InputRead} {
   -- the codes of the function values that witness parameters are those of `cg`
   (hCg : WitsOk O Ps cg S.kinds Cd)
   -- the values of the sorts of `dsorts` are those of their datatypes
-  (hDK : ∀ s tps E v, S.dsorts s = true → erase_all tps = S.dtargs s → closedTys tps = true →
-    O.has_type Ps E v (.ADTType s tps) = true → Has S.kinds Cd (.data s) v ∧ contains_function v = false)
+  (hDK : ∀ s tps E v, S.dsorts s (erase_all tps) = true → closedTys tps = true →
+    O.has_type Ps E v (.ADTType s tps) = true → Has S.kinds Cd (.data (S.instOf s (erase_all tps))) v ∧ contains_function v = false)
   -- the typings of the parameters of quantifiers
   (hTk : TypGuardsOk G O Pq Ps S C Cd CT B env' τok)
   -- the lowering of Boolean expressions is sound
@@ -468,7 +472,7 @@ theorem falseQ_sound :
       (e b' : Expr) (fuel : Int), 0 ≤ fuel → EnvOk G O Pq S.cmap C S.kinds Cd B Γ (.Env [] vars) env' CT →
       DeclV O Ps Δ vars → falseQ S R L D Sq Γq τok cg ω n Γ Δ e b' = true →
       ftruth noGraph O Ps fuel (.Env [] vars) e = .Ok false →
-      (∀ p ∈ wits O Ps cg ω (.Env [] vars) e, WitL S.cmap C env' p cg ω CT (dataWit S)) →
+      (∀ p ∈ wits O Ps cg ω (.Env [] vars) e, WitL S.cmap C env' p cg ω CT (dataWitI S)) →
       KeysIn CT cg (witKeys cg ω e) →
       ∃ N, ∀ m, N ≤ m → NF O G Pq D Sq Γq env' m b'
   | 0, _, _, _, _, _, _, _, _, _, h, _, _, _ => by cases h

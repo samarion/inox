@@ -121,7 +121,13 @@ theorem leafAlts_ok {D : List Data} (hD : DataOk D) {O : Oracle} (hO : O.Sound) 
       cases w <;> try no_hasV hw
       simp only [HasV] at hw
       obtain ⟨q, rfl, rfl⟩ := hw
-      refine .inr ⟨_, (has_type_prim hO hTW (by simp)).mpr ?_, fun CT => vk_sub hk ⟨⟨_, _, rfl⟩, rfl⟩⟩
+      have hr : RealOk q.num q.den := by
+        refine ⟨by exact_mod_cast q.den_pos, ?_⟩
+        have ha : Inox.Semantics.abs q.num = (q.num.natAbs : Int) := by
+          unfold Inox.Semantics.abs; split <;> omega
+        rw [ha, gcd_nat]; exact_mod_cast q.reduced
+      refine .inr ⟨_, (has_type_prim hO hTW (by simp)).mpr ?_,
+        fun CT => vk_sub hk ⟨⟨_, _, rfl, hr⟩, rfl⟩⟩
       have ha : Inox.Semantics.abs q.num = (q.num.natAbs : Int) := by
         unfold Inox.Semantics.abs; split <;> omega
       simp only [prim_has_type, ha, gcd_nat, Bool.and_eq_true, decide_eq_true_eq]
@@ -133,7 +139,7 @@ theorem leafAlts_ok {D : List Data} (hD : DataOk D) {O : Oracle} (hO : O.Sound) 
       simp only [HasV] at hw
       exact .inr ⟨_, (has_type_prim hO hTW (by simp)).mpr
         (by simpa only [prim_has_type] using valid_chars_of hw),
-        fun CT => vk_sub hk ⟨⟨_, rfl⟩, rfl⟩⟩
+        fun CT => vk_sub hk ⟨⟨_, rfl, hw⟩, rfl⟩⟩
     · cases hG
   · split at hG
     · next h =>
@@ -142,7 +148,8 @@ theorem leafAlts_ok {D : List Data} (hD : DataOk D) {O : Oracle} (hO : O.Sound) 
       simp only [HasV] at hw
       obtain ⟨rfl, rfl, -, h1, h2⟩ := hw
       exact .inr ⟨.CharV _, (has_type_prim hO hTW (by simp)).mpr
-        (by simpa [prim_has_type] using ⟨h1, h2⟩), fun CT => vk_sub (k := .char) hk ⟨_, rfl, rfl⟩⟩
+        (by simpa [prim_has_type] using ⟨h1, h2⟩),
+        fun CT => vk_sub (k := .char) hk ⟨_, rfl, rfl, by decide, h1, h2⟩⟩
     · cases hG
   · split at hG
     · next hk =>
@@ -161,7 +168,8 @@ theorem leafAlts_ok {D : List Data} (hD : DataOk D) {O : Oracle} (hO : O.Sound) 
       simp only [HasV] at hw
       obtain ⟨rfl, rfl, h1, h2, h3⟩ := hw
       exact .inr ⟨.BVV true _ _, (has_type_prim hO hTW (by simp)).mpr
-        (by simp [prim_has_type, pow2_toNat _ _ rfl, h2, h3]), fun CT => vk_sub (k := .sbv _) hk ⟨_, rfl, rfl⟩⟩
+        (by simp [prim_has_type, pow2_toNat _ _ rfl, h2, h3]),
+        fun CT => vk_sub (k := .sbv _) hk ⟨_, rfl, rfl, h1, h2, h3⟩⟩
     · cases hG
   · next e s wd =>
     split at hG
@@ -181,7 +189,8 @@ theorem leafAlts_ok {D : List Data} (hD : DataOk D) {O : Oracle} (hO : O.Sound) 
       · refine .inl ⟨_, .tail _ (.head _), ?_⟩
         simp [__smtx_model_eval, he, trV, __smtx_model_eval_bvugt, native_zlt, c2]
       refine .inr ⟨.FPV e s x, (has_type_prim hO hTW (by simp)).mpr ?_,
-        fun CT => vk_sub (k := .fp e s) hk ⟨_, rfl, rfl⟩⟩
+        fun CT => vk_sub (k := .fp e s) hk
+          ⟨_, rfl, rfl, ⟨h4, by rwa [← pow2_toNat _ _ rfl]⟩, (fp_canonical_of h1 h2 h4 h5 c1 c2).symm⟩⟩
       simp only [prim_has_type, decide_true, Bool.true_and, Bool.and_eq_true, decide_eq_true_eq]
       exact ⟨⟨h4, h5⟩, fp_canonical_of h1 h2 h4 h5 c1 c2⟩
     · cases hG

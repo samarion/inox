@@ -137,6 +137,15 @@ def CodeOf (O : Oracle) (P : Program) (cd : Ty → Value → Int) (T : Ty) (v : 
     Prop :=
   (∃ T', erase T' = erase T ∧ cd T' v = j) ∨ DfltAt O P cd T v j
 
+/-- `CodeOf`, where an integer that is the code of no function value stands for the default one at the
+erased types of `dt` only. -/
+def CodeAt (O : Oracle) (P : Program) (cd : Ty → Value → Int) (dt : Ty → Prop) (T : Ty) (v : Value)
+    (j : Int) : Prop :=
+  (∃ T', erase T' = erase T ∧ cd T' v = j) ∨ dt (erase T) ∧ DfltAt O P cd T v j
+
+theorem CodeAt.codeOf {dt : Ty → Prop} {T : Ty} {v : Value} {j : Int} (h : CodeAt O P cd dt T v j) :
+    CodeOf O P cd T v j := h.imp id And.right
+
 theorem codeOf_cd (cd : Ty → Value → Int) (T : Ty) (v : Value) : CodeOf O P cd T v (cd T v) :=
   .inl ⟨T, rfl, rfl⟩
 
@@ -256,7 +265,7 @@ theorem codesT_all (cd : Ty → Value → Int) (T : Ty) (v : Value) :
 
 mutual
 /-- A lowering with codes is one with those of `allCd`. -/
-theorem lowOf_all {K : Id → Option Id} :
+theorem lowOf_all {K : Id → List Ty → Option Id} :
     ∀ {v w : Value}, LowOf cd K v w → LowOf (allCd O P cd) K v w
   | .ClosureV ps b e, _, .clo T => by
     have h := LowOf.clo (cd := allCd O P cd) (K := K) (ps := ps) (b := b) (e := e)
@@ -268,14 +277,14 @@ theorem lowOf_all {K : Id → Option Id} :
     rw [lowerV_other (cd' := allCd O P cd .UnitType) hc ht ha]
     exact .other hc ht ha
 /-- `lowOf_all`, position by position. -/
-theorem lowOfs_all {K : Id → Option Id} :
+theorem lowOfs_all {K : Id → List Ty → Option Id} :
     ∀ {vs ws : List Value}, LowOfs cd K vs ws → LowOfs (allCd O P cd) K vs ws
   | _, _, .nil => .nil
   | _, _, .cons h hs => .cons (lowOf_all h) (lowOfs_all hs)
 end
 
 /-- What holds of the lowerings with the codes of `allCd` holds of those with codes. -/
-theorem invLow_of_all {Pin Pout : Program} {K I : Id → Option Id}
+theorem invLow_of_all {Pin Pout : Program} {K : Id → List Ty → Option Id} {I : Id → Option Id}
     (h : InvLow (allCd O P cd) O Pin Pout K I) : InvLow cd O Pin Pout K I :=
   fun s g hg T E w hw hr w' hw' => h s g hg T E w hw hr w' (lowOf_all hw')
 

@@ -189,48 +189,74 @@ theorem vrs_cloFree {D : List Data} {K : CMap} {C C' : Codes} :
     exact ⟨by simp only [List.map_cons, h1, h3], by simp only [canonDs, h2, h4]⟩
 end
 
-/-- The kinds of the fields of the plain sorts `S`: integers, Booleans and values of `S`. -/
-def plK (S : List Id) : LK → Bool
-  | .int | .bool => true
-  | .data s => S.contains s
-  | _ => false
-
-/-- The fields of the constructors of the plain sorts `S` are of the kinds of `plK`. -/
-def PlCtors (S : List Id) (T : Id → Option (Id × List Ty × List LK)) : Prop :=
-  ∀ c s tps ks, T c = some (s, tps, ks) → S.contains s = true → ks.all (plK S) = true
+/-- The constructors of the instances `S` that `T` gives kinds are at the type arguments of the
+instance, with fields of the kinds of their types there. -/
+def PlCtors (cs : List Constructor) (ss : List ADTSort) (S : List Id) (A : Insts)
+    (T : Id → List Ty → Option (Id × List LK)) : Prop :=
+  ∀ c i tps ks, T c tps = some (i, ks) → i ∈ S → tps = A.targs i ∧ ∃ fs,
+    lookup_ctor cs c = .Ok (.Constructor c (A.sort i) fs) ∧
+      ks = (instFieldsA ss A i fs).map (fieldKindOf A.name)
 
 mutual
-/-- A value of a kind of `plK` is lowered to itself up to the names of the constructors. -/
-theorem vr_of_plK {S : List Id} {K : CMap} {C : Codes} {CT : DCodes} (hP : PlCtors S K.kinds) :
-    ∀ {v v' : Value} {k : LK}, plK S k = true → VK K C k v v' CT → VR K C v v'
-  | v, v', .int, _, h => by
-    simp only [VK] at h; obtain ⟨⟨_, rfl⟩, rfl⟩ := h; exact .prim rfl
-  | v, v', .bool, _, h => by
-    simp only [VK] at h; obtain ⟨⟨_, rfl⟩, rfl⟩ := h; exact .prim rfl
-  | .ADTV c tps vs, v', .data s, hs, h => by
-    simp only [plK] at hs
-    cases vk_data.mp h with
-    | mk hc hk hr => exact .adt hc (vrs_of_plK hP (hP _ _ _ _ hk hs) hr)
-  | .IntV _, _, .data _, _, h | .BoolV _, _, .data _, _, h | .UnitV, _, .data _, _, h
-  | .CharV _, _, .data _, _, h | .RealV _ _, _, .data _, _, h | .StringV _, _, .data _, _, h
-  | .BVV _ _ _, _, .data _, _, h | .FPV _ _ _, _, .data _, _, h
-  | .RoundingModeV _, _, .data _, _, h | .GenericV _ _, _, .data _, _, h
-  | .ClosureV _ _ _, _, .data _, _, h | .TupleV _, _, .data _, _, h | .SetV _ _, _, .data _, _, h
-  | .BagV _ _, _, .data _, _, h | .MapV _ _ _ _, _, .data _, _, h
-  | .PropV _ _, _, .data _, _, h => by cases vk_data.mp h
-/-- `vr_of_plK` position by position. -/
-theorem vrs_of_plK {S : List Id} {K : CMap} {C : Codes} {CT : DCodes} (hP : PlCtors S K.kinds) :
-    ∀ {vs vs' : List Value} {ks : List LK}, ks.all (plK S) = true →
-      Rels (fun k v v' => VK K C k v v' CT) ks vs vs' → VRs K C vs vs'
-  | [], [], [], _, _ => .nil
-  | _ :: _, _ :: _, _ :: _, hk, h => by
-    simp only [List.all_cons, Bool.and_eq_true] at hk
-    exact .cons (vr_of_plK hP hk.1 h.1) (vrs_of_plK hP hk.2 h.2)
-  | [], [], _ :: _, _, h | [], _ :: _, [], _, h | [], _ :: _, _ :: _, _, h | _ :: _, [], [], _, h
-  | _ :: _, [], _ :: _, _, h | _ :: _, _ :: _, [], _, h => h.elim
+/-- A value of a type of a field of the plain sorts `S` is lowered to itself up to the names of the
+constructors at its type arguments. -/
+theorem vr_of_plain {cs : List Constructor} {ss : List ADTSort} {S : List Id} {A : Insts}
+    (hS : S.all (plainSort cs ss S A) = true) {K : CMap} {C : Codes} {CT : DCodes}
+    (hP : PlCtors cs ss S A K.kinds) :
+    ∀ {T : Ty} {v v' : Value}, OfTy cs ss T v → PlainFieldE S A T →
+      VK K C (fieldKindOfTy A.name T) v v' CT → VR K C v v'
+  | _, _, _, .int _, _, h => by
+    simp only [fieldKindOfTy, VK] at h; obtain ⟨-, rfl⟩ := h; exact .prim rfl
+  | _, _, _, .bool _, _, h => by
+    simp only [fieldKindOfTy, VK] at h; obtain ⟨-, rfl⟩ := h; exact .prim rfl
+  | _, _, _, .real _, h, _ => h.elim
+  | _, _, _, .bv _, h, _ => h.elim
+  | _, _, _, .char _, h, _ => h.elim
+  | _, _, _, .unit, h, _ => h.elim
+  | _, _, _, .tparam _ _, h, _ => h.elim
+  | _, _, _, .refine hv, h, hk => by
+    rw [fieldKindOfTy] at hk; exact vr_of_plain hS hP hv h hk
+  | _, _, _, @OfTy.adt _ _ c s tps fs vs tparams inv eq hc hs hl hvs vtps he, h, hk => by
+    obtain ⟨h, hso, htp⟩ := h
+    have hA : ∀ s ∈ S, erase_all (A.targs s) = A.targs s := fun s hs =>
+      (plainSort_spec (List.all_eq_true.mp hS s hs)).choose_spec.choose_spec.choose_spec.2.2.1
+    obtain ⟨tparams', inv', eq', hls, -, -, hcs, -⟩ := plainSort_spec (List.all_eq_true.mp hS _ h)
+    rw [fieldKindOfTy] at hk
+    generalize A.name s (erase_all tps) = i at h hso htp hls hcs hk
+    subst hso
+    rw [hs] at hls
+    cases hls
+    rw [htp] at he
+    subst he
+    cases vk_data.mp hk with
+    | mk hc' hkc hr =>
+    obtain ⟨rfl, fs', hl', rfl⟩ := hP _ _ _ _ hkc h
+    cases hc.symm.trans hl'
+    have hf := hcs _ _ _ (Inox.Simplified.lookup_ctor_mem hc).1 rfl
+    rw [instFieldsA_of hs, show (Inox.Simplified.substParams (tparams.zip (A.targs i)) fs).map
+      (fieldKindOf A.name) = (Inox.Simplified.substParams (tparams.zip tps) fs).map
+        (fieldKindOf A.name) by rw [← htp, fieldKinds_subst_erase]] at hr
+    refine .adt hc' (vrs_of_plain hS hP hvs (fun f T hm => ?_) hr)
+    obtain ⟨T0, hm0, rfl⟩ := mem_substParams hm
+    have := List.all_eq_true.mp hf _ (substParams_mem (σ := tparams.zip (A.targs i)) hm0)
+    rw [plainFieldE_subst, htp]
+    exact plainFieldE_of hA this
+/-- `vr_of_plain` of each field. -/
+theorem vrs_of_plain {cs : List Constructor} {ss : List ADTSort} {S : List Id} {A : Insts}
+    (hS : S.all (plainSort cs ss S A) = true) {K : CMap} {C : Codes} {CT : DCodes}
+    (hP : PlCtors cs ss S A K.kinds) :
+    ∀ {fs : List Param} {vs vs' : List Value}, OfTys cs ss fs vs →
+      (∀ f T, Param.Param f T ∈ fs → PlainFieldE S A T) →
+      Rels (fun k v v' => VK K C k v v' CT) (fs.map (fieldKindOf A.name)) vs vs' → VRs K C vs vs'
+  | _, _, [], .nil, _, _ => .nil
+  | _, _, _ :: _, .nil, _, h => h.elim
+  | _, _, [], .cons _ _, _, h => h.elim
+  | _, _, _ :: _, @OfTys.cons _ _ f T _ _ _ hv hr, h, hk =>
+    .cons (vr_of_plain hS hP hv (h f T (by simp)) hk.1)
+      (vrs_of_plain hS hP hr (fun g U hm => h g U (by simp [hm])) hk.2)
 end
 
-theorem valK_baseTy {τ : List (Id × Id)} {ds : Id → Bool} : ∀ T : Ty,
+theorem valK_baseTy {τ : List (Id × Id)} {ds : Insts} : ∀ T : Ty,
     valK τ ds (baseTy T) = valK τ ds T
   | .RefinementType _ T _ => by simp only [baseTy, valK]; exact valK_baseTy T
   | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType | .BVType _ _
@@ -238,7 +264,7 @@ theorem valK_baseTy {τ : List (Id × Id)} {ds : Id → Bool} : ∀ T : Ty,
   | .MapType _ _ | .FunctionType _ _ | .ADTType _ _ | .PropType | .PiType _ _
   | .SigmaType _ _ => rfl
 
-theorem argL_baseTy {S : List Id} {A : Id → List Ty} {τ : List (Id × Id)} {ds : Id → Bool}
+theorem argL_baseTy {S : List Id} {A : Insts} {τ : List (Id × Id)} {ds : Insts}
     {fo : Ty → Bool} : ∀ {T : Ty},
     argL S A τ ds fo T = true → argL S A τ ds fo (baseTy T) = true
   | .RefinementType _ T _, h => by
@@ -248,53 +274,25 @@ theorem argL_baseTy {S : List Id} {A : Id → List Ty} {τ : List (Id × Id)} {d
   | .TupleType _, h | .SetType _, h | .BagType _, h | .MapType _ _, h | .FunctionType _ _, h
   | .ADTType _ _, h | .PropType, h | .PiType _ _, h | .SigmaType _ _, h => h
 
-/-- The kind of the type of a field of a plain sort is one of `plK`. -/
-theorem plainField_plK {S : List Id} {A : Id → List Ty} : ∀ T : Ty, plainField S A T = true →
-    plK S (fieldKindOfTy T) = true
-  | .RefinementType _ T _, h => by
-    simp only [plainField] at h; simp only [fieldKindOfTy]; exact plainField_plK T h
-  | .IntegerType, _ | .BooleanType, _ => rfl
-  | .ADTType s _, h => by
-    simp only [plainField, Bool.and_eq_true] at h; simp only [fieldKindOfTy, plK, h.1]
-  | .UnitType, h | .CharType, h | .RealType, h | .StringType, h | .BVType _ _, h | .FPType _ _, h
-  | .RoundingModeType, h | .TypeParameter _, h | .TupleType _, h | .SetType _, h | .BagType _, h
-  | .MapType _ _, h | .FunctionType _ _, h | .PropType, h | .PiType _ _, h | .SigmaType _ _, h => by
-    simp [plainField] at h
-
-/-- The constructors of the plain sorts have fields of the kinds of `plK`. -/
+/-- The constructors of the plain sorts of the link have the kinds of their fields. -/
 theorem plCtors_plain {S : List Id} {L : Link} {R : InputRead}
-    (hS : S.all (plainSort R.ctors R.sorts S (L.instTargs R)) = true) :
-    PlCtors S (L.sig R).kinds := by
-  intro c s tps ks hc hs
-  obtain ⟨fs, c0, hl, rfl, rfl⟩ : ∃ fs c0, lookup_ctor R.ctors c = .Ok (.Constructor c0 s fs) ∧
-      tps = L.instTargs R s ∧ ks = (L.instFields R s fs).map (L.fieldKind R) := by
-    revert hc
-    simp only [Link.sig]
-    split
-    · intro hc
-      cases hc
-      exact ⟨_, _, by assumption, rfl, rfl⟩
-    · intro hc
-      cases hc
-  obtain ⟨hmem, _, _, hk⟩ := Inox.Simplified.lookup_ctor_mem hl
-  cases hk
-  obtain ⟨tparams, inv, eq, hls, hlen, herase, hcs⟩ :=
-    plainSort_spec (List.all_eq_true.mp hS s (List.contains_iff_mem.mp hs))
-  have hfs := hcs _ _ _ hmem rfl
-  simp only [List.all_eq_true] at hfs
-  rw [instFields_eq, instFieldsA_of hls,
-    fieldKinds_nfn L R (fun f T hm => nfn_of_plainField (hfs (.Param f T) hm))]
-  simp only [List.all_map, List.all_eq_true, Function.comp_apply]
-  exact fun ⟨f, T⟩ hm => plainField_plK _ (hfs (.Param f T) hm)
+    (hS : S.all (plainSort R.ctors R.sorts S (L.ins R)) = true) :
+    PlCtors R.ctors R.sorts S (L.ins R) (L.sig R).kinds := by
+  intro c i tps ks hc hs
+  obtain ⟨fs, hl, -, rfl, rfl⟩ := link_kinds_inv hc
+  refine ⟨rfl, fs, hl, ?_⟩
+  have hp := List.all_eq_true.mp hS i hs
+  rw [instFields_eq, fieldKinds_nfn L R (plainSort_rich hp) (plain_noFn hp hl) (plain_notRich hS hp hl)]
+  rfl
 
 section Args
-variable {τ : List (Id × Id)} {ds : Id → Bool} {fo : Ty → Bool} {S : List Id}
+variable {τ : List (Id × Id)} {ds : Insts} {fo : Ty → Bool} {S : List Id}
   {cs : List Constructor} {ss : List ADTSort}
 
 mutual
 /-- The values of a type of `argL` whose values keep no sets or maps have none in them. -/
-theorem noColl_decTy {A : Id → List Ty} (hS : S.all (plainSort cs ss S A) = true) {E : List Id} :
-    ∀ (T : Ty), argL S A τ ds fo T = true → tcvTy ss E (erase T) = true →
+theorem noColl_decTy {A : Insts} (hS : S.all (plainSort cs ss S A) = true) {E : List Id} :
+    ∀ (T : Ty), argL S A τ {} fo T = true → tcvTy ss E (erase T) = true →
       ∀ {v : Value}, OfTy cs ss T v → NoColl v
   | .RefinementType _ T _, h, ht, v, hv => by
     simp only [argL] at h
@@ -302,7 +300,7 @@ theorem noColl_decTy {A : Id → List Ty} (hS : S.all (plainSort cs ss S A) = tr
     cases hv with
     | refine hv => exact noColl_decTy hS T h ht hv
   | .ADTType s Us, h, _, v, hv =>
-    noColl_of_cloFree (cloFree_plain hS hv (by simpa only [plainField, argL] using h))
+    noColl_of_cloFree (cloFree_plain hS hv (by simpa [plainField, argL] using h))
   | .TupleType Ts, h, ht, v, hv => by
     simp only [argL] at h
     simp only [erase, tcvTy] at ht
@@ -325,8 +323,8 @@ theorem noColl_decTy {A : Id → List Ty} (hS : S.all (plainSort cs ss S A) = tr
 termination_by T => 2 * sizeOf T
 decreasing_by all_goals argL_dec
 /-- `noColl_decTy` position by position. -/
-theorem noColls_decTy {A : Id → List Ty} (hS : S.all (plainSort cs ss S A) = true) {E : List Id} :
-    ∀ (Ts : List Ty), argLs S A τ ds fo Ts = true → tcvTys ss E (erase_all Ts) = true →
+theorem noColls_decTy {A : Insts} (hS : S.all (plainSort cs ss S A) = true) {E : List Id} :
+    ∀ (Ts : List Ty), argLs S A τ {} fo Ts = true → tcvTys ss E (erase_all Ts) = true →
       ∀ {vs : List Value}, List.Forall₂ (fun v T => OfTy cs ss T v) vs Ts → ∀ v ∈ vs, NoColl v
   | [], _, _, _, .nil => by simp
   | T :: Ts, h, ht, _, .cons h1 hr => by
@@ -359,10 +357,10 @@ theorem ofTy_of_typed {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingW
 mutual
 /-- The lowering of a value of the type `T` has the SMT value of one that is of the sort `parSort` of
 the type, whose values that are the same SMT value are the same. -/
-theorem low_hasV {A : Id → List Ty} (hS : S.all (plainSort cs ss S A) = true) {D : List Data}
+theorem low_hasV {A : Insts} (hds : DsIn ds A) (hS : S.all (plainSort cs ss S A) = true) {D : List Data}
     {Q : List Id} (hQ : Q.all (plainData D Q) = true) {M : List (Ty × Id)} {K : CMap}
-    (hM : dataMapOk cs ss K D M = true) (hP : PlCtors S K.kinds) {C : Codes} {CT : DCodes} :
-    ∀ (T : Ty) {B : Ty}, argL S A τ ds fo T = true → parSort D Q M τ T = some B →
+    (hM : dataMapOk cs ss K.name D M = true) (hP : PlCtors cs ss S A K.kinds) {C : Codes} {CT : DCodes} :
+    ∀ (T : Ty) {B : Ty}, argL S A τ {} fo T = true → parSort D Q M τ T = some B →
       ∀ {v v' : Value}, OfTy cs ss T v → VK K C (valK τ ds T) v v' CT →
         (∃ w, trV D w = trV D v' ∧ canonD w = canonD v' ∧ HasV D w B) ∧ FragTy D B ∧
           plainQField Q B = true
@@ -371,7 +369,7 @@ theorem low_hasV {A : Id → List Ty} (hS : S.all (plainSort cs ss S A) = true) 
     simp only [parSort] at hB
     simp only [valK] at hk
     cases hv with
-    | refine hv => exact low_hasV hS hQ hM hP T h hB hv hk
+    | refine hv => exact low_hasV hds hS hQ hM hP T h hB hv hk
   | .TupleType Ts, B, h, hB, v, v', hv, hk => by
     simp only [argL] at h
     simp only [parSort] at hB
@@ -384,7 +382,7 @@ theorem low_hasV {A : Id → List Ty} (hS : S.all (plainSort cs ss S A) = true) 
         cases hv with
         | tuple hv =>
           obtain ⟨vs', rfl, hks⟩ := vk_tuple_inv hk
-          obtain ⟨⟨ws, h0, hw, h1⟩, h2, h3⟩ := lows_hasV hS hQ hM hP Ts h hAs (forall_of_ofTys hv) hks
+          obtain ⟨⟨ws, h0, hw, h1⟩, h2, h3⟩ := lows_hasV hds hS hQ hM hP Ts h hAs (forall_of_ofTys hv) hks
           have hF : FragTy D (.TupleType As) := by simp only [FragTy]; exact ⟨h2, hf⟩
           exact ⟨⟨.TupleV ws, trV_tuple_congr h0, by simp only [canonD, hw],
             by simp only [HasV]; exact ⟨hF, h1⟩⟩, hF, by simpa only [plainQField] using h3⟩
@@ -402,7 +400,7 @@ theorem low_hasV {A : Id → List Ty} (hS : S.all (plainSort cs ss S A) = true) 
         obtain ⟨vs, rfl⟩ : ∃ vs, v = .TupleV vs := by cases hv; exact ⟨_, rfl⟩
         obtain ⟨vs', rfl, hks⟩ := vk_tuple_inv hk
         obtain ⟨⟨ws, h0, hw, h1⟩, h2, h3⟩ :=
-          lows_hasV hS hQ hM hP _ (argL_sigma h) hAs (ofTy_sigma.mp hv) hks
+          lows_hasV hds hS hQ hM hP _ (argL_sigma h) hAs (ofTy_sigma.mp hv) hks
         have hF : FragTy D (.TupleType As) := by simp only [FragTy]; exact ⟨h2, hf⟩
         exact ⟨⟨.TupleV ws, trV_tuple_congr h0, by simp only [canonD, hw],
           by simp only [HasV]; exact ⟨hF, h1⟩⟩, hF, by simpa only [plainQField] using h3⟩
@@ -420,12 +418,12 @@ theorem low_hasV {A : Id → List Ty} (hS : S.all (plainSort cs ss S A) = true) 
           simp only [fieldTyOk, List.any_eq_true, Bool.and_eq_true, beq_iff_eq]
           exact ⟨_, List.mem_of_find?_eq_some hf, hU, rfl⟩
         simp only [valK] at hk
-        have hvr : VR K C v v' := vr_of_plK hP
-          (by
-            have h' := h
-            simp only [argL, Bool.and_eq_true] at h'
-            simpa only [plK] using h'.1) hk
-        have hcf := cloFree_plain hS hv (by simpa only [plainField, argL] using h)
+        have hpE : PlainFieldE S A (.ADTType s Us) := plainFieldE_of
+          (fun i hi => plainSorts_erased hS i (List.contains_iff_mem.mpr hi))
+          (by simpa [plainField, argL] using h)
+        have hvr : VR K C v v' := vr_of_plain hS hP hv hpE
+          (by simpa only [fieldKindOfTy, hds.nm] using hk)
+        have hcf := cloFree_plain hS hv (by simpa [plainField, argL] using h)
         obtain ⟨h1, h2⟩ := lower_ty (C := fun _ => some fun _ => True) (cd := fun _ => 0) hM
           (fun v => ⟨_, rfl, trivial⟩) hv hft
         obtain ⟨e, hvr'⟩ := vr_cloFree (D := D) hcf hvr h1
@@ -484,7 +482,7 @@ theorem low_hasV {A : Id → List Ty} (hS : S.all (plainSort cs ss S A) = true) 
     obtain rfl : v' = .BVV false w _ := by
       cases sg
       · exact hk.2
-      · obtain ⟨_, he, rfl⟩ := hk; cases he; rfl
+      · obtain ⟨_, he, rfl, -⟩ := hk; cases he; rfl
     exact ⟨⟨_, rfl, rfl, rfl, rfl, h⟩, h.1, by simp [plainQField, h.1]⟩
   | .CharType, B, _, hB, v, v', hv, hk => by
     cases hv with
@@ -492,7 +490,7 @@ theorem low_hasV {A : Id → List Ty} (hS : S.all (plainSort cs ss S A) = true) 
     simp only [parSort, scalarSort, plainQField, show decide ((0 : Int) < 16) = true from rfl,
       ite_true, Option.some.injEq] at hB
     subst hB
-    obtain ⟨_, he, rfl⟩ := hk
+    obtain ⟨_, he, rfl, -⟩ := hk
     cases he
     exact ⟨⟨_, rfl, rfl, rfl, rfl, by decide, h.1, h.2⟩, by simp [FragTy], rfl⟩
   | .FPType e s, B, _, hB, v, v', hv, hk => by
@@ -502,7 +500,7 @@ theorem low_hasV {A : Id → List Ty} (hS : S.all (plainSort cs ss S A) = true) 
     simp only [parSort, scalarSort, hp, plainQField, decide_true, ite_true,
       Option.some.injEq] at hB
     subst hB
-    obtain ⟨_, he, rfl⟩ := hk
+    obtain ⟨_, he, rfl, -⟩ := hk
     cases he
     exact ⟨⟨_, rfl, rfl, rfl, rfl, hp, h⟩, hp, by simp [plainQField, hp]⟩
   | .RoundingModeType, B, _, hB, v, v', hv, hk => by
@@ -519,10 +517,10 @@ theorem low_hasV {A : Id → List Ty} (hS : S.all (plainSort cs ss S A) = true) 
 termination_by T => 2 * sizeOf T
 decreasing_by all_goals argL_dec
 /-- `low_hasV` position by position. -/
-theorem lows_hasV {A : Id → List Ty} (hS : S.all (plainSort cs ss S A) = true) {D : List Data}
+theorem lows_hasV {A : Insts} (hds : DsIn ds A) (hS : S.all (plainSort cs ss S A) = true) {D : List Data}
     {Q : List Id} (hQ : Q.all (plainData D Q) = true) {M : List (Ty × Id)} {K : CMap}
-    (hM : dataMapOk cs ss K D M = true) (hP : PlCtors S K.kinds) {C : Codes} {CT : DCodes} :
-    ∀ (Ts : List Ty) {Bs : List Ty}, argLs S A τ ds fo Ts = true → parSorts D Q M τ Ts = some Bs →
+    (hM : dataMapOk cs ss K.name D M = true) (hP : PlCtors cs ss S A K.kinds) {C : Codes} {CT : DCodes} :
+    ∀ (Ts : List Ty) {Bs : List Ty}, argLs S A τ {} fo Ts = true → parSorts D Q M τ Ts = some Bs →
       ∀ {vs vs' : List Value}, List.Forall₂ (fun v T => OfTy cs ss T v) vs Ts →
         VKs K C (valKs τ ds Ts) vs vs' CT →
         (∃ ws, ws.map (trV D) = vs'.map (trV D) ∧ canonDs ws = canonDs vs' ∧
@@ -539,8 +537,8 @@ theorem lows_hasV {A : Id → List Ty} (hS : S.all (plainSort cs ss S A) = true)
     · next B Bs' hb hbs =>
       cases hB
       cases vs' <;> simp only [valKs, VKs] at hk
-      obtain ⟨⟨w, a0, aw, a1⟩, a2, a3⟩ := low_hasV hS hQ hM hP T h.1 hb h1 hk.1
-      obtain ⟨⟨ws, b0, bw, b1⟩, b2, b3⟩ := lows_hasV hS hQ hM hP Ts h.2 hbs hr hk.2
+      obtain ⟨⟨w, a0, aw, a1⟩, a2, a3⟩ := low_hasV hds hS hQ hM hP T h.1 hb h1 hk.1
+      obtain ⟨⟨ws, b0, bw, b1⟩, b2, b3⟩ := lows_hasV hds hS hQ hM hP Ts h.2 hbs hr hk.2
       exact ⟨⟨w :: ws, by simp only [List.map_cons, a0, b0], by
         simp only [canonDs, aw, bw], a1, b1⟩, ⟨a2, b2⟩, by simp only [plainQFields, a3, b3, Bool.and_self]⟩
     · cases hB
@@ -550,42 +548,48 @@ end
 
 /-- Values of a type of `argL` without sets and maps that are lowered to one SMT value are the
 same. -/
-theorem low_inj {O : Oracle} {P : Program} {A : Id → List Ty}
+theorem low_inj {O : Oracle} {P : Program} {A : Insts} (hds : DsIn ds A)
     (hS : S.all (plainSort (pCs P) (pSs P) S A) = true) {D : List Data} (hD : DataOk D) {Q : List Id}
     (hQ : Q.all (plainData D Q) = true) {M : List (Ty × Id)} {K : CMap}
-    (hK : ∀ c d c', K c = some c' → K d = some c' → c = d) (hE : FoCtors (S.contains ·) K.kinds)
-    (hM : dataMapOk (pCs P) (pSs P) K D M = true) (hP : PlCtors S K.kinds)
-    (hfo : ∀ T, fo T = true → FoTy P (erase T)) {C : Codes} {CT CT' : DCodes} {T B : Ty} {E : List Id}
-    (hT : argL S A τ ds fo T = true) (hTt : tcvTy (pSs P) E (erase T) = true)
+    (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d) {E : Id → Bool}
+    (hR : RichIn ds (pCs P) (pSs P) K.kinds E fo) (hSE : ∀ i, S.contains i = true → E i = true)
+    (hE : FoCtors E K.kinds)
+    (hM : dataMapOk (pCs P) (pSs P) K.name D M = true) (hP : PlCtors (pCs P) (pSs P) S A K.kinds)
+    (hfo : ∀ T, fo T = true → FoTy P (erase T)) {C : Codes} {CT CT' : DCodes} {T B : Ty} {F : List Id}
+    (hT : argL S A τ ds fo T = true) (hT0 : argL S A τ {} fo T = true)
+    (hTt : tcvTy (pSs P) F (erase T) = true)
     (hB : parSort D Q M τ T = some B) {u v u' v' : Value} (hu : OfTy (pCs P) (pSs P) T u)
     (hv : OfTy (pCs P) (pSs P) T v) (h1 : VK K C (valK τ ds T) u u' CT)
     (h2 : VK K C (valK τ ds T) v v' CT') (h : trV D u' = trV D v') : u = v := by
-  obtain ⟨⟨a, a0, ac, a1⟩, -, hq⟩ := low_hasV hS hQ hM hP T hT hB hu h1
-  obtain ⟨⟨b, b0, bc, b1⟩, -, -⟩ := low_hasV hS hQ hM hP T hT hB hv h2
+  obtain ⟨⟨a, a0, ac, a1⟩, -, hq⟩ := low_hasV hds hS hQ hM hP T hT0 hB hu h1
+  obtain ⟨⟨b, b0, bc, b1⟩, -, -⟩ := low_hasV hds hS hQ hM hP T hT0 hB hv h2
   obtain rfl := trV_inj_plain hD hQ a b B hq a1 b1 (a0.trans (h.trans b0.symm))
-  have fu := argL_tcv (O := O) hS hfo T hT hu
-  have fv := argL_tcv (O := O) hS hfo T hT hv
-  exact eq_of_canonD_noColl u v (erase T) (noColl_decTy hS T hT hTt hu)
+  have fu := argL_tcv (O := O) hR hS hfo T hT hu
+  have fv := argL_tcv (O := O) hR hS hfo T hT hv
+  exact eq_of_canonD_noColl u v (erase T) (noColl_decTy hS T hT0 hTt hu)
     (tr_valTy (tcv_tr fu.1)) (tr_valTy (tcv_tr fv.1))
-    ((vk_canonD hK hE (argL_foK hT) h1 h2 fu.2 fv.2).mpr (ac.symm.trans bc))
+    ((vk_canonD hK hE (argL_foK hds hSE hR.el (plainSorts_erased hS) hT) h1 h2 fu.2 fv.2).mpr (ac.symm.trans bc))
 
 /-- The typing symbol of a type of `argL` without sets and maps, at the lowering of a value of the
 type without its refinements, says that the value is of the type. -/
 theorem param_typed {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P)
-    {A : Id → List Ty} (hS : S.all (plainSort (pCs P) (pSs P) S A) = true) {D : List Data}
+    {A : Insts} (hds : DsIn ds A) (hS : S.all (plainSort (pCs P) (pSs P) S A) = true) {D : List Data}
     (hD : DataOk D) {Q : List Id} (hQ : Q.all (plainData D Q) = true) {M : List (Ty × Id)}
-    {K : CMap} (hK : ∀ c d c', K c = some c' → K d = some c' → c = d)
-    (hE : FoCtors (S.contains ·) K.kinds) (hM : dataMapOk (pCs P) (pSs P) K D M = true)
-    (hP : PlCtors S K.kinds) (hfo : ∀ T, fo T = true → FoTy P (erase T)) {C : Codes} {CT : DCodes}
+    {K : CMap} (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d)
+    {E : Id → Bool}
+    (hR : RichIn ds (pCs P) (pSs P) K.kinds E fo) (hSE : ∀ i, S.contains i = true → E i = true)
+    (hE : FoCtors E K.kinds) (hM : dataMapOk (pCs P) (pSs P) K.name D M = true)
+    (hP : PlCtors (pCs P) (pSs P) S A K.kinds) (hfo : ∀ T, fo T = true → FoTy P (erase T)) {C : Codes} {CT : DCodes}
     {T B : Ty}
-    (hT : argL S A τ ds fo T = true) (hTt : tcvTy (pSs P) (tcvSorts (pCs P) (pSs P)) (erase T) = true)
+    (hT : argL S A τ ds fo T = true) (hT0 : argL S A τ {} fo T = true)
+    (hTt : tcvTy (pSs P) (tcvSorts (pCs P) (pSs P)) (erase T) = true)
     (hB : parSort D Q M τ T = some B) {vars : List Binding} {v v' : Value}
     (hv : OfTy (pCs P) (pSs P) T v) (hk : VK K C (valK τ ds T) v v' CT)
     (h : typingGS D O P K C (.Env [] vars) (valK τ ds T) T [v'] = .Ok (.BoolV true)) :
     O.has_type P (.Env [] vars) v T = true := by
   obtain ⟨u', he, k', hl, u, hu, huk⟩ := typingGS_true (argL_isFnTy hT) h
-  obtain rfl := like_eq (noFn_foK (argL_foK hT)) hl
-  exact low_inj (O := O) hS hD hQ hK hE hM hP hfo hT hTt hB (ofTy_of_typed hO hTW hTt hu) hv huk
+  obtain rfl := like_eq (noFn_foK (argL_foK hds hSE hR.el (plainSorts_erased hS) hT)) hl
+  exact low_inj (O := O) hds hS hD hQ hK hR hSE hE hM hP hfo hT hT0 hTt hB (ofTy_of_typed hO hTW hTt hu) hv huk
     hk he ▸ hu
 
 end Args

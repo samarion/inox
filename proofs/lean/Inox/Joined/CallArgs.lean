@@ -94,7 +94,7 @@ theorem lookup_zip_kinds : ∀ {ids : List Id} {ks : List LK}, ids.Nodup → ids
 
 /-- Names bound to related values are bound to values of their kinds. -/
 theorem lookup_kinds {K : CMap} {C : Codes} {CT : DCodes}
-    {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop} :
+    {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop} :
     ∀ {ids : List Id} {ks : List LK} {vs ws : List Value} {bs bs' : List Binding},
       bind_all ids vs = .Ok bs → bind_all ids ws = .Ok bs' → Has T Cd (.tuple ks) (.TupleV vs) →
       VKs K C ks vs ws CT → ∀ x k, (ids.zip ks).lookup x = some k →

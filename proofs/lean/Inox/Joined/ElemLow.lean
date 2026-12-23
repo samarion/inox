@@ -330,23 +330,32 @@ theorem any_map_prims {K : CMap} {C : Codes} {CT : DCodes} {kt vt : Ty} {es : Li
 
 section Elems
 variable [Inox.Bridge.FunTyping] {K : CMap} {Cd : Id → Value → Prop} {C : Codes} {CT : DCodes}
-  {cs : List Constructor} {ss : List ADTSort} {τ τs : List (Id × Id)} {ds : Id → Bool}
+  {cs : List Constructor} {ss : List ADTSort} {τ τs : List (Id × Id)} {ds : Insts}
   {M : List (Ty × Id)} {cd : Ty → Value → Int} {D : List Data}
 
-/-- The values of the datatypes of `ds`, and their normal forms, are of their kinds and are related
-by them to what they are lowered to: what the elements of a set or a map need. -/
+/-- The values of the datatypes that have a kind, and their normal forms, are of their kinds and are
+related by them to what they are lowered to: what the elements of a set or a map need. -/
 def DataHas (cd : Ty → Value → Int) (Cd : Id → Value → Prop) (K : CMap) (C : Codes) (CT : DCodes)
-    (cs : List Constructor) (ss : List ADTSort) (ds : Id → Bool) : Prop :=
-  ∀ s, ds s = true → (∀ x, OfTy cs ss (.ADTType s []) x → Has K.kinds Cd (.data s) x) ∧
-    ∀ y, Rep cs ss (.ADTType s []) y → VK K C (.data s) y (lowerT cs ss cd K (.ADTType s []) y) CT
+    (cs : List Constructor) (ss : List ADTSort) (τ τs : List (Id × Id)) (M : List (Ty × Id))
+    (ds : Insts) : Prop :=
+  ∀ s Us e, ekOf τ ds (.ADTType s Us) = some e →
+    (∀ x, OfTy cs ss (.ADTType s Us) x → Has K.kinds Cd e x) ∧
+    ∀ y, Rep cs ss (.ADTType s Us) y → VK K C e y (lowC cs ss cd K τ τs M (.ADTType s Us) y) CT
 
-/-- The datatypes of `ds` are of some datatypes whose fields are of first-order kinds. -/
-def DataFo (ds : Id → Bool) (T : Id → Option (Id × List Ty × List LK)) : Prop :=
-  ∃ E : Id → Bool, (∀ s, ds s = true → E s = true) ∧ FoCtors E T
+/-- The datatypes that have a kind are of some datatypes whose fields are of first-order kinds. -/
+def DataFo (τ : List (Id × Id)) (ds : Insts) (T : Id → List Ty → Option (Id × List LK)) : Prop :=
+  ∃ E : Id → Bool, (∀ s Us e, ekOf τ ds (.ADTType s Us) = some e → foK E e = true) ∧ FoCtors E T
+
+/-- The values of the datatypes that have a kind are lowered to values of the types that `lowTy`
+gives. -/
+def DataHasV (cd : Ty → Value → Int) (K : CMap) (cs : List Constructor) (ss : List ADTSort)
+    (D : List Data) (τ τs : List (Id × Id)) (M : List (Ty × Id)) (ds : Insts) : Prop :=
+  ∀ s Us e, ekOf τ ds (.ADTType s Us) = some e → ∀ y, Rep cs ss (.ADTType s Us) y →
+    HasV D (lowC cs ss cd K τ τs M (.ADTType s Us) y) (lowTy τs M (.ADTType s Us))
 
 mutual
 /-- The kinds of `ekOf` are first-order, where the datatypes of `ds` are of `E`. -/
-theorem ekOf_foK {E : Id → Bool} (hdE : ∀ s, ds s = true → E s = true) : ∀ {A : Ty} {e : LK}, ekOf τ ds A = some e → foK E e = true
+theorem ekOf_foK {E : Id → Bool} (hdE : ∀ s Us e, ekOf τ ds (.ADTType s Us) = some e → foK E e = true) : ∀ {A : Ty} {e : LK}, ekOf τ ds A = some e → foK E e = true
   | .IntegerType, _, h | .BooleanType, _, h | .RealType, _, h | .StringType, _, h
   | .CharType, _, h | .UnitType, _, h | .RoundingModeType, _, h => by cases h; rfl
   | .BVType s w, _, h => by
@@ -359,10 +368,7 @@ theorem ekOf_foK {E : Id → Bool} (hdE : ∀ s, ds s = true → E s = true) : �
     rfl
   | .TypeParameter _, _, h => by
     obtain ⟨c, -, rfl⟩ := Option.map_eq_some_iff.mp h; rfl
-  | .ADTType s [], _, h => by
-    simp only [ekOf] at h
-    split at h <;> cases h
-    next hs => exact hdE s hs
+  | .ADTType s Us, _, h => hdE s Us _ h
   | .RefinementType _ T _, _, h => ekOf_foK hdE (A := T) h
   | .TupleType Ts, _, h => by
     obtain ⟨ks, hk, rfl⟩ := Option.map_eq_some_iff.mp h
@@ -374,9 +380,9 @@ theorem ekOf_foK {E : Id → Bool} (hdE : ∀ s, ds s = true → E s = true) : �
     simp only [ekOf] at h
     split at h <;> cases h
     next hk hw => simp only [foK, ekOf_foK hdE hk, ekOf_foK hdE hw, Bool.and_self]
-  | .ADTType _ (_ :: _), _, h | .BagType _, _, h | .FunctionType _ _, _, h | .PropType, _, h
+  | .BagType _, _, h | .FunctionType _ _, _, h | .PropType, _, h
   | .PiType _ _, _, h | .SigmaType _ _, _, h => by simp [ekOf] at h
-theorem ekOfs_foK {E : Id → Bool} (hdE : ∀ s, ds s = true → E s = true) : ∀ {As : List Ty} {es : List LK}, ekOfs τ ds As = some es → foKs E es = true
+theorem ekOfs_foK {E : Id → Bool} (hdE : ∀ s Us e, ekOf τ ds (.ADTType s Us) = some e → foK E e = true) : ∀ {As : List Ty} {es : List LK}, ekOfs τ ds As = some es → foKs E es = true
   | [], _, h => by cases h; rfl
   | A :: As, _, h => by
     simp only [ekOfs] at h
@@ -386,7 +392,7 @@ end
 
 mutual
 /-- The values of a type are of the kind of the type. -/
-theorem ek_has (hD : DataHas cd Cd K C CT cs ss ds) : ∀ {A : Ty} {e : LK}, ekOf τ ds A = some e →
+theorem ek_has (hD : DataHas cd Cd K C CT cs ss τ τs M ds) : ∀ {A : Ty} {e : LK}, ekOf τ ds A = some e →
     ∀ {x : Value}, OfTy cs ss A x → Has K.kinds Cd e x
   | .IntegerType, _, h, _, hx => by cases h; cases hx; exact .int _
   | .BooleanType, _, h, _, hx => by cases h; cases hx; exact .bool _
@@ -408,10 +414,7 @@ theorem ek_has (hD : DataHas cd Cd K C CT cs ss ds) : ∀ {A : Ty} {e : LK}, ekO
   | .TypeParameter _, _, h, _, hx => by
     obtain ⟨c, -, rfl⟩ := Option.map_eq_some_iff.mp h
     cases hx; exact .wrap _
-  | .ADTType s [], _, h, _, hx => by
-    simp only [ekOf] at h
-    split at h <;> cases h
-    next hs => exact (hD s hs).1 _ hx
+  | .ADTType s Us, _, h, _, hx => (hD s Us _ h).1 _ hx
   | .RefinementType _ T _, _, h, _, hx => by
     cases hx with | refine hx => exact ek_has hD (A := T) h hx
   | .TupleType Ts, _, h, _, hx => by
@@ -433,10 +436,10 @@ theorem ek_has (hD : DataHas cd Cd K C CT cs ss ds) : ∀ {A : Ty} {e : LK}, ekO
         (ek_has hD hw hd) (fun T hT => by cases hT; exact hA) (fun T hT => by cases hT; exact hB)
         (prims_distinct_ofTy (fun x hm => by
           obtain ⟨w, hw⟩ := entryKeys_mem hm; exact h1 x w hw) hn)
-  | .ADTType _ (_ :: _), _, h, _, _ | .BagType _, _, h, _, _ | .FunctionType _ _, _, h, _, _
+  | .BagType _, _, h, _, _ | .FunctionType _ _, _, h, _, _
   | .PropType, _, h, _, _ | .PiType _ _, _, h, _, _ | .SigmaType _ _, _, h, _, _ => by
     simp [ekOf] at h
-theorem eks_has (hD : DataHas cd Cd K C CT cs ss ds) : ∀ {As : List Ty} {es : List LK},
+theorem eks_has (hD : DataHas cd Cd K C CT cs ss τ τs M ds) : ∀ {As : List Ty} {es : List LK},
     ekOfs τ ds As = some es → ∀ {xs : List Value}, OfTys cs ss (As.map (Param.Param "")) xs →
       Has K.kinds Cd (.tuple es) (.TupleV xs)
   | [], _, h, _, hx => by cases h; cases hx; exact .tupleNil
@@ -448,7 +451,7 @@ theorem eks_has (hD : DataHas cd Cd K C CT cs ss ds) : ∀ {As : List Ty} {es : 
 end
 
 /-- The values of a type that has a kind, and their normal forms, are first-order. -/
-theorem ek_foV (hD : DataHas cd Cd K C CT cs ss ds) (hE : DataFo ds K.kinds) {A : Ty} {e : LK}
+theorem ek_foV (hD : DataHas cd Cd K C CT cs ss τ τs M ds) (hE : DataFo τ ds K.kinds) {A : Ty} {e : LK}
     (he : ekOf τ ds A = some e) {y : Value} (hy : Rep cs ss A y) : FoV y := by
   obtain ⟨x, hx, hy⟩ := hy
   obtain ⟨E, hdE, hE⟩ := hE
@@ -460,8 +463,8 @@ theorem ek_foV (hD : DataHas cd Cd K C CT cs ss ds) (hE : DataFo ds K.kinds) {A 
 mutual
 /-- The values of a type that has a kind, and their normal forms, are related by the kind to what
 they are lowered to. -/
-theorem ek_vk (hD : DataHas cd Cd K C CT cs ss ds) (hE : DataFo ds K.kinds)
-    (hK : ∀ c d c', K c = some c' → K d = some c' → c = d) :
+theorem ek_vk (hD : DataHas cd Cd K C CT cs ss τ τs M ds) (hE : DataFo τ ds K.kinds)
+    (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d) :
     ∀ {A : Ty} {e : LK}, ekOf τ ds A = some e → ∀ {y : Value}, Rep cs ss A y →
       VK K C e y (lowC cs ss cd K τ τs M A y) CT
   | .IntegerType, _, h, _, hy => by
@@ -471,14 +474,19 @@ theorem ek_vk (hD : DataHas cd Cd K C CT cs ss ds) (hE : DataFo ds K.kinds)
     cases h; cases rep_prim hy (fun x h => by cases h; rfl)
     exact ⟨⟨_, rfl⟩, by simp [lowC, lowerIn, wrapTy, lowerT, lowerV]⟩
   | .RealType, _, h, _, hy => by
-    cases h; cases rep_prim hy (fun x h => by cases h; rfl)
-    exact ⟨⟨_, _, rfl⟩, by simp [lowC, lowerIn, wrapTy, lowerT, lowerV]⟩
+    cases h
+    cases rep_prim hy (fun x h => by cases h; rfl) with
+    | real h =>
+      obtain ⟨q, rfl, rfl⟩ := h
+      exact ⟨⟨_, _, rfl, rat_canon q⟩, by simp [lowC, lowerIn, wrapTy, lowerT, lowerV]⟩
   | .StringType, _, h, _, hy => by
-    cases h; cases rep_prim hy (fun x h => by cases h; rfl)
-    exact ⟨⟨_, rfl⟩, by simp [lowC, lowerIn, wrapTy, lowerT, lowerV]⟩
+    cases h
+    cases rep_prim hy (fun x h => by cases h; rfl) with
+    | str h => exact ⟨⟨_, rfl, h⟩, by simp [lowC, lowerIn, wrapTy, lowerT, lowerV]⟩
   | .CharType, _, h, _, hy => by
-    cases h; cases rep_prim hy (fun x h => by cases h; rfl)
-    exact ⟨_, rfl, by simp [lowC, lowerIn, wrapTy, lowerT, lowerV]⟩
+    cases h
+    cases rep_prim hy (fun x h => by cases h; rfl) with
+    | char h => exact ⟨_, rfl, by simp [lowC, lowerIn, wrapTy, lowerT, lowerV], by decide, h.1, h.2⟩
   | .UnitType, _, h, _, hy => by
     cases h; cases rep_prim hy (fun x h => by cases h; rfl)
     exact ⟨rfl, by simp [lowC, lowerIn, wrapTy, lowerT, lowerV]⟩
@@ -488,26 +496,21 @@ theorem ek_vk (hD : DataHas cd Cd K C CT cs ss ds) (hE : DataFo ds K.kinds)
   | .BVType s w, _, h, _, hy => by
     simp only [ekOf] at h
     split at h <;> cases h
-    cases rep_prim hy (fun x h => by cases h; rfl)
-    cases s
-    · exact ⟨⟨_, rfl⟩, by simp [lowC, lowerIn, wrapTy, lowerT, lowerV]⟩
-    · exact ⟨_, rfl, by simp [lowC, lowerIn, wrapTy, lowerT, lowerV]⟩
+    cases rep_prim hy (fun x h => by cases h; rfl) with
+    | bv h =>
+      cases s
+      · exact ⟨⟨_, rfl, h⟩, by simp [lowC, lowerIn, wrapTy, lowerT, lowerV]⟩
+      · exact ⟨_, rfl, by simp [lowC, lowerIn, wrapTy, lowerT, lowerV], h⟩
   | .FPType _ _, _, h, _, hy => by
     simp only [ekOf] at h
     split at h <;> cases h
-    cases rep_prim hy (fun x h => by cases h; rfl)
-    exact ⟨_, rfl, by simp [lowC, lowerIn, wrapTy, lowerT, lowerV]⟩
+    cases rep_prim hy (fun x h => by cases h; rfl) with
+    | fp h hc => exact ⟨_, rfl, by simp [lowC, lowerIn, wrapTy, lowerT, lowerV], h, hc⟩
   | .TypeParameter _, _, h, _, hy => by
     obtain ⟨c, hc, rfl⟩ := Option.map_eq_some_iff.mp h
     cases rep_prim hy (fun x h => by cases h; rfl)
     exact ⟨_, [], rfl, by simp [lowC, lowerIn, wrapTy, hc]⟩
-  | .ADTType s [], _, h, _, hy => by
-    simp only [ekOf] at h
-    split at h <;> cases h
-    next hs =>
-    simp only [lowC]
-    rw [lowerIn_none (by rfl)]
-    exact (hD s hs).2 _ hy
+  | .ADTType s Us, _, h, _, hy => (hD s Us _ h).2 _ hy
   | .RefinementType _ T _, _, h, _, hy => by
     simp only [lowC]
     exact ek_vk hD hE hK (A := T) h (rep_refine hy)
@@ -532,11 +535,11 @@ theorem ek_vk (hD : DataHas cd Cd K C CT cs ss ds) (hE : DataFo ds K.kinds)
     exact lookRel_map (let ⟨_, hdE, hE'⟩ := hE; vk_keepsD hK hE' (ekOf_foK hdE hk)) (fun a b hm =>
       ⟨ek_foV hD hE hk (hes a b hm).1, ek_vk hD hE hK hk (hes a b hm).1,
         ek_vk hD hE hK hw (hes a b hm).2⟩) (ek_vk hD hE hK hw hd)
-  | .ADTType _ (_ :: _), _, h, _, _ | .BagType _, _, h, _, _ | .FunctionType _ _, _, h, _, _
+  | .BagType _, _, h, _, _ | .FunctionType _ _, _, h, _, _
   | .PropType, _, h, _, _ | .PiType _ _, _, h, _, _ | .SigmaType _ _, _, h, _, _ => by
     simp [ekOf] at h
-theorem eks_vk (hD : DataHas cd Cd K C CT cs ss ds) (hE : DataFo ds K.kinds)
-    (hK : ∀ c d c', K c = some c' → K d = some c' → c = d) :
+theorem eks_vk (hD : DataHas cd Cd K C CT cs ss τ τs M ds) (hE : DataFo τ ds K.kinds)
+    (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d) :
     ∀ {As : List Ty} {es : List LK}, ekOfs τ ds As = some es → ∀ {ys : List Value},
       List.Forall₂ (Rep cs ss) As ys → VKs K C es ys (lowCs cs ss cd K τ τs M As ys) CT
   | [], _, h, _, .nil => by cases h; simp only [lowCs, lowerVs, VKs]
@@ -550,8 +553,8 @@ end
 
 /-- The normal form of a value of a type that has a kind is lowered to what the kind relates the
 value to. -/
-theorem ek_vk_canon (hD : DataHas cd Cd K C CT cs ss ds) (hE : DataFo ds K.kinds)
-    (hK : ∀ c d c', K c = some c' → K d = some c' → c = d) {A : Ty} {e : LK}
+theorem ek_vk_canon (hD : DataHas cd Cd K C CT cs ss τ τs M ds) (hE : DataFo τ ds K.kinds)
+    (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d) {A : Ty} {e : LK}
     (he : ekOf τ ds A = some e) {x : Value} (hx : OfTy cs ss A x) :
     VK K C e x (lowC cs ss cd K τ τs M A (canonD x)) CT :=
   vk_leftD e _ _ _ (ek_vk hD hE hK he (rep_canon hx)) (canonD_idem x)
@@ -563,7 +566,8 @@ mutual
 theorem ek_eqTy (hF : FoData D) : ∀ {A : Ty}, ekTyOk D τ τs M A = true →
     Fo (lowTy τs M A) ∧ FoIn (foNames D) (lowTy τs M A)
   | .IntegerType, _ | .BooleanType, _ | .RealType, _ | .StringType, _ | .CharType, _
-  | .UnitType, _ | .RoundingModeType, _ | .BVType _ _, _ | .FPType _ _, _ => ⟨trivial, trivial⟩
+  | .UnitType, _ | .RoundingModeType, _ | .BVType _ _, _ | .FPType _ _, _
+  | .FunctionType _ _, _ => ⟨trivial, trivial⟩
   | .TypeParameter _, h => by
     simp only [ekTyOk] at h
     split at h
@@ -572,7 +576,7 @@ theorem ek_eqTy (hF : FoData D) : ∀ {A : Ty}, ekTyOk D τ τs M A = true →
       simp only [lowTy, hs]
       exact ⟨trivial, h.2⟩
     · cases h
-  | .ADTType _ [], h => by
+  | .ADTType _ _, h => by
     simp only [ekTyOk, Bool.and_eq_true, List.contains_iff_mem] at h
     exact ⟨trivial, h.2⟩
   | .RefinementType _ T _, h => ek_eqTy hF (A := T) h
@@ -585,7 +589,7 @@ theorem ek_eqTy (hF : FoData D) : ∀ {A : Ty}, ekTyOk D τ τs M A = true →
     have h1 := ek_eqTy hF h.1.1
     have h2 := ek_eqTy hF h.1.2
     exact ⟨⟨h1.1, h2.1⟩, ⟨h1.2, h2.2⟩⟩
-  | .ADTType _ (_ :: _), h | .BagType _, h | .FunctionType _ _, h
+  | .BagType _, h
   | .PropType, h | .PiType _ _, h | .SigmaType _ _, h => by simp [ekTyOk] at h
 theorem ek_eqTys (hF : FoData D) : ∀ {As : List Ty}, ekTysOk D τ τs M As = true →
     Fos (lowTys τs M As) ∧ FoIns (foNames D) (lowTys τs M As)
@@ -603,7 +607,8 @@ theorem ek_eq (hF : FoData D) {A : Ty} (h : ekTyOk D τ τs M A = true) : EqTy D
 mutual
 /-- The types that elements are lowered to are of the bridge. -/
 theorem ek_frag (hF : FoData D) : ∀ {A : Ty}, ekTyOk D τ τs M A = true → FragTy D (lowTy τs M A)
-  | .IntegerType, _ | .BooleanType, _ | .RealType, _ | .StringType, _ => trivial
+  | .IntegerType, _ | .BooleanType, _ | .RealType, _ | .StringType, _
+  | .FunctionType _ _, _ => trivial
   | .CharType, _ => by simp [lowTy, FragTy]
   | .RoundingModeType, _ => by simp [lowTy, FragTy]
   | .UnitType, h => ⟨trivial, h⟩
@@ -617,7 +622,7 @@ theorem ek_frag (hF : FoData D) : ∀ {A : Ty}, ekTyOk D τ τs M A = true → F
       simp only [lowTy, hs, FragTy]
       exact h.1.2
     · cases h
-  | .ADTType _ [], h => by
+  | .ADTType _ _, h => by
     simp only [ekTyOk, Bool.and_eq_true] at h
     exact h.1
   | .RefinementType _ T _, h => ek_frag hF (A := T) h
@@ -628,7 +633,7 @@ theorem ek_frag (hF : FoData D) : ∀ {A : Ty}, ekTyOk D τ τs M A = true → F
   | .MapType A B, h => by
     simp only [ekTyOk, Bool.and_eq_true] at h
     exact ⟨ek_frag hF h.1.1, ek_frag hF h.1.2, infSort_finite h.2, ek_eq hF h.1.1, ek_eq hF h.1.2⟩
-  | .ADTType _ (_ :: _), h | .BagType _, h | .FunctionType _ _, h
+  | .BagType _, h
   | .PropType, h | .PiType _ _, h | .SigmaType _ _, h => by simp [ekTyOk] at h
 theorem ek_frags (hF : FoData D) : ∀ {As : List Ty}, ekTysOk D τ τs M As = true →
     FragTys D (lowTys τs M As)
@@ -641,8 +646,7 @@ end
 mutual
 /-- The values of a type that has a kind, and their normal forms, are lowered to values of the type
 that `lowTy` gives. -/
-theorem ek_hasV (hF : FoData D) (hD : ∀ s, ds s = true → ∀ y, Rep cs ss (.ADTType s []) y →
-      HasV D (lowerT cs ss cd K (.ADTType s []) y) (.ADTType (lowData M s) [])) :
+theorem ek_hasV (hF : FoData D) (hD : DataHasV cd K cs ss D τ τs M ds) :
     ∀ {A : Ty} {e : LK}, ekOf τ ds A = some e → ekTyOk D τ τs M A = true → ∀ {y : Value},
       Rep cs ss A y → HasV D (lowC cs ss cd K τ τs M A y) (lowTy τs M A)
   | .IntegerType, _, _, _, _, hy | .BooleanType, _, _, _, _, hy => by
@@ -687,13 +691,7 @@ theorem ek_hasV (hF : FoData D) (hD : ∀ s, ds s = true → ∀ y, Rep cs ss (.
         simp only [lowC, lowerIn, wrapTy, hc, lowTy, hs]
         exact wrapOk_hasV hok.1.1 i
     · cases hok
-  | .ADTType s [], _, h, _, _, hy => by
-    simp only [ekOf] at h
-    split at h <;> cases h
-    next hs =>
-    simp only [lowC, lowTy]
-    rw [lowerIn_none (by rfl)]
-    exact hD s hs _ hy
+  | .ADTType s Us, _, h, _, _, hy => hD s Us _ h _ hy
   | .RefinementType _ T _, _, h, hok, _, hy => by
     simp only [lowC, lowTy]
     exact ek_hasV hF hD (A := T) h hok (rep_refine hy)
@@ -727,11 +725,10 @@ theorem ek_hasV (hF : FoData D) (hD : ∀ s, ds s = true → ∀ y, Rep cs ss (.
       hasEs_iff.mpr fun en hen => ?_⟩
     obtain ⟨⟨a, b⟩, hab, rfl⟩ := List.mem_map.mp hen
     exact ⟨ek_hasV hF hD hk hA (hes a b hab).1, ek_hasV hF hD hw hB (hes a b hab).2⟩
-  | .ADTType _ (_ :: _), _, h, _, _, _ | .BagType _, _, h, _, _, _
+  | .BagType _, _, h, _, _, _
   | .FunctionType _ _, _, h, _, _, _ | .PropType, _, h, _, _, _ | .PiType _ _, _, h, _, _, _
   | .SigmaType _ _, _, h, _, _, _ => by simp [ekOf] at h
-theorem ek_hasVs (hF : FoData D) (hD : ∀ s, ds s = true → ∀ y, Rep cs ss (.ADTType s []) y →
-      HasV D (lowerT cs ss cd K (.ADTType s []) y) (.ADTType (lowData M s) [])) :
+theorem ek_hasVs (hF : FoData D) (hD : DataHasV cd K cs ss D τ τs M ds) :
     ∀ {As : List Ty} {es : List LK}, ekOfs τ ds As = some es → ekTysOk D τ τs M As = true →
       ∀ {ys : List Value}, List.Forall₂ (Rep cs ss) As ys →
       HasVs D (lowCs cs ss cd K τ τs M As ys) (lowTys τs M As)
@@ -748,14 +745,17 @@ end
 /-! ## Variables of sets and maps -/
 
 theorem smKind_ek {T : Ty} {k : LK} (h : smKind τ ds T = some k) : ekOf τ ds T = some k := by
-  cases T <;> first | exact h | cases h
+  cases T <;> first
+    | exact h
+    | cases h
+    | (simp only [smKind] at h; split at h <;> first | exact h | cases h)
 
 /-- A variable of the input of a set or a map of elements of `ekOf` has the kind of its type,
 and is related by it to its value of the query (`lowerQ`). -/
-theorem sm_env (hD : DataHas cd Cd K C CT cs ss ds) (hE : DataFo ds K.kinds)
-    (hK : ∀ c d c', K c = some c' → K d = some c' → c = d) {T : Ty} {k : LK}
+theorem sm_env {fk : Ty → Option LK} (hD : DataHas cd Cd K C CT cs ss τ τs M ds) (hE : DataFo τ ds K.kinds)
+    (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d) {T : Ty} {k : LK}
     (hs : smKind τ ds T = some k) {v : Value} (hv : OfTy cs ss T v) :
-    Has K.kinds Cd k v ∧ VK K C k v (lowerQ cs ss cd K τ τs M ds T v) CT := by
+    Has K.kinds Cd k v ∧ VK K C k v (lowerQ cs ss cd K τ τs M ds fk T v) CT := by
   refine ⟨ek_has hD (smKind_ek hs) hv, ?_⟩
   simp only [lowerQ, hs, Option.isSome_some, ite_true]
   exact ek_vk hD hE hK (smKind_ek hs) (rep_self hv)
@@ -768,10 +768,9 @@ theorem smTyOk_spec {T' T : Ty} (h : smTyOk D τ τs ds M T' T = true) :
 
 /-- The value of the query of a variable of the input of a set or a map is of the type of the
 variable of the query. -/
-theorem sm_hasV (hF : FoData D) (hD : ∀ s, ds s = true → ∀ y, Rep cs ss (.ADTType s []) y →
-      HasV D (lowerT cs ss cd K (.ADTType s []) y) (.ADTType (lowData M s) [])) {T' T : Ty}
+theorem sm_hasV {fk : Ty → Option LK} (hF : FoData D) (hD : DataHasV cd K cs ss D τ τs M ds) {T' T : Ty}
     (hT : smTyOk D τ τs ds M T' T = true) {v : Value} (hv : OfTy cs ss T' v) :
-    HasV D (lowerQ cs ss cd K τ τs M ds T' v) T := by
+    HasV D (lowerQ cs ss cd K τ τs M ds fk T' v) T := by
   obtain ⟨k, hk, rfl, hok⟩ := smTyOk_spec hT
   simp only [lowerQ, hk, Option.isSome_some, ite_true]
   exact ek_hasV hF hD (smKind_ek hk) hok (rep_self hv)

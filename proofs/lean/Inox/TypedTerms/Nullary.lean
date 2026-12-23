@@ -93,7 +93,7 @@ the first of its name, and `sI` has no type parameters and no invariant. -/
 def nullaryOf (cs : List Constructor) (ss : List ADTSort) (K : CMap) (sI c' : Id) :
     Bool :=
   match (cs.filter fun ct => match ct with
-      | .Constructor c s _ => K c == some c' && s == sI).head? with
+      | .Constructor c s _ => K c [] == some c' && s == sI).head? with
   | some (.Constructor c _ _) => match lookup_ctor cs c, lookup_sort ss sI with
     | .Ok (.Constructor _cn s []), .Ok (.Sort _s0 [] none _eqo) => s == sI
     | _, _ => false
@@ -123,7 +123,7 @@ theorem typingOf_nullary (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
     {fns : List FunDef} {cs : List Constructor} {ss : List ADTSort} {is : List Interpretation}
     {fe : FunctionEquality} {ft : FunctionTypes} {K : CMap} {C : Codes} {sI c' : Id}
     (h : nullaryOf cs ss K sI c' = true) :
-    ∃ c, K c = some c' ∧ LTyped O (.Program fns cs ss is fe ft) K C (.Env [] []) .any
+    ∃ c, K c [] = some c' ∧ LTyped O (.Program fns cs ss is fe ft) K C (.Env [] []) .any
       (.ADTType sI []) (.ADTV c [] []) (.ADTV c' [] []) := by
   unfold nullaryOf at h
   split at h

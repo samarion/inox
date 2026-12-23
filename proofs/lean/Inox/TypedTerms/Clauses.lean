@@ -180,7 +180,7 @@ theorem invLeaf_ok (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {fns : Li
   · next s args =>
     split at hm
     · next s1 tps1 f eq1 hls =>
-      obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hls', _, _, hi⟩ :=
+      obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hls', _, _, hi⟩ :=
         typed_unfold hO hTW hv.2.2.1
       rw [hls] at hls'
       cases hls'
@@ -344,14 +344,14 @@ def RefsHold (D : List Data) (O : Oracle) (Ps : Program) (K : CMap) (C : Codes) 
 typed terms hold values of their types, for every type: refinements, sets, bags, maps, tuples,
 dependent tuples, datatypes, functions and type parameters, nested in any way. -/
 theorem typingClauses_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hD : DataOk D)
-    (hK : ∀ c d c', K c = some c' → K d = some c' → c = d)
+    (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d)
     (hty : LogosTyping) (hwf : model_wf M) {fns : List FunDef} {cs : List Constructor}
     {ss : List ADTSort} {is : List Interpretation} {fe : FunctionEquality} {ft : FunctionTypes}
     {leaf : Leaf} (hl : LeafOk D O (.Program fns cs ss is fe ft) K C CT M leaf)
    
     {Cs ts : List SmtTerm} (hC : ∀ c ∈ Cs, __smtx_model_eval M c = .Boolean true)
     {dflts : List (SmtTerm × SmtTerm)} (hdf : DfltsOk M dflts)
-    {fo : Id → Bool} (hfo : FoCtors fo K.kinds) {rs : List TRef}
+    {fo : Id → Bool} (hfo : FoCtors fo K.kinds) (hKA : AnyFields K) {rs : List TRef}
     (hrs : RefsHold D O (.Program fns cs ss is fe ft) K C CT M rs) (n : Nat) :
     ∀ c ∈ typingClauses D cs ss K leaf n (scanOf Cs ts dflts fo) rs,
       __smtx_model_eval M c = .Boolean true := by
@@ -363,7 +363,7 @@ theorem typingClauses_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) 
       cases heq
       exact .inr (hrs _ hr')
     exact leafClauses_sound hty hwf hl (close_sound
-      (fun r hr => steps_sound hO hTW hD hK hty hwf (constDefs_ok hty hwf hC) hdf hfo hr) n _ _ h0 h0) c hc
+      (fun r hr => steps_sound hO hTW hD hK hty hwf (constDefs_ok hty hwf hC) hdf hfo hKA hr) n _ _ h0 h0) c hc
   · exact chosenClauses_sound hty hwf _ c hc
 
 end Sound

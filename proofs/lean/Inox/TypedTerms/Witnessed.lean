@@ -45,16 +45,17 @@ negates. -/
 def witGroups (R : InputRead) (L : Link) (Γ : List (Id × Ty)) : List (List QVar × List QVar) :=
   (negParams R).map (witGroup (L.sig R) (L.ctx R) (L.wits R) L.ω Γ (inputVars R))
 
-theorem wctxD_congr {S S' : LSig} (h : dataWit S = dataWit S') (Γc : Id → Option (Expr × LK))
+theorem wctxD_congr {S S' : LSig} (h : (dataWit S, S.instOf) = (dataWit S', S'.instOf)) (Γc : Id → Option (Expr × LK))
     (cg : Wits) (ω : List (Id × Id)) :
     ∀ ps, wctxD S Γc cg ω ps = wctxD S' Γc cg ω ps
   | [] => rfl
   | .Param x T :: ps => by
-    simp only [wctxD, h, wctxD_congr h Γc cg ω ps]
+    simp only [wctxD, (Prod.mk.inj h).1, (Prod.mk.inj h).2, wctxD_congr h Γc cg ω ps]
 
 /-- What links that agree on the variables and on their witnesses give is the same. -/
 theorem witGroups_congr {R : InputRead} {L L' : Link}
-    (hd : dataWit (L.sig R) = dataWit (L'.sig R)) (hc : L.ctx R = L'.ctx R) (hg : L.wits R = L'.wits R)
+    (hd : (dataWit (L.sig R), (L.sig R).instOf) = (dataWit (L'.sig R), (L'.sig R).instOf))
+    (hc : L.ctx R = L'.ctx R) (hg : L.wits R = L'.wits R)
     (hω : L.ω = L'.ω) {Γ : List (Id × Ty)} : witGroups R L Γ = witGroups R L' Γ := by
   have : witGroup (L.sig R) (L.ctx R) (L.wits R) L.ω Γ (inputVars R) =
       witGroup (L'.sig R) (L'.ctx R) (L'.wits R) L'.ω Γ (inputVars R) := by
@@ -153,14 +154,14 @@ theorem witGroup_typed [FunTyping] {D : List Data} {G : Graph} {O : Oracle} {P Q
     {cg : Wits} {ω : List (Id × Id)} {Γ xs : List (Id × Ty)} {vars bs' : List Binding}
     (hO : O.Sound) (hTW : O.TypingWF Q)
     (hCg : WitsOk O Q cg S.kinds Cd)
-    (hDK : ∀ s tps E v, S.dsorts s = true → erase_all tps = S.dtargs s → closedTys tps = true →
+    (hDK : ∀ s tps E v, S.dsorts s (erase_all tps) = true → closedTys tps = true →
       O.has_type Q E v (.ADTType s tps) = true →
-      Has S.kinds Cd (.data s) v ∧ contains_function v = false)
+      Has S.kinds Cd (.data (S.instOf s (erase_all tps))) v ∧ contains_function v = false)
     (hEnv : EnvOk G O P S.cmap C S.kinds Cd n Γc (.Env [] vars) (.Env [] bs') CT)
     (hxs : ∀ p ∈ xs, ∃ v, lookup_var vars p.1 = .Ok v ∧ O.has_type Q (.Env [] vars) v p.2 = true)
     (hV : ∀ q A, Γ.lookup q = some A → ∃ w, lookup_var bs' q = .Ok w ∧ HasV D w A)
     {ps : List Param} {vs : List Value} (hp : O.params_have_types Q (.Env [] vars) vs ps = true)
-    (hW : ∀ p ∈ named cg ω ps vs, WitL S.cmap C (.Env [] bs') p cg ω CT (dataWit S))
+    (hW : ∀ p ∈ named cg ω ps vs, WitL S.cmap C (.Env [] bs') p cg ω CT (dataWitI S))
     (hK : KeysIn CT cg (keysOf cg ω ps)) :
     ∃ E, QVarsTyped D O Q S.cmap C CT Γ E (.Env [] bs')
       ((witGroup S Γc cg ω Γ xs ps).1 ++ (witGroup S Γc cg ω Γ xs ps).2) := by

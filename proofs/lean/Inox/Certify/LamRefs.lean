@@ -30,15 +30,16 @@ def LamVars (O : Oracle) (R : InputRead) (L : Link) (bs : List Binding) : Prop :
       ((L.la.lookup c).getD [])
 
 theorem capOk_congr {L L' : Link} {R R' : InputRead} (hψ : L.ψ = L'.ψ)
-    (hk : ∀ x, eqKind (L.sig R).eqSorts (valK L.τ (L.elemData R) (L.ltTy x)) =
-      eqKind (L'.sig R').eqSorts (valK L'.τ (L'.elemData R') (L'.ltTy x)))
+    (hk : ∀ x, eqKind (L.sig R).injSorts (valK L.τ (L.ds R) (L.ltTy x)) =
+      eqKind (L'.sig R').injSorts (valK L'.τ (L'.ds R') (L'.ltTy x)))
     (hl : ∀ x, L.ltTy x = L'.ltTy x) (hd : ∀ s, L.dataKind R s = L'.dataKind R' s)
-    (ht : ∀ s, L.instTargs R s = L'.instTargs R' s) (hp : ∀ x, L.pre x = L'.pre x)
+    (hn : ∀ s θ, L.nm s θ = L'.nm s θ)
+    (ht : ∀ i s Us, L.instIs R i s Us = L'.instIs R' i s Us) (hp : ∀ x, L.pre x = L'.pre x)
     (hc : ∀ x, L.ctx R x = L'.ctx R' x)
-    (ha : ∀ T, argK L.τ (L.elemData R) (L.cg R) T = argK L'.τ (L'.elemData R') (L'.cg R') T)
+    (ha : ∀ T, argK L.τ (L.ds R) (L.cg R) T = argK L'.τ (L'.ds R') (L'.cg R') T)
     (q : Id × Id) : L.capOk R q = L'.capOk R' q := by
   unfold Link.capOk
-  rw [hψ, hk, hl, hp, hc, ha, capData_congr (L := L') (L' := L) (R := R') (R' := R) hd ht]
+  rw [hψ, hk, hl, hp, hc, ha, capData_congr (L := L') (L' := L) (R := R') (R' := R) hd hn ht]
 
 /-- What the link gives of the lambdas of the query. -/
 theorem lamVars_of_linked {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L : Link} {G : Graph}
@@ -52,7 +53,7 @@ theorem lamVars_of_linked {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L : L
     obtain ⟨vs, ws, B, h1, h2, h3, h4, h5⟩ := hv hlc fun p hp =>
       have h := hf p hp
       ⟨h.1, h.2.1, Eq.trans (by
-        refine capOk_congr ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ _ <;> intros <;> rfl) h.2.2⟩
+        refine capOk_congr ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ _ <;> intros <;> rfl) h.2.2⟩
     exact ⟨vs, ws, B, h1, h2, h3, h4, h5.imp fun _ _ ⟨w, hw, hv, hc⟩ => ⟨w, hw, hv, hc.1, hc.2⟩⟩
 
 /-- The captured variables of a lambda that are integers and Booleans, with these kinds. -/
@@ -91,7 +92,7 @@ theorem valLamRefs_interps (R : InputRead) (is : List Interpretation) (r : TermS
   have h1 : fkOf false { R with interps := is }.program = fkOf false R.program := rfl
   have h2 : ∀ g, L.appTy { R with interps := is } g = L.appTy R g := fun _ => rfl
   have h3 : ∀ x, L.capOk { R with interps := is } x = L.capOk R x := fun x => by
-    refine capOk_congr ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ _ <;> intros <;> rfl
+    refine capOk_congr ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ _ <;> intros <;> rfl
   have h4 : ∀ c, (L.sig { R with interps := is }).lamKind c = (L.sig R).lamKind c := fun _ => rfl
   simp only [h1, h2, h3, h4]
 
@@ -105,7 +106,7 @@ theorem mapM_skOf : ∀ {Ts : List Ty} {ks : List SK}, Ts.mapM skOf = some ks �
     simp only [List.map_cons, hk, mapM_skOf hks]
 
 /-- The captured integers and Booleans have values of their kinds. -/
-theorem envK_capKinds {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop}
+theorem envK_capKinds {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop}
     {kd : Id → LK} {vs : List Binding} {as : List (Id × Id)}
     (h : ∀ p ∈ as, ∃ w, lookup_var vs p.1 = .Ok w ∧ Has T Cd (kd p.1) w) :
     EnvK (capKinds kd as) (.Env [] vs) := by

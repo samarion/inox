@@ -202,7 +202,8 @@ theorem diffsOkP_of_check {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) :
     · obtain ⟨-, hin⟩ := h1
       obtain ⟨n, fv, gv, h1, h2, h3, h4, h5, h6⟩ := hfg vs hs bs hbs
       refine ⟨n, fv, gv, h1, h2, h3, h4, hin.imp h5 fun hi => ?_, h6⟩
-      obtain ⟨ys, hys, -⟩ := inhab_list hTW (hasValue_typed hO hTW) d.Ts
+      obtain ⟨ys, hys, -⟩ := inhab_list (r := false) hTW
+        (fun T h => (hasValue_typed hO hTW T h).imp fun _ h => ⟨h, nofun⟩) d.Ts
         (List.all_eq_true.mpr hi)
       rw [erase_all_id fun T hT => sh_erase (hTs T hT)] at hys
       exact ⟨ys, tcvl_tr hys⟩
@@ -276,6 +277,11 @@ theorem addVarsL_program : ∀ (ds : List DiffDef) (R : InputRead),
   | [], _ => rfl
   | d :: ds, R => addVarsL_program ds (R.addVars d.ws d.Ts)
 
+theorem addVarsL_ctors : ∀ (ds : List DiffDef) (R : InputRead),
+    (R.addVarsL ds).ctors = R.ctors ∧ (R.addVarsL ds).sorts = R.sorts
+  | [], _ => ⟨rfl, rfl⟩
+  | d :: ds, R => addVarsL_ctors ds (R.addVars d.ws d.Ts)
+
 theorem addVarsL_total : ∀ (ds : List DiffDef) (R : InputRead), (R.addVarsL ds).total = R.total
   | [], _ => rfl
   | d :: ds, R => addVarsL_total ds (R.addVars d.ws d.Ts)
@@ -300,7 +306,8 @@ theorem diffsCheckP_interps (is : List Interpretation) : ∀ (ds : List DiffDef)
 /-- An input has no solution, whatever the interpretations of its uninterpreted functions, where
 its extension by the arguments of definitions of `diffsCheckP` has none whose values are where the
 function values of the definitions differ if they do, in a program that compares functions by their
-values. -/
+values. The variables of the input have the parts of the sets and maps that the link says, whatever
+other variables are bound. -/
 theorem no_solution_withWits {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent)
     {R : InputRead} {L : Link} {ds : List DiffDef} (hok : diffsCheckP R ds = true)
     (hE : ds = [] ∨ R.extEq = true)
@@ -310,22 +317,32 @@ theorem no_solution_withWits {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent)
         ¬ InputSolution O { R.addVarsL ds with interps := is } vs) :
     ∀ (is : List Interpretation), InputRead.InterpsTyped O { R with interps := is } →
       O.TypingWF { R with interps := is }.program →
-      ∀ vs, ¬ InputSolution O { R with interps := is } vs := by
-  intro is hit hTW
+      ∀ vs, (∀ bs, bind_all (R.vars.map Prod.fst) vs = .Ok bs → ∀ cs, ∀ d ∈ L.parts,
+          PartAt O { R with interps := is } (bs ++ cs) d) →
+        ¬ InputSolution O { R with interps := is } vs := by
+  intro is hit hTW vs hparts
   have h' := h is (by rw [← addVarsL_interps]; exact interpsTyped_addVarsL ds hit)
     (by rw [← addVarsL_interps, addVarsL_program]; exact hTW)
   rcases hE with rfl | hx
-  · exact fun vs => h' vs fun bs _ p hp => by simp [Link.addWits] at hp
+  · refine h' vs fun bs hbs => ⟨fun p hp => by simp [Link.addWits] at hp, fun d hd => ?_⟩
+    have := hparts bs hbs [] d hd
+    rwa [List.append_nil] at this
   rw [← addVarsL_interps] at h'
   have hc : diffsCheckP { R with interps := is } ds = true := by rw [diffsCheckP_interps]; exact hok
   have hx' : IsExt ({ R with interps := is } : InputRead).program := by
     simp [IsExt, InputRead.program, hx]
-  refine no_solution_of_addVarsL hO hEC hTW hx' (diffsOkP_of_check hO hEC ds hTW hx' hc)
-    fun vs xs bs hbs hh => h' _ fun bs' hbs' p hp => ?_
+  intro hsol
+  obtain ⟨-, bs, hbs, -⟩ := id hsol
+  obtain ⟨xs, hsx, hh⟩ := inputSolution_addVarsL hO hEC ds hTW hx'
+    (diffsOkP_of_check hO hEC ds hTW hx' hc) hsol hbs
+  refine h' _ (fun bs' hbs' => ?_) hsx
   obtain ⟨cs, hcs, hd⟩ := diffsHold_at ds hc hbs hh
   rw [hcs] at hbs'
   cases hbs'
-  rw [addVarsL_program, addVarsL_total]
-  exact hd p hp
+  refine ⟨fun p hp => ?_, fun d hd' => ?_⟩
+  · rw [addVarsL_program, addVarsL_total]
+    exact hd p hp
+  · exact partAt_vars (addVarsL_program ds _) (addVarsL_ctors ds _).1 (addVarsL_ctors ds _).2
+      (hparts bs hbs cs d hd')
 
 end Inox.Joined

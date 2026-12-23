@@ -137,7 +137,7 @@ theorem has_type_refined_fun {tenv : List TypeBinding} {bs : List Binding} {Ts :
   cases f with
   | ClosureV qs b e =>
     simp only [Bool.and_eq_true, decide_eq_true_eq] at hf
-    obtain ⟨⟨hps, hf⟩, hterm, hadm⟩ := hf
+    obtain ⟨⟨hps, hf⟩, ⟨hterm, hcg⟩, hadm⟩ := hf
     rw [resolve_all_skTys hO, erase_all_skTys] at hps
     have hd := hTW.det hO (q := .function_has_type P (.Env tenv bs) (.ClosureV qs b e)
       (ks.map skTy) (skTy k)) hf
@@ -192,7 +192,7 @@ theorem has_type_refined_fun {tenv : List TypeBinding} {bs : List Binding} {Ts :
     exact hTW.up_has_type hO fun qa hqa => by
       simp only [Oracle.rhsWith, Bool.and_eq_true, decide_eq_true_eq]
       exact ⟨⟨hps.trans (erase_resolve_all_skB hO tenv hTs).symm, hqa _ (hTW.detC _ _ hf')⟩,
-        hqa _ (hTW.detC _ _ ht'),
+        ⟨hqa _ (hTW.detC _ _ ht'), hqa _ hcg⟩,
         (admitted_erase hE).trans hadm⟩
   | _ => simp at hf
 
@@ -252,7 +252,7 @@ theorem has_type_refined_pi {tenv : List TypeBinding} {bs : List Binding} {ps : 
   cases f with
   | ClosureV qs b e =>
     simp only [Bool.and_eq_true, decide_eq_true_eq] at hf
-    obtain ⟨⟨hps, hf⟩, hterm, hadm⟩ := hf
+    obtain ⟨⟨hps, hf⟩, ⟨hterm, hcg⟩, hadm⟩ := hf
     rw [resolve_all_skTys hO, erase_all_skTys] at hps
     have hd := hTW.det hO (q := .function_has_type P (.Env tenv bs) (.ClosureV qs b e)
       (ks.map skTy) (skTy k)) hf
@@ -304,7 +304,7 @@ theorem has_type_refined_pi {tenv : List TypeBinding} {bs : List Binding} {ps : 
     exact hTW.up_has_type hO fun qa hqa => by
       simp only [Oracle.rhsWith, Bool.and_eq_true, decide_eq_true_eq]
       exact ⟨⟨hps.trans (erase_resolve_params_skB hO tenv hTs).symm, hqa _ (hTW.detC _ _ hf')⟩,
-        hqa _ (hTW.detC _ _ ht'),
+        ⟨hqa _ (hTW.detC _ _ ht'), hqa _ hcg⟩,
         (admitted_erase hE).trans hadm⟩
   | _ => simp at hf
 

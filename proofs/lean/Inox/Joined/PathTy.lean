@@ -36,6 +36,19 @@ theorem plainOk_plain (R : InputRead) : Inox.Local.PlainSorts R.program (plainOk
     cases P
     exact ⟨fun _ _ _ _ _ h => by simp at h, fun _ _ _ _ h => by simp at h⟩
 
+/-- Type parameters are bound to the type arguments that they are paired with. -/
+theorem bind_types_zip : ∀ (tparams : List Id) (tps : List Ty) (tenv : List TypeBinding),
+    bind_types tparams ((tparams.zip tps).map Prod.snd) tenv = bind_types tparams tps tenv
+  | [], _, _ => by simp [bind_types]
+  | _ :: _, [], _ => by simp [bind_types]
+  | _ :: xs, _ :: ts, tenv => by simp [bind_types, bind_types_zip xs ts tenv]
+
+theorem zip_zip_snd : ∀ (tparams : List Id) (tps : List Ty),
+    tparams.zip ((tparams.zip tps).map Prod.snd) = tparams.zip tps
+  | [], _ => by simp
+  | _ :: _, [] => by simp
+  | _ :: xs, _ :: ts => by simp [zip_zip_snd xs ts]
+
 /-- A field of the declared type `U`, typed where the type parameters of its datatype are bound
 to the type arguments `tps`, is of its type at these type arguments (`fieldTyAt`). -/
 theorem fieldTyAt_typed {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P)
@@ -63,7 +76,24 @@ theorem fieldTyAt_typed {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.Typin
         simp only [env_types] at hE
         subst hE
         exact ⟨_, rfl, Inox.Local.has_type_argsC hO hTW hP hF hu⟩
-      · cases hT
+      · split at hT
+        · next hcl =>
+          cases hT
+          obtain ⟨te, w⟩ := E
+          simp only [env_types] at hE
+          subst hE
+          refine ⟨.Env [] w, rfl, ?_⟩
+          have h1 := Inox.TypeSubst.has_type_bind_types hTW tparams ((tparams.zip tps).map Prod.snd)
+            (fun U hU => by
+              obtain ⟨p, hp, rfl⟩ := List.mem_map.mp hU
+              exact pair_closed (List.all_eq_true.mp hcl p hp)) w u
+          have hS : Inox.TypeSubst.bindS Inox.TypeSubst.noS
+              (bind_types tparams ((tparams.zip tps).map Prod.snd) []) =
+              fun a => (tparams.zip tps).lookup a := by
+            funext a; rw [Inox.TypeSubst.bindS_bind_types_lookup, zip_zip_snd]
+          rw [hS, bind_types_zip] at h1
+          exact (h1 _).symm.trans hu
+        · cases hT
 
 /-- The component `i` of the values `vs` related to the types `ts`. -/
 theorem nth_typed {Q : Value → Ty → Prop} :
@@ -781,12 +811,12 @@ def selPathOf (R : InputRead) (K : CMap) (D : List Data) : Nat → Expr →
       if 1 ≤ i then (selPathOf R K D n a).map fun (x, ps) => (x, ps ++ [.tup (i - 1).toNat])
       else none
     | .ADTSelector a f => match (depTy R n a).map fun t => stripRefs t.1, selPathOf R K D n a with
-      | some (.ADTType s _), some (x, ps) =>
+      | some (.ADTType s tps), some (x, ps) =>
         match R.ctors.find? (fun | .Constructor _ s' _ => s' == s) with
-        | some (.Constructor c0 _ _) => match lookup_ctor R.ctors c0, K c0 with
+        | some (.Constructor c0 _ _) => match lookup_ctor R.ctors c0, K c0 (erase_all tps) with
           | .Ok (.Constructor _ _ fs), some c' => match findCtor D c' with
             | some (d, i, _) =>
-              if R.ctors.all (fun | .Constructor c1 s1 _ => s1 != s || (K c1).isSome) then
+              if R.ctors.all (fun | .Constructor c1 s1 _ => s1 != s || (K c1 (erase_all tps)).isSome) then
                 some (x, ps ++ [.adt d.name i ((fs.map paramName).idxOf f)])
               else none
             | none => none
@@ -881,6 +911,8 @@ theorem erase_fieldTyAt {ok : Id → Bool} {σ : List (Id × Ty)} {U T : Ty}
   have hgen : ∀ U : Ty, (if σ.isEmpty then some U
       else if Inox.Local.plainTy ok (fun a => (σ.lookup a).isSome) U then
         some (Inox.Local.tsubst (fun a => σ.lookup a) U)
+      else if σ.all (fun p => closedIn 100 [] p.2) then
+        some (Inox.TypeSubst.dsubst (fun a => σ.lookup a) U)
       else none) = some T → erase (esubst (fun a => σ.lookup a) U) = erase T := by
     intro U h
     split at h
@@ -895,7 +927,10 @@ theorem erase_fieldTyAt {ok : Id → Bool} {σ : List (Id × Ty)} {U T : Ty}
       · next hp =>
         cases h
         rw [esubst, erase_of_plainTy hp]
-      · cases h
+      · split at h
+        · cases h
+          exact erase_tsubst_dsubst (fun _ => rfl) U
+        · cases h
   cases U with
   | TypeParameter a =>
     simp only [fieldTyAt] at h
@@ -936,7 +971,7 @@ selections of `selPathOf` from the lowering of the value of its variable along t
 variable, with codes that read the types without refinements. -/
 theorem selPath_low {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
     {c : Ty → Value → Int} {K : CMap} {D : List Data} (hD : DataOk D)
-    (hK : ∀ c d c', K c = some c' → K d = some c' → c = d) {bs : List Binding}
+    (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d) {bs : List Binding}
     (hV : ∀ x T0, R.vars.lookup x = some T0 →
       ∃ v, lookup_var bs x = .Ok v ∧ O.has_type R.program (.Env [] bs) v (R.tyOf x T0) = true) :
     ∀ n p T δ x ps, depTy R n p = some (T, δ) → selPathOf R K D n p = some (x, ps) →
@@ -1028,8 +1063,10 @@ theorem selPath_low {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingW
       obtain ⟨va, hva, hvaT⟩ := depTy_eval hO hTW hV n a _ _ hTa
       replace hvaT := has_type_stripRefs hO hTW hvaT
       rw [hts] at hvaT
-      obtain ⟨c1, vtps, vs, c2, fields, s1, tparams, inv, eq, rfl, hlc, hsrt, -, hpt, -⟩ :=
+      obtain ⟨c1, vtps, vs, c2, fields, s1, tparams, inv, eq, rfl, hlc, hsrt, htps, hpt, -⟩ :=
         (Inox.Lowered.has_type_adt hO hTW).mp hvaT
+      rw [show env_types (Env.Env [] (depEnv O R bs δa)) = [] from rfl, resolve_all_empty hO] at htps
+      subst htps
       obtain ⟨hmem, sk, fk, hk1⟩ := Inox.Simplified.lookup_ctor_mem hlc
       injection hk1 with hk1a hk1b hk1c
       subst hk1a
@@ -1061,7 +1098,7 @@ theorem selPath_low {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingW
       simp only [Option.some.injEq, Prod.mk.injEq] at he
       have hc4' := hc4
       rw [hc2e, he.1] at hc4'
-      have hcc := hK _ _ _ hc4' hK0
+      have hcc := hK _ _ _ _ _ hc4' hK0
       subst hcc
       rw [hlc] at hlc0
       simp only [Result.Ok.injEq, Constructor.Constructor.injEq] at hlc0

@@ -1807,13 +1807,19 @@ def liftedCall (lams : List (Sexp × List (String × Sexp))) (σ : String → Op
   pure (if as.isEmpty then f else .expr (f :: as))
 
 /-- The symbols of `e` in the places of the lambdas of `b`, with the calls that the lambdas are
-(`liftedCall`), to the depth `n`. The lets around `b` that `e` doesn't have are left out. -/
+(`liftedCall`), to the depth `n`: none where they are applications of other functions. The lets
+around `b` that `e` doesn't have are left out. -/
 def nestedCalls (lams : List (Sexp × List (String × Sexp))) (σ : String → Option Sexp) :
     Nat → Sexp → Sexp → List (String × Sexp)
   | 0, _, _ => []
   | _ + 1, l@(.expr (.atom "lambda" :: _)), .atom v => ((liftedCall lams σ l).map (v, ·)).toList
   | n + 1, a@(.expr as), b@(.expr bs) =>
-    let ds := if as.length != bs.length then [] else
+    -- the names of the operations, those with the indices or the sorts of an identifier too
+    let same : Bool := match as, bs with
+      | .expr (.atom i :: f :: _) :: _, .expr (.atom j :: g :: _) :: _ => i == j && f == g
+      | f :: _, g :: _ => f == g
+      | [], _ | _, [] => true
+    let ds := if as.length != bs.length || !same then [] else
       (as.zip bs).flatMap fun (a, b) => nestedCalls lams σ n a b
     match ds, a, b with
     | [], .expr [.atom "let", _, a], _ => nestedCalls lams σ n a b
@@ -1993,17 +1999,17 @@ def liftDefinedWith (checked : Checked) (qls : List Sexp) : Option Checked :=
   let calls : List (Sexp × Sexp) := defined.flatMap (·.filter fun (_, m) => match m with
       | .expr (.atom f :: _) | .atom f => "inox.lam.".isPrefixOf f
       | _ => false)
-  -- the lambdas of the query, which are constants of it, with the lambdas of the constraints
-  let ofQuery : List (Sexp × Sexp) := if qls.isEmpty then [] else applied.filterMap fun (c, e) =>
-    match c with
-    | .expr (_ :: v :: _) =>
-      if calls.any (·.1 == v) then none else (queryCall lams c e).map (v, ·)
-    | _ => none
   -- the lambdas that applications give, whose applications may give others: those that an instance
   -- makes, and those of the bodies of the lambdas, which don't mention their parameters
   let nested : List (Sexp × Sexp × Sexp) := defined.flatMap (·.filterMap fun (v, m) => match m with
     | .expr [.atom h, c, e] => if h == nestedIn then some (v, c, e) else none
     | _ => none)
+  -- the lambdas of the query, which are constants of it, with the lambdas of the constraints
+  let ofQuery : List (Sexp × Sexp) := if qls.isEmpty then [] else applied.filterMap fun (c, e) =>
+    match c with
+    | .expr (_ :: v :: _) =>
+      if calls.any (·.1 == v) || nested.any (·.1 == v) then none else (queryCall lams c e).map (v, ·)
+    | _ => none
   let known := definedCalls (fun known => (nested.flatMap fun (v, c, e) => match v with
       | .atom a => ((nestedDefs lams known c e).lookup a).toList.map (v, ·)
       | _ => []) ++
@@ -2716,6 +2722,14 @@ def termStepsOfW (checked : Checked) (terms : List Term)
         !((asConst (__eo_to_smt v)).map (fun (n, _) => defined.contains n || markedNames.contains n)
           |>.getD false)
       | _ => true
+    -- nor is one that the certificate gives for the element or the rest of a set
+    -- (`Meanings.setTyping`), of a symbol that the marked readings mention
+    let defs := defs.filter fun d => match d with
+      | .Apply (.Apply (.UOp .eq) v) (.Apply (.UOp .set_choose) _)
+      | .Apply (.Apply (.UOp .eq) v) (.Apply (.Apply (.UOp .set_minus) _)
+          (.Apply (.UOp .set_singleton) (.Apply (.UOp .set_choose) _))) =>
+        !((asConst (__eo_to_smt v)).map (markedNames.contains ·.1) |>.getD false)
+      | _ => true
     -- a typing whose result a fact defines, such as that of the rest of a set, is that
     -- definition rather than true, which Logos reads its source expression as, unless the
     -- clauses of the typing of a set mention it: they hold with the definitions of their symbols
@@ -2734,7 +2748,16 @@ def termStepsOfW (checked : Checked) (terms : List Term)
         !tagged.contains c ||
           ((asConst (__eo_to_smt c)).map (setNames.contains ·.1) |>.getD false)
       | _ => true
-    let defs := defs ++ tagDefs ++ splitDefs
+    -- the fact that splits an element of a set of sets, `(=> b (= e (set.union (set.insert e' empty)
+    -- r')))`, says what `e` is made of, and defines no `e` that the marked readings mention
+    let splits (d : Term) : Bool := match d with
+      | .Apply (.Apply (.UOp .imp) _) (.Apply (.Apply (.UOp .eq) v)
+          (.Apply (.Apply (.UOp .set_union) (.Apply (.Apply (.UOp .set_insert) _) _)) _))
+      | .Apply (.Apply (.UOp .eq) v)
+          (.Apply (.Apply (.UOp .set_union) (.Apply (.Apply (.UOp .set_insert) _) _)) _) =>
+        ((asConst (__eo_to_smt v)).map (markedNames.contains ·.1)).getD false
+      | _ => false
+    let defs := defs.filter (!splits ·) ++ tagDefs.filter (!splits ·) ++ splitDefs
     -- a constant that a fact `(=> b (= c e))` unfolds and that has a definition other than the
     -- unrolling of a typing, `(ite (is C x) (and tp …) true)`, is that definition, where it can
     -- be a step, and may be true otherwise; a then-branch of only `true` conjuncts is no such

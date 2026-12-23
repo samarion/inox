@@ -242,7 +242,7 @@ Informational table computed from `def readPure` in `proofs/lean/Inox/Input.lean
 
 ## `Lower.lower` executable coverage
 
-Informational table computed from the top-level match arms of `def lower` in `proofs/lean/Inox/Lowered/Lower.lean`. 104 / 114 `Expr` constructors have an executable lowering arm (10 omitted below, falling through to `none`).
+Informational table computed from the top-level match arms of `def lowerStep` in `proofs/lean/Inox/Lowered/Lower.lean`. 104 / 114 `Expr` constructors have an executable lowering arm (10 omitted below, falling through to `none`).
 
 | Omitted `Expr` | Note |
 | --- | --- |

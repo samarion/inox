@@ -45,10 +45,10 @@ def nameCtx (apps : AppWays) (tenv : List TypeBinding) :
 a function value of the type `T`. -/
 def negsNamed (c : BuildSig) (tenv : List TypeBinding) (ctx : List CVar) (y : Id) (T : Ty) (p : Expr) :
     List (List SmtTerm) :=
-  let (p', ds) := absE c.fk tenv y T (ctxK tenv ctx) p []
+  let (p', ds) := absE true (fun _ => none) c.fk tenv y T (ctxK tenv ctx) p []
   if !ds.isEmpty && (unabs ds p').any (exprBeq p) then
     (nameCtx c.apps tenv ds ctx).flatMap fun (G, ctx') =>
-      match (negs tenv.isEmpty c.funs c.fk 32 (ctxK tenv ctx') p').bind
+      match (negsApp false (selK tenv ctx') (ctx'.map (·.x)) c.funs c.fk tenv y T (ctxK tenv ctx') p').bind
           (allSome fun q => ((c.pr tenv ctx' q).head?.map ([·]))) with
       | some ts => [G ++ ts]
       | none => []
@@ -130,7 +130,7 @@ theorem negsNamed_ok [FunTyping] [FunCodes] {c : BuildSig} {O : Oracle} (hO : O.
     (∃ g ∈ G, __smtx_model_eval M g = .Boolean true) ∨
       Evs O (.Program c.funs c.ctors c.sorts is fe ft) (.Env tenv bs) p (.BoolV true) := by
   unfold negsNamed at hG
-  generalize absE c.fk tenv y T (ctxK tenv ctx) p [] = r at hG
+  generalize absE true (fun _ => none) c.fk tenv y T (ctxK tenv ctx) p [] = r at hG
   obtain ⟨p', ds⟩ := r
   simp only at hG
   split at hG
@@ -150,8 +150,8 @@ theorem negsNamed_ok [FunTyping] [FunCodes] {c : BuildSig} {O : Oracle} (hO : O.
   rcases nameCtx_ok hO hTW hA hc hG1 with ⟨g, hg, h⟩ | ⟨bs', hc', hv⟩
   · exact .inl ⟨g, List.mem_append_left _ hg, h⟩
   obtain ⟨qs, hqs, hts⟩ := Option.bind_eq_some_iff.mp hts
-  rcases negs_ok hO hfk 32 hqs (ctxK_ok hO hTW hc') (fun h => by simpa [env_types] using h) with
-    h | ⟨q, hq, m, hm⟩
+  rcases negsApp_ok (f := .UnitV) (bs := []) hO hTW (fun h => by cases h) hfk (ctxK_ok hO hTW hc')
+    (fun h => by cases h) (selK_ok hO hTW hc') hqs with h | ⟨q, hq, m, hm⟩
   · exact .inr (hv _ _ _ hp1 h)
   · obtain ⟨l, hl, hsub⟩ := allSome_spec hts q hq
     obtain ⟨t, ht, rfl⟩ := Option.map_eq_some_iff.mp hl

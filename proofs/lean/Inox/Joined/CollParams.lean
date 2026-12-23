@@ -114,20 +114,44 @@ theorem clsVal_of_nodup {d k w : Value} : ∀ {es : List MapEntry}, (map_keys es
       have : ¬ canonD a = canonD k := by rwa [ha, hk]
       simpa [keyCls, entryKey, this] using ih
 
-/-- Values of the kind of a type of `injKeyTy` that are one SMT value are the same. -/
-theorem injKey_trV {D : List Data} {A : Ty} (hA : injKeyTy A = true) {p : PK} (hp : p.ty = erase A)
-    {a b : Value} (ha : p.ofV a) (hb : p.ofV b) (h : trV D a = trV D b) : a = b := by
-  cases A <;> simp only [injKeyTy, Bool.false_eq_true, Bool.and_eq_true, Bool.not_eq_true'] at hA <;>
-    simp only [erase] at hp <;> cases p <;> simp only [PK.ty, reduceCtorEq] at hp
-  all_goals
-    obtain ⟨_, rfl⟩ := ha
-    obtain ⟨_, rfl⟩ := hb
+/-- A reduced fraction is that of a rational number. -/
+theorem rat_of_ok {n d : Int} (h : RealOk n d) : ∃ q : ℚ, n = q.num ∧ d = q.den := by
+  obtain ⟨h0, hg⟩ := h
+  have ha : Inox.Semantics.abs n = (n.natAbs : Int) := by
+    unfold Inox.Semantics.abs; split <;> omega
+  have hd : d = (d.toNat : Int) := by omega
+  rw [ha, hd, Inox.Bridge.gcd_nat] at hg
+  exact ⟨⟨n, d.toNat, by omega, by exact_mod_cast hg⟩, rfl, hd⟩
+
+/-- Primitive values of a kind that are one SMT value are the same. -/
+theorem ofV_trV_inj {D : List Data} {p : PK} {a b : Value} (ha : p.ofV a) (hb : p.ofV b)
+    (h : trV D a = trV D b) : a = b := by
+  cases p with
+  | real =>
+    obtain ⟨n, d, rfl, hn⟩ := ha
+    obtain ⟨n', d', rfl, hn'⟩ := hb
+    obtain ⟨q, rfl, rfl⟩ := rat_of_ok hn
+    obtain ⟨q', rfl, rfl⟩ := rat_of_ok hn'
+    simp only [trV, ratOf_num_den, SmtValue.Real.injEq] at h
+    rw [show q = q' by simpa [SmtEval.native_rat_to_real] using h]
+  | str =>
+    obtain ⟨xs, rfl, hx⟩ := ha
+    obtain ⟨ys, rfl, hy⟩ := hb
+    simp only [trV, SmtValue.Seq.injEq] at h
+    rw [str_inj xs ys hx hy h]
+  | bv s w =>
+    obtain ⟨x, rfl, -⟩ := ha
+    obtain ⟨y, rfl, -⟩ := hb
+    simp_all [trV]
+  | _ =>
+    obtain ⟨x, rfl⟩ := ha
+    obtain ⟨y, rfl⟩ := hb
     simp_all [trV]
 
 /-- Maps of primitive keys and values that are lowered to maps of one SMT value have one normal
 form. -/
 theorem map_trV_canonD {D : List Data} (hD : DataOk D) {cs : List Constructor} {ss : List ADTSort}
-    {K : CMap} {C : Codes} {CT CT' : DCodes} {E F : Ty} (hE : injKeyTy E = true)
+    {K : CMap} {C : Codes} {CT CT' : DCodes} {E F : Ty} (hE : primKeyTy E = true)
     (hF : primElTy F = true) {p q : PK} (hp : p.ty = erase E) {A0 B0 : Option Ty}
     {A B A' B' : Ty} {xs ys : List MapEntry} {d e u' v' : Value}
     (hx : ∀ a b, MapEntry.MapEntry a b ∈ xs → OfTy cs ss E a ∧ OfTy cs ss F b)
@@ -140,12 +164,15 @@ theorem map_trV_canonD {D : List Data} (hD : DataOk D) {cs : List Constructor} {
   cases v' <;> simp only [VK] at h2
   rename_i a1 b1 us d1 a2 b2 vs d2
   simp only [trV, SmtValue.Map.injEq] at h
-  have hE' := (primKeyTy_spec (injKeyTy_prim hE)).1
+  have hE' := (primKeyTy_spec hE).1
   have hpE : ∀ {a : Value}, OfTy cs ss E a → p.ofV a := by
     intro a ha
-    cases E <;> simp only [injKeyTy, Bool.false_eq_true, Bool.and_eq_true, Bool.not_eq_true'] at hE <;>
-      simp only [erase] at hp <;> cases p <;> simp only [PK.ty, reduceCtorEq] at hp <;>
-      cases ha <;> simp_all [PK.ofV]
+    cases ha <;> simp only [primKeyTy, primElTy, Bool.false_eq_true] at hE <;>
+      simp only [erase] at hp <;> cases p <;> simp only [PK.ty, reduceCtorEq] at hp
+    case real h => obtain ⟨q, rfl, rfl⟩ := h; exact ⟨_, _, rfl, rat_canon q⟩
+    case str h => exact ⟨_, rfl, h⟩
+    case bv h _ _ => cases hp; exact ⟨_, rfl, h⟩
+    all_goals exact ⟨_, rfl⟩
   have ke : ∀ {CT : DCodes}, KeepsD (fun x x' => VK K C p.lk x x' CT) := by
     intro CT a a' b b' _ _ ha hb
     rw [(vk_pk.mp ha).2, (vk_pk.mp hb).2]
@@ -167,7 +194,7 @@ theorem map_trV_canonD {D : List Data} (hD : DataOk D) {cs : List Constructor} {
       obtain ⟨c, -, hc, -⟩ := hr.2.2.1 b (mem_entryKeys hzm)
       obtain ⟨hc, rfl⟩ := vk_pk.mp hc
       simp only [entKey]
-      exact ⟨fun h => by rw [injKey_trV hE hp hc (hpE ha) h],
+      exact ⟨fun h => by rw [ofV_trV_inj hc (hpE ha) h],
         fun h => by rw [canonD_prim_eq (isPrim_ofV hc) h]⟩
     · rcases mget_mem zs f a with h | ⟨b, hm, -⟩
       · rw [h]; exact hf
@@ -302,8 +329,10 @@ theorem params_have_types_free : ∀ {ps : List Param} {vs : List Value} {vars :
 
 /-- A value of a type of `collTy`, without its refinements, is of the type where a value of its
 normal form is. -/
-theorem coll_typed {S : List Id} {A : Id → List Ty} {τ : List (Id × Id)} {ds : Id → Bool}
-    {fo : Ty → Bool}     (hfo : ∀ T, fo T = true → FoTy R.program (erase T))
+theorem coll_typed {S : List Id} {A : Insts} {τ : List (Id × Id)} {ds : Insts}
+    {fo : Ty → Bool} {Tk : Id → List Ty → Option (Id × List LK)} {E : Id → Bool}
+    (hR : RichIn ds R.ctors R.sorts Tk E fo)
+    (hfo : ∀ T, fo T = true → FoTy R.program (erase T))
     (hS : S.all (plainSort R.ctors R.sorts S A) = true) : ∀ {T : Ty}, argL S A τ ds fo T = true →
     collTy R.funs R.ctors R.sorts T = true → ∀ {u v : Value}, OfTy R.ctors R.sorts T u →
       OfTy R.ctors R.sorts T v → canonD u = canonD v →
@@ -315,12 +344,12 @@ theorem coll_typed {S : List Id} {A : Id → List Ty} {τ : List (Id × Id)} {ds
     | refine hu => cases hv with
       | refine hv =>
       rw [has_type_ref hO hTW] at h ⊢
-      refine ⟨coll_typed hfo hS hA hT.1 hu hv hc h.1, ?_⟩
+      refine ⟨coll_typed hR hfo hS hA hT.1 hu hv hc h.1, ?_⟩
       have hp := hT.2
       split at hp
       · next hp' =>
         exact holds_tr hO hTW (gtOf_ok R p) tyAgree_nil (tenv_nil _ _) hp'
-          (argL_tr (P := R.program) hS hfo B hA hu hv hc) h.2
+          (argL_tr (P := R.program) hR hS hfo B hA hu hv hc) h.2
       · cases hp
   | .SetType E, _, hT, u, v, hu, hv, hc, h => by
     have hE : primElTy E = true := by simpa only [collTy] using hT
@@ -335,7 +364,7 @@ theorem coll_typed {S : List Id} {A : Id → List Ty} {τ : List (Id × Id)} {ds
       exact e ▸ hxs x hxm
   | .MapType K V, _, hT, u, v, hu, hv, hc, h => by
     simp only [collTy, Bool.and_eq_true] at hT
-    obtain ⟨hK, ha⟩ := primKeyTy_spec (injKeyTy_prim hT.1)
+    obtain ⟨hK, ha⟩ := primKeyTy_spec hT.1
     cases hu with
     | map hk hw hd hek hew hn => cases hv with
       | map hk' hw' hd' hek' hew' hn' =>
@@ -399,7 +428,7 @@ theorem coll_typed_ofTy : ∀ {T : Ty}, collTy R.funs R.ctors R.sorts T = true �
       fun hp => nodup_of_distinct_values hO hd hp
   | .MapType K V, hT, v, h => by
     simp only [collTy, Bool.and_eq_true] at hT
-    have hK := (primKeyTy_spec (injKeyTy_prim hT.1)).1
+    have hK := (primKeyTy_spec hT.1).1
     obtain ⟨a, b, xs, d, rfl, ha, hb, hdt, hx, f, hd⟩ := (has_type_map hO hTW).mp h
     rw [env_types, resolve_empty hO] at ha hb
     exact .map (fun k w hm => primEl_typed_ofTy hTW hO hK (hx k w hm).1)
@@ -416,7 +445,7 @@ end Typing
 /-- The sets and maps of a type of `collTy` that are lowered to one SMT value have one normal
 form. -/
 theorem coll_canonD {D : List Data} (hD : DataOk D) {fs : List FunDef} {cs : List Constructor}
-    {ss : List ADTSort} {τ : List (Id × Id)} {ds : Id → Bool} {K : CMap}
+    {ss : List ADTSort} {τ : List (Id × Id)} {ds : Insts} {K : CMap}
     {C : Codes} {CT CT' : DCodes} :
     ∀ {T : Ty}, collTy fs cs ss T = true → ∀ {u v u' v' : Value}, OfTy cs ss T u → OfTy cs ss T v →
       VK K C (valK τ ds T) u u' CT → VK K C (valK τ ds T) v v' CT' → trV D u' = trV D v' →
@@ -453,7 +482,7 @@ theorem coll_canonD {D : List Data} (hD : DataOk D) {fs : List FunDef} {cs : Lis
         (set_trV_mem hD hE hy' hx' h.symm x ((low h2 x).mp hm)), rfl⟩⟩
   | .MapType A B, hT, u, v, u', v', hu, hv, h1, h2, h => by
     simp only [collTy, Bool.and_eq_true] at hT
-    obtain ⟨p, hp, hpt⟩ := primEl_ek (τ := τ) (ds := ds) (primKeyTy_spec (injKeyTy_prim hT.1)).1
+    obtain ⟨p, hp, hpt⟩ := primEl_ek (τ := τ) (ds := ds) (primKeyTy_spec hT.1).1
     obtain ⟨q, hq, -⟩ := primEl_ek (τ := τ) (ds := ds) hT.2
     simp only [valK, ekOf, hp, hq, Option.getD_some] at h1 h2
     cases hu with
@@ -474,8 +503,10 @@ theorem coll_canonD {D : List Data} (hD : DataOk D) {fs : List FunDef} {cs : Lis
 /-- The typing symbol of a type of `collTy`, at the lowering of a value of the type without its
 refinements, says that the value is of the type. -/
 theorem coll_param_typed {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
-    {S : List Id} {A : Id → List Ty} {τ : List (Id × Id)} {ds : Id → Bool}
-    {fo : Ty → Bool} (hfo : ∀ T, fo T = true → FoTy R.program (erase T))
+    {S : List Id} {A : Insts} {τ : List (Id × Id)} {ds : Insts}
+    {fo : Ty → Bool} (hds : DsIn ds A) {Tk : Id → List Ty → Option (Id × List LK)} {E : Id → Bool}
+    (hR : RichIn ds R.ctors R.sorts Tk E fo) (hSE : ∀ i, S.contains i = true → E i = true)
+    (hfo : ∀ T, fo T = true → FoTy R.program (erase T))
     (hS : S.all (plainSort R.ctors R.sorts S A) = true) {D : List Data} (hD : DataOk D)
     {K : CMap} {C : Codes}
     {CT : DCodes} {T : Ty} (hA : argL S A τ ds fo T = true)
@@ -484,8 +515,8 @@ theorem coll_param_typed {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Ty
     (h : typingGS D O R.program K C (.Env [] vars) (valK τ ds T) T [v'] = .Ok (.BoolV true)) :
     O.has_type R.program (.Env [] vars) v T = true := by
   obtain ⟨u', he, k', hl, u, hu, huk⟩ := typingGS_true (argL_isFnTy hA) h
-  obtain rfl := like_eq (noFn_foK (argL_foK hA)) hl
+  obtain rfl := like_eq (noFn_foK (argL_foK hds hSE hR.el (plainSorts_erased hS) hA)) hl
   have ho := coll_typed_ofTy hO hTW hT hu
-  exact coll_typed hO hTW hfo hS hA hT ho hv (coll_canonD hD hT ho hv huk hk he) hu
+  exact coll_typed hO hTW hR hfo hS hA hT ho hv (coll_canonD hD hT ho hv huk hk he) hu
 
 end Inox.Joined

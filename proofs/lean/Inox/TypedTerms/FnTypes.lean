@@ -163,7 +163,7 @@ theorem has_of_parts {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF
     cases f with
     | ClosureV qs b e =>
       simp only [Bool.and_eq_true, decide_eq_true_eq] at hf
-      obtain ⟨-, hterm, -⟩ := hf
+      obtain ⟨-, ⟨hterm, -⟩, -⟩ := hf
       have hr := (hTW.true_detC (.function_terminates _ _ _ _) (by simp [Question.IsExt])
         (by simpa only [Oracle.answer] using hterm)).rhs hTW.consistentC
       obtain ⟨fs, cs, ss, is, eq, rfl⟩ := htot
@@ -185,7 +185,7 @@ theorem has_of_parts {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF
     cases f with
     | ClosureV ps' b e =>
       simp only [Bool.and_eq_true, decide_eq_true_eq] at hf
-      obtain ⟨-, hterm, -⟩ := hf
+      obtain ⟨-, ⟨hterm, -⟩, -⟩ := hf
       have hr := (hTW.true_detC (.pi_terminates _ _ _ _) (by simp [Question.IsExt])
         (by simpa only [Oracle.answer] using hterm)).rhs hTW.consistentC
       have hp := params_have_types_of hTW hvs

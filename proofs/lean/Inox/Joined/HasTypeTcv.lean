@@ -1,8 +1,10 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Lowered.TypingOf
 import Inox.Joined.TypedEval
+import Inox.Joined.DeepDefs
 import Inox.Joined.Stored
 import Inox.Joined.Read
+import Inox.Joined.TcvOfTyped
 import Inox.Joined.Up
 import Inox.CheckEquiv
 
@@ -35,37 +37,6 @@ namespace Inox.Joined
 open Inox.Semantics Inox.Bridge Inox.Lowered
 
 /-! ## Restricted types -/
-
-/-- The sort `s` takes as many type parameters as `ts` gives type arguments. -/
-def sortArityEq (ss : List ADTSort) (s : Id) (ts : List Ty) : Bool :=
-  match lookup_sort ss s with
-  | .Ok (.Sort _ tparams _ _) => tparams.length == ts.length
-  | _ => false
-
-mutual
-/-- The type has, outside of function types, no type of propositions, bit-vectors of a positive
-width, floating-point numbers of a valid format, and data types of the arity of their sorts. -/
-def HasTyOk (ss : List ADTSort) : Ty → Bool
-  | .PropType => false
-  | .TupleType ts => HasTysOk ss ts
-  | .SetType u => HasTyOk ss u
-  | .BagType u => HasTyOk ss u
-  | .MapType u w => HasTyOk ss u && HasTyOk ss w
-  | .ADTType s ts => sortArityEq ss s ts && HasTysOk ss ts
-  | .RefinementType _ u _ => HasTyOk ss u
-  | .SigmaType ps u => HasPsOk ss ps && HasTyOk ss u
-  | .BVType _ w => decide (0 < w)
-  | .FPType e s => fp_format e s
-  | _ => true
-/-- `HasTyOk` of each type. -/
-def HasTysOk (ss : List ADTSort) : List Ty → Bool
-  | [] => true
-  | t :: ts => HasTyOk ss t && HasTysOk ss ts
-/-- `HasTyOk` of the type of each parameter. -/
-def HasPsOk (ss : List ADTSort) : List Param → Bool
-  | [] => true
-  | .Param _ t :: ps => HasTyOk ss t && HasPsOk ss ps
-end
 
 theorem hasTysOk_mem {ss : List ADTSort} : ∀ {ts : List Ty}, HasTysOk ss ts = true →
     ∀ t ∈ ts, HasTyOk ss t = true
@@ -370,13 +341,13 @@ theorem tcv_of_has_type_sz (hF : HasTyFields P) :
     simp only [erase]
     exact ihm env u (by simp at hm; omega) hE hT h'
   | FunctionType As B =>
-    obtain ⟨ps, body, cenv, rfl, -, -, -, hadm⟩ := (has_type_fn hO hTW).mp h
+    obtain ⟨ps, body, cenv, rfl, -, -, -, -, hadm⟩ := (has_type_fn hO hTW).mp h
     simp only [admitted, Bool.and_eq_true] at hadm
     obtain ⟨GT, -, htcv⟩ := tcv_of_admissible hO.toSoundRest hadm.1
     rw [hR] at htcv
     exact htcv
   | «PiType» ps B =>
-    obtain ⟨ps', body, cenv, rfl, -, -, -, hadm⟩ := (has_type_pi hO hTW).mp h
+    obtain ⟨ps', body, cenv, rfl, -, -, -, -, hadm⟩ := (has_type_pi hO hTW).mp h
     simp only [admitted, Bool.and_eq_true] at hadm
     obtain ⟨GT, -, htcv⟩ := tcv_of_admissible hO.toSoundRest hadm.1
     rw [hR] at htcv
@@ -435,10 +406,6 @@ theorem tcv_of_has_type_nil (hF : HasTyFields P) {vars : List Binding} {v : Valu
 end
 
 /-! ## The declared types of the variables in scope -/
-
-/-- `HasTyFields`, checked. -/
-def hasTyFieldsB (P : Program) : Bool :=
-  (pCs P).all fun | .Constructor _ _ fs => HasPsOk (pSs P) fs
 
 theorem hasTyFieldsB_ok {P : Program} (h : hasTyFieldsB P = true) : HasTyFields P := by
   intro c c0 s fs hl

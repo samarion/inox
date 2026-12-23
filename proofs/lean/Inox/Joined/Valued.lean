@@ -6,40 +6,120 @@ import Inox.Joined.Reflect
 
 A term of the query that a rule about function values reads may be the call of a function of the
 input. The query says what such a call gives only where it gives a value. `classOf` checks that an
-expression has one wherever its variables do: it is made of variables, literals, lambdas, tuples,
-lets, conditionals, arithmetic, comparisons, and calls of functions whose bodies are such
+expression has one wherever its variables do: it is made of variables, literals, lambdas, tuples
+and their components, lets, conditionals, arithmetic, comparisons, and calls of functions whose bodies are such
 expressions, up to a depth. An operation on numbers or on Booleans needs them for its operands, so
-the check follows which expressions are ones (`ValClass`).
+the check follows which expressions are ones, and which are tuples (`ValClass`).
 -/
 
 namespace Inox.Joined
 
 open Inox.Semantics Inox.FMono Inox.Lowered
 
-/-- What the check knows of a value: it is an integer, a Boolean, or any value. -/
+/-- What the check knows of a value: it is an integer, a Boolean, a tuple of components of
+classes, or any value. -/
 inductive ValClass where
   | int | bool | any
-  deriving DecidableEq, Inhabited
+  | tuple (cs : List ValClass)
+  deriving Inhabited
 
+namespace ValClass
+
+mutual
+/-- Whether two classes are the same. -/
+def eqB : ValClass → ValClass → Bool
+  | .int, .int | .bool, .bool | .any, .any => true
+  | .tuple cs, .tuple ds => eqBs cs ds
+  | _, _ => false
+/-- `eqB` position by position. -/
+def eqBs : List ValClass → List ValClass → Bool
+  | [], [] => true
+  | c :: cs, d :: ds => eqB c d && eqBs cs ds
+  | _, _ => false
+end
+
+mutual
+theorem eqB_iff : ∀ {c d : ValClass}, eqB c d = true ↔ c = d
+  | .int, d | .bool, d | .any, d => by cases d <;> simp [eqB]
+  | .tuple cs, d => by cases d <;> simp [eqB, eqBs_iff]
+theorem eqBs_iff : ∀ {cs ds : List ValClass}, eqBs cs ds = true ↔ cs = ds
+  | [], ds => by cases ds <;> simp [eqBs]
+  | c :: cs, ds => by cases ds <;> simp [eqBs, eqB_iff, eqBs_iff]
+end
+
+instance : DecidableEq ValClass := fun _ _ => decidable_of_iff _ eqB_iff
+
+mutual
 /-- The value `v` is of the class. -/
-def ValClass.Is : ValClass → Value → Prop
+def Is : ValClass → Value → Prop
   | .int, v => ∃ i, v = .IntV i
   | .bool, v => ∃ b, v = .BoolV b
   | .any, _ => True
+  | .tuple cs, v => ∃ vs, v = .TupleV vs ∧ AreAll cs vs
+/-- The values are of the classes, position by position. -/
+def AreAll : List ValClass → List Value → Prop
+  | [], [] => True
+  | c :: cs, v :: vs => Is c v ∧ AreAll cs vs
+  | _, _ => False
+end
 
+mutual
 /-- The class of the values of a kind. -/
-def ValClass.ofKind : LK → ValClass
+def ofKind : LK → ValClass
   | .int => .int
   | .bool => .bool
+  | .tuple ks | .tupd _ ks => .tuple (ofKinds ks)
   | _ => .any
+/-- The class of the values of each kind. -/
+def ofKinds : List LK → List ValClass
+  | [] => []
+  | k :: ks => ofKind k :: ofKinds ks
+end
 
-theorem ValClass.is_ofKind {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop}
-    {k : LK} {v : Value} (h : Has T Cd k v) : (ValClass.ofKind k).Is v := by
-  unfold ValClass.ofKind
-  split
-  · cases h; exact ⟨_, rfl⟩
-  · cases h; exact ⟨_, rfl⟩
-  · trivial
+mutual
+theorem is_ofKind {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop} :
+    ∀ {k : LK} {v : Value}, Has T Cd k v → (ofKind k).Is v
+  | .tuple ks, v, h => by
+    obtain ⟨vs, rfl⟩ : ∃ vs, v = .TupleV vs := by cases h <;> exact ⟨_, rfl⟩
+    exact ⟨vs, rfl, are_ofKinds h⟩
+  | .tupd _ ks, _, .tupd h => ⟨_, rfl, are_ofKinds h⟩
+  | k, v, h => by
+    unfold ofKind
+    split
+    · cases h; exact ⟨_, rfl⟩
+    · cases h; exact ⟨_, rfl⟩
+    · obtain ⟨vs, rfl⟩ : ∃ vs, v = .TupleV vs := by cases h <;> exact ⟨_, rfl⟩
+      exact ⟨vs, rfl, are_ofKinds h⟩
+    · cases h with | tupd h => exact ⟨_, rfl, are_ofKinds h⟩
+    · trivial
+theorem are_ofKinds {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop} :
+    ∀ {ks : List LK} {vs : List Value}, Has T Cd (.tuple ks) (.TupleV vs) → AreAll (ofKinds ks) vs
+  | [], _, .tupleNil => trivial
+  | _ :: _, _, .tupleCons h hr => ⟨is_ofKind h, are_ofKinds hr⟩
+end
+
+/-- The class of the component `i` of a tuple of components of the classes. -/
+def nth : List ValClass → Int → Option ValClass
+  | [], _ => none
+  | c :: cs, i => if i = 1 then some c else nth cs (i - 1)
+
+theorem nth_is : ∀ {cs : List ValClass} {vs : List Value} {i : Int} {c : ValClass},
+    AreAll cs vs → nth cs i = some c → ∃ v, Inox.Semantics.nth vs i = .Ok v ∧ c.Is v
+  | [], _, _, _, _, h => by simp [nth] at h
+  | _ :: _, [], _, _, h, _ => h.elim
+  | c :: cs, v :: vs, i, d, h, hn => by
+    unfold nth at hn
+    unfold Inox.Semantics.nth
+    split at hn
+    · next hi => cases hn; exact ⟨v, by simp [hi], h.1⟩
+    · next hi => simpa [hi] using nth_is h.2 hn
+
+theorem areAll_of {α : Type} {g : α → ValClass} : ∀ {as : List α} {vs : List Value},
+    List.Forall₂ (fun a v => (g a).Is v) as vs → AreAll (as.map g) vs
+  | [], [], .nil => trivial
+  | _ :: _, _ :: _, .cons h hs => ⟨h, areAll_of hs⟩
+
+end ValClass
 
 /-- The class of the value that the expression `e` has wherever the variables of `Γ` have values of
 their classes, where `F` gives the parameters and the bodies of functions, in at most `n` steps of
@@ -68,7 +148,13 @@ def classOf (F : Id → Option (List Id × Expr)) : Nat → List (Id × ValClass
       if classOf F n Γ c = some .bool then
         (classOf F n Γ a).bind fun k => (classOf F n Γ b).map fun k' => if k = k' then k else .any
       else none
-    | .Tuple es => if es.all (fun e => (classOf F n Γ e).isSome) then some .any else none
+    | .Tuple es =>
+      if es.all (fun e => (classOf F n Γ e).isSome) then
+        some (.tuple (es.map fun e => (classOf F n Γ e).getD .any))
+      else none
+    | .TupleSelect a i => match classOf F n Γ a with
+      | some (.tuple cs) => ValClass.nth cs i
+      | _ => none
     | .FunctionInvocation f _ es => match F f with
       | some (ps, b) =>
         if es.all (fun e => (classOf F n Γ e).isSome) ∧ ps.length = es.length then
@@ -280,9 +366,17 @@ theorem classOf_val (hO : O.Sound) {F : Id → Option (List Id × Expr)} (hF : D
       · cases h
       next hc =>
       cases h
-      obtain ⟨m, vs, hvs, -⟩ := hasClass_list hO (g := fun e => (classOf F n Γ e).getD .any)
+      obtain ⟨m, vs, hvs, hcs⟩ := hasClass_list hO (g := fun e => (classOf F n Γ e).getD .any)
         fun e he => ih (eq_some_getD (List.all_eq_true.mp hc e he)) hE
-      exact ⟨m, _, by rw [fevalA, hvs], trivial⟩
+      exact ⟨m, _, by rw [fevalA, hvs], vs, rfl, ValClass.areAll_of hcs⟩
+    · next a i =>
+      split at h
+      swap
+      · cases h
+      next cs hc =>
+      obtain ⟨m, _, hv, vs, rfl, hcs⟩ := ih hc hE
+      obtain ⟨v, hn, hcv⟩ := ValClass.nth_is hcs h
+      exact ⟨m, v, by rw [fevalA, hv]; exact hn, hcv⟩
     · next f tps es =>
       split at h
       swap

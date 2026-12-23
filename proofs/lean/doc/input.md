@@ -1041,6 +1041,16 @@ none is, and the input is first checked without assuming any (`linkCheck`).
   `Link.instFields`), so that the parameters of function values may be of such
   instances (`plainSort`, `plainField`), and a variable of a refined instance
   is of the kind of the values of its sort (`PlainFieldE`, `erase_erase`).
+- **Several instances of a datatype.** A query has one datatype for each
+  instance of a sort of the input, such as `List[Int]` and `List[Boolean]`. The
+  link names these instances by the type arguments without their refinements
+  (`Link.insts`, `Link.nm`), and matches each constructor at each instance with
+  a constructor of Logos (`Link.κ`). The lowering of a constructor and the
+  kinds of its fields are those at the type arguments that the value holds
+  (`CMap`, `LSig.ctors`, `LSig.kinds`), so that a value determines its instance
+  (`LSig.dtargs`). A constructor of Logos is that of one constructor of the
+  input, so testers and equalities of the lowered values are those of the
+  values (`Ctors.ctorInj`).
 
 ### Bit-vectors
 
@@ -1151,6 +1161,29 @@ encoders leave them as they are (`Encodes.strLit` and the like).
   kinds `ks` is the selection of that component of what the tuple is lowered
   to, of the kind of the component (`Lowers.tupSelK`, `nth_vks`), whose kinds
   `tupKindOf` gives the check.
+
+### Collections and datatypes that hold function values
+
+- **Kinds along the type.** A variable of a type of sets, maps, tuples or
+  datatypes with function values inside, at any depth, is lowered along its type
+  (`lowA`), with the code of each function value at the dispatcher of its type
+  (`Link.fk`, `Link.fnK`). The datatypes are those whose fields have such kinds
+  (`Link.kf`, `Link.kfOkAt`): their values are of the kinds (`kA_hasH`), related
+  to what they are lowered to (`fnK_vk`), and typed by the program of Logos,
+  invariants included (`lowA_typed`).
+- **One code.** Each function value has one code at a dispatcher where the query
+  quantifies over no function values (`oneCode_link`). A value of these kinds is
+  then lowered to values of one normal form (`vk_canon`), so an equality of the
+  query with the empty set or map says that the value of the input is empty.
+- **Elements and entries.** The query names an element, or an entry, of an
+  unfolded set or map, and the rest. The input gets variables for these
+  (`InputRead.addParts`), of elements of any type, function values included. The
+  equations of the query that define them are checked by lowering those of the
+  input (`partEqs`, `partLow`) and hold by `set_parts_query` and
+  `map_parts_query`.
+- **Typing symbols.** A typing symbol of such a type is read with the kind of the
+  type, where the sort that its values are lowered to has no refined fields
+  (`plainSym`).
 
 ### Variables of function values
 
@@ -1264,14 +1297,16 @@ invariants of these terms (`typedAppsX`, `typedAppsX_hold`).
   that its interpretation is a function value of its type without refinements
   (`InputRead.fvTy`).
 - **Calls with type arguments.** A function of the input with type parameters
-  whose body calls such a function with type arguments is lowered at the one
-  instance of the function of Logos that it is matched with (`Link.θs`,
-  `LSig.finst`), where its type parameters have the types of the instance
-  (`LSig.scope`, `TyOk`), its calls with type arguments of those types
-  (`TysAt`). A call of an uninterpreted function with type arguments of the
-  types of its one instance is lowered to the application of the code of its
-  interpretation at that instance (`Lowers.unintT`), whose interpretations are
-  of their types at their type arguments (`tyAt`). Boolean arguments of these
+  whose calls have several type arguments is lowered once for each instance
+  that the query has a function of Logos for (`Link.fi`, `Link.fkey`). A call
+  is lowered to the function of the instance of its type arguments
+  (`LSig.funs`, `Link.nameAt`), and the body of each instance is lowered where
+  the type parameters have the types of the instance (`Link.θs`,
+  `LSig.scope`, `TyOk`), its calls at type arguments of those types (`TysAt`).
+  A call of an uninterpreted function with type arguments is lowered to the
+  application of the code of its interpretation at the instance of its type
+  arguments (`Lowers.unintT`, `LSig.unintsT`), whose interpretations are of
+  their types at their type arguments (`tyAt`). Boolean arguments of these
   applications are of the kind of the Booleans (`LK.bool`).
 - **Calls lowered under their refinement.** A call of an uninterpreted function
   without type parameters whose result is refined, of a dependent type whose
@@ -1575,9 +1610,7 @@ are where their parts are (`setAlts`, `setElems_typed`,
 elements without functions are distinct, which it finds by their normal forms (`eqC2_typed`,
 [`TypedTerms/Compared.lean`](../Inox/TypedTerms/Compared.lean)): elements whose type reaches a bag,
 or a datatype with an equality of its own, have no such clauses, and bags and function values
-are elements only where typing symbols hold of them. Where the elements are not
-primitive, a typing symbol says that a set is typed only as a premise of typings that need no
-value of the type of the query (`setSymKind`).
+are elements only where typing symbols hold of them.
 A map is of a type of maps where its parts are (`mapAlts`, `mapIs_typed`,
 [`TypedTerms/MapParts.lean`](../Inox/TypedTerms/MapParts.lean)): a constant map where its value is,
 and an updated map where the key, the value and the map are, this one by its own parts or by a typing
@@ -1585,6 +1618,12 @@ symbol. The keys are of types that reach no function (`foV_typed`), and of kinds
 lowering keeps (`KeyOk`), as an update takes the place of the entry of an equal key. The keys and the
 values are of types of the query without reals, whose values in a model need not be those of Inox. A map
 that is neither constant nor updated is typed only by a typing symbol.
+The predicate of a refinement and the types that depend on a value read the value of the term, which has
+to be that of a lowering of the type of the term in the query. A typing symbol says that there is one
+(`symTy_ok`, [`TypedTerms/SymTypes.lean`](../Inox/TypedTerms/SymTypes.lean)) at the primitive types, at
+the types that are lowered to datatypes of the query (`Link.upTy`), and at refinements, tuples and sets of
+such types. It doesn't at the types of maps, nor at refinements of sets, whose values may have
+elements that no value of the query has.
 
 A type of function values over integers and Booleans may refine its parameters and its result, as
 `(x: {x | x > 0}) => {r | r > x}` does. A function value of the type without refinements is of it unless,

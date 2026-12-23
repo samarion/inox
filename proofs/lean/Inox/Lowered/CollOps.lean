@@ -742,7 +742,7 @@ end Maps
 
 section Elements
 variable {K : CMap} {C : Codes} {CT : DCodes} {E : Id → Bool} {O : Oracle} {Ps P : Program}
-  {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop}
+  {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop}
 
 /-- First-order values have no closures. -/
 theorem foV_noClo {v : Value} (h : FoV v) : contains_function v = false := by
@@ -754,7 +754,7 @@ theorem foV_noClo {v : Value} (h : FoV v) : contains_function v = false := by
     exact ⟨any_no_closure_map_iff.mpr fun k v hm => ⟨ihk k v hm, ihw k v hm⟩, ihd⟩
 
 /-- The semantics compares values of a kind of elements, and what they are lowered to, alike. -/
-theorem vh_eqOn (hO : O.Sound) (hK : ∀ c d c', K c = some c' → K d = some c' → c = d)
+theorem vh_eqOn (hO : O.Sound) (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d)
     (hE : ElCtors E K.kinds) (hs : NoOwnEq E K.kinds Ps) (hne : ∀ c, sort_equality P c = none)
     {e : LK} (he : elK E e = true) : EqOn O Ps P fun a b => VH K.kinds Cd K C e a b CT :=
   fun ha hb => ⟨_, ⟨0, (eq_low hO hK hE hs hne he ha hb 0).1⟩,
@@ -822,7 +822,7 @@ theorem pw_of_vks {e : LK} : ∀ {es : List Expr} {vs vs' : List Value},
 
 section AtKinds
 open Classical
-variable (hO : O.Sound) (hK : ∀ c d c', K c = some c' → K d = some c' → c = d)
+variable (hO : O.Sound) (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d)
   (hE : ElCtors E K.kinds) (hs : NoOwnEq E K.kinds Ps) (hne : ∀ c, sort_equality P c = none)
   {A B : Option Ty} {kk w : LK} {A1 B1 A2 B2 : Ty} {xs xs' : List MapEntry} {d d' : Value}
   {fuel : Int}

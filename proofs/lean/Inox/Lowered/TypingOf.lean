@@ -351,17 +351,17 @@ theorem has_type_fn {P : Program} {env : Env} {v : Value} {As : List Ty} {B : Ty
         erase_all (O.resolve_all (env_types cenv) (param_types ps)) =
           erase_all (O.resolve_all (env_types env) As) ∧
         O.function_has_type P env v As B = true ∧ O.function_terminates P env v As = true ∧
-        admitted O P (O.resolve (env_types env) (.FunctionType As B)) v = true := by
+        O.congruent P v = true ∧ admitted O P (O.resolve (env_types env) (.FunctionType As B)) v = true := by
   constructor
   · intro h
     (rw [(hTW.so hO).has_type] at h <;> try twf)
     cases v <;> simp only [Bool.false_eq_true] at h
     simp only [Bool.and_eq_true, decide_eq_true_eq] at h
-    exact ⟨_, _, _, rfl, h.1.1, h.1.2, h.2.1, h.2.2⟩
-  · rintro ⟨ps, body, cenv, rfl, h1, h2, h3, h4⟩
+    exact ⟨_, _, _, rfl, h.1.1, h.1.2, h.2.1.1, h.2.1.2, h.2.2⟩
+  · rintro ⟨ps, body, cenv, rfl, h1, h2, h3, h5, h4⟩
     up_typing
     simp only [Bool.and_eq_true, decide_eq_true_eq]
-    exact ⟨⟨h1, h2⟩, h3, h4⟩
+    exact ⟨⟨h1, h2⟩, ⟨h3, h5⟩, h4⟩
 
 /-- The results of the applications of a function value of the type `As → B` to arguments of
 the types `As` are of the type `B`. -/
@@ -382,17 +382,17 @@ theorem has_type_pi {P : Program} {env : Env} {v : Value} {ps' : List Param} {B 
         erase_all (O.resolve_all (env_types cenv) (param_types ps)) =
           erase_params (O.resolve_params (env_types env) ps') ∧
         O.pi_has_type P env v ps' B = true ∧ O.pi_terminates P env v ps' = true ∧
-        admitted O P (O.resolve (env_types env) (.PiType ps' B)) v = true := by
+        O.congruent P v = true ∧ admitted O P (O.resolve (env_types env) (.PiType ps' B)) v = true := by
   constructor
   · intro h
     (rw [(hTW.so hO).has_type] at h <;> try twf)
     cases v <;> simp only [Bool.false_eq_true] at h
     simp only [Bool.and_eq_true, decide_eq_true_eq] at h
-    exact ⟨_, _, _, rfl, h.1.1, h.1.2, h.2.1, h.2.2⟩
-  · rintro ⟨ps, body, cenv, rfl, h1, h2, h3, h4⟩
+    exact ⟨_, _, _, rfl, h.1.1, h.1.2, h.2.1.1, h.2.1.2, h.2.2⟩
+  · rintro ⟨ps, body, cenv, rfl, h1, h2, h3, h5, h4⟩
     up_typing
     simp only [Bool.and_eq_true, decide_eq_true_eq]
-    exact ⟨⟨h1, h2⟩, h3, h4⟩
+    exact ⟨⟨h1, h2⟩, ⟨h3, h5⟩, h4⟩
 
 /-- The results of the applications of a function value of the dependent type `ps → B` to
 arguments of the types of `ps` are of the type `B`, where the names of `ps` are bound to them. -/
@@ -520,18 +520,19 @@ theorem vk_tuple {K : CMap} {C : Codes} {k : LK} {vs : List Value} {v' : Value}
       | mset _ _ | mmap _ _ _ _ => cases v' <;> simp [VK] at h
       | _ => cases hk
 
-/-- The kinds `ks` of the `n` fields of a construction of `c`, of the kind `k`: those of the
-constructor, at the kind of its datatype and at `.any`, or `.any` for each at `.any`. -/
-def FieldKs (K : CMap) (k : LK) (c : Id) (n : Nat) (ks : List LK) : Prop :=
+/-- The kinds `ks` of the `n` fields of a construction of `c`, of the kind `k`, that is lowered as
+at the type arguments `θ`: those of the constructor there, at the kind of its datatype and at
+`.any`, or `.any` for each at `.any`. -/
+def FieldKs (K : CMap) (k : LK) (c : Id) (θ : List Ty) (n : Nat) (ks : List LK) : Prop :=
   (k = .any ∧ ks = List.replicate n .any) ∨
-    ∃ s tps0, (k = .any ∨ k = .data s) ∧ K.kinds c = some (s, tps0, ks)
+    ∃ s, (k = .any ∨ k = .data s) ∧ K.kinds c θ = some (s, ks)
 
 /-- The lowering of a value of a datatype is a value of a datatype, whose fields are the
 lowerings of its fields. -/
 theorem vk_adt {K : CMap} {C : Codes} {k : LK} {c : Id} {tps : List Ty}
     {vs : List Value} {v' : Value} (h : VK K C k (.ADTV c tps vs) v') :
-    ∃ c' tps' vs' ks, v' = .ADTV c' tps' vs' ∧ K c = some c' ∧ FieldKs K k c vs.length ks ∧
-      VKs K C ks vs vs' := by
+    ∃ c' tps' vs' ks, v' = .ADTV c' tps' vs' ∧
+      (∃ θ, K c θ = some c' ∧ FieldKs K k c θ vs.length ks) ∧ VKs K C ks vs vs' := by
   cases k with
   | tuple _ | tupd _ _ => cases v' <;> simp [VK] at h
   | wrap _ => obtain ⟨_, _, h, -⟩ := h; cases h
@@ -546,18 +547,18 @@ theorem vk_adt {K : CMap} {C : Codes} {k : LK} {c : Id} {tps : List Ty}
   | int | prim | bool | bv _ _ | real | str => simp [VK, IsPrim] at h
   | data s =>
     obtain ⟨c', tps', tps0, ks, vs', rfl, hc, hk, hs⟩ := vk_adt_iff.mp h
-    exact ⟨_, _, _, _, rfl, hc, .inr ⟨s, _, .inr rfl, hk⟩, hs⟩
+    exact ⟨_, _, _, _, rfl, ⟨_, hc, .inr ⟨s, .inr rfl, hk⟩⟩, hs⟩
   | any =>
     cases h with
     | prim hp => simp [IsPrim] at hp
-    | adt hc hs => exact ⟨_, _, _, _, rfl, hc, .inl ⟨rfl, rfl⟩, anyRs_vks hs⟩
+    | adt hc hs => exact ⟨_, _, _, _, rfl, ⟨_, hc, .inl ⟨rfl, rfl⟩⟩, anyRs_vks hs⟩
     | kind hk h =>
       rename_i k
       have h := vk_iff_vkw.mpr h
       cases k with
       | data s =>
         obtain ⟨c', tps', tps0, ks, vs', rfl, hc, hk, hs⟩ := vk_adt_iff.mp h
-        exact ⟨_, _, _, _, rfl, hc, .inr ⟨s, _, .inl rfl, hk⟩, hs⟩
+        exact ⟨_, _, _, _, rfl, ⟨_, hc, .inr ⟨s, .inl rfl, hk⟩⟩, hs⟩
       | mset _ _ | mmap _ _ _ _ => cases v' <;> simp [VK] at h
       | _ => cases hk
 
@@ -662,7 +663,7 @@ def Unfold (O : Oracle) (P : Program) (K : CMap) (C : Codes) (env : Env) (k : LK
     match P with
     | .Program _ cs ss _ _ _ =>
       ∃ c tps vs c' tps' vs' ks c0 fields s0 tparams inv eq, v = .ADTV c tps vs ∧
-        v' = .ADTV c' tps' vs' ∧ K c = some c' ∧ FieldKs K k c vs.length ks ∧
+        v' = .ADTV c' tps' vs' ∧ (∃ θ, K c θ = some c' ∧ FieldKs K k c θ vs.length ks) ∧
         lookup_ctor cs c = .Ok (.Constructor c0 s fields) ∧
         lookup_sort ss s = .Ok (.Sort s0 tparams inv eq) ∧
         tps = erase_all (O.resolve_all (env_types env) args) ∧
@@ -679,7 +680,7 @@ def Unfold (O : Oracle) (P : Program) (K : CMap) (C : Codes) (env : Env) (k : LK
     O.function_has_type P env v As B = true ∧
     (∀ vs fuel r, apply O P true fuel v vs = .Ok r → O.have_types P env vs As = true →
       O.has_type P env r B = true) ∧
-    O.function_terminates P env v As = true ∧
+    O.function_terminates P env v As = true ∧ O.congruent P v = true ∧
     admitted O P (O.resolve (env_types env) (.FunctionType As B)) v = true
   | .PiType ps' B, v, v' => VK K C k v v' ∧ ∃ ps body cenv, v = .ClosureV ps body cenv ∧
     erase_all (O.resolve_all (env_types cenv) (param_types ps)) =
@@ -688,7 +689,7 @@ def Unfold (O : Oracle) (P : Program) (K : CMap) (C : Codes) (env : Env) (k : LK
     (∀ vs fuel r bs, bind_all (param_ids ps') vs = .Ok bs → apply O P true fuel v vs = .Ok r →
       ParamsTyped O P env vs ps' →
       O.has_type P (Env.Env (env_types env) (append_env bs (env_vars env))) r B = true) ∧
-    O.pi_terminates P env v ps' = true ∧
+    O.pi_terminates P env v ps' = true ∧ O.congruent P v = true ∧
     admitted O P (O.resolve (env_types env) (.PiType ps' B)) v = true
   | T, v, v' => O.has_type P env v T = true ∧ VK K C k v v'
 
@@ -729,8 +730,8 @@ theorem typed_unfold {P : Program} {K : CMap} {C : Codes} {env : Env} {k : LK} :
     obtain ⟨fs, cs, ss, is, fe, ft⟩ := P
     obtain ⟨c, tps, vs, c0, fields, s0, tparams, inv, eq, rfl, hc, hs, htps, hp, hinv⟩ :=
       (has_type_adt hO hTW).mp h
-    obtain ⟨c', tps', vs', ks, rfl, hK, hf, hks⟩ := vk_adt hk
-    exact ⟨c, tps, vs, c', tps', vs', ks, c0, fields, s0, tparams, inv, eq, rfl, rfl, hK, hf, hc, hs,
+    obtain ⟨c', tps', vs', ks, rfl, hK, hks⟩ := vk_adt hk
+    exact ⟨c, tps, vs, c', tps', vs', ks, c0, fields, s0, tparams, inv, eq, rfl, rfl, hK, hc, hs,
       htps, lTypedPs_of hp hks, hinv⟩
   | .TypeParameter x, v, v', ⟨h, hk⟩ => by
     simp only [Unfold]
@@ -738,13 +739,13 @@ theorem typed_unfold {P : Program} {K : CMap} {C : Codes} {env : Env} {k : LK} :
     · rename_i hl; exact ⟨(has_type_tparam_bound hO hTW hl).mp h, hk⟩
     · rename_i hl; exact ⟨(has_type_tparam_free hO hTW hl).mp h, hk⟩
   | .FunctionType As B, v, v', ⟨h, hk⟩ => by
-    obtain ⟨ps, body, cenv, rfl, he, hf, ht, hadm⟩ := (has_type_fn hO hTW).mp h
+    obtain ⟨ps, body, cenv, rfl, he, hf, ht, hcg, hadm⟩ := (has_type_fn hO hTW).mp h
     exact ⟨hk, ps, body, cenv, rfl, he, hf,
-      fun _ _ _ ha hvs => function_has_type_apply hO hTW hf ha hvs, ht, hadm⟩
+      fun _ _ _ ha hvs => function_has_type_apply hO hTW hf ha hvs, ht, hcg, hadm⟩
   | .PiType ps' B, v, v', ⟨h, hk⟩ => by
-    obtain ⟨ps, body, cenv, rfl, he, hf, ht, hadm⟩ := (has_type_pi hO hTW).mp h
+    obtain ⟨ps, body, cenv, rfl, he, hf, ht, hcg, hadm⟩ := (has_type_pi hO hTW).mp h
     exact ⟨hk, ps, body, cenv, rfl, he, hf,
-      fun _ _ _ _ hb ha hvs => pi_has_type_apply hO hTW hf hb ha hvs, ht, hadm⟩
+      fun _ _ _ _ hb ha hvs => pi_has_type_apply hO hTW hf hb ha hvs, ht, hcg, hadm⟩
   | .IntegerType, _, _, h | .BooleanType, _, _, h | .UnitType, _, _, h | .CharType, _, _, h
   | .RealType, _, _, h | .StringType, _, _, h | .BVType _ _, _, _, h | .FPType _ _, _, _, h
   | .RoundingModeType, _, _, h | .PropType, _, _, h => h
@@ -828,7 +829,7 @@ theorem typed_fold {P : Program} {K : CMap} {C : Codes} {env : Env} {k : LK} :
     revert h
     obtain ⟨fs, cs, ss, is, fe, ft⟩ := P
     intro h
-    obtain ⟨c, tps, vs, c', tps', vs', ks, c0, fields, s0, tparams, inv, eq, rfl, rfl, -, -, hc, hs,
+    obtain ⟨c, tps, vs, c', tps', vs', ks, c0, fields, s0, tparams, inv, eq, rfl, rfl, -, hc, hs,
       htps, hp, hinv⟩ := h
     exact ⟨(has_type_adt hO hTW).mpr ⟨c, tps, vs, c0, fields, s0, tparams, inv, eq, rfl, hc, hs,
       htps, paramsTyped_of_lTypedPs hp, hinv⟩, hk⟩
@@ -838,11 +839,11 @@ theorem typed_fold {P : Program} {K : CMap} {C : Codes} {env : Env} {k : LK} :
     · rename_i hl; exact ⟨(has_type_tparam_bound hO hTW hl).mpr h.1, hk⟩
     · rename_i hl; exact ⟨(has_type_tparam_free hO hTW hl).mpr h.1, hk⟩
   | .FunctionType As B, v, v', _, h => by
-    obtain ⟨hk, ps, body, cenv, rfl, he, hf, -, ht, hadm⟩ := h
-    exact ⟨(has_type_fn hO hTW).mpr ⟨ps, body, cenv, rfl, he, hf, ht, hadm⟩, hk⟩
+    obtain ⟨hk, ps, body, cenv, rfl, he, hf, -, ht, hcg, hadm⟩ := h
+    exact ⟨(has_type_fn hO hTW).mpr ⟨ps, body, cenv, rfl, he, hf, ht, hcg, hadm⟩, hk⟩
   | .PiType ps' B, v, v', _, h => by
-    obtain ⟨hk, ps, body, cenv, rfl, he, hf, -, ht, hadm⟩ := h
-    exact ⟨(has_type_pi hO hTW).mpr ⟨ps, body, cenv, rfl, he, hf, ht, hadm⟩, hk⟩
+    obtain ⟨hk, ps, body, cenv, rfl, he, hf, -, ht, hcg, hadm⟩ := h
+    exact ⟨(has_type_pi hO hTW).mpr ⟨ps, body, cenv, rfl, he, hf, ht, hcg, hadm⟩, hk⟩
   | .IntegerType, _, _, _, h | .BooleanType, _, _, _, h | .UnitType, _, _, _, h
   | .CharType, _, _, _, h | .RealType, _, _, _, h | .StringType, _, _, _, h
   | .BVType _ _, _, _, _, h | .FPType _ _, _, _, _, h | .RoundingModeType, _, _, _, h

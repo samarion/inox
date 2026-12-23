@@ -198,50 +198,96 @@ theorem linkCT_ct_cd {O : Oracle} {cd : Ty → Value → Int} {R : InputRead} {L
 
 /-- A function value of the codes of the link at a dispatcher has a code that stands for it at the
 type of the dispatcher. -/
+theorem standsFor_codesAt {O : Oracle} {cd : Ty → Value → Int} {R : InputRead} {L : Link} {h : Id}
+    {j : Int} {B : Value → Prop} {v : Value}
+    (hj : codesAt (linkCT O cd R L) h (codesT O R.program cd) j = some B) (hb : B v) :
+    L.StandsFor O cd R (L.dTy R h) v j := by
+  have h := (codesAt_inv hj hb).2
+  simp only [linkCT, decide_eq_true_eq] at h
+  exact h
+
+/-- `standsFor_codesAt`, for a code that may be of no function value. -/
 theorem codeOf_codesAt {O : Oracle} {cd : Ty → Value → Int} {R : InputRead} {L : Link} {h : Id}
     {j : Int} {B : Value → Prop} {v : Value}
     (hj : codesAt (linkCT O cd R L) h (codesT O R.program cd) j = some B) (hb : B v) :
     CodeOf O R.program cd (L.dTy R h) v j :=
   linkCT_ct_inv ((codesAt_inv hj hb).2)
 
-/-- What `cloSort` checks of a field: it is of a type of `plainField`, or the dispatcher of its
-kind applies function values of its type. -/
-def Link.CloField (L : Link) (R : InputRead) (S : List Id) (σ : List (Id × Ty)) (f : Id) (T : Ty) : Prop :=
-  (plainField S (L.instTargs R) (Inox.Simplified.substTy σ T) = true ∧
+/-- What `cloSort` checks of a field of the instance `i`: it is of a type of `plainField`, or the
+dispatcher of its kind applies function values of its type. -/
+def Link.CloField (L : Link) (R : InputRead) (S : List Id) (i : Id) (σ : List (Id × Ty)) (f : Id)
+    (T : Ty) : Prop :=
+  (plainField S (L.ins R) (Inox.Simplified.substTy σ T) = true ∧
     erase (Inox.Simplified.substTy σ T) = erase (esubst (fun x => σ.lookup x) T)) ∨
-  isArrow T = true ∧ ∃ g U, L.fieldKind R (.Param f T) = .code g ∧ L.appTy R g = some U ∧
+  isFnTy (arrowAt σ T) = true ∧
+    ∃ g U, L.fieldKind R i (.Param f (Inox.Simplified.substTy σ T)) = .code g ∧ L.appTy R g = some U ∧
     erase U = erase (esubst (fun x => σ.lookup x) T)
 
-/-- The sorts `S` are of `cloSort`, given `S`. -/
+/-- The instances `S` are of `cloSort`, given `S`. -/
 def Link.CloSorts (L : Link) (R : InputRead) (S : List Id) : Prop :=
-  ∀ s ∈ S, ∃ tparams inv, lookup_sort R.sorts s = .Ok (.Sort s tparams inv none) ∧
-    tparams.length = (L.instTargs R s).length ∧ erase_all (L.instTargs R s) = L.instTargs R s ∧
-    ∀ c fs, Constructor.Constructor c s fs ∈ R.ctors → ∀ f T, Param.Param f T ∈ fs →
-      L.CloField R S (tparams.zip (L.instTargs R s)) f T
+  ∀ i ∈ S, ∃ tparams inv, lookup_sort R.sorts (L.srt i) = .Ok (.Sort (L.srt i) tparams inv none) ∧
+    tparams.length = (L.instTargs R i).length ∧ erase_all (L.instTargs R i) = L.instTargs R i ∧
+    L.rich i = false ∧ ∀ c fs, Constructor.Constructor c (L.srt i) fs ∈ R.ctors → ∀ f T, Param.Param f T ∈ fs →
+      L.CloField R S i (tparams.zip (L.instTargs R i)) f T
+
+/-- A type of a field of the sorts of `CloSorts` is none of a datatype of `Link.rich`. -/
+theorem clo_notRich {R : InputRead} {L : Link} {S : List Id} (hS : L.CloSorts R S) :
+    ∀ {T : Ty}, plainField S (L.ins R) T = true → L.notRich T
+  | .ADTType s Us, h, j, hj => by
+    simp only [plainField, List.contains_iff_mem, Bool.and_eq_true, beq_iff_eq] at h
+    obtain ⟨⟨hm, -⟩, hU⟩ := h
+    have hU := tysEqB_eq hU
+    obtain ⟨_, _, _, _, he, hr, _⟩ := hS _ hm
+    have heU : erase_all Us = Us := by rw [hU]; exact he
+    simp only [fieldKindOfTy, heU, LK.data.injEq] at hj
+    subst hj
+    exact hr
+  | .RefinementType _ T _, h, j, hj =>
+    clo_notRich hS (T := T) h j (by simpa only [fieldKindOfTy] using hj)
+  | .IntegerType, _, _, hj | .BooleanType, _, _, hj => by cases hj
+  | .UnitType, h, _, _ | .CharType, h, _, _ | .RealType, h, _, _ | .StringType, h, _, _
+  | .BVType _ _, h, _, _ | .FPType _ _, h, _, _ | .RoundingModeType, h, _, _
+  | .TypeParameter _, h, _, _ | .TupleType _, h, _, _ | .SetType _, h, _, _ | .BagType _, h, _, _
+  | .MapType _ _, h, _, _ | .FunctionType _ _, h, _, _ | .PropType, h, _, _ | .PiType _ _, h, _, _
+  | .SigmaType _ _, h, _, _ => by simp [plainField] at h
 
 /-- What `Link.cloArg` checks. -/
 theorem cloArg_spec {L : Link} {R : InputRead} (hcl : L.CloSorts R (L.cloSorts R)) {T : Ty}
-    (h : L.cloArg R T = true) : ∃ s Us, T = .ADTType s Us ∧ s ∈ L.cloSorts R ∧
-      erase_all (L.instTargs R s) = L.instTargs R s ∧ Us = L.instTargs R s := by
+    (h : L.cloArg R T = true) : ∃ i, T = .ADTType (L.srt i) (L.instTargs R i) ∧ i ∈ L.cloSorts R ∧
+      erase_all (L.instTargs R i) = L.instTargs R i ∧ L.nm (L.srt i) (L.instTargs R i) = i := by
   cases T <;> simp only [Link.cloArg, Bool.false_eq_true] at h
-  simp only [Bool.and_eq_true, List.contains_iff_mem] at h
-  obtain ⟨_, _, _, _, he, _⟩ := hcl _ h.1
-  exact ⟨_, _, rfl, h.1, he, Inox.Lowered.tysEqB_eq h.2⟩
+  simp only [Bool.and_eq_true, List.contains_iff_mem, beq_iff_eq] at h
+  obtain ⟨⟨hm, hs⟩, hU⟩ := h
+  have hU := Inox.Lowered.tysEqB_eq hU
+  obtain ⟨_, _, _, _, he, _⟩ := hcl _ hm
+  refine ⟨_, ?_, hm, he, ?_⟩
+  · rw [hs, ← hU]
+  · rw [hs, ← hU]
 
 /-- A function value at a kind of a dispatcher `h` is lowered to a code that stands for it at the type
 of `h`. -/
+theorem vk_standsFor {K : CMap} {O : Oracle} {cd : Ty → Value → Int} {R : InputRead}
+    {L : Link} {k : LK} {h : Id} (hk : k = .code h ∨ ∃ n, k = .fn h n) {ps : List Param} {b : Expr}
+    {e : Env} {u' : Value}
+    (hu : VK K (codesT O R.program cd) k (.ClosureV ps b e) u' (linkCT O cd R L)) :
+    ∃ j, L.StandsFor O cd R (L.dTy R h) (.ClosureV ps b e) j ∧
+      (u' = .IntV j ∧ k = .code h ∨ ∃ qs, u' = mkClo h qs j) := by
+  rcases hk with rfl | ⟨n, rfl⟩
+  · obtain ⟨_, _, _, j, B, h, rfl, hj, hb⟩ := vk_code_clo hu
+    cases h
+    exact ⟨j, standsFor_codesAt hj hb, .inl ⟨rfl, rfl⟩⟩
+  · obtain ⟨j, ps', hv, rfl, -⟩ := hu
+    cases hv with
+    | mk hj hb => exact ⟨j, standsFor_codesAt hj hb, .inr ⟨ps', rfl⟩⟩
+
+/-- `vk_standsFor`, for a code that may be of no function value. -/
 theorem vk_codeOf {K : CMap} {O : Oracle} {cd : Ty → Value → Int} {R : InputRead}
     {L : Link} {k : LK} {h : Id} (hk : k = .code h ∨ ∃ n, k = .fn h n) {ps : List Param} {b : Expr}
     {e : Env} {u' : Value}
     (hu : VK K (codesT O R.program cd) k (.ClosureV ps b e) u' (linkCT O cd R L)) :
     ∃ j, CodeOf O R.program cd (L.dTy R h) (.ClosureV ps b e) j ∧
-      (u' = .IntV j ∧ k = .code h ∨ ∃ qs, u' = mkClo h qs j) := by
-  rcases hk with rfl | ⟨n, rfl⟩
-  · obtain ⟨_, _, _, j, B, h, rfl, hj, hb⟩ := vk_code_clo hu
-    cases h
-    exact ⟨j, codeOf_codesAt hj hb, .inl ⟨rfl, rfl⟩⟩
-  · obtain ⟨j, ps', hv, rfl, -⟩ := hu
-    cases hv with
-    | mk hj hb => exact ⟨j, codeOf_codesAt hj hb, .inr ⟨ps', rfl⟩⟩
+      (u' = .IntV j ∧ k = .code h ∨ ∃ qs, u' = mkClo h qs j) :=
+  let ⟨j, hj, h⟩ := vk_standsFor hk hu
+  ⟨j, hj.imp id And.right, h⟩
 
 end Inox.Joined

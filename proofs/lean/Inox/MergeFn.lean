@@ -69,6 +69,8 @@ theorem keyV_of_vk {K : CMap} {C : Codes} {e : LK} (hk : e.key = true)
     {v v' : Value} (h : VK K C e v v') : KeyV e v' := by
   cases e <;> simp only [LK.key, Bool.false_eq_true] at hk
   case wrap c => obtain ⟨i, tps, rfl, rfl⟩ := h; exact keyV_adt
+  case real => obtain ⟨⟨n, d, h, -⟩, rfl⟩ := h; exact ⟨n, d, h⟩
+  case bv | str => obtain ⟨⟨x, h, -⟩, rfl⟩ := h; exact ⟨x, h⟩
   all_goals obtain ⟨hp, rfl⟩ := h; exact hp
 
 /-- The equality of the semantics compares keys by `κ`, in a program whose sorts have no

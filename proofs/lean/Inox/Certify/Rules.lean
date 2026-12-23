@@ -957,10 +957,13 @@ def valuesOf (R : InputRead) (r : TermSteps) (L : Link) :
   let J0 := Inox.Rules.lamCalls r (Inox.Rules.pathsI r) (dataOf r) (sigsR r) (lamTab R r L).run
     (Inox.Rules.callsI r)
   let C := if qf.isEmpty then [] else
-    ((Inox.Rules.clauseCalls r fun c => qf.any fun q => decide (smtHead c = q.head (dataOf r))).map
+    (let D := dataOf r
+    (Inox.Rules.clauseCalls r fun c => qf.any fun q => decide (smtHead c = q.head D)).map
       Prod.snd).eraseDups
+  let D := dataOf r
+  let S := sigsR r
   valuesIter R r L qf C 4
-    (J0 ++ Inox.Rules.stepCalls r (appCall R r L) J0) []
+    (J0 ++ Inox.Rules.stepCalls r (appCallIn R L D S) J0) []
 
 theorem valuesIter_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link)
     (qf : List Inox.Rules.LamCode) (C : List SmtTerm) :
@@ -970,7 +973,8 @@ theorem valuesIter_interps (R : InputRead) (is : List Interpretation) (r : TermS
 
 theorem valuesOf_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
     valuesOf { R with interps := is } r L = valuesOf R r L := by
-  simp only [valuesOf, valuesIter_interps, appCall_interps, lamTab_interps]
+  simp only [valuesOf, valuesIter_interps, lamTab_interps]
+  rfl
 
 /-- The calls of `valuesIter` have values where their guards hold, where those that `totalK` and
 `Inox.Rules.lamValues` add to ones that do have some. -/
@@ -1230,7 +1234,7 @@ theorem with_rulesIT_model_base {O : Oracle} (hO : O.Sound)
         ∃ w, lookup_var (env_vars (Env.Env [] bs)) x = .Ok w) →
       (L.fnT.isEmpty = true → Inox.AdtTypings.AdtOk O (linkProgram R r L)
         (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs)) →
-    Inox.Rules.TysGraph G (dataOf r) O R.program (L.sig R).cmap
+    Inox.Rules.TysGraph (L.mng R) G (dataOf r) O R.program (L.sig R).cmap
       (L.fnCodes O (linkCd O R.program) R (codesT O R.program (linkCd O R.program))) L.tys →
     LinkTruth O R r L G →
     Inox.TypedTerms.QueryTyped (dataOf r) O R.program (L.sig R).cmap
@@ -1400,7 +1404,8 @@ theorem with_rulesIT_model_base {O : Oracle} (hO : O.Sound)
     (fun hfn => Inox.AdtTypings.adtOk_of_forall₂ (hT hfn) hbs) hTysG hTr (hTVs bs hbs)
     (checksOk_freeChecks hsrc hAns)
     (fun M hM hw => ⟨lamTab_means hO hRsp hTW hGL hLams hinst hty hS_sig hP hEB hbs hEnv hw hM.1.1
-      hM.1.2.1, fun all => lamCodeFailsOf_ok all hO hRsp hTW hGL hLams hS_sig hEB hbs hEnv hM.1.2.1⟩)
+      hM.1.2.1, fun all => lamCodeFailsOf_ok all hO hRsp hTW hGL hLams hty hS_sig hP hEB hbs hEnv hw
+        hM.1.1 hM.1.2.1⟩)
     (fun M hV => lamRefs_hold hO hTW hLams hbs hEnv hV)
     M ⟨hcalls, hvars, hpcalls⟩
     ⟨hw, base_true_of_solutionQR hO hty hsrc hplain hG hU hvs hbs hsolQR hw ⟨hcalls, hvars⟩⟩
@@ -1447,7 +1452,7 @@ private theorem with_rulesIT_model {O : Oracle} (hO : O.Sound)
         ∃ w, lookup_var (env_vars (Env.Env [] bs)) x = .Ok w) →
       (L.fnT.isEmpty = true → Inox.AdtTypings.AdtOk O (linkProgram R r L)
         (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs)) →
-    Inox.Rules.TysGraph G (dataOf r) O R.program (L.sig R).cmap
+    Inox.Rules.TysGraph (L.mng R) G (dataOf r) O R.program (L.sig R).cmap
       (L.fnCodes O (linkCd O R.program) R (codesT O R.program (linkCd O R.program))) L.tys →
     LinkTruth O R r L G →
     Inox.TypedTerms.QueryTyped (dataOf r) O R.program (L.sig R).cmap
@@ -2039,7 +2044,7 @@ theorem no_input_solution_rules {O : Oracle} (sound : LogosSound) (hO : O.Sound)
   have e3 : InputRead.funTysOk { R with interps := is } = R.funTysOk := rfl
   have e4 : typedCheck { R with interps := is } r L = typedCheck R r L := by
     unfold typedCheck
-    simp only [sig_interps, refs_interps, invLowFn_interps]
+    simp only [sig_interps, refs_interps, invLowFn_interps, invLowFnA_interps]
   exact no_input_solution_rules_at sound hO hEC hRsp hty hAccept hassums htrust hsrc L hplain
     (by rw [rulesCheck_interps]; exact hrules) (by rw [e2]; exact hlink)
     (by rw [e4]; exact htyped) (by rw [e3]; exact hft) (by rw [fnTCheck_interps]; exact hfnT) rfl

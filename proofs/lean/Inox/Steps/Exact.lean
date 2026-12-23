@@ -49,10 +49,10 @@ def isLit (Fs : List Fact) (b : Bool) (a : Expr) (c : Id) : Bool :=
     | _ => false
 
 /-- The constructors of the datatype `s` that `a` may be of. -/
-def candidates (cs : List Constructor) (K : Id → Option (Id × List Ty × List LK)) (Fs : List Fact)
+def candidates (cs : List Constructor) (K : KindTab) (Fs : List Fact)
     (a : Expr) (s : Id) : List Id :=
   let all := cs.filterMap fun
-    | .Constructor c _ _ => if (K c).any (·.1 == s) then some c else none
+    | .Constructor c _ _ => if (K.at c s).isSome then some c else none
   match all.find? (isLit Fs true a) with
   | some c => [c]
   | none => all.filter fun c => !isLit Fs false a c
@@ -65,7 +65,7 @@ def fieldKind (f : Id) : List Param → List LK → Option LK
 /-- The kind of the value that `e` has where the facts hold, where they say that it has one,
 `n` deep. -/
 def kindOf (cs : List Constructor) (Fs : List Fact) :
-    Nat → Expr → Option ((Id → Option (Id × List Ty × List LK)) × LK)
+    Nat → Expr → Option (KindTab × LK)
   | 0, _ => none
   | n + 1, .Variable x => Fs.findSome? fun
     | .kinded K y k => if y = x then some (K, k) else none
@@ -75,8 +75,8 @@ def kindOf (cs : List Constructor) (Fs : List Fact) :
     match kindOf cs Fs n a with
     | some (K, .data s) =>
       match candidates cs K Fs a s with
-      | [c] => match lookup_ctor cs c, K c with
-        | .Ok (.Constructor _ _ fs), some (_, _, ks) => (fieldKind f fs ks).map (K, ·)
+      | [c] => match lookup_ctor cs c, K.at c s with
+        | .Ok (.Constructor _ _ fs), some ks => (fieldKind f fs ks).map (K, ·)
         | _, _ => none
       | _ => none
     | _ => none
@@ -190,13 +190,13 @@ theorem isLit_eval {Fs : List Fact} {fuel : Int} {env : Env} {b : Bool} {a : Exp
     simpa using this.symm
   · cases h
 
-theorem candidates_mem {cs : List Constructor} {K : Id → Option (Id × List Ty × List LK)}
-    {Fs : List Fact} {fuel : Int} {env : Env} {a : Expr} {s d : Id} {tps : List Ty} {ks : List LK}
+theorem candidates_mem {cs : List Constructor} {K : KindTab}
+    {Fs : List Fact} {fuel : Int} {env : Env} {a : Expr} {s d : Id} {ks : List LK}
     {vtps : List Ty} {vs : List Value} (hF : ∀ f ∈ Fs, f.Holds (A := As) O P fuel env)
-    (ha : fevalA As noGraph O P fuel env a = .Ok (.ADTV d vtps vs)) (hK : K d = some (s, tps, ks))
+    (ha : fevalA As noGraph O P fuel env a = .Ok (.ADTV d vtps vs)) (hK : K.at d s = some ks)
     {k : Constructor} (hd : lookup_ctor cs d = .Ok k) : d ∈ candidates cs K Fs a s := by
   have hall : d ∈ cs.filterMap fun
-      | .Constructor c _ _ => if (K c).any (·.1 == s) then some c else none := by
+      | .Constructor c _ _ => if (K.at c s).isSome then some c else none := by
     obtain ⟨hm, s', fs, rfl⟩ := lookup_ctor_mem hd
     exact List.mem_filterMap.mpr ⟨_, hm, by simp [hK]⟩
   unfold candidates
@@ -212,7 +212,7 @@ theorem candidates_mem {cs : List Constructor} {K : Id → Option (Id × List Ty
     | false => rfl
     | true => have := isLit_eval hF ha h; simp at this
 
-theorem fieldKind_select {K : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop}
+theorem fieldKind_select {K : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop}
     {f : Id} {k : LK} : ∀ {fs : List Param} {ks : List LK} {vs : List Value},
       fieldKind f fs ks = some k → Has K Cd (.tuple ks) (.TupleV vs) →
         ∃ v, select_field fs vs f = .Ok v ∧ Has K Cd k v
@@ -231,11 +231,11 @@ theorem kindOf_eval {fns : List FunDef} {cs : List Constructor} {ss : List ADTSo
     {is : List Interpretation} {eqm : FunctionEquality} {ft : _}
     {Fs : List Fact} {fuel : Int} {env : Env}
     (hF : ∀ f ∈ Fs, f.Holds (A := As) O (.Program fns cs ss is eqm ft) fuel env) :
-    ∀ (n : Nat) (e : Expr) {K : Id → Option (Id × List Ty × List LK)} {k : LK},
+    ∀ (n : Nat) (e : Expr) {K : KindTab} {k : LK},
       kindOf cs Fs n e = some (K, k) →
         ∃ v, fevalA As noGraph O (.Program fns cs ss is eqm ft) fuel env e = .Ok v ∧
-          (∃ Cd, Has K Cd k v) ∧ ∀ c s tps ks, K c = some (s, tps, ks) →
-            ∃ s' fs, lookup_ctor cs c = .Ok (.Constructor c s' fs)
+          (∃ Cd, Has K.kinds Cd k v) ∧ ∀ c s tps ks, K.kinds c tps = some (s, ks) →
+            K.targs s = tps ∧ ∃ s' fs, lookup_ctor cs c = .Ok (.Constructor c s' fs)
   | 0, _, _, _, h => by simp [kindOf] at h
   | n + 1, e, K, k, h => by
     unfold kindOf at h
@@ -272,7 +272,8 @@ theorem kindOf_eval {fns : List FunDef} {cs : List Constructor} {ss : List ADTSo
         obtain ⟨u, hu, ⟨Cd, hk⟩, hc⟩ := kindOf_eval hF n a hka
         cases hk with
         | @data _ d vtps ks vs hd hvs =>
-          obtain ⟨s', fs, hl⟩ := hc _ _ _ _ hd
+          obtain ⟨ht, s', fs, hl⟩ := hc _ _ _ _ hd
+          have hd := KindTab.at_of hd ht
           have hm := candidates_mem (cs := cs) hF hu hd hl
           split at h
           · next c heq =>
@@ -543,7 +544,8 @@ theorem exactCheck_equiv {Fs : List Fact} {t t' : Expr} (h : exactCheck cs Fs t 
         obtain ⟨w, hw, ⟨Cd, hk⟩, hc⟩ := kindOf_eval hF _ _ hk
         cases hk with
         | @data _ d vtps ks vs hd hvs =>
-          obtain ⟨s', fs, hl⟩ := hc _ _ _ _ hd
+          obtain ⟨ht, s', fs, hl⟩ := hc _ _ _ _ hd
+          have hd := KindTab.at_of hd ht
           have hm := candidates_mem (cs := cs) hF hw hd hl
           simp only [fevalA, hw]
           split at h

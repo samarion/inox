@@ -53,13 +53,13 @@ theorem pathsTo_inBs (S : LSig) (Γ : Id → Option (Expr × LK)) :
     simp only [pathsTo_inBs S Γ n]
     rfl
 
-theorem unfTypingOk_inBs (Γ : Id → Option (Expr × LK)) :
+theorem unfTypingOk_inBs (Γ : Id → Option (Expr × LK)) (ps : List PartDef) :
     ∀ (n : Nat) (es : Expr) (T : Ty) (κ : Option (Id × List Param)) (a : Expr),
-      unfTypingOk R (L.withInBs bs) Γ n es T κ a = unfTypingOk R L Γ n es T κ a
+      unfTypingOk R (L.withInBs bs) Γ ps n es T κ a = unfTypingOk R L Γ ps n es T κ a
   | 0, _, _, _, _ => rfl
   | n + 1, es, T, κ, a => by
-    have ih : unfTypingOk R (L.withInBs bs) Γ n = unfTypingOk R L Γ n := by
-      funext es T κ a; exact unfTypingOk_inBs Γ n es T κ a
+    have ih : unfTypingOk R (L.withInBs bs) Γ ps n = unfTypingOk R L Γ ps n := by
+      funext es T κ a; exact unfTypingOk_inBs Γ ps n es T κ a
     unfold unfTypingOk
     simp only [ih]
     rfl
@@ -112,10 +112,12 @@ theorem truthVarOf_inBs : truthVarOf R r (L.withInBs bs) = truthVarOf R r L := b
   unfold truthVarOf
   simp only [truth_inBs]
 
+set_option maxHeartbeats 1000000 in
 theorem plowR_inBs : plowR R r (L.withInBs bs) = plowR R r L := by
   funext q q'
   unfold plowR
-  simp only [falseQ_inBs, typGuards_inBs, guardOkN_inBs, truthVarOf_inBs]
+  simp only [falseQ_inBs, typGuards_inBs, guardOkN_inBs, truthVarOf_inBs, sig_inBs, ctx_inBs,
+    linkProgram_inBs]
   rfl
 
 theorem plowTo_inBs : plowTo R r (L.withInBs bs) = plowTo R r L := by
@@ -135,8 +137,8 @@ theorem truthDefOk_inBs : truthDefOk R r (L.withInBs bs) = truthDefOk R r L := b
     plowTo_inBs]
   rfl
 
-theorem branchesOk_inBs (F A M Q p σ) (cs : List Constructor) :
-    ∀ e, branchesOk F A M (L.withInBs bs) Q p σ cs e = branchesOk F A M L Q p σ cs e := by
+theorem branchesOk_inBs (F A M Q p i σ) (cs : List Constructor) :
+    ∀ e, branchesOk F A M (L.withInBs bs) Q p i σ cs e = branchesOk F A M L Q p i σ cs e := by
   induction cs with
   | nil => intro; rfl
   | cons c cs ih => intro e; cases c; simp only [branchesOk, ih]; rfl
@@ -167,6 +169,11 @@ end
 
 theorem argC_inBs : (L.withInBs bs).argC R = L.argC R := by
   funext T; simp only [Link.argC, argN_inBs]
+
+theorem refsOf_inBs : (L.withInBs bs).refsOf R = L.refsOf R := by
+  have h : (L.withInBs bs).refPar R = L.refPar R := by
+    funext T; simp only [Link.refPar, argC_inBs]; rfl
+  unfold Link.refsOf; simp only [h]; rfl
 
 theorem appCheckL_inBs : appCheckL R r (L.withInBs bs) = appCheckL R r L := by
   funext x g
@@ -215,12 +222,33 @@ theorem lamFree_inBs : lamFree R r (L.withInBs bs) = lamFree R r L := by
   simp only [laCheck_inBs, wkeys_inBs]
   rfl
 
+theorem unintsCheck_inBs : unintsCheck R r (L.withInBs bs) = unintsCheck R r L := by
+  have hi : (L.withInBs bs).rkInsts R = L.rkInsts R := by
+    funext D
+    simp only [Link.rkInsts, sig_inBs]
+    rfl
+  have hd : deepParOk R r (L.withInBs bs) = deepParOk R r L := by
+    have h : deepSort R r (L.withInBs bs) = deepSort R r L := by
+      funext T A
+      simp only [deepSort, argN_inBs, hi]
+      rfl
+    funext T
+    simp only [deepParOk, h]
+    rfl
+  have hg : guardSortsOk R r (L.withInBs bs) = guardSortsOk R r L := by
+    simp only [guardSortsOk, hd]
+    rfl
+  simp only [unintsCheck, hg]
+  rfl
+
+set_option maxHeartbeats 1000000 in
 /-- No check reads the solution of the input that the link carries. -/
 theorem linkCheckAt_inBs : linkCheckAt R r (L.withInBs bs) = linkCheckAt R r L := by
   unfold linkCheckAt linkCheckWith qArms
   simp only [sig_inBs, ctx_inBs, wkeys_inBs, refinements_inBs, freeBodies_inBs, linkProgram_inBs,
     lowerOkW_inBs, plowOk_inBs, typGuards_inBs, typedAsmsOk_inBs, strippedOk_inBs, typFnsCheck_inBs,
-    truthDefOk_inBs, appCheckL_inBs, rappCheck_inBs, gtCheck_inBs, waCheck_inBs, lamFree_inBs]
+    truthDefOk_inBs, appCheckL_inBs, rappCheck_inBs, gtCheck_inBs, waCheck_inBs, lamFree_inBs,
+    unintsCheck_inBs]
   repeat' refine congrArg₂ Bool.and ?_ ?_
   all_goals rfl
 
