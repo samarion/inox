@@ -66,7 +66,7 @@ def builtVals (r : TermSteps) (Bs : List BuiltSig) (J : List (SmtTerm × SmtTerm
   if Bs.isEmpty then [] else
   let U := unitsOf (builtX r Bs (leastGuards J)) 4
   let A := (builtCalls (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
-    (U.flatMap quotSubterms).eraseDups Bs U J).eraseDups
+    (distinctTerms (U.flatMap quotSubterms)) Bs U J).eraseDups
   if A.isEmpty then [] else
   let p := Inox.Rules.pathsI r
   let norm := fun c => spine (smtHead c) ((smtArgs c).map p.normSel)

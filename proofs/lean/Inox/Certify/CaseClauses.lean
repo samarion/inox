@@ -72,6 +72,21 @@ def casesB (Q C : List SmtTerm) (g : SmtTerm) : Nat → List SmtTerm → Bool
       | some c => decide (__smtx_typeof c = .Bool) && casesB Q C g n (c :: H) && casesB Q C g n (.not c :: H)
       | none => false
 
+/-- The equations of a term of `as` with one of `es` that a clause of `Q` may say in each case, where `form`
+gives the terms as the first case has them: the two sides of the conclusion of one, or terms that have
+branches. -/
+def pairsOf (form : SmtTerm → SmtTerm) (Q as es : List SmtTerm) : List SmtTerm :=
+  let ends := Q.filterMap fun x => match conclOf x with
+    | .eq a b => some (a, b)
+    | _ => none
+  let read := fun (side : SmtTerm × SmtTerm → SmtTerm) (ts : List SmtTerm) => ts.filterMap fun t =>
+    let u := form t
+    let open_ := (condOf u).isSome
+    if open_ || ends.any fun p => decide (side p = u) then some (t, u, open_) else none
+  let es := read Prod.snd es
+  (read Prod.fst as).flatMap fun (a, u, oa) => es.filterMap fun (e, v, oe) =>
+    if oa || oe || ends.any fun p => decide (p.2 = v) && decide (p.1 = u) then some (.eq a e) else none
+
 /-- The clauses of the terms `T` which the clauses `Q` of quotients say in each case (`casesB`), by the
 equations `C`: the equalities of two terms with the equivalences of two others, and those of the classes of
 terms with these. The terms are read in their normal forms by `norm`. -/
@@ -93,7 +108,7 @@ def caseClauses (norm : SmtTerm → SmtTerm) (T U Q C : List SmtTerm) : List Smt
   let as := T.filter fun
     | .eq _ _ => true
     | _ => false
-  let gs : List SmtTerm := as.flatMap (fun a => es.map fun e => SmtTerm.eq a e) ++ T.filterMap fun
+  let gs : List SmtTerm := pairsOf (fun t => resolve C U 15 (norm t)) Q as es ++ T.filterMap fun
     | .Apply h t => if clss.contains h then some (SmtTerm.eq (.Apply h t) t) else none
     | _ => none
   gs.filter fun g => !Q.contains g && casesB Q C (norm g) 6 U

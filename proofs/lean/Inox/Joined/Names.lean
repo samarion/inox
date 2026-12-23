@@ -2136,10 +2136,12 @@ def Link.dataSortsOk (L : Link) (R : InputRead) (S : List Id) : Bool :=
     | .Constructor c s0 _ => s0 != L.srt i || (L.κ.lookup (c, i)).isSome
 
 /-- The instances of the sorts of the input whose values may hold function values, in their fields or in
-those of the instances that these are of, at any depth (`fnSortOk`): the largest such set. -/
+those of the instances that these are of, at any depth (`fnSortOk`): the largest such set. None are where
+the input has quotients, whose values are lowered to representatives (`Quots`), which the kinds of these
+sorts don't read. -/
 def Link.fnSorts (L : Link) (R : InputRead) : List Id :=
   let S := L.dataSorts R
-  if L.dataSortsOk R S then filterFix (L.fnSortOk R S) ((L.instIds R).length + 1) (L.instIds R) else []
+  if L.quots.isNone && L.dataSortsOk R S then filterFix (L.fnSortOk R S) ((L.instIds R).length + 1) (L.instIds R) else []
 
 /-- `fnSortOk` holds of the sorts of `fnSorts`. -/
 theorem fnSorts_ok (L : Link) (R : InputRead) :
@@ -2159,7 +2161,7 @@ theorem fnSort_dataSorts {L : Link} {R : InputRead} {i : Id} (h : L.fnSort R i =
   unfold Link.fnSort Link.fnSorts at h
   dsimp only at h
   split at h
-  · assumption
+  · next hS => exact (Bool.and_eq_true_iff.mp hS).2
   · simp at h
 
 /-- The instances of `fnSorts` that the values of the instance `i` hold values of: `i` alone, where its

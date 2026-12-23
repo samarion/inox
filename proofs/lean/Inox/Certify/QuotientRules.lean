@@ -123,7 +123,7 @@ def callsX (r : TermSteps) (J : List (SmtTerm × SmtTerm)) (X : OfCalls SmtTerm)
   let C := defClauses r J (leastGuards J)
   let Y := X J ++ C
   let U := unitsOf Y 4
-  let T := ((stepTerms r).flatMap quotSubterms).eraseDups
+  let T := stepSubterms r
   Y ++ (joinUnits U ++ (eqClauses T U Y ++ caseClauses (Inox.Rules.pathsI r).normSel T U Y C))
 
 /-- What the tag checks know of the query without its input, where the calls of `J` have values. -/

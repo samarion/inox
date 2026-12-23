@@ -88,7 +88,7 @@ classes. -/
 def setX (r : TermSteps) (gs ys : List Id) (qs : List ClassSig) : List SmtTerm :=
   let D := dataOf r
   let S := sigsR r
-  let ts := ((stepTerms r).flatMap quotSubterms).eraseDups
+  let ts := stepSubterms r
   trueCalls D S gs ts ++
     qs.flatMap (elemClauses D S (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) ys (stepDefs r) ts)
 

@@ -118,7 +118,7 @@ def addClasses (f g : List SmtTerm → List SmtTerm) : Nat → List SmtTerm → 
   | 0, X => X
   | n + 1, X =>
     let U := unitsOf X 4
-    let Y := (f (U.flatMap quotSubterms).eraseDups).filter fun c => (leafOf U c).isSome && !X.contains c
+    let Y := (f (distinctTerms (U.flatMap quotSubterms))).filter fun c => (leafOf U c).isSome && !X.contains c
     let Z := (g U).filter fun c => !X.contains c
     if Y.isEmpty && Z.isEmpty then X else addClasses f g n (X ++ Y ++ Z)
 
@@ -129,7 +129,7 @@ def builtX (r : TermSteps) (Bs : List BuiltSig) (J : List (SmtTerm × SmtTerm)) 
   if Bs.isEmpty then [] else
   let f := fun ts => builtClausesWith (dataOf r) (sigsR r)
     (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) ts Bs J
-  let ts := ((stepTerms r).flatMap quotSubterms).eraseDups
+  let ts := stepSubterms r
   let qs := Bs.flatMap fun b => b.reads.map Prod.snd
   let norm := (Inox.Rules.pathsI r).normSel
   let C := (qs.flatMap fun q => (itemsOf (dataOf r) (sigsR r) [] ts q).map Prod.fst).eraseDups

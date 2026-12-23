@@ -3,6 +3,7 @@ module
 
 public import Inox.Reached.Sound
 public import Inox.TypedTerms.Literals
+public import Inox.Certify.TermSet
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -55,7 +56,7 @@ def unitsFrom : Nat → List SmtTerm → List SmtTerm → List SmtTerm
     let T := X.map fun c => (c, leafOf U c)
     let Y := T.filterMap (·.2)
     if Y.isEmpty then U else
-      unitsFrom n ((T.filter (·.2.isNone)).map (·.1)) (U ++ Y).eraseDups
+      unitsFrom n ((T.filter (·.2.isNone)).map (·.1)) (distinctTerms (U ++ Y))
 
 /-- The conclusions of the clauses `X` whose hypotheses are conclusions of others, in `n` rounds. -/
 def unitsOf (X : List SmtTerm) (n : Nat) : List SmtTerm := unitsFrom n X []

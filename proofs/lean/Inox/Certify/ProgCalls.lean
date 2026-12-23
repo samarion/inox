@@ -92,7 +92,7 @@ def progCalls (D : List Data) (S : List Sig) (P : Program) (no : Id → Bool)
       if decide (spine (smtHead c) us = c) && paramsB (ptys D s.params) us &&
           argsInv D us (s.params.map Prod.snd) && (infer D S s.params b).isSome then
         let w := substSmt (bindParams (ptys D s.params) us)
-        let G := valC D S (J ++ V (quotSubterms (atBody D S s b us)).eraseDups) s.params w b
+        let G := valC D S (J ++ V distinctTerms (quotSubterms (atBody D S s b us))) s.params w b
         if G.contains (.Boolean true) then none else some (guardOf G, c)
       else none
     | none => none
@@ -191,7 +191,7 @@ theorem inv_progCalls (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : 
   simp only [Bool.and_eq_true, Bool.not_eq_true', decide_eq_true_eq] at hh
   obtain ⟨⟨⟨⟨hn, hp⟩, -⟩, -⟩, hh⟩ := hh
   obtain ⟨vs, hus, hvs⟩ := argsInv_ok hty hS.data hw hat (hS.params _ hsS)
-  have hJ' := inv_append hJ (hV (quotSubterms (atBody D S s b (smtArgs c))).eraseDups)
+  have hJ' := inv_append hJ (hV distinctTerms (quotSubterms (atBody D S s b (smtArgs c))))
   obtain ⟨k, hi⟩ := Option.isSome_iff_exists.mp hi
   rcases called_of_body hO hty hS hP hw hC hJ' hsS hp (progBody_spec hb (hno _ hn))
     (infer_sound hS.data (foData_of_check hD) S _ _ _ hi) hpar hvs hus with ⟨x, hx, h⟩ | h

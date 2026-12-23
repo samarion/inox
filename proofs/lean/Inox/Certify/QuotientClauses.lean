@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
+public import Inox.Certify.TermSet
 public import Inox.Certify.ClassOk
 public import Inox.Rules.Model
 public import Inox.Joined.ParamTyping
@@ -161,13 +162,16 @@ def quotClausesOf (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (ts : Li
 /-- The clauses of the quotients `qs` of the terms `ts` and the variables `Γ`. -/
 def quotClausesWith (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (ts : List SmtTerm)
     (qs : List ClassSig) : List SmtTerm :=
-  qs.flatMap (quotClausesOf D S Γ (ts.flatMap quotSubterms).eraseDups)
+  qs.flatMap (quotClausesOf D S Γ (distinctTerms (ts.flatMap quotSubterms)))
 
 /-- The terms of the steps of `r`: of its base clauses, of the clauses of its steps, of its facts,
 and of the definitions and the clauses of its instances. -/
 def stepTerms (r : TermSteps) : List SmtTerm :=
   (r.base ++ r.fresh.flatMap Step.clauses ++ r.facts ++
     r.instances.flatMap (fun p => p.1 ++ p.2)).map __eo_to_smt
+
+/-- The subterms of the steps of `r` that clauses are about (`quotSubterms`), each once. -/
+def stepSubterms (r : TermSteps) : List SmtTerm := distinctTerms ((stepTerms r).flatMap quotSubterms)
 
 /-- The clauses that the unrolling states of the quotients `qs`, for the terms of the steps of
 `r`. -/
@@ -462,9 +466,9 @@ theorem quotClausesWith_hold (hty : LogosTyping) {Γ : List (Id × Ty)} {env : E
   split at hc
   · cases hc
   · next k hk =>
-    have hcs := classItems_ok hty hk (hok q hq) hw hC (ts := (ts.flatMap quotSubterms).eraseDups)
+    have hcs := classItems_ok hty hk (hok q hq) hw hC (ts := (distinctTerms (ts.flatMap quotSubterms)))
     have hvs := varItems_ok hk (hok q hq) (hvars q hq) hV
-    have hall : ∀ it ∈ classItems D q k (ts.flatMap quotSubterms).eraseDups ++ varItems D q k Γ,
+    have hall : ∀ it ∈ classItems D q k (distinctTerms (ts.flatMap quotSubterms)) ++ varItems D q k Γ,
         ItemOk G O P D q M it := fun it h => (List.mem_append.mp h).elim (hcs it) (hvs it)
     simp only [List.mem_append, List.mem_flatMap, List.mem_map] at hc
     rcases hc with (⟨a, ha, b, hb, rfl⟩ | ⟨p, hp, rfl⟩) | ⟨a, ha, rfl⟩

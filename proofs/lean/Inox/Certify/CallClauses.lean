@@ -90,7 +90,7 @@ end Check
 /-- The clauses of the calls of `J` for the steps of `r`. -/
 def callX (r : TermSteps) (qs : List ClassSig) (J : List (SmtTerm × SmtTerm)) : List SmtTerm :=
   callClausesWith (dataOf r) (sigsR r) qs (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
-    ((stepTerms r).flatMap quotSubterms).eraseDups J
+    (stepSubterms r) J
 
 /-! ## The clauses hold -/
 

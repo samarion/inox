@@ -89,7 +89,7 @@ def partClausesOf (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (ys : Li
 /-- The clauses of the fields of the variables `ys` for the quotients `qs`, for the terms of the steps of
 `r`. -/
 def partX (r : TermSteps) (ys : List Id) (qs : List ClassSig) : List SmtTerm :=
-  let ts := ((stepTerms r).flatMap quotSubterms).eraseDups
+  let ts := stepSubterms r
   qs.flatMap (partClausesOf (dataOf r) (sigsR r)
     (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) ys ts)
 
