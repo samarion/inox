@@ -45,6 +45,18 @@ theorem has_type_erase_env {O : Oracle} {P' : Program} (hT : O.TypingWF P') {P :
   rw [← this]; exact h
 
 omit [Bridge.FunTyping] in
+/-- `has_type_erase_env` for each value of a list. -/
+theorem has_types_erase_env {O : Oracle} {P' : Program} (hT : O.TypingWF P') {P : Program}
+    {E E' : List Binding} : ∀ {Ts : List Ty} {vs : List Value},
+      List.Forall₂ (fun v t => O.has_type P (.Env [] E) v t = true) vs (erase_all Ts) →
+      List.Forall₂ (fun v t => O.has_type P (.Env [] E') v t = true) vs (erase_all Ts)
+  | [], _, h => by rw [erase_all] at h ⊢; cases h; exact .nil
+  | _ :: _, _, h => by
+    rw [erase_all] at h ⊢
+    cases h with
+    | cons h hr => exact .cons (has_type_erase_env hT h) (has_types_erase_env hT hr)
+
+omit [Bridge.FunTyping] in
 /-- A closure that Inox gives a type of function values, in an environment without types, is of
 its erasure. -/
 theorem has_type_erase_fun {O : Oracle} (hO : O.Sound) {R : InputRead}

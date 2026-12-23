@@ -2003,11 +2003,16 @@ theorem no_input_solution_rules_at {O : Oracle} (sound : LogosSound) (hO : O.Sou
   obtain ⟨M1, hA1, hsat1, hQ⟩ :=
     Inox.Rules.exists_silent hA hsat fun p hp => (List.mem_filter.mp hp).2
   obtain ⟨M', hA', hK, hsat', hQ'⟩ := wits_model hO hTW (dataOk_of_check hsrc'.1.1.1.1) hTr.typed
-    (ws := witCands R r L (witNames r) (typedRefs R r L ++ lamRefs R r L)) (fun w hw M hM _ =>
-      (List.mem_append.mp (witCands_mem w hw)).elim
-        (Inox.TypedTerms.queryRefs_hold (tot := R.total) hO hTW
-          (fun h => by simp [Inox.Semantics.partialFns, h]) hTV hM.2.1 (fun _ => rfl) _ _)
-        (hLr M hM.2.1 _)) hA1 hsat1 hQ
+    (ws := witCands R r L (witNames r) (typedRefs R r L ++ lamRefs R r L)) (fun w hw M hM _ => by
+      have hts : ∀ t ∈ typedRefs R r L ++ lamRefs R r L, Inox.TypedTerms.RefHold (dataOf r) O R.program
+          (L.sig R).cmap (codesT O R.program (linkCd O R.program))
+          (linkCT O (linkCd O R.program) R L) M t := fun t ht =>
+        (List.mem_append.mp ht).elim
+          (Inox.TypedTerms.queryRefs_hold (tot := R.total) hO hTW
+            (fun h => by simp [Inox.Semantics.partialFns, h]) hTV hM.2.1 (fun _ => rfl) _ _)
+          (hLr M hM.2.1 _)
+      obtain ⟨ht, hx⟩ := witCands_mem w hw
+      exact ⟨hts _ ht, hx ▸ witCtx_hold hts w.T⟩) hA1 hsat1 hQ
   exact Inox.Rules.no_agreeing_model_of_rulesITK_nf sound hO hTQ hty hS_sig hP hEnv
     hAccept hassums hcheck htrust hapart hin rfl rfl hbase hE hEB halls hcx rfl rfl hqs
     (fun _ => rfl) hbound (fun ht => Inox.AdtTypings.adtOkNF_of_adtOk (hAdt ht)) (K := K)

@@ -223,6 +223,28 @@ def witTys (L : Link) (ts : List TRef) : List Ty :=
   let tys := all.filter fun T => (fnParts T).isSome && !tyBeq T (erase T)
   tys.foldl (fun Ts T => if Ts.any (tyBeq T) then Ts else Ts ++ [T]) []
 
+/-- The terms of the variables that the type `T` of `witTys` mentions: those that one of the terms `ts`
+whose type has `T` in it gives them, and none where `T` mentions no variable. -/
+def witCtx (ts : List TRef) (T : Ty) : List CVar :=
+  if sameClosed [] T T then [] else
+    ((ts.find? fun t => t.tenv.isEmpty && (fnTysIn 8 t.T).any (tyBeq T)).map TRef.ctx).getD []
+
+theorem witCtx_hold [Inox.Bridge.FunTyping] [Inox.Bridge.FunCodes] {D : List Data} {O : Oracle}
+    {Ps : Program} {K : CMap} {C : Inox.Lowered.Codes} {CT : DCodes} {M : SmtModel} {ts : List TRef}
+    (h : ∀ t ∈ ts, RefHold D O Ps K C CT M t) (T : Ty) :
+    ∃ bs, CtxOk D O Ps K C CT M [] (witCtx ts T) bs := by
+  unfold witCtx
+  split
+  · exact ⟨[], trivial⟩
+  cases ht : ts.find? fun t => t.tenv.isEmpty && (fnTysIn 8 t.T).any (tyBeq T) with
+  | none => exact ⟨[], trivial⟩
+  | some t =>
+    obtain ⟨bs, hbs, -⟩ := h t (List.mem_of_find?_eq_some ht)
+    have he := List.find?_some ht
+    simp only [Bool.and_eq_true, List.isEmpty_iff] at he
+    rw [he.1] at hbs
+    exact ⟨bs, hbs⟩
+
 /-- The arguments that the steps of `r` name where a function value of one of the terms `ts` isn't of
 a type of `witTys`: those of the applications of the term, with the constants that may say
 that it isn't of the type. -/
@@ -237,14 +259,15 @@ def witCands (R : InputRead) (r : TermSteps) (L : Link) (names : Std.HashSet nat
       if a.z = t.z then
         match (appHead D a.s a.us.length t.k).bind (L.sig R).apps with
         | some (ks, _) => match argConsts a.us ks ((a.s.params.map Prod.snd).drop 1) with
-          | some xs => (choiceConsts r names a.c).map fun c => ⟨c, t, T, xs⟩
+          | some xs => (choiceConsts r names a.c).map fun c => ⟨c, t, T, xs, witCtx ts T⟩
           | none => []
         | none => []
       else []
     else []
 
 theorem witCands_mem {R : InputRead} {r : TermSteps} {L : Link} {names : Std.HashSet native_String}
-    {ts : List TRef} : ∀ w ∈ witCands R r L names ts, w.t ∈ ts := by
+    {ts : List TRef} : ∀ w ∈ witCands R r L names ts,
+      w.t ∈ ts ∧ w.ctx = witCtx ts w.T := by
   intro w hw
   unfold witCands at hw
   simp only at hw
@@ -266,7 +289,7 @@ theorem witCands_mem {R : InputRead} {r : TermSteps} {L : Link} {names : Std.Has
   swap
   · cases hw
   obtain ⟨c, -, rfl⟩ := List.mem_map.mp hw
-  exact ht
+  exact ⟨ht, rfl⟩
 
 /-- The names that the constants of the arguments of `witsOf` don't have: those of the query, and those
 of the symbols that its model reads as false (`silents`). -/
@@ -320,7 +343,9 @@ theorem wits_model [Inox.Bridge.FunTyping] {G : Graph} {O : Oracle} (hO : O.Soun
     (hts : ∀ w ∈ ws, ∀ M, Agrees G O P (dataOf r) (sigsR r)
         (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) env M → model_wf M →
       RefHold (dataOf r) O R.program (L.sig R).cmap (codesT O R.program (linkCd O R.program))
-        (linkCT O (linkCd O R.program) R L) M w.t)
+        (linkCT O (linkCd O R.program) R L) M w.t ∧
+      ∃ bs, CtxOk (dataOf r) O R.program (L.sig R).cmap (codesT O R.program (linkCd O R.program))
+        (linkCT O (linkCd O R.program) R L) M [] w.ctx bs)
     {M : SmtModel} (hM : Agrees G O P (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) env M)
     (hsat : Satisfies M r.base)
@@ -349,7 +374,7 @@ theorem wits_model [Inox.Bridge.FunTyping] {G : Graph} {O : Oracle} (hO : O.Soun
       have hu : Unreserved p.1 := by
         simp only [ArgWit.ok, Bool.and_eq_true, List.all_eq_true (l := w.consts _),
           decide_eq_true_eq (p := Unreserved _)] at hok
-        exact (hok.1.2 p hp).1
+        exact (hok.1.2 p hp).1.1
       have hno : ¬ (witNames r).contains p.1 = true := by rw [hp'.1.1]; decide
       rw [mem_witNames, not_or] at hno
       refine ⟨agrees_keeps hp'.1.2 hp'.2 M v hA, fun a haB => ?_, fun q hq' => ?_⟩

@@ -1113,7 +1113,7 @@ def appFails (R : InputRead) (r : TermSteps) (L : Link) (V : ValSig) (A : List A
         if tyBeq A0 w.t.A && argsFit R.total (linkKindTo R r L) w.ps ks As w.xs then
           ((if sameClosed [] w.U (erase w.U) then [[]] else []) ++
             if resultApart R r L w.U k a.s.ret then
-              build (linkBuild R r L V) 12 true [] (if w.dep then argCtx D [] w.ps w.xs else []) a.c
+              build (linkBuild R r L V) 12 true [] (if w.dep then argCtx D w.ctx w.ps w.xs else w.ctx) a.c
                 k w.U a.s.ret
             else []).map fun G => Inox.TypedTerms.orAll (a.G ++ G) (.not w.con)
         else []
@@ -1167,18 +1167,19 @@ theorem appFails_hold (hO : O.Sound) (hTW : O.TypingWF R.program) (hty : LogosTy
   rcases hcall with ⟨x, hx, h⟩ | hcall
   · exact .inl ⟨x, List.mem_append_left _ hx, h⟩
   rw [hac] at hcall
-  obtain ⟨f, f', ⟨hzv, hwA, ⟨hfT, -⟩, hfk⟩, ⟨h0, -⟩ | ⟨-, vs, hlen, hctx, hfail⟩⟩ := h
+  obtain ⟨bs0, hbs0, f, f', ⟨hzv, hwA, ⟨hfT, -⟩, hfk⟩, ⟨h0, -⟩ | ⟨-, vs, hlen, hctx, hfail⟩⟩ := h
   · right
     simp only [__smtx_model_eval, ArgWit.con] at h0 ⊢
     rw [h0]; rfl
   have hwA0 : HasV (dataOf r) f' A0 := tyBeq_eq _ _ hA0 ▸ hwA
-  obtain ⟨hvh, hvk⟩ := linkKindTo_ok (r := r) codesT_plain hO hTW _ _ _ _ hkt [] f f' hfT hfk
+  obtain ⟨hvh, hvk⟩ := linkKindTo_ok (r := r) codesT_plain hO hTW _ _ _ _ hkt bs0 f f' hfT hfk
   obtain ⟨-, hvs, ws, hws, hev, hvh', hvks⟩ :=
     argsFit_sound hO hTW (linkKindTo_ok (r := r) codesT_plain hO hTW) hfit hlen hctx
   obtain ⟨n, v', w', hv', hev, hw', hvk'⟩ :=
     app_value hO hty hS hP hL hM.1 has hps hcall hg hgk (hz ▸ hzv) hwA0 hvh hvk (hus ▸ hev) hws
       hvh' hvks
-  have hre := fun E' => has_type_result_erase hO hTW hT hfT hvs hv' E'
+  have hre := fun E' => has_type_result_erase hO hTW hT hfT
+    (has_types_erase_env hTW hvs) hv' E'
   have hno := hfail n v' hv'
   rcases List.mem_append.mp hG1 with hG1 | hG1
   · -- the type of the results is its erasure
@@ -1197,10 +1198,10 @@ theorem appFails_hold (hO : O.Sound) (hTW : O.TypingWF R.program) (hty : LogosTy
     (hM.1 1) 12
   have hctx' : CtxOk (dataOf r) O R.program (L.sig R).cmap (codesT O R.program (linkCd O R.program))
       (linkCT O (linkCd O R.program) R L) M []
-      (if w.dep then argCtx (dataOf r) [] w.ps w.xs else [])
-      (if w.dep then bindArgs w.ps vs [] else []) := by
+      (if w.dep then argCtx (dataOf r) w.ctx w.ps w.xs else w.ctx)
+      (if w.dep then bindArgs w.ps vs bs0 else bs0) := by
     cases w.dep
-    · exact trivial
+    · exact hbs0
     · exact hctx
   rcases hb _ _ _ _ _ _ _ _ _ hctx' ⟨w', hw', hac ▸ hev⟩ hG1 with ⟨x, hx, h⟩ | ⟨v0, w0, he0, hw0, hv0, hr0⟩
   · exact .inl ⟨x, List.mem_append_right _ hx, h⟩
