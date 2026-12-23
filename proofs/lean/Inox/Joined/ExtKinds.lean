@@ -63,8 +63,8 @@ include hO hEC
 /-- At first-order types, the equality of the semantics is the extensional one. -/
 theorem ext_value_eq {U : Ty} {v w : Value} {m : Int} (hT : FoTy P U) (hv : TCV O P U v)
     (hw : TCV O P U w) : O.value_eq P m v w = .Ok (O.ext_equal P v w) := by
-  have h1 := tr_valTy (tcv_tr hv)
-  have h2 := tr_valTy (tcv_tr hw)
+  have h1 := tcv_valTy hv
+  have h2 := tcv_valTy hw
   rw [value_eq_canonD hO.toSoundRest hT h1 h2]
   have := ext_canonD hO hEC (max (sizeOf v) (sizeOf w) + 1) U v w (by omega) (by omega) hT h1 h2
   cases h : O.ext_equal P v w <;> simp_all

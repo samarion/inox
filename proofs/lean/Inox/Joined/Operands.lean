@@ -182,14 +182,16 @@ where
   fnTyOk (T : Ty) : Bool :=
     isArrow T && extTy R.program (erase T) && !L.qfTy (erase T) && opTyped R L Γ Δ a T
 
-/-- `fkE`, or `fkE` of the renaming of the parameters of a lambda that the link names. -/
+/-- `fkE`, or `fkE` of the renaming of the parameters of a lambda that the link names, where the
+lambda type checks at the type of the kind. -/
 def fkR (S : LSig) (R : InputRead) (L : Link) (all : Bool) (D : List Data) (Sq : List Sig)
     (Γt : List (Id × Ty)) (Γ : Id → Option (Expr × LK)) (Δ : Id → Option Ty) (a a' : Expr) (k : LK) :
     Bool :=
   fkE S R L all D Sq Γt Γ Δ a a' k ||
   match a, a' with
   | .Lambda ps b, .Variable c => match L.lm.lookup c <|> L.lc.lookup c with
-    | some (ps', b', _) => fnKind k && lamRen ps b ps' b' && fkE S R L all D Sq Γt Γ Δ (.Lambda ps' b') a' k
+    | some (ps', b', _) => fnKind k && lamRen ps b ps' b' &&
+        opTyped R L Γ Δ (.Lambda ps b) (kindTy R L k) && fkE S R L all D Sq Γt Γ Δ (.Lambda ps' b') a' k
     | none => false
   | _, _ => false
 
@@ -198,14 +200,15 @@ theorem fkR_spec {S : LSig} {R : InputRead} {L : Link} {all : Bool} {D : List Da
     {Δ : Id → Option Ty} {a a' : Expr} {k : LK}
     (h : fkR S R L all D Sq Γt Γ Δ a a' k = true) :
     fkE S R L all D Sq Γt Γ Δ a a' k = true ∨ ∃ ps b ps' b', a = .Lambda ps b ∧ fnKind k = true ∧
-      lamRen ps b ps' b' = true ∧ fkE S R L all D Sq Γt Γ Δ (.Lambda ps' b') a' k = true := by
+      lamRen ps b ps' b' = true ∧ opTyped R L Γ Δ (.Lambda ps b) (kindTy R L k) = true ∧
+      fkE S R L all D Sq Γt Γ Δ (.Lambda ps' b') a' k = true := by
   simp only [fkR, Bool.or_eq_true] at h
   rcases h with h | h
   · exact .inl h
   · split at h
     · split at h
       · simp only [Bool.and_eq_true] at h
-        exact .inr ⟨_, _, _, _, rfl, h.1.1, h.1.2, h.2⟩
+        exact .inr ⟨_, _, _, _, rfl, h.1.1.1, h.1.1.2, h.1.2, h.2⟩
       · cases h
     · cases h
 
@@ -240,7 +243,7 @@ theorem fkR_kind {S : LSig} {R : InputRead} {L : Link} {all : Bool} {D : List Da
     {Δ : Id → Option Ty} {a a' : Expr} {k : LK}
     (h : fkR S R L all D Sq Γt Γ Δ a a' k = true) :
     OpKind D Sq Γt a' k := by
-  rcases fkR_spec h with h | ⟨_, _, _, _, _, _, _, h⟩ <;> exact fkE_kind h
+  rcases fkR_spec h with h | ⟨_, _, _, _, _, _, _, _, h⟩ <;> exact fkE_kind h
 
 /-- The declared types of the variables of the input. -/
 def InputRead.declTys (R : InputRead) : Id → Option Ty :=

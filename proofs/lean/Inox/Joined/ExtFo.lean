@@ -36,6 +36,16 @@ theorem have_types_told {Ts : List Ty} (hT : ∀ T ∈ Ts, Told P T) (E : List B
 theorem argsTold_told {Ts : List Ty} (hT : ∀ T ∈ Ts, Told P T) : ArgsTold O P Ts :=
   have_types_told hO hTW hT []
 
+omit hO hTW in
+theorem told_erase {T : Ty} (h : Told P T) : erase T = T := by
+  simp only [Told, toldTy, Bool.or_eq_true, Bool.and_eq_true] at h
+  exact h.elim sh_erase fun h => knTy_erase T h.2
+
+omit hO hTW in
+/-- Where functions are total, the types of `toldTy` are those of `shTy`. -/
+theorem told_sh {T : Ty} (h : Told P T) (hP : partFns P = false) : Sh P T := by
+  simpa [Told, toldTy, hP] using h
+
 /-- The types of `extTy` are those of `ext_iff_csame`. -/
 theorem extT_of_extTy : ∀ {T : Ty}, extTy P T = true → ExtT O P T
   | .FunctionType Ts U, h => by

@@ -7,9 +7,8 @@ import Inox.Joined.ExtFo
 Two function values of a type of `extTy` that aren't extensionally equal differ at some arguments
 of the types of their parameters: at these, one of them has no value and the other has one, or
 both have values that aren't extensionally equal (`differ_args`). Where both have values at every
-such argument (as where the functions are total), and the results are of a type of `extTy` other
-than a type of functions, the equality of the semantics finds their values distinct
-(`differ_args_eq`).
+such argument (as where the functions are total), and the results are of a first-order type, the
+equality of the semantics finds their values distinct (`differ_args_partial`).
 -/
 
 namespace Inox.Joined

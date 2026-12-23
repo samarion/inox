@@ -421,13 +421,13 @@ theorem has_type_csame : ∀ (T : Ty) {both same : Bool} {Γ : List (Id × Ty)},
     obtain ⟨hAs, hA, hAt, hU⟩ := hT
     simp only [erase] at hM hS hv
     obtain ⟨_, _, _, _, -, hfu, -⟩ := (has_type_fn hO hTW).mp hu
-    obtain ⟨qs, b, cenv, rfl, hq, hf, ht, hadm⟩ := (has_type_fn hO hTW).mp hv
+    obtain ⟨qs, b, cenv, rfl, hq, hf, ht, hcg, hadm⟩ := (has_type_fn hO hTW).mp hv
     simp only [env_types, resolve_all_empty hO, resolve_empty hO, erase_all_erase_all] at hq hadm
     have hopen : ∀ {vs}, openAns O (.have_types P (.Env [] E2) vs As) = true →
         openAns O (.have_types P (.Env [] E1) vs As) = true := fun h =>
       hAs.elim (fun h' => by rw [hs h']; exact h)
         fun h' => open_envs hO hTW hGT As h' (.symm hEM) h
-    refine (has_type_fn hO hTW).mpr ⟨qs, b, cenv, rfl, ?_, ?_, ?_, ?_⟩
+    refine (has_type_fn hO hTW).mpr ⟨qs, b, cenv, rfl, ?_, ?_, ?_, hcg, ?_⟩
     · simpa only [env_types, resolve_all_empty hO] using hq
     · refine hTW.detC (.function_has_type P (.Env [] E2) (.ClosureV qs b cenv) As U) true
         (hTW.step fun qa hqa => ?_)
@@ -475,14 +475,14 @@ theorem has_type_csame : ∀ (T : Ty) {both same : Bool} {Γ : List (Id × Ty)},
     obtain ⟨hAs, hA, hAt, hU⟩ := hT
     simp only [erase] at hM hS hv
     obtain ⟨_, _, _, _, -, hfu, -⟩ := (has_type_pi hO hTW).mp hu
-    obtain ⟨qs, b, cenv, rfl, hq, hf, ht, hadm⟩ := (has_type_fn hO hTW).mp hv
+    obtain ⟨qs, b, cenv, rfl, hq, hf, ht, hcg, hadm⟩ := (has_type_fn hO hTW).mp hv
     simp only [env_types, resolve_all_empty hO, resolve_empty hO, erase_all_erase_params] at hq hadm
     have he : erase_params ps = erase_all (param_types ps) := Inox.QEquiv.erase_params_eq_all ps
     have hopen : ∀ {vs}, openAns O (.params_have_types P (.Env [] E2) vs ps) = true →
         openAns O (.params_have_types P (.Env [] E1) vs ps) = true := fun h =>
       hAs.elim (fun h' => by rw [hs h']; exact h)
         fun h' => open_envP hO hTW hGT ps h' (.symm hEM) h
-    refine (has_type_pi hO hTW).mpr ⟨qs, b, cenv, rfl, ?_, ?_, ?_, ?_⟩
+    refine (has_type_pi hO hTW).mpr ⟨qs, b, cenv, rfl, ?_, ?_, ?_, hcg, ?_⟩
     · simpa only [env_types, resolve_params_empty hO] using hq
     · refine hTW.detC (.pi_has_type P (.Env [] E2) (.ClosureV qs b cenv) ps U) true
         (hTW.step fun qa hqa => ?_)

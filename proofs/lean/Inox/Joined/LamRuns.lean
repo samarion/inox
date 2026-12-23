@@ -100,7 +100,7 @@ theorem fapply_of_appFun {O : Oracle} (hO : O.Sound) {R : InputRead} (hD : Decid
     (hv : TypedCodeOf O R.program cd (.FunctionType Ts U) v j) {ws : List Value} {a : Value}
     (h : appFun cd O R K (codesT O R.program cd) CT τ τs μ ds fg cg H W Ts U (.IntV j :: ws) = .Ok a) :
     ∃ xs n r, W xs ws ∧
-      fapply noGraph O R.program n v xs = .Ok r ∧ TR O R.program (erase U) r r := by
+      fapply noGraph O R.program n v xs = .Ok r ∧ TCV O R.program (erase U) r := by
   obtain ⟨w, r0, xs, hbw, -, -, ⟨n, hn⟩, -, rfl, hS, hW⟩ := appFun_okA h
   have hwv := hbw.csame hC hv
   simp only [erase] at hwv
@@ -177,7 +177,7 @@ theorem vk_det {G : Graph} {O : Oracle} (hO : O.Sound) {R : InputRead} {P : Prog
     (hPD : ProgData D P) {T U : Ty} {k : LK} (hk : detK S.eqSorts k = true)
     (hct : ∀ h, k = .code h → ∀ v j j', CT.ct h j v = true → CT.ct h j' v = true → j = j')
     (hU : (∃ h, k = .code h) ∨ (foTy (pSs R.program) (foSorts (pCs R.program) (pSs R.program))
-      (erase U) = true ∧ EqTy D T)) {r a b : Value} (hr : TR O R.program (erase U) r r)
+      (erase U) = true ∧ EqTy D T)) {r a b : Value} (hr : TCV O R.program (erase U) r)
     (hclo : ∀ h, k = .code h → ∃ ps e env, r = .ClosureV ps e env)
     (hH : Has S.kinds Cd k r) (ha : VK S.ctors (codesT O R.program cd) k r a CT)
     (hb : VK S.ctors (codesT O R.program cd) k r b CT) (haT : HasV D a T) (hbT : HasV D b T) :
@@ -190,7 +190,7 @@ theorem vk_det {G : Graph} {O : Oracle} (hO : O.Sound) {R : InputRead} {P : Prog
         CT.ct h j (.ClosureV ps e env) = true := fun hj hb =>
       (codesAt_inv hj hb).2.resolve_left (by simp [hpl])
     rw [hct h rfl _ _ _ (go hj1 hb1) (go hj2 hb2)]
-  · have hv := tr_valTy_r hr
+  · have hv := tcv_valTy hr
     have hnc := fo_no_closure hfo hv
     by_cases hq : eqLK S.eqSorts k = true
     · have h1 := value_eq_canonD (n := 0) hO.toSoundRest hfo hv hv
@@ -654,9 +654,9 @@ def primRes : Ty → Option LK
 /-- A primitive value of the type `U` that is lowered to `v'` is so at the kind of `U`. -/
 theorem has_primRes {P : Program} {O : Oracle} {T : Id → Option (Id × List Ty × List LK)}
     {Cd : Id → Value → Prop} {K : Id → Option Id} {C : Inox.Lowered.Codes} {CT : DCodes} {U : Ty} {k : LK}
-    (hU : primRes U = some k) {v v' : Value} (hv : TR O P U v v)
+    (hU : primRes U = some k) {v v' : Value} (hv : TCV O P U v)
     (h : VK K C .prim v v' CT) : Has T Cd k v ∧ VK K C k v v' CT := by
-  have hb := tr_valTy_r hv
+  have hb := tcv_valTy hv
   cases U <;> simp only [primRes, reduceCtorEq, Option.some.injEq] at hU
   case BVType s w =>
     cases s <;> simp only [reduceCtorEq, Option.some.injEq] at hU

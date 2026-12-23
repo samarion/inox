@@ -306,8 +306,8 @@ theorem lowDecides_fo {D : List Data} (hD : DataOk D) {S : List Id}
     (hvk : VK K C k v v' CT) : LowDecides D O P K C (.Env [] vars) k T v v' := by
   intro k' u u' hl hu he
   obtain rfl := like_eq hk hl
-  have wu := tr_valTy (tcv_tr (tcv_of_type hO hTW htc hu.1))
-  have wv := tr_valTy (tcv_tr (tcv_of_type hO hTW (T := erase T) (by rwa [erase_erase]) hv))
+  have wu := tcv_valTy (tcv_of_type hO hTW htc hu.1)
+  have wv := tcv_valTy (tcv_of_type hO hTW (T := erase T) (by rwa [erase_erase]) hv)
   rw [erase_erase] at wv
   have hu' := hlow u u' hu.1 hu.2
   have hc : canonD u = canonD v := (vk_canonD hK hk hu.2 hvk (foV_of_val hfo wu)

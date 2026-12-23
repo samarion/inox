@@ -29,6 +29,9 @@ theorem partFns_iff {P : Program} : partFns P = true ↔ Inox.Typing.PartialFns 
   obtain ⟨_, _, _, _, _, ft⟩ := P
   cases ft <;> simp [partFns, Inox.Typing.PartialFns]
 
+theorem partFns_program (R : InputRead) : partFns R.program = !R.total := by
+  cases h : R.total <;> simp [InputRead.program, partFns, h]
+
 /-- Types that the semantics gives exactly the values of type-checked closures, given whether
 functions are partial (`part`), the constructors `cs` and the sorts `ss`: of `shTy`, and, where
 functions are partial, of `knTy`. -/

@@ -766,8 +766,8 @@ theorem argL_csame {O : Oracle} {P : Program} {A : Id → List Ty} {K : Id → O
   have fx := argL_tcv (O := O) hS T h hx
   have fy := argL_tcv (O := O) hS T h hy
   have hxy := (vk_canonD hK (argL_noFn h) h1 h2 fx.2 fy.2).mpr hc
-  exact .step ⟨fun _ _ => tcv_tr (tcv_oracle fx.1), fun _ _ => tcv_tr (tcv_oracle fy.1),
-    .inl fun _ _ => ⟨argL_tr hS T h hx hy hxy, argL_tr hS T h hy hx hxy.symm⟩⟩
+  exact .step ⟨selfT_of_tcv fx.1, selfT_of_tcv fy.1,
+    .inl fun _ _ => ⟨none, leafOk_none, argL_tr hS T h hx hy hxy, argL_tr hS T h hy hx hxy.symm⟩⟩
 
 end Args
 
