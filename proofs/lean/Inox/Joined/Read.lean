@@ -3989,7 +3989,7 @@ theorem relax_refines {O : Oracle} (hO : O.Sound) (R : InputRead) :
       · next e' h =>
         exact Inox.Closures.refinesT_trans hO
           (Inox.Closures.refinesT_of (S := false) hO (Inox.Closures.refinesX_of
-            (Inox.Simplified.stepsApply_refines (P := R.program) hO ⟨_, _, _, _, rfl⟩ [] _ e e' h))) (relax_refines hO R n e')
+            (Inox.Simplified.stepsApply_refines (P := R.program) hO Inox.FLocal.asmC_local ⟨_, _, _, _, rfl⟩ [] _ e e' h))) (relax_refines hO R n e')
       · exact Inox.Closures.refinesT_refl
     · exact Inox.Closures.refinesT_refl
 
