@@ -37,7 +37,7 @@ theorem lamEnc_of (hO : O.Sound) (hTW : O.Answered) (hok : C.Ok) (h : coverCheck
       have := List.all_eq_true.1 hcl _ hm
       simpa using this) hn
   obtain ⟨-, -, -, hfa, -, -⟩ := sigOfCheck_sound hc
-  exact lamsCheck_sound (L := Ls) (sigOf_grows hfa) hlc hT hin
+  exact lamsCheck_sound hO (L := Ls) (sigOf_grows hfa) (coverCheck_sigOf hO hTW hok h hi hc).2.erased hlc hT hin
 
 end
 

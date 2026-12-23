@@ -47,7 +47,8 @@ def lamCheckC (C : Coverage) (S : CSig) (Te : Types) (g : List (Id × Kind) → 
             | some k => kindEq k p.2
             | none => false
           | none => false) &&
-        !S.sig.cmpArgs ks && memLambdaC c.ps' c.body' (encParams C.names ctx) Le
+        (!S.sig.cmpArgs ks || argTyCheck C.names S Te (.TupleType (param_types ps)) (.tuple ks)) &&
+        memLambdaC c.ps' c.body' (encParams C.names ctx) Le
     | _ => false
   | none => true
 
@@ -72,7 +73,7 @@ theorem lamCheckC_sound {C : Coverage} {S : CSig} {Te : Types} {g : List (Id × 
       simp only [Encoded.kindOf, Kind.fn.injEq] at hk'
       obtain ⟨hks, -⟩ := hk'
       simp only [Encoded.kindOf] at hk ⊢
-      simp only [Bool.and_eq_true, Bool.not_eq_true'] at h ⊢
+      simp only [Bool.and_eq_true] at h ⊢
       obtain ⟨⟨⟨he, hc⟩, hcmp⟩, hm⟩ := h
       have hfn : Kind.fn (kindsOf (K_of C) (erase_all (subst_types c.sub (param_types ps))))
           (Encoded.kindOf (K_of C) U) = .fn ks k := by

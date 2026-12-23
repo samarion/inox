@@ -23,7 +23,7 @@ open Inox.Semantics Inox.Lowered
 `fs` and the constructors `cs`. -/
 def namesOfGet (fs : List FunDef) (cs : List Constructor) (get : Id) : Option Names :=
   match lookup_fun fs get with
-  | .Ok (.FunDef _ [T] [b, x] _ _ (.IfExpr (.IsConstructor _ node) (.Let v1 _ (.Let v2 _ _))
+  | .Ok (.FunDef _ [T] [x, b] _ _ (.IfExpr (.IsConstructor _ node) (.Let v1 _ (.Let v2 _ _))
       (.IfExpr (.And [.IsConstructor _ elem, _]) _ _))) =>
     match lookup_ctor cs node, lookup_ctor cs elem with
     | .Ok (.Constructor _ bag [.Param op _, .Param left _, .Param right _]),

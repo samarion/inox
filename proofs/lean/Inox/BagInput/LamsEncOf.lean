@@ -187,7 +187,8 @@ theorem lamsEnc_of_check (hO : O.Sound) (hTW : O.Answered) (hok : C.Ok) (h : cov
     TysAt.of_nil hO hT0 (fun i T hm => by simpa using (List.mem_filter.1 hm).2) (tysRel_of_declared hO hW hd)
   obtain ⟨-, -, -, hfa, -, -⟩ := sigOfCheck_sound hc
   refine lamEnc_mono (fun ctx _ _ _ _ hq => qLt_qLD hO hF.declEnc hq)
-    (lamsCheckT_sound hO (sigOf_grows hfa) (lamsCheck_withSub hcl (lamsCheckC_sound hlc) hlt (env_subst O tys) hgt)
+    (lamsCheckT_sound hO (sigOf_grows hfa) (coverCheck_sigOf hO hTW hok h hi hc).2.erased
+      (lamsCheck_withSub hcl (lamsCheckC_sound hlc) hlt (env_subst O tys) hgt)
       (lamTypedCheck_withSub hcl hlt (env_subst O tys)) hT fun ctx hm => ?_)
   obtain ⟨⟨e, c⟩, hm, he⟩ := List.mem_map.1 (hL ps b ctx hm)
   simp only at he; subst he
