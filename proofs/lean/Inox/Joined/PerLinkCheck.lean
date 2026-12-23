@@ -83,7 +83,7 @@ theorem perLink_of_check [ByResults] {O : Oracle} {R : InputRead} {L : Link}
     simp only [perLinkCheck, Bool.and_eq_true, List.all_eq_true] at h
     have := h.1.2 g (appTy_resGs hT)
     simp only [hT, Option.all_some, Bool.and_eq_true] at this
-    simpa using this.2, fun on x T hT => ?_, fun on x T hx hk => by
+    simpa using this.2, fun on c x T hT => ?_, fun on x T hx hk => by
     have h := h on
     simp only [perLinkCheck, Bool.and_eq_true, List.all_eq_true] at h
     have h := h.1.1.2 _ (Inox.Lowered.mem_of_lookup hx)
@@ -101,7 +101,7 @@ theorem perLink_of_check [ByResults] {O : Oracle} {R : InputRead} {L : Link}
     have h := h on
     simp only [perLinkCheck, Bool.and_eq_true] at h
     exact h.1.1.1.1.2⟩
-  simp only [Link.laTy] at hT
+  unfold Link.laTy at hT
   split at hT
   · split at hT
     · next hl =>
@@ -109,7 +109,8 @@ theorem perLink_of_check [ByResults] {O : Oracle} {R : InputRead} {L : Link}
       · cases hT
         have h := h on
         simp only [perLinkCheck, Bool.and_eq_true, List.all_eq_true] at h
-        exact (perTy_defs _).trans (h.2 _ (Inox.Lowered.mem_of_lookup hl))
+        have h2 := h.2 _ (Inox.Lowered.mem_of_lookup hl)
+        exact (perTy_defs _).trans h2
       · cases hT
     · cases hT; simp [erase, perTy, foTy]
   · split at hT

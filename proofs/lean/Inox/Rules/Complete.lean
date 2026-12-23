@@ -1534,6 +1534,7 @@ end
 
 section EvalCoreSound
 
+set_option maxHeartbeats 1000000 in
 mutual
 private theorem evalTrueCore_sound (stepTrue stepFalse : List SmtTerm → SmtTerm → Bool)
     (hty : LogosTyping) {M : SmtModel} (hw : model_wf M)

@@ -667,7 +667,7 @@ theorem sigmaTyped_length {O : Oracle} {P : Program} : ∀ {ps : List Param} {en
   | [], _, [], _, h | [], _, _ :: _ :: _, _, h | .Param _ _ :: _, _, [], _, h => by
     simp [Inox.Lowered.SigmaTyped] at h
 
-set_option maxHeartbeats 400000 in
+set_option maxHeartbeats 1600000 in
 mutual
 /-- A value of the type `T` of the input of a lowering `w'` has a lowering of the SMT value of `w'`
 that is a value of the type `B` that `collTy` relates to `T`, where a value of `B` has that SMT
@@ -987,7 +987,7 @@ theorem symRef_ok (hp : C.Plain) (hO : O.Sound) {P Pq : Program} (hTW : O.Typing
     · cases hsym
     next hfn =>
     obtain ⟨w', hv', k', hkk, v, hT⟩ := typingGB_noFn (Bool.not_eq_true _ ▸ hfn) hb
-    replace hT := And.intro hT.1 ((vk_own ((hle T).2.symm.trans hp)).mp hT.2)
+    replace hT := And.intro hT.1 ((vk_own (hle.2.symm.trans hp)).mp hT.2)
     split at hsym
     · next hk =>
       rw [Bool.and_eq_true] at hk
@@ -1010,7 +1010,7 @@ theorem symRef_ok (hp : C.Plain) (hO : O.Sound) {P Pq : Program} (hTW : O.Typing
       · cases hsym
 
 /-- The typings of `symRefsIn` hold (`symRef_ok`). -/
-theorem symRefsIn_ok (hO : O.Sound) {P Pq : Program} (hTW : O.TypingWF P) {G : Graph}
+theorem symRefsIn_ok (hp : C.Plain) (hO : O.Sound) {P Pq : Program} (hTW : O.TypingWF P) {G : Graph}
     (hS : SigOk c.data c.sigs) {CF : Codes} (hvals : ValsOk c.data M c.vals) (hKs : AnyFields c.names)
     {opn : Inox.Joined.Mng} {g : Id} {k : LK} {T : Ty} {ctx : List CVar} {bs E : List Binding}
     (hG : G g = some (typingGB opn c.data O P c.names CF (.Env [] E) k T))
@@ -1026,11 +1026,11 @@ theorem symRefsIn_ok (hO : O.Sound) {P Pq : Program} (hTW : O.TypingWF P) {G : G
   · cases ht
   next hN =>
   obtain ⟨cl, -, ht⟩ := List.mem_filterMap.mp ht
-  exact symRef_ok hO hTW hS hvals hKs hN hG hctx hE hle hcalls ht
+  exact symRef_ok hp hO hTW hS hvals hKs hN hG hctx hE hle hcalls ht
 
 /-- The typings of `symRefs` hold, where the graph interprets the typing symbols by `typingGS`, that
 of each type `T` at the codes `CF T`. -/
-theorem symRefs_ok (hO : O.Sound) {P Pq : Program} (hTW : O.TypingWF P) {G : Graph}
+theorem symRefs_ok (hp : C.Plain) (hO : O.Sound) {P Pq : Program} (hTW : O.TypingWF P) {G : Graph}
     (hS : SigOk c.data c.sigs) {CF : Ty → Codes}
     (hvals : ValsOk c.data M c.vals) (hKs : AnyFields c.names)
     {opn : Id → Inox.Joined.Mng}
@@ -1048,7 +1048,7 @@ theorem symRefs_ok (hO : O.Sound) {P Pq : Program} (hTW : O.TypingWF P) {G : Gra
   obtain ⟨cl, -, ht⟩ := List.mem_filterMap.mp ht
   obtain ⟨g, -, ht⟩ := List.exists_of_findSome?_eq_some ht
   obtain ⟨⟨g1, k, T⟩, hf, ht⟩ := Option.bind_eq_some_iff.mp ht
-  exact symRef_ok hO hTW hS hvals hKs hN (hG _ _ _ _ hf) (ctx := []) (bs := []) trivial (fun _ => rfl) (hle T)
+  exact symRef_ok hp hO hTW hS hvals hKs hN (hG _ _ _ _ hf) (ctx := []) (bs := []) trivial (fun _ => rfl) (hle T)
     hcalls ht
 
 end Sound
