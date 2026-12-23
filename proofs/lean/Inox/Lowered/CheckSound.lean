@@ -565,6 +565,48 @@ theorem setLetArm_sound {S : LSig} {Γ : Id → Option (Expr × LK)}
       (by simp [hle]) hf (hargs _ _ _ ha) (hchk _ _ _ _ hb)
   · cases h
 
+theorem guardArm_sound {S : LSig} {chk : Expr → Expr → LK → Bool} {Γ : Id → Option (Expr × LK)}
+    (hchk : ∀ e e' k, chk e e' k = true → Lowers S Γ e e' k) {e g p e' : Expr} {k : LK}
+    (hpf : Inox.FMono.propForm e = false) (hg : guardArm S chk Γ e g e' = true)
+    (h : Lowers S Γ e e' k) (hp : Lowers S Γ e (.Assume p e') k) :
+    Lowers S Γ e (.Assume (.Implies g p) e') k := by
+  unfold guardArm at hg
+  simp only at hg
+  split at hg
+  swap
+  · cases hg
+  next gs hm =>
+  clear hm
+  simp only [Bool.and_eq_true, Bool.or_eq_true, List.all_eq_true, Bool.not_eq_true'] at hg
+  obtain ⟨⟨hge, hall⟩, hat⟩ := hg
+  rw [exprEq_eq _ _ _ hge]
+  refine .guardTyp (ks := gs.map (·.2.2.2)) (as := gs.map (·.2.1)) hpf (fun t ht => ?_) ?_ ?_ h hp
+  · obtain ⟨q, hq, he⟩ := List.mem_map.mp ht
+    have := (hall q hq).1
+    rw [he] at this
+    exact this
+  · clear hat hge
+    induction gs with
+    | nil => exact .tupleNil
+    | cons q gs ih =>
+      exact .tupleCons (hchk _ _ _ (hall q List.mem_cons_self).2)
+        (ih fun q hq => hall q (List.mem_cons_of_mem _ hq))
+  · rcases hat with hat | ⟨hnp, hat⟩
+    · refine .inl ?_
+      clear hall hge
+      induction gs with
+      | nil => exact .nil
+      | cons q gs ih =>
+        exact .cons (totalB_sound (hat q List.mem_cons_self))
+          (ih fun q hq => hat q (List.mem_cons_of_mem _ hq))
+    · split at hat
+      · refine .inr ⟨hnp, _, _, rfl, fun a ha => ?_⟩
+        obtain ⟨q, hq, rfl⟩ := List.mem_map.mp ha
+        obtain ⟨b, hb, he⟩ := List.any_eq_true.mp (List.all_eq_true.mp hat q hq)
+        rw [exprEq_eq _ _ _ he]
+        exact hb
+      · cases hat
+
 theorem lowers_sound (S : LSig) : ∀ n : Nat,
     (∀ Γ e e' k, lowersCheck S n Γ e e' k = true → Lowers S Γ e e' k) ∧
     (∀ Γ es es', lowersAll S n Γ es es' = true →
@@ -596,6 +638,10 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
               obtain rfl := LK.eqB_eq _ _ hkk
               exact .varTyp hp hΓy hk (ih _ _ _ _ he)
             · cases hy
+        · next g p e0 =>
+          simp only [Bool.and_eq_true, Bool.not_eq_true'] at h
+          obtain ⟨⟨⟨hpf, hg⟩, he⟩, hp⟩ := h
+          exact guardArm_sound (ih Γ) hpf hg (ih _ _ _ _ he) (ih _ _ _ _ hp)
         · cases h
       · simp only [Bool.and_eq_true, Option.any_eq_true] at h
         obtain ⟨⟨k', hk, he⟩, h⟩ := h

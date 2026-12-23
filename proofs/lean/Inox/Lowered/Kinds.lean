@@ -1120,6 +1120,9 @@ structure LSig where
   /-- the kinds whose values each typing symbol of the query holds of, whatever expression gives
   them: those of its type, where Inox types every value of the kind (`ValTypOk`) -/
   valKinds : Id → List LK := fun _ => []
+  /-- the typing symbols of the query, whose calls are `true` or `false` of every value
+  (`TypBoolOk`) -/
+  typs : Id → Bool := fun _ => false
   /-- the functions of the input whose calls are lowered to calls of a free function of the
   program of Logos that the graph answers as the function of the input (`hGF`), with the kinds of
   its parameters and of its result, integers and Booleans -/

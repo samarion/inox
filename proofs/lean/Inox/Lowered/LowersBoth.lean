@@ -8,6 +8,7 @@ import Inox.Lowered.FpCanon
 import Inox.FLocal
 import Inox.Lowered.CheckSound
 import Inox.Lowered.Lets
+import Inox.Lowered.Total
 
 namespace Inox.Lowered
 
@@ -4304,6 +4305,43 @@ theorem lowers_bothN {A : Asm} {N : Nat} (hO : O.Sound) (hF : Funs O Ps P S) (hC
       rw [fcallA, dite_eq_right_of_eq_false (eq_false (by omega)), hgt]
       exact hgtv v w' hk2 rw'
     simp [fevalA, feval_boolA, ecnd, e1 f' (by omega)]
+  | @guardTyp _ k ts ks as as' p e e' hpf hts _ hat _ _ iha ih ihp =>
+    refine ⟨?_, fun h => by rw [hpf] at h; cases h⟩
+    replace iha := iha.1
+    replace ih := ih.1
+    replace ihp := ihp.1
+    intro Bf env env' hΓ hTy fuel hfn v hv
+    obtain ⟨vs, hvs⟩ : ∃ vs, fevalA A noGraph O Ps fuel env (.Tuple as) = .Ok (.TupleV vs) := by
+      rcases hat with hat | ⟨-, f, es, rfl, hsub⟩
+      · exact total_tuple (envOk_all hΓ).has hat fuel
+      · simp only [fevalA] at hv
+        split at hv
+        · split at hv
+          · next ws hws => exact tuple_sub hws hsub
+          · cases hv
+          · cases hv
+        · cases hv
+        · cases hv
+    obtain ⟨hk, v', rv, Ne1, Ue1, e1⟩ := ih Bf env env' hΓ hTy fuel hfn v hv
+    obtain ⟨-, v1, rv1, Ne2, Ue2, e2⟩ := ihp Bf env env' hΓ hTy fuel hfn v hv
+    obtain ⟨-, t', rt, Ne3, Ue3, e3⟩ := iha Bf env env' hΓ hTy fuel hfn _ hvs
+    obtain ⟨vs', rfl, -⟩ := vk_tuple_inv rt
+    refine ⟨hk, v', rv, max 1 (max Ne1 (max Ne2 Ne3)), fun hu => by
+      have := Ue1 hu; have := Ue2 hu; have := Ue3 hu; omega, fun f' hf' => ?_⟩
+    obtain ⟨b, hb⟩ := guard_ok (P := P) (O := O) (fuel := f') (by omega)
+      (fun t ht => hLamC.bool t (hts t ht)) (eval_tuple_inv (e3 f' (by omega)))
+    have hpt : feval_bool G O P f' env' p = .Ok true := by
+      have h2 := e2 f' (by omega)
+      simp only [fevalA] at h2
+      cases hp : feval_bool G O P f' env' p with
+      | Ok c => rw [hp] at h2; cases c <;> simp at h2 ⊢
+      | Stuck => rw [hp] at h2; cases h2
+      | OutOfFuel => rw [hp] at h2; cases h2
+    have himp : feval_bool G O P f' env' (.Implies (andE (guardCalls ts as')) p) = .Ok true := by
+      rw [feval_boolA]
+      cases b <;> simp [fevalA, feval_boolA, hb, hpt]
+    rw [fevalA, himp]
+    exact e1 f' (by omega)
   | @varTyp _ t y kk k tpt e x' e' hp hy ht _ ih =>
     refine ⟨?_, fun h => by rw [hp] at h; cases h⟩
     replace ih := ih.1

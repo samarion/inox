@@ -184,4 +184,53 @@ theorem strictL_stuck {A : Asm} {G : Graph} {O : Oracle} {P : Program}
 
 end
 
+/-- Expressions that always have values, as a tuple. -/
+theorem total_tuple {A : Asm} {G : Graph} {O : Oracle} {P : Program}
+    {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop}
+    {Γ : Id → Option (Expr × LK)} {env : Env} (hΓ : EnvHas T Cd Γ env)
+    {es : List Expr} {ks : List LK} (h : List.Forall₂ (TotalK Γ) es ks) (fuel : Int) :
+    ∃ vs, fevalA A G O P fuel env (.Tuple es) = .Ok (.TupleV vs) := by
+  suffices h : ∃ vs, feval_listA A G O P fuel env es = .Ok vs from
+    h.imp fun vs h => by simp only [fevalA, h]
+  induction h with
+  | nil => exact ⟨[], by rw [feval_listA]⟩
+  | cons he _ ih =>
+    obtain ⟨v, hv, -⟩ := total_ok (A := A) (G := G) (O := O) (P := P) hΓ he fuel
+    obtain ⟨vs, hvs⟩ := ih
+    exact ⟨v :: vs, by simp only [feval_listA, hv, hvs]⟩
+
+/-- Each of the expressions of a list that has values has one. -/
+theorem eval_list_mem {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env : Env} :
+    ∀ {es : List Expr} {vs : List Value}, feval_listA A G O P fuel env es = .Ok vs →
+      ∀ e ∈ es, ∃ v, fevalA A G O P fuel env e = .Ok v
+  | [], _, _, _, h => by cases h
+  | e :: es, vs, h, x, hx => by
+    simp only [feval_listA] at h
+    split at h
+    · next v hv =>
+      split at h
+      · next ws hws =>
+        rcases List.mem_cons.mp hx with rfl | hx
+        · exact ⟨v, hv⟩
+        · exact eval_list_mem hws x hx
+      · cases h
+      · cases h
+    · cases h
+    · cases h
+
+/-- Expressions of a list that has values, as a tuple. -/
+theorem tuple_sub {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env : Env}
+    {es : List Expr} {vs : List Value} (h : feval_listA A G O P fuel env es = .Ok vs) :
+    ∀ {as : List Expr}, (∀ a ∈ as, a ∈ es) →
+      ∃ ws, fevalA A G O P fuel env (.Tuple as) = .Ok (.TupleV ws) := by
+  intro as hs
+  suffices h : ∃ vs, feval_listA A G O P fuel env as = .Ok vs from
+    h.imp fun vs h => by simp only [fevalA, h]
+  induction as with
+  | nil => exact ⟨[], by rw [feval_listA]⟩
+  | cons a as ih =>
+    obtain ⟨v, hv⟩ := eval_list_mem h a (hs a List.mem_cons_self)
+    obtain ⟨ws, hws⟩ := ih fun a ha => hs a (List.mem_cons_of_mem _ ha)
+    exact ⟨v :: ws, by simp only [feval_listA, hv, hws]⟩
+
 end Inox.Lowered

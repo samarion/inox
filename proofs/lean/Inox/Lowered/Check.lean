@@ -225,7 +225,7 @@ theorem base_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Fun
       field1 := hC.field1, targs := hC.targs, kinds := hC.kinds, inv := hC.inv, noEq := hC.noEq,
       elFields := hC.elFields, eqSrc := hC.eqSrc, eqCl := hC.eqCl, clFields := hC.clFields,
       clSrc := hC.clSrc, partialP := hC.partialP, totalP := hC.totalP, noInv := hC.noInv,
-      tctor := hC.tctor } hG hApp hUn hUnT hGF ⟨hLamC.lam, hLamC.typ⟩ hInl
+      tctor := hC.tctor } hG hApp hUn hUnT hGF ⟨hLamC.lam, hLamC.typ, hLamC.bool⟩ hInl
     (fun f xs r pred h => by simp [LSig.base] at h)
     ⟨fun g kk h => by simp [LSig.base] at h, fun g h => by simp [LSig.base] at h,
       fun g o h => by simp [LSig.base] at h⟩ (fun h => absurd rfl h) hPS rfl fuel.toNat

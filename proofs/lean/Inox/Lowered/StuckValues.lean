@@ -80,7 +80,7 @@ theorem lowers_stuckV (hO : O.Sound) (hC : Ctors Ps P S) (hN : CtorsNoInv Ps S)
         let ⟨_, fs, _, h, _⟩ := hC.ctor c tps c' hc; ⟨fs, hN c fs h hi⟩, tctor := hC.tctor }
     (fun _ _ _ _ _ h => by simp [LSig.vals] at h) (fun _ _ _ h => by simp [LSig.vals] at h)
     (fun _ _ _ h => by simp [LSig.vals] at h) (fun _ _ _ _ h => by simp [LSig.vals] at h)
-    (fun _ _ _ _ h => by simp [LSig.vals] at h) ⟨hLamC.lam, hLamC.typ⟩
+    (fun _ _ _ _ h => by simp [LSig.vals] at h) ⟨hLamC.lam, hLamC.typ, hLamC.bool⟩
     (fun _ _ _ h => by simp [LSig.vals] at h) (fun _ _ _ _ h => by simp [LSig.vals] at h)
     hMerge (fun h => absurd rfl h) ⟨fun _ _ _ _ h => by simp [noAsm] at h,
       fun _ _ _ h => by simp [noAsm] at h⟩

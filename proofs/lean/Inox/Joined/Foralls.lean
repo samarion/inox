@@ -3906,9 +3906,6 @@ def plainSym (R : InputRead) (r : TermSteps) (L : Link) (T A : Ty) : Bool :=
   let ns := plainNames (dataOf r) Rf
   plainFields (dataOf r) Rf ns && foInB ns A)
 
-/-- The typing symbols of the link, with their kinds and types. -/
-def Link.tysAll (L : Link) : List (Id × LK × Ty) := L.tys ++ L.tysD.map fun t => (t.1, t.2.1, t.2.2.1)
-
 mutual
 /-- The type is one of function values, or of sets, maps or tuples of such values. -/
 def holdsFn : Ty → Bool

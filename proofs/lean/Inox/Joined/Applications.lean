@@ -3459,6 +3459,16 @@ theorem restyp_graph {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typing
     · cases ht
   · cases ht
 
+/-- The graph answers the typing symbols of the link at every value with a Boolean. -/
+theorem typs_graph {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link} {C : Codes}
+    (htys : ∀ t ∈ L.tysAll, tysCheck R r L t = true) :
+    TypBoolOk (L.sig R) (appGraph cd O R L C D) := by
+  intro t ht
+  obtain ⟨t', ht', he⟩ := List.any_eq_true.mp ht
+  obtain ⟨opn, env, k, T, -, -, hG⟩ := typingAll_graph (cd := cd) (D := D) (O := O) (C := C) htys
+    ⟨t', ht', by simpa using he⟩
+  exact ⟨_, hG, fun v => ⟨_, rfl⟩⟩
+
 /-- The typing symbols of `Link.valKindsOf` hold of what the values of their kinds are lowered to:
 such a value is of the type of the symbol. -/
 theorem valKinds_graph {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
@@ -13739,7 +13749,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
       obtain ⟨h1, v', h2, -⟩ := hLam' c ps b k hl env ws hws fuel v hv
       exact ⟨h1, v', h2⟩
     have hLamC : ValuesOk (linkCT O cd R L) (L.sig R) (codesT O R.program cd) (CodeTy O R L)
-        (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O R.program := ⟨hLam, valKinds_graph hO hTW htys⟩
+        (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O R.program := ⟨hLam, valKinds_graph hO hTW htys, typs_graph htysA⟩
     have hfacts' : ∀ n : Int, ∀ f ∈ R.facts, f.Holds O R.program n (Env.Env [] bs) := by
       intro n f hf
       rcases List.mem_append.mp hf with hf | hf
