@@ -11,7 +11,7 @@ all have positive ones (`SumTree`): `walk r s acc` goes through the keys of the 
 each key of a positive multiplicity in `r` that `acc` doesn't have yet, with that multiplicity.
 
 The variables are those of the encoder's function `get`: `b` the whole tree, `x` the subtree, `v1` the accumulator,
-`v2` the multiplicity of a key.
+`v2` the multiplicity of a key. `drop` takes and gives encodings of bags, which wrap trees.
 -/
 
 namespace Inox.Bags
@@ -38,15 +38,17 @@ def walkBody (N : Names) (walk : Id) (T : Ty) : Expr :=
           acc))
       acc)
 
-/-- The body of `drop` at the type of elements `T`: the walk of the whole tree from the empty tree. -/
+/-- The body of `drop` at the type of elements `T`, on the encoding of a bag, which wraps a tree: the wrapped walk of
+the whole tree from the empty tree. -/
 def dropBody (N : Names) (walk : Id) (T : Ty) : Expr :=
-  .UninterpretedCall walk [T] [.Variable N.b, .Variable N.b, .ADT N.leaf [T] []]
+  let t := Expr.ADTSelector (.Variable N.b) N.tree
+  .ADT N.wrap [T] [.UninterpretedCall walk [T] [t, t, .ADT N.leaf [T] []]]
 
 /-- The interpretations of `walk` and `drop` at the types of elements `Ts`. -/
 def dropInterps (N : Names) (walk drop : Id) (Ts : List Ty) : List Interpretation :=
   Ts.flatMap fun T =>
     [.Interpretation walk [T] [N.b, N.x, N.v1] [treeTy N T, treeTy N T, treeTy N T] (treeTy N T)
       (walkBody N walk T),
-     .Interpretation drop [T] [N.b] [treeTy N T] (treeTy N T) (dropBody N walk T)]
+     .Interpretation drop [T] [N.b] [.ADTType N.wbag [T]] (.ADTType N.wbag [T]) (dropBody N walk T)]
 
 end Inox.Bags
