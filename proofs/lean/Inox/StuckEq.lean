@@ -135,8 +135,8 @@ theorem insert_agree (he : EqBack O P Ps fuel R) (hc : SameClosure R) {v' v : Va
     exact ⟨_, rfl, .cons hv h⟩
   · rw [Bool.not_eq_true] at hn
     simp only [hn, Bool.false_eq_true, dite_false]
-    have a := contains_agree hO he hv h
-    cases e : O.set_contains P fuel xs' v' with
+    have a := contains_agree hO he hv (h.without hc)
+    cases e : O.set_contains P fuel (without_functions xs') v' with
     | Ok s =>
       rw [e] at a
       obtain ⟨_, e1, rfl⟩ := a

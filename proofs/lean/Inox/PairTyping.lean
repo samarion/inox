@@ -756,7 +756,7 @@ theorem ValChecks.set {gt : List Instance} {A t : Ty} {xs : List Value}
   obtain ⟨L, w, hw, h⟩ := h
   obtain ⟨u, ys, rfl, -, hE⟩ := (Inox.Equivalent.eqv_iff _ _).1 hw
   simp only [value_checks, Bool.and_eq_true] at h
-  exact fun x hx => all_check_mem hE h.1.2 hx
+  exact fun x hx => all_check_mem hE h.2 hx
 
 theorem map_check_mem {gt : List Instance} {L : List LambdaEntry} {A B : Ty} {a b : Value} :
     ∀ {xs ys : List MapEntry}, equiv_map xs ys = true → map_check O P gt L A B ys = true →
@@ -776,7 +776,7 @@ theorem ValChecks.map {gt : List Instance} {A B k t : Ty} {xs : List MapEntry} {
   obtain ⟨L, w, hw, h⟩ := h
   obtain ⟨k2, t2, ys, e, rfl, -, -, hE, hd⟩ := (Inox.Equivalent.eqv_iff _ _).1 hw
   simp only [value_checks, Bool.and_eq_true] at h
-  exact ⟨⟨L, e, hd, h.1.2.2⟩, fun a b hm => map_check_mem hE h.1.2.1 hm⟩
+  exact ⟨⟨L, e, hd, h.2.2⟩, fun a b hm => map_check_mem hE h.2.1 hm⟩
 
 /-- The values of `P` that relate to an element `i` and check at the type of these elements are of
 that type. -/
@@ -816,14 +816,14 @@ theorem tree_keys_check (hP : HasBags N P) (hS : HasSort N inv bi P) {gt : List 
     intro k' hk'
     rw [List.mem_singleton.1 hk']
     obtain ⟨Fs, hF, hc⟩ := hc.adt
-    simp only [field_types, helem, hbag, dite_true, subst_types, param_types,
+    simp only [field_types, helem, hbag, dite_true, same_arity, and_self, subst_types, param_types,
       subst_type, zip_params, ctx_type, Option.some.injEq] at hF
     subst hF
     simp only [erase_all, hA] at hc
     exact hc.tuple.1
   | node tps op l r d1 d2 ks1 ks2 _ _ ih1 ih2 =>
     obtain ⟨Fs, hF, hc⟩ := hc.adt
-    simp only [field_types, hnode, hbag, dite_true, subst_types, param_types,
+    simp only [field_types, hnode, hbag, dite_true, same_arity, and_self, subst_types, param_types,
       subst_type, zip_params, ctx_type, Option.some.injEq] at hF
     subst hF
     simp only [erase_all, erase, hA] at hc
@@ -841,7 +841,7 @@ theorem wrap_check (hW : HasWrap N eq P) {gt : List Instance} {A : Ty} (hA : era
   | Program fs cs ss is eqs ft =>
   obtain ⟨hwrap, hwbag⟩ := hW
   obtain ⟨Fs, hF, hc⟩ := hc.adt
-  simp only [field_types, hwrap, hwbag, dite_true, subst_types, param_types, subst_type, zip_params,
+  simp only [field_types, hwrap, hwbag, dite_true, same_arity, and_self, subst_types, param_types, subst_type, zip_params,
     ctx_type, Option.some.injEq] at hF
   subst hF
   simp only [erase_all, erase, hA] at hc

@@ -25,7 +25,7 @@ def elemKindAt (S : CSig) (i : Nat) : Kind :=
   | k => k
 
 /-- Whether `T` is a type of elements that quantifiers may range over, whose values are of the kind `k`
-(`Inox.Encoded.ElemOf`): a type parameter, whose values are integers, a type without bags, or a type of
+(`Inox.Encoded.ElemOf`): a type parameter, a type without bags, or a type of
 bags, sets, maps or tuples of these, or one of the sorts `F` at type arguments, of a kind. The elements `i` of bags are of the type `T0 i`. -/
 def elemOfCheck (N : Inox.Bags.Names) (S : CSig) (T0 : Nat → Ty)
     (F : List (Id × List Ty × Kind)) : Nat → Ty → Kind → Bool
@@ -38,8 +38,8 @@ def elemOfCheck (N : Inox.Bags.Names) (S : CSig) (T0 : Nat → Ty)
       | _ => false) ||
     match k with
     | .elem i => tyEq (T0 i) T && inhKind (elemKindAt S i) && elemOfCheck N S T0 F n T (elemKindAt S i)
-    | .int => match T with
-      | .TypeParameter _ => true
+    | .other a => match T with
+      | .TypeParameter b => a == b
       | _ => false
     | .bag i => match T with
       | .BagType A => tyEq (T0 i) A && elemOfCheck N S T0 F n A (elemKindAt S i)
@@ -209,7 +209,8 @@ theorem elemOfCheck_sound {N : Inox.Bags.Names} {S : CSig} {T0 : Nat → Ty}
       cases tyEq_eq h.1.1
       exact .elem (elemOfCheck_sound n h.2) h.1.2
     · split at h
-      · exact .tparam _
+      · cases eq_of_beq h
+        exact .tparam _
       · cases h
     · split at h
       · rw [Bool.and_eq_true] at h
