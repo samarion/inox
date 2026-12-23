@@ -41,10 +41,13 @@ noncomputable def lamsBy (CT : DCodes) (S : LSig) (C : Codes) (Cd : Vals) (Gs : 
   | some (_, _, k) => some (lamBy CT S C Cd Gs O Ps c k)
   | none => G c
   app := G.app
+  sel := G.sel
 
 variable {Gs G : Graph} {O : Oracle} {Ps : Program} {S : LSig} {C : Codes} {Cd : Vals} {CT : DCodes}
 
 instance [h : G.Unfolds] : (lamsBy CT S C Cd Gs O Ps G).Unfolds := ⟨h.app⟩
+
+instance [h : G.Reads] : (lamsBy CT S C Cd Gs O Ps G).Reads := ⟨h.sel⟩
 
 theorem lamsBy_lam {c : Id} {ps : List Param} {b : Expr} {k : LK} (h : S.lams c = some (ps, b, k)) :
     lamsBy CT S C Cd Gs O Ps G c = some (lamBy CT S C Cd Gs O Ps c k) := by

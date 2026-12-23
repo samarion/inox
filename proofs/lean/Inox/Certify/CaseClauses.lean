@@ -45,13 +45,13 @@ def condOf : SmtTerm → Option SmtTerm
   | .Apply f x => condOf f <|> condOf x
   | _ => none
 
-/-- Whether the clause `g` is among `Q` in each of the cases of its branches, for at most `n` conditions
+/-- Whether the clause `g` is one of `Q`, or the conclusion of one under `H`, in each of the cases of its branches, for at most `n` conditions
 one under the other, where the conditions `H` hold. -/
 def casesB (Q C : List SmtTerm) (g : SmtTerm) : Nat → List SmtTerm → Bool
   | 0, _ => false
   | n + 1, H =>
     let g' := resolve C H 16 g
-    Q.contains g' || match condOf g' with
+    Q.contains g' || (Q.any fun x => decide (leafOf H x = some g')) || match condOf g' with
       | some c => decide (__smtx_typeof c = .Bool) && casesB Q C g n (c :: H) && casesB Q C g n (.not c :: H)
       | none => false
 
@@ -143,10 +143,12 @@ theorem casesB_true (hty : LogosTyping) {M : SmtModel} (hw : model_wf M) {Q C : 
       casesB Q C g n H = true → __smtx_model_eval M g = .Boolean true
   | 0, _, _, h => by cases h
   | n + 1, H, hH, h => by
-    simp only [casesB, Bool.or_eq_true, List.contains_iff_mem] at h
-    rcases h with h | h
+    simp only [casesB, Bool.or_eq_true, List.contains_iff_mem, List.any_eq_true, decide_eq_true_eq] at h
+    rcases h with (h | ⟨x, hx, h⟩) | h
     · rw [← eval_resolve hty hw hC hH 16 g]
       exact hQ _ h
+    · rw [← eval_resolve hty hw hC hH 16 g]
+      exact leafOf_true hH h (hQ x hx)
     split at h
     swap
     · cases h

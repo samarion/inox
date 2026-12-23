@@ -23,10 +23,13 @@ def constsBy (cs : List (Id × Ty × Ty)) (G : Graph) : Graph where
   | some (_, K, V) => some (constG K V)
   | none => G g
   app := G.app
+  sel := G.sel
 
 variable {cs : List (Id × Ty × Ty)} {G : Graph}
 
 instance [h : G.Unfolds] : (constsBy cs G).Unfolds := ⟨h.app⟩
+
+instance [h : G.Reads] : (constsBy cs G).Reads := ⟨h.sel⟩
 
 theorem constsBy_none {g : Id} (h : ∀ c ∈ cs, c.1 ≠ g) : constsBy cs G g = G g := by
   show (match cs.find? (·.1 == g) with

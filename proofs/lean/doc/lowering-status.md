@@ -97,14 +97,21 @@ The result of a call of a function is read as the representation that the call b
 by a function of its own. `quotientRead` (`QuotientRead.lean`) defines that function by the body of the
 function, with the representations that it builds in the place of their classes, so that its clauses are
 those of any other function. What the clauses say of two classes then holds of two calls that give them
-(`eqClauses`, `Certify/DefClauses.lean`).
+(`eqClauses`, `Certify/DefClauses.lean`), and where the bodies of these have branches, in each of them
+(`caseClauses`, `Certify/CaseClauses.lean`).
+
+The result of a call of a function of the query is its own class where the function builds quotients only by
+their class functions (`call_own`, `Certify/OwnResults.lean`), so that the clauses of the quotient hold of
+the call where it has a value, with the selection of its field as its representation (`callX`,
+`Certify/CallClauses.lean`). The graph of the link gives such values where it answers only the class
+functions and functions whose results hold no quotient (`graphOwn_link`, `Certify/CallLink.lean`).
 
 The clauses that the solver states of the classes of the terms of a query hold in its intended models
 (`quotX_holds`, `Certify/QuotientClauses.lean`), and the calls of the class functions and of the
-equivalences have values in them (`inv_quotCalls`), so that the unfoldings of these calls hold. Where
-functions select the field of a value of a quotient, the input is read with functions that do only that
-in their place (`InputRead.readForm`, `Certify/ReadForm.lean`), which has the same solutions
-(`readForm_solution`).
+equivalences have values in them (`inv_quotCalls`), so that the unfoldings of these calls hold. A
+selection of the field of a value of a quotient is lowered as a call of a function that does only that
+(`Lowers.selRead`), as the graph of the input answers it with the field of the chosen representative
+(`Graph.sel`).
 
 The solver assumes the typing of the variables of the input. That of a set names an element of the set and
 the set of the others, by variables that the input doesn't have, and that of other types is a call of a
@@ -134,12 +141,13 @@ different. They take the lambdas that capture no variables and that the query na
 which `lams_of_checked` derives from the laws of the quotients in `Joined/QuotLamsOk.lean`), and reject other
 lambdas next to quotients. The certificates of these are refused too:
 
-- those with constant maps, as in the literals of maps with quotients as keys (Inox gives no certificates for
-  variables that are maps of quotients, whose typing it can't state to cvc5),
 - those that unfold a function whose results are sets, maps or function values, and that the query defines
   by an equation, at a value of a quotient that the input constructs (`ansEqOk`),
 - those with an invariant on the sort of a quotient itself, or that construct values of a quotient, or have sets of
   values of one, whose representations have an invariant.
+
+Inox gives no certificates for variables that are maps of quotients, whose typing it can't state to cvc5, nor
+for merges of maps with quotients as keys.
 
 The full build of `Lowered/` has no `sorry`.
 

@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Reached.Sound
+import Inox.TypedTerms.Literals
 
 /-!
 # The equations that clauses give outright
@@ -14,9 +15,9 @@ namespace Inox.Certify
 
 open Eo SmtEval Smtm
 
-/-- The term `h` is among `U`, true, or the equality of a term with itself. -/
+/-- The term `h` is among `U`, true by its literals, or the equality of a term with itself. -/
 def heldBy (U : List SmtTerm) (h : SmtTerm) : Bool :=
-  decide (h = .Boolean true) || U.contains h || match h with
+  (match Inox.TypedTerms.groundVal h with | some (.Boolean true) => true | _ => false) || U.contains h || match h with
     | .eq a b => decide (a = b)
     | _ => false
 
@@ -46,9 +47,11 @@ theorem eval_eq_trans {u v w : SmtValue} (h1 : __smtx_model_eval_eq u v = .Boole
 theorem heldBy_true {M : SmtModel} {U : List SmtTerm}
     (hU : ∀ u ∈ U, __smtx_model_eval M u = .Boolean true) {h : SmtTerm} (hh : heldBy U h = true) :
     __smtx_model_eval M h = .Boolean true := by
-  simp only [heldBy, Bool.or_eq_true, decide_eq_true_eq, List.contains_iff_mem] at hh
-  rcases hh with (rfl | hh) | hh
-  · rfl
+  simp only [heldBy, Bool.or_eq_true, List.contains_iff_mem] at hh
+  rcases hh with (hh | hh) | hh
+  · split at hh
+    · next hv => exact Inox.TypedTerms.groundVal_eval h hv
+    · cases hh
   · exact hU _ hh
   · split at hh
     · next a b =>
