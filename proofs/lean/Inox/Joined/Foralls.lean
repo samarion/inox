@@ -6887,7 +6887,6 @@ of parameters of the kinds of the arguments and of results whose classes are kno
 values (`Link.injTy`). -/
 def witFOk (R : InputRead) (r : TermSteps) (L : Link) (w : WitF) : Bool :=
   let S := L.sig R
-  let D := dataOf r
   match L.sideFn w.2.2.1.1 with
   | some h =>
     match S.apps h, L.appTy R h with
@@ -6918,7 +6917,6 @@ function values of two expressions of the input, that the variables `a` and `b` 
 their type to. -/
 def witCOk (R : InputRead) (r : TermSteps) (L : Link) (w : WitF) : Bool :=
   let S := L.sig R
-  let D := dataOf r
   let h := w.2.1.name
   match S.apps h, L.appTy R h with
   | some (ks, k), some (.FunctionType Ts U) =>
