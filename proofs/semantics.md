@@ -3192,12 +3192,13 @@ through one variable is admissible where the other is.
 (define (all-eq-types (ss (List Sort)) (es (List Id)) (sets Bool) (ts (List Type))) Bool
   (eq-types ss es sets ts))
 
-;; the fields of every constructor of the sort `s` are of `eq-type` types, given the sorts `es`
+;; the fields of every constructor of the sort `s` are, without refinements, of `eq-type` types, given
+;; the sorts `es`
 (define (ctors-fields-eq (cs (List Constructor)) (ss (List Sort)) (es (List Id)) (sets Bool) (s Id)) Bool
   (match cs
     ((Nil) true)
     ((Cons (Constructor _ s2 fs) rest)
-      (and (or (not (= s2 s)) (all-eq-types ss es sets (param-types fs)))
+      (and (or (not (= s2 s)) (all-eq-types ss es sets (erase-all (param-types fs))))
         (ctors-fields-eq rest ss es sets s)))))
 
 (define (sort-fields-eq (cs (List Constructor)) (ss (List Sort)) (es (List Id)) (sets Bool) (s Id)) Bool
@@ -3607,7 +3608,7 @@ through one variable is admissible where the other is.
                       ((Some ats)
                         (if (and (and (and (invariant-ok ss gt s tps2) (equality-ok ss gt s tps2 fs))
                                 (= ats (erase-all fs)))
-                              (or (not (sort-has-equality ss s)) (eq-types ss (eq-sorts cs ss true) true fs)))
+                              (or (not (sort-has-equality ss s)) (eq-types ss (eq-sorts cs ss true) true (erase-all fs))))
                           (Some (ADTType s tps2)) (None)))
                       ((None) (None))))
                   ((None) (None))))
@@ -4112,7 +4113,7 @@ through one variable is admissible where the other is.
                 ((Some fs)
                   (and (and (= vtps (erase-all tps))
                       (and (equality-ok ss gt s tps fs)
-                        (or (not (sort-has-equality ss s)) (eq-types ss (eq-sorts cs ss true) true fs))))
+                        (or (not (sort-has-equality ss s)) (eq-types ss (eq-sorts cs ss true) true (erase-all fs)))))
                     (values-check P gt L (erase-all fs) xs)))
                 ((None) false)))))
         (_ false)))

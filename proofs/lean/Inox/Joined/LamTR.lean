@@ -85,11 +85,12 @@ def eqTys (ss : List ADTSort) (E : List Id) (B : Bool) : List Ty → Bool
   | T :: Ts => eqTy ss E B T && eqTys ss E B Ts
 end
 
-/-- The fields of every constructor of the sort `s` are of `eqTy` types, given the sorts `E`. -/
+/-- The fields of every constructor of the sort `s` are, without refinements, of `eqTy` types, given
+the sorts `E`. -/
 def sortFieldsEq (cs : List Constructor) (ss : List ADTSort) (E : List Id) (B : Bool) (s : Id) : Bool :=
     match lookup_sort ss s with
     | .Ok _ => cs.all fun
-      | .Constructor _ s' fs => s' != s || (param_types fs).all (eqTy ss E B)
+      | .Constructor _ s' fs => s' != s || (erase_all (param_types fs)).all (eqTy ss E B)
     | _ => false
 
 /-- Removes, `k` times, the sorts of `E` whose fields are not of `eqTy` types given `E`. -/
@@ -572,7 +573,7 @@ def tcE (cs : List Constructor) (ss : List ADTSort) (GT : List (Id × List Ty ×
     let tps' := erase_all (tps.map (esubst fun x => σ.lookup x))
     match ctorSortP cs c with
     | some s => match ctorTys cs ss s tps' c, tcL cs ss GT σ Γ args with
-      | some Fs, some As => if invOk ss GT s tps' && eqOk ss GT s tps' Fs && tysSame As (erase_all Fs) && (!sortEq ss s || eqTys ss (eqSorts cs ss true) true Fs) then
+      | some Fs, some As => if invOk ss GT s tps' && eqOk ss GT s tps' Fs && tysSame As (erase_all Fs) && (!sortEq ss s || eqTys ss (eqSorts cs ss true) true (erase_all Fs)) then
           some (.ADTType s tps')
         else none
       | _, _ => none
@@ -1902,6 +1903,12 @@ theorem ctorTys_eqTys {cs : List Constructor} {ss : List ADTSort} {B : Bool} {s 
       have := hok _ (lookup_ctor_mem' hk)
       simp only [Bool.and_eq_true, beq_iff_eq] at hss
       simp only [hss.1, bne_self_eq_false, Bool.false_or] at this
+      have hm : ∀ Ts : List Ty, Ts.map (esubst fun x => (tparams.zip tps).lookup x) =
+          (erase_all Ts).map (esubst fun x => (tparams.zip tps).lookup x) := by
+        intro Ts; induction Ts with
+        | nil => rfl
+        | cons T Ts ih => simp only [List.map_cons, erase_all_cons, ih, esubst, erase_erase]
+      rw [hm]
       exact eqTys_map_esubst (fun _ _ hx => eqTys_mem ht (lookup_zip_ty_mem hx)) _ this
     · cases hF
   | .Ok (.Constructor ..), .Stuck | .Ok (.Constructor ..), .OutOfFuel
