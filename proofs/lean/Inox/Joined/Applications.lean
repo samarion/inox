@@ -15137,6 +15137,29 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
         Option.getD_some] at hl
       rw [fevalA]
       simpa only [env_vars] using hl
+    -- a Boolean variable that nothing gives a value is true
+    have hFree : ∀ e, freeTrue R r L (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) e = true →
+        ∀ m, feval (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O (linkProgram R r L0) m
+          (Env.Env [] bs') e = .Ok (.BoolV true) := by
+      intro e h m
+      unfold freeTrue at h
+      split at h
+      swap
+      · cases h
+      next y =>
+      simp only [Bool.and_eq_true, beq_iff_eq, Option.isNone_iff_eq_none, Bool.not_eq_true'] at h
+      obtain ⟨⟨⟨⟨hpre, hnw⟩, hyb⟩, htr⟩, hn⟩ := h
+      have hΓ : (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup y = some .BooleanType := by
+        revert hyb
+        cases (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup y with
+        | none => simp
+        | some T => cases T <;> simp
+      have hWy : WD y = none := by simp only [WD, truthVal, htr, Option.map_none]
+      have hl := hl' y (List.mem_map.mpr ⟨(y, Ty.BooleanType), Inox.Lowered.mem_of_lookup hΓ, rfl⟩)
+      simp only [g, queryVal, hpre, hAWnone y hnw, hnw, hΓ, hWy, Option.getD_none, hn,
+        Bool.not_false] at hl
+      rw [fevalA]
+      simpa only [env_vars] using hl
     -- a variable for the truth of a quantifier that holds or fails is true or false
     have hTvOf : ∀ e e' c, truthVarOf R r L e e' = true →
         (∃ n, ftruth noGraph O R.program n (Env.Env [] bs) e = .Ok c) →
@@ -15551,8 +15574,10 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
         obtain ⟨N, hN⟩ := hOk _ hok
         obtain ⟨N', hN'⟩ := ev_all (Q := fun m e => feval (appGraph cd O R L (codesT O R.program cd)
             (dataOf r)) O (linkProgram R r L0) m (Env.Env [] bs') e = .Ok (.BoolV true)) _
-          fun e he => (hAsm (iteTrue e) (List.mem_filter.mp he).2).imp fun _ h m hm =>
-            fevalA_of_boolA (iteTrue_true (h m hm))
+          fun e he => (List.mem_append.mp he).elim
+            (fun he => (hAsm (iteTrue e) (List.mem_filter.mp he).2).imp fun _ h m hm =>
+              fevalA_of_boolA (iteTrue_true (h m hm)))
+            fun he => ⟨0, fun m _ => hFree e (List.mem_filter.mp he).2 m⟩
         exact hPHq q' ⟨max N N', fun m hm => phe_of_eval ((dropG_eval
           (hN' _ (le_trans (le_max_right N N') hm)) 100 q').symm.trans
           ((hN _ (le_trans (le_max_left N N') hm)).2 hfe))⟩
@@ -16068,6 +16093,7 @@ theorem droppedOk_interps (R : InputRead) (is : List Interpretation) (r : TermSt
     (Γs : List (Id × Ty)) (ok : Expr → Bool) :
     droppedOk { R with interps := is } r L Γs ok = droppedOk R r L Γs ok := by
   funext q; simp only [droppedOk, heldConds, typedAsm_interps]
+  rfl
 
 theorem lowerOk_interps (R : InputRead) (is : List Interpretation) (L : Link)
     (M : List (Id × List Ty × Id)) :

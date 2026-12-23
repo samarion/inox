@@ -907,13 +907,23 @@ theorem mem_eqsOf {c : SmtTerm} : ∀ {n : Nat} {E C : List SmtTerm}, c ∈ eqsO
   | _ + 1, _, _, h => (List.mem_append.mp h).elim (fun h => (List.mem_filter.mp h).1)
       fun h => (List.mem_filter.mp (mem_eqsOf h)).1
 
+/-- A term of the facts of the sort of each quantifier that the query assumes and that no term of `ks`
+has: an instance doesn't mention the term that it is at where the body of the quantifier doesn't use
+its parameter. -/
+def otherTerms (r : TermSteps) (ks : List SmtTerm) : List SmtTerm :=
+  (Inox.Rules.pathsI r).alls.filterMap fun a =>
+    let ofSort (u : SmtTerm) : Bool := paramsB [(a.1, a.2.1)] [u]
+    if ks.any ofSort then none
+    else r.facts.findSome? fun t => (Inox.Rules.groundsSmt [__eo_to_smt t]).find? ofSort
+
 /-- An instance of a quantifier that the query assumes, at any terms of the sorts of its parameters
 (`eval_allInst`, `eval_allsInstC`), where the clauses `te.typs` of its terms conclude that they are of the type that
 the quantifier ranges over, or the conditions `te.alts` do, up to the equations of its terms
 (`congClauses`) and those of the calls of the instances and of
 the query (`eqsOf`), and given that the query has values (`noFailClauses`). -/
 def allInstCheck (r : TermSteps) (te : TagEnv) (t : Term) : Bool :=
-  let ks := instTerms r (__eo_to_smt t)
+  let ks0 := instTerms r (__eo_to_smt t)
+  let ks := ks0 ++ otherTerms r ks0
   let I := altInstClauses r te ks ++ failInstClauses r te ks
   let C := allInstClauses r ks ++ te.typs ks ++ I ++ noFailClauses r te ++
     eqsOf te.eqs 3 (I ++ r.base.map (__eo_to_smt ·))
@@ -1076,12 +1086,14 @@ theorem inv_valuesIter {R : InputRead} {r : TermSteps} {L : Link} {qf : List Ino
     · exact inv_valuesIter hK hL n _ _ (hL _ (hK J h) _)
 
 /-- The equations of the calls of `valuesOf` with the bodies of their functions (`defClauses`,
-`freeClauses`), also for the names that the steps give to these (`viaClauses`). -/
+`freeClauses`), also for the names that the steps give to these (`viaClauses`), and the refinements of
+the results of these calls (`callFacts`). -/
 def callEqs (R : InputRead) (r : TermSteps) (L : Link) : List SmtTerm :=
   let (J, K) := valuesOf R r L
   let E := defClauses r J K ++
     freeClauses (freeFns R r L) (dataOf r) (sigsR r) (linkVals R r L J) J (K.map Prod.snd)
-  E ++ viaClauses (Inox.Rules.baseCtx r) E
+  E ++ (viaClauses (Inox.Rules.baseCtx r) E ++
+    (J.flatMap (callFacts (dataOf r) (sigsR r) (funEqs r) false)).eraseDups)
 
 /-- What the tag checks know of the program of the link. -/
 def teOf (R : InputRead) (r : TermSteps) (L : Link) : TagEnv :=
@@ -2027,7 +2039,10 @@ theorem no_input_solution_rules_at {O : Oracle} (sound : LogosSound) (hO : O.Sou
           (hVls M hM hsat.1 _ (hVal M hM hsat)) (hVal M hM hsat) _ c hc
     rcases List.mem_append.mp hc with hc | hc
     · exact hE c hc
+    rcases List.mem_append.mp hc with hc | hc
     · exact viaClauses_hold hty hsat.1 (Inox.Rules.eval_baseCtx hsat fun _ h => h) hE c hc
+    · exact callFacts_hold hO hty (foData_of_source hsrc) hS_sig hP hsat.1 hM.1.1 hEB
+        (hVal M hM hsat) false c (List.mem_eraseDups.mp hc)
   -- the clauses and the conditions that conclude the typings of terms hold in the intended models
   have hBt : ∀ M, Inox.Rules.Intended G O (linkProgram R r L) (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) r M →

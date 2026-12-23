@@ -94,9 +94,21 @@ theorem strippedOk_inBs (Γs : List (Id × Ty)) (ok : Expr → Bool) :
     strippedOk R (L.withInBs bs) Γs ok = strippedOk R L Γs ok := by
   funext q; simp only [strippedOk, typedAsm_inBs]
 
+theorem truth_inBs (y : Id) : (L.withInBs bs).truth R r y = L.truth R r y := by
+  unfold Link.truth
+  simp only [wkeys_inBs]
+  rfl
+
+theorem freeTrue_inBs (Γs : List (Id × Ty)) :
+    freeTrue R r (L.withInBs bs) Γs = freeTrue R r L Γs := by
+  funext e
+  unfold freeTrue
+  simp only [wkeys_inBs, truth_inBs]
+  rfl
+
 theorem droppedOk_inBs (Γs : List (Id × Ty)) (ok : Expr → Bool) :
     droppedOk R r (L.withInBs bs) Γs ok = droppedOk R r L Γs ok := by
-  funext q; simp only [droppedOk, heldConds, typedAsm_inBs]
+  funext q; simp only [droppedOk, heldConds, typedAsm_inBs, freeTrue_inBs]
 
 theorem lowerOkW_inBs (M : List (Id × List Ty × Id)) :
     lowerOkW R r (L.withInBs bs) M = lowerOkW R r L M := by
@@ -113,11 +125,6 @@ theorem guardOk_inBs : guardOk R r (L.withInBs bs) = guardOk R r L := by
 theorem guardOkN_inBs : ∀ n, guardOkN R r (L.withInBs bs) n = guardOkN R r L n
   | 0 => by funext g; simp only [guardOkN, guardOk_inBs]
   | n + 1 => by funext g; simp only [guardOkN, guardOk_inBs, guardOkN_inBs n]
-
-theorem truth_inBs (y : Id) : (L.withInBs bs).truth R r y = L.truth R r y := by
-  unfold Link.truth
-  simp only [wkeys_inBs]
-  rfl
 
 theorem truthVarOf_inBs : truthVarOf R r (L.withInBs bs) = truthVarOf R r L := by
   funext e e'

@@ -43,12 +43,14 @@ def CxOk (r : TermSteps) (M : SmtModel) : Prop :=
 
 /-- The counterexamples of the quantifiers of bodies: for each skolem step of the counterexample
 `k` of `q`, with the instance `ψ`, the local symbols `c` that a guarded definition gives the value
-of `ψ`, or of `(=> true ψ)`. The skolem step states `(=> ψ q)`, so where the clauses hold, these
+of `ψ`, or of `(=> true ψ)`, or that a definition gives this value and its guard. The skolem step states `(=> ψ q)`, so where the clauses hold, these
 counterexamples are ones (`cxOkJ_of`). -/
 def bodySkolems (r : TermSteps) : List (Term × Term × Term × Term) :=
   r.fresh.flatMap fun st => match st with
     | .skolem k q ψ => r.fresh.filterMap fun st' => match st' with
       | .defineGuarded c _ rhs =>
+        if rhs = ψ ∨ rhs = mkImp (.Boolean true) ψ then some (c, k, q, ψ) else none
+      | .define c (.Apply (.Apply (.UOp .and) _) rhs) =>
         if rhs = ψ ∨ rhs = mkImp (.Boolean true) ψ then some (c, k, q, ψ) else none
       | _ => none
     | _ => []
@@ -77,18 +79,21 @@ theorem cxOkJ_of {r : TermSteps} {M : SmtModel} (hcx : CxOk r M) {A : List Term}
   | skolem k' q' ψ' =>
     simp only [List.mem_filterMap] at hmem
     obtain ⟨st', -, hm⟩ := hmem
-    cases st' with
-    | defineGuarded c' g' rhs =>
-      simp only at hm
+    have key : ψ' = ψ ∧ q' = q := by
       split at hm
+      · split at hm
+        · cases hm; exact ⟨rfl, rfl⟩
+        · cases hm
+      · split at hm
+        · cases hm; exact ⟨rfl, rfl⟩
+        · cases hm
       · cases hm
-        have hcl := hA _ (hext _ (clause_mem_extend (t := mkImp ψ q) hst (by simp [Step.clauses])))
-        rw [eo_to_smt_mkImp] at hcl
-        rcases imp_true hcl with h0 | h0
-        · rw [hψ] at h0; cases h0
-        · exact h0
-      · cases hm
-    | _ => simp at hm
+    obtain ⟨rfl, rfl⟩ := key
+    have hcl := hA _ (hext _ (clause_mem_extend (t := mkImp ψ' q') hst (by simp [Step.clauses])))
+    rw [eo_to_smt_mkImp] at hcl
+    rcases imp_true hcl with h0 | h0
+    · rw [hψ] at h0; cases h0
+    · exact h0
   | _ => simp at hmem
 
 theorem imp_false_left {y : SmtValue} (hy : ∃ b, y = SmtValue.Boolean b) :

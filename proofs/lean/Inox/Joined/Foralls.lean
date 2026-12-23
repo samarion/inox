@@ -6423,16 +6423,29 @@ def strippedOk (R : InputRead) (L : Link) (Γs : List (Id × Ty)) (ok : Expr →
     Bool :=
   (List.range (max 1 (guardDepth 101 q'))).any fun k => ok (guardStrip (fun e => typedAsm R L Γs (iteTrue e)) (k + 1) q')
 
+/-- The expression `e` is a Boolean variable of the query that nothing gives a value, and that the
+model of the query makes true: it is matched with no variable of the input, witnesses nothing, stands for
+the truth of no quantifier (`Link.truth`), and the query doesn't have its negation (`negated`). The
+query has such a variable for whether a type has a value. -/
+def freeTrue (R : InputRead) (r : TermSteps) (L : Link) (Γs : List (Id × Ty)) : Expr → Bool
+  | .Variable y => L.pre y == none && ((L.wkeys R).lookup y).isNone &&
+    (Γs.lookup y matches some .BooleanType) && (L.truth R r y).isNone &&
+      !negated (queryOf r.tuples (appIds r) r.query) y
+  | _ => false
+
 /-- The conditions of the assumptions anywhere in the expression `q'` of the query, outside its
-binders, that `typedAsm` says hold. -/
-def heldConds (R : InputRead) (L : Link) (Γs : List (Id × Ty)) (q' : Expr) : List Expr :=
-  (asmConds 100 q').filter fun e => typedAsm R L Γs (iteTrue e)
+binders, that `typedAsm` says hold, and the premises of implications that do (`freeTrue`). -/
+def heldConds (R : InputRead) (r : TermSteps) (L : Link) (Γs : List (Id × Ty)) (q' : Expr) :
+    List Expr :=
+  ((asmConds 100 q').filter fun e => typedAsm R L Γs (iteTrue e)) ++
+    (impConds 100 q').filter (freeTrue R r L Γs)
 
 /-- The expression `q'` of the query, which has no equality of function values, is accepted by `ok`
-without its assumptions of typings of the variables (`heldConds`), wherever they are. -/
+without its assumptions of typings of the variables, nor its premises that hold (`heldConds`), wherever
+they are. -/
 def droppedOk (R : InputRead) (r : TermSteps) (L : Link) (Γs : List (Id × Ty)) (ok : Expr → Bool)
     (q' : Expr) : Bool :=
-  let gs := heldConds R L Γs q'
+  let gs := heldConds R r L Γs q'
   !gs.isEmpty && !Inox.Bridge.hasFnEq (dataOf r) (sigsR r) Γs (dropG gs 100 q') && ok (dropG gs 100 q')
 
 /-- The literal `true`, which the query has under the typing of a variable that nothing else in it
