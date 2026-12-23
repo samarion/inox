@@ -4347,6 +4347,40 @@ def closedRefs : Nat → Ty → Bool
     | .PiType _ _ | .SigmaType _ _ => false
     | _ => true
 
+/-- The predicate of a refinement mentions the variables `xs` only: as `ownOnly`, with selections, and
+with equalities where `eqs` says that those of function values aren't propositions. -/
+def predIn (eqs : Bool) (xs : List Id) : Nat → Expr → Bool
+  | 0, _ => false
+  | n + 1, e => match e with
+    | .IntegerLiteral _ | .BooleanLiteral _ => true
+    | .Variable z => xs.contains z
+    | .Not a | .UMinus a | .TupleSelect a _ | .ADTSelector a _ | .IsConstructor a _ =>
+      predIn eqs xs n a
+    | .Plus a b | .Minus a b | .Times a b | .LessThan a b | .GreaterThan a b | .LessEquals a b
+    | .GreaterEquals a b | .Implies a b | .Assume a b => predIn eqs xs n a && predIn eqs xs n b
+    | .Equals a b => eqs && predIn eqs xs n a && predIn eqs xs n b
+    | .IfExpr a b c => predIn eqs xs n a && predIn eqs xs n b && predIn eqs xs n c
+    | .And es | .Or es | .FunctionInvocation _ _ es | .UninterpretedCall _ _ es =>
+      es.all (predIn eqs xs n)
+    | .Application f es => predIn eqs xs n f && es.all (predIn eqs xs n)
+    | _ => false
+
+/-- The refinements of the type mention the variables `xs`, their own and those of the parameters
+before them only (`predIn`). -/
+def refsIn (eqs : Bool) : Nat → List Id → Ty → Bool
+  | 0, _, _ => false
+  | n + 1, xs, T => match T with
+    | .RefinementType y B p => refsIn eqs n xs B && predIn eqs (y :: xs) 100 p
+    | .FunctionType Ts U => Ts.all (refsIn eqs n xs) && refsIn eqs n xs U
+    | .PiType ps U | .SigmaType ps U =>
+      let (ok, xs') := ps.foldl (fun (ok, xs) (.Param x A) => (ok && refsIn eqs n xs A, x :: xs))
+        (true, xs)
+      ok && refsIn eqs n xs' U
+    | .TupleType Ts | .ADTType _ Ts => Ts.all (refsIn eqs n xs)
+    | .SetType A | .BagType A => refsIn eqs n xs A
+    | .MapType K V => refsIn eqs n xs K && refsIn eqs n xs V
+    | _ => true
+
 /-- The types of parameters of the dependent types that `readPiSort` reads: those that are not
 tuples of function values. -/
 def piParamTy (T : Ty) : Option Ty :=
@@ -4835,20 +4869,24 @@ def readInputKinds (certificate : Sexp) :
       else throw why
     | _ => throw why
   -- the types of the variables of function values, whose results may be refined
+  let intVars : List Id := declared.filterMap fun (o, s) => match primTy s with
+    | some .IntegerType => some o
+    | _ => none
+  let extEqs := !(sectionOf certificate "simplifications").contains
+    (.expr [.atom "function-equality", .atom "none"])
   let varFunTys : List (Id × Ty) := declared.filterMap fun (x, s) =>
     -- of a refinement of a sort of function values, that sort, whose refinements `refinedVars`
     -- reads as constraints
     let s := (peelRefs 100 s).1
+    -- the type as it is written, where its refinements mention the integer variables of the input
+    let written (T : Ty) : Option (Id × Ty) :=
+      if refsIn (!extEqs) 100 intVars T then some (x, T) else none
     match primTy s, Inox.Input.readSortTy c [] 100 s with
     | none, some (.FunctionType Ts U) =>
       if closedRefs 100 (.FunctionType Ts U) then some (x, .FunctionType Ts U)
-      else (readPiSort c (declared.filterMap fun (o, s') => match primTy s' with
-        | some .IntegerType => some o
-        | _ => none) s).map fun T => (x, T)
-    | none, some (.PiType _ _) =>
-      (readPiSort c (declared.filterMap fun (o, s') => match primTy s' with
-        | some .IntegerType => some o
-        | _ => none) s).map fun T => (x, T)
+      else ((readPiSort c intVars s).map fun T => (x, T)).orElse fun _ => written (.FunctionType Ts U)
+    | none, some (.PiType ps U) =>
+      ((readPiSort c intVars s).map fun T => (x, T)).orElse fun _ => written (.PiType ps U)
     | _, _ => none
   -- a variable of a refinement of a primitive sort whose predicate mentions its own variable only
   -- is read as a variable of the sort, and its refinement as a constraint of the input,
