@@ -34,7 +34,7 @@ theorem checked_move {S S' : Sig} {T0 T0' : Nat → Ty} {κ κ' : Nat → Kind} 
     {G : Id → List Ty → Kind → Prop} {n : Nat} (hp : S'.paramKind = S.paramKind)
     (hT : ∀ i, i < n → T0' i = T0 i) (hκ : ∀ i, i < n → κ' i = κ i)
     (hb : ∀ i, i < n → kindBelow n (κ i) = true) (hD : ∀ i, i < n → D i → D' i) {T : Ty} {k : Kind}
-    (h : Checked S T0 κ D G T k) : kindBelow n k = true → Checked S' T0' κ' D' G T k := by
+    (h : Encoded.Checked S T0 κ D G T k) : kindBelow n k = true → Encoded.Checked S' T0' κ' D' G T k := by
   induction h with
   | tparam a => exact fun _ => .tparam a
   | flat h => exact fun _ => hp ▸ .flat h
@@ -72,10 +72,12 @@ theorem ownedC_of_checkedAt (hbl : belowCheck C = true)
     simp only [belowCheck, Bool.and_eq_true, List.all_eq_true] at hbl
     exact hbl.1.1.1.1 i (List.mem_range.2 hi)
   have hi := low i h.1
-  have hc := checked_move (S' := sigOf C) (T0' := elemsAt C) (κ' := κOf C) (n := top C)
+  have hc := checked_move (S := C.sig.noPreds.sig) (S' := sigOf C) (T0 := elemTy C.elems)
+    (κ := elemKindAt C.sig.noPreds) (T0' := elemsAt C) (κ' := κOf C) (n := top C)
     (D' := fun j => C.sig.sig.quant j = true) rfl (fun i => elemsAt_lt) (fun i => κOf_lt) hb
-    (fun _ _ hd => hd) (checkedCheck_sound n h.2) (hb i hi)
-  rw [← elemsAt_lt hi, ← κOf_lt hi] at hc
+    (fun _ _ hd => hd)
+    (checkedCheck_sound n h.2) (hb i hi)
+  rw [← elemsAt_lt hi, show elemKindAt C.sig.noPreds i = κOf C i from (κOf_lt hi).symm] at hc
   exact elems_ownedC hB.toBaseCore (fun j hj => (hB.typed j hj).tyP) (fun _ _ _ hg => by simp at hg)
     hc h.1
 
