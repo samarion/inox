@@ -471,6 +471,12 @@ every closure of the encoded program.
 - `varsOf` computes what `checkVars` takes from a certificate (`lamsCertOf` encodes the lambdas), and
   `no_solution_of_varsOf` states the theorem whatever the interpretations of the input.
 
+**Uninterpreted functions.** `Inox.Joined.readInput` reads an uninterpreted function without type
+parameters that no definition calls as a variable that holds a function. `unintsAsVars`
+([`BagInput/UnintVars.lean`](../Inox/BagInput/UnintVars.lean)) writes the certificate so for the reading
+of what the encoder makes of the input, so that these functions are covered as variables are. Nothing is
+trusted of the rewritten certificate: the checks compare what is read of it with the input.
+
 **What is left as hypotheses.** The oracle lists for the input its own lambdas (`Oracle.LamsIn`), and
 evaluation keeps closures admissible in the encoded program (`VarKeeps`). Until the second is proven,
 the certificate check doesn't use `varsOf`.
@@ -482,7 +488,8 @@ the certificate check doesn't use `varsOf`.
 - datatypes that hold functions and have an invariant, refined fields, or function fields whose types mention
   the type parameters of the sort;
 - sorts with an equality of their own that have type parameters or function fields;
-- functions and lambdas with type parameters, uninterpreted functions, and functions with contracts;
+- functions and lambdas with type parameters, and functions with contracts;
+- uninterpreted functions that a definition calls, or whose types have type parameters;
 - partial functions together with assumptions of propositions.
 
 ### Reading a certificate's input ([`Input.lean`](../Inox/Input.lean))
@@ -1704,8 +1711,11 @@ invariants of these terms (`typedAppsX`, `typedAppsX_hold`).
   (`parCallsOk`), its type parameters are these sorts at every call, and it is
   read as the uninterpreted function of these sorts, without type parameters.
   The sorts of these functions may be sorts that no definition declares, read
-  as type parameters (`uninterpTy`), and the unit type: the link doesn't
-  relate a function of `Unit` to the query, whose lowering is then trusted.
+  as type parameters (`uninterpTy`), the unit type, and types that the link
+  doesn't relate to the query, such as bags, sets and maps. Bags are related by
+  the encoded input, whose functions take the datatype of the encoder. The link
+  doesn't relate the functions of the other types to the query, and a certificate
+  with one isn't checked by the link.
 - **Calls without type parameters.** A call of one without type parameters is
   lowered to the application of the code of its interpretation, which a
   function of Logos of no parameters gives (`Lowers.unint`, `unintsCheck`), so

@@ -475,7 +475,7 @@ def typeOfC (P : Program) (gt : List Instance) (sub : List Param) (ctx : List Pa
         | (Option.some fs) =>
           (match (typeOfListC P gt sub ctx args) with
           | (Option.some ats) =>
-            (if _h : ((((invariantOkC ss gt s tps2) = true) ∧ ((equalityOkC ss gt s tps2 fs) = true)) ∧ (ats = (erase_all fs))) ∧ ((¬ ((sort_has_equality ss s) = true)) ∨ ((eq_types ss (eq_sorts cs ss true) true fs) = true)) then
+            (if _h : ((((invariantOkC ss gt s tps2) = true) ∧ ((equalityOkC ss gt s tps2 fs) = true)) ∧ (ats = (erase_all fs))) ∧ ((¬ ((sort_has_equality ss s) = true)) ∨ ((eq_types ss (eq_sorts cs ss true) true (erase_all fs)) = true)) then
               (Option.some (Ty.ADTType s tps2))
             else
               Option.none)
