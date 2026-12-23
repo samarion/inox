@@ -969,6 +969,39 @@ theorem guardUp_free_link {G : Graph} {O : Oracle} {R : InputRead} {r : TermStep
     hC.ctorInj (fun _ _ => codeTy_clo) (fun F g v hg hc => by rw [cgFn_dTy hg]; exact codeTy_tcv hc) h
     (sortTyped_wf hO hD hLrefs hc.1.2)
 
+/-- Typings at types that are the same up to the names of the variables they bind (`tyAlpha`) are
+equivalent questions. -/
+theorem tyAlpha_sqE {P : Program} {T U : Ty} (h : tyAlpha T U = true) (vars : List Binding)
+    (v : Value) : QEquiv.SQ (.has_type P (.Env [] vars) v T) (.has_type P (.Env [] vars) v U) := by
+  simp only [tyAlpha, Bool.or_eq_true, Bool.and_eq_true] at h
+  rcases h with h | ⟨-, h⟩
+  · rw [Inox.Lowered.tyEq_eq _ _ _ h]; exact QEquiv.sq_equivalence.refl _
+  · split at h
+    · next hp => exact sq_has_type_alpha ((Inox.Alpha.pair_ok 100).2 _ _ _ _ hp)
+    · cases h
+
+/-- `GuardUp` of a type holds of the types that are the same up to the names of the variables they
+bind: the typings of the input at them are the same questions. -/
+theorem guardUp_alpha {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} {C : Codes} {Cd : Vals}
+    {CT : DCodes} {g : Option Id} {T1 T T' : Ty} {k : LK} (hTW : O.TypingWF Ps)
+    (h : tyAlpha T1 T = true) (hg : GuardUp G O Ps P S C Cd CT g T1 T' k) :
+    GuardUp G O Ps P S C Cd CT g T T' k := by
+  intro E' w
+  obtain ⟨hwf, hu⟩ := hg E' w
+  refine ⟨hwf, fun hw => ?_⟩
+  obtain ⟨bb, hv, hb⟩ := hu hw
+  refine ⟨bb, hv, fun hbb E hE => ?_⟩
+  obtain ⟨u, hdet, hhas, hvk, htyp⟩ := hb hbb E hE
+  cases E with
+  | Env tys vars =>
+  simp only [env_types] at hE
+  subst hE
+  refine ⟨u, fun hd => hdet (hd.inv hTW.rhs_sq (QEquiv.sq_equivalence.symm (tyAlpha_sqE h vars u))),
+    hhas, hvk, fun hf => ?_⟩
+  rw [← tyAlpha_has_type hTW h vars u]
+  exact htyp ((isFnTy_erase_eq T1).symm.trans
+    ((congrArg isFnTy (tyAlpha_erase h)).trans ((isFnTy_erase_eq T).trans hf)))
+
 /-- The parameters of the quantifiers that `lowerForallG` lowers are of `GuardUp`: where the graph
 answers a typing symbol by `typingGS`, a value `w` of the sort of the parameter at which it is
 `true` has the SMT value of a lowering of a value of the type of the parameter, and is that
@@ -1016,12 +1049,25 @@ theorem guardUp_link {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L
     case h_2 => cases hg
     case h_1 g1 k1 T1 _ k2 hf he' =>
     cases he'
-    simp only [Bool.and_eq_true] at hg
-    cases Inox.Lowered.tyEq_eq _ _ _ hg.2
-    cases LK.eqB_eq _ _ hg.1
-    subst hCd hCT
-    exact ⟨_, rfl, guardUp_elem hO hTW hCs hTQ hD hdm hC hrm hrmF hLrefs hU he hcl
-      (by simp only [Link.mngC, Link.mng, hf, Option.bind_some]) rfl (hTys _ _ _ _ hf)⟩
+    simp only [Bool.and_eq_true, Bool.or_eq_true] at hg
+    obtain ⟨hk, hT | ⟨⟨hal, hcl1⟩, hany⟩⟩ := hg
+    · cases Inox.Lowered.tyEq_eq _ _ _ hT
+      cases LK.eqB_eq _ _ hk
+      subst hCd hCT
+      exact ⟨_, rfl, guardUp_elem hO hTW hCs hTQ hD hdm hC hrm hrmF hLrefs hU he hcl
+        (by simp only [Link.mngC, Link.mng, hf, Option.bind_some]) rfl (hTys _ _ _ _ hf)⟩
+    · -- the symbol of a type that is `T` up to the names of its bound variables
+      cases LK.eqB_eq _ _ hk
+      cases he1 : L.guardElem R r T1 with
+      | none => simp [he1] at hany
+      | some p =>
+      obtain ⟨A1, k3⟩ := p
+      simp only [he1, Option.any_some, Bool.and_eq_true] at hany
+      cases LK.eqB_eq _ _ hany.1
+      cases Inox.Lowered.tyEq_eq _ _ _ hany.2
+      subst hCd hCT
+      exact ⟨_, rfl, guardUp_alpha hTW hal (guardUp_elem hO hTW hCs hTQ hD hdm hC hrm hrmF hLrefs hU
+        he1 hcl1 (by simp only [Link.mngC, Link.mng, hf, Option.bind_some]) rfl (hTys _ _ _ _ hf))⟩
   split at h
   case h_2 =>
     -- a parameter without a guard
