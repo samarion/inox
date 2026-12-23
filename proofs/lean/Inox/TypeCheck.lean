@@ -119,7 +119,23 @@ def findInstanceC (gt : List Inst) (g : Id) (tps : List Ty) : Option Inst :=
       (if _h : (h = g) ∧ ((erase_all us) = tps) then
         (Option.some i)
       else
-        (findInstanceC rest g tps))))
+        (findInstanceC rest g tps))
+    | (Inst.Interp _ _ _ _) =>
+      (findInstanceC rest g tps)))
+
+def findInterpC (gt : List Inst) (f : Id) (tps : List Ty) : Option Inst :=
+  (match gt with
+  | List.nil =>
+    Option.none
+  | (List.cons i rest) =>
+    (match i with
+    | (Inst.Instance _ _ _ _) =>
+      (findInterpC rest f tps)
+    | (Inst.Interp h us _ _) =>
+      (if _h : (h = f) ∧ ((erase_all us) = tps) then
+        (Option.some i)
+      else
+        (findInterpC rest f tps))))
 
 def invariantOkC (ss : List ADTSort) (gt : List Inst) (s : Id) (tps : List Ty) : Bool :=
   (match (lookup_sort ss s) with
@@ -131,7 +147,7 @@ def invariantOkC (ss : List ADTSort) (gt : List Inst) (s : Id) (tps : List Ty) :
       (match (findInstanceC gt f tps) with
       | (Option.some (Inst.Instance _ _ ts r)) =>
         ((decide ((erase r) = Ty.BooleanType)) && (decide ((erase_all ts) = (List.cons (Ty.ADTType s tps) List.nil))))
-      | Option.none =>
+      | _ =>
         false))
   | _ =>
     false)
@@ -146,7 +162,7 @@ def equalityOkC (ss : List ADTSort) (gt : List Inst) (s : Id) (tps : List Ty) (f
       (match (findInstanceC gt f tps) with
       | (Option.some (Inst.Instance _ _ ts r)) =>
         ((decide ((erase r) = Ty.BooleanType)) && (decide ((erase_all ts) = (append_types (erase_all fs) (erase_all fs)))))
-      | Option.none =>
+      | _ =>
         false))
   | _ =>
     false)
@@ -522,7 +538,20 @@ def typeOfC (P : Program) (gt : List Inst) (sub : List Param) (ctx : List Param)
             Option.none)
         | Option.none =>
           Option.none)
-      | Option.none =>
+      | _ =>
+        Option.none)
+    | (Expr.UninterpretedCall f tps args) =>
+      (match (findInterpC gt f (erase_all (subst_types sub tps))) with
+      | (Option.some (Inst.Interp _ _ ts u)) =>
+        (match (typeOfListC P gt sub ctx args) with
+        | (Option.some ats) =>
+          (if _h : ats = (erase_all ts) then
+            (Option.some (erase u))
+          else
+            Option.none)
+        | Option.none =>
+          Option.none)
+      | _ =>
         Option.none)
     | (Expr.FiniteSet es base) =>
       (let t := (erase (subst_type sub base))
@@ -767,9 +796,17 @@ def instancesOkC (P : Program) (gt : List Inst) (insts : List Inst) : Bool :=
       (match (lookup_fun fs g) with
       | (Result.Ok (FunDef.FunDef _ tparams ids pts r body)) =>
         (let sub := (zip_params tparams tps)
-        ((((ids_fit_exactly ids ts) && (declared_types (program_sorts P) tps)) && ((decide ((erase_all ts) = (erase_all (subst_types sub pts)))) && (decide ((erase u) = (erase (subst_type sub r)))))) && (isTypeC (erase u) (typeOfC P gt sub (zip_params ids ts) body))))
+        (((((ids_fit_exactly ids ts) && (ids_fit_exactly tparams tps)) && (declared_types (program_sorts P) tps)) && ((decide ((erase_all ts) = (erase_all (subst_types sub pts)))) && (decide ((erase u) = (erase (subst_type sub r)))))) && (isTypeC (erase u) (typeOfC P gt sub (zip_params ids ts) body))))
       | _ =>
-        false)) && (instancesOkC P gt rest)))
+        false)) && (instancesOkC P gt rest))
+  | (List.cons (Inst.Interp f tps ts u) rest) =>
+    (((declared_types (program_sorts P) tps) && (match P with
+    | (Program.Program _ _ _ is _ _) =>
+      (match (lookup_interpretation is f (erase_all tps)) with
+      | (Result.Ok (Interpretation.Interpretation _ _ params pts r body)) =>
+        (((ids_fit_exactly params ts) && ((decide ((erase_all ts) = (erase_all pts))) && (decide ((erase u) = (erase r))))) && (isTypeC (erase u) (typeOfC P gt List.nil (zip_params params ts) body)))
+      | _ =>
+        false))) && (instancesOkC P gt rest)))
 
 /-! ## They are those of the semantics -/
 
@@ -838,20 +875,30 @@ theorem findInstanceC_eq (g : Id) (tps : List Ty) : ∀ gt, findInstanceC gt g t
   | .Instance h us ts r :: gt => by
     simp only [findInstanceC, find_instance, findInstanceC_eq g tps gt]
     dec_eq
+  | .Interp h us ts r :: gt => by
+    simp only [findInstanceC, find_instance, findInstanceC_eq g tps gt]
+
+theorem findInterpC_eq (f : Id) (tps : List Ty) : ∀ gt, findInterpC gt f tps = find_interp gt f tps
+  | [] => rfl
+  | .Instance h us ts r :: gt => by
+    simp only [findInterpC, find_interp, findInterpC_eq f tps gt]
+  | .Interp h us ts r :: gt => by
+    simp only [findInterpC, find_interp, findInterpC_eq f tps gt]
+    dec_eq
 
 theorem invariantOkC_eq (ss : List ADTSort) (gt : List Inst) (s : Id) (tps : List Ty) :
     invariantOkC ss gt s tps = invariant_ok ss gt s tps := by
   simp only [invariantOkC, invariant_ok, findInstanceC_eq]
   rcases lookup_sort ss s with ⟨_, _, _ | f, _⟩ | _ | _ <;> try rfl
   dsimp only
-  rcases find_instance gt f tps with _ | ⟨_, _, _, _⟩ <;> dec_eq
+  rcases find_instance gt f tps with _ | ⟨_, _, _, _⟩ | ⟨_, _, _, _⟩ <;> dec_eq
 
 theorem equalityOkC_eq (ss : List ADTSort) (gt : List Inst) (s : Id) (tps fs : List Ty) :
     equalityOkC ss gt s tps fs = equality_ok ss gt s tps fs := by
   simp only [equalityOkC, equality_ok, findInstanceC_eq]
   rcases lookup_sort ss s with ⟨_, _, _, _ | f⟩ | _ | _ <;> try rfl
   dsimp only
-  rcases find_instance gt f tps with _ | ⟨_, _, _, _⟩ <;> dec_eq
+  rcases find_instance gt f tps with _ | ⟨_, _, _, _⟩ | ⟨_, _, _, _⟩ <;> dec_eq
 
 /-- The definitions of the mutual block are those of the semantics, at arguments below a size. -/
 theorem typeOfC_eq_lt (P : Program) (gt : List Inst) (sub : List Param) : ∀ n : Nat,
@@ -867,7 +914,7 @@ theorem typeOfC_eq_lt (P : Program) (gt : List Inst) (sub : List Param) : ∀ n 
       cases e <;> (try simp at h) <;>
         (first
           | simp (disch := omega) only [typeOfC, type_of, he, hl, hp, isTypeC_eq, scalar2C_eq, setOpTypeC_eq,
-          bagOpTypeC_eq, findInstanceC_eq, invariantOkC_eq, equalityOkC_eq, selectorTypeC_eq,
+          bagOpTypeC_eq, findInstanceC_eq, findInterpC_eq, invariantOkC_eq, equalityOkC_eq, selectorTypeC_eq,
           allBooleanC_eq, allSameTypeC_eq, ctxVarsC_eq, eqVarsC_eq]
           | (unfold typeOfC type_of; rfl)) <;>
         dec_eq
@@ -893,6 +940,9 @@ theorem instancesOkC_eq_list (P : Program) (gt : List Inst) :
     rcases lookup_fun fs g with ⟨_, _, _, _, _, _⟩ | _ | _ <;> try rfl
     refine congrArg (· && _) (congrArg (_ && ·) ?_)
     exact congr (congrArg _ (decide_eq_decide.2 .rfl)) (decide_eq_decide.2 .rfl)
+  | .Interp f tps ts u :: rest => by
+    obtain ⟨fs, cs, ss, is', eqv, ft⟩ := P
+    simp only [instancesOkC, instances_ok, instancesOkC_eq_list _ gt rest, isTypeC_eq, typeOfC_eq]
 
 @[csimp] theorem instancesOkC_eq : @instances_ok = @instancesOkC := by
   funext P gt insts

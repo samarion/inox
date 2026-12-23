@@ -633,7 +633,7 @@ macro "sim_auto" : tactic => `(tactic| repeat' (first
       (foL_mem (by assumption) ha) _ _ _ hv
   | exact hcall _ _ _ _
   | exact sim_construct hX hcall _ _ _ _ _ _
-  | exact hpred (by omega) _ (hX.interps _ _ _ _ _ _ (by assumption)) _ _ _ fun _ => Sim.refl _
+  | exact hpred (by omega) _ (hX.interps _ _ _ _ _ _ _ _ (by assumption)) _ _ _ fun _ => Sim.refl _
   | exact hv _
   | rw [veq hO hX]
   | split

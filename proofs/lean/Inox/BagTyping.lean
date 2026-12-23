@@ -70,7 +70,7 @@ theorem keys_remove {J : Value → Prop} {v : Value} :
     have hr : KeysOf J rest := fun y m hy => h y m (List.mem_cons_of_mem _ hy)
     simp only [remove]
     split
-    · exact hr
+    · exact keys_remove hr
     · intro y m hy
       rcases List.mem_cons.1 hy with e | hy
       · exact h y m (e ▸ List.mem_cons_self)

@@ -4766,7 +4766,7 @@ object Semantics {
             case Program(fs, _, _, _, _, _) => ((lookup_fun(fs, g)) match {
                 case Ok(FunDef(_, tparams, ids, pts, r, body)) => {
                     val sub = zip_params(tparams, tps)
-                    (((ids_fit_exactly(ids, ts) && declared_types(program_sorts(v_P), tps)) && ((erase_all(ts) == erase_all(subst_types(sub, pts))) && (erase(u) == erase(subst_type(sub, r))))) && is_type(erase(u), type_of(v_P, gt, sub, zip_params(ids, ts), body)))
+                    ((((ids_fit_exactly(ids, ts) && ids_fit_exactly(tparams, tps)) && declared_types(program_sorts(v_P), tps)) && ((erase_all(ts) == erase_all(subst_types(sub, pts))) && (erase(u) == erase(subst_type(sub, r))))) && is_type(erase(u), type_of(v_P, gt, sub, zip_params(ids, ts), body)))
                   }
                 case _ => false
               })

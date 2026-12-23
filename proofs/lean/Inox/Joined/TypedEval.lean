@@ -78,7 +78,7 @@ theorem all_bag_remove {p : BagEntry → Prop} {v : Value} :
     rw [bag_remove] at h
     split at h
     · split at h
-      · cases h; exact h2
+      · exact all_bag_remove h h2
       · split at h
         · rename_i zs hz
           cases h
@@ -141,7 +141,7 @@ theorem all_map_remove {p : MapEntry → Prop} {k : Value} :
     rw [map_remove] at h
     split at h
     · split at h
-      · cases h; exact h2
+      · exact all_map_remove h h2
       · split at h
         · rename_i zs hz
           cases h

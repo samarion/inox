@@ -1,36 +1,22 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Joined.LeafTcv
 import Inox.Joined.TypedEval
+import Inox.Intended
 
 /-!
 # Collections keep distinct elements
 
 The elements of sets and bags and the keys of maps that evaluation makes are distinct, as
-`value-checks` asks: inserting into a set asks whether it has the element, and filters only drop
-elements. An entry of a bag or of a map replaces the one of an equal key, so these need that
-equality is a congruence on the values without functions (`KeyLaws`), which custom equalities may
-break. So what `Ask.admitted` asks of collections holds of the results of the operations on them
+`value-checks` asks: inserting into a set asks whether it has the element, filters only drop
+elements, and an entry of a bag or of a map replaces those of the keys that are equal to its own.
+This needs no laws of the equality of values, which custom equalities may break. So what
+`Ask.admitted` asks of collections holds of the results of the operations on them
 (`collsOk_admitted`).
 -/
 
 namespace Inox.Joined
 
 open Inox.Semantics Inox.Bridge
-
-/-- What replacing the entries of bags and maps needs of the equality of values, which evaluation
-decides with the answers of `O'` and `value-checks` with those of `O`: values without functions
-compare alike with both, equality is a congruence on them, and holds of none and a value with
-functions. -/
-class KeyLaws (O O' : Oracle) (P : Program) : Prop where
-  agree : ∀ {T : Ty} {n : Int} {x y : Value} {b : Bool}, TCV O P T x → TCV O P T y →
-    contains_function x = false → contains_function y = false → O'.value_eq P n x y = .Ok b →
-      ∃ m, O.value_eq P m x y = .Ok b
-  congr : ∀ {T : Ty} {n m : Int} {x y v : Value}, TCV O P T x → TCV O P T y → TCV O P T v →
-    contains_function x = false → contains_function y = false → contains_function v = false →
-      O.value_eq P n x v = .Ok true → O.value_eq P m y x = .Ok false →
-        ∃ k, O.value_eq P k y v = .Ok false
-  fns : ∀ {T : Ty} {n : Int} {x v : Value}, TCV O P T x → TCV O P T v →
-    O'.value_eq P n x v = .Ok true → contains_function v = false → contains_function x = false
 
 section
 variable {O : Oracle} {P : Program}
@@ -157,40 +143,10 @@ theorem dist_sublist (hO : O.Sound) {xs ys : List Value} (hs : xs.Sublist ys) :
 
 variable {O' : Oracle}
 
-/-- What removing the entry of a key leaves: the other entries, of which none is equal to it. -/
-theorem dist_replace (hO : O.Sound) [KeyLaws O O' P] {T : Ty} {n : Int} {v : Value} (hv : TCV O P T v) :
-    ∀ {xs ys : List Value}, (∀ x ∈ xs, TCV O P T x) → Dist O P xs →
-      ((∃ l x r, xs = l ++ x :: r ∧ ys = l ++ r ∧ (∀ y ∈ l, O'.value_eq P n y v = .Ok false) ∧
-        O'.value_eq P n x v = .Ok true) ∨ ys = xs ∧ ∀ y ∈ xs, O'.value_eq P n y v = .Ok false) →
-      Dist O P (v :: ys)
-  | _, _, hx, hd, .inr ⟨rfl, h⟩ => (dist_cons hO).mpr ⟨fun hf y hy hyf =>
-      KeyLaws.agree (O' := O') (hx y hy) hv hyf hf (h y hy), hd⟩
-  | xs, ys, hx, hd, .inl h => by
-    obtain ⟨l, x, r, rfl, rfl, hl, h⟩ := h
-    cases l with
-    | nil =>
-      simp only [List.nil_append] at hx hd ⊢
-      obtain ⟨h1, h2⟩ := (dist_cons hO).mp hd
-      refine (dist_cons hO).mpr ⟨fun hf y hy hyf => ?_, h2⟩
-      have hTx := hx x (.head _)
-      have hxf := KeyLaws.fns (O := O) hTx hv h hf
-      obtain ⟨m, hm⟩ := h1 hxf y hy hyf
-      obtain ⟨k, hk⟩ := KeyLaws.agree (O' := O') hTx hv hxf hf h
-      exact KeyLaws.congr (O' := O') hTx (hx y (.tail _ hy)) hv hxf hyf hf hk hm
-    | cons z l =>
-      simp only [List.cons_append] at hx hd ⊢
-      obtain ⟨h1, h2⟩ := (dist_cons hO).mp hd
-      have ih := dist_replace hO hv (xs := l ++ x :: r) (ys := l ++ r) (fun y hy => hx y (.tail _ hy)) h2
-        (.inl ⟨l, x, r, rfl, rfl, fun y hy => hl y (.tail _ hy), h⟩)
-      obtain ⟨h3, h4⟩ := (dist_cons hO).mp ih
-      refine (dist_cons hO).mpr ⟨fun hf y hy hyf => ?_, (dist_cons hO).mpr ⟨fun hz y hy => h1 hz y ?_, h4⟩⟩
-      · rcases List.mem_cons.mp hy with rfl | hy
-        · exact KeyLaws.agree (O' := O') (hx y (.head _)) hv hyf hf (hl y (.head _))
-        · exact h3 hf y hy hyf
-      · rcases List.mem_append.mp hy with hy | hy
-        · exact List.mem_append_left _ hy
-        · exact List.mem_append_right _ (.tail _ hy)
-termination_by xs => xs.length
+/-- The equality of values doesn't read the answers of the oracle. -/
+theorem value_eq_sound (hO : O.SoundRest) (hO' : O'.SoundRest) (n : Int) (x y : Value) :
+    O.value_eq P n x y = O'.value_eq P n x y := by
+  rw [Intended.soundRest_value_eq hO _ _ rfl, Intended.soundRest_value_eq hO' _ _ rfl]
 
 theorem set_filter_sublist {n : Int} {ws : List Value} {keep : Bool} : ∀ {xs ys : List Value},
     set_filter O P n xs ws keep = .Ok ys → ys.Sublist xs
@@ -212,75 +168,67 @@ theorem map_without_sublist {n : Int} {ks : List Value} : ∀ {xs ys : List MapE
     · exact (map_without_sublist ‹_›).cons _
     · exact (map_without_sublist ‹_›).cons_cons _
 
-theorem bag_remove_split {n : Int} {v : Value} : ∀ {xs ys : List BagEntry}, bag_remove O P n xs v = .Ok ys →
-    (∃ l x k r, xs = l ++ .BagEntry x k :: r ∧ ys = l ++ r ∧
-      (∀ y k, BagEntry.BagEntry y k ∈ l → O.value_eq P n y v = .Ok false) ∧ O.value_eq P n x v = .Ok true) ∨
-    ys = xs ∧ ∀ y k, BagEntry.BagEntry y k ∈ xs → O.value_eq P n y v = .Ok false
+/-- What removing the entries of a key leaves: some of the entries, of which none is equal to it. -/
+theorem bag_remove_sublist {n : Int} {v : Value} : ∀ {xs ys : List BagEntry},
+    bag_remove O P n xs v = .Ok ys →
+      ys.Sublist xs ∧ ∀ y k, BagEntry.BagEntry y k ∈ ys → O.value_eq P n y v = .Ok false
   | [], _, h => by
     simp only [bag_remove, Result.Ok.injEq] at h; subst h
-    exact .inr ⟨rfl, fun _ _ h => by simp at h⟩
+    exact ⟨.slnil, fun _ _ h => by simp at h⟩
   | .BagEntry x k :: xs, _, h => by
     rw [bag_remove] at h
     split at h
     · rename_i b hb
-      cases b with
-      | true =>
-        simp only [↓reduceDIte, Result.Ok.injEq] at h
-        subst h
-        exact .inl ⟨[], x, k, xs, rfl, rfl, fun _ _ h => by simp at h, hb⟩
-      | false =>
-        simp only [Bool.false_eq_true, ↓reduceDIte] at h
-        split at h
-        · rename_i zs hz
-          cases h
-          have hh : ∀ {l : List BagEntry}, (∀ y k, BagEntry.BagEntry y k ∈ l → O.value_eq P n y v = .Ok false) →
-              ∀ y j, BagEntry.BagEntry y j ∈ BagEntry.BagEntry x k :: l → O.value_eq P n y v = .Ok false := by
-            intro l hl y j hy
-            rcases List.mem_cons.mp hy with hy | hy
-            · cases hy; exact hb
-            · exact hl y j hy
-          rcases bag_remove_split hz with ⟨l, x', k', r, rfl, rfl, h1, h2⟩ | ⟨rfl, h1⟩
-          · exact .inl ⟨_ :: l, x', k', r, rfl, rfl, hh h1, h2⟩
-          · exact .inr ⟨rfl, hh h1⟩
-        · cases h
-        · cases h
+      split at h
+      · exact (bag_remove_sublist h).imp_left (.cons _)
+      · rename_i hf
+        split at h <;> cases h
+        rename_i hz
+        obtain ⟨h1, h2⟩ := bag_remove_sublist hz
+        refine ⟨h1.cons_cons _, fun y j hy => ?_⟩
+        rcases List.mem_cons.mp hy with hy | hy
+        · cases hy; rw [hb]; simpa using hf
+        · exact h2 y j hy
     · cases h
     · cases h
 
-theorem map_remove_split {n : Int} {v : Value} : ∀ {xs ys : List MapEntry}, map_remove O P n xs v = .Ok ys →
-    (∃ l x k r, xs = l ++ .MapEntry x k :: r ∧ ys = l ++ r ∧
-      (∀ y k, MapEntry.MapEntry y k ∈ l → O.value_eq P n y v = .Ok false) ∧ O.value_eq P n x v = .Ok true) ∨
-    ys = xs ∧ ∀ y k, MapEntry.MapEntry y k ∈ xs → O.value_eq P n y v = .Ok false
+/-- `bag_remove_sublist`, of maps. -/
+theorem map_remove_sublist {n : Int} {v : Value} : ∀ {xs ys : List MapEntry},
+    map_remove O P n xs v = .Ok ys →
+      ys.Sublist xs ∧ ∀ y k, MapEntry.MapEntry y k ∈ ys → O.value_eq P n y v = .Ok false
   | [], _, h => by
     simp only [map_remove, Result.Ok.injEq] at h; subst h
-    exact .inr ⟨rfl, fun _ _ h => by simp at h⟩
+    exact ⟨.slnil, fun _ _ h => by simp at h⟩
   | .MapEntry x k :: xs, _, h => by
     rw [map_remove] at h
     split at h
     · rename_i b hb
-      cases b with
-      | true =>
-        simp only [↓reduceDIte, Result.Ok.injEq] at h
-        subst h
-        exact .inl ⟨[], x, k, xs, rfl, rfl, fun _ _ h => by simp at h, hb⟩
-      | false =>
-        simp only [Bool.false_eq_true, ↓reduceDIte] at h
-        split at h
-        · rename_i zs hz
-          cases h
-          have hh : ∀ {l : List MapEntry}, (∀ y k, MapEntry.MapEntry y k ∈ l → O.value_eq P n y v = .Ok false) →
-              ∀ y j, MapEntry.MapEntry y j ∈ MapEntry.MapEntry x k :: l → O.value_eq P n y v = .Ok false := by
-            intro l hl y j hy
-            rcases List.mem_cons.mp hy with hy | hy
-            · cases hy; exact hb
-            · exact hl y j hy
-          rcases map_remove_split hz with ⟨l, x', k', r, rfl, rfl, h1, h2⟩ | ⟨rfl, h1⟩
-          · exact .inl ⟨_ :: l, x', k', r, rfl, rfl, hh h1, h2⟩
-          · exact .inr ⟨rfl, hh h1⟩
-        · cases h
-        · cases h
+      split at h
+      · exact (map_remove_sublist h).imp_left (.cons _)
+      · rename_i hf
+        split at h <;> cases h
+        rename_i hz
+        obtain ⟨h1, h2⟩ := map_remove_sublist hz
+        refine ⟨h1.cons_cons _, fun y j hy => ?_⟩
+        rcases List.mem_cons.mp hy with hy | hy
+        · cases hy; rw [hb]; simpa using hf
+        · exact h2 y j hy
     · cases h
     · cases h
+
+theorem bag_elems_sublist {xs ys : List BagEntry} (h : xs.Sublist ys) :
+    (bag_elems xs).Sublist (bag_elems ys) := by
+  induction h with
+  | slnil => exact .slnil
+  | cons a _ ih => cases a; exact ih.cons _
+  | cons_cons a _ ih => cases a; exact ih.cons_cons _
+
+theorem map_keys_sublist {xs ys : List MapEntry} (h : xs.Sublist ys) :
+    (map_keys xs).Sublist (map_keys ys) := by
+  induction h with
+  | slnil => exact .slnil
+  | cons a _ ih => cases a; exact ih.cons _
+  | cons_cons a _ ih => cases a; exact ih.cons_cons _
 
 theorem mem_bag_elems {x : Value} : ∀ {xs : List BagEntry}, x ∈ bag_elems xs ↔ ∃ k, BagEntry.BagEntry x k ∈ xs
   | [] => by simp [bag_elems]
@@ -306,17 +254,9 @@ theorem mem_map_keys {x : Value} : ∀ {xs : List MapEntry}, x ∈ map_keys xs �
       · exact .inl rfl
       · exact .inr ⟨j, h⟩
 
-theorem bag_elems_append : ∀ xs ys : List BagEntry, bag_elems (xs ++ ys) = bag_elems xs ++ bag_elems ys
-  | [], _ => rfl
-  | .BagEntry x k :: xs, ys => by simp [bag_elems, bag_elems_append xs ys]
-
-theorem map_keys_append : ∀ xs ys : List MapEntry, map_keys (xs ++ ys) = map_keys xs ++ map_keys ys
-  | [], _ => rfl
-  | .MapEntry x k :: xs, ys => by simp [map_keys, map_keys_append xs ys]
-
 /-- The results of the operations on collections, with the answers of `O'`, are what `Ask.admitted`
 asks of collections, if those that they take are. -/
-theorem collsOk_admitted (hO : O.Sound) (hO' : O'.SoundRest) [KeyLaws O O' P] :
+theorem collsOk_admitted (hO : O.Sound) (hO' : O'.SoundRest) :
     CollsOk (.admitted O P) O' P where
   adt _ _ _ := trivial
   setNil _ _ := dist_nil
@@ -335,8 +275,8 @@ theorem collsOk_admitted (hO : O.Sound) (hO' : O'.SoundRest) [KeyLaws O O' P] :
         | true => cases h; exact hd
         | false =>
           cases h
-          exact (dist_cons hO).mpr ⟨fun hf y hy hyf => KeyLaws.agree (O' := O') (hx y hy) hv hyf hf
-            (set_contains_none hO' hb y (mem_without_functions.mpr ⟨hy, hyf⟩)), hd⟩
+          exact (dist_cons hO).mpr ⟨fun _ y hy hyf => ⟨n, (value_eq_sound hO.toSoundRest hO' n y v).trans
+            (set_contains_none hO' hb y (mem_without_functions.mpr ⟨hy, hyf⟩))⟩, hd⟩
       · cases h
       · cases h
   setFilter _ hd h := dist_sublist hO (set_filter_sublist h) hd
@@ -347,30 +287,20 @@ theorem collsOk_admitted (hO : O.Sound) (hO' : O'.SoundRest) [KeyLaws O O' P] :
     rw [bag_set] at h
     split at h
     · rename_i zs hz
-      have hs := bag_remove_split hz
-      have hsub : ∀ x k, BagEntry.BagEntry x k ∈ zs → BagEntry.BagEntry x k ∈ xs := by
-        rcases hs with ⟨l, x, k, r, rfl, rfl, -⟩ | ⟨rfl, -⟩
-        · intro y j hy
-          rcases List.mem_append.mp hy with hy | hy
-          · exact List.mem_append_left _ hy
-          · exact List.mem_append_right _ (.tail _ hy)
-        · exact fun _ _ h => h
-      have hdv : Dist O P (v :: bag_elems zs) := by
-        refine dist_replace (O' := O') (n := n) hO hv (fun x hx' => ?_) h3 ?_
-        · obtain ⟨k, hk⟩ := mem_bag_elems.mp hx'; exact hx x k hk
-        · rcases hs with ⟨l, x, k, r, rfl, rfl, h4, h5⟩ | ⟨rfl, h4⟩
-          · exact .inl ⟨bag_elems l, x, bag_elems r, by simp [bag_elems_append, bag_elems],
-              by simp [bag_elems_append], fun y hy => let ⟨k, hk⟩ := mem_bag_elems.mp hy; h4 y k hk, h5⟩
-          · exact .inr ⟨rfl, fun y hy => let ⟨k, hk⟩ := mem_bag_elems.mp hy; h4 y k hk⟩
+      obtain ⟨hs, hn⟩ := bag_remove_sublist hz
+      have hdv : Dist O P (v :: bag_elems zs) := (dist_cons hO).mpr ⟨fun _ y hy _ =>
+        let ⟨k, hk⟩ := mem_bag_elems.mp hy
+        ⟨n, (value_eq_sound hO.toSoundRest hO' n y v).trans (hn y k hk)⟩,
+        dist_sublist hO (bag_elems_sublist hs) h3⟩
       split at h
       · rename_i hk
         cases h
         refine ⟨h1, fun x j hx' => ?_, hdv⟩
         rcases List.mem_cons.mp hx' with hx' | hx'
         · cases hx'; exact hk
-        · exact h2 x j (hsub x j hx')
+        · exact h2 x j (hs.subset hx')
       · cases h
-        exact ⟨h1, fun x j hx' => h2 x j (hsub x j hx'), ((dist_cons hO).mp hdv).2⟩
+        exact ⟨h1, fun x j hx' => h2 x j (hs.subset hx'), ((dist_cons hO).mp hdv).2⟩
     · cases h
     · cases h
   mapNil _ _ _ _ _ := dist_nil
@@ -380,12 +310,11 @@ theorem collsOk_admitted (hO : O.Sound) (hO' : O'.SoundRest) [KeyLaws O O' P] :
     split at h
     · rename_i zs hz
       cases h
-      refine dist_replace (O' := O') (n := n) hO hv (fun x hx' => ?_) hd ?_
-      · obtain ⟨k, hk⟩ := mem_map_keys.mp hx'; exact (hx x k hk).1
-      · rcases map_remove_split hz with ⟨l, x, k, r, rfl, rfl, h4, h5⟩ | ⟨rfl, h4⟩
-        · exact .inl ⟨map_keys l, x, map_keys r, by simp [map_keys_append, map_keys],
-            by simp [map_keys_append], fun y hy => let ⟨k, hk⟩ := mem_map_keys.mp hy; h4 y k hk, h5⟩
-        · exact .inr ⟨rfl, fun y hy => let ⟨k, hk⟩ := mem_map_keys.mp hy; h4 y k hk⟩
+      obtain ⟨hs, hn⟩ := map_remove_sublist hz
+      exact (dist_cons hO).mpr ⟨fun _ y hy _ =>
+        let ⟨k, hk⟩ := mem_map_keys.mp hy
+        ⟨n, (value_eq_sound hO.toSoundRest hO' n y x).trans (hn y k hk)⟩,
+        dist_sublist hO (map_keys_sublist hs) hd⟩
     · cases h
     · cases h
   mapWithout _ hd h := dist_sublist hO (map_without_sublist h) hd

@@ -887,7 +887,7 @@ def InstOk (P : Program) (GT : List (Callee × List Ty × List Ty × Ty)) :
     ids.length = Ts.length ∧
     (erase_all Ts = erase_all (pts.map (esubst fun x => (tparams.zip tps).lookup x)) ∧
       erase U = erase (esubst (fun x => (tparams.zip tps).lookup x) r) ∧
-      declared_types (pSs P) tps = true) ∧
+      declared_types (pSs P) tps = true ∧ tparams.length = tps.length) ∧
     tcE (pCs P) (pSs P) GT (tparams.zip tps) (ids.zip Ts) body = some (erase U)
   | (.UninterpretedFun f, tps, Ts, U) => declared_types (pSs P) tps = true ∧
     ∃ f' us ps pts r body, lookup_interpretation (pIs P) f (erase_all tps) =

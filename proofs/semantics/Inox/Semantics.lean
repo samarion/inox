@@ -5147,7 +5147,7 @@ def instances_ok (P : Program) (gt : List Inst) (insts : List Inst) : Bool :=
       (match (lookup_fun fs g) with
       | (Result.Ok (FunDef.FunDef _ tparams ids pts r body)) =>
         (let sub := (zip_params tparams tps)
-        ((((ids_fit_exactly ids ts) && (declared_types (program_sorts P) tps)) && ((decide ((erase_all ts) = (erase_all (subst_types sub pts)))) && (decide ((erase u) = (erase (subst_type sub r)))))) && (is_type (erase u) (type_of P gt sub (zip_params ids ts) body))))
+        (((((ids_fit_exactly ids ts) && (ids_fit_exactly tparams tps)) && (declared_types (program_sorts P) tps)) && ((decide ((erase_all ts) = (erase_all (subst_types sub pts)))) && (decide ((erase u) = (erase (subst_type sub r)))))) && (is_type (erase u) (type_of P gt sub (zip_params ids ts) body))))
       | _ =>
         false)) && (instances_ok P gt rest))
   | (List.cons (Inst.Interp f tps ts u) rest) =>

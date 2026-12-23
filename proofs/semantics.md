@@ -2833,7 +2833,8 @@ those of the arguments, and the instances are consistent when their types are
 the declared types of the function's parameters and result, with its type
 parameters standing for the instance's type arguments, and the body of each
 type checks at its result type, in the context of its parameter types, and
-the type arguments of each are types of the program's sorts (`instances-ok`). An instance is thus determined by the function and its type
+the type arguments of each are as many as the function's type parameters and are types of
+the program's sorts (`instances-ok`). An instance is thus determined by the function and its type
 arguments, so that consistent instances of different values agree.
 The check takes the uninterpreted functions likewise, as instances of another
 kind (`Interp`): an uninterpreted function at type arguments, with the types of
@@ -3816,7 +3817,8 @@ through one variable is admissible where the other is.
               ((Ok (FunDef _ tparams ids pts r body))
                 (let ((sub (zip-params tparams tps)))
                   (and
-                    (and (and (ids-fit-exactly ids ts) (declared-types (program-sorts P) tps))
+                    (and (and (and (ids-fit-exactly ids ts) (ids-fit-exactly tparams tps))
+                        (declared-types (program-sorts P) tps))
                       (and (= (erase-all ts) (erase-all (subst-types sub pts)))
                         (= (erase u) (erase (subst-type sub r)))))
                     (is-type (erase u) (type-of P gt sub (zip-params ids ts) body)))))

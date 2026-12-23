@@ -1848,7 +1848,7 @@ theorem bag_remove_rr {v w : Value} (hv : EV v w) : ∀ (xs ys : List BagEntry),
     rw [value_eq_eq hR hx hv]
     split
     · split
-      · exact hr
+      · exact bag_remove_rr hv xs ys hr
       · rr_step (bag_remove_rr hv xs ys hr) with zs hz
         simp [RR, EB, hx, show equiv_bag _ zs = true from hz]
     · exact trivial
@@ -1907,7 +1907,7 @@ theorem map_remove_rr {k l : Value} (hk : EV k l) : ∀ (xs ys : List MapEntry),
     rw [value_eq_eq hR hx hk]
     split
     · split
-      · exact hr
+      · exact map_remove_rr hk xs ys hr
       · rr_step (map_remove_rr hk xs ys hr) with zs hz
         simp [RR, EM, hx, hv, show equiv_map _ zs = true from hz]
     · exact trivial
