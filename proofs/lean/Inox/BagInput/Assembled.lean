@@ -1,6 +1,7 @@
 -- SPDX-License-Identifier: Apache-2.0
 import Inox.BagInput.Functions
 import Inox.BagInput.EncodedAdmits
+import Inox.BagInput.FnsForward
 
 /-!
 # A solution of the input with bags gives an oracle and a solution of the encoded input
@@ -158,6 +159,22 @@ theorem fns_applyBack (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hok :
     ⟨Inox.AsmConverse.detEncoded hB hSo hFn ha hR1 (he.hyps ha) (ftOf_same hsame),
       Inox.AsmConverse.detBacked hB hSo hFn ha hR1 (he.hyps ha) (hHB ha) (ftOf_same hsame)⟩) hf
 
+/-- The checks of the functions of a coverage that the assembled solution takes: of the lambdas `es`
+of the encoded input (`capLamsCheck`), of the types of functions (`fnKindsIbCheck`,
+`fnKindsAdmitCheck`, `fnsForwardCheck`), and the totality of the functions of the signature. -/
+def fnsCheck (C : Coverage) (S : CSig) (g : List (Id × Kind) → Expr → Kind)
+    (lams : List (List Param × Expr)) (es : List LamEntry) : Bool :=
+  capLamsCheck C.names S C.elems g lams C.fnKinds es && fnKindsIbCheck C.names C.fnKinds &&
+    fnKindsAdmitCheck C S C.elems && fnsForwardCheck C && C.sig.sig.totalFns
+
+theorem fnsCheck_sound {C : Coverage} {S : CSig} {g : List (Id × Kind) → Expr → Kind}
+    {lams : List (List Param × Expr)} {es : List LamEntry} (h : fnsCheck C S g lams es = true) :
+    capLamsCheck C.names S C.elems g lams C.fnKinds es = true ∧
+      fnKindsIbCheck C.names C.fnKinds = true ∧ fnKindsAdmitCheck C S C.elems = true ∧
+      fnsForwardCheck C = true ∧ (sigOf C).totalFns = true := by
+  simp only [fnsCheck, Bool.and_eq_true] at h
+  exact ⟨h.1.1.1.1, h.1.1.1.2, h.1.1.2, h.1.2, h.2⟩
+
 /-- **A solution of the input with bags gives an oracle that admits the lambdas of the encoded input
 and a solution of the encoded input under it**, where the checks hold. -/
 theorem solution_admitsLams (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
@@ -166,13 +183,11 @@ theorem solution_admitsLams (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
     (htot : R0.total = Re.total)
     {Ls : List LambdaEntry} (hf : FnsForward O C R0 Re Ls) {plain : Ty → Prop}
     (he : FnsEncoded (fnOracle O C R0 Re Ls) C R0 Re plain)
-    (ht : (sigOf C).totalFns = true)
     (hHB : C.sig.asms = true →
       Inox.AsmConverse.HypsB (fnOracle O C R0 Re Ls) R0.program C.names (elemsAt C) (sigOf C))
     {S : CSig} (hS : S.sig = sigOf C) {g : List (Id × Kind) → Expr → Kind}
     {lams : List (List Param × Expr)} {es : List LamEntry}
-    (hcl : capLamsCheck C.names S C.elems g lams C.fnKinds es = true)
-    (hG : fnKindsIbCheck C.names C.fnKinds = true) (hk : fnKindsAdmitCheck C S C.elems = true)
+    (hfc : fnsCheck C S g lams es = true)
     (hin : ∀ ps b ctx ps' b', (ps', b', ctx) ∈ es → (ps, b) ∈ lams → ∀ u vars,
       (∀ x kx, (capKinds C.names C.fnKinds ctx).lookup x = some kx → occurs_free x (.Lambda ps b) = true →
         ∃ v, lookup_var vars x = .Ok v ∧ CapQ O R0.program C.names C.fnKinds ctx x v) →
@@ -181,6 +196,7 @@ theorem solution_admitsLams (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
     ∃ O1 : Oracle, O1.Sound ∧ O1.Answered ∧ O1.Respects ∧ O1.ExtCoherent ∧
       O1.AdmitsLams Re.program es ∧
       ∃ vs', InputSolution O1 Re vs' := by
+  obtain ⟨hcl, hG, hk, -, ht⟩ := fnsCheck_sound hfc
   have hsame : FnTyping.SameFns R0.program Re.program := by
     simp only [FnTyping.SameFns, InputRead.program, htot]
   refine ⟨fnOracle O C R0 Re Ls, encOracle_sound hO hTW hR hne, encOracle_answered hO hTW hR hne,
