@@ -13575,7 +13575,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
   have hEqS := link_noOwnEq L R
   have hKp : KeepsEq O R.program (linkProgram R r L0) (L.sig R).kinds (CodeTy O R L) (L.sig R).cmap
       (codesT O R.program cd) (linkCT O cd R L) (L.sig R).eqSorts (L.sig R).clSorts :=
-    keepsEq_plain (K := (L.sig R).cmap) hO hC.ctorInj hC.eqKinds hC.clKinds hEqS hC.noEq codesT_plain
+    keepsEq_plain (K := (L.sig R).cmap) hO hC.ctorInj hC.eqKinds hC.clKinds hEqS hC.noEq codesT_plain codeTy_clo
   -- the function values of the variables of the input, by their codes, and the graph of the
   -- functions that their applications call
   have hU := unintsCheck_spec hυ
@@ -13783,7 +13783,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
     fun f o g' ks k h _ => hGf f o g' ks k h
   have hSrc : Source noGraph (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O R.program
       (linkProgram R r L0) (L.sig R) (codesT O R.program cd) (CodeTy O R L) (linkCT O cd R L) :=
-    source_none hO hC hEqS codesT_plain (fun _ => trivial)
+    source_none hO hC hEqS codesT_plain codeTy_clo (fun _ => trivial)
       (fun _ _ => rfl) fun _ _ => rfl
   have hGe : ∀ e ∈ r.equations,
       appGraph cd O R L (codesT O R.program cd) (dataOf r) (sigOf e).name = none := by

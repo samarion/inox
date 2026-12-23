@@ -1823,6 +1823,15 @@ for one of the refinements of the result, the refinement is false at some argume
 the parameters hold (`refinedNegs_ok`,
 [`TypedTerms/FnForalls.lean`](../Inox/TypedTerms/FnForalls.lean)).
 
+### Quantifiers over propositions
+
+The body of a quantifier may be a proposition: the membership of a function value in a set, an equality
+of sets of function values, or another quantifier. The query has such a quantifier as an assumption
+under the guards of its parameters, and its body is lowered as the propositions outside of quantifiers
+are (`plowIn`), in the context of the parameters, within 5 quantifiers of each other (`quantProp`,
+`lowerForallP_sound`, [`Joined/ForallProps.lean`](../Inox/Joined/ForallProps.lean)). A proposition never
+gets stuck, so the quantifier skips none of its instances.
+
 ### Quantifiers that are false
 
 A constraint that is the negation of a quantifier over integers and booleans is

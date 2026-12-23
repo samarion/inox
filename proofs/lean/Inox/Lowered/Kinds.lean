@@ -3713,6 +3713,10 @@ def eqLKts (E : Id → Bool) : List LK → Bool
   | k :: ks => eqLKt E k && eqLKts E ks
 end
 
+/-- The kinds of the elements of sets that `S` builds: those of `clK`. An insertion compares the
+elements without function values inside only, which doesn't get the input stuck. -/
+def LSig.insOk (S : LSig) (k : LK) : Bool := clK S.eqSorts S.clSorts k
+
 /-- The kinds of the elements of sets that `S` compares as their lowerings: those of `clK`. Under
 partial functions, those that the semantics always compares, since comparing function values gets the
 input stuck and not the lowered program, which compares their codes. -/
@@ -3800,7 +3804,7 @@ def foldArm (S : LSig) (Γ : Id → Option (Expr × LK)) (chk : LK → Expr → 
     (k : LK) (e e' : Expr) : Bool :=
   match k, flat e, flat e' with
   | .mset A el, some es, some es' =>
-    S.clOk el && (flatTy e).all (storedAtB S.tenv A) &&
+    S.insOk el && (flatTy e).all (storedAtB S.tenv A) &&
       ((!S.isPartial || es.all (varAt Γ el)) && foldOk (chk el) es es' || litArm (chk el) e e')
   | _, _, _ => false
 
