@@ -54,7 +54,7 @@ theorem inputSolution_of_semantic {O : Oracle} (hT : O.Answered)
 program of its input, no values of its variables, of their types, make its constraints hold in
 the semantics, whatever the interpretations of its uninterpreted functions, of their types. -/
 theorem certify_sound_semantic {O : Oracle} (sound : LogosSound) (hty : Inox.Extend.LogosTyping)
-    (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.Respects) (hTW : O.Answered)
+    (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.Respects) (hTW : ∀ P, O.TypingWF P)
     {certificate : Logos.Sexp} (h : certify certificate = true) {R : InputRead}
     (hR : readInput certificate = .ok R) :
     ∀ (is : List Interpretation), InputRead.InterpsTyped O { R with interps := is } →
@@ -62,6 +62,6 @@ theorem certify_sound_semantic {O : Oracle} (sound : LogosSound) (hty : Inox.Ext
       ∀ vs, ¬ SemanticSolution O { R with interps := is } vs :=
   fun is hit hC vs hs =>
     certify_sound sound hty hO hEC hRsp hTW h hR is hit vs
-      (inputSolution_of_semantic (hTW R.program) hC hs)
+      (inputSolution_of_semantic (hTW R.program).toAnswered hC hs)
 
 end Inox.Certify
