@@ -606,7 +606,7 @@ theorem declared_lt
             show ((match lookup_sort ss s with | .Ok _ => true | _ => false) &&
               declared_types ss (erase_all (subst_types sub tps))) = true
             rw [Bool.and_eq_true]
-            exact ⟨sort_declared_of_invariant_ok hc.1.1,
+            exact ⟨sort_declared_of_invariant_ok hc.1.1.1,
               declared_erase_all ss _ (declared_subst_types hsub _ hp.1)⟩
           · cases hT
   | FunctionInvocation g tps args =>

@@ -192,6 +192,8 @@ theorem adt_check {fs : List FunDef} {cs : List Constructor} {ss : List ADTSort}
     (hf : field_types cs ss s tps c = some fts)
     (hc : value_checks O (.Program fs cs ss is' eqv ft) gt0 L0 (.ADTType s tps) (.ADTV c vtps xs) = true)
     (hr : Rel O P N R E T0 Ko S (kindOf K (.ADTType s tps)) (.ADTV c vtps xs) (.ADTV c tps' xs'))
+    (hq : equality_ok ss gt0 s tps fts = true → ∀ fts', erase_all fts' = encTys N (erase_all fts) →
+      equality_ok ss' g s (encTys N (erase_all tps)) fts' = true)
     (h : ∀ p ∈ (erase_all fts).zip xs',
       value_checks O (.Program fs' cs' ss' is2 eqv2 ft2) g L' (encTy N (erase p.1)) p.2 = true) :
     value_checks O (.Program fs' cs' ss' is2 eqv2 ft2) g L' (encTy N (erase (.ADTType s tps)))
@@ -199,7 +201,7 @@ theorem adt_check {fs : List FunDef} {cs : List Constructor} {ss : List ADTSort}
   have hc' := hc
   rw [value_checks] at hc'
   simp only [hf, Bool.and_eq_true, decide_eq_true_eq] at hc'
-  obtain ⟨rfl, hvs⟩ := hc'
+  obtain ⟨⟨rfl, hqk⟩, hvs⟩ := hc'
   obtain ⟨htps, hlen⟩ := rel_adt_tps hr
   subst htps
   obtain ⟨fts0, hf0, he0⟩ := field_types_erase hf
@@ -207,7 +209,8 @@ theorem adt_check {fs : List FunDef} {cs : List Constructor} {ss : List ADTSort}
   simp only [erase, encTy]
   rw [value_checks]
   simp only [hf', Bool.and_eq_true, decide_eq_true_eq]
-  refine ⟨by rw [erase_all_enc, erase_all_erase_all], ?_⟩
+  refine ⟨⟨by rw [erase_all_enc, erase_all_erase_all],
+    hq hqk _ (by rw [erase_all_enc, he0])⟩, ?_⟩
   rw [erase_all_enc, he0]
   have := values_check_enc (O := O) (N := N) (P' := .Program fs' cs' ss' is2 eqv2 ft2) (gt' := g)
     (L' := L') (ts := erase_all fts) (xs' := xs')
@@ -265,7 +268,13 @@ theorem qHooks
         (encTy N (erase p.1)) p.2 = true)
       (fun p g g' hA h => value_checks_mono hA _ _ (Nat.lt_succ_self _) _ h) ((erase_all fts).zip xs')
       (fun p hp => hq p hp fun hg => hng (.adt (List.of_mem_zip hp).2 hg))
-    exact ⟨g, hok, hfo, adt_check (fun _ _ _ _ _ h => hF.fieldsEnc h) hf hc hr hall⟩
+    obtain ⟨gE, hokE, hfoE, hcall, -⟩ := value_insts (L := []) hF hgt (by simp)
+    have hA : InstAgree (instL g) (instL (gE ++ g)) := instAgree_shadow hokE hok hfoE
+    refine ⟨gE ++ g, instances_ok_append hokE hok hfoE, funsOk_append hfoE hfo,
+      adt_check (fun _ _ _ _ _ h => hF.fieldsEnc h) hf hc hr
+        (fun hqk _ hfe => equality_ok_append _
+          (equality_ok_enc hF hgt hokE hcall hfe (equality_ok_erase hqk)))
+        fun p hp => value_checks_mono hA _ _ (Nat.lt_succ_self _) _ (hall p hp)⟩
   set := by
     intro u t xs t' xs' hc hr hq hng
     have hk : Fo S (kindOf K u) := by
@@ -298,8 +307,14 @@ theorem qHooks
         obtain ⟨y, n⟩ := e
         exact entriesRel_right hys y n he fun hg =>
           hng (.adt List.mem_cons_self (gap_encodeEntries he hg)))
-    exact ⟨g, hok, hfo, bag_check hF.bags hF.bagSort hF.wrap (hB.erased _) hc
-      (entriesRel_mono hys fun y n hm _ => hall _ hm) hr⟩
+    obtain ⟨gE, hokE, hfoE, -, -, -, heq⟩ := value_insts (L := [encTy N (erase u)]) hF hgt
+      (by simp [erase_encTy_erase])
+    have hA : InstAgree (instL g) (instL (gE ++ g)) := instAgree_shadow hokE hok hfoE
+    refine ⟨gE ++ g, instances_ok_append hokE hok hfoE, funsOk_append hfoE hfo,
+      bag_check hF.bags hF.bagSort hF.wrap (hB.erased _)
+        (equality_ok_append _ (wrap_equality_ok hF (erase_encTy_erase u) (heq _ (by simp)))) hc
+        (entriesRel_mono hys fun y n hm _ =>
+          value_checks_mono hA _ _ (Nat.lt_succ_self _) _ (hall (.BagEntry y n) hm)) hr⟩
   map := by
     intro k w kt vt xs d kt' vt' xs' d' hc hr hq hd hng
     have hk : Fo S (kindOf K k) := by

@@ -178,6 +178,7 @@ structure TreeAt (N : Names) (inv bi eq : Id) (fs : List FunDef) (cs : List Cons
   sel : selector_type cs ss N.wbag [encTy N t] N.tree = some (.ADTType N.bag [encTy N t])
   get : ∃ nm itps ts u, find_instance gt' N.get [encTy N t] = some (.Instance nm itps ts u) ∧
     erase_all ts = [.ADTType N.bag [encTy N t], encTy N t] ∧ erase u = .IntegerType
+  eqOk : equality_ok ss gt' N.wbag [encTy N t] [.ADTType N.bag [encTy N t]] = true
 
 theorem TreeAt.leaf (h : TreeAt N inv bi eq fs' cs' ss' is2 eqv2 ft2 gt' sub' A t) :
     type_of (.Program fs' cs' ss' is2 eqv2 ft2) gt' sub' c (.ADT N.leaf [A] []) =
@@ -206,7 +207,7 @@ theorem TreeAt.wrapT (h : TreeAt N inv bi eq fs' cs' ss' is2 eqv2 ft2 gt' sub' A
     (htr : type_of (.Program fs' cs' ss' is2 eqv2 ft2) gt' sub' c tr = some (.ADTType N.bag [encTy N t])) :
     type_of (.Program fs' cs' ss' is2 eqv2 ft2) gt' sub' c (.ADT N.wrap [A] [tr]) =
       some (.ADTType N.wbag [encTy N t]) :=
-  wrap_typed h.wrap h.subst h.erased h.eqTree htr
+  wrap_typed h.wrap h.subst h.erased h.eqTree h.eqOk htr
 
 theorem TreeAt.tree (h : TreeAt N inv bi eq fs' cs' ss' is2 eqv2 ft2 gt' sub' A t) {b : Expr}
     (hb : type_of (.Program fs' cs' ss' is2 eqv2 ft2) gt' sub' c b = some (.ADTType N.wbag [encTy N t])) :
@@ -461,6 +462,9 @@ structure TypesFit (N : Names) (K : EncCfg) (cs : List Constructor) (ss : List A
     field_types cs' ss' s (encTys N tps) c = some (encTys N fts)
   inv : ∀ c s tps, ctor_sort cs c = some s → invariant_ok ss gt s tps = true →
     invariant_ok ss' gt' s (encTys N tps) = true
+  /-- The custom equalities of the sorts have instances at the encoded types. -/
+  eqOkC : ∀ c s tps fts, ctor_sort cs c = some s → equality_ok ss gt s tps fts = true →
+    equality_ok ss' gt' s (encTys N tps) (encTys N fts) = true
   sel : ∀ s tps sel T, selector_type cs ss s tps sel = some T →
     selector_type cs' ss' s (encTys N tps) sel = some (encTy N T)
   /-- The equalities of the sorts are kept. -/
@@ -481,6 +485,9 @@ structure TypesFit (N : Names) (K : EncCfg) (cs : List Constructor) (ss : List A
   get : ∀ t, erase t = t → eq_type ss (eq_sorts cs ss true) true t = true → U (encTy N t) →
     ∃ nm itps ts u, find_instance gt' N.get [encTy N t] = some (.Instance nm itps ts u) ∧
       erase_all ts = [.ADTType N.bag [encTy N t], encTy N t] ∧ erase u = .IntegerType
+  /-- The encoded bags' equality has an instance at the types of elements. -/
+  eqOk : ∀ t, erase t = t → eq_type ss (eq_sorts cs ss true) true t = true → U (encTy N t) →
+    equality_ok ss' gt' N.wbag [encTy N t] [.ADTType N.bag [encTy N t]] = true
   /-- The types that the encoder gives the elements of the trees are those of the elements, once
   substituted and erased; the variables that it binds are fresh. -/
   elemOp : ∀ t, erase t = t → eq_type ss (eq_sorts cs ss true) true t = true →
@@ -551,6 +558,7 @@ theorem TypesFit.treeAt (hF : TypesFit N K cs ss cs' ss' gt gt' sub U)
     simp [eq_type, eq_types, sort_has_equality, hbag, hF.treeSort, sort_arity_fits, ids_fit, this]
   sel := hF.treeSel t ht
   get := hF.get t ht hq hU
+  eqOk := hF.eqOk t ht hq hU
 
 /-- The type of the elements of the trees of an operation on bags. -/
 theorem TypesFit.opElem (hF : TypesFit N K cs ss cs' ss' gt gt' sub U) {t : Ty} (ht : erase t = t)
@@ -1444,7 +1452,7 @@ theorem enc_typed_lt (hF : TypesFit N K cs ss cs' ss' gt gt' sub U)
           simp only [hcs, hfs, hats] at hT
           split at hT
           · cases hT; rename_i h
-            obtain ⟨⟨hinv, hat⟩, heq⟩ := h
+            obtain ⟨⟨⟨hinv, hqk⟩, hat⟩, heq⟩ := h
             obtain ⟨-, eargs⟩ := ihtl args hats
             refine ⟨by simp [erase, erase_all_erase_all], ?_⟩
             · subst hat
@@ -1456,11 +1464,11 @@ theorem enc_typed_lt (hF : TypesFit N K cs ss cs' ss' gt gt' sub U)
                 · exact .inr (eq_types_encTys (by simp [hw]) hF.hasEq hF.eqSorts hF.arity _ h)
               simp only [enc]; rw [type_of]
               simp only [eraseAll_subst_enc, hF.ctor ctor s hcs, hF.fields ctor s _ fts hcs hfs, eargs,
-                hF.inv ctor s _ hcs hinv, erase_all_enc, encTy, true_and]
+                hF.inv ctor s _ hcs hinv, hF.eqOkC ctor s _ _ hcs hqk, erase_all_enc, encTy]
               simp only [Bool.not_eq_true] at heq'
               simp only [dite_eq_ite, ite_eq_left_iff, reduceCtorEq, imp_false, not_and, not_or,
                 Bool.not_eq_true]
-              intro _ _; rcases heq' with h | h <;> simp_all
+              rcases heq' with h | h <;> simp_all
           · cases hT
   | FunctionInvocation g tps args =>
     simp only [type_of] at hT

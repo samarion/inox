@@ -255,7 +255,7 @@ theorem leaf_typed (hS : HasSort N inv bi (.Program fs' cs' ss' is2 eqv2 ft2))
       some (.ADTType N.bag [encTy N t]) := by
   obtain ⟨_, hbag, hleaf⟩ := hS
   simp [type_of, subst_types, erase_all, hA, ctor_sort, hleaf, field_types, hbag, type_of_list, hI,
-    sort_has_equality, param_types]
+    sort_has_equality, param_types, equality_ok]
 
 theorem node_typed (hP : HasBags N (.Program fs' cs' ss' is2 eqv2 ft2))
     (hS : HasSort N inv bi (.Program fs' cs' ss' is2 eqv2 ft2))
@@ -270,7 +270,7 @@ theorem node_typed (hP : HasBags N (.Program fs' cs' ss' is2 eqv2 ft2))
   obtain ⟨_, hbag, _⟩ := hS
   rw [type_of]
   simp [subst_types, erase_all, hA, ctor_sort, hnode, field_types, hbag, type_of_list, hI,
-    sort_has_equality, param_types, subst_type, zip_params, ctx_type, erase, he, ha, hl, hr]
+    sort_has_equality, param_types, subst_type, zip_params, ctx_type, erase, he, ha, hl, hr, equality_ok]
 
 theorem elem_typed (hP : HasBags N (.Program fs' cs' ss' is2 eqv2 ft2))
     (hS : HasSort N inv bi (.Program fs' cs' ss' is2 eqv2 ft2))
@@ -284,11 +284,12 @@ theorem elem_typed (hP : HasBags N (.Program fs' cs' ss' is2 eqv2 ft2))
   obtain ⟨_, hbag, _⟩ := hS
   rw [type_of]
   simp [subst_types, erase_all, hA, ctor_sort, helem, field_types, hbag, type_of_list, hI,
-    sort_has_equality, param_types, subst_type, zip_params, ctx_type, erase, he, hk, hm]
+    sort_has_equality, param_types, subst_type, zip_params, ctx_type, erase, he, hk, hm, equality_ok]
 
 theorem wrap_typed (hW : HasWrap N eq (.Program fs' cs' ss' is2 eqv2 ft2))
     (hA : erase (subst_type sub' A) = encTy N t) (he : erase (encTy N t) = encTy N t)
-    (hE : eq_type ss' (eq_sorts cs' ss' true) true (.ADTType N.bag [encTy N t]) = true) {tr : Expr}
+    (hE : eq_type ss' (eq_sorts cs' ss' true) true (.ADTType N.bag [encTy N t]) = true)
+    (hQ : equality_ok ss' gt' N.wbag [encTy N t] [.ADTType N.bag [encTy N t]] = true) {tr : Expr}
     (htr : type_of (.Program fs' cs' ss' is2 eqv2 ft2) gt' sub' c tr = some (.ADTType N.bag [encTy N t])) :
     type_of (.Program fs' cs' ss' is2 eqv2 ft2) gt' sub' c (.ADT N.wrap [A] [tr]) =
       some (.ADTType N.wbag [encTy N t]) := by
@@ -296,7 +297,7 @@ theorem wrap_typed (hW : HasWrap N eq (.Program fs' cs' ss' is2 eqv2 ft2))
   rw [type_of]
   simp [subst_types, erase_all, hA, ctor_sort, hwrap, field_types, hwbag, type_of_list,
     sort_has_equality, param_types, subst_type, zip_params, ctx_type, erase, he, htr, invariant_ok,
-    eq_types, hE]
+    eq_types, hE, hQ]
 
 end Blocks
 
