@@ -28,7 +28,7 @@ theorem param_types_dflt (Ts : List Ty) : param_types (Ts.map (.Param "$x")) = T
 mutual
 theorem dfltE_tc {cs : List Constructor} {ss : List ADTSort}
     {GT : List (Id × List Ty × List Ty × Ty)} :
-    ∀ {T : Ty} {e : Expr} {Γ : List (Id × Ty)}, dfltE T = some e →
+    ∀ {T : Ty} {e : Expr} {Γ : List (Id × Ty)}, dfltE (compSorts cs ss) T = some e →
       tcE cs ss GT [] Γ e = some (erase T)
   | .IntegerType, _, _, h | .BooleanType, _, _, h | .UnitType, _, _, h | .RealType, _, _, h => by
     simp only [dfltE, Option.some.injEq] at h; subst h; simp [tcE, erase]
@@ -40,10 +40,14 @@ theorem dfltE_tc {cs : List Constructor} {ss : List ADTSort}
     simp only [List.lookup_nil] at this
     simp [tcE, tcL, erase, this, erase_erase]
   | .BagType T, _, _, h => by
-    simp only [dfltE, Option.some.injEq] at h; subst h
-    have := esubst_nil T
-    simp only [List.lookup_nil] at this
-    simp [tcE, tcP, erase, this, erase_erase]
+    simp only [dfltE] at h
+    split at h
+    · next hE =>
+      cases h
+      have := esubst_nil T
+      simp only [List.lookup_nil] at this
+      simp [tcE, tcP, erase, this, erase_erase, hE]
+    · cases h
   | .TupleType Ts, _, _, h => by
     simp only [dfltE, Option.map_eq_some_iff] at h
     obtain ⟨es, h, rfl⟩ := h
@@ -59,7 +63,7 @@ theorem dfltE_tc {cs : List Constructor} {ss : List ADTSort}
   | .SigmaType _ _, _, _, h => by simp [dfltE] at h
 theorem dfltEs_tc {cs : List Constructor} {ss : List ADTSort}
     {GT : List (Id × List Ty × List Ty × Ty)} :
-    ∀ {Ts : List Ty} {es : List Expr} {Γ : List (Id × Ty)}, dfltEs Ts = some es →
+    ∀ {Ts : List Ty} {es : List Expr} {Γ : List (Id × Ty)}, dfltEs (compSorts cs ss) Ts = some es →
       tcL cs ss GT [] Γ es = some (erase_all Ts)
   | [], _, _, h => by simp only [dfltEs, Option.some.injEq] at h; subst h; simp [tcL, erase_all]
   | T :: Ts, _, _, h => by
@@ -72,8 +76,8 @@ theorem dfltEs_tc {cs : List Constructor} {ss : List ADTSort}
 end
 
 /-- A function value of a type of functions that has a default one, whose applications get stuck. -/
-def stuckV : Ty → Value
-  | .FunctionType Ts U => match dfltE U with
+def stuckV (E : List Id) : Ty → Value
+  | .FunctionType Ts U => match dfltE E U with
     | some b => .ClosureV (Ts.map (.Param "$x")) (.Assume (.BooleanLiteral false) b) (.Env [] [])
     | none => .UnitV
   | _ => .UnitV
@@ -82,7 +86,7 @@ variable {O : Oracle} {P : Program} {cd : Ty → Value → Int}
 
 /-- No application of `stuckV` has a value. -/
 theorem stuckV_apply (T : Ty) (n : Int) (xs : List Value) (r : Value) :
-    apply O P true n (stuckV T) xs ≠ .Ok r := by
+    apply O P true n (stuckV (compP P) T) xs ≠ .Ok r := by
   intro h
   unfold stuckV at h
   split at h
@@ -99,7 +103,7 @@ theorem stuckV_apply (T : Ty) (n : Int) (xs : List Value) (r : Value) :
 
 
 /-- The default function value of a type is of the erased type. -/
-theorem dfltV_tcv {T : Ty} {v : Value} (h : dfltV T = some v) : TCV O P (erase T) v := by
+theorem dfltV_tcv {T : Ty} {v : Value} (h : dfltV (compP P) T = some v) : TCV O P (erase T) v := by
   cases T <;> simp only [dfltV, reduceCtorEq] at h
   case FunctionType Ts U =>
   obtain ⟨b, hb, rfl⟩ := Option.map_eq_some_iff.mp h
@@ -108,7 +112,8 @@ theorem dfltV_tcv {T : Ty} {v : Value} (h : dfltV T = some v) : TCV O P (erase T
     (fun x T a hx => by simp [ibVarTy] at hx) tyAgree_nil
   simpa only [param_types_dflt, esubsts_nil, erase, erase_erase] using this
 
-theorem stuckV_tcv {T : Ty} {v : Value} (h : dfltV T = some v) : TCV O P (erase T) (stuckV T) := by
+theorem stuckV_tcv {T : Ty} {v : Value} (h : dfltV (compP P) T = some v) :
+    TCV O P (erase T) (stuckV (compP P) T) := by
   cases T <;> simp only [dfltV, reduceCtorEq] at h
   case FunctionType Ts U =>
   obtain ⟨b, hb, rfl⟩ := Option.map_eq_some_iff.mp h
@@ -123,7 +128,8 @@ theorem stuckV_tcv {T : Ty} {v : Value} (h : dfltV T = some v) : TCV O P (erase 
 function value, `v`. -/
 def DfltAt (O : Oracle) (P : Program) (cd : Ty → Value → Int) (T : Ty) (v : Value) (j : Int) :
     Prop :=
-  dfltV (erase T) = some v ∧ ∀ T' w, erase T' = erase T → TCV O P (erase T) w → cd T' w ≠ j
+  dfltV (compP P) (erase T) = some v ∧ ∀ T' w, erase T' = erase T → TCV O P (erase T) w →
+    cd T' w ≠ j
 
 /-- The integer `j` stands for the function value `v` at the type `T`: it is its code, or the code of
 no function value of the type, and `v` is the default one. -/
@@ -139,7 +145,7 @@ theorem codeOf_erase {T T' : Ty} (h : erase T = erase T') {v : Value} {j : Int}
   simpa only [CodeOf, DfltAt, h] using hv
 
 /-- Every integer stands for a function value of a type that has a default one. -/
-theorem codeOf_total {T : Ty} (h : (dfltV (erase T)).isSome = true) (j : Int) :
+theorem codeOf_total {T : Ty} (h : (dfltV (compP P) (erase T)).isSome = true) (j : Int) :
     ∃ v, CodeOf O P cd T v j ∧ TCV O P (erase T) v := by
   by_cases hj : ∃ T' w, erase T' = erase T ∧ TCV O P (erase T) w ∧ cd T' w = j
   · obtain ⟨T', w, hT, hw, hj⟩ := hj
@@ -199,7 +205,7 @@ isn't among them. -/
 theorem typedCodeOf_stuckV (hO : O.Sound) {P' : Program} (hTW : O.TypingWF P')
     (hC : ClassCodes O P cd) {T T0 : Ty} (h0 : erase T0 = erase T) {Ts : List Ty} {U : Ty}
     (hT : erase T = .FunctionType Ts U) {w : Value}
-    (hw : TypedCodeOf O P cd T w (cd T0 (stuckV (erase T0)))) {xs : List Value}
+    (hw : TypedCodeOf O P cd T w (cd T0 (stuckV (compP P) (erase T0)))) {xs : List Value}
     (hxs : SelfTs O P Ts xs) (n : Int) (r : Value) : apply O P true n w xs ≠ .Ok r := by
   intro ha
   obtain ⟨⟨T1, h1, h⟩ | ⟨hd, hn⟩, -⟩ := hw
@@ -250,7 +256,7 @@ theorem codesT_all (cd : Ty → Value → Int) (T : Ty) (v : Value) :
 
 mutual
 /-- A lowering with codes is one with those of `allCd`. -/
-theorem lowOf_all {K : Id → Option Id} :
+theorem lowOf_all {K : Id → List Ty → Option Id} :
     ∀ {v w : Value}, LowOf cd K v w → LowOf (allCd O P cd) K v w
   | .ClosureV ps b e, _, .clo T => by
     have h := LowOf.clo (cd := allCd O P cd) (K := K) (ps := ps) (b := b) (e := e)
@@ -262,14 +268,14 @@ theorem lowOf_all {K : Id → Option Id} :
     rw [lowerV_other (cd' := allCd O P cd .UnitType) hc ht ha]
     exact .other hc ht ha
 /-- `lowOf_all`, position by position. -/
-theorem lowOfs_all {K : Id → Option Id} :
+theorem lowOfs_all {K : Id → List Ty → Option Id} :
     ∀ {vs ws : List Value}, LowOfs cd K vs ws → LowOfs (allCd O P cd) K vs ws
   | _, _, .nil => .nil
   | _, _, .cons h hs => .cons (lowOf_all h) (lowOfs_all hs)
 end
 
 /-- What holds of the lowerings with the codes of `allCd` holds of those with codes. -/
-theorem invLow_of_all {Pin Pout : Program} {K I : Id → Option Id}
+theorem invLow_of_all {Pin Pout : Program} {K : Id → List Ty → Option Id} {I : Id → Option Id}
     (h : InvLow (allCd O P cd) O Pin Pout K I) : InvLow cd O Pin Pout K I :=
   fun s g hg T E w hw hr w' hw' => h s g hg T E w hw hr w' (lowOf_all hw')
 

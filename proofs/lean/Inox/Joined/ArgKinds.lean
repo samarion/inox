@@ -20,8 +20,7 @@ open Inox.Semantics Inox.Lowered Inox.Bridge Inox.Encoded
 open Smtm Eo SmtEval
 
 mutual
-/-- Every value of the type `T` of the query is one that a value of the kind `k` is lowered to by
-its shape (`VR`), where the pairs of `A` are sorts of the input and datatypes of the query of which
+/-- Every value of the type `T` of the query is one that a value of the kind `k` is lowered to, where the pairs of `A` are sorts of the input and datatypes of the query of which
 this holds. -/
 def backB (A : List (Id × Id)) : LK → Ty → Bool
   | .int, .IntegerType | .bool, .BooleanType | .real, .RealType | .str, .StringType => true
@@ -30,6 +29,8 @@ def backB (A : List (Id × Id)) : LK → Ty → Bool
   | .bv s w, .BVType s' w' => decide (s = s') && decide (w = w')
   | .data s, .ADTType s' [] => A.contains (s, s')
   | .tuple ks, .TupleType Ts => backsB A ks Ts
+  | .char, .BVType s w => decide (s = false ∧ w = 16)
+  | .sbv w, .BVType s w' => decide (s = false ∧ w = w')
   | _, _ => false
 /-- `backB` of each kind and type. -/
 def backsB (A : List (Id × Id)) : List LK → List Ty → Bool
@@ -38,13 +39,13 @@ def backsB (A : List (Id × Id)) : List LK → List Ty → Bool
   | _, _ => false
 end
 
-/-- Each constructor of a datatype of `A` is that of a constructor of its sort of the input, one of
-`cs`, whose fields `backB` accepts. -/
-def dataBackB (D : List Data) (K : Id → Option Id) (T : Id → Option (Id × List Ty × List LK))
-    (cs : List Id) (A : List (Id × Id)) : Bool :=
+/-- Each constructor of a datatype of `A` is that of a constructor of its sort of the input, at the
+type arguments of one of `cs`, whose fields `backB` accepts. -/
+def dataBackB (D : List Data) (K : Id → List Ty → Option Id) (T : Id → List Ty → Option (Id × List LK))
+    (cs : List (Id × List Ty)) (A : List (Id × Id)) : Bool :=
   A.all fun (s, s') => D.all fun d => decide (d.name ≠ s') || d.ctors.all fun (c', fs) =>
-    cs.any fun c => decide (K c = some c') && (match T c with
-      | some (s1, _, ks) => decide (s1 = s) && backsB A ks (fs.map Prod.snd)
+    cs.any fun (c, θ) => decide (K c θ = some c') && (match T c θ with
+      | some (s1, ks) => decide (s1 = s) && backsB A ks (fs.map Prod.snd)
       | none => false)
 
 mutual
@@ -61,91 +62,33 @@ def kindsPairs : List LK → List Ty → List (Id × Id)
 end
 
 /-- The pairs `A` with those that the fields of their constructors reach in `n` steps. -/
-def closePairs (D : List Data) (K : Id → Option Id) (T : Id → Option (Id × List Ty × List LK))
-    (cs : List Id) : Nat → List (Id × Id) → List (Id × Id)
+def closePairs (D : List Data) (K : Id → List Ty → Option Id) (T : Id → List Ty → Option (Id × List LK))
+    (cs : List (Id × List Ty)) : Nat → List (Id × Id) → List (Id × Id)
   | 0, A => A
   | n + 1, A => closePairs D K T cs n (A ++ A.flatMap fun (s, s') =>
       (D.filter (·.name == s')).flatMap fun (d : Data) => d.ctors.flatMap fun (c', fs) =>
-        cs.flatMap fun c => if K c = some c' then (match T c with
-          | some (s1, _, ks) => if s1 = s then kindsPairs ks (fs.map Prod.snd) else []
+        cs.flatMap fun (c, θ) => if K c θ = some c' then (match T c θ with
+          | some (s1, ks) => if s1 = s then kindsPairs ks (fs.map Prod.snd) else []
           | none => []) else []).eraseDups
 
-/-- `backB` at the kinds of the arguments, and the characters and the bit-vectors that the lowering
-reads without a sign. -/
-def argB (A : List (Id × Id)) : LK → Ty → Bool
-  | .char, .BVType s w => decide (s = false ∧ w = 16)
-  | .sbv w, .BVType s w' => decide (s = false ∧ w = w')
-  | k, T => backB A k T
-
-/-- `argB` of each kind and type. -/
-def argsB (A : List (Id × Id)) : List LK → List Ty → Bool
-  | [], [] => true
-  | k :: ks, T :: Ts => argB A k T && argsB A ks Ts
-  | _, _ => false
-
 /-- Every value of the types `Ts` of the query is one that values of the kinds `ks` of the input are
-lowered to, for the constructors `cs` of the input. -/
-def lamArgsB (D : List Data) (K : Id → Option Id) (T : Id → Option (Id × List Ty × List LK))
-    (cs : List Id) (ks : List LK) (Ts : List Ty) : Bool :=
+lowered to, for the constructors `cs` of the input at type arguments. -/
+def lamArgsB (D : List Data) (K : Id → List Ty → Option Id) (T : Id → List Ty → Option (Id × List LK))
+    (cs : List (Id × List Ty)) (ks : List LK) (Ts : List Ty) : Bool :=
   let A := closePairs D K T cs (D.length + 1) (kindsPairs ks Ts)
-  dataBackB D K T cs A && argsB A ks Ts
+  dataBackB D K T cs A && backsB A ks Ts
 
 section
-variable {K : Id → Option Id} {T : Id → Option (Id × List Ty × List LK)} {A : List (Id × Id)}
+variable [FunTyping] {D : List Data} {K : CMap} {cs : List (Id × List Ty)} {A : List (Id × Id)}
   {Cd : Id → Value → Prop} {C : Codes} {CT : DCodes}
 
 mutual
-/-- A value without function values of a kind that `backB` accepts, related by its shape, is related
-at its kind. -/
-theorem vk_of_back : ∀ (k : LK) {U : Ty} {v w : Value}, backB A k U = true → Has T Cd k v →
-    VR K C v w → has_closure v = false → VK K C k v w CT
-  | .tuple ks, U, v, w, h, hv, hr, hn => by
-    cases U <;> try (simp [backB] at h; done)
-    case TupleType Us =>
-    simp only [backB] at h
-    cases hr with
-    | tuple hs =>
-      simp only [VK]
-      exact vks_of_back ks h hv hs (by simpa [has_closure] using hn)
-    | prim hp => cases hv <;> simp [IsPrim] at hp
-    | _ => cases hv
-  | .int, _, _, _, _, _, hr, hn | .prim, _, _, _, _, _, hr, hn | .bool, _, _, _, _, _, hr, hn
-  | .real, _, _, _, _, _, hr, hn | .str, _, _, _, _, _, hr, hn | .bv _ _, _, _, _, _, _, hr, hn
-  | .data _, _, _, _, _, _, hr, hn => vk_of_vr_df rfl hr (.inr (.noClo hn))
-  | .any, U, _, _, h, _, _, _ | .code _, U, _, _, h, _, _, _ | .wrap _, U, _, _, h, _, _, _
-  | .set _, U, _, _, h, _, _, _ | .map _ _, U, _, _, h, _, _, _ | .mset _, U, _, _, h, _, _, _
-  | .mmap _ _, U, _, _, h, _, _, _ | .char, U, _, _, h, _, _, _ | .unit, U, _, _, h, _, _, _
-  | .sbv _, U, _, _, h, _, _, _ | .fn _ _, U, _, _, h, _, _, _ | .fp _ _, U, _, _, h, _, _, _
-  | .rm, U, _, _, h, _, _, _ => by cases U <;> simp [backB] at h
-theorem vks_of_back : ∀ (ks : List LK) {Us : List Ty} {vs ws : List Value},
-    backsB A ks Us = true → Has T Cd (.tuple ks) (.TupleV vs) → VRs K C vs ws →
-      any_has_closure vs = false → VKs K C ks vs ws CT
-  | [], _, _, _, _, .tupleNil, .nil, _ => by simp only [VKs]
-  | k :: ks, Us, _, _, h, .tupleCons h1 h2, .cons r1 r2, hn => by
-    cases Us with
-    | nil => simp [backsB] at h
-    | cons U Us =>
-      simp only [backsB, Bool.and_eq_true] at h
-      simp only [any_has_closure, Bool.or_eq_false_iff] at hn
-      simp only [VKs]
-      exact ⟨vk_of_back k h.1 h1 r1 hn.1, vks_of_back ks h.2 h2 r2 hn.2⟩
-end
-
-end
-
-section
-variable [FunTyping] {D : List Data} {K : Id → Option Id}
-  {T : Id → Option (Id × List Ty × List LK)} {cs : List Id} {A : List (Id × Id)}
-  {Cd : Id → Value → Prop} {C : Codes} {CT : DCodes}
-
-mutual
-theorem back_val (hA : dataBackB D K T cs A = true) : ∀ (w : Value) {k : LK} {U : Ty},
+theorem back_val (hA : dataBackB D K K.kinds cs A = true) : ∀ (w : Value) {k : LK} {U : Ty},
     backB A k U = true → HasV D w U →
-      ∃ v, Has T Cd k v ∧ VR K C v w ∧ has_closure v = false
+      ∃ v, Has K.kinds Cd k v ∧ VK K C k v w CT
   | w, k, U, h, hw => by
-    have prim : ∀ {k}, IsPrim w = true → Has T Cd k w →
-        ∃ v, Has T Cd k v ∧ VR K C v w ∧ has_closure v = false := fun hp hh =>
-      ⟨w, hh, .prim hp, by cases w <;> simp [IsPrim] at hp <;> simp [has_closure]⟩
+    have prim : ∀ {k : LK}, k.primLike = true → Has K.kinds Cd k w →
+        ∃ v, Has K.kinds Cd k v ∧ VK K C k v w CT := fun hp hh => ⟨w, hh, vk_primLike hp hh⟩
     unfold backB at h
     split at h
     case h_11 s s' =>
@@ -158,28 +101,36 @@ theorem back_val (hA : dataBackB D K T cs A = true) : ∀ (w : Value) {k : LK} {
         have h2 := List.all_eq_true.mp h1 _ hdD
         simp only [hd, ne_eq, not_true_eq_false, decide_false, Bool.false_or] at h2
         have h3 := List.all_eq_true.mp h2 _ (List.mem_of_getElem? hci)
-        obtain ⟨c, -, h4⟩ := List.any_eq_true.mp h3
+        obtain ⟨⟨c, tps⟩, -, h4⟩ := List.any_eq_true.mp h3
         simp only [Bool.and_eq_true, decide_eq_true_eq] at h4
         obtain ⟨hK, h4⟩ := h4
         split at h4
-        · next s1 tps ks hT =>
+        · next s1 ks hT =>
           simp only [Bool.and_eq_true, decide_eq_true_eq] at h4
           obtain ⟨rfl, h4⟩ := h4
-          obtain ⟨us, hH, hV, hn⟩ := back_vals hA vs h4 hvs
-          exact ⟨.ADTV c tps us, .data hT hH, .adt hK hV, by simpa [has_closure] using hn⟩
+          obtain ⟨us, hH, hV⟩ := back_vals hA vs h4 hvs
+          exact ⟨.ADTV c tps us, .data hT hH, vk_adt_iff.mpr ⟨_, _, _, _, _, rfl, hK, hT, hV⟩⟩
         · cases h4
     case h_12 ks Ts =>
       match w, hw with
       | .TupleV vs, hw =>
         simp only [HasV] at hw
-        obtain ⟨us, hH, hV, hn⟩ := back_vals hA vs h hw.2
-        exact ⟨.TupleV us, hH, .tuple hV, by simpa [has_closure] using hn⟩
+        obtain ⟨us, hH, hV⟩ := back_vals hA vs h hw.2
+        exact ⟨.TupleV us, hH, by simpa only [VK] using hV⟩
+    case h_13 =>
+      obtain ⟨rfl, rfl⟩ := of_decide_eq_true h
+      obtain ⟨x, rfl, -, h0, h1⟩ := hasV_bv hw
+      exact ⟨.CharV x, .char ⟨h0, h1⟩, by simp only [VK]; exact ⟨x, rfl, rfl, by decide, h0, h1⟩⟩
+    case h_14 =>
+      obtain ⟨rfl, rfl⟩ := of_decide_eq_true h
+      obtain ⟨x, rfl, hr⟩ := hasV_bv hw
+      exact ⟨.BVV true _ x, .sbv hr, by simp only [VK]; exact ⟨x, rfl, rfl, hr⟩⟩
     case h_10 s w0 s' w' =>
       simp only [Bool.and_eq_true, decide_eq_true_eq] at h
       obtain ⟨rfl, rfl⟩ := h
       obtain ⟨x, rfl, hr⟩ := hasV_bv hw
       exact prim rfl (.bv hr)
-    case h_13 => cases h
+    case h_15 => cases h
     all_goals
       cases w <;> try (no_hasV hw)
     case h_1 => exact prim rfl (.int _)
@@ -192,16 +143,16 @@ theorem back_val (hA : dataBackB D K T cs A = true) : ∀ (w : Value) {k : LK} {
       simp only [HasV] at hw
       exact prim rfl (.str hw)
     all_goals exact prim rfl (.prim rfl)
-theorem back_vals (hA : dataBackB D K T cs A = true) : ∀ (ws : List Value) {ks : List LK}
+theorem back_vals (hA : dataBackB D K K.kinds cs A = true) : ∀ (ws : List Value) {ks : List LK}
     {Us : List Ty}, backsB A ks Us = true → HasVs D ws Us →
-      ∃ vs, Has T Cd (.tuple ks) (.TupleV vs) ∧ VRs K C vs ws ∧ any_has_closure vs = false
+      ∃ vs, Has K.kinds Cd (.tuple ks) (.TupleV vs) ∧ VKs K C ks vs ws CT
   | [], ks, Us, h, hw => by
     cases Us with
     | cons => simp [HasVs] at hw
     | nil =>
       cases ks with
       | cons => simp [backsB] at h
-      | nil => exact ⟨[], .tupleNil, .nil, by simp [any_has_closure]⟩
+      | nil => exact ⟨[], .tupleNil, by simp only [VKs]⟩
   | w :: ws, ks, Us, h, hw => by
     cases Us with
     | nil => simp [HasVs] at hw
@@ -211,43 +162,18 @@ theorem back_vals (hA : dataBackB D K T cs A = true) : ∀ (ws : List Value) {ks
       | cons k ks =>
         simp only [backsB, Bool.and_eq_true] at h
         simp only [HasVs] at hw
-        obtain ⟨v, h1, h2, h3⟩ := back_val hA w h.1 hw.1
-        obtain ⟨vs, h4, h5, h6⟩ := back_vals hA ws h.2 hw.2
-        exact ⟨v :: vs, .tupleCons h1 h4, .cons h2 h5, by simp [any_has_closure, h3, h6]⟩
+        obtain ⟨v, h1, h2⟩ := back_val hA w h.1 hw.1
+        obtain ⟨vs, h4, h5⟩ := back_vals hA ws h.2 hw.2
+        exact ⟨v :: vs, .tupleCons h1 h4, by simp only [VKs]; exact ⟨h2, h5⟩⟩
 end
-
-theorem arg_back (hA : dataBackB D K T cs A = true) {k : LK} {U : Ty} {w : Value}
-    (h : argB A k U = true) (hw : HasV D w U) : ∃ v, Has T Cd k v ∧ VK K C k v w CT := by
-  unfold argB at h
-  split at h
-  · obtain ⟨rfl, rfl⟩ := of_decide_eq_true h
-    obtain ⟨x, rfl, -, h0, h1⟩ := hasV_bv hw
-    exact ⟨.CharV x, .char ⟨h0, h1⟩, by simp only [VK]; exact ⟨x, rfl, rfl⟩⟩
-  · obtain ⟨rfl, rfl⟩ := of_decide_eq_true h
-    obtain ⟨x, rfl, hr⟩ := hasV_bv hw
-    exact ⟨.BVV true _ x, .sbv hr, by simp only [VK]; exact ⟨x, rfl, rfl⟩⟩
-  · obtain ⟨v, h1, h2, h3⟩ := back_val (Cd := Cd) (C := C) hA w h hw
-    exact ⟨v, h1, vk_of_back k h h1 h2 h3⟩
-
-theorem args_back (hA : dataBackB D K T cs A = true) : ∀ {ks : List LK} {Us : List Ty}
-    {ws : List Value}, argsB A ks Us = true → List.Forall₂ (HasV D) ws Us →
-      ∃ vs, Has T Cd (.tuple ks) (.TupleV vs) ∧ VKs K C ks vs ws CT
-  | [], [], [], _, _ => ⟨[], .tupleNil, trivial⟩
-  | [], _ :: _, _, h, _ => by simp [argsB] at h
-  | _ :: _, [], _, h, _ => by simp [argsB] at h
-  | k :: ks, U :: Us, w :: ws, h, .cons hw hws => by
-    simp only [argsB, Bool.and_eq_true] at h
-    obtain ⟨v, h1, h2⟩ := arg_back (Cd := Cd) (C := C) (CT := CT) hA h.1 hw
-    obtain ⟨vs, h3, h4⟩ := args_back hA h.2 hws
-    exact ⟨v :: vs, .tupleCons h1 h3, by simp only [VKs]; exact ⟨h2, h4⟩⟩
 
 /-- **Values of the query of the types `Us` are ones that values of the input are lowered to**, for
 the kinds and types that `lamArgsB` accepts. -/
 theorem lamArgs_back {ks : List LK} {Us : List Ty} {ws : List Value}
-    (h : lamArgsB D K T cs ks Us = true) (hw : List.Forall₂ (HasV D) ws Us) :
-    ∃ vs, Has T Cd (.tuple ks) (.TupleV vs) ∧ VKs K C ks vs ws CT := by
+    (h : lamArgsB D K K.kinds cs ks Us = true) (hw : List.Forall₂ (HasV D) ws Us) :
+    ∃ vs, Has K.kinds Cd (.tuple ks) (.TupleV vs) ∧ VKs K C ks vs ws CT := by
   simp only [lamArgsB, Bool.and_eq_true] at h
-  exact args_back h.1 h.2 hw
+  exact back_vals h.1 ws h.2 (hasVs_iff.mpr hw)
 
 end
 

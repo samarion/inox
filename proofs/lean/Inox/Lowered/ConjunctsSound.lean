@@ -44,27 +44,29 @@ def TruthSound (S : LSig) (Γ : Id → Option (Expr × LK)) (O : Oracle) (Ps : P
 
 /-- The parameters `ps` of a quantifier of the input and those, `ps'`, of the quantifier of the
 query, of the kinds `ks`: the types of `leafTy` as it has them, an instance `ADTType s Ts` of a
-datatype as the sort `s'` of Logos that `M` pairs with it, a type parameter `a` as the datatype
+datatype, that `I` names, as the sort `s'` of Logos that `M` pairs with it, a type parameter `a` as the datatype
 `s'` that `W` wraps its integers in with the constructor `c`, and a type of functions that `F`
 gives the dispatcher `g` as the integers, which stand for its function values. -/
-def DataPs (W : Id → Option (Id × Id)) (F : Ty → Option Id) (M : List (Id × List Ty × Id)) :
+def DataPs (W : Id → Option (Id × Id)) (F : Ty → Option Id) (M : List (Id × List Ty × Id)) (I : Id → List Ty → Id) :
     List Param → List Param → List LK → Prop
   | [], [], [] => True
   | .Param _ T :: ps, .Param _ T' :: ps', k :: ks =>
     (leafTy T = some (T', k) ∨
-      (∃ s Ts s', T = .ADTType s Ts ∧ T' = .ADTType s' [] ∧ k = .data s ∧ (s, Ts, s') ∈ M) ∨
+      (∃ s Ts s', T = .ADTType s Ts ∧ T' = .ADTType s' [] ∧ k = .data (I s (erase_all Ts)) ∧
+        (s, Ts, s') ∈ M) ∨
       (∃ a c s', T = .TypeParameter a ∧ T' = .ADTType s' [] ∧ k = .wrap (a, c) ∧
         W a = some (c, s')) ∨
       ∃ g, T' = .IntegerType ∧ k = .code g ∧ F T = some g) ∧
-    DataPs W F M ps ps' ks
+    DataPs W F M I ps ps' ks
   | _, _, _ => False
 
 theorem dataParam_spec {W : Id → Option (Id × Id)} {F : Ty → Option Id}
-    {M : List (Id × List Ty × Id)} {x : Id}
+    {M : List (Id × List Ty × Id)}
+    {I : Id → List Ty → Id} {x : Id}
     {T : Ty} {p : Param} {k : LK}
-    (h : dataParam W F M x T = some (p, k)) :
+    (h : dataParam W F M I x T = some (p, k)) :
     (∃ T', leafTy T = some (T', k) ∧ p = .Param x T') ∨
-      (∃ s Ts s', T = .ADTType s Ts ∧ p = .Param x (.ADTType s' []) ∧ k = .data s ∧
+      (∃ s Ts s', T = .ADTType s Ts ∧ p = .Param x (.ADTType s' []) ∧ k = .data (I s (erase_all Ts)) ∧
         (s, Ts, s') ∈ M) ∨
       (∃ a c s', T = .TypeParameter a ∧ p = .Param x (.ADTType s' []) ∧ k = .wrap (a, c) ∧
         W a = some (c, s')) ∨
@@ -96,9 +98,10 @@ theorem dataParam_spec {W : Id → Option (Id × Id)} {F : Ty → Option Id}
       exact .inr (.inr (.inr ⟨g, rfl, rfl, hg⟩))
 
 theorem dataParams_spec {W : Id → Option (Id × Id)} {F : Ty → Option Id}
-    {M : List (Id × List Ty × Id)} :
+    {M : List (Id × List Ty × Id)}
+    {I : Id → List Ty → Id} :
     ∀ {ps : List Param} {xs : List Id} {ps' : List Param} {ks : List LK},
-    dataParams W F M ps xs = some (ps', ks) → DataPs W F M ps ps' ks ∧ param_ids ps' = xs
+    dataParams W F M I ps xs = some (ps', ks) → DataPs W F M I ps ps' ks ∧ param_ids ps' = xs
   | [], [], ps', ks, h => by
     simp only [dataParams, Option.some.injEq, Prod.mk.injEq] at h
     obtain ⟨rfl, rfl⟩ := h
@@ -126,7 +129,7 @@ the query over the sorts of Logos that `M` pairs with them, whose body is lowere
 holds with enough fuel. -/
 def DataTruthSound (S : LSig) (M : List (Id × List Ty × Id)) (Γ : Id → Option (Expr × LK))
     (O : Oracle) (Ps : Program) (env : Env) (G : Graph) (P : Program) (env' : Env) : Prop :=
-  ∀ qs b qs' ks b', DataPs S.wraps S.qfn M qs qs' ks → S.urefs = [] →
+  ∀ qs b qs' ks b', DataPs S.wraps S.qfn M S.instOf qs qs' ks → S.urefs = [] →
     Lowers S (forallsCtx Γ (param_ids qs) (param_ids qs') ks) b b' (propK b) →
     ∀ fuel, ftruth noGraph O Ps fuel env (.Forall qs b) = .Ok true →
       ∃ m : Int, ∀ f : Int, m ≤ f → ftruth G O P f env' (.Forall qs' b') = .Ok true
@@ -966,13 +969,13 @@ theorem lowerCEx_true (hO : O.Sound) {n : Nat} {Γ : Id → Option (Expr × LK)}
   (lowerCEx_eval hO hL hCS hDS hRS hRC hbl hFS hX h hc hcs).imp fun _ h f hf => Inox.FMono.ftruth_of_bool (h f hf)
 
 /-- `lowers_eval` gives `LowSound`: a Boolean is a primitive value, which the lowering keeps. -/
-theorem lowSound_of_eval (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Funs Ps P S) (hC : Ctors Ps P S)
-    (hG : ∀ f g ks k, S.funs f = some (g, ks, k) → G g = none)
+theorem lowSound_of_eval (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Funs O Ps P S) (hC : Ctors Ps P S)
+    (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → G g = none)
     (hApp : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w →
       ∀ j B, C j = some B → B w →
-      ∀ vs vs', Has S.kinds Cd (.tuple ks) (.TupleV vs) → VKs S.ctors C ks vs vs' →
+      ∀ vs vs', Has S.kinds Cd (.tuple ks) (.TupleV vs) → VKs S.cmap C ks vs vs' →
         ∀ fuel r, fapply noGraph O Ps fuel w vs = .Ok r → Has S.kinds Cd k r ∧
-          ∃ r', VK S.ctors C k r r' ∧ ∃ gg, G g = some gg ∧ gg (.IntV j :: vs') = .Ok r')
+          ∃ r', VK S.cmap C k r r' ∧ ∃ gg, G g = some gg ∧ gg (.IntV j :: vs') = .Ok r')
     (hUn : ∀ f c g, S.unints f = some (c, g) → ∀ fuel vs r, unintEval O Ps fuel f vs = .Ok r →
       ∃ w j B, Cd g w ∧ C j = some B ∧ B w ∧ fapply noGraph O Ps fuel w vs = .Ok r ∧
         ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j) ∧
@@ -980,9 +983,9 @@ theorem lowSound_of_eval (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF
           ∃ gt, G t = some gt ∧ gt [.IntV j] = .Ok (.BoolV true)) ∧
         ∀ t, S.restyp f t = true → ∀ ks k, S.apps g = some (ks, k) →
           Has S.kinds Cd (.tuple ks) (.TupleV vs) →
-          ∀ v', VK S.ctors C k r v' →
+          ∀ v', VK S.cmap C k r v' →
           ∃ gt, G t = some gt ∧ gt [v'] = .Ok (.BoolV true))
-    (hUnT : ∀ f θ c g, S.unintsT f = some (θ, c, g) → ∀ fuel vs r,
+    (hUnT : ∀ f θ c g, S.unintsT f θ = some (c, g) → ∀ fuel vs r,
       unintEvalAt O Ps fuel f θ vs = .Ok r →
       ∃ w j B, Cd g w ∧ C j = some B ∧ B w ∧ fapply noGraph O Ps fuel w vs = .Ok r ∧
         ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j))
@@ -997,27 +1000,27 @@ theorem lowSound_of_eval (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF
     (hMerge : MapsOk G O P S)
     (hBase : S.urefs ≠ [] → BaseSound G O Ps P C Cd S) (hPS : PartialOk G O Ps P S C Cd)
     {Θ : List (Id × Ty)} {Γ : Id → Option (Expr × LK)} {B : Int} {env env' : Env}
-    (hΓ : EnvOk G O P S.ctors C S.kinds Cd B Γ env env') (hTy : TyOk O Θ env) :
+    (hΓ : EnvOk G O P S.cmap C S.kinds Cd B Γ env env') (hTy : TyOk O Θ env) :
     LowSound (S.at Θ) Γ O Ps env G P env' := by
   intro e e' h fuel b hv
   obtain ⟨_, v', hvk, B', _, hf⟩ := lowers_eval (CT := DCodes.all) hO hTW hF hC hG
-    (by simpa only [codesAt_plain (CT := DCodes.all) rfl] using hApp)
-    (by simpa only [codesAt_plain (CT := DCodes.all) rfl] using hUn)
-    (by simpa only [codesAt_plain (CT := DCodes.all) rfl] using hUnT)
-    hGF hLamC hInl hRef hMerge hBase (fun h => nomatch h) hPS fuel.toNat h B env env' hΓ hTy fuel (Int.self_le_toNat fuel) _ hv
-  have : v' = .BoolV b := vr_prim (K := S.ctors) (C := C) hvk rfl
+    (by simpa only [codesAt_all] using hApp)
+    (by simpa only [codesAt_all] using hUn)
+    (by simpa only [codesAt_all] using hUnT)
+    hGF hLamC hInl hRef hMerge hBase hPS fuel.toNat h B env env' hΓ hTy fuel (Int.self_le_toNat fuel) _ hv
+  have : v' = .BoolV b := any_prim hvk rfl
   subst this
   exact ⟨max fuel B', fun f hm => hf f hm⟩
 
 
 /-- `lowers_truth` and `inline_truth` give `TruthSound`. -/
-theorem truthSound_of_truth {CT : DCodes} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Funs Ps P S) (hC : Ctors Ps P S)
-    (hG : ∀ f g ks k, S.funs f = some (g, ks, k) → G g = none)
+theorem truthSound_of_truth {CT : DCodes} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Funs O Ps P S) (hC : Ctors Ps P S)
+    (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → G g = none)
     (hApp : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w →
       ∀ j B, codesAt CT g C j = some B → B w →
-      ∀ vs vs', Has S.kinds Cd (.tuple ks) (.TupleV vs) → VKs S.ctors C ks vs vs' CT →
+      ∀ vs vs', Has S.kinds Cd (.tuple ks) (.TupleV vs) → VKs S.cmap C ks vs vs' CT →
         ∀ fuel r, fapply noGraph O Ps fuel w vs = .Ok r → Has S.kinds Cd k r ∧
-          ∃ r', VK S.ctors C k r r' CT ∧ ∃ gg, G g = some gg ∧ gg (.IntV j :: vs') = .Ok r')
+          ∃ r', VK S.cmap C k r r' CT ∧ ∃ gg, G g = some gg ∧ gg (.IntV j :: vs') = .Ok r')
     (hUn : ∀ f c g, S.unints f = some (c, g) → ∀ fuel vs r, unintEval O Ps fuel f vs = .Ok r →
       ∃ w j B, Cd g w ∧ codesAt CT g C j = some B ∧ B w ∧ fapply noGraph O Ps fuel w vs = .Ok r ∧
         ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j) ∧
@@ -1025,9 +1028,9 @@ theorem truthSound_of_truth {CT : DCodes} (hO : O.Sound) {PW : Program} (hTW : O
           ∃ gt, G t = some gt ∧ gt [.IntV j] = .Ok (.BoolV true)) ∧
         ∀ t, S.restyp f t = true → ∀ ks k, S.apps g = some (ks, k) →
           Has S.kinds Cd (.tuple ks) (.TupleV vs) →
-          ∀ v', VK S.ctors C k r v' CT →
+          ∀ v', VK S.cmap C k r v' CT →
           ∃ gt, G t = some gt ∧ gt [v'] = .Ok (.BoolV true))
-    (hUnT : ∀ f θ c g, S.unintsT f = some (θ, c, g) → ∀ fuel vs r,
+    (hUnT : ∀ f θ c g, S.unintsT f θ = some (c, g) → ∀ fuel vs r,
       unintEvalAt O Ps fuel f θ vs = .Ok r →
       ∃ w j B, Cd g w ∧ codesAt CT g C j = some B ∧ B w ∧ fapply noGraph O Ps fuel w vs = .Ok r ∧
         ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j))
@@ -1041,26 +1044,26 @@ theorem truthSound_of_truth {CT : DCodes} (hO : O.Sound) {PW : Program} (hTW : O
     (hRef : RefsOk G O Ps C Cd S CT)
     (hMerge : MapsOk G O P S)
     (hBase : S.urefs ≠ [] → BaseSound G O Ps P C Cd S CT)
-    (hDk : CT.plain = false → ∀ c, CT.fk c = (S.kinds c).map (fun x => x.2.2)) (hPS : PartialOk G O Ps P S C Cd CT)
+    (hPS : PartialOk G O Ps P S C Cd CT)
     {Γ : Id → Option (Expr × LK)} {B : Int} {env env' : Env}
-    (hΓ : EnvOk G O P S.ctors C S.kinds Cd B Γ env env' CT) (hTy : TyOk O S.tenv env) :
+    (hΓ : EnvOk G O P S.cmap C S.kinds Cd B Γ env env' CT) (hTy : TyOk O S.tenv env) :
     TruthSound S Γ O Ps env G P env' := by
   have hS : S.at S.tenv = S := by cases S; rfl
   refine ⟨fun e e' h hp _ hr => ?_, fun _ _ _ _ _ _ _ _ hf ht hθ hp hp' himp h _ hr =>
-    inline_truth_imp hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hDk hPS hf ht hθ hp hp'
+    inline_truth_imp hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS hf ht hθ hp hp'
       himp h hΓ hTy hr⟩
   rw [← hS] at h
-  exact lowers_truth hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hDk hPS (Θ := S.tenv)
+  exact lowers_truth hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS (Θ := S.tenv)
     (by simpa [propK, hp] using h) hΓ hTy hr
 
 /-- `TruthSound` at the instance `Θ` of the type parameters, as in the body of a function at a call. -/
-theorem truthSound_at {CT : DCodes} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Funs Ps P S) (hC : Ctors Ps P S)
-    (hG : ∀ f g ks k, S.funs f = some (g, ks, k) → G g = none)
+theorem truthSound_at {CT : DCodes} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Funs O Ps P S) (hC : Ctors Ps P S)
+    (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → G g = none)
     (hApp : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w →
       ∀ j B, codesAt CT g C j = some B → B w →
-      ∀ vs vs', Has S.kinds Cd (.tuple ks) (.TupleV vs) → VKs S.ctors C ks vs vs' CT →
+      ∀ vs vs', Has S.kinds Cd (.tuple ks) (.TupleV vs) → VKs S.cmap C ks vs vs' CT →
         ∀ fuel r, fapply noGraph O Ps fuel w vs = .Ok r → Has S.kinds Cd k r ∧
-          ∃ r', VK S.ctors C k r r' CT ∧ ∃ gg, G g = some gg ∧ gg (.IntV j :: vs') = .Ok r')
+          ∃ r', VK S.cmap C k r r' CT ∧ ∃ gg, G g = some gg ∧ gg (.IntV j :: vs') = .Ok r')
     (hUn : ∀ f c g, S.unints f = some (c, g) → ∀ fuel vs r, unintEval O Ps fuel f vs = .Ok r →
       ∃ w j B, Cd g w ∧ codesAt CT g C j = some B ∧ B w ∧ fapply noGraph O Ps fuel w vs = .Ok r ∧
         ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j) ∧
@@ -1068,9 +1071,9 @@ theorem truthSound_at {CT : DCodes} (hO : O.Sound) {PW : Program} (hTW : O.Typin
           ∃ gt, G t = some gt ∧ gt [.IntV j] = .Ok (.BoolV true)) ∧
         ∀ t, S.restyp f t = true → ∀ ks k, S.apps g = some (ks, k) →
           Has S.kinds Cd (.tuple ks) (.TupleV vs) →
-          ∀ v', VK S.ctors C k r v' CT →
+          ∀ v', VK S.cmap C k r v' CT →
           ∃ gt, G t = some gt ∧ gt [v'] = .Ok (.BoolV true))
-    (hUnT : ∀ f θ c g, S.unintsT f = some (θ, c, g) → ∀ fuel vs r,
+    (hUnT : ∀ f θ c g, S.unintsT f θ = some (c, g) → ∀ fuel vs r,
       unintEvalAt O Ps fuel f θ vs = .Ok r →
       ∃ w j B, Cd g w ∧ codesAt CT g C j = some B ∧ B w ∧ fapply noGraph O Ps fuel w vs = .Ok r ∧
         ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j))
@@ -1084,15 +1087,14 @@ theorem truthSound_at {CT : DCodes} (hO : O.Sound) {PW : Program} (hTW : O.Typin
     (hRef : RefsOk G O Ps C Cd S CT)
     (hMerge : MapsOk G O P S)
     (hBase : S.urefs ≠ [] → BaseSound G O Ps P C Cd S CT)
-    (hDk : CT.plain = false → ∀ c, CT.fk c = (S.kinds c).map (fun x => x.2.2))
     (hPS : PartialOk G O Ps P S C Cd CT)
     {Γ : Id → Option (Expr × LK)} {B : Int} {env env' : Env}
-    (hΓ : EnvOk G O P S.ctors C S.kinds Cd B Γ env env' CT) {Θ : List (Id × Ty)} (hTy : TyOk O Θ env) :
+    (hΓ : EnvOk G O P S.cmap C S.kinds Cd B Γ env env' CT) {Θ : List (Id × Ty)} (hTy : TyOk O Θ env) :
     TruthSound (S.at Θ) Γ O Ps env G P env' := by
   refine ⟨fun e e' h hp _ hr => ?_, fun _ _ _ _ _ _ _ _ hf ht hθ hp hp' himp h _ hr =>
-    inline_truth_imp hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hDk hPS (Θ := Θ) hf ht hθ
+    inline_truth_imp hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS (Θ := Θ) hf ht hθ
       hp hp' himp h hΓ hTy hr⟩
-  exact lowers_truth hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hDk hPS (Θ := Θ)
+  exact lowers_truth hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS (Θ := Θ)
     (by simpa [propK, hp] using h) hΓ hTy hr
 end
 

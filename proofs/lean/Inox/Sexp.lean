@@ -119,7 +119,7 @@ where
 
 /-- A typing of a value whose meaning is part of the formula: that of an element of a domain,
 under a binder (`contract-domain`, `free-domain`, `membership-domain`), unlike that of a free
-variable (`free`), which the solutions are typed by (`Inox.TypedSolutions`). -/
+variable (`free`), which the solutions are typed by. -/
 def domainMode : Sexp → Bool
   | .atom m => m.startsWith "\"" && m.endsWith "-domain\""
   | _ => false

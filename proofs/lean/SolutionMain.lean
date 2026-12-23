@@ -105,11 +105,14 @@ def factsLeft (r : TermSteps) (X : List Smtm.SmtTerm) (cov : Eo.Term → Bool) :
 /-- What fails of `rulesCheck R r L`, where the input `R` is linked with the query of `r`. -/
 def diagnoseRules (R : Inox.Joined.InputRead) (r : TermSteps) (L : Inox.Joined.Link)
     (remaining : Bool) : Report :=
+  let clash := r.fresh.filter fun st =>
+    !apart (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
+      { r with fresh := [st] }
   match firstFailing [
       ("the input is not linked with the query once the steps are arranged", fun _ => linkedCheck R r L),
       ("the assumptions of the proof are not those of its steps", fun _ => Inox.Rules.closedCheck r),
-      ("a fresh symbol is a function of the program or a variable of the query", fun _ =>
-        apart (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r),
+      ("a fresh symbol is a function of the program or a variable of the query: " ++
+        ", ".intercalate (clash.filterMap fun st => (asConst (__eo_to_smt st.const)).map fun c => String.ofList (c.1.map Char.ofNat)), fun _ => clash.isEmpty),
       ("the intended model of the steps is not shown to exist", fun _ => Inox.Rules.intendedCheck r)] with
   | some why => { stage := 4, why }
   | none =>
@@ -125,6 +128,9 @@ def diagnoseRules (R : Inox.Joined.InputRead) (r : TermSteps) (L : Inox.Joined.L
 def diagnoseLinked (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (remaining : Bool)
     (R : Inox.Joined.InputRead) : Option Report :=
   let L0 := Inox.Joined.Link.choose certificate checked R r
+  let ps := Inox.Joined.chooseParts R r L0
+  let R := R.addParts ps
+  let L0 := L0.addParts ps
   let ws := Inox.Joined.witDiffs R r L0
   let R := R.addVarsL ws
   let L := L0.addWits ws

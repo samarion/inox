@@ -743,7 +743,7 @@ theorem ibVarTy_filter {x y : Id} {T : Ty} : ∀ {Γ : List (Id × Ty)},
 
 /-- The variables of a context have values of their types. -/
 theorem ctxT_ok [FunTyping] {M : SmtModel} {C : Codes} {CT : DCodes} (hO : O.Sound) {P : Program}
-    (hTW : O.TypingWF P) (hF : HasTyFields P) {D : List Data} {K : Id → Option Id}
+    (hTW : O.TypingWF P) (hF : HasTyFields P) {D : List Data} {K : CMap}
     {tenv : List TypeBinding} (hE : HasTyEnv (pSs P) tenv) :
     ∀ {ctx : List CVar} {bs : List Binding}, CtxOk D O P K C CT M tenv ctx bs →
       EnvT O P (ctxT (pSs P) tenv ctx) bs
@@ -769,7 +769,7 @@ def boolT (R : InputRead) (tenv : List TypeBinding) (ctx : List CVar) (p : Expr)
 
 theorem boolT_ok [FunTyping] {M : SmtModel} {C : Codes} {CT : DCodes} (hO : O.Sound)
     (hRsp : O.Respects) {R : InputRead} (hTW : O.TypingWF R.program) (hit : R.InterpsTyped O)
-    {D : List Data} {K : Id → Option Id} {tenv : List TypeBinding} {ctx : List CVar}
+    {D : List Data} {K : CMap} {tenv : List TypeBinding} {ctx : List CVar}
     {bs : List Binding} {p : Expr} (h : boolT R tenv ctx p = true)
     (hc : CtxOk D O R.program K C CT M tenv ctx bs) :
     ∃ b, Evs O R.program (.Env tenv bs) p (.BoolV b) := by

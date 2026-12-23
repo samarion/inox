@@ -24,7 +24,7 @@ variable {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} {C : Codes}
 /-- The values `us` of the parameters of a quantifier of the input and those, `us'`, of the
 parameters of the quantifier of the query, of the kinds `ks`: each is of its kind and related to
 the other. -/
-def DataVs (K : Id → Option Id) (T : Id → Option (Id × List Ty × List LK)) (Cd : Id → Value → Prop)
+def DataVs (K : CMap) (T : Id → List Ty → Option (Id × List LK)) (Cd : Id → Value → Prop)
     (C : Codes) (CT : DCodes) : List LK → List Value → List Value → Prop
   | [], [], [] => True
   | k :: ks, u :: us, u' :: us' => Has T Cd k u ∧ VK K C k u u' CT ∧ DataVs K T Cd C CT ks us us'
@@ -32,7 +32,7 @@ def DataVs (K : Id → Option Id) (T : Id → Option (Id × List Ty × List LK))
 
 /-- Binding a parameter of the input to a value of its kind and the parameter of the query to
 the value it is lowered to keeps the variables of `Γ` related. -/
-theorem envOk_forallV {K : Id → Option Id} {T : Id → Option (Id × List Ty × List LK)} {B : Int}
+theorem envOk_forallV {K : CMap} {T : Id → List Ty → Option (Id × List LK)} {B : Int}
     {Γ : Id → Option (Expr × LK)} {tys tys' : List TypeBinding} {vars vars' : List Binding}
     {x x' : Id} {k : LK} {u u' : Value}
     (h : EnvOk G O P K C T Cd B Γ (.Env tys vars) (.Env tys' vars') CT) (hk : Has T Cd k u)
@@ -71,7 +71,7 @@ theorem envOk_forallV {K : Id → Option Id} {T : Id → Option (Id × List Ty �
 
 /-- The variables of `Γ` in the body of a quantifier, where its parameters are the values `us` in
 the input and `us'` in the query. -/
-theorem envOk_forallsV {K : Id → Option Id} {T : Id → Option (Id × List Ty × List LK)} {B : Int}
+theorem envOk_forallsV {K : CMap} {T : Id → List Ty → Option (Id × List LK)} {B : Int}
     {Γ : Id → Option (Expr × LK)} {tys tys' : List TypeBinding} {vars vars' : List Binding}
     (h : EnvOk G O P K C T Cd B Γ (.Env tys vars) (.Env tys' vars') CT) :
     ∀ {xs xs' : List Id} {ks : List LK} {us us' : List Value} {bs bs' : List Binding},
@@ -114,7 +114,7 @@ theorem leafTy_up (hO : O.Sound) {T T' : Ty} {k : LK} (hk : leafTy T = some (T',
     (w : Value) :
     O.WF (.has_type P E' w T') ∧
       (O.has_type P E' w T' = true → ∃ u, O.has_type Ps E u T = true ∧
-        Has S.kinds Cd k u ∧ VK S.ctors C k u w CT) := by
+        Has S.kinds Cd k u ∧ VK S.cmap C k u w CT) := by
   unfold leafTy at hk
   split at hk
   · cases hk
@@ -123,7 +123,7 @@ theorem leafTy_up (hO : O.Sound) {T T' : Ty} {k : LK} (hk : leafTy T = some (T',
     cases w <;> simp [primOf, keptTy, prim_has_type] at h
     obtain ⟨⟨rfl, rfl⟩, h⟩ := h
     rw [show pow2 16 = 65536 by simp [pow2_eq_pow]] at h
-    refine ⟨.CharV _, ?_, .char h, _, rfl, rfl⟩
+    refine ⟨.CharV _, ?_, .char h, _, rfl, rfl, by decide, h.1, h.2⟩
     rw [hO.has_type _ _ _ _ (by wf_leaf)]
     simpa [prim_has_type] using h
   · cases hk
@@ -153,7 +153,8 @@ theorem leafTy_up (hO : O.Sound) {T T' : Ty} {k : LK} (hk : leafTy T = some (T',
       rw [has_type_kept hO (by simpa [keptTy] using hw)] at h
       cases w <;> simp [primOf, keptTy, prim_has_type] at h
       obtain ⟨-, ⟨rfl, rfl⟩, h0, h1⟩ := h
-      refine ⟨.BVV true _ _, ?_, .sbv ⟨hw, h0, by rwa [pow2_eq_pow] at h1⟩, _, rfl, rfl⟩
+      have hb : BvOk _ _ := ⟨hw, h0, by rwa [pow2_eq_pow] at h1⟩
+      refine ⟨.BVV true _ _, ?_, .sbv hb, _, rfl, rfl, hb⟩
       rw [hO.has_type _ _ _ _ (by wf_leaf)]
       simp [prim_has_type, h0, h1]
     · cases hk
@@ -163,7 +164,7 @@ theorem leafTy_up (hO : O.Sound) {T T' : Ty} {k : LK} (hk : leafTy T = some (T',
       refine ⟨kept_wf hkt, fun h => ?_⟩
       rw [has_type_kept hO hkt] at h
       obtain ⟨hk', hp⟩ := has_primOf (K := S.kinds) (Cd := Cd) ⟨hkt, rfl⟩ h
-      exact ⟨w, by rw [has_type_kept hO hkt]; exact h, hk', vk_prim (primK_plain _) hp⟩
+      exact ⟨w, by rw [has_type_kept hO hkt]; exact h, hk', vk_self (primK_sub _) hk'⟩
     · cases hk
 
 /-- A value `w` of the type `T'` of a parameter of the query of `DataPs` is lowered from a value of
@@ -174,21 +175,21 @@ theorem data_param_up (hO : O.Sound) (hTW : O.TypingWF Ps) {up : Value → Value
     (hWW : ∀ a c s', S.wraps a = some (c, s') → ∀ E v, O.WF (.has_type P E v (.ADTType s' [])))
     {T T' : Ty} {k : LK}
     (hk : leafTy T = some (T', k) ∨
-      (∃ s Ts s', T = .ADTType s Ts ∧ T' = .ADTType s' [] ∧ k = .data s ∧ (s, Ts, s') ∈ M) ∨
+      (∃ s Ts s', T = .ADTType s Ts ∧ T' = .ADTType s' [] ∧ k = .data (S.instOf s (erase_all Ts)) ∧ (s, Ts, s') ∈ M) ∨
       (∃ a c s', T = .TypeParameter a ∧ T' = .ADTType s' [] ∧ k = .wrap (a, c) ∧
         S.wraps a = some (c, s')) ∨
       ∃ g, T' = .IntegerType ∧ k = .code g ∧ S.qfn T = some g)
     {E : Env} (E' : Env) (hE : env_types E = []) (w : Value) :
     O.WF (.has_type P E' w T') ∧
       (O.has_type P E' w T' = true → ∃ u, O.has_type Ps E u T = true ∧
-        Has S.kinds Cd k u ∧ VK S.ctors C k u w CT) := by
+        Has S.kinds Cd k u ∧ VK S.cmap C k u w CT) := by
   rcases hk with hlf | ⟨s, Ts, s', rfl, rfl, rfl, hm⟩ |
     ⟨a, c, s', rfl, rfl, rfl, hwr⟩ | ⟨g, rfl, rfl, hg⟩
   · exact leafTy_up hO hlf w
   · refine ⟨hWF s Ts s' hm E' w, fun h => ?_⟩
-    obtain ⟨h1, h2, h3, h4⟩ := hU.data w s Ts s' E E' hm hE h
+    obtain ⟨h1, h3, h4⟩ := hU.data w s Ts s' E E' hm hE h
     exact ⟨up w, h1, by simpa [fieldKindOfTy] using h3,
-      vk_of_vr_df rfl h2 (by simpa [fieldKindOfTy] using h4)⟩
+      by simpa [fieldKindOfTy] using h4⟩
   · refine ⟨hWW a c s' hwr E' w, fun h => ?_⟩
     obtain ⟨i, rfl⟩ := hU.wrap w a c s' E' hwr h
     have hl : lookup_type (env_types E) a = none := by rw [hE]; rfl
@@ -207,12 +208,12 @@ theorem data_up (hO : O.Sound) (hTW : O.TypingWF Ps) {up : Value → Value}
     {M : List (Id × List Ty × Id)} (hU : UpOk G O Ps P S C Cd up M CT)
     (hWF : ∀ s Ts s', (s, Ts, s') ∈ M → ∀ E v, O.WF (.has_type P E v (.ADTType s' [])))
     (hWW : ∀ a c s', S.wraps a = some (c, s') → ∀ E v, O.WF (.has_type P E v (.ADTType s' []))) :
-    ∀ {qs qs' : List Param} {ks : List LK}, DataPs S.wraps S.qfn M qs qs' ks → ∀ (E E' : Env),
+    ∀ {qs qs' : List Param} {ks : List LK}, DataPs S.wraps S.qfn M S.instOf qs qs' ks → ∀ (E E' : Env),
       env_types E = [] →
       (∀ vs', O.WF (.params_have_types P E' vs' qs')) ∧
       ∀ vs', O.params_have_types P E' vs' qs' = true →
         ∃ us, O.params_have_types Ps E us qs = true ∧
-          DataVs S.ctors S.kinds Cd C CT ks us vs'
+          DataVs S.cmap S.kinds Cd C CT ks us vs'
   | [], [], [], _, E, E', hE => by
     have hw : ∀ vs', O.WF (.params_have_types P E' vs' []) := fun vs' => by
       cases vs' <;> wf_leaf
@@ -255,14 +256,15 @@ theorem data_up (hO : O.Sound) (hTW : O.TypingWF Ps) {up : Value → Value}
       simp only [Bool.and_eq_true]
       exact ⟨hPs, hr'⟩
 
-theorem dataVs_len {K : Id → Option Id} {T : Id → Option (Id × List Ty × List LK)} :
+theorem dataVs_len {K : CMap} {T : Id → List Ty → Option (Id × List LK)} :
     ∀ {ks : List LK} {us us' : List Value}, DataVs K T Cd C CT ks us us' → us.length = us'.length
   | [], [], [], _ => rfl
   | _ :: _, _ :: _, _ :: _, ⟨_, _, h⟩ => by simp only [List.length_cons, dataVs_len h]
 
 theorem dataPs_ids_len {W : Id → Option (Id × Id)} {F : Ty → Option Id}
-    {M : List (Id × List Ty × Id)} :
-    ∀ {qs qs' : List Param} {ks : List LK}, DataPs W F M qs qs' ks →
+    {M : List (Id × List Ty × Id)}
+    {I : Id → List Ty → Id} :
+    ∀ {qs qs' : List Param} {ks : List LK}, DataPs W F M I qs qs' ks →
       (param_ids qs').length = (param_ids qs).length
   | [], [], [], _ => rfl
   | .Param _ _ :: _, .Param _ _ :: _, _ :: _, ⟨_, h⟩ => by
@@ -271,13 +273,13 @@ theorem dataPs_ids_len {W : Id → Option (Id × Id)} {F : Ty → Option Id}
 /-- `DataTruthSound`: where a quantifier of the input over integers, Booleans and the datatypes
 that `M` pairs with sorts of Logos holds, the one of the query over these sorts, with the body
 lowered from its body, holds. -/
-theorem dataTruthSound_of (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Ps P S) (hC : Ctors Ps P S)
-    (hG : ∀ f g ks k, S.funs f = some (g, ks, k) → G g = none)
+theorem dataTruthSound_of (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs O Ps P S) (hC : Ctors Ps P S)
+    (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → G g = none)
     (hApp : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w →
       ∀ j B, codesAt CT g C j = some B → B w →
-      ∀ vs vs', Has S.kinds Cd (.tuple ks) (.TupleV vs) → VKs S.ctors C ks vs vs' CT →
+      ∀ vs vs', Has S.kinds Cd (.tuple ks) (.TupleV vs) → VKs S.cmap C ks vs vs' CT →
         ∀ fuel r, fapply noGraph O Ps fuel w vs = .Ok r → Has S.kinds Cd k r ∧
-          ∃ r', VK S.ctors C k r r' CT ∧ ∃ gg, G g = some gg ∧ gg (.IntV j :: vs') = .Ok r')
+          ∃ r', VK S.cmap C k r r' CT ∧ ∃ gg, G g = some gg ∧ gg (.IntV j :: vs') = .Ok r')
     (hUn : ∀ f c g, S.unints f = some (c, g) → ∀ fuel vs r, unintEval O Ps fuel f vs = .Ok r →
       ∃ w j B, Cd g w ∧ codesAt CT g C j = some B ∧ B w ∧ fapply noGraph O Ps fuel w vs = .Ok r ∧
         ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j) ∧
@@ -285,9 +287,9 @@ theorem dataTruthSound_of (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Ps P S
           ∃ gt, G t = some gt ∧ gt [.IntV j] = .Ok (.BoolV true)) ∧
         ∀ t, S.restyp f t = true → ∀ ks k, S.apps g = some (ks, k) →
           Has S.kinds Cd (.tuple ks) (.TupleV vs) →
-          ∀ v', VK S.ctors C k r v' CT →
+          ∀ v', VK S.cmap C k r v' CT →
           ∃ gt, G t = some gt ∧ gt [v'] = .Ok (.BoolV true))
-    (hUnT : ∀ f θ c g, S.unintsT f = some (θ, c, g) → ∀ fuel vs r,
+    (hUnT : ∀ f θ c g, S.unintsT f θ = some (c, g) → ∀ fuel vs r,
       unintEvalAt O Ps fuel f θ vs = .Ok r →
       ∃ w j B, Cd g w ∧ codesAt CT g C j = some B ∧ B w ∧ fapply noGraph O Ps fuel w vs = .Ok r ∧
         ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j))
@@ -299,16 +301,15 @@ theorem dataTruthSound_of (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Ps P S
     (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧
       ∀ ts, S.inlT f = some ts → ts = tparams)
     (hRef : RefsOk G O Ps C Cd S CT)
-    (hMerge : MapsOk G O P S)
+    (hMerge : Inox.Lowered.MapsOk G O P S)
     (hBase : S.urefs ≠ [] → BaseSound G O Ps P C Cd S CT)
-    (hDk : CT.plain = false → ∀ c, CT.fk c = (S.kinds c).map (fun x => x.2.2))
     (hPS : PartialOk G O Ps P S C Cd CT)
     (hS0 : S.tenv = []) {up : Value → Value} {M : List (Id × List Ty × Id)}
     (hU : UpOk G O Ps P S C Cd up M CT)
     (hWF : ∀ s Ts s', (s, Ts, s') ∈ M → ∀ E v, O.WF (.has_type P E v (.ADTType s' [])))
     (hWW : ∀ a c s', S.wraps a = some (c, s') → ∀ E v, O.WF (.has_type P E v (.ADTType s' [])))
     {Γ : Id → Option (Expr × LK)} {B : Int} {env env' : Env} (hE : env_types env = [])
-    (hΓ : EnvOk G O P S.ctors C S.kinds Cd B Γ env env' CT) :
+    (hΓ : EnvOk G O P S.cmap C S.kinds Cd B Γ env env' CT) :
     DataTruthSound S M Γ O Ps env G P env' := by
   intro qs b qs' ks b' hD hnr hb fuel ht
   cases env with
@@ -336,7 +337,7 @@ theorem dataTruthSound_of (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Ps P S
     rw [← hS] at hb
     simp only [finstanceA, hbs] at hms
     obtain ⟨m', hm'⟩ := lowers_stuckC hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase
-      hDk (Θ := S.tenv) hPS hpf hb hΓ' (by rw [hS0]; exact tyOk_nil _ _) hms
+      (Θ := S.tenv) hPS hpf hb hΓ' (by rw [hS0]; exact tyOk_nil _ _) hms
     exact hns' (hC.partialP hpf) ⟨bs', hbs'⟩ ⟨m', by simp only [finstanceA, hbs']; exact hm'⟩)
   simp only [ftinstanceA] at hm
   split at hm
@@ -346,7 +347,7 @@ theorem dataTruthSound_of (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Ps P S
     have hΓ' := envOk_forallsV hΓ hDV hbs hbs'
     have hS : S.at S.tenv = S := by cases S; rfl
     rw [← hS] at hb
-    obtain ⟨m', hm'⟩ := lowers_truth hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hDk hPS
+    obtain ⟨m', hm'⟩ := lowers_truth hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS
       (Θ := S.tenv) hb hΓ' (by rw [hS0]; exact tyOk_nil _ _) hm
     exact ⟨m', by simp only [ftinstanceA, hbs']; exact hm' m' (Int.le_refl _)⟩
   · cases hm

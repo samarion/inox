@@ -1,5 +1,5 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.Per
+import Inox.Joined.PerClass
 import Inox.Joined.KnownTy
 
 /-!
@@ -25,19 +25,38 @@ structure TypesDet (O : Oracle) (P : Program) : Prop where
     O.WF (.function_has_type P (.Env [] E) f Ts U) ∧
       O.WF (.function_terminates P (.Env [] E) f Ts) ∧ O.WF (.congruent P f)
 
-/-- Whether the functions of the program are total. -/
-def TotalFns : Program → Prop
-  | .Program _ _ _ _ _ ft => ft = .TotalFunctions
+mutual
+/-- The types that Inox gives by the values of their parts are types that `PerT` tells the values of. -/
+theorem perTy_of_kn : ∀ (T : Ty), Kn P T → perTy P T = true
+  | .FunctionType Ts U, h => by
+    simp only [Kn, knTy, Bool.and_eq_true] at h
+    simp only [perTy, Bool.and_eq_true]
+    exact ⟨perTys_of_kn Ts h.1, perTy_of_kn U h.2⟩
+  | .TupleType Ts, h => by
+    simp only [Kn, knTy] at h
+    simp only [perTy]
+    exact perTys_of_kn Ts h
+  | .IntegerType, h | .BooleanType, h | .UnitType, h | .CharType, h | .RealType, h
+  | .StringType, h | .BVType _ _, h | .FPType _ _, h | .RoundingModeType, h
+  | .TypeParameter _, h | .SetType _, h | .BagType _, h | .MapType _ _, h | .ADTType _ _, h
+  | .PropType, h | .PiType _ _, h | .SigmaType _ _, h | .RefinementType _ _ _, h => by
+    simp only [Kn, knTy, Bool.and_eq_true] at h
+    simp only [perTy]
+    exact sh_fo h.1
+theorem perTys_of_kn : ∀ (Ts : List Ty), knTys (pCs P) (pSs P) Ts = true → perTys P Ts = true
+  | [], _ => rfl
+  | T :: Ts, h => by
+    simp only [knTys, Bool.and_eq_true] at h
+    simp only [perTys, Bool.and_eq_true]
+    exact ⟨perTy_of_kn T h.1, perTys_of_kn Ts h.2⟩
+end
 
-/-- The values of types of functions that Inox gives: the admitted ones, total where functions
-are. -/
-def fnSpec (hO : O.Sound) : FnSpec O P where
-  tot := TotalFns P
-  adm T v := erase T = T ∧ admitted O P T v = true
-  tcv := fun {T v} h => by
-    have ha := h.2
-    simp only [admitted, Bool.and_eq_true] at ha
-    exact h.1 ▸ (admissible_iff_tcv hO.toSoundRest).mp ha.1
+/-- An admitted value of an erased type is one that `fnSpec` admits. -/
+theorem adm_of_admitted (hO : O.Sound) {T : Ty} {v : Value} (hE : erase T = T)
+    (hT : perTy P T = true) (h : admitted O P T v = true) : (fnSpec O P).adm T v := by
+  have ha := h
+  simp only [admitted, Bool.and_eq_true] at ha
+  exact ⟨hE, hT, h, hE ▸ (admissible_iff_tcv hO.toSoundRest).mp ha.1⟩
 
 theorem fnHasType_iff (hO : O.Sound) {Ts : List Ty} {U : Ty} {f : Value} {E : List Binding}
     (hTs : erase_all Ts = Ts) (hU : erase U = U)
@@ -89,14 +108,14 @@ variable (hO : O.Sound) (hTW : O.TypingWF P) (hD : TypesDet O P) (hA : ApplyMono
 
 /-- What `has_type_iff_per` and `same_iff_per` say of the type `T`. -/
 def PerOk (hO : O.Sound) (P : Program) (T : Ty) : Prop :=
-  (∀ E v, O.has_type P (.Env [] E) v T = true ↔ PerT (fnSpec (P := P) hO) T v v) ∧
+  (∀ E v, O.has_type P (.Env [] E) v T = true ↔ PerT (fnSpec O P) T v v) ∧
   ∀ a b, O.has_type P (.Env [] []) a T = true → O.has_type P (.Env [] []) b T = true →
-    ((∀ n, sameR O P n a b) ↔ PerT (fnSpec (P := P) hO) T a b)
+    ((∀ n, sameR O P n a b) ↔ PerT (fnSpec O P) T a b)
 
 include hTW in
 theorem perL_self_iff {Ts : List Ty} (h : ∀ T ∈ Ts, PerOk hO P T) (E : List Binding)
     (vs : List Value) :
-    O.have_types P (.Env [] E) vs Ts = true ↔ PerL (fnSpec (P := P) hO) Ts vs vs := by
+    O.have_types P (.Env [] E) vs Ts = true ↔ PerL (fnSpec O P) Ts vs vs := by
   rw [Inox.Lowered.have_types_iff hO hTW]
   induction vs generalizing Ts with
   | nil => cases Ts <;> simp [PerL]
@@ -108,8 +127,8 @@ theorem perL_self_iff {Ts : List Ty} (h : ∀ T ∈ Ts, PerOk hO P T) (E : List 
         ih fun U hU => h U (.tail _ hU)]
 
 theorem perL_same_iff {Ts : List Ty} (h : ∀ T ∈ Ts, PerOk hO P T) :
-    ∀ vs ws, PerL (fnSpec (P := P) hO) Ts vs vs → PerL (fnSpec (P := P) hO) Ts ws ws →
-      ((∀ n, 0 < n → List.Forall₂ (sameR O P n) vs ws) ↔ PerL (fnSpec (P := P) hO) Ts vs ws) := by
+    ∀ vs ws, PerL (fnSpec O P) Ts vs vs → PerL (fnSpec O P) Ts ws ws →
+      ((∀ n, 0 < n → List.Forall₂ (sameR O P n) vs ws) ↔ PerL (fnSpec O P) Ts vs ws) := by
   induction Ts with
   | nil => intro vs ws h1 h2; cases vs <;> cases ws <;> simp_all [PerL]
   | cons T Ts ih =>
@@ -132,10 +151,10 @@ theorem perOk_fn {Ts : List Ty} {U : Ty} (hT : Kn P (.FunctionType Ts U))
   simp only [erase, Ty.FunctionType.injEq] at hE
   -- what the type says of a function
   have typed : ∀ E v, O.has_type P (.Env [] E) v (.FunctionType Ts U) = true ↔
-      ((fnSpec (P := P) hO).adm (.FunctionType Ts U) v ∧
-        (∀ vs n r, PerL (fnSpec (P := P) hO) Ts vs vs → apply O P true n v vs = .Ok r →
-          PerT (fnSpec (P := P) hO) U r r) ∧
-        (TotalFns P → ∀ vs, PerL (fnSpec (P := P) hO) Ts vs vs →
+      ((fnSpec O P).adm (.FunctionType Ts U) v ∧
+        (∀ vs n r, PerL (fnSpec O P) Ts vs vs → apply O P true n v vs = .Ok r →
+          PerT (fnSpec O P) U r r) ∧
+        (TotalFns P → ∀ vs, PerL (fnSpec O P) Ts vs vs →
           ∃ n r, apply O P true n v vs = .Ok r) ∧ O.congruent P v = true) := by
     intro E v
     rw [Inox.Lowered.has_type_fn hO hTW]
@@ -145,11 +164,10 @@ theorem perOk_fn {Ts : List Ty} {U : Ty} (hT : Kn P (.FunctionType Ts U))
       obtain ⟨w1, w2, -⟩ := hD.fn (E := E) hT h5
       rw [fnHasType_iff hO hE.1 hE.2 w1] at h2
       rw [fnTerm_iff hO w2] at h3
-      exact ⟨⟨hEr, h5⟩, fun vs n r hv ha =>
+      exact ⟨adm_of_admitted hO hEr (perTy_of_kn _ hT) h5, fun vs n r hv ha =>
           (hU.1 E r).1 (h2 vs n r ((perL_self_iff hO hTW h E vs).2 hv) ha),
         fun ht vs hv => h3 ht vs ((perL_self_iff hO hTW h E vs).2 hv), h4⟩
-    · rintro ⟨⟨-, h5⟩, h2, h3, h4⟩
-      have ht := (fnSpec (P := P) hO).tcv (T := .FunctionType Ts U) (v := v) ⟨hEr, h5⟩
+    · rintro ⟨⟨-, -, h5, ht⟩, h2, h3, h4⟩
       obtain ⟨ps, b, e, rfl⟩ := tcv_closure ht
       obtain ⟨w1, w2, -⟩ := hD.fn (E := E) hT h5
       refine ⟨ps, b, e, rfl, ?_, ?_, ?_, h4, by rw [env_types, resolve_empty hO]; exact h5⟩
@@ -159,28 +177,28 @@ theorem perOk_fn {Ts : List Ty} {U : Ty} (hT : Kn P (.FunctionType Ts U))
       · rw [fnTerm_iff hO w2]
         exact fun ht vs hv => h3 ht vs ((perL_self_iff hO hTW h E vs).1 hv)
   -- what `congruent` says of an admitted function
-  have cong : ∀ v, (fnSpec (P := P) hO).adm (.FunctionType Ts U) v →
+  have cong : ∀ v, (fnSpec O P).adm (.FunctionType Ts U) v →
       ∃ ps b e, v = .ClosureV ps b e ∧ (O.congruent P v = true ↔ ∀ vs ws,
-        PerL (fnSpec (P := P) hO) Ts vs ws →
+        PerL (fnSpec O P) Ts vs ws →
         (∀ m x, apply O P true m v vs ≠ .Ok x ∧ apply O P true m v ws ≠ .Ok x) ∨
         ∃ m x y, apply O P true m v vs = .Ok x ∧ apply O P true m v ws = .Ok y ∧
           ∀ n, sameR O P n x y) := by
     intro v hv
-    have ht := (fnSpec (P := P) hO).tcv hv
+    have ht := (fnSpec O P).tcv hv
     obtain ⟨ps, b, e, rfl⟩ := tcv_closure ht
     refine ⟨ps, b, e, rfl, ?_⟩
-    rw [congr_iff hO (hD.fn (E := []) hT hv.2).2.2, TakesSame, tcv_params hO.toSoundRest ht]
+    rw [congr_iff hO (hD.fn (E := []) hT hv.2.2.1).2.2, TakesSame, tcv_params hO.toSoundRest ht]
     refine forall_congr' fun vs => forall_congr' fun ws => ?_
     constructor
     · intro hc hp
-      have h1 := perL_trans hA hp (perL_symm hp)
-      have h2 := perL_trans hA (perL_symm hp) hp
+      have h1 := perL_trans hp (perL_symm hp)
+      have h2 := perL_trans (perL_symm hp) hp
       exact hc ((perL_self_iff hO hTW h [] vs).2 h1) ((perL_self_iff hO hTW h [] ws).2 h2) ((perL_same_iff hO h vs ws h1 h2).2 hp)
     · intro hc h1 h2 hs
       rw [perL_self_iff hO hTW h] at h1 h2
       exact hc ((perL_same_iff hO h vs ws h1 h2).1 hs)
   have self : ∀ E v, O.has_type P (.Env [] E) v (.FunctionType Ts U) = true ↔
-      PerT (fnSpec (P := P) hO) (.FunctionType Ts U) v v := by
+      PerT (fnSpec O P) (.FunctionType Ts U) v v := by
     intro E v
     rw [typed]
     simp only [PerT]
@@ -189,10 +207,10 @@ theorem perOk_fn {Ts : List Ty} {U : Ty} (hT : Kn P (.FunctionType Ts U))
       obtain ⟨ps, b, e, rfl, hc'⟩ := cong v ha
       have hc := hc'.1 hc
       refine ⟨ha, ha, fun xs ys hp => ?_⟩
-      have hx := perL_trans hA hp (perL_symm hp)
-      have hy := perL_trans hA (perL_symm hp) hp
+      have hx := perL_trans hp (perL_symm hp)
+      have hy := perL_trans (perL_symm hp) hp
       have rel : ∀ {m k r s}, apply O P true m (.ClosureV ps b e) xs = .Ok r →
-          apply O P true k (.ClosureV ps b e) ys = .Ok s → PerT (fnSpec (P := P) hO) U r s := by
+          apply O P true k (.ClosureV ps b e) ys = .Ok s → PerT (fnSpec O P) U r s := by
         intro m k r s h1 h2
         rcases hc xs ys hp with hn | ⟨m', x, y, hx', hy', hs⟩
         · exact absurd h1 (hn m r).1
@@ -208,19 +226,19 @@ theorem perOk_fn {Ts : List Ty} {U : Ty} (hT : Kn P (.FunctionType Ts U))
         · exact ⟨m', x, hx', rel hx' h2⟩
     · rintro ⟨ha, -, hp⟩
       obtain ⟨ps, b, e, rfl, hc'⟩ := cong v ha
-      have rs : ∀ vs n r, PerL (fnSpec (P := P) hO) Ts vs vs →
-          apply O P true n (.ClosureV ps b e) vs = .Ok r → PerT (fnSpec (P := P) hO) U r r := by
+      have rs : ∀ vs n r, PerL (fnSpec O P) Ts vs vs →
+          apply O P true n (.ClosureV ps b e) vs = .Ok r → PerT (fnSpec O P) U r r := by
         intro vs n r hv h1
         obtain ⟨m, s, h2, h3⟩ := (hp vs vs hv).2.1 n r h1
-        exact perT_trans hA U _ _ _ h3 (perT_symm U _ _ h3)
+        exact perT_trans U _ _ _ h3 (perT_symm U _ _ h3)
       refine ⟨ha, rs, fun t vs hv => (hp vs vs hv).1 t, hc'.2 fun vs ws hv => ?_⟩
       by_cases hx : ∃ n r, apply O P true n (.ClosureV ps b e) vs = .Ok r
       · obtain ⟨n, r, h1⟩ := hx
         obtain ⟨m, s, h2, h3⟩ := (hp vs ws hv).2.1 n r h1
         refine .inr ⟨max n m, r, s, hA _ _ (le_max_left _ _) _ _ _ h1,
           hA _ _ (le_max_right _ _) _ _ _ h2, ?_⟩
-        exact (hU.2 _ _ ((hU.1 [] _).2 (perT_trans hA U _ _ _ h3 (perT_symm U _ _ h3)))
-          ((hU.1 [] _).2 (perT_trans hA U _ _ _ (perT_symm U _ _ h3) h3))).2 h3
+        exact (hU.2 _ _ ((hU.1 [] _).2 (perT_trans U _ _ _ h3 (perT_symm U _ _ h3)))
+          ((hU.1 [] _).2 (perT_trans U _ _ _ (perT_symm U _ _ h3) h3))).2 h3
       · refine .inl fun m x => ⟨fun h1 => hx ⟨m, x, h1⟩, fun h2 => ?_⟩
         obtain ⟨n, r, h1, -⟩ := (hp vs ws hv).2.2 m x h2
         exact hx ⟨n, r, h1⟩
@@ -230,20 +248,20 @@ theorem perOk_fn {Ts : List Ty} {U : Ty} (hT : Kn P (.FunctionType Ts U))
   have hf' := pf
   have hg' := pg
   simp only [PerT] at hf' hg'
-  have tf := (fnSpec (P := P) hO).tcv hf'.1
+  have tf := (fnSpec O P).tcv hf'.1
   obtain ⟨ps, b, e, rfl⟩ := tcv_closure tf
-  obtain ⟨qs, c, e', rfl⟩ := tcv_closure ((fnSpec (P := P) hO).tcv hg'.1)
+  obtain ⟨qs, c, e', rfl⟩ := tcv_closure ((fnSpec O P).tcv hg'.1)
   constructor
   · intro hs
     -- at one list of arguments
-    have pt : PerT (fnSpec (P := P) hO) (.FunctionType Ts U) (.ClosureV ps b e)
+    have pt : PerT (fnSpec O P) (.FunctionType Ts U) (.ClosureV ps b e)
         (.ClosureV qs c e') := by
       simp only [PerT]
       refine ⟨hf'.1, hg'.1, fun xs ys hp => ?_⟩
-      have hx := perL_trans hA hp (perL_symm hp)
+      have hx := perL_trans hp (perL_symm hp)
       have h1 := fun n (hn : 0 < n) => ((same_clo hn).1 (hs n)).2 xs
         (by rw [tcv_params hO.toSoundRest tf]; exact (perL_self_iff hO hTW h [] xs).2 hx)
-      refine Results.trans hA (perT_trans hA U) (ys := xs) ⟨(hf'.2.2 xs xs hx).1, ?_, ?_⟩
+      refine Results.trans (perT_trans U) (ys := xs) ⟨(hf'.2.2 xs xs hx).1, ?_, ?_⟩
         (hg'.2.2 xs ys hp)
       · intro n r hr
         rcases h1 1 (by omega) with h2 | ⟨m, x, y, -, hy, -⟩
@@ -286,8 +304,8 @@ theorem perOk_fn {Ts : List Ty} {U : Ty} (hT : Kn P (.FunctionType Ts U))
         obtain ⟨m, s, h2, h3⟩ := (hp.2.2 vs vs hv).2.1 k r h1
         refine .inr ⟨max k m, r, s, hA _ _ (le_max_left _ _) _ _ _ h1,
           hA _ _ (le_max_right _ _) _ _ _ h2, ?_⟩
-        exact (hU.2 _ _ ((hU.1 [] _).2 (perT_trans hA U _ _ _ h3 (perT_symm U _ _ h3)))
-          ((hU.1 [] _).2 (perT_trans hA U _ _ _ (perT_symm U _ _ h3) h3))).2 h3 _
+        exact (hU.2 _ _ ((hU.1 [] _).2 (perT_trans U _ _ _ h3 (perT_symm U _ _ h3)))
+          ((hU.1 [] _).2 (perT_trans U _ _ _ (perT_symm U _ _ h3) h3))).2 h3 _
       · refine .inl fun m x => ⟨fun h1 => hx ⟨m, x, h1⟩, fun h2 => ?_⟩
         obtain ⟨k, r, h1, -⟩ := (hp.2.2 vs vs hv).2.2 m x h2
         exact hx ⟨k, r, h1⟩
@@ -296,7 +314,7 @@ theorem perOk_fn {Ts : List Ty} {U : Ty} (hT : Kn P (.FunctionType Ts U))
 include hTW in
 theorem perOk_tuple {Ts : List Ty} (h : ∀ T ∈ Ts, PerOk hO P T) : PerOk hO P (.TupleType Ts) := by
   have self : ∀ E v, O.has_type P (.Env [] E) v (.TupleType Ts) = true ↔
-      PerT (fnSpec (P := P) hO) (.TupleType Ts) v v := by
+      PerT (fnSpec O P) (.TupleType Ts) v v := by
     intro E v
     rw [Inox.Lowered.has_type_tuple hO hTW]
     simp only [PerT, ← Inox.Lowered.have_types_iff hO hTW, perL_self_iff hO hTW h]
@@ -320,7 +338,7 @@ theorem perOk_tuple {Ts : List Ty} (h : ∀ T ∈ Ts, PerOk hO P T) : PerOk hO P
 
 include hTW in
 theorem perOk_sh {T : Ty} (h : Sh P T)
-    (hT : ∀ a b, PerT (fnSpec (P := P) hO) T a b ↔ valTy (pCs P) (pSs P) T a = true ∧
+    (hT : ∀ a b, PerT (fnSpec O P) T a b ↔ valTy (pCs P) (pSs P) T a = true ∧
       valTy (pCs P) (pSs P) T b = true ∧ canonD a = canonD b) : PerOk hO P T := by
   have hv := fun E v => has_type_sh hO hTW hTW _ T v E (Nat.lt_succ_self _) h
   refine ⟨fun E v => by simp [hv, hT], fun a b ha hb => ?_⟩
@@ -346,7 +364,8 @@ theorem perOk : ∀ (T : Ty), Kn P T → PerOk hO P T
   | .TypeParameter _, h | .SetType _, h | .BagType _, h | .MapType _ _, h | .ADTType _ _, h
   | .PropType, h | .PiType _ _, h | .SigmaType _ _, h | .RefinementType _ _ _, h => by
     simp only [Kn, knTy, Bool.and_eq_true] at h
-    exact perOk_sh hO hTW h.1 fun a b => by simp only [PerT]
+    exact perOk_sh hO hTW h.1 fun a b => by
+      simp only [PerT, show foTy (pSs P) (foSorts (pCs P) (pSs P)) _ = true from sh_fo h.1, true_and]
 termination_by T => sizeOf T
 
 include hTW hD hA in
@@ -354,7 +373,7 @@ include hTW hD hA in
 admitted closures that keep the type, that are total where functions are, and that take the same
 arguments to the same results. -/
 theorem has_type_iff_per {T : Ty} (hT : Kn P T) (E : List Binding) (v : Value) :
-    O.has_type P (.Env [] E) v T = true ↔ PerT (fnSpec (P := P) hO) T v v :=
+    O.has_type P (.Env [] E) v T = true ↔ PerT (fnSpec O P) T v v :=
   (perOk hO hTW hD hA T hT).1 E v
 
 include hTW hD hA in
@@ -362,7 +381,7 @@ include hTW hD hA in
 functions. -/
 theorem same_iff_per {T : Ty} (hT : Kn P T) {a b : Value}
     (ha : O.has_type P (.Env [] []) a T = true) (hb : O.has_type P (.Env [] []) b T = true) :
-    (∀ n, sameR O P n a b) ↔ PerT (fnSpec (P := P) hO) T a b :=
+    (∀ n, sameR O P n a b) ↔ PerT (fnSpec O P) T a b :=
   (perOk hO hTW hD hA T hT).2 a b ha hb
 
 end

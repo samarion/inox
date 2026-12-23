@@ -27,11 +27,11 @@ def TotalFns : Program → Prop
   | .Program _ _ _ _ _ ft => ft = .TotalFunctions
 
 /-- The values of types of functions that Inox gives: the admitted ones, total where functions
-are. -/
+are. Only the types of `perTy` have any, whose parts are all types that `PerT` tells the values of. -/
 def fnSpec (O : Oracle) (P : Program) : FnSpec O P where
   tot := TotalFns P
-  adm T v := erase T = T ∧ admitted O P T v = true ∧ TCV O P T v
-  tcv h := h.2.2
+  adm T v := erase T = T ∧ perTy P T = true ∧ admitted O P T v = true ∧ TCV O P T v
+  tcv h := h.2.2.2
 
 /-- Values of a type that are the same as functions. -/
 abbrev PerS (O : Oracle) (P : Program) : Ty → Value → Value → Prop := PerT (fnSpec O P)
@@ -79,6 +79,129 @@ theorem perL_left {Ts : List Ty} {xs ys : List Value} (h : PerL S Ts xs ys) : Pe
 
 theorem perL_right {Ts : List Ty} {xs ys : List Value} (h : PerL S Ts xs ys) : PerL S Ts ys ys :=
   perL_trans (perL_symm h) h
+
+/-! ## First-order values -/
+
+/-- First-order values of one normal form are related, at tuples too. -/
+theorem perT_of_fo : ∀ (T : Ty) (a b : Value), FoTy P T → valTy (pCs P) (pSs P) T a = true →
+    valTy (pCs P) (pSs P) T b = true → canonD a = canonD b → PerT S T a b
+  | .FunctionType Ts U, _, _, h, _, _, _ => by simp [FoTy, foTy] at h
+  | .TupleType Ts, a, b, h, ha, hb, hc => by
+    cases a <;> simp only [valTy, baseV, Bool.false_eq_true] at ha
+    cases b <;> simp only [valTy, baseV, Bool.false_eq_true] at hb
+    rename_i xs ys
+    simp only [canonD, Value.TupleV.injEq] at hc
+    simp only [PerT]
+    refine ⟨xs, ys, rfl, rfl, ?_⟩
+    simp only [FoTy, foTy, foTys_all] at h
+    have key : ∀ (Us : List Ty), (∀ T ∈ Us, T ∈ Ts) → ∀ xs ys : List Value,
+        valTys (pCs P) (pSs P) Us xs = true → valTys (pCs P) (pSs P) Us ys = true →
+          canonDs xs = canonDs ys → PerL S Us xs ys := by
+      intro Us
+      induction Us with
+      | nil => intro _ xs ys h1 h2 _; cases xs <;> cases ys <;> simp_all [PerL, valTys]
+      | cons U Us ih =>
+        intro hm xs ys h1 h2 h3
+        cases xs <;> cases ys <;> simp only [valTys, Bool.false_eq_true, Bool.and_eq_true] at h1 h2
+        simp only [canonDs, List.cons.injEq] at h3
+        have hU := hm U (.head _)
+        have := List.sizeOf_lt_of_mem hU
+        simp only [PerL]
+        exact ⟨perT_of_fo U _ _ (h U hU) h1.1 h2.1 h3.1,
+          ih (fun T hT => hm T (.tail _ hT)) _ _ h1.2 h2.2 h3.2⟩
+    exact key Ts (fun _ h => h) xs ys ha hb hc
+  | .IntegerType, _, _, h, h1, h2, h3 | .BooleanType, _, _, h, h1, h2, h3 | .UnitType, _, _, h, h1, h2, h3
+  | .CharType, _, _, h, h1, h2, h3 | .RealType, _, _, h, h1, h2, h3 | .StringType, _, _, h, h1, h2, h3
+  | .BVType _ _, _, _, h, h1, h2, h3 | .FPType _ _, _, _, h, h1, h2, h3
+  | .RoundingModeType, _, _, h, h1, h2, h3 | .TypeParameter _, _, _, h, h1, h2, h3
+  | .SetType _, _, _, h, h1, h2, h3 | .BagType _, _, _, h, h1, h2, h3
+  | .MapType _ _, _, _, h, h1, h2, h3 | .ADTType _ _, _, _, h, h1, h2, h3
+  | .PropType, _, _, h, h1, h2, h3 | .PiType _ _, _, _, h, h1, h2, h3
+  | .SigmaType _ _, _, _, h, h1, h2, h3 | .RefinementType _ _ _, _, _, h, h1, h2, h3 => by
+    simp only [PerT]; exact ⟨h, h1, h2, h3⟩
+termination_by T => sizeOf T
+
+/-- Values related at a first-order type have one normal form. -/
+theorem perT_fo : ∀ (T : Ty) (a b : Value), FoTy P T → PerT S T a b →
+    valTy (pCs P) (pSs P) T a = true ∧ valTy (pCs P) (pSs P) T b = true ∧ canonD a = canonD b
+  | .FunctionType Ts U, _, _, h, _ => by simp [FoTy, foTy] at h
+  | .TupleType Ts, a, b, h, hp => by
+    simp only [PerT] at hp
+    obtain ⟨xs, ys, rfl, rfl, hp⟩ := hp
+    simp only [FoTy, foTy, foTys_all] at h
+    simp only [valTy, canonD, Value.TupleV.injEq]
+    have key : ∀ (Us : List Ty), (∀ T ∈ Us, T ∈ Ts) → ∀ xs ys : List Value, PerL S Us xs ys →
+        valTys (pCs P) (pSs P) Us xs = true ∧ valTys (pCs P) (pSs P) Us ys = true ∧
+          canonDs xs = canonDs ys := by
+      intro Us
+      induction Us with
+      | nil => intro _ xs ys h; cases xs <;> cases ys <;> simp_all [PerL, valTys]
+      | cons U Us ih =>
+        intro hm xs ys h1
+        cases xs <;> cases ys <;> simp only [PerL] at h1
+        have hU := hm U (.head _)
+        have := List.sizeOf_lt_of_mem hU
+        obtain ⟨a1, a2, a3⟩ := perT_fo U _ _ (h U hU) h1.1
+        obtain ⟨b1, b2, b3⟩ := ih (fun T hT => hm T (.tail _ hT)) _ _ h1.2
+        simp only [valTys, canonDs, a1, a2, a3, b1, b2, b3, Bool.and_self, and_self]
+    exact key Ts (fun _ h => h) xs ys hp
+  | .IntegerType, _, _, _, h | .BooleanType, _, _, _, h | .UnitType, _, _, _, h
+  | .CharType, _, _, _, h | .RealType, _, _, _, h | .StringType, _, _, _, h
+  | .BVType _ _, _, _, _, h | .FPType _ _, _, _, _, h
+  | .RoundingModeType, _, _, _, h | .TypeParameter _, _, _, _, h
+  | .SetType _, _, _, _, h | .BagType _, _, _, _, h
+  | .MapType _ _, _, _, _, h | .ADTType _ _, _, _, _, h
+  | .PropType, _, _, _, h | .PiType _ _, _, _, _, h
+  | .SigmaType _ _, _, _, _, h | .RefinementType _ _ _, _, _, _, h => by
+    simp only [PerT] at h; exact h.2
+termination_by T => sizeOf T
+
+theorem perL_fo {Ts : List Ty} (hT : ∀ T ∈ Ts, FoTy P T) : ∀ {xs ys : List Value}, PerL S Ts xs ys →
+    canonDs xs = canonDs ys := by
+  induction Ts with
+  | nil => intro xs ys h; cases xs <;> cases ys <;> simp_all [PerL]
+  | cons T Ts ih =>
+    intro xs ys h
+    cases xs <;> cases ys <;> simp only [PerL] at h
+    simp only [canonDs, (perT_fo T _ _ (hT T (.head _)) h.1).2.2, ih (fun U hU => hT U (.tail _ hU)) h.2]
+
+/-- First-order values of a type are related to themselves. -/
+theorem perT_self_fo {T : Ty} {a : Value} (hT : FoTy P T) (h : TCV O P T a) : PerT S T a a :=
+  perT_of_fo T a a hT (tcv_valTy h) (tcv_valTy h) rfl
+
+/-- Values are only related at types of `perTy`. -/
+theorem perS_perTy : ∀ (T : Ty) (a b : Value), PerS O P T a b → perTy P T = true
+  | .FunctionType Ts U, _, _, h => by simp only [PerT] at h; exact h.1.2.1
+  | .TupleType Ts, a, b, h => by
+    simp only [PerT] at h
+    obtain ⟨xs, ys, -, -, h⟩ := h
+    simp only [perTy, perTys_iff]
+    have key : ∀ (Us : List Ty), (∀ T ∈ Us, T ∈ Ts) → ∀ xs ys : List Value,
+        PerL (fnSpec O P) Us xs ys → ∀ T ∈ Us, perTy P T = true := by
+      intro Us
+      induction Us with
+      | nil => intro _ _ _ _ T hT; cases hT
+      | cons U Us ih =>
+        intro hm xs ys h T hT
+        cases xs <;> cases ys <;> simp only [PerL] at h
+        have hU := hm U (.head _)
+        have := List.sizeOf_lt_of_mem hU
+        rcases List.mem_cons.mp hT with rfl | hT
+        · exact perS_perTy _ _ _ h.1
+        · exact ih (fun T hT => hm T (.tail _ hT)) _ _ h.2 T hT
+    exact key Ts (fun _ h => h) xs ys h
+  | .IntegerType, _, _, h | .BooleanType, _, _, h | .UnitType, _, _, h | .CharType, _, _, h
+  | .RealType, _, _, h | .StringType, _, _, h | .BVType _ _, _, _, h | .FPType _ _, _, _, h
+  | .RoundingModeType, _, _, h | .TypeParameter _, _, _, h | .SetType _, _, _, h
+  | .BagType _, _, _, h | .MapType _ _, _, _, h | .ADTType _ _, _, _, h | .PropType, _, _, h
+  | .PiType _ _, _, _, h | .SigmaType _ _, _, _, h | .RefinementType _ _ _, _, _, h => by
+    simp only [PerT] at h; simp only [perTy]; exact h.1
+termination_by T => sizeOf T
+
+/-- Values that are the same as functions are related by the typed relation, with that relation of
+closures as its leaves. -/
+theorem trq_of_perS {T : Ty} {a b : Value} (h : PerS O P T a b) :
+    TRq O P (some (perLeaf (fnSpec O P))) T a b := (trq_iff_per T (perS_perTy _ _ _ h) a b).2 h
 
 /-! ## Steps between values related to themselves -/
 

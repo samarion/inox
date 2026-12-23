@@ -13,12 +13,11 @@ namespace Inox.Joined
 
 open Inox.Semantics Inox.Classes
 
-variable {O : Oracle} {P : Program}
+variable {O : Oracle} {P : Program} {br : ByResults}
 
 theorem selfTs_consW {Ws : Oracle → Prop} {T : Ty} {Ts : List Ty} {x : Value} {xs : List Value}
     (h : SelfsW Ws P (T :: Ts) (x :: xs)) : SelfW Ws P T x ∧ SelfsW Ws P Ts xs :=
-  ⟨fun W hW => by cases h W hW with | cons h _ => exact h,
-    fun W hW => by cases h W hW with | cons _ t => exact t⟩
+  selfsW_consE h
 
 theorem ev_tuple_iff {xs ys : List Value} :
     Inox.Equivalent.EV (.TupleV xs) (.TupleV ys) ↔ Inox.Equivalent.EVs xs ys := by
@@ -28,9 +27,9 @@ theorem ev_tuple_iff {xs ys : List Value} :
 theorem relTs_of_stepLW {Ws : Oracle → Prop} (hm : Ws O) : ∀ {Ts : List Ty} {xs ys : List Value},
     StepLW Ws P Ts xs ys → RelTs (SameW Ws P) Ts xs ys
   | [], _, _, ⟨h1, h2, _⟩ => by
-    cases h1 O hm; cases h2 O hm; trivial
+    cases (h1 O hm).1; cases (h2 O hm).1; trivial
   | T :: Ts, xs, ys, ⟨h1, h2, h⟩ => by
-    match xs, ys, h1 O hm, h2 O hm with
+    match xs, ys, (h1 O hm).1, (h2 O hm).1 with
     | x :: xs, y :: ys, _, _ =>
       obtain ⟨a1, t1⟩ := selfTs_consW h1
       obtain ⟨a2, t2⟩ := selfTs_consW h2
@@ -62,17 +61,36 @@ theorem gen_map {α β : Type} {R : α → α → Prop} {S : β → β → Prop}
   | symm _ ih => exact .symm ih
   | trans _ _ ih1 ih2 => exact .trans ih1 ih2
 
+theorem selfsW_tuple {Ws : Oracle → Prop} {Ts : List Ty} {xs : List Value} (h : SelfsW Ws P Ts xs) :
+    SelfW Ws P (.TupleType Ts) (.TupleV xs) := fun W hW =>
+  ⟨.tuple (h W hW).1, fun on => by simp only [PerT]; exact ⟨_, _, rfl, rfl, (h W hW).2 on⟩⟩
+
+theorem selfsW_tupleE {Ws : Oracle → Prop} {Ts : List Ty} {xs : List Value}
+    (h : SelfW Ws P (.TupleType Ts) (.TupleV xs)) : SelfsW Ws P Ts xs := fun W hW => by
+  refine ⟨?_, fun on => ?_⟩
+  · obtain ⟨_, h1, h⟩ := tcv_tuple (h W hW).1
+    cases h1; exact h
+  · have h := (h W hW).2 on
+    simp only [PerT] at h
+    obtain ⟨_, _, e1, e2, h⟩ := h
+    cases e1; cases e2; exact h
+
 /-- Values of a constructor of a sort without an equality of its own, whose fields are of one
-class position by position at their types, are of one class. -/
+class position by position at their types, are of one class. Where the classes go by results, the sort
+is to be first-order. -/
 theorem csame_adt {s c : Id} {tps Fs : List Ty} (hF : ctorTys (pCs P) (pSs P) s tps c = some Fs)
-    (heq : sortEq (pSs P) s = false) {xs ys : List Value}
+    (heq : sortEq (pSs P) s = false) (hfo : ByResults.on → FoTy P (.ADTType s tps)) {xs ys : List Value}
     (h : RelTs (CSame O P) (erase_all Fs) xs ys) :
     CSame O P (.ADTType s tps) (.ADTV c tps xs) (.ADTV c tps ys) := by
   refine gen_map (R := StepLW (World O P) P (erase_all Fs)) (S := CStep O P (.ADTType s tps)) (Value.ADTV c tps) ?_ (gen_of_relTs h)
   rintro as bs ⟨h1, h2, h3⟩
-  refine ⟨fun W hW => .adt hF (h1 W hW) rfl, fun W hW => .adt hF (h2 W hW) rfl,
-    h3.imp (fun h W hW => let ⟨l, hl, a, b⟩ := h W hW
-      ⟨l, hl, .adt hF a (by simp [heq]) rfl, .adt hF b (by simp [heq]) rfl⟩) fun h => ?_⟩
+  refine ⟨fun W hW => ⟨.adt hF (h1 W hW).1 rfl, fun on => perT_self_fo (hfo on) (.adt hF (h1 W hW).1 rfl)⟩,
+    fun W hW => ⟨.adt hF (h2 W hW).1 rfl, fun on => perT_self_fo (hfo on) (.adt hF (h2 W hW).1 rfl)⟩,
+    h3.imp (fun h W hW => match h W hW with
+      | .tr l hl a b => .tr l hl (.adt hF a (by simp [heq]) rfl) (.adt hF b (by simp [heq]) rfl)
+      | .per on h => .per on (perT_of_fo _ _ _ (hfo on) (tcv_valTy (.adt (O := W) hF (h1 W hW).1 rfl))
+          (tcv_valTy (.adt (O := W) hF (h2 W hW).1 rfl))
+          (by simp only [canonD, perL_fo (foTys_all.1 (ctorTys_foTys hF (hfo on))) h]))) fun h => ?_⟩
   rw [Inox.Equivalent.EV, Inox.Equivalent.eqv_iff]
   exact ⟨bs, rfl, h⟩
 
@@ -81,8 +99,10 @@ theorem csame_tuple {Ts : List Ty} {xs ys : List Value} (h : RelTs (CSame O P) T
     CSame O P (.TupleType Ts) (.TupleV xs) (.TupleV ys) := by
   refine gen_map (R := StepLW (World O P) P Ts) (S := CStep O P (.TupleType Ts)) Value.TupleV ?_ (gen_of_relTs h)
   rintro as bs ⟨h1, h2, h3⟩
-  exact ⟨fun W hW => .tuple (h1 W hW), fun W hW => .tuple (h2 W hW),
-    h3.imp (fun h W hW => let ⟨l, hl, a, b⟩ := h W hW; ⟨l, hl, .tuple a, .tuple b⟩) ev_tuple_iff.mpr⟩
+  exact ⟨selfsW_tuple h1, selfsW_tuple h2,
+    h3.imp (fun h W hW => match h W hW with
+      | .tr l hl a b => .tr l hl (.tuple a) (.tuple b)
+      | .per on h => .per on (by simp only [PerT]; exact ⟨_, _, rfl, rfl, h⟩)) ev_tuple_iff.mpr⟩
 
 /-- Tuples of one class are of one class component by component. -/
 theorem sameW_tuple_inv {Ws : Oracle → Prop} (hm : Ws O) {Ts : List Ty} {a b : Value} (h : SameW Ws P (.TupleType Ts) a b) :
@@ -90,12 +110,10 @@ theorem sameW_tuple_inv {Ws : Oracle → Prop} (hm : Ws O) {Ts : List Ty} {a b :
   induction h with
   | step h =>
     obtain ⟨h1, h2, h⟩ := h
-    obtain ⟨xs, rfl, -⟩ := tcv_tuple (h1 O hm)
-    obtain ⟨ys, rfl, -⟩ := tcv_tuple (h2 O hm)
-    refine ⟨xs, ys, rfl, rfl, relTs_of_stepLW hm ⟨fun W hW => ?_, fun W hW => ?_, ?_⟩⟩
-    · obtain ⟨_, e, h⟩ := tcv_tuple (h1 W hW); cases e; exact h
-    · obtain ⟨_, e, h⟩ := tcv_tuple (h2 W hW); cases e; exact h
-    · exact h.imp (fun h W hW => both_tuple (h W hW)) ev_tuple_iff.mp
+    obtain ⟨xs, rfl, -⟩ := tcv_tuple (h1 O hm).1
+    obtain ⟨ys, rfl, -⟩ := tcv_tuple (h2 O hm).1
+    refine ⟨xs, ys, rfl, rfl, relTs_of_stepLW hm ⟨selfsW_tupleE h1, selfsW_tupleE h2, ?_⟩⟩
+    exact h.imp (fun h W hW => both_tuple (h W hW)) ev_tuple_iff.mp
   | symm _ ih =>
     obtain ⟨xs, ys, rfl, rfl, h⟩ := ih
     exact ⟨ys, xs, rfl, rfl, relTs_symm h⟩

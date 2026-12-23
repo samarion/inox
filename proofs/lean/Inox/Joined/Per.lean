@@ -231,6 +231,21 @@ theorem trlq_iff_per {Ts : List Ty} (hT : perTys P Ts = true) (xs ys : List Valu
     TRLp S Ts xs ys ↔ PerL S Ts xs ys :=
   trlp_iff_of (fun T hm => trq_iff_per T (perTys_iff.1 hT T hm)) xs ys
 
+theorem mem2_symm {as bs xs ys : List Value} (h : Mem2 as bs xs ys) : Mem2 bs as ys xs := by
+  have sw : ∀ {as bs : List Value} {x y : Value}, (x, y) ∈ as.zip bs → (y, x) ∈ bs.zip as := by
+    intro as
+    induction as with
+    | nil => intro bs x y h; simp at h
+    | cons a as ih =>
+      intro bs x y h
+      cases bs with
+      | nil => simp at h
+      | cons b bs =>
+        simp only [List.zip_cons_cons, List.mem_cons, Prod.mk.injEq] at h ⊢
+        exact h.imp And.symm ih
+  exact ⟨fun y hy => (h.2 y hy).imp fun x hx => ⟨hx.1, hx.2.imp sw fun h => ⟨h.1.symm, h.2.2, h.2.1⟩⟩,
+    fun x hx => (h.1 x hx).imp fun y hy => ⟨hy.1, hy.2.imp sw fun h => ⟨h.1.symm, h.2.2, h.2.1⟩⟩⟩
+
 mutual
 theorem trp_symm : ∀ {l : Leaf} {T : Ty} {a b : Value}, TRq O P l T a b →
     l = some (perLeaf S) → TRq O P l T b a
@@ -247,7 +262,9 @@ theorem trp_symm : ∀ {l : Leaf} {T : Ty} {a b : Value}, TRq O P l T a b →
   | _, _, _, _, .bag (hsd := hs) h, e => .bag (hsd := hs) (trbp_symm h e)
   | _, _, _, _, .map h hd hok, e => .map (trmp_symm h e) (trp_symm hd e) ⟨hok.2.1, hok.1, hok.2.2⟩
   | _, _, _, _, .mapS hK h hd hok, e =>
-    .mapS hK (fun κ => trmp_symm (h κ) e) (trp_symm hd e) ⟨hok.2.1, hok.1, hok.2.2⟩
+    .mapS hK (fun κ => trcp_symm (h κ) e) (trp_symm hd e) ⟨hok.1.symm, hok.2.symm⟩
+  | _, _, _, _, .setS hT hx hy h hm hok, e =>
+    .setS hT hy hx (trep_symm h e) (mem2_symm hm) hok.symm
   | _, _, _, _, .refine h, e => .refine (trp_symm h e)
   | _, _, _, _, .perm hT ha hb h, _ => .perm hT hb ha h.symm
 
@@ -270,6 +287,12 @@ theorem trmp_symm : ∀ {l : Leaf} {K V : Ty} {xs ys : List MapEntry}, TRMq O P 
     l = some (perLeaf S) → TRMq O P l K V ys xs
   | _, _, _, _, _, .nil, _ => .nil
   | _, _, _, _, _, .cons h hv t, e => .cons (trp_symm h e) (trp_symm hv e) (trmp_symm t e)
+
+theorem trcp_symm : ∀ {l : Leaf} {K V : Ty} {d d' : Value} {xs ys : List MapEntry},
+    TRCq O P l K V d d' xs ys → l = some (perLeaf S) → TRCq O P l K V d' d ys xs
+  | _, _, _, _, _, _, _, .same h, e => .same (trmp_symm h e)
+  | _, _, _, _, _, _, _, .left hV hk h, e => .right hV hk (trp_symm h e)
+  | _, _, _, _, _, _, _, .right hV hk h, e => .left hV hk (trp_symm h e)
 end
 
 /-- Environments related by `TRp`. -/

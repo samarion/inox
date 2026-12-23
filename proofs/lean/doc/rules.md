@@ -114,11 +114,11 @@ and `Inox/Rules/Table.lean` dispatches by kind name, as the tag table and `Steps
 | Enables | `b` true means `J`'s start and `π`, so `I`'s call is reached in an `Ok` evaluation (lemma Enables) | none | `enables_extends`; the uncovered cyclic Enables facts; `guardedTrue` |
 | Hypothesis | the literal is false | none | `hypothesis_extends` (kept) |
 | Root | the query holds (`σ` is a solution); a free variable's typing holds of a typed solution | typed solution for typing roots | `root_extends` (kept) |
-| Unfold | theorem source at the call's instance: the start means the call has a value, so its body's clauses hold | none for the fragment; RaOk for refined calls (link) | `unfoldB` outside the fragment, `guardedEq`, `Paths.assumed`, `Paths.refined`, `Paths.bodyInst`, `bodyInst2`, `Paths.lamEq`, `Paths.lamClos`, `substituted`, `substitutedE`, `foldedE`, `guardedSubst`, `plainSubst`, `valueClauses`, `substClauses`, `instanceFacts`/`verify` (kept as a fast path), `closFailClauses`, `closValClauses`, `closHoldClauses`, `closCallClauses`, `lamClauses` |
-| Instance (expression) | theorem source at the expression's instance: the query holds, a typing holds of a typed value, closures are their values where created | typed solution, RaOk (link) | `Paths.assumedQuery`, `Paths.refinedA`, `typedFn`, `fieldClauses`, `refClauses`, `setCoveredByN`, `predEq`, `exhaustClauses` |
+| Unfold | theorem source at the call's instance: the start means the call has a value, so its body's clauses hold | none | `unfoldB` outside the fragment, `guardedEq`, `Paths.assumed`, `Paths.bodyInst`, `bodyInst2`, `Paths.lamEq`, `Paths.lamClos`, `substituted`, `substitutedE`, `foldedE`, `guardedSubst`, `plainSubst`, `valueClauses`, `substClauses`, `instanceFacts`/`verify` (kept as a fast path), `closFailClauses`, `closValClauses`, `closHoldClauses`, `closCallClauses`, `lamClauses` |
+| Instance (expression) | theorem source at the expression's instance: the query holds, a typing holds of a typed value, closures are their values where created | typed solution | `Paths.assumedQuery`, `typedFn`, `typedAppsX`, `setCoveredByN`, `predEq`, `exhaustClauses` |
 | Instance (axiom) | the quantification holds where its path is reached, so each instance on matched terms holds, or fails as `failure` says | none | `Paths.instQuery`, `instE` |
 | Instance (counterexample) | skolems chosen as the counterexample where the quantifier is false; its body has a value there, so the instance is read without its failure literal where this stays a local symbol | none | `skolem_extends` (kept), `cxInst` |
-| Typed | `blocker` reaches a free value `w`, which a typed solution makes of its type, so `has_type w T` is true | typed solution; RaOk for refined components (link) | `typedFn`, the typing tags of the tag table that are typings of free values |
+| Typed | `blocker` reaches a free value `w`, which a typed solution makes of its type, so `has_type w T` is true | typed solution | `typedFn`, the typing tags of the tag table that are typings of free values |
 | Holds | the quantification is reached in a position that must hold (a conjunct of the query, an assumption) on the way to `Ok true`, so it holds | none | the clauses of `Holds` that today come only inside instances (`instQuery`) |
 | Unreachable | `literal` is the blocker of a call whose ground arguments fail (a call that gives a value has arguments with values), or a failure of a template that isn't a body (a solution doesn't fail) | none | `Paths.unreach`, `Paths.failsAt` |
 | Decreases | `diverges` is true where a call doesn't return, and ranks are evaluation depth; captured functions before lambdas by size, under intensional equality only | none | the unconstrained-`diverges` root step (kept); `ordClauses` for captures |
@@ -163,7 +163,7 @@ one more theorem with the shared hypotheses.
 - New: `Inox/Sources/{Check,Sound}.lean`, `Inox/Rules/Model.lean` (`M σ`), the Enables lemma, `Inox/Rules/<Kind>/{Check,Sound}.lean`, `Inox/Rules/Table.lean`, and one theorem
   `no_solution_of_rules` beside `no_solution_of_reachedTr`, with `TrustedFacts` over the facts
   whose rule fails `kindCheck`, counted as today. Its hypotheses are those the link already
-  discharges (typed solution, RaOk, AppExts) plus the equality laws.
+  discharges (typed solution, AppExts) plus the equality laws.
 - Unchanged: `Accept`, `Checker` (`ruleClauses`), `Terms`, the fresh-step framework (it stays for
   the existing theorems), the final theorem families. The final theorem picks which script
   theorem the final theorem composes with.
@@ -235,16 +235,17 @@ one more theorem with the shared hypotheses.
   (`Inox/Reached/Steps.lean`) proves them where the body calls a function that `reflFns` shows
   reflexive, with no law assumed.
 - `Inox/Rules/Typed.lean`: generalizes `Inox/Rules/Kinds.lean` and `Inox/Rules/Theorem.lean` in
-  the intended model to arbitrary field refinements `Rf`, result refinements `Rr`, application
-  refinements `Ra`, typed queries (`typed`, `AdtOk`), `bodyInst`/`bodyInst2` (when `Rf = []`),
-  `substituted`/`substitutedE`/`foldedE` wrappers, `fieldClauses`, `refClausesI`, `typedFn`, and
-  extra clauses `X` that hold in the intended models, and proves
+  the intended model to arbitrary field refinements `Rf`, typed queries (`typed`, `AdtOk`),
+  `bodyInst`/`bodyInst2` (when `Rf = []`), `substituted`/`substitutedE`/`foldedE` wrappers,
+  `typedFn`, and extra clauses `X` that hold in the intended models, and proves
   `no_agreeing_model_of_rulesITK_nf` through the rule `ruleIT`.
 - The extra clauses `X` have what is known of the calls of uninterpreted functions
   (`typedAppsX` of `Inox/Joined/AppResults.lean`): their results are of the types of their results,
   refinements included, unless the typing of an argument fails.
   - The calls are those of the starts and of the facts, and those that the clauses only name, where
     evaluation goes through them (`stepCalls` of `Inox/Rules/StepCalls.lean`).
+- `X` also has what is known of the failures of the applications of lambdas that evaluation goes
+  through: each fails where the body of the lambda does (`lamFailClauses`, `Inox/Rules/LamRule.lean`).
   - The typings of the arguments follow from the typing symbols that the clauses call
     (`symRefs` of `Inox/TypedTerms/Symbols.lean`): those of the types of scalars, of sets, maps and
     tuples of them (`collTy`), and of datatypes of integers, Booleans and such datatypes. A type with a
@@ -254,6 +255,8 @@ one more theorem with the shared hypotheses.
   function fail. So a definition that calls such a function doesn't fail where its call has a value.
   `exists_silent` changes a model of the query to one of these, and `silentClauses` are what they
   add to the entailment of the facts (`silentX` in `rulesCheck`).
+  The functions that say where the applications of codes fail are read as what they mean instead
+  (`codeFailClauses` of `Inox/Certify/CodeFails.lean`, [function values](input.md#function-values)).
 
 ### The rules about lambdas (`Inox/Rules/LamRule.lean`, `Inox/Certify/Lambdas.lean`)
 
@@ -264,6 +267,7 @@ query with its parameters, its body and the variables that it captures:
 | Rule | What it needs of the code | Theorem |
 |---|---|---|
 | Unfold of an application, and the conditions of the `assume`s of the body | the applications of the code run the body (`LamCode.Runs`) | `lamCode_runs` |
+| Any fact under a guard where the body goes through an assumption that is false, such as a divisor that is zero there | the same, so that evaluation doesn't get there (`lamUnreachRule`) | `lamCode_runs` |
 | DispatchFailure | they fail exactly where the body does (`LamCode.FailsAs`) | `lamCode_failsAs` |
 | LambdaEquality, equal captured variables give equal lambdas | the two codes are then one (`LamsSame`) | `lamCodes_same` |
 | LambdaEquality, the lambdas are compared by their closures | equal codes have equal captured variables (`LamsApart`) | false in general, see below |
@@ -322,10 +326,32 @@ the lets (`letsFn`, `Inox/Joined/LetVals.lean`). The theorems are:
 A lambda that the body of another lambda creates is the function symbol of its own captures, among
 which are the parameters of the outer one. The certificate names no such lambda, so the checker finds
 it by the definition of the function (`Inox.liftNested`, `Inox.nestedDefs`), and the link by the
-equation of the outer lambda (`nestedLams`).
+equation of the outer lambda (`nestedLams`). The lambdas that a lambda of a constraint creates are
+read in the same way: the outer one is a constant of the query, which the checker matches with a lambda
+of the constraints (`Inox.queryCall`), and the inner ones are functions of the constants of the query
+and of the parameters that they capture (`queryLifted`).
+
+**Operations that Inox makes lambdas.** An operation of the body of a lambda that may fail, such as
+`(mod x y)`, is a lambda of its own in the script, `(lambda ((v Int)) (mod v y))`, applied to the
+operands that have a variable of the lambda around it. So the body of the input is compared with these
+applications in the places of the operations (`opBodies`). `applyOps_vals` (`Inox/Joined/LamBeta.lean`)
+states that the two bodies have the same values, wherever the operation is and whether the
+evaluation reaches it or not, so that both the unfoldings and the failures transfer. The operations are
+divisions, applications of function values and calls of uninterpreted functions.
+
+**The bodies that Inox simplified.** Inox simplifies the functions and the constraints of the input
+before it unfolds them, so a lambda of the script may have another body than that of the input:
+`m + a + a` is `(+ m a a)`, and a local function is replaced by its lambda. The certificate gives the
+steps, and `simpBodies` (`Inox/Joined/LamSteps.lean`) takes those that are in the body of the lambda,
+or in the lets around it, each where its check accepts it. The unfolding needs one direction: wherever
+the application of the lambda of the input has a value, that of the lambda with the simplified body
+has the same value (`runTo_of_simpBodies`). Where the result is of a primitive type or a tuple, the
+steps may also change the bodies of the function values that the body makes on the way
+(`ext_stepResTy`). The rule of failures needs the other direction, which the steps have that keep the
+results both ways (`runTo_of_simpBodiesRev`).
 
 **Which applications the facts may speak of.** An unfolding holds where evaluation goes through the
-application. `callsLam` (`Inox/Rules/LamReach.lean`) follows the evaluation through the bodies of
+application. `lamCalls` (`Inox/Rules/LamReach.lean`) follows the evaluation through the bodies of
 lambdas: from the calls that it goes through, an application of a known lambda adds the calls of the
 body at its arguments, so an application inside the body of a lambda, or of the result of a call, is
 covered too.

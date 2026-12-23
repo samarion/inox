@@ -1,4 +1,5 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
+import Inox.ContainsFunction
 import Inox.Semantics
 
 /-!
@@ -426,7 +427,7 @@ theorem le_set_insert {xs : List Value} {v : Value} :
   rw [set_insert, set_insert]
   split
   · exact Le.refl _
-  le_step (le_set_contains hO.toSoundRest fun x _ => hve x v)
+  le_step (le_set_contains (xs := without_functions xs) hO.toSoundRest fun x _ => hve x v)
   exact Le.refl _
 
 theorem le_set_insert_all : ∀ {xs vs : List Value},

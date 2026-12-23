@@ -2,7 +2,7 @@
 
 This note records the state of the lowering proof designed in [lowering.md](lowering.md): which
 inputs the total lowering function `lower` (`Lowered/Lower.lean`) relates to the query through
-`Lowers` (`Lowered/Relation.lean`) and so through `input_link_model` (`Joined/Applications.lean`),
+`Lowers` (`Lowered/Relation.lean`) and so through `input_link_model_base` (`Joined/Applications.lean`),
 which it still rejects, and the plan to cover the rest. The goal is the whole language with no
 added trust: an input that `lower` rejects, and that `linkCheck` doesn't relate to the query either, gets no
 theorem (see [not-proved.md](not-proved.md)).
@@ -11,7 +11,7 @@ theorem (see [not-proved.md](not-proved.md)).
 
 - `lower` is a function of the input, and `LowerSound` proves that what it returns is related to
   the input by `Lowers`. `lowers_eval` (`Lowered/LowersEval.lean`) proves that related expressions
-  evaluate to related values, and `input_link_model` turns this into: every solution of the input
+  evaluate to related values, and `input_link_model_base` turns this into: every solution of the input
   gives a model of the query.
 - Function values and function variables, with parameters and results of every type:
   type-checked closures, tuples, sorts with type arguments, reals, strings, chars, unit,

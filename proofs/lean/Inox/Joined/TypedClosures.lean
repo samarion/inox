@@ -92,13 +92,10 @@ instance : Syn none := ⟨fun _ h => by cases h⟩
 theorem LeafOk.syn (h : LeafOk O P l) : Syn l := ⟨fun L hL => (h L hL).1⟩
 
 section
-variable [hl : Syn l]
-include hl
-
 mutual
 /-- Values of type-checked closures are related to themselves, whatever the leaf relation, if it
 lets closures be related by their bodies and environments. -/
-theorem tcv_tr : ∀ {T : Ty} {v : Value}, TCV O P T v → TRq O P l T v v
+theorem tcv_tr [hl : Syn l] : ∀ {T : Ty} {v : Value}, TCV O P T v → TRq O P l T v v
   | _, _, .base h => .base h
   | _, _, .tuple h => .tuple (tcvl_tr h)
   | _, _, .adt hF h hta => .adt hF (tcvl_tr h) (fun _ => rfl) hta
@@ -112,16 +109,16 @@ theorem tcv_tr : ∀ {T : Ty} {v : Value}, TCV O P T v → TRq O P l T v v
   | _, _, .clo GT hGT σ Γ hb hbd hval hag => .clo (hsd := ⟨fun L h => ⟨hl.out L h, hbd, hbd⟩⟩) GT hGT σ Γ hb (fun _ _ _ _ ha => by simp [ha])
       (fun x T a a' hx ha ha' => by rw [ha] at ha'; cases ha'; exact tcv_tr (hval x T a hx ha))
       (fun _ _ _ h => h) hag
-theorem tcvl_tr : ∀ {Ts : List Ty} {xs : List Value}, TCVL O P Ts xs → TRLq O P l Ts xs xs
+theorem tcvl_tr [hl : Syn l] : ∀ {Ts : List Ty} {xs : List Value}, TCVL O P Ts xs → TRLq O P l Ts xs xs
   | _, _, .nil => .nil
   | _, _, .cons h t => .cons (tcv_tr h) (tcvl_tr t)
-theorem tcve_tr : ∀ {T : Ty} {xs : List Value}, TCVE O P T xs → TREq O P l T xs xs
+theorem tcve_tr [hl : Syn l] : ∀ {T : Ty} {xs : List Value}, TCVE O P T xs → TREq O P l T xs xs
   | _, _, .nil => .nil
   | _, _, .cons h t => .cons (tcv_tr h) (tcve_tr t)
-theorem tcvb_tr : ∀ {T : Ty} {xs : List BagEntry}, TCVB O P T xs → TRBq O P l T xs xs
+theorem tcvb_tr [hl : Syn l] : ∀ {T : Ty} {xs : List BagEntry}, TCVB O P T xs → TRBq O P l T xs xs
   | _, _, .nil => .nil
   | _, _, .cons h t => .cons (tcv_tr h) (tcvb_tr t)
-theorem tcvm_tr : ∀ {K V : Ty} {xs : List MapEntry}, TCVM O P K V xs → TRMq O P l K V xs xs
+theorem tcvm_tr [hl : Syn l] : ∀ {K V : Ty} {xs : List MapEntry}, TCVM O P K V xs → TRMq O P l K V xs xs
   | _, _, _, .nil => .nil
   | _, _, _, .cons h hv t => .cons (tcv_tr h) (tcv_tr hv) (tcvm_tr t)
 end

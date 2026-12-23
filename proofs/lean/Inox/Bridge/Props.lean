@@ -14,6 +14,10 @@ false (`qf_sound`). Where the input compares functions by their values, the lowe
 extensional equalities to these equalities of integers, as the integers of the function values
 of the link are those of their classes of extensionally equal closures
 (`Inox.Joined.chainCodeT`).
+
+A call of a function that says where the applications of function values fail (`Sig.fail`), which
+evaluation never answers, holds in that reading where the application has no value (`Fails`), and
+doesn't where it has one, as the model interprets it.
 -/
 
 namespace Inox.Bridge
@@ -65,6 +69,11 @@ inductive QH (n : Int) (Γ : List (Id × Ty)) (env : Env) : Expr → Prop where
   /-- an equality of two Booleans neither of which holds -/
   | eqF {a b : Expr} (hT : tyE D S Γ a = .BooleanType) (ha : QF n Γ env a)
       (hb : QF n Γ env b) : QH n Γ env (.Equals a b)
+  /-- the failure of an application that has no value -/
+  | fails {f : Id} {args : List Expr} {s : Sig} {v : Value} {vs : List Value}
+      (hs : findSig S f = some s) (hf : s.fail = true)
+      (ha : feval_list G O P n env args = .Ok (v :: vs)) (h : Fails G O P v vs) :
+      QH n Γ env (.FunctionInvocation f [] args)
   | bool {e : Expr} (h : feval G O P n env e = .Ok (.BoolV true)) : QH n Γ env e
 /-- The Boolean constraint `e` of the query doesn't hold, as `QH`. -/
 inductive QF (n : Int) (Γ : List (Id × Ty)) (env : Env) : Expr → Prop where
@@ -91,6 +100,11 @@ inductive QF (n : Int) (Γ : List (Id × Ty)) (env : Env) : Expr → Prop where
   /-- an equality of two Booleans of which the first doesn't hold and the second does -/
   | neFT {a b : Expr} (hT : tyE D S Γ a = .BooleanType) (ha : QF n Γ env a)
       (hb : QH n Γ env b) : QF n Γ env (.Equals a b)
+  /-- the failure of an application that has a value -/
+  | called {f : Id} {args : List Expr} {s : Sig} {v : Value} {vs : List Value}
+      (hs : findSig S f = some s) (hf : s.fail = true)
+      (ha : feval_list G O P n env args = .Ok (v :: vs)) (h : ¬ Fails G O P v vs) :
+      QF n Γ env (.FunctionInvocation f [] args)
   | bool {e : Expr} (h : feval G O P n env e = .Ok (.BoolV false)) : QF n Γ env e
 end
 
@@ -188,6 +202,25 @@ theorem fnEq_sound {a b : Expr} (ht : HasTy D S Γ (.Equals a b) .BooleanType)
     rw [eval_eq_trV hS.data hxT]
     rfl
 
+/-- The term of the failure of an application is whether the application has no value. -/
+theorem fails_sound {f : Id} {args : List Expr} (ht : HasTy D S Γ (.FunctionInvocation f [] args) .BooleanType)
+    {s : Sig} {v : Value} {vs : List Value} (hs : findSig S f = some s) (hf : s.fail = true)
+    (ha : feval_list G O P n env args = .Ok (v :: vs)) :
+    __smtx_model_eval M (tr D S Γ (.FunctionInvocation f [] args)) =
+      .Boolean (decide (Fails G O P v vs)) := by
+  generalize hU : Ty.BooleanType = U at ht
+  generalize he : Expr.FunctionInvocation f [] args = e at ht
+  cases ht with
+  | @invoke _ s' args' hs' hl hargs hp =>
+    cases he
+    obtain rfl : s' = s := Option.some.inj (hs'.symm.trans hs)
+    obtain ⟨hvsT, hvsM⟩ := ev_list hE args (s'.params.map Prod.snd) _ (by simpa using hl)
+      (fun p hp => ev hO hty hS hPD hct (hargs p hp)) ha
+    simp only [tr, hs', trs_eq]
+    rw [eval_spine M _ _ rfl, hvsM M hw hc hV]
+    exact hc.2.2 s' (findSig_spec hs').1 hf v vs hvsT
+  | _ => cases he
+
 mutual
 theorem qh_sound : ∀ {e : Expr}, QH G O P D S n Γ env e → HasTy D S Γ e .BooleanType →
     __smtx_model_eval M (tr D S Γ e) = .Boolean true
@@ -259,6 +292,8 @@ theorem qh_sound : ∀ {e : Expr}, QH G O P D S n Γ env e → HasTy D S Γ e .B
       subst hT
       simp only [tr, __smtx_model_eval, qf_sound ha hta, qf_sound hb htb]
       rfl
+  | _, .fails hs hf ha h, ht => by
+    rw [fails_sound hO hty hS hPD hct hE hw hc hV ht hs hf ha]; simp [h]
   | _, .bool h, ht => bool_sound hO hty hS hPD hct hE hw hc hV ht h
 theorem qf_sound : ∀ {e : Expr}, QF G O P D S n Γ env e → HasTy D S Γ e .BooleanType →
     __smtx_model_eval M (tr D S Γ e) = .Boolean false
@@ -323,6 +358,8 @@ theorem qf_sound : ∀ {e : Expr}, QF G O P D S n Γ env e → HasTy D S Γ e .B
       subst hT
       simp only [tr, __smtx_model_eval, qf_sound ha hta, qh_sound hb htb]
       rfl
+  | _, .called hs hf ha h, ht => by
+    rw [fails_sound hO hty hS hPD hct hE hw hc hV ht hs hf ha]; simp [h]
   | _, .bool h, ht => bool_sound hO hty hS hPD hct hE hw hc hV ht h
 end
 

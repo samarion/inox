@@ -151,10 +151,59 @@ theorem foSorts_fields (cs : List Constructor) (ss : List ADTSort) :
   · next h => exact List.all_eq_true.mp h s (by simpa [h] using hs)
   · next h => simp [h] at hs
 
+mutual
+/-- Types without refinements whose values hold no functions, given the sorts `E` whose fields are
+of such types, so that their values can be compared: related values of other types may list the
+functions of a set in another order, on which the results of comparisons depend. -/
+def compTy (E : List Id) : Ty → Bool
+  | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType
+  | .BVType _ _ | .FPType _ _ | .RoundingModeType | .PropType | .TypeParameter _ => true
+  | .TupleType Ts => compTys E Ts
+  | .SetType T | .BagType T => compTy E T
+  | .MapType K W => compTy E K && compTy E W
+  | .ADTType s tps => decide (s ∈ E) && compTys E tps
+  | _ => false
+
+def compTys (E : List Id) : List Ty → Bool
+  | [] => true
+  | T :: Ts => compTy E T && compTys E Ts
+end
+
+/-- The fields of every constructor of the sort `s` are of `compTy` types, given the sorts `E`. -/
+def sortFieldsComp (cs : List Constructor) (E : List Id) (s : Id) : Bool :=
+  cs.all fun
+    | .Constructor _ s' fs => s' != s || compTys E (erase_all (param_types fs))
+
+/-- Removes, `k` times, the sorts of `E` whose fields are not of `compTy` types given `E`. -/
+def compSortsIter (cs : List Constructor) : Nat → List Id → List Id
+  | 0, E => E
+  | k + 1, E => compSortsIter cs k (E.filter (sortFieldsComp cs E))
+
+/-- Sorts whose fields are of `compTy` types given these sorts: the greatest such set, computed
+from all sorts, and checked. -/
+def compSorts (cs : List Constructor) (ss : List ADTSort) : List Id :=
+    let E := compSortsIter cs (ss.length + 1) (ss.map fun | .Sort s _ _ _ => s)
+    if E.all (sortFieldsComp cs E) then E else []
+
+theorem compSorts_fields (cs : List Constructor) (ss : List ADTSort) :
+    ∀ s ∈ compSorts cs ss, sortFieldsComp cs (compSorts cs ss) s = true := by
+  intro s hs
+  unfold compSorts at hs ⊢
+  dsimp only at hs ⊢
+  split
+  · next h => exact List.all_eq_true.mp h s (by simpa [h] using hs)
+  · next h => simp [h] at hs
+
 /-- The elements of a set of the type of elements `T`, as the semantics keeps them: of a stored
 type of the erasure of `T`, and of distinct elements that equality compares as values. -/
 noncomputable def storedOk (T t : Ty) (xs : List Value) : Bool :=
   @decide (erase t = erase T) (Classical.propDecidable _) && prims_distinct xs
+
+/-- The entries `xs` and `ys` of two maps of types of keys and values `K` and `V`, of stored types
+`k` and `t`, and `k'` and `t'`, as the semantics keeps them (`MapOk`). -/
+def MapsOk (K V k t k' t' : Ty) (xs ys : List MapEntry) : Prop :=
+  (storedOk K k (map_keys xs) = true ∧ storedOk K k' (map_keys ys) = true) ∧
+    erase t = erase V ∧ erase t' = erase V
 
 /-- The entries of maps of types of keys and values `K` and `V`, as the semantics keeps them: of
 stored types of their erasures, and of distinct keys that equality compares as values. -/
@@ -497,7 +546,7 @@ def tcE (cs : List Constructor) (ss : List ADTSort) (GT : List (Id × List Ty ×
     if isTy .BooleanType (tcE cs ss GT σ Γ a) && isTy .BooleanType (tcE cs ss GT σ Γ b) then
       some .BooleanType else none
   | .Equals a b => match tcE cs ss GT σ Γ a, tcE cs ss GT σ Γ b with
-    | some T, some U => if ebeq U T then some .BooleanType else none
+    | some T, some U => if ebeq U T && compTy (compSorts cs ss) T then some .BooleanType else none
     | _, _ => none
   | .Not a => match tcE cs ss GT σ Γ a with
     | some .BooleanType => some .BooleanType
@@ -538,51 +587,56 @@ def tcE (cs : List Constructor) (ss : List ADTSort) (GT : List (Id × List Ty ×
     | some (.SetType T), some U => if ebeq U T then some (.SetType T) else none
     | _, _ => none
   | .ElementOfSet a b => match tcE cs ss GT σ Γ a, tcE cs ss GT σ Γ b with
-    | some U, some (.SetType T) => if ebeq U T then some .BooleanType else none
+    | some U, some (.SetType T) => if ebeq U T && compTy (compSorts cs ss) T then some .BooleanType else none
     | _, _ => none
   | .SubsetOf a b => match tcE cs ss GT σ Γ a, tcE cs ss GT σ Γ b with
     | some (.SetType T), some (.SetType U) =>
-      if ebeq U T then some .BooleanType else none
+      if ebeq U T && compTy (compSorts cs ss) T then some .BooleanType else none
     | _, _ => none
-  | .SetIntersection a b | .SetUnion a b | .SetDifference a b =>
+  | .SetIntersection a b | .SetDifference a b =>
+    match tcE cs ss GT σ Γ a, tcE cs ss GT σ Γ b with
+    | some (.SetType T), some (.SetType U) =>
+      if ebeq U T && compTy (compSorts cs ss) T then some (.SetType T) else none
+    | _, _ => none
+  | .SetUnion a b =>
     match tcE cs ss GT σ Γ a, tcE cs ss GT σ Γ b with
     | some (.SetType T), some (.SetType U) =>
       if ebeq U T then some (.SetType T) else none
     | _, _ => none
   | .FiniteBag es base =>
     let T := erase (esubst (fun x => σ.lookup x) base)
-    if tcP cs ss GT σ Γ T .IntegerType es then some (.BagType T) else none
+    if tcP cs ss GT σ Γ T .IntegerType es && compTy (compSorts cs ss) T then some (.BagType T) else none
   | .BagAdd a b => match tcE cs ss GT σ Γ a, tcE cs ss GT σ Γ b with
-    | some (.BagType T), some U => if ebeq U T then some (.BagType T) else none
+    | some (.BagType T), some U => if ebeq U T && compTy (compSorts cs ss) T then some (.BagType T) else none
     | _, _ => none
   | .MultiplicityInBag a b => match tcE cs ss GT σ Γ a, tcE cs ss GT σ Γ b with
-    | some U, some (.BagType T) => if ebeq U T then some .IntegerType else none
+    | some U, some (.BagType T) => if ebeq U T && compTy (compSorts cs ss) T then some .IntegerType else none
     | _, _ => none
   | .BagIntersection a b | .BagUnion a b | .BagDifference a b =>
     match tcE cs ss GT σ Γ a, tcE cs ss GT σ Γ b with
     | some (.BagType T), some (.BagType U) =>
-      if ebeq U T then some (.BagType T) else none
+      if ebeq U T && compTy (compSorts cs ss) T then some (.BagType T) else none
     | _, _ => none
   | .FiniteMap es d kt vt =>
     let K := erase (esubst (fun x => σ.lookup x) kt)
     let V := erase (esubst (fun x => σ.lookup x) vt)
     match tcE cs ss GT σ Γ d with
-    | some V' => if tcP cs ss GT σ Γ K V es && ebeq V' V then
+    | some V' => if tcP cs ss GT σ Γ K V es && ebeq V' V && compTy (compSorts cs ss) K then
         some (.MapType K V) else none
     | none => none
   | .MapApply a b => match tcE cs ss GT σ Γ a, tcE cs ss GT σ Γ b with
-    | some (.MapType K V), some K' => if ebeq K' K then some V else none
+    | some (.MapType K V), some K' => if ebeq K' K && compTy (compSorts cs ss) K then some V else none
     | _, _ => none
   | .MapUpdated a b c =>
     match tcE cs ss GT σ Γ a, tcE cs ss GT σ Γ b, tcE cs ss GT σ Γ c with
     | some (.MapType K V), some K', some V' =>
-      if ebeq K' K && ebeq V' V then some (.MapType K V)
+      if ebeq K' K && ebeq V' V && compTy (compSorts cs ss) K then some (.MapType K V)
       else none
     | _, _, _ => none
   | .MapMerge a b c =>
     match tcE cs ss GT σ Γ a, tcE cs ss GT σ Γ b, tcE cs ss GT σ Γ c with
     | some (.SetType K0), some (.MapType K V), some (.MapType K2 V2) =>
-      if ebeq K0 K && ebeq K2 K && ebeq V2 V
+      if ebeq K0 K && ebeq K2 K && ebeq V2 V && foTy ss (foSorts cs ss) K
       then some (.MapType K V) else none
     | _, _, _ => none
   | .PropAnd _ | .PropOr _ | .PropImplies _ _ | .PropNot _ | .PropEquals _ _ | .PropIf _ _ _
@@ -790,6 +844,34 @@ def GTOk (P : Program) (GT : List (Id × List Ty × List Ty × Ty)) : Prop :=
 
 theorem gtOk_nil {P : Program} : GTOk P [] := fun q hq => by cases hq
 
+/-- What the type `T` says for `T` to be a type of `CmpTy`, whose components are of `S`. -/
+def CmpStep (cs : List Constructor) (ss : List ADTSort) (S : Ty → Prop) : Ty → Prop
+  | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType
+  | .BVType _ _ | .FPType _ _ | .RoundingModeType | .TypeParameter _ | .FunctionType _ _ => True
+  | .TupleType Ts => ∀ T ∈ Ts, S T
+  | .SetType T => S T
+  | .MapType K W => foTy ss (foSorts cs ss) K = true ∧ S W
+  | .ADTType s tps => sortEq ss s = false ∧
+    ∀ c Fs, ctorTys cs ss s tps c = some Fs → ∀ F ∈ erase_all Fs, S F
+  | .RefinementType _ T _ => S T
+  | _ => False
+
+/-- Types whose values without closures the semantics always compares with any value of the type,
+by their normal forms: built of scalars and function types by tuples, sets, maps of first-order
+keys and sorts without equalities of their own. The greatest such set of types. -/
+def CmpTy (cs : List Constructor) (ss : List ADTSort) (T : Ty) : Prop :=
+  ∃ S : Ty → Prop, S T ∧ ∀ U, S U → CmpStep cs ss S U
+
+/-- Values without closures that the equality finds the same. -/
+def CE (x y : Value) : Prop :=
+  canonD x = canonD y ∧ contains_function x = false ∧ contains_function y = false
+
+/-- The elements `xs` and `ys` of two sets are matched, each with one of the other: at the same
+position of `as` and `bs`, or as values without closures that the equality finds the same. -/
+def Mem2 (as bs xs ys : List Value) : Prop :=
+  (∀ x ∈ xs, ∃ y ∈ ys, (x, y) ∈ as.zip bs ∨ CE x y) ∧
+    ∀ y ∈ ys, ∃ x ∈ xs, (x, y) ∈ as.zip bs ∨ CE x y
+
 /-- A relation at types lifted to lists of values, position by position. -/
 def RelL (R : Ty → Value → Value → Prop) : List Ty → List Value → List Value → Prop
   | [], [], [] => True
@@ -842,12 +924,18 @@ inductive TRg (O : Oracle) (P : Program) (R : Nat → Ty → Value → Value →
   | perm {T : Ty} {a b : Value} (hT : foTy (pSs P) (foSorts (pCs P) (pSs P)) T = true)
       (ha : valTy (pCs P) (pSs P) T a = true) (hb : valTy (pCs P) (pSs P) T b = true)
       (h : canonD a = canonD b) : TRg O P R d T a b
-  /-- maps of first-order keys whose entries of each class of keys are related -/
-  | mapS {K V k t : Ty} {xs ys : List MapEntry} {a b : Value}
+  /-- maps of first-order keys whose entries of each class of keys are related, given defaults -/
+  | mapS {K V k t k' t' : Ty} {xs ys : List MapEntry} {a b : Value}
       (hK : foTy (pSs P) (foSorts (pCs P) (pSs P)) K = true)
-      (h : ∀ κ, TRMg O P R d K V (clsE κ xs) (clsE κ ys)) (hd : TRg O P R d V a b)
-      (hok : MapOk K V k t xs ys) :
-      TRg O P R d (.MapType K V) (.MapV k t xs a) (.MapV k t ys b)
+      (h : ∀ κ, TRCg O P R d K V a b (clsE κ xs) (clsE κ ys)) (hd : TRg O P R d V a b)
+      (hok : MapsOk K V k t k' t' xs ys) :
+      TRg O P R d (.MapType K V) (.MapV k t xs a) (.MapV k' t' ys b)
+  /-- sets that match each element of one with one of the other -/
+  | setS {T t t' : Ty} {as bs xs ys : List Value} (hT : CmpTy (pCs P) (pSs P) T)
+      (hx : valAll (pCs P) (pSs P) T xs = true) (hy : valAll (pCs P) (pSs P) T ys = true)
+      (h : TREg O P R d T as bs) (hm : Mem2 as bs xs ys)
+      (hok : storedOk T t xs = true ∧ storedOk T t' ys = true) :
+      TRg O P R d (.SetType T) (.SetV t xs) (.SetV t' ys)
   | clo {ps : List Param} {b : Expr} {tys : List TypeBinding} {vs1 vs2 : List Binding}
       (GT : List (Id × List Ty × List Ty × Ty)) (hGT : GTOk P GT) (σ : List (Id × Ty))
       (Γ : List (Id × Ty)) {U : Ty}
@@ -890,6 +978,19 @@ inductive TRMg (O : Oracle) (P : Program) (R : Nat → Ty → Value → Value �
   | cons {K V : Ty} {a b c e : Value} {as bs : List MapEntry} (h : TRg O P R d K a b)
       (hv : TRg O P R d V c e) (t : TRMg O P R d K V as bs) :
       TRMg O P R d K V (.MapEntry a c :: as) (.MapEntry b e :: bs)
+
+/-- The entries of one class of keys of maps of the defaults `a` and `b`: related, or an entry of
+one map whose value is related to the default of the other. -/
+inductive TRCg (O : Oracle) (P : Program) (R : Nat → Ty → Value → Value → Prop) (d : Nat) :
+    Ty → Ty → Value → Value → List MapEntry → List MapEntry → Prop where
+  | same {K V : Ty} {a b : Value} {xs ys : List MapEntry} (h : TRMg O P R d K V xs ys) :
+      TRCg O P R d K V a b xs ys
+  | left {K V : Ty} {a b k v : Value} (hV : CmpTy (pCs P) (pSs P) V)
+      (hk : valTy (pCs P) (pSs P) K k = true) (h : TRg O P R d V v b) :
+      TRCg O P R d K V a b [.MapEntry k v] []
+  | right {K V : Ty} {a b k v : Value} (hV : CmpTy (pCs P) (pSs P) V)
+      (hk : valTy (pCs P) (pSs P) K k = true) (h : TRg O P R d V a v) :
+      TRCg O P R d K V a b [] [.MapEntry k v]
 end
 
 /-- The logical relation at the level `d`: `TRg` over the levels below. Functions of any types
@@ -1003,13 +1104,22 @@ inductive TRq (O : Oracle) (P : Program) :
   | perm {l : Leaf} {T : Ty} {a b : Value} (hT : foTy (pSs P) (foSorts (pCs P) (pSs P)) T = true)
       (ha : valTy (pCs P) (pSs P) T a = true) (hb : valTy (pCs P) (pSs P) T b = true)
       (h : canonD a = canonD b) : TRq O P l T a b
-  /-- maps of first-order keys whose entries of each class of keys are related, in the same order:
-  maps that list the entries of different classes in another order -/
-  | mapS {l : Leaf} {K V k t : Ty} {xs ys : List MapEntry} {d d' : Value}
+  /-- maps of first-order keys whose entries of each class of keys are related, given their
+  defaults: maps that list the entries of different classes in another order, or leave out entries
+  of the value of the default -/
+  | mapS {l : Leaf} {K V k t k' t' : Ty} {xs ys : List MapEntry} {d d' : Value}
       (hK : foTy (pSs P) (foSorts (pCs P) (pSs P)) K = true)
-      (h : ∀ κ, TRMq O P l K V (clsE κ xs) (clsE κ ys)) (hd : TRq O P l V d d')
-      (hok : MapOk K V k t xs ys) :
-      TRq O P l (.MapType K V) (.MapV k t xs d) (.MapV k t ys d')
+      (h : ∀ κ, TRCq O P l K V d d' (clsE κ xs) (clsE κ ys)) (hd : TRq O P l V d d')
+      (hok : MapsOk K V k t k' t' xs ys) :
+      TRq O P l (.MapType K V) (.MapV k t xs d) (.MapV k' t' ys d')
+  /-- sets that match each element of one with one of the other, related to it or, without
+  closures, the same up to the equality: sets that list their elements in another order, or keep
+  other elements among those that the equality finds the same -/
+  | setS {l : Leaf} {T t t' : Ty} {as bs xs ys : List Value} (hT : CmpTy (pCs P) (pSs P) T)
+      (hx : valAll (pCs P) (pSs P) T xs = true) (hy : valAll (pCs P) (pSs P) T ys = true)
+      (h : TREq O P l T as bs) (hm : Mem2 as bs xs ys)
+      (hok : storedOk T t xs = true ∧ storedOk T t' ys = true) :
+      TRq O P l (.SetType T) (.SetV t xs) (.SetV t' ys)
   | clo {l : Leaf} {ps : List Param} {b : Expr} {tys : List TypeBinding} {vs1 vs2 : List Binding}
       (GT : List (Id × List Ty × List Ty × Ty)) (hGT : GTOk P GT) (σ : List (Id × Ty))
       (Γ : List (Id × Ty)) {U : Ty}
@@ -1053,6 +1163,19 @@ inductive TRMq (O : Oracle) (P : Program) :
   | cons {l : Leaf} {K V : Ty} {a b c d : Value} {as bs : List MapEntry} (h : TRq O P l K a b)
       (hv : TRq O P l V c d) (t : TRMq O P l K V as bs) :
       TRMq O P l K V (.MapEntry a c :: as) (.MapEntry b d :: bs)
+
+/-- The entries of one class of keys of maps of the defaults `d` and `d'`: related, or an entry of
+one map whose value is related to the default of the other. -/
+inductive TRCq (O : Oracle) (P : Program) :
+    Leaf → Ty → Ty → Value → Value → List MapEntry → List MapEntry → Prop where
+  | same {l : Leaf} {K V : Ty} {d d' : Value} {xs ys : List MapEntry} (h : TRMq O P l K V xs ys) :
+      TRCq O P l K V d d' xs ys
+  | left {l : Leaf} {K V : Ty} {d d' k v : Value} (hV : CmpTy (pCs P) (pSs P) V)
+      (hk : valTy (pCs P) (pSs P) K k = true) (h : TRq O P l V v d') :
+      TRCq O P l K V d d' [.MapEntry k v] []
+  | right {l : Leaf} {K V : Ty} {d d' k v : Value} (hV : CmpTy (pCs P) (pSs P) V)
+      (hk : valTy (pCs P) (pSs P) K k = true) (h : TRq O P l V d v) :
+      TRCq O P l K V d d' [] [.MapEntry k v]
 end
 
 /-- Values related at a type, without a leaf relation. -/
@@ -1065,6 +1188,8 @@ abbrev TRE (O : Oracle) (P : Program) := TREq O P none
 abbrev TRB (O : Oracle) (P : Program) := TRBq O P none
 /-- `TR` of the entries of maps. -/
 abbrev TRM (O : Oracle) (P : Program) := TRMq O P none
+/-- `TRC` with no leaf relation. -/
+abbrev TRC (O : Oracle) (P : Program) := TRCq O P none
 
 /-- Environments whose variables of `Γ` have related values. -/
 def TEnvq (O : Oracle) (P : Program) (l : Leaf) (Γ : List (Id × Ty)) (vs1 vs2 : List Binding) : Prop :=
@@ -1251,6 +1376,8 @@ theorem tr_trk_aux : ∀ {l : Leaf} {T : Ty} {a b : Value}, TRq O P l T a b → 
     exact .prop Γ hfv hdom (fun x T a a' h1 h2 h3 => by
       have := tr_trk_aux (hval x T a a' h1 h2 h3) hl d; rwa [trk_def] at this) hstk
   | _, _, _, _, .set h hok, hl, d => by rw [trk_def]; exact .set (tre_trk_aux h hl d) hok
+  | _, _, _, _, .setS hT hx hy h hm hok, hl, d => by
+    rw [trk_def]; exact .setS hT hx hy (tre_trk_aux h hl d) hm hok
   | _, _, _, _, .bag (hsd := _) h, hl, d => by rw [trk_def]; exact .bag (trb_trk_aux h hl d)
   | _, _, _, _, .refine h, hl, d => by
     rw [trk_def]
@@ -1259,7 +1386,7 @@ theorem tr_trk_aux : ∀ {l : Leaf} {T : Ty} {a b : Value}, TRq O P l T a b → 
     rw [trk_def]; exact .map (trm_trk_aux h hl d) (by have := tr_trk_aux hd hl d; rwa [trk_def] at this) hok
   | _, _, _, _, .mapS hK h hd hok, hl, d => by
     rw [trk_def]
-    exact .mapS hK (fun κ => trm_trk_aux (h κ) hl d) (by have := tr_trk_aux hd hl d; rwa [trk_def] at this) hok
+    exact .mapS hK (fun κ => trc_trk_aux (h κ) hl d) (by have := tr_trk_aux hd hl d; rwa [trk_def] at this) hok
   | _, _, _, _, .clo (hsd := _) GT hGT σ Γ hb hdom hval hstk hag, hl, d => by
     rw [trk_def]
     exact .clo GT hGT σ Γ hb hdom (fun x T a a' h1 h2 h3 => by
@@ -1287,6 +1414,14 @@ theorem trm_trk_aux : ∀ {l : Leaf} {K V : Ty} {xs ys : List MapEntry}, TRMq O 
   | _, _, _, _, _, .cons h hv t, hl, d =>
     .cons (by have := tr_trk_aux h hl d; rwa [trk_def] at this)
       (by have := tr_trk_aux hv hl d; rwa [trk_def] at this) (trm_trk_aux t hl d)
+
+theorem trc_trk_aux : ∀ {l : Leaf} {K V : Ty} {a b : Value} {xs ys : List MapEntry},
+    TRCq O P l K V a b xs ys → l = none → ∀ d, TRCg O P (Rk O P d) d K V a b xs ys
+  | _, _, _, _, _, _, _, .same h, hl, d => .same (trm_trk_aux h hl d)
+  | _, _, _, _, _, _, _, .left hV hk h, hl, d =>
+    .left hV hk (by have := tr_trk_aux h hl d; rwa [trk_def] at this)
+  | _, _, _, _, _, _, _, .right hV hk h, hl, d =>
+    .right hV hk (by have := tr_trk_aux h hl d; rwa [trk_def] at this)
 end
 
 /-- The typed relation is in the logical relation at every level. -/
@@ -1627,7 +1762,8 @@ theorem tr_eq : ∀ {l : Leaf} {T : Ty} {a b : Value}, TRq O P l T a b → eqTy 
   | _, _, _, _, .bag (hsd := _) h, hT => by
     simp only [eqTy] at hT
     rw [trb_eq h hT]
-  | _, _, _, _, .set _ _, hT | _, _, _, _, .map _ _ _, hT => by simp [eqTy] at hT
+  | _, _, _, _, .set _ _, hT | _, _, _, _, .setS .., hT | _, _, _, _, .map _ _ _, hT => by
+    simp [eqTy] at hT
   | _, _, _, _, .fo .., hT | _, _, _, _, .clo (hsd := _) .., hT => by simp [eqTy] at hT
   | _, _, _, _, .prop (hsd := _) .., hT => by simp [eqTy] at hT
   | _, _, _, _, .refine _, hT => by simp [eqTy] at hT
@@ -1672,6 +1808,7 @@ theorem tr_valTy : ∀ {l : Leaf} {T : Ty} {a b : Value}, TRq O P l T a b → va
     simp only [valTy, hF, Bool.and_eq_true]
     exact ⟨by simp [hta], trl_valTys h⟩
   | _, _, _, _, .set h hok => by simp only [valTy, Bool.and_eq_true]; exact ⟨tre_valAll h, hok.1⟩
+  | _, _, _, _, .setS _ hx _ _ _ hok => by simp only [valTy, Bool.and_eq_true]; exact ⟨hx, hok.1⟩
   | _, _, _, _, .bag (hsd := _) h => by simp only [valTy]; exact trb_valBag h
   | _, _, _, _, .map h hd hok => by
     simp only [valTy, Bool.and_eq_true, decide_eq_true_eq]
@@ -1685,7 +1822,7 @@ theorem tr_valTy : ∀ {l : Leaf} {T : Ty} {a b : Value}, TRq O P l T a b → va
   | _, _, _, _, .perm _ ha _ _ => ha
   | _, _, _, _, .mapS _ h hd hok => by
     simp only [valTy, Bool.and_eq_true, decide_eq_true_eq]
-    exact ⟨⟨⟨valMap_cls fun κ => trm_valMap (h κ), tr_valTy hd⟩, hok.1⟩, hok.2.2⟩
+    exact ⟨⟨⟨valMap_cls fun κ => trc_valMap (h κ), tr_valTy hd⟩, hok.1.1⟩, hok.2.1⟩
 
 theorem trl_valTys : ∀ {l : Leaf} {Ts : List Ty} {xs ys : List Value}, TRLq O P l Ts xs ys →
     valTys (pCs P) (pSs P) Ts xs = true
@@ -1707,6 +1844,12 @@ theorem trm_valMap : ∀ {l : Leaf} {K V : Ty} {xs ys : List MapEntry}, TRMq O P
   | _, _, _, _, _, .nil => by simp [valMap]
   | _, _, _, _, _, .cons h hv t => by
     simp only [valMap, Bool.and_eq_true]; exact ⟨⟨tr_valTy h, tr_valTy hv⟩, trm_valMap t⟩
+
+theorem trc_valMap : ∀ {l : Leaf} {K V : Ty} {d d' : Value} {xs ys : List MapEntry}, TRCq O P l K V d d' xs ys →
+    valMap (pCs P) (pSs P) K V xs = true
+  | _, _, _, _, _, _, _, .same h => trm_valMap h
+  | _, _, _, _, _, _, _, .left _ hk h => by simp [valMap, hk, tr_valTy h]
+  | _, _, _, _, _, _, _, .right .. => by simp [valMap]
 end
 
 mutual
@@ -1718,6 +1861,7 @@ theorem tr_valTy_r : ∀ {l : Leaf} {T : Ty} {a b : Value}, TRq O P l T a b → 
     simp only [valTy, hF, Bool.and_eq_true]
     exact ⟨by simp [hta], trl_valTys_r h⟩
   | _, _, _, _, .set h hok => by simp only [valTy, Bool.and_eq_true]; exact ⟨tre_valAll_r h, hok.2⟩
+  | _, _, _, _, .setS _ _ hy _ _ hok => by simp only [valTy, Bool.and_eq_true]; exact ⟨hy, hok.2⟩
   | _, _, _, _, .bag (hsd := _) h => by simp only [valTy]; exact trb_valBag_r h
   | _, _, _, _, .map h hd hok => by
     simp only [valTy, Bool.and_eq_true, decide_eq_true_eq]
@@ -1731,7 +1875,7 @@ theorem tr_valTy_r : ∀ {l : Leaf} {T : Ty} {a b : Value}, TRq O P l T a b → 
   | _, _, _, _, .perm _ _ hb _ => hb
   | _, _, _, _, .mapS _ h hd hok => by
     simp only [valTy, Bool.and_eq_true, decide_eq_true_eq]
-    exact ⟨⟨⟨valMap_cls fun κ => trm_valMap_r (h κ), tr_valTy_r hd⟩, hok.2.1⟩, hok.2.2⟩
+    exact ⟨⟨⟨valMap_cls fun κ => trc_valMap_r (h κ), tr_valTy_r hd⟩, hok.1.2⟩, hok.2.2⟩
 
 theorem trl_valTys_r : ∀ {l : Leaf} {Ts : List Ty} {xs ys : List Value}, TRLq O P l Ts xs ys →
     valTys (pCs P) (pSs P) Ts ys = true
@@ -1753,6 +1897,12 @@ theorem trm_valMap_r : ∀ {l : Leaf} {K V : Ty} {xs ys : List MapEntry}, TRMq O
   | _, _, _, _, _, .nil => by simp [valMap]
   | _, _, _, _, _, .cons h hv t => by
     simp only [valMap, Bool.and_eq_true]; exact ⟨⟨tr_valTy_r h, tr_valTy_r hv⟩, trm_valMap_r t⟩
+
+theorem trc_valMap_r : ∀ {l : Leaf} {K V : Ty} {d d' : Value} {xs ys : List MapEntry}, TRCq O P l K V d d' xs ys →
+    valMap (pCs P) (pSs P) K V ys = true
+  | _, _, _, _, _, _, _, .same h => trm_valMap_r h
+  | _, _, _, _, _, _, _, .left .. => by simp [valMap]
+  | _, _, _, _, _, _, _, .right _ hk h => by simp [valMap, hk, tr_valTy_r h]
 end
 
 
