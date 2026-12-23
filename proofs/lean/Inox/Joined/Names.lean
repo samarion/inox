@@ -5,6 +5,7 @@ public import Inox.Alpha
 public import Inox.Joined.AlphaTypes
 public import Inox.Joined.ContractDefs
 public import Inox.Joined.Read
+public import Inox.Joined.LamBeta
 public import Inox.Joined.LamTR
 public import Inox.Joined.LamInstances
 public import Inox.Joined.ClassTypes
@@ -185,7 +186,7 @@ def lamsIn : Nat → Expr → List (List Param × Expr)
     | .PropAnd es | .PropOr es | .FunctionInvocation _ _ es | .ADT _ _ es
     | .UninterpretedCall _ _ es => all es
     | .Application f es => all (f :: es)
-    | e => match Inox.Lowered.kids e with
+    | e => match operands e with
       | some (_, es) => all es
       | none => []
 
@@ -204,6 +205,23 @@ def collKids : Expr → Option (Nat × List Expr)
   | .MapApply a b => some (6, [a, b])
   | .MapUpdated a b c => some (7, [a, b, c])
   | _ => none
+
+/-- The expression `e'` of the query without its premise where that is variables, and the body `b` of
+the quantifier that it is matched with has no premise: the query has such a premise for whether the
+types of the parameters have values. -/
+def skipVars (b e' : Expr) : Expr :=
+  let isVar : Expr → Bool := fun e => e matches .Variable _
+  match b, e' with
+  | .Implies _ _, _ | .PropImplies _ _, _ => e'
+  | _, .Implies (.And ps) c => if ps.all isVar then c else e'
+  | _, .Implies p c => if isVar p then c else e'
+  | _, _ => e'
+
+/-- How many implications `e` nests on the right, where a disjunction is one. -/
+def impDepth : Nat → Expr → Nat
+  | n + 1, .Implies _ b | n + 1, .PropImplies _ b => impDepth n b + 1
+  | _, .Or _ | _, .PropOr _ => 1
+  | _, _ => 0
 
 /-- The names of `e` with those of `e'` at the same positions. They are only candidates, which
 the check checks. A call of a function that `I` inlines, which isn't lowered to a call, is
@@ -278,18 +296,19 @@ def pairsI (I : Id → Option (List Id × Expr)) : Nat → Expr → Expr → Nam
     | .Times a b, .Times a' (.Times b' (.IntegerLiteral 1)) => all [a, b] [a', b']
     | .Forall _ b, .Forall _ b' => pairsI I n b b'
     | e, .Assume p (.BooleanLiteral true) => pairsI I n e p
-    -- a quantifier at a counterexample, under the guard that its parameters are of their types
+    -- under the premise that its parameters are of their types, or that these types have values, where
+    -- the query has one
     | .Forall _ b, .Implies τ b' =>
-      let N := pairsI I n b (.Implies τ b')
+      let N := pairsI I n b (if impDepth 1000 b ≤ impDepth 1000 b' then b' else skipVars b (.Implies τ b'))
       if N.isEmpty && N.lams.isEmpty then pairsI I n b b' else N
-    | .Forall _ b, e' => pairsI I n b e'
+    | .Forall _ b, e' => pairsI I n b (skipVars b e')
     | .Not (.Implies a b), .And [a', b'] => all [a, .Not b] [a', b']
     | .Not (.Implies a b), .And qs' => alignBy (pairsI I n) (conjs 1000 (.Not (.Implies a b))) qs'
     | .Not (.PropImplies a b), .And [a', b'] => all [a, .PropNot b] [a', b']
     | .Not (.PropImplies a b), .And qs' =>
       alignBy (pairsI I n) (conjs 1000 a ++ [.PropNot b]) qs'
     | .Not (.Forall [.Param _ (.RefinementType _ _ _)] b), .Not (.Implies _ b') => pairsI I n b b'
-    | .Not (.Forall _ b), .Not b' => pairsI I n b b'
+    | .Not (.Forall ps b), .Not b' => pairsI I n (.Forall ps b) (skipVars b b')
     | .Not (.Not a), e' => pairsI I n a e'
     | .Implies a b, .Implies (.BooleanLiteral true) (.Or [na, b']) => all [.Not a, b] [na, b']
     | .Implies a b, .Or [na, b'] => all [.Not a, b] [na, b']
@@ -310,7 +329,7 @@ def pairsI (I : Id → Option (List Id × Expr)) : Nat → Expr → Expr → Nam
     | .PropImplies a b, .Implies a' b' => all [a, b] [a', b']
     | e, .Implies (.BooleanLiteral true) e' => pairsI I n e e'
     | e, e' =>
-      match kids e, kids e' with
+      match operands e, operands e' with
       | some (i, es), some (j, es') => if i == j then all es es' else match e' with
         -- the term of a Boolean expression, or that it may fail
         | .Or (a' :: _) => pairsI I n e a'
@@ -455,9 +474,10 @@ structure Link where
   /-- the lets around the lambdas of `lf`, the outermost first, whose variables the lambdas capture:
   the graph evaluates them in the environment of the values of the variables of `la` -/
   ld : List (Id × List (Id × Expr)) := []
-  /-- the types of the variables of the input that the lambdas of `lc` and `lf` capture (`la`)
-  that are neither integers nor function variables of `ψ` -/
-  lt : List (Id × Ty) := []
+  /-- the types of the variables that the lambdas of `lc` and `lf` capture (`la`) that are neither
+  integers nor function variables of `ψ`, for each lambda: the lambda of the body of a function with
+  type parameters has one name for each instance, at which its variables have other types -/
+  lt : List ((Id × Id) × Ty) := []
   /-- the functions of `fnT` that apply the function values of parameters of function values
   and the closures of the lambdas of `lm`, one for each type without refinements, with the types
   of these function values: arguments of these types are lowered to the closures that apply their
@@ -684,7 +704,7 @@ def hasUnintT : Nat → Expr → Bool
     | .UninterpretedCall _ (_ :: _) _ => true
     | .UninterpretedCall _ [] es | .FunctionInvocation _ _ es => es.any (hasUnintT n)
     | .Let _ a b => hasUnintT n a || hasUnintT n b
-    | e => match Inox.Lowered.kids e with
+    | e => match operands e with
       | some (_, es) => es.any (hasUnintT n)
       | none => false
 
@@ -738,7 +758,7 @@ def qParams : Nat → Expr → List (Id × Ty)
     | .PropAssume p b | .Assume p b | .PropImplies p b | .Let _ p b => qParams n p ++ qParams n b
     | .PropNot a => qParams n a
     | .PropAnd es | .PropOr es => es.flatMap (qParams n)
-    | e => match kids e with
+    | e => match operands e with
       | some (_, es) => es.flatMap (qParams n)
       | none => []
 
@@ -789,7 +809,7 @@ def ctorInsts : Nat → Expr → List (Id × List Ty)
     | .PropImplies a b | .PropEquals a b | .PropAssume a b => ctorInsts n a ++ ctorInsts n b
     | .PropNot a | .Forall _ a => ctorInsts n a
     | .PropIf c a b => ctorInsts n c ++ ctorInsts n a ++ ctorInsts n b
-    | e => match kids e with
+    | e => match operands e with
       | some (_, es) => es.flatMap (ctorInsts n)
       | none => []
 
@@ -1525,30 +1545,30 @@ def Link.fnKindOk (L : Link) (R : InputRead) (T : Ty) (k : LK) : Bool :=
     | .code g | .fn g _ => (L.appTy R g).any fun T' => tyEq 100 (erase T') (erase T)
     | _ => false
 
-/-- The dispatcher of the codes of the function values of a variable `x` that a lambda captures:
+/-- The dispatcher of the codes of the function values of a variable `x` that the lambda `c` captures:
 the one that `ψ` gives a function variable of the input, or, for a variable of a function type that
 `Link.lt` gives, such as a parameter of the function whose body has the lambda, the graph of the
 function values of its type. -/
-def Link.capG (L : Link) (R : InputRead) (x : Id) : Option Id :=
+def Link.capG (L : Link) (R : InputRead) (c x : Id) : Option Id :=
   match L.ψ.lookup x with
   | some g => some g
-  | none => match L.lt.lookup x with
+  | none => match L.lt.lookup (c, x) with
     | some (.FunctionType As B) => fnTyGraph (L.cg R) (.FunctionType As B)
     | _ => none
 
-theorem Link.capG_some {L : Link} {R : InputRead} {x g : Id} (h : L.ψ.lookup x = some g) :
-    L.capG R x = some g := by simp only [Link.capG, h]
+theorem Link.capG_some {L : Link} {R : InputRead} {c x g : Id} (h : L.ψ.lookup x = some g) :
+    L.capG R c x = some g := by simp only [Link.capG, h]
 
 /-- `ψ` reads no variable as a code that `capG` doesn't. -/
-theorem Link.capG_none {L : Link} {R : InputRead} {x : Id} (h : L.capG R x = none) :
+theorem Link.capG_none {L : Link} {R : InputRead} {c x : Id} (h : L.capG R c x = none) :
     L.ψ.lookup x = none := by
   cases hψ : L.ψ.lookup x with
   | none => rfl
   | some g => rw [Link.capG_some hψ] at h; cases h
 
 /-- A variable that neither `ψ` nor `Link.lt` has is no function value. -/
-theorem Link.capG_ints {L : Link} {R : InputRead} {x : Id}
-    (h : L.ψ.lookup x = none ∧ L.lt.lookup x = none) : L.capG R x = none := by
+theorem Link.capG_ints {L : Link} {R : InputRead} {c x : Id}
+    (h : L.ψ.lookup x = none ∧ L.lt.lookup (c, x) = none) : L.capG R c x = none := by
   simp only [Link.capG, h.1, h.2]
 
 /-- The function that `cg` gives the function values of a type applies function values of a
@@ -3116,14 +3136,17 @@ def Link.qfn (L : Link) (R : InputRead) (T : Ty) : Option Id :=
     (if R.total then L.qt else typedTy R.ctors R.sorts (erase T)) && (dfltV R.ctors R.sorts (erase T)).isSome then fnTyGraph (L.cg R) T
   else none
 
-/-- The type of a variable `x` that a lambda captures and that `Link.capG` doesn't read as a function
+/-- The type of a variable `x` that the lambda `c` captures and that `Link.capG` doesn't read as a function
 value. -/
-def Link.ltTy (L : Link) (x : Id) : Ty := (L.lt.lookup x).getD .IntegerType
+def Link.ltTy (L : Link) (c x : Id) : Ty := (L.lt.lookup (c, x)).getD .IntegerType
 
 /-- The kind of the field `f` of the values of the instance `i`. -/
 def Link.fieldKindAt (L : Link) (R : InputRead) (i f : Id) : Option LK := R.ctors.findSome? fun
   | .Constructor _ s fs => if s != L.srt i then none else
     ((L.instFields R i fs).find? (paramName · == f)).map (L.fieldKind R i)
+
+/-- The typing symbols of the link, with their kinds and types. -/
+def Link.tysAll (L : Link) : List (Id × LK × Ty) := L.tys ++ L.tysD.map fun t => (t.1, t.2.1, t.2.2.1)
 
 /-- The signature of the names of the input that are matched. -/
 def Link.sig (L : Link) (R : InputRead) : LSig where
@@ -3195,6 +3218,7 @@ def Link.sig (L : Link) (R : InputRead) : LSig where
   rtyp f := L.rtypOf R f
   restyp f t := L.restypOf R f t
   valKinds t := L.valKindsOf R t
+  typs t := L.tysAll.any (·.1 == t)
   gfuns f := match L.gf.lookup f, gfInfo R f with
     | some g, some (_, Ts, U) => some (g, Ts.map primK, primK (baseTy U))
     | _, _ => none
@@ -3224,11 +3248,11 @@ def Link.sig (L : Link) (R : InputRead) : LSig where
   gfn T := if !R.fnOk T then none else fnTyGraph (L.cg R) T
   lamArgs c := (L.la.lookup c).getD []
   lamDefs c := (L.ld.lookup c).getD []
-  lamKind _ x := match L.capG R x with
+  lamKind c x := match L.capG R c x with
     | some g => match L.fnT.lookup g with
       | some n => .fn g n
       | none => .code g
-    | none => argK L.τ (L.ds R) (L.cg R) (L.ltTy x)
+    | none => argK L.τ (L.ds R) (L.cg R) (L.ltTy c x)
   -- next to quotients, the graph of the input answers the applications of the function values, and of the
   -- closures of the lambdas that the query may name by codes
   betas e := L.quots.isNone || L.ψ.isEmpty && !R.codes e

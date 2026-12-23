@@ -5,6 +5,7 @@ public import Inox.Certify.Hints
 public import Inox.Certify.OpReadings
 public import Inox.Certify.Share
 public import Inox.Joined
+public import Inox.Joined.NamedLams
 public import Inox.Joined.PerLinkCheck
 public import Inox.LamInput
 public import Inox.LamExt
@@ -227,14 +228,33 @@ def failDefs (r : TermSteps) : List Step :=
 /-- The steps of `r` as the rules read them, with the input `R` that `L` links with its query, for
 each choice of the meanings of their targets (`startChoices`): with the functions that never get
 stuck marked (`markSafe`), the typing symbols of the link as guards of the instances of quantifiers,
-and in an order where each target comes with what it means (`arranged`). The counterexamples of the query that aren't shown to be ones are read as any
+and in an order where each target comes with what it means (`arranged`), and then with the values of
+instances read as false where the solver doesn't reach their quantifiers (`strictInsts`). The counterexamples of the query that aren't shown to be ones are read as any
 constants. The failures that nothing defines have the definitions of `failDefs`. -/
 def choicesOf [ByResults] (R : InputRead) (r : TermSteps) (L : Link) : List TermSteps :=
   let r : TermSteps := { r with fresh := r.fresh ++ failDefs r }
   let rm := markSafe R r L
   let rg : TermSteps := { rm with guards := L.guardSyms R rm }
   let rk : TermSteps := { rg with skolems := if cxsOk R rg L then r.skolems else [] }
-  (startChoices r).map fun starts => Inox.Rules.arranged { rk with starts }
+  let rs := (startChoices r).map fun starts => { rk with starts }
+  (rs ++ rs.filterMap Inox.Rules.strictInsts).map Inox.Rules.arranged
+
+/-- The choices only change the steps, the facts and what the rules read. -/
+theorem choicesOf_same [ByResults] {R : InputRead} {r r' : TermSteps} {L : Link} (h : r' ∈ choicesOf R r L) :
+    r'.assums = (markSafe R r L).assums ∧ r'.trusted = (markSafe R r L).trusted := by
+  have key : ∀ r0 : TermSteps, (markSafe R r0 L).assums = r0.assums ∧
+      (markSafe R r0 L).trusted = r0.trusted := fun r0 => by
+    simp only [markSafe, markRound_fields, and_self]
+  have hr := key { r with fresh := r.fresh ++ failDefs r }
+  obtain ⟨r1, h1, rfl⟩ := List.mem_map.mp h
+  rw [Inox.Rules.arranged_assums, Inox.Rules.arranged_trusted, (key r).1, (key r).2]
+  rcases List.mem_append.mp h1 with h1 | h1
+  · obtain ⟨starts, -, rfl⟩ := List.mem_map.mp h1
+    exact hr
+  · obtain ⟨r2, h2, h1⟩ := List.mem_filterMap.mp h1
+    obtain ⟨starts, -, rfl⟩ := List.mem_map.mp h2
+    obtain ⟨ha, ht, -⟩ := Inox.Rules.strictInsts_same h1
+    exact ⟨ha.trans hr.1, ht.trans hr.2⟩
 
 /-- The arm `f` of the steps `r` and the link `L`, or else of these with the functions of the input that
 the certificate doesn't have (`Link.withCalls`), where its functions call some: the recursive ones, or all, as
@@ -253,13 +273,11 @@ function values differ if they do (`witDiffs`): each fact
 holds in the intended model of the steps, for one of the choices of the meanings of their targets
 (`choicesOf`). A fact holds because a rule covers it, or because it follows from the facts before
 it, with the counterexamples of the query and the refinements of the members of the sets of the
-input (`coverAll`). The function values of the variables of `R` are of `InputRead.CallsTyped` where
-`own` says so. The guards are typing symbols of the link also for the steps in their order, which
+input (`coverAll`). The function values of the first `n` variables of `R` are of `InputRead.CallsTyped`. The guards are typing symbols of the link also for the steps in their order, which
 add functions to the query. -/
-def linkedWhy [ByResults] (own : Bool) (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R : InputRead) :
+def linkedWhy [ByResults] (n : Nat) (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R : InputRead) :
     Option String :=
   let L0 := Link.choose certificate checked R r
-  let n := ownVars own R
   -- the input extended by the parts of its sets and maps that the query names
   let ps := chooseParts R r L0
   let R := R.addParts ps
@@ -275,6 +293,21 @@ def linkedWhy [ByResults] (own : Bool) (certificate : Logos.Sexp) (checked : Che
       r'.guards.all (L.guardSyms R r').contains)
       "the input has no solution"
 
+/-- The arm of the input `R` where variables name the lambdas of its constraints that capture
+variables which the query leaves out (`chooseNamed`), if it has some: the certificate says nothing
+of these lambdas (`no_solution_nameLams`). -/
+def namedWhy [ByResults] (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R : InputRead) :
+    Option String :=
+  match chooseNamed R (Link.choose certificate checked R r) with
+  | [] => none
+  | ds => if namedsCheck R ds then linkedWhy R.vars.length certificate checked r (R.nameLams ds) else none
+
+/-- The arms of the readings `Rs` of the input: each linked with the query, and then each with its
+lambdas named by variables. -/
+def readingsWhy [ByResults] (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (Rs : List InputRead) :
+    Option String :=
+  (Rs.findSome? fun R => linkedWhy R.vars.length certificate checked r R) <|> Rs.findSome? (namedWhy certificate checked r)
+
 /-- The arms of the input with bags: those of the encoded input `Re` (`linkedWhy`), where a solution
 of the input `R0` gives one of `Re` (`Inox.BagInput.check`). -/
 def bagsWhy [ByResults] (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R0 : InputRead) :
@@ -284,7 +317,7 @@ def bagsWhy [ByResults] (certificate : Logos.Sexp) (checked : Checked) (r : Term
   | .ok Re =>
     -- the contracts that are assumed are those of the functions of `R0`
     if Inox.BagInput.check certificate R0 { Re with contracts := [] } then
-      (linkedWhy false encoded checked r { Re with contracts := [] }).map fun _ =>
+      (linkedWhy 0 encoded checked r { Re with contracts := [] }).map fun _ =>
         "the input has no solution, through the encoding of its bags"
     else none
   | .error _ => none
@@ -295,7 +328,7 @@ def termsWhy [ByResults] (certificate : Logos.Sexp) (checked : Checked) (r : Ter
   if !(r.trusted.isEmpty && sourceCheck r) then none else
   match readInputKinds certificate with
   | .ok (R0, sigsAt, plain) =>
-    (opReadings certificate (inputReadings R0 sigsAt plain)).findSome? (linkedWhy true certificate checked r) <|>
+    readingsWhy certificate checked r (opReadings certificate (inputReadings R0 sigsAt plain)) <|>
       bagsWhy certificate checked r R0
   | .error _ => none
 

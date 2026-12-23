@@ -4,6 +4,7 @@ module
 public import Inox.Joined.FalseProps
 public import Inox.Joined.ClassKinds
 public import Inox.Joined.LamAlpha
+public import Inox.Joined.PathTy
 import all Inox.FEval
 import all Inox.Semantics
 import all Cpc.Logos
@@ -324,18 +325,6 @@ theorem nf_local {Pq : Program} {Sq : List Sig} {Γq : List (Id × Ty)} {m : Int
   ⟨qf_local h.1 hag, fun h1 h2 => by rw [← Inox.FLocal.feval_local hag]; exact h.2 h1 h2⟩
 
 end Local
-
-theorem lookup_app_ok {bs l : List Binding} {z : Id} {v : Value} (h : lookup_var bs z = .Ok v) :
-    lookup_var (bs ++ l) z = .Ok v := by
-  induction bs with
-  | nil => simp [lookup_var] at h
-  | cons b bs ih =>
-    obtain ⟨y, w⟩ := b
-    rw [List.cons_append, lookup_var]
-    rw [lookup_var] at h
-    split
-    · next hz => rw [dite_eq_left hz] at h; exact h
-    · next hz => rw [dite_eq_right hz] at h; exact ih h
 
 theorem lookup_app_stuck {bs l : List Binding} {z : Id} (h : lookup_var bs z = .Stuck) :
     lookup_var (bs ++ l) z = lookup_var l z := by

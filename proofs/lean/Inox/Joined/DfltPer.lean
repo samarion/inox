@@ -216,7 +216,7 @@ theorem per_clo (hO : O.Sound) (hTW : O.TypingWF P) {Γ : List (Id × Ty)}
       rwa [hl] at this
     have := (admissible_iff_tcv hO.toSoundRest (T := .FunctionType Ts (erase B))).2 (by rw [he]; exact ht)
     exact ⟨he, by simp only [perTy, hT, hU, Bool.and_self], by
-      simp [admitted, this, admits_clo hTW (.FunctionType Ts (erase B)) hn hE hB], ht⟩
+      rw [admitted, this, admits_clo hTW _ hn hE hB]; simp, ht⟩
   refine perT_fn_intro (by simp only [perTy, hT, hU, Bool.and_self]) (hadm hE b1)
     (hadm (tenvp_symm hE) b2) fun xs ys hxy => ?_
   have hlen : (param_ids (Ts.map (.Param "$x"))).length = Ts.length := by
@@ -354,10 +354,10 @@ theorem dfltE_per (hO : O.Sound) (hTW : O.TypingWF P) {S : List (Id × Id)}
       obtain ⟨m, v, v', h1, h2, hv⟩ := ih hΓ hd hE.2 hpV hB vs vs' hvs
         (fun x h => b1 x (by simp [occurs_free, h])) (fun x h => b2 x (by simp [occurs_free, h]))
       have e1 : eval O P true m (.Env [] vs) (.FiniteMap [] d K V) =
-          .Ok (.MapV (erase (O.resolve_type [] K)) (erase (O.resolve_type [] V)) [] v) := by
+          .Ok (.MapV (O.resolve [] K) (O.resolve [] V) [] v) := by
         rw [eval]; simp only [h1, eval_map_entries]; rfl
       have e2 : eval O P true m (.Env [] vs') (.FiniteMap [] d K V) =
-          .Ok (.MapV (erase (O.resolve_type [] K)) (erase (O.resolve_type [] V)) [] v') := by
+          .Ok (.MapV (O.resolve [] K) (O.resolve [] V) [] v') := by
         rw [eval]; simp only [h2, eval_map_entries]; rfl
       cases hf : foTy (pSs P) (foSorts (pCs P) (pSs P)) (.MapType K V)
       · obtain ⟨_, _, _, _, hm, -, -, hs, hu⟩ := tcv_map (tv hvs b1 e1)
@@ -376,7 +376,7 @@ theorem dfltE_per (hO : O.Sound) (hTW : O.TypingWF P) {S : List (Id × Id)}
       simp only [erase, Ty.TupleType.injEq] at hE
       simp only [perTy] at hp
       obtain ⟨m, xs, xs', h1, h2, hx⟩ := ihL hes hE hp hAs fun x h => by simpa [occurs_free] using h
-      exact ⟨m, _, _, by rw [eval]; simp only [h1]; rfl, by rw [eval]; simp only [h2]; rfl,
+      exact ⟨m, _, _, by rw [eval]; simp only [h1], by rw [eval]; simp only [h2],
         perT_tuple.2 ⟨_, _, rfl, rfl, hx⟩⟩
     case FunctionType Ts U =>
       obtain ⟨b, hb, rfl⟩ := Option.map_eq_some_iff.mp h

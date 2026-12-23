@@ -546,6 +546,7 @@ theorem map_entries_val {m : Int} {env : Env} {K V : Ty} (hC : Cmp O P m (TCV O 
       (all_map_put_kv (p := fun k _ => TCV O P K k) hz ha hv)
     exact ⟨ys, by rw [eval_map_entries]; simp only [h1, h2, hz, hy]⟩
 
+set_option maxHeartbeats 800000 in
 /-- An expression of `valued` has a value, where the type parameters of `σ` are bound as in `tys`. -/
 theorem valuedIn_sound (hO : EvalOk O P) {W : List (Id × List Ty × List Ty)} (hW : CallsV O P W) {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT)
     {A : List (Id × Ty) → List (Id × Ty) → Expr → Bool} {R : Ty → Value → Prop}

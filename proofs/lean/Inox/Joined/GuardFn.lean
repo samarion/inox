@@ -109,8 +109,8 @@ theorem guardUp_fn {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program} (hTW : 
         obtain ⟨_, _, _, _, _, _, hE, -⟩ := kfOk_spec hkf (hdk s Us h); exact hE) hEl.1
       (fun c s tps ks hks hs => keysFos_of_cl hCl.2.1 (hCl.2.2 _ _ _ _ hks hs)) hkA hm
       (Nat.lt_succ_self _) hwt hvk hc
-  refine ⟨v, hTW.not_false (q := .has_type R.program E0 v T) ?_,
-    hHas ht, hvw⟩
+  suffices h : O.has_type R.program E0 v T = true from
+    ⟨v, hTW.not_false (q := .has_type R.program E0 v T) h, hHas ht, hvw, fun _ => h⟩
   obtain ⟨tys0, vars⟩ := E0
   simp only [env_types] at hE0
   subst hE0
@@ -165,6 +165,7 @@ theorem guardUp_free {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program} (hTW 
   have ht := kA_tcv (P := R.program) hA hCd _ x T (Nat.lt_succ_self _) hkA hx ho
   obtain ⟨tys0, vars⟩ := E0
   cases hE0
-  exact ⟨x, hTW.not_false (q := .has_type R.program (.Env [] vars) x T) (hht vars x (hE ▸ ht)), hx, hv⟩
+  have h := hht vars x (hE ▸ ht)
+  exact ⟨x, hTW.not_false (q := .has_type R.program (.Env [] vars) x T) h, hx, hv, fun _ => h⟩
 
 end Inox.Joined

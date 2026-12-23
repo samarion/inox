@@ -34,7 +34,7 @@ def liftPart (body : Expr) (names : List Id) : Option (List Param × Expr) :=
       let ys := names.take zs.length
       match substBody zs ys b with
       | some b' =>
-        if simplePs zs && renStep zs ys b b' && rpre.all (tav ys) then
+        if rnTys zs ys && renStep zs ys b b' && rpre.all (tav ys) then
           some (rn zs ys, .PropOr (rpre.reverse ++ [b']))
         else none
       | none => none
@@ -43,7 +43,7 @@ def liftPart (body : Expr) (names : List Id) : Option (List Param × Expr) :=
     let ys := names.take zs.length
     match substBody zs ys b with
     | some b' =>
-      if simplePs zs && renStep zs ys b b' && tav ys a then some (rn zs ys, .PropImplies a b')
+      if rnTys zs ys && renStep zs ys b b' && tav ys a then some (rn zs ys, .PropImplies a b')
       else none
     | none => none
   | _ => none
@@ -58,7 +58,7 @@ def prenexPart (Fs : List Fact) (t t' : Expr) : Bool :=
     match t with
     | .Forall (.Param x T :: xr) S =>
       match liftPart S ((param_ids ps').drop (xr.length + 1)) with
-      | some (qs, R) => simplePs xr && !qs.isEmpty &&
+      | some (qs, R) => sep (.Param x T :: xr) qs && !qs.isEmpty &&
           (param_ids (.Param x T :: xr)).all (fun y => !(param_ids qs).contains y) &&
           (toBool V R).any fun B => exprEq 1000 (.Forall (.Param x T :: (xr ++ qs)) B) t'
       | none => false
@@ -169,19 +169,18 @@ theorem or_stuck {m : Int} {E : Env} {q : Expr} (hq : feval_bool noGraph O P m E
 parameters `qs` for which it doesn't get stuck, and where `S` fails, so does `B` for some. -/
 structure Lifts (O : Oracle) (P : Program) (V : List Id) (S : Expr) (qs : List Param) (B : Expr) :
     Prop where
-  simple : simplePs qs = true
   value : ∀ m E, feval noGraph O P m E S ≠ .Stuck
   holds : ∀ m E, Prims V E → ftruth noGraph O P m E S = .Ok true → ∀ ws,
-    O.params_have_types P E ws qs = true →
+    Open O P E ws qs →
     (partialFns P = true → ¬ ∃ k, finstance noGraph O P k E qs ws B = .Stuck) →
     ∃ m', ftinstance noGraph O P m' E qs ws B = .Ok true
   fails : ∀ m E, Prims V E → ftruth noGraph O P m E S = .Ok false → ∃ ws,
     O.params_have_types P E ws qs = true ∧ ∃ m', ftinstance noGraph O P m' E qs ws B = .Ok false
 
 /-- An instance of a quantifier that holds is true, or gets stuck. -/
-theorem forall_inst (hO : O.Sound) {zs : List Param} {b : Expr} (hzs : simplePs zs = true)
-    {m : Int} {E : Env} (h : ftruth noGraph O P m E (.Forall zs b) = .Ok true) {ws : List Value}
-    (hws : O.params_have_types P E ws zs = true) :
+theorem forall_inst (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {zs : List Param}
+    {b : Expr} {m : Int} {E : Env} (h : ftruth noGraph O P m E (.Forall zs b) = .Ok true)
+    {ws : List Value} (hws : Open O P E ws zs) :
     (∃ k, ftinstance noGraph O P k E zs ws b = .Ok true) ∨
       partialFns P = true ∧ ∃ k, ftinstance noGraph O P k E zs ws b = .Stuck := by
   rw [Inox.FMono.ftruth_forall] at h
@@ -191,28 +190,26 @@ theorem forall_inst (hO : O.Sound) {zs : List Param} {b : Expr} (hzs : simplePs 
     cases E with
     | Env tys U =>
     obtain ⟨cs, hcs⟩ := bind_of_length (param_ids zs) ws
-      (by rw [param_ids_length]; exact params_length hO hws)
+      (by rw [param_ids_length]; exact open_length hTW hws)
     simp only [finstanceA, hcs] at hk
     simp only [ftinstanceA, hcs]
     exact truth_stuck hk
-  · exact .inl ((Inox.FLocal.asmC_true_iff hO).1 h ws
-      (fun _ => (Inox.Merged.params_have_types_ext hO zs hzs _ _ ws).trans hws)
+  · exact .inl ((Inox.FLocal.asmC_true_iff hO).1 h ws ((open_iff hTW).2 hws)
       fun hp _ hk => hst ⟨hp, hk⟩)
 
 /-- A quantifier that comes out of the last operand of a disjunction. -/
 theorem or_lifts (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {pre : List Expr}
     {zs : List Param} {ys : List Id} {b b' : Expr} {V : List Id}
-    (hn : renStep zs ys b b' = true) (hzs : simplePs zs = true) (hpp : ∀ a ∈ pre, tav ys a = true)
+    (hn : renStep zs ys b b' = true) (hrt : rnTys zs ys = true) (hpp : ∀ a ∈ pre, tav ys a = true)
     (hV : ∀ x ∈ V, x ∉ ys) (hb : ∀ a ∈ pre ++ [b'], bsh V a = true) :
     Lifts O P V (.PropOr (pre ++ [.Forall zs b])) (rn zs ys) (.Or (pre ++ [b'])) := by
   have hly := renStep_len hn
   have htb : toBool V (.PropOr (pre ++ [b'])) = some (.Or (pre ++ [b'])) := by
     rw [toBool, ite_eq_left (List.all_eq_true.mpr hb)]
-  refine ⟨rn_simple zs _ hzs, fun m E h => (by rw [fevalA] at h; cases h), ?_, ?_⟩
+  refine ⟨fun m E h => (by rw [fevalA] at h; cases h), ?_, ?_⟩
   · intro m E hE0 h ws hws hns
-    have hws0 : O.params_have_types P E ws zs = true := by
-      rw [← pht_rn hO zs ys hzs hly]; exact hws
-    have hl := params_length hO hws0
+    have hws0 : Open O P E ws zs := (pht_rnT hO hTW hrt hly E ws).2.1 hws
+    have hl := open_length hTW hws0
     obtain ⟨E'', hE, hEf, htr, hVE⟩ := inst_envF (P := P) hO hTW hly E hl
     have hVE := hVE V hE0 hV
     have fin : ∀ m', ftruth noGraph O P m' E'' (.PropOr (pre ++ [b'])) = .Ok true →
@@ -228,7 +225,7 @@ theorem or_lifts (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {pre : List
       by_contra hq
       rw [anyA_init h hq] at hf
       cases hf
-    rcases forall_inst hO hzs hq hws0 with ⟨k, hk⟩ | ⟨hp, k, hk⟩
+    rcases forall_inst hO hTW hq hws0 with ⟨k, hk⟩ | ⟨hp, k, hk⟩
     · rw [inst_renStep_eq hO hTW hn hl, hE] at hk
       refine fin (max m k) ?_
       rw [ftruthA]
@@ -249,9 +246,9 @@ theorem or_lifts (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {pre : List
           tmono hO (show m ≤ max m k by omega) (htr a m c (hpp a ha) hc)) hf)
       rwa [fevalA] at this
   · intro m E hE0 h
-    obtain ⟨ws, hws, m', hm'⟩ := or_lift_false hO hTW hn hzs hpp m E h
-    have hws0 : O.params_have_types P E ws zs = true := by
-      rw [← pht_rn hO zs ys hzs hly]; exact hws
+    obtain ⟨ws, hws, m', hm'⟩ := or_lift_false hO hTW hn hrt hpp m E h
+    have hws0 : O.params_have_types P E ws zs = true :=
+      (pht_rnT hO hTW hrt hly E ws).1.symm.trans hws
     obtain ⟨E'', hE, -, -, hVE⟩ := inst_envF (P := P) hO hTW hly E (params_length hO hws0)
     rw [hE] at hm'
     exact ⟨ws, hws, m', by rw [hE]; exact toBool_truth htb (hVE V hE0 hV) hm'⟩
@@ -259,17 +256,16 @@ theorem or_lifts (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {pre : List
 /-- A quantifier that comes out of the conclusion of an implication. -/
 theorem imp_lifts (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {a : Expr}
     {zs : List Param} {ys : List Id} {b b' : Expr} {V : List Id}
-    (hn : renStep zs ys b b' = true) (hzs : simplePs zs = true) (ha : tav ys a = true)
+    (hn : renStep zs ys b b' = true) (hrt : rnTys zs ys = true) (ha : tav ys a = true)
     (hV : ∀ x ∈ V, x ∉ ys) (hba : bsh V a = true) (hbb : bsh V b' = true) :
     Lifts O P V (.PropImplies a (.Forall zs b)) (rn zs ys) (.Implies a b') := by
   have hly := renStep_len hn
   have htb : toBool V (.PropImplies a b') = some (.Implies a b') := by
     rw [toBool, ite_eq_left (by rw [hba, hbb]; rfl)]
-  refine ⟨rn_simple zs _ hzs, fun m E h => (by rw [fevalA] at h; cases h), ?_, ?_⟩
+  refine ⟨fun m E h => (by rw [fevalA] at h; cases h), ?_, ?_⟩
   · intro m E hE0 h ws hws hns
-    have hws0 : O.params_have_types P E ws zs = true := by
-      rw [← pht_rn hO zs ys hzs hly]; exact hws
-    have hl := params_length hO hws0
+    have hws0 : Open O P E ws zs := (pht_rnT hO hTW hrt hly E ws).2.1 hws
+    have hl := open_length hTW hws0
     obtain ⟨E'', hE, hEf, htr, hVE⟩ := inst_envF (P := P) hO hTW hly E hl
     have hVE := hVE V hE0 hV
     have fin : ∀ m', ftruth noGraph O P m' E'' (.PropImplies a b') = .Ok true →
@@ -283,7 +279,7 @@ theorem imp_lifts (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {a : Expr}
       | false => exact fin m (by rw [ftruthA, hd]; simp)
       | true =>
         simp only [hv, ↓reduceDIte] at h
-        rcases forall_inst hO hzs h hws0 with ⟨k, hk⟩ | ⟨hp, k, hk⟩
+        rcases forall_inst hO hTW h hws0 with ⟨k, hk⟩ | ⟨hp, k, hk⟩
         · rw [inst_renStep_eq hO hTW hn hl, hE] at hk
           refine fin (max m k) ?_
           rw [ftruthA, tmono hO (show m ≤ max m k by omega) hd]
@@ -298,9 +294,9 @@ theorem imp_lifts (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {a : Expr}
     | Stuck => simp [hv] at h
     | OutOfFuel => simp [hv] at h
   · intro m E hE0 h
-    obtain ⟨ws, hws, m', hm'⟩ := imp_lift_false hO hTW hn hzs ha m E h
-    have hws0 : O.params_have_types P E ws zs = true := by
-      rw [← pht_rn hO zs ys hzs hly]; exact hws
+    obtain ⟨ws, hws, m', hm'⟩ := imp_lift_false hO hTW hn hrt ha m E h
+    have hws0 : O.params_have_types P E ws zs = true :=
+      (pht_rnT hO hTW hrt hly E ws).1.symm.trans hws
     obtain ⟨E'', hE, -, -, hVE⟩ := inst_envF (P := P) hO hTW hly E (params_length hO hws0)
     rw [hE] at hm'
     exact ⟨ws, hws, m', by rw [hE]; exact toBool_truth htb (hVE V hE0 hV) hm'⟩
@@ -321,7 +317,7 @@ theorem liftPart_lifts (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {S R 
           simp only [Option.some.injEq, Prod.mk.injEq] at h
           obtain ⟨rfl, rfl⟩ := h
           simp only [Bool.and_eq_true] at hc
-          obtain ⟨⟨hzs, hn⟩, hpp⟩ := hc
+          obtain ⟨⟨hrt, hn⟩, hpp⟩ := hc
           have hes : es = rpre.reverse ++ [.Forall zs b] := by
             rw [← List.reverse_reverse es, hrev, List.reverse_cons]
           rw [toBool] at hB
@@ -330,7 +326,7 @@ theorem liftPart_lifts (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {S R 
             cases hB
             rw [hes]
             rw [rn_ids zs _ (renStep_len hn)] at hV
-            exact or_lifts hO hTW hn hzs
+            exact or_lifts hO hTW hn hrt
               (fun a ha => List.all_eq_true.mp hpp a (List.mem_reverse.mp ha)) hV
               (List.all_eq_true.mp hbs)
           · cases hB
@@ -346,14 +342,14 @@ theorem liftPart_lifts (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {S R 
         simp only [Option.some.injEq, Prod.mk.injEq] at h
         obtain ⟨rfl, rfl⟩ := h
         simp only [Bool.and_eq_true] at hc
-        obtain ⟨⟨hzs, hn⟩, ha⟩ := hc
+        obtain ⟨⟨hrt, hn⟩, ha⟩ := hc
         rw [toBool] at hB
         split at hB
         · next hbs =>
           cases hB
           simp only [Bool.and_eq_true] at hbs
           rw [rn_ids zs _ (renStep_len hn)] at hV
-          exact imp_lifts hO hTW hn hzs ha hV hbs.1 hbs.2
+          exact imp_lifts hO hTW hn hrt ha hV hbs.1 hbs.2
         · cases hB
       · cases h
     · cases h
@@ -399,14 +395,14 @@ theorem prenexPart_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {Fs
     · cases h
     next qs R hl =>
     simp only [Bool.and_eq_true] at h
-    obtain ⟨⟨⟨hxr, _⟩, hd⟩, h⟩ := h
+    obtain ⟨⟨⟨hsep, _⟩, hd⟩, h⟩ := h
     obtain ⟨B, hB, he⟩ := any_some h
     have he := exprEq_eq _ _ _ he
     have hps : ps' = .Param x T :: (xr ++ qs) := by injection he with h1 _; exact h1.symm
     rw [← he]
     have L := liftPart_lifts (O := O) (P := P) hO hTW hl hB fun y hy hq =>
       (hmem y hy).2 (by rw [hps]; simp [param_ids, param_ids_append, hq])
-    refine qextQ hO hTW (Q := Prims _) hxr L.simple (all_not_contains hd) (envInv B) L.holds
+    refine qextQ hO hTW (Q := Prims _) hsep (all_not_contains hd) (envInv B) L.holds
       (fun _ m E _ hs => absurd hs (L.value m E)) L.fails (fun tys vars Bs he hk y hy => ?_) ht
     subst he
     obtain ⟨w, hw, hp⟩ := hprims y (hmem y hy).1
@@ -434,19 +430,17 @@ theorem prenexPart_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {Fs
       fun y hy => hprims y (hmem y hy).1
     refine ⟨fuel, ?_⟩
     rw [Inox.FMono.ftruth_forall]
-    have hty := fun ws => Inox.Merged.params_have_types_ext (P := P) (P' := P) hO qs L.simple
-      (capture env (.Forall qs (.BooleanLiteral true))) env ws
-    have hwf := fun ws => hTW.wfc (Inox.Merged.simplePs_wf (O := O) (Q := P) qs L.simple
-      (capture env (.Forall qs (.BooleanLiteral true))) ws)
     cases r with
     | false =>
       obtain ⟨ws, hws, m, hm⟩ := L.fails fuel env hV ht
-      exact (Inox.FLocal.asmC_false_iff hO).2 ⟨ws, hwf ws, (hty ws).trans hws, m, hm⟩
+      rw [← pht_capture (E := env) hO hTW] at hws
+      exact (Inox.FLocal.asmC_false_iff hO).2 ⟨ws, hTW.wf (q := .params_have_types _ _ _ _) hws, hws,
+        m, hm⟩
     | true =>
       refine (Inox.FLocal.asmC_true_iff hO).2 fun ws hws hns => ?_
-      have hws := (hty ws).symm.trans (hws (hwf ws))
-      refine L.holds fuel env hV ht ws hws fun hp hk => hns hp ?_ hk
-      exact bind_of_length _ _ (by rw [param_ids_length]; exact params_length hO hws)
+      have hl := hTW.length_of_open hws
+      refine L.holds fuel env hV ht ws ((open_iff hTW).1 hws) fun hp hk => hns hp ?_ hk
+      exact bind_of_length _ _ (by rw [param_ids_length]; exact hl)
 
 end
 

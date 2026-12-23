@@ -677,7 +677,7 @@ def setLetArm (S : LSig) (chk : (Id → Option (Expr × LK)) → Expr → Expr �
   | some es, some (.mset _ el) =>
     let ks := es.map fun _ => el
     let ef := fun x => ((((es.zip u.2.1).find? fun q => exprEq 1000 q.1 x).map Prod.snd).getD x)
-    letsOk u.1 u.2.1 && u.1.length == es.length && elK S.eqSorts el && args es u.2.1 ks &&
+    letsOk u.1 u.2.1 && u.1.length == es.length && S.insOk el && args es u.2.1 ks &&
       es.all (fun x => chk Γ x (ef x) el) &&
       chk (varsCtx u.1 ks) (setFillR t u.1.reverse) u.2.2 k
   | _, _ => false
@@ -756,6 +756,22 @@ def unintWidth (S : LSig) (f : Id) (tps : List Ty) : Option Int :=
   | some (_, .sbv w) => some w
   | _ => none
 
+/-- The width of the results of the dispatcher `g` of function values, where they are signed
+bit-vectors, lowered to their unsigned bits. -/
+def appWidth (S : LSig) (g : Id) : Option Int := match S.apps g with
+  | some (_, .sbv w) => some w
+  | _ => none
+
+/-- The width of the signed bit-vector `e`, a call of an uninterpreted function or an application of
+a function value whose lowering `e'` is its unsigned bits. -/
+def signedWidth (S : LSig) (Γ : Id → Option (Expr × LK)) : Expr → Expr → Option Int
+  | .UninterpretedCall f tps _, _ => unintWidth S f tps
+  | .Application _ _, .FunctionInvocation g _ _ => appWidth S g
+  | .Application (.Variable x) _, .Application _ _ => match Γ x with
+    | some (_, .fn h _) => appWidth S h
+    | _ => none
+  | _, _ => none
+
 /-- Whether the values of `e` may be strings of characters of SMT-LIB (`LK.str`), from its
 shape: the check binds the variable of a let of `e` at that kind only then. -/
 def mayStr (S : LSig) (Γ : Id → Option (Expr × LK)) : Expr → Bool
@@ -768,6 +784,43 @@ def mayStr (S : LSig) (Γ : Id → Option (Expr × LK)) : Expr → Bool
   | _ => false
 
 mutual
+/-- The arguments of the application `e`, or of the call of a function. -/
+def argsOf : Expr → List Expr
+  | .Application _ es | .UninterpretedCall _ _ es | .FunctionInvocation _ _ es => es
+  | _ => []
+
+/-- The conjuncts of a guard (`andE`). -/
+def guardConjs : Expr → List Expr
+  | .And es => es
+  | e => [e]
+
+/-- The argument `a` among `as` at the kind of `ks` that the call of a typing symbol `g` is of, as what
+it is lowered to (`chk`): the symbol, `a`, its lowering and its kind. -/
+def guardArg (S : LSig) (chk : Expr → Expr → LK → Bool) (as : List Expr) (ks : List LK) :
+    Expr → Option (Option Id × Expr × Expr × LK)
+  | .FunctionInvocation t _ [x'] => if S.typs t then
+      as.findSome? fun a => (ks.find? (chk a x' ·)).map fun k => (some t, a, x', k)
+    else none
+  | _ => none
+
+/-- Whether `g` is the conjunction of calls of typing symbols at what arguments of `e` are lowered to
+(`Lowers.guardTyp`), where `e'` is what `e` is lowered to: under partial functions, or where `e` isn't
+an application of a function value, at arguments that always have values. -/
+def guardArm (S : LSig) (chk : Expr → Expr → LK → Bool) (Γ : Id → Option (Expr × LK))
+    (e g e' : Expr) : Bool :=
+  let ks := LK.any :: match e' with
+    | .FunctionInvocation g0 _ _ => ((S.apps g0).map Prod.fst).getD []
+    | _ => []
+  match (guardConjs g).mapM (guardArg S chk (argsOf e) ks) with
+  | some gs =>
+    exprEq 1000 g (andE (guardCalls (gs.map (·.1)) (gs.map (·.2.2.1)))) &&
+      gs.all (fun q => (match q.1 with | some t => S.typs t | none => true) &&
+        chk q.2.1 q.2.2.1 q.2.2.2) &&
+      (gs.all (fun q => totalB 1000 Γ q.2.1 q.2.2.2) || !S.isPartial && match e with
+        | .Application _ es => gs.all fun q => es.any (exprEq 1000 q.2.1)
+        | _ => false)
+  | none => false
+
 /-- Whether `e` is lowered to `e'` with values of the kind `k`, in at most `n` steps of the
 check. -/
 def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → Expr → LK → Bool
@@ -784,6 +837,9 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
         (Inox.Joined.fvE e).any fun y => match Γ y with
           | some (y', ky) => exprEq 1000 y' x' && (S.valKinds t).any (·.eqB ky)
           | none => false) && lowersCheck S n Γ e e0 k
+    -- under an assumption that holds, or only where typing symbols of arguments do
+    | .Assume (.Implies g p) e0 => !Inox.FMono.propForm e && guardArm S (lowersCheck S n Γ) Γ e g e0 &&
+      lowersCheck S n Γ e e0 k && lowersCheck S n Γ e (.Assume p e0) k
     | _ => false) || quotArm S (lowersCheck S n) Γ e e' k ||
       (shapeK Γ e).any (·.eqB k) && lowersCheck S n Γ e e' .prim ||
     match e, e' with
@@ -1168,11 +1224,11 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
       match collKind S Γ k (.SetAdd t a) with
       | some (.mset A e) => Sub (.mset A e) k &&
         (foldArm S Γ (fun el x x' => lowersCheck S n Γ x x' el) (.mset A e) (.SetAdd t a) (.SetAdd t' a') ||
-          (S.clOk e && lowersCheck S n Γ t t' (.mset A e) && lowersCheck S n Γ a a' e))
+          (S.insOk e && lowersCheck S n Γ t t' (.mset A e) && lowersCheck S n Γ a a' e))
       | _ => false
     | .SetUnion a b, .SetUnion a' b' =>
       match collKind S Γ k (.SetUnion a b) with
-      | some (.mset A e) => Sub (.mset A e) k && S.clOk e &&
+      | some (.mset A e) => Sub (.mset A e) k && S.insOk e &&
         lowersCheck S n Γ a a' (.mset A e) && lowersCheck S n Γ b b' (.mset A e)
       | _ => false
     | .SetIntersection a b, .SetIntersection a' b' =>
@@ -1250,14 +1306,12 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
       (match e, e' with
         | .Minus (.IntegerLiteral 0) a, .UMinus a' => Sub .int k && lowersCheck S n Γ a a' .int
         | _, _ => false) ||
-      -- the signed view of a call whose result is of the kind of its unsigned bits
-      (match e, e' with
-        | .UninterpretedCall f tps es, .BVUnsignedToSigned e0 =>
-          match unintWidth S f tps with
-          | some w =>
-            Sub (.bv true w) k && lowersCheck S n Γ (.UninterpretedCall f tps es) e0 (.sbv w)
+      -- the signed view of a call or an application whose result is of the kind of its unsigned bits
+      (match e' with
+        | .BVUnsignedToSigned e0 => match signedWidth S Γ e e0 with
+          | some w => Sub (.bv true w) k && lowersCheck S n Γ e e0 (.sbv w)
           | none => false
-        | _, _ => false)
+        | _ => false)
 
 /-- Whether each of `es` is lowered to the expression of `es'` at its position, with any
 values. -/
@@ -1832,6 +1886,18 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
       (hp : Inox.FMono.propForm e = false) (ht : kk ∈ S.valKinds t) (hx : Lowers S Γ e x' kk)
       (h : Lowers S Γ e e' k) :
       Lowers S Γ e (.Assume (.FunctionInvocation t tpt [x']) e') k
+  /-- An expression under an assumption `p` that it may be lowered under (`hp`), only where the typing
+  symbols `ts` hold of the lowered arguments `as'`. The arguments always have values (`TotalK`), or are
+  those of the application where the functions of the input are total.
+  Inox assumes so the typing of the result of a function value whose parameters have refinements. -/
+  | guardTyp {Γ : Id → Option (Expr × LK)} {k : LK} {ts : List (Option Id)} {ks : List LK}
+      {as as' : List Expr} {p e e' : Expr} (hpf : Inox.FMono.propForm e = false)
+      (hts : ∀ t, some t ∈ ts → S.typs t = true)
+      (ha : Lowers S Γ (.Tuple as) (.Tuple as') (.tuple ks))
+      (hat : List.Forall₂ (TotalK Γ) as ks ∨
+        S.isPartial = false ∧ ∃ f es, e = .Application f es ∧ ∀ a ∈ as, a ∈ es)
+      (h : Lowers S Γ e e' k) (hp : Lowers S Γ e (.Assume p e') k) :
+      Lowers S Γ e (.Assume (.Implies (andE (guardCalls ts as')) p) e') k
   /-- An expression under the assumption that what a variable `y` of the input is lowered to, `x'`,
   has the typing `t`, which holds of every value of the kind of `y` (`ValTypOk`): the expression
   lowered as without it. Inox assumes so the typings of the variables of a constraint, such as those
@@ -1975,7 +2041,7 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
   lowered to, in any order, with or without repetitions. Under partial functions, the elements are
   variables, which have values, or both sets evaluate them in the same order (`LitOf`). -/
   | foldSet {Γ : Id → Option (Expr × LK)} {t t' : Expr} {es es1' es' : List Expr}
-      {A : Option Ty} {e : LK} {T : Ty} (hok : S.clOk e = true) (hf : flat t = some es)
+      {A : Option Ty} {e : LK} {T : Ty} (hok : S.insOk e = true) (hf : flat t = some es)
       (hT : flatTy t = some T) (hTo : storedAtB S.tenv A T = true)
       (h : Lowers S Γ (.Tuple es) (.Tuple es1') (.tuple (es.map fun _ => e)))
       (hf' : flat t' = some es')
@@ -1987,10 +2053,11 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
   order in which the set evaluates them, around a lowering of the set of these variables
   (`setFillR`): the lowered expression evaluates the elements in the order of the input, so the
   set of variables may be reordered under partial functions (`foldSet`). The elements are
-  lowered at `e` (`ef`), whose values are compared without getting stuck. -/
+  lowered at `e` (`ef`), whose values without function values inside are compared without getting
+  stuck. -/
   | setLet {Γ : Id → Option (Expr × LK)} {t b' : Expr} {es es' : List Expr} {e : LK}
       {ef : Expr → Expr} {xs : List Id} {ks : List LK} {k : LK}
-      (hok : elK S.eqSorts e = true) (hs : setArgs t = some es)
+      (hok : S.insOk e = true) (hs : setArgs t = some es)
       (hef : ∀ x ∈ es, Lowers S Γ x (ef x) e)
       (hx : xs.Nodup) (hl : xs.length = es'.length) (hlk : xs.length = ks.length)
       (hfr : ∀ x ∈ xs, occurs_free_exprs x es' = false)
@@ -1999,11 +2066,11 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
       Lowers S Γ t (lets xs es' b') k
   /-- A set with one more element. -/
   | setAdd {Γ : Id → Option (Expr × LK)} {t t' a a' : Expr} {A : Option Ty} {e : LK}
-      (hok : S.clOk e = true) (ht : Lowers S Γ t t' (.mset A e)) (ha : Lowers S Γ a a' e) :
+      (hok : S.insOk e = true) (ht : Lowers S Γ t t' (.mset A e)) (ha : Lowers S Γ a a' e) :
       Lowers S Γ (.SetAdd t a) (.SetAdd t' a') (.mset A e)
   /-- The union of two sets. -/
   | setUnion {Γ : Id → Option (Expr × LK)} {a a' b b' : Expr} {A B : Option Ty} {e : LK}
-      (hok : S.clOk e = true) (ha : Lowers S Γ a a' (.mset A e))
+      (hok : S.insOk e = true) (ha : Lowers S Γ a a' (.mset A e))
       (hb : Lowers S Γ b b' (.mset B e)) :
       Lowers S Γ (.SetUnion a b) (.SetUnion a' b') (.mset A e)
   /-- The intersection of two sets. -/

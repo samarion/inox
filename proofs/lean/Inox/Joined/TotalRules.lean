@@ -2,6 +2,7 @@
 module
 
 public import Inox.Joined.FreeCalls
+public import Inox.Joined.Structural
 public import Inox.Rules.StepCalls
 public import Inox.Reached.CondAlls
 import all Inox.Semantics
@@ -25,7 +26,8 @@ assumptions hold (`defCalls`). Where the functions of the input are total, the a
 function values at arguments of the types of their parameters also have values (`totalApps`), and
 with them the calls of the functions of the query that only forward to an uninterpreted function.
 The intended model answers the calls of the typing symbols, and the codes of the uninterpreted
-functions are its constants (`modelCalls`). The functions that no equation defines have the bodies that
+functions are its constants (`modelCalls`). A function that recurses on a part of an argument, such as
+one that reads a list to its end, has values at all arguments (`structCalls`). The functions that no equation defines have the bodies that
 the link gives them (`freeCalls`). `totalK` starts with these and alternates the others,
 for the calls that the script and the bodies of the functions name, their assumptions included
 (`totalCands`), and `defClauses` has the equations of the calls of functions that it finds, under
@@ -153,10 +155,11 @@ def totalCands (R : InputRead) (r : TermSteps) (L : Link) : List SmtTerm :=
   bodyCands (fun c => srcCalls es D c ++ freeSrc fs D S c) keep 2 (C ++ instCalls r keep C).eraseDups
 
 /-- The calls among `C` that have values, given that those of `J` and `K` have
-some, after `K`: the applications of function values under total functions, and the calls of the
+some, after `K`: the applications of function values under total functions, the calls of the
+functions `T`, which recurse on a part of an argument, and those of the
 functions whose bodies have values with them, also of those of `fs`, which no equation defines, `n`
 times over. -/
-def totalIter [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (fs : List (Sig × Expr))
+def totalIter [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (fs : List (Sig × Expr)) (T : List Id)
     (Ca Cd Cf : List SmtTerm)
     (J : List (SmtTerm × SmtTerm)) :
     Nat → List (SmtTerm × SmtTerm) → List (SmtTerm × SmtTerm)
@@ -164,9 +167,9 @@ def totalIter [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (fs : List 
   | n + 1, K =>
     let K1 := K ++ (totalApps R r L Ca (J ++ K)).filter fun q => !(J ++ K).contains q
     let V := linkVals R r L (J ++ K1)
-    let B := (defCalls r V (J ++ K1) Cd ++ freeCalls fs (dataOf r) (sigsR r) V (J ++ K1) Cf).filter
+    let B := (structCalls (dataOf r) (sigsR r) T V Cd ++ defCalls r V (J ++ K1) Cd ++ freeCalls fs (dataOf r) (sigsR r) V (J ++ K1) Cf).filter
       fun q => !(J ++ K1).contains q
-    if B.isEmpty then K1 else totalIter R r L fs Ca Cd Cf J n (K1 ++ B)
+    if B.isEmpty then K1 else totalIter R r L fs T Ca Cd Cf J n (K1 ++ B)
 
 /-- The calls that have values where their guards hold, other than those of `J`: `totalApps` adds
 applications of function values only under total functions. -/
@@ -177,7 +180,7 @@ def totalK [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (J : List (Smt
   let S := sigsR r
   let es := funEqs r
   let fs := freeFns R r L
-  totalIter R r L fs (C.filter (appCallIn R L D S)) (C.filter fun c => (defEqIn es D c).isSome)
+  totalIter R r L fs (structFns D S es (es.length + 1) []) (C.filter (appCallIn R L D S)) (C.filter fun c => (defEqIn es D c).isSome)
     (C.filter fun c => (freeOf fs D c).isSome) J 3
     (modelCalls R r L (linkVals R r L J) C)
 
@@ -240,12 +243,13 @@ theorem viaClauses_hold (hty : LogosTyping) {M : SmtModel} (hw : model_wf M) {B 
     · cases hc
 
 theorem totalIter_interps [ByResults] (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link)
-    (fs : List (Sig × Expr)) (Ca Cd Cf : List SmtTerm) (J : List (SmtTerm × SmtTerm)) :
+    (fs : List (Sig × Expr)) (T : List Id) (Ca Cd Cf : List SmtTerm) (J : List (SmtTerm × SmtTerm)) :
     ∀ (n : Nat) (K : _),
-    totalIter { R with interps := is } r L fs Ca Cd Cf J n K = totalIter R r L fs Ca Cd Cf J n K
+    totalIter { R with interps := is } r L fs T Ca Cd Cf J n K = totalIter R r L fs T Ca Cd Cf J n K
   | 0, _ => rfl
   | n + 1, K => by
-    simp only [totalIter, totalApps_interps, linkVals_interps, totalIter_interps R is r L fs Ca Cd Cf J n]
+    simp only [totalIter, totalApps_interps, linkVals_interps,
+      totalIter_interps R is r L fs T Ca Cd Cf J n]
 
 theorem totalK_interps [ByResults] (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link)
     (J : List (SmtTerm × SmtTerm)) :
@@ -383,9 +387,12 @@ theorem inv_totalK [G.Reads] [G.Unfolds] [ByResults] [PerLink O R L] (hO : O.Sou
       Inv G O (linkProgram R r L) (dataOf r) (sigsR r) M K →
         Inv G O (linkProgram R r L) (dataOf r) (sigsR r) M (K.filter p) :=
     fun p h q hq => h q (List.mem_filter.mp hq).1
+  have hT := structFns_ok hO hty hFo hS hP hsat.1 hM.1 hE ((funEqs r).length + 1) (T := [])
+    fun _ _ h => absurd h List.not_mem_nil
   have hiter : ∀ (Ca Cd Cf : List SmtTerm) (n : Nat) (K : List (SmtTerm × SmtTerm)),
       Inv G O (linkProgram R r L) (dataOf r) (sigsR r) M (J ++ K) →
-        Inv G O (linkProgram R r L) (dataOf r) (sigsR r) M (J ++ totalIter R r L (freeFns R r L) Ca Cd Cf J n K) := by
+        Inv G O (linkProgram R r L) (dataOf r) (sigsR r) M (J ++ totalIter R r L (freeFns R r L)
+          (structFns (dataOf r) (sigsR r) (funEqs r) ((funEqs r).length + 1) []) Ca Cd Cf J n K) := by
     intro Ca Cd Cf n
     induction n with
     | zero => exact fun _ h => h
@@ -401,7 +408,8 @@ theorem inv_totalK [G.Reads] [G.Unfolds] [ByResults] [PerLink O R L] (hO : O.Sou
       refine ih _ ?_
       rw [← List.append_assoc]
       exact inv_append hA (hf _ (inv_append
-        (inv_defCalls hO hty hFo hS hP hE hsat.1 hM.1 (hVals _ hA) hA Cd)
+        (inv_append (inv_structCalls hT (hVals _ hA) Cd)
+          (inv_defCalls hO hty hFo hS hP hE hsat.1 hM.1 (hVals _ hA) hA Cd))
         (inv_freeCalls hO hty hFo hS hP hFr hsat.1 hM.1 (hVals _ hA) hA Cf)))
   exact hiter _ _ _ _ _ (inv_append hJ (inv_modelCalls (hVals _ hJ) hG hL _))
 

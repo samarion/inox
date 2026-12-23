@@ -4048,11 +4048,24 @@ theorem bind_all_mem : ∀ {xs : List Id} {as : List Value} {bs : List Binding} 
     · cases h
     · cases h
 
+/-- A type without its refinements and those of the elements, the keys and the values of its sets, bags
+and maps, at any nesting. -/
+def setPlain : Ty → Ty
+  | .RefinementType _ T _ => setPlain T
+  | .SetType A => .SetType (setPlain A)
+  | .BagType A => .BagType (setPlain A)
+  | .MapType K V => .MapType (setPlain K) (setPlain V)
+  | T => T
+
 mutual
 /-- The type of tuples of the components of a dependent tuple, at any nesting, each without its
-refinements and of the type of `plainTy` where it is a type of function values. -/
+refinements, nor those inside of its sets, bags and maps (`setPlain`), and of the type of `plainTy`
+where it is a type of function values. -/
 def sigComp : Ty → Ty
   | .RefinementType _ T _ => sigComp T
+  | .SetType A => setPlain (.SetType A)
+  | .BagType A => setPlain (.BagType A)
+  | .MapType K V => setPlain (.MapType K V)
   | .SigmaType ps U => .TupleType (sigComps ps ++ [sigComp U])
   | .TupleType Ts => .TupleType (sigCompAll Ts)
   | T => plainTy T
@@ -4066,17 +4079,13 @@ def sigCompAll : List Ty → List Ty
   | T :: Ts => sigComp T :: sigCompAll Ts
 end
 
-/-- A type without its refinements and those of the elements of its sets, at any nesting. -/
-def setPlain : Ty → Ty
-  | .RefinementType _ T _ => setPlain T
-  | .SetType A => .SetType (setPlain A)
-  | T => T
-
 /-- `setPlain` has the erasure of the type. -/
 theorem erase_setPlain : ∀ T : Ty, erase (setPlain T) = erase T
   | .RefinementType _ T _ => by simp only [setPlain, erase, erase_setPlain T]
   | .SetType A => by simp only [setPlain, erase, erase_setPlain A]
-  | .TypeParameter _ | .BagType _ | .MapType _ _ | .ADTType _ _ | .TupleType _
+  | .BagType A => by simp only [setPlain, erase, erase_setPlain A]
+  | .MapType K V => by simp only [setPlain, erase, erase_setPlain K, erase_setPlain V]
+  | .TypeParameter _ | .ADTType _ _ | .TupleType _
   | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType
   | .BVType _ _ | .FPType _ _ | .RoundingModeType | .PropType | .FunctionType _ _ | .PiType _ _
   | .SigmaType _ _ => rfl
@@ -4088,7 +4097,14 @@ theorem ofTy_setPlain {cs : List Constructor} {ss : List ADTSort} :
   | .SetType A, _, .set h he hn => by
     simp only [setPlain]
     exact .set (fun x hx => ofTy_setPlain A (h x hx)) (he.trans (erase_setPlain A).symm) hn
-  | .TypeParameter _, _, h | .BagType _, _, h | .MapType _ _, _, h | .ADTType _ _, _, h
+  | .BagType A, _, .bag h => by
+    simp only [setPlain]
+    exact .bag fun x k hx => ofTy_setPlain A (h x k hx)
+  | .MapType K V, _, .map hk hw hd hek hew hn => by
+    simp only [setPlain]
+    exact .map (fun k w h => ofTy_setPlain K (hk k w h)) (fun k w h => ofTy_setPlain V (hw k w h))
+      (ofTy_setPlain V hd) (hek.trans (erase_setPlain K).symm) (hew.trans (erase_setPlain V).symm) hn
+  | .TypeParameter _, _, h | .ADTType _ _, _, h
   | .TupleType _, _, h | .IntegerType, _, h | .BooleanType, _, h | .UnitType, _, h
   | .CharType, _, h | .RealType, _, h | .StringType, _, h | .BVType _ _, _, h | .FPType _ _, _, h
   | .RoundingModeType, _, h | .PropType, _, h | .FunctionType _ _, _, h | .PiType _ _, _, h
@@ -4107,7 +4123,24 @@ theorem has_type_setPlain {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.Ty
       ⟨b, xs, rfl, ?_, fun x hm => has_type_setPlain hO hTW A (hx x hm), hd⟩
     rw [env_types, resolve_empty hO] at he ⊢
     rw [he, erase_setPlain]
-  | .TypeParameter _, _, h | .BagType _, _, h | .MapType _ _, _, h | .ADTType _ _, _, h
+  | .BagType A, _, h => by
+    simp only [setPlain]
+    obtain ⟨b, xs, rfl, he, hx, hd⟩ := (has_type_bag hO hTW).1 h
+    refine (has_type_bag hO hTW).2
+      ⟨b, xs, rfl, ?_, fun x n hm => ⟨(hx x n hm).1, has_type_setPlain hO hTW A (hx x n hm).2⟩, hd⟩
+    rw [env_types, resolve_empty hO] at he ⊢
+    rw [he, erase_setPlain]
+  | .MapType K V, _, h => by
+    simp only [setPlain]
+    obtain ⟨kt, vt, xs, d, rfl, hk, hv, hd, hx, hn⟩ := (has_type_map hO hTW).1 h
+    refine (has_type_map hO hTW).2 ⟨kt, vt, xs, d, rfl, ?_, ?_, has_type_setPlain hO hTW V hd,
+      fun a b hm => ⟨has_type_setPlain hO hTW K (hx a b hm).1,
+        has_type_setPlain hO hTW V (hx a b hm).2⟩, hn⟩
+    · rw [env_types, resolve_empty hO] at hk ⊢
+      rw [hk, erase_setPlain]
+    · rw [env_types, resolve_empty hO] at hv ⊢
+      rw [hv, erase_setPlain]
+  | .TypeParameter _, _, h | .ADTType _ _, _, h
   | .TupleType _, _, h | .IntegerType, _, h | .BooleanType, _, h | .UnitType, _, h
   | .CharType, _, h | .RealType, _, h | .StringType, _, h | .BVType _ _, _, h | .FPType _ _, _, h
   | .RoundingModeType, _, h | .PropType, _, h | .FunctionType _ _, _, h | .PiType _ _, _, h
@@ -4190,8 +4223,9 @@ theorem ofTy_sigComp {cs : List Constructor} {ss : List ADTSort} :
   | _, _, .fn | _, _, .pi => by simp only [sigComp, plainTy]; exact .fn
   | _, _, h@(.int _) | _, _, h@(.bool _) | _, _, h@(.real _) | _, _, h@(.adt ..)
   | _, _, h@(.bv _) | _, _, h@(.char _) | _, _, h@.unit | _, _, h@(.fp ..) | _, _, h@(.rm _)
-  | _, _, h@(.str _) | _, _, h@(.tparam ..) | _, _, h@(.set ..) | _, _, h@(.map ..)
-  | _, _, h@(.bag _) | _, _, h@.prop => by simpa only [sigComp, plainTy] using h
+  | _, _, h@(.str _) | _, _, h@(.tparam ..) | _, _, h@.prop => by simpa only [sigComp, plainTy] using h
+  | _, _, h@(.set ..) | _, _, h@(.map ..) | _, _, h@(.bag _) => by
+    simp only [sigComp]; exact ofTy_setPlain _ h
 /-- `ofTy_sigComp` of the components of a dependent tuple. -/
 theorem ofTys_sigComps {cs : List Constructor} {ss : List ADTSort} :
     ∀ {ps : List Param} {U : Ty} {vs : List Value}, OfTys cs ss (ps ++ [.Param "" U]) vs →
@@ -4211,6 +4245,7 @@ theorem ofTy_sigPlain {cs : List Constructor} {ss : List ADTSort} {T : Ty} {v : 
     (h : OfTy cs ss T v) : OfTy cs ss (sigPlain T) v := by
   cases T <;> first | exact h | exact ofTy_sigComp h
 
+set_option maxHeartbeats 1000000 in
 mutual
 /-- A value of a type, in an environment of variables, is of `HasNA` of its `sigComp` where that
 mentions no variable. -/
@@ -4238,10 +4273,13 @@ theorem hasNA_sigComp {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.Typing
   | .IntegerType, _, _, _, h, hc | .BooleanType, _, _, _, h, hc | .UnitType, _, _, _, h, hc
   | .CharType, _, _, _, h, hc | .RealType, _, _, _, h, hc | .StringType, _, _, _, h, hc
   | .BVType _ _, _, _, _, h, hc | .FPType _ _, _, _, _, h, hc | .RoundingModeType, _, _, _, h, hc
-  | .TypeParameter _, _, _, _, h, hc | .SetType _, _, _, _, h, hc | .BagType _, _, _, _, h, hc
-  | .MapType _ _, _, _, _, h, hc | .ADTType _ _, _, _, _, h, hc | .PropType, _, _, _, h, hc => by
+  | .TypeParameter _, _, _, _, h, hc | .ADTType _ _, _, _, _, h, hc | .PropType, _, _, _, h, hc => by
     simp only [sigComp, plainTy] at hc ⊢
     exact (hasNA_of_not_tuple (by simp)).2 (.inr (has_type_closedC hTW hc h))
+  | .SetType _, _, _, _, h, hc | .BagType _, _, _, _, h, hc | .MapType _ _, _, _, _, h, hc => by
+    simp only [sigComp] at hc ⊢
+    exact (hasNA_of_not_tuple (by simp [setPlain])).2
+      (.inr (has_type_closedC hTW hc (has_type_setPlain hO hTW _ h)))
 theorem hasNAs_sigComps {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
     {P : Program} : ∀ (ps : List Param) (U : Ty) {n : Nat} {E : List Binding} {vs : List Value},
     Inox.Lowered.SigmaTyped O P (Env.Env [] E) vs ps U → (∀ T ∈ sigComps ps ++ [sigComp U], closedIn n [] T = true) →
@@ -4293,7 +4331,8 @@ theorem erase_sigComp : ∀ T : Ty, erase (sigComp T) = erase T
   | .TupleType Ts => by simp only [sigComp, erase, erase_sigCompAll Ts]
   | .FunctionType Ts U => by simp only [sigComp, erase_plainTy]
   | .PiType ps U => by simp only [sigComp, erase_plainTy]
-  | .TypeParameter _ | .SetType _ | .BagType _ | .MapType _ _ | .ADTType _ _
+  | .SetType _ | .BagType _ | .MapType _ _ => by simp only [sigComp, erase_setPlain]
+  | .TypeParameter _ | .ADTType _ _
   | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType
   | .BVType _ _ | .FPType _ _ | .RoundingModeType | .PropType => rfl
 theorem erase_sigComps : ∀ (ps : List Param) {Us : List Ty},
@@ -4540,7 +4579,8 @@ theorem queryProps_holds {O : Oracle} (hO : O.Sound) {R : InputRead} {P : Progra
     · exact h0
     · rw [List.mem_singleton.mp hq]; exact hf _ (List.mem_map_of_mem hq0)
 
-theorem finalOf_refines {O : Oracle} (hO : O.Sound) (R : InputRead) (hTW : O.TypingWF R.program) (q : Expr) :
+theorem finalOf_refines {O : Oracle} (hO : O.Sound) (hR : O.Respects) (R : InputRead)
+    (hTW : O.TypingWF R.program) (q : Expr) :
     Inox.Closures.RefinesH O R.program (CtxH O R.program R.ctx) R.facts q (R.finalOf q) := by
   unfold InputRead.finalOf
   refine refinesH_trans hO ?_ fun fuel env r _ _ h =>
@@ -4551,7 +4591,7 @@ theorem finalOf_refines {O : Oracle} (hO : O.Sound) (R : InputRead) (hTW : O.Typ
     | none => exact Inox.Closures.refinesH_of Inox.Closures.refinesT_refl
     | some e =>
       simp only [Option.getD_some]
-      exact stepsApplyXC_refines (P := R.program) hO hTW rfl
+      exact stepsApplyXC_refines (P := R.program) hO hTW hR rfl
         (fun h => by simp [InputRead.program, Inox.Closures.funEq, h])
         (fun h => by simp [InputRead.program, Inox.Closures.funEq, h])
         (fun h => by simp [InputRead.program, h, partialFns])
@@ -4822,7 +4862,8 @@ theorem ctx_hold {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R
 that hold, one that never evaluates to `true`: the steps keep the values of the constraints up to
 closures, so at a Boolean they keep them; or where one is that a variable of a type of
 `emptySetTy` isn't the empty set. -/
-theorem no_input_solution_of_false {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
+theorem no_input_solution_of_false {O : Oracle} (hO : O.Sound) (hR : O.Respects)
+    {R : InputRead} (hTW : O.TypingWF R.program)
     (h : R.isFalse = true) : ∀ vs, ¬ InputSolution O R vs := by
   intro vs ⟨hvs, bs, hbs, hsol⟩
   obtain ⟨q, hq, hn⟩ := List.any_eq_true.mp h
@@ -4839,7 +4880,7 @@ theorem no_input_solution_of_false {O : Oracle} (hO : O.Sound) {R : InputRead} (
       (R.partialOf q) := by
     unfold InputRead.partialOf
     split
-    · exact stepsPartialXC_refines (P := R.program) hO hTW rfl
+    · exact stepsPartialXC_refines (P := R.program) hO hTW hR rfl
         (fun h => by simp [InputRead.program, Inox.Closures.funEq, h])
         (fun h => by simp [InputRead.program, Inox.Closures.funEq, h])
         (fun h => by simp [InputRead.program, h, partialFns])
@@ -4953,16 +4994,34 @@ def binders : Nat → Expr → List (Id × Ty)
   | 0, _ => []
   | n + 1, e =>
     let go := binders n
-    let goL (es : List Expr) := es.attach.flatMap fun ⟨x, _⟩ => go x
+    let goL (es : List Expr) := es.flatMap go
+    let goP (es : List ExprPair) := es.flatMap fun | .ExprPair a b => go a ++ go b
     match e with
     | .Forall ps b | .Lambda ps b => ps.map (fun | .Param x T => (x, T)) ++ go b
-    | .Let _ a b | .Equals a b | .ExtEquals a b | .Implies a b | .PropImplies a b
-    | .Assume a b | .PropAssume a b | .PropEquals a b => go a ++ go b
-    | .Not a | .PropNot a => go a
-    | .IfExpr c a b | .PropIf c a b => go c ++ go a ++ go b
-    | .And es | .Or es | .PropAnd es | .PropOr es | .Tuple es | .ADT _ _ es
-    | .FunctionInvocation _ _ es => goL es
-    | .Application f es => go f ++ goL es
+    | .Assume a b | .Let _ a b | .Equals a b | .Implies a b | .StringConcat a b | .Plus a b
+    | .Minus a b | .Times a b | .Division a b | .Remainder a b | .Modulo a b | .LessThan a b
+    | .GreaterThan a b | .LessEquals a b | .GreaterEquals a b | .BVAnd a b | .BVOr a b
+    | .BVXor a b | .BVShiftLeft a b | .BVAShiftRight a b | .BVLShiftRight a b | .FPEquals a b
+    | .FPMax a b | .FPMin a b | .FPRound a b | .Sqrt a b | .FPCast _ _ a b | .FPToBV _ _ a b
+    | .FPLessThan a b | .FPGreaterThan a b | .FPLessEquals a b | .FPGreaterEquals a b
+    | .SetAdd a b | .ElementOfSet a b | .SubsetOf a b | .SetIntersection a b | .SetUnion a b
+    | .SetDifference a b | .BagAdd a b | .MultiplicityInBag a b | .BagIntersection a b
+    | .BagUnion a b | .BagDifference a b | .MapApply a b | .PropImplies a b | .PropEquals a b
+    | .PropAssume a b | .ExtEquals a b | .ExtElementOfSet a b | .ExtSubsetOf a b => go a ++ go b
+    | .Application a es => go a ++ goL es
+    | .UninterpretedCall _ _ es | .FunctionInvocation _ _ es | .ADT _ _ es | .And es | .Or es
+    | .Tuple es | .FiniteSet es _ | .PropAnd es | .PropOr es => goL es
+    | .IfExpr a b c | .SubString a b c | .FPAdd a b c | .FPSub a b c | .FPMul a b c
+    | .FPDiv a b c | .MapUpdated a b c | .MapMerge a b c | .PropIf a b c => go a ++ go b ++ go c
+    | .IsConstructor a _ | .ADTSelector a _ | .Not a | .StringLength a | .UMinus a | .BVNot a
+    | .BVNarrowingCast a _ | .BVWideningCast a _ | .BVUnsignedToSigned a | .BVSignedToUnsigned a
+    | .BVToInt a | .IntToBV _ _ a | .FPUMinus a | .FPAbs a | .FPFromBinary _ _ a | .FPToReal a
+    | .FPIsZero a | .FPIsInfinite a | .FPIsNaN a | .FPIsNegative a | .FPIsPositive a
+    | .FPIsNormal a | .FPIsSubnormal a | .TupleSelect a _ | .PropNot a =>
+      go a
+    | .FPFMA a b c d => go a ++ go b ++ go c ++ go d
+    | .FiniteBag es _ => goP es
+    | .FiniteMap es a _ _ => goP es ++ go a
     | _ => []
 
 mutual

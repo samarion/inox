@@ -45,23 +45,24 @@ these (`Inox.Lowered.LamVar`). -/
 def LamVars (O : Oracle) (R : InputRead) (L : Link) (bs : List Binding) : Prop :=
   ∀ c ps b h, L.lc.lookup c = some (ps, b, h) →
     (∀ p ∈ (L.la.lookup c).getD [], occurs_free p.1 (.Lambda ps b) = true ∧
-      L.ωg.any (·.2 == p.2) = false ∧ L.capOk R p = true) →
+      L.ωg.any (·.2 == p.2) = false ∧ L.capOk R c p = true) →
     LamVar (L.sig R) (codesT O R.program (linkCd O R.program)) (CodeTy O R L)
       (linkCT O (linkCd O R.program) R L) ((L.sig R).lamKind c) .IntV
-      (L.lcCode O (linkCd O R.program) R ps b h (((L.la.lookup c).getD []).map Prod.fst)) bs c ps b h
+      (L.lcCode O (linkCd O R.program) R c ps b h (((L.la.lookup c).getD []).map Prod.fst)) bs c ps b h
       ((L.la.lookup c).getD [])
 
-theorem capOk_congr {L L' : Link} {R R' : InputRead} (hψ : L.ψ = L'.ψ)
-    (hk : ∀ x, eqKind (L.sig R).injSorts (valK L.τ (L.ds R) (L.ltTy x)) =
-      eqKind (L'.sig R').injSorts (valK L'.τ (L'.ds R') (L'.ltTy x)))
-    (hl : ∀ x, L.ltTy x = L'.ltTy x) (hd : ∀ s, L.dataKind R s = L'.dataKind R' s)
+theorem capOk_congr {L L' : Link} {R R' : InputRead} {c : Id} (hψ : L.ψ = L'.ψ)
+    (hk : ∀ x, eqKind (L.sig R).injSorts (valK L.τ (L.ds R) (L.ltTy c x)) =
+      eqKind (L'.sig R').injSorts (valK L'.τ (L'.ds R') (L'.ltTy c x)))
+    (hl : ∀ x, L.ltTy c x = L'.ltTy c x) (hd : ∀ s, L.dataKind R s = L'.dataKind R' s)
     (hn : ∀ s θ, L.nm s θ = L'.nm s θ)
     (ht : ∀ i s Us, L.instIs R i s Us = L'.instIs R' i s Us) (hp : ∀ x, L.pre x = L'.pre x)
     (hc : ∀ x, L.ctx R x = L'.ctx R' x)
     (ha : ∀ T, argK L.τ (L.ds R) (L.cg R) T = argK L'.τ (L'.ds R') (L'.cg R') T)
-    (q : Id × Id) : L.capOk R q = L'.capOk R' q := by
+    (hg : ∀ x, L.capG R c x = L'.capG R' c x)
+    (q : Id × Id) : L.capOk R c q = L'.capOk R' c q := by
   unfold Link.capOk
-  rw [hψ, hk, hl, hp, hc, ha, capData_congr (L := L') (L' := L) (R := R') (R' := R) hd hn ht]
+  rw [hψ, hg, hk, hl, hp, hc, ha, capData_congr (L := L') (L' := L) (R := R') (R' := R) hd hn ht]
 
 /-- What the link gives of the lambdas of the query. -/
 theorem lamVars_of_linked {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L : Link} {G : Graph}
@@ -75,7 +76,7 @@ theorem lamVars_of_linked {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L : L
     obtain ⟨vs, ws, B, h1, h2, h3, h4, h5⟩ := hv hlc fun p hp =>
       have h := hf p hp
       ⟨h.1, h.2.1, Eq.trans (by
-        refine capOk_congr ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ _ <;> intros <;> rfl) h.2.2⟩
+        refine capOk_congr ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ _ <;> intros <;> rfl) h.2.2⟩
     exact ⟨vs, ws, B, h1, h2, h3, h4, h5.imp fun _ _ ⟨w, hw, hv, hc⟩ => ⟨w, hw, hv, hc.1, hc.2⟩⟩
 
 /-- The captured variables of a lambda that are integers and Booleans, with these kinds. -/
@@ -88,18 +89,20 @@ def capKinds (kd : Id → LK) (as : List (Id × Id)) : List (Id × SK) :=
 /-- The type arguments of the calls of the function `f` of the input that the link reads. -/
 def callTys (L : Link) (f : Id) : List (List Ty) := (L.callInsts f).map (·.getD [])
 
-/-- The type of the values of a variable `x` that a lambda captures at the kind `k`: that of the kind,
+/-- The type of the values of a variable `x` that the lambda `c` captures at the kind `k`: that of the kind,
 where it tells one, and otherwise the type at which the link lowers the variable (`Link.laTy`), of sets
 and maps, of type parameters or of datatypes with function values too. -/
-def capVTy (R : InputRead) (L : Link) (x : Id) (k : LK) : Option Ty :=
+def capVTy (R : InputRead) (L : Link) (c x : Id) (k : LK) : Option Ty :=
   match kindVTy R L k with
   | some T => some T
-  | none => if (L.capG R x).isNone && LK.eqB k (argK L.τ (L.ds R) (L.cg R) (L.ltTy x)) then L.laTy R x
+  | none => if (L.capG R c x).isNone && LK.eqB k (argK L.τ (L.ds R) (L.cg R) (L.ltTy c x)) then
+      L.laTy R c x
     else none
 
 /-- The captured variables of a lambda with the types of their values. -/
-def capTys (R : InputRead) (L : Link) (kd : Id → LK) (as : List (Id × Id)) : List (Id × Ty) :=
-  as.filterMap fun p => (capVTy R L p.1 (kd p.1)).map (p.1, ·)
+def capTys (R : InputRead) (L : Link) (c : Id) (kd : Id → LK) (as : List (Id × Id)) :
+    List (Id × Ty) :=
+  as.filterMap fun p => (capVTy R L c p.1 (kd p.1)).map (p.1, ·)
 
 /-- The captured variables of a lambda that are function values with values at every argument, with the
 types of their parameters. -/
@@ -122,8 +125,8 @@ def capTyped (R : InputRead) (L : Link) (kd : Id → LK) (as : List (Id × Id)) 
 
 /-- The values that a lambda captures as `x`, of the kind `k`, assume nothing: they are of a type
 without function values, or function values that Inox types. -/
-def capNeed (R : InputRead) (L : Link) (x : Id) (k : LK) : Bool :=
-  (capVTy R L x k).any (fun T => foTy R.sorts (foSorts R.ctors R.sorts) (erase T)) ||
+def capNeed (R : InputRead) (L : Link) (c x : Id) (k : LK) : Bool :=
+  (capVTy R L c x k).any (fun T => foTy R.sorts (foSorts R.ctors R.sorts) (erase T)) ||
     match k with
     | .code g => L.clTyped R g &&
         (L.appTy R g).any fun T => tcvTy R.sorts (tcvSorts R.ctors R.sorts) (erase T)
@@ -132,28 +135,29 @@ def capNeed (R : InputRead) (L : Link) (x : Id) (k : LK) : Bool :=
 /-- The closures of the lambda of the parameters `ps` and the body `b`, which captures `as`, are ones
 that the typings need (`Oracle.AdmitNeed`): functions are partial, or the body and what it captures
 assume nothing. -/
-def lamNeed (R : InputRead) (L : Link) (kd : Id → LK) (as : List (Id × Id)) (ps : List Param)
-    (b : Expr) : Bool :=
-  !R.total || as.all (fun p => !occurs_free p.1 (.Lambda ps b) || capNeed R L p.1 (kd p.1)) &&
+def lamNeed (R : InputRead) (L : Link) (c : Id) (kd : Id → LK) (as : List (Id × Id))
+    (ps : List Param) (b : Expr) : Bool :=
+  !R.total || as.all (fun p => !occurs_free p.1 (.Lambda ps b) || capNeed R L c p.1 (kd p.1)) &&
     noAsm (safeNames R.program) b
 
 /-- The body `b` of a lambda of the parameters `ps`, of the types `Ts`, and of the result type `U`,
 which captures `as`, has values of its type (`typedAs_sound`). -/
 def lamValued (R : InputRead) (L : Link) (W : List (Id × List Ty × List Ty))
-    (V : List (Id × List Ty × List Ty × Ty)) (kd : Id → LK) (as : List (Id × Id)) (ps : List Param) (b : Expr) (Ts : List Ty) (U : Ty) : Bool :=
-  let Γ := capTys R L kd as
+    (V : List (Id × List Ty × List Ty × Ty)) (c : Id) (kd : Id → LK) (as : List (Id × Id))
+    (ps : List Param) (b : Expr) (Ts : List Ty) (U : Ty) : Bool :=
+  let Γ := capTys R L c kd as
   (L.plainSorts R).all (plainSort R.ctors R.sorts (L.plainSorts R) (L.ins R)) &&
     (ebeqs (erase_all Ts) Ts && ebeq (erase U) U) &&
     (fvE (.Lambda ps b)).all (fun x => (ibVarTy Γ x).isSome) &&
     typedAs W V R.funs R.ctors R.sorts (gtOf R.funs R.ctors R.sorts (.Lambda ps b)) 200 []
       (capFuns R L kd as) Γ (capTyped R L kd as) (.Lambda ps b) (.FunctionType Ts U) &&
-    lamNeed R L kd as ps b
+    lamNeed R L c kd as ps b
 
 /-- The body `b` of a lambda of the parameters `ps`, which captures `as`, has values at arguments of the
 types `Ts` (`lam_applies`). -/
-def lamRuns (R : InputRead) (L : Link) (W : List (Id × List Ty × List Ty)) (kd : Id → LK)
-    (as : List (Id × Id)) (ps : List Param) (b : Expr) (Ts : List Ty) : Bool :=
-  let Γ := capTys R L kd as
+def lamRuns (R : InputRead) (L : Link) (W : List (Id × List Ty × List Ty)) (c : Id)
+    (kd : Id → LK) (as : List (Id × Id)) (ps : List Param) (b : Expr) (Ts : List Ty) : Bool :=
+  let Γ := capTys R L c kd as
   (L.plainSorts R).all (plainSort R.ctors R.sorts (L.plainSorts R) (L.ins R)) &&
     tcvTys R.sorts (tcvSorts R.ctors R.sorts) Ts && decide ((param_ids ps).length = Ts.length) &&
     (fvE (.Lambda ps b)).all (fun x => (ibVarTy Γ x).isSome) &&
@@ -182,8 +186,8 @@ def valLamRefs (R : InputRead) (r : TermSteps) (L : Link) : List TRef :=
         let as := (L.la.lookup c).getD []
         let kd := (L.sig R).lamKind c
         if as.all (fun p =>
-            occurs_free p.1 (.Lambda ps b) && !L.ωg.any (·.2 == p.2) && L.capOk R p) &&
-            (lamTk R kd as ps b Ts U || lamValued R L W V kd as ps b Ts U) then
+            occurs_free p.1 (.Lambda ps b) && !L.ωg.any (·.2 == p.2) && L.capOk R c p) &&
+            (lamTk R kd as ps b Ts U || lamValued R L W V c kd as ps b Ts U) then
           some ⟨[], [], .UConst (nm c) (trT (dataOf r) .IntegerType), .code h, .FunctionType Ts U,
             .IntegerType⟩
         else none
@@ -213,7 +217,7 @@ theorem contractTys_interps (R : InputRead) (is : List Interpretation) :
 
 theorem capVTy_interps (R : InputRead) (is : List Interpretation) (L : Link) :
     capVTy { R with interps := is } L = capVTy R L := by
-  funext x k
+  funext c x k
   unfold capVTy
   rw [laTy_interps]
   rfl
@@ -221,29 +225,29 @@ theorem capVTy_interps (R : InputRead) (is : List Interpretation) (L : Link) :
 theorem lamNeed_interps {R : InputRead} {is : List Interpretation} {L : Link} :
     lamNeed { R with interps := is } L = lamNeed R L := by
   have h : capNeed { R with interps := is } L = capNeed R L := by
-    funext x k
+    funext c x k
     simp only [capNeed, capVTy_interps]
     rfl
-  funext kd as ps b
+  funext c kd as ps b
   simp only [lamNeed, h]
   rfl
 
 theorem lamValued_interps {R : InputRead} {is : List Interpretation} {L : Link} :
     lamValued { R with interps := is } L = lamValued R L := by
-  funext W V kd as ps b Ts U
+  funext W V c kd as ps b Ts U
   simp only [lamValued, capTys, capVTy_interps, lamNeed_interps]
   rfl
 
 theorem lamRuns_interps {R : InputRead} {is : List Interpretation} {L : Link} :
     lamRuns { R with interps := is } L = lamRuns R L := by
-  funext W kd as ps b Ts
+  funext W c kd as ps b Ts
   simp only [lamRuns, capTys, capVTy_interps]
   rfl
 
 omit [ByResults] in
 theorem capVTy_inBs (R : InputRead) (L : Link) (bs : List Binding) :
     capVTy R (L.withInBs bs) = capVTy R L := by
-  funext x k
+  funext c x k
   unfold capVTy
   rw [laTy_inBs]
   rfl
@@ -252,34 +256,34 @@ omit [ByResults] in
 theorem lamNeed_inBs (R : InputRead) (L : Link) (bs : List Binding) :
     lamNeed R (L.withInBs bs) = lamNeed R L := by
   have h : capNeed R (L.withInBs bs) = capNeed R L := by
-    funext x k
+    funext c x k
     simp only [capNeed, capVTy_inBs]
     rfl
-  funext kd as ps b
+  funext c kd as ps b
   simp only [lamNeed, h]
 
 omit [ByResults] in
 theorem lamValued_inBs (R : InputRead) (L : Link) (bs : List Binding) :
     lamValued R (L.withInBs bs) = lamValued R L := by
-  funext W V kd as ps b Ts U
+  funext W V c kd as ps b Ts U
   simp only [lamValued, capTys, capVTy_inBs, lamNeed_inBs]
   rfl
 
 omit [ByResults] in
 theorem lamRuns_inBs (R : InputRead) (L : Link) (bs : List Binding) :
     lamRuns R (L.withInBs bs) = lamRuns R L := by
-  funext W kd as ps b Ts
+  funext W c kd as ps b Ts
   simp only [lamRuns, capTys, capVTy_inBs]
   rfl
 
 theorem lamRuns_refs (R : InputRead) (L : Link) (u : List (Id × List Id × Id × Expr)) (f : List Id) :
     lamRuns R { L with ur := u, rf := f } = lamRuns R L := by
   have h : capVTy R { L with ur := u, rf := f } = capVTy R L := by
-    funext x k
+    funext c x k
     unfold capVTy
     rw [laTy_refs]
     rfl
-  funext W kd as ps b Ts
+  funext W c kd as ps b Ts
   simp only [lamRuns, capTys, h]
   rfl
 
@@ -289,8 +293,8 @@ theorem valLamRefs_interps (R : InputRead) (is : List Interpretation) (r : TermS
   have h1 : ∀ kd as ps b Ts U, lamTk { R with interps := is } kd as ps b Ts U =
       lamTk R kd as ps b Ts U := fun _ _ _ _ _ _ => rfl
   have h2 : ∀ g, L.appTy { R with interps := is } g = L.appTy R g := fun _ => rfl
-  have h3 : ∀ x, L.capOk { R with interps := is } x = L.capOk R x := fun x => by
-    refine capOk_congr ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ _ <;> intros <;> rfl
+  have h3 : ∀ c x, L.capOk { R with interps := is } c x = L.capOk R c x := fun c x => by
+    refine capOk_congr ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ _ <;> intros <;> rfl
   have h4 : ∀ c, (L.sig { R with interps := is }).lamKind c = (L.sig R).lamKind c := fun _ => rfl
   have h5 := lamValued_interps (R := R) (is := is) (L := L)
   simp only [h1, h2, h3, h4, h5, contractVals_interps, contractTys_interps]
@@ -336,7 +340,7 @@ theorem cloSorts_link {R : InputRead} {r : TermSteps} {L : Link} (hlink : linkCh
 /-- A captured variable has a value of the type of `capVTy`. -/
 theorem capVTy_typed [FunTyping] {O : Oracle} {R : InputRead} {L : Link}
     (hS : (L.plainSorts R).all (plainSort R.ctors R.sorts (L.plainSorts R) (L.ins R)) = true)
-    (hcl : L.CloSorts R (L.cloSorts R)) {x : Id} {k : LK} {U : Ty} (hU : capVTy R L x k = some U)
+    (hcl : L.CloSorts R (L.cloSorts R)) {c x : Id} {k : LK} {U : Ty} (hU : capVTy R L c x k = some U)
     {w : Value} (hh : Has (L.sig R).kinds (CodeTy O R L) k w) : TCV O R.program (erase U) w := by
   unfold capVTy at hU
   split at hU
@@ -356,11 +360,11 @@ theorem capVTy_typed [FunTyping] {O : Oracle} {R : InputRead} {L : Link}
 theorem capTys_typed [FunTyping] {O : Oracle} {R : InputRead} {L : Link}
     (hcl : L.CloSorts R (L.cloSorts R))
     (hS : (L.plainSorts R).all (plainSort R.ctors R.sorts (L.plainSorts R) (L.ins R)) = true)
-    {kd : Id → LK} {vs : List Binding} {as : List (Id × Id)}
+    {c : Id} {kd : Id → LK} {vs : List Binding} {as : List (Id × Id)}
     (h : ∀ p ∈ as, ∃ w, lookup_var vs p.1 = .Ok w ∧ Has (L.sig R).kinds (CodeTy O R L) (kd p.1) w) :
-    CtxV O R.program (capTys R L kd as) vs ∧
-      ∀ x, (ibVarTy (capTys R L kd as) x).isSome = true → ∃ a, lookup_var vs x = .Ok a := by
-  have key : ∀ x T, ibVarTy (capTys R L kd as) x = some T → ∃ w, lookup_var vs x = .Ok w ∧
+    CtxV O R.program (capTys R L c kd as) vs ∧
+      ∀ x, (ibVarTy (capTys R L c kd as) x).isSome = true → ∃ a, lookup_var vs x = .Ok a := by
+  have key : ∀ x T, ibVarTy (capTys R L c kd as) x = some T → ∃ w, lookup_var vs x = .Ok w ∧
       TCV O R.program (erase T) w := fun x T hx => by
     obtain ⟨p, hp, he⟩ := List.mem_filterMap.mp (ibVarTy_pair hx)
     obtain ⟨U, hU, he⟩ := Option.map_eq_some_iff.mp he
@@ -458,10 +462,10 @@ theorem lamTk_typed {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingW
 theorem lamNeed_ok [FunTyping] {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
     (hTW : O.TypingWF R.program) (hcl : L.CloSorts R (L.cloSorts R))
     (hS : (L.plainSorts R).all (plainSort R.ctors R.sorts (L.plainSorts R) (L.ins R)) = true)
-    {kd : Id → LK} {vs : List Binding} {as : List (Id × Id)}
+    {c : Id} {kd : Id → LK} {vs : List Binding} {as : List (Id × Id)}
     (h : ∀ p ∈ as, ∃ w, lookup_var vs p.1 = .Ok w ∧ Has (L.sig R).kinds (CodeTy O R L) (kd p.1) w)
     {ps : List Param} {b : Expr} (hfv : ∀ x, occurs_free x (.Lambda ps b) = true → ∃ p ∈ as, p.1 = x)
-    (hc : lamNeed R L kd as ps b = true) :
+    (hc : lamNeed R L c kd as ps b = true) :
     O.AdmitNeed R.program (.ClosureV ps b (.Env [] vs)) := by
   by_cases hN : O.AdmitsAll R.program ∨ progPartial R.program = true
   · exact hN.elim .inl fun h => .inr (.inl h)
@@ -490,7 +494,7 @@ theorem lamNeed_ok [FunTyping] {O : Oracle} (hO : O.Sound) {R : InputRead} {L : 
   | code hc =>
     obtain ⟨T', hT', -, hty, -⟩ := hc
     rw [hT] at hT'; cases hT'
-    exact admitNeed_or (admitNeed_of_typed hO hTW w [] (erase T) []
+    exact admitNeed_or (admitNeed_of_typed hO hTW _ [] (erase T) []
       (by rw [Inox.QEquiv.resolveT_nil, erase_erase]; exact hF)
       (open_type hTW (openAns_true hTW (by simp [Question.IsExt]) (hty hg [])))) hN
 
@@ -499,10 +503,10 @@ theorem lamValued_typed [FunTyping] {O : Oracle} (hO : O.Sound) (hRsp : O.Respec
     {L : Link} (hTW : O.TypingWF R.program) (hcl : L.CloSorts R (L.cloSorts R))
     {W : List (Id × List Ty × List Ty)}
     (hW : CallsV O R.program W) {V : List (Id × List Ty × List Ty × Ty)} (hV : CallsT O R.program V)
-    {kd : Id → LK} {vs : List Binding} {as : List (Id × Id)}
+    {c : Id} {kd : Id → LK} {vs : List Binding} {as : List (Id × Id)}
     (h : ∀ p ∈ as, ∃ w, lookup_var vs p.1 = .Ok w ∧ Has (L.sig R).kinds (CodeTy O R L) (kd p.1) w)
     {ps : List Param} {b : Expr} {Ts : List Ty} {U : Ty}
-    (hc : lamValued R L W V kd as ps b Ts U = true)
+    (hc : lamValued R L W V c kd as ps b Ts U = true)
     (htcv : TCV O R.program (.FunctionType Ts U) (.ClosureV ps b (.Env [] vs))) (E : List Binding) :
     O.has_type R.program (.Env [] E) (.ClosureV ps b (.Env [] vs)) (.FunctionType Ts U) = true := by
   simp only [lamValued, Bool.and_eq_true] at hc
@@ -524,10 +528,10 @@ theorem lamValued_typed [FunTyping] {O : Oracle} (hO : O.Sound) (hRsp : O.Respec
 theorem lamRuns_det [FunTyping] {O : Oracle} (hO : O.Sound) (hRsp : O.Respects) {R : InputRead}
     {L : Link} (hTW : O.TypingWF R.program) (hcl : L.CloSorts R (L.cloSorts R))
     {W : List (Id × List Ty × List Ty)} (hW : CallsV O R.program W)
-    {kd : Id → LK} {vs : List Binding} {as : List (Id × Id)}
+    {c : Id} {kd : Id → LK} {vs : List Binding} {as : List (Id × Id)}
     (h : ∀ p ∈ as, ∃ w, lookup_var vs p.1 = .Ok w ∧ Has (L.sig R).kinds (CodeTy O R L) (kd p.1) w)
     {ps : List Param} {b : Expr} {Ts : List Ty} (hE1 : erase_all Ts = Ts)
-    (hc : lamRuns R L W kd as ps b Ts = true) :
+    (hc : lamRuns R L W c kd as ps b Ts = true) :
     AppsDet O R.program (.ClosureV ps b (.Env [] vs)) Ts := by
   simp only [lamRuns, Bool.and_eq_true, decide_eq_true_eq] at hc
   obtain ⟨⟨⟨⟨hS, hTs⟩, hl⟩, hfv⟩, hb⟩ := hc

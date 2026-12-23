@@ -1997,7 +1997,7 @@ theorem deepSymRefs_ok [ByResults] [PerLink O R L] (hO : O.Sound) (hRsp : O.Resp
 
 /-- The graph interprets each typing symbol of `depTys` by the typing of its type where the variables of
 the input have values `E`, and the terms of its context hold those of the variables of the type. -/
-theorem depTys_ok (hTW : O.TypingWF R.program) {env : Env} {M : SmtModel}
+theorem depTys_ok [ByResults] (hTW : O.TypingWF R.program) {env : Env} {M : SmtModel}
     (hvars : VarsOk (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) env M)
     (hV : QueryTyped (dataOf r) O R.program (L.sig R).cmap
       (codesT O R.program (linkCd O R.program)) (linkCT O (linkCd O R.program) R L)
@@ -2008,7 +2008,7 @@ theorem depTys_ok (hTW : O.TypingWF R.program) {env : Env} {M : SmtModel}
     {g : Id} {k : LK} {T : Ty} {ctx : List CVar} (hm : (g, k, T, ctx) ∈ depTys R r L) :
     ∃ bs E, CtxOk (dataOf r) O R.program (L.sig R).cmap (codesT O R.program (linkCd O R.program))
         (linkCT O (linkCd O R.program) R L) M [] ctx bs ∧
-      G g = some (typingGB ⟨true, none⟩ (dataOf r) O R.program (L.sig R).cmap
+      G g = some (typingGB ⟨true, none, .all⟩ (dataOf r) O R.program (L.sig R).cmap
         (L.fnCodes O (linkCd O R.program) R (codesT O R.program (linkCd O R.program)) T)
         (.Env [] E) k T) ∧
       ∀ v, O.has_type R.program (.Env [] bs) v T = O.has_type R.program (.Env [] E) v T := by
@@ -2029,9 +2029,11 @@ theorem depTys_ok (hTW : O.TypingWF R.program) {env : Env} {M : SmtModel}
   cases he
   obtain ⟨⟨E, hE, -, -, hDG⟩, -⟩ := hV
   obtain ⟨bs, hb, hl⟩ := ctxOver_ok hTW (varsHold_of hE hvars) hctx
+  obtain ⟨W, hDG⟩ := hDG
   refine ⟨bs, _, hb, (hDG g g0 k T δ (by simpa using h0) hf).trans (congrArg some typingGB_open.symm),
     fun v => has_type_agree hTW fun z hz => ?_⟩
-  rw [hl z hz, lookup_depEnv fun d hd => ?_]
+  obtain ⟨w, hw⟩ := ctxOver_val (varsHold_of hE hvars) hctx z hz
+  rw [hl z hz, lookup_depEnv fun d hd => ?_, hw, lookup_app_ok hw]
   simpa using List.all_eq_true.mp (List.all_eq_true.mp hδ z hz) d hd
 
 /-- The typings of `knownRefs` hold. -/
@@ -2073,7 +2075,7 @@ theorem knownRefs_ok [ByResults] [PerLink O R L] (hO : O.Sound) (hRsp : O.Respec
       fun hm => by
         obtain ⟨⟨g, k, T, ctx⟩, hd, hm⟩ := List.mem_flatMap.mp hm
         obtain ⟨bs, E, hb, hGg, hE⟩ := depTys_ok hTW hM.2.1 hV hd
-        exact symRefsIn_ok (c := linkBuild R r L V) hO hTW hS hvals (anyFields_link L R) hGg hb hE
+        exact symRefsIn_ok (c := linkBuild R r L V) codesT_plain hO hTW hS hvals (anyFields_link L R) hGg hb hE
           (fnCodes_le T) (hM.1 1) _ G t hm)
       (hkn G t)
   exact fun G t hm => (List.mem_append.mp hm).elim (hY G t)

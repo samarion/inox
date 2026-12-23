@@ -631,7 +631,7 @@ theorem compFn_sigComp {O : Oracle} (hO : O.Sound) {R : InputRead}
   | .BVType .., _, _, _, _ | .FPType .., _, _, _, _ | .RoundingModeType, _, _, _, _
   | .PropType, _, _, _, _ | .TypeParameter _, _, _, _, _ | .SetType _, _, _, _, _
   | .BagType _, _, _, _, _ | .MapType .., _, _, _, _ | .ADTType .., _, _, _, _ => by
-    simp [sigComp, plainTy, CompFn]
+    simp [sigComp, setPlain, plainTy, CompFn]
 termination_by T => sizeOf T
 /-- `compFn_sigComp` of the components of a dependent tuple. -/
 theorem compFns_sigComps {O : Oracle} (hO : O.Sound) {R : InputRead}

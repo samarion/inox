@@ -1010,13 +1010,23 @@ theorem mem_eqsOf {c : SmtTerm} : ∀ {n : Nat} {E C : List SmtTerm}, c ∈ eqsO
   | _ + 1, _, _, h => (List.mem_append.mp h).elim (fun h => (List.mem_filter.mp h).1)
       fun h => (List.mem_filter.mp (mem_eqsOf h)).1
 
+/-- A term of the facts of the sort of each quantifier that the query assumes and that no term of `ks`
+has: an instance doesn't mention the term that it is at where the body of the quantifier doesn't use
+its parameter. -/
+def otherTerms (r : TermSteps) (ks : List SmtTerm) : List SmtTerm :=
+  (Inox.Rules.pathsI r).alls.filterMap fun a =>
+    let ofSort (u : SmtTerm) : Bool := paramsB [(a.1, a.2.1)] [u]
+    if ks.any ofSort then none
+    else r.facts.findSome? fun t => (Inox.Rules.groundsSmt [__eo_to_smt t]).find? ofSort
+
 /-- An instance of a quantifier that the query assumes, at any terms of the sorts of its parameters
 (`eval_allInst`, `eval_allsInstC`), where the clauses `te.typs` of its terms conclude that they are of the type that
 the quantifier ranges over, or the conditions `te.alts` do, up to the equations of its terms
 (`congClauses`) and those of the calls of the instances and of
 the query (`eqsOf`), and given that the query has values (`noFailClauses`). -/
 def allInstCheck (r : TermSteps) (te : TagEnv) (t : Term) : Bool :=
-  let ks := instTerms r (__eo_to_smt t)
+  let ks0 := instTerms r (__eo_to_smt t)
+  let ks := ks0 ++ otherTerms r ks0
   let I := altInstClauses r te ks ++ failInstClauses r te ks
   let C := allInstClauses r ks ++ te.typs ks ++ I ++ noFailClauses r te ++
     eqsOf te.eqs 3 (I ++ r.base.map (__eo_to_smt ·))
@@ -1254,12 +1264,15 @@ theorem typsC_interps (R : InputRead) (is : List Interpretation) (r : TermSteps)
   simp only [typsC, valuesOf_interps, linkVals_interps, typedWith_interps, knownBuild_interps]
 
 /-- The equations of the calls of `valuesOf` with the bodies of their functions (`defClauses`,
-`freeClauses`), also for the names that the steps give to these (`viaClauses`). -/
-def callEqs (R : InputRead) (r : TermSteps) (L : Link) : List SmtTerm :=
-  let (J, K) := valuesOf R r L
+`freeClauses`), also for the names that the steps give to these (`viaClauses`), and the refinements of
+the results of these calls (`callFacts`). -/
+def callEqs (R : InputRead) (r : TermSteps) (L : Link)
+    (JK : List (SmtTerm × SmtTerm) × List (SmtTerm × SmtTerm) := valuesOf R r L) : List SmtTerm :=
+  let (J, K) := JK
   let E := defClauses r J K ++
     freeClauses (freeFns R r L) (dataOf r) (sigsR r) (linkVals R r L J) J (K.map Prod.snd)
-  E ++ viaClauses (Inox.Rules.baseCtx r) E
+  E ++ (viaClauses (Inox.Rules.baseCtx r) E ++
+    (J.flatMap (callFacts (dataOf r) (sigsR r) (funEqs r) false)).eraseDups)
 
 /-- What the tag checks know of the program of the link. -/
 def teOf (R : InputRead) (r : TermSteps) (L : Link) : TagEnv :=
@@ -1362,9 +1375,10 @@ def intendedX (R : InputRead) (r : TermSteps) (L : Link) : List SmtTerm :=
     (blockClauses (Inox.Rules.pathsI r) ++ (noFailClauses r (teOf R r L) ++
       (witInsts R r L (T ++ F) ++ codeArgClauses R r L J gs ws)))
 
-theorem callEqs_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
-    callEqs { R with interps := is } r L = callEqs R r L := by
-  simp only [callEqs, valuesOf_interps, linkVals_interps]
+theorem callEqs_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link)
+    (JK : List (SmtTerm × SmtTerm) × List (SmtTerm × SmtTerm)) :
+    callEqs { R with interps := is } r L JK = callEqs R r L JK := by
+  simp only [callEqs, linkVals_interps]
   rfl
 
 theorem teOf_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
@@ -1444,20 +1458,21 @@ theorem coveredITExtWith_eq (r : TermSteps) (Rf : List Refinement)
     ← Inox.Rules.enablesEqB_eq_P r X, ← Inox.Rules.equalityI_eq_P r X]
   simp only [Inox.Rules.ruleCtx]
 
-/-- `teOf`, given the calls `J` of `valuesOf`. -/
-def teOfWith (J : List (SmtTerm × SmtTerm)) (R : InputRead) (r : TermSteps) (L : Link) : TagEnv :=
+/-- `teOf`, given what `valuesOf` reads from the certificate. -/
+def teOfWith (JK : List (SmtTerm × SmtTerm) × List (SmtTerm × SmtTerm)) (R : InputRead) (r : TermSteps)
+    (L : Link) : TagEnv :=
+  let J := JK.1
   let V := linkVals R r L J
   let c := knownBuild R r L V (typedAll R r L J (codeFailTerms r L V ((lamTab R r L).run.map (·.code)))
     (lamRefs R r L) [])
   { plain := (L.refinements R).isEmpty, frees := freeChecks R r L, typs := typsXD R r L c,
-    alts := linkAlts R r L V, vals := J, call := codeFailCall r L }
+    alts := linkAlts R r L V, vals := J, call := codeFailCall r L,
+    eqs := callEqs R r L JK }
 
-/-- `intendedX`, given what `valuesOf` and `teOf` read from the certificate. -/
-def intendedXWith (JK : List (SmtTerm × SmtTerm) × List (SmtTerm × SmtTerm)) (te : TagEnv) (R : InputRead)
+/-- `intendedX`, given the calls `J` of `valuesOf` and what `teOf` reads from the certificate. -/
+def intendedXWith (J : List (SmtTerm × SmtTerm)) (te : TagEnv) (R : InputRead)
     (r : TermSteps) (L : Link) : List SmtTerm :=
-  let (J, K) := JK
   let V := linkVals R r L J
-  let E := defClauses r J K
   let T := (lamTab R r L).run
   let B := codeFailTerms r L V (T.map (·.code))
   let ws := witsOf R r L
@@ -1466,7 +1481,7 @@ def intendedXWith (JK : List (SmtTerm × SmtTerm) × List (SmtTerm × SmtTerm)) 
   let A := typedAppsX R r L J B ws gs
   let F := codeFailClauses R r L V J T
   withSel <| A ++
-    ((E ++ viaClauses (Inox.Rules.baseCtx r) E) ++
+    (te.eqs ++
       (typsXD R r L (knownBuild R r L V gs) ((symCalls r).flatMap smtArgs).eraseDups ++
         (F ++ (selClauses r ++ (witClausesV r (dataOf r) (sigsR r)
           (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (witFlag R r L) ++
@@ -1476,10 +1491,10 @@ def intendedXWith (JK : List (SmtTerm × SmtTerm) × List (SmtTerm × SmtTerm)) 
         codeArgClauses R r L J gs ws)))
 
 theorem teOfWith_eq (R : InputRead) (r : TermSteps) (L : Link) :
-    teOfWith (valuesOf R r L).1 R r L = teOf R r L := rfl
+    teOfWith (valuesOf R r L) R r L = teOf R r L := rfl
 
 theorem intendedXWith_eq (R : InputRead) (r : TermSteps) (L : Link) :
-    intendedXWith (valuesOf R r L) (teOf R r L) R r L = intendedX R r L := rfl
+    intendedXWith (valuesOf R r L).1 (teOf R r L) R r L = intendedX R r L := rfl
 
 /-- What `k` makes of the clauses that hold in the intended models (`intendedX`, `silentX`, `lamFailX`) and of the check
 whether a rule covers a fact (`coveredITExt`), which read the certificate once rather than once for each fact. -/
@@ -1488,8 +1503,8 @@ def withCovered {α : Type} (R : InputRead) (r : TermSteps) (L : Link)
   let Rf := L.refinements R
   let typed := L.fnT.isEmpty
   let JK := valuesOf R r L
-  let te := teOfWith JK.1 R r L
-  let X := intendedXWith JK te R r L
+  let te := teOfWith JK R r L
+  let X := intendedXWith JK.1 te R r L
   let c := Inox.Rules.coverITX r Rf typed X
   let fo := noFunSigsCheck (dataOf r) (sigsR r)
   let rc := Inox.Rules.ruleCtx r X
@@ -2369,7 +2384,10 @@ theorem no_input_solution_rules_at {O : Oracle} (sound : LogosSound) (hO : O.Sou
           (hVls M hM hsat.1 _ (hVal M hM hsat)) (hVal M hM hsat) _ c hc
     rcases List.mem_append.mp hc with hc | hc
     · exact hE c hc
+    rcases List.mem_append.mp hc with hc | hc
     · exact viaClauses_hold hty hsat.1 (Inox.Rules.eval_baseCtx hsat fun _ h => h) hE c hc
+    · exact callFacts_hold hO hty (foData_of_source hsrc) hS_sig hP hsat.1 hM.1.1 hEB
+        (hVal M hM hsat) false c (List.mem_eraseDups.mp hc)
   -- the clauses and the conditions that conclude the typings of terms hold in the intended models
   have hBt : ∀ M, Inox.Rules.Intended G O (linkProgram R r L) (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) r M →

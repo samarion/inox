@@ -93,6 +93,7 @@ theorem construct_eval_noinv (_hO : O.Sound) {fns : List FunDef} {cs : List Cons
     | _ => rw [hs] at h; cases h
   | _ => rw [hc] at h; cases h
 
+set_option maxHeartbeats 800000 in
 theorem feval_eval (hO : O.Sound) {fns : List FunDef} {cs : List Constructor} {ss : List ADTSort}
     {is : List Interpretation} {eqm : FunctionEquality} {ft : FunctionTypes}
     (hP : P = .Program fns cs ss is eqm ft) :
