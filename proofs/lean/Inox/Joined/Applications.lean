@@ -14470,7 +14470,6 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
       rw [hI0, ← hLrefs]
       intro s g hg hd T E w hw hres hof _ E1 y
       obtain ⟨E2, hw2⟩ := has_type_adt_resolved hO hTW _ T E w (Nat.lt_succ_self _) hw hres
-      have hw2 := has_type_adt_env hTW hw2 (.Env [] [])
       exact invLowW_sound (C := codesT O R.program cd) (Cd := CodeTy O R L) hO hTW hBI hIH hF hC
         hGn hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS rfl (sigOk_of_check hDo hFo hS') hEq
         s g hg E2 w _ hw2 (kdom_has hkd hd (fun _ _ _ _ _ _ => trivial) hof) (kdom_vk hC.ctorInj codesT_plain hkd hd (rep_self hof))
