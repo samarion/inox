@@ -91,6 +91,11 @@ def builtClausesWith (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (ts :
           its.filterMap (builtClause D S b s g c)
       else []
 
+/-- The calls of `J` without those under a guard that also have values under none. -/
+def leastGuards (J : List (SmtTerm × SmtTerm)) : List (SmtTerm × SmtTerm) :=
+  let free := (J.filter fun q => q.1 matches .Boolean true).map Prod.snd
+  J.filter fun q => (q.1 matches .Boolean true) || !free.contains q.2
+
 /-- The equations that the unrolling states of the calls of `J` of the functions `Bs`, for the classes of
 the terms of the steps of `r`. -/
 def builtX (r : TermSteps) (Bs : List BuiltSig) (J : List (SmtTerm × SmtTerm)) : List SmtTerm :=

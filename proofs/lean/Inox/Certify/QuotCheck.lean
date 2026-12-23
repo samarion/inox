@@ -69,7 +69,7 @@ inside of the variables `ps` (`partX`), and of the calls of the functions `Bs` o
 the calls that have values. -/
 def quotXs (r : TermSteps) (qs : List ClassSig) (Bs : List BuiltSig) (ps : List Id) : OfCalls SmtTerm :=
   let X := quotX r qs ++ partX r ps qs
-  fun J => X ++ builtX r Bs J
+  fun J => X ++ builtX r Bs (leastGuards J)
 
 /-- The clauses `quotXs` hold, and the calls of the class functions and of the equivalences (`quotCalls`)
 have values, where the functions `Bs` read the quotients `qs`. -/
@@ -101,7 +101,8 @@ theorem quotX_clausesHold (hty : LogosTyping) {R : InputRead} {r : TermSteps} {L
   split at hc
   · cases hc
   · exact builtClausesWith_hold hO hty hS hP (hBs hS hP) (fun b hb rd h => hok _ (hB b hb rd h))
-      (fun b hb rd h => hvars' _ (hB b hb rd h)) hsat.1 hM.1.1 hM.1.2.1 hJ c hc
+      (fun b hb rd h => hvars' _ (hB b hb rd h)) hsat.1 hM.1.1 hM.1.2.1
+      (fun q hq => hJ q (List.mem_of_mem_filter hq)) c hc
 
 /-- The clauses of the typings of sets of quotients (`setX`) hold. -/
 theorem setX_clausesHold (hty : LogosTyping) {R : InputRead} {r : TermSteps} {L : Link}
