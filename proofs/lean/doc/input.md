@@ -578,6 +578,11 @@ that is true exactly where the expression has no value, whatever the fuel
 
 - a false assumption or a division by zero fails, and so does an expression one
   of whose evaluated parts does;
+- an equality or an operation on sets has a term at the types whose values the
+  semantics compares (`EqTy`), where it always has a value on values of the type
+  ([`Total.lean`](../Inox/Bridge/Total.lean)); the selection of a field fails
+  where the value isn't of the constructor of the field;
+- a local value fails where its value does, or its body at that value;
 - an application of a function value fails where the function of failures of
   its type says so;
 - a call of a function with a body fails where its body does at the arguments
@@ -1434,6 +1439,43 @@ two readings of the query: where it applies their codes, and where a dispatcher 
 checker uses the clauses with these typings (`typedAppsX`), as the calls that give values are known
 in the intended models of its steps.
 
+Where a function value isn't of a type, Inox names the arguments at which the type fails, with a
+constant that says that it fails (`ArgWit`, [`TypedTerms/Witness.lean`](../Inox/TypedTerms/Witness.lean)).
+Nothing else of the query mentions these constants, so its model can take them: a function value of
+the erasure of a type that Inox determines isn't of the type has arguments of the types of the
+parameters at which the application has no value of the type of the result (`type_witness`), for a
+type of any parameters and result, dependent or not (`choose_witnesses`). In this model,
+
+- a function value is of the type, or the constant says that it isn't (`witTyping_hold`);
+- the arguments hold values of the types of the parameters where it isn't (`witRefs_hold`);
+- an application of the function value to the arguments then has no value of the type of the result:
+  one of the conditions of a value of the type is false of it (`appFails_hold`).
+
+`witsOf` ([`Certify/Witnesses.lean`](../Inox/Certify/Witnesses.lean)) finds the arguments that the
+steps of a certificate name, of the function values of the variables of the input and of its lambdas
+(`lamRefs`).
+
+Where the query applies codes, Inox says with a Boolean function `f` where the applications by a
+function `h` fail (`fails!1 g x` for `dynLambda!1 g x`). The link reads `f` as a function whose value the
+graph gives: it is false exactly where the graph gives a value for `h` (`Link.nf`, `NoAnswer`), for
+any parameters and result. So the intended models know what `f` is of the applications
+([`Certify/CodeFails.lean`](../Inox/Certify/CodeFails.lean)):
+
+- a call of `h` that has a value where a condition holds doesn't fail there (`failPair_called`), and an
+  application that doesn't fail has a value, of the type of the result (`called_of_failPair`);
+- an application of the code of a lambda has the value of the body where it doesn't fail, and fails
+  exactly where the body of the lambda does (`lamClauses_ok`), on the condition of `reflB`
+  ([rules](rules.md#the-rules-about-lambdas-inoxruleslamrulelean-inoxcertifylambdaslean)).
+
+Where the functions are partial, a quantifier skips the instances that get stuck. So an instance of
+a quantifier of the query, at any terms that hold values of the types of its variables, holds or its
+body fails there (`eval_allsInst_or_fails`,
+[`Reached/CondAlls.lean`](../Inox/Reached/CondAlls.lean)). The term of the failure of the body
+(`failT`) has the functions above for the applications of codes, the failures of the bodies of the
+functions that the body calls, and none for the functions that have a value everywhere (`totalFns`),
+such as the typings that guard a bounded quantifier (`codeFailCall`). The instances may apply function values that the
+query itself doesn't (`codeHeads`).
+
 Under `--assume-checked` (`R.total`), a function value has a result at any arguments of the types
 of its parameters, and an uninterpreted function is one that applies a function value. So a call
 of the query that applies a typed function value to typed arguments gives a value, though no step
@@ -1475,15 +1517,18 @@ closures its type without refinements (`typed_of_tcv`,
 [`Joined/LamHasType.lean`](../Inox/Joined/LamHasType.lean)), if the type is of `typedTy`: function
 values may take function values at any depth, and return function values and tuples of them. Sets,
 bags and maps are left out. Where functions are total, a closure has a type only if its applications
-terminate. The function values that other function values return have their type there where the ones
+terminate. Those of a lambda of integers and Booleans do where the checker finds a value for its body at
+any arguments (`typed_lam`, [`Joined/LamTyped.lean`](../Inox/Joined/LamTyped.lean)), so the variables
+of the query that name such lambdas have their types too (`valLamRefs`,
+[`Certify/LamRefs.lean`](../Inox/Certify/LamRefs.lean)). The function values that other function values return have their type there where the ones
 that return them do, applied to arguments of their parameters' types (`apply_has_type_tw`): the
 graphs whose function values are typed are the largest set of graphs that this holds of
 (`Link.typedGs`), so that function values may return and take each other's.
 
 The converse, that a term is of a type, comes from the same types
-(`buildClauses`, [`TypedTerms/Build.lean`](../Inox/TypedTerms/Build.lean)): the
+(`altsClauses`, [`TypedTerms/Build.lean`](../Inox/TypedTerms/Build.lean)): the
 call of a typing symbol at a term holds where the predicates of the type hold of
-its parts (`buildClauses_sound`), in programs of partial functions too, as the
+its parts (`altsClauses_sound`), in programs of partial functions too, as the
 predicates are among those that evaluate to a Boolean (`negs`). The conditions on literals are evaluated
 (`groundVal`, [`TypedTerms/Literals.lean`](../Inox/TypedTerms/Literals.lean)), as
 no assumption of the certificate says that `(> 1 0)`: the clause for `1` at the
@@ -1491,8 +1536,22 @@ positive integers is `(typing.T 1)`. A set of integers, Booleans, bit-vectors or
 strings is of a type of sets where it is empty, or where the element that Logos chooses of it
 is of the type of the elements and the others are a typed set, and a set of one element and a union
 are where their parts are (`setAlts`, `setElems_typed`,
-[`TypedTerms/SetParts.lean`](../Inox/TypedTerms/SetParts.lean)). Sets of values of datatypes, of
-sets and of reals have no such clauses.
+[`TypedTerms/SetParts.lean`](../Inox/TypedTerms/SetParts.lean)). A map with such keys and values is of
+a type of maps where its default, and the key and the value of its last entry are of the types of the
+keys and values, and the map under that entry is of the type of maps (`mapAlts`, `mapElems_typed`,
+[`TypedTerms/MapParts.lean`](../Inox/TypedTerms/MapParts.lean)). Sets and maps of values of
+datatypes, of sets and of reals have no such clauses.
+
+The value of a term of the query is a value of the input for most types, but a real of a model needs
+not be a fraction, a bit-vector needs not be the code of a floating-point number or of a rounding mode.
+A clause for a term of these types needs one of the typings that the checker knows already, as those of
+the variables and of the results of calls (`knownAlts`, `atAlts`).
+
+A type of function values over integers and Booleans may refine its parameters and its result, as
+`(x: {x | x > 0}) => {r | r > x}` does. A function value of the type without refinements is of it unless,
+for one of the refinements of the result, the refinement is false at some arguments of which those of
+the parameters hold (`refinedNegs_ok`,
+[`TypedTerms/FnForalls.lean`](../Inox/TypedTerms/FnForalls.lean)).
 
 ### Quantifiers that are false
 
@@ -1529,6 +1588,15 @@ conclusion is.
   variables are of the value of the one witness of the quantifier (`more`), at
   which each conjunct has the value of what it is lowered to, so that the
   conjunction is false as the body is.
+- **Failures.** In programs of partial functions, Inox lowers the instance of
+  the body to a disjunction of what the body is lowered to and of where it
+  fails: where its assumptions don't hold, or where an application of a function
+  value has no value, under the conditions of its path. The body has a value at
+  the witness, so its assumptions hold there (`heldAssumes`), and what it is
+  lowered to has a value, and so has every application that this evaluates
+  (`evaluates_ok`,
+  [`Lowered/Evaluated.lean`](../Inox/Lowered/Evaluated.lean)). The other
+  disjuncts are then false (`noFail`, `noFail_false`).
 - **Nested refinements.** The typing of a witness of nested refinements is
   lowered to the conjunction of what their predicates are lowered to, the
   innermost first (`typCheck`).
@@ -1560,6 +1628,10 @@ conclusion is.
   its disjuncts before the last are lowered to those at their positions, and
   the last, which holds where they are false, as constraints that hold are
   (`or_cons_true`), so that a quantifier may be its last disjunct.
+- **Conjunctions.** A quantifier of a conjunction that holds is lowered to quantifiers of its conjuncts.
+  Where functions are partial, an instance where a conjunct gets stuck is skipped, so each conjunct
+  holds only where those before it do: `forall x. p && q` gives `forall x. p` and `forall x. p ==> q`
+  (`andSplits`, `andSplits_holds`).
 - **Instances at skolems.** Where it holds, a quantifier of one parameter may
   also be lowered to `(=> true b)`, where `b` is its body at an integer
   variable of the query that no variable of the input is matched with, as Inox
@@ -1598,6 +1670,13 @@ the Booleans, `typing.` followed by the hexadecimal digits of `T`, and
 datatypes. The query declares it and gives it no definition: the intended model
 interprets it as the typing of the input (`Inox.Lowered.typingG`), for every
 type.
+
+The typing of a function value may have no answer: the semantics determines it from the values of the
+applications, which may ask for the same typing. The typing symbol of a type of function values
+holds of these function values too, as long as they are of the erasure of the type
+(`Inox.Joined.OpenAt`): Inox assumes that a function value is of the type unless it finds arguments
+where the type fails, and it finds none where the semantics doesn't determine that the type fails.
+What a typing symbol gives of a value is used only where the typing is determined.
 
 A typing of an element of a domain under a binder, such as the guard
 `((as typing!k T) "contract-domain" w)` of a quantifier, is part of the

@@ -155,9 +155,11 @@ theorem buildU_ok (hO : O.Sound)
 end Build
 
 /-- What the conclusions of the typings of the query read (`linkBuild`), with the terms that hold values
-of their types where the calls of `J` have values (`typedAll`). -/
-def typBuild (R : InputRead) (r : TermSteps) (L : Link) (J : List (SmtTerm × SmtTerm)) : BuildSig :=
-  { linkBuild R r L with known := typedAll R r L J }
+of their types where the calls of `J` have values, the applications `B` have some or fail, and the
+terms `ls` hold values of theirs (`typedAll`). -/
+def typBuild (R : InputRead) (r : TermSteps) (L : Link) (J : List (SmtTerm × SmtTerm))
+    (B : List AppTerm) (ls : List TRef) : BuildSig :=
+  { linkBuild R r L with known := typedAll R r L J B ls [] }
 
 /-- The clauses that conclude that the terms `ks` are of the types of the typing symbols of the
 query, from what `typBuild` gives: those of `Inox.TypedTerms.build`, and those of the refinements whose
@@ -167,7 +169,8 @@ def typsX (R : InputRead) (c : BuildSig) (ks : List SmtTerm) : List SmtTerm :=
 
 /-- The clauses of `typsX` hold in the models of the base clauses and definitions of the script that
 agree with the evaluation, where the graph interprets the typing symbols by `typingGS`, the variables
-are lowerings of values of their types, and the calls of `J` have values where their guards hold. -/
+are lowerings of values of their types, the calls of `J` have values where their guards hold, the
+applications of `B` where their conditions don't, and the terms `ls` hold values of theirs. -/
 theorem typsX_hold [FunTyping] {G : Graph} {O : Oracle} (hO : O.Sound) (hRsp : O.Respects)
     {R : InputRead} {r : TermSteps} {L : Link} (hTW : O.TypingWF R.program)
     (hit : R.InterpsTyped O) (hty : LogosTyping) (hsrc : sourceCheck r = true)
@@ -182,23 +185,29 @@ theorem typsX_hold [FunTyping] {G : Graph} {O : Oracle} (hO : O.Sound) (hRsp : O
     (hM : Agrees G O (linkProgram R r L) (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) env M)
     (hsat : Inox.Satisfies M (Inox.Extend.extend r.base r.fresh)) {J : List (SmtTerm × SmtTerm)}
-    (hJ : Inv G O (linkProgram R r L) (dataOf r) (sigsR r) M J) (ks : List SmtTerm) :
-    ∀ c ∈ typsX R (typBuild R r L J) ks, __smtx_model_eval M c = SmtValue.Boolean true := by
+    (hJ : Inv G O (linkProgram R r L) (dataOf r) (sigsR r) M J) {B : List AppTerm}
+    (hB : AppTermsOk G O (linkProgram R r L) (dataOf r) (sigsR r) M B) {ls : List TRef}
+    (hls : RefsHold (dataOf r) O R.program (L.sig R).ctors
+      (codesT O R.program (linkCd O R.program)) (linkCT O (linkCd O R.program) R L) M ls)
+    (ks : List SmtTerm) :
+    ∀ c ∈ typsX R (typBuild R r L J B ls) ks, __smtx_model_eval M c = SmtValue.Boolean true := by
   unfold typsX
-  have hknown := typedAll_ok hO hRsp hTW hty hsrc hP hG hL hV hM hsat hJ
+  have hknown := typedAll_ok hO hRsp hTW hty hsrc hP hG hL hV hM hsat hJ hB hls
+    (ws := []) (fun _ h => absurd h List.not_mem_nil)
   have hpr := linkPredEval_ok hO hTW hty hsrc hP hL hM hsat.1
   have hFo := foData_of_source hsrc
   simp only [sourceCheck, Bool.and_eq_true] at hsrc
   have hS := sigOk_of_check (dataOk_of_check hsrc.1.1.1.1) hFo hsrc.1.1.1.2
-  have hkd : BoolsOk (dataOf r) O R.program (typBuild R r L J).names
+  have hkd : BoolsOk (dataOf r) O R.program (typBuild R r L J B ls).names
       (codesT O R.program (linkCd O R.program)) (linkCT O (linkCd O R.program) R L) M (boolT R) :=
     fun _ _ _ _ h hc => boolT_ok hO hRsp hTW hit h hc
-  exact altsClauses_sound (c := typBuild R r L J) hty hsat.1 hS
-    (buildU_ok (c := typBuild R r L J) hO hTW hty hsat.1 hS.data (fkOf_ok false _) hpr hkd hG
+  exact altsClauses_sound (c := typBuild R r L J B ls) hty hsat.1 hS
+    (buildU_ok (c := typBuild R r L J B ls) hO hTW hty hsat.1 hS.data (fkOf_ok false _) hpr hkd hG
       fnCodes_le (hM.1 2) hknown hL.consts 12).2 hknown hG (fun _ h => fnCodes_none h) (hM.1 2) ks
 
 theorem typBuild_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link)
-    (J : List (SmtTerm × SmtTerm)) : typBuild { R with interps := is } r L J = typBuild R r L J := by
+    (J : List (SmtTerm × SmtTerm)) (B : List AppTerm) (ls : List TRef) :
+    typBuild { R with interps := is } r L J B ls = typBuild R r L J B ls := by
   have hb : linkBuild { R with interps := is } r L = linkBuild R r L := by
     unfold linkBuild
     rw [linkPredEval_interps]

@@ -53,8 +53,8 @@ theorem trV_map_retag {A B A' B' : Ty} {es : List MapEntry} {d : Value}
   simp only [trV, h]
 
 /-- A term that holds a constant map of a typed value is a map of typed entries. -/
-theorem mapElems_const (hD : DataOk D) {E : Env} {U W A B K V : Ty} {z : SmtTerm} {d w : Value}
-    (hB : (collPrim B).isSome = true) (hw : HasV D w (.MapType A B))
+theorem mapElems_const {E : Env} {U W A B K V : Ty} {z : SmtTerm} {d w : Value}
+    (hw : HasV D w (.MapType A B))
     (he : __smtx_model_eval M z = trV D w) (hz : __smtx_model_eval M z = trV D (.MapV K V [] d))
     (hd : ElemTyped D O P E W B (trV D d)) : MapElems D O P M E z U W A B := by
   obtain ⟨x, hx, hxd, ht⟩ := hd

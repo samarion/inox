@@ -507,7 +507,7 @@ theorem falseQ_sound :
           he hw (by simpa [witKeys] using hK)
         exact ⟨N, fun m hm => ⟨.imp (.bool (by rw [fevalA])) (hN m hm).1,
           fun hf hs => feval_implies_true ((hN m hm).2 (by simpa [hasFnEq] using hf)
-            (evalShape_implies hs).2)⟩⟩
+            (evalShape_impliesN hs))⟩⟩
       · cases h
     · -- a quantifier whose guard is the typings of its parameters
       split at h
@@ -541,8 +541,8 @@ theorem falseQ_sound :
         have hτ := Inox.Lowered.eval_bool_ok (hm m (by omega))
         have hb' := hN m (by omega)
         refine ⟨.imp (.bool hτ) hb'.1, fun hf hs => ?_⟩
-        obtain ⟨rfl, hs'⟩ := evalShape_implies hs
-        exact feval_implies_true (hb'.2 (by simpa [hasFnEq] using hf) hs')
+        simp only [hasFnEq, Bool.or_eq_false_iff] at hf
+        exact feval_implies_ok hτ (hb'.2 hf.2 (evalShape_impliesN hs))
       · cases h
     · -- a proposition
       -- a context and its environment: the lowering of its variables, their declared types, and

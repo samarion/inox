@@ -104,7 +104,7 @@ theorem lowers_asm (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Fun
           (.Env tys vars) ps vs b = .Stuck →
         ∃ m', finstance G O P m' (.Env tys' vars') ps' vs b' = .Stuck := by
       intro hpS vs hv m hm
-      obtain ⟨hSP, hAppS, hUnS, hUnTS⟩ := hPS hpS
+      obtain ⟨hSP, hAppS, hUnS, hUnTS, hGFS⟩ := hPS hpS
       obtain ⟨bs, hbs⟩ := bind_all_prims hT hv
       obtain ⟨bs', hbs'⟩ := bind_all_prims (hT.right (Θ' := [])) hv
       simp only [finstanceA, hbs] at hm
@@ -113,7 +113,7 @@ theorem lowers_asm (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Fun
         hO hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hDk (Inox.FMono.asmD_le_asmC hO _)
         (Inox.FLocal.asmD_local _)
         (fun hT' hnr' hb' B' e1 e2 hΓ' hTy' r' hr' => (ih _ _ _ vs).1 hT' hnr' hb' B' e1 e2 hΓ' hTy' r' hr')
-        (ih _ _ _ vs).2 hSP hAppS hUnS hUnTS
+        (ih _ _ _ vs).2 hSP hAppS hUnS hUnTS hGFS
         m.toNat hb B _ _ hΓ' hTy m (Int.self_le_toNat m) hm
       exact ⟨m', by simp only [finstanceA, hbs']; exact peelK_stuck (hm' m' (Int.le_refl _))⟩
     have hcT : TyOk O Θ (capture (.Env tys vars) (.Forall ps (.BooleanLiteral true))) := by
@@ -275,7 +275,8 @@ theorem lowers_stuckC (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : 
     (Asm.Le.refl _) Inox.FLocal.asmC_local
     (lowers_asm hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hDk hPS (dstar noGraph O Ps)).1
     (lowers_asm hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hDk hPS (dstar noGraph O Ps)).2
-    (hPS hpS).1 (hPS hpS).2.1 (hPS hpS).2.2.1 (hPS hpS).2.2.2
+    (hPS hpS).1 (hPS hpS).2.1 (hPS hpS).2.2.1 (hPS hpS).2.2.2.1
+    (hPS hpS).2.2.2.2
     fuel.toNat h B env env' hΓ hTy fuel (Int.self_le_toNat fuel) hs
   exact ⟨m, peelK_stuck (hm m (Int.le_refl _))⟩
 

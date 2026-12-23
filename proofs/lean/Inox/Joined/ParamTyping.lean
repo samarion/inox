@@ -478,7 +478,7 @@ theorem param_typed {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF 
     (hv : OfTy (pCs P) (pSs P) T v) (hk : VK K C (valK τ ds T) v v' CT)
     (h : typingGS D O P K C (.Env [] vars) (valK τ ds T) T [v'] = .Ok (.BoolV true)) :
     O.has_type P (.Env [] vars) v T = true := by
-  obtain ⟨u', he, k', hl, u, hu, huk⟩ := typingGS_true h
+  obtain ⟨u', he, k', hl, u, hu, huk⟩ := typingGS_true (argL_isFnTy hT) h
   obtain rfl := like_eq (argL_noFn hT) hl
   exact low_inj (O := O) hS hD hQ hM hK hT hTt hB (ofTy_of_typed hO hTW hTt hu) hv huk hk he ▸ hu
 

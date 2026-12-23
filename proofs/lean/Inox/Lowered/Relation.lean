@@ -952,7 +952,7 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
       | none => false) ||
       (match S.gfuns f with
       | some (g0, ks, k0) => g0 == g && Sub k0 k && k0.primLike && ks.all LK.primLike &&
-        lowersArgs S n Γ es es' ks && !S.isPartial
+        lowersArgs S n Γ es es' ks
       | none => false)
     | .Application f es, .FunctionInvocation g _ (f' :: es') =>
       match S.apps g with
@@ -1696,7 +1696,7 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
   | callG {Γ : Id → Option (Expr × LK)} {f g : Id} {ks : List LK} {k : LK} {tps tps' : List Ty}
       {es es' : List Expr} (hf : S.gfuns f = some (g, ks, k)) (hk : k.primLike = true)
       (hks : ks.all LK.primLike = true)
-      (ha : Lowers S Γ (.Tuple es) (.Tuple es') (.tuple ks)) (hnp : S.isPartial = false) :
+      (ha : Lowers S Γ (.Tuple es) (.Tuple es') (.tuple ks)) :
       Lowers S Γ (.FunctionInvocation f tps es) (.FunctionInvocation g tps' es') k
   /-- An application of a function value, of the code kind of `g`, which is a call of `g` with
   its code and the arguments. -/

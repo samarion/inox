@@ -197,10 +197,16 @@ def monoKs : List LK → Bool
   | k :: ks => monoK k && monoKs ks
 end
 
+/-- What is known of the applications of the variable `y` of a context to arguments: the conditions
+under which one may have no value, the term of the query that holds its value where it has one, and
+the kind of the value. -/
+abbrev AppWays := List TypeBinding → List CVar → Id → List Expr → List (List SmtTerm × SmtTerm × SK)
+
 /-- What `build` reads: the datatypes of the query, the functions, the constructors and
 the sorts of the input, the names of
 the constructors that these are lowered to, the functions of the query and its typing symbols, the
-functions of the input whose calls have values, and the translation of its predicates. -/
+functions of the input whose calls have values, the translation of its predicates, and the
+applications of function values that the query has. -/
 structure BuildSig where
   data : List Data
   funs : List FunDef
@@ -217,6 +223,7 @@ structure BuildSig where
   known : List (List SmtTerm × TRef) := []
   /-- the functions of the query that give the constant map of their argument -/
   consts : Id → Bool := fun _ => false
+  apps : AppWays := fun _ _ _ _ => []
 
 /-- The conditions under which a term may not hold a value of a type, at a kind, in several ways, for
 a term whose value is of a type of the query. The flag asks for a value of that type. -/
@@ -278,14 +285,16 @@ def adtAlts (c : BuildSig) (rec : Alts) (full : Bool) (tenv : List TypeBinding) 
   | _, _ => []
 
 /-- The conditions that a typing symbol of the type `T`, of a kind that `kOk` accepts, does not hold
-of `z`, of one symbol at most. -/
+of `z`, of one symbol at most. The symbol of a type of function values other than its own erasure also
+holds of function values whose typing isn't determined (`Inox.Joined.OpenAt`). -/
 def symsFor (kOk : LK → Bool) (c : BuildSig) (tenv : List TypeBinding) (z : SmtTerm) (T A : Ty) :
     List (List SmtTerm) :=
   (c.tys.filterMap fun (g, _) =>
     match c.tys.find? (·.1 == g), c.sigs.find? (fun s => s.name == g) with
     | some (_, k, T'), some s => match s.params.map Prod.snd with
       | [B] =>
-        if !s.prop && tyBeq B A && kOk k && sameClosed tenv T T' then
+        if !s.prop && tyBeq B A && kOk k && sameClosed tenv T T' &&
+            (!Inox.Joined.isFnTy T' || tyEq 100 (erase T') T') then
           some [.not (.Apply (.UConst (nm s.name) (s.toDef c.data).ty) z)]
         else none
       | _ => none
@@ -830,8 +839,9 @@ theorem altsClauses_sound (hty : LogosTyping) (hwf : model_wf M)
     rw [fcall_graph hGg (by decide)]
     unfold typingGS
     exact congrArg (fun b => Result.Ok (Value.BoolV b)) (decide_eq_true
-      (show ∃ v', trV c.data v' = trV c.data w ∧ TypingAt O _ c.names C (.Env [] []) k T v'
-        from ⟨w', he'.symm.trans he, typingAt_of ⟨v, hT', hVK⟩⟩))
+      (show ∃ v', trV c.data v' = trV c.data w ∧
+        (TypingAt O _ c.names C (.Env [] []) k T v' ∨ OpenAt O _ c.names C (.Env [] []) k T v')
+        from ⟨w', he'.symm.trans he, .inl (typingAt_of ⟨v, hT', hVK⟩)⟩))
   have happ := hcalls.1 s hsS hprop [] [w] _ (by rw [hB]; exact .cons hw .nil) hcall
   rw [show (SmtTerm.Apply (.UConst (nm s.name) (s.toDef c.data).ty) z)
       = spine (.UConst (nm s.name) (s.toDef c.data).ty) [z] from rfl,
@@ -1105,7 +1115,7 @@ theorem symsFor_ok {kOk : LK → Bool} (hkOk : ∀ k, kOk k = true → k.noFn = 
       · next hok =>
         cases hm
         simp only [Bool.and_eq_true, Bool.not_eq_true'] at hok
-        obtain ⟨⟨⟨hprop, hBA⟩, hk⟩, hsame⟩ := hok
+        obtain ⟨⟨⟨⟨hprop, hBA⟩, hk⟩, hsame⟩, hfn⟩ := hok
         have hBA := tyBeq_eq _ _ hBA
         subst hBA
         have hsS := List.mem_of_find?_eq_some hs
@@ -1132,7 +1142,12 @@ theorem symsFor_ok {kOk : LK → Bool} (hkOk : ∀ k, kOk k = true → k.noFn = 
           show __smtx_model_eval_not _ = _
           rw [hev]; rfl
         | true =>
-          obtain ⟨v', hv', k', hkk, v, hT⟩ := typingGS_true hb
+          obtain ⟨v', hv', k', hkk, v, hT0, hvk⟩ := typingGS_true_or hb
+          have hT : LTyped O P c.names (CF T') (.Env [] []) k' T' v v' := by
+            refine ⟨hT0.elim id fun ho => ?_, hvk⟩
+            rcases Bool.or_eq_true_iff.mp hfn with h | h
+            · rw [ho.1] at h; cases h
+            · exact tyEq_eq _ _ _ h ▸ ho.2.1
           have hk' : k' = k := like_eq (hkOk k hk) hkk
           subst hk'
           refine .inr ⟨_, k', v, v', ⟨T', rfl⟩, hk, hv', ?_, hT.2⟩
@@ -1337,13 +1352,12 @@ theorem mapAlts_ok (hty : LogosTyping) (hwf : model_wf M) (hD : DataOk c.data)
     obtain ⟨x, hx, hxa, -⟩ := id hel
     obtain ⟨K', V', hfc⟩ := hcs _ hsc x [] []
     have happ := hcalls.1 s hsm hsp [] [x] _ (by rw [hB']; exact .cons hx .nil) (hfc 2 (by decide))
-    refine mapElems_const hD (d := x) (K := K') (V := V') ?_ hw0 he ?_ (hxa ▸ hel)
-    · simp only [primOn, Bool.and_eq_true] at hW; exact hW.1
-    · rw [show (SmtTerm.Apply (.UConst (nm s.name) (s.toDef c.data).ty) a)
-          = spine (.UConst (nm s.name) (s.toDef c.data).ty) [a] from rfl, eval_spine M _ _ rfl]
-      simp only [List.map_cons, List.map_nil, ← hxa]
-      simp only [List.map_cons, List.map_nil] at happ
-      exact happ
+    refine mapElems_const (d := x) (K := K') (V := V') hw0 he ?_ (hxa ▸ hel)
+    rw [show (SmtTerm.Apply (.UConst (nm s.name) (s.toDef c.data).ty) a)
+        = spine (.UConst (nm s.name) (s.toDef c.data).ty) [a] from rfl, eval_spine M _ _ rfl]
+    simp only [List.map_cons, List.map_nil, ← hxa]
+    simp only [List.map_cons, List.map_nil] at happ
+    exact happ
   · cases hL
 
 /-- The conditions of a set of primitive values. -/
