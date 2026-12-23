@@ -120,9 +120,33 @@ def DiffAt (O : Oracle) (P : Program) (tot : Bool) (bs : List Binding)
     List.Forall₂ (fun y x => lookup_var bs y = .Ok x) p.2.2.1 xs ∧
     (WDiff O P tot fv gv xs ∨ CSame O P (erase p.2.2.2) fv gv)
 
+/-- The bindings `bs` give the variables of the definition the parts of the value `v`: the first
+element of a set, or the first key of a map, its value and the default, where there are some, and `v`
+itself for the rest. -/
+def PartBinds (bs : List Binding) (v : Value) : PartDef → Prop
+  | .set _ e rest _ => lookup_var bs rest = .Ok v ∧ ∃ B xs, v = .SetV B xs ∧
+      ∀ x xs', xs = x :: xs' → lookup_var bs e = .Ok x
+  | .map _ k w d rest _ _ => lookup_var bs rest = .Ok v ∧ ∃ k0 v0 es δ, v = .MapV k0 v0 es δ ∧
+      lookup_var bs d = .Ok δ ∧ ∀ a b es', es = .MapEntry a b :: es' →
+        lookup_var bs k = .Ok a ∧ lookup_var bs w = .Ok b
+
+/-- Where the path of the definition `d` has a value at the values `bs` of the variables of the
+input, it is of the type of the definition, and `bs` gives the variables of the definition its parts. -/
+def PartAt (O : Oracle) (R : InputRead) (bs : List Binding) (d : PartDef) : Prop :=
+  ∀ v, (∀ A n, fevalA A noGraph O R.program n (.Env [] bs) d.path = .Ok v) →
+    Inox.Simplified.OfTy R.ctors R.sorts d.ty v ∧ PartBinds bs v d
+
+/-- `PartAt` of an input is that of the input with other variables. -/
+theorem partAt_vars {O : Oracle} {R R' : InputRead} (hP : R'.program = R.program) (hc : R'.ctors = R.ctors)
+    (hs : R'.sorts = R.sorts) {bs : List Binding} {d : PartDef} (h : PartAt O R bs d) :
+    PartAt O R' bs d := by
+  unfold PartAt at h ⊢
+  rw [hP, hc, hs]; exact h
+
 /-- The values `vs` of the variables of the input are as the link `L` says of the function values
-of `Link.dw`. -/
+of `Link.dw` and of the parts of `Link.parts`. -/
 def WitFIn (O : Oracle) (R : InputRead) (L : Link) (vs : List Value) : Prop :=
-  ∀ bs, bind_all (R.vars.map Prod.fst) vs = .Ok bs → ∀ p ∈ L.dw, DiffAt O R.program R.total bs p
+  ∀ bs, bind_all (R.vars.map Prod.fst) vs = .Ok bs →
+    (∀ p ∈ L.dw, DiffAt O R.program R.total bs p) ∧ ∀ d ∈ L.parts, PartAt O R bs d
 
 end Inox.Joined

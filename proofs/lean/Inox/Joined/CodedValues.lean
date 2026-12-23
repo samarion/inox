@@ -1,4 +1,5 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
+import Inox.Joined.LinkRich
 import Inox.Joined.ParamGuards
 
 /-!
@@ -177,8 +178,11 @@ theorem coded_of_argL (hS : S.all (plainSort (pCs P) (pSs P) S A) = true)
     simp only [argL] at h
     rw [erase_refinement] at tx ⊢
     exact coded_of_argL hS hfo T h tx h1
-  | .ADTType s Us, h, k, x, a, tx, h1 =>
-    .same (sameTy_plain hS (T := .ADTType s Us) (by simpa only [plainField, argL] using h)) h1
+  | .ADTType s Us, h, k, x, a, tx, h1 => by
+    simp only [argL, Bool.or_eq_true, Bool.and_eq_true (ds.rich s Us)] at h
+    rcases h with h | h
+    · exact .same (sameTy_plain hS (T := .ADTType s Us) (by simpa only [plainField] using h)) h1
+    · exact .fo (hfo _ h.2) h1
   | .TupleType Ts, h, k, x, a, tx, h1 => by
     simp only [argL] at h
     simp only [erase] at tx ⊢
@@ -340,7 +344,9 @@ theorem codeds_of_clo {n : Nat}
     (ih : ∀ (U : Ty) {x a : Value}, sizeOf x < n → plainField S (L.ins R) U = true →
       TCV O R.program (erase U) x →
       VK (L.sig R).cmap (codesT O R.program cd) (fieldKindOfTy L.nm U) x a (linkCT O cd R L) →
-      Coded O R.program cd (L.sig R).cmap (linkCT O cd R L) (L.qfTy · = true) (erase U) x a) (i : Id) (σ : List (Id × Ty)) :
+      Coded O R.program cd (L.sig R).cmap (linkCT O cd R L) (L.qfTy · = true) (erase U) x a)
+    (hnr : ∀ {U : Ty}, plainField S (L.ins R) U = true → L.notRich U) (i : Id) (hi : L.rich i = false)
+    (σ : List (Id × Ty)) :
     ∀ (fs : List Param) {xs as : List Value}, (∀ x ∈ xs, sizeOf x < n) →
       (∀ f T, Param.Param f T ∈ fs → L.CloField R S i σ f T) →
       TCVL O R.program (erase_all ((param_types fs).map (esubst fun x => σ.lookup x))) xs →
@@ -357,19 +363,18 @@ theorem codeds_of_clo {n : Nat}
     simp only [Inox.Simplified.substParams, param_types, List.map_cons, erase_all] at tx h1 ⊢
     cases tx with | cons tx txs =>
     cases as <;> simp only [VKs] at h1
-    refine .cons ?_ (codeds_of_clo ih i σ fs (fun v hv => hs v (.tail _ hv))
+    refine .cons ?_ (codeds_of_clo ih hnr i hi σ fs (fun v hv => hs v (.tail _ hv))
       (fun g U hm => hf g U (.tail _ hm)) txs h1.2)
     have h1 := h1.1
     rcases hf f T (.head _) with ⟨hpf, he⟩ | ⟨harr, g, U, hg, hU, he⟩
-    · rw [fieldKind_nfn L R (nfn_of_plainField hpf), fieldKindOf] at h1
+    · rw [fieldKind_nfn L R hi (hnr hpf) (nfn_of_plainField hpf), fieldKindOf] at h1
       rw [← he] at tx ⊢
       exact ih _ (hs _ (.head _)) hpf tx h1
-    · rw [fieldKind_subst L R harr, hg] at h1
+    · rw [hg] at h1
       have hdT : erase (L.dTy R g) = erase (esubst (fun x => σ.lookup x) T) := by
         rw [← he]; simp [Link.dTy, hU]
-      obtain ⟨Ts, V, hA⟩ : ∃ Ts V, erase (esubst (fun x => σ.lookup x) T) = .FunctionType Ts V := by
-        cases T <;> simp only [isArrow, Bool.false_eq_true] at harr <;>
-          simp only [esubst, erase] <;> exact ⟨_, _, rfl⟩
+      obtain ⟨Ts, V, hA⟩ : ∃ Ts V, erase (esubst (fun x => σ.lookup x) T) = .FunctionType Ts V :=
+        erase_of_isFnTy harr
       rw [hA] at tx hdT ⊢
       obtain ⟨ps, b, e, rfl⟩ := tcv_closure tx
       obtain ⟨j, hj, h⟩ := vk_standsFor (.inl rfl) h1
@@ -393,7 +398,7 @@ theorem coded_of_clo (hS : L.CloSorts R S) : ∀ (n : Nat) (U : Ty) {x a : Value
     simp only [Link.ins] at hm hsi hU
     simp only [fieldKindOfTy] at h1
     have hU := tysEqB_eq hU
-    obtain ⟨tparams, inv, hsl, hlen, herase, hcs⟩ := hS _ hm
+    obtain ⟨tparams, inv, hsl, hlen, herase, hri, hcs⟩ := hS _ hm
     have hnm : L.nm s (erase_all Us) = L.nm s Us := by rw [hU, herase]
     rw [hnm] at h1
     generalize hi : L.nm s Us = i at *
@@ -414,7 +419,7 @@ theorem coded_of_clo (hS : L.CloSorts R S) : ∀ (n : Nat) (U : Ty) {x a : Value
       obtain ⟨hmem, _, _, e⟩ := Inox.Simplified.lookup_ctor_mem hlc
       cases e
       simp only [Value.ADTV.sizeOf_spec] at hs
-      exact codeds_of_clo (coded_of_clo hS n) i _ _
+      exact codeds_of_clo (coded_of_clo hS n) (clo_notRich hS) i hri _ _
         (fun x hx => by have := List.sizeOf_lt_of_mem hx; omega) (hcs _ _ hmem) txs h2
     · cases hF'
   | _ + 1, .UnitType, _, _, _, hp, _, _ | _ + 1, .CharType, _, _, _, hp, _, _
@@ -514,7 +519,9 @@ theorem coded_of_argN
     simp only [erase] at tx ⊢
     refine coded_of_classOk ?_ tx h1
     simp only [Link.classOk, ck, Bool.or_eq_true, Bool.and_eq_true]
-    exact .inl ⟨⟨by rw [argL_argK ha]; exact argL_foK (dsIn_link L R) (plainSorts_erased hS) ha, hkt⟩, hk⟩
+    have hfa := argL_foK (E := L.foE R) (dsIn_link L R) (fun i h => Bool.or_eq_true_iff.mpr (.inl h))
+      (richIn_link L R (fo := R.fo) fun _ h => h).el (plainSorts_erased hS) ha
+    exact .inl ⟨⟨by rw [argL_argK ha]; exact hfa, hkt⟩, hk⟩
   | .ADTType s Us, hT, x, a, tx, h1 => by
     simp only [Link.argN, Bool.or_eq_true, Bool.and_eq_true] at hT
     rcases hT with hT | ⟨-, hk⟩
@@ -565,7 +572,7 @@ of their places. The alternative is that one of them stands for the default func
 type, as the code of none. The lowerings of the values of the type are of a type `A` of the
 query. -/
 theorem lowDecides_coded {D : List Data} (hD : DataOk D) {S : List Id}
-    (hS : S.all (plainData D S) = true) (hO : O.Sound) (hTW : O.TypingWF P) {opn : Bool}
+    (hS : S.all (foData D S) = true) (hO : O.Sound) (hTW : O.TypingWF P) {opn : Bool}
     (hX : opn = true → ¬IsExt P) (hC : ClassCodes O P cd) {K : CMap}
     (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d) {CT : DCodes}
     {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {Γ : List (Id × Ty)}
@@ -593,7 +600,7 @@ that no dispatcher of the link applies the values of, such as one of tuples or o
 values in it, at whose lowering the typing symbol of the type is `true`, is of the type, or one of
 the function values in it is lowered to an integer that is the code of none. -/
 theorem param_typed_coded {s : Mng} {R : InputRead} {L : Link} {D : List Data} (hD : DataOk D) {S : List Id}
-    (hS : S.all (plainData D S) = true) (hO : O.Sound) (hTW : O.TypingWF R.program) {opn : Bool}
+    (hS : S.all (foData D S) = true) (hO : O.Sound) (hTW : O.TypingWF R.program) {opn : Bool}
     (hX : opn = true → ¬IsExt R.program) (hC : ClassCodes O R.program cd) {K : CMap}
     (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d) {CT : DCodes}
     {gt : List Instance} (hgt : instances_ok R.program gt gt = true) {vars : List Binding}
@@ -616,7 +623,7 @@ theorem param_typed_coded {s : Mng} {R : InputRead} {L : Link} {D : List Data} (
 /-- `param_typed_coded` for data of the sorts of the link whose fields of function values each have a
 dispatcher (`Link.cloArg`), at the codes of the link: they are those of the types of the fields. -/
 theorem param_typed_data {s : Mng} {R : InputRead} {L : Link} {D : List Data} (hD : DataOk D) {S : List Id}
-    (hS : S.all (plainData D S) = true) (hO : O.Sound) (hTW : O.TypingWF R.program) {opn : Bool}
+    (hS : S.all (foData D S) = true) (hO : O.Sound) (hTW : O.TypingWF R.program) {opn : Bool}
     (hX : opn = true → ¬IsExt R.program) (hC : ClassCodes O R.program cd)
     (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' → (L.sig R).cmap d tps' = some c' → c = d)
     (hcl : L.CloSorts R (L.cloSorts R)) {gt : List Instance}
@@ -650,7 +657,7 @@ theorem param_typed_data {s : Mng} {R : InputRead} {L : Link} {D : List Data} (h
 /-- `param_typed_coded` for the types that the link applies function values to (`Link.argN`), at the
 codes of the link: tuples, data, sets and maps of function values that have a dispatcher each. -/
 theorem param_typed_arg {s : Mng} {R : InputRead} {L : Link} {D : List Data} (hD : DataOk D) {S : List Id}
-    (hS : S.all (plainData D S) = true) (hO : O.Sound) (hTW : O.TypingWF R.program) {opn : Bool}
+    (hS : S.all (foData D S) = true) (hO : O.Sound) (hTW : O.TypingWF R.program) {opn : Bool}
     (hX : opn = true → ¬IsExt R.program) (hC : ClassCodes O R.program cd)
     (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' → (L.sig R).cmap d tps' = some c' → c = d)
     (hpl : (L.plainSorts R).all (plainSort R.ctors R.sorts (L.plainSorts R) (L.ins R)) = true)

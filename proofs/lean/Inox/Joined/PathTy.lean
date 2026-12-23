@@ -36,6 +36,19 @@ theorem plainOk_plain (R : InputRead) : Inox.Local.PlainSorts R.program (plainOk
     cases P
     exact ⟨fun _ _ _ _ _ h => by simp at h, fun _ _ _ _ h => by simp at h⟩
 
+/-- Type parameters are bound to the type arguments that they are paired with. -/
+theorem bind_types_zip : ∀ (tparams : List Id) (tps : List Ty) (tenv : List TypeBinding),
+    bind_types tparams ((tparams.zip tps).map Prod.snd) tenv = bind_types tparams tps tenv
+  | [], _, _ => by simp [bind_types]
+  | _ :: _, [], _ => by simp [bind_types]
+  | _ :: xs, _ :: ts, tenv => by simp [bind_types, bind_types_zip xs ts tenv]
+
+theorem zip_zip_snd : ∀ (tparams : List Id) (tps : List Ty),
+    tparams.zip ((tparams.zip tps).map Prod.snd) = tparams.zip tps
+  | [], _ => by simp
+  | _ :: _, [] => by simp
+  | _ :: xs, _ :: ts => by simp [zip_zip_snd xs ts]
+
 /-- A field of the declared type `U`, typed where the type parameters of its datatype are bound
 to the type arguments `tps`, is of its type at these type arguments (`fieldTyAt`). -/
 theorem fieldTyAt_typed {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P)
@@ -63,7 +76,24 @@ theorem fieldTyAt_typed {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.Typin
         simp only [env_types] at hE
         subst hE
         exact ⟨_, rfl, Inox.Local.has_type_argsC hO hTW hP hF hu⟩
-      · cases hT
+      · split at hT
+        · next hcl =>
+          cases hT
+          obtain ⟨te, w⟩ := E
+          simp only [env_types] at hE
+          subst hE
+          refine ⟨.Env [] w, rfl, ?_⟩
+          have h1 := Inox.TypeSubst.has_type_bind_types hTW tparams ((tparams.zip tps).map Prod.snd)
+            (fun U hU => by
+              obtain ⟨p, hp, rfl⟩ := List.mem_map.mp hU
+              exact pair_closed (List.all_eq_true.mp hcl p hp)) w u
+          have hS : Inox.TypeSubst.bindS Inox.TypeSubst.noS
+              (bind_types tparams ((tparams.zip tps).map Prod.snd) []) =
+              fun a => (tparams.zip tps).lookup a := by
+            funext a; rw [Inox.TypeSubst.bindS_bind_types_lookup, zip_zip_snd]
+          rw [hS, bind_types_zip] at h1
+          exact (h1 _).symm.trans hu
+        · cases hT
 
 /-- The component `i` of the values `vs` related to the types `ts`. -/
 theorem nth_typed {Q : Value → Ty → Prop} :
@@ -751,7 +781,7 @@ theorem params_have_types_single {O : Oracle} {PW : Program} (hTW : O.TypingWF P
   exact hTW.answer_of_step (q := .params_have_types P env [v] [.Param x T]) fun qa hqa => by
     simp only [Oracle.rhsWith, hqa.2 _ _ hd, hqa.2 _ _ ht, Bool.and_self]
 
-theorem named_single {cg : List (Ty × Id)} {y : Id} {T : Ty} {v : Value} {p : Id × Value}
+theorem named_single {cg : List (Ty × Id × Bool)} {y : Id} {T : Ty} {v : Value} {p : Id × Value}
     (hp : p ∈ named cg [(y, y)] [.Param y T] [v]) : p = (y, v) := by
   simp only [named, List.append_nil] at hp
   cases hw : witVar cg [(y, y)] y T with
@@ -884,6 +914,8 @@ theorem erase_fieldTyAt {ok : Id → Bool} {σ : List (Id × Ty)} {U T : Ty}
   have hgen : ∀ U : Ty, (if σ.isEmpty then some U
       else if Inox.Local.plainTy ok (fun a => (σ.lookup a).isSome) U then
         some (Inox.Local.tsubst (fun a => σ.lookup a) U)
+      else if σ.all (fun p => closedIn 100 [] p.2) then
+        some (Inox.TypeSubst.dsubst (fun a => σ.lookup a) U)
       else none) = some T → erase (esubst (fun a => σ.lookup a) U) = erase T := by
     intro U h
     split at h
@@ -898,7 +930,10 @@ theorem erase_fieldTyAt {ok : Id → Bool} {σ : List (Id × Ty)} {U T : Ty}
       · next hp =>
         cases h
         rw [esubst, erase_of_plainTy hp]
-      · cases h
+      · split at h
+        · cases h
+          exact erase_tsubst_dsubst (fun _ => rfl) U
+        · cases h
   cases U with
   | TypeParameter a =>
     simp only [fieldTyAt] at h

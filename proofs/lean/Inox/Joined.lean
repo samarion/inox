@@ -4,6 +4,8 @@ import Inox.Joined.DiffCheck
 import Inox.Joined.DeepTypes
 import Inox.Joined.DeepGuard
 import Inox.Joined.Retype
+import Inox.Joined.PartsInput
+import Inox.Joined.FnFields
 import Inox.Joined.HasTypeTcv
 
 /-!

@@ -85,38 +85,6 @@ end Defs
 
 /-! ## What the steps read of the script -/
 
-/-- The arguments of an operator of the script. -/
-def argsOf : SmtTerm → List SmtTerm
-  | .Apply a b | .or a b | .and a b | .imp a b | .xor a b | .eq a b | .plus a b | .neg a b
-  | .mult a b | .lt a b | .leq a b | .gt a b | .geq a b | .div a b | .mod a b | .divisible a b
-  | .div_total a b | .mod_total a b | .select a b | .map_diff a b | .concat a b | .repeat a b
-  | .bvand a b | .bvor a b | .bvnand a b | .bvnor a b | .bvxor a b | .bvxnor a b | .bvcomp a b
-  | .bvadd a b | .bvmul a b | .bvudiv a b | .bvurem a b | .bvsub a b | .bvsdiv a b | .bvsrem a b
-  | .bvsmod a b | .bvult a b | .bvule a b | .bvugt a b | .bvuge a b | .bvslt a b | .bvsle a b
-  | .bvsgt a b | .bvsge a b | .bvshl a b | .bvlshr a b | .bvashr a b | .zero_extend a b
-  | .sign_extend a b | .str_concat a b | .str_contains a b | .str_at a b | .str_prefixof a b
-  | .str_suffixof a b | .str_lt a b | .str_leq a b | .seq_nth a b | .set_union a b
-  | .set_inter a b | .set_minus a b | .set_member a b | .set_subset a b | .qdiv a b
-  | .qdiv_total a b | .int_to_bv a b => [a, b]
-  | .not a | ._at_purify a | .to_real a | .to_int a | .is_int a | .abs a | .uneg a | .int_pow2 a
-  | .int_log2 a | .bvnot a | .bvneg a | .str_len a | .str_rev a | .set_singleton a
-  | .ubv_to_int a | .sbv_to_int a => [a]
-  | .ite a b c | .store a b c | .extract a b c | .str_substr a b c | .str_replace a b c
-  | .str_indexof a b c | .str_update a b c => [a, b, c]
-  | _ => []
-
-theorem argsOf_lt {t a : SmtTerm} (h : a ∈ argsOf t) : sizeOf a < sizeOf t := by
-  unfold argsOf at h
-  split at h <;> simp only [List.mem_cons, List.not_mem_nil, or_false] at h
-  all_goals rcases h with rfl | rfl | rfl <;> simp <;> omega
-
-/-- The subterms of `t` that are not under a binder, of which the steps read the selections, the
-memberships and the elements that Logos chooses. -/
-def subterms (t : SmtTerm) : List SmtTerm :=
-  t :: (argsOf t).attach.flatMap fun ⟨a, _⟩ => subterms a
-termination_by sizeOf t
-decreasing_by exact argsOf_lt ‹_›
-
 /-- The conjuncts of the clause `t`. -/
 def andParts : SmtTerm → List SmtTerm
   | .and a b => andParts a ++ andParts b
@@ -497,11 +465,12 @@ def fieldKinds (K : CMap) (k : LK) (c : Id) (θ : List Ty) (n : Nat) : Option (L
   | .data s' => match K.kinds c θ with
     | some (s, ks) => if s = s' then some ks else none
     | none => none
-  | .any => some (List.replicate n .any)
+  | .any => if (K c θ).all K.anyF then some (List.replicate n .any) else none
   | _ => none
 
-/-- The fields of the constructors are of kinds in that of any value. -/
-def AnyFields (K : CMap) : Prop := ∀ c θ s ks, K.kinds c θ = some (s, ks) → SubAny ks = true
+/-- The fields of the constructors of `anyF` are of kinds in that of any value. -/
+def AnyFields (K : CMap) : Prop := ∀ c θ c' s ks, K c θ = some c' → K.anyF c' = true →
+  K.kinds c θ = some (s, ks) → SubAny ks = true
 
 /-- The components of a tuple of the types `Ts` that `z` holds. -/
 def tupleRefs (D : List Data) (r : TRef) (Ts : List Ty) : List TRef :=
@@ -671,7 +640,7 @@ theorem vk_comps {k : LK} {vs vs' : List Value} (h : VK K C k (.TupleV vs) (.Tup
 `fieldKinds`. -/
 theorem vk_fieldKinds (hKF : KindsFn K.kinds) (hKA : AnyFields K) {k : LK} {c c' : Id}
     {tps tps' θ : List Ty} {vs vs' : List Value} {ks : List LK}
-    (h : VK K C k (.ADTV c tps vs) (.ADTV c' tps' vs') CT)
+    (h : VK K C k (.ADTV c tps vs) (.ADTV c' tps' vs') CT) (hc' : K c θ = some c')
     (hks : fieldKinds K k c θ vs.length = some ks) : VKs K C ks vs vs' CT := by
   unfold fieldKinds at hks
   split at hks
@@ -686,16 +655,18 @@ theorem vk_fieldKinds (hKF : KindsFn K.kinds) (hKA : AnyFields K) {k : LK} {c c'
         exact h
       · cases hks
     · cases hks
-  · cases hks
+  · split at hks <;> cases hks
+    next hF =>
+    rw [hc', Option.all_some] at hF
     cases vk_any.mp h with
     | prim hp => simp [Inox.Encoded.IsPrim] at hp
     | adt _ hs => exact anyRs_vks (anyRs_mono (codesLe_refl _) (fun _ _ _ => vk_iff_vkw.mp) hs)
     | @kind k _ _ hc h =>
       cases k <;> simp only [LK.coll, Bool.false_eq_true] at hc
       case data s =>
-        obtain ⟨_, _, _, _, _, he, _, hk', h⟩ := vk_adt_iff.mp h
+        obtain ⟨_, _, _, _, _, he, hc1, hk', h⟩ := vk_adt_iff.mp h
         cases he
-        exact anyRs_vks (vks_any (hKA _ _ _ _ hk') h)
+        exact anyRs_vks (vks_any (hKA _ _ _ _ _ hc1 hF hk') h)
       all_goals exact h.elim
   · cases hks
 
@@ -1233,7 +1204,7 @@ theorem partSteps_sound (hty : LogosTyping) (hwf : model_wf M) {sc : Scan}
               simp only [List.mem_singleton, Constructor.Constructor.injEq] at hin
               obtain ⟨-, -, rfl⟩ := hin
               rw [← lTypedPs_length hps] at hks0
-              have hks := vk_fieldKinds hfo.1 hKA hV hks0
+              have hks := vk_fieldKinds hfo.1 hKA hV hcn.1 hks0
               replace hps := lTypedPs_of (paramsTyped_of_lTypedPs hps) (vks_all hks)
               refine paramRefs_sound (tenv := bind_types tparams args tenv) (ctx := [])
                 (bs := []) hps hks trivial (fun j w A hw hAj => ?_) _ hr0

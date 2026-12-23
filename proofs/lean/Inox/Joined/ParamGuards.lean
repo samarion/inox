@@ -28,7 +28,8 @@ argument itself is of the type where its lowering determines its typing (`LowDec
   with contracts in their components.
 - `lowDecides_fn`: with the codes of the link it does for function values, as codes and as the
   closures that apply them, and `typed_of_fn_symbol`: an argument that the typing symbol of a
-  function type accepts is of that type, where a check accepts the type (`param_typed_fn`).
+  function type accepts is of that type, where a check accepts the type (`param_typed_fn`) and no
+  typing at it is undetermined (`NoOpenFn`).
 - `params_of_guards`: arguments that the typing symbols accept, each in the environment of those
   before it, are of the types of the parameters (`params_have_types`), the premise of
   `unint_typed_of_args`.
@@ -278,7 +279,7 @@ typing at a type with contracts at any depth, in the components of tuples and of
 that is first-order when erased. The lowerings of the values of the type are of a type `A` of the
 query without function values. -/
 theorem lowDecides_fo {D : List Data} (hD : DataOk D) {S : List Id}
-    (hS : S.all (plainData D S) = true) {O : Oracle} (hO : O.Sound) {P : Program}
+    (hS : S.all (foData D S) = true) {O : Oracle} (hO : O.Sound) {P : Program}
     (hTW : O.TypingWF P) {K : CMap}
     (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d) {C : Codes}
     {CT : DCodes} {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {Γ : List (Id × Ty)}
@@ -312,7 +313,7 @@ theorem lowDecides_fo {D : List Data} (hD : DataOk D) {S : List Id}
 contracts in their components. The typing symbol of such a type reads all the codes of the link
 (`fnCodes_none`). -/
 theorem param_typed_fo {s : Mng} {D : List Data} (hD : DataOk D) {S : List Id}
-    (hS : S.all (plainData D S) = true) {O : Oracle} (hO : O.Sound) {P : Program}
+    (hS : S.all (foData D S) = true) {O : Oracle} (hO : O.Sound) {P : Program}
     (hTW : O.TypingWF P) {K : CMap}
     (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d) {C : Codes}
     {CT : DCodes} {gt : List Instance} (hgt : instances_ok P gt gt = true) {vars : List Binding}

@@ -851,6 +851,14 @@ theorem ftruth_of_detC_holds {P : Program} {env : Env} {e : Expr}
     ∃ n, ftruth noGraph O P n env e = .Ok true :=
   good_of_detC hO hR hT h (q := .holds _ env e) rfl
 
+/-- An expression that has a value in the semantics has it in the evaluator of the proofs, with the
+same fuel. -/
+theorem feval_of_eval {P : Program} {n : Int} {env : Env} {e : Expr} {v : Value}
+    (h : eval O P true n env e = .Ok v) : feval noGraph O P n env e = .Ok v :=
+  feval_of_cons hO (qa := O.answer)
+    (fun r hx hon hr => good_of_detC hO hR hT (hT.true_detC r hx hr) hon)
+    (by rw [eval_with_answer]; exact h)
+
 /-- An expression determined by class to fail, in a program whose functions are total, fails in
 the truth evaluator of the proofs, with some fuel. -/
 theorem ftruth_of_detC_fails {P : Program} {env : Env} {e : Expr}

@@ -70,8 +70,8 @@ def failPairs (fns : FnHints) : List (SmtEval.native_String × SmtEval.native_St
   fns.fails.filterMap fun f => (fns.apps.find? fun a => beqFnTy a.2 f.2).map fun a => (f.1, a.1)
 
 /-- The hints of the certificate's tables, with the names that Logos reads the symbols of the
-function values with, and with the symbols of the variables of the input (`loweredVars`) and of the codes of its uninterpreted
-functions (`loweredCodes`). -/
+function values with, and with the symbols of the variables of the input (`loweredVars`) and of the
+codes of its uninterpreted functions (`loweredCodes`). -/
 def namedHints (certificate : Logos.Sexp) (checked : Checked) : FnHints :=
   let fns := fnHints certificate
   let syms := fns.vars ++ fns.apps ++ fns.fails ++ fns.ords
@@ -84,10 +84,10 @@ def namedHints (certificate : Logos.Sexp) (checked : Checked) : FnHints :=
     codes := loweredCodes certificate checked }
 
 /-- The hints `fns` without the tables of the function values, whose codes are then integers: the
-symbols of the variables of the input and of the codes of its uninterpreted functions, and which functions say where the applications of codes fail
-(`failPairs`). -/
+symbols of the variables of the input and of the codes of its uninterpreted functions, and which
+functions say where the applications of codes fail (`failPairs`). -/
 def codeHints (fns : FnHints) : FnHints :=
-  { named := fns.named, codes := fns.codes, codeFails := failPairs fns }
+  { named := fns.named, codeFails := failPairs fns, codes := fns.codes }
 
 /-- The hints of the plain reading of the script, where function values are integers. -/
 def plainHints (certificate : Logos.Sexp) (checked : Checked) : FnHints :=
@@ -137,21 +137,37 @@ def startChoices (r : TermSteps) : List (List (Term × Term)) :=
 def linkedCheck (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
   sourceCheck r && plainCheck r && linkCheck R r L && typedCheck R r L && fnTCheck R r L
 
-/-- The equations `eqs`, with those marked whose functions never get stuck, given that the calls of
-those marked before don't (`safeCheck`): from the marks on all of them, those that don't pass lose
-theirs until none does, in at most `n` rounds. The checks of `sourceCheck` read the marks, so that
+/-- `r` with the marks that its functions never get stuck of those that don't, given that the calls
+of those marked don't (`safeCheck`, `safeFree`): those that don't pass lose their marks until none
+does, in at most `n` rounds. The checks of `sourceCheck` and of the link read the marks, so that
 nothing is to be shown of them here. -/
-def markRound (r : TermSteps) : Nat → List Equation → List Equation
-  | 0, _ => r.equations
-  | n + 1, eqs =>
-    let S := sigsR { r with equations := eqs }
-    let eqs' := eqs.map fun e => { e with safe := e.safe && safeCheck (dataOf r) S e }
-    if eqs'.map (·.safe) == eqs.map (·.safe) then eqs else markRound r n eqs'
+def markRound (R : InputRead) (L : Link) : Nat → TermSteps → TermSteps
+  | 0, r => { r with equations := r.equations.map fun e => { e with safe := false }, safe := [] }
+  | n + 1, r =>
+    let D := dataOf r
+    let S := sigsR r
+    let equations := r.equations.map fun e => { e with safe := e.safe && safeCheck D S e }
+    let safe := (((freeSigs r).zip (freeBodies R r L)).filter fun (s, b) =>
+      s.safe && safeFree r L s b).map (·.1.name)
+    if equations.map (·.safe) == r.equations.map (·.safe) && safe.length == r.safe.length then r
+    else markRound R L n { r with equations, safe }
 
-/-- `r` with its functions that never get stuck marked. -/
-def markSafe (r : TermSteps) : TermSteps :=
-  let all := r.equations.map fun e => { e with safe := true }
-  { r with equations := markRound r (all.length + 1) all }
+/-- The marks change nothing that the assumptions of the proof depend on. -/
+theorem markRound_fields (R : InputRead) (L : Link) : ∀ (n : Nat) (r : TermSteps),
+    (markRound R L n r).assums = r.assums ∧ (markRound R L n r).trusted = r.trusted
+  | 0, _ => ⟨rfl, rfl⟩
+  | n + 1, r => by
+    simp only [markRound]
+    split
+    · exact ⟨rfl, rfl⟩
+    · exact markRound_fields R L n _
+
+/-- `r` with its functions that never get stuck marked: those that its equations define, and those
+that the link lowers from the input. -/
+def markSafe (R : InputRead) (r : TermSteps) (L : Link) : TermSteps :=
+  let equations := r.equations.map fun e => { e with safe := true }
+  let safe := (freeSigs r).map (·.name)
+  markRound R L (equations.length + safe.length + 1) { r with equations, safe }
 
 /-- The steps of `r` as the rules read them, with the input `R` that `L` links with its query, for
 each choice of the meanings of their targets (`startChoices`): with the functions that never get
@@ -159,12 +175,13 @@ stuck marked (`markSafe`), the typing symbols of the link as guards of the insta
 and in an order where each target comes with what it means (`arranged`). The counterexamples of the query that aren't shown to be ones are read as any
 constants. -/
 def choicesOf (R : InputRead) (r : TermSteps) (L : Link) : List TermSteps :=
-  let rg : TermSteps := { markSafe r with guards := L.guardSyms }
+  let rg : TermSteps := { markSafe R r L with guards := L.guardSyms }
   let rk : TermSteps := { rg with skolems := if cxsOk R rg L then r.skolems else [] }
   (startChoices r).map fun starts => Inox.Rules.arranged { rk with starts }
 
 /-- The arm of the input `R` linked with the query of `r` (`no_input_solution_rules`), extended by
-the arguments where function values differ if they do (`witDiffs`): each fact
+the parts of its sets and maps that the query names (`chooseParts`) and by the arguments where
+function values differ if they do (`witDiffs`): each fact
 holds in the intended model of the steps, for one of the choices of the meanings of their targets
 (`choicesOf`). A fact holds because a rule covers it, or because it follows from the facts before
 it, with the counterexamples of the query and the refinements of the members of the sets of the
@@ -172,6 +189,10 @@ input (`coverAll`). -/
 def linkedWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R : InputRead) :
     Option String :=
   let L0 := Link.choose certificate checked R r
+  -- the input extended by the parts of its sets and maps that the query names
+  let ps := chooseParts R r L0
+  let R := R.addParts ps
+  let L0 := L0.addParts ps
   -- the input extended by the arguments where function values differ if they do, which the
   -- witnesses read
   let ws := witDiffs R r L0
@@ -189,8 +210,9 @@ def bagsWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R0 :
   let encoded := encodedInput certificate
   match readInput encoded false false true with
   | .ok Re =>
-    if Inox.BagInput.check certificate R0 Re then
-      (linkedWhy encoded checked r Re).map fun _ =>
+    -- the contracts that are assumed are those of the functions of `R0`
+    if Inox.BagInput.check certificate R0 { Re with contracts := [] } then
+      (linkedWhy encoded checked r { Re with contracts := [] }).map fun _ =>
         "the input has no solution, through the encoding of its bags"
     else none
   | .error _ => none

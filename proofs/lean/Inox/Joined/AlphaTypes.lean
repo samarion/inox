@@ -52,15 +52,6 @@ theorem tyAlpha_erase {T U : Ty} (h : tyAlpha T U = true) : erase T = erase U :=
   · rw [tyEq_eq _ _ _ h]
   · exact tyEq_eq _ _ _ h.1
 
-/-- A type is one of function values where its erasure is. -/
-theorem isFnTy_erase_eq : ∀ T : Ty, isFnTy (erase T) = isFnTy T
-  | .RefinementType _ B _ => by
-    simp only [erase_refinement, isFnTy]; exact isFnTy_erase_eq B
-  | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType
-  | .BVType _ _ | .FPType _ _ | .RoundingModeType | .TypeParameter _ | .TupleType _
-  | .SetType _ | .BagType _ | .MapType _ _ | .FunctionType _ _ | .ADTType _ _ | .PropType
-  | .PiType _ _ | .SigmaType _ _ => by simp [erase, isFnTy]
-
 set_option linter.concreteInstances false in
 /-- The typing symbols of two types that are the same up to the names of the variables they bind
 have one interpretation: at types of function values, that of the strict meaning. -/

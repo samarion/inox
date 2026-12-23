@@ -330,7 +330,9 @@ theorem params_have_types_free : ∀ {ps : List Param} {vs : List Value} {vars :
 /-- A value of a type of `collTy`, without its refinements, is of the type where a value of its
 normal form is. -/
 theorem coll_typed {S : List Id} {A : Insts} {τ : List (Id × Id)} {ds : Insts}
-    {fo : Ty → Bool} (hfo : ∀ T, fo T = true → FoTy R.program (erase T))
+    {fo : Ty → Bool} {Tk : Id → List Ty → Option (Id × List LK)} {E : Id → Bool}
+    (hR : RichIn ds R.ctors R.sorts Tk E fo)
+    (hfo : ∀ T, fo T = true → FoTy R.program (erase T))
     (hS : S.all (plainSort R.ctors R.sorts S A) = true) : ∀ {T : Ty}, argL S A τ ds fo T = true →
     collTy R.funs R.ctors R.sorts T = true → ∀ {u v : Value}, OfTy R.ctors R.sorts T u →
       OfTy R.ctors R.sorts T v → canonD u = canonD v →
@@ -342,12 +344,12 @@ theorem coll_typed {S : List Id} {A : Insts} {τ : List (Id × Id)} {ds : Insts}
     | refine hu => cases hv with
       | refine hv =>
       rw [has_type_ref hO hTW] at h ⊢
-      refine ⟨coll_typed hfo hS hA hT.1 hu hv hc h.1, ?_⟩
+      refine ⟨coll_typed hR hfo hS hA hT.1 hu hv hc h.1, ?_⟩
       have hp := hT.2
       split at hp
       · next hp' =>
         exact holds_tr hO hTW (gtOf_ok R p) tyAgree_nil (tenv_nil _ _) hp'
-          (argL_tr (P := R.program) hS hfo B hA hu hv hc) h.2
+          (argL_tr (P := R.program) hR hS hfo B hA hu hv hc) h.2
       · cases hp
   | .SetType E, _, hT, u, v, hu, hv, hc, h => by
     have hE : primElTy E = true := by simpa only [collTy] using hT
@@ -502,7 +504,9 @@ theorem coll_canonD {D : List Data} (hD : DataOk D) {fs : List FunDef} {cs : Lis
 refinements, says that the value is of the type. -/
 theorem coll_param_typed {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
     {S : List Id} {A : Insts} {τ : List (Id × Id)} {ds : Insts}
-    {fo : Ty → Bool} (hds : DsIn ds A) (hfo : ∀ T, fo T = true → FoTy R.program (erase T))
+    {fo : Ty → Bool} (hds : DsIn ds A) {Tk : Id → List Ty → Option (Id × List LK)} {E : Id → Bool}
+    (hR : RichIn ds R.ctors R.sorts Tk E fo) (hSE : ∀ i, S.contains i = true → E i = true)
+    (hfo : ∀ T, fo T = true → FoTy R.program (erase T))
     (hS : S.all (plainSort R.ctors R.sorts S A) = true) {D : List Data} (hD : DataOk D)
     {K : CMap} {C : Codes}
     {CT : DCodes} {T : Ty} (hA : argL S A τ ds fo T = true)
@@ -511,8 +515,8 @@ theorem coll_param_typed {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Ty
     (h : typingGS D O R.program K C (.Env [] vars) (valK τ ds T) T [v'] = .Ok (.BoolV true)) :
     O.has_type R.program (.Env [] vars) v T = true := by
   obtain ⟨u', he, k', hl, u, hu, huk⟩ := typingGS_true (argL_isFnTy hA) h
-  obtain rfl := like_eq (noFn_foK (argL_foK hds (plainSorts_erased hS) hA)) hl
+  obtain rfl := like_eq (noFn_foK (argL_foK hds hSE hR.el (plainSorts_erased hS) hA)) hl
   have ho := coll_typed_ofTy hO hTW hT hu
-  exact coll_typed hO hTW hfo hS hA hT ho hv (coll_canonD hD hT ho hv huk hk he) hu
+  exact coll_typed hO hTW hR hfo hS hA hT ho hv (coll_canonD hD hT ho hv huk hk he) hu
 
 end Inox.Joined

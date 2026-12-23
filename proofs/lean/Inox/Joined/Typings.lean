@@ -168,7 +168,12 @@ def typFnEntryOk (R : InputRead) (L : Link) (Q : Program) (M : List (Id × List 
           (paramNames fs').Nodup &&
           match lookup_ctor R.ctors c with
           | .Ok (.Constructor c0 s0 fs) => c0 == c && s0 == s && fs.length == fs'.length &&
-            (fs.zip fs').all fun | (.Param _ T, .Param _ _) => !isArrow T
+            (match lookup_sort R.sorts s with
+              | .Ok (.Sort _ tps _ _) =>
+                L.plainKinds i (Inox.Simplified.substParams (tps.zip (erase_all Ts)) fs)
+              | _ => false) &&
+            (fs.zip fs').all fun
+              | (.Param _ T, .Param _ _) => !isFnTy (Inox.Simplified.substTy (L.instSub R i) T)
           | _ => false
         | none => false
   | _ => false
@@ -639,11 +644,14 @@ theorem typing_total {As : Asm} {G : Graph} {O : Oracle} {R : InputRead} {L : Li
       | _ => simp at h
     | _ => simp at hc
 
-theorem nfn_of_zip : ∀ {fs fs' : List Param}, fs.length = fs'.length →
-    ((fs.zip fs').all fun | (.Param _ T, .Param _ _) => !isArrow T) = true → noFnParams fs
-  | [], _, _, _, _, _, hm => by simp at hm
+theorem nfn_of_zip {σ : List (Id × Ty)} : ∀ {fs fs' : List Param}, fs.length = fs'.length →
+    ((fs.zip fs').all fun
+      | (.Param _ T, .Param _ _) => !isFnTy (Inox.Simplified.substTy σ T)) = true →
+      noFnParams (Inox.Simplified.substParams σ fs)
+  | [], _, _, _, _, _, hm => by simp [Inox.Simplified.substParams] at hm
   | .Param g U :: fs, .Param _ _ :: fs', hl, h, f, T, hm => by
     simp only [List.zip_cons_cons, List.all_cons, Bool.and_eq_true, Bool.not_eq_true'] at h
+    simp only [Inox.Simplified.substParams] at hm
     rcases List.mem_cons.mp hm with he | hm
     · cases he; exact h.1
     · exact nfn_of_zip (by simpa using hl) h.2 f T hm
@@ -841,7 +849,7 @@ theorem up_guarded (hO : O.Sound) {Q : Program} (hTW : O.TypingWF R.program)
             split at hcc
             · next c0 s0 fs hlc0 =>
               simp only [Bool.and_eq_true, beq_iff_eq] at hcc
-              obtain ⟨⟨⟨hc0, hs0⟩, hl⟩, hfs⟩ := hcc
+              obtain ⟨⟨⟨⟨hc0, hs0⟩, hl⟩, hpk⟩, hfs⟩ := hcc
               subst c0 s0
               split at hfn
               · rename_i g0 p _ _ body s4 tps4 eq4 hlf hls4
@@ -895,9 +903,6 @@ theorem up_guarded (hO : O.Sound) {Q : Program} (hTW : O.TypingWF R.program)
                   have hK : (L.sig R).kinds c (erase_all Ts) = some (j,
                       (Inox.Simplified.substParams (tps4.zip (erase_all Ts)) fs).map
                         (fieldKindOf L.nm)) := by
-                    have hn : noFnParams
-                        (Inox.Simplified.substParams (tps4.zip (erase_all Ts)) fs) :=
-                      subst_nfn (by rw [← hT]; exact instTargs_nfn L j) hi
                     have hIT : L.instTargs R j = erase_all Ts := by
                       simp only [Link.instTargs, hsrt, hls4, hT]
                       cases tps4 with
@@ -906,9 +911,13 @@ theorem up_guarded (hO : O.Sound) {Q : Program} (hTW : O.TypingWF R.program)
                         | nil => rfl
                         | cons => simp at hlen
                       | cons => rfl
+                    have hn : noFnParams
+                        (Inox.Simplified.substParams (tps4.zip (erase_all Ts)) fs) := by
+                      simpa only [Link.instSub, hsrt, hls4, hIT] using hi
                     simp only [Link.sig, Link.ctorKinds, hlc0, hnm, hκ, hsrt, hIT, tysEqB_refl, Option.isSome_some,
                       beq_self_eq_true, Bool.and_self, ite_true, Link.instFields, hls4, hT]
-                    rw [← fieldKinds_nfn L R (i := j) hn]
+                    simp only [hls4] at hpk
+                    rw [← fieldKinds_nfn L R (plainKinds_spec hpk).1 hn (plainKinds_spec hpk).2]
                   rw [show env_types (Env.Env (bind_types tps4 args (env_types E)) []) =
                       bind_types tps4 args (env_types E) from rfl,
                     fieldKinds_inst hO L.nm tps4 args (env_types E) fs,

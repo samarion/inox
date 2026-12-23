@@ -1046,7 +1046,10 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs O Ps P S) (hC : Ctors P
     · next w hw =>
       rw [Inox.Simplified.substL_evalA hAl hw _ _ _ hs] at hst
       exact ihb Bf env env' hΓ hTy fuel hfn hst
-    · next hsa => exact absurd hsa (total_not_stuck (envOk_all hΓ) (ht hSP) fuel)
+    · next hsa =>
+      rcases ht hSP with ht | ⟨m, ht⟩
+      · exact absurd hsa (total_not_stuck (envOk_all hΓ) ht fuel)
+      · exact ihb Bf env env' hΓ hTy fuel hfn (strict_stuck (envOk_all hΓ).has hsa m b' ht)
     · cases hst
   case lamLet ps a b0 b x c k hl hd args hvar hfr ht =>
     intro Bf env env' hΓ hTy fuel hfn hst
@@ -1172,6 +1175,18 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs O Ps P S) (hC : Ctors P
     exact ⟨m, fun f hf => by
       rw [peelK_plain (fun _ h => by cases h) (fun _ _ _ h => by cases h)]
       simp [fevalA, feval_boolA, feval_listA, hm f hf]⟩
+  case varTyp t y kk k tpt e x' e' hp hy ht h ih =>
+    intro Bf env env' hΓ hTy fuel hfn hs
+    rw [peelK_plain (fun _ h => by cases h) (fun _ _ _ h => by cases h)]
+    obtain ⟨w, -, hk2, w', rw', e2⟩ := hΓ y x' kk hy
+    obtain ⟨gt, hgt, hgtv⟩ := hLamC.typ t kk ht
+    obtain ⟨m, hm⟩ := st_of (ih Bf env env' hΓ hTy fuel hfn hs)
+    refine ⟨max 1 (max m Bf), fun f' hf' => ?_⟩
+    have ecnd : feval G O P f' env' (.FunctionInvocation t tpt [x']) = .Ok (.BoolV true) := by
+      simp only [fevalA, feval_listA, e2 f' (by omega)]
+      rw [fcallA, dite_eq_right_of_eq_false (eq_false (by omega)), hgt]
+      exact hgtv w w' hk2 rw'
+    simp [fevalA, feval_boolA, ecnd, hm f' (by omega)]
   case appTyp t kk k tpt f x' e' es ht hx h ihx ih =>
     intro Bf env env' hΓ hTy fuel hfn hs
     rw [peelK_plain (fun _ h => by cases h) (fun _ _ _ h => by cases h)]
@@ -2378,6 +2393,7 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs O Ps P S) (hC : Ctors P
   case sbvOf a a' w ha iha => exact iha
   case shape e e' k ha hs iha => exact iha
   case ofSbv a a' w ha iha => exact iha
+  case bvTyped e e' s w h ht ih => exact ih
   case resign e e' h hso ih =>
     intro Bf env env' hΓ hTy fuel hfn hs
     obtain ⟨m, hm⟩ := ih Bf env env' hΓ hTy fuel hfn hs

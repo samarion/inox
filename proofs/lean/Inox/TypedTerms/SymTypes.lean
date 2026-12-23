@@ -153,11 +153,11 @@ def SymAt (D : List Data) (O : Oracle) (P : Program) (K : CMap) (C : Codes) (CT 
       HasV D u A ∧ VK K C k v1 u CT ∧ VK K C k v1 u
 
 /-- The values of the types and the kinds that `up` accepts are lowered to values of the type of the
-query of the SMT values of their lowerings. -/
+query of the SMT values of their lowerings, where these are SMT values of that type. -/
 def UpOk (D : List Data) (O : Oracle) (P : Program) (K : CMap) (C : Codes) (CT : DCodes)
     (up : Ty → LK → LK → Ty → Bool) : Prop :=
   ∀ T k' k A, up T k' k A = true → ∀ bs v v', O.has_type P (.Env [] bs) v T = true →
-    VK K C k' v v' → ∀ w, trV D v' = trV D w → HasV D w A →
+    VK K C k' v v' → ∀ w, HasV D w A → trV D v' = trV D w →
       ∃ u, trV D u = trV D v' ∧ HasV D u A ∧ VK K C k v u CT ∧ VK K C k v u
 
 section
@@ -168,8 +168,8 @@ include hO hTW
 
 theorem symAt_up (hup : UpOk D O P K C CT up) {T A : Ty} {k' k : LK} (h : up T k' k A = true)
     {keep : Bool} {bs : List Binding} : SymAt D O P K C CT keep (.Env [] bs) T k' k A :=
-  fun v v' w ht hr hwT hw => by
-    obtain ⟨u, h1, h2⟩ := hup _ _ _ _ h bs v v' ht hr w hw hwT
+  fun v v' w ht hr hwA hw => by
+    obtain ⟨u, h1, h2⟩ := hup _ _ _ _ h bs v v' ht hr w hwA hw
     exact ⟨v, u, fun _ => rfl, ht, h1.trans hw, h2⟩
 
 theorem symAt_prim {T A : Ty} {k' k : LK} (hk : kindLe k' .any = true) (hp : primElem T A k = true)

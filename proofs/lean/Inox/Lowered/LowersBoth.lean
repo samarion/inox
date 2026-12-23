@@ -1008,6 +1008,19 @@ theorem lowers_bothN {A : Asm} {N : Nat} (hO : O.Sound) (hF : Funs O Ps P S) (hC
       obtain ⟨x', h1, rfl, -⟩ := r1
       cases h1
       exact ⟨.bv hb, _, ⟨⟨_, rfl, hb⟩, rfl⟩, Ne1, Ue1, fun f hf => toSigned_ok (e1 f hf)⟩
+  | bvTyped _ ht ih =>
+    refine (fun h1 => ⟨h1, fun hp B env env' hΓ hTy fuel hfn r _ => ?_⟩) ?_
+    rotate_left
+    · obtain ⟨hk, v', hR, B', _, e⟩ :=
+        h1 B env env' hΓ hTy fuel hfn _ (Inox.FMono.feval_propForm hp)
+      cases hk
+    replace ih := ih.1
+    intro Bf env env' hΓ hTy fuel hfn v hv
+    obtain ⟨_, v', r1, Ne1, Ue1, e1⟩ := ih Bf env env' hΓ hTy fuel hfn v hv
+    obtain ⟨x, rfl, hx⟩ := bvTy_sound
+      (fun x y k h => (hΓ x y k h).imp fun _ h => ⟨h.1, h.2.1⟩) _ _ ht v hv
+    rw [vk_primLike_eq rfl r1] at e1
+    exact ⟨.bv hx, _, vk_primLike rfl (T := S.kinds) (Cd := Cd) (.bv hx), Ne1, Ue1, e1⟩
   | eqSigned _ _ iha ihb =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace iha := iha.1
@@ -4290,6 +4303,20 @@ theorem lowers_bothN {A : Asm} {N : Nat} (hO : O.Sound) (hF : Funs O Ps P S) (hC
       simp only [fevalA, feval_listA, e2 f' (by omega)]
       rw [fcallA, dite_eq_right_of_eq_false (eq_false (by omega)), hgt]
       exact hgtv v w' hk2 rw'
+    simp [fevalA, feval_boolA, ecnd, e1 f' (by omega)]
+  | @varTyp _ t y kk k tpt e x' e' hp hy ht _ ih =>
+    refine ⟨?_, fun h => by rw [hp] at h; cases h⟩
+    replace ih := ih.1
+    intro Bf env env' hΓ hTy fuel hfn v hv
+    obtain ⟨hk, v', rv, Ne1, Ue1, e1⟩ := ih Bf env env' hΓ hTy fuel hfn v hv
+    obtain ⟨w, -, hk2, w', rw', e2⟩ := hΓ y x' kk hy
+    obtain ⟨gt, hgt, hgtv⟩ := hLamC.typ t kk ht
+    refine ⟨hk, v', rv, max 1 (max Ne1 Bf), fun hu => by
+      have := Ue1 hu; omega, fun f' hf' => ?_⟩
+    have ecnd : feval G O P f' env' (.FunctionInvocation t tpt [x']) = .Ok (.BoolV true) := by
+      simp only [fevalA, feval_listA, e2 f' (by omega)]
+      rw [fcallA, dite_eq_right_of_eq_false (eq_false (by omega)), hgt]
+      exact hgtv w w' hk2 rw'
     simp [fevalA, feval_boolA, ecnd, e1 f' (by omega)]
   | @appTyp _ t kk k tpt g x' e' es ht _ _ ihx ih =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩

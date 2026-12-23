@@ -367,15 +367,20 @@ variable {O : Oracle} (hO : O.Sound) {Ps P : Program} (hTWs : O.TypingWF Ps)
   (hW : ∀ c s, (∃ a, τ.lookup a = some c) → wrapOk D c s = true → ∀ i env',
     O.has_type P env' (.ADTV c [] [.IntV i]) (.ADTType s []) = true)
   (hDt : ∀ s, ds s = true → ∀ v v' w, O.has_type Ps E v (.ADTType s []) = true →
-    VK K C (.data s) v v' CT → trV D v' = trV D w → HasV D w (.ADTType (lowData M s) []) →
-      ∃ u, TypedAs D O P (.ADTType (lowData M s) []) w u)
-include hO hTWs hTW hD hF hPD hP hW hDt
+    VK K C (.data s) v v' CT → trV D v' = trV D w → HasV D w (.ADTType (lowData M s []) []) →
+      ∃ u, TypedAs D O P (.ADTType (lowData M s []) []) w u)
+  (hRi : ∀ s Us, ds.rich s Us = true → richIn M s Us = true) {ms : List Id}
+  (hRt : ∀ s Us, ds.rich s Us = true → mapFreeIn ms (lowTy τs M (.ADTType s Us)) = true →
+    ekTyOk D τ τs M (.ADTType s Us) = true → ∀ v v' w, O.has_type Ps E v (.ADTType s Us) = true →
+    VK K C (.data (ds.name s (erase_all Us))) v v' CT → trV D v' = trV D w →
+    HasV D w (lowTy τs M (.ADTType s Us)) → ∃ u, TypedAs D O P (lowTy τs M (.ADTType s Us)) w u)
+include hO hTWs hTW hD hF hPD hP hW hDt hRi hRt
 
 mutual
 /-- A value `w` of the sort that a type `A` of the input is lowered to, with the SMT value of the
 lowering of a value of `A`, has the SMT value of a value that the program of the query types. -/
 theorem ek_guard : ∀ {A : Ty} {e : LK}, ekOf τ ds A = some e → ekTyOk D τ τs M A = true →
-    mapsPlain τs M ns A = true → ∀ {v v' w : Value}, O.has_type Ps E v A = true →
+    mapsPlain τs M ns ms A = true → ∀ {v v' w : Value}, O.has_type Ps E v A = true →
       VK K C e v v' CT → trV D v' = trV D w → HasV D w (lowTy τs M A) →
         ∃ u, TypedAs D O P (lowTy τs M A) w u
   | .IntegerType, _, _, _, _, _, _, _, _, _, _, hw | .BooleanType, _, _, _, _, _, _, _, _, _, _, hw
@@ -400,12 +405,23 @@ theorem ek_guard : ∀ {A : Ty} {e : LK}, ekOf τ ds A = some e → ekTyOk D τ 
         trV D (.ADTV c tps [.IntV i]) by simp only [trV]).trans ht, wrapOk_hasV hok.1.1 i,
         hW c s ⟨a, hc⟩ hok.1.1 i⟩
     · cases hok
-  | .ADTType s [], _, h, _, _, v, v', w, hv, hk, ht, hw => by
+  | .ADTType s Us, _, h, hok, hm, v, v', w, hv, hk, ht, hw => by
     simp only [ekOf] at h
-    split at h <;> cases h
-    next hs =>
-    simp only [lowTy] at hw ⊢
-    exact hDt s hs v v' w hv hk ht hw
+    split at h
+    · next hr =>
+      simp only [mapsPlain, hRi s Us hr, Bool.not_true, Bool.false_or, Bool.or_eq_true] at hm
+      rcases hm with hm | hm
+      swap
+      · cases h
+        exact hRt s Us hr hm hok v v' w hv hk ht hw
+      have h1 := foInB_spec hm
+      exact hasV_typed hO hTW hD hPD hP _ _ _ (Nat.lt_succ_self _) hw h1.1 h1.2
+    · split at h <;> cases h
+      next hs =>
+      simp only [Bool.and_eq_true, List.isEmpty_iff] at hs
+      obtain ⟨rfl, hs⟩ := hs
+      simp only [lowTy] at hw ⊢
+      exact hDt s hs v v' w hv hk ht hw
   | .RefinementType _ T _, _, h, hok, hm, v, v', w, hv, hk, ht, hw =>
     ek_guard (A := T) h hok hm ((has_type_ref hO hTWs).mp hv).1 hk ht hw
   | .TupleType Ts, _, h, hok, hm, v, v', w, hv, hk, ht, hw => by
@@ -454,13 +470,13 @@ theorem ek_guard : ∀ {A : Ty} {e : LK}, ekOf τ ds A = some e → ekTyOk D τ 
     have h2 := foInB_spec hm.2
     simp only [lowTy] at hw ⊢
     exact hasV_typed hO hTW hD hPD hP _ _ _ (Nat.lt_succ_self _) hw ⟨h1.1, h2.1⟩ ⟨h1.2, h2.2⟩
-  | .ADTType _ (_ :: _), _, h, _, _, _, _, _, _, _, _, _ | .BagType _, _, h, _, _, _, _, _, _, _, _, _
+  | .BagType _, _, h, _, _, _, _, _, _, _, _, _
   | .FunctionType _ _, _, h, _, _, _, _, _, _, _, _, _ | .PropType, _, h, _, _, _, _, _, _, _, _, _
   | .PiType _ _, _, h, _, _, _, _, _, _, _, _, _
   | .SigmaType _ _, _, h, _, _, _, _, _, _, _, _, _ => by simp [ekOf] at h
 /-- `ek_guard` of each value. -/
 theorem ek_guards : ∀ {As : List Ty} {es : List LK}, ekOfs τ ds As = some es →
-    ekTysOk D τ τs M As = true → mapsPlains τs M ns As = true → ∀ {vs vs' ws : List Value},
+    ekTysOk D τ τs M As = true → mapsPlains τs M ns ms As = true → ∀ {vs vs' ws : List Value},
       List.Forall₂ (fun v t => O.has_type Ps E v t = true) vs As → VKs K C es vs vs' CT →
         vs'.map (trV D) = ws.map (trV D) → List.Forall₂ (HasV D) ws (lowTys τs M As) →
           ∃ us, ws.length = us.length ∧

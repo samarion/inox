@@ -37,6 +37,19 @@ def foralls : Term → List Term
   | .Apply f a => foralls f ++ foralls a
   | _ => []
 
+/-- `t` without its marked assumptions (`markAssumes`): `b` for each `(ite (xor c false) b b)`. -/
+def unmarked : Term → Term
+  | .Apply (.Apply (.Apply (.UOp .ite) (.Apply (.Apply (.UOp .xor) _) (.Boolean false))) b) _ =>
+    unmarked b
+  | .Apply f a => .Apply (unmarked f) (unmarked a)
+  | t => t
+
+/-- The universal quantifiers of the terms `ts`, and those with assumptions in their bodies
+without them, as the translation of an expression has them. -/
+def quantifiers (ts : List Term) : List Term :=
+  let Qs := ts.flatMap foralls
+  Qs ++ (Qs.filter fun Q => !decide (unmarked Q = Q)).map unmarked
+
 /-- The terms for the variables `acc`, with `G` for `F`. -/
 def bindVar (acc : List (Term × Term)) (F G : Term) : Option (List (Term × Term)) :=
   match List.lookup F acc with

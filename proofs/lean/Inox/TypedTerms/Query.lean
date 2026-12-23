@@ -166,17 +166,29 @@ def QVarsTyped (D : List Data) (O : Oracle) (Ps : Program) (K : CMap) (C : Codes
     LTyped O Ps K C (.Env [] E) c.k c.T v w ∧ VK K C c.k v w CT
 
 /-- What a solution of an input says of the variables of its query: the variables have values of
-their types, whose lowerings those of the query have, and the constraints of the input hold. -/
+their types, whose lowerings those of the query have, and the constraints of the input hold. So do
+the variables `ws` that witness the parameters of a quantifier, with those of the input that its
+types mention, for each quantifier that the input negates. -/
 def QueryTyped (D : List Data) (O : Oracle) (Ps : Program) (K : CMap) (C : Codes) (CT : DCodes)
-    (Γ : List (Id × Ty)) (env : Env) (qs : List QVar) (query : List Expr) : Prop :=
-  ∃ E, QVarsTyped D O Ps K C CT Γ E env qs ∧
-    ∀ q ∈ query, ∃ n, ftruth noGraph O Ps n (.Env [] E) q = .Ok true
+    (Γ : List (Id × Ty)) (env : Env) (qs : List QVar) (query : List Expr)
+    (ws : List (List QVar × List QVar)) : Prop :=
+  (∃ E, QVarsTyped D O Ps K C CT Γ E env qs ∧
+    ∀ q ∈ query, ∃ n, ftruth noGraph O Ps n (.Env [] E) q = .Ok true) ∧
+  ∀ w ∈ ws, ∃ E, QVarsTyped D O Ps K C CT Γ E env (w.1 ++ w.2)
+
+/-- The typed terms of the variables `ws`, whose types may mention these and the variables `vs`. -/
+def declRefs (ws vs : List CVar) : List TRef :=
+  ws.flatMap fun c => ((ctxOver (ws ++ vs) (fvT c.T)).map fun ctx => ⟨[], ctx, c.t, c.k, c.T, c.A⟩).toList
 
 /-- The typed terms of a query: its variables, at their types and at those that the constraints of
-the input give them, and the constructors of no fields among the terms `ts`. -/
+the input give them, those that witness the parameters of quantifiers (`ws`), and the constructors
+of no fields among the terms `ts`. -/
 def queryRefs (tot : Bool) (D : List Data) (cs : List Constructor) (ss : List ADTSort) (K : CMap)
-    (qs : List QVar) (query : List Expr) (ts : List SmtTerm) : List TRef :=
-  varRefs tot cs ss (qs.map (QVar.cvar D)) query ++ nullaryRefs D cs ss K ts
+    (qs : List QVar) (query : List Expr) (ws : List (List QVar × List QVar)) (ts : List SmtTerm) :
+    List TRef :=
+  varRefs tot cs ss (qs.map (QVar.cvar D)) query ++
+    ws.flatMap (fun w => declRefs (w.1.map (QVar.cvar D)) (w.2.map (QVar.cvar D))) ++
+    nullaryRefs D cs ss K ts
 
 section Query
 variable {D : List Data} {O : Oracle} {K : CMap} {C : Codes} {CT : DCodes} {M : SmtModel}
@@ -189,20 +201,34 @@ theorem varsHold_of {Ps : Program} {Γ : List (Id × Ty)} {E : List Binding} {en
   obtain ⟨hB, v, w, u, hx, hu, he, hA, hT⟩ := h c hc'
   exact ⟨v, w, hx, (hvars _ _ hB _ hu).trans he, hA, hT⟩
 
+theorem declRefs_hold {Ps PW : Program} (hTW : O.TypingWF PW) {E : List Binding} {ws vs : List CVar}
+    (h : VarsHold D O Ps K C CT M E (ws ++ vs)) :
+    RefsHold D O Ps K C CT M (declRefs ws vs) := by
+  intro r hr
+  obtain ⟨c, hc, hr⟩ := List.mem_flatMap.mp hr
+  obtain ⟨v, w, hx, he, hA, hT, hW⟩ := h c (List.mem_append_left _ hc)
+  obtain ⟨ctx, hctx, rfl⟩ := Option.map_eq_some_iff.mp (Option.mem_toList.mp hr)
+  obtain ⟨bs, hb, hl⟩ := ctxOver_ok hTW h hctx
+  exact ⟨bs, hb, v, w, he, hA, ⟨by rw [has_type_agree hTW hl]; exact hT.1, hT.2⟩, hW⟩
+
 /-- The typed terms of a query hold values of their types in each model where its variables have
 the values that a solution of the input gives them. -/
 theorem queryRefs_hold (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {fns : List FunDef}
     {cs : List Constructor} {ss : List ADTSort} {is : List Interpretation}
     {fe : FunctionEquality} {ft : FunctionTypes} {Γ : List (Id × Ty)} {env : Env}
-    {qs : List QVar} {query : List Expr} {tot : Bool}
+    {qs : List QVar} {query : List Expr} {ws : List (List QVar × List QVar)} {tot : Bool}
     (htot : tot = true → partialFns (.Program fns cs ss is fe ft) = false)
-    (h : QueryTyped D O (.Program fns cs ss is fe ft) K C CT Γ env qs query)
+    (h : QueryTyped D O (.Program fns cs ss is fe ft) K C CT Γ env qs query ws)
     (hvars : VarsOk D Γ env M) (ts : List SmtTerm) :
-    RefsHold D O (.Program fns cs ss is fe ft) K C CT M (queryRefs tot D cs ss K qs query ts) := by
-  obtain ⟨E, hE, hq⟩ := h
+    RefsHold D O (.Program fns cs ss is fe ft) K C CT M (queryRefs tot D cs ss K qs query ws ts) := by
+  obtain ⟨⟨E, hE, hq⟩, hws⟩ := h
   intro r hr
   rcases List.mem_append.mp hr with hr | hr
-  · exact varRefs_hold hO hTW htot (varsHold_of hE hvars) hq r hr
+  · rcases List.mem_append.mp hr with hr | hr
+    · exact varRefs_hold hO hTW htot (varsHold_of hE hvars) hq r hr
+    · obtain ⟨w, hw, hr⟩ := List.mem_flatMap.mp hr
+      obtain ⟨E', hE'⟩ := hws w hw
+      exact declRefs_hold hTW (by rw [← List.map_append]; exact varsHold_of hE' hvars) r hr
   · exact nullaryRefs_hold hO hTW r hr
 
 end Query

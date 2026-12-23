@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Joined.Applications
 import Inox.Joined.LamSim
+import Inox.Joined.LamDet
 import Inox.Lowered.RightNorm
 import Inox.Joined.LamSteps
 import Inox.Bridge.Complete
@@ -80,6 +81,20 @@ theorem letsFn_apply {O : Oracle} {P : Program} (hO : O.Sound) (hD : Decides O P
   · rw [letsFn_none hx, Inox.FLocal.fapply_capture Inox.FLocal.asmC_local] at h
     exact ⟨n, h⟩
 
+/-- The applications of the lambda whose body has the lets are those of the function value of the
+lambda with the lets around it. -/
+theorem apply_letsFn {O : Oracle} {P : Program} (hO : O.Sound) (hD : Decides O P)
+    {ds : List (Id × Expr)} {ps : List Param} {b : Expr} {vs : List Binding}
+    (hds : letsIn ps ds = true) {n : Int} {as : List Value} {r : Value}
+    (h : fapply noGraph O P n (.ClosureV ps (letsE ds b) (.Env [] vs)) as = .Ok r) :
+    fapply noGraph O P n (letsFn O P ds ps b vs) as = .Ok r := by
+  by_cases hx : ∃ v n, eval O P true n (.Env [] vs) (letsE ds (.Lambda ps b)) = .Ok v
+  · obtain ⟨v, m, hv⟩ := hx
+    rw [letsFn_eq hO hv]
+    exact apply_lets hO hds (feval_of_eval hO hD hv) h
+  · rw [letsFn_none hx, Inox.FLocal.fapply_capture Inox.FLocal.asmC_local]
+    exact h
+
 variable {cd : Ty → Value → Int}
 
 /-- Values related to themselves are each of its own class. -/
@@ -109,51 +124,6 @@ theorem fapply_of_appFun {O : Oracle} (hO : O.Sound) {R : InputRead} (hD : Decid
   have hargs : RelTs (CSame O R.program) (erase_all Ts) xs xs := relTs_self hS
   obtain ⟨m, r, hr, hrr⟩ := csame_apply hO hTW hwv hargs hn
   exact ⟨xs, m, r, hW, fapply_of_apply hO hD hr, (csame_self hrr).2 O world_self⟩
-
-/-! ## Results -/
-
-/-- The kinds of results whose lowering is one value of Logos: that of the code of a function
-value, and those whose equality the lowering keeps. -/
-def detK (E F : Id → Bool) : LK → Bool
-  | .code _ => true
-  | k => eqLK E F k
-
-/-- **A result is lowered to one value of Logos.** Two values of the type `T` that the value `r` of
-the kind `k` and of the first-order type `U` is lowered to, or that a function value of the kind
-of a dispatcher is, are the same value of Logos. For the function values, each integer that the
-dispatcher takes for one has to be its code (`hct`). This fails where the query quantifies over
-function values of the type: with `g` an integer that codes nothing, which stands for the default
-function value, the lambda `x => g` evaluates to `g`, while the graph answers the code of the default
-one. -/
-theorem vk_det {G : Graph} {O : Oracle} (hO : O.Sound) {R : InputRead} {P : Program} {S : LSig}
-    {Cd : Id → Value → Prop} {CT : DCodes}
-    (hsim : LinkSim G O P R.program S (codesT O R.program cd) Cd CT) {D : List Data} (hD : DataOk D)
-    (hPD : ProgData D P) {T U : Ty} {k : LK} (hk : detK S.eqSorts S.clSorts k = true)
-    (hct : ∀ h, k = .code h → ∀ v j j', CT.ct h j v = true → CT.ct h j' v = true → j = j')
-    (hU : (∃ h, k = .code h) ∨ (foTy (pSs R.program) (foSorts (pCs R.program) (pSs R.program))
-      (erase U) = true ∧ EqTy D T)) {r a b : Value} (hr : TR O R.program (erase U) r r)
-    (hclo : ∀ h, k = .code h → ∃ ps e env, r = .ClosureV ps e env)
-    (hH : Has S.kinds Cd k r) (ha : VK S.cmap (codesT O R.program cd) k r a CT)
-    (hb : VK S.cmap (codesT O R.program cd) k r b CT) (haT : HasV D a T) (hbT : HasV D b T) :
-    trV D a = trV D b := by
-  rcases hU with ⟨h, rfl⟩ | ⟨hfo, hE⟩
-  · obtain ⟨ps, e, env, rfl⟩ := hclo h rfl
-    obtain ⟨_, _, _, j1, B1, hc1, rfl, hj1, hb1⟩ := vk_code_clo ha
-    obtain ⟨_, _, _, j2, B2, hc2, rfl, hj2, hb2⟩ := vk_code_clo hb
-    rw [← hc1] at hb1
-    rw [← hc2] at hb2
-    rw [hct h rfl _ _ _ (codesAt_inv hj1 hb1).2 (codesAt_inv hj2 hb2).2]
-  · have hv := tr_valTy_r hr
-    have hnc := fo_no_closure hfo hv
-    by_cases hq : eqLK S.eqSorts S.clSorts k = true
-    · have h1 := value_eq_canonD (n := 0) hO.toSoundRest hfo hv hv
-      have h2 := hsim.eqk k hq hH hH ha hb h1
-      rw [value_eq_hasV hD hO P hPD hE haT hbT] at h2
-      simpa using h2
-    · obtain ⟨h, rfl⟩ : ∃ h, k = .code h := by
-        cases k <;> simp_all [detK]
-      obtain ⟨ps, e, env, rfl⟩ := hclo h rfl
-      simp [contains_function] at hnc
 
 /-! ## The arguments -/
 
@@ -234,7 +204,7 @@ theorem hasEs_nrmE {D : List Data} : ∀ {es : List MapEntry} {A B : Ty}, HasEs 
 end
 
 /-- `nrm` keeps the value of Logos of a value of a type that the semantics compares. -/
-theorem trV_nrm {D : List Data} (hD : DataOk D) {S : List Id} (hS : S.all (plainData D S) = true)
+theorem trV_nrm {D : List Data} (hD : DataOk D) {S : List Id} (hS : S.all (foData D S) = true)
     {v : Value} {T : Ty} (hT : qArg S T = true) (h : HasV D v T) : trV D (nrm v) = trV D v :=
   (trV_canonD hD (hasV_nrm h) h (foV_qArg hD hS _ _ hT (hasV_nrm h)) (foV_qArg hD hS _ _ hT h)).mpr
     (canonD_nrm v)
@@ -243,7 +213,7 @@ mutual
 /-- An argument `v` of the query of the normal form of `v''`, which `x` is lowered to, is the same
 value of Logos as one that `x` is lowered to (`vk_nrm`). -/
 theorem trV_arg {K : CMap} {C : Codes} {CT : DCodes} {D : List Data} (hD : DataOk D) {S : List Id}
-    (hS : S.all (plainData D S) = true) : ∀ {k : LK} {A : Ty} {x v'' v : Value},
+    (hS : S.all (foData D S) = true) : ∀ {k : LK} {A : Ty} {x v'' v : Value},
     argKindB S k A = true → VK K C k x v'' CT → canonD v'' = canonD v → HasV D v A →
     trV D (nrm v) = trV D v
   | .tuple ks, A, x, v'', v, hkA, h, hs, hv => by
@@ -283,7 +253,7 @@ theorem trV_arg {K : CMap} {C : Codes} {CT : DCodes} {D : List Data} (hD : DataO
     trV_nrm hD hS (by simpa only [argKindB] using hkA) hv
 /-- `trV_arg` of each argument. -/
 theorem trV_args {K : CMap} {C : Codes} {CT : DCodes} {D : List Data} (hD : DataOk D) {S : List Id}
-    (hS : S.all (plainData D S) = true) :
+    (hS : S.all (foData D S) = true) :
     ∀ {ks : List LK} {As : List Ty} {xs vs'' vs : List Value}, argKindsB S ks As = true →
       VKs K C ks xs vs'' CT → canonDs vs'' = canonDs vs → List.Forall₂ (HasV D) vs As →
       (nrms vs).map (trV D) = vs.map (trV D)
@@ -302,7 +272,7 @@ end
 /-- The arguments `vs` of the query of the normal forms of `vs''`, which `xs` are lowered to, are the
 same values of Logos as arguments that `xs` are lowered to. -/
 theorem args_lowered {K : CMap} {C : Codes} {CT : DCodes} {D : List Data} (hD : DataOk D)
-    {S : List Id} (hS : S.all (plainData D S) = true) {ks : List LK} {As : List Ty}
+    {S : List Id} (hS : S.all (foData D S) = true) {ks : List LK} {As : List Ty}
     {xs vs'' vs : List Value} (hA : argKindsB S ks As = true) (h : VKs K C ks xs vs'' CT)
     (hs : canonDs vs'' = canonDs vs) (hv : List.Forall₂ (HasV D) vs As) :
     ∃ ws, VKs K C ks xs ws CT ∧ canonDs ws = canonDs vs ∧ List.Forall₂ (HasV D) ws As ∧
@@ -453,16 +423,15 @@ structure LamLow (R : InputRead) (L : Link) (D : List Data) (q : LamCode) (h : I
   params : (sigOf q.eq).params.tail = xs
   ty : L.appTy R h = some (.FunctionType Ts U)
   kinds : (L.sig R).apps h = some (ks, k)
-  args : argKindsB (plainDatas D) ks (xs.map Prod.snd) = true
-  plain : (plainDatas D).all (plainData D (plainDatas D)) = true
+  args : argKindsB (foDatas D) ks (xs.map Prod.snd) = true
+  plain : (foDatas D).all (foData D (foDatas D)) = true
   nodup : (xs.map Prod.fst).Nodup
   ctx : ∀ z e k, z ∉ param_ids ps → Γ z = some (e, k) → ∃ y, e = .Variable y ∧ y ∉ xs.map Prod.fst
   low : ∃ k0, Lowers (L.sig R) (lamBodyCtx Γ (param_ids ps) (xs.map Prod.fst) ks) b
     (Inox.Bridge.bodyOf q.eq) k0 ∧ (k0 = k ∨ k0 = .prim ∧ primRes (erase U) = some k)
-  det : detK (L.sig R).eqSorts (L.sig R).clSorts k = true
-  noq : ∀ h', k = .code h' → L.qfTy (erase (L.dTy R h')) = false
-  res : (∃ h', k = .code h') ∨ (foTy (pSs R.program) (foSorts (pCs R.program) (pSs R.program))
-    (erase U) = true ∧ EqTy D (sigOf q.eq).ret)
+  det : detRes D (L.sig R).eqSorts (L.sig R).clSorts (fun h' => !L.qfTy (erase (L.dTy R h')))
+    (L.detSorts R).contains (foTy (pSs R.program) (foSorts (pCs R.program) (pSs R.program)))
+    k (erase U) (sigOf q.eq).ret = true
 
 /-- Results of kinds of dispatchers are closures. -/
 theorem clo_of_code {O : Oracle} {R : InputRead} {L : Link} {h : Id} {r : Value}
@@ -570,15 +539,15 @@ theorem runs_of_answer {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
   cases hans'
   have hbT := (ev hO hty hS hP.data (call_ty' hO hty hS hP N) hbody _ r1
     (envTy_bounds hEt hwsT hbs2) (hN N le_rfl)).1
-  exact vk_det hO hsim hS.data hP.data hl.det
+  exact vk_det hO hsim hS.data hP.data (fun _ _ _ _ h => (kinds_targs h).1)
+    (fun _ _ _ _ => detSorts_spec)
     (fun h' hk' v j j' h1 h2 => by
-      obtain ⟨T1, hT1, rfl⟩ := linkCT_ct_cd h1 (hl.noq h' hk')
-      obtain ⟨T2, hT2, rfl⟩ := linkCT_ct_cd h2 (hl.noq h' hk')
+      have hn : L.qfTy (erase (L.dTy R h')) = false := by simpa using hk'
+      obtain ⟨T1, hT1, rfl⟩ := linkCT_ct_cd h1 hn
+      obtain ⟨T2, hT2, rfl⟩ := linkCT_ct_cd h2 hn
       rw [hc1]
       show c1 (erase T1) v = c1 (erase T2) v
-      rw [hT1, hT2]) hl.res hrr
-    (fun h' hk' => by subst hk'; cases hHr with | code hc => exact clo_of_code hc)
-    hHr hr1 hr2 hbT haT
+      rw [hT1, hT2]) k _ _ hl.det hrr hHr hr1 hr2 hbT haT
 
 /-- **The applications of a code that is an integer run the lambda.** Where the functions `h` of the
 graph apply the codes, and the code of `q` is `j`. -/

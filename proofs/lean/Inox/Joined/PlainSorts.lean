@@ -28,19 +28,47 @@ def plainNames (D : List Data) (Rf : List Refinement) : List Id :=
       (·.name))^[D.length + 1] (D.map (·.name))
 
 mutual
+/-- The type `T` of Logos is of values without maps nor functions, where its datatypes are of `ns`. -/
+def mapFreeIn (ns : List Id) : Ty → Bool
+  | .ADTType s _ => ns.contains s
+  | .SetType A => mapFreeIn ns A
+  | .TupleType Ts => mapFreesIn ns Ts
+  | .MapType _ _ | .FunctionType _ _ => false
+  | _ => true
+/-- `mapFreeIn` of each type. -/
+def mapFreesIn (ns : List Id) : List Ty → Bool
+  | [] => true
+  | T :: Ts => mapFreeIn ns T && mapFreesIn ns Ts
+end
+
+/-- The fields of the constructors of the datatypes of `ns` are of types of `ns` without maps. -/
+def mapFreeD (D : List Data) (ns : List Id) : Bool :=
+  D.all fun d => !ns.contains d.name || d.ctors.all fun c => c.2.all fun f => mapFreeIn ns f.2
+
+/-- The datatypes of `D` whose values have no maps: those that `D.length + 1` steps keep. The check
+asks that the set is closed (`mapFreeD`). -/
+def mapFreeNames (D : List Data) : List Id :=
+  (fun ns => (D.filter fun d => ns.contains d.name &&
+    d.ctors.all fun c => c.2.all fun f => mapFreeIn ns f.2).map (·.name))^[D.length + 1]
+      (D.map (·.name))
+
+mutual
 /-- The maps in the type `A` of the input are lowered to maps whose keys and values are of types of
 `ns`: a map of the input says nothing of the values that a map of the query has at keys that no
-value of the input is lowered to. -/
-def mapsPlain (τs : List (Id × Id)) (M : List (Ty × Id)) (ns : List Id) : Ty → Bool
-  | .RefinementType _ T _ => mapsPlain τs M ns T
-  | .SetType A => mapsPlain τs M ns A
-  | .TupleType Ts => mapsPlains τs M ns Ts
+value of the input is lowered to. So are the datatypes that are lowered along the types of their
+fields, which may be such maps, unless they are of `ms`, the datatypes whose values have no maps. -/
+def mapsPlain (τs : List (Id × Id)) (M : List (Ty × Id)) (ns ms : List Id) : Ty → Bool
+  | .RefinementType _ T _ => mapsPlain τs M ns ms T
+  | .SetType A => mapsPlain τs M ns ms A
+  | .TupleType Ts => mapsPlains τs M ns ms Ts
   | .MapType A B => foInB ns (lowTy τs M A) && foInB ns (lowTy τs M B)
+  | .ADTType s Us => !richIn M s Us || foInB ns (lowTy τs M (.ADTType s Us)) ||
+      mapFreeIn ms (lowTy τs M (.ADTType s Us))
   | _ => true
 /-- `mapsPlain` of each type. -/
-def mapsPlains (τs : List (Id × Id)) (M : List (Ty × Id)) (ns : List Id) : List Ty → Bool
+def mapsPlains (τs : List (Id × Id)) (M : List (Ty × Id)) (ns ms : List Id) : List Ty → Bool
   | [] => true
-  | T :: Ts => mapsPlain τs M ns T && mapsPlains τs M ns Ts
+  | T :: Ts => mapsPlain τs M ns ms T && mapsPlains τs M ns ms Ts
 end
 
 end Inox.Joined

@@ -123,45 +123,6 @@ theorem mget_of_mem {xs : List MapEntry} {d k w : Value}
     · rw [ite_eq_right fun he => h.1 k (by rw [map_keys_eq]; exact List.mem_map.mpr ⟨_, hm, rfl⟩) he.symm]
       exact ih h.2 hm
 
-/-! ## The check -/
-
-mutual
-/-- A type without its contracts is restricted where the type is. -/
-theorem hasTyOk_erase {ss : List ADTSort} : ∀ {T : Ty}, HasTyOk ss T = true → HasTyOk ss (erase T) = true
-  | .TupleType Ts, h => by simp only [HasTyOk, erase] at h ⊢; exact hasTysOk_erase h
-  | .SetType T, h | .BagType T, h => by simp only [HasTyOk, erase] at h ⊢; exact hasTyOk_erase h
-  | .MapType A B, h => by
-    simp only [HasTyOk, erase, Bool.and_eq_true] at h ⊢; exact ⟨hasTyOk_erase h.1, hasTyOk_erase h.2⟩
-  | .ADTType s Ts, h => by
-    simp only [HasTyOk, erase, Bool.and_eq_true] at h ⊢
-    refine ⟨?_, hasTysOk_erase h.2⟩
-    have hl : ∀ Ts : List Ty, (erase_all Ts).length = Ts.length := fun Ts => by
-      induction Ts with
-      | nil => rfl
-      | cons T Ts ih => simp only [erase_all, List.length_cons, ih]
-    simpa only [sortArityEq, hl] using h.1
-  | .RefinementType _ T _, h => by simp only [HasTyOk, erase] at h ⊢; exact hasTyOk_erase h
-  | .SigmaType ps U, h => by
-    simp only [HasTyOk, erase, Bool.and_eq_true] at h ⊢; exact hasPsOk_erase h.1 (hasTyOk_erase h.2)
-  | .FunctionType _ _, _ | .PiType _ _, _ => by simp [HasTyOk, erase]
-  | .IntegerType, h | .BooleanType, h | .UnitType, h | .CharType, h | .RealType, h | .StringType, h
-  | .BVType _ _, h | .FPType _ _, h | .RoundingModeType, h | .TypeParameter _, h | .PropType, h => h
-/-- `hasTyOk_erase` of each type. -/
-theorem hasTysOk_erase {ss : List ADTSort} : ∀ {Ts : List Ty}, HasTysOk ss Ts = true →
-    HasTysOk ss (erase_all Ts) = true
-  | [], _ => rfl
-  | T :: Ts, h => by
-    simp only [HasTysOk, erase_all, Bool.and_eq_true] at h ⊢; exact ⟨hasTyOk_erase h.1, hasTysOk_erase h.2⟩
-/-- `hasTyOk_erase` of the components of a dependent tuple. -/
-theorem hasPsOk_erase {ss : List ADTSort} : ∀ {ps : List Param} {U : Ty}, HasPsOk ss ps = true →
-    HasTyOk ss (erase U) = true → HasTysOk ss (append_types (erase_params ps) [erase U]) = true
-  | [], U, _, h => by simp only [erase_params, append_types, HasTysOk, h, Bool.and_true]
-  | .Param _ T :: ps, U, h, hU => by
-    simp only [HasPsOk, Bool.and_eq_true] at h
-    simp only [erase_params, append_types, HasTysOk, Bool.and_eq_true]
-    exact ⟨hasTyOk_erase h.1, hasPsOk_erase h.2 hU⟩
-end
-
 /-! ## Integers that are the code of no function value -/
 
 mutual
@@ -210,7 +171,7 @@ theorem typed_of_low_class {E : List Binding} {T : Ty}
     (ha : VK K (codesT O P cd) k u a CT') (hb : Coded O P cd K CT dt (erase T) v b)
     (hn : ¬ DfltIn O P cd dt (erase T) v b) (hc : canonD a = canonD b) :
     O.has_type P (.Env [] E) v T = true := by
-  have tv := tcv_of_has_type_nil hO hTW hF (hasTyOk_erase ht) hv
+  have tv := tcv_of_has_type_nil hO hTW hF ((hasTyOk_erase _).trans ht) hv
   rw [erase_erase] at tv
   have tu := tcv_of_has_type_nil hO hTW hF ht hu
   exact has_type_of_csame hO hTW hX hGT (Γ := []) (fun _ _ _ hx => by simp [ibVarTy] at hx)
@@ -234,7 +195,7 @@ theorem typed_of_low {E : List Binding} : ∀ {T : Ty},
     simp only [erase] at hv hb hn
     rw [has_type_ref hO hTW] at hu ⊢
     refine ⟨typed_of_low hT.1 ht hu.1 hv ha hb hn hc, ?_⟩
-    have tv := tcv_of_has_type_nil hO hTW hF (hasTyOk_erase ht) hv
+    have tv := tcv_of_has_type_nil hO hTW hF ((hasTyOk_erase _).trans ht) hv
     rw [erase_erase] at tv
     have tu := tcv_of_has_type_nil hO hTW hF ht hu.1
     have hs := (coded_csame hC hK (erase_erase B) tu tv ha hb hc).resolve_right hn

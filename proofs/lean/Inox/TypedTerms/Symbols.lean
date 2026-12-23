@@ -28,22 +28,23 @@ def symField (N : List Id) : Ty → Bool
   | .ADTType s [] => N.contains s
   | _ => false
 
-/-- The fields of the constructors of the datatype `s`, not one of tuples, are of `symField N`. -/
-def symData (D : List Data) (N : List Id) (s : Id) : Bool :=
+/-- The fields of the constructors of the datatype `s`, not one of tuples, are of `symField N`, and
+the constructors are of `F`. -/
+def symData (F : Id → Bool) (D : List Data) (N : List Id) (s : Id) : Bool :=
   match findData D s with
-  | some d => !d.tuple && d.ctors.all fun c => c.2.all fun f => symField N f.2
+  | some d => !d.tuple && d.ctors.all fun c => F c.1 && c.2.all fun f => symField N f.2
   | none => false
 
 /-- The datatypes of `N` that remain where those that `symData` doesn't hold of are left out, at
 most `n` times. -/
-def symDataOf (D : List Data) : Nat → List Id → List Id
+def symDataOf (F : Id → Bool) (D : List Data) : Nat → List Id → List Id
   | 0, N => N
   | n + 1, N =>
-    let N' := N.filter (symData D N)
-    if N'.length == N.length then N else symDataOf D n N'
+    let N' := N.filter (symData F D N)
+    if N'.length == N.length then N else symDataOf F D n N'
 
 /-- The datatypes of integers, Booleans and such datatypes. -/
-def symDatas (D : List Data) : List Id := symDataOf D (D.length + 1) (D.map (·.name))
+def symDatas (F : Id → Bool) (D : List Data) : List Id := symDataOf F D (D.length + 1) (D.map (·.name))
 
 /-- The type `T` of the input is the scalar type `B` without its refinements. -/
 def scalTy : Ty → Ty → Bool
@@ -82,20 +83,6 @@ def collTys : List LK → List Ty → List Ty → Bool
   | _, _, _ => false
 end
 
-mutual
-/-- The type has no real among its values, those of the fields of its datatypes left out. -/
-def noRealTy : Ty → Bool
-  | .RealType | .FunctionType _ _ => false
-  | .SetType A => noRealTy A
-  | .MapType A B => noRealTy A && noRealTy B
-  | .TupleType Ts => noRealTys Ts
-  | _ => true
-/-- `noRealTy` of each of the types. -/
-def noRealTys : List Ty → Bool
-  | [] => true
-  | T :: Ts => noRealTy T && noRealTys Ts
-end
-
 /-- The kind at which the lowerings of values of the type `T` of the input, at the kind `k`, have the
 values of the type `B` of the query of their SMT values: that of any value, where the values of `B` are
 determined by their SMT values among these lowerings, or `k`. The type `T` isn't one of function
@@ -105,18 +92,19 @@ def symKind (N : List Id) (k : LK) (T B : Ty) : Option LK :=
   else if symField N B && kindLe k .any then some .any
   else if collTy k T B && k.noFn then some k else none
 
-/-- The typings of the terms of the calls `cs` of typing symbols, each unless the call is false. -/
+/-- The typings of the terms of the calls `cs` of typing symbols, each unless the call is false or the term
+has no value of the type of the parameter. -/
 def symRefs (c : BuildSig) (cs : List SmtTerm) : List (List SmtTerm × TRef) :=
-  let N := symDatas c.data
-  if N.all (symData c.data N) && realFreeB c.data then
+  let N := symDatas c.names.anyF c.data
+  if N.all (symData c.names.anyF c.data N) then
     cs.filterMap fun
       | .Apply h z => (c.tys.map (·.1)).findSome? fun g =>
         match c.tys.find? (·.1 == g), c.sigs.find? (fun s => s.name == g) with
         | some (_, k, T), some s => match s.params.map Prod.snd with
           | [B] =>
-            if (decide (h = .UConst (nm s.name) (s.toDef c.data).ty) && !s.prop && noRealTy B) &&
-                (decide (__smtx_typeof z = trT c.data B) && decide (__smtx_typeof z ≠ .None)) then
-              (symKind N k T B).map fun k' => ([.not (.Apply h z)], ⟨[], [], z, k', T, B⟩)
+            if decide (h = .UConst (nm s.name) (s.toDef c.data).ty) && !s.prop then
+              (c.vals B z).bind fun V => (symKind N k T B).map fun k' =>
+                (V ++ [.not (.Apply h z)], ⟨[], [], z, k', T, B⟩)
             else none
           | _ => none
         | _, _ => none
@@ -264,7 +252,7 @@ theorem vks_any' : ∀ {ks : List LK} {vs vs' : List Value}, SubAny ks = true �
 
 omit [FunTyping] in
 theorem any_adt_fields (hKs : AnyFields K) {v : Value} {c' : Id} {tps' : List Ty} {vs' : List Value}
-    (hr : VK K C .any v (.ADTV c' tps' vs') CT) :
+    (hF : K.anyF c' = true) (hr : VK K C .any v (.ADTV c' tps' vs') CT) :
     ∃ c tps vs θ, v = .ADTV c tps vs ∧ K c θ = some c' ∧
       AnyRs K C (fun k v v' => VK K C k v v' CT) vs vs' := by
   cases vk_any.mp hr with
@@ -274,14 +262,14 @@ theorem any_adt_fields (hKs : AnyFields K) {v : Value} {c' : Id} {tps' : List Ty
     cases k <;> simp only [LK.coll, Bool.false_eq_true] at hk
     · cases vk_data.mp hr with
       | mk hc hk hs =>
-        exact ⟨_, _, _, _, rfl, hc, vks_any' (hKs _ _ _ _ hk) (vks_rels.mpr hs)⟩
+        exact ⟨_, _, _, _, rfl, hc, vks_any' (hKs _ _ _ _ _ hc hF hk) (vks_rels.mpr hs)⟩
     all_goals cases v <;> exact hr.elim
 
 mutual
 /-- A value of the input that has a lowering of the same SMT value as a value `w` of a type of
 `symField` has the lowering `w`, whichever codes the dispatchers accept. -/
 theorem vk_of_trV (hD : DataOk D) (hKs : AnyFields K) {N : List Id}
-    (hN : N.all (symData D N) = true) :
+    (hN : N.all (symData K.anyF D N) = true) :
     ∀ (w v w' : Value) (B : Ty), symField N B = true → HasV D w B → VK K C .any v w' CT →
       trV D w' = trV D w → VK K C .any v w CT'
   | .IntV i, v, w', B, hB, hw, hr, h => any_prim_codes rfl (any_of_trV (.inl ⟨i, rfl⟩) hr h ▸ hr)
@@ -306,14 +294,15 @@ theorem vk_of_trV (hD : DataOk D) (hKs : AnyFields K) {N : List Id}
     have := data_eq_of_name hD.nodup hd0m hdm hd0n
     subst this
     simp only [Bool.and_eq_true, Bool.not_eq_true'] at hp
-    have hfs := List.all_eq_true.mp (List.all_eq_true.mp hp.2 _ (List.mem_of_getElem? (findCtor_spec hc).2))
+    have hfs := Bool.and_eq_true_iff.mp
+      (List.all_eq_true.mp hp.2 _ (List.mem_of_getElem? (findCtor_spec hc).2))
     have h' := h
     conv at h' => rhs; simp only [trV, hc, trVs_eq]
     obtain ⟨tps', vs', rfl, hm⟩ := trV_eq_ctor hD hdm hp.1 hc h'
-    obtain ⟨c0, tps0, us, θ, rfl, hK, hs⟩ := any_adt_fields hKs hr
+    obtain ⟨c0, tps0, us, θ, rfl, hK, hs⟩ := any_adt_fields hKs hfs.1 hr
     refine vk_any.mpr (.adt hK (vks_of_trV hD hKs hN vs us vs' (fs.map Prod.snd) (fun T hT => ?_) hvs hs hm))
     obtain ⟨f, hf, rfl⟩ := List.mem_map.mp hT
-    exact hfs f hf
+    exact List.all_eq_true.mp hfs.2 f hf
   | .UnitV, _, _, B, hB, hw, _, _ | .CharV _, _, _, B, hB, hw, _, _ | .RealV _ _, _, _, B, hB, hw, _, _
   | .StringV _, _, _, B, hB, hw, _, _ | .BVV _ _ _, _, _, B, hB, hw, _, _
   | .FPV _ _ _, _, _, B, hB, hw, _, _ | .RoundingModeV _, _, _, B, hB, hw, _, _
@@ -324,7 +313,7 @@ theorem vk_of_trV (hD : DataOk D) (hKs : AnyFields K) {N : List Id}
     cases B <;> first | (simp [symField] at hB; done) | simp [HasV] at hw
 /-- `vk_of_trV` of lists. -/
 theorem vks_of_trV (hD : DataOk D) (hKs : AnyFields K) {N : List Id}
-    (hN : N.all (symData D N) = true) :
+    (hN : N.all (symData K.anyF D N) = true) :
     ∀ (ws vs ws' : List Value) (Bs : List Ty), (∀ B ∈ Bs, symField N B = true) → HasVs D ws Bs →
       AnyRs K C (fun k v v' => VK K C k v v' CT) vs ws' → ws'.map (trV D) = ws.map (trV D) →
       AnyRs K C (fun k v v' => VK K C k v v' CT') vs ws
@@ -344,28 +333,6 @@ theorem vks_of_trV (hD : DataOk D) (hKs : AnyFields K) {N : List Id}
 end
 
 omit [FunTyping] in
-mutual
-/-- `noRealTy` decides `NoReal`. -/
-theorem noRealTy_sound : ∀ {T : Ty}, noRealTy T = true → NoReal T
-  | .RealType, h | .FunctionType _ _, h => by simp [noRealTy] at h
-  | .SetType A, h => by simp only [noRealTy] at h; simp only [NoReal]; exact noRealTy_sound h
-  | .MapType A B, h => by
-    simp only [noRealTy, Bool.and_eq_true] at h
-    simp only [NoReal]
-    exact ⟨noRealTy_sound h.1, noRealTy_sound h.2⟩
-  | .TupleType Ts, h => by simp only [noRealTy] at h; simp only [NoReal]; exact noRealTys_sound h
-  | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .StringType, _ | .BVType _ _, _
-  | .FPType _ _, _ | .RoundingModeType, _ | .TypeParameter _, _ | .BagType _, _ | .ADTType _ _, _
-  | .RefinementType _ _ _, _ | .PropType, _ | .PiType _ _, _ | .SigmaType _ _, _ => by simp [NoReal]
-/-- `noRealTys` decides `NoReals`. -/
-theorem noRealTys_sound : ∀ {Ts : List Ty}, noRealTys Ts = true → NoReals Ts
-  | [], _ => by simp [NoReals]
-  | T :: Ts, h => by
-    simp only [noRealTys, Bool.and_eq_true] at h
-    simp only [NoReals]
-    exact ⟨noRealTy_sound h.1, noRealTys_sound h.2⟩
-end
-
 omit [FunTyping] in
 theorem scalK_eq {k : LK} (hk : scalK k = true) {v w : Value} (hp : IsPrim v = true)
     (h : VK K C k v w CT) : w = v := by
@@ -757,8 +724,8 @@ variable {c : BuildSig} {O : Oracle} {M : SmtModel}
 /-- The typings of `symRefs` hold, where the graph interprets the typing symbols by `typingGS`, that
 of each type `T` at the codes `CF T`. -/
 theorem symRefs_ok (hO : O.Sound) {P Pq : Program} (hTW : O.TypingWF P) {G : Graph}
-    (hty : LogosTyping) (hwf : model_wf M) (hS : SigOk c.data c.sigs) {CF : Ty → Codes}
-    (hKs : AnyFields c.names)
+    (hS : SigOk c.data c.sigs) {CF : Ty → Codes}
+    (hvals : ValsOk c.data M c.vals) (hKs : AnyFields c.names)
     {opn : Id → Inox.Joined.Mng}
     (hG : ∀ g g0 k T, c.tys.find? (·.1 == g) = some (g0, k, T) →
       G g = some (typingGB (opn g) c.data O P c.names (CF T) (.Env [] []) k T))
@@ -771,8 +738,6 @@ theorem symRefs_ok (hO : O.Sound) {P Pq : Program} (hTW : O.TypingWF P) {G : Gra
   swap
   · cases ht
   next hN =>
-  rw [Bool.and_eq_true] at hN
-  obtain ⟨hN, hR⟩ := hN
   obtain ⟨cl, -, ht⟩ := List.mem_filterMap.mp ht
   split at ht
   swap
@@ -791,19 +756,19 @@ theorem symRefs_ok (hO : O.Sound) {P Pq : Program} (hTW : O.TypingWF P) {G : Gra
   swap
   · cases ht
   next hok =>
+  obtain ⟨V, hV, ht⟩ := Option.bind_eq_some_iff.mp ht
   obtain ⟨k1, hsym, ht⟩ := Option.map_eq_some_iff.mp ht
   cases ht
   simp only [Bool.and_eq_true, Bool.not_eq_true', decide_eq_true_eq] at hok
-  obtain ⟨⟨⟨rfl, hprop⟩, hflat⟩, hzt⟩ := hok
+  obtain ⟨rfl, hprop⟩ := hok
   have hsS := List.mem_of_find?_eq_some hs
   have hname : s.name = g := by simpa using List.find?_some hs
-  have hBf : FragTy c.data B := by
-    have : B ∈ s.params.map Prod.snd := by rw [hB]; exact List.mem_cons_self
-    obtain ⟨p, hp, rfl⟩ := List.mem_map.mp this
-    exact hS.params s hsS p hp
-  have hT := hty.1 M z hwf hzt.2
-  rw [hzt.1] at hT
-  obtain ⟨w, hw, he⟩ := typed_inv1 hS.data (realFree_of hR) hBf (noRealTy_sound hflat) hT.1 hT.2
+  rcases hvals _ _ _ hV with ⟨g, hg, hgt⟩ | ⟨w, hw, he⟩
+  · exact .inl ⟨g, List.mem_append_left _ hg, hgt⟩
+  have hBf := hasV_fragTy hw
+  suffices h : (∃ g ∈ [SmtTerm.not (.Apply (.UConst (nm s.name) (s.toDef c.data).ty) z)],
+      __smtx_model_eval M g = .Boolean true) ∨ _ from
+    h.imp_left fun ⟨g, hg, hgt⟩ => ⟨g, List.mem_append_right _ hg, hgt⟩
   have hGg := hG _ _ _ _ hf
   rw [← hname] at hGg
   obtain ⟨b, hb⟩ : ∃ b, typingGB (opn s.name) c.data O P c.names (CF T) (.Env [] []) k T [w] = .Ok (.BoolV b) :=

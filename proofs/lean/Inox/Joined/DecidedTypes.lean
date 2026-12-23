@@ -149,7 +149,7 @@ theorem typed_of_open : ∀ {T : Ty} {Γ : List (Id × SK)}, decTyB cs ss part k
     have hr := tyBeq_eq _ _ hr
     have := tcv_of_typed hO hTW _ [] _ _ (hr.symm ▸ ht) (open_type hTW ho)
     rw [hr] at this
-    exact hTW.detC (.has_type _ _ _ _) _ (typed_of_tcv hO hTW (hpart hp) _ hty he _ this)
+    exact hTW.detC (.has_type _ _ _ _) _ (typed_of_tcv hO hTW _ (.inl (hpart hp)) hty he _ this)
 /-- `typed_of_open` of each value. -/
 theorem typeds_of_open : ∀ {Ts : List Ty} {Γ : List (Id × SK)}, decTysB cs ss part kd Γ Ts = true →
     ∀ {E : List Binding}, EnvK Γ (.Env [] E) → ∀ {vs : List Value},

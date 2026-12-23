@@ -4,6 +4,7 @@ import Inox.Joined.TypedEval
 import Inox.Joined.DeepDefs
 import Inox.Joined.Stored
 import Inox.Joined.Read
+import Inox.Joined.TcvOfTyped
 import Inox.Joined.Up
 import Inox.CheckEquiv
 
@@ -340,13 +341,13 @@ theorem tcv_of_has_type_sz (hF : HasTyFields P) :
     simp only [erase]
     exact ihm env u (by simp at hm; omega) hE hT h'
   | FunctionType As B =>
-    obtain ⟨ps, body, cenv, rfl, -, -, -, hadm⟩ := (has_type_fn hO hTW).mp h
+    obtain ⟨ps, body, cenv, rfl, -, -, -, -, hadm⟩ := (has_type_fn hO hTW).mp h
     simp only [admitted, Bool.and_eq_true] at hadm
     obtain ⟨GT, -, htcv⟩ := tcv_of_admissible hO.toSoundRest hadm.1
     rw [hR] at htcv
     exact htcv
   | «PiType» ps B =>
-    obtain ⟨ps', body, cenv, rfl, -, -, -, hadm⟩ := (has_type_pi hO hTW).mp h
+    obtain ⟨ps', body, cenv, rfl, -, -, -, -, hadm⟩ := (has_type_pi hO hTW).mp h
     simp only [admitted, Bool.and_eq_true] at hadm
     obtain ⟨GT, -, htcv⟩ := tcv_of_admissible hO.toSoundRest hadm.1
     rw [hR] at htcv

@@ -111,7 +111,7 @@ theorem has_type_deep (hO : O.Sound) (hTW : O.TypingWF P) (hP : Inox.Typing.Part
   | .FunctionType _ _, hT, hE, v, h | .RefinementType _ _ _, hT, hE, v, h | .PropType, hT, hE, v, h
   | .PiType _ _, hT, hE, v, h | .SigmaType _ _, hT, hE, v, h => by
     simp only [deepTy] at hT
-    exact hTW.detC _ _ (typed_of_tcv hO hTW hP _ hT hE E h)
+    exact hTW.detC _ _ (typed_of_tcv hO hTW _ (.inl hP) hT hE E h)
 theorem has_types_deep (hO : O.Sound) (hTW : O.TypingWF P) (hP : Inox.Typing.PartialFns P)
     (E : List Binding) : ∀ (Ts : List Ty), deepTys (pCs P) (pSs P) Ts = true → erase_all Ts = Ts →
       ∀ {vs : List Value}, TCVL O P Ts vs →
@@ -138,7 +138,7 @@ sets, maps and tuples whose contracts are of `deepOk`, at whose lowering the typ
 is `true`, is of the type. The symbol names the type `A` of the query (`Mng.ty`), whose values the
 argument is lowered to with the stored types of `A` (`rk`). -/
 theorem param_typed_deep {s : Mng} {R : InputRead} {L : Link} {D : List Data} (hD : DataOk D) {S : List Id}
-    (hS : S.all (plainData D S) = true) (hO : O.Sound) (hTW : O.TypingWF R.program) {opn : Bool}
+    (hS : S.all (foData D S) = true) (hO : O.Sound) (hTW : O.TypingWF R.program) {opn : Bool}
     (hX : opn = true → ¬IsExt R.program) (hC : ClassCodes O R.program cd)
     (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' → (L.sig R).cmap d tps' = some c' → c = d)
     (hpl : (L.plainSorts R).all (plainSort R.ctors R.sorts (L.plainSorts R) (L.ins R)) = true)
@@ -146,13 +146,13 @@ theorem param_typed_deep {s : Mng} {R : InputRead} {L : Link} {D : List Data} (h
     {Dk : Id → Option Ty → Id → Bool} (hDk : RkData O R.program D (L.sig R).cmap Dk) {E : List Binding}
     {T A : Ty} (hT : deepOk R.ctors R.sorts (instL gt) (totalFns R.program) opn T = true)
     (hF : HasTyFields R.program) (hok : HasTyOk R.sorts T = true) (hfn : isFnTy T = false)
-    (hg : (fnTyGraph (L.cg R) T).isNone = true) (hN : L.argN R T = true)
+    (hg : (fnTyGraph (L.cg R) T).isNone = true) (hN : L.argN R (erase T) = true)
     (hnd : noDflt R.ctors R.sorts L.qfTy (erase T) = true)
     (hA : qArg S A = true) (hFA : FragTy D A)
-    (hr : rk D Dk (argK L.τ (L.ds R) (L.cg R) T) (some (erase T)) A = true) (hs : s.ty = some A)
+    (hr : rk D Dk (argK L.τ (L.ds R) (L.cg R) (erase T)) (some (erase T)) A = true) (hs : s.ty = some A)
     {k : LK} {v v' : Value} (tv : TCV O R.program (erase T) v)
     (hv : O.has_type R.program (.Env [] E) v (erase T) = true)
-    (hvk : VK (L.sig R).cmap (codesT O R.program cd) (argK L.τ (L.ds R) (L.cg R) T) v v'
+    (hvk : VK (L.sig R).cmap (codesT O R.program cd) (argK L.τ (L.ds R) (L.cg R) (erase T)) v v'
       (linkCT O cd R L))
     (h : typingGB s D O R.program (L.sig R).cmap (L.fnCodes O cd R (codesT O R.program cd) T)
       (.Env [] E) k T [v'] = .Ok (.BoolV true)) :
@@ -164,9 +164,11 @@ theorem param_typed_deep {s : Mng} {R : InputRead} {L : Link} {D : List Data} (h
   have hu' := hu' hw
   have hc := (trV_canonD hD hu' hw (foV_qArg hD hS _ _ hA hu') (foV_qArg hD hS _ _ hA hw)).mp he
   rw [canonD_retype] at hc
+  have hco := coded_of_argN hpl (erase T) hN ((erase_erase T).symm ▸ tv) hvk
+  rw [erase_erase] at hco
   exact typed_of_low hO hTW hC hK (gtOk_of_instances_ok hgt) hF hX hT hok hu hv huk
     (CT := linkCT O cd R L) (dt := (L.qfTy · = true))
-    (coded_of_argN hpl T hN tv hvk) (fun hd => noDflt_ok hd hnd) hc
+    hco (fun hd => noDflt_ok hd hnd) hc
 end
 
 end Inox.Joined
