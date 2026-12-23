@@ -3,7 +3,7 @@ import Inox.Joined.AdmissibleIff
 import Inox.Joined.Read
 import Inox.Joined.SameUpto
 import Inox.Joined.ShTy
-import Inox.Joined.TcvOfTyped
+import Inox.Joined.TypedTy
 
 /-!
 # Types that Inox gives exactly to their type-checked values, functions of any order included
