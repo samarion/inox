@@ -2,6 +2,7 @@
 module
 
 public import Inox.ExprEq
+import all Inox.Semantics
 
 @[expose] public section
 

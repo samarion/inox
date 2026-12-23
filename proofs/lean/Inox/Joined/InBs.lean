@@ -186,9 +186,6 @@ theorem quantProp_inBs [ByResults] : quantProp R r (L.withInBs bs) = quantProp R
   rw [sig_inBs, plowIn_inBs, lowM_inBs, guardElem_inBs, freeElem_inBs]
   rfl
 
-theorem dataLinkCheck_inBs (P : Program) (M : List (Id × List Ty × Id)) :
-    dataLinkCheck R (L.withInBs bs) P M = dataLinkCheck R L P M := rfl
-
 theorem lamSub_inBs : lamSub (L.withInBs bs) = lamSub L := rfl
 
 theorem lowerQuant_inBs (M : List (Id × List Ty × Id)) :
@@ -203,7 +200,7 @@ theorem plowR_inBs [ByResults] : plowR R r (L.withInBs bs) = plowR R r L := by
   funext q q'
   unfold plowR
   simp only [falseQ_inBs, typGuards_inBs, guardOkN_inBs, truthVarOf_inBs, quantProp_inBs, sig_inBs,
-    ctx_inBs, linkProgram_inBs, fkR_inBs, qdOf_inBs, lowM_inBs, dataLinkCheck_inBs, lamSub_inBs, lowerQuant_inBs]
+    ctx_inBs, linkProgram_inBs, fkR_inBs, qdOf_inBs, lowM_inBs, lamSub_inBs, lowerQuant_inBs]
   rfl
 
 theorem plowTo_inBs [ByResults] : plowTo R r (L.withInBs bs) = plowTo R r L := by
@@ -221,7 +218,7 @@ theorem truthDefOk_inBs [ByResults] : truthDefOk R r (L.withInBs bs) = truthDefO
   funext q
   unfold truthDefOk truthDef
   simp only [truth_inBs, sig_inBs, ctx_inBs, linkProgram_inBs, typGuards_inBs, plowTo_inBs,
-    qdOf_inBs, lowM_inBs, dataLinkCheck_inBs, lamSub_inBs, lowerQuant_inBs]
+    qdOf_inBs, lowM_inBs, lamSub_inBs, lowerQuant_inBs]
   rfl
 
 theorem branchesOk_inBs (F A M Q p i σ iv) (cs : List Constructor) :

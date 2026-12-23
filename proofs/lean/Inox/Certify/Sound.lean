@@ -193,7 +193,7 @@ theorem linkedWhy_sound {certificate input : Logos.Sexp} {checked : Checked} {r 
   have hRes2 : ∀ ps ds, ByResults.on → ∀ is : List Interpretation,
       ResultsOk O { (R.addParts ps).addVarsL ds with interps := is }.program := fun ps ds on is => by
     rw [← addVarsL_interps, addVarsL_program]; exact hRes1 ps on is
-  refine no_solution_withParts hO hEC (L := { L0.addParts _ with
+  refine no_solution_withParts hO hEC (L := { L0.addParts (chooseParts R r L0) with
       outer := n })
     (chooseParts_ok R r _) hws hEw rfl hn ?_ (fun on is _ _ => hRes1 _ on is) is hit (hTW _) vs hcalls
   exact rulesArm_sound sound hty hO hEC hRsp hTW hAccept hr htrust h (hRes2 _ _)

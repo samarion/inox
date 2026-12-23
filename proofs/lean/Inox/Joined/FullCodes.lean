@@ -1,5 +1,11 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Countable
+module
+
+public import Inox.Countable
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Codes that every integer is one of

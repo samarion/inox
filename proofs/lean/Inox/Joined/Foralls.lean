@@ -4728,8 +4728,7 @@ arguments of the instances that are matched, of types without refinements that a
           let T := erase (.FunctionType As B)
           -- `appCheck` compares the type of the field with that of the graph
           let same (U : Ty) : Bool := tyEq 100 (.FunctionType As B) U
-          if !same T || !L.graphTy R r T || !resOk (dataOf r) L.μ L.τ L.τs (L.ds R) R.fo B B ||
-            (fnTyGraph L.fg T).isSome then ψf else
+          if !same T || !L.graphTy R r T || (fnTyGraph L.fg T).isSome then ψf else
           match fnTyGraph (L.cg R ++ L.wgT R) T with
           | some g => if !(L.appTy R g).any same then ψf else ψf ++ [(f, g)]
           | none => ψf

@@ -12942,6 +12942,7 @@ theorem laVal_tuple {R : InputRead} {r : TermSteps} {L : Link} {C : Codes} {CT :
 the code of a function value of its type: the witness, or, where the quantifier has none, one that
 `0` is the code of. -/
 theorem laVal_fnWit {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
+    (hC : ClassCodes O R.program cd)
     {r : TermSteps} {L : Link} [PerLink O R L] {bs : List Binding} {AW AW' : List (Id × Value)}
     (hAWv : ∀ y T v, AW.lookup y = some v → (L.wkeys R).lookup y = some T →
       y ∈ (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst →
@@ -12984,7 +12985,7 @@ theorem laVal_fnWit {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingW
       obtain ⟨b, hb, -⟩ := lookup_of_mem hv
       rw [hA] at hb
       cases hb
-    · obtain ⟨u, -, hH, hV⟩ := qfn_code (cd := cd) hO hTW hd (.Env [] []) 0 rfl
+    · obtain ⟨u, -, hH, hV⟩ := qfn_code hO hTW hC hd (.Env [] []) 0 rfl
       have h0 : laVal cd R r L bs AW' q = .IntV 0 := by
         simp only [hψq, hpq, hAWw _ _ hwq, hA, hwq, Option.isSome_none, Bool.false_eq_true,
           ite_false] at hlw
@@ -13003,7 +13004,7 @@ theorem lamVar_link {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps} 
       lookup_var bs' y = .Ok (queryVal O cd R r L bs AW AWg WD sk y))
     (hEnv : EnvOk G O Pq (L.sig R).cmap (codesT O R.program cd) (L.sig R).kinds (CodeTy O R L) B0
       (L.ctx R) (Env.Env [] bs) (Env.Env [] bs') (linkCT O cd R L))
-    (hTW : O.TypingWF R.program)
+    (hTW : O.TypingWF R.program) (hCs : ClassCodes O R.program cd)
     (hbsT : ∀ x y T, R.vars.lookup x = some T → L.pre y = some x → isArrow T = false → ∃ v,
       lookup_var bs x = .Ok v ∧ OfTy R.ctors R.sorts T v)
     (hρ : ∀ x y k, L.ctx R x = some (.Variable y, k) → L.pre y = some x ∧
@@ -13109,7 +13110,7 @@ theorem lamVar_link {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps} 
         List.mem_map.mpr ⟨_, Inox.Lowered.mem_of_lookup hTq, rfl⟩
       have hl : lookup_var bs' q.2 = .Ok (laVal cd R r L bs (AW ++ AWg) q) := by
         rw [hl' q.2 hm, queryVal_laVal_wit hψq hpq hwq (hAWw _ _ hwq)]
-      obtain ⟨w, hH, hV⟩ := laVal_fnWit (bs := bs) hO hTW hAWv hAWw hAWadt hW hψq hpq hwq hk hd hm
+      obtain ⟨w, hH, hV⟩ := laVal_fnWit (bs := bs) hO hTW hCs hAWv hAWw hAWadt hW hψq hpq hwq hk hd hm
       have hk : (L.sig R).lamKind c q.1 = .code g0 := by simp only [Link.sig, hcg, hf]
       simp only [LamArgV, hk]
       exact ⟨w, hl, hH, hV⟩
@@ -15758,7 +15759,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
         simpa only [hwpre _ _ hT, hT] using hc)
       (fun T k v hk hv => witEl_vk (cd := cd) (O := O) hdm hC hk hv) hnd' hAWty hAWadt
     have hLVal := fun {c h : Id} {ps : List Param} {b : Expr} {k : LK} {val : Int → Value} =>
-      lamVar_link (c := c) (h := h) (ps := ps) (b := b) (k := k) (val := val) hO hl' hEnv hTW
+      lamVar_link (c := c) (h := h) (ps := ps) (b := b) (k := k) (val := val) hO hl' hEnv hTW hCC.1
         (fun x y T hx hy hT => by
           obtain ⟨v, hv1, hv2, -⟩ := hg x _ y hx hy
           rcases hv2 with ⟨hv2, -⟩ | ⟨hv2, -⟩
