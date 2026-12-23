@@ -105,9 +105,12 @@ theorem admissible_tuple {L : List LambdaEntry} {t : Ty} {ts : List Ty} {v : Val
     simp only [erase, erase_all, value_checks, values_check, c1, c2, Bool.and_self]⟩
 
 /-- An argument of a parameter with refinements is of the type without these. -/
-theorem RefArg.typed_erase (hO : O.Sound) (hT : O.Answered) {Q : Program} {Te : Nat → Ty → Prop}
-    {Γ : List (Id × Kind)} {t t' : Ty} {k : Kind} (h : RefArg S N Te Γ t t' k) :
-    ∀ vars v, O.has_type Q (.Env [] vars) v t = true → O.has_type Q (.Env [] vars) v (erase t) = true := by
+theorem RefArg.typed_erase (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
+    (hC : Inox.CallPred.Same S.calls Ps P) (hT : O.Answered) {Te : Nat → Ty → Prop}
+    (hTe : TysAt O N S.quant Te T0 [] []) {Γ : List (Id × Kind)} {t t' : Ty} {k : Kind}
+    (h : RefArg S N Te Γ t t' k) :
+    ∀ vars v, O.has_type Ps (.Env [] vars) v t = true → O.has_type Ps (.Env [] vars) v (erase t) = true := by
+  have hO := hB.sound
   have r0 := Inox.Bridge.resolve_empty hO
   induction h with
   | base he _ => intro vars v hv; rwa [he]
@@ -146,9 +149,27 @@ theorem RefArg.typed_erase (hO : O.Sound) (hT : O.Answered) {Q : Program} {Te : 
     intro vars v hv
     obtain ⟨w, ws, rfl, h1, h2⟩ := (sigma_cons_typed_iff hO hT).1 hv
     have h2 := ihr _ _ h2
-    rw [has_type_vars hO hT (erase_erase _) Q _ vars] at h2
+    rw [has_type_vars hO hT (erase_erase _) Ps _ vars] at h2
     simp only [erase, erase_params, append_types] at h2 ⊢
     exact (tuple_cons_iff hO hT).2 ⟨_, _, rfl, ih vars w h1, h2⟩
+  | @sort Γ s tps args args' ks hs hl hl' hk _ ha ih =>
+    have arg : ∀ (j : Nat) A, args[j]? = some A → ∃ A' k, RefArg S N Te [] A A' k := fun j A h1 => by
+      have hj := (List.getElem?_eq_some_iff.1 h1).1
+      exact ⟨_, _, ha j A _ _ h1 (List.getElem?_eq_getElem (by omega)) (List.getElem?_eq_getElem (by omega))⟩
+    intro vars v hv
+    simp only [erase]
+    refine sortArgs_mono hO hB.sortsS hs hl (by rw [length_erase_all, hl]) (erase_all_erase_all _)
+      (fun j A h1 v => ?_) (fun j A h1 v => ?_) (fun j A B h1 h2 v hv => ?_) vars v hv
+    · obtain ⟨_, _, h⟩ := arg j A h1
+      exact (refArg_alike hB hSo hC hT hTe h).1.wfS [] v
+    · rw [erase_all_getElem?] at h1
+      obtain ⟨B, hB1, rfl⟩ := Option.map_eq_some_iff.1 h1
+      obtain ⟨_, _, h⟩ := arg j B hB1
+      exact (refArg_alike hB hSo hC hT hTe h).2.1.wfS [] v
+    · rw [erase_all_getElem?, h1] at h2
+      cases h2
+      have hj := (List.getElem?_eq_some_iff.1 h1).1
+      exact ih j A _ _ h1 (List.getElem?_eq_getElem (by omega)) (List.getElem?_eq_getElem (by omega)) [] v hv
 
 /-- Whether a value is of a type of tuples is determined where it is for the components. -/
 theorem wfc_tupleType (hT : O.Answered) {Q : Program} {env : Env} {t : Ty} {ts : List Ty}
@@ -247,6 +268,7 @@ theorem argsDet_plain {plainS : Ty → Prop} (hKS : Keeps O Ps plainS) (he : era
     obtain ⟨_, vs', rfl, -, -⟩ := relE_of_tuple hr.1
     exact ⟨xs, vs', hvs, hr.1, (hP.iff _ _).1 tv⟩
 
+omit hO in
 /-- `ArgsDet` of parameters with refinements that have no functions. -/
 theorem argsDet_refArg (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok) {plainS : Ty → Prop}
     (hKS : Keeps O Ps plainS) (hC : Inox.CallPred.Same S.calls Ps P) {Te : Nat → Ty → Prop}
@@ -254,7 +276,7 @@ theorem argsDet_refArg (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok
     (Γ : List (Id × Kind)) : ArgsDet O Ps P N R E T0 S Γ As qS qP ks := by
   obtain ⟨a1, -, -⟩ := refArg_alike hB hSo hC hT hTe h
   refine ⟨fun vars vars' vs _ => hS.wfc _ _ (hT.wfc (a1.wfS _ _)), fun vars vs hv => ?_, fun vars vars' vs _ hv => ?_⟩
-  · have := h.typed_erase hO hT vars _ ((hS.iff _ _).2 hv)
+  · have := h.typed_erase hB hSo hC hT hTe vars _ ((hS.iff _ _).2 hv)
     rw [eA] at this
     exact hKS.typed _ (by rw [← eA, erase_erase]) hpl _ _ this
   · obtain ⟨v', tv, hr⟩ := a1.fwd vars vars' _ ((hS.iff _ _).2 hv)
@@ -436,7 +458,7 @@ theorem FnDet.partsBack (hAd : ∀ t ps b e, admissible O Ps (O.lambdas Ps) t (.
   have hets := h.fn.argsErased
   have hc' := hc
   rw [h.fn.shape] at hc'
-  have cl := closure_params hO hets hf hc'
+  have cl := closure_params hO hf hc'
   refine ⟨cl, ?_, ?_⟩
   · rw [admitted_erase (erase_erase T).symm]
     obtain ⟨_, hr0, -⟩ := hf

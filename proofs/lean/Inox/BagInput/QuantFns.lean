@@ -303,7 +303,7 @@ theorem refDet_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
           argsDet_plain hO1 hT1 tS tP eA hkS.keeps h3 h4 (by rw [e]; exact a1) (by rw [e]; exact det)
             (by rw [e]; exact hplS) Γ⟩
       · exact ⟨argsEnc_refArg hT1 tS tP eA eA' hB hSo hFn.2.2.2 hcov h3 a1 h0 Γ,
-          argsDet_refArg hO1 hT1 tS tP eA hB hSo hkS.keeps hFn.2.2.2 hcov h3 hplS Γ⟩
+          argsDet_refArg hT1 tS tP eA hB hSo hkS.keeps hFn.2.2.2 hcov h3 hplS Γ⟩
       · exact ⟨argsEnc_refDet tS tP eA eA' h3 h4 h0, argsDet_refDet tS tP eA h0 h3 h4⟩
     refine ⟨⟨{ args.1 with
       shape := ee, args0 := a1, sameA := a2, res0 := u1.pos, sameR := u2
@@ -372,7 +372,7 @@ theorem refDet_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
       have hra : RefArg (sigOf C) C.names (TeOf C.elems) [] (.BagType A) (.ADTType C.names.wbag [A']) (.bag i) :=
         .bag h1 h2 h3
       refine ⟨(refArg_bag hB hSo hFn.2.2.2 hT1 hcov h1 h2 h3).2.2, fun vars v hv => ?_, fun vars v' hv => ?_⟩
-      · have := hra.typed_erase hO1 hT1 vars v hv
+      · have := hra.typed_erase hB hSo hFn.2.2.2 hT1 hcov vars v hv
         simp only [erase] at this
         exact hkS.keeps.typed _ (by simp only [erase, erase_erase]) h4 _ _ this
       · have := (refArg_alike hB hSo hFn.2.2.2 hT1 hcov hra).2.2 vars v' hv

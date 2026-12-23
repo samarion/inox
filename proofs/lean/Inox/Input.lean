@@ -1141,6 +1141,7 @@ partial def refPreds (kindOf : Ty → Option Kind) (Te : Types) (Γs : List (Lis
   | .BagType A, .ADTType _ [A'] | .SetType A, .SetType A' => refPreds kindOf Te inner A A'
   | .MapType A B, .MapType A' B' => refPreds kindOf Te inner A A' ++ refPreds kindOf Te inner B B'
   | .TupleType ts, .TupleType ts' => (ts.zip ts').flatMap fun (t, t') => refPreds kindOf Te inner t t'
+  | .ADTType _ ts, .ADTType _ ts' => (ts.zip ts').flatMap fun (t, t') => refPreds kindOf Te inner t t'
   | .FunctionType ts u, .FunctionType ts' u' =>
     (ts.zip ts').flatMap (fun (t, t') => refPreds kindOf Te inner t t') ++ refPreds kindOf Te Γs u u'
   -- the first parameter of a name is the one that the result is on
