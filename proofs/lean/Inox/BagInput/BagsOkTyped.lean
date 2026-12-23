@@ -12,14 +12,14 @@ the elements of bags (`bag_elem_type`) of the type of its elements, and that typ
 the datatype of the encoder (`noBag_type_of`) when the types that the expression starts from don't:
 those of its context, of its annotations, of the substitution, of the fields of the constructors
 and of the results of the instances. `bagsOk_K_of_typed` gives it at `K_of C`, where the rule gives
-the kind without functions that `okTy` asks (`foKind_eq_type`).
+the kind that `okTy` asks (`foKind_eq_type`).
 
 The propositions are left out: `type_of` doesn't type their subterms, which `bagsOk` reads.
 -/
 
 namespace Inox.BagInput
 
-open Inox.Semantics Inox.Bags Inox.Encoded
+open Inox.Semantics Inox.Bags Inox.Encoded Inox.Input
 
 /-- The propositions: the expressions whose subterms `type_of` doesn't type (all of them, or the
 assumption of `PropAssume`). -/
@@ -382,7 +382,7 @@ theorem typed_lt
         noBags_erase N _ (noBags_subst hsub _ (noBags_param_types hnb))
       have hctx' : CtxNoBag N (append_params (zip_params (param_ids ps)
           (erase_all (subst_types sub (param_types ps)))) ctx) := fun x u hx => by
-        rw [ctx_type_zip x _ _ ctx (param_tys_length sub ps)] at hx
+        rw [Inox.Encoded.ctx_type_zip x _ _ ctx (param_tys_length sub ps)] at hx
         split at hx
         · exact ctxNoBag_zip hts x u hx
         · exact hctx x u hx
@@ -760,10 +760,10 @@ theorem bagsOk_of_typed {K' : EncCfg}
   exact (typed_lt (K := K) hcs hgt hsub _ e (Nat.lt_succ_self _) ctx T hctx hg' hT).2
     ⟨gapE_of_propE K', hK⟩
 
-/-- `bagsOk_of_typed` at the configuration of a coverage, where the sorts with a custom equality
-aren't sorts with type arguments of the coverage (`fitCheck_gen`). -/
+/-- `bagsOk_of_typed` at the configuration of a coverage, where the sorts of the program satisfy
+`EqSorts` (`fitCheck_eqSorts`). -/
 theorem bagsOk_K_of_typed {C : Coverage} {K' : EncCfg}
-    (hgen : ∀ s, sort_has_equality ss s = true → genOf C s = false)
+    (hgen : EqSorts C ss (eq_sorts cs ss true))
     (hcs : ∀ c s fl, Constructor.Constructor c s fl ∈ cs →
       (s != C.names.wbag) = true ∧ noBagPs C.names fl = true)
     (hgt : ∀ g us ts u, Instance.Instance g us ts u ∈ gt → noBag C.names u = true)
