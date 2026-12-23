@@ -116,8 +116,14 @@ theorem linkedWhy_sound {certificate input : Logos.Sexp} {checked : Checked} {r 
   simp only at h
   obtain ⟨hws, hEw⟩ := witDiffs_ok (R.addParts (chooseParts R r (Link.choose input checked R r))) r
     ((Link.choose input checked R r).addParts (chooseParts R r (Link.choose input checked R r)))
+  have hRes1 : ∀ ps, ByResults.on → ∀ is : List Interpretation,
+      ResultsOk O { R.addParts ps with interps := is }.program := fun ps on is => by
+    rw [← addParts_interps, (addParts_same ps _).1]; exact hRes on is
+  have hRes2 : ∀ ps ds, ByResults.on → ∀ is : List Interpretation,
+      ResultsOk O { (R.addParts ps).addVarsL ds with interps := is }.program := fun ps ds on is => by
+    rw [← addVarsL_interps, addVarsL_program]; exact hRes1 ps on is
   refine no_solution_withParts hO hEC (L := (Link.choose input checked R r).addParts _)
-    (chooseParts_ok R r _) hws hEw rfl ?_ (fun on is _ _ => hRes on is) is hit (hTW _)
+    (chooseParts_ok R r _) hws hEw rfl ?_ (fun on is _ _ => hRes1 _ on is) is hit (hTW _)
   intro is hit _
   split at h
   · simp at h
@@ -135,9 +141,7 @@ theorem linkedWhy_sound {certificate input : Logos.Sexp} {checked : Checked} {r 
       (fun t ht => htrust t (by
         rw [Inox.Rules.arranged_trusted] at ht
         simpa only [markSafe, markRound_fields] using ht)) hsrc _
-      hplain hrules hlink htyped hc.1 hfnT (hTW _) (fun _ h => h) (fun on is => by
-        have := hRes on is
-        simpa only [addVarsL_program] using this)
+      hplain hrules hlink htyped hc.1 hfnT (hTW _) (fun _ h => h) (hRes2 _ _)
       (fun on => by simpa [on] using hPL) is hit (hTW _)
 
 /-- The arms of the input with bags. -/
@@ -203,7 +207,7 @@ theorem termsWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : TermS
           rw [hsigs]
         intro vs hs
         refine linkedWhy_sound sound hty hO hEC hRsp hTW hAccept hr htrust
-          (fun on is => hRes on _ ⟨R1, is, .inl hR0, by rw [hsigs]⟩) hR is ?_ vs ?_
+          (fun on is => hRes on _ ⟨R1, is, .inl hR0, by rw [hsigs]; rfl⟩) hR is ?_ vs ?_
         · rw [e]; exact hit
         · rw [e]; exact hs
       · exact bagsWhy_sound sound hty hO hEC hRsp hTW hAccept hr htrust hRes h is
@@ -313,7 +317,7 @@ theorem certify_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Extend.Logos
     (hR : readInput certificate = .ok R) :
     ∀ (is : List Interpretation), InputRead.InterpsTyped O { R with interps := is } →
       ∀ vs, ¬ InputSolution O { R with interps := is } vs := by
-  letI : ByResults := ⟨false⟩
+  let _ : ByResults := ⟨false⟩
   exact inputSolutionWhy_sound sound hty hO hEC hRsp hTW (fun on => by cases on) h hR
 
 /-- `certify_sound` for `certifyTotal`, where the questions about the types of the closures that the
@@ -327,7 +331,7 @@ theorem certifyTotal_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Extend.
     (hR : readInput certificate = .ok R) :
     ∀ (is : List Interpretation), InputRead.InterpsTyped O { R with interps := is } →
       ∀ vs, ¬ InputSolution O { R with interps := is } vs := by
-  letI : ByResults := ⟨true⟩
+  let _ : ByResults := ⟨true⟩
   exact inputSolutionWhy_sound sound hty hO hEC hRsp hTW
     (fun on P hP => resultsOk_of_det hO (hTW P) on (hD P hP)) h hR
 

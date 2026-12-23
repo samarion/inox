@@ -21,7 +21,7 @@ theorem resultsOk_of_det [ByResults] {O : Oracle} (hO : O.Sound) {P : Program} (
   told T hT E v := by
     simp only [toldTy, Bool.true_and, Bool.or_eq_true] at hT
     rcases hT with hT | hT
-    · refine (has_type_told hO hTW (by simp [toldTy, hT]) E v).trans ⟨val_fo (sh_fo hT), And.left⟩
+    · refine (has_type_told (T := T) hO hTW (by simp only [Told, toldTy, hT, Bool.true_or]) E v).trans ⟨val_fo (sh_fo hT), And.left⟩
     · exact (has_type_iff_per hO hTW hD (applyMono_withAnswers hO O.answer) hT E v).trans
         ⟨fun h => ⟨perT_tcv _ _ _ h, fun _ => h⟩, fun h => h.2 on⟩
   adm _ := admitsSame_of hTW.admits

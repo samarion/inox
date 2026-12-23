@@ -1180,8 +1180,9 @@ def rulesCheckOnce (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
     apart (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r &&
     (cxsOk R r L || cxAllsCheck r) && withCovered R r L (coverAll r true)
 
+omit [ByResults] in
 @[csimp] theorem rulesCheck_eq_once : @rulesCheck = @rulesCheckOnce := by
-  funext R r L
+  funext _ R r L
   simp only [rulesCheck, rulesCheckOnce, withCovered, coveredITExtWith_eq, lamFailX]
 
 theorem rulesCheck_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
@@ -2026,7 +2027,7 @@ theorem no_input_solution_rules {O : Oracle} (sound : LogosSound) (hO : O.Sound)
       ∀ vs, WitFIn O { R with interps := is } L vs →
         ¬ InputSolution O { R with interps := is } vs := by
   intro is hit hTW
-  haveI : PerLink O { R with interps := is } L := perLink_of_check (fun on => hRes on is) fun on => by
+  have : PerLink O { R with interps := is } L := perLink_of_check (fun on => hRes on is) fun on => by
     rw [perLinkCheck_interps]; exact hPL on
   let _ : Inox.Bridge.FunTyping := mkTyping (linkHs R r L)
   have e2 : linkCheck { R with interps := is } r L = linkCheck R r L := by

@@ -25,7 +25,6 @@ namespace Inox.Certify
 open Eo SmtEval Smtm Inox.Fresh Inox.Extend Inox.Model Inox.Semantics Inox.Bridge Inox.Joined
   Inox.Justified
 
-variable [ByResults]
 
 /-! ## The facts that follow from those before them -/
 

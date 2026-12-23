@@ -1496,6 +1496,7 @@ section
 variable (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link)
 
 theorem linkPred_interps : linkPred { R with interps := is } r L = linkPred R r L := by
+  let _ : ByResults := ⟨false⟩
   unfold linkPred
   rw [refs_interps]
   rfl
