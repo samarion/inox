@@ -281,7 +281,7 @@ theorem lamEncD_of (hO : O.Sound) (hTW : O.Answered) (hok : C.Ok) (h : coverChec
     TysAt.of_nil hO h0 (fun i T hm => by
       have := List.all_eq_true.1 hcl _ hm
       simpa using this) hn
-  obtain ⟨-, -, -, hfa, -, -⟩ := sigOfCheck_sound hc
+  obtain ⟨-, -, hfa, -, -⟩ := sigOfCheck_sound hc
   exact lamEnc_mono (fun ctx _ _ _ _ hq => qLt_qLD hO hF.declEnc hq)
     (lamsCheckT_sound hO (L := Ls) (sigOf_grows hfa) (coverCheck_sigOf hO hTW hok h hi hc).2.erased hlc hGi hGe hlt hT hin)
 

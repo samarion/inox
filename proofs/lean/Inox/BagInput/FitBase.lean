@@ -163,6 +163,15 @@ theorem sortsOf_move {Ps P : Program} {N : Names} {oks : Id → Bool}
     exact kindsBelow_map (substKind κs) (hpc _ _ _ hfs) (kindBelow_subst hk)
 
 
+variable {rf : (Nat → Ty → Prop) → Kind → Id → Expr → Expr → Prop}
+
+/-- `Sig.withElems` with other predicates of refined types. -/
+@[reducible] def _root_.Inox.Encoded.Sig.withRefs (S : Sig) (ek : Nat → Kind)
+    (fa : Id → List Ty → Option (List Kind × Kind)) (ta : Id → List Ty → Bool) (qt : Nat → Bool)
+    (fu : Id → List Nat → Option (List Kind × Kind)) (fl tot : Id → List Nat → Bool)
+    (rf : (Nat → Ty → Prop) → Kind → Id → Expr → Expr → Prop) : Sig :=
+  { S.withElems ek fa ta qt fu fl tot with refine := rf }
+
 /-- What `BaseCore` assumes in a signature with other elements gives it in `S`, where the kinds of
 the elements of `S` are either the elements themselves or those of the other signature, without
 functions. -/
@@ -170,30 +179,30 @@ theorem BaseCore.restrict {O : Oracle} {Ps P : Program} {N : Names} {R : Nat →
     {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {inv bi eq b1 b2 : Id}
     {A : Id → Bool} (hA : S.fo A)
     (hE : ∀ i, S.elemKind i = .elem i ∨ (ek i = S.elemKind i ∧ foKind A (S.elemKind i) = true))
-    (h : BaseCore O Ps P N R E T0 (S.withElems ek fa ta qt fu fl tot) inv bi eq b1 b2) :
+    (h : BaseCore O Ps P N R E T0 (S.withRefs ek fa ta qt fu fl tot rf) inv bi eq b1 b2) :
     BaseCore O Ps P N R E T0 S inv bi eq b1 b2 :=
   { h with
     kindR := fun i v v' hr => by
       rcases hE i with he | ⟨he, hk⟩
       · rw [he] at hr; cases hr; assumption
       · refine h.kindR i v v' ?_
-        show Rel O P N R E T0 (S.withElems ek fa ta qt fu fl tot) (ek i) v v'
-        rw [he]; exact rel_ctors (S := S) (S' := S.withElems ek fa ta qt fu fl tot) rfl rfl hA hr hk
+        show Rel O P N R E T0 (S.withRefs ek fa ta qt fu fl tot rf) (ek i) v v'
+        rw [he]; exact rel_ctors (S := S) (S' := S.withRefs ek fa ta qt fu fl tot rf) rfl rfl hA hr hk
     relK := fun i v v' hr => by
       rcases hE i with he | ⟨he, hk⟩
       · rw [he]; exact .elem i v v' hr
       · have := h.relK i v v' hr
-        change Rel O P N R E T0 (S.withElems ek fa ta qt fu fl tot) (ek i) v v' at this
+        change Rel O P N R E T0 (S.withRefs ek fa ta qt fu fl tot rf) (ek i) v v' at this
         rw [he] at this
-        exact rel_ctors (S := S.withElems ek fa ta qt fu fl tot) (S' := S) rfl rfl hA this hk
+        exact rel_ctors (S := S.withRefs ek fa ta qt fu fl tot rf) (S' := S) rfl rfl hA this hk
     keyK := fun k ⟨A', hA', hk⟩ => by
       obtain ⟨E', h'⟩ := h.keyK k ⟨A', hA', hk⟩
       refine ⟨E', ?_⟩
-      have e : Dom (Rel O P N R E T0 S k) = Dom (Rel O P N R E T0 (S.withElems ek fa ta qt fu fl tot) k) := by
+      have e : Dom (Rel O P N R E T0 S k) = Dom (Rel O P N R E T0 (S.withRefs ek fa ta qt fu fl tot rf) k) := by
         funext v
         exact propext (exists_congr fun v' =>
-          ⟨fun hr => rel_ctors (S := S) (S' := S.withElems ek fa ta qt fu fl tot) rfl rfl hA' hr hk,
-            fun hr => rel_ctors (S := S.withElems ek fa ta qt fu fl tot) (S' := S) rfl rfl hA' hr hk⟩)
+          ⟨fun hr => rel_ctors (S := S) (S' := S.withRefs ek fa ta qt fu fl tot rf) rfl rfl hA' hr hk,
+            fun hr => rel_ctors (S := S.withRefs ek fa ta qt fu fl tot rf) (S' := S) rfl rfl hA' hr hk⟩)
       rw [e]
       exact h' }
 
@@ -203,8 +212,8 @@ theorem invAlike_move {O : Oracle} {Ps P : Program} {N : Names} {R : Nat → Val
     {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {s : Id} {args : List Ty}
     {k : Kind} {A : Id → Bool} (hA : S.fo A) (hk : foKind A k = true)
     (h : InvAlike O Ps P N R E T0 S s args k) :
-    InvAlike O Ps P N R E T0 (S.withElems ek fa ta qt fu fl tot) s args k :=
-  fun g hg v v' hv => h g hg v v' (rel_ctors (S := S.withElems ek fa ta qt fu fl tot) (S' := S) rfl rfl hA hv hk)
+    InvAlike O Ps P N R E T0 (S.withRefs ek fa ta qt fu fl tot rf) s args k :=
+  fun g hg v v' hv => h g hg v v' (rel_ctors (S := S.withRefs ek fa ta qt fu fl tot rf) (S' := S) rfl rfl hA hv hk)
 
 /-- So do the predicates of `pred`, at kinds without functions. -/
 theorem predsAlike_move {O : Oracle} {Ps P : Program} {N : Names} {R : Nat → Value → Value → Prop}
@@ -212,9 +221,9 @@ theorem predsAlike_move {O : Oracle} {Ps P : Program} {N : Names} {R : Nat → V
     {pred : Kind → Id → Expr → Expr → Prop} {tys tys' : List TypeBinding} {A : Id → Bool}
     (hA : S.fo A) (hk : ∀ k x p p', pred k x p p' → foKind A k = true)
     (h : PredsAlike O Ps P N R E T0 S pred tys tys') :
-    PredsAlike O Ps P N R E T0 (S.withElems ek fa ta qt fu fl tot) pred tys tys' :=
+    PredsAlike O Ps P N R E T0 (S.withRefs ek fa ta qt fu fl tot rf) pred tys tys' :=
   fun k x p p' hp vars vars' v v' hv =>
-    h k x p p' hp vars vars' v v' (rel_ctors (S := S.withElems ek fa ta qt fu fl tot) (S' := S) rfl rfl hA hv
+    h k x p p' hp vars vars' v v' (rel_ctors (S := S.withRefs ek fa ta qt fu fl tot rf) (S' := S) rfl rfl hA hv
       (hk k x p p' hp))
 
 end Move
@@ -292,24 +301,40 @@ theorem sigOf_quant_ge {i : Nat} (h : ¬ i < top C) (hq : (sigOf C).quant i = tr
 
 end Coverage
 
+/-- The sorts without functions don't depend on the predicates of refined types. -/
+theorem foOf_noPreds (S : CSig) : foOf S.noPreds = foOf S := by
+  have h : ∀ n A, foSorts.go S.noPreds n A = foSorts.go S n A := fun n => by
+    induction n with
+    | zero => exact fun _ => rfl
+    | succ n ih =>
+      intro A
+      rw [foSorts.go, foSorts.go]
+      simp only [ih]
+      rfl
+  funext s
+  exact congrArg (fun A : List Id => !S.allCtors.any (fun e => e.2.1 == s) || A.contains s) (h _ _)
+
+/-- `sigOf C` without the predicates of refined types. -/
+noncomputable def bareOf (C : Coverage) : Sig := { sigOf C with refine := C.sig.noPreds.sig.refine }
+
 /-- The typing in the encoded program at the encodings of the types of elements that quantifiers may
 range over is determined. -/
 def ElemsFixed (O : Oracle) (C : Coverage) (Re : InputRead) : Prop :=
-  ∀ T k, ElemOf (sigOf C) C.names (fun _ => false) (fun s args k => (s, args, k) ∈ C.ranges) (elemsAt C)
+  ∀ T k, ElemOf (bareOf C) C.names (fun _ => false) (fun s args k => (s, args, k) ∈ C.ranges) (elemsAt C)
     (κOf C) T k → erase T = T → noBag C.names T = true → ∀ n, Fixed O Re.program (encTy C.names T) n
 
 open Inox.Local in
 /-- What `Coverage.encoded` assumes of the elements of bags (`Base`), in the signature `sigOf C` of
-the encoder of the coverage and with the elements `elemsAt C`, from the checks of the coverage and
+the encoder of the coverage without the predicates of refined types (`bareOf C`) and with the elements `elemsAt C`, from the checks of the coverage and
 what the programs give of its signature: the definitions of its constructors and sorts, that they
 have no functions in them (`hA`) and the bags whose equality needs no more fuel (`hf`), the
 functions that predicates call (`hC`), and the invariants (`hI`) and predicates (`hR`) of the sorts
 that quantifiers range over. -/
-theorem base_sigOf {O : Oracle} (hO : O.Sound) {L : BagLink} {C : Coverage} {R0 Re : InputRead}
+theorem base_bareOf {O : Oracle} (hO : O.Sound) {L : BagLink} {C : Coverage} {R0 Re : InputRead}
     (hTW : O.Answered) (hSo : C.sig.sig.Ok) (hnames : C.names = L.N)
-    (hb : bagsCheck L.N L.inv L.bi L.eq L.b1 L.b2 Re.program = true) (hel : elemsOk C = true)
-    (hF : rangesCheck L.N C.sig C.refs (elemTy C.elems) C.ranges R0.program Re.program = true)
-    (hcmp : (C.sig.cmpArgs.isEmpty || R0.extEq == Re.extEq) = true) (hp : C.sig.preds = [])
+    (hb : bagsCheck L.N L.inv L.bi L.eq L.b1 L.b2 Re.program = true) (hel : elemsOk C.plain = true)
+    (hF : rangesCheck L.N C.sig.noPreds C.refs (elemTy C.elems) C.ranges R0.program Re.program = true)
+    (hcmp : (C.sig.cmpArgs.isEmpty || R0.extEq == Re.extEq) = true)
     (hbl : belowCheck C = true)
     (hC : Inox.CallPred.Same C.sig.sig.calls R0.program Re.program)
     (cS : ∀ c s fs, C.sig.sig.ctors c = some (s, fs) → CtorIn C.sig.sig.invs c s fs R0.program)
@@ -322,55 +347,61 @@ theorem base_sigOf {O : Oracle} (hO : O.Sound) {L : BagLink} {C : Coverage} {R0 
     (hA : C.sig.sig.fo (foOf C.sig))
     (hf : ∀ i, C.sig.sig.flatElem i = true → Nb C.sig.sig (elemKindAt C.sig i))
     (hI : ∀ {R E}, BaseCore O R0.program Re.program C.names R E (elemsAt C)
-      C.sig.sig L.inv L.bi L.eq L.b1 L.b2 → ∀ s args k, (s, args, k) ∈ C.ranges →
-        InvAlike O R0.program Re.program C.names R E (elemsAt C) C.sig.sig s args k)
+      C.sig.noPreds.sig L.inv L.bi L.eq L.b1 L.b2 → ∀ s args k, (s, args, k) ∈ C.ranges →
+        InvAlike O R0.program Re.program C.names R E (elemsAt C) C.sig.noPreds.sig s args k)
     (hR : ∀ {R E}, BaseCore O R0.program Re.program C.names R E (elemsAt C)
-      C.sig.sig L.inv L.bi L.eq L.b1 L.b2 → ∀ s args tps, args.length = tps.length →
-        PredsAlike O R0.program Re.program C.names R E (elemsAt C) C.sig.sig
+      C.sig.noPreds.sig L.inv L.bi L.eq L.b1 L.b2 → ∀ s args tps, args.length = tps.length →
+        PredsAlike O R0.program Re.program C.names R E (elemsAt C) C.sig.noPreds.sig
           (fun k x p p' => (k, x, p, p') ∈ refsFor C.refs s args tps) (bind_types tps args [])
             (bind_types tps (encTys C.names args) [])) :
     Base O R0.program Re.program C.names
-      (elems O R0.program Re.program C.names (elemsAt C) (sigOf C) (κOf C))
-      (fun _ => veq O R0.program) (elemsAt C) (sigOf C)
+      (elems O R0.program Re.program C.names (elemsAt C) (bareOf C) (κOf C))
+      (fun _ => veq O R0.program) (elemsAt C) (bareOf C)
       L.inv L.bi L.eq L.b1 L.b2 ∧
       ElemsFixed O C Re := by
   unfold ElemsFixed
   rw [hnames] at hI hR ⊢
+  have qlt : ∀ {i}, i < top C → (bareOf C).quant i = C.sig.sig.quant i := sigOf_quant_lt
+  have elt : ∀ {i}, i < top C → (bareOf C).elemKind i = C.sig.sig.elemKind i := sigOf_elemKind_lt
+  have ege : ∀ {i}, ¬ i < top C → (bareOf C).elemKind i = κOf C i := sigOf_elemKind_ge
+  have eag : ∀ {i}, ¬ i < top C → foKind (foOf C.sig) (kindOf (K_of C) (elemsAt C i)) = true := fun h => (elemsAt_ge h).2.2
   obtain ⟨hN, hP, hS, hQ, -, -, h12, hW, hoT, hoW⟩ := bagsCheck_sound hb
   have ok := fun i => by
     have h := elemOk_all hel i
     simp only [elemOk, Bool.and_eq_true] at h
     exact h
+  have okf : ∀ i, foKind (foOf C.sig) (elemKindAt C.sig i) = true := fun i =>
+    foOf_noPreds C.sig ▸ (ok i).1.1.2
   simp only [belowCheck, Bool.and_eq_true, List.all_eq_true, List.mem_range] at hbl
   obtain ⟨⟨⟨⟨hbe, hbr⟩, hbc⟩, hbp⟩, hbf⟩ := hbl
   have hbe : ∀ i, i < top C → kindBelow (top C) (elemKindAt C.sig i) = true := hbe
   have hT : ∀ i, i < top C → elemsAt C i = elemTy C.elems i := fun i h => elemsAt_lt h
   have hκ : ∀ i, i < top C → κOf C i = elemKindAt C.sig i := fun i h => κOf_lt h
-  have hE : ∀ i, C.sig.sig.elemKind i = .elem i ∨ ((sigOf C).elemKind i = C.sig.sig.elemKind i ∧
+  have hE : ∀ i, C.sig.sig.elemKind i = .elem i ∨ ((bareOf C).elemKind i = C.sig.sig.elemKind i ∧
       foKind (foOf C.sig) (C.sig.sig.elemKind i) = true) := fun i => by
     by_cases hi : i < top C
-    · rcases elemKind_or _ (elemOk_all hel i) with h | h
+    · rcases elemKind_or (S := C.sig.noPreds) (elemOk_all hel i) with h | h
       · exact .inl h
-      · exact .inr ⟨sigOf_elemKind_lt hi, h ▸ (ok i).1.1.2⟩
+      · exact .inr ⟨elt hi, h ▸ okf i⟩
     · exact .inl (sig_elemKind_ge hi)
-  have hsF := sortsOf_move (ek := (sigOf C).elemKind) (fa := (sigOf C).funsAt)
-    (ta := (sigOf C).totalAt) (qt := (sigOf C).quant) (fu := (sigOf C).funs) (fl := (sigOf C).flat)
-    (tot := (sigOf C).total) (T0' := elemsAt C) (κ' := κOf C) hT hκ hbe
+  have hsF := sortsOf_move (S := C.sig.noPreds.sig) (κ := elemKindAt C.sig.noPreds) (ek := (bareOf C).elemKind) (fa := (bareOf C).funsAt)
+    (ta := (bareOf C).totalAt) (qt := (bareOf C).quant) (fu := (bareOf C).funs) (fl := (bareOf C).flat)
+    (tot := (bareOf C).total) (T0' := elemsAt C) (κ' := κOf C) hT hκ hbe
     (fun s args k h => (hbr _ h).1)
     (fun c s fs h => hbc _ (lookup_mem h))
-    (fun c s fs h => hbp _ (lookup_mem h)) (rangesCheck_sound hF)
-  exact base_exists_fixed (S := sigOf C) (κ := κOf C) (A := foOf C.sig) (oks := fun _ => false)
+    (fun c s fs h => hbp _ (lookup_mem h)) (rangesCheck_sound (S := C.sig.noPreds) hF)
+  exact base_exists_fixed (S := bareOf C) (κ := κOf C) (A := foOf C.sig) (oks := fun _ => false)
     hO hTW hN hP hS hW hoT hoW hQ h12 hSo hC
     cS cP pS pP hm sS sP
     (fun i => by
       by_cases hi : i < top C
-      · rw [sigOf_elemKind_lt hi, κOf_lt hi]; exact elemKind_or _ (elemOk_all hel i)
-      · exact .inr (sigOf_elemKind_ge hi))
+      · rw [elt hi, κOf_lt hi]; exact elemKind_or (S := C.sig.noPreds) (elemOk_all hel i)
+      · exact .inr (ege hi))
     hA
     (fun i => by
       by_cases hi : i < top C
-      · rw [κOf_lt hi]; exact (ok i).1.1.2
-      · simp only [κOf, hi, ↓reduceIte]; exact (elemsAt_ge hi).2.2)
+      · rw [κOf_lt hi]; exact okf i
+      · simp only [κOf, hi, ↓reduceIte]; exact eag hi)
     (fun i h => by
       by_cases hi : i < top C
       · rw [κOf_lt hi]; exact hf i h
@@ -393,13 +424,13 @@ theorem base_sigOf {O : Oracle} (hO : O.Sound) {L : BagLink} {C : Coverage} {R0 
       by_cases hi : i < top C
       · rw [hT i hi, ← hnames]; exact (ok i).1.1.1.2
       · rw [← hnames]; exact (elemsAt_ge hi).2.1)
-    (plainSorts_none _) (plainSorts_none _) hsF (rangesCheck_moves hF hO)
+    (plainSorts_none _) (plainSorts_none _) hsF (rangesCheck_moves (S := C.sig.noPreds) hF hO)
     (fun hB s args k hr =>
-      invAlike_move hA (hbr _ hr).2 (hI (BaseCore.restrict hA hE hB) s args k hr))
-    (fun hB s args _ tps _ hl => predsAlike_move hA
+      invAlike_move (S := C.sig.noPreds.sig) hA (hbr _ hr).2 (hI (BaseCore.restrict hA hE hB) s args k hr))
+    (fun hB s args _ tps _ hl => predsAlike_move (S := C.sig.noPreds.sig) hA
       (fun k x p p' h => by
         obtain ⟨L', rs, hm', hr'⟩ := refsFor_mem h
-        exact hbf _ hm' _ hr')
+        exact hbf (_, _, _, L', rs) hm' (k, x, p, p') hr')
       (hR (BaseCore.restrict hA hE hB) s args tps hl))
     (fun i hi => by
       by_cases hlt : i < top C
@@ -407,34 +438,119 @@ theorem base_sigOf {O : Oracle} (hO : O.Sound) {L : BagLink} {C : Coverage} {R0 
       · obtain ⟨a, he, hk⟩ := sigOf_quant_ge hlt hi
         rw [he, hk]
         exact ⟨.tparam a, fun _ => rfl⟩
-      rw [sigOf_quant_lt hlt] at hi
+      rw [qlt hlt] at hi
       have h := (ok i).2
-      simp only [show C.sig.sig.quant i = true from hi, Bool.not_true, Bool.false_or] at h
+      simp only [show C.plain.sig.sig.quant i = true from hi, Bool.not_true, Bool.false_or] at h
       rw [Bool.and_eq_true] at h
       rw [hT i hlt, hκ i hlt]
       refine ⟨elemOf_move hT hκ hbe (hnames ▸ elemOfCheck_sound _ h.1) (hbe i hlt), fun he => ?_⟩
-      rw [sigOf_elemKind_lt hlt] at he
-      simpa [he] using h.2)
-    (fun _ _ _ _ _ ⟨_, h, _⟩ => by simp [hp] at h)
+      rw [elt hlt] at he
+      have h := h.2
+      rwa [show C.plain.sig.sig.elemKind i = _ from he, Bool.false_or] at h)
+    (fun _ _ _ _ _ ⟨_, h, _⟩ => by cases h)
 
-/-- `base_sigOf` where the coverage is checked (`coverCheck`), for a coverage without predicates of
-refined types, given its functions at the elements `elemsAt C` (`hFs`, from `funsDefs_elemsAt`) and the interpretations of the
+/-- The elements of bags relate alike whatever the predicates of refined types, as they hold no
+functions. -/
+theorem elems_refine {O : Oracle} {Ps P : Program} {N : Names} {T0 : Nat → Ty} {S : Sig} {κ : Nat → Kind}
+    {A : Id → Bool} (hA : S.fo A) (hk : ∀ i, foKind A (κ i) = true)
+    (r : (Nat → Ty → Prop) → Kind → Id → Expr → Expr → Prop) :
+    elems O Ps P N T0 { S with refine := r } κ = elems O Ps P N T0 S κ := by
+  have h : ∀ n, stage O Ps P N T0 { S with refine := r } κ n = stage O Ps P N T0 S κ n := fun n => by
+    induction n with
+    | zero => rfl
+    | succ n ih =>
+      funext i v v'
+      simp only [stage, ih]
+      exact propext ⟨fun h => rel_ctors (S := { S with refine := r }) (S' := S) rfl rfl hA h (hk i),
+        fun h => rel_ctors (S := S) (S' := { S with refine := r }) rfl rfl hA h (hk i)⟩
+  funext i v v'
+  simp only [elems, h]
+
+/-- The kinds of the elements of `sigOf C` have no functions. -/
+theorem κOf_fo {C : Coverage} (hel : elemsOk C.plain = true) (i : Nat) : foKind (foOf C.sig) (κOf C i) = true := by
+  by_cases hi : i < top C
+  · have ok := elemOk_all hel i
+    simp only [elemOk, Bool.and_eq_true] at ok
+    rw [κOf_lt hi, ← foOf_noPreds]
+    exact ok.1.1.2
+  · simp only [κOf, hi, ↓reduceIte]
+    exact (elemsAt_ge hi).2.2
+
+/-- The kind of an element of `sigOf C` is the element or has no functions. -/
+theorem sigOf_elemKind_fo {C : Coverage} (hel : elemsOk C.plain = true) (i : Nat) :
+    foKind (foOf C.sig) ((sigOf C).elemKind i) = true := by
+  by_cases hi : i < top C
+  · rw [sigOf_elemKind_lt hi]
+    have ok := elemOk_all hel i
+    rcases elemKind_or _ ok with h | h
+    · change C.sig.sig.elemKind i = _ at h
+      rw [h]; rfl
+    · change C.sig.sig.elemKind i = elemKindAt C.sig i at h
+      rw [h, ← κOf_lt hi]
+      exact κOf_fo hel i
+  · rw [sigOf_elemKind_ge hi]
+    exact κOf_fo hel i
+
+/-- `Base` at `sigOf C`, from the one without the predicates of refined types. -/
+theorem base_refined {O : Oracle} {C : Coverage} (hok : C.Ok) {Ps P : Program}
+    {R : Nat → Value → Value → Prop} {E : Nat → Value → Value → Bool} {inv bi eq b1 b2 : Id}
+    (hel : elemsOk C.plain = true) (hA : C.sig.sig.fo (foOf C.sig))
+    (hFs : C.FunsDefs O Ps P (elemsAt C))
+    (hB : Base O Ps P C.names R E (elemsAt C) (bareOf C) inv bi eq b1 b2) :
+    Base O Ps P C.names R E (elemsAt C) (sigOf C) inv bi eq b1 b2 := by
+  have hE : ∀ i, C.sig.noPreds.sig.elemKind i = .elem i ∨
+      ((bareOf C).elemKind i = C.sig.noPreds.sig.elemKind i ∧
+        foKind (foOf C.sig) (C.sig.noPreds.sig.elemKind i) = true) := fun i => by
+    by_cases hi : i < top C
+    · have h := sigOf_elemKind_lt hi
+      exact .inr ⟨h, h ▸ sigOf_elemKind_fo hel i⟩
+    · exact .inl (sig_elemKind_ge (C := C) hi)
+  have hq : ∀ i, C.sig.sig.quant i = true → (sigOf C).quant i = true := fun i h => by
+    have hi : i < top C := by
+      by_contra hi
+      rw [sig_quant_ge hi] at h
+      cases h
+    rw [sigOf_quant_lt hi]
+    exact h
+  have h0 : BaseCore O Ps P C.names R E (elemsAt C) C.sig.noPreds.sig inv bi eq b1 b2 :=
+    BaseCore.restrict (S := C.sig.noPreds.sig) (A := foOf C.sig) hA hE hB.toBaseCore
+  have h1 : Base O Ps P C.names R E (elemsAt C) C.sig.noPreds.sig inv bi eq b1 b2 :=
+    { h0 with
+      typed := fun i h => hB.typed i (hq i h)
+      inhab := fun i h hk => hB.inhab i (hq i h) (by
+        have hi : i < top C := by
+          by_contra hi
+          have := sig_quant_ge (C := C) hi
+          exact absurd h (by rw [show C.sig.noPreds.sig.quant i = _ from this]; exact Bool.false_ne_true)
+        rwa [show (bareOf C).elemKind i = _ from sigOf_elemKind_lt hi])
+      refined := fun _ _ _ _ _ ⟨_, h, _⟩ => by cases h }
+  have h2 := Coverage.base hok h1 hFs
+  have hp := hok.2.2.2.1
+  simp only [predsCheck, Bool.or_eq_true, List.isEmpty_iff, Bool.and_eq_true, List.all_eq_true] at hp
+  refine hB.under (S' := sigOf C) (fun i => ⟨_, hA, sigOf_elemKind_fo hel i⟩)
+    fun Te k x p p' hr tys tys' hT vars vars' v v' hv => ?_
+  refine h2.refined Te k x p p' hr tys tys' (hT.mono hq) vars vars' v v' ?_
+  obtain ⟨L, hm, rfl⟩ := hr
+  rcases hp with hp | ⟨-, hp⟩
+  · rw [hp] at hm; cases hm
+  have h := hp _ hm
+  simp only [predOk, Bool.and_eq_true] at h
+  obtain ⟨A, hA', hk⟩ := foCheck_sound h.1
+  exact rel_ctors (S := sigOf C) (S' := C.sig.sig) rfl rfl hA' hv hk
+
+/-- `base_sigOf` where the coverage is checked (`coverCheck`), given its functions at the elements `elemsAt C` (`hFs`, from `funsDefs_elemsAt`) and the interpretations of the
 encoded input (`hi`). -/
 theorem coverCheck_base_sigOf {O : Oracle} (hO : O.Sound) (hTW : O.Answered) {L : BagLink}
     {C : Coverage} (hok : C.Ok) {R0 Re : InputRead} (h : coverCheck L C R0 Re = true)
-    (hp : C.sig.preds = []) (hbl : belowCheck C = true)
-    (hFs : C.FunsDefs O R0.program Re.program (elemsAt C)) (hi : Interprets Re.interps (mergeInterps C.sig Re)) :
+    (hbl : belowCheck C = true)
+    (hFs : C.FunsDefs O R0.program Re.program (elemsAt C)) (hi : Interprets Re.interps (mergeInterps C.plain.sig Re)) :
     Base O R0.program Re.program C.names
       (elems O R0.program Re.program C.names (elemsAt C) (sigOf C) (κOf C))
       (fun _ => veq O R0.program) (elemsAt C) (sigOf C)
       L.inv L.bi L.eq L.b1 L.b2 ∧
       ElemsFixed O C Re := by
-  have e : C.sig.noPreds = C.sig := by unfold CSig.noPreds; rw [← hp]
-  have hpl : C.plain = C := by simp only [Coverage.plain, e]
-  simp only [coverCheck, Bool.and_eq_true, decide_eq_true_eq, List.isEmpty_iff] at h
+  simp only [coverCheck, Bool.and_eq_true, decide_eq_true_eq] at h
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hnames, hb⟩, hsig⟩, hel⟩, hF⟩, -⟩, hcmp⟩, -⟩, -⟩, -⟩, -⟩ := h
-  rw [hpl] at hel hsig
-  rw [e] at hF
   simp only [programsCheck, Bool.and_eq_true] at hsig
   obtain ⟨⟨⟨⟨⟨⟨⟨hm, hfo⟩, hnb⟩, hc0⟩, hce⟩, hs0⟩, hse⟩, -⟩ := hsig
   have hTe : ∀ i T, (i, T) ∈ C.elems → O.resolve [] T = elemsAt C i := by
@@ -442,48 +558,39 @@ theorem coverCheck_base_sigOf {O : Oracle} (hO : O.Sound) (hTW : O.Answered) {L 
     have h := hel
     simp only [elemsOk, Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq] at h
     have hi := h.1 _ hm
-    rw [elemsAt_lt hi.1]
-    exact elems_res hO hel i T hm
+    rw [elemsAt_lt (C := C) hi.1]
+    exact elems_res (C := C.plain) hO hel i T hm
   have ok := fun i => by
     have h := elemOk_all hel i
     simp only [elemOk, Bool.and_eq_true] at h
     exact h
-  exact base_sigOf hO hTW (sigOk_sound (S := C.sig) hok.1) hnames hb hel hF hcmp hp hbl
+  have hA : C.sig.sig.fo (foOf C.sig) := foOf_noPreds C.sig ▸ fo_of (S := C.sig.noPreds) hfo
+  have hf : ∀ i, C.sig.sig.flatElem i = true → Nb C.sig.sig (elemKindAt C.sig i) := fun i hi => by
+    have h := (ok i).1.2
+    rw [show C.plain.sig.sig.flatElem i = true from hi, Bool.not_true, Bool.false_or] at h
+    exact ⟨nbOf C.sig.noPreds, nb_of (S := C.sig.noPreds) hnb, h⟩
+  obtain ⟨hB, hfx⟩ := base_bareOf hO hTW (sigOk_sound (S := C.sig) hok.1) hnames hb hel hF hcmp hbl
     (Coverage.funs_parts hok hFs).2.2
-    (ctors_of hc0) (ctors_of hce) (pctors_of hc0) (pctors_of hce)
-    (fun f g h => mergeIn_of hm hi _ f g h) (sorts_of hs0) (sorts_of hse)
-    (fo_of hfo)
-    (fun i hi => ⟨nbOf C.sig, nb_of hnb, by simpa [hi] using (ok i).1.2⟩)
-    (fun hB s args k hr => by
-      have := C.invs hok (e ▸ hB) hFs hTe hr
-      rwa [e] at this)
-    (fun hB s args tps hl => by
-      have := C.fields hok (e ▸ hB) hFs hTe (s := s) hl
-      rwa [e] at this)
+    (ctors_of (S := C.sig.noPreds) hc0) (ctors_of (S := C.sig.noPreds) hce)
+    (pctors_of (S := C.sig.noPreds) hc0) (pctors_of (S := C.sig.noPreds) hce)
+    (fun f g h => mergeIn_of (S := C.sig.noPreds) hm hi (elemsAt C) f g h)
+    (sorts_of (S := C.sig.noPreds) hs0) (sorts_of (S := C.sig.noPreds) hse) hA hf
+    (fun hB s args k hr => C.invs hok hB hFs hTe hr)
+    (fun hB s args tps hl => C.fields hok hB hFs hTe (s := s) hl)
+  refine ⟨?_, hfx⟩
+  rw [← elems_refine (S := sigOf C) hA (κOf_fo hel) C.sig.noPreds.sig.refine]
+  exact base_refined hok hel hA hFs hB
 
 /-- The constructors of `sigOf C` have no functions in their fields, and nor do the kinds of the
 elements that quantifiers range over, where the checks hold. -/
 theorem coverCheck_fo_sigOf {L : BagLink} {C : Coverage} {R0 Re : InputRead}
-    (h : coverCheck L C R0 Re = true) (hp : C.sig.preds = []) :
+    (h : coverCheck L C R0 Re = true) :
     (sigOf C).fo (foOf C.sig) ∧
       ∀ i, (sigOf C).quant i = true → foKind (foOf C.sig) ((sigOf C).elemKind i) = true := by
-  have e : C.sig.noPreds = C.sig := by unfold CSig.noPreds; rw [← hp]
-  have hpl : C.plain = C := by simp only [Coverage.plain, e]
-  simp only [coverCheck, Bool.and_eq_true, decide_eq_true_eq, List.isEmpty_iff] at h
+  simp only [coverCheck, Bool.and_eq_true, decide_eq_true_eq] at h
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, -⟩, hsig⟩, hel⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩ := h
-  rw [hpl] at hel hsig
   simp only [programsCheck, Bool.and_eq_true] at hsig
   obtain ⟨⟨⟨⟨⟨⟨⟨-, hfo⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩ := hsig
-  refine ⟨fo_of hfo, fun i hq => ?_⟩
-  by_cases hi : i < top C
-  · rw [sigOf_elemKind_lt hi]
-    have ok := elemOk_all hel i
-    rcases elemKind_or _ ok with h | h
-    · rw [h]; rfl
-    · simp only [elemOk, Bool.and_eq_true] at ok
-      rw [h]
-      exact ok.1.1.2
-  · obtain ⟨a, -, hk⟩ := sigOf_quant_ge hi hq
-    rw [sigOf_elemKind_ge hi, hk]; rfl
+  exact ⟨foOf_noPreds C.sig ▸ fo_of (S := C.sig.noPreds) hfo, fun i _ => sigOf_elemKind_fo hel i⟩
 
 end Inox.BagInput
