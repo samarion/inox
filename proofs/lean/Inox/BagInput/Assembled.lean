@@ -12,7 +12,8 @@ input (`Oracle.AdmitsLams`; `InputRead.lams Re` in the assembly), and under whic
 
 The oracle is `fnOracle`. The facts that remain to be derived from checks are hypotheses here:
 `FnsForward` (from `fnsForward_of`, where `AdmHooks` and `Ann` remain), `FnsEncoded` (where `congr`
-remains), and the hypotheses of `encOracle_admitsLams` for the lambdas of the encoded input.
+remains), and the hypotheses of `encOracle_admitsLams` for the lambdas of the encoded input other than
+`hG` (`fnKindsIbCheck`) and `hA` (`fnKinds_admits`, from `fnKindsAdmitCheck`).
 -/
 
 namespace Inox.BagInput
@@ -41,6 +42,53 @@ theorem fnKindsIbCheck_sound {N : Names} {G : List (Ty × Kind)} (h : fnKindsIbC
 section
 variable {O : Oracle} {L : BagLink} {C : Coverage} {R0 Re : InputRead}
 
+/-- What `fnKinds_admits` takes of the types of functions of a coverage: they are without refinements,
+types of functions of kinds of functions, and the arguments of compared functions are of `ArgTy`. -/
+def fnKindsAdmitCheck (C : Coverage) (S : CSig) (Te : Types) : Bool :=
+  C.fnKinds.all fun p => tyEq (erase p.1) p.1 && match p.1, p.2 with
+    | .FunctionType ts _, .fn ks _ => !S.sig.cmpArgs ks || argTyCheck C.names S Te (.TupleType ts) (.tuple ks)
+    | _, _ => false
+
+theorem tysAt_empty {O O' : Oracle} (hO : O.Sound) (hO' : O'.Sound) {N : Names} {Te : Nat → Ty → Prop}
+    {T0 : Nat → Ty} (h : TysAt O N Te T0 [] []) : TysAt O' N Te T0 [] [] :=
+  ⟨fun i T hT => by rw [Inox.Bridge.resolve_empty hO']; rw [← Inox.Bridge.resolve_empty hO T]; exact h.1 i T hT,
+    fun i T hT => by
+      rw [Inox.Bridge.resolve_empty hO']; rw [← Inox.Bridge.resolve_empty hO (encTy N T)]; exact h.2.1 i T hT,
+    h.2.2⟩
+
+/-- The oracle `fnOracle` admits the encodings of the functions of the input at each type of functions
+of the coverage, and no others, where the checks hold. -/
+theorem fnKinds_admits (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hok : C.Ok)
+    (h : coverCheck L C R0 Re = true) (hc : sigOfCheck C = true) (hne : R0.program ≠ Re.program)
+    {Ls : List LambdaEntry} (hf : FnsForward O C R0 Re Ls) {S : CSig} (hS : S.sig = sigOf C)
+    {Te : Types} (hTy : TysAt O C.names (TeOf Te) (elemsAt C) [] [])
+    (hk : fnKindsAdmitCheck C S Te = true) :
+    ∀ t k, (t, k) ∈ C.fnKinds → Admits (fnOracle O C R0 Re Ls) R0.program Re.program C.names
+      (relAt O C R0 Re) (fun _ => veq O R0.program) (elemsAt C) (fun _ => False) (sigOf C) t k := by
+  have hO1 : (fnOracle O C R0 Re Ls).Sound := encOracle_sound hO hTW hR hne
+  have hT1 : (fnOracle O C R0 Re Ls).Answered := encOracle_answered hO hTW hR hne
+  obtain ⟨hp, hbl, hfs, hfa, -, hki⟩ := sigOfCheck_sound hc
+  have hB := coverCheck_base_sigOf hO1 hT1 hok h hp hbl hfs hfa
+  intro t k hm
+  have hk1 := List.all_eq_true.1 hk _ hm
+  simp only [Bool.and_eq_true] at hk1
+  obtain ⟨he, hk1⟩ := hk1
+  have he := tyEq_eq he
+  match t, k, hk1 with
+  | .FunctionType ts u, .fn ks k', hk1 =>
+    have := C.admits hok hO hTW hR hne hB.erased hf
+      (fun i ⟨_, _, _, hm⟩ _ _ h => ⟨1, by
+        simp only [stage]
+        rw [κOf_lt (hki _ _ _ hm)]
+        exact const_rel h⟩) (t := .FunctionType ts u) (k := .fn ks k')
+      ⟨hm, he, Te, [], [], ts, u, ks, k', tysAt_empty hO hO1 hTy, rfl,
+        (Inox.Bridge.resolve_empty hO1 _).symm, fun hcmp => by
+          rw [← hS] at hcmp
+          simp only [hcmp, Bool.not_true, Bool.false_or] at hk1
+          rw [← hS]
+          exact argTyCheck_sound _ (Nat.lt_succ_self _) hk1⟩
+    exact this
+
 /-- **A solution of the input with bags gives an oracle that admits the lambdas of the encoded input
 and a solution of the encoded input under it**, where the checks hold. -/
 theorem solution_admitsLams (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
@@ -60,11 +108,7 @@ theorem solution_admitsLams (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
     {S : CSig} (hS : S.sig = sigOf C) {Te : Types} {g : List (Id × Kind) → Expr → Kind}
     {lams : List (List Param × Expr)} {es : List LamEntry}
     (hcl : capLamsCheck C.names S Te g lams C.fnKinds es = true)
-    (hG : ∀ T k, (T, k) ∈ C.fnKinds → ∀ ts u, encTy C.names T = .FunctionType ts u →
-      (∀ t ∈ ts, intOrBool t = true) → intOrBool u = true →
-      T = .FunctionType ts u ∧ k = .fn (ts.map ibKind) (ibKind u))
-    (hA : ∀ t k, (t, k) ∈ C.fnKinds → Admits (fnOracle O C R0 Re Ls) R0.program Re.program C.names
-      (relAt O C R0 Re) (fun _ => veq O R0.program) (elemsAt C) (fun _ => False) (sigOf C) t k)
+    (hG : fnKindsIbCheck C.names C.fnKinds = true) (hk : fnKindsAdmitCheck C S Te = true)
     (hTy : TysAt O C.names (TeOf Te) (elemsAt C) [] [])
     (hArg : ∀ ts : List Ty, (∀ t ∈ ts, intOrBool t = true) → (sigOf C).cmpArgs (ts.map ibKind) = true →
       ArgTy (sigOf C) C.names (fun i T => T = elemsAt C i) (.TupleType ts) (.tuple (ts.map ibKind)))
@@ -83,7 +127,8 @@ theorem solution_admitsLams (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
     simp only [FnTyping.SameFns, InputRead.program, htot]
   refine ⟨fnOracle O C R0 Re Ls, encOracle_sound hO hTW hR hne, encOracle_answered hO hTW hR hne,
     encOracle_respects hO hTW hR hne, encOracle_extCoherent hO hR hne hE, ?_, solution_fns hO hTW hR hok h hc hne htot hf he hs⟩
-  exact encOracle_admitsLams hO hTW hR hne hsame ha hS hcl hG hA hTy hArg hin hP
+  exact encOracle_admitsLams hO hTW hR hne hsame ha hS hcl (fnKindsIbCheck_sound hG)
+    (fnKinds_admits hO hTW hR hok h hc hne hf hS hTy hk) hTy hArg hin hP
 
 end
 
