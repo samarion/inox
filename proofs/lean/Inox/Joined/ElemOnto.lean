@@ -18,8 +18,7 @@ one of its normal form (`kA_right`).
 
 namespace Inox.Joined
 
-open Inox.Semantics Inox.Lowered
-open Inox.Bridge hiding Has
+open Inox.Semantics Inox.Lowered Inox.Bridge
 open Inox.Encoded (IsPrim)
 
 /-- The values, smaller than `n`, of the datatypes of the query that the datatypes of `dom` and `dk`
