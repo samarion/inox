@@ -122,6 +122,15 @@ theorem qh_of_q {n : Int} {Γ : List (Id × Ty)} {env : Env} {e e' : Expr}
     · cases hf with
       | not h => exact .not (ih.1 h)
       | bool h => exact .bool (eval_of_q (.not ha) _ _ h)
+  | implies ha hb iha ihb =>
+    refine ⟨fun hh => ?_, fun hf => ?_⟩
+    · cases hh with
+      | impL h => exact .impL (iha.2 h)
+      | impR h => exact .impR (ihb.1 h)
+      | bool h => exact .bool (eval_of_q (.implies ha hb) _ _ h)
+    · cases hf with
+      | imp h h' => exact .imp (iha.1 h) (ihb.2 h')
+      | bool h => exact .bool (eval_of_q (.implies ha hb) _ _ h)
 
 /-- The assumptions of an expression that holds in the reading `QH` are true. -/
 theorem qh_conds_lt (hO : O.Sound) {n : Int} {Γ : List (Id × Ty)} {env : Env} :

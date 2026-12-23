@@ -137,6 +137,15 @@ def CodeOf (O : Oracle) (P : Program) (cd : Ty → Value → Int) (T : Ty) (v : 
     Prop :=
   (∃ T', erase T' = erase T ∧ cd T' v = j) ∨ DfltAt O P cd T v j
 
+/-- `CodeOf`, where an integer that is the code of no function value stands for the default one at the
+erased types of `dt` only. -/
+def CodeAt (O : Oracle) (P : Program) (cd : Ty → Value → Int) (dt : Ty → Prop) (T : Ty) (v : Value)
+    (j : Int) : Prop :=
+  (∃ T', erase T' = erase T ∧ cd T' v = j) ∨ dt (erase T) ∧ DfltAt O P cd T v j
+
+theorem CodeAt.codeOf {dt : Ty → Prop} {T : Ty} {v : Value} {j : Int} (h : CodeAt O P cd dt T v j) :
+    CodeOf O P cd T v j := h.imp id And.right
+
 theorem codeOf_cd (cd : Ty → Value → Int) (T : Ty) (v : Value) : CodeOf O P cd T v (cd T v) :=
   .inl ⟨T, rfl, rfl⟩
 

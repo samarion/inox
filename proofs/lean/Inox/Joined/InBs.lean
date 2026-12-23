@@ -42,7 +42,7 @@ theorem freeBodies_inBs : freeBodies R r (L.withInBs bs) = freeBodies R r L := r
 theorem linkProgram_inBs : linkProgram R r (L.withInBs bs) = linkProgram R r L := rfl
 
 theorem falseQ_inBs (S : LSig) (D : List Data) (Sq : List Sig) (Γt : List (Id × Ty))
-    (τok : TypGuards) (cg : List (Ty × Id × Bool)) (ω : List (Id × Id)) :
+    (τok : TypGuards) (cg : Wits) (ω : List (Id × Id)) :
     falseQ S R (L.withInBs bs) D Sq Γt τok cg ω = falseQ S R L D Sq Γt τok cg ω := by
   funext n
   induction n with
@@ -138,6 +138,7 @@ theorem plowOk_inBs : plowOk R r (L.withInBs bs) = plowOk R r L := by
   unfold plowOk
   simp only [plowTo_inBs]
 
+set_option maxHeartbeats 1000000 in
 theorem truthDefOk_inBs : truthDefOk R r (L.withInBs bs) = truthDefOk R r L := by
   funext q
   unfold truthDefOk truthDef
@@ -238,13 +239,33 @@ theorem lamFree_inBs : lamFree R r (L.withInBs bs) = lamFree R r L := by
   simp only [laCheck_inBs, wkeys_inBs]
   rfl
 
+theorem unintsCheck_inBs : unintsCheck R r (L.withInBs bs) = unintsCheck R r L := by
+  have hi : (L.withInBs bs).rkInsts R = L.rkInsts R := by
+    funext D
+    simp only [Link.rkInsts, sig_inBs]
+    rfl
+  have hd : deepParOk R r (L.withInBs bs) = deepParOk R r L := by
+    have h : deepSort R r (L.withInBs bs) = deepSort R r L := by
+      funext T A
+      simp only [deepSort, argN_inBs, hi]
+      rfl
+    funext T
+    simp only [deepParOk, h]
+    rfl
+  have hg : guardSortsOk R r (L.withInBs bs) = guardSortsOk R r L := by
+    simp only [guardSortsOk, hd]
+    rfl
+  simp only [unintsCheck, hg]
+  rfl
+
 set_option maxHeartbeats 1000000 in
 /-- No check reads the solution of the input that the link carries. -/
 theorem linkCheckAt_inBs : linkCheckAt R r (L.withInBs bs) = linkCheckAt R r L := by
   unfold linkCheckAt linkCheckWith qArms
   simp only [sig_inBs, ctx_inBs, wkeys_inBs, refinements_inBs, freeBodies_inBs, linkProgram_inBs,
     lowerOkW_inBs, plowOk_inBs, typGuards_inBs, typedAsmsOk_inBs, strippedOk_inBs, typFnsCheck_inBs,
-    truthDefOk_inBs, appCheckL_inBs, rappCheck_inBs, gtCheck_inBs, waCheck_inBs, lamFree_inBs]
+    truthDefOk_inBs, appCheckL_inBs, rappCheck_inBs, gtCheck_inBs, waCheck_inBs, lamFree_inBs,
+    unintsCheck_inBs]
   repeat' refine congrArg₂ Bool.and ?_ ?_
   all_goals rfl
 

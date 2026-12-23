@@ -293,14 +293,15 @@ end
 /-! ## Expressions of Boolean values -/
 
 /-- Whether the values of `e` are Booleans, `n` deep, where the facts hold: those of a call of a
-function of `Fact.boolFn`, of a variable of the kind of Booleans or of a let of a Boolean, and of
-the connectives and the comparisons. -/
+function of `Fact.boolFn`, of a variable of the type or the kind of Booleans or of a let of a
+Boolean, and of the connectives and the comparisons. -/
 def boolVal (cs : List Constructor) (Fs : List Fact) : Nat → Expr → Bool
   | 0, _ => false
   | n + 1, e => boolShaped (n + 1) e ||
     match e with
     | .Variable x => Fs.any fun
       | .kinded _ y .bool => y == x
+      | .typed y T => y == x && Inox.Steps.Logic.isBoolTy T
       | .binds y v => y == x && boolVal cs Fs n v
       | _ => false
     | .FunctionInvocation f _ _ => Fs.any fun
@@ -310,7 +311,7 @@ def boolVal (cs : List Constructor) (Fs : List Fact) : Nat → Expr → Bool
       | some (_, .bool) => true
       | _ => false
     | .IfExpr _ a b => boolVal cs Fs n a && boolVal cs Fs n b
-    | .Assume _ a => boolVal cs Fs n a
+    | .Assume _ a | .PropAssume _ a => boolVal cs Fs n a
     | _ => false
 
 /-- `t` and `t'` have Boolean values, and the same results where their atoms do. -/
@@ -386,6 +387,12 @@ theorem boolVal_eval {Fs : List Fact} {fuel : Int} {env : Env}
         cases beq_iff_eq.mp h
         cases hw.symm.trans hx
         cases hk; exact ⟨_, rfl⟩
+      · next y T =>
+        simp only [Bool.and_eq_true, beq_iff_eq] at h
+        obtain ⟨rfl, h⟩ := h
+        obtain ⟨w, hw, ho⟩ := hh
+        cases hw.symm.trans hx
+        exact Inox.Steps.Logic.ofTy_bool h ho
       · next y u =>
         simp only [Bool.and_eq_true, beq_iff_eq] at h
         obtain ⟨rfl, h⟩ := h
@@ -427,6 +434,7 @@ theorem boolVal_eval {Fs : List Fact} {fuel : Int} {env : Env}
         · cases hv
       · cases hv
       · cases hv
+    · next p a => exact boolVal_eval hF n a h (Inox.FMono.feval_propAssume_body hv)
     · cases h
 
 /-- The double negation of an expression whose values are Booleans has its results. -/
@@ -584,7 +592,7 @@ def boolBody (B : List Id) : List Id → Expr → Bool
   | xs, .Variable x => xs.contains x
   | xs, .IfExpr _ a b => boolBody B xs a && boolBody B xs b
   | xs, .Let x v b => boolBody B (if boolBody B xs v then x :: xs else xs.filter (· != x)) b
-  | xs, .Assume _ b => boolBody B xs b
+  | xs, .Assume _ b | xs, .PropAssume _ b => boolBody B xs b
   | _, .FunctionInvocation f _ _ => B.contains f
   | _, e => boolShaped 1 e
 
@@ -680,6 +688,7 @@ theorem boolBody_eval {B : List Id} {fuel : Int}
       · cases hv
     · cases hv
     · cases hv
+  · next p b => exact boolBody_eval ihc b xs env v hx h (Inox.FMono.feval_propAssume_body hv)
   · next f tps es =>
     simp only [fevalA] at hv
     split at hv

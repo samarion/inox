@@ -2,7 +2,7 @@
 import Inox.Joined.ArgLow
 import Inox.Joined.Link
 import Inox.Joined.ScopedTyping
-import Inox.Joined.TcvOfTyped
+import Inox.Joined.TypedTy
 import Inox.Joined.TypedOfTy
 import Inox.Joined.TypingGraphTy
 

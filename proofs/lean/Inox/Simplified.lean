@@ -241,6 +241,8 @@ inductive Fact where
   | kinded (K : KindTab) (x : Id) (k : Lowered.LK)
   /-- the calls of the function `f` that have values have Boolean ones -/
   | boolFn (f : Id)
+  /-- no type argument binds a type parameter: the type parameters are uninterpreted sorts -/
+  | noTys
   | refines (t t' : Expr)
 
 /-- The expression of a fact that an expression is `true`. -/
@@ -269,6 +271,7 @@ def Fact.Holds (fuel : Int) (env : Env) (f : Fact) (A : Asm := asmC noGraph O P)
         ∃ s' fs, lookup_ctor (ctorsOf P) c = .Ok (.Constructor c s' fs)
   | .boolFn f => ∀ n tps tenv vs v, fcallA A noGraph O P n f tps tenv vs = .Ok v →
       ∃ b, v = .BoolV b
+  | .noTys => env_types env = []
   | .refines t t' => (∀ m env' e v, fuel ≤ m → fevalA A noGraph O P fuel env' e = .Ok v →
         fevalA A noGraph O P m env' e = .Ok v) ∧
       ∀ m v, fuel ≤ m → fevalA A noGraph O P m env t = .Ok v → fevalA A noGraph O P m env t' = .Ok v
@@ -692,6 +695,7 @@ theorem logicCheck_refines {Gs : List Fact} {t t' : Expr}
     | outer _ => cases he
     | kinded _ _ _ => cases he
     | boolFn _ => cases he
+    | noTys => cases he
     | refines _ _ => cases he
   unfold logicCheck at h
   simp only [Bool.and_eq_true, List.all_eq_true] at h
@@ -1147,6 +1151,7 @@ theorem equivCheck_equiv {Gs : List Fact} {t t' : Expr}
     | outer _ => cases he
     | kinded _ _ _ => cases he
     | boolFn _ => cases he
+    | noTys => cases he
     | refines _ _ => cases he
   unfold equivCheck at h
   simp only [Bool.and_eq_true, List.all_eq_true] at h
@@ -1267,6 +1272,7 @@ def Fact.keep (x : Id) (v : Expr) : Fact → Option Fact
   | .typed y T => if y != x then some (.typed y T) else none
   | .kinded K y k => if y != x then some (.kinded K y k) else none
   | .boolFn f => some (.boolFn f)
+  | .noTys => some .noTys
   | .refines t t' => if letAvoids x v t && letAvoids x v t' then some (.refines t t') else none
 
 /-- The facts in the body of `(let ((x v)) b)`, where `Fs` hold around it: that `x` has the value
@@ -2006,6 +2012,7 @@ theorem keep_hold (hA : Inox.FLocal.ALocal As) {fuel : Int} {env : Env} {x : Id}
   case typed y T => obtain ⟨hy, rfl⟩ := h; obtain ⟨u, h1, h2⟩ := hf; exact ⟨u, hl hy h1, h2⟩
   case kinded K y k => obtain ⟨hy, rfl⟩ := h; obtain ⟨u, h1, h2⟩ := hf; exact ⟨u, hl hy h1, h2⟩
   case boolFn f => subst h; exact hf
+  case noTys => subst h; cases env; exact hf
 
 theorem letFacts_hold (hA : Inox.FLocal.ALocal As) {Fs : List Fact} {fuel : Int} {env : Env} {x : Id} {v : Expr} {vv : Value}
     (hvv : fevalA As noGraph O P fuel env v = .Ok vv)
@@ -3256,6 +3263,7 @@ theorem expandCheck_refines {Fs : List Fact} {t t' : Expr} (h : expandCheck Fs t
     | outer _ => simp at hm
     | kinded _ _ _ => simp at hm
     | boolFn _ => simp at hm
+    | noTys => simp at hm
     | refines _ _ => simp at hm
     | binds y w =>
       simp only [Bool.and_eq_true, beq_iff_eq] at hm

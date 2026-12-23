@@ -131,7 +131,7 @@ def ekOf (τ : List (Id × Id)) (ds : Insts) : Ty → Option LK
   | .UnitType => some .unit
   | .RoundingModeType => some .rm
   | .BVType s w => if 0 < w then some (if s then .sbv w else .bv false w) else none
-  | .FPType e s => if 0 < e + s then some (.fp e s) else none
+  | .FPType e s => if 1 ≤ e ∧ 2 ≤ s then some (.fp e s) else none
   | .TypeParameter a => (τ.lookup a).map fun c => .wrap (a, c)
   | .ADTType s Us => if ds.rich s Us then some (.data (ds.name s (erase_all Us)))
     else if Us.isEmpty && ds s then some (.data s) else none
@@ -1565,13 +1565,20 @@ read of it: unlike `InputRead.program`, it doesn't depend on the interpretations
 def InputRead.sorted (R : InputRead) : Program :=
   .Program [] R.ctors R.sorts [] .NoFunctionEquality .PartialFunctions
 
+/-- The facts of the types of the variables of the input: they have values of these types, those of
+primitive types primitive values, and no type argument binds a type parameter; and which functions
+give Booleans. -/
+def InputRead.varFacts (R : InputRead) : List Fact :=
+  .noTys :: (Inox.Steps.Exact.boolFns R.funs).map .boolFn ++ R.vars.flatMap fun p => ((R.vars.lookup p.1).map fun T =>
+    Inox.Closures.tyFacts R.ctors R.sorts true p.1 (R.tyOf p.1 T)).getD []
+
 /-- The facts that hold of the variables of the input: they have values of their types, and
 those of primitive types have primitive values. -/
 def InputRead.facts (R : InputRead) : List Fact :=
-  R.vars.filterMap (fun p => (R.vars.lookup p.1).bind fun T =>
+  R.varFacts ++ (R.vars.filterMap (fun p => (R.vars.lookup p.1).bind fun T =>
       if isFunArrow T then none else some (.typed p.1 T)) ++
     R.vars.filterMap fun p => (R.vars.lookup p.1).bind fun T =>
-      if isPrimTy T then some (.prim p.1) else none
+      if isPrimTy T then some (.prim p.1) else none)
 
 /-- The types of values whose typing in Inox is that of `OfTy`: integers, Booleans, and
 datatypes without type arguments. -/
@@ -4302,7 +4309,7 @@ def InputRead.finalOf (R : InputRead) (q : Expr) : Expr :=
 /-- The constraints after their simplifications. -/
 def InputRead.final (R : InputRead) : List Expr := R.query.map R.finalOf
 
-theorem finalOf_refines {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (R : InputRead) (q : Expr) :
+theorem finalOf_refines {O : Oracle} (hO : O.Sound) (R : InputRead) (hTW : O.TypingWF R.program) (q : Expr) :
     Inox.Closures.RefinesT O R.program R.facts q (R.finalOf q) := by
   unfold InputRead.finalOf
   refine Inox.Closures.refinesT_trans hO ?_ fun fuel env r _ h =>
@@ -4383,10 +4390,10 @@ theorem finals_hold {O : Oracle} (hO : O.Sound) {R : InputRead} {env : Env}
   exact relax_refines hO R 100 q m env true (by simp) hm
 
 /-- What the constraint `q` is after the steps of its simplification that hold, each where those
-before it that hold have been taken, without the facts of the variables. -/
+before it that hold have been taken, with the facts of the types of the variables. -/
 def InputRead.partialOf (R : InputRead) (q : Expr) : Expr :=
   match R.simps.find? (fun p => exprEq 1000 p.1 q) with
-  | some (_, ss) => Inox.LamBodies.stepsPartialXL R.ctors R.sorts R.funs R.extEq [] ss q
+  | some (_, ss) => Inox.LamBodies.stepsPartialXL R.ctors R.sorts R.funs R.extEq R.varFacts ss q
   | none => q
 
 /-- The types of sets of a refinement whose predicate is `false`, whose only value is the empty
@@ -4407,7 +4414,7 @@ def InputRead.neEmpty (R : InputRead) : Expr → Bool
 /-- Whether a constraint of the input is, after the steps of its simplification that hold, one
 that never evaluates to `true`, or one of `neEmpty`. -/
 def InputRead.isFalse (R : InputRead) : Bool :=
-  R.query.any fun q => neverIs R.total R.ctors R.sorts 1000 true (R.partialOf q) || R.neEmpty q
+  R.query.any fun q => neverIs R.total R.funs R.ctors R.sorts 1000 true (R.partialOf q) || R.neEmpty q
 
 theorem bind_all_lookup : ∀ {xs : List Id} {as : List Value} {bs : List Binding} {x : Id}
     {w : Value}, bind_all xs as = .Ok bs → lookup_var bs x = .Ok w →
@@ -4525,6 +4532,35 @@ theorem neEmpty_sound {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typin
     · cases hv
     · cases hv
 
+/-- The facts of `varFacts` hold where the variables have values of their types. -/
+theorem varFacts_hold {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
+    {vs : List Value} {bs : List Binding} {E : Ty → List Binding}
+    (hvs : List.Forall₂ (fun v T => (OfTy R.ctors R.sorts (sigPlain T) v ∧
+      O.has_type R.program (Env.Env [] (E T)) v T = true ∧ isFnTy T = false) ∨
+      (O.has_type R.program (Env.Env [] (E T)) v T = true ∧ isFnTy T = true)) vs
+      (R.vars.map fun p => R.tyOf p.1 p.2))
+    (hbs : bind_all (R.vars.map Prod.fst) vs = .Ok bs) (n : Int) :
+    ∀ f ∈ R.varFacts, f.Holds O R.program n (.Env [] bs) := by
+  intro f hf
+  rcases List.mem_append.mp hf with hf | hf
+  · rcases List.mem_cons.mp hf with rfl | hf
+    · rfl
+    · exact Inox.Steps.Exact.boolFns_hold n _ f hf
+  obtain ⟨p, -, hf⟩ := List.mem_flatMap.mp hf
+  cases hT : R.vars.lookup p.1 with
+  | none => simp [hT] at hf
+  | some T =>
+    simp only [hT, Option.map_some, Option.getD_some] at hf
+    obtain ⟨v, hv, h⟩ := bind_lookup_typed (R.vars.map fun p => (p.1, R.tyOf p.1 p.2)) vs bs
+      (by rw [List.map_map]; exact hbs) (by rw [List.map_map]; exact hvs) p.1 (R.tyOf p.1 T)
+      (by rw [lookup_map_snd, hT]; rfl)
+    have ht : O.has_type R.program (Env.Env [] (E (R.tyOf p.1 T))) v (R.tyOf p.1 T) = true :=
+      h.elim (·.2.1) (·.1)
+    refine Inox.Closures.tyFacts_hold (vars := E (R.tyOf p.1 T)) hO hTW (fun _ => rfl) ?_ hv f hf
+    simp only [openAns, decide_eq_true_eq]
+    intro hd
+    exact absurd ((hTW.detC _ _ hd).symm.trans ht) (by simp)
+
 /-- The input has no solution where a constraint of it is, after the steps of its simplification
 that hold, one that never evaluates to `true`: the steps keep the values of the constraints up to
 closures, so at a Boolean they keep them; or where one is that a variable of a type of
@@ -4542,14 +4578,14 @@ theorem no_input_solution_of_false {O : Oracle} (hO : O.Sound) {R : InputRead} (
     | .Not _, _ =>
       simp only [fevalA] at hv
       split at hv <;> first | (cases hv; exact ⟨_, rfl⟩) | cases hv
-  have hr : Inox.Closures.RefinesT O R.program [] q (R.partialOf q) := by
+  have hr : Inox.Closures.RefinesT O R.program R.varFacts q (R.partialOf q) := by
     unfold InputRead.partialOf
     split
     · exact Inox.LamBodies.stepsPartialXL_refines (P := R.program) hO hTW rfl
         (fun h => by simp [InputRead.program, Inox.Closures.funEq, h])
-        (fun h => by simp [InputRead.program, Inox.Closures.funEq, h]) [] _ q
+        (fun h => by simp [InputRead.program, Inox.Closures.funEq, h]) R.varFacts _ q
     · exact Inox.Closures.refinesT_refl
-  obtain ⟨m, hm⟩ := hr _ _ _ (fun _ h => by simp at h) hv
+  obtain ⟨m, hm⟩ := hr _ _ _ (varFacts_hold hO hTW hvs hbs _) hv
   exact neverIs_sound hO hTW (P := R.program) (tot := R.total)
     (fun h => by simp [InputRead.program, h, partialFns]) 1000 true _ hn m bs hm
 

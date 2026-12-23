@@ -2,7 +2,7 @@
 import Inox.Joined.Read
 import Inox.Joined.LamTR
 import Inox.Joined.KnownTy
-import Inox.Joined.TcvOfTyped
+import Inox.Joined.TypedTy
 
 /-!
 # The checks of the contracts inside a type

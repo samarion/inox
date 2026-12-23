@@ -181,7 +181,7 @@ theorem ftruth_not_of_propNot {O : Oracle} {P : Program} {n : Int} {env : Env} {
   exact Inox.FMono.ftruth_of_bool (by simp only [fevalA, feval_boolA, ha]; rfl)
 
 /-- The propositions of `wpath e` have witnesses among those of `e`. -/
-theorem wits_wpath {O : Oracle} {P : Program} {cg : List (Ty × Id × Bool)} {ω : List (Id × Id)} {env : Env} (e e' : Expr)
+theorem wits_wpath {O : Oracle} {P : Program} {cg : Wits} {ω : List (Id × Id)} {env : Env} (e e' : Expr)
     (h : e' ∈ wpath e) : ∀ p ∈ wits O P cg ω env e', p ∈ wits O P cg ω env e := by
   revert h
   fun_induction wpath e
@@ -210,7 +210,7 @@ theorem wits_wpath {O : Oracle} {P : Program} {cg : List (Ty × Id × Bool)} {ω
     · exact ⟨q, hq, ih q hq h p hp⟩
   next => intro h; simp at h
 
-theorem witKeys_wpath {cg : List (Ty × Id × Bool)} {ω : List (Id × Id)} (e e' : Expr)
+theorem witKeys_wpath {cg : Wits} {ω : List (Id × Id)} (e e' : Expr)
     (h : e' ∈ wpath e) : ∀ k ∈ witKeys cg ω e', k ∈ witKeys cg ω e := by
   revert h
   fun_induction wpath e
@@ -429,14 +429,13 @@ theorem envOk_bind {G : Graph} {O : Oracle} {P Pq : Program} {S : LSig} {C : Cod
 section Sound
 
 variable {G : Graph} {O : Oracle} {Ps Pq : Program} {S : LSig} {R : InputRead} {L : Link}
-  {D : List Data} {Sq : List Sig} {Γq : List (Id × Ty)} {cg : List (Ty × Id × Bool)} {ω : List (Id × Id)} {C : Codes}
+  {D : List Data} {Sq : List Sig} {Γq : List (Id × Ty)} {cg : Wits} {ω : List (Id × Id)} {C : Codes}
   {Cd : Id → Value → Prop} {B : Int} {env' : Env} {τok : TypGuards}
   {X : LK → Value → Value → Prop}
   (hO : O.Sound) (hEC : O.ExtCoherent) (hTW : O.TypingWF Ps)
   (hE : R.extEq = true → IsExt Ps)
   -- the codes of the function values that witness parameters are those of `cg`
-  (hCg : ∀ U g, witFnKind cg U = some (.code g) → ∀ vars v,
-    O.has_type Ps (.Env [] vars) v U = true → Cd g v)
+  (hCg : WitsOk O Ps cg S.kinds Cd)
   -- the values of the sorts of `dsorts` are those of their datatypes
   (hDK : ∀ s tps E v, S.dsorts s (erase_all tps) = true → closedTys tps = true →
     O.has_type Ps E v (.ADTType s tps) = true → Has S.kinds Cd (.data (S.instOf s (erase_all tps))) v ∧ contains_function v = false)
@@ -484,7 +483,7 @@ theorem falseQ_sound :
       DeclV O Ps Δ vars → falseQ S R L D Sq Γq τok cg ω n Γ Δ e b' = true →
       ftruth noGraph O Ps fuel (.Env [] vars) e = .Ok false →
       (∀ p ∈ wits O Ps cg ω (.Env [] vars) e, WitL S.cmap C env' p cg ω CT (dataWitI S)) →
-      KeysIn CT (witKeys cg ω e) →
+      KeysIn CT cg (witKeys cg ω e) →
       ∃ N, ∀ m, N ≤ m → NF O G Pq D Sq Γq env' m b'
   | 0, _, _, _, _, _, _, _, _, _, h, _, _, _ => by cases h
   | n + 1, Γ, Δ, vars, e, b', fuel, h0, hEo, hΔ, h, he, hw, hK => by
@@ -594,7 +593,7 @@ theorem falseQ_sound :
         simp only [wits, List.mem_append] at hw
         have hE0 : env_types (capture (.Env [] vars) (.Forall ps (.BooleanLiteral true))) = [] := by
           simp [capture, env_types]
-        have hKo : KeysIn CT (keysOf cg ω ps) :=
+        have hKo : KeysIn CT cg (keysOf cg ω ps) :=
           hK.mono fun k hk => by simp only [witKeys, List.mem_append]; exact .inl hk
         obtain ⟨Γ', hΓ, h⟩ := List.any_eq_true.mp h
         simp only [Bool.and_eq_true] at h
