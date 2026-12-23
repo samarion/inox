@@ -4,6 +4,7 @@ module
 public import Inox.Certify.Hints
 public import Inox.Certify.OpReadings
 public import Inox.Certify.Share
+public import Inox.Certify.Trust
 public import Inox.Joined
 public import Inox.Joined.NamedLams
 public import Inox.Joined.PerLinkCheck
@@ -393,7 +394,7 @@ def bagsWhy [ByResults] (certificate : Logos.Sexp) (checked : Checked) (r : Term
 /-- The arms of the terms `r` that Logos reads from the certificate: those of each reading of the
 input linked with the query, and that of its bags. -/
 def termsWhy [ByResults] (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) : Option String :=
-  if !r.trusted.isEmpty then none else
+  if !trustOk r then none else
   match readInputKinds certificate with
   | .ok (R0, sigsAt, plain) =>
     readingsWhy certificate checked r (opReadings certificate (inputReadings R0 sigsAt plain)) <|>

@@ -2906,7 +2906,7 @@ def termStepsOfW (checked : Checked) (terms : List Term)
       | _ => []
     let witArgs : List Term := (witFns ++ witSrcs.flatMap fun e => match e with
       | .Apply (.Apply (.UOp .eq) _) (.Apply (.UOp .not) (.Apply (.Apply (.UOp .eq) A) _)) =>
-        ((appArgs A).drop 1).filter fun w => match asConst (__eo_to_smt w) with
+        (((appArgs A).drop 1).foldl valueConsts []).filter fun w => match asConst (__eo_to_smt w) with
           | some (n, _) => !keptNames.contains n && mentionsNone fresh w
           | none => false
       | .Apply (.Apply (.UOp .eq) _) rhs =>
