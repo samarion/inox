@@ -48,8 +48,10 @@ theorem eq_kept (hO : O.Sound) (hQ : KeepsEq O Ps P T Cd K C CT E F) :
   | .tupd c ks, hk, fuel, a, a', b, b', r, ha, hb, h => by
     cases a <;> cases a' <;> try exact ha.2.elim
     cases b <;> cases b' <;> try exact hb.2.elim
-    obtain ⟨⟨h1⟩, rfl, h2⟩ := ha
-    obtain ⟨⟨h3⟩, rfl, h4⟩ := hb
+    obtain ⟨h1, rfl, h2⟩ := ha
+    obtain ⟨h3, rfl, h4⟩ := hb
+    cases h1 with | tupd h1 =>
+    cases h3 with | tupd h3 =>
     rw [hO.value_eq] at h ⊢
     simp only [hQ.noEq, dite_true] at h ⊢
     exact eqs_kept hO hQ hk h1 h3 h2 h4 h
@@ -135,8 +137,10 @@ theorem eq_kept_stuck (hO : O.Sound) (hEF : ∀ s, E s = true → F s = true)
   | .tupd c ks, hk, fuel, a, a', b, b', ha, hb, h => by
     cases a <;> cases a' <;> try exact ha.2.elim
     cases b <;> cases b' <;> try exact hb.2.elim
-    obtain ⟨⟨h1⟩, rfl, h2⟩ := ha
-    obtain ⟨⟨h3⟩, rfl, h4⟩ := hb
+    obtain ⟨h1, rfl, h2⟩ := ha
+    obtain ⟨h3, rfl, h4⟩ := hb
+    cases h1 with | tupd h1 =>
+    cases h3 with | tupd h3 =>
     rw [hO.value_eq] at h ⊢
     simp only [hQ.noEq, dite_true] at h ⊢
     exact eqs_kept_stuck hO hEF hQ hk h1 h3 h2 h4 h
