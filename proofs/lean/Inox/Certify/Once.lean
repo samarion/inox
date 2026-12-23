@@ -112,8 +112,8 @@ def inputSolutionWhyW (certificate : Logos.Sexp) (acc : Except String (Checked Ã
     Option String :=
   match acc with
   | .ok (checked, ss) =>
-    ss.findSome? (hintedWhyS certificate checked) <|>
-      quotientWhy certificate checked <|> inputWhy certificate
+    quotientWhy certificate checked <|> ss.findSome? (hintedWhyS certificate checked) <|>
+      inputWhy certificate
   | .error _ => inputWhy certificate
 
 /-- What Logos accepts of the certificate, with the readings of its script with each of its
