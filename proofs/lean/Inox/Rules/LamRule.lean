@@ -308,13 +308,11 @@ def lamEqClause {α : Type} (n1 n2 : LamName α) (ts : List (SmtTerm × SmtTerm)
     (ts.filter fun t => t.1 ≠ t.2).map fun t => .eq t.1 t.2) (.eq n1.code n2.code)
 
 /-- The equalities of the lambdas that `ns` names that the equalities of the terms of the lists of `Q`
-imply. -/
+imply, in both directions, as the facts have them. -/
 def lamEqClauses {α : Type} (ns : List (LamName α)) (Q : α → α → List (List (SmtTerm × SmtTerm))) :
     List SmtTerm :=
-  ns.tails.flatMap fun
-    | n1 :: ms => ms.flatMap fun n2 => if n1.code = n2.code then [] else
-        ((Q n1.ref n2.ref).map (lamEqClause n1 n2)).filter fun c => decide (__smtx_typeof c = .Bool)
-    | [] => []
+  ns.flatMap fun n1 => ns.flatMap fun n2 => if n1.code = n2.code then [] else
+    ((Q n1.ref n2.ref).map (lamEqClause n1 n2)).filter fun c => decide (__smtx_typeof c = .Bool)
 
 /-! ## Their soundness -/
 
@@ -363,12 +361,7 @@ theorem lamEqClauses_hold (hty : LogosTyping) {M : SmtModel} (hw : model_wf M) {
     {ns : List (LamName α)} {Q : α → α → List (List (SmtTerm × SmtTerm))} (h : LamsEq ns Q M) :
     ∀ c ∈ lamEqClauses ns Q, __smtx_model_eval M c = SmtValue.Boolean true := by
   intro c hc
-  obtain ⟨l, hl, hc⟩ := List.mem_flatMap.mp hc
-  have hsuf := (List.mem_tails _ _).mp hl
-  split at hc
-  swap
-  · cases hc
-  next n1 ms =>
+  obtain ⟨n1, h1, hc⟩ := List.mem_flatMap.mp hc
   obtain ⟨n2, h2, hc⟩ := List.mem_flatMap.mp hc
   split at hc
   · cases hc
@@ -380,7 +373,7 @@ theorem lamEqClauses_hold (hty : LogosTyping) {M : SmtModel} (hw : model_wf M) {
     by_cases hgt : g = .Boolean true
     · rw [hgt]; rfl
     · exact hg g (List.mem_append_left _ (List.mem_filter.mpr ⟨hm, decide_eq_true hgt⟩))
-  refine h n1 (hsuf.subset List.mem_cons_self) n2 (hsuf.subset (List.mem_cons_of_mem _ h2))
+  refine h n1 h1 n2 h2
     (hgd _ (by simp)) (hgd _ (by simp)) ts hts fun t ht hne => ?_
   by_cases he : t.1 = t.2
   · rw [he]

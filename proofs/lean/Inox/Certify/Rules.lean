@@ -1384,8 +1384,8 @@ script says terms equal to (`selClauses`), and what makes the
 values of its variables witnesses where the check of its witnesses accepts them (`witFlag`), the
 values of the selections from constant maps (`constSelects`), that the targets of the `Enables` steps
 hold only where a blocker does (`blockClauses`), the instances of the quantifiers of the query at
-the function values that may not be of their types (`witInsts`), and that the expressions of the query
-have values (`noFailClauses`). Each is also there with the fields in
+the function values that may not be of their types (`witInsts`), that the expressions of the query
+have values (`noFailClauses`), and which of the lambdas that the query names are equal (`lamEqX`). Each is also there with the fields in
 place of their selections from constructions (`withSel`). -/
 def intendedX (R : InputRead) (r : TermSteps) (L : Link) : List SmtTerm :=
   let J := (valuesOf R r L).1
@@ -1402,7 +1402,7 @@ def intendedX (R : InputRead) (r : TermSteps) (L : Link) : List SmtTerm :=
           (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (witFlag R r L) ++
           constSelects R r L V (r.facts.map __eo_to_smt)))))) ++
     (blockClauses (Inox.Rules.pathsI r) ++ (noFailClauses r (teOf R r L) ++
-      (witInsts R r L (T ++ F) ++ codeArgClauses R r L J gs ws)))
+      (witInsts R r L (T ++ F) ++ (codeArgClauses R r L J gs ws ++ lamEqX R r L))))
 
 theorem callEqs_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link)
     (JK : List (SmtTerm × SmtTerm) × List (SmtTerm × SmtTerm)) :
@@ -1421,7 +1421,7 @@ theorem intendedX_interps (R : InputRead) (is : List Interpretation) (r : TermSt
     intendedX { R with interps := is } r L = intendedX R r L := by
   simp only [intendedX, typedAppsX_interps, typedAll_interps, codeArgClauses_interps, valuesOf_interps,
     linkVals_interps, typsXD_interps, knownBuild_interps, witFlag_interps, lamRefs_interps, witsOf_interps, collsOf_interps, lamTab_interps,
-    codeFailClauses_interps, witInsts, teOf_interps, constSelects_interps, callEqs_interps]
+    codeFailClauses_interps, witInsts, teOf_interps, constSelects_interps, callEqs_interps, lamEqX_interps]
 
 /-- The quantifiers of the counterexamples are ones that the query assumes (`Paths.alls`): they
 hold in the models that agree with a solution (`eval_allForall`), whatever their instances. -/
@@ -1440,19 +1440,18 @@ def silentX (r : TermSteps) : List SmtTerm :=
     (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r
 
 /-- What the failures of the applications of the lambdas of the query are, by the terms of the failures
-of their bodies (`Inox.Rules.lamFailClauses`), and which of the lambdas that it names are equal
-(`lamEqX`). -/
+of their bodies (`Inox.Rules.lamFailClauses`). -/
 def lamFailX (R : InputRead) (r : TermSteps) (L : Link) : List SmtTerm :=
   let T := lamTab R r L
   Inox.Rules.lamFailClauses r (Inox.Rules.pathsI r)
     (Inox.Rules.lamCalls r (Inox.Rules.pathsI r) (dataOf r) (sigsR r) T.run (teOf R r L).vals)
-    (dataOf r) (sigsR r) T.fail ++ lamEqX R r L
+    (dataOf r) (sigsR r) T.fail
 
 /-- Whether the steps of `r` are those of the certificate (`closedCheck`), about symbols that the
 query doesn't have (`apart`), the intended model of these steps exists, its
 counterexamples are ones (`cxsOk`, `cxAllsCheck`), and each fact is covered in it (`coveredITExt`) or follows from the
 clauses that hold in it, where the symbols that the query doesn't constrain are false (`silentX`), with
-the failures of the applications of lambdas and their equalities (`lamFailX`), and the facts before it (`coverAll`). -/
+the failures of the applications of lambdas (`lamFailX`), and the facts before it (`coverAll`). -/
 def rulesCheck (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
   Inox.Rules.closedCheck r && Inox.Rules.intendedCheck r &&
     apart (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r &&
@@ -1524,7 +1523,7 @@ def intendedXWith (J : List (SmtTerm × SmtTerm)) (te : TagEnv) (R : InputRead)
           constSelects R r L V (r.facts.map __eo_to_smt)))))) ++
     (blockClauses (Inox.Rules.pathsI r) ++ (noFailClauses r te ++
       ((if ks.isEmpty then [] else altInstClauses r te ks ++ (failInstClauses r te ks ++ cmpClauses (A ++ F))) ++
-        codeArgClauses R r L J gs ws)))
+        (codeArgClauses R r L J gs ws ++ lamEqX R r L))))
 
 theorem teOfWith_eq (R : InputRead) (r : TermSteps) (L : Link) :
     teOfWith (valuesOf R r L) R r L = teOf R r L := rfl
@@ -1547,8 +1546,7 @@ def withCovered {α : Type} (R : InputRead) (r : TermSteps) (L : Link)
   let ids := eqIdsOf r
   let T := lamTab R r L
   let Jl := Inox.Rules.lamCalls r (Inox.Rules.pathsI r) (dataOf r) (sigsR r) T.run te.vals
-  k (X ++ silentX r ++ (Inox.Rules.lamFailClauses r (Inox.Rules.pathsI r) Jl (dataOf r) (sigsR r) T.fail ++
-      lamEqX R r L))
+  k (X ++ silentX r ++ Inox.Rules.lamFailClauses r (Inox.Rules.pathsI r) Jl (dataOf r) (sigsR r) T.fail)
     fun t => coveredITExtWith c rc fo ids r Rf typed T Jl t te
 
 /-- `rulesCheck`, reading the certificate once rather than once for each fact. -/
@@ -1565,7 +1563,7 @@ omit [ByResults] in
 
 theorem rulesCheck_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
     rulesCheck { R with interps := is } r L = rulesCheck R r L := by
-  simp only [rulesCheck, intendedX_interps, lamFailX, lamTab_interps, lamEqX_interps, teOf_interps]
+  simp only [rulesCheck, intendedX_interps, lamFailX, lamTab_interps, teOf_interps]
   rfl
 
 section
@@ -2362,7 +2360,7 @@ theorem no_input_solution_rules_at {O : Oracle} (sound : LogosSound) (hO : O.Sou
     intro M hM hK hK' hsat
     refine withSel_hold hty hsat.1 fun c hc => ?_
     have hctx := Inox.Rules.ctx_intended hty hM hnd (fun _ h => h) hsat hbase hE halls
-    obtain ⟨hLm, hLf, -⟩ := hLam M hM hsat.1
+    obtain ⟨hLm, hLf, hLq⟩ := hLam M hM hsat.1
     have hJ := hVal M hM hsat
     have hBs := codeFailTerms_ok hTr hM.1.1 (hVls M hM hsat.1 _ hJ)
       (zs := (lamTab R r L).run.map (·.code))
@@ -2377,8 +2375,10 @@ theorem no_input_solution_rules_at {O : Oracle} (sound : LogosSound) (hO : O.Sou
       · exact noFailClauses_hold hO hty hS_sig hP hEnv htot hqs hCl hsat.1 hM.1.1 hM.1.2.1 c hc
       rcases List.mem_append.mp hc with hc | hc
       swap
-      · exact codeArgClauses_ok hO hRsp hTW hty hsrc hS_sig hP hTysG hTr hsat.1 hM.1
-          (hVls M hM hsat.1 _ hJ) hCl (hLf false) hgs hK c hc
+      · rcases List.mem_append.mp hc with hc | hc
+        · exact codeArgClauses_ok hO hRsp hTW hty hsrc hS_sig hP hTysG hTr hsat.1 hM.1
+            (hVls M hM hsat.1 _ hJ) hCl (hLf false) hgs hK c hc
+        · exact Inox.Rules.lamEqClauses_hold hty hsat.1 hLq c hc
       unfold witInsts at hc
       simp only at hc
       split at hc
@@ -2422,9 +2422,7 @@ theorem no_input_solution_rules_at {O : Oracle} (sound : LogosSound) (hO : O.Sou
       (fun M hM hsat c hc => (List.mem_append.mp hc).elim
         (fun hc => (List.mem_append.mp hc).elim (hX M hM.1 hM.2.1.1 hM.2.1.2 hsat c)
           (Inox.Rules.silentClauses_hold hty hsat.1 hM.2.2 c))
-        fun hc => (List.mem_append.mp hc).elim
-          (Inox.Rules.holds_lamFailClauses hC hM.1 (hLam M hM.1 hsat.1).1 hsat (hVal M hM.1 hsat) c)
-          (Inox.Rules.lamEqClauses_hold hty hsat.1 (hLam M hM.1 hsat.1).2.2 c)) hall
+        (Inox.Rules.holds_lamFailClauses hC hM.1 (hLam M hM.1 hsat.1).1 hsat (hVal M hM.1 hsat) c)) hall
     have := Inox.Justified.factsHoldExcept_weaken
       (cov1 := Inox.Rules.coveredITX r (L.refinements R) L.fnT.isEmpty
         (intendedX R r L))
