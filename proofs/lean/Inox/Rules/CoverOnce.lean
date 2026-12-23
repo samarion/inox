@@ -57,18 +57,21 @@ structure CoverIT where
   /-- the definitions of the constants of the paths -/
   defs : List (SmtTerm × SmtTerm)
 
+/-- `clausesBaseIT`, given what it reads from the certificate. -/
+def CoverIT.clausesB (c : CoverIT) (r : TermSteps) (t : Term) : Bool :=
+  c.clauses.get.entailedBy (__eo_to_smt t) ||
+    (guardedSubstC r.fresh c.clauses.get t ||
+      (typedFn r.fresh c.defs r.baseLits (guardedSubstC r.fresh c.clauses.get) t ||
+        (plainSubstC r.fresh c.clauses.get t ||
+          (Coverage.hornFact c.chains.get (__eo_to_smt t) ||
+            (Coverage.hornSubst r.fresh c.chains.get t ||
+              Coverage.unitFact c.chains.get (__eo_to_smt t))))))
+
 /-- `coveredITX`, given what it reads from the certificate. -/
 def CoverIT.covers (c : CoverIT) (r : TermSteps) (t : Term) : Bool :=
   (c.src.contains t || Sources.axiomB r (Sources.axiomSubst r t) t) ||
     (c.reached t ||
-      (c.enables t || (c.query t ||
-        (c.clauses.get.entailedBy (__eo_to_smt t) ||
-          (guardedSubstC r.fresh c.clauses.get t ||
-            (typedFn r.fresh c.defs r.baseLits (guardedSubstC r.fresh c.clauses.get) t ||
-              (plainSubstC r.fresh c.clauses.get t ||
-                (Coverage.hornFact c.chains.get (__eo_to_smt t) ||
-                  (Coverage.hornSubst r.fresh c.chains.get t ||
-                    Coverage.unitFact c.chains.get (__eo_to_smt t))))))))))
+      (c.enables t || (c.query t || Coverage.splitB (c.clausesB r) 2 t)))
 
 /-- What `coveredITX r Rf typed X` reads from the certificate. -/
 def coverITX (r : TermSteps) (Rf : List Refinement) (typed : Bool)
@@ -113,11 +116,20 @@ theorem baseCovIT_fun (r : TermSteps) (Rf : List Refinement) (typed : Bool) :
     baseCovIT r Rf typed = fun t => (Sources.sourceFacts r).contains t ||
       reachedIT r Rf t || enablesI r t || queryIT r Rf typed t := rfl
 
+theorem coverITX_clausesB (r : TermSteps) (Rf : List Refinement)
+    (typed : Bool) (X : List SmtTerm) :
+    (coverITX r Rf typed X).clausesB r = clausesBaseIT r Rf typed X := by
+  funext t
+  simp only [CoverIT.clausesB, coverITX, thunk_get_mk, guardedSubstC_eq, plainSubstC_eq,
+    entailCache_entailedBy, reachedIT, reachedIT0, enablesI, queryIT, clausesBaseIT,
+    clausesOfIT, baseCovIT_fun, Bool.or_assoc]
+
 theorem coverITX_covers (r : TermSteps) (Rf : List Refinement)
     (typed : Bool) (X : List SmtTerm) (t : Term) :
     (coverITX r Rf typed X).covers r t = coveredITX r Rf typed X t := by
-  simp only [CoverIT.covers, coverITX, thunk_get_mk, guardedSubstC_eq, plainSubstC_eq,
-    entailCache_entailedBy, coveredITX, reachedIT, reachedIT0, enablesI, queryIT, clausesIT,
-    clausesOfIT, baseCovIT_fun, Bool.or_assoc]
+  simp only [CoverIT.covers]
+  rw [coverITX_clausesB]
+  simp only [coverITX, coveredITX, reachedIT, reachedIT0, enablesI, queryIT, clausesIT,
+    Bool.or_assoc]
 
 end Inox.Rules

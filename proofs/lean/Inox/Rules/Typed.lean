@@ -7,6 +7,7 @@ public import Inox.Reached.BodyInst2Sound
 public import Inox.AdtTypings.Sound
 public import Inox.Rules.Coverage.Subst
 public import Inox.Rules.Coverage.Units
+public import Inox.Rules.Coverage.Split
 import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
@@ -128,11 +129,11 @@ def clausesOfIT (r : TermSteps) (Rf : List Refinement) (typed : Bool)
     substClauses r cov ++
     asmClauses (pathsI r) D S Γ (queryEv r) Rf.isEmpty ++ X
 
-/-- The facts that follow from `clausesOfIT`, including `entailedBy`, `guardedSubst`, `typedFn`
-over `(pathsI r).defs`, `plainSubst`, and the chains of clauses that make a literal true under a
-blocker (`Coverage.hornFact`), also with the definitions of the steps in place
+/-- The facts that follow from `clausesOfIT` directly, including `entailedBy`, `guardedSubst`,
+`typedFn` over `(pathsI r).defs`, `plainSubst`, and the chains of clauses that make a literal true
+under a blocker (`Coverage.hornFact`), also with the definitions of the steps in place
 (`Coverage.hornSubst`), and unit propagation over true and false literals (`Coverage.unitFact`). -/
-def clausesIT (r : TermSteps) (Rf : List Refinement) (typed : Bool)
+def clausesBaseIT (r : TermSteps) (Rf : List Refinement) (typed : Bool)
     (X : List SmtTerm) (t : Term) : Bool :=
   let C := clausesOfIT r Rf typed X
   Inox.entailedBy [] C r.baseLits (__eo_to_smt t) ||
@@ -141,6 +142,18 @@ def clausesIT (r : TermSteps) (Rf : List Refinement) (typed : Bool)
         (plainSubst r.fresh C r.baseLits t ||
           (Coverage.hornFact C (__eo_to_smt t) || (Coverage.hornSubst r.fresh C t ||
             Coverage.unitFact C (__eo_to_smt t))))))
+
+/-- The facts that `clausesBaseIT` covers, and the guarded equations and conjunctions of Booleans
+`(=> g (= a b))` and `(=> g (and a b))` whose parts `(=> g a)` and `(=> g b)` it covers, two levels
+down (`Coverage.splitB`). -/
+def clausesIT (r : TermSteps) (Rf : List Refinement) (typed : Bool)
+    (X : List SmtTerm) (t : Term) : Bool :=
+  Coverage.splitB (clausesBaseIT r Rf typed X) 2 t
+
+theorem clausesIT_of_base {r : TermSteps} {Rf : List Refinement} {typed : Bool}
+    {X : List SmtTerm} {t : Term} (h : clausesBaseIT r Rf typed X t = true) :
+    clausesIT r Rf typed X t = true := by
+  simp [clausesIT, Coverage.splitB, h]
 
 /-- The facts that the lemmas of the kinds cover in the intended model for arbitrary `Rf`, `typed`,
 and extra clauses `X`. -/
@@ -361,6 +374,36 @@ theorem holds_queryIT_nf (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (ht
   · subst hDr hSr hΓr
     exact assumedQuery_sound hO hty hS hP hpw hEnv hC hqs h
 
+/-- A fact that `clausesBaseIT` accepts holds in the intended models of the clauses of the steps
+where `clausesOfIT` holds. -/
+theorem holds_clausesBaseIT (hty : LogosTyping) {Good : SmtModel → Prop} {r : TermSteps}
+    {Rf : List Refinement} {typed : Bool}
+    {X : List SmtTerm} {t : Term}
+    (ht : clausesBaseIT r Rf typed X t = true) {assums : List Term}
+    (hsub : extend r.base r.fresh ⊆ assums)
+    (hOnly : ∀ M, Good M → Satisfies M assums →
+      ∀ st ∈ r.fresh, isEnablesStep st = false → st.Only M)
+    (hDefs : ∀ M, Good M → Satisfies M assums →
+      ∀ d ∈ (pathsI r).defs, __smtx_model_eval M (.eq d.1 d.2) = SmtValue.Boolean true)
+    (hC : ∀ M, Good M → Satisfies M assums → ∀ c ∈ clausesOfIT r Rf typed X,
+      __smtx_model_eval M c = SmtValue.Boolean true) :
+    Holds Good assums t := by
+  intro M hM hsat
+  have hK := kSound_baseLits hty hsat.1 fun u hu => hsat.2 u (hsub hu)
+  simp only [clausesBaseIT, Bool.or_eq_true] at ht
+  rcases ht with ht | ht | ht | ht | ht | ht | ht
+  · exact Inox.entailedBy_sound hty (eqs := []) (by intro e he; simp at he) hsat.1 (hC M hM hsat)
+      hK ht
+  · exact guardedSubst_sound hty hsub hsat (hC M hM hsat) hK ht
+  · exact typedFn_sound hty hsat.1
+      (fun st hst u hu => hsat.2 u (hsub (clause_mem_extend hst hu)))
+      (hOnly M hM hsat) (hDefs M hM hsat) hK
+      (fun _ h => guardedSubst_sound hty hsub hsat (hC M hM hsat) hK h) ht
+  · exact plainSubst_sound hty hsub hsat (hC M hM hsat) hK ht
+  · exact Coverage.hornFact_sound hty hsat.1 (hC M hM hsat) ht
+  · exact Coverage.hornSubst_sound hty hsub hsat (hC M hM hsat) ht
+  · exact Coverage.unitFact_sound hty hsat.1 (hC M hM hsat) ht
+
 /-- A fact that `clausesIT` accepts holds in the intended models of the clauses of the steps
 where `clausesOfIT` holds. -/
 theorem holds_clausesIT (hty : LogosTyping) {Good : SmtModel → Prop} {r : TermSteps}
@@ -374,22 +417,8 @@ theorem holds_clausesIT (hty : LogosTyping) {Good : SmtModel → Prop} {r : Term
       ∀ d ∈ (pathsI r).defs, __smtx_model_eval M (.eq d.1 d.2) = SmtValue.Boolean true)
     (hC : ∀ M, Good M → Satisfies M assums → ∀ c ∈ clausesOfIT r Rf typed X,
       __smtx_model_eval M c = SmtValue.Boolean true) :
-    Holds Good assums t := by
-  intro M hM hsat
-  have hK := kSound_baseLits hty hsat.1 fun u hu => hsat.2 u (hsub hu)
-  simp only [clausesIT, Bool.or_eq_true] at ht
-  rcases ht with ht | ht | ht | ht | ht | ht | ht
-  · exact Inox.entailedBy_sound hty (eqs := []) (by intro e he; simp at he) hsat.1 (hC M hM hsat)
-      hK ht
-  · exact guardedSubst_sound hty hsub hsat (hC M hM hsat) hK ht
-  · exact typedFn_sound hty hsat.1
-      (fun st hst u hu => hsat.2 u (hsub (clause_mem_extend hst hu)))
-      (hOnly M hM hsat) (hDefs M hM hsat) hK
-      (fun _ h => guardedSubst_sound hty hsub hsat (hC M hM hsat) hK h) ht
-  · exact plainSubst_sound hty hsub hsat (hC M hM hsat) hK ht
-  · exact Coverage.hornFact_sound hty hsat.1 (hC M hM hsat) ht
-  · exact Coverage.hornSubst_sound hty hsub hsat (hC M hM hsat) ht
-  · exact Coverage.unitFact_sound hty hsat.1 (hC M hM hsat) ht
+    Holds Good assums t :=
+  Coverage.splitB_sound hty (fun _ h => holds_clausesBaseIT hty h hsub hOnly hDefs hC) 2 t ht
 
 /-- The facts that the lemmas of the kinds cover in the intended model with the refinements `Rf`
 and the typings of the query (`coveredITX`), with the clauses `X` that hold in the
