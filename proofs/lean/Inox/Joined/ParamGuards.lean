@@ -111,7 +111,7 @@ theorem has_type_of_csame {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.Typ
   has_type_csame hO hTW hGT T hT (fun _ => rfl) (.inl rfl) (fun h => by cases h) (fun _ => rfl)
     (env _) (fun _ => env _)
     (fun ho => sameW_mono (fun _ hW => .inr ⟨⟨hX ho, NotByResults.off⟩, _, openAns_consistent hTW, hW⟩) h)
-    (fun _ => sameW_mono (fun _ hW => .inl hW) h) htv hu fun _ => hv
+    (fun _ => sameW_mono (fun _ hW => .inl hW) h) htv hu (fun _ => hv) fun h => by cases h
 
 /-- The lowering of a value determines its typing at a type with contracts at any depth whose
 predicates type check, where it determines the class of the value at the erased type. -/
@@ -304,7 +304,8 @@ theorem lowDecides_fo {D : List Data} (hD : DataOk D) {S : List Id}
     sameO_tr (.perm hfo wu wv hc) (.perm hfo wv wu hc.symm) (.off (tcv_oracle tu)) (.off (tcv_oracle tv))
   have env : ∀ W, CEnv W P Γ vars vars := fun _ => cenv_refl (hE _)
   exact has_type_csame hO hTW hGT T hT (fun _ => rfl) (.inl rfl) (fun h => by cases h)
-    (fun _ => rfl) (env _) (fun _ => env _) (fun _ => same _) (fun _ => same _) tv hu.1 fun _ => hv
+    (fun _ => rfl) (env _) (fun _ => env _) (fun _ => same _) (fun _ => same _) tv hu.1
+      (fun _ => hv) fun h => by cases h
 
 /-- `param_typed_fn` for a type without function values in it, such as a type of tuples with
 contracts in their components. The typing symbol of such a type reads all the codes of the link

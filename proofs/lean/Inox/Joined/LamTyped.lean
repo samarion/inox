@@ -2,6 +2,7 @@
 import Inox.Joined.FnArgs
 import Inox.Joined.LamHasType
 import Inox.TypedTerms.FnTypes
+import Inox.Joined.TkNoAsm
 
 /-!
 # Inox types the closures of lambdas of integers and Booleans
@@ -101,9 +102,9 @@ theorem typed_lam {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P)
     (hTs : Ts.map skOf = ks.map some) (hU : skOf U = some k) {fk : GFK}
     (hfk : fkOk false P fk = true) {Γ : List (Id × SK)} (hΓ : EnvK Γ e)
     (hps : (param_ids ps).length = ks.length) {n : Nat}
-    (hb : tk false fk ((param_ids ps).zip ks ++ Γ) b = some (k, n)) (E : List Binding)
-    (hN : O.AdmitNeed P (.ClosureV ps b e)) :
+    (hb : tk false fk ((param_ids ps).zip ks ++ Γ) b = some (k, n)) (E : List Binding) :
     O.has_type P (.Env [] E) (.ClosureV ps b e) (.FunctionType Ts U) = true := by
+  have hN : O.AdmitNeed P (.ClosureV ps b e) := .inr (.inr (noAsmV_tk hfk hb hΓ))
   have hprim : ∀ T ∈ Ts, T = .IntegerType ∨ T = .BooleanType := fun T hT => by
     have : skOf T ∈ ks.map some := hTs ▸ List.mem_map_of_mem hT
     obtain ⟨k', -, hk'⟩ := List.mem_map.mp this

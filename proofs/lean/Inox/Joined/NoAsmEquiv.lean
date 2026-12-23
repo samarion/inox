@@ -15,7 +15,7 @@ namespace Inox.NoAsmEquiv
 
 open Inox.Semantics Inox.Equivalent Inox.CapRank Inox.QEquiv
 
-variable {S : Id → Bool}
+variable {S : Safe}
 
 /-- The parts of an expression that matches, from the match `h`. -/
 local macro "match_inv " h:ident : tactic => `(tactic| (

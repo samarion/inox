@@ -20,18 +20,30 @@ The functions of the program may have assumptions: only those that the closures 
 
 namespace Inox.Semantics
 
+/-- Sets of safe names: of functions, of interpretations and of constructors, which are apart. -/
+structure Safe where
+  fn : Id → Bool
+  it : Id → Bool
+  ct : Id → Bool
+
+/-- `S'` has the names of `S`. -/
+structure Safe.Le (S S' : Safe) : Prop where
+  fn : ∀ x, S.fn x = true → S'.fn x = true
+  it : ∀ x, S.it x = true → S'.it x = true
+  ct : ∀ x, S.ct x = true → S'.ct x = true
+
 mutual
 /-- `e` has no `PropAssume` that its evaluation may come to. -/
-def noAsm (S : Id → Bool) : Expr → Bool
+def noAsm (S : Safe) : Expr → Bool
   | .Assume x0 x1 => noAsm S x0 && noAsm S x1
   | .Variable _ => true
   | .Let _ x1 x2 => noAsm S x1 && noAsm S x2
   | .Application x0 x1 => noAsm S x0 && noAsmL S x1
   | .Lambda _ x1 => noAsm S x1
   | .Forall _ _ => true
-  | .UninterpretedCall f _ x2 => S f && noAsmL S x2
+  | .UninterpretedCall f _ x2 => S.it f && noAsmL S x2
   | .Error => true
-  | .FunctionInvocation f _ x2 => S f && noAsmL S x2
+  | .FunctionInvocation f _ x2 => S.fn f && noAsmL S x2
   | .IfExpr x0 x1 x2 => noAsm S x0 && noAsm S x1 && noAsm S x2
   | .CharLiteral _ => true
   | .BVLiteral _ _ _ => true
@@ -46,7 +58,7 @@ def noAsm (S : Id → Bool) : Expr → Bool
   | .RoundTowardPositive => true
   | .RoundTowardNegative => true
   | .RoundTowardZero => true
-  | .ADT c _ x2 => S c && noAsmL S x2
+  | .ADT c _ x2 => S.ct c && noAsmL S x2
   | .IsConstructor x0 _ => noAsm S x0
   | .ADTSelector x0 _ => noAsm S x0
   | .Equals x0 x1 => noAsm S x0 && noAsm S x1
@@ -139,12 +151,12 @@ def noAsm (S : Id → Bool) : Expr → Bool
   | .ExtSubsetOf _ _ => true
 
 /-- `noAsm S` of each expression. -/
-def noAsmL (S : Id → Bool) : List Expr → Bool
+def noAsmL (S : Safe) : List Expr → Bool
   | [] => true
   | e :: es => noAsm S e && noAsmL S es
 
 /-- `noAsm S` of each key and value. -/
-def noAsmE (S : Id → Bool) : List ExprPair → Bool
+def noAsmE (S : Safe) : List ExprPair → Bool
   | [] => true
   | .ExprPair a b :: es => noAsm S a && noAsm S b && noAsmE S es
 end
@@ -156,7 +168,7 @@ body other than the parameters) to values of `noAsmV S`, or
 have bodies that are literals or errors (`inert_expr`), which read nothing: the semantics admits
 these whatever they capture. Only the captured variables count, so that equivalent closures are
 alike. -/
-def noAsmV (S : Id → Bool) : Value → Bool
+def noAsmV (S : Safe) : Value → Bool
   | .TupleV xs => noAsmVs S xs
   | .ClosureV ps b (.Env _ bs) => inert_expr b || (noAsm S b && noAsmFree S b (param_ids ps) bs)
   | .SetV _ xs => noAsmVs S xs
@@ -166,90 +178,113 @@ def noAsmV (S : Id → Bool) : Value → Bool
   | _ => true
 
 /-- `noAsmV S` of each value. -/
-def noAsmVs (S : Id → Bool) : List Value → Bool
+def noAsmVs (S : Safe) : List Value → Bool
   | [] => true
   | v :: vs => noAsmV S v && noAsmVs S vs
 
 /-- `noAsmV S` of the values of the bindings. -/
-def noAsmBs (S : Id → Bool) : List Binding → Bool
+def noAsmBs (S : Safe) : List Binding → Bool
   | [] => true
   | .Binding _ v :: bs => noAsmV S v && noAsmBs S bs
 
 /-- `noAsmV S` of the values of the bindings that `trim_vars e seen` keeps: of the variables free in
 `e`, the first binding of each that isn't of `seen`. -/
-def noAsmFree (S : Id → Bool) (e : Expr) (seen : List Id) : List Binding → Bool
+def noAsmFree (S : Safe) (e : Expr) (seen : List Id) : List Binding → Bool
   | [] => true
   | .Binding y v :: bs =>
     (if occurs_free y e = true ∧ ¬mem_id y seen = true then noAsmV S v else true) &&
       noAsmFree S e (y :: seen) bs
 
 /-- `noAsmV S` of the elements of the entries. -/
-def noAsmBag (S : Id → Bool) : List BagEntry → Bool
+def noAsmBag (S : Safe) : List BagEntry → Bool
   | [] => true
   | .BagEntry v _ :: xs => noAsmV S v && noAsmBag S xs
 
 /-- `noAsmV S` of the keys and values of the entries. -/
-def noAsmMap (S : Id → Bool) : List MapEntry → Bool
+def noAsmMap (S : Safe) : List MapEntry → Bool
   | [] => true
   | .MapEntry k v :: xs => noAsmV S k && noAsmV S v && noAsmMap S xs
 end
 
 /-- The values of the variables of the environment are of `noAsmV S`. -/
-def noAsmEnv (S : Id → Bool) : Env → Bool
+def noAsmEnv (S : Safe) : Env → Bool
   | .Env _ bs => noAsmBs S bs
 
-/-- The invariant of the sort `s`, if it has one, is of a name of `S`. -/
-def invOk (S : Id → Bool) (ss : List ADTSort) (s : Id) : Bool :=
+/-- The invariant of the sort `s`, if any, is a function of `S`. -/
+def invOk (S : Safe) (ss : List ADTSort) (s : Id) : Bool :=
   match lookup_sort ss s with
-  | .Ok (.Sort _ _ (some i) _) => S i
+  | .Ok (.Sort _ _ (some i) _) => S.fn i
   | _ => true
 
 /-- The bodies of the functions and of the interpretations of `P` of names of `S` are of `noAsm S`,
-and the invariants of the sorts of the constructors of names of `S` are of names of `S`. -/
-def safeOk (S : Id → Bool) : Program → Bool
+and the invariants of the sorts of the constructors of names of `S` are functions of `S`. The
+function and the constructor of a name are the ones that evaluation finds. -/
+def safeOk (S : Safe) : Program → Bool
   | .Program fs cs ss is _ _ =>
-    fs.all (fun | .FunDef f _ _ _ _ b => !S f || noAsm S b) &&
-      is.all (fun | .Interpretation f _ _ b => !S f || noAsm S b) &&
-      cs.all (fun | .Constructor c s _ => !S c || invOk S ss s)
+    fs.all (fun | .FunDef f _ _ _ _ _ => !S.fn f || match lookup_fun fs f with
+      | .Ok (.FunDef _ _ _ _ _ b) => noAsm S b
+      | _ => true) &&
+      is.all (fun | .Interpretation f _ _ b => !S.it f || noAsm S b) &&
+      cs.all (fun | .Constructor c _ _ => !S.ct c || match lookup_ctor cs c with
+        | .Ok (.Constructor _ s _) => invOk S ss s
+        | _ => true)
 
 /-- The bodies of the functions and of the interpretations of `P` of names of `S` are of `noAsm S`,
 and so are the invariants of the constructors of names of `S`: evaluation in `P` of an expression of
 `noAsm S` comes to no `PropAssume`. -/
-abbrev SafeIn (S : Id → Bool) (P : Program) : Prop := safeOk S P = true
+abbrev SafeIn (S : Safe) (P : Program) : Prop := safeOk S P = true
+
+/-- Lists of safe names. -/
+structure SafeL where
+  fn : List Id
+  it : List Id
+  ct : List Id
+
+/-- The names of the lists. -/
+def SafeL.toSafe (L : SafeL) : Safe := ⟨(L.fn.contains ·), (L.it.contains ·), (L.ct.contains ·)⟩
 
 /-- The names of the functions, of the interpretations and of the constructors of the program. -/
-def progNames : Program → List Id
+def progNames : Program → SafeL
   | .Program fs cs _ is _ _ =>
-    fs.map (fun | .FunDef f _ _ _ _ _ => f) ++ is.map (fun | .Interpretation f _ _ _ => f) ++
-      cs.map (fun | .Constructor c _ _ => c)
+    ⟨fs.map (fun | .FunDef f _ _ _ _ _ => f), is.map (fun | .Interpretation f _ _ _ => f),
+      cs.map (fun | .Constructor c _ _ => c)⟩
 
-/-- The names of `S` whose functions and interpretations have bodies of `noAsm` given `S`, and
-whose constructors have invariants of names of `S`. -/
-def safeStep (P : Program) (S : List Id) : List Id :=
+/-- The names of `L` whose functions and interpretations have bodies of `noAsm` given `L`, and
+whose constructors have invariants of functions of `L`. -/
+def safeStep (P : Program) (L : SafeL) : SafeL :=
   match P with
   | .Program fs cs ss is _ _ =>
-    S.filter fun g =>
-      fs.all (fun | .FunDef f _ _ _ _ b => f != g || noAsm (S.contains ·) b) &&
-        is.all (fun | .Interpretation f _ _ b => f != g || noAsm (S.contains ·) b) &&
-        cs.all (fun | .Constructor c s _ => c != g || invOk (S.contains ·) ss s)
+    ⟨L.fn.filter fun g => match lookup_fun fs g with
+        | .Ok (.FunDef _ _ _ _ _ b) => noAsm L.toSafe b
+        | _ => true,
+      L.it.filter fun g => is.all (fun | .Interpretation f _ _ b => f != g || noAsm L.toSafe b),
+      L.ct.filter fun g => match lookup_ctor cs g with
+        | .Ok (.Constructor _ s _) => invOk L.toSafe ss s
+        | _ => true⟩
 
 /-- Removes, `k` times, the names whose bodies aren't of `noAsm` given the others. -/
-def safeIter (P : Program) : Nat → List Id → List Id
-  | 0, S => S
-  | k + 1, S => safeIter P k (safeStep P S)
+def safeIter (P : Program) : Nat → SafeL → SafeL
+  | 0, L => L
+  | k + 1, L => safeIter P k (safeStep P L)
 
 /-- The functions, interpretations and constructors whose evaluation comes to no `PropAssume`:
 those that call only such functions, the greatest such set, computed from all names, and
 checked. -/
-def safeFns (P : Program) : List Id :=
-  let S := safeIter P ((progNames P).length + 1) (progNames P)
-  if safeOk (S.contains ·) P then S else []
+def safeFns (P : Program) : Safe :=
+  let N := progNames P
+  let L := safeIter P (N.fn.length + N.it.length + N.ct.length + 1) N
+  if safeOk L.toSafe P then L.toSafe else ⟨fun _ => false, fun _ => false, fun _ => false⟩
 
-theorem safeOk_nil : ∀ P : Program, safeOk (([] : List Id).contains ·) P = true
-  | .Program fs cs _ is _ _ => by simp [safeOk]
+theorem safeOk_nil : ∀ P : Program, safeOk ⟨fun _ => false, fun _ => false, fun _ => false⟩ P = true
+  | .Program fs cs _ is _ _ => by
+    simp only [safeOk, Bool.not_false, Bool.true_or, Bool.and_eq_true, List.all_eq_true]
+    refine ⟨⟨fun fd _ => ?_, fun i _ => ?_⟩, fun c _ => ?_⟩
+    · obtain ⟨⟩ := fd; trivial
+    · obtain ⟨⟩ := i; trivial
+    · obtain ⟨⟩ := c; trivial
 
 /-- `safeFns P` is safe in `P`. -/
-theorem safeIn_safeFns (P : Program) : SafeIn ((safeFns P).contains ·) P := by
+theorem safeIn_safeFns (P : Program) : SafeIn (safeFns P) P := by
   unfold SafeIn safeFns
   simp only
   split
@@ -258,10 +293,10 @@ theorem safeIn_safeFns (P : Program) : SafeIn ((safeFns P).contains ·) P := by
 
 /-- No function, interpretation or invariant of the program has a `PropAssume` that its evaluation
 may come to: the simple check, where every name is safe. -/
-def noAsmProg (P : Program) : Bool := safeOk (fun _ => true) P
+def noAsmProg (P : Program) : Bool := safeOk ⟨fun _ => true, fun _ => true, fun _ => true⟩ P
 
 /-- `noAsmFree S` is `noAsmBs S` of what `trim_vars` keeps. -/
-theorem noAsmFree_eq (S : Id → Bool) (e : Expr) : ∀ (seen : List Id) (bs : List Binding),
+theorem noAsmFree_eq (S : Safe) (e : Expr) : ∀ (seen : List Id) (bs : List Binding),
     noAsmFree S e seen bs = noAsmBs S (trim_vars e seen bs)
   | _, [] => by simp [noAsmFree, trim_vars, noAsmBs]
   | seen, .Binding y v :: bs => by
@@ -271,7 +306,7 @@ theorem noAsmFree_eq (S : Id → Bool) (e : Expr) : ∀ (seen : List Id) (bs : L
 /-! ## More safe names keep expressions and values safe -/
 
 section Mono
-variable {S S' : Id → Bool}
+variable {S S' : Safe}
 
 theorem noAsmL_of_mono (H : ∀ e ∈ es, noAsm S e = true → noAsm S' e = true) :
     ∀ {es' : List Expr}, es' = es → noAsmL S es' = true → noAsmL S' es' = true
@@ -325,9 +360,11 @@ local elab "mono_hyps" : tactic => withMainContext do
         ⟨ih a (by simp at hs this; omega), ih b (by simp at hs this; omega)⟩) rfl $fv))
       catch _ => pure ()
     else
-      try evalTactic (← `(tactic| have := hS _ $fv)) catch _ => pure ()
+      try evalTactic (← `(tactic| have := hS.fn _ $fv)) catch _ =>
+      try evalTactic (← `(tactic| have := hS.it _ $fv)) catch _ =>
+      try evalTactic (← `(tactic| have := hS.ct _ $fv)) catch _ => pure ()
 
-theorem noAsm_mono_k (hS : ∀ x, S x = true → S' x = true) :
+theorem noAsm_mono_k (hS : S.Le S') :
     ∀ n (e : Expr), sizeOf e < n → noAsm S e = true → noAsm S' e = true
   | 0, _, hs, _ => absurd hs (Nat.not_lt_zero _)
   | n + 1, e, hs, h => by
@@ -336,12 +373,12 @@ theorem noAsm_mono_k (hS : ∀ x, S x = true → S' x = true) :
       simp_all
 
 /-- More safe names keep an expression safe. -/
-theorem noAsm_mono (hS : ∀ x, S x = true → S' x = true) {e : Expr} (h : noAsm S e = true) :
+theorem noAsm_mono (hS : S.Le S') {e : Expr} (h : noAsm S e = true) :
     noAsm S' e = true :=
   noAsm_mono_k hS _ e (Nat.lt_succ_self _) h
 
 mutual
-theorem noAsmV_mono (hS : ∀ x, S x = true → S' x = true) :
+theorem noAsmV_mono (hS : S.Le S') :
     ∀ v : Value, noAsmV S v = true → noAsmV S' v = true
   | .TupleV xs, h => by simp only [noAsmV] at h ⊢; exact noAsmVs_mono hS xs h
   | .ClosureV ps b (.Env _ bs), h => by
@@ -356,13 +393,13 @@ theorem noAsmV_mono (hS : ∀ x, S x = true → S' x = true) :
   | .IntV _, _ | .BoolV _, _ | .UnitV, _ | .CharV _, _ | .RealV _ _, _ | .StringV _, _
   | .BVV _ _ _, _ | .FPV _ _ _, _ | .RoundingModeV _, _ | .GenericV _ _, _ | .PropV _ _, _ => by
     simp [noAsmV]
-theorem noAsmVs_mono (hS : ∀ x, S x = true → S' x = true) :
+theorem noAsmVs_mono (hS : S.Le S') :
     ∀ xs : List Value, noAsmVs S xs = true → noAsmVs S' xs = true
   | [], _ => by simp [noAsmVs]
   | x :: xs, h => by
     simp only [noAsmVs, Bool.and_eq_true] at h ⊢
     exact ⟨noAsmV_mono hS x h.1, noAsmVs_mono hS xs h.2⟩
-theorem noAsmFree_mono (hS : ∀ x, S x = true → S' x = true) (e : Expr) :
+theorem noAsmFree_mono (hS : S.Le S') (e : Expr) :
     ∀ (seen : List Id) (bs : List Binding), noAsmFree S e seen bs = true →
       noAsmFree S' e seen bs = true
   | _, [], _ => by simp [noAsmFree]
@@ -372,13 +409,13 @@ theorem noAsmFree_mono (hS : ∀ x, S x = true → S' x = true) (e : Expr) :
     split
     · next hc => exact noAsmV_mono hS v (by simpa [hc] using h.1)
     · rfl
-theorem noAsmBag_mono (hS : ∀ x, S x = true → S' x = true) :
+theorem noAsmBag_mono (hS : S.Le S') :
     ∀ xs : List BagEntry, noAsmBag S xs = true → noAsmBag S' xs = true
   | [], _ => by simp [noAsmBag]
   | .BagEntry v _ :: xs, h => by
     simp only [noAsmBag, Bool.and_eq_true] at h ⊢
     exact ⟨noAsmV_mono hS v h.1, noAsmBag_mono hS xs h.2⟩
-theorem noAsmMap_mono (hS : ∀ x, S x = true → S' x = true) :
+theorem noAsmMap_mono (hS : S.Le S') :
     ∀ xs : List MapEntry, noAsmMap S xs = true → noAsmMap S' xs = true
   | [], _ => by simp [noAsmMap]
   | .MapEntry k v :: xs, h => by
@@ -386,54 +423,60 @@ theorem noAsmMap_mono (hS : ∀ x, S x = true → S' x = true) :
     exact ⟨⟨noAsmV_mono hS k h.1.1, noAsmV_mono hS v h.1.2⟩, noAsmMap_mono hS xs h.2⟩
 end
 
-theorem invOk_mono (hS : ∀ x, S x = true → S' x = true) {ss : List ADTSort} {s : Id}
+theorem invOk_mono (hS : S.Le S') {ss : List ADTSort} {s : Id}
     (h : invOk S ss s = true) : invOk S' ss s = true := by
   unfold invOk at h ⊢
-  split at h <;> simp_all
+  split at h
+  · next h' => exact hS.fn _ h
+  · first | rfl | (split <;> simp_all)
 
 end Mono
 
 open Classical in
 /-- The names of every set of safe names: the greatest one (`safeIn_safeAll`, `le_safeAll`). -/
-noncomputable def safeAll (P : Program) (f : Id) : Bool := decide (∃ S, SafeIn S P ∧ S f = true)
+noncomputable def safeAll (P : Program) : Safe :=
+  ⟨fun f => decide (∃ S, SafeIn S P ∧ S.fn f = true), fun f => decide (∃ S, SafeIn S P ∧ S.it f = true),
+    fun f => decide (∃ S, SafeIn S P ∧ S.ct f = true)⟩
 
-theorem le_safeAll {S : Id → Bool} {P : Program} (h : SafeIn S P) {f : Id} (hf : S f = true) :
-    safeAll P f = true := by
-  simp only [safeAll, decide_eq_true_eq]; exact ⟨S, h, hf⟩
+theorem le_safeAll {S : Safe} {P : Program} (h : SafeIn S P) : S.Le (safeAll P) where
+  fn f hf := by simp only [safeAll, decide_eq_true_eq]; exact ⟨S, h, hf⟩
+  it f hf := by simp only [safeAll, decide_eq_true_eq]; exact ⟨S, h, hf⟩
+  ct f hf := by simp only [safeAll, decide_eq_true_eq]; exact ⟨S, h, hf⟩
 
 /-- The union of the sets of safe names is safe. -/
 theorem safeIn_safeAll : ∀ P : Program, SafeIn (safeAll P) P
   | .Program fs cs ss is eqs ft => by
-    have hm : ∀ {f}, safeAll (.Program fs cs ss is eqs ft) f = true →
-        ∃ S, SafeIn S (.Program fs cs ss is eqs ft) ∧ S f = true := fun h => by
-      simpa [safeAll] using h
-    have hle : ∀ {S}, SafeIn S (.Program fs cs ss is eqs ft) → ∀ x, S x = true →
-        safeAll (.Program fs cs ss is eqs ft) x = true := fun h _ hx => le_safeAll h hx
     simp only [SafeIn, safeOk, Bool.and_eq_true, List.all_eq_true]
     refine ⟨⟨fun fd hfd => ?_, fun i hi => ?_⟩, fun c hc => ?_⟩
-    · obtain ⟨f, _, _, _, _, b⟩ := fd
+    · obtain ⟨f, _, _, _, _, _⟩ := fd
       simp only [Bool.or_eq_true, Bool.not_eq_true']
-      cases hf : safeAll (.Program fs cs ss is eqs ft) f
+      cases hf : (safeAll (.Program fs cs ss is eqs ft)).fn f
       · exact .inl rfl
-      · obtain ⟨S, hS, hSf⟩ := hm hf
+      · obtain ⟨S, hS, hSf⟩ := by simpa [safeAll] using hf
         have := (List.all_eq_true.mp (by simp only [SafeIn, safeOk, Bool.and_eq_true] at hS; exact hS.1.1)) _ hfd
         simp only [hSf, Bool.not_true, Bool.false_or] at this
-        exact .inr (noAsm_mono (hle hS) this)
+        refine .inr ?_
+        split at this
+        · exact noAsm_mono (le_safeAll hS) this
+        · rfl
     · obtain ⟨f, _, _, b⟩ := i
       simp only [Bool.or_eq_true, Bool.not_eq_true']
-      cases hf : safeAll (.Program fs cs ss is eqs ft) f
+      cases hf : (safeAll (.Program fs cs ss is eqs ft)).it f
       · exact .inl rfl
-      · obtain ⟨S, hS, hSf⟩ := hm hf
+      · obtain ⟨S, hS, hSf⟩ := by simpa [safeAll] using hf
         have := (List.all_eq_true.mp (by simp only [SafeIn, safeOk, Bool.and_eq_true] at hS; exact hS.1.2)) _ hi
         simp only [hSf, Bool.not_true, Bool.false_or] at this
-        exact .inr (noAsm_mono (hle hS) this)
+        exact .inr (noAsm_mono (le_safeAll hS) this)
     · obtain ⟨c, s, _⟩ := c
       simp only [Bool.or_eq_true, Bool.not_eq_true']
-      cases hf : safeAll (.Program fs cs ss is eqs ft) c
+      cases hf : (safeAll (.Program fs cs ss is eqs ft)).ct c
       · exact .inl rfl
-      · obtain ⟨S, hS, hSf⟩ := hm hf
+      · obtain ⟨S, hS, hSf⟩ := by simpa [safeAll] using hf
         have := (List.all_eq_true.mp (by simp only [SafeIn, safeOk, Bool.and_eq_true] at hS; exact hS.2)) _ hc
         simp only [hSf, Bool.not_true, Bool.false_or] at this
-        exact .inr (invOk_mono (hle hS) this)
+        refine .inr ?_
+        split at this
+        · exact invOk_mono (le_safeAll hS) this
+        · rfl
 
 end Inox.Semantics

@@ -33,7 +33,7 @@ def partsOk (Q : Parts) (tc : List (Id × Ty) → Expr → Option Ty) (Γ : List
   | .Variable _ => true
   | .Let y v b => partsOk Q tc Γ v && match tc Γ v with
     | some U => partsOk Q tc ((y, U) :: Γ) b
-    | none => true
+    | none => partsOk Q tc Γ b
   | .Application f as => partsOk Q tc Γ f && partsOkL Q tc Γ as
   | .Lambda ps b => Q.lam Γ ps b
   | .Forall _ _ => Q.prop
@@ -127,7 +127,10 @@ def partsOk (Q : Parts) (tc : List (Id × Ty) → Expr → Option Ty) (Γ : List
   | .PropNot _ => Q.prop
   | .PropEquals _ _ => Q.prop
   | .PropIf _ _ _ => Q.prop
-  | .PropAssume _ b => partsOk Q tc Γ b
+  -- Evaluation reads the oracle's answers at a `PropAssume`: a lambda that comes to one may make
+  -- its own typing undetermined (`not_all_admits_typesDet`), so only parts with propositions
+  -- allow it.
+  | .PropAssume _ b => Q.prop && partsOk Q tc Γ b
   | .ExtEquals _ _ => Q.prop
   | .ExtElementOfSet _ _ => Q.prop
   | .ExtSubsetOf _ _ => Q.prop

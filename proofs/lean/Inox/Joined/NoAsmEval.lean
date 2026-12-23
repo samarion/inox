@@ -21,7 +21,7 @@ uninterpreted functions, whose environments are of such values by the first part
 namespace Inox.Joined
 open Inox.Semantics Inox.Bridge Inox.AnswerMono
 
-variable {S : Id → Bool}
+variable {S : Safe}
 
 /-! ## Values, bindings and environments -/
 
@@ -70,7 +70,7 @@ theorem noAsmMap_iff : ∀ {xs : List MapEntry},
 
 /-- The free variables of `e` that the bindings bind have values of `noAsmV`: what the evaluation
 of `e` reads of them. -/
-def NAE (S : Id → Bool) (e : Expr) (bs : List Binding) : Prop :=
+def NAE (S : Safe) (e : Expr) (bs : List Binding) : Prop :=
   ∀ x v, occurs_free x e = true → lookup_var bs x = .Ok v → noAsmV S v = true
 
 theorem lookup_var_mem : ∀ {bs : List Binding} {x : Id} {v : Value},
@@ -329,15 +329,17 @@ theorem lookup_ctor_mem : ∀ {cs : List Constructor} {c d s : Id} {fl : List Pa
     · exact (lookup_ctor_mem h).imp_right (List.mem_cons_of_mem _)
 
 theorem fun_noAsm {fs : List FunDef} {cs ss is eqs ft}
-    (hP : SafeIn S (.Program fs cs ss is eqs ft)) {f : Id} (hS : S f = true) {g' : Id}
+    (hP : SafeIn S (.Program fs cs ss is eqs ft)) {f : Id} (hS : S.fn f = true) {g' : Id}
     {tps : List Id} {ps : List Id} {pts : List Ty} {r : Ty} {b : Expr}
     (h : lookup_fun fs f = .Ok (.FunDef g' tps ps pts r b)) : noAsm S b = true := by
   simp only [SafeIn, safeOk, Bool.and_eq_true, List.all_eq_true] at hP
   obtain ⟨rfl, hm⟩ := lookup_fun_mem h
-  simpa [hS] using hP.1.1 _ hm
+  have := hP.1.1 _ hm
+  simp only [hS, Bool.not_true, Bool.false_or, h] at this
+  exact this
 
 theorem interp_noAsm {fs : List FunDef} {cs ss is eqs ft}
-    (hP : SafeIn S (.Program fs cs ss is eqs ft)) {f : Id} (hS : S f = true) {tps : List Ty}
+    (hP : SafeIn S (.Program fs cs ss is eqs ft)) {f : Id} (hS : S.it f = true) {tps : List Ty}
     {a : Id} {us : List Ty} {ps : List Id} {b : Expr}
     (h : lookup_interpretation is f tps = .Ok (.Interpretation a us ps b)) : noAsm S b = true := by
   simp only [SafeIn, safeOk, Bool.and_eq_true, List.all_eq_true] at hP
@@ -346,14 +348,14 @@ theorem interp_noAsm {fs : List FunDef} {cs ss is eqs ft}
 
 /-- The invariant of the sort of a constructor of a name of `S` is of a name of `S`. -/
 theorem inv_safe {fs : List FunDef} {cs ss is eqs ft}
-    (hP : SafeIn S (.Program fs cs ss is eqs ft)) {c : Id} (hS : S c = true) {d s : Id}
+    (hP : SafeIn S (.Program fs cs ss is eqs ft)) {c : Id} (hS : S.ct c = true) {d s : Id}
     {fl : List Param} (h : lookup_ctor cs c = .Ok (.Constructor d s fl)) {s' : Id} {tps : List Id}
     {i : Id} {eq' : Option Id} (hs : lookup_sort ss s = .Ok (.Sort s' tps (some i) eq')) :
-    S i = true := by
+    S.fn i = true := by
   simp only [SafeIn, safeOk, Bool.and_eq_true, List.all_eq_true] at hP
   obtain ⟨rfl, hm⟩ := lookup_ctor_mem h
   have := hP.2 _ hm
-  simp only [hS, Bool.not_true, Bool.false_or] at this
+  simp only [hS, Bool.not_true, Bool.false_or, h] at this
   unfold Semantics.invOk at this
   rw [hs] at this
   exact this
@@ -522,7 +524,7 @@ end
 
 /-- Evaluation with the fuel `n` gives expressions of `noAsm`, where their free variables have
 values of `noAsmV`, values of `noAsmV`. -/
-def NaH (S : Id → Bool) (O : Oracle) (qa : Question → Bool) (P : Program) (g : Bool) (n : Int) : Prop :=
+def NaH (S : Safe) (O : Oracle) (qa : Question → Bool) (P : Program) (g : Bool) (n : Int) : Prop :=
   ∀ e env, noAsm S e = true → NAE S e (env_vars env) → ∀ v, eval_with O qa P g n env e = .Ok v →
     noAsmV S v = true
 
@@ -545,7 +547,7 @@ theorem na_apply {f : Value} (hf : noAsmV S f = true) {xs : List Value}
       all_goals cases h
   · cases h
 
-theorem na_call (hP : SafeIn S P) (f : Id) (hS : S f = true) (tps : List Ty) (tenv : List TypeBinding)
+theorem na_call (hP : SafeIn S P) (f : Id) (hS : S.fn f = true) (tps : List Ty) (tenv : List TypeBinding)
     {vs : List Value} (hx : ∀ x ∈ vs, noAsmV S x = true) {r : Value}
     (h : call_with O qa P g n f tps tenv vs = .Ok r) : noAsmV S r = true := by
   rw [call_with] at h
@@ -926,7 +928,7 @@ theorem apply_with_noAsmV (hO : O.SoundRest) (hP : SafeIn S P) {f : Value}
 
 /-- A call of a function of the program, with any answers, on values of `noAsmV` has values of
 `noAsmV`. -/
-theorem call_with_noAsmV (hO : O.SoundRest) (hP : SafeIn S P) (f : Id) (hS : S f = true) (tps : List Ty)
+theorem call_with_noAsmV (hO : O.SoundRest) (hP : SafeIn S P) (f : Id) (hS : S.fn f = true) (tps : List Ty)
     (tenv : List TypeBinding) {vs : List Value} (hx : noAsmVs S vs = true) {r : Value}
     (h : call_with O qa P g n f tps tenv vs = .Ok r) : noAsmV S r = true :=
   na_call (fun _ => na_eval_k hO hP _ _ (Nat.le_refl _)) hP f hS tps tenv (noAsmVs_iff.1 hx) h
@@ -938,7 +940,7 @@ end
 /-- Evaluation of expressions of `noAsm`, where their free variables have values of `noAsmV`, with
 the answers `qa` and the fuel `n`, then with `qa'` and `m`, has the same result unless the first is
 `OutOfFuel`. -/
-def LeH (S : Id → Bool) (O : Oracle) (qa qa' : Question → Bool) (P : Program) (g : Bool) (n m : Int) : Prop :=
+def LeH (S : Safe) (O : Oracle) (qa qa' : Question → Bool) (P : Program) (g : Bool) (n m : Int) : Prop :=
   ∀ e env, noAsm S e = true → NAE S e (env_vars env) →
     Le (eval_with O qa P g n env e) (eval_with O qa' P g m env e)
 
@@ -947,7 +949,7 @@ variable {O : Oracle} {qa qa' : Question → Bool} {P : Program} {g : Bool} {n m
   (hP : SafeIn S P) (hnm : n ≤ m) (hpred : 0 < n → LeH S O qa qa' P g (n - 1) (m - 1))
 include hP hnm hpred
 
-theorem le_call_na (f : Id) (hS : S f = true) (tps : List Ty) (tenv : List TypeBinding) {vs : List Value}
+theorem le_call_na (f : Id) (hS : S.fn f = true) (tps : List Ty) (tenv : List TypeBinding) {vs : List Value}
     (hx : ∀ x ∈ vs, noAsmV S x = true) :
     Le (call_with O qa P g n f tps tenv vs) (call_with O qa' P g m f tps tenv vs) := by
   by_cases h0 : n ≤ 0
@@ -989,7 +991,7 @@ theorem le_apply_na {f : Value} (hf : noAsmV S f = true) {xs : List Value}
       · exact Le.refl _
   · exact Le.refl _
 
-theorem le_construct_na (env : Env) (c : Id) (hS : S c = true) (tps : List Ty) {vs : List Value}
+theorem le_construct_na (env : Env) (c : Id) (hS : S.ct c = true) (tps : List Ty) {vs : List Value}
     (hx : ∀ x ∈ vs, noAsmV S x = true) :
     Le (construct_with O qa P g n env c tps vs) (construct_with O qa' P g m env c tps vs) := by
   have hcall := le_call_na hP hnm hpred
@@ -1202,7 +1204,7 @@ theorem apply_with_noAsm_le (hO : O.Sound) (hP : SafeIn S P) (hnm : n ≤ m) {f 
 
 /-- A call of a function of the program on values of `noAsmV` has the same result with more fuel
 and any other answers, unless the first is `OutOfFuel`. -/
-theorem call_with_noAsm_le (hO : O.Sound) (hP : SafeIn S P) (hnm : n ≤ m) (f : Id) (hS : S f = true)
+theorem call_with_noAsm_le (hO : O.Sound) (hP : SafeIn S P) (hnm : n ≤ m) (f : Id) (hS : S.fn f = true)
     (tps : List Ty) (tenv : List TypeBinding) {vs : List Value} (hx : noAsmVs S vs = true) :
     Le (call_with O qa P g n f tps tenv vs) (call_with O qa' P g m f tps tenv vs) :=
   le_call_na hP hnm (fun _ => le_eval_k hO hP _ _ _ (Nat.le_refl _) (by omega)) f hS tps tenv

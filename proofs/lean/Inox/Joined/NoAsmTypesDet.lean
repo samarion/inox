@@ -293,7 +293,7 @@ theorem rhs_prim {T : Ty} (hT : shPrim T = true) (qa : Question → Bool) (env :
     O.rhsWith qa (.has_type P env v T) = prim_has_type v T := by
   cases T <;> simp only [shPrim, Bool.false_eq_true] at hT <;> rfl
 
-theorem prim_ok (S : Id → Bool) {T : Ty} (hT : shPrim T = true) (env : Env) (v : Value) :
+theorem prim_ok (S : Safe) {T : Ty} (hT : shPrim T = true) (env : Env) (v : Value) :
     O.WF (.has_type P env v T) ∧
       (O.Det (.has_type P env v T) true → TCV O P T v ∧ noAsmV S v = true) := by
   refine ⟨Oracle.WF.leaf fun qa qa' => by rw [rhs_prim hT, rhs_prim hT], fun h => ?_⟩
@@ -304,7 +304,7 @@ theorem prim_ok (S : Id → Bool) {T : Ty} (hT : shPrim T = true) (env : Env) (v
 
 /-- The typing of a value at a type of `shTy`, in an environment of `SEn`, is determined, and where
 it holds the value is of the type with its type parameters replaced, and holds no closure. -/
-theorem foOk (hO : O.Sound) (S : Id → Bool) : ∀ (n : Nat) (v : Value), sizeOf v < n →
+theorem foOk (hO : O.Sound) (S : Safe) : ∀ (n : Nat) (v : Value), sizeOf v < n →
     ∀ (k : Nat) (σ : Id → Option Ty) (tenv : List TypeBinding) (w : List Binding)
       (bd : Id → Bool) (T : Ty), SEn P k σ tenv → ShB P bd T →
       O.WF (.has_type P (.Env tenv w) v T) ∧
