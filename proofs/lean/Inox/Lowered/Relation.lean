@@ -1948,7 +1948,7 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
   | adtData {Γ : Id → Option (Expr × LK)} {c c' s : Id} {ks : List LK} {tps tps' : List Ty}
       {es es' : List Expr} (hc : S.CtorAt c tps c')
       (hk : S.kinds c (erase_all (tps.map (tyAt S.tenv))) = some (s, ks))
-      (htp : closedTys (tps.map (tyAt S.tenv)) = true)
+      (htp : boundTys S.tenv tps = true)
       (ha : Lowers S Γ (.Tuple es) (.Tuple es') (.tuple ks)) (hni : S.isPartial = true → S.invs c = none) :
       Lowers S Γ (.ADT c tps es) (.ADT c' tps' es') (.data s)
   /-- A construction of a constructor of a sort with an invariant, which holds of the arguments
@@ -1961,7 +1961,7 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
       (ha : Lowers S Γ (.Tuple es) (.Tuple es') (.tuple ks))
       (hk : k = .any ∧ SubAny ks = true ∨ ∃ s, k = .data s ∧
         S.kinds c (erase_all (tps.map (tyAt S.tenv))) = some (s, ks) ∧
-        closedTys (tps.map (tyAt S.tenv)) = true) (ht : ArgsTotal S Γ es) :
+        boundTys S.tenv tps = true) (ht : ArgsTotal S Γ es) :
       Lowers S Γ (.ADT c tps es) (.Assume J (.ADT c' tps' es')) k
   /-- A construction of a constructor with an invariant, lowered to lets of the lowered
   arguments to the variables `xs`, in order, around the check of the invariant of the variables
@@ -1977,7 +1977,7 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
       (ha : Lowers S Γ (.Tuple es) (.Tuple es') (.tuple ks))
       (hk : k = .any ∧ SubAny ks = true ∨ ∃ s, k = .data s ∧
         S.kinds c (erase_all (tps.map (tyAt S.tenv))) = some (s, ks) ∧
-        closedTys (tps.map (tyAt S.tenv)) = true) :
+        boundTys S.tenv tps = true) :
       Lowers S Γ (.ADT c tps es) (lets xs es' (.Assume J (.ADT c' tps' (xs.map .Variable)))) k
   /-- A selection of a field of a value of a datatype, of the kind of the field. -/
   | selData {Γ : Id → Option (Expr × LK)} {e e' : Expr} {f f' s : Id} {k : LK}
@@ -1988,7 +1988,7 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
   of the representation (`LSig.absf`). -/
   | quot {Γ : Id → Option (Expr × LK)} {c g s : Id} {k : LK} {tps tps' : List Ty} {a a' : Expr}
       (hq : S.absf c (erase_all (tps.map (tyAt S.tenv))) = some (g, s, k))
-      (htp : closedTys (tps.map (tyAt S.tenv)) = true) (ha : Lowers S Γ a a' k)
+      (htp : boundTys S.tenv tps = true) (ha : Lowers S Γ a a' k)
       (hni : S.isPartial = true → S.invs c = none) :
       Lowers S Γ (.ADT c tps [a]) (.FunctionInvocation g tps' [a']) (.data s)
   /-- A call of a function that reads the representative of the class of a value of a quotient, which

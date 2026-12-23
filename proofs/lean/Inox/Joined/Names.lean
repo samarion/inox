@@ -13,6 +13,7 @@ public import Inox.Joined.KnownTy
 public import Inox.Joined.TypedTy
 public import Inox.Joined.DfltFns
 public import Inox.Joined.DeepDefs
+public import Inox.Lowered.UnboundTy
 public import Inox.Lowered.KindLike
 public import Inox.ExprEqRefl
 import all Inox.Semantics
@@ -742,17 +743,18 @@ def qParams : Nat → Expr → List (Id × Ty)
       | none => []
 
 /-- A type argument of a sort of the input that is matched with a sort of Logos: a type without
-type parameters and dependent types. -/
-def argTy (T : Ty) : Bool := closedTy T
+dependent types, where the type parameters may be those of the input, which resolve to themselves
+at the top of the input, where no type binding binds them (`unboundTy`). -/
+def argTy (T : Ty) : Bool := unboundTy T
 
 /-- `argTy` of each type. -/
 def argTys (Ts : List Ty) : Bool := Ts.all argTy
 
-theorem argTys_closed : ∀ {Ts : List Ty}, argTys Ts = true → closedTys Ts = true
+theorem argTys_unbound : ∀ {Ts : List Ty}, argTys Ts = true → unboundTys Ts = true
   | [], _ => rfl
   | T :: Ts, h => by
     simp only [argTys, List.all_cons, argTy, Bool.and_eq_true] at h
-    simp only [closedTys, h.1, argTys_closed (Ts := Ts) h.2, Bool.and_self]
+    simp only [unboundTys, h.1, argTys_unbound (Ts := Ts) h.2, Bool.and_self]
 
 /-- The type `T` is of the sort `s`. -/
 def sortIs (s : Id) : Ty → Bool
@@ -802,6 +804,23 @@ def fnPairs : Nat → Ty → Ty → List (Ty × Id)
     | .SetType A, .SetType A' => fnPairs n A A'
     | .MapType A B, .MapType A' B' => fnPairs n A A' ++ fnPairs n B B'
     | T, T' => tupPairs 100 T T'
+
+/-- The wrappers of the type parameters in the type `T` of the input, of values lowered to values of
+`T'`: a type parameter lowered to a datatype of `D` of one constructor of one integer, with that
+constructor and that datatype, also in refinements, the elements of sets and the keys and values
+of maps, and the components of tuples. -/
+def wrapPairs (D : List Data) : Nat → Ty → Ty → List (Id × Id × Id)
+  | 0, _, _ => []
+  | _ + 1, .TypeParameter a, .ADTType s [] => ((findData D s).bind fun d => match d.ctors with
+      | [(c, [(_, .IntegerType)])] => some (a, c, s)
+      | _ => none).toList
+  | n + 1, .RefinementType _ T _, T' => wrapPairs D n T T'
+  | n + 1, .TupleType Ts, .TupleType Ts' => (Ts.zip Ts').flatMap fun (T, T') => wrapPairs D n T T'
+  | n + 1, .SigmaType ps U, .TupleType Ts' =>
+    ((param_types ps ++ [U]).zip Ts').flatMap fun (T, T') => wrapPairs D n T T'
+  | n + 1, .SetType A, .SetType A' => wrapPairs D n A A'
+  | n + 1, .MapType A B, .MapType A' B' => wrapPairs D n A A' ++ wrapPairs D n B B'
+  | _, _, _ => []
 
 /-- The link of the names `N` of the input with those of the query: the names themselves, and
 what follows from them, the constructors of the sorts of the variables and of their fields, the
@@ -864,7 +883,7 @@ def Link.ofNames (R : InputRead) (r : TermSteps) (N : Names) : Link :=
   -- witness, have inside
   let inQuants := ps.flatMap fun (x, T) =>
     match (qs.lookup x).or ((N.vars.lookup x).bind (Γt.lookup ·)) with
-    | some T' => if closedTy T then dataPairs 100 T T' else []
+    | some T' => if unboundTy T then dataPairs 100 T T' else []
     | none => []
   -- and the instances of the constructions that the query matches with those of its own
   let μ0 := N.cinsts.foldl (fun μ (c, tps, c') =>
@@ -901,29 +920,6 @@ def Link.ofNames (R : InputRead) (r : TermSteps) (N : Names) : Link :=
   let μ1 := tyClosure (fun U U' => match U, U' with
     | .ADTType s tps, .ADTType s' [] => [(.ADTType s tps, s')]
     | _, _ => []) R.ctors R.sorts D (R.ctors.length + 1) μ0
-  -- the wrappers of the type parameters: of the variables of the query, and of the parameters
-  -- and the results of the functions that applications of function values call
-  let wrapOf (T T' : Ty) : Option (Id × Id × Id) := match T, T' with
-    | .TypeParameter a, .ADTType s [] => (findData D s).bind fun d => match d.ctors with
-      | [(c, [(_, .IntegerType)])] => some (a, c, s)
-      | _ => none
-    | _, _ => none
-  -- (and of the elements of sets and the keys and values of maps)
-  let wrapsOf (T T' : Ty) : List (Id × Id × Id) := match T, T' with
-    | .SetType A, .SetType A' => (wrapOf A A').toList
-    | .MapType A B, .MapType A' B' => (wrapOf A A').toList ++ (wrapOf B B').toList
-    | T, T' => (wrapOf T T').toList
-  let τv := Γt.flatMap fun (y, T') => match (ρ.find? (·.2 == y)).map (·.1) with
-    | some x => ((R.vars.lookup x).map (wrapsOf · T')).getD []
-    | none => []
-  let τf := N.apps.eraseDups.flatMap fun (x, g) => match R.vars.lookup x with
-    | some (.FunctionType Ts U) => match (freeSigs r).find? (·.name == g) with
-      | some s => ((U :: Ts).zip (s.ret :: (s.params.map Prod.snd).drop 1)).filterMap
-          fun (T, T') => wrapOf T T'
-      | none => []
-    | _ => []
-  let τ := ((τv ++ τf).eraseDups).map fun (a, c, _) => (a, c)
-  let τs := ((τv ++ τf).eraseDups).map fun (a, _, s) => (a, s)
   -- the types of datatypes that also sets, maps and tuples of the types of variables and of fields are
   -- of: those whose values are lowered by the names of their constructors (`plain`), and those whose
   -- values have the kinds of the types of their fields (`kds`); of one instance, there may be several
@@ -938,6 +934,40 @@ def Link.ofNames (R : InputRead) (r : TermSteps) (N : Names) : Link :=
               dataPairs 100 T T'
           | _, _ => []) ++ inQuants).filter fun (T, s') => !μ1.any fun p =>
             sameInst p.1 T && (p.2 != s' || tyEq 100 p.1 T))
+  -- the wrappers of the type parameters: of the variables of the query, and of the parameters
+  -- and the results of the functions that applications of function values call
+  let wrapOf (T T' : Ty) : Option (Id × Id × Id) := (wrapPairs D 1 T T').head?
+  -- (and of the elements of sets, the keys and values of maps and the components of tuples)
+  let τv := Γt.flatMap fun (y, T') => match (ρ.find? (·.2 == y)).map (·.1) with
+    | some x => ((R.vars.lookup x).map (wrapPairs D 100 · T')).getD []
+    | none => []
+  let τf := N.apps.eraseDups.flatMap fun (x, g) => match R.vars.lookup x with
+    | some (.FunctionType Ts U) => match (freeSigs r).find? (·.name == g) with
+      | some s => ((U :: Ts).zip (s.ret :: (s.params.map Prod.snd).drop 1)).filterMap
+          fun (T, T') => wrapOf T T'
+      | none => []
+    | _ => []
+  -- and of the parameters of the quantifiers of the constraints, with those of the same names of
+  -- the quantifiers of the query
+  let τq := ps.flatMap fun (x, T) => match qs.lookup x with
+    | some T' => wrapPairs D 100 T T'
+    | none => []
+  -- and of the fields of the datatypes, such as `get` of `(Box T)`, once the type parameters of
+  -- their sorts are the type arguments
+  let τd := μ2.flatMap fun (T, s') => match T with
+    | .ADTType s tps => match lookup_sort R.sorts s with
+      | .Ok (.Sort _ tparams _ _) => R.ctors.flatMap fun
+        | .Constructor c s1 fs => if s1 != s then [] else
+          match (sortPairs R.ctors D s s').lookup c with
+          | some c' => match findCtor D c' with
+            | some (_, _, fs') => ((Inox.Simplified.substParams (tparams.zip tps) fs).zip fs').flatMap
+                fun (p, (_, U')) => wrapPairs D 100 (paramTy p) U'
+            | none => []
+          | none => []
+      | _ => []
+    | _ => []
+  let τ := ((τv ++ τf ++ τq ++ τd).eraseDups).map fun (a, c, _) => (a, c)
+  let τs := ((τv ++ τf ++ τq ++ τd).eraseDups).map fun (a, _, s) => (a, s)
   let fieldsOfInst (T : Ty) (s' : Id) : Option (List (List Param × List (Id × Ty))) := match T with
     | .ADTType s tps => match lookup_sort R.sorts s with
       | .Ok (.Sort _ tparams _ _) => (R.ctors.filterMap fun
@@ -3084,8 +3114,31 @@ def Link.fieldKindAt (L : Link) (R : InputRead) (i f : Id) : Option LK := R.ctor
 /-- The typing symbols of the link, with their kinds and types. -/
 def Link.tysAll (L : Link) : List (Id × LK × Ty) := L.tys ++ L.tysD.map fun t => (t.1, t.2.1, t.2.2.1)
 
+/-- The type parameters of a type, `n` deep. -/
+def tpsOfTy : Nat → Ty → List Id
+  | 0, _ => []
+  | n + 1, T => match T with
+    | .TypeParameter a => [a]
+    | .TupleType ts | .ADTType _ ts => ts.flatMap (tpsOfTy n)
+    | .SetType u | .BagType u | .RefinementType _ u _ => tpsOfTy n u
+    | .MapType u w => tpsOfTy n u ++ tpsOfTy n w
+    | .FunctionType ts u => ts.flatMap (tpsOfTy n) ++ tpsOfTy n u
+    | _ => []
+
+/-- The type parameters of the types of the variables of the input and of the parameters of the
+quantifiers of its constraints: those of the input, such as `T` of `(declare-type-var T)` in
+`(forall ((c (Box T))) ...)`, which no definition binds, each its own type at the top of the
+input, where the type environment is empty. -/
+def InputRead.freeTenv (R : InputRead) : List (Id × Ty) :=
+  (((R.vars ++ R.final.flatMap (qParams 1000)).flatMap fun p => tpsOfTy 100 p.2).eraseDups).map
+    fun a => (a, .TypeParameter a)
+
+theorem freeTs_freeTenv (R : InputRead) : Inox.Lowered.FreeTs R.freeTenv :=
+  Inox.Lowered.freeTs_ids _
+
 /-- The signature of the names of the input that are matched. -/
 def Link.sig (L : Link) (R : InputRead) : LSig where
+  tenv := R.freeTenv
   total := R.total
   isPartial := !R.total
   propAsm := R.propAsm
