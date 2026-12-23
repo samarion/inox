@@ -13,17 +13,20 @@ import all Cpc.SmtModelDefs
 /-!
 # Chains of clauses that make a literal true where a blocker holds
 
-`holdsAt C n b c` decides that the Boolean `c` is true in every model of the clauses `C` where `b`
-is true, by a chain of at most `n` steps of the clauses: `b` itself, a conjunct of `b`, `true`, or
-what a clause gives (`gives`): a clause that is `c`, a conjunct of it, the conclusion of an
-implication whose premise holds where `b` does, the branch of a conditional whose condition does,
-one side of an equality whose other side does, or the disjunct of a disjunction with `false`, as
-the targets of `Enables` rules with one blocker mean (`Inox.Certify.blockClauses`).
+`Derives C b c` is the chains along which the Boolean `c` is true in every model of the clauses `C`
+where `b` is true: `b` itself, a conjunct of `b`, `true`, or what a clause of `C` gives (`Yields`):
+the clause itself, a conjunct of it, the conclusion of an implication whose premise holds where `b`
+does, the branch of a conditional whose condition does, one side of an equality whose other side
+does, or the disjunct of a disjunction with `false`, as the targets of `Enables` rules with one
+blocker mean (`Inox.Certify.blockClauses`). These are the chains along which Inox defines its
+typings and blockers (see `Inox/Rules/Coverage/Typed.lean`).
 
-These are the chains along which Inox's typings and blockers are defined (see
-`Inox/Rules/Coverage/Typed.lean`). `holdsAt_sound` proves the check, and `Derives` is the inductive
-relation of the chains, which `holdsAt` decides (`holdsAt_of_derives`) once its fuel is at least
-the height of the chain.
+`saturate C b` computes the terms that such chains make true under `b`, round after round of what
+the clauses give (`give`), until a round adds nothing. Each round that adds something adds a
+subterm of a clause that it did not have (`subs`), so that the number of these subterms bounds the
+rounds and the check needs no bound on the length of the chains. `saturate_sound` proves its terms
+true, and `saturate_complete` that it has every term that a chain makes true, however long.
+`hornFact` checks a fact `(=> b c)` with it.
 -/
 
 namespace Inox.Rules.Coverage
@@ -32,43 +35,8 @@ open Eo SmtEval Smtm Inox.Fresh Inox.Extend
 
 set_option linter.internalConstructors false
 
-/-- The term `c` is `t` or one of its subterms, through the connectives that `gives` follows. -/
-def inT (c : SmtTerm) : SmtTerm → Bool
-  | t@(.and x y) => decide (t = c) || inT c x || inT c y
-  | t@(.imp _ y) => decide (t = c) || inT c y
-  | t@(.ite _ x _) => decide (t = c) || inT c x
-  | t@(.eq x y) => decide (t = c) || inT c x || inT c y
-  | t@(.or x y) => decide (t = c) || inT c x || inT c y
-  | t => decide (t = c)
+/-! ## Evaluation -/
 
-mutual
-/-- `c` is true where `b` is, by the clauses `C`, in at most `n` steps. -/
-def holdsAt (C : List SmtTerm) : Nat → SmtTerm → SmtTerm → Bool
-  | 0, _, _ => false
-  | n + 1, b, c =>
-    decide (c = .Boolean true) || decide (c = b) ||
-    (match b with
-      | .and x y => holdsAt C n x c || holdsAt C n y c
-      | _ => false) ||
-    C.any fun φ => inT c φ && gives C n b φ c
-
-/-- Where `b` is true, the clause `φ` true makes `c` true, in at most `n` steps. -/
-def gives (C : List SmtTerm) : Nat → SmtTerm → SmtTerm → SmtTerm → Bool
-  | 0, _, _, _ => false
-  | n + 1, b, φ, c =>
-    decide (φ = c) ||
-    match φ with
-    | .and x y => gives C n b x c || gives C n b y c
-    | .imp k ψ => inT c ψ && gives C n b ψ c && holdsAt C n b k
-    | .ite k ψ _ => inT c ψ && gives C n b ψ c && holdsAt C n b k
-    | .eq p ψ => (inT c ψ && gives C n b ψ c && holdsAt C n b p) ||
-        (inT c p && gives C n b p c && holdsAt C n b ψ)
-    | .or x y => (decide (y = .Boolean false) && gives C n b x c) ||
-        (decide (x = .Boolean false) && gives C n b y c)
-    | _ => false
-end
-
-/-! ## Soundness -/
 
 theorem eval_true_eq : ∀ {M : SmtModel}, __smtx_model_eval M (.Boolean true) = .Boolean true := by
   intro M; simp [__smtx_model_eval]
@@ -119,176 +87,371 @@ theorem eval_eq_true_right {M : SmtModel} {x y : SmtTerm}
     __smtx_model_eval M x = .Boolean true :=
   Inox.eval_eq_bool h hy
 
-mutual
-theorem holdsAt_sound {M : SmtModel} {C : List SmtTerm}
-    (hC : ∀ φ ∈ C, __smtx_model_eval M φ = .Boolean true) :
-    ∀ (n : Nat) (b c : SmtTerm), holdsAt C n b c = true →
-      __smtx_model_eval M b = .Boolean true → __smtx_model_eval M c = .Boolean true
-  | 0, _, _, h, _ => by simp [holdsAt] at h
-  | n + 1, b, c, h, hb => by
-    unfold holdsAt at h
-    simp only [Bool.or_eq_true, decide_eq_true_eq, List.any_eq_true, Bool.and_eq_true] at h
-    rcases h with ((h | h) | h) | ⟨φ, hφ, _, hg⟩
-    · subst h; exact eval_true_eq
-    · subst h; exact hb
-    · cases b with
-      | and x y =>
-        have hxy := eval_and_true hb
-        simp only [Bool.or_eq_true] at h
-        rcases h with h | h
-        · exact holdsAt_sound hC n x c h hxy.1
-        · exact holdsAt_sound hC n y c h hxy.2
-      | _ => simp at h
-    · exact gives_sound hC n b φ c hg hb (hC φ hφ)
 
-theorem gives_sound {M : SmtModel} {C : List SmtTerm}
-    (hC : ∀ φ ∈ C, __smtx_model_eval M φ = .Boolean true) :
-    ∀ (n : Nat) (b φ c : SmtTerm), gives C n b φ c = true →
-      __smtx_model_eval M b = .Boolean true → __smtx_model_eval M φ = .Boolean true →
-        __smtx_model_eval M c = .Boolean true
-  | 0, _, _, _, h, _, _ => by simp [gives] at h
-  | n + 1, b, φ, c, h, hb, hφ => by
-    simp only [gives, Bool.or_eq_true, decide_eq_true_eq] at h
-    rcases h with rfl | h
-    · exact hφ
-    split at h
-    · next x y =>
-      have hxy := eval_and_true hφ
-      simp only [Bool.or_eq_true] at h
-      rcases h with h | h
-      · exact gives_sound hC n b x c h hb hxy.1
-      · exact gives_sound hC n b y c h hb hxy.2
-    · next k ψ =>
-      simp only [Bool.and_eq_true] at h
-      obtain ⟨⟨_, hg⟩, hk⟩ := h
-      exact gives_sound hC n b ψ c hg hb
-        (eval_imp_mp hφ (holdsAt_sound hC n b k hk hb))
-    · next k ψ χ =>
-      simp only [Bool.and_eq_true] at h
-      obtain ⟨⟨_, hg⟩, hk⟩ := h
-      have hk := holdsAt_sound hC n b k hk hb
-      exact gives_sound hC n b ψ c hg hb (by rw [← eval_ite_true (y := χ) hk]; exact hφ)
-    · next p ψ =>
-      simp only [Bool.or_eq_true, Bool.and_eq_true] at h
-      rcases h with ⟨⟨_, hg⟩, hp⟩ | ⟨⟨_, hg⟩, hψ⟩
-      · exact gives_sound hC n b ψ c hg hb (eval_eq_true_left hφ (holdsAt_sound hC n b p hp hb))
-      · exact gives_sound hC n b p c hg hb (eval_eq_true_right hφ (holdsAt_sound hC n b ψ hψ hb))
-    · next x y =>
-      simp only [Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq] at h
-      rcases h with ⟨rfl, hg⟩ | ⟨rfl, hg⟩
-      · exact gives_sound hC n b x c hg hb (eval_or_false_right hφ)
-      · exact gives_sound hC n b y c hg hb (eval_or_false_left hφ)
-    · cases h
+/-! ## The chains -/
+
+mutual
+/-- The chains of the clauses `C` along which `c` is true where `b` is. -/
+inductive Derives (C : List SmtTerm) : SmtTerm → SmtTerm → Prop
+  | tru {b : SmtTerm} : Derives C b (.Boolean true)
+  | refl {b : SmtTerm} : Derives C b b
+  | andL {x y c : SmtTerm} : Derives C x c → Derives C (.and x y) c
+  | andR {x y c : SmtTerm} : Derives C y c → Derives C (.and x y) c
+  | clause {b φ c : SmtTerm} : φ ∈ C → Yields C b φ c → Derives C b c
+
+/-- Where `b` is true, the clause `φ` makes `c` true. -/
+inductive Yields (C : List SmtTerm) : SmtTerm → SmtTerm → SmtTerm → Prop
+  | self {b c : SmtTerm} : Yields C b c c
+  | andL {b x y c : SmtTerm} : Yields C b x c → Yields C b (.and x y) c
+  | andR {b x y c : SmtTerm} : Yields C b y c → Yields C b (.and x y) c
+  | imp {b k ψ c : SmtTerm} : Yields C b ψ c → Derives C b k → Yields C b (.imp k ψ) c
+  | ite {b k ψ χ c : SmtTerm} : Yields C b ψ c → Derives C b k → Yields C b (.ite k ψ χ) c
+  | eqL {b p ψ c : SmtTerm} : Yields C b ψ c → Derives C b p → Yields C b (.eq p ψ) c
+  | eqR {b p ψ c : SmtTerm} : Yields C b p c → Derives C b ψ → Yields C b (.eq p ψ) c
+  | orL {b x c : SmtTerm} : Yields C b x c → Yields C b (.or x (.Boolean false)) c
+  | orR {b y c : SmtTerm} : Yields C b y c → Yields C b (.or (.Boolean false) y) c
 end
+
+/-! ## Saturation -/
+
+/-- The terms that the clause `φ` gives where the terms of `S` hold. -/
+def give (S : List SmtTerm) : SmtTerm → List SmtTerm
+  | φ@(.and x y) => φ :: (give S x ++ give S y)
+  | φ@(.imp k ψ) => φ :: (if S.contains k then give S ψ else [])
+  | φ@(.ite k ψ _) => φ :: (if S.contains k then give S ψ else [])
+  | φ@(.eq p ψ) => φ :: ((if S.contains p then give S ψ else []) ++
+      (if S.contains ψ then give S p else []))
+  | φ@(.or x y) => φ :: ((if y == .Boolean false then give S x else []) ++
+      (if x == .Boolean false then give S y else []))
+  | φ => [φ]
+
+/-- The subterms of `φ` that `give` can give. -/
+def subs : SmtTerm → List SmtTerm
+  | φ@(.and x y) => φ :: (subs x ++ subs y)
+  | φ@(.imp _ ψ) => φ :: subs ψ
+  | φ@(.ite _ ψ _) => φ :: subs ψ
+  | φ@(.eq p ψ) => φ :: (subs ψ ++ subs p)
+  | φ@(.or x y) => φ :: (subs x ++ subs y)
+  | φ => [φ]
+
+/-- The blocker, its conjuncts, and `true`. -/
+def seeds : SmtTerm → List SmtTerm
+  | t@(.and x y) => t :: (seeds x ++ seeds y)
+  | t => [t]
+
+/-- The new terms of a round. -/
+def round (C S : List SmtTerm) : List SmtTerm :=
+  (C.flatMap (give S)).filter fun t => !S.contains t
+
+/-- Rounds of `round` until one adds nothing, or the fuel runs out. -/
+def sat (C : List SmtTerm) : Nat → List SmtTerm → List SmtTerm
+  | 0, S => S
+  | n + 1, S =>
+    let N := round C S
+    if N.isEmpty then S else sat C n (S ++ N)
+
+/-- The terms that the chains of `C` make true where `b` is. -/
+def saturate (C : List SmtTerm) (b : SmtTerm) : List SmtTerm :=
+  sat C (C.flatMap subs).length (.Boolean true :: seeds b)
+
+/-! ## Soundness -/
+
+theorem give_sound {M : SmtModel} {S : List SmtTerm}
+    (hS : ∀ s ∈ S, __smtx_model_eval M s = .Boolean true) (φ : SmtTerm) :
+    __smtx_model_eval M φ = .Boolean true →
+      ∀ t ∈ give S φ, __smtx_model_eval M t = .Boolean true := by
+  cases φ with
+  | and x y =>
+    have ihx := give_sound hS x
+    have ihy := give_sound hS y
+    intro hφ t ht
+    simp only [give, List.mem_cons, List.mem_append] at ht
+    obtain ⟨hx, hy⟩ := eval_and_true hφ
+    rcases ht with rfl | ht | ht
+    · exact hφ
+    · exact ihx hx t ht
+    · exact ihy hy t ht
+  | imp k ψ =>
+    have ihψ := give_sound hS ψ
+    intro hφ t ht
+    simp only [give, List.mem_cons] at ht
+    rcases ht with rfl | ht
+    · exact hφ
+    · split at ht
+      · next hk => exact ihψ (eval_imp_mp hφ (hS k (by simpa using hk))) t ht
+      · cases ht
+  | ite k ψ χ =>
+    have ihψ := give_sound hS ψ
+    intro hφ t ht
+    simp only [give, List.mem_cons] at ht
+    rcases ht with rfl | ht
+    · exact hφ
+    · split at ht
+      · next hk =>
+        have hk' := hS k (by simpa using hk)
+        exact ihψ (by rw [← eval_ite_true (y := χ) hk']; exact hφ) t ht
+      · cases ht
+  | eq p ψ =>
+    have ihp := give_sound hS p
+    have ihψ := give_sound hS ψ
+    intro hφ t ht
+    simp only [give, List.mem_cons, List.mem_append] at ht
+    rcases ht with rfl | ht | ht
+    · exact hφ
+    · split at ht
+      · next hp => exact ihψ (eval_eq_true_left hφ (hS p (by simpa using hp))) t ht
+      · cases ht
+    · split at ht
+      · next hψ => exact ihp (eval_eq_true_right hφ (hS ψ (by simpa using hψ))) t ht
+      · cases ht
+  | or x y =>
+    have ihx := give_sound hS x
+    have ihy := give_sound hS y
+    intro hφ t ht
+    simp only [give, List.mem_cons, List.mem_append] at ht
+    rcases ht with rfl | ht | ht
+    · exact hφ
+    · split at ht
+      · next hy =>
+        have : y = .Boolean false := by simpa using hy
+        subst this
+        exact ihx (eval_or_false_right hφ) t ht
+      · cases ht
+    · split at ht
+      · next hx =>
+        have : x = .Boolean false := by simpa using hx
+        subst this
+        exact ihy (eval_or_false_left hφ) t ht
+      · cases ht
+  | _ =>
+    intro hφ t ht
+    simp only [give, List.mem_singleton] at ht
+    subst ht; exact hφ
+
+theorem round_sound {M : SmtModel} {C S : List SmtTerm}
+    (hC : ∀ φ ∈ C, __smtx_model_eval M φ = .Boolean true)
+    (hS : ∀ s ∈ S, __smtx_model_eval M s = .Boolean true) :
+    ∀ t ∈ round C S, __smtx_model_eval M t = .Boolean true := by
+  intro t ht
+  simp only [round, List.mem_filter, List.mem_flatMap] at ht
+  obtain ⟨⟨φ, hφ, ht⟩, _⟩ := ht
+  exact give_sound hS φ (hC φ hφ) t ht
+
+theorem sat_sound {M : SmtModel} {C : List SmtTerm}
+    (hC : ∀ φ ∈ C, __smtx_model_eval M φ = .Boolean true) :
+    ∀ (n : Nat) (S : List SmtTerm), (∀ s ∈ S, __smtx_model_eval M s = .Boolean true) →
+      ∀ t ∈ sat C n S, __smtx_model_eval M t = .Boolean true
+  | 0, _, hS => hS
+  | n + 1, S, hS => by
+    simp only [sat]
+    split
+    · exact hS
+    · refine sat_sound hC n _ ?_
+      intro s hs
+      rcases List.mem_append.mp hs with hs | hs
+      · exact hS s hs
+      · exact round_sound hC hS s hs
+
+theorem seeds_sound {M : SmtModel} (b : SmtTerm) :
+    __smtx_model_eval M b = .Boolean true →
+      ∀ s ∈ seeds b, __smtx_model_eval M s = .Boolean true := by
+  cases b with
+  | and x y =>
+    have ihx := seeds_sound (M := M) x
+    have ihy := seeds_sound (M := M) y
+    intro hb s hs
+    simp only [seeds, List.mem_cons, List.mem_append] at hs
+    obtain ⟨hx, hy⟩ := eval_and_true hb
+    rcases hs with rfl | hs | hs
+    · exact hb
+    · exact ihx hx s hs
+    · exact ihy hy s hs
+  | _ =>
+    intro hb s hs
+    simp only [seeds, List.mem_singleton] at hs
+    subst hs; exact hb
+
+/-- The terms of `saturate C b` are true in the models of `C` where `b` is. -/
+theorem saturate_sound {M : SmtModel} {C : List SmtTerm}
+    (hC : ∀ φ ∈ C, __smtx_model_eval M φ = .Boolean true) {b : SmtTerm}
+    (hb : __smtx_model_eval M b = .Boolean true) :
+    ∀ t ∈ saturate C b, __smtx_model_eval M t = .Boolean true := by
+  refine sat_sound hC _ _ ?_
+  intro s hs
+  rcases List.mem_cons.mp hs with rfl | hs
+  · exact eval_true_eq
+  · exact seeds_sound b hb s hs
 
 /-! ## Completeness -/
 
-mutual
-/-- The chains that `holdsAt` follows, of height at most `n`: `c` is true where `b` is. -/
-inductive Derives (C : List SmtTerm) : Nat → SmtTerm → SmtTerm → Prop
-  | tru {n : Nat} {b : SmtTerm} : Derives C (n + 1) b (.Boolean true)
-  | refl {n : Nat} {b : SmtTerm} : Derives C (n + 1) b b
-  | andL {n : Nat} {x y c : SmtTerm} : Derives C n x c → Derives C (n + 1) (.and x y) c
-  | andR {n : Nat} {x y c : SmtTerm} : Derives C n y c → Derives C (n + 1) (.and x y) c
-  | clause {n : Nat} {b φ c : SmtTerm} : φ ∈ C → Yields C n b φ c → Derives C (n + 1) b c
+/-- `S` has every term that the clauses of `C` give where its terms hold. -/
+def Closed (C S : List SmtTerm) : Prop := ∀ φ ∈ C, ∀ t ∈ give S φ, t ∈ S
 
-/-- The steps that `gives` follows: where `b` is true, the clause `φ` makes `c` true. -/
-inductive Yields (C : List SmtTerm) : Nat → SmtTerm → SmtTerm → SmtTerm → Prop
-  | self {n : Nat} {b c : SmtTerm} : Yields C (n + 1) b c c
-  | andL {n : Nat} {b x y c : SmtTerm} : Yields C n b x c → Yields C (n + 1) b (.and x y) c
-  | andR {n : Nat} {b x y c : SmtTerm} : Yields C n b y c → Yields C (n + 1) b (.and x y) c
-  | imp {n : Nat} {b k ψ c : SmtTerm} : Yields C n b ψ c → Derives C n b k →
-      Yields C (n + 1) b (.imp k ψ) c
-  | ite {n : Nat} {b k ψ χ c : SmtTerm} : Yields C n b ψ c → Derives C n b k →
-      Yields C (n + 1) b (.ite k ψ χ) c
-  | eqL {n : Nat} {b p ψ c : SmtTerm} : Yields C n b ψ c → Derives C n b p →
-      Yields C (n + 1) b (.eq p ψ) c
-  | eqR {n : Nat} {b p ψ c : SmtTerm} : Yields C n b p c → Derives C n b ψ →
-      Yields C (n + 1) b (.eq p ψ) c
-  | orF {n : Nat} {b x c : SmtTerm} : Yields C n b x c → Yields C (n + 1) b (.or x (.Boolean false)) c
+theorem give_subs (S : List SmtTerm) (φ : SmtTerm) : ∀ t ∈ give S φ, t ∈ subs φ := by
+  cases φ with
+  | and x y =>
+    have ihx := give_subs S x
+    have ihy := give_subs S y
+    intro t ht
+    simp only [give, subs, List.mem_cons, List.mem_append] at ht ⊢
+    rcases ht with h | h | h
+    · exact Or.inl h
+    · exact Or.inr (Or.inl (ihx t h))
+    · exact Or.inr (Or.inr (ihy t h))
+  | imp k ψ =>
+    have ihψ := give_subs S ψ
+    intro t ht
+    simp only [give, subs, List.mem_cons] at ht ⊢
+    rcases ht with h | h
+    · exact Or.inl h
+    · split at h
+      · exact Or.inr (ihψ t h)
+      · cases h
+  | ite k ψ χ =>
+    have ihψ := give_subs S ψ
+    intro t ht
+    simp only [give, subs, List.mem_cons] at ht ⊢
+    rcases ht with h | h
+    · exact Or.inl h
+    · split at h
+      · exact Or.inr (ihψ t h)
+      · cases h
+  | eq p ψ =>
+    have ihp := give_subs S p
+    have ihψ := give_subs S ψ
+    intro t ht
+    simp only [give, subs, List.mem_cons, List.mem_append] at ht ⊢
+    rcases ht with h | h | h
+    · exact Or.inl h
+    · split at h
+      · exact Or.inr (Or.inl (ihψ t h))
+      · cases h
+    · split at h
+      · exact Or.inr (Or.inr (ihp t h))
+      · cases h
+  | or x y =>
+    have ihx := give_subs S x
+    have ihy := give_subs S y
+    intro t ht
+    simp only [give, subs, List.mem_cons, List.mem_append] at ht ⊢
+    rcases ht with h | h | h
+    · exact Or.inl h
+    · split at h
+      · exact Or.inr (Or.inl (ihx t h))
+      · cases h
+    · split at h
+      · exact Or.inr (Or.inr (ihy t h))
+      · cases h
+  | _ =>
+    intro t ht
+    simpa [give, subs] using ht
+
+/-- Fewer terms of `U` are missing from a list than from a smaller one that misses one of them. -/
+theorem countP_lt {U : List SmtTerm} {p q : SmtTerm → Bool} (hpq : ∀ x ∈ U, q x = true → p x = true)
+    {t : SmtTerm} (ht : t ∈ U) (hp : p t = true) (hq : q t = false) :
+    U.countP q < U.countP p := by
+  induction U with
+  | nil => cases ht
+  | cons u U ih =>
+    have hpq' : ∀ x ∈ U, q x = true → p x = true := fun x hx => hpq x (List.mem_cons_of_mem u hx)
+    have hle : U.countP q ≤ U.countP p :=
+      List.countP_mono_left (fun x hx hqx => hpq' x hx hqx)
+    rcases List.mem_cons.mp ht with rfl | ht
+    · rw [List.countP_cons_of_neg (by simp [hq]), List.countP_cons_of_pos hp]; omega
+    · have := ih hpq' ht
+      by_cases hqu : q u = true
+      · rw [List.countP_cons_of_pos hqu, List.countP_cons_of_pos (hpq u List.mem_cons_self hqu)]
+        omega
+      · rw [List.countP_cons_of_neg hqu]
+        by_cases hpu : p u = true
+        · rw [List.countP_cons_of_pos hpu]; omega
+        · rw [List.countP_cons_of_neg hpu]; omega
+
+theorem sat_closed (C : List SmtTerm) :
+    ∀ (n : Nat) (S : List SmtTerm),
+      (C.flatMap subs).countP (fun t => !S.contains t) ≤ n → Closed C (sat C n S) ∧ S ⊆ sat C n S
+  | 0, S, h => by
+    simp only [sat]
+    refine ⟨fun φ hφ t ht => ?_, fun _ h => h⟩
+    have hU : t ∈ C.flatMap subs := List.mem_flatMap.mpr ⟨φ, hφ, give_subs S φ t ht⟩
+    have h0 : (C.flatMap subs).countP (fun t => !S.contains t) = 0 := by omega
+    have := (List.countP_eq_zero.mp h0) t hU
+    simpa using this
+  | n + 1, S, h => by
+    simp only [sat]
+    split
+    · next hN =>
+      refine ⟨fun φ hφ t ht => ?_, fun _ h => h⟩
+      by_contra hn
+      have : t ∈ round C S := by
+        simp only [round, List.mem_filter, List.mem_flatMap]
+        exact ⟨⟨φ, hφ, ht⟩, by simpa using hn⟩
+      simp [List.isEmpty_iff] at hN
+      rw [hN] at this; cases this
+    · next hN =>
+      obtain ⟨t, ht⟩ := List.exists_mem_of_ne_nil _ (by simpa [List.isEmpty_iff] using hN)
+      have ht' := ht
+      simp only [round, List.mem_filter, List.mem_flatMap] at ht'
+      obtain ⟨⟨φ, hφ, htφ⟩, hnS⟩ := ht'
+      have hU : t ∈ C.flatMap subs := List.mem_flatMap.mpr ⟨φ, hφ, give_subs S φ t htφ⟩
+      have hlt := countP_lt (U := C.flatMap subs) (p := fun t => !S.contains t)
+        (q := fun t' => !(S ++ round C S).contains t')
+        (fun x _ hx => by
+          simp only [Bool.not_eq_true', List.contains_append, Bool.or_eq_false_iff] at hx ⊢
+          exact hx.1)
+        hU hnS (by simp [ht])
+      obtain ⟨hcl, hsub⟩ := sat_closed C n (S ++ round C S) (by omega)
+      exact ⟨hcl, fun x hx => hsub (List.mem_append_left _ hx)⟩
+
+theorem self_mem_give (S : List SmtTerm) (φ : SmtTerm) : φ ∈ give S φ := by
+  cases φ <;> simp [give]
+
+theorem seeds_self (b : SmtTerm) : b ∈ seeds b := by
+  cases b <;> simp [seeds]
+
+mutual
+theorem derives_mem {C R : List SmtTerm} (hR : Closed C R) (htrue : SmtTerm.Boolean true ∈ R) :
+    ∀ {b c : SmtTerm}, Derives C b c → (∀ s ∈ seeds b, s ∈ R) → c ∈ R
+  | _, _, .tru, _ => htrue
+  | _, _, .refl, hs => hs _ (seeds_self _)
+  | _, _, .andL h, hs => derives_mem hR htrue h fun s h' => hs s (by simp [seeds, h'])
+  | _, _, .andR h, hs => derives_mem hR htrue h fun s h' => hs s (by simp [seeds, h'])
+  | _, _, .clause hφ hy, hs => hR _ hφ _ (yields_mem hR htrue hy hs)
+
+theorem yields_mem {C R : List SmtTerm} (hR : Closed C R) (htrue : SmtTerm.Boolean true ∈ R) :
+    ∀ {b φ c : SmtTerm}, Yields C b φ c → (∀ s ∈ seeds b, s ∈ R) → c ∈ give R φ
+  | _, _, _, .self, _ => self_mem_give _ _
+  | _, _, _, .andL h, hs => by simp [give, yields_mem hR htrue h hs]
+  | _, _, _, .andR h, hs => by simp [give, yields_mem hR htrue h hs]
+  | _, _, _, .imp h hk, hs => by
+    simp [give, derives_mem hR htrue hk hs, yields_mem hR htrue h hs]
+  | _, _, _, .ite h hk, hs => by
+    simp [give, derives_mem hR htrue hk hs, yields_mem hR htrue h hs]
+  | _, _, _, .eqL h hk, hs => by
+    simp [give, derives_mem hR htrue hk hs, yields_mem hR htrue h hs]
+  | _, _, _, .eqR h hk, hs => by
+    simp [give, derives_mem hR htrue hk hs, yields_mem hR htrue h hs]
+  | _, _, _, .orL h, hs => by simp [give, yields_mem hR htrue h hs]
+  | _, _, _, .orR h, hs => by simp [give, yields_mem hR htrue h hs]
 end
 
-theorem inT_self (c : SmtTerm) : inT c c = true := by
-  cases c <;> simp [inT]
-
-theorem inT_of_yields {C : List SmtTerm} :
-    ∀ {n : Nat} {b φ c : SmtTerm}, Yields C n b φ c → inT c φ = true
-  | _, _, _, _, .self => inT_self _
-  | _, _, _, _, .andL h => by simp [inT, inT_of_yields h]
-  | _, _, _, _, .andR h => by simp [inT, inT_of_yields h]
-  | _, _, _, _, .imp h _ => by simp [inT, inT_of_yields h]
-  | _, _, _, _, .ite h _ => by simp [inT, inT_of_yields h]
-  | _, _, _, _, .eqL h _ => by simp [inT, inT_of_yields h]
-  | _, _, _, _, .eqR h _ => by simp [inT, inT_of_yields h]
-  | _, _, _, _, .orF h => by simp [inT, inT_of_yields h]
-
-mutual
-theorem holdsAt_of_derives {C : List SmtTerm} :
-    ∀ {n : Nat} {b c : SmtTerm}, Derives C n b c → holdsAt C n b c = true
-  | _, _, _, .tru => by simp [holdsAt]
-  | _, _, _, .refl => by simp [holdsAt]
-  | _, _, _, .andL h => by simp [holdsAt, holdsAt_of_derives h]
-  | _, _, _, .andR h => by simp [holdsAt, holdsAt_of_derives h]
-  | _, _, _, .clause (φ := φ) hφ h => by
-    unfold holdsAt
-    simp only [Bool.or_eq_true, List.any_eq_true, Bool.and_eq_true]
-    exact .inr ⟨φ, hφ, inT_of_yields h, gives_of_yields h⟩
-
-theorem gives_of_yields {C : List SmtTerm} :
-    ∀ {n : Nat} {b φ c : SmtTerm}, Yields C n b φ c → gives C n b φ c = true
-  | _, _, _, _, .self => by simp [gives]
-  | _, _, _, _, .andL h => by simp [gives, gives_of_yields h]
-  | _, _, _, _, .andR h => by simp [gives, gives_of_yields h]
-  | _, _, _, _, .imp h hk => by
-    simp [gives, gives_of_yields h, holdsAt_of_derives hk, inT_of_yields h]
-  | _, _, _, _, .ite h hk => by
-    simp [gives, gives_of_yields h, holdsAt_of_derives hk, inT_of_yields h]
-  | _, _, _, _, .eqL h hk => by
-    simp [gives, gives_of_yields h, holdsAt_of_derives hk, inT_of_yields h]
-  | _, _, _, _, .eqR h hk => by
-    simp [gives, gives_of_yields h, holdsAt_of_derives hk, inT_of_yields h]
-  | _, _, _, _, .orF h => by simp [gives, gives_of_yields h]
-end
-
-mutual
-/-- A chain of height `n` is one of every larger height. -/
-theorem Derives.mono {C : List SmtTerm} :
-    ∀ {n : Nat} {b c : SmtTerm}, Derives C n b c → Derives C (n + 1) b c
-  | _, _, _, .tru => .tru
-  | _, _, _, .refl => .refl
-  | _, _, _, .andL h => .andL h.mono
-  | _, _, _, .andR h => .andR h.mono
-  | _, _, _, .clause hφ h => .clause hφ h.mono
-
-theorem Yields.mono {C : List SmtTerm} :
-    ∀ {n : Nat} {b φ c : SmtTerm}, Yields C n b φ c → Yields C (n + 1) b φ c
-  | _, _, _, _, .self => .self
-  | _, _, _, _, .andL h => .andL h.mono
-  | _, _, _, _, .andR h => .andR h.mono
-  | _, _, _, _, .imp h hk => .imp h.mono hk.mono
-  | _, _, _, _, .ite h hk => .ite h.mono hk.mono
-  | _, _, _, _, .eqL h hk => .eqL h.mono hk.mono
-  | _, _, _, _, .eqR h hk => .eqR h.mono hk.mono
-  | _, _, _, _, .orF h => .orF h.mono
-end
-
-theorem Derives.le {C : List SmtTerm} {n m : Nat} {b c : SmtTerm} (h : Derives C n b c)
-    (hle : n ≤ m) : Derives C m b c := by
-  induction hle with
-  | refl => exact h
-  | step _ ih => exact ih.mono
+/-- `saturate C b` has every term that a chain of `C` makes true where `b` is, however long. -/
+theorem saturate_complete {C : List SmtTerm} {b c : SmtTerm} (h : Derives C b c) :
+    c ∈ saturate C b := by
+  obtain ⟨hcl, hsub⟩ := sat_closed C (C.flatMap subs).length (.Boolean true :: seeds b)
+    (List.countP_le_length)
+  exact derives_mem hcl (hsub (List.mem_cons_self)) h
+    fun s hs => hsub (List.mem_cons_of_mem _ hs)
 
 /-! ## Facts -/
 
-/-- The fuel of the chains of the facts: deeper than the nesting of the typings that Inox unrolls. -/
-def hornFuel : Nat := 16
-
-/-- The fact `(=> b φ)` holds in the models of `C`: `φ`, or `c` when `φ` is `(= c true)`, holds
-where `b` does (`holdsAt`). -/
+/-- The fact `(=> b φ)` holds in the models of `C`: `φ`, or `c` when `φ` is `(= c true)`, is among
+the terms that the chains of `C` make true where `b` is (`saturate`). -/
 def hornFact (C : List SmtTerm) : SmtTerm → Bool
   | .imp b φ => decide (__smtx_typeof b = .Bool) && decide (__smtx_typeof φ = .Bool) &&
-      (holdsAt C hornFuel b φ || match φ with
-        | .eq c (.Boolean true) => holdsAt C hornFuel b c
+      let R := saturate C b
+      (R.contains φ || match φ with
+        | .eq c (.Boolean true) => R.contains c
         | _ => false)
   | _ => false
 
@@ -311,20 +474,28 @@ theorem hornFact_sound (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) {C 
         __smtx_model_eval_or, native_not, native_or]
       cases vφ <;> rfl
     | true =>
+      have hR := saturate_sound hC hvb
       have hgoal : __smtx_model_eval M φ = .Boolean true := by
         rcases h with h | h
-        · exact holdsAt_sound hC _ _ _ h hvb
+        · exact hR φ (by simpa using h)
         · split at h
-          · next c => exact eval_eq_true_of (holdsAt_sound hC _ _ _ h hvb)
+          · next c => exact eval_eq_true_of (hR c (by simpa using h))
           · cases h
       simp only [__smtx_model_eval, hvb, hgoal, __smtx_model_eval_imp, __smtx_model_eval_not,
         __smtx_model_eval_or, native_not, native_or]
       rfl
   | _ => simp [hornFact] at h
 
+/-- `hornFact` accepts the fact `(=> b (= c true))` of every chain of `C` from `b` to `c`. -/
+theorem hornFact_complete {C : List SmtTerm} {b c : SmtTerm} (h : Derives C b c)
+    (hb : __smtx_typeof b = .Bool) (hc : __smtx_typeof (.eq c (.Boolean true)) = .Bool) :
+    hornFact C (.imp b (.eq c (.Boolean true))) = true := by
+  have hm := saturate_complete h
+  simp [hornFact, hb, hc, hm]
+
 /-- The facts that follow from the clauses of `Inox.Rules.clausesIT` along chains (`hornFact`). -/
-def hornIT (r : TermSteps) (Rf : List Inox.Bridge.Refinement) (typed : Bool) (X : List SmtTerm) (t : Term) :
-    Bool :=
+def hornIT (r : TermSteps) (Rf : List Inox.Bridge.Refinement) (typed : Bool) (X : List SmtTerm)
+    (t : Term) : Bool :=
   hornFact (Inox.Rules.clausesOfIT r Rf typed X) (__eo_to_smt t)
 
 /-- A fact that `hornIT` accepts holds in the models where the clauses of `clausesOfIT` do, as
