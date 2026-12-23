@@ -28,7 +28,7 @@ def paramsT (ss : List ADTSort) (tenv : List TypeBinding) : List Param → List 
         else Γ.filter fun p => !decide (p.1 = x))
 
 /-- The parameters have values of their types where the arguments are of these. -/
-theorem paramsT_ok (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) (hF : HasTyFields P)
+theorem paramsT_ok (hO : O.Sound) {P : Program} [KeepsAdmitted O P] (hTW : O.TypingWF P) (hF : HasTyFields P)
     {tenv : List TypeBinding} (hE : HasTyEnv (pSs P) tenv) : ∀ {ps : List Param} {vs : List Value}
     {Γ : List (Id × Ty)} {bs : List Binding}, EnvT O P Γ bs →
       ParamsTyped O P (.Env tenv bs) vs ps →

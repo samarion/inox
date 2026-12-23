@@ -100,7 +100,7 @@ theorem collRefs_hold (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {c : B
     (hkey : KeyOk O Ps K C c.key) (hb : RecOk c.data O Ps K C CT M (build c 12)) {w : CollWit}
     (h : CollOk c.data O Ps K C CT M w) : GHold c.data O Ps K C CT M (collRefs c w) := by
   cases w with
-  | elem w => exact elemRefs_hold hO hTW hvals hcmp hb h
+  | elem w => exact elemRefs_hold hO hTW hrp hvals hcmp hb h
   | key w =>
     intro G r hr
     simp only [collRefs] at hr

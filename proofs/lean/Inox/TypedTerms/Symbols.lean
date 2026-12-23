@@ -783,7 +783,7 @@ theorem hasV_of_vk {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P
     · next heq =>
       cases heq
       rename_i Bs
-      obtain ⟨ws', rfl, hrs⟩ := any_tuple_inv hr
+      obtain ⟨ws', rfl, hrs⟩ := own_any_tuple_inv hr
       obtain ⟨ws, rfl, hws⟩ := hasV_tuple hw
       rw [← sigmaTyped_length hvs] at hc
       obtain ⟨us, h1, h2, h3⟩ := hasPs_of_vks hO hTW hD
