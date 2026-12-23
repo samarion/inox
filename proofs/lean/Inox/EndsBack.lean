@@ -196,6 +196,21 @@ theorem Back.string
   · simp only [e2]; exact Back.stuck
   · simp only [e1, e2]; cases r; exact Back.refl _
 
+
+theorem Back.set {k : Kind}
+    (h : Back (Rel O P N R E T0 Ko S (.set k)) (fevalA A noGraph O Ps fuel env a)
+      (fevalA A' noGraph O P fuel env' a')) :
+    Back (Rel O P N R E T0 Ko S (.set k)) (feval_setA A noGraph O Ps fuel env a)
+      (feval_setA A' noGraph O P fuel env' a') := by
+  rw [feval_setA, feval_setA]
+  rcases Back.cases h with ⟨e1, e2⟩ | e1 | ⟨_, e1, e2⟩ | ⟨v, v', e1, e2, r⟩
+  · simp only [e2]; exact Back.stuck
+  · simp only [e1]; exact Back.oof
+  · simp only [e2]; exact Back.stuck
+  · simp only [e1, e2]
+    obtain ⟨t, t', xs, xs', rfl, rfl, _, _⟩ := rel_set_inv r
+    exact ⟨fun h => (nomatch h), fun _ e => .inr ⟨_, rfl, by cases e; exact r⟩⟩
+
 end
 
 section
@@ -386,11 +401,69 @@ variable (O Ps P N R E T0 Ko S) in
 /-- The claim for each term of a tuple, which the operations that read the terms one by one, as
 literals of maps do, need. -/
 def EachStuck (A A' : Asm) (n : Nat) (Te : Nat → Ty → Prop) (Γ : Id → Option Kind) :
-    List Expr → List Expr → Prop
-  | x :: xs, x' :: xs' => (∃ k u, Encodes N S Te true Γ x x' k u) ∧
-      StuckAt O Ps P N R E T0 Ko S A A' n Te Γ x x' ∧ EachStuck A A' n Te Γ xs xs'
-  | [], [] => True
-  | _, _ => False
+    List Kind → List Expr → List Expr → Prop
+  | k :: ks, x :: xs, x' :: xs' => (∃ u, Encodes N S Te true Γ x x' k u) ∧
+      StuckAt O Ps P N R E T0 Ko S A A' n Te Γ x x' ∧ EachStuck A A' n Te Γ ks xs xs'
+  | [], [], [] => True
+  | _, _, _ => False
+
+/-- The entries of literals of maps, whose keys and values have the claim, read one by one. -/
+theorem entries_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
+    (hF : Funs O Ps P N T0 S) (hasms : S.asms = true) {A A' : Asm}
+    (hA : AsmPairs O P N R E T0 Ko S (fun a b => Stops b a) A A') {n : Nat}
+    {Te : Nat → Ty → Prop} {Γ : Id → Option Kind} {env env' : Env}
+    (hE : EnvAlike O P N R E T0 Ko S Te Γ env env') {fuel : Int} (hfn : fuel ≤ n) {kk kv : Kind} :
+    ∀ (m : Nat) {ks ks' vs vs' : List Expr},
+      EachStuck O Ps P N R E T0 Ko S A A' n Te Γ (List.replicate m kk) ks ks' →
+      EachStuck O Ps P N R E T0 Ko S A A' n Te Γ (List.replicate m kv) vs vs' →
+      ∀ {acc acc' : List MapEntry},
+      Inox.SetOps.Each (Inox.SetOps.EntryRel (fun v' v => Rel O P N R E T0 Ko S kk v v')
+        (fun v' v => Rel O P N R E T0 Ko S kv v v')) acc' acc →
+      Back (fun xs xs' => Inox.SetOps.Each (Inox.SetOps.EntryRel (fun v' v => Rel O P N R E T0 Ko S kk v v')
+          (fun v' v => Rel O P N R E T0 Ko S kv v v')) xs' xs)
+        (feval_map_entriesA A noGraph O Ps fuel env acc (List.zipWith ExprPair.ExprPair ks vs))
+        (feval_map_entriesA A' noGraph O P fuel env' acc' (List.zipWith ExprPair.ExprPair ks' vs')) := by
+  intro m
+  induction m with
+  | zero =>
+    intro ks ks' vs vs' h1 h2 acc acc' h
+    cases ks <;> cases ks' <;> try (exfalso; simp [EachStuck] at h1; done)
+    simp only [List.zipWith_nil_left, feval_map_entriesA]
+    exact ⟨fun e => (nomatch e), fun _ e => .inr ⟨_, rfl, by cases e; exact h⟩⟩
+  | succ m ih =>
+    intro ks ks' vs vs' h1 h2 acc acc' h
+    cases ks <;> cases ks' <;> try exact (h1 : False).elim
+    cases vs <;> cases vs' <;> try exact (h2 : False).elim
+    rename_i k ks k' ks' v vs v' vs'
+    obtain ⟨⟨_, hk⟩, ck, hks⟩ := h1
+    obtain ⟨⟨_, hv⟩, cv, hvs⟩ := h2
+    simp only [List.zipWith_cons_cons, feval_map_entriesA]
+    have Bk := back_of hB hSo hF hasms hA hk hE (ck _ _ hE fuel hfn)
+    have Bv := back_of hB hSo hF hasms hA hv hE (cv _ _ hE fuel hfn)
+    rcases Back.cases Bk with ⟨e1, e2⟩ | e1 | ⟨_, e1, e2⟩ | ⟨x, x', e1, e2, hRk⟩
+    · simp only [e1, e2]; exact Back.stuck
+    · simp only [e1]; exact Back.oof
+    · simp only [e2]; exact Back.stuck
+    simp only [e1, e2]
+    rcases Back.cases Bv with ⟨e1, e2⟩ | e1 | ⟨_, e1, e2⟩ | ⟨y, y', e1, e2, hRv⟩
+    · simp only [e1, e2]; exact Back.stuck
+    · simp only [e1]; exact Back.oof
+    · simp only [e2]; exact Back.stuck
+    simp only [e1, e2]
+    have a : Inox.SetOps.Agree _ (map_put O P fuel acc' x' y') (map_put O Ps fuel acc x y) :=
+      Inox.SetOps.map_put_agree (rel_value_eq_agree hB.eqs)
+      (R' := fun v' v => Rel O P N R E T0 Ko S kv v v') hRk hRv h
+    cases e : map_put O P fuel acc' x' y' with
+    | Ok z' =>
+      rw [e] at a
+      obtain ⟨z, e3, hz⟩ := a
+      rw [e3]
+      exact ih hks hvs hz
+    | Stuck =>
+      rw [e] at a
+      rw [a]
+      exact Back.stuck
+    | OutOfFuel => exact Back.oof
 
 /-- **Where an encoding with the converse is stuck, the expression of the input is stuck at the
 same fuel.** -/
@@ -404,14 +477,15 @@ theorem stuck_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
   suffices h : ∀ {Te : Nat → Ty → Prop} {cl : Bool} {Γ : Id → Option Kind} {e e' : Expr} {k : Kind}
       {u : Bool}, Encodes N S Te cl Γ e e' k u → cl = true →
         StuckAt O Ps P N R E T0 Ko S A A' n Te Γ e e' ∧
-        ∀ es es', e = .Tuple es → e' = .Tuple es' → EachStuck O Ps P N R E T0 Ko S A A' n Te Γ es es' from by
+        ∀ es es' ks, e = .Tuple es → e' = .Tuple es' → k = .tuple ks →
+          EachStuck O Ps P N R E T0 Ko S A A' n Te Γ ks es es' from by
     intro _ _ _ _ _ _ he; exact (h he rfl).1
   intro Te cl Γ e e' k u h
   induction h with
   | plus ha hb iha ihb =>
     intro hcl
     subst hcl
-    refine ⟨?_, by intro _ _ h; cases h⟩
+    refine ⟨?_, by intro _ _ _ h; cases h⟩
     intro env env' hE fuel hfn hv'
     have Ba := back_of hB hSo hF hasms hA ha hE ((iha rfl).1 _ _ hE fuel hfn)
     have Bb := back_of hB hSo hF hasms hA hb hE ((ihb rfl).1 _ _ hE fuel hfn)
@@ -432,7 +506,7 @@ theorem stuck_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
   | minus ha hb iha ihb =>
     intro hcl
     subst hcl
-    refine ⟨?_, by intro _ _ h; cases h⟩
+    refine ⟨?_, by intro _ _ _ h; cases h⟩
     intro env env' hE fuel hfn hv'
     have Ba := back_of hB hSo hF hasms hA ha hE ((iha rfl).1 _ _ hE fuel hfn)
     have Bb := back_of hB hSo hF hasms hA hb hE ((ihb rfl).1 _ _ hE fuel hfn)
@@ -453,7 +527,7 @@ theorem stuck_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
   | lt ha hb iha ihb =>
     intro hcl
     subst hcl
-    refine ⟨?_, by intro _ _ h; cases h⟩
+    refine ⟨?_, by intro _ _ _ h; cases h⟩
     intro env env' hE fuel hfn hv'
     have Ba := back_of hB hSo hF hasms hA ha hE ((iha rfl).1 _ _ hE fuel hfn)
     have Bb := back_of hB hSo hF hasms hA hb hE ((ihb rfl).1 _ _ hE fuel hfn)
@@ -474,7 +548,7 @@ theorem stuck_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
   | gt ha hb iha ihb =>
     intro hcl
     subst hcl
-    refine ⟨?_, by intro _ _ h; cases h⟩
+    refine ⟨?_, by intro _ _ _ h; cases h⟩
     intro env env' hE fuel hfn hv'
     have Ba := back_of hB hSo hF hasms hA ha hE ((iha rfl).1 _ _ hE fuel hfn)
     have Bb := back_of hB hSo hF hasms hA hb hE ((ihb rfl).1 _ _ hE fuel hfn)
@@ -495,7 +569,7 @@ theorem stuck_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
   | le ha hb iha ihb =>
     intro hcl
     subst hcl
-    refine ⟨?_, by intro _ _ h; cases h⟩
+    refine ⟨?_, by intro _ _ _ h; cases h⟩
     intro env env' hE fuel hfn hv'
     have Ba := back_of hB hSo hF hasms hA ha hE ((iha rfl).1 _ _ hE fuel hfn)
     have Bb := back_of hB hSo hF hasms hA hb hE ((ihb rfl).1 _ _ hE fuel hfn)
@@ -516,7 +590,7 @@ theorem stuck_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
   | ge ha hb iha ihb =>
     intro hcl
     subst hcl
-    refine ⟨?_, by intro _ _ h; cases h⟩
+    refine ⟨?_, by intro _ _ _ h; cases h⟩
     intro env env' hE fuel hfn hv'
     have Ba := back_of hB hSo hF hasms hA ha hE ((iha rfl).1 _ _ hE fuel hfn)
     have Bb := back_of hB hSo hF hasms hA hb hE ((ihb rfl).1 _ _ hE fuel hfn)
@@ -537,7 +611,7 @@ theorem stuck_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
   | times ha hb iha ihb =>
     intro hcl
     subst hcl
-    refine ⟨?_, by intro _ _ h; cases h⟩
+    refine ⟨?_, by intro _ _ _ h; cases h⟩
     intro env env' hE fuel hfn hv'
     have Ba := back_of hB hSo hF hasms hA ha hE ((iha rfl).1 _ _ hE fuel hfn)
     have Bb := back_of hB hSo hF hasms hA hb hE ((ihb rfl).1 _ _ hE fuel hfn)
@@ -558,7 +632,7 @@ theorem stuck_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
   | idiv ha hb iha ihb =>
     intro hcl
     subst hcl
-    refine ⟨?_, by intro _ _ h; cases h⟩
+    refine ⟨?_, by intro _ _ _ h; cases h⟩
     intro env env' hE fuel hfn hv'
     have Ba := back_of hB hSo hF hasms hA ha hE ((iha rfl).1 _ _ hE fuel hfn)
     have Bb := back_of hB hSo hF hasms hA hb hE ((ihb rfl).1 _ _ hE fuel hfn)
@@ -579,7 +653,7 @@ theorem stuck_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
   | irem ha hb iha ihb =>
     intro hcl
     subst hcl
-    refine ⟨?_, by intro _ _ h; cases h⟩
+    refine ⟨?_, by intro _ _ _ h; cases h⟩
     intro env env' hE fuel hfn hv'
     have Ba := back_of hB hSo hF hasms hA ha hE ((iha rfl).1 _ _ hE fuel hfn)
     have Bb := back_of hB hSo hF hasms hA hb hE ((ihb rfl).1 _ _ hE fuel hfn)
@@ -600,7 +674,7 @@ theorem stuck_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
   | imod ha hb iha ihb =>
     intro hcl
     subst hcl
-    refine ⟨?_, by intro _ _ h; cases h⟩
+    refine ⟨?_, by intro _ _ _ h; cases h⟩
     intro env env' hE fuel hfn hv'
     have Ba := back_of hB hSo hF hasms hA ha hE ((iha rfl).1 _ _ hE fuel hfn)
     have Bb := back_of hB hSo hF hasms hA hb hE ((ihb rfl).1 _ _ hE fuel hfn)
@@ -621,7 +695,7 @@ theorem stuck_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
   | div ha hb iha ihb =>
     intro hcl
     subst hcl
-    refine ⟨?_, by intro _ _ h; cases h⟩
+    refine ⟨?_, by intro _ _ _ h; cases h⟩
     intro env env' hE fuel hfn hv'
     have Ba := back_of hB hSo hF hasms hA ha hE ((iha rfl).1 _ _ hE fuel hfn)
     have Bb := back_of hB hSo hF hasms hA hb hE ((ihb rfl).1 _ _ hE fuel hfn)
@@ -642,7 +716,7 @@ theorem stuck_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
   | strConcat ha hb iha ihb =>
     intro hcl
     subst hcl
-    refine ⟨?_, by intro _ _ h; cases h⟩
+    refine ⟨?_, by intro _ _ _ h; cases h⟩
     intro env env' hE fuel hfn hv'
     have Ba := Back.string (back_of hB hSo hF hasms hA ha hE ((iha rfl).1 _ _ hE fuel hfn))
     have Bb := Back.string (back_of hB hSo hF hasms hA hb hE ((ihb rfl).1 _ _ hE fuel hfn))
@@ -663,7 +737,7 @@ theorem stuck_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
   | substr ha hb hc iha ihb ihc =>
     intro hcl
     subst hcl
-    refine ⟨?_, by intro _ _ h; cases h⟩
+    refine ⟨?_, by intro _ _ _ h; cases h⟩
     intro env env' hE fuel hfn hv'
     have Ba := Back.string (back_of hB hSo hF hasms hA ha hE ((iha rfl).1 _ _ hE fuel hfn))
     have Bb := Back.int (back_of hB hSo hF hasms hA hb hE ((ihb rfl).1 _ _ hE fuel hfn))
@@ -691,7 +765,7 @@ theorem stuck_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
   | uminus ha iha =>
     intro hcl
     subst hcl
-    refine ⟨?_, by intro _ _ h; cases h⟩
+    refine ⟨?_, by intro _ _ _ h; cases h⟩
     intro env env' hE fuel hfn hv'
     have Ba := back_of hB hSo hF hasms hA ha hE ((iha rfl).1 _ _ hE fuel hfn)
     simp only [fevalA] at hv' ⊢
@@ -705,7 +779,7 @@ theorem stuck_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
   | toSigned ha iha =>
     intro hcl
     subst hcl
-    refine ⟨?_, by intro _ _ h; cases h⟩
+    refine ⟨?_, by intro _ _ _ h; cases h⟩
     intro env env' hE fuel hfn hv'
     have Ba := back_of hB hSo hF hasms hA ha hE ((iha rfl).1 _ _ hE fuel hfn)
     simp only [fevalA] at hv' ⊢
@@ -719,7 +793,7 @@ theorem stuck_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
   | toUnsigned ha iha =>
     intro hcl
     subst hcl
-    refine ⟨?_, by intro _ _ h; cases h⟩
+    refine ⟨?_, by intro _ _ _ h; cases h⟩
     intro env env' hE fuel hfn hv'
     have Ba := back_of hB hSo hF hasms hA ha hE ((iha rfl).1 _ _ hE fuel hfn)
     simp only [fevalA] at hv' ⊢
@@ -733,7 +807,7 @@ theorem stuck_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
   | strLen ha iha =>
     intro hcl
     subst hcl
-    refine ⟨?_, by intro _ _ h; cases h⟩
+    refine ⟨?_, by intro _ _ _ h; cases h⟩
     intro env env' hE fuel hfn hv'
     have Ba := Back.string (back_of hB hSo hF hasms hA ha hE ((iha rfl).1 _ _ hE fuel hfn))
     simp only [fevalA] at hv' ⊢
@@ -747,7 +821,7 @@ theorem stuck_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
   | not ha iha =>
     intro hcl
     subst hcl
-    refine ⟨?_, by intro _ _ h; cases h⟩
+    refine ⟨?_, by intro _ _ _ h; cases h⟩
     intro env env' hE fuel hfn hv'
     have Ba := Back.bool (back_of hB hSo hF hasms hA ha hE ((iha rfl).1 _ _ hE fuel hfn))
     simp only [fevalA] at hv' ⊢
@@ -760,23 +834,23 @@ theorem stuck_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
     exact hv'
   | int | bool | lambda | forall_ | forallUnused | propNot | propImplies | propEquals | propIf | propAndNil | propAndCons | propOrNil | propOrCons | extEquals | extMember | extSubset | bvLit | strLit | andNil | orNil | setEmpty =>
     intro _
-    refine ⟨?_, by intro _ _ h; cases h⟩
+    refine ⟨?_, by intro _ _ _ h; cases h⟩
     intro env env' hE fuel hfn hv'
     simp [fevalA, feval_listA, set_insert_all, feval_andA, feval_orA] at hv'
   | var x k hx =>
     intro _
-    refine ⟨?_, by intro _ _ h; cases h⟩
+    refine ⟨?_, by intro _ _ _ h; cases h⟩
     intro env env' hE fuel hfn hv'
     obtain ⟨v, v', h1, h2, _⟩ := hE.2 x k hx
     simp [fevalA, h2] at hv'
   | error k =>
     intro _
-    refine ⟨?_, by intro _ _ h; cases h⟩
+    refine ⟨?_, by intro _ _ _ h; cases h⟩
     intro env env' hE fuel hfn hv'
     simp [fevalA]
   | frac n d =>
     intro _
-    refine ⟨?_, by intro _ _ h; cases h⟩
+    refine ⟨?_, by intro _ _ _ h; cases h⟩
     intro env env' hE fuel hfn hv'
     simp only [fevalA] at hv' ⊢
     exact hv'
@@ -784,7 +858,7 @@ theorem stuck_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
   | ite hc ha hb ihc iha ihb =>
     intro hcl
     subst hcl
-    refine ⟨?_, by intro _ _ h; cases h⟩
+    refine ⟨?_, by intro _ _ _ h; cases h⟩
     intro env env' hE fuel hfn hv'
     have Bc := Back.bool (back_of hB hSo hF hasms hA hc hE ((ihc rfl).1 _ _ hE fuel hfn))
     simp only [fevalA] at hv' ⊢
@@ -800,7 +874,7 @@ theorem stuck_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
   | assume hp hb ihp ihb =>
     intro hcl
     subst hcl
-    refine ⟨?_, by intro _ _ h; cases h⟩
+    refine ⟨?_, by intro _ _ _ h; cases h⟩
     intro env env' hE fuel hfn hv'
     have Bp := Back.bool (back_of hB hSo hF hasms hA hp hE ((ihp rfl).1 _ _ hE fuel hfn))
     simp only [fevalA] at hv' ⊢
@@ -815,7 +889,7 @@ theorem stuck_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
   | implies ha hb iha ihb =>
     intro hcl
     subst hcl
-    refine ⟨?_, by intro _ _ h; cases h⟩
+    refine ⟨?_, by intro _ _ _ h; cases h⟩
     intro env env' hE fuel hfn hv'
     have Ba := Back.bool (back_of hB hSo hF hasms hA ha hE ((iha rfl).1 _ _ hE fuel hfn))
     have Bb := Back.bool (back_of hB hSo hF hasms hA hb hE ((ihb rfl).1 _ _ hE fuel hfn))
@@ -837,7 +911,7 @@ theorem stuck_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
   | let_ x ha hb iha ihb =>
     intro hcl
     subst hcl
-    refine ⟨?_, by intro _ _ h; cases h⟩
+    refine ⟨?_, by intro _ _ _ h; cases h⟩
     intro env env' hE fuel hfn hv'
     have Ba := back_of hB hSo hF hasms hA ha hE ((iha rfl).1 _ _ hE fuel hfn)
     simp only [fevalA] at hv' ⊢
@@ -850,7 +924,7 @@ theorem stuck_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
   | andCons ha hr iha ihr =>
     intro hcl
     subst hcl
-    refine ⟨?_, by intro _ _ h; cases h⟩
+    refine ⟨?_, by intro _ _ _ h; cases h⟩
     intro env env' hE fuel hfn hv'
     have Ba := Back.bool (back_of hB hSo hF hasms hA ha hE ((iha rfl).1 _ _ hE fuel hfn))
     simp only [fevalA] at hv' ⊢
@@ -867,7 +941,7 @@ theorem stuck_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
   | orCons ha hr iha ihr =>
     intro hcl
     subst hcl
-    refine ⟨?_, by intro _ _ h; cases h⟩
+    refine ⟨?_, by intro _ _ _ h; cases h⟩
     intro env env' hE fuel hfn hv'
     have Ba := Back.bool (back_of hB hSo hF hasms hA ha hE ((iha rfl).1 _ _ hE fuel hfn))
     simp only [fevalA] at hv' ⊢
@@ -883,13 +957,13 @@ theorem stuck_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
     simpa only [fevalA] using this
   | tupleNil =>
     intro _
-    refine ⟨?_, by intro _ _ h h'; cases h; cases h'; trivial⟩
+    refine ⟨?_, by intro _ _ _ h h' h''; cases h; cases h'; cases h''; trivial⟩
     intro env env' hE fuel hfn hv'
     simp [fevalA, feval_listA] at hv'
   | @tupleCons cl Γ u e e' es es' k ks he hr ihe ihr =>
     intro hcl
     subst hcl
-    refine ⟨?_, by intro _ _ h h'; cases h; cases h'; exact ⟨⟨k, u, he⟩, (ihe rfl).1, (ihr rfl).2 _ _ rfl rfl⟩⟩
+    refine ⟨?_, by intro _ _ _ h h' h''; cases h; cases h'; cases h''; exact ⟨⟨u, he⟩, (ihe rfl).1, (ihr rfl).2 _ _ _ rfl rfl rfl⟩⟩
     intro env env' hE fuel hfn hv'
     have Be := back_of hB hSo hF hasms hA he hE ((ihe rfl).1 _ _ hE fuel hfn)
     have Br := back_of hB hSo hF hasms hA hr hE ((ihr rfl).1 _ _ hE fuel hfn)
@@ -908,7 +982,7 @@ theorem stuck_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
   | tupleSelect i ht hk iht =>
     intro hcl
     subst hcl
-    refine ⟨?_, by intro _ _ h; cases h⟩
+    refine ⟨?_, by intro _ _ _ h; cases h⟩
     intro env env' hE fuel hfn hv'
     have Bt := back_of hB hSo hF hasms hA ht hE ((iht rfl).1 _ _ hE fuel hfn)
     simp only [fevalA] at hv' ⊢
@@ -922,7 +996,7 @@ theorem stuck_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
   | sel sel he hk ihe =>
     intro hcl
     subst hcl
-    refine ⟨?_, by intro _ _ h; cases h⟩
+    refine ⟨?_, by intro _ _ _ h; cases h⟩
     intro env env' hE fuel hfn hv'
     have Be := back_of hB hSo hF hasms hA he hE ((ihe rfl).1 _ _ hE fuel hfn)
     rcases Back.cases Be with ⟨e1, e2⟩ | e1 | ⟨_, e1, e2⟩ | ⟨v, v', e1, e2, hRe⟩
@@ -939,7 +1013,7 @@ theorem stuck_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
   | selApp sel he hk ihe =>
     intro hcl
     subst hcl
-    refine ⟨?_, by intro _ _ h; cases h⟩
+    refine ⟨?_, by intro _ _ _ h; cases h⟩
     intro env env' hE fuel hfn hv'
     have Be := back_of hB hSo hF hasms hA he hE ((ihe rfl).1 _ _ hE fuel hfn)
     rcases Back.cases Be with ⟨e1, e2⟩ | e1 | ⟨_, e1, e2⟩ | ⟨v, v', e1, e2, hRe⟩
@@ -956,7 +1030,7 @@ theorem stuck_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
   | isCtor c he ihe =>
     intro hcl
     subst hcl
-    refine ⟨?_, by intro _ _ h; cases h⟩
+    refine ⟨?_, by intro _ _ _ h; cases h⟩
     intro env env' hE fuel hfn hv'
     have Be := back_of hB hSo hF hasms hA he hE ((ihe rfl).1 _ _ hE fuel hfn)
     simp only [fevalA] at hv' ⊢
@@ -970,7 +1044,7 @@ theorem stuck_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
   | isCtorApp c he ihe =>
     intro hcl
     subst hcl
-    refine ⟨?_, by intro _ _ h; cases h⟩
+    refine ⟨?_, by intro _ _ _ h; cases h⟩
     intro env env' hE fuel hfn hv'
     have Be := back_of hB hSo hF hasms hA he hE ((ihe rfl).1 _ _ hE fuel hfn)
     simp only [fevalA] at hv' ⊢
@@ -984,7 +1058,7 @@ theorem stuck_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
   | @propAssume cl Γ u p p' b b' kp k hcl0 hkp hp hb ihp ihb =>
     intro hcl
     subst hcl
-    refine ⟨?_, by intro _ _ h; cases h⟩
+    refine ⟨?_, by intro _ _ _ h; cases h⟩
     intro env env' hE fuel hfn hv'
     have hS := hA.2.2 hp hkp env env' hE
     simp only [fevalA] at hv' ⊢
@@ -1001,7 +1075,7 @@ theorem stuck_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
   | @callPoly cl Γ u f is tps ks k es es' hf hts hnb hu0 hcl1 ha iha =>
     intro hcl
     subst hcl
-    refine ⟨?_, by intro _ _ h; cases h⟩
+    refine ⟨?_, by intro _ _ _ h; cases h⟩
     intro env env' hE fuel hfn hv'
     obtain ⟨Tf, tparams, params, body, body', hFS, hFP, hEnc, hTf⟩ := hF.1 _ _ _ _ hf
     rw [hcl1 rfl] at hEnc
@@ -1018,7 +1092,7 @@ theorem stuck_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
   | @callAt cl Γ f tps ks k es es' hf ha hnb hcl1 iha =>
     intro hcl
     subst hcl
-    refine ⟨?_, by intro _ _ h; cases h⟩
+    refine ⟨?_, by intro _ _ _ h; cases h⟩
     intro env env' hE fuel hfn hv'
     obtain ⟨Tf, tparams, params, body, body', hFS, hFP, hEnc, hTf⟩ := hF.2.2.1 _ _ _ _ hf
     rw [hcl1 rfl] at hEnc
@@ -1034,7 +1108,7 @@ theorem stuck_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
   | @uninterp cl Γ u is f tps ks k es es' hf hts _ hu0 hcl1 ha iha =>
     intro hcl
     subst hcl
-    refine ⟨?_, by intro _ _ h; cases h⟩
+    refine ⟨?_, by intro _ _ _ h; cases h⟩
     intro env env' hE fuel hfn hv'
     obtain ⟨Tu, params, body, body', hIS, hIP, hEnc, hTu⟩ := hF.2.1 _ _ _ _ hf
     rw [hcl1 rfl] at hEnc
@@ -1056,7 +1130,7 @@ theorem stuck_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
   | adt tps tps' hc htps hnb hi ha iha =>
     intro hcl
     subst hcl
-    refine ⟨?_, by intro _ _ h; cases h⟩
+    refine ⟨?_, by intro _ _ _ h; cases h⟩
     intro env env' hE fuel hfn hv'
     subst htps
     have Ba := Back.list (back_of hB hSo hF hasms hA ha hE ((iha rfl).1 _ _ hE fuel hfn))
@@ -1071,7 +1145,7 @@ theorem stuck_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
   | adtApp tps tps' hc ha htps hnb hi iha =>
     intro hcl
     subst hcl
-    refine ⟨?_, by intro _ _ h; cases h⟩
+    refine ⟨?_, by intro _ _ _ h; cases h⟩
     intro env env' hE fuel hfn hv'
     subst htps
     have Ba := Back.list (back_of hB hSo hF hasms hA ha hE ((iha rfl).1 _ _ hE fuel hfn))
@@ -1086,7 +1160,7 @@ theorem stuck_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
   | app hff hcl1 hf ha ihf iha =>
     intro hcl
     subst hcl
-    refine ⟨?_, by intro _ _ h; cases h⟩
+    refine ⟨?_, by intro _ _ _ h; cases h⟩
     intro env env' hE fuel hfn hv'
     have Bf := back_of hB hSo hF hasms hA hf hE ((ihf rfl).1 _ _ hE fuel hfn)
     have Ba := Back.list (back_of hB hSo hF hasms hA ha hE ((iha rfl).1 _ _ hE fuel hfn))
@@ -1129,6 +1203,278 @@ theorem stuck_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
     | const hb hp _ _ =>
       obtain ⟨hf0, hbs'⟩ := const_apply_stuck hb hv'
       exact apply_bind_stuck hf0 (bind_all_stuck (rel_tuple_len hR) (by rw [hp]; exact hbs'))
+  | eq hn ha hb iha ihb =>
+    intro hcl
+    subst hcl
+    refine ⟨?_, by intro _ _ _ h; cases h⟩
+    intro env env' hE fuel hfn hv'
+    have Ba := back_of hB hSo hF hasms hA ha hE ((iha rfl).1 _ _ hE fuel hfn)
+    have Bb := back_of hB hSo hF hasms hA hb hE ((ihb rfl).1 _ _ hE fuel hfn)
+    simp only [fevalA] at hv' ⊢
+    rcases Back.cases Ba with ⟨e1, e2⟩ | e1 | ⟨_, e1, e2⟩ | ⟨va, va', e1, e2, hRa⟩
+    · simp only [e2]
+    · simp only [e1, reduceCtorEq] at hv'
+    · simp only [e2]
+    simp only [e1, e2] at hv' ⊢
+    rcases Back.cases Bb with ⟨e1, e2⟩ | e1 | ⟨_, e1, e2⟩ | ⟨vb, vb', e1, e2, hRb⟩
+    · simp only [e2]
+    · simp only [e1, reduceCtorEq] at hv'
+    · simp only [e2]
+    simp only [e1, e2] at hv' ⊢
+    split at hv'
+    · cases hv'
+    · next heq => rw [(rel_value_eq_agree hB.eqs) _ _ _ _ hRa hRb (by rw [heq]; simp), heq]
+    · cases hv'
+  | setAdd hn ha he iha ihe =>
+    intro hcl
+    subst hcl
+    refine ⟨?_, by intro _ _ _ h; cases h⟩
+    intro env env' hE fuel hfn hv'
+    have Ba := Back.set (back_of hB hSo hF hasms hA ha hE ((iha rfl).1 _ _ hE fuel hfn))
+    have Be := back_of hB hSo hF hasms hA he hE ((ihe rfl).1 _ _ hE fuel hfn)
+    simp only [fevalA] at hv' ⊢
+    rcases Back.cases Ba with ⟨e1, e2⟩ | e1 | ⟨_, e1, e2⟩ | ⟨sa, sa', e1, e2, hRa⟩
+    · simp only [e2]
+    · simp only [e1, reduceCtorEq] at hv'
+    · simp only [e2]
+    simp only [e1, e2] at hv' ⊢
+    obtain ⟨t, t', xs, xs', rfl, rfl, hxs, _⟩ := rel_set_inv hRa
+    rcases Back.cases Be with ⟨e1, e2⟩ | e1 | ⟨_, e1, e2⟩ | ⟨ve, ve', e1, e2, hRe⟩
+    · simp only [e2]
+    · simp only [e1, reduceCtorEq] at hv'
+    · simp only [e2]
+    simp only [e1, e2] at hv' ⊢
+    simp only [set_elems] at hv' ⊢
+    split at hv'
+    · cases hv'
+    · next heq => rw [Inox.SetOps.insert_back hB.sound (rel_value_eq_agree hB.eqs) (rel_closure_back hB _) hRe hxs.symm heq]
+    · cases hv'
+  | member hn he ha ihe iha =>
+    intro hcl
+    subst hcl
+    refine ⟨?_, by intro _ _ _ h; cases h⟩
+    intro env env' hE fuel hfn hv'
+    have Be := back_of hB hSo hF hasms hA he hE ((ihe rfl).1 _ _ hE fuel hfn)
+    have Ba := Back.set (back_of hB hSo hF hasms hA ha hE ((iha rfl).1 _ _ hE fuel hfn))
+    simp only [fevalA] at hv' ⊢
+    rcases Back.cases Be with ⟨e1, e2⟩ | e1 | ⟨_, e1, e2⟩ | ⟨ve, ve', e1, e2, hRe⟩
+    · simp only [e2]
+    · simp only [e1, reduceCtorEq] at hv'
+    · simp only [e2]
+    simp only [e1, e2] at hv' ⊢
+    rcases Back.cases Ba with ⟨e1, e2⟩ | e1 | ⟨_, e1, e2⟩ | ⟨sa, sa', e1, e2, hRa⟩
+    · simp only [e2]
+    · simp only [e1, reduceCtorEq] at hv'
+    · simp only [e2]
+    simp only [e1, e2] at hv' ⊢
+    obtain ⟨t, t', xs, xs', rfl, rfl, hxs, _⟩ := rel_set_inv hRa
+    simp only [set_elems] at hv' ⊢
+    split at hv'
+    · cases hv'
+    · next heq => rw [Inox.SetOps.contains_back hB.sound (rel_value_eq_agree hB.eqs) hRe hxs.symm (by rw [heq]; simp), heq]
+    · cases hv'
+  | subset hn ha hb iha ihb =>
+    intro hcl
+    subst hcl
+    refine ⟨?_, by intro _ _ _ h; cases h⟩
+    intro env env' hE fuel hfn hv'
+    have Ba := Back.set (back_of hB hSo hF hasms hA ha hE ((iha rfl).1 _ _ hE fuel hfn))
+    have Bb := Back.set (back_of hB hSo hF hasms hA hb hE ((ihb rfl).1 _ _ hE fuel hfn))
+    simp only [fevalA] at hv' ⊢
+    rcases Back.cases Ba with ⟨e1, e2⟩ | e1 | ⟨_, e1, e2⟩ | ⟨sa, sa', e1, e2, hRa⟩
+    · simp only [e2]
+    · simp only [e1, reduceCtorEq] at hv'
+    · simp only [e2]
+    simp only [e1, e2] at hv' ⊢
+    rcases Back.cases Bb with ⟨e1, e2⟩ | e1 | ⟨_, e1, e2⟩ | ⟨sb, sb', e1, e2, hRb⟩
+    · simp only [e2]
+    · simp only [e1, reduceCtorEq] at hv'
+    · simp only [e2]
+    simp only [e1, e2] at hv' ⊢
+    obtain ⟨t, t', xs, xs', rfl, rfl, hxs, _⟩ := rel_set_inv hRa
+    obtain ⟨u, u', ys, ys', rfl, rfl, hys, _⟩ := rel_set_inv hRb
+    simp only [set_elems] at hv' ⊢
+    split at hv'
+    · cases hv'
+    · next heq => rw [Inox.SetOps.subset_back hB.sound (rel_value_eq_agree hB.eqs) hys.symm hxs.symm (by rw [heq]; simp), heq]
+    · cases hv'
+  | setUnion hn ha hb iha ihb =>
+    intro hcl
+    subst hcl
+    refine ⟨?_, by intro _ _ _ h; cases h⟩
+    intro env env' hE fuel hfn hv'
+    have Ba := Back.set (back_of hB hSo hF hasms hA ha hE ((iha rfl).1 _ _ hE fuel hfn))
+    have Bb := Back.set (back_of hB hSo hF hasms hA hb hE ((ihb rfl).1 _ _ hE fuel hfn))
+    simp only [fevalA] at hv' ⊢
+    rcases Back.cases Ba with ⟨e1, e2⟩ | e1 | ⟨_, e1, e2⟩ | ⟨sa, sa', e1, e2, hRa⟩
+    · simp only [e2]
+    · simp only [e1, reduceCtorEq] at hv'
+    · simp only [e2]
+    simp only [e1, e2] at hv' ⊢
+    rcases Back.cases Bb with ⟨e1, e2⟩ | e1 | ⟨_, e1, e2⟩ | ⟨sb, sb', e1, e2, hRb⟩
+    · simp only [e2]
+    · simp only [e1, reduceCtorEq] at hv'
+    · simp only [e2]
+    simp only [e1, e2] at hv' ⊢
+    obtain ⟨t, t', xs, xs', rfl, rfl, hxs, _⟩ := rel_set_inv hRa
+    obtain ⟨u, u', ys, ys', rfl, rfl, hys, _⟩ := rel_set_inv hRb
+    simp only [set_elems] at hv' ⊢
+    split at hv'
+    · cases hv'
+    · next heq => rw [Inox.SetOps.insert_all_back hB.sound (rel_value_eq_agree hB.eqs) (rel_closure_back hB _) hys.symm hxs.symm heq]
+    · cases hv'
+  | setInter hn ha hb iha ihb =>
+    intro hcl
+    subst hcl
+    refine ⟨?_, by intro _ _ _ h; cases h⟩
+    intro env env' hE fuel hfn hv'
+    have Ba := Back.set (back_of hB hSo hF hasms hA ha hE ((iha rfl).1 _ _ hE fuel hfn))
+    have Bb := Back.set (back_of hB hSo hF hasms hA hb hE ((ihb rfl).1 _ _ hE fuel hfn))
+    simp only [fevalA] at hv' ⊢
+    rcases Back.cases Ba with ⟨e1, e2⟩ | e1 | ⟨_, e1, e2⟩ | ⟨sa, sa', e1, e2, hRa⟩
+    · simp only [e2]
+    · simp only [e1, reduceCtorEq] at hv'
+    · simp only [e2]
+    simp only [e1, e2] at hv' ⊢
+    rcases Back.cases Bb with ⟨e1, e2⟩ | e1 | ⟨_, e1, e2⟩ | ⟨sb, sb', e1, e2, hRb⟩
+    · simp only [e2]
+    · simp only [e1, reduceCtorEq] at hv'
+    · simp only [e2]
+    simp only [e1, e2] at hv' ⊢
+    obtain ⟨t, t', xs, xs', rfl, rfl, hxs, _⟩ := rel_set_inv hRa
+    obtain ⟨u, u', ys, ys', rfl, rfl, hys, _⟩ := rel_set_inv hRb
+    simp only [set_elems] at hv' ⊢
+    split at hv'
+    · cases hv'
+    · next heq => rw [Inox.SetOps.filter_back hB.sound (rel_value_eq_agree hB.eqs) hys.symm true hxs.symm heq]
+    · cases hv'
+  | setDiff hn ha hb iha ihb =>
+    intro hcl
+    subst hcl
+    refine ⟨?_, by intro _ _ _ h; cases h⟩
+    intro env env' hE fuel hfn hv'
+    have Ba := Back.set (back_of hB hSo hF hasms hA ha hE ((iha rfl).1 _ _ hE fuel hfn))
+    have Bb := Back.set (back_of hB hSo hF hasms hA hb hE ((ihb rfl).1 _ _ hE fuel hfn))
+    simp only [fevalA] at hv' ⊢
+    rcases Back.cases Ba with ⟨e1, e2⟩ | e1 | ⟨_, e1, e2⟩ | ⟨sa, sa', e1, e2, hRa⟩
+    · simp only [e2]
+    · simp only [e1, reduceCtorEq] at hv'
+    · simp only [e2]
+    simp only [e1, e2] at hv' ⊢
+    rcases Back.cases Bb with ⟨e1, e2⟩ | e1 | ⟨_, e1, e2⟩ | ⟨sb, sb', e1, e2, hRb⟩
+    · simp only [e2]
+    · simp only [e1, reduceCtorEq] at hv'
+    · simp only [e2]
+    simp only [e1, e2] at hv' ⊢
+    obtain ⟨t, t', xs, xs', rfl, rfl, hxs, _⟩ := rel_set_inv hRa
+    obtain ⟨u, u', ys, ys', rfl, rfl, hys, _⟩ := rel_set_inv hRb
+    simp only [set_elems] at hv' ⊢
+    split at hv'
+    · cases hv'
+    · next heq => rw [Inox.SetOps.filter_back hB.sound (rel_value_eq_agree hB.eqs) hys.symm false hxs.symm heq]
+    · cases hv'
+  | @setLit cl Γ u k es es' t hn ht ha iha =>
+    intro hcl
+    subst hcl
+    refine ⟨?_, by intro _ _ _ h; cases h⟩
+    intro env env' hE fuel hfn hv'
+    have Ba := Back.list (back_of hB hSo hF hasms hA ha hE ((iha rfl).1 _ _ hE fuel hfn))
+    simp only [fevalA] at hv' ⊢
+    rcases Back.cases Ba with ⟨e1, e2⟩ | e1 | ⟨_, e1, e2⟩ | ⟨vs, vs', e1, e2, hR⟩
+    · simp only [e2]
+    · simp only [e1, reduceCtorEq] at hv'
+    · simp only [e2]
+    simp only [e1, e2] at hv' ⊢
+    split at hv'
+    · cases hv'
+    · next heq => rw [Inox.SetOps.insert_all_back hB.sound (rel_value_eq_agree hB.eqs) (rel_closure_back hB _) (rel_rep hR).symm .nil heq]
+    · cases hv'
+  | mapEmpty hkt hvt hd ihd =>
+    intro hcl
+    subst hcl
+    refine ⟨?_, by intro _ _ _ h; cases h⟩
+    intro env env' hE fuel hfn hv'
+    have Bd := back_of hB hSo hF hasms hA hd hE ((ihd rfl).1 _ _ hE fuel hfn)
+    simp only [fevalA, feval_map_entriesA] at hv' ⊢
+    rcases Back.cases Bd with ⟨e1, e2⟩ | e1 | ⟨_, e1, e2⟩ | ⟨dv, dv', e1, e2, hRd⟩
+    · simp only [e2]
+    · simp only [e1, reduceCtorEq] at hv'
+    · simp only [e2]
+    simp only [e1, e2] at hv' ⊢
+    simp at hv'
+  | mapApply hn hm hk ihm ihk =>
+    intro hcl
+    subst hcl
+    refine ⟨?_, by intro _ _ _ h; cases h⟩
+    intro env env' hE fuel hfn hv'
+    have Bm := back_of hB hSo hF hasms hA hm hE ((ihm rfl).1 _ _ hE fuel hfn)
+    have Bk := back_of hB hSo hF hasms hA hk hE ((ihk rfl).1 _ _ hE fuel hfn)
+    simp only [fevalA] at hv' ⊢
+    rcases Back.cases Bm with ⟨e1, e2⟩ | e1 | ⟨_, e1, e2⟩ | ⟨mv, mv', e1, e2, hRm⟩
+    · simp only [e2]
+    · simp only [e1, reduceCtorEq] at hv'
+    · simp only [e2]
+    simp only [e1, e2] at hv' ⊢
+    rcases Back.cases Bk with ⟨e1, e2⟩ | e1 | ⟨_, e1, e2⟩ | ⟨kv, kv', e1, e2, hRk⟩
+    · simp only [e2]
+    · simp only [e1, reduceCtorEq] at hv'
+    · simp only [e2]
+    simp only [e1, e2] at hv' ⊢
+    obtain ⟨kt, kt', vt, vt', xs, xs', d, d', rfl, rfl, hxs, hd, _, _⟩ := rel_map_inv hRm
+    simp only [] at hv' ⊢
+    exact Inox.SetOps.map_get_back hB.sound (rel_value_eq_agree hB.eqs) (R' := fun v' v => Rel O P N R E T0 Ko S _ v v') hRk hd
+      (hxs.symm.imp fun _ _ h => h.symm) hv'
+  | mapUpdated hn hm hk hw ihm ihk ihw =>
+    intro hcl
+    subst hcl
+    refine ⟨?_, by intro _ _ _ h; cases h⟩
+    intro env env' hE fuel hfn hv'
+    have Bm := back_of hB hSo hF hasms hA hm hE ((ihm rfl).1 _ _ hE fuel hfn)
+    have Bk := back_of hB hSo hF hasms hA hk hE ((ihk rfl).1 _ _ hE fuel hfn)
+    have Bw := back_of hB hSo hF hasms hA hw hE ((ihw rfl).1 _ _ hE fuel hfn)
+    simp only [fevalA] at hv' ⊢
+    rcases Back.cases Bm with ⟨e1, e2⟩ | e1 | ⟨_, e1, e2⟩ | ⟨mv, mv', e1, e2, hRm⟩
+    · simp only [e2]
+    · simp only [e1, reduceCtorEq] at hv'
+    · simp only [e2]
+    simp only [e1, e2] at hv' ⊢
+    rcases Back.cases Bk with ⟨e1, e2⟩ | e1 | ⟨_, e1, e2⟩ | ⟨kv, kv', e1, e2, hRk⟩
+    · simp only [e2]
+    · simp only [e1, reduceCtorEq] at hv'
+    · simp only [e2]
+    simp only [e1, e2] at hv' ⊢
+    rcases Back.cases Bw with ⟨e1, e2⟩ | e1 | ⟨_, e1, e2⟩ | ⟨wv, wv', e1, e2, hRw⟩
+    · simp only [e2]
+    · simp only [e1, reduceCtorEq] at hv'
+    · simp only [e2]
+    simp only [e1, e2] at hv' ⊢
+    obtain ⟨kt, kt', vt, vt', xs, xs', d, d', rfl, rfl, hxs, hd, _, _⟩ := rel_map_inv hRm
+    simp only [] at hv' ⊢
+    split at hv'
+    · cases hv'
+    · next heq => rw [Inox.SetOps.map_put_back (rel_value_eq_agree hB.eqs) (R' := fun v' v => Rel O P N R E T0 Ko S _ v v') hRk hRw
+      (hxs.symm.imp fun _ _ h => h.symm) heq]
+    · cases hv'
+  | @mapLit cl Γ u kk kv ks ks' vs vs' d d' kt vt hn hkt hvt hks hvs hd ihks ihvs ihd =>
+    intro hcl
+    subst hcl
+    refine ⟨?_, by intro _ _ _ h; cases h⟩
+    intro env env' hE fuel hfn hv'
+    have Bd := back_of hB hSo hF hasms hA hd hE ((ihd rfl).1 _ _ hE fuel hfn)
+    have Bx := entries_back hB hSo hF hasms hA hE hfn ks.length ((ihks rfl).2 _ _ _ rfl rfl rfl)
+      ((ihvs rfl).2 _ _ _ rfl rfl rfl) .nil
+    simp only [fevalA] at hv' ⊢
+    rcases Back.cases Bx with ⟨e1, e2⟩ | e1 | ⟨_, e1, e2⟩ | ⟨xs, xs', e1, e2, hRx⟩
+    · simp only [e2]
+    · simp only [e1, reduceCtorEq] at hv'
+    · simp only [e2]
+    simp only [e1, e2] at hv' ⊢
+    rcases Back.cases Bd with ⟨e1, e2⟩ | e1 | ⟨_, e1, e2⟩ | ⟨dv, dv', e1, e2, hRd⟩
+    · simp only [e2]
+    · simp only [e1, reduceCtorEq] at hv'
+    · simp only [e2]
+    simp only [e1, e2] at hv' ⊢
+    simp at hv'
   | _ => sorry
 
 end
