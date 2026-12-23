@@ -4614,7 +4614,7 @@ theorem lowers_prop {S : LSig} {Γ : Id → Option (Expr × LK)} {e e' : Expr} {
   all_goals try first
     | (simp [Inox.FMono.propForm] at hpf; done)
     | exact ⟨rfl, rfl⟩
-    | (cases ‹CmpE _ _› <;> subst_vars <;> simp [Inox.FMono.propForm] at hpf; done)
+    | (cases ‹CmpE _ _› <;> subst_vars <;> simp [Inox.FMono.propForm] at hpf)
     | (cases ‹BvBin› <;> simp [BvBin.e, Inox.FMono.propForm] at hpf; done)
     | (cases ‹BvUn› <;> simp [BvUn.e, Inox.FMono.propForm] at hpf)
     | (cases ‹FpCmp› <;> simp [FpCmp.expr, Inox.FMono.propForm] at hpf)
@@ -4645,7 +4645,7 @@ theorem lowers_propAsm {S : LSig} {Γ : Id → Option (Expr × LK)} {e e' : Expr
   all_goals rintro ⟨p, a, he⟩
   all_goals first
     | (cases he; done)
-    | (cases ‹CmpE _ _› <;> simp_all; done)
+    | (cases ‹CmpE _ _› <;> simp_all)
     | assumption
     | (cases ‹BvBin› <;> cases he; done)
     | (cases ‹BvUn› <;> cases he)
