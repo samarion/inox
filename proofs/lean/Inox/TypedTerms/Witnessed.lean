@@ -26,7 +26,7 @@ def scopedParams : List Param → List (Id × Ty)
 
 /-- The variables of the query that witness the parameters `ps` under `Γc`, and those of the
 variables `xs` that the parameters don't shadow. -/
-def witGroup (S : LSig) (Γc : Id → Option (Expr × LK)) (cg : List (Ty × Id)) (ω : List (Id × Id))
+def witGroup (S : LSig) (Γc : Id → Option (Expr × LK)) (cg : List (Ty × Id × Bool)) (ω : List (Id × Id))
     (Γ xs : List (Id × Ty)) (ps : List Param) : List QVar × List QVar :=
   if (param_ids ps).Nodup then
     (lowVars (wctxD S Γc cg ω ps) Γ (scopedParams ps),
@@ -46,7 +46,7 @@ def witGroups (R : InputRead) (L : Link) (Γ : List (Id × Ty)) : List (List QVa
   (negParams R).map (witGroup (L.sig R) (L.ctx R) (L.wg R) L.ω Γ (inputVars R))
 
 theorem wctxD_congr {S S' : LSig} (h : (dataWit S, S.instOf) = (dataWit S', S'.instOf)) (Γc : Id → Option (Expr × LK))
-    (cg : List (Ty × Id)) (ω : List (Id × Id)) :
+    (cg : List (Ty × Id × Bool)) (ω : List (Id × Id)) :
     ∀ ps, wctxD S Γc cg ω ps = wctxD S' Γc cg ω ps
   | [] => rfl
   | .Param x T :: ps => by
@@ -150,7 +150,7 @@ theorem scopedParams_typed {O : Oracle} {P : Program} (hTW : O.TypingWF P) :
 witness `vs` of the quantifier is of these types and the variables of the query have its values. -/
 theorem witGroup_typed [FunTyping] {D : List Data} {G : Graph} {O : Oracle} {P Q : Program} {S : LSig}
     {C : Codes} {Cd : Id → Value → Prop} {CT : DCodes} {n : Int} {Γc : Id → Option (Expr × LK)}
-    {cg : List (Ty × Id)} {ω : List (Id × Id)} {Γ xs : List (Id × Ty)} {vars bs' : List Binding}
+    {cg : List (Ty × Id × Bool)} {ω : List (Id × Id)} {Γ xs : List (Id × Ty)} {vars bs' : List Binding}
     (hO : O.Sound) (hTW : O.TypingWF Q)
     (hCg : ∀ U g, witFnKind cg U = some (.code g) → ∀ vars v,
       O.has_type Q (.Env [] vars) v U = true → Cd g v)

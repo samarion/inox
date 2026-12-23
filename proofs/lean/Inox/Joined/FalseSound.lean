@@ -176,7 +176,7 @@ theorem ftruth_not_of_propNot {O : Oracle} {P : Program} {n : Int} {env : Env} {
   exact Inox.FMono.ftruth_of_bool (by simp only [fevalA, feval_boolA, ha]; rfl)
 
 /-- The propositions of `wpath e` have witnesses among those of `e`. -/
-theorem wits_wpath {O : Oracle} {P : Program} {cg : List (Ty × Id)} {ω : List (Id × Id)} {env : Env} (e e' : Expr)
+theorem wits_wpath {O : Oracle} {P : Program} {cg : List (Ty × Id × Bool)} {ω : List (Id × Id)} {env : Env} (e e' : Expr)
     (h : e' ∈ wpath e) : ∀ p ∈ wits O P cg ω env e', p ∈ wits O P cg ω env e := by
   revert h
   fun_induction wpath e
@@ -205,7 +205,7 @@ theorem wits_wpath {O : Oracle} {P : Program} {cg : List (Ty × Id)} {ω : List 
     · exact ⟨q, hq, ih q hq h p hp⟩
   next => intro h; simp at h
 
-theorem witKeys_wpath {cg : List (Ty × Id)} {ω : List (Id × Id)} (e e' : Expr)
+theorem witKeys_wpath {cg : List (Ty × Id × Bool)} {ω : List (Id × Id)} (e e' : Expr)
     (h : e' ∈ wpath e) : ∀ k ∈ witKeys cg ω e', k ∈ witKeys cg ω e := by
   revert h
   fun_induction wpath e
@@ -366,18 +366,22 @@ theorem ctx_target {L : Link} {R : InputRead} {x : Id} {e : Expr} {k : LK}
   split at h
   · next y T _ _ =>
     split at h
-    · obtain ⟨g, -, hg⟩ := Option.map_eq_some_iff.mp h
-      cases hg
-      exact ⟨y, rfl⟩
+    · split at h
+      · cases h; exact ⟨y, rfl⟩
+      · obtain ⟨g, -, hg⟩ := Option.map_eq_some_iff.mp h
+        cases hg
+        exact ⟨y, rfl⟩
     · split at h
       · cases h; exact ⟨y, rfl⟩
       · split at h
         · cases h; exact ⟨y, rfl⟩
-        · have h' : L.ctxD R y T = (e, k) := Option.some.inj h
-          refine ⟨y, ?_⟩
-          have := ctxVar_ctxD L R y T
-          rw [h'] at this
-          exact this
+        · split at h
+          · cases h; exact ⟨y, rfl⟩
+          · have h' : L.ctxD R y T = (e, k) := Option.some.inj h
+            refine ⟨y, ?_⟩
+            have := ctxVar_ctxD L R y T
+            rw [h'] at this
+            exact this
   · cases h
 
 /-- The value `w` of `v` where a binding binds `x` to it: the context of the binding
@@ -420,7 +424,7 @@ theorem envOk_bind {G : Graph} {O : Oracle} {P Pq : Program} {S : LSig} {C : Cod
 section Sound
 
 variable {G : Graph} {O : Oracle} {Ps Pq : Program} {S : LSig} {R : InputRead} {L : Link}
-  {D : List Data} {Sq : List Sig} {Γq : List (Id × Ty)} {cg : List (Ty × Id)} {ω : List (Id × Id)} {C : Codes}
+  {D : List Data} {Sq : List Sig} {Γq : List (Id × Ty)} {cg : List (Ty × Id × Bool)} {ω : List (Id × Id)} {C : Codes}
   {Cd : Id → Value → Prop} {B : Int} {env' : Env} {τok : TypGuards}
   {X : LK → Value → Value → Prop}
   (hO : O.Sound) (hEC : O.ExtCoherent) (hTW : O.TypingWF Ps)

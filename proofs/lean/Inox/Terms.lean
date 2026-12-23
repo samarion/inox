@@ -2748,7 +2748,16 @@ def termStepsOfW (checked : Checked) (terms : List Term)
         !tagged.contains c ||
           ((asConst (__eo_to_smt c)).map (setNames.contains ·.1) |>.getD false)
       | _ => true
-    let defs := defs ++ tagDefs ++ splitDefs
+    -- the fact that splits an element of a set of sets, `(=> b (= e (set.union (set.insert e' empty)
+    -- r')))`, says what `e` is made of, and defines no `e` that the marked readings mention
+    let splits (d : Term) : Bool := match d with
+      | .Apply (.Apply (.UOp .imp) _) (.Apply (.Apply (.UOp .eq) v)
+          (.Apply (.Apply (.UOp .set_union) (.Apply (.Apply (.UOp .set_insert) _) _)) _))
+      | .Apply (.Apply (.UOp .eq) v)
+          (.Apply (.Apply (.UOp .set_union) (.Apply (.Apply (.UOp .set_insert) _) _)) _) =>
+        ((asConst (__eo_to_smt v)).map (markedNames.contains ·.1)).getD false
+      | _ => false
+    let defs := defs.filter (!splits ·) ++ tagDefs.filter (!splits ·) ++ splitDefs
     -- a constant that a fact `(=> b (= c e))` unfolds and that has a definition other than the
     -- unrolling of a typing, `(ite (is C x) (and tp …) true)`, is that definition, where it can
     -- be a step, and may be true otherwise; a then-branch of only `true` conjuncts is no such

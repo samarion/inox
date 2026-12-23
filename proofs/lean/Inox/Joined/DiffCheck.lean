@@ -202,7 +202,8 @@ theorem diffsOkP_of_check {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) :
     · obtain ⟨-, hin⟩ := h1
       obtain ⟨n, fv, gv, h1, h2, h3, h4, h5, h6⟩ := hfg vs hs bs hbs
       refine ⟨n, fv, gv, h1, h2, h3, h4, hin.imp h5 fun hi => ?_, h6⟩
-      obtain ⟨ys, hys, -⟩ := inhab_list hTW (hasValue_typed hO hTW) d.Ts
+      obtain ⟨ys, hys, -⟩ := inhab_list (r := false) hTW
+        (fun T h => (hasValue_typed hO hTW T h).imp fun _ h => ⟨h, nofun⟩) d.Ts
         (List.all_eq_true.mpr hi)
       rw [erase_all_id fun T hT => sh_erase (hTs T hT)] at hys
       exact ⟨ys, tcvl_tr hys⟩
