@@ -7,7 +7,7 @@ import Inox.Quotient.Typed
 # Values of erased types are values of `TCV`
 
 The representations of quotients have the erased types of their sorts (`HasE`), which say less of a
-value than `TCV` at the types that the link lowers: at types that hold no collection, are of the
+value than `TCV` at the types that the link lowers: at types that hold no bag nor map, are of the
 arities, widths and formats of `HasTyOk`, and whose constructors have fields of such types
 (`FlatTys`), both agree (`tcv_of_hasE`).
 -/
@@ -16,8 +16,8 @@ namespace Inox.Joined
 open Inox.Semantics
 open Inox.Quotient (HasE fieldTys ctorSort)
 
-/-- Not a type of collections. -/
-def notColl : Ty → Bool
+/-- Not a type of bags nor maps. -/
+def notBagMap : Ty → Bool
   | .BagType _ | .MapType _ _ => false
   | _ => true
 
@@ -33,7 +33,7 @@ structure ClosedTys (cs : List Constructor) (ss : List ADTSort) (N : Ty → Prop
 /-- The types `N` hold no bag nor map, and are those that `TCV` is about. -/
 structure FlatTys (P : Program) (N : Ty → Prop) : Prop extends ClosedTys (pCs P) (pSs P) N where
   ok : ∀ {T : Ty}, N T → HasTyOk (pSs P) T = true
-  coll : ∀ {T : Ty}, N T → notColl T = true
+  noBagMap : ∀ {T : Ty}, N T → notBagMap T = true
 
 /-- The type arguments of a sort agree with the environment that binds its type parameters to
 them. -/
@@ -100,7 +100,7 @@ theorem tcv_of_hasE {O : Oracle} {P : Program} {N : Ty → Prop} (hO : O.SoundRe
     refine .set (tcve_of_mem fun x hx => ih x hx (hN.set hT)) ?_
     simp only [storedOk, hd, Bool.and_true, decide_eq_true_eq]
     rw [← hb, erase_erase]
-  | bag | map => exact fun hT => by have := hN.coll hT; simp [notColl] at this
+  | bag | map => exact fun hT => by have := hN.noBagMap hT; simp [notBagMap] at this
   | adt hc hf hl _ _ ih =>
     intro hT
     have ha := hN.ok hT

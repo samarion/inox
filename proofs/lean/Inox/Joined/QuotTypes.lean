@@ -229,7 +229,7 @@ theorem flatTys_inst : FlatTys P (InstTy P W) where
     cases hc.symm.trans h3
     exact flat_fields hW h1.2 hs hf F hF
   ok h := flatTyB_ok h.2
-  coll {T} h := by
+  noBagMap {T} h := by
     have := h.2
     cases T <;> first | rfl | simp [flatTyB] at this
 
