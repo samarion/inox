@@ -1057,17 +1057,25 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
         obtain ⟨hs, ⟨hc, ha⟩ | ⟨s0, -, hc, ha⟩⟩ := h
         · exact .weaken (.isCtor hc (ih _ _ _ _ ha)) hs
         · exact .weaken (.isCtorData hc (ih _ _ _ _ ha)) hs
-      · simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, List.any_eq_true] at h
-        obtain ⟨hqf, h⟩ := h
-        replace hqf := Eq.mp (Bool.not_eq_true' _) hqf
-        rcases h with ⟨s0, -, hf, h⟩ | ⟨⟨hf, hs⟩, ha⟩
-        · split at h
-          · next kf hk =>
-            simp only [Bool.and_eq_true] at h
-            obtain ⟨hs, ha⟩ := h
-            exact .weaken (.selData hf hk hqf (ih _ _ _ _ ha)) hs
+      · rcases Bool.or_eq_true _ _ ▸ h with h | h
+        · simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, List.any_eq_true] at h
+          obtain ⟨hqf, h⟩ := h
+          replace hqf := Eq.mp (Bool.not_eq_true' _) hqf
+          rcases h with ⟨s0, -, hf, h⟩ | ⟨⟨hf, hs⟩, ha⟩
+          · split at h
+            · next kf hk =>
+              simp only [Bool.and_eq_true] at h
+              obtain ⟨hs, ha⟩ := h
+              exact .weaken (.selData hf hk hqf (ih _ _ _ _ ha)) hs
+            · cases h
+          · exact .weaken (.sel hf hqf (ih _ _ _ _ ha)) hs
+        · obtain ⟨s0, -, h⟩ := List.any_eq_true.mp h
+          split at h
+          · next hr =>
+            simp only [Bool.and_eq_true, beq_iff_eq] at h
+            obtain ⟨⟨rfl, hs⟩, ha⟩ := h
+            exact .weaken (.selRead hr (ih _ _ _ _ ha)) hs
           · cases h
-        · exact .weaken (.sel hf hqf (ih _ _ _ _ ha)) hs
       · simp only [Bool.and_eq_true, List.isEmpty_iff] at h
         obtain ⟨⟨hs, hnr⟩, h⟩ := h
         split at h

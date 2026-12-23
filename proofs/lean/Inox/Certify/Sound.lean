@@ -282,17 +282,14 @@ theorem quotLinkedWhy_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Extend
     ∀ vs, InputRead.CongruentValues O { R with interps := is } vs →
         ¬ InputSolution O { R with interps := is } vs := by
   intro vs hC hS
-  obtain ⟨is', hi⟩ := readForm_interps R is
-  have hS := readForm_solution hO hS
-  have hA : Inox.Quotient.HasQuotients ({ R with interps := is } : InputRead).readForm.program →
-      ({ R with interps := is } : InputRead).readForm.QuotientsOk O := fun h => hA (hasQuotients_readForm h)
-  have hC : Inox.Quotient.HasQuotients ({ R with interps := is } : InputRead).readForm.program →
-      ∀ v ∈ vs, ({ R with interps := is } : InputRead).readForm.Congruent O v :=
-    fun h => hC (hasQuotients_readForm h)
-  rw [hi] at hS hA hC
+  have hA : Inox.Quotient.HasQuotients ({ R with interps := is } : InputRead).program →
+      ({ R with interps := is } : InputRead).QuotientsOk O := by
+    unfold InputRead.QuotientsAssumed at hA; exact hA
+  have hC : Inox.Quotient.HasQuotients ({ R with interps := is } : InputRead).program →
+      ∀ v ∈ vs, ({ R with interps := is } : InputRead).Congruent O v := by
+    unfold InputRead.CongruentValues at hC; exact hC
   unfold quotLinkedWhy at h
   dsimp only at h
-  generalize R.readForm = R at h hS hA hC
   obtain ⟨r1, L1, ⟨ha1, ht1⟩, -, h⟩ := withCalls_isSome h
   split at h
   · next L es _ =>
@@ -305,8 +302,8 @@ theorem quotLinkedWhy_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Extend
         exact ⟨Inox.Rules.arranged_assums .., Inox.Rules.arranged_trusted ..⟩
       rw [← hr1.1] at hassums
       have hnil : r'.trusted = [] := by rw [hr1.2, htr]
-      rw [← quotCheck_interps R is', ← quotClasses_interps R is',
-        ← quotBuilts_interps R is', ← partVars_interps R is', ← linkX_interps R is'] at h
+      rw [← quotCheck_interps R is, ← quotClasses_interps R is,
+        ← quotBuilts_interps R is, ← partVars_interps R is, ← linkX_interps R is] at h
       exact no_input_solution_quotients sound hO hty hTW hAccept hassums
         (fun t ht => by rw [hnil] at ht; cases ht) hQ (linkX_clausesHold hty quotBuilts_reads) h hA
         (fun _ => hRsp) vs hC hS

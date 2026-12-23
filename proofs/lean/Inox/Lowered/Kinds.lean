@@ -1097,6 +1097,9 @@ structure LSig where
   /-- the functions of the input that read the representative of the class of a value of an instance
   of a quotient, with the field that reads it in the lowered program and its kind -/
   reads : Id → Id → Option (Id × LK) := fun _ _ => none
+  /-- the fields of quotients whose selections of a value of an instance of a quotient read its
+  representative, with the field that reads it in the lowered program and its kind -/
+  selReads : Id → Id → Option (Id × LK) := fun _ _ => none
   /-- the kinds of the arguments and of the result of each function that applications of
   function values are lowered to, whose first argument is the code of the function value -/
   apps : Id → Option (List LK × LK) := fun _ => none
@@ -3559,7 +3562,7 @@ def kindOf (S : LSig) (Γ : Id → Option (Expr × LK)) : Expr → Option LK
     | _ => none
   | .ADT c tps _ => (S.kindsAt c tps).map fun p => .data p.1
   | .ADTSelector a f => match kindOf S Γ a with
-    | some (.data i) => S.fieldKinds i f
+    | some (.data i) => ((S.selReads f i).map (·.2)).orElse fun _ => S.fieldKinds i f
     | _ => (S.insts f).head?.bind (S.fieldKinds · f)
   | .Tuple _ => none
   | .TupleSelect a i => match kindOf S Γ a with

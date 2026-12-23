@@ -1056,7 +1056,10 @@ theorem lower_lowers : ∀ (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : E
         · cases h
     case ADTSelector a f =>
       split at h
-      · cases h
+      · obtain ⟨s, -, h⟩ := List.exists_of_findSome?_eq_some h
+        split at h
+        · next hr => obtain ⟨_, ha, rfl, rfl⟩ := un1_spec h; exact .selRead hr (ihk ha)
+        · cases h
       next hqf =>
       replace hqf : S.quotf f = false := by simpa using hqf
       split at h

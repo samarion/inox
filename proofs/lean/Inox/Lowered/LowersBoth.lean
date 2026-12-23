@@ -731,12 +731,16 @@ structure Source (Gs G : Graph) (O : Oracle) (Ps P : Program) (S : LSig) (C : Co
   read : ∀ f s f' k, S.reads f s = some (f', k) → ∃ hs, Gs f = some hs ∧ ∀ v v',
     Has S.kinds Cd (.data s) v → VK S.cmap C (.data s) v v' CT → ∃ r r', hs [v] = .Ok r ∧
       Has S.kinds Cd k r ∧ VK S.cmap C k r r' CT ∧ selectOf P v' f' = .Ok r'
+  selRead : ∀ f s f' k, S.selReads f s = some (f', k) → ∃ hs, Gs.sel f = some hs ∧ ∀ v v',
+    Has S.kinds Cd (.data s) v → VK S.cmap C (.data s) v v' CT → ∃ r r', hs v = .Ok r ∧
+      Has S.kinds Cd k r ∧ VK S.cmap C k r r' CT ∧ selectOf P v' f' = .Ok r'
 
 /-- A program without quotients and without equalities of its own is read as it is evaluated. -/
 theorem source_none {G : Graph} {O : Oracle} (hO : O.Sound) {Ps P : Program} {S : LSig}
     {C : Codes} {Cd : Vals} {CT : DCodes} (hC : Ctors Ps P S)
     (hs : NoOwnEq S.clSorts S.kinds Ps) (hr : C.Plain)
-    (hcd : ∀ v, Cd.data v) (ha : ∀ c tps, S.absf c tps = none) (hd : ∀ f s, S.reads f s = none) :
+    (hcd : ∀ v, Cd.data v) (ha : ∀ c tps, S.absf c tps = none) (hd : ∀ f s, S.reads f s = none)
+    (hsd : ∀ f s, S.selReads f s = none) :
     Source noGraph G O Ps P S C Cd CT where
   inl _ _ _ _ := rfl
   inv _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ := rfl
@@ -746,6 +750,7 @@ theorem source_none {G : Graph} {O : Oracle} (hO : O.Sound) {Ps P : Program} {S 
   own _ _ _ _ := by rw [hr]
   abs _ _ _ _ _ h := by rw [ha] at h; cases h
   read _ _ _ _ h := by rw [hd] at h; cases h
+  selRead _ _ _ _ h := by rw [hsd] at h; cases h
 
 /-- The conclusion of `lowers_both` at the fuel `n`. -/
 def BothAt (Gs G : Graph) (O : Oracle) (Ps P : Program) (S : LSig) (A : Asm) (C : Codes)
@@ -5196,6 +5201,21 @@ theorem lowers_bothN [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
     · cases hv
     · cases hv
 
+  | @selRead _ f f' s k a a' hr _ iha =>
+    refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
+    replace iha := iha.1
+    intro Bf env env' hΓ hTy fuel hfn v hv
+    obtain ⟨hs, hGs, hrd⟩ := hSrc.selRead f s f' k hr
+    rw [fevalA_select] at hv
+    split at hv
+    · next x hx =>
+      obtain ⟨hkx, x', rx, Ne1, Ue1, e1⟩ := iha Bf env env' hΓ hTy fuel hfn x hx
+      obtain ⟨r, r', h1, h2, h3, h4⟩ := hrd x x' hkx rx
+      simp only [Graph.select, hGs, h1] at hv
+      cases hv
+      exact ⟨h2, r', h3, Ne1, Ue1, fun f hf => by rw [feval_select (e1 f hf)]; exact h4⟩
+    · cases hv
+    · cases hv
 
 /-- `lowers_bothN` where the applications of the codes are known at all fuels. -/
 theorem lowers_both [G.Reads] [S.Selects Gs] [G.Unfolds] [S.Applies Gs] {A : Asm} (hO : O.Sound) (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)

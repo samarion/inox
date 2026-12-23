@@ -3041,6 +3041,23 @@ theorem lowers_stuck [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
       obtain ⟨m, hm⟩ := ihe Bf env env' hΓ hTy fuel hfn hsa
       exact ⟨m, fun f hf' => by simp only [peelK, peel, fevalA, peelK_stuck (hm f hf')]⟩
     · cases hs
+  case selRead f f' s k0 a a' hr ha iha =>
+    intro Bf env env' hΓ hTy fuel hfn hs
+    obtain ⟨gs, hGs, hrd⟩ := hSrc.selRead f s f' k0 hr
+    rw [fevalA_select] at hs
+    split at hs
+    · next x hx =>
+      exfalso
+      obtain ⟨hkx, x', rx, -⟩ := (both n ha).1 Bf env env' hΓ hTy fuel hfn x hx
+      obtain ⟨r, r', h1, -⟩ := hrd x x' hkx rx
+      simp only [Graph.select, hGs, h1] at hs
+      cases hs
+    · next hsa =>
+      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy fuel hfn hsa
+      exact ⟨m, fun f hf' => by
+        have ha' := peelK_stuck (hm f hf')
+        cases k0 <;> simp only [peelK, peel, fevalA, ha']⟩
+    · cases hs
   case quot c c' g s k0 tps tps' tps0 a a' hq htp hc' ha hni iha =>
     intro Bf env env' hΓ hTy fuel hfn hs
     have hni' : S.invs c = none := by simpa [LSig.at] using hni (by simpa [LSig.at] using hSP)

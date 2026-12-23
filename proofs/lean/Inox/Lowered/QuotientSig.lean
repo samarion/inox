@@ -17,7 +17,7 @@ quotients (`QuotSig`) of these.
 namespace Inox.Lowered
 
 open Inox.Semantics
-open Inox.Quotient (readFn readB readChosen classGraph readGraph resultGraph)
+open Inox.Quotient (readFn readB readChosen selChosen IsRep isRepB classGraph readGraph resultGraph)
 
 /-- The constructors of the instance `s` in `tab` are of quotients of one field, `sel`, of the kind
 `k`, and are lowered to constructors of the field `f'` of `P`. -/
@@ -51,9 +51,10 @@ arguments that have a kind are those of `tab`, lowered to those of `P` as `K` sa
 def quotsCheck (Ps P : Program) (K : Id → List Ty → Option Id) (Q : Quots)
     (tab : List (Id × List Ty × Id × List LK)) : Bool :=
   (Q.abs.all fun e => (sort_equality Ps e.1).isSome) &&
-  Q.reads.all fun (f, s, f', k) => match readB Ps f with
+  (Q.reads.all fun (f, s, f', k) => match readB Ps f with
     | some sel => tab.all (readEntryB Ps P K sel f' s k)
-    | none => false
+    | none => false) &&
+  Q.selReads.all fun (sel, s, f', k) => isRepB Ps sel && tab.all (readEntryB Ps P K sel f' s k)
 
 /-- The graph that answers the class functions of `Q`, and the others as `G`. -/
 noncomputable def quotGraph (S : LSig) (C : Codes) (Cd : Vals) (CT : DCodes)
@@ -86,6 +87,7 @@ theorem quotSig_of {Gs G : Graph} {Ps P : Program} {S : LSig} {C : Codes} {Cd : 
     (hT : InTab S.kinds tab) (hS : ReadsQuots Ps S Q)
     (hc : quotsCheck Ps P S.ctors Q tab = true)
     (hr : ∀ f sel, readFn Ps f = some sel → Gs f = some (readChosen Ps ch sel))
+    (hsr : ∀ sel, IsRep Ps sel → Gs.sel sel = some (selChosen Ps ch sel))
     (inl : ∀ f ps b, S.inl f = some (ps, b) → Gs f = none)
     (inv : ∀ c x, S.invs c = some x → ∀ fns cs ss is eqm ft c0 s fs s0 tps i eq,
       Ps = .Program fns cs ss is eqm ft → lookup_ctor cs c = .Ok (.Constructor c0 s fs) →
@@ -113,13 +115,13 @@ theorem quotSig_of {Gs G : Graph} {Ps P : Program} {S : LSig} {C : Codes} {Cd : 
       cases he
       have hf := Quots.absAt_find hg
       simp only [quotsCheck, Bool.and_eq_true, List.all_eq_true] at hc
-      refine ⟨Option.isSome_iff_exists.mp (hc.1 _ (List.mem_of_find?_eq_some hf)), hk, ?_⟩
+      refine ⟨Option.isSome_iff_exists.mp (hc.1.1 _ (List.mem_of_find?_eq_some hf)), hk, ?_⟩
       simp only [quotGraph, hf, hk]
     · cases h
   read f s f' k h := by
     rw [hS.reads] at h
     simp only [quotsCheck, Bool.and_eq_true, List.all_eq_true] at hc
-    have hc := hc.2 _ (Quots.readAt_mem h)
+    have hc := hc.1.2 _ (Quots.readAt_mem h)
     dsimp only at hc
     split at hc
     · next sel hsel =>
@@ -137,6 +139,23 @@ theorem quotSig_of {Gs G : Graph} {Ps P : Program} {S : LSig} {C : Codes} {Cd : 
       rw [hc'] at h4
       exact ctorFieldB_spec h4
     · cases hc
+  selRead f s f' k h := by
+    rw [hS.selReads] at h
+    simp only [quotsCheck, Bool.and_eq_true, List.all_eq_true] at hc
+    have hc := hc.2 _ (Quots.selReadAt_mem h)
+    dsimp only at hc
+    refine ⟨hsr f (Inox.Quotient.isRepB_iff.mp hc.1), fun c tps ks hck => ?_⟩
+    have := hc.2 _ (hT _ _ _ _ hck)
+    simp only [readEntryB, bne_self_eq_false, Bool.false_or, Bool.and_eq_true] at this
+    obtain ⟨⟨⟨h1, h2⟩, h3⟩, h4⟩ := this
+    obtain ⟨ps, hp, hn⟩ := ctorFieldB_spec h3
+    obtain ⟨e, he⟩ := Option.isSome_iff_exists.mp h2
+    refine ⟨?_, ⟨e, ps, he, hp, hn⟩, fun c' hc' => ?_⟩
+    · split at h1
+      · rw [LK.eqB_eq _ _ h1]
+      · cases h1
+    rw [hc'] at h4
+    exact ctorFieldB_spec h4
 
 /-- The constructors of quotients have one field, which is one of `Q`. -/
 def quotFieldB (Q : Quots) : Program → Bool

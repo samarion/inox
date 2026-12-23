@@ -392,7 +392,8 @@ theorem quot_model (hO : O.Sound) (hty : Inox.Extend.LogosTyping) (hTW : O.Typin
   simp only [List.all_eq_true] at q4 q5 q6 q7 q8 q9 q10
   have hRQ : ReadsQuots R.program (L.sig R) Q := by
     refine ⟨by simp [Link.sig, hQL], fun c => ?_, fun f => by simp [Link.sig, hQL],
-      fun c θ => by simp [Link.sig, hQL], fun f s => by simp [Link.sig, hQL]⟩
+      fun c θ => by simp [Link.sig, hQL], fun f s => by simp [Link.sig, hQL],
+      fun f s => by simp [Link.sig, hQL]⟩
     simp only [Link.sig, hQL, Option.isSome_some, Bool.true_and]
     rfl
   have hC : Ctors R.program (linkProgram R r L) (L.sig R) := by
@@ -442,7 +443,8 @@ theorem quot_model (hO : O.Sound) (hty : Inox.Extend.LogosTyping) (hTW : O.Typin
     exact h' _ hm rfl
   have hsig : QuotSig Gs G R.program (linkProgram R r L) (L.sig R) C Cd CT B
       (leastRep E O R.program) N0 := by
-    refine quotSig_of hTab hRQ q1 (fun f sel h => ?_) (fun f ps b h => ?_) (fun c x _ => ?_)
+    refine quotSig_of hTab hRQ q1 (fun f sel h => ?_)
+      (fun sel h => by simp [Gs, srcGraph, classGraph, readGraph, h]) (fun f ps b h => ?_) (fun c x _ => ?_)
       (fun f o g ks k hs h h' => ?_) (fun c θ s ks h _ => ?_)
     · simp [Gs, srcGraph, classGraph, readGraph, h]
     · refine hrd f ?_
@@ -560,7 +562,7 @@ theorem quot_model (hO : O.Sound) (hty : Inox.Extend.LogosTyping) (hTW : O.Typin
         simp only [List.cons.injEq, and_true] at hr
         exact .inr (graphTy_apps hHyps (hdk hg).1 (hG0.trans (appsBy_app hg)) hr h14.2)
     | some e =>
-      obtain ⟨f, hq0⟩ := Option.isSome_iff_exists.mp (List.all_eq_true.mp (Bool.and_eq_true_iff.mp (by simpa only [quotsCheck] using q1)).1 e (List.mem_of_find?_eq_some hf))
+      obtain ⟨f, hq0⟩ := Option.isSome_iff_exists.mp (List.all_eq_true.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp (by simpa only [quotsCheck] using q1)).1).1 e (List.mem_of_find?_eq_some hf))
       obtain ⟨c, θ, g⟩ := e
       simp only [hf] at h10
       split at h10

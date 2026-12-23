@@ -1049,11 +1049,14 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
           (S.instsOf Γ a c).any fun s =>
             S.ctors c (S.dtargs s) == some c' && lowersCheck S n Γ a a' (.data s))
     | .ADTSelector a f, .ADTSelector a' f' =>
-      !S.quotf f && (((S.instsOf Γ a f).any fun s => S.fields s f == some f' &&
+      (!S.quotf f && (((S.instsOf Γ a f).any fun s => S.fields s f == some f' &&
         match S.fieldKinds s f with
           | some kf => Sub kf k && lowersCheck S n Γ a a' (.data s)
           | none => false) ||
-        (S.fields1 f == some f' && Sub .any k && lowersCheck S n Γ a a' .any))
+        (S.fields1 f == some f' && Sub .any k && lowersCheck S n Γ a a' .any))) ||
+      (S.instsOf Γ a f).any fun s => match S.selReads f s with
+        | some (f0, k0) => f0 == f' && Sub k0 k && lowersCheck S n Γ a a' (.data s)
+        | none => false
     | .Forall ps b, .Forall ps' b' =>
       Sub .any k && S.urefs.isEmpty &&
         match primKs S.tenv ps ps' with
@@ -1921,6 +1924,11 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
   | read {Γ : Id → Option (Expr × LK)} {f f' s : Id} {k : LK} {tps : List Ty} {a a' : Expr}
       (hr : S.reads f s = some (f', k)) (ha : Lowers S Γ a a' (.data s)) :
       Lowers S Γ (.FunctionInvocation f tps [a]) (.ADTSelector a' f') k
+  /-- A selection of the representation of a value of a quotient, which is a selection of the field
+  that has its representative (`LSig.selReads`). -/
+  | selRead {Γ : Id → Option (Expr × LK)} {f f' s : Id} {k : LK} {a a' : Expr}
+      (hr : S.selReads f s = some (f', k)) (ha : Lowers S Γ a a' (.data s)) :
+      Lowers S Γ (.ADTSelector a f) (.ADTSelector a' f') k
   /-- The equality of values of a kind whose equality the lowering keeps (`eqLK`). -/
   | eqKept {Γ : Id → Option (Expr × LK)} {a a' b b' : Expr} {k : LK}
       (hk : S.eqOk k = true) (ha : Lowers S Γ a a' k) (hb : Lowers S Γ b b' k) :

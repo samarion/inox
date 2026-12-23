@@ -19,6 +19,9 @@ structure Quots where
   /-- each function that reads the representation of the values of an instance, with the field that
   it is lowered to and its kind -/
   reads : List (Id × Id × Id × LK) := []
+  /-- each field of a quotient whose selections read the representation of the values of an
+  instance, with the field that it is lowered to and its kind -/
+  selReads : List (Id × Id × Id × LK) := []
   /-- the fields of the quotients -/
   sels : List Id := []
   /-- the functions that read representations, whose calls aren't inlined -/
@@ -74,6 +77,19 @@ theorem Quots.readAt_mem {Q : Quots} {f s f' : Id} {k : LK} (h : Q.readAt f s = 
   obtain ⟨rfl, rfl⟩ := this
   exact List.mem_of_find?_eq_some hf
 
+/-- The field that the selection of the field `f` is lowered to at the instance `s`, with its kind. -/
+def Quots.selReadAt (Q : Quots) (f s : Id) : Option (Id × LK) :=
+  (Q.selReads.find? fun e => e.1 == f && e.2.1 == s).map (·.2.2)
+
+theorem Quots.selReadAt_mem {Q : Quots} {f s f' : Id} {k : LK} (h : Q.selReadAt f s = some (f', k)) :
+    (f, s, f', k) ∈ Q.selReads := by
+  obtain ⟨⟨f0, s0, f1, k1⟩, hf, he⟩ := Option.map_eq_some_iff.mp h
+  cases he
+  have := List.find?_some hf
+  simp only [Bool.and_eq_true, beq_iff_eq] at this
+  obtain ⟨rfl, rfl⟩ := this
+  exact List.mem_of_find?_eq_some hf
+
 /-- The fields of `S` that the lowering of quotients reads are those of `Q`, for the program `Ps`
 of the input. -/
 structure ReadsQuots (Ps : Program) (S : LSig) (Q : Quots) : Prop where
@@ -82,5 +98,6 @@ structure ReadsQuots (Ps : Program) (S : LSig) (Q : Quots) : Prop where
   quotf : ∀ f, S.quotf f = Q.sels.contains f
   absf : ∀ c tps, S.absf c tps = Q.absf S.kinds c tps
   reads : ∀ f s, S.reads f s = Q.readAt f s
+  selReads : ∀ f s, S.selReads f s = Q.selReadAt f s
 
 end Inox.Lowered
