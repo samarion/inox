@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Ends
 import Inox.StuckEq
+import Inox.PrimStuck
 
 /-!
 # Encodings that end come from expressions that end
@@ -619,6 +620,84 @@ theorem get_ns (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) {A' : Asm} {i : 
     [t, w'] with h | h
   · exact .inl h
   · exact .inr (h ▸ e)
+
+/-- The claim and `ok_back` for each term of a tuple, whose kinds relate only equal values. -/
+theorem each_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
+    (hF : Funs O Ps P N T0 S) (hasms : S.asms = true) {A A' : Asm}
+    (hA : AsmPairs O P N R E T0 Ko S (fun a b => Stops b a) A A') {n : Nat}
+    {Te : Nat → Ty → Prop} {Γ : Id → Option Kind} {env env' : Env}
+    (hE : EnvAlike O P N R E T0 Ko S Te Γ env env') {fuel : Int} (hfn : fuel ≤ n) :
+    ∀ {ks : List Kind}, (∀ k ∈ ks, ∀ v v', Rel O P N R E T0 Ko S k v v' → v' = v) →
+      ∀ {es es' : List Expr}, EachStuck O Ps P N R E T0 Ko S A A' n Te Γ ks es es' →
+      ∀ x x', (x, x') ∈ es.zip es' →
+        (fevalA A' noGraph O P fuel env' x' = .Stuck → fevalA A noGraph O Ps fuel env x = .Stuck) ∧
+        ∀ v, fevalA A' noGraph O P fuel env' x' = .Ok v →
+          fevalA A noGraph O Ps fuel env x = .Stuck ∨ fevalA A noGraph O Ps fuel env x = .Ok v
+  | [], _, es, es', h => by
+    cases es <;> cases es' <;> first | exact (h : False).elim | intro x x' hm; cases hm
+  | k :: ks, hk, es, es', h => by
+    cases es <;> cases es' <;> try exact (h : False).elim
+    rename_i y ys y' ys'
+    obtain ⟨⟨_, hy⟩, cy, hys⟩ := h
+    intro x x' hm
+    simp only [List.zip_cons_cons, List.mem_cons, Prod.mk.injEq] at hm
+    rcases hm with ⟨rfl, rfl⟩ | hm
+    · have By := back_of hB hSo hF hasms hA hy hE (cy _ _ hE fuel hfn)
+      refine ⟨By.1, fun v hv => ?_⟩
+      rcases By.2 v hv with h | ⟨u, h, hR⟩
+      · exact .inl h
+      · rw [← hk k (by simp) _ _ hR] at h
+        exact .inr h
+    · exact each_back hB hSo hF hasms hA hE hfn (fun k' hk' => hk k' (by simp [hk'])) hys x x' hm
+
+/-- Where the encoder's test of a multiplicity is stuck, the multiplicity isn't an integer or the
+branch that it takes is stuck. -/
+theorem gt_ite_stuck {A' : Asm} {Q : Program} {fuel : Int} {env' : Env} {a x y : Expr}
+    (h : fevalA A' noGraph O Q fuel env' (.IfExpr (.GreaterThan a (.IntegerLiteral 0)) x y) = .Stuck) :
+    feval_intA A' noGraph O Q fuel env' a = .Stuck ∨ ∃ j, feval_intA A' noGraph O Q fuel env' a = .Ok j ∧
+      (0 < j ∧ fevalA A' noGraph O Q fuel env' x = .Stuck ∨
+        ¬ 0 < j ∧ fevalA A' noGraph O Q fuel env' y = .Stuck) := by
+  cases ha : fevalA A' noGraph O Q fuel env' a with
+  | Stuck => left; simp only [feval_intA, ha]
+  | OutOfFuel => simp [fevalA, feval_boolA, ha] at h
+  | Ok v =>
+    cases v
+    case IntV j =>
+      right
+      refine ⟨j, by simp only [feval_intA, ha], ?_⟩
+      by_cases hj : 0 < j
+      · left; refine ⟨hj, ?_⟩
+        simpa [fevalA, feval_boolA, ha, arith_lt, hj] using h
+      · right; refine ⟨hj, ?_⟩
+        simpa [fevalA, feval_boolA, ha, arith_lt, hj] using h
+    all_goals (left; simp only [feval_intA, ha])
+
+/-- Where the encoding of an element of a bag is stuck, the element is stuck, or its multiplicity
+is stuck or negative. -/
+theorem elem2_stuck (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) {A' : Asm} {fuel : Int}
+    {env' : Env} {tps : List Ty} {x y : Expr}
+    (h : fevalA A' noGraph O P fuel env' (.ADT N.elem tps [x, y]) = .Stuck) :
+    fevalA A' noGraph O P fuel env' x = .Stuck ∨ ∃ w, fevalA A' noGraph O P fuel env' x = .Ok w ∧
+      (feval_intA A' noGraph O P fuel env' y = .Stuck ∨
+        ∃ j, feval_intA A' noGraph O P fuel env' y = .Ok j ∧ j < 0) := by
+  cases hx : fevalA A' noGraph O P fuel env' x with
+  | Stuck => exact .inl rfl
+  | OutOfFuel => simp [fevalA, feval_listA, hx] at h
+  | Ok w =>
+    refine .inr ⟨w, rfl, ?_⟩
+    cases hy : fevalA A' noGraph O P fuel env' y with
+    | Stuck => left; simp only [feval_intA, hy]
+    | OutOfFuel => simp [fevalA, feval_listA, hx, hy] at h
+    | Ok z =>
+      cases z
+      case IntV j =>
+        right
+        refine ⟨j, by simp only [feval_intA, hy], ?_⟩
+        by_cases hj : j < 0
+        · exact hj
+        · simp only [fevalA, feval_listA, hx, hy] at h
+          exact absurd h (construct_elem_ns hB.names hB.bags hB.sort _ _ (by omega))
+      all_goals (left; simp only [feval_intA, hy])
 
 /-- The entries of literals of maps, whose keys and values have the claim, read one by one. -/
 theorem entries_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
@@ -1805,6 +1884,75 @@ theorem stuck_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
         rcases get_ns hB henc (rel_bagKind hB.toBaseCore hk hRe) fuel [encTy N T] (env_types (env_bind env' x ve')) with
           h4 | h4 <;>
           (rw [h4] at hv'; cases hv')
+  | primOp hp ha hk iha =>
+    intro hcl
+    subst hcl
+    refine ⟨?_, by intro _ _ _ h; subst h; cases hp⟩
+    intro env env' hE fuel hfn hv'
+    exact Inox.Prim.primOp_stuck hp (each_back hB hSo hF hasms hA hE hfn
+      (fun k hk v v' hR => by
+        obtain ⟨k0, _, rfl⟩ := List.mem_map.1 hk
+        exact (rel_primKind hR).1)
+      ((iha rfl).2 _ _ _ rfl rfl rfl)) hv'
+  | @singleIf cl Γ i T hT e0 e0' m0 m0' m0'' k0 base A0 hbase hA0 hk he hm hm2 hs ihe ihm ihm2 =>
+    intro hcl
+    subst hcl
+    refine ⟨?_, by intro _ _ _ h; cases h⟩
+    intro env env' hE fuel hfn hv'
+    have Be := back_of hB hSo hF hasms hA he hE ((ihe rfl).1 _ _ hE fuel hfn)
+    have Bm := Back.int (back_of hB hSo hF hasms hA hm hE ((ihm rfl).1 _ _ hE fuel hfn))
+    have Bm2 := Back.int (back_of hB hSo hF hasms hA hm2 hE ((ihm2 rfl).1 _ _ hE fuel hfn))
+    obtain ⟨ve, hve, _⟩ := total_eval (O := O) (A := A) (fuel := fuel) hB.ctorS (hs rfl) (env := env)
+      fun x k hx => let ⟨v, _, h1, _, hR⟩ := hE.2 x k hx; ⟨v, h1, rel_ofKind hR⟩
+    have h := wrap_stuck hB hv'
+    rw [ite_false_eval] at h
+    rcases node_stuck hB h with hx | ⟨w, -, hy⟩
+    · exact absurd hx (leaf_ns hB)
+    simp only [fevalA, feval_bag_entriesA, hve]
+    rcases gt_ite_stuck hy with h1 | ⟨j, h1, ⟨hj, h2⟩ | ⟨hj, h2⟩⟩
+    · simp only [Bm.1 h1]
+    · rcases Bm.2 j h1 with h3 | ⟨_, h3, rfl⟩
+      · simp only [h3]
+      rcases elem2_stuck hB h2 with h4 | ⟨w4, -, h4 | ⟨j2, h4, h5⟩⟩
+      · rw [Be.1 h4] at hve; cases hve
+      · rw [Bm2.1 h4] at h3; cases h3
+      · rcases Bm2.2 j2 h4 with h6 | ⟨_, h6, rfl⟩
+        · rw [h6] at h3; cases h3
+        · rw [h6] at h3; cases h3; omega
+    · exact absurd h2 (leaf_ns hB)
+  | @singleLet cl Γ i T hT e0 e0' m0 m0' m0'' k0 base A0 hbase hA0 hk he x hm hm2 ihe ihm ihm2 =>
+    intro hcl
+    subst hcl
+    refine ⟨?_, by intro _ _ _ h; cases h⟩
+    intro env env' hE fuel hfn hv'
+    have Be := back_of hB hSo hF hasms hA he hE ((ihe rfl).1 _ _ hE fuel hfn)
+    cases hy : fevalA A' noGraph O P fuel env' e0' with
+    | Stuck => simp only [fevalA, feval_bag_entriesA, Be.1 hy]
+    | OutOfFuel => simp [fevalA, hy] at hv'
+    | Ok ve' =>
+      rcases Be.2 ve' hy with h2 | ⟨ve, hve, hRe⟩
+      · simp only [fevalA, feval_bag_entriesA, h2]
+      have hEx := envAlike_hide hE x ve'
+      have Bm := Back.int (back_of hB hSo hF hasms hA hm hEx ((ihm rfl).1 _ _ hEx fuel hfn))
+      have Bm2 := Back.int (back_of hB hSo hF hasms hA hm2 hEx ((ihm2 rfl).1 _ _ hEx fuel hfn))
+      rw [fevalA] at hv'
+      simp only [hy] at hv'
+      have h := wrap_stuck hB hv'
+      rw [ite_false_eval] at h
+      rcases node_stuck hB h with hx | ⟨w, -, hy⟩
+      · exact absurd hx (leaf_ns hB)
+      simp only [fevalA, feval_bag_entriesA, hve]
+      rcases gt_ite_stuck hy with h1 | ⟨j, h1, ⟨hj, h2⟩ | ⟨hj, h2⟩⟩
+      · simp only [Bm.1 h1]
+      · rcases Bm.2 j h1 with h3 | ⟨_, h3, rfl⟩
+        · simp only [h3]
+        rcases elem2_stuck hB h2 with h4 | ⟨w4, -, h4 | ⟨j2, h4, h5⟩⟩
+        · simp [fevalA, lookup_bind_self] at h4
+        · rw [Bm2.1 h4] at h3; cases h3
+        · rcases Bm2.2 j2 h4 with h6 | ⟨_, h6, rfl⟩
+          · rw [h6] at h3; cases h3
+          · rw [h6] at h3; cases h3; omega
+      · exact absurd h2 (leaf_ns hB)
   | _ => sorry
 
 end
