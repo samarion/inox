@@ -56,14 +56,14 @@ theorem Coverage.funsFor {C : Coverage} (hC : C.Ok) {S : CSig} {fs : List (Id ×
     {gs : List (Id × List Ty)} (hfs : S.funs = (C.sig.low fs gs).funs)
     (hgs : S.funsAt = (C.sig.low fs gs).funsAt) (hu : S.unint = []) (hc : S.calls = C.sig.calls)
     (hb : bodiesCheck C.names S C.kinds C.defs C.scopes C.scopesAt = true)
-    {O : Oracle} {Ps P : Program} {T0 : Nat → Ty} (h : C.FunsIn O Ps P T0) :
+    {O : Oracle} {Ps P : Program} {T0 : Nat → Ty} (h : C.FunsDefs O Ps P T0) :
     Funs O Ps P C.names T0 S.sig := by
   have hs : Inox.CallPred.Same S.sig.calls Ps P := by
-    have := (C.funs hC h).2.2.2
+    have := (C.funs_parts hC h).2.2
     simp only [CSig.sig] at this ⊢
     rw [hc]
     exact this
-  obtain ⟨hdefs, -, hinsts⟩ := h
+  obtain ⟨hdefs, hinsts⟩ := h
   simp only [bodiesCheck, Bool.and_eq_true] at hb
   refine ⟨fun f is ks k hf => ?_, fun f is ks k hf => ?_, fun f tps ks k hf => ?_, hs⟩
   · have hall := List.all_eq_true.1 hb.1 _ (entryAt_mem hf)
@@ -107,7 +107,7 @@ theorem Coverage.base {C : Coverage} (hC : C.Ok) {O : Oracle} {Ps P : Program}
     {R : Nat → Value → Value → Prop} {E : Nat → Value → Value → Bool} {T0 : Nat → Ty}
     {Ko : Value → Prop} {inv bi eq b1 b2 : Id}
     (hB : Base O Ps P C.names R E T0 Ko C.sig.noPreds.sig inv bi eq b1 b2)
-    (hF : C.FunsIn O Ps P T0) : Base O Ps P C.names R E T0 Ko C.sig.sig inv bi eq b1 b2 := by
+    (hF : C.FunsDefs O Ps P T0) : Base O Ps P C.names R E T0 Ko C.sig.sig inv bi eq b1 b2 := by
   have hp := hC.2.2.2.1
   simp only [predsCheck, Bool.or_eq_true, List.isEmpty_iff, Bool.and_eq_true, List.all_eq_true] at hp
   rcases hp with hp | ⟨⟨hel, hb⟩, hp⟩
@@ -159,7 +159,7 @@ theorem Coverage.invs {C : Coverage} (hC : C.Ok) {O : Oracle} {Ps P : Program}
     {R : Nat → Value → Value → Prop} {E : Nat → Value → Value → Bool} {T0 : Nat → Ty}
     {Ko : Value → Prop} {inv bi eq b1 b2 : Id}
     (hB : BaseCore O Ps P C.names R E T0 Ko C.sig.noPreds.sig inv bi eq b1 b2)
-    (hF : C.FunsIn O Ps P T0) (hT : ∀ i T, (i, T) ∈ C.elems → O.resolve [] T = T0 i)
+    (hF : C.FunsDefs O Ps P T0) (hT : ∀ i T, (i, T) ∈ C.elems → O.resolve [] T = T0 i)
     {s : Id} {args : List Ty} {k : Kind} (hr : (s, args, k) ∈ C.ranges) :
     InvAlike O Ps P C.names R E T0 Ko C.sig.noPreds.sig s args k := by
   intro g hg v v' hv
@@ -189,7 +189,7 @@ theorem Coverage.fields {C : Coverage} (hC : C.Ok) {O : Oracle} {Ps P : Program}
     {R : Nat → Value → Value → Prop} {E : Nat → Value → Value → Bool} {T0 : Nat → Ty}
     {Ko : Value → Prop} {inv bi eq b1 b2 : Id}
     (hB : BaseCore O Ps P C.names R E T0 Ko C.sig.noPreds.sig inv bi eq b1 b2)
-    (hF : C.FunsIn O Ps P T0) (hT : ∀ i T, (i, T) ∈ C.elems → O.resolve [] T = T0 i) {s : Id}
+    (hF : C.FunsDefs O Ps P T0) (hT : ∀ i T, (i, T) ∈ C.elems → O.resolve [] T = T0 i) {s : Id}
     {args : List Ty} {tps : List Id} (hl : args.length = tps.length) :
     PredsAlike O Ps P C.names R E T0 Ko C.sig.noPreds.sig
       (fun k x p p' => (k, x, p, p') ∈ refsFor C.refs s args tps)

@@ -421,7 +421,7 @@ theorem Solves.sameAt {O' : Oracle} {R0 : InputRead} {vs : List Value} (h : O.Sa
 /-- What `coverCheck` gives of the programs of the two inputs. -/
 theorem coverCheck_base (hO : O.Sound) (hTW : O.Answered) {L : BagLink} {C : Coverage} (hok : C.Ok)
     {R0 Re : InputRead} (h : coverCheck L C R0 Re = true) (hi : Re.interps = mergeInterps C.plain.sig Re) :
-    C.FunsIn O R0.program Re.program (elemTy C.elems) ∧
+    C.FunsDefs O R0.program Re.program (elemTy C.elems) ∧
       TysAt O C.names (TeOf C.elems) (elemTy C.elems) [] [] ∧
       Base O R0.program Re.program C.names (relOf O C R0 Re) (fun _ => veq O R0.program)
         (elemTy C.elems) (fun _ => False) C.sig.sig L.inv L.bi L.eq L.b1 L.b2 := by
@@ -430,15 +430,10 @@ theorem coverCheck_base (hO : O.Sound) (hTW : O.Answered) {L : BagLink} {C : Cov
   have hf : funsCheck C.plain (elemTy C.elems) R0 Re = true := by
     simp only [programsCheck, Bool.and_eq_true] at hsig
     exact hsig.2
-  have hu : C.sig.unint = [] := by
-    simp only [funsCheck, Bool.and_eq_true, List.isEmpty_iff] at hf
-    exact hf.1.2
-  have hFs : C.FunsIn O R0.program Re.program (elemTy C.elems) :=
-    have h := funsIn_of (C := C.plain) hO hf
-    ⟨h.1, fun f is _ _ hl => by simp [CSig.sig, hu, entryAt] at hl, h.2.2⟩
+  have hFs : C.FunsDefs O R0.program Re.program (elemTy C.elems) := funsDefs_of (C := C.plain) hO hf
   have hT := elems_at (C := C.plain) hO hel
   have hB := base_of (O := O) (C := C.plain) hO hTW (sigOk_sound (S := C.sig) hok.1) hnames hb hsig hi
-    (Coverage.funs hok hFs).2.2.2 hel hF hcmp rfl
+    (Coverage.funs_parts hok hFs).2.2 hel hF hcmp rfl
     (fun hB s args k hr => C.invs hok hB hFs (fun i T h => hT.1 i T h) hr)
     fun hB s args tps hl => C.fields hok hB hFs (fun i T h => hT.1 i T h) hl
   exact ⟨hFs, hT, Coverage.base hok hB hFs⟩
@@ -471,10 +466,13 @@ theorem truth_evs {Q : Program} {xs : List Id} {vs ws : List Value} {bs ws' : Li
 functions that quantifiers range over correspond (`OneWay`). -/
 theorem solution_of (hO : O.Sound) (hTW : O.Answered) {L : BagLink} {C : Coverage} (hok : C.Ok)
     {R0 Re : InputRead} (h : coverCheck L C R0 Re = true) (hi : Re.interps = mergeInterps C.plain.sig Re)
+    (hu : C.sig.unint = [])
     (hW : OneWay O R0.program Re.program C.names (relOf O C R0 Re) (fun _ => veq O R0.program)
       (elemTy C.elems) (fun _ => False) C.sig.sig)
     {vs : List Value} (hs : Solves O R0 vs) : ∃ vs', InputSolution O Re vs' := by
-  obtain ⟨hFs, hT, hB⟩ := coverCheck_base hO hTW hok h hi
+  obtain ⟨hFs0, hT, hB⟩ := coverCheck_base hO hTW hok h hi
+  have hFs : C.FunsIn O R0.program Re.program (elemTy C.elems) :=
+    ⟨hFs0.1, fun f is _ _ hl => by simp [CSig.sig, hu, entryAt] at hl, hFs0.2⟩
   simp only [coverCheck, Bool.and_eq_true, decide_eq_true_eq, List.isEmpty_iff] at h
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, -⟩, -⟩, -⟩, -⟩, hcs⟩, -⟩, -⟩, -⟩, hftE⟩, -⟩, hvars⟩, hqs⟩ := h
   obtain ⟨hty, bs, hbind, hq⟩ := hs
@@ -509,8 +507,8 @@ theorem solution_encoded (hO : O.Sound) {certificate : Logos.Sexp} {R0 Re : Inpu
       rfl
     have hok := coversRead_ok (Inox.Input.readInput certificate (some L.N))
     simp only [Bool.and_eq_true, List.isEmpty_iff] at h
-    obtain ⟨hfns, h⟩ := h
-    refine solution_of hO hTW hok h hi ?_ (vs := vs) ?_
+    obtain ⟨⟨hfns, hun⟩, h⟩ := h
+    refine solution_of hO hTW hok h hi hun ?_ (vs := vs) ?_
     · exact fun _ _ _ _ ⟨_, h, _⟩ => by simp [hfns] at h
     · simp only [coverCheck, Bool.and_eq_true, List.isEmpty_iff] at h
       obtain ⟨hty, _, hq⟩ := hs

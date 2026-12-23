@@ -1523,12 +1523,42 @@ def Coverage.FunsIn (C : Coverage) (O : Oracle) (Ps P : Program) (T0 : Nat → T
       FunIn f tparams params body Ps ∧ FunIn f tparams params body' P ∧
         ∀ tys i T, (i, T) ∈ c.types → O.resolve (bind_types tparams tps tys) T = T0 i
 
-/-- The functions of a coverage are what the theorems assume of them. -/
-theorem Coverage.funs {C : Coverage} (hC : C.Ok) {O : Oracle} {Ps P : Program} {T0 : Nat → Ty}
-    (h : C.FunsIn O Ps P T0) : Funs O Ps P C.names T0 C.sig.sig := by
+/-- `Coverage.FunsIn` without its uninterpreted functions. -/
+def Coverage.FunsDefs (C : Coverage) (O : Oracle) (Ps P : Program) (T0 : Nat → Ty) : Prop :=
+  (∀ f is ks k tparams params body body' c, C.sig.sig.funs f is = some (ks, k) →
+    C.defs.lookup f = some (tparams, params, body, body') → entryAt C.scopes f is = some c →
+      FunIn f tparams params body Ps ∧ FunIn f tparams params body' P ∧
+        ∀ tys tps, O.resolve_all tys tps = is.map T0 →
+          ∀ i T, (i, T) ∈ c.types → O.resolve (bind_types tparams tps tys) T = T0 i) ∧
+  ∀ f tps ks k tparams params body body' c, C.sig.sig.funsAt f tps = some (ks, k) →
+    C.defs.lookup f = some (tparams, params, body, body') → entryOf C.scopesAt f tps = some c →
+      FunIn f tparams params body Ps ∧ FunIn f tparams params body' P ∧
+        ∀ tys i T, (i, T) ∈ c.types → O.resolve (bind_types tparams tps tys) T = T0 i
+
+theorem Coverage.FunsIn.defs {C : Coverage} {O : Oracle} {Ps P : Program} {T0 : Nat → Ty}
+    (h : C.FunsIn O Ps P T0) : C.FunsDefs O Ps P T0 := ⟨h.1, h.2.2⟩
+
+/-- The functions of a coverage but its uninterpreted ones are what the theorems assume of them,
+from the first and the last parts of `Coverage.FunsIn`. -/
+theorem Coverage.funs_parts {C : Coverage} (hC : C.Ok) {O : Oracle} {Ps P : Program} {T0 : Nat → Ty}
+    (h : C.FunsDefs O Ps P T0) :
+    (∀ f is ks k, C.sig.sig.funs f is = some (ks, k) →
+      ∃ Tf tparams params body body', FunIn f tparams params body Ps ∧
+        FunIn f tparams params body' P ∧
+        Encodes C.names C.sig.sig Tf (C.sig.sig.total f is) (fun x => (params.zip ks).lookup x) body body' k
+          (C.sig.sig.flat f is) ∧
+        ∀ tys tps, O.resolve_all tys tps = is.map T0 →
+          ∀ i T, Tf i T → O.resolve (bind_types tparams tps tys) T = T0 i) ∧
+    (∀ f tps ks k, C.sig.sig.funsAt f tps = some (ks, k) →
+      ∃ Tf tparams params body body', FunIn f tparams params body Ps ∧
+        FunIn f tparams params body' P ∧
+        Encodes C.names C.sig.sig Tf (C.sig.sig.totalAt f tps) (fun x => (params.zip ks).lookup x) body
+          body' k false ∧
+        ∀ tys i T, Tf i T → O.resolve (bind_types tparams tps tys) T = T0 i) ∧
+    Inox.CallPred.Same C.sig.sig.calls Ps P := by
+  obtain ⟨hdefs, hinsts⟩ := h
   have hD := hC.2.1
   simp only [defsCheck, bodiesCheck, Bool.and_eq_true] at hD
-  obtain ⟨hdefs, hints, hinsts⟩ := h
   have hfun : ∀ f is ks k, C.sig.sig.funs f is = some (ks, k) → ∃ tparams params body body' c,
       C.defs.lookup f = some (tparams, params, body, body') ∧ entryAt C.scopes f is = some c ∧
         encodesCheck C.names C.sig c.types (kindOf C.kinds C.sig c) (C.sig.total.contains (f, is))
@@ -1539,7 +1569,7 @@ theorem Coverage.funs {C : Coverage} (hC : C.Ok) {O : Oracle} {Ps P : Program} {
     split at hall
     · next tparams params body body' c hd hc => exact ⟨tparams, params, body, body', c, hd, hc, hall⟩
     · cases hall
-  refine ⟨fun f is ks k hf => ?_, hints, fun f tps ks k hf => ?_, ?_⟩
+  refine ⟨fun f is ks k hf => ?_, fun f tps ks k hf => ?_, ?_⟩
   rotate_left 2
   · have hc : ∀ f ps body, C.sig.sig.calls f = some (ps, body) →
         Inox.CallPred.CallExpr C.sig.sig.calls ps body ∧ FunIn f [] ps body Ps ∧
@@ -1576,6 +1606,12 @@ theorem Coverage.funs {C : Coverage} (hC : C.Ok) {O : Oracle} {Ps P : Program} {
       obtain ⟨h1, h2, h3⟩ := hinsts f tps ks k tparams params body body' c hf hd he
       exact ⟨_, tparams, params, body, body', h1, h2, encodesCheck_sound hall, h3⟩
     · cases hall
+
+/-- The functions of a coverage are what the theorems assume of them. -/
+theorem Coverage.funs {C : Coverage} (hC : C.Ok) {O : Oracle} {Ps P : Program} {T0 : Nat → Ty}
+    (h : C.FunsIn O Ps P T0) : Funs O Ps P C.names T0 C.sig.sig :=
+  have hp := Coverage.funs_parts hC h.defs
+  ⟨hp.1, h.2.1, hp.2.1, hp.2.2⟩
 
 /-- Where the constraints of the input that are covered all evaluate to `true` in the program
 `Ps` of the input, so do their encoded terms in the encoded program `P`: `P` defines the

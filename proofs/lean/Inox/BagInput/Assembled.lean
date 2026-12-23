@@ -123,7 +123,8 @@ theorem tysAt_cover (hO : O.Sound) (hTW : O.Answered) (hok : C.Ok) (h : coverChe
 hold and the functions of the signature are total. -/
 theorem fns_applyBack (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hok : C.Ok)
     (h : coverCheck L C R0 Re = true) (hi : Re.interps = mergeInterps C.plain.sig Re)
-    (hc : sigOfCheck C = true) (hne : R0.program ≠ Re.program)
+    (hc : sigOfCheck C = true) (hU : UnintsAt C R0.program Re.program (elemsAt C))
+    (hne : R0.program ≠ Re.program)
     (htot : R0.total = Re.total) {Ls : List LambdaEntry} (ht : (sigOf C).totalFns = true) :
     ∀ ks k f f', Rel (fnOracle O C R0 Re Ls) Re.program C.names (relAt O C R0 Re)
         (fun _ => veq O R0.program) (elemsAt C) (fun _ => False) (sigOf C) (.fn ks k) f f' →
@@ -141,7 +142,7 @@ theorem fns_applyBack (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hok :
   have hveq : veq O R0.program = veq (fnOracle O C R0 Re Ls) R0.program := veq_oracle hs1
   obtain ⟨-, -, -, hfa, -, -⟩ := sigOfCheck_sound hc
   obtain ⟨hF, hB⟩ := coverCheck_sigOf hO1 hT1 hok h hi hc
-  have hFn := funs_sigOf (O := fnOracle O C R0 Re Ls) hfa (Coverage.funs hok hF)
+  have hFn := funs_sigOf hO1 hok hfa hF hU
   have hSo : (sigOf C).Ok := sigOk_sound hok.1
   have hsame : FnTyping.SameFns R0.program Re.program := by
     simp only [FnTyping.SameFns, InputRead.program, htot]
@@ -170,7 +171,8 @@ and a solution of the encoded input under it**, where the checks hold. -/
 theorem solution_admitsLams (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
     (hE : O.ExtCoherent) (hTWF : O.TypingWF Re.program) (hok : C.Ok)
     (h : coverCheck L C R0 Re = true) (hi : Re.interps = mergeInterps C.plain.sig Re)
-    (hc : sigOfCheck C = true) (hne : R0.program ≠ Re.program)
+    (hc : sigOfCheck C = true) (hU : UnintsAt C R0.program Re.program (elemsAt C))
+    (hne : R0.program ≠ Re.program)
     (htot : R0.total = Re.total)
     {Ls : List LambdaEntry} (hf : FnsForward O C R0 Re Ls) {plain : Ty → Prop}
     (he : FnsEncoded (fnOracle O C R0 Re Ls) C R0 Re plain)
@@ -192,8 +194,8 @@ theorem solution_admitsLams (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
   have hsame : FnTyping.SameFns R0.program Re.program := by
     simp only [FnTyping.SameFns, InputRead.program, htot]
   refine ⟨fnOracle O C R0 Re Ls, encOracle_sound hO hTW hR hne, encOracle_answered hO hTW hR hne,
-    encOracle_respects hO hTW hR hne, encOracle_extCoherent hO hR hne hE, ?_, solution_fns hO hTW hR hok h hi hc hne htot hf he hs⟩
-  exact encOracle_admitsLams hO hTW hR hne hsame (fns_applyBack hO hTW hR hok h hi hc hne htot ht) hS hcl (fnKindsIbCheck_sound hG)
+    encOracle_respects hO hTW hR hne, encOracle_extCoherent hO hR hne hE, ?_, solution_fns hO hTW hR hok h hi hc hU hne htot hf he hs⟩
+  exact encOracle_admitsLams hO hTW hR hne hsame (fns_applyBack hO hTW hR hok h hi hc hU hne htot ht) hS hcl (fnKindsIbCheck_sound hG)
     (fnKinds_admits hO hTW hR hok h hi hc hne hf hS (tysAt_cover hO hTW hok h hi hc) hk)
     (tysAt_cover hO hTW hok h hi hc)
     (fun ts hts _ => argTy_ib ts hts) hin

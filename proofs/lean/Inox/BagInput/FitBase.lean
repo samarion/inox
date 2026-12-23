@@ -393,12 +393,12 @@ theorem base_sigOf {O : Oracle} (hO : O.Sound) {L : BagLink} {C : Coverage} {R0 
     (fun _ _ _ _ _ ⟨_, h, _⟩ => by simp [hp] at h)
 
 /-- `base_sigOf` where the coverage is checked (`coverCheck`), for a coverage without predicates of
-refined types, given its functions at the elements `elemsAt C` (`hFs`, from `funsIn_elemsAt`) and the interpretations of the
+refined types, given its functions at the elements `elemsAt C` (`hFs`, from `funsDefs_elemsAt`) and the interpretations of the
 encoded input (`hi`). -/
 theorem coverCheck_base_sigOf {O : Oracle} (hO : O.Sound) (hTW : O.Answered) {L : BagLink}
     {C : Coverage} (hok : C.Ok) {R0 Re : InputRead} (h : coverCheck L C R0 Re = true)
     (hp : C.sig.preds = []) (hbl : belowCheck C = true)
-    (hFs : C.FunsIn O R0.program Re.program (elemsAt C)) (hi : Re.interps = mergeInterps C.sig Re) :
+    (hFs : C.FunsDefs O R0.program Re.program (elemsAt C)) (hi : Re.interps = mergeInterps C.sig Re) :
     Base O R0.program Re.program C.names
       (elems O R0.program Re.program C.names (elemsAt C) (fun _ => False) (sigOf C) (κOf C))
       (fun _ => veq O R0.program) (elemsAt C) (fun _ => False) (sigOf C)
@@ -424,7 +424,7 @@ theorem coverCheck_base_sigOf {O : Oracle} (hO : O.Sound) (hTW : O.Answered) {L 
     simp only [elemOk, Bool.and_eq_true] at h
     exact h
   exact base_sigOf hO hTW (sigOk_sound (S := C.sig) hok.1) hnames hb hel hF hcmp hp hbl
-    (Coverage.funs hok hFs).2.2.2
+    (Coverage.funs_parts hok hFs).2.2
     (ctors_of hc0) (ctors_of hce) (pctors_of hc0) (pctors_of hce)
     (fun f g h => hRe ▸ mergeIn_of hm _ f g h) (sorts_of hs0) (sorts_of hse)
     (fo_of hfo)
