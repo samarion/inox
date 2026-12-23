@@ -501,6 +501,8 @@ the certificate check doesn't use `varsOf`.
 
 - variables of functions that take functions, and of maps and sets of functions whose types mention bags;
 - sorts with an equality of their own that have type parameters or function fields;
+- sorts with an invariant that have type parameters (`invIn`);
+- merges of maps whose keys or values aren't primitive values or type parameters (`keyTy`);
 - contracts of functions whose parameters or result are of types with bags or functions, or whose
   refinements don't encode to themselves (the encoded input drops these contracts; see below);
 - lambdas with type parameters are taken from one entry of a certificate at the substitution `[]`
