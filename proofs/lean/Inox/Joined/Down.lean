@@ -1885,12 +1885,12 @@ theorem holds_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
               (Env.Env (bind_types tparams [] (env_types env)) bs) body = .Ok false :=
             ftruth_of_leaf hO Inox.FLocal.asmC_local rfl
               (hev0.trans ((Inox.FMono.feval_mono_all hO (by omega) body _).ok hbody).symm) hc'
-          have hE' : EnvOk G O P S.ctors C S.kinds Cd B (inlineCtx Γ ps es)
+          have hE' : EnvOk G O P S.cmap C S.kinds Cd B (inlineCtx Γ ps es)
               (Env.Env (bind_types tparams [] (env_types env)) bs) env' CT :=
             envOk_inline hE hvs hbs
           have hav : argVals O Ps env es = vs := argVals_eq hO h0 (by simp only [fevalA, hvs])
           have hw : ∀ p ∈ wits O Ps cg ω (Env.Env (bind_types tparams [] (env_types env)) bs) body,
-              WitL S.ctors C env' p cg ω CT := by
+              WitL S.cmap C env' p cg ω CT (dataWit S) := by
             intro p hp
             apply hW _ he p
             revert hFS hav

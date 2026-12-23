@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.TypedTerms.Linked
 import Inox.Joined.Foralls
+import Inox.Joined.TypeWitness
 
 /-!
 # The typed terms of the witnesses of quantifiers

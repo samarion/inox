@@ -96,6 +96,7 @@ theorem qVarsTyped_low {D : List Data} {G : Graph} {O : Oracle} {P Ps : Program}
     · cases hc
   · cases hc
 
+omit [FunCodes] in
 /-- A solution of an input gives its variables values of their types. -/
 theorem inputVars_typed {O : Oracle} {R : InputRead} {vs : List Value} {bs : List Binding}
     (hsol : InputSolution O R vs) (hbs : bind_all (R.vars.map Prod.fst) vs = .Ok bs) :
