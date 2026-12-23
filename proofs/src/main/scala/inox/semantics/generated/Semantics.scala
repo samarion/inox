@@ -3730,7 +3730,7 @@ object Semantics {
         case _ => false
       })
 
-    def eq_type(ss: List[Sort], es: List[Id], vs: List[Id], t: Type): Boolean =
+    def eq_type(ss: List[Sort], es: List[Id], t: Type): Boolean =
       ((t) match {
         case IntegerType() => true
         case BooleanType() => true
@@ -3741,31 +3741,33 @@ object Semantics {
         case BVType(_, _) => true
         case FPType(_, _) => true
         case RoundingModeType() => true
-        case TypeParameter(x) => mem_id(x, vs)
-        case TupleType(ts) => eq_types(ss, es, vs, ts)
-        case BagType(u) => eq_type(ss, es, vs, u)
-        case ADTType(s, tps) => (sort_has_equality(ss, s) || ((mem_id(s, es) && sort_arity_fits(ss, s, tps)) && eq_types(ss, es, vs, tps)))
+        case TypeParameter(_) => true
+        case TupleType(ts) => eq_types(ss, es, ts)
+        case SetType(u) => eq_type(ss, es, u)
+        case BagType(u) => eq_type(ss, es, u)
+        case MapType(k, w) => (eq_type(ss, es, k) && eq_type(ss, es, w))
+        case ADTType(s, tps) => (sort_has_equality(ss, s) || ((mem_id(s, es) && sort_arity_fits(ss, s, tps)) && eq_types(ss, es, tps)))
         case _ => false
       })
 
-    def eq_types(ss: List[Sort], es: List[Id], vs: List[Id], ts: List[Type]): Boolean =
+    def eq_types(ss: List[Sort], es: List[Id], ts: List[Type]): Boolean =
       ((ts) match {
         case Nil() => true
-        case Cons(t, rest) => (eq_type(ss, es, vs, t) && eq_types(ss, es, vs, rest))
+        case Cons(t, rest) => (eq_type(ss, es, t) && eq_types(ss, es, rest))
       })
 
-    def all_eq_types(ss: List[Sort], es: List[Id], vs: List[Id], ts: List[Type]): Boolean =
-      eq_types(ss, es, vs, ts)
+    def all_eq_types(ss: List[Sort], es: List[Id], ts: List[Type]): Boolean =
+      eq_types(ss, es, ts)
 
-    def ctors_fields_eq(cs: List[Constructor], ss: List[Sort], es: List[Id], s: Id, tparams: List[Id]): Boolean =
+    def ctors_fields_eq(cs: List[Constructor], ss: List[Sort], es: List[Id], s: Id): Boolean =
       ((cs) match {
         case Nil() => true
-        case Cons(Constructor(_, s2, fs), rest) => ((!((s2 == s)) || all_eq_types(ss, es, tparams, param_types(fs))) && ctors_fields_eq(rest, ss, es, s, tparams))
+        case Cons(Constructor(_, s2, fs), rest) => ((!((s2 == s)) || all_eq_types(ss, es, param_types(fs))) && ctors_fields_eq(rest, ss, es, s))
       })
 
     def sort_fields_eq(cs: List[Constructor], ss: List[Sort], es: List[Id], s: Id): Boolean =
       ((lookup_sort(ss, s)) match {
-        case Ok(Sort(_, tparams, _, _)) => ctors_fields_eq(cs, ss, es, s, tparams)
+        case Ok(_) => ctors_fields_eq(cs, ss, es, s)
         case _ => false
       })
 
@@ -3878,35 +3880,9 @@ object Semantics {
         case None() => None()
       })
 
-    def elem_eq_type(ss: List[Sort], es: List[Id], t: Type): Boolean =
-      ((t) match {
-        case IntegerType() => true
-        case BooleanType() => true
-        case UnitType() => true
-        case CharType() => true
-        case RealType() => true
-        case StringType() => true
-        case BVType(_, _) => true
-        case FPType(_, _) => true
-        case RoundingModeType() => true
-        case TypeParameter(_) => true
-        case TupleType(ts) => elem_eq_types(ss, es, ts)
-        case SetType(u) => elem_eq_type(ss, es, u)
-        case BagType(u) => elem_eq_type(ss, es, u)
-        case MapType(k, w) => (elem_eq_type(ss, es, k) && elem_eq_type(ss, es, w))
-        case ADTType(s, tps) => (sort_has_equality(ss, s) || ((mem_id(s, es) && sort_arity_fits(ss, s, tps)) && elem_eq_types(ss, es, tps)))
-        case _ => false
-      })
-
-    def elem_eq_types(ss: List[Sort], es: List[Id], ts: List[Type]): Boolean =
-      ((ts) match {
-        case Nil() => true
-        case Cons(t, rest) => (elem_eq_type(ss, es, t) && elem_eq_types(ss, es, rest))
-      })
-
     def bag_elem_type(v_P: Program, t: Type): Boolean =
       ((v_P) match {
-        case Program(_, cs, ss, _, _, _) => elem_eq_type(ss, eq_sorts(cs, ss), t)
+        case Program(_, cs, ss, _, _, _) => eq_type(ss, eq_sorts(cs, ss), t)
       })
 
     def type_of(v_P: Program, gt: List[Instance], sub: List[Param], ctx: List[Param], e: Expr): Option[Type] =
@@ -4157,7 +4133,7 @@ object Semantics {
                 ((ctor_sort(cs, c)) match {
                   case Some(s) => ((field_types(cs, ss, s, tps2, c)) match {
                       case Some(fs) => ((type_of_list(v_P, gt, sub, ctx, args)) match {
-                          case Some(ats) => (if (((invariant_ok(ss, gt, s, tps2) && (ats == erase_all(fs))) && (!(sort_has_equality(ss, s)) || eq_types(ss, eq_sorts(cs, ss), Nil(), fs)))) {
+                          case Some(ats) => (if (((invariant_ok(ss, gt, s, tps2) && (ats == erase_all(fs))) && (!(sort_has_equality(ss, s)) || eq_types(ss, eq_sorts(cs, ss), fs)))) {
                               Some(ADTType(s, tps2))
                             } else {
                               None()

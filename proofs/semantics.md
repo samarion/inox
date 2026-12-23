@@ -2735,11 +2735,10 @@ refinement stands for its type as well).
 
 Two forms are checked more strictly than their values need, as the proofs
 relate the values of a type by their parts. A constructor of a sort with an
-equality of its own has fields of types whose related values are the same
-(`eq-type`), as is a proposition's assumption: the custom equality and the
-assumption can then tell apart only values that are the same anyway. Sets and
-maps are not of such types, as related sets and maps may list their elements in
-another order. A
+equality of its own has fields of types with an equality (`eq-type`), the types
+that bags hold, as is a proposition's assumption: not functions nor
+propositions, which the custom equality and the assumption could tell apart
+where they are related. A
 proposition is checked only for its free variables being in the context.
 
 `value-checks` says that a value is of a type as far as the check goes: a
@@ -2958,10 +2957,12 @@ through one variable is admissible where the other is.
     ((Ok (Sort _ tparams _ _)) (ids-fit tparams tps))
     (_ false)))
 
-;; types whose related values are the same, given the sorts `es` whose fields are of such types and
-;; the type parameters `vs` taken to be such types; not sets and maps, whose related values may list
-;; their elements in another order
-(define (eq-type (ss (List Sort)) (es (List Id)) (vs (List Id)) (t Type)) Bool
+;; the types with an equality: those whose values `value-eq` compares, given the sorts `es` whose
+;; fields are of such types: scalars, type parameters, which the substitution of the check leaves
+;; only where they are unbound, of integers, tuples, sets, bags and maps of such types, and data of
+;; a sort with a custom equality or of a sort of `es` at such type arguments; not functions nor
+;; propositions
+(define (eq-type (ss (List Sort)) (es (List Id)) (t Type)) Bool
   (match t
     ((IntegerType) true)
     ((BooleanType) true)
@@ -2972,33 +2973,35 @@ through one variable is admissible where the other is.
     ((BVType _ _) true)
     ((FPType _ _) true)
     ((RoundingModeType) true)
-    ((TypeParameter x) (mem-id x vs))
-    ((TupleType ts) (eq-types ss es vs ts))
-    ((BagType u) (eq-type ss es vs u))
+    ((TypeParameter _) true)
+    ((TupleType ts) (eq-types ss es ts))
+    ((SetType u) (eq-type ss es u))
+    ((BagType u) (eq-type ss es u))
+    ((MapType k w) (and (eq-type ss es k) (eq-type ss es w)))
     ((ADTType s tps)
       (or (sort-has-equality ss s)
-        (and (and (mem-id s es) (sort-arity-fits ss s tps)) (eq-types ss es vs tps))))
+        (and (and (mem-id s es) (sort-arity-fits ss s tps)) (eq-types ss es tps))))
     (_ false)))
 
-(define (eq-types (ss (List Sort)) (es (List Id)) (vs (List Id)) (ts (List Type))) Bool
+(define (eq-types (ss (List Sort)) (es (List Id)) (ts (List Type))) Bool
   (match ts
     ((Nil) true)
-    ((Cons t rest) (and (eq-type ss es vs t) (eq-types ss es vs rest)))))
+    ((Cons t rest) (and (eq-type ss es t) (eq-types ss es rest)))))
 
-(define (all-eq-types (ss (List Sort)) (es (List Id)) (vs (List Id)) (ts (List Type))) Bool
-  (eq-types ss es vs ts))
+(define (all-eq-types (ss (List Sort)) (es (List Id)) (ts (List Type))) Bool
+  (eq-types ss es ts))
 
 ;; the fields of every constructor of the sort `s` are of `eq-type` types, given the sorts `es`
-(define (ctors-fields-eq (cs (List Constructor)) (ss (List Sort)) (es (List Id)) (s Id) (tparams (List Id))) Bool
+(define (ctors-fields-eq (cs (List Constructor)) (ss (List Sort)) (es (List Id)) (s Id)) Bool
   (match cs
     ((Nil) true)
     ((Cons (Constructor _ s2 fs) rest)
-      (and (or (not (= s2 s)) (all-eq-types ss es tparams (param-types fs)))
-        (ctors-fields-eq rest ss es s tparams)))))
+      (and (or (not (= s2 s)) (all-eq-types ss es (param-types fs)))
+        (ctors-fields-eq rest ss es s)))))
 
 (define (sort-fields-eq (cs (List Constructor)) (ss (List Sort)) (es (List Id)) (s Id)) Bool
   (match (lookup-sort ss s)
-    ((Ok (Sort _ tparams _ _)) (ctors-fields-eq cs ss es s tparams))
+    ((Ok _) (ctors-fields-eq cs ss es s))
     (_ false)))
 
 (define (filter-fields-eq (cs (List Constructor)) (ss (List Sort)) (es (List Id)) (xs (List Id))) (List Id)
@@ -3072,7 +3075,7 @@ through one variable is admissible where the other is.
   (forall ((z Id))
     (or (not (occurs-free z e))
       (match (ctx-type ctx z)
-        ((Some t) (eq-type ss (eq-sorts cs ss) (Nil) t))
+        ((Some t) (eq-type ss (eq-sorts cs ss) t))
         ((None) false)))))
 
 (define (all-boolean (ts (List Type))) Bool
@@ -3095,38 +3098,9 @@ through one variable is admissible where the other is.
     ((Some _) (Some (BooleanType)))
     ((None) (None))))
 
-;; the types of the elements of bags: types with an equality, those whose values are compared
-;; as they are (`eq-type`, given the sorts `es` of such fields), sets and maps of these, which
-;; `value-eq` compares up to order, and type parameters, which the substitution of the check leaves
-;; only where they are unbound, of integers
-(define (elem-eq-type (ss (List Sort)) (es (List Id)) (t Type)) Bool
-  (match t
-    ((IntegerType) true)
-    ((BooleanType) true)
-    ((UnitType) true)
-    ((CharType) true)
-    ((RealType) true)
-    ((StringType) true)
-    ((BVType _ _) true)
-    ((FPType _ _) true)
-    ((RoundingModeType) true)
-    ((TypeParameter _) true)
-    ((TupleType ts) (elem-eq-types ss es ts))
-    ((SetType u) (elem-eq-type ss es u))
-    ((BagType u) (elem-eq-type ss es u))
-    ((MapType k w) (and (elem-eq-type ss es k) (elem-eq-type ss es w)))
-    ((ADTType s tps)
-      (or (sort-has-equality ss s)
-        (and (and (mem-id s es) (sort-arity-fits ss s tps)) (elem-eq-types ss es tps))))
-    (_ false)))
-
-(define (elem-eq-types (ss (List Sort)) (es (List Id)) (ts (List Type))) Bool
-  (match ts
-    ((Nil) true)
-    ((Cons t rest) (and (elem-eq-type ss es t) (elem-eq-types ss es rest)))))
-
+;; the types of the elements of bags: the types with an equality
 (define (bag-elem-type (P Program) (t Type)) Bool
-  (match P ((Program _ cs ss _ _ _) (elem-eq-type ss (eq-sorts cs ss) t))))
+  (match P ((Program _ cs ss _ _ _) (eq-type ss (eq-sorts cs ss) t))))
 
 (define (type-of (P Program) (gt (List Instance)) (sub (List Param)) (ctx (List Param)) (e Expr)) (Option Type)
   (match P
@@ -3300,7 +3274,7 @@ through one variable is admissible where the other is.
                     (match (type-of-list P gt sub ctx args)
                       ((Some ats)
                         (if (and (and (invariant-ok ss gt s tps2) (= ats (erase-all fs)))
-                              (or (not (sort-has-equality ss s)) (eq-types ss (eq-sorts cs ss) (Nil) fs)))
+                              (or (not (sort-has-equality ss s)) (eq-types ss (eq-sorts cs ss) fs)))
                           (Some (ADTType s tps2)) (None)))
                       ((None) (None))))
                   ((None) (None))))

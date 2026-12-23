@@ -309,7 +309,7 @@ class SemanticsSuite extends AnyFunSuite {
     ), 200)
   }
 
-  test("Bags hold elements of types with an equality: sets, maps and bags of these, not functions") {
+  test("Bags and sorts with an equality hold types with an equality: sets, maps and bags of these, not functions") {
     given Symbols = NoSymbols
     val P = S.Program(S.Nil(), S.Nil(), S.Nil(), S.Nil(), S.NoFunctionEquality(), S.TotalFunctions())
     def checks(e: Expr) = Sem.type_of(P, S.Nil(), S.Nil(), S.Nil(), expr(e).get) != S.None()
@@ -331,6 +331,26 @@ class SemanticsSuite extends AnyFunSuite {
     assert(checks(MultiplicityInBag(map, FiniteBag(Seq(), MapType(I, I)))))
     assert(checks(BagUnion(FiniteBag(Seq(), BagType(I)), FiniteBag(Seq(bag -> lit(1)), BagType(I)))))
     assert(!checks(FiniteBag(Seq(), FunctionType(Seq(I), I))))
+
+    // the fields of a sort with a custom equality are of the same types: a tree of sets, under a
+    // sort with an equality, and a bag of a type parameter
+    val List(tree, leaf, node, wrap, wrapC, weq, gen, genC, a) =
+      List("Tree", "Leaf", "Node", "Wrap", "WrapC", "weq", "Gen", "GenC", "A").map(FreshIdentifier(_))
+    def fs(ps: (String, S.Type)*) = list(ps.map((n, t) => S.Param(FreshIdentifier(n), t)))
+    val sI = S.SetType(S.IntegerType())
+    val Q = S.Program(S.Nil(),
+      list(Seq(S.Constructor(leaf, tree, S.Nil()),
+        S.Constructor(node, tree, fs("l" -> S.ADTType(tree, list(Seq(S.TypeParameter(a)))), "x" -> S.TypeParameter(a))),
+        S.Constructor(wrapC, wrap, fs("t" -> S.ADTType(tree, list(Seq(sI))))),
+        S.Constructor(genC, gen, fs("b" -> S.BagType(S.TypeParameter(a)))))),
+      list(Seq(S.Sort(tree, list(Seq(a)), S.None(), S.None()), S.Sort(wrap, S.Nil(), S.None(), S.Some(weq)),
+        S.Sort(gen, list(Seq(a)), S.None(), S.Some(weq)))),
+      S.Nil(), S.NoFunctionEquality(), S.TotalFunctions())
+    def checksIn(e: S.Expr) = Sem.type_of(Q, S.Nil(), S.Nil(), S.Nil(), e) != S.None()
+    assert(checksIn(S.ADT(wrapC, S.Nil(), list(Seq(S.ADT(leaf, list(Seq(sI)), S.Nil()))))))
+    assert(checksIn(S.ADT(genC, list(Seq(sI)), list(Seq(expr(FiniteBag(Seq(set -> lit(1)), SetType(I))).get)))))
+    assert(!checksIn(S.ADT(genC, list(Seq(S.FunctionType(S.Nil(), S.IntegerType()))),
+      list(Seq(S.FiniteBag(S.Nil(), S.FunctionType(S.Nil(), S.IntegerType())))))))
   }
 
   test("Quantifiers: a proposition, which holds when its body holds on every value") {

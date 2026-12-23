@@ -446,7 +446,7 @@ object Embedding {
       variables(e).forall(z => !occurs_free(z, e) || is_some_type(ctx_type(ctx, z)))
     def eq_vars(cs: S.List[S.Constructor], ss: S.List[S.Sort], ctx: S.List[S.Param], e: S.Expr): Boolean =
       variables(e).forall(z => !occurs_free(z, e) || (ctx_type(ctx, z) match {
-        case S.Some(t) => eq_type(ss, eq_sorts(cs, ss), S.Nil(), t)
+        case S.Some(t) => eq_type(ss, eq_sorts(cs, ss), t)
         case _ => false
       }))
     // `has-type`, where the distinctness of the elements of a collection is decided with `fuel`
