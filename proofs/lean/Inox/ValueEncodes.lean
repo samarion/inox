@@ -116,14 +116,14 @@ theorem tyEnc_ex {N : Names} {t : Ty} (h : encTy N (erase t) = erase t ∨ noBag
 section
 variable {O : Oracle} {P : Program} {gt : List Instance} {L : List LambdaEntry}
 
-private theorem all_check_mem {t : Ty} : ∀ {xs : List Value}, all_check O P gt L t xs = true →
+theorem all_checks_mem {t : Ty} : ∀ {xs : List Value}, all_check O P gt L t xs = true →
     ∀ x ∈ xs, value_checks O P gt L t x = true
   | [], _, _, h => by simp at h
   | y :: ys, h, x, hx => by
     simp only [all_check, Bool.and_eq_true] at h
     rcases List.mem_cons.1 hx with rfl | hx
     · exact h.1
-    · exact all_check_mem h.2 x hx
+    · exact all_checks_mem h.2 x hx
 
 theorem bag_check_mem {t : Ty} : ∀ {xs : List BagEntry}, bag_check O P gt L t xs = true →
     ∀ x n, BagEntry.BagEntry x n ∈ xs → 0 < n ∧ value_checks O P gt L t x = true
@@ -135,7 +135,7 @@ theorem bag_check_mem {t : Ty} : ∀ {xs : List BagEntry}, bag_check O P gt L t 
     · exact h.1
     · exact bag_check_mem h.2 x n hx
 
-private theorem map_check_mem {k w : Ty} : ∀ {xs : List MapEntry}, map_check O P gt L k w xs = true →
+theorem map_checks_mem {k w : Ty} : ∀ {xs : List MapEntry}, map_check O P gt L k w xs = true →
     ∀ a b, MapEntry.MapEntry a b ∈ xs → value_checks O P gt L k a = true ∧ value_checks O P gt L w b = true
   | [], _, _, _, h => by simp at h
   | .MapEntry y z :: ys, h, a, b, hx => by
@@ -143,7 +143,7 @@ private theorem map_check_mem {k w : Ty} : ∀ {xs : List MapEntry}, map_check O
     simp only [List.mem_cons, MapEntry.MapEntry.injEq] at hx
     rcases hx with ⟨rfl, rfl⟩ | hx
     · exact h.1
-    · exact map_check_mem h.2 a b hx
+    · exact map_checks_mem h.2 a b hx
 
 theorem values_check_mem : ∀ {ts : List Ty} {xs : List Value}, values_check O P gt L ts xs = true →
     ts.length = xs.length ∧ ∀ p ∈ ts.zip xs, value_checks O P gt L p.1 p.2 = true
@@ -508,7 +508,7 @@ theorem value_rel (hC : ∀ c s tps fts, ctor_sort cs c = some s → field_types
   | set u t xs ht _ ih =>
     have hc0 := hc
     simp only [value_checks, Bool.and_eq_true] at hc
-    have hcs := all_check_mem hc.1.2
+    have hcs := all_checks_mem hc.1.2
     obtain ⟨xs', hl, hxs⟩ := list_choose
       (Q := fun x x' => Rel O P N R E T0 Ko S (kindOf K u) x x' ∧ Q u x') xs
       fun x hx => ih x hx (hcs x hx)
@@ -556,7 +556,7 @@ theorem value_rel (hC : ∀ c s tps fts, ctor_sort cs c = some s → field_types
   | map k w kt vt xs d hkt hvt _ _ _ ihk ihw ihd =>
     have hc0 := hc
     simp only [value_checks, Bool.and_eq_true] at hc
-    have hcs := map_check_mem hc.1.2.1
+    have hcs := map_checks_mem hc.1.2.1
     obtain ⟨xs', hl, hxs⟩ := list_choose
       (Q := fun e e' => match e, e' with
         | MapEntry.MapEntry a b, MapEntry.MapEntry a' b' =>
