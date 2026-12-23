@@ -22,10 +22,6 @@ open Inox.Encoded (IsPrim)
 
 variable {cd : Ty → Value → Int}
 
-/-- The type at which the codes of the function values that the dispatcher `g` applies are
-taken: the type of its function values. -/
-def Link.dTy (L : Link) (R : InputRead) (g : Id) : Ty := (L.appTy R g).getD .UnitType
-
 open Classical in
 /-- The codes of the link: a dispatcher `h` takes the codes of function values made at a type
 with the erasure of its type (`dTy`), and, where the query quantifies over function values of this
@@ -68,7 +64,8 @@ type, such as that of one with no value at any argument, that the dispatcher of 
 this function value. -/
 noncomputable def Link.fnCodes (L : Link) (O : Oracle) (cd : Ty → Value → Int) (R : InputRead)
     (C : Codes) (T : Ty) : Codes :=
-  if (fnTyGraph (L.cg R) T).isSome then fun j => some fun v => L.StandsFor O cd R T v j else C
+  if (fnTyGraph (L.cg R) T).isSome then
+    { C with code := fun j => some fun v => L.StandsFor O cd R T v j } else C
 
 theorem fnCodes_none {O : Oracle} {cd : Ty → Value → Int} {R : InputRead} {L : Link} {C : Codes}
     {T : Ty} (h : (fnTyGraph (L.cg R) T).isNone = true) : L.fnCodes O cd R C T = C := by
@@ -79,7 +76,7 @@ theorem fnCodes_le {O : Oracle} {cd : Ty → Value → Int} {R : InputRead} {L :
     CodesLe (L.fnCodes O cd R (codesT O R.program cd) T) (codesT O R.program cd) := by
   unfold Link.fnCodes
   split
-  · intro j B v h hb
+  · refine ⟨fun j B v h hb => ?_, rfl⟩
     cases h
     exact ⟨_, rfl, T, hb.imp id And.right⟩
   · exact codesLe_refl _
@@ -157,7 +154,7 @@ theorem codesAtTy_link {O : Oracle} (hO : O.Sound) {cd : Ty → Value → Int} {
     | some g0 =>
       obtain ⟨-, ps, b, e, rfl⟩ := has_type_fn_clo hO hTW (isFnTy_of_graph hg) ht
       have hC : L.fnCodes O cd R (codesT O R.program cd) T =
-          fun j => some fun v => L.StandsFor O cd R T v j := by
+          { codesT O R.program cd with code := fun j => some fun v => L.StandsFor O cd R T v j } := by
         unfold Link.fnCodes
         rw [ite_eq_left (by rw [hg]; rfl)]
       -- a code that a dispatcher of the function values of `T` takes stands for the value at `T`

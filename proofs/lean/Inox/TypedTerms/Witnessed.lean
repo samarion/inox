@@ -149,7 +149,7 @@ theorem scopedParams_typed {O : Oracle} {P : Program} (hTW : O.TypingWF P) :
 /-- The variables that witness the parameters of a quantifier have values of their types, where the
 witness `vs` of the quantifier is of these types and the variables of the query have its values. -/
 theorem witGroup_typed [FunTyping] {D : List Data} {G : Graph} {O : Oracle} {P Q : Program} {S : LSig}
-    {C : Codes} {Cd : Id → Value → Prop} {CT : DCodes} {n : Int} {Γc : Id → Option (Expr × LK)}
+    {C : Codes} {Cd : Vals} {CT : DCodes} {n : Int} {Γc : Id → Option (Expr × LK)}
     {cg : List (Ty × Id × Bool)} {ω : List (Id × Id)} {Γ xs : List (Id × Ty)} {vars bs' : List Binding}
     (hO : O.Sound) (hTW : O.TypingWF Q)
     (hCg : ∀ U g, witFnKind cg U = some (.code g) → ∀ vars v,

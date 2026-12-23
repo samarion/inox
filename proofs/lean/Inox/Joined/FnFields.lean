@@ -21,7 +21,7 @@ open Inox.Semantics Inox.Bridge Inox.Lowered Logos
 open Inox.Simplified (OfTy OfTys substParams)
 
 section
-variable {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop}
+variable {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals}
   {cs : List Constructor} {ss : List ADTSort} {τ : List (Id × Id)} {dom : Id → List Ty → Bool}
   {nm : Id → List Ty → Id} {cg : Ty → Option Id}
 

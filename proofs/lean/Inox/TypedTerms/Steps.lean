@@ -1,6 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Joined.SameTrV
-import Inox.Lowered.Functional
+import Inox.Lowered.RepK
 import Inox.Lowered.TypingOf
 import Inox.Reached.Sound
 import Inox.Intended
@@ -625,23 +625,24 @@ theorem vk_comps {k : LK} {vs vs' : List Value} (h : VK K C k (.TupleV vs) (.Tup
   | fp _ _ => obtain ⟨_, h, -⟩ := h; cases h
   | rm => obtain ⟨_, h, -⟩ := h; cases h
   | fn _ _ => obtain ⟨_, _, h, -⟩ := h; cases h
-  | data _ | code _ => cases h
+  | data _ => cases vk_data.mp h
+  | code _ => cases h
   | int | prim | bool | bv _ _ | real | str => simp [VK, Inox.Encoded.IsPrim] at h
   | any =>
     cases vk_any.mp h with
     | prim hp => simp [Inox.Encoded.IsPrim] at hp
-    | tuple hs => exact anyRs_vks (anyRs_mono (codesLe_refl _) (fun _ _ _ => vk_iff_vkw.mp) hs)
+    | tuple hs => exact anyRs_vks hs
     | @kind k _ _ hc h =>
       cases k <;> simp only [LK.coll, Bool.false_eq_true] at hc
       case data s => cases vk_data.mp h
       all_goals exact h.elim
 
-/-- The fields of a lowered construction are the lowerings of its fields, of the kinds of
-`fieldKinds`. -/
+/-- The fields of a lowered construction are the lowerings of the fields of its representative, of the
+kinds of `fieldKinds`. -/
 theorem vk_fieldKinds (hKF : KindsFn K.kinds) (hKA : AnyFields K) {k : LK} {c c' : Id}
     {tps tps' θ : List Ty} {vs vs' : List Value} {ks : List LK}
     (h : VK K C k (.ADTV c tps vs) (.ADTV c' tps' vs') CT) (hc' : K c θ = some c')
-    (hks : fieldKinds K k c θ vs.length = some ks) : VKs K C ks vs vs' CT := by
+    (hks : fieldKinds K k c θ (C.rep c tps vs).length = some ks) : VKs K C ks (C.rep c tps vs) vs' CT := by
   unfold fieldKinds at hks
   split at hks
   · split at hks
@@ -660,13 +661,13 @@ theorem vk_fieldKinds (hKF : KindsFn K.kinds) (hKA : AnyFields K) {k : LK} {c c'
     rw [hc', Option.all_some] at hF
     cases vk_any.mp h with
     | prim hp => simp [Inox.Encoded.IsPrim] at hp
-    | adt _ hs => exact anyRs_vks (anyRs_mono (codesLe_refl _) (fun _ _ _ => vk_iff_vkw.mp) hs)
+    | adt _ hs => exact anyRs_vks hs
     | @kind k _ _ hc h =>
       cases k <;> simp only [LK.coll, Bool.false_eq_true] at hc
       case data s =>
         obtain ⟨_, _, _, _, _, he, hc1, hk', h⟩ := vk_adt_iff.mp h
         cases he
-        exact anyRs_vks (vks_any (hKA _ _ _ _ _ hc1 hF hk') h)
+        exact anyRs_vks (vks_anyRs (hKA _ _ _ _ _ hc1 hF hk') h)
       all_goals exact h.elim
   · cases hks
 
@@ -856,12 +857,20 @@ theorem map_typed (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {P : Progr
         (FnD (fun x x' => VK K C w x x' CT) → canonD (mget es d a) ≠ canonD d →
           ∃ u, LTyped O P K C E k U u a ∧ VK K C k u a CT) := by
   obtain ⟨kt, vt, xs, d0, rfl, -, -, hd, hxs, -⟩ := (has_type_map hO hTW).mp h.1
-  refine ⟨⟨d0, ⟨hd, vk_all hc.1⟩, hc.1⟩, fun a ha => ?_⟩
+  obtain ⟨_, hr0, hc⟩ := hc
+  cases hr0 with
+  | leaf h => simp [isLeaf] at h
+  | map hes hd0 =>
+  have hd' := vk_rep.mpr ⟨_, hd0, hc.1⟩
+  refine ⟨⟨d0, ⟨hd, vk_all hd'⟩, hd'⟩, fun a ha => ?_⟩
   obtain ⟨u, -, hk, hv⟩ := hc.2.2.1 a ha
-  rcases mget_mem xs d0 u with he | ⟨b, hb, he⟩
+  rcases mget_mem _ _ u with he | ⟨b', hb', he⟩
   · rw [he] at hv
-    exact ⟨⟨d0, ⟨hd, vk_all hv⟩, hv⟩, fun hf hn => absurd (hf _ _ _ hv hc.1) hn⟩
-  · have hk' := vk_leftD k _ _ _ hk he.symm
+    have hv := vk_rep.mpr ⟨_, hd0, hv⟩
+    exact ⟨⟨d0, ⟨hd, vk_all hv⟩, hv⟩, fun hf hn => absurd (hf _ _ _ hv hd') hn⟩
+  · obtain ⟨b, w0, hb, hbr, hwr⟩ := repVE_mem hes hb'
+    have hk' := vk_rep.mpr ⟨_, hbr, Own.vk_leftD k _ _ _ hk he.symm⟩
+    have hv := vk_rep.mpr ⟨_, hwr, hv⟩
     exact ⟨⟨_, ⟨(hxs _ _ hb).2, vk_all hv⟩, hv⟩,
       fun _ _ => ⟨b, ⟨(hxs _ _ hb).1, vk_all hk'⟩, hk'⟩⟩
 
@@ -958,8 +967,9 @@ theorem onlyCtor_tester (hD : DataOk D) {a : Id} {s : native_String} {dd : SmtDa
   exact eval_tester_ctor hc
 
 variable (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hD : DataOk D)
+  (hR : C.RepTyped O (.Program fns cs ss is fe ft))
   (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d)
-include hO hTW hD hK
+include hO hTW hD hR hK
 
 /-- Each step from a term that holds a value of its type is one, unless one of its conditions
 holds. -/
@@ -978,7 +988,7 @@ theorem partSteps_sound (hty : LogosTyping) (hwf : model_wf M) {sc : Scan}
   · -- a refinement
     simp only [List.mem_singleton, Prod.mk.injEq] at hm
     obtain ⟨rfl, rfl⟩ := hm
-    exact .inr ⟨bs, hc, v, w, he, hA, (typed_unfold hO hTW hT).1, hV⟩
+    exact .inr ⟨bs, hc, v, w, he, hA, (typed_unfold hO hTW hR hT).1, hV⟩
   · -- a tuple
     next Ts =>
     obtain ⟨r0, hr0, heq⟩ := List.mem_map.mp hm
@@ -991,7 +1001,7 @@ theorem partSteps_sound (hty : LogosTyping) (hwf : model_wf M) {sc : Scan}
       split at hj
       · next T A k' hTj hAj hkj =>
         cases hj
-        obtain ⟨vs, vs', rfl, hw, hl⟩ := typed_unfold hO hTW hT
+        obtain ⟨vs, vs', rfl, hw, hl⟩ := typed_unfold hO hTW hR hT
         obtain ⟨_, rfl, hvs⟩ := hasV_tuple hA
         cases tupOf_tupleV hw
         have hks := vk_comps hV
@@ -1009,7 +1019,7 @@ theorem partSteps_sound (hty : LogosTyping) (hwf : model_wf M) {sc : Scan}
     simp only at hr0
     split at hr0
     · next As s dd hTT =>
-      obtain ⟨vs, vs', rfl, hw, hl⟩ := typed_unfold hO hTW hT
+      obtain ⟨vs, vs', rfl, hw, hl⟩ := typed_unfold hO hTW hR hT
       obtain ⟨_, rfl, hvs⟩ := hasV_tuple hA
       cases tupOf_tupleV hw
       obtain ⟨hl, hlen⟩ := lTypedPs_of_sigma hl
@@ -1181,7 +1191,7 @@ theorem partSteps_sound (hty : LogosTyping) (hwf : model_wf M) {sc : Scan}
               obtain ⟨hd, rfl, rfl⟩ := dataOfSort_spec hds
               obtain ⟨c2, vs2, d2, i2, fs2, rfl, hc2, -, hvs⟩ := hasV_data hA
               obtain ⟨c, tps, vs, c1', tps', vs', ks0, c0, fields0, s1, tparams1, inv, eq, rfl, hwe,
-                ⟨θ0, hKc, -⟩, hlc, hls', htps, hps, -⟩ := typed_unfold hO hTW hT
+                ⟨θ0, hKc, -⟩, hlc, hls', htps, hps, -⟩ := typed_unfold hO hTW hR hT
               cases hwe
               rw [hls] at hls'
               cases hls'
@@ -1228,7 +1238,7 @@ theorem partSteps_sound (hty : LogosTyping) (hwf : model_wf M) {sc : Scan}
     · next y U uenv hl =>
       simp only [List.mem_singleton, Prod.mk.injEq] at hm
       obtain ⟨rfl, rfl⟩ := hm
-      have := typed_unfold hO hTW hT
+      have := typed_unfold hO hTW hR hT
       simp only [Unfold, env_types] at this
       rw [hl] at this
       exact .inr ⟨[], trivial, v, w, he, hA, this, hV⟩
@@ -1253,7 +1263,7 @@ theorem steps_sound (hty : LogosTyping) (hwf : model_wf M) {sc : Scan}
     · split at hm
       · next hz => cases hm; exact .inr ⟨bs, hc, v, w, by rw [← he, ← hz]; exact hd.symm, h⟩
       · cases hm
-  · exact partSteps_sound hO hTW hD hK hty hwf hdefs hdf hfo hKA hr G r' hm
+  · exact partSteps_sound hO hTW hD hR hK hty hwf hdefs hdf hfo hKA hr G r' hm
 
 end Sound
 

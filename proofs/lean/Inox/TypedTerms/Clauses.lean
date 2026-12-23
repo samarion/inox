@@ -129,11 +129,12 @@ def PredOk (D : List Data) (O : Oracle) (Ps : Program) (K : CMap) (C : Codes) (C
   ∀ tenv ctx bs p, CtxOk D O Ps K C CT M tenv ctx bs → O.holds Ps (.Env tenv bs) p = true →
     ∀ c ∈ pr tenv ctx p, __smtx_model_eval M c = .Boolean true
 
-/-- `PredOk` for the predicates that the evaluator of the proofs evaluates to true. -/
-def PredEvalOk (D : List Data) (O : Oracle) (Ps : Program) (K : CMap) (C : Codes)
+/-- `PredOk` for the predicates that the evaluator of the proofs evaluates to true on the graph
+`Gs`. -/
+def PredEvalOk (Gs : Graph) (D : List Data) (O : Oracle) (Ps : Program) (K : CMap) (C : Codes)
     (CT : DCodes) (M : SmtModel) (pr : PredTr) : Prop :=
   ∀ tenv ctx bs p, CtxOk D O Ps K C CT M tenv ctx bs →
-    (∃ n, ftruth noGraph O Ps n (.Env tenv bs) p = .Ok true) →
+    (∃ n, ftruth Gs O Ps n (.Env tenv bs) p = .Ok true) →
     ∀ c ∈ pr tenv ctx p, __smtx_model_eval M c = .Boolean true
 
 theorem LeafOk.append {l1 l2 : Leaf} (h1 : LeafOk D O Ps K C CT M l1)
@@ -143,14 +144,15 @@ theorem LeafOk.append {l1 l2 : Leaf} (h1 : LeafOk D O Ps K C CT M l1)
   · exact h1 r hr c hc
   · exact h2 r hr c hc
 
-theorem predLeaf_ok (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {pr : PredTr}
+theorem predLeaf_ok (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hR : C.RepTyped O Ps)
+    {pr : PredTr}
     (h : PredOk D O Ps K C CT M pr) : LeafOk D O Ps K C CT M (predLeaf pr) := by
   rintro ⟨tenv, ctx, z, k, T, A⟩ ⟨bs, hc, v, w, he, hA, hT, hV⟩ c hm
   unfold predLeaf at hm
   simp only at hc he hA hT hV hm
   split at hm
   · next y U p =>
-    obtain ⟨hU, hp⟩ := typed_unfold hO hTW hT
+    obtain ⟨hU, hp⟩ := typed_unfold hO hTW hR hT
     exact h tenv (⟨y, k, U, A, z⟩ :: ctx) (.Binding y v :: bs) p ⟨rfl, ⟨w, he, hA, hU, hV⟩, hc⟩ hp c hm
   · cases hm
 
@@ -170,7 +172,7 @@ theorem holds_call_of_invariant {PW : Program} (hTW : O.TypingWF PW) {P : Progra
 
 theorem invLeaf_ok (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {fns : List FunDef}
     {cs : List Constructor} {ss : List ADTSort} {is : List Interpretation} {fe : FunctionEquality}
-    {ft : FunctionTypes} {pr : PredTr}
+    {ft : FunctionTypes} (hR : C.RepTyped O (.Program fns cs ss is fe ft)) {pr : PredTr}
     (h : PredOk D O (.Program fns cs ss is fe ft) K C CT M pr) :
     LeafOk D O (.Program fns cs ss is fe ft) K C CT M (invLeaf ss pr) := by
   rintro ⟨tenv, ctx, z, k, T, A⟩ ⟨bs, hc, v, w, hv⟩ c hm
@@ -180,8 +182,8 @@ theorem invLeaf_ok (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {fns : Li
   · next s args =>
     split at hm
     · next s1 tps1 f eq1 hls =>
-      obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hls', _, _, hi⟩ :=
-        typed_unfold hO hTW hv.2.2.1
+      obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hls', _, _, hi, -⟩ :=
+        typed_unfold hO hTW hR hv.2.2.1
       rw [hls] at hls'
       cases hls'
       exact h tenv (⟨invVar, k, _, A, z⟩ :: ctx) (.Binding invVar v :: bs) _
@@ -347,8 +349,7 @@ theorem typingClauses_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) 
     (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d)
     (hty : LogosTyping) (hwf : model_wf M) {fns : List FunDef} {cs : List Constructor}
     {ss : List ADTSort} {is : List Interpretation} {fe : FunctionEquality} {ft : FunctionTypes}
-    {leaf : Leaf} (hl : LeafOk D O (.Program fns cs ss is fe ft) K C CT M leaf)
-   
+    (hR : C.RepTyped O (.Program fns cs ss is fe ft)) {leaf : Leaf} (hl : LeafOk D O (.Program fns cs ss is fe ft) K C CT M leaf)
     {Cs ts : List SmtTerm} (hC : ∀ c ∈ Cs, __smtx_model_eval M c = .Boolean true)
     {dflts : List (SmtTerm × SmtTerm)} (hdf : DfltsOk M dflts)
     {fo : Id → Bool} (hfo : FoCtors fo K.kinds) (hKA : AnyFields K) {rs : List TRef}
@@ -363,7 +364,7 @@ theorem typingClauses_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) 
       cases heq
       exact .inr (hrs _ hr')
     exact leafClauses_sound hty hwf hl (close_sound
-      (fun r hr => steps_sound hO hTW hD hK hty hwf (constDefs_ok hty hwf hC) hdf hfo hKA hr) n _ _ h0 h0) c hc
+      (fun r hr => steps_sound hO hTW hD hR hK hty hwf (constDefs_ok hty hwf hC) hdf hfo hKA hr) n _ _ h0 h0) c hc
   · exact chosenClauses_sound hty hwf _ c hc
 
 end Sound

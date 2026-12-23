@@ -12,6 +12,9 @@ import Inox.Rules.StepCalls
 import Inox.Rules.Silent
 import Inox.Rules.EqLawsCheck
 import Inox.Rules.FactRules
+import Inox.ClassCodes
+import Inox.ExtCoherent
+import Inox.Rules.FRespectsGraph
 import Inox.Reached.BodyInstN
 import Inox.Reached.CondAlls
 import Inox.AdtTypings.Sound
@@ -2003,7 +2006,7 @@ theorem no_input_solution_rules_at {O : Oracle} (sound : LogosSound) (hO : O.Sou
     (ws := witCands R r L (witNames r) (typedRefs R r L ++ lamRefs R r L)) (fun w hw M hM _ =>
       (List.mem_append.mp (witCands_mem w hw)).elim
         (Inox.TypedTerms.queryRefs_hold (tot := R.total) hO hTW
-          (fun h => by simp [Inox.Semantics.partialFns, h]) hTV hM.2.1 _ _)
+          (fun h => by simp [Inox.Semantics.partialFns, h]) hTV hM.2.1 (fun _ => rfl) _ _)
         (hLr M hM.2.1 _)) hA1 hsat1 hQ
   exact Inox.Rules.no_agreeing_model_of_rulesITK_nf sound hO hTQ hty hS_sig hP hEnv
     hAccept hassums hcheck htrust hapart hin rfl rfl hbase hE hEB halls hcx rfl rfl hqs

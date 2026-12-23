@@ -1,5 +1,5 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Quotient.Check
+import Inox.Quotient.Matching
 import Inox.Quotient.Bound
 
 /-!
@@ -194,11 +194,15 @@ structure Sig where
 
 /-- What is declared of a program: the sorts whose values are compared (`cmp`), with those that
 hold no function in representations either (`cmpS`), the types of functions (`sigs`), the
-constructors that satisfy the law of an equivalence (`claws`) and those that build other values
-(`cons`), the types of uninterpreted functions (`ints`), the plain types whose values are
+constructors that satisfy the law of an equivalence (`claws`) and those that templates build other
+values with (`cons`), the types of uninterpreted functions (`ints`), the plain types whose values are
 representations of an equivalence (`reps`), the sorts at type arguments whose values aren't compared
-(`data`), the functions that are answered by their results, at type arguments (`ans`), and the sorts
-without invariants, at type arguments, that quantifiers range over (`det`). -/
+(`data`), the functions that are answered by their results, at type arguments (`ans`), the sorts
+without invariants, at type arguments, that quantifiers range over (`det`), and the sorts that are
+only checked where their values are compared or at type arguments of `data`, as those whose
+invariants apply functions (`inv`), and the templates that satisfy a law, with the types of their
+holes and of their instances (`exps`). The check looks for `depth` instances inside each other. With
+`opq`, it rejects the applications of function values, and nothing is asked of these. -/
 structure Decls where
   cmp : List Id
   cmpS : List Id
@@ -210,6 +214,10 @@ structure Decls where
   data : List (Id × List Ty)
   ans : List (Id × List Ty)
   det : List (Id × List Ty) := []
+  inv : List Id := []
+  exps : List (Tm × List ST × ST) := []
+  depth : Nat := 8
+  opq : Bool := false
 
 /-- The type parameters of a function. -/
 def tparamsOf (P : Program) (f : Id) : List Id :=
@@ -223,8 +231,24 @@ variable (P : Program) (dc : Decls)
 /-- The sorts whose values are compared. -/
 def Decls.E (b : Bool) (s : Id) : Bool := if b then dc.cmpS.contains s else dc.cmp.contains s
 
+/-- The fields of a constructor, at type arguments, and the shapes of the constructor hold values
+that are compared. -/
+def Decls.cmpCtor (c : Id) (θ : List Ty) : Bool :=
+  (sort_equality P c).isNone &&
+    match fieldTysB P c θ with
+    | some ts => cmpA dc.E false ts
+    | none => false
+
+/-- The constructor is of a sort of `inv`, at type arguments that aren't declared, whose values
+aren't compared. -/
+def Decls.skip (c : Id) (θ : List Ty) : Bool :=
+  match ctorSort P c with
+  | some s => dc.inv.contains s && !inList dc.data s θ && !dc.cmpCtor P c θ
+  | none => false
+
 /-- The types of the fields of a constructor. -/
-def Decls.ft (c : Id) (θ : List Ty) : Option (List ST) := (fieldTysB P c θ).map (stA dc.E)
+def Decls.ft (c : Id) (θ : List Ty) : Option (List ST) :=
+  if dc.skip P c θ then none else (fieldTysB P c θ).map (stA dc.E)
 
 /-- The function `f` has the type in the type environment `tys` of its body, by a law or not. -/
 def Decls.Has (O : Oracle) (law : Bool) (f : Id) (tys : List TypeBinding) (Ts : List ST) (U : ST) :
@@ -246,14 +270,8 @@ def Decls.rules (O : Oracle) : Rules where
       Ts = stA dc.E (O.resolve_all tys (param_types ps))
   Ext _ := False
   Cap := ST.Plain
-
-/-- The fields of a constructor, at type arguments, and the shapes of the constructor hold values
-that are compared. -/
-def Decls.cmpCtor (c : Id) (θ : List Ty) : Bool :=
-  (sort_equality P c).isNone &&
-    match fieldTysB P c θ with
-    | some ts => cmpA dc.E false ts
-    | none => false
+  Exp t Ts U := (t, Ts, U) ∈ dc.exps
+  Opaque := dc.opq = true
 
 /-- The types of the field `sel` in the constructors of a sort. -/
 def Decls.fieldTs (s : Id) (θ : List Ty) (sel : Id) : List ST :=
@@ -299,8 +317,9 @@ def find3 {α : Type} (f : Id) (θ : List Ty) : List (Id × List Ty × α) → O
   | [] => none
   | (g, η, a) :: r => if f = g ∧ tysBeq θ η = true then some a else find3 f θ r
 
-/-- The table of the bodies whose type parameters have the closed types that `σ` gives them. -/
-def Decls.table (σ : List Param) : Table where
+/-- The table of the bodies whose type parameters have the closed types that `σ` gives them, without
+the templates. -/
+def Decls.plainTable (σ : List Param) : Table where
   tg tps := erase_all (subst_types σ tps)
   ty t := stT dc.E (erase (subst_type σ t))
   csort := ctorSort P
@@ -329,6 +348,16 @@ def Decls.table (σ : List Param) : Table where
       some (stA dc.E ts) else none
   ext _ := false
   cap := ST.plain
+  opq := dc.opq
+
+/-- The table that finds the instances of templates, of which `n` inside each other. -/
+def Decls.tableN (σ : List Param) : Nat → Table
+  | 0 => dc.plainTable P σ
+  | n + 1 => { dc.plainTable P σ with exp := fun Γ e => expT (Decls.tableN σ n) Γ e dc.exps }
+
+/-- The table of the bodies whose type parameters have the closed types that `σ` gives them. -/
+def Decls.table (σ : List Param) : Table :=
+  dc.tableN P σ (if dc.exps.isEmpty then 0 else dc.depth)
 
 variable {P} {dc}
 
@@ -347,10 +376,17 @@ theorem stA_map : ∀ {ts : List Ty}, cmpA dc.E false ts = true → stA dc.E ts 
     simp only [cmpA, Bool.and_eq_true] at h
     simp only [stA, shapeA, List.map_cons, stT_cmp h.1, stA_map h.2]
 
+theorem ft_data {c s : Id} {θ : List Ty} (hc : ctorSort P c = some s) (h : (s, θ) ∈ dc.data)
+    (hb : tysBeq θ θ = true) :
+    dc.ft P c θ = (fieldTysB P c θ).map (stA dc.E) := by
+  have : inList dc.data s θ = true := List.any_eq_true.2 ⟨_, h, by simp [hb]⟩
+  simp [Decls.ft, Decls.skip, hc, this]
+
 theorem cmpSort_ok {O : Oracle} {s : Id} {θ : List Ty}
     (h : (allCtors P s fun c => dc.cmpCtor P c θ) = true) : CmpSort (dc.rules P O) P s θ := by
   intro c hc
   have := allCtors_ok h hc
+  have hk : dc.skip P c θ = false := by simp [Decls.skip, hc, this]
   simp only [Decls.cmpCtor, Bool.and_eq_true, Option.isNone_iff_eq_none] at this
   obtain ⟨h1, h2⟩ := this
   refine ⟨h1, ?_⟩
@@ -358,7 +394,7 @@ theorem cmpSort_ok {O : Oracle} {s : Id} {θ : List Ty}
   case h_2 => cases h2
   next ts hts =>
   exact ⟨shapeA ts, by simp [Decls.rules, fieldShapes, ← fieldTysB_eq, hts],
-    by simp [Decls.rules, Decls.ft, hts, stA_map h2]⟩
+    by simp [Decls.rules, Decls.ft, hk, hts, stA_map h2]⟩
 
 theorem field_ok {s : Id} {θ : List Ty} {sel : Id} {T : ST} (h : dc.field P s θ sel = some T)
     {c k : Id} {fs : List Param} {Ts : List ST} {U : ST} (hc : ctorSort P c = some s)
@@ -429,8 +465,7 @@ theorem sigsAt_ok {f : Id} {tps : List Ty} {Ts : List ST} {U : ST}
   · exact .inl ⟨s, hm, e.1, rfl, rfl, hl, ht ▸ hE⟩
   · exact .inr ⟨s, hm, e.1, rfl, rfl, hl, ht ▸ hE⟩
 
-/-- The table of a program holds of the rules. -/
-theorem table_sound : (dc.table P (zip_params xs θ)).Sound (dc.rules P O) O P tys where
+theorem plainTable_sound : (dc.plainTable P (zip_params xs θ)).Sound (dc.rules P O) O P tys where
   tg tps := by
     rw [hs.tag hO, tag, Intended.soundRest_resolve_all_eq hO.toSoundRest,
       ← QEquiv.erase_subst_resolveA _ hO.toSoundRest, env_subst_closed hO.toSoundRest]
@@ -455,7 +490,7 @@ theorem table_sound : (dc.table P (zip_params xs θ)).Sound (dc.rules P O) O P t
     rw [h.1.1, tysBeq_eq _ _ h.1.2, ST.same_eq h.2]; exact hp
   inv h := by
     intro k s fs n tparams i eq hk hl
-    simp only [Decls.table, hk, hl] at h
+    simp only [Decls.plainTable, hk, hl] at h
     obtain ⟨⟨Us, U⟩, hm, h⟩ := List.any_eq_true.1 h
     simp only [Bool.and_eq_true] at h
     obtain ⟨V, hV, hT⟩ := truthy_of h.2
@@ -463,7 +498,7 @@ theorem table_sound : (dc.table P (zip_params xs θ)).Sound (dc.rules P O) O P t
     cases ST.sameL_eq h.1
     exact ⟨U, sigsAt_ok hO hs hm, hT⟩
   bnd {Γ ps Ts} h := by
-    simp only [Decls.table] at h
+    simp only [Decls.plainTable] at h
     split at h <;> cases h
     next h =>
     simp only [Bool.and_eq_true, Bool.not_eq_true', List.all_eq_true] at h
@@ -471,6 +506,20 @@ theorem table_sound : (dc.table P (zip_params xs θ)).Sound (dc.rules P O) O P t
     exact ⟨h.1.1.1, h.1.2, h.2, trivial⟩
   ext h := by cases h
   cap h := ST.plain_ok h
+  exp h := by cases h
+  opq h := by change dc.opq = false at h; simp [Decls.rules, h]
+
+/-- The table of a program holds of the rules. -/
+theorem table_sound : (dc.table P (zip_params xs θ)).Sound (dc.rules P O) O P tys := by
+  have h : ∀ n, (dc.tableN P (zip_params xs θ) n).Sound (dc.rules P O) O P tys := by
+    intro n
+    have h0 := plainTable_sound (dc := dc) (P := P) hO hs
+    induction n with
+    | zero => exact h0
+    | succ n ih =>
+      exact ⟨h0.tg, h0.csort, h0.ceq, h0.ft, h0.cmp, h0.field, h0.rep, h0.read, h0.sig, h0.con,
+        h0.int, h0.claw, h0.rept, h0.inv, h0.bnd, h0.ext, h0.cap, expT_sound ih fun h => h, h0.opq⟩
+  exact h _
 
 end
 

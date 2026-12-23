@@ -852,9 +852,13 @@ abbrev entryKeys (xs : List MapEntry) : List Value := map_keys xs
 section Lookups
 open Classical
 
-/-- The entries of `l` whose key is of the class `v` (of the normal form `v`). -/
-noncomputable def keyCls (v : Value) (l : List MapEntry) : List MapEntry :=
-  l.filter fun e => decide (canonD (entryKey e) = v)
+variable {nf : Value → Value}
+
+/-- The entries of `l` whose key is of the class `v` (of the normal form `v`, by default the normal
+form of the values of a program without quotients). -/
+noncomputable def keyCls (v : Value) (l : List MapEntry) (nf : Value → Value := canonD) :
+    List MapEntry :=
+  l.filter fun e => decide (nf (entryKey e) = v)
 
 /-- The value of the first of the entries `C`, or `d` without entries: what a lookup of a key finds,
 where `C` are the entries of its class. -/
@@ -864,7 +868,7 @@ noncomputable def clsVal (d : Value) (C : List MapEntry) : Value := C.head?.elim
 noncomputable def mget (es : List MapEntry) (d a : Value) : Value := clsVal d (keyCls (canonD a) es)
 
 theorem mem_keyCls {v : Value} {l : List MapEntry} {e : MapEntry} :
-    e ∈ keyCls v l ↔ e ∈ l ∧ canonD (entryKey e) = v := by
+    e ∈ keyCls v l nf ↔ e ∈ l ∧ nf (entryKey e) = v := by
   simp [keyCls]
 
 end Lookups
@@ -884,9 +888,18 @@ def nthI : List Id → Int → Option Id
   | [], _ => none
   | f :: fs, i => if i = 1 then some f else nthI fs (i - 1)
 
+/-- Which values are of the kinds that kinds don't tell apart: the function values of each
+dispatcher (`code`), and the values of datatypes (`data`), by default all. The laws of a quotient
+hold of the representations that satisfy its invariant, so `data` can ask for that. -/
+structure Vals where
+  code : Id → Value → Prop
+  data : Value → Prop := fun _ => True
+
+instance : CoeFun Vals fun _ => Id → Value → Prop := ⟨Vals.code⟩
+
 /-- The value `v` is of the kind `k`, where the constructors of `T` construct values of their
-datatypes from fields of their kinds. -/
-inductive Has (T : Id → List Ty → Option (Id × List LK)) (Cd : Id → Value → Prop) :
+datatypes from fields of their kinds, of the values that `Cd` has. -/
+inductive Has (T : Id → List Ty → Option (Id × List LK)) (Cd : Vals) :
     LK → Value → Prop where
   | int (n : Int) : Has T Cd .int (.IntV n)
   | prim {v : Value} (h : IsPrim v = true) : Has T Cd .prim v
@@ -895,7 +908,8 @@ inductive Has (T : Id → List Ty → Option (Id × List LK)) (Cd : Id → Value
   | tupleCons {k : LK} {ks : List LK} {v : Value} {vs : List Value} (h : Has T Cd k v)
       (hr : Has T Cd (.tuple ks) (.TupleV vs)) : Has T Cd (.tuple (k :: ks)) (.TupleV (v :: vs))
   | data {s c : Id} {tps : List Ty} {ks : List LK} {vs : List Value} (hc : T c tps = some (s, ks))
-      (h : Has T Cd (.tuple ks) (.TupleV vs)) : Has T Cd (.data s) (.ADTV c tps vs)
+      (h : Has T Cd (.tuple ks) (.TupleV vs)) (hd : Cd.data (.ADTV c tps vs)) :
+      Has T Cd (.data s) (.ADTV c tps vs)
   | code {g : Id} {v : Value} (h : Cd g v) : Has T Cd (.code g) v
   | wrap {w : Id × Id} (i : Int) : Has T Cd (.wrap w) (.GenericV w.1 i)
   | bool (b : Bool) : Has T Cd .bool (.BoolV b)
@@ -1084,6 +1098,18 @@ structure LSig where
   /-- the instances of the values that have a constructor or a field of a name: candidates only,
   which the checks of the lowering check -/
   insts : Id → List Id := fun _ => []
+  /-- the constructors of quotients, whose values are lowered as the representatives of their
+  classes (`Codes.rep`) -/
+  quots : Id → Bool := fun _ => false
+  /-- the fields of quotients, which the input reads by functions (`reads`) -/
+  quotf : Id → Bool := fun _ => false
+  /-- the function of the lowered program that the constructions of a quotient at type arguments
+  are lowered to calls of, which gives the class of its argument, with the instance that they are
+  of and the kind of the representation -/
+  absf : Id → List Ty → Option (Id × Id × LK) := fun _ _ => none
+  /-- the functions of the input that read the representative of the class of a value of an instance
+  of a quotient, with the field that reads it in the lowered program and its kind -/
+  reads : Id → Id → Option (Id × LK) := fun _ _ => none
   /-- the kinds of the arguments and of the result of each function that applications of
   function values are lowered to, whose first argument is the code of the function value -/
   apps : Id → Option (List LK × LK) := fun _ => none
@@ -1178,6 +1204,9 @@ structure LSig where
   of the refinements that the checks read are held with them, so that they have the same values
   in the semantics and in the evaluator of the proofs (`Inox.Joined.RefsHeld`) -/
   held : List Id := []
+  /-- whether the input has quotients, whose representations a graph reads, so that a predicate has
+  the same value on the graph as in the semantics only where it is held -/
+  hasQuots : Bool := false
   /-- the typing functions of the instances of datatypes of the input with refined type
   arguments that the lowering guards the quantifiers over them with: each type of the input, with
   its typing function and the datatype of Logos of its values (`Inox.Joined.typFnOk`) -/
@@ -1485,9 +1514,21 @@ theorem tyOk_bind {O : Oracle} (hO : O.Sound) {tenv : List TypeBinding} {bs : Li
       rw [hO.resolve] at this
       simpa [env_types, hab] using this
 
+theorem canonD_prim_inj {v w : Value} (hw : IsPrim w = true) (h : canonD v = canonD w) : v = w := by
+  cases w <;> simp [IsPrim] at hw <;> cases v <;> simp_all [canonD]
+
 /-- What the codes of function values stand for: the class of the function values of each
-code. -/
-abbrev Codes := Int → Option (Value → Prop)
+code; and how the lowering reads quotients, by default none. -/
+structure Codes where
+  code : Int → Option (Value → Prop)
+  /-- the fields that the lowering reads of a value of a constructor at type arguments: of a value
+  of a quotient, the chosen representative of its class, and otherwise its own -/
+  rep : Id → List Ty → List Value → List Value := fun _ _ vs => vs
+
+/-- The lowering reads values as they are: that of a program without quotients. -/
+def Codes.Plain (C : Codes) : Prop := C.rep = fun _ _ vs => vs
+
+instance : CoeFun Codes fun _ => Int → Option (Value → Prop) := ⟨Codes.code⟩
 
 /-- What the lowering makes of the constructors of the input: the constructor that each is lowered
 to at its type arguments, and the instance of its datatype there with the kinds of its fields. -/
@@ -1505,11 +1546,12 @@ abbrev LSig.cmap (S : LSig) : CMap := ⟨S.ctors, S.kinds, S.anyCtors⟩
 mutual
 /-- The value `v` of the input is the value `v'` of the lowered program up to the names of
 the constructors, which are those that `K` gives them at their type arguments, whatever their
-kinds. -/
+kinds, and for the values of quotients, which are lowered as the representatives of their classes
+that `C` chooses. -/
 inductive VR (K : CMap) (C : Codes) : Value → Value → Prop where
   | prim {v : Value} (h : IsPrim v = true) : VR K C v v
   | adt {c c' : Id} {tps tps' : List Ty} {vs vs' : List Value} (h : K c tps = some c')
-      (hs : VRs K C vs vs') : VR K C (.ADTV c tps vs) (.ADTV c' tps' vs')
+      (hs : VRs K C (C.rep c tps vs) vs') : VR K C (.ADTV c tps vs) (.ADTV c' tps' vs')
   | tuple {vs vs' : List Value} (hs : VRs K C vs vs') : VR K C (.TupleV vs) (.TupleV vs')
   | code {ps : List Param} {body : Expr} {env : Env} {j : Int} {B : Value → Prop}
       (h : C j = some B) (hb : B (.ClosureV ps body env)) :
@@ -1566,14 +1608,15 @@ def DCodes.all : DCodes := ⟨fun _ _ _ => true, []⟩
 /-- The codes `C` of the dispatcher `h`, for the function values that `CT` accepts them for: those
 that the function values passed where `h` applies them may have. -/
 def codesAt (CT : DCodes) (h : Id) (C : Codes) : Codes :=
-  fun j => (C j).map fun B v => B v ∧ CT.ct h j v = true
+  { C with code := fun j => (C j).map fun B v => B v ∧ CT.ct h j v = true }
 
 /-- The codes `C1` are among the codes `C2`: a code of `C1` stands for the function values that it
-does in `C2`, or for fewer. -/
-def CodesLe (C1 C2 : Codes) : Prop :=
-  ∀ j B v, C1 j = some B → B v → ∃ B', C2 j = some B' ∧ B' v
+does in `C2`, or for fewer; and both read quotients alike. -/
+structure CodesLe (C1 C2 : Codes) : Prop where
+  le : ∀ j B v, C1 j = some B → B v → ∃ B', C2 j = some B' ∧ B' v
+  rep : C2.rep = C1.rep
 
-theorem codesLe_refl (C : Codes) : CodesLe C C := fun _ B _ h hb => ⟨B, h, hb⟩
+theorem codesLe_refl (C : Codes) : CodesLe C C := ⟨fun _ B _ h hb => ⟨B, h, hb⟩, rfl⟩
 
 /-- A first-order value: no closure, and no bag nor proposition, whose comparison the lowering
 doesn't keep. -/
@@ -1604,17 +1647,139 @@ theorem lookRel_mono {Rk Rk' Rw Rw' : Value → Value → Prop} (hk : ∀ a b, R
     fun a' ha => let ⟨a, hf, h1, h2⟩ := h.2.2.1 a' ha; ⟨a, hf, hk _ _ h1, hw _ _ h2⟩,
     fun a' b' he => let ⟨b, h2⟩ := h.2.2.2 a' b' he; ⟨b, hw _ _ h2⟩⟩
 
+/-- The kinds of datatypes, sets and maps, whose values `.any` relates as at their kinds. -/
+def LK.coll : LK → Bool
+  | .data _ | .mset _ _ | .mmap _ _ _ _ => true
+  | _ => false
+
+/-! ## Values with the representatives of the values of quotients -/
+
+/-- A value without components. -/
+def isLeaf : Value → Bool
+  | .ADTV _ _ _ | .TupleV _ | .SetV _ _ | .MapV _ _ _ _ => false
+  | _ => true
+
+mutual
+/-- `w` is `v` where the fields of each construction are those that `rep` reads, all the way down. -/
+inductive RepV (rep : Id → List Ty → List Value → List Value) : Value → Value → Prop where
+  | leaf {v : Value} (h : isLeaf v = true) : RepV rep v v
+  | adt {c : Id} {tps : List Ty} {vs ws : List Value} (h : RepVs rep (rep c tps vs) ws) :
+      RepV rep (.ADTV c tps vs) (.ADTV c tps ws)
+  | tuple {vs ws : List Value} (h : RepVs rep vs ws) : RepV rep (.TupleV vs) (.TupleV ws)
+  | set {A : Ty} {vs ws : List Value} (h : RepVs rep vs ws) : RepV rep (.SetV A vs) (.SetV A ws)
+  | map {A B : Ty} {xs ys : List MapEntry} {d e : Value} (h : RepVE rep xs ys) (hd : RepV rep d e) :
+      RepV rep (.MapV A B xs d) (.MapV A B ys e)
+inductive RepVs (rep : Id → List Ty → List Value → List Value) :
+    List Value → List Value → Prop where
+  | nil : RepVs rep [] []
+  | cons {v w : Value} {vs ws : List Value} (h : RepV rep v w) (hs : RepVs rep vs ws) :
+      RepVs rep (v :: vs) (w :: ws)
+inductive RepVE (rep : Id → List Ty → List Value → List Value) :
+    List MapEntry → List MapEntry → Prop where
+  | nil : RepVE rep [] []
+  | cons {a a' b b' : Value} {xs ys : List MapEntry} (ha : RepV rep a a') (hb : RepV rep b b')
+      (hs : RepVE rep xs ys) : RepVE rep (.MapEntry a b :: xs) (.MapEntry a' b' :: ys)
+end
+
+section Rep
+variable {rep : Id → List Ty → List Value → List Value}
+
+theorem isLeaf_prim {v : Value} (h : IsPrim v = true) : isLeaf v = true := by
+  cases v <;> simp_all [IsPrim, isLeaf]
+
+theorem repV_leaf {v w : Value} (h : RepV rep v w) (hl : isLeaf v = true) : w = v := by
+  cases h <;> first | rfl | simp [isLeaf] at hl
+
+theorem repV_prim {v w : Value} (h : RepV rep v w) (hp : IsPrim v = true) : w = v :=
+  repV_leaf h (isLeaf_prim hp)
+
+mutual
+/-- Where each construction represents itself, each value does. -/
+theorem repV_own : ∀ v : Value, RepV (fun _ _ vs => vs) v v
+  | .ADTV _ _ vs => .adt (repVs_own vs)
+  | .TupleV vs => .tuple (repVs_own vs)
+  | .SetV _ vs => .set (repVs_own vs)
+  | .MapV _ _ xs d => .map (repVE_own xs) (repV_own d)
+  | .IntV _ | .BoolV _ | .UnitV | .CharV _ | .RealV _ _ | .StringV _ | .BVV _ _ _ | .FPV _ _ _
+  | .RoundingModeV _ | .GenericV _ _ | .BagV _ _ | .PropV _ _ | .ClosureV _ _ _ => .leaf rfl
+theorem repVs_own : ∀ vs : List Value, RepVs (fun _ _ vs => vs) vs vs
+  | [] => .nil
+  | v :: vs => .cons (repV_own v) (repVs_own vs)
+theorem repVE_own : ∀ xs : List MapEntry, RepVE (fun _ _ vs => vs) xs xs
+  | [] => .nil
+  | .MapEntry a b :: xs => .cons (repV_own a) (repV_own b) (repVE_own xs)
+end
+
+mutual
+theorem repV_det : ∀ {v w w' : Value}, RepV rep v w → RepV rep v w' → w = w'
+  | _, _, _, .leaf h, h2 => (repV_leaf h2 h).symm
+  | _, _, _, .adt h, h2 => by
+    cases h2 with
+    | leaf h2 => simp [isLeaf] at h2
+    | adt h2 => rw [repVs_det h h2]
+  | _, _, _, .tuple h, h2 => by
+    cases h2 with
+    | leaf h2 => simp [isLeaf] at h2
+    | tuple h2 => rw [repVs_det h h2]
+  | _, _, _, .set h, h2 => by
+    cases h2 with
+    | leaf h2 => simp [isLeaf] at h2
+    | set h2 => rw [repVs_det h h2]
+  | _, _, _, .map h hd, h2 => by
+    cases h2 with
+    | leaf h2 => simp [isLeaf] at h2
+    | map h2 hd2 => rw [repVE_det h h2, repV_det hd hd2]
+theorem repVs_det : ∀ {vs ws ws' : List Value}, RepVs rep vs ws → RepVs rep vs ws' → ws = ws'
+  | _, _, _, .nil, h2 => by cases h2; rfl
+  | _, _, _, .cons h hs, h2 => by
+    cases h2 with
+    | cons h' hs' => rw [repV_det h h', repVs_det hs hs']
+theorem repVE_det : ∀ {vs ws ws' : List MapEntry}, RepVE rep vs ws → RepVE rep vs ws' → ws = ws'
+  | _, _, _, .nil, h2 => by cases h2; rfl
+  | _, _, _, .cons ha hb hs, h2 => by
+    cases h2 with
+    | cons ha' hb' hs' => rw [repV_det ha ha', repV_det hb hb', repVE_det hs hs']
+end
+
+theorem repV_own_eq {v w : Value} (h : RepV (fun _ _ vs => vs) v w) : w = v :=
+  repV_det h (repV_own v)
+
+theorem repVs_own_eq {vs ws : List Value} (h : RepVs (fun _ _ vs => vs) vs ws) : ws = vs :=
+  repVs_det h (repVs_own vs)
+
+theorem repVs_length : ∀ {vs ws : List Value}, RepVs rep vs ws → vs.length = ws.length
+  | _, _, .nil => rfl
+  | _, _, .cons _ hs => by simp [repVs_length hs]
+
+theorem repVs_mem : ∀ {vs ws : List Value}, RepVs rep vs ws →
+    (∀ v ∈ vs, ∃ w ∈ ws, RepV rep v w) ∧ ∀ w ∈ ws, ∃ v ∈ vs, RepV rep v w
+  | _, _, .nil => ⟨by simp, by simp⟩
+  | _, _, .cons h hs => by
+    obtain ⟨h1, h2⟩ := repVs_mem hs
+    refine ⟨fun x hx => ?_, fun x hx => ?_⟩ <;> rcases List.mem_cons.mp hx with rfl | hx
+    · exact ⟨_, .head _, h⟩
+    · obtain ⟨w, hw, r⟩ := h1 x hx; exact ⟨w, .tail _ hw, r⟩
+    · exact ⟨_, .head _, h⟩
+    · obtain ⟨w, hw, r⟩ := h2 x hx; exact ⟨w, .tail _ hw, r⟩
+
+theorem repVs_of {vs : List Value} (h : ∀ v ∈ vs, ∃ w, RepV rep v w) : ∃ ws, RepVs rep vs ws := by
+  induction vs with
+  | nil => exact ⟨_, .nil⟩
+  | cons v vs ih =>
+    obtain ⟨w, hw⟩ := h v (.head _)
+    obtain ⟨ws, hws⟩ := ih fun x hx => h x (.tail _ hx)
+    exact ⟨_, .cons hw hws⟩
+
+end Rep
+
+namespace Own
+
 /-! ## What values of each kind are lowered to
 
 The relation is the least one that relates the values of a datatype by the kinds of the fields of
 their constructor, and those of tuples, sets and maps by the kinds of their components. `VKF` is one
 step of it, over the relation `R` of the components, `VKn n` relates values by `n` steps, and `VK`
 unfolds the least fixed point at every kind but datatypes and `.any`. -/
-
-/-- The kinds of datatypes, sets and maps, whose values `.any` relates as at their kinds. -/
-def LK.coll : LK → Bool
-  | .data _ | .mset _ _ | .mmap _ _ _ _ => true
-  | _ => false
 
 mutual
 /-- What a value of any kind is lowered to: a primitive value to itself, and a construction, a tuple,
@@ -1742,7 +1907,7 @@ def VKs (K : CMap) (C : Codes) (ks : List LK) (vs vs' : List Value)
 end
 
 /-- The value `v` of the input is of the kind `k` and is lowered to `v'`. -/
-def VH (T : Id → List Ty → Option (Id × List LK)) (Cd : Id → Value → Prop)
+def VH (T : Id → List Ty → Option (Id × List LK)) (Cd : Vals)
     (K : CMap) (C : Codes) (k : LK) (v v' : Value) (CT : DCodes := DCodes.all) : Prop :=
   Has T Cd k v ∧ VK K C k v v' CT
 
@@ -1755,7 +1920,7 @@ theorem anyR_mono (hC : CodesLe C C') (h : ∀ k v v', R k v v' → R' k v v') :
   | _, _, .prim h' => .prim h'
   | _, _, .adt h' hs => .adt h' (anyRs_mono hC h hs)
   | _, _, .tuple hs => .tuple (anyRs_mono hC h hs)
-  | _, _, .code h' hb => let ⟨_, h', hb⟩ := hC _ _ _ h' hb; .code h' hb
+  | _, _, .code h' hb => let ⟨_, h', hb⟩ := hC.le _ _ _ h' hb; .code h' hb
   | _, _, .prop p p' e e' => .prop p p' e e'
   | _, _, .kind hk h' => .kind hk (h _ _ _ h')
 theorem anyRs_mono (hC : CodesLe C C')
@@ -1777,7 +1942,7 @@ theorem dataR_mono (h : ∀ k v v', R k v v' → R' k v v') {s : Id} {v v' : Val
 
 theorem codeR_mono (h : CodesLe C C') {v v' : Value} :
     CodeR C v v' → CodeR C' v v'
-  | .mk hj hb => let ⟨_, hj, hb⟩ := h _ _ _ hj hb; .mk hj hb
+  | .mk hj hb => let ⟨_, hj, hb⟩ := h.le _ _ _ hj hb; .mk hj hb
 
 /-- The step keeps inclusions, also of the codes. -/
 theorem vkF_mono (hC : CodesLe C C')
@@ -2011,6 +2176,8 @@ theorem vks_mono (hC : CodesLe C C')
 
 end Fix
 
+end Own
+
 /-- A code that `codesAt` keeps for a function value and a dispatcher is one of `C`, that `CT`
 accepts for them. -/
 theorem codesAt_inv {CT : DCodes} {h : Id} {C : Codes} {j : Int} {B : Value → Prop} {v : Value}
@@ -2026,10 +2193,10 @@ theorem codesAt_mk {CT : DCodes} {h : Id} {C : Codes} {j : Int} {B : Value → P
   ⟨fun v => B v ∧ CT.ct h j v = true, by simp only [codesAt, hj, Option.map_some], hb, hc⟩
 
 theorem codesAt_le (CT : DCodes) (h : Id) (C : Codes) : CodesLe (codesAt CT h C) C :=
-  fun _ _ _ hj hb => (codesAt_inv hj hb).1
+  ⟨fun _ _ _ hj hb => (codesAt_inv hj hb).1, rfl⟩
 
 theorem codesAt_all (h : Id) (C : Codes) : codesAt DCodes.all h C = C := by
-  funext j; simp [codesAt, DCodes.all]
+  cases C; simp [codesAt, DCodes.all]
 
 /-- Kinds of values without function values, where the datatypes of `S` have fields of such
 kinds. -/
@@ -2042,7 +2209,7 @@ inductive NoCloK (S : Id → Prop) : LK → Prop where
   | tuple {ks : List LK} (h : ∀ k ∈ ks, NoCloK S k) : NoCloK S (.tuple ks)
 
 /-- A value of a kind of `NoCloK` has no function values in it. -/
-theorem has_noClo {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop}
+theorem has_noClo {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals}
     {S : Id → Prop} (hT : ∀ c s tps ks, T c tps = some (s, ks) → S s → ∀ k ∈ ks, NoCloK S k)
     {k : LK} {v : Value} (h : Has T Cd k v) (hg : NoCloK S k) : contains_function v = false := by
   induction h with
@@ -2056,7 +2223,7 @@ theorem has_noClo {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → V
       have h2 := ihr (.tuple fun k hk => hks k (by simp [hk]))
       simp only [contains_function, any_contains_function] at h2 ⊢
       simp [h1, h2]
-  | data hc _ ih =>
+  | data hc _ _ ih =>
     cases hg with
     | data hs =>
       have := ih (.tuple (hT _ _ _ _ hc hs))
@@ -2069,10 +2236,10 @@ mutual
 theorem vr_mono {K : CMap} {C1 C2 : Codes} (hle : CodesLe C1 C2) :
     ∀ {v v' : Value}, VR K C1 v v' → VR K C2 v v'
   | _, _, .prim h => .prim h
-  | _, _, .adt h hs => .adt h (vrs_mono hle hs)
+  | _, _, .adt h hs => .adt h (by rw [hle.rep]; exact vrs_mono hle hs)
   | _, _, .tuple hs => .tuple (vrs_mono hle hs)
   | _, _, .code h hb =>
-    let ⟨_, h', hb'⟩ := hle _ _ _ h hb
+    let ⟨_, h', hb'⟩ := hle.le _ _ _ h hb
     .code h' hb'
   | _, _, .prop p p' env env' => .prop p p' env env'
 theorem vrs_mono {K : CMap} {C1 C2 : Codes} (hle : CodesLe C1 C2) :
@@ -2081,24 +2248,21 @@ theorem vrs_mono {K : CMap} {C1 C2 : Codes} (hle : CodesLe C1 C2) :
   | _, _, .cons h hs => .cons (vr_mono hle h) (vrs_mono hle hs)
 end
 
+theorem subAny_map {α : Type} : ∀ es : List α, SubAny (es.map fun _ => .any) = true
+  | [] => rfl
+  | _ :: es => by
+    simp only [List.map_cons, SubAny, Bool.and_eq_true]
+    exact ⟨rfl, subAny_map es⟩
+
+/-- A value of a kind of `LK.primLike` is primitive. -/
+theorem has_primLike {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals}
+    {k : LK} (hk : k.primLike = true) {v : Value} (h : Has T Cd k v) : IsPrim v = true := by
+  cases h <;> simp_all [LK.primLike, IsPrim]
+
+namespace Own
+
 section Rel
 variable {K : CMap} {C : Codes} {CT : DCodes}
-
-mutual
-theorem anyR_of_vr {R : LK → Value → Value → Prop} : ∀ {v v' : Value}, VR K C v v' → AnyR K C R v v'
-  | _, _, .prim h => .prim h
-  | _, _, .adt h hs => .adt h (anyRs_of_vrs hs)
-  | _, _, .tuple hs => .tuple (anyRs_of_vrs hs)
-  | _, _, .code h hb => .code h hb
-  | _, _, .prop p p' env env' => .prop p p' env env'
-theorem anyRs_of_vrs {R : LK → Value → Value → Prop} : ∀ {vs vs' : List Value}, VRs K C vs vs' →
-    AnyRs K C R vs vs'
-  | _, _, .nil => .nil
-  | _, _, .cons h hs => .cons (anyR_of_vr h) (anyRs_of_vrs hs)
-end
-
-/-- A value that is another up to the names of the constructors is so at any kind. -/
-theorem vk_any_of_vr {v v' : Value} (h : VR K C v v') : VK K C .any v v' CT := anyR_of_vr h
 
 /-- Primitive values are lowered to themselves at the kinds of any values. -/
 theorem any_prim {v v' : Value} (h : VK K C .any v v' CT) (hp : IsPrim v = true) : v' = v := by
@@ -2109,11 +2273,6 @@ theorem any_prim {v v' : Value} (h : VK K C .any v v' CT) (hp : IsPrim v = true)
     cases k <;> simp only [LK.coll, Bool.false_eq_true] at hk
     · cases vk_data.mp h; simp [IsPrim] at hp
     all_goals (cases v <;> first | (simp [IsPrim] at hp; done) | (cases v' <;> exact h.elim))
-
-/-- A value of a kind of `LK.primLike` is primitive. -/
-theorem has_primLike {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop}
-    {k : LK} (hk : k.primLike = true) {v : Value} (h : Has T Cd k v) : IsPrim v = true := by
-  cases h <;> simp_all [LK.primLike, IsPrim]
 
 /-- A value of a kind of `LK.primLike` is lowered to itself. -/
 theorem vk_primLike_eq {k : LK} (hk : k.primLike = true) {v v' : Value} (h : VK K C k v v' CT) :
@@ -2210,7 +2369,7 @@ theorem vk_sub : ∀ {k k' : LK}, Sub k k' = true →
     cases k' <;> simp [Sub] at hs
     · cases (h : CodeR _ _ _) with
       | mk hj hb =>
-        obtain ⟨_, hj, hb⟩ := codesAt_le _ _ _ _ _ _ hj hb
+        obtain ⟨_, hj, hb⟩ := (codesAt_le _ _ _).le _ _ _ hj hb
         exact .code hj hb
     · subst hs; exact h
   | .int, k', hs, v, v', h | .prim, k', hs, v, v', h | .bool, k', hs, v, v', h
@@ -2264,11 +2423,447 @@ theorem vk_sK (S : LSig) (w : Int) {v v' : Value} (h : VK K C (sK S w) v v' CT) 
 theorem vk_zeroK (S : LSig) {v v' : Value} (h : VK K C (zeroK S) v v' CT) :
     VK K C .any v v' CT := vk_sub (by unfold zeroK; split <;> rfl) h
 
-theorem subAny_map {α : Type} : ∀ es : List α, SubAny (es.map fun _ => .any) = true
-  | [] => rfl
-  | _ :: es => by
-    simp only [List.map_cons, SubAny, Bool.and_eq_true]
-    exact ⟨rfl, subAny_map es⟩
+end Rel
+
+end Own
+
+/-! ## What values are lowered to, with the representatives of the values of quotients
+
+A value is lowered to what `Own.VK` lowers it to once the values of quotients in it are the
+representatives of their classes that `Codes.rep` gives (`vk_rep`): as it is where there are no
+quotients (`vk_own`). -/
+
+mutual
+/-- The value `v` of the input is the value `v'` of the lowered program, of the kind `k`: an integer
+of an uninterpreted sort is lowered to the construction of its wrapper, of any type arguments, and
+the components of tuples, constructions, sets and maps are lowered at their kinds. The codes of
+function values of the kinds of a dispatcher `h` are those of `C` that `CT` accepts for `h`, also in
+data (by default all codes). -/
+def VK (K : CMap) (C : Codes) (k : LK) (v v' : Value) (CT : DCodes := DCodes.all) : Prop :=
+  match k, v, v' with
+  | .int, v, v' => (∃ i, v = .IntV i) ∧ v' = v
+  | .prim, v, v' => IsPrim v = true ∧ v' = v
+  | .bool, v, v' => (∃ b, v = .BoolV b) ∧ v' = v
+  | .bv s w, v, v' => (∃ x, v = .BVV s w x ∧ BvOk w x) ∧ v' = v
+  | .real, v, v' => (∃ n d, v = .RealV n d ∧ RealOk n d) ∧ v' = v
+  | .str, v, v' => (∃ xs, v = .StringV xs ∧ StrOk xs) ∧ v' = v
+  | .any, v, v' => ∃ w, RepV C.rep v w ∧ Own.VK K C .any w v' CT
+  | .data s, v, v' => ∃ w, RepV C.rep v w ∧ Own.VK K C (.data s) w v' CT
+  | .code h, v, v' => Own.CodeR (codesAt CT h C) v v'
+  | .wrap w, v, v' => ∃ i tps, v = .GenericV w.1 i ∧ v' = .ADTV w.2 tps [.IntV i]
+  | .tuple ks, .TupleV vs, .TupleV vs' => VKs K C ks vs vs' CT
+  | .tuple _, _, _ => False
+  | .tupd c ks, .TupleV vs, .ADTV c' _ vs' => c' = c ∧ VKs K C ks vs vs' CT
+  | .tupd _ _, _, _ => False
+  | .mset _ e, .SetV _ xs, .SetV _ xs' => Pm (fun x x' => VK K C e x x' CT) xs xs'
+  | .mset _ _, _, _ => False
+  | .mmap A B k w, .MapV Ak Av xs d, .MapV Ak' Av' xs' d' => ∃ u,
+    RepV C.rep (.MapV Ak Av xs d) u ∧ Own.VK K C (.mmap A B k w) u (.MapV Ak' Av' xs' d') CT
+  | .mmap _ _ _ _, _, _ => False
+  | .char, v, v' => ∃ c, v = .CharV c ∧ v' = .BVV false 16 c ∧ BvOk 16 c
+  | .unit, v, v' => v = .UnitV ∧ v' = .TupleV []
+  | .sbv w, v, v' => ∃ x, v = .BVV true w x ∧ v' = .BVV false w x ∧ BvOk w x
+  | .fn h n, v, v' => ∃ j ps, Own.CodeR (codesAt CT h C) v (.IntV j) ∧ v' = mkClo h ps j ∧
+    (param_ids ps).Nodup ∧ (param_ids ps).length = n
+  | .fp e s, v, v' => ∃ x, v = .FPV e s x ∧ v' = .BVV false (e + s) x ∧ FpBits e s x
+  | .rm, v, v' => ∃ m, v = .RoundingModeV m ∧ v' = .BVV false 3 (rmCode m)
+/-- `VK` of each value, of the kind at its position. -/
+def VKs (K : CMap) (C : Codes) (ks : List LK) (vs vs' : List Value)
+    (CT : DCodes := DCodes.all) : Prop :=
+  match ks, vs, vs' with
+  | [], [], [] => True
+  | k :: ks, v :: vs, v' :: vs' => VK K C k v v' CT ∧ VKs K C ks vs vs' CT
+  | _, _, _ => False
+end
+
+/-- The value `v` of the input is of the kind `k` and is lowered to `v'`. -/
+def VH (T : Id → List Ty → Option (Id × List LK)) (Cd : Vals)
+    (K : CMap) (C : Codes) (k : LK) (v v' : Value) (CT : DCodes := DCodes.all) : Prop :=
+  Has T Cd k v ∧ VK K C k v v' CT
+
+section Rel
+variable {K : CMap} {C C' : Codes} {CT CT' : DCodes}
+
+mutual
+/-- A value is lowered as its representatives are. -/
+theorem vk_rep : ∀ {k : LK} {v v' : Value},
+    VK K C k v v' CT ↔ ∃ w, RepV C.rep v w ∧ Own.VK K C k w v' CT
+  | .any, _, _ | .data _, _, _ => Iff.rfl
+  | .mmap A B k w, v, v' => by
+    constructor
+    · intro h
+      cases v <;> cases v' <;> first | exact h | exact (h : False).elim
+    · rintro ⟨w, h1, h2⟩
+      cases h1 with
+      | map h1 hd => cases v' <;> first | exact (h2 : False).elim | exact ⟨_, .map h1 hd, h2⟩
+      | adt | set | tuple => cases v' <;> exact (h2 : False).elim
+      | leaf hl => cases v <;> first | (simp [isLeaf] at hl; done) | (cases v' <;> exact (h2 : False).elim)
+  | .tuple ks, v, v' => by
+    constructor
+    · intro h
+      cases v <;> cases v' <;> try exact (h : False).elim
+      obtain ⟨ws, h1, h2⟩ := vks_rep.mp h
+      exact ⟨_, .tuple h1, h2⟩
+    · rintro ⟨w, h1, h2⟩
+      cases h1 with
+      | tuple h1 => cases v' <;> first | exact (h2 : False).elim | exact vks_rep.mpr ⟨_, h1, h2⟩
+      | adt | set | map => cases v' <;> exact (h2 : False).elim
+      | leaf hl => cases v <;> first | (simp [isLeaf] at hl; done) | (cases v' <;> exact (h2 : False).elim)
+  | .tupd c ks, v, v' => by
+    constructor
+    · intro h
+      cases v <;> cases v' <;> try exact (h : False).elim
+      obtain ⟨ws, h1, h2⟩ := vks_rep.mp h.2
+      exact ⟨_, .tuple h1, h.1, h2⟩
+    · rintro ⟨w, h1, h2⟩
+      cases h1 with
+      | tuple h1 =>
+        cases v' <;> first | exact (h2 : False).elim | exact ⟨h2.1, vks_rep.mpr ⟨_, h1, h2.2⟩⟩
+      | adt | set | map => cases v' <;> exact (h2 : False).elim
+      | leaf hl => cases v <;> first | (simp [isLeaf] at hl; done) | (cases v' <;> exact (h2 : False).elim)
+  | .mset A e, v, v' => by
+    constructor
+    · intro h
+      cases v <;> cases v' <;> try exact (h : False).elim
+      simp only [VK] at h
+      obtain ⟨ws, hw⟩ := repVs_of fun x hx =>
+        let ⟨_, _, r⟩ := h.1 x hx; let ⟨w, r, _⟩ := vk_rep.mp r; ⟨w, r⟩
+      obtain ⟨h1, h2⟩ := repVs_mem hw
+      refine ⟨_, .set hw, fun w hm => ?_, fun x' hm => ?_⟩
+      · obtain ⟨x, hx, r⟩ := h2 w hm
+        obtain ⟨x', hx', r'⟩ := h.1 x hx
+        obtain ⟨w', r1, r2⟩ := vk_rep.mp r'
+        exact ⟨x', hx', repV_det r1 r ▸ r2⟩
+      · obtain ⟨x, hx, r⟩ := h.2 x' hm
+        obtain ⟨w, r1, r2⟩ := vk_rep.mp r
+        obtain ⟨w', hw', r3⟩ := h1 x hx
+        exact ⟨w', hw', repV_det r1 r3 ▸ r2⟩
+    · rintro ⟨w, h1, h2⟩
+      cases h1 with
+      | set h1 =>
+        cases v' <;> try exact (h2 : False).elim
+        simp only [Own.VK] at h2
+        simp only [VK]
+        obtain ⟨g1, g2⟩ := repVs_mem h1
+        refine ⟨fun x hx => ?_, fun x' hx' => ?_⟩
+        · obtain ⟨w, hw, r⟩ := g1 x hx
+          obtain ⟨x', hx', r'⟩ := h2.1 w hw
+          exact ⟨x', hx', vk_rep.mpr ⟨w, r, r'⟩⟩
+        · obtain ⟨w, hw, r⟩ := h2.2 x' hx'
+          obtain ⟨x, hx, r'⟩ := g2 w hw
+          exact ⟨x, hx, vk_rep.mpr ⟨w, r', r⟩⟩
+      | adt | tuple | map => cases v' <;> exact (h2 : False).elim
+      | leaf hl => cases v <;> first | (simp [isLeaf] at hl; done) | (cases v' <;> exact (h2 : False).elim)
+  | .int, v, v' | .prim, v, v' | .bool, v, v' | .bv _ _, v, v' | .real, v, v' | .str, v, v'
+  | .char, v, v' | .unit, v, v' | .sbv _, v, v' | .fp _ _, v, v' | .rm, v, v' | .wrap _, v, v'
+  | .code _, v, v' | .fn _ _, v, v' => by
+    constructor
+    · intro h
+      have hl : isLeaf v = true := by
+        first
+          | exact isLeaf_prim h.1
+          | (obtain ⟨⟨_, rfl⟩, -⟩ := h; rfl)
+          | (obtain ⟨⟨_, rfl, -⟩, -⟩ := h; rfl)
+          | (obtain ⟨⟨_, _, rfl, -⟩, -⟩ := h; rfl)
+          | (obtain ⟨_, rfl, -⟩ := h; rfl)
+          | (obtain ⟨_, _, rfl, -⟩ := h; rfl)
+          | (cases (h : Own.CodeR _ _ _); rfl)
+          | (obtain ⟨_, _, h, -⟩ := h; cases h; rfl)
+      exact ⟨v, .leaf hl, h⟩
+    · rintro ⟨w, h1, h⟩
+      have hl : isLeaf w = true := by
+        first
+          | exact isLeaf_prim h.1
+          | (obtain ⟨⟨_, rfl⟩, -⟩ := h; rfl)
+          | (obtain ⟨⟨_, rfl, -⟩, -⟩ := h; rfl)
+          | (obtain ⟨⟨_, _, rfl, -⟩, -⟩ := h; rfl)
+          | (obtain ⟨_, rfl, -⟩ := h; rfl)
+          | (obtain ⟨_, _, rfl, -⟩ := h; rfl)
+          | (cases (h : Own.CodeR _ _ _); rfl)
+          | (obtain ⟨_, _, h, -⟩ := h; cases h; rfl)
+      cases h1 <;> first | exact h | simp [isLeaf] at hl
+theorem vks_rep : ∀ {ks : List LK} {vs vs' : List Value},
+    VKs K C ks vs vs' CT ↔ ∃ ws, RepVs C.rep vs ws ∧ Own.VKs K C ks ws vs' CT
+  | [], [], [] => ⟨fun h => ⟨_, .nil, h⟩, fun _ => trivial⟩
+  | k :: ks, v :: vs, v' :: vs' => by
+    constructor
+    · rintro ⟨h1, h2⟩
+      obtain ⟨w, r1, r2⟩ := vk_rep.mp h1
+      obtain ⟨ws, r3, r4⟩ := vks_rep.mp h2
+      exact ⟨_, .cons r1 r3, r2, r4⟩
+    · rintro ⟨_, h, h'⟩
+      cases h with
+      | cons r1 r3 => exact ⟨vk_rep.mpr ⟨_, r1, h'.1⟩, vks_rep.mpr ⟨_, r3, h'.2⟩⟩
+  | [], [], _ :: _ | [], _ :: _, _ | _ :: _, [], _ | _ :: _, _ :: _, [] => by
+    refine ⟨fun h => (h : False).elim, ?_⟩
+    rintro ⟨_, h, h'⟩
+    cases h; exact (h' : False).elim
+end
+
+/-- Where values are lowered as they are, there are no representatives. -/
+theorem vk_own (h : C.Plain) {k : LK} {v v' : Value} :
+    VK K C k v v' CT ↔ Own.VK K C k v v' CT := by
+  rw [vk_rep, h]
+  exact ⟨fun ⟨_, r, h⟩ => repV_own_eq r ▸ h, fun h => ⟨_, repV_own v, h⟩⟩
+
+theorem vks_own (h : C.Plain) {ks : List LK} {vs vs' : List Value} :
+    VKs K C ks vs vs' CT ↔ Own.VKs K C ks vs vs' CT := by
+  rw [vks_rep, h]
+  exact ⟨fun ⟨_, r, h⟩ => repVs_own_eq r ▸ h, fun h => ⟨_, repVs_own vs, h⟩⟩
+
+/-- A construction is lowered to one of fields that are what the fields of its representative are
+lowered to at their kinds. -/
+theorem vk_adt_iff {s c : Id} {tps : List Ty} {vs : List Value} {v' : Value} :
+    VK K C (.data s) (.ADTV c tps vs) v' CT ↔ ∃ c' tps' tps0 ks vs', v' = .ADTV c' tps' vs' ∧
+      K c tps0 = some c' ∧ K.kinds c tps0 = some (s, ks) ∧ VKs K C ks (C.rep c tps vs) vs' CT := by
+  constructor
+  · rintro ⟨w, h1, h2⟩
+    cases h1 with
+    | leaf h => simp [isLeaf] at h
+    | adt h1 =>
+      obtain ⟨c', tps', tps0, ks, vs', e, hc, hk, hs⟩ := Own.vk_adt_iff.mp h2
+      exact ⟨c', tps', tps0, ks, vs', e, hc, hk, vks_rep.mpr ⟨_, h1, hs⟩⟩
+  · rintro ⟨c', tps', tps0, ks, vs', e, hc, hk, hs⟩
+    obtain ⟨ws, r, hs⟩ := vks_rep.mp hs
+    exact ⟨_, .adt r, Own.vk_adt_iff.mpr ⟨c', tps', tps0, ks, vs', e, hc, hk, hs⟩⟩
+
+/-- What a value of a datatype is lowered to: a construction as `vk_adt_iff` says. -/
+theorem vk_data_inv {s : Id} {v v' : Value} (h : VK K C (.data s) v v' CT) :
+    ∃ c tps vs c' tps' tps0 ks vs', v = .ADTV c tps vs ∧ v' = .ADTV c' tps' vs' ∧
+      K c tps0 = some c' ∧ K.kinds c tps0 = some (s, ks) ∧ VKs K C ks (C.rep c tps vs) vs' CT := by
+  have h0 := h
+  obtain ⟨w, h1, h2⟩ := h
+  cases Own.vk_data.mp h2 with
+  | mk _ _ _ =>
+    cases h1 with
+    | leaf hl => simp [isLeaf] at hl
+    | adt _ => exact ⟨_, _, _, by
+        obtain ⟨c', tps', tps0, ks, vs', e, h⟩ := vk_adt_iff.mp h0
+        exact ⟨c', tps', tps0, ks, vs', rfl, e, h⟩⟩
+
+theorem vk_mono (hC : CodesLe C C')
+    (hA : ∀ h, CodesLe (codesAt CT h C) (codesAt CT' h C')) {k : LK} {v v' : Value}
+    (h : VK K C k v v' CT) : VK K C' k v v' CT' :=
+  let ⟨w, r, h⟩ := vk_rep.mp h
+  vk_rep.mpr ⟨w, hC.rep ▸ r, Own.vk_mono hC hA h⟩
+
+theorem vks_mono (hC : CodesLe C C')
+    (hA : ∀ h, CodesLe (codesAt CT h C) (codesAt CT' h C')) {ks : List LK}
+    {vs vs' : List Value} (h : VKs K C ks vs vs' CT) : VKs K C' ks vs vs' CT' :=
+  let ⟨w, r, h⟩ := vks_rep.mp h
+  vks_rep.mpr ⟨w, hC.rep ▸ r, Own.vks_mono hC hA h⟩
+
+mutual
+theorem anyR_of_vr {R : LK → Value → Value → Prop} : ∀ {v v' : Value}, VR K C v v' →
+    ∃ w, RepV C.rep v w ∧ Own.AnyR K C R w v'
+  | _, _, .prim h => ⟨_, .leaf (isLeaf_prim h), .prim h⟩
+  | _, _, .adt h hs => let ⟨_, r, h'⟩ := anyRs_of_vrs hs; ⟨_, .adt r, .adt h h'⟩
+  | _, _, .tuple hs => let ⟨_, r, h'⟩ := anyRs_of_vrs hs; ⟨_, .tuple r, .tuple h'⟩
+  | _, _, .code h hb => ⟨_, .leaf rfl, .code h hb⟩
+  | _, _, .prop p p' env env' => ⟨_, .leaf rfl, .prop p p' env env'⟩
+theorem anyRs_of_vrs {R : LK → Value → Value → Prop} : ∀ {vs vs' : List Value}, VRs K C vs vs' →
+    ∃ ws, RepVs C.rep vs ws ∧ Own.AnyRs K C R ws vs'
+  | _, _, .nil => ⟨_, .nil, .nil⟩
+  | _, _, .cons h hs =>
+    let ⟨_, r1, h1⟩ := anyR_of_vr h
+    let ⟨_, r2, h2⟩ := anyRs_of_vrs hs
+    ⟨_, .cons r1 r2, .cons h1 h2⟩
+end
+
+/-- A value that is another up to the names of the constructors is so at any kind. -/
+theorem vk_any_of_vr {v v' : Value} (h : VR K C v v') : VK K C .any v v' CT := anyR_of_vr h
+
+/-- Primitive values are lowered to themselves at the kinds of any values. -/
+theorem any_prim {v v' : Value} (h : VK K C .any v v' CT) (hp : IsPrim v = true) : v' = v := by
+  obtain ⟨w, r, h⟩ := h
+  cases repV_prim r hp
+  exact Own.any_prim h hp
+
+/-- A value of a kind of `LK.primLike` is lowered to itself. -/
+theorem vk_primLike_eq {k : LK} (hk : k.primLike = true) {v v' : Value} (h : VK K C k v v' CT) :
+    v' = v := by
+  cases k <;> simp [LK.primLike] at hk <;> exact h.2
+
+/-- Values of kinds of `LK.primLike` are lowered to themselves. -/
+theorem vks_primLike_eq : ∀ {ks : List LK} {vs vs' : List Value}, ks.all LK.primLike = true →
+      VKs K C ks vs vs' CT → vs' = vs
+  | [], [], [], _, _ => rfl
+  | [], [], _ :: _, _, h | [], _ :: _, _, _, h | _ :: _, [], _, _, h
+  | _ :: _, _ :: _, [], _, h => by simp [VKs] at h
+  | k :: ks, v :: vs, v' :: vs', hk, hv => by
+    simp only [List.all_cons, Bool.and_eq_true] at hk
+    simp only [VKs] at hv
+    rw [vk_primLike_eq hk.1 hv.1, vks_primLike_eq hk.2 hv.2]
+
+/-- A closure of the kind of a dispatcher has a code that `CT` accepts for it. -/
+theorem vk_code_clo {g : Id} {v v' : Value} (h : VK K C (.code g) v v' CT) :
+    ∃ ps b env j B, v = .ClosureV ps b env ∧ v' = .IntV j ∧ codesAt CT g C j = some B ∧
+      B (.ClosureV ps b env) := by
+  cases (h : Own.CodeR _ _ _) with
+  | mk hj hb => exact ⟨_, _, _, _, _, rfl, rfl, hj, hb⟩
+
+/-- A closure with a code that `CT` accepts for a dispatcher is of its kind. -/
+theorem vk_code_of {g : Id} {ps : List Param} {b : Expr} {env : Env}
+    {j : Int} {B : Value → Prop} (hj : codesAt CT g C j = some B) (hb : B (.ClosureV ps b env)) :
+    VK K C (.code g) (.ClosureV ps b env) (.IntV j) CT := .mk hj hb
+
+theorem vk_tuple_inv {ks : List LK} {vs : List Value} {t : Value}
+    (h : VK K C (.tuple ks) (.TupleV vs) t CT) : ∃ vs', t = .TupleV vs' ∧ VKs K C ks vs vs' CT := by
+  cases t <;> simp only [VK] at h
+  exact ⟨_, rfl, h⟩
+
+theorem vks_length : ∀ {ks : List LK} {vs vs' : List Value},
+    VKs K C ks vs vs' CT → vs.length = vs'.length ∧ ks.length = vs.length
+  | [], [], [], _ => ⟨rfl, rfl⟩
+  | _ :: _, _ :: _, _ :: _, h => by
+    simp only [VKs] at h
+    have := vks_length h.2
+    simp [this.1, this.2]
+  | [], [], _ :: _, h | [], _ :: _, _, h | _ :: _, [], _, h | _ :: _, _ :: _, [], h => by
+    simp [VKs] at h
+
+/-- `VK` at some codes of the dispatchers is `VK` without checking the codes. -/
+theorem vk_all {k : LK} {v v' : Value} (h : VK K C k v v' CT) : VK K C k v v' :=
+  vk_mono (codesLe_refl _) (fun g => by rw [codesAt_all]; exact codesAt_le _ _ _) h
+
+/-- `vk_all` of each value. -/
+theorem vks_all {ks : List LK} {vs vs' : List Value} (h : VKs K C ks vs vs' CT) :
+    VKs K C ks vs vs' :=
+  vks_mono (codesLe_refl _) (fun g => by rw [codesAt_all]; exact codesAt_le _ _ _) h
+
+/-- A value of a kind that is in another relates to its lowered value at both. -/
+theorem vk_sub {k k' : LK} (hs : Sub k k' = true) {v v' : Value} (h : VK K C k v v' CT) :
+    VK K C k' v v' CT :=
+  let ⟨w, r, h⟩ := vk_rep.mp h
+  vk_rep.mpr ⟨w, r, Own.vk_sub hs h⟩
+
+theorem vks_sub {ks ks' : List LK} (hs : Subs ks ks' = true) {vs vs' : List Value}
+    (h : VKs K C ks vs vs' CT) : VKs K C ks' vs vs' CT :=
+  let ⟨w, r, h⟩ := vks_rep.mp h
+  vks_rep.mpr ⟨w, r, Own.vks_sub hs h⟩
+
+/-- A tuple of components of any kinds is of any kind. -/
+theorem vks_any {ks : List LK} (hs : SubAny ks = true) {vs vs' : List Value}
+    (h : VKs K C ks vs vs' CT) : VK K C .any (.TupleV vs) (.TupleV vs') CT :=
+  let ⟨_, r, h⟩ := vks_rep.mp h
+  ⟨_, .tuple r, .tuple (Own.vks_any hs h)⟩
+
+/-- The operands of the operations on numbers relate as any values do (`opK`). -/
+theorem vk_opK (S : LSig) {v v' : Value} (h : VK K C (opK S) v v' CT) : VK K C .any v v' CT :=
+  vk_sub (sub_opK S) h
+
+theorem vk_sK (S : LSig) (w : Int) {v v' : Value} (h : VK K C (sK S w) v v' CT) :
+    VK K C .any v v' CT := vk_sub (sub_sK S w) h
+
+theorem vk_zeroK (S : LSig) {v v' : Value} (h : VK K C (zeroK S) v v' CT) :
+    VK K C .any v v' CT := vk_sub (by unfold zeroK; split <;> rfl) h
+
+end Rel
+
+mutual
+/-- What a value of any kind is lowered to, over the relation `R` of the values of collections: a
+primitive value to itself, and a construction or a tuple to one of components that are related,
+those of its representative for a construction. -/
+inductive AnyR (K : CMap) (C : Codes) (R : LK → Value → Value → Prop) : Value → Value → Prop where
+  | prim {v : Value} (h : IsPrim v = true) : AnyR K C R v v
+  | adt {c c' : Id} {tps tps' tps0 : List Ty} {vs vs' : List Value} (h : K c tps0 = some c')
+      (hs : AnyRs K C R (C.rep c tps vs) vs') : AnyR K C R (.ADTV c tps vs) (.ADTV c' tps' vs')
+  | tuple {vs vs' : List Value} (hs : AnyRs K C R vs vs') : AnyR K C R (.TupleV vs) (.TupleV vs')
+  | code {ps : List Param} {body : Expr} {env : Env} {j : Int} {B : Value → Prop}
+      (h : C j = some B) (hb : B (.ClosureV ps body env)) :
+      AnyR K C R (.ClosureV ps body env) (.IntV j)
+  | prop (p p' : Expr) (env env' : Env) : AnyR K C R (.PropV p env) (.PropV p' env')
+  | kind {k : LK} {v v' : Value} (hk : k.coll = true) (h : R k v v') : AnyR K C R v v'
+inductive AnyRs (K : CMap) (C : Codes) (R : LK → Value → Value → Prop) :
+    List Value → List Value → Prop where
+  | nil : AnyRs K C R [] []
+  | cons {v v' : Value} {vs vs' : List Value} (h : AnyR K C R v v') (hs : AnyRs K C R vs vs') :
+      AnyRs K C R (v :: vs) (v' :: vs')
+end
+
+/-- A construction of the datatype `s` is lowered to one of the constructor of `K`, of what the
+fields of its representative are lowered to at the kinds of the fields of the constructor. -/
+inductive DataR (K : CMap) (C : Codes) (R : LK → Value → Value → Prop) (s : Id) :
+    Value → Value → Prop where
+  | mk {c c' : Id} {tps tps' tps0 : List Ty} {ks : List LK} {vs vs' : List Value}
+      (hc : K c tps0 = some c') (hk : K.kinds c tps0 = some (s, ks))
+      (hs : Own.Rels R ks (C.rep c tps vs) vs') :
+      DataR K C R s (.ADTV c tps vs) (.ADTV c' tps' vs')
+
+section Rel
+variable {K : CMap} {C : Codes} {CT : DCodes}
+
+mutual
+theorem anyR_of_own : ∀ {w v' : Value}, Own.AnyR K C (fun k v v' => Own.VK K C k v v' CT) w v' →
+    ∀ {v : Value}, RepV C.rep v w → AnyR K C (fun k v v' => VK K C k v v' CT) v v'
+  | _, _, .prim h, _, r => by
+    cases r with
+    | leaf => exact .prim h
+    | adt | tuple | set | map => simp [IsPrim] at h
+  | _, _, .adt h hs, _, r => by
+    cases r with
+    | leaf hl => simp [isLeaf] at hl
+    | adt r => exact .adt h (anyRs_of_own hs r)
+  | _, _, .tuple hs, _, r => by
+    cases r with
+    | leaf hl => simp [isLeaf] at hl
+    | tuple r => exact .tuple (anyRs_of_own hs r)
+  | _, _, .code h hb, _, r => by cases r; exact .code h hb
+  | _, _, .prop p p' env env', _, r => by cases r; exact .prop p p' env env'
+  | _, _, .kind hk h, _, r => .kind hk (vk_rep.mpr ⟨_, r, h⟩)
+theorem anyRs_of_own : ∀ {ws vs' : List Value},
+    Own.AnyRs K C (fun k v v' => Own.VK K C k v v' CT) ws vs' →
+    ∀ {vs : List Value}, RepVs C.rep vs ws → AnyRs K C (fun k v v' => VK K C k v v' CT) vs vs'
+  | _, _, .nil, _, r => by cases r; exact .nil
+  | _, _, .cons h hs, _, r => by
+    cases r with
+    | cons r rs => exact .cons (anyR_of_own h r) (anyRs_of_own hs rs)
+end
+
+mutual
+theorem own_of_anyR : ∀ {v v' : Value}, AnyR K C (fun k v v' => VK K C k v v' CT) v v' →
+    ∃ w, RepV C.rep v w ∧ Own.AnyR K C (fun k v v' => Own.VK K C k v v' CT) w v'
+  | _, _, .prim h => ⟨_, .leaf (isLeaf_prim h), .prim h⟩
+  | _, _, .adt h hs => let ⟨_, r, h'⟩ := own_of_anyRs hs; ⟨_, .adt r, .adt h h'⟩
+  | _, _, .tuple hs => let ⟨_, r, h'⟩ := own_of_anyRs hs; ⟨_, .tuple r, .tuple h'⟩
+  | _, _, .code h hb => ⟨_, .leaf rfl, .code h hb⟩
+  | _, _, .prop p p' env env' => ⟨_, .leaf rfl, .prop p p' env env'⟩
+  | _, _, .kind hk h => let ⟨_, r, h'⟩ := vk_rep.mp h; ⟨_, r, .kind hk h'⟩
+theorem own_of_anyRs : ∀ {vs vs' : List Value}, AnyRs K C (fun k v v' => VK K C k v v' CT) vs vs' →
+    ∃ ws, RepVs C.rep vs ws ∧ Own.AnyRs K C (fun k v v' => Own.VK K C k v v' CT) ws vs'
+  | _, _, .nil => ⟨_, .nil, .nil⟩
+  | _, _, .cons h hs =>
+    let ⟨_, r1, h1⟩ := own_of_anyR h
+    let ⟨_, r2, h2⟩ := own_of_anyRs hs
+    ⟨_, .cons r1 r2, .cons h1 h2⟩
+end
+
+theorem vk_any {v v' : Value} :
+    VK K C .any v v' CT ↔ AnyR K C (fun k v v' => VK K C k v v' CT) v v' :=
+  ⟨fun ⟨_, r, h⟩ => anyR_of_own (Own.vk_any.mp h) r,
+    fun h => let ⟨w, r, h⟩ := own_of_anyR h; ⟨w, r, Own.vk_any.mpr h⟩⟩
+
+theorem vks_rels : ∀ {ks : List LK} {vs vs' : List Value},
+    VKs K C ks vs vs' CT ↔ Own.Rels (fun k v v' => VK K C k v v' CT) ks vs vs'
+  | [], [], [] => Iff.rfl
+  | _ :: _, _ :: _, _ :: _ => and_congr Iff.rfl vks_rels
+  | [], [], _ :: _ | [], _ :: _, _ | _ :: _, [], _ | _ :: _, _ :: _, [] => Iff.rfl
+
+theorem vk_data {s : Id} {v v' : Value} :
+    VK K C (.data s) v v' CT ↔ DataR K C (fun k v v' => VK K C k v v' CT) s v v' := by
+  constructor
+  · intro h
+    obtain ⟨c, tps, vs, c', tps', tps0, ks, vs', rfl, rfl, hc, hk, hs⟩ := vk_data_inv h
+    exact .mk hc hk (vks_rels.mp hs)
+  · rintro ⟨hc, hk, hs⟩
+    exact vk_adt_iff.mpr ⟨_, _, _, _, _, rfl, hc, hk, vks_rels.mpr hs⟩
+
+/-- Values of any kinds are lowered as any values are. -/
+theorem vks_anyRs {ks : List LK} (hs : SubAny ks = true) {vs vs' : List Value}
+    (h : VKs K C ks vs vs' CT) : AnyRs K C (fun k v v' => VK K C k v v' CT) vs vs' :=
+  let ⟨_, r, h⟩ := vks_rep.mp h
+  anyRs_of_own (Own.anyRs_mono (codesLe_refl C) (fun _ _ _ => Own.vk_iff_vkw.mpr)
+    (Own.vks_any hs h)) r
 
 end Rel
 
@@ -2618,14 +3213,15 @@ theorem tysAt_of {Θ : List (Id × Ty)} {tps θ : List Ty} (h : tysAtB Θ tps θ
   exact ⟨tysEqB_eq h.1.1, h.1.2, tysEqB_eq h.2⟩
 
 /-- The constructions of `c` with the type arguments `tps` are lowered to those of `c'`: at all type
-arguments, or at those that `tps` are where the type parameters have the types of `S.tenv`. -/
+arguments, or at those that `tps` are where the type parameters have the types of `S.tenv`. The
+constructions of quotients are lowered to calls of functions (`LSig.absf`) instead. -/
 def LSig.CtorAt (S : LSig) (c : Id) (tps : List Ty) (c' : Id) : Prop :=
-  S.ctors1 c = some c' ∨ (closedTys (tps.map (tyAt S.tenv)) = true ∧
-    S.ctors c (erase_all (tps.map (tyAt S.tenv))) = some c')
+  S.quots c = false ∧ (S.ctors1 c = some c' ∨ (closedTys (tps.map (tyAt S.tenv)) = true ∧
+    S.ctors c (erase_all (tps.map (tyAt S.tenv))) = some c'))
 
 /-- The constructor of `LSig.CtorAt`. -/
 def LSig.ctorAt (S : LSig) (c : Id) (tps : List Ty) : Option Id :=
-  match S.ctors1 c with
+  if S.quots c then none else match S.ctors1 c with
   | some c' => some c'
   | none => if closedTys (tps.map (tyAt S.tenv)) then S.ctors c (erase_all (tps.map (tyAt S.tenv)))
     else none
@@ -2634,6 +3230,10 @@ theorem ctorAt_spec {S : LSig} {c : Id} {tps : List Ty} {c' : Id} (h : S.ctorAt 
     S.CtorAt c tps c' := by
   unfold LSig.ctorAt at h
   split at h
+  · cases h
+  next hq =>
+  refine ⟨by simpa using hq, ?_⟩
+  split at h
   · next hc => cases h; exact .inl hc
   · split at h
     · next hc => exact .inr ⟨hc, h⟩
@@ -2641,12 +3241,25 @@ theorem ctorAt_spec {S : LSig} {c : Id} {tps : List Ty} {c' : Id} (h : S.ctorAt 
 
 /-- `LSig.CtorAt`, as a check. -/
 def LSig.ctorAtB (S : LSig) (c : Id) (tps : List Ty) (c' : Id) : Bool :=
-  S.ctors1 c == some c' || (closedTys (tps.map (tyAt S.tenv)) &&
-    S.ctors c (erase_all (tps.map (tyAt S.tenv))) == some c')
+  !S.quots c && (S.ctors1 c == some c' || (closedTys (tps.map (tyAt S.tenv)) &&
+    S.ctors c (erase_all (tps.map (tyAt S.tenv))) == some c'))
 
 theorem ctorAtB_spec {S : LSig} {c c' : Id} {tps : List Ty} (h : S.ctorAtB c tps c' = true) :
     S.CtorAt c tps c' := by
   simpa [LSig.ctorAtB, LSig.CtorAt] using h
+
+/-- The function of `LSig.absf` that the constructions of a quotient with the type arguments `tps` are
+lowered to calls of, where these are closed. -/
+def LSig.absAt (S : LSig) (c : Id) (tps : List Ty) : Option (Id × Id × LK) :=
+  if closedTys (tps.map (tyAt S.tenv)) then S.absf c (erase_all (tps.map (tyAt S.tenv))) else none
+
+theorem absAt_spec {S : LSig} {c : Id} {tps : List Ty} {r : Id × Id × LK}
+    (h : S.absAt c tps = some r) : closedTys (tps.map (tyAt S.tenv)) = true ∧
+      S.absf c (erase_all (tps.map (tyAt S.tenv))) = some r := by
+  unfold LSig.absAt at h
+  split at h
+  · next hc => exact ⟨hc, h⟩
+  · cases h
 
 /-- The instance of the constructions of `c` with the type arguments `tps`, where these are closed,
 and the kinds of its fields. -/
@@ -3197,6 +3810,16 @@ inductive TotalK : (Id → Option (Expr × LK)) → Expr → LK → Prop where
   | not {Γ : Id → Option (Expr × LK)} {a : Expr} (ha : TotalK Γ a .bool) : TotalK Γ (.Not a) .bool
   | ite {Γ : Id → Option (Expr × LK)} {c a b : Expr} {k : LK} (hc : TotalK Γ c .bool)
       (ha : TotalK Γ a k) (hb : TotalK Γ b k) : TotalK Γ (.IfExpr c a b) k
+  | and {Γ : Id → Option (Expr × LK)} {es : List Expr} (h : ∀ a ∈ es, TotalK Γ a .bool) :
+      TotalK Γ (.And es) .bool
+  | or {Γ : Id → Option (Expr × LK)} {es : List Expr} (h : ∀ a ∈ es, TotalK Γ a .bool) :
+      TotalK Γ (.Or es) .bool
+  | implies {Γ : Id → Option (Expr × LK)} {a b : Expr} (ha : TotalK Γ a .bool)
+      (hb : TotalK Γ b .bool) : TotalK Γ (.Implies a b) .bool
+  | equals {Γ : Id → Option (Expr × LK)} {a b : Expr} {k : LK} (hk : k = .int ∨ k = .bool)
+      (ha : TotalK Γ a k) (hb : TotalK Γ b k) : TotalK Γ (.Equals a b) .bool
+  | letIn {Γ : Id → Option (Expr × LK)} {x : Id} {a b : Expr} {k k' : LK} (ha : TotalK Γ a k')
+      (hb : TotalK (bindCtx Γ x (some (.Variable x, k'))) b k) : TotalK Γ (.Let x a b) k
   | lambda {Γ : Id → Option (Expr × LK)} (ps : List Param) (b : Expr) :
       TotalK Γ (.Lambda ps b) .any
   | forallQ {Γ : Id → Option (Expr × LK)} (ps : List Param) (b : Expr) :
@@ -3219,6 +3842,15 @@ def totalB : Nat → (Id → Option (Expr × LK)) → Expr → LK → Bool
     | .LessThan a b | .GreaterThan a b | .LessEquals a b | .GreaterEquals a b =>
       Sub .bool k && totalB n Γ a .int && totalB n Γ b .int
     | .Not a => Sub .bool k && totalB n Γ a .bool
+    | .And es | .Or es => Sub .bool k && es.all (totalB n Γ · .bool)
+    | .Implies a b => Sub .bool k && totalB n Γ a .bool && totalB n Γ b .bool
+    | .Equals a b => Sub .bool k && (totalB n Γ a .int && totalB n Γ b .int ||
+        totalB n Γ a .bool && totalB n Γ b .bool)
+    | .Let x a b =>
+      -- the most precise kind of the value of the variable
+      match [LK.int, .bool, .prim, .any].find? (totalB n Γ a) with
+      | some k' => totalB n (bindCtx Γ x (some (.Variable x, k'))) b k
+      | none => false
     | .IfExpr c a b => totalB n Γ c .bool && totalB n Γ a k && totalB n Γ b k
     | .Lambda _ _ | .Forall _ _ => Sub .any k
     | _ => false
@@ -3243,6 +3875,18 @@ theorem totalB_sound : ∀ {n : Nat} {Γ : Id → Option (Expr × LK)} {e : Expr
     case LessEquals => exact .weaken (.le (totalB_sound h.1.2) (totalB_sound h.2)) h.1.1
     case GreaterEquals => exact .weaken (.ge (totalB_sound h.1.2) (totalB_sound h.2)) h.1.1
     case Not => exact .weaken (.not (totalB_sound h.2)) h.1
+    case And => exact .weaken (.and fun a ha => totalB_sound (List.all_eq_true.mp h.2 a ha)) h.1
+    case Or => exact .weaken (.or fun a ha => totalB_sound (List.all_eq_true.mp h.2 a ha)) h.1
+    case Implies => exact .weaken (.implies (totalB_sound h.1.2) (totalB_sound h.2)) h.1.1
+    case Equals =>
+      simp only [Bool.or_eq_true, Bool.and_eq_true] at h
+      rcases h.2 with h2 | h2
+      · exact .weaken (.equals (.inl rfl) (totalB_sound h2.1) (totalB_sound h2.2)) h.1
+      · exact .weaken (.equals (.inr rfl) (totalB_sound h2.1) (totalB_sound h2.2)) h.1
+    case Let =>
+      split at h
+      · next k' hk => exact .letIn (totalB_sound (List.find?_some hk)) (totalB_sound h)
+      · cases h
     case IfExpr => exact .ite (totalB_sound h.1.1) (totalB_sound h.1.2) (totalB_sound h.2)
     case Lambda => exact .weaken (.lambda _ _) h
     case Forall => exact .weaken (.forallQ _ _) h

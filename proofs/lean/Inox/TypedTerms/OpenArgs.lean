@@ -191,7 +191,7 @@ variable [FunTyping] [FunCodes]
 variable {c : BuildSig} {O : Oracle} (hO : O.Sound) {is : List Interpretation}
   {fe : FunctionEquality} {ft : FunctionTypes}
   (hTW : O.TypingWF (.Program c.funs c.ctors c.sorts is fe ft)) {C : Codes} {CT : DCodes} {M : SmtModel}
-  {N : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop}
+  {N : Id → List Ty → Option (Id × List LK)} {Cd : Vals}
 
 include hTW in
 theorem openWays_ok {wits : List ArgWit}
@@ -223,10 +223,10 @@ include hO hTW
 the parameters aren't refuted, to which the context binds these. -/
 theorem openAlts_ok
     (hfk : fkOk false (.Program c.funs c.ctors c.sorts is fe ft) c.fk = true)
-    (hpr : PredEvalOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M c.pr)
+    (hpr : PredEvalOk noGraph c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M c.pr)
     (hap : AppsOk c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M c.apps) {tot : Bool}
     (htot : tot = true → ft = .TotalFunctions ∧
-      HoldsEval O (.Program c.funs c.ctors c.sorts is fe ft))
+      HoldsEval noGraph O (.Program c.funs c.ctors c.sorts is fe ft))
     (hb : BuildXOk c O (.Program c.funs c.ctors c.sorts is fe ft) C CT M)
     {kindTo : KindTo}
     (hkt : KindToOk O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT N Cd kindTo) {known : List TRef}
