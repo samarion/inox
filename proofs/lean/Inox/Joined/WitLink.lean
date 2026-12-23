@@ -113,7 +113,7 @@ theorem witF_apps {G : Graph} {O : Oracle} (hO : O.Sound) {Ps P : Program} {K : 
 where the applications of the values of the expressions `p.1` and `p.2.1` differ, unless these two
 values are of one class at the type `p.2.2.2`; where functions are total (`tot`), both applications
 have values. -/
-def DiffAt (O : Oracle) (P : Program) (tot : Bool) (bs : List Binding)
+def DiffAt [ByResults] (O : Oracle) (P : Program) (tot : Bool) (bs : List Binding)
     (p : Expr × Expr × List Id × Ty) : Prop :=
   ∃ n fv gv xs, feval noGraph O P n (.Env [] bs) p.1 = .Ok fv ∧
     feval noGraph O P n (.Env [] bs) p.2.1 = .Ok gv ∧
@@ -145,7 +145,7 @@ theorem partAt_vars {O : Oracle} {R R' : InputRead} (hP : R'.program = R.program
 
 /-- The values `vs` of the variables of the input are as the link `L` says of the function values
 of `Link.dw` and of the parts of `Link.parts`. -/
-def WitFIn (O : Oracle) (R : InputRead) (L : Link) (vs : List Value) : Prop :=
+def WitFIn [ByResults] (O : Oracle) (R : InputRead) (L : Link) (vs : List Value) : Prop :=
   ∀ bs, bind_all (R.vars.map Prod.fst) vs = .Ok bs →
     (∀ p ∈ L.dw, DiffAt O R.program R.total bs p) ∧ ∀ d ∈ L.parts, PartAt O R bs d
 

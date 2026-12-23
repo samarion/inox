@@ -22,6 +22,7 @@ open Inox.Semantics Inox.Bridge Inox.Lowered Inox.Classes Inox.Encoded
 
 set_option linter.unusedSectionVars false
 variable {O : Oracle} {P : Program} {cd : Ty → Value → Int} {K : CMap} {CT : DCodes}
+  {br : ByResults} [NotByResults]
 
 /-! ## The parts of coded values -/
 
@@ -166,7 +167,7 @@ theorem typed_of_low_class {E : List Binding} {T : Ty}
   rw [erase_erase] at tv
   have tu := tcv_of_has_type_nil hO hTW hF ht hu
   exact has_type_of_csame hO hTW hX hGT (Γ := []) (fun _ => envV_nil _)
-    (ctOk_sound hT) ((coded_csame hC hK (erase_erase T) tu tv ha hb hc).resolve_right hn)
+    (ctOk_sound hT) ((coded_csame hC hK (erase_erase T) (.off tu) (.off tv) ha hb hc).resolve_right hn)
     tv hu hv
 
 mutual
@@ -189,14 +190,14 @@ theorem typed_of_low {E : List Binding} : ∀ {T : Ty},
     have tv := tcv_of_has_type_nil hO hTW hF ((hasTyOk_erase _).trans ht) hv
     rw [erase_erase] at tv
     have tu := tcv_of_has_type_nil hO hTW hF ht hu.1
-    have hs := (coded_csame hC hK (erase_erase B) tu tv ha hb hc).resolve_right hn
+    have hs := (coded_csame hC hK (erase_erase B) (.off tu) (.off tv) ha hb hc).resolve_right hn
     have hE : CEnv O P [] E E := cenv_nil _ _
     have hE' := cenv_cons hE x (sameW_mono (fun _ hW => .inl hW) hs)
     have hp := predCheck_sound hT.2
     have hself := cenv_self hE'
     simp only [env_bind] at hu ⊢
     exact (holds_iff_evals hO hTW hGT hp hself.2.tenvq).2
-      ((evals_cenv (runs_of_sound hO hTW) hGT hp hE').1 ((holds_iff_evals hO hTW hGT hp hself.1.tenvq).1 hu.2))
+      ((evals_cenv NotByResults.off (runs_of_sound hO hTW) hGT hp hE').1 ((holds_iff_evals hO hTW hGT hp hself.1.tenvq).1 hu.2))
   | .TupleType Ts, hT =>
     simp only [deepOk] at hT
     simp only [HasTyOk] at ht

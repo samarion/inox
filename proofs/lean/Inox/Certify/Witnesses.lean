@@ -25,6 +25,8 @@ open Inox.Extend Inox.TypedTerms Inox.Fresh
 set_option linter.unusedSectionVars false
 set_option linter.concreteInstances false
 
+variable [ByResults]
+
 /-! ## The lambdas of the query -/
 
 /-- Inox types the closures of the lambda that the variable `c` of the query names, and the link

@@ -33,7 +33,7 @@ theorem freeBodies_inBs : freeBodies R r (L.withInBs bs) = freeBodies R r L := r
 
 theorem linkProgram_inBs : linkProgram R r (L.withInBs bs) = linkProgram R r L := rfl
 
-theorem falseQ_inBs (S : LSig) (D : List Data) (Sq : List Sig) (Γt : List (Id × Ty))
+theorem falseQ_inBs [ByResults] (S : LSig) (D : List Data) (Sq : List Sig) (Γt : List (Id × Ty))
     (τok : TypGuards) (cg : List (Ty × Id × Bool)) (ω : List (Id × Id)) :
     falseQ S R (L.withInBs bs) D Sq Γt τok cg ω = falseQ S R L D Sq Γt τok cg ω := by
   funext n
@@ -113,24 +113,24 @@ theorem truthVarOf_inBs : truthVarOf R r (L.withInBs bs) = truthVarOf R r L := b
   simp only [truth_inBs]
 
 set_option maxHeartbeats 1000000 in
-theorem plowR_inBs : plowR R r (L.withInBs bs) = plowR R r L := by
+theorem plowR_inBs [ByResults] : plowR R r (L.withInBs bs) = plowR R r L := by
   funext q q'
   unfold plowR
   simp only [falseQ_inBs, typGuards_inBs, guardOkN_inBs, truthVarOf_inBs, sig_inBs, ctx_inBs,
     linkProgram_inBs]
   rfl
 
-theorem plowTo_inBs : plowTo R r (L.withInBs bs) = plowTo R r L := by
+theorem plowTo_inBs [ByResults] : plowTo R r (L.withInBs bs) = plowTo R r L := by
   funext q q'
   unfold plowTo
   simp only [plowR_inBs]
 
-theorem plowOk_inBs : plowOk R r (L.withInBs bs) = plowOk R r L := by
+theorem plowOk_inBs [ByResults] : plowOk R r (L.withInBs bs) = plowOk R r L := by
   funext q
   unfold plowOk
   simp only [plowTo_inBs]
 
-theorem truthDefOk_inBs : truthDefOk R r (L.withInBs bs) = truthDefOk R r L := by
+theorem truthDefOk_inBs [ByResults] : truthDefOk R r (L.withInBs bs) = truthDefOk R r L := by
   funext q
   unfold truthDefOk truthDef
   simp only [truth_inBs, sig_inBs, ctx_inBs, linkProgram_inBs, typGuards_inBs,
@@ -224,7 +224,7 @@ theorem lamFree_inBs : lamFree R r (L.withInBs bs) = lamFree R r L := by
 
 set_option maxHeartbeats 1000000 in
 /-- No check reads the solution of the input that the link carries. -/
-theorem linkCheckAt_inBs : linkCheckAt R r (L.withInBs bs) = linkCheckAt R r L := by
+theorem linkCheckAt_inBs [ByResults] : linkCheckAt R r (L.withInBs bs) = linkCheckAt R r L := by
   unfold linkCheckAt linkCheckWith qArms
   simp only [sig_inBs, ctx_inBs, wkeys_inBs, refinements_inBs, freeBodies_inBs, linkProgram_inBs,
     lowerOkW_inBs, plowOk_inBs, typGuards_inBs, typedAsmsOk_inBs, strippedOk_inBs, typFnsCheck_inBs,

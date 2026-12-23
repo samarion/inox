@@ -1,0 +1,66 @@
+/- Copyright 2009-2026 EPFL, Lausanne -/
+import Inox.Joined.Applications
+import Inox.Joined.PerType
+
+/-!
+# The checks of the classes by results
+
+Where the questions about the types of the admitted closures are determined (`TypesDet`), the
+semantics gives the types of `toldTy` exactly to the values of the classes by results
+(`resultsOk_of_det`), and `perLinkCheck` checks that a link reads function values of such types only
+(`perLink_of_check`).
+-/
+
+namespace Inox.Joined
+
+open Inox.Semantics Inox.Bridge
+
+/-- The semantics gives the types of `toldTy` exactly to the values of the classes by results. -/
+theorem resultsOk_of_det [ByResults] {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P)
+    (on : ByResults.on) (hD : TypesDet O P) : ResultsOk O P where
+  told T hT E v := by
+    simp only [toldTy, Bool.true_and, Bool.or_eq_true] at hT
+    rcases hT with hT | hT
+    · refine (has_type_told hO hTW (by simp [toldTy, hT]) E v).trans ⟨val_fo (sh_fo hT), And.left⟩
+    · exact (has_type_iff_per hO hTW hD (applyMono_withAnswers hO O.answer) hT E v).trans
+        ⟨fun h => ⟨perT_tcv _ _ _ h, fun _ => h⟩, fun h => h.2 on⟩
+  adm _ := admitsSame_of hTW.admits
+
+/-- The types of the function values that the link reads are ones whose values the semantics tells,
+and that the relation of the classes speaks of, as the types of the variables that lambdas capture. -/
+def perLinkCheck (R : InputRead) (L : Link) : Bool :=
+  (L.resGs.all fun g => (L.appTy R g).all fun T =>
+    toldTy true R.ctors R.sorts (erase T) && perTy (defsProg R.funs R.ctors R.sorts) (erase T)) &&
+  L.lt.all fun p => perTy (defsProg R.funs R.ctors R.sorts) (erase p.2)
+
+theorem perLinkCheck_interps (R : InputRead) (is : List Interpretation) (L : Link) :
+    perLinkCheck { R with interps := is } L = perLinkCheck R L := rfl
+
+theorem perLink_of_check [ByResults] {O : Oracle} {R : InputRead} {L : Link}
+    (hR : ByResults.on → ResultsOk O R.program) (h : ByResults.on → perLinkCheck R L = true) :
+    PerLink O R L := by
+  have app : ByResults.on → ∀ g T, L.appTy R g = some T →
+      toldTy true R.ctors R.sorts (erase T) = true ∧ perTy R.program (erase T) = true := by
+    intro on g T hT
+    have h := h on
+    simp only [perLinkCheck, Bool.and_eq_true, List.all_eq_true] at h
+    have := h.1 g (appTy_resGs hT)
+    simp only [hT, Option.all_some, Bool.and_eq_true] at this
+    exact ⟨this.1, (perTy_defs _).trans this.2⟩
+  refine ⟨hR, app, fun on x T hT => ?_⟩
+  simp only [Link.laTy] at hT
+  split at hT
+  · split at hT
+    · next hl =>
+      split at hT
+      · cases hT
+        have h := h on
+        simp only [perLinkCheck, Bool.and_eq_true, List.all_eq_true] at h
+        exact (perTy_defs _).trans (h.2 _ (Inox.Lowered.mem_of_lookup hl))
+      · cases hT
+    · cases hT; simp [erase, perTy, foTy]
+  · split at hT
+    · next hg => cases hT; exact (app on _ _ hg).2
+    · cases hT
+
+end Inox.Joined

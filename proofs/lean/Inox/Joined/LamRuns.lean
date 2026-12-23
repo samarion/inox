@@ -123,7 +123,7 @@ theorem fapply_of_appFun {O : Oracle} (hO : O.Sound) {R : InputRead} (hD : Decid
   simp only [erase] at hwv
   have hargs : RelTs (CSame O R.program) (erase_all Ts) xs xs := relTs_self hS
   obtain ⟨m, r, hr, hrr⟩ := csame_apply hO hTW hwv hargs hn
-  exact ⟨xs, m, r, hW, fapply_of_apply hO hD hr, (csame_self hrr).2 O world_self⟩
+  exact ⟨xs, m, r, hW, fapply_of_apply hO hD hr, (csame_self hrr).2.tcv⟩
 
 /-! ## The arguments -/
 
@@ -490,7 +490,8 @@ theorem runs_of_answer {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
   have hTe := Option.some.inj (hT.symm.trans hl.ty)
   subst hTe
   have hjT : TypedCodeOf O R.program cd (.FunctionType Ts U) w i :=
-    ⟨by simpa [Link.dTy, hl.ty] using codeOf_codesAt hj hB, hw.2⟩
+    ⟨by simpa [Link.dTy, hl.ty] using codeOf_codesAt hj hB,
+      by simpa [Link.dTy, hl.ty] using codeTy_val hcd⟩
   obtain ⟨u, hu⟩ := wrapF_ok (hgf ▸ hans)
   obtain ⟨as, m, r, ⟨hH, ws2, hse, hvk⟩, hr, hrr⟩ :=
     fapply_of_appFun hO hD hTW hC hjT hu

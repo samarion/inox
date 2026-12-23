@@ -1,4 +1,5 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
+import Inox.Joined.ByResults
 import Inox.Joined.ChainRuns
 import Inox.Joined.Per
 
@@ -15,10 +16,6 @@ both ways and equivalence, are steps of these ones between values that are relat
 namespace Inox.Joined
 
 open Inox.Semantics Inox.Bridge
-
-/-- Whether the classes of the codes relate functions by their results. -/
-class ByResults where
-  on : Prop
 
 variable {O : Oracle} {P : Program}
 

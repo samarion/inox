@@ -18,6 +18,8 @@ open Inox.Joined Inox.Semantics Inox.Bridge Inox.Lowered Logos
 open Eo SmtEval Smtm Inox.Fresh Inox.Extend
 open Inox.TypedTerms
 
+variable [ByResults]
+
 /-- The variables of the query that name lambdas of `Link.lc` have in `bs` the codes of closures of
 these (`Inox.Lowered.LamVar`). -/
 def LamVars (O : Oracle) (R : InputRead) (L : Link) (bs : List Binding) : Prop :=

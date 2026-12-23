@@ -43,7 +43,8 @@ theorem perTy_of_kn : ∀ (T : Ty), Kn P T → perTy P T = true
     simp only [Kn, knTy, Bool.and_eq_true] at h
     simp only [perTy]
     exact sh_fo h.1
-theorem perTys_of_kn : ∀ (Ts : List Ty), knTys (pCs P) (pSs P) Ts = true → perTys P Ts = true
+theorem perTys_of_kn : ∀ (Ts : List Ty), knTys (pSs P) (shSorts (pCs P) (pSs P)) (tcvSorts (pCs P) (pSs P)) Ts = true →
+    perTys P Ts = true
   | [], _ => rfl
   | T :: Ts, h => by
     simp only [knTys, Bool.and_eq_true] at h
@@ -107,13 +108,15 @@ section
 variable (hO : O.Sound) (hTW : O.TypingWF P) (hD : TypesDet O P) (hA : ApplyMono O P)
 
 /-- What `has_type_iff_per` and `same_iff_per` say of the type `T`. -/
-def PerOk (hO : O.Sound) (P : Program) (T : Ty) : Prop :=
+def PerOk (O : Oracle) (P : Program) (T : Ty) : Prop :=
   (∀ E v, O.has_type P (.Env [] E) v T = true ↔ PerT (fnSpec O P) T v v) ∧
   ∀ a b, O.has_type P (.Env [] []) a T = true → O.has_type P (.Env [] []) b T = true →
     ((∀ n, sameR O P n a b) ↔ PerT (fnSpec O P) T a b)
 
+include hO
+
 include hTW in
-theorem perL_self_iff {Ts : List Ty} (h : ∀ T ∈ Ts, PerOk hO P T) (E : List Binding)
+theorem perL_self_iff {Ts : List Ty} (h : ∀ T ∈ Ts, PerOk O P T) (E : List Binding)
     (vs : List Value) :
     O.have_types P (.Env [] E) vs Ts = true ↔ PerL (fnSpec O P) Ts vs vs := by
   rw [Inox.Lowered.have_types_iff hO hTW]
@@ -126,7 +129,8 @@ theorem perL_self_iff {Ts : List Ty} (h : ∀ T ∈ Ts, PerOk hO P T) (E : List 
       simp only [List.forall₂_cons, PerL, (h T (.head _)).1 E v,
         ih fun U hU => h U (.tail _ hU)]
 
-theorem perL_same_iff {Ts : List Ty} (h : ∀ T ∈ Ts, PerOk hO P T) :
+omit hO in
+theorem perL_same_iff {Ts : List Ty} (h : ∀ T ∈ Ts, PerOk O P T) :
     ∀ vs ws, PerL (fnSpec O P) Ts vs vs → PerL (fnSpec O P) Ts ws ws →
       ((∀ n, 0 < n → List.Forall₂ (sameR O P n) vs ws) ↔ PerL (fnSpec O P) Ts vs ws) := by
   induction Ts with
@@ -145,7 +149,7 @@ theorem perL_same_iff {Ts : List Ty} (h : ∀ T ∈ Ts, PerOk hO P T) :
 
 include hTW hD hA in
 theorem perOk_fn {Ts : List Ty} {U : Ty} (hT : Kn P (.FunctionType Ts U))
-    (h : ∀ T ∈ Ts, PerOk hO P T) (hU : PerOk hO P U) : PerOk hO P (.FunctionType Ts U) := by
+    (h : ∀ T ∈ Ts, PerOk O P T) (hU : PerOk O P U) : PerOk O P (.FunctionType Ts U) := by
   have hEr := knTy_erase _ hT
   have hE := hEr
   simp only [erase, Ty.FunctionType.injEq] at hE
@@ -193,10 +197,10 @@ theorem perOk_fn {Ts : List Ty} {U : Ty} (hT : Kn P (.FunctionType Ts U))
     · intro hc hp
       have h1 := perL_trans hp (perL_symm hp)
       have h2 := perL_trans (perL_symm hp) hp
-      exact hc ((perL_self_iff hO hTW h [] vs).2 h1) ((perL_self_iff hO hTW h [] ws).2 h2) ((perL_same_iff hO h vs ws h1 h2).2 hp)
+      exact hc ((perL_self_iff hO hTW h [] vs).2 h1) ((perL_self_iff hO hTW h [] ws).2 h2) ((perL_same_iff h vs ws h1 h2).2 hp)
     · intro hc h1 h2 hs
       rw [perL_self_iff hO hTW h] at h1 h2
-      exact hc ((perL_same_iff hO h vs ws h1 h2).1 hs)
+      exact hc ((perL_same_iff h vs ws h1 h2).1 hs)
   have self : ∀ E v, O.has_type P (.Env [] E) v (.FunctionType Ts U) = true ↔
       PerT (fnSpec O P) (.FunctionType Ts U) v v := by
     intro E v
@@ -312,7 +316,7 @@ theorem perOk_fn {Ts : List Ty} {U : Ty} (hT : Kn P (.FunctionType Ts U))
     · exact same_zero (by omega) _ _
 
 include hTW in
-theorem perOk_tuple {Ts : List Ty} (h : ∀ T ∈ Ts, PerOk hO P T) : PerOk hO P (.TupleType Ts) := by
+theorem perOk_tuple {Ts : List Ty} (h : ∀ T ∈ Ts, PerOk O P T) : PerOk O P (.TupleType Ts) := by
   have self : ∀ E v, O.has_type P (.Env [] E) v (.TupleType Ts) = true ↔
       PerT (fnSpec O P) (.TupleType Ts) v v := by
     intro E v
@@ -330,7 +334,7 @@ theorem perOk_tuple {Ts : List Ty} (h : ∀ T ∈ Ts, PerOk hO P T) : PerOk hO P
   cases e
   obtain ⟨ws, _, rfl, e, hb⟩ := hb
   cases e
-  simp only [Value.TupleV.injEq, exists_and_left, exists_eq_left', ← perL_same_iff hO h vs ws ha hb]
+  simp only [Value.TupleV.injEq, exists_and_left, exists_eq_left', ← perL_same_iff h vs ws ha hb]
   refine ⟨fun hs n hn => (same_tuple hn).1 (hs n), fun hs n => ?_⟩
   by_cases hn : 0 < n
   · exact (same_tuple hn).2 (hs n hn)
@@ -339,7 +343,7 @@ theorem perOk_tuple {Ts : List Ty} (h : ∀ T ∈ Ts, PerOk hO P T) : PerOk hO P
 include hTW in
 theorem perOk_sh {T : Ty} (h : Sh P T)
     (hT : ∀ a b, PerT (fnSpec O P) T a b ↔ valTy (pCs P) (pSs P) T a = true ∧
-      valTy (pCs P) (pSs P) T b = true ∧ canonD a = canonD b) : PerOk hO P T := by
+      valTy (pCs P) (pSs P) T b = true ∧ canonD a = canonD b) : PerOk O P T := by
   have hv := fun E v => has_type_sh hO hTW hTW _ T v E (Nat.lt_succ_self _) h
   refine ⟨fun E v => by simp [hv, hT], fun a b ha hb => ?_⟩
   rw [hv] at ha hb
@@ -350,7 +354,7 @@ theorem perOk_sh {T : Ty} (h : Sh P T)
   · exact same_zero (by omega) _ _
 
 include hTW hD hA in
-theorem perOk : ∀ (T : Ty), Kn P T → PerOk hO P T
+theorem perOk : ∀ (T : Ty), Kn P T → PerOk O P T
   | .FunctionType Ts U, h => by
     have h' := h
     simp only [Kn, knTy, Bool.and_eq_true, knTys_iff] at h'

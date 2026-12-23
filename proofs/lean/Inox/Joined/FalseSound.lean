@@ -21,7 +21,7 @@ open Inox.Semantics Inox.Bridge Inox.Lowered
 
 section Kinds
 
-variable {O : Oracle} {P : Program} {G : Graph} {Pq : Program} {D : List Data} {Sq : List Sig}
+variable {O : Oracle} {P : Program} {br : ByResults} {G : Graph} {Pq : Program} {D : List Data} {Sq : List Sig}
   {Γq : List (Id × Ty)} {env' : Env} {R : InputRead} {L : Link}
 
 /-- How the link relates the operands of extensional equalities to their values in the query: by
@@ -138,7 +138,7 @@ theorem fkR_relK {O : Oracle} {P : Program} {S : LSig} {R : InputRead} {L : Link
     {X : LK → Value → Value → Prop} {Ev : Value → Prop} (hO : O.Sound) {P' : Program}
     (hTW : O.TypingWF P') (hEC : O.ExtCoherent) (hE : IsExt P)
     (hTy : ∀ a v, opTyped R L Γ Δ a (kindTy R L k) = true →
-      fevalA A noGraph O P f (.Env [] vars) a = .Ok v → TCV O P (erase (kindTy R L k)) v)
+      fevalA A noGraph O P f (.Env [] vars) a = .Ok v → CVal O P (erase (kindTy R L k)) v)
     (hOp : ∀ a v, fkE S R L all D Sq Γt Γ Δ a a' k = true →
       fevalA A noGraph O P f (.Env [] vars) a = .Ok v → ∃ v', RelO O P (kindTy R L) X k v v' ∧ Ev v')
     {a : Expr} {v : Value} (hk : fkR S R L all D Sq Γt Γ Δ a a' k = true)
@@ -465,7 +465,7 @@ variable {G : Graph} {O : Oracle} {Ps Pq : Program} {S : LSig} {R : InputRead} {
   (hTy : ∀ B Γ Δ vars a U f v,
     EnvOk G O Pq S.cmap C S.kinds Cd B Γ (.Env [] vars) env' CT → DeclV O Ps Δ vars →
     opTyped R L Γ Δ a U = true → feval noGraph O Ps f (.Env [] vars) a = .Ok v →
-    TCV O Ps (erase U) v)
+    CVal O Ps (erase U) v)
   (hX : R.extEq = true → ExtX O Ps Pq X)
   (hXS : R.extEq = true → ExtS O Ps Pq (RelO O Ps (kindTy R L) X))
   -- the declared types are those of the input

@@ -34,6 +34,8 @@ open Inox.Extend
 set_option linter.unusedSectionVars false
 set_option linter.concreteInstances false
 
+variable [ByResults]
+
 /-- The lambda of the input that the variable `c` of the query names, with the function that its
 applications call, and whether `c` is a closure that applies the code of the lambda rather than
 this code. -/

@@ -41,7 +41,7 @@ open Inox.Semantics Inox.Bridge Inox.Lowered Inox.Simplified
 
 set_option linter.unusedSectionVars false
 set_option linter.concreteInstances false
-variable [FunTyping]
+variable [FunTyping] {br : ByResults} [NotByResults]
 attribute [local instance] FunCodes.classes
 
 /-- The lowering `v'` of `v` at the kind `k` determines that `v` is of the type `T` in `env`: where
@@ -184,7 +184,7 @@ theorem lowDecides_fn {D : List Data} (hO : O.Sound) (hTW : O.TypingWF R.program
   obtain ⟨tu, ps1, b1, e1, rfl⟩ := clo hfn rfl hu.1
   have hu := hu.2
   suffices h : CodeR (L.fnCodes O cd R (codesT O R.program cd) T) (.ClosureV ps1 b1 e1) (.IntV j) from
-    codeOf_csame hC (codeOf_fnCodes hg h) (codeOf_erase hd hj) tu tv
+    codeOf_csame hC (codeOf_fnCodes hg h) (codeOf_erase hd hj) (.off tu) (.off tv)
   rcases hkg with rfl | ⟨n, rfl⟩
   · obtain ⟨rfl, -⟩ | ⟨qs, rfl⟩ := hv'
     · have hk1 : k0 = .code g ∨ k0 = .any := by
@@ -301,7 +301,7 @@ theorem lowDecides_fo {D : List Data} (hD : DataOk D) {S : List Id}
   have hc : canonD u = canonD v := low_canonD hK hfo (erase_erase T) tu tv hu.2 hvk
     ((trV_canonD hD hu' hv' (foV_qArg hD hS _ _ hA hu') (foV_qArg hD hS _ _ hA hv')).mp he)
   have same : ∀ W, SameO W P (erase T) u v := fun _ =>
-    sameO_tr (.perm hfo wu wv hc) (.perm hfo wv wu hc.symm) (tcv_oracle tu) (tcv_oracle tv)
+    sameO_tr (.perm hfo wu wv hc) (.perm hfo wv wu hc.symm) (.off (tcv_oracle tu)) (.off (tcv_oracle tv))
   have env : ∀ W, CEnv W P Γ vars vars := fun _ => cenv_refl (hE _)
   exact has_type_csame hO hTW hGT T hT (fun _ => rfl) (.inl rfl) (fun h => by cases h)
     (fun _ => rfl) (env _) (fun _ => env _) (fun _ => same _) (fun _ => same _) tv hu.1 fun _ => hv

@@ -187,29 +187,29 @@ variable [br]
 
 /-- A value that the classes speak of: one of type-checked closures, the same as itself as a function
 where the classes go by results. -/
-def Val (O : Oracle) (P : Program) (T : Ty) (v : Value) : Prop :=
+def CVal (O : Oracle) (P : Program) (T : Ty) (v : Value) : Prop :=
   TCV O P T v ∧ (ByResults.on → PerS O P T v v)
 
-/-- `Val` position by position. -/
-def Vals (O : Oracle) (P : Program) (Ts : List Ty) (vs : List Value) : Prop :=
+/-- `CVal` position by position. -/
+def CVals (O : Oracle) (P : Program) (Ts : List Ty) (vs : List Value) : Prop :=
   TCVL O P Ts vs ∧ (ByResults.on → PerL (fnSpec O P) Ts vs vs)
 
 /-- Types that the semantics gives exactly the values that the classes speak of. -/
 def ArgsVal (O : Oracle) (P : Program) (Ts : List Ty) : Prop :=
-  ∀ xs, O.have_types P (.Env [] []) xs Ts = true ↔ Vals O P Ts xs
+  ∀ xs, O.have_types P (.Env [] []) xs Ts = true ↔ CVals O P Ts xs
 
 theorem argsVal_off (off : ¬ByResults.on) {Ts : List Ty} (h : ArgsTold O P Ts) : ArgsVal O P Ts :=
   fun xs => (h xs).trans ⟨fun h => ⟨h, fun on => (off on).elim⟩, And.left⟩
 
 theorem vals_cons {T : Ty} {Ts : List Ty} {v : Value} {vs : List Value}
-    (h : Vals O P (T :: Ts) (v :: vs)) : Val O P T v ∧ Vals O P Ts vs := by
+    (h : CVals O P (T :: Ts) (v :: vs)) : CVal O P T v ∧ CVals O P Ts vs := by
   obtain ⟨h1, h2⟩ := h
   cases h1 with | cons h t =>
   simp only [PerL] at h2
   exact ⟨⟨h, fun on => (h2 on).1⟩, t, fun on => (h2 on).2⟩
 
-theorem val_tuple {Ts : List Ty} {v : Value} (h : Val O P (.TupleType Ts) v) :
-    ∃ xs, v = .TupleV xs ∧ Vals O P Ts xs := by
+theorem val_tuple {Ts : List Ty} {v : Value} (h : CVal O P (.TupleType Ts) v) :
+    ∃ xs, v = .TupleV xs ∧ CVals O P Ts xs := by
   obtain ⟨xs, rfl, hx⟩ := tcv_tuple h.1
   refine ⟨xs, rfl, hx, fun on => ?_⟩
   have h := h.2 on
@@ -217,18 +217,78 @@ theorem val_tuple {Ts : List Ty} {v : Value} (h : Val O P (.TupleType Ts) v) :
   obtain ⟨_, _, e1, e2, h⟩ := h
   cases e1; cases e2; exact h
 
-theorem val_fo {T : Ty} (hT : FoTy P T) {v : Value} (h : TCV O P T v) : Val O P T v :=
+/-- The classes don't go by results: what the typing symbols of types with contracts say is known
+for these classes only. -/
+class NotByResults [br : ByResults] : Prop where
+  off : ¬br.on
+
+/-- Then the classes speak of all values of type-checked closures. -/
+theorem CVal.off [NotByResults] {T : Ty} {v : Value} (h : TCV O P T v) : CVal O P T v :=
+  ⟨h, fun on => (NotByResults.off on).elim⟩
+
+theorem CVals.off [NotByResults] {Ts : List Ty} {vs : List Value} (h : TCVL O P Ts vs) :
+    CVals O P Ts vs := ⟨h, fun on => (NotByResults.off on).elim⟩
+
+theorem val_fo {T : Ty} (hT : FoTy P T) {v : Value} (h : TCV O P T v) : CVal O P T v :=
   ⟨h, fun _ => perT_self_fo hT h⟩
 
-theorem SelfT.val {T : Ty} {v : Value} (h : SelfT O P T v) : Val O P T v := h O world_self
+theorem SelfT.val {T : Ty} {v : Value} (h : SelfT O P T v) : CVal O P T v := h O world_self
 
-/-- Where the program compares functions, they are the values of a class. -/
-theorem Val.selfT (hE : IsExt P) {T : Ty} {v : Value} (h : Val O P T v) : SelfT O P T v :=
-  fun _ hW => world_ext hE hW ▸ h
+/-- They are the values of a class. -/
+theorem CVal.selfT {T : Ty} {v : Value} (h : CVal O P T v) : SelfT O P T v := selfT_of_tcv h.1 h.2
 
-theorem Vals.selfTs (hE : IsExt P) {Ts : List Ty} {vs : List Value} (h : Vals O P Ts vs) :
-    SelfTs O P Ts vs :=
-  fun _ hW => world_ext hE hW ▸ h
+theorem CVals.selfTs {Ts : List Ty} {vs : List Value} (h : CVals O P Ts vs) : SelfTs O P Ts vs :=
+  fun _ hW => ⟨tcvl_oracle h.1, fun on => world_on on hW ▸ h.2 on⟩
+
+theorem csame_val {T : Ty} {a b : Value} (h : CSame O P T a b) : CVal O P T a ∧ CVal O P T b :=
+  ⟨(csame_self h).1.val, (csame_self h).2.val⟩
+
+theorem vals_iff_forall₂ : ∀ {Ts : List Ty} {xs : List Value},
+    CVals O P Ts xs ↔ List.Forall₂ (fun x T => CVal O P T x) xs Ts
+  | [], [] => ⟨fun _ => .nil, fun _ => ⟨.nil, fun _ => by simp only [PerL]⟩⟩
+  | T :: Ts, x :: xs => by
+    rw [List.forall₂_cons, ← vals_iff_forall₂ (Ts := Ts)]
+    refine ⟨vals_cons, fun ⟨h, t⟩ => ⟨.cons h.1 t.1, fun on => ?_⟩⟩
+    simp only [PerL]
+    exact ⟨h.2 on, t.2 on⟩
+  | [], _ :: _ => ⟨fun h => (by cases h.1), fun h => (by cases h)⟩
+  | _ :: _, [] => ⟨fun h => (by cases h.1), fun h => (by cases h)⟩
+
+/-- The fields of data, whose types are first-order where the classes go by results. -/
+theorem val_adt {s : Id} {tps : List Ty} {v : Value} (h : CVal O P (.ADTType s tps) v) :
+    ∃ c xs Fs, v = .ADTV c tps xs ∧ ctorTys (pCs P) (pSs P) s tps c = some Fs ∧
+      CVals O P (erase_all Fs) xs ∧ (ByResults.on → FoTy P (.ADTType s tps)) := by
+  obtain ⟨c, xs, Fs, rfl, hF, hx⟩ := tcv_adt h.1
+  have hfo : ByResults.on → FoTy P (.ADTType s tps) := fun on => by
+    have h := h.2 on
+    simp only [PerT] at h
+    exact h.1
+  exact ⟨c, xs, Fs, rfl, hF, ⟨hx, fun on => perL_self_fo (foTys_all.1 (ctorTys_foTys hF (hfo on))) hx⟩, hfo⟩
+
+/-- The elements of sets, whose types are first-order where the classes go by results. -/
+theorem val_set {T : Ty} {v : Value} (h : CVal O P (.SetType T) v) :
+    ∃ t xs, v = .SetV t xs ∧ (∀ x ∈ xs, CVal O P T x) ∧ storedOk T t xs = true ∧
+      (ByResults.on → FoTy P T) := by
+  obtain ⟨t, xs, rfl, hx, ho⟩ := tcv_set h.1
+  have hfo : ByResults.on → FoTy P T := fun on => by
+    have h := h.2 on
+    simp only [PerT, foTy] at h
+    exact h.1
+  exact ⟨t, xs, rfl, fun x hm => ⟨hx x hm, fun on => perT_self_fo (hfo on) (hx x hm)⟩, ho, hfo⟩
+
+/-- The entries of maps, whose types are first-order where the classes go by results. -/
+theorem val_map {K V : Ty} {v : Value} (h : CVal O P (.MapType K V) v) :
+    ∃ k t xs d, v = .MapV k t xs d ∧
+      (∀ k w, MapEntry.MapEntry k w ∈ xs → CVal O P K k ∧ CVal O P V w) ∧ CVal O P V d ∧
+      (storedOk K k (map_keys xs) = true ∧ erase t = erase V) ∧ (ByResults.on → FoTy P V) := by
+  obtain ⟨k, t, xs, d, rfl, hx, hd, ho⟩ := tcv_map h.1
+  have hfo : ByResults.on → FoTy P K ∧ FoTy P V := fun on => by
+    have h := h.2 on
+    simp only [PerT, foTy, Bool.and_eq_true] at h
+    exact h.1
+  exact ⟨k, t, xs, d, rfl, fun k w hm => ⟨⟨(hx k w hm).1, fun on => perT_self_fo (hfo on).1 (hx k w hm).1⟩,
+    (hx k w hm).2, fun on => perT_self_fo (hfo on).2 (hx k w hm).2⟩,
+    ⟨hd, fun on => perT_self_fo (hfo on).2 hd⟩, ho, fun on => (hfo on).2⟩
 
 /-- The first-order types, tuples of types of `ExtT`, and types of functions to such types whose
 parameters are of types that the semantics gives exactly the values that the classes speak of. -/
@@ -262,7 +322,7 @@ include hO hE hEC
 that the semantics gives exactly the values that the classes speak of. -/
 theorem ext_fn {Ts : List Ty} {U : Ty} (hTs : ArgsVal O P Ts) {f g : Value}
     (hf : TCV O P (.FunctionType Ts U) f) (hg : TCV O P (.FunctionType Ts U) g) :
-    O.ext_equal P f g = true ↔ ∀ xs, Vals O P Ts xs →
+    O.ext_equal P f g = true ↔ ∀ xs, CVals O P Ts xs →
       ((∀ a, ¬Has O P f xs a) ∧ ∀ a, ¬Has O P g xs a) ∨
       ∃ a c, Has O P f xs a ∧ Has O P g xs c ∧ O.ext_equal P a c = true := by
   obtain ⟨ps, b, e, rfl⟩ := tcv_closure hf
@@ -272,8 +332,8 @@ theorem ext_fn {Ts : List Ty} {U : Ty} (hTs : ArgsVal O P Ts) {f g : Value}
 
 omit hEC hE in
 include hTW in
-theorem has_val {Ts : List Ty} {U : Ty} {f : Value} (hf : Val O P (.FunctionType Ts U) f)
-    {xs : List Value} (hx : Vals O P Ts xs) {a : Value} (ha : Has O P f xs a) : Val O P U a := by
+theorem has_val {Ts : List Ty} {U : Ty} {f : Value} (hf : CVal O P (.FunctionType Ts U) f)
+    {xs : List Value} (hx : CVals O P Ts xs) {a : Value} (ha : Has O P f xs a) : CVal O P U a := by
   obtain ⟨n, ha⟩ := ha
   exact results_self (worlds_one (runs_of_sound hO hTW)) (fun _ h => h ▸ hf) (fun _ h => h ▸ hx) ha O rfl
 
@@ -318,7 +378,7 @@ theorem extLeaf_ok (off : ¬ByResults.on) : LeafOk O P (some (extLeaf O P)) := b
   | fo h => simp [FoTy, foTy] at h
   | fn hTs hU =>
   have hy := (trlq_extLeaf hxy).2
-  have val : ∀ {T : Ty} {v : Value}, TCV O P T v → Val O P T v := fun h => ⟨h, fun on => (off on).elim⟩
+  have val : ∀ {T : Ty} {v : Value}, TCV O P T v → CVal O P T v := fun h => ⟨h, fun on => (off on).elim⟩
   rcases (ext_fn hO hEC hE hTs hb hc).1 he ys ⟨hy, fun on => (off on).elim⟩ with h | ⟨a, r', ⟨m, ha⟩, hr', hrr⟩
   · exact absurd ⟨n, hr⟩ (h.1 r)
   · cases apply_ok_unique hO hr ha
@@ -329,7 +389,7 @@ theorem extLeaf_ok (off : ¬ByResults.on) : LeafOk O P (some (extLeaf O P)) := b
 
 include hTW in
 /-- Extensional equality is symmetric. -/
-theorem ext_symm {T : Ty} (hT : ExtT O P T) : ∀ {a b : Value}, Val O P T a → Val O P T b →
+theorem ext_symm {T : Ty} (hT : ExtT O P T) : ∀ {a b : Value}, CVal O P T a → CVal O P T b →
     O.ext_equal P a b = true → O.ext_equal P b a = true := by
   induction hT with
   | fo hT =>
@@ -382,7 +442,7 @@ theorem ext_of_csame {T : Ty} (hT : ExtT O P T) : ∀ {a b : Value}, CSame O P T
     intro f g hc
     rw [ext_fn hO hEC hE hTs (csame_self hc).1.tcv (csame_self hc).2.tcv]
     intro xs hx
-    obtain ⟨h1, h2⟩ := csame_apply_fun hO hTW (hx.selfTs hE) hc
+    obtain ⟨h1, h2⟩ := csame_apply_fun hO hTW (hx.selfTs) hc
     by_cases hx : ∃ a, Has O P f xs a
     · obtain ⟨a, n, ha⟩ := hx
       obtain ⟨m, r, hr, hab⟩ := h1 n a ha
@@ -392,8 +452,8 @@ theorem ext_of_csame {T : Ty} (hT : ExtT O P T) : ∀ {a b : Value}, CSame O P T
 
 include hTW in
 /-- Where the classes go by results, extensionally equal values are the same as functions. -/
-theorem per_of_ext (on : ByResults.on) {T : Ty} (hT : ExtT O P T) : ∀ {a b : Value}, Val O P T a →
-    Val O P T b → O.ext_equal P a b = true → PerS O P T a b := by
+theorem per_of_ext (on : ByResults.on) {T : Ty} (hT : ExtT O P T) : ∀ {a b : Value}, CVal O P T a →
+    CVal O P T b → O.ext_equal P a b = true → PerS O P T a b := by
   induction hT with
   | fo hT =>
     intro a b ha hb he
@@ -423,7 +483,7 @@ theorem per_of_ext (on : ByResults.on) {T : Ty} (hT : ExtT O P T) : ∀ {a b : V
     have hg' := hg.2 on
     simp only [PerT] at hf' hg' ⊢
     refine ⟨hf'.1, hg'.1, fun xs ys hxy => (hf'.2.2 xs ys hxy).trans (perT_trans U) ?_⟩
-    have hy : Vals O P Ts ys := ⟨perL_tcvl (perL_symm hxy), fun _ => perL_right hxy⟩
+    have hy : CVals O P Ts ys := ⟨perL_tcvl (perL_symm hxy), fun _ => perL_right hxy⟩
     refine ⟨(hf'.2.2 ys ys (perL_right hxy)).1, fun n r hr => ?_, fun m r hr => ?_⟩ <;>
       rcases he ys hy with h | ⟨a, c, ha, hc, h⟩
     · exact absurd ⟨n, hr⟩ (h.1 r)
@@ -442,19 +502,19 @@ theorem per_of_ext (on : ByResults.on) {T : Ty} (hT : ExtT O P T) : ∀ {a b : V
 include hTW in
 /-- Where the program compares functions by their values, values that the classes speak of are
 extensionally equal exactly when they are of one class. -/
-theorem ext_iff_csame {T : Ty} (hT : ExtT O P T) {a b : Value} (ha : Val O P T a)
-    (hb : Val O P T b) : O.ext_equal P a b = true ↔ CSame O P T a b := by
+theorem ext_iff_csame {T : Ty} (hT : ExtT O P T) {a b : Value} (ha : CVal O P T a)
+    (hb : CVal O P T b) : O.ext_equal P a b = true ↔ CSame O P T a b := by
   refine ⟨fun h => ?_, ext_of_csame hO hTW hEC hE hT⟩
   by_cases on : ByResults.on
   · exact (csame_iff_per on hO hTW).2 (per_of_ext hO hTW hEC hE on hT ha hb h)
-  · exact .step (cstep_ext hE (ha.selfT hE) (hb.selfT hE) (.tr _ (extLeaf_ok hO hTW hEC hE on)
+  · exact .step (cstep_ext hE (ha.selfT) (hb.selfT) (.tr _ (extLeaf_ok hO hTW hEC hE on)
       (trq_ext hO hEC hT (tcv_tr ha.1) h hb.1)
       (trq_ext hO hEC hT (tcv_tr hb.1) (ext_symm hO hTW hEC hE hT ha hb h) ha.1)))
 
 include hTW in
 /-- A type-checked function value with the results of another at every argument is of its class. -/
-theorem csame_of_results {T : Ty} (hT : ExtT O P T) {f g : Value} (hf : Val O P T f)
-    (hg : Val O P T g) (hfc : ∃ ps b e, f = .ClosureV ps b e)
+theorem csame_of_results {T : Ty} (hT : ExtT O P T) {f g : Value} (hf : CVal O P T f)
+    (hg : CVal O P T g) (hfc : ∃ ps b e, f = .ClosureV ps b e)
     (h : ∀ xs a, Has O P g xs a ↔ Has O P f xs a) : CSame O P T g f := by
   rw [← ext_iff_csame hO hTW hEC hE hT hg hf]
   cases hT with
@@ -471,7 +531,7 @@ theorem csame_of_results {T : Ty} (hT : ExtT O P T) {f g : Value} (hf : Val O P 
     by_cases hx' : ∃ a, Has O P f xs a
     · obtain ⟨a, ha⟩ := hx'
       exact .inr ⟨a, a, (h xs a).2 ha, ha, ext_of_csame hO hTW hEC hE hU
-        (.step (cstep_self ((has_val hO hTW hf hx ha).selfT hE)))⟩
+        (.step (cstep_self ((has_val hO hTW hf hx ha).selfT)))⟩
     · exact .inl ⟨fun a ha => hx' ⟨a, (h xs a).1 ha⟩, fun a ha => hx' ⟨a, ha⟩⟩
 
 end
