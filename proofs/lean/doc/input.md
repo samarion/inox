@@ -368,11 +368,11 @@ asks the elements of bags to have an equality (`bag_elem_type`) is to replace th
 
 `enc_typed` shows that what `enc` makes of an expression of the type `T` type checks in the
 encoded program at `encTy N T`, in the encodings of the context and of the substitution of type
-parameters (`encParams`), with instances `gt'` of the encoded program. The bags of the encoding
-are values of `Bag(tree)`, whose sort has an equality, so that the type checker asks the type of
-its field, the trees of the elements, to have one: the theorem asks the elements of bags to have
-types with an equality in the input (`bagsEq`), and shows it of the type of the expression
-(`enc_typed_lt`), as well as that this type is erased.
+parameters (`encParams`), with instances `gt'` of the encoded program, and that the type of the
+expression is erased (`enc_typed_lt`). The bags of the encoding are values of `Bag(tree)`, whose
+sort has an equality, and the encoding calls `get` and builds trees at the types of the elements of
+the bags that the expression builds or reads: the type checker asks those to have an equality
+(`bag_elem_type`, which is `eq_type`), so the theorem asks nothing of the other types.
 
 **What it assumes.**
 
@@ -388,9 +388,6 @@ types with an equality in the input (`bagsEq`), and shows it of the type of the 
   the encoding annotates its calls and constructions with (`tysE`), and the sort of the trees among
   those with an equality. Instances are monomorphic and finite in number, so they are given at the
   types that the encoding uses only.
-- The elements of bags have types with an equality in the types of the context, of the
-  substitution, of the results of the instances and selectors of the input, and of the annotations
-  and literal bags of the expression (`eqElems`).
 - The encoder's configuration: the types of the elements of trees are those of the elements once
   substituted and erased (`elemOp`, and `Refines` for literals), and the variables that it binds
   are fresh.

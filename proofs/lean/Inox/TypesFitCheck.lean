@@ -298,10 +298,8 @@ structure ProgFit (N : Names) (inv bi eq : Id) (fs : List FunDef) (cs : List Con
   bagSort : HasSort N inv bi (.Program fs' cs' ss' is2 eqv2 ft2)
   wrap : HasWrap N eq (.Program fs' cs' ss' is2 eqv2 ft2)
   bagFns : HasBagFns N inv bi (.Program fs' cs' ss' is2 eqv2 ft2)
-  fieldsEq : ∀ c s fl, Constructor.Constructor c s fl ∈ cs → ∀ x t, Param.Param x t ∈ fl →
-    bagsEq ss (eq_sorts cs ss) t = true
   funs : ∀ g nm tparams ids pts r body, lookup_fun fs g = .Ok (.FunDef nm tparams ids pts r body) →
-    tparams = [] ∧ bagsEq ss (eq_sorts cs ss) (erase r) = true ∧
+    tparams = [] ∧
     ∃ nm' ids' pts' r' body', lookup_fun (fs') g = .Ok (.FunDef nm' [] ids' pts' r' body') ∧
       erase_all pts' = encTys N (erase_all pts) ∧ erase r' = encTy N (erase r)
   getInv : N.get ≠ inv
@@ -423,15 +421,14 @@ theorem call_types (hF : ProgFit N inv bi eq fs cs ss fs' cs' ss' is2 eqv2 ft2)
     (hf : find_instance gt g tps = some (.Instance nm itps ts u))
     {nm' : Id} {itps' ts' : List Ty} {u' : Ty}
     (hf' : find_instance gt' g tps' = some (.Instance nm' itps' ts' u')) :
-    erase_all ts' = encTys N (erase_all ts) ∧ erase u' = encTy N (erase u) ∧
-      bagsEq ss (eq_sorts cs ss) (erase u) = true := by
+    erase_all ts' = encTys N (erase_all ts) ∧ erase u' = encTy N (erase u) := by
   obtain ⟨nm0, tparams, ids, pts, r, body, hl⟩ := found_fun hgt hf
-  obtain ⟨rfl, heq, nm1, ids', pts', r', body', hl', hp, hr⟩ := hF.funs g _ _ _ _ _ _ hl
+  obtain ⟨rfl, nm1, ids', pts', r', body', hl', hp, hr⟩ := hF.funs g _ _ _ _ _ _ hl
   have e := found_types hgt hf hl
   have e' := found_types hgt' hf' hl'
   simp only [zip_params, erase_substs_nil, erase_subst_nil] at e e'
   rw [e.1, e.2, e'.1, e'.2]
-  exact ⟨hp, hr, heq⟩
+  exact ⟨hp, hr⟩
 
 theorem typesFit_of (hF : ProgFit N inv bi eq fs cs ss fs' cs' ss' is2 eqv2 ft2)
     (hgt : instances_ok (.Program fs cs ss is' eqv ft) gt gt = true)
@@ -483,7 +480,7 @@ theorem typesFit_of (hF : ProgFit N inv bi eq fs cs ss fs' cs' ss' is2 eqv2 ft2)
         | some inst =>
           obtain ⟨nm, itps, ts, r⟩ := inst
           obtain ⟨⟨nm', itps', ts', r'⟩, hfi'⟩ := hcall f tps _ hfi
-          obtain ⟨e1, e2, -⟩ := call_types hF hgt hgt' hfi hfi'
+          obtain ⟨e1, e2⟩ := call_types hF hgt hgt' hfi hfi'
           simp only [hfi, hfi', Bool.and_eq_true, decide_eq_true_eq] at h ⊢
           rw [e1, e2, h.1, h.2]
           simp [encTy, encTys]
@@ -530,21 +527,8 @@ theorem typesFit_of (hF : ProgFit N inv bi eq fs cs ss fs' cs' ss' is2 eqv2 ft2)
   call := by
     intro g tps nm itps ts u hf
     obtain ⟨⟨nm', itps', ts', u'⟩, hf'⟩ := hcall g tps _ hf
-    obtain ⟨e1, e2, -⟩ := call_types hF hgt hgt' hf hf'
+    obtain ⟨e1, e2⟩ := call_types hF hgt hgt' hf hf'
     exact ⟨nm', itps', ts', u', hf', e1, e2⟩
-  selEq := by
-    intro s tps sel T h hb
-    obtain ⟨id, tparams, i, e, hl, -, c, fl, t, hm, ht, rfl⟩ := selector_type_inv h
-    refine bagsEq_erase _ (bagsEq_subst (fun x u hx => bagsEqs_of_mem hb (ctx_type_zip_mem hx)) _ ?_)
-    exact hF.fieldsEq c s fl hm sel t (field_type_mem ht)
-  callEq := by
-    intro g tps nm itps ts u hf
-    obtain ⟨nm0, tparams, ids, pts, r, body, hl⟩ := found_fun hgt hf
-    obtain ⟨rfl, heq, -⟩ := hF.funs g _ _ _ _ _ _ hl
-    have e := found_types hgt hf hl
-    simp only [zip_params, erase_subst_nil] at e
-    rw [e.2]; exact heq
-  subEq := by intro x u h; simp [ctx_type] at h
   treeSel := by
     intro t ht
     have hW := hF.wrap
@@ -738,7 +722,7 @@ theorem copyI_ok (hF : ProgFit N inv bi eq fs cs ss fs' cs' ss' is2 eqv2 ft2) {G
           | some (.Instance _ _ ts0 _) => ts0 | none => ts)
         (match G0.find? (fun | .Instance h _ _ _ => decide (h = g)) with
           | some (.Instance _ _ _ u0) => u0 | none => u) := by
-  obtain ⟨-, -, nm', ids', pts', r', body', hl', -⟩ := hF.funs g _ _ _ _ _ _ hl
+  obtain ⟨-, nm', ids', pts', r', body', hl', -⟩ := hF.funs g _ _ _ _ _ _ hl
   obtain ⟨us0, ts0, u0, hm0⟩ := hhas g _ hl
   have hsome : (G0.find? (fun | .Instance h _ _ _ => decide (h = g))).isSome := by
     rw [List.find?_isSome]; refine ⟨_, hm0, ?_⟩; simp
@@ -818,9 +802,7 @@ theorem enc_typed_insts {K : EncCfg} (hF : ProgFit N inv bi eq fs cs ss fs' cs' 
     (hKr : ∀ base, Refines (K.elemTy base) base)
     (hKf : ∀ x e, K.fresh e = x → occurs_free x e = false)
     {ctx : List Param} {e : Expr} {T : Ty}
-    (hT : type_of (.Program fs cs ss is' eqv ft) gt [] ctx e = some T) (hg : gapFree N e = true)
-    (hq : eqElems ss (eq_sorts cs ss) e = true)
-    (hctx : ∀ x t, ctx_type ctx x = some t → bagsEq ss (eq_sorts cs ss) t = true) :
+    (hT : type_of (.Program fs cs ss is' eqv ft) gt [] ctx e = some T) (hg : gapFree N K e = true) :
     ∃ gt', instances_ok (.Program fs' cs' ss' is2 eqv2 ft2) gt' gt' = true ∧
       Inox.Joined.FunsOk (.Program fs' cs' ss' is2 eqv2 ft2) gt' ∧
       type_of (.Program fs' cs' ss' is2 eqv2 ft2) gt' [] (encParams N ctx)
@@ -836,7 +818,7 @@ theorem enc_typed_insts {K : EncCfg} (hF : ProgFit N inv bi eq fs cs ss fs' cs' 
   refine ⟨gt', hok, hfo, ?_⟩
   have hS := hF.bagSort
   have hW := hF.wrap
-  exact enc_typed (sub := []) hTF hF.bags hS hW hT hg hq hctx
+  exact enc_typed (sub := []) hTF hF.bags hS hW hT hg
     (fun A hA => List.mem_map_of_mem hA)
 
 end Insts
