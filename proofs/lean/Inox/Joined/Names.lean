@@ -1922,50 +1922,6 @@ def Link.elemData (L : Link) (R : InputRead) (s : Id) : Bool :=
   L.dataKind R s && (L.srt s == s && L.nm s [] == s && (L.instTargs R s).isEmpty) && (L.eqList R).contains s &&
     fieldTyOk L.μ (.ADTType s []) (.ADTType (lowData L.μ s []) [])
 
-mutual
-/-- The kind says what its values are lowered to, also inside tuples, sets and maps: none is `.any`. -/
-def knownK : LK → Bool
-  | .any => false
-  | .tuple ks | .tupd _ ks => knownKs ks
-  | .mset _ k => knownK k
-  | .mmap _ _ a b => knownK a && knownK b
-  | _ => true
-/-- `knownK` of each kind. -/
-def knownKs : List LK → Bool
-  | [] => true
-  | k :: ks => knownK k && knownKs ks
-end
-
-mutual
-/-- The values of the type hold function values inside tuples, sets or maps, or are some. -/
-def fnInside : Ty → Bool
-  | .FunctionType _ _ | .PiType _ _ => true
-  | .RefinementType _ T _ => fnInside T
-  | .TupleType Ts => fnInsides Ts
-  | .SetType A => fnInside A
-  | .MapType A B => fnInside A || fnInside B
-  | _ => false
-/-- `fnInside` of one of the types. -/
-def fnInsides : List Ty → Bool
-  | [] => false
-  | T :: Ts => fnInside T || fnInsides Ts
-end
-
-/-- `instKinds`, where the parameters and the result with function values inside tuples, sets or maps
-are of the kinds of their types, at the instance, with the codes of these (`argK`). -/
-def Link.kindsAt (L : Link) (R : InputRead) (f : Id) (ks : List LK) (k : LK) : List LK × LK :=
-  let (ks, k) := L.instKinds R f ks k
-  match lookup_fun R.funs (L.fn f) with
-  | .Ok (.FunDef _ tps _ pts ret _) =>
-    if ks.length != pts.length then (ks, k) else
-    let σ := fun a => (tps.zip ((L.θs.lookup f).getD [])).lookup a
-    let atTy : LK → Ty → LK := fun k T =>
-      if knownK k || !fnInside T then k else
-      let k' := argK L.τ (L.ds R) (L.cg R) (esubst σ T)
-      if knownK k' then k' else k
-    ((ks.zip pts).map fun (k, T) => atTy k T, atTy k ret)
-  | _ => (ks, k)
-
 /-- The typing symbol of the query, of primitive values, whose type is that of the
 interpretation of the uninterpreted function `f` without type parameters, and without its
 refinements unless under total functions its parameters have some: the lowering of the calls of `f` assumes it of the code of the interpretation
@@ -2427,6 +2383,50 @@ def Link.lowK (L : Link) (R : InputRead) (T : Ty) : Option LK :=
 and maps, and with the types of results that are lowered along them. -/
 def Link.ds (L : Link) (R : InputRead) : Insts :=
   { L.ins R with has := L.elemData R, rich := L.richAt R, low := L.lowK R }
+
+mutual
+/-- The kind says what its values are lowered to, also inside tuples, sets and maps: none is `.any`. -/
+def knownK : LK → Bool
+  | .any => false
+  | .tuple ks | .tupd _ ks => knownKs ks
+  | .mset _ k => knownK k
+  | .mmap _ _ a b => knownK a && knownK b
+  | _ => true
+/-- `knownK` of each kind. -/
+def knownKs : List LK → Bool
+  | [] => true
+  | k :: ks => knownK k && knownKs ks
+end
+
+mutual
+/-- The values of the type hold function values inside tuples, sets or maps, or are some. -/
+def fnInside : Ty → Bool
+  | .FunctionType _ _ | .PiType _ _ => true
+  | .RefinementType _ T _ => fnInside T
+  | .TupleType Ts => fnInsides Ts
+  | .SetType A => fnInside A
+  | .MapType A B => fnInside A || fnInside B
+  | _ => false
+/-- `fnInside` of one of the types. -/
+def fnInsides : List Ty → Bool
+  | [] => false
+  | T :: Ts => fnInside T || fnInsides Ts
+end
+
+/-- `instKinds`, where the parameters and the result with function values inside tuples, sets or maps
+are of the kinds of their types, at the instance, with the codes of these (`argK`). -/
+def Link.kindsAt (L : Link) (R : InputRead) (f : Id) (ks : List LK) (k : LK) : List LK × LK :=
+  let (ks, k) := L.instKinds R f ks k
+  match lookup_fun R.funs (L.fn f) with
+  | .Ok (.FunDef _ tps _ pts ret _) =>
+    if ks.length != pts.length then (ks, k) else
+    let σ := fun a => (tps.zip ((L.θs.lookup f).getD [])).lookup a
+    let atTy : LK → Ty → LK := fun k T =>
+      if knownK k || !fnInside T then k else
+      let k' := argK L.τ (L.ds R) (L.cg R) (esubst σ T)
+      if knownK k' then k' else k
+    ((ks.zip pts).map fun (k, T) => atTy k T, atTy k ret)
+  | _ => (ks, k)
 
 theorem lowK_coll {L : Link} {R : InputRead} {T : Ty} {k : LK} (h : (L.ds R).lowOf T = some k) :
     collFn L.μ R.fo T = true := by
