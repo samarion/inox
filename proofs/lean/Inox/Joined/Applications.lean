@@ -8418,6 +8418,15 @@ def typedScan (R : InputRead) (r : TermSteps) (L : Link) : Inox.TypedTerms.Scan 
   Inox.TypedTerms.scanOf Cs (Cs ++ r.facts.map __eo_to_smt) []
     ((L.plainSorts R).contains ·)
 
+/-- The graph `G` answers the typing symbols of the types that mention variables (`Link.tysD`) by the
+typing of these where the variables of the input have the values `E`. -/
+def DepGraph (O : Oracle) (R : InputRead) (r : TermSteps) (L : Link) (G : Graph)
+    (E : List Binding) : Prop :=
+  ∀ g g0 k T δ, L.tys.find? (·.1 == g) = none → L.tysD.find? (·.1 == g) = some (g0, k, T, δ) →
+    G g = some (typingGS (dataOf r) O R.program (L.sig R).cmap
+      (L.fnCodes O (linkCd O R.program) R (codesT O R.program (linkCd O R.program)) T)
+      (.Env [] (depEnv O R E δ)) k T)
+
 open Eo SmtEval Smtm in
 /-- The typed terms of the query of `r`, which the link `L` gives it from the input `R`: its
 variables, and the terms of constructors without fields that typing symbols are called on. -/
@@ -12232,7 +12241,8 @@ def LinkModelBase (O : Oracle) (R : InputRead) (r : TermSteps) (L0 : Link) (G : 
         (linkCT O (linkCd O R.program) R L0) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs)
         (Inox.TypedTerms.qVars R L0 (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query))
         R.query
-        (Inox.TypedTerms.witGroups R L0 (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query))) ∧
+        (Inox.TypedTerms.witGroups R L0 (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query))
+        (DepGraph O R r L0 G)) ∧
     LamsLinked O R r L0 L G vs) ∧
   (∀ bs, bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs = .Ok bs →
     SkolemsFree G O (linkProgram R r L0) R r L0 bs) ∧
@@ -12657,7 +12667,8 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
         (linkCT O (linkCd O R.program) R L0) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs)
         (Inox.TypedTerms.qVars R L0 (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query))
         R.query
-        (Inox.TypedTerms.witGroups R L0 (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query))) ∧
+        (Inox.TypedTerms.witGroups R L0 (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query))
+        (DepGraph O R r L0 G)) ∧
     LamsLinked O R r L0 L G vs') ∧
       (∀ bs, bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs' = .Ok bs →
         SkolemsFree G O (linkProgram R r L0) R r L0 bs) ∧
@@ -13128,7 +13139,8 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
         (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs')
         (Inox.TypedTerms.qVars R L (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query))
         R.query
-        (Inox.TypedTerms.witGroups R L (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)) ∧
+        (Inox.TypedTerms.witGroups R L (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query))
+        (DepGraph O R r L (appGraph cd O R L (codesT O R.program cd) (dataOf r))) ∧
       Inox.TypedTerms.LowerTruth (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O R.program
         (linkProgram R r L0) (codesT O R.program cd) (CodeTy O R L)
         (L.sig R) (linkCT O cd R L) ∧
@@ -14368,13 +14380,15 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
         (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs')
         (Inox.TypedTerms.qVars R L (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query))
         R.query
-        (Inox.TypedTerms.witGroups R L (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)) := by
+        (Inox.TypedTerms.witGroups R L (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query))
+        (DepGraph O R r L (appGraph cd O R L (codesT O R.program cd) (dataOf r))) := by
       have hV : ∀ q A, (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup q = some A →
           ∃ w, lookup_var bs' q = .Ok w ∧ HasV (dataOf r) w A := fun q A hA =>
         have hmq := Inox.Lowered.mem_of_lookup hA
         ⟨_, hl' q (List.mem_map.mpr ⟨_, hmq, rfl⟩), forall₂_mapP_mem g hvs' _ hmq⟩
       have hin := Inox.TypedTerms.inputVars_typed hSolIn hbs
-      refine ⟨⟨bs, Inox.TypedTerms.qVarsTyped_low hEnv hin hV, ?_⟩, fun w hw => ?_⟩
+      refine ⟨⟨bs, Inox.TypedTerms.qVarsTyped_low hEnv hin hV, ?_, fun g g0 k T δ h0 hf => by
+        rw [← hinBs]; exact typingD_graph htysA h0 hf⟩, fun w hw => ?_⟩
       · obtain ⟨-, bs0, hbs0, hq⟩ := hSolIn
         rw [hbs] at hbs0; cases hbs0
         exact hq
@@ -15836,7 +15850,9 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
         · exact Inox.TypedTerms.witGroups_congr (L := L0) (L' := { L0 with ur := [] })
             rfl rfl rfl rfl
         · exact Inox.TypedTerms.witGroups_congr (L := L0) (L' := L0.withRefs R r) rfl rfl rfl rfl
-      rw [hLcm, hTVeq, hWGeq, hCT]; exact hTV0,
+      have hDG : ∀ G, DepGraph O R r L0 G = DepGraph O R r L G := by
+        rcases hLL with rfl | rfl <;> exact fun _ => rfl
+      rw [hLcm, hTVeq, hWGeq, hCT, hDG]; exact hTV0,
       ⟨_, hLL⟩, hSim0, hAB, hLift0, fun bs hb => by rw [hbs0] at hb; cases hb; exact hEnv0,
       fun bs hb => by rw [hbs0] at hb; cases hb; exact hLV0,
       fun bs hb => by rw [hbs0] at hb; cases hb; exact hLVF0⟩, fun bs hb => ?_, ⟨hvs0, bs0, hbs0, fun q hq => (hsol0 q hq).imp fun _ h =>

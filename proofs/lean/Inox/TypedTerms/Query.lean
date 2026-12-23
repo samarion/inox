@@ -168,12 +168,13 @@ def QVarsTyped (D : List Data) (O : Oracle) (Ps : Program) (K : CMap) (C : Codes
 /-- What a solution of an input says of the variables of its query: the variables have values of
 their types, whose lowerings those of the query have, and the constraints of the input hold. So do
 the variables `ws` that witness the parameters of a quantifier, with those of the input that its
-types mention, for each quantifier that the input negates. -/
+types mention, for each quantifier that the input negates. The values of the variables of the input
+are as `Q` says. -/
 def QueryTyped (D : List Data) (O : Oracle) (Ps : Program) (K : CMap) (C : Codes) (CT : DCodes)
     (Γ : List (Id × Ty)) (env : Env) (qs : List QVar) (query : List Expr)
-    (ws : List (List QVar × List QVar)) : Prop :=
+    (ws : List (List QVar × List QVar)) (Q : List Binding → Prop) : Prop :=
   (∃ E, QVarsTyped D O Ps K C CT Γ E env qs ∧
-    ∀ q ∈ query, ∃ n, ftruth noGraph O Ps n (.Env [] E) q = .Ok true) ∧
+    (∀ q ∈ query, ∃ n, ftruth noGraph O Ps n (.Env [] E) q = .Ok true) ∧ Q E) ∧
   ∀ w ∈ ws, ∃ E, QVarsTyped D O Ps K C CT Γ E env (w.1 ++ w.2)
 
 /-- The typed terms of the variables `ws`, whose types may mention these and the variables `vs`. -/
@@ -218,10 +219,11 @@ theorem queryRefs_hold (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {fns 
     {fe : FunctionEquality} {ft : FunctionTypes} {Γ : List (Id × Ty)} {env : Env}
     {qs : List QVar} {query : List Expr} {ws : List (List QVar × List QVar)} {tot : Bool}
     (htot : tot = true → partialFns (.Program fns cs ss is fe ft) = false)
-    (h : QueryTyped D O (.Program fns cs ss is fe ft) K C CT Γ env qs query ws)
+    {Q : List Binding → Prop}
+    (h : QueryTyped D O (.Program fns cs ss is fe ft) K C CT Γ env qs query ws Q)
     (hvars : VarsOk D Γ env M) (ts : List SmtTerm) :
     RefsHold D O (.Program fns cs ss is fe ft) K C CT M (queryRefs tot D cs ss K qs query ws ts) := by
-  obtain ⟨⟨E, hE, hq⟩, hws⟩ := h
+  obtain ⟨⟨E, hE, hq, -⟩, hws⟩ := h
   intro r hr
   rcases List.mem_append.mp hr with hr | hr
   · rcases List.mem_append.mp hr with hr | hr

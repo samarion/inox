@@ -111,23 +111,34 @@ def symKind (N : List Id) (k : LK) (T B : Ty) : Option LK :=
   else if symField N B && kindLe k .any then some .any
   else if collTy k T B && k.noFn then some k else none
 
-/-- The typings of the terms of the calls `cs` of typing symbols, each unless the call is false or the term
-has no value of the type of the parameter. -/
+/-- The typing of the term of the call `t` of the typing symbol `g` of the type `T` at the kind `k`, where
+the variables of `ctx` have the values of their terms: unless the call is false or the term has no value
+of the type of the parameter. -/
+def symRef (c : BuildSig) (N : List Id) (g : Id) (k : LK) (T : Ty) (ctx : List CVar) (t : SmtTerm) :
+    Option (List SmtTerm × TRef) :=
+  match t, c.sigs.find? (fun s => s.name == g) with
+  | .Apply h z, some s => match s.params.map Prod.snd with
+    | [B] =>
+      if decide (h = .UConst (nm s.name) (s.toDef c.data).ty) && !s.prop then
+        (c.vals B z).bind fun V => (symKind N k T B).map fun k' =>
+          (V ++ [.not (.Apply h z)], ⟨[], ctx, z, k', T, B⟩)
+      else none
+    | _ => none
+  | _, _ => none
+
+/-- The typings of the terms of the calls `cs` of the typing symbol `g` of the type `T` at the kind `k`
+(`symRef`), whose variables are those of `ctx`. -/
+def symRefsIn (c : BuildSig) (cs : List SmtTerm) (g : Id) (k : LK) (T : Ty) (ctx : List CVar) :
+    List (List SmtTerm × TRef) :=
+  let N := symDatas c.names.anyF c.data
+  if N.all (symData c.names.anyF c.data N) then cs.filterMap (symRef c N g k T ctx) else []
+
+/-- The typings of the terms of the calls `cs` of typing symbols of closed types (`symRef`). -/
 def symRefs (c : BuildSig) (cs : List SmtTerm) : List (List SmtTerm × TRef) :=
   let N := symDatas c.names.anyF c.data
   if N.all (symData c.names.anyF c.data N) then
-    cs.filterMap fun
-      | .Apply h z => (c.tys.map (·.1)).findSome? fun g =>
-        match c.tys.find? (·.1 == g), c.sigs.find? (fun s => s.name == g) with
-        | some (_, k, T), some s => match s.params.map Prod.snd with
-          | [B] =>
-            if decide (h = .UConst (nm s.name) (s.toDef c.data).ty) && !s.prop then
-              (c.vals B z).bind fun V => (symKind N k T B).map fun k' =>
-                (V ++ [.not (.Apply h z)], ⟨[], [], z, k', T, B⟩)
-            else none
-          | _ => none
-        | _, _ => none
-      | _ => none
+    cs.filterMap fun t => (c.tys.map (·.1)).findSome? fun g =>
+      (c.tys.find? (·.1 == g)).bind fun (_, k, T) => symRef c N g k T [] t
   else []
 
 /-- The arguments of a constructor of SMT-LIB are those of its value. -/
@@ -881,33 +892,23 @@ end
 
 variable {c : BuildSig} {O : Oracle} {M : SmtModel}
 
-/-- The typings of `symRefs` hold, where the graph interprets the typing symbols by `typingGS`, that
-of each type `T` at the codes `CF T`. -/
-theorem symRefs_ok (hO : O.Sound) {P Pq : Program} (hTW : O.TypingWF P) {G : Graph}
-    (hS : SigOk c.data c.sigs) {CF : Ty → Codes}
-    (hvals : ValsOk c.data M c.vals) (hKs : AnyFields c.names)
-    {opn : Id → Inox.Joined.Mng}
-    (hG : ∀ g g0 k T, c.tys.find? (·.1 == g) = some (g0, k, T) →
-      G g = some (typingGB (opn g) c.data O P c.names (CF T) (.Env [] []) k T))
-    (hle : ∀ T, CodesLe (CF T) C) (hcalls : CallsOk G O Pq c.data c.sigs 1 M) (cs : List SmtTerm) :
-    GHold c.data O P c.names C CT M (symRefs c cs) := by
-  intro Gs t ht
-  unfold symRefs at ht
-  simp only at ht
+/-- The typing of `symRef` holds, where the graph interprets the typing symbol by `typingGS` where the
+variables have the values `E`, and the terms of `ctx` have those of the variables of the type. -/
+theorem symRef_ok (hO : O.Sound) {P Pq : Program} (hTW : O.TypingWF P) {G : Graph}
+    (hS : SigOk c.data c.sigs) {CF : Codes} (hvals : ValsOk c.data M c.vals) (hKs : AnyFields c.names)
+    {N : List Id} (hN : N.all (symData c.names.anyF c.data N) = true)
+    {opn : Inox.Joined.Mng} {g : Id} {k : LK} {T : Ty} {ctx : List CVar} {bs E : List Binding}
+    (hG : G g = some (typingGB opn c.data O P c.names CF (.Env [] E) k T))
+    (hctx : CtxOk c.data O P c.names C CT M [] ctx bs)
+    (hE : ∀ v, O.has_type P (.Env [] bs) v T = O.has_type P (.Env [] E) v T)
+    (hle : CodesLe CF C) (hcalls : CallsOk G O Pq c.data c.sigs 1 M) {cl : SmtTerm}
+    {Gs : List SmtTerm} {t : TRef} (ht : symRef c N g k T ctx cl = some (Gs, t)) :
+    (∃ g ∈ Gs, __smtx_model_eval M g = .Boolean true) ∨ RefHold c.data O P c.names C CT M t := by
+  unfold symRef at ht
   split at ht
   swap
   · cases ht
-  next hN =>
-  obtain ⟨cl, -, ht⟩ := List.mem_filterMap.mp ht
-  split at ht
-  swap
-  · cases ht
-  next h z =>
-  obtain ⟨g, -, ht⟩ := List.exists_of_findSome?_eq_some ht
-  split at ht
-  swap
-  · cases ht
-  next g1 k T s hf hs =>
+  next h z s hs =>
   split at ht
   swap
   · cases ht
@@ -929,9 +930,9 @@ theorem symRefs_ok (hO : O.Sound) {P Pq : Program} (hTW : O.TypingWF P) {G : Gra
   suffices h : (∃ g ∈ [SmtTerm.not (.Apply (.UConst (nm s.name) (s.toDef c.data).ty) z)],
       __smtx_model_eval M g = .Boolean true) ∨ _ from
     h.imp_left fun ⟨g, hg, hgt⟩ => ⟨g, List.mem_append_right _ hg, hgt⟩
-  have hGg := hG _ _ _ _ hf
-  rw [← hname] at hGg
-  obtain ⟨b, hb⟩ : ∃ b, typingGB (opn s.name) c.data O P c.names (CF T) (.Env [] []) k T [w] = .Ok (.BoolV b) :=
+  have hGg := hG
+  subst hname
+  obtain ⟨b, hb⟩ : ∃ b, typingGB opn c.data O P c.names CF (.Env [] E) k T [w] = .Ok (.BoolV b) :=
     ⟨_, rfl⟩
   have hcall : fcall G O Pq 1 s.name [] [] [w] = .Ok (.BoolV b) := by
     rw [fcall_graph hGg (by decide)]; exact hb
@@ -961,19 +962,61 @@ theorem symRefs_ok (hO : O.Sound) {P Pq : Program} (hTW : O.TypingWF P) {G : Gra
       rw [Bool.and_eq_true] at hk
       cases hsym
       have hr : VK c.names C .any v w' := kindLe_sound (k' := .any) (like_any hkk hk.2)
-        (vk_mono (hle T) (fun _ => by simpa only [codesAt_all] using hle T) hT.2)
-      exact .inr ⟨[], trivial, v, w, he, hw, ⟨hT.1, vk_of_trV hS.data hKs hN w v w' B hk.1 hw hr hv'⟩,
+        (vk_mono hle (fun _ => by simpa only [codesAt_all] using hle) hT.2)
+      exact .inr ⟨bs, hctx, v, w, he, hw, ⟨(hE v).trans hT.1, vk_of_trV hS.data hKs hN w v w' B hk.1 hw hr hv'⟩,
         vk_of_trV hS.data hKs hN w v w' B hk.1 hw hr hv'⟩
     · split at hsym
       · next hk =>
         rw [Bool.and_eq_true] at hk
         cases hsym
         cases like_eq hk.2 hkk
-        obtain ⟨w1, h1, h2, h3⟩ := hasV_of_vk (CT' := CT) hO hTW hS.data hk.1 hw hBf hT.1
-          (vk_mono (CT' := DCodes.all) (hle T)
-            (fun _ => by simpa only [codesAt_all] using hle T) hT.2) hv'
-        exact .inr ⟨[], trivial, v, w1, he.trans h3.symm, h2, ⟨hT.1, vk_allCodes h1⟩, h1⟩
+        obtain ⟨w1, h1, h2, h3⟩ := hasV_of_vk (CT' := CT) hO hTW hS.data hk.1 hw hBf ((hE v).trans hT.1)
+          (vk_mono (CT' := DCodes.all) hle
+            (fun _ => by simpa only [codesAt_all] using hle) hT.2) hv'
+        exact .inr ⟨bs, hctx, v, w1, he.trans h3.symm, h2, ⟨(hE v).trans hT.1, vk_allCodes h1⟩, h1⟩
       · cases hsym
+
+/-- The typings of `symRefsIn` hold (`symRef_ok`). -/
+theorem symRefsIn_ok (hO : O.Sound) {P Pq : Program} (hTW : O.TypingWF P) {G : Graph}
+    (hS : SigOk c.data c.sigs) {CF : Codes} (hvals : ValsOk c.data M c.vals) (hKs : AnyFields c.names)
+    {opn : Inox.Joined.Mng} {g : Id} {k : LK} {T : Ty} {ctx : List CVar} {bs E : List Binding}
+    (hG : G g = some (typingGB opn c.data O P c.names CF (.Env [] E) k T))
+    (hctx : CtxOk c.data O P c.names C CT M [] ctx bs)
+    (hE : ∀ v, O.has_type P (.Env [] bs) v T = O.has_type P (.Env [] E) v T)
+    (hle : CodesLe CF C) (hcalls : CallsOk G O Pq c.data c.sigs 1 M) (cs : List SmtTerm) :
+    GHold c.data O P c.names C CT M (symRefsIn c cs g k T ctx) := by
+  intro Gs t ht
+  unfold symRefsIn at ht
+  simp only at ht
+  split at ht
+  swap
+  · cases ht
+  next hN =>
+  obtain ⟨cl, -, ht⟩ := List.mem_filterMap.mp ht
+  exact symRef_ok hO hTW hS hvals hKs hN hG hctx hE hle hcalls ht
+
+/-- The typings of `symRefs` hold, where the graph interprets the typing symbols by `typingGS`, that
+of each type `T` at the codes `CF T`. -/
+theorem symRefs_ok (hO : O.Sound) {P Pq : Program} (hTW : O.TypingWF P) {G : Graph}
+    (hS : SigOk c.data c.sigs) {CF : Ty → Codes}
+    (hvals : ValsOk c.data M c.vals) (hKs : AnyFields c.names)
+    {opn : Id → Inox.Joined.Mng}
+    (hG : ∀ g g0 k T, c.tys.find? (·.1 == g) = some (g0, k, T) →
+      G g = some (typingGB (opn g) c.data O P c.names (CF T) (.Env [] []) k T))
+    (hle : ∀ T, CodesLe (CF T) C) (hcalls : CallsOk G O Pq c.data c.sigs 1 M) (cs : List SmtTerm) :
+    GHold c.data O P c.names C CT M (symRefs c cs) := by
+  intro Gs t ht
+  unfold symRefs at ht
+  simp only at ht
+  split at ht
+  swap
+  · cases ht
+  next hN =>
+  obtain ⟨cl, -, ht⟩ := List.mem_filterMap.mp ht
+  obtain ⟨g, -, ht⟩ := List.exists_of_findSome?_eq_some ht
+  obtain ⟨⟨g1, k, T⟩, hf, ht⟩ := Option.bind_eq_some_iff.mp ht
+  exact symRef_ok hO hTW hS hvals hKs hN (hG _ _ _ _ hf) (ctx := []) (bs := []) trivial (fun _ => rfl) (hle T)
+    hcalls ht
 
 end Sound
 
