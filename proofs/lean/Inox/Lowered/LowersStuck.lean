@@ -2569,6 +2569,19 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Gs O Ps P S) (hC : Ctor
       obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy fuel hfn hsa
       exact ⟨m, fun f hf => by simp only [peelK, peel, fevalA, peelK_stuck (hm f hf)]⟩
     · cases hs
+  case bv2intSigned a a' w ha iha =>
+    intro Bf env env' hΓ hTy fuel hfn hs
+    simp only [fevalA] at hs
+    split at hs
+    · next va hva =>
+      obtain ⟨hka, -⟩ := (both n ha).1 Bf env env' hΓ hTy fuel hfn va hva
+      cases hka; cases hs
+    · next hsa =>
+      obtain ⟨m, hm⟩ := iha Bf env env' hΓ hTy fuel hfn hsa
+      exact ⟨m, fun f hf => by
+        rw [show peelK .int (signedInt a' w) = signedInt a' w from rfl]
+        exact signedInt_stuck (peelK_stuck (hm f hf))⟩
+    · cases hs
   case forallQ ps ps' ks b b' hT hb ihb =>
     intro Bf env env' hΓ hTy fuel hfn hs
     simp only [fevalA] at hs

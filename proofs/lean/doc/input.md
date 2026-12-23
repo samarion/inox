@@ -313,9 +313,12 @@ How the input is read:
   `bvsrem` and `bvurem` both `Remainder`. An extraction of the low bits is a
   `BVNarrowingCast`, and an extension a `BVWideningCast` to the width of its
   operand, which the sort of a variable, the digits of a literal or the
-  operations around it give (`widthOf`), and the extension. `bv2nat` is a
-  `BVToInt`, and `(_ int2bv w)` a signed `IntToBV`, which Inox marks
-  `:unsigned` where it isn't.
+  operations around it give (`widthOf`), and the extension. `bv2nat` of an
+  unsigned bit-vector is a `BVToInt`, and so is the conditional that Inox
+  prints for the integer of a signed one `x` of `w` bits,
+  `(ite (bvslt x #b0…0) (- (bv2nat x) 2^w) (bv2nat x))` (`signedToIntOf`):
+  `bv2nat` of a term known to be signed (`signedOf`) isn't read. `(_ int2bv w)`
+  is a signed `IntToBV`, which Inox marks `:unsigned` where it isn't.
 - **Bags.** A variable of a bag is read at its sort (`Bag A`), and
   `(bag.singleton e n)` is the bag literal of the one element `e` with the
   multiplicity `n`, of the elements of the input: the links don't relate bags

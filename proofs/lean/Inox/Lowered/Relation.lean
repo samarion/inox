@@ -275,6 +275,39 @@ def bvWArm (rec : (Id → Option (Expr × LK)) → Expr → Expr → LK → Bool
       rec Γ e (.IfExpr c' (.BVUnsignedToSigned a') (.BVUnsignedToSigned b')) k
     | _, _ => false)
 
+/-- The unsigned bits and the width of the signed bit-vector whose integer `e'` is (`signedInt`). -/
+def signedIntOf : Expr → Option (Expr × Int)
+  | .IfExpr (.LessThan (.BVUnsignedToSigned a') (.BVUnsignedToSigned (.BVLiteral false w z)))
+      (.Minus (.BVToInt a1) (.IntegerLiteral p)) (.BVToInt a2) =>
+    if z == 0 && p == 2 ^ w.toNat && exprEq 1000 a' a1 && exprEq 1000 a' a2 then some (a', w)
+    else none
+  | _ => none
+
+theorem signedIntOf_spec {e a' : Expr} {w : Int} (h : signedIntOf e = some (a', w)) :
+    e = signedInt a' w := by
+  unfold signedIntOf at h
+  split at h
+  · split at h
+    · next hc =>
+      cases h
+      simp only [Bool.and_eq_true, beq_iff_eq] at hc
+      obtain ⟨⟨⟨rfl, rfl⟩, h1⟩, h2⟩ := hc
+      obtain rfl := exprEq_eq _ _ _ h1
+      obtain rfl := exprEq_eq _ _ _ h2
+      rfl
+    · cases h
+  · cases h
+
+/-- The rule of the integer of a signed bit-vector (`signedInt`), where `rec` is the check of the
+operand. -/
+def bvIntArm (rec : (Id → Option (Expr × LK)) → Expr → Expr → LK → Bool)
+    (Γ : Id → Option (Expr × LK)) (e e' : Expr) (k : LK) : Bool :=
+  match e with
+  | .BVToInt a => Sub .int k && match signedIntOf e' with
+    | some (a', w) => rec Γ a (.BVUnsignedToSigned a') (.bv true w)
+    | none => false
+  | _ => false
+
 /-- The function and the operand of the test of NaN of the conversion of a floating-point number
 to a bit-vector, as Inox prints it (`fpToBvEnc`), lowered. -/
 def nanTestOf : Expr → Option (Id × Expr)
@@ -903,7 +936,7 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
     -- under an assumption that holds, or only where typing symbols of arguments do
     | .Assume (.Implies g p) e0 => !Inox.FMono.propForm e && guardArm S (lowersCheck S n Γ) Γ e g e0 &&
       lowersCheck S n Γ e e0 k && lowersCheck S n Γ e (.Assume p e0) k
-    | _ => false) || quotArm S (lowersCheck S n) Γ e e' k ||
+    | _ => false) || quotArm S (lowersCheck S n) Γ e e' k || bvIntArm (lowersCheck S n) Γ e e' k ||
       (shapeK Γ e).any (·.eqB k) && lowersCheck S n Γ e e' .prim ||
     match e, e' with
     | .Error, e' => !S.isPartial || match e' with
@@ -1672,6 +1705,11 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
   value. -/
   | bv2int {Γ : Id → Option (Expr × LK)} {a a' : Expr} (ha : Lowers S Γ a a' .any) :
       Lowers S Γ (.BVToInt a) (.BVToInt a') .int
+  /-- The integer of a signed bit-vector of the width `w`, as Inox prints it (`signedInt`): that of
+  its unsigned bits, less `2 ^ w` where it is negative. -/
+  | bv2intSigned {Γ : Id → Option (Expr × LK)} {a a' : Expr} {w : Int}
+      (ha : Lowers S Γ a (.BVUnsignedToSigned a') (.bv true w)) :
+      Lowers S Γ (.BVToInt a) (signedInt a' w) .int
   /-- The bit-vector of an integer. -/
   | int2bv {Γ : Id → Option (Expr × LK)} {a a' : Expr} (w : Int) (s : Bool)
       (ha : Lowers S Γ a a' .int) : Lowers S Γ (.IntToBV w s a) (.IntToBV w s a') .prim

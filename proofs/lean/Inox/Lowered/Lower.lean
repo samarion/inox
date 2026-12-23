@@ -618,7 +618,11 @@ def lowerStep (S : LSig) (lc : List Param → Expr → Option Id)
         | some (false, _w) => un1 r .prim .BVUnsignedToSigned .prim
         | _ => none
       else un1 r .any .BVUnsignedToSigned .prim
-  | .BVToInt a => un1 (rec Γ a) .any .BVToInt .int
+  | .BVToInt a => match rec Γ a with
+    -- the integer of a signed bit-vector, as Inox prints it
+    | some (a', .sbv w) => some (signedInt a' w, .int)
+    | some (.BVUnsignedToSigned a', .bv true w) => some (signedInt a' w, .int)
+    | r => un1 r .any .BVToInt .int
   | .IntToBV w s a =>
     if s then un1 (rec Γ a) .int (fun a' => .BVUnsignedToSigned (.IntToBV w false a')) .prim
     else un1 (rec Γ a) .int (.IntToBV w false) .prim
