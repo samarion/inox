@@ -2026,7 +2026,8 @@ theorem no_input_solution_rules_at {O : Oracle} (sound : LogosSound) (hO : O.Sou
     have hBs := codeFailTerms_ok hTr hM.1.1 (hVls M hM hsat.1 _ hJ)
       (zs := (lamTab R r L).run.map (·.code))
     have hgs := typedAll_ok hO hRsp hTW hty hsrc (ctorInj_link hlink) hP hTysG hTr hTV hM.1 hsat hit
-      (hVls M hM hsat.1) hJ hBs (hLr M hsat.1 hM.1).refs hK hK' (defClauses_hold hO hty hS_sig hP hctx hJ _)
+      (hVls M hM hsat.1) hJ hBs (hLr M hsat.1 hM.1).refs hK hK'
+      (defClauses_hold hO hty hS_sig hP hctx hJ (valuesOf R r L).1)
     rcases List.mem_append.mp hc with hc | hc
     swap
     · rcases List.mem_append.mp hc with hc | hc
