@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Joined.TypeOfBridge
 import Inox.Joined.ChainLower
+import Inox.Joined.InstOk
 
 /-!
 # Admissible values are type-checked values
@@ -26,17 +27,6 @@ theorem ids_fit_exactly_iff : ∀ (xs : List Id) (ts : List Ty),
   | _ :: xs, _ :: ts, h => by
     simp only [ids_fit_exactly] at h
     simp [ids_fit_exactly_iff xs ts h]
-
-theorem instances_ok_mem {P : Program} {gt : List Instance} : ∀ {insts : List Instance},
-    instances_ok P gt insts = true → ∀ i ∈ insts, instances_ok P gt [i] = true
-  | [], _, _, hi => by cases hi
-  | i :: rest, h, j, hj => by
-    simp only [instances_ok, Bool.and_eq_true] at h
-    rcases List.mem_cons.mp hj with rfl | hj
-    · cases j
-      simp only [instances_ok, Bool.and_true]
-      exact h.1
-    · exact instances_ok_mem h.2 j hj
 
 /-- Instances that `semantics.md` accepts are instances whose bodies `tcE` accepts. -/
 theorem gtOk_of_instances_ok {P : Program} {gt : List Instance} (h : instances_ok P gt gt = true) :
