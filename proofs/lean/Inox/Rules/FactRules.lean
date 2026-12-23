@@ -19,6 +19,8 @@ import all Logos.Sexp
 
 @[expose] public section
 
+set_option maxHeartbeats 1000000
+
 /-!
 # Guarded ADT invariant, unreachable path, assumption, root, and uninterpreted-call fact rules
 

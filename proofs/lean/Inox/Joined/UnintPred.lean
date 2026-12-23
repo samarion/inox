@@ -41,7 +41,7 @@ def typsX [ByResults] (c : BuildSig) (ks : List SmtTerm) : List SmtTerm :=
 /-- The clauses that conclude that the terms `ks` are of the types of the typing symbols of the query,
 of those that mention no variable (`typsX`) and of those that mention variables of the input
 (`depTys`). -/
-def typsXD (R : InputRead) (r : TermSteps) (L : Link) (c : BuildSig) (ks : List SmtTerm) : List SmtTerm :=
+def typsXD [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (c : BuildSig) (ks : List SmtTerm) : List SmtTerm :=
   typsX c ks ++ (depTys R r L).flatMap fun (g, k, T, ctx) =>
     symClauses c (buildStep c (build c 12)) ks g k T ctx
 
@@ -90,7 +90,7 @@ theorem typsX_hold [ByResults] [FunTyping] {G : Graph} {O : Oracle} (hO : O.Soun
     (CF := L.fnCodes O (linkCd O R.program) R (codesT O R.program (linkCd O R.program))) hGg hb hE
     (fun _ h => fnCodes_none h) (fun _ h => by cases h) (hM.1 1) ks t ht
 
-theorem typsXD_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link)
+theorem typsXD_interps [ByResults] (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link)
     (c : BuildSig) (ks : List SmtTerm) :
     typsXD { R with interps := is } r L c ks = typsXD R r L c ks := rfl
 

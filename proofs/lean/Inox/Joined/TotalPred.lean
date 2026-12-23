@@ -275,6 +275,7 @@ theorem entries_eval : ∀ {es : List ExprPair} {ks : List Expr} {vs : List Valu
         · rw [repair, eval_map_entries, eval_map_entries]
           simp only [ha, hb, hk, hl, i2]
 
+set_option maxHeartbeats 800000 in
 /-- An operation has the same value on operands of the same values. -/
 theorem parts_eval {e : Expr} {es ks : List Expr} {mk : List Expr → Expr} {vs : List Value}
     (h : parts e = some (es, mk)) (h1 : eval_list O P true n env es = .Ok vs)
