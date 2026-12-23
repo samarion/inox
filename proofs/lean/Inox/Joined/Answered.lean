@@ -151,7 +151,7 @@ theorem LinkLowers.calls (H : LinkLowers Gs G O Ps P S C Cd CT) (hO : O.Sound) (
         fun t k h => (by rw [hS.valKinds] at h; cases h)⟩
       H.inl
       (fun f _ _ _ h => by rw [hS.urefs] at h; cases h)
-      ⟨fun g _ h => (by rw [hS.merges] at h; cases h), fun g h => (by rw [hS.consts] at h; cases h),
+      ⟨fun g _ h => (by rw [hS.merges] at h; cases h), H.constOk,
         fun g _ h => (by rw [hS.fps] at h; cases h)⟩
       (fun h => absurd hS.urefs h)
       (fun hp => ⟨H.part hp, hAp.stuck,
@@ -195,7 +195,10 @@ theorem LinkLowers.answered (H : LinkLowers Gs G O Ps P S C Cd CT) (hO : O.Sound
     none := ansGraph_calls hO (H.calls hO hTW hsrc hAp) hG
     lam := fun c ps b k hl env ws hws n v hv =>
       let ⟨h1, v', h2, gc, h3, h4⟩ := H.lam c ps b k hl env ws hws n v hv
-      ⟨h1, v', h2, gc, ansGraph_some hA h3, h4⟩ }
+      ⟨h1, v', h2, gc, ansGraph_some hA h3, h4⟩
+    consts := fun g h =>
+      let ⟨K, V, h'⟩ := H.consts g h
+      ⟨K, V, ansGraph_some hA h'⟩ }
 
 omit [G.Unfolds] [S.Applies Gs] in
 /-- The graph that answers `A` answers the dispatchers as `G` does. -/

@@ -1,4 +1,5 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
+import Inox.Lowered.QuotientConsts
 import Inox.Joined.LamFirstOrder
 import Inox.Joined.RepLow
 import Inox.Joined.LinkModel
@@ -27,17 +28,18 @@ open Inox.Encoded (FunIn)
 /-- The link lowers no function values but the variables of the input and the closures of the lambdas
 that it names by codes (`Link.lc`), which the dispatchers of the variables or those that the certificate
 states (`Link.wa`) apply, no uninterpreted functions, no merges of maps, no operations on
-floating-point numbers, no typing symbols and no refinements of results. -/
+floating-point numbers, no typing symbols and no refinements of results. It may lower constant maps
+(`Link.cs`). -/
 def Link.firstOrder (L : Link) : Bool :=
   L.ψr.isEmpty && L.gt.isEmpty && L.υ.isEmpty && L.gf.isEmpty &&
   L.lm.isEmpty && L.lf.isEmpty && L.tys.isEmpty && L.ur.isEmpty && L.mg.isEmpty &&
-  L.cs.isEmpty && L.fps.isEmpty && L.nf.isEmpty && L.typFns.isEmpty && L.qf.isEmpty &&
+  L.fps.isEmpty && L.nf.isEmpty && L.typFns.isEmpty && L.qf.isEmpty &&
   L.fnT.isEmpty
 
 theorem Link.sig_firstOrder {L : Link} (h : L.firstOrder = true) (R : InputRead) :
     ApplyLams (L.sig R) := by
   simp only [Link.firstOrder, Bool.and_eq_true, List.isEmpty_iff] at h
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, -⟩, hυ⟩, hgf⟩, -⟩, -⟩, htys⟩, hur⟩, hmg⟩, hcs⟩,
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, -⟩, hυ⟩, hgf⟩, -⟩, -⟩, htys⟩, hur⟩, hmg⟩,
     hfps⟩, hnf⟩, htf⟩, hqf⟩, -⟩ := h
   exact {
     tenv := rfl
@@ -50,7 +52,6 @@ theorem Link.sig_firstOrder {L : Link} (h : L.firstOrder = true) (R : InputRead)
       simp [Link.sig, Link.valKindsOf, htys]
     urefs := hur
     merges := fun g kk => by simp [Link.sig, hmg]
-    consts := fun g => by simp [Link.sig, hcs]
     fps := fun g => by simp [Link.sig, hfps]
     nf := fun f => by simp [Link.sig, hnf]
     tysI := fun t => by simp [Link.sig, htys, tysKept]
@@ -63,7 +64,7 @@ theorem Link.apps_firstOrder {L : Link} (h : L.firstOrder = true) {R : InputRead
     {p : List LK × LK} (hg : (L.sig R).apps g = some p) :
     (∃ x, (x, g) ∈ L.ψ) ∨ ∃ T, (g, T) ∈ L.wa := by
   simp only [Link.firstOrder, Bool.and_eq_true, List.isEmpty_iff] at h
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hψr, hgt⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩ := h
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hψr, hgt⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩ := h
   obtain ⟨-, hg⟩ := sig_apps_inv hg
   obtain ⟨T, hT, -⟩ := Option.bind_eq_some_iff.mp hg
   rcases appTy_cases hT with ⟨x, hf, -⟩ | ⟨-, x, -, hf, -⟩ | ⟨-, -, hgl⟩ | ⟨-, -, -, hwl⟩
@@ -563,6 +564,8 @@ structure LinkLowers (Gs G : Graph) (O : Oracle) (Ps P : Program) (S : LSig) (C 
     (CT : DCodes) : Prop where
   first : ApplyLams S
   lam : LamOk CT S C Cd Gs G O Ps
+  /-- The functions that constant maps are lowered to calls of are answered with the constant maps. -/
+  consts : ∀ g, S.consts g = true → ∃ K V, G g = some (Inox.Lowered.constG K V)
   funs : Funs Gs O Ps P S
   ctors : Ctors Ps P S
   none : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none →
@@ -571,13 +574,33 @@ structure LinkLowers (Gs G : Graph) (O : Oracle) (Ps P : Program) (S : LSig) (C 
     ∀ ts, S.inlT f = some ts → ts = tparams
   part : partialFns Ps = true → S.isPartial = true
 
+omit [FunTyping] in
+/-- The functions that constant maps are lowered to calls of evaluate to these maps. -/
+theorem LinkLowers.constOk {Gs G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} {C : Codes}
+    {Cd : Vals} {CT : DCodes} (H : LinkLowers Gs G O Ps P S C Cd CT) :
+    ∀ g, S.consts g = true → ConstOk G O P g := fun g h =>
+  Inox.Lowered.constOk_of_constG (H.consts g h)
+
+omit [FunTyping] in
+/-- The functions that constant maps are lowered to are those that `constCheck` accepts. -/
+theorem firstOrder_consts (hchk : firstOrderCheck R r L = true) : ∀ c ∈ L.cs, constCheck R r L c = true := by
+  simp only [firstOrderCheck, Bool.and_eq_true] at hchk
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨hlink, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩ := hchk
+  unfold linkCheckOn at hlink
+  simp only [Bool.and_eq_true, List.all_eq_true] at hlink
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩,
+    -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, ⟨hcsc, -⟩⟩, -⟩,
+    -⟩, -⟩, -⟩, ⟨-, -⟩⟩, ⟨-, -⟩, -⟩ := hlink
+  exact hcsc
+
 /-- What a link that `firstOrderCheck` accepts says of the functions and the constructors. -/
 theorem firstOrder_lowers (hO : O.Sound) (hchk : firstOrderCheck R r L = true) {Gs G : Graph}
     (hquotF : ∀ c fs, CtorIn c fs R.program → (L.sig R).quots c = true →
       ∀ f ∈ fieldNames fs, (L.sig R).quotf f = true)
     (hGs : (L.sig R).hasQuots = false → Gs = noGraph)
     (hGn : ∀ f o g ks k, (L.sig R).funs f o = some (g, ks, k) → Gs f = none → G g = none)
-    (hLam : LamOk (linkCT O (linkCd O R.program) R L) (L.sig R) C Cd Gs G O R.program) :
+    (hLam : LamOk (linkCT O (linkCd O R.program) R L) (L.sig R) C Cd Gs G O R.program)
+    (hK : ∀ g, (L.sig R).consts g = true → ∃ K V, G g = some (Inox.Lowered.constG K V)) :
     LinkLowers Gs G O R.program (linkProgram R r L) (L.sig R) C Cd
       (linkCT O (linkCd O R.program) R L) := by
   simp only [firstOrderCheck, Bool.and_eq_true] at hchk
@@ -605,6 +628,7 @@ theorem firstOrder_lowers (hO : O.Sound) (hchk : firstOrderCheck R r L = true) {
   exact {
     first := L.sig_firstOrder hFO R
     lam := hLam
+    consts := hK
     funs := by
       intro f o g ks k hf
       obtain ⟨h, hn, hm⟩ := funs_name hf
@@ -762,11 +786,13 @@ theorem firstOrder_model (hO : O.Sound) (hTW : O.TypingWF R.program)
   simp only [firstOrderCheck, noAdtWits, Bool.and_eq_true, List.all_eq_true, List.isEmpty_iff,
     Bool.not_eq_true'] at hchk
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨hlinkL, hparts⟩, hFO⟩, hwk⟩, hvT⟩, hnf⟩, htyped, hinvq⟩, hnaw⟩, hfs, hlc⟩ := hchk
-  obtain ⟨hS, hLam, hF, hC, hGn, hInl, hpt⟩ := hL
+  have hKo := hL.constOk
+  have hKs := hL.consts
+  obtain ⟨hS, hLam, -, hF, hC, hGn, hInl, hpt⟩ := hL
   have hFO' := hFO
   simp only [Link.firstOrder, Bool.and_eq_true, List.isEmpty_iff] at hFO'
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hψre, hgte⟩, hυe⟩, hgfe⟩, hlme⟩, hlfe⟩, htyse⟩, hure⟩, hmge⟩,
-    hcse⟩, hfpse⟩, hnfe⟩, htfe⟩, hqfe⟩, hfnTe⟩ := hFO'
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hψre, hgte⟩, hυe⟩, hgfe⟩, hlme⟩, hlfe⟩, htyse⟩, hure⟩, hmge⟩,
+    hfpse⟩, hnfe⟩, htfe⟩, hqfe⟩, hfnTe⟩ := hFO'
   have hlink := hlinkL
   unfold linkCheckOn at hlink
   simp only [Bool.and_eq_true, List.all_eq_true] at hlink
@@ -1230,6 +1256,13 @@ theorem firstOrder_model (hO : O.Sound) (hTW : O.TypingWF R.program)
       cases h' : (L.sig R).apps p.1.name with
       | none => rfl
       | some q => exact absurd h (hGa _ _ h')
+    have hcse : L.cs.any (·.1 == p.1.name) = false := by
+      cases hc : L.cs.any (·.1 == p.1.name) with
+      | false => rfl
+      | true =>
+        obtain ⟨K, V, hK⟩ := hKs p.1.name hc
+        rw [hK] at h
+        cases h
     have h := hfree p hp
     simp only [hA, hFl, Bool.false_eq_true, ↓reduceIte, hap, Option.isSome_none, hυe, hmge, hcse, hfpse,
       hlfe, List.any_nil, Bool.false_or, Bool.and_eq_true, beq_iff_eq] at h
@@ -1286,7 +1319,7 @@ theorem firstOrder_model (hO : O.Sound) (hTW : O.TypingWF R.program)
       simp only [g, queryVal, hpre, List.lookup_nil, hwk, hv, hlk, hla']
       rfl
     obtain ⟨n, hn⟩ := hsol q hqm
-    obtain ⟨B, hB⟩ := holds_applyLams (Pc := R.sorted) hO hTW hTQ hS hLam hAp hF hC hGn hIn
+    obtain ⟨B, hB⟩ := holds_applyLams (Pc := R.sorted) hO hTW hTQ hS hLam hKo hAp hF hC hGn hIn
       hInl hpt ⟨rfl, rfl⟩
       (fun s tps E v hd hcl ht => ⟨hHas _ v _ E ht (dsorts_noCloT hO hTW hd hcl ht)
         (dsorts_has hO hTW (fun _ _ _ _ _ _ _ => trivial) hd hcl ht), dsorts_noCloT hO hTW hd hcl ht⟩)

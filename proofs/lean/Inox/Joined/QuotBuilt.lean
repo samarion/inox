@@ -102,7 +102,7 @@ theorem LinkLowers.expr (H : LinkLowers Gs G O Ps P S C Cd CT) (hO : O.Sound) (h
       fun t k h => (by rw [hS.valKinds] at h; cases h)⟩
     H.inl
     (fun f _ _ _ h => by rw [hS.urefs] at h; cases h)
-    ⟨fun g _ h => (by rw [hS.merges] at h; cases h), fun g h => (by rw [hS.consts] at h; cases h),
+    ⟨fun g _ h => (by rw [hS.merges] at h; cases h), H.constOk,
       fun g _ h => (by rw [hS.fps] at h; cases h)⟩
     (fun h => absurd hS.urefs h)
     (fun hp => ⟨H.part hp, hAp.stuck,

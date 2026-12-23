@@ -220,7 +220,7 @@ theorem typedInsts_interps : typedInsts { R with interps := is } L es = typedIns
 
 theorem quotLinkCheck_interps :
     quotLinkCheck { R with interps := is } r L Q es = quotLinkCheck R r L Q es := by
-  unfold quotLinkCheck ansOk ansEqOk dispatchOk
+  unfold quotLinkCheck ansOk ansEqOk dispatchOk constsApart
   simp only [lp_interps, sig_interps, typedInsts_interps]
   rfl
 
