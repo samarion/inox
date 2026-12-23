@@ -18,6 +18,16 @@ What it takes:
   (`groundSigs`), so that a substitution keeps them;
 - the comparisons that the type checker makes in the encoded body, and in the bodies of the instances
   that it calls, pass at the encoded substitution (`LamEncCmp`), where the body is typed at `σ`.
+
+`lamsSubstCheck` checks all three. The comparisons of an encoded body pass at every encoded
+substitution where its types have no type parameters (`TypeOfSubst.gcmpE`, `TypeOfSubst.gBodies`), or
+where the input body has no `PropAssume` and the type parameters of the types that the encoded body and
+the bodies of the instances of the encoded input check are among those that the same kind of check of
+the input body reads (`lamCmpCheck`, `checkedTps`; an equality of the input also gives a comparison):
+the input body is typed at `σ`, so its checks pass at the images of these (`TypeOfSubst.cmp_checked`
+and the others), and the encodings of these images pass the checks in the encoded program
+(`TypeOfSubst.cmp_enc` and the others). `LamsCert.subst_of_check` gives `LamsCert.Subst` from
+computable checks alone.
 -/
 
 namespace Inox.BagInput
