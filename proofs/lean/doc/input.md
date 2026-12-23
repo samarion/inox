@@ -558,6 +558,22 @@ their types, and that so are the types of functions that quantifiers range over 
 `fit_of` gives `Fit` from it and from `elemsOk`, for every list of instances that the program
 accepts, and `tysAt_nil` the types of the elements of an environment without type bindings.
 
+`base_sigOf` ([`BagInput/FitBase.lean`](../Inox/BagInput/FitBase.lean)) gives what
+`Coverage.encoded` assumes of the elements of bags (`Base`) in `sigOf C`, with the elements
+`elemsAt C` of the kinds `κOf C`, from what `base_of` takes in the signature of the coverage. The two
+signatures differ in the kinds of the elements past those of the coverage, which the coverage reads
+as elements, and in the functions. The typings of elements, the encodings of sorts and the
+invariants and predicates of their fields carry over where their kinds mention only the elements of
+the coverage and have no functions (`belowCheck`, `elemOf_move`, `sortsOf_move`,
+`BaseCore.restrict`). `coverCheck_base_sigOf` gives it where `coverCheck` holds, for a coverage
+without predicates of refined types.
+
+`progFitCheck` ([`BagInput/ProgFitCheck.lean`](../Inox/BagInput/ProgFitCheck.lean)) decides
+what the typing of encodings needs of the input and of the encoded program (`ProgFit`), given the
+instances `G0` of the encoded program that it asks for, and `progFit_of` gives `ProgFit` from it and
+`bagsCheck`. It reads `instances_ok`, which isn't computable, so `G0` and that part of the check
+are for now hypotheses of the theorems rather than a check that runs.
+
 **What it doesn't cover yet.**
 
 - Closures whose environments bind type parameters, such as those that a generic function
