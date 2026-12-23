@@ -1,7 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
-public import Inox.Joined.QuotLink
+public import Inox.Joined.QuotLamRens
 public import Inox.Lowered.QuotientLams
 import all Cpc.Logos
 import all Cpc.LogosTerm
@@ -21,8 +21,9 @@ import all Inox.FEval
 # The lambdas that a link names by codes, next to quotients
 
 A link of an input with quotients may name lambdas by the codes of their closures (`Link.lc`), where
-these capture no variables (`lamsClosed`). The closures that such a lambda gives in different
-environments differ in their type environments only, and have one code (`lamAt_code`), so the graph
+these capture no variables (`lamsClosed`), and by other names of `Link.lr`, lambdas of the input that are
+these up to the names of the variables that they bind. The closures that such lambdas give in different
+environments have one code (`lamAt_code`, `lamRen_code`), so the graph
 `lamsBy` that answers the constants of the lambdas with the lowering that their closures share gives
 what the lowering asks of the graph of the query (`lamOk_link`), on any source graph `Gs` and with any
 codes `C` of the classes of `codesT`. The closures are of the kinds of their dispatchers where the
@@ -48,22 +49,29 @@ theorem lams_closed (h : lamsClosed R r L = true) {c : Id} {ps : List Param} {b 
   obtain ⟨rfl, rfl, rfl⟩ := h2
   exact ⟨g, h1, rfl⟩
 
-/-- A closure of a lambda that such a link names by the constant `c`: it captures nothing. -/
+/-- A closure of a lambda that such a link names by the constant `c`: one of the lambda of `Link.lc` or
+of one of its other names (`Link.lr`), with no arguments. -/
 theorem lamAt_closed (h : lamsClosed R r L = true) {CT : DCodes} {C : Codes} {Cd : Vals} {Gs : Graph}
     {c : Id} {ws : List Value} {v : Value}
     (hv : LamAt CT (L.sig R) C Cd Gs O R.program c ws v) :
-    ∃ ps b g tys vs, L.lc.lookup c = some (ps, b, g) ∧ ws = [] ∧
-      v = .ClosureV ps b (capture (.Env tys vs) (.Lambda ps b)) := by
+    ∃ ps0 b0 g ps b tys vs, L.lc.lookup c = some (ps0, b0, g) ∧
+      ((ps, b) = (ps0, b0) ∨ (c, ps, b) ∈ L.lr) ∧ ws = [] ∧ v = lamClo ps b tys vs := by
   obtain ⟨ps, b, k, env, n, ⟨ps0, b0, hl, hren⟩, hws, he⟩ := hv
-  obtain ⟨hlc, hlr, -, -⟩ := lamsClosed_spec h
+  obtain ⟨hlc, -, -, -⟩ := lamsClosed_spec h
   obtain ⟨g, hg, rfl⟩ := lams_closed h hl
   have hm := Inox.Lowered.mem_of_lookup hg
   obtain ⟨hc, hla, -⟩ := hlc _ hm
   obtain ⟨-, -, -, -, -, -, -, -, -, -, -, -, -, -, hld, -⟩ := lcCheck_spec hc
-  obtain ⟨rfl, rfl⟩ : ps = ps0 ∧ b = b0 := by
+  have hr : (ps, b) = (ps0, b0) ∨ (c, ps, b) ∈ L.lr := by
     rcases hren with he | he
-    · simpa using he
-    · simp [Link.sig, hlr] at he
+    · exact .inl he
+    · right
+      simp only [Link.sig] at he
+      obtain ⟨⟨c', q⟩, hqf, hq⟩ := List.mem_map.mp he
+      obtain ⟨hq', hqc⟩ := List.mem_filter.mp hqf
+      obtain rfl : c' = c := by simpa using hqc
+      cases hq
+      exact hq'
   have hws0 : ws = [] := by
     have : (L.sig R).lamArgs c = [] := by simpa only [Link.sig] using hla
     rw [this] at hws
@@ -72,7 +80,7 @@ theorem lamAt_closed (h : lamsClosed R r L = true) {CT : DCodes} {C : Codes} {Cd
   rw [hds] at he
   simp only [letsE, List.foldr_nil, fevalA, Result.Ok.injEq] at he
   obtain ⟨tys, vs⟩ := env
-  exact ⟨ps, b, g, tys, vs, hg, hws0, he.symm⟩
+  exact ⟨ps0, b0, g, ps, b, tys, vs, hg, hr, hws0, he.symm⟩
 
 /-- **The closures of a lambda that the link names by a code have one code**, that of its closure in
 the empty environment, and are function values of the type of its dispatcher. -/
@@ -146,16 +154,16 @@ theorem lamOne_link (off : ¬ByResults.on) (hO : O.Sound) (hTW : O.TypingWF R.pr
       VK (L.sig R).cmap C (.code g) u (.IntV (linkCd O R.program (L.dTy R g)
         (.ClosureV ps b (capture (.Env [] []) (.Lambda ps b))))) (linkCT O (linkCd O R.program) R L) := by
   intro u hu
-  obtain ⟨ps', b', g', tys, vs, hg', -, rfl⟩ := lamAt_closed h hu
-  obtain ⟨rfl, rfl, rfl⟩ : ps' = ps ∧ b' = b ∧ g' = g := by
+  obtain ⟨ps0, b0, g', ps', b', tys, vs, hg', hr, -, rfl⟩ := lamAt_closed h hu
+  obtain ⟨rfl, rfl, rfl⟩ : ps0 = ps ∧ b0 = b ∧ g' = g := by
     have := hg'.symm.trans hg
     simpa using this
-  obtain ⟨Ts, U, hT, -, hcd⟩ := lamAt_code off hO hTW h hg tys vs
+  obtain ⟨Ts, U, hT, -, hcd, -⟩ := lamRen_code off hO hTW h hg hr tys vs
   have hdT : L.dTy R g' = .FunctionType Ts U := by simp only [Link.dTy, hT, Option.getD_some]
   obtain ⟨B, hB, hb⟩ := codesAt_cd (O := O) (cd := linkCd O R.program) (R := R) (L := L) (h := g')
-    (T := L.dTy R g') linkCT_takes rfl (.ClosureV ps' b' (capture (.Env tys vs) (.Lambda ps' b')))
+    (T := L.dTy R g') linkCT_takes rfl (lamClo ps' b' tys vs)
   have hB' : codesAt (linkCT O (linkCd O R.program) R L) g' (codesT O R.program (linkCd O R.program))
-      (linkCd O R.program (L.dTy R g') (.ClosureV ps' b' (capture (.Env [] []) (.Lambda ps' b')))) =
+      (linkCd O R.program (L.dTy R g') (.ClosureV ps0 b0 (capture (.Env [] []) (.Lambda ps0 b0)))) =
         some B := by
     rw [hdT, ← hcd, ← hdT]; exact hB
   exact vk_code_of ((codesAt_of_code hC _ _).trans hB') hb
@@ -218,18 +226,18 @@ of the closure in the empty environment, with any codes `C` of the classes of `c
 theorem lamsAgree_link (off : ¬ByResults.on) (hO : O.Sound) (hTW : O.TypingWF R.program) (h : lamsClosed R r L = true)
     {C : Codes} {Cd : Vals} {Gs : Graph}
     (hC : C.code = (codesT O R.program (linkCd O R.program)).code)
-    (hfl : ∀ c ps b g, L.lc.lookup c = some (ps, b, g) → ∀ tys vs,
-      CodeTy O R L g (.ClosureV ps b (capture (.Env tys vs) (.Lambda ps b))) →
-      Cd.code g (.ClosureV ps b (capture (.Env tys vs) (.Lambda ps b)))) :
+    (hfl : ∀ c ps0 b0 g, L.lc.lookup c = some (ps0, b0, g) → ∀ ps b,
+      ((ps, b) = (ps0, b0) ∨ (c, ps, b) ∈ L.lr) → ∀ tys vs,
+      CodeTy O R L g (lamClo ps b tys vs) → Cd.code g (lamClo ps b tys vs)) :
     LamsAgree (linkCT O (linkCd O R.program) R L) (L.sig R) C Cd Gs O R.program where
   has c ps b k hl ws v hv := by
     obtain ⟨g, hg, rfl⟩ := lams_closed h hl
-    obtain ⟨ps', b', g', tys, vs, hg', -, rfl⟩ := lamAt_closed h hv
-    obtain ⟨rfl, rfl, rfl⟩ : ps' = ps ∧ b' = b ∧ g' = g := by
+    obtain ⟨ps0, b0, g', ps', b', tys, vs, hg', hr, -, rfl⟩ := lamAt_closed h hv
+    obtain ⟨rfl, rfl, rfl⟩ : ps0 = ps ∧ b0 = b ∧ g' = g := by
       have := hg'.symm.trans hg
       simpa using this
-    obtain ⟨Ts, U, hT, hf, -⟩ := lamAt_code off hO hTW h hg tys vs
-    exact .code (hfl c ps' b' g' hg tys vs (codeTy_lam hO hTW hT ⟨hf, fun on => absurd on off⟩
+    obtain ⟨Ts, U, hT, hf, -⟩ := lamRen_code off hO hTW h hg hr tys vs
+    exact .code (hfl c ps0 b0 g' hg ps' b' hr tys vs (codeTy_lam hO hTW hT hf
       (List.mem_append_right _ (List.mem_append_left _ (Inox.Lowered.mem_of_lookup hg)))))
   one c ps b k hl ws v _ := by
     obtain ⟨g, hg, rfl⟩ := lams_closed h hl
@@ -240,9 +248,9 @@ lowering asks** of the graph of the query, for a link that names lambdas by code
 theorem lamOk_link (off : ¬ByResults.on) (hO : O.Sound) (hTW : O.TypingWF R.program) (h : lamsClosed R r L = true)
     {C : Codes} {Cd : Vals} {Gs G : Graph}
     (hC : C.code = (codesT O R.program (linkCd O R.program)).code)
-    (hfl : ∀ c ps b g, L.lc.lookup c = some (ps, b, g) → ∀ tys vs,
-      CodeTy O R L g (.ClosureV ps b (capture (.Env tys vs) (.Lambda ps b))) →
-      Cd.code g (.ClosureV ps b (capture (.Env tys vs) (.Lambda ps b))))
+    (hfl : ∀ c ps0 b0 g, L.lc.lookup c = some (ps0, b0, g) → ∀ ps b,
+      ((ps, b) = (ps0, b0) ∨ (c, ps, b) ∈ L.lr) → ∀ tys vs,
+      CodeTy O R L g (lamClo ps b tys vs) → Cd.code g (lamClo ps b tys vs))
     (hG : ∀ c ps b k, (L.sig R).lams c = some (ps, b, k) →
       G c = some (lamBy (linkCT O (linkCd O R.program) R L) (L.sig R) C Cd Gs O R.program c k)) :
     LamOk (linkCT O (linkCd O R.program) R L) (L.sig R) C Cd Gs G O R.program :=
