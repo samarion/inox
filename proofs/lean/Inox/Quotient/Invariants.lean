@@ -594,7 +594,9 @@ end
 some oracle admits exactly the closures that obey its discipline, if the laws of the equivalences
 hold for one oracle. -/
 theorem exists_exact_checked {E : Bool → Id → Bool} {P : Program} {dc : Decls}
-    (hf : dc.flat = true) (hC : SortsCmp E P) {I : InvDecls} (hI : checkInvs P dc I = true)
+    (hf : dc.flat = true)
+    (hn : ∀ {Ts U v w}, dc.fn Ts U v → equiv_value v w = true → dc.fn Ts U w)
+    (hC : SortsCmp E P) {I : InvDecls} (hI : checkInvs P dc I = true)
     (hP : checkData E P I = true) {a₀ : Program → Ty → Value → Bool}
     (h₀ : Admission P a₀) (hL : Laws (admitting a₀) P (TypedRep (CmpArgs E) (admitting a₀) P)) :
     ∃ O : Oracle, O.Sound ∧ (∃ P', O.TypingWF P') ∧ O.Respects ∧
@@ -602,7 +604,7 @@ theorem exists_exact_checked {E : Bool → Id → Bool} {P : Program} {dc : Decl
         Disciplined E (dc.rules P O) O P (TypedRep (CmpArgs E) O P) (SameTys O) T v :=
   have hO := h₀.sound.toSoundRest
   have hD := checkData_ok hI hO hP
-  exists_exact hf hC h₀ hD hL (checkInvs_det hI hO h₀.typingWF (hD.sorts hC) (checkData_bools hP))
+  exists_exact hf hn hC h₀ hD hL (checkInvs_det hI hO h₀.typingWF (hD.sorts hC) (checkData_bools hP))
     (checkInvs_alike hI hO <| .inr fun _ _ _ hx => noFn_rep h₀.typingWF h₀.sound hD.quot hC hx)
 
 /-! ## Representations that hold functions -/
@@ -654,12 +656,13 @@ results of the invariants may be propositions, as those of quantifiers. The repr
 hold functions where all the invariants are first-order. `AnyRep` is such a `Rep`, whatever the
 types of the representations and the refinements of their fields. -/
 theorem exists_exact_reps {E : Bool → Id → Bool} {P : Program} {dc : Decls} (hf : dc.flat = true)
+    (hn : ∀ {Ts U v w}, dc.fn Ts U v → equiv_value v w = true → dc.fn Ts U w)
     {I : InvDecls} (hI : checkInvs P dc I = true) {Rep : Id → List Ty → Value → Prop}
     (hs : RespRep P Rep)
     (hR : ((sorts P).all fun | .Sort s _ _ _ => invOf P I.fo s) = true ∨ ∀ f θ x, Rep f θ x → NoFn x)
     {a₀ : Program → Ty → Value → Bool} (h₀ : Admission P a₀) (hL : Laws (admitting a₀) P Rep) :
     ∃ a, Admission P a ∧ Laws (admitting a) P Rep ∧ ∀ T v, (admitting a).admits P T v = true ↔
       Disciplined E (dc.rules P (admitting a)) (admitting a) P Rep (SameTys (admitting a)) T v :=
-  exists_exact_rep hf hs h₀ hL (checkInvs_alike hI h₀.sound.toSoundRest hR)
+  exists_exact_rep hf hn hs h₀ hL (checkInvs_alike hI h₀.sound.toSoundRest hR)
 
 end Inox.Quotient

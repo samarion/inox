@@ -1,13 +1,13 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
-public import Inox.Joined.Applications
 public import Inox.Joined.LamSim
 public import Inox.Joined.LamDet
 public import Inox.Lowered.RightNorm
 public import Inox.Joined.LamSteps
 public import Inox.Bridge.Complete
 public import Inox.Rules.LamMeaning
+public import Inox.Joined.LinkModel
 import all Inox.FEval
 import all Inox.Semantics
 import all Cpc.Logos
@@ -506,7 +506,7 @@ environment `vs` (`AppsTo`), the answers `a` of the graph of the
 link to `h` at `j` and the arguments `ws` are the values of the lowered body. -/
 theorem runs_of_answer [ByResults] {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
     (hD : Decides O R.program) (hTW : O.TypingWF R.program) (hCC : ClassCd O R.program cd) {D D' : List Data} {S : List Sig}
-    {G : Graph} {P : Program} (hG : G = appGraph cd O R L (codesT O R.program cd) D')
+    {G : Graph} [G.Reads] {P : Program} (hG : G = appGraph cd O R L (codesT O R.program cd) D')
     (hsim : LinkSim noGraph G O P R.program (L.sig R) (codesT O R.program cd) (CodeTy O R L) (linkCT O cd R L))
     (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P) {q : LamCode} {h : Id}
     {ps : List Param} {b : Expr} {Γ : Id → Option (Expr × LK)} {xs0 : List (Id × Ty)}
@@ -562,7 +562,7 @@ theorem runs_of_answer [ByResults] {O : Oracle} (hO : O.Sound) {R : InputRead} {
   obtain ⟨m', r', hrb, hrr'⟩ := hwr (fun bs hbs =>
     ctxH_bodyTys (envOk_lamBody hE hl.ctx hl.nodup hH hvk' hbs hbs2) e0) hr
   rw [show r' = r from hrr'.elim id fun h => ext_stepResTy (Ws := (· = O)) h.1 (tcv_tr hrr) h.2] at hrb
-  rw [fapplyA] at hrb
+  rw [fapplyA_closure] at hrb
   split at hrb
   · cases hrb
   next hm =>
@@ -606,7 +606,7 @@ theorem runs_of_answer [ByResults] {O : Oracle} (hO : O.Sound) {R : InputRead} {
 graph apply the codes, and the code of `q` is `j`. -/
 theorem runsIn_of_code [ByResults] {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
     (hD : Decides O R.program) (hTW : O.TypingWF R.program) (hCC : ClassCd O R.program cd) {D D' : List Data} {S : List Sig}
-    {G : Graph} {P : Program} (hG : G = appGraph cd O R L (codesT O R.program cd) D')
+    {G : Graph} [G.Reads] {P : Program} (hG : G = appGraph cd O R L (codesT O R.program cd) D')
     (hsim : LinkSim noGraph G O P R.program (L.sig R) (codesT O R.program cd) (CodeTy O R L) (linkCT O cd R L))
     (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P) {q : LamCode} {h : Id}
     {ps : List Param} {b : Expr} {Γ : Id → Option (Expr × LK)} {c : Id} {xs : List (Id × Ty)}
@@ -649,9 +649,9 @@ theorem runsIn_of_code [ByResults] {O : Oracle} (hO : O.Sound) {R : InputRead} {
       · rw [fcall_graph (hsn ▸ hgg) hn] at hres
         exact hres
     · cases he
-      rw [fapplyA] at hres
-      · cases hres
-      · intros; simp_all
+      have : G.Unfolds := by rw [hG]; infer_instance
+      rw [fapplyA_other (by intros; simp)] at hres
+      cases hres
   exact runs_of_answer hO hD hTW hCC hG hsim hty hS hP hl hj hB hcd hwr hE hEt hh.body hws hgg hans haT
 
 end Runs
@@ -671,7 +671,7 @@ applications of the closure of the body `b` have the values of those of the clos
 theorem runsIn_of_clo [ByResults] {Hs : List Ty → Ty → Id → Prop} [inst : FunTyping] (hinst : inst = mkTyping Hs)
     {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
     (hD : Decides O R.program) (hTW : O.TypingWF R.program) (hCC : ClassCd O R.program cd) {D D' : List Data} {S : List Sig}
-    {G : Graph} {P : Program} (hG : G = appGraph cd O R L (codesT O R.program cd) D')
+    {G : Graph} [G.Reads] {P : Program} (hG : G = appGraph cd O R L (codesT O R.program cd) D')
     (hsim : LinkSim noGraph G O P R.program (L.sig R) (codesT O R.program cd) (CodeTy O R L) (linkCT O cd R L))
     (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P) {q : LamCode} {h : Id}
     {ps : List Param} {b0 b : Expr} {Γ : Id → Option (Expr × LK)} {c : Id} {xs : List (Id × Ty)}
@@ -700,6 +700,7 @@ theorem runsIn_of_clo [ByResults] {Hs : List Ty → Ty → Id → Prop} [inst : 
     exact sres_hasV hO hty hS hP hh.mem
       (by rw [hh.tys]; exact .cons hf (List.forall₂_map_right_iff.mpr hws)) hres
   subst hinst
+  have : G.Unfolds := by rw [hG]; infer_instance
   let _ := mkTyping Hs
   -- the function value applies the code of the closure
   obtain ⟨h', qs, i, rfl, -, hnd, hlen⟩ := mkTyping_fun hf

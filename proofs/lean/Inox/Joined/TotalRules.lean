@@ -54,10 +54,13 @@ def defEqIn (es : List Equation) (D : List Data) (c : SmtTerm) : Option Equation
 def defEq (r : TermSteps) (c : SmtTerm) : Option Equation := defEqIn (funEqs r) (dataOf r) c
 
 /-- The body of the function that `c` calls, at the arguments of `c`. -/
-def defBody (r : TermSteps) (c : SmtTerm) : Option SmtTerm :=
-  (defEq r c).bind fun e => match __eo_to_smt e.term with
+def defBodyIn (es : List Equation) (D : List Data) (c : SmtTerm) : Option SmtTerm :=
+  (defEqIn es D c).bind fun e => match __eo_to_smt e.term with
     | .eq _ rhs => some (substSmt (bindParams e.params (smtArgs c)) rhs)
     | _ => none
+
+/-- `defBodyIn` for the functions of the equations of `r`. -/
+def defBody (r : TermSteps) (c : SmtTerm) : Option SmtTerm := defBodyIn (funEqs r) (dataOf r) c
 
 /-- What `defEqIn` compares with a call, of the equations `es`: the function of each and the number of
 its parameters, with the equation. -/
@@ -77,7 +80,8 @@ theorem defEqT_eq (es : List Equation) (D : List Data) : defEqT (defTab es D) = 
 /-- The calls among the terms `C` of functions of equations, each with a guard where the calls of the
 function's body have values, given that those of `J` have some where their guards hold, where the
 arguments have values of Inox, which `V` tells, and where the assumptions of the body and the checks of
-the refinements of its result hold (`defConds`). -/
+the refinements of its result hold (`defConds`). The calls
+of functions that the graph may answer (`Equation.answered`) are left out. -/
 def defCalls (r : TermSteps) (V : ValSig) (J : List (SmtTerm × SmtTerm)) (C : List SmtTerm) :
     List (SmtTerm × SmtTerm) :=
   let D := dataOf r
@@ -85,7 +89,7 @@ def defCalls (r : TermSteps) (V : ValSig) (J : List (SmtTerm × SmtTerm)) (C : L
   let es := funEqs r
   C.filterMap fun c => match defEqIn es D c with
     | some e =>
-      if decide (spine (smtHead c) (smtArgs c) = c) && paramsB e.params (smtArgs c) then
+      if !e.answered && decide (spine (smtHead c) (smtArgs c) = c) && paramsB e.params (smtArgs c) then
         (valArgs V.vals ((sigOf e).params.map Prod.snd) (smtArgs c)).bind fun A =>
           let G := A ++ defConds D S J e (smtArgs c)
           if G.contains (.Boolean true) then none else some (guardOf G, c)
@@ -307,7 +311,9 @@ def totalKOnce [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (ls : List
 these guards. -/
 def defClauses (r : TermSteps) (J : List (SmtTerm × SmtTerm)) : List SmtTerm :=
   let qs := (Inox.Rules.pathsI r).eqs
-  J.eraseDups.filterMap fun (g, c) => (defBody r c).bind fun b =>
+  let D := dataOf r
+  let es := funEqs r
+  J.eraseDups.filterMap fun (g, c) => (defBodyIn es D c).bind fun b =>
     if guardedEq0 qs J g c b then some (.imp g (.eq c b)) else none
 
 /-- `defClauses`, which reads the datatypes and the equations of the query once for all calls. -/
@@ -395,9 +401,9 @@ variable [FunTyping]
 variable {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link} {P : Program}
 
 /-- The calls of `defCalls` have values where their guards hold. -/
-theorem inv_defCalls (hO : O.Sound) (hty : LogosTyping) (hF : FoData (dataOf r))
+theorem inv_defCalls [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hF : FoData (dataOf r))
     (hS : SigOk (dataOf r) (sigsR r)) (hP : ProgTy G O (dataOf r) (sigsR r) P)
-    (hE : ∀ e ∈ funEqs r, EqBody G P (dataOf r) (sigsR r) e) {M : SmtModel} (hw : model_wf M)
+    (hE : ∀ e ∈ funEqs r, EqBody G O P (dataOf r) (sigsR r) e) {M : SmtModel} (hw : model_wf M)
     (hC : ∀ n, CallsOk G O P (dataOf r) (sigsR r) n M) {V : ValSig}
     (hvals : ValsOk (dataOf r) M V.vals) {J : List (SmtTerm × SmtTerm)}
     (hJ : Inv G O P (dataOf r) (sigsR r) M J) (C : List SmtTerm) :
@@ -419,13 +425,14 @@ theorem inv_defCalls (hO : O.Sound) (hty : LogosTyping) (hF : FoData (dataOf r))
   · cases hq
   cases hq
   simp only [Bool.and_eq_true, decide_eq_true_eq] at hc
-  obtain ⟨hsp, hpar⟩ := hc
+  obtain ⟨⟨hna, hsp⟩, hpar⟩ := hc
+  have hna : e.answered = false := by simpa using hna
   have hh := List.find?_some he
   simp only [Bool.and_eq_true, decide_eq_true_eq] at hh
   have heb := hE e (List.mem_of_find?_eq_some he)
   rcases valArgs_ok hvals hA with ⟨x, hx, h⟩ | ⟨vs, hvs, hus⟩
   · exact absurd h (guardOf_sound hg x (List.mem_append_left _ hx))
-  rcases called_of_defConds hO hty hF hS hP hw hC hJ heb hpar hvs hus with ⟨x, hx, h⟩ | h
+  rcases called_of_defConds hO hty hF hS hP hw hC hJ heb hna hpar hvs hus with ⟨x, hx, h⟩ | h
   · exact absurd h (guardOf_sound hg x (List.mem_append_right _ hx))
   · rwa [← hh.1, hsp] at h
 
@@ -473,7 +480,7 @@ theorem inv_modelCalls [ByResults] {M : SmtModel} {V : ValSig} (hvals : ValsOk (
       .inl ⟨hpr, by rw [fcall_graph (hG s.name g0 k T ht) (by decide)]; rfl⟩⟩
 
 /-- The equations of `defClauses` hold. -/
-theorem defClauses_hold (hO : O.Sound) (hty : LogosTyping)
+theorem defClauses_hold [G.Reads] (hO : O.Sound) (hty : LogosTyping)
     (hS : SigOk (dataOf r) (sigsR r)) (hP : ProgTy G O (dataOf r) (sigsR r) P)
     {Γ : List (Id × Ty)} {env : Env} {M : SmtModel}
     (hC : Ctx G O P (dataOf r) (sigsR r) Γ env (Inox.Rules.pathsI r) M)
@@ -515,12 +522,12 @@ theorem defOk_callDefs {P : Program} (hF : FoData (dataOf r)) (hS : SigOk (dataO
   exact h
 
 /-- The calls of `totalK` have values where their guards hold. -/
-theorem inv_totalK [ByResults] [PerLink O R L] (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program)
+theorem inv_totalK [G.Reads] [G.Unfolds] [ByResults] [PerLink O R L] (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program)
     (hty : LogosTyping) (hsrc : sourceCheck r = true)
     (hKi : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' →
       (L.sig R).cmap d tps' = some c' → c = d)
     (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L))
-    (hE : ∀ e ∈ funEqs r, EqBody G (linkProgram R r L) (dataOf r) (sigsR r) e)
+    (hE : ∀ e ∈ funEqs r, EqBody G O (linkProgram R r L) (dataOf r) (sigsR r) e)
     (hFr : FreeOk G (linkProgram R r L) (freeFns R r L))
     {env : Env} {M : SmtModel}
     (hG : Inox.Rules.TysGraph (L.mngC O (linkCd O R.program) R) G (dataOf r) O R.program (L.sig R).cmap

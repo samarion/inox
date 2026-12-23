@@ -257,7 +257,11 @@ theorem EqHalts.eqLKt (hO : O.Sound) (h : EqHalts O P T Cd E F) : ∀ {k : LK} {
   | @mset e A _ _ hv hA hn => exact fun hb => key (k := .mset A e) hk (.mset hv hA hn) hb
   | @mmap k w A B _ _ _ _ h1 h2 h3 hA hB hn =>
     exact fun hb => key (k := .mmap A B k w) hk (.mmap h1 h2 h3 hA hB hn) hb
-  | any | code | fn | tupd => simp [Inox.Lowered.eqLKt] at hk
+  | tupd _ ih =>
+    intro hb
+    cases hb with
+    | tupd h1 => exact ih (by simpa [Inox.Lowered.eqLKt] using hk) h1
+  | any | code | fn => simp [Inox.Lowered.eqLKt] at hk
   | _ => intro hb; cases hb; exact ⟨0, fun m _ => by rw [hO.value_eq]; simp⟩
 
 /-- From some fuel on, any two values of a list compare that do so each from some fuel on. -/

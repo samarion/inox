@@ -105,7 +105,7 @@ variable [FunTyping]
 variable {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link} {P : Program}
 
 /-- A call that `freeCall` gives a guard has the value of its body where the guard holds. -/
-theorem freeCall_ok (hO : O.Sound) (hty : LogosTyping) (hF : FoData (dataOf r))
+theorem freeCall_ok [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hF : FoData (dataOf r))
     (hS : SigOk (dataOf r) (sigsR r)) (hP : ProgTy G O (dataOf r) (sigsR r) P)
     (hB : FreeOk G P (freeFns R r L)) {M : SmtModel} (hw : model_wf M)
     (hC : ∀ n, CallsOk G O P (dataOf r) (sigsR r) n M) {V : ValSig}
@@ -153,7 +153,7 @@ theorem freeCall_ok (hO : O.Sound) (hty : LogosTyping) (hF : FoData (dataOf r))
   exact (hC _).1 s hs hprop _ _ _ hvs hcall
 
 /-- The calls of `freeCalls` have values where their guards hold. -/
-theorem inv_freeCalls (hO : O.Sound) (hty : LogosTyping) (hF : FoData (dataOf r))
+theorem inv_freeCalls [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hF : FoData (dataOf r))
     (hS : SigOk (dataOf r) (sigsR r)) (hP : ProgTy G O (dataOf r) (sigsR r) P)
     (hB : FreeOk G P (freeFns R r L)) {M : SmtModel} (hw : model_wf M)
     (hC : ∀ n, CallsOk G O P (dataOf r) (sigsR r) n M) {V : ValSig}
@@ -166,7 +166,7 @@ theorem inv_freeCalls (hO : O.Sound) (hty : LogosTyping) (hF : FoData (dataOf r)
   exact (freeCall_ok hO hty hF hS hP hB hw hC hvals hJ h hg).1
 
 /-- The equations of `freeClauses` hold. -/
-theorem freeClauses_hold (hO : O.Sound) (hty : LogosTyping) (hF : FoData (dataOf r))
+theorem freeClauses_hold [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hF : FoData (dataOf r))
     (hS : SigOk (dataOf r) (sigsR r)) (hP : ProgTy G O (dataOf r) (sigsR r) P)
     (hB : FreeOk G P (freeFns R r L)) {M : SmtModel} (hw : model_wf M)
     (hC : ∀ n, CallsOk G O P (dataOf r) (sigsR r) n M) {V : ValSig}

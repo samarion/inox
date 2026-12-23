@@ -65,8 +65,9 @@ end Lists
 /-- What the lowering of the operations that compare values needs, where `E` are the datatypes whose
 equality it keeps, and `F` those whose values may hold function values: the operations on the sets
 of the kinds of `clK` (`el`) and on the maps whose keys are of kinds of `elK` (`get`, `put`,
-`merge`) are kept, and the input compares values of the kinds of `elK` (`ns`) and those without
-function values inside of the kinds of `clK` (`nsFree`). -/
+`merge`) are kept, the input compares values of the kinds of `elK` (`ns`) and those without
+function values inside of the kinds of `clK` (`nsFree`), and the lowered program
+compares constructions by their arguments (`noEq`). -/
 structure KeepsEq (O : Oracle) (Ps P : Program) (T : Id → List Ty → Option (Id × List LK))
     (Cd : Vals) (K : CMap) (C : Codes) (CT : DCodes) (E F : Id → Bool) : Prop where
   el : ∀ {k : LK}, clK E F k = true → ElRel O Ps P fun x x' => VH T Cd K C k x x' CT
@@ -100,6 +101,7 @@ structure KeepsEq (O : Oracle) (Ps P : Program) (T : Id → List Ty → Option (
     O.value_eq Ps fuel a b ≠ .Stuck
   nsFree : ∀ {k : LK} {a b : Value} {fuel : Int}, clK E F k = true → contains_function a = false →
     contains_function b = false → Has T Cd k a → Has T Cd k b → O.value_eq Ps fuel a b ≠ .Stuck
+  noEq : ∀ c, sort_equality P c = none
 
 variable {O : Oracle} {Ps P : Program} {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals}
   {K : CMap} {C : Codes} {CT : DCodes} {E F : Id → Bool}
@@ -118,7 +120,7 @@ theorem keepsEq_plain (hO : O.Sound)
     fun k v v' => and_congr Iff.rfl (vk_own hr)
   refine ⟨fun hk => ?_, fun hk hm rm ha h => ?_, fun hk hm rm ha hv' h => ?_,
     fun hk hks hx rx hy ry h1 h2 => ?_, fun hk ha hb => veq_ns hO (hH.el hk ha hb),
-    fun hk ca cb ha hb => veq_ns hO (hH.free hk ca cb ha hb)⟩
+    fun hk ca cb ha hb => veq_ns hO (hH.free hk ca cb ha hb), hne⟩
   · simp only [hv]
     exact Own.cl_elRel hO hK hE hF hs hne hk
   · rw [vk_own hr] at rm

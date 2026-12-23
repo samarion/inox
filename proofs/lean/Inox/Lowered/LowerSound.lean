@@ -1201,11 +1201,14 @@ theorem lowerIn_lowers : ∀ (n : Nat) {S : LSig} {X : List Id} {Γ : Id → Opt
         · cases h
         next hpi =>
         split at h
-        · obtain ⟨_, ha, rfl, rfl⟩ := un1_spec h
-          exact .quot hq hcl (ihk ha) fun (hp : S.isPartial = true) => by
-            cases hi : S.invs c
-            · exact hi
-            · simp [hp, hi] at hpi
+        · split at h
+          · next hc =>
+            obtain ⟨_, ha, rfl, rfl⟩ := un1_spec h
+            exact .quot hq hcl hc (ihk ha) fun (hp : S.isPartial = true) => by
+              cases hi : S.invs c
+              · exact hi
+              · simp [hp, hi] at hpi
+          · cases h
         · cases h
       split at h
       · rename_i c' hc
@@ -1248,7 +1251,10 @@ theorem lowerIn_lowers : ∀ (n : Nat) {S : LSig} {X : List Id} {Γ : Id → Opt
         · cases h
     case ADTSelector a f =>
       split at h
-      · cases h
+      · obtain ⟨s, -, h⟩ := List.exists_of_findSome?_eq_some h
+        split at h
+        · next hr => obtain ⟨_, ha, rfl, rfl⟩ := un1_spec h; exact .selRead hr (ihk ha)
+        · cases h
       next hqf =>
       replace hqf : S.quotf f = false := by simpa using hqf
       split at h

@@ -4086,7 +4086,11 @@ differ on an input on which one of them gets stuck and the other has a value,
 as in Inox. Under `NoFunctionEquality`, no two closures are equal. Tuples, and
 values of sorts without an equality of their own, are equal when their parts
 are, sets when each is `ext-subset` of the other (see below), and other values
-when `value-eq` says so.
+when `value-eq` says so. So are the values of a quotient, and also where its
+equivalence is a proposition, such as one whose body is a quantifier, on which
+`value-eq` gets stuck: they are equal when the call of the equivalence on their
+representations, at the type arguments of the first one, holds. The equality of
+values of a type that holds such a quotient is then a proposition too.
 
 ```inox-sem
 (case eval (ExtEquals lhs rhs) (Ok (PropV e (capture env e))))
@@ -4113,9 +4117,20 @@ when `value-eq` says so.
         (_ false)))
     ((TupleV xs) (match b ((TupleV ys) (all-ext-equal P xs ys)) (_ false)))
     ((SetV _ xs) (match b ((SetV _ ys) (and (ext-subset P xs ys) (ext-subset P ys xs))) (_ false)))
-    ((ADTV c _ xs)
+    ((ADTV c tps xs)
       (match (sort-equality P c)
-        ((Some _) (exists ((fuel Int)) (= (value-eq P fuel a b) (Ok true))))
+        ((Some f)
+          (or (exists ((fuel Int)) (= (value-eq P fuel a b) (Ok true)))
+            ;; the call of an equivalence that is a proposition holds
+            (match xs
+              ((Cons x (Nil))
+                (match b
+                  ((ADTV _ _ (Cons y (Nil)))
+                    (exists ((fuel Int) (t Expr) (cenv Env))
+                      (and (= (call P false fuel f tps (Nil) (Cons x (Cons y (Nil)))) (Ok (PropV t cenv)))
+                        (prop-holds P cenv t))))
+                  (_ false)))
+              (_ false))))
         ((None) (match b ((ADTV d _ ys) (and (= c d) (all-ext-equal P xs ys))) (_ false)))))
     (_ (exists ((fuel Int)) (= (value-eq P fuel a b) (Ok true))))))
 
@@ -5422,8 +5437,9 @@ the part that the types of functions require (`congruent`): function values
 give equal results on equal arguments. Neither the semantics nor Inox's checks
 give the rest:
 
-- the equivalence of each quotient gives a boolean on all representations and
-  is reflexive, symmetric and transitive, and holds of equal representations;
+- the equivalence of each quotient gives a boolean on all representations, or a
+  proposition that holds or fails on all of them, and is reflexive, symmetric
+  and transitive, and holds of equal representations;
 - a representation that is read of a value is only passed to functions, and to
   the fields of constructors, that have a law: on equivalent representations
   and equal other arguments, they give equal results, or equivalent ones for a
@@ -5434,6 +5450,13 @@ give the rest:
   and for those of the interpretations of uninterpreted functions, and the
   values that these function values capture satisfy the invariants of their
   sorts, which their types don't check.
+
+A function of a value of a quotient gives equal results on equal values,
+whatever members its reads give. So a function that returns the representation
+that it reads isn't one that the solver takes, though the functions that call it
+may give equal results: the solver says that its value on a construction `(c r)`
+is `r`, which differs on constructions of the same class. Neither is one that
+measures the representation.
 
 Then each read of a representation may give any member of the class of its
 value without changing the truth of a constraint. That functions give equal
@@ -5447,9 +5470,9 @@ as `Inox/Quotient/BagQuotient.lean`, `SetQuotient.lean` and `RealQuotient.lean`
 prove of the sorts and the functions that the encoders emit, and front-ends prove them of the others, as Stainless does with
 the laws of its quotient classes: a law assumes the precondition of one of the
 two calls that it compares, and that of the other must follow.
-The link of the Lean checker doesn't read quotients yet, so it rejects the
-certificates that need them, and no theorem about certificates rests on these
-conditions. `Inox/Quotient/Reflexive.lean` proves that they are enough for the
+The theorem about certificates (`certify_sound`) has these conditions as a
+hypothesis for inputs with quotients alone (`InputRead.QuotientsAssumed`), and
+has none of them for the others. `Inox/Quotient/Reflexive.lean` proves that they are enough for the
 truth of the constraints not to depend on the representations that are read.
 
 ```inox-sem

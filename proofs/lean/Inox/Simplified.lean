@@ -4158,32 +4158,49 @@ def typedVar (Fs : List Fact) (x : Id) : Bool :=
     | _ => false
 
 mutual
-/-- The type has no types of function values: its values are compared by `value_eq` without
-comparing closures. -/
-def noFnTy : Ty → Bool
+/-- The type has no types of function values, and its datatypes are of `W`: its values are compared by
+`value_eq` without comparing closures. -/
+def noFnTy (W : List Id) : Ty → Bool
   | .IntegerType | .BooleanType | .RealType | .BVType _ _ | .TypeParameter _ => true
-  | .ADTType _ args => noFnTys args
-  | .RefinementType _ T _ => noFnTy T
-  | .TupleType Ts => noFnTys Ts
+  | .ADTType s args => W.contains s && noFnTys W args
+  | .RefinementType _ T _ => noFnTy W T
+  | .TupleType Ts => noFnTys W Ts
   | _ => false
 /-- `noFnTy` of each type. -/
-def noFnTys : List Ty → Bool
+def noFnTys (W : List Id) : List Ty → Bool
   | [] => true
-  | T :: Ts => noFnTy T && noFnTys Ts
+  | T :: Ts => noFnTy W T && noFnTys W Ts
 end
 
-/-- The fields of the constructors have no types of function values. -/
-def ctorsNoFn (cs : List Constructor) : Bool :=
-  cs.all fun | .Constructor _ _ fs => fs.all fun | .Param _ T => noFnTy T
+/-- The fields of the constructors of `W` have no types of function values, nor datatypes that aren't of
+`W`. -/
+def ctorsNoFn (W : List Id) (cs : List Constructor) : Bool :=
+  cs.all fun | .Constructor _ s fs => !W.contains s || fs.all fun | .Param _ T => noFnTy W T
+
+/-- No datatype of `W` has an equality of its own. -/
+def noEqOf (W : List Id) (ss : List ADTSort) : Bool :=
+  ss.all fun | .Sort s _ _ eq => !W.contains s || eq.isNone
+
+/-- The datatypes of `S` that `ctorsNoFn` and `noEqOf` hold of, after `n` rounds of leaving out others. -/
+def plainSortsOf (cs : List Constructor) (ss : List ADTSort) : Nat → List Id → List Id
+  | 0, S => S
+  | n + 1, S =>
+    let S' := S.filter fun s => (ss.all fun | .Sort t _ _ eq => t != s || eq.isNone) &&
+      cs.all fun | .Constructor _ t fs => t != s || fs.all fun | .Param _ T => noFnTy S T
+    if S'.length == S.length then S else plainSortsOf cs ss n S'
+
+/-- The datatypes whose values the semantics compares by their fields. -/
+def plainSorts (cs : List Constructor) (ss : List ADTSort) : List Id :=
+  plainSortsOf cs ss (ss.length + 1) (ss.map fun | .Sort s _ _ _ => s)
 
 /-- `x` has a type without types of function values in the facts. -/
-def typedVarNF (Fs : List Fact) (x : Id) : Bool :=
+def typedVarNF (W : List Id) (Fs : List Fact) (x : Id) : Bool :=
   Fs.any fun
-    | .typed y T => y == x && noFnTy T
+    | .typed y T => y == x && noFnTy W T
     | _ => false
 
-theorem noFn_lookup_zip : ∀ {xs : List Id} {Ts : List Ty} {a : Id} {U : Ty},
-    noFnTys Ts = true → (xs.zip Ts).lookup a = some U → noFnTy U = true
+theorem noFn_lookup_zip {W : List Id} : ∀ {xs : List Id} {Ts : List Ty} {a : Id} {U : Ty},
+    noFnTys W Ts = true → (xs.zip Ts).lookup a = some U → noFnTy W U = true
   | [], _, _, _, _, h => by simp at h
   | _ :: _, [], _, _, _, h => by simp at h
   | x :: xs, T :: Ts, a, U, hT, h => by
@@ -4193,24 +4210,24 @@ theorem noFn_lookup_zip : ∀ {xs : List Id} {Ts : List Ty} {a : Id} {U : Ty},
     · cases h; exact hT.1
     · exact noFn_lookup_zip hT.2 h
 
-theorem noFnTys_params : ∀ {Ts : List Ty}, noFnTys Ts = true →
-    (Ts.map (Param.Param "")).all (fun | .Param _ T => noFnTy T) = true
+theorem noFnTys_params {W : List Id} : ∀ {Ts : List Ty}, noFnTys W Ts = true →
+    (Ts.map (Param.Param "")).all (fun | .Param _ T => noFnTy W T) = true
   | [], _ => rfl
   | T :: Ts, h => by
     simp only [noFnTys, Bool.and_eq_true] at h
     simp only [List.map_cons, List.all_cons, h.1, noFnTys_params h.2, Bool.and_self]
 
 mutual
-theorem noFn_substTy {σ : List (Id × Ty)} (hσ : ∀ a U, σ.lookup a = some U → noFnTy U = true) :
-    ∀ T : Ty, noFnTy T = true → noFnTy (substTy σ T) = true
+theorem noFn_substTy {W : List Id} {σ : List (Id × Ty)} (hσ : ∀ a U, σ.lookup a = some U → noFnTy W U = true) :
+    ∀ T : Ty, noFnTy W T = true → noFnTy W (substTy σ T) = true
   | .TypeParameter a, _ => by
     simp only [substTy]
     cases h : σ.lookup a with
     | none => rfl
     | some U => exact hσ a U h
   | .ADTType s args, h => by
-    simp only [substTy, noFnTy] at h ⊢
-    exact noFn_substTys hσ args h
+    simp only [substTy, noFnTy, Bool.and_eq_true] at h ⊢
+    exact ⟨h.1, noFn_substTys hσ args h.2⟩
   | .TupleType Ts, h => by
     simp only [substTy, noFnTy] at h ⊢
     exact noFn_substTys hσ Ts h
@@ -4224,8 +4241,8 @@ theorem noFn_substTy {σ : List (Id × Ty)} (hσ : ∀ a U, σ.lookup a = some U
   | .SetType _, h | .BagType _, h | .MapType _ _, h | .FunctionType _ _, h
   | .PiType _ _, h | .SigmaType _ _, h => by
     simp [noFnTy] at h
-theorem noFn_substTys {σ : List (Id × Ty)} (hσ : ∀ a U, σ.lookup a = some U → noFnTy U = true) :
-    ∀ Ts : List Ty, noFnTys Ts = true → noFnTys (substTys σ Ts) = true
+theorem noFn_substTys {W : List Id} {σ : List (Id × Ty)} (hσ : ∀ a U, σ.lookup a = some U → noFnTy W U = true) :
+    ∀ Ts : List Ty, noFnTys W Ts = true → noFnTys W (substTys σ Ts) = true
   | [], _ => rfl
   | T :: Ts, h => by
     simp only [noFnTys, Bool.and_eq_true, substTys] at h ⊢
@@ -4279,6 +4296,15 @@ theorem lookup_sort_mem : ∀ {ss : List ADTSort} {s : Id} {srt : ADTSort},
     · cases h; exact List.mem_cons_self
     · exact List.mem_cons_of_mem _ (lookup_sort_mem h)
 
+private theorem lookup_sort_id : ∀ {ss : List ADTSort} {s t : Id} {tps : List Id} {inv eq : Option Id},
+    lookup_sort ss s = .Ok (.Sort t tps inv eq) → t = s
+  | [], _, _, _, _, _, h => by simp [lookup_sort] at h
+  | .Sort u a b c :: ss, s, t, tps, inv, eq, h => by
+    rw [lookup_sort] at h
+    split at h
+    · next hc => cases h; exact hc.symm
+    · exact lookup_sort_id h
+
 theorem lookup_ctor_mem : ∀ {cs : List Constructor} {c : Id} {k : Constructor},
     lookup_ctor cs c = .Ok k → k ∈ cs ∧ ∃ s fs, k = .Constructor c s fs
   | [], _, _, h => by simp [lookup_ctor] at h
@@ -4304,9 +4330,10 @@ section
 variable {As : Asm} {O : Oracle} {P : Program}
 
 mutual
-theorem typed_refl (hO : O.Sound) (hEq : ∀ c, sort_equality P c = none)
-    {cs : List Constructor} {ss : List ADTSort} (hcs : ctorsNoFn cs = true) :
-    ∀ {T : Ty} {v : Value}, OfTy cs ss T v → noFnTy T = true → O.value_eq P fuel v v = .Ok true
+theorem typed_refl (hO : O.Sound) {W : List Id} {cs : List Constructor} {ss : List ADTSort}
+    (hEq : ∀ c s fs, lookup_ctor cs c = .Ok (.Constructor c s fs) → W.contains s = true → sort_equality P c = none)
+    (hcs : ctorsNoFn W cs = true) :
+    ∀ {T : Ty} {v : Value}, OfTy cs ss T v → noFnTy W T = true → O.value_eq P fuel v v = .Ok true
   | _, _, .int _, _ => by rw [hO.value_eq]; simp
   | _, _, .bool _, _ => by rw [hO.value_eq]; simp
   | _, _, .real _, _ => by rw [hO.value_eq]; simp
@@ -4325,13 +4352,15 @@ theorem typed_refl (hO : O.Sound) (hEq : ∀ c, sort_equality P c = none)
     exact noFnTys_params hT
   | _, _, @OfTy.adt _ _ c s tps fs vs tparams _ _ hc _ _ hvs _ _, hT => by
     rw [hO.value_eq]
-    simp only [hEq, dite_true]
+    simp only [noFnTy, Bool.and_eq_true] at hT
+    obtain ⟨hs, hT⟩ := hT
+    simp only [hEq _ _ _ hc hs, dite_true]
     refine fields_refl hO hEq hcs hvs ?_
-    have hfs : ∀ p ∈ fs, (match p with | .Param _ T => noFnTy T) = true := by
+    have hfs : ∀ p ∈ fs, (match p with | .Param _ T => noFnTy W T) = true := by
       obtain ⟨hm, -⟩ := lookup_ctor_mem hc
       have := List.all_eq_true.mp hcs _ hm
-      simpa using this
-    simp only [noFnTy] at hT
+      simp only [hs, Bool.not_true, Bool.false_or, List.all_eq_true] at this
+      exact this
     clear hvs hc
     induction fs with
     | nil => rfl
@@ -4341,10 +4370,11 @@ theorem typed_refl (hO : O.Sound) (hEq : ∀ c, sort_equality P c = none)
       simp only [substParams, List.all_cons, Bool.and_eq_true]
       exact ⟨noFn_substTy (fun a U h => noFn_lookup_zip hT h) T (hfs _ List.mem_cons_self),
         ih fun p hp => hfs p (List.mem_cons_of_mem _ hp)⟩
-theorem fields_refl (hO : O.Sound) (hEq : ∀ c, sort_equality P c = none)
-    {cs : List Constructor} {ss : List ADTSort} (hcs : ctorsNoFn cs = true) :
+theorem fields_refl (hO : O.Sound) {W : List Id} {cs : List Constructor} {ss : List ADTSort}
+    (hEq : ∀ c s fs, lookup_ctor cs c = .Ok (.Constructor c s fs) → W.contains s = true → sort_equality P c = none)
+    (hcs : ctorsNoFn W cs = true) :
     ∀ {fs : List Param} {vs : List Value}, OfTys cs ss fs vs →
-      fs.all (fun | .Param _ T => noFnTy T) = true → O.values_eq P fuel vs vs = .Ok true
+      fs.all (fun | .Param _ T => noFnTy W T) = true → O.values_eq P fuel vs vs = .Ok true
   | _, _, .nil, _ => by rw [hO.values_eq]
   | _, _, .cons h hr, hT => by
     simp only [List.all_cons, Bool.and_eq_true] at hT
@@ -4450,10 +4480,10 @@ theorem typedVar_holds {Fs : List Fact} {x : Id} {fuel : Int} {env : Env}
     exact ⟨T, w, hw, ht⟩
   | _ => simp at hm
 
-theorem typedVarNF_holds {Fs : List Fact} {x : Id} {fuel : Int} {env : Env}
-    (h : typedVarNF Fs x = true) (hF : ∀ f ∈ Fs, f.Holds (A := As) O P fuel env) :
+theorem typedVarNF_holds {W : List Id} {Fs : List Fact} {x : Id} {fuel : Int} {env : Env}
+    (h : typedVarNF W Fs x = true) (hF : ∀ f ∈ Fs, f.Holds (A := As) O P fuel env) :
     ∃ T w, lookup_var (env_vars env) x = .Ok w ∧ OfTy (ctorsOf P) (sortsOf P) T w ∧
-      noFnTy T = true := by
+      noFnTy W T = true := by
   obtain ⟨f, hf, hm⟩ := List.any_eq_true.mp h
   cases f with
   | typed y T =>
@@ -4470,15 +4500,16 @@ theorem noInvOf_eq {ss : List ADTSort} {s : Id} (h : noInvOf ss s = true) :
   · next t eq hs => exact ⟨t, eq, hs⟩
   · cases h
 
-/-- `arith` on the equality of a variable of a datatype without an equality of its own with
-itself, which is `true`. -/
+/-- `arith` on the equality of a variable with itself, which is `true` where its type has no datatype with
+an equality of its own, at any depth. -/
 def reflCheck (cs : List Constructor) (ss : List ADTSort) (Fs : List Fact) (t t' : Expr) :
     Bool :=
   match t with
   | .Equals a b =>
-    isTrue t' && exprEq 1000 a b && noEq ss && ctorsNoFn cs &&
+    let W := plainSorts cs ss
+    isTrue t' && exprEq 1000 a b && noEqOf W ss && ctorsNoFn W cs &&
       match a with
-      | .Variable x => typedVarNF Fs x
+      | .Variable x => typedVarNF W Fs x
       | _ => false
   | _ => false
 
@@ -4492,6 +4523,7 @@ theorem reflCheck_refines (hO : O.Sound) {fns : List FunDef} {cs : List Construc
   · next a b =>
     simp only [Bool.and_eq_true] at h
     obtain ⟨⟨⟨⟨ht, he⟩, hq⟩, hcs⟩, hx⟩ := h
+    subst hP
     split at hx
     · next x =>
       obtain ⟨T, w, hw, hty, hT⟩ := typedVarNF_holds hx hF
@@ -4501,9 +4533,19 @@ theorem reflCheck_refines (hO : O.Sound) {fns : List FunDef} {cs : List Construc
       rw [fevalA] at hx1
       rw [hw] at hx1
       cases hx1
-      have hEq : ∀ c, sort_equality P c = none := by
-        subst hP; exact sort_equality_none hq
-      rw [typed_refl hO hEq (by subst hP; exact hcs) hty hT] at hs1
+      have hEq : ∀ c s fs, lookup_ctor cs c = .Ok (.Constructor c s fs) →
+          (plainSorts cs ss).contains s = true →
+          sort_equality (.Program fns cs ss is eqm ft) c = none := by
+        intro c s fs hc hs
+        simp only [sort_equality, hc]
+        split
+        · next hl =>
+          have := List.all_eq_true.mp hq _ (lookup_sort_mem hl)
+          cases lookup_sort_id hl
+          simp only [hs, Bool.not_true, Bool.false_or] at this
+          simpa using this
+        · rfl
+      rw [typed_refl hO hEq hcs hty hT] at hs1
       cases hs1
       rw [isTrue_eq ht]; simp [fevalA]
     · cases hx

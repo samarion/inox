@@ -48,9 +48,10 @@ set_option linter.unusedSectionVars false
 /-- The functions with the checks of their results: those of the equations, and others. -/
 abbrev ResultChecks := List (Sig × List (Id × Expr))
 
-/-- The checks of the results of the functions of the equations. -/
+/-- The checks of the results of the functions of the equations whose calls are unfolded (not marked
+`answered`). -/
 def eqChecks (r : TermSteps) : ResultChecks :=
-  (funEqs r).map fun e => (sigOf e, refsOf e)
+  ((funEqs r).filter fun e => !e.answered).map fun e => (sigOf e, refsOf e)
 
 /-- The terms of the checks `cs` of the result of the call `c` of a function of `S`: each check
 that is a proposition of the fragment (`pinfer`) at the arguments of the call and at the call
@@ -190,7 +191,7 @@ variable [FunTyping] {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S :
 def ChecksOk (G : Graph) (P : Program) (S : List Sig) (cs : ResultChecks) : Prop :=
   ∀ s ws, (s, ws) ∈ cs → s ∈ S ∧ ∃ body, HasBodyW G P s ws body
 
-theorem eval_callChecks (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+theorem eval_callChecks [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) (hpl : ProgPlain D P) (hDc : dataCheck D = true)
     {cs : ResultChecks} (hcs : ChecksOk G P S cs) {M : SmtModel} (hwf : model_wf M)
     (hC : ∀ m, CallsOk G O P D S m M) {c : SmtTerm} (hcalled : Called G O P D S M c) :
@@ -263,7 +264,7 @@ theorem exists_bool_not_exists (M : SmtModel) (x : native_String) (T : SmtType) 
 /-- The clauses of `refFactClauses` hold in the models of the steps where the calls agree: a call
 that the query reaches gives a value, so its checks hold, and the counterexample of a quantifier
 that implies the quantifier of a check makes the call true where its instance holds. -/
-theorem eval_refClausesK (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
+theorem eval_refClausesK [G.Reads] (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
     (hty : LogosTyping) {r : TermSteps} (hS : SigOk (dataOf r) (sigsR r))
     (hP : ProgTy G O (dataOf r) (sigsR r) P) (hpl : ProgPlain (dataOf r) P)
     (hDc : dataCheck (dataOf r) = true) {cs : ResultChecks} (hcs : ChecksOk G P (sigsR r) cs)
@@ -391,7 +392,7 @@ theorem eval_refClausesK (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
 
 /-- The clauses of `refFactClauses` hold in the models of the steps where the calls agree: those
 under a premise because, where it holds, its literals do (`kSound_under`). -/
-theorem eval_refFactClauses (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
+theorem eval_refFactClauses [G.Reads] (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
     (hty : LogosTyping) {r : TermSteps} (hS : SigOk (dataOf r) (sigsR r))
     (hP : ProgTy G O (dataOf r) (sigsR r) P) (hpl : ProgPlain (dataOf r) P)
     (hDc : dataCheck (dataOf r) = true) {cs : ResultChecks} (hcs : ChecksOk G P (sigsR r) cs)

@@ -150,7 +150,7 @@ theorem accepted_cases (L : Link) (R : InputRead) (r : TermSteps) :
 
 theorem linkCheckAt_accepted {R : InputRead} {r : TermSteps} {L : Link}
     (h : linkCheck R r L = true) : linkCheckAt R r (L.accepted R r) = true := by
-  unfold linkCheck at h
+  replace h := (Bool.and_eq_true_iff.mp h).2
   unfold Link.accepted
   simp only [Bool.or_eq_true, Bool.and_eq_true, Bool.not_eq_true'] at h
   split
@@ -299,6 +299,8 @@ structure LinkTruth (O : Oracle) (R : InputRead) (r : TermSteps) (L : Link) (G :
   free : ∀ T T' k, isFnTy T = false → L.freeElem R r T = some (T', k) → ∀ E w,
     O.has_type (linkProgram R r L) E w T' = true → ∃ u, O.has_type R.program (.Env [] []) u T = true ∧
       VK (L.sig R).cmap (codesT O R.program (linkCd O R.program)) k u w (linkCT O (linkCd O R.program) R L)
+  /-- the input has no quotients -/
+  noQuots : L.quots = none
 
 /-- What holds in the program of an input holds in the evaluator of the proofs, under total and under
 partial functions. -/
@@ -309,7 +311,7 @@ theorem holdsEval_program {O : Oracle} (hO : O.Sound) (hRsp : O.Respects) {R : I
 open Eo SmtEval Smtm Inox.Fresh Inox.Extend in
 /-- The translations of the predicates of the input hold where the predicates evaluate to true, in
 the models that agree with the evaluation. -/
-theorem linkPredEval_ok {G : Graph} {O : Oracle} (hO : O.Sound)
+theorem linkPredEval_ok {G : Graph} [G.Reads] {O : Oracle} (hO : O.Sound)
     {R : InputRead} {r : TermSteps} {L : Link} [PerLink O R L]
     (hTW : O.TypingWF R.program) (hty : Inox.Extend.LogosTyping) (hsrc : sourceCheck r = true)
     (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L))
@@ -340,7 +342,7 @@ theorem linkPredEval_ok {G : Graph} {O : Oracle} (hO : O.Sound)
 open Eo SmtEval Smtm Inox.Fresh Inox.Extend in
 /-- The translations of the predicates of the input hold where the predicates do, in the models that
 agree with the evaluation. -/
-theorem linkPredEval_holds {G : Graph} {O : Oracle} (hO : O.Sound) (hRsp : O.Respects)
+theorem linkPredEval_holds {G : Graph} [G.Reads] {O : Oracle} (hO : O.Sound) (hRsp : O.Respects)
     {R : InputRead} {r : TermSteps} {L : Link} [PerLink O R L]
     (hTW : O.TypingWF R.program) (hty : Inox.Extend.LogosTyping) (hsrc : sourceCheck r = true)
     (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L))
@@ -376,7 +378,7 @@ def ValsHold (G : Graph) (O : Oracle) (R : InputRead) (r : TermSteps) (L : Link)
     Inox.TypedTerms.ValsOk (dataOf r) M (linkVals R r L J).vals
 
 open Eo SmtEval Smtm Inox.Fresh Inox.Extend in
-theorem valsHold {G : Graph} {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps} {L : Link}
+theorem valsHold {G : Graph} [G.Reads] {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps} {L : Link}
     (hty : Inox.Extend.LogosTyping) (hsrc : sourceCheck r = true)
     (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L)) (hL : LinkTruth O R r L G)
     {env : Env} {M : SmtModel} (hw : model_wf M)
@@ -487,7 +489,7 @@ def linkAlts (R : InputRead) (r : TermSteps) (L : Link) (V : Inox.TypedTerms.Val
 open Eo SmtEval Smtm Inox.Fresh Inox.Extend in
 /-- One of the conditions of `linkAlts` holds, or the program of the query gives the type `T` to a
 value of the value of the term. -/
-theorem linkAlts_hold {G : Graph} {O : Oracle} (hO : O.Sound)
+theorem linkAlts_hold {G : Graph} [G.Reads] {O : Oracle} (hO : O.Sound)
     {R : InputRead} {r : TermSteps} {L : Link} [PerLink O R L]
     (hTW : O.TypingWF R.program) (hty : Inox.Extend.LogosTyping) (hsrc : sourceCheck r = true)
     (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L))

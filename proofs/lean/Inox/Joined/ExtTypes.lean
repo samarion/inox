@@ -26,8 +26,8 @@ when they are of one class (`Inox/Joined/ExtFo.lean`): first-order types, tuples
 functions, curried ones included, whose parameters are of the types of `shTy`: the primitive types,
 type parameters, tuples, sets of elements and maps of keys that the semantics compares as values,
 and datatypes without invariants, custom equalities nor refined fields, whose fields are of such
-types. Where functions are partial, or the classes go by results, the parameters may also be
-functions between such types, of any order, and tuples, datatypes and maps that hold such functions
+types. Where functions are partial, or the classes go by results, the parameters may also be functions
+between such types, of any order, tuples of these, and datatypes and maps that hold such functions
 (`knR`).
 -/
 
@@ -50,10 +50,11 @@ theorem partFns_program (R : InputRead) : partFns R.program = !R.total := by
 
 /-- Types that the semantics gives exactly the values of type-checked closures, given whether
 functions are partial (`part`), whether the classes go by results (`on`), the constructors `cs` and
-the sorts `ss`: of `shTy` and, where functions are partial or the classes go by results, of
+the sorts `ss`: of `shTy`, and, where functions are partial or the classes go by results, of
 `knR`. -/
 def toldTy (part on : Bool) (cs : List Constructor) (ss : List ADTSort) (T : Ty) : Bool :=
-  shTy ss (shSorts cs ss) true (fun _ => true) T || (part || on) && knR cs ss T
+  shTy ss (shSorts cs ss) true (fun _ => true) T ||
+    (part || on) && knR cs ss T
 
 theorem toldTy_cases {part on : Bool} {cs : List Constructor} {ss : List ADTSort} {T : Ty}
     (h : toldTy part on cs ss T = true) : shTy ss (shSorts cs ss) true (fun _ => true) T = true ∨

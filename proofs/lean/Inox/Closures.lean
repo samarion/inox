@@ -5,6 +5,7 @@ public import Inox.ParamFacts
 public import Inox.Simplified
 public import Inox.Steps.Exact
 public import Inox.Steps.Table
+public import Inox.Constants
 public import Inox.SameValues
 public import Inox.Alpha
 public import Inox.Joined.FreeVars
@@ -53,6 +54,7 @@ the three-valued logic of their truth (`propLogicCheck_refinesT`).
 namespace Inox.Closures
 
 open Inox.Semantics Inox.Simplified
+open Inox.Constants (constCheck constCheck_refines)
 
 /-- Whether the program compares functions by their values. -/
 def funEq : Program → Bool
@@ -1489,7 +1491,7 @@ theorem vf_ext (hO : O.Sound) (hEq : ∀ c, sort_equality P c = none) {fns : Lis
       have hap : ∀ fuel vs, fapply noGraph O P fuel (.ClosureV [.Param x T] b (.Env tys1 vars1)) vs =
           fapply noGraph O P fuel (.ClosureV [.Param y T] b' (.Env tys2 vars2)) vs := by
         intro fuel vs
-        simp only [fapplyA, param_ids]
+        simp only [fapplyA_closure, param_ids]
         split
         · rfl
         · cases vs with
@@ -1672,7 +1674,7 @@ theorem betaCheck_refines (hO : O.Sound) {Fs : List Fact} {t t' : Expr}
       cases env with
       | Env tys vars =>
       simp only [fevalA, feval_listA, geval_eval hO 100 a hva] at hv
-      simp only [Inox.FLocal.fapply_capture Inox.FLocal.asmC_local, fapplyA, param_ids] at hv
+      simp only [Inox.FLocal.fapply_capture Inox.FLocal.asmC_local, fapplyA_closure, param_ids] at hv
       split at hv
       · cases hv
       · simp only [bind_all, append_env] at hv
@@ -1701,7 +1703,7 @@ theorem betaVarCheck_refines (hO : O.Sound) {Fs : List Fact} {t t' : Expr}
       cases hz : lookup_var (env_vars (.Env tys vars)) z with
       | Ok vz =>
         rw [hz] at hv
-        simp only [Inox.FLocal.fapply_capture Inox.FLocal.asmC_local, fapplyA, param_ids] at hv
+        simp only [Inox.FLocal.fapply_capture Inox.FLocal.asmC_local, fapplyA_closure, param_ids] at hv
         split at hv
         · cases hv
         · simp only [bind_all, append_env] at hv
@@ -3248,7 +3250,7 @@ theorem fl_ext (hO : O.Sound) (hEq : ∀ c, sort_equality P c = none) (hNo : fun
           ∃ a', fapply noGraph O P fuel (.ClosureV ps b (.Env tys2 vars2)) vs = .Ok a' ∧
             Ext O P false a a' := by
         intro fuel vs a ha
-        simp only [fapplyA] at ha ⊢
+        simp only [fapplyA_closure] at ha ⊢
         split at ha
         · cases ha
         · next hf =>
@@ -3357,7 +3359,7 @@ theorem closedLam_ext (hO : O.Sound) {e : Expr} (h : closedLam e = true) {fuel1 
     have hap : ∀ fuel vs, fapply noGraph O P fuel (.ClosureV [.Param x T] b (.Env tys1 vars1)) vs =
         fapply noGraph O P fuel (.ClosureV [.Param x T] b (.Env tys2 vars2)) vs := by
       intro fuel vs
-      simp only [fapplyA, param_ids]
+      simp only [fapplyA_closure, param_ids]
       split
       · rfl
       · cases vs with
@@ -3601,7 +3603,7 @@ theorem fapply_stuck (hO : O.Sound) {Fs : List Fact} {G : List (Id × Expr)} {ps
     (hS : StuckG (O := O) (P := P) (Fs.filter (keepFact (param_ids ps))) (param_ids ps) (lamG ps G) b b') {fuel : Int} {vs : List Value}
     (h : fapply noGraph O P fuel (.ClosureV ps b (.Env tys vars)) vs = .Stuck) :
     ∃ m, fapply noGraph O P m (.ClosureV ps b' (.Env tys vars)) vs = .Stuck := by
-  simp only [fapplyA] at h ⊢
+  simp only [fapplyA_closure] at h ⊢
   split at h
   · cases h
   · next hf =>
@@ -3633,7 +3635,7 @@ theorem refinesG_Lam (hO : O.Sound) (hNo : funEq P = false) {Fs : List Fact}
   have key : ∀ fuel' vs a, fapply noGraph O P fuel' (.ClosureV ps b (.Env tys vars)) vs = .Ok a →
       ∃ a', fapply noGraph O P fuel' (.ClosureV ps b' (.Env tys vars)) vs = .Ok a' ∧ Ext O P S a a' := by
     intro fuel' vs a ha
-    simp only [fapplyA] at ha ⊢
+    simp only [fapplyA_closure] at ha ⊢
     split at ha
     · cases ha
     · next hf =>
@@ -6320,8 +6322,9 @@ closures, through those of `rewriteX`, where the sorts have no equalities of the
 def stepV (cs : List Constructor) (ss : List ADTSort) (fns : List FunDef) (fe : Bool) (s : Step)
     (Fs : List Fact) (p : List Nat) (e : Expr) : Option Expr :=
   match rewriteAt (fun Fs t => if ruleCheck cs ss s.rule Fs t s.result ||
-      Inox.Steps.stepCheck s.rule Fs t s.result then some s.result
-      else none) (fun Fs t t' => revCheck cs ss s.rule Fs t t') Fs p e with
+      Inox.Steps.stepCheck s.rule Fs t s.result ||
+      (s.rule == "evaluate" && constCheck (.Program fns cs ss [] .NoFunctionEquality .PartialFunctions) t s.result)
+      then some s.result else none) (fun Fs t t' => revCheck cs ss s.rule Fs t t') Fs p e with
   | some e1 => some e1
   | none =>
     if noEq ss then rewriteX (bodyFacts cs ss) fe (noInvCtor cs ss) (ruleV cs ss fns fe s) false Fs [] [] p e
@@ -6819,18 +6822,22 @@ theorem stepV_refines {fns : List FunDef}
       split at ht
       · next hc =>
         cases ht
-        rcases Bool.or_eq_true_iff.mp hc with hc | hc
+        simp only [Bool.or_eq_true, Bool.and_eq_true] at hc
+        rcases hc with (hc | hc) | ⟨_, hc⟩
         · exact ruleCheck_refines hO ⟨fns, is, eqm, _, hP⟩ hc
         · exact Inox.Steps.stepCheck_refines hO Inox.FLocal.asmC_local hc
+        · subst hP; exact constCheck_refines hO hc
       · cases ht
     · intro Fs t t' ht hq
       split at ht
       · next hc =>
         cases ht
         have hr : Refines O P Fs t s.result := by
-          rcases Bool.or_eq_true_iff.mp hc with hc | hc
+          simp only [Bool.or_eq_true, Bool.and_eq_true] at hc
+          rcases hc with (hc | hc) | ⟨_, hc⟩
           · exact ruleCheck_refines hO ⟨fns, is, eqm, _, hP⟩ hc
           · exact Inox.Steps.stepCheck_refines hO Inox.FLocal.asmC_local hc
+          · subst hP; exact constCheck_refines hO hc
         exact revCheck_equiv hP hr hq
       · cases ht
   · split at h

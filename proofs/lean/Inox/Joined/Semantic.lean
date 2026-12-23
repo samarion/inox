@@ -1,8 +1,8 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
-public import Inox.Joined.Applications
 public import Inox.Truth
+public import Inox.Joined.LinkModel
 import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm

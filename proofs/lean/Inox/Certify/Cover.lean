@@ -1,11 +1,11 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
-public import Inox.Joined.Applications
 public import Inox.Justified
 public import Inox.Incremental
 public import Inox.Rules.CxVacuous
 public import Inox.Rules.Typed
+public import Inox.Joined.LinkModel
 public import Inox.Certify.Comparisons
 public import Inox.TypedTerms.Closed
 import all Inox.Semantics
