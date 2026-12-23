@@ -1416,13 +1416,13 @@ invariants of these terms (`typedAppsX`, `typedAppsX_hold`).
 - **Over the sorts of the input.** Inox declares an uninterpreted function
   that mentions an uninterpreted sort with that sort as a type parameter,
   `(declare-fun (par (U!2) (p!1 (U!2) Bool)))`, and calls it as
-  `((as p!1 Bool) w!0)`. Where its type parameters are sorts of the variables
-  of the input and every call applies it to variables of its parameter sorts
-  (`parCallsOk`), its type parameters are these sorts at every call, and it is
-  read as the uninterpreted function of these sorts, without type parameters.
-  The sorts of these functions may be sorts that no definition declares, read
-  as type parameters (`uninterpTy`), and the unit type: the link doesn't
-  relate a function of `Unit` to the query, whose lowering is then trusted.
+  `((as p!1 (U!2)) w!0)`. Where the input only mentions it at these type
+  parameters themselves (`parUsesOk`), it is read as the uninterpreted function
+  of these sorts, without type parameters, of any parameters or none
+  (`varUnints`). The sorts of these functions may be sorts that no definition
+  declares, read as type parameters (`undeclaredSorts`, `uninterpTy`), and the
+  unit type: the link doesn't relate a function of `Unit` to the query, whose
+  lowering is then trusted.
 - **Calls without type parameters.** A call of one without type parameters is
   lowered to the application of the code of its interpretation, which a
   function of Logos of no parameters gives (`Lowers.unint`, `unintsCheck`), so
@@ -1751,8 +1751,11 @@ A typing of a function value at its type without refinements holds of the closur
 the query too (`Link.clTyped`). Where functions are partial, Inox gives every value of type-checked
 closures its type without refinements (`typed_of_tcv`,
 [`Joined/LamHasType.lean`](../Inox/Joined/LamHasType.lean)), if the type is of `typedTy`: function
-values may take function values at any depth, and return function values and tuples of them. Sets,
-bags and maps are left out. Where functions are total, a closure has a type only if its applications
+values may take function values at any depth, and return function values, and tuples and maps of
+them. Their parameters and results may also be datatypes without functions, at type parameters of the
+input too, sets of values that equality compares as values (`keyTy`, those of type parameters among
+them), and maps with such keys. Datatypes and maps that hold function values are left out inside
+function types, and so are bags. Where functions are total, a closure has a type only if its applications
 terminate. Those of a lambda of integers and Booleans do where the checker finds a value for its body at
 any arguments (`typed_lam`, [`Joined/LamTyped.lean`](../Inox/Joined/LamTyped.lean)), so the variables
 of the query that name such lambdas have their types too (`valLamRefs`,

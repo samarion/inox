@@ -10,7 +10,10 @@ import Inox.Extensional
 /-!
 # Types whose values the semantics types by their shapes
 
-DOC
+Whether a value has a type of `shTy` goes by the shape of the value alone (`has_type_sh`): the types
+hold no functions, no refinements, and no datatypes with invariants, and the elements of sets and the
+keys of maps are of types that the semantics compares as values (`keyTy`). The type parameters of
+the input are among these types, as nothing replaces them.
 -/
 
 namespace Inox.Joined
@@ -27,9 +30,19 @@ def shPrim : Ty → Bool
 
 /-- The types whose values the semantics compares as values in sets and as keys of maps. -/
 def keyTy : Ty → Bool
-  | .IntegerType | .BooleanType | .RealType | .StringType => true
+  | .IntegerType | .BooleanType | .RealType | .StringType | .TypeParameter _ => true
   | .BVType _ w => decide (0 < w)
   | _ => false
+
+/-- `keyTy`, where the type is no type parameter, or type parameters are free (`fr`), those of no
+sort, which no type replaces. -/
+def keyTyF (fr : Bool) (T : Ty) : Bool :=
+  keyTy T && match T with
+    | .TypeParameter _ => fr
+    | _ => true
+
+theorem keyTyF_key {fr : Bool} {T : Ty} (h : keyTyF fr T = true) : keyTy T = true := by
+  simp only [keyTyF, Bool.and_eq_true] at h; exact h.1
 
 /-- The sort `s` takes `n` type parameters. -/
 def sortAr (ss : List ADTSort) (s : Id) (n : Nat) : Bool :=
@@ -39,19 +52,19 @@ def sortAr (ss : List ADTSort) (s : Id) (n : Nat) : Bool :=
 
 mutual
 /-- Types of values that the semantics types by their shapes, given the sorts `S` whose fields are
-of such types and the type parameters `bd`: primitive types, tuples, sets of values of `keyTy`,
-maps of such keys, and datatypes of the sorts of `S`. -/
-def shTy (ss : List ADTSort) (S : List Id) (bd : Id → Bool) : Ty → Bool
+of such types and the type parameters `bd`, free or not (`fr`): primitive types, tuples, sets of
+values of `keyTyF`, maps of such keys, and datatypes of the sorts of `S`. -/
+def shTy (ss : List ADTSort) (S : List Id) (fr : Bool) (bd : Id → Bool) : Ty → Bool
   | .TypeParameter x => bd x
-  | .TupleType Ts => shTys ss S bd Ts
-  | .SetType T => keyTy T
-  | .MapType K V => keyTy K && shTy ss S bd V
-  | .ADTType s Ts => S.contains s && sortAr ss s Ts.length && shTys ss S bd Ts
+  | .TupleType Ts => shTys ss S fr bd Ts
+  | .SetType T => keyTyF fr T
+  | .MapType K V => keyTyF fr K && shTy ss S fr bd V
+  | .ADTType s Ts => S.contains s && sortAr ss s Ts.length && shTys ss S fr bd Ts
   | T => shPrim T
 /-- `shTy` of each type. -/
-def shTys (ss : List ADTSort) (S : List Id) (bd : Id → Bool) : List Ty → Bool
+def shTys (ss : List ADTSort) (S : List Id) (fr : Bool) (bd : Id → Bool) : List Ty → Bool
   | [] => true
-  | T :: Ts => shTy ss S bd T && shTys ss S bd Ts
+  | T :: Ts => shTy ss S fr bd T && shTys ss S fr bd Ts
 end
 
 /-- The sort `s` has no invariant and no custom equality, and the fields of its constructors are
@@ -59,7 +72,7 @@ of `shTy`, given the sorts `S`. -/
 def sortFieldsSh (cs : List Constructor) (ss : List ADTSort) (S : List Id) (s : Id) : Bool :=
   match lookup_sort ss s with
   | .Ok (.Sort _ tparams none none) => cs.all fun
-    | .Constructor _ s' fs => s' != s || (param_types fs).all (shTy ss S (tparams.contains ·))
+    | .Constructor _ s' fs => s' != s || (param_types fs).all (shTy ss S false (tparams.contains ·))
   | _ => false
 
 /-- Removes, `k` times, the sorts of `S` whose fields are not of `shTy` given `S`. -/
@@ -79,7 +92,7 @@ variable {O : Oracle} {P : Program}
 
 /-- The types of `shTy` in the program. -/
 abbrev Sh (P : Program) (T : Ty) : Prop :=
-  shTy (pSs P) (shSorts (pCs P) (pSs P)) (fun _ => true) T = true
+  shTy (pSs P) (shSorts (pCs P) (pSs P)) true (fun _ => true) T = true
 
 theorem shSorts_ok {cs : List Constructor} {ss : List ADTSort} {s : Id} (h : s ∈ shSorts cs ss) :
     sortFieldsSh cs ss (shSorts cs ss) s = true ∧ s ∈ foSorts cs ss := by
@@ -92,21 +105,21 @@ theorem shSorts_ok {cs : List Constructor} {ss : List ADTSort} {s : Id} (h : s �
     simpa only [Bool.and_eq_true, List.contains_iff_mem] using this
   · simp at h
 
-theorem shTys_iff {ss : List ADTSort} {S : List Id} {bd : Id → Bool} : ∀ {Ts : List Ty},
-    shTys ss S bd Ts = true ↔ ∀ T ∈ Ts, shTy ss S bd T = true
+theorem shTys_iff {ss : List ADTSort} {S : List Id} {fr : Bool} {bd : Id → Bool} : ∀ {Ts : List Ty},
+    shTys ss S fr bd Ts = true ↔ ∀ T ∈ Ts, shTy ss S fr bd T = true
   | [] => by simp [shTys]
   | T :: Ts => by simp [shTys, shTys_iff (Ts := Ts)]
 
 /-- The induction principle of the types of `shTy`. -/
-theorem shTy_rec {ss : List ADTSort} {S : List Id} {bd : Id → Bool} {motive : Ty → Prop}
+theorem shTy_rec {ss : List ADTSort} {S : List Id} {fr : Bool} {bd : Id → Bool} {motive : Ty → Prop}
     (prim : ∀ T, shPrim T = true → motive T)
     (tp : ∀ x, bd x = true → motive (.TypeParameter x))
     (tuple : ∀ Ts, (∀ T ∈ Ts, motive T) → motive (.TupleType Ts))
-    (set : ∀ T, keyTy T = true → motive (.SetType T))
-    (map : ∀ K V, keyTy K = true → motive V → motive (.MapType K V))
+    (set : ∀ T, keyTyF fr T = true → motive (.SetType T))
+    (map : ∀ K V, keyTyF fr K = true → motive V → motive (.MapType K V))
     (adt : ∀ s Ts, s ∈ S → sortAr ss s Ts.length = true → (∀ T ∈ Ts, motive T) →
       motive (.ADTType s Ts)) :
-    ∀ (n : Nat) (T : Ty), sizeOf T < n → shTy ss S bd T = true → motive T
+    ∀ (n : Nat) (T : Ty), sizeOf T < n → shTy ss S fr bd T = true → motive T
   | 0, _, hn, _ => by omega
   | n + 1, T, hn, h => by
     have ih := shTy_rec prim tp tuple set map adt n
@@ -130,9 +143,9 @@ theorem shTy_rec {ss : List ADTSort} {S : List Id} {bd : Id → Bool} {motive : 
       | exact prim _ (by simpa only [shTy] using h)
 
 section Sh
-variable {ss : List ADTSort} {S : List Id} {bd : Id → Bool}
+variable {ss : List ADTSort} {S : List Id} {fr : Bool} {bd : Id → Bool}
 
-theorem sh_fo {cs : List Constructor} : ∀ {T : Ty}, shTy ss (shSorts cs ss) bd T = true →
+theorem sh_fo {cs : List Constructor} : ∀ {T : Ty}, shTy ss (shSorts cs ss) fr bd T = true →
     foTy ss (foSorts cs ss) T = true := by
   intro T h
   refine shTy_rec (motive := fun T => foTy ss (foSorts cs ss) T = true) ?_ ?_ ?_ ?_ ?_ ?_ _ T
@@ -140,8 +153,8 @@ theorem sh_fo {cs : List Constructor} : ∀ {T : Ty}, shTy ss (shSorts cs ss) bd
   · intro T h; cases T <;> simp_all [shPrim, foTy]
   · intro x _; simp [foTy]
   · intro Ts h; simp only [foTy, foTys_all]; exact h
-  · intro T h; cases T <;> simp_all [keyTy, foTy]
-  · intro K V hK hV
+  · intro T h; replace h := keyTyF_key h; cases T <;> simp_all [keyTy, foTy]
+  · intro K V hK hV; replace hK := keyTyF_key hK
     simp only [foTy, hV, Bool.and_true]; cases K <;> simp_all [keyTy, foTy]
   · intro s Ts hs _ h
     obtain ⟨h1, h2⟩ := shSorts_ok hs
@@ -157,13 +170,13 @@ theorem erase_all_id : ∀ {Ts : List Ty}, (∀ T ∈ Ts, erase T = T) → erase
   | T :: Ts, h => by
     rw [erase_all_cons, h T (.head _), erase_all_id fun U hU => h U (.tail _ hU)]
 
-theorem sh_erase {T : Ty} (h : shTy ss S bd T = true) : erase T = T := by
+theorem sh_erase {T : Ty} (h : shTy ss S fr bd T = true) : erase T = T := by
   refine shTy_rec (motive := fun T => erase T = T) ?_ ?_ ?_ ?_ ?_ ?_ _ T (Nat.lt_succ_self _) h
   · intro T h; cases T <;> simp_all [shPrim, erase]
   · intro x _; simp [erase]
   · intro Ts h; simp only [erase, erase_all_id h]
-  · intro T h; cases T <;> simp_all [keyTy, erase]
-  · intro K V hK hV; simp only [erase, hV]; cases K <;> simp_all [keyTy, erase]
+  · intro T h; replace h := keyTyF_key h; cases T <;> simp_all [keyTy, erase]
+  · intro K V hK hV; replace hK := keyTyF_key hK; simp only [erase, hV]; cases K <;> simp_all [keyTy, erase]
   · intro s Ts _ _ h; simp only [erase, erase_all_id h]
 
 theorem dsubsts_length (σ : Id → Option Ty) : ∀ Ts : List Ty,
@@ -181,10 +194,10 @@ theorem mem_dsubsts {σ : Id → Option Ty} {U : Ty} : ∀ {Ts : List Ty},
     · obtain ⟨T', hT, h⟩ := mem_dsubsts h; exact ⟨T', .tail _ hT, h⟩
 
 /-- Types of `shTy` keep to it where their type parameters are replaced by such types. -/
-theorem sh_dsubst {bd' : Id → Bool} {σ : Id → Option Ty}
-    (hσ : ∀ x, bd x = true → ∃ U, σ x = some U ∧ shTy ss S bd' U = true) {T : Ty}
-    (h : shTy ss S bd T = true) : shTy ss S bd' (Inox.TypeSubst.dsubst σ T) = true := by
-  refine shTy_rec (motive := fun T => shTy ss S bd' (Inox.TypeSubst.dsubst σ T) = true)
+theorem sh_dsubst {fr' : Bool} {bd' : Id → Bool} {σ : Id → Option Ty}
+    (hσ : ∀ x, bd x = true → ∃ U, σ x = some U ∧ shTy ss S fr' bd' U = true) {T : Ty}
+    (h : shTy ss S false bd T = true) : shTy ss S fr' bd' (Inox.TypeSubst.dsubst σ T) = true := by
+  refine shTy_rec (motive := fun T => shTy ss S fr' bd' (Inox.TypeSubst.dsubst σ T) = true)
     ?_ ?_ ?_ ?_ ?_ ?_ _ T (Nat.lt_succ_self _) h
   · intro T h; cases T <;> simp_all [shPrim, Inox.TypeSubst.dsubst, shTy]
   · intro x hx
@@ -195,10 +208,10 @@ theorem sh_dsubst {bd' : Id → Bool} {σ : Id → Option Ty}
     intro U hU
     obtain ⟨T, hT, rfl⟩ := mem_dsubsts hU
     exact h T hT
-  · intro T h; cases T <;> simp_all [keyTy, Inox.TypeSubst.dsubst, shTy]
+  · intro T h; cases T <;> simp_all [keyTyF, keyTy, Inox.TypeSubst.dsubst, shTy]
   · intro K V hK hV
     simp only [Inox.TypeSubst.dsubst, shTy, hV, Bool.and_true]
-    cases K <;> simp_all [keyTy, Inox.TypeSubst.dsubst]
+    cases K <;> simp_all [keyTyF, keyTy, Inox.TypeSubst.dsubst]
   · intro s Ts hs ha h
     simp only [Inox.TypeSubst.dsubst, shTy, dsubsts_length, ha, Bool.and_true, Bool.and_eq_true,
       shTys_iff, List.contains_iff_mem]
@@ -207,7 +220,7 @@ theorem sh_dsubst {bd' : Id → Bool} {σ : Id → Option Ty}
     exact h T hT
 
 /-- Types of `shTy` read no variables. -/
-theorem sh_closed (z : Id) {T : Ty} (h : shTy ss S bd T = true) : occurs_free_type z T = false := by
+theorem sh_closed (z : Id) {T : Ty} (h : shTy ss S fr bd T = true) : occurs_free_type z T = false := by
   have hl : ∀ Ts : List Ty, (∀ T ∈ Ts, occurs_free_type z T = false) →
       occurs_free_types z Ts = false := by
     intro Ts
@@ -221,12 +234,12 @@ theorem sh_closed (z : Id) {T : Ty} (h : shTy ss S bd T = true) : occurs_free_ty
   · intro T h; cases T <;> simp_all [shPrim, occurs_free_type]
   · intro x _; simp [occurs_free_type]
   · intro Ts h; simp only [occurs_free_type, hl Ts h]
-  · intro T h; cases T <;> simp_all [keyTy, occurs_free_type]
-  · intro K V hK hV
+  · intro T h; replace h := keyTyF_key h; cases T <;> simp_all [keyTy, occurs_free_type]
+  · intro K V hK hV; replace hK := keyTyF_key hK
     simp only [occurs_free_type, hV, Bool.or_false]; cases K <;> simp_all [keyTy, occurs_free_type]
   · intro s Ts _ _ h; simp only [occurs_free_type, hl Ts h]
 
-theorem sh_pair (tenv : List TypeBinding) {T : Ty} (h : shTy ss S bd T = true) :
+theorem sh_pair (tenv : List TypeBinding) {T : Ty} (h : shTy ss S fr bd T = true) :
     pair_type tenv tenv [] T T = some [] := by
   obtain ⟨ps, hps, -⟩ :=
     Inox.Equivalent.refl_type (Inox.Equivalent.TEq.self tenv) Inox.Equivalent.Diag.nil T
@@ -288,13 +301,13 @@ theorem map_keys_eq : ∀ es : List MapEntry, map_keys es = es.map entryKey
 /-- The fields of a constructor at type arguments of `shTy`: the types of the fields with the type
 arguments in place of the type parameters, which are of `shTy`. -/
 theorem sh_ctor {cs : List Constructor} {ss : List ADTSort} {s : Id} {tps : List Ty} {bd : Id → Bool}
-    (hT : shTy ss (shSorts cs ss) bd (.ADTType s tps) = true) {c c0 : Id} {fs : List Param}
+    (hT : shTy ss (shSorts cs ss) fr bd (.ADTType s tps) = true) {c c0 : Id} {fs : List Param}
     (hc : lookup_ctor cs c = .Ok (.Constructor c0 s fs)) :
     ∃ s0 tparams, lookup_sort ss s = .Ok (.Sort s0 tparams none none) ∧
-      (∀ F ∈ param_types fs, shTy ss (shSorts cs ss) (tparams.contains ·) F = true) ∧
+      (∀ F ∈ param_types fs, shTy ss (shSorts cs ss) false (tparams.contains ·) F = true) ∧
       ∃ Fs, ctorTys cs ss s tps c = some Fs ∧ erase_all Fs = (param_types fs).map
         (Inox.TypeSubst.dsubst (Inox.TypeSubst.bindS Inox.TypeSubst.noS (bind_types tparams tps []))) ∧
-      ∀ F ∈ erase_all Fs, shTy ss (shSorts cs ss) bd F = true := by
+      ∀ F ∈ erase_all Fs, shTy ss (shSorts cs ss) fr bd F = true := by
   simp only [shTy, Bool.and_eq_true, List.contains_iff_mem, shTys_iff] at hT
   obtain ⟨⟨hs, har⟩, hts⟩ := hT
   have h1 := (shSorts_ok hs).1
@@ -306,7 +319,7 @@ theorem sh_ctor {cs : List Constructor} {ss : List ADTSort} {s : Id} {tps : List
     simp only [sortAr, hl, beq_iff_eq] at har
     have hσ : ∀ x, tparams.contains x = true → ∃ U,
         Inox.TypeSubst.bindS Inox.TypeSubst.noS (bind_types tparams tps []) x = some U ∧
-          shTy ss (shSorts cs ss) bd U = true := by
+          shTy ss (shSorts cs ss) fr bd U = true := by
       intro x hx
       rw [Inox.TypeSubst.bindS_bind_types_lookup]
       have key : ∀ (ids : List Id) (Us : List Ty), ids.length = Us.length → x ∈ ids →
@@ -328,7 +341,7 @@ theorem sh_ctor {cs : List Constructor} {ss : List ADTSort} {s : Id} {tps : List
               exact ⟨U', by simp [hU], by rw [hb]; exact he⟩
       obtain ⟨U, hU, he⟩ := key tparams tps har (by simpa using hx)
       exact ⟨U, he, hts U hU⟩
-    have hsh : ∀ F ∈ param_types fs, shTy ss (shSorts cs ss) bd (Inox.TypeSubst.dsubst
+    have hsh : ∀ F ∈ param_types fs, shTy ss (shSorts cs ss) fr bd (Inox.TypeSubst.dsubst
         (Inox.TypeSubst.bindS Inox.TypeSubst.noS (bind_types tparams tps [])) F) = true :=
       fun F hm => sh_dsubst hσ (hF F hm)
     have hFs : erase_all ((param_types fs).map (esubst fun x => (tparams.zip tps).lookup x)) =
@@ -352,9 +365,9 @@ theorem sh_ctor {cs : List Constructor} {ss : List ADTSort} {s : Id} {tps : List
 /-! ## Typing goes by the shape -/
 
 theorem params_sh {PW : Program} (hTW : O.TypingWF PW) {σ : Id → Option Ty}
-    {tenv : List TypeBinding} (hE : Inox.TypeSubst.ERc σ tenv) {S : List Id} {bd : Id → Bool}
+    {tenv : List TypeBinding} (hE : Inox.TypeSubst.ERc σ tenv) {S : List Id} {fr : Bool} {bd : Id → Bool}
     {ss : List ADTSort} : ∀ {fs : List Param} {vs : List Value} {w : List Binding},
-    (∀ F ∈ param_types fs, shTy ss S bd F = true) →
+    (∀ F ∈ param_types fs, shTy ss S fr bd F = true) →
     (Inox.Lowered.ParamsTyped O PW (.Env tenv w) vs fs ↔
       List.Forall₂ (fun v T => O.has_type PW (.Env [] []) v T = true) vs
         ((param_types fs).map (Inox.TypeSubst.dsubst σ)))
@@ -422,7 +435,7 @@ theorem has_type_sh (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hTP : O
     case SetType U =>
       rw [Inox.Lowered.has_type_set hO hTW]
       simp only [Sh, shTy] at hT
-      have hU : Sh P U := by cases U <;> simp_all [keyTy, Sh, shTy, shPrim]
+      have hU : Sh P U := by cases U <;> simp_all [keyTyF, keyTy, Sh, shTy, shPrim]
       have key : ∀ t xs, sizeOf (Value.SetV t xs) < s + 1 →
           ((erase t = erase (O.resolve [] U) ∧ (∀ x ∈ xs, O.has_type P (.Env [] E) x U = true) ∧
             ∃ fuel, distinct_values O P fuel xs = .Ok true) ↔
@@ -436,11 +449,11 @@ theorem has_type_sh (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hTP : O
         rw [forall₂_congr he]
         constructor
         · rintro ⟨h1, h2, n, h3⟩
-          exact ⟨h2, h1, (prims_nodup_iff fun x hx => (keyTy_val hT (h2 x hx)).2).2
-            ((distinct_key hO hT (sh_fo hU) h2).1 h3)⟩
+          exact ⟨h2, h1, (prims_nodup_iff fun x hx => (keyTy_val (keyTyF_key hT) (h2 x hx)).2).2
+            ((distinct_key hO (keyTyF_key hT) (sh_fo hU) h2).1 h3)⟩
         · rintro ⟨h2, h1, h3⟩
-          exact ⟨h1, h2, 0, (distinct_key hO hT (sh_fo hU) h2).2
-            ((prims_nodup_iff fun x hx => (keyTy_val hT (h2 x hx)).2).1 h3)⟩
+          exact ⟨h1, h2, 0, (distinct_key hO (keyTyF_key hT) (sh_fo hU) h2).2
+            ((prims_nodup_iff fun x hx => (keyTy_val (keyTyF_key hT) (h2 x hx)).2).1 h3)⟩
       constructor
       · rintro ⟨t, xs, rfl, h⟩; exact (key t xs hs).1 h
       · intro h
@@ -451,7 +464,7 @@ theorem has_type_sh (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hTP : O
       rw [Inox.Lowered.has_type_map hO hTW]
       simp only [Sh, shTy, Bool.and_eq_true] at hT
       have hK : Sh P K := by
-        have := hT.1; cases K <;> simp_all [keyTy, Sh, shTy, shPrim]
+        have := hT.1; cases K <;> simp_all [keyTyF, keyTy, Sh, shTy, shPrim]
       have key : ∀ k t xs d, sizeOf (Value.MapV k t xs d) < s + 1 →
           ((erase k = erase (O.resolve [] K) ∧ erase t = erase (O.resolve [] V) ∧
             O.has_type P (.Env [] E) d V = true ∧ (∀ a b, MapEntry.MapEntry a b ∈ xs →
@@ -484,11 +497,11 @@ theorem has_type_sh (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hTP : O
           exact (valMap_iff.1 h e he).1
         constructor
         · rintro ⟨h1, h2, h3, h4, n, h5⟩
-          exact ⟨⟨⟨h4, h3⟩, h1, (prims_nodup_iff fun x hx => (keyTy_val hT.1 (hk h4 x hx)).2).2
-            ((distinct_key hO hT.1 (sh_fo hK) (hk h4)).1 h5)⟩, h2⟩
+          exact ⟨⟨⟨h4, h3⟩, h1, (prims_nodup_iff fun x hx => (keyTy_val (keyTyF_key hT.1) (hk h4 x hx)).2).2
+            ((distinct_key hO (keyTyF_key hT.1) (sh_fo hK) (hk h4)).1 h5)⟩, h2⟩
         · rintro ⟨⟨⟨h4, h3⟩, h1, h5⟩, h2⟩
-          exact ⟨h1, h2, h3, h4, 0, (distinct_key hO hT.1 (sh_fo hK) (hk h4)).2
-            ((prims_nodup_iff fun x hx => (keyTy_val hT.1 (hk h4 x hx)).2).1 h5)⟩
+          exact ⟨h1, h2, h3, h4, 0, (distinct_key hO (keyTyF_key hT.1) (sh_fo hK) (hk h4)).2
+            ((prims_nodup_iff fun x hx => (keyTy_val (keyTyF_key hT.1) (hk h4 x hx)).2).1 h5)⟩
       constructor
       · rintro ⟨k, t, xs, d, rfl, h⟩; exact (key k t xs d hs).1 h
       · intro h

@@ -159,25 +159,29 @@ def sourceDatatypes (items : List Logos.Sexp) : List (String × List String × L
           | _ => none
       | _ => []
 
-/-- The instances of the datatypes `dts` in the type `t`. -/
-partial def dataTysIn (dts : List String) : Logos.Sexp → List Logos.Sexp
-  | .atom a => if dts.contains a then [.atom a] else []
-  | .expr (.atom a :: ts) =>
-    (if dts.contains a then [.expr (.atom a :: ts)] else []) ++ ts.flatMap (dataTysIn dts)
-  | .expr ts => ts.flatMap (dataTysIn dts)
+/-- The types in the type `t` that `hintTy` reads by the table `sorts` alone and that this table
+lacks: the instances of datatypes, the type parameters and the declared sorts of the input that the
+script has no sort for. -/
+partial def absentTys (sorts : List (Logos.Sexp × Smtm.SmtType)) (t : Logos.Sexp) :
+    List Logos.Sexp :=
+  if (hintTy sorts t).isSome then [] else match t with
+  | .expr (.atom "->" :: ts) | .expr (.atom "Tuple" :: ts) => ts.flatMap (absentTys sorts)
+  | .expr [.atom "Set", a] | .expr (.atom "!" :: a :: _) => absentTys sorts a
+  | .expr [.atom "Array", a, b] => absentTys sorts a ++ absentTys sorts b
+  | t => [t]
 
-/-- The instances of the datatypes of the sources, in the types that the table of the solver's
-symbols gives, that the script has no sort for, as it mentions no value of them: function values
-have them as the types of their parameters or results, though none is applied. Each is read as a
-type that no symbol of the script has, bit vectors of a width of its own. -/
-def absentSorts (items symbols : List Logos.Sexp) (sorts : List (Logos.Sexp × Smtm.SmtType)) :
+/-- The types that the table of the solver's symbols has inside types of function values, and
+that the script has no sort for (`absentTys`), as it mentions no value of them: function values have
+them as the types of their parameters or results, though none is applied. Each is read as a type that no
+symbol of the script has, bit vectors of a width of its own. -/
+def absentSorts (symbols : List Logos.Sexp) (sorts : List (Logos.Sexp × Smtm.SmtType)) :
     List (Logos.Sexp × Smtm.SmtType) :=
-  let dts := (sourceDatatypes items).map (·.1)
   let tys := symbols.flatMap fun
-    | .expr [_, _, _, ty] | .expr [_, _, _, _, ty] => dataTysIn dts ty
+    | .expr [_, _, _, ty] | .expr [_, _, _, _, ty] => match ty with
+      | .expr _ => absentTys sorts ty
+      | .atom _ => []
     | _ => []
-  (tys.eraseDups.filter fun t => (sorts.lookup t).isNone).zipIdx.map fun (t, i) =>
-    (t, .BitVec (1000000 + i))
+  tys.eraseDups.zipIdx.map fun (t, i) => (t, .BitVec (1000000 + i))
 
 /-- The fields of the datatypes of the script that hold function values: for each datatype of
 the script that the table of the solver's symbols gives as an instance of a datatype of the
@@ -234,7 +238,7 @@ def fnHints : Logos.Sexp → FnHints
       | .expr (.atom "solver-symbols" :: symbols) => symbols
       | _ => []
     let sorts := dataSorts (.expr items)
-    let sorts := sorts ++ absentSorts items symbols sorts
+    let sorts := sorts ++ absentSorts symbols sorts
     let tys := symbols.filterMap fun
       | .expr [_, .atom "sort", text, ty] => match hintTy sorts ty with
         | some (.fn as b) => some (text, FnTy.fn as b)
