@@ -48,6 +48,27 @@ theorem link_elKinds (L : Link) (R : InputRead) : ElCtors (L.sig R).eqSorts (L.s
   rw [elKs_eq_all]
   exact kinds_all hk hs (keptList_spec (chk := elK) hs).2
 
+/-- The sorts of `clSorts` are kept only where no sort of the input has an equality of its own. -/
+theorem link_clSrc {L : Link} {R : InputRead} {s : Id} (hs : (L.sig R).clSorts s = true) :
+    R.sorts.all (fun | .Sort _ _ _ eq => eq.isNone) = true := by
+  have e2 : (L.sig R).clSorts = fun s => (L.eqList R).contains s || (L.clList R).contains s := rfl
+  rw [e2] at hs
+  rcases Bool.or_eq_true_iff.mp hs with hs | hs
+  · exact (keptList_spec (chk := elK) hs).1
+  · exact (keptList_spec
+      (chk := fun F => clK (L.eqList R).contains fun s => (L.eqList R).contains s || F s) hs).1
+
+/-- The constructors of the datatypes of `clSorts` are of sorts without equalities of their own. -/
+theorem link_noOwnEq (L : Link) (R : InputRead) :
+    NoOwnEq (L.sig R).clSorts (L.sig R).kinds R.program := fun c s θ ks _ hs => by
+  have h := link_clSrc hs
+  simp only [sort_equality, InputRead.program]
+  split
+  · split
+    · next h2 => simpa using List.all_eq_true.mp h _ (Inox.Simplified.lookup_sort_mem h2)
+    · rfl
+  · rfl
+
 mutual
 theorem foK_mono {E F : Id → Bool} (h : ∀ i, E i = true → F i = true) :
     ∀ {k : LK}, foK E k = true → foK F k = true

@@ -9818,7 +9818,8 @@ private theorem noInput_typed {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L
             ElCtors.fo hC.eqKinds⟩ hC.ctorInj
           (fun s Us e he hok x hx htx => elems_typed hO hTW hTQm hdm hRC hIL hDo hFo hrm hRCA
             (fun a c hm => List.all_eq_true.mpr (hwr (a, c) hm)) hILA (linkInsts_wit.ds he) hok hx htx)
-          (fun h => hP ▸ Inox.Lowered.vh_eqOn (K := (L.sig R).cmap) hO hC.ctorInj hC.eqKinds hC.eqSrc hC.noEq h)
+          (fun h => hP ▸ Inox.Lowered.vh_eqOn (K := (L.sig R).cmap) hO hC.ctorInj hC.eqKinds
+            (fun c s tps ks hk hs => link_noOwnEq L R c s tps ks hk (hC.eqCl s hs)) hC.noEq h)
           (fun h => Inox.Lowered.vh_noClo (K := (L.sig R).cmap) hC.eqKinds h)
           linkInsts_wit.elK hok (Link.wits_ek hek) (witEl_ofTy hO hTW hek ht) ht
       rw [witLow_none hek]
@@ -12564,27 +12565,6 @@ theorem witFOk_sound {O : Oracle} (hO : O.Sound) {R : InputRead}
   exact witF_apps hO hD hPD hA hA (eqK_link hO hKp _ hE)
       (eqTy_of_check hD hU) (hret hT hr) (hret hT hr) rfl rfl hfc hgc hfk hgk hfv hgv
       hlen hxk hxv hd
-
-/-- The sorts of `clSorts` are kept only where no sort of the input has an equality of its own. -/
-theorem link_clSrc {L : Link} {R : InputRead} {s : Id} (hs : (L.sig R).clSorts s = true) :
-    R.sorts.all (fun | .Sort _ _ _ eq => eq.isNone) = true := by
-  have e2 : (L.sig R).clSorts = fun s => (L.eqList R).contains s || (L.clList R).contains s := rfl
-  rw [e2] at hs
-  rcases Bool.or_eq_true_iff.mp hs with hs | hs
-  · exact (keptList_spec (chk := elK) hs).1
-  · exact (keptList_spec
-      (chk := fun F => clK (L.eqList R).contains fun s => (L.eqList R).contains s || F s) hs).1
-
-/-- The constructors of the datatypes of `clSorts` are of sorts without equalities of their own. -/
-theorem link_noOwnEq (L : Link) (R : InputRead) :
-    NoOwnEq (L.sig R).clSorts (L.sig R).kinds R.program := fun c s θ ks _ hs => by
-  have h := link_clSrc hs
-  simp only [sort_equality, InputRead.program]
-  split
-  · split
-    · next h2 => simpa using List.all_eq_true.mp h _ (Inox.Simplified.lookup_sort_mem h2)
-    · rfl
-  · rfl
 
 /-- The checks of the link on constructors and fields are sound for the program of the query. -/
 private theorem ctors_link {R : InputRead} {r : TermSteps} {L L0 : Link}
