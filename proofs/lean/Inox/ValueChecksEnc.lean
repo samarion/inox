@@ -1,6 +1,7 @@
 import Inox.ValueEncodes
 import Inox.EncPure
 import Inox.EncTypeLaws
+import Inox.CheckEquiv
 
 /-!
 # The encodings of values that the input checks are checked in the encoded program
@@ -125,6 +126,86 @@ theorem tuple_check {P0 : Program} {gt0 : List Instance} {L0 : List LambdaEntry}
   simp only [erase, encTy]
   rw [value_checks]
   exact values_check_enc (by rw [h1, h2.1, h2.2]) h
+
+/-! ## Contexts of the variables that a closure reads -/
+
+/-- The parameters of the variables that `f` keeps. -/
+def keepCtx (f : Id → Bool) : List Param → List Param
+  | [] => []
+  | .Param x t :: c => if f x then .Param x t :: keepCtx f c else keepCtx f c
+
+theorem ctx_type_keep (f : Id → Bool) (x : Id) : ∀ c : List Param,
+    ctx_type (keepCtx f c) x = if f x = true then ctx_type c x else none
+  | [] => by simp [keepCtx, ctx_type]
+  | .Param y t :: c => by
+    simp only [keepCtx]
+    by_cases hxy : x = y
+    · subst hxy
+      by_cases hf : f x = true <;> simp [hf, ctx_type, ctx_type_keep f x c]
+    · by_cases hf : f y = true <;> simp [hf, ctx_type, hxy, ctx_type_keep f x c]
+
+theorem mem_keep {f : Id → Bool} {x : Id} {t : Ty} : ∀ {c : List Param},
+    Param.Param x t ∈ keepCtx f c → Param.Param x t ∈ c ∧ f x = true
+  | [], h => by simp [keepCtx] at h
+  | .Param y u :: c, h => by
+    simp only [keepCtx] at h
+    split at h
+    · rename_i hf
+      rcases List.mem_cons.1 h with h | h
+      · cases h; exact ⟨List.mem_cons_self, hf⟩
+      · exact ⟨List.mem_cons_of_mem _ (mem_keep h).1, (mem_keep h).2⟩
+    · exact ⟨List.mem_cons_of_mem _ (mem_keep h).1, (mem_keep h).2⟩
+
+theorem ctx_type_append (x : Id) : ∀ A c : List Param,
+    ctx_type (append_params A c) x = (ctx_type A x).or (ctx_type c x)
+  | [], c => by simp [append_params, ctx_type]
+  | .Param y t :: A, c => by
+    simp only [append_params, ctx_type]
+    by_cases hxy : x = y
+    · simp [hxy]
+    · simp [hxy, ctx_type_append x A c]
+
+theorem mem_zip_none {x : Id} : ∀ {ids : List Id} {ts : List Ty}, ids.length = ts.length →
+    ctx_type (zip_params ids ts) x = none → mem_id x ids = false
+  | [], _, _, _ => rfl
+  | _ :: _, [], hl, _ => by simp at hl
+  | y :: ids, t :: ts, hl, h => by
+    simp only [zip_params, ctx_type] at h
+    split at h
+    · cases h
+    · rename_i hxy
+      simp only [mem_id, hxy, decide_false, Bool.false_or]
+      exact mem_zip_none (by simpa using hl) h
+
+theorem lookup_of_ctx_bound {bs : List Binding} {x : Id} : ∀ {c : List Param} {t : Ty},
+    ctx_bound c bs = true → ctx_type c x = some t → ∃ v, lookup_var bs x = .Ok v
+  | [], _, _, h => by simp [ctx_type] at h
+  | .Param y u :: c, t, hb, ht => by
+    simp only [ctx_bound, Bool.and_eq_true] at hb
+    simp only [ctx_type] at ht
+    split at ht
+    · rename_i hxy
+      subst hxy
+      split at hb
+      · rename_i v hv; exact ⟨v, hv⟩
+      · simp at hb
+    · exact lookup_of_ctx_bound hb.2 ht
+
+/-- A body types alike in the context of the variables that the closure reads, where the body
+reads only variables of `b`. -/
+theorem type_of_keep (hO : O.SoundRest) {P' : Program} {gt' : List Instance} {ps : List Param}
+    {pts : List Ty} (hl : (param_ids ps).length = pts.length) {b b' : Expr}
+    (hfv : ∀ x, occurs_free x b' = true → occurs_free x b = true) (c : List Param) :
+    type_of P' gt' [] (append_params (zip_params (param_ids ps) pts)
+      (keepCtx (fun x => occurs_free x (.Lambda ps b)) c)) b' =
+    type_of P' gt' [] (append_params (zip_params (param_ids ps) pts) c) b' := by
+  refine Inox.QEquiv.type_of_ctx_congr (P := P') (gt := gt') hO [] b' _ _ fun x hx => ?_
+  rw [ctx_type_append, ctx_type_append, ctx_type_keep]
+  cases hA : ctx_type (zip_params (param_ids ps) pts) x
+  · have hm := mem_zip_none hl hA
+    have : occurs_free x (.Lambda ps b) = true := by simp [occurs_free, hm, hfv x hx]
+    simp [this]
+  · rfl
 
 end Shapes
 
