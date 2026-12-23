@@ -229,7 +229,8 @@ def openParts (c : BuildSig)
     (tenv : List TypeBinding) (ctx : List CVar) (z : SmtTerm) (k : LK) (T A : Ty) : List (List SmtTerm) :=
   match T, A with
   | .ADTType s args, .ADTType n [] =>
-    adtWays c (fun sel tenv' ks ps As => openFields rec [] sel tenv' 0 ks ps As) tenv z k s args n
+    adtWays c (fun inv _ sel tenv' ks ps As =>
+      if inv.isNone then openFields rec [] sel tenv' 0 ks ps As else []) tenv z k s args n
   | .TupleType Ts, .TupleType As => match trT c.data (.TupleType As), k with
     | .Datatype s dd, .tuple ks =>
       if Ts.all fun T => !(fvT T).contains "" then
@@ -408,15 +409,19 @@ theorem openParts_ok (hD : DataOk c.data) (hOwn : OwnNames c.names C) (hCd : ∀
   unfold openParts at hG
   split at hG
   · next s args n =>
-    rcases adtWays_ok (full := true) (Q := fun tenv ks vs ps =>
+    rcases adtWays_ok (full := true) (Q := fun inv _ tenv ks vs ps => inv = none ∧
         ParamsOpen O (.Program c.funs c.ctors c.sorts is fe ft) (.Env tenv []) vs ps ∧
           Has c.names.kinds Cd (.tuple ks) (.TupleV vs)) hO hTW hD hOwn
-        (fun sel tenv ks ps As ws G hws hsel hG => by
+        (fun inv _ sel tenv ks ps As ws G hws hsel hG => by
+          split at hG
+          swap
+          · cases hG
+          next hi =>
           rcases openFields_ok hTW hrec (ctx := []) (bs := []) (bs' := []) trivial
             (fun _ _ _ _ _ => rfl) hws hsel hG with h | ⟨vs, ws', hq, he, hA, hr⟩
           · exact .inl h
-          · exact .inr ⟨vs, ws', hq, vks_all hr, he, fun _ => ⟨hA, hr⟩⟩) hz hG with
-      h | ⟨v, w, he, hf, -, cn, vs, ks, m, cn1, fields, s0, tparams, eq0, rfl, hlc, hls, hks, hp, hh⟩
+          · exact .inr ⟨vs, ws', ⟨by simpa using hi, hq⟩, vks_all hr, he, fun _ => ⟨hA, hr⟩⟩) hz hG with
+      h | ⟨v, w, he, hf, -, cn, vs, ks, m, cn1, fields, s0, tparams, _, eq0, rfl, hlc, hls, hks, rfl, hp, hh⟩
     · exact .inl h
     · obtain ⟨hA, hr⟩ := hf rfl
       refine .inr ⟨_, w, he, hA, ?_, hr, unrefuted_adt hTW (env := .Env tenv bs) hlc hls hp⟩
