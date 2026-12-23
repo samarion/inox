@@ -1552,10 +1552,9 @@ are those of the base sort where the constraint holds, and the query, which
 assumes the refinement of the variable, may assume it as what that constraint
 is lowered to.
 
-A variable of a set of such refined elements is read the same way, as a
-variable of a set of the base sort with the constraint
-`(forall ((y B)) (=> (member y x) p))` on its members, except where the
-predicate is `false`, as the set is then empty and its sort is read as such.
+A variable of a set or a map of refined elements is of its type as it is declared: the
+query has the typing of the variable, as a call of the typing symbol of the type or
+unfolded at the parts of the value.
 
 A variable of a refinement of a refinement, of a refinement of a datatype
 without type arguments, or of a refinement whose predicate has equalities,
