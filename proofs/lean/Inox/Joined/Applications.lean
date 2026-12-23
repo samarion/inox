@@ -5346,7 +5346,7 @@ theorem capInj_link {R : InputRead} {L : Link} {Ps P : Program} (hC : Ctors Ps P
 the variables: values of one class, as one value of the query, or one code, stands for both. -/
 theorem lamArgs_dec {R : InputRead} {L : Link} {c : Id} {vars : List Binding}
     {cd : Ty → Value → Int} (hC : ClassCodes O R.program cd)
-    (hK : ∀ c d c', (L.sig R).cmap c = some c' → (L.sig R).cmap d = some c' → c = d)
+    (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' → (L.sig R).cmap d tps' = some c' → c = d)
     (hcl : L.CloSorts R (L.cloSorts R)) :
     ∀ {as : List (Id × Id)} {ws : List Value}, (∀ p ∈ as, LaW R L p) →
       List.Forall₂ (fun p v => ∃ w, lookup_var vars p.1 = .Ok w ∧
@@ -13534,7 +13534,9 @@ theorem aw_values {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF 
     (hAWadt : ∀ y, adtWitOk R L y = true → ∃ v, (y, v) ∈ AW) :
     (∀ y T v, AW.lookup y = some v → (L.wkeys R).lookup y = some T → y ∈ V.map Prod.fst →
       AWitV O R.program v T ∧ VK (L.sig R).cmap C .any v
-        (lowerT R.ctors R.sorts cd (L.sig R).ctors T v) CT) ∧
+        (lowerT R.ctors R.sorts cd (L.sig R).ctors T v) CT ∧
+        (VR (L.sig R).cmap C v (lowerT R.ctors R.sorts cd (L.sig R).ctors T v) ∨
+          ∃ U k, CollV v U k)) ∧
     ∀ y T, AW.lookup y = none → (L.wkeys R).lookup y = some T → y ∈ V.map Prod.fst →
       keptTy T = true ∨ (∃ Ts, T = .TupleType Ts) ∨ ∃ k, witFnKind (L.wg R) T = some k := by
   refine ⟨fun y T v hA hT hy => ?_, fun y T hA hT hy => ?_⟩
@@ -13544,8 +13546,8 @@ theorem aw_values {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF 
     rw [hT] at hTT
     cases hTT
     obtain ⟨p, hp, rfl⟩ := List.mem_map.mp hy
-    exact ⟨hwv, (awit_vh hO hTW hM hRC hC hwv (hw p hp _ hT)
-      (lowerT_low _ _ _ _ _ _)).1.elim vk_any_of_vr And.left⟩
+    have hv := (awit_vh (CT := CT) hO hTW hM hRC hC hwv (hw p hp _ hT) (lowerT_low _ _ _ _ _ _)).1
+    exact ⟨hwv, hv.elim vk_any_of_vr And.left, hv.imp_right And.right⟩
   · obtain ⟨p, hp, rfl⟩ := List.mem_map.mp hy
     have hc := hw p hp _ hT
     simp only [Bool.or_eq_true, Bool.and_eq_true] at hc
@@ -13624,7 +13626,9 @@ theorem laVal_has {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps} {L
     (hAWv : ∀ y T v, AW.lookup y = some v → (L.wkeys R).lookup y = some T →
       y ∈ (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst →
       AWitV O R.program v T ∧ VK (L.sig R).cmap C .any v
-        (lowerT R.ctors R.sorts cd (L.sig R).ctors T v) CT)
+        (lowerT R.ctors R.sorts cd (L.sig R).ctors T v) CT ∧
+        (VR (L.sig R).cmap C v (lowerT R.ctors R.sorts cd (L.sig R).ctors T v) ∨
+          ∃ U k, CollV v U k))
     (hAWd : ∀ y T, AW.lookup y = none → (L.wkeys R).lookup y = some T →
       y ∈ (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst →
       keptTy T = true ∨ (∃ Ts, T = .TupleType Ts) ∨ ∃ k, witFnKind (L.wg R) T = some k)
@@ -13661,14 +13665,15 @@ theorem laVal_has {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps} {L
     have hct : L.witCodeTy R q.2 = T0 := by simp [Link.witCodeTy, hwq]
     cases hA : AW.lookup q.2 with
     | some v =>
-      obtain ⟨hw, hr⟩ := hAWv _ _ _ hA hwq hm
+      obtain ⟨hw, hr, hr'⟩ := hAWv _ _ _ hA hwq hm
       have hlw : laVal cd R r L bs AW' q = lowerT R.ctors R.sorts cd (L.sig R).ctors T0 v := by
         simp only [laVal, hψq, hpq, hAWw _ _ hwq, hA, hct, Option.isSome_none,
           Bool.false_eq_true, ite_false]
-@@5
       suffices hh : Has (L.sig R).kinds Cd (valK L.τ (L.ds R) T0) v by
         rw [hlw]
-        exact ⟨v, hh, hr, vk_capData hCd hcd hh hr⟩
+        refine ⟨v, hh, hr, hr'.elim (vk_capData hCd hcd hh) fun ⟨U, k, hcv⟩ s hs => ?_⟩
+        rw [hs] at hh
+        rcases collV_cases hcv with ⟨_, _, _, _, rfl, -⟩ | ⟨_, _, _, _, _, _, _, _, rfl, -⟩ <;> cases hh
       rcases hw with hw | ⟨s, tps, E, rfl, hcl, ht, -⟩ | ⟨⟨_, _, rfl⟩ | ⟨_, _, rfl⟩, -⟩ | ⟨_, hcv⟩
       · have hk0 : keptTy T0 = true := by
           cases T0 <;> cases v <;> first | exact hw.1 | simp [valK, eqKind] at hek
@@ -13710,7 +13715,9 @@ theorem laVal_tuple {R : InputRead} {r : TermSteps} {L : Link} {C : Codes} {CT :
     (hAWv : ∀ y T v, AW.lookup y = some v → (L.wkeys R).lookup y = some T →
       y ∈ (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst →
       AWitV O R.program v T ∧ VK (L.sig R).cmap C .any v
-        (lowerT R.ctors R.sorts cd (L.sig R).ctors T v) CT)
+        (lowerT R.ctors R.sorts cd (L.sig R).ctors T v) CT ∧
+        (VR (L.sig R).cmap C v (lowerT R.ctors R.sorts cd (L.sig R).ctors T v) ∨
+          ∃ U k, CollV v U k))
     (hAWw : ∀ y T, (L.wkeys R).lookup y = some T → AW'.lookup y = AW.lookup y)
     {q : Id × Id} (hq : LaOk R r L q) (hψq : L.ψ.lookup q.1 = none) (hpq : L.pre q.2 = none)
     (hng : L.ωg.any (·.2 == q.2) = false) {Ts : List Ty} (hT : L.ltTy q.1 = .TupleType Ts)
@@ -13723,7 +13730,7 @@ theorem laVal_tuple {R : InputRead} {r : TermSteps} {L : Link} {C : Codes} {CT :
     have hct : L.witCodeTy R q.2 = .TupleType Ts := by simp [Link.witCodeTy, hwq]
     cases hA : AW.lookup q.2 with
     | some v =>
-      obtain ⟨hw, hr⟩ := hAWv _ _ _ hA hwq hm
+      obtain ⟨hw, hr, -⟩ := hAWv _ _ _ hA hwq hm
       obtain ⟨vs, rfl, hvs⟩ : ∃ vs, v = .TupleV vs ∧ List.Forall₂ WitV.WitV0 vs Ts := by
         rcases hw with hw | ⟨_, _, _, h, -⟩ | ⟨⟨_, _, h⟩ | ⟨_, _, h⟩, -⟩ | ⟨_, h⟩
         · exact witV_tuple hw
@@ -13785,7 +13792,9 @@ theorem lamVar_link {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps} 
     (hAWv : ∀ y T v, AW.lookup y = some v → (L.wkeys R).lookup y = some T →
       y ∈ (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst →
       AWitV O R.program v T ∧ VK (L.sig R).cmap (codesT O R.program cd) .any v
-        (lowerT R.ctors R.sorts cd (L.sig R).ctors T v) (linkCT O cd R L))
+        (lowerT R.ctors R.sorts cd (L.sig R).ctors T v) (linkCT O cd R L) ∧
+        (VR (L.sig R).cmap (codesT O R.program cd) v
+            (lowerT R.ctors R.sorts cd (L.sig R).ctors T v) ∨ ∃ U k, CollV v U k))
     (hAWd : ∀ y T, AW.lookup y = none → (L.wkeys R).lookup y = some T →
       y ∈ (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst →
       keptTy T = true ∨ (∃ Ts, T = .TupleType Ts) ∨ ∃ k, witFnKind (L.wg R) T = some k)

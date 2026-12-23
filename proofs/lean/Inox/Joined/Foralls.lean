@@ -2984,13 +2984,13 @@ def funCheck (S : LSig) (R : InputRead) (P : List FunDef) (f : Id) (o : Option (
 
 theorem funCheck_sound {O : Oracle} (hO : O.Sound) {S : LSig} {R : InputRead} {P : List FunDef}
     {cs : List Constructor} {ss : List ADTSort} {is : List Interpretation} {eqm : FunctionEquality}
-    {f g : Id} {ks : List LK} {k : LK} (h : funCheck S R P f g ks k = true) :
+    {f g : Id} {o : Option (List Ty)} {ks : List LK} {k : LK} (h : funCheck S R P f o g ks k = true) :
     ∃ tparams params params' body body1 body',
       FunIn f tparams params body R.program ∧
         FunIn g [] params' body' (.Program P cs ss is eqm ft) ∧ params'.Nodup ∧
         params.length = ks.length ∧ params'.length = ks.length ∧
         BodyTo O R.program S params ks k body body1 ∧
-        Lowers (S.scope f tparams) (paramsCtx params params' ks) body1 body' k := by
+        Lowers (S.scope o tparams) (paramsCtx params params' ks) body1 body' k := by
   unfold funCheck at h
   split at h
   · next f0 tp ps _ _ b g1 tp' ps' _ _ b' hb hb' =>

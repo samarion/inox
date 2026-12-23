@@ -263,7 +263,7 @@ query without function values. -/
 theorem lowDecides_fo {D : List Data} (hD : DataOk D) {S : List Id}
     (hS : S.all (plainData D S) = true) {O : Oracle} (hO : O.Sound) {P : Program}
     (hTW : O.TypingWF P) {K : CMap}
-    (hK : ∀ c d c', K c = some c' → K d = some c' → c = d) {C : Codes}
+    (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d) {C : Codes}
     {CT : DCodes} {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {Γ : List (Id × Ty)}
     {vars : List Binding}
     (hE : ∀ x T a, ibVarTy Γ x = some T → lookup_var vars x = .Ok a → TCV O P (erase T) a)
@@ -297,7 +297,7 @@ contracts in their components. The typing symbol of such a type reads all the co
 theorem param_typed_fo {s : Bool} {D : List Data} (hD : DataOk D) {S : List Id}
     (hS : S.all (plainData D S) = true) {O : Oracle} (hO : O.Sound) {P : Program}
     (hTW : O.TypingWF P) {K : CMap}
-    (hK : ∀ c d c', K c = some c' → K d = some c' → c = d) {C : Codes}
+    (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d) {C : Codes}
     {CT : DCodes} {gt : List Instance} (hgt : instances_ok P gt gt = true) {vars : List Binding}
     {k : LK} {T A : Ty}
     (hT : ctOk (pCs P) (pSs P) (instL gt) (totalFns P) true T = true)

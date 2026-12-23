@@ -275,7 +275,7 @@ theorem collWit_v {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P)
     have hxs : ∀ x ∈ xs, HasV [] x (baseTy A) := fun x hm =>
       collPrim_hasV hO hA (has_type_base hO hTW _ (hx x hm))
     exact ⟨p, rfl, hA, hB.trans (collPrim_resolve hO hA), hxs, nodup_of_distinct_pk hO
-      (fun x hm => (collPrim_has (T := fun _ => none) (Cd := fun _ _ => False) hA (hxs x hm)).2) hd⟩
+      (fun x hm => (collPrim_has (T := fun _ _ => none) (Cd := fun _ _ => False) hA (hxs x hm)).2) hd⟩
   · next A B =>
     split at h
     · next p q hA hB =>
@@ -288,7 +288,7 @@ theorem collWit_v {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P)
           collPrim_hasV hO hB (has_type_base hO hTW _ (hes a b hm).2)⟩
       exact ⟨p, q, rfl, hA, hB, h1.trans (collPrim_resolve hO hA'), h2.trans (collPrim_resolve hO hB),
         collPrim_hasV hO hB (has_type_base hO hTW _ hd), hx, nodup_of_distinct_pk hO
-          (fun x hm => (collPrim_has (T := fun _ => none) (Cd := fun _ _ => False) hA'
+          (fun x hm => (collPrim_has (T := fun _ _ => none) (Cd := fun _ _ => False) hA'
             (entKeys_hasV hx x hm)).2) hn⟩
     · cases h
   · cases h
@@ -358,7 +358,7 @@ theorem collV_np {v : Value} {U : Ty} {k : LK} (h : CollV v U k) : ¬IsPrim v = 
 theorem collV_noClo {v : Value} {U : Ty} {k : LK} (h : CollV v U k) : contains_function v = false := by
   have hp : ∀ {E : Ty} {p : PK} {x : Value}, collPrim E = some p → HasV [] x E →
       contains_function x = false := fun hE hx =>
-    pk_noClo (collPrim_has (T := fun _ => none) (Cd := fun _ _ => False) hE hx).2
+    pk_noClo (collPrim_has (T := fun _ _ => none) (Cd := fun _ _ => False) hE hx).2
   rcases collV_cases h with ⟨_, _, _, _, rfl, -, -, hE, -, hx, -⟩ |
     ⟨_, _, es, _, _, _, _, _, rfl, -, -, hE, hF, -, -, hd, hes, -⟩ <;>
     simp only [contains_function, Bool.or_eq_false_iff]
@@ -379,7 +379,7 @@ theorem collV_has_type {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.Typing
     ⟨A, B, es, d, G, F, p, q, rfl, rfl, rfl, hE, hF, hA, hB, hd, hes, hn⟩
   · have hb : baseTy G = G := by cases G <;> first | rfl | simp [collPrim] at hE
     refine (has_type_set hO hTW).mpr ⟨A, xs, rfl, ?_, fun x hm => collPrim_has_type hO hE (hx x hm),
-      0, distinct_of_nodup_pk hO (fun x hm => (collPrim_has (T := fun _ => none)
+      0, distinct_of_nodup_pk hO (fun x hm => (collPrim_has (T := fun _ _ => none)
         (Cd := fun _ _ => False) hE (hx x hm)).2) hn⟩
     rw [collPrim_resolve hO (p := p) (by rw [hb]; exact hE), hb, hA]
   · have hE' := collKey_prim hE
@@ -387,7 +387,7 @@ theorem collV_has_type {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.Typing
     have hb' : baseTy F = F := by cases F <;> first | rfl | simp [collPrim] at hF
     refine (has_type_map hO hTW).mpr ⟨A, B, es, d, rfl, ?_, ?_, collPrim_has_type hO hF hd,
       fun a b hab => ⟨collPrim_has_type hO hE' (hes _ hab).1, collPrim_has_type hO hF (hes _ hab).2⟩,
-      0, distinct_of_nodup_pk hO (fun x hm => (collPrim_has (T := fun _ => none)
+      0, distinct_of_nodup_pk hO (fun x hm => (collPrim_has (T := fun _ _ => none)
         (Cd := fun _ _ => False) hE' (entKeys_hasV hes x hm)).2) hn⟩
     · rw [collPrim_resolve hO (p := p) (by rw [hb]; exact hE'), hb, hA]
     · rw [collPrim_resolve hO (p := q) (by rw [hb']; exact hF), hb', hB]
@@ -403,7 +403,7 @@ theorem collV_low {cd : Value → Int} {CT : DCodes} {K : CMap} {C : Codes} {D :
   · obtain ⟨hF, hQ, -⟩ := collPrim_frag (D := D) hE
     have he : erase (erase A) = G := by rw [hA, erase_frag hF]
     simp only [lowerV]
-    exact ⟨vk_mset_self fun x hm => (collPrim_has (T := fun _ => none) (Cd := fun _ _ => False) hE
+    exact ⟨vk_mset_self fun x hm => (collPrim_has (T := fun _ _ => none) (Cd := fun _ _ => False) hE
         (hx x hm)).2,
       hasV_set_of' he hF (.inl hQ) fun x hm => collPrim_any hE (hx x hm), p, rfl, hE, he, hx, hn⟩
   · have hE' := collKey_prim hE
@@ -413,9 +413,9 @@ theorem collV_low {cd : Value → Int} {CT : DCodes} {K : CMap} {C : Codes} {D :
     have he' : erase (erase B) = F := by rw [hB, erase_frag hFB]
     simp only [lowerV]
     exact ⟨vk_mmap_self (fun a b hab =>
-          ⟨(collPrim_has (T := fun _ => none) (Cd := fun _ _ => False) hE' (hes _ hab).1).2,
-            (collPrim_has (T := fun _ => none) (Cd := fun _ _ => False) hF (hes _ hab).2).2⟩)
-        (collPrim_has (T := fun _ => none) (Cd := fun _ _ => False) hF hd).2,
+          ⟨(collPrim_has (T := fun _ _ => none) (Cd := fun _ _ => False) hE' (hes _ hab).1).2,
+            (collPrim_has (T := fun _ _ => none) (Cd := fun _ _ => False) hF (hes _ hab).2).2⟩)
+        (collPrim_has (T := fun _ _ => none) (Cd := fun _ _ => False) hF hd).2,
       hasV_map_of' he he' hFA hFB (collKey_inf hE) hEA hEB (collPrim_any hF hd)
         fun e hm => ⟨collPrim_any hE' (hes e hm).1, collPrim_any hF (hes e hm).2⟩,
       p, q, rfl, hE, hF, he, he', hd, hes, hn⟩
