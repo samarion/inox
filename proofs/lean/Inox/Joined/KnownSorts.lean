@@ -17,24 +17,6 @@ namespace Inox.Joined
 open Inox.Semantics Inox.Bridge
 
 mutual
-/-- Types whose values the semantics compares with any value of the type (`CmpTy`): function
-types, tuples of these, and first-order types. -/
-def cmpK (cs : List Constructor) (ss : List ADTSort) : Ty → Bool
-  | .FunctionType _ _ => true
-  | .TupleType Ts => cmpKs cs ss Ts
-  | T => foTy ss (foSorts cs ss) T
-/-- `cmpK` of each type. -/
-def cmpKs (cs : List Constructor) (ss : List ADTSort) : List Ty → Bool
-  | [] => true
-  | T :: Ts => cmpK cs ss T && cmpKs cs ss Ts
-end
-
-theorem cmpKs_iff {cs : List Constructor} {ss : List ADTSort} : ∀ {Ts : List Ty},
-    cmpKs cs ss Ts = true ↔ ∀ T ∈ Ts, cmpK cs ss T = true
-  | [] => by simp [cmpKs]
-  | T :: Ts => by simp [cmpKs, cmpKs_iff (Ts := Ts)]
-
-mutual
 /-- Types of `knTy`, datatypes of `knSorts` at such types, maps of keys of `keyTy` to values of such
 types that hold functions, and tuples and functions of these. -/
 def knR (cs : List Constructor) (ss : List ADTSort) : Ty → Bool

@@ -92,14 +92,59 @@ theorem knSorts_per {cs : List Constructor} {ss : List ADTSort} {s : Id} (h : s 
   exact h.1
 
 mutual
+/-- Types whose values the semantics compares with any value of the type (`CmpTy`): function
+types, tuples of these, and first-order types. -/
+def cmpK (cs : List Constructor) (ss : List ADTSort) : Ty → Bool
+  | .FunctionType _ _ => true
+  | .TupleType Ts => cmpKs cs ss Ts
+  | T => foTy ss (foSorts cs ss) T
+/-- `cmpK` of each type. -/
+def cmpKs (cs : List Constructor) (ss : List ADTSort) : List Ty → Bool
+  | [] => true
+  | T :: Ts => cmpK cs ss T && cmpKs cs ss Ts
+end
+
+theorem cmpKs_iff {cs : List Constructor} {ss : List ADTSort} : ∀ {Ts : List Ty},
+    cmpKs cs ss Ts = true ↔ ∀ T ∈ Ts, cmpK cs ss T = true
+  | [] => by simp [cmpKs]
+  | T :: Ts => by simp [cmpKs, cmpKs_iff (Ts := Ts)]
+
+mutual
+/-- Types of `knTy`, datatypes of `knSorts` at such types that `tcvTy` accepts, maps of keys of
+`keyTy` to values of such types that the semantics compares with any value (`cmpK`), and tuples and
+functions of these. Where functions are partial, Inox gives them exactly to the values of
+type-checked closures (`has_type_knD`). -/
+def knD (cs : List Constructor) (ss : List ADTSort) : Ty → Bool
+  | .FunctionType Ts U => knDs cs ss Ts && knD cs ss U
+  | .TupleType Ts => knDs cs ss Ts
+  | .ADTType s tps => knTy ss (shSorts cs ss) (tcvSorts cs ss) (.ADTType s tps) ||
+      (decide (s ∈ knSorts cs ss) && sortAr ss s tps.length && erasedBs tps && knDs cs ss tps &&
+        tcvTy ss (tcvSorts cs ss) (.ADTType s tps))
+  | .MapType K V => knTy ss (shSorts cs ss) (tcvSorts cs ss) (.MapType K V) ||
+      (keyTy K && cmpK cs ss V && knD cs ss V)
+  | T => knTy ss (shSorts cs ss) (tcvSorts cs ss) T
+/-- `knD` of each type. -/
+def knDs (cs : List Constructor) (ss : List ADTSort) : List Ty → Bool
+  | [] => true
+  | T :: Ts => knD cs ss T && knDs cs ss Ts
+end
+
+theorem knDs_iff {cs : List Constructor} {ss : List ADTSort} : ∀ {Ts : List Ty},
+    knDs cs ss Ts = true ↔ ∀ T ∈ Ts, knD cs ss T = true
+  | [] => by simp [knDs]
+  | T :: Ts => by simp [knDs, knDs_iff (Ts := Ts)]
+
+mutual
 /-- Types whose values are told apart by what evaluation finds of them (`SameTy`): first-order
-types, tuples, datatypes of `knSorts` at such types, and functions of parameters of `knTy` to such
-results. -/
+types, tuples, datatypes of `knSorts` at such types, maps of keys of `keyTy` to such values that the
+semantics compares with any value, and functions of parameters of `knD` to such results. -/
 def sameTy (cs : List Constructor) (ss : List ADTSort) : Ty → Bool
-  | .FunctionType Ts U => knTys ss (shSorts cs ss) (tcvSorts cs ss) Ts && sameTy cs ss U
+  | .FunctionType Ts U => knDs cs ss Ts && sameTy cs ss U
   | .TupleType Ts => sameTys cs ss Ts
   | .ADTType s tps => foTy ss (foSorts cs ss) (.ADTType s tps) ||
       (decide (s ∈ knSorts cs ss) && sortAr ss s tps.length && erasedBs tps && sameTys cs ss tps)
+  | .MapType K V => foTy ss (foSorts cs ss) (.MapType K V) ||
+      (keyTy K && cmpK cs ss V && sameTy cs ss V)
   | T => foTy ss (foSorts cs ss) T
 /-- `sameTy` of each type. -/
 def sameTys (cs : List Constructor) (ss : List ADTSort) : List Ty → Bool
@@ -128,10 +173,10 @@ where functions are partial, or where the type has no function values (`typed_of
 (`elemTy`), and function values of such results, or of datatypes of `knSorts` at such types
 (`typedData`). The parameters and the results of the function values are of types whose values
 evaluation tells apart (`sameTy`), and the values that Inox gives the types of the parameters are
-values of type-checked closures (`tcvTy`, `knTy`). -/
+values of type-checked closures (`tcvTy`, `knD`). -/
 def typedTy (cs : List Constructor) (ss : List ADTSort) : Ty → Bool
   | .FunctionType Ts U => Ts.all (fun T => (tcvTy ss (tcvSorts cs ss) T ||
-      knTy ss (shSorts cs ss) (tcvSorts cs ss) T) && sameTy cs ss T) &&
+      knD cs ss T) && sameTy cs ss T) &&
       (typedTy cs ss U || typedData cs ss U) && sameTy cs ss U
   | .TupleType Ts => typedTys cs ss Ts
   | .SetType T => elemTy T && argTyOk0 cs ss T
@@ -177,23 +222,72 @@ theorem congTys_iff {cs : List Constructor} {ss : List ADTSort} : ∀ {Ts : List
   | [] => by simp [congTys]
   | T :: Ts => by simp [congTys, congTys_iff (Ts := Ts)]
 
+theorem knD_of_kn {cs : List Constructor} {ss : List ADTSort} : ∀ (T : Ty),
+    knTy ss (shSorts cs ss) (tcvSorts cs ss) T = true → knD cs ss T = true
+  | .FunctionType Ts U, h => by
+    simp only [knTy, knD, Bool.and_eq_true, knTys_iff, knDs_iff] at h ⊢
+    exact ⟨fun T hT =>
+      have := List.sizeOf_lt_of_mem hT
+      knD_of_kn T (h.1 T hT), knD_of_kn U h.2⟩
+  | .TupleType Ts, h => by
+    simp only [knTy, knD, knTys_iff, knDs_iff] at h ⊢
+    exact fun T hT =>
+      have := List.sizeOf_lt_of_mem hT
+      knD_of_kn T (h T hT)
+  | .ADTType _ _, h | .MapType _ _, h => by simp only [knD, h, Bool.true_or]
+  | .IntegerType, h | .BooleanType, h | .UnitType, h | .CharType, h | .RealType, h
+  | .StringType, h | .BVType _ _, h | .FPType _ _, h | .RoundingModeType, h
+  | .TypeParameter _, h | .SetType _, h | .BagType _, h
+  | .PropType, h | .PiType _ _, h | .SigmaType _ _, h | .RefinementType _ _ _, h => by
+    simpa only [knD] using h
+
 theorem knTy_same {cs : List Constructor} {ss : List ADTSort} : ∀ (T : Ty),
     knTy ss (shSorts cs ss) (tcvSorts cs ss) T = true → sameTy cs ss T = true
   | .FunctionType Ts U, h => by
-    simp only [knTy, sameTy, Bool.and_eq_true] at h ⊢
-    exact ⟨h.1, knTy_same U h.2⟩
+    simp only [knTy, sameTy, Bool.and_eq_true, knTys_iff, knDs_iff] at h ⊢
+    exact ⟨fun T hT => knD_of_kn T (h.1 T hT), knTy_same U h.2⟩
   | .TupleType Ts, h => by
     simp only [knTy, sameTy, knTys_iff, sameTys_iff] at h ⊢
     exact fun T hT =>
       have := List.sizeOf_lt_of_mem hT
       knTy_same T (h T hT)
-  | .ADTType _ _, h => by
+  | .ADTType _ _, h | .MapType _ _, h => by
     simp only [knTy, sameTy, Bool.and_eq_true] at h ⊢; simp only [sh_fo h.1, Bool.true_or]
   | .IntegerType, h | .BooleanType, h | .UnitType, h | .CharType, h | .RealType, h
   | .StringType, h | .BVType _ _, h | .FPType _ _, h | .RoundingModeType, h
-  | .TypeParameter _, h | .SetType _, h | .BagType _, h | .MapType _ _, h
+  | .TypeParameter _, h | .SetType _, h | .BagType _, h
   | .PropType, h | .PiType _ _, h | .SigmaType _ _, h | .RefinementType _ _ _, h => by
     simp only [knTy, sameTy, Bool.and_eq_true] at h ⊢; exact sh_fo h.1
+
+theorem knD_same {cs : List Constructor} {ss : List ADTSort} : ∀ (T : Ty),
+    knD cs ss T = true → sameTy cs ss T = true
+  | .FunctionType Ts U, h => by
+    simp only [knD, sameTy, Bool.and_eq_true] at h ⊢
+    exact ⟨h.1, knD_same U h.2⟩
+  | .TupleType Ts, h => by
+    simp only [knD, sameTy, knDs_iff, sameTys_iff] at h ⊢
+    exact fun T hT =>
+      have := List.sizeOf_lt_of_mem hT
+      knD_same T (h T hT)
+  | .ADTType s tps, h => by
+    simp only [knD, Bool.or_eq_true, Bool.and_eq_true, knDs_iff] at h
+    rcases h with h | ⟨⟨⟨⟨hs, har⟩, he⟩, h⟩, -⟩
+    · exact knTy_same _ h
+    · simp only [sameTy, Bool.or_eq_true, Bool.and_eq_true, sameTys_iff]
+      exact .inr ⟨⟨⟨hs, har⟩, he⟩, fun T hT =>
+        have := List.sizeOf_lt_of_mem hT
+        knD_same T (h T hT)⟩
+  | .MapType K V, h => by
+    simp only [knD, Bool.or_eq_true, Bool.and_eq_true] at h
+    rcases h with h | ⟨⟨hk, hc⟩, h⟩
+    · exact knTy_same _ h
+    · simp only [sameTy, Bool.or_eq_true, Bool.and_eq_true]
+      exact .inr ⟨⟨hk, hc⟩, knD_same V h⟩
+  | .IntegerType, h | .BooleanType, h | .UnitType, h | .CharType, h | .RealType, h
+  | .StringType, h | .BVType _ _, h | .FPType _ _, h | .RoundingModeType, h
+  | .TypeParameter _, h | .SetType _, h | .BagType _, h
+  | .PropType, h | .PiType _ _, h | .SigmaType _ _, h | .RefinementType _ _ _, h =>
+    knTy_same _ h
 
 theorem knTy_erase {ss : List ADTSort} {S E : List Id} : ∀ (T : Ty), knTy ss S E T = true → erase T = T
   | .FunctionType Ts U, h => by
@@ -211,6 +305,35 @@ theorem knTy_erase {ss : List ADTSort} {S E : List Id} : ∀ (T : Ty), knTy ss S
   | .TypeParameter _, h | .SetType _, h | .BagType _, h | .MapType _ _, h | .ADTType _ _, h
   | .PropType, h | .PiType _ _, h | .SigmaType _ _, h | .RefinementType _ _ _, h => by
     simp only [knTy, Bool.and_eq_true] at h; exact sh_erase h.1
+
+theorem knD_erase {cs : List Constructor} {ss : List ADTSort} : ∀ (T : Ty), knD cs ss T = true →
+    erase T = T
+  | .FunctionType Ts U, h => by
+    simp only [knD, Bool.and_eq_true, knDs_iff] at h
+    simp only [erase, knD_erase U h.2, erase_all_id fun T hT =>
+      have := List.sizeOf_lt_of_mem hT
+      knD_erase T (h.1 T hT)]
+  | .TupleType Ts, h => by
+    simp only [knD, knDs_iff] at h
+    simp only [erase, erase_all_id fun T hT =>
+      have := List.sizeOf_lt_of_mem hT
+      knD_erase T (h T hT)]
+  | .ADTType s tps, h => by
+    simp only [knD, Bool.or_eq_true, Bool.and_eq_true] at h
+    rcases h with h | ⟨⟨⟨-, he⟩, -⟩, -⟩
+    · exact knTy_erase _ h
+    · simp only [erase, erase_all_of_erasedBs he]
+  | .MapType K V, h => by
+    simp only [knD, Bool.or_eq_true, Bool.and_eq_true] at h
+    rcases h with h | ⟨⟨hk, -⟩, h⟩
+    · exact knTy_erase _ h
+    · have hK : erase K = K := by cases K <;> simp_all [keyTy, erase]
+      simp only [erase, hK, knD_erase V h]
+  | .IntegerType, h | .BooleanType, h | .UnitType, h | .CharType, h | .RealType, h
+  | .StringType, h | .BVType _ _, h | .FPType _ _, h | .RoundingModeType, h
+  | .TypeParameter _, h | .SetType _, h | .BagType _, h
+  | .PropType, h | .PiType _ _, h | .SigmaType _ _, h | .RefinementType _ _ _, h =>
+    knTy_erase _ h
 
 variable {O : Oracle} {P : Program}
 
