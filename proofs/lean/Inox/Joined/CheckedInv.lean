@@ -71,12 +71,17 @@ theorem checked_admitted {T : Ty} {v : Value} (h : TCVA (.checked O P) P T v) : 
 theorem checkedL_admitted {Ts : List Ty} {vs : List Value} (h : TCVLA (.checked O P) P Ts vs) :
     TCVL O P Ts vs := tcvla_mono (fun _ _ h => h.1) h
 
+/-- The semantics doesn't admit every value at every type. -/
+theorem not_all_admitted : ¬ ∀ T v, Ask.admitted O P T v := fun h => by
+  have := h (.FunctionType [] .UnitType) .UnitV
+  simp [Ask.admitted, Inox.Semantics.admitted] at this
+
 /-- The closures that evaluation makes are as `Ask.checked` asks where they are admitted. -/
 theorem lamsOk_checked {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)} {e : Expr}
     (h : LamsOk (.admitted O P) P GT σ Γ e) : LamsOk (.checked O P) P GT σ Γ e :=
-  fun Δ ps b hm U hb tys vs hag hbd hv =>
-    ⟨h Δ ps b hm U hb tys vs hag hbd fun x T a hx ha => checked_admitted (hv x T a hx ha),
-      fun _ _ e => by cases e⟩
+  fun Δ ps b hm U hb tys vs hag ht hbd hv =>
+    have h' := h Δ ps b hm U hb tys vs hag ht hbd fun x T a hx ha => checked_admitted (hv x T a hx ha)
+    ⟨.inr (h'.1.resolve_left not_all_admitted), h'.2, fun _ _ e => by cases e⟩
 
 instance [EvalAdmits (.admitted O P) P] : EvalAdmits (.checked O P) P where
   apply hGT hb hbd hv hag hA := lamsOk_checked (EvalAdmits.apply hGT hb hbd
@@ -84,6 +89,8 @@ instance [EvalAdmits (.admitted O P) P] : EvalAdmits (.checked O P) P where
   call hGT q hq g hg _ _ _ _ _ _ hf := lamsOk_checked (EvalAdmits.call hGT q hq g hg _ _ _ _ _ _ hf)
   interp hGT q hq f hf _ _ _ _ _ _ hl :=
     lamsOk_checked (EvalAdmits.interp hGT q hq f hf _ _ _ _ _ _ hl)
+  tys_clo := .inr fun h =>
+    (EvalAdmits.tys_clo (A := .admitted O P) (P := P)).resolve_left not_all_admitted h.1
 
 /-- Construction with the answers `qa` is that with the oracle of these answers. -/
 theorem construct_with_withAnswers (qa : Question → Bool) (n : Int) (E : Env) (c : Id) (tps : List Ty)
@@ -480,10 +487,10 @@ theorem eval_checked [EvalAdmits (.admitted O P) P] {F : Id → Bool} (hF : QaPr
     {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {σ Γ : List (Id × Ty)} {e : Expr}
     {T : Ty} (hT : tcE (pCs P) (pSs P) GT σ Γ e = some T) (hL : LamsOk (.admitted O P) P GT σ Γ e)
     {tys : List TypeBinding} {vs : List Binding} (hE : CtxVA (.checked O P) P Γ vs)
-    (hb : CtxBound Γ vs e) (hag : TyAgree σ tys) {n : Int} {v : Value}
+    (hb : CtxBound Γ vs e) (hag : TyAgree σ tys) (hTys : TysOk P σ tys) {n : Int} {v : Value}
     (hv : eval_with O qa P true n (.Env tys vs) e = .Ok v) : TCVA (.checked O P) P (erase T) v :=
   have := collsOk_checked hO hF hB hqa
-  eval_with_tcva hO qa hGT hT (lamsOk_checked hL) hE hb hag hv
+  eval_with_tcva hO qa hGT hT (lamsOk_checked hL) hE hb hag (.inr hTys) hv
 
 end
 end Inox.Joined

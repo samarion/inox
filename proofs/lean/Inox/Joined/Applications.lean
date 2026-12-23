@@ -6312,7 +6312,7 @@ theorem opTyped_tcv {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O
       KeepsAdmitted.collsWith hTW.consistentC
     have hgt := gtOk_of_instances_ok (lamGt_ok R a)
     have := eval_with_tcva hO O.answer hgt hT (KeepsAdmitted.lamsOk hO hgt hp)
-      (opCtx_val hE hΔ a) (opCtx_bound hE hΔ hfv) (tys := []) tyAgree_nil hv'
+      (opCtx_val hE hΔ a) (opCtx_bound hE hΔ hfv) (tys := []) tyAgree_nil (.inr tysOk_nil) hv'
     simp_all [erase_erase]
   · cases h
 

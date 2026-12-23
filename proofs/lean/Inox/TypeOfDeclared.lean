@@ -27,68 +27,6 @@ open Inox.Encoded
 
 /-! ## Declared types -/
 
-section
-variable {ss : List ADTSort} {s : List Param}
-
-mutual
-/-- Substituting declared types for the type parameters of a declared type keeps it declared. -/
-theorem declared_subst (hs : ∀ x u, ctx_type s x = some u → declared_type ss u = true) :
-    ∀ (t : Ty), declared_type ss t = true →
-    declared_type ss (subst_type s t) = true
-  | .TypeParameter x, _ => by
-    show declared_type ss (match ctx_type s x with | some u => u | none => .TypeParameter x) = true
-    cases hx : ctx_type s x with
-    | none => rfl
-    | some u => exact hs x u hx
-  | .TupleType ts, h => declared_subst_types hs ts h
-  | .SetType u, h => declared_subst hs u h
-  | .BagType u, h => declared_subst hs u h
-  | .MapType u w, h => by
-    simp only [declared_type, Bool.and_eq_true] at h
-    show (declared_type ss (subst_type s u) && declared_type ss (subst_type s w)) = true
-    simp [declared_subst hs u h.1, declared_subst hs w h.2]
-  | .FunctionType ts u, h => by
-    simp only [declared_type, Bool.and_eq_true] at h
-    show (declared_types ss (subst_types s ts) && declared_type ss (subst_type s u)) = true
-    simp [declared_subst_types hs ts h.1, declared_subst hs u h.2]
-  | .ADTType srt ts, h => by
-    simp only [declared_type, Bool.and_eq_true] at h
-    simp only [subst_type, declared_type, same_arity_subst, Bool.and_eq_true]
-    exact ⟨h.1, declared_subst_types hs ts h.2⟩
-  | .RefinementType _ u _, h => declared_subst hs u h
-  | .PiType ps u, h => by
-    simp only [declared_type, Bool.and_eq_true] at h
-    show (declared_types ss (subst_params s ps) && declared_type ss (subst_type s u)) = true
-    simp [declared_subst_params hs ps h.1, declared_subst hs u h.2]
-  | .SigmaType ps u, h => by
-    simp only [declared_type, Bool.and_eq_true] at h
-    show declared_types ss (append_types (subst_params s ps) [subst_type s u]) = true
-    exact declared_types_append ss (declared_subst_params hs ps h.1)
-      (by simp [declared_types, declared_subst hs u h.2])
-  | .PropType, h => h
-  | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RealType, _
-  | .StringType, _ | .BVType _ _, _ | .FPType _ _, _ | .RoundingModeType, _ => rfl
-
-theorem declared_subst_types (hs : ∀ x u, ctx_type s x = some u → declared_type ss u = true) :
-    ∀ (ts : List Ty), declared_types ss ts = true →
-    declared_types ss (subst_types s ts) = true
-  | [], _ => rfl
-  | t :: ts, h => by
-    simp only [declared_types, Bool.and_eq_true] at h
-    show (declared_type ss (subst_type s t) && declared_types ss (subst_types s ts)) = true
-    simp [declared_subst hs t h.1, declared_subst_types hs ts h.2]
-
-theorem declared_subst_params (hs : ∀ x u, ctx_type s x = some u → declared_type ss u = true) :
-    ∀ (ps : List Param), declared_params ss ps = true →
-    declared_types ss (subst_params s ps) = true
-  | [], _ => rfl
-  | .Param _ t :: ps, h => by
-    simp only [declared_params, Bool.and_eq_true] at h
-    show (declared_type ss (subst_type s t) && declared_types ss (subst_params s ps)) = true
-    simp [declared_subst hs t h.1, declared_subst_params hs ps h.2]
-end
-
-end
 
 /-! ## Programs that declare their types -/
 

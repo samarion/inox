@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Joined.Admissible
+import Inox.DeclaredErase
 import Inox.Joined.FreeVars
 import Inox.QEquiv
 import Inox.MonoWith
@@ -533,6 +534,42 @@ theorem mem_pairs {es : List ExprPair} {k c a : Expr} (hm : ExprPair.ExprPair k 
     (ha : a ∈ [k, c]) : a ∈ es.flatMap (fun | .ExprPair a b => [a, b]) :=
   List.mem_flatMap.2 ⟨_, hm, ha⟩
 
+/-! ## The type bindings -/
+
+/-- `TysOk`, unless nothing is asked. -/
+def TysInv (A : Ask) (P : Program) (σ : List (Id × Ty)) (tys : List TypeBinding) : Prop :=
+  (∀ T v, A T v) ∨ TysOk P σ tys
+
+/-- A call at the type arguments `ts`, resolved in `tenv` from `tps0`, keeps `TysOk`. -/
+theorem tysOk_bind {tparams : List Id} {ts tps0 : List Ty} {tenv : List TypeBinding}
+    (hlen : tparams.length = ts.length)
+    (h : erase_all (Intended.resolveA tenv tps0) = erase_all ts)
+    (hd : declared_types (pSs P) ts = true) :
+    TysOk P (tparams.zip ts) (bind_types tparams tps0 tenv) := by
+  refine ⟨fun hz => ?_, ?_⟩
+  · cases tparams with
+    | nil => rfl
+    | cons => cases ts with
+      | nil => simp at hlen
+      | cons => simp at hz
+  · clear hlen
+    induction tparams generalizing ts tps0 with
+    | nil => intro x u uenv hm; simp [bind_types] at hm
+    | cons y tparams ih =>
+      cases tps0 with
+      | nil => intro x u uenv hm; simp [bind_types] at hm
+      | cons t tps0 =>
+        cases ts with
+        | nil => simp [Intended.resolveA, erase_all] at h
+        | cons t' ts =>
+          simp only [Intended.resolveA, erase_all, List.cons.injEq] at h
+          simp only [declared_types, Bool.and_eq_true] at hd
+          intro x u uenv hm
+          simp only [bind_types, List.mem_cons, TypeBinding.TypeBinding.injEq] at hm
+          rcases hm with ⟨-, rfl, rfl⟩ | hm
+          · rw [h.1]; exact declared_erase _ _ hd.1
+          · exact ih h.2 hd.2 x u uenv hm
+
 /-- The semantics admits the closures that evaluation makes: in the bodies of the closures that it
 admits, applied to values of the types of their parameters, and in those of the functions of the
 program. -/
@@ -555,14 +592,62 @@ class EvalAdmits (A : Ask) (P : Program) : Prop where
     q.1 = .UninterpretedFun f → ∀ f' us ps pts r body,
       lookup_interpretation (pIs P) f (erase_all q.2.1) = .Ok (.Interpretation f' us ps pts r body) →
         LamsOk A P GT [] (ps.zip q.2.2.1) body
+  /-- unless nothing is asked, the closures that are asked for bind declared types -/
+  tys_clo : (∀ T v, A T v) ∨ ∀ {Ts : List Ty} {U : Ty} {ps : List Param} {b : Expr}
+    {tys : List TypeBinding} {vs : List Binding},
+    A (.FunctionType Ts U) (.ClosureV ps b (.Env tys vs)) → tys = [] ∨ TysDecl P tys
 
 /-- Evaluation with the fuel `n` gives type-checked expressions, in environments of values of
 type-checked closures, such values of their types. -/
 def TcvHA (A : Ask) (O : Oracle) (P : Program) (n : Int) : Prop :=
   ∀ GT, GTOk P GT → ∀ σ Γ e T tys vs, tcE (pCs P) (pSs P) GT σ Γ e = some T →
     LamsOk A P GT σ Γ e → CtxVA A P Γ vs →
-    CtxBound Γ vs e → TyAgree σ tys → ∀ v, eval O P true n (.Env tys vs) e = .Ok v →
-    TCVA A P (erase T) v
+    CtxBound Γ vs e → TyAgree σ tys → TysInv A P σ tys →
+    ∀ v, eval O P true n (.Env tys vs) e = .Ok v → TCVA A P (erase T) v
+
+/-- A closure that is asked for has a typing substitution that keeps `TysOk`, at the same types up
+to erasure. -/
+theorem tysInv_retype [EvalAdmits A P] {σ : List (Id × Ty)} {tys : List TypeBinding} {Ts : List Ty}
+    {U : Ty} {ps : List Param} {b : Expr} {vs : List Binding} (hag : TyAgree σ tys)
+    (hA : A (.FunctionType Ts U) (.ClosureV ps b (.Env tys vs))) :
+    ∃ σ', SubstAgree σ σ' ∧ TyAgree σ' tys ∧ TysInv A P σ' tys := by
+  have retype : ∀ σ', TyAgree σ' tys → SubstAgree σ σ' := fun σ' h T => by
+    rw [← tyAgree_erase h T, ← tyAgree_erase hag T]
+  rcases EvalAdmits.tys_clo (A := A) (P := P) with hall | h
+  · exact ⟨σ, substAgree_refl σ, hag, .inl hall⟩
+  have keep : TysDecl P tys → (σ = [] → tys = []) →
+      ∃ σ', SubstAgree σ σ' ∧ TyAgree σ' tys ∧ TysInv A P σ' tys :=
+    fun hd hn => ⟨σ, substAgree_refl σ, hag, .inr ⟨hn, hd⟩⟩
+  cases tys with
+  | nil => exact ⟨[], retype [] tyAgree_nil, tyAgree_nil, .inr tysOk_nil⟩
+  | cons bd rest =>
+    have hd : TysDecl P (bd :: rest) := (h hA).resolve_left (by simp)
+    cases σ with
+    | cons p σ => exact keep hd (by simp)
+    | nil =>
+      obtain ⟨x, u, uenv⟩ := bd
+      have hag' : TyAgree [(x, .TypeParameter x)] (.TypeBinding x u uenv :: rest) := fun y => by
+        rw [hag y, esubst_tp, esubst_tp]
+        by_cases hy : y = x
+        · subst hy; simp [List.lookup]
+        · have : (y == x) = false := by simpa using hy
+          simp [List.lookup, this]
+      exact ⟨_, retype _ hag', hag', .inr ⟨by simp, hd⟩⟩
+
+/-- `LamsOk` at a lambda, with `TysInv`. -/
+theorem LamsOk.at {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ Δ : List (Id × Ty)}
+    {e : Expr} {ps : List Param} {b : Expr} {U : Ty} {tys : List TypeBinding} {vs : List Binding}
+    (h : LamsOk A P GT σ Γ e) (hm : LamIn P GT σ Γ e Δ ps b)
+    (hU : tcE (pCs P) (pSs P) GT σ ((param_ids ps).zip
+      (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) ++ Δ) b = some U)
+    (hag : TyAgree σ tys) (hT : TysInv A P σ tys) (hB : CtxBound Δ vs (.Lambda ps b))
+    (hV : CtxVA A P Δ vs) :
+    ((∀ T v, A T v) ∨ CtxDecl (pSs P) Δ (.Lambda ps b)) ∧
+      A (.FunctionType (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) (erase U))
+        (.ClosureV ps b (.Env tys vs)) := by
+  rcases hT with hall | hT
+  · exact ⟨.inl hall, hall _ _⟩
+  · exact h Δ ps b hm U hU tys vs hag hT hB hV
 
 theorem LamsOk.kid {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)} {e a : Expr}
     (h : LamsOk A P GT σ Γ e) (ha : a ∈ valKids e) : LamsOk A P GT σ Γ a :=
@@ -668,17 +753,23 @@ theorem tcva_apply {Ts : List Ty} {U : Ty} {f : Value} (hf : TCVA A P (.Function
     TCVA A P U r := by
   cases hf with
   | base h => simp [baseV] at h
-  | clo GT hGT σ Γ hb hbd hval hag =>
+  | clo GT hGT σ Γ hb hbd hval hag hdecl =>
+    rename_i ps b tys vs _ hA
+    obtain ⟨σ', hs, hag', hT'⟩ := tysInv_retype (A := A) (P := P) hag hA.out
+    have hA' := hA.out
+    have he := hs.all (param_types ps)
+    have hb' := tcE_mono_of (instAgree_refl GT) hs b (ctxAgree_refl _) _ hb
+    rw [← he] at hb' hA' hx
     rw [apply] at hr
     split at hr
     · cases hr
     · split at hr
       · rename_i bs hbs
-        exact hpred (by omega) GT hGT σ _ _ _ _ _ hb (EvalAdmits.apply hGT hb hbd hval hag Asked.out)
+        exact hpred (by omega) GT hGT σ' _ _ _ _ _ hb' (EvalAdmits.apply hGT hb' hbd hval hag' hA')
           (ctxV_bind (Ts := erase_all _) hval (by rwa [erase_all_erase_all]) hbs)
           (.bind (by simp [erase_all_len, Inox.Typing.param_ids_length',
               Inox.QEquiv.param_types_length]) hbs fun x hx hxb =>
-            hbd x (by simp [occurs_free, hx, hxb])) hag r hr
+            hbd x (by simp [occurs_free, hx, hxb])) hag' hT' r hr
       all_goals cases hr
 
 /-- A call of an instance of `GT` on values of type-checked closures has such values. -/
@@ -687,6 +778,7 @@ theorem tcva_call {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P
     (tps0 : List Ty) (tenv : List TypeBinding) {xs : List Value}
     (hx : TCVLA A P (erase_all Ts) xs)
     (hag : ∀ tparams : List Id, TyAgree (tparams.zip tps) (bind_types tparams tps0 tenv))
+    (htd : erase_all (Intended.resolveA tenv tps0) = tps)
     {r : Value} (hr : call O P true n g tps0 tenv xs = .Ok r) : TCVA A P (erase U) r := by
   unfold findInst findK at hg
   obtain ⟨q, hq, hqe⟩ := Option.map_eq_some_iff.mp hg
@@ -708,7 +800,7 @@ theorem tcva_call {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P
           dsimp only at hr
           split at hr
           · rename_i bs hbs
-            obtain ⟨_, _, _, _, _, _, hl, hlen, -, hok⟩ := hGT.fn hmem hq1
+            obtain ⟨_, _, _, _, _, _, hl, hlen, ⟨-, -, hd, hlt⟩, hok⟩ := hGT.fn hmem hq1
             have hL := EvalAdmits.call (A := A) hGT q hmem _ hq1 _ _ _ _ _ _ hl
             cases hfd.symm.trans hl
             rw [hqe] at hok hlen hL
@@ -717,7 +809,8 @@ theorem tcva_call {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P
               fun x _ _ => by simp [ibVarTy, lookup_var]
             simp only [append_env_nil, List.append_nil] at hE hB
             have := hpred (by omega) GT hGT _ _ _ (erase U) _ _ hok hL hE hB
-              (tyAgree_zip_erase (by rw [hq2]; exact hag tparams)) r hr
+              (tyAgree_zip_erase (by rw [hq2]; exact hag tparams))
+              (.inr (tysOk_bind hlt (by rw [hq2]; exact htd) hd)) r hr
             rwa [erase_erase] at this
           all_goals cases hr
       all_goals cases hr
@@ -758,7 +851,8 @@ theorem tcva_interp {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk
           have hB := CtxBound.bind (Γ := []) (vs := []) (b := body) hlen hbs
             fun x _ _ => by simp [ibVarTy, lookup_var]
           simp only [append_env_nil, List.append_nil] at hE hB
-          have := hpred (by omega) GT hGT _ _ _ (erase U) _ _ hok hL hE hB tyAgree_nil r hr
+          have := hpred (by omega) GT hGT _ _ _ (erase U) _ _ hok hL hE hB tyAgree_nil
+            (.inr tysOk_nil) r hr
           rwa [erase_erase] at this
         all_goals cases hr
       all_goals cases hr
@@ -859,12 +953,13 @@ include hO hM hpred hGT
 
 theorem tcva_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs,
     tcE (pCs P) (pSs P) GT σ Γ e = some T → LamsOk A P GT σ Γ e → CtxVA A P Γ vs → CtxBound Γ vs e →
-    TyAgree σ tys → ∀ v, eval O P true n (.Env tys vs) e = .Ok v → TCVA A P (erase T) v := by
+    TyAgree σ tys → TysInv A P σ tys →
+    ∀ v, eval O P true n (.Env tys vs) e = .Ok v → TCVA A P (erase T) v := by
   intro s
   induction s with
   | zero => intro e hs; omega
   | succ s ih =>
-    intro e hs σ Γ T tys vs hok hL hE hB hag v hv
+    intro e hs σ Γ T tys vs hok hL hE hB hag hT v hv
     -- the values of scalar types are those that the typed relation gives
     by_cases hsc : scalarTy T = true
     · obtain ⟨N, w, hw, -⟩ := tr_congr (Ws := (· = O)) rfl hO hM n GT hGT σ Γ e T tys vs vs hok (tenv_of_tcv (O := O) fun x T a hx ha => (hE x T a hx ha).weak) hag v hv
@@ -874,7 +969,7 @@ theorem tcva_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs,
         (_ : ∀ x, occurs_free x a = true → occurs_free x e = true := by
           intro x hx; simp [occurs_free, hx]) → (_ : a ∈ valKids e := by simp [valKids]) →
           TCVA A P (erase U) v :=
-      fun a U ha hoka v hv hf hk => ih a ha σ Γ U tys vs hoka (hL.kid hk) hE (fun x hx => hB x (hf x hx)) hag v hv
+      fun a U ha hoka v hv hf hk => ih a ha σ Γ U tys vs hoka (hL.kid hk) hE (fun x hx => hB x (hf x hx)) hag hT v hv
     have IHL : ∀ es : List Expr, sizeOf es < s →
         (_ : ∀ x, occurs_free_exprs x es = true → occurs_free x e = true := by
           intro x hx; simp [occurs_free, hx]) →
@@ -913,8 +1008,8 @@ theorem tcva_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs,
           simp only [env_bind] at hv
           exact ih b (by omega) σ _ T tys _ hok (fun Δ ps b hm => hL Δ ps b (.letV hU hm))
             (ctxV_cons hE y (ih a (by omega) σ Γ U tys vs hU (fun Δ ps b hm => hL Δ ps b (.letA hm)) hE
-              (fun x hx => hB x (by simp [occurs_free, hx])) hag w hw))
-            (.cons (fun x hxy hx => hB x (by simp [occurs_free, hxy, hx])) U w) hag v hv
+              (fun x hx => hB x (by simp [occurs_free, hx])) hag hT w hw))
+            (.cons (fun x hxy hx => hB x (by simp [occurs_free, hxy, hx])) U w) hag hT v hv
         all_goals cases hv
       · cases hok
     case IfExpr c t f =>
@@ -1033,8 +1128,9 @@ theorem tcva_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs,
       obtain ⟨U, hU, rfl⟩ := Option.map_eq_some_iff.mp hok
       rw [eval] at hv; cases hv
       simp only [capture, erase, erase_all_erase_all]
-      exact .clo (hA := ⟨hL Γ ps b .lam U hU tys _ hag hB.trim (ctxV_trim hE (.Lambda ps b))⟩) GT hGT σ Γ hU
-        hB.trim (ctxV_trim hE (.Lambda ps b)) hag
+      have h := hL.at .lam hU hag hT hB.trim (ctxV_trim hE (.Lambda ps b))
+      exact .clo (hA := ⟨h.2⟩) GT hGT σ Γ hU
+        hB.trim (ctxV_trim hE (.Lambda ps b)) hag h.1
 
     case Application f args =>
       split at hok
@@ -1070,7 +1166,8 @@ theorem tcva_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs,
             have hx := tcv_list hAs (IHL args (by omega)) hxs
             rw [erase_all_erase_all] at hx
             simp only [env_types] at hv
-            exact tcva_call hpred hGT hg tps tys hx (fun tparams => tyAgree_bind hag tparams tps) hv
+            exact tcva_call hpred hGT hg tps tys hx (fun tparams => tyAgree_bind hag tparams tps)
+              (tyAgree_map hag tps) hv
           all_goals cases hv
         · cases hok
       · cases hok
@@ -1442,11 +1539,11 @@ end
 
 theorem tcva_eval_k [EvalAdmits A P] [CollsOk A O P] (hO : O.SoundRest) (hM : CallMono O P) :
     ∀ (k : Nat) (n : Int), n.toNat ≤ k → TcvHA A O P n
-  | 0, _, _ => fun _ hGT σ Γ e T tys vs hok hL hE hB hag => tcva_step_s hO hM (fun h => absurd h (by omega))
-      hGT _ e (Nat.lt_succ_self _) σ Γ T tys vs hok hL hE hB hag
-  | k + 1, n, _ => fun _ hGT σ Γ e T tys vs hok hL hE hB hag =>
+  | 0, _, _ => fun _ hGT σ Γ e T tys vs hok hL hE hB hag hT => tcva_step_s hO hM (fun h => absurd h (by omega))
+      hGT _ e (Nat.lt_succ_self _) σ Γ T tys vs hok hL hE hB hag hT
+  | k + 1, n, _ => fun _ hGT σ Γ e T tys vs hok hL hE hB hag hT =>
       tcva_step_s hO hM (fun _ => tcva_eval_k hO hM k (n - 1) (by omega))
-        hGT _ e (Nat.lt_succ_self _) σ Γ T tys vs hok hL hE hB hag
+        hGT _ e (Nat.lt_succ_self _) σ Γ T tys vs hok hL hE hB hag hT
 
 /-- Evaluation gives type-checked expressions, in environments of values of type-checked closures,
 such values of their types: at every type. -/
@@ -1462,6 +1559,7 @@ def askLeaf (A : Ask) (P : Program) (rel : List Ty → Ty → Value → Value �
   syn := True
   asks := TCVA A P
   lams GT σ Γ ps b := LamsOk A P GT σ Γ (.Lambda ps b)
+  tys := TysInv A P
 
 section
 variable {rel : List Ty → Ty → Value → Value → Prop}
@@ -1503,6 +1601,10 @@ instance [EvalAdmits A P] : Takes A P (some (askLeaf A P rel)) where
   asks := leafAsks_ask.2
   parts := lamsOk_parts.1
   body := fun hGT hb hbd hval hag hA => lamsOk_parts.1 (EvalAdmits.apply hGT hb hbd hval hag hA)
+  tys := fun hag hA =>
+    have ⟨σ', hs, hag', hT⟩ := tysInv_retype (A := A) (P := P) hag hA
+    ⟨σ', hs, hag', fun _ hL => by cases hL; exact hT⟩
+  tysOk := fun h _ hL => by cases hL; exact .inr h
 
 /-- `A` asks nothing of data. -/
 class DataFree (A : Ask) : Prop where
@@ -1515,19 +1617,25 @@ instance : DataFree (.admitted O P) := ⟨fun _ _ _ => trivial⟩
 /-- Evaluation keeps the leaf relations of `TCVA A`, where `A` asks nothing of data. -/
 theorem askLeaf_keeps [EvalAdmits A P] [DataFree A] {Ws : Oracle → Prop} (hO : ∀ O, Ws O →
     O.SoundRest ∧ CallMono O P ∧ CollsOk A O P) : LeafKeeps Ws P (askLeaf A P rel) where
-  eval := fun {_} hW {_ _ _ _ _ _ _ _ _} hGT hok hQ hG hB hag hv =>
+  eval := fun {_} hW {_ _ _ _ _ _ _ _ _} hGT hok hQ hG hB hag hT hv =>
     have := (hO _ hW).2.2
     tcva_eval (hO _ hW).1 (hO _ hW).2.1 _ _ hGT _ _ _ _ _ _ hok (lamsOk_parts.2 hQ)
-      (leafEnv_ask.1 hG) hB hag _ hv
-  body := fun hGT hb hG hB hag hL => lamsOk_parts.1 (EvalAdmits.apply hGT hb hB (leafEnv_ask.1 hG) hag
-    (hL _ _ _ .lam _ hb _ _ hag hB (leafEnv_ask.1 hG)))
-  clo := fun {GT σ Γ _ _ _ _ _} hGT hb hG hB hag hL =>
-    have : Asked _ := ⟨hL _ _ _ .lam _ hb _ _ hag hB (leafEnv_ask.1 hG)⟩
-    .clo GT hGT σ Γ hb hB (leafEnv_ask.1 hG) hag
+      (leafEnv_ask.1 hG) hB hag hT _ hv
+  body := fun hGT hb hG hB hag hT hL => lamsOk_parts.1 (EvalAdmits.apply hGT hb hB
+    (leafEnv_ask.1 hG) hag (hL.at .lam hb hag hT hB (leafEnv_ask.1 hG)).2)
+  clo := fun {GT σ Γ _ _ _ _ _} hGT hb hG hB hag hT hL =>
+    have h := hL.at .lam hb hag hT hB (leafEnv_ask.1 hG)
+    have : Asked _ := ⟨h.2⟩
+    .clo GT hGT σ Γ hb hB (leafEnv_ask.1 hG) hag h.1
   call := fun {_} hGT q hq {_} hg {_ _ _ _ _ _} hf =>
     lamsOk_parts.1 (EvalAdmits.call hGT q hq _ hg _ _ _ _ _ _ hf)
   interp := fun {_} hGT q hq {_} hg {_ _ _ _ _ _} hf =>
     lamsOk_parts.1 (EvalAdmits.interp hGT q hq _ hg _ _ _ _ _ _ hf)
+  tys_call := fun {_} hGT q hq {_} hg {_ _ _ _ _ _} hf tps0 tenv htd => by
+    obtain ⟨_, _, _, _, _, _, hl, -, ⟨-, -, hd, hlt⟩, -⟩ := hGT.fn hq hg
+    cases hf.symm.trans hl
+    exact .inr (tysOk_bind hlt htd hd)
+  tys_interp := .inr tysOk_nil
   adt := fun hF heq h => .adt (hA := ⟨DataFree.data _ _ _⟩) hF (tcvla_iff.2 h) heq rfl
 
 end
@@ -1578,22 +1686,24 @@ theorem eval_with_tcva [EvalAdmits A P] (hO : O.Sound) (qa : Question → Bool)
     {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {σ Γ : List (Id × Ty)} {e : Expr}
     {T : Ty} (hT : tcE (pCs P) (pSs P) GT σ Γ e = some T) (hL : LamsOk A P GT σ Γ e)
     {tys : List TypeBinding} {vs : List Binding} (hE : CtxVA A P Γ vs) (hB : CtxBound Γ vs e)
-    (hag : TyAgree σ tys) {n : Int} {v : Value}
+    (hag : TyAgree σ tys) (hTys : TysInv A P σ tys) {n : Int} {v : Value}
     (hv : eval_with O qa P true n (.Env tys vs) e = .Ok v) : TCVA A P (erase T) v := by
   rw [Inox.QEquiv.eval_with_eq] at hv
   exact tcva_eval (Oracle.soundRest_withAnswers hO.toSoundRest qa) (callMono_withAnswers hO qa) n
-    GT hGT σ Γ e T tys vs hT hL hE hB hag v hv
+    GT hGT σ Γ e T tys vs hT hL hE hB hag hTys v hv
 
 /-! ## Without what is asked beyond the types -/
 
 /-- Nothing is asked of the closures that evaluation makes. -/
 theorem lamsOk_none {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)} {e : Expr} :
-    LamsOk (.none O) P GT σ Γ e := fun _ _ _ _ _ _ _ _ _ _ _ => trivial
+    LamsOk (.none O) P GT σ Γ e := fun _ _ _ _ _ _ _ _ _ _ _ _ =>
+  ⟨.inl fun _ _ => trivial, trivial⟩
 
 instance : EvalAdmits (.none O) P where
   apply _ _ _ _ _ _ := lamsOk_none
   call _ _ _ _ _ _ _ _ _ _ _ _ := lamsOk_none
   interp _ _ _ _ _ _ _ _ _ _ _ _ := lamsOk_none
+  tys_clo := .inl fun _ _ => trivial
 
 instance {O' : Oracle} : CollsOk (.none O') O P where
   adt _ _ _ _ := trivial
@@ -1614,7 +1724,7 @@ def TcvH (O : Oracle) (P : Program) (n : Int) : Prop :=
     TCW O P (erase T) v
 
 theorem TcvH.ask {n : Int} (h : TcvH O P n) : TcvHA (.none O) O P n :=
-  fun GT hGT σ Γ e T tys vs hT _ => h GT hGT σ Γ e T tys vs hT
+  fun GT hGT σ Γ e T tys vs hT _ hE hB hag _ => h GT hGT σ Γ e T tys vs hT hE hB hag
 
 /-- `tcva_apply`, of `TCW`. -/
 theorem tcv_apply {n : Int} (hpred : 0 < n → TcvH O P (n - 1)) {Ts : List Ty} {U : Ty} {f : Value}
@@ -1624,7 +1734,8 @@ theorem tcv_apply {n : Int} (hpred : 0 < n → TcvH O P (n - 1)) {Ts : List Ty} 
 
 /-- `tcva_eval`, of `TCW`. -/
 theorem tcv_eval (hO : O.SoundRest) (hM : CallMono O P) (n : Int) : TcvH O P n :=
-  fun GT hGT σ Γ e T tys vs hT => tcva_eval hO hM n GT hGT σ Γ e T tys vs hT lamsOk_none
+  fun GT hGT σ Γ e T tys vs hT hE hB hag => tcva_eval hO hM n GT hGT σ Γ e T tys vs hT lamsOk_none
+    hE hB hag (.inl fun _ _ => trivial)
 
 /-- `eval_with_tcva`, of `TCW`. -/
 theorem eval_with_tcv (hO : O.Sound) (qa : Question → Bool)
@@ -1633,7 +1744,7 @@ theorem eval_with_tcv (hO : O.Sound) (qa : Question → Bool)
     {vs : List Binding} (hE : CtxW O P Γ vs) (hB : CtxBound Γ vs e)
     (hag : TyAgree σ tys) {n : Int} {v : Value}
     (hv : eval_with O qa P true n (.Env tys vs) e = .Ok v) : TCW O P (erase T) v :=
-  eval_with_tcva hO qa hGT hT lamsOk_none hE hB hag hv
+  eval_with_tcva hO qa hGT hT lamsOk_none hE hB hag (.inl fun _ _ => trivial) hv
 
 /-- A function value of the type of function values from `Ts` to `U`, applied with any answers to
 values of `Ts`, has values of `U`. -/

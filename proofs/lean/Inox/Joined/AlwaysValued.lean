@@ -492,21 +492,21 @@ macro "kid_mem" : tactic => `(tactic| first
 and the closures that its evaluation makes are as `A` asks. -/
 theorem valued_sound (hO : EvalOk O P) {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P GT) :
     ∀ (n : Nat) {A : Ask} [EvalAdmits A P] [CollsOk A O P] {σ : List (Id × Ty)} {tys : List TypeBinding} (_ : TyAgree σ tys)
-      (F : List (Id × List Ty)) (Γ : List (Id × Ty)) (e : Expr) (vs : List Binding),
+      (_ : TysInv A P σ tys) (F : List (Id × List Ty)) (Γ : List (Id × Ty)) (e : Expr) (vs : List Binding),
       valued (pFs P) (pCs P) (pSs P) GT n σ F Γ e = true → LamsOk A P GT σ Γ e → CtxVA A P Γ vs → CtxBound Γ vs e → FunsV A O P F vs →
       Val A O P GT σ tys Γ vs e
-  | 0, _, _, _, _, _, _, _, _, _, _, h, _, _, _, _ => by simp [valued] at h
-  | n + 1, A, _, _, σ, tys, hag, F, Γ, e, vs, h, hL, hV, hB, hF => by
+  | 0, _, _, _, _, _, _, _, _, _, _, _, h, _, _, _, _ => by simp [valued] at h
+  | n + 1, A, _, _, σ, tys, hag, hTI, F, Γ, e, vs, h, hL, hV, hB, hF => by
     -- it has a value, whose type is that of the expression
     suffices hv : ∃ v m, eval O P true m (.Env tys vs) e = .Ok v by
       obtain ⟨v, m, hm⟩ := hv
       refine ⟨v, ⟨m, hm⟩, fun T hT => ?_⟩
-      have := tcva_eval hO.rest hO.call m GT hGT σ Γ e T tys vs hT hL hV hB hag v hm
+      have := tcva_eval hO.rest hO.call m GT hGT σ Γ e T tys vs hT hL hV hB hag hTI v hm
       rwa [tcE_erased' hT] at this
     have IH : ∀ {a : Expr}, valued (pFs P) (pCs P) (pSs P) GT n σ F Γ a = true →
         (∀ x, occurs_free x a = true → occurs_free x e = true) →
         (_ : a ∈ valKids e := by kid_mem) → Val A O P GT σ tys Γ vs a :=
-      fun ha hs hk => valued_sound hO hGT n hag F Γ _ vs ha (fun Δ ps b hm => hL Δ ps b (.kid hk hm)) hV (fun x hx => hB x (hs x hx)) hF
+      fun ha hs hk => valued_sound hO hGT n hag hTI F Γ _ vs ha (fun Δ ps b hm => hL Δ ps b (.kid hk hm)) hV (fun x hx => hB x (hs x hx)) hF
     have IHL : ∀ {es : List Expr}, es.all (valued (pFs P) (pCs P) (pSs P) GT n σ F Γ) = true →
         (∀ x, occurs_free_exprs x es = true → occurs_free x e = true) →
         (_ : ∀ a ∈ es, a ∈ valKids e := by kid_mem) →
@@ -583,10 +583,10 @@ theorem valued_sound (hO : EvalOk O P) {GT : List (Callee × List Ty × List Ty 
       rotate_left
       · cases h
       next T hT =>
-      obtain ⟨w, ⟨m, hm⟩, hw⟩ := valued_sound hO hGT n hag F Γ v vs hv
+      obtain ⟨w, ⟨m, hm⟩, hw⟩ := valued_sound hO hGT n hag hTI F Γ v vs hv
         (fun Δ ps b hm => hL Δ ps b (.letA hm)) hV (fun x hx => hB x (by simp [occurs_free, hx])) hF
       have hb1 : bind_all [y] [w] = .Ok [.Binding y w] := by simp [bind_all]
-      obtain ⟨r, ⟨k, hk⟩, -⟩ := valued_sound hO hGT n hag _ _ b (.Binding y w :: vs) h
+      obtain ⟨r, ⟨k, hk⟩, -⟩ := valued_sound hO hGT n hag hTI _ _ b (.Binding y w :: vs) h
         (fun Δ ps b hm => hL Δ ps b (.letV hT hm))
         (ctxV_cons hV y (by rw [tcE_erased' hT]; exact hw T hT))
         (CtxBound.cons (fun x hxy hx => hB x (by simp [occurs_free, hx, hxy])) T w)
@@ -1386,9 +1386,9 @@ theorem valued_sound (hO : EvalOk O P) {GT : List (Callee × List Ty × List Ty 
           next he =>
           have he := ebeqs_sound he
           subst he
-          exact EvalAdmits.apply (tys := tys) hGT hb hB' hV hag (hL _ _ _ (.kid (by simp [valKids]) .lam)
-            _ hb _ _ hag hB' hV)
-        obtain ⟨r, ⟨k, hk⟩, -⟩ := valued_sound hO hGT n hag _ _ b
+          exact EvalAdmits.apply (tys := tys) hGT hb hB' hV hag (hL.at (.kid (by simp [valKids]) .lam)
+            hb hag hTI hB' hV).2
+        obtain ⟨r, ⟨k, hk⟩, -⟩ := valued_sound hO hGT n hag hTI _ _ b
           (append_env bs (sort_bindings (trim_vars (.Lambda ps b) [] vs))) h hLb
           (ctxV_bind (ctxV_trim hV _) (by rw [tcL_erased' hAs]; exact hx) hbs)
           (CtxBound.bind hl hbs fun x h1 h2 => hB'.trim x (hocc x h1 h2))
@@ -1419,7 +1419,8 @@ theorem valued_sound (hO : EvalOk O P) {GT : List (Callee × List Ty × List Ty 
       obtain ⟨hl, h⟩ := h
       obtain ⟨bs, hbs⟩ := Inox.Lowered.bind_all_ok' (hl.trans (tcvl_length hx))
       have hap : append_env bs [] = bs := by rw [append_env_list, List.append_nil]
-      obtain ⟨r, ⟨k, hk⟩, -⟩ := valued_sound (A := .none O) hO hGT n tyAgree_nil [] (ids.zip As) b bs h
+      obtain ⟨r, ⟨k, hk⟩, -⟩ := valued_sound (A := .none O) hO hGT n tyAgree_nil (.inl fun _ _ => trivial)
+        [] (ids.zip As) b bs h
         lamsOk_none (by
           have := ctxV_bind (A := .none O) (P := P) (ctxV_nil (vs := [])) (ids := ids) (Ts := As)
             (by rw [tcL_erased' hAs]; exact hx.weak) hbs

@@ -315,7 +315,8 @@ theorem trq_tcv : ∀ {l : Leaf} {T : Ty} {a b : Value}, TRq Ws P l T a b →
     have hv := ctxV_both hdom hstk fun x T a a' h1 h2 h3 => trq_tcv (hval x T a a' h1 h2 h3) hL
     obtain ⟨L, h1, -⟩ := hL
     have hs := ((‹SideC _ (CloSide P _ GT σ Γ _ _ _ _ _ _)›).out L h1).2.1
-    exact ⟨.clo GT hGT σ Γ hb hs.1 hv.1 hag, .clo GT hGT σ Γ hb hs.2 hv.2 hag⟩
+    exact ⟨.clo GT hGT σ Γ hb hs.1 hv.1 hag (.inl fun _ _ => trivial),
+      .clo GT hGT σ Γ hb hs.2 hv.2 hag (.inl fun _ _ => trivial)⟩
 
 theorem trlq_tcv : ∀ {l : Leaf} {Ts : List Ty} {xs ys : List Value}, TRLq Ws P l Ts xs ys →
     (∃ L, l = some L ∧ ∀ Ts U b c, L Ts U b c →

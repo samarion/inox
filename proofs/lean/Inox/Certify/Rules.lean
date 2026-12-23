@@ -30,7 +30,8 @@ import Inox.Certify.Lambdas
 import Inox.Certify.Witnesses
 import Inox.Certify.CodeArgs
 import Inox.Certify.CollWits
-import Inox.Rules.LamValues
+import Inox.Rules.AppValues
+import Inox.Rules.LamDerived
 import Inox.Rules.FailOk
 import Inox.Rules.RefCall
 import Inox.Rules.RefFacts
@@ -999,18 +1000,21 @@ def freeChecks (R : InputRead) (r : TermSteps) (L : Link) : Inox.Rules.ResultChe
     else none
 
 /-- The calls `J`, whose values the steps give, with those that need no step: those of `totalK`,
-which it also adds to `K`, and the applications of lambdas at the arguments of the calls `C` whose
-bodies have values with them (`Inox.Rules.lamValues`), `n` times over. -/
+which it also adds to `K`, the applications of lambdas at the arguments of the calls `C` whose
+bodies have values with them (`Inox.Rules.lamValues`), and the calls of `CA` that are applications
+which don't fail (`Inox.Rules.appValues`), `n` times over. -/
 def valuesIter (R : InputRead) (r : TermSteps) (L : Link) (qf : List Inox.Rules.LamCode)
-    (C : List SmtTerm) : Nat → List (SmtTerm × SmtTerm) → List (SmtTerm × SmtTerm) →
+    (C CA : List SmtTerm) : Nat → List (SmtTerm × SmtTerm) → List (SmtTerm × SmtTerm) →
       List (SmtTerm × SmtTerm) × List (SmtTerm × SmtTerm)
   | 0, J, K => (J, K)
   | n + 1, J, K =>
     let K' := totalK R r L J
     let J' := J ++ K'
-    let B := (Inox.Rules.lamValues (Inox.Rules.pathsI r) (dataOf r) (sigsR r) qf J' C).filter
+    let B := (Inox.Rules.lamValues (Inox.Rules.pathsI r) (dataOf r) (sigsR r) qf J' C ++
+      Inox.Rules.appValues (dataOf r) (sigsR r)
+        (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) qf J' CA).filter
       fun q => !J'.contains q
-    if B.isEmpty then (J', K ++ K') else valuesIter R r L qf C n (J' ++ B) (K ++ K')
+    if B.isEmpty then (J', K ++ K') else valuesIter R r L qf C CA n (J' ++ B) (K ++ K')
 
 /-- The calls that have values where their guards hold: those that the steps
 and the bodies of the lambdas give (`Inox.Rules.callsI`, `Inox.Rules.lamCalls`,
@@ -1027,14 +1031,17 @@ def valuesOf (R : InputRead) (r : TermSteps) (L : Link) :
       Prod.snd).eraseDups
   let D := dataOf r
   let S := sigsR r
-  valuesIter R r L qf C 4
+  let CA := if S.any (·.fail) then
+    ((Inox.Rules.clauseCalls r fun c => S.any fun s => s.app &&
+      decide (smtHead c = .UConst (nm s.name) (s.toDef D).ty)).map Prod.snd).eraseDups else []
+  valuesIter R r L qf C CA 4
     (J0 ++ Inox.Rules.stepCalls r (appCallIn R L D S) J0) []
 
 theorem valuesIter_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link)
-    (qf : List Inox.Rules.LamCode) (C : List SmtTerm) :
-    ∀ n J K, valuesIter { R with interps := is } r L qf C n J K = valuesIter R r L qf C n J K
+    (qf : List Inox.Rules.LamCode) (C CA : List SmtTerm) :
+    ∀ n J K, valuesIter { R with interps := is } r L qf C CA n J K = valuesIter R r L qf C CA n J K
   | 0, _, _ => rfl
-  | n + 1, J, K => by simp only [valuesIter, totalK_interps, valuesIter_interps R is r L qf C n]
+  | n + 1, J, K => by simp only [valuesIter, totalK_interps, valuesIter_interps R is r L qf C CA n]
 
 theorem valuesOf_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
     valuesOf { R with interps := is } r L = valuesOf R r L := by
@@ -1044,11 +1051,12 @@ theorem valuesOf_interps (R : InputRead) (is : List Interpretation) (r : TermSte
 /-- The calls of `valuesIter` have values where their guards hold, where those that `totalK` and
 `Inox.Rules.lamValues` add to ones that do have some. -/
 theorem inv_valuesIter {R : InputRead} {r : TermSteps} {L : Link} {qf : List Inox.Rules.LamCode}
-    {C : List SmtTerm} {Good : List (SmtTerm × SmtTerm) → Prop}
+    {C CA : List SmtTerm} {Good : List (SmtTerm × SmtTerm) → Prop}
     (hK : ∀ J, Good J → Good (J ++ totalK R r L J))
     (hL : ∀ J, Good J → ∀ p, Good (J ++ (Inox.Rules.lamValues (Inox.Rules.pathsI r) (dataOf r)
-      (sigsR r) qf J C).filter p)) :
-    ∀ n J K, Good J → Good (valuesIter R r L qf C n J K).1
+      (sigsR r) qf J C ++ Inox.Rules.appValues (dataOf r) (sigsR r)
+        (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) qf J CA).filter p)) :
+    ∀ n J K, Good J → Good (valuesIter R r L qf C CA n J K).1
   | 0, _, _, h => h
   | n + 1, J, K, h => by
     simp only [valuesIter]
@@ -1111,7 +1119,8 @@ completeness (`Inox.Rules.openJunctionB`), equality-aware enables (`Inox.Rules.e
 computable structural equality laws (`Inox.Rules.equalityI`), and path-sensitive ADT/refinement/
 assumption/unreachable/root/uninterpreted-call rules (`Inox.Rules.factRulesWithB`, currently with
 `invs := []`), and the rules about the lambdas of `T` (`Inox.Rules.lamFactsB`), at the
-calls that have values (`TagEnv.vals`). -/
+calls that have values (`TagEnv.vals`), with those about unfoldings under two guards
+(`Inox.Rules.lamUnfoldD`). -/
 def coveredITExt (r : TermSteps) (Rf : List Refinement) (typed : Bool)
     (X : List SmtTerm) (T : Inox.Rules.LamTab) (t : Term) (te : TagEnv := { plain := Rf.isEmpty }) :
     Bool :=
@@ -1125,7 +1134,11 @@ def coveredITExt (r : TermSteps) (Rf : List Refinement) (typed : Bool)
     (Inox.Rules.lamCalls r (Inox.Rules.pathsI r) (dataOf r) (sigsR r) T.run te.vals)
     (dataOf r) (sigsR r) T t ||
   Inox.Rules.factRulesWithB r Rf typed [] t ||
-  tagI r te t
+  tagI r te t ||
+  (dataCheck (dataOf r) && Inox.Rules.lamUnfoldD (Inox.Rules.pathsI r)
+    (Inox.Extend.extend r.base r.fresh)
+    (Inox.Rules.lamCalls r (Inox.Rules.pathsI r) (dataOf r) (sigsR r) T.run te.vals)
+    (dataOf r) (sigsR r) T.run t)
 
 /-- The instances of the quantifiers that the query assumes (`altInstClauses`, `failInstClauses`) at the
 function values of `witsOf`: such a function value is of its type or the certificate names arguments
@@ -1230,7 +1243,8 @@ def coveredITExtWith (c : Inox.Rules.CoverIT) (k : Inox.Rules.RuleCtx) (fo : Boo
   Inox.Rules.equalityIP k ids t ||
   Inox.Rules.lamFactsB r k.p Jl k.D k.S T t ||
   Inox.Rules.factRulesWithB r Rf typed [] t ||
-  tagI r te t
+  tagI r te t ||
+  (dataCheck k.D && Inox.Rules.lamUnfoldD k.p (Inox.Extend.extend r.base r.fresh) Jl k.D k.S T.run t)
 
 theorem coveredITExtWith_eq (r : TermSteps) (Rf : List Refinement)
     (typed : Bool) (X : List SmtTerm) (T : Inox.Rules.LamTab) (t : Term)
@@ -1894,7 +1908,11 @@ private theorem holds_coveredITExt {G : Graph} {O : Oracle} (hO : O.Sound) (hty 
     exact ⟨x, T, b, h1, h2.imp (qTyped_toFunAny inst hNF.1 (noFunTy_of_binder h3))
       (qGuarded_toFunAny inst hNF.1 (noFunTy_of_binder h3)), h3, h4, h5, h6⟩
   simp only [coveredITExt, Bool.or_eq_true, Bool.and_eq_true] at ht
-  rcases ht with ((((((hcov | hext) | ⟨hNF, hbi | hee⟩) | hoj) | heq) | hlam) | hfr) | htag
+  rw [← Bool.and_eq_true (dataCheck _)] at ht
+  rcases ht with (((((((hcov | hext) | ⟨hNF, hbi | hee⟩) | hoj) | heq) | hlam) | hfr) | htag) | hder
+  pick_goal 10
+  · exact .inr fun _ hsub M hM => Inox.Rules.holds_lamUnfoldD C
+      (fun M hM hs => (hBt M hM hs).vals) hT hder hsub M hM.1
   pick_goal 7
   · exact .inr fun _ hsub M hM => Inox.Rules.holds_lamFactsB C (fun M hM hs => (hBt M hM hs).vals) hT hlam hsub M hM.1
   pick_goal 2
@@ -1986,8 +2004,9 @@ theorem no_input_solution_rules_at {O : Oracle} (sound : LogosSound) (hO : O.Sou
     refine inv_valuesIter (Good := Inv G O (linkProgram R r L) (dataOf r) (sigsR r) M)
       (fun J hJ => inv_totalK hO hRsp hTW hty hsrc (ctorInj_link hlink) hP hEB hTysG hTr hTV hM.1
         hsat hit (hVls M hM hsat.1) hJ)
-      (fun J hJ p => inv_append hJ fun q hq => Inox.Rules.inv_lamValues hC hctx hJ
-        (hLam M hM hsat.1).1.fails _ q (List.mem_filter.mp hq).1) _ _ _ ?_
+      (fun J hJ p => inv_append hJ fun q hq => (List.mem_append.mp (List.mem_filter.mp hq).1).elim
+        (Inox.Rules.inv_lamValues hC hctx hJ (hLam M hM hsat.1).1.fails _ q)
+        (Inox.Rules.inv_appValues hC hctx hJ htot (hLam M hM hsat.1).1.fails _ q)) _ _ _ ?_
     exact Inox.Rules.inv_stepCalls hO hTQ hty hS_sig hP hEnv hctx
       (Inox.Rules.inv_lamCalls hC hctx
         (Inox.Rules.inv_callsI hO hTQ hty hS_sig hP hEnv rfl rfl hEB hM hctx)
