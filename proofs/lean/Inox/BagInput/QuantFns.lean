@@ -262,11 +262,12 @@ theorem refDet_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
         TypeDet O1 R0.program (.TupleType As) →
           O1.has_type R0.program (.Env [] []) f (.FunctionType As (erase u)) = true) →
       (∀ vars f, O1.has_type R0.program (.Env [] vars) f T = true → admitted O1 R0.program T f = true) →
+      (tidyFree u = true → tidyFree T = true) →
       FnDet O1 R0.program Re.program C.names (relAt O1 C R0 Re) (fun _ => veq O1 R0.program) (elemsAt C) (sigOf C)
         Γ T As As' qS qP u ks k ∧ plainS (.TupleType As) := by
-    intro Γ T t t' As As' u ks k qS qP hc ee eA eA' tS tP hty hadT
+    intro Γ T t t' As As' u ks k qS qP hc ee eA eA' tS tP hty hadT htd
     simp only [fnDetCheck, argsCheck, Bool.and_eq_true] at hc
-    obtain ⟨h1, h2⟩ := hc
+    obtain ⟨⟨h1, h2⟩, htf⟩ := hc
     obtain ⟨hft, hkf⟩ := fnsTy h1
     have he : erase (.FunctionType As (erase u)) = .FunctionType As (erase u) := by rw [← ee, erase_erase]
     have het : erase (.TupleType As) = .TupleType As := by rw [← eA, erase_erase]
@@ -315,7 +316,8 @@ theorem refDet_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
       refine ad.adm f f' ha1 (fun has => ?_) hr hc
       exact hty has (hAA.elim (·.1) fun h => absurd (has.symm.trans h.1) (by simp)) vars f hf1 det
     · rw [ee] at hf ⊢
-      exact hfwA _ _ (exactFns_sub _ (by rw [at0 hft he]; exact hg)) he f hf
+      obtain ⟨w, f', q, hr, hc⟩ := hfwA _ _ (exactFns_sub _ (by rw [at0 hft he]; exact hg)) he f hf
+      exact ⟨w, f', q, hr, hc, .free (htd htf)⟩
   have fnT : ∀ Γ ts ts' u ks k, fnDetCheck C (refDetCheck C fuel true) Γ (erase_all ts) (.TupleType ts)
         (.TupleType ts') u ks k = true →
       FnDet O1 R0.program Re.program C.names (relAt O1 C R0 Re) (fun _ => veq O1 R0.program) (elemsAt C) (sigOf C)
@@ -327,7 +329,7 @@ theorem refDet_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
         have := typed_erase_result hO1 hT1 he hf
         rw [he]
         rwa [has_type_vars hO1 hT1 (by simp only [erase, he, erase_erase]) _ vars []] at this)
-      fun vars f hf => typed_admitted_fn hO1 hT1 trivial hf
+      (fun vars f hf => typed_admitted_fn hO1 hT1 trivial hf) fun h => by simpa only [tidyFree] using h
   have piT : ∀ Γ ps ps' u ks k, (param_ids ps' == param_ids ps && fnDetCheck C (refDetCheck C fuel true) Γ
         (erase_params ps) (argTuple ps) (argTuple ps') u ks k) = true → param_ids ps' = param_ids ps ∧
       FnDet O1 R0.program Re.program C.names (relAt O1 C R0 Re) (fun _ => veq O1 R0.program) (elemsAt C) (sigOf C)
@@ -338,7 +340,7 @@ theorem refDet_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
     exact ⟨hc.1, fns Γ _ _ (argTuple ps') _ _ u ks k _ _ hc.2 (by simp only [erase]) (erase_argTuple ps)
       (erase_argTuple ps') (teleQ_argTuple hO1 hT1 ps) (teleQ_argTuple hO1 hT1 ps')
       (fun _ he vars f hf hd => pi_typed_erase hO1 hT1 (argTuple_plain he) hd hf)
-      fun vars f hf => typed_admitted_fn hO1 hT1 trivial hf⟩
+      (fun vars f hf => typed_admitted_fn hO1 hT1 trivial hf) fun h => by simpa only [tidyFree] using h⟩
   -- the bags of refined elements
   have bags : ∀ A A' i, quantBagCheck C A A' i = true → ∃ k, RefArg (sigOf C) C.names (TeOf C.elems) [] A A' k ∧
       BagKind (sigOf C) i k ∧ TeOf C.elems i (erase A) ∧ plainS (.BagType (erase A)) ∧

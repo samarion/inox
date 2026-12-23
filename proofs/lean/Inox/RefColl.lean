@@ -389,7 +389,7 @@ theorem set_refEnc {a : Bool} {Γ : List (Id × Kind)} {A A' : Ty} {k : Kind} (h
   have hO := hB.sound
   have hT := hB.typing
   have res : ∀ T, O.resolve [] T = T := Inox.Bridge.resolve_empty hO
-  refine ⟨by simp only [erase, encTy, h.erased], fun ha0 vars vars' v v' hΓ ⟨⟨w', hr, hE⟩, hc⟩ hv => ?_,
+  refine ⟨by simp only [erase, encTy, h.erased], fun ha0 vars vars' v v' hΓ ⟨⟨w', hr, hE⟩, hc⟩ htv hv => ?_,
     fun vars vars0 v hΓ0 hv => ?_⟩
   · rw [← has_type_ev hT hE]
     rw [← Inox.QEquiv.admissible_ev P _ _ hE] at hc
@@ -402,7 +402,7 @@ theorem set_refEnc {a : Bool} {Γ : List (Id × Kind)} {A A' : Ty} {k : Kind} (h
     · simp only [env_types, res]
       rw [ht.1, hb, h.erased]
     · obtain ⟨x, hx1, hr⟩ := hx.symm.left' x' hx'
-      exact h.pair ha0 vars vars' x x' hΓ ⟨hr.toE, admissible_set hc x' hx'⟩ (ha x hx1)
+      exact h.pair ha0 vars vars' x x' hΓ ⟨hr.toE, admissible_set hc x' hx'⟩ (htv.set_inv x') (ha x hx1)
   · obtain ⟨b, xs, rfl, hb, hx, hd⟩ := (set_typed_iff hO hT).1 hv
     obtain ⟨ws, xs', q, hr, hx'⟩ := each_encode fun x hm => h.fwd vars vars0 x hΓ0 (hx x hm)
     simp only [env_types, res] at hb
@@ -424,7 +424,7 @@ theorem map_refEnc {a : Bool} {Γ : List (Id × Kind)} {A A' B B' : Ty} {kk kv :
   have hO := hB.sound
   have hT := hB.typing
   have res : ∀ T, O.resolve [] T = T := Inox.Bridge.resolve_empty hO
-  refine ⟨by simp only [erase, encTy, hA.erased, hV.erased], fun ha0 vars vars' v v' hΓ ⟨⟨w', hr, hE⟩, hc⟩ hv => ?_,
+  refine ⟨by simp only [erase, encTy, hA.erased, hV.erased], fun ha0 vars vars' v v' hΓ ⟨⟨w', hr, hE⟩, hc⟩ htv hv => ?_,
     fun vars vars0 v hΓ0 hv => ?_⟩
   · rw [← has_type_ev hT hE]
     rw [← Inox.QEquiv.admissible_ev P _ _ hE] at hc
@@ -434,13 +434,14 @@ theorem map_refEnc {a : Bool} {Γ : List (Id × Kind)} {A A' B B' : Ty} {kk kv :
     cases e
     simp only [env_types, res] at hb hb'
     obtain ⟨cd, cx⟩ := admissible_map hc
-    refine (map_typed_iff hO hT).2 ⟨_, _, _, _, rfl, ?_, ?_, hV.pair ha0 vars vars' d d' hΓ ⟨hd.toE, cd⟩ td,
+    refine (map_typed_iff hO hT).2 ⟨_, _, _, _, rfl, ?_, ?_,
+      hV.pair ha0 vars vars' d d' hΓ ⟨hd.toE, cd⟩ (htv.map_inv d' d').2 td,
       fun k' w' hm => ?_, (distinct_rel hB hx.keys).1 hn⟩
     · simp only [env_types, res]; rw [ht.1, hb, hA.erased]
     · simp only [env_types, res]; rw [hu.1, hb', hV.erased]
     · obtain ⟨⟨k, w⟩, hm1, hr⟩ := hx.symm.left' _ hm
-      exact ⟨hA.pair ha0 vars vars' k k' hΓ ⟨hr.1.toE, (cx k' w' hm).1⟩ (ha k w hm1).1,
-        hV.pair ha0 vars vars' w w' hΓ ⟨hr.2.toE, (cx k' w' hm).2⟩ (ha k w hm1).2⟩
+      exact ⟨hA.pair ha0 vars vars' k k' hΓ ⟨hr.1.toE, (cx k' w' hm).1⟩ (htv.map_inv k' w').1 (ha k w hm1).1,
+        hV.pair ha0 vars vars' w w' hΓ ⟨hr.2.toE, (cx k' w' hm).2⟩ (htv.map_inv k' w').2 (ha k w hm1).2⟩
   · obtain ⟨b, c, xs, d, rfl, hb, hc, hd, hx, -⟩ := (map_typed_iff hO hT).1 hv
     obtain ⟨d1, d', q1, r1, h1⟩ := hV.fwd vars vars0 d hΓ0 hd
     obtain ⟨ws, xs', q, hr, hx'⟩ := entries_encode fun k w hm =>
@@ -464,15 +465,22 @@ theorem sigmaLast_refEnc {a : Bool} {Γ : List (Id × Kind)} {U U' : Ty} {k : Ki
   have hO := hB.sound
   have hT := hB.typing
   refine ⟨by simp only [erase, erase_params, append_types, encTy, encTys, h.erased],
-    fun ha0 vars vars' v v' hΓ ⟨⟨w', hr, hE⟩, hc⟩ hv => ?_, fun vars vars0 v hΓ0 hv => ?_⟩
-  · rw [← has_type_ev hT hE]
-    rw [← Inox.QEquiv.admissible_ev P _ _ hE] at hc
-    simp only [erase, erase_params, append_types, encTy, encTys] at hc
+    fun ha0 vars vars' v v' hΓ ⟨⟨w', hr, hE⟩, hc⟩ htv hv => ?_, fun vars vars0 v hΓ0 hv => ?_⟩
+  · simp only [erase, erase_params, append_types, encTy, encTys] at hc
     obtain ⟨u, rfl, hu⟩ := (sigma_nil_typed_iff hO hT).1 hv
     cases hr with
     | tupleCons r1 r2 =>
       cases r2
-      exact (sigma_nil_typed_iff hO hT).2 ⟨_, rfl, h.pair ha0 vars vars' _ _ hΓ ⟨r1.toE, (admissible_cons hc).1⟩ hu⟩
+      obtain ⟨ys, rfl, q⟩ := (Inox.Equivalent.eqv_iff _ _).1 hE
+      cases ys with
+      | nil => simp at q
+      | cons y ys =>
+      cases ys with
+      | cons _ _ => simp at q
+      | nil =>
+      simp only [equiv_values, Bool.and_true] at q
+      exact (sigma_nil_typed_iff hO hT).2 ⟨_, rfl,
+        h.pair ha0 vars vars' _ _ hΓ ⟨⟨_, r1, q⟩, (admissible_cons hc).1⟩ htv.sigmaLast_inv hu⟩
   · obtain ⟨u, rfl, hu⟩ := (sigma_nil_typed_iff hO hT).1 hv
     obtain ⟨w, v', q, r, t⟩ := h.fwd vars vars0 u hΓ0 hu
     exact ⟨.TupleV [w], .TupleV [v'], Inox.Equivalent.ev_tuple
@@ -490,16 +498,21 @@ theorem sigmaCons_refEnc {a : Bool} {Γ : List (Id × Kind)} {x : Id} {A A' U U'
   have er := hr.erased
   simp only [erase, encTy, Ty.TupleType.injEq] at er
   refine ⟨by simp only [erase, erase_params, append_types, encTy, encTys, h.erased, er],
-    fun ha0 vars vars' v v' hΓ ⟨⟨w', hr0, hE⟩, hc⟩ hv => ?_, fun vars vars0 v hΓ0 hv => ?_⟩
-  · rw [← has_type_ev hT hE]
-    rw [← Inox.QEquiv.admissible_ev P _ _ hE] at hc
-    simp only [erase, erase_params, append_types, encTy, encTys] at hc
+    fun ha0 vars vars' v v' hΓ ⟨⟨w', hr0, hE⟩, hc⟩ htv hv => ?_, fun vars vars0 v hΓ0 hv => ?_⟩
+  · simp only [erase, erase_params, append_types, encTy, encTys] at hc
     obtain ⟨a, as, rfl, h1, h2⟩ := (sigma_cons_typed_iff hO hT).1 hv
     cases hr0 with
     | tupleCons r1 r2 =>
+      obtain ⟨ys, rfl, q⟩ := (Inox.Equivalent.eqv_iff _ _).1 hE
+      cases ys with
+      | nil => simp at q
+      | cons y ys =>
+      simp only [equiv_values, Bool.and_eq_true] at q
       have c := admissible_cons hc
-      exact (sigma_cons_typed_iff hO hT).2 ⟨_, _, rfl, h.pair ha0 vars vars' _ _ hΓ ⟨r1.toE, c.1⟩ h1,
-        hr.pair ha0 _ _ _ _ (hΓ.cons x r1.toE) ⟨r2.toE, by simpa only [erase, encTy] using c.2⟩ h2⟩
+      have ht := htv.sigmaCons_inv
+      exact (sigma_cons_typed_iff hO hT).2 ⟨_, _, rfl, h.pair ha0 vars vars' _ _ hΓ ⟨⟨_, r1, q.1⟩, c.1⟩ ht.1 h1,
+        hr.pair ha0 _ _ _ _ (hΓ.cons x ⟨_, r1, q.1⟩) ⟨⟨_, r2, Inox.Equivalent.ev_tuple q.2⟩,
+          by simpa only [erase, encTy] using c.2⟩ ht.2 h2⟩
   · obtain ⟨a, as, rfl, h1, h2⟩ := (sigma_cons_typed_iff hO hT).1 hv
     obtain ⟨w1, v1, q1, r1, t1⟩ := h.fwd vars vars0 a hΓ0 h1
     -- the other components, where the first has the equivalent value that has an encoding
@@ -549,7 +562,7 @@ theorem refTy_enc {pos : Ty → Kind → Prop} {pred : List (Id × Kind) → Kin
   induction h with
   | @base a Γ t k h =>
     obtain ⟨e, h⟩ := hpos t k h
-    refine ⟨by rw [erase_enc], fun _ vars vars' v v' _ hr hv => h.pair vars vars' v v' (by rwa [e] at hr) hv,
+    refine ⟨by rw [erase_enc], fun _ vars vars' v v' _ hr _ hv => h.pair vars vars' v v' (by rwa [e] at hr) hv,
       fun vars vars0 v hΓ0 hv => ?_⟩
     rw [has_type_vars hO hT e Ps vars []] at hv
     obtain ⟨w, v', q, t1, hr⟩ := h.below hT _ v (Nat.lt_succ_self _) hv
@@ -561,9 +574,10 @@ theorem refTy_enc {pos : Ty → Kind → Prop} {pred : List (Id × Kind) → Kin
     obtain ⟨v', t1, hr⟩ := h.fwd vars vars0 v hv
     exact ⟨v, v', Inox.Equivalent.eqv_refl v, hr, fun vars' _ => wrap_typed_vars hB.toBaseCore hw t1 vars'⟩
   | @refine a Γ t t' k x p p' _ hp ih =>
-    refine ⟨by simpa only [erase] using ih.erased, fun ha0 vars vars' v v' hΓ hr hv => ?_, fun vars vars0 v hΓ0 hv => ?_⟩
+    refine ⟨by simpa only [erase] using ih.erased, fun ha0 vars vars' v v' hΓ hr htv hv => ?_,
+      fun vars vars0 v hΓ0 hv => ?_⟩
     · obtain ⟨h1, h2⟩ := (refine_iff hO hT _ _ _ _ _ _ _).1 hv
-      have t1 := ih.pair ha0 vars vars' v v' hΓ (by simpa only [erase] using hr) h1
+      have t1 := ih.pair ha0 vars vars' v v' hΓ (by simpa only [erase] using hr) htv.refine_inv h1
       obtain ⟨⟨w', hw, hE⟩, -⟩ := hr
       rw [← has_type_ev hT hE] at t1 ⊢
       exact (refine_iff hO hT _ _ _ _ _ _ _).2 ⟨t1, hpred _ _ _ _ _ hp vars vars' v w' hΓ hw h2⟩
@@ -578,18 +592,23 @@ theorem refTy_enc {pos : Ty → Kind → Prop} {pred : List (Id × Kind) → Kin
   | @tupleCons a Γ t t' ts ts' k ks _ _ ih ihr =>
     have er := ihr.erased
     simp only [erase, encTy, Ty.TupleType.injEq] at er
-    refine ⟨by simp only [erase, erase_all, encTy, encTys, ih.erased, er], fun ha0 vars vars' v v' hΓ hr hv => ?_,
+    refine ⟨by simp only [erase, erase_all, encTy, encTys, ih.erased, er], fun ha0 vars vars' v v' hΓ hr htv hv => ?_,
       fun vars vars0 v hΓ0 hv => ?_⟩
     · obtain ⟨a, as, rfl, h1, h2⟩ := (tuple_cons_iff hO hT).1 hv
       obtain ⟨⟨w1, hw, hE⟩, hc⟩ := hr
-      rw [← has_type_ev hT hE]
-      rw [← Inox.QEquiv.admissible_ev P _ _ hE] at hc
       cases hw with
       | tupleCons r1 r2 =>
+        obtain ⟨ys, rfl, q⟩ := (Inox.Equivalent.eqv_iff _ _).1 hE
+        cases ys with
+        | nil => simp at q
+        | cons y ys =>
+        simp only [equiv_values, Bool.and_eq_true] at q
         simp only [erase, erase_all, encTy, encTys] at hc
         have c := admissible_cons hc
-        exact (tuple_cons_iff hO hT).2 ⟨_, _, rfl, ih.pair ha0 vars vars' _ _ hΓ ⟨r1.toE, c.1⟩ h1,
-          ihr.pair ha0 vars vars' _ _ hΓ ⟨r2.toE, by simpa only [erase, encTy] using c.2⟩ h2⟩
+        have ht := htv.tuple_inv
+        exact (tuple_cons_iff hO hT).2 ⟨_, _, rfl, ih.pair ha0 vars vars' _ _ hΓ ⟨⟨_, r1, q.1⟩, c.1⟩ ht.1 h1,
+          ihr.pair ha0 vars vars' _ _ hΓ ⟨⟨_, r2, Inox.Equivalent.ev_tuple q.2⟩,
+            by simpa only [erase, encTy] using c.2⟩ ht.2 h2⟩
     · obtain ⟨a, as, rfl, h1, h2⟩ := (tuple_cons_iff hO hT).1 hv
       obtain ⟨w1, v1, q1, r1, t1⟩ := ih.fwd vars vars0 a hΓ0 h1
       obtain ⟨W, w1', q2, r2, t2⟩ := ihr.fwd vars vars0 _ hΓ0 h2
