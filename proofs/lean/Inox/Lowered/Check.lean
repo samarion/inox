@@ -12,7 +12,7 @@ theorem LSig.at_self (S : LSig) (h : S.tenv = []) : S.at [] = S := by
   cases S; simp only [LSig.at] at h ⊢; rw [h]
 
 /-- `lowers_eval` where no type parameters are in scope. -/
-theorem lowers_eval0 (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Funs Ps P S) (hC : Ctors Ps P S)
+theorem lowers_eval0 (hO : O.Sound) (hTW : O.Answered) (hF : Funs Ps P S) (hC : Ctors Ps P S)
     (hG : ∀ f g ks k, S.funs f = some (g, ks, k) → G g = none)
     (hApp : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w →
       ∀ j B, codesAt CT g C j = some B → B w →
@@ -73,7 +73,7 @@ theorem lowers_eval0 (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : F
 
 /-- `lowers_eval0` with a bound of the fuel uniform in the values, where no refinement of a
 result is assumed. -/
-theorem lowers_eval0U (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Funs Ps P S) (hC : Ctors Ps P S)
+theorem lowers_eval0U (hO : O.Sound) (hTW : O.Answered) (hF : Funs Ps P S) (hC : Ctors Ps P S)
     (hG : ∀ f g ks k, S.funs f = some (g, ks, k) → G g = none)
     (hApp : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w →
       ∀ j B, codesAt CT g C j = some B → B w →
@@ -136,7 +136,7 @@ theorem lowers_eval0U (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : 
   exact ⟨hk, v', rv, fun f hf => e f (by omega)⟩
 
 /-- `lowers_eval0` with some bound of the fuel, refinements of results assumed or not. -/
-theorem lowers_eval0N (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Funs Ps P S) (hC : Ctors Ps P S)
+theorem lowers_eval0N (hO : O.Sound) (hTW : O.Answered) (hF : Funs Ps P S) (hC : Ctors Ps P S)
     (hG : ∀ f g ks k, S.funs f = some (g, ks, k) → G g = none)
     (hApp : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w →
       ∀ j B, codesAt CT g C j = some B → B w →
@@ -198,7 +198,7 @@ theorem lowers_eval0N (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : 
   exact ⟨hk, v', rv, max fuel B', e⟩
 
 /-- The lowering of `S.base` is sound where the functions of `S.rfuns` are lowered with it. -/
-theorem base_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Funs Ps P S.base) (hC : Ctors Ps P S)
+theorem base_sound (hO : O.Sound) (hTW : O.Answered) (hF : Funs Ps P S.base) (hC : Ctors Ps P S)
     (hG : ∀ f g ks k, S.rfuns f = some (g, ks, k) → G g = none)
     (hApp : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w →
       ∀ j B, codesAt CT g C j = some B → B w →

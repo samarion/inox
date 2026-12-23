@@ -57,7 +57,7 @@ theorem implies_guard_false {A : Asm} {m : Int} {env : Env}
 /-- `RefTruthSound` of `lowerForallT`: where the quantifier of the input over a closed chain of
 refinements of the integers holds, the quantifier of the query over the integers, guarded by the
 typing symbol of its type, holds. -/
-theorem refTruthSoundT_of (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Ps P S) (hC : Ctors Ps P S)
+theorem refTruthSoundT_of (hO : O.Sound) (hTW : O.Answered) (hF : Funs Ps P S) (hC : Ctors Ps P S)
     (hG : ∀ f g ks k, S.funs f = some (g, ks, k) → G g = none)
     (hApp : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w →
       ∀ j B, codesAt CT g C j = some B → B w →

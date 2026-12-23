@@ -163,7 +163,7 @@ variable {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
 
 /-- A selection of a typed variable under the testers along it holds the lowering of a value of
 the type that `typedPath` gives, of its type in the query. -/
-theorem typedPath_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hD : DataOk D)
+theorem typedPath_sound (hO : O.Sound) (hTW : O.Answered) (hD : DataOk D)
     {fns : List FunDef} {cs : List Constructor} {ss : List ADTSort} {is : List Interpretation}
     {fe : FunctionEquality} {ft : FunctionTypes} {K : Id → Option Id} {C : Codes}
     {tys : List (Id × LK × Ty)} {Tv : List (Id × Id)} {Γ : List (Id × Ty)} {env : Env}
@@ -302,7 +302,7 @@ theorem typedPath_testers {D : List Data} {cs : List Constructor} {K : Id → Op
 /-- The clauses of the typings of the selections of the typed variables hold in the models where
 the calls and the variables agree, where the graph interprets the typing symbols by `typingGS` and
 the variables are lowerings of values of their types. -/
-theorem typedPathClauses_hold (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hD : DataOk D)
+theorem typedPathClauses_hold (hO : O.Sound) (hTW : O.Answered) (hD : DataOk D)
     {fns : List FunDef} {cs : List Constructor} {ss : List ADTSort} {is : List Interpretation}
     {fe : FunctionEquality} {ft : FunctionTypes} {K : Id → Option Id} {C : Codes}
     {tys : List (Id × LK × Ty)} {Tv : List (Id × Id)} {Γ : List (Id × Ty)} {env : Env}
@@ -493,7 +493,7 @@ section Nullary
 variable {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
 
 /-- A constructor that `nullaryOf` accepts lowers a value of the sort, of no fields. -/
-theorem typingOf_nullary (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
+theorem typingOf_nullary (hO : O.Sound) (hTW : O.Answered)
     {fns : List FunDef} {cs : List Constructor} {ss : List ADTSort} {is : List Interpretation}
     {fe : FunctionEquality} {ft : FunctionTypes} {K : Id → Option Id} {C : Codes} {sI c' : Id}
     (h : nullaryOf cs ss K sI c' = true) :
@@ -518,7 +518,7 @@ theorem typingOf_nullary (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
 
 /-- The clauses of the typings of terms of constructors of no fields hold in the models where the
 calls agree, where the graph interprets the typing symbols by `typingGS`. -/
-theorem nullaryClauses_hold (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
+theorem nullaryClauses_hold (hO : O.Sound) (hTW : O.Answered)
     {fns : List FunDef} {cs : List Constructor} {ss : List ADTSort} {is : List Interpretation}
     {fe : FunctionEquality} {ft : FunctionTypes} {K : Id → Option Id} {C : Codes}
     {tys : List (Id × LK × Ty)} {M : SmtModel} {ts : List SmtTerm}

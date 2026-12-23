@@ -237,7 +237,7 @@ theorem QBindTy.hasV_w (hO : O.Sound) (hD : DataOk D) (hPD : ProgData D P) {env 
     all_goals (rw [hO.has_type _ _ _ _ hw] at h; simp at h)
 
 /-- `QBindTy.hasV_w`, for an oracle of `Oracle.TypingWF`. -/
-theorem QBindTy.hasV_C (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hD : DataOk D)
+theorem QBindTy.hasV_C (hO : O.Sound) (hTW : O.Answered) (hD : DataOk D)
     (hPD : ProgData D P) {env : Env} :
     ∀ {T : Ty}, QBindTy D T → FragTy D T → ∀ {u : Value}, O.has_type P env u T = true → HasV D u T
   | _, .base hb, hT, _, h => hasV_of_has_type_w_baseC hO hTW hD hPD hT hb h
@@ -377,7 +377,7 @@ theorem hasV_of_has_type_w (hO : O.Sound) (hD : DataOk D) (hPD : ProgData D P)
   hB.data.hasV_w hO hD hPD hB.ty hw h
 
 /-- `hasV_of_has_type_w`, for an oracle of `Oracle.TypingWF`. -/
-theorem hasV_of_has_typeC (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hD : DataOk D)
+theorem hasV_of_has_typeC (hO : O.Sound) (hTW : O.Answered) (hD : DataOk D)
     (hPD : ProgData D P) {env : Env} {x : Id} {T : Ty} (hB : QBinder D S x T) {u : Value}
     (h : O.has_type P env u T = true) : HasV D u T :=
   hB.data.hasV_C hO hTW hD hPD hB.ty h

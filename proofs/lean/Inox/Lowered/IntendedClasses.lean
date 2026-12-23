@@ -946,7 +946,7 @@ variable {O : Oracle} {Ps : Program} {S : LSig} {C : Codes} {Cd : Id → Value �
 
 /-- Where the codes are classes and the dispatchers are of arguments and results of the kinds of `FK`, the codes
 are a congruence for the applications through the dispatchers. -/
-theorem appCongr_classes (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hR : O.Respects) (hF : Faithful S.kinds Cd S.ctors C)
+theorem appCongr_classes (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hF : Faithful S.kinds Cd S.ctors C)
     (hT : AppTyped O Ps S C Cd Dm)
     (hK : ∀ g ks k, S.apps g = some (ks, k) → FKs ks = true ∧ FK k = true)
     (hB : ∀ g ks k, S.apps g = some (ks, k) → ∀ vs1 vs2, Dm g vs1 → Dm g vs2 → BAs ks vs1 vs2) :
@@ -1132,7 +1132,7 @@ end
 end
 
 section
-variable (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
+variable (hO : O.Sound) {PW : Program} (hTW : O.Answered)
 include hO hTW
 
 mutual
@@ -1184,7 +1184,7 @@ end
 /-- The coding by classes is a congruence for the applications through the dispatchers of the
 closures of their types, on the arguments of the types of their parameters: `AppCongr` with no
 hypothesis on the codes left but the input's. -/
-theorem appCongr_typed (hO : O.Sound) (hR : O.Respects) (hTW : O.TypingWF Ps) {env : Env}
+theorem appCongr_typed (hO : O.Sound) (hR : O.Respects) (hTW : O.Answered) {env : Env}
     (hF : FunTys Tg) (hA : CodesAll classCodes)
     (hI : ∀ c d c', S.ctors c = some c' → S.ctors d = some c' → c = d)
     (hD : DataKinds Ps S Tg D Ta) (hK : KindsIn Ps S D)
@@ -1204,7 +1204,7 @@ theorem appCongr_typed (hO : O.Sound) (hR : O.Respects) (hTW : O.TypingWF Ps) {e
 /-- `lowers_eval`'s `hApp`, for the coding by classes and the closures of the dispatchers' types,
 on the arguments of the types of their parameters, with no hypothesis on the graph but that it
 is the intended one. -/
-theorem hApp_classes {G : Graph} (hO : O.Sound) (hR : O.Respects) (hTW : O.TypingWF Ps)
+theorem hApp_classes {G : Graph} (hO : O.Sound) (hR : O.Respects) (hTW : O.Answered)
     {env : Env} (hG : DispGraph G O Ps S classCodes (TypedCd O Ps env Tg)
       (typedDom O Ps env Tg))
     (hF : FunTys Tg) (hA : CodesAll classCodes)

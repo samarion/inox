@@ -554,7 +554,7 @@ theorem fieldPair_prim {M : List (Id × List Ty × Id)} {B T' : Ty} (hB : intOrB
 /-- The guards of the fields of a value, where the calls of typing functions at its fields have
 Boolean values, have Boolean values. -/
 theorem guards_total {As : Asm} {G : Graph} {O : Oracle} {Q : Program} (hO : O.Sound)
-    (hTQ : O.TypingWF Q) {M : List (Id × List Ty × Id)} {A : List (Ty × Id × Id)} {p : Id}
+    (hTQ : O.Answered) {M : List (Id × List Ty × Id)} {A : List (Ty × Id × Id)} {p : Id}
     {env : Env} {c' : Id} {tps : List Ty} {s2 : Id} :
     ∀ (fs fs' pre : List Param) (vpre vs : List Value) (cs : List Expr) (E : Env),
       lookup_var (env_vars env) p = .Ok (.ADTV c' tps (vpre ++ vs)) →
@@ -631,7 +631,7 @@ theorem guards_total {As : Asm} {G : Graph} {O : Oracle} {Q : Program} (hO : O.S
 /-- The body of a typing function, at a value of a constructor of Logos whose fields are typed
 and where the calls of typing functions at its fields have Boolean values, has a Boolean value. -/
 theorem branches_total {As : Asm} {G : Graph} {O : Oracle} {Q : Program} (hO : O.Sound)
-    (hTQ : O.TypingWF Q) {A : List (Ty × Id × Id)} {M : List (Id × List Ty × Id)} {L : Link}
+    (hTQ : O.Answered) {A : List (Ty × Id × Id)} {M : List (Id × List Ty × Id)} {L : Link}
     {p : Id} {σ : List (Id × Ty)} {env : Env} {cv : Id} {tps : List Ty} {vs : List Value}
     {sv : Id} {fsv : List Param} {E : Env}
     (hp : lookup_var (env_vars env) p = .Ok (.ADTV cv tps vs))
@@ -688,7 +688,7 @@ theorem branches_total {As : Asm} {G : Graph} {O : Oracle} {Q : Program} (hO : O
 values. -/
 theorem typing_total {As : Asm} {G : Graph} {O : Oracle} {R : InputRead} {L : Link}
     {M : List (Id × List Ty × Id)} {A : List (Ty × Id × Id)} (hO : O.Sound) {Q : Program}
-    (hTQ : O.TypingWF Q) (hA : typFnOk R L Q M A = true)
+    (hTQ : O.Answered) (hA : typFnOk R L Q M A = true)
     (hG : ∀ T g s', (T, g, s') ∈ A → G g = none) :
     ∀ n v, sizeOf v < n → ∀ U g s' E tenv, (U, g, s') ∈ A →
       O.has_type Q E v (.ADTType s' []) = true →
@@ -767,7 +767,7 @@ theorem zip_instTy {fs fs' : List Param}
   obtain ⟨⟨_, _⟩, ⟨_, _⟩⟩ := p
   simpa using this
 
-theorem params_len {O : Oracle} (hO : O.Sound) {Q : Program} (hTQ : O.TypingWF Q) {E : Env} :
+theorem params_len {O : Oracle} (hO : O.Sound) {Q : Program} (hTQ : O.Answered) {E : Env} :
     ∀ {vs : List Value} {fs : List Param}, O.params_have_types Q E vs fs = true →
       fs.length = vs.length
   | [], [], _ => rfl
@@ -794,8 +794,8 @@ def UpIHG (O : Oracle) (R : InputRead) (L : Link) (A : List (Ty × Id × Id)) (A
       Has (L.sig R).kinds Cd (fieldKindOfTy (.ADTType s args)) (upV L (L.targs R) v) ∧
       has_closure (upV L (L.targs R) v) = false
 
-theorem upG_field (hO : O.Sound) {Q : Program} (hTW : O.TypingWF R.program)
-    (hTQ : O.TypingWF Q) (hA : typFnOk R L Q M A = true) {n : Nat}
+theorem upG_field (hO : O.Sound) {Q : Program} (hTW : O.Answered)
+    (hTQ : O.Answered) (hA : typFnOk R L Q M A = true) {n : Nat}
     (ih : UpIH O R L M C Cd Q n) (ihg : UpIHG O R L A As G C Cd Q n) :
     ∀ (m : Nat) (T T' : Ty) (v : Value) (E E' : Env), sizeOf (env_types E) + sizeOf T < m →
       sizeOf v < n → FieldG O R.program Q M A As G (O.resolve (env_types E) T) T' v →
@@ -883,8 +883,8 @@ theorem upG_field (hO : O.Sound) {Q : Program} (hTW : O.TypingWF R.program)
         exact ⟨a, c, (by simpa only [fieldKindOfTy] using d), e⟩
       | _ => simp at hT
 
-theorem upG_fields (hO : O.Sound) {Q : Program} (hTW : O.TypingWF R.program)
-    (hTQ : O.TypingWF Q) (hA : typFnOk R L Q M A = true) {n : Nat}
+theorem upG_fields (hO : O.Sound) {Q : Program} (hTW : O.Answered)
+    (hTQ : O.Answered) (hA : typFnOk R L Q M A = true) {n : Nat}
     (ih : UpIH O R L M C Cd Q n) (ihg : UpIHG O R L A As G C Cd Q n) {σ : List (Id × Ty)} :
     ∀ (fs fs' : List Param) (vs : List Value) (E E' : Env), (∀ v ∈ vs, sizeOf v < n) →
       fs.length = fs'.length →
@@ -924,8 +924,8 @@ theorem upG_fields (hO : O.Sound) {Q : Program} (hTW : O.TypingWF R.program)
 /-- A value of the datatype of Logos of a typing function of `A` that holds of it is lowered from
 its `upV`, which is of the type of the input of the typing function, at type arguments that
 resolve to those of the type. -/
-theorem up_guarded (hO : O.Sound) {Q : Program} (hTW : O.TypingWF R.program)
-    (hTQ : O.TypingWF Q) (hM : dataLinkCheck R L Q M = true) (hA : typFnOk R L Q M A = true)
+theorem up_guarded (hO : O.Sound) {Q : Program} (hTW : O.Answered)
+    (hTQ : O.Answered) (hM : dataLinkCheck R L Q M = true) (hA : typFnOk R L Q M A = true)
     (hG : ∀ T g s', (T, g, s') ∈ A → G g = none) :
     ∀ n, UpIHG O R L A As G C Cd Q n
   | 0, _, h, _, _, _, _, _, _, _, _, _, _, _ => absurd h (Nat.not_lt_zero _)

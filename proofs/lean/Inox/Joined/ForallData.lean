@@ -110,7 +110,7 @@ theorem upOk_sub {up : Value → Value} {M M' : List (Id × List Ty × Id)}
 that `M` pairs with datatypes of the input and the datatypes that wrap the integers of type
 parameters are lowered from values of the types of the parameters of the quantifier of the input:
 `up` of them, and the integer that a wrapper wraps. Their typing has an answer. -/
-theorem data_up (hO : O.Sound) (hTW : O.TypingWF Ps) {up : Value → Value}
+theorem data_up (hO : O.Sound) (hTW : O.Answered) {up : Value → Value}
     {M : List (Id × List Ty × Id)} (hU : UpOk G O Ps P S C Cd up M CT)
     (hWF : ∀ s Ts s', (s, Ts, s') ∈ M → ∀ E v, O.WF (.has_type P E v (.ADTType s' [])))
     (hWW : ∀ a c s', S.wraps a = some (c, s') → ∀ E v, O.WF (.has_type P E v (.ADTType s' []))) :
@@ -209,7 +209,7 @@ theorem dataPs_ids_len {W : Id → Option (Id × Id)} {M : List (Id × List Ty �
 /-- `DataTruthSound`: where a quantifier of the input over integers, Booleans and the datatypes
 that `M` pairs with sorts of Logos holds, the one of the query over these sorts, with the body
 lowered from its body, holds. -/
-theorem dataTruthSound_of (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Ps P S) (hC : Ctors Ps P S)
+theorem dataTruthSound_of (hO : O.Sound) (hTW : O.Answered) (hF : Funs Ps P S) (hC : Ctors Ps P S)
     (hG : ∀ f g ks k, S.funs f = some (g, ks, k) → G g = none)
     (hApp : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w →
       ∀ j B, codesAt CT g C j = some B → B w →

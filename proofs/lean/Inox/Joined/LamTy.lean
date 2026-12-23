@@ -650,7 +650,7 @@ theorem funPlain_lam {O : Oracle} (_hO : O.Sound) {R : InputRead} {Γ : List (Id
     (hpe : erase_all (O.resolve_all tys (param_types ps)) = erase_all Ts)
     (hU : ibTy (ibCtx (param_ids ps) Ts ++ Γ) b F = some (baseTy U)) (hE : IBEnv Γ vs)
     (hF : ∀ qa, O.ConsistentC qa → IBFEnv O qa R.program Γ vs) (hTs : ∀ T ∈ Ts, NoFnTy (baseTy T))
-    (hA : admissible O R.program (.FunctionType Ts U) (.ClosureV ps b (.Env tys vs)) = true)
+    (hA : admitted O R.program (.FunctionType Ts U) (.ClosureV ps b (.Env tys vs)) = true)
     (hFk : ibFunsOk R.program F = true := by first | exact ibFuns_ok _ | rfl) :
     FunPlain O R (.FunctionType Ts U) (.ClosureV ps b (.Env tys vs)) := by
   refine ⟨hA, ⟨ps, b, _, rfl, by simpa only [env_types] using hpe⟩, fun xs hxs qa hqa m r hr => ?_⟩

@@ -239,7 +239,7 @@ it there. -/
 theorem tcv_of_funPlain (hO : O.SoundRest) {R : InputRead} {T : Ty} {w : Value}
     (h : FunPlain O R T w) :
     TCV O R.program (erase T) w :=
-  (tcv_of_admissible hO h.1).choose_spec.2
+  (tcv_of_admissible hO (admissible_of_admitted h.1)).choose_spec.2
 
 /-- A closure of parameters of integers and Booleans whose values with the answers `qa` at such
 arguments are integers or Booleans of `U` is related to itself at its type by `TR` of the oracle of
@@ -498,7 +498,7 @@ theorem tcvl_ofTy {O : Oracle} {R : InputRead} (hC : ctorsShape R.ctors R.sorts 
       (tcvl_ofTy hC hs fun U hU => hT U (List.mem_cons_of_mem _ hU))
 
 /-- A function value that Inox gives a type of `fnTyOk` is of it as `FunTyped` types it. -/
-theorem funTyped_of_has_type {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
+theorem funTyped_of_has_type {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Answered)
     {T : Ty} {v : Value} (hT : fnTyOk R.ctors R.sorts T = true) {E : List Binding}
     (h : O.has_type R.program (Env.Env [] E) v T = true) :
     FunTypedE O R E T v := by
@@ -511,15 +511,14 @@ theorem funTyped_of_has_type {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : 
       simp only [Bool.and_eq_true, decide_eq_true_eq] at h
       obtain ⟨⟨hps, hf⟩, -, hadm⟩ := h
       simp only [env_types, Inox.Bridge.resolve_empty hO] at hadm
-      rw [hTW.admitted] at hadm
       refine ⟨hadm, ⟨ps, b, e, rfl, hps⟩, fun xs hxs qa hqa n r ha => ?_⟩
-      have F := fht_with hO hTW.toAnswered hf hqa ha
+      have F := fht_with hO hTW hf hqa ha
       simp only [env_types, env_vars, Inox.Bridge.resolve_all_empty hO,
         Inox.Bridge.resolve_empty hO] at F
       rcases hT with (⟨hTs, hU⟩ | ⟨⟨hC, hTs⟩, hU⟩) | ⟨⟨hM, hTs⟩, hU⟩
       · exact ⟨ofTy_resE hO hTW hU (F.1 (have_types_argOf hO hTW hxs hTs)),
           fun hht => F.2 hht⟩
-      · obtain ⟨_, _, htcv⟩ := tcv_of_admissible hO.toSoundRest hadm
+      · obtain ⟨_, _, htcv⟩ := tcv_of_admissible hO.toSoundRest (admissible_of_admitted hadm)
         have hargs := tcvl_ofTy (O := O) hC (hxs.imp fun _ _ h => h.1) hTs
         have hr := apply_with_tr hO qa (tcv_tr (tcv_oracle htcv)) (tcvl_tr (tcvl_oracle hargs)) ha
         have hB : erase U = baseTy U := by
@@ -543,22 +542,21 @@ theorem funTyped_of_has_type {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : 
       simp only [Bool.and_eq_true, decide_eq_true_eq] at h
       obtain ⟨⟨hps, hf⟩, -, hadm⟩ := h
       simp only [env_types, Inox.Bridge.resolve_empty hO] at hadm
-      rw [hTW.admitted] at hadm
       refine ⟨hadm, ⟨ps, b, e, rfl, hps⟩, fun xs hxs qa hqa n r ha => ?_⟩
       obtain ⟨bs, hbs⟩ := Inox.Simplified.bind_of_length (param_ids qs) xs (by
         rw [Inox.Simplified.param_ids_length, ← param_types_len, hxs.length_eq])
-      have he := (pht_with hO hTW.toAnswered hf hqa hbs ha).1 (by
+      have he := (pht_with hO hTW hf hqa hbs ha).1 (by
         simp only [env_types, env_vars, Inox.Bridge.resolve_params_empty hO]
         rw [erase_params_types]; exact have_types_argOf hO hTW hxs hTs)
       simp only [env_types, env_vars, Inox.Bridge.resolve_empty hO] at he
       exact ⟨ofTy_resE hO hTW hU he, fun hpt => ⟨bs, hbs, by
-        have := (pht_with hO hTW.toAnswered hf hqa hbs ha).2 hpt
+        have := (pht_with hO hTW hf hqa hbs ha).2 hpt
         simpa only [env_types, env_vars] using this⟩⟩
     | _ => simp at h
 
 /-- The function values of the variables of the input, of their types as Inox types them, are of
 them as `FunTyped` types them, where the types are of `fnTyOk` (`funTysOk`). -/
-theorem funTyped_vars {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
+theorem funTyped_vars {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Answered)
     (hR : R.funTysOk = true) {E : Ty → List Binding} :
     ∀ (ps : List (Id × Ty)) (vs : List Value), (∀ p ∈ ps, p ∈ R.vars) →
     List.Forall₂ (fun v T => (Inox.Simplified.OfTy R.ctors R.sorts T v ∧

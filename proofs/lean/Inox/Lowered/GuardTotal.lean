@@ -552,7 +552,7 @@ theorem lowered_agree {G : Graph} {O : Oracle} {P Ps : Program} {fk : GFK} (hO :
     exact h
 
 /-- The predicate holds as its value says. -/
-theorem holds_of_feval {O : Oracle} {Ps PW : Program} (hO : O.Sound) (hTW : O.TypingWF PW)
+theorem holds_of_feval {O : Oracle} {Ps : Program} (hO : O.Sound) (hTW : O.Answered)
     {env : Env} {e : Expr} {fuel : Int} {b : Bool}
     (h : feval noGraph O Ps fuel env e = .Ok (.BoolV b)) : O.holds Ps env e = b :=
   (Inox.Truth.ftruth_holds hO hTW (Inox.FMono.ftruth_of_bool h)).2
