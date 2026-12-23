@@ -3663,7 +3663,7 @@ def unintsCheck (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
     (R.unintTys.find? (·.1 == L.fn f)).any (fun (_, tps, T) => (match L.θs.lookup f with
       | none => tps.isEmpty && L.fn f == f
       | some θ => θ.length == tps.length && (R.fvTy f).isNone && (L.fieldFnTy R f).isNone) &&
-      (!R.total || totalFnTy (tyAt (tps.zip ((L.θs.lookup f).getD [])) T))) &&
+      R.fnOk (tyAt (tps.zip ((L.θs.lookup f).getD [])) T)) &&
     (R.vars.lookup f).isNone && (L.ψ.lookup f).isSome &&
     (sigsOf r.equations).all (·.name != c) && L.φ.all (·.2 != c) && L.ψ.all (·.2 != c) &&
     L.ψr.all (·.2 != c) && L.gt.all (·.1 != c) &&
@@ -3690,7 +3690,7 @@ def Link.prune (R : InputRead) (r : TermSteps) (L : Link) : Link :=
       (R.unintTys.find? (·.1 == L.fn f)).any (fun (_, tps, T) => (match L.θs.lookup f with
         | none => tps.isEmpty && L.fn f == f
         | some θ => θ.length == tps.length && (R.fvTy f).isNone && (L.fieldFnTy R f).isNone) &&
-        (!R.total || totalFnTy (tyAt (tps.zip ((L.θs.lookup f).getD [])) T))) &&
+        R.fnOk (tyAt (tps.zip ((L.θs.lookup f).getD [])) T)) &&
       (R.vars.lookup f).isNone && (L.ψ.lookup f).isSome &&
       (sigsOf r.equations).all (·.name != c) && L.φ.all (·.2 != c) && L.ψ.all (·.2 != c) &&
       (freeSigs r).any fun s => s.name == c && s.params.isEmpty && s.ret matches .IntegerType }
@@ -5579,11 +5579,13 @@ def lowerRc (R : InputRead) (L : Link) (M : List (Id × List Ty × Id)) (q' : Ex
 
 /-- The sorts, at their type arguments, whose witnesses of quantifiers are of the kind of the sort
 (`wctxK`): those of `dsorts`, and those of `fnSort`, at closed type arguments, which under total
-functions are without refinements. -/
+functions are without refinements, unless the function values of the fields of datatypes needn't
+terminate (`InputRead.looseArgs`). -/
 def Link.witDK (L : Link) (R : InputRead) (s : Id) (tps : List Ty) : Option Id :=
   let i := L.nm s (erase_all tps)
   if L.instIs R i s tps && (L.dataKind R i ||
-    L.fnSort R i && tps.all (closedIn 100 []) && (!R.total || tysEqB (erase_all tps) tps))
+    L.fnSort R i && tps.all (closedIn 100 []) &&
+      (!R.total || R.looseArgs || tysEqB (erase_all tps) tps))
   then some i else none
 
 /-- The expression `q'` of the query is the conjunct that the constraints of the input are
