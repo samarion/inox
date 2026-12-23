@@ -2330,6 +2330,10 @@ theorem lowers_halts (H : BackHyps G O Ps P S C Cd CT) {Al : Asm} (hAl : Al.Le (
     intro Bf env env' hΓ hTy fuel hfn v' hv
     obtain ⟨N, hN⟩ := ih Bf env env' hΓ hTy fuel hfn v' hv
     exact ⟨N, by rw [← feval_and_group es j]; exact hN⟩
+  case known e e' k hp h ih =>
+    intro Bf env env' hΓ hTy fuel hfn v' hv
+    obtain ⟨N, hN⟩ := ih Bf env env' hΓ hTy fuel hfn v' hv
+    exact ⟨N, by rw [← known_same H.hC Inox.FLocal.asmC_local hΓ]; exact hN⟩
   case notAndCons a a' es es' ha hr iha ihr =>
     intro Bf env env' hΓ hTy fuel hfn v' hv
     simp only [peelK, peel, fevalA, feval_orA] at hv
@@ -4595,6 +4599,9 @@ theorem lowers_propAsm {S : LSig} {Γ : Id → Option (Expr × LK)} {e e' : Expr
     | (subst he; have h1 := ‹flat (Expr.PropAssume _ _) = some _›; simp [flat] at h1)
     | (subst he; have h1 := ‹setArgs (Expr.PropAssume _ _) = some _›; simp [setArgs] at h1)
     | exact ‹(∃ p a, _ = Expr.PropAssume p a) → S.propAsm = true› ⟨p, a, he⟩
+    | (subst he
+       exact ‹(∃ p a, known _ _ _ _ = Expr.PropAssume p a) → S.propAsm = true›
+         ⟨p, a, by rw [Inox.Lowered.known]; all_goals nofun⟩)
     | simp_all
 
 theorem leaf_or_any {k : LK} {e : Expr} (hk : k = propK e) :
@@ -4639,6 +4646,7 @@ theorem truth_back (H : BackHyps G O Ps P S C Cd CT) {Al : Asm} (hAl : Al.Le (as
     rcases leaf_or_any hk with ⟨hpf, -⟩ | ⟨hpt, -⟩
     · exact truth_leaf H hAl hLoc hAs hpf (hk ▸ h0) hΓ hTy hft
     · cases (lowers_prop h hpt).1
+  case known hp _ _ => exact truth_leaf H hAl hLoc hAs hp (hk ▸ h0) hΓ hTy hft
   case weaken k1 k2 h1 hs ih =>
     rcases leaf_or_any hk with ⟨hpf, -⟩ | ⟨hpt, -⟩
     · exact truth_leaf H hAl hLoc hAs hpf (hk ▸ h0) hΓ hTy hft

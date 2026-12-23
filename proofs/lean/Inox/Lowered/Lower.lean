@@ -3,6 +3,7 @@ module
 
 public import Inox.Lowered.Kinds
 public import Inox.Lowered.Shape
+public import Inox.Lowered.Known
 public import Inox.Lowered.SubstA
 import all Inox.Semantics
 
@@ -1045,6 +1046,8 @@ lowered to the constant that `lc` names for it, which the lambdas of `S` check. 
 def lower (S : LSig) (lc : List Param → Expr → Option Id) :
     Nat → (Id → Option (Expr × LK)) → Expr → Option (Expr × LK)
   | 0, _, _ => none
-  | n + 1, Γ, e => shaped Γ e (lowerStep S lc (lower S lc n) Γ e)
+  | n + 1, Γ, e => (shaped Γ e (lowerStep S lc (lower S lc n) Γ e)).or
+    -- without the branches that the conditions around them leave out
+    ((known? S Γ e).bind (lower S lc n Γ))
 
 end Inox.Lowered

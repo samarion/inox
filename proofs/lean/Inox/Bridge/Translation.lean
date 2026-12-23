@@ -6,6 +6,7 @@ public import Inox.ExprEq
 public import Inox.Bits
 public import Inox.Relative
 public import Inox.FMono
+public import Inox.BoolFacts
 public import Cpc.Proofs.TypePreservation.Helpers
 import all Inox.FEval
 import all Inox.Semantics
@@ -419,22 +420,6 @@ def tyE (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → Ty
 def tyEs (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : List Expr → List Ty
   | [] => []
   | e :: es => tyE D S Γ e :: tyEs D S Γ es
-end
-
-mutual
-/-- What the value `b` of the Boolean `e` says of `e` and of its operands: each of these expressions
-evaluates to the Boolean with it, with the fuel and in the environment of `e` (`facts_hold`). -/
-def boolFacts : Expr → Bool → List (Expr × Bool)
-  | .Not a, b => (.Not a, b) :: boolFacts a !b
-  | .And es, true => boolFactsL es true
-  | .Or es, false => boolFactsL es false
-  | .Implies a b, false => boolFacts a true ++ boolFacts b false
-  | e, b => [(e, b)]
-
-/-- What the same value of each of the expressions says. -/
-def boolFactsL : List Expr → Bool → List (Expr × Bool)
-  | [], _ => []
-  | e :: es, b => boolFacts e b ++ boolFactsL es b
 end
 
 /-- The number that a literal stands for in the comparisons of values of the type `T` with zero:

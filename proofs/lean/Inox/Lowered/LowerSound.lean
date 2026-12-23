@@ -624,9 +624,13 @@ theorem lower_lowers : ∀ (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : E
         Lowers S Γ e (.BVUnsignedToSigned a') .prim :=
       fun h => signedPrim_lowers (fun _ _ hr => ih hr) h
     suffices key : ∀ {k : LK}, lowerStep S lc (lower S lc n) Γ e = some (e', k) → Lowers S Γ e e' k by
-      rcases shaped_inv h with h | ⟨h, hs⟩
-      · exact key h
-      · exact .shape (key h) hs
+      rcases Option.or_eq_some_iff.mp h with h | ⟨-, h⟩
+      · rcases shaped_inv h with h | ⟨h, hs⟩
+        · exact key h
+        · exact .shape (key h) hs
+      · obtain ⟨e2, hk, h⟩ := Option.bind_eq_some_iff.mp h
+        obtain ⟨hp, rfl⟩ := known?_spec hk
+        exact .known hp (ih h)
     clear h k
     intro k h
     cases e <;> simp only [lowerStep, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def,

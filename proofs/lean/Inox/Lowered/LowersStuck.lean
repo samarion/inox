@@ -2121,6 +2121,9 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Gs O Ps P S) (hC : Ctor
   case andGroup es e' k j h ih =>
     intro Bf env env' hΓ hTy fuel hfn hs
     exact ih Bf env env' hΓ hTy fuel hfn (by rw [feval_and_group]; exact hs)
+  case known e e' k hp h ih =>
+    intro Bf env env' hΓ hTy fuel hfn hs
+    exact ih Bf env env' hΓ hTy fuel hfn (by rw [known_same hC hAl hΓ]; exact hs)
   case notAndCons a a' es es' ha hr iha ihr =>
     intro Bf env env' hΓ hTy fuel hfn hs
     have hs' := not_stuck_of hs (fun v hv => and_bool (by simpa only [fevalA] using hv))

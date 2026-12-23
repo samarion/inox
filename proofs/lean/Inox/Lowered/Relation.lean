@@ -3,6 +3,7 @@ module
 
 public import Inox.Lowered.Kinds
 public import Inox.Lowered.Shape
+public import Inox.Lowered.Known
 public import Inox.Lowered.SubstA
 public import Inox.FLocal
 public import Inox.Joined.FreeVars
@@ -872,7 +873,7 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
       lowersCheck S n Γ e e0 k && lowersCheck S n Γ e (.Assume p e0) k
     | _ => false) || quotArm S (lowersCheck S n) Γ e e' k ||
       (shapeK Γ e).any (·.eqB k) && lowersCheck S n Γ e e' .prim ||
-    match e, e' with
+    (match e, e' with
     | .Error, e' => !S.isPartial || match e' with
       | .Assume (.BooleanLiteral false) _ => true
       | _ => false
@@ -1353,7 +1354,11 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
       -- lifts the assumptions of the body of a quantifier that don't read its parameters out of it
       (match e with
         | .Assume _ a | .PropAssume _ a => !S.isPartial && lowersCheck S n Γ a e' k
-        | _ => false)
+        | _ => false)) ||
+      -- or without the branches that the conditions around them leave out
+      match known? S Γ e with
+      | some e2 => lowersCheck S n Γ e2 e' k
+      | none => false
 
 /-- Whether each of `es` is lowered to the expression of `es'` at its position, with any
 values. -/
@@ -1752,6 +1757,11 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
   /-- A conjunction whose first `j` operands the query groups (`feval_and_group`). -/
   | andGroup {Γ : Id → Option (Expr × LK)} {es : List Expr} {e' : Expr} {k : LK} (j : Nat)
       (h : Lowers S Γ (.And (.And (es.take j) :: es.drop j)) e' k) : Lowers S Γ (.And es) e' k
+  /-- An expression whose conditions decide some of its branches (`known`), as the one with these
+  branches. -/
+  | known {Γ : Id → Option (Expr × LK)} {e e' : Expr} {k : LK}
+      (hp : Inox.FMono.propForm e = false)
+      (h : Lowers S Γ (Inox.Lowered.known S (dataCtx Γ) [] e) e' k) : Lowers S Γ e e' k
   | ite {Γ : Id → Option (Expr × LK)} {c c' a a' b b' : Expr} {k : LK}
       (hc : Lowers S Γ c c' .any) (ha : Lowers S Γ a a' k) (hb : Lowers S Γ b b' k) :
       Lowers S Γ (.IfExpr c a b) (.IfExpr c' a' b') k
@@ -2493,6 +2503,9 @@ structure Ctors (Ps P : Program) (S : LSig) : Prop where
   names -/
   tctor : ∀ c fs, S.tctors c = some fs → ∃ ps, CtorOf c ps P ∧ fieldNames ps = fs ∧ fs.Nodup :=
     by intros; simp_all
+  /-- `S.shapes` has all the constructors of the values of each instance of a datatype -/
+  shapes : ∀ i cs, S.shapes i = some cs → ∀ c tps ks, S.kinds c tps = some (i, ks) →
+    ∀ fs, CtorIn c fs Ps → (c, fieldNames fs) ∈ cs := by intros; simp_all
 
 theorem Ctors.kindsFn {Ps P : Program} {S : LSig} (h : Ctors Ps P S) : KindsFn S.kinds :=
   fun {_ _ _ _ _ _} h1 h2 => (h.targs _ _ _ _ h1).symm.trans (h.targs _ _ _ _ h2)

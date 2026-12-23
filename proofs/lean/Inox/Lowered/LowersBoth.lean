@@ -9,6 +9,7 @@ public import Inox.Lowered.FpToInt
 public import Inox.Lowered.FpCanon
 public import Inox.FLocal
 public import Inox.Lowered.CheckSound
+public import Inox.Lowered.KnownEval
 public import Inox.Lowered.Lets
 public import Inox.Lowered.Total
 import all Inox.FEval
@@ -3551,6 +3552,10 @@ theorem lowers_bothN {A : Asm} {N : Nat} (hO : O.Sound) (hF : Funs Gs O Ps P S) 
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     intro Bf env env' hΓ hTy fuel hfn v hv
     exact ih.1 Bf env env' hΓ hTy fuel hfn v (by rw [feval_and_group]; exact hv)
+  | known hp _ ih =>
+    refine ⟨?_, fun hp' => by rw [hp] at hp'; cases hp'⟩
+    intro Bf env env' hΓ hTy fuel hfn v hv
+    exact ih.1 Bf env env' hΓ hTy fuel hfn v (by rw [known_same hC hAl hΓ]; exact hv)
   | ite _ _ _ ihc iha ihb =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace ihc := ihc.1

@@ -13595,7 +13595,7 @@ private theorem ctors_link {R : InputRead} {r : TermSteps} {L L0 : Link}
       partialP := fun _ => by simp [linkProgram, programWithR, partialFns],
       totalP := fun h => by simp [Link.sig] at h; simp [InputRead.program, partialFns, h],
       quotF := fun _ _ _ h => by simp [Link.sig] at h,
-      noInv := fun hp c θ c' hc hi => ?_, tctor := fun c fs h => ?_ }
+      noInv := fun hp c θ c' hc hi => ?_, tctor := fun c fs h => ?_, shapes := shapesAll_link R L }
   · have hc0 := hc
     simp only [Link.sig, Link.ctorAt] at hc0
     split at hc0

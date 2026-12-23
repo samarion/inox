@@ -686,6 +686,14 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
     obtain ⟨ih, iha, ihs⟩ := lowers_sound S n
     refine ⟨fun Γ e e' k h => ?_, fun Γ es es' h => ?_, fun Γ es es' ks h => ?_⟩
     · unfold lowersCheck at h
+      rw [Bool.or_eq_true] at h
+      rcases h with h | h
+      swap
+      · split at h
+        · next hk =>
+          obtain ⟨hp, rfl⟩ := known?_spec hk
+          exact .known hp (ih _ _ _ _ h)
+        · cases h
       rw [Bool.or_eq_true, Bool.or_eq_true, Bool.or_eq_true] at h
       rcases h with ((h | h) | h) | h
       rotate_left
