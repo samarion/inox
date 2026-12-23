@@ -21,6 +21,10 @@ namespace Inox.Joined
 open Inox.Semantics Inox.Lowered Inox.Bridge
 open Inox.Encoded (IsPrim)
 
+/-- `Cd.coll` holds of distinct values of a kind. -/
+def CollOfHas (T : Id → List Ty → Option (Id × List LK)) (Cd : Vals) : Prop :=
+  ∀ k xs, (∀ x ∈ xs, Has T Cd k x) → xs.Nodup → Cd.coll xs
+
 /-- The values, smaller than `n`, of the datatypes of the query that the datatypes of `dom` and `dk`
 are lowered to, and those of the datatypes of the wrappers of type parameters, are what values are
 lowered to, values of the kinds, and first-order ones for the kinds of `E`. -/
@@ -33,6 +37,7 @@ structure DataOnto (O : Oracle) (P : Program) (K : CMap) (C : Codes) (Cd : Vals)
         VK K C (.data (nm s Us)) x w CT
   wrap : ∀ a c s, τ.lookup a = some c → τs.lookup a = some s → ∀ E w,
     O.has_type P E w (.ADTType s []) = true → ∃ i tps, w = .ADTV c tps [.IntV i]
+  coll : CollOfHas K.kinds Cd
 
 /-- Every integer stands for a function value of the types of `fn` that `cg` gives a dispatcher, one of
 `Cd`. -/
@@ -118,6 +123,12 @@ theorem prims_distinct_dedupE (es : List MapEntry) : prims_distinct (entryKeys (
   rw [entryKeys_eq_map, List.pairwise_map]
   exact (List.pairwise_map.mp (dedupTr_nodup (fun e => canonD (entryKey e)) es)).imp
     fun h _ he => h (congrArg canonD he)
+
+/-- The keys of the entries that are left without those of keys that come earlier are distinct. -/
+theorem nodup_dedupE (es : List MapEntry) : (entryKeys (dedupE es)).Nodup := by
+  rw [entryKeys_eq_map, List.Nodup, List.pairwise_map]
+  exact (List.pairwise_map.mp (dedupTr_nodup (fun e => canonD (entryKey e)) es)).imp
+    fun h he => h (congrArg canonD he)
 
 /-- Dropping the entries of keys that come earlier from the map that is lowered keeps the lookups that
 `LookRel` relates. -/
@@ -277,7 +288,9 @@ theorem kA_onto (hO : O.Sound) (hTW : O.TypingWF PW) (hrp : C.Plain)
     have hm := pm_of_forall₂ (hxs.imp fun _ _ h => h.2)
     refine ⟨.SetV A xs.dedup, fun hf => .set fun x hx =>
       foV_of_forall₂ (by simpa only [foK] using hf) hxs x (List.mem_dedup.mp hx),
-      .mset (fun x hx => ?_) (fun T hT => by cases hT; rfl) ((prims_distinct_iff _).mpr ?_), ?_⟩
+      .mset (fun x hx => ?_) (fun T hT => by cases hT; rfl) ((prims_distinct_iff _).mpr ?_)
+        (hD.coll k _ (fun x hx => let ⟨_, _, h, _⟩ := hm.1 x (List.mem_dedup.mp hx); h)
+          (List.nodup_dedup xs)), ?_⟩
     · obtain ⟨_, -, h, -⟩ := hm.1 x (List.mem_dedup.mp hx); exact h
     · refine (List.nodup_iff_pairwise_ne.mp (List.nodup_dedup xs)).imp ?_
       intro _ _ h _
@@ -318,7 +331,11 @@ theorem kA_onto (hO : O.Sound) (hTW : O.TypingWF PW) (hrp : C.Plain)
       fun a h => by simp only [ub, dite_eq_left h]; exact h.choose_spec
     refine ⟨.MapV A B (dedupE (es.map fun e => .MapEntry (ua (entryKey e)) (ub (entryVal e)))) (ub d),
       fun hf => ?_, .mmap (fun a b hm => ?_) (fun a b hm => ?_) (hb d hd').2.1
-        (fun T hT => by cases hT; rfl) (fun T hT => by cases hT; rfl) (prims_distinct_dedupE _), ?_⟩
+        (fun T hT => by cases hT; rfl) (fun T hT => by cases hT; rfl) (prims_distinct_dedupE _)
+        (hD.coll k _ (fun a hak => by
+          obtain ⟨b, hm⟩ := entryKeys_mem hak
+          obtain ⟨⟨a0, b0⟩, hab, he⟩ := List.mem_map.mp (dedupTr_sub _ hm)
+          cases he; exact (ha a0 (hA _ _ hab)).2.1) (nodup_dedupE _)), ?_⟩
     · simp only [foK, Bool.and_eq_true] at hf
       refine .map ((hb d hd').1 hf.2) (fun a b hm => ?_) (fun a b hm => ?_)
       · obtain ⟨⟨a0, b0⟩, hab, he⟩ := List.mem_map.mp (dedupTr_sub _ hm)

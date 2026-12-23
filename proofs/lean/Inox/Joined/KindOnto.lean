@@ -129,9 +129,9 @@ theorem kind_onto {PW : Program} (hO : O.Sound) (hTW : O.TypingWF PW) {Rf : List
         ontoTys τs dk fn ky (fieldsAt cs ss s Us c) = true)
     (hwrap : ∀ a c s, τ.lookup a = some c → τs.lookup a = some s → ∀ E w,
       O.has_type (programWithR D Rf eqs extra fe) E w (.ADTType s []) = true →
-        ∃ i tps, w = .ADTV c tps [.IntV i]) :
+        ∃ i tps, w = .ADTV c tps [.IntV i]) (hcoll : CollOfHas K.kinds Cd) :
     ∀ n, DataOnto O (programWithR D Rf eqs extra fe) K C Cd CT τ τs dom nm E dk M n
-  | 0 => ⟨fun _ _ _ _ _ _ h => absurd h (Nat.not_lt_zero _), hwrap⟩
+  | 0 => ⟨fun _ _ _ _ _ _ h => absurd h (Nat.not_lt_zero _), hwrap, hcoll⟩
   | n + 1 => ⟨fun s Us hd hk E' w hs hw => by
     obtain ⟨c', tps, ws, c0, fields, s0, tparams, inv, eq, rfl, hlc', hls, -, hpv, -⟩ :=
       (Inox.Lowered.has_type_adt hO hTW).mp hw
@@ -149,13 +149,13 @@ theorem kind_onto {PW : Program} (hO : O.Sound) (hTW : O.TypingWF PW) {Rf : List
     have ht := paramsTyped_plain hO hTW hpv
     rw [hfs] at ht
     obtain ⟨xs, hx, ht', hv⟩ := kAs_onto hO hTW hrp
-      (kind_onto hO hTW hrp hdat hA hDA hfn hK hE hky hdk hwrap n) hfn hK hE hky hek (hup c fs hlc)
+      (kind_onto hO hTW hrp hdat hA hDA hfn hK hE hky hdk hwrap hcoll n) hfn hK hE hky hek (hup c fs hlc)
       (fun y hy => by
         have := List.sizeOf_lt_of_mem hy
         simp only [Value.ADTV.sizeOf_spec] at hs
         omega) ht
     exact ⟨.ADTV c (erase_all Us) xs, fun h => .adt (hx (hE.2 _ _ _ _ hkk h)),
-      .data hkk (has_tuple_of ht') (hdat _), vk_data.mpr (.mk hc hkk (by rw [hrp]; exact vks_rels.mp hv))⟩, hwrap⟩
+      .data hkk (has_tuple_of ht') (hdat _), vk_data.mpr (.mk hc hkk (by rw [hrp]; exact vks_rels.mp hv))⟩, hwrap, hcoll⟩
 
 end
 

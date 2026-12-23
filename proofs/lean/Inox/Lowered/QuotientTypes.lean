@@ -233,13 +233,13 @@ theorem source_of_typed {G : Graph} {S : LSig} {P : Program} {CT : DCodes} {code
       S.kinds E)
     (hsig : QuotSig (classGraph O Ps (least O Ps (fieldShapes Ps) (TypedRep (CmpArgs C) O Ps)) A) G
       Ps P S (repCodes codes (chosenRep O Ps (fieldShapes Ps) (TypedRep (CmpArgs C) O Ps)))
-      ⟨code, TypedData O Ps S.kinds E⟩ CT E
+      ⟨code, TypedData O Ps S.kinds E, fun _ => True⟩ CT E
       (least O Ps (fieldShapes Ps) (TypedRep (CmpArgs C) O Ps))) :
     Source (classGraph O Ps (least O Ps (fieldShapes Ps) (TypedRep (CmpArgs C) O Ps)) A) G O Ps P S
       (repCodes codes (chosenRep O Ps (fieldShapes Ps) (TypedRep (CmpArgs C) O Ps)))
-      ⟨code, TypedData O Ps S.kinds E⟩ CT :=
+      ⟨code, TypedData O Ps S.kinds E, fun _ => True⟩ CT :=
   source_of_assumption hO hC hE hQ (repKinds_typed hT hO hQ hK (fun _ => .rfl) hS hcmp hA.laws)
-    hcl (constructsOk_typed hQ hK (fun _ => .rfl) hcon) hA hsig
+    hcl (constructsOk_typed hQ hK (fun _ => .rfl) hcon) hA hsig fun _ => trivial
 
 end
 

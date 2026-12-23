@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Lowered.CanonK
+import Inox.Lowered.Distinct
 import Inox.SetOps
 import Inox.MonoAll
 import Inox.PrimsDistinct
@@ -784,8 +785,8 @@ end Own
 
 theorem has_set_inv {A : Option Ty} {e : LK} {A' : Ty} {xs : List Value}
     (h : Has T Cd (.mset A e) (.SetV A' xs)) :
-    (∀ x ∈ xs, Has T Cd e x) ∧ StoredAt A A' ∧ prims_distinct xs = true := by
-  cases h with | mset h1 h2 h3 => exact ⟨h1, h2, h3⟩
+    (∀ x ∈ xs, Has T Cd e x) ∧ StoredAt A A' ∧ prims_distinct xs = true ∧ Cd.coll xs := by
+  cases h with | mset h1 h2 h3 h4 => exact ⟨h1, h2, h3, h4⟩
 
 namespace Own
 
@@ -879,7 +880,7 @@ theorem map_get_vk (hk : elK E kk = true)
 
 include hO hK hE hs hne in
 /-- Related maps stay related where related keys are updated with related values. -/
-theorem map_put_vk (hk : elK E kk = true)
+theorem map_put_vk (hc : Cd.CollOk O Ps) (hk : elK E kk = true)
     (hm : Has K.kinds Cd (.mmap A B kk w) (.MapV A1 B1 xs d))
     (rm : VK K C (.mmap A B kk w) (.MapV A1 B1 xs d) (.MapV A2 B2 xs' d') CT) {a a' v v' : Value}
     (ha : VH K.kinds Cd K C kk a a' CT) (hv : VH K.kinds Cd K C w v v' CT) {ys : List MapEntry}
@@ -899,8 +900,9 @@ theorem map_put_vk (hk : elK E kk = true)
     lookRel_put (vk_keepsD hK hE.fo fo) (vk_leftD kk) (fun k h => has_foV hE.fo (hx k h) fo) rm
       (has_foV hE.fo ha.1 fo) ha.2 hv.2⟩
   · cases hm with
-    | mmap h1 h2 h3 hA hB hn =>
-      refine .mmap (fun k b h => ?_) (fun k b h => ?_) h3 hA hB (map_put_pd hO.toSoundRest hn hpd) <;>
+    | mmap h1 h2 h3 hA hB hn hc0 =>
+      refine .mmap (fun k b h => ?_) (fun k b h => ?_) h3 hA hB (map_put_pd hO.toSoundRest hn hpd)
+        (hc.map_put hO hpd hc0) <;>
         rcases List.mem_cons.mp h with h | h
       · cases h; exact ha.1
       · exact h1 k b (List.mem_of_mem_filter h)
@@ -911,7 +913,7 @@ theorem map_put_vk (hk : elK E kk = true)
 
 include hO hK hE hs hne in
 /-- The merges of related maps at related sets of keys are related. -/
-theorem map_merge_vk (hk : elK E kk = true) {A3 B3 : Option Ty} {A4 B4 A5 B5 : Ty}
+theorem map_merge_vk (hc : Cd.CollOk O Ps) (hk : elK E kk = true) {A3 B3 : Option Ty} {A4 B4 A5 B5 : Ty}
     {ks ks' : List Value} {ys ys' : List MapEntry} {d2 d2' : Value}
     (hks : Pm (fun a b => VH K.kinds Cd K C kk a b CT) ks ks')
     (hx : Has K.kinds Cd (.mmap A3 B3 kk w) (.MapV A4 B4 xs d))
@@ -948,9 +950,10 @@ theorem map_merge_vk (hk : elK E kk = true) {A3 B3 : Option Ty} {A4 B4 A5 B5 : T
   cases hx with
   | mmap a1 a2 a3 _ _ _ =>
   cases hy with
-  | mmap b1 b2 b3 hA hB hn =>
+  | mmap b1 b2 b3 hA hB hn hc0 =>
   refine .mmap (fun a b h => ?_) (fun a b h => ?_) b3 hA hB
     (map_take_pd hO.toSoundRest (map_without_pd hn h1) h2)
+    (hc.map_take hO h2 (hc.map_without hO h1 hc0))
   · exact (hz.key a (mem_entryKeys h)).elim (pm_has hks a) (ky a)
   · rcases hz.val a b h with h | rfl | ⟨k, h⟩
     · exact b2 a b h

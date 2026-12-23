@@ -314,7 +314,7 @@ theorem keys_of_cls : ∀ {xs : List MapEntry}, (∀ κ, (clsE κ xs).length ≤
   | .MapEntry k _ :: xs, h => by
     simp only [map_keys]
     refine .cons (fun a ha he => ?_) (keys_of_cls fun κ => ?_)
-    · obtain ⟨b, hb⟩ := mem_map_keys.mp ha
+    · obtain ⟨b, hb⟩ := mem_map_keys_iff.mp ha
       have h := h (eqKey k)
       rw [clsE_cons, ite_eq_left (by simp [entryKey])] at h
       have hb : MapEntry.MapEntry a b ∈ clsE (eqKey k) xs :=
@@ -331,7 +331,7 @@ theorem keys_of_cls : ∀ {xs : List MapEntry}, (∀ κ, (clsE κ xs).length ≤
 theorem dist_of_cls (hO : O.Sound) (hK : foTy (pSs P) (foSorts (pCs P) (pSs P)) K = true)
     {xs : List MapEntry} (ux : ∀ κ, (clsE κ xs).length ≤ 1)
     (kx : ∀ e ∈ xs, TCV O P K (entryKey e)) : Dist O P (map_keys xs) :=
-  dist_of_eqKey hO hK (fun _ hk => let ⟨_, h⟩ := mem_map_keys.mp hk; tcv_valTy (kx _ h))
+  dist_of_eqKey hO hK (fun _ hk => let ⟨_, h⟩ := mem_map_keys_iff.mp hk; tcv_valTy (kx _ h))
     (keys_of_cls ux)
 
 /-- The entries of a map that has each class of keys at most once are values of type-checked

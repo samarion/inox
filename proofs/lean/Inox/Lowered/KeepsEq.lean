@@ -59,7 +59,9 @@ end Lists
 /-- What the lowering of the operations that compare values needs, where `E` are the datatypes whose
 equality it keeps, and `F` those whose values may hold function values: the operations on the sets
 of the kinds of `clK` (`el`) and on the maps whose keys are of kinds of `elK` (`get`, `put`,
-`merge`) are kept, and the input compares values of the kinds of `elK` (`ns`). -/
+`merge`) are kept, and the input compares values of the kinds of `elK` (`ns`). What `Cd` asks of
+the elements of sets and the keys of maps is nothing, or that the input finds them distinct
+(`coll`). -/
 structure KeepsEq (O : Oracle) (Ps P : Program) (T : Id → List Ty → Option (Id × List LK))
     (Cd : Vals) (K : CMap) (C : Codes) (CT : DCodes) (E F : Id → Bool) : Prop where
   el : ∀ {k : LK}, clK E F k = true → ElRel O Ps P fun x x' => VH T Cd K C k x x' CT
@@ -91,6 +93,7 @@ structure KeepsEq (O : Oracle) (Ps P : Program) (T : Id → List Ty → Option (
           VK K C (.mmap A B kk w) (.MapV A1 B1 zs d2) (.MapV A2 B2 zs' d2') CT
   ns : ∀ {k : LK} {a b : Value} {fuel : Int}, elK E k = true → Has T Cd k a → Has T Cd k b →
     O.value_eq Ps fuel a b ≠ .Stuck
+  coll : Cd.CollOk O Ps
 
 variable {O : Oracle} {Ps P : Program} {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals}
   {K : CMap} {C : Codes} {CT : DCodes} {E F : Id → Bool}
@@ -100,13 +103,13 @@ lowering reads values as they are. -/
 theorem keepsEq_plain (hO : O.Sound)
     (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d)
     (hE : ElCtors E K.kinds) (hF : ClCtors E F K.kinds) (hs : NoOwnEq F K.kinds Ps)
-    (hne : ∀ c, sort_equality P c = none) (hr : C.Plain) :
+    (hne : ∀ c, sort_equality P c = none) (hr : C.Plain) (hc : Cd.CollOk O Ps) :
     KeepsEq O Ps P K.kinds Cd K C CT E F := by
   have hsE : NoOwnEq E K.kinds Ps := fun c s tps ks h h' => hs c s tps ks h (hF.2.1 s h')
   have hv : ∀ k v v', VH K.kinds Cd K C k v v' CT ↔ Own.VH K.kinds Cd K C k v v' CT :=
     fun k v v' => and_congr Iff.rfl (vk_own hr)
   refine ⟨fun hk => ?_, fun hk hm rm ha h => ?_, fun hk hm rm ha hv' h => ?_,
-    fun hk hks hx rx hy ry h1 h2 => ?_, fun hk ha hb h => ?_⟩
+    fun hk hks hx rx hy ry h1 h2 => ?_, fun hk ha hb h => ?_, hc⟩
   · simp only [hv]
     exact Own.cl_elRel hO hK hE hF hs hne hk
   · rw [vk_own hr] at rm
@@ -116,11 +119,11 @@ theorem keepsEq_plain (hO : O.Sound)
     exact ⟨_, h2, (hv _ _ _).mpr h3⟩
   · rw [vk_own hr] at rm
     rw [hv] at ha hv'
-    obtain ⟨h1, ys', h2, h3⟩ := Own.map_put_vk hO hK hE hsE hne hk hm rm ha hv' h
+    obtain ⟨h1, ys', h2, h3⟩ := Own.map_put_vk hO hK hE hsE hne hc hk hm rm ha hv' h
     exact ⟨h1, ys', h2, (vk_own hr).mpr h3⟩
   · rw [vk_own hr] at rx ry
     simp only [hv] at hks
-    obtain ⟨h1, r', z', h2, h3, h4⟩ := Own.map_merge_vk hO hK hE hsE hne hk hks hx rx hy ry h1 h2
+    obtain ⟨h1, r', z', h2, h3, h4⟩ := Own.map_merge_vk hO hK hE hsE hne hc hk hks hx rx hy ry h1 h2
     exact ⟨h1, r', z', h2, h3, (vk_own hr).mpr h4⟩
   · rw [(eqC2_has hO hE hsE hk ha hb).1] at h; cases h
 

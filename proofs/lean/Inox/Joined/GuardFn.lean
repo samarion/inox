@@ -39,7 +39,7 @@ lowered to by those of their fields (`kind_onto`). -/
 theorem dataOnto_kf {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
     {r : TermSteps} {Rf : List Refinement} {eqs : List Equation} {extra : List FunDef}
     {fe : FunctionEquality} {G : Graph} {C : Codes} {CT : DCodes} {Cd : Vals} {up : Value → Value}
-    (hrp : C.Plain) (hdat : ∀ v, Cd.data v)
+    (hrp : C.Plain) (hdat : ∀ v, Cd.data v) (hcoll : CollOfHas (L.sig R).kinds Cd)
     (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' → (L.sig R).cmap d tps' = some c' → c = d)
     (hrm : richMapOk R.ctors R.sorts (L.sig R).ctors (dataOf r) L.τ L.τs L.μ L.kf = true)
     (hfn : FnOnto (L.sig R).cmap C Cd CT (L.cgFn R) (L.ontoFn R)) (hkf : L.kfOk R = true)
@@ -51,7 +51,7 @@ theorem dataOnto_kf {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF
     (ElCtors.fo (link_elKinds L R)) foA_spec
     (fun _ _ _ h => ⟨(ontoKf_spec h).2.2.2, (ontoKf_spec h).2.2.1⟩) (fun a c s h1 h2 E w hw => by
       obtain ⟨i, rfl⟩ := hU.wrap w a c s E (by simp only [Link.sig, h1, h2]) hw
-      exact ⟨i, [], rfl⟩) n
+      exact ⟨i, [], rfl⟩) hcoll n
 
 /-- `GuardUp` of a parameter of a type `T` lowered along it (`Link.gk`), where the graph answers its
 typing symbol by `typingGB` at the kind of the type along it, with the meaning that the value it finds is
@@ -135,6 +135,7 @@ theorem guardUp_free {G : Graph} {O : Oracle}
     (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' → (L.sig R).cmap d tps' = some c' → c = d)
     (hCl : ∀ g v, Cd g v → ∃ ps b e, v = .ClosureV ps b e)
     (hCd : ∀ F g v, L.cgFn R (erase F) = some g → Cd g v → TCV O R.program (erase F) v)
+    (hcl : ∀ xs, Cd.coll xs → Dist O R.program xs)
     {T T' : Ty} {k : LK} (h : L.freeElem R r T = some (T', k))
     (hwf : ∀ E w, O.WF (.has_type P E w (lowTy L.τs L.μ T))) :
     GuardUp G O R.program P (L.sig R) C Cd CT none T T' k := by
@@ -153,7 +154,7 @@ theorem guardUp_free {G : Graph} {O : Oracle}
     (ElCtors.fo (link_elKinds L R)) foA_spec hkA hon (Nat.lt_succ_self _) hwt
   have ho := kA_ofTy hA (fun _ g v _ => hCl g v) _ x T (Nat.lt_succ_self _) hkA hx
   have ht := kA_tcv (P := R.program) hA (fun s tps hd h => by
-      rw [show pSs R.program = R.sorts from rfl, show sortEq _ s = false from kfdom_noEq hkf hd] at h; cases h) hCd _ x T (Nat.lt_succ_self _) hkA hx ho
+      rw [show pSs R.program = R.sorts from rfl, show sortEq _ s = false from kfdom_noEq hkf hd] at h; cases h) hCd hcl _ x T (Nat.lt_succ_self _) hkA hx ho
   obtain ⟨tys0, vars⟩ := E0
   cases hE0
   exact ⟨x, hTW.not_false (q := .has_type R.program (.Env [] vars) x T) (hht vars x (hE ▸ ht)), hx, hv⟩
