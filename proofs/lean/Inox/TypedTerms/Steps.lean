@@ -1387,12 +1387,13 @@ theorem TRef.same_eq {r r' : TRef} (h : r.same r' = true) : r = r' := by
   obtain ⟨⟨⟨⟨⟨rfl, hk⟩, hT⟩, hA⟩, hc⟩, he⟩ := h
   rw [LK.eqB_eq _ _ hk, tyBeq_eq _ _ hT, tyBeq_eq _ _ hA, ctxBeq_eq hc, tenvBeq_eq he]
 
-/-- The elements of `new` that are not among `seen`, nor before them in `new`. -/
+/-- The elements of `new` whose terms aren't among `seen`, nor before them in `new`, at the same or at
+fewer conditions, which say more. -/
 def fresh (seen : List (List SmtTerm × TRef)) :
     List (List SmtTerm × TRef) → List (List SmtTerm × TRef)
   | [] => []
   | g :: gs =>
-    if seen.any fun g' => decide (g'.1 = g.1) && g'.2.same g.2 then fresh seen gs
+    if seen.any fun g' => g'.2.same g.2 && g'.1.all g.1.contains then fresh seen gs
     else g :: fresh (g :: seen) gs
 
 theorem fresh_sub : ∀ {new seen : List (List SmtTerm × TRef)}, ∀ g ∈ fresh seen new, g ∈ new
