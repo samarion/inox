@@ -23,22 +23,6 @@ open Inox.Encoded (IsPrim)
 
 /-! ## Values that are lowered to one normal form -/
 
-mutual
-/-- The keys of maps in a kind have kinds without function values, and its
-datatypes are of `P`. -/
-def keysFo (E P : Id → Bool) : LK → Bool
-  | .any => false
-  | .data s => P s
-  | .mset _ e => keysFo E P e
-  | .mmap _ _ k w => foK E k && keysFo E P k && keysFo E P w
-  | .tuple ks | .tupd _ ks => keysFos E P ks
-  | _ => true
-/-- `keysFo` of each kind. -/
-def keysFos (E P : Id → Bool) : List LK → Bool
-  | [] => true
-  | k :: ks => keysFo E P k && keysFos E P ks
-end
-
 /-- What `R` relates `x` to, it relates to each value of the same normal form that it relates to
 something. -/
 def RightD (R : Value → Value → Prop) : Prop :=
@@ -173,9 +157,9 @@ theorem vkn_rightD (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = s
           | (rw [hx.2]; exact hx.1)
           | (obtain ⟨⟨_, rfl⟩, rfl⟩ := hx; rfl)
           | (obtain ⟨_, _, rfl⟩ := hx; rfl)
-          | (obtain ⟨⟨_, rfl, _⟩, rfl⟩ := hx; rfl)
-          | (obtain ⟨⟨_, _, rfl, _⟩, rfl⟩ := hx; rfl)
-          | (obtain ⟨_, _, rfl, _⟩ := hx; rfl)
+          | (obtain ⟨⟨_, rfl, -⟩, rfl⟩ := hx; rfl)
+          | (obtain ⟨⟨_, _, rfl, -⟩, rfl⟩ := hx; rfl)
+          | (obtain ⟨_, _, rfl, -⟩ := hx; rfl)
       rw [canonD_prim_eq hp he]; exact hx
 
 /-- At the kinds of maps with first-order keys, a value is lowered to each of the values of one normal
@@ -476,18 +460,19 @@ theorem lowA_vk {E P : Id → Bool} (hE : ∀ s tps, dom s tps = true → E (nm 
       cases hk; cases rep_prim hy (fun x h => by cases h; rfl)
       exact ⟨⟨_, rfl⟩, by simp [lowA, lowerV]⟩
     | StringType =>
-      cases hk; cases rep_prim hy (fun x h => by cases h; rfl)
-      exact ⟨⟨_, rfl, by assumption⟩, by simp [lowA, lowerV]⟩
+      cases hk
+      cases rep_prim hy (fun x h => by cases h; rfl) with
+      | str h => exact ⟨⟨_, rfl, h⟩, by simp [lowA, lowerV]⟩
     | RealType =>
       cases hk
       cases rep_prim hy (fun x h => by cases h; rfl) with
-      | real hr =>
-        obtain ⟨q, rfl, rfl⟩ := hr
+      | real h =>
+        obtain ⟨q, rfl, rfl⟩ := h
         exact ⟨⟨_, _, rfl, rat_canon q⟩, by simp [lowA, lowerV]⟩
     | CharType =>
       cases hk
       cases rep_prim hy (fun x h => by cases h; rfl) with
-      | char hr => exact ⟨_, rfl, by simp only [lowA, lowerV], by decide, hr.1, hr.2⟩
+      | char h => exact ⟨_, rfl, by simp [lowA, lowerV], by decide, h⟩
     | RoundingModeType =>
       cases hk; cases rep_prim hy (fun x h => by cases h; rfl)
       exact ⟨_, rfl, by simp [lowA, lowerV]⟩
@@ -498,15 +483,15 @@ theorem lowA_vk {E P : Id → Bool} (hE : ∀ s tps, dom s tps = true → E (nm 
       simp only [kA] at hk
       split at hk <;> cases hk
       cases rep_prim hy (fun x h => by cases h; rfl) with
-      | bv hr =>
+      | bv h =>
         cases s
-        · exact ⟨⟨_, rfl, hr⟩, by simp [lowA, lowerV]⟩
-        · exact ⟨_, rfl, by simp only [lowA, lowerV], hr⟩
+        · exact ⟨⟨_, rfl, h⟩, by simp [lowA, lowerV]⟩
+        · exact ⟨_, rfl, by simp [lowA, lowerV], h⟩
     | FPType e s =>
       simp only [kA] at hk
       split at hk <;> cases hk
       cases rep_prim hy (fun x h => by cases h; rfl) with
-      | fp hr hc => exact ⟨_, rfl, by simp only [lowA, lowerV], hr, hc⟩
+      | fp h hc => exact ⟨_, rfl, by simp [lowA, lowerV], h, hc⟩
     | TypeParameter a =>
       obtain ⟨c, hc, rfl⟩ := Option.map_eq_some_iff.mp hk
       cases rep_prim hy (fun x h => by cases h; rfl)

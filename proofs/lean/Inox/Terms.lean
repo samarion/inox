@@ -1979,11 +1979,11 @@ def liftDefinedWith (checked : Checked) (qls : List Sexp) : Option Checked :=
     | .expr (_ :: .atom v :: _) => mentionsAtomS v e
     | _ => false
   let inBodies : Sexp → Sexp := if apps.isEmpty then id else lambdasApplied applied sorts 100
-  -- the constants that a lambda of a constraint may capture, without the functions that apply lambdas
+  -- the constants that a lambda of a constraint may capture: values, which functions of the script are
+  -- not, as the script has the codes of function values
   let consts : List (String × Sexp) := if qls.isEmpty then [] else (declarations checked).filterMap fun
     | .expr [.atom "declare-fun", .atom x, .expr [], s] | .expr [.atom "declare-const", .atom x, s] =>
-      if applied.any fun (c, _) => match c with | .expr (d :: _) => d == .atom x | _ => false then none
-      else some (x, s)
+      if s matches .expr (.atom "->" :: _) then none else some (x, s)
     | _ => none
   let (out, decls, lams) := liftSourcesL (declarations checked) (checked.sources.map inBodies)
     (qls.map fun l => (inBodies l, consts.filter (mentionsAtomS ·.1 l)))
@@ -2784,7 +2784,16 @@ def termStepsOfW (checked : Checked) (terms : List Term)
         !tagged.contains c ||
           ((asConst (__eo_to_smt c)).map (setNames.contains ·.1) |>.getD false)
       | _ => true
-    let defs := defs ++ tagDefs ++ splitDefs
+    -- the fact that splits an element of a set of sets, `(=> b (= e (set.union (set.insert e' empty)
+    -- r')))`, says what `e` is made of, and defines no `e` that the marked readings mention
+    let splits (d : Term) : Bool := match d with
+      | .Apply (.Apply (.UOp .imp) _) (.Apply (.Apply (.UOp .eq) v)
+          (.Apply (.Apply (.UOp .set_union) (.Apply (.Apply (.UOp .set_insert) _) _)) _))
+      | .Apply (.Apply (.UOp .eq) v)
+          (.Apply (.Apply (.UOp .set_union) (.Apply (.Apply (.UOp .set_insert) _) _)) _) =>
+        ((asConst (__eo_to_smt v)).map (markedNames.contains ·.1)).getD false
+      | _ => false
+    let defs := defs.filter (!splits ·) ++ tagDefs.filter (!splits ·) ++ splitDefs
     -- a constant that a fact `(=> b (= c e))` unfolds and that has a definition other than the
     -- unrolling of a typing, `(ite (is C x) (and tp …) true)`, is that definition, where it can
     -- be a step, and may be true otherwise; a then-branch of only `true` conjuncts is no such

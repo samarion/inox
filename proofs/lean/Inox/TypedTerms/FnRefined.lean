@@ -126,7 +126,7 @@ theorem has_type_refined_fun {tenv : List TypeBinding} {bs : List Binding} {Ts :
     have hprim : ∀ vs, O.have_types P (.Env tenv bs) vs Ts = true →
         O.have_types P (.Env tenv bs) vs (ks.map skTy) = true := fun vs hv => by
       rw [have_types_iff hO hTW] at hv ⊢
-      clear hdec hd hdt hr hE hf hterm hcg hadm hps
+      clear hdec hd hdt hr hE hf hterm hadm hps
       induction hv generalizing ks with
       | nil => cases ks <;> simp at hTs ⊢
       | cons h _ ih =>
@@ -172,7 +172,7 @@ theorem has_type_refined_fun {tenv : List TypeBinding} {bs : List Binding} {Ts :
     exact hTW.up_has_type hO fun qa hqa => by
       simp only [Oracle.rhsWith, Bool.and_eq_true, decide_eq_true_eq]
       exact ⟨⟨hps.trans (erase_resolve_all_skB hO tenv hTs).symm, hqa _ (hTW.detC _ _ hf')⟩,
-        ⟨hqa _ (hTW.detC _ _ ht'), hqa (.congruent _ (.ClosureV qs b e)) hcg⟩,
+        ⟨hqa _ (hTW.detC _ _ ht'), hqa _ hcg⟩,
         (admitted_erase hE).trans hadm⟩
   | _ => simp at hf
 
@@ -284,7 +284,7 @@ theorem has_type_refined_pi {tenv : List TypeBinding} {bs : List Binding} {ps : 
     exact hTW.up_has_type hO fun qa hqa => by
       simp only [Oracle.rhsWith, Bool.and_eq_true, decide_eq_true_eq]
       exact ⟨⟨hps.trans (erase_resolve_params_skB hO tenv hTs).symm, hqa _ (hTW.detC _ _ hf')⟩,
-        ⟨hqa _ (hTW.detC _ _ ht'), hqa (.congruent _ (.ClosureV qs b e)) hcg⟩,
+        ⟨hqa _ (hTW.detC _ _ ht'), hqa _ hcg⟩,
         (admitted_erase hE).trans hadm⟩
   | _ => simp at hf
 
