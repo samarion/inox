@@ -106,7 +106,7 @@ theorem lowering_own (hE : BaseOk K.kinds E D)
     {k : LK} {v : Value} (h : Has K.kinds Cd k v) :
     repKind E k = true → ∃ v', Own.VK K C k v v' CT := by
   induction h with
-  | int | bool => exact ⟨fun _ => ⟨_, ⟨_, rfl⟩, rfl⟩, fun _ _ h => by cases h⟩
+  | int | bool => exact fun _ => ⟨_, ⟨_, rfl⟩, rfl⟩
   | str h | bv h => exact fun _ => ⟨_, ⟨_, rfl, h⟩, rfl⟩
   | real h => exact fun _ => ⟨_, ⟨_, _, rfl, h⟩, rfl⟩
   | tupleNil => exact fun _ => ⟨.TupleV [], trivial⟩
@@ -152,7 +152,7 @@ def LowersTo (K : CMap) (Cd : Vals) (C : Codes) (CT : DCodes) (E : Id → Bool)
 theorem lowering_to (hO : O.Sound) (hQ : QuotKinds Ps K.kinds E D σ)
     (hS : RepKinds O Ps K.kinds Cd E D σ F Rep) (hL : Laws O Ps Rep) {G : LK → Prop}
     (hN : LowersTo K Cd C CT E N G) (hrep : C.rep = chosenRep O Ps F Rep)
-    (hR : RepsOk O Ps P K.kinds Cd E' C.rep) {k : LK} {v : Value} (hG : G k)
+    (hR : RepsOk O Ps P K.kinds Cd C.rep) {k : LK} {v : Value} (hG : G k)
     (hk : repKind E k = true) (h : Has K.kinds Cd k v) : ∃ v', N k v' ∧ VK K C k v v' CT := by
   obtain ⟨w, hw⟩ := (chosen_ends hO hQ hS hL _).1 (Nat.lt_succ_self (sizeOf v)) hk h
   rw [← hrep] at hw
