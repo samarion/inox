@@ -662,7 +662,7 @@ theorem inlBody_to (hO : O.Sound) {S : LSig} {params ps : List Id} {ks : List LK
     obtain ⟨h1, h2⟩ := h A hA hl hK Cd tys vs bs hv hb fuel
     have hle := inlE_le (A := A) hO hP 20 _ b1 (Nat.lt_succ_self _) hi (Int.le_refl fuel)
       (t1 := tys) (t2 := tys) (v1 := bs) (v2 := bs) fun x y hxy => by rw [lookup_diag hxy]
-    exact ⟨fun v hv => let ⟨v1, hv1, hs⟩ := h1 v hv; ⟨v1, hle.ok hv1, hs⟩,
+    refine ⟨fun v hv => let ⟨v1, hv1, hs⟩ := h1 v hv; ⟨v1, hle.ok hv1, hs⟩,
       fun hp => ⟨fun hs => hle.stuck ((h2 hp).1 hs), fun h0 hf => ?_⟩⟩
     have hge := inlE_ge (A := A) hO hP 20 _ b1 (Nat.lt_succ_self _) hi h0
       (Int.le_refl (fuel + (20 : Nat))) (t1 := tys) (t2 := tys) (v1 := bs) (v2 := bs)
