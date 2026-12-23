@@ -1,6 +1,12 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Quotient.Laws
-import Inox.Founded
+module
+
+public import Inox.Quotient.Laws
+public import Inox.Founded
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The equality of values whose quotients may have equivalences that are propositions

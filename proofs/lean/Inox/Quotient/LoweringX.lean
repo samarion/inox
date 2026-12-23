@@ -1,6 +1,12 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Quotient.Lowering
-import Inox.Quotient.ExtEq
+module
+
+public import Inox.Quotient.Lowering
+public import Inox.Quotient.ExtEq
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Lowered values are compared as `ext_equal` compares the values of the source

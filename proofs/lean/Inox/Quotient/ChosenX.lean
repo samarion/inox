@@ -1,6 +1,12 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Quotient.Chosen
-import Inox.Quotient.LoweringX
+module
+
+public import Inox.Quotient.Chosen
+public import Inox.Quotient.LoweringX
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Chosen members of the classes of quotients whose equivalences may be propositions
