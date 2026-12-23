@@ -1,6 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.BagInput.CheckFns
-import Inox.TypeOfSubst
+import Inox.CmpGround
 
 /-!
 # The bodies of lambdas with type parameters under substitutions
@@ -155,6 +155,28 @@ theorem LamsCert.subst_of (H : FnsChecked L C lams es G0 LC R0 Re)
   simp only [lamPolyCheck, Bool.and_eq_true, List.isEmpty_iff] at hp
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hsub, -⟩, htc⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩ := hp
   exact lamSubst_of hcl0 hcle hwi hgi hwe hge hD hsub htc (hE ps b ctx xs c hm)
+
+
+/-- **The check that the bodies of the lambdas with type parameters keep their types under
+substitutions**: both programs are closed (`closedCheck`), the uninterpreted functions of the encoded
+input have types without type parameters (`groundSigs`), and the types that the encoded bodies and the
+bodies of the instances of the encoded input compare have no type parameters (`gcmpE`, `gBodies`). -/
+def lamsSubstCheck (C : Coverage) (R0 Re : InputRead) (LC : LamsCert) : Bool :=
+  TypeOfSubst.closedCheck R0.program && TypeOfSubst.closedCheck Re.program &&
+    groundSigs (encSigs C R0 Re) && TypeOfSubst.gBodies Re.program (LC.instsE C R0 Re) &&
+    LC.poly.all fun p => match p.1 with
+      | .LambdaEntry _ _ ctx => TypeOfSubst.gcmpE Re.program (LC.instsE C R0 Re) []
+          (lamBodyCtx [] p.2.2.ps' (encParams C.names ctx)) p.2.2.body'
+
+/-- **`LamsCert.Subst` from the checks**: what `checkFns` checks, with `lamsSubstCheck`. -/
+theorem LamsCert.subst_of_check (H : FnsChecked L C lams es G0 LC R0 Re)
+    (hi : Re.interps = mergeInterps C.plain.sig Re) (hid : InterpsDeclared R0)
+    (h : lamsSubstCheck C R0 Re LC = true) : LC.Subst C R0 Re := by
+  simp only [lamsSubstCheck, Bool.and_eq_true] at h
+  obtain ⟨⟨⟨⟨hcl0, hcle⟩, hgr⟩, hb⟩, hp⟩ := h
+  refine LC.subst_of H hi hid hcl0 hcle hgr fun ps b ctx xs c hm σ _ _ _ _ _ => ?_
+  have := List.all_eq_true.1 hp _ hm
+  exact ⟨TypeOfSubst.gcmpE_sound this _, TypeOfSubst.gBodies_sound hb _⟩
 
 end
 
