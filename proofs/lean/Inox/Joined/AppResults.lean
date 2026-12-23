@@ -503,7 +503,7 @@ theorem codeRefs_ok (hL : LinkTruth O R r L G) {M : SmtModel}
     refine ⟨rfl, rfl, ?_⟩
     simp only [List.mem_filter, Bool.and_eq_true, decide_eq_true_eq, Bool.not_eq_true'] at ha
     obtain ⟨ham, ⟨⟨haz, hag⟩, haa⟩, hap⟩ := ha
-    rcases hcase with ⟨w, B, hcd, hjB, hB, hT, hr⟩ | ⟨-, hst⟩
+    rcases hcase with ⟨w, B, hcd, hjB, hB, hT, hr, -⟩ | ⟨-, hst⟩
     · obtain ⟨ps, b, e, rfl⟩ := codeTy_clo hcd
       have hvk := vk_code_of (K := (L.sig R).ctors) hjB hB
       exact .inr ⟨_, .IntV j, ⟨hz, hint, ⟨hT, vk_all hvk⟩, hvk⟩, g, rfl, hr⟩

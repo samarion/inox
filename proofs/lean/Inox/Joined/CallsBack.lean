@@ -73,13 +73,13 @@ theorem link_backExtra (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.pr
     · next c0 g0 hc0 hg0 hθ =>
       simp only [Option.some.injEq, Prod.mk.injEq] at hu
       obtain ⟨rfl, rfl⟩ := hu
-      obtain ⟨⟨f', tps, T⟩, hfd⟩ := (hL.codes f c g (mem_of_lookup hc0) hg0).1
-      obtain ⟨gc, j, hgc, hj, hcase⟩ := (hL.codes f c g (mem_of_lookup hc0) hg0).2 f' tps T hfd
+      obtain ⟨⟨f', tps, T⟩, hfd⟩ := (hL.codes f c0 g0 (mem_of_lookup hc0) hg0).1
+      obtain ⟨gc, j, hgc, hj, hcase⟩ := (hL.codes f c0 g0 (mem_of_lookup hc0) hg0).2 f' tps T hfd
       refine ⟨gc, j, hgc, hj, fun vs vs' hHas hvks => ?_⟩
       rcases hcase with ⟨w, B, hcd, hjB, hB, -, -, hU⟩ | ⟨hn, -⟩
       · rw [hk] at hHas
         rw [hc] at hvks
-        obtain ⟨gg, hgg, -, hq⟩ := hL.apps g ks k hg w hcd j B hjB hB vs vs' hHas hvks
+        obtain ⟨gg, hgg, -, hq⟩ := hL.apps g0 ks k hg w hcd j B hjB hB vs vs' hHas hvks
         refine ⟨gg, hgg, fun q hq' => ?_⟩
         obtain ⟨n, v, hv, -⟩ := hq q hq'
         have h1 := hU n vs v (fapply_of_apply hO (decides hO hRsp hTW _) hv)
@@ -96,13 +96,13 @@ theorem link_backExtra (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.pr
     · next c0 g0 θ0 hc0 hg0 hθ =>
       simp only [Option.some.injEq, Prod.mk.injEq] at hu
       obtain ⟨rfl, rfl, rfl⟩ := hu
-      obtain ⟨⟨f', tps, T⟩, hfd⟩ := (hL.codes f c g (mem_of_lookup hc0) hg0).1
-      obtain ⟨gc, j, hgc, hj, hcase⟩ := (hL.codes f c g (mem_of_lookup hc0) hg0).2 f' tps T hfd
+      obtain ⟨⟨f', tps, T⟩, hfd⟩ := (hL.codes f c0 g0 (mem_of_lookup hc0) hg0).1
+      obtain ⟨gc, j, hgc, hj, hcase⟩ := (hL.codes f c0 g0 (mem_of_lookup hc0) hg0).2 f' tps T hfd
       refine ⟨gc, j, hgc, hj, fun vs vs' hHas hvks => ?_⟩
       rcases hcase with ⟨w, B, hcd, hjB, hB, -, -, hU⟩ | ⟨-, hst⟩
       · rw [hk] at hHas
         rw [hc] at hvks
-        obtain ⟨gg, hgg, -, hq⟩ := hL.apps g ks k hg w hcd j B hjB hB vs vs' hHas hvks
+        obtain ⟨gg, hgg, -, hq⟩ := hL.apps g0 ks k hg w hcd j B hjB hB vs vs' hHas hvks
         refine ⟨gg, hgg, fun q hq' => ?_⟩
         obtain ⟨n, v, hv, -⟩ := hq q hq'
         have h1 := hU n vs v (fapply_of_apply hO (decides hO hRsp hTW _) hv)
