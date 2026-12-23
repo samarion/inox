@@ -4874,16 +4874,34 @@ def binders : Nat → Expr → List (Id × Ty)
   | 0, _ => []
   | n + 1, e =>
     let go := binders n
-    let goL (es : List Expr) := es.attach.flatMap fun ⟨x, _⟩ => go x
+    let goL (es : List Expr) := es.flatMap go
+    let goP (es : List ExprPair) := es.flatMap fun | .ExprPair a b => go a ++ go b
     match e with
     | .Forall ps b | .Lambda ps b => ps.map (fun | .Param x T => (x, T)) ++ go b
-    | .Let _ a b | .Equals a b | .ExtEquals a b | .Implies a b | .PropImplies a b
-    | .Assume a b | .PropAssume a b | .PropEquals a b => go a ++ go b
-    | .Not a | .PropNot a => go a
-    | .IfExpr c a b | .PropIf c a b => go c ++ go a ++ go b
-    | .And es | .Or es | .PropAnd es | .PropOr es | .Tuple es | .ADT _ _ es
-    | .FunctionInvocation _ _ es => goL es
-    | .Application f es => go f ++ goL es
+    | .Assume a b | .Let _ a b | .Equals a b | .Implies a b | .StringConcat a b | .Plus a b
+    | .Minus a b | .Times a b | .Division a b | .Remainder a b | .Modulo a b | .LessThan a b
+    | .GreaterThan a b | .LessEquals a b | .GreaterEquals a b | .BVAnd a b | .BVOr a b
+    | .BVXor a b | .BVShiftLeft a b | .BVAShiftRight a b | .BVLShiftRight a b | .FPEquals a b
+    | .FPMax a b | .FPMin a b | .FPRound a b | .Sqrt a b | .FPCast _ _ a b | .FPToBV _ _ a b
+    | .FPLessThan a b | .FPGreaterThan a b | .FPLessEquals a b | .FPGreaterEquals a b
+    | .SetAdd a b | .ElementOfSet a b | .SubsetOf a b | .SetIntersection a b | .SetUnion a b
+    | .SetDifference a b | .BagAdd a b | .MultiplicityInBag a b | .BagIntersection a b
+    | .BagUnion a b | .BagDifference a b | .MapApply a b | .PropImplies a b | .PropEquals a b
+    | .PropAssume a b | .ExtEquals a b | .ExtElementOfSet a b | .ExtSubsetOf a b => go a ++ go b
+    | .Application a es => go a ++ goL es
+    | .UninterpretedCall _ _ es | .FunctionInvocation _ _ es | .ADT _ _ es | .And es | .Or es
+    | .Tuple es | .FiniteSet es _ | .PropAnd es | .PropOr es => goL es
+    | .IfExpr a b c | .SubString a b c | .FPAdd a b c | .FPSub a b c | .FPMul a b c
+    | .FPDiv a b c | .MapUpdated a b c | .MapMerge a b c | .PropIf a b c => go a ++ go b ++ go c
+    | .IsConstructor a _ | .ADTSelector a _ | .Not a | .StringLength a | .UMinus a | .BVNot a
+    | .BVNarrowingCast a _ | .BVWideningCast a _ | .BVUnsignedToSigned a | .BVSignedToUnsigned a
+    | .BVToInt a | .IntToBV _ _ a | .FPUMinus a | .FPAbs a | .FPFromBinary _ _ a | .FPToReal a
+    | .FPIsZero a | .FPIsInfinite a | .FPIsNaN a | .FPIsNegative a | .FPIsPositive a
+    | .FPIsNormal a | .FPIsSubnormal a | .TupleSelect a _ | .PropNot a =>
+      go a
+    | .FPFMA a b c d => go a ++ go b ++ go c ++ go d
+    | .FiniteBag es _ => goP es
+    | .FiniteMap es a _ _ => goP es ++ go a
     | _ => []
 
 mutual

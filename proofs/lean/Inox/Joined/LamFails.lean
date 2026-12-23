@@ -122,7 +122,8 @@ theorem failsAs_of_clo {Hs : List Ty → Ty → Id → Prop} [inst : FunTyping] 
     {vs : List Binding} {j : Int}
     {B : Value → Prop} (hj : codesAt (linkCT O cd R L) h (codesT O R.program cd) j = some B)
     (hB : B (.ClosureV ps b0 (.Env [] vs))) (hcd : CodeTy O R L h (.ClosureV ps b0 (.Env [] vs)))
-    {x : Bool} (hb1 : RunTo O R.program x b0 b) (hb2 : RunTo O R.program false b' b0)
+    {x : Bool} (hb1 : AppsTo O R.program x (.ClosureV ps b0 (.Env [] vs)) (.ClosureV ps b (.Env [] vs)))
+    (hb2 : AppsTo O R.program false (.ClosureV ps b' (.Env [] vs)) (.ClosureV ps b0 (.Env [] vs)))
     {vars : List Binding} {B0 : Int}
     (hE : EnvOk G O P (L.sig R).cmap (codesT O R.program cd) (L.sig R).kinds (CodeTy O R L) B0 Γ
       (.Env [] vs) (.Env [] vars) (linkCT O cd R L)) {M : SmtModel}
@@ -145,7 +146,7 @@ theorem failsAs_of_clo {Hs : List Ty → Ty → Id → Prop} [inst : FunTyping] 
     (fun _ _ _ _ _ _ _ => ⟨rfl, trivial⟩)
     (List.forall₂_map_right_iff.mpr hws)
   obtain ⟨gg, hgg, hiff⟩ := answer_iff hO hD hsim hAB hF' hl hr hlen hj hB hcd
-    (appsTo_of_runTo hO hb1 fun h => ⟨_, h⟩) (appsTo_of_runTo hO hb2 fun h => ⟨_, h⟩) hE hH hV hbs
+    hb1 hb2 hE hH hV hbs
   subst hinst
   let _ := mkTyping Hs
   obtain ⟨h', qs, i, rfl, -, hnd, hlen'⟩ := mkTyping_fun hf

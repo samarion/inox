@@ -611,7 +611,8 @@ variable {cd : Ty → Value → Int}
 
 /-- **The applications of a closure that applies a code run the lambda.** Where the function values
 of the query are closures `mkClo` (`mkTyping`), a dispatcher applies them, and the code of `q` is
-that of `mkClo h` at `j`. The body `b` has the values of that of the closure, `b0`. -/
+that of `mkClo h` at `j`. The
+applications of the closure of the body `b` have the values of those of the closure, whose body is `b0`. -/
 theorem runsIn_of_clo {Hs : List Ty → Ty → Id → Prop} [inst : FunTyping] (hinst : inst = mkTyping Hs)
     {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
     (hD : Decides O R.program) (hTW : O.TypingWF R.program) (hCC : ClassCd O R.program cd) {D D' : List Data} {S : List Sig}
@@ -626,7 +627,8 @@ theorem runsIn_of_clo {Hs : List Ty → Ty → Id → Prop} [inst : FunTyping] (
     {vs : List Binding} {j : Int} {B : Value → Prop}
     (hj : codesAt (linkCT O cd R L) h (codesT O R.program cd) j = some B)
     (hB : B (.ClosureV ps b0 (.Env [] vs))) (hcd : CodeTy O R L h (.ClosureV ps b0 (.Env [] vs)))
-    (hbb : RunTo O R.program (stepResTy (erase U)) b0 b)
+    (hbb : AppsTo O R.program (stepResTy (erase U)) (.ClosureV ps b0 (.Env [] vs))
+      (.ClosureV ps b (.Env [] vs)))
     {tys : List TypeBinding} {vars : List Binding} {B0 : Int}
     (hE : EnvOk G O P (L.sig R).cmap (codesT O R.program cd) (L.sig R).kinds (CodeTy O R L) B0 Γ
       (.Env [] vs) (.Env tys vars) (linkCT O cd R L)) {M : SmtModel}
@@ -661,7 +663,7 @@ theorem runsIn_of_clo {Hs : List Ty → Ty → Id → Prop} [inst : FunTyping] (
       rw [Inox.Lowered.fapply_mkClo hgg hnd i (hlen.trans (by
         rw [← hAs, List.length_map, hws.length_eq])) (Inox.Lowered.fapply_mkClo_fuel hres)] at hres
       exact hres
-  exact runs_of_answer hO hD hTW hCC hG hsim hty hS hP hl hj hB hcd (appsTo_of_runTo hO hbb fun h => ⟨_, h⟩) hE hEt hh.body hws hgg hans haT
+  exact runs_of_answer hO hD hTW hCC hG hsim hty hS hP hl hj hB hcd hbb hE hEt hh.body hws hgg hans haT
 
 end Closures
 
