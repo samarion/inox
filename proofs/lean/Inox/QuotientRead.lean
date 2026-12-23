@@ -17,6 +17,10 @@ value itself in its template. Where a value is built from a representation, the 
 one, as the clause of the instance of the read says: `(=> b (= v r))`. The symbol is then defined as
 `r` rather than as the class.
 
+The result of a call of a function is read as the representation that the call builds, by a function of
+its own that the table marks with `call-representation`. The body of that function is the one of the
+function, with the representations that it builds in the place of their classes.
+
 The proofs hold of any reading of the certificate, so that nothing relies on this one.
 -/
 
@@ -29,6 +33,8 @@ class of a construction, and the sorts, by the certificate's table of the symbol
 structure QuotientSyms where
   ctors : List (String × String) := []
   sorts : List Sexp := []
+  /-- the functions with results of quotients, each with the one of the representation of its result -/
+  calls : List (String × String) := []
 
 /-- The quotients of the table of the symbols of the solver. -/
 def quotientSyms (certificate : Sexp) : QuotientSyms :=
@@ -41,7 +47,15 @@ def quotientSyms (certificate : Sexp) : QuotientSyms :=
       | _ => none
     sorts := rows.filterMap fun
       | .expr [.atom s, .atom "sort", _, T] => (classes.lookup T).map fun _ => .atom s
-      | _ => none }
+      | _ => none
+    calls :=
+      let functions := rows.filterMap fun
+        | .expr (.atom f :: .atom "function" :: inst) => some (Sexp.expr inst, f)
+        | _ => none
+      rows.filterMap fun
+        | .expr (.atom g :: .atom "call-representation" :: inst) =>
+          (functions.lookup (.expr inst)).map (·, g)
+        | _ => none }
 
 /-- The function that gives the class of the constructions with the head `h`. -/
 def QuotientSyms.classOf (Q : QuotientSyms) : Sexp → Option String
@@ -68,8 +82,28 @@ def QuotientSyms.wrapAll (Q : QuotientSyms) (inClass : Bool) : List Sexp → Lis
   | e :: es => Q.wrap inClass e :: Q.wrapAll inClass es
 end
 
+/-- `wrap` of `e`, but for the representation that its value is built from, where it builds one, and
+with the representations of the results of the calls that it is. -/
+def QuotientSyms.built (Q : QuotientSyms) : Nat → Sexp → Sexp
+  | n + 1, .expr [.atom "ite", c, a, b] => .expr [.atom "ite", Q.wrap false c, Q.built n a, Q.built n b]
+  | n + 1, .expr [.atom "let", bs, b] => .expr [.atom "let", Q.wrap false bs, Q.built n b]
+  | _, e@(.expr (.atom f :: as)) =>
+    match Q.calls.lookup f with
+    | some g => .expr (.atom g :: Q.wrapAll false as)
+    | none => Q.wrap true e
+  | _, e => Q.wrap true e
+
+/-- The equations of the functions of the representations of the results of calls, from those of the
+functions. -/
+def QuotientSyms.callEquations (Q : QuotientSyms) (sources : List Sexp) : List Sexp :=
+  sources.filterMap fun
+    | .expr [.atom "=", .expr (.atom f :: xs), body] =>
+      (Q.calls.lookup f).map fun g => .expr [.atom "=", .expr (.atom g :: xs), Q.built 1000 body]
+    | _ => none
+
 /-- The representations that the local symbols of the sorts of quotients are read as, by the
-instances whose only clause says so, where these say one. -/
+instances whose only clause says so, where these say one: the one that they are built from, or that of
+the result of a call. -/
 def quotientReads (Q : QuotientSyms) (checked : Checked) : List (Sexp × Sexp) :=
   let vars := checked.script.filterMap fun
     | .expr [.atom "declare-fun", x, .expr [], T] | .expr [.atom "declare-const", x, T] =>
@@ -79,7 +113,12 @@ def quotientReads (Q : QuotientSyms) (checked : Checked) : List (Sexp × Sexp) :
     | ("Unfold", [.expr [.atom "=>", _, .expr [.atom "=", v, r]]]) =>
       if vars.contains v then some (v, r) else none
     | _ => none
-  reads.filter fun (v, r) => reads.all fun (v', r') => v' != v || r' == r
+  let (ofCall, built) := reads.partition fun (_, r) => match r with
+    | .expr (.atom g :: _) => Q.calls.any (·.2 == g)
+    | _ => false
+  let only := fun (rs : List (Sexp × Sexp)) =>
+    rs.filter fun (v, r) => rs.all fun (v', r') => v' != v || r' == r
+  only built ++ only ofCall
 
 /-- The classes that symbols of the script are defined as, for each rule: those of the constructions of a
 template whose arguments are constants, which the template names by symbols that all of its instances
@@ -159,7 +198,7 @@ def quotientReadWith (Q : QuotientSyms) (checked : Checked) : Checked :=
   let defined := checked.defined.map (·.map fun (v, m) => (v, (reads.lookup v).getD (Q.wrap false m)))
   { checked with
     expressions := Q.wrapAll false checked.expressions
-    sources := Q.wrapAll false checked.sources
+    sources := Q.wrapAll false checked.sources ++ Q.callEquations checked.sources
     lambdaSources := Q.wrapAll false checked.lambdaSources
     defined := (defined.zipIdx).map fun (ds, i) => ds ++ classes.getD i [] }
 

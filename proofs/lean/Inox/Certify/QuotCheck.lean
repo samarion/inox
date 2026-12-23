@@ -70,15 +70,11 @@ def ClausesHold (R : InputRead) (r : TermSteps) (L : Link) (qs : List ClassSig)
           Inv G O (linkProgram R r L) (dataOf r) (sigsR r) M (V J)
 
 /-- The clauses that the solver states of the classes of the terms of the steps `r` (`quotX`), of those
-inside of the variables `ps` (`partX`), and of the calls of the functions `Bs` on them (`builtX`), with those of the equalities of such
-calls (`eqClauses`), given
+inside of the variables `ps` (`partX`), and of the calls of the functions `Bs` on them (`builtX`), given
 the calls that have values. -/
 def quotXs (r : TermSteps) (qs : List ClassSig) (Bs : List BuiltSig) (ps : List Id) : OfCalls SmtTerm :=
   let Q := quotX r qs ++ partX r ps qs
-  let T := ((stepTerms r).flatMap quotSubterms).eraseDups
-  fun J =>
-    let B := builtX r Bs (leastGuards J)
-    Q ++ (B ++ eqClauses T (unitsOf B 4) Q)
+  fun J => Q ++ builtX r Bs (leastGuards J)
 
 /-- The calls of the class functions and of the equivalences of the quotients `qs` (`quotCalls`), and those
 in the bodies of the functions `Bs` (`builtVals`), given the calls that have values. -/
@@ -126,7 +122,7 @@ theorem quotX_clausesHold (hty : LogosTyping) {R : InputRead} {r : TermSteps} {L
         exact hps q hq y hy T v w hv hT hw
   rcases List.mem_append.mp hc with hc | hc
   · exact hQ c hc
-  · exact (List.mem_append.mp hc).elim (hbX c) (eqClauses_true (unitsOf_true hbX 4) hQ c)
+  · exact hbX c hc
 
 /-- The clauses of the typings of sets of quotients (`setX`) hold. -/
 theorem setX_clausesHold (hty : LogosTyping) {R : InputRead} {r : TermSteps} {L : Link}
