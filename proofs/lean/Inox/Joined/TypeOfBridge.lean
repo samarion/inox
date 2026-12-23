@@ -251,34 +251,35 @@ theorem sort_arity_fits_eq (ss : List ADTSort) (s : Id) (tps : List Ty) :
   all_goals rfl
 
 mutual
-theorem eq_type_eq (ss : List ADTSort) (es : List Id) : ∀ t : Ty, eq_type ss es t = eqTy ss es t
-  | .TupleType ts => by simp only [eq_type, eqTy, eq_types_eq ss es ts]
-  | .SetType u => by simp only [eq_type, eqTy, eq_type_eq ss es u]
-  | .BagType u => by simp only [eq_type, eqTy, eq_type_eq ss es u]
-  | .MapType u w => by simp only [eq_type, eqTy, eq_type_eq ss es u, eq_type_eq ss es w]
+theorem eq_type_eq (ss : List ADTSort) (es : List Id) (B : Bool) :
+    ∀ t : Ty, eq_type ss es B t = eqTy ss es B t
+  | .TupleType ts => by simp only [eq_type, eqTy, eq_types_eq ss es B ts]
+  | .SetType u => by simp only [eq_type, eqTy, eq_type_eq ss es B u]
+  | .BagType u => by simp only [eq_type, eqTy, eq_type_eq ss es B u]
+  | .MapType u w => by simp only [eq_type, eqTy, eq_type_eq ss es B u, eq_type_eq ss es B w]
   | .ADTType s tps => by
     have hm : mem_id s es = decide (s ∈ es) :=
       Bool.eq_iff_iff.mpr ⟨fun h => decide_eq_true (Inox.Canon.mem_id_iff.1 h),
         fun h => Inox.Canon.mem_id_iff.2 (of_decide_eq_true h)⟩
-    simp only [eq_type, eqTy, eq_types_eq ss es tps, sort_has_equality_eq, sort_arity_fits_eq, hm]
+    simp only [eq_type, eqTy, eq_types_eq ss es B tps, sort_has_equality_eq, sort_arity_fits_eq, hm]
   | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType
   | .BVType _ _ | .FPType _ _ | .RoundingModeType | .RefinementType _ _ _ | .PropType
   | .PiType _ _ | .SigmaType _ _ | .FunctionType _ _ | .TypeParameter _ => by simp only [eq_type, eqTy]
 
-theorem eq_types_eq (ss : List ADTSort) (es : List Id) :
-    ∀ ts : List Ty, eq_types ss es ts = eqTys ss es ts
+theorem eq_types_eq (ss : List ADTSort) (es : List Id) (B : Bool) :
+    ∀ ts : List Ty, eq_types ss es B ts = eqTys ss es B ts
   | [] => rfl
-  | t :: ts => by simp only [eq_types, eqTys, eq_type_eq ss es t, eq_types_eq ss es ts]
+  | t :: ts => by simp only [eq_types, eqTys, eq_type_eq ss es B t, eq_types_eq ss es B ts]
 end
 
-theorem eqTys_all (ss : List ADTSort) (es : List Id) :
-    ∀ ts : List Ty, eqTys ss es ts = ts.all (eqTy ss es)
+theorem eqTys_all (ss : List ADTSort) (es : List Id) (B : Bool) :
+    ∀ ts : List Ty, eqTys ss es B ts = ts.all (eqTy ss es B)
   | [] => rfl
-  | t :: ts => by simp only [eqTys, List.all_cons, eqTys_all ss es ts]
+  | t :: ts => by simp only [eqTys, List.all_cons, eqTys_all ss es B ts]
 
-theorem ctors_fields_eq_eq (cs : List Constructor) (ss : List ADTSort) (es : List Id) (s : Id) :
-    ctors_fields_eq cs ss es s = cs.all fun
-      | .Constructor _ s' fs => s' != s || (param_types fs).all (eqTy ss es) := by
+theorem ctors_fields_eq_eq (cs : List Constructor) (ss : List ADTSort) (es : List Id) (B : Bool)
+    (s : Id) : ctors_fields_eq cs ss es B s = cs.all fun
+      | .Constructor _ s' fs => s' != s || (param_types fs).all (eqTy ss es B) := by
   induction cs with
   | nil => rfl
   | cons k cs ih =>
@@ -286,34 +287,34 @@ theorem ctors_fields_eq_eq (cs : List Constructor) (ss : List ADTSort) (es : Lis
     simp only [ctors_fields_eq, all_eq_types, eq_types_eq, eqTys_all, List.all_cons, ih, bne]
     congr 2
 
-theorem sort_fields_eq_eq (cs : List Constructor) (ss : List ADTSort) (es : List Id) (s : Id) :
-    sort_fields_eq cs ss es s = sortFieldsEq cs ss es s := by
+theorem sort_fields_eq_eq (cs : List Constructor) (ss : List ADTSort) (es : List Id) (B : Bool)
+    (s : Id) : sort_fields_eq cs ss es B s = sortFieldsEq cs ss es B s := by
   unfold sort_fields_eq sortFieldsEq
   generalize lookup_sort ss s = r
   rcases r with ⟨⟨_, _, _, _⟩⟩ | _ | _
-  · exact ctors_fields_eq_eq _ _ _ _
+  · exact ctors_fields_eq_eq _ _ _ _ _
   all_goals rfl
 
-theorem filter_fields_eq_eq (cs : List Constructor) (ss : List ADTSort) (es : List Id) :
-    ∀ xs : List Id, filter_fields_eq cs ss es xs = xs.filter (sortFieldsEq cs ss es)
+theorem filter_fields_eq_eq (cs : List Constructor) (ss : List ADTSort) (es : List Id) (B : Bool) :
+    ∀ xs : List Id, filter_fields_eq cs ss es B xs = xs.filter (sortFieldsEq cs ss es B)
   | [] => rfl
   | x :: xs => by
-    simp only [filter_fields_eq, List.filter_cons, sort_fields_eq_eq, filter_fields_eq_eq cs ss es xs]
+    simp only [filter_fields_eq, List.filter_cons, sort_fields_eq_eq, filter_fields_eq_eq cs ss es B xs]
     split <;> simp_all
 
-theorem all_fields_eq_eq (cs : List Constructor) (ss : List ADTSort) (es : List Id) :
-    ∀ xs : List Id, all_fields_eq cs ss es xs = xs.all (sortFieldsEq cs ss es)
+theorem all_fields_eq_eq (cs : List Constructor) (ss : List ADTSort) (es : List Id) (B : Bool) :
+    ∀ xs : List Id, all_fields_eq cs ss es B xs = xs.all (sortFieldsEq cs ss es B)
   | [] => rfl
   | x :: xs => by
-    simp only [all_fields_eq, List.all_cons, sort_fields_eq_eq, all_fields_eq_eq cs ss es xs]
+    simp only [all_fields_eq, List.all_cons, sort_fields_eq_eq, all_fields_eq_eq cs ss es B xs]
 
-theorem eq_sorts_iter_eq (cs : List Constructor) (ss : List ADTSort) :
-    ∀ (n : Nat) (es : List Id), eq_sorts_iter cs ss n es = eqSortsIter cs ss n es
+theorem eq_sorts_iter_eq (cs : List Constructor) (ss : List ADTSort) (B : Bool) :
+    ∀ (n : Nat) (es : List Id), eq_sorts_iter cs ss B n es = eqSortsIter cs ss B n es
   | 0, es => by rw [eq_sorts_iter]; simp [eqSortsIter]
   | n + 1, es => by
     rw [eq_sorts_iter]
     simp only [show ¬((n + 1 : Nat) : Int) ≤ 0 by omega, dite_false, eqSortsIter]
-    rw [show ((n + 1 : Nat) : Int) - 1 = (n : Int) by omega, eq_sorts_iter_eq cs ss n,
+    rw [show ((n + 1 : Nat) : Int) - 1 = (n : Int) by omega, eq_sorts_iter_eq cs ss B n,
       filter_fields_eq_eq]
 
 theorem sort_ids_eq : ∀ ss : List ADTSort, sort_ids ss = ss.map fun | .Sort s _ _ _ => s
@@ -324,7 +325,8 @@ theorem sort_count_eq : ∀ ss : List ADTSort, sort_count ss = (ss.length : Int)
   | [] => rfl
   | _ :: ss => by simp only [sort_count, List.length_cons, sort_count_eq ss]; omega
 
-theorem eq_sorts_eq (cs : List Constructor) (ss : List ADTSort) : eq_sorts cs ss = eqSorts cs ss := by
+theorem eq_sorts_eq (cs : List Constructor) (ss : List ADTSort) (B : Bool) :
+    eq_sorts cs ss B = eqSorts cs ss B := by
   unfold eq_sorts eqSorts
   rw [sort_count_eq, show (ss.length : Int) + 1 = ((ss.length + 1 : Nat) : Int) by omega,
     eq_sorts_iter_eq, sort_ids_eq]

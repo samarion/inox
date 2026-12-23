@@ -216,37 +216,31 @@ theorem foTy_of_unref {ss : List ADTSort} {E : List Id} : ∀ {T : Ty},
   | .TupleType _, h | .SetType _, h | .BagType _, h | .MapType .., h | .FunctionType .., h
   | .PropType, h | .PiType .., h | .SigmaType .., h | .ADTType .., h => by simpa only [unrefTy] using h
 
-/-- At a data type whose sort has a custom equality, values are related only to themselves. -/
-theorem tr_eq_sortEqU : ∀ {T : Ty} {a b : Value} {s : Id} {tps : List Ty}, TR O P T a b →
-    unrefTy T = .ADTType s tps → sortEq (pSs P) s = true → b = a
-  | _, _, _, _, _, .base h, hT, _ => by
-    rename_i T0 _
-    cases T0 <;> simp_all [baseV]
-  | _, _, _, _, _, .adt _ _ heq _, hT, hs => by
-    simp only [unrefTy, Ty.ADTType.injEq] at hT; obtain ⟨rfl, -⟩ := hT; rw [heq hs]
-  | _, _, _, _, _, .refine h, hT, hs => tr_eq_sortEqU h (by simpa only [unrefTy] using hT) hs
+/-- At a type that resolves to a data type of a sort with a custom equality, related values are
+related at that data type. -/
+theorem tr_sortEq_unref : ∀ {T : Ty} {a b : Value} {s : Id} {tps : List Ty}, TR O P T a b →
+    unrefTy T = .ADTType s tps → sortEq (pSs P) s = true → TR O P (.ADTType s tps) a b
+  | T0, _, _, _, _, .base h, hT, _ => by
+    cases T0 <;> first | (simp only [unrefTy, reduceCtorEq] at hT; done) | (simp [baseV] at h)
+  | _, _, _, _, _, .adt hF h heq hta, hT, _ => by
+    simp only [unrefTy, Ty.ADTType.injEq] at hT; obtain ⟨rfl, rfl⟩ := hT; exact .adt hF h heq hta
+  | _, _, _, _, _, .refine h, hT, hs => tr_sortEq_unref h (by simpa only [unrefTy] using hT) hs
   | _, _, _, _, _, .perm hf _ _ _, hT, hs => by rw [foTy_unref hf hT] at hs; cases hs
   | _, _, _, _, _, .tuple _, hT, _ | _, _, _, _, _, .fo .., hT, _ | _, _, _, _, _, .prop .., hT, _
   | _, _, _, _, _, .set _, hT, _ | _, _, _, _, _, .bag _, hT, _ | _, _, _, _, _, .map .., hT, _
-  | _, _, _, _, _, .clo .., hT, _ => by simp [unrefTy] at hT
+  | _, _, _, _, _, .mapS .., hT, _ | _, _, _, _, _, .clo .., hT, _ => by simp [unrefTy] at hT
 
-theorem tr_eq_sortEq {s : Id} {tps : List Ty} {a b : Value} (h : TR O P (.ADTType s tps) a b)
-    (hs : sortEq (pSs P) s = true) : b = a :=
-  tr_eq_sortEqU (s := s) (tps := tps) h rfl hs
-
-/-- A data value of a constructor with a custom equality is related only to itself, at a data
-type of its sort. -/
-theorem tr_adt_sortEq {f : Id} : ∀ {T : Ty} {c : Id} {tps : List Ty} {xs : List Value} {a : Value},
+/-- A data value of a constructor with a custom equality is related only at types that resolve
+to a data type of its sort. -/
+theorem tr_adt_eqf {f : Id} : ∀ {T : Ty} {c : Id} {tps : List Ty} {xs : List Value} {a : Value},
     TR O P T (.ADTV c tps xs) a → sort_equality P c = some f →
-    ∃ s tps', unrefTy T = .ADTType s tps' ∧ sortEq (pSs P) s = true ∧ a = .ADTV c tps xs
+    ∃ s tps', unrefTy T = .ADTType s tps' ∧ sortEq (pSs P) s = true
   | _, _, _, _, _, .base h, _ => by simp [baseV] at h
   | _, _, _, _, _, .fo _ _ _ _ _ hg _, _ => by obtain ⟨_, _, _, hg⟩ := hg; cases hg
-  | _, _, _, _, _, .adt hF _ heq _, hf => by
-    have hs := sortEq_of_ctorTys hF hf
-    exact ⟨_, _, rfl, hs, by rw [heq hs]⟩
+  | _, _, _, _, _, .adt hF _ _ _, hf => ⟨_, _, rfl, sortEq_of_ctorTys hF hf⟩
   | _, _, _, _, _, .refine h, hf => by
-    obtain ⟨s, tps', hT, hs, ha⟩ := tr_adt_sortEq h hf
-    exact ⟨s, tps', by simpa only [unrefTy] using hT, hs, ha⟩
+    obtain ⟨s, tps', hT, hs⟩ := tr_adt_eqf h hf
+    exact ⟨s, tps', by simpa only [unrefTy] using hT, hs⟩
   | _, _, _, _, _, .perm hT ha _ _, hf => by
     obtain ⟨s, tps, Fs, hu, hF⟩ := valTy_adt_unref ha
     have h2 := foTy_of_unref hT; rw [hu] at h2
@@ -575,12 +569,16 @@ theorem tr_mc_hv {i : Ty} (s : Nat) (hn : ¬ foI P i) (hm : mcI P i)
 
 /-- The equality of values, and with it the operations of collections, keep the typed relation
 at any type. -/
-theorem tr_hv (hM : CallMono O P) (T : Ty) : ∀ s, HVr O P (TR O P T) n s := fun s =>
+theorem tr_hv (_hM : CallMono O P) (T : Ty) : ∀ s, HVr O P (TR O P T) n s := fun s =>
   rr_value_eq_s hO structural_tr (fun i hi s => tr_fo_hv hO hi s)
     (fun i s hn hm ih => tr_mc_hv hO s hn hm ih) (fun i f c tps xs d tps2 ys a' b' hf ha hb v hv => by
-    obtain ⟨s0, tps0, hT, hs, rfl⟩ := tr_adt_sortEq ha hf
-    rw [tr_eq_sortEqU hb hT hs]
-    exact ⟨n, fun m hm => (le_value_eq' hO (hM false _ _ hm) _ _).ok hv⟩) s T
+    obtain ⟨s0, tps0, hT, hs⟩ := tr_adt_eqf ha hf
+    have hB := tr_sortEq_unref hb hT hs
+    cases tr_sortEq_unref ha hT hs with
+    | base h => simp [baseV] at h
+    | adt _ _ heq _ =>
+      exact heq hs 1 0 (by omega) _ _ (by rw [rk_lt (by omega)]; exact tr_trk hB 0) n v hv
+    | perm hf' _ _ _ => rw [foTy_unref hf' rfl] at hs; cases hs) s T
 
 omit hO in
 theorem tr_hc (T : Ty) : ∀ a b, TR O P T a b → has_closure a = has_closure b :=
@@ -620,10 +618,10 @@ theorem tr_tuple_cases {Ts : List Ty} {a b : Value} (h : TR O P (.TupleType Ts) 
 theorem tr_adt_cases {s : Id} {tps : List Ty} {a b : Value} (h : TR O P (.ADTType s tps) a b) :
     ∃ c t xs ys Fs, a = .ADTV c t xs ∧ b = .ADTV c t ys ∧
       ctorTys (pCs P) (pSs P) s tps c = some Fs ∧ TRL O P (erase_all Fs) xs ys ∧
-      (sortEq (pSs P) s = true → ys = xs) := by
+      (sortEq (pSs P) s = true → ∀ d, EQg O P (Rk O P d) d s tps (.ADTV c t xs) (.ADTV c t ys)) := by
   cases h with
   | base h => simp [baseV] at h
-  | adt hF h heq => exact ⟨_, _, _, _, _, rfl, rfl, hF, h, heq⟩
+  | adt hF h heq hta => subst hta; exact ⟨_, _, _, _, _, rfl, rfl, hF, h, heq⟩
   | perm hT ha hb hc =>
     cases a <;> simp only [valTy, baseV, Bool.false_eq_true] at ha
     cases b <;> simp only [valTy, baseV, Bool.false_eq_true] at hb

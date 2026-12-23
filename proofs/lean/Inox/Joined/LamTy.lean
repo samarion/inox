@@ -765,6 +765,23 @@ theorem ctx_type_filter (f : Id → Bool) (x : Id) (hx : f x = true) : ∀ Γ : 
     · simp only [List.filter_cons]
       split <;> simp [ctx_type, hy, ctx_type_filter f x hx Γ]
 
+/-- A filter of a context of declared types has declared types. -/
+theorem declared_params_filter (ss : List ADTSort) (f : Param → Bool) : ∀ Γ : List Param,
+    declared_params ss Γ = true → declared_params ss (Γ.filter f) = true
+  | [], _ => rfl
+  | .Param y t :: Γ, h => by
+    simp only [declared_params, Bool.and_eq_true] at h
+    simp only [List.filter_cons]
+    split
+    · simp only [declared_params, h.1, declared_params_filter ss f Γ h.2, Bool.true_and]
+    · exact declared_params_filter ss f Γ h.2
+
+theorem declared_params_ints (ss : List ADTSort) : ∀ xs : List Id,
+    declared_params ss (xs.map fun y => Param.Param y .IntegerType) = true
+  | [] => rfl
+  | _ :: xs => by simp only [List.map_cons, declared_params, declared_type, declared_params_ints ss xs,
+      Bool.and_self]
+
 theorem mem_filter_param {f : Id → Bool} {Γ : List Param} {x : Id} {t : Ty}
     (h : Param.Param x t ∈ Γ.filter fun p => match p with | .Param y _ => f y) :
     Param.Param x t ∈ Γ ∧ f x = true := by
@@ -800,7 +817,8 @@ theorem admissible_lam_gt {O : Oracle} (hO : O.Sound) {P : Program} {L : List La
     (hgt : instances_ok P gt gt = true)
     (hpi : (param_types ps).all intOrBool = true)
     (hpe : erase_all (param_types ps) = erase_all Ts)
-    (hpure : pure_expr b = true)
+    (hpure : pure_expr (program_sorts P) b = true)
+    (hdecl : declared_params (program_sorts P) Γ = true)
     (hvs : ∀ x, x ∉ param_ids ps → occurs_free x b = true → ∃ v t, lookup_var vs x = .Ok v ∧
       ctx_type Γ x = some t ∧ value_checks O P gt L (erase t) v = true)
     (hty : type_of P gt [] (append_params (zip_params (param_ids ps) (param_types ps)) Γ) b =
@@ -852,11 +870,12 @@ theorem admissible_lam_gt {O : Oracle} (hO : O.Sound) {P : Program} {L : List La
       (append_params (zip_params (param_ids ps) (erase_all (subst_types [] (param_types ps)))) Γ') b)
       = true := by
     rw [subst_types_nil_ib _ hpi, erase_all_ib' _ hpi, hty', erase_erase]; simp [is_type]
-  simp only [Inox.Equivalent.eqv_refl, hgt, Bool.true_and, erase, value_checks, hpure,
+  simp only [Inox.Equivalent.eqv_refl, hgt, Bool.true_and, erase, value_checks, hpure, no_type_bindings,
     Bool.or_eq_true, Bool.and_eq_true]
   refine ⟨@decide_eq_true _ (@instDecidableEqList _ (Classical.decEq _) _ _) hpe', .inl (@decide_eq_true _ (Classical.propDecidable _) ⟨Γ', ?_⟩)⟩
-  simp only [hb, hc, Bool.true_and]
-  exact hty''
+  have hd' : declared_params (program_sorts P) Γ' = true := declared_params_filter _ _ Γ hdecl
+  simp only [hb, hc, hd', Bool.true_and, Bool.and_true]
+  simpa only [env_subst] using hty''
 
 theorem ctx_type_ints (x : Id) : ∀ (xs : List Id), x ∈ xs →
     ctx_type (xs.map fun y => Param.Param y .IntegerType) x = some .IntegerType
@@ -881,13 +900,13 @@ theorem admissible_int_lam_gt {O : Oracle} (hO : O.Sound) {P : Program} {L : Lis
     (hpi : (param_types ps).all intOrBool = true)
     (hsc : Inox.Scoped.inScope (param_ids ps ++ xs) b = true)
     (hpe : erase_all (param_types ps) = erase_all Ts)
-    (hpure : pure_expr b = true)
+    (hpure : pure_expr (program_sorts P) b = true)
     (hb : ∀ x, x ∈ xs → x ∉ param_ids ps → occurs_free x b = true →
       ∃ i, lookup_var vs x = .Ok (.IntV i))
     (hty : type_of P gt [] (append_params (zip_params (param_ids ps) (param_types ps))
       (xs.map fun y => Param.Param y .IntegerType)) b = some (erase U)) :
     admissible O P L (.FunctionType Ts U) (.ClosureV ps b (.Env [] vs)) = true := by
-  refine admissible_lam_gt hO hgt hpi hpe hpure (fun x hxp hxb => ?_) hty
+  refine admissible_lam_gt hO hgt hpi hpe hpure (declared_params_ints _ xs) (fun x hxp hxb => ?_) hty
   have hx : x ∈ xs := by
     have := Inox.Scoped.free_of_inScope hsc hxb
     simp only [List.mem_append] at this
@@ -900,7 +919,7 @@ theorem admissible_int_lam {O : Oracle} (hO : O.Sound) {P : Program} {L : List L
     (hpi : (param_types ps).all intOrBool = true)
     (hsc : Inox.Scoped.inScope (param_ids ps ++ xs) b = true)
     (hpe : erase_all (param_types ps) = erase_all Ts)
-    (hpure : pure_expr b = true)
+    (hpure : pure_expr (program_sorts P) b = true)
     (hb : ∀ x, x ∈ xs → x ∉ param_ids ps → occurs_free x b = true →
       ∃ i, lookup_var vs x = .Ok (.IntV i))
     (hty : type_of P [] [] (append_params (zip_params (param_ids ps) (param_types ps))
