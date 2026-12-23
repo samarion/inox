@@ -431,9 +431,6 @@ theorem StepsSemOk.and {Good K : SmtModel → Prop} {means : Term → SmtModel �
     exact ⟨SemOk.and h.1 (hk st List.mem_cons_self),
       StepsSemOk.and h.2 fun s hs => hk s (List.mem_cons_of_mem _ hs)⟩
 
-/-! ## The facts -/
-
-variable (G O P D S) in
 end Enables
 
 end Inox.Rules
