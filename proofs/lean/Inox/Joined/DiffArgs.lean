@@ -15,19 +15,19 @@ namespace Inox.Joined
 
 open Inox.Semantics Inox.Bridge Inox.Classes
 
-variable {O : Oracle} {P : Program}
+variable {O : Oracle} {P : Program} {br : ByResults}
 
 /-- Type-checked function values that aren't extensionally equal, whose parameters are of types that
 the semantics gives exactly the values of type-checked closures, differ at such arguments: one of
 them has no value there and the other has one, or both have values that aren't extensionally
 equal. -/
 theorem differ_args (hO : O.Sound) (hEC : O.ExtCoherent) (hE : IsExt P) {Ts : List Ty} {U : Ty}
-    (hTs : ArgsTold O P Ts) {f g : Value} (hf : TCV O P (.FunctionType Ts U) f)
-    (hg : TCV O P (.FunctionType Ts U) g) (hfg : O.ext_equal P f g = false) :
-    ∃ xs, TCVL O P Ts xs ∧
+    (hTs : ArgsVal O P Ts) {f g : Value} (hf : CVal O P (.FunctionType Ts U) f)
+    (hg : CVal O P (.FunctionType Ts U) g) (hfg : O.ext_equal P f g = false) :
+    ∃ xs, CVals O P Ts xs ∧
       ¬(((∀ a, ¬Has O P f xs a) ∧ ∀ c, ¬Has O P g xs c) ∨
         ∃ a c, Has O P f xs a ∧ Has O P g xs c ∧ O.ext_equal P a c = true) := by
-  have h := mt (ext_fn hO hEC hE hTs hf hg).2 (by simp [hfg])
+  have h := mt (ext_fn hO hEC hE hTs hf.1 hg.1).2 (by simp [hfg])
   simp only [not_forall] at h
   obtain ⟨xs, hxs, hn⟩ := h
   exact ⟨xs, hxs, hn⟩
@@ -69,18 +69,18 @@ theorem PDiff.wdiff {O : Oracle} {P : Program} {tot : Bool} {f g : Value} {xs : 
 differ at some arguments of type-checked closures (`PDiff`), whether or not they have values
 everywhere. -/
 theorem differ_args_partial (hO : O.Sound) {P' : Program} (hTW : O.TypingWF P') (hEC : O.ExtCoherent)
-    (hE : IsExt P) {Ts : List Ty} {U : Ty} (hTs : ArgsTold O P Ts) (hU : FoTy P U)
-    {f g : Value} (hf : TCV O P (.FunctionType Ts U) f) (hg : TCV O P (.FunctionType Ts U) g)
+    (hE : IsExt P) {Ts : List Ty} {U : Ty} (hTs : ArgsVal O P Ts) (hU : FoTy P U)
+    {f g : Value} (hf : CVal O P (.FunctionType Ts U) f) (hg : CVal O P (.FunctionType Ts U) g)
     (hfg : O.ext_equal P f g = false) :
-    ∃ xs, TCVL O P Ts xs ∧ PDiff O P f g xs := by
+    ∃ xs, CVals O P Ts xs ∧ PDiff O P f g xs := by
   obtain ⟨xs, hxs, hn⟩ := differ_args hO hEC hE hTs hf hg hfg
   refine ⟨xs, hxs, ?_⟩
   by_cases hA : ∃ a, Has O P f xs a
   · by_cases hC : ∃ c, Has O P g xs c
     · obtain ⟨a, ha⟩ := hA
       obtain ⟨c, hc⟩ := hC
-      refine .inr (.inr ⟨a, c, ha, hc, value_eq_of_ext_false hO hEC hU (has_tcv hO hTW hf hxs ha)
-        (has_tcv hO hTW hg hxs hc) ?_⟩)
+      refine .inr (.inr ⟨a, c, ha, hc, value_eq_of_ext_false hO hEC hU (has_val hO hTW hf hxs ha).1
+        (has_val hO hTW hg hxs hc).1 ?_⟩)
       cases h : O.ext_equal P a c
       · rfl
       · exact absurd (.inr ⟨a, c, ha, hc, h⟩) hn

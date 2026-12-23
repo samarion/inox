@@ -137,7 +137,7 @@ def totalCands (R : InputRead) (r : TermSteps) (L : Link) : List SmtTerm :=
 /-- The calls among `C` that have values, given that those of `J` and `K` have
 some, after `K`: the applications of function values under total functions, and the calls of the
 functions whose bodies have values with them, `n` times over. -/
-def totalIter (R : InputRead) (r : TermSteps) (L : Link) (Ca Cd : List SmtTerm)
+def totalIter [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (Ca Cd : List SmtTerm)
     (J : List (SmtTerm × SmtTerm)) :
     Nat → List (SmtTerm × SmtTerm) → List (SmtTerm × SmtTerm)
   | 0, K => K
@@ -148,7 +148,7 @@ def totalIter (R : InputRead) (r : TermSteps) (L : Link) (Ca Cd : List SmtTerm)
 
 /-- The calls that have values where their guards hold, other than those of `J`: `totalApps` adds
 applications of function values only under total functions. -/
-def totalK (R : InputRead) (r : TermSteps) (L : Link) (J : List (SmtTerm × SmtTerm)) :
+def totalK [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (J : List (SmtTerm × SmtTerm)) :
     List (SmtTerm × SmtTerm) :=
   let C := totalCands R r L
   let D := dataOf r
@@ -215,14 +215,14 @@ theorem viaClauses_hold (hty : LogosTyping) {M : SmtModel} (hw : model_wf M) {B 
     · next h => cases hc; exact key w (h ▸ hzw.symm)
     · cases hc
 
-theorem totalIter_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link)
+theorem totalIter_interps [ByResults] (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link)
     (Ca Cd : List SmtTerm) (J : List (SmtTerm × SmtTerm)) : ∀ (n : Nat) (K : _),
     totalIter { R with interps := is } r L Ca Cd J n K = totalIter R r L Ca Cd J n K
   | 0, _ => rfl
   | n + 1, K => by
     simp only [totalIter, totalApps_interps, linkVals_interps, totalIter_interps R is r L Ca Cd J n]
 
-theorem totalK_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link)
+theorem totalK_interps [ByResults] (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link)
     (J : List (SmtTerm × SmtTerm)) :
     totalK { R with interps := is } r L J = totalK R r L J := by
   simp only [totalK, totalIter_interps, totalCands]
@@ -268,7 +268,7 @@ theorem inv_defCalls (hO : O.Sound) (hty : LogosTyping) (hF : FoData (dataOf r))
   · rwa [← hh.1, hsp] at h
 
 /-- The calls of `modelCalls` have values. -/
-theorem inv_modelCalls {M : SmtModel} {V : ValSig} (hvals : ValsOk (dataOf r) M V.vals)
+theorem inv_modelCalls [ByResults] {M : SmtModel} {V : ValSig} (hvals : ValsOk (dataOf r) M V.vals)
     (hG : Inox.Rules.TysGraph (L.mngC O (linkCd O R.program) R) G (dataOf r) O R.program (L.sig R).cmap
       (L.fnCodes O (linkCd O R.program) R (codesT O R.program (linkCd O R.program))) L.tys)
     (hL : LinkTruth O R r L G) (C : List SmtTerm) :
@@ -326,7 +326,7 @@ theorem defClauses_hold (hO : O.Sound) (hty : LogosTyping)
   · cases h
 
 /-- The calls of `totalK` have values where their guards hold. -/
-theorem inv_totalK (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program)
+theorem inv_totalK [ByResults] [PerLink O R L] (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program)
     (hty : LogosTyping) (hsrc : sourceCheck r = true)
     (hKi : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' →
       (L.sig R).cmap d tps' = some c' → c = d)

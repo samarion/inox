@@ -25,6 +25,8 @@ open Inox.Extend Inox.TypedTerms Inox.Fresh
 set_option linter.unusedSectionVars false
 set_option linter.concreteInstances false
 
+variable [ByResults]
+
 /-! ## The lambdas of the query -/
 
 /-- Inox types the closures of the lambda that the variable `c` of the query names, and the link
@@ -238,7 +240,7 @@ theorem clLamRefs_hold [Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) {R : 
   have hval := hV c C hc _ hcv
   have htyE : O.has_type R.program (.Env [] []) (.ClosureV ps b (.Env [] ws0))
       (erase (L.dTy R h)) = true := by
-    rw [Link.dTy, hT]; exact hty hB.1 []
+    rw [Link.dTy, hT]; exact hty.1 hB.1 []
   refine ⟨rfl, rfl, .ClosureV ps b (.Env [] ws0), _, ⟨hval, hA, ⟨htyE, ?_⟩, ?_⟩, fun T hd => ?_⟩
   · cases clo <;> simp only [Bool.false_eq_true, ↓reduceIte]
     · exact vk_code_of (codesAt_some hB1) ⟨hb1, rfl⟩

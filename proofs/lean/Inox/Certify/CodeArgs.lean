@@ -26,7 +26,7 @@ open Inox.Extend Inox.TypedTerms Inox.Fresh
 /-- The conditions under which one of the terms `us` may not hold the lowering of an argument of the
 function `h` of the link that applies codes, of the types `As` of the query, in several ways, given
 the terms `gs`, each of its type unless one of its conditions holds. -/
-def codeArgsAt (R : InputRead) (r : TermSteps) (L : Link) (V : ValSig)
+def codeArgsAt [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (V : ValSig)
     (gs : List (List SmtTerm × TRef)) (h : Id) (As : List Ty) (us : List SmtTerm) : List (List SmtTerm) :=
   match L.appTy R h, (L.sig R).apps h with
   | some (.FunctionType Ts _), some (ks, _) =>
@@ -56,7 +56,7 @@ def witValues (R : InputRead) (r : TermSteps) (L : Link) (ps : List (Sig × Sig)
 
 /-- The clauses of the failures of the applications of codes to arguments that are function values,
 and to those of `ws`, where the terms `gs` are of their types unless one of their conditions holds. -/
-def codeArgClauses (R : InputRead) (r : TermSteps) (L : Link) (J : List (SmtTerm × SmtTerm))
+def codeArgClauses [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (J : List (SmtTerm × SmtTerm))
     (gs : List (List SmtTerm × TRef)) (ws : List ArgWit) : List SmtTerm :=
   let ps := failPairsOf (sigsR r) L.nf
   let V := linkVals R r L J
@@ -66,7 +66,7 @@ def codeArgClauses (R : InputRead) (r : TermSteps) (L : Link) (J : List (SmtTerm
         !(lamCodeFailOkB true R r { L with ur := [] } q.eq &&
           lamCodeFailOkB true R r (L.withRefs R r) q.eq)) (scriptTerms r)
 
-theorem codeArgClauses_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link)
+theorem codeArgClauses_interps [ByResults] (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link)
     (J : List (SmtTerm × SmtTerm)) (gs : List (List SmtTerm × TRef)) (ws : List ArgWit) :
     codeArgClauses { R with interps := is } r L J gs ws = codeArgClauses R r L J gs ws := by
   have h1 : ∀ V, codeArgsAt { R with interps := is } r L V gs = codeArgsAt R r L V gs := fun V => by
@@ -85,7 +85,7 @@ section
 variable [FunTyping] {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link}
 
 /-- One of the conditions of `codeArgsAt` holds, or the terms hold arguments of the function. -/
-theorem codeArgsAt_ok (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program)
+theorem codeArgsAt_ok [ByResults] [PerLink O R L] (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program)
     (hty : LogosTyping) (hsrc : sourceCheck r = true)
     (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L)) {env : Env} {M : SmtModel}
     (hG : Inox.Rules.TysGraph (L.mngC O (linkCd O R.program) R) G (dataOf r) O R.program (L.sig R).cmap
@@ -143,7 +143,7 @@ theorem codeArgsAt_ok (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.pro
   · exact .inr ⟨ws', hws', hus', .inr ⟨ks, k, vs, hk, hvh, hvks⟩⟩
 
 /-- What `witValues` says holds where the model takes the arguments of `ws`. -/
-theorem witValues_ok (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program)
+theorem witValues_ok [ByResults] [PerLink O R L] (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program)
     (hty : LogosTyping) (hS : SigOk (dataOf r) (sigsR r)) (hL : LinkTruth O R r L G) {M : SmtModel}
     (hw : model_wf M) (hC : ∀ m, CallsOk G O (linkProgram R r L) (dataOf r) (sigsR r) m M)
     {ps : List (Sig × Sig)} (hps : ∀ p ∈ ps, FailPair G (sigsR r) p) {ws : List ArgWit}
@@ -184,7 +184,7 @@ theorem witValues_ok (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.prog
   simp only [__smtx_model_eval, failPair_called hS hC (hps p hp) hcl]
   rfl
 
-theorem codeArgClauses_ok (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program)
+theorem codeArgClauses_ok [ByResults] [PerLink O R L] (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program)
     (hty : LogosTyping) (hsrc : sourceCheck r = true)
     (hS : SigOk (dataOf r) (sigsR r)) (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L))
     (hG : Inox.Rules.TysGraph (L.mngC O (linkCd O R.program) R) G (dataOf r) O R.program (L.sig R).cmap

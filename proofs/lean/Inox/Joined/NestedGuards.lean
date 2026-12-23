@@ -39,7 +39,7 @@ namespace Inox.Joined
 open Inox.Semantics Inox.Bridge Inox.Classes Inox.Lowered Inox.Local
 
 set_option linter.unusedSectionVars false
-variable {O : Oracle} {P : Program}
+variable {O : Oracle} {P : Program} {br : ByResults} [NotByResults]
 
 /-- The oracle whose answers hold wherever determination doesn't say otherwise. -/
 noncomputable def openO (O : Oracle) : Oracle := O.withAnswers (openAns O)
@@ -49,16 +49,16 @@ theorem sameO_fo_oracle {O' : Oracle} {T : Ty}
     (hT : foTy (pSs P) (foSorts (pCs P) (pSs P)) T = true) {a b : Value} (h : SameO O P T a b) :
     SameO O' P T a b := by
   have hc := sameW_fo (Ws := (· = O)) rfl hT h
-  have ha := tcv_valTy (sameO_self h).1
-  have hb := tcv_valTy (sameO_self h).2
+  have ha := tcv_valTy (sameO_self h).1.1
+  have hb := tcv_valTy (sameO_self h).2.1
   exact sameO_tr (.perm hT ha hb hc) (.perm hT hb ha hc.symm)
-    (tcv_oracle (sameO_self h).1) (tcv_oracle (sameO_self h).2)
+    (val_fo hT (tcv_oracle (sameO_self h).1.1)) (val_fo hT (tcv_oracle (sameO_self h).2.1))
 
 /-- Values of type-checked closures are of their own class, with every oracle. -/
 theorem relTs_tcvl {O' : Oracle} : ∀ {Ts : List Ty} {xs : List Value}, TCVL O P Ts xs →
     RelTs (SameO O' P) Ts xs xs
   | _, _, .nil => trivial
-  | _, _, .cons h t => ⟨sameO_refl (tcv_oracle h), relTs_tcvl t⟩
+  | _, _, .cons h t => ⟨sameO_refl (.off (tcv_oracle h)), relTs_tcvl t⟩
 
 mutual
 /-- The types whose predicates type check in `Γ`, and that have refinements at the top, in the
@@ -187,9 +187,9 @@ theorem open_env : ∀ (T : Ty) {Γ : List (Id × Ty)}, PredEnvOk P GT Γ T → 
     refine open_of_rhs hTW ?_
     simp only [Oracle.rhsWith, Bool.and_eq_true, env_bind] at h ⊢
     have hv := tcv_oracle (O' := openO O) (tcv_of_open hO hTW hT.2.2 h.1)
-    have hE' := cenv_cons hE x (sameO_refl hv)
+    have hE' := cenv_cons hE x (sameO_refl (.off hv))
     exact ⟨open_env B hT.1 hE h.1, open_of_evals hO hTW
-      ((evals_cenv (runs_withAnswers hO (openAns_consistent hTW)) hGT hT.2.1 hE').1
+      ((evals_cenv NotByResults.off (runs_withAnswers hO (openAns_consistent hTW)) hGT hT.2.1 hE').1
         (evals_of_open hO hTW hGT hT.2.1 (cenv_self hE').1.tenvq h.2))⟩
   | .TupleType Ts, Γ, hT, E1, E2, v, hE, h => by
     simp only [PredEnvOk] at hT
@@ -257,7 +257,7 @@ theorem open_envS : ∀ (ps : List Param) (U : Ty) {Γ : List (Id × Ty)}, PredE
       simp only [Oracle.rhsWith, Bool.and_eq_true, env_bind] at h ⊢
       have hv := tcv_oracle (O' := openO O) (tcv_of_open hO hTW hT.2.1 h.1)
       exact ⟨open_env T hT.1 hE h.1,
-        open_envS ps U hT.2.2 hU (cenv_cons hE x (sameO_refl hv)) h.2⟩
+        open_envS ps U hT.2.2 hU (cenv_cons hE x (sameO_refl (.off hv))) h.2⟩
 end
 
 /-- `open_env` of the arguments of a dependent function. -/
@@ -279,7 +279,7 @@ theorem open_envP : ∀ (ps : List Param) {Γ : List (Id × Ty)}, PredEnvOkP P G
       simp only [Oracle.rhsWith, Bool.and_eq_true, env_bind] at h ⊢
       have hv := tcv_oracle (O' := openO O) (tcv_of_open hO hTW hT.2.1 h.1)
       exact ⟨open_env hO hTW hGT T hT.1 hE h.1,
-        open_envP ps hT.2.2 (cenv_cons hE x (sameO_refl hv)) h.2⟩
+        open_envP ps hT.2.2 (cenv_cons hE x (sameO_refl (.off hv))) h.2⟩
 
 end Open
 
@@ -362,7 +362,7 @@ theorem cenv_bind {Γ : List (Id × Ty)} {E1 E2 : List Binding} (h : CEnv O P Γ
     · rename_i bs1 hbs
       cases hb
       simp only [param_ids, param_types, List.zip_cons_cons, List.cons_append, append_env]
-      exact cenv_cons (cenv_bind h hvs hbs) x (sameO_refl hv)
+      exact cenv_cons (cenv_bind h hvs hbs) x (sameO_refl (.off hv))
     all_goals cases hb
 
 /-- The components of tuples of one class are of one class. -/
@@ -564,7 +564,7 @@ theorem has_type_csame : ∀ (T : Ty) {er opn both same : Bool} {Γ : List (Id �
     have hself := cenv_self hE'
     simp only [env_bind] at hu ⊢
     exact (holds_iff_evals hO hTW hGT hT.2.1 hself.2.tenvq).2
-      ((evals_cenv (runs_of_sound hO hTW) hGT hT.2.1 hE').1
+      ((evals_cenv NotByResults.off (runs_of_sound hO hTW) hGT hT.2.1 hE').1
         ((holds_iff_evals hO hTW hGT hT.2.1 hself.1.tenvq).1 hu.2))
   | .TupleType Ts, er, opn, both, same, Γ, hT, hb, hbo, het, E1, E2, u, v, hs, hE, hEM, hM, hS,
       htv, hu, hv => by

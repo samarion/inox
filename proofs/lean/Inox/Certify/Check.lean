@@ -3,6 +3,7 @@ import Inox.Certify.Hints
 import Inox.Certify.OpReadings
 import Inox.Certify.Share
 import Inox.Joined
+import Inox.Joined.PerLinkCheck
 import Inox.LamInput
 import Inox.LamExt
 import Inox.LamSetMem
@@ -135,9 +136,11 @@ def startChoices (r : TermSteps) : List (List (Term × Term)) :=
   if r.starts.isEmpty then [[]] else [r.starts, []]
 
 /-- Whether the query of `r` reads as expressions of its program, and `L` links these with the input
-`R`: what the rules theorem has of the input. -/
-def linkedCheck (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
-  sourceCheck r && plainCheck r && linkCheck R r L && typedCheck R r L && fnTCheck R r L
+`R`: what the rules theorem has of the input. Where the classes of function values go by results, the
+link reads types of function values that these speak of (`perLinkOk`). -/
+def linkedCheck [ByResults] (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
+  sourceCheck r && plainCheck r && linkCheck R r L && typedCheck R r L && fnTCheck R r L &&
+    perLinkOk R L
 
 /-- `r` with the marks that its functions never get stuck of those that don't, given that the calls
 of those marked don't (`safeCheck`, `safeFree`): those that don't pass lose their marks until none
@@ -176,7 +179,7 @@ each choice of the meanings of their targets (`startChoices`): with the function
 stuck marked (`markSafe`), the typing symbols of the link as guards of the instances of quantifiers,
 and in an order where each target comes with what it means (`arranged`). The counterexamples of the query that aren't shown to be ones are read as any
 constants. -/
-def choicesOf (R : InputRead) (r : TermSteps) (L : Link) : List TermSteps :=
+def choicesOf [ByResults] (R : InputRead) (r : TermSteps) (L : Link) : List TermSteps :=
   let rg : TermSteps := { markSafe R r L with guards := L.guardSyms }
   let rk : TermSteps := { rg with skolems := if cxsOk R rg L then r.skolems else [] }
   (startChoices r).map fun starts => Inox.Rules.arranged { rk with starts }
@@ -188,7 +191,7 @@ holds in the intended model of the steps, for one of the choices of the meanings
 (`choicesOf`). A fact holds because a rule covers it, or because it follows from the facts before
 it, with the counterexamples of the query and the refinements of the members of the sets of the
 input (`coverAll`). -/
-def linkedWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R : InputRead) :
+def linkedWhy [ByResults] (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R : InputRead) :
     Option String :=
   let L0 := Link.choose certificate checked R r
   -- the input extended by the parts of its sets and maps that the query names
@@ -207,7 +210,7 @@ def linkedWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R 
 
 /-- The arms of the input with bags: those of the encoded input `Re` (`linkedWhy`), where a solution
 of the input `R0` gives one of `Re` (`Inox.BagInput.check`). -/
-def bagsWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R0 : InputRead) :
+def bagsWhy [ByResults] (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R0 : InputRead) :
     Option String :=
   let encoded := encodedInput certificate
   match readInput encoded false false true with
@@ -221,7 +224,7 @@ def bagsWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R0 :
 
 /-- The arms of the terms `r` that Logos reads from the certificate: those of each reading of the
 input linked with the query, and that of its bags. -/
-def termsWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) : Option String :=
+def termsWhy [ByResults] (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) : Option String :=
   if !(r.trusted.isEmpty && sourceCheck r) then none else
   match readInputKinds certificate with
   | .ok (R0, sigsAt, plain) =>
@@ -231,7 +234,7 @@ def termsWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) : Op
 
 /-- `termsWhy` of the reading of the script with the hints `tups` and `h`, and, where its
 counterexamples have typings that their unrolling closes, of the reading that closes them. -/
-def foldsWhy (certificate : Logos.Sexp) (checked : Checked) (tups : List SmtEval.native_String)
+def foldsWhy [ByResults] (certificate : Logos.Sexp) (checked : Checked) (tups : List SmtEval.native_String)
     (h : FnHints) : Option String :=
   match termSteps checked tups h with
   | .ok r =>
@@ -244,7 +247,7 @@ def foldsWhy (certificate : Logos.Sexp) (checked : Checked) (tups : List SmtEval
 
 /-- `foldsWhy` of the reading with the conclusions of negated instances as source expressions,
 and, where it has some, of the reading without them. -/
-def hintedWhy (certificate : Logos.Sexp) (checked : Checked) (tups : List SmtEval.native_String)
+def hintedWhy [ByResults] (certificate : Logos.Sexp) (checked : Checked) (tups : List SmtEval.native_String)
     (h : FnHints) : Option String :=
   foldsWhy certificate checked tups h <|>
     match termSteps checked tups h with
@@ -271,7 +274,7 @@ def inputWhy (certificate : Logos.Sexp) : Option String :=
 /-- Why the input of the certificate has no solution of the proofs (`InputSolution`), where a
 theorem that trusts nothing says so: the first arm that applies, over the readings of the script
 and of the input. -/
-def inputSolutionWhy (certificate : Logos.Sexp) : Option String :=
+def inputSolutionWhy [ByResults] (certificate : Logos.Sexp) : Option String :=
   match accept certificate with
   | .ok checked =>
     (hintsOf certificate checked).findSome? (fun (tups, h) => hintedWhy certificate checked tups h) <|>
@@ -282,10 +285,21 @@ def inputSolutionWhy (certificate : Logos.Sexp) : Option String :=
 so (`inputSolutionWhy`), including on inputs that assume a proposition (`PropAssume`). The types of
 tuples whose components the script gives the same sorts share a datatype (`shareTuples`). -/
 def certifyWhy (certificate : Logos.Sexp) : Option String :=
+  let _ : ByResults := ⟨false⟩
   inputSolutionWhy (shareTuples certificate)
 
 /-- Whether a theorem that trusts nothing says that the input of the certificate has no solution
 (`certify_sound`, `certify_sound_sem`). -/
 def certify (certificate : Logos.Sexp) : Bool := (certifyWhy certificate).isSome
+
+/-- `certifyWhy` with the classes of the function values that have the same results, which `total`
+functions that take functions ask for. -/
+def certifyWhyTotal (certificate : Logos.Sexp) : Option String :=
+  let _ : ByResults := ⟨true⟩
+  inputSolutionWhy (shareTuples certificate)
+
+/-- `certify` with the classes of the function values that have the same results
+(`certifyTotal_sound`). -/
+def certifyTotal (certificate : Logos.Sexp) : Bool := (certifyWhyTotal certificate).isSome
 
 end Inox.Certify

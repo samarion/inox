@@ -1625,13 +1625,15 @@ theorem vr_prim {K : CMap} {C : Codes} {v v' : Value} (h : VR K C v v') (hp : Is
 
 /-- The codes that the function values passed to each dispatcher may have, each code for the function
 value that it stands for there (`ct`). `wk` gives the
-types that the variables of the query that witness function values are coded at. -/
+types that the variables of the query that witness function values are coded at. An integer that is
+the code of no function value stands for the default one at the types of `df`. -/
 structure DCodes where
   ct : Id → Int → Value → Bool
   wk : List (Id × Ty)
+  df : Ty → Prop := fun _ => True
 
 /-- No check of the codes. -/
-def DCodes.all : DCodes := ⟨fun _ _ _ => true, []⟩
+def DCodes.all : DCodes := { ct := fun _ _ _ => true, wk := [] }
 
 /-- The codes `C` of the dispatcher `h`, for the function values that `CT` accepts them for: those
 that the function values passed where `h` applies them may have. -/

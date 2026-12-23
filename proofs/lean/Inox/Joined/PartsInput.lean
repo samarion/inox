@@ -438,7 +438,7 @@ def Link.addParts (L : Link) (ds : List PartDef) : Link :=
 its extension by the parts of definitions of `partsCheck`, and then by the arguments of definitions
 of `diffsCheckP`, has none whose values are the parts of the sets and maps and are where the
 function values of the definitions differ if they do. -/
-theorem no_solution_withParts (hO : O.Sound) (hEC : O.ExtCoherent)
+theorem no_solution_withParts [ByResults] (hO : O.Sound) (hEC : O.ExtCoherent)
     {R : InputRead} {L : Link} {ps : List PartDef} {ds : List DiffDef} (hps : partsCheck R ps = true)
     (hok : diffsCheckP (R.addParts ps) ds = true) (hE : ds = [] ∨ (R.addParts ps).extEq = true)
     (hL : L.parts = ps)
@@ -446,7 +446,11 @@ theorem no_solution_withParts (hO : O.Sound) (hEC : O.ExtCoherent)
       InputRead.InterpsTyped O { (R.addParts ps).addVarsL ds with interps := is } →
       O.TypingWF { (R.addParts ps).addVarsL ds with interps := is }.program →
       ∀ vs, WitFIn O { (R.addParts ps).addVarsL ds with interps := is } (L.addWits ds) vs →
-        ¬ InputSolution O { (R.addParts ps).addVarsL ds with interps := is } vs) :
+        ¬ InputSolution O { (R.addParts ps).addVarsL ds with interps := is } vs)
+    (hR : ByResults.on → ∀ (is : List Interpretation),
+      InputRead.InterpsTyped O { R.addParts ps with interps := is } →
+      O.TypingWF { R.addParts ps with interps := is }.program →
+      ResultsOk O { R.addParts ps with interps := is }.program) :
     ∀ (is : List Interpretation), InputRead.InterpsTyped O { R with interps := is } →
       O.TypingWF { R with interps := is }.program →
       ∀ vs, ¬ InputSolution O { R with interps := is } vs := by
@@ -455,7 +459,7 @@ theorem no_solution_withParts (hO : O.Sound) (hEC : O.ExtCoherent)
   obtain ⟨xs, cs, h1, h2, h3⟩ := inputSolution_addParts hO ps (R := { R with interps := is }) hTW
     (by rw [partsCheck_interps]; exact hps) hsol hbs
   rw [addParts_interps] at h1 h2
-  refine no_solution_withWits hO hEC (R := R.addParts ps) (L := L) hok hE h is ?_ ?_ _
+  refine no_solution_withWits hO hEC (R := R.addParts ps) (L := L) hok hE hR h is ?_ ?_ _
     (fun bs' hbs' cs' d hd => ?_) h1
   · rw [← addParts_interps]; exact interpsTyped_addParts ps hit
   · rw [← addParts_interps, (addParts_same ps _).1]; exact hTW

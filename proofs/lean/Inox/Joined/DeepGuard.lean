@@ -131,7 +131,7 @@ end
 section
 variable [FunTyping]
 attribute [local instance] FunCodes.classes
-variable {O : Oracle} {cd : Ty → Value → Int}
+variable {O : Oracle} {cd : Ty → Value → Int} {br : ByResults} [NotByResults]
 
 /-- **What a type check says of an argument with function values inside.** An argument of a type of
 sets, maps and tuples whose contracts are of `deepOk`, at whose lowering the typing symbol of the type
