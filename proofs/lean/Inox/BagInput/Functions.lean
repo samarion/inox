@@ -36,8 +36,9 @@ structure FnsEncoded (O : Oracle) (C : Coverage) (R0 Re : InputRead) (plain : Ty
       OwnedC O Re.program C.names (relOf O C R0 Re) (elemTy C.elems) i)
       (fun t k => (atTy (elemTy C.elems) Te t, k) ∈ C.fnKinds) t k → erase t = t →
         plain (encTy C.names (O.resolve tys t))
-  elems : ∀ i, C.sig.sig.quant i = true → ∀ v v', relOf O C R0 Re i v v' →
+  elems : ∀ i, C.sig.sig.quant i = true → ∀ gt v v', relOf O C R0 Re i v v' →
     O.has_type R0.program (.Env [] []) v (elemTy C.elems i) = true →
+    ValChecks O Re.program gt (encTy C.names (elemTy C.elems i)) v' →
       O.has_type Re.program (.Env [] []) v' (encTy C.names (elemTy C.elems i)) = true
   congr : ∀ t k, (t, k) ∈ C.fnKinds → CongrFwd O R0.program Re.program C.names (relOf O C R0 Re)
     (fun _ => veq O R0.program) (elemTy C.elems) (fun _ => False) C.sig.sig t k

@@ -931,12 +931,29 @@ theorem cons_pairC (hO : O.Sound) {tys tys' : List TypeBinding} {t t' : Ty} {ts 
     ⟨_, _, rfl, pA gt vars vars' _ _ r1 h1 hc.tuple.1, pr gt vars vars' _ _ r2 h2 (by
       rw [hO.resolve]; simpa only [erase] using hc.tuple.2)⟩
 
+/-- `elem_pair` for the values of `P` that check, where those that relate to elements `i`, to typed
+values, and check are typed. -/
+theorem elem_pairC (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) {tys tys' : List TypeBinding}
+    {i : Nat} {A A' : Ty} {k : Kind} (hq : S.quant i = true) (hk : BagKind S i k)
+    (eS : O.resolve tys A = T0 i) (eP : O.resolve tys' A' = encTy N (T0 i))
+    (he : ∀ gt v v', R i v v' → O.has_type Ps (.Env [] []) v (T0 i) = true →
+      ValChecks O P gt (encTy N (T0 i)) v' →
+      O.has_type P (.Env [] []) v' (encTy N (T0 i)) = true) :
+    PairTypedC O Ps P N R E T0 Ko S tys tys' A A' k := by
+  intro gt vars vars' v v' hr hv hc
+  have hA := hB.typed i hq
+  rw [hA.tyS.same tys vars _ v eS] at hv
+  rw [hA.tyP.same tys' vars' _ v' eP]
+  rw [eP, hA.tyP.erased] at hc
+  exact he gt v v' (rel_bagKind hB.toBaseCore hk hr) hv hc
+
 /-- `arg_pair` for the values of `P` that check, where the elements of the bags in the type that
 relate and check are typed (`OwnedC`). -/
 theorem arg_pairC (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
     (hC : Inox.CallPred.Same S.calls Ps P) {Te : Nat → Ty → Prop} {tys tys' : List TypeBinding}
     (hT : TysAt O N Te T0 tys tys')
-    (he : ∀ i, S.quant i = true → ∀ v v', R i v v' → O.has_type Ps (.Env [] []) v (T0 i) = true →
+    (he : ∀ i, S.quant i = true → ∀ gt v v', R i v v' → O.has_type Ps (.Env [] []) v (T0 i) = true →
+      ValChecks O P gt (encTy N (T0 i)) v' →
       O.has_type P (.Env [] []) v' (encTy N (T0 i)) = true)
     {t : Ty} {k : Kind} (h : ArgTy S N Te t k)
     (ho : BagsOf (fun A => ∀ i, Te i A → OwnedC O P N R T0 i) t) :
@@ -955,8 +972,8 @@ theorem arg_pairC (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
   induction h with
   | @elem i t k h hq hk =>
     have e := hB.erased i
-    exact (elem_pair hB hq hk (by rw [hT.1 i _ h, e, hB.closed])
-      (by rw [hT.2.1 i _ h, erase_enc, e, enc0]) (he i hq)).checked
+    exact elem_pairC hB hq hk (by rw [hT.1 i _ h, e, hB.closed])
+      (by rw [hT.2.1 i _ h, erase_enc, e, enc0]) (he i hq)
   | refine _ ih =>
     rw [hO.resolve, encTy, hO.resolve tys']
     simp only [BagsOf] at ho

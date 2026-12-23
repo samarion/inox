@@ -170,8 +170,9 @@ theorem Coverage.oneWay {C : Coverage} (hC : C.Ok) {O : Oracle} {Ps P : Program}
       FnsTy C.sig.sig C.names (TeOf Te) (fun A => ∀ i, TeOf Te i A →
         OwnedC O P C.names R (elemTy C.elems) i) (fun t k => (atTy (elemTy C.elems) Te t, k) ∈ C.fnKinds)
         t k → erase t = t → plain (encTy C.names (O.resolve tys t)))
-    (he : ∀ i, C.sig.sig.quant i = true → ∀ v v', R i v v' →
+    (he : ∀ i, C.sig.sig.quant i = true → ∀ gt v v', R i v v' →
       O.has_type Ps (.Env [] []) v (elemTy C.elems i) = true →
+      ValChecks O P gt (encTy C.names (elemTy C.elems i)) v' →
         O.has_type P (.Env [] []) v' (encTy C.names (elemTy C.elems i)) = true)
     (how : ∀ i ∈ C.own, OwnedC O P C.names R (elemTy C.elems) i)
     (ha : ∀ t k, C.FnsAt O t k → CongrFwd O Ps P C.names R E (elemTy C.elems) Ko C.sig.sig t k ∧

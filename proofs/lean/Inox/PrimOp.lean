@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.FEval
+import Inox.PrimValid
 
 /-!
 # Operators on primitive values
@@ -28,10 +29,17 @@ inductive PrimC where
   | rm
 deriving DecidableEq
 
-/-- Whether a value is of a class. -/
+/-- Whether a value is a valid value of a class: a character of a code below 65536, a reduced
+fraction, a string of valid characters, a bit vector whose bits are below its width, and, at widths
+of at least one bit of exponent and two of significand, a floating-point value whose bits are below
+its width and canonical. These are the values of the types of the class. -/
 def PrimC.has : PrimC → Value → Bool
-  | .unit, .UnitV | .char, .CharV _ | .real, .RealV _ _ | .string, .StringV _ | .bv, .BVV _ _ _
-  | .fp, .FPV _ _ _ | .rm, .RoundingModeV _ => true
+  | .unit, .UnitV | .rm, .RoundingModeV _ => true
+  | .char, .CharV c => decide (0 ≤ c ∧ c < 65536)
+  | .real, .RealV n d => decide (0 < d ∧ gcd (abs n) d = 1)
+  | .string, .StringV cs => valid_chars cs
+  | .bv, .BVV _ w x => decide (0 ≤ x ∧ x < pow2 w)
+  | .fp, .FPV e s x => decide (1 ≤ e → 2 ≤ s → (0 ≤ x ∧ x < pow2 (e + s)) ∧ fp_canonical e s x = x)
   | _, _ => false
 
 /-- The kinds of the operands and results of the operators on primitive values. -/
@@ -52,9 +60,10 @@ on operands of any scalar type has its operands at any kind `k` of `PrimK`, and 
 kind of the type that `type_of` gives it: where the kinds of the values of its operands don't fit,
 it is stuck in the input and in its encoding alike. -/
 inductive PrimOp : Expr → Expr → List Expr → List Expr → List PrimK → PrimK → Prop where
-  | char (c : Int) : PrimOp (.CharLiteral c) (.CharLiteral c) [] [] [] (.prim .char)
+  | char {c : Int} (h : 0 ≤ c ∧ c < 65536) : PrimOp (.CharLiteral c) (.CharLiteral c) [] [] [] (.prim .char)
   | unit : PrimOp .UnitLiteral .UnitLiteral [] [] [] (.prim .unit)
-  | fpLit (e s b : Int) : PrimOp (.FPLiteral e s b) (.FPLiteral e s b) [] [] [] (.prim .fp)
+  | fpLit {e s b : Int} (h : 0 ≤ b ∧ b < pow2 (e + s)) :
+      PrimOp (.FPLiteral e s b) (.FPLiteral e s b) [] [] [] (.prim .fp)
   | rne : PrimOp .RoundNearestTiesToEven .RoundNearestTiesToEven [] [] [] (.prim .rm)
   | rna : PrimOp .RoundNearestTiesToAway .RoundNearestTiesToAway [] [] [] (.prim .rm)
   | rtp : PrimOp .RoundTowardPositive .RoundTowardPositive [] [] [] (.prim .rm)
@@ -236,28 +245,68 @@ theorem arith_class {c : PrimC} {a v : Value} (ha : c.has a = true)
     c.has v = true := by
   cases a <;> cases c <;> simp only [PrimC.has, Bool.false_eq_true] at ha <;>
     rcases h with ⟨b, h⟩ | ⟨b, h⟩ | ⟨b, h⟩ | ⟨b, h⟩ | ⟨b, h⟩ | ⟨b, h⟩ | h <;>
-    simp only [arith_plus, arith_minus, arith_times, arith_rem, arith_mod, arith_div, arith_neg,
-      real] at h <;>
-    (repeat' split at h) <;> (try (cases h; done)) <;> cases h <;> rfl
+    simp only [arith_plus, arith_minus, arith_times, arith_rem, arith_mod, arith_div,
+      arith_neg] at h <;>
+    (repeat' split at h) <;> (try (cases h; done)) <;>
+    first
+    | (obtain ⟨n', d', rfl, h1, h2⟩ := Valid.real_valid h; simp [PrimC.has, h1, h2])
+    | (cases h
+       first
+       | exact ha
+       | (simp only [PrimC.has, bv, decide_eq_true_eq]; exact Valid.bv_range _ _)
+       | (simp only [PrimC.has, decide_eq_true_eq, Valid.abs_neg] at ha ⊢; exact ha))
 
-/-- The kind of a value, where it is of one. -/
-def classOf : Value → Option PrimK
-  | .IntV _ => some .int
-  | .BoolV _ => some .bool
-  | .UnitV => some (.prim .unit)
-  | .CharV _ => some (.prim .char)
-  | .RealV _ _ => some (.prim .real)
-  | .StringV _ => some (.prim .string)
-  | .BVV _ _ _ => some (.prim .bv)
-  | .FPV _ _ _ => some (.prim .fp)
-  | .RoundingModeV _ => some (.prim .rm)
-  | _ => none
+/-- A floating-point value whose bits are in range and canonical at widths of at least one bit of
+exponent and two of significand is valid. -/
+theorem fp_has_of {e s r : Int}
+    (h : 1 ≤ e → 2 ≤ s → Lowered.FpRange.InR e s r ∧ fp_canonical e s r = r) :
+    PrimC.has .fp (.FPV e s r) = true := by
+  simp only [PrimC.has, decide_eq_true_eq]; exact h
 
-theorem has_iff {k : PrimK} {v : Value} : k.Has v ↔ classOf v = some k := by
+theorem fp_of_has {e s x : Int} (h : PrimC.has .fp (.FPV e s x) = true) (he : 1 ≤ e)
+    (hs : 2 ≤ s) : Lowered.FpRange.InR e s x := by
+  simp only [PrimC.has, decide_eq_true_eq] at h; exact (h he hs).1
+
+set_option hygiene false in
+/-- Splits the operands of an operator and the cases of its evaluation. -/
+local macro "prim_pre" : tactic => `(tactic| (
+  repeat (rw [listA_cons] at h1; obtain ⟨_, _, _, h1, rfl⟩ := h1)
+  rw [listA_nil] at h1
+  subst h1
+  simp only [AllHas, and_true] at hw
+  (try casesm* _ ∧ _)
+  simp only [fevalA, arith_lt, arith_le, bv_binary, bv_cast, fp_binary, fp_rel, fp_class, *] at he
+  (repeat' split at he) <;> (try (cases he; done)) <;>
+  (try simp only [has_bvv, has_fpv, has_realv, true_and] at *) <;> (try casesm* _ ∧ _) <;>
+  (try subst_vars)))
+
+/-- A bit vector is of the kind of bit vectors only. -/
+theorem has_bvv {k : PrimK} {s : Bool} {w x : Int} :
+    k.Has (.BVV s w x) ↔ k = .prim .bv ∧ PrimC.has .bv (.BVV s w x) = true := by
   cases k with
-  | int => cases v <;> simp [PrimK.Has, classOf]
-  | bool => cases v <;> simp [PrimK.Has, classOf]
-  | prim c => cases c <;> cases v <;> simp [PrimK.Has, PrimC.has, classOf]
+  | prim c => cases c <;> simp [PrimK.Has, PrimC.has]
+  | _ => simp [PrimK.Has]
+
+/-- A floating-point value is of the kind of floating-point values only. -/
+theorem has_fpv {k : PrimK} {e s x : Int} :
+    k.Has (.FPV e s x) ↔ k = .prim .fp ∧ PrimC.has .fp (.FPV e s x) = true := by
+  cases k with
+  | prim c => cases c <;> simp [PrimK.Has, PrimC.has]
+  | _ => simp [PrimK.Has]
+
+/-- A real is of the kind of reals only. -/
+theorem has_realv {k : PrimK} {n d : Int} :
+    k.Has (.RealV n d) ↔ k = .prim .real ∧ PrimC.has .real (.RealV n d) = true := by
+  cases k with
+  | prim c => cases c <;> simp [PrimK.Has, PrimC.has]
+  | _ => simp [PrimK.Has]
+
+/-- The reals of a kind have denominators that aren't negative. -/
+theorem den_of_has {k : PrimK} {v : Value} (h : k.Has v) : ∀ n d, v = .RealV n d → 0 ≤ d := by
+  rintro n d rfl
+  have h := (has_realv.1 h).2
+  simp only [PrimC.has, decide_eq_true_eq] at h
+  omega
 
 /-- The value of an operator is of the kind of its result, where those of its operands are of
 theirs. -/
@@ -266,30 +315,101 @@ theorem primOp_has {e e' : Expr} {es es' : List Expr} {ks : List PrimK} {k : Pri
     (h1 : feval_listA A G O P fuel env es = .Ok ws) (hw : AllHas ks ws)
     (he : fevalA A G O P fuel env e = .Ok v) : k.Has v := by
   cases hp
-  -- the operators whose result is of the kind of their operands
-  case plus | minus | times | div | rem | mod | uminus | bvNot | bvAnd | bvOr | bvXor | bvShl
-      | bvAShr | bvLShr | fpNeg | fpAbs | fpMax | fpMin =>
+  -- the arithmetic operators, whose result is of the kind of their operands
+  case plus | minus | times | div | rem | mod | uminus =>
     rw [listA_cons] at h1
     obtain ⟨w, ws', hw1, hr, rfl⟩ := h1
-    rw [has_iff, ← has_iff.1 hw.1]
+    have hk := hw.1
     simp only [fevalA, hw1] at he
-    repeat' (first | (cases he; done) | split at he | simp only [arith_plus, arith_minus,
-      arith_times, arith_rem, arith_mod, arith_div, arith_neg, bv_binary, fp_binary, real] at he)
-    all_goals cases he; simp [classOf, bv, bit_op]
-  case fpAdd | fpSub | fpMul | fpDiv | fpFMA | fpRound | sqrt =>
-    rw [listA_cons] at h1
-    obtain ⟨wm, ws', hwm, hr, rfl⟩ := h1
-    rw [listA_cons] at hr
-    obtain ⟨w, ws'', hw1, hr, rfl⟩ := hr
-    rw [has_iff, ← has_iff.1 hw.2.1]
-    simp only [fevalA, hw1] at he
-    repeat' (first | (cases he; done) | split at he | simp only [fp_binary] at he)
-    cases he; simp_all [classOf]
-  all_goals
-    simp only [fevalA, arith_lt, arith_le, bv_cast, fp_rel, fp_class, fp_cast, real] at he
-    (repeat' split at he) <;> (try (cases he; done)) <;> cases he <;>
-      simp [PrimK.Has, PrimC.has, bv]
-
+    cases k with
+    | prim c =>
+      refine arith_class hk ?_
+      (try split at he) <;> first | cases he | exact .inl ⟨_, he⟩ |
+        exact .inr (.inl ⟨_, he⟩) | exact .inr (.inr (.inl ⟨_, he⟩)) |
+        exact .inr (.inr (.inr (.inl ⟨_, he⟩))) | exact .inr (.inr (.inr (.inr (.inl ⟨_, he⟩)))) |
+        exact .inr (.inr (.inr (.inr (.inr (.inl ⟨_, he⟩))))) |
+        exact .inr (.inr (.inr (.inr (.inr (.inr he)))))
+    | int =>
+      obtain ⟨n, rfl⟩ := hk
+      simp only [arith_plus, arith_minus, arith_times, arith_rem, arith_mod, arith_div,
+        arith_neg] at he
+      (repeat' split at he) <;> (first | (cases he; done) | (cases he; exact ⟨_, rfl⟩))
+    | bool =>
+      obtain ⟨n, rfl⟩ := hk
+      (repeat' split at he) <;> cases he
+  case lt | gt | le | ge | fpEq | fpLt | fpGt | fpLe | fpGe | fpIsZero | fpIsInfinite | fpIsNaN
+      | fpIsNegative | fpIsPositive | fpIsNormal | fpIsSubnormal | bvToInt =>
+    prim_pre
+    all_goals (cases he; exact ⟨_, rfl⟩)
+  case char h => simp only [fevalA] at he; cases he; simpa [PrimK.Has, PrimC.has] using h
+  case unit | rne | rna | rtp | rtn | rtz => simp only [fevalA] at he; cases he; rfl
+  case fpLit h =>
+    simp only [fevalA] at he; cases he
+    exact fp_has_of fun a b => ⟨Lowered.FpRange.fp_canonical_range a b h,
+      Lowered.FpCanon.canon_canonical⟩
+  case fpToReal =>
+    prim_pre
+    obtain ⟨n', d', rfl, h1, h2⟩ := Valid.real_valid he
+    simp [PrimK.Has, PrimC.has, h1, h2]
+  case bvNot | bvAnd | bvOr | bvXor | bvShl | bvAShr | bvLShr | narrow | widen | intToBV
+      | fpToBV =>
+    prim_pre
+    all_goals
+      cases he
+      simp only [PrimK.Has, PrimC.has, decide_eq_true_eq, bv, bit_op, same_bv,
+        Bool.and_eq_true] at *
+      (try casesm* _ ∧ _)
+      subst_vars
+    all_goals first
+      | exact Valid.bv_range _ _
+      | omega
+      | exact Valid.bit_and_range ⟨by assumption, by assumption⟩
+      | exact Valid.bit_or_range ⟨by assumption, by assumption⟩ ⟨by assumption, by assumption⟩
+      | exact Valid.bit_xor_range ⟨by assumption, by assumption⟩ ⟨by assumption, by assumption⟩
+      | exact ⟨Int.ediv_nonneg (by omega) (Int.le_of_lt (Valid.pow2_pos _)),
+          Int.lt_of_le_of_lt (Int.ediv_le_self _ (by omega)) (by omega)⟩
+  case fpAdd | fpSub | fpMul | fpDiv | fpMax | fpMin =>
+    prim_pre
+    cases he
+    exact fp_has_of fun a b => ⟨Lowered.FpRange.fp_op_range a b (fp_of_has (by assumption) a b)
+      (fp_of_has (by assumption) a b), Lowered.FpCanon.fp_op_canon a b⟩
+  case fpFMA =>
+    prim_pre
+    cases he
+    exact fp_has_of fun a b => ⟨Lowered.FpRange.fp_fma_range a b (fp_of_has (by assumption) a b),
+      Lowered.FpCanon.fp_fma_canon a b⟩
+  case fpNeg =>
+    prim_pre
+    cases he
+    exact fp_has_of fun a b => ⟨Lowered.FpRange.fp_neg_range a b (fp_of_has (by assumption) a b),
+      Lowered.FpCanon.fp_neg_canon a b⟩
+  case fpAbs =>
+    prim_pre
+    cases he
+    exact fp_has_of fun a b => ⟨Lowered.FpRange.fp_abs_range a b (fp_of_has (by assumption) a b),
+      Lowered.FpCanon.fp_abs_canon a b⟩
+  case fpRound =>
+    prim_pre
+    cases he
+    exact fp_has_of fun a b => ⟨Lowered.FpRange.fp_round_integral_range a b
+      (fp_of_has (by assumption) a b), Lowered.FpCanon.fp_round_integral_canon a b⟩
+  case sqrt =>
+    prim_pre
+    cases he
+    exact fp_has_of fun a b => ⟨Lowered.FpRange.fp_sqrt_range a b
+      (fp_of_has (by assumption) a b), Lowered.FpCanon.fp_sqrt_canon a b⟩
+  case fpCast =>
+    prim_pre
+    cases he
+    exact fp_has_of fun a b => ⟨Lowered.FpRange.fp_cast_range a b
+      (den_of_has (by assumption)) (by assumption),
+      Lowered.FpCanon.fp_cast_canon a b (den_of_has (by assumption)) (by assumption)⟩
+  case fpFromBinary =>
+    prim_pre
+    cases he
+    simp only [PrimC.has, decide_eq_true_eq] at *
+    exact fp_has_of fun a b => ⟨Lowered.FpRange.fp_canonical_range a b (by assumption),
+      Lowered.FpCanon.canon_canonical⟩
 end
 
 end Inox.Prim

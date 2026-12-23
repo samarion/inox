@@ -16,19 +16,19 @@ are then of the type of the elements (`Exact`): type parameters, integers, boole
 modes, tuples of these and bags of elements whose types are of these (`elems_owned`). `exactCheck`
 decides it.
 
-The kinds of the other types don't determine the typing: bit vectors and floating-point values of
-any width relate at their class, and so do characters, reals and strings that aren't valid (a code
-out of range, a fraction that isn't reduced), the annotations of sets and maps relate to those of
-the input, whatever they are, and sets of the encoded program needn't have distinct elements, and
-the type arguments of the values of sorts relate to those of the input too, whose invariants nothing
-checks.
+The values of primitive classes are valid (`Inox.Prim.PrimC.has`), so characters, reals and strings
+are typed by their kind too. The kinds of the other types don't determine the typing: bit vectors
+and floating-point values of any width relate at their class, the annotations of sets and maps
+relate to those of the input, whatever they are, and sets of the encoded program needn't have
+distinct elements, and the type arguments of the values of sorts relate to those of the input too.
 
 What the encoded program checks of a value (`value_checks`) gives more: the type arguments of the
 values of sorts, so that the values that relate and check at the kind of a type of `Checked`, which
-adds sorts without invariants whose fields are of `Checked` (`SortsChecked`), are typed
-(`checked_typed`, `elems_ownedC`, which gives `OwnedC` of PairTyping.lean). `checkedCheck` decides
-`Checked`. It doesn't give the annotations of sets and maps, nor their distinct elements, the bits of
-bit vectors and floating-point values, nor the validity of characters, reals and strings.
+adds sorts without invariants whose fields are of `Checked` types that no predicate refines
+(`SortsChecked`), are typed (`checked_typed`, `elems_ownedC`, which gives `OwnedC` of
+PairTyping.lean). `checkedCheck` decides `Checked`. `value_checks` doesn't check the widths of bit
+vectors and floating-point values, the annotations of sets and maps, nor their distinct elements,
+nor invariants and the predicates of refined fields, which it doesn't evaluate.
 -/
 
 namespace Inox.Encoded
@@ -41,6 +41,9 @@ inductive FlatTy : Ty → Prop where
   | bool : FlatTy .BooleanType
   | unit : FlatTy .UnitType
   | rm : FlatTy .RoundingModeType
+  | char : FlatTy .CharType
+  | real : FlatTy .RealType
+  | string : FlatTy .StringType
   | tupleNil : FlatTy (.TupleType [])
   | tupleCons {t : Ty} {ts : List Ty} (h : FlatTy t) (hr : FlatTy (.TupleType ts)) :
       FlatTy (.TupleType (t :: ts))
@@ -61,7 +64,7 @@ inductive Exact (S : Sig) (T0 : Nat → Ty) (κ : Nat → Kind) (D : Nat → Pro
       Exact S T0 κ D (.TupleType (t :: ts)) (.tuple (k :: ks))
 
 theorem FlatTy.enc {N : Names} : ∀ {T : Ty}, FlatTy T → encTy N T = T
-  | _, .int | _, .bool | _, .unit | _, .rm => rfl
+  | _, .int | _, .bool | _, .unit | _, .rm | _, .char | _, .real | _, .string => rfl
   | _, .tupleNil => by simp only [encTy, encTys]
   | _, .tupleCons h hr => by
     have e := hr.enc (N := N)
@@ -74,9 +77,9 @@ variable {O : Oracle} {P : Program} {N : Names} {R : Nat → Value → Value →
 
 /-- A primitive value of a class whose values are all of its type. -/
 private theorem prim_typed (hO : O.Sound) {env : Env} {T : Ty} {v : Value}
-    (hT : T = .UnitType ∨ T = .RoundingModeType)
+    (hT : T = .UnitType ∨ T = .RoundingModeType ∨ T = .CharType ∨ T = .RealType ∨ T = .StringType)
     (h : Rel O P N R E T0 Ko S (pureKind S.paramKind T) v v') : O.has_type P env v' T = true := by
-  rcases hT with rfl | rfl <;> simp only [pureKind] at h <;>
+  rcases hT with rfl | rfl | rfl | rfl | rfl <;> simp only [pureKind] at h <;>
   · cases h with
     | prim _ _ h =>
       rw [hO.has_type _ _ _ _ (by wf_leaf)]
@@ -95,7 +98,10 @@ theorem flat_typed (hO : O.Sound) (hT : O.Answered) {env : Env} :
     cases h
     exact hO.det Oracle.Det.bool
   | _, .unit, _, _, h => prim_typed hO (.inl rfl) h
-  | _, .rm, _, _, h => prim_typed hO (.inr rfl) h
+  | _, .rm, _, _, h => prim_typed hO (.inr (.inl rfl)) h
+  | _, .char, _, _, h => prim_typed hO (.inr (.inr (.inl rfl))) h
+  | _, .real, _, _, h => prim_typed hO (.inr (.inr (.inr (.inl rfl)))) h
+  | _, .string, _, _, h => prim_typed hO (.inr (.inr (.inr (.inr rfl)))) h
   | _, .tupleNil, _, _, h => by
     simp only [pureKind, pureKinds] at h
     cases h
@@ -178,29 +184,6 @@ theorem elems_owned {Ps : Program} {κ : Nat → Kind} {D : Nat → Prop} {R' : 
       exact exact_typed hB.sound hB.typing hB.names hB.bags hB.sort hB.wrap hD ih hx h
   exact ⟨hD i hi, fun v v' ⟨n, h⟩ => stage n i hx v v' h⟩
 
-open Inox.Local in
-/-- The encodings of the types of elements of `ElemOf` are types of elements. -/
-theorem elemOf_elemTy {Ps : Program} {R : Nat → Value → Value → Prop}
-    {inv bi eq b1 b2 : Id} (hB : BaseCore O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
-    (hC : Inox.CallPred.Same S.calls Ps P) {oks : Id → Bool} (hoS : PlainSorts O Ps oks)
-    (hoP : PlainSorts O P oks) {F : Id → List Ty → Kind → Prop} {κ : Nat → Kind}
-    (hF : SortsOf Ps P S N oks F T0 κ) {i : Nat} (h : ElemOf S N oks F T0 κ (T0 i) (κ i)) :
-    ElemTy O P (encTy N (T0 i)) :=
-  Fixed.elemTy hB.sound (fun n => (elemOf_fixed hB hSo hC hoS hoP hF n h (hB.erased i) (hB.noBag i)).2)
-    (by rw [erase_enc, hB.erased i])
-
-open Inox.Local in
-/-- `Owned` for the elements of `base_exists` whose types are of `ElemOf` and `Exact`, where the
-elements of the bags in them are of `ElemOf`. -/
-theorem elems_owned_of {Ps : Program} {κ : Nat → Kind} {inv bi eq b1 b2 : Id}
-    (hB : BaseCore O Ps P N (elems O Ps P N T0 Ko S κ) E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
-    (hC : Inox.CallPred.Same S.calls Ps P) {oks : Id → Bool} (hoS : PlainSorts O Ps oks)
-    (hoP : PlainSorts O P oks) {F : Id → List Ty → Kind → Prop}
-    (hF : SortsOf Ps P S N oks F T0 κ) {i : Nat}
-    (hx : Exact S T0 κ (fun j => ElemOf S N oks F T0 κ (T0 j) (κ j)) (T0 i) (κ i))
-    (hi : ElemOf S N oks F T0 κ (T0 i) (κ i)) : Owned O P N (elems O Ps P N T0 Ko S κ) T0 i :=
-  elems_owned hB (fun _ h => elemOf_elemTy hB hSo hC hoS hoP hF h) hx hi
-
 end
 
 end Inox.Encoded
@@ -210,7 +193,8 @@ open Inox.Semantics Inox.Encoded
 
 /-- Whether a type is of `FlatTy`. -/
 def flatTyCheck : Ty → Bool
-  | .IntegerType | .BooleanType | .UnitType | .RoundingModeType => true
+  | .IntegerType | .BooleanType | .UnitType | .RoundingModeType | .CharType | .RealType
+  | .StringType => true
   | .TupleType [] => true
   | .TupleType (t :: ts) => flatTyCheck t && flatTyCheck (.TupleType ts)
   | _ => false
@@ -220,11 +204,14 @@ theorem flatTyCheck_sound : ∀ {T : Ty}, flatTyCheck T = true → FlatTy T
   | .BooleanType, _ => .bool
   | .UnitType, _ => .unit
   | .RoundingModeType, _ => .rm
+  | .CharType, _ => .char
+  | .RealType, _ => .real
+  | .StringType, _ => .string
   | .TupleType [], _ => .tupleNil
   | .TupleType (t :: ts), h => by
     simp only [flatTyCheck, Bool.and_eq_true] at h
     exact .tupleCons (flatTyCheck_sound h.1) (flatTyCheck_sound h.2)
-  | .CharType, h | .RealType, h | .StringType, h | .BVType _ _, h | .FPType _ _, h
+  | .BVType _ _, h | .FPType _ _, h
   | .TypeParameter _, h | .SetType _, h | .BagType _, h | .MapType _ _, h | .ADTType _ _, h
   | .FunctionType _ _, h | .RefinementType _ _ _, h | .PiType _ _, h | .SigmaType _ _, h
   | .PropType, h => by simp [flatTyCheck] at h
@@ -402,56 +389,73 @@ section
 variable {O : Oracle} {Ps P : Program} {N : Names} {R : Nat → Value → Value → Prop}
   {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {Ko : Value → Prop} {S : Sig} {gt : List Instance}
 
-/-- The sorts of `G` at their type arguments are encoded as `SortEnc` says, with fields of `Checked`
-types whose typing is fixed. -/
+/-- The fields of the sorts of `SortsChecked`: types of `Checked` whose typing in the encoded program is
+fixed. -/
+def CheckedField (O : Oracle) (P : Program) (N : Names) (S : Sig) (T0 : Nat → Ty) (κ : Nat → Kind)
+    (D : Nat → Prop) (G : Id → List Ty → Kind → Prop) (T : Ty) (k : Kind) : Prop :=
+  Checked S T0 κ D G T k ∧ ∀ n, Fixed O P (encTy N T) n
+
+/-- The sorts of `G` at their type arguments are encoded as `SortEnc` says, without invariants and with
+fields of `CheckedField` types that no predicate refines. -/
 def SortsChecked (O : Oracle) (Ps P : Program) (N : Names) (S : Sig) (T0 : Nat → Ty) (κ : Nat → Kind)
     (D : Nat → Prop) (G : Id → List Ty → Kind → Prop) : Prop :=
-  ∀ s args k, G s args k → erase_all args = args ∧ ∃ tps, SortEnc Ps P N S
-    (fun T k => Checked S T0 κ D G T k ∧ ∀ n, Fixed O Ps T n ∧ Fixed O P (encTy N T) n) s args k tps
+  ∀ s args k, G s args k → erase_all args = args ∧ S.invs s = none ∧ ∃ tps, SortEnc Ps P N S
+    (fun _ _ _ _ => False) (CheckedField O P N S T0 κ D G) s args k tps
 
 /-- The fields of a constructor of a sort of `G` that relate and check are typed. -/
 private theorem fields_typed {κ : Nat → Kind} {D : Nat → Prop} {G : Id → List Ty → Kind → Prop}
-    {tps : List Id} {args : List Ty} (ha : erase_all args = args) {m : Nat}
+    (hO : O.Sound) {tps : List Id} {args : List Ty} (ha : erase_all args = args)
+    (hl : (encTys N args).length = tps.length) {m : Nat}
     (ih : ∀ {T : Ty} {k : Kind}, Checked S T0 κ D G T k → erase T = T → ∀ {v v' : Value},
-      sizeOf v' < m → Rel O P N R E T0 Ko S k v v' → value_checks O P gt (O.lambdas P) (encTy N T) v' = true →
-      O.has_type P (.Env [] []) v' (encTy N T) = true) :
-    ∀ {ps : List Param} {ks : List Kind} {vs vs' : List Value},
-      (∀ p ∈ ps, erase (paramTy p) = paramTy p) →
-      List.Forall₂ (fun p k => Checked S T0 κ D G (fieldAt tps args (paramTy p)) k) ps ks →
-      Rel O P N R E T0 Ko S (.tuple ks) (.TupleV vs) (.TupleV vs') → (∀ v' ∈ vs', sizeOf v' < m) →
-      values_check O P gt (O.lambdas P) (erase_all (subst_types (zip_params tps (encTys N args))
-        (param_types (encParams N ps)))) vs' = true →
-      List.Forall₂ (fun v' p => O.has_type P (.Env [] []) v' (encTy N (fieldAt tps args (paramTy p))) = true)
-        vs' ps
-  | [], [], _, _, _, .nil, hr, _, _ => by cases hr; exact .nil
-  | .Param x F :: ps, k :: ks, _, _, he, .cons hk hks, hr, hs, hc => by
+      sizeOf v' < m → Rel O P N R E T0 Ko S k v v' → ValChecks O P gt (encTy N T) v' →
+      O.has_type P (.Env [] []) v' (encTy N T) = true) {ps ps' : List Param} {ks : List Kind}
+    (hF : FieldsEnc N (fun _ _ _ _ => False) (CheckedField O P N S T0 κ D G) tps args ps ps' ks) :
+    ∀ {vs vs' : List Value}, Rel O P N R E T0 Ko S (.tuple ks) (.TupleV vs) (.TupleV vs') →
+      (∀ v' ∈ vs', sizeOf v' < m) →
+      ValChecks O P gt (.TupleType (erase_all (subst_types (zip_params tps (encTys N args))
+        (param_types ps')))) (.TupleV vs') →
+      FieldsTyped O P tps (encTys N args) vs' ps' := by
+  induction hF with
+  | nil => intro _ _ hr _ _; cases hr; exact .nil
+  | @cons _ _ F F' B _ _ _ _ h hf _ ihr =>
+    intro _ _ hr hs hc
+    obtain ⟨e1, e2, hB⟩ : B = F ∧ encTy N B = F' ∧ erase B = B := by
+      cases h with
+      | base h => exact ⟨rfl, rfl, h⟩
+      | refine _ hp => exact hp.elim
+    subst e1 e2
     cases hr with
-    | tupleCons h1 h2 =>
-      have hF : erase F = F := he _ List.mem_cons_self
-      simp only [encParams, param_types, subst_types, erase_all, values_check,
-        Bool.and_eq_true] at hc
-      have e : erase (subst_type (zip_params tps (encTys N args)) (encTy N F)) =
-          encTy N (fieldAt tps args F) := by
-        rw [subst_zip (by rw [erase_all_enc, ha]) (by rw [erase_enc, hF])]
-        exact fieldAt_enc N hF
+    | @tupleCons _ _ w w' ws ws' h1 h2 =>
+      simp only [param_types, subst_types, erase_all] at hc
+      have hc := hc.tuple
+      have e : erase (subst_type (zip_params tps (encTys N args)) (encTy N B)) =
+          encTy N (fieldAt tps args B) := by
+        rw [subst_zip (by rw [erase_all_enc, ha]) (by rw [erase_enc, hB])]
+        exact fieldAt_enc N hB
       rw [e] at hc
-      have hF' : erase (fieldAt tps args F) = fieldAt tps args F := by
-        have e := subst_zip (tps := tps) ha hF
+      have hB' : erase (fieldAt tps args B) = fieldAt tps args B := by
+        have e := subst_zip (tps := tps) ha hB
         simp only [fieldAt, ← e, erase_erase]
-      exact .cons (ih hk hF' (hs _ List.mem_cons_self) h1 hc.1)
-        (fields_typed ha ih (fun p hp => he p (List.mem_cons_of_mem _ hp)) hks h2
-          (fun v hv => hs v (List.mem_cons_of_mem _ hv)) hc.2)
-
+      have t := ih hf.1 hB' (hs _ List.mem_cons_self) h1 hc.1
+      refine .cons (fun vars => ?_) (ihr h2 (fun v hv => hs v (List.mem_cons_of_mem _ hv)) hc.2)
+      have d := hf.2 (sizeOf w' + 1) (bind_types tps (encTys N args) []) vars (encTy N B) w'
+        (Nat.lt_succ_self _)
+        (by rw [resolve_field hO hl (by rw [erase_enc, hB]), fieldAt_enc N hB])
+      rwa [t] at d
 
 /-- A value of a sort that checks is built by a constructor of the sort, at the type arguments, with
 fields that check. -/
 theorem adt_checks {s c : Id} {tparams : List Id} {tps vtps : List Ty} {xs : List Value}
-    (hs : SortDef P s tparams) (h : value_checks O P gt (O.lambdas P) (.ADTType s tps) (.ADTV c vtps xs) = true) :
+    {I : Option Id} (hs : SortDef P s tparams I)
+    (h : ValChecks O P gt (.ADTType s tps) (.ADTV c vtps xs)) :
     ∃ fields, CtorDef P c s fields ∧ vtps = erase_all tps ∧
-      values_check O P gt (O.lambdas P) (erase_all (subst_types (zip_params tparams tps) (param_types fields))) xs = true := by
+      ValChecks O P gt (.TupleType (erase_all (subst_types (zip_params tparams tps)
+        (param_types fields)))) (.TupleV xs) := by
   cases P with
   | Program fs cs ss is eqs ft =>
   obtain ⟨s3, eqf, hs⟩ := hs
+  obtain ⟨L, w, hE, h⟩ := h
+  obtain ⟨ws, rfl, hE⟩ := (Inox.Equivalent.eqv_iff _ _).1 hE
   simp only [value_checks, field_types, hs] at h
   cases hl : lookup_ctor cs c
   case Ok d =>
@@ -460,7 +464,8 @@ theorem adt_checks {s c : Id} {tparams : List Id} {tps vtps : List Ty} {xs : Lis
     by_cases he : s2 = s
     · subst he
       simp only [dite_true, Bool.and_eq_true, decide_eq_true_eq] at h
-      exact ⟨fields, ⟨c1, hl⟩, h.1, h.2⟩
+      exact ⟨fields, ⟨c1, hl⟩, h.1, L, .TupleV ws, (Inox.Equivalent.eqv_iff _ _).2 ⟨ws, rfl, hE⟩,
+        by simpa only [value_checks] using h.2⟩
     · simp [he] at h
   all_goals simp [hl] at h
 
@@ -474,10 +479,10 @@ theorem checked_typed {κ : Nat → Kind} {D : Nat → Prop} {G : Id → List Ty
     (hW : HasWrap N eq P) (hD : ∀ i, D i → ElemTy O P (encTy N (T0 i)))
     (hG : SortsChecked O Ps P N S T0 κ D G)
     (hR : ∀ i, Checked S T0 κ D G (T0 i) (κ i) → ∀ v v', R i v v' →
-      value_checks O P gt (O.lambdas P) (encTy N (T0 i)) v' = true →
+      ValChecks O P gt (encTy N (T0 i)) v' →
       O.has_type P (.Env [] []) v' (encTy N (T0 i)) = true) :
     ∀ (m : Nat) {T : Ty} {k : Kind}, Checked S T0 κ D G T k → erase T = T → ∀ {v v' : Value},
-      sizeOf v' < m → Rel O P N R E T0 Ko S k v v' → value_checks O P gt (O.lambdas P) (encTy N T) v' = true →
+      sizeOf v' < m → Rel O P N R E T0 Ko S k v v' → ValChecks O P gt (encTy N T) v' →
       O.has_type P (.Env [] []) v' (encTy N T) = true := by
   intro m
   induction m with
@@ -517,36 +522,31 @@ theorem checked_typed {κ : Nat → Kind} {D : Nat → Prop} {G : Id → List Ty
         rw [ho.same [] [] _ k' eP]; exact hR i h k k' hk' (keys k' hk))
   | @sort s args k h =>
     intro _ v v' hs hr hc
-    obtain ⟨ha, tps, hE⟩ := hG s args k h
+    obtain ⟨ha, hI, tps, hE⟩ := hG s args k h
     have hl' : (encTys N args).length = tps.length := by rw [encTys_length, hE.len]
-    have fx := fun n => (hE.fixed (n := n) fun T k h => h.2 n).2
-    have iP := sort_iff hO hE.sortP hl' (fx (sizeOf v')) (Inox.Bridge.resolve_all_empty hO _) []
-      (Nat.lt_succ_self (sizeOf v'))
     simp only [encTy] at hc ⊢
     -- the constructor of the value, its fields and their kinds
     have key : ∀ {c : Id} {tps' : List Ty} {vs vs' : List Value},
-        v' = .ADTV c tps' vs' → (∀ ps, CtorDef Ps c s ps → ∀ ks, CtorKind S c s args k ks →
+        v' = .ADTV c tps' vs' → (∀ ks, CtorKind S c s args k ks →
           Rel O P N R E T0 Ko S (.tuple ks) (.TupleV vs) (.TupleV vs')) →
         O.has_type P (.Env [] []) v' (.ADTType s (encTys N args)) = true := by
       intro c tps' vs vs' e hrel
       subst e
       obtain ⟨fields, hcP, rfl, hvc⟩ := adt_checks hE.sortP hc
       obtain ⟨ps, hcS⟩ := hE.ctorP c fields hcP
-      obtain rfl := hcP.eq (hE.ctorS c ps hcS)
-      obtain ⟨ks, hk, hks⟩ := hE.fields c ps hcS
+      obtain ⟨ps', ks, hcP', hk, hfs⟩ := hE.ctorS c ps hcS
+      obtain rfl := hcP.eq hcP'
       have size : ∀ w ∈ vs', sizeOf w < m := by
         intro w hw
         have := List.sizeOf_lt_of_mem hw
         simp at hs
         omega
-      have hf := fields_typed ha ihm (hE.erased c ps hcS)
-        (hks.imp fun _ _ h => h.1) (hrel ps hcS ks hk) size hvc
-      exact iP.2.2 ⟨c, _, vs', rfl, hcP,
-        (fields_enc (q := fun v T => O.has_type P (.Env [] []) v T = true) (hE.erased c ps hcS)).2 hf⟩
+      have hf := fields_typed hO ha hl' ihm hfs (hrel ks hk) size hvc
+      exact hO.det (sort_true hO hE.sortP hcP hf (fun g hg => by rw [hI] at hg; cases hg) [])
     rcases hE.kind with rfl | ⟨κs, rfl⟩
     · cases hr with
       | @adt _ _ _ _ _ vs0 _ h' hr' _ =>
-        refine key (vs := vs0) rfl fun ps _ ks hk => ?_
+        refine key (vs := vs0) rfl fun ks hk => ?_
         rcases hk with ⟨_, _, fs0, h0, rfl⟩ | ⟨_, _, he, _, _⟩
         · rw [h'] at h0
           cases h0
@@ -554,7 +554,7 @@ theorem checked_typed {κ : Nat → Kind} {D : Nat → Prop} {G : Id → List Ty
         · cases he
     · cases hr with
       | @app _ _ _ _ _ _ vs0 _ h' hr' _ _ =>
-        refine key (vs := vs0) rfl fun ps _ ks hk => ?_
+        refine key (vs := vs0) rfl fun ks hk => ?_
         rcases hk with ⟨_, he, _⟩ | ⟨fs0, κs', he, h0, rfl⟩
         · cases he
         · cases he
@@ -571,10 +571,11 @@ theorem checked_typed {κ : Nat → Kind} {D : Nat → Prop} {G : Id → List Ty
     simp only [erase, erase_all, Ty.TupleType.injEq, List.cons.injEq] at he
     cases hr with
     | @tupleCons _ _ w w' ws ws' h1 h2 =>
-      simp only [encTy, encTys, value_checks, values_check, Bool.and_eq_true] at hc
+      simp only [encTy, encTys] at hc
+      have hc := hc.tuple
       have s1 : sizeOf w' < m + 1 := by simp at hs; omega
       have s2 : sizeOf (Value.TupleV ws') < m + 1 := by simp at hs ⊢; omega
-      have e := ihr (by simp only [erase, he.2]) s2 h2 (by simpa only [encTy, value_checks] using hc.2)
+      have e := ihr (by simp only [erase, he.2]) s2 h2 (by simpa only [encTy] using hc.2)
       simp only [encTy] at e
       simp only [encTy, encTys]
       exact (tuple_cons_iff hO hT).2 ⟨_, _, rfl, ih he.1 s1 h1 hc.1, e⟩
@@ -583,13 +584,13 @@ theorem checked_typed {κ : Nat → Kind} {D : Nat → Prop} {G : Id → List Ty
 the type of these elements is of that type, where the encodings of the types of the elements of `D` are
 types of elements and the sorts of `G` are encoded as `SortsChecked` says. -/
 theorem elems_ownedC {κ : Nat → Kind} {D : Nat → Prop} {G : Id → List Ty → Kind → Prop}
-    {R' : Nat → Value → Value → Prop} {inv bi eq b1 b2 : Id}
-    (hB : BaseCore O Ps P N R' E T0 Ko S inv bi eq b1 b2)
+    {R' : Nat → Value → Value → Prop} {E' : Nat → Value → Value → Bool} {Ko' : Value → Prop} {S' : Sig}
+    {inv bi eq b1 b2 : Id} (hB : BaseCore O Ps P N R' E' T0 Ko' S' inv bi eq b1 b2)
     (hD : ∀ i, D i → ElemTy O P (encTy N (T0 i))) (hG : SortsChecked O Ps P N S T0 κ D G) {i : Nat}
     (hx : Checked S T0 κ D G (T0 i) (κ i)) (hi : D i) :
     OwnedC O P N (elems O Ps P N T0 Ko S κ) T0 i := by
   have stage : ∀ n gt i, Checked S T0 κ D G (T0 i) (κ i) → ∀ v v', stage O Ps P N T0 Ko S κ n i v v' →
-      value_checks O P gt (O.lambdas P) (encTy N (T0 i)) v' = true →
+      ValChecks O P gt (encTy N (T0 i)) v' →
       O.has_type P (.Env [] []) v' (encTy N (T0 i)) = true := by
     intro n
     induction n with
