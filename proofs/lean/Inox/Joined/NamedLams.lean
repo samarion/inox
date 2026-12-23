@@ -79,7 +79,7 @@ def namedTyOk (R : InputRead) (d : NamedLam) : Bool :=
     tcvTys R.sorts (tcvSorts R.ctors R.sorts) d.Ts && congTys R.ctors R.sorts d.Ts &&
       congTy R.ctors R.sorts d.U && typedTy R.ctors R.sorts d.U && noFun d.U &&
       sideTotal R (.Lambda d.ps d.b) d.Ts d.U && namedNeed R d
-  else typedTy R.ctors R.sorts (.FunctionType d.Ts d.U)
+  else typedPart R.ctors R.sorts (.FunctionType d.Ts d.U)
 
 /-- The variable of `d` is fresh for `R`, and names a lambda of the type of `d`. -/
 def namedCheck (R : InputRead) (d : NamedLam) : Bool :=
@@ -222,8 +222,7 @@ theorem named_value (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
     obtain ⟨a, n, ha⟩ := side_total_with hO hTW htot h hbs (sideTy_vars hs) h6 (hv 0) hE'.1 hyt hqa
     exact ⟨n, a, by rw [Inox.QEquiv.apply_with_eq]; exact ha⟩
   · next hpart =>
-    exact hTW.detC _ _ (typed_of_tcv hO hTW _ (.inl (by
-      simp [InputRead.program, Inox.Typing.PartialFns, hpart])) hd hE E ht)
+    exact typed_of_typedPart hO hTW (by simp [InputRead.program, Inox.Typing.PartialFns, hpart]) hd hE E ht
 
 /-- The constraints of `R` hold after the steps of `steppedOf` too, in a solution. -/
 theorem stepped_hold (hO : O.Sound) (hRsp : O.Respects) {R : InputRead} (hTW : O.TypingWF R.program)

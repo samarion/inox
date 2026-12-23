@@ -600,12 +600,12 @@ theorem fnSort_of_has_type {O : Oracle} (hO : O.Sound) {R : InputRead}
 /-- What the results of function values whose applications call a function of Logos satisfy at their
 type `U`, and their components at theirs: they are of the type, and Inox types them, or the functions
 of Logos that apply the function values inside of them whose function values Inox types are of types
-of `typedTy`, where functions are partial. -/
+of `typedPart`, where functions are partial. -/
 def ResTy (O : Oracle) (R : InputRead) (L : Link) (U : Ty) (v : Value) : Prop :=
   CVal O R.program (erase U) v ∧
     ((∀ E, O.has_type R.program (.Env [] E) v (erase U) = true) ∨
       ∀ g ∈ L.compGs R U, L.clTyped R g = true →
-        R.total = false ∧ ∃ T, L.appTy R g = some T ∧ typedTy R.ctors R.sorts (erase T) = true)
+        R.total = false ∧ ∃ T, L.appTy R g = some T ∧ typedPart R.ctors R.sorts (erase T) = true)
 
 /-- The functions that apply the function values inside of a component of a tuple. -/
 theorem compGs_tuple {L : Link} {R : InputRead} {Ts : List Ty} {T : Ty} {g : Id} (hT : T ∈ Ts)
@@ -620,7 +620,7 @@ theorem resTys_of {O : Oracle} {R : InputRead} {L : Link} : ∀ {Ts : List Ty} {
     CVals O R.program (erase_all Ts) vs →
       ((∀ E, List.Forall₂ (fun v t => O.has_type R.program (.Env [] E) v t = true) vs (erase_all Ts)) ∨
         ∀ T ∈ Ts, ∀ g ∈ L.compGs R T, L.clTyped R g = true →
-          R.total = false ∧ ∃ T, L.appTy R g = some T ∧ typedTy R.ctors R.sorts (erase T) = true) →
+          R.total = false ∧ ∃ T, L.appTy R g = some T ∧ typedPart R.ctors R.sorts (erase T) = true) →
       List.Forall₂ (fun v T => ResTy O R L T v) vs Ts
   | [], _, h, _ => by simp only [erase_all] at h; cases h.1; exact .nil
   | T :: Ts, [], h, _ => by simp only [erase_all] at h; cases h.1
@@ -637,7 +637,7 @@ theorem codeTy_of_resTy {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typ
     {L : Link} {g : Id} {T U : Ty} {v : Value} (hT : L.appTy R g = some T) (ha : isArrow T = true)
     (he : erase T = erase U) (h : CVal O R.program (erase U) v)
     (h2 : (∀ E, O.has_type R.program (.Env [] E) v (erase U) = true) ∨ (L.clTyped R g = true →
-      R.total = false ∧ ∃ T, L.appTy R g = some T ∧ typedTy R.ctors R.sorts (erase T) = true)) :
+      R.total = false ∧ ∃ T, L.appTy R g = some T ∧ typedPart R.ctors R.sorts (erase T) = true)) :
     CodeTy O R L g v := by
   have hp : FunPlain O R T v := ⟨ha, he ▸ h.1⟩
   refine ⟨T, hT, hp, fun hc => ?_, he ▸ h.2⟩
@@ -713,12 +713,12 @@ theorem cgFn_vk {O : Oracle} {R : InputRead} {L : Link} (F : Ty) (g : Id)
 
 /-- The values of the types that `Link.fnK` gives a kind are of the kind, where Inox types them, or the
 functions of Logos that apply the function values inside of them whose function values Inox types are
-of types of `typedTy`, where functions are partial. -/
+of types of `typedPart`, where functions are partial. -/
 theorem fnK_code {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program) {L : Link}
     {T : Ty} {k : LK} (h : L.fnK R T = some k) {x : Value} (hx : OfTy R.ctors R.sorts T x)
     (ht : CVal O R.program (erase T) x)
     (h2 : TyAt O R T x ∨ ∀ g ∈ kindGs (L.cg R) (L.kfGs R) T, L.clTyped R g = true →
-      R.total = false ∧ ∃ T, L.appTy R g = some T ∧ typedTy R.ctors R.sorts (erase T) = true) :
+      R.total = false ∧ ∃ T, L.appTy R g = some T ∧ typedPart R.ctors R.sorts (erase T) = true) :
     Has (L.sig R).kinds (CodeTy O R L) k x := by
   cases hk : L.kfIn R with
   | false =>

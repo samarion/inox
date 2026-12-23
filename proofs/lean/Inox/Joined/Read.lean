@@ -5538,14 +5538,21 @@ def readInputKinds (certificate : Sexp) :
       -- the types of the typing symbols of the query are those of the sources, whose sorts
       -- are named as the source symbols name them, with their calls of the uninterpreted functions
       -- read as those of the input
-      sortTy := fun s0 => let s := unintApps us 1000 s0; ((Inox.Input.readSortTy c [] 100 s).orElse fun _ =>
-        -- (where the sorts that no symbol declares, such as the type parameters of
-        -- `declare-type-var`, are the uninterpreted sorts of the input, as there)
+      sortTy := fun s0 =>
+        let s := unintApps us 1000 s0
+        -- the sorts that no symbol of the sources declares, such as the type parameters of
+        -- `declare-type-var`, are the uninterpreted sorts of the input, as there
         let st := unintTable us (sectionOf certificate "source-symbols")
-        Inox.Input.readSortTy
+        let src : Inox.Input.Ctx :=
           ⟨{ st with rows := st.rows.map (fun (a, k, d) => if t.kind a == "usort" then (a, "usort", d)
               else (a, k, d)) ++ t.rows.filter fun (a, k, _) => k == "usort" && st.kind a == "" },
-            "Int", true, []⟩ [] 100 s).orElse
+            "Int", true, []⟩
+        -- those that the input doesn't name either are the type parameters that they are inside of
+        let ps := (sortAtoms 100 s).filter fun a =>
+          a.contains '!' && (st.kind a == "" || st.kind a == "usort")
+        ((Inox.Input.readSortTy c [] 100 s).orElse fun _ =>
+          (Inox.Input.readSortTy src [] 100 s).orElse fun _ =>
+            Inox.Input.readSortTy src ps 100 s).orElse
         -- an uninterpreted sort, which Inox reads as a type parameter, as the variables of
         -- the input are read
         fun _ => uninterpTy t s

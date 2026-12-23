@@ -6,6 +6,7 @@ public import Inox.Joined.AdmissibleIff
 public import Inox.Joined.KnownTy
 public import Inox.Joined.SameData
 public import Inox.Joined.TypedTy
+public import Inox.Joined.KnownPartial
 import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
@@ -260,14 +261,22 @@ termination_by sizeOf T
 
 end
 
-/-- The function values of a type whose erasure is of `typedTy` are of the erasure, as Inox types
+/-- The values of type-checked closures of a type of `typedPart` are of the type as Inox types it, in every
+environment of variables, where functions are partial. -/
+theorem typed_of_typedPart {O : Oracle} {P : Program} (hO : O.Sound) (hTW : O.TypingWF P)
+    (hP : Inox.Typing.PartialFns P) {T : Ty} (hT : typedPart (pCs P) (pSs P) T = true) (hE : erase T = T)
+    (E : List Binding) {v : Value} (h : TCV O P T v) : O.has_type P (.Env [] E) v T = true := by
+  rcases Bool.or_eq_true _ _ ▸ hT with hT | hT
+  · exact hTW.detC _ _ (typed_of_tcv hO hTW T (.inl hP) hT hE E h)
+  · exact (has_type_knR hO hTW hP T hT E v).mpr h
+
+/-- The function values of a type whose erasure is of `typedPart` are of the erasure, as Inox types
 them, in every environment, where the functions of the input are partial. -/
 theorem has_type_of_funPlain {O : Oracle} (hO : O.Sound) {R : InputRead}
     (hTW : O.TypingWF R.program) {T : Ty} {x : Value} (hP : R.total = false)
-    (hT : typedTy R.ctors R.sorts (erase T) = true) (h : FunPlain O R T x) (E : List Binding) :
+    (hT : typedPart R.ctors R.sorts (erase T) = true) (h : FunPlain O R T x) (E : List Binding) :
     O.has_type R.program (.Env [] E) x (erase T) = true :=
-  hTW.detC _ _ (typed_of_tcv hO hTW _
-    (.inl (by simp [InputRead.program, Inox.Typing.PartialFns, hP])) hT
-    (erase_erase T) E h.2)
+  typed_of_typedPart hO hTW (by simp [InputRead.program, Inox.Typing.PartialFns, hP]) hT
+    (erase_erase T) E h.2
 
 end Inox.Joined
