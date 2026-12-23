@@ -24,6 +24,7 @@ def qtag : Question → Nat
   | .all_have_type .. => 10 | .bag_has_type .. => 11 | .map_has_type .. => 12
   | .assumption_holds .. => 13 | .assumption_fails .. => 14 | .prop_holds .. => 15
   | .prop_fails .. => 16 | .fails .. => 17 | .ext_equal .. => 18
+  | .congruent .. => 19
 
 /-- Equivalent questions are of one kind. -/
 theorem sq_qtag {q q' : Question} (h : QEquiv.SQ q q') : qtag q = qtag q' := by
@@ -210,17 +211,17 @@ theorem rhs_fn (hO : O.Sound) {P : Program} (qa : Question → Bool) {E : List B
       ∃ ps b cenv, v = .ClosureV ps b cenv ∧
         erase_all (O.resolve_all (env_types cenv) (param_types ps)) = erase_all As ∧
         qa (.function_has_type P (.Env [] E) v As U) = true ∧
-        qa (.function_terminates P (.Env [] E) v As) = true ∧
+        qa (.function_terminates P (.Env [] E) v As) = true ∧ qa (.congruent P v) = true ∧
         admitted O P (.FunctionType As U) v = true := by
   cases v with
   | ClosureV ps b cenv =>
     simp only [Oracle.rhsWith, Bool.and_eq_true, env_types, resolve_empty hO]
     constructor
-    · rintro ⟨⟨h1, h2⟩, h3, h4⟩
-      exact ⟨_, _, _, rfl, (@of_decide_eq_true _ (_) h1).trans (by simp only [resolve_all_empty hO]), h2, h3, h4⟩
-    · rintro ⟨_, _, _, e, h1, h2, h3, h4⟩
+    · rintro ⟨⟨h1, h2⟩, ⟨h3, hc⟩, h4⟩
+      exact ⟨_, _, _, rfl, (@of_decide_eq_true _ (_) h1).trans (by simp only [resolve_all_empty hO]), h2, h3, hc, h4⟩
+    · rintro ⟨_, _, _, e, h1, h2, h3, hc, h4⟩
       cases e
-      exact ⟨⟨@decide_eq_true _ (_) (h1.trans (by simp only [resolve_all_empty hO])), h2⟩, h3, h4⟩
+      exact ⟨⟨@decide_eq_true _ (_) (h1.trans (by simp only [resolve_all_empty hO])), h2⟩, ⟨h3, hc⟩, h4⟩
   | _ => simp [Oracle.rhsWith]
 
 /-- The definition of the typing of a function value at a dependent function type. -/
@@ -230,17 +231,17 @@ theorem rhs_pi (hO : O.Sound) {P : Program} (qa : Question → Bool) {E : List B
       ∃ ps b cenv, v = .ClosureV ps b cenv ∧
         erase_all (O.resolve_all (env_types cenv) (param_types ps)) = erase_params qs ∧
         qa (.pi_has_type P (.Env [] E) v qs U) = true ∧
-        qa (.pi_terminates P (.Env [] E) v qs) = true ∧
+        qa (.pi_terminates P (.Env [] E) v qs) = true ∧ qa (.congruent P v) = true ∧
         admitted O P (.PiType qs U) v = true := by
   cases v with
   | ClosureV ps b cenv =>
     simp only [Oracle.rhsWith, Bool.and_eq_true, env_types, resolve_empty hO]
     constructor
-    · rintro ⟨⟨h1, h2⟩, h3, h4⟩
-      exact ⟨_, _, _, rfl, (@of_decide_eq_true _ (_) h1).trans (by simp only [resolve_params_empty hO]), h2, h3, h4⟩
-    · rintro ⟨_, _, _, e, h1, h2, h3, h4⟩
+    · rintro ⟨⟨h1, h2⟩, ⟨h3, hc⟩, h4⟩
+      exact ⟨_, _, _, rfl, (@of_decide_eq_true _ (_) h1).trans (by simp only [resolve_params_empty hO]), h2, h3, hc, h4⟩
+    · rintro ⟨_, _, _, e, h1, h2, h3, hc, h4⟩
       cases e
-      exact ⟨⟨@decide_eq_true _ (_) (h1.trans (by simp only [resolve_params_empty hO])), h2⟩, h3, h4⟩
+      exact ⟨⟨@decide_eq_true _ (_) (h1.trans (by simp only [resolve_params_empty hO])), h2⟩, ⟨h3, hc⟩, h4⟩
   | _ => simp [Oracle.rhsWith]
 
 section OpenErase

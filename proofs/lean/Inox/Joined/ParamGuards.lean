@@ -76,14 +76,13 @@ environment. -/
 theorem has_type_of_csame {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P)
     (hX : ¬IsExt P) {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT)
     {Γ : List (Id × Ty)} {vars : List Binding}
-    (hE : ∀ x T a, ibVarTy Γ x = some T → lookup_var vars x = .Ok a → TCV O P (erase T) a)
+    (hE : ∀ W, EnvV W P Γ vars)
     {T : Ty}
     (hT : CtOk P GT true true Γ T) {u v : Value} (h : CSame O P (erase T) u v)
     (hu : O.has_type P (.Env [] vars) u T = true)
     (hv : O.has_type P (.Env [] vars) v (erase T) = true) :
     O.has_type P (.Env [] vars) v T = true :=
-  have env : ∀ O', CEnv O' P Γ vars vars := fun _ =>
-    cenv_refl (tenv_of_tcv (O := O) hE)
+  have env : ∀ O', CEnv O' P Γ vars vars := fun _ => cenv_refl (hE _)
   has_type_csame hO hTW hGT T hT (fun _ => rfl) (fun _ => rfl) (env _) (env _)
     (sameW_mono (fun _ hW => .inr ⟨hX, _, openAns_consistent hTW, hW⟩) h)
     (fun _ => sameW_mono (fun _ hW => .inl hW) h) hu hv
@@ -94,7 +93,7 @@ theorem lowDecides_csame {D : List Data} {O : Oracle} (hO : O.Sound) {P : Progra
     (hTW : O.TypingWF P) (hX : ¬IsExt P) {K : Id → Option Id} {C : Codes}
     {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {Γ : List (Id × Ty)}
     {vars : List Binding}
-    (hE : ∀ x T a, ibVarTy Γ x = some T → lookup_var vars x = .Ok a → TCV O P (erase T) a)
+    (hE : ∀ W, EnvV W P Γ vars)
     {k : LK} {T : Ty} (hT : CtOk P GT true true Γ T) {v v' : Value}
     (hv : O.has_type P (.Env [] vars) v (erase T) = true)
     (h : ∀ k' u u', k.like k' = true → LTyped O P K C (.Env [] vars) k' T u u' →
@@ -122,8 +121,7 @@ theorem lowDecides_fn {D : List Data} (hO : O.Sound) (hTW : O.TypingWF R.program
     (hX : ¬IsExt R.program) (hC : ClassCodes O R.program cd) {K : Id → Option Id}
     {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk R.program GT) {Γ : List (Id × Ty)}
     {vars : List Binding}
-    (hE : ∀ x T a, ibVarTy Γ x = some T → lookup_var vars x = .Ok a →
-      TCV O R.program (erase T) a) {k : LK} {T : Ty}
+    (hE : ∀ W, EnvV W R.program Γ vars) {k : LK} {T : Ty}
     (hT : CtOk R.program GT true true Γ T) (hg : (fnTyGraph (L.cg R) T).isSome = true)
     (hk : L.fnKindOk R T k = true) {v v' : Value}
     (hv : O.has_type R.program (.Env [] vars) v (erase T) = true)
@@ -183,8 +181,7 @@ theorem typed_of_fn_symbol {D : List Data} (hO : O.Sound) (hTW : O.TypingWF R.pr
     (hX : ¬IsExt R.program) (hC : ClassCodes O R.program cd) {K : Id → Option Id}
     {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk R.program GT) {Γ : List (Id × Ty)}
     {vars : List Binding}
-    (hE : ∀ x T a, ibVarTy Γ x = some T → lookup_var vars x = .Ok a →
-      TCV O R.program (erase T) a) {k : LK} {T : Ty}
+    (hE : ∀ W, EnvV W R.program Γ vars) {k : LK} {T : Ty}
     (hT : CtOk R.program GT true true Γ T) (hg : (fnTyGraph (L.cg R) T).isSome = true)
     (hk : L.fnKindOk R T k = true) {v v' : Value}
     (hv : O.has_type R.program (.Env [] vars) v (erase T) = true)
@@ -205,7 +202,7 @@ theorem param_typed_fn {D : List Data} (hO : O.Sound) (hTW : O.TypingWF R.progra
     (h : typingGS D O R.program K (L.fnCodes O cd R (codesT O R.program cd) T) (.Env [] vars) k T
       [v'] = .Ok (.BoolV true)) : O.has_type R.program (.Env [] vars) v T = true :=
   typed_of_fn_symbol hO hTW hX hC (gtOk_of_instances_ok hgt) (Γ := [])
-    (fun _ _ _ hx => by simp [ibVarTy] at hx) (ctOk_sound hT) hg hk hv hvk h
+    (fun _ => envV_nil _) (ctOk_sound hT) hg hk hv hvk h
 
 end Link
 
@@ -296,7 +293,7 @@ theorem lowDecides_fo {D : List Data} (hD : DataOk D) {S : List Id}
     (hK : ∀ c d c', K c = some c' → K d = some c' → c = d) {C : Codes}
     {CT : DCodes} {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {Γ : List (Id × Ty)}
     {vars : List Binding}
-    (hE : ∀ x T a, ibVarTy Γ x = some T → lookup_var vars x = .Ok a → TCV O P (erase T) a)
+    (hE : ∀ W, EnvV W P Γ vars)
     {k : LK} (hk : k.noFn = true) {T A : Ty} (hT : CtOk P GT true true Γ T)
     (hfo : foTy (pSs P) (foSorts (pCs P) (pSs P)) (erase T) = true)
     (htc : tcvTy (pSs P) (tcvSorts (pCs P) (pSs P)) (erase T) = true)
@@ -314,9 +311,9 @@ theorem lowDecides_fo {D : List Data} (hD : DataOk D) {S : List Id}
     (foV_of_val hfo wv)).mpr ((trV_canonD hD hu' hv' (foV_qArg hD hS _ _ hA hu')
       (foV_qArg hD hS _ _ hA hv')).mp he)
   have same : ∀ W, SameO W P (erase T) u v := fun _ =>
-    sameO_tr (.perm hfo wu wv hc) (.perm hfo wv wu hc.symm) (.perm hfo wu wu rfl)
-      (.perm hfo wv wv rfl)
-  have env : ∀ W, CEnv W P Γ vars vars := fun _ => cenv_refl (tenv_of_tcv (O := O) hE)
+    sameO_tr (.perm hfo wu wv hc) (.perm hfo wv wu hc.symm) (tcv_of_valTy _ _ _ (Nat.lt_succ_self _) hfo wu)
+      (tcv_of_valTy _ _ _ (Nat.lt_succ_self _) hfo wv)
+  have env : ∀ W, CEnv W P Γ vars vars := fun _ => cenv_refl (hE _)
   exact has_type_csame hO hTW hGT T hT (fun _ => rfl) (fun _ => rfl) (env _) (env _)
     (same _) (fun _ => same _) hu.1 hv
 
@@ -338,7 +335,7 @@ theorem param_typed_fo {D : List Data} (hD : DataOk D) {S : List Id}
     (h : typingGS D O P K C (.Env [] vars) k T [v'] = .Ok (.BoolV true)) :
     O.has_type P (.Env [] vars) v T = true :=
   typed_of_typingGS (lowDecides_fo hD hS hO hTW hK (gtOk_of_instances_ok hgt) (Γ := [])
-    (fun _ _ _ hx => by simp [ibVarTy] at hx) hk (ctOk_sound hT) hfo htc hA hlow hv hv' hvk) h
+    (fun _ => envV_nil _) hk (ctOk_sound hT) hfo htc hA hlow hv hv' hvk) h
 
 /-- The kinds of primitive values that are lowered to values of other types determine them: at
 these kinds, the lowering determines the typing of every value, of any type. -/

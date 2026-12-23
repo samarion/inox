@@ -36,15 +36,16 @@ theorem sameO_fo_oracle {O' : Oracle} {T : Ty}
     (hT : foTy (pSs P) (foSorts (pCs P) (pSs P)) T = true) {a b : Value} (h : SameO O P T a b) :
     SameO O' P T a b := by
   have hc := sameW_fo (Ws := (· = O)) rfl hT h
-  have ha := tr_valTy (sameO_self h).1
-  have hb := tr_valTy (sameO_self h).2
-  exact sameO_tr (.perm hT ha hb hc) (.perm hT hb ha hc.symm) (.perm hT ha ha rfl) (.perm hT hb hb rfl)
+  have ha := tcv_valTy (sameO_self h).1
+  have hb := tcv_valTy (sameO_self h).2
+  exact sameO_tr (.perm hT ha hb hc) (.perm hT hb ha hc.symm)
+    (tcv_oracle (sameO_self h).1) (tcv_oracle (sameO_self h).2)
 
 /-- Values of type-checked closures are of their own class, with every oracle. -/
 theorem relTs_tcvl {O' : Oracle} : ∀ {Ts : List Ty} {xs : List Value}, TCVL O P Ts xs →
     RelTs (SameO O' P) Ts xs xs
   | _, _, .nil => trivial
-  | _, _, .cons h t => ⟨sameO_refl (tcv_tr (tcv_oracle h)), relTs_tcvl t⟩
+  | _, _, .cons h t => ⟨sameO_refl (tcv_oracle h), relTs_tcvl t⟩
 
 /-- The variables that the components of a dependent tuple are typed in, the last one first. -/
 def sctx (Γ : List (Id × Ty)) : List Param → List (Id × Ty)
@@ -159,11 +160,11 @@ theorem open_env : ∀ (T : Ty) {Γ : List (Id × Ty)}, EnvOk P GT Γ T → ∀ 
     have h := open_type hTW h
     refine open_of_rhs hTW ?_
     simp only [Oracle.rhsWith, Bool.and_eq_true, env_bind] at h ⊢
-    have hv := tcv_tr (tcv_oracle (O' := openO O) (tcv_of_open hO hTW hT.2.2 h.1))
+    have hv := tcv_oracle (O' := openO O) (tcv_of_open hO hTW hT.2.2 h.1)
     have hE' := cenv_cons hE x (sameO_refl hv)
     exact ⟨open_env B hT.1 hE h.1, open_of_evals hO hTW
       ((evals_cenv (runs_withAnswers hO (openAns_consistent hTW)) hGT hT.2.1 hE').1
-        (evals_of_open hO hTW hGT hT.2.1 (cenv_self hE').1 h.2))⟩
+        (evals_of_open hO hTW hGT hT.2.1 (cenv_self hE').1.tenvq h.2))⟩
   | .TupleType Ts, Γ, hT, E1, E2, v, hE, h => by
     simp only [EnvOk] at hT
     have h := open_type hTW h
@@ -228,7 +229,7 @@ theorem open_envS : ∀ (ps : List Param) (U : Ty) {Γ : List (Id × Ty)}, EnvOk
     | nil => simp only [Oracle.rhsWith] at h; cases h
     | cons v vs =>
       simp only [Oracle.rhsWith, Bool.and_eq_true, env_bind] at h ⊢
-      have hv := tcv_tr (tcv_oracle (O' := openO O) (tcv_of_open hO hTW hT.2.1 h.1))
+      have hv := tcv_oracle (O' := openO O) (tcv_of_open hO hTW hT.2.1 h.1)
       exact ⟨open_env T hT.1 hE h.1,
         open_envS ps U hT.2.2 hU (cenv_cons hE x (sameO_refl hv)) h.2⟩
 end
@@ -250,7 +251,7 @@ theorem open_envP : ∀ (ps : List Param) {Γ : List (Id × Ty)}, EnvOkP P GT Γ
     | nil => simp only [Oracle.rhsWith] at h; cases h
     | cons v vs =>
       simp only [Oracle.rhsWith, Bool.and_eq_true, env_bind] at h ⊢
-      have hv := tcv_tr (tcv_oracle (O' := openO O) (tcv_of_open hO hTW hT.2.1 h.1))
+      have hv := tcv_oracle (O' := openO O) (tcv_of_open hO hTW hT.2.1 h.1)
       exact ⟨open_env hO hTW hGT T hT.1 hE h.1,
         open_envP ps hT.2.2 (cenv_cons hE x (sameO_refl hv)) h.2⟩
 
@@ -312,7 +313,7 @@ theorem cenv_bind {Γ : List (Id × Ty)} {E1 E2 : List Binding} (h : CEnv O P Γ
     · rename_i bs1 hbs
       cases hb
       simp only [param_ids, param_types, List.zip_cons_cons, List.cons_append, append_env]
-      exact cenv_cons (cenv_bind h hvs hbs) x (sameO_refl (tcv_tr hv))
+      exact cenv_cons (cenv_bind h hvs hbs) x (sameO_refl hv)
     all_goals cases hb
 
 /-- The components of tuples of one class are of one class. -/
@@ -398,9 +399,9 @@ theorem has_type_csame : ∀ (T : Ty) {both same : Bool} {Γ : List (Id × Ty)},
     have hE' := cenv_cons hE x hc
     have hself := cenv_self hE'
     simp only [env_bind] at hu ⊢
-    exact (holds_iff_evals hO hTW hGT hT.2.1 hself.2).2
+    exact (holds_iff_evals hO hTW hGT hT.2.1 hself.2.tenvq).2
       ((evals_cenv (runs_of_sound hO hTW) hGT hT.2.1 hE').1
-        ((holds_iff_evals hO hTW hGT hT.2.1 hself.1).1 hu.2))
+        ((holds_iff_evals hO hTW hGT hT.2.1 hself.1.tenvq).1 hu.2))
   | .TupleType Ts, both, same, Γ, hT, hb, E1, E2, u, v, hs, hE, hEM, hM, hS, hu, hv => by
     simp only [CtOk] at hT
     simp only [erase] at hM hS hv

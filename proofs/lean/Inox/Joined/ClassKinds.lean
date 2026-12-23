@@ -80,7 +80,7 @@ theorem relK_code_closure {Tk : LK → Ty} {g : Id} {v v' : Value}
 /-- A function value at the type of the dispatcher of a kind, a type of `extTy`, is related by
 `RelK` to the value of the kind of its code. -/
 theorem relK_of_funPlain (hO : O.Sound) {R : Inox.Joined.InputRead} {L : Link}
-    (hTW : O.TypingWF R.program) (hEC : O.ExtCoherent) {k : LK} {T : Ty} {v : Value}
+    (hTW : O.TypingWF R.program) {k : LK} {T : Ty} {v : Value}
     (hk : kindTy R L k = T) (hT : extTy R.program (erase T) = true) (h : FunPlain O R T v) :
     RelK O R.program (kindTy R L) k v
       (kindVal k (chainCodeT O R.program (erase (kindTy R L k)) v)) := by
