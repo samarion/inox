@@ -89,7 +89,7 @@ theorem checkVars_interps (L : BagLink) (C : Coverage) (G0 : List Instance) (LC 
     simp only [lamsEncCheck, lamsCheckC, lamCheckC, lamTypedCheck, t, i]
   have hv : varSortsCheck C ({ R0 with interps := is } : InputRead).program Re.program =
       varSortsCheck C R0.program Re.program := by unfold varSortsCheck; rfl
-  have h1 : fitCheck C { R0 with interps := is } = fitCheck C R0 := rfl
+  have h1 : fitCheckP C { R0 with interps := is } = fitCheckP C R0 := rfl
   have h2 : fnKindsDeclaredCheck C { R0 with interps := is } = fnKindsDeclaredCheck C R0 := rfl
   have h3 : plainCheck C.names { R0 with interps := is } = plainCheck C.names R0 := rfl
   have h4 : sortArityCheck C { R0 with interps := is } = sortArityCheck C R0 := rfl
@@ -319,11 +319,13 @@ theorem lamsIn_intended (P : Program) (Ls : List LambdaEntry) : Oracle.intended.
 
 /-- **The input of a certificate that `varsOf` accepts has no solution, whatever its interpretations are
 where they are typed, where the encoded input has none** under the oracles that admit every function, for
-all typed interpretations, given that the oracle lists for the input its lambdas and that evaluation keeps
+all typed interpretations, given that instances have the arity of their functions (`ArityOk`), that the oracle lists
+for the input its lambdas and that evaluation keeps
 closures admissible in the encoded program. -/
 theorem no_solution_of_varsOf {O : Oracle} (hO : O.Sound) (hR : O.Respects) (hE : O.ExtCoherent)
     (hTW : ∀ Q, O.TypingWF Q) {certificate : Logos.Sexp} {R0 Re : InputRead} {L : BagLink} {C : Coverage}
     (h : varsOf certificate R0 Re = some (L, C)) (is : List Interpretation)
+    (hA : ArityOk C R0)
     (hL : O.LamsIn ({ R0 with interps := is } : InputRead).program (inputLams R0))
     (hit : InputRead.InterpsTyped O { R0 with interps := is }) {plain : Ty → Prop}
     (hk : ∀ js, VarKeeps (varOracle O C { R0 with interps := is } { Re with interps := js }
@@ -335,7 +337,7 @@ theorem no_solution_of_varsOf {O : Oracle} (hO : O.Sound) (hR : O.Respects) (hE 
   obtain ⟨hok, h⟩ := varsOf_sound h
   rw [← checkVars_interps _ _ _ _ _ _ is, withMerges, checkVars_interps_enc,
     ← checkVars_interps_enc _ _ _ _ _ _ (allInterps C { R0 with interps := is } Re)] at h
-  refine no_solution_of_checkVars hO hR hE hTW hok rfl h ?_ hit (hk _) fun O1 h1 h2 h3 h4 => hno O1 h1 h2 h3 h4 _
+  refine no_solution_of_checkVars hO hR hE hTW hok rfl h (fun gt hgt => hA gt ((instances_ok_interps gt).symm.trans hgt)) ?_ hit (hk _) fun O1 h1 h2 h3 h4 => hno O1 h1 h2 h3 h4 _
   have := lamsCertOf_lams C R0 (withMerges C Re)
   simp only [withMerges] at this
   rw [this]

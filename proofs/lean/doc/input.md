@@ -511,7 +511,10 @@ the certificate check doesn't use `varsOf`.
   instances have as many type arguments as their functions have type parameters (`ArityOk`, which
   `instances_ok` doesn't check yet);
 - uninterpreted functions whose types have type parameters;
-- partial functions together with assumptions of propositions.
+- partial functions together with assumptions of propositions: whether an assumption that recursion goes
+  through holds may be undetermined, and answers may then differ on two trees of one bag. A function that
+  assumes it has a value on one tree only, so it isn't congruent in the encoded program, while it is in the
+  input. Where functions are total, a function that type checks has a value everywhere (`terminates_at`).
 
 ### Reading a certificate's input ([`Input.lean`](../Inox/Input.lean))
 

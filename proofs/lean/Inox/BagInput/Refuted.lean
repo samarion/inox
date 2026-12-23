@@ -28,7 +28,7 @@ open Classical in
 /-- The oracle of the encoded input admits the merges of maps, which are functions of the input that
 encode to themselves. -/
 theorem mergeAdm_encoded (hO : O.Sound) (hTW0 : O.TypingWF R0.program) (hTWF : O.TypingWF Re.program)
-    (hok : C.Ok) (hel : elemsOk C.plain = true) (hfit : fitCheck C R0 = true)
+    (hok : C.Ok) (hel : elemsOk C.plain = true) (hfit : FitAll C R0)
     (hfc : fnsForwardCheck C = true) {O1 : Oracle}
     (ha : O1.admits Re.program = encAdmits O R0.program Re.program C.names (relAt O C R0 Re)
       (fun _ => veq O R0.program) (elemsAt C) (sigOf C) C.fnKinds Re.program)
@@ -59,7 +59,7 @@ theorem mergeAdm_encoded (hO : O.Sound) (hTW0 : O.TypingWF R0.program) (hTWF : O
         exact pkind_kind C _ _ hk'
       · cases hki
     have hgt : instances_ok R0.program [] [] = true := by simp [instances_ok]
-    obtain ⟨Te, hTe, -, harg⟩ := closureFit_nil hel hfit hgt hO
+    obtain ⟨Te, hTe, -, harg⟩ := closureFit_nil_of hel (hfit _ hgt) hO
     have hkp : kindsOf (K_of C) (erase_all (subst_types (env_subst O [])
         (param_types (mergeParams K V m a b)))) =
         [.set (kindOf (K_of C) K), .map (kindOf (K_of C) K) (kindOf (K_of C) V),
@@ -103,7 +103,7 @@ determined and admit its lambdas. -/
 theorem no_solution_fns (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
     (hE : O.ExtCoherent) (hTW0 : O.TypingWF R0.program) (hTWF : O.TypingWF Re.program) (hok : C.Ok)
     (h : coverCheck L C R0 Re = true) (hi : Interprets Re.interps (mergeInterps C.plain.sig Re))
-    (hit : interpsTypedCheck Re Re.interps = true) (hfit : fitCheck C R0 = true)
+    (hit : interpsTypedCheck Re Re.interps = true) (hfit : FitAll C R0)
     (hc : sigOfCheck C = true) (hU : UnintsAt C R0.program Re.program (elemsAt C))
     (hne : R0.program ≠ Re.program) (htot : R0.total = Re.total)
     {Ls : List LambdaEntry} (hf : FnsForward O C R0 Re Ls) {n : Nat}

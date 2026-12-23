@@ -31,7 +31,7 @@ def fnsChecks (L : BagLink) (C : Coverage) (lams : List (List Param × Expr)) (e
     (G0 : List Instance) (LC : LamsCert) (R0 Re : InputRead) : List (String × Bool) :=
   [("the encoded input is the encoding of the input", coverCheck L C R0 Re),
     ("the elements of bags are those of the coverage", sigOfCheck C),
-    ("the definitions fit the coverage", fitCheck C R0),
+    ("the definitions fit the coverage", fitCheckP C R0),
     ("the compared functions are of types of the input", fnKindsDeclaredCheck C R0),
     ("the input doesn't use the datatype of the encoder", plainCheck C.names R0),
     ("the sorts have the type parameters of the coverage", sortArityCheck C R0),
@@ -68,7 +68,7 @@ structure FnsChecked (L : BagLink) (C : Coverage) (lams : List (List Param × Ex
     (es : List LamEntry) (G0 : List Instance) (LC : LamsCert) (R0 Re : InputRead) : Prop where
   cover : coverCheck L C R0 Re = true
   sig : sigOfCheck C = true
-  fit : fitCheck C R0 = true
+  fit : fitCheckP C R0 = true
   fnDeclared : fnKindsDeclaredCheck C R0 = true
   plain : plainCheck C.names R0 = true
   arity : sortArityCheck C R0 = true
@@ -98,12 +98,13 @@ theorem checkFns_sound (h : checkFns L C lams es G0 LC R0 Re = true) : FnsChecke
 
 /-- **`checkFns` decides that the input has no solution where the encoded input has none.** What is
 left is about evaluation and the oracle, not about the certificate: the lambdas that the oracle
-lists for the input are those of the certificate (`O.LamsIn`), evaluation keeps closures admissible
+lists for the input are those of the certificate (`O.LamsIn`), instances have the arity of their
+functions (`ArityOk`), evaluation keeps closures admissible
 in the encoded program (`Keeps`), and the input admits its lambdas. -/
 theorem no_solution_of_check (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
     (hE : O.ExtCoherent) (hTW0 : O.TypingWF R0.program) (hTWF : O.TypingWF Re.program) (hok : C.Ok)
     (hi : Re.interps = mergeInterps C.plain.sig Re) (h : checkFns L C lams es G0 LC R0 Re = true)
-    (hL : O.LamsIn R0.program (LC.certs.map Prod.fst))
+    (hA : ArityOk C R0) (hL : O.LamsIn R0.program (LC.certs.map Prod.fst))
     {plain : Ty → Prop} (hk : Keeps (fnOracle O C R0 Re LC.entries) Re.program plain)
     (hp : ∀ Te tys tys', TysAt (fnOracle O C R0 Re LC.entries) C.names (TeOf Te) (elemsAt C) tys tys' → ∀ t k,
       FnsTy (sigOf C) C.names (TeOf Te) (fun A => ∀ i, TeOf Te i A →
@@ -122,10 +123,14 @@ theorem no_solution_of_check (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
       O1.AdmitsLams Re.program es → InputRead.InterpsTyped O1 Re → ∀ vs, ¬ InputSolution O1 Re vs) :
     ∀ vs, ¬ InputSolution O R0 vs := by
   have H := checkFns_sound h
-  have hf : FnsForward O C R0 Re LC.entries := fnsForward_of_checks hO hTW0 hok H.cover (.of_eq hi) H.sig
-    (fnsCheck_sound H.fns).2.2.2.1 H.fnDeclared H.fit H.plain H.arity H.declared H.bags H.prog H.eqFns
+  have hf : FnsForward O C R0 Re LC.entries := fnsForward_of_checksP hO hTW0 hok H.cover (.of_eq hi) H.sig
+    (fnsCheck_sound H.fns).2.2.2.1 H.fnDeclared H.fit hA H.plain H.arity H.declared H.bags H.prog H.eqFns
     fun _ hgt => lamsEnc_of_check hO hTW hok H.cover (.of_eq hi) H.sig (plainCheck_sort H.plain) H.bags H.prog H.eqFns H.lams hL hgt
-  exact no_solution_fns hO hTW hR hE hTW0 hTWF hok H.cover (.of_eq hi) (by rw [hi]; exact H.merges) H.fit H.sig
+  exact no_solution_fns hO hTW hR hE hTW0 hTWF hok H.cover (.of_eq hi) (by rw [hi]; exact H.merges)
+    (fitAll_poly (by
+      have h := H.cover
+      simp only [coverCheck, Bool.and_eq_true] at h
+      exact h.1.1.1.1.1.1.1.1.1.2) H.fit hA) H.sig
     (unintsAt_nil H.unint) H.ne H.total hf (sigOfCheck_sound H.sig).2.1 H.own H.elems hk hp H.fns H.fnSorts H.varFns hin hno
 
 end
