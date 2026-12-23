@@ -592,7 +592,7 @@ theorem lowDecides_coded {D : List Data} (hD : DataOk D) {S : List Id}
   rw [erase_erase] at tv
   have hu' := hlow k' u u' hl hu.1 hu.2
   have hc := (trV_canonD hD hu' hv' (foV_qArg hD hS _ _ hA hu') (foV_qArg hD hS _ _ hA hv')).mp he
-  have h := (coded_csame hC hK (erase_erase T) tu tv ((vk_own codesT_plain).mp hu.2) hd hc).resolve_right hn
+  have h := (coded_csame hO hC hK (erase_erase T) tu tv ((vk_own codesT_plain).mp hu.2) hd hc).resolve_right hn
   exact has_type_of_csame hO hTW hX hGT hE hT h tv hu.1 hv
 
 /-- **What a type check says of an argument that holds function values.** An argument of a type

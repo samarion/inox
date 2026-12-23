@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Subst
 import Inox.Joined.LamInstances
+import Inox.Joined.LamsPure
 import Inox.Joined.LamRen
 import Inox.Joined.PropKinds
 import Inox.Joined.TypeOfBridge
@@ -83,12 +84,14 @@ def opCtx (R : InputRead) (L : Link) (Γ : Id → Option (Expr × LK)) (Δ : Id 
 
 /-- The expression `a` type checks at the erased type `U`, where its variables have the types of
 `opCtx`, which has them all: the semantics types the values that a closure captures, also those
-that only the types in its body mention. -/
+that only the types in its body mention. The semantics admits the closures that `a` makes
+(`lamsPure`). -/
 def opTyped (R : InputRead) (L : Link) (Γ : Id → Option (Expr × LK)) (Δ : Id → Option Ty) (a : Expr)
     (U : Ty) : Bool :=
   ((fvE a).all fun x => (ibVarTy (opCtx R L Γ Δ a) x).isSome) &&
     match tcE R.ctors R.sorts (instL (lamGt R a)) [] (opCtx R L Γ Δ a) a with
-    | some T => ebeq T (erase U)
+    | some T => ebeq T (erase U) &&
+      lamsPure R.ctors R.sorts (instL (lamGt R a)) [] (opCtx R L Γ Δ a) a
     | none => false
 
 mutual
