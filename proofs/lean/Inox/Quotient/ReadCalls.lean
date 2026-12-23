@@ -1377,6 +1377,118 @@ theorem data_wf (hO : O.Sound) (hB : RdBodies (.Program fs cs ss is eq ft)) (hC 
       rw [hO.has_type _ _ _ _ hwf] at h
       cases T <;> simp [dataTy] at hT <;> exact prim_plain (by simp [dataTy]) hn h
 
+
+/-- **Typing of data carries over**: a value of a data type in `P` has this type in `P'`, which has
+the constructors and the sorts of `P`, the functions of `P` after `rwFun N` and the read functions
+of `N`. -/
+theorem data_typed {N : ReadNames} {fs' : List FunDef} {is' : List Interpretation} (hO : O.Sound)
+    (hX : RwFuns N fs fs') (hB : RdBodies (.Program fs cs ss is eq ft))
+    (hB' : RdBodies (.Program fs' cs ss is' eq ft)) (hC : DataCtors cs) :
+    ∀ (M : Nat) (v : Value), sizeOf v < M → ∀ T env, dataTy T = true →
+      O.has_type (.Program fs cs ss is eq ft) env v T = true →
+        O.has_type (.Program fs' cs ss is' eq ft) env v T = true
+  | 0, _, h, _, _, _ => by omega
+  | M + 1, v, hM, T, env, hT => by
+    intro h
+    have ih := data_typed hO hX hB hB' hC M
+    have hps : ∀ (ws : List Value), (∀ w ∈ ws, sizeOf w < M) → ∀ (fields : List Param) env',
+        dataPs fields = true →
+        O.params_have_types (.Program fs cs ss is eq ft) env' ws fields = true →
+        O.params_have_types (.Program fs' cs ss is' eq ft) env' ws fields = true := by
+      intro ws
+      induction ws with
+      | nil =>
+        intro _ fields env' _ h
+        rw [hO.params_have_types _ _ _ _ (by cases fields <;> wf_leaf)] at h ⊢
+        exact h
+      | cons w rest ihw =>
+        intro hws fields env' hf h
+        cases fields with
+        | nil =>
+          rw [hO.params_have_types _ _ _ _ (by wf_leaf)] at h
+          cases h
+        | cons p ps =>
+          obtain ⟨x, t⟩ := p
+          simp only [dataPs, Bool.and_eq_true] at hf
+          have hw : sizeOf w < M := hws w List.mem_cons_self
+          have hr : ∀ u ∈ rest, sizeOf u < M := fun u hu => hws u (List.mem_cons_of_mem _ hu)
+          -- the questions of the remaining fields
+          have wfr : ∀ (Q : Program), (Q = .Program fs cs ss is eq ft ∨
+              Q = .Program fs' cs ss is' eq ft) → ∀ ws (fl : List Param) env'',
+              (∀ u ∈ ws, sizeOf u < M) → dataPs fl = true →
+              O.WF (.params_have_types Q env'' ws fl) := by
+            intro Q hQ ws
+            induction ws with
+            | nil => intro fl _ _ _; cases fl <;> wf_leaf
+            | cons u us ihu =>
+              intro fl env'' hus hfl
+              cases fl with
+              | nil => wf_leaf
+              | cons q qs =>
+                obtain ⟨y, t'⟩ := q
+                simp only [dataPs, Bool.and_eq_true] at hfl
+                apply Oracle.WF.params_cons
+                · rcases hQ with rfl | rfl
+                  · exact (data_wf hO hB hC M u (hus u List.mem_cons_self) t' env'' hfl.1).1
+                  · exact (data_wf hO hB' hC M u (hus u List.mem_cons_self) t' env'' hfl.1).1
+                · exact ihu qs _ (fun z hz => hus z (List.mem_cons_of_mem _ hz)) hfl.2
+          have w1 := wfr _ (.inl rfl) (w :: rest) (.Param x t :: ps) env' hws (by simp [dataPs, hf.1, hf.2])
+          have w2 := wfr _ (.inr rfl) (w :: rest) (.Param x t :: ps) env' hws (by simp [dataPs, hf.1, hf.2])
+          rw [hO.params_have_types _ _ _ _ w1] at h
+          rw [hO.params_have_types _ _ _ _ w2]
+          simp only [Bool.and_eq_true] at h ⊢
+          exact ⟨ih w hw t env' hf.1 h.1, ihw hr ps _ hf.2 h.2⟩
+    by_cases hadt : ∃ s, T = .ADTType s []
+    · obtain ⟨s, rfl⟩ := hadt
+      have hwf := (data_wf hO hB hC (M + 1) v hM (.ADTType s []) env rfl).1
+      have hwf' := (data_wf hO hB' hC (M + 1) v hM (.ADTType s []) env rfl).1
+      rw [hO.has_type _ _ _ _ hwf] at h
+      rw [hO.has_type _ _ _ _ hwf']
+      dsimp only at h ⊢
+      cases v
+      case ADTV c tps ws =>
+        have hws : ∀ w ∈ ws, sizeOf w < M := fun w hw => by
+          have := lt_of_adtv (c := c) (tps := tps) hw; omega
+        dsimp only at h ⊢
+        split at h
+        · rename_i c1 s2 fields hc
+          split at h
+          · rename_i s3 tparams inv eqf hs
+            simp only [Bool.and_eq_true] at h ⊢
+            refine ⟨h.1, hps ws hws fields _ (hC c c1 s2 fields hc) h.2.1, ?_⟩
+            have hpl : plainV (.ADTV c tps ws) = true :=
+              (data_wf hO hB hC (M + 1) _ hM (.ADTType s []) env rfl).2 (by
+                rw [hO.has_type _ _ _ _ hwf]; dsimp only; rw [hc]; dsimp only; rw [hs]
+                dsimp only; simp only [Bool.and_eq_true]; exact h)
+            have h3 := h.2.2
+            cases inv with
+            | none => trivial
+            | some f =>
+              dsimp only at h3 ⊢
+              rw [hO.invariant_holds _ _ _ _ _ (inv_wf_rd hO hB hpl)] at h3
+              rw [hO.invariant_holds _ _ _ _ _ (inv_wf_rd hO hB' hpl)]
+              simp only [decide_eq_true_eq, Bool.and_eq_true] at h3 ⊢
+              obtain ⟨fuel, r, hc1, hv⟩ := h3
+              rw [call_eq_with] at hc1
+              have hr : plainV r = true :=
+                call_plain (ws := [_]) hB (fun _ => plain_eval hB _)
+                  (fun w hw => by simp only [List.mem_singleton] at hw; subst hw; exact hpl) hc1
+              refine ⟨fuel + 1, r, ?_, ?_⟩
+              · rw [call_eq_with]
+                exact sim_call (fs := fs) hX (fun _ => sim_eval hO hX hB _) hB
+                  (fun w hw => by simp only [List.mem_singleton] at hw; subst hw; exact hpl) r hc1
+              · cases r <;> simp_all [value_holds, plainV]
+          · cases h
+        · cases h
+      all_goals cases h
+    · have hn : ∀ s, T ≠ .ADTType s [] := fun s e => hadt ⟨s, e⟩
+      have hwf := (data_wf hO hB hC (M + 1) v hM T env hT).1
+      have hwf' := (data_wf hO hB' hC (M + 1) v hM T env hT).1
+      rw [hO.has_type _ _ _ _ hwf] at h
+      rw [hO.has_type _ _ _ _ hwf']
+      cases T <;> simp [dataTy] at hT
+      all_goals exact h
+
 end
 
 end Inox.Quotient
