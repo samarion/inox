@@ -183,7 +183,7 @@ theorem has_of_total {O : Oracle} (hO : O.Sound) {P' : Program} (hTW : O.TypingW
     ∃ a, Has O (.Program fs cs ss is eq .TotalFunctions) f xs a := by
   (rw [(hTW.so hO).has_type] at h <;> try twf)
   cases f <;> simp only [Bool.and_eq_true, Bool.false_eq_true] at h
-  obtain ⟨-, hterm, -⟩ := h
+  obtain ⟨-, ⟨hterm, -⟩, -⟩ := h
   have hd := hTW.true_detC (.function_terminates _ _ _ _) (by simp [Question.IsExt])
     (by simpa only [Oracle.answer] using hterm)
   have hr := hd.rhs hTW.consistentC
