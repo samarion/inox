@@ -233,28 +233,43 @@ def fnEncCheck (C : Coverage) (F : List (Id × List Ty × Kind)) (Te : Types) (t
     (tysEq (erase_all ts) ts && tysEq (encTys C.names ts) ts' ||
       !C.sig.asms && refArgCheck C.names C.sig Te (.TupleType ts) (.TupleType ts') (.tuple ks))
 
+/-- Whether the functions of the dependent type `ps → u`, of parameters `ps'` in the encoding, are those of a
+type of functions of the coverage once refinements are erased, as `fnEncCheck` says of the types of the
+parameters, where these have no refinements, the encoder keeps their names, and admits every function
+(`PiEnc`). -/
+def piEncCheck (C : Coverage) (F : List (Id × List Ty × Kind)) (Te : Types) (ps ps' : List Param) (u : Ty)
+    (ks : List Kind) (k : Kind) : Bool :=
+  fnEncCheck C F Te (param_types ps) (param_types ps') u ks k && (exactFns C).isEmpty &&
+    tysEq (erase_params ps) (param_types ps) && tysEq (erase_params ps') (param_types ps') &&
+    param_ids ps' == param_ids ps
+
 /-- Whether the type `t` of the kind `k` is encoded as `t'` and holds functions as `foPosTyCheck` says, with the
-sorts `F`, once refinements are erased, where the predicates of these are encoded (`RefTy`). -/
-def refTyCheck (C : Coverage) (F : List (Id × List Ty × Kind)) (Te : Types) : Ty → Ty → Kind → Bool
-  | t, t', k =>
+sorts `F`, once refinements are erased, where the predicates of these, which may mention the variables `Γ`, are
+encoded (`RefTy`). The result of a dependent type of functions may mention its parameters. -/
+def refTyCheck (C : Coverage) (F : List (Id × List Ty × Kind)) (Te : Types) :
+    List (Id × Kind) → Ty → Ty → Kind → Bool
+  | Γ, t, t', k =>
     (tyEq (erase t) t && tyEq (encTy C.names t) t' && foPosTyCheck C F Te t k) ||
     match t, t', k with
     | .RefinementType x t p, .RefinementType x' t' p', k =>
-      x == x' && refTyCheck C F Te t t' k && termCheck C Te k x p p'
+      x == x' && refTyCheck C F Te Γ t t' k && termsCheck C Te ((x, k) :: Γ) p p'
     | .FunctionType ts u, .FunctionType ts' u', .fn ks k =>
-      fnEncCheck C F Te ts ts' u ks k && refTyCheck C F Te u u' k
+      fnEncCheck C F Te ts ts' u ks k && refTyCheck C F Te Γ u u' k
+    | .PiType ps u, .PiType ps' u', .fn ks k =>
+      piEncCheck C F Te ps ps' u ks k && refTyCheck C F Te ((param_ids ps).zip ks ++ Γ) u u' k
     | .TupleType (t :: ts), .TupleType (t' :: ts'), .tuple (k :: ks) =>
-      refTyCheck C F Te t t' k && refTyCheck C F Te (.TupleType ts) (.TupleType ts') (.tuple ks)
+      refTyCheck C F Te Γ t t' k && refTyCheck C F Te Γ (.TupleType ts) (.TupleType ts') (.tuple ks)
     | _, _, _ => false
-termination_by t => sizeOf t
+termination_by _ t => sizeOf t
 
 theorem refTyCheck_sound {C : Coverage} {F : List (Id × List Ty × Kind)} {Te : Types} :
-    ∀ (n : Nat) {t t' : Ty} {k : Kind}, sizeOf t < n → refTyCheck C F Te t t' k = true →
+    ∀ (n : Nat) {Γ : List (Id × Kind)} {t t' : Ty} {k : Kind}, sizeOf t < n → refTyCheck C F Te Γ t t' k = true →
       RefTy C.names (fun t k => erase t = t ∧ foPosTyCheck C F Te t k = true)
-        (fun k x p p' => termCheck C Te k x p p' = true)
-        (fun ts ts' u ks k => fnEncCheck C F Te ts ts' u ks k = true) t t' k
-  | 0, _, _, _, hn, _ => absurd hn (Nat.not_lt_zero _)
-  | n + 1, t, t', k, hn, hc => by
+        (fun Γ k x p p' => termsCheck C Te ((x, k) :: Γ) p p' = true)
+        (fun ts ts' u ks k => fnEncCheck C F Te ts ts' u ks k = true)
+        (fun ps ps' u ks k => piEncCheck C F Te ps ps' u ks k = true) Γ t t' k
+  | 0, _, _, _, _, hn, _ => absurd hn (Nat.not_lt_zero _)
+  | n + 1, Γ, t, t', k, hn, hc => by
     rw [refTyCheck.eq_def] at hc
     simp only [Bool.or_eq_true] at hc
     rcases hc with hc | hc
@@ -268,6 +283,8 @@ theorem refTyCheck_sound {C : Coverage} {F : List (Id × List Ty × Kind)} {Te :
       · simp only [Bool.and_eq_true] at hc
         exact .fn hc.1 (refTyCheck_sound n (by simp at hn; omega) hc.2)
       · simp only [Bool.and_eq_true] at hc
+        exact .pi hc.1 (refTyCheck_sound n (by simp at hn; omega) hc.2)
+      · simp only [Bool.and_eq_true] at hc
         exact .tupleCons (refTyCheck_sound n (by simp at hn; omega) hc.1)
           (refTyCheck_sound n (by simp at hn ⊢; omega) hc.2)
       · cases hc
@@ -275,7 +292,7 @@ theorem refTyCheck_sound {C : Coverage} {F : List (Id × List Ty × Kind)} {Te :
 /-- Whether the types of the variables that hold functions are encoded, and hold functions as
 `refTyCheck` says, with the sorts `F`. -/
 def varFnsCheck (C : Coverage) (F : List (Id × List Ty × Kind)) : Bool :=
-  C.varFns.all fun (Te, k, t, t') => typesBelow C Te && refTyCheck C F Te t t' k
+  C.varFns.all fun (Te, k, t, t') => typesBelow C Te && refTyCheck C F Te [] t t' k
 
 /-- Whether the invariants of the sorts of the coverage whose fields hold functions, and the predicates that
 refine the types of these fields, are encoded. -/
@@ -609,13 +626,33 @@ theorem varsFwd_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF : O
   obtain ⟨hpe, hsk⟩ := coverCheck_skips h
   have hap := fun ks k f f' hr => apply_alike_base hB hSo hFn hR1 (ftOf_same hs) ht0 (ks := ks) (k := k)
     (f := f) (f' := f') hr
-  have enc := refTy_enc hB hR1 hk.keeps hSo hFn ht0 (ftOf_same hs) hs hap
-    (fun t k ht => ⟨ht.1, (pos t k ht.2 ht.1).1⟩)
-    (fun k x p p' hr vars vars' v v' hv hp => termCheck_fwd hB hok hfa hFn hW hpe hsk hR1 hT1 hr hT vars vars' hv hp)
-    (fun ts ts' u ks k hf => ?_) (refTyCheck_sound _ (Nat.lt_succ_self _) hrt)
-  · obtain ⟨w, v', q, hr, ht⟩ := enc.fwd vars v hv
-    exact ⟨w, v', q, .inr hfr, hr, ht⟩
-  · simp only [fnEncCheck, Bool.and_eq_true, List.any_eq_true] at hf
+  -- the predicates, which may mention the variables in scope
+  have hpred : ∀ Γ k x p p', termsCheck C Te ((x, k) :: Γ) p p' = true → ∀ vars vars' v v',
+      VarsRel O1 Re.program C.names (relAt O1 C R0 Re) (fun _ => veq O1 R0.program) (elemsAt C) (sigOf C) Γ
+        vars vars' →
+      Rel O1 Re.program C.names (relAt O1 C R0 Re) (fun _ => veq O1 R0.program) (elemsAt C) (sigOf C) k v v' →
+      O1.holds R0.program (.Env [] (.Binding x v :: vars)) p = true →
+        O1.holds Re.program (.Env [] (.Binding x v' :: vars')) p' = true := by
+    intro Γ k x p p' hc vars vars' v v' ⟨V, hE, hL⟩ hv hp
+    rw [← holds_envEV hT1 (envEV_cons hE x (Inox.Equivalent.eqv_refl v'))]
+    refine termsCheck_fwd hB hok hfa hFn hW hpe hsk hR1 hT1 hc (env := .Env [] (.Binding x v :: vars))
+      (env' := .Env [] (.Binding x v' :: V)) hT (fun y ky hy => ?_) hp
+    simp only [List.lookup_cons] at hy
+    by_cases e : y = x
+    · subst e
+      simp only [beq_self_eq_true, Option.some.injEq] at hy
+      subst hy
+      exact ⟨v, v', by simp [env_vars, lookup_var], by simp [env_vars, lookup_var], hv⟩
+    · have e' : (y == x) = false := by simpa using e
+      simp only [e'] at hy
+      obtain ⟨a, a', h3, h4, h5⟩ := hL y ky hy
+      exact ⟨a, a', by simpa [env_vars, lookup_var, e] using h3, by simpa [env_vars, lookup_var, e] using h4, h5⟩
+  -- the functions of types whose results have refinements
+  have hfnE : ∀ ts ts' u ks k, fnEncCheck C F Te ts ts' u ks k = true →
+      FnEnc O1 R0.program Re.program C.names (relAt O1 C R0 Re) (fun _ => veq O1 R0.program) (elemsAt C)
+        (sigOf C) ts ts' u ks k := by
+    intro ts ts' u ks k hf
+    simp only [fnEncCheck, Bool.and_eq_true, List.any_eq_true] at hf
     obtain ⟨⟨⟨⟨⟨⟨⟨g, gk⟩, hg, hg1, hg2⟩, h1⟩, h3⟩, h4⟩, h2⟩, h5⟩ := hf
     cases tyEq_eq hg1
     cases kindEq_eq hg2
@@ -683,6 +720,19 @@ theorem varsFwd_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF : O
         obtain ⟨vs, _, rfl, e⟩ := rel_tuple_inv hr rfl
         obtain ⟨_, -, hr'⟩ := (hal1 vars vars').back _ (a3 vars' _ hv)
         exact ⟨vs, (tupleV_iff hO1 hT1).1 hv1, hr.toE, hr'.2⟩
+  have enc := refTy_enc hB hR1 hk.keeps hSo hFn ht0 (ftOf_same hs) hs hap
+    (fun t k ht => ⟨ht.1, (pos t k ht.2 ht.1).1⟩) hpred hfnE
+    (fun ps ps' u ks k hp => by
+      simp only [piEncCheck, Bool.and_eq_true, beq_iff_eq] at hp
+      obtain ⟨⟨⟨⟨h1, hx⟩, h2⟩, h3⟩, h4⟩ := hp
+      refine piEnc_of_fnEnc hO1 hT1 (hfnE _ _ _ _ _ h1) (fun f f' hr hc => ?_) (tysEq_eq h2) (tysEq_eq h3) h4
+      obtain ⟨ps, b, e, rfl⟩ := relE_closure hO1 hr
+      unfold admitted
+      simp only [hc, Bool.true_and, Bool.or_eq_true]
+      exact .inr (hall (by simpa using hx) _ _))
+    (refTyCheck_sound _ (Nat.lt_succ_self _) hrt)
+  obtain ⟨w, v', q, hr, ht⟩ := enc.fwd vars v hv
+  exact ⟨w, v', q, .inr hfr, hr, fun vars' => ht vars' (varsRel_nil _ _)⟩
 
 /-- A solution of the input gives one of the encoded input under `varOracle`, where the checks hold. -/
 theorem solution_vars (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF : O.TypingWF Re.program)

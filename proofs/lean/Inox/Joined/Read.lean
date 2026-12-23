@@ -5149,7 +5149,9 @@ def predIn (eqs : Bool) (xs : List Id) : Nat → Expr → Bool
     | .Not a | .UMinus a | .TupleSelect a _ | .ADTSelector a _ | .IsConstructor a _ =>
       predIn eqs xs n a
     | .Plus a b | .Minus a b | .Times a b | .LessThan a b | .GreaterThan a b | .LessEquals a b
-    | .GreaterEquals a b | .Implies a b | .Assume a b => predIn eqs xs n a && predIn eqs xs n b
+    | .GreaterEquals a b | .Implies a b | .Assume a b
+    | .MultiplicityInBag a b | .BagAdd a b | .BagUnion a b | .BagIntersection a b | .BagDifference a b =>
+      predIn eqs xs n a && predIn eqs xs n b
     | .Equals a b => eqs && predIn eqs xs n a && predIn eqs xs n b
     | .IfExpr a b c => predIn eqs xs n a && predIn eqs xs n b && predIn eqs xs n c
     | .And es | .Or es | .FunctionInvocation _ _ es | .UninterpretedCall _ _ es =>
