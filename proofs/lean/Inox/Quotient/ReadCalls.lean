@@ -1219,19 +1219,40 @@ end
 
 /-! ## Typing
 
-The values of the scalar types and of the sorts without type arguments (`dataTy`), where the
+The values of the scalar types, of the sorts without type arguments and of their tuples (`dataTy`), where the
 constructors have fields of such types (`DataCtors`), are typed by well-founded questions
 (`data_wf`), and they are `plainV`. Where `P'` has the constructors and the sorts of `P`, they have
 the types in `P'` that they have in `P` (`data_typed`): the invariants of the sorts hold of them in
 `P'` with one more unit of fuel.
 -/
 
-/-- The scalar types and the sorts without type arguments. -/
+mutual
+/-- The scalar types, the sorts without type arguments, and the tuples of such types. -/
 def dataTy : Ty → Bool
   | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType
   | .BVType _ _ | .FPType _ _ | .RoundingModeType => true
-  | .ADTType _ [] => true
+  | .ADTType _ as => as.isEmpty
+  | .TupleType ts => dataTys ts
   | _ => false
+
+/-- `dataTy` of each type. -/
+def dataTys : List Ty → Bool
+  | [] => true
+  | T :: ts => dataTy T && dataTys ts
+end
+
+/-- A data type is a scalar type, a sort without type arguments or a tuple of data types. -/
+theorem dataTy_cases {T : Ty} (h : dataTy T = true) (hn : ∀ s, T ≠ .ADTType s [])
+    (ht : ∀ ts, T ≠ .TupleType ts) :
+    T = .IntegerType ∨ T = .BooleanType ∨ T = .UnitType ∨ T = .CharType ∨ T = .RealType ∨
+      T = .StringType ∨ (∃ s w, T = .BVType s w) ∨ (∃ e s, T = .FPType e s) ∨
+      T = .RoundingModeType := by
+  cases T with
+  | ADTType s as =>
+    simp only [dataTy, List.isEmpty_iff] at h
+    exact absurd (by rw [h]) (hn s)
+  | TupleType ts => exact absurd rfl (ht ts)
+  | _ => simp_all [dataTy]
 
 /-- `dataTy` of the type of each parameter. -/
 def dataPs : List Param → Bool
@@ -1289,13 +1310,20 @@ theorem inv_wf_rd (hO : O.Sound) (hB : RdBodies (.Program fs cs ss is eq ft)) {f
       fun ⟨fuel, r, h⟩ => ⟨fuel, r, key qa' qa fuel r h⟩⟩
 
 theorem prim_plain {v : Value} {T : Ty} (hT : dataTy T = true)
-    (hn : ∀ s, T ≠ .ADTType s []) (h : prim_has_type v T = true) : plainV v = true := by
-  cases T <;> simp [dataTy] at hT <;> cases v <;> simp_all [prim_has_type, plainV]
+    (hn : ∀ s, T ≠ .ADTType s []) (ht : ∀ ts, T ≠ .TupleType ts) (h : prim_has_type v T = true) : plainV v = true := by
+  rcases dataTy_cases hT hn ht with rfl | rfl | rfl | rfl | rfl | rfl | ⟨_, _, rfl⟩ | ⟨_, _, rfl⟩ | rfl <;>
+    cases v <;> simp_all [prim_has_type, plainV]
 
 theorem lt_of_adtv {c : Id} {tps : List Ty} {ws : List Value} {w : Value} (h : w ∈ ws) :
     sizeOf w < sizeOf (Value.ADTV c tps ws) := by
   have := List.sizeOf_lt_of_mem h
   simp only [Value.ADTV.sizeOf_spec]
+  omega
+
+theorem lt_of_tuplev {ws : List Value} {w : Value} (h : w ∈ ws) :
+    sizeOf w < sizeOf (Value.TupleV ws) := by
+  have := List.sizeOf_lt_of_mem h
+  simp only [Value.TupleV.sizeOf_spec]
   omega
 
 /-- The typing of values of data types is well-founded, and the values of these types are plain. -/
@@ -1338,6 +1366,54 @@ theorem data_wf (hO : O.Sound) (hB : RdBodies (.Program fs cs ss is eq ft)) (hC 
           rcases List.mem_cons.mp hu with rfl | hu
           · exact h1.2 h.1
           · exact h2.2 h.2 u hu
+    -- the questions of the components, likewise
+    have hts : ∀ (ws : List Value), (∀ w ∈ ws, sizeOf w < M) → ∀ (ts : List Ty),
+        dataTys ts = true →
+        O.WF (.have_types (.Program fs cs ss is eq ft) env ws ts) ∧
+          (O.have_types (.Program fs cs ss is eq ft) env ws ts = true →
+            ∀ w ∈ ws, plainV w = true) := by
+      intro ws
+      induction ws with
+      | nil =>
+        intro _ ts _
+        refine ⟨?_, fun _ w hw => by cases hw⟩
+        cases ts <;> wf_leaf
+      | cons w rest ihw =>
+        intro hws ts hf
+        cases ts with
+        | nil =>
+          refine ⟨by wf_leaf, fun h => ?_⟩
+          rw [hO.have_types _ _ _ _ (by wf_leaf)] at h
+          cases h
+        | cons t ts =>
+          simp only [dataTys, Bool.and_eq_true] at hf
+          have h1 := ih w (hws w List.mem_cons_self) t env hf.1
+          have h2 := ihw (fun u hu => hws u (List.mem_cons_of_mem _ hu)) ts hf.2
+          have hwf := Oracle.WF.have_types_cons h1.1 h2.1
+          refine ⟨hwf, fun h => ?_⟩
+          rw [hO.have_types _ _ _ _ hwf] at h
+          simp only [Bool.and_eq_true] at h
+          intro u hu
+          rcases List.mem_cons.mp hu with rfl | hu
+          · exact h1.2 h.1
+          · exact h2.2 h.2 u hu
+    by_cases htup : ∃ ts, T = .TupleType ts
+    · obtain ⟨ts, rfl⟩ := htup
+      simp only [dataTy] at hT
+      cases v
+      case TupleV ws =>
+        have hp := hts ws (fun w hw => by have := lt_of_tuplev hw; omega) ts hT
+        have w := hp.1
+        have hwf : O.WF (.has_type (.Program fs cs ss is eq ft) env (.TupleV ws) (.TupleType ts)) := by
+          wf_of [w]
+        refine ⟨hwf, fun h => ?_⟩
+        rw [hO.has_type _ _ _ _ hwf] at h
+        simp only [plainV]
+        exact plainVs_iff.mpr (hp.2 h)
+      all_goals refine ⟨by wf_leaf, fun h => ?_⟩
+      all_goals rw [hO.has_type _ _ _ _ (by wf_leaf)] at h
+      all_goals cases h
+    have hnt : ∀ ts, T ≠ .TupleType ts := fun ts e => htup ⟨ts, e⟩
     by_cases hadt : ∃ s, T = .ADTType s []
     · obtain ⟨s, rfl⟩ := hadt
       cases v
@@ -1372,10 +1448,13 @@ theorem data_wf (hO : O.Sound) (hB : RdBodies (.Program fs cs ss is eq ft)) (hC 
       all_goals cases h
     · have hn : ∀ s, T ≠ .ADTType s [] := fun s e => hadt ⟨s, e⟩
       have hwf : O.WF (.has_type (.Program fs cs ss is eq ft) env v T) := by
-        cases T <;> simp [dataTy] at hT <;> wf_leaf
+        rcases dataTy_cases hT hn hnt with
+          rfl | rfl | rfl | rfl | rfl | rfl | ⟨_, _, rfl⟩ | ⟨_, _, rfl⟩ | rfl <;> wf_leaf
       refine ⟨hwf, fun h => ?_⟩
       rw [hO.has_type _ _ _ _ hwf] at h
-      cases T <;> simp [dataTy] at hT <;> exact prim_plain (by simp [dataTy]) hn h
+      rcases dataTy_cases hT hn hnt with
+        rfl | rfl | rfl | rfl | rfl | rfl | ⟨_, _, rfl⟩ | ⟨_, _, rfl⟩ | rfl <;>
+        exact prim_plain hT hn hnt h
 
 
 /-- **Typing of data carries over**: a value of a data type in `P` has this type in `P'`, which has
@@ -1438,6 +1517,55 @@ theorem data_typed {N : ReadNames} {fs' : List FunDef} {is' : List Interpretatio
           rw [hO.params_have_types _ _ _ _ w2]
           simp only [Bool.and_eq_true] at h ⊢
           exact ⟨ih w hw t env' hf.1 h.1, ihw hr ps _ hf.2 h.2⟩
+    have hts : ∀ (ws : List Value), (∀ w ∈ ws, sizeOf w < M) → ∀ (ts : List Ty),
+        dataTys ts = true →
+        O.have_types (.Program fs cs ss is eq ft) env ws ts = true →
+        O.have_types (.Program fs' cs ss is' eq ft) env ws ts = true := by
+      have wfr : ∀ (Q : Program), (Q = .Program fs cs ss is eq ft ∨
+          Q = .Program fs' cs ss is' eq ft) → ∀ ws (tl : List Ty),
+          (∀ u ∈ ws, sizeOf u < M) → dataTys tl = true → O.WF (.have_types Q env ws tl) := by
+        intro Q hQ ws
+        induction ws with
+        | nil => intro tl _ _; cases tl <;> wf_leaf
+        | cons u us ihu =>
+          intro tl hus htl
+          cases tl with
+          | nil => wf_leaf
+          | cons t tl =>
+            simp only [dataTys, Bool.and_eq_true] at htl
+            apply Oracle.WF.have_types_cons
+            · rcases hQ with rfl | rfl
+              · exact (data_wf hO hB hC M u (hus u List.mem_cons_self) t env htl.1).1
+              · exact (data_wf hO hB' hC M u (hus u List.mem_cons_self) t env htl.1).1
+            · exact ihu tl (fun z hz => hus z (List.mem_cons_of_mem _ hz)) htl.2
+      intro ws
+      induction ws with
+      | nil =>
+        intro _ ts _ h
+        rw [hO.have_types _ _ _ _ (by cases ts <;> wf_leaf)] at h ⊢
+        exact h
+      | cons w rest ihw =>
+        intro hws ts hf h
+        rw [hO.have_types _ _ _ _ (wfr _ (.inl rfl) _ _ hws hf)] at h
+        rw [hO.have_types _ _ _ _ (wfr _ (.inr rfl) _ _ hws hf)]
+        cases ts with
+        | nil => cases h
+        | cons t ts =>
+          simp only [dataTys, Bool.and_eq_true] at hf
+          simp only [Bool.and_eq_true] at h ⊢
+          exact ⟨ih w (hws w List.mem_cons_self) t env hf.1 h.1,
+            ihw (fun u hu => hws u (List.mem_cons_of_mem _ hu)) ts hf.2 h.2⟩
+    by_cases htup : ∃ ts, T = .TupleType ts
+    · obtain ⟨ts, rfl⟩ := htup
+      have hwf := (data_wf hO hB hC (M + 1) v hM (.TupleType ts) env hT).1
+      have hwf' := (data_wf hO hB' hC (M + 1) v hM (.TupleType ts) env hT).1
+      rw [hO.has_type _ _ _ _ hwf] at h
+      rw [hO.has_type _ _ _ _ hwf']
+      simp only [dataTy] at hT
+      cases v
+      case TupleV ws => exact hts ws (fun w hw => by have := lt_of_tuplev hw; omega) ts hT h
+      all_goals cases h
+    have hnt : ∀ ts, T ≠ .TupleType ts := fun ts e => htup ⟨ts, e⟩
     by_cases hadt : ∃ s, T = .ADTType s []
     · obtain ⟨s, rfl⟩ := hadt
       have hwf := (data_wf hO hB hC (M + 1) v hM (.ADTType s []) env rfl).1
@@ -1486,8 +1614,8 @@ theorem data_typed {N : ReadNames} {fs' : List FunDef} {is' : List Interpretatio
       have hwf' := (data_wf hO hB' hC (M + 1) v hM T env hT).1
       rw [hO.has_type _ _ _ _ hwf] at h
       rw [hO.has_type _ _ _ _ hwf']
-      cases T <;> simp [dataTy] at hT
-      all_goals exact h
+      rcases dataTy_cases hT hn hnt with
+        rfl | rfl | rfl | rfl | rfl | rfl | ⟨_, _, rfl⟩ | ⟨_, _, rfl⟩ | rfl <;> exact h
 
 end
 

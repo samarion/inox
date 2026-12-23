@@ -53,10 +53,10 @@ class, the least member (`Lowered/QuotientReps.lean`):
   and truths (`RefsOn`, `InvsOn`, `TruthOn`) is proved for the graph that answers nothing, and
   `Joined/HeldGraph.lean` proves it of the expressions that hold for any other.
 
-The representations are of primitive values and of datatypes of these, which may hold values of other
-quotients. Those with function values,
-sets, maps or tuples inside aren't lowered yet, as the equality of datatypes with such fields isn't
-kept (`eqKind`). Sets and maps of values of quotients are lowered with the representatives of their
+The representations are of primitive values, and of datatypes and tuples of these (`repKind`,
+`Lowered/QuotientReps.lean`), which may hold values of other quotients. Those with function values, sets
+or maps inside aren't lowered yet: the lowering of a set is unique only up to the order of its elements.
+Sets and maps of values of quotients are lowered with the representatives of their
 elements, keys and values (`Joined/ElemRep.lean`), which keeps their comparisons and their types.
 
 The link of an input with quotients is one whose only function values are those of the variables of the
@@ -105,9 +105,9 @@ these steps follow from. The quotients inside of the fields of a variable, at an
 classes too (`quotClasses_parts`, `Certify/PartLink.lean`), and `partX` (`Certify/PartClauses.lean`) gives the
 clauses of the terms that select them, under the tests of the constructors that they are fields of.
 
-The checks take quotients with type parameters, quotients inside datatypes and representations, function
-variables, and variables of sets, maps and tuples of quotients. They reject lambdas next to quotients. The
-certificates of these are refused too:
+The checks take quotients with type parameters, quotients inside datatypes and representations,
+representations that are tuples, function variables, and variables of sets, maps and tuples of quotients.
+They reject lambdas next to quotients. The certificates of these are refused too:
 
 - those whose query unfolds the typing of a map of quotients, whose keys and values the query names,
 - those that unfold a function whose results are sets, maps or function values, and that the query defines
