@@ -1833,8 +1833,9 @@ def kindOfSort (c : Ctx) : Nat → Sexp → Except String Kind
       if let some i := c.params.idxOf? a then .ok (.param i)
       else if a == c.elem then .ok (if c.ints then .int else .elem)
       else if c.table.kind a == "sort" then .ok (.adt (c.table.id a))
-      -- another type parameter of the input
-      else if c.table.kind a == "" && a.contains '!' then .ok (.other a)
+      -- another type parameter of the input, or an uninterpreted sort, which Inox reads as one
+      else if (c.table.kind a == "" || c.table.kind a == "usort") && a.contains '!' then
+        .ok (.other a)
       else .error s!"the sort {a}"
     | .expr [.atom "Bag", x] =>
       if x == .atom c.elem || x == .atom (sortElem c.elem) then .ok .bag

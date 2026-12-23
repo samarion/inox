@@ -4619,7 +4619,7 @@ def readSimps (certificate : Sexp) (us : List String) (cIn : Ctx)
 /-- The type of a variable of the input of an uninterpreted sort, a symbol without a declaration,
 which Inox reads as a type parameter, or of function values over those and primitive sorts. -/
 def uninterpTy (t : Table) (s : Sexp) : Option Ty :=
-  let un (a : String) : Bool := a.contains '!' && t.kind a == ""
+  let un (a : String) : Bool := a.contains '!' && (t.kind a == "" || t.kind a == "usort")
   let base : Sexp → Option Ty := fun
     | .atom a => if un a then some (.TypeParameter a) else primTy (.atom a)
     | s => primTy s
@@ -5004,6 +5004,26 @@ def namedParams (t : Inox.Input.Table) (ps : List Sexp) (ret : Sexp) :
     else none
   | none, _ => none
 
+/-- The symbols of a sort that may name sorts, `n` deep: those of its applications and its
+operands, and of the base of a refinement, whose predicate names variables. -/
+def sortAtoms : Nat → Sexp → List String
+  | 0, _ => []
+  | _ + 1, .atom a => [a]
+  | n + 1, .expr (.atom "!" :: base :: _) => sortAtoms n base
+  | n + 1, .expr l => l.flatMap (sortAtoms n)
+
+/-- The sorts that the variables and the functions of the input are of and that no symbol of
+the table declares, such as those of `(declare-sort S 0)`: Inox reads them as type parameters
+that no definition binds, of the variables (`uninterpTy`) as of the parameters and results of
+the functions. The type parameters of a function are its own. -/
+def undeclaredSorts (t : Table) (symbols definitions : List Sexp) : List String :=
+  let ofVars := symbols.flatMap fun
+    | .expr [.atom _, .atom "variable", _, _, s] => sortAtoms 100 s
+    | _ => []
+  let ofFuns := (Inox.Input.funsOf t true "Int" definitions (several := true)).flatMap fun f =>
+    ((f.ret :: f.sorts).flatMap (sortAtoms 100)).filter (!f.tparams.contains ·)
+  ((ofVars ++ ofFuns).filter fun a => a.contains '!' && t.kind a == "").eraseDups
+
 /-- The input of the certificate, or why it isn't read: every definition is that of a function
 over the sorts that are read, that of a datatype or that of the invariant of a datatype, which
 is the function `s$inv` of the datatype `s`, and every constraint is read. The input has the
@@ -5053,6 +5073,9 @@ def readInputKinds (certificate : Sexp) :
   let dts := (Inox.Input.sortsOf t0 true "Int" definitions).map (·.1)
   let t : Table := { t0 with rows := t0.rows.map fun (a, k, d) =>
     if k == "sort" && !dts.contains (t0.id a) then (a, "usort", d) else (a, k, d) }
+  -- and so are the sorts that no symbol declares (`undeclaredSorts`)
+  let t : Table := { t with rows := t.rows ++
+    (undeclaredSorts t symbols definitions).map fun a => (a, "usort", []) }
   let c : Ctx := ⟨t, "Int", true, []⟩
   let fs := funsOf t true "Int" definitions (several := true)
   let sorts := Inox.Input.sortsOf t true "Int" definitions

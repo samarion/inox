@@ -4291,6 +4291,20 @@ theorem lowers_bothN {A : Asm} {N : Nat} (hO : O.Sound) (hF : Funs O Ps P S) (hC
       rw [fcallA, dite_eq_right_of_eq_false (eq_false (by omega)), hgt]
       exact hgtv v w' hk2 rw'
     simp [fevalA, feval_boolA, ecnd, e1 f' (by omega)]
+  | @varTyp _ t y kk k tpt e x' e' hp hy ht _ ih =>
+    refine ⟨?_, fun h => by rw [hp] at h; cases h⟩
+    replace ih := ih.1
+    intro Bf env env' hΓ hTy fuel hfn v hv
+    obtain ⟨hk, v', rv, Ne1, Ue1, e1⟩ := ih Bf env env' hΓ hTy fuel hfn v hv
+    obtain ⟨w, -, hk2, w', rw', e2⟩ := hΓ y x' kk hy
+    obtain ⟨gt, hgt, hgtv⟩ := hLamC.typ t kk ht
+    refine ⟨hk, v', rv, max 1 (max Ne1 Bf), fun hu => by
+      have := Ue1 hu; omega, fun f' hf' => ?_⟩
+    have ecnd : feval G O P f' env' (.FunctionInvocation t tpt [x']) = .Ok (.BoolV true) := by
+      simp only [fevalA, feval_listA, e2 f' (by omega)]
+      rw [fcallA, dite_eq_right_of_eq_false (eq_false (by omega)), hgt]
+      exact hgtv w w' hk2 rw'
+    simp [fevalA, feval_boolA, ecnd, e1 f' (by omega)]
   | @appTyp _ t kk k tpt g x' e' es ht _ _ ihx ih =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace ihx := ihx.1
