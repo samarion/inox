@@ -682,7 +682,7 @@ theorem fieldFns_vars {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typin
         · next hl => rw [hl]; rfl
       simp only [hty] at ht h3
       have hc : closedIn 100 [] (.ADTType s Us) = true := by
-        simpa [isFnTy] using (Bool.and_eq_true_iff.mp h3).1
+        simpa [isFnTy, varClosed] using (Bool.and_eq_true_iff.mp h3).1
       have hc : ∀ U ∈ Us, closedIn 99 [] U = true := List.all_eq_true.mp (by unfold closedIn at hc; exact hc)
       exact fieldFns_of_has_type hO hTW (fun U hU => pair_closed (hc U hU)) ht
     case TupleType Ts =>

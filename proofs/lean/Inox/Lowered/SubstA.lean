@@ -101,6 +101,64 @@ def substW (lam : Bool) (x : Id) (w : Expr) : Nat → Expr → Option Expr
       match substW lam x w n f, es.mapM (substW lam x w n) with
       | some f', some es' => some (.Application f' es')
       | _, _ => none
+    | .StringLength a => (substW lam x w n a).map .StringLength
+    | .BVNot a => (substW lam x w n a).map .BVNot
+    | .BVUnsignedToSigned a => (substW lam x w n a).map .BVUnsignedToSigned
+    | .BVSignedToUnsigned a => (substW lam x w n a).map .BVSignedToUnsigned
+    | .BVToInt a => (substW lam x w n a).map .BVToInt
+    | .BVNarrowingCast a k => (substW lam x w n a).map (.BVNarrowingCast · k)
+    | .BVWideningCast a k => (substW lam x w n a).map (.BVWideningCast · k)
+    | .TupleSelect a k => (substW lam x w n a).map (.TupleSelect · k)
+    | .IntToBV k s a => (substW lam x w n a).map (.IntToBV k s)
+    | .StringConcat a b =>
+      match substW lam x w n a, substW lam x w n b with
+      | some a', some b' => some (.StringConcat a' b')
+      | _, _ => none
+    | .BVAnd a b =>
+      match substW lam x w n a, substW lam x w n b with
+      | some a', some b' => some (.BVAnd a' b')
+      | _, _ => none
+    | .BVOr a b =>
+      match substW lam x w n a, substW lam x w n b with
+      | some a', some b' => some (.BVOr a' b')
+      | _, _ => none
+    | .BVXor a b =>
+      match substW lam x w n a, substW lam x w n b with
+      | some a', some b' => some (.BVXor a' b')
+      | _, _ => none
+    | .BVShiftLeft a b =>
+      match substW lam x w n a, substW lam x w n b with
+      | some a', some b' => some (.BVShiftLeft a' b')
+      | _, _ => none
+    | .BVAShiftRight a b =>
+      match substW lam x w n a, substW lam x w n b with
+      | some a', some b' => some (.BVAShiftRight a' b')
+      | _, _ => none
+    | .BVLShiftRight a b =>
+      match substW lam x w n a, substW lam x w n b with
+      | some a', some b' => some (.BVLShiftRight a' b')
+      | _, _ => none
+    | .ElementOfSet a b =>
+      match substW lam x w n a, substW lam x w n b with
+      | some a', some b' => some (.ElementOfSet a' b')
+      | _, _ => none
+    | .SubsetOf a b =>
+      match substW lam x w n a, substW lam x w n b with
+      | some a', some b' => some (.SubsetOf a' b')
+      | _, _ => none
+    | .SetAdd a b =>
+      match substW lam x w n a, substW lam x w n b with
+      | some a', some b' => some (.SetAdd a' b')
+      | _, _ => none
+    | .MapApply a b =>
+      match substW lam x w n a, substW lam x w n b with
+      | some a', some b' => some (.MapApply a' b')
+      | _, _ => none
+    | .SubString c a b =>
+      match substW lam x w n c, substW lam x w n a, substW lam x w n b with
+      | some c', some a', some b' => some (.SubString c' a' b')
+      | _, _, _ => none
+    | .Tuple es => (es.mapM (substW lam x w n)).map .Tuple
     | .Let z a b =>
       if lam && !decide (z = x) && !occurs_free z w then
         match substW lam x w n a, substW lam x w n b with
@@ -181,71 +239,31 @@ theorem subst_eval_genA {lam : Bool} {x : Id} {w : Expr} {fuel : Int}
       cases h
       exact hvar y
     all_goals try (cases h; simp only [fevalA])
-    · obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.mp h
-      simp only [fevalA, feval_boolA, ih _ _ ha]
-    · obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.mp h
-      simp only [fevalA, ih _ _ ha]
-    · obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.mp h
-      simp only [fevalA, ih _ _ ha]
-    · obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.mp h
-      simp only [fevalA, ih _ _ ha]
-    · split at h
-      · next a' b' ha hb => cases h; simp only [fevalA, ih _ _ ha, ih _ _ hb]
-      · cases h
-    · split at h
-      · next a' b' ha hb => cases h; simp only [fevalA, ih _ _ ha, ih _ _ hb]
-      · cases h
-    · split at h
-      · next a' b' ha hb => cases h; simp only [fevalA, ih _ _ ha, ih _ _ hb]
-      · cases h
-    · split at h
-      · next a' b' ha hb => cases h; simp only [fevalA, ih _ _ ha, ih _ _ hb]
-      · cases h
-    · split at h
-      · next a' b' ha hb => cases h; simp only [fevalA, ih _ _ ha, ih _ _ hb]
-      · cases h
-    · split at h
-      · next a' b' ha hb => cases h; simp only [fevalA, ih _ _ ha, ih _ _ hb]
-      · cases h
-    · split at h
-      · next a' b' ha hb => cases h; simp only [fevalA, ih _ _ ha, ih _ _ hb]
-      · cases h
-    · split at h
-      · next a' b' ha hb => cases h; simp only [fevalA, ih _ _ ha, ih _ _ hb]
-      · cases h
-    · split at h
-      · next a' b' ha hb => cases h; simp only [fevalA, ih _ _ ha, ih _ _ hb]
-      · cases h
-    · split at h
-      · next a' b' ha hb => cases h; simp only [fevalA, ih _ _ ha, ih _ _ hb]
-      · cases h
-    · split at h
-      · next a' b' ha hb => cases h; simp only [fevalA, ih _ _ ha, ih _ _ hb]
-      · cases h
-    · split at h
-      · next a' b' ha hb => cases h; simp only [fevalA, feval_boolA, ih _ _ ha, ih _ _ hb]
-      · cases h
-    · split at h
-      · next a' b' ha hb => cases h; simp only [fevalA, feval_boolA, ih _ _ ha, ih _ _ hb]
-      · cases h
-    · split at h
-      · next c' a' b' hc ha hb =>
-        cases h; simp only [fevalA, feval_boolA, ih _ _ hc, ih _ _ ha, ih _ _ hb]
-      · cases h
-    · obtain ⟨es', hes, rfl⟩ := Option.map_eq_some_iff.mp h
-      simp only [fevalA]
-      exact (subst_listA ih _ _ hes).2.1
-    · obtain ⟨es', hes, rfl⟩ := Option.map_eq_some_iff.mp h
-      simp only [fevalA]
-      exact (subst_listA ih _ _ hes).2.2
-    · obtain ⟨es', hes, rfl⟩ := Option.map_eq_some_iff.mp h
-      simp only [fevalA, (subst_listA ih _ _ hes).1, htys]
-    · obtain ⟨es', hes, rfl⟩ := Option.map_eq_some_iff.mp h
-      simp only [fevalA, (subst_listA ih _ _ hes).1, construct_typesA fuel htys]
-    · split at h
-      · next f' es' hf hes =>
-        cases h; simp only [fevalA, ih _ _ hf, (subst_listA ih _ _ hes).1]
-      · cases h
+    all_goals try first
+      | cases h
+      | (obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.mp h
+         first
+           | (simp only [fevalA, feval_boolA, feval_stringA, feval_intA, ih _ _ ha])
+           | (obtain ⟨l1, l2, l3⟩ := subst_listA ih _ _ ha
+              first
+                | (simp only [fevalA, l1, htys]; done)
+                | (simp only [fevalA, l1, construct_typesA fuel htys]; done)
+                | (simp only [fevalA]; exact l2)
+                | (simp only [fevalA]; exact l3)))
+      | (split at h
+         · next a' b' ha hb =>
+           cases h
+           first
+             | (simp only [fevalA, feval_boolA, feval_stringA, feval_intA, feval_setA, ih _ _ ha,
+                  ih _ _ hb]; done)
+             | (simp only [fevalA, ih _ _ ha, (subst_listA ih _ _ hb).1])
+         · cases h)
+      | (split at h
+         · next c' a' b' hc ha hb =>
+           cases h
+           simp only [fevalA, feval_boolA, feval_stringA, feval_intA, ih _ _ hc, ih _ _ ha,
+             ih _ _ hb]
+         · cases h)
     · next z a b =>
       split at h
       · next hc =>
@@ -311,7 +329,6 @@ theorem subst_eval_genA {lam : Bool} {x : Id} {w : Expr} {fuel : Int}
           have : z ≠ x := fun he => hx (he ▸ hz)
           simp [lookup_var, this]
       · cases h
-    · cases h
 
 /-- Where `w` has the value `vw`, an expression where the variable `x` is `vw` has the value of
 the expression where `x` is `w`. -/

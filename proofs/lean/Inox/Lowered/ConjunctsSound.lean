@@ -996,13 +996,7 @@ theorem lowSound_of_eval (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF
     (hLamC : ValuesOk DCodes.all S C Cd G O Ps)
     (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧
       ∀ ts, S.inlT f = some ts → ts = tparams)
-    (hRef : ∀ f xs r pred, S.urefs.lookup f = some (xs, r, pred) → ∀ c g ks k,
-      S.unints f = some (c, g) → S.apps g = some (ks, k) → ∀ fuel vs v,
-      Has S.kinds Cd (.tuple ks) (.TupleV vs) →
-      unintEval O Ps fuel f vs = .Ok v → ∃ fuel0 bs, bind_all xs vs = .Ok bs ∧
-        feval noGraph O Ps fuel0 (.Env [] (.Binding r v :: bs)) pred = .Ok (.BoolV true) ∧
-        ∀ t, S.rtyp f = some t → Inox.Encoded.IsPrim v = true ∧
-          ∃ gt, G t = some gt ∧ gt [v] = .Ok (.BoolV true))
+    (hRef : RefsOk G O Ps C Cd S)
     (hMerge : MapsOk G O P S)
     (hBase : S.urefs ≠ [] → BaseSound G O Ps P C Cd S) (hPS : PartialOk G O Ps P S C Cd)
     {Θ : List (Id × Ty)} {Γ : Id → Option (Expr × LK)} {B : Int} {env env' : Env}
@@ -1047,13 +1041,7 @@ theorem truthSound_of_truth {CT : DCodes} (hO : O.Sound) {PW : Program} (hTW : O
     (hLamC : ValuesOk CT S C Cd G O Ps)
     (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧
       ∀ ts, S.inlT f = some ts → ts = tparams)
-    (hRef : ∀ f xs r pred, S.urefs.lookup f = some (xs, r, pred) → ∀ c g ks k,
-      S.unints f = some (c, g) → S.apps g = some (ks, k) → ∀ fuel vs v,
-      Has S.kinds Cd (.tuple ks) (.TupleV vs) →
-      unintEval O Ps fuel f vs = .Ok v → ∃ fuel0 bs, bind_all xs vs = .Ok bs ∧
-        feval noGraph O Ps fuel0 (.Env [] (.Binding r v :: bs)) pred = .Ok (.BoolV true) ∧
-        ∀ t, S.rtyp f = some t → Inox.Encoded.IsPrim v = true ∧
-          ∃ gt, G t = some gt ∧ gt [v] = .Ok (.BoolV true))
+    (hRef : RefsOk G O Ps C Cd S CT)
     (hMerge : MapsOk G O P S)
     (hBase : S.urefs ≠ [] → BaseSound G O Ps P C Cd S CT)
     (hPS : PartialOk G O Ps P S C Cd CT)
@@ -1096,13 +1084,7 @@ theorem truthSound_at {CT : DCodes} (hO : O.Sound) {PW : Program} (hTW : O.Typin
     (hLamC : ValuesOk CT S C Cd G O Ps)
     (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧
       ∀ ts, S.inlT f = some ts → ts = tparams)
-    (hRef : ∀ f xs r pred, S.urefs.lookup f = some (xs, r, pred) → ∀ c g ks k,
-      S.unints f = some (c, g) → S.apps g = some (ks, k) → ∀ fuel vs v,
-      Has S.kinds Cd (.tuple ks) (.TupleV vs) →
-      unintEval O Ps fuel f vs = .Ok v → ∃ fuel0 bs, bind_all xs vs = .Ok bs ∧
-        feval noGraph O Ps fuel0 (.Env [] (.Binding r v :: bs)) pred = .Ok (.BoolV true) ∧
-        ∀ t, S.rtyp f = some t → Inox.Encoded.IsPrim v = true ∧
-          ∃ gt, G t = some gt ∧ gt [v] = .Ok (.BoolV true))
+    (hRef : RefsOk G O Ps C Cd S CT)
     (hMerge : MapsOk G O P S)
     (hBase : S.urefs ≠ [] → BaseSound G O Ps P C Cd S CT)
     (hPS : PartialOk G O Ps P S C Cd CT)

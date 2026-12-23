@@ -516,9 +516,9 @@ def chainAll (chk : Id × Expr → Expr → Bool) : List Expr → List ((Id × E
 /-- Whether the predicate `p` of a refinement is a call of a function of the input that `gfuns`
 answers by a free function `g` of the query, at held arguments of primitive kinds, and `g'` is
 the call of `g` at what they are lowered to, or the application of a variable of function values,
-at held arguments, and `g'` is the call of the function `g` of `apps` that applies its code: the
-semantics gives the call its value, which the query reads from the graph of `g`, without the
-evaluator of the proofs. -/
+or a call of an uninterpreted function without type arguments, at held arguments, and `g'` is the
+call of the function `g` of `apps` that applies its code: the semantics gives the call its value,
+which the query reads from the graph of `g`, without the evaluator of the proofs. -/
 def gfPredCheck (S : LSig) (Γ : Id → Option (Expr × LK)) (p g' : Expr) : Bool :=
   match p, g' with
   | .FunctionInvocation f _ as, .FunctionInvocation g _ as' =>
@@ -532,6 +532,11 @@ def gfPredCheck (S : LSig) (Γ : Id → Option (Expr × LK)) (p g' : Expr) : Boo
         lowersCheck S 1000 Γ (.Variable x) f' (.code g) &&
         lowersCheck S 1000 Γ (.Tuple as) (.Tuple as') (.tuple ks)
     | none => false
+  | .UninterpretedCall u [] as, .FunctionInvocation g _ (.FunctionInvocation c _ [] :: as') =>
+    match S.unints u, S.apps g with
+    | some (c0, g0), some (ks, kr) => c0 == c && g0 == g && kr.primLike && heldE S.held (.Tuple as) &&
+        lowersCheck S 1000 Γ (.Tuple as) (.Tuple as') (.tuple ks)
+    | _, _ => false
   | _, _ => false
 
 /-- The assumptions at the top of `e`, which hold where it has a value. -/
@@ -2497,9 +2502,43 @@ theorem vt_prim_bool {O : Oracle} {P : Program} {T : Id → List Ty → Option (
   · rfl
   · cases Inox.Lowered.has_primLike rfl hh
 
+/-- The value of the uninterpreted function `f`, without type arguments, at the arguments `vs`,
+in the semantics: `unintEval` with `eval` for `feval`. -/
+noncomputable def unintSem (O : Oracle) (Ps : Program) (fuel : Int) (f : Id) (vs : List Value) :
+    Result Value :=
+  if fuel ≤ 0 then .OutOfFuel else
+  match Ps with
+  | .Program _ _ _ is _ _ => match lookup_interpretation is f [] with
+    | .Ok (.Interpretation _ _ params body) => match bind_all params vs with
+      | .Ok bs => eval O Ps true (fuel - 1) (.Env [] bs) body
+      | .Stuck => .Stuck
+      | .OutOfFuel => .OutOfFuel
+    | .Stuck => .Stuck
+    | .OutOfFuel => .OutOfFuel
+
+/-- A call of an uninterpreted function without type arguments, in the semantics, is
+`unintSem` of the values of its arguments. -/
+theorem eval_unint_sem {O : Oracle} (hO : O.Sound) {Ps : Program} {fuel : Int} {env : Env}
+    {f : Id} {es : List Expr} {vs : List Value}
+    (h : eval_list O Ps true fuel env es = .Ok vs) :
+    eval O Ps true fuel env (.UninterpretedCall f [] es) = unintSem O Ps fuel f vs := by
+  rw [eval, h]
+  simp only [hO.resolve_all, unintSem]
+  by_cases hf : fuel ≤ 0
+  · simp [hf]
+  · simp only [hf, dite_false, ite_false]
+    cases Ps with
+    | Program _ _ _ is _ _ =>
+      simp only [erase_all]
+      rcases lookup_interpretation is f [] with i | _ | _ <;> simp only
+      obtain ⟨_, _, ps, b⟩ := i
+      simp only
+      rcases bind_all ps vs with _ | _ | _ <;> rfl
+
 /-- What the graph answers of the calls of functions of the input that `gfuns` gives a free
-function, and of the applications of function values by the functions of `apps`, is their value in
-the semantics, where they have one, and the functions of `nf` hold nowhere where these have one. -/
+function, of the applications of function values by the functions of `apps`, and of the
+applications of the codes that `unints` gives uninterpreted functions, is their value in the
+semantics, where they have one, and the functions of `nf` hold nowhere where these have one. -/
 def SemCalls (G : Graph) (O : Oracle) (Ps : Program) (S : LSig) (C : Codes)
     (Cd : Id → Value → Prop) (CT : DCodes) : Prop :=
   (∀ f g ks k, S.gfuns f = some (g, ks, k) → ∀ fuel tps tenv vs v,
@@ -2509,7 +2548,12 @@ def SemCalls (G : Graph) (O : Oracle) (Ps : Program) (S : LSig) (C : Codes)
     ∀ vs vs', Has S.kinds Cd (.tuple ks) (.TupleV vs) → VKs S.cmap C ks vs vs' CT →
       ∀ fuel r, apply O Ps true fuel w vs = .Ok r → Has S.kinds Cd k r ∧
         ∃ r', VK S.cmap C k r r' CT ∧ ∃ gg, G g = some gg ∧ gg (.IntV j :: vs') = .Ok r') ∧
-  ∀ f g, S.nf f = some g → FailsOf G f g
+  (∀ f g, S.nf f = some g → FailsOf G f g) ∧
+  ∀ u c g ks k, S.unints u = some (c, g) → S.apps g = some (ks, k) → ∀ fuel vs vs' r,
+    Has S.kinds Cd (.tuple ks) (.TupleV vs) → VKs S.cmap C ks vs vs' CT →
+      unintSem O Ps fuel u vs = .Ok r → Has S.kinds Cd k r ∧
+        ∃ r', VK S.cmap C k r r' CT ∧ ∃ j gc, G c = some gc ∧ gc [] = .Ok (.IntV j) ∧
+          ∃ gg, G g = some gg ∧ gg (.IntV j :: vs') = .Ok r'
 
 theorem topAssumes_ok {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env : Env} :
     ∀ {e : Expr} {v : Value}, fevalA A G O P fuel env e = .Ok v → ∀ p ∈ topAssumes e,
@@ -2588,7 +2632,7 @@ theorem heldAssumes_ok {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} {B :
 
 /-- Where the predicate `p` of a refinement, which `gfPredCheck` relates to `g'`, holds in the
 semantics, `g'` eventually holds. -/
-theorem gfPred_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig}
+theorem gfPred_sound {G : Graph} {O : Oracle} (hO : O.Sound) {Ps P : Program} {S : LSig}
     (hGFs : SemCalls G O Ps S C Cd CT) (hRH : RefsHeld O Ps S.held)
     {Γ : Id → Option (Expr × LK)} {E env' : Env}
     (hL : ∀ e t k (fl : Int) (w : Value), lowersCheck S 1000 Γ e t k = true →
@@ -2663,6 +2707,33 @@ theorem gfPred_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig}
       · cases hf0
       · cases hf0
     · cases h
+  · next u as g tps' c tps'' as' =>
+    split at h
+    · next c0 g0 ks kr hu hg =>
+      simp only [Bool.and_eq_true, beq_iff_eq] at h
+      obtain ⟨⟨⟨⟨rfl, rfl⟩, hkp⟩, hha⟩, hlow⟩ := h
+      rcases hws : eval_list O Ps true f0 E as with ws | _ | _
+      · rw [eval_unint_sem hO hws] at hf0
+        have htup := hRH _ _ hha _ _ (show eval O Ps true f0 _ (.Tuple as) = .Ok (.TupleV ws) by
+          rw [eval, hws])
+        obtain ⟨hh, t', rt, N, hm⟩ := hL _ _ _ _ _ hlow htup
+        obtain ⟨vs', rfl, hvrs⟩ := vk_tuple_inv rt
+        obtain ⟨hkr, r', rr, j, gc, hgc, hgcv, gg, hgg, hggv⟩ :=
+          hGFs.2.2.2 u _ _ ks kr hu hg f0 ws vs' w0 hh hvrs hf0
+        have hpv := has_primLike hkp hkr
+        obtain rfl := vk_primLike_eq hkp rr
+        obtain rfl := holds_true (fun a b h => by subst h; simp [IsPrim] at hpv) hw0
+        refine ⟨max 1 N, fun f hf => ?_⟩
+        have es := eval_tuple_inv (hm f (by omega))
+        have hcv : fcallA (asmC G O P) G O P f c0 tps'' (env_types env') [] = .Ok (.IntV j) := by
+          rw [fcallA, dite_eq_right_of_eq_false (eq_false (by omega)), hgc]
+          simp only [hgcv]
+        simp only [feval_boolA, fevalA, feval_listA, hcv, es]
+        rw [fcallA, dite_eq_right_of_eq_false (eq_false (by omega)), hgg]
+        simp only [hggv]
+      · rw [eval, hws] at hf0; cases hf0
+      · rw [eval, hws] at hf0; cases hf0
+    · cases h
   · cases h
 
 theorem false_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO : O.Sound) (hTW : O.TypingWF Ps)
@@ -2693,13 +2764,7 @@ theorem false_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
     (hLamC : ValuesOk CT S C Cd G O Ps)
     (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧
       ∀ ts, S.inlT f = some ts → ts = tparams)
-    (hRef : ∀ f xs r pred, S.urefs.lookup f = some (xs, r, pred) → ∀ c g ks k,
-      S.unints f = some (c, g) → S.apps g = some (ks, k) → ∀ fuel vs v,
-      Has S.kinds Cd (.tuple ks) (.TupleV vs) →
-      unintEval O Ps fuel f vs = .Ok v → ∃ fuel0 bs, bind_all xs vs = .Ok bs ∧
-        feval noGraph O Ps fuel0 (.Env [] (.Binding r v :: bs)) pred = .Ok (.BoolV true) ∧
-        ∀ t, S.rtyp f = some t → Inox.Encoded.IsPrim v = true ∧
-          ∃ gt, G t = some gt ∧ gt [v] = .Ok (.BoolV true))
+    (hRef : RefsOk G O Ps C Cd S CT)
     (hMerge : Inox.Lowered.MapsOk G O P S)
     (hBase : S.urefs ≠ [] → BaseSound G O Ps P C Cd S CT)
     (hPS : PartialOk G O Ps P S C Cd CT)
@@ -2945,7 +3010,7 @@ theorem false_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
             lowers_eval0 hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS hS0 f0.toNat
               ((lowers_sound _ 1000).1 _ _ _ _ hlow) B env0 env' hE0 f0 (Int.self_le_toNat f0) _ hf0
           rw [vk_primLike_eq rfl rv] at hm
-          exact ⟨_, hm⟩) hGFs.2.2 ⟨B1, h1⟩ (fun _ h => absurd h List.not_mem_nil) h.2
+          exact ⟨_, hm⟩) hGFs.2.2.1 ⟨B1, h1⟩ (fun _ h => absurd h List.not_mem_nil) h.2
         refine ⟨max B1 B2, fun f hf => ?_⟩
         have hm := h2 f (by omega)
         simp only [fevalA] at hm ⊢
@@ -3076,7 +3141,7 @@ theorem false_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
               rw [vk_primLike_eq rfl rv] at hm
               exact ⟨max f0 B', fun f hf => by simp [feval_boolA, hm f (by omega)]⟩
             · -- a call that the graph answers by its value in the semantics
-              exact gfPred_sound hGFs hRH (fun e t kd fl w hct hev => by
+              exact gfPred_sound hO hGFs hRH (fun e t kd fl w hct hev => by
                 obtain ⟨hh, v', rv, B', -, hm⟩ :=
                   lowers_eval0 hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS hS0 fl.toNat
                     ((lowers_sound _ 1000).1 _ _ _ _ hct) B _ env' hEy fl

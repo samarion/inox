@@ -120,6 +120,14 @@ def un1 (ra : Option (Expr × LK)) (ka : LK) (mk : Expr → Expr) (k : LK) : Opt
   let a' ← atK ra ka
   pure (mk a', k)
 
+/-- The substring of a string between two integers, lowered by `ra`, `rb` and `rc`, of the kind
+`k` of the string. -/
+def substrAt (ra rb rc : Option (Expr × LK)) (k : LK) : Option (Expr × LK) := do
+  let a' ← atK ra k
+  let b' ← atK rb .int
+  let c' ← atK rc .int
+  pure (.SubString a' b' c', k)
+
 /-- Unwraps a lowered signed bit-vector of width `w` to its unsigned bits at kind `.sbv w`. -/
 def asSbv : Expr × LK → Option (Expr × Int)
   | (e', .sbv w) => some (e', w)
@@ -481,16 +489,23 @@ def lowerStep (S : LSig) (lc : List Param → Expr → Option Id)
   | .UnitLiteral => some (.Tuple [], .unit)
   | .CharLiteral c =>
     if 0 ≤ c && c < 65536 then some (.BVLiteral false 16 c, .char) else none
-  | .StringLiteral cs => some (.StringLiteral cs, .prim)
+  | .StringLiteral cs => some (.StringLiteral cs,
+      if cs.all (fun c => decide (0 ≤ c ∧ c < 196608)) then .str else .prim)
   | .StringConcat a b =>
-    bin2 (rec Γ a) (rec Γ b) .prim .prim
-      (fun a' b' => .StringConcat a' (.StringConcat b' (.StringLiteral []))) .prim
+    let mk := fun a' b' : Expr => Expr.StringConcat a' (.StringConcat b' (.StringLiteral []))
+    let ra := rec Γ a
+    let rb := rec Γ b
+    match bin2 ra rb .str .str mk .str with
+    | some r => some r
+    | none => bin2 ra rb .prim .prim mk .prim
   | .StringLength a => un1 (rec Γ a) .prim .StringLength .int
-  | .SubString a b c => do
-    let a' ← atK (rec Γ a) .prim
-    let b' ← atK (rec Γ b) .int
-    let c' ← atK (rec Γ c) .int
-    pure (.SubString a' b' c', .prim)
+  | .SubString a b c =>
+    let ra := rec Γ a
+    let rb := rec Γ b
+    let rc := rec Γ c
+    match substrAt ra rb rc .str with
+    | some r => some r
+    | none => substrAt ra rb rc .prim
   | .BVLiteral s w x =>
     if !s then
       if bvBitsOk w x then some (.BVLiteral false w x, .bv false w)

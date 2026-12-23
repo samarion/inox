@@ -554,9 +554,9 @@ def census (certificate : Logos.Sexp) (checked : Checked) (R : InputRead) (r : T
           s!"{x} : {ppT 4 (R.tyOf x T)}"}",
       R.vars.all fun (x, T) => !isFnTy (R.tyOf x T) || isArrow (R.tyOf x T)),
     (s!"the other types are closed: {(R.vars.filter fun (x, T) =>
-        !isFnTy (R.tyOf x T) && !closedIn 100 [] T).map fun (x, T) =>
+        !isFnTy (R.tyOf x T) && !Inox.Joined.varClosed T).map fun (x, T) =>
           s!"{x} : {ppT 4 T}"}",
-      R.vars.all fun (x, T) => isFnTy (R.tyOf x T) || closedIn 100 [] T),
+      R.vars.all fun (x, T) => isFnTy (R.tyOf x T) || Inox.Joined.varClosed T),
     (s!"the lambdas of the query are those of the input " ++
       s!"({((freeSigs r).filter (·.fail)).length} failure functions, " ++
       s!"{((freeSigs r).filter (·.ord)).length} orders, {r.fns.fails.length} failure hints)",

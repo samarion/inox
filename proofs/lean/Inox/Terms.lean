@@ -1108,6 +1108,10 @@ structure FnHints where
   /-- the symbols of the script that stand for the variables of the input, which are variables of
   the query even where its clauses don't mention them (`namedVars`) -/
   named : List String := []
+  /-- the constants of the script that give the codes of the interpretations of the uninterpreted
+  functions of the input: functions of no parameters where the query mentions them, as they are
+  where the bodies do -/
+  codes : List String := []
   /-- the functions of the script that say where the applications of codes of function values fail,
   each with the function that applies these codes -/
   codeFails : List (SmtEval.native_String × SmtEval.native_String) := []
