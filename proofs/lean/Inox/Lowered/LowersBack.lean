@@ -2322,6 +2322,14 @@ theorem lowers_halts (H : BackHyps G O Ps P S C Cd CT) {Al : Asm} (hAl : Al.Le (
       · exact ⟨N0, by simp [fevalA, feval_orA, hN0 N0 (Int.le_refl _)]⟩
     · cases hv
     · cases hv
+  case orGroup es e' k j h ih =>
+    intro Bf env env' hΓ hTy fuel hfn v' hv
+    obtain ⟨N, hN⟩ := ih Bf env env' hΓ hTy fuel hfn v' hv
+    exact ⟨N, by rw [← feval_or_group es j]; exact hN⟩
+  case andGroup es e' k j h ih =>
+    intro Bf env env' hΓ hTy fuel hfn v' hv
+    obtain ⟨N, hN⟩ := ih Bf env env' hΓ hTy fuel hfn v' hv
+    exact ⟨N, by rw [← feval_and_group es j]; exact hN⟩
   case notAndCons a a' es es' ha hr iha ihr =>
     intro Bf env env' hΓ hTy fuel hfn v' hv
     simp only [peelK, peel, fevalA, feval_orA] at hv
