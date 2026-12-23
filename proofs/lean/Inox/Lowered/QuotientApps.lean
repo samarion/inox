@@ -155,10 +155,10 @@ theorem veq_low {K : CMap} (hO : O.Sound) (hQ : QuotKinds Ps K.kinds E D σ)
     (hK : ∀ c tps s ks, K.kinds c tps = some (s, ks) → E s = true → ∃ c', K c tps = some c')
     (hrep : C.rep = chosenRep O Ps F Rep) (hR : RepsOk O Ps P K.kinds Cd E' C.rep)
     (hE : ∀ s, E s = true → E'' s = true) (hq : KeepsEq O Ps P K.kinds Cd K C CT E' E'')
-    {k : LK} (hk : eqKind E k = true) {x y x' : Value} (hx : Has K.kinds Cd k x)
+    {k : LK} (hk : repKind E k = true) {x y x' : Value} (hx : Has K.kinds Cd k x)
     (hy : Has K.kinds Cd k y) (h : VK K C k x x' CT) :
     Veq O Ps x y true ↔ VK K C k y x' CT := by
-  have hel := hq.el (eqKind_clK hE hk)
+  have hel := hq.el (repKind_clK hE hk)
   constructor
   · rintro ⟨n, hn⟩
     obtain ⟨y', -, hy'⟩ := lowering_ex (CT := CT) hO hQ hS hL hK hrep hR hk hy
@@ -176,7 +176,7 @@ theorem veqs_low {K : CMap} (hO : O.Sound) (hQ : QuotKinds Ps K.kinds E D σ)
     (hK : ∀ c tps s ks, K.kinds c tps = some (s, ks) → E s = true → ∃ c', K c tps = some c')
     (hrep : C.rep = chosenRep O Ps F Rep) (hR : RepsOk O Ps P K.kinds Cd E' C.rep)
     (hE : ∀ s, E s = true → E'' s = true) (hq : KeepsEq O Ps P K.kinds Cd K C CT E' E'') :
-    ∀ {ks : List LK} {xs ys xs' : List Value}, ks.all (eqKind E) = true →
+    ∀ {ks : List LK} {xs ys xs' : List Value}, ks.all (repKind E) = true →
       Has K.kinds Cd (.tuple ks) (.TupleV xs) → Has K.kinds Cd (.tuple ks) (.TupleV ys) →
         VKs K C ks xs xs' CT → VKs K C ks ys xs' CT →
           List.Forall₂ (fun x y => Veq O Ps x y true) xs ys
@@ -196,7 +196,7 @@ theorem appsAgree_of_equal (hO : O.Sound) (hQ : QuotKinds Ps S.kinds E D σ)
     (hK : ∀ c tps s ks, S.kinds c tps = some (s, ks) → E s = true → ∃ c', S.ctors c tps = some c')
     (hrep : C.rep = chosenRep O Ps F Rep) (hR : RepsOk O Ps P S.kinds Cd E' C.rep)
     (hE : ∀ s, E s = true → E'' s = true) (hq : KeepsEq O Ps P S.kinds Cd S.cmap C CT E' E'')
-    (hk : ∀ g ks k, S.apps g = some (ks, k) → ks.all (eqKind E) = true ∧ eqKind E k = true)
+    (hk : ∀ g ks k, S.apps g = some (ks, k) → ks.all (repKind E) = true ∧ repKind E k = true)
     (hA : ∀ {g ks k}, S.apps g = some (ks, k) → ∀ {j w w'}, CodeAt CT C Cd g j w →
       CodeAt CT C Cd g j w' → ∀ {vs us}, Has S.kinds Cd (.tuple ks) (.TupleV vs) →
         Has S.kinds Cd (.tuple ks) (.TupleV us) → List.Forall₂ (fun x y => Veq O Ps x y true) vs us →

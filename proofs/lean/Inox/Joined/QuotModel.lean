@@ -73,8 +73,7 @@ results of the kinds of `es` and of scalars, of the types of their function valu
 in the query. -/
 def dispatchOk (R : InputRead) (r : TermSteps) (L : Link) (Q : Quots) (es : List Id) : Bool :=
   L.ψ.all (fun (_, g) => !Q.abs.any (·.2.2 == g) && match (L.sig R).apps g with
-    | some (ks, k) => ks.all (eqKind es.contains) && eqKind es.contains k &&
-        (match k with | .bv _ w => decide (0 < w) | _ => true) &&
+    | some (ks, k) => ks.all (repKind es.contains) && repKind es.contains k &&
         tysEqB [erase (L.dTy R g)] [.FunctionType (ks.map (Inox.Lowered.kindTy L.srt (L.instTargs R)))
           (Inox.Lowered.kindTy L.srt (L.instTargs R) k)]
     | none => true) &&
@@ -443,18 +442,18 @@ theorem quot_model (hO : O.Sound) (hty : Inox.Extend.LogosTyping) (hTW : O.Typin
   have hflat : C.flat = codesT O R.program cd := by
     simp only [C, Codes.flat, linkCodes_of_eq hHQ]
     rfl
-  have hdk : ∀ {g ks k}, (L.sig R).apps g = some (ks, k) → ks.all (eqKind B) = true ∧
-      eqKind B k = true ∧ (∀ b w, k = .bv b w → 0 < w) ∧ (Q.abs.any (·.2.2 == g)) = false ∧
+  have hdk : ∀ {g ks k}, (L.sig R).apps g = some (ks, k) → ks.all (repKind B) = true ∧
+      repKind B k = true ∧ (Q.abs.any (·.2.2 == g)) = false ∧
         erase (L.dTy R g) = .FunctionType (ks.map (Inox.Lowered.kindTy L.srt (L.instTargs R)))
           (Inox.Lowered.kindTy L.srt (L.instTargs R) k) := by
     intro g ks k hg
     obtain ⟨x, hx⟩ := Link.apps_firstOrder hFO hg
     have h := q13 _ hx
     simp only [hg, Bool.and_eq_true] at h
-    obtain ⟨h1, ⟨⟨h2, h3⟩, h4⟩, h5⟩ := h
+    obtain ⟨h1, ⟨h2, h3⟩, h5⟩ := h
     have h5 := tysEqB_eq h5
     simp only [List.cons.injEq, and_true] at h5
-    exact ⟨h2, h3, fun b w e => by subst e; simpa using h4, h1, h5⟩
+    exact ⟨h2, h3, h1, h5⟩
   have hAgr : AppsAgree Gs O R.program (L.sig R) C Cd CT :=
     appsAgree_congruent (E := B) (E' := (L.sig R).eqSorts) (E'' := (L.sig R).clSorts)
       (T := L.dTy R) (cd := cd) hO hTW hQ hK (fun _ => .rfl) hS hcmp hA.laws hsig.ctors hCrep
@@ -462,19 +461,20 @@ theorem quot_model (hO : O.Sound) (hty : Inox.Extend.LogosTyping) (hTW : O.Typin
           exact Inox.Lowered.repsOk_chosen (Cd := Cd) hO hQ
             (repKinds_typed hTW hO hQ hK (fun _ => .rfl) hS hcmp hA.laws) hA.laws hA.equal hC.noEq hcl)
       (fun s hs => q4 s (List.contains_iff_mem.mp hs)) hIn.src.keeps
-      (fun g ks k hg => ⟨(hdk hg).1, (hdk hg).2.1, (hdk hg).2.2.1⟩) hN hNk classCd_link.1
+      (fun g ks k hg => ⟨(hdk hg).1, (hdk hg).2.1⟩) hN hNk classCd_link.1
       fun g ks k hg j w hj => by
-        have h5 := (hdk hg).2.2.2.2
+        have h5 := (hdk hg).2.2.2
         obtain ⟨h1, h2, h3⟩ := hj.1
         exact fnAt_link (linkCodes_code cd) hj h5 (h5 ▸ codeTy_tcv h1) h2 (h3 _ _ h5).1 (h3 _ _ h5).2
   have hAp : AppsOk Gs G O R.program (L.sig R) C Cd CT := by
     by_cases hF : ∃ v, F v
     · exact appsOk_by hO (fun h => ⟨_, fapply_of_apply hO (hD hF) h⟩) hAgr
-        (fun g ks k hg => (hno0 g (hdk hg).2.2.2.1).trans (appsBy_app hg)) fun _ _ h => h.2.1
+        (fun g ks k hg => (hno0 g (hdk hg).2.2.1).trans (appsBy_app hg)) fun _ _ h => h.2.1
     · exact {
         ok := fun _ _ _ _ w hw => (hF ⟨w, hw.2.1⟩).elim
         stuck := fun _ _ _ _ w hw => (hF ⟨w, hw.2.1⟩).elim
         sem := fun _ _ _ _ w hw => (hF ⟨w, hw.2.1⟩).elim }
+  have hSig := sigOk_of_check (dataOk_of_check hsrc.1.1.1.1) (foData_of_check hsrc.1.1.1.1) hsrc.1.1.1.2
   have hGf : ∀ s ∈ freeSigs r, G s.name = none ∨ GraphTy G (dataOf r) s := by
     intro s hs
     have h10 := q10 s hs
@@ -493,7 +493,8 @@ theorem quot_model (hO : O.Sound) (hty : Inox.Extend.LogosTyping) (hTW : O.Typin
         have hr := tysEqB_eq h14.1
         simp only [List.cons.injEq, and_true] at hr
         exact .inr (graphTy_apps (nm := quotData (dataOf r) L) hQ.eqOk (kindData_of hTab q11) hReps
-          (dataOk_of_check hsrc.1.1.1.1) q12 (hdk hg).2.1 hAgr hg (hG0.trans (appsBy_app hg)) hr h14.2)
+          (dataOk_of_check hsrc.1.1.1.1) q12 (hdk hg).2.1
+          (fun _ _ => hr ▸ hSig.ret s (List.mem_append_right _ hs)) hAgr hg (hG0.trans (appsBy_app hg)) hr h14.2)
     | some e =>
       obtain ⟨c, θ, g⟩ := e
       simp only [hf] at h10
@@ -557,7 +558,7 @@ theorem quot_model (hO : O.Sound) (hty : Inox.Extend.LogosTyping) (hTW : O.Typin
     fun f o g ks k h _ => (hfn f o g ks k h).2
   have hGa : ∀ g p, (L.sig R).apps g = some p → ∃ gg, G g = some gg := fun g p hg => by
     obtain ⟨ks, k⟩ := p
-    exact ⟨_, (hno0 g (hdk hg).2.2.2.1).trans (appsBy_app hg)⟩
+    exact ⟨_, (hno0 g (hdk hg).2.2.1).trans (appsBy_app hg)⟩
   have hrepK := repKinds_typed (Cd := Cd) hTW hO hQ hK (fun _ => .rfl) hS hcmp hA.laws
   have hGt : ∀ g ∈ typingSyms r L, G g = none := by
     intro g hg

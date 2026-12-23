@@ -25,7 +25,7 @@ def instsApart (R : InputRead) (L : Link) (es : List Id) : Bool :=
 def partVars (R : InputRead) (L : Link) (es : List Id) : List Id :=
   if instsApart R L es then
     R.vars.filterMap fun (x, _) => match L.ctx R x with
-      | some (.Variable y, k) => if eqKind es.contains k then some y else none
+      | some (.Variable y, k) => if repKind es.contains k then some y else none
       | _ => none
   else []
 
@@ -40,7 +40,7 @@ variable [FunTyping] {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link} {Q 
 
 /-- The value `w` is what one of the input of a kind of `es` is lowered to. -/
 def LowInst (O : Oracle) (R : InputRead) (L : Link) (es : List Id) (F : Value → Prop) (w : Value) : Prop :=
-  ∃ k u, eqKind es.contains k = true ∧ Has (L.sig R).kinds (linkVals (cmpSorts R.program) O R L es F) k u ∧
+  ∃ k u, repKind es.contains k = true ∧ Has (L.sig R).kinds (linkVals (cmpSorts R.program) O R L es F) k u ∧
     VK (L.sig R).cmap (linkCodes (cmpSorts R.program) O R.program (linkCd O R.program)) k u w
       (linkCT O (linkCd O R.program) R L)
 
@@ -58,7 +58,8 @@ theorem lowOf_data {c : Id} {us : List Value} (h : LowInst O R L es F (.ADTV c [
     unfold VK at hv
     obtain ⟨h1, rfl⟩ := hv
     simp at h1
-  | _ => simp [eqKind] at hk
+  | tuple => cases u <;> simp [VK] at hv
+  | _ => simp [repKind] at hk
 
 omit [FunTyping] in
 /-- The fields of a construction that a value of the input is lowered to are ones of its fields, or of

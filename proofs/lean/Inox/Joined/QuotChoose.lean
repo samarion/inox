@@ -22,7 +22,7 @@ rounds of leaving out those that haven't. -/
 def keptInsts (tab : List (Id × List Ty × Id × List LK)) : Nat → List Id → List Id
   | 0, _ => []
   | n + 1, es =>
-    let es' := es.filter fun s => tab.all fun (_, _, s', ks) => s' != s || ks.all (eqKind es.contains)
+    let es' := es.filter fun s => tab.all fun (_, _, s', ks) => s' != s || ks.all (repKind es.contains)
     if es'.length == es.length then es else keptInsts tab n es'
 
 /-- The instances `θs` of functions with type parameters with those that the bodies of these call, each

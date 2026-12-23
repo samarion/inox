@@ -21,24 +21,23 @@ variable {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals} {E : Id →
 
 /-- The values of a kind whose equality is kept hold no function values. -/
 theorem no_holds (hB : BaseOk T E D) {k : LK} {v : Value} (h : Has T Cd k v) :
-    (eqKind E k = true → ∀ f, ¬ Holds v f) ∧ ∀ ks vs, k = .tuple ks → v = .TupleV vs →
-      ks.all (eqKind E) = true → ∀ w ∈ vs, ∀ f, ¬ Holds w f := by
+    repKind E k = true → ∀ f, ¬ Holds v f := by
   induction h with
-  | int | bool | real | str | bv => exact ⟨fun _ _ h => (by cases h), fun _ _ h => by cases h⟩
-  | tupleNil =>
-    exact ⟨fun h => (by simp [eqKind] at h), fun _ _ _ e _ w hw => by cases e; cases hw⟩
+  | int | bool | real | str | bv => exact fun _ _ h => by cases h
+  | tupleNil => exact fun _ f h => by cases h with | tuple h => cases h
   | tupleCons _ _ ih ihs =>
-    refine ⟨fun h => (by simp [eqKind] at h), fun ks vs e e' hk w hw f => ?_⟩
-    cases e; cases e'
-    simp only [List.all_cons, Bool.and_eq_true] at hk
-    rcases List.mem_cons.mp hw with rfl | hw
-    · exact ih.1 hk.1 f
-    · exact ihs.2 _ _ rfl rfl hk.2 w hw f
-  | data hc _ _ ih =>
-    refine ⟨fun h f hf => ?_, fun _ _ h => by cases h⟩
+    intro hk f hf
+    simp only [repKind, repKinds, Bool.and_eq_true] at hk
     cases hf with
-    | adt hw hf => exact ih.2 _ _ rfl rfl (hB _ _ _ _ hc h).1 _ hw _ hf
-  | _ => exact ⟨fun h => (by simp [eqKind] at h), fun _ _ h => by cases h⟩
+    | tuple hw hf =>
+    rcases List.mem_cons.mp hw with rfl | hw
+    · exact ih hk.1 f hf
+    · exact ihs hk.2 f (.tuple hw hf)
+  | data hc _ _ ih =>
+    intro h f hf
+    cases hf with
+    | adt hw hf => exact ih (repKind_tuple.trans (hB _ _ _ _ hc h).1) _ (.tuple hw hf)
+  | _ => exact fun h => by simp [repKind] at h
 
 end
 
@@ -137,18 +136,18 @@ theorem rep_alike {c s f : Id} {tps : List Ty} {k : LK} {c' : Id} (hf : sort_equ
   have r1 := H.reps.rep H.kinds hf hc hx
   have r2 := H.reps.rep H.kinds hf hc hm1
   obtain ⟨n, b, hb⟩ := H.laws.total c f tps x m hf r1 r2
-  have e := (H.keeps.el (eqKind_clK (k := .data s) H.sub hs)).eq ⟨hx, hv⟩ ⟨hm1, a2⟩
+  have e := (H.keeps.el (repKind_clK (k := .data s) H.sub hs)).eq ⟨hx, hv⟩ ⟨hm1, a2⟩
     (Inox.Quotient.ve_adt_quot H.sound.toSoundRest hf hb)
   refine ⟨r1, r2, n, ?_⟩
   rw [hb, e]; simp
 
 /-- Equal values of a kind whose equality is kept are lowered to the same value of a plain type. -/
-theorem lowered_same {k : LK} (hk : eqKind E k = true) {v w v' w' : Value}
+theorem lowered_same {k : LK} (hk : repKind E k = true) {v w v' w' : Value}
     (hv : Has K.kinds Cd k v) (hw : Has K.kinds Cd k w) (hv' : VK K C k v v' CT) (hw' : VK K C k w w' CT)
     (h : Veq O Ps v w true) {U : Ty} (hU : plainQField S U = true) (h1 : HasV D v' U)
     (h2 : HasV D w' U) : v' = w' := by
   obtain ⟨M, hM⟩ := h
-  have e := (H.keeps.el (eqKind_clK H.sub hk)).eq ⟨hv, hv'⟩ ⟨hw, hw'⟩ (hM M (Int.le_refl _))
+  have e := (H.keeps.el (repKind_clK H.sub hk)).eq ⟨hv, hv'⟩ ⟨hw, hw'⟩ (hM M (Int.le_refl _))
   exact eq_of_canonD_plain H.dataOk H.plain hU h1 h2 (by simpa using e)
 
 end
