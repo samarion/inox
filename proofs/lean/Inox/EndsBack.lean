@@ -97,6 +97,28 @@ theorem uninterp_oof {A : Asm} {O : Oracle} {Q : Program} {f : Id} {tps : List T
   simp only []
   rw [dite_eq_left_of_eq_true (eq_true (by omega))]
 
+theorem apply_bind_stuck {A : Asm} {O : Oracle} {Q : Program} {fuel : Int} {ps : List Param}
+    {body : Expr} {tys : List TypeBinding} {vars : List Binding} {vs : List Value}
+    (hf : ¬ fuel ≤ 0) (hb : bind_all (param_ids ps) vs = .Stuck) :
+    fapplyA A noGraph O Q fuel (.ClosureV ps body (.Env tys vars)) vs = .Stuck := by
+  rw [fapplyA, dite_eq_right_of_eq_false (eq_false hf)]
+  simp only [hb]
+
+theorem const_apply_stuck {A : Asm} {O : Oracle} {Q : Program} {b : Expr} {w : Value} {k : Kind}
+    (h : constVal b = some (w, k)) {ps : List Param} {tys : List TypeBinding} {vars : List Binding}
+    {vs : List Value} {fuel : Int}
+    (hv : fapplyA A noGraph O Q fuel (.ClosureV ps b (.Env tys vars)) vs = .Stuck) :
+    ¬ fuel ≤ 0 ∧ bind_all (param_ids ps) vs = .Stuck := by
+  rw [fapplyA] at hv
+  by_cases hf0 : fuel ≤ 0
+  · rw [dite_eq_left_of_eq_true (eq_true hf0)] at hv; cases hv
+  · rw [dite_eq_right_of_eq_false (eq_false hf0)] at hv
+    refine ⟨hf0, ?_⟩
+    split at hv
+    · cases b <;> simp [constVal] at h <;> simp [fevalA] at hv
+    · assumption
+    · cases hv
+
 theorem nth_stuck : ∀ {vs vs' : List Value}, vs.length = vs'.length → ∀ {i : Int},
     nth vs' i = .Stuck → nth vs i = .Stuck
   | [], [], _, _, _ => by simp [nth]
@@ -1061,6 +1083,52 @@ theorem stuck_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
     simp only [e1, e2] at hv' ⊢
     exact construct_stuck hB hSo hF hasms hA ihn (hB.pctorS _ _ _ hc) (hB.pctor _ _ _ hc) hi hnb hE.1
       (Rel.app hc hR (tps_enc hB.sound N hE.1.2.2 hnb).1 (tps_enc hB.sound N hE.1.2.2 hnb).2) hfn hv'
+  | app hff hcl1 hf ha ihf iha =>
+    intro hcl
+    subst hcl
+    refine ⟨?_, by intro _ _ h; cases h⟩
+    intro env env' hE fuel hfn hv'
+    have Bf := back_of hB hSo hF hasms hA hf hE ((ihf rfl).1 _ _ hE fuel hfn)
+    have Ba := Back.list (back_of hB hSo hF hasms hA ha hE ((iha rfl).1 _ _ hE fuel hfn))
+    simp only [fevalA] at hv' ⊢
+    rcases Back.cases Bf with ⟨e1, e2⟩ | e1 | ⟨_, e1, e2⟩ | ⟨fv, fv', e1, e2, hRf⟩
+    · simp only [e2]
+    · simp only [e1, reduceCtorEq] at hv'
+    · simp only [e2]
+    simp only [e1, e2] at hv' ⊢
+    rcases Back.cases Ba with ⟨e1, e2⟩ | e1 | ⟨_, e1, e2⟩ | ⟨vs, vs', e1, e2, hR⟩
+    · simp only [e2]
+    · simp only [e1, reduceCtorEq] at hv'
+    · simp only [e2]
+    simp only [e1, e2] at hv' ⊢
+    cases hRf with
+    | @closure Tc cb ub hub hcb Γ0 ps ps' body body' ks0 k0 tys tys' vars vars' cvs cvs' hp hTc hb
+        hr hv1 hv2 =>
+      rw [fapplyA] at hv' ⊢
+      by_cases hf0 : fuel ≤ 0
+      · rw [dite_eq_left_of_eq_true (eq_true hf0)] at hv'; cases hv'
+      · rw [dite_eq_right_of_eq_false (eq_false hf0)] at hv' ⊢
+        rcases bind_all_ok_or_stuck (param_ids ps) vs with ⟨bs, hbs⟩ | hbs
+        · obtain ⟨bs'', hbs'', hl, hn⟩ := rel_bind_app vars vars' hR hbs
+          rw [← hp, hbs''] at hv'
+          rw [hbs]
+          simp only [] at hv' ⊢
+          rw [hcb (hcl1 rfl)] at hb
+          exact ihn (fuel - 1).toNat (by omega) hb (Env.Env tys (append_env bs vars))
+            (Env.Env tys' (append_env bs'' vars'))
+            ⟨by simpa [env_types] using hTc, fun x kx hx => by
+              simp only [List.lookup_append] at hx
+              simp only [env_vars]
+              rcases Option.or_eq_some_iff.mp hx with hz | ⟨hz, hx⟩
+              · exact hl x _ hz
+              · obtain ⟨u, u', h1, h2, h3⟩ := rel_lookups hr hv1 hv2 x kx hx
+                obtain ⟨g1, g2⟩ := hn x hz
+                exact ⟨u, u', by rw [g1, h1], by rw [g2, h2], h3⟩⟩
+            (fuel - 1) (by omega) hv'
+        · simp only [hbs]
+    | const hb hp _ _ =>
+      obtain ⟨hf0, hbs'⟩ := const_apply_stuck hb hv'
+      exact apply_bind_stuck hf0 (bind_all_stuck (rel_tuple_len hR) (by rw [hp]; exact hbs'))
   | _ => sorry
 
 end
