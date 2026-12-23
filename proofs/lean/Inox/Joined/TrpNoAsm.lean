@@ -207,8 +207,8 @@ include hA
 assumptions. -/
 theorem noAsmLeaf_fnSpec : NoAsmLeaf S (some (perLeaf (fnSpec O P))) :=
   ⟨_, rfl, id, fun Ts U ps b e ps' b' e' h => by
-    have h := h.2
-    simp only [PerT, fnSpec] at h
+    have h := perT_fn h.2
+    simp only [fnSpec] at h
     exact ⟨hA _ _ _ _ h.1.2.2.1, hA _ _ _ _ h.2.1.2.2.1⟩⟩
 
 /-- Values related by the typed relation with the leaf of `PerT` have no assumptions. -/

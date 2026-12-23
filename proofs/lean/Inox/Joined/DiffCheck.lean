@@ -28,8 +28,8 @@ each parameter, and fresh. -/
 def diffTyCheck [ByResults] (R : InputRead) (d : DiffDef) : Bool :=
   sideTy R d.f (.FunctionType d.Ts d.U) && sideTy R d.g (.FunctionType d.Ts d.U) &&
   (!R.total || ByResults.on || sideTotal R d.f d.Ts d.U && sideTotal R d.g d.Ts d.U) &&
-  d.Ts.all (toldTy (!R.total || ByResults.on) R.ctors R.sorts) &&
-  extTyOf (!R.total || ByResults.on) R.ctors R.sorts d.U &&
+  d.Ts.all (toldTy (!R.total) ByResults.on R.ctors R.sorts) &&
+  extTyOf (!R.total) ByResults.on R.ctors R.sorts d.U &&
   tyEq 100 (erase (.FunctionType d.Ts d.U)) (.FunctionType d.Ts d.U) &&
   decide d.ws.Nodup && d.ws.length == d.Ts.length &&
   d.ws.all fun w => !(R.vars.map Prod.fst).contains w && (R.funTys.lookup w).isNone &&

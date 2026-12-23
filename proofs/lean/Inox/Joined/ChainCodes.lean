@@ -185,8 +185,7 @@ theorem results_self (hW : Worlds Ws O P) {Ts : List Ty} {U : Ty} {f : Value}
     {a : Value} (ha : apply O P true n f xs = .Ok a) : SelfW Ws P U a := fun W h => by
   refine ⟨tcv_apply (fun _ => tcv_eval (hW.runs h).rest (hW.runs h).mono _) (hf W h).1 (hx W h).1
     (hW.up h ha), fun on => ?_⟩
-  have hp := (hf W h).2 on
-  simp only [PerT] at hp
+  have hp := perT_fn ((hf W h).2 on)
   obtain ⟨m, b, hb, hab⟩ := (hp.2.2 xs xs ((hx W h).2 on)).2.1 n a (hW.up h ha)
   cases (hW.runs h).uniq (hW.up h ha) hb
   exact hab
@@ -238,8 +237,7 @@ theorem apply_per (on : ByResults.on) (hW : Worlds Ws O P) {Ts : List Ty} {U : T
     (ha : apply O P true n f xs = .Ok a) :
     ∃ m b, apply O P true m g ys = .Ok b ∧ SameW Ws P U a b := by
   have key : ∀ W, Ws W → ∃ m b, apply W P true m g ys = .Ok b ∧ PerS W P U a b := fun W w => by
-    have hp := hf W w
-    simp only [PerT] at hp
+    have hp := perT_fn (hf W w)
     exact (hp.2.2 xs ys (hx W w)).2.1 n a (hW.up w ha)
   obtain ⟨m, b, hb, -⟩ := key O hW.mem
   refine ⟨m, b, hb, .step (stepW_of_per on fun W w => ?_)⟩

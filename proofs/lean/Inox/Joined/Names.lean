@@ -3303,7 +3303,7 @@ types are ones whose values are of the classes: without function values inside, 
 def Link.gk (L : Link) (R : InputRead) (T : Ty) : Option LK :=
   if R.clTy T && !isFnTy T && L.innerTy R T T && (!L.qt ||
       foTy R.sorts (foSorts R.ctors R.sorts) (erase T) ||
-      Inox.Lowered.tyEq 100 (erase T) T && toldTy true R.ctors R.sorts T)
+      Inox.Lowered.tyEq 100 (erase T) T && toldTy true true R.ctors R.sorts T)
   then (L.fnK R T).filter (·.noFn) else none
 
 /-- What a variable of the input of the type `T` is lowered to, where it is matched with the
