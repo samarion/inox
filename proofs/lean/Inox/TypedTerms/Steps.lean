@@ -117,10 +117,15 @@ def subterms (t : SmtTerm) : List SmtTerm :=
 termination_by sizeOf t
 decreasing_by exact argsOf_lt ‹_›
 
-/-- The definitions `(= c d)` of constants among the clauses `Cs`, but of those of regular
+/-- The conjuncts of the clause `t`. -/
+def andParts : SmtTerm → List SmtTerm
+  | .and a b => andParts a ++ andParts b
+  | t => [t]
+
+/-- The definitions `(= c d)` of constants among the conjuncts of the clauses `Cs`, but of those of regular
 languages, whose equality is not that of their values. -/
 def constDefs (Cs : List SmtTerm) : List (SmtTerm × SmtTerm) :=
-  Cs.filterMap fun t => match t with
+  (Cs.flatMap andParts).filterMap fun t => match t with
     | .eq (.UConst s T) d =>
       if decide (__smtx_typeof (.UConst s T) ≠ .RegLan) &&
         decide (__smtx_typeof (.UConst s T) ≠ .None) then some (.UConst s T, d) else none
@@ -251,17 +256,32 @@ def DfltsOk (M : SmtModel) (dflts : List (SmtTerm × SmtTerm)) : Prop :=
   ∀ p ∈ dflts, ∀ m, __smtx_model_eval M p.1 = .Map m →
     __smtx_model_eval M p.2 = __smtx_map_get_default m
 
+theorem andParts_ok {M : SmtModel} : ∀ (t : SmtTerm), __smtx_model_eval M t = .Boolean true →
+    ∀ c ∈ andParts t, __smtx_model_eval M c = .Boolean true := by
+  intro t
+  fun_induction andParts t with
+  | case1 a b ha hb =>
+    intro h c hc
+    simp only [__smtx_model_eval] at h
+    cases h1 : __smtx_model_eval M a <;> cases h2 : __smtx_model_eval M b <;>
+      simp only [h1, h2, __smtx_model_eval_and, SmtValue.Boolean.injEq, reduceCtorEq] at h
+    simp only [native_and, Bool.and_eq_true] at h
+    rcases List.mem_append.mp hc with hc | hc
+    · exact ha (by rw [h1, h.1]) c hc
+    · exact hb (by rw [h2, h.2]) c hc
+  | case2 => intro h c hc; cases List.mem_singleton.mp hc; exact h
+
 theorem constDefs_ok (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) {Cs : List SmtTerm}
     (hC : ∀ c ∈ Cs, __smtx_model_eval M c = .Boolean true) : DefsOk M (constDefs Cs) := by
   intro p hp
-  simp only [constDefs, List.mem_filterMap] at hp
-  obtain ⟨t, ht, hp⟩ := hp
+  simp only [constDefs, List.mem_filterMap, List.mem_flatMap] at hp
+  obtain ⟨t, ⟨c, hc, ht⟩, hp⟩ := hp
   split at hp
   · split at hp
     · next h =>
       cases hp
       simp only [Bool.and_eq_true, decide_eq_true_eq] at h
-      exact eval_eq_of_def hty hwf h.1 h.2 (hC _ ht)
+      exact eval_eq_of_def hty hwf h.1 h.2 (andParts_ok c (hC c hc) _ ht)
     · cases hp
   · cases hp
 
@@ -512,6 +532,11 @@ def sigmaRefs (D : List Data) (r : TRef) (ps : List Param) (U : Ty) : List TRef 
       (r.k.comps (ps.length + 1)) (ps ++ [.Param "" U])
   | _, _ => []
 
+/-- `i` is the only constructor of the datatype `dd` of Logos, which is that of the sort `a` of the
+query: the values of the sort are constructed by it. -/
+def onlyCtor (D : List Data) (a : Id) (s : native_String) (dd : SmtDatatypeDecl) (i : Nat) : Bool :=
+  (dataOfSort D s dd).any fun d => d.name == a && d.ctors.length == 1 && i == 0
+
 /-- The fields of the constructor `i` of the datatype `dd` of Logos in the sort `sI` of the input
 that `z` holds a value of, of the type arguments `args`, where one constructor of the input is
 lowered to it. -/
@@ -564,9 +589,9 @@ def partSteps (D : List Data) (cs : List Constructor) (ss : List ADTSort) (K : C
         else []
     | _, _ => []
   | .ADTType sI args => match r.A with
-    | .ADTType _ [] => sc.sels.flatMap fun ((s, dd, i), t) =>
+    | .ADTType a [] => sc.sels.flatMap fun ((s, dd, i), t) =>
         if t = r.z then (ctorRefs D cs ss K r sI args s dd i).map
-          ([.not (.Apply (.DtTester s dd i) r.z)], ·)
+          (if onlyCtor D a s dd i then [] else [.not (.Apply (.DtTester s dd i) r.z)], ·)
         else []
     | _ => []
   | .TypeParameter x => match lookup_type r.tenv x with
@@ -952,6 +977,25 @@ theorem lTypedPs_length {P : Program} : ∀ {ps : List Param} {E : Env} {ks : Li
     cases ks <;> cases vs <;> cases vs' <;> simp only [LTypedPs] at h
     simp [lTypedPs_length h.2]
 
+/-- The values of a datatype of one constructor are constructed by it. -/
+theorem onlyCtor_tester (hD : DataOk D) {a : Id} {s : native_String} {dd : SmtDatatypeDecl}
+    {i : Nat} (h : onlyCtor D a s dd i = true) {w : Value} (hw : HasV D w (.ADTType a [])) :
+    __smtx_model_eval_dt_tester s dd i (trV D w) = .Boolean true := by
+  simp only [onlyCtor, Option.any_eq_true] at h
+  obtain ⟨d, hd, h⟩ := h
+  simp only [Bool.and_eq_true, beq_iff_eq] at h
+  obtain ⟨⟨hn, hl⟩, rfl⟩ := h
+  obtain ⟨hdm, rfl, rfl⟩ := dataOfSort_spec hd
+  obtain ⟨c, vs, d', i', fs, rfl, hc, hn', -⟩ := hasV_data hw
+  obtain ⟨hd', hi'⟩ := findCtor_spec hc
+  have hdd : d' = d := data_eq_of_name hD.nodup hd' hdm (hn'.trans hn.symm)
+  subst hdd
+  have : i' = 0 := by
+    have := (List.getElem?_eq_some_iff.mp hi').1
+    omega
+  subst this
+  exact eval_tester_ctor hc
+
 variable (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hD : DataOk D)
   (hR : C.RepTyped O (.Program fns cs ss is fe ft))
   (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d)
@@ -1147,10 +1191,15 @@ theorem partSteps_sound (hty : LogosTyping) (hwf : model_wf M) {sc : Scan}
       split at hm
       · obtain ⟨r0, hr0, heq⟩ := List.mem_map.mp hm
         cases heq
-        by_cases hg : __smtx_model_eval M (.not (.Apply (.DtTester s dd i) z)) = .Boolean true
-        · exact .inl ⟨_, List.mem_singleton_self _, hg⟩
+        by_cases hg : onlyCtor D a s dd i = false ∧
+            __smtx_model_eval M (.not (.Apply (.DtTester s dd i) z)) = .Boolean true
+        · exact .inl ⟨_, by rw [hg.1]; exact List.mem_singleton_self _, hg.2⟩
         right
         have htst : __smtx_model_eval_dt_tester s dd i (trV D w) = .Boolean true := by
+          cases hon : onlyCtor D a s dd i
+          swap
+          · exact onlyCtor_tester hD hon hA
+          replace hg : ¬ _ := fun h => hg ⟨hon, h⟩
           have e1 : __smtx_model_eval M (.not (.Apply (.DtTester s dd i) z)) =
               __smtx_model_eval_not (__smtx_model_eval_dt_tester s dd i (trV D w)) := by
             simp only [__smtx_model_eval, he]

@@ -306,17 +306,19 @@ theorem eval_pushAll_noVar (σ : List (native_String × SmtType × SmtValue)) {u
 
 /-- The instance of a universal quantifier that holds, at terms `us` of the sorts of its parameters
 whose values are those of values `vs` that the program gives the types of the parameters, is
-true. -/
-theorem eval_allsInst (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
+true, where the body doesn't get stuck at `vs`. -/
+theorem eval_allsInst_of (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
     (hS : SigOk D S) (hP : ProgTy G O D S P) (hE : EnvTy D Γ env)
     {M : SmtModel} (hw : model_wf M) (hc : ∀ m, CallsOk G O P D S m M) (hV : VarsOk D Γ env M)
     {ps : List (Id × Ty)} {b : Expr} (hB : ∀ p ∈ ps, QBinder D S p.1 p.2)
     (hn : (ps.map Prod.fst).Nodup) (hb : HasTy D S (ps ++ Γ) b .BooleanType)
-    (hsb : safeB D S (ps ++ Γ) b = true) (hBd : EnvBd Γ env)
     (ha : asmC G O P env (ps.map fun p => .Param p.1 p.2) b = some true)
     {us : List SmtTerm} (hp : paramsB (ptys D ps) us = true) {vs : List Value}
     (hvs : List.Forall₂ (fun v p => HasV D v p.2 ∧ ∀ env', O.has_type P env' v p.2 = true) vs ps)
-    (hv : vs.map (trV D) = us.map (__smtx_model_eval M)) :
+    (hv : vs.map (trV D) = us.map (__smtx_model_eval M))
+    (hns : partialFns P = true →
+      (∃ bs, bind_all (param_ids (ps.map fun p => .Param p.1 p.2)) vs = .Ok bs) →
+      ¬ ∃ m, finstance G O P m env (ps.map fun p => .Param p.1 p.2) vs b = .Stuck) :
     __smtx_model_eval M (substSmt (bindParams (ptys D ps) us) (tr D S (ps ++ Γ) b)) =
       SmtValue.Boolean true := by
   cases env with
@@ -338,8 +340,7 @@ theorem eval_allsInst (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty :
       rw [List.map_cons, (hTW.so hO).params_have_types _ _ _ _ hw]
       simp only [h.2, h1, Bool.and_self]
   have hus := hvs.imp fun _ _ h => h.1
-  obtain ⟨m, hi⟩ := h3 vs (fun _ => hpt _ hvs)
-    (ns_many (fun m => noStuck hO hty hS hP.data (hct m) hb hsb) hE hBd hus)
+  obtain ⟨m, hi⟩ := h3 vs (fun _ => hpt _ hvs) hns
   obtain ⟨bs, hbs⟩ := bind_all_ok (ids := ps.map Prod.fst) (vs := vs)
     (by simp [forall₂_length hus])
   have ih := ev hO hty hS hP.data (hct m) hb
@@ -351,4 +352,75 @@ theorem eval_allsInst (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty :
   refine Eq.trans ?_ hev
   rw [eval_subst hσ M _ (noBinder_tr hb), bindingValues_bindParams, ← hv, boundModels,
     triples_eq_bindValues, eval_pushAll_noVar _ (noVarB_tr hb)]
+
+/-- `eval_allsInst_of` for a body that can't get stuck. -/
+theorem eval_allsInst (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
+    (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P) (hE : EnvTy D Γ env)
+    {M : SmtModel} (hw : model_wf M) (hc : ∀ m, CallsOk G O P D S m M) (hV : VarsOk D Γ env M)
+    {ps : List (Id × Ty)} {b : Expr} (hB : ∀ p ∈ ps, QBinder D S p.1 p.2)
+    (hn : (ps.map Prod.fst).Nodup) (hb : HasTy D S (ps ++ Γ) b .BooleanType)
+    (hsb : safeB D S (ps ++ Γ) b = true) (hBd : EnvBd Γ env)
+    (ha : asmC G O P env (ps.map fun p => .Param p.1 p.2) b = some true)
+    {us : List SmtTerm} (hp : paramsB (ptys D ps) us = true) {vs : List Value}
+    (hvs : List.Forall₂ (fun v p => HasV D v p.2 ∧ ∀ env', O.has_type P env' v p.2 = true) vs ps)
+    (hv : vs.map (trV D) = us.map (__smtx_model_eval M)) :
+    __smtx_model_eval M (substSmt (bindParams (ptys D ps) us) (tr D S (ps ++ Γ) b)) =
+      SmtValue.Boolean true := by
+  cases env with
+  | Env tys vars =>
+  exact eval_allsInst_of hO hTW hty hS hP hE hw hc hV hB hn hb ha hp hvs hv
+    (ns_many (fun m => noStuck hO hty hS hP.data (call_ty' hO hty hS hP m) hb hsb) hE hBd
+      (hvs.imp fun _ _ h => h.1))
+
+/-- **The instances of a universal quantifier hold or fail**: the instance of a quantifier that holds,
+at terms `us` of the sorts of its parameters whose values are those of values that the program gives
+the types of the parameters, is true, or the term `ft` of the failure of the body (`failT`) is true
+at `us`. -/
+theorem eval_allsInst_or_fails (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
+    (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P) (hE : EnvTy D Γ env)
+    {M : SmtModel} (hw : model_wf M) (hc : ∀ m, CallsOk G O P D S m M) (hV : VarsOk D Γ env M)
+    {ps : List (Id × Ty)} {b : Expr} (hB : ∀ p ∈ ps, QBinder D S p.1 p.2)
+    (hn : (ps.map Prod.fst).Nodup) (hb : HasTy D S (ps ++ Γ) b .BooleanType)
+    (hBd : EnvBd Γ env)
+    (ha : asmC G O P env (ps.map fun p => .Param p.1 p.2) b = some true)
+    {us : List SmtTerm} (hp : paramsB (ptys D ps) us = true) {vs : List Value}
+    (hvs : List.Forall₂ (fun v p => HasV D v p.2 ∧ ∀ env', O.has_type P env' v p.2 = true) vs ps)
+    (hv : vs.map (trV D) = us.map (__smtx_model_eval M))
+    {call : Id → List SmtTerm → Option SmtTerm} (hcall : CallSpec G O P D S call) {ft : SmtTerm}
+    (hft : failT D S call (fun _ _ => none) (ps ++ Γ) b = some ft) (hnb : noBinder ft = true)
+    (hnv : noVarB ft = true) :
+    __smtx_model_eval M (substSmt (bindParams (ptys D ps) us) (tr D S (ps ++ Γ) b)) =
+        SmtValue.Boolean true ∨
+      __smtx_model_eval M (substSmt (bindParams (ptys D ps) us) ft) = SmtValue.Boolean true := by
+  by_cases hst : ∃ m, finstance G O P m env (ps.map fun p => .Param p.1 p.2) vs b = .Stuck
+  swap
+  · exact .inl (eval_allsInst_of hO hTW hty hS hP hE hw hc hV hB hn hb ha hp hvs hv
+      fun _ _ => hst)
+  right
+  cases env with
+  | Env tys vars =>
+  have hus := hvs.imp fun _ _ h => h.1
+  obtain ⟨bs, hbs⟩ := bind_all_ok (ids := ps.map Prod.fst) (vs := vs)
+    (by simp [forall₂_length hus])
+  obtain ⟨m, hst⟩ := hst
+  simp only [finstanceA, params_map_ids, hbs] at hst
+  obtain ⟨bb, hbb, hbf⟩ := failT_spec hO hty hS hP hcall hb (envTy_bounds hE hus hbs)
+    (envBd_bounds hBd hus hbs) (wf_bounds hw (typedAll_trV hS.data M hus))
+    (fun m => callsOk_bounds hB (hc m) _) (varsOk_bounds hn hV hus hbs) appSpec_none hft
+  have hnv' : ¬ Val G O P (.Env tys (append_env bs vars)) b := by
+    rintro ⟨n, v, h⟩
+    have h1 := (Inox.FMono.feval_mono_all hO (le_max_left n m) b _).ok h
+    have h2 := (Inox.FMono.feval_mono_all hO (le_max_right n m) b _).stuck hst
+    rw [h1] at h2
+    cases h2
+  have hbT : bb = true := by
+    cases bb
+    · exact absurd (hbf.mp rfl) hnv'
+    · rfl
+  obtain ⟨hσ, -⟩ := params_of_paramsB hty hw hp
+  subst hbT
+  refine Eq.trans ?_ hbb
+  rw [eval_subst hσ M _ hnb, bindingValues_bindParams, ← hv, boundModels,
+    triples_eq_bindValues, eval_pushAll_noVar _ hnv]
+
 end Inox.Bridge

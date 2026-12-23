@@ -14,7 +14,7 @@ theorem LSig.at_self (S : LSig) (h : S.tenv = []) : S.at [] = S := by
   cases S; simp only [LSig.at] at h ⊢; rw [h]
 
 /-- `lowers_eval` where no type parameters are in scope. -/
-theorem lowers_eval0 (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Funs Gs Ps P S) (hC : Ctors Ps P S)
+theorem lowers_eval0 (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)
     (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none → G g = none)
     (hSrc : Source Gs G O Ps P S C Cd CT)
     (hApp : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w →
@@ -42,13 +42,7 @@ theorem lowers_eval0 (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : F
     (hLamC : ValuesOk CT S C Cd Gs G O Ps)
     (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧
       ∀ ts, S.inlT f = some ts → ts = tparams)
-    (hRef : ∀ f xs r pred, S.urefs.lookup f = some (xs, r, pred) → ∀ c g ks k,
-      S.unints f = some (c, g) → S.apps g = some (ks, k) → ∀ fuel vs v,
-      Has S.kinds Cd (.tuple ks) (.TupleV vs) →
-      unintEval Gs O Ps fuel f vs = .Ok v → ∃ fuel0 bs, bind_all xs vs = .Ok bs ∧
-        feval Gs O Ps fuel0 (.Env [] (.Binding r v :: bs)) pred = .Ok (.BoolV true) ∧
-        ∀ t, S.rtyp f = some t → Inox.Encoded.IsPrim v = true ∧
-          ∃ gt, G t = some gt ∧ gt [v] = .Ok (.BoolV true))
+    (hRef : RefsOk Gs G O Ps C Cd S CT)
     (hMerge : MapsOk G O P S)
     (hBase : S.urefs ≠ [] → BaseSound Gs G O Ps P C Cd S CT)
     (hPS : PartialOk Gs G O Ps P S C Cd CT)
@@ -65,7 +59,7 @@ theorem lowers_eval0 (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : F
     (by rw [LSig.at_self S hS0]; exact h) B env env' hE (tyOk_nil _ _) fuel hf v hv
 
 /-- `lowers_stuckC` where the type parameters have no types. -/
-theorem lowers_stuck0 (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Funs Gs Ps P S) (hC : Ctors Ps P S)
+theorem lowers_stuck0 (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)
     (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none → G g = none)
     (hSrc : Source Gs G O Ps P S C Cd CT)
     (hApp : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w →
@@ -93,13 +87,7 @@ theorem lowers_stuck0 (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : 
     (hLamC : ValuesOk CT S C Cd Gs G O Ps)
     (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧
       ∀ ts, S.inlT f = some ts → ts = tparams)
-    (hRef : ∀ f xs r pred, S.urefs.lookup f = some (xs, r, pred) → ∀ c g ks k,
-      S.unints f = some (c, g) → S.apps g = some (ks, k) → ∀ fuel vs v,
-      Has S.kinds Cd (.tuple ks) (.TupleV vs) →
-      unintEval Gs O Ps fuel f vs = .Ok v → ∃ fuel0 bs, bind_all xs vs = .Ok bs ∧
-        feval Gs O Ps fuel0 (.Env [] (.Binding r v :: bs)) pred = .Ok (.BoolV true) ∧
-        ∀ t, S.rtyp f = some t → Inox.Encoded.IsPrim v = true ∧
-          ∃ gt, G t = some gt ∧ gt [v] = .Ok (.BoolV true))
+    (hRef : RefsOk Gs G O Ps C Cd S CT)
     (hMerge : MapsOk G O P S)
     (hBase : S.urefs ≠ [] → BaseSound Gs G O Ps P C Cd S CT)
     (hPS : PartialOk Gs G O Ps P S C Cd CT) (hpS : partialFns Ps = true)
@@ -113,7 +101,7 @@ theorem lowers_stuck0 (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : 
 
 /-- `lowers_eval0` with a bound of the fuel uniform in the values, where no refinement of a
 result is assumed. -/
-theorem lowers_eval0U (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Funs Gs Ps P S) (hC : Ctors Ps P S)
+theorem lowers_eval0U (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)
     (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none → G g = none)
     (hSrc : Source Gs G O Ps P S C Cd CT)
     (hApp : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w →
@@ -141,13 +129,7 @@ theorem lowers_eval0U (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : 
     (hLamC : ValuesOk CT S C Cd Gs G O Ps)
     (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧
       ∀ ts, S.inlT f = some ts → ts = tparams)
-    (hRef : ∀ f xs r pred, S.urefs.lookup f = some (xs, r, pred) → ∀ c g ks k,
-      S.unints f = some (c, g) → S.apps g = some (ks, k) → ∀ fuel vs v,
-      Has S.kinds Cd (.tuple ks) (.TupleV vs) →
-      unintEval Gs O Ps fuel f vs = .Ok v → ∃ fuel0 bs, bind_all xs vs = .Ok bs ∧
-        feval Gs O Ps fuel0 (.Env [] (.Binding r v :: bs)) pred = .Ok (.BoolV true) ∧
-        ∀ t, S.rtyp f = some t → Inox.Encoded.IsPrim v = true ∧
-          ∃ gt, G t = some gt ∧ gt [v] = .Ok (.BoolV true))
+    (hRef : RefsOk Gs G O Ps C Cd S CT)
     (hMerge : MapsOk G O P S)
     (hBase : S.urefs ≠ [] → BaseSound Gs G O Ps P C Cd S CT)
     (hPS : PartialOk Gs G O Ps P S C Cd CT)
@@ -167,7 +149,7 @@ theorem lowers_eval0U (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : 
   exact ⟨hk, v', rv, fun f hf => e f (by omega)⟩
 
 /-- `lowers_eval0` with some bound of the fuel, refinements of results assumed or not. -/
-theorem lowers_eval0N (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Funs Gs Ps P S) (hC : Ctors Ps P S)
+theorem lowers_eval0N (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)
     (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none → G g = none)
     (hSrc : Source Gs G O Ps P S C Cd CT)
     (hApp : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w →
@@ -195,13 +177,7 @@ theorem lowers_eval0N (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : 
     (hLamC : ValuesOk CT S C Cd Gs G O Ps)
     (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧
       ∀ ts, S.inlT f = some ts → ts = tparams)
-    (hRef : ∀ f xs r pred, S.urefs.lookup f = some (xs, r, pred) → ∀ c g ks k,
-      S.unints f = some (c, g) → S.apps g = some (ks, k) → ∀ fuel vs v,
-      Has S.kinds Cd (.tuple ks) (.TupleV vs) →
-      unintEval Gs O Ps fuel f vs = .Ok v → ∃ fuel0 bs, bind_all xs vs = .Ok bs ∧
-        feval Gs O Ps fuel0 (.Env [] (.Binding r v :: bs)) pred = .Ok (.BoolV true) ∧
-        ∀ t, S.rtyp f = some t → Inox.Encoded.IsPrim v = true ∧
-          ∃ gt, G t = some gt ∧ gt [v] = .Ok (.BoolV true))
+    (hRef : RefsOk Gs G O Ps C Cd S CT)
     (hMerge : MapsOk G O P S)
     (hBase : S.urefs ≠ [] → BaseSound Gs G O Ps P C Cd S CT)
     (hPS : PartialOk Gs G O Ps P S C Cd CT)
@@ -220,7 +196,7 @@ theorem lowers_eval0N (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : 
   exact ⟨hk, v', rv, max fuel B', e⟩
 
 /-- The lowering of `S.base` is sound where the functions of `S.rfuns` are lowered with it. -/
-theorem base_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Funs Gs Ps P S.base) (hC : Ctors Ps P S)
+theorem base_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Funs Gs O Ps P S.base) (hC : Ctors Ps P S)
     (hG : ∀ f o g ks k, S.rfuns f o = some (g, ks, k) → Gs f = none → G g = none)
     (hSrc : Source Gs G O Ps P S.base C Cd CT)
     (hApp : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w →

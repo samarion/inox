@@ -34,15 +34,6 @@ def varsAre : List Expr → List Id → Bool
   | .Variable y :: es, x :: xs => y == x && varsAre es xs
   | _, _ => false
 
-theorem varsAre_eq : ∀ {es : List Expr} {ys : List Id}, varsAre es ys = true →
-    es = ys.map .Variable
-  | [], [], _ => rfl
-  | .Variable y :: es, x :: xs, h => by
-    simp only [varsAre, Bool.and_eq_true, beq_iff_eq] at h
-    rw [h.1, varsAre_eq h.2]
-    rfl
-  | [], _ :: _, h | _ :: _, [], h => by simp [varsAre] at h
-
 /-- The constructor that the condition `g`, a conjunction, tests the variable `x` to be of first. -/
 def andGuard (x : Id) : Expr → Option Id
   | .And es => andCtx x es
@@ -143,14 +134,6 @@ def totalStrata (D : List Data) (S : List Sig) (eqs : List Equation) : List Id :
       else if totEqN D S fs e then (sigOf e).name :: fs else fs) fs) []
   if strataOk D S eqs fs then fs else []
 
-theorem totalStrata_ok (D : List Data) (S : List Sig) (eqs : List Equation) :
-    strataOk D S eqs (totalStrata D S eqs) = true := by
-  unfold totalStrata
-  dsimp only
-  split
-  · assumption
-  · rfl
-
 /-! ## Reflexivity -/
 
 mutual
@@ -247,14 +230,6 @@ def reflFns (D : List Data) (S : List Sig) (eqs : List Equation) : List (Id × N
       if R.contains ((sigOf e).name, i, j) then R
       else if reflEqN D S done R e i j then ((sigOf e).name, i, j) :: R else R) R) []
   if reflOk D S eqs done R then R else []
-
-theorem reflFns_ok (D : List Data) (S : List Sig) (eqs : List Equation) :
-    reflOk D S eqs (totalStrata D S eqs) (reflFns D S eqs) = true := by
-  unfold reflFns
-  dsimp only
-  split
-  · assumption
-  · rfl
 
 /-- The terms that the premise of a `Reflexivity` fact equates: `(= a b)`, or `(and g (and (= a b)
 true))` under a guard `g`. -/

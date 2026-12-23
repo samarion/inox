@@ -126,16 +126,7 @@ theorem typFnsCheck_inBs : typFnsCheck R r (L.withInBs bs) = typFnsCheck R r L :
   rw [h]
   rfl
 
-theorem holdOf_inBs : holdOf R r (L.withInBs bs) = holdOf R r L := by
-  funext q
-  unfold holdOf
-  simp only [sig_inBs, ctx_inBs, linkProgram_inBs, typGuards_inBs]
-  rfl
-
-theorem witsAt_inBs : witsAt R r (L.withInBs bs) = witsAt R r L := by
-  unfold witsAt
-  simp only [holdOf_inBs, wkeys_inBs]
-  rfl
+theorem witsAt_inBs : witsAt R r (L.withInBs bs) = witsAt R r L := rfl
 
 mutual
 theorem argN_inBs : ∀ T : Ty, (L.withInBs bs).argN R T = L.argN R T
@@ -185,12 +176,29 @@ theorem waCheck_inBs : waCheck R r (L.withInBs bs) = waCheck R r L := by
   simp only [argC_inBs]
   rfl
 
+theorem laTy_inBs : (L.withInBs bs).laTy R = L.laTy R := by
+  have h : (L.withInBs bs).capTy R = L.capTy R := by
+    funext T; simp only [Link.capTy, argN_inBs]; rfl
+  funext x; unfold Link.laTy; simp only [h]; rfl
+
+theorem laCheck_inBs : laCheck R r (L.withInBs bs) = laCheck R r L := by
+  funext p
+  unfold laCheck
+  simp only [laTy_inBs, wkeys_inBs]
+  rfl
+
+theorem lamFree_inBs : lamFree R r (L.withInBs bs) = lamFree R r L := by
+  funext c
+  unfold lamFree
+  simp only [laCheck_inBs, wkeys_inBs]
+  rfl
+
 /-- No check reads the solution of the input that the link carries. -/
 theorem linkCheckAt_inBs : linkCheckAt R r (L.withInBs bs) = linkCheckAt R r L := by
   unfold linkCheckAt linkCheckWith qArms
   simp only [sig_inBs, ctx_inBs, wkeys_inBs, refinements_inBs, freeBodies_inBs, linkProgram_inBs,
     lowerOkW_inBs, plowOk_inBs, typGuards_inBs, typedAsmsOk_inBs, strippedOk_inBs, typFnsCheck_inBs,
-    holdOf_inBs, appCheckL_inBs, rappCheck_inBs, gtCheck_inBs, waCheck_inBs]
+    appCheckL_inBs, rappCheck_inBs, gtCheck_inBs, waCheck_inBs, lamFree_inBs]
   repeat' refine congrArg₂ Bool.and ?_ ?_
   all_goals rfl
 

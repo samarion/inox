@@ -2681,6 +2681,22 @@ def typingHeads (r : TermSteps) : List (native_String × SmtType) :=
     | .eq _ (.Apply (.UConst s T) _) => some (s, T)
     | _ => none
 
+/-- The function that a call applies, or a constant, with its sort. -/
+def callHead : SmtTerm → Option (native_String × SmtType)
+  | .Apply f _ => callHead f
+  | .UConst s T => some (s, T)
+  | _ => none
+
+/-- The functions that lift the lambdas of the query: those of the calls that define the constants
+of the lambdas (`TermSteps.lambdas`). That of a lambda which only the body of another lambda creates
+is in no other equation of `r`. -/
+def liftHeads (r : TermSteps) : List (native_String × SmtType) :=
+  r.lambdas.filterMap fun e => do
+    let c ← e.args.head?
+    r.fresh.findSome? fun
+      | .define k rhs => if k == c then callHead (__eo_to_smt rhs) else none
+      | _ => none
+
 /-- The functions that the query and the equations of `r` apply to a variable of function
 values alone (`fnArgHeads`), such as the typings of these, with the type of that variable. -/
 def fnArgs (r : TermSteps) : List (native_String × Ty) :=
@@ -2689,16 +2705,46 @@ def fnArgs (r : TermSteps) : List (native_String × Ty) :=
       | .FunctionType _ _ => true
       | _ => false
 
+/-- The constants that the query mentions of those that give the codes of uninterpreted functions
+(`FnHints.codes`). -/
+def unintHeads (r : TermSteps) : List (native_String × SmtType) :=
+  if r.fns.codes.isEmpty then [] else
+  ((r.query.map __eo_to_smt).flatMap consts).filter fun p => r.fns.codes.contains (idOf p.1)
+
+/-- The sort of functions `T` with Booleans for its results. -/
+def boolRes : SmtType → SmtType
+  | .FunType A R => .FunType A (boolRes R)
+  | _ => .Bool
+
+/-- The functions that the hints name as those that apply codes of function values, and as those of
+the failures of these applications, where only the facts call them: the instances of a quantifier
+may apply function values of types that the query applies none of. -/
+def codeHeads (r : TermSteps) : List (native_String × SmtType) :=
+  if r.fns.codeFails.isEmpty then [] else
+    ((r.base ++ r.facts).flatMap fun t => heads (__eo_to_smt t)).filter fun p =>
+      r.fns.codeFails.any fun q => q.1 == p.1 || q.2 == p.1
+
+/-- The functions that the hints name as those of the failures of the applications of codes of
+function values, of the sorts of the arguments of the functions of `hs` that apply these codes. -/
+def codeFailHints (r : TermSteps) (hs : List (native_String × SmtType)) :
+    List (native_String × SmtType) :=
+  r.fns.codeFails.filterMap fun p => (hs.lookup p.2).map fun T => (p.1, boolRes T)
+
 /-- The signatures of the functions that the query and the equations of `r` call and that no
-equation defines, those that only the assumptions of a body call (in the equation's source),
-the typing symbols of the unrollings of typings (`typingHeads`), and those of no parameters that the bodies mention as constants included (`globalsOf`).
+equation defines, those that apply codes and those of the failures of these applications that the
+hints name (`codeHeads`, `codeFailHints`), those that only the assumptions of a body call (in the
+equation's source), the typing symbols of the unrollings of typings (`typingHeads`), the functions
+that lift lambdas (`liftHeads`) and those of no parameters that the bodies mention as constants
+(`globalsOf`) and that give the codes of uninterpreted functions in the query (`unintHeads`)
+included.
 Nothing is known of them: the theorems hold whatever their bodies or their graphs are, among
 those of their types. -/
 def freeSigs (r : TermSteps) : List Sig :=
   let hs := ((r.query.map __eo_to_smt ++ r.equations.flatMap fun e =>
         __eo_to_smt e.term :: (e.source.map __eo_to_smt).toList).flatMap heads ++
-      r.equations.flatMap globalsOf ++ failHeads r ++ typingHeads r).eraseDups
-  ((hs ++ (failHints r ++ appHints r ++ ordHints r).filter fun p => hs.all (·.1 != p.1)).filter fun h =>
+      r.equations.flatMap globalsOf ++ unintHeads r ++ failHeads r ++ typingHeads r ++ codeHeads r ++
+        liftHeads r).eraseDups
+  ((hs ++ (failHints r ++ appHints r ++ ordHints r ++ codeFailHints r hs).filter fun p => hs.all (·.1 != p.1)).filter fun h =>
     (sigsOf r.equations).all fun s => s.name != idOf h.1).map
       (freeSigH r.tuples (fnApps r.tuples r.fns) · (fnFails r.tuples r.fns) (fnOrds r.tuples r.fns)
         (fnArgs r))

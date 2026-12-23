@@ -324,12 +324,11 @@ theorem instInv_eval {Am : Asm} {p : Id} {fields : List Param} {args : List Expr
       simp only [fevalA, ih _ _ h1]
 
 /-- The value `w` of the variable `x` that the lambda of the constant `c` of `lams` captures, and
-the argument `v` of the call of `c` that stands for it: a value of the kind `lamKind` of `x`, one of
-`lamK`, and its lowering at this kind, with codes that `CT` accepts. -/
+the argument `v` of the call of `c` that stands for it: a value of the kind `lamKind` of `x`, and its
+lowering at this kind, with codes that `CT` accepts. -/
 def LamArgV (CT : DCodes) (S : LSig) (C : Codes) (Cd : Vals) (c x : Id) (w v : Value) :
     Prop :=
-  lamK S.eqSorts (S.lamKind c x) = true ∧ Has S.kinds Cd (S.lamKind c x) w ∧
-    VK S.cmap C (S.lamKind c x) w v CT
+  Has S.kinds Cd (S.lamKind c x) w ∧ VK S.cmap C (S.lamKind c x) w v CT
 
 /-- The lambdas that `S` names by constants (`LSig.NamesLam`): in any environment, of any type
 environment, the closure that a lambda gives with the lets around it (`LSig.lamDefs`) in the program
@@ -1514,6 +1513,224 @@ def BaseSound (Gs : Graph) (G : Graph) (O : Oracle) (Ps P : Program) (C : Codes)
     EnvOk G O P S.cmap C S.kinds Cd B Γ env env' CT → ∀ fuel v,
       feval Gs O Ps fuel env e = .Ok v → Has S.kinds Cd k v ∧ ∃ v', VK S.cmap C k v v' CT ∧
         ∃ B' : Int, ∀ f, B' ≤ f → feval G O P f env' e' = .Ok v'
+
+/-- The graph gives the values `bs` of the typing symbols `ts` of the parameters at the lowered
+arguments `vs`. -/
+def GuardVals (G : Graph) (ts : List (Option Id)) (vs : List Value) (bs : List Bool) : Prop :=
+  match ts, vs, bs with
+  | [], [], [] => True
+  | none :: ts, _ :: vs, bs => GuardVals G ts vs bs
+  | some t :: ts, v :: vs, b :: bs =>
+    (∃ gt, G t = some gt ∧ gt [v] = .Ok (.BoolV b)) ∧ GuardVals G ts vs bs
+  | _, _, _ => False
+
+/-- The refinements of `S.urefs` hold of the results of the uninterpreted functions, with some
+fuel: at all arguments of the kinds of the parameters, or, for a function of `S.uguard`, at those
+at whose lowerings the typing symbols of the parameters are all `true`. These symbols are `true`
+or `false` of every value, and the typing symbol of the result (`S.rtyp`) holds of what it is
+lowered to. -/
+def RefsOk (Gs G : Graph) (O : Oracle) (Ps : Program) (C : Codes) (Cd : Vals) (S : LSig)
+    (CT : DCodes := DCodes.all) : Prop :=
+  ∀ f xs r pred, S.urefs.lookup f = some (xs, r, pred) → ∀ c g ks k,
+    S.unints f = some (c, g) → S.apps g = some (ks, k) →
+    (∀ ts, S.uguard f = some ts → ∀ t, some t ∈ ts → ∃ gt, G t = some gt ∧
+      ∀ v, ∃ b, gt [v] = .Ok (.BoolV b)) ∧
+    ∀ fuel vs v,
+    Has S.kinds Cd (.tuple ks) (.TupleV vs) →
+    unintEval Gs O Ps fuel f vs = .Ok v → ∃ bs, bind_all xs vs = .Ok bs ∧
+      (S.uguard f = none → ∃ fuel0,
+        feval Gs O Ps fuel0 (.Env [] (.Binding r v :: bs)) pred = .Ok (.BoolV true)) ∧
+      (∀ t, S.rtyp f = some t → ∃ gt, G t = some gt ∧
+        ∀ v', VK S.cmap C k v v' CT → gt [v'] = .Ok (.BoolV true)) ∧
+      ∀ ts, S.uguard f = some ts → ∀ vs', VKs S.cmap C ks vs vs' CT → ∃ gs,
+        GuardVals G ts vs' gs ∧ (gs.all id = true → ∃ fuel0,
+          feval Gs O Ps fuel0 (.Env [] (.Binding r v :: bs)) pred = .Ok (.BoolV true))
+
+/-- The calls of the typing symbols of the parameters at expressions of the values `vs` have the
+values that the graph gives. -/
+theorem guardCalls_eval {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env : Env}
+    (hf : ¬ fuel ≤ 0) : ∀ {ts : List (Option Id)} {es : List Expr} {vs : List Value}
+      {bs : List Bool}, feval_list G O P fuel env es = .Ok vs → GuardVals G ts vs bs →
+      List.Forall₂ (fun e b => feval G O P fuel env e = .Ok (.BoolV b)) (guardCalls ts es) bs
+  | [], es, vs, bs, _, h => by
+    cases vs <;> cases bs <;> simp only [GuardVals] at h
+    simp only [guardCalls]; exact .nil
+  | t :: ts, [], vs, bs, he, h => by
+    simp only [feval_listA, Result.Ok.injEq] at he
+    subst he
+    cases t <;> simp only [GuardVals] at h
+  | t :: ts, e :: es, vs, bs, he, h => by
+    simp only [feval_listA] at he
+    split at he
+    · next v hv =>
+      split at he
+      · next ws hws =>
+        cases he
+        cases t with
+        | none =>
+          simp only [GuardVals] at h
+          simp only [guardCalls]
+          exact guardCalls_eval hf hws h
+        | some t =>
+          cases bs with
+          | nil => simp only [GuardVals] at h
+          | cons b bs =>
+            simp only [GuardVals] at h
+            obtain ⟨⟨gt, hgt, hgv⟩, h⟩ := h
+            refine .cons ?_ (guardCalls_eval hf hws h)
+            simp only [fevalA, feval_listA, hv]
+            rw [fcallA, dite_eq_right_of_eq_false (eq_false hf), hgt]
+            exact hgv
+      · cases he
+      · cases he
+    · cases he
+    · cases he
+
+theorem and_eval {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env : Env} :
+    ∀ {es : List Expr} {bs : List Bool},
+      List.Forall₂ (fun e b => feval G O P fuel env e = .Ok (.BoolV b)) es bs →
+      feval_and G O P fuel env es = .Ok (.BoolV (bs.all id))
+  | [], [], .nil => by simp [feval_andA]
+  | e :: es, b :: bs, .cons h hs => by
+    rw [feval_andA]
+    simp only [feval_boolA, h]
+    cases b
+    · simp
+    · simp [and_eval hs]
+
+/-- The conjunction of expressions of Boolean values has the value of their conjunction. -/
+theorem andE_eval {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env : Env}
+    {es : List Expr} {bs : List Bool}
+    (h : List.Forall₂ (fun e b => feval G O P fuel env e = .Ok (.BoolV b)) es bs) :
+    feval G O P fuel env (andE es) = .Ok (.BoolV (bs.all id)) := by
+  unfold andE
+  split
+  · cases h with
+    | cons h hs => cases hs; simpa using h
+  · simp only [fevalA]; exact and_eval h
+
+/-- An implication has the value `true` where its hypothesis is false, or where its conclusion is
+`true`. -/
+theorem implies_eval {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env : Env}
+    {a b : Expr} {c : Bool} (ha : feval G O P fuel env a = .Ok (.BoolV c))
+    (hb : c = true → feval G O P fuel env b = .Ok (.BoolV true)) :
+    feval G O P fuel env (.Implies a b) = .Ok (.BoolV true) := by
+  cases c
+  · simp [fevalA, feval_boolA, ha]
+  · simp [fevalA, feval_boolA, ha, hb rfl]
+
+/-- A Boolean read of `e` has a value or gets stuck: it doesn't run out of fuel. -/
+def Settles (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (env : Env) (e : Expr) : Prop :=
+  (∃ b, feval_bool G O P fuel env e = .Ok b) ∨ feval_bool G O P fuel env e = .Stuck
+
+/-- The conjunction of the calls of the typing symbols of the parameters doesn't run out of fuel
+where the arguments `es` have values or one gets stuck, as the arguments that the calls pass over
+have values. -/
+theorem guard_and_settles {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env : Env}
+    (hf : ¬ fuel ≤ 0) : ∀ {ts : List (Option Id)} {es0 es : List Expr},
+      (∀ t, some t ∈ ts → ∃ gt, G t = some gt ∧ ∀ v, ∃ b, gt [v] = .Ok (.BoolV b)) →
+      es0.length = es.length →
+      (∀ p ∈ guardFree ts es0 es, ∃ v, feval G O P fuel env p.2 = .Ok v) →
+      feval_list G O P fuel env es ≠ .OutOfFuel →
+      (∃ b, feval_and G O P fuel env (guardCalls ts es) = .Ok (.BoolV b)) ∨
+        feval_and G O P fuel env (guardCalls ts es) = .Stuck
+  | [], _, _, _, _, _, _ => .inl ⟨true, by simp only [guardCalls]; rw [feval_andA]⟩
+  | none :: _, _, [], _, _, _, _ => .inl ⟨true, by simp only [guardCalls]; rw [feval_andA]⟩
+  | some _ :: _, _, [], _, _, _, _ => .inl ⟨true, by simp only [guardCalls]; rw [feval_andA]⟩
+  | _ :: _, [], _ :: _, _, hl, _, _ => by simp at hl
+  | none :: ts, e0 :: es0, e :: es, hT, hl, hfr, hs => by
+    simp only [guardCalls]
+    by_cases ha : ts.any (·.isSome) = true
+    · simp only [guardFree, ha, ite_true, List.mem_cons, forall_eq_or_imp] at hfr
+      obtain ⟨⟨v, hv⟩, hfr⟩ := hfr
+      refine guard_and_settles hf (fun t ht => hT t (List.mem_cons_of_mem _ ht))
+        (by simpa using hl) hfr fun h => hs ?_
+      simp only [feval_listA, hv, h]
+    · have : ∀ (ts : List (Option Id)) (es : List Expr), ¬ ts.any (·.isSome) = true →
+          guardCalls ts es = [] := by
+        intro ts
+        induction ts with
+        | nil => intro es _; simp only [guardCalls]
+        | cons t ts ih =>
+          intro es h
+          cases t with
+          | some t => simp at h
+          | none =>
+            cases es with
+            | nil => simp only [guardCalls]
+            | cons e es => simp only [guardCalls]; exact ih es (by simpa using h)
+      rw [this ts es ha]
+      exact .inl ⟨true, by rw [feval_andA]⟩
+  | some t :: ts, e0 :: es0, e :: es, hT, hl, hfr, hs => by
+    simp only [guardCalls]
+    simp only [guardFree] at hfr
+    rw [feval_andA]
+    cases hv : feval G O P fuel env e with
+    | Ok v =>
+      obtain ⟨gt, hgt, hgv⟩ := hT t List.mem_cons_self
+      obtain ⟨b, hb⟩ := hgv v
+      have hc : feval G O P fuel env (.FunctionInvocation t [] [e]) = .Ok (.BoolV b) := by
+        simp only [fevalA, feval_listA, hv]
+        rw [fcallA, dite_eq_right_of_eq_false (eq_false hf), hgt]
+        exact hb
+      simp only [feval_boolA, hc]
+      cases b
+      · exact .inl ⟨false, by simp⟩
+      · simp only [dite_true]
+        exact guard_and_settles hf (fun t ht => hT t (List.mem_cons_of_mem _ ht))
+          (by simpa using hl) hfr fun h => hs (by simp only [feval_listA, hv, h])
+    | Stuck =>
+      refine .inr ?_
+      simp only [feval_boolA, fevalA, feval_listA, hv]
+    | OutOfFuel => exact absurd (by simp only [feval_listA, hv]) hs
+
+/-- `guard_and_settles` for the conjunction `andE` of these calls. -/
+theorem guard_settles {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env : Env}
+    (hf : ¬ fuel ≤ 0) {ts : List (Option Id)} {es0 es : List Expr}
+    (hT : ∀ t, some t ∈ ts → ∃ gt, G t = some gt ∧ ∀ v, ∃ b, gt [v] = .Ok (.BoolV b))
+    (hl : es0.length = es.length)
+    (hfr : ∀ p ∈ guardFree ts es0 es, ∃ v, feval G O P fuel env p.2 = .Ok v)
+    (hs : feval_list G O P fuel env es ≠ .OutOfFuel) :
+    Settles G O P fuel env (andE (guardCalls ts es)) := by
+  have h := guard_and_settles hf hT hl hfr hs
+  revert h
+  generalize guardCalls ts es = cs
+  intro h
+  unfold andE
+  split
+  · next e =>
+    rw [feval_andA] at h
+    unfold Settles
+    cases hb : feval_bool G O P fuel env e with
+    | Ok b => exact .inl ⟨b, rfl⟩
+    | Stuck => exact .inr rfl
+    | OutOfFuel => simp [hb] at h
+  · unfold Settles
+    rcases h with ⟨b, h⟩ | h
+    · exact .inl ⟨b, by rw [feval_boolA]; simp only [fevalA, h]⟩
+    · exact .inr (by rw [feval_boolA]; simp only [fevalA, h])
+
+/-- An expression that gets stuck still does under the assumption `guardedRef` of a predicate that
+gets stuck, where the hypothesis of the assumption doesn't run out of fuel. -/
+theorem assume_guarded_stuck {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env : Env}
+    {g : Option (List (Option Id))} {es : List Expr} {p e : Expr}
+    (hg : ∀ ts, g = some ts → Settles G O P fuel env (andE (guardCalls ts es)))
+    (hp : feval_bool G O P fuel env p = .Stuck) (he : feval G O P fuel env e = .Stuck) :
+    feval G O P fuel env (.Assume (guardedRef g es p) e) = .Stuck := by
+  cases g with
+  | none => simp only [guardedRef, fevalA, hp]
+  | some ts =>
+    have hi : feval_bool G O P fuel env (guardedRef (some ts) es p) = .Ok true ∨
+        feval_bool G O P fuel env (guardedRef (some ts) es p) = .Stuck := by
+      rw [feval_boolA]
+      rcases hg ts rfl with ⟨b, hb⟩ | hb
+      · cases b
+        · simp only [guardedRef, fevalA, hb]; simp
+        · simp only [guardedRef, fevalA, hb, hp]; simp
+      · simp only [guardedRef, fevalA, hb]; simp
+    rcases hi with hi | hi
+    · rw [fevalA, hi]; simpa using he
+    · rw [fevalA, hi]
 
 theorem append_nil : ∀ xs : List Int, append_chars xs [] = xs
   | [] => by unfold append_chars; rfl

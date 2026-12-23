@@ -2,6 +2,7 @@
 import Inox.Joined.LamTR
 import Inox.Lowered.FpRange
 import Inox.Lowered.FpCanon
+import Inox.Lowered.ShapeSound
 import Inox.Data
 
 /-!
@@ -17,6 +18,7 @@ results are bits of their format (`Inox.Lowered.FpRange`).
 namespace Inox.Joined
 
 open Inox.Semantics
+open Inox.Lowered (bit_and_range bit_or_range bit_xor_range)
 
 theorem pow2_pos (n : Int) : 0 < pow2 n := Inox.Lowered.FpRange.pow2_pos n
 
@@ -66,49 +68,6 @@ theorem vr_real_neg2 {n d : Int} (h1 : 0 < d) (h2 : gcd (Inox.Semantics.abs n) d
 theorem vr_bvv {s : Bool} {w x : Int} (h1 : 0 < w) (h2 : 0 ≤ x) (h3 : x < pow2 w) :
     value_in_range (.BVV s w x) = true := by
   simp only [value_in_range, Bool.and_eq_true, decide_eq_true_eq]; exact ⟨h1, h2, h3⟩
-
-theorem bit_cases (a : Int) : bit a = 0 ∨ bit a = 1 := by unfold bit; omega
-
-theorem bit_and_range : ∀ (k : Nat) (a b : Int), 0 ≤ a → 0 ≤ b → a < 2 ^ k → b < 2 ^ k →
-    0 ≤ bit_and a b ∧ bit_and a b < 2 ^ k
-  | 0, a, b, ha, hb, ha', hb' => by
-    rw [bit_and]; simp at ha' hb'; split <;> omega
-  | k + 1, a, b, ha, hb, ha', hb' => by
-    rw [bit_and]; split
-    · exact ⟨le_refl _, by positivity⟩
-    · have ih := bit_and_range k (a / 2) (b / 2) (by omega) (by omega)
-        (by rw [pow_succ] at ha'; omega) (by rw [pow_succ] at hb'; omega)
-      rw [pow_succ]
-      rcases bit_cases a with h | h <;> rcases bit_cases b with h' | h' <;> rw [h, h'] <;> omega
-
-theorem bit_or_range : ∀ (k : Nat) (a b : Int), 0 ≤ a → 0 ≤ b → a < 2 ^ k → b < 2 ^ k →
-    0 ≤ bit_or a b ∧ bit_or a b < 2 ^ k
-  | 0, a, b, ha, hb, ha', hb' => by
-    rw [bit_or]; simp at ha' hb'; split <;> omega
-  | k + 1, a, b, ha, hb, ha', hb' => by
-    rw [bit_or]; split
-    · exact ⟨hb, hb'⟩
-    · split
-      · exact ⟨ha, ha'⟩
-      · have ih := bit_or_range k (a / 2) (b / 2) (by omega) (by omega)
-          (by rw [pow_succ] at ha'; omega) (by rw [pow_succ] at hb'; omega)
-        rw [pow_succ]
-        rcases bit_cases a with h | h <;> rcases bit_cases b with h' | h' <;> rw [h, h'] <;> omega
-
-theorem bit_xor_range : ∀ (k : Nat) (a b : Int), 0 ≤ a → 0 ≤ b → a < 2 ^ k → b < 2 ^ k →
-    0 ≤ bit_xor a b ∧ bit_xor a b < 2 ^ k
-  | 0, a, b, ha, hb, ha', hb' => by
-    rw [bit_xor]; simp at ha' hb'; split <;> omega
-  | k + 1, a, b, ha, hb, ha', hb' => by
-    rw [bit_xor]; split
-    · exact ⟨hb, hb'⟩
-    · split
-      · exact ⟨ha, ha'⟩
-      · have ih := bit_xor_range k (a / 2) (b / 2) (by omega) (by omega)
-          (by rw [pow_succ] at ha'; omega) (by rw [pow_succ] at hb'; omega)
-        rw [pow_succ]
-        rcases bit_cases a with h | h <;> rcases bit_cases b with h' | h' <;> rw [h, h'] <;>
-          simp <;> omega
 
 theorem pow2_eq' {w : Int} (hw : 0 ≤ w) : pow2 w = 2 ^ w.toNat := Inox.Bridge.pow2_eq hw
 

@@ -381,9 +381,129 @@ theorem plainSorts_erased {cs : List Constructor} {ss : List ADTSort} {S : List 
 The types that `argL` accepts: the kind of such a type (`valK`) carries the typing of its values, they
 hold no function values, and values of the same normal form are related at the erased type. -/
 
+theorem sizeOf_sigma_dec (ps : List Param) (U : Ty) :
+    2 * sizeOf (param_types ps ++ [U]) - 1 < 2 * (1 + sizeOf ps + sizeOf U) := by
+  have := sizeOf_sigma U ps
+  simp only [Ty.SigmaType.sizeOf_spec] at this
+  omega
+
+/-- The termination of the proofs on the types of `argL` and their lists of components. -/
+macro "argL_dec" : tactic => `(tactic| (simp_wf <;> first | omega | exact sizeOf_sigma_dec _ _))
+
 section Args
 
 variable {τ : List (Id × Id)} {ds : Insts}
+
+theorem primEl_ek : ∀ {E : Ty}, primElTy E = true →
+    ∃ p : PK, ekOf τ ds E = some p.lk ∧ p.ty = erase E
+  | .RefinementType _ T _, h => by
+    simp only [primElTy] at h
+    simp only [erase_refinement, ekOf]
+    exact primEl_ek (E := T) h
+  | .BVType sg w, h => ⟨.bv sg w, by cases sg <;> simp_all [primElTy, ekOf, PK.ty, PK.lk, erase]⟩
+  | .IntegerType, _ => ⟨.int, by simp [ekOf, PK.ty, PK.lk, erase]⟩
+  | .BooleanType, _ => ⟨.bool, by simp [ekOf, PK.ty, PK.lk, erase]⟩
+  | .RealType, _ => ⟨.real, by simp [ekOf, PK.ty, PK.lk, erase]⟩
+  | .StringType, _ => ⟨.str, by simp [ekOf, PK.ty, PK.lk, erase]⟩
+  | .UnitType, h | .CharType, h | .FPType _ _, h | .RoundingModeType, h | .TypeParameter _, h
+  | .TupleType _, h | .SetType _, h | .BagType _, h | .MapType _ _, h | .FunctionType _ _, h
+  | .ADTType _ _, h | .PropType, h | .PiType _ _, h | .SigmaType _ _, h => by
+    simp [primElTy] at h
+
+/-- A value of the kind of a type of `primElTy` is of the type. -/
+theorem primEl_ofTy {cs : List Constructor} {ss : List ADTSort}
+    {Tk : Id → List Ty → Option (Id × List LK)} {Cd : Vals} : ∀ {E : Ty} {p : PK},
+    primElTy E = true → p.ty = erase E → ∀ {v : Value}, Has Tk Cd p.lk v → OfTy cs ss E v
+  | .RefinementType _ T _, p, h, hp, v, hv => by
+    simp only [primElTy] at h
+    rw [erase_refinement] at hp
+    exact .refine (primEl_ofTy h hp hv)
+  | .IntegerType, p, _, hp, v, hv | .BooleanType, p, _, hp, v, hv | .RealType, p, _, hp, v, hv
+  | .StringType, p, _, hp, v, hv | .BVType _ _, p, _, hp, v, hv => by
+    simp only [erase] at hp
+    cases p <;> simp only [PK.ty, reduceCtorEq] at hp
+    simp only [PK.lk] at hv
+    cases hv
+    first
+      | exact .int _
+      | exact .bool _
+      | (next hr => exact .real (rat_of_canon hr.1 hr.2))
+      | (next hs => exact .str hs)
+      | (next hb => cases hp; exact .bv hb)
+  | .UnitType, _, h, _, _, _ | .CharType, _, h, _, _, _ | .FPType _ _, _, h, _, _, _
+  | .RoundingModeType, _, h, _, _, _ | .TypeParameter _, _, h, _, _, _ | .TupleType _, _, h, _, _, _
+  | .SetType _, _, h, _, _, _ | .BagType _, _, h, _, _, _ | .MapType _ _, _, h, _, _, _
+  | .FunctionType _ _, _, h, _, _, _ | .ADTType _ _, _, h, _, _, _ | .PropType, _, h, _, _, _
+  | .PiType _ _, _, h, _, _, _ | .SigmaType _ _, _, h, _, _, _ => by simp [primElTy] at h
+
+/-- Values of a type of `primElTy` are primitive values of it. -/
+theorem primEl_val {cs : List Constructor} {ss : List ADTSort} : ∀ {E : Ty}, primElTy E = true →
+    ∀ {v : Value}, OfTy cs ss E v →
+      valTy cs ss (erase E) v = true ∧ IsPrim v = true ∧ Inox.Simplified.eqPrim v = true
+  | .RefinementType _ T _, h, v, hv => by
+    simp only [primElTy] at h
+    rw [erase_refinement]
+    cases hv with
+    | refine hv => exact primEl_val h hv
+  | .IntegerType, h, v, hv | .BooleanType, h, v, hv | .RealType, h, v, hv | .StringType, h, v, hv
+  | .BVType _ _, h, v, hv => by
+    have hvr := vr_of_ofTy hv
+    cases hv; simp_all [primElTy, erase, valTy, baseV, IsPrim, Inox.Simplified.eqPrim]
+  | .UnitType, h, _, _ | .CharType, h, _, _ | .FPType _ _, h, _, _ | .RoundingModeType, h, _, _
+  | .TypeParameter _, h, _, _ | .TupleType _, h, _, _ | .SetType _, h, _, _ | .BagType _, h, _, _
+  | .MapType _ _, h, _, _ | .FunctionType _ _, h, _, _ | .ADTType _ _, h, _, _ | .PropType, h, _, _
+  | .PiType _ _, h, _, _ | .SigmaType _ _, h, _, _ => by simp [primElTy] at h
+
+/-- The elements of a type of `primElTy` are of a first-order type. -/
+theorem primEl_fo {ss : List ADTSort} {E : List Id} : ∀ {U : Ty}, primElTy U = true →
+    foTy ss E (erase U) = true
+  | .RefinementType _ T _, h => by
+    simp only [primElTy] at h; rw [erase_refinement]; exact primEl_fo h
+  | .IntegerType, _ | .BooleanType, _ | .RealType, _ | .StringType, _ => by simp [erase, foTy]
+  | .BVType _ _, h => by simp_all [primElTy, erase, foTy]
+  | .UnitType, h | .CharType, h | .FPType _ _, h | .RoundingModeType, h | .TypeParameter _, h
+  | .TupleType _, h | .SetType _, h | .BagType _, h | .MapType _ _, h | .FunctionType _ _, h
+  | .ADTType _ _, h | .PropType, h | .PiType _ _, h | .SigmaType _ _, h => by
+    simp [primElTy] at h
+
+/-- The values of a dependent tuple type are those of the tuple type of its components. -/
+theorem ofTy_sigma {cs : List Constructor} {ss : List ADTSort} {ps : List Param} {U : Ty}
+    {xs : List Value} : OfTy cs ss (.SigmaType ps U) (.TupleV xs) ↔
+      List.Forall₂ (fun x T => OfTy cs ss T x) xs (param_types ps ++ [U]) := by
+  have key : ∀ {fs : List Param} {xs : List Value}, OfTys cs ss fs xs ↔
+      List.Forall₂ (fun x T => OfTy cs ss T x) xs (param_types fs) := by
+    intro fs
+    induction fs with
+    | nil =>
+      intro xs
+      constructor
+      · intro h; cases h; exact .nil
+      · intro h; cases h; exact .nil
+    | cons f fs ih =>
+      intro xs
+      cases f with
+      | Param x T =>
+      simp only [param_types]
+      constructor
+      · intro h; cases h with | cons h hr => exact .cons h (ih.mp hr)
+      · intro h; cases h with | cons h hr => exact .cons h (ih.mpr hr)
+  have hp : param_types (ps ++ [.Param "" U]) = param_types ps ++ [U] := by
+    induction ps with
+    | nil => rfl
+    | cons p ps ih => cases p; simp only [List.cons_append, param_types, ih]
+  constructor
+  · intro h; cases h with | sigma h => exact hp ▸ key.mp h
+  · intro h; exact .sigma (key.mpr (hp ▸ h))
+
+/-- The components of a dependent tuple type, without refinements. -/
+theorem erase_sigma (ps : List Param) (U : Ty) :
+    erase (.SigmaType ps U) = .TupleType (erase_all (param_types ps ++ [U])) := by
+  have h : ∀ ts : List Ty, append_types (erase_all ts) [erase U] = erase_all (ts ++ [U]) := by
+    intro ts
+    induction ts with
+    | nil => rfl
+    | cons t ts ih => simp only [List.cons_append, erase_all, append_types, ih]
+  rw [erase, erase_params_types, h]
 
 /-- The kind of the elements of a set is the kind of their type, where they have one. -/
 theorem valK_of_ek (hd : ∀ s, ds s = true → ds.name s [] = s) {A : Ty} {e : LK} (h : ekOf τ ds A = some e) : valK τ ds A = e := by
@@ -487,6 +607,10 @@ theorem argL_ofTy {L : Link} {R : InputRead} {Cd : Vals}
     simp only [valK] at h
     obtain ⟨vs, rfl⟩ := has_tuple_inv h
     exact .tuple (ofTys_of_forall (argLs_ofTys hds hS ha h))
+  | .SigmaType ps U, ha, x, h => by
+    rw [valK_sigma] at h
+    obtain ⟨vs, rfl⟩ := has_tuple_inv h
+    exact ofTy_sigma.mpr (argLs_ofTys hds hS (argL_sigma ha) h)
   | .SetType E, ha, x, h => by
     simp only [argL, Bool.and_eq_true, Option.isSome_iff_exists] at ha
     obtain ⟨⟨⟨e, he⟩, -⟩, ha⟩ := ha
@@ -505,8 +629,10 @@ theorem argL_ofTy {L : Link} {R : InputRead} {Cd : Vals}
         (fun a b hm => argL_ofTy hds hS h2 (by rw [valK_of_ek hds.nil hw']; exact hw a b hm))
         (argL_ofTy hds hS h2 (by rw [valK_of_ek hds.nil hw']; exact hd)) (hA _ rfl) (hB _ rfl)
         (nodup_of_distinct (by simpa only [entryKeys, map_keys_eq] using hn))
-  | .BagType _, ha, _, _ | .FunctionType _ _, ha, _, _ | .PropType, ha, _, _ | .PiType _ _, ha, _, _
-  | .SigmaType _ _, ha, _, _ => by simp [argL] at ha
+  | .BagType _, ha, _, _ | .FunctionType _ _, ha, _, _ | .PropType, ha, _, _
+  | .PiType _ _, ha, _, _ => by simp [argL] at ha
+termination_by T => 2 * sizeOf T
+decreasing_by all_goals argL_dec
 /-- `argL_ofTy` position by position. -/
 theorem argLs_ofTys {L : Link} {R : InputRead} {Cd : Vals}
     (hds : DsIn ds (L.ins R))
@@ -521,6 +647,8 @@ theorem argLs_ofTys {L : Link} {R : InputRead} {Cd : Vals}
     simp only [valKs] at h
     cases h with
     | tupleCons h1 hr => exact .cons (argL_ofTy hds hS ha.1 h1) (argLs_ofTys hds hS ha.2 hr)
+termination_by Ts => 2 * sizeOf Ts - 1
+decreasing_by all_goals argL_dec
 end
 
 mutual
@@ -543,6 +671,7 @@ theorem argL_foK {A : Insts} (hds : DsIn ds A)
   | .RefinementType _ T _, h => by simp only [argL] at h; simp only [valK]; exact argL_foK hds hSe h
   | .TupleType Ts, h => by
     simp only [argL] at h; simp only [valK, foK]; exact argLs_foKs hds hSe h
+  | .SigmaType ps U, h => by rw [valK_sigma, foK]; exact argLs_foKs hds hSe (argL_sigma h)
   | .SetType E, h => by
     simp only [argL, Bool.and_eq_true, Option.isSome_iff_exists] at h
     obtain ⟨⟨⟨e, he⟩, -⟩, h⟩ := h
@@ -557,8 +686,9 @@ theorem argL_foK {A : Insts} (hds : DsIn ds A)
     rw [valK_of_ek hds.nil hk] at h1
     rw [valK_of_ek hds.nil hw] at h2
     simp only [valK, ekOf, hk, hw, Option.getD_some, foK, h1, h2, Bool.and_self]
-  | .BagType _, h | .FunctionType _ _, h | .PropType, h | .PiType _ _, h | .SigmaType _ _, h => by
-    simp [argL] at h
+  | .BagType _, h | .FunctionType _ _, h | .PropType, h | .PiType _ _, h => by simp [argL] at h
+termination_by T => 2 * sizeOf T
+decreasing_by all_goals argL_dec
 /-- `argL_foK` of each type. -/
 theorem argLs_foKs {A : Insts} (hds : DsIn ds A)
     (hSe : ∀ i, S.contains i = true → erase_all (A.targs i) = A.targs i) : ∀ {Ts : List Ty}, argLs S A τ ds fo Ts = true →
@@ -568,6 +698,28 @@ theorem argLs_foKs {A : Insts} (hds : DsIn ds A)
     simp only [argLs, Bool.and_eq_true] at h
     simp only [valKs, foKs, Bool.and_eq_true]
     exact ⟨argL_foK hds hSe h.1, argLs_foKs hds hSe h.2⟩
+termination_by Ts => 2 * sizeOf Ts - 1
+decreasing_by all_goals argL_dec
+end
+
+mutual
+/-- The kinds of first-order values have no function values. -/
+theorem noFn_foK {E : Id → Bool} : ∀ {k : LK}, foK E k = true → k.noFn = true
+  | .tuple _, h | .tupd _ _, h => by
+    simp only [foK] at h; simp only [LK.noFn]; exact noFns_foKs h
+  | .mset _ _, h => by simp only [foK] at h; simp only [LK.noFn]; exact noFn_foK h
+  | .mmap _ _ _ _, h => by
+    simp only [foK, Bool.and_eq_true] at h
+    simp only [LK.noFn, noFn_foK h.1, noFn_foK h.2, Bool.and_self]
+  | .int, _ | .bool, _ | .real, _ | .bv _ _, _ | .prim, _ | .str, _ | .char, _ | .unit, _
+  | .wrap _, _ | .sbv _, _ | .fp _ _, _ | .rm, _ | .data _, _ => by simp only [LK.noFn]
+  | .any, h | .code _, h | .fn _ _, h => by simp [foK] at h
+/-- `noFn_foK` of each kind. -/
+theorem noFns_foKs {E : Id → Bool} : ∀ {ks : List LK}, foKs E ks = true → LK.noFns ks = true
+  | [], _ => rfl
+  | _ :: _, h => by
+    simp only [foKs, Bool.and_eq_true] at h
+    simp only [LK.noFns, noFn_foK h.1, noFns_foKs h.2, Bool.and_self]
 end
 
 mutual
@@ -589,6 +741,12 @@ theorem argL_val {A : Insts} {cs : List Constructor} {ss : List ADTSort}
     | tuple hx =>
     have := argLs_vals hS Ts h (forall_of_ofTys hx)
     simp only [erase, valTy]
+    exact ⟨this.1, .tuple this.2⟩
+  | .SigmaType ps U, h, x, hx => by
+    obtain ⟨xs, rfl⟩ : ∃ xs, x = .TupleV xs := by cases hx; exact ⟨_, rfl⟩
+    have := argLs_vals hS _ (argL_sigma h) (ofTy_sigma.mp hx)
+    rw [erase_sigma]
+    simp only [valTy]
     exact ⟨this.1, .tuple this.2⟩
   | .SetType U, h, x, hx => by
     simp only [argL, Bool.and_eq_true] at h
@@ -618,8 +776,10 @@ theorem argL_val {A : Insts} {cs : List Constructor} {ss : List ADTSort}
   | .RoundingModeType, h, x, hx | .BVType _ _, h, x, hx | .TypeParameter _, h, x, hx => by
     have hvr := vr_of_ofTy hx
     cases hx; exact ⟨by simp_all [erase, valTy, baseV], .prim rfl⟩
-  | .BagType _, h, _, _ | .FunctionType _ _, h, _, _ | .PropType, h, _, _ | .PiType _ _, h, _, _
-  | .SigmaType _ _, h, _, _ => by simp [argL] at h
+  | .BagType _, h, _, _ | .FunctionType _ _, h, _, _ | .PropType, h, _, _
+  | .PiType _ _, h, _, _ => by simp [argL] at h
+termination_by T => 2 * sizeOf T
+decreasing_by all_goals argL_dec
 /-- `argL_val` position by position. -/
 theorem argLs_vals {A : Insts} {cs : List Constructor} {ss : List ADTSort}
     (hS : S.all (plainSort cs ss S A) = true) : ∀ (Ts : List Ty), argLs S A τ ds fo Ts = true →
@@ -634,15 +794,18 @@ theorem argLs_vals {A : Insts} {cs : List Constructor} {ss : List ADTSort}
     exact fun x hx => by
       rcases List.mem_cons.mp hx with rfl | hx
       exacts [a.2, b.2 x hx]
+termination_by Ts => 2 * sizeOf Ts - 1
+decreasing_by all_goals argL_dec
 end
 
 /-- A type of `argL` that is no tuple, sort or refinement is first-order without its
 refinements. -/
 theorem argL_fo {A : Insts} {P : Program} (hfo : ∀ T, fo T = true → FoTy P (erase T))
     {T : Ty} (h : argL S A τ ds fo T = true) (h1 : ∀ s Us, T ≠ .ADTType s Us)
-    (h2 : ∀ Ts, T ≠ .TupleType Ts) (h3 : ∀ x U p, T ≠ .RefinementType x U p) :
-    FoTy P (erase T) := by
+    (h2 : ∀ Ts, T ≠ .TupleType Ts) (h3 : ∀ x U p, T ≠ .RefinementType x U p)
+    (h4 : ∀ ps U, T ≠ .SigmaType ps U) : FoTy P (erase T) := by
   cases T with
+  | SigmaType ps U => exact absurd rfl (h4 _ _)
   | ADTType s Us => exact absurd rfl (h1 _ _)
   | TupleType Ts => exact absurd rfl (h2 _)
   | RefinementType x U p => exact absurd rfl (h3 _ _ _)
@@ -670,15 +833,21 @@ theorem argL_tcv {O : Oracle} {P : Program} {A : Insts}
     have := argLs_tcvl (O := O) hS hfo Ts h (forall_of_ofTys hx)
     simp only [erase]
     exact ⟨.tuple this.1, .tuple this.2⟩
+  | .SigmaType ps U, h, x, hx => by
+    obtain ⟨xs, rfl⟩ : ∃ xs, x = .TupleV xs := by cases hx; exact ⟨_, rfl⟩
+    have := argLs_tcvl (O := O) hS hfo _ (argL_sigma h) (ofTy_sigma.mp hx)
+    rw [erase_sigma]
+    exact ⟨.tuple this.1, .tuple this.2⟩
   | .IntegerType, h, x, hx | .BooleanType, h, x, hx | .UnitType, h, x, hx | .CharType, h, x, hx
   | .RealType, h, x, hx | .StringType, h, x, hx | .FPType _ _, h, x, hx
   | .RoundingModeType, h, x, hx | .BVType _ _, h, x, hx | .TypeParameter _, h, x, hx
   | .SetType _, h, x, hx | .MapType _ _, h, x, hx | .BagType _, h, x, hx
-  | .FunctionType _ _, h, x, hx | .PropType, h, x, hx | .PiType _ _, h, x, hx
-  | .SigmaType _ _, h, x, hx => by
+  | .FunctionType _ _, h, x, hx | .PropType, h, x, hx | .PiType _ _, h, x, hx => by
     have hl := argL_val hS _ h hx
-    exact ⟨tcv_of_valTy _ _ _ (Nat.lt_succ_self _) (argL_fo hfo h (by simp) (by simp) (by simp)) hl.1,
+    exact ⟨tcv_of_valTy _ _ _ (Nat.lt_succ_self _) (argL_fo hfo h (by simp) (by simp) (by simp) (by simp)) hl.1,
       hl.2⟩
+termination_by T => 2 * sizeOf T
+decreasing_by all_goals argL_dec
 /-- `argL_tcv` position by position. -/
 theorem argLs_tcvl {O : Oracle} {P : Program} {A : Insts}
     (hS : S.all (plainSort (pCs P) (pSs P) S A) = true)
@@ -694,6 +863,8 @@ theorem argLs_tcvl {O : Oracle} {P : Program} {A : Insts}
     exact ⟨.cons a.1 b.1, fun x hx => by
       rcases List.mem_cons.mp hx with rfl | hx
       exacts [a.2, b.2 x hx]⟩
+termination_by Ts => 2 * sizeOf Ts - 1
+decreasing_by all_goals argL_dec
 end
 
 mutual
@@ -721,6 +892,12 @@ theorem argL_tr {O : Oracle} {P : Program} {A : Insts}
       simp only [canonD, Value.TupleV.injEq] at hc
       simp only [erase]
       exact .tuple (argLs_trl hS hfo Ts h (forall_of_ofTys hx) (forall_of_ofTys hy) hc)
+  | .SigmaType ps U, h, x, y, hx, hy, hc => by
+    obtain ⟨xs, rfl⟩ : ∃ xs, x = .TupleV xs := by cases hx; exact ⟨_, rfl⟩
+    obtain ⟨ys, rfl⟩ : ∃ ys, y = .TupleV ys := by cases hy; exact ⟨_, rfl⟩
+    simp only [canonD, Value.TupleV.injEq] at hc
+    rw [erase_sigma]
+    exact .tuple (argLs_trl hS hfo _ (argL_sigma h) (ofTy_sigma.mp hx) (ofTy_sigma.mp hy) hc)
   | .IntegerType, h, x, y, hx, hy, hc | .BooleanType, h, x, y, hx, hy, hc
   | .UnitType, h, x, y, hx, hy, hc | .CharType, h, x, y, hx, hy, hc
   | .RealType, h, x, y, hx, hy, hc | .StringType, h, x, y, hx, hy, hc
@@ -728,9 +905,10 @@ theorem argL_tr {O : Oracle} {P : Program} {A : Insts}
   | .BVType _ _, h, x, y, hx, hy, hc | .TypeParameter _, h, x, y, hx, hy, hc
   | .SetType _, h, x, y, hx, hy, hc | .MapType _ _, h, x, y, hx, hy, hc
   | .BagType _, h, x, y, hx, hy, hc | .FunctionType _ _, h, x, y, hx, hy, hc
-  | .PropType, h, x, y, hx, hy, hc | .PiType _ _, h, x, y, hx, hy, hc
-  | .SigmaType _ _, h, x, y, hx, hy, hc =>
-    .perm (argL_fo hfo h (by simp) (by simp) (by simp)) (argL_val hS _ h hx).1 (argL_val hS _ h hy).1 hc
+  | .PropType, h, x, y, hx, hy, hc | .PiType _ _, h, x, y, hx, hy, hc =>
+    .perm (argL_fo hfo h (by simp) (by simp) (by simp) (by simp)) (argL_val hS _ h hx).1 (argL_val hS _ h hy).1 hc
+termination_by T => 2 * sizeOf T
+decreasing_by all_goals argL_dec
 /-- `argL_tr` position by position. -/
 theorem argLs_trl {O : Oracle} {P : Program} {A : Insts}
     (hS : S.all (plainSort (pCs P) (pSs P) S A) = true)
@@ -744,6 +922,8 @@ theorem argLs_trl {O : Oracle} {P : Program} {A : Insts}
     simp only [canonDs, List.cons.injEq] at hc
     simp only [erase_all]
     exact .cons (argL_tr hS hfo T h.1 h1 h1' hc.1) (argLs_trl hS hfo Ts h.2 hr hr' hc.2)
+termination_by Ts => 2 * sizeOf Ts - 1
+decreasing_by all_goals argL_dec
 end
 
 /-- Arguments of a type of `argL` that are lowered to values of the same normal form, so to the
@@ -759,7 +939,8 @@ theorem argL_csame {O : Oracle} {P : Program} {A : Insts} (hds : DsIn ds A) {K :
   have fx := argL_tcv (O := O) hS hfo T h hx
   have fy := argL_tcv (O := O) hS hfo T h hy
   have hxy := (vk_canonD hrp hK hE (argL_foK hds (plainSorts_erased hS) h) h1 h2 fx.2 fy.2).mpr hc
-  exact .step ⟨tcv_tr fx.1, tcv_tr fy.1, .inl ⟨argL_tr hS hfo T h hx hy hxy, argL_tr hS hfo T h hy hx hxy.symm⟩⟩
+  exact .step ⟨fun _ _ => tcv_tr (tcv_oracle fx.1), fun _ _ => tcv_tr (tcv_oracle fy.1),
+    .inl fun _ _ => ⟨argL_tr hS hfo T h hx hy hxy, argL_tr hS hfo T h hy hx hxy.symm⟩⟩
 
 /-- The kind of a type of a field of a plain sort is first-order. -/
 theorem plainField_foK {A : Insts} : ∀ T : Ty, PlainFieldE S A T →

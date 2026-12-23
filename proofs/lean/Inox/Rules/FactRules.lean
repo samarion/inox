@@ -25,7 +25,7 @@ the remaining uncovered fact families beyond `coveredITX`:
    (`Unreachable`, `assume holds`, `root holds`, `uninterpreted-call refinement`)**:
    Collects assumptions (`Assume` conditions including lowered `Error` / `Assume false`, division /
    modulo guards) reached along `p.under g` in `queryEv` and reached `funEqs` calls (`assumesW`,
-   `assumesBody`), failure predicates (`p.failsAt`), `ResultRef` (`Rr`) and `AppRef` (`Ra`)
+   `assumesBody`), failure predicates (`p.failsAt`),
    refinements along `reachedByEq` / `eqClose K`, defined/base/fresh clauses, and unfolded `funEqs`
    equations at reached calls. Any contradiction (`clash`, `Assume false`, contradictory
    assumption, or `entailedBy [] C_ctx K (.Boolean false)`) proves `(=> g false)`, `(not g)`, and
@@ -2715,70 +2715,17 @@ def failsAtTermsIn (p : Paths) (D : List Data) (S : List Sig) (J : List (SmtTerm
   ((p.defs.map Prod.fst ++ pool).eraseDups.filter fun c =>
     decide (__smtx_typeof c = .Bool) && p.failsAt D S J K c).map SmtTerm.not
 
-/-- Candidate result-refinement clauses built from `p.defs` and `Rr`. -/
-def rrCandClauses (p : Paths) (Rr : List ResultRef) : List SmtTerm :=
-  (Rr.flatMap fun e => p.defs.flatMap fun d =>
-    let us := smtArgs d.2
-    [trP (e.xs.zip us ++ [(e.y, d.2)]) e.p,
-     trP (e.xs.zip us ++ [(e.y, d.1)]) e.p]).eraseDups
-
-/-- Direct result-refinement facts for unguarded `Rr` entries at calls reached modulo `K`. -/
-def rrEqDirectClauses (p : Paths) (J : List (SmtTerm × SmtTerm))
-    (Rr : List ResultRef) (K : List (SmtTerm × Bool)) (pool : List SmtTerm) : List SmtTerm :=
-  let calls := (J.map Prod.snd ++ p.defs.map Prod.snd ++ callsInTerms pool).eraseDups
-  (Rr.flatMap fun e =>
-    if e.guard.isNone then
-      calls.filterMap fun c =>
-        let us := smtArgs c
-        if (match smtHead c with
-            | .UConst f _ => decide (f = nm e.g)
-            | _ => false) &&
-            decide (us.length = e.xs.length) &&
-            reachedByEq p.eqs p.base p.alls J K c then
-          some (trP (e.xs.zip us ++ [(e.y, c)]) e.p)
-        else none
-    else []).eraseDups
-
-/-- All `ResultRef` facts valid along `p` under guard term `gTop` and literal context `K`. -/
-def rrFactsUnder (p : Paths) (D : List Data) (S : List Sig) (J : List (SmtTerm × SmtTerm))
-    (Rr : List ResultRef) (K : List (SmtTerm × Bool)) (gTop : SmtTerm)
-    (pool : List SmtTerm) : List SmtTerm :=
-  ((rrCandClauses p Rr).filter (fun ψ => p.refined D S J Rr (.imp gTop ψ)) ++
-    rrEqDirectClauses p J Rr K pool).eraseDups
-
-/-- Candidate application-refinement clauses built from `p.defs` and `Ra`. -/
-def raCandClauses (p : Paths) (D : List Data) (Γ : List (Id × Ty))
-    (Ra : List AppRef) : List SmtTerm :=
-  (Ra.flatMap fun e => p.defs.flatMap fun d =>
-    let us := smtArgs d.2
-    let σ0 := selTermsA e.sels (e.xs.zip us) ++ e.xs.zip us
-    let out := outerTerms D Γ e.os
-    let φ2 := trP (σ0 ++ (e.y, d.2) :: out) e.p
-    let φ1 := trP (σ0 ++ (e.y, d.1) :: out) e.p
-    match e.d with
-    | none => [φ2, φ1]
-    | some q =>
-      let δ := trP (σ0 ++ out) q
-      [.or (.not δ) φ2, .or (.not δ) φ1]).eraseDups
-
-/-- All `AppRef` facts valid along `p` under guard term `gTop`. -/
-def raFactsUnder (p : Paths) (D : List Data) (S : List Sig) (Γ : List (Id × Ty))
-    (J : List (SmtTerm × SmtTerm)) (Ra : List AppRef) (gTop : SmtTerm) : List SmtTerm :=
-  (raCandClauses p D Γ Ra).filter fun ψ => p.refinedA D S Γ J Ra (.imp gTop ψ)
-
 /-- Collects all `noBinder` semantic context clauses derivable along `p := pathsI r` under `K`,
 spanning `baseCtx`, path `defs`, `substituted`/`foldedE`, unfolded `funEqs` equations, query and
-body assumptions, `failsAt`, guarded ADT invariants and field refinements, `ResultRef`, and
-`AppRef`. -/
-def pathContextClauses (r : TermSteps) (Rf : List Refinement) (Rr : List ResultRef)
-    (typed : Bool) (Ra : List AppRef) (invs : List (Id × Id))
+body assumptions, `failsAt`, and guarded ADT invariants and field refinements. -/
+def pathContextClauses (r : TermSteps) (Rf : List Refinement)
+    (typed : Bool) (invs : List (Id × Id))
     (K : List (SmtTerm × Bool)) (seeds : List SmtTerm) : List SmtTerm :=
   let p := pathsI r
   let J := callsI r
   let D := dataOf r
   let S := sigsR r
   let Γ := varsOf r.tuples (fnVars r.tuples r.fns) S r.query
-  let gTop := litsTerm K
   let pool := ((seeds ++ [SmtTerm.Boolean false] ++ termsInK K ++ p.defs.map Prod.fst ++
     p.defs.map Prod.snd ++ J.map Prod.snd ++ baseCtx r).flatMap subtermsSmt).eraseDups
   let rootClauses := (baseCtx r).filter noBinder
@@ -2791,10 +2738,8 @@ def pathContextClauses (r : TermSteps) (Rf : List Refinement) (Rr : List ResultR
   let bAssums := assumeBodyFactsUnder D S p J K
   let failClauses := failsAtTermsIn p D S J K pool
   let adtClauses := adtFactsUnder D S Γ Rf p.eqs typed invs K pool
-  let rrClauses := rrFactsUnder p D S J Rr K gTop pool
-  let raClauses := raFactsUnder p D S Γ J Ra gTop
   ((rootClauses ++ defClauses ++ subClauses ++ eqClauses ++ qAssums ++ bAssums ++
-    failClauses ++ adtClauses ++ rrClauses ++ raClauses).filter noBinder).eraseDups
+    failClauses ++ adtClauses).filter noBinder).eraseDups
 
 /-- Syntactic literal clash in `K`. -/
 def clashKB (K : List (SmtTerm × Bool)) : Bool :=
@@ -2806,10 +2751,10 @@ def unreachWithCtxB (C : List SmtTerm) (K : List (SmtTerm × Bool)) : Bool :=
   clashKB K || entailedBy [] C K (.Boolean false)
 
 /-- Recognizes whether guard list `gs` induces an unreachable / contradictory path in `r`. -/
-def unreachPathB (r : TermSteps) (Rf : List Refinement) (Rr : List ResultRef)
-    (typed : Bool) (Ra : List AppRef) (invs : List (Id × Id)) (gs : List SmtTerm) : Bool :=
+def unreachPathB (r : TermSteps) (Rf : List Refinement)
+    (typed : Bool) (invs : List (Id × Id)) (gs : List SmtTerm) : Bool :=
   let K := closeUnder (pathsI r) (gs.flatMap fun g => Inox.lits g true)
-  let C := pathContextClauses r Rf Rr typed Ra invs K gs
+  let C := pathContextClauses r Rf typed invs K gs
   unreachWithCtxB C K
 
 /-- Checks whether Boolean goal `ψ` holds given derived clauses `C` and literal context `K`,
@@ -2828,42 +2773,42 @@ def goalWithCtxB (C : List SmtTerm) (K : List (SmtTerm × Bool)) (ψ : SmtTerm) 
   | _ => false
 
 /-- Checks whether non-compound Boolean goal `ψ` holds under guard list `gs`. -/
-def leafGoalInPathB (r : TermSteps) (Rf : List Refinement) (Rr : List ResultRef)
-    (typed : Bool) (Ra : List AppRef) (invs : List (Id × Id))
+def leafGoalInPathB (r : TermSteps) (Rf : List Refinement)
+    (typed : Bool) (invs : List (Id × Id))
     (gs : List SmtTerm) (ψ : SmtTerm) : Bool :=
   decide (__smtx_typeof ψ = .Bool) &&
   let K := closeUnder (pathsI r) (gs.flatMap fun g => Inox.lits g true)
-  let C := pathContextClauses r Rf Rr typed Ra invs K (gs ++ [ψ])
+  let C := pathContextClauses r Rf typed invs K (gs ++ [ψ])
   goalWithCtxB C K ψ
 
 /-- Bounded path-sensitive recognizer peeling guarded implications, negated implications `(or (not g)
 φ)`, conjunctions, and negations (`Unreachable` / `not`) down to `leafGoalInPathB`. -/
-def factTermWithFuelB (r : TermSteps) (Rf : List Refinement) (Rr : List ResultRef)
-    (typed : Bool) (Ra : List AppRef) (invs : List (Id × Id)) :
+def factTermWithFuelB (r : TermSteps) (Rf : List Refinement)
+    (typed : Bool) (invs : List (Id × Id)) :
     Nat → List SmtTerm → SmtTerm → Bool
-  | 0, gs, ψ => leafGoalInPathB r Rf Rr typed Ra invs gs ψ
+  | 0, gs, ψ => leafGoalInPathB r Rf typed invs gs ψ
   | d + 1, gs, ψ =>
     decide (__smtx_typeof ψ = .Bool) &&
     match ψ with
     | .imp g φ =>
       decide (__smtx_typeof g = .Bool) && decide (__smtx_typeof φ = .Bool) &&
-      factTermWithFuelB r Rf Rr typed Ra invs d (g :: gs) φ
+      factTermWithFuelB r Rf typed invs d (g :: gs) φ
     | .or (.not g) φ =>
       decide (__smtx_typeof g = .Bool) && decide (__smtx_typeof φ = .Bool) &&
-      factTermWithFuelB r Rf Rr typed Ra invs d (g :: gs) φ
+      factTermWithFuelB r Rf typed invs d (g :: gs) φ
     | .and a b =>
-      factTermWithFuelB r Rf Rr typed Ra invs d gs a &&
-      factTermWithFuelB r Rf Rr typed Ra invs d gs b
+      factTermWithFuelB r Rf typed invs d gs a &&
+      factTermWithFuelB r Rf typed invs d gs b
     | .not g =>
       (decide (__smtx_typeof g = .Bool) &&
-        unreachPathB r Rf Rr typed Ra invs (g :: gs)) ||
-      leafGoalInPathB r Rf Rr typed Ra invs gs (.not g)
-    | _ => leafGoalInPathB r Rf Rr typed Ra invs gs ψ
+        unreachPathB r Rf typed invs (g :: gs)) ||
+      leafGoalInPathB r Rf typed invs gs (.not g)
+    | _ => leafGoalInPathB r Rf typed invs gs ψ
 
 /-- Top-level SMT fact recognizer under empty initial guard list with peel depth `16`. -/
-def factTermB (r : TermSteps) (Rf : List Refinement) (Rr : List ResultRef)
-    (typed : Bool) (Ra : List AppRef) (invs : List (Id × Id)) (ψ : SmtTerm) : Bool :=
-  factTermWithFuelB r Rf Rr typed Ra invs 16 [] ψ
+def factTermB (r : TermSteps) (Rf : List Refinement)
+    (typed : Bool) (invs : List (Id × Id)) (ψ : SmtTerm) : Bool :=
+  factTermWithFuelB r Rf typed invs 16 [] ψ
 
 section AssumUnreachUnintProofs
 
@@ -2946,143 +2891,6 @@ theorem failsAtTermsIn_sound {G : Graph} {O : Oracle} {P : Program} {D : List Da
   have hf := failsAt_sound hO hTW hty hS hP hEnv hC hJ hK hfails
   simp [__smtx_model_eval, hf]; rfl
 
-private theorem lookup_zip_eq_eval {M : SmtModel} {D : List Data} {y : Id} {v : Value}
-    {c : SmtTerm} (hc : __smtx_model_eval M c = trV D v) :
-    ∀ (xs : List Id) (us : List SmtTerm) (vs : List Value),
-      us.length = xs.length →
-      us.map (__smtx_model_eval M) = vs.map (trV D) →
-      ∀ z w, (xs.zip vs ++ [(y, v)]).lookup z = some w →
-        ∃ u, (xs.zip us ++ [(y, c)]).lookup z = some u ∧ __smtx_model_eval M u = trV D w
-  | [], [], [], _, _, z, w, hlu => by
-    simp only [List.zip_nil_left, List.nil_append, List.lookup_cons] at hlu ⊢
-    by_cases hzy : (z == y) = true
-    · simp only [hzy] at hlu ⊢
-      cases hlu
-      exact ⟨c, rfl, hc⟩
-    · simp [hzy] at hlu
-  | x :: xs, u :: us, v0 :: vs, hlen, hmap, z, w, hlu => by
-    simp only [List.zip_cons_cons, List.cons_append, List.lookup_cons] at hlu ⊢
-    simp only [List.map_cons, List.cons.injEq] at hmap
-    by_cases hzx : z = x
-    · subst hzx
-      simp only [beq_self_eq_true] at hlu ⊢
-      cases hlu
-      exact ⟨u, rfl, hmap.1⟩
-    · simp only [beq_false_of_ne hzx] at hlu ⊢
-      exact lookup_zip_eq_eval hc xs us vs (by simpa using hlen) hmap.2 z w hlu
-  | [], _ :: _, _, hlen, _, _, _, _ => by simp at hlen
-  | _ :: _, [], _, hlen, _, _, _, _ => by simp at hlen
-  | _ :: _, _ :: _, [], _, hmap, _, _, _ => by simp at hmap
-
-theorem rrEqDirectClauses_sound {G : Graph} {O : Oracle} {P : Program} {D : List Data}
-    {S : List Sig} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
-    (hS : SigOk D S) (hP : ProgTy G O D S P) {Rr : List ResultRef} (hRr : RrOk G O P D S Rr)
-    (hNA : Rr ≠ [] → NoApp S) {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
-    {p : Paths} {M : SmtModel} (hC : Ctx G O P D S Γ env p M)
-    {J : List (SmtTerm × SmtTerm)} (hJ : Inv G O P D S M J) {K : List (SmtTerm × Bool)}
-    (hK : KSound M K) {pool : List SmtTerm} {ψ : SmtTerm}
-    (hmem : ψ ∈ rrEqDirectClauses p J Rr K pool) :
-    __smtx_model_eval M ψ = SmtValue.Boolean true := by
-  simp only [rrEqDirectClauses] at hmem
-  have hmem' := List.mem_eraseDups.mp hmem
-  simp only [List.mem_flatMap] at hmem'
-  obtain ⟨e, heRr, hbranch⟩ := hmem'
-  split at hbranch
-  · next hguard =>
-    simp only [List.mem_filterMap] at hbranch
-    obtain ⟨c, _, hc⟩ := hbranch
-    by_cases hcond : ((match smtHead c with
-        | .UConst f _ => decide (f = nm e.g)
-        | _ => false) &&
-        decide ((smtArgs c).length = e.xs.length) &&
-        reachedByEq p.eqs p.base p.alls J K c) = true
-    · simp only [hcond, ↓reduceIte, Option.some.injEq] at hc
-      subst hc
-      simp only [Bool.and_eq_true, decide_eq_true_eq] at hcond
-      obtain ⟨⟨hhead, hlenXs⟩, hreach⟩ := hcond
-      have hCalled := called_of_reachedByEq hO hTW hty hS hP hEnv hC hJ hK hreach
-      obtain ⟨s, hs, us, vs, hcEq, hus, hvs, n, v, hres⟩ := hCalled
-      have hUsArgs : smtArgs c = us := by
-        rw [hcEq, smtArgs_spine]; rfl
-      have hHeadS : smtHead c = .UConst (nm s.name) (s.toDef D).ty := by
-        rw [hcEq, smtHead_spine]; rfl
-      rw [hHeadS] at hhead
-      have hsName : s.name = e.g := nm_inj (by simpa [decide_eq_true_eq] using hhead)
-      have hNoApp := hNA (List.ne_nil_of_mem heRr) s hs
-      rcases hres with ⟨hsProp, hfcall⟩ | ⟨happ, _⟩
-      · have hfc : fcall G O P n e.g [] [] vs = .Ok v := by rwa [← hsName]
-        have hlenVs : vs.length = e.xs.length := by
-          have h1 : us.length = vs.length := by
-            have := congrArg List.length hus
-            simpa using this
-          have h2 : us.length = e.xs.length := hUsArgs ▸ hlenXs
-          omega
-        have hpe := hRr e heRr s hs hsName n vs v hvs hfc hlenVs
-        rw [Option.isNone_iff_eq_none.mp hguard] at hpe
-        dsimp only at hpe
-        have hcVal : __smtx_model_eval M c = trV D v := by
-          have happ := (hC.calls n).sres hs hvs (.inl ⟨hsProp, hfcall⟩)
-          have hsp := eval_spine M (.UConst (nm s.name) (s.toDef D).ty) us rfl
-          rw [← hcEq] at hsp
-          rw [hsp, hus]
-          exact happ
-        have hσ : ∀ z w, (e.xs.zip vs ++ [(e.y, v)]).lookup z = some w →
-            ∃ u, (e.xs.zip (smtArgs c) ++ [(e.y, c)]).lookup z = some u ∧
-              __smtx_model_eval M u = trV D w :=
-          lookup_zip_eq_eval hcVal e.xs (smtArgs c) vs hlenXs (by rw [hUsArgs]; exact hus)
-        have hEv := eval_trP hσ e.p hpe
-        simpa [trV] using hEv
-      · simp [hNoApp] at happ
-    · simp [hcond] at hc
-  · cases hbranch
-
-theorem rrFactsUnder_sound {G : Graph} {O : Oracle} {P : Program} {D : List Data}
-    {S : List Sig} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
-    (hS : SigOk D S) (hP : ProgTy G O D S P) {Rr : List ResultRef} (hRr : RrOk G O P D S Rr)
-    (hNA : Rr ≠ [] → NoApp S) {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
-    {p : Paths} {M : SmtModel} (hC : Ctx G O P D S Γ env p M)
-    {J : List (SmtTerm × SmtTerm)} (hJ : Inv G O P D S M J) {K : List (SmtTerm × Bool)}
-    (hK : KSound M K) {gTop : SmtTerm} (hg : __smtx_model_eval M gTop = SmtValue.Boolean true)
-    {pool : List SmtTerm} {ψ : SmtTerm} (hmem : ψ ∈ rrFactsUnder p D S J Rr K gTop pool) :
-    __smtx_model_eval M ψ = SmtValue.Boolean true := by
-  simp only [rrFactsUnder] at hmem
-  rcases List.mem_append.mp (List.mem_eraseDups.mp hmem) with h1 | h2
-  · have href := (List.mem_filter.mp h1).2
-    have himp := refined_sound hO hTW hty hS hP hNA hEnv hC hJ hRr href
-    simp only [Paths.refined, Bool.and_eq_true, decide_eq_true_eq] at href
-    obtain ⟨⟨_, hψTy⟩, _⟩ := href
-    obtain ⟨b, hb⟩ := Inox.Extend.eval_bool hty hC.wf hψTy
-    cases b with
-    | true => exact hb
-    | false =>
-      have hfalse : __smtx_model_eval M (gTop.imp ψ) = SmtValue.Boolean false := by
-        simp only [__smtx_model_eval, hg, hb]; rfl
-      rw [hfalse] at himp
-      cases himp
-  · exact rrEqDirectClauses_sound hO hTW hty hS hP hRr hNA hEnv hC hJ hK h2
-
-theorem raFactsUnder_sound {G : Graph} {O : Oracle} {P : Program} {D : List Data}
-    {S : List Sig} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
-    (hS : SigOk D S) (hP : ProgTy G O D S P) {Ra : List AppRef} {Γ : List (Id × Ty)}
-    {env : Env} (hEnv : EnvTy D Γ env) {p : Paths} {M : SmtModel}
-    (hC : Ctx G O P D S Γ env p M) {J : List (SmtTerm × SmtTerm)} (hJ : Inv G O P D S M J)
-    (hRa : RaOk G O P D S env Ra) {gTop : SmtTerm}
-    (hg : __smtx_model_eval M gTop = SmtValue.Boolean true) {ψ : SmtTerm}
-    (hmem : ψ ∈ raFactsUnder p D S Γ J Ra gTop) :
-    __smtx_model_eval M ψ = SmtValue.Boolean true := by
-  have href := (List.mem_filter.mp hmem).2
-  have himp := refinedA_sound hO hTW hty hS hP hEnv hC hJ hRa href
-  simp only [Paths.refinedA, Bool.and_eq_true, decide_eq_true_eq] at href
-  obtain ⟨⟨_, hψTy⟩, _⟩ := href
-  obtain ⟨b, hb⟩ := Inox.Extend.eval_bool hty hC.wf hψTy
-  cases b with
-  | true => exact hb
-  | false =>
-    have hfalse : __smtx_model_eval M (gTop.imp ψ) = SmtValue.Boolean false := by
-      simp only [__smtx_model_eval, hg, hb]; rfl
-    rw [hfalse] at himp
-    cases himp
-
 private theorem eval_of_foldedE_intended {G : Graph} {O : Oracle} {P : Program}
     (hO : O.Sound) (hty : LogosTyping) (hS : SigOk (dataOf r) (sigsR r))
     (hP : ProgTy G O (dataOf r) (sigsR r) P)
@@ -3126,19 +2934,17 @@ theorem pathContextClauses_sound {G : Graph} {O : Oracle} {P : Program} {D : Lis
     (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
     (hEB : ∀ e ∈ funEqs r, EqBody G P D S e)
     (hqs : ∀ q ∈ queryEv r, (∃ q', QTy D S Γ q q') ∧ ∃ n v, feval G O P n env q = .Ok v)
-    {Rr : List ResultRef} (hRr : RrOk G O P D S Rr) (hNA : Rr ≠ [] → NoApp S)
     {typed : Bool}
     (hbound : typed = true → ∀ x A, flatTy A = true → Γ.lookup x = some A →
       ∃ w, lookup_var (env_vars env) x = .Ok w)
     (hAdt : typed = true → Inox.AdtTypings.AdtOk O P Γ env)
-    {Ra : List AppRef} (hRa : RaOk G O P D S env Ra)
     {invs : List (Id × Id)} (hInvs : AdtInvsOk G O P D S invs)
     {M : SmtModel} (hC : Ctx G O P D S Γ env (pathsI r) M)
     (hJ : Inv G O P D S M (callsI r))
     {assums : List Term} (hsub : extend r.base r.fresh ⊆ assums) (hsat : Satisfies M assums)
     {K : List (SmtTerm × Bool)} (hK : KSound M K) {seeds : List SmtTerm}
     {u : SmtTerm}
-    (hu : u ∈ pathContextClauses r Rf Rr typed Ra invs K seeds) :
+    (hu : u ∈ pathContextClauses r Rf typed invs K seeds) :
     noBinder u = true ∧ __smtx_model_eval M u = SmtValue.Boolean true := by
   simp only [pathContextClauses] at hu
   have hu' := List.mem_filter.mp (List.mem_eraseDups.mp hu)
@@ -3151,40 +2957,34 @@ theorem pathContextClauses_sound {G : Graph} {O : Oracle} {P : Program} {D : Lis
         · rcases List.mem_append.mp hm with hm | hm
           · rcases List.mem_append.mp hm with hm | hm
             · rcases List.mem_append.mp hm with hm | hm
-              · rcases List.mem_append.mp hm with hm | hm
-                · rcases List.mem_append.mp hm with hm | hm
-                  · exact eval_baseCtx hsat hsub u (List.mem_filter.mp hm).1
-                  · obtain ⟨d, hd, rfl⟩ := List.mem_map.mp (List.mem_filter.mp hm).1
-                    exact hC.defs d hd
-                · rcases List.mem_append.mp (List.mem_filter.mp hm).1 with hsub' | hfold
-                  · obtain ⟨q, hq, rfl⟩ := List.mem_map.mp hsub'
-                    simp only [__smtx_model_eval, eval_of_substituted hty hsub hsat hq]
-                    exact eval_eq_self _
-                  · obtain ⟨q, hq, rfl⟩ := List.mem_map.mp hfold
-                    have hqEq : __smtx_model_eval M (__eo_to_smt q.1) =
-                        __smtx_model_eval M q.2.1 := by
-                      subst hDr hSr
-                      exact eval_of_foldedE_intended hO hty hS hP hEB hC hsub hsat hq
-                    simp only [__smtx_model_eval, hqEq]
-                    exact eval_eq_self _
-              · simp only [List.mem_filterMap, List.mem_filter,
-                  List.mem_eraseDups] at hm
-                obtain ⟨c, ⟨_, hreach⟩, hinst⟩ := hm
-                have hCalled := called_of_reachedByEq hO hTW hty hS hP hEnv hC hJ hK hreach
-                exact eqInstOfCall?_sound hO hty hS hP hE hC.wf hC.calls hCalled hinst
-            · subst hDr hSr hΓr
-              exact assumeQueryFactsUnder_sound hO hty hS hP hEnv hC.wf hC.calls hC.vars hqs hK hm
-          · subst hDr hSr
-            exact assumeBodyFactsUnder_sound hO hty hS hP hEB hC.wf hC.calls hJ hK hm
+              · exact eval_baseCtx hsat hsub u (List.mem_filter.mp hm).1
+              · obtain ⟨d, hd, rfl⟩ := List.mem_map.mp (List.mem_filter.mp hm).1
+                exact hC.defs d hd
+            · rcases List.mem_append.mp (List.mem_filter.mp hm).1 with hsub' | hfold
+              · obtain ⟨q, hq, rfl⟩ := List.mem_map.mp hsub'
+                simp only [__smtx_model_eval, eval_of_substituted hty hsub hsat hq]
+                exact eval_eq_self _
+              · obtain ⟨q, hq, rfl⟩ := List.mem_map.mp hfold
+                have hqEq : __smtx_model_eval M (__eo_to_smt q.1) =
+                    __smtx_model_eval M q.2.1 := by
+                  subst hDr hSr
+                  exact eval_of_foldedE_intended hO hty hS hP hEB hC hsub hsat hq
+                simp only [__smtx_model_eval, hqEq]
+                exact eval_eq_self _
+          · simp only [List.mem_filterMap, List.mem_filter,
+              List.mem_eraseDups] at hm
+            obtain ⟨c, ⟨_, hreach⟩, hinst⟩ := hm
+            have hCalled := called_of_reachedByEq hO hTW hty hS hP hEnv hC hJ hK hreach
+            exact eqInstOfCall?_sound hO hty hS hP hE hC.wf hC.calls hCalled hinst
         · subst hDr hSr hΓr
-          exact failsAtTermsIn_sound hO hTW hty hS hP hEnv hC hJ hK hm
-      · subst hDr hSr hΓr
-        exact adtFactsUnder_sound hO hTW hty hS hP hEnv hpw hEB hbound hAdt hInvs
-          hC.wf hC.calls hC.vars hK hm
+          exact assumeQueryFactsUnder_sound hO hty hS hP hEnv hC.wf hC.calls hC.vars hqs hK hm
+      · subst hDr hSr
+        exact assumeBodyFactsUnder_sound hO hty hS hP hEB hC.wf hC.calls hJ hK hm
     · subst hDr hSr hΓr
-      exact rrFactsUnder_sound hO hTW hty hS hP hRr hNA hEnv hC hJ hK (litsTerm_eval_true hK) hm
+      exact failsAtTermsIn_sound hO hTW hty hS hP hEnv hC hJ hK hm
   · subst hDr hSr hΓr
-    exact raFactsUnder_sound hO hTW hty hS hP hEnv hC hJ hRa (litsTerm_eval_true hK) hm
+    exact adtFactsUnder_sound hO hTW hty hS hP hEnv hpw hEB hbound hAdt hInvs
+      hC.wf hC.calls hC.vars hK hm
 
 theorem false_of_clashKB {M : SmtModel} {K : List (SmtTerm × Bool)}
     (hK : KSound M K) (hclash : clashKB K = true) : False := by
@@ -3252,43 +3052,41 @@ theorem factTermWithFuelB_sound {G : Graph} {O : Oracle} {P : Program} {D : List
     (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
     (hEB : ∀ e ∈ funEqs r, EqBody G P D S e)
     (hqs : ∀ q ∈ queryEv r, (∃ q', QTy D S Γ q q') ∧ ∃ n v, feval G O P n env q = .Ok v)
-    {Rr : List ResultRef} (hRr : RrOk G O P D S Rr) (hNA : Rr ≠ [] → NoApp S)
     {typed : Bool}
     (hbound : typed = true → ∀ x A, flatTy A = true → Γ.lookup x = some A →
       ∃ w, lookup_var (env_vars env) x = .Ok w)
     (hAdt : typed = true → Inox.AdtTypings.AdtOk O P Γ env)
-    {Ra : List AppRef} (hRa : RaOk G O P D S env Ra)
     {invs : List (Id × Id)} (hInvs : AdtInvsOk G O P D S invs)
     {M : SmtModel} (hC : Ctx G O P D S Γ env (pathsI r) M)
     (hJ : Inv G O P D S M (callsI r))
     {assums : List Term} (hsub : extend r.base r.fresh ⊆ assums) (hsat : Satisfies M assums) :
     ∀ (d : Nat) (gs : List SmtTerm) (ψ : SmtTerm),
       (∀ g ∈ gs, __smtx_model_eval M g = SmtValue.Boolean true) →
-      factTermWithFuelB r Rf Rr typed Ra invs d gs ψ = true →
+      factTermWithFuelB r Rf typed invs d gs ψ = true →
       __smtx_model_eval M ψ = SmtValue.Boolean true := by
   have hLeaf : ∀ (gs : List SmtTerm) (ψ : SmtTerm),
       (∀ g ∈ gs, __smtx_model_eval M g = SmtValue.Boolean true) →
-      leafGoalInPathB r Rf Rr typed Ra invs gs ψ = true →
+      leafGoalInPathB r Rf typed invs gs ψ = true →
       __smtx_model_eval M ψ = SmtValue.Boolean true := by
     intro gs ψ hgs hl
     simp only [leafGoalInPathB, Bool.and_eq_true] at hl
     have hK := kSound_closeUnder hty hC (kSound_lits_list hgs)
-    have hCtx : ∀ u ∈ pathContextClauses r Rf Rr typed Ra invs
+    have hCtx : ∀ u ∈ pathContextClauses r Rf typed invs
         (closeUnder (pathsI r) (gs.flatMap fun g => Inox.lits g true)) (gs ++ [ψ]),
         __smtx_model_eval M u = SmtValue.Boolean true :=
       fun u hu => (pathContextClauses_sound hO hTW hty hS hP hEnv hDr hSr hΓr hpw
-        hE hEB hqs hRr hNA hbound hAdt hRa hInvs hC hJ hsub hsat hK hu).2
+        hE hEB hqs hbound hAdt hInvs hC hJ hsub hsat hK hu).2
     exact goalWithCtxB_sound hty hC.wf hCtx hK hl.2
   have hUnr : ∀ (gs : List SmtTerm),
       (∀ g ∈ gs, __smtx_model_eval M g = SmtValue.Boolean true) →
-      unreachPathB r Rf Rr typed Ra invs gs = true → False := by
+      unreachPathB r Rf typed invs gs = true → False := by
     intro gs hgs hu
     have hK := kSound_closeUnder hty hC (kSound_lits_list hgs)
-    have hCtx : ∀ u ∈ pathContextClauses r Rf Rr typed Ra invs
+    have hCtx : ∀ u ∈ pathContextClauses r Rf typed invs
         (closeUnder (pathsI r) (gs.flatMap fun g => Inox.lits g true)) gs,
         __smtx_model_eval M u = SmtValue.Boolean true :=
       fun u hu' => (pathContextClauses_sound hO hTW hty hS hP hEnv hDr hSr hΓr hpw
-        hE hEB hqs hRr hNA hbound hAdt hRa hInvs hC hJ hsub hsat hK hu').2
+        hE hEB hqs hbound hAdt hInvs hC hJ hsub hsat hK hu').2
     exact false_of_unreachWithCtxB hty hC.wf hCtx hK hu
   intro d
   induction d with
@@ -3362,20 +3160,18 @@ theorem factTermB_sound {G : Graph} {O : Oracle} {P : Program} {D : List Data}
     (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
     (hEB : ∀ e ∈ funEqs r, EqBody G P D S e)
     (hqs : ∀ q ∈ queryEv r, (∃ q', QTy D S Γ q q') ∧ ∃ n v, feval G O P n env q = .Ok v)
-    {Rr : List ResultRef} (hRr : RrOk G O P D S Rr) (hNA : Rr ≠ [] → NoApp S)
     {typed : Bool}
     (hbound : typed = true → ∀ x A, flatTy A = true → Γ.lookup x = some A →
       ∃ w, lookup_var (env_vars env) x = .Ok w)
     (hAdt : typed = true → Inox.AdtTypings.AdtOk O P Γ env)
-    {Ra : List AppRef} (hRa : RaOk G O P D S env Ra)
     {invs : List (Id × Id)} (hInvs : AdtInvsOk G O P D S invs)
     {M : SmtModel} (hC : Ctx G O P D S Γ env (pathsI r) M)
     (hJ : Inv G O P D S M (callsI r))
     {assums : List Term} (hsub : extend r.base r.fresh ⊆ assums) (hsat : Satisfies M assums)
-    {ψ : SmtTerm} (hf : factTermB r Rf Rr typed Ra invs ψ = true) :
+    {ψ : SmtTerm} (hf : factTermB r Rf typed invs ψ = true) :
     __smtx_model_eval M ψ = SmtValue.Boolean true :=
-  factTermWithFuelB_sound hO hTW hty hS hP hEnv hDr hSr hΓr hpw hE hEB hqs hRr hNA
-    hbound hAdt hRa hInvs hC hJ hsub hsat 16 [] ψ (fun _ h => by cases h) hf
+  factTermWithFuelB_sound hO hTW hty hS hP hEnv hDr hSr hΓr hpw hE hEB hqs
+    hbound hAdt hInvs hC hJ hsub hsat 16 [] ψ (fun _ h => by cases h) hf
 
 end AssumUnreachUnintProofs
 
@@ -3387,15 +3183,15 @@ section Composition
 
 /-- Top-level computable `Bool` fact recognizer parameterized by external ADT invariant hints
 `invs : List (Id × Id)`. -/
-def factRulesWithB (r : TermSteps) (Rf : List Refinement) (Rr : List ResultRef)
-    (typed : Bool) (Ra : List AppRef) (invs : List (Id × Id)) (t : Term) : Bool :=
-  factTermB r Rf Rr typed Ra invs (__eo_to_smt t)
+def factRulesWithB (r : TermSteps) (Rf : List Refinement)
+    (typed : Bool) (invs : List (Id × Id)) (t : Term) : Bool :=
+  factTermB r Rf typed invs (__eo_to_smt t)
 
 /-- Top-level computable `Bool` fact recognizer covering guarded ADT invariants, constructor field
 refinements, unreachable/contradictory paths, assumptions, root facts, and uninterpreted calls. -/
-def factRulesB (r : TermSteps) (Rf : List Refinement) (Rr : List ResultRef)
-    (typed : Bool) (Ra : List AppRef) (t : Term) : Bool :=
-  factRulesWithB r Rf Rr typed Ra [] t
+def factRulesB (r : TermSteps) (Rf : List Refinement)
+    (typed : Bool) (t : Term) : Bool :=
+  factRulesWithB r Rf typed [] t
 
 set_option linter.unusedSectionVars false
 set_option linter.concreteInstances false
@@ -3418,14 +3214,12 @@ theorem holds_factRulesWithB {G : Graph} {O : Oracle} {P : Program} {D : List Da
     {Rf : List Refinement} {eqs : List Equation} {extra : List FunDef} {fe : FunctionEquality}
     (hpw : P = programWithR D Rf eqs extra fe)
     (hqs : ∀ q ∈ queryEv r, (∃ q', QTy D S Γ q q') ∧ ∃ n v, feval G O P n env q = .Ok v)
-    {Rr : List ResultRef} (hRr : RrOk G O P D S Rr) (hNA : Rr ≠ [] → NoApp S)
     {typed : Bool}
     (hbound : typed = true → ∀ x A, flatTy A = true → Γ.lookup x = some A →
       ∃ w, lookup_var (env_vars env) x = .Ok w)
     (hAdt : typed = true → Inox.AdtTypings.AdtOk O P Γ env)
-    {Ra : List AppRef} (hRa : RaOk G O P D S env Ra)
     {invs : List (Id × Id)} (hInvs : AdtInvsOk G O P D S invs)
-    {t : Term} (hf : factRulesWithB r Rf Rr typed Ra invs t = true)
+    {t : Term} (hf : factRulesWithB r Rf typed invs t = true)
     {assums : List Term} (hsub : extend r.base r.fresh ⊆ assums) :
     Holds (Intended G O P D S Γ env r) assums t := by
   intro M hM hsat
@@ -3434,8 +3228,8 @@ theorem holds_factRulesWithB {G : Graph} {O : Oracle} {P : Program} {D : List Da
     exact hin.1
   have hC := ctx_intended hty hM hnd hsub hsat hbase hE halls
   have hJ := inv_callsI hO hTW hty hS hP hEnv hDr hSr hEB hM hC
-  exact factTermB_sound hO hTW hty hS hP hEnv hDr hSr hΓr hpw hE hEB hqs hRr hNA
-    hbound hAdt hRa hInvs hC hJ hsub hsat hf
+  exact factTermB_sound hO hTW hty hS hP hEnv hDr hSr hΓr hpw hE hEB hqs
+    hbound hAdt hInvs hC hJ hsub hsat hf
 
 /-- Soundness of `factRulesB` in `Intended G O P D S Γ env r`. -/
 theorem holds_factRulesB {G : Graph} {O : Oracle} {P : Program} {D : List Data}
@@ -3453,34 +3247,30 @@ theorem holds_factRulesB {G : Graph} {O : Oracle} {P : Program} {D : List Data}
     {Rf : List Refinement} {eqs : List Equation} {extra : List FunDef} {fe : FunctionEquality}
     (hpw : P = programWithR D Rf eqs extra fe)
     (hqs : ∀ q ∈ queryEv r, (∃ q', QTy D S Γ q q') ∧ ∃ n v, feval G O P n env q = .Ok v)
-    {Rr : List ResultRef} (hRr : RrOk G O P D S Rr) (hNA : Rr ≠ [] → NoApp S)
     {typed : Bool}
     (hbound : typed = true → ∀ x A, flatTy A = true → Γ.lookup x = some A →
       ∃ w, lookup_var (env_vars env) x = .Ok w)
     (hAdt : typed = true → Inox.AdtTypings.AdtOk O P Γ env)
-    {Ra : List AppRef} (hRa : RaOk G O P D S env Ra)
-    {t : Term} (hf : factRulesB r Rf Rr typed Ra t = true)
+    {t : Term} (hf : factRulesB r Rf typed t = true)
     {assums : List Term} (hsub : extend r.base r.fresh ⊆ assums) :
     Holds (Intended G O P D S Γ env r) assums t :=
   holds_factRulesWithB hO hTW hty hS hP hEnv hin hDr hSr hΓr hbase hE hEB halls hpw
-    hqs hRr hNA hbound hAdt hRa (fun _ _ h => by cases h) hf hsub
+    hqs hbound hAdt (fun _ _ h => by cases h) hf hsub
 
 /-- The fact rules (`factRulesWithB`), with the invariants `invs` of datatypes. -/
 def ruleFacts {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
     {Γ : List (Id × Ty)} {env : Env} {r : TermSteps} {Rf : List Refinement}
-    {Rr : List ResultRef} (hRr : RrOk G O P D S Rr) (hNA : Rr ≠ [] → NoApp S)
     {typed : Bool}
     (hbound : typed = true → ∀ x A, flatTy A = true → Γ.lookup x = some A →
       ∃ w, lookup_var (env_vars env) x = .Ok w)
     (hAdt : typed = true → Inox.AdtTypings.AdtOk O P Γ env)
-    {Ra : List AppRef} (hRa : RaOk G O P D S env Ra)
     {invs : List (Id × Id)} (hInvs : AdtInvsOk G O P D S invs) :
     FactRule G O P D S Γ env r Rf :=
-  .ofHolds (factRulesWithB r Rf Rr typed Ra invs) fun C _ ht _ hsub => by
+  .ofHolds (factRulesWithB r Rf typed invs) fun C _ ht _ hsub => by
     obtain ⟨PW, hTW⟩ := C.hTW
     obtain ⟨_, _, _, hpw⟩ := C.hpw
     exact holds_factRulesWithB C.hO hTW C.hty C.hS C.hP C.hEnv C.hin C.hDr C.hSr C.hΓr C.hbase
-      C.hE C.hEB C.halls hpw C.hqs hRr hNA hbound hAdt hRa hInvs ht hsub
+      C.hE C.hEB C.halls hpw C.hqs hbound hAdt hInvs ht hsub
 
 end Composition
 

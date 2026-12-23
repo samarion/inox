@@ -64,13 +64,13 @@ theorem implies_guard_stuck {A : Asm} {m : Int} {env : Env}
   simp [feval_boolA, hc, hb]
 
 /-- A value `w` of the type `T'` of a parameter of the query, whose typing has an answer, gives its
-guard `g` a Boolean value, and where that is `true`, `w` is lowered from a value of the type `T` of
-the parameter of the input, of the kind `k`. -/
+guard `g` a Boolean value, and where that is `true`, `w` is lowered from a value of the kind `k`
+that isn't determined not to be of the type `T` of the parameter of the input. -/
 def GuardUp (G : Graph) (O : Oracle) (Ps P : Program) (S : LSig) (C : Codes)
     (Cd : Vals) (CT : DCodes) (g : Option Id) (T T' : Ty) (k : LK) : Prop :=
   ∀ (E' : Env) (w : Value), O.WF (.has_type P E' w T') ∧
     (O.has_type P E' w T' = true → ∃ bb, GuardVal G g w bb ∧
-      (bb = true → ∀ E, env_types E = [] → ∃ u, O.has_type Ps E u T = true ∧
+      (bb = true → ∀ E, env_types E = [] → ∃ u, ¬O.DetC QEquiv.SQ (.has_type Ps E u T) false ∧
         Has S.kinds Cd k u ∧ VK S.cmap C k u w CT))
 
 /-- `GuardUp` of each parameter. -/
@@ -113,8 +113,8 @@ theorem guardPs_of {M : List (Id × List Ty × Id)} {tys : List (Id × LK × Ty)
     · cases hp
 
 /-- The values of the parameters of a quantifier of the query, whose typing has an answer, give
-the guards Boolean values, and where these are all `true`, are lowered from values of the types of
-the parameters of the quantifier of the input. -/
+the guards Boolean values, and where these are all `true`, are lowered from values that aren't
+determined not to be of the types of the parameters of the quantifier of the input. -/
 theorem guarded_up (hO : O.Sound) (hTW : O.TypingWF Ps) :
     ∀ {ps ps' : List Param} {ks : List LK} {gs : List (Option Id)},
       GuardPs G O Ps P S C Cd CT ps ps' ks gs → ∀ E' : Env,
@@ -122,7 +122,7 @@ theorem guarded_up (hO : O.Sound) (hTW : O.TypingWF Ps) :
       ∀ vs', O.params_have_types P E' vs' ps' = true →
         ∃ bbs, GuardVals G gs vs' bbs ∧
           (bbs.all id = true → ∀ E, env_types E = [] →
-            ∃ us, O.params_have_types Ps E us ps = true ∧
+            ∃ us, ¬O.DetC QEquiv.SQ (.params_have_types Ps E us ps) false ∧
               DataVs S.cmap S.kinds Cd C CT ks us vs')
   | [], [], [], [], _, E' => by
     have hw : ∀ vs', O.WF (.params_have_types P E' vs' []) := fun vs' => by
@@ -133,6 +133,8 @@ theorem guarded_up (hO : O.Sound) (hTW : O.TypingWF Ps) :
     | nil =>
       refine ⟨[], trivial, fun _ E _ => ⟨[], ?_, trivial⟩⟩
       have hw0 : O.WF (.params_have_types Ps E [] []) := by wf_leaf
+      refine hTW.not_false (q := .params_have_types Ps E [] []) ?_
+      simp only [Oracle.answer]
       rw [hO.params_have_types _ _ _ _ hw0]
     | cons _ _ => simp at h
   | .Param x T :: ps, .Param x' T' :: ps', k :: ks, g :: gs, ⟨hT, hD⟩, E' => by
@@ -157,13 +159,7 @@ theorem guarded_up (hO : O.Sound) (hTW : O.TypingWF Ps) :
       obtain ⟨u, hPs, hk', hv⟩ := hu hall.1 E hE
       obtain ⟨us, hr', hvs⟩ := hus hall.2 (env_bind E x u)
         (by cases E; simpa [env_bind, env_types] using hE)
-      have hw' : O.WFC (.params_have_types Ps E (u :: us) (.Param x T :: ps)) :=
-        hTW.wfc_params_cons (hTW.wf (q := .has_type Ps E u T) hPs)
-          (hTW.wf (q := .params_have_types Ps (env_bind E x u) us ps) hr')
-      refine ⟨u :: us, ?_, hk', hv, hvs⟩
-      rw [(hTW.so hO).params_have_types _ _ _ _ hw']
-      simp only [Bool.and_eq_true]
-      exact ⟨hPs, hr'⟩
+      exact ⟨u :: us, fun hf => (hTW.params_cons_false_inv hf).elim hPs hr', hk', hv, hvs⟩
 
 theorem guardPs_len :
     ∀ {ps ps' : List Param} {ks : List LK} {gs : List (Option Id)} {ws : List Value}
@@ -221,7 +217,7 @@ theorem guardsE_eval {A : Asm} {G : Graph} {O : Oracle} {P : Program} {m : Int} 
 /-- `RefTruthSound` of `lowerForallG`: where a quantifier of the input holds, the one of the query
 over the sorts that the types of its parameters are lowered to, guarded by the calls of the typing
 symbols of these types, holds. -/
-theorem refTruthSoundG_of (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Gs Ps P S) (hC : Ctors Ps P S)
+theorem refTruthSoundG_of (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)
     (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none → G g = none)
     (hSrc : Source Gs G O Ps P S C Cd CT)
     (hApp : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w →
@@ -249,13 +245,7 @@ theorem refTruthSoundG_of (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Gs Ps 
     (hLamC : ValuesOk CT S C Cd Gs G O Ps)
     (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧
       ∀ ts, S.inlT f = some ts → ts = tparams)
-    (hRef : ∀ f xs r pred, S.urefs.lookup f = some (xs, r, pred) → ∀ c g ks k,
-      S.unints f = some (c, g) → S.apps g = some (ks, k) → ∀ fuel vs v,
-      Has S.kinds Cd (.tuple ks) (.TupleV vs) →
-      unintEval Gs O Ps fuel f vs = .Ok v → ∃ fuel0 bs, bind_all xs vs = .Ok bs ∧
-        feval Gs O Ps fuel0 (.Env [] (.Binding r v :: bs)) pred = .Ok (.BoolV true) ∧
-        ∀ t, S.rtyp f = some t → Inox.Encoded.IsPrim v = true ∧
-          ∃ gt, G t = some gt ∧ gt [v] = .Ok (.BoolV true))
+    (hRef : RefsOk Gs G O Ps C Cd S CT)
     (hMerge : Inox.Lowered.MapsOk G O P S)
     (hBase : S.urefs ≠ [] → BaseSound Gs G O Ps P C Cd S CT)
     (hPS : PartialOk Gs G O Ps P S C Cd CT)
@@ -313,7 +303,7 @@ theorem refTruthSoundG_of (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Gs Ps 
       (capture (.Env [] vars) (.Forall qs (.BooleanLiteral true))) (by simp [capture, env_types])
     -- an instance that gets stuck is lowered to one that gets stuck where the guards hold,
     -- which the lowered quantifier skips too
-    obtain ⟨m, hm⟩ := forall_true hO ht _ hPs (by
+    obtain ⟨m, hm⟩ := forall_true_open hO hTW ht _ hPs (by
       rintro hpf ⟨bs, hbs⟩ ⟨ms, hms⟩
       simp only [finstanceA, hbs] at hms
       have hEx := envOk_forallsV hΓ hDV hbs hbs'
