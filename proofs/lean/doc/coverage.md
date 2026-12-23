@@ -211,7 +211,7 @@ Informational table computed from the Lean sources (not gated by `coverage.tsv`)
 
 ## `Input.readPure` coverage
 
-Informational table computed from `def readPure` in `proofs/lean/Inox/Input.lean`. 30 / 114 `Expr` constructors are accepted in refinement predicates (84 not accepted).
+Informational table computed from `def readPure` in `proofs/lean/Inox/Input.lean`. 31 / 114 `Expr` constructors are accepted in refinement predicates (83 not accepted).
 
 | Name | Accepted |
 | --- | --- |
@@ -239,6 +239,7 @@ Informational table computed from `def readPure` in `proofs/lean/Inox/Input.lean
 | `GreaterThan` | yes |
 | `LessEquals` | yes |
 | `GreaterEquals` | yes |
+| `BVToInt` | yes |
 | `Tuple` | yes |
 | `TupleSelect` | yes |
 | `FiniteSet` | yes |
