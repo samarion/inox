@@ -15,7 +15,8 @@ namespace Inox.Joined
 open Inox.Semantics Inox.Bridge Inox.Lowered
 open Inox.Encoded (FunIn)
 
-variable {Gs G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} {C : Codes} {Cd : Vals}
+set_option linter.unusedSectionVars false
+variable {Gs G : Graph} [Gs.Unfolds] [G.Unfolds] {O : Oracle} {Ps P : Program} {S : LSig} {C : Codes} {Cd : Vals}
   {CT : DCodes} {cd : Ty → Value → Int}
 
 /-- A held function has, on a graph that answers none of the held functions, the values that it has in

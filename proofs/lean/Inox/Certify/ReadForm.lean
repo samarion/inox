@@ -97,7 +97,7 @@ theorem quotientsAssumed_kinds {O : Oracle} {R : InputRead} {sigs reading}
   unfold InputRead.readForm at h ⊢
   rw [hc]
   split
-  · next h' => rw [if_pos h'] at h; exact h
-  · next h' => rw [if_neg h'] at h; exact h
+  · next h' => rw [ite_eq_left h'] at h; exact h
+  · next h' => rw [ite_eq_right h'] at h; exact h
 
 end Inox.Joined

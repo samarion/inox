@@ -326,7 +326,12 @@ theorem quotientWhy_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Extend.L
         · cases hR'
       obtain ⟨sigs, rd, rfl⟩ := hs
       -- a solution and the assumption don't read the kinds
-      exact quotLinkedWhy_sound sound hty hO hTW hAccept hassums (by simpa using htr) h is (quotientsAssumed_kinds hA)
+      have hA' : InputRead.QuotientsAssumed O
+          { ({ R with sigs := sigs, reading := rd } : InputRead) with interps := is } :=
+        quotientsAssumed_kinds (R := { R with interps := is }) (sigs := sigs) (reading := rd) hA
+      have htr : r.trusted = [] := by simpa using htr
+      have := quotLinkedWhy_sound sound hty hO hTW hAccept hassums htr h is hA'
+      exact this
     · simp at h
   · simp at h
 

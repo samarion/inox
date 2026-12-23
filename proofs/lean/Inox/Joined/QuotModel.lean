@@ -191,6 +191,8 @@ theorem quot_model (hO : O.Sound) (hTW : O.TypingWF R.program)
   let Cd : Vals := ⟨(CodeTy O R L).code, TypedData O R.program (L.ctorKinds R) B⟩
   let CT := linkCT O cd R L
   let G : Graph := quotGraph (L.sig R) C Cd CT Q noGraph
+  have : Gs.Unfolds := inferInstanceAs (srcGraph E O R.program fun _ => none).Unfolds
+  have : G.Unfolds := inferInstanceAs (quotGraph (L.sig R) C Cd CT Q noGraph).Unfolds
   simp only [quotLinkCheck, Bool.and_eq_true] at hq
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨q1, q2⟩, q3⟩, q4⟩, q5⟩, q6⟩, q7⟩, q8⟩, q9⟩, q10⟩, q11⟩, q12⟩ := hq
   simp only [List.all_eq_true] at q4 q5 q6 q7 q8 q9 q10
@@ -316,7 +318,7 @@ theorem quot_model (hO : O.Sound) (hTW : O.TypingWF R.program)
   have hGsol : ∀ q ∈ R.final, ∃ n, ftruth Gs O R.program n (.Env [] bs) q = .Ok true := by
     intro q hq
     obtain ⟨n, hn⟩ := hsol q hq
-    refine hA.reads vs bs (by simpa [Function.comp_def] using hbs) ?_ q hq n true hn
+    refine hA.reads vs bs (by simpa [Function.comp_def] using hbs) ?_ (fun _ _ _ _ => trivial) q hq n true hn
     rw [List.map_map]
     exact hvsT.imp fun _ _ h => by
       rw [← hbe]

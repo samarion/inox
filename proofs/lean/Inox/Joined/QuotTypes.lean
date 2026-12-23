@@ -176,12 +176,12 @@ theorem flatTys_inst : FlatTys P (InstTy P W) where
 
 /-- The types of variables: flat ones of `W`, and sets and maps of them. -/
 theorem collTys_inst : ClosedTys (pCs P) (pSs P) (fun T => collTyB P W T = true) where
-  tuple {Ts} h t ht := collTyB_flat ((flatTys_inst hW).tuple (Ts := Ts) (by
-    simpa only [collTyB, Bool.and_eq_true] using h) t ht)
+  tuple {ts} h t ht := collTyB_flat ((flatTys_inst hW).tuple (ts := ts) (by
+    simp only [collTyB, Bool.and_eq_true] at h; exact h) t ht)
   set h := by simpa only [collTyB] using h
   map h := by simpa only [collTyB, Bool.and_eq_true] using h
   adt h hc F hF := collTyB_flat ((flatTys_inst hW).adt (by
-    simpa only [collTyB, Bool.and_eq_true] using h) hc F hF)
+    simp only [collTyB, Bool.and_eq_true] at h; exact h) hc F hF)
 
 omit hW in
 /-- The values of flat types hold collections in the values of sorts only. -/
@@ -308,7 +308,7 @@ theorem quot_model_checked (hO : O.Sound) (hTW : O.TypingWF R.program)
   refine quot_model hO hTW hTQ hsrc hQL hq hchk htyped hft hinst hHQ (sortsCmp_cmpSorts t2)
     (fun s hs => t3 s (List.contains_iff_mem.mp hs)) (collTys_inst t1) (fun p hp => t4 p hp)
     (repsOfTy_chosen hO hTW hA.laws (fun h h' => hK.inj h h') hN fun _ _ _ _ _ _ h => by
-      simpa only [collTyB, Bool.and_eq_true] using h)
+      simp only [collTyB, Bool.and_eq_true] at h; exact h)
     (repsTyped_chosen hO hTW hA.laws (fun h h' => hK.inj h h') hD.fields hD.inv ?_) hA
     (constructsTyped_flat t1 hTW hO ?_) hSol
   · intro s tps s' hm c fs hc hne

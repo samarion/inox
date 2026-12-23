@@ -14,6 +14,7 @@ value of the body where the variables are what the reads give.
 
 namespace Inox.Joined
 open Inox.Semantics Inox.Bridge Inox.Lowered
+open Inox.Encoded (FunIn)
 open Inox.Quotient (Built BuiltChosen ReadAs classGraph readGraph readChosen readFn readRep funs TypedArgs SameV)
 
 /-- The reads `(z, x, g)` of the parameters `x`, each with the type arguments of its call. -/
@@ -33,7 +34,7 @@ variable {Gs : Graph} {O : Oracle} {P : Program}
 
 /-- The body with variables for its reads has the value of the body with the reads, where the variables
 have the values that the graph answers these with. -/
-theorem body_readNamed {n : Int} {tys : List TypeBinding} : ∀ {rs : NamedReads} {ls : List Value}
+theorem body_readNamed {n : Int} (hn : 0 < n) {tys : List TypeBinding} : ∀ {rs : NamedReads} {ls : List Value}
     {bs : List Binding} {e e' : Expr}, readNamed rs e = some e' →
     (∀ r ∈ rs, ∀ r' ∈ rs, r.1.1 ≠ r'.1.2.1) →
     List.Forall₂ (fun r l => ∃ v h, lookup_var bs r.1.2.1 = .Ok v ∧ Gs r.1.2.2 = some h ∧
@@ -55,7 +56,7 @@ theorem body_readNamed {n : Int} {tys : List TypeBinding} : ∀ {rs : NamedReads
     rw [List.map_cons, bind_all] at hb
     split at hb <;> cases hb
     next bl' hb' =>
-    rw [← body_readNamed h (fun r hr r' hr' => ha r (.tail _ hr) r' (.tail _ hr')) h2 hb']
+    rw [← body_readNamed hn h (fun r hr r' hr' => ha r (.tail _ hr) r' (.tail _ hr')) h2 hb']
     have hx' : lookup_var (bl' ++ bs) x = .Ok v := by
       have hz : ∀ y ∈ rs.map (·.1.1), y ≠ x := fun y hy => by
         obtain ⟨r, hr, rfl⟩ := List.mem_map.mp hy
@@ -72,10 +73,10 @@ theorem body_readNamed {n : Int} {tys : List TypeBinding} : ∀ {rs : NamedReads
           split at hb' <;> cases hb'
           next bl2 hb2 =>
           rw [List.cons_append, lookup_var, dite_eq_right (fun e => hz y (.head _) e.symm)]
-          exact ih hb2 fun w hw => hz w (.tail _ hw)
+          exact ih _ hb2 fun w hw => hz w (.tail _ hw)
     refine Inox.Simplified.subst_eval (env := .Env tys (bl' ++ bs)) ?_ 1000 e e1 he
     rw [fevalA]
-    simp [feval_listA, fevalA, env_vars, hx', fcallA, hg, hl]
+    simp [feval_listA, fevalA, env_vars, hx', fcall_graph hg (by omega : ¬n ≤ 0), hl]
 
 end
 
@@ -127,7 +128,7 @@ theorem built_lowered (hO : O.Sound) (hTW : O.TypingWF Ps) (H : LinkLowers (clas
     (hrs : rs.map (·.1) = B.reads) {tparams params : List Id} {pts : List Ty} {r : Ty}
     {body : Expr} (hlk : lookup_fun (funs Ps) B.fn = .Ok (.FunDef B.fn tparams params pts r body))
     (hb : readNamed rs B.body = some body) (hap : ∀ r ∈ rs, ∀ r' ∈ rs, r.1.1 ≠ r'.1.2.1)
-    (hG : classGraph O Ps ch A B.fn = none) {vs : List Value} {bs : List Binding}
+    (hG : (classGraph O Ps ch A) B.fn = none) {vs : List Value} {bs : List Binding}
     (hvs : TypedArgs O Ps B.fn B.targs [] vs) (hbs : bind_all params vs = .Ok bs)
     (hrd : ∀ r ∈ B.reads, ∀ v sel, lookup_var bs r.2.1 = .Ok v → readFn Ps r.2.2 = some sel →
       ∃ l, readRep Ps sel v = .Ok l)
@@ -150,24 +151,25 @@ theorem built_lowered (hO : O.Sound) (hTW : O.TypingWF Ps) (H : LinkLowers (clas
   -- the body with the representations of the chosen members for the variables of its reads
   have hlen : (B.reads.map (·.1)).length = (ms.map (·.1)).length := by
     simp [hms.length_eq]
-  obtain ⟨bz, hbz⟩ := Inox.Joined.bind_all_ok hlen
-  cases (Inox.Steps.bind_all_append hbz hbs).symm.trans hbl
+  obtain ⟨bz, hbz⟩ := Inox.Bridge.bind_all_ok hlen
+  cases (Inox.Steps.Quant.bind_all_append hbz hbs).symm.trans hbl
   have hread : List.Forall₂ (fun (r : (Id × Id × Id) × List Ty) l => ∃ v h, lookup_var bs r.1.2.1 = .Ok v ∧
-      classGraph O Ps ch A r.1.2.2 = some h ∧ h [v] = .Ok l) rs (ms.map (·.1)) := by
+      (classGraph O Ps ch A) r.1.2.2 = some h ∧ h [v] = .Ok l) rs (ms.map (·.1)) := by
     rw [List.forall₂_map_right_iff]
     rw [← hrs, List.forall₂_map_left_iff] at hms
-    refine hms.imp_mem fun r p hr _ h => ?_
+    refine Inox.Bridge.forall₂_imp_mem hms fun r hr p h => ?_
     obtain ⟨c, θ, x, g, sel, h2, -, h3, h4, -⟩ := h
     obtain ⟨l0, hl0⟩ := hrd r.1 (hrs ▸ List.mem_map_of_mem hr) _ sel h2 h3
     refine ⟨_, readChosen Ps ch sel, h2, by simp [classGraph, readGraph, h3], ?_⟩
     simp only [readChosen, hl0, h4]
-  have h5 := body_readNamed (O := O) (P := Ps) (n := n - 1) (tys := bind_types tparams B.targs []) hb hap
+  have h1 := (Inox.FMono.feval_mono_all hO (Int.le_max_left (n - 1) 1) _ _).ok h1
+  have h5 := body_readNamed (O := O) (P := Ps) (n := max (n - 1) 1) (by omega) (tys := bind_types tparams B.targs []) hb hap
     hread (bl := bz) (by rw [← hbz, ← hrs, List.map_map]; rfl)
   rw [← h5] at h1
   -- and with those of any others
   obtain ⟨g1, tp1, pr1, pt1, r1, b1, hk1, -, hB1⟩ := hB B hm
   cases hk1.symm.trans hlk
-  obtain ⟨m, w, h6, h7⟩ := (hB1 vs bs hvs (fun v _ => within_all v) hbs ms hms _ bm hbl hbm).1 _ v h1
+  obtain ⟨m, w, h6, h7⟩ := (hB1 vs bs hvs (fun _ _ _ _ => trivial) hbs ms hms _ bm hbl hbm).1 _ v h1
   obtain ⟨h8, w', N', h9, h10⟩ := H.expr hO hTW hsrc hl hE hT h6
   exact ⟨w, w', N', h7, h8, h9, h10⟩
 

@@ -168,8 +168,8 @@ end
 theorem eq_of_canonD_plain {D : List Data} (hDO : DataOk D) {S : List Id}
     (hS : S.all (plainData D S) = true) {T : Ty} (hT : plainQField S T = true) {v w : Value}
     (hv : HasV D v T) (hw : HasV D w T) (h : canonD v = canonD w) : v = w :=
-  trV_inj_plain hDO hS _ _ _ hT hv hw ((trV_canonD hDO hv hw (foV_qArg hDO hS _ _ (qArg_plain hT) hv)
-    (foV_qArg hDO hS _ _ (qArg_plain hT) hw)).mpr h)
+  trV_inj_plain hDO hS _ _ _ hT hv hw ((trV_canonD hDO hv hw (foV_qArg hDO (foData_of_plain hS) _ _ (qArg_plain hT) hv)
+    (foV_qArg hDO (foData_of_plain hS) _ _ (qArg_plain hT) hw)).mpr h)
 
 end
 

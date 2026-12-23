@@ -130,10 +130,18 @@ theorem flatInst_interps : Joined.flatInst ({ R with interps := is } : InputRead
   funext W p
   simp only [Joined.flatInst, Decls.detOk, h1, h2, h3, h4, h6]
 
+theorem collTyB_interps : collTyB ({ R with interps := is } : InputRead).program =
+    collTyB R.program := by
+  funext W T
+  induction T using collTyB.induct with
+  | case1 A ih => simp only [collTyB, ih]
+  | case2 A B iha ihb => simp only [collTyB, iha, ihb]
+  | case3 T h1 h2 => simp only [collTyB]; rfl
+
 theorem quotTypesCheck_interps :
     quotTypesCheck { R with interps := is } L es = quotTypesCheck R L es := by
   unfold quotTypesCheck cmpSortsB cmpSorts
-  simp only [flatInst_interps, cmpDecls_interps]
+  simp only [flatInst_interps, cmpDecls_interps, collTyB_interps]
   rfl
 
 theorem flatInsts_interps : ∀ n es, flatInsts { R with interps := is } r L n es = flatInsts R r L n es

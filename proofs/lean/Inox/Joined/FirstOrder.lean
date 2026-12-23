@@ -34,7 +34,7 @@ structure FirstOrder (S : LSig) : Prop where
   typFns : S.typFns = []
   qfn : ∀ T, S.qfn T = none
 
-variable {Gs G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} {C : Codes} {Cd : Vals}
+variable {Gs G : Graph} [Gs.Unfolds] [G.Unfolds] {O : Oracle} {Ps P : Program} {S : LSig} {C : Codes} {Cd : Vals}
   {CT : DCodes} {cd : Ty → Value → Int}
 
 /-- The constraint `q'` of the query that `holdsCheck` accepts for the constraint `q` of the input,

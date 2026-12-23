@@ -263,7 +263,7 @@ with the representatives `C.rep`, and `G` answers the functions of the query tha
 theorem firstOrder_model (hO : O.Sound) (hTW : O.TypingWF R.program)
     (hTQ : O.TypingWF (linkProgram R r L)) (hsrc : sourceCheck r = true)
     (hchk : firstOrderCheck R r L = true) (htyped : typedCheck R r L = true) (hft : R.funTysOk = true)
-    (hinst : ‹FunTyping› = mkTyping (linkHs R r L)) {Gs G : Graph} {C : Codes} {Cd : Vals}
+    (hinst : ‹FunTyping› = mkTyping (linkHs R r L)) {Gs G : Graph} [Gs.Unfolds] [G.Unfolds] {C : Codes} {Cd : Vals}
     {GT : Ty → Prop} (hflat : C.flat = codesT O R.program (linkCd O R.program))
     (hRs : RepsSmaller C.rep) (hRT : RepsTyped O R.program L.μ C.rep)
     (hGT : ClosedTys R.ctors R.sorts GT) (hRO : RepsOfTy R.ctors R.sorts GT C.rep)
@@ -468,7 +468,7 @@ theorem firstOrder_model (hO : O.Sound) (hTW : O.TypingWF R.program)
           simp only [lowC, richIn_field hdm hft, Bool.false_eq_true, ite_false]
           rw [unCanon_self (valTy_fieldTy hdm hv hft), lowerIn_none rfl]
         rw [hlow]
-        exact lower_typedR (fns := R.funs) (is := R.interps) (eqm := _) hO hTW hTQ hdm hRCw hRs hRT
+        exact lower_typedR (fns := R.funs) (is := R.interps) (eqm := _) (cd := cd) (K := (L.sig R).cmap) hO hTW hTQ hdm hRCw hRs hRT
           (fun s g h => absurd h (hI1 s g)) (sizeOf u + 1) u (by omega)
           (sizeOf (env_types (Env.Env [] [])) + sizeOf (Ty.ADTType s []) + 1)
           (.ADTType s []) _ (.Env [] []) (.Env [] []) (by omega) htu
