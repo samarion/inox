@@ -60,6 +60,15 @@ theorem logic_lets {x : Id} {v b t' : Expr} (h : Lets.unletIn 100 (.Let x v b) =
     (c := ⟨Lets.unletAll, fun _ _ h => Lets.unletAll_refines h⟩)
     (by simp [table]) (by simp [Lets.unletAll, h, exprEq_self]))
 
+/-- L17: a let of a conditional whose body is a conditional on the same condition becomes the
+conditional of the lets of the branches, where the variable is not free in the condition. -/
+theorem logic_let_ite {x : Id} {c a b a2 b2 : Expr} (hx : occurs_free x c = false) :
+    rootCheck cs ss "logic" Fs (.Let x (.IfExpr c a b) (.IfExpr c a2 b2))
+      (.IfExpr c (.Let x a a2) (.Let x b b2)) = true :=
+  rootCheck_of_stepCheck (stepCheck_of
+    (c := ⟨LetIte.letIte, fun _ hA h => LetIte.letIte_refines hA h⟩)
+    (by simp [table]) (by simp [LetIte.letIte, hx, exprEq_self]))
+
 /-- L16, L24: the tester of a construction becomes whether it is of that constructor. -/
 theorem logic_tester_ctor (fns : List FunDef) (pos : List Nat) (B : List Id) (G : List (Id × Expr))
     (d : Id) (tps : List Ty) (es : List Expr) (c : Id) :
