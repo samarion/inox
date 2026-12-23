@@ -2,7 +2,7 @@
 import Inox.Joined.AdmissibleIff
 import Inox.Joined.SameUpto
 import Inox.Joined.ShTy
-import Inox.Joined.TcvOfTyped
+import Inox.Joined.TypedTy
 
 /-!
 # Types that Inox gives exactly to their type-checked values, functions of any order included
@@ -147,7 +147,7 @@ theorem knTy_erase {ss : List ADTSort} {S E : List Id} : ∀ (T : Ty), knTy ss S
 variable {O : Oracle} {P : Program}
 
 /-- The types of `knTy` in the program. -/
-abbrev Kn (P : Program) (T : Ty) : Prop := 
+abbrev Kn (P : Program) (T : Ty) : Prop :=
   knTy (pSs P) (shSorts (pCs P) (pSs P)) (tcvSorts (pCs P) (pSs P)) T = true
 
 theorem tcvl_iff_forall₂ : ∀ {Ts : List Ty} {xs : List Value},

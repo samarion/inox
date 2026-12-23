@@ -135,10 +135,10 @@ def startChoices (r : TermSteps) : List (List (Term × Term)) :=
 
 /-- Whether the query of `r` reads as expressions of its program, and `L` links these with the input
 `R`: what the rules theorem has of the input. Where the classes of function values go by results, the
-link reads types of function values that these speak of (`perLinkCheck`). -/
+link reads types of function values that these speak of (`perLinkOk`). -/
 def linkedCheck [ByResults] (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
   sourceCheck r && plainCheck r && linkCheck R r L && typedCheck R r L && fnTCheck R r L &&
-    (!ByResults.on || perLinkCheck R L)
+    perLinkOk R L
 
 /-- `r` with the marks that its functions never get stuck of those that don't, given that the calls
 of those marked don't (`safeCheck`, `safeFree`): those that don't pass lose their marks until none

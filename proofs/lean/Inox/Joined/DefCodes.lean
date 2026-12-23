@@ -142,6 +142,15 @@ def CodeOf (O : Oracle) (P : Program) (cd : Ty → Value → Int) (T : Ty) (v : 
     Prop :=
   (∃ T', erase T' = erase T ∧ cd T' v = j) ∨ DfltAt O P cd T v j
 
+/-- `CodeOf`, where an integer that is the code of no function value stands for the default one at the
+erased types of `dt` only. -/
+def CodeAt (O : Oracle) (P : Program) (cd : Ty → Value → Int) (dt : Ty → Prop) (T : Ty) (v : Value)
+    (j : Int) : Prop :=
+  (∃ T', erase T' = erase T ∧ cd T' v = j) ∨ dt (erase T) ∧ DfltAt O P cd T v j
+
+theorem CodeAt.codeOf {dt : Ty → Prop} {T : Ty} {v : Value} {j : Int} (h : CodeAt O P cd dt T v j) :
+    CodeOf O P cd T v j := h.imp id And.right
+
 theorem codeOf_cd (cd : Ty → Value → Int) (T : Ty) (v : Value) : CodeOf O P cd T v (cd T v) :=
   .inl ⟨T, rfl, rfl⟩
 
@@ -192,6 +201,15 @@ def TypedCodeOf (O : Oracle) (P : Program) (cd : Ty → Value → Int) (T : Ty) 
     Prop :=
   CodeOf O P cd T v j ∧ CVal O P (erase T) v
 
+/-- `TypedCodeOf`, where an integer that is the code of no function value stands for the default one
+at the erased types of `dt` only. -/
+def TypedCodeAt (O : Oracle) (P : Program) (cd : Ty → Value → Int) (dt : Ty → Prop) (T : Ty)
+    (v : Value) (j : Int) : Prop :=
+  CodeAt O P cd dt T v j ∧ CVal O P (erase T) v
+
+theorem TypedCodeAt.typed {dt : Ty → Prop} {T : Ty} {v : Value} {j : Int}
+    (h : TypedCodeAt O P cd dt T v j) : TypedCodeOf O P cd T v j := ⟨h.1.codeOf, h.2⟩
+
 /-- The code of a function value at a type stands for it at each type of the same erasure. -/
 theorem typedCodeOf_cd {T T' : Ty} (h : erase T' = erase T) {v : Value}
     (hv : CVal O P (erase T) v) : TypedCodeOf O P cd T v (cd T' v) := ⟨.inl ⟨T', h, rfl⟩, hv⟩
@@ -206,14 +224,16 @@ theorem trl_of_forall : ∀ {xs : List Value} {Ts : List Ty},
   | _, _, .cons h hs => by simp only [erase_all]; exact selfsW_cons h (trl_of_forall hs)
 
 /-- No function value that the code of `stuckV` stands for has a value when applied: the default one
-isn't among them. Where the classes go by results, `stuckV` is of no class. -/
-theorem typedCodeOf_stuckV (off : ¬ByResults.on) (hO : O.Sound) {P' : Program} (hTW : O.TypingWF P')
-    (hC : ClassCodes O P cd) {T T0 : Ty} (h0 : erase T0 = erase T) {Ts : List Ty} {U : Ty}
+isn't among them. Where the classes go by results, `stuckV` may be of no class, and this is so where
+the codes of no function value don't stand for the default one. -/
+theorem typedCodeAt_stuckV {dt : Ty → Prop} (hO : O.Sound) {P' : Program} (hTW : O.TypingWF P')
+    (hC : ClassCodes O P cd) {T T0 : Ty} (h0 : erase T0 = erase T)
+    (off : ByResults.on → ¬ dt (erase T)) {Ts : List Ty} {U : Ty}
     (hT : erase T = .FunctionType Ts U) {w : Value}
-    (hw : TypedCodeOf O P cd T w (cd T0 (stuckV (compP P) (erase T0)))) {xs : List Value}
+    (hw : TypedCodeAt O P cd dt T w (cd T0 (stuckV (compP P) (erase T0)))) {xs : List Value}
     (hxs : SelfTs O P Ts xs) (n : Int) (r : Value) : apply O P true n w xs ≠ .Ok r := by
   intro ha
-  obtain ⟨⟨T1, h1, h⟩ | ⟨hd, hn⟩, -⟩ := hw
+  obtain ⟨⟨T1, h1, h⟩ | ⟨hdt, hd, hn⟩, -⟩ := hw
   · obtain ⟨-, rfl | hc⟩ := hC h
     · exact stuckV_apply _ _ _ _ ha
     · rw [h1, hT] at hc
@@ -221,7 +241,7 @@ theorem typedCodeOf_stuckV (off : ¬ByResults.on) (hO : O.Sound) {P' : Program} 
       exact stuckV_apply _ _ _ _ hb
   · refine hn T0 _ h0 ?_ rfl
     rw [h0]
-    exact ⟨by simpa only [erase_erase] using stuckV_tcv (O := O) (P := P) hd, fun on => (off on).elim⟩
+    exact ⟨by simpa only [erase_erase] using stuckV_tcv (O := O) (P := P) hd, fun on => (off on hdt).elim⟩
 
 open Classical in
 /-- A function value of the type `T` that `j` stands for, where there is one. -/

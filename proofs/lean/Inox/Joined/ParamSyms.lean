@@ -2,6 +2,7 @@
 import Inox.Joined.AlphaTypes
 import Inox.Joined.CollParams
 import Inox.Joined.EraseKinds
+import Inox.Joined.DeepGuard
 import Inox.Joined.Foralls
 import Inox.Joined.LinkRich
 import Inox.Joined.ParamGuards
@@ -144,11 +145,15 @@ theorem params_of_syms [NotByResults] {O : Oracle} (hO : O.Sound) {R : InputRead
     (hQ : Q.all (plainData D Q) = true)
     (hM : dataMapOk R.ctors R.sorts (L.sig R).ctors D L.μ = true)
     (hK : ∀ c tps d tps' c', (L.sig R).ctors c tps = some c' →
-      (L.sig R).ctors d tps' = some c' → c = d) :
+      (L.sig R).ctors d tps' = some c' → c = d)
+    {Dk : Id → Option Ty → Id → Bool} (hDk : RkData O R.program D (L.sig R).cmap Dk) :
     ∀ {ps : List Param} {vs vs' : List Value} {ts : List (Option Id)},
       L.paramSyms R (param_types ps) = some ts →
       (∀ T ∈ param_types ps, L.decTy R T = true → L.freePar R T = false →
         collTy R.funs R.ctors R.sorts T = true ∨ ∃ A, parSort D Q L.μ L.τ T = some A) →
+      (∀ T ∈ param_types ps, L.decDeep R T = true → ∀ t A, L.paramSym R T = some (some t) →
+        (L.mng R t).ty = some A → L.argN R T = true ∧ qArg Q A = true ∧ FragTy D A ∧
+          rk D Dk (argK L.τ (L.ds R) (L.cg R) T) (some (erase T)) A = true) →
       List.Forall₂ (fun v T => ArgOf O R v (erase T) ∧ (isFnTy T = true →
         L.argTyped R (erase T) = true → ∀ E, O.has_type R.program (.Env [] E) v (erase T) = true)) vs (param_types ps) →
       VKs (L.sig R).cmap (codesT O R.program cd) ((param_types ps).map (L.parKind R)) vs vs'
@@ -159,17 +164,17 @@ theorem params_of_syms [NotByResults] {O : Oracle} (hO : O.Sound) {R : InputRead
           (L.fnCodes O cd R (codesT O R.program cd) T) (.Env [] []) k T)) →
       ∃ gs, Inox.Lowered.GuardVals G ts vs' gs ∧ (gs.all id = true → ∀ E,
         O.params_have_types R.program (.Env [] E) vs ps = true)
-  | [], vs, vs', ts, hs, _, hv, hk, _ => by
+  | [], vs, vs', ts, hs, _, _, hv, hk, _ => by
     rw [show L.paramSyms R (param_types []) = some [] from rfl, Option.some.injEq] at hs
     subst hs
     simp only [param_types] at hv
     cases hv
     cases vs' <;> simp only [param_types, List.map_nil, VKs] at hk
     exact ⟨[], trivial, fun _ E => (params_have_types_iff hO hTW).mpr trivial⟩
-  | .Param x T :: ps, [], vs', ts, _, _, hv, _, _ => by simp [param_types] at hv
-  | .Param x T :: ps, _ :: _, [], ts, _, _, _, hk, _ => by simp [param_types, VKs] at hk
-  | .Param x T :: ps, v :: vs, v' :: vs', ts, hs, hA, hv, hk, hG => by
-    simp only [param_types] at hs hv hA
+  | .Param x T :: ps, [], vs', ts, _, _, _, hv, _, _ => by simp [param_types] at hv
+  | .Param x T :: ps, _ :: _, [], ts, _, _, _, _, hk, _ => by simp [param_types, VKs] at hk
+  | .Param x T :: ps, v :: vs, v' :: vs', ts, hs, hA, hE, hv, hk, hG => by
+    simp only [param_types] at hs hv hA hE
     simp only [param_types, List.map_cons, VKs] at hk
     simp only [Link.paramSyms, symsBy] at hs
     split at hs
@@ -182,8 +187,9 @@ theorem params_of_syms [NotByResults] {O : Oracle} (hO : O.Sound) {R : InputRead
       have hfv : L.fnPar R T = true → L.argTyped R (erase T) = true → ∀ E,
           O.has_type R.program (.Env [] E) v (erase T) = true := fun h1 h2 E =>
         hv.2 (fnPar_isFnTy h1) h2 E
-      obtain ⟨gs, hgs, hrest⟩ := params_of_syms hO hTW hC hD hQ hM hK h2
-        (fun U hU => hA U (List.mem_cons_of_mem _ hU)) hvs hks
+      obtain ⟨gs, hgs, hrest⟩ := params_of_syms hO hTW hC hD hQ hM hK hDk h2
+        (fun U hU => hA U (List.mem_cons_of_mem _ hU))
+        (fun U hU => hE U (List.mem_cons_of_mem _ hU)) hvs hks
         fun t ht => hG t (List.mem_cons_of_mem _ ht)
       cases t with
       | none =>
@@ -213,7 +219,7 @@ theorem params_of_syms [NotByResults] {O : Oracle} (hO : O.Sound) {R : InputRead
         refine (params_have_types_iff hO hTW).mpr
           ⟨?_, (params_have_types_iff hO hTW).mp (hrest h.2 _)⟩
         refine (hTW.respecting _ _ (sq_has_type_closed (E' := []) hc)).trans ?_
-        rcases hd with ⟨hd, hks⟩ | ⟨hdt, rfl⟩
+        rcases hd with ⟨hd, hks⟩ | ⟨hdt, rfl⟩ | ⟨hdd, A, hsy⟩
         · -- a function value, whose contracts its class decides
           simp only [Link.decFn, Bool.and_eq_true] at hd
           obtain ⟨⟨⟨⟨hfp, hat⟩, hg0⟩, hkT⟩, hct⟩ := hd
@@ -242,6 +248,21 @@ theorem params_of_syms [NotByResults] {O : Oracle} (hO : O.Sound) {R : InputRead
               (richIn_link L R fun _ h => h) (fun i h => Bool.or_eq_true_iff.mpr (.inl h))
               (foCtors_link (plainSorts_ok L R)) hM (plCtors_plain (plainSorts_ok L R)) (fun _ h => h)
               hdt.1 hd2.2 hd2.1 hB hvT hk hbv
+        · -- an argument that holds function values
+          have hty : (L.mng R t).ty = some A := by simp only [Link.mng, hf, Option.bind_some, hsy]
+          obtain ⟨hN, hqA, hFA, hrA⟩ := hE T List.mem_cons_self hdd t A h1 hty
+          simp only [Link.decDeep, Bool.and_eq_true, Bool.not_eq_true'] at hdd
+          obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨-, hfn⟩, hpt⟩, hg⟩, hdo⟩, hTo⟩, hTf⟩, hdT⟩, hnd⟩, hke⟩ := hdd
+          have hP : Inox.Typing.PartialFns R.program := by
+            simp [Inox.Typing.PartialFns, InputRead.program, hpt]
+          have tv : TCV O R.program (erase T) v := erase_erase T ▸ hv.1.2
+          rw [Link.parKind, paramKind_argK (by rw [isFnTy_erase_eq]; exact hfn),
+            LK.eqB_eq _ _ hke] at hk
+          exact param_typed_deep hD (foData_of_plain hQ) hO hTW (opn := !R.extEq) (fun h => by
+              intro hx; simp [IsExt, InputRead.program] at hx h; rw [h] at hx; cases hx)
+            hC hK (plainSorts_ok L R) (lamGt_ok R _) hDk (totalFns_program R ▸ hdo)
+            (hasTyFieldsB_ok hTf) hTo hfn hg hN hnd hqA hFA hrA hty tv
+            (has_type_deep hO hTW hP [] _ hdT (erase_erase T) tv) hk hbv
     · cases hs
 
 end Inox.Joined

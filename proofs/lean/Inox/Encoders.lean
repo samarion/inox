@@ -72,6 +72,13 @@ def nameOf (t : String) : String :=
 def Entry.builtin (e : Entry) : Bool :=
   e.kind == "sort" && (Entry.id e).any fun d => !d.toList.contains '$'
 
+/-- A sort of no parameters, which the input names as the sources do: a declared sort, which the
+input prints in the types of its terms without listing it among its symbols. The encoders have
+no such sort: theirs, `Bag` and `BagTree`, have a parameter. -/
+def Entry.plainSort (e : Entry) : Bool :=
+  e.kind == "sort" && (Entry.id e).any fun d =>
+    !d.toList.contains '[' && nameOf d != "Bag" && nameOf d != "BagTree"
+
 /-- The input and the sources of a certificate, and the encoders between them. -/
 structure Relation where
   encoders : List String
@@ -311,7 +318,7 @@ partial def relate (r : Relation) (i o : Sexp) (bound : List (String × String))
       | some x, some y => if Entry.identifier x == Entry.identifier y then pure () else no i o
       | none, none => if a == b then pure () else no i o
       | some x, none => if a == b && Entry.builtin x then pure () else no i o
-      | none, some y => if a == b && Entry.builtin y then pure () else no i o
+      | none, some y => if a == b && (Entry.builtin y || Entry.plainSort y) then pure () else no i o
   | .expr (.atom h :: args), .expr outs =>
     if bags && h == "Bag" then
       match args, outs with

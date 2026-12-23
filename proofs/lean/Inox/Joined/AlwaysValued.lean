@@ -62,10 +62,6 @@ def collArg (f : Ty → Bool) : Option Ty → Bool
   | some (.SetType T) | some (.BagType T) | some (.MapType T _) => f T
   | _ => false
 
-/-- The functions of the program. -/
-def pFs : Program → List FunDef
-  | .Program fs _ _ _ _ _ => fs
-
 /-- The sort of the constructor `c` has no invariant. -/
 def plainCtor (cs : List Constructor) (ss : List ADTSort) (c : Id) : Bool :=
   match lookup_ctor cs c with

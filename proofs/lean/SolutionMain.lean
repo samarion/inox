@@ -146,7 +146,7 @@ def diagnoseLinked [Inox.Joined.ByResults] (certificate : Logos.Sexp) (checked :
       ("results of functions applied to function values have refinements", fun _ =>
         Inox.Joined.fnTCheck R r L),
       ("the relation of results doesn't speak of the types of its function values", fun _ =>
-        !Inox.Joined.ByResults.on || Inox.Joined.perLinkCheck R L)] with
+        Inox.Joined.perLinkOk R L)] with
     | some why => some { stage := 3, why, at? := some (certificate, checked, R, r) }
     | none => Report.best ((choicesOf R r L).map fun r' => diagnoseRules R r' L remaining))
 
