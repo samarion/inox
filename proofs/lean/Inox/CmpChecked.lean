@@ -10,7 +10,7 @@ check of the body reads passes that check. `cmpF` at a map that rejects the type
 `x` (`gC`, `gE`, `gFo`) decides at `[]` whether a check of the body reads `x`: where it fails, the image
 of `x` passes the check (`cmp_checked`, `eq_checked`, `fo_checked`).
 
-The other way, `cmpF` at maps that keep the types whose type parameters are in given lists (`kMaps`)
+The other way, `cmpF` at maps that keep the types whose type parameters satisfy given predicates (`kMaps`)
 gives `cmpE` at a substitution where the images of these pass the checks (`chkTo_kMaps`).
 -/
 
@@ -36,11 +36,11 @@ def gFo (x : Id) : CMaps :=
   ⟨fun _ => .IntegerType, fun _ => .IntegerType, fun t => if relF x t then badT else .IntegerType,
     fun _ => .IntegerType⟩
 
-/-- Keeps the types whose type parameters are in `S`, erased, and rejects the others. -/
-def keepIn (S : List Id) (t : Ty) : Ty := if tpsIn S (erase t) then erase t else badT
+/-- Keeps the types whose type parameters satisfy `p`, erased, and rejects the others. -/
+def keepIn (p : Id → Bool) (t : Ty) : Ty := if tpsP p (erase t) then erase t else badT
 
 /-- `keepIn` for each kind of check. -/
-def kMaps (Sc Se Sf : List Id) : CMaps := ⟨keepIn Sc, keepIn Se, keepIn Sf, keepIn Se⟩
+def kMaps (pc pe pf : Id → Bool) : CMaps := ⟨keepIn pc, keepIn pe, keepIn pf, keepIn pe⟩
 
 theorem bag_elem_eq (P : Program) (t : Ty) :
     bag_elem_type P t = eq_type (program_sorts P) (eq_sorts (progCs P) (program_sorts P) true) true t := by
@@ -115,51 +115,51 @@ theorem fo_checked (hb : cmpE P gt s σ ctx e = true) (hx : cmpF P gt s (gFo x) 
 end
 
 section
-variable {P : Program} {σ : List Param} {Sc Se Sf : List Id}
+variable {P : Program} {σ : List Param} {pc pe pf : Id → Bool}
 
-theorem keepIn_cases (S : List Id) (t : Ty) :
-    (tpsIn S (erase t) = true ∧ keepIn S t = erase t) ∨ keepIn S t = badT := by
+theorem keepIn_cases (p : Id → Bool) (t : Ty) :
+    (tpsP p (erase t) = true ∧ keepIn p t = erase t) ∨ keepIn p t = badT := by
   unfold keepIn
-  by_cases h : tpsIn S (erase t) = true
+  by_cases h : tpsP p (erase t) = true
   · left; simp [h]
   · right; simp [h]
 
 theorem eq_types_keep
-    (he : ∀ y ∈ Se, eq_type (program_sorts P) (eq_sorts (progCs P) (program_sorts P) true) true
+    (he : ∀ y, pe y = true → eq_type (program_sorts P) (eq_sorts (progCs P) (program_sorts P) true) true
       (sty σ (.TypeParameter y)) = true) : ∀ fs : List Ty,
-    eq_types (program_sorts P) (eq_sorts (progCs P) (program_sorts P) true) true (fs.map (keepIn Se)) = true →
+    eq_types (program_sorts P) (eq_sorts (progCs P) (program_sorts P) true) true (fs.map (keepIn pe)) = true →
     eq_types (program_sorts P) (eq_sorts (progCs P) (program_sorts P) true) true (fs.map (sty σ)) = true
   | [], _ => rfl
   | t :: fs, h => by
     simp only [List.map_cons, eq_types, Bool.and_eq_true] at h ⊢
     refine ⟨?_, eq_types_keep he fs h.2⟩
-    rcases keepIn_cases Se t with ⟨hk, e⟩ | e <;> rw [e] at h
+    rcases keepIn_cases pe t with ⟨hk, e⟩ | e <;> rw [e] at h
     · rw [← sty_erase]; exact eq_sty he _ h.1 hk
     · simp [badT, eq_type] at h
 
-/-- **`cmpF` at the maps that keep the types of the type parameters in `Sc`, `Se`, `Sf` gives `cmpE` at
-`σ`**, where the images of these pass the checks. -/
+/-- **`cmpF` at the maps that keep the types whose type parameters satisfy `pc`, `pe`, `pf` gives `cmpE`
+at `σ`**, where the images of these pass the checks. -/
 theorem chkTo_kMaps
-    (hc : ∀ y ∈ Sc, comparable_type (progCmp P) (sty σ (.TypeParameter y)) = true)
-    (he : ∀ y ∈ Se, eq_type (program_sorts P) (eq_sorts (progCs P) (program_sorts P) true) true
+    (hc : ∀ y, pc y = true → comparable_type (progCmp P) (sty σ (.TypeParameter y)) = true)
+    (he : ∀ y, pe y = true → eq_type (program_sorts P) (eq_sorts (progCs P) (program_sorts P) true) true
       (sty σ (.TypeParameter y)) = true)
-    (hf : ∀ y ∈ Sf, fo_type (program_sorts P) (fo_sorts (progCs P) (program_sorts P))
+    (hf : ∀ y, pf y = true → fo_type (program_sorts P) (fo_sorts (progCs P) (program_sorts P))
       (sty σ (.TypeParameter y)) = true) :
-    ChkTo P (kMaps Sc Se Sf) σ where
+    ChkTo P (kMaps pc pe pf) σ where
   cmp t h := by
     simp only [kMaps] at h
-    rcases keepIn_cases Sc t with ⟨hk, e⟩ | e <;> rw [e] at h
+    rcases keepIn_cases pc t with ⟨hk, e⟩ | e <;> rw [e] at h
     · rw [← sty_erase]; exact cmp_sty hc _ h hk
     · simp [badT, comparable_type] at h
   bag t h := by
     simp only [kMaps] at h
     rw [bag_elem_eq] at h ⊢
-    rcases keepIn_cases Se t with ⟨hk, e⟩ | e <;> rw [e] at h
+    rcases keepIn_cases pe t with ⟨hk, e⟩ | e <;> rw [e] at h
     · rw [← sty_erase]; exact eq_sty he _ h hk
     · simp [badT, eq_type] at h
   fo t h := by
     simp only [kMaps] at h
-    rcases keepIn_cases Sf t with ⟨hk, e⟩ | e <;> rw [e] at h
+    rcases keepIn_cases pf t with ⟨hk, e⟩ | e <;> rw [e] at h
     · rw [← sty_erase]; exact fo_sty hf _ h hk
     · simp [badT, fo_type] at h
   eqs := eq_types_keep he

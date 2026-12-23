@@ -8,8 +8,8 @@ The checks that `type_of` makes of the types that it computes (`comparable_type`
 `bag_elem_type` and the equalities of fields, and `fo_type`) look at the structure of a type and accept
 type parameters. So:
 
-- **up** (`cmp_sty`, `eq_sty`, `fo_sty`): a type that passes, whose type parameters are among `S`, passes
-  at its image under `σ` where the images of `S` pass;
+- **up** (`cmp_sty`, `eq_sty`, `fo_sty`): a type that passes, whose type parameters satisfy `p`
+  (`tpsP`), passes at its image under `σ` where the images of those that satisfy `p` pass;
 - **down** (`sty_cmp`, `sty_eq`, `sty_fo`): where the image of a type passes, the image of each type
   parameter that the check reads (`relC`, `relE`, `relF`) passes;
 - **encoding** (`cmp_enc`, `eq_enc`, `fo_enc`): the encoding of a type that passes in the input passes in
@@ -23,6 +23,24 @@ open Inox.Semantics Inox.Encoded Inox.BagInput
 
 @[simp] theorem sty_ref (σ : List Param) (y : Id) (u : Ty) (p : Expr) :
     sty σ (.RefinementType y u p) = sty σ u := rfl
+
+mutual
+/-- Whether the type parameters of a type, outside of the predicates of refinements, satisfy `p`. -/
+def tpsP (p : Id → Bool) : Ty → Bool
+  | .TypeParameter a => p a
+  | .TupleType ts | .ADTType _ ts => tpsPL p ts
+  | .SetType t | .BagType t | .RefinementType _ t _ => tpsP p t
+  | .MapType k v => tpsP p k && tpsP p v
+  | .FunctionType ts t => tpsPL p ts && tpsP p t
+  | .PiType ps t | .SigmaType ps t => tpsPP p ps && tpsP p t
+  | _ => true
+def tpsPL (p : Id → Bool) : List Ty → Bool
+  | [] => true
+  | t :: ts => tpsP p t && tpsPL p ts
+def tpsPP (p : Id → Bool) : List Param → Bool
+  | [] => true
+  | .Param _ t :: ps => tpsP p t && tpsPP p ps
+end
 
 /-! ## The type parameters that a check reads -/
 
@@ -67,7 +85,7 @@ def relFL (x : Id) : List Ty → Bool
 end
 
 section
-variable {σ : List Param} {S : List Id} {x : Id}
+variable {σ : List Param} {p : Id → Bool} {x : Id}
 
 /-! ## Comparisons -/
 
@@ -75,32 +93,32 @@ section
 variable {es : List Id}
 
 mutual
-theorem cmp_sty (hS : ∀ y ∈ S, comparable_type es (sty σ (.TypeParameter y)) = true) :
-    ∀ t : Ty, comparable_type es t = true → tpsIn S t = true → comparable_type es (sty σ t) = true
-  | .TypeParameter y, _, h => hS y (by simpa [tpsIn] using h)
+theorem cmp_sty (hS : ∀ y, p y = true → comparable_type es (sty σ (.TypeParameter y)) = true) :
+    ∀ t : Ty, comparable_type es t = true → tpsP p t = true → comparable_type es (sty σ t) = true
+  | .TypeParameter y, _, h => hS y (by simpa [tpsP] using h)
   | .IntegerType, _, _ | .BooleanType, _, _ | .UnitType, _, _ | .CharType, _, _ | .RealType, _, _
   | .StringType, _, _ | .BVType _ _, _, _ | .FPType _ _, _, _ | .RoundingModeType, _, _
   | .PropType, _, _ => by simp [comparable_type]
   | .TupleType ts, hc, h => by
-    simp only [comparable_type, tpsIn, sty_tuple] at hc h ⊢; exact cmp_styL hS ts hc h
+    simp only [comparable_type, tpsP, sty_tuple] at hc h ⊢; exact cmp_styL hS ts hc h
   | .ADTType s ts, hc, h => by
-    simp only [comparable_type, tpsIn, sty_adt, Bool.and_eq_true] at hc h ⊢
+    simp only [comparable_type, tpsP, sty_adt, Bool.and_eq_true] at hc h ⊢
     exact ⟨hc.1, cmp_styL hS ts hc.2 h⟩
   | .SetType u, hc, h => by
-    simp only [comparable_type, tpsIn, sty_set] at hc h ⊢; exact cmp_sty hS u hc h
+    simp only [comparable_type, tpsP, sty_set] at hc h ⊢; exact cmp_sty hS u hc h
   | .BagType u, hc, h => by
-    simp only [comparable_type, tpsIn, sty_bag] at hc h ⊢; exact cmp_sty hS u hc h
+    simp only [comparable_type, tpsP, sty_bag] at hc h ⊢; exact cmp_sty hS u hc h
   | .MapType k v, hc, h => by
-    simp only [comparable_type, tpsIn, sty_map, Bool.and_eq_true] at hc h ⊢
+    simp only [comparable_type, tpsP, sty_map, Bool.and_eq_true] at hc h ⊢
     exact ⟨cmp_sty hS k hc.1 h.1, cmp_sty hS v hc.2 h.2⟩
   | .FunctionType _ _, hc, _ | .RefinementType _ _ _, hc, _ | .PiType _ _, hc, _
   | .SigmaType _ _, hc, _ => by simp [comparable_type] at hc
-theorem cmp_styL (hS : ∀ y ∈ S, comparable_type es (sty σ (.TypeParameter y)) = true) :
-    ∀ ts : List Ty, comparable_types es ts = true → tpsInL S ts = true →
+theorem cmp_styL (hS : ∀ y, p y = true → comparable_type es (sty σ (.TypeParameter y)) = true) :
+    ∀ ts : List Ty, comparable_types es ts = true → tpsPL p ts = true →
       comparable_types es (ts.map (sty σ)) = true
   | [], _, _ => rfl
   | t :: ts, hc, h => by
-    simp only [comparable_types, tpsInL, List.map_cons, Bool.and_eq_true] at hc h ⊢
+    simp only [comparable_types, tpsPL, List.map_cons, Bool.and_eq_true] at hc h ⊢
     exact ⟨cmp_sty hS t hc.1 h.1, cmp_styL hS ts hc.2 h.2⟩
 end
 
@@ -146,33 +164,33 @@ theorem arity_map (f : Ty → Ty) (s : Id) (ts : List Ty) :
   arity_congr ss s (List.length_map _)
 
 mutual
-theorem eq_sty (hS : ∀ y ∈ S, eq_type ss es true (sty σ (.TypeParameter y)) = true) :
-    ∀ t : Ty, eq_type ss es true t = true → tpsIn S t = true → eq_type ss es true (sty σ t) = true
-  | .TypeParameter y, _, h => hS y (by simpa [tpsIn] using h)
+theorem eq_sty (hS : ∀ y, p y = true → eq_type ss es true (sty σ (.TypeParameter y)) = true) :
+    ∀ t : Ty, eq_type ss es true t = true → tpsP p t = true → eq_type ss es true (sty σ t) = true
+  | .TypeParameter y, _, h => hS y (by simpa [tpsP] using h)
   | .IntegerType, _, _ | .BooleanType, _, _ | .UnitType, _, _ | .CharType, _, _ | .RealType, _, _
   | .StringType, _, _ | .BVType _ _, _, _ | .FPType _ _, _, _ | .RoundingModeType, _, _ => by
     simp [eq_type]
   | .TupleType ts, hc, h => by
-    simp only [eq_type, tpsIn, sty_tuple] at hc h ⊢; exact eq_styL hS ts hc h
+    simp only [eq_type, tpsP, sty_tuple] at hc h ⊢; exact eq_styL hS ts hc h
   | .ADTType s ts, hc, h => by
-    simp only [eq_type, tpsIn, sty_adt, Bool.and_eq_true, Bool.or_eq_true, Bool.true_and,
+    simp only [eq_type, tpsP, sty_adt, Bool.and_eq_true, Bool.or_eq_true, Bool.true_and,
       arity_map] at hc h ⊢
     exact hc.imp id fun h' => ⟨h'.1, eq_styL hS ts h'.2 h⟩
   | .SetType u, hc, h => by
-    simp only [eq_type, tpsIn, sty_set, Bool.true_and] at hc h ⊢; exact eq_sty hS u hc h
+    simp only [eq_type, tpsP, sty_set, Bool.true_and] at hc h ⊢; exact eq_sty hS u hc h
   | .BagType u, hc, h => by
-    simp only [eq_type, tpsIn, sty_bag] at hc h ⊢; exact eq_sty hS u hc h
+    simp only [eq_type, tpsP, sty_bag] at hc h ⊢; exact eq_sty hS u hc h
   | .MapType k v, hc, h => by
-    simp only [eq_type, tpsIn, sty_map, Bool.and_eq_true, Bool.true_and] at hc h ⊢
+    simp only [eq_type, tpsP, sty_map, Bool.and_eq_true, Bool.true_and] at hc h ⊢
     exact ⟨eq_sty hS k hc.1 h.1, eq_sty hS v hc.2 h.2⟩
   | .FunctionType _ _, hc, _ | .RefinementType _ _ _, hc, _ | .PiType _ _, hc, _
   | .SigmaType _ _, hc, _ | .PropType, hc, _ => by simp [eq_type] at hc
-theorem eq_styL (hS : ∀ y ∈ S, eq_type ss es true (sty σ (.TypeParameter y)) = true) :
-    ∀ ts : List Ty, eq_types ss es true ts = true → tpsInL S ts = true →
+theorem eq_styL (hS : ∀ y, p y = true → eq_type ss es true (sty σ (.TypeParameter y)) = true) :
+    ∀ ts : List Ty, eq_types ss es true ts = true → tpsPL p ts = true →
       eq_types ss es true (ts.map (sty σ)) = true
   | [], _, _ => rfl
   | t :: ts, hc, h => by
-    simp only [eq_types, tpsInL, List.map_cons, Bool.and_eq_true] at hc h ⊢
+    simp only [eq_types, tpsPL, List.map_cons, Bool.and_eq_true] at hc h ⊢
     exact ⟨eq_sty hS t hc.1 h.1, eq_styL hS ts hc.2 h.2⟩
 end
 
@@ -218,32 +236,32 @@ section
 variable {ss : List ADTSort} {es : List Id}
 
 mutual
-theorem fo_sty (hS : ∀ y ∈ S, fo_type ss es (sty σ (.TypeParameter y)) = true) :
-    ∀ t : Ty, fo_type ss es t = true → tpsIn S t = true → fo_type ss es (sty σ t) = true
-  | .TypeParameter y, _, h => hS y (by simpa [tpsIn] using h)
+theorem fo_sty (hS : ∀ y, p y = true → fo_type ss es (sty σ (.TypeParameter y)) = true) :
+    ∀ t : Ty, fo_type ss es t = true → tpsP p t = true → fo_type ss es (sty σ t) = true
+  | .TypeParameter y, _, h => hS y (by simpa [tpsP] using h)
   | .IntegerType, _, _ | .BooleanType, _, _ | .UnitType, _, _ | .CharType, _, _ | .RealType, _, _
   | .StringType, _, _ | .BVType _ _, _, _ | .FPType _ _, _, _ | .RoundingModeType, _, _ => by
     simp [fo_type]
   | .TupleType ts, hc, h => by
-    simp only [fo_type, tpsIn, sty_tuple] at hc h ⊢; exact fo_styL hS ts hc h
+    simp only [fo_type, tpsP, sty_tuple] at hc h ⊢; exact fo_styL hS ts hc h
   | .ADTType s ts, hc, h => by
-    simp only [fo_type, tpsIn, sty_adt, Bool.and_eq_true] at hc h ⊢
+    simp only [fo_type, tpsP, sty_adt, Bool.and_eq_true] at hc h ⊢
     exact ⟨hc.1, fo_styL hS ts hc.2 h⟩
   | .SetType u, hc, h => by
-    simp only [fo_type, tpsIn, sty_set] at hc h ⊢; exact fo_sty hS u hc h
+    simp only [fo_type, tpsP, sty_set] at hc h ⊢; exact fo_sty hS u hc h
   | .RefinementType _ u _, hc, h => by
-    simp only [fo_type, tpsIn, sty_ref] at hc h ⊢; exact fo_sty hS u hc h
+    simp only [fo_type, tpsP, sty_ref] at hc h ⊢; exact fo_sty hS u hc h
   | .MapType k v, hc, h => by
-    simp only [fo_type, tpsIn, sty_map, Bool.and_eq_true] at hc h ⊢
+    simp only [fo_type, tpsP, sty_map, Bool.and_eq_true] at hc h ⊢
     exact ⟨fo_sty hS k hc.1 h.1, fo_sty hS v hc.2 h.2⟩
   | .FunctionType _ _, hc, _ | .BagType _, hc, _ | .PiType _ _, hc, _
   | .SigmaType _ _, hc, _ | .PropType, hc, _ => by simp [fo_type] at hc
-theorem fo_styL (hS : ∀ y ∈ S, fo_type ss es (sty σ (.TypeParameter y)) = true) :
-    ∀ ts : List Ty, fo_types ss es ts = true → tpsInL S ts = true →
+theorem fo_styL (hS : ∀ y, p y = true → fo_type ss es (sty σ (.TypeParameter y)) = true) :
+    ∀ ts : List Ty, fo_types ss es ts = true → tpsPL p ts = true →
       fo_types ss es (ts.map (sty σ)) = true
   | [], _, _ => rfl
   | t :: ts, hc, h => by
-    simp only [fo_types, tpsInL, List.map_cons, Bool.and_eq_true] at hc h ⊢
+    simp only [fo_types, tpsPL, List.map_cons, Bool.and_eq_true] at hc h ⊢
     exact ⟨fo_sty hS t hc.1 h.1, fo_styL hS ts hc.2 h.2⟩
 end
 

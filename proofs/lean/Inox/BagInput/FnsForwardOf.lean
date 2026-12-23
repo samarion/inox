@@ -41,7 +41,6 @@ theorem fnsForward_of_fit (hO : O.Sound) (hTW : O.TypingWF R0.program) (hok : C.
     simp only [coverCheck, Bool.and_eq_true] at h
     exact h.1.1.1.1.1.1.1.1.1.2
   have hW := plainCheck_sort hpl
-  have hPF := progFit_of hb hpf hef
   have hgen := fitBase_eqSorts hfb
   refine fnsForward_of hO hTW hok h hi hc hfc hfd
     (admHooks_of hO hTW.toAnswered hok h hi hc hb hpf hef hdc hUD hIF)
@@ -52,9 +51,7 @@ theorem fnsForward_of_fit (hO : O.Sound) (hTW : O.TypingWF R0.program) (hok : C.
   refine ann_of_checks (annHooks_declared hel hgen hW (plainCheck_ctor hpl)
     (closureHook_of_fit hel hFA hO hgt har hgen hW
       (fun c s fl hm => ⟨(plainCheck_mem hpl c s fl hm).1, declared_noBagPs hW fl (plainCheck_mem hpl c s fl hm).2⟩)
-      ((instances_declared hUD
-        (fun g nm tparams ids pts r body hl => ⟨(hPF.funs g nm tparams ids pts r body hl).1,
-          declCheck_funs hdc g nm tparams ids pts r body hl⟩) (instDecl_of_all hgt)).mono fun u h =>
+      ((instances_declared hUD (declCheck_funs hdc) hgt).mono fun u h =>
         declared_noBag hW u h)
       fun ts u ps b tys vars _ hcv => ?_))
     _ w (Nat.lt_succ_self _) _ _ (Nat.lt_succ_self _) hd hck

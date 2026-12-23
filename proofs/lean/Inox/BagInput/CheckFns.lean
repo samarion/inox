@@ -64,7 +64,7 @@ def fnsChecks (L : BagLink) (C : Coverage) (lams : List (List Param × Expr)) (e
       progFitCheck C.names L.inv L.bi R0.program Re.program),
     ("the uninterpreted functions of the input are of types of functions of the coverage",
       unintDeclCheck C R0),
-    ("the instances of the functions of the encoded input are typed", instsFitCheck C R0 Re G0),
+    ("the instances of the functions of the encoded input are typed", instsFitCheck C R0 Re (LC.insts C R0) G0),
     ("the instances of the functions that the lambdas of the input call are typed",
       relInstsOk R0.program (inSigs C R0) LC.inst),
     ("the instances of the functions that the lambdas of the encoded input call are typed",
@@ -108,7 +108,7 @@ structure FnsChecked (L : BagLink) (C : Coverage) (lams : List (List Param × Ex
   eqFns : eqFnsCheck C.names L.inv L.eq L.b1 L.b2 Re.funs = true
   prog : progFitCheck C.names L.inv L.bi R0.program Re.program = true
   unintDecl : unintDeclCheck C R0 = true
-  instsFit : instsFitCheck C R0 Re G0 = true
+  instsFit : instsFitCheck C R0 Re (LC.insts C R0) G0 = true
   instsLams : relInstsOk R0.program (inSigs C R0) LC.inst = true
   instsLamsE : relInstsOk Re.program (encSigs C R0 Re) LC.instE = true
   own : ownCheck C R0 Re ownFuel = true
@@ -169,7 +169,8 @@ theorem no_solution_of_check (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
   have hEn : InterpsEncodable C R0 := fun f is ks k hm => by rw [hun] at hm; cases hm
   have hia : Re.interps = allInterps C R0 Re := by
     rw [hi]; simp [allInterps, encInterps, hun]
-  have hIF := instsFit_of hia H.bags H.prog H.eqFns H.declared hUD hEn H.unintDecl H.instsFit
+  have hIF := instsFit_of hia H.bags H.prog H.eqFns H.declared hUD hEn H.unintDecl
+    (within_of_rel (interped_in H.unintDecl hid hEn) H.instsLams) H.instsFit
   have hmc : mergeSigsCheck C Re = true := by
     have h := H.instsFit
     simp only [instsFitCheck, Bool.and_eq_true] at h
