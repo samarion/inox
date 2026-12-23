@@ -2303,17 +2303,24 @@ of this mode: a proof that relies on it takes it as a hypothesis.
 In both modes, a value of a function type or of a dependent function type is
 also congruent (`congruent`): it gives equal results on equal inputs of its
 parameter types without their refinements. Inputs are equal when their
-elements are the same values (`same-value`): functions extensionally, whatever
+elements are the same values (`same-upto`): functions extensionally, whatever
 the equality of functions of the program, propositions when they hold alike
 and fail alike, the values of a quotient by its equivalence, tuples, sets, bags,
 maps and the values of the other sorts by their parts, and the others as
 `value-eq` says. On two equal inputs, either neither has a value, whatever the fuel, or
-both have one and these are the same. `same-value` is not `ext-equal`, which
+both have one and these are the same. Sameness is a definition, by recursion
+on the number `n` of applications that compare functions, and two values are
+the same when they are the same for every `n`. It is not a question: the
+answers that fix holds and types fix it too, so a hypothesis of sameness says
+what the functions compared give. Two closures are then the same exactly when
+no sequence of applications tells them apart, also for sorts that are recursive
+through functions, and each closure is the same as itself. Sameness is not
+`ext-equal`, which
 finds no two functions equal under `NoFunctionEquality` and no two
 propositions equal: compared with it, a function that returns a function
 would be congruent in no program of Inox's default mode. The values of a sort
 with an equality of its own are compared by calling that equality, so
-`same-value` is reflexive on them only where the equality evaluates to `true`
+sameness is reflexive on them only where the equality evaluates to `true`
 on equal representations: an equality that gets stuck, or isn't reflexive,
 leaves the functions that return such values without a type. A closure that tells equal values apart,
 such as one that reads the representation of a quotient's value, is then of no
@@ -2542,103 +2549,107 @@ well-founded.
 
 ;; the closure `f` gives the same results on the same inputs of its parameter types without
 ;; their refinements, with its type parameters replaced by what they stand for: on two inputs
-;; whose elements are, one by one, the same values (`same-value`), either neither has a value,
-;; whatever the fuel, or both have values that are the same
+;; whose elements are, one by one, the same values at every depth (`same-upto`), either neither
+;; has a value, whatever the fuel, or both have values that are the same at every depth
 (define (congruent (P Program) (f Value)) Bool
   (match f
     ((ClosureV params _ cenv)
       (forall ((vs (List Value)) (ws (List Value)))
         (or (not (and (and (have-types P (Env (Nil) (Nil)) vs (erase-all (resolve-all (env-types cenv) (param-types params))))
                            (have-types P (Env (Nil) (Nil)) ws (erase-all (resolve-all (env-types cenv) (param-types params)))))
-                      (all-same-values P vs ws)))
+                      (forall ((n Int)) (all-same-upto P n vs ws))))
           (or
             (forall ((fuel Int) (x Value))
               (and (not (= (apply P true fuel f vs) (Ok x))) (not (= (apply P true fuel f ws) (Ok x)))))
             (exists ((fuel Int) (x Value) (y Value))
               (and (and (= (apply P true fuel f vs) (Ok x)) (= (apply P true fuel f ws) (Ok y)))
-                (same-value P x y)))))))
+                (forall ((n Int)) (same-upto P n x y))))))))
     (_ false)))
 
-;; whether `a` and `b` are the same as far as a congruent function can tell: closures
-;; extensionally, whatever the equality of functions of the program, on the inputs of the first
-;; one's parameter types without their refinements; propositions when they hold alike and fail
-;; alike; tuples, and values of sorts without an equality of their own, part by part; sets when
-;; each element of one is the same as one of the other, bags when each element occurs in both as
-;; many times, maps when their defaults and the values of their keys are the same; and the other
-;; values, those of quotients included, as `value-eq` says
-(define (same-value (P Program) (a Value) (b Value)) Bool
-  (match a
-    ((ClosureV params _ cenv)
-      (match b
-        ((ClosureV _ _ _)
-          (forall ((vs (List Value)))
-            (or (not (have-types P (Env (Nil) (Nil)) vs
-                       (erase-all (resolve-all (env-types cenv) (param-types params)))))
-              (or
-                (forall ((fuel Int) (x Value))
-                  (and (not (= (apply P true fuel a vs) (Ok x))) (not (= (apply P true fuel b vs) (Ok x)))))
-                (exists ((fuel Int) (x Value) (y Value))
-                  (and (and (= (apply P true fuel a vs) (Ok x)) (= (apply P true fuel b vs) (Ok y)))
-                    (same-value P x y)))))))
-        (_ false)))
-    ((PropV _ _)
-      (match b
-        ((PropV _ _) (and (= (value-holds P a) (value-holds P b)) (= (value-fails P a) (value-fails P b))))
-        (_ false)))
-    ((TupleV xs) (match b ((TupleV ys) (all-same-values P xs ys)) (_ false)))
-    ((SetV _ xs) (match b ((SetV _ ys) (and (same-subset P xs ys) (same-subset P ys xs))) (_ false)))
-    ((BagV _ xs) (match b ((BagV _ ys) (and (same-counts P xs ys) (same-counts P ys xs))) (_ false)))
-    ((MapV _ _ xs d)
-      (match b
-        ((MapV _ _ ys e)
-          (and (same-value P d e) (and (same-entries-of P xs ys e) (same-entries-of P ys xs d))))
-        (_ false)))
-    ((ADTV c _ xs)
-      (match (sort-equality P c)
-        ((Some _) (exists ((fuel Int)) (= (value-eq P fuel a b) (Ok true))))
-        ((None) (match b ((ADTV d _ ys) (and (= c d) (all-same-values P xs ys))) (_ false)))))
-    (_ (exists ((fuel Int)) (= (value-eq P fuel a b) (Ok true))))))
+;; whether `a` and `b` are the same as far as a congruent function can tell in `n` applications:
+;; always when `n` is not positive; closures when, on each input of the first one's parameter
+;; types without their refinements, neither has a value, whatever the fuel, or both have values
+;; that are the same in `n - 1` applications, whatever the equality of functions of the program;
+;; propositions when they hold alike and fail alike; tuples, and values of sorts without an
+;; equality of their own, part by part; sets when each element of one is the same as one of the
+;; other, bags when each element occurs in both as many times, maps when their defaults and the
+;; values of their keys are the same; and the other values, those of quotients included, as
+;; `value-eq` says
+(define (same-upto (P Program) (n Int) (a Value) (b Value)) Bool
+  (if (<= n 0)
+    true
+    (match a
+      ((ClosureV params _ cenv)
+        (match b
+          ((ClosureV _ _ _)
+            (forall ((vs (List Value)))
+              (or (not (have-types P (Env (Nil) (Nil)) vs
+                         (erase-all (resolve-all (env-types cenv) (param-types params)))))
+                (or
+                  (forall ((fuel Int) (x Value))
+                    (and (not (= (apply P true fuel a vs) (Ok x))) (not (= (apply P true fuel b vs) (Ok x)))))
+                  (exists ((fuel Int) (x Value) (y Value))
+                    (and (and (= (apply P true fuel a vs) (Ok x)) (= (apply P true fuel b vs) (Ok y)))
+                      (same-upto P (- n 1) x y)))))))
+          (_ false)))
+      ((PropV _ _)
+        (match b
+          ((PropV _ _) (and (= (value-holds P a) (value-holds P b)) (= (value-fails P a) (value-fails P b))))
+          (_ false)))
+      ((TupleV xs) (match b ((TupleV ys) (all-same-upto P n xs ys)) (_ false)))
+      ((SetV _ xs) (match b ((SetV _ ys) (and (same-subset P n xs ys) (same-subset P n ys xs))) (_ false)))
+      ((BagV _ xs) (match b ((BagV _ ys) (and (same-counts P n xs ys) (same-counts P n ys xs))) (_ false)))
+      ((MapV _ _ xs d)
+        (match b
+          ((MapV _ _ ys e)
+            (and (same-upto P n d e) (and (same-entries-of P n xs ys e) (same-entries-of P n ys xs d))))
+          (_ false)))
+      ((ADTV c _ xs)
+        (match (sort-equality P c)
+          ((Some _) (exists ((fuel Int)) (= (value-eq P fuel a b) (Ok true))))
+          ((None) (match b ((ADTV d _ ys) (and (= c d) (all-same-upto P n xs ys))) (_ false)))))
+      (_ (exists ((fuel Int)) (= (value-eq P fuel a b) (Ok true)))))))
 
-(define (all-same-values (P Program) (xs (List Value)) (ys (List Value))) Bool
+(define (all-same-upto (P Program) (n Int) (xs (List Value)) (ys (List Value))) Bool
   (match xs
     ((Nil) (match ys ((Nil) true) (_ false)))
     ((Cons x rest)
       (match ys
         ((Nil) false)
-        ((Cons y more) (and (same-value P x y) (all-same-values P rest more)))))))
+        ((Cons y more) (and (same-upto P n x y) (all-same-upto P n rest more)))))))
 
-(define (same-member (P Program) (xs (List Value)) (v Value)) Bool
+(define (same-member (P Program) (n Int) (xs (List Value)) (v Value)) Bool
   (match xs
     ((Nil) false)
-    ((Cons x rest) (or (same-value P v x) (same-member P rest v)))))
+    ((Cons x rest) (or (same-upto P n v x) (same-member P n rest v)))))
 
-(define (same-subset (P Program) (xs (List Value)) (ys (List Value))) Bool
+(define (same-subset (P Program) (n Int) (xs (List Value)) (ys (List Value))) Bool
   (match xs
     ((Nil) true)
-    ((Cons x rest) (and (same-member P ys x) (same-subset P rest ys)))))
+    ((Cons x rest) (and (same-member P n ys x) (same-subset P n rest ys)))))
 
 ;; each element of `xs` occurs in `ys` as many times, counting the elements that are the same
-(define (same-counts (P Program) (xs (List BagEntry)) (ys (List BagEntry))) Bool
+(define (same-counts (P Program) (n Int) (xs (List BagEntry)) (ys (List BagEntry))) Bool
   (match xs
     ((Nil) true)
-    ((Cons (BagEntry x n) rest) (and (= (same-count P ys x) n) (same-counts P rest ys)))))
+    ((Cons (BagEntry x k) rest) (and (= (same-count P n ys x) k) (same-counts P n rest ys)))))
 
-(define (same-count (P Program) (ys (List BagEntry)) (v Value)) Int
+(define (same-count (P Program) (n Int) (ys (List BagEntry)) (v Value)) Int
   (match ys
     ((Nil) 0)
-    ((Cons (BagEntry y n) rest) (if (same-value P v y) (+ n (same-count P rest v)) (same-count P rest v)))))
+    ((Cons (BagEntry y k) rest) (if (same-upto P n v y) (+ k (same-count P n rest v)) (same-count P n rest v)))))
 
 ;; each key of `xs` has the same value in the map of the entries `ys` and the default `e`
-(define (same-entries-of (P Program) (xs (List MapEntry)) (ys (List MapEntry)) (e Value)) Bool
+(define (same-entries-of (P Program) (n Int) (xs (List MapEntry)) (ys (List MapEntry)) (e Value)) Bool
   (match xs
     ((Nil) true)
-    ((Cons (MapEntry k v) rest) (and (same-entry P ys e k v) (same-entries-of P rest ys e)))))
+    ((Cons (MapEntry k v) rest) (and (same-entry P n ys e k v) (same-entries-of P n rest ys e)))))
 
 ;; `v` is the same as the value of the first key of `ys` that is the same as `k`, or as `e`
-(define (same-entry (P Program) (ys (List MapEntry)) (e Value) (k Value) (v Value)) Bool
+(define (same-entry (P Program) (n Int) (ys (List MapEntry)) (e Value) (k Value) (v Value)) Bool
   (match ys
-    ((Nil) (same-value P v e))
-    ((Cons (MapEntry k2 v2) rest) (if (same-value P k k2) (same-value P v v2) (same-entry P rest e k v)))))
+    ((Nil) (same-upto P n v e))
+    ((Cons (MapEntry k2 v2) rest) (if (same-upto P n k k2) (same-upto P n v v2) (same-entry P n rest e k v)))))
 
 (define (sigma-has-type (P Program) (env Env) (vs (List Value)) (ps (List Param)) (to Type)) Bool
   (match ps

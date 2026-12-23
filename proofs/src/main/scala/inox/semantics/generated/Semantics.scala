@@ -3350,10 +3350,10 @@ object Semantics {
     /** `congruent` in the semantics, which quantifies over values: an oracle gives it. */
     def congruent(v_P: Program, f: Value): Boolean
 
-    /** `same-value` in the semantics, which quantifies over values: an oracle gives it. */
-    def same_value(v_P: Program, a: Value, b: Value): Boolean
+    /** `same-upto` in the semantics, which quantifies over values: an oracle gives it. */
+    def same_upto(v_P: Program, n: BigInt, a: Value, b: Value): Boolean
 
-    def all_same_values(v_P: Program, xs: List[Value], ys: List[Value]): Boolean =
+    def all_same_upto(v_P: Program, n: BigInt, xs: List[Value], ys: List[Value]): Boolean =
       ((xs) match {
         case Nil() => ((ys) match {
             case Nil() => true
@@ -3361,51 +3361,51 @@ object Semantics {
           })
         case Cons(x, rest) => ((ys) match {
             case Nil() => false
-            case Cons(y, more) => (same_value(v_P, x, y) && all_same_values(v_P, rest, more))
+            case Cons(y, more) => (same_upto(v_P, n, x, y) && all_same_upto(v_P, n, rest, more))
           })
       })
 
-    def same_member(v_P: Program, xs: List[Value], v: Value): Boolean =
+    def same_member(v_P: Program, n: BigInt, xs: List[Value], v: Value): Boolean =
       ((xs) match {
         case Nil() => false
-        case Cons(x, rest) => (same_value(v_P, v, x) || same_member(v_P, rest, v))
+        case Cons(x, rest) => (same_upto(v_P, n, v, x) || same_member(v_P, n, rest, v))
       })
 
-    def same_subset(v_P: Program, xs: List[Value], ys: List[Value]): Boolean =
+    def same_subset(v_P: Program, n: BigInt, xs: List[Value], ys: List[Value]): Boolean =
       ((xs) match {
         case Nil() => true
-        case Cons(x, rest) => (same_member(v_P, ys, x) && same_subset(v_P, rest, ys))
+        case Cons(x, rest) => (same_member(v_P, n, ys, x) && same_subset(v_P, n, rest, ys))
       })
 
-    def same_counts(v_P: Program, xs: List[BagEntry], ys: List[BagEntry]): Boolean =
+    def same_counts(v_P: Program, n: BigInt, xs: List[BagEntry], ys: List[BagEntry]): Boolean =
       ((xs) match {
         case Nil() => true
-        case Cons(BagEntry(x, n), rest) => ((same_count(v_P, ys, x) == n) && same_counts(v_P, rest, ys))
+        case Cons(BagEntry(x, k), rest) => ((same_count(v_P, n, ys, x) == k) && same_counts(v_P, n, rest, ys))
       })
 
-    def same_count(v_P: Program, ys: List[BagEntry], v: Value): BigInt =
+    def same_count(v_P: Program, n: BigInt, ys: List[BagEntry], v: Value): BigInt =
       ((ys) match {
         case Nil() => BigInt(0)
-        case Cons(BagEntry(y, n), rest) => (if (same_value(v_P, v, y)) {
-            (n + same_count(v_P, rest, v))
+        case Cons(BagEntry(y, k), rest) => (if (same_upto(v_P, n, v, y)) {
+            (k + same_count(v_P, n, rest, v))
           } else {
-            same_count(v_P, rest, v)
+            same_count(v_P, n, rest, v)
           })
       })
 
-    def same_entries_of(v_P: Program, xs: List[MapEntry], ys: List[MapEntry], e: Value): Boolean =
+    def same_entries_of(v_P: Program, n: BigInt, xs: List[MapEntry], ys: List[MapEntry], e: Value): Boolean =
       ((xs) match {
         case Nil() => true
-        case Cons(MapEntry(k, v), rest) => (same_entry(v_P, ys, e, k, v) && same_entries_of(v_P, rest, ys, e))
+        case Cons(MapEntry(k, v), rest) => (same_entry(v_P, n, ys, e, k, v) && same_entries_of(v_P, n, rest, ys, e))
       })
 
-    def same_entry(v_P: Program, ys: List[MapEntry], e: Value, k: Value, v: Value): Boolean =
+    def same_entry(v_P: Program, n: BigInt, ys: List[MapEntry], e: Value, k: Value, v: Value): Boolean =
       ((ys) match {
-        case Nil() => same_value(v_P, v, e)
-        case Cons(MapEntry(k2, v2), rest) => (if (same_value(v_P, k, k2)) {
-            same_value(v_P, v, v2)
+        case Nil() => same_upto(v_P, n, v, e)
+        case Cons(MapEntry(k2, v2), rest) => (if (same_upto(v_P, n, k, k2)) {
+            same_upto(v_P, n, v, v2)
           } else {
-            same_entry(v_P, rest, e, k, v)
+            same_entry(v_P, n, rest, e, k, v)
           })
       })
 

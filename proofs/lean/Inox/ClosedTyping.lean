@@ -446,7 +446,7 @@ theorem rel_comm_tys {O : Oracle} (hO : O.Sound) : ∀ q q', TRel q q' →
     refine ⟨id, hid, fun qa => ?_⟩
     simp only [retys, Oracle.rhsWith, Function.comp_id, call_with_tys f t2 t]
   | holds | pi_has_type | pi_terminates | sigma_has_type | params_have_types | prop_holds
-  | prop_fails | fails | ext_equal | congruent | same_value | assumption_holds | assumption_fails => simp [CQ] at hc
+  | prop_fails | fails | ext_equal | congruent | assumption_holds | assumption_fails => simp [CQ] at hc
 
 /-- A question at closed types is determined alike with its types moved to other bindings. -/
 theorem det_retys {O : Oracle} (hO : O.Sound) {q : Question} {β : Bool} (hc : CQ q = true)

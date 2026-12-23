@@ -1764,14 +1764,14 @@ theorem bind_all_stuck_of_length : ∀ (ids : List Id) (vs : List Value), vs.len
   | [], _ :: _, _ => by simp [bind_all]
   | _ :: _, [], _ => by simp [bind_all]
 
-theorem all_same_values_with_length {qa : Question → Bool} {P : Program} :
-    ∀ (xs ys : List Value), all_same_values_with O qa P xs ys = true → xs.length = ys.length
+theorem all_same_upto_with_length {qa : Question → Bool} {P : Program} {n : Int} :
+    ∀ (xs ys : List Value), all_same_upto_with O qa P n xs ys = true → xs.length = ys.length
   | [], [], _ => rfl
   | _ :: xs, _ :: ys, h => by
-    simp only [all_same_values_with, Bool.and_eq_true] at h
-    simp [all_same_values_with_length xs ys h.2]
-  | [], _ :: _, h => by simp [all_same_values_with] at h
-  | _ :: _, [], h => by simp [all_same_values_with] at h
+    simp only [all_same_upto_with, Bool.and_eq_true] at h
+    simp [all_same_upto_with_length xs ys h.2]
+  | [], _ :: _, h => by simp [all_same_upto_with] at h
+  | _ :: _, [], h => by simp [all_same_upto_with] at h
 
 /-- A closure applies alike to lists of arguments of the same length, where its body evaluates
 alike in all environments. -/
@@ -1811,13 +1811,14 @@ theorem congruent_of_const_det {P : Program} {ps : List Param} {body : Expr} {ce
     (hb : ∀ (qa : Question → Bool) n env env',
       eval_with O qa P true n env body = eval_with O qa P true n env' body)
     (hx : ∀ (qa : Question → Bool), (∀ r γ, O.Det r γ → qa r = γ) → ∀ n env x,
-      eval_with O qa P true n env body = .Ok x → qa (.same_value P x x) = true) :
+      eval_with O qa P true n env body = .Ok x → ∀ m, same_upto_with O qa P m x x = true) :
     O.Det (.congruent P (.ClosureV ps body cenv)) true := by
   apply Oracle.Det.step; intro qa hqa
   simp only [Oracle.rhsWith, decide_eq_true_eq]
   intro vs ws
-  by_cases hl : all_same_values_with O qa P vs ws = true
-  · have happ := apply_with_const (cenv := cenv) (ps := ps) (hb qa) (all_same_values_with_length vs ws hl)
+  by_cases hl : ∀ m, all_same_upto_with O qa P m vs ws = true
+  · have happ := apply_with_const (cenv := cenv) (ps := ps) (hb qa)
+      (all_same_upto_with_length (n := 0) vs ws (hl 0))
     by_cases hex : ∃ n x, apply_with O qa P true n (.ClosureV ps body cenv) vs = .Ok x
     · obtain ⟨n, x, h⟩ := hex
       obtain ⟨m, env, he⟩ := apply_with_ok_body h
@@ -1842,8 +1843,11 @@ theorem congruent_of_inert_det (hO : O.Sound) {P : Program} {ps : List Param} {b
   · intro qa hqa n env x h
     cases body <;> simp only [inert_expr, Bool.false_eq_true] at hb <;>
       simp only [eval_with, Result.Ok.injEq, reduceCtorEq] at h <;> subst h <;>
-      exact hqa _ _ (Oracle.Det.leaf fun _ _ => by
-        simp only [Oracle.rhsWith, decide_eq_true_eq]; exact ⟨0, by rw [hO.value_eq]; simp⟩)
+      exact fun _ => by
+        rw [same_upto_with.eq_def]
+        split
+        · rfl
+        · simp only [decide_eq_true_eq]; exact ⟨0, by rw [hO.value_eq]; simp⟩
 
 /-- Whether the function types of a program are partial (`PartialFunctions`), so that a function
 type has values whatever its result type. -/
