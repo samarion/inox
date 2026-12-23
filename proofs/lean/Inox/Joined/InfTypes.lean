@@ -12,6 +12,9 @@ infinitely many classes, as the function that always gives a value (`constV`) is
 each of them; or one of its parameters is of a first-order type with infinitely many values, and
 there are two classes of results, as the function that tells one value from the others (`testF`) is
 of another class for each value.
+
+A first-order type has infinitely many values where a part of its values has, or where it is a
+datatype whose values hold values of the same datatype (`nestTy`), such as the lists of a finite type.
 -/
 
 namespace Inox.Joined
@@ -238,6 +241,20 @@ theorem InfT.tuple {Ts Us : List Ty} {A : Ty} {xs ys : List Value}
 
 /-! ## The check of a type -/
 
+/-- The values of the type `T` can hold any value of the type `A`: they are values of `A`, or tuples,
+sets, maps and data that hold such values. -/
+def nestTy (cs : List Constructor) (ss : List ADTSort) (val : Ty → Bool) (A : Ty) : Nat → Ty → Bool
+  | 0, _ => false
+  | n + 1, T => tyBeq T A || match T with
+    | .TupleType Ts => Ts.all val && Ts.any (nestTy cs ss val A n)
+    | .SetType B => nestTy cs ss val A n B
+    | .MapType _ B => nestTy cs ss val A n B
+    | .ADTType s tps => cs.any fun
+      | .Constructor c _ _ => match ctorTys cs ss s tps c with
+        | some Fs => (erase_all Fs).all val && (erase_all Fs).any (nestTy cs ss val A n)
+        | none => false
+    | _ => false
+
 mutual
 /-- There are values of two classes at the type `T`, given the types `val` that have a value: found at a
 depth of at most `n`. -/
@@ -246,24 +263,28 @@ def twoTy (cs : List Constructor) (ss : List ADTSort) (val : Ty → Bool) : Nat 
   | n + 1, T => infTy cs ss val n T || match T with
     | .BooleanType => true
     | .TupleType Ts => Ts.all val && Ts.any (twoTy cs ss val n)
+    | .MapType A B => foTy ss (foSorts cs ss) (.MapType A B) && twoTy cs ss val n B
     | .FunctionType Ts U => Ts.all val && twoTy cs ss val n U
     | .SetType A => foTy ss (foSorts cs ss) A && val A
     | _ => false
 /-- There are values of infinitely many classes at the type `T`: numbers, strings and values of type
-parameters, tuples, sets and data of such values, and functions with such results, or that tell such
-arguments from each other. -/
+parameters, tuples, sets, maps and data of such values, data that can hold any other value of their
+type, and functions with such results, or that tell such arguments from each other. -/
 def infTy (cs : List Constructor) (ss : List ADTSort) (val : Ty → Bool) : Nat → Ty → Bool
   | 0, _ => false
   | n + 1, T => match T with
     | .IntegerType | .RealType | .StringType | .TypeParameter _ => true
     | .TupleType Ts => Ts.all val && Ts.any (infTy cs ss val n)
     | .SetType A => foTy ss (foSorts cs ss) A && infTy cs ss val n A
+    | .MapType A B => foTy ss (foSorts cs ss) (.MapType A B) && (infTy cs ss val n B ||
+      infTy cs ss val n A && twoTy cs ss val n B)
     | .FunctionType Ts U => Ts.all val && (infTy cs ss val n U ||
       twoTy cs ss val n U && Ts.any fun A => foTy ss (foSorts cs ss) A &&
         compTy (compSorts cs ss) A && infTy cs ss val n A)
     | .ADTType s tps => foTy ss (foSorts cs ss) (.ADTType s tps) && cs.any fun
       | .Constructor c _ _ => match ctorTys cs ss s tps c with
-        | some Fs => (erase_all Fs).all val && (erase_all Fs).any (infTy cs ss val n)
+        | some Fs => (erase_all Fs).all val && ((erase_all Fs).any (infTy cs ss val n) ||
+          val (.ADTType s tps) && (erase_all Fs).any (nestTy cs ss val (.ADTType s tps) n))
         | none => false
     | _ => false
 end
@@ -275,6 +296,7 @@ structure FnVals (O : Oracle) (P : Program) (ok : Ty → Prop) (val : Ty → Boo
   fo : ∀ {T v}, ok T → FoTy P T → TCV O P T v → SelfT O P T v
   tuple : ∀ {Ts}, ok (.TupleType Ts) → ∀ T ∈ Ts, ok T
   set : ∀ {A}, ok (.SetType A) → ok A
+  map : ∀ {A B}, ok (.MapType A B) → ok A ∧ ok B
   adt : ∀ {s tps c Fs}, ok (.ADTType s tps) → FoTy P (.ADTType s tps) →
     ctorTys (pCs P) (pSs P) s tps c = some Fs → ∀ F ∈ erase_all Fs, ok F
   fn : ∀ {Ts U}, ok (.FunctionType Ts U) → (∀ T ∈ Ts, ok T) ∧ ok U
@@ -318,6 +340,110 @@ omit [ByResults] in
 /-- A set of one value of type-checked closures is one. -/
 theorem tcv_single {A : Ty} {v : Value} (h : TCV O P A v) : TCV O P (.SetType A) (.SetV A [v]) :=
   .set (.cons h .nil) (by simp [storedOk, prims_distinct, mem_value])
+
+/-! ### Values that hold values -/
+
+omit [ByResults] in
+theorem canonD_adt_lt {c : Id} {t : List Ty} {xs : List Value} {v : Value} (h : v ∈ xs) :
+    sizeOf (canonD v) < sizeOf (canonD (.ADTV c t xs)) := by
+  have := List.sizeOf_lt_of_mem (List.mem_map_of_mem (f := canonD) h)
+  simp only [canonD, canonDs_eq_map, Value.ADTV.sizeOf_spec]
+  omega
+
+omit [ByResults] in
+theorem canonD_tuple_lt {xs : List Value} {v : Value} (h : v ∈ xs) :
+    sizeOf (canonD v) < sizeOf (canonD (.TupleV xs)) := by
+  have := List.sizeOf_lt_of_mem (List.mem_map_of_mem (f := canonD) h)
+  simp only [canonD, canonDs_eq_map, Value.TupleV.sizeOf_spec]
+  omega
+
+open Classical in
+omit [ByResults] in
+theorem canonD_single_lt {t : Ty} {v : Value} : sizeOf (canonD v) < sizeOf (canonD (.SetV t [v])) := by
+  simp only [canonD, Value.SetV.sizeOf_spec]
+  have := List.sizeOf_lt_of_mem ((sortV_perm _).mem_iff.mpr (List.mem_dedup.mpr
+    (show canonD v ∈ canonDs [v] by simp [canonDs])))
+  omega
+
+omit [ByResults] in
+theorem canonD_dflt_lt {k t : Ty} {v : Value} : sizeOf (canonD v) < sizeOf (canonD (.MapV k t [] v)) := by
+  simp only [canonD, Value.MapV.sizeOf_spec]
+  omega
+
+omit [ByResults] in
+/-- A map without entries, of type-checked closures, is one. -/
+theorem tcv_dflt {A B : Ty} {v : Value} (h : TCV O P B v) : TCV O P (.MapType A B) (.MapV A B [] v) :=
+  .map .nil h ⟨by simp [storedOk, map_keys, prims_distinct], rfl⟩
+
+omit [ByResults] in
+theorem forall₂_tcvl {xs : List Value} {Ts : List Ty} (h : List.Forall₂ (fun x T => TCV O P T x) xs Ts) :
+    TCVL O P Ts xs := by
+  induction h with
+  | nil => exact .nil
+  | cons h _ ih => exact .cons h ih
+
+/-- Data one of whose fields can hold any value of the type `A`: a larger one for each. -/
+theorem nestTy_ctor (hV : FnVals O P ok val) {A : Ty} {n : Nat} {s c : Id} {tps Fs : List Ty}
+    (hk : ok (.ADTType s tps)) (hF : FoTy P (.ADTType s tps))
+    (hFs : ctorTys (pCs P) (pSs P) s tps c = some Fs)
+    (h : (erase_all Fs).all val = true ∧ (erase_all Fs).any (nestTy (pCs P) (pSs P) val A n) = true)
+    (ih : ∀ T, ok T → FoTy P T → nestTy (pCs P) (pSs P) val A n T = true → ∀ v, TCV O P A v →
+      ∃ w, TCV O P T w ∧ sizeOf (canonD v) ≤ sizeOf (canonD w)) (v : Value) (hv : TCV O P A v) :
+    ∃ w, TCV O P (.ADTType s tps) w ∧ sizeOf (canonD v) < sizeOf (canonD w) := by
+  obtain ⟨B, hB, hi⟩ := List.any_eq_true.mp h.2
+  have hk' := hV.adt hk hF hFs
+  obtain ⟨Us, Vs, xs, ys, he, hx, hy⟩ := hV.around hk' h.1 hB
+  obtain ⟨w, hw, hl⟩ := ih B (hk' B hB) (foTys_mem (ctorTys_foTys hFs hF) B hB) hi v hv
+  exact ⟨.ADTV c tps (xs ++ w :: ys), .adt hFs (he ▸ forall₂_tcvl (List.rel_append
+    (hx.imp fun _ _ h => h.tcv) (.cons hw (hy.imp fun _ _ h => h.tcv)))) rfl,
+    Nat.lt_of_le_of_lt hl (canonD_adt_lt (by simp))⟩
+
+/-- A first-order type where each value has a larger one has infinitely many classes. -/
+theorem InfT.grow {T : Ty} (hT : FoTy P T) (hs : ∀ {v}, TCV O P T v → SelfT O P T v) {v : Value}
+    (hv : TCV O P T v) (h : ∀ v, TCV O P T v → ∃ w, TCV O P T w ∧ sizeOf (canonD v) < sizeOf (canonD w)) :
+    InfT O P T := by
+  choose f hf hl using h
+  let g : Nat → { v // TCV O P T v } := fun n => n.rec ⟨v, hv⟩ fun _ v => ⟨f v.1 v.2, hf v.1 v.2⟩
+  have hm : StrictMono fun n => sizeOf (canonD (g n).1) :=
+    strictMono_nat_of_lt_succ fun n => hl (g n).1 (g n).2
+  exact .fo hT (g := fun n => (g n).1) (fun n => hs (g n).2) fun m n h => hm.injective (by simp only [h])
+
+/-- What `nestTy` finds: a value of the type `T` for each value of the type `A`, whose normal form is not
+smaller. -/
+theorem nestTy_sound (hV : FnVals O P ok val) {A : Ty} : ∀ n T, ok T → FoTy P T →
+    nestTy (pCs P) (pSs P) val A n T = true → ∀ v, TCV O P A v →
+      ∃ w, TCV O P T w ∧ sizeOf (canonD v) ≤ sizeOf (canonD w) := by
+  intro n
+  induction n with
+  | zero => intro T _ _ h; simp [nestTy] at h
+  | succ n ih =>
+    intro T hk hF h v hv
+    simp only [nestTy, Bool.or_eq_true] at h
+    rcases h with h | h
+    · obtain rfl := tyBeq_eq _ _ h
+      exact ⟨v, hv, Nat.le_refl _⟩
+    cases T <;> simp only [Bool.false_eq_true, Bool.and_eq_true] at h
+    case TupleType Ts =>
+      obtain ⟨B, hB, hi⟩ := List.any_eq_true.mp h.2
+      obtain ⟨Us, Vs, xs, ys, rfl, hx, hy⟩ := hV.around (hV.tuple hk) h.1 hB
+      obtain ⟨w, hw, hl⟩ := ih B (hV.tuple hk B hB) (foTys_mem (by simpa [FoTy, foTy] using hF) B hB) hi v hv
+      exact ⟨.TupleV (xs ++ w :: ys),
+        .tuple (forall₂_tcvl (List.rel_append (hx.imp fun _ _ h => h.tcv) (.cons hw (hy.imp fun _ _ h => h.tcv)))),
+        Nat.le_of_lt (Nat.lt_of_le_of_lt hl (canonD_tuple_lt (by simp)))⟩
+    case SetType B =>
+      obtain ⟨w, hw, hl⟩ := ih B (hV.set hk) (by simpa [FoTy, foTy] using hF) h v hv
+      exact ⟨_, tcv_single hw, Nat.le_of_lt (Nat.lt_of_le_of_lt hl canonD_single_lt)⟩
+    case MapType K B =>
+      have hF : FoTy P K ∧ FoTy P B := by simpa [FoTy, foTy] using hF
+      obtain ⟨w, hw, hl⟩ := ih B (hV.map hk).2 hF.2 h v hv
+      exact ⟨_, tcv_dflt hw, Nat.le_of_lt (Nat.lt_of_le_of_lt hl canonD_dflt_lt)⟩
+    case ADTType s tps =>
+      obtain ⟨⟨c, _, _⟩, -, h⟩ := List.any_eq_true.mp h
+      split at h
+      · next Fs hFs =>
+        obtain ⟨w, hw, hl⟩ := nestTy_ctor hV hk hF hFs (by simpa using h) (fun B hB hBF => ih B hB hBF) v hv
+        exact ⟨w, hw, Nat.le_of_lt hl⟩
+      · cases h
 
 /-- What `infTy` and `twoTy` find. -/
 theorem infTy_sound (hO : O.Sound) {P' : Program} (hTW : O.TypingWF P') (hV : FnVals O P ok val) :
@@ -370,15 +496,38 @@ theorem infTy_sound (hO : O.Sound) {P' : Program} (hTW : O.TypingWF P') (hV : Fn
         obtain ⟨y, hy, e⟩ := (canonD_set_eq.mp he).1 _ (.head _)
         obtain rfl := List.mem_singleton.mp hy
         exact .step ⟨hg m, hg n, .inl (both_fo h.1 (tcv_valTy (hg m).tcv) (tcv_valTy (hg n).tcv) e.symm)⟩
+      case MapType A B =>
+        obtain ⟨hF, h⟩ := h
+        have hF' : FoTy P A ∧ FoTy P B := by simpa [FoTy, foTy] using hF
+        rcases h with h | ⟨h, h2⟩
+        · obtain ⟨g, hg, hi⟩ := (ih B (hV.map hk).2).1 h
+          exact .fo hF (g := fun n => .MapV A B [] (g n)) (fun n => hV.fo hk hF (tcv_dflt (hg n).tcv))
+            fun m n he => hi m n (.step ⟨hg m, hg n, .inl (both_fo hF'.2 (tcv_valTy (hg m).tcv)
+              (tcv_valTy (hg n).tcv) (canonD_map_eq.mp he).1)⟩)
+        · obtain ⟨g, hg, hi⟩ := (ih A (hV.map hk).1).1 h
+          obtain ⟨a, b, ha, hb, hab⟩ := (ih B (hV.map hk).2).2 h2
+          have hab : canonD a ≠ canonD b := fun e => hab (.step ⟨ha, hb, .inl (both_fo hF'.2
+            (tcv_valTy ha.tcv) (tcv_valTy hb.tcv) e)⟩)
+          refine .fo hF (g := fun n => .MapV A B [.MapEntry (g n) a] b) (fun n => hV.fo hk hF
+            (.map (.cons (hg n).tcv ha.tcv .nil) hb.tcv
+              ⟨by simp [storedOk, map_keys, prims_distinct, mem_value], rfl⟩)) fun m n he => hi m n ?_
+          have e : canonD (g m) = canonD (g n) := by
+            simpa [canonD, canonDE, firstKeys, sortE, entryVal, hab] using he
+          exact .step ⟨hg m, hg n, .inl (both_fo hF'.1 (tcv_valTy (hg m).tcv) (tcv_valTy (hg n).tcv) e)⟩
       case ADTType s tps =>
         obtain ⟨hF, h⟩ := h
         obtain ⟨⟨c, _, _⟩, -, h⟩ := List.any_eq_true.mp h
         split at h
         · next Fs hFs =>
-          simp only [Bool.and_eq_true] at h
-          obtain ⟨A, hA, hi⟩ := List.any_eq_true.mp h.2
+          simp only [Bool.and_eq_true, Bool.or_eq_true] at h
+          obtain ⟨hv, h | ⟨hs, h⟩⟩ := h
+          rotate_left
+          · obtain ⟨v, hs⟩ := hV.value hk hs
+            exact .grow hF (hV.fo hk hF) hs.tcv
+              (nestTy_ctor hV hk hF hFs ⟨hv, h⟩ (nestTy_sound hV n))
+          obtain ⟨A, hA, hi⟩ := List.any_eq_true.mp h
           have hk' := hV.adt hk hF hFs
-          obtain ⟨Us, Vs, xs, ys, he, hx, hy⟩ := hV.around hk' h.1 hA
+          obtain ⟨Us, Vs, xs, ys, he, hx, hy⟩ := hV.around hk' hv hA
           have hAF : FoTy P A := foTys_mem (ctorTys_foTys hFs hF) A hA
           obtain ⟨g, hg, hi⟩ := (ih A (hk' A hA)).1 hi
           refine .fo hF (g := fun n => .ADTV c tps (xs ++ g n :: ys)) (fun n => hV.fo hk hF
@@ -426,6 +575,12 @@ theorem infTy_sound (hO : O.Sound) {P' : Program} (hTW : O.TypingWF P') (hV : Fn
         hV.fo hk hF (.set .nil (by simp [storedOk, prims_distinct])), fun h => ?_⟩
       obtain ⟨y, hy, -⟩ := (canonD_set_eq.mp (csame_fo hF h)).1 _ (.head _)
       cases hy
+    case MapType A B =>
+      obtain ⟨a, b, ha, hb, hab⟩ := (ih B (hV.map hk).2).2 h.2
+      have hF : FoTy P (.MapType A B) := h.1
+      have hF' : FoTy P A ∧ FoTy P B := by simpa [FoTy, foTy] using hF
+      exact ⟨_, _, hV.fo hk hF (tcv_dflt ha.tcv), hV.fo hk hF (tcv_dflt hb.tcv), fun h => hab (.step ⟨ha, hb,
+        .inl (both_fo hF'.2 (tcv_valTy ha.tcv) (tcv_valTy hb.tcv) (canonD_map_eq.mp (csame_fo hF h)).1)⟩)⟩
     case FunctionType Ts U =>
       obtain ⟨xs, hx⟩ := hV.values (hV.fn hk).1 h.1
       obtain ⟨a, b, ha, hb, hab⟩ := (ih U (hV.fn hk).2).2 h.2
@@ -445,6 +600,7 @@ theorem fnVals_off (hO : O.Sound) (hTW : O.TypingWF P) (off : ¬ByResults.on) :
     fo := fun _ _ h => hs h
     tuple := fun h T hT => forall_of_erase_all (by simpa [erase] using h) T hT
     set := fun h => by simpa [erase] using h
+    map := fun h => by simpa [erase] using h
     adt := fun _ _ _ F hF => forall_of_erase_all (erase_all_erase_all _) F hF
     fn := fun h => by
       simp only [erase, Ty.FunctionType.injEq] at h
@@ -554,6 +710,11 @@ theorem fnVals_on (hO : O.Sound) (hTW : O.TypingWF P) :
     tuple := fun h T hT => ⟨forall_of_erase_all (by simpa [erase] using h.1) T hT, by
       have := h.2; simp only [perTy, perTys_iff] at this; exact this T hT⟩
     set := fun {A} h => ⟨by simpa [erase] using h.1, perTy_of_fo A (by simpa [perTy, foTy] using h.2)⟩
+    map := fun {A B} h => by
+      have hF : foTy (pSs P) (foSorts (pCs P) (pSs P)) A = true ∧ foTy (pSs P) (foSorts (pCs P) (pSs P)) B = true := by
+        simpa [perTy, foTy] using h.2
+      have hE : erase A = A ∧ erase B = B := by simpa [erase] using h.1
+      exact ⟨⟨hE.1, perTy_of_fo A hF.1⟩, hE.2, perTy_of_fo B hF.2⟩
     adt := fun _ hF hFs F hF' => ⟨forall_of_erase_all (erase_all_erase_all _) F hF',
       perTy_of_fo F (foTys_mem (ctorTys_foTys hFs hF) F hF')⟩
     fn := fun h => ⟨fun T hT => ⟨forall_of_erase_all (hfn h).1.1 T hT, perTys_iff.mp (hfn h).2.1 T hT⟩,
