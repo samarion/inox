@@ -58,29 +58,29 @@ theorem value_eq_scalar_fuel (hO : O.Sound) {n m : Int} {a b : Value}
 
 set_option linter.unusedSimpArgs false in
 /-- An expression of `fuelFree` evaluates alike at any fuel. -/
-theorem fevalA_fuelFree (hO : O.Sound) {env : Env} (n m : Int) :
-    ∀ {e : Expr}, fuelFree e = true → fevalA A G O P n env e = fevalA A G O P m env e
+theorem fevalA_fuelFree (hO : O.Sound) {A' : Asm} {env : Env} (n m : Int) :
+    ∀ {e : Expr}, fuelFree e = true → fevalA A G O P n env e = fevalA A' G O P m env e
   | .Variable _, _ | .IntegerLiteral _, _ | .BooleanLiteral _, _ => by simp only [fevalA]
   | .Plus a b, h | .Minus a b, h | .Times a b, h | .Division a b, h | .Remainder a b, h
   | .Modulo a b, h | .LessThan a b, h | .GreaterThan a b, h | .LessEquals a b, h
   | .GreaterEquals a b, h | .Implies a b, h | .Assume a b, h => by
     simp only [fuelFree, Bool.and_eq_true] at h
-    simp only [fevalA, feval_boolA, feval_intA, fevalA_fuelFree hO n m h.1,
-      fevalA_fuelFree hO n m h.2]
+    simp only [fevalA, feval_boolA, feval_intA, fevalA_fuelFree (A' := A') hO n m h.1,
+      fevalA_fuelFree (A' := A') hO n m h.2]
   | .UMinus a, h | .Not a, h => by
     simp only [fuelFree] at h
-    simp only [fevalA, feval_boolA, feval_intA, fevalA_fuelFree hO n m h]
+    simp only [fevalA, feval_boolA, feval_intA, fevalA_fuelFree (A' := A') hO n m h]
   | .IfExpr c a b, h => by
     simp only [fuelFree, Bool.and_eq_true] at h
-    simp only [fevalA, feval_boolA, fevalA_fuelFree hO n m h.1.1, fevalA_fuelFree hO n m h.1.2,
-      fevalA_fuelFree hO n m h.2]
+    simp only [fevalA, feval_boolA, fevalA_fuelFree (A' := A') hO n m h.1.1, fevalA_fuelFree (A' := A') hO n m h.1.2,
+      fevalA_fuelFree (A' := A') hO n m h.2]
   | .Equals a b, h => by
     simp only [fuelFree, Bool.and_eq_true, Bool.or_eq_true] at h
     obtain ⟨⟨ha, hb⟩, hs⟩ := h
-    simp only [fevalA, fevalA_fuelFree hO n m ha, fevalA_fuelFree hO n m hb]
-    cases hva : fevalA A G O P m env a with
+    simp only [fevalA, fevalA_fuelFree (A' := A') hO n m ha, fevalA_fuelFree (A' := A') hO n m hb]
+    cases hva : fevalA A' G O P m env a with
     | Ok wa =>
-      cases hvb : fevalA A G O P m env b with
+      cases hvb : fevalA A' G O P m env b with
       | Ok wb =>
         simp only
         rw [value_eq_scalar_fuel hO (m := m) (by
@@ -89,5 +89,20 @@ theorem fevalA_fuelFree (hO : O.Sound) {env : Env} (n m : Int) :
           · exact .inr (fevalA_scalarOut hs hvb))]
       | _ => rfl
     | _ => rfl
+
+/-- Expressions of `fuelFree` evaluate alike at any fuel, with any assignment. -/
+theorem feval_listA_fuelFree (hO : O.Sound) {A' : Asm} {env : Env} (n m : Int) :
+    ∀ {es : List Expr}, (∀ e ∈ es, fuelFree e = true) →
+      feval_listA A G O P n env es = feval_listA A' G O P m env es
+  | [], _ => by simp only [feval_listA]
+  | e :: es, h => by
+    simp only [feval_listA, fevalA_fuelFree (A' := A') hO n m (h e (.head _)),
+      feval_listA_fuelFree (A' := A') hO n m fun x hx => h x (.tail _ hx)]
+
+/-- A tuple of expressions of `fuelFree` evaluates alike at any fuel, with any assignment. -/
+theorem fevalA_tuple_fuelFree (hO : O.Sound) {A' : Asm} {env : Env} (n m : Int) {es : List Expr}
+    (h : ∀ e ∈ es, fuelFree e = true) :
+    fevalA A G O P n env (.Tuple es) = fevalA A' G O P m env (.Tuple es) := by
+  simp only [fevalA, feval_listA_fuelFree (A' := A') hO n m h]
 
 end Inox.FMono

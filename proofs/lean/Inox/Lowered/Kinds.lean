@@ -1188,6 +1188,11 @@ structure LSig where
   under partial functions (`lowers_back`), as no quantifier is assumed that may diverge at an
   instance that the query skips -/
   propAsm : Bool := true
+  /-- the lemmas of the input, functions whose bodies are propositions under assumptions, with the
+  functions of the query that they are lowered to, whose bodies assume what the lemmas state and
+  give `true`, and the kinds of their parameters: their calls are of the kind `.truth`
+  (`Source.lem`) -/
+  lemmas : Id → Option (Id × List LK) := fun _ => none
   /-- the typing symbols of the program of Logos of integers, with the types of the input whose
   typing at integers the graph answers them by (`hTI`) -/
   tysI : Id → Option Ty := fun _ => none
