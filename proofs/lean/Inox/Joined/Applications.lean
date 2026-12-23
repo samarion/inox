@@ -7339,12 +7339,14 @@ theorem param_ids_types_length : ∀ ps : List Param, (param_ids ps).length = (p
 /-- The arguments of parameters of types of `argL` are of them, whatever the refinements. -/
 theorem argOfs_argL {O : Oracle} {R : InputRead} {S : List Id} {A : Insts}
     {τ : List (Id × Id)} {ds : Insts} {fo : Ty → Bool}
+    {Tk : Id → List Ty → Option (Id × List LK)}
+    {E : Id → Bool} (hR : RichIn ds R.ctors R.sorts Tk E fo)
     (hS : S.all (plainSort R.ctors R.sorts S A) = true)
     (hfo : ∀ T, fo T = true → FoTy R.program (erase T)) {vs : List Value} {Ts : List Ty} (hT : ∀ T ∈ Ts, argL S A τ ds fo T = true)
     (h : List.Forall₂ (fun v T => OfTy R.ctors R.sorts T v) vs Ts) :
     List.Forall₂ (ArgOf O R) vs Ts :=
   Inox.Bridge.forall₂_imp_mem2 h fun _ _ T hm hv =>
-    ⟨hv, (argL_tcv (O := O) (P := R.program) hS hfo T (hT T hm) hv).1⟩
+    ⟨hv, (argL_tcv (O := O) (P := R.program) hR hS hfo T (hT T hm) hv).1⟩
 
 theorem paramSyms_mem {L : Link} {R : InputRead} : ∀ {Ts : List Ty} {ts : List (Option Id)},
     L.paramSyms R Ts = some ts → ∀ t, some t ∈ ts → ∃ T, L.paramSym R T = some (some t)
@@ -7525,13 +7527,13 @@ theorem ref_holds {O : Oracle} (hO : O.Sound) (hR : O.Respects) {R : InputRead} 
       Prod.mk.injEq] at hg
     obtain ⟨rfl, -⟩ := hg
     rw [hks] at hHas
-    have hpr := argLs_ofTys (dsIn_link L R) (plainSorts_ok L R) (argLs_iff.mpr hbase) hHas
+    have hpr := argLs_ofTys (fo := R.fo) (dsIn_link L R) (richIn_link L R fun _ h => h) (plainSorts_ok L R) (argLs_iff.mpr hbase) hHas
     obtain ⟨bs, hbs⟩ : ∃ bs, bind_all (param_ids ps) vs = .Ok bs := by
       refine Inox.Bridge.bind_all_ok ?_
       have h1 := hpr.length_eq
       rw [h1]
       exact (param_ids_types_length ps)
-    have hargs := argOfs_argL (O := O) (plainSorts_ok L R) (fun _ h => h) hbase hpr
+    have hargs := argOfs_argL (O := O) (richIn_link L R fun _ h => h) (plainSorts_ok L R) (fun _ h => h) hbase hpr
     have hof := (unint_answer hO hTW hit hfm hargs hv).1
     -- the refinement holds where the arguments are of the types of the parameters, and in total mode
     have hheld : (R.total = true ∨ O.params_have_types R.program (.Env [] []) vs ps = true) →
@@ -11537,7 +11539,7 @@ theorem laVal_has {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps} {L
     (hAWw : ∀ y T, (L.wkeys R).lookup y = some T → AW'.lookup y = AW.lookup y)
     {q : Id × Id} (hq : LaOk R r L q) (hcg : L.capG R q.1 = none)
     (hng : L.ωg.any (·.2 == q.2) = false)
-    (hek : eqKind (L.sig R).eqSorts (valK L.τ (L.ds R) (L.ltTy q.1)) = true)
+    (hek : eqKind (L.sig R).injSorts (valK L.τ (L.ds R) (L.ltTy q.1)) = true)
     (hcd : L.capData R (L.ltTy q.1) = true)
     (hpre : ∀ w, L.pre q.2 = some q.1 → lookup_var bs q.1 = .Ok w →
       L.capData R (L.ltTy q.1) = true →
@@ -13100,7 +13102,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
           gfFn_eq_sem hO hb hsv⟩
       · cases h
     have hAppSem := app_link_sem (cd := cd) (CT := linkCT O cd R L) hO hTW hCC rfl hdm hψ hψr hgtc hwac
-      hC.ctorInj (dataFo_link hC)
+      hC.ctorInj (dataFo_link L R)
     have hGFs : SemCalls (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O R.program (L.sig R) (codesT O R.program cd)
         (CodeTy O R L) (linkCT O cd R L) :=
       ⟨hGFs0, hAppSem, fun f g hfg => by

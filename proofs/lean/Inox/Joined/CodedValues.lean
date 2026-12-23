@@ -179,7 +179,7 @@ theorem coded_of_argL (hS : S.all (plainSort (pCs P) (pSs P) S A) = true)
     rw [erase_refinement] at tx ⊢
     exact coded_of_argL hS hfo T h tx h1
   | .ADTType s Us, h, k, x, a, tx, h1 => by
-    simp only [argL, Bool.or_eq_true, Bool.and_eq_true (x := ds.rich s Us)] at h
+    simp only [argL, Bool.or_eq_true, Bool.and_eq_true (ds.rich s Us)] at h
     rcases h with h | h
     · exact .same (sameTy_plain hS (T := .ADTType s Us) (by simpa only [plainField] using h)) h1
     · exact .fo (hfo _ h.2) h1
@@ -416,12 +416,12 @@ theorem coded_of_clo (hS : L.CloSorts R S) : ∀ (n : Nat) (U : Ty) {x a : Value
     simp only [ctorTys, hlc, hsl] at hF'
     split at hF'
     · cases hF'
-      rw [instFields_eq, instFieldsA_of (A := L.ins R) hsl] at h1
+      rw [instFields_eq, instFieldsA_of (A := L.ins R) hsl] at h2
       obtain ⟨hmem, _, _, e⟩ := Inox.Simplified.lookup_ctor_mem hlc
       cases e
       simp only [Value.ADTV.sizeOf_spec] at hs
       exact codeds_of_clo (coded_of_clo hS n) (clo_notRich hS) i hri _ _
-        (fun x hx => by have := List.sizeOf_lt_of_mem hx; omega) (hcs _ _ hmem) tx h1
+        (fun x hx => by have := List.sizeOf_lt_of_mem hx; omega) (hcs _ _ hmem) txs h2
     · cases hF'
   | _ + 1, .UnitType, _, _, _, hp, _, _ | _ + 1, .CharType, _, _, _, hp, _, _
   | _ + 1, .RealType, _, _, _, hp, _, _ | _ + 1, .StringType, _, _, _, hp, _, _
@@ -509,9 +509,9 @@ theorem coded_of_argN
     simp only [erase] at tx ⊢
     refine coded_of_classOk ?_ tx h1
     simp only [Link.classOk, ck, Bool.or_eq_true, Bool.and_eq_true]
-    exact .inl ⟨⟨by rw [argL_argK ha]; exact argL_foK (E := L.foE R) (dsIn_link L R)
-      (fun i h => Bool.or_eq_true_iff.mpr (.inl h))
-      (richIn_link L R (fo := R.fo) fun _ h => h).el (plainSorts_erased hS) ha, hkt⟩, hk⟩
+    have hfa := argL_foK (E := L.foE R) (dsIn_link L R) (fun i h => Bool.or_eq_true_iff.mpr (.inl h))
+      (richIn_link L R (fo := R.fo) fun _ h => h).el (plainSorts_erased hS) ha
+    exact .inl ⟨⟨by rw [argL_argK ha]; exact hfa, hkt⟩, hk⟩
   | .ADTType s Us, hT, x, a, tx, h1 => by
     simp only [Link.argN, Bool.or_eq_true, Bool.and_eq_true] at hT
     rcases hT with hT | ⟨-, hk⟩

@@ -772,7 +772,7 @@ theorem argL_val {A : Insts} {cs : List Constructor} {ss : List ADTSort}
     exact ⟨this.1, .tuple this.2⟩
   | .SigmaType ps U, h, x, hx => by
     obtain ⟨xs, rfl⟩ : ∃ xs, x = .TupleV xs := by cases hx; exact ⟨_, rfl⟩
-    have := argLs_vals hS _ (argL_sigma h) (ofTy_sigma.mp hx)
+    have := argLs_vals hR hS _ (argL_sigma h) (ofTy_sigma.mp hx)
     rw [erase_sigma]
     simp only [valTy]
     exact ⟨this.1, .tuple this.2⟩
@@ -871,7 +871,7 @@ theorem argL_tcv {O : Oracle} {P : Program} {A : Insts}
     exact ⟨.tuple this.1, .tuple this.2⟩
   | .SigmaType ps U, h, x, hx => by
     obtain ⟨xs, rfl⟩ : ∃ xs, x = .TupleV xs := by cases hx; exact ⟨_, rfl⟩
-    have := argLs_tcvl (O := O) hS hfo _ (argL_sigma h) (ofTy_sigma.mp hx)
+    have := argLs_tcvl (O := O) hR hS hfo _ (argL_sigma h) (ofTy_sigma.mp hx)
     rw [erase_sigma]
     exact ⟨.tuple this.1, .tuple this.2⟩
   | .IntegerType, h, x, hx | .BooleanType, h, x, hx | .UnitType, h, x, hx | .CharType, h, x, hx

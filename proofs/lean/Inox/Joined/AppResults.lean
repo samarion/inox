@@ -718,7 +718,7 @@ theorem argsFit_sound (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program
 the query are the same. -/
 def resultApart (R : InputRead) (r : TermSteps) (L : Link) (U : Ty) (k : LK) (A : Ty) : Bool :=
   let P := linkPred R r L
-  eqKindT (L.sig R).eqSorts k && hasK P.atomH P.depth [] U k &&
+  eqKindT (L.sig R).injSorts k && hasK P.atomH P.depth [] U k &&
     hasK P.atomH P.depth [] (erase U) k && plainQField (plainDatas (dataOf r)) A &&
     (plainDatas (dataOf r)).all (plainData (dataOf r) (plainDatas (dataOf r)))
 
