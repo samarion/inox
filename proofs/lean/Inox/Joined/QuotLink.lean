@@ -25,10 +25,11 @@ open Inox.Simplified (OfTy OfTys substParams)
 open Inox.Encoded (FunIn)
 
 /-- The link lowers no function values but the variables of the input and the closures of the lambdas
-that it names by codes (`Link.lc`), no uninterpreted functions, no merges of maps, no operations on
+that it names by codes (`Link.lc`), which the dispatchers of the variables or those that the certificate
+states (`Link.wa`) apply, no uninterpreted functions, no merges of maps, no operations on
 floating-point numbers, no typing symbols and no refinements of results. -/
 def Link.firstOrder (L : Link) : Bool :=
-  L.ψr.isEmpty && L.gt.isEmpty && L.wa.isEmpty && L.υ.isEmpty && L.gf.isEmpty &&
+  L.ψr.isEmpty && L.gt.isEmpty && L.υ.isEmpty && L.gf.isEmpty &&
   L.lm.isEmpty && L.lf.isEmpty && L.tys.isEmpty && L.ur.isEmpty && L.mg.isEmpty &&
   L.cs.isEmpty && L.fps.isEmpty && L.nf.isEmpty && L.typFns.isEmpty && L.qf.isEmpty &&
   L.fnT.isEmpty
@@ -36,7 +37,7 @@ def Link.firstOrder (L : Link) : Bool :=
 theorem Link.sig_firstOrder {L : Link} (h : L.firstOrder = true) (R : InputRead) :
     ApplyLams (L.sig R) := by
   simp only [Link.firstOrder, Bool.and_eq_true, List.isEmpty_iff] at h
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, -⟩, -⟩, hυ⟩, hgf⟩, -⟩, -⟩, htys⟩, hur⟩, hmg⟩, hcs⟩,
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, -⟩, hυ⟩, hgf⟩, -⟩, -⟩, htys⟩, hur⟩, hmg⟩, hcs⟩,
     hfps⟩, hnf⟩, htf⟩, hqf⟩, -⟩ := h
   exact {
     tenv := rfl
@@ -56,20 +57,29 @@ theorem Link.sig_firstOrder {L : Link} (h : L.firstOrder = true) (R : InputRead)
     typFns := htf
     qfn := fun T => by simp [Link.sig, Link.qfn, Link.qfTy, hqf] }
 
-/-- The dispatchers of such a link are those of the variables of the input. -/
+/-- The dispatchers of such a link are those of the variables of the input and those that the
+certificate states (`Link.wa`). -/
 theorem Link.apps_firstOrder {L : Link} (h : L.firstOrder = true) {R : InputRead} {g : Id}
-    {p : List LK × LK} (hg : (L.sig R).apps g = some p) : ∃ x, (x, g) ∈ L.ψ := by
+    {p : List LK × LK} (hg : (L.sig R).apps g = some p) :
+    (∃ x, (x, g) ∈ L.ψ) ∨ ∃ T, (g, T) ∈ L.wa := by
   simp only [Link.firstOrder, Bool.and_eq_true, List.isEmpty_iff] at h
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hψr, hgt⟩, hwa⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩ := h
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hψr, hgt⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩ := h
   obtain ⟨-, hg⟩ := sig_apps_inv hg
   obtain ⟨T, hT, -⟩ := Option.bind_eq_some_iff.mp hg
-  unfold Link.appTy at hT
-  split at hT
-  · next x g' hf =>
-    have h1 := List.mem_of_find?_eq_some hf
-    have h2 : g' = g := by simpa using List.find?_some hf
-    exact ⟨x, h2 ▸ h1⟩
-  · simp [hψr, hgt, hwa] at hT
+  rcases appTy_cases hT with ⟨x, hf, -⟩ | ⟨-, x, -, hf, -⟩ | ⟨-, -, hgl⟩ | ⟨-, -, -, hwl⟩
+  · have h1 := List.mem_of_find?_eq_some hf
+    exact .inl ⟨x, h1⟩
+  · rw [hψr] at hf; cases hf
+  · rw [hgt] at hgl; cases hgl
+  · exact .inr ⟨T, Inox.Lowered.mem_of_lookup hwl⟩
+
+/-- The dispatchers of such a link, as a list. -/
+theorem Link.apps_disp {L : Link} (h : L.firstOrder = true) {R : InputRead} {g : Id}
+    {p : List LK × LK} (hg : (L.sig R).apps g = some p) :
+    g ∈ L.ψ.map Prod.snd ++ L.wa.map Prod.fst := by
+  rcases L.apps_firstOrder h hg with ⟨x, hx⟩ | ⟨T, hx⟩
+  · exact List.mem_append_left _ (List.mem_map.mpr ⟨_, hx, rfl⟩)
+  · exact List.mem_append_right _ (List.mem_map.mpr ⟨_, hx, rfl⟩)
 
 /-- The variables of the query. -/
 abbrev queryVars (r : TermSteps) : List (Id × Ty) :=
@@ -87,7 +97,7 @@ def coreVars (r : TermSteps) : List (Id × Ty) :=
 the input has no function for them: the typing symbols. -/
 def typingSyms (r : TermSteps) (L : Link) : List Id :=
   ((freeSigs r).filter fun s => !s.app && !s.fail && s.params.length == 1 && (s.ret matches .BooleanType) &&
-    L.φ.all (·.2 != s.name) && L.ψ.all (·.2 != s.name) &&
+    L.φ.all (·.2 != s.name) && L.ψ.all (·.2 != s.name) && L.wa.all (·.1 != s.name) &&
     L.quots.all fun Q => Q.abs.all (·.2.2 != s.name)).map (·.name)
 
 /-- The constraint `q'` of the query without the typings that it assumes. -/
@@ -590,7 +600,7 @@ theorem typingSyms_true (hsrc : sourceCheck r = true) {G : Graph} {g : Id}
   obtain ⟨s, hs, rfl⟩ := List.mem_map.mp hg
   obtain ⟨hs, h⟩ := List.mem_filter.mp hs
   simp only [Bool.and_eq_true, Bool.not_eq_true', beq_iff_eq, List.all_eq_true, bne_iff_ne] at h
-  obtain ⟨⟨⟨⟨⟨⟨ha, hf⟩, hl⟩, hr⟩, hφ⟩, -⟩, -⟩ := h
+  obtain ⟨⟨⟨⟨⟨⟨⟨ha, hf⟩, hl⟩, hr⟩, hφ⟩, -⟩, -⟩, -⟩ := h
   simp only [sourceCheck, Bool.and_eq_true] at hsrc
   have hnd := (sigOk_of_check (dataOk_of_check hsrc.1.1.1.1) (foData_of_check hsrc.1.1.1.1) hsrc.1.1.1.2).nodup
   simp only [sigsR, List.map_append] at hnd
@@ -702,7 +712,7 @@ theorem firstOrder_model (hO : O.Sound) (hTW : O.TypingWF R.program)
   obtain ⟨hS, hLam, hF, hC, hGn, hInl, hpt⟩ := hL
   have hFO' := hFO
   simp only [Link.firstOrder, Bool.and_eq_true, List.isEmpty_iff] at hFO'
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hψre, hgte⟩, hwae⟩, hυe⟩, hgfe⟩, hlme⟩, hlfe⟩, htyse⟩, hure⟩, hmge⟩,
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hψre, hgte⟩, hυe⟩, hgfe⟩, hlme⟩, hlfe⟩, htyse⟩, hure⟩, hmge⟩,
     hcse⟩, hfpse⟩, hnfe⟩, htfe⟩, hqfe⟩, hfnTe⟩ := hFO'
   have hlink := hlinkL
   unfold linkCheckOn at hlink
