@@ -26,20 +26,24 @@ theorem wfc_of (hT : O.Answered) {q : Question} (h : ∀ qa1 qa2, O.ConsistentC 
   ⟨_, hT.step fun qa hqa => Bool.eq_iff_iff.2 ⟨h qa O.answer hqa hT.consistentC, h O.answer qa hT.consistentC hqa⟩⟩
 
 open Classical in
-/-- **Whether a function is of a type of functions is determined**, in any program, where the typing of the
-arguments and of the results is, and neither the values of the function at typed arguments, nor whether typed
-arguments or results are the same, depend on the answers. -/
-theorem closure_typeDet (hO : O.Sound) (hT : O.Answered) {ts : List Ty} {u : Ty} (hets : erase_all ts = ts)
-    (heu : erase u = u) (hdet : TypeDet O Q (.TupleType ts)) (hdu : TypeDet O Q u) {f : Value}
-    (hval : ∀ vs, O.has_type Q (.Env [] []) (.TupleV vs) (.TupleType ts) = true → ∀ qa1 qa2, O.ConsistentC qa1 →
-      O.ConsistentC qa2 → ∀ n x, apply_with O qa1 Q true n f vs = .Ok x →
+/-- **Whether a function is of a type of functions is determined**, in any program, also where the type has
+refinements: where the typing of the arguments and of the results is, with the refinements and without, typed
+arguments are of the types without refinements, and neither the values of the function at arguments of these types,
+nor whether such arguments or results are the same, depend on the answers. -/
+theorem closure_typeDet_ref (hO : O.Sound) (hT : O.Answered) {vars : List Binding} {ts : List Ty} {u : Ty}
+    (hdet : TypeDet O Q (.TupleType (erase_all ts))) (hdu : TypeDet O Q (erase u))
+    (hdet' : ∀ vs, O.WFC (.have_types Q (.Env [] vars) vs ts)) (hdu' : ∀ v, O.WFC (.has_type Q (.Env [] vars) v u))
+    (hsub : ∀ vs, O.have_types Q (.Env [] vars) vs ts = true →
+      O.has_type Q (.Env [] []) (.TupleV vs) (.TupleType (erase_all ts)) = true) {f : Value}
+    (hval : ∀ vs, O.has_type Q (.Env [] []) (.TupleV vs) (.TupleType (erase_all ts)) = true → ∀ qa1 qa2,
+      O.ConsistentC qa1 → O.ConsistentC qa2 → ∀ n x, apply_with O qa1 Q true n f vs = .Ok x →
         ∃ m, ∀ l, m ≤ l → apply_with O qa2 Q true l f vs = .Ok x)
-    (hsame : ∀ v w, O.has_type Q (.Env [] []) v (.TupleType ts) = true →
-      O.has_type Q (.Env [] []) w (.TupleType ts) = true → ∀ qa, O.ConsistentC qa → ∀ d,
+    (hsame : ∀ v w, O.has_type Q (.Env [] []) v (.TupleType (erase_all ts)) = true →
+      O.has_type Q (.Env [] []) w (.TupleType (erase_all ts)) = true → ∀ qa, O.ConsistentC qa → ∀ d,
         same_upto_with O qa Q d v w = same_upto_with O O.answer Q d v w)
-    (hres : ∀ v w, O.has_type Q (.Env [] []) v u = true → O.has_type Q (.Env [] []) w u = true → ∀ qa,
-      O.ConsistentC qa → ∀ d, same_upto_with O qa Q d v w = same_upto_with O O.answer Q d v w) :
-    O.WFC (.has_type Q (.Env [] []) f (.FunctionType ts u)) := by
+    (hres : ∀ v w, O.has_type Q (.Env [] []) v (erase u) = true → O.has_type Q (.Env [] []) w (erase u) = true →
+      ∀ qa, O.ConsistentC qa → ∀ d, same_upto_with O qa Q d v w = same_upto_with O O.answer Q d v w) :
+    O.WFC (.has_type Q (.Env [] vars) f (.FunctionType ts u)) := by
   cases f with
   | ClosureV ps b env =>
   obtain ⟨etys, evars⟩ := env
@@ -49,34 +53,45 @@ theorem closure_typeDet (hO : O.Sound) (hT : O.Answered) {ts : List Ty} {u : Ty}
       simp only [Oracle.rhsWith, env_types, Inox.Bridge.resolve_all_empty hO, hp, decide_false, Bool.false_and]
   have ra := Inox.Bridge.resolve_all_empty hO
   have r0 := Inox.Bridge.resolve_empty hO
-  have hvs : ∀ {qa}, O.ConsistentC qa → ∀ vs, qa (.have_types Q (.Env [] []) vs ts) =
-      O.has_type Q (.Env [] []) (.TupleV vs) (.TupleType ts) := fun hqa vs => by
-    rw [wfc_answer hT hqa (hT.wfc_asked (r := .have_types Q (.Env [] []) vs ts)
-      (fun qa => by simp only [Oracle.rhsWith]) (hdet (.TupleV vs)))]
+  have hets : erase (.TupleType (erase_all ts)) = .TupleType (erase_all ts) := by
+    simp only [erase, erase_all_erase_all]
+  have hv0 : ∀ {qa}, O.ConsistentC qa → ∀ vars vs, qa (.have_types Q (.Env [] vars) vs (erase_all ts)) =
+      O.has_type Q (.Env [] []) (.TupleV vs) (.TupleType (erase_all ts)) := fun hqa vars vs => by
+    rw [wfc_answer hT hqa (hT.wfc_asked (r := .have_types Q (.Env [] vars) vs (erase_all ts))
+      (fun qa => by simp only [Oracle.rhsWith]) (wfc_vars hO hT hets Q [] vars _ (hdet (.TupleV vs)))),
+      has_type_vars hO hT hets Q [] vars]
     exact Bool.eq_iff_iff.2 (tupleV_iff hO hT).symm
-  have w1 : O.WFC (.function_has_type Q (.Env [] []) (.ClosureV ps b (.Env etys evars)) ts u) :=
+  have hu0 : ∀ {qa}, O.ConsistentC qa → ∀ r, qa (.has_type Q (.Env [] vars) r (erase u)) =
+      O.has_type Q (.Env [] []) r (erase u) := fun hqa r => by
+    rw [wfc_answer hT hqa (wfc_vars hO hT (erase_erase u) Q [] vars _ (hdu r)),
+      has_type_vars hO hT (erase_erase u) Q [] vars]
+    rfl
+  have w1 : O.WFC (.function_has_type Q (.Env [] vars) (.ClosureV ps b (.Env etys evars)) ts u) :=
     wfc_of hT fun qa1 qa2 h1 h2 h => by
       simp only [Oracle.rhsWith, decide_eq_true_eq] at h ⊢
-      simp only [env_types, env_vars, ra, r0, hets, heu] at h ⊢
+      simp only [env_types, env_vars, ra, r0] at h ⊢
       intro vs n r
       have h := h vs
-      rw [hvs h1] at h
-      rw [hvs h2]
-      cases tv : O.has_type Q (.Env [] []) (.TupleV vs) (.TupleType ts) with
-      | false => simp
+      rw [hv0 h1, wfc_answer hT h1 (hdet' vs)] at h
+      rw [hv0 h2, wfc_answer hT h2 (hdet' vs)]
+      cases tv : O.has_type Q (.Env [] []) (.TupleV vs) (.TupleType (erase_all ts)) with
+      | false =>
+        have : O.answer (.have_types Q (.Env [] vars) vs ts) = false :=
+          Bool.eq_false_iff.2 fun h => by rw [hsub vs h] at tv; cases tv
+        simp [this]
       | true =>
         by_cases e : apply_with O qa2 Q true n (.ClosureV ps b (.Env etys evars)) vs = .Ok r
         · obtain ⟨m, e1⟩ := hval vs tv qa2 qa1 h2 h1 n r e
           have := h m r
-          rw [e1 m (Int.le_refl m), tv, wfc_answer hT h1 (hdu r)] at this
-          rw [wfc_answer hT h2 (hdu r)]
+          rw [e1 m (Int.le_refl m), tv, hu0 h1, wfc_answer hT h1 (hdu' r)] at this
+          rw [hu0 h2, wfc_answer hT h2 (hdu' r)]
           simpa [e] using this
         · simp [e]
-  have w2 : O.WFC (.function_terminates Q (.Env [] []) (.ClosureV ps b (.Env etys evars)) ts) :=
+  have w2 : O.WFC (.function_terminates Q (.Env [] vars) (.ClosureV ps b (.Env etys evars)) ts) :=
     wfc_of hT fun qa1 qa2 h1 h2 h => by
-      have d1 := hvs h1
-      have d2 := hvs h2
-      clear w1 hvs hdet hdu hsame hres
+      have d1 := fun vs => wfc_answer hT h1 (hdet' vs)
+      have d2 := fun vs => wfc_answer hT h2 (hdet' vs)
+      clear w1 hv0 hu0 hdet hdet' hdu hdu' hsame hres
       obtain ⟨_, _, _, _, _, ft⟩ := Q
       cases ft with
       | PartialFunctions => simp only [Oracle.rhsWith]
@@ -86,26 +101,25 @@ theorem closure_typeDet (hO : O.Sound) (hT : O.Answered) {ts : List Ty} {u : Ty}
         have h := h vs
         rw [d1] at h
         rw [d2]
-        cases tv : O.has_type _ (.Env [] []) (.TupleV vs) (.TupleType ts) with
+        cases tv : O.answer (.have_types _ (.Env [] vars) vs ts) with
         | false => simp
         | true =>
           simp only [tv, Bool.not_true, Bool.false_or, decide_eq_true_eq] at h ⊢
           obtain ⟨n, r, e⟩ := h
-          obtain ⟨m, e⟩ := hval vs tv qa1 qa2 h1 h2 n r e
+          obtain ⟨m, e⟩ := hval vs (hsub vs tv) qa1 qa2 h1 h2 n r e
           exact ⟨m, r, e m (Int.le_refl m)⟩
-  have w3 : O.function_has_type Q (.Env [] []) (.ClosureV ps b (.Env etys evars)) ts u = true →
+  have w3 : O.function_has_type Q (.Env [] vars) (.ClosureV ps b (.Env etys evars)) ts u = true →
       O.WFC (.congruent Q (.ClosureV ps b (.Env etys evars))) := fun hty =>
     wfc_of hT fun qa1 qa2 h1 h2 h => by
-      rw [hets] at hp
       simp only [Oracle.rhsWith] at h ⊢
       rw [decide_eq_true_iff] at h ⊢
       simp only [env_types, hp] at h ⊢
       intro vs ws
       have h := h vs ws
-      rw [hvs h1, hvs h1] at h
-      rw [hvs h2, hvs h2]
-      cases tv : O.has_type Q (.Env [] []) (.TupleV vs) (.TupleType ts) <;>
-        cases tw : O.has_type Q (.Env [] []) (.TupleV ws) (.TupleType ts) <;>
+      rw [hv0 h1, hv0 h1] at h
+      rw [hv0 h2, hv0 h2]
+      cases tv : O.has_type Q (.Env [] []) (.TupleV vs) (.TupleType (erase_all ts)) <;>
+        cases tw : O.has_type Q (.Env [] []) (.TupleV ws) (.TupleType (erase_all ts)) <;>
         simp only [Bool.false_and, Bool.and_false, Bool.not_false, Bool.true_or, Bool.true_and]
       simp only [tv, tw, Bool.true_and] at h
       by_cases h3 : ∀ n, all_same_upto_with O qa2 Q n vs ws = true
@@ -128,8 +142,16 @@ theorem closure_typeDet (hO : O.Sound) (hT : O.Answered) {ts : List Ty} {u : Ty}
         · obtain ⟨m1, f1⟩ := hval vs tv qa1 qa2 h1 h2 n x e1
           obtain ⟨m2, f2⟩ := hval ws tw qa1 qa2 h1 h2 n y e2
           refine .inr ⟨max m1 m2, x, y, ⟨f1 _ (Int.le_max_left ..), f2 _ (Int.le_max_right ..)⟩, fun d => ?_⟩
-          have t1 := (Inox.Joined.fht_with hO hT hty h1 e1).2 ((tupleV_iff hO hT).1 tv)
-          have t2 := (Inox.Joined.fht_with hO hT hty h1 e2).2 ((tupleV_iff hO hT).1 tw)
+          have res : ∀ {vs x}, O.has_type Q (.Env [] []) (.TupleV vs) (.TupleType (erase_all ts)) = true →
+              apply_with O qa1 Q true n (.ClosureV ps b (.Env etys evars)) vs = .Ok x →
+              O.has_type Q (.Env [] []) x (erase u) = true := fun {vs x} tv e => by
+            rw [has_type_vars hO hT hets Q [] vars] at tv
+            have := (Inox.Joined.fht_with hO hT hty h1 e).1 (by
+              simpa only [env_types, env_vars, ra] using (tupleV_iff hO hT).1 tv)
+            rw [has_type_vars hO hT (erase_erase u) Q [] vars]
+            simpa only [env_types, env_vars, r0] using this
+          have t1 := res tv e1
+          have t2 := res tw e2
           have hs := hs d
           rw [hres _ _ t1 t2 qa1 h1] at hs
           rw [hres _ _ t1 t2 qa2 h2]
@@ -144,6 +166,22 @@ theorem closure_typeDet (hO : O.Sound) (hT : O.Answered) {ts : List Ty} {u : Ty}
   rw [wfc_answer hT h2 w1, wfc_answer hT h2 w2, wfc_answer hT h2 (w3 h4)]
   exact ⟨⟨h3, h4⟩, ⟨h5, h6⟩, h7⟩
   | _ => exact Oracle.WFC.leaf fun qa qa' => by simp only [Oracle.rhsWith]
+
+/-- `closure_typeDet_ref` at types without refinements. -/
+theorem closure_typeDet (hO : O.Sound) (hT : O.Answered) {ts : List Ty} {u : Ty} (hets : erase_all ts = ts)
+    (heu : erase u = u) (hdet : TypeDet O Q (.TupleType ts)) (hdu : TypeDet O Q u) {f : Value}
+    (hval : ∀ vs, O.has_type Q (.Env [] []) (.TupleV vs) (.TupleType ts) = true → ∀ qa1 qa2, O.ConsistentC qa1 →
+      O.ConsistentC qa2 → ∀ n x, apply_with O qa1 Q true n f vs = .Ok x →
+        ∃ m, ∀ l, m ≤ l → apply_with O qa2 Q true l f vs = .Ok x)
+    (hsame : ∀ v w, O.has_type Q (.Env [] []) v (.TupleType ts) = true →
+      O.has_type Q (.Env [] []) w (.TupleType ts) = true → ∀ qa, O.ConsistentC qa → ∀ d,
+        same_upto_with O qa Q d v w = same_upto_with O O.answer Q d v w)
+    (hres : ∀ v w, O.has_type Q (.Env [] []) v u = true → O.has_type Q (.Env [] []) w u = true → ∀ qa,
+      O.ConsistentC qa → ∀ d, same_upto_with O qa Q d v w = same_upto_with O O.answer Q d v w) :
+    O.WFC (.has_type Q (.Env [] []) f (.FunctionType ts u)) :=
+  closure_typeDet_ref hO hT (by rwa [hets]) (by rwa [heu])
+    (fun vs => hT.wfc_asked (fun qa => by simp only [Oracle.rhsWith]) (hdet (.TupleV vs))) hdu
+    (fun vs hv => by rw [hets]; exact (tupleV_iff hO hT).2 hv) (by rwa [hets]) (by rwa [hets]) (by rwa [heu])
 
 /-- A function of a type of functions whose parameters have no refinements is of the type without the refinements of
 its results. -/

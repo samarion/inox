@@ -920,7 +920,7 @@ partial def quantTysIn (c : Ctx) : Sexp → List (Option Ty)
         | .expr [.atom _, sort] =>
           some (paramTyOf { c with pred := fun p => (readExpr c 1000 p).toOption } sort)
         | _ => none
-      else ps.flatMap (quantTysIn c)) ++ quantTysIn c b
+      else quantTysIn c (.expr ps)) ++ quantTysIn c b
   | .expr xs => xs.flatMap (quantTysIn c)
   | .atom _ => []
 
