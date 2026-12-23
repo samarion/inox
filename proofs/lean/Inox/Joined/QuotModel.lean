@@ -115,7 +115,8 @@ def ansEqOk (R : InputRead) (r : TermSteps) (L : Link) (es : List Id) (e : Equat
   e.answered && !(sigOf e).prop && !(sigOf e).safe && e.refs.isEmpty &&
   plainQField (plainDatas (dataOf r)) (sigOf e).ret &&
   L.φ.all fun (h, g) => g != (sigOf e).name || match (L.sig R).funs (L.fn h) (L.θs.lookup h) with
-    | some (_, _, k) => repKind es.contains k && keysIn (L.sig R).eqSorts k || k.eqB .prim
+    | some (_, _, k) => repKind (boolSorts es.contains (L.sig R).clSorts) k && keysIn (L.sig R).eqSorts k ||
+        k.eqB .prim
     | none => true
 
 /-- The functions of `Q.ans` are neither class functions, dispatchers nor typing symbols, and their
@@ -298,6 +299,9 @@ structure QuotBase (E : Bool → Id → Bool) (O : Oracle) (R : InputRead) (r : 
   apps : AppsOk (linkSrc E O R F) (linkGraph E O R r L Q es F) O R.program (L.sig R)
     (linkCodes E O R.program (linkCd O R.program)) (quotVals E O R L es F)
     (linkCT O (linkCd O R.program) R L)
+  /-- the equivalences that the reader doesn't read as predicates give Booleans -/
+  bools : ∀ c f tps x y, sort_equality R.program c = some f → R.props.contains f = false →
+    LinkRep E O R.program f tps x → LinkRep E O R.program f tps y → Inox.Quotient.BoolOn O R.program f tps x y
   plain : (plainDatas (dataOf r)).all (plainData (dataOf r) (plainDatas (dataOf r))) = true
   held : HeldOn (linkSrc E O R F) R.funs R.ctors R.sorts
   base : ∀ g, Q.ans.contains g = true → baseGraph E O R r L Q es F g = none

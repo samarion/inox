@@ -109,10 +109,18 @@ theorem inputOn_quotients [ByResults] {E : Bool → Id → Bool} {A : Id → Opt
     (hE : HasQuotients Ps) (hC : Ctors Ps P S) (hQt : QuotKinds Ps S.kinds Bt D σ)
     (hKt : KindTys Ps S.kinds Bt D σ) (hQ : QuotKinds Ps S.kinds B D σ)
     (hK : KindTys Ps S.kinds B D σ)
-    (hBE : ∀ s, B s = true → S.clSorts s = true)
+    {Eb : Id → Bool} {Pr : Id → Prop}
+    (hBE : ∀ {c f s : Id} {tps : List Ty} {k : LK}, sort_equality Ps c = some f →
+      S.kinds c tps = some (s, [k]) → clK S.eqSorts S.clSorts k = true)
+    (hP : ∀ {c f s : Id} {tps : List Ty} {ks : List LK}, sort_equality Ps c = some f →
+      S.kinds c tps = some (s, ks) → (S.clSorts s = true ∨ Eb s = true) → ¬ Pr f)
+    (hBb : BaseOk S.kinds Eb D) (hKb : KindTys Ps S.kinds Eb D σ)
+    (hcmpb : ∀ s, Eb s = true → cmpT E false (.ADTType (σ s) (D s)) = true)
+    (hrb : ∀ {c f s : Id} {tps : List Ty} {k : LK}, sort_equality Ps c = some f →
+      S.kinds c tps = some (s, [k]) → B s = true → repKind Eb k = true)
     (hcl : ∀ {g : Id} {v : Value}, code g v → ∃ ps b env, v = .ClosureV ps b env) (hS : SortsCmp E Ps)
     (hcmp : ∀ s, B s = true → cmpT E false (.ADTType (σ s) (D s)) = true)
-    (hA : QuotientAssumption (LinkRep E O Ps) O Ps (fieldShapes Ps) A vars qs F I)
+    (hA : QuotientAssumption (LinkRep E O Ps) O Ps (fieldShapes Ps) A vars qs F I Pr)
     (hcon : ConstructsTyped (srcGraph E O Ps A F) O Ps S.kinds Bt)
     (hsig : QuotSig (srcGraph E O Ps A F) G Ps P S (linkCodes E O Ps cd)
       ⟨code, TypedData O Ps S.kinds Bt⟩ CT B (leastRep E O Ps) N)
@@ -128,7 +136,7 @@ theorem inputOn_quotients [ByResults] {E : Bool → Id → Bool} {A : Id → Opt
     (by simpa [truthOk, hq, hB, hBs] using h) he
   src := by
     rw [linkCodes_of_eq hE] at hsig hN ⊢
-    exact source_of_typed hO hT hC hQt hKt hQ hK hBE hcl hS hcmp hA hcon hsig hN hG
+    exact source_of_typed hO hT hC hQt hKt hQ hK hBE hP hBb hKb hcmpb hrb hcl hS hcmp hA hcon hsig hN hG
   plain h := by rw [hq] at h; cases h
 
 end

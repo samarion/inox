@@ -422,6 +422,102 @@ theorem abs_chosen (hO : O.Sound) (hQ : QuotKinds Ps K.kinds E D σ)
   obtain ⟨w, h3, h4⟩ := someOf_ok (p := AbsTo K Cd C CT N c tps s k x') ⟨h1, ⟨x, hx, hd, h⟩, h2⟩
   exact ⟨w, fun c' tps' hc' => by rw [absBy, ite_eq_left hc', h3], h4.2.2 x hx hd h⟩
 
+/-- `XEq` of two values of a quotient is its equivalence of their representations. -/
+theorem xeq_quot_inv {c d f : Id} {tps tps' : List Ty} {x y : Value} (hf : sort_equality Ps c = some f)
+    (h : XEq O Ps (.ADTV c tps [x]) (.ADTV d tps' [y])) : EqvH O Ps f tps x y := by
+  cases h with
+  | base hk => simp [Inox.Quotient.baseKind] at hk
+  | adt h0 _ _ => rw [hf] at h0; cases h0
+  | quot h0 h1 => rw [hf] at h0; cases h0; exact h1
+
+open Classical in
+/-- **Two values of a quotient are lowered to the same value exactly where its equivalence holds
+of their representations**, which may be a proposition: the lowered values are those of the least
+members of the classes, of a kind that the lowered program compares (`hm`). -/
+theorem quot_low (hO : O.Sound) (hQ : QuotKinds Ps K.kinds E D σ)
+    (hS : RepKinds O Ps K.kinds Cd E D σ F Rep) (hL : GLaws O Ps Rep)
+    (hrep : C.rep = chosenRep O Ps F Rep) (hq : KeepsEq O Ps P K.kinds Cd K C CT E' E'')
+    (hcongr : ∀ c f tps x y, sort_equality Ps c = some f → Rep f tps x → Rep f tps y →
+      Veq O Ps x y true → EqvH O Ps f tps x y)
+    {c s f : Id} {tps : List Ty} {k : LK} (hf : sort_equality Ps c = some f)
+    (hc : K.kinds c tps = some (s, [k])) (hm : clK E' E'' k = true) {x y v' w' : Value}
+    (hx : Has K.kinds Cd (.data s) (.ADTV c tps [x])) (hy : Has K.kinds Cd (.data s) (.ADTV c tps [y]))
+    (hv : VK K C (.data s) (.ADTV c tps [x]) v' CT) (hw : VK K C (.data s) (.ADTV c tps [y]) w' CT) :
+    EqvH O Ps f tps x y ↔ canonD v' = canonD w' := by
+  have hs := hQ.quot hf hc
+  obtain ⟨x0, a1, a2, a3, -⟩ := chosen_spec hO hQ hS hL hs hf hx
+  obtain ⟨y0, b1, b2, b3, -⟩ := chosen_spec hO hQ hS hL hs hf hy
+  -- the lowered values are constructions of the lowerings of the least members
+  have hlow : ∀ {z z0 u'}, chosenRep O Ps F Rep c tps [z] = [z0] →
+      VK K C (.data s) (.ADTV c tps [z]) u' CT → ∃ c' tps' z', u' = .ADTV c' tps' [z'] ∧
+        K c tps = some c' ∧ VK K C k z0 z' CT := by
+    intro z z0 u' e h
+    obtain ⟨c', tps', tps0, ks, vs', rfl, k1, k2, k3⟩ := vk_adt_iff.mp h
+    obtain rfl : tps0 = tps := (hQ.eqOk _ _ _ _ k2 hs).2.symm.trans (hQ.eqOk _ _ _ _ hc hs).2
+    rw [hc] at k2; cases k2
+    rw [hrep, e] at k3
+    match vs', k3 with
+    | [z'], k3 => exact ⟨c', tps', z', rfl, k1, k3.1⟩
+  obtain ⟨c1, t1, x0', rfl, k1, hx0⟩ := hlow a2 hv
+  obtain ⟨c2, t2, y0', rfl, k2, hy0⟩ := hlow b2 hw
+  rw [k1] at k2; cases k2
+  have hx0k : Has K.kinds Cd k x0 := by
+    cases a3 with | data h1 h2 _ => rw [hc] at h1; cases h1; cases h2 with | tupleCons h _ => exact h
+  have hy0k : Has K.kinds Cd k y0 := by
+    cases b3 with | data h1 h2 _ => rw [hc] at h1; cases h1; cases h2 with | tupleCons h _ => exact h
+  have rx0 := hS.rep hQ hf hc a3
+  have ry0 := hS.rep hQ hf hc b3
+  have hel := hq.el hm
+  have hcan : canonD (.ADTV c1 t1 [x0']) = canonD (.ADTV c1 t2 [y0']) ↔ canonD x0' = canonD y0' := by
+    simp [canonD, canonDs]
+  rw [hcan]
+  have Hx := hasX_of_hasS_quot (hS.shape hs hx) hf
+  have Hy := hasX_of_hasS_quot (hS.shape hs hy) hf
+  have mx := ((choiceX_least hO hL).mem _ _ _ Hx).2
+  have my := ((choiceX_least hO hL).mem _ _ _ Hy).2
+  rw [a1] at mx
+  rw [b1] at my
+  have ex := xeq_quot_inv hf mx
+  have ey := xeq_quot_inv hf my
+  have rx := hS.rep hQ hf hc hx
+  have ry := hS.rep hQ hf hc hy
+  constructor
+  · intro h
+    have el := (choiceX_least hO hL).eq _ _ _ _ Hx Hy (.quot hf h)
+    rw [a1, b1] at el
+    cases el
+    obtain ⟨n, hn⟩ := Inox.Quotient.veq_refl hO hL.bool (hS.repB hf hc hs rx0)
+    have e := hel.eq ⟨hx0k, hx0⟩ ⟨hy0k, hy0⟩ (hn n (Int.le_refl _))
+    exact of_decide_eq_true e.symm
+  · intro h
+    obtain ⟨r, n, hn⟩ := Inox.Quotient.veq_total hO hL.bool (hS.repB hf hc hs rx0) (hS.repB hf hc hs ry0)
+    have e := hel.eq ⟨hx0k, hx0⟩ ⟨hy0k, hy0⟩ (hn n (Int.le_refl _))
+    rw [h] at e
+    simp only [decide_true] at e
+    subst e
+    have h0 := hcongr _ _ _ _ _ hf rx0 ry0 ⟨n, hn⟩
+    exact hL.trans _ _ _ _ _ _ hf rx ry0 ry (hL.trans _ _ _ _ _ _ hf rx rx0 ry0 ex h0)
+      (hL.symm _ _ _ _ _ hf ry ry0 ey)
+
+/-- Values of a quotient whose representations are equivalent are lowered alike: the lowering is that
+of the least member of the class. -/
+theorem vk_of_eqvH (hO : O.Sound) (hQ : QuotKinds Ps K.kinds E D σ)
+    (hS : RepKinds O Ps K.kinds Cd E D σ F Rep) (hL : GLaws O Ps Rep)
+    (hrep : C.rep = chosenRep O Ps F Rep) {c s f : Id} {tps : List Ty} {ks : List LK}
+    (hf : sort_equality Ps c = some f) (hc : K.kinds c tps = some (s, ks)) {x y w' : Value}
+    (hx : Has K.kinds Cd (.data s) (.ADTV c tps [x])) (hy : Has K.kinds Cd (.data s) (.ADTV c tps [y]))
+    (h : EqvH O Ps f tps x y) (hv : VK K C (.data s) (.ADTV c tps [x]) w' CT) :
+    VK K C (.data s) (.ADTV c tps [y]) w' CT := by
+  have hs := hQ.quot hf hc
+  have el := (choiceX_least hO hL).eq _ _ _ _ (hasX_of_hasS_quot (hS.shape hs hx) hf)
+    (hasX_of_hasS_quot (hS.shape hs hy) hf) (.quot hf h)
+  obtain ⟨x0, a1, a2, -⟩ := chosen_spec hO hQ hS hL hs hf hx
+  obtain ⟨y0, b1, b2, -⟩ := chosen_spec hO hQ hS hL hs hf hy
+  rw [a1, b1] at el; cases el
+  have ec : C.rep c tps [y] = C.rep c tps [x] := by rw [hrep, a2, b2]
+  obtain ⟨c', tps', tps0, ks', vs', e1, e2, e3, e4⟩ := vk_adt_iff.mp hv
+  exact vk_adt_iff.mpr ⟨c', tps', tps0, ks', vs', e1, e2, e3, ec ▸ e4⟩
+
 /-- What the class function answers is the lowering of a value that the input constructs of one that
 is lowered to the argument. -/
 theorem absBy_some {c s : Id} {tps : List Ty} {k : LK} {vs : List Value} {w' : Value}

@@ -95,7 +95,7 @@ def classAt (R : InputRead) (r : TermSteps) (L : Link) (Q : Quots) (es W : List 
           (R.vars.all fun (x, _) => match L.ctx R x with
             | some (.Variable y, k) => isSetOf s k || (queryVars r).all fun (y', T) =>
               y' != y || !tysEqB [T] [.SetType (.ADTType d [])]
-            | _ => true) && partSetsOk R r L es (.SetType (.ADTType d [])) then
+            | _ => true) && partSetsOk R r L es (.SetType (.ADTType d [])) && !R.props.contains f then
         some { d, c := c', g, f := gf, full := repKind W.contains k }
       else none
     | _ => none
@@ -211,7 +211,7 @@ theorem classAt_spec {W : List Id} {e : Id × List Ty × Id} {q : Inox.Certify.C
       · next h5 =>
         cases h
         simp only [Bool.and_eq_true, beq_iff_eq, List.all_eq_true] at h5
-        obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨a1, a2⟩, a3⟩, a4⟩, a5⟩, a6⟩, a7⟩, a8⟩, a9⟩, a10⟩, a11⟩, a12⟩, a13⟩, a14⟩ := h5
+        obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨a1, a2⟩, a3⟩, a4⟩, a5⟩, a6⟩, a7⟩, a8⟩, a9⟩, a10⟩, a11⟩, a12⟩, a13⟩, a14⟩, -⟩ := h5
         cases LK.eqB_eq _ _ a3
         cases LK.eqB_eq _ _ a4
         refine ⟨c, θ, s, k, f, kr, rfl, h1, h2, h3,
@@ -253,6 +253,41 @@ theorem classAt_spec {W : List Id} {e : Id × List Ty × Id} {q : Inox.Certify.C
   · cases h
 
 omit [FunTyping] [ByResults] in
+/-- The classes that `classAt` gives are of equivalences that the reader doesn't read as predicates. -/
+theorem classAt_noProp {W : List Id} {e : Id × List Ty × Id} {q : Inox.Certify.ClassSig}
+    (h : classAt R r L Q es W e = some q) {f : Id} (hf : sort_equality R.program e.1 = some f) :
+    R.props.contains f = false := by
+  obtain ⟨c, θ, g⟩ := e
+  unfold classAt at h
+  dsimp only at h hf
+  split at h
+  · next s k c' f' h1 h2 h3 =>
+    rw [h3] at hf; cases hf
+    split at h
+    · split at h
+      · next h5 =>
+        simp only [Bool.and_eq_true, Bool.not_eq_true'] at h5
+        exact h5.2
+      · cases h
+    · cases h
+  · cases h
+
+omit [FunTyping] [ByResults] in
+/-- The classes that `classAt` gives are of equivalences that give Booleans. -/
+theorem classAt_prop {W : List Id} {e : Id × List Ty × Id} {q : Inox.Certify.ClassSig}
+    (h : classAt R r L Q es W e = some q) : q.prop = false := by
+  obtain ⟨c, θ, g⟩ := e
+  unfold classAt at h
+  dsimp only at h
+  split at h
+  · split at h
+    · split at h
+      · cases h; rfl
+      · cases h
+    · cases h
+  · cases h
+
+omit [FunTyping] [ByResults] in
 theorem quotClasses_mem {q : Inox.Certify.ClassSig} (h : q ∈ quotClasses R r L Q es) :
     ∃ W : List Id, (∀ s ∈ W, (typedInsts R L es).contains s = true ∧ flatInstB R r L W s = true) ∧
       ∃ e, classAt R r L Q es W e = some q := by
@@ -287,7 +322,9 @@ theorem quotClasses_ok (hO : O.Sound) (hTW : O.TypingWF R.program) (hty : quotTy
   simp only [quotTypesCheck, Bool.and_eq_true, List.all_eq_true] at hty0
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨t1, -⟩, -⟩, -⟩, -⟩, t6⟩, -⟩, -⟩, -⟩ := hty0
   refine classOk_of H.hyps h3 h1' h2 (h5 ▸ h8) h5 (linkGraph_abs H.base h6 h1) (fun c' d i fs hf hd => ?_)
-    (fun hfull x' hx => ?_) (fun x y x' y' b n hx hy hvx hvy hc => ?_)
+    (fun hfull x' hx => ?_) (fun _ x y hx hy => H.bools _ _ _ x y h3 (classAt_noProp he h3) hx hy)
+    (fun _ x y x' y' b n hx hy hvx hvy hc => ?_)
+    (fun hp => absurd hp (by simp [classAt_prop he]))
   · obtain ⟨hm, p, hp, rfl⟩ := findCtor_mem hf
     exact h13 d hm (hd.trans h5.symm) p hp
   · obtain ⟨x, a1, a2, a3⟩ := flat_up hO hTW hty H hW (h12.1 hfull)

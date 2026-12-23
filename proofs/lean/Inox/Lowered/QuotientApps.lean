@@ -26,7 +26,7 @@ lowering of the results if the program finds the results equal on arguments that
 namespace Inox.Lowered
 
 open Inox.Semantics
-open Inox.Quotient (Veq Shape HasS Laws)
+open Inox.Quotient (Veq Shape HasS Laws GLaws BoolRep)
 
 /-- The dispatcher `g` takes the code `j` for the function value `w`. -/
 def TakesCode (CT : DCodes) (C : Codes) (Cd : Vals) (g : Id) (j : Int) (w : Value) : Prop :=
@@ -159,40 +159,76 @@ section
 variable {E E' E'' : Id → Bool} {D : Id → List Ty} {σ : Id → Id}
   {F : Id → List Ty → Option (List Shape)} {Rep : Id → List Ty → Value → Prop}
 
+mutual
+/-- The kinds of representations over the datatypes of `E` are ones over those of a larger `E'`. -/
+theorem repKind_le {E E' : Id → Bool} (h : ∀ s, E s = true → E' s = true) :
+    ∀ {k : LK}, repKind E k = true → repKind E' k = true
+  | .data s, hk => h s hk
+  | .tuple ks, hk => repKinds_le h (ks := ks) hk
+  | .mset _ e, hk => repKind_le h (k := e) hk
+  | .mmap _ _ k w, hk => by
+    simp only [repKind, Bool.and_eq_true] at hk ⊢; exact ⟨repKind_le h hk.1, repKind_le h hk.2⟩
+  | .int, _ | .bool, _ | .real, _ | .str, _ => rfl
+  | .bv _ _, hk => hk
+  | .any, hk | .prim, hk | .code _, hk | .wrap _, hk | .char, hk | .unit, hk
+  | .sbv _, hk | .fn _ _, hk | .fp _ _, hk | .rm, hk | .tupd _ _, hk => by simp [repKind] at hk
+theorem repKinds_le {E E' : Id → Bool} (h : ∀ s, E s = true → E' s = true) :
+    ∀ {ks : List LK}, repKinds E ks = true → repKinds E' ks = true
+  | [], _ => rfl
+  | k :: ks, hk => by
+    simp only [repKinds, Bool.and_eq_true] at hk ⊢
+    exact ⟨repKind_le h hk.1, repKinds_le h hk.2⟩
+end
+
+/-- What the equality of the values of the kinds over the datatypes of `Eb` needs: these datatypes
+are among those of the quotients (`sub`) and those that the lowered program compares (`cmp`), and the
+values have shapes whose equivalences give Booleans (`shape`). -/
+structure BoolKinds (O : Oracle) (Ps : Program) (T : Id → List Ty → Option (Id × List LK)) (Cd : Vals)
+    (E E'' Eb : Id → Bool) (D : Id → List Ty) (σ : Id → Id) (F : Id → List Ty → Option (List Shape))
+    (Rep : Id → List Ty → Value → Prop) : Prop where
+  sub : ∀ s, Eb s = true → E s = true
+  cmp : ∀ s, Eb s = true → E'' s = true
+  shape : ∀ {k : LK} {v : Value}, repKind Eb k = true → Has T Cd k v →
+    HasS O Ps F (BoolRep O Ps Rep) (kShape σ D k) v
+
+variable {Eb : Id → Bool}
+
 open Classical in
-/-- Two values of a kind whose equality is kept have one lowering where the program finds them equal,
-and only there. -/
+/-- Two values of a kind over the datatypes of `Eb` whose equality is kept have one lowering where
+the program finds them equal, and only there. -/
 theorem veq_low {K : CMap} (hO : O.Sound) (hQ : QuotKinds Ps K.kinds E D σ)
-    (hS : RepKinds O Ps K.kinds Cd E D σ F Rep) (hL : Laws O Ps Rep)
+    (hS : RepKinds O Ps K.kinds Cd E D σ F Rep) (hL : GLaws O Ps Rep)
+    (hB : BoolKinds O Ps K.kinds Cd E E'' Eb D σ F Rep)
     (hT : KindsFn K.kinds)
     (hK : ∀ c tps s ks, K.kinds c tps = some (s, ks) → E s = true → ∃ c', K c tps = some c')
     (hI : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d)
     (hrep : C.rep = chosenRep O Ps F Rep) (hR : RepsOk O Ps P K.kinds Cd C.rep)
-    (hE : ∀ s, E s = true → E'' s = true) (hq : KeepsEq O Ps P K.kinds Cd K C CT E' E'')
-    {k : LK} (hm : keysIn E' k = true) (hk : repKind E k = true) {x y x' : Value} (hx : Has K.kinds Cd k x)
+    (hq : KeepsEq O Ps P K.kinds Cd K C CT E' E'')
+    {k : LK} (hm : keysIn E' k = true) (hk : repKind Eb k = true) {x y x' : Value} (hx : Has K.kinds Cd k x)
     (hy : Has K.kinds Cd k y) (h : VK K C k x x' CT) :
     Veq O Ps x y true ↔ VK K C k y x' CT := by
-  have hel := hq.el (repKind_clK hE hm hk)
+  have hel := hq.el (repKind_clK hB.cmp hm hk)
   constructor
   · rintro ⟨n, hn⟩
-    obtain ⟨y', hy'⟩ := lowering_ex (CT := CT) hO hQ hS hL hT hK hI hrep hR hk hy
+    obtain ⟨y', hy'⟩ := lowering_ex (CT := CT) hO hQ hS hL hT hK hI hrep hR (repKind_le hB.sub hk) hy
     have e := hel.eq ⟨hx, h⟩ ⟨hy, hy'⟩ (hn n (Int.le_refl _))
     exact (hel.right ⟨hy, hy'⟩ ⟨hx, h⟩ (of_decide_eq_true e.symm).symm).2
   · intro h'
-    obtain ⟨r, n, hn⟩ := Inox.Quotient.veq_total hO hL (hS.hasS hk hx) (hS.hasS hk hy)
+    obtain ⟨r, n, hn⟩ := Inox.Quotient.veq_total hO hL.bool (hB.shape hk hx) (hB.shape hk hy)
     have e := hel.eq ⟨hx, h⟩ ⟨hy, h'⟩ (hn n (Int.le_refl _))
     simp only [decide_true] at e
     exact e ▸ ⟨n, hn⟩
 
 /-- Lists of values of such kinds have one lowering only where the program finds them equal. -/
 theorem veqs_low {K : CMap} (hO : O.Sound) (hQ : QuotKinds Ps K.kinds E D σ)
-    (hS : RepKinds O Ps K.kinds Cd E D σ F Rep) (hL : Laws O Ps Rep)
+    (hS : RepKinds O Ps K.kinds Cd E D σ F Rep) (hL : GLaws O Ps Rep)
+    (hB : BoolKinds O Ps K.kinds Cd E E'' Eb D σ F Rep)
     (hT : KindsFn K.kinds)
     (hK : ∀ c tps s ks, K.kinds c tps = some (s, ks) → E s = true → ∃ c', K c tps = some c')
     (hI : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d)
     (hrep : C.rep = chosenRep O Ps F Rep) (hR : RepsOk O Ps P K.kinds Cd C.rep)
-    (hE : ∀ s, E s = true → E'' s = true) (hq : KeepsEq O Ps P K.kinds Cd K C CT E' E'') :
-    ∀ {ks : List LK} {xs ys xs' : List Value}, ks.all (keysIn E') = true → ks.all (repKind E) = true →
+    (hq : KeepsEq O Ps P K.kinds Cd K C CT E' E'') :
+    ∀ {ks : List LK} {xs ys xs' : List Value}, ks.all (keysIn E') = true → ks.all (repKind Eb) = true →
       Has K.kinds Cd (.tuple ks) (.TupleV xs) → Has K.kinds Cd (.tuple ks) (.TupleV ys) →
         VKs K C ks xs xs' CT → VKs K C ks ys xs' CT →
           List.Forall₂ (fun x y => Veq O Ps x y true) xs ys
@@ -201,22 +237,23 @@ theorem veqs_low {K : CMap} (hO : O.Sound) (hQ : QuotKinds Ps K.kinds E D σ)
     simp only [List.all_cons, Bool.and_eq_true] at hm hk
     match xs', h3, h4 with
     | _ :: _, h3, h4 =>
-      exact .cons ((veq_low hO hQ hS hL hT hK hI hrep hR hE hq hm.1 hk.1 h1 h2 h3.1).2 h4.1)
-        (veqs_low hO hQ hS hL hT hK hI hrep hR hE hq hm.2 hk.2 h1' h2' h3.2 h4.2)
+      exact .cons ((veq_low hO hQ hS hL hB hT hK hI hrep hR hq hm.1 hk.1 h1 h2 h3.1).2 h4.1)
+        (veqs_low hO hQ hS hL hB hT hK hI hrep hR hq hm.2 hk.2 h1' h2' h3.2 h4.2)
 
 /-- The function values of one code have results of one lowering, where the arguments and the results
-are of kinds whose equality is kept, and the program finds the results equal on arguments that it
-finds equal. -/
+are of kinds over the datatypes of `Eb` whose equality is kept, and the program finds the results equal
+on arguments that it finds equal. -/
 theorem appsAgree_of_equal (hO : O.Sound) (hQ : QuotKinds Ps S.kinds E D σ)
-    (hS : RepKinds O Ps S.kinds Cd E D σ F Rep) (hL : Laws O Ps Rep)
+    (hS : RepKinds O Ps S.kinds Cd E D σ F Rep) (hL : GLaws O Ps Rep)
+    (hB : BoolKinds O Ps S.kinds Cd E E'' Eb D σ F Rep)
     (hT : KindsFn S.kinds)
     (hK : ∀ c tps s ks, S.kinds c tps = some (s, ks) → E s = true → ∃ c', S.ctors c tps = some c')
     (hI : ∀ c tps d tps' c', S.ctors c tps = some c' → S.ctors d tps' = some c' → c = d)
     {G : LK → Prop} (hN : LowersTo S.cmap Cd C CT E N G)
     (hG : ∀ g ks k, S.apps g = some (ks, k) → G k)
     (hrep : C.rep = chosenRep O Ps F Rep) (hR : RepsOk O Ps P S.kinds Cd C.rep)
-    (hE : ∀ s, E s = true → E'' s = true) (hq : KeepsEq O Ps P S.kinds Cd S.cmap C CT E' E'')
-    (hk : ∀ g ks k, S.apps g = some (ks, k) → ks.all (repKind E) = true ∧ repKind E k = true)
+    (hq : KeepsEq O Ps P S.kinds Cd S.cmap C CT E' E'')
+    (hk : ∀ g ks k, S.apps g = some (ks, k) → ks.all (repKind Eb) = true ∧ repKind Eb k = true)
     (hm : ∀ g ks k, S.apps g = some (ks, k) → ks.all (keysIn E') = true ∧ keysIn E' k = true)
     (hA : ∀ {g ks k}, S.apps g = some (ks, k) → ∀ {j w w'}, TakesCode CT C Cd g j w →
       TakesCode CT C Cd g j w' → ∀ {vs us}, Has S.kinds Cd (.tuple ks) (.TupleV vs) →
@@ -229,10 +266,10 @@ theorem appsAgree_of_equal (hO : O.Sound) (hQ : QuotKinds Ps S.kinds E D σ)
   obtain ⟨k1, k2⟩ := hk g ks k hg
   obtain ⟨m1, m2⟩ := hm g ks k hg
   obtain ⟨h1, h2⟩ := hA hg hw hw' hvs hus
-    (veqs_low (K := S.cmap) hO hQ hS hL hT hK hI hrep hR hE hq m1 k1 hvs hus hv hu) hr
-  exact ⟨h1, lowering_to (K := S.cmap) hO hQ hS hL hN hrep hR (hG g ks k hg) k2 h1, fun m =>
-    ⟨(h2 m).1, fun u hu r' h => let ⟨h3, h4⟩ := (h2 m).2 u hu
-      (veq_low (K := S.cmap) hO hQ hS hL hT hK hI hrep hR hE hq m2 k2 h1 h3 h).1 h4⟩⟩
+    (veqs_low (K := S.cmap) hO hQ hS hL hB hT hK hI hrep hR hq m1 k1 hvs hus hv hu) hr
+  exact ⟨h1, lowering_to (K := S.cmap) hO hQ hS hL hN hrep hR (hG g ks k hg) (repKind_le hB.sub k2) h1,
+    fun m => ⟨(h2 m).1, fun u hu r' h => let ⟨h3, h4⟩ := (h2 m).2 u hu
+      (veq_low (K := S.cmap) hO hQ hS hL hB hT hK hI hrep hR hq m2 k2 h1 h3 h).1 h4⟩⟩
 
 end
 

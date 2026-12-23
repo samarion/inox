@@ -1652,6 +1652,9 @@ structure InputRead where
 
   /-- whether an expression of the input may assume a proposition (`LSig.propAsm`) -/
   propAsm : Bool := true
+  /-- the functions whose bodies are propositions (`Inox.PropRead.propFuns`): the equivalences of
+  quotients among them are predicates, and the others give Booleans -/
+  props : List Id := []
 
 mutual
 /-- Whether `T` is an instance of `p`, a type without refinements. -/
@@ -5989,6 +5992,7 @@ def readInputKinds (certificate : Sexp) :
           | some f => some f
           | none => if invs.any (·.1 == s) then some (s ++ "$inv") else none) (eqs.lookup s)
       extEq
+      props
       simps := (readSimps certificate us c encs).map propSimp
       funTys := (funTys ++ varFunTys ++ sigVarTys ++ setVarTys).filter fun (_, T) => !tyEq 100 (varTy T) T
       -- the types of the typing symbols of the query are those of the sources, whose sorts

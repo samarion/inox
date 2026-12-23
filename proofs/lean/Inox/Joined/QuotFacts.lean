@@ -270,31 +270,51 @@ theorem eq_of_canonD_plain {D : List Data} (hDO : DataOk D) {S : List Id}
 end
 
 section
-open Inox.Quotient (Veq Shape Laws least)
+open Inox.Quotient (Veq Shape GLaws EqvH BoolOn BoolRep HasS)
 variable [FunTyping] {O : Oracle} {Ps P : Program} {Cd : Vals} {K : CMap} {C : Codes} {CT : DCodes}
   {E E' E'' : Id → Bool} {T : Id → List Ty} {σ nm : Id → Id} {F : Id → List Ty → Option (List Shape)}
   {Rep : Id → List Ty → Value → Prop} {D : List Data} {S : List Id}
 
+/-- The datatypes of the quotients that the lowered program compares (`E''`): those whose equivalences
+give Booleans. -/
+def boolSorts (E E'' : Id → Bool) : Id → Bool := fun s => E s && E'' s
+
+omit [FunTyping] in
+/-- An equivalence that gives a Boolean holds where the Boolean is true. -/
+theorem eqvH_of_call (hO : O.Sound) {f : Id} {tps : List Ty} {x y : Value} {n : Int} {b : Bool}
+    (h : call O Ps false n f tps [] [x, y] = .Ok (.BoolV b)) : EqvH O Ps f tps x y ↔ b = true := by
+  constructor
+  · rintro (⟨m, hm⟩ | ⟨m, t, env, hm, -⟩)
+    · cases Inox.Quotient.call_ok_det hO h hm; rfl
+    · cases Inox.Quotient.call_ok_det hO h hm
+  · rintro rfl; exact .inl ⟨n, h⟩
+
 /-- What `classOk_of` and `own_class` need of the lowering of the quotients: what `abs_chosen` does,
-and that the datatypes of the kinds of `E` are ones of the query. -/
+and that the datatypes of the kinds of `E` are ones of the query. The equivalences may be predicates;
+the representations are of kinds over the datatypes of `boolSorts E E''`, whose equivalences give
+Booleans. -/
 structure ClassHyps (O : Oracle) (Ps P : Program) (Cd : Vals) (K : CMap) (C : Codes) (CT : DCodes)
     (E E' E'' : Id → Bool) (T : Id → List Ty) (σ nm : Id → Id) (F : Id → List Ty → Option (List Shape))
     (Rep : Id → List Ty → Value → Prop) (D : List Data) (S : List Id) : Prop where
   sound : O.Sound
   kinds : QuotKinds Ps K.kinds E T σ
   reps : RepKinds O Ps K.kinds Cd E T σ F Rep
-  laws : Laws O Ps Rep
+  laws : GLaws O Ps Rep
   ctors : ∀ c tps s ks, K.kinds c tps = some (s, ks) → E s = true → ∃ c', K c tps = some c'
   kindsFn : KindsFn K.kinds
   inj : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d
   /-- the keys of the maps in the representations of the quotients are of kinds of elements -/
   keys : ∀ c tps s ks, K.kinds c tps = some (s, ks) → E s = true → keysIns E' ks = true
+  /-- the representations of the quotients are of kinds over the datatypes that are compared -/
+  repb : ∀ c tps s k, K.kinds c tps = some (s, [k]) → E s = true → repKind (boolSorts E E'') k = true
+  /-- the values of these kinds have shapes whose equivalences give Booleans -/
+  bools : ∀ {k : LK} {v : Value}, repKind (boolSorts E E'') k = true → Has K.kinds Cd k v →
+    HasS O Ps F (BoolRep O Ps Rep) (kShape σ T k) v
   rep : C.rep = chosenRep O Ps F Rep
   ok : RepsOk O Ps P K.kinds Cd C.rep
-  sub : ∀ s, E s = true → E'' s = true
   keeps : KeepsEq O Ps P K.kinds Cd K C CT E' E''
   congr : ∀ c f tps x y, sort_equality Ps c = some f → Rep f tps x → Rep f tps y →
-    Veq O Ps x y true → ∃ n, call O Ps false n f tps [] [x, y] = .Ok (.BoolV true)
+    Veq O Ps x y true → EqvH O Ps f tps x y
   data : KindData D K E nm
   dataOk : DataOk D
   fo : S.all (foData D S) = true
@@ -302,24 +322,32 @@ structure ClassHyps (O : Oracle) (Ps P : Program) (Cd : Vals) (K : CMap) (C : Co
 variable (H : ClassHyps O Ps P Cd K C CT E E' E'' T σ nm F Rep D S)
 include H
 
-/-- The values of the kinds of `E` have lowerings of the types of the kinds in the query. -/
+/-- The values of the lowering of the quotients have lowerings of the types of the kinds in the query. -/
 theorem ClassHyps.low : LowersTo K Cd C CT E (LowTyped D nm) (PartsOk D nm) :=
   lowersTo_typed H.data H.dataOk H.kindsFn H.ctors H.inj
 
+omit [FunTyping] in
+/-- The kinds over the datatypes of `boolSorts E E''` are of quotients that the lowered program
+compares, and of shapes whose equivalences give Booleans. -/
+theorem ClassHyps.boolKinds : BoolKinds O Ps K.kinds Cd E E'' (boolSorts E E'') T σ F Rep :=
+  ⟨fun s h => by simp only [boolSorts, Bool.and_eq_true] at h; exact h.1,
+    fun s h => by simp only [boolSorts, Bool.and_eq_true] at h; exact h.2, H.bools⟩
+
 /-- Two values of a kind whose equality is kept are equal where they are lowered to the same SMT value of
 a type without function values, and only there. -/
-theorem ClassHyps.veq_iff {k : LK} (hm : keysIn E' k = true) (hk : repKind E k = true) {v w v' w' : Value}
+theorem ClassHyps.veq_iff {k : LK} (hm : keysIn E' k = true) (hk : repKind (boolSorts E E'') k = true)
+    {v w v' w' : Value}
     (hv : Has K.kinds Cd k v) (hw : Has K.kinds Cd k w) (hv' : VK K C k v v' CT) (hw' : VK K C k w w' CT)
     {U : Ty} (hU : qArg S U = true) (h1 : HasV D v' U) (h2 : HasV D w' U) :
     Veq O Ps v w true ↔ trV D v' = trV D w' := by
   rw [← canonD_iff_trV H.dataOk H.fo hU h1 h2]
   have hel := fun {n r} (h : O.value_eq Ps n v w = .Ok r) =>
-    (H.keeps.el (repKind_clK H.sub hm hk)).eq ⟨hv, hv'⟩ ⟨hw, hw'⟩ h
+    (H.keeps.el (repKind_clK H.boolKinds.cmp hm hk)).eq ⟨hv, hv'⟩ ⟨hw, hw'⟩ h
   constructor
   · rintro ⟨M, hM⟩
     simpa using hel (hM M (Int.le_refl _))
   · intro h
-    obtain ⟨b, M, hM⟩ := Inox.Quotient.veq_total H.sound H.laws (H.reps.hasS hk hv) (H.reps.hasS hk hw)
+    obtain ⟨b, M, hM⟩ := Inox.Quotient.veq_total H.sound H.laws.bool (H.bools hk hv) (H.bools hk hw)
     have e := hel (hM M (Int.le_refl _))
     rw [h] at e
     simp only [decide_true] at e
@@ -327,17 +355,23 @@ theorem ClassHyps.veq_iff {k : LK} (hm : keysIn E' k = true) (hk : repKind E k =
 
 omit [FunTyping] in
 /-- `veq_low` of what `ClassHyps` says. -/
-theorem ClassHyps.veq_low {k : LK} (hm : keysIn E' k = true) (hk : repKind E k = true) {x y x' : Value}
-    (hx : Has K.kinds Cd k x) (hy : Has K.kinds Cd k y) (h : VK K C k x x' CT) :
+theorem ClassHyps.veq_low {k : LK} (hm : keysIn E' k = true) (hk : repKind (boolSorts E E'') k = true)
+    {x y x' : Value} (hx : Has K.kinds Cd k x) (hy : Has K.kinds Cd k y) (h : VK K C k x x' CT) :
     Veq O Ps x y true ↔ VK K C k y x' CT :=
-  Inox.Lowered.veq_low H.sound H.kinds H.reps H.laws H.kindsFn H.ctors H.inj H.rep H.ok H.sub H.keeps hm hk
-    hx hy h
+  Inox.Lowered.veq_low H.sound H.kinds H.reps H.laws H.boolKinds H.kindsFn H.ctors H.inj H.rep H.ok H.keeps
+    hm hk hx hy h
 
 omit [FunTyping] in
 /-- The kind of the representation of a quotient has its keys of maps of kinds of elements. -/
 theorem ClassHyps.keysOf {c s f : Id} {tps : List Ty} {k : LK} (hf : sort_equality Ps c = some f)
     (hc : K.kinds c tps = some (s, [k])) : keysIn E' k = true := by
   simpa [keysIns] using H.keys _ _ _ _ hc (H.kinds.quot hf hc)
+
+omit [FunTyping] in
+/-- The kind of the representation of a quotient is one that the lowered program compares. -/
+theorem ClassHyps.clk {c s f : Id} {tps : List Ty} {k : LK} (hf : sort_equality Ps c = some f)
+    (hc : K.kinds c tps = some (s, [k])) : clK E' E'' k = true :=
+  repKind_clK H.boolKinds.cmp (H.keysOf hf hc) (H.repb _ _ _ _ _ hf hc (H.kinds.quot hf hc))
 
 /-- `abs_chosen` of what `ClassHyps` says. -/
 theorem ClassHyps.abs {c s f : Id} {tps : List Ty} {k : LK} (hf : sort_equality Ps c = some f)
@@ -346,39 +380,48 @@ theorem ClassHyps.abs {c s f : Id} {tps : List Ty} {k : LK} (hf : sort_equality 
     ∃ w', (∀ c' tps', K c tps = some c' →
       absBy K Cd C CT (LowTyped D nm) c tps s k [.ADTV c' tps' [x']] = .Ok w') ∧
         VK K C (.data s) (.ADTV c tps [x]) w' CT :=
-  abs_chosen H.sound H.kinds H.reps H.laws H.low (fun _ _ => trivial) H.rep H.ok H.sub H.keeps H.congr
-    hf hc (H.keysOf hf hc) hx hd h
+  abs_chosen H.sound H.kinds H.reps H.laws H.low (fun _ _ => trivial) H.rep H.ok H.keeps H.congr
+    hf hc (H.clk hf hc) hx hd h
+
+/-- **Two values of a quotient are lowered to the same SMT value exactly where its equivalence holds
+of their representations**, which may be a predicate (`quot_low`). -/
+theorem ClassHyps.quot_iff {c s f : Id} {tps : List Ty} {k : LK} (hf : sort_equality Ps c = some f)
+    (hc : K.kinds c tps = some (s, [k])) {x y v' w' : Value}
+    (hx : Has K.kinds Cd (.data s) (.ADTV c tps [x])) (hy : Has K.kinds Cd (.data s) (.ADTV c tps [y]))
+    (hv : VK K C (.data s) (.ADTV c tps [x]) v' CT) (hw : VK K C (.data s) (.ADTV c tps [y]) w' CT)
+    {U : Ty} (hU : qArg S U = true) (h1 : HasV D v' U) (h2 : HasV D w' U) :
+    EqvH O Ps f tps x y ↔ trV D v' = trV D w' := by
+  rw [← canonD_iff_trV H.dataOk H.fo hU h1 h2]
+  exact quot_low H.sound H.kinds H.reps H.laws H.rep H.keeps H.congr hf hc (H.clk hf hc) hx hy hv hw
 
 omit [FunTyping] in
-/-- The class function gives the same value for the representations of equal values: what it gives is
-the same choice. -/
+/-- The class function gives the same value for the representations of equivalent values: what it gives
+is the same choice. -/
 theorem ClassHyps.absBy_same {c s f d : Id} {tps θ θ' : List Ty} {k : LK} (hf : sort_equality Ps c = some f)
     (hc : K.kinds c tps = some (s, [k])) {x y x' y' : Value} (hx : Has K.kinds Cd k x)
     (hdx : Cd.data (.ADTV c tps [x])) (hvx : VK K C k x x' CT) (hy : Has K.kinds Cd k y)
     (hdy : Cd.data (.ADTV c tps [y])) (hvy : VK K C k y y' CT)
-    (h : Veq O Ps (.ADTV c tps [x]) (.ADTV c tps [y]) true) {N : LK → Value → Prop} :
+    (h : EqvH O Ps f tps x y) {N : LK → Value → Prop} :
     absBy K Cd C CT N c tps s k [.ADTV d θ [x']] = absBy K Cd C CT N c tps s k [.ADTV d θ' [y']] := by
   have hs := H.kinds.quot hf hc
-  have hk : repKind E k = true := by simpa using (H.kinds.eqOk _ _ _ _ hc hs).1
+  have hk := H.repb _ _ _ _ _ hf hc hs
   have hdat : ∀ {y : Value}, Has K.kinds Cd k y → Cd.data (.ADTV c tps [y]) →
       Has K.kinds Cd (.data s) (.ADTV c tps [y]) := fun h h' => .data hc (.tupleCons h .tupleNil) h'
-  have hsh : ∀ {y : Value}, Has K.kinds Cd k y → Cd.data (.ADTV c tps [y]) → _ := fun h h' =>
-    H.reps.hasS (k := .data s) hs (hdat h h')
+  have hr : ∀ {y : Value}, Has K.kinds Cd k y → Cd.data (.ADTV c tps [y]) → Rep f tps y :=
+    fun h h' => H.reps.rep H.kinds hf hc (hdat h h')
   have half : ∀ {x y x' y' w' : Value}, Has K.kinds Cd k x → Cd.data (.ADTV c tps [x]) →
       VK K C k x x' CT → Has K.kinds Cd k y → Cd.data (.ADTV c tps [y]) → VK K C k y y' CT →
-        Veq O Ps (.ADTV c tps [x]) (.ADTV c tps [y]) true → AbsTo K Cd C CT N c tps s k x' w' →
+        EqvH O Ps f tps x y → AbsTo K Cd C CT N c tps s k x' w' →
           AbsTo K Cd C CT N c tps s k y' w' := by
     rintro x y x' y' w' hx hdx hvx hy hdy hvy h ⟨h1, -, h2⟩
     refine ⟨h1, ⟨y, hy, hdy, hvy⟩, fun z hz hdz hvz => ?_⟩
-    have e : Veq O Ps (.ADTV c tps [y]) (.ADTV c tps [z]) true :=
-      (Inox.Quotient.veq_quot_true H.sound hf).2 (H.congr _ _ _ _ _ hf
-        (H.reps.rep H.kinds hf hc (hdat hy hdy)) (H.reps.rep H.kinds hf hc (hdat hz hdz))
-        ((H.veq_low (H.keysOf hf hc) hk hy hz hvy).2 hvz))
-    exact (H.veq_low (k := .data s) rfl hs (hdat hx hdx) (hdat hz hdz) (h2 x hx hdx hvx)).1
-      (Inox.Quotient.veq_trans H.sound H.laws (hsh hx hdx) (hsh hy hdy) (hsh hz hdz) h e)
+    have e : EqvH O Ps f tps y z := H.congr _ _ _ _ _ hf (hr hy hdy) (hr hz hdz)
+      ((H.veq_low (H.keysOf hf hc) hk hy hz hvy).2 hvz)
+    exact vk_of_eqvH H.sound H.kinds H.reps H.laws H.rep hf hc (hdat hx hdx) (hdat hz hdz)
+      (H.laws.trans _ _ _ _ _ _ hf (hr hx hdx) (hr hy hdy) (hr hz hdz) h e) (h2 x hx hdx hvx)
   have e : AbsTo K Cd C CT N c tps s k x' = AbsTo K Cd C CT N c tps s k y' := funext fun w' =>
     propext ⟨half hx hdx hvx hy hdy hvy h, half hy hdy hvy hx hdx hvx
-      (Inox.Quotient.veq_symm H.sound H.laws (hsh hx hdx) (hsh hy hdy) h)⟩
+      (H.laws.symm _ _ _ _ _ hf (hr hx hdx) (hr hy hdy) h)⟩
   simp only [absBy, e]
 
 /-- What a value of the kind of a quotient is lowered to is its own class: the class function gives the
@@ -410,14 +453,17 @@ theorem own_class {c s f : Id} {tps : List Ty} {k : LK} {c' : Id} (hf : sort_equ
   obtain ⟨w'', a1, a2⟩ := H.abs hf hc h2 h3 hvs.1
   have a1 := a1 _ tps2 hc'
   have hT' : HasV D w'' (.ADTType (nm s) []) := (absBy_some a1).1
-  refine ⟨w'', a1, hT', ((H.veq_iff (k := .data s) rfl hs hx e3 h a2 hp hT hT').1 ?_).symm⟩
-  obtain ⟨_, _, -, -, h3, -⟩ := Inox.Quotient.least_spec H.sound H.laws (H.reps.hasS (k := .data s) hs hx)
-  rwa [e1] at h3
+  refine ⟨w'', a1, hT', ((H.quot_iff hf hc hx e3 h a2 hp hT hT').1 ?_).symm⟩
+  have mx := ((Inox.Quotient.choiceX_least H.sound H.laws).mem _ _ _
+    (Inox.Quotient.hasX_of_hasS_quot (H.reps.shape hs hx) hf)).2
+  rw [e1] at mx
+  exact xeq_quot_inv hf mx
 
 /-- **The class functions of the graph are those of the equivalences** (`ClassOk`): the graph `G`
 answers the class function `q.g` of the quotient of the constructor `c` at `tps` with the lowerings of
 the classes, each value of the representation in the query is one that the input has (`hup`), and the
-equivalence of the query gives what that of the input does (`hcall`). -/
+equivalence of the query gives what that of the input does: the Boolean that it gives where it gives
+Booleans (`hB`, `hcall`), and the truth of a predicate otherwise (`hcallP`). -/
 theorem classOk_of {G : Graph} {q : Inox.Certify.ClassSig} {c s f : Id} {tps : List Ty} {k : LK}
     (hf : sort_equality Ps c = some f) (hc : K.kinds c tps = some (s, [k])) (hc' : K c tps = some q.c)
     (hp : qArg S (.ADTType (nm s) []) = true)
@@ -425,9 +471,13 @@ theorem classOk_of {G : Graph} {q : Inox.Certify.ClassSig} {c s f : Id} {tps : L
     (hone : ∀ c' d i fs, findCtor D c' = some (d, i, fs) → d.name = nm s → c' = q.c)
     (hup : q.full = true → ∀ x', HasV D x' (kindLowTy nm k) →
       ∃ x, Has K.kinds Cd k x ∧ Cd.data (.ADTV c tps [x]) ∧ VK K C k x x' CT)
-    (hcall : ∀ x y x' y' b n, Has K.kinds Cd k x → Has K.kinds Cd k y → VK K C k x x' CT →
-      VK K C k y y' CT → call O Ps false n f tps [] [x, y] = .Ok (.BoolV b) →
-      ∃ n, fcall G O P n q.f [] [] [x', y'] = .Ok (.BoolV b)) :
+    (hB : q.prop = false → ∀ x y, Rep f tps x → Rep f tps y → BoolOn O Ps f tps x y)
+    (hcall : q.prop = false → ∀ x y x' y' b n, Has K.kinds Cd k x → Has K.kinds Cd k y →
+      VK K C k x x' CT → VK K C k y y' CT → call O Ps false n f tps [] [x, y] = .Ok (.BoolV b) →
+      ∃ n, fcall G O P n q.f [] [] [x', y'] = .Ok (.BoolV b))
+    (hcallP : q.prop = true → ∀ x y x' y', Has K.kinds Cd k x → Has K.kinds Cd k y → Rep f tps x →
+      Rep f tps y → VK K C k x x' CT → VK K C k y y' CT →
+      ∃ n β, ptruth G O P n q.f [] [x', y'] = .Ok β ∧ (β = true ↔ EqvH O Ps f tps x y)) :
     Inox.Certify.ClassOk G O P D q := by
   have hs := H.kinds.quot hf hc
   obtain ⟨-, d, i, fs, h1, h2, h3⟩ := H.data _ _ _ _ _ hc hs hc'
@@ -491,13 +541,21 @@ theorem classOk_of {G : Graph} {q : Inox.Certify.ClassSig} {c s f : Id} {tps : L
     obtain ⟨_, hw, -, hw'⟩ := hgo.mp hw
     rw [a1] at hv; cases hv
     rw [b1] at hw; cases hw
-    obtain ⟨n, b, hb⟩ := H.laws.total c f tps x y hf (H.reps.rep H.kinds hf hc (hdat hx hdx))
-      (H.reps.rep H.kinds hf hc (hdat hy hdy))
-    obtain ⟨m, hm⟩ := hcall x y x' y' b n hx hy hvx hvy hb
-    refine ⟨m, b, hm, ?_⟩
-    rw [← hv', ← hw', ← H.veq_iff (k := .data s) rfl hs (hdat hx hdx) (hdat hy hdy) a3 b3 hp a2 b2]
-    have hve : Veq O Ps (.ADTV c tps [x]) (.ADTV c tps [y]) b := (Inox.Quotient.veq_iff H.sound).2 ⟨_, Inox.Quotient.ve_adt_quot H.sound.toSoundRest hf hb⟩
-    exact ⟨fun h => h ▸ hve, fun h => Inox.Quotient.veq_unique hve h⟩
+    have hiff : EqvH O Ps f tps x y ↔ trV D v = trV D w := by
+      rw [← hv', ← hw']; exact H.quot_iff hf hc (hdat hx hdx) (hdat hy hdy) a3 b3 hp a2 b2
+    have rx := H.reps.rep H.kinds hf hc (hdat hx hdx)
+    have ry := H.reps.rep H.kinds hf hc (hdat hy hdy)
+    cases hq : q.prop
+    · obtain ⟨n, hn⟩ := H.laws.total c f tps x y hf rx ry
+      have hb : ∃ b, call O Ps false n f tps [] [x, y] = .Ok (.BoolV b) := by
+        rcases hn with hb | ⟨t, env, ht⟩
+        · exact hb
+        · obtain ⟨b, hb⟩ := hB hq x y rx ry n _ ht; cases hb
+      obtain ⟨b, hb⟩ := hb
+      obtain ⟨m, hm⟩ := hcall hq x y x' y' b n hx hy hvx hvy hb
+      exact ⟨m, b, .inl hm, ((eqvH_of_call H.sound hb).symm.trans hiff)⟩
+    · obtain ⟨n, β, hn, hβ⟩ := hcallP hq x y x' y' hx hy rx ry hvx hvy
+      exact ⟨n, β, .inr ⟨rfl, hn⟩, hβ.trans hiff⟩
 
 /-- The class function of a quotient answers with values of the datatype of the quotient, and with the
 same one for the arguments that are the same SMT value. -/
@@ -507,7 +565,7 @@ theorem graphTy_abs {G : Graph} {c s f : Id} {tps : List Ty} {k : LK} (hf : sort
     (hret : g.ret = kindLowTy nm (.data s)) (hps : g.params = [(x, kindLowTy nm (.data s))])
     (hp : qArg S (kindLowTy nm (.data s)) = true) : GraphTy G D g := by
   have hs := H.kinds.quot hf hc
-  have hk : repKind E k = true := by simpa using (H.kinds.eqOk _ _ _ _ hc hs).1
+  have hk := H.repb _ _ _ _ _ hf hc hs
   refine ⟨_, hG, fun vs v hvs h => ?_⟩
   obtain ⟨hn, d, θ, y, y', rfl, hd, hy, hdy, hvy, hv⟩ := absBy_some h
   refine ⟨hret ▸ hn, fun vs' v' hvs' ht h' => ?_⟩
@@ -536,9 +594,9 @@ theorem graphTy_abs {G : Graph} {c s f : Id} {tps : List Ty} {k : LK} (hf : sort
         · simp only [List.map_cons, List.map_nil, trV, h1', trVs, List.cons.injEq, and_true] at ht
           injection ht
   have e := H.absBy_same (d := d) (θ := θ) (θ' := θ') (N := LowTyped D nm) hf hc hy hdy hvy hz hdz hvz
-    ((Inox.Quotient.veq_quot_true H.sound hf).2 (H.congr _ _ _ _ _ hf
+    (H.congr _ _ _ _ _ hf
       (H.reps.rep H.kinds hf hc (.data hc (.tupleCons hy .tupleNil) hdy))
-      (H.reps.rep H.kinds hf hc (.data hc (.tupleCons hz .tupleNil) hdz)) hq))
+      (H.reps.rep H.kinds hf hc (.data hc (.tupleCons hz .tupleNil) hdz)) hq)
   rw [h, h'] at e
   cases e
   rfl
