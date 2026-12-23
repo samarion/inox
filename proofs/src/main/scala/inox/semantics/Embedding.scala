@@ -432,8 +432,10 @@ object Embedding {
     def pi_terminates(P: S.Program, env: S.Env, f: S.Value, ps: S.List[S.Param]): Boolean = throw Unsupported()
     def congruent(P: S.Program, f: S.Value): Boolean = throw Unsupported()
     def same_value(P: S.Program, a: S.Value, b: S.Value): Boolean = throw Unsupported()
-    def admissible(P: S.Program, t: S.Type, v: S.Value): Boolean = throw Unsupported()
-    def value_checks(P: S.Program, gt: S.List[S.Instance], t: S.Type, v: S.Value): Boolean = throw Unsupported()
+    def admissible(P: S.Program, L: S.List[S.Expr], t: S.Type, v: S.Value): Boolean = throw Unsupported()
+    def value_checks(P: S.Program, gt: S.List[S.Instance], L: S.List[S.Expr], t: S.Type, v: S.Value): Boolean =
+      throw Unsupported()
+    def lambdas(P: S.Program): S.List[S.Expr] = throw Unsupported()
     // the variables of a term: those that occur free in it are among them
     private def variables(x: Any): Set[Identifier] = x match {
       case S.Variable(id) => Set(id)

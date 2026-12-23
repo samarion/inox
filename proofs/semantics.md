@@ -2751,7 +2751,9 @@ parts, propositions whose captured values check, and closures whose bodies type
 check at the type, in some context of types of the variables that their
 environment binds, at which their captured values check, and whose bodies are
 pure: without propositions nor assumptions of propositions (`pure-expr`), which
-have no type of their own that a function could return. The context is not
+have no type of their own that a function could return. The closures of a list
+of lambdas `L` check whatever their bodies: those of the program and of what is
+asked of it (`lambdas`), which evaluation makes. The context is not
 inferred from the values: a value doesn't tell the type it is used at (an
 integer may stand for a type parameter). Collections are well formed as
 `has-type` asks: annotated with the erasure of their type, of distinct elements
@@ -3720,100 +3722,107 @@ through one variable is admissible where the other is.
     ((FPType ex m) (match v ((FPV ex2 m2 _) (and (= ex ex2) (= m m2))) (_ false)))
     (_ false)))
 
-(define (value-checks (P Program) (gt (List Instance)) (t Type) (v Value)) Bool
+;; `e` is one of the expressions `es`
+(define (mem-expr (e Expr) (es (List Expr))) Bool
+  (match es
+    ((Nil) false)
+    ((Cons f rest) (or (= e f) (mem-expr e rest)))))
+
+(define (value-checks (P Program) (gt (List Instance)) (L (List Expr)) (t Type) (v Value)) Bool
   (match t
-    ((TupleType ts) (match v ((TupleV xs) (values-check P gt ts xs)) (_ false)))
+    ((TupleType ts) (match v ((TupleV xs) (values-check P gt L ts xs)) (_ false)))
     ((ADTType s tps)
       (match v
         ((ADTV c vtps xs)
           (match P
             ((Program _ cs ss _ _ _)
               (match (field-types cs ss s tps c)
-                ((Some fs) (and (= vtps (erase-all tps)) (values-check P gt (erase-all fs) xs)))
+                ((Some fs) (and (= vtps (erase-all tps)) (values-check P gt L (erase-all fs) xs)))
                 ((None) false)))))
         (_ false)))
     ((PropType)
       (match v
         ((PropV e (Env _ vars))
           (exists ((ctx (List Param)))
-            (and (and (ctx-vars ctx e) (ctx-bound ctx vars)) (captured-typed P gt ctx (Nil) vars))))
+            (and (and (ctx-vars ctx e) (ctx-bound ctx vars)) (captured-typed P gt L ctx (Nil) vars))))
         (_ false)))
     ((SetType u)
       (match v
         ((SetV a xs)
-          (and (and (= (erase a) (erase u)) (all-check P gt u xs))
+          (and (and (= (erase a) (erase u)) (all-check P gt L u xs))
             (exists ((fuel Int)) (= (distinct-values P fuel xs) (Ok true)))))
         (_ false)))
     ((BagType u)
       (match v
         ((BagV a xs)
-          (and (and (= (erase a) (erase u)) (bag-check P gt u xs))
+          (and (and (= (erase a) (erase u)) (bag-check P gt L u xs))
             (exists ((fuel Int)) (= (distinct-values P fuel (bag-elems xs)) (Ok true)))))
         (_ false)))
     ((MapType k w)
       (match v
         ((MapV ka wa xs d)
           (and (and (and (= (erase ka) (erase k)) (= (erase wa) (erase w)))
-              (and (map-check P gt k w xs) (value-checks P gt w d)))
+              (and (map-check P gt L k w xs) (value-checks P gt L w d)))
             (exists ((fuel Int)) (= (distinct-values P fuel (map-keys xs)) (Ok true)))))
         (_ false)))
-    ((RefinementType _ u _) (value-checks P gt u v))
+    ((RefinementType _ u _) (value-checks P gt L u v))
     ((FunctionType ts u)
       (match v
         ((ClosureV ps b (Env tys vars))
           (let ((sub (env-subst tys)))
             (let ((pts (erase-all (subst-types sub (param-types ps)))))
-              (and (and (= pts (erase-all ts)) (pure-expr b))
+              (and (and (= pts (erase-all ts)) (or (pure-expr b) (mem-expr (Lambda ps b) L)))
                 (exists ((ctx (List Param)))
-                  (and (and (ctx-bound ctx vars) (captured-typed P gt ctx (Nil) vars))
+                  (and (and (ctx-bound ctx vars) (captured-typed P gt L ctx (Nil) vars))
                     (is-type (erase u)
                       (type-of P gt sub (append-params (zip-params (param-ids ps) pts) ctx) b))))))))
         (_ false)))
     ((TypeParameter _) (base-value t v))
     (_ (prim-has-type v t))))
 
-(define (values-check (P Program) (gt (List Instance)) (ts (List Type)) (vs (List Value))) Bool
+(define (values-check (P Program) (gt (List Instance)) (L (List Expr)) (ts (List Type)) (vs (List Value))) Bool
   (match ts
     ((Nil) (match vs ((Nil) true) (_ false)))
     ((Cons t rest)
       (match vs
         ((Nil) false)
-        ((Cons v more) (and (value-checks P gt t v) (values-check P gt rest more)))))))
+        ((Cons v more) (and (value-checks P gt L t v) (values-check P gt L rest more)))))))
 
-(define (all-check (P Program) (gt (List Instance)) (t Type) (vs (List Value))) Bool
+(define (all-check (P Program) (gt (List Instance)) (L (List Expr)) (t Type) (vs (List Value))) Bool
   (match vs
     ((Nil) true)
-    ((Cons v rest) (and (value-checks P gt t v) (all-check P gt t rest)))))
+    ((Cons v rest) (and (value-checks P gt L t v) (all-check P gt L t rest)))))
 
-(define (bag-check (P Program) (gt (List Instance)) (t Type) (xs (List BagEntry))) Bool
+(define (bag-check (P Program) (gt (List Instance)) (L (List Expr)) (t Type) (xs (List BagEntry))) Bool
   (match xs
     ((Nil) true)
-    ((Cons (BagEntry v n) rest) (and (and (< 0 n) (value-checks P gt t v)) (bag-check P gt t rest)))))
+    ((Cons (BagEntry v n) rest) (and (and (< 0 n) (value-checks P gt L t v)) (bag-check P gt L t rest)))))
 
-(define (map-check (P Program) (gt (List Instance)) (k Type) (w Type) (xs (List MapEntry))) Bool
+(define (map-check (P Program) (gt (List Instance)) (L (List Expr)) (k Type) (w Type) (xs (List MapEntry))) Bool
   (match xs
     ((Nil) true)
     ((Cons (MapEntry a b) rest)
-      (and (and (value-checks P gt k a) (value-checks P gt w b)) (map-check P gt k w rest)))))
+      (and (and (value-checks P gt L k a) (value-checks P gt L w b)) (map-check P gt L k w rest)))))
 
 ;; each captured value that `ctx` gives a type checks at the erasure of that type: the values
 ;; that `lookup-var` finds, those of the variables not in `seen`
-(define (captured-typed (P Program) (gt (List Instance)) (ctx (List Param)) (seen (List Id)) (bs (List Binding))) Bool
+(define (captured-typed (P Program) (gt (List Instance)) (L (List Expr)) (ctx (List Param)) (seen (List Id)) (bs (List Binding))) Bool
   (match bs
     ((Nil) true)
     ((Cons (Binding x v) rest)
       (if (mem-id x seen)
-        (captured-typed P gt ctx seen rest)
+        (captured-typed P gt L ctx seen rest)
         (and
           (match (ctx-type ctx x)
-            ((Some t) (value-checks P gt (erase t) v))
+            ((Some t) (value-checks P gt L (erase t) v))
             ((None) true))
-          (captured-typed P gt ctx (Cons x seen) rest))))))
+          (captured-typed P gt L ctx (Cons x seen) rest))))))
 
-;; a value equivalent to `v` checks at the erasure of `t`, under instances whose bodies type check
-(define (admissible (P Program) (t Type) (v Value)) Bool
+;; a value equivalent to `v` checks at the erasure of `t`, under instances whose bodies type check,
+;; with the closures of the lambdas `L` whatever their bodies
+(define (admissible (P Program) (L (List Expr)) (t Type) (v Value)) Bool
   (exists ((w Value) (gt (List Instance)))
-    (and (equiv-value v w) (and (instances-ok P gt gt) (value-checks P gt (erase t) w)))))
+    (and (equiv-value v w) (and (instances-ok P gt gt) (value-checks P gt L (erase t) w)))))
 ```
 
 ### Propositions
@@ -5391,7 +5400,7 @@ that need them, and no theorem rests on this assumption.
 ;; at the erasure of `t`, unless its body is a literal or an error, which reads
 ;; no assumption, whatever its program
 (define (admitted (P Program) (t Type) (v Value)) Bool
-  (and (admissible P t v)
+  (and (admissible P (lambdas P) t v)
     (match v
       ((ClosureV _ body _) (or (inert-expr body) (admits P (erase t) v)))
       (_ false))))
@@ -5407,6 +5416,10 @@ that need them, and no theorem rests on this assumption.
 ;; the closures of the programs that, merged with `P`, are admissible, at the
 ;; erased type `t`
 (declare (admits (P Program) (t Type) (v Value)) Bool)
+
+;; the lambdas whose closures may be values of function types in `P` whatever their bodies:
+;; those of the program and of what is asked of it, and the lambdas in them
+(declare (lambdas (P Program)) (List Expr))
 ```
 
 ## The language of the blocks
