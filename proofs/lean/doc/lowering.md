@@ -462,7 +462,15 @@ lambdas next to quotients. The certificates of these are refused too:
 - those that unfold a function whose results are sets, maps or function values, and that the query defines
   by an equation, at a value of a quotient that the input constructs (`ansEqOk`),
 - those with an invariant on the sort of a quotient itself, or that construct values of a quotient, or have sets of
-  values of one, whose representations have an invariant.
+  values of one, whose representations have an invariant,
+- those with quotients in sets, maps or bags that a representation holds of datatypes with them, or of
+  maps of them,
+- those with bags of quotients: the input has to be the one with the bags encoded, which is related to
+  the input only for the elements that Inox compares by their parts,
+- those that simplify the comparison of a value of a quotient with itself, which is true by the assumption
+  of the solver and not by the semantics (`reflCheck`),
+- those whose constraints tell the members of a class apart, as in `(= (rep (upair p)) p)`: the assumption
+  of the solver is false of these.
 
 Inox gives no certificates for variables that are maps of quotients, whose typing it can't state to cvc5, nor
 for merges of maps with quotients as keys.
