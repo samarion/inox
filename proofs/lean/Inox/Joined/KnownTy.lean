@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Joined.AdmissibleIff
+import Inox.Joined.SameUpto
 import Inox.Joined.ShTy
 import Inox.Joined.TcvOfTyped
 
@@ -129,21 +130,6 @@ variable {O : Oracle} {P : Program}
 /-- The types of `knTy` in the program. -/
 abbrev Kn (P : Program) (T : Ty) : Prop := 
   knTy (pSs P) (shSorts (pCs P) (pSs P)) (tcvSorts (pCs P) (pSs P)) T = true
-
-/-- A closure that takes arguments that are the same (`S`) to results that are the same is
-`congruent`, as `semantics.md` defines it. -/
-def CongrOf (O : Oracle) (P : Program) (S : Int → Value → Value → Prop) : Prop :=
-  ∀ ps b e, (∀ vs ws,
-    O.have_types P (.Env [] []) vs
-      (erase_all (O.resolve_all (env_types e) (param_types ps))) = true →
-    O.have_types P (.Env [] []) ws
-      (erase_all (O.resolve_all (env_types e) (param_types ps))) = true →
-    (∀ n, 0 < n → List.Forall₂ (S n) vs ws) →
-    (∀ m x, apply O P true m (.ClosureV ps b e) vs ≠ .Ok x ∧
-      apply O P true m (.ClosureV ps b e) ws ≠ .Ok x) ∨
-    ∃ m x y, apply O P true m (.ClosureV ps b e) vs = .Ok x ∧
-      apply O P true m (.ClosureV ps b e) ws = .Ok y ∧ ∀ n, S n x y) →
-    O.congruent P (.ClosureV ps b e) = true
 
 theorem tcvl_iff_forall₂ : ∀ {Ts : List Ty} {xs : List Value},
     TCVL O P Ts xs ↔ List.Forall₂ (fun v T => TCV O P T v) xs Ts
@@ -311,10 +297,7 @@ theorem sameTy_of : ∀ (T : Ty), (∀ U, sizeOf U < sizeOf T → Kn P U →
   | .ADTType _ _, _, h | .PropType, _, h | .PiType _ _, _, h | .SigmaType _ _, _, h
   | .RefinementType _ _ _, _, h => .of_step (.fo (by simpa only [sameTy] using h))
 
-variable {S : Int → Value → Value → Prop} (hS : SameUpto O P S) (hC : CongrOf O P S)
-include hS hC
-
-omit hTW in
+include hTW in
 /-- A type-checked closure whose parameters and results are of `SameTy` is congruent, where the
 arguments that Inox types are values of type-checked closures. -/
 theorem congruent_of_tcv {Ts : List Ty} {U : Ty} {f : Value} (hf : TCV O P (.FunctionType Ts U) f)
@@ -322,10 +305,10 @@ theorem congruent_of_tcv {Ts : List Ty} {U : Ty} {f : Value} (hf : TCV O P (.Fun
     (hA : ∀ xs, O.have_types P (.Env [] []) xs Ts = true → TCVL O P Ts xs) :
     O.congruent P f = true := by
   obtain ⟨ps, b, e, rfl⟩ := tcv_closure hf
-  refine hC ps b e fun vs ws hv hw h => ?_
+  refine congrOf_sameR hO hTW ps b e fun vs ws hv hw h => ?_
   rw [tcv_params hO.toSoundRest hf] at hv hw
   exact same_results hO.toSoundRest (callMono_of_sound hO)
-    (fun _ _ hnm f vs x hx => (apply_mono_all hO hnm f vs).ok hx) hS hf hTs hU (hA _ hv) (hA _ hw) h
+    (fun _ _ hnm f vs x hx => (apply_mono_all hO hnm f vs).ok hx) (sameUpto_sameR hO) hf hTs hU (hA _ hv) (hA _ hw) h
 
 /-- Where functions are partial, a type-checked closure of a type of functions, whose parameters and
 results are of `SameTy`, is of the type, if its results are of the type of the results. -/
@@ -335,7 +318,7 @@ theorem has_type_fn_of_tcv (hP : Inox.Typing.PartialFns P) {Ts : List Ty} {U : T
     (hr : ∀ r, TCV O P U r → O.has_type P (.Env [] E) r U = true)
     (hEr : erase (.FunctionType Ts U) = .FunctionType Ts U) :
     O.has_type P (.Env [] E) f (.FunctionType Ts U) = true := by
-  have hc := congruent_of_tcv hO hS hC hf hTs hU
+  have hc := congruent_of_tcv hO hTW hf hTs hU
     fun xs hx => hA [] xs (openAns_true hTW (by simp [Question.IsExt]) hx)
   obtain ⟨ps, b, e, rfl⟩ := tcv_closure hf
   have hE := hEr
@@ -375,7 +358,7 @@ theorem has_type_kn (hP : Inox.Typing.PartialFns P) : ∀ (T : Ty), Kn P T →
       have := (admissible_iff_tcv hO.toSoundRest).mp ha
       rwa [hEr] at this
     · intro hv
-      exact has_type_fn_of_tcv hO hTW hS hC hP hv
+      exact has_type_fn_of_tcv hO hTW hP hv
         (fun T hT => sameTy_of hO hTW T (fun V hV hk v =>
           have := List.sizeOf_lt_of_mem hT
           has_type_kn hP V hk [] v) (knTy_same T (h.1 T hT)))

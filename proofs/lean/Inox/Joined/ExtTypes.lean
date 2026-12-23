@@ -1,33 +1,63 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.Read
-import Inox.Joined.ShTy
+import Inox.Joined.KnownTy
 
 /-!
 # The types of function values whose extensional equalities the link lowers
 
 Extensional equality compares the results of two function values at every argument that the
 semantics gives the types of their parameters. The link lowers it to the equality of the codes of
-their classes, which only compare results at arguments that the typed relation relates to
-themselves. At the types of `extTy` these are the same arguments, and the results are extensionally
-equal exactly when they are of one class (`Inox/Joined/ExtFo.lean`): types of functions, curried
-ones included, whose parameters and final results are of the first-order types of `shTy`. These are
-the primitive types, type parameters, tuples, sets of elements and maps of keys that the semantics
-compares as values, and datatypes without invariants, custom equalities nor refined fields, whose
-fields are of such types.
+their classes, which only compare results at arguments that are values of type-checked closures. At
+the types of `extTy` these are the same arguments, and the results are extensionally equal exactly
+when they are of one class (`Inox/Joined/ExtFo.lean`): first-order types, tuples, and types of
+functions, curried ones included, whose parameters are of the types of `shTy`: the primitive types,
+type parameters, tuples, sets of elements and maps of keys that the semantics compares as values,
+and datatypes without invariants, custom equalities nor refined fields, whose fields are of such
+types. Where functions are partial, the parameters may also be functions between such types, of any
+order, and tuples of these (`knTy`).
 -/
 
 namespace Inox.Joined
 
 open Inox.Semantics
 
-/-- Types of functions whose parameters are of `shTy`, curried ones included, and whose final
-results are too, and the types of `shTy`, given the constructors `cs` and the sorts `ss`. -/
-def extTyOf (cs : List Constructor) (ss : List ADTSort) : Ty → Bool
-  | .FunctionType Ts U => shTys ss (shSorts cs ss) (fun _ => true) Ts && extTyOf cs ss U
-  | T => shTy ss (shSorts cs ss) (fun _ => true) T
+/-- Whether the functions of the program are partial. -/
+def partFns : Program → Bool
+  | .Program _ _ _ _ _ .PartialFunctions => true
+  | _ => false
 
-/-- `extTyOf` of the constructors and the sorts of a program. -/
-def extTy (P : Program) : Ty → Bool := extTyOf (pCs P) (pSs P)
+theorem partFns_iff {P : Program} : partFns P = true ↔ Inox.Typing.PartialFns P := by
+  obtain ⟨_, _, _, _, _, ft⟩ := P
+  cases ft <;> simp [partFns, Inox.Typing.PartialFns]
+
+/-- Types that the semantics gives exactly the values of type-checked closures, given whether
+functions are partial (`part`), the constructors `cs` and the sorts `ss`: of `shTy`, and, where
+functions are partial, of `knTy`. -/
+def toldTy (part : Bool) (cs : List Constructor) (ss : List ADTSort) (T : Ty) : Bool :=
+  shTy ss (shSorts cs ss) (fun _ => true) T || part && knTy ss (shSorts cs ss) (tcvSorts cs ss) T
+
+mutual
+/-- First-order types, tuples, and types of functions whose parameters are of `toldTy`, curried ones
+included, given the constructors `cs` and the sorts `ss`. -/
+def extTyOf (part : Bool) (cs : List Constructor) (ss : List ADTSort) : Ty → Bool
+  | .FunctionType Ts U => Ts.all (toldTy part cs ss) && extTyOf part cs ss U
+  | .TupleType Ts => extTysOf part cs ss Ts
+  | T => foTy ss (foSorts cs ss) T
+/-- `extTyOf` of each type. -/
+def extTysOf (part : Bool) (cs : List Constructor) (ss : List ADTSort) : List Ty → Bool
+  | [] => true
+  | T :: Ts => extTyOf part cs ss T && extTysOf part cs ss Ts
+end
+
+theorem extTysOf_iff {part : Bool} {cs : List Constructor} {ss : List ADTSort} : ∀ {Ts : List Ty},
+    extTysOf part cs ss Ts = true ↔ ∀ T ∈ Ts, extTyOf part cs ss T = true
+  | [] => by simp [extTysOf]
+  | T :: Ts => by simp [extTysOf, extTysOf_iff (Ts := Ts)]
+
+/-- `extTyOf` of a program. -/
+def extTy (P : Program) : Ty → Bool := extTyOf (partFns P) (pCs P) (pSs P)
+
+/-- The types of `toldTy` in the program. -/
+abbrev Told (P : Program) (T : Ty) : Prop := toldTy (partFns P) (pCs P) (pSs P) T = true
 
 /-- Where the input has extensional equalities of function values, those of the type `T` are
 compared by their codes: the type is of `extTy`. -/
