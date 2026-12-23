@@ -2849,7 +2849,7 @@ def pullQ (bx : Expr → Bool) : Expr → Option Expr
 
 /-- The parameters `ps` have values of their types (`inhabited`), at some depth up to 20. -/
 def paramsInhabited (Pi : Program) (ps : List Param) : Bool :=
-  (List.range 20).any fun n => ps.all fun | .Param _ T => inhabited (pCs Pi) (pSs Pi) n T
+  (List.range 20).any fun n => ps.all fun | .Param _ T => inhabited false (pCs Pi) (pSs Pi) n T
 
 /-- The parts of the body of the quantifier `q` (`conjs`) that mention none of its parameters,
 which hold where `q` does: its parameters have values (`paramsInhabited`), and, where functions

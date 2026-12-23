@@ -1827,7 +1827,7 @@ theorem closedQ_holds {Gs : Graph} {O : Oracle} (hO : O.Sound) {P Pi : Program} 
       obtain ⟨ha1, ha2⟩ := List.mem_filter.mp ha
       obtain ⟨n, -, hn⟩ := List.any_eq_true.mp hc.2
       rw [hcs, hss] at hn
-      obtain ⟨vs, hvs⟩ := inhabited_params hO hTW ps hn
+      obtain ⟨vs, hvs⟩ := inhabited_params hO hTW (pt := false) (by simp) ps hn
       rw [Inox.FMono.ftruth_forall] at hq
       have ht := (Inox.FLocal.asmC_true_iff_total hO (hpf hc.1)).1 hq
       cases env with

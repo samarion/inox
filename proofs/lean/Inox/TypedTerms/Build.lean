@@ -665,7 +665,7 @@ theorem symClauses_sound (hty : LogosTyping) (hwf : model_wf M)
     (hctx : CtxOk c.data O P c.names C CT M [] ctx bs)
     (hE : ∀ v, O.has_type P (.Env [] bs) v T = O.has_type P (.Env [] E) v T)
     (hallC : ∀ T, c.allC T = true → CF T = C)
-    (hopn : ∀ A, opn.ty = some A → c.typed T = some A ∧ (opn g).ct = CT)
+    (hopn : ∀ A, opn.ty = some A → c.typed T = some A ∧ opn.ct = CT)
     (hcalls : CallsOk G O Pq c.data c.sigs 1 M) (ks : List SmtTerm) :
     ∀ t ∈ symClauses c alts ks g k T ctx, __smtx_model_eval M t = .Boolean true := by
   intro t ht
@@ -731,7 +731,6 @@ theorem symClauses_sound (hty : LogosTyping) (hwf : model_wf M)
           rw [h1, Option.all_some] at hsym
           obtain rfl := tyBeq_eq _ _ hsym
           obtain ⟨hw', hvc⟩ := hfl (by rw [h1]; rfl)
-          rw [← hname] at hct
           exact ⟨w', by rw [trV_retype hw]; exact he'.symm.trans he,
             holdsC_of ⟨k, like_refl k, v, hT', hct ▸ hvc⟩, fun _ => hw'⟩⟩))
   have happ := hcalls.1 s hsS hprop [] [w] _ (by rw [hB]; exact .cons hw .nil) hcall
@@ -754,7 +753,7 @@ theorem altsClauses_sound (hty : LogosTyping) (hwf : model_wf M)
       G g = some (typingGB (opn g) c.data O P c.names (CF T) (.Env [] []) k T))
     (hallC : ∀ T, c.allC T = true → CF T = C)
     (hopn : ∀ g g0 k T A, c.tys.find? (·.1 == g) = some (g0, k, T) → (opn g).ty = some A →
-      c.typed T = some A)
+      c.typed T = some A ∧ (opn g).ct = CT)
     (hcalls : CallsOk G O Pq c.data c.sigs 1 M) (ks : List SmtTerm) :
     ∀ t ∈ altsClauses c alts ks, __smtx_model_eval M t = .Boolean true := by
   intro t ht
