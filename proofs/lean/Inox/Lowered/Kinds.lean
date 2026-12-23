@@ -1167,17 +1167,17 @@ structure LSig where
   interpretation at them, and the function that applications of function values of that code
   call -/
   unintsT : Id → List Ty → Option (Id × Id) := fun _ _ => none
-  /-- the uninterpreted functions of the input without type arguments whose calls the lowering
+  /-- the uninterpreted functions of the input, at type arguments, whose calls the lowering
   guards by the typing of the code of their interpretation: the typing symbol of the query of that
   code, which holds of it (`hUn`) -/
-  utyp : Id → Option Id := fun _ => none
-  /-- the uninterpreted functions of the input without type arguments whose refined results the
+  utyp : Id → List Ty → Option Id := fun _ _ => none
+  /-- the uninterpreted functions of the input, at type arguments, whose refined results the
   lowering also guards by their typing: the typing symbol of the query of the type that they
   refine, which holds of what their results are lowered to (`hRef`) -/
-  rtyp : Id → Option Id := fun _ => none
+  rtyp : Id → List Ty → Option Id := fun _ _ => none
   /-- the typing symbols of the query that hold of the results of each uninterpreted function of the
-  input without type arguments, by which the lowering guards its calls (`hUn`) -/
-  restyp : Id → Id → Bool := fun _ _ => false
+  input, at type arguments, by which the lowering guards its calls (`hUn`) -/
+  restyp : Id → List Ty → Id → Bool := fun _ _ _ => false
   /-- the kinds whose values each typing symbol of the query holds of, whatever expression gives
   them: those of its type, where Inox types every value of the kind (`ValTypOk`) -/
   valKinds : Id → List LK := fun _ => []
@@ -1195,15 +1195,15 @@ structure LSig where
   /-- the typing symbols of the program of Logos of integers, with the types of the input whose
   typing at integers the graph answers them by (`hTI`) -/
   tysI : Id → Option Ty := fun _ => none
-  /-- the uninterpreted functions of the input without type arguments whose results are refined,
-  with the parameters and the result of the refinement and the refinement, which the lowering
-  assumes of their calls -/
-  urefs : List (Id × List Id × Id × Expr) := []
+  /-- the uninterpreted functions of the input, at type arguments, whose results are refined,
+  with the parameters and the result of the refinement and the refinement at these type
+  arguments, which the lowering assumes of their calls -/
+  urefs : List ((Id × List Ty) × List Id × Id × Expr) := []
   /-- the uninterpreted functions of `urefs` that have parameters with refinements, whose results
   are only refined where the arguments are of the types of the parameters (`RefsOk`): for each
   parameter, the typing symbol of the query that says so of its lowered argument, if its type has
   a refinement -/
-  uguard : Id → Option (List (Option Id)) := fun _ => none
+  uguard : Id → List Ty → Option (List (Option Id)) := fun _ _ => none
   /-- the function of the lowered program that has no value at the arguments that a function of it
   holds of, such as the function that says where the applications of codes fail -/
   nf : Id → Option Id := fun _ => none
@@ -1428,6 +1428,12 @@ def guardedRef (g : Option (List (Option Id))) (es : List Expr) (p : Expr) : Exp
   match g with
   | none => p
   | some ts => .Implies (andE (guardCalls ts es)) p
+
+/-- `guardedRef` of an assumption `p` that is a proposition. -/
+def guardedProp (g : Option (List (Option Id))) (es : List Expr) (p : Expr) : Expr :=
+  match g with
+  | none => p
+  | some ts => .PropImplies (andE (guardCalls ts es)) p
 
 /-- The arguments `es` that the calls of the typing symbols `ts` pass over before the last of
 them, with their lowerings `es'`. -/
@@ -3652,6 +3658,51 @@ theorem unintAt_spec {S : LSig} {f : Id} {tps : List Ty} {r : Id × Id}
     simp only [Bool.and_eq_true] at hc
     exact ⟨_, h, tysAt_of hc.1, tysEqB_eq hc.2⟩
   · cases h
+
+/-- The calls of the uninterpreted function `f` at the type arguments `θ` are lowered to applications
+of the function value `c`, by calls of `g`. -/
+def LSig.UnintAt (S : LSig) (f : Id) (θ : List Ty) (c g : Id) : Prop :=
+  (θ = [] ∧ S.unints f = some (c, g)) ∨ S.unintsT f θ = some (c, g)
+
+/-- What the calls of the uninterpreted function `f` with the type arguments `tps` are lowered to
+applications of (`UnintAt`), with the types of the type arguments at the instance. -/
+def LSig.unintOf (S : LSig) (f : Id) (tps : List Ty) : Option (List Ty × Id × Id) :=
+  match (if tps.isEmpty then S.unints f else none) with
+  | some r => some ([], r)
+  | none => (S.unintAt f tps).map fun r => (tps.map (tyAt S.tenv), r)
+
+theorem unintOf_spec {S : LSig} {f : Id} {tps θ : List Ty} {c g : Id}
+    (h : S.unintOf f tps = some (θ, c, g)) :
+    S.UnintAt f θ c g ∧ TysAt S.tenv tps θ ∧ erase_all θ = θ := by
+  unfold LSig.unintOf at h
+  split at h
+  · next r hr =>
+    cases h
+    split at hr
+    · next he =>
+      rw [List.isEmpty_iff] at he
+      subst he
+      exact ⟨.inl ⟨rfl, hr⟩, ⟨rfl, rfl⟩, rfl⟩
+    · cases hr
+  · obtain ⟨r, hr, he⟩ := Option.map_eq_some_iff.mp h
+    cases he
+    obtain ⟨θ', hu, ht, hte⟩ := unintAt_spec hr
+    obtain rfl := ht.1
+    exact ⟨.inr hu, ht, hte⟩
+
+/-- The refinement of the results of the uninterpreted function `f` at the type arguments `θ`:
+its parameters and its result, and the refinement. -/
+def LSig.uref (S : LSig) (f : Id) (θ : List Ty) : Option (List Id × Id × Expr) :=
+  (S.urefs.find? fun q => q.1.1 == f && tysEqB q.1.2 θ).map (·.2)
+
+theorem uref_mem {S : LSig} {f : Id} {θ : List Ty} {x : List Id × Id × Expr}
+    (h : S.uref f θ = some x) : ((f, θ), x) ∈ S.urefs := by
+  obtain ⟨⟨⟨f', θ'⟩, y⟩, hq, rfl⟩ := Option.map_eq_some_iff.mp h
+  have hp := List.find?_some hq
+  simp only [Bool.and_eq_true, beq_iff_eq] at hp
+  obtain ⟨rfl, hθ⟩ := hp
+  obtain rfl := tysEqB_eq hθ
+  exact List.mem_of_find?_eq_some hq
 
 /-- The operations whose operands are matched position by position, by a tag. -/
 def kids : Expr → Option (Nat × List Expr)

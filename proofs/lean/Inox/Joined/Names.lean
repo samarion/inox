@@ -14,6 +14,7 @@ public import Inox.Joined.TypedTy
 public import Inox.Joined.DfltFns
 public import Inox.Joined.DeepDefs
 public import Inox.Lowered.UnboundTy
+public import Inox.Joined.CollPlain
 public import Inox.Lowered.KindLike
 public import Inox.ExprEqRefl
 import all Inox.Semantics
@@ -213,6 +214,14 @@ def impDepth : Nat → Expr → Nat
   | _, .Or _ | _, .PropOr _ => 1
   | _, _ => 0
 
+/-- The call of a function that applies the code of an uninterpreted function which the lets `e'`
+name last, that function, the function of its code and the terms of the arguments, which the lets
+before name: what a call whose result is refined is lowered to. -/
+def letCall (e' : Expr) : Option (Id × Id × List Expr) :=
+  match (Inox.Lowered.unlets e').2.1.reverse with
+  | .FunctionInvocation g _ (.FunctionInvocation c _ [] :: _) :: es => some (g, c, es.reverse)
+  | _ => none
+
 /-- The names of `e` with those of `e'` at the same positions. They are only candidates, which
 the check checks. A call of a function that `I` inlines, which isn't lowered to a call, is
 inlined: its parameters are then its arguments. -/
@@ -223,7 +232,7 @@ def pairsI (I : Id → Option (List Id × Expr)) : Nat → Expr → Expr → Nam
       (es.zip es').foldl (fun acc (a, a') => acc.app (pairsI I n a a')) {}
     -- an expression that the query has under an assumption, as that of a typing
     let under (e e' : Expr) : Names := match e' with
-      | .Assume _ b' => pairsI I n e b'
+      | .Assume _ b' | .PropAssume _ b' => pairsI I n e b'
       | _ => {}
     match e, e' with
     | .Variable x, .Variable y => { vars := [(x, y)] }
@@ -255,6 +264,10 @@ def pairsI (I : Id → Option (List Id × Expr)) : Nat → Expr → Expr → Nam
     | .UninterpretedCall f tps es,
         .Assume _ (.FunctionInvocation g _ (.FunctionInvocation c _ [] :: es')) =>
       ({ apps := [(f, g)], unints := [(f, c)], uinsts := [(f, tps, c, g)] } : Names).app (all es es')
+    | .UninterpretedCall f tps es, .Let x a b => match letCall (.Let x a b) with
+      | some (g, c, es') =>
+        ({ apps := [(f, g)], unints := [(f, c)], uinsts := [(f, tps, c, g)] } : Names).app (all es es')
+      | none => {}
     | .Application (.Variable x) es, .FunctionInvocation g _ (.Variable y :: es') =>
       ({ vars := [(x, y)], apps := [(x, g)] } : Names).app (all es es')
     | .Application (.Application (.Variable x) es1) es2,
@@ -413,7 +426,7 @@ structure Link where
   /-- the instances of the uninterpreted functions with type parameters, and of the functions with
   type parameters, that the lowering lowers, by their names (`fi`), with their type arguments -/
   θs : List (Id × List Ty) := []
-  /-- the uninterpreted functions without type parameters whose results are refined, which the
+  /-- the uninterpreted functions, and their instances (`θs`), whose results are refined, which the
   lowering assumes of their calls, with the parameters, the result and the refinement -/
   ur : List (Id × List Id × Id × Expr) := []
   /-- the functions of `φ` whose bodies are lowered without assuming refinements of results of
@@ -923,7 +936,9 @@ fields of the constructors, the datatypes of the types of the variables and the 
 type parameters. -/
 def Link.ofNames (R : InputRead) (r : TermSteps) (N : Names) : Link :=
   let D := dataOf r
-  let Γt := varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query
+  let free := freeSigs r
+  let sigs := sigsOf r.equations ++ free
+  let Γt := varsOf r.tuples (fnVars r.tuples r.fns) sigs r.query
   let cs := D.flatMap ctorsOfData
   -- the constructor of a field
   let ctorOfField (cs : List Constructor) (f : Id) : Option (Id × Id) := cs.findSome? fun
@@ -1010,7 +1025,7 @@ def Link.ofNames (R : InputRead) (r : TermSteps) (N : Names) : Link :=
   -- of no type of a variable of the input
   let μ0 := μ0 ++ ((N.apps.eraseDups.flatMap fun (x, g) => match R.vars.lookup x with
       | some (.FunctionType Ts U) =>
-        (match (freeSigs r).find? (·.name == g) with
+        (match free.find? (·.name == g) with
           | some s => fnPairs 100 (.FunctionType Ts U)
               (.FunctionType ((s.params.map Prod.snd).drop 1) s.ret)
           | none => []) ++
@@ -1031,7 +1046,7 @@ def Link.ofNames (R : InputRead) (r : TermSteps) (N : Names) : Link :=
     (μ1 ++ ((Γt.flatMap fun (y, T') => match (ρ.find? (·.2 == y)).map (·.1) with
         | some x => ((R.vars.lookup x).map (dataPairs 100 · T')).getD []
         | none => []) ++ (N.apps.eraseDups.flatMap fun (x, g) =>
-          match R.vars.lookup x, (freeSigs r).find? (·.name == g) with
+          match R.vars.lookup x, free.find? (·.name == g) with
           | some (.FunctionType Ts U), some s =>
             ((U :: Ts).zip (s.ret :: (s.params.map Prod.snd).drop 1)).flatMap fun (T, T') =>
               dataPairs 100 T T'
@@ -1048,7 +1063,7 @@ def Link.ofNames (R : InputRead) (r : TermSteps) (N : Names) : Link :=
     | some x => ((R.vars.lookup x).map (wrapPairs D 100 · T')).getD []
     | none => []
   let τf := N.apps.eraseDups.flatMap fun (x, g) => match R.vars.lookup x with
-    | some (.FunctionType Ts U) => match (freeSigs r).find? (·.name == g) with
+    | some (.FunctionType Ts U) => match free.find? (·.name == g) with
       | some s => ((U :: Ts).zip (s.ret :: (s.params.map Prod.snd).drop 1)).filterMap
           fun (T, T') => wrapOf T T'
       | none => []
@@ -1162,7 +1177,7 @@ def Link.ofNames (R : InputRead) (r : TermSteps) (N : Names) : Link :=
   -- parameters of the functions of Logos that they are matched with
   let θu := N.unints.eraseDups.filterMap fun (f, _) =>
     match R.unintTys.find? (·.1 == f), N.apps.lookup f with
-    | some (_, tps@(_ :: _), T), some g => match (freeSigs r).find? (·.name == g) with
+    | some (_, tps@(_ :: _), T), some g => match free.find? (·.name == g) with
       | some s =>
         (instOf tps ((paramTys T).map tpOf) ((s.params.map Prod.snd).drop 1)).map (f, ·)
       | none => none
@@ -1170,7 +1185,7 @@ def Link.ofNames (R : InputRead) (r : TermSteps) (N : Names) : Link :=
   let θf := N.funs.eraseDups.filterMap fun (f, g) =>
     match lookup_fun R.funs f, R.ptps.lookup f with
     | .Ok (.FunDef _ tps@(_ :: _) _ _ _ _b), some (pos, pk) =>
-      match (sigsR r).find? (·.name == g) with
+      match sigs.find? (·.name == g) with
         | some s => (instOf tps (pos ++ [pk]) (s.params.map Prod.snd ++ [s.ret])).map ((f, g), ·)
         | none => none
     | _, _ => none
@@ -1210,13 +1225,13 @@ def Link.ofNames (R : InputRead) (r : TermSteps) (N : Names) : Link :=
     | .ADTType _ _, .ADTType s' [] => μp.any fun p => p.2 == s' && sameInst p.1 T
     | .FunctionType _ _, .IntegerType => true
     | T, T' => tyEq 100 (erase T) T'
-  let applies (Ts : List Ty) (U : Ty) (g : Id) : Bool := (freeSigs r).any fun s =>
+  let applies (Ts : List Ty) (U : Ty) (g : Id) : Bool := free.any fun s =>
     s.name == g && match s.params.map Prod.snd with
       | .IntegerType :: Ts' => Ts.length == Ts'.length &&
         (Ts.zip Ts').all (fun p => sortAs p.1 p.2) && sortAs U s.ret
       | _ => false
   let dispatchers := (N.apps.map (·.2) ++
-    ((freeSigs r).filter (·.app)).map (·.name)).eraseDups
+    (free.filter (·.app)).map (·.name)).eraseDups
   let sorts0 : List (Id × Id × List Ty) := R.sorts.filterMap fun (d : ADTSort) => match d with
     | .Sort s tps _ _ => if tps.isEmpty && noInst s then some (s, s, []) else none
   let ψf : List (Id × Id) := (is ++ sorts0).flatMap fun (i, s, θ) =>
@@ -1520,6 +1535,54 @@ def Link.unintAtTy (L : Link) (R : InputRead) (f : Id) : Option Ty :=
   match L.θs.lookup f, R.unintTys.find? (·.1 == L.fn f) with
   | some θ, some (_, tps, T) => some (plainTy (tyAt (tps.zip θ) T))
   | _, _ => none
+
+/-- The type arguments of the instance `h` of an uninterpreted function: none where `h` names no
+instance. -/
+def Link.unintTargs (L : Link) (h : Id) : List Ty := (L.θs.lookup h).getD []
+
+/-- The type of the uninterpreted function that `h` names, at the type arguments of the instance
+(`tyAt`), with its refinements. -/
+def Link.unintTyOf (L : Link) (R : InputRead) (h : Id) : Option Ty :=
+  match R.unintTys.find? (·.1 == L.fn h) with
+  | some (_, tps, T) =>
+    if tps.length == (L.unintTargs h).length then some (tyAt (tps.zip (L.unintTargs h)) T) else none
+  | none => none
+
+theorem unintTyOf_spec {L : Link} {R : InputRead} {h : Id} {T : Ty}
+    (ht : L.unintTyOf R h = some T) : ∃ tps T0, (L.fn h, tps, T0) ∈ R.unintTys ∧
+      R.unintTys.find? (·.1 == L.fn h) = some (L.fn h, tps, T0) ∧
+      tps.length = (L.unintTargs h).length ∧ T = tyAt (tps.zip (L.unintTargs h)) T0 := by
+  unfold Link.unintTyOf at ht
+  split at ht
+  · next f tps T0 hf =>
+    split at ht
+    · next hl =>
+      have he : f = L.fn h := by simpa using List.find?_some hf
+      subst he
+      cases ht
+      exact ⟨tps, T0, List.mem_of_find?_eq_some hf, hf, by simpa using hl, rfl⟩
+    · cases ht
+  · cases ht
+
+/-- The name that the calls of the uninterpreted function `f` at the type arguments `θ` are lowered
+by: the function itself, without type arguments, or its instance. -/
+def Link.ukey (L : Link) (f : Id) (θ : List Ty) : Option Id :=
+  if θ.isEmpty && L.plainFn f then some f else L.fkey f θ
+
+theorem ukey_spec {L : Link} {f h : Id} {θ : List Ty} (hk : L.ukey f θ = some h) :
+    L.fn h = f ∧ L.unintTargs h = θ := by
+  unfold Link.ukey at hk
+  split at hk
+  · next hp =>
+    simp only [Bool.and_eq_true, List.isEmpty_iff] at hp
+    cases hk
+    obtain ⟨h1, h2⟩ := plainFn_spec hp.2
+    exact ⟨h1, by rw [Link.unintTargs, h2, hp.1]; rfl⟩
+  · obtain ⟨h1, h2⟩ := fkey_spec hk
+    exact ⟨h1, by rw [Link.unintTargs, h2]; rfl⟩
+
+theorem ukey_plain {L : Link} {f : Id} (h : L.plainFn f = true) : L.ukey f [] = some f := by
+  simp [Link.ukey, h]
 
 /-- The quantifiers of the constraint `q`, and the calls of functions, whose negations
 `holdsCheck` may find where `q` holds. -/
@@ -2150,19 +2213,19 @@ def Link.elemData (L : Link) (R : InputRead) (s : Id) : Bool :=
     fieldTyOk L.μ (.ADTType s []) (.ADTType (lowData L.μ s []) [])
 
 /-- The typing symbol of the query, of primitive values, whose type is that of the
-interpretation of the uninterpreted function `f` without type parameters, and without its
+interpretation of the uninterpreted function that `f` names (`Link.unintTyOf`), and without its
 refinements unless under total functions its parameters have some: the lowering of the calls of `f` assumes it of the code of the interpretation
 (`LSig.utyp`), as Inox does where the result of `f` is refined. -/
 def Link.utypOf (L : Link) (R : InputRead) (f : Id) : Option Id :=
-  match R.unintTys.find? (·.1 == f) with
-  | some (_, [], T) =>
+  match L.unintTyOf R f with
+  | some T =>
     if isFnTy T then
       L.tys.findSome? fun (t, _, _) => match L.tys.find? (·.1 == t) with
         | some (_, .any, U) =>
           if tyEq 100 U (if !R.total || totalFnTy T then erase T else T) then some t else none
         | _ => none
     else none
-  | _ => none
+  | none => none
 
 
 theorem primK_eq {τ : List (Id × Id)} {ds : Insts} {fg cg : List (Ty × Id)} {T : Ty}
@@ -2687,12 +2750,12 @@ theorem lowK_spec {L : Link} {R : InputRead} {T : Ty} {k : LK} (h : (L.ds R).low
   · cases h
 
 /-- The typing symbol of the query whose type is the one that the result of the uninterpreted
-function `f`, without type parameters, refines, of the kind of the results of the applications of
+function that `f` names (`Link.unintTyOf`) refines, of the kind of the results of the applications of
 `f` (`symKind`): the lowering of the refinements of the calls of `f` assumes it of their results
 (`LSig.rtyp`), as Inox does. -/
 def Link.rtypOf (L : Link) (R : InputRead) (f : Id) : Option Id :=
-  match R.unintTys.find? (·.1 == f), L.ψ.lookup f with
-  | some (_, [], .PiType _ U), some g =>
+  match L.unintTyOf R f, L.ψ.lookup f with
+  | some (.PiType _ U), some g =>
     match (L.appTy R g).bind (funKinds L.τ (L.ds R) L.fg (L.cg R) (L.resData R)) with
     | some (_, k) =>
       if argTyOk R.ctors R.sorts (baseTy U) then
@@ -2706,14 +2769,14 @@ def Link.rtypOf (L : Link) (R : InputRead) (f : Id) : Option Id :=
     | none => none
   | _, _ => none
 
-/-- The typing symbol `t` of the query holds of the results of the uninterpreted function `f`, of
-no type parameters: its type is the type of the results of `f`, a closed type, or the one that
+/-- The typing symbol `t` of the query holds of the results of the uninterpreted function that `f`
+names (`Link.unintTyOf`): its type is the type of the results of `f`, a closed type, or the one that
 this type refines, its kind is the kind of the results of the applications of `f` (`symKind`),
 and the arguments of the applications are of the types of the parameters of `f` (`argAsIs`). The
 lowering of the calls of `f` assumes it of their results (`LSig.restyp`), as Inox does. -/
 def Link.restypOf (L : Link) (R : InputRead) (f t : Id) : Bool :=
-  match R.unintTys.find? (·.1 == f), L.ψ.lookup f, L.tys.find? (·.1 == t) with
-  | some (_, [], T), some g, some (_, k', U') =>
+  match L.unintTyOf R f, L.ψ.lookup f, L.tys.find? (·.1 == t) with
+  | some T, some g, some (_, k', U') =>
     match unintSigTys T, (L.appTy R g).bind (funKinds L.τ (L.ds R) L.fg (L.cg R) (L.resData R)) with
     | some (Ts, U), some (_, k) =>
       closedIn 100 [] U && Ts.all (argAsIs (L.argTyped R) R.ctors R.sorts) &&
@@ -3027,11 +3090,11 @@ def symsBy (f : Ty → Option (Option Id)) : List Ty → Option (List (Option Id
 def Link.paramSyms (L : Link) (R : InputRead) (Ts : List Ty) : Option (List (Option Id)) :=
   symsBy (L.paramSym R) Ts
 
-/-- The typing symbols of the parameters of the uninterpreted function `f`, without type
-parameters, where some of these have refinements (`LSig.uguard`). -/
+/-- The typing symbols of the parameters of the uninterpreted function that `f` names
+(`Link.unintTyOf`), where some of these have refinements (`LSig.uguard`). -/
 def Link.uguardOf (L : Link) (R : InputRead) (f : Id) : Option (List (Option Id)) :=
-  match R.unintTys.find? (·.1 == f) with
-  | some (_, [], .PiType ps _) =>
+  match L.unintTyOf R f with
+  | some (.PiType ps _) =>
     if R.total || (param_types ps).all (L.freePar R) then none
     else L.paramSyms R (param_types ps)
   | _ => none
@@ -3042,7 +3105,7 @@ refinements of the results of uninterpreted functions (`Link.uguardOf`) are not:
 these refinements hold only of arguments that are of the types of the parameters. -/
 def Link.opn (L : Link) (R : InputRead) (t : Id) : Bool :=
   !((L.tys.find? (·.1 == t)).any fun (_, _, T) => isFnTy T) ||
-    !R.unintTys.any fun (f, _) => (L.uguardOf R f).any (·.contains (some t))
+    !(L.υ.map Prod.fst).any fun f => (L.uguardOf R f).any (·.contains (some t))
 
 /-- What the typing symbol `t` of the query means (`typingGB`). -/
 def Link.mng (L : Link) (R : InputRead) (t : Id) : Mng :=
@@ -3109,7 +3172,8 @@ whose function values Inox types (`Link.clTyped`), as a code and as a closure. -
 def Link.valKindsOf (L : Link) (R : InputRead) (t : Id) : List LK :=
   match L.tys.find? (·.1 == t) with
   | some (_, k', U) =>
-    (if argTyOk R.ctors R.sorts U && argL (L.plainSorts R) (L.ins R) L.τ (L.ds R) R.fo U &&
+    (if (argTyOk R.ctors R.sorts U || collPlain R.ctors R.sorts U) &&
+        argL (L.plainSorts R) (L.ins R) L.τ (L.ds R) R.fo U &&
         (L.plainSorts R).all (plainSort R.ctors R.sorts (L.plainSorts R) (L.ins R)) &&
         symKind k' (paramKind L.τ (L.ds R) L.fg (L.cg R) U) &&
         L.fnKindOk R U (paramKind L.τ (L.ds R) L.fg (L.cg R) U) then
@@ -3315,14 +3379,14 @@ def Link.sig (L : Link) (R : InputRead) : LSig where
   unints f := match L.υ.lookup f, L.ψ.lookup f, L.plainFn f with
     | some c, some g, true => some (c, g)
     | _, _, _ => none
-  unintsT f θ := match L.fkey f θ with
+  unintsT f θ := match L.ukey f θ with
     | some h => match L.υ.lookup h, L.ψ.lookup h with
       | some c, some g => some (c, g)
       | _, _ => none
     | none => none
-  utyp f := L.utypOf R f
-  rtyp f := L.rtypOf R f
-  restyp f t := L.restypOf R f t
+  utyp f θ := (L.ukey f θ).bind (L.utypOf R)
+  rtyp f θ := (L.ukey f θ).bind (L.rtypOf R)
+  restyp f θ t := (L.ukey f θ).any fun h => L.restypOf R h t
   valKinds t := L.valKindsOf R t
   typs t := L.tysAll.any (·.1 == t)
   gfuns f := match L.gf.lookup f, gfInfo R f with
@@ -3335,8 +3399,8 @@ def Link.sig (L : Link) (R : InputRead) : LSig where
   inlT f := match lookup_fun R.funs f with
     | .Ok (.FunDef f0 tps _ _ _ _) => if f0 = f then some tps else none
     | _ => none
-  urefs := L.ur
-  uguard f := L.uguardOf R f
+  urefs := L.ur.map fun (h, x) => ((L.fn h, L.unintTargs h), x)
+  uguard f θ := (L.ukey f θ).bind (L.uguardOf R)
   nf f := (L.nf.find? (·.1 == f)).map (·.2)
   rfuns f o := match L.nameAt f o with
     | some h => match L.rf.contains h, L.φ.lookup h, R.sigs.lookup f with
@@ -3415,43 +3479,72 @@ assumes: without its contracts (`plainTy`), one of the types of arguments of fun
 def Link.refPar (L : Link) (R : InputRead) (T : Ty) : Bool :=
   L.argC R (erase T) || L.fnPar R T
 
-/-- The uninterpreted functions of the input without type parameters whose results are refined,
+/-- The uninterpreted functions of the input, and their instances, whose results are refined,
 of parameters of types of `Link.refPar`, whose refinements, if any, have
 typing symbols (`Link.paramSym`), that have codes: their parameters, the result and the
-refinement. -/
+refinement, a Boolean expression or a proposition. -/
 def Link.refsOf (L : Link) (R : InputRead) : List (Id × List Id × Id × Expr) :=
-  L.υ.filterMap fun (f, _) => match R.unintTys.find? (·.1 == f) with
-    | some (_, [], .PiType ps (.RefinementType r _ pred)) =>
-      if (L.θs.lookup f).isNone &&
-          (param_types ps).all (L.refPar R) &&
+  L.υ.filterMap fun (f, _) => match L.unintTyOf R f with
+    | some (.PiType ps (.RefinementType r _ pred)) =>
+      if (param_types ps).all (L.refPar R) &&
           (R.total || (param_types ps).all (L.freePar R) ||
             (L.paramSyms R (param_types ps)).isSome) &&
-          boolExpr R.funs pred then
+          (boolExpr R.funs pred || Inox.FMono.propForm pred) then
         some (f, param_ids ps, r, pred)
       else none
     | _ => none
 
 theorem refsOf_spec {L : Link} {R : InputRead} {f : Id} {xs : List Id} {y : Id} {pred : Expr}
-    (h : (L.refsOf R).lookup f = some (xs, y, pred)) :
-    ∃ f' ps B, R.unintTys.find? (·.1 == f) = some (f', [], .PiType ps (.RefinementType y B pred)) ∧
+    (h : (f, xs, y, pred) ∈ L.refsOf R) :
+    ∃ ps B, L.unintTyOf R f = some (.PiType ps (.RefinementType y B pred)) ∧
       xs = param_ids ps ∧
       ((∀ T ∈ param_types ps, L.refPar R T = true) ∧
         ((R.total = true ∨ ∀ T ∈ param_types ps, L.freePar R T = true) ∨
           (L.paramSyms R (param_types ps)).isSome = true)) ∧
-      boolExpr R.funs pred = true := by
-  have hm := Inox.Lowered.mem_of_lookup h
-  simp only [Link.refsOf, List.mem_filterMap] at hm
-  obtain ⟨⟨f0, c0⟩, -, he⟩ := hm
+      (boolExpr R.funs pred = true ∨ Inox.FMono.propForm pred = true) := by
+  simp only [Link.refsOf, List.mem_filterMap] at h
+  obtain ⟨⟨f0, c0⟩, -, he⟩ := h
   split at he
-  · next f1 ps y0 B pred0 hfd =>
+  · next ps y0 B pred0 hfd =>
     split at he
     · next hc =>
       simp only [Option.some.injEq, Prod.mk.injEq] at he
       obtain ⟨rfl, rfl, rfl, rfl⟩ := he
       simp only [Bool.and_eq_true, List.all_eq_true, Bool.or_eq_true] at hc
-      exact ⟨f1, ps, B, hfd, rfl, ⟨hc.1.1.2, hc.1.2⟩, hc.2⟩
+      exact ⟨ps, B, hfd, rfl, ⟨hc.1.1, hc.1.2⟩, hc.2⟩
     · cases he
   · cases he
+
+/-- An uninterpreted function that the link lowers the calls of, at the type arguments `θ`, has a
+name, whose code and dispatcher the lowering calls. -/
+theorem unintAt_key {L : Link} {R : InputRead} {f c g : Id} {θ : List Ty}
+    (h : (L.sig R).UnintAt f θ c g) : ∃ n, L.ukey f θ = some n ∧ L.fn n = f ∧ L.unintTargs n = θ ∧
+      L.υ.lookup n = some c ∧ L.ψ.lookup n = some g := by
+  rcases h with ⟨rfl, h⟩ | h
+  · simp only [Link.sig] at h
+    split at h
+    · next hc hg hp =>
+      cases h
+      exact ⟨f, ukey_plain hp, (ukey_spec (ukey_plain hp)).1, (ukey_spec (ukey_plain hp)).2, hc, hg⟩
+    · cases h
+  · simp only [Link.sig] at h
+    split at h
+    · next n hn =>
+      split at h
+      · next hc hg =>
+        cases h
+        exact ⟨n, hn, (ukey_spec hn).1, (ukey_spec hn).2, hc, hg⟩
+      · cases h
+    · cases h
+
+/-- The refinement that the lowering assumes of the calls of `f` at `θ` is one of `Link.ur`. -/
+theorem uref_ur {L : Link} {R : InputRead} {f : Id} {θ : List Ty} {x : List Id × Id × Expr}
+    (h : (L.sig R).uref f θ = some x) : ∃ n, (n, x) ∈ L.ur ∧ L.fn n = f ∧ L.unintTargs n = θ := by
+  have hm := Inox.Lowered.uref_mem h
+  simp only [Link.sig, List.mem_map] at hm
+  obtain ⟨⟨n, y⟩, hn, he⟩ := hm
+  cases he
+  exact ⟨n, hn, rfl, rfl⟩
 
 /-- The kind of a variable of the input of the type `T`: that of the values of `T`, and for a
 bit-vector its signedness and its width. The Booleans and the strings are of their own kinds, which

@@ -2816,10 +2816,13 @@ def freeSigs (r : TermSteps) : List Sig :=
         __eo_to_smt e.term :: (e.source.map __eo_to_smt).toList).flatMap heads ++
       r.equations.flatMap globalsOf ++ unintHeads r ++ failHeads r ++ typingHeads r ++ codeHeads r ++
         liftHeads r).eraseDups
+  -- shared by the functions, as reading the bodies of all equations again for each takes long
+  let S := sigsOf r.equations
+  let as := fnArgs r
   ((hs ++ (failHints r ++ appHints r ++ ordHints r ++ codeFailHints r hs).filter fun p => hs.all (·.1 != p.1)).filter fun h =>
-    (sigsOf r.equations).all fun s => s.name != idOf h.1).map fun h =>
+    S.all fun s => s.name != idOf h.1).map fun h =>
       markSig r.safe (freeSigH r.tuples (fnApps r.tuples r.fns) h (fnFails r.tuples r.fns)
-        (fnOrds r.tuples r.fns) (fnArgs r))
+        (fnOrds r.tuples r.fns) as)
 
 /-- No function of an equation is a dispatcher. -/
 theorem sigOf_app (e : Equation) : (sigOf e).app = false := by
