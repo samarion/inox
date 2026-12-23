@@ -1115,19 +1115,40 @@ theorem same_count_eq {P : Program} {n : Int} {N : Nat} (hs : SameBelow (O := O)
       same_count_eq hs hv ys ys' hr (by size_omega)]
 
 omit hR hqa in
-theorem same_counts_eq {P : Program} {n : Int} {N : Nat} (hs : SameBelow (O := O) (qa := qa) P n N)
-    {ys ys' : List BagEntry} (hy : EB ys ys') :
-    ∀ (xs xs' : List BagEntry), EB xs xs' → sizeOf xs + sizeOf ys < N →
-      same_counts_with O qa P n xs ys = same_counts_with O qa P n xs' ys'
-  | [], [], _, _ => by simp only [same_counts_with]
+theorem same_element_eq {P : Program} {n : Int} {N : Nat} (hs : SameBelow (O := O) (qa := qa) P n N)
+    {x x' : Value} (hx : EV x x') :
+    ∀ (ys ys' : List BagEntry), EB ys ys' → sizeOf ys + sizeOf x < N →
+      same_element_with O qa P n ys x = same_element_with O qa P n ys' x'
+  | [], [], _, _ => by simp only [same_element_with]
   | [], _ :: _, h, _ => by change equiv_bag _ _ = true at h; simp at h
   | _ :: _, [], h, _ => by change equiv_bag _ _ = true at h; simp at h
-  | ⟨x, k⟩ :: xs, ⟨x', m⟩ :: xs', h, hN => by
+  | ⟨y, k⟩ :: ys, ⟨y', m⟩ :: ys', h, hN => by
+    change equiv_bag _ _ = true at h
+    simp only [equiv_bag, Bool.and_eq_true, decide_eq_true_eq] at h
+    obtain ⟨⟨rfl, hy⟩, hr⟩ := h
+    simp only [same_element_with, hs x x' y y' (by size_omega) hx hy,
+      same_element_eq hs hx ys ys' hr (by size_omega)]
+
+omit hR hqa in
+theorem same_counts_eq {P : Program} {n : Int} {N : Nat} (hs : SameBelow (O := O) (qa := qa) P n N)
+    {ys ys' : List BagEntry} (hy : EB ys ys') :
+    ∀ (seen seen' xs xs' : List BagEntry), EB seen seen' → EB xs xs' →
+      sizeOf seen + sizeOf xs + sizeOf ys < N →
+      same_counts_with O qa P n seen xs ys = same_counts_with O qa P n seen' xs' ys'
+  | _, _, [], [], _, _, _ => by simp only [same_counts_with]
+  | _, _, [], _ :: _, _, h, _ => by change equiv_bag _ _ = true at h; simp at h
+  | _, _, _ :: _, [], _, h, _ => by change equiv_bag _ _ = true at h; simp at h
+  | seen, seen', ⟨x, k⟩ :: xs, ⟨x', m⟩ :: xs', hsn, h, hN => by
     change equiv_bag _ _ = true at h
     simp only [equiv_bag, Bool.and_eq_true, decide_eq_true_eq] at h
     obtain ⟨⟨rfl, hx⟩, hr⟩ := h
-    simp only [same_counts_with, same_count_eq hs hx ys ys' hy (by size_omega),
-      same_counts_eq hs hy xs xs' hr (by size_omega)]
+    have hsn' : EB (⟨x, k⟩ :: seen) (⟨x', k⟩ :: seen') := by
+      change equiv_bag _ _ = true
+      simp only [equiv_bag, Bool.and_eq_true, decide_eq_true_eq]
+      exact ⟨⟨by trivial, hx⟩, hsn⟩
+    simp only [same_counts_with, same_element_eq hs hx seen seen' hsn (by size_omega),
+      same_count_eq hs hx xs xs' hr (by size_omega), same_count_eq hs hx ys ys' hy (by size_omega),
+      same_counts_eq hs hy _ _ xs xs' hsn' hr (by size_omega)]
 
 omit hR hqa in
 theorem same_entry_eq {P : Program} {n : Int} {N : Nat} (hs : SameBelow (O := O) (qa := qa) P n N)
@@ -1145,20 +1166,41 @@ theorem same_entry_eq {P : Program} {n : Int} {N : Nat} (hs : SameBelow (O := O)
       hs v v' v2 v2' (by size_omega) hv hv2, same_entry_eq hs he hk hv ys ys' hr (by size_omega)]
 
 omit hR hqa in
+theorem same_key_eq {P : Program} {n : Int} {N : Nat} (hs : SameBelow (O := O) (qa := qa) P n N)
+    {k k' : Value} (hk : EV k k') :
+    ∀ (ys ys' : List MapEntry), EM ys ys' → sizeOf ys + sizeOf k < N →
+      same_key_with O qa P n ys k = same_key_with O qa P n ys' k'
+  | [], [], _, _ => by simp only [same_key_with]
+  | [], _ :: _, h, _ => by change equiv_map _ _ = true at h; simp at h
+  | _ :: _, [], h, _ => by change equiv_map _ _ = true at h; simp at h
+  | ⟨k2, v2⟩ :: ys, ⟨k2', v2'⟩ :: ys', h, hN => by
+    change equiv_map _ _ = true at h
+    simp only [equiv_map, Bool.and_eq_true] at h
+    obtain ⟨⟨hk2, _⟩, hr⟩ := h
+    simp only [same_key_with, hs k k' k2 k2' (by size_omega) hk hk2,
+      same_key_eq hs hk ys ys' hr (by size_omega)]
+
+omit hR hqa in
 theorem same_entries_of_eq {P : Program} {n : Int} {N : Nat}
     (hs : SameBelow (O := O) (qa := qa) P n N) {e e' : Value} (he : EV e e')
     {ys ys' : List MapEntry} (hy : EM ys ys') :
-    ∀ (xs xs' : List MapEntry), EM xs xs' → sizeOf xs + sizeOf ys + sizeOf e < N →
-      same_entries_of_with O qa P n xs ys e = same_entries_of_with O qa P n xs' ys' e'
-  | [], [], _, _ => by simp only [same_entries_of_with]
-  | [], _ :: _, h, _ => by change equiv_map _ _ = true at h; simp at h
-  | _ :: _, [], h, _ => by change equiv_map _ _ = true at h; simp at h
-  | ⟨k, v⟩ :: xs, ⟨k', v'⟩ :: xs', h, hN => by
+    ∀ (seen seen' xs xs' : List MapEntry), EM seen seen' → EM xs xs' →
+      sizeOf seen + sizeOf xs + sizeOf ys + sizeOf e < N →
+      same_entries_of_with O qa P n seen xs ys e = same_entries_of_with O qa P n seen' xs' ys' e'
+  | _, _, [], [], _, _, _ => by simp only [same_entries_of_with]
+  | _, _, [], _ :: _, _, h, _ => by change equiv_map _ _ = true at h; simp at h
+  | _, _, _ :: _, [], _, h, _ => by change equiv_map _ _ = true at h; simp at h
+  | seen, seen', ⟨k, v⟩ :: xs, ⟨k', v'⟩ :: xs', hsn, h, hN => by
     change equiv_map _ _ = true at h
     simp only [equiv_map, Bool.and_eq_true] at h
     obtain ⟨⟨hk, hv⟩, hr⟩ := h
-    simp only [same_entries_of_with, same_entry_eq hs he hk hv ys ys' hy (by size_omega),
-      same_entries_of_eq hs he hy xs xs' hr (by size_omega)]
+    have hsn' : EM (⟨k, v⟩ :: seen) (⟨k', v'⟩ :: seen') := by
+      change equiv_map _ _ = true
+      simp only [equiv_map, Bool.and_eq_true]
+      exact ⟨⟨hk, hv⟩, hsn⟩
+    simp only [same_entries_of_with, same_key_eq hs hk seen seen' hsn (by size_omega),
+      same_entry_eq hs he hk hv ys ys' hy (by size_omega),
+      same_entries_of_eq hs he hy _ _ xs xs' hsn' hr (by size_omega)]
 
 /-! ## Propositions -/
 
@@ -1603,8 +1645,8 @@ theorem same_upto_ev (hO : O.SoundRest) {P : Program} (n : Int) {a a' b b' : Val
     case bag =>
       intros; next zs zs' _ hzs hs =>
         simp only
-        rw [same_counts_eq hs hzs xs ys hxs (by size_omega),
-          same_counts_eq hs hxs zs zs' hzs (by size_omega)]
+        rw [same_counts_eq hs hzs [] [] xs ys (by simp [EB]) hxs (by size_omega),
+          same_counts_eq hs hxs [] [] zs zs' (by simp [EB]) hzs (by size_omega)]
     all_goals (intros; rfl)
   case map k t k2 t2 xs ys d e _ _ hxs hd =>
     revert hs
@@ -1614,8 +1656,8 @@ theorem same_upto_ev (hO : O.SoundRest) {P : Program} (n : Int) {a a' b b' : Val
       intros; next zs zs' d2 e2 _ _ hzs hd2 hs =>
         simp only
         rw [hs d e d2 e2 (by size_omega) hd hd2,
-          same_entries_of_eq hs hd2 hzs xs ys hxs (by size_omega),
-          same_entries_of_eq hs hd hxs zs zs' hzs (by size_omega)]
+          same_entries_of_eq hs hd2 hzs [] [] xs ys (by simp [EM]) hxs (by size_omega),
+          same_entries_of_eq hs hd hxs [] [] zs zs' (by simp [EM]) hzs (by size_omega)]
     all_goals (intros; rfl)
   case prop t ta vars u tb vars2 pairs hp hc =>
     have hpa := ev_prop hp hc
