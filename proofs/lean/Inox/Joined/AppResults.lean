@@ -493,7 +493,7 @@ theorem argKindsOk_ok {D : List Data} {T : Id → List Ty → Option (Id × List
   | _ :: _, _ :: _, [], _, h, _ => by simp [argKindsOk] at h
 
 /-- The applications of the query are those that `linkApps` says. -/
-theorem linkApps_ok [ByResults] [PerLink O R L] (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program) (hty : LogosTyping)
+theorem linkApps_ok [G.Unfolds] [G.Reads] [ByResults] [PerLink O R L] (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program) (hty : LogosTyping)
     (hsrc : sourceCheck r = true) (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L))
     {env : Env} {M : SmtModel} (hL : LinkTruth O R r L G)
     (hM : Agrees G O (linkProgram R r L) (dataOf r) (sigsR r)
@@ -659,7 +659,7 @@ theorem appStepWith_okAt [ByResults] [PerLink O R L] [G.Reads] [G.Unfolds] (hO :
 
 /-- The typings that `appStepAt` gives of a term `t` hold where the term holds a value `v` of its type,
 and where the results of `v` at arguments of the types of the parameters `ps` are of the type `U`. -/
-theorem appStepAt_okAt [ByResults] [PerLink O R L] (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program) (hty : LogosTyping)
+theorem appStepAt_okAt [G.Unfolds] [G.Reads] [ByResults] [PerLink O R L] (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program) (hty : LogosTyping)
     (hsrc : sourceCheck r = true) (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L))
     {env : Env} {M : SmtModel}
     (hG : Inox.Rules.TysGraph (L.mngC O (linkCd O R.program) R) G (dataOf r) O R.program (L.sig R).cmap
@@ -708,7 +708,7 @@ theorem appStepAt_okAt [ByResults] [PerLink O R L] (hO : O.Sound) (hRsp : O.Resp
     fun s n g ks k hg hgk hh vs _ hvs => hres s n g ks k hg hgk hh vs hvs
 
 /-- `appStepAt_okAt`, of the types of the results only. -/
-theorem appStepAt_ok [ByResults] [PerLink O R L] (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program) (hty : LogosTyping)
+theorem appStepAt_ok [G.Unfolds] [G.Reads] [ByResults] [PerLink O R L] (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program) (hty : LogosTyping)
     (hsrc : sourceCheck r = true) (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L))
     {env : Env} {M : SmtModel}
     (hG : Inox.Rules.TysGraph (L.mngC O (linkCd O R.program) R) G (dataOf r) O R.program (L.sig R).cmap
@@ -762,7 +762,7 @@ theorem linkSame_ok [ByResults] [PerLink O R L] (hO : O.Sound) (hTW : O.TypingWF
   exact Inox.Lowered.vk_inj_eq hT.inj.1 hT.inj.2.1 hT.inj.2.2 codesT_plain (hh hk1 ht) heq (hh hk2 ht') hr (LK.eqB_eq _ _ hk ▸ hr')
 
 /-- The typings that `appOpenAt` gives of a term hold where the term holds a value of its type. -/
-theorem appOpenAt_ok [ByResults] [PerLink O R L] (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program) (hty : LogosTyping)
+theorem appOpenAt_ok [G.Unfolds] [G.Reads] [ByResults] [PerLink O R L] (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program) (hty : LogosTyping)
     (hsrc : sourceCheck r = true) (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L))
     {env : Env} {M : SmtModel}
     (hG : Inox.Rules.TysGraph (L.mngC O (linkCd O R.program) R) G (dataOf r) O R.program (L.sig R).cmap
@@ -997,7 +997,7 @@ theorem givenStep_ok [ByResults] [PerLink O R L] [G.Reads] [G.Unfolds] (hO : O.S
     .agree (.result hr hT hargs ha) fun z _ => hl z⟩
 
 /-- The typings of `givenAll` hold. -/
-theorem givenAll_ok [ByResults] [PerLink O R L] (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program) (hty : LogosTyping)
+theorem givenAll_ok [G.Unfolds] [G.Reads] [ByResults] [PerLink O R L] (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program) (hty : LogosTyping)
     (hsrc : sourceCheck r = true)
     (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' →
       (L.sig R).cmap d tps' = some c' → c = d)
@@ -1499,7 +1499,7 @@ theorem contract_call (hO : O.Sound) (hTW : O.TypingWF R.program) (hC : R.Interp
 
 /-- The typings of `contractResults` hold: the calls of the functions of the input that have a value
 of their declared type, at arguments of the types of the parameters, hold its lowering. -/
-theorem contractResults_ok [ByResults] [PerLink O R L] (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program)
+theorem contractResults_ok [G.Unfolds] [G.Reads] [ByResults] [PerLink O R L] (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program)
     (hty : LogosTyping) (hsrc : sourceCheck r = true)
     (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L))
     {env : Env} {M : SmtModel}
@@ -1946,7 +1946,7 @@ theorem eqSteps_ok {D : List Data} {Ps : Program} {K : CMap} {C : Codes} {CT : D
     · next hb => rw [← hab, hz.resolve_left hb]; exact hev
 
 /-- The typings of `deepSymRefs` hold. -/
-theorem deepSymRefs_ok [ByResults] [PerLink O R L] (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program) (hty : LogosTyping)
+theorem deepSymRefs_ok [G.Unfolds] [G.Reads] [ByResults] [PerLink O R L] (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program) (hty : LogosTyping)
     (hsrc : sourceCheck r = true)
     (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' →
       (L.sig R).cmap d tps' = some c' → c = d)
@@ -2037,7 +2037,7 @@ theorem depTys_ok [ByResults] (hTW : O.TypingWF R.program) {env : Env} {M : SmtM
   simpa using List.all_eq_true.mp (List.all_eq_true.mp hδ z hz) d hd
 
 /-- The typings of `knownRefs` hold. -/
-theorem knownRefs_ok [ByResults] [PerLink O R L] (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program) (hty : LogosTyping)
+theorem knownRefs_ok [G.Reads] [G.Unfolds] [ByResults] [PerLink O R L] (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program) (hty : LogosTyping)
     (hsrc : sourceCheck r = true)
     (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' →
       (L.sig R).cmap d tps' = some c' → c = d)

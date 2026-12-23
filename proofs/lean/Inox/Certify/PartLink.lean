@@ -44,7 +44,7 @@ theorem partVars_interps (R : InputRead) (is : List Interpretation) (L : Link) (
   simp only [partVars, h, h', ctx_interps]
 
 section
-variable [FunTyping] {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link} {Q : Quots} {es : List Id}
+variable [FunTyping] [ByResults] {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link} {Q : Quots} {es : List Id}
   {F : Value → Prop}
 
 /-- **The quotients inside of the values of the variables of the input are their own classes.** -/

@@ -123,7 +123,7 @@ theorem findCtor_mem {D : List Data} {c : Id} {d : Data} {i : Nat} {fs : List (I
   ⟨h.1, _, List.mem_of_getElem? h.2, rfl⟩
 
 section
-variable [FunTyping] {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link} {Q : Quots} {es : List Id}
+variable [FunTyping] [ByResults] {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link} {Q : Quots} {es : List Id}
   {F : Value → Prop}
 
 /-- The lowering of the values of the instances `W`, without quotients: each value of the query of such

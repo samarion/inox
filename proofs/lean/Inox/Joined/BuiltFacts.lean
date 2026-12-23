@@ -35,9 +35,9 @@ variable {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals} {E : Id →
 
 /-- The values of a kind whose equality is kept hold no function values. -/
 theorem no_holds (hB : BaseOk T E D) {k : LK} {v : Value} (h : Has T Cd k v) :
-    repKind E k = true → ∀ f, ¬ Holds v f := by
+    repKind E k = true → ∀ f, ¬ Inox.Quotient.Holds v f := by
   induction h with
-  | int | bool | real | str | bv => exact fun _ _ h => by cases h
+  | int | bool | real _ | str _ | bv _ => exact fun _ _ h => by cases h
   | tupleNil => exact fun _ f h => by cases h with | tuple h => cases h
   | tupleCons _ _ ih ihs =>
     intro hk f hf
@@ -174,7 +174,7 @@ theorem lowered_unique {S' : List Id} (hS : S'.all (plainData D S') = true) {k :
 end
 
 section
-variable [FunTyping] {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link}
+variable [FunTyping] [ByResults] {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link}
 
 /-- **The body of a function has the value that the graph answers**: where the graph of the query answers
 a call of a function of `Q.ans` whose results are scalars or of a kind whose equality is kept, in a plain type,
@@ -224,7 +224,7 @@ theorem QuotBase.answerOk {E : Bool → Id → Bool} {Q : Quots} {es : List Id} 
   have hS := sigOk_of_check hDk hDf hsrc.1.1.1.2
   have hP : ProgTy (linkGraph E O R r L Q es F) O (dataOf r) (sigsR r) (linkProgram R r L) :=
     progTy_of_checkR (O := O) (L.refinements R) hDk hDf hsrc.1.1.1.2 hsrc.1.1.2 (fun e he => (hE e he).1) hU
-      (freeSigs_prop r) (freeSigs_safe r)
+      (freeSigs_prop r)
   simp only [quotLinkCheck, Bool.and_eq_true] at hq
   have h0 := List.all_eq_true.mp hq.1.1.1.1.1.1.1.1.1.1.1.1.1 _ (List.contains_iff_mem.mp hg)
   simp only [Bool.and_eq_true] at h0

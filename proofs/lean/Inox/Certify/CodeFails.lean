@@ -620,9 +620,9 @@ def lamCodeFailsOf (all : Bool) (R : InputRead) (r : TermSteps) (L0 : Link) : Li
 lowered body of the lambda does (`bodyReflB`). -/
 theorem failsIn_of_code [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound)
     {all : Bool} {R : InputRead} {r : TermSteps} {L0 L : Link}
-    {G : Graph} {vs0 : List Value} (hD : Decides O R.program)
+    {G : Graph} [G.Reads] [G.Unfolds] {vs0 : List Value} (hD : Decides O R.program)
     (hL : LamsLinked O R r L0 L G vs0)
-    (hEB : ∀ e ∈ funEqs r, EqBody G (linkProgram R r L0) (dataOf r) (sigsR r) e)
+    (hEB : ∀ e ∈ funEqs r, EqBody G O (linkProgram R r L0) (dataOf r) (sigsR r) e)
     {M : SmtModel} {q : LamCode} {h c : Id} {ps : List Param} {b b' : Expr} {xs : List (Id × Ty)}
     {kd : Id → LK} {as : List (Id × Id)} {Ts : List Ty} {U : Ty} {ks : List LK} {k : LK} {x : Bool}
     {cnd : List Expr} (hbb : RunTo O R.program (BodyH O R.program
@@ -696,9 +696,7 @@ theorem failsIn_of_code [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Soun
       · rw [fcall_zero hn] at hres; cases hres
       · rwa [Inox.Bridge.fcall_graph (hsn ▸ hgg) hn] at hres
     · cases he
-      rw [fapplyA] at hres
-      · cases hres
-      · intros; simp_all
+      simp [fapplyA, Graph.Unfolds.app] at hres
   · rw [Inox.Bridge.fcall_graph (hsn ▸ hgg) (by decide)]
     exact ha
 
@@ -706,10 +704,10 @@ theorem failsIn_of_code [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Soun
 bodies do**, in the graph of the link, where `liftFailOkB` accepts them. -/
 theorem liftLam_failsIn [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound)
     {all : Bool} {R : InputRead} {r : TermSteps} {L0 L : Link}
-    {G : Graph} {vs0 : List Value} (hD : Decides O R.program) (hTW : O.TypingWF R.program)
+    {G : Graph} [G.Reads] [G.Unfolds] {vs0 : List Value} (hD : Decides O R.program) (hTW : O.TypingWF R.program)
     (hL : LamsLinked O R r L0 L G vs0) (hty : LogosTyping) (hS : SigOk (dataOf r) (sigsR r))
     (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L0))
-    (hEB : ∀ e ∈ funEqs r, EqBody G (linkProgram R r L0) (dataOf r) (sigsR r) e)
+    (hEB : ∀ e ∈ funEqs r, EqBody G O (linkProgram R r L0) (dataOf r) (sigsR r) e)
     {bs : List Binding}
     (hbs : bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs0 =
       .Ok bs)
@@ -734,7 +732,7 @@ theorem liftLam_failsIn [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Soun
 in the graph of the link, where `lamCodeFailOkB` accepts them, at the arguments of `CodeArgs`. -/
 theorem lamCode_failsIn_link [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound)
     {all : Bool} {R : InputRead} {r : TermSteps} {L0 L : Link}
-    {G : Graph} [G.Unfolds] {vs : List Value} (hD : Decides O R.program) (hTW : O.TypingWF R.program)
+    {G : Graph} [G.Reads] [G.Unfolds] {vs : List Value} (hD : Decides O R.program) (hTW : O.TypingWF R.program)
     (hL : LamsLinked O R r L0 L G vs)
     (hty : LogosTyping) (hS : SigOk (dataOf r) (sigsR r))
     (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L0))
@@ -820,7 +818,7 @@ theorem lamCodeFailsOf_interps (all : Bool) (R : InputRead) (is : List Interpret
 /-- The applications of the codes of `lamCodeFailsOf` fail exactly where the bodies do. -/
 theorem lamCodeFailsOf_ok [Inox.Bridge.FunTyping] (all : Bool) {O : Oracle} (hO : O.Sound) (hR : O.Respects)
     {R : InputRead} (hTW : O.TypingWF R.program) {r : TermSteps} {L0 L : Link}
-    {G : Graph} [G.Unfolds] {vs : List Value}
+    {G : Graph} [G.Reads] [G.Unfolds] {vs : List Value}
     (hG : G = appGraph (linkCd O R.program) O R L (codesT O R.program (linkCd O R.program)) (dataOf r))
     (hL : LamsLinked O R r L0 L G vs) (hty : LogosTyping) (hS : SigOk (dataOf r) (sigsR r))
     (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L0))

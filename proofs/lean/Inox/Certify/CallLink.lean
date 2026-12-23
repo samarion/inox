@@ -45,7 +45,7 @@ def ownAnswersB (R : InputRead) (r : TermSteps) (L : Link) (qs : List ClassSig) 
         tyBeq (.TupleType (s.params.map Prod.snd)) (.TupleType [.ADTType q.d []])
     else qFree (dataOf r) qs s.ret || noAnswerB R L s.name)
 
-variable [FunTyping] {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link} {Q : Quots} {es : List Id}
+variable [FunTyping] [ByResults] {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link} {Q : Quots} {es : List Id}
   {F : Value → Prop}
 
 omit [FunTyping] in

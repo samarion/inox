@@ -80,7 +80,7 @@ def invPartsCheck (R : InputRead) (r : TermSteps) (L : Link) (Q : Quots) (es : L
       | none => false
 
 section
-variable [FunTyping] {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link} {Q : Quots} {es : List Id}
+variable [FunTyping] [ByResults] {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link} {Q : Quots} {es : List Id}
   {F : Value → Prop}
 
 /-- **The invariants that the query states of the parts of its variables hold** of the values of the input. -/

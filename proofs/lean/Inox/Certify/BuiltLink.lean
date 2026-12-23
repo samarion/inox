@@ -219,7 +219,7 @@ theorem readClass_spec {R : InputRead} {r : TermSteps} {L : Link} {Q : Quots} {e
   · cases h
 
 section
-variable [FunTyping] {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link} {Q : Quots} {es : List Id}
+variable [FunTyping] [ByResults] {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link} {Q : Quots} {es : List Id}
   {F : Value → Prop}
 
 /-- The values of the kind of a quotient of the query are constructions of the quotient of the input. -/

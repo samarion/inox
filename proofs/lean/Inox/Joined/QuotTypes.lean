@@ -94,13 +94,19 @@ theorem ofV_collPrim {O : Oracle} {P : Program} {A : Ty} {p : PK} (h : collPrim 
     split at h
     · cases h; cases v <;> first | exact ⟨_, rfl⟩ | cases hv
     · cases h; cases v <;> first | exact ⟨_, rfl⟩ | cases hv
-    · cases h; cases v <;> first | exact ⟨_, rfl⟩ | cases hv
+    · cases h
+      cases v with
+      | StringV cs => exact ⟨_, rfl, valid_chars_all (by simpa only [Semantics.prim_has_type] using hv)⟩
+      | _ => simp [Semantics.prim_has_type] at hv
     · split at h
-      · cases h
-        cases v <;> try cases hv
-        simp only [Semantics.prim_has_type, Bool.and_eq_true, decide_eq_true_eq] at hv
-        obtain ⟨⟨rfl, rfl⟩, -⟩ := hv
-        exact ⟨_, rfl⟩
+      · next hw =>
+        cases h
+        cases v with
+        | BVV s w x =>
+          simp only [Semantics.prim_has_type, Bool.and_eq_true, decide_eq_true_eq] at hv
+          obtain ⟨⟨rfl, rfl⟩, h0, h1⟩ := hv
+          exact ⟨_, rfl, hw, h0, by rwa [pow2_eq_pow] at h1⟩
+        | _ => simp [Semantics.prim_has_type] at hv
       · cases h
     · cases h
   | _ => cases h
@@ -113,9 +119,9 @@ theorem nodup_collPrim {O : Oracle} {P : Program} {A : Ty} {p : PK} (h : collPri
   split at h
   · cases h; obtain ⟨_, rfl⟩ := hp; rfl
   · cases h; obtain ⟨_, rfl⟩ := hp; rfl
-  · cases h; obtain ⟨_, rfl⟩ := hp; rfl
+  · cases h; obtain ⟨_, rfl, -⟩ := hp; rfl
   · split at h
-    · cases h; obtain ⟨_, rfl⟩ := hp; rfl
+    · cases h; obtain ⟨_, rfl, -⟩ := hp; rfl
     · cases h
   · cases h
 
@@ -661,7 +667,7 @@ theorem quot_model_checked (off : ¬ByResults.on) (hO : O.Sound) (hRsp : O.Respe
         true := by
       obtain ⟨T, hT, -, hty⟩ := hcd
       simp only [Link.dTy, hT, Option.getD_some]
-      exact hty hclT
+      exact hty.1 hclT
     have h8 := t8 _ hdisp
     have key : ∀ ts u, erase (L.dTy R g) = .FunctionType ts u →
         Inox.Quotient.CongruentFn O R.program (LinkRep (cmpSorts R.program) O R.program)

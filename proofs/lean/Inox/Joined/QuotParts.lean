@@ -41,7 +41,7 @@ def partKind (R : InputRead) (L : Link) (es : List Id) : LK → Bool
   | k => repKind es.contains k
 
 section
-variable [FunTyping] {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link} {Q : Quots} {es : List Id}
+variable [FunTyping] [ByResults] {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link} {Q : Quots} {es : List Id}
   {F : Value → Prop}
 
 /-- The value `w` is what one of the input of a kind of `es` is lowered to. -/
@@ -148,6 +148,7 @@ theorem lowOf_comp {us : List Value} (h : LowInst O R L es F (.TupleV us)) {j : 
         exact ⟨k, _, hk.1, h1, hv.1⟩
       | succ j => exact ih (us := us) (j := j) hw hk.2 _ hv.2 h2
 
+omit [ByResults] in
 /-- The component of a tuple is of its type. -/
 theorem hasV_comp {D : List Data} {us : List Value} {Ts : List Ty} (h : HasV D (.TupleV us) (.TupleType Ts))
     {j : Nat} {w : Value} (hw : us[j]? = some w) {U : Ty} (hU : Ts[j]? = some U) : HasV D w U := by
@@ -155,6 +156,7 @@ theorem hasV_comp {D : List Data} {us : List Value} {Ts : List Ty} (h : HasV D (
   cases e
   exact Inox.Bridge.forall₂_getElem? hvs hw hU
 
+omit [ByResults] in
 /-- The field of a construction is of its type. -/
 theorem hasV_field {D : List Data} {c : Id} {us : List Value} {n : Id}
     (h : HasV D (.ADTV c [] us) (.ADTType n []))
