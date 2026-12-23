@@ -163,6 +163,64 @@ themselves. -/
 def typesBelow (C : Coverage) (Te : Types) : Bool :=
   Te.all fun p => tyEq p.2 p.2 && decide (p.1 < top C)
 
+/-- Whether the field `p` of a constructor, of the kind `f`, is of a type parameter of `tps` (`ParamField`). -/
+def paramFieldCheck (tps : List Id) (p : Param) (f : Id × Kind) : Bool :=
+  match Typing.paramTy p with
+  | .TypeParameter a => tps.contains a && kindEq f.2 (.param (tps.idxOf a))
+  | _ => false
+
+theorem paramFieldCheck_sound {tps : List Id} {p : Param} {f : Id × Kind} (h : paramFieldCheck tps p f = true) :
+    ParamField tps p f := by
+  unfold paramFieldCheck at h
+  split at h
+  · next a ha =>
+    simp only [Bool.and_eq_true, List.contains_iff_mem] at h
+    exact ⟨a, ha, h.1, kindEq_eq h.2⟩
+  · cases h
+
+/-- Whether the fields `ps` of a constructor, of the kinds `fs`, are of type parameters of `tps`. -/
+def paramFieldsCheck (tps : List Id) : List Param → List (Id × Kind) → Bool
+  | [], [] => true
+  | p :: ps, f :: fs => paramFieldCheck tps p f && paramFieldsCheck tps ps fs
+  | _, _ => false
+
+theorem paramFieldsCheck_sound {tps : List Id} : ∀ {ps : List Param} {fs : List (Id × Kind)},
+    paramFieldsCheck tps ps fs = true → List.Forall₂ (ParamField tps) ps fs
+  | [], [], _ => .nil
+  | p :: ps, f :: fs, h => by
+    simp only [paramFieldsCheck, Bool.and_eq_true] at h
+    exact .cons (paramFieldCheck_sound h.1) (paramFieldsCheck_sound h.2)
+  | [], _ :: _, h | _ :: _, [], h => by simp [paramFieldsCheck] at h
+
+/-- Whether the sort `s` of the signature has `n` type parameters, no invariant, and fields of its type
+parameters (`ParamSort`). -/
+def paramSortCheck (S : CSig) (s : Id) (n : Nat) : Bool :=
+  match S.sorts.lookup s with
+  | some (tps, ctors) => tps.length == n && (S.invs.lookup s).isNone && ctors.all fun (c, ps) =>
+      match S.pctors.lookup c with
+      | some (s', fs) => s' == s && paramFieldsCheck tps ps fs
+      | none => false
+  | none => false
+
+theorem paramSortCheck_sound {S : CSig} {s : Id} {n : Nat} (h : paramSortCheck S s n = true) :
+    ∃ tps, ParamSort S.sig s tps ∧ tps.length = n := by
+  unfold paramSortCheck at h
+  split at h
+  · next tps ctors hs =>
+    simp only [Bool.and_eq_true, beq_iff_eq, Option.isNone_iff_eq_none, List.all_eq_true] at h
+    obtain ⟨⟨hn, hi⟩, hc⟩ := h
+    refine ⟨tps, ⟨ctors, hs, hi, fun c ps hm => ?_⟩, hn⟩
+    have h := hc (c, ps) hm
+    simp only at h
+    split at h
+    · next s' fs hf =>
+      simp only [Bool.and_eq_true, beq_iff_eq] at h
+      obtain ⟨rfl, h⟩ := h
+      exact ⟨fs, hf, paramFieldsCheck_sound h⟩
+    · cases h
+  · cases h
+
+mutual
 /-- Whether the type `t` of the kind `k` is encoded as `t'`, as a parameter of functions whose type may have
 refinements (`RefArg`), after the components `Γ` of a dependent tuple. -/
 def refArgCheck (N : Names) (S : CSig) (Te : Types) (Γ : List (Id × Kind)) : Ty → Ty → Kind → Bool
@@ -187,8 +245,18 @@ def refArgCheck (N : Names) (S : CSig) (Te : Types) (Γ : List (Id × Kind)) : T
     | .SigmaType (.Param x A :: ps) U, .SigmaType (.Param x' A' :: ps') U', .tuple (k :: ks) =>
       x == x' && refArgCheck N S Te Γ A A' k &&
         refArgCheck N S Te ((x, k) :: Γ) (.SigmaType ps U) (.SigmaType ps' U') (.tuple ks)
+    | .ADTType s args, .ADTType s' args', .app s'' ks =>
+      s == s' && s == s'' && paramSortCheck S s args.length && args'.length == args.length &&
+        ks.length == args.length && noBags N (erase_all args) && refArgsCheck N S Te args args' ks
     | _, _, _ => false
 termination_by t => sizeOf t
+
+/-- `refArgCheck` of type arguments, one by one. -/
+def refArgsCheck (N : Names) (S : CSig) (Te : Types) : List Ty → List Ty → List Kind → Bool
+  | A :: as, A' :: as', k :: ks => refArgCheck N S Te [] A A' k && refArgsCheck N S Te as as' ks
+  | _, _, _ => true
+termination_by as => sizeOf as
+end
 
 theorem refArgCheck_sound {N : Names} {S : CSig} {Te : Types} : ∀ (n : Nat) {Γ : List (Id × Kind)} {t t' : Ty}
     {k : Kind}, sizeOf t < n → refArgCheck N S Te Γ t t' k = true → RefArg S.sig N (TeOf Te) Γ t t' k
@@ -227,6 +295,38 @@ theorem refArgCheck_sound {N : Names} {S : CSig} {Te : Types} : ∀ (n : Nat) {�
       obtain ⟨⟨rfl, h1⟩, h2⟩ := h
       exact .sigmaCons (refArgCheck_sound n (by simp at hn; omega) h1)
         (refArgCheck_sound n (by simp at hn ⊢; omega) h2)
+    · rename_i s args s' args' s'' ks _
+      simp only [Bool.and_eq_true, beq_iff_eq] at h
+      obtain ⟨⟨⟨⟨⟨⟨rfl, rfl⟩, hs⟩, hl'⟩, hk⟩, hnb⟩, ha⟩ := h
+      obtain ⟨tps, hs, hl⟩ := paramSortCheck_sound hs
+      have hsz : ∀ A ∈ args, sizeOf A < n := fun A hA => by
+        have := List.sizeOf_lt_of_mem hA
+        simp at hn
+        omega
+      have args : ∀ {as as' : List Ty} {ks : List Kind}, (∀ A ∈ as, sizeOf A < n) →
+          refArgsCheck N S Te as as' ks = true → ∀ (j : Nat) A A' k, as[j]? = some A → as'[j]? = some A' →
+            ks[j]? = some k → RefArg S.sig N (TeOf Te) [] A A' k := by
+        intro as
+        induction as with
+        | nil => intro _ _ _ _ j A; simp
+        | cons B as ih =>
+          intro as' ks hs h j A A' k h1 h2 h3
+          cases as' with
+          | nil => simp at h2
+          | cons B' as' =>
+          cases ks with
+          | nil => simp at h3
+          | cons k0 ks =>
+          rw [refArgsCheck, Bool.and_eq_true] at h
+          cases j with
+          | zero =>
+            simp only [List.getElem?_cons_zero, Option.some.injEq] at h1 h2 h3
+            subst h1 h2 h3
+            exact refArgCheck_sound n (hs _ List.mem_cons_self) h.1
+          | succ j =>
+            simp only [List.getElem?_cons_succ] at h1 h2 h3
+            exact ih (fun A hA => hs A (List.mem_cons_of_mem _ hA)) h.2 j A A' k h1 h2 h3
+      exact .sort hs hl.symm (hl'.trans hl.symm) (hk.trans hl.symm) hnb (args hsz ha)
     · cases h
 
 /-- Whether the functions of the type `ts → u`, of parameters `ts'` in the encoding, are those of a type of

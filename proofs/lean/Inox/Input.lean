@@ -1131,6 +1131,7 @@ partial def paramPreds (kindOf : Ty → Option Kind) (Te : Types) (t t' : Ty) :
   | .BagType A, .ADTType _ [A'] | .SetType A, .SetType A' => paramPreds kindOf Te A A'
   | .MapType A B, .MapType A' B' => paramPreds kindOf Te A A' ++ paramPreds kindOf Te B B'
   | .TupleType ts, .TupleType ts' => (ts.zip ts').flatMap fun (t, t') => paramPreds kindOf Te t t'
+  | .ADTType _ ts, .ADTType _ ts' => (ts.zip ts').flatMap fun (t, t') => paramPreds kindOf Te t t'
   -- the refinements of the components of a dependent tuple are those of `depPreds`
   | .SigmaType ps U, .SigmaType ps' U' =>
     ((ps.map paramTy ++ [U]).zip (ps'.map paramTy ++ [U'])).flatMap fun (t, t') => match t, t' with
@@ -1148,6 +1149,7 @@ partial def depPreds (kindOf : Ty → Option Kind) (Te : Types) (t t' : Ty) :
   | .BagType A, .ADTType _ [A'] | .SetType A, .SetType A' => depPreds kindOf Te A A'
   | .MapType A B, .MapType A' B' => depPreds kindOf Te A A' ++ depPreds kindOf Te B B'
   | .TupleType ts, .TupleType ts' => (ts.zip ts').flatMap fun (t, t') => depPreds kindOf Te t t'
+  | .ADTType _ ts, .ADTType _ ts' => (ts.zip ts').flatMap fun (t, t') => depPreds kindOf Te t t'
   | .SigmaType ps U, .SigmaType ps' U' =>
     let comp (Γ : List (Id × Kind)) (t t' : Ty) := depPreds kindOf Te t t' ++ match t, t' with
       | .RefinementType x A p, .RefinementType _ _ p' => (kindOf A).toList.map fun k => (Te, Γ, k, x, p, p')
