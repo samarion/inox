@@ -281,23 +281,31 @@ theorem val_set {T : Ty} {v : Value} (h : CVal O P (.SetType T) v) :
   obtain ⟨t, xs, rfl, hx, ho⟩ := tcv_set h.1
   have hfo : ByResults.on → FoTy P T := fun on => by
     have h := ((perT_base (fun _ _ h => by cases h) (fun _ h => by cases h)
-      (fun _ _ h => by cases h)).1 (h.2 on)).1
+      (fun _ _ h => by cases h) (fun _ _ h => by cases h)).1 (h.2 on)).1
     simpa only [foTy] using h
   exact ⟨t, xs, rfl, fun x hm => ⟨hx x hm, fun on => perT_self_fo (hfo on) (hx x hm)⟩, ho, hfo⟩
 
-/-- The entries of maps, whose types are first-order where the classes go by results. -/
+/-- The entries of maps, at a type of `perTy` where the classes go by results. -/
 theorem val_map {K V : Ty} {v : Value} (h : CVal O P (.MapType K V) v) :
     ∃ k t xs d, v = .MapV k t xs d ∧
       (∀ k w, MapEntry.MapEntry k w ∈ xs → CVal O P K k ∧ CVal O P V w) ∧ CVal O P V d ∧
-      (storedOk K k (map_keys xs) = true ∧ erase t = erase V) ∧ (ByResults.on → FoTy P V) := by
+      (storedOk K k (map_keys xs) = true ∧ erase t = erase V) ∧
+      (ByResults.on → perTy P (.MapType K V) = true) := by
   obtain ⟨k, t, xs, d, rfl, hx, hd, ho⟩ := tcv_map h.1
-  have hfo : ByResults.on → FoTy P K ∧ FoTy P V := fun on => by
-    have h := ((perT_base (fun _ _ h => by cases h) (fun _ h => by cases h)
-      (fun _ _ h => by cases h)).1 (h.2 on)).1
-    simpa only [foTy, Bool.and_eq_true] using h
-  exact ⟨k, t, xs, d, rfl, fun k w hm => ⟨⟨(hx k w hm).1, fun on => perT_self_fo (hfo on).1 (hx k w hm).1⟩,
-    (hx k w hm).2, fun on => perT_self_fo (hfo on).2 (hx k w hm).2⟩,
-    ⟨hd, fun on => perT_self_fo (hfo on).2 hd⟩, ho, fun on => (hfo on).2⟩
+  have hp : ByResults.on → perTy P (.MapType K V) = true := fun on => (h.2 on).1
+  have hK : ByResults.on → FoTy P K := fun on => by
+    have h := hp on
+    simp only [perTy, foTy, Bool.or_eq_true, Bool.and_eq_true] at h
+    rcases h with h | h
+    exacts [h.1, h.1]
+  have hs : ByResults.on → PerS O P V d d ∧ ∀ e ∈ xs, PerS O P V (entryVal e) (entryVal e) :=
+    fun on => by
+      cases hf : foTy (pSs P) (foSorts (pCs P) (pSs P)) (.MapType K V)
+      · exact perT_map_self hf (h.2 on)
+      · have hV : FoTy P V := by simp only [foTy, Bool.and_eq_true] at hf; exact hf.2
+        exact ⟨perT_self_fo hV hd, fun ⟨k, w⟩ hm => perT_self_fo hV (hx k w hm).2⟩
+  exact ⟨k, t, xs, d, rfl, fun k w hm => ⟨⟨(hx k w hm).1, fun on => perT_self_fo (hK on) (hx k w hm).1⟩,
+    (hx k w hm).2, fun on => (hs on).2 _ hm⟩, ⟨hd, fun on => (hs on).1⟩, ho, hp⟩
 
 /-- The first-order types, tuples of types of `ExtT`, types of functions to such types whose
 parameters are of types that the semantics gives exactly the values that the classes speak of, and

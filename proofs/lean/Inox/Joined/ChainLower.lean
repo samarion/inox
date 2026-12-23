@@ -98,7 +98,7 @@ theorem selfT_unref {T : Ty} {v : Value} (h : SelfT O P T v) : SelfT O P (unrefT
     by_cases hr : ∃ x U p, T = .RefinementType x U p
     · obtain ⟨x, U, p, rfl⟩ := hr
       have hp := ((perT_base (fun _ _ h => by cases h) (fun _ h => by cases h)
-        (fun _ _ h => by cases h)).1 ((h W hW).2 on)).1
+        (fun _ _ h => by cases h) (fun _ _ h => by cases h)).1 ((h W hW).2 on)).1
       exact perT_self_fo (foTy_unrefTy hp) (tcv_to_unref (h W hW).1)
     · have : unrefTy T = T := by
         cases T <;> first | rfl | exact absurd ⟨_, _, _, rfl⟩ hr

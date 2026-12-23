@@ -66,6 +66,7 @@ def perG (cs : List Constructor) (ss : List ADTSort) (E : List Id) : Ty → Bool
   | .FunctionType Ts U => perGs cs ss E Ts && perG cs ss E U
   | .TupleType Ts => perGs cs ss E Ts
   | .ADTType s tps => decide (s ∈ E) && perGs cs ss E tps
+  | .MapType K V => foTy ss (foSorts cs ss) K && Inox.Local.tpFree K && perG cs ss E V
   | T => foTy ss (foSorts cs ss) T && Inox.Local.tpFree T
 /-- `perG` of each type. -/
 def perGs (cs : List Constructor) (ss : List ADTSort) (E : List Id) : List Ty → Bool
@@ -117,6 +118,8 @@ def perTyIn (cs : List Constructor) (ss : List ADTSort) (E : List Id) : Ty → B
   | .TupleType Ts => perTysIn cs ss E Ts
   | .ADTType s tps => foTy ss (foSorts cs ss) (.ADTType s tps) ||
       (decide (s ∈ E) && erasedBs tps && perTysIn cs ss E tps)
+  | .MapType K V => foTy ss (foSorts cs ss) (.MapType K V) ||
+      (foTy ss (foSorts cs ss) K && perTyIn cs ss E V)
   | T => foTy ss (foSorts cs ss) T
 /-- `perTyIn` of each type. -/
 def perTysIn (cs : List Constructor) (ss : List ADTSort) (E : List Id) : List Ty → Bool
@@ -280,7 +283,14 @@ theorem perG_subst
     simp only [Inox.Local.tsubst, erase, perTyIn, rkT, Bool.or_eq_true, Bool.and_eq_true]
     obtain ⟨a1, a2⟩ := perGs_subst hσ tps hg.2 he
     exact ⟨.inr ⟨⟨hg.1, erasedBs_erase_all _⟩, a1⟩, by omega⟩
-  | .SetType T, hg, he | .BagType T, hg, he | .MapType T _, hg, he | .IntegerType, hg, he
+  | .MapType K V, hg, he => by
+    simp only [perG, Bool.and_eq_true] at hg
+    simp only [erase, Ty.MapType.injEq] at he
+    obtain ⟨b1, b2⟩ := perG_subst hσ V hg.2 he.2
+    simp only [Inox.Local.tsubst, Inox.Local.tsubst_free σ hg.1.2, erase, he.1, perTyIn, rkT,
+      Bool.or_eq_true, Bool.and_eq_true]
+    exact ⟨.inr ⟨hg.1.1, b1⟩, b2⟩
+  | .SetType T, hg, he | .BagType T, hg, he | .IntegerType, hg, he
   | .BooleanType, hg, he | .UnitType, hg, he | .CharType, hg, he | .RealType, hg, he
   | .StringType, hg, he | .BVType _ _, hg, he | .FPType _ _, hg, he | .RoundingModeType, hg, he
   | .PropType, hg, he | .PiType _ _, hg, he | .SigmaType _ _, hg, he

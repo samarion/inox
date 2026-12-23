@@ -109,8 +109,9 @@ theorem perTy_defs {fs' : List FunDef} :
   | .FunctionType Ts U => by simp only [perTy, perTys_defs (fs' := fs') Ts, perTy_defs (fs' := fs') U]
   | .TupleType Ts => by simp only [perTy, perTys_defs (fs' := fs') Ts]
   | .ADTType _ tps => by simp only [perTy, pCs, pSs, perTys_defs (fs' := fs') tps]; rfl
+  | .MapType _ V => by simp only [perTy, pCs, pSs, perTy_defs (fs' := fs') V]
   | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType | .BVType _ _
-  | .FPType _ _ | .RoundingModeType | .TypeParameter _ | .SetType _ | .BagType _ | .MapType _ _
+  | .FPType _ _ | .RoundingModeType | .TypeParameter _ | .SetType _ | .BagType _
   | .PropType | .PiType _ _ | .SigmaType _ _ | .RefinementType _ _ _ => by
     simp only [perTy, pCs, pSs]
 theorem perTys_defs {fs' : List FunDef} :
@@ -503,9 +504,39 @@ theorem per_ev_ends (hO : Runs O P) (hR : AdmitsSame O P GT) (T : Ty) {a a' b b'
     · have h := (perT_fo_iff hf (fun _ h => by cases h)).1 h
       exact .inl ⟨hf, tcv_valTy ha, tcv_valTy ha', ((canonD_ev (foVal_of_tcv ha hf) e).trans
         h.2.2).trans (canonD_ev (foVal_of_tcv ha' hf) e').symm⟩
+  case MapType K V =>
+    simp only [PerF]
+    cases hf : foTy (pSs P) (foSorts (pCs P) (pSs P)) (.MapType K V)
+    · obtain ⟨-, hK, kb, tb, bs, db, kb', tb', bs', db', rfl, rfl, hd, -, hc⟩ := (perT_map hf).1 h
+      obtain ⟨ka, ta, as, da, rfl, hxa, hda, hoa⟩ := tcv_map ha
+      obtain ⟨ka', ta', as', da', rfl, hxa', hda', hoa'⟩ := tcv_map ha'
+      obtain ⟨_, _, _, _, e1, hxb, hdb, -⟩ := tcv_map (perT_tcv _ _ _ h)
+      cases e1
+      obtain ⟨_, _, _, _, e1, hxb', hdb', -⟩ := tcv_map (perT_tcv _ _ _ (perT_symm _ _ _ h))
+      cases e1
+      obtain ⟨_, _, _, _, e1, -, -, hm, hed⟩ := (Inox.Equivalent.eqv_iff _ _).1 e
+      cases e1
+      obtain ⟨_, _, _, _, e1, -, -, hm', hed'⟩ := (Inox.Equivalent.eqv_iff _ _).1 e'
+      cases e1
+      exact .inr ⟨rfl, hK, ka, ta, as, da, ka', ta', as', da', rfl, rfl,
+        ⟨db, db', hd, hed, hed', hda, hda'⟩, ⟨⟨hoa.1, hoa'.1⟩, hoa.2, hoa'.2⟩, fun κ =>
+        relC_comp (R1 := fun T x y => ∃ b, (TCV O P T x ∧ TCV O P T b ∧ Inox.Equivalent.EV x b) ∧
+            PerS O P T b y)
+          (R2 := fun T y z => TCV O P T z ∧ TCV O P T y ∧ Inox.Equivalent.EV z y)
+          (fun _ y _ ⟨b, e1, p⟩ e2 => ⟨b, y, p, e1.2.2, e2.2.2, e1.1, e2.1⟩)
+          ⟨db, ⟨hda, hdb, hed⟩, hd⟩ ⟨hda', hdb', hed'⟩
+          (fun _ he => mem_clsE_key he) (fun _ he => mem_clsE_key he) hK
+          (relC_comp (R1 := fun T x y => TCV O P T x ∧ TCV O P T y ∧ Inox.Equivalent.EV x y)
+            (R2 := PerS O P) (fun _ b _ e1 p => ⟨b, e1, p⟩) ⟨hda, hdb, hed⟩ hd
+            (fun _ he => mem_clsE_key he) (fun _ he => mem_clsE_key he) hK
+            (.inl (relM_cls κ (em_rel hK hxa hxb hm))) (hc κ))
+          (relC_symm (fun _ _ h => h) (.inl (relM_cls κ (em_rel hK hxa' hxb' hm'))))⟩
+    · have h := (perT_fo_iff hf (fun _ h => by cases h)).1 h
+      exact .inl ⟨hf, tcv_valTy ha, tcv_valTy ha', ((canonD_ev (foVal_of_tcv ha hf) e).trans
+        h.2.2).trans (canonD_ev (foVal_of_tcv ha' hf) e').symm⟩
   all_goals
     have h := (perT_base (fun _ _ h => by cases h) (fun _ h => by cases h)
-      (fun _ _ h => by cases h)).1 h
+      (fun _ _ h => by cases h) (fun _ _ h => by cases h)).1 h
     simp only [PerF]
     exact ⟨h.1, tcv_valTy ha, tcv_valTy ha', ((canonD_ev (foVal_of_tcv ha h.1) e).trans h.2.2.2).trans
       (canonD_ev (foVal_of_tcv ha' h.1) e').symm⟩
