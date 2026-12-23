@@ -83,11 +83,18 @@ functions select the field of a value of a quotient, the input is read with func
 in their place (`InputRead.readForm`, `Certify/ReadForm.lean`), which has the same solutions
 (`readForm_solution`).
 
+The solver assumes the typing of the variables of the input. That of a set names an element of the set and
+the set of the others, by variables that the input doesn't have, and that of other types is a call of a
+function that nothing defines. The link leaves these out of the constraint (`dropTypings`,
+`Joined/SetUnfold.lean`): the element and the rest have the values that they have in what the set of the
+input is lowered to, and these functions hold of every value. An element of a type of a quotient is then
+its own class (`ownClass_set`, `Joined/QuotClasses.lean`).
+
 The checks take quotients with type parameters, quotients inside datatypes, and variables of sets and
 maps of quotients. They reject representations that hold values of other quotients, and lambdas next to
 quotients. The certificates of these are refused too:
 
-- those whose query unfolds the typing of a set or a map of quotients, whose elements the query names,
+- those whose query unfolds the typing of a map of quotients, whose keys and values the query names,
 - those that unfold a function at a value of a quotient that the input constructs, with the
   representation that it constructs it from. `built_lowered` (`Joined/QuotBuilt.lean`) proves that this
   makes no difference where the call has a value in the input (`BuiltChosen`), and the rules

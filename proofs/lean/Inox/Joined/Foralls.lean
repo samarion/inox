@@ -5873,12 +5873,9 @@ def qArms (R : InputRead) (r : TermSteps) (L : Link) (q' : Expr) : Bool :=
         (lamSub L b)) || plowOk R r L b
     (typedAsmsOk R L Γt ok 4 q' || strippedOk R L Γt ok q')
 
-/-- The input is lowered to the program and the query that Logos reads from the certificate:
-the equations define every function that the query calls, each expression of the query is
-accepted by `qOk`, the functions that they call are lowered to those of the program, and each
-variable of the query is a variable of the input of its type, matched with no other, or a
-Boolean. -/
-def linkCheckWith (qOk : Expr → Bool) (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
+/-- `linkCheckWith` where only the variables `Γq` of the query need to come from the input or to be ones
+that the model gives values. -/
+def linkCheckOn (Γq : List (Id × Ty)) (qOk : Expr → Bool) (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
   let S := L.sig R
   let Γ := L.ctx R
   let Γt := varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query
@@ -5902,7 +5899,7 @@ def linkCheckWith (qOk : Expr → Bool) (R : InputRead) (r : TermSteps) (L : Lin
           (r.equations.map funOf ++ freeDefs (freeSigs r) (freeBodies R r L)) (L.fn f)
           (L.θs.lookup f) g ks k
       | none => true) &&
-    Γt.all (fun (y, T) => match L.pre y with
+    Γq.all (fun (y, T) => match L.pre y with
       | some x =>
         (match R.vars.lookup x with
           | some T' => match L.td.lookup y with
@@ -5928,7 +5925,7 @@ def linkCheckWith (qOk : Expr → Bool) (R : InputRead) (r : TermSteps) (L : Lin
           | _ => (T matches .BooleanType))) &&
     L.ρ.all (fun (x, _) => match Γ x with
       | some (e, _) => match ctxVar e with
-        | some y => L.pre y == some x && Γt.any (·.1 == y)
+        | some y => L.pre y == some x && Γq.any (·.1 == y)
         | none => true
       | _ => true) &&
     L.κ.all (fun ((c, i), _) => match L.κ.lookup (c, i) with
@@ -5951,7 +5948,7 @@ def linkCheckWith (qOk : Expr → Bool) (R : InputRead) (r : TermSteps) (L : Lin
     L.ψr.all (fun (x, g) => rappCheck R r L x g) &&
     unintsCheck R r L &&
     decide (W.map Prod.fst).Nodup &&
-    W.all (fun (y, _) => L.pre y == none && Γt.any (·.1 == y)) &&
+    W.all (fun (y, _) => L.pre y == none && Γq.any (·.1 == y)) &&
     wrapLinkCheck L (linkProgram R r L) &&
     L.φ.all (fun (f, _) => match S.rfuns (L.fn f) (L.θs.lookup f) with
       | some (g, ks, k) => funCheck S.base R
@@ -5971,6 +5968,14 @@ def linkCheckWith (qOk : Expr → Bool) (R : InputRead) (r : TermSteps) (L : Lin
         ((dataOf r).map fun d => .Sort d.name [] none none) c fs &&
           (L.refinements R).all (·.1 != c))
 
+/-- The input is lowered to the program and the query that Logos reads from the certificate:
+the equations define every function that the query calls, each expression of the query is
+accepted by `qOk`, the functions that they call are lowered to those of the program, and each
+variable of the query is a variable of the input of its type, matched with no other, or a
+Boolean. -/
+abbrev linkCheckWith (qOk : Expr → Bool) (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
+  linkCheckOn (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) qOk R r L
+
 /-- `linkCheckWith` where each expression of the query comes from the input in one of the ways
 of `qArms`. -/
 def linkCheckAt (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
@@ -5980,7 +5985,7 @@ def linkCheckAt (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
 theorem linkCheckWith_mono {A B : Expr → Bool} (hAB : ∀ q, A q = true → B q = true)
     {R : InputRead} {r : TermSteps} {L : Link} :
     linkCheckWith A R r L = true → linkCheckWith B R r L = true := by
-  unfold linkCheckWith
+  unfold linkCheckWith linkCheckOn
   simp only [Bool.and_eq_true, List.all_eq_true]
   intro h
   repeat (first

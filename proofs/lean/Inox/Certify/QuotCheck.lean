@@ -22,15 +22,10 @@ open Inox.Quotient (HasQuotients Decls allCtors fieldTysB ctors sorts)
 /-- The checks of the input `R` with the quotients `Q`, whose equality the link `L` keeps for the
 instances `es`, and of the steps `r`, whose facts are ones of the clauses `X` or follow by rules. The input
 may have variables of functions. -/
-def quotCheckFns (R : InputRead) (r : TermSteps) (L : Link) (Q : Inox.Lowered.Quots)
+def quotCheck (R : InputRead) (r : TermSteps) (L : Link) (Q : Inox.Lowered.Quots)
     (es : List Semantics.Id) (X : OfCalls SmtTerm) (V : OfCalls (SmtTerm × SmtTerm)) : Bool :=
   sourceCheck r && plainCheck r && quotLinkCheck R r L Q es && firstOrderCheck R r L &&
     typedCheck R r L && R.funTysOk && quotTypesCheck R L es && queryRulesCheck R r L X V
-
-/-- The checks of an input without variables of functions (`quotCheckFns`). -/
-def quotCheck (R : InputRead) (r : TermSteps) (L : Link) (Q : Inox.Lowered.Quots)
-    (es : List Semantics.Id) (X : OfCalls SmtTerm) (V : OfCalls (SmtTerm × SmtTerm)) : Bool :=
-  !R.hasFns && quotCheckFns R r L Q es X V
 
 /-- What the clauses `X` and the calls `V` of the quotients `qs` and of the functions `Bs` need of a
 query: they hold, and have values, in the intended models of the steps `r`, given calls that have
@@ -89,35 +84,6 @@ theorem quotX_clausesHold (hty : LogosTyping) {R : InputRead} {r : TermSteps} {L
 /-- **An input with quotients whose certificate the checks accept has no solution whose function values
 are congruent**, under what the solver assumes of the quotients. The oracle has to respect the
 equivalence of values where the input has variables of functions. -/
-theorem no_congruent_solution_quotients {O : Oracle} (sound : LogosSound) (hO : O.Sound)
-    (hty : LogosTyping) (hTW : ∀ P, O.TypingWF P) {certificate : Logos.Sexp} {checked : Checked}
-    {r : TermSteps} (hAccept : accept certificate = .ok checked)
-    (hassums : ∃ cmds, parseProof checked.proof = .ok (r.assums, cmds))
-    (htrust : r.TrustedHold) {R : InputRead} {L : Link} {Q : Inox.Lowered.Quots}
-    {es : List Semantics.Id} (hQ : L.quots = some Q) {X : OfCalls SmtTerm}
-    {V : OfCalls (SmtTerm × SmtTerm)}
-    (hX : ClausesHold R r L (quotClasses R r L Q es) (quotBuilts R r L Q es) X V) (h : quotCheckFns R r L Q es X V = true)
-    (hA : HasQuotients R.program → R.QuotientsOk O) (hR : R.hasFns = true → O.Respects) :
-    ∀ vs, (∀ v ∈ vs, R.Congruent O v) → ¬ InputSolution O R vs := by
-  intro vs hI hS
-  let _ : FunTyping := mkTyping (linkHs R r L)
-  simp only [quotCheckFns, Bool.and_eq_true] at h
-  obtain ⟨⟨⟨⟨⟨⟨⟨hsrc, hplain⟩, hq⟩, hfo⟩, htyped⟩, hft⟩, hqt⟩, hrules⟩ := h
-  obtain ⟨vs', H, h1, h2, h3, h4⟩ := quot_model_checked hO hty (hTW _) (hTW _) hsrc hQ hq hfo htyped hft hqt
-    rfl hA hR hS hI
-  have hh : heldOk R.funs R.sorts = true := by
-    simp only [firstOrderCheck, Bool.and_eq_true] at hfo
-    obtain ⟨⟨⟨⟨⟨⟨⟨hl, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩ := hfo
-    unfold linkCheckWith at hl
-    simp only [Bool.and_eq_true] at hl
-    exact hl.1.2.1
-  exact no_solutionQ_rules sound hO hty hAccept hassums htrust hsrc L hplain hrules (hTW _) h1 h2 h3
-    (fun hbs => hX hO (hTW _) h2 h3 h4.1 (fun q hq => quotClasses_ok hO (hTW _) hqt H hh hq)
-      (quotBuilts_ok hO hty (hTW _) hqt (hA (hasQuotients_of_check hqt)) H) hbs
-      fun q hq _ _ hy hv hT => quotClasses_vars H hq hbs hy hv hT) h4
-
-/-- **An input with quotients whose certificate the checks accept has no solution**, under what the
-solver assumes of the quotients, if it has no variables of functions. -/
 theorem no_input_solution_quotients {O : Oracle} (sound : LogosSound) (hO : O.Sound)
     (hty : LogosTyping) (hTW : ∀ P, O.TypingWF P) {certificate : Logos.Sexp} {checked : Checked}
     {r : TermSteps} (hAccept : accept certificate = .ok checked)
@@ -126,11 +92,26 @@ theorem no_input_solution_quotients {O : Oracle} (sound : LogosSound) (hO : O.So
     {es : List Semantics.Id} (hQ : L.quots = some Q) {X : OfCalls SmtTerm}
     {V : OfCalls (SmtTerm × SmtTerm)}
     (hX : ClausesHold R r L (quotClasses R r L Q es) (quotBuilts R r L Q es) X V) (h : quotCheck R r L Q es X V = true)
-    (hA : HasQuotients R.program → R.QuotientsOk O) :
-    ∀ vs, ¬ InputSolution O R vs := by
-  simp only [quotCheck, Bool.and_eq_true, Bool.not_eq_true'] at h
-  exact fun vs => no_congruent_solution_quotients sound hO hty hTW hAccept hassums htrust hQ hX h.2 hA
-    (fun h' => by rw [h.1] at h'; cases h') vs fun v _ => InputRead.congruent_of_none h.1 v
+    (hA : HasQuotients R.program → R.QuotientsOk O) (hR : R.hasFns = true → O.Respects) :
+    ∀ vs, (HasQuotients R.program → ∀ v ∈ vs, R.Congruent O v) → ¬ InputSolution O R vs := by
+  intro vs hI hS
+  let _ : FunTyping := mkTyping (linkHs R r L)
+  simp only [quotCheck, Bool.and_eq_true] at h
+  obtain ⟨⟨⟨⟨⟨⟨⟨hsrc, hplain⟩, hq⟩, hfo⟩, htyped⟩, hft⟩, hqt⟩, hrules⟩ := h
+  have hI := hI (hasQuotients_of_check hqt)
+  have hh : heldOk R.funs R.sorts = true := by
+    simp only [firstOrderCheck, Bool.and_eq_true] at hfo
+    obtain ⟨⟨⟨⟨⟨⟨⟨⟨hl, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩ := hfo
+    unfold linkCheckOn at hl
+    simp only [Bool.and_eq_true] at hl
+    exact hl.1.2.1
+  obtain ⟨vs', H, h1, h2, h3, h4⟩ := quot_model_checked hO (hTW _) (hTW _) hsrc hQ hq hfo htyped hft hqt
+    rfl hA hR hS hI (fun H x y k v v' A hx hc hy _ => ownClass_set H x y k v v' A hx hc hy)
+    (ownClass_some hO (hTW _) (hTW _) hqt hh)
+  exact no_solutionQ_rules sound hO hty hAccept hassums htrust hsrc L hplain hrules (hTW _) h1 h2 h3
+    (fun hbs => hX hO (hTW _) h2 h3 h4.1 (fun q hq => quotClasses_ok hO (hTW _) hqt H.toQuotBase hh hq)
+      (quotBuilts_ok hO hty (hTW _) hqt (hA (hasQuotients_of_check hqt)) H.toQuotBase) hbs
+      fun q hq _ _ hy hv hT => quotClasses_vars H hq hbs hy hv hT) h4
 
 /-! ## The interpretations of the uninterpreted functions -/
 
@@ -146,7 +127,7 @@ theorem quotLinkCheck_interps :
 
 theorem firstOrderCheck_interps :
     firstOrderCheck { R with interps := is } r L = firstOrderCheck R r L := by
-  unfold firstOrderCheck firstOrderArm linkCheckWith
+  unfold firstOrderCheck firstOrderArm setElTy coreSets dropQ linkCheckOn
   simp only [sig_interps, ctx_interps, wkeys_interps, dlc_interps, lp_interps, fb_interps,
     final_interps, refs_interps, app_interps, instFields_interps, unints_interps, fieldKind_interps,
     rapp_interps, gt_interps, wa_interps, lamFree_interps]
@@ -206,7 +187,7 @@ theorem queryRulesCheck_interps (X : OfCalls SmtTerm) (V : OfCalls (SmtTerm × S
 
 theorem quotCheck_interps (X : OfCalls SmtTerm) (V : OfCalls (SmtTerm × SmtTerm)) :
     quotCheck { R with interps := is } r L Q es X V = quotCheck R r L Q es X V := by
-  unfold quotCheck quotCheckFns
+  unfold quotCheck
   rw [quotLinkCheck_interps, firstOrderCheck_interps, typedCheck_interps, quotTypesCheck_interps,
     queryRulesCheck_interps]
   rfl

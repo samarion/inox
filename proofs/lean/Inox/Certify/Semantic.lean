@@ -60,9 +60,10 @@ theorem certify_sound_semantic {O : Oracle} (sound : LogosSound) (hty : Inox.Ext
     ∀ (is : List Interpretation), InputRead.InterpsTyped O { R with interps := is } →
       InputRead.QuotientsAssumed O { R with interps := is } →
       HoldsComplete O { R with interps := is }.program →
-      ∀ vs, ¬ SemanticSolution O { R with interps := is } vs :=
-  fun is hit hA hC vs hs =>
-    certify_sound sound hty hO hEC hRsp hTW h hR is hit hA vs
+      ∀ vs, InputRead.CongruentValues O { R with interps := is } vs →
+        ¬ SemanticSolution O { R with interps := is } vs :=
+  fun is hit hA hC vs hv hs =>
+    certify_sound sound hty hO hEC hRsp hTW h hR is hit hA vs hv
       (inputSolution_of_semantic (hTW R.program) hC hs)
 
 /-- Where `certify` holds of a certificate, no values of the variables of its input, of their
@@ -75,7 +76,8 @@ theorem certify_sound_semantic_all {O : Oracle} (sound : LogosSound) (hty : Inox
     (hR : readInput certificate = .ok R) :
     ∀ (is : List Interpretation), InputRead.InterpsTyped O { R with interps := is } →
       InputRead.QuotientsAssumed O { R with interps := is } →
-      ∀ vs, ¬ SemanticSolution O { R with interps := is } vs :=
+      ∀ vs, InputRead.CongruentValues O { R with interps := is } vs →
+        ¬ SemanticSolution O { R with interps := is } vs :=
   fun is hit hA => certify_sound_semantic sound hty hO hEC hRsp hTW h hR is hit hA
     (holdsComplete hO hRsp (hTW R.program) _)
 

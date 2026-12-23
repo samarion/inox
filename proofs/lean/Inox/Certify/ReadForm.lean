@@ -83,6 +83,34 @@ theorem quotientsAssumed_of_none {O : Oracle} {R : InputRead}
     (h : ∀ c, sort_equality R.program c = none) : R.QuotientsAssumed O :=
   fun ⟨c, f, hc⟩ => by rw [h c] at hc; cases hc
 
+/-- The function values of the values `vs` of the variables of the input `R` are congruent, if it has
+quotients: they take equivalent arguments to equivalent results. The solver only looks for such values.
+It says nothing of an input that has no quotients or no variables of functions. -/
+def InputRead.CongruentValues (O : Oracle) (R : InputRead) (vs : List Value) : Prop :=
+  HasQuotients R.program → ∀ v ∈ vs, R.readForm.Congruent O v
+
+/-- An input without quotients satisfies it. -/
+theorem congruentValues_of_none {O : Oracle} {R : InputRead}
+    (h : ∀ c, sort_equality R.program c = none) (vs : List Value) : R.CongruentValues O vs :=
+  fun ⟨c, f, hc⟩ => by rw [h c] at hc; cases hc
+
+/-- The congruence of the values doesn't depend on the kinds of the functions that the input is read with. -/
+theorem congruentValues_kinds {O : Oracle} {R : InputRead} {sigs reading} {vs : List Value}
+    (h : R.CongruentValues O vs) :
+    ({ R with sigs := sigs, reading := reading } : InputRead).CongruentValues O vs := by
+  intro hq v hv
+  have h := h hq v hv
+  have hc : (({ R with sigs := sigs, reading := reading } : InputRead).selects &&
+      readNamesOk { R with sigs := sigs, reading := reading }
+        ({ R with sigs := sigs, reading := reading } : InputRead).selNames &&
+      rdInputOk { R with sigs := sigs, reading := reading }) =
+      (R.selects && readNamesOk R R.selNames && rdInputOk R) := rfl
+  unfold InputRead.readForm at h ⊢
+  rw [hc]
+  split
+  · next h' => rw [ite_eq_left h'] at h; exact h
+  · next h' => rw [ite_eq_right h'] at h; exact h
+
 /-- The assumption doesn't depend on the kinds of the functions that the input is read with. -/
 theorem quotientsAssumed_kinds {O : Oracle} {R : InputRead} {sigs reading}
     (h : R.QuotientsAssumed O) :
