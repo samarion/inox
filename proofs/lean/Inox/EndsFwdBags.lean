@@ -686,81 +686,22 @@ theorem intersection {i : Nat} {T : Ty} {a a' a'' b b' b'' : Expr}
       bag_merge_eq C.base.sound (C.base.keyS i) .IntersectionOp hys (acc := []) trivial hxs] at hst
     cases hst
 
-/-- The multiplicity of an element in a bag, where the bag has a value or is stuck wherever the
-element is stuck (`hend`). The input evaluates the element first and the encoding the bag first,
-so where the element is stuck and the bag runs out of fuel, the input is stuck and the encoding
-runs out of fuel. -/
+/-- The multiplicity of an element in a bag. -/
 theorem mult {i : Nat} {T : Ty} {e e' b b' b'' : Expr} {k : Kind} (hk : BagKind S i k)
     (he : Encodes N S Te true Γ e e' k false) (hb : Encodes N S Te true Γ b b' (.bag i) false)
     (ob : IsOperand N b' b'')
     (ihe : StuckAt O Ps P N R E T0 S A A' n Te Γ e e')
-    (ihb : StuckAt O Ps P N R E T0 S A A' n Te Γ b b')
-    (hend : ∀ env env', EnvAlike O P N R E T0 S Te Γ env env' → ∀ fuel,
-      fevalA A noGraph O Ps fuel env e = .Stuck →
-      feval_bagA A noGraph O Ps fuel env b ≠ .OutOfFuel) :
+    (ihb : StuckAt O Ps P N R E T0 S A A' n Te Γ b b') :
     StuckAt O Ps P N R E T0 S A A' n Te Γ (.MultiplicityInBag e b)
-      (.FunctionInvocation N.get [encTy N T] [b'', e']) := by
+      (.FunctionInvocation N.get [encTy N T] [e', b'']) := by
   intro env env' hE fuel hfn hst
   have sb := C.bag_opnd hb ob ihb hE hfn
   have se := C.sub he ihe hE hfn
   simp only [fevalA] at hst
   split at hst
   · rename_i ve hve
-    split at hst
-    · rename_i vb hvb
-      rcases sb.2 vb hvb with ⟨tv, hRb, eb⟩ | sb'
-      · rcases se.2 ve hve with ⟨ve', hRe, ee⟩ | se'
-        · obtain ⟨t, xs, rfl, hxs⟩ := bag_rel_inv hRb
-          have hd : Dom (R i) ve := ⟨_, rel_bagKind C.base.toBaseCore hk hRe⟩
-          simp only [bag_entries, bag_get_eq C.base.sound (C.base.keyS i) hxs hd] at hst
-          cases hst
-        · exact (eb.and se').mono fun f e => by simp only [fevalA, feval_listA, e.1, e.2]
-      · exact sb'.mono fun f e => by simp only [fevalA, feval_listA, e]
-    · rename_i hvb
-      exact (sb.1 hvb).mono fun f e => by simp only [fevalA, feval_listA, e]
-    · cases hst
-  · rename_i hve
-    have es := se.1 hve
-    cases hvb : feval_bagA A noGraph O Ps fuel env b with
-    | Ok vb =>
-      rcases sb.2 vb hvb with ⟨tv, hRb, eb⟩ | sb'
-      · exact (eb.and es).mono fun f e => by simp only [fevalA, feval_listA, e.1, e.2]
-      · exact sb'.mono fun f e => by simp only [fevalA, feval_listA, e]
-    | Stuck => exact (sb.1 hvb).mono fun f e => by simp only [fevalA, feval_listA, e]
-    | OutOfFuel => exact absurd hvb (hend env env' hE fuel hve)
-  · cases hst
-
-omit C in
-/-- Environments that relate, without the variable `x`, which the encoded one binds. -/
-theorem _root_.Inox.AsmConverse.EnvAlike.hide {Te : Nat → Ty → Prop} {Γ : Id → Option Kind}
-    {env env' : Env} (hE : EnvAlike O P N R E T0 S Te Γ env env') (x : Id) (w : Value) :
-    EnvAlike O P N R E T0 S Te (fun y => if y = x then none else Γ y) env
-      (env_bind env' x w) := by
-  refine ⟨by cases env'; exact hE.1, fun y k hy => ?_⟩
-  by_cases hyx : y = x
-  · simp [hyx] at hy
-  · simp only [hyx, ite_false] at hy
-    obtain ⟨u, u', h1, h2, hRu⟩ := hE.2 y k hy
-    cases env'
-    exact ⟨u, u', h1, by simpa [env_bind, env_vars, lookup_var, hyx] using h2, hRu⟩
-
-/-- The multiplicity of an element, which the encoding binds first. -/
-theorem multLet {i : Nat} {T : Ty} {e e' b b' b'' : Expr} {k : Kind} (hk : BagKind S i k)
-    (he : Encodes N S Te true Γ e e' k false) (x : Id)
-    (hb : Encodes N S Te true (fun y => if y = x then none else Γ y) b b' (.bag i) false)
-    (ob : IsOperand N b' b'')
-    (ihe : StuckAt O Ps P N R E T0 S A A' n Te Γ e e')
-    (ihb : StuckAt O Ps P N R E T0 S A A' n Te (fun y => if y = x then none else Γ y) b b') :
-    StuckAt O Ps P N R E T0 S A A' n Te Γ (.MultiplicityInBag e b)
-      (.Let x e' (.FunctionInvocation N.get [encTy N T] [b'', .Variable x])) := by
-  intro env env' hE fuel hfn hst
-  have se := C.sub he ihe hE hfn
-  simp only [fevalA] at hst
-  split at hst
-  · rename_i ve hve
     rcases se.2 ve hve with ⟨ve', hRe, ee⟩ | se'
-    · have sb := C.bag_opnd hb ob ihb (hE.hide x ve') hfn
-      split at hst
+    · split at hst
       · rename_i vb hvb
         rcases sb.2 vb hvb with ⟨tv, hRb, eb⟩ | sb'
         · obtain ⟨t, xs, rfl, hxs⟩ := bag_rel_inv hRb
@@ -771,23 +712,10 @@ theorem multLet {i : Nat} {T : Ty} {e e' b b' b'' : Expr} {k : Kind} (hk : BagKi
       · rename_i hvb
         exact (ee.and (sb.1 hvb)).mono fun f e => by simp only [fevalA, feval_listA, e.1, e.2]
       · cases hst
-    · exact se'.mono fun f e => by simp only [fevalA, e]
+    · exact se'.mono fun f e => by simp only [fevalA, feval_listA, e]
   · rename_i hve
-    exact (se.1 hve).mono fun f e => by simp only [fevalA, e]
+    exact (se.1 hve).mono fun f e => by simp only [fevalA, feval_listA, e]
   · cases hst
-
-/-- `mult`, for an element of `Total`, as the encoder has under `cl = true`: it has a value. -/
-theorem multTotal {i : Nat} {T : Ty} {e e' b b' b'' : Expr} {k : Kind} (hk : BagKind S i k)
-    (he : Encodes N S Te true Γ e e' k false) (hb : Encodes N S Te true Γ b b' (.bag i) false)
-    (ob : IsOperand N b' b'')
-    (ihe : StuckAt O Ps P N R E T0 S A A' n Te Γ e e')
-    (ihb : StuckAt O Ps P N R E T0 S A A' n Te Γ b b') (hs : Total S Γ e k) :
-    StuckAt O Ps P N R E T0 S A A' n Te Γ (.MultiplicityInBag e b)
-      (.FunctionInvocation N.get [encTy N T] [b'', e']) :=
-  C.mult hk he hb ob ihe ihb fun env env' hE fuel hst => by
-    obtain ⟨ve, hve, _⟩ := total_eval (O := O) (A := A) (fuel := fuel) C.base.ctorS hs (env := env)
-      fun x k hx => let ⟨v, _, h1, _, hR⟩ := hE.2 x k hx; ⟨v, h1, rel_ofKind hR⟩
-    rw [hve] at hst; cases hst
 
 /-! ## Literals of maps -/
 

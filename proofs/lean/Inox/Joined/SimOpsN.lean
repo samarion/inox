@@ -22,12 +22,12 @@ include hO
 
 omit hO in
 /-- At the types of `eqTy`, a value and the one after a step are the same. -/
-theorem vr_eq : ∀ (s : Nat) {T : Ty} {v w : Value}, sizeOf v < s → VR O P S v w → TCV O P T w →
-    eqTy (pSs P) (eqSorts (pCs P) (pSs P)) [] T = true → w = v
-  | 0, _, _, _, h, _, _, _ => absurd h (Nat.not_lt_zero _)
-  | s + 1, T, v, w, hs, h, hT, hE => by
+theorem vr_eq : ∀ (s : Nat) {B : Bool} {T : Ty} {v w : Value}, sizeOf v < s → VR O P S v w → TCV O P T w →
+    eqTy (pSs P) (eqSorts (pCs P) (pSs P) B) B T = true → w = v
+  | 0, _, _, _, _, h, _, _, _ => absurd h (Nat.not_lt_zero _)
+  | s + 1, B, T, v, w, hs, h, hT, hE => by
     have hl : ∀ {xs ys : List Value} {Ts : List Ty}, sizeOf xs < s + 1 → RL (VR O P S) xs ys →
-        TCVL O P Ts ys → eqTys (pSs P) (eqSorts (pCs P) (pSs P)) [] Ts = true → ys = xs := by
+        TCVL O P Ts ys → eqTys (pSs P) (eqSorts (pCs P) (pSs P) B) B Ts = true → ys = xs := by
       intro xs ys Ts hs h
       induction h generalizing Ts with
       | nil => intros; rfl
@@ -39,7 +39,7 @@ theorem vr_eq : ∀ (s : Nat) {T : Ty} {v w : Value}, sizeOf v < s → VR O P S 
           simp only [eqTys, Bool.and_eq_true] at hE
           rw [vr_eq s (by omega) h hT hE.1, ih (by omega) ht hE.2]
     have hb : ∀ {xs ys : List BagEntry} {T : Ty}, sizeOf xs < s + 1 → RB (VR O P S) xs ys →
-        TCVB O P T ys → eqTy (pSs P) (eqSorts (pCs P) (pSs P)) [] T = true → ys = xs := by
+        TCVB O P T ys → eqTy (pSs P) (eqSorts (pCs P) (pSs P) B) B T = true → ys = xs := by
       intro xs ys T hs h
       induction h with
       | nil => intros; rfl
@@ -68,7 +68,7 @@ theorem vr_eq : ∀ (s : Nat) {T : Ty} {v w : Value}, sizeOf v < s → VR O P S 
       simp only [Value.ADTV.sizeOf_spec] at hs
       simp only [eqTy, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq] at hE
       rcases hE with hE | ⟨⟨hE, ha⟩, ht⟩
-      · rw [heq fun h0 => by have := ctor_isSome hF hE; rw [h0] at this; cases this]
+      · rw [heq fun h0 => by have := ctor_isSome hF hE.2; rw [h0] at this; cases this]
       · rw [hl (by omega) h hT (eqTys_erase (ctorTys_eqTys hF hE ha ht))]
     | bag hT =>
       have hf := h.form
@@ -78,7 +78,42 @@ theorem vr_eq : ∀ (s : Nat) {T : Ty} {v w : Value}, sizeOf v < s → VR O P S 
       simp only [eqTy] at hE
       simp only [Value.BagV.sizeOf_spec] at hs
       rw [hb (by omega) h hT hE]
-    | prop | set | map | refine | clo => simp [eqTy] at hE
+    | @set T t _ hT hok =>
+      have hf := h.form
+      cases v <;> try (cases hf; done)
+      obtain ⟨ys, e, h⟩ := h.inv
+      cases e
+      simp only [eqTy, Bool.and_eq_true] at hE
+      simp only [Value.SetV.sizeOf_spec] at hs
+      have he : ∀ {xs ys : List Value}, sizeOf xs < s + 1 → RL (VR O P S) xs ys → TCVE O P T ys → ys = xs := by
+        intro xs ys hs h
+        induction h with
+        | nil => intros; rfl
+        | cons h _ ih =>
+          intro hT
+          simp only [List.cons.sizeOf_spec] at hs
+          cases hT with
+          | cons hT ht => rw [vr_eq s (by omega) h hT hE.2, ih (by omega) ht]
+      rw [he (by omega) h hT]
+    | @map K V _ _ _ _ hT hd hok =>
+      have hf := h.form
+      cases v <;> try (cases hf; done)
+      obtain ⟨ys, d', e, h, hd'⟩ := h.inv
+      cases e
+      simp only [eqTy, Bool.and_eq_true] at hE
+      simp only [Value.MapV.sizeOf_spec] at hs
+      have he : ∀ {xs ys : List MapEntry}, sizeOf xs < s + 1 → RM (VR O P S) (VR O P S) xs ys →
+          TCVM O P K V ys → ys = xs := by
+        intro xs ys hs h
+        induction h with
+        | nil => intros; rfl
+        | cons h hv _ ih =>
+          intro hT
+          simp only [List.cons.sizeOf_spec, MapEntry.MapEntry.sizeOf_spec] at hs
+          cases hT with
+          | cons hT hT' ht => rw [vr_eq s (by omega) h hT hE.2.1, vr_eq s (by omega) hv hT' hE.2.2, ih (by omega) ht]
+      rw [he (by omega) h hT, vr_eq s (by omega) hd' hd hE.2.2]
+    | prop | refine | clo => simp [eqTy] at hE
 
 /-- The operands of an operation have related values, of their types. -/
 theorem sim_list {GT : List (Id × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)}
@@ -207,7 +242,7 @@ theorem sim_finite_bag {GT : List (Id × List Ty × List Ty × Ty)} {σ Γ : Lis
   unfold Run
   simp only [tcE, Option.ite_none_right_eq_some, Bool.and_eq_true] at ht
   open_eval
-  follow sim_bag_entries hO W hk h hB ht.1.1 .nil with xs ys N hx hr hg
+  follow sim_bag_entries hO W hk h hB ht.1.2 .nil with xs ys N hx hr hg
   exact .ok (.bag (rb_vr hx))
 
 theorem sim_finite_map {GT : List (Id × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)}

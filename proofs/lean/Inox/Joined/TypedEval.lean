@@ -1355,7 +1355,7 @@ def ResAll (O : Oracle) (P : Program) (f : Value) (xs : List Value) (C : Value �
   ∀ qa, O.ConsistentC qa → ∀ n r, apply_with O qa P true n f xs = .Ok r → C r
 
 /-- `ResAll`, with the oracle's answers. -/
-theorem ResAll.answer {O : Oracle} {P' : Program} (hT : O.TypingWF P') {P : Program} {f : Value}
+theorem ResAll.answer {O : Oracle} (hT : O.Answered) {P : Program} {f : Value}
     {xs : List Value} {C : Value → Prop} (h : ResAll O P f xs C) :
     ∀ n r, apply O P true n f xs = .Ok r → C r :=
   fun n r ha => h _ hT.consistentC n r (by rwa [apply_with_answer'])

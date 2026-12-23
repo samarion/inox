@@ -624,7 +624,7 @@ termination_by _ _ p => p.length
 decreasing_by all_goals (subst_vars; exact Nat.lt_succ_self _)
 
 /-- A step in its context keeps whether the proposition holds or fails. -/
-theorem stepC_refines (hO : O.Sound) (hTW : O.TypingWF P) {fns : List FunDef} {cs : List Constructor}
+theorem stepC_refines (hO : O.Sound) (hTW : O.Answered) {fns : List FunDef} {cs : List Constructor}
     {ss : List ADTSort} {is : List Interpretation} {eqm : FunctionEquality} {ft : FunctionTypes}
     (hP : P = .Program fns cs ss is eqm ft) {fe : Bool} (hfe : fe = false → funEq P = false)
     (Fs : List Fact) (s0 : Step) (e e1 : Expr)

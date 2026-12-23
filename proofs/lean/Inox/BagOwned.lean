@@ -224,8 +224,8 @@ def exactCheck (S : CSig) (T0 : Nat → Ty) (D : Nat → Bool) : Nat → Ty → 
     (flatTyCheck T && kindEq k (pureKind S.sig.paramKind T)) ||
     match k with
     | .elem i => tyEq (T0 i) T && exactCheck S T0 D n T (elemKindAt S i)
-    | .int => match T with
-      | .TypeParameter _ => true
+    | .other a => match T with
+      | .TypeParameter b => a == b
       | _ => false
     | .bag i => match T with
       | .BagType A => tyEq (T0 i) A && D i && exactCheck S T0 D n A (elemKindAt S i)
@@ -254,7 +254,8 @@ theorem exactCheck_sound {S : CSig} {T0 : Nat → Ty} {D : Nat → Bool} :
       cases tyEq_eq h.1
       exact .elem (exactCheck_sound n h.2)
     · split at h
-      · exact .tparam _
+      · cases eq_of_beq h
+        exact .tparam _
       · cases h
     · split at h
       · simp only [Bool.and_eq_true] at h
@@ -463,8 +464,10 @@ theorem adt_checks {s c : Id} {tparams : List Id} {tps vtps : List Ty} {xs : Lis
     simp only [hl] at h
     by_cases he : s2 = s
     · subst he
-      simp only [dite_true, Bool.and_eq_true, decide_eq_true_eq] at h
-      exact ⟨fields, ⟨c1, hl⟩, h.1, L, .TupleV ws, (Inox.Equivalent.eqv_iff _ _).2 ⟨ws, rfl, hE⟩,
+      by_cases har : same_arity tparams tps = true
+      case neg => simp [har] at h
+      simp only [har, and_self, dite_true, Bool.and_eq_true, decide_eq_true_eq] at h
+      exact ⟨fields, ⟨c1, hl⟩, h.1.1, L, .TupleV ws, (Inox.Equivalent.eqv_iff _ _).2 ⟨ws, rfl, hE⟩,
         by simpa only [value_checks] using h.2⟩
     · simp [he] at h
   all_goals simp [hl] at h
@@ -620,8 +623,8 @@ def checkedCheck (S : CSig) (T0 : Nat → Ty) (D : Nat → Bool) (F : List (Id �
       | _ => false) ||
     match k with
     | .elem i => tyEq (T0 i) T && checkedCheck S T0 D F n T (elemKindAt S i)
-    | .int => match T with
-      | .TypeParameter _ => true
+    | .other a => match T with
+      | .TypeParameter b => a == b
       | _ => false
     | .bag i => match T with
       | .BagType A => tyEq (T0 i) A && D i && checkedCheck S T0 D F n A (elemKindAt S i)
@@ -661,7 +664,8 @@ theorem checkedCheck_sound {S : CSig} {T0 : Nat → Ty} {D : Nat → Bool} {F : 
       cases tyEq_eq h.1
       exact .elem (checkedCheck_sound n h.2)
     · split at h
-      · exact .tparam _
+      · cases eq_of_beq h
+        exact .tparam _
       · cases h
     · split at h
       · simp only [Bool.and_eq_true] at h
@@ -676,5 +680,67 @@ theorem checkedCheck_sound {S : CSig} {T0 : Nat → Ty} {D : Nat → Bool} {F : 
         exact .tupleCons (checkedCheck_sound n h.1) (checkedCheck_sound n h.2)
       · cases h
     · cases h
+
+/-- Whether the sorts `G`, among the sorts `F` that quantifiers may range over, are encoded as
+`Inox.Encoded.SortsChecked` says: they have no invariant, and their fields are of types of `checkedCheck`
+that no predicate refines. -/
+def checkedSortCheck (N : Inox.Bags.Names) (S : CSig) (T0 : Nat → Ty) (D : Nat → Bool)
+    (F G : List (Id × List Ty × Kind)) (Ps P : Program) (n : Nat) (e : Id × List Ty × Kind) : Bool :=
+  (S.invs.lookup e.1).isNone && match sortDefCheck Ps P (S.invs.lookup e.1) e.1 with
+    | some d => sortFieldsCheck N S [] (fun T k => elemOfCheck N S T0 F n T k && checkedCheck S T0 D G n T k)
+        [(e.1, d)] e
+    | none => false
+
+/-- The largest part of `G` whose sorts `checkedSortCheck` accepts, in at most `m` steps. -/
+def checkedSorts (N : Inox.Bags.Names) (S : CSig) (T0 : Nat → Ty) (D : Nat → Bool)
+    (F : List (Id × List Ty × Kind)) (Ps P : Program) (n : Nat) :
+    Nat → List (Id × List Ty × Kind) → List (Id × List Ty × Kind)
+  | 0, _ => []
+  | m + 1, G =>
+    if G.all (checkedSortCheck N S T0 D F G Ps P n) then G
+    else checkedSorts N S T0 D F Ps P n m (G.filter (checkedSortCheck N S T0 D F G Ps P n))
+
+theorem checkedSorts_all {N : Inox.Bags.Names} {S : CSig} {T0 : Nat → Ty} {D : Nat → Bool}
+    {F : List (Id × List Ty × Kind)} {Ps P : Program} {n : Nat} : ∀ (m : Nat) (G : List (Id × List Ty × Kind)),
+    (checkedSorts N S T0 D F Ps P n m G).all
+      (checkedSortCheck N S T0 D F (checkedSorts N S T0 D F Ps P n m G) Ps P n) = true
+  | 0, _ => rfl
+  | m + 1, G => by
+    unfold checkedSorts
+    split
+    · assumption
+    · exact checkedSorts_all m _
+
+theorem checkedSorts_sub {N : Inox.Bags.Names} {S : CSig} {T0 : Nat → Ty} {D : Nat → Bool}
+    {F : List (Id × List Ty × Kind)} {Ps P : Program} {n : Nat} : ∀ (m : Nat) {G : List (Id × List Ty × Kind)}
+    {e : Id × List Ty × Kind}, e ∈ checkedSorts N S T0 D F Ps P n m G → e ∈ G
+  | 0, _, _, h => by simp [checkedSorts] at h
+  | m + 1, G, e, h => by
+    unfold checkedSorts at h
+    split at h
+    · exact h
+    · exact (List.mem_filter.1 (checkedSorts_sub m h)).1
+
+theorem checkedSortCheck_sound {N : Inox.Bags.Names} {S : CSig} {T0 : Nat → Ty} {D : Nat → Bool}
+    {F G : List (Id × List Ty × Kind)} {Ps P : Program} {n : Nat} {s : Id} {args : List Ty} {k : Kind}
+    (h : checkedSortCheck N S T0 D F G Ps P n (s, args, k) = true) :
+    erase_all args = args ∧ S.sig.invs s = none ∧ ∃ tps, SortEnc Ps P N S.sig (fun _ _ _ _ => False)
+      (fun T k => (ElemOf S.sig N (fun _ => false) (fun s args k => (s, args, k) ∈ F) T0 (elemKindAt S) T k ∧
+        Checked S.sig T0 (elemKindAt S) (fun i => D i = true) (fun s args k => (s, args, k) ∈ G) T k) ∧
+          erase T = T ∧ noBag N T = true) s args k tps := by
+  simp only [checkedSortCheck, Bool.and_eq_true, Option.isNone_iff_eq_none] at h
+  obtain ⟨hI, h⟩ := h
+  split at h
+  · next d hd =>
+    obtain ⟨he, tps, hs⟩ := sortFieldsCheck_sound (field' := fun T k =>
+      ElemOf S.sig N (fun _ => false) (fun s args k => (s, args, k) ∈ F) T0 (elemKindAt S) T k ∧
+        Checked S.sig T0 (elemKindAt S) (fun i => D i = true) (fun s args k => (s, args, k) ∈ G) T k)
+      (fun T k h => by
+        rw [Bool.and_eq_true] at h
+        exact ⟨elemOfCheck_sound _ h.1, checkedCheck_sound _ h.2⟩) hd h
+    refine ⟨he, hI, tps, hs.len, hs.noBag, hs.kind, hs.sortS, hs.sortP, fun c ps hc => ?_, hs.ctorP⟩
+    obtain ⟨ps', ks, h1, h2, h3⟩ := hs.ctorS c ps hc
+    exact ⟨ps', ks, h1, h2, h3.mono fun _ _ _ _ h => by simp [refsFor] at h⟩
+  · cases h
 
 end Inox.Input

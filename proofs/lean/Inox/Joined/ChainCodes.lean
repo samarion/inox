@@ -40,8 +40,9 @@ def RelTs (R : Ty → Value → Value → Prop) : List Ty → List Value → Lis
 
 /-! ## Applications of equivalent values -/
 
-/-- Evaluation doesn't read which closures the oracle admits. -/
-noncomputable def withAdmits (O : Oracle) (a : Program → Ty → Value → Bool) : Oracle := { O with admits := a, lambdas := Oracle.base.lambdas }
+/-- Evaluation reads neither which closures the oracle admits nor its lambdas. -/
+noncomputable def withAdmits (O : Oracle) (a : Program → Ty → Value → Bool) : Oracle :=
+  { O with admits := a, lambdas := Oracle.base.lambdas }
 
 set_option smartUnfolding false in
 theorem apply_withAdmits (a : Program → Ty → Value → Bool) :

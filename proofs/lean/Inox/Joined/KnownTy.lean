@@ -160,7 +160,7 @@ theorem tcvl_iff_forall₂ : ∀ {Ts : List Ty} {xs : List Value},
     exact ⟨fun h => by cases h with | cons h t => exact ⟨h, t⟩, fun h => .cons h.1 h.2⟩
 
 /-- What Inox answers `true`, any answers that agree with determination may. -/
-theorem openAns_true (hTW : O.TypingWF P) {q : Question} (hx : ¬q.IsExt) (h : O.answer q = true) :
+theorem openAns_true (hTW : O.Answered) {q : Question} (hx : ¬q.IsExt) (h : O.answer q = true) :
     openAns O q = true := by
   simp only [openAns, decide_eq_true_eq]
   intro hf

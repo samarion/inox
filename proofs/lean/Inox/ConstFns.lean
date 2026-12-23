@@ -135,7 +135,7 @@ theorem const_admissible (hO : O.Sound) {b : Expr} {w : Value} {k : Kind}
     intro ss; cases b <;> simp only [constVal, reduceCtorEq] at h <;> rfl
   simp only [instances_ok, erase, value_checks, no_type_bindings, hts, hcb, hp, e, hpu, Bool.true_and, decide_true,
     Bool.or_eq_true, decide_eq_true_eq]
-  exact .inl ⟨[], by simp [ctx_bound, captured_typed, declared_params, ht, is_type]⟩
+  exact .inl ⟨[], by simp [ctx_bound, ctx_covers, captured_typed, declared_params, ht, is_type]⟩
 
 open Classical in
 /-- Where a function of a constant of the encoded program type checks at what the encoder makes of a

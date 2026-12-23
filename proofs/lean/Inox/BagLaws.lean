@@ -112,8 +112,8 @@ theorem get_congr (hO : O.Sound) (hN : N.Distinct) (hP : HasBags N P) {eq b1 b2 
     (hR : KeyRel O P R E) {tps tps' : List Ty}
     {tenv : List TypeBinding} {s t w w' : Value} {n : Int} (hs : Tree N (Cod R) s) (ht : Tree N (Cod R) t)
     (hw : R w w') (h : call O P false n eq tps [] [s, t] = .Ok (.BoolV true)) :
-    ∃ k m, call O P false m N.get tps' tenv [s, w'] = .Ok (.IntV k) ∧
-      call O P false m N.get tps' tenv [t, w'] = .Ok (.IntV k) := by
+    ∃ k m, call O P false m N.get tps' tenv [w', s] = .Ok (.IntV k) ∧
+      call O P false m N.get tps' tenv [w', t] = .Ok (.IntV k) := by
   obtain ⟨m, hd, hm⟩ := equals_iff hO hN hP hQ h12 hE hR tps
   have e := (hm s t hs ht).1 ⟨n, h⟩ w ⟨w', hw⟩
   obtain ⟨d1, h1⟩ := hd s hs w w' hw

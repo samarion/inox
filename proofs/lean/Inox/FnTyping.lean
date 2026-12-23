@@ -37,7 +37,6 @@ structure Alike (O : Oracle) (Ps P : Program) (R : Value → Value → Prop) (en
 /-- A value of `P` is of the type `t'` where a value of the type `t` of `Ps` relates to it. -/
 structure PairAlike (O : Oracle) (Ps P : Program) (R : Value → Value → Prop) (env env' : Env)
     (t t' : Ty) : Prop where
-  wf : ∀ v', O.WFC (.has_type P env' v' t')
   pair : ∀ v v', R v v' → O.has_type Ps env v t = true → O.has_type P env' v' t' = true
 
 /-- Values of the types `ts'` of `P` have values of the types `ts` of `Ps` that relate to them. -/
@@ -88,7 +87,7 @@ theorem function_typed (hO : O.Sound) (hT : O.Answered)
       (hqa.2 _ _ h).trans (hT.detC _ _ h).symm
     simp only [happ, decide_true, Bool.not_true, Bool.false_or, Bool.and_eq_true, Bool.or_eq_true,
       Bool.not_eq_true']
-    rw [ans (hF.args0.wf vs'), ans (hF.res0.wf r'), ans (hF.args.wf vs'), ans (hF.res.wf r')]
+    rw [ans (hF.args0.wf vs'), ans (hF.args.wf vs')]
     have key : ∀ {b c : Bool}, (b = true → c = true) → b = false ∨ c = true := by
       intro b c h
       cases b
@@ -97,10 +96,10 @@ theorem function_typed (hO : O.Sound) (hT : O.Answered)
     refine ⟨key fun hv => ?_, key fun hv => ?_⟩
     · obtain ⟨vs, hvs, hr⟩ := hF.args0.back vs' hv
       obtain ⟨m, r, e, hR⟩ := ha.back _ _ hr qa hqa _ _ happ
-      exact hF.res0.pair _ _ hR ((fht_with hO hT h hT.hopeful_consistentC e).1 hvs)
+      exact hqa.2 _ _ <| hT.det hO <| hF.res0.pair _ _ hR ((fht_with hO hT h hT.hopeful_consistentC e).1 hvs)
     · obtain ⟨vs, hvs, hr⟩ := hF.args.back vs' hv
       obtain ⟨m, r, e, hR⟩ := ha.back _ _ hr qa hqa _ _ happ
-      exact hF.res.pair _ _ hR ((fht_with hO hT h hT.hopeful_consistentC e).2 hvs)
+      exact hqa.2 _ _ <| hT.det hO <| hF.res.pair _ _ hR ((fht_with hO hT h hT.hopeful_consistentC e).2 hvs)
   · simp [happ]
 
 /-- `f'` has values where `f` has to have some. -/

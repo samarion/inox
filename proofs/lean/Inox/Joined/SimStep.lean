@@ -86,7 +86,7 @@ theorem sim_adt (W : Two O P S GT σ Γ tys vs vs') {c : Id} {tps : List Ty} {es
     split at ht
     · next Fs As hF hAs =>
       simp only [Option.ite_none_right_eq_some, Bool.and_eq_true] at ht
-      obtain ⟨⟨⟨hni, hsame⟩, hce⟩, -⟩ := ht
+      obtain ⟨⟨⟨⟨hni, hq⟩, hsame⟩, hce⟩, -⟩ := ht
       have hAF := ebeqs_sound hsame
       subst hAF
       open_eval
@@ -102,7 +102,7 @@ theorem sim_adt (W : Two O P S GT σ Γ tys vs vs') {c : Id} {tps : List Ty} {es
       obtain ⟨Fs', hF', he⟩ := ctorTys_erase hF
       have hA : ∀ {t : List Ty}, VR O P S (.ADTV c t xs) (.ADTV c t ys) := .adt hx hyx
       have heq : sortEq (pSs P) s0 = true → EqEv P s0 _ Fs' := fun hs => (eqEv_erase he.symm).mp
-        ⟨eqTys_erase (by simpa [hs] using hce), GT, W.gt, hni.2⟩
+        ⟨eqTys_erase (by simpa [hs] using hce), GT, W.gt, hq⟩
       have hT := TCVA.adt (A := .none O) hF' (he ▸ hX) heq (construct_tags hO.rest W.tys tps)
       obtain ⟨fs, cs, ss, is, eqs, x⟩ := P
       simp only [ctorSortP, pCs] at hs

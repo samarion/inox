@@ -50,7 +50,7 @@ theorem mergeAdm_encoded (hO : O.Sound) (hTW0 : O.TypingWF R0.program) (hTWF : O
     refine decide_eq_true ⟨_, k, _, hm, e, hO.det (det_has_type_mergeFn hO hK hV hma hmb hab
       fun _ _ _ _ _ _ => hTW0.admits _ _), ?_⟩
     have hk : kindOf (K_of C) (mergeFnTy K V) = k := by
-      have hki := List.all_eq_true.1 hfc _ hm
+      have hki := List.all_eq_true.1 (Bool.and_eq_true_iff.1 hfc).1 _ hm
       simp only [Bool.and_eq_true, fnKindIn] at hki
       obtain ⟨-, hki⟩ := hki
       split at hki
@@ -82,9 +82,9 @@ variable {O : Oracle} {L : BagLink} {C : Coverage} {R0 Re : InputRead}
 remains is that evaluation keeps closures admissible in the encoded program (`Keeps`), at the encodings of
 the types that quantifiers range over. -/
 theorem fnsEncoded_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hok : C.Ok)
-    (h : coverCheck L C R0 Re = true) (hi : Re.interps = mergeInterps C.plain.sig Re)
+    (h : coverCheck L C R0 Re = true) (hi : Interprets Re.interps (mergeInterps C.plain.sig Re))
     (hc : sigOfCheck C = true) (hne : R0.program ≠ Re.program) {Ls : List LambdaEntry} {n : Nat}
-    (hbl : belowCheck C = true) (how : ownCheck C n = true) (hel : elemsCheck C n = true)
+    (hbl : belowCheck C = true) (how : ownCheck C R0 Re n = true) (hel : elemsCheck C R0 Re n = true)
     {plain : Ty → Prop} (hk : Keeps (fnOracle O C R0 Re Ls) Re.program plain)
     (hp : ∀ Te tys tys', TysAt (fnOracle O C R0 Re Ls) C.names (TeOf Te) (elemsAt C) tys tys' → ∀ t k,
       FnsTy (sigOf C) C.names (TeOf Te) (fun A => ∀ i, TeOf Te i A →
@@ -93,20 +93,20 @@ theorem fnsEncoded_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hok :
         (fun t k => (atTy (elemTy C.elems) Te t, k) ∈ C.fnKinds) t k → erase t = t →
           plain (encTy C.names ((fnOracle O C R0 Re Ls).resolve tys t))) :
     FnsEncoded (fnOracle O C R0 Re Ls) C R0 Re plain := by
-  obtain ⟨-, hB⟩ := coverCheck_sigOf (encOracle_sound hO hTW hR hne : (fnOracle O C R0 Re Ls).Sound)
+  obtain ⟨-, hB, hfx⟩ := coverCheck_sigOf_fixed (encOracle_sound hO hTW hR hne : (fnOracle O C R0 Re Ls).Sound)
     (encOracle_answered hO hTW hR hne) hok h hi hc
-  exact ⟨hk, hp, elems_of_check hbl hB hel, own_of_check hbl hB how⟩
+  exact ⟨hk, hp, elems_of_check (sigOfCheck_sound hc).1 hbl hB hfx hel, own_of_check (sigOfCheck_sound hc).1 hbl hB hfx how⟩
 
 /-- **The input has no solution where the encoded input has none** under the oracles that answer as
 determined and admit its lambdas. -/
 theorem no_solution_fns (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
     (hE : O.ExtCoherent) (hTW0 : O.TypingWF R0.program) (hTWF : O.TypingWF Re.program) (hok : C.Ok)
-    (h : coverCheck L C R0 Re = true) (hi : Re.interps = mergeInterps C.plain.sig Re)
+    (h : coverCheck L C R0 Re = true) (hi : Interprets Re.interps (mergeInterps C.plain.sig Re))
     (hit : interpsTypedCheck Re Re.interps = true) (hfit : fitCheck C R0 = true)
     (hc : sigOfCheck C = true) (hU : UnintsAt C R0.program Re.program (elemsAt C))
     (hne : R0.program ≠ Re.program) (htot : R0.total = Re.total)
     {Ls : List LambdaEntry} (hf : FnsForward O C R0 Re Ls) {n : Nat}
-    (hbl : belowCheck C = true) (how : ownCheck C n = true) (hel : elemsCheck C n = true)
+    (hbl : belowCheck C = true) (how : ownCheck C R0 Re n = true) (hel : elemsCheck C R0 Re n = true)
     {plain : Ty → Prop} (hk : Keeps (fnOracle O C R0 Re Ls) Re.program plain)
     (hp : ∀ Te tys tys', TysAt (fnOracle O C R0 Re Ls) C.names (TeOf Te) (elemsAt C) tys tys' → ∀ t k,
       FnsTy (sigOf C) C.names (TeOf Te) (fun A => ∀ i, TeOf Te i A →
@@ -116,7 +116,7 @@ theorem no_solution_fns (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
           plain (encTy C.names ((fnOracle O C R0 Re Ls).resolve tys t)))
     {g : List (Id × Kind) → Expr → Kind}
     {lams : List (List Param × Expr)} {es : List LamEntry}
-    (hfc : fnsCheck R0.program C g lams es = true)
+    (hfc : fnsCheck R0.program C g lams es = true) (hfs : fnSortsOk C R0 Re = true) (hvf : C.varFns = [])
     (hin : ∀ ps b ctx ps' b', (ps', b', ctx) ∈ es → (ps, b) ∈ lams → ∀ u, intOrBool u = true →
       (.FunctionType (param_types ps) u, .fn ((param_types ps).map ibKind) (ibKind u)) ∈ C.fnKinds →
       lamBodyTy R0.program ps b (capCtx C.names C.fnKinds (.Lambda ps b) ctx) = some (erase u) →
@@ -130,7 +130,7 @@ theorem no_solution_fns (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
   intro vs hs
   have hs' : Solves O R0 vs := by
     simp only [coverCheck, Bool.and_eq_true, List.isEmpty_iff] at h
-    obtain ⟨hty, _, hq⟩ := hs
+    obtain ⟨hty, hq⟩ := hs
     have e : R0.vars.map (fun p => R0.tyOf p.1 p.2) = R0.vars.map Prod.snd := by
       simp [InputRead.tyOf, h.1.1.1.1.2]
     rw [e] at hty
@@ -140,7 +140,7 @@ theorem no_solution_fns (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
     exact h.1.1.1.1.1.1.1.1.1.2
   obtain ⟨O1, h1, h2, h3, h4, h5, ha, vs', hs1⟩ :=
     solution_admitsLams hO hTW hR hE hTWF hok h hi hc hU hne htot hf
-      (fnsEncoded_of hO hTW hR hok h hi hc hne hbl how hel hk hp) hfc hin hs'
+      (fnsEncoded_of hO hTW hR hok h hi hc hne hbl how hel hk hp) hfs hvf hfc hin hs'
   exact hno O1 h1 h2 h3 h4 h5
     (interpsTyped_of_check (R := Re) (is := Re.interps) h1
       (fun K V => mergeAdm_encoded hO hTW0 hTWF hok hel0 hfit (fnsCheck_sound hfc).2.2.2.1 ha) hit) vs' hs1

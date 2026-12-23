@@ -113,7 +113,7 @@ theorem ibVarTy_drop {xs : List Id} {Γ : List (Id × Ty)} {x : Id} {T : Ty}
       · next e => rw [ite_eq_right e]; exact ih h
 
 section
-variable {O : Oracle} {P : Program} (hO : O.Sound) (hTW : O.TypingWF P)
+variable {O : Oracle} {P : Program} (hO : O.Sound) (hTW : O.Answered)
 
 theorem ctxH_drop {Γ : List (Id × Ty)} {xs : List Id} {vars vars' : List Binding}
     (h : CtxH O P Γ (.Env [] vars)) (hv : ∀ y, y ∉ xs → lookup_var vars' y = lookup_var vars y) :
@@ -666,7 +666,7 @@ def stepsPartialXC (cs : List Constructor) (ss : List ADTSort) (fns : List FunDe
       ((stepXC cs ss fns fe tot Γ Fs e s0).getD e)
 
 section
-variable {O : Oracle} {P : Program} (hO : O.Sound) (hTW : O.TypingWF P) {fns : List FunDef}
+variable {O : Oracle} {P : Program} (hO : O.Sound) (hTW : O.Answered) {fns : List FunDef}
   {cs : List Constructor} {ss : List ADTSort} {is : List Interpretation} {eqm : FunctionEquality}
   {ft : FunctionTypes} (hP : P = .Program fns cs ss is eqm ft) {fe tot : Bool}
   (hfe : fe = false → funEq P = false) (hfe' : fe = true → funEq P = true)

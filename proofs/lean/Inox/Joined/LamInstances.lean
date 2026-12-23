@@ -22,7 +22,7 @@ def gtOkB : Program → List Instance → List Instance → Bool
   | .Program fs cs ss _ _ _, gt, insts => insts.all fun
     | .Instance g tps ts u => match lookup_fun fs g with
       | .Ok (.FunDef _ tparams ids pts r body) =>
-        ids_fit_exactly ids ts &&
+        ids_fit_exactly ids ts && declared_types ss tps &&
         ebeqs (erase_all ts) (erase_all (subst_types (zip_params tparams tps) pts)) &&
         ebeq (erase u) (erase (subst_type (zip_params tparams tps) r)) &&
         match tcE cs ss (instL gt) (ctxL (zip_params tparams tps)) (ctxL (zip_params ids ts))
@@ -45,12 +45,12 @@ theorem instances_ok_of_gtOkB {P : Program} {gt : List Instance} :
     · rename_i nm tparams ids pts r body hl
       simp only [hl]
       simp only [Bool.and_eq_true] at h1
-      obtain ⟨⟨⟨hf, he⟩, hr⟩, ht⟩ := h1
+      obtain ⟨⟨⟨⟨hf, hd⟩, he⟩, hr⟩, ht⟩ := h1
       rw [type_of_eq _ _ _ _ _ _ gt _ body (Nat.lt_succ_self _)]
       split at ht
       · rename_i T hT
         rw [hT, ebeq_sound ht, ebeqs_sound he, ebeq_sound hr]
-        simp [hf, is_type]
+        simp [hf, hd, program_sorts, is_type]
       · cases ht
     · cases h1
 

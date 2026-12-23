@@ -1169,7 +1169,7 @@ theorem valued_sound (hO : EvalOk O P) {GT : List (Id × List Ty × List Ty × T
       obtain ⟨m, hm⟩ := pairs_up (K := _) (V := .IntegerType) (O := O) (P := P) hO (env := .Env tys vs) fun k c hk => by
         have h0 := List.all_eq_true.mp h1 _ hk
         simp only [Bool.and_eq_true] at h0
-        obtain ⟨t1, t2⟩ := tcP_mem (Bool.and_eq_true_iff.mp hP).1 hk
+        obtain ⟨t1, t2⟩ := tcP_mem (by simp only [Bool.and_eq_true] at hP; first | exact hP.1.1 | exact hP.1.2 | exact hP.2.1 | exact hP.2) hk
         exact ⟨typed t1 h0.1 fun x hx => by
             simp [occurs_free, occurs_free_entries_of_mem (.inl hx) hk],
           typed t2 h0.2 fun x hx => by simp [occurs_free, occurs_free_entries_of_mem (.inr hx) hk]⟩

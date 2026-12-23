@@ -77,6 +77,16 @@ theorem subKey_keyOk {s t : Ty} {v : Value} (h : subKey s t = true) (hv : keyOk 
 theorem subKey_keyTy {s t : Ty} (h : subKey s t = true) : keyTy s = true ∧ keyTy t = true := by
   cases s <;> cases t <;> simp_all [subKey, keyTy]
 
+theorem fo_type_key {ss : List ADTSort} {es : List Id} {t : Ty} (ht : keyTy t = true) :
+    fo_type ss es t = true := by
+  cases t <;> simp_all [keyTy, fo_type]
+
+/-- The bound variable of the predicate, of the type `s`, may range over the keys of the type `K`: it
+has values of their shape, or the functions are partial, whose quantifiers skip the values at which
+their bodies are stuck, as at values that aren't comparable with the keys. -/
+def BinderOk (P : Program) (s K : Ty) : Prop :=
+  keyTy s = true ∧ (subKey s K = true ∨ partialFns P = true)
+
 theorem erase_key {t : Ty} (ht : keyTy t = true) : erase t = t := by
   cases t <;> simp_all [keyTy, erase]
 
@@ -93,6 +103,37 @@ theorem value_eq_kind (hO : O.Sound) {P : Program} {f : Int} {t : Ty} {a b : Val
     O.value_eq P f a b = .Ok (decide (a = b)) := by
   rw [hO.value_eq]
   cases t <;> cases a <;> cases b <;> simp_all [kindOk]
+
+/-- The shape of a scalar, from 1; 0 for the other values. -/
+def shape : Value → Nat
+  | .IntV _ => 1 | .BoolV _ => 2 | .UnitV => 3 | .CharV _ => 4 | .RealV _ _ => 5
+  | .StringV _ => 6 | .BVV _ _ _ => 7 | .FPV _ _ _ => 8 | .RoundingModeV _ => 9
+  | .GenericV _ _ => 10 | _ => 0
+
+/-- The shape of the values of a type of `keyTy`. -/
+def tyShape : Ty → Nat
+  | .IntegerType => 1 | .BooleanType => 2 | .UnitType => 3 | .CharType => 4 | .RealType => 5
+  | .StringType => 6 | .BVType _ _ => 7 | .FPType _ _ => 8 | .RoundingModeType => 9
+  | .TypeParameter _ => 10 | _ => 0
+
+theorem shape_kind {t : Ty} {v : Value} (h : kindOk t v = true) :
+    shape v = tyShape t ∧ 0 < shape v := by
+  unfold kindOk at h; split at h <;> simp_all [shape, tyShape]
+
+theorem subKey_shape {s t : Ty} (hs : keyTy s = true) (h : subKey s t = false) :
+    tyShape s ≠ tyShape t := by
+  cases s <;> simp only [keyTy, Bool.false_eq_true] at hs <;> cases t <;>
+    simp_all [subKey, tyShape]
+
+/-- The equality of the semantics is stuck at scalars of two shapes. -/
+theorem value_eq_other (hO : O.Sound) {P : Program} {f : Int} {s t : Ty} {a b : Value}
+    (hs : keyTy s = true) (h : subKey s t = false) (ha : kindOk t a = true) (hb : keyOk s b = true) :
+    O.value_eq P f a b = .Stuck := by
+  obtain ⟨ea, pa⟩ := shape_kind ha
+  obtain ⟨eb, pb⟩ := shape_kind (keyOk_kind hs hb)
+  have hne : shape a ≠ shape b := by rw [ea, eb]; exact (subKey_shape hs h).symm
+  rw [hO.value_eq]
+  cases a <;> simp only [shape, Nat.lt_irrefl] at pa <;> cases b <;> simp_all [shape]
 
 /-- Inox types the values of a type of `keyTy` by their shape, without type bindings. -/
 theorem det_key {P : Program} {vars : List Binding} {t : Ty} (ht : keyTy t = true) (v : Value) :
@@ -329,7 +370,8 @@ theorem distinct_kind : ∀ {xs : List Value}, (∀ x ∈ xs, kindOk t x = true)
   | x :: xs, h => by
     have hx := h x List.mem_cons_self
     have hxs : ∀ y ∈ xs, kindOk t y = true := fun y hy => h y (List.mem_cons_of_mem _ hy)
-    rw [distinct_values, contains_function_kind hx, set_contains_kind hO hx hxs, distinct_kind hxs]
+    rw [distinct_values, contains_function_kind hx, Inox.without_functions_eq fun y hy =>
+      contains_function_kind (hxs y hy), set_contains_kind hO hx hxs, distinct_kind hxs]
     by_cases hm : x ∈ xs <;> simp [hm]
 end
 
@@ -519,6 +561,48 @@ theorem eval_mergeEq {qa : Question → Bool} {g : Bool} {fuel : Int} {tys : Lis
       set_contains_kind hO hvx hks, hin, e', value_eq_kind hO hv2 hv2]
 end
 
+theorem takeD_ne_nil {xs : List MapEntry} {d : Value} : ∀ {ks : List Value} {acc : List MapEntry},
+    acc ≠ [] → takeD acc ks xs d ≠ []
+  | [], _, h => h
+  | _ :: _, _, _ => by simp only [takeD]; exact takeD_ne_nil (by simp)
+
+/-- The merge has no entries only where the set and the second map have none. -/
+theorem mergeD_nil {ks : List Value} {xs ys : List MapEntry} {d1 : Value}
+    (h : mergeD ks xs d1 ys = []) : ks = [] ∧ ys = [] := by
+  unfold mergeD at h
+  cases ks with
+  | cons k ks => simp only [takeD] at h; exact absurd h (takeD_ne_nil (by simp))
+  | nil =>
+    cases ys with
+    | nil => exact ⟨rfl, rfl⟩
+    | cons e ys => obtain ⟨k, v⟩ := e; simp [takeD, withoutD] at h
+
+/-- The equation of the predicate, at a value that isn't comparable with the keys, holds of the merge
+of a set and maps without entries, and is stuck at the others. -/
+theorem eval_mergeEq_other (hO : O.Sound) {P : Program} {x y m a b : Id} {s t w : Ty}
+    {base kt1 vt1 kt2 vt2 kt vt : Ty} {ks : List Value} {xs ys : List MapEntry} {d1 d2 vx : Value}
+    (hs : keyTy s = true) (hst : subKey s t = false) (hvx : keyOk s vx = true)
+    (hzs : KindKeys t (mergeD ks xs d1 ys)) (hd : kindOk w d2 = true) :
+    (∀ qa g fuel tys vars, lookup_var vars x = .Ok vx →
+      lookup_var vars y = .Ok (.MapV kt vt (mergeD ks xs d1 ys) d2) →
+      lookup_var vars m = .Ok (.SetV base ks) → lookup_var vars a = .Ok (.MapV kt1 vt1 xs d1) →
+      lookup_var vars b = .Ok (.MapV kt2 vt2 ys d2) →
+      eval_with O qa P g fuel (.Env tys vars) (mergeEq x y m a b) = .Ok (.BoolV true)) ∨
+    ∀ qa g fuel tys vars, lookup_var vars x = .Ok vx →
+      lookup_var vars y = .Ok (.MapV kt vt (mergeD ks xs d1 ys) d2) →
+      eval_with O qa P g fuel (.Env tys vars) (mergeEq x y m a b) = .Stuck := by
+  match hz : mergeD ks xs d1 ys with
+  | [] =>
+    obtain ⟨rfl, rfl⟩ := mergeD_nil hz
+    refine .inl fun qa g fuel tys vars hx hy hm ha hb => ?_
+    simp [mergeEq, eval_with, eval_set_with, eval_bool_with, env_vars, hx, hy, hm, hb, set_elems,
+      hO.map_get, hO.set_contains, value_eq_kind hO hd hd]
+  | .MapEntry k v :: rest =>
+    have hk : kindOk t k = true := hzs (.MapEntry k v) (by rw [hz]; exact List.mem_cons_self)
+    refine .inr fun qa g fuel tys vars hx hy => ?_
+    simp [mergeEq, eval_with, env_vars, hx, hy, hO.map_get P fuel (.MapEntry k v :: rest),
+      value_eq_other hO hs hst hk hvx]
+
 /-! ## The merge is of the type of the maps -/
 
 theorem lookD_of {Q : Value → Prop} {x d : Value} {es : List MapEntry} (hd : Q d)
@@ -551,6 +635,53 @@ theorem mapOk_spec {k w kt vt : Ty} {es : List MapEntry} {d : Value}
       (∀ e ∈ es, keyOk k (ekey e) = true ∧ keyOk w (eval' e) = true) ∧ (es.map ekey).Nodup := by
   simp only [mapOk, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true] at h
   exact ⟨h.1.1, h.1.2, h.2.1, h.2.2.1, h.2.2.2⟩
+
+theorem keyOk_of_tcv {P : Program} {t : Ty} {v : Value} (ht : keyTy t = true) (h : TCV O P t v) :
+    keyOk t v = true := by
+  cases h with
+  | base h =>
+    cases t <;> cases v <;>
+      simp_all [keyTy, baseV, keyOk, prim_has_type, value_in_range, fp_bits_ok]
+  | _ => simp [keyTy] at ht
+
+theorem nodup_of_prims {xs : List Value} (h : prims_distinct xs = true)
+    (hp : ∀ x ∈ xs, eq_prim x = true) : xs.Nodup :=
+  ((prims_distinct_iff xs).mp h).imp_of_mem fun ha _ h => h (hp _ ha)
+
+/-- A set that closures check at a type of elements that equality compares as values is one of the
+type. -/
+theorem setOk_of_tcv {P : Program} {K : Ty} {v : Value} (hK : keyTy K = true)
+    (hk : ∀ v, kindOk K v = true → eq_prim v = true) (h : TCV O P (.SetType K) v) :
+    ∃ base ks, v = .SetV base ks ∧ setOk K (.SetV base ks) = true := by
+  cases h with
+  | base h => simp [baseV] at h
+  | @set _ t xs h hok =>
+    have he := fun x hx => keyOk_of_tcv hK (tcve_iff.mp h x hx)
+    simp only [storedOk, Bool.and_eq_true, decide_eq_true_eq, erase_key hK] at hok
+    refine ⟨t, xs, rfl, ?_⟩
+    simp only [setOk, hok.1, decide_true, Bool.true_and, Bool.and_eq_true, List.all_eq_true,
+      decide_eq_true_eq]
+    exact ⟨he, nodup_of_prims hok.2 fun x hx => hk x (keyOk_kind hK (he x hx))⟩
+
+/-- `setOk_of_tcv` for maps. -/
+theorem mapOk_of_tcv {P : Program} {K V : Ty} {v : Value} (hK : keyTy K = true) (hV : keyTy V = true)
+    (hk : ∀ v, kindOk K v = true → eq_prim v = true) (h : TCV O P (.MapType K V) v) :
+    ∃ kt vt es d, v = .MapV kt vt es d ∧ mapOk K V (.MapV kt vt es d) = true := by
+  cases h with
+  | base h => simp [baseV] at h
+  | @map _ _ k t xs d h hd hok =>
+    have he : ∀ e ∈ xs, keyOk K (ekey e) = true ∧ keyOk V (eval' e) = true := fun ⟨a, b⟩ hm =>
+      (tcvm_iff.mp h a b hm).imp (keyOk_of_tcv hK) (keyOk_of_tcv hV)
+    simp only [storedOk, Bool.and_eq_true, decide_eq_true_eq, erase_key hK, erase_key hV] at hok
+    refine ⟨k, t, xs, d, rfl, ?_⟩
+    simp only [mapOk, hok.1.1, hok.2, keyOk_of_tcv hV hd, decide_true, Bool.true_and,
+      Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq]
+    refine ⟨he, ?_⟩
+    rw [← map_keys_eq]
+    refine nodup_of_prims hok.1.2 fun x hx => ?_
+    rw [map_keys_eq] at hx
+    obtain ⟨e, hm, rfl⟩ := List.mem_map.mp hx
+    exact hk _ (keyOk_kind hK (he e hm).1)
 
 /-- The merge of a set and maps of the types is a map of the types. -/
 theorem mapOk_merge {k w base kt1 vt1 kt2 vt2 : Ty} {ks : List Value} {xs ys : List MapEntry}
@@ -630,7 +761,7 @@ include hO
 /-- The predicate holds of the merge of values of the types, at each value of the type of its
 bound variable. -/
 theorem det_prop_holds {K V s : Ty} (hK : keyTy K = true) (hV : keyTy V = true)
-    (hs : subKey s K = true) {x y m a b : Id} (hxy : x ≠ y) (hxm : x ≠ m) (hxa : x ≠ a)
+    (hs : BinderOk P s K) {x y m a b : Id} (hxy : x ≠ y) (hxm : x ≠ m) (hxa : x ≠ a)
     (hxb : x ≠ b) {vars : List Binding} {base kt1 vt1 kt2 vt2 : Ty} {ks : List Value}
     {xs ys : List MapEntry} {d1 d2 : Value}
     (hm : lookup_var vars m = .Ok (.SetV base ks)) (ha : lookup_var vars a = .Ok (.MapV kt1 vt1 xs d1))
@@ -640,7 +771,7 @@ theorem det_prop_holds {K V s : Ty} (hK : keyTy K = true) (hV : keyTy V = true)
     (h2 : mapOk K V (.MapV kt2 vt2 ys d2) = true) :
     O.Det (.prop_holds P (capture (.Env [] vars) (mergePred x s y m a b)) (mergePred x s y m a b))
       true := by
-  have hsK := (subKey_keyTy hs).1
+  have hsK := hs.1
   obtain ⟨-, hks, -⟩ := setOk_spec h0
   obtain ⟨-, -, hd1, hxs, -⟩ := mapOk_spec h1
   obtain ⟨-, -, hd2, hys, -⟩ := mapOk_spec h2
@@ -675,30 +806,51 @@ theorem det_prop_holds {K V s : Ty} (hK : keyTy K = true) (hV : keyTy V = true)
     | [], hp => simp [paramsOk] at hp
     | _ :: _ :: _, hp => simp [paramsOk] at hp
   simp only [param_ids, bind_all, append_env, Bool.not_true, Bool.false_or]
-  have hev : ∀ qa n, eval_with O qa P true n (.Env [] (.Binding x vx :: sort_bindings
+  have hd2' := keyOk_kind hV hd2
+  have hev : (∀ qa n, eval_with O qa P true n (.Env [] (.Binding x vx :: sort_bindings
       (trim_vars (Expr.Forall [Param.Param x s] (mergeEq x y m a b)) []
         (sort_bindings (trim_vars (Expr.Forall [Param.Param x s] (mergeEq x y m a b)) [] vars)))))
-      (mergeEq x y m a b) = .Ok (.BoolV true) := fun qa n =>
-    eval_mergeEq hO (by simp [lookup_var]) ((hlk y hxy.symm (by simp) vx).trans hy)
-      ((hlk m hxm.symm (by simp) vx).trans hm) ((hlk a hxa.symm (by simp) vx).trans ha)
-      ((hlk b hxb.symm (by simp) vx).trans hb) (subKey_keyOk hs hvx) hks' hxs' hys' hzs'
-      (keyOk_kind hV (lookD_of (Q := fun v => keyOk V v = true) hd1 fun e he => (hxs e he).2))
-      (keyOk_kind hV (lookD_of (Q := fun v => keyOk V v = true) hd2 fun e he => (hys e he).2))
-      (lookD_merge vx d1 d2 ks xs ys)
-  simp only [hev qa fuel]
-  refine Bool.and_eq_true_iff.mpr ⟨?_, ?_⟩
-  · by_cases hr : r = .BoolV true
-    · subst hr; simp [value_holds_with]
-    · simp [Ne.symm hr]
-  · split
-    · exact decide_eq_true ⟨0, by simp [hev]⟩
-    · exact hqa _ _ (Oracle.Det.step fun qa' _ => by
-        simp only [Oracle.rhsWith]
-        exact decide_eq_true ⟨0, .BoolV true, by simp [hev, value_holds_with]⟩)
+      (mergeEq x y m a b) = .Ok (.BoolV true)) ∨ partialFns P = true ∧
+      ∀ qa n, eval_with O qa P true n (.Env [] (.Binding x vx :: sort_bindings
+      (trim_vars (Expr.Forall [Param.Param x s] (mergeEq x y m a b)) []
+        (sort_bindings (trim_vars (Expr.Forall [Param.Param x s] (mergeEq x y m a b)) [] vars)))))
+      (mergeEq x y m a b) = .Stuck := by
+    have lx := fun w => (hlk y hxy.symm (by simp) w).trans hy
+    have lm := fun w => (hlk m hxm.symm (by simp) w).trans hm
+    have la := fun w => (hlk a hxa.symm (by simp) w).trans ha
+    have lb := fun w => (hlk b hxb.symm (by simp) w).trans hb
+    cases hsk : subKey s K with
+    | true =>
+      exact .inl fun qa n => eval_mergeEq hO (by simp [lookup_var]) (lx vx) (lm vx) (la vx) (lb vx)
+        (subKey_keyOk hsk hvx) hks' hxs' hys' hzs'
+        (keyOk_kind hV (lookD_of (Q := fun v => keyOk V v = true) hd1 fun e he => (hxs e he).2))
+        (keyOk_kind hV (lookD_of (Q := fun v => keyOk V v = true) hd2 fun e he => (hys e he).2))
+        (lookD_merge vx d1 d2 ks xs ys)
+    | false =>
+      have hP := hs.2.resolve_left (by simp [hsk])
+      rcases eval_mergeEq_other hO (P := P) hsK hsk hvx hzs' hd2' with h | h
+      · exact .inl fun qa n => h _ _ _ _ _ (by simp [lookup_var]) (lx vx) (lm vx) (la vx) (lb vx)
+      · exact .inr ⟨hP, fun qa n => h _ _ _ _ _ (by simp [lookup_var]) (lx vx)⟩
+  rcases hev with hev | ⟨hP, hev⟩
+  · simp only [hev qa fuel]
+    refine Bool.and_eq_true_iff.mpr ⟨?_, ?_⟩
+    · by_cases hr : r = .BoolV true
+      · subst hr; simp [value_holds_with]
+      · simp [Ne.symm hr]
+    · split
+      · exact decide_eq_true ⟨0, by simp [hev]⟩
+      · exact hqa _ _ (Oracle.Det.step fun qa' _ => by
+          simp only [Oracle.rhsWith]
+          exact decide_eq_true ⟨0, .BoolV true, by simp [hev, value_holds_with]⟩)
+  · simp only [hev qa fuel]
+    split
+    · simp only [reduceCtorEq, decide_false, Bool.not_false, Bool.true_or, Bool.true_and]
+      exact decide_eq_true ⟨0, by simp [hev]⟩
+    · simp [partialFns] at hP
 
 /-- The predicate holds of the merge of values of the types. -/
 theorem det_holds {K V s : Ty} (hK : keyTy K = true) (hV : keyTy V = true)
-    (hs : subKey s K = true) {x y m a b : Id} (hxy : x ≠ y) (hxm : x ≠ m) (hxa : x ≠ a)
+    (hs : BinderOk P s K) {x y m a b : Id} (hxy : x ≠ y) (hxm : x ≠ m) (hxa : x ≠ a)
     (hxb : x ≠ b) {vars : List Binding} {base kt1 vt1 kt2 vt2 : Ty} {ks : List Value}
     {xs ys : List MapEntry} {d1 d2 : Value}
     (hm : lookup_var vars m = .Ok (.SetV base ks)) (ha : lookup_var vars a = .Ok (.MapV kt1 vt1 xs d1))
@@ -717,7 +869,7 @@ theorem det_holds {K V s : Ty} (hK : keyTy K = true) (hV : keyTy V = true)
 
 /-- The merge of values of the types is of the refined type of the result. -/
 theorem det_refined {K V s : Ty} (hK : keyTy K = true) (hV : keyTy V = true)
-    (hs : subKey s K = true) {x y m a b : Id} (hxy : x ≠ y) (hxm : x ≠ m) (hxa : x ≠ a)
+    (hs : BinderOk P s K) {x y m a b : Id} (hxy : x ≠ y) (hxm : x ≠ m) (hxa : x ≠ a)
     (hxb : x ≠ b) (hym : y ≠ m) (hya : y ≠ a) (hyb : y ≠ b) {vars : List Binding}
     {base kt1 vt1 kt2 vt2 : Ty} {ks : List Value} {xs ys : List MapEntry} {d1 d2 : Value}
     (hm : lookup_var vars m = .Ok (.SetV base ks)) (ha : lookup_var vars a = .Ok (.MapV kt1 vt1 xs d1))
@@ -785,8 +937,8 @@ theorem admissible_merge {K V s : Ty} (hK : keyTy K = true) (hV : keyTy V = true
     env_subst, subst_types, param_types, mergeParams, subst_type, subst_type_key hK,
     subst_type_key hV, type_of, mergeBody, zip_params, erase_all, append_params,
     ctx_type, erase_type, param_ids, Ne.symm hma, Ne.symm hmb, Ne.symm hab, pure_expr,
-    captured_typed, no_type_bindings]
-  exact .inl ⟨⟨[], by simp [ctx_bound, declared_params]⟩, by simp [is_type]⟩
+    captured_typed, no_type_bindings, fo_type_key hK]
+  exact .inl ⟨⟨[], by simp [ctx_bound, ctx_covers, declared_params]⟩, by simp [is_type]⟩
 
 theorem setOk_shape {t : Ty} {v : Value} (h : setOk t v = true) : ∃ base ks, v = .SetV base ks := by
   cases v <;> simp [setOk] at h
@@ -1024,7 +1176,7 @@ theorem erase_mergeParams_all {K V : Ty} (hK : keyTy K = true) (hV : keyTy V = t
 /-- The applications of the interpretation to arguments of the types of the parameters have
 values of the type of the result. -/
 theorem det_pi_merge {K V s : Ty} (hK : keyTy K = true) (hV : keyTy V = true)
-    (hs : subKey s K = true) {x y m0 a0 b0 m a b : Id} (hma : m ≠ a) (hmb : m ≠ b) (hab : a ≠ b)
+    (hs : BinderOk P s K) {x y m0 a0 b0 m a b : Id} (hma : m ≠ a) (hmb : m ≠ b) (hab : a ≠ b)
     (hxy : x ≠ y) (hxm : x ≠ m0) (hxa : x ≠ a0) (hxb : x ≠ b0) (hym : y ≠ m0) (hya : y ≠ a0)
     (hyb : y ≠ b0) (hma0 : m0 ≠ a0) (hmb0 : m0 ≠ b0) (hab0 : a0 ≠ b0) :
     O.Det (.pi_has_type P (.Env [] []) (.ClosureV (mergeParams K V m a b) (mergeBody m a b) (.Env [] []))
@@ -1163,7 +1315,7 @@ theorem det_congruent_merge {K V : Ty} (hK : keyTy K = true) (hV : keyTy V = tru
 
 /-- Inox types the interpretation at the type of the function, where the oracle admits it. -/
 theorem det_has_type_merge {K V s : Ty} (hadm : MergeAdm O P K V) (hK : keyTy K = true)
-    (hV : keyTy V = true) (hs : subKey s K = true) {x y m0 a0 b0 m a b : Id} (hma : m ≠ a)
+    (hV : keyTy V = true) (hs : BinderOk P s K) {x y m0 a0 b0 m a b : Id} (hma : m ≠ a)
     (hmb : m ≠ b) (hab : a ≠ b) (hxy : x ≠ y) (hxm : x ≠ m0) (hxa : x ≠ a0) (hxb : x ≠ b0)
     (hym : y ≠ m0) (hya : y ≠ a0) (hyb : y ≠ b0) (hma0 : m0 ≠ a0) (hmb0 : m0 ≠ b0)
     (hab0 : a0 ≠ b0) :
@@ -1202,18 +1354,17 @@ theorem ofTy_kinds {cs : List Constructor} {ss : List ADTSort} {K V : Ty} (hK : 
   cases hm with | map hk _ _ _ _ _ =>
   exact ⟨fun k hk' => ofTy_kind hK (h k hk'), fun ⟨a, b⟩ he => ofTy_kind hK (hk a b he)⟩
 
-/-- The interpretation is a function value of the type of the function, as `FunTyped` asks, where
-the oracle admits it. -/
+/-- The interpretation is a function value of the type of the function, as `FunTyped` asks. -/
 theorem funTyped_merge {R : InputRead} {K V s : Ty}
-    (hadm : MergeAdm O R.program K V)
-    (hK : keyTy K = true) (hV : keyTy V = true) (hs : subKey s K = true) {x y m0 a0 b0 m a b : Id}
+    (hK : keyTy K = true) (hV : keyTy V = true) (hs : BinderOk R.program s K)
+    {x y m0 a0 b0 m a b : Id}
     (hma : m ≠ a) (hmb : m ≠ b) (hab : a ≠ b) (hxy : x ≠ y) (hxm : x ≠ m0) (hxa : x ≠ a0)
     (hxb : x ≠ b0) (hym : y ≠ m0) (hya : y ≠ a0) (hyb : y ≠ b0) (hma0 : m0 ≠ a0) (hmb0 : m0 ≠ b0)
     (hab0 : a0 ≠ b0) :
     FunTyped O R (mergeTy K V s x y m0 a0 b0)
       (.ClosureV (mergeParams K V m a b) (mergeBody m a b) (.Env [] [])) := by
   refine ⟨?_, ?_⟩
-  · simp only [admitted, admissible_merge hK hV hma hmb hab, erase_mergeTy hK hV, hadm m a b hma hmb hab, Bool.or_true, Bool.true_and]
+  · simp only [admissible_merge hK hV hma hmb hab]
   rw [mergeTy_eq]
   refine ⟨⟨_, _, _, rfl, ?_⟩, ?_⟩
   · simp only [env_types, erase_mergeParams_all hO hK hV, erase_mergeParams hO hK hV]
@@ -1257,54 +1408,97 @@ end
 /-! ## The check of the type of the function of merges -/
 
 /-- The type of the function of merges, of keys and values of `keyTy`, whose bound variable is of
-a type of `subKey` and whose names are distinct: the check that `mergeInterp_typed` asks of the
+a type of `subKey`, or of any of `keyTy` if `skips`, where quantifiers skip stuck instances, and whose names are distinct: the check that `mergeInterp_typed` asks of the
 type of the uninterpreted function. -/
-def mergeTyOk (T : Ty) : Bool :=
+def mergeTyOk (skips : Bool) (T : Ty) : Bool :=
   match T with
   | .PiType [.Param m (.SetType K), .Param a (.MapType _ V), .Param b _]
       (.RefinementType y _ (.Forall [.Param x s] _)) =>
-    keyTy K && keyTy V && subKey s K && decide [x, y, m, a, b].Nodup &&
+    keyTy K && keyTy V && (subKey s K || (skips && keyTy s)) && decide [x, y, m, a, b].Nodup &&
       tyBeq T (mergeTy K V s x y m a b)
   | _ => false
 
-theorem mergeTyOk_spec {T : Ty} (h : mergeTyOk T = true) :
+theorem mergeTyOk_spec {P : Program} {T : Ty} (h : mergeTyOk (partialFns P) T = true) :
     ∃ K V s x y m a b, T = mergeTy K V s x y m a b ∧ keyTy K = true ∧ keyTy V = true ∧
-      subKey s K = true ∧ [x, y, m, a, b].Nodup := by
+      BinderOk P s K ∧ [x, y, m, a, b].Nodup := by
   unfold mergeTyOk at h
   split at h
   · next m K a _ V b _ y _ x s _ =>
-    simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+    simp only [Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq] at h
     obtain ⟨⟨⟨⟨hK, hV⟩, hs⟩, hn⟩, he⟩ := h
-    exact ⟨K, V, s, x, y, m, a, b, tyBeq_eq _ _ he, hK, hV, hs, hn⟩
+    exact ⟨K, V, s, x, y, m, a, b, tyBeq_eq _ _ he, hK, hV, by
+      rcases hs with hs | ⟨hs, hk⟩
+      · exact ⟨(subKey_keyTy hs).1, .inl hs⟩
+      · exact ⟨hk, .inr hs⟩, hn⟩
   · cases h
-
-/-- The substitution of `tyAt` leaves the type of the function of merges as it is: it substitutes
-the type parameters at the tops of the types of the parameters and of the result only. -/
-theorem tyAt_mergeTy (σ : List (Id × Ty)) (K V s : Ty) (x y m a b : Id) :
-    tyAt σ (mergeTy K V s x y m a b) = mergeTy K V s x y m a b := by
-  simp [tyAt, mergeTy, Inox.Simplified.substParams, Inox.Simplified.substTy]
 
 /-! ## The interpretation is typed -/
 
 /-- The interpretation of the function of merges as the merge of its parameters `m`, `a` and
-`b` is typed at the type of the function, at any type arguments, as `InputRead.InterpsTyped` asks
-of each interpretation: where the type `T` of the function passes `mergeTyOk`, the closure that
-the interpretation is at `T` is a function value of `T` for `FunTyped`, and Inox types it so. -/
-theorem mergeInterp_typed (hO : O.Sound) {R : InputRead} 
+`b` is typed at the type `T` of the function, as `InputRead.InterpsTyped` asks of each
+interpretation: where `T` passes `mergeTyOk`, the closure that the interpretation is at `T` is a
+function value of `T` for `FunTyped`, and Inox types it so. -/
+theorem mergeInterp_typed (hO : O.Sound) {R : InputRead}
     (hadm : ∀ K V, keyTy K = true → keyTy V = true → MergeAdm O R.program K V) {T : Ty}
-    (hT : mergeTyOk T = true) (σ : List (Id × Ty)) {m a b : Id} (hn : [m, a, b].Nodup) :
-    let T' := tyAt σ T
-    FunTyped O R T' (interpClosure T' [m, a, b] (mergeBody m a b)) ∧
-      O.has_type R.program (.Env [] []) (interpClosure T' [m, a, b] (mergeBody m a b)) T' = true := by
+    (hT : mergeTyOk (partialFns R.program) T = true) {m a b : Id} (hn : [m, a, b].Nodup) :
+    FunTyped O R T (interpClosure T [m, a, b] (mergeBody m a b)) ∧
+      O.has_type R.program (.Env [] []) (interpClosure T [m, a, b] (mergeBody m a b)) T = true := by
   obtain ⟨K, V, s, x, y, m0, a0, b0, rfl, hK, hV, hs, hn0⟩ := mergeTyOk_spec hT
   simp only [List.nodup_cons, List.mem_cons, not_or, List.not_mem_nil,
     not_false_eq_true, List.nodup_nil, and_true] at hn hn0
   obtain ⟨⟨hma, hmb⟩, hab⟩ := hn
   obtain ⟨⟨hxy, hxm, hxa, hxb⟩, ⟨hym, hya, hyb⟩, ⟨hma0, hmb0⟩, hab0⟩ := hn0
-  simp only [tyAt_mergeTy, interpClosure_merge]
-  exact ⟨funTyped_merge hO (hadm _ _ hK hV) hK hV hs hma hmb hab hxy hxm hxa hxb hym hya hyb hma0 hmb0 hab0,
+  simp only [interpClosure_merge]
+  exact ⟨funTyped_merge hO hK hV hs hma hmb hab hxy hxm hxa hxb hym hya hyb hma0 hmb0 hab0,
     hO.det (det_has_type_merge hO (hadm _ _ hK hV) hK hV hs hma hmb hab hxy hxm hxa hxb hym hya hyb
       hma0 hmb0 hab0)⟩
+
+/-- The keys of a type of the function of merges are of a type whose values Inox keeps distinct in
+the sets and maps that it checks closures with (`eq_prim`). -/
+def mergeKeysPrim : Ty → Bool
+  | .PiType (.Param _ (.SetType K) :: _) _ => match K with
+    | .IntegerType | .BooleanType | .RealType | .StringType | .BVType _ _ | .TypeParameter _ => true
+    | _ => false
+  | _ => false
+
+/-- The results of the merge are of the type of the result of the function, at all the arguments that
+are of the types of its parameters as closures check them, where the keys are of `mergeKeysPrim`. -/
+theorem mergeInterp_refined (hO : O.Sound) {R : InputRead} {T : Ty}
+    (hT : mergeTyOk (partialFns R.program) T = true) (hk : mergeKeysPrim T = true) {m a b : Id}
+    (hn : [m, a, b].Nodup) :
+    ResultsRefined O R T (interpClosure T [m, a, b] (mergeBody m a b)) := by
+  obtain ⟨K, V, s, x, y, m0, a0, b0, rfl, hK, hV, hs, hn0⟩ := mergeTyOk_spec hT
+  simp only [List.nodup_cons, List.mem_cons, not_or, List.not_mem_nil,
+    not_false_eq_true, List.nodup_nil, and_true] at hn hn0
+  obtain ⟨⟨hma, hmb⟩, hab⟩ := hn
+  obtain ⟨⟨hxy, hxm, hxa, hxb⟩, ⟨hym, hya, hyb⟩, ⟨hma0, hmb0⟩, hab0⟩ := hn0
+  simp only [interpClosure_merge]
+  intro vs hvs n r happ
+  have hargs := args_tcv hvs
+  simp only [mergeTy, paramTys, param_types, erase_all, erase, erase_key hK, erase_key hV] at hargs
+  cases hargs with | cons t1 hargs =>
+  cases hargs with | cons t2 hargs =>
+  cases hargs with | cons t3 hargs =>
+  cases hargs
+  have hk' : ∀ v, kindOk K v = true → eq_prim v = true := by
+    intro v hv
+    cases K <;> simp [mergeTy, mergeKeysPrim] at hk <;> cases v <;> simp_all [kindOk, eq_prim]
+  obtain ⟨base, ks, rfl, h0⟩ := setOk_of_tcv hK hk' t1
+  obtain ⟨kt1, vt1, xs, d1, rfl, h1⟩ := mapOk_of_tcv hK hV hk' t2
+  obtain ⟨kt2, vt2, ys, d2, rfl, h2⟩ := mapOk_of_tcv hK hV hk' t3
+  have hks : ∀ k ∈ ks, kindOk K k = true := fun k hk => keyOk_kind hK ((setOk_spec h0).2.1 k hk)
+  have hxs : KindKeys K xs := fun e he => keyOk_kind hK ((mapOk_spec h1).2.2.2.1 e he).1
+  have hys : KindKeys K ys := fun e he => keyOk_kind hK ((mapOk_spec h2).2.2.2.1 e he).1
+  rw [← apply_with_answer_eq, apply_merge hO hma hmb hab hks hxs hys] at happ
+  split at happ
+  · cases happ
+  cases happ
+  intro bs hbs
+  simp only [param_ids, bind_all, Result.Ok.injEq] at hbs
+  subst hbs
+  exact hO.det (det_refined hO (P := R.program) hK hV hs hxy hxm hxa hxb hym hya hyb
+    (by simp [append_env, lookup_var]) (by simp [append_env, lookup_var, Ne.symm hma0])
+    (by simp [append_env, lookup_var, Ne.symm hmb0, Ne.symm hab0]) h0 h1 h2)
 
 /-! ## Inputs whose uninterpreted functions are those of merges -/
 
@@ -1325,22 +1519,40 @@ theorem mergeInterpOk_spec {f : Id} {tps : List Ty} {ps : List Id} {b : Expr}
     exact ⟨m, a, c, h.1, rfl, h.2⟩
   · simp at h
 
-/-- The uninterpreted functions of `R` are of the type of a function of merges, with type parameters,
-and the interpretations `is` are merges: then `is` is typed as `InputRead.InterpsTyped` asks. -/
+/-- The interpretations `is` are merges, and the uninterpreted functions of `R` that they interpret,
+which have type parameters, are of the type of a function of merges at the type arguments of each:
+then `is` is typed as `InputRead.InterpsTyped` asks. The functions of the input have no contracts to
+hold. -/
 def interpsTypedCheck (R : InputRead) (is : List Interpretation) : Bool :=
-  R.unintTys.all (fun u => !u.2.1.isEmpty && mergeTyOk u.2.2) && is.all mergeInterpOk
+  R.contracts.isEmpty && R.unintTys.all (fun (_, tparams, _) => !tparams.isEmpty) &&
+    is.all fun i => mergeInterpOk i && match i with
+      | .Interpretation f tps _ _ => R.unintTys.all fun (g, tparams, T) =>
+        g != f || tparams.length != tps.length ||
+          let T' := tyAt (tparams.zip tps) T
+          mergeTyOk (!R.total) T' && (!R.total || mergeKeysPrim T')
+
+theorem partialFns_program (R : InputRead) : partialFns R.program = !R.total := by
+  unfold InputRead.program; cases R.total <;> rfl
 
 theorem interpsTyped_of_check (hO : O.Sound) {R : InputRead} {is : List Interpretation}
     (hadm : ∀ K V, keyTy K = true → keyTy V = true → MergeAdm O { R with interps := is }.program K V)
     (h : interpsTypedCheck R is = true) :
     InputRead.InterpsTyped O { R with interps := is } := by
-  simp only [interpsTypedCheck, Bool.and_eq_true, List.all_eq_true] at h
-  obtain ⟨hu, hi⟩ := h
-  refine ⟨fun f T hf => ?_, fun f tparams T hf tps ps b hb _ => ?_⟩
+  simp only [interpsTypedCheck, Bool.and_eq_true, List.all_eq_true, List.isEmpty_iff] at h
+  obtain ⟨⟨hc, hu⟩, hi⟩ := h
+  refine ⟨fun c hm => ?_, fun f T hf => ?_, fun f tparams T hf tps ps b hb hl => ?_⟩
+  · have hm : c ∈ R.contracts := hm
+    rw [hc] at hm; cases hm
   · have := hu _ hf
     simp at this
-  · have hT := (hu _ hf).2
-    obtain ⟨m, a, c, rfl, rfl, hn⟩ := mergeInterpOk_spec (hi _ hb)
-    exact mergeInterp_typed hO hadm hT (tparams.zip tps) hn
+  · obtain ⟨hm, hT⟩ := hi _ hb
+    obtain ⟨m, a, c, rfl, rfl, hn⟩ := mergeInterpOk_spec hm
+    have hT := hT _ hf
+    simp only [bne_self_eq_false, hl, Bool.false_or, Bool.and_eq_true, Bool.or_eq_true] at hT
+    have hT1 : mergeTyOk (partialFns { R with interps := is }.program)
+        (tyAt (tparams.zip tps) T) = true := by rw [partialFns_program]; exact hT.1
+    obtain ⟨h1, h2⟩ := mergeInterp_typed hO hadm hT1 hn
+    refine ⟨h1, h2, fun ht => mergeInterp_refined hO hT1 (hT.2.resolve_left ?_) hn⟩
+    simpa using ht
 
 end Inox.BagInput.MergeTyped
