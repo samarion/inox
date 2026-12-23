@@ -376,8 +376,10 @@ variable {O : Oracle} {P : Program} {N : Names} {R : Nat → Value → Value →
   {gt : List Instance} {L : List LambdaEntry} {Q : Ty → Value → Prop}
   {QL : List Param → Expr → List Param → List TypeBinding → List Param → Expr → List TypeBinding → Prop}
 
+/-- A value of a scalar type that checks is valid, and relates to itself. -/
 theorem base_rel (htp : ∀ a n, Rel O P N R E T0 Ko S (K.tparam a) (.IntV n) (.IntV n))
-    {t : Ty} {v : Value} (h : base_value t v = true) :
+    {t : Ty} {v : Value} (h : base_value t v = true)
+    (hc : value_checks O (Pin fs cs ss is' eqv ft) gt L t v = true) :
     ∃ v', Rel O P N R E T0 Ko S (kindOf K t) v v' := by
   cases t <;> cases v <;> simp only [base_value, Bool.false_eq_true] at h <;> simp only [kindOf] <;>
     first
@@ -385,6 +387,13 @@ theorem base_rel (htp : ∀ a n, Rel O P N R E T0 Ko S (K.tparam a) (.IntV n) (.
     | exact ⟨_, .bool _⟩
     | exact ⟨_, .prim _ _ rfl⟩
     | exact ⟨_, htp _ _⟩
+    | (simp only [value_checks, prim_has_type, Bool.and_eq_true, decide_eq_true_eq] at hc
+       refine ⟨_, .prim _ _ ?_⟩
+       simp only [Inox.Prim.PrimC.has, decide_eq_true_eq]
+       first
+       | exact hc
+       | (obtain ⟨⟨_, e⟩, h⟩ := hc; rw [← e]; exact h)
+       | (obtain ⟨⟨rfl, rfl⟩, h1, h2⟩ := hc; exact fun _ _ => ⟨h1, h2.symm⟩))
 
 theorem tuple_rel : ∀ {ts : List Ty} {xs : List Value}, ts.length = xs.length →
     (∀ p ∈ ts.zip xs, ∃ v', Rel O P N R E T0 Ko S (kindOf K p.1) p.2 v' ∧ Q p.1 v') →
@@ -455,7 +464,7 @@ theorem value_rel (hC : ∀ c s tps fts, ctor_sort cs c = some s → field_types
     ∃ v', Rel O P N R E T0 Ko S (kindOf K t) v v' ∧ Q t v' := by
   induction ha with
   | base t v h =>
-    obtain ⟨v', hr⟩ := base_rel htp h
+    obtain ⟨v', hr⟩ := base_rel htp h hc
     exact ⟨v', hr, hQ.base t v v' h hc hr⟩
   | tuple ts xs _ ih =>
     have hc0 := hc

@@ -52,7 +52,7 @@ theorem ctx_intended (hty : LogosTyping) {Γ : List (Id × Ty)} {env : Env} {r :
     known := kSound_baseLits hty hsat.1 fun t ht => hsat.2 t (hsub ht) }
 
 /-- The guards of `callsI` imply that their calls give values, in the intended models. -/
-theorem inv_callsI (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
+theorem inv_callsI (hO : O.Sound) (hTW : O.Answered) (hty : LogosTyping)
     (hS : SigOk D S) (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
     {r : TermSteps} (hDr : D = dataOf r) (hSr : S = sigsR r)
     (hEB : ∀ e ∈ funEqs r, EqBody G P D S e) {M : SmtModel} (hM : Intended G O P D S Γ env r M)

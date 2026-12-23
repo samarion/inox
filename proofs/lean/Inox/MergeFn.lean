@@ -602,7 +602,7 @@ theorem keyV_of_has_type_mergeKey {O : Oracle} (hO : O.Sound) {fns : List FunDef
 /-- A function of the body `mergeBody` evaluates to the merge of its arguments, where the graph
 answers the calls of `h` with the merge and those of `c`, and the values of the type of the
 parameter of the quantifier are keys. -/
-theorem merge_ok {G : Graph} {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {P : Program}
+theorem merge_ok {G : Graph} {O : Oracle} (hO : O.Sound) (hTW : O.Answered) {P : Program}
     (hne : ∀ c, sort_equality P c = none) {g h c p1 p2 p3 x : Id} {T : Ty} {kk : EK}
     (hfun : Inox.Encoded.FunIn g [] [p1, p2, p3] (mergeBody h c p1 p2 p3 x T) P)
     (hGg : G g = none) (hGh : G h = some mergeG) {gc : List Value → Result Value}

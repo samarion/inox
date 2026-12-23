@@ -141,9 +141,9 @@ theorem instances_ok_append {P : Program} {gt1 gt2 : List Instance}
 program, are checked together under one such list. -/
 theorem combine_checks {O : Oracle} {P : Program} : ∀ ps : List (Ty × Value),
     (∀ p ∈ ps, ∃ gt, instances_ok P gt gt = true ∧ FunsOk P gt ∧
-      value_checks O P gt (erase p.1) p.2 = true) →
+      value_checks O P gt (O.lambdas P) (erase p.1) p.2 = true) →
     ∃ gt, instances_ok P gt gt = true ∧ FunsOk P gt ∧
-      ∀ p ∈ ps, value_checks O P gt (erase p.1) p.2 = true
+      ∀ p ∈ ps, value_checks O P gt (O.lambdas P) (erase p.1) p.2 = true
   | [], _ => ⟨[], by simp [instances_ok], fun _ _ _ _ h => by simp at h, fun _ h => by simp at h⟩
   | p :: ps, h => by
     obtain ⟨gt1, h1, f1, c1⟩ := h p (.head _)

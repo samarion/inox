@@ -432,7 +432,7 @@ theorem operand_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.O
 theorem primOp_symm {e e' : Expr} {es es' : List Expr} {ks : List Inox.Prim.PrimK}
     {k : Inox.Prim.PrimK} (hp : Inox.Prim.PrimOp e e' es es' ks k) :
     Inox.Prim.PrimOp e' e es' es ks k := by
-  cases hp <;> constructor
+  cases hp <;> constructor <;> assumption
 
 theorem str_of_eval {A : Asm} {Q : Program} {fuel : Int} {env : Env} {e : Expr} {cs : List Int}
     (h : fevalA A noGraph O Q fuel env e = .Ok (.StringV cs)) :
@@ -1644,7 +1644,7 @@ theorem encodes_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.O
               exact ev
             · cases hv'
             · cases hv'
-        | const hb hp _ _ =>
+        | const hb _ hp _ _ =>
           obtain ⟨hf0, bs', hbs', hw⟩ := const_apply hb hv'
           obtain ⟨bs, hbs⟩ := bind_all_of_len (ps := param_ids _) (vs := vs)
             (by rw [hp, bind_all_len hbs', rel_tuple_len hR])

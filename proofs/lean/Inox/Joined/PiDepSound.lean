@@ -110,7 +110,7 @@ theorem piNamesD_tys {ok : List Id → Expr → Bool} : ∀ {pre : List Id} {ps 
 the environments that give the parameters of its variables `ys` their arguments and the variables
 other than the parameters the values of the environment of the typing. Its variables are among
 `pre` and the parameters, and `ok` accepts it. -/
-theorem piNamesD_spec {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P)
+theorem piNamesD_spec {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.Answered)
     {ok : List Id → Expr → Bool} :
     ∀ {pre : List Id} {ps : List Param} {d : Option (Id × Expr)} {as : List Value},
     piNamesD ok pre ps = some d → (∀ a ∈ as, ∃ i, a = .IntV i) → as.length = ps.length →

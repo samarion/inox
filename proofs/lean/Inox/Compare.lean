@@ -136,7 +136,7 @@ theorem rel_fn_inv (hO : O.Sound) {ks : List Kind} {k : Kind} {f f' : Value}
     refine ⟨_, _, _, _, _, _, _, _, rfl, rfl, ?_, hty⟩
     subst hps
     rw [param_types_enc, hT.2.2.1, resolve_all_enc hO, erase_all_enc]
-  | const hb hp ht hty => exact ⟨_, _, _, _, _, _, _, _, rfl, rfl, ht, hty⟩
+  | const hb _ hp ht hty => exact ⟨_, _, _, _, _, _, _, _, rfl, rfl, ht, hty⟩
 
 /-- A function has a value where one that it relates to has, and both values relate. -/
 theorem rel_apply (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
@@ -169,10 +169,10 @@ theorem rel_apply (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
       exact e (m' - 1) (by omega)
     · cases hv
     · cases hv
-  | const hb hp _ _ =>
+  | const hb hw hp _ _ =>
     obtain ⟨hf0, bs, hbs, rfl⟩ := const_apply hb hv
     obtain ⟨bs', hbs', -⟩ := rel_bind hR hbs
-    exact ⟨_, 1, const_rel hb, fun m' hm => const_eval hb (by omega) (hp ▸ hbs')⟩
+    exact ⟨_, 1, hw, fun m' hm => const_eval hb (by omega) (hp ▸ hbs')⟩
 
 /-- A function has a value where one that relates to it has. -/
 theorem rel_apply_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
@@ -218,11 +218,11 @@ theorem rel_apply_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S
       exact ⟨v, e, hRv⟩
     · cases hv'
     · cases hv'
-  | const hb hp _ _ =>
+  | const hb hw hp _ _ =>
     obtain ⟨hf0, bs', hbs', rfl⟩ := const_apply hb hv'
     obtain ⟨bs, hbs⟩ := bind_all_of_len (ps := param_ids _) (vs := vs)
       (by rw [hp, bind_all_len hbs', rel_tuple_len hR])
-    exact ⟨_, const_eval hb hf0 hbs, const_rel hb⟩
+    exact ⟨_, const_eval hb hf0 hbs, hw⟩
 
 /-- Guarded application with the answers `qa` is `fapplyA` with the assignment of `qa`. -/
 theorem fapply_with (qa : Question → Bool) (Q : Program) (n : Int) (f : Value) (vs : List Value) :

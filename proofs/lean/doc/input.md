@@ -449,8 +449,7 @@ oracle does.
   of the input has an encoding that checks (`FnsForward`) and that the encoded functions take
   typed arguments to typed results (`Keeps`). They relate up to the names of the variables of closures
   (`RelE`). `fnsCheck` decides the shape of the types, and a function of the encoded program
-  that returns a literal relates to one of the input (`Rel.const`, [`ConstFns.lean`](../Inox/ConstFns.lean)). A result type
-  that is a type parameter of the elements of bags isn't covered by this rule.
+  that returns a literal relates to one of the input (`Rel.const`, [`ConstFns.lean`](../Inox/ConstFns.lean)).
 - `solution_fns` gives the solution of the encoded input. The certificate then refutes the encoded
   input for each oracle that admits the closures of its lambdas; `lambda_back`
   ([`LambdaBack.lean`](../Inox/LambdaBack.lean)) relates these to closures of the lambdas of the input.
@@ -604,6 +603,16 @@ encoded program has more definitions, and so more functions, than that of the
 input. For quantifiers over functions of bags, the theorem
 would be false: a function of the encoded program can select the tree that a bag
 was built with, and so give different results on two equal bags.
+
+The elements of bags whose values in the encoded program are typed wherever they
+relate to typed values and pass the encoded program's checks (`value_checks`)
+are decided by `ownCheck` and `elemsCheck`
+([`BagInput/Owned.lean`](../Inox/BagInput/Owned.lean)), for the types of
+`Checked` ([`BagOwned.lean`](../Inox/BagOwned.lean)): integers, booleans, unit,
+rounding modes, characters, reals, strings, type parameters, tuples, bags of
+quantified elements, and sorts without invariants whose fields no predicate
+refines. Bit vectors, floating-point values, sets and maps are not among them:
+the checks don't fix their widths, annotations or distinct elements.
 
 ## The steps of the simplification
 

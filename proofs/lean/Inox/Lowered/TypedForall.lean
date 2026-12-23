@@ -135,7 +135,7 @@ theorem paramsTyped_of {K : Id → Option Id} :
 lowered body at the lowerings of values of the types of its parameters: where the body of the
 input holds in an environment that binds its parameters, the lowered body holds in the related
 environment of the query, the parameters of the query bound to the lowerings. -/
-theorem forall_typed (hO : O.Sound) (hTW : O.TypingWF Ps) {K : Id → Option Id} {T : Id → Option (Id × List Ty × List LK)}
+theorem forall_typed (hO : O.Sound) (hTW : O.Answered) {K : Id → Option Id} {T : Id → Option (Id × List Ty × List LK)}
     {B : Int} {Γ : Id → Option (Expr × LK)} {tys tys' : List TypeBinding}
     {vars vars' : List Binding} {ps : List Param} {b b' : Expr} {xs' : List Id} {ks : List LK}
     {fuel : Int} (ht : ftruth noGraph O Ps fuel (.Env tys vars) (.Forall ps b) = .Ok true)

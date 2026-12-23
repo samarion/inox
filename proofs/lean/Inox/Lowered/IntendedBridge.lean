@@ -584,7 +584,7 @@ theorem dispCheck_ctorsInj {Ps : Program} {S : LSig} {Tg : Id → Option Ty} {D 
 
 theorem dispCheck_appTyped {O : Oracle} {Ps : Program} {S : LSig} {Tg : Id → Option Ty}
     {D : Id → Bool} {Ta : Id → List Ty} {ds csK csC gsT gsA : List Id} {env : Env}
-    (hO : O.Sound) (hTW : O.TypingWF Ps)
+    (hO : O.Sound) (hTW : O.Answered)
     (hDs : ∀ s, D s = true → s ∈ ds)
     (hTg : ∀ g T, Tg g = some T → g ∈ gsT)
     (hGs : ∀ g ks k, S.apps g = some (ks, k) → g ∈ gsA)
@@ -596,7 +596,7 @@ theorem dispCheck_appTyped {O : Oracle} {Ps : Program} {S : LSig} {Tg : Id → O
 
 theorem dispCheck_appCongr {O : Oracle} {Ps : Program} {S : LSig} {Tg : Id → Option Ty}
     {D : Id → Bool} {Ta : Id → List Ty} {ds csK csC gsT gsA : List Id} {env : Env}
-    (hO : O.Sound) (hR : O.Respects) (hTW : O.TypingWF Ps)
+    (hO : O.Sound) (hR : O.Respects) (hTW : O.Answered)
     (hDs : ∀ s, D s = true → s ∈ ds)
     (hCsK : ∀ c s tps ks, S.kinds c = some (s, tps, ks) → c ∈ csK)
     (hCsC : ∀ c c', S.ctors c = some c' → c ∈ csC)
@@ -613,7 +613,7 @@ theorem dispCheck_appCongr {O : Oracle} {Ps : Program} {S : LSig} {Tg : Id → O
 theorem dispCheck_hApp_classes {G : Graph} {O : Oracle} {Ps : Program} {S : LSig}
     {Tg : Id → Option Ty} {D : Id → Bool} {Ta : Id → List Ty} {ds csK csC gsT gsA : List Id}
     {env : Env}
-    (hO : O.Sound) (hR : O.Respects) (hTW : O.TypingWF Ps)
+    (hO : O.Sound) (hR : O.Respects) (hTW : O.Answered)
     (hG : DispGraph G O Ps S classCodes (TypedCd O Ps env Tg) (typedDom O Ps env Tg))
     (hDs : ∀ s, D s = true → s ∈ ds)
     (hCsK : ∀ c s tps ks, S.kinds c = some (s, tps, ks) → c ∈ csK)
@@ -934,7 +934,7 @@ def dispPlainCheck (Ps : Program) (S : LSig) (Tg : Id → Option Ty) (D : Id →
 theorem dispPlainCheck_hApp {G : Graph} {O : Oracle} {Ps : Program} {S : LSig}
     {Tg : Id → Option Ty} {D : Id → Bool} {Ta : Id → List Ty} {ds csK csC gsT gsA : List Id}
     {env : Env}
-    (hO : O.Sound) (hR : O.Respects) (hTW : O.TypingWF Ps)
+    (hO : O.Sound) (hR : O.Respects) (hTW : O.Answered)
     (hG : DispGraph G O Ps S classCodes (TypedCd O Ps env Tg) (typedDom O Ps env Tg))
     (hDs : ∀ s, D s = true → s ∈ ds)
     (hCsK : ∀ c s tps ks, S.kinds c = some (s, tps, ks) → c ∈ csK)
@@ -1267,7 +1267,7 @@ section TopLevel
 theorem lower_eval_intended_dom {O : Oracle} {Ps P : Program} {S : LSig} {Tg : Id → Option Ty}
     {D : Id → Bool} {Ta : Id → List Ty} {ds csK csC gsT gsA csL : List Id}
     {env0 : Env} {baseG : Graph}
-    (hO : O.Sound) (hR : O.Respects) (hTW : O.TypingWF Ps)
+    (hO : O.Sound) (hR : O.Respects) (hTW : O.Answered)
     (hF : Funs Ps P S) (hC : Ctors Ps P S)
     (hDs : ∀ s, D s = true → s ∈ ds)
     (hCsK : ∀ c s tps ks, S.kinds c = some (s, tps, ks) → c ∈ csK)
@@ -1359,7 +1359,7 @@ theorem lower_eval_intended_dom {O : Oracle} {Ps P : Program} {S : LSig} {Tg : I
 theorem lower_eval_intended {O : Oracle} {Ps P : Program} {S : LSig} {Tg : Id → Option Ty}
     {D : Id → Bool} {Ta : Id → List Ty} {ds csK csC gsT gsA csL : List Id}
     {env0 : Env} {baseG : Graph}
-    (hO : O.Sound) (hR : O.Respects) (hTW : O.TypingWF Ps)
+    (hO : O.Sound) (hR : O.Respects) (hTW : O.Answered)
     (hF : Funs Ps P S) (hC : Ctors Ps P S)
     (hDs : ∀ s, D s = true → s ∈ ds)
     (hCsK : ∀ c s tps ks, S.kinds c = some (s, tps, ks) → c ∈ csK)

@@ -69,8 +69,8 @@ theorem Rel.oracle {R : Nat → Value → Value → Prop} {E : Nat → Value →
   | adt hc _ htps ih => exact .adt hc ih htps
   | closure hub hcb Γ0 hp hT hb _ hv hv' hps hnb hty ih =>
     exact .closure hub hcb Γ0 hp (tysAt_oracle h hT) hb ih hv hv' hps hnb (h.resolve ▸ hty)
-  | const hb hp ht hty =>
-    refine .const hb hp ?_ (h.resolve ▸ hty)
+  | const hb _ hp ht hty ih =>
+    refine .const hb ih hp ?_ (h.resolve ▸ hty)
     rwa [← h.resolve_all]
   | prim c v hc => exact .prim c v hc
   | other a v hk => exact .other a v hk
