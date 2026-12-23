@@ -83,7 +83,7 @@ def primTerm (tenv : List TypeBinding) (ctx : List CVar) : Expr → Option (SmtT
   | .IntegerLiteral i => some (.Numeral i, .int)
   | .BooleanLiteral b => some (.Boolean b, .bool)
   | .Variable x => (ctx.find? fun u => decide (x = u.x)).bind fun u =>
-    if u.k.primLike then (tyK 32 tenv u.T).map (u.t, ·) else none
+    if Sub u.k .any then (tyK 32 tenv u.T).map (u.t, ·) else none
   | _ => none
 
 /-- `primTerm` of each argument. -/
@@ -113,7 +113,7 @@ def linkApps (R : InputRead) (r : TermSteps) (L : Link) (A : List AppTerm) : App
         match (appHead (dataOf r) a.s a.us.length u.k).bind (L.sig R).apps, a.s.params.map Prod.snd,
           appK tenv u.T (us.map Prod.snd) with
         | some (ks, k), A0 :: As, some k' =>
-          if (tyBeq A0 u.A && k.primLike && argKindsOk As ks (us.map Prod.snd)) = true then
+          if (tyBeq A0 u.A && Sub k .any && argKindsOk As ks (us.map Prod.snd)) = true then
             [(a.G, a.c, k')] else []
         | _, _, _ => []
       else []
@@ -420,7 +420,7 @@ theorem app_value (hO : O.Sound) (hty : LogosTyping) (hS : SigOk (dataOf r) (sig
     exact hev _ ((hc n).2.1 s hs happ _ _ _ hvs' hf)
 
 /-- The variable of a context has the value that its term holds. -/
-theorem ctx_find {D : List Data} {P : Program} {K : Id → Option Id} {C : Codes} {CT : DCodes}
+theorem ctx_find {D : List Data} {P : Program} {K : CMap} {C : Codes} {CT : DCodes}
     {M : SmtModel} {tenv : List TypeBinding} {y : Id} {u : CVar} : ∀ {ctx : List CVar} {bs : List Binding},
     CtxOk D O P K C CT M tenv ctx bs → ctx.find? (fun u => decide (y = u.x)) = some u →
       ∃ bs0 v w, lookup_var bs y = .Ok v ∧ HoldsAt D O P K C CT M (.Env tenv bs0) u.t u.k u.T u.A v w
@@ -439,7 +439,7 @@ theorem ctx_find {D : List Data} {P : Program} {K : Id → Option Id} {C : Codes
       exact ⟨bs0, v', w', by simp [hy, h1], h2⟩
 
 /-- The arguments of `primTerms` have values, integers and Booleans, which their terms hold. -/
-theorem primTerms_ok (hO : O.Sound) (hTW : O.TypingWF R.program) {D : List Data} {K : Id → Option Id}
+theorem primTerms_ok (hO : O.Sound) (hTW : O.TypingWF R.program) {D : List Data} {K : CMap}
     {C : Codes} {CT : DCodes} {M : SmtModel} {tenv : List TypeBinding} {ctx : List CVar}
     {bs : List Binding} (hc : CtxOk D O R.program K C CT M tenv ctx bs) :
     ∀ {as : List Expr} {us : List (SmtTerm × SK)}, primTerms tenv ctx as = some us →
@@ -474,14 +474,14 @@ theorem primTerms_ok (hO : O.Sound) (hTW : O.TypingWF R.program) {D : List Data}
         have hh := tyK_has hO hTW hk ht
         have hpv : Inox.Encoded.IsPrim v = true := by
           cases k <;> obtain ⟨_, rfl⟩ := hh <;> rfl
-        rw [vk_primLike_eq hpl hpv hvk] at he
+        rw [vk_prim_eq hvk hpv hpl] at he
         exact ⟨v, by rw [eval]; simp only [env_vars, hl], he, hh⟩
       · cases hp
     exact ⟨v :: vs, by rw [eval_list, hv, h1], by simp only [List.map_cons, hev, h2], hk, h3⟩
 
 /-- Integers and Booleans that `argKindsOk` accepts are of the types and the kinds. -/
 theorem argKindsOk_ok {D : List Data} {T : Id → Option (Id × List Ty × List LK)}
-    {Cd : Id → Value → Prop} {K : Id → Option Id} {C : Codes} {CT : DCodes} :
+    {Cd : Id → Value → Prop} {K : CMap} {C : Codes} {CT : DCodes} :
     ∀ {As : List Ty} {ks : List LK} {ss : List SK} {vs : List Value},
       argKindsOk As ks ss = true → SK.hasL ss vs →
       List.Forall₂ (HasV D) vs As ∧ Has T Cd (.tuple ks) (.TupleV vs) ∧ VKs K C ks vs vs CT
@@ -492,14 +492,19 @@ theorem argKindsOk_ok {D : List Data} {T : Id → Option (Id × List Ty × List 
     obtain ⟨h1, h2, h3⟩ := argKindsOk_ok (D := D) (T := T) (Cd := Cd) (K := K) (C := C) (CT := CT) h hvs
     have hp : Inox.Encoded.IsPrim v = true := by
       cases s <;> obtain ⟨_, rfl⟩ := hv <;> rfl
-    have hpl : k.plain = true := by cases k <;> first | rfl | simp at hk
+    have hvv : VK K C k v v CT := by
+      cases k <;> simp only [Bool.false_eq_true, decide_eq_true_eq] at hk
+      · subst hk; obtain ⟨_, rfl⟩ := hv; exact ⟨⟨_, rfl⟩, rfl⟩
+      · exact ⟨hp, rfl⟩
+      · exact vk_any.mpr (.prim hp)
+      · subst hk; obtain ⟨_, rfl⟩ := hv; exact ⟨⟨_, rfl⟩, rfl⟩
     have hh : Has T Cd k v := by
       cases k <;> simp only [Bool.false_eq_true, decide_eq_true_eq] at hk
       · subst hk; obtain ⟨_, rfl⟩ := hv; exact .int _
       · exact .prim hp
       · exact .any _
       · subst hk; obtain ⟨_, rfl⟩ := hv; exact .bool _
-    refine ⟨.cons ?_ h1, .tupleCons hh h2, vk_prim hpl hp, h3⟩
+    refine ⟨.cons ?_ h1, .tupleCons hh h2, hvv, h3⟩
     rw [tyBeq_eq _ _ hA]
     cases s <;> obtain ⟨_, rfl⟩ := hv <;> simp [skTy, HasV]
   | _ :: _, _ :: _, _ :: _, [], _, h => by simp [SK.hasL] at h
@@ -573,7 +578,7 @@ theorem linkApps_ok (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.progr
     exact tyK_has hO hTW hk2 (has_type_result hO hTW hparts hf'
       (paramsTyped_prims hO hTW (tenv := tenv) (bs := bs0) hpk hkvs) hv')
   have hp : Inox.Encoded.IsPrim v' = true := by cases k <;> obtain ⟨_, rfl⟩ := hk' <;> rfl
-  rw [vk_primLike_eq hpl hp hvk'] at hev
+  rw [vk_prim_eq hvk' hp hpl] at hev
   exact .inr ⟨v', evs_of_apply hO hTW (holdsEval_program hO hRsp hTW) hl hvs hv' hk', hk', hac ▸ hev⟩
 
 /-- The typings that `appStepWith` gives of a term `t` hold where the term holds a value `v` of its
@@ -699,7 +704,7 @@ theorem appStepAt_ok (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.prog
   have hb : ∀ n, RecOk (dataOf r) O R.program (L.sig R).cmap (codesT O R.program (linkCd O R.program))
       (linkCT O (linkCd O R.program) R L) M (build (appBuild R r L A) n) :=
     build_ok (c := appBuild R r L A) hO hTW hty hw hD (fkOf_ok false _) hpr (cmpTy_ok hO hTW)
-      (linkBuild_key hO hTW hL.typed.inj.1) hG fnCodes_le hL.consts (hM.1 1)
+      (linkBuild_key (r := r) hO hTW hL.typed.inj.1) hG fnCodes_le hL.consts (hM.1 1)
   exact appStepWith_ok hO hTW hty hsrc hP hL hM hA hctx ht
     (Q := fun vs _ => ParamsTyped O R.program (.Env t.tenv bs) vs ps)
     (fun _ _ _ _ _ _ hws0 hus0 hm => argAlts_ok (c := appBuild R r L A) hO hTW (fkOf_ok false _) hpr
@@ -737,7 +742,7 @@ theorem appOpenAt_ok (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.prog
   have hb : ∀ n, RecOk (dataOf r) O R.program (L.sig R).cmap (codesT O R.program (linkCd O R.program))
       (linkCT O (linkCd O R.program) R L) M (build (appBuild R r L A) n) :=
     build_ok (c := appBuild R r L A) hO hTW hty hw hD (fkOf_ok false _) hpr (cmpTy_ok hO hTW)
-      (linkBuild_key hO hTW hL.typed.inj.1) hG fnCodes_le hL.consts (hM.1 1)
+      (linkBuild_key (r := r) hO hTW hL.typed.inj.1) hG fnCodes_le hL.consts (hM.1 1)
   unfold appOpenAt
   split
   · exact fun _ _ h => absurd h List.not_mem_nil
@@ -1186,7 +1191,7 @@ theorem appFails_hold (hO : O.Sound) (hTW : O.TypingWF R.program) (hty : LogosTy
   simp only [resultApart, Bool.and_eq_true] at hap
   obtain ⟨⟨⟨⟨heq, hk1⟩, hk2⟩, hqf⟩, hpd⟩ := hap
   have hb := build_ok (c := linkBuild R r L) hO hTW hty hw hD (fkOf_ok false _) hpr (cmpTy_ok hO hTW)
-    (linkBuild_key hO hTW hL.typed.inj.1) hG fnCodes_le hL.consts
+    (linkBuild_key (r := r) hO hTW hL.typed.inj.1) hG fnCodes_le hL.consts
     (hM.1 1) 12
   have hctx' : CtxOk (dataOf r) O R.program (L.sig R).cmap (codesT O R.program (linkCd O R.program))
       (linkCT O (linkCd O R.program) R L) M []
@@ -1395,7 +1400,7 @@ theorem contractResults_ok (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF 
   have hb : ∀ n, RecOk (dataOf r) O R.program (L.sig R).cmap (codesT O R.program (linkCd O R.program))
       (linkCT O (linkCd O R.program) R L) M (build (linkBuild R r L) n) :=
     build_ok (c := linkBuild R r L) hO hTW hty hw hD (fkOf_ok false _) hpr (cmpTy_ok hO hTW)
-      (linkBuild_key hO hTW hL.typed.inj.1) hG fnCodes_le hL.consts (hM.1 1)
+      (linkBuild_key (r := r) hO hTW hL.typed.inj.1) hG fnCodes_le hL.consts (hM.1 1)
   rcases argAlts_ok (c := linkBuild R r L) hO hTW (fkOf_ok false _) hpr appsOk_nil
     (fun h => ⟨by simp only [h, ite_true], holdsEval_program hO hRsp hTW⟩) hb
     (linkKindTo_ok (r := r) hO hTW) hk
