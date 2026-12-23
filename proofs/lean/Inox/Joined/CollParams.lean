@@ -231,15 +231,15 @@ relation relates it to. -/
 theorem holds_tr (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {P : Program}
     {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {σ Γ : List (Id × Ty)}
     {tys : List TypeBinding} (hσ : TyAgree σ tys) {vars : List Binding}
-    (hE : TEnv O P Γ vars vars) {x : Id} {B : Ty} {p : Expr}
+    (hE : TEnv (· = O) P Γ vars vars) {x : Id} {B : Ty} {p : Expr}
     (hp : tcE (pCs P) (pSs P) GT σ ((x, B) :: Γ) p = some .BooleanType) {a b : Value}
-    (hab : TR O P (erase B) a b)
+    (hab : TR (· = O) P (erase B) a b)
     (h : O.holds P (env_bind (.Env tys vars) x a) p = true) :
     O.holds P (env_bind (.Env tys vars) x b) p = true := by
   rw [(hTW.so hO).holds _ _ _ (hTW.wf (q := .holds _ _ _) h)] at h
   simp only [decide_eq_true_eq, Bool.and_eq_true] at h
   obtain ⟨n, v, hv, hvh⟩ := h
-  obtain ⟨N, w, hw, hN⟩ := tr_congr hO.toSoundRest (callMono_of_sound hO) n GT hGT σ _ p _ tys
+  obtain ⟨N, w, hw, hN⟩ := tr_congr (Ws := (· = O)) rfl hO.toSoundRest (callMono_of_sound hO) n GT hGT σ _ p _ tys
     _ _ hp (tenv_cons hE x hab) hσ v hv
   obtain ⟨hvw, hb⟩ := tr_scalar hw (.inr (.inl rfl))
   subst hvw
@@ -357,7 +357,7 @@ theorem coll_typed {S : List Id} {A : Insts} {τ : List (Id × Id)} {ds : Insts}
       split at hp
       · next hp' =>
         exact holds_tr hO hTW (gtOf_ok R.program p) tyAgree_nil (tenv_nil _ _) hp'
-          (argL_tr (P := R.program) hR hS hfo B hA hu hv hc) h.2
+          (argL_tr (O := O) (P := R.program) hR hS hfo B hA hu hv hc) h.2
       · cases hp
   | .SetType E, _, hT, u, v, hu, hv, hc, h => by
     have hE : primElTy E = true := by simpa only [collTy] using hT

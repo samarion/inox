@@ -23,6 +23,13 @@ theorem withInBs_inBs : (L.withInBs bs).inBs = bs := rfl
 
 theorem sig_inBs : (L.withInBs bs).sig R = L.sig R := rfl
 
+theorem ds_inBs : (L.withInBs bs).ds R = L.ds R := rfl
+
+theorem ds_refs (ur : List (Id × List Id × Id × Expr)) (rf : List Id) :
+    ({ L with ur := ur, rf := rf } : Link).ds R = L.ds R := rfl
+
+theorem ds_withRefs : (L.withRefs R r).ds R = L.ds R := ds_refs ..
+
 theorem ctx_inBs : (L.withInBs bs).ctx R = L.ctx R := rfl
 
 theorem wkeys_inBs : (L.withInBs bs).wkeys R = L.wkeys R := rfl
@@ -94,19 +101,27 @@ theorem strippedOk_inBs (Γs : List (Id × Ty)) (ok : Expr → Bool) :
     strippedOk R (L.withInBs bs) Γs ok = strippedOk R L Γs ok := by
   funext q; simp only [strippedOk, typedAsm_inBs]
 
+theorem guardElem_inBs : (L.withInBs bs).guardElem R r = L.guardElem R r := rfl
+
+theorem lowerConsWBy_inBs
+    (rfm : LSig → (Id → Option (Expr × LK)) → List Param → Expr → List Id → Option Expr) :
+    lowerConsWBy rfm R (L.withInBs bs) = lowerConsWBy rfm R L := by
+  funext M gs cs q'
+  unfold lowerConsWBy
+  simp only [sig_inBs, ctx_inBs]
+  rfl
+
 theorem droppedOk_inBs (Γs : List (Id × Ty)) (ok : Expr → Bool) :
     droppedOk R r (L.withInBs bs) Γs ok = droppedOk R r L Γs ok := by
   funext q; simp only [droppedOk, heldConds, typedAsm_inBs]
-
-theorem guardElem_inBs : (L.withInBs bs).guardElem R r = L.guardElem R r := rfl
 
 theorem freeElem_inBs : (L.withInBs bs).freeElem R r = L.freeElem R r := rfl
 
 theorem lowerOkW_inBs (M : List (Id × List Ty × Id)) :
     lowerOkW R r (L.withInBs bs) M = lowerOkW R r L M := by
-  funext q
+  funext q'
   unfold lowerOkW lowerConsW
-  rw [guardElem_inBs, freeElem_inBs]
+  simp only [lowerConsWBy_inBs, guardElem_inBs, freeElem_inBs]
   rfl
 
 theorem guardOk_inBs : guardOk R r (L.withInBs bs) = guardOk R r L := by
@@ -168,7 +183,15 @@ theorem typFnsCheck_inBs : typFnsCheck R r (L.withInBs bs) = typFnsCheck R r L :
   rw [h]
   rfl
 
-theorem witsAt_inBs : witsAt R r (L.withInBs bs) = witsAt R r L := rfl
+theorem witFOk_inBs : witFOk R r (L.withInBs bs) = witFOk R r L := by
+  funext w
+  unfold witFOk
+  simp only [sig_inBs, ctx_inBs, ds_inBs]
+  rfl
+
+theorem witsAt_inBs : witsAt R r (L.withInBs bs) = witsAt R r L := by
+  unfold witsAt
+  simp only [witFOk_inBs]
 
 mutual
 theorem argN_inBs : ∀ T : Ty, (L.withInBs bs).argN R T = L.argN R T

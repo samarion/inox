@@ -152,7 +152,7 @@ theorem vk_det {G : Graph} {O : Oracle} {C : Codes} (hrp : C.Plain) (hO : O.Soun
     (hq : ∀ h, q h = true → ∀ v j j', CT.ct h j v = true → CT.ct h j' v = true → j = j') :
     ∀ (k : LK) (U T : Ty) {r a b : Value},
       detRes D S.eqSorts S.clSorts q E (foTy (pSs PI) (foSorts (pCs PI) (pSs PI))) k U T = true →
-      TR O PI U r r → Has S.kinds Cd k r → VK S.cmap C k r a CT → VK S.cmap C k r b CT →
+      TR (· = O) PI U r r → Has S.kinds Cd k r → VK S.cmap C k r a CT → VK S.cmap C k r b CT →
       HasV D a T → HasV D b T → trV D a = trV D b
   | k, U, T, r, a, b, h, hr, hH, ha, hb, haT, hbT => by
     unfold detRes at h
@@ -184,7 +184,7 @@ theorem vks_det {G : Graph} {O : Oracle} {C : Codes} (hrp : C.Plain) (hO : O.Sou
     (hq : ∀ h, q h = true → ∀ v j j', CT.ct h j v = true → CT.ct h j' v = true → j = j') :
     ∀ (ks : List LK) (Us Ts : List Ty) {rs as bs : List Value},
       detRess D S.eqSorts S.clSorts q E (foTy (pSs PI) (foSorts (pCs PI) (pSs PI))) ks Us Ts = true →
-      TRL O PI Us rs rs → Has S.kinds Cd (.tuple ks) (.TupleV rs) → VKs S.cmap C ks rs as CT →
+      TRL (· = O) PI Us rs rs → Has S.kinds Cd (.tuple ks) (.TupleV rs) → VKs S.cmap C ks rs as CT →
       VKs S.cmap C ks rs bs CT → HasVs D as Ts → HasVs D bs Ts → as.map (trV D) = bs.map (trV D)
   | [], Us, Ts, rs, as, bs, _, _, _, ha, hb, _, _ => by
     cases rs <;> cases as <;> cases bs <;> simp_all [VKs]

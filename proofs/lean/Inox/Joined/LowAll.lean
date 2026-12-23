@@ -162,6 +162,14 @@ theorem vkn_rightD (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = s
           | (obtain ⟨_, _, rfl, -⟩ := hx; rfl)
       rw [canonD_prim_eq hp he]; exact hx
 
+/-- Where no representatives are chosen, the values of kinds with an equality are lowered to equal
+values where they are equal. -/
+theorem vk_keepsD {E : Id → Bool} {K : CMap} {C : Codes} (hrp : C.Plain) {CT : DCodes}
+    (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d)
+    (hE : FoCtors E K.kinds) {k : LK} (hk : foK E k = true) :
+    KeepsD fun a a' => VK K C k a a' CT := by
+  simpa only [vk_own hrp] using Own.vk_keepsD hK hE hk
+
 /-- At the kinds of maps with first-order keys, a value is lowered to each of the values of one normal
 form that values of the kind are lowered to. -/
 theorem vk_rightD (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d) (hFn : KindsFn K.kinds)
