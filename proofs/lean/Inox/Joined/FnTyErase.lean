@@ -543,11 +543,12 @@ theorem compFn_of_has_type {O : Oracle} (hO : O.Sound) {R : InputRead}
     simp only [CompFn]; exact fnPlainAt_of_has_type hO hTW (.inl ⟨_, _, rfl⟩) h
   | .PiType qs W, v, h => by
     simp only [CompFn]; exact fnPlainAt_of_has_type hO hTW (.inr ⟨_, _, rfl⟩) h
+  | .RefinementType _ T _, v, h => by
+    simp only [CompFn]; exact compFn_of_has_type hO hTW T v ((Inox.Lowered.has_type_ref hO hTW).1 h).1
   | .IntegerType, _, _ | .BooleanType, _, _ | .UnitType, _, _ | .CharType, _, _
   | .RealType, _, _ | .StringType, _, _ | .BVType .., _, _ | .FPType .., _, _
   | .RoundingModeType, _, _ | .PropType, _, _ | .TypeParameter _, _, _ | .SetType _, _, _
-  | .BagType _, _, _ | .MapType .., _, _ | .ADTType .., _, _ | .RefinementType .., _, _
-  | .SigmaType .., _, _ => by simp [CompFn]
+  | .BagType _, _, _ | .MapType .., _, _ | .ADTType .., _, _ | .SigmaType .., _, _ => by simp [CompFn]
 /-- `compFn_of_has_type` of each component. -/
 theorem compFns_of_has_type {O : Oracle} (hO : O.Sound) {R : InputRead}
     (hTW : O.TypingWF R.program) {B : List Binding} :
@@ -567,7 +568,7 @@ theorem fnPlainAt_plainTy {O : Oracle} (hO : O.Sound) {R : InputRead}
     (htot : R.total = true → totalFnTy T = true) (h : O.has_type R.program (.Env [] B) v T = true) : CompFn O R (plainTy T) v := by
   by_cases href : ∃ x B p, T = .RefinementType x B p
   · obtain ⟨_, _, _, rfl⟩ := href
-    simp [plainTy, CompFn]
+    simpa only [plainTy] using compFn_of_has_type hO hTW _ v h
   have hT : (∃ As W, T = .FunctionType As W) ∨ ∃ qs W, T = .PiType qs W := by
     cases T <;> simp [isFnTy] at hA href <;> simp
   have hp := fnPlainAt_of_has_type hO hTW hT h

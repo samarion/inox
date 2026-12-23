@@ -3762,6 +3762,7 @@ def CompFn (O : Oracle) (R : InputRead) : Ty → Value → Prop
   | .TupleType Ts, .TupleV vs => CompFns O R Ts vs
   | .FunctionType As W, w => FnPlainAt O R (.FunctionType As W) w
   | .PiType qs W, w => FnPlainAt O R (.PiType qs W) w
+  | .RefinementType _ T _, w => CompFn O R T w
   | _, _ => True
 /-- `CompFn` of each component. -/
 def CompFns (O : Oracle) (R : InputRead) : List Ty → List Value → Prop

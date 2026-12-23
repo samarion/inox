@@ -2958,13 +2958,16 @@ theorem ctxVar_ctxOf (y : Id) (T : Ty) : ctxVar (ctxOf y T).1 = some y := by
   unfold ctxOf; split <;> rfl
 
 mutual
-/-- The kind of a component of a variable of a type of tuples: the integers, the Booleans and
-the reals, the values of a sort that `dk` holds of at its type arguments, the codes of the function
+/-- The kind of a component of a variable of a type of tuples, whatever its refinements: the integers,
+the Booleans, the reals, the strings and the unsigned bit-vectors, the values of a sort that `dk` holds of at its type arguments, the codes of the function
 values of a type that `cf` gives a function of, and tuples of these. -/
 def compKind (dk : Id → List Ty → Option Id) (cf : Ty → Option Id) : Ty → Option LK
   | .IntegerType => some .int
   | .BooleanType => some .bool
   | .RealType => some .real
+  | .StringType => some .str
+  | .BVType false w => some (.bv false w)
+  | .RefinementType _ T _ => compKind dk cf T
   | .ADTType s Us => (dk s Us).map .data
   | .TupleType Ts => (compKinds dk cf Ts).map .tuple
   | .FunctionType As W => (cf (.FunctionType As W)).map .code

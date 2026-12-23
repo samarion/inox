@@ -8788,7 +8788,18 @@ theorem comp_has_vk {O : Oracle} {L : Link} {R : InputRead} {Cd : Id → Value �
     obtain ⟨g, hg, rfl⟩ := Option.map_eq_some_iff.mp hk
     obtain ⟨h1, h2⟩ := hcf _ g _ hg hF (.inr ⟨_, _, rfl⟩)
     exact ⟨.code h1, vk_of_vr_df (sig_plain L R) hCd rfl h (.code h1) h2⟩
-  | _, _, _, .bv .., _, hk, _ | _, _, _, .tparam .., _, hk, _ | _, _, _, .refine .., _, hk, _
+  | _, _, _, .str hs, _, hk, h => by
+    simp only [compKind, Option.some.injEq] at hk; subst hk; exact ⟨.str hs, ⟨_, rfl, hs⟩, vr_prim h rfl⟩
+  | .BVType false _, _, _, .bv hb, _, hk, h => by
+    simp only [compKind, Option.some.injEq] at hk
+    subst hk
+    exact ⟨.bv hb, ⟨_, rfl, hb⟩, vr_prim h rfl⟩
+  | _, _, _, .refine ho, hF, hk, h => by
+    simp only [compKind] at hk
+    simp only [CompFn] at hF
+    simp only [lowerT] at h ⊢
+    exact comp_has_vk hCd hcf ho hF hk h
+  | .BVType true _, _, _, .bv .., _, hk, _ | _, _, _, .tparam .., _, hk, _
   | _, _, _, .sigma .., _, hk, _
   | _, _, _, .set .., _, hk, _ | _, _, _, .map .., _, hk, _ | _, _, _, .char .., _, hk, _
   | _, _, _, .unit, _, hk, _ => by
@@ -9221,6 +9232,14 @@ theorem linkPredEval_holds {G : Graph} {O : Oracle} (hO : O.Sound) (hRsp : O.Res
   fun tenv ctx bs p hc hp => linkPredEval_ok hO hTW hty hsrc hP hL hM hw tenv ctx bs p hc
     (holdsEval_program hO hRsp hTW _ _ hp)
 
+/-- The typing symbol `g` of a type of function values holds only of those of the type (`Link.opn`),
+at the codes that the dispatcher of the kind `k` applies as such. -/
+def Link.fnSym (L : Link) (R : InputRead) (g : Id) (k : LK) : Bool :=
+  !L.opn R g && match L.tys.find? (·.1 == g), k with
+    | some (_, .any, T), .code h => (fnTyGraph (L.cg R) T).isSome &&
+      (L.appTy R h).any fun T' => tyEq 100 (erase T') (erase T)
+    | _, _ => false
+
 open Eo SmtEval Smtm in
 /-- What the conclusions of typings read (`Inox.TypedTerms.build`). -/
 def linkBuild (R : InputRead) (r : TermSteps) (L : Link) : Inox.TypedTerms.BuildSig :=
@@ -9232,7 +9251,7 @@ def linkBuild (R : InputRead) (r : TermSteps) (L : Link) : Inox.TypedTerms.Build
       Inox.TypedTerms.cmpDepth,
     key := fun tenv U k => Inox.TypedTerms.cmpTy false (Inox.TypedTerms.cmpSorts false R.ctors R.sorts)
       Inox.TypedTerms.cmpDepth tenv U && foK (L.sig R).eqSorts k,
-    consts := L.mapConsts R, up := L.upTy R }
+    consts := L.mapConsts R, up := L.upTy R, fnSym := L.fnSym R }
 
 /-- The keys of maps that the conclusions of typings read are as `KeyOk` asks. -/
 theorem linkBuild_key {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps} {L : Link}
@@ -9246,6 +9265,58 @@ theorem linkBuild_key {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps
   exact ⟨hF, fun bs a b ha hb => Inox.TypedTerms.cmpTy_ok hO hTW tenv U h.1 bs a b ha hb
     (foV_noClo (hF bs a ha)) (foV_noClo (hF bs b hb)),
     fun CT => vk_keepsD hK (ElCtors.fo ⟨link_kindsFn L R, fun _ _ _ _ => link_eqKinds⟩) h.2⟩
+
+/-- A code of a function value, for a dispatcher. -/
+theorem codesAt_some {CT : DCodes} {g : Id} {C : Codes} {j : Int} {B : Value → Prop}
+    (h : C j = some B) : codesAt CT g C j = some fun v => B v ∧ CT.ct g j v = true := by
+  simp only [codesAt, h, Option.map_some]
+
+/-- A closure is lowered to one of its codes, at the kind of all values. -/
+theorem vk_any_clo {K : CMap} {C : Codes} {CT : DCodes} {ps : List Param} {b : Expr} {e : Env}
+    {v' : Value} (h : VK K C .any (.ClosureV ps b e) v' CT) :
+    ∃ j B, C j = some B ∧ B (.ClosureV ps b e) ∧ v' = .IntV j := by
+  simp only [VK] at h
+  cases h with
+  | prim h => simp [IsPrim] at h
+  | code h hb => exact ⟨_, _, h, hb, rfl⟩
+  | kind hk h =>
+    obtain ⟨n, h⟩ := h
+    cases n with
+    | zero => cases h
+    | succ n => rename_i k; cases k <;> first | (cases hk; done) | cases h
+
+/-- The typing symbols of function values are as `FnSymOk` asks. -/
+theorem linkBuild_fnSym {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps} {L : Link}
+    (hTW : O.TypingWF R.program) :
+    Inox.TypedTerms.FnSymOk (linkBuild R r L) O R.program (codesT O R.program (linkCd O R.program))
+      (linkCT O (linkCd O R.program) R L)
+      (L.fnCodes O (linkCd O R.program) R (codesT O R.program (linkCd O R.program))) (L.mng R) := by
+  intro g g0 k' T k hf hs
+  simp only [linkBuild] at hf hs
+  simp only [Link.fnSym, hf, Bool.and_eq_true, Bool.not_eq_true'] at hs
+  obtain ⟨hop, hs⟩ := hs
+  split at hs
+  swap
+  · cases hs
+  next h heq =>
+  cases heq
+  rw [Bool.and_eq_true] at hs
+  obtain ⟨hg, ha⟩ := hs
+  refine ⟨hop, fun k'' v v' hk ht hv => ?_⟩
+  cases k'' <;> try (simp [LK.like, LK.eqB] at hk; done)
+  obtain ⟨g1, hg1⟩ := Option.isSome_iff_exists.mp hg
+  obtain ⟨-, ps, b, e, rfl⟩ := has_type_fn_clo hO hTW (isFnTy_of_graph hg1) ht
+  obtain ⟨T', hT', he⟩ := (Option.any_eq_true ..).mp ha
+  have he := Inox.Lowered.tyEq_eq _ _ _ he
+  obtain ⟨j, B, hj, hb, rfl⟩ := vk_any_clo hv
+  unfold Link.fnCodes at hj
+  rw [ite_eq_left hg] at hj
+  cases hj
+  obtain ⟨B', hB', hb'⟩ := fnCodes_le T j _ _ (by
+    unfold Link.fnCodes; rw [ite_eq_left hg]) hb
+  refine ⟨j, rfl, vk_code_of (codesAt_some hB') ⟨hb', ?_⟩⟩
+  have hc := standsFor_erase (T' := L.dTy R h) (by rw [Link.dTy, hT', Option.getD_some, he]) hb
+  simpa only [linkCT, decide_eq_true_eq, Link.StandsFor] using hc
 
 open Eo SmtEval Smtm in
 /-- The conditions under which the value of the term `z` may not be one that the program of the query
@@ -9298,7 +9369,7 @@ theorem linkAlts_hold {G : Graph} {O : Oracle} (hO : O.Sound)
     refine (Inox.TypedTerms.build_ok (c := linkBuild R r L) hO hTW hty hw
       (dataOk_of_check hsrc'.1.1.1.1) (fkOf_ok false _) hpr (fun _ _ _ _ h => by cases h)
       (Inox.TypedTerms.cmpTy_ok hO hTW)
-      (linkBuild_key hO hTW hL.typed.inj.1) hL.typed.syms hG fnCodes_le hL.consts (hM.1 1)
+      (linkBuild_key hO hTW hL.typed.inj.1) hL.typed.syms hG fnCodes_le (linkBuild_fnSym hO hTW) hL.consts (hM.1 1)
       (fun _ _ h => absurd h List.not_mem_nil) 12 _ [] [] [] z _ Tin T A
       trivial ⟨w, hwT, hz⟩ hA).imp_right fun ⟨v, v', he, _, hT, hr⟩ => ?_
     exact hL.typed.up Tin T v v' w _ hf hT hr (he.symm.trans hz) hwT
@@ -11657,11 +11728,6 @@ theorem primKindTy_vk {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingW
            | exact ht
            | exact Inox.Lowered.valid_chars_mem ht
            | exact ⟨by omega, ht.2.1, by rw [← pow2_eq (by omega), ← ht.1.2]; exact ht.2.2⟩)
-
-/-- A code of a function value, for a dispatcher. -/
-theorem codesAt_some {CT : DCodes} {g : Id} {C : Codes} {j : Int} {B : Value → Prop}
-    (h : C j = some B) : codesAt CT g C j = some fun v => B v ∧ CT.ct g j v = true := by
-  simp only [codesAt, h, Option.map_some]
 
 /-- A lowering of a value of a type of `dataKindTy` is one at the kind. -/
 theorem dataKindTy_vk {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}

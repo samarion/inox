@@ -151,6 +151,7 @@ theorem buildX_ok (hO : O.Sound) (hTW : O.TypingWF (.Program c.funs c.ctors c.so
     (hG : ∀ g g0 k T, c.tys.find? (·.1 == g) = some (g0, k, T) →
       G g = some (typingGB (mng g) c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names (CF T) (.Env [] []) k T))
     (hle : ∀ T, CodesLe (CF T) C)
+    (hsy : FnSymOk c O (.Program c.funs c.ctors c.sorts is fe ft) C CT CF mng)
     (hcst : ∀ g K V, c.consts g = some (K, V) → G g = some (constG K V))
     (hcalls : CallsOk G O Pq c.data c.sigs 1 M)
     (hknown : GHold c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M c.known) :
@@ -165,7 +166,7 @@ theorem buildX_ok (hO : O.Sound) (hTW : O.TypingWF (.Program c.funs c.ctors c.so
     rcases List.mem_append.mp hL0 with hL | hL0
     · exact hext _ ih _ _ _ _ _ _ _ _ _ hc hz hL
     rcases List.mem_append.mp hL0 with hL | hL
-    · exact symAlts_ok hO hTW hD hG hle hcmp hup hcalls hz hL
+    · exact symAlts_ok hO hTW hD hG hle hcmp hup hsy hcalls hz hL
     · exact buildStep_ok hO hTW hty hwf hD hfk hpr hbl hcmp hkey hup hG hle hcst hcalls ih _ _ _ _ _ _ _ _ _
         hc hz hL
 
