@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Joined.TypedEval
+import Inox.Joined.HasColls
 
 /-!
 # The typed relation with a leaf relation relates values of type-checked closures
@@ -22,64 +23,6 @@ theorem tcva_unref : ∀ {T : Ty} {v : Value}, TCVA A P (unrefTy T) v → TCVA A
   | .TypeParameter _, _, h | .TupleType _, _, h | .SetType _, _, h | .BagType _, _, h
   | .MapType .., _, h | .FunctionType .., _, h | .PropType, _, h | .PiType .., _, h
   | .SigmaType .., _, h | .ADTType .., _, h => by simpa only [unrefTy] using h
-
-/-- What holds of the elements of every set, and of the keys of every map, that a value consists of,
-but for what function values capture. -/
-inductive HasColls (C : List Value → Prop) : Value → Prop where
-  | tuple {xs : List Value} (h : ∀ x ∈ xs, HasColls C x) : HasColls C (.TupleV xs)
-  | adt {c : Id} {t : List Ty} {xs : List Value} (h : ∀ x ∈ xs, HasColls C x) : HasColls C (.ADTV c t xs)
-  | set {t : Ty} {xs : List Value} (hc : C xs) (h : ∀ x ∈ xs, HasColls C x) : HasColls C (.SetV t xs)
-  | map {k t : Ty} {xs : List MapEntry} {d : Value} (hc : C (map_keys xs))
-      (hk : ∀ a b, MapEntry.MapEntry a b ∈ xs → HasColls C a)
-      (hw : ∀ a b, MapEntry.MapEntry a b ∈ xs → HasColls C b) (hd : HasColls C d) :
-      HasColls C (.MapV k t xs d)
-  | other {v : Value} (ht : ∀ xs, v ≠ .TupleV xs) (ha : ∀ c t xs, v ≠ .ADTV c t xs)
-      (hs : ∀ t xs, v ≠ .SetV t xs) (hm : ∀ k t xs d, v ≠ .MapV k t xs d) : HasColls C v
-
-/-- `HasColls`, where nothing is asked. -/
-theorem hasColls_true : ∀ v : Value, HasColls (fun _ => True) v
-  | .TupleV xs => .tuple fun x hx => have := List.sizeOf_lt_of_mem hx; hasColls_true x
-  | .ADTV _ _ xs => .adt fun x hx => have := List.sizeOf_lt_of_mem hx; hasColls_true x
-  | .SetV _ xs => .set trivial fun x hx => have := List.sizeOf_lt_of_mem hx; hasColls_true x
-  | .MapV _ _ xs d => .map trivial (fun a b h => by
-      have := List.sizeOf_lt_of_mem h
-      simp only [MapEntry.MapEntry.sizeOf_spec] at this
-      exact hasColls_true a) (fun a b h => by
-      have := List.sizeOf_lt_of_mem h
-      simp only [MapEntry.MapEntry.sizeOf_spec] at this
-      exact hasColls_true b) (hasColls_true d)
-  | .IntV _ | .BoolV _ | .UnitV | .RealV _ _ | .StringV _ | .CharV _ | .BVV _ _ _ | .FPV _ _ _
-  | .RoundingModeV _ | .GenericV _ _ | .BagV _ _ | .ClosureV _ _ _ | .PropV _ _ =>
-    .other (by simp) (by simp) (by simp) (by simp)
-termination_by v => sizeOf v
-decreasing_by all_goals first
-  | decreasing_tactic
-  | (simp_wf; simp only [MapEntry.MapEntry.sizeOf_spec] at *; omega)
-
-theorem HasColls.tuple_inv {C : List Value → Prop} {xs : List Value} (h : HasColls C (.TupleV xs)) :
-    ∀ x ∈ xs, HasColls C x := by
-  cases h with
-  | tuple h => exact h
-  | other ht => exact absurd rfl (ht _)
-
-theorem HasColls.adt_inv {C : List Value → Prop} {c : Id} {t : List Ty} {xs : List Value}
-    (h : HasColls C (.ADTV c t xs)) : ∀ x ∈ xs, HasColls C x := by
-  cases h with
-  | adt h => exact h
-  | other _ ha => exact absurd rfl (ha _ _ _)
-
-theorem HasColls.set_inv {C : List Value → Prop} {t : Ty} {xs : List Value} (h : HasColls C (.SetV t xs)) :
-    C xs ∧ ∀ x ∈ xs, HasColls C x := by
-  cases h with
-  | set hc h => exact ⟨hc, h⟩
-  | other _ _ hs => exact absurd rfl (hs _ _)
-
-theorem HasColls.map_inv {C : List Value → Prop} {k t : Ty} {xs : List MapEntry} {d : Value}
-    (h : HasColls C (.MapV k t xs d)) : C (map_keys xs) ∧
-      (∀ a b, MapEntry.MapEntry a b ∈ xs → HasColls C a ∧ HasColls C b) ∧ HasColls C d := by
-  cases h with
-  | map hc hk hw hd => exact ⟨hc, fun a b h => ⟨hk a b h, hw a b h⟩, hd⟩
-  | other _ _ _ hm => exact absurd rfl (hm _ _ _ _)
 
 /-- `C` of the elements of a set and of the keys of a map gives what `A` asks of them. -/
 class AskColl (A : Ask) (C : outParam (List Value → Prop)) : Prop where

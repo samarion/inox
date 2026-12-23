@@ -84,12 +84,12 @@ theorem GoodInsts.merge {gt1 gt2 : List Inst} (h1 : GoodInsts P gt1) (h2 : GoodI
     by rw [instL_append]; exact instAgree_append _ _, instAgree_shadow h1 h2 (funsOk_of_ok h1)⟩
 
 /-- An instance of the semantics from a tuple. -/
-def instOf : Callee × List Ty × List Ty × Ty → Inst
+def tupInst : Callee × List Ty × List Ty × Ty → Inst
   | (.DefinedFun g, tps, ts, u) => .Instance g tps ts u
   | (.UninterpretedFun f, tps, ts, u) => .Interp f tps ts u
 
 /-- Instances as tuples are those of a list of instances of the semantics. -/
-theorem instL_surj (GT : List (Callee × List Ty × List Ty × Ty)) : instL (GT.map instOf) = GT := by
+theorem instL_surj (GT : List (Callee × List Ty × List Ty × Ty)) : instL (GT.map tupInst) = GT := by
   unfold instL
   rw [List.map_map]
   refine (List.map_congr_left fun q _ => ?_).trans (List.map_id _)
@@ -186,7 +186,7 @@ theorem instAgree_shadow_gt {GT1 GT2 : List (Callee × List Ty × List Ty × Ty)
 /-- Two lists of instances have one of the semantics that agrees with both. -/
 theorem gtOk_merge {GT1 GT2 : List (Callee × List Ty × List Ty × Ty)} (h1 : GTOk P GT1) (h2 : GTOk P GT2) :
     ∃ gt, InstAgree GT1 (instL gt) ∧ InstAgree GT2 (instL gt) :=
-  ⟨(GT1 ++ GT2).map instOf,
+  ⟨(GT1 ++ GT2).map tupInst,
     by rw [instL_surj]; exact instAgree_append _ _, by rw [instL_surj]; exact instAgree_shadow_gt h1 h2⟩
 
 /-- The substitution that `value-type` types closures with agrees with their type environment. -/
@@ -634,7 +634,7 @@ theorem tcva_ev (hO : O.SoundRest) (hE : AskEv A) : ∀ {T : Ty} {w : Value}, TC
     obtain ⟨_, _, _, _, pairs, he, hp, hc⟩ := (Inox.Equivalent.eqv_iff _ _).1 hev
     cases he
     obtain ⟨h1, h2⟩ := pairCtx_ok hO (pair_lambda hp) hc hbd fun x T a hT ha => (hval x T a hT ha).weak (O := O)
-    obtain ⟨e1, t1⟩ := clo_type_of hO (gt := GT.map instOf)
+    obtain ⟨e1, t1⟩ := clo_type_of hO (gt := GT.map tupInst)
       (by rw [instL_surj]; exact instAgree_refl _) hb hag
     obtain ⟨e2, t2⟩ := clo_pair_type (P := P) hO hp h2
     rw [← t2] at t1

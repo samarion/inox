@@ -87,7 +87,7 @@ theorem instances_ok_of_gtOkB {P : Program} {gt : List Inst} :
 
 /-- The instances of the functions that the body `b` of a lambda calls, if `gtOkB` accepts them. -/
 def lamGt (R : InputRead) (b : Expr) : List Inst :=
-  let gt := (gtOf R.funs R.ctors R.sorts b).map instOf
+  let gt := (gtOf R.funs R.ctors R.sorts b).map tupInst
   if gtOkB R.program gt gt then gt else []
 
 theorem lamGt_ok (R : InputRead) (b : Expr) : instances_ok R.program (lamGt R b) (lamGt R b) = true := by
