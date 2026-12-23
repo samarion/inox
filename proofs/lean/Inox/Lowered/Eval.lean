@@ -882,7 +882,7 @@ theorem bvSound_un (o : BvUn) {a : Expr} (iha : BvSound Am G O Q fuel env Γ a)
     · cases hv
 
 /-- What `bvTy` tells of an expression is so of its values. -/
-theorem bvTy_sound {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop}
+theorem bvTy_sound {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop}
     (hΓ : ∀ x y k, Γ x = some (y, k) → ∃ v, lookup_var (env_vars env) x = .Ok v ∧ Has T Cd k v)
     (e : Expr) : BvSound Am G O Q fuel env Γ e := by
   cases e with

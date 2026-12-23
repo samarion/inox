@@ -468,7 +468,7 @@ theorem primTerms_ok (hO : O.Sound) (hTW : O.TypingWF R.program) {D : List Data}
     exact ⟨v :: vs, by rw [eval_list, hv, h1], by simp only [List.map_cons, hev, h2], hk, h3⟩
 
 /-- Integers and Booleans that `argKindsOk` accepts are of the types and the kinds. -/
-theorem argKindsOk_ok {D : List Data} {T : Id → Option (Id × List Ty × List LK)}
+theorem argKindsOk_ok {D : List Data} {T : Id → List Ty → Option (Id × List LK)}
     {Cd : Id → Value → Prop} {K : CMap} {C : Codes} {CT : DCodes} :
     ∀ {As : List Ty} {ks : List LK} {ss : List SK} {vs : List Value},
       argKindsOk As ks ss = true → SK.hasL ss vs →

@@ -120,7 +120,7 @@ mutual
 
 /-- Where `a` gets stuck, so does an expression that always evaluates it. -/
 theorem strict_stuck {A : Asm} {G : Graph} {O : Oracle} {P : Program}
-    {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop}
+    {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop}
     {Γ : Id → Option (Expr × LK)} {env : Env} (hΓ : EnvHas T Cd Γ env) {a : Expr} {fuel : Int}
     (ha : fevalA A G O P fuel env a = .Stuck) :
     ∀ (n : Nat) (e : Expr), strictB n Γ a e = true → fevalA A G O P fuel env e = .Stuck
@@ -168,7 +168,7 @@ theorem strict_stuck {A : Asm} {G : Graph} {O : Oracle} {P : Program}
               rw [fevalA]; simp only [feval_boolA, hv, h1, h4]; cases b <;> simp))
 
 theorem strictL_stuck {A : Asm} {G : Graph} {O : Oracle} {P : Program}
-    {T : Id → Option (Id × List Ty × List LK)} {Cd : Id → Value → Prop}
+    {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop}
     {Γ : Id → Option (Expr × LK)} {env : Env} (hΓ : EnvHas T Cd Γ env) {a : Expr} {fuel : Int}
     (ha : fevalA A G O P fuel env a = .Stuck) :
     ∀ (n : Nat) (es : List Expr), strictL n Γ a es = true →
