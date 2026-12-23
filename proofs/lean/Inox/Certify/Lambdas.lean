@@ -939,7 +939,7 @@ theorem defines_qryFun {G : Graph} {P : Program} {D : List Data} {S : List Sig} 
 /-- **The applications of the lambdas of the query fail exactly where their bodies do**, in the
 graph of the link, where `lamFailOkB` accepts them. -/
 theorem lamCode_failsAs {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps} {L0 L : Link}
-    {G : Graph} {vs : List Value} (hD : Decides O R.program) (hTW : O.TypingWF R.program)
+    {G : Graph} [G.Unfolds] {vs : List Value} (hD : Decides O R.program) (hTW : O.TypingWF R.program)
     (hG : G = appGraph (linkCd O R.program) O R L (codesT O R.program (linkCd O R.program)) (dataOf r))
     (hL : LamsLinked O R r L0 L G vs) {Hs : List Ty → Ty → Id → Prop} (hinst : inst = mkTyping Hs)
     (hS : SigOk (dataOf r) (sigsR r))
@@ -1170,7 +1170,7 @@ theorem lamTab_interps (R : InputRead) (is : List Interpretation) (r : TermSteps
 graph of the link. -/
 theorem lamTab_means [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) (hR : O.Respects)
     {R : InputRead} (hTW : O.TypingWF R.program) {r : TermSteps} {L0 L : Link}
-    {G : Graph} {vs : List Value}
+    {G : Graph} [G.Unfolds] {vs : List Value}
     (hG : G = appGraph (linkCd O R.program) O R L (codesT O R.program (linkCd O R.program)) (dataOf r))
     (hL : LamsLinked O R r L0 L G vs) {Hs : List Ty → Ty → Id → Prop} (hinst : inst = mkTyping Hs)
     (hty : LogosTyping) (hS : SigOk (dataOf r) (sigsR r))

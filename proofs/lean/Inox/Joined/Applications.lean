@@ -2743,7 +2743,7 @@ theorem merge_graphH {O : Oracle} {R : InputRead} {L : Link} {C : Codes}
     {m : MergeEntry} (hm : m ∈ L.mg) (hT : L.appTy R m.h = none)
     (hυ : ∀ p ∈ L.υ, p.2 ≠ m.h) :
     appGraph cd O R L C D m.h = some Inox.MergeFn.mergeG := by
-  unfold appGraph
+  simp only [appGraph]
   rw [hT, List.find?_eq_none.mpr fun q hq he => hυ q hq (by simpa using he)]
   simp only [mergeGraph]
   rw [ite_eq_left (List.any_eq_true.mpr ⟨m, hm, by simp⟩)]
@@ -2753,7 +2753,7 @@ theorem merge_graphC {O : Oracle} {R : InputRead} {L : Link} {C : Codes}
     {m : MergeEntry} (hm : m ∈ L.mg) (hT : L.appTy R m.c = none)
     (hυ : ∀ p ∈ L.υ, p.2 ≠ m.c) (hc : ∀ m' ∈ L.mg, m'.h ≠ m.c) :
     appGraph cd O R L C D m.c = some fun _ => .Ok (.IntV 0) := by
-  unfold appGraph
+  simp only [appGraph]
   rw [hT, List.find?_eq_none.mpr fun q hq he => hυ q hq (by simpa using he)]
   simp only [mergeGraph]
   have hn : L.mg.any (·.h == m.c) = false := by
@@ -2796,7 +2796,7 @@ theorem const_graph {O : Oracle} {R : InputRead} {L : Link} {C : Codes} {g : Id}
     {c : Id × Ty × Ty} (hf : L.cs.find? (·.1 == g) = some c) (hT : L.appTy R g = none)
     (hυ : ∀ p ∈ L.υ, p.2 ≠ g) (hm : ∀ m ∈ L.mg, m.h ≠ g ∧ m.c ≠ g) :
     appGraph cd O R L C D g = some (Inox.Lowered.constG c.2.1 c.2.2) := by
-  unfold appGraph
+  simp only [appGraph]
   rw [hT, List.find?_eq_none.mpr fun q hq he => hυ q hq (by simpa using he)]
   simp only [mergeGraph]
   have h1 : L.mg.any (·.h == g) = false :=
@@ -2926,7 +2926,7 @@ theorem typing_graph_eq {O : Oracle} {R : InputRead} {L : Link} {C : Codes} {g :
     (hfp : ∀ q ∈ L.fps, q.1 ≠ g) (hl : L.lm.lookup g = none) (hlc : L.lc.lookup g = none)
     (hlf : L.lf.lookup g = none) :
     appGraph cd O R L C D g = some F := by
-  unfold appGraph
+  simp only [appGraph]
   rw [hT, List.find?_eq_none.mpr fun q hq he => hυ q hq (by simpa using he)]
   simp only [mergeGraph]
   have h1 : L.mg.any (·.h == g) = false :=
@@ -4211,7 +4211,7 @@ theorem lam_graph {O : Oracle} {R : InputRead} {L : Link} {C : Codes} {c h : Id}
       .Ok (mkClo h (Inox.Lowered.fnParams ps.length) (cd (L.dTy R h) (.ClosureV ps b (.Env []
         (capEnv ps b (((L.la.lookup c).getD []).map Prod.fst)
           (decArgs (L.decs O cd R ((L.la.lookup c).getD [])) ws)))))) := by
-  unfold appGraph
+  simp only [appGraph]
   rw [hT, List.find?_eq_none.mpr fun q hq he => hυ q hq (by simpa using he)]
   simp only [mergeGraph]
   have h1 : L.mg.any (·.h == c) = false :=
@@ -4261,7 +4261,7 @@ theorem fp_graph {O : Oracle} {R : InputRead} {L : Link} {C : Codes} {g : Id}
     (hm : ∀ m ∈ L.mg, m.h ≠ g ∧ m.c ≠ g) (hcs : ∀ p ∈ L.cs, p.1 ≠ g)
     (hl : L.lm.lookup g = none) :
     appGraph cd O R L C D g = some q.2.graph := by
-  unfold appGraph
+  simp only [appGraph]
   rw [hT, List.find?_eq_none.mpr fun q hq he => hυ q hq (by simpa using he)]
   simp only [mergeGraph]
   have h1 : L.mg.any (·.h == g) = false :=
@@ -4610,7 +4610,7 @@ theorem lf_graph {O : Oracle} {R : InputRead} {L : Link} {C : Codes} {c h : Id}
       .Ok (.IntV (cd (L.dTy R h) (letsFn O R.program ((L.ld.lookup c).getD []) ps b
         (zipB (((L.la.lookup c).getD []).map Prod.fst)
           (decArgs (L.decs O cd R ((L.la.lookup c).getD [])) ws))))) := by
-  unfold appGraph
+  simp only [appGraph]
   rw [hT, List.find?_eq_none.mpr fun q hq he => hυ q hq (by simpa using he)]
   simp only [mergeGraph]
   have h1 : L.mg.any (·.h == c) = false :=
@@ -7060,7 +7060,7 @@ theorem gf_graph {O : Oracle} {R : InputRead} {L : Link} {C : Codes} {f g u : Id
     (hfp : ∀ q ∈ L.fps, q.1 ≠ g) (hl : L.lm.lookup g = none) (hlc : L.lc.lookup g = none)
     (hlf : L.lf.lookup g = none) (hty : ∀ t ∈ L.tysAll, t.1 ≠ g) :
     appGraph cd O R L C D g = some (gfFn O R u U) := by
-  unfold appGraph
+  simp only [appGraph]
   rw [hT, List.find?_eq_none.mpr fun q hq he => hυ q hq (by simpa using he)]
   simp only [mergeGraph]
   have h1 : L.mg.any (·.h == g) = false :=
@@ -7155,7 +7155,7 @@ theorem nf_graph {O : Oracle} {R : InputRead} {L : Link} {C : Codes} {D : List D
     (by simpa using List.find?_some hq)
   subst hq1
   refine ⟨_, _, by simp only [appGraph, hTg], ?_, rfl, fun vs => ⟨_, rfl, decide_eq_true_iff⟩⟩
-  unfold appGraph
+  simp only [appGraph]
   rw [hT, List.find?_eq_none.mpr fun q hq he => hυ q hq (by simpa using he)]
   simp only [mergeGraph]
   rw [ite_eq_right (by simp only [h1]; decide), ite_eq_right (by simp only [h2]; decide),
@@ -12504,7 +12504,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
         (∃ q ∈ L.fps, q.1 = g') ∨ (∃ p ∈ L.gt ++ L.wa, p.1 = g') ∨
         (∃ p ∈ L.lm ++ L.lc ++ L.lf, p.1 = g') ∨ ∃ t ∈ L.tysAll, t.1 = g' := by
     intro g' h hgfn
-    unfold appGraph at h
+    simp only [appGraph] at h
     split at h
     · next Ts U hT =>
       rcases appTy_cases hT with ⟨x, hf, -⟩ | ⟨-, x, -, hf, -⟩ | ⟨-, -, hgl⟩ | ⟨-, -, -, hwl⟩

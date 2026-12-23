@@ -43,7 +43,7 @@ only where `b` has one, and has one where `b'` does: bodies that the steps of it
 give. -/
 theorem answer_iff {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
     (hD : Decides O R.program) (hTW : O.TypingWF R.program) (hC : ClassCodes O R.program cd) {D D' : List Data}
-    {G : Graph} {P : Program} (hG : G = appGraph cd O R L (codesT O R.program cd) D')
+    {G : Graph} [G.Unfolds] {P : Program} (hG : G = appGraph cd O R L (codesT O R.program cd) D')
     (hsim : LinkSim noGraph G O P R.program (L.sig R) (codesT O R.program cd) (CodeTy O R L) (linkCT O cd R L))
     {F F' : Id → Option (List Id × Expr)} (hF : Defines noGraph R.program F)
     (hF' : Defines G P F') {q : LamCode} {h : Id}
@@ -105,7 +105,7 @@ body does.** -/
 theorem failsAs_of_clo {Hs : List Ty → Ty → Id → Prop} [inst : FunTyping] (hinst : inst = mkTyping Hs)
     {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
     (hD : Decides O R.program) (hTW : O.TypingWF R.program) (hC : ClassCodes O R.program cd) {D D' : List Data} {S : List Sig}
-    {G : Graph} {P : Program} (hG : G = appGraph cd O R L (codesT O R.program cd) D')
+    {G : Graph} [G.Unfolds] {P : Program} (hG : G = appGraph cd O R L (codesT O R.program cd) D')
     (hsim : LinkSim noGraph G O P R.program (L.sig R) (codesT O R.program cd) (CodeTy O R L) (linkCT O cd R L))
     {F F' : Id → Option (List Id × Expr)} (hF : Defines noGraph R.program F)
     (hF' : Defines G P F') {q : LamCode} {h : Id}
