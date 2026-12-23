@@ -21,7 +21,6 @@ import Inox.Joined.ScopedTyping
 import Inox.Joined.BodySteps
 import Inox.Joined.PlainSorts
 import Inox.Joined.HasTypeTcv
-import Inox.Joined.KeyTypes
 import Inox.Joined.TcvOfTyped
 
 namespace Inox.Joined
@@ -2889,8 +2888,8 @@ def holdsCheck (S : LSig) (bx : Expr → Bool) (Pi : Program) (qd : Id → Bool)
 def Link.witData (L : Link) (R : InputRead) (s : Id) : Bool :=
   L.elemData R s && tcvTy R.sorts (tcvSorts R.ctors R.sorts) (.ADTType s [])
 
-/-- The datatypes of the elements of the parameters that variables of the query witness: those of
-`witData`, and those, at type arguments, that are lowered along the types of their fields. -/
+/-- The datatypes of the elements of the parameters of quantifiers, which typing symbols guard, and
+variables of the query witness: those of `witData`, and those, at type arguments, that are lowered along the types of their fields. -/
 def Link.witDs (L : Link) (R : InputRead) : Insts :=
   { L.ins R with has := L.witData R, rich := L.richAt R }
 
@@ -3258,13 +3257,26 @@ def linkProgram (R : InputRead) (r : TermSteps) (L : Link) : Program :=
   programWithR (dataOf r) (L.refinements R) r.equations
     (freeDefs (freeSigs r) (freeBodies R r L)) .NoFunctionEquality
 
-/-- The sorts of the query whose typing is well-founded: those of Logos whose fields, as those of
-the sorts they reach, are of integers, Booleans, strings, bit vectors, sorts or tuples
-(`Inox.Bridge.simpleNames`), refined only by predicates of `PureExpr`, such as `y > 0`. -/
+/-- The fields of the datatype `d` of the query are refined by `Rf` only by predicates of `PureExpr`,
+such as `y > 0`. -/
+def pureData (Rf : List Refinement) (d : Data) : Bool :=
+  d.ctors.all fun c => Rf.all fun q =>
+    q.1 != c.1 || Inox.Input.pureExprCheck q.2.2.1 q.2.2.2
+
+/-- The datatypes of `pureData` whose fields, as those of the datatypes they reach, are of integers,
+Booleans, strings, reals, bit vectors, such datatypes, and tuples, sets and maps of these. -/
+def wfNames (Rf : List Refinement) (D : List Data) : List Id :=
+  Inox.Bridge.fieldNames (D.filter (pureData Rf))
+
+/-- The datatypes of `ns` have fields of `fieldTyN ns` and are of `pureData`, so their typing is
+well-founded (`has_type_wf_r`). -/
+def wfDatas (Rf : List Refinement) (D : List Data) (ns : List Id) : Bool :=
+  Inox.Bridge.fieldDataN ns D && D.all fun d => !ns.contains d.name || pureData Rf d
+
+/-- The sorts of the query whose typing is well-founded: those of `wfNames`. -/
 def qdOf (R : InputRead) (r : TermSteps) (L : Link) (s : Id) : Bool :=
-  (L.refinements R).all (fun r => Inox.Input.pureExprCheck r.2.2.1 r.2.2.2) &&
-    Inox.Bridge.simpleDataN (Inox.Bridge.simpleNames (dataOf r)) (dataOf r) &&
-    (Inox.Bridge.simpleNames (dataOf r)).contains s && (findData (dataOf r) s).isSome
+  let ns := wfNames (L.refinements R) (dataOf r)
+  wfDatas (L.refinements R) (dataOf r) ns && ns.contains s && (findData (dataOf r) s).isSome
 
 
 /-- Where its body without the checks of the refinements of its result is lowered to `b'`, so is
@@ -5384,45 +5396,10 @@ def guardCalls : Nat → Expr → List (Id × Id)
   | _, .Forall _ (.Implies g _) => (guardCall g).toList
   | _, _ => []
 
-/-- The sort of Logos of a parameter of the type `T` whose values a typing symbol guards, and the
-kind of these values: a type of `keptTy`, and the datatype that `μ` pairs with a datatype without
-function values in it, of the sorts of `qd`, where `T` is one of these or refines one. -/
-def guardedSort (S : LSig) (μ : List (Ty × Id)) (qd : Id → Bool) : Ty → Option (Ty × LK)
-  | .ADTType s Ts =>
-    if S.dsorts s (erase_all Ts) && closedTys Ts then
-      (μ.find? fun (U, t) => Inox.Lowered.tyEq 100 U (.ADTType s Ts) && qd t).map
-        fun (_, s') => (.ADTType s' [], .data (S.instOf s (erase_all Ts)))
-    else none
-  | .RefinementType _ U _ => guardedSort S μ qd U
-  | T => if keptTy T then some (T, primK T) else none
-
 /-- The typing symbol `g` of `tys` is one of the type `T`, at a kind without function values. -/
 def tyGuard (tys : List (Id × LK × Ty)) (T : Ty) (g : Id) : Bool :=
   match tys.find? (·.1 == g) with
   | some (_, k, T') => k.noFn && k.plain && Inox.Lowered.tyEq 100 T' T
-  | _ => false
-
-/-- The sort of Logos of a parameter of a type `T` of sets or maps whose values a typing symbol
-guards, and the kind of these values: sets of primitive values, of a type without its refinements,
-and maps of such values, whose keys are of a type without refinements, so that an entry of the
-default value of the map is of its type. -/
-def guardedColl : Ty → Option (Ty × LK)
-  | .SetType A => (collPrim (stripRefs A)).map fun p => (.SetType (stripRefs A),
-    .mset (some (stripRefs A)) p.lk)
-  | .MapType A B => match collKey A, collPrim (stripRefs B) with
-    | some p, some q => some (.MapType A (stripRefs B),
-      .mmap (some A) (some (stripRefs B)) p.lk q.lk)
-    | _, _ => none
-  | _ => none
-
-/-- The typing symbol `g` of `tys` is one of the type `T` of sets or maps of primitive values, at a
-kind of these. -/
-def collGuard (tys : List (Id × LK × Ty)) (T : Ty) (g : Id) : Bool :=
-  match tys.find? (·.1 == g) with
-  | some (_, k, T') => (match k with
-    | .mset _ e => e.primLike
-    | .mmap _ _ a b => a.primLike && b.primLike
-    | _ => false) && Inox.Lowered.tyEq 100 T' T
   | _ => false
 
 /-- The sort of a parameter of a type `T` of function values whose values a typing symbol guards, the
@@ -5440,10 +5417,11 @@ def elemGuard (tys : List (Id × LK × Ty)) (T : Ty) (ge : Ty → Option (Ty × 
 
 /-- The parameter of the type `T` of a quantifier of the input, under the name `x`, as the query
 has it, with its kind and the typing symbol that guards it: at the sort that `T` is lowered to
-(`ge`, for the types of elements, or `guardedSort`, `guardedTup`, `guardedFn`, `guardedColl`),
-guarded, where `γ` has a typing symbol of `T` for `x`, or as `dataParam` has it, without a guard. -/
+(`ge`, for the types of elements, or `guardedTup`, for dependent tuples, or `guardedFn`, for function
+values), guarded, where `γ` has a typing symbol of `T` for `x`, or as `dataParam` has it, without a
+guard. -/
 def guardedParam (S : LSig) (M : List (Id × List Ty × Id)) (tys : List (Id × LK × Ty))
-    (μ : List (Ty × Id)) (qd : Id → Bool) (ge : Ty → Option (Ty × LK)) (γ : List (Id × Id)) (x : Id) (T : Ty) :
+    (ge : Ty → Option (Ty × LK)) (γ : List (Id × Id)) (x : Id) (T : Ty) :
     Option (Param × LK × Option Id) :=
   match γ.find? fun e => e.1 == x && elemGuard tys T ge e.2, ge T with
   | some (_, g), some (T', k) => if closedIn 100 [] T then some (.Param x T', k, some g) else none
@@ -5451,21 +5429,17 @@ def guardedParam (S : LSig) (M : List (Id × List Ty × Id)) (tys : List (Id × 
   match γ.find? fun e => e.1 == x && tyGuard tys T e.2 with
   | some (_, g) =>
     if closedIn 100 [] T then
-      (((guardedSort S μ qd T).or (guardedTup T)).or (guardedFn S T)).map fun (T', k) => (.Param x T', k, some g)
+      ((guardedTup T).or (guardedFn S T)).map fun (T', k) => (.Param x T', k, some g)
     else none
-  | none => match γ.find? fun e => e.1 == x && collGuard tys T e.2 with
-    | some (_, g) =>
-      if closedIn 100 [] T then (guardedColl T).map fun (T', k) => (.Param x T', k, some g)
-      else none
-    | none => (dataParam S.wraps S.qfn M S.instOf x T).map fun (p, k) => (p, k, none)
+  | none => (dataParam S.wraps S.qfn M S.instOf x T).map fun (p, k) => (p, k, none)
 
 /-- `guardedParam` of each parameter. -/
 def guardedParams (S : LSig) (M : List (Id × List Ty × Id)) (tys : List (Id × LK × Ty))
-    (μ : List (Ty × Id)) (qd : Id → Bool) (ge : Ty → Option (Ty × LK)) (γ : List (Id × Id)) :
+    (ge : Ty → Option (Ty × LK)) (γ : List (Id × Id)) :
     List Param → List Id → Option (List Param × List LK × List (Option Id))
   | [], [] => some ([], [], [])
   | .Param _ T :: ps, x :: xs =>
-    match guardedParam S M tys μ qd ge γ x T, guardedParams S M tys μ qd ge γ ps xs with
+    match guardedParam S M tys ge γ x T, guardedParams S M tys ge γ ps xs with
     | some (p, k, g), some (ps', ks, gs) => some (p :: ps', k :: ks, g :: gs)
     | _, _ => none
   | _, _ => none
@@ -5482,11 +5456,10 @@ as Inox states a quantifier over refinements, or over datatypes with refined fie
 invariants (`lowerForallR` guards one over a refinement of the integers by its predicates instead).
 The parameters without a typing symbol in the query (`γ`) are those that `lowerForallD` allows. -/
 def lowerForallG (S : LSig) (lc : List Param → Expr → Option Id) (M : List (Id × List Ty × Id))
-    (tys : List (Id × LK × Ty)) (μ : List (Ty × Id)) (qd : Id → Bool)
-    (ge : Ty → Option (Ty × LK)) (γ : List (Id × Id)) (n : Nat) (Γ : Id → Option (Expr × LK)) (ps : List Param) (b : Expr) (xs : List Id) :
-    Option Expr :=
+    (tys : List (Id × LK × Ty)) (ge : Ty → Option (Ty × LK)) (γ : List (Id × Id)) (n : Nat)
+    (Γ : Id → Option (Expr × LK)) (ps : List Param) (b : Expr) (xs : List Id) : Option Expr :=
   if S.urefs.isEmpty && S.tenv.isEmpty then
-    match guardedParams S M tys μ qd ge γ ps xs with
+    match guardedParams S M tys ge γ ps xs with
     | some (ps', ks, gs) =>
       if (guardsE (param_ids ps') gs).isEmpty || !decide (param_ids ps').Nodup then none
       else (atK (lower S lc n (forallsCtx Γ (param_ids ps) (param_ids ps') ks) b) .prim).map
@@ -5608,24 +5581,6 @@ def lowerConsWBy (rfm : LSig → (Id → Option (Expr × LK)) → List Param →
   | some c' => weakOk L 4 c' (lamSub L q')
   | none => false
 
-/-- The sorts of the query over which a quantifier may range where a typing symbol guards it: those
-of a well-founded typing (`qdOf`) whose values are integers, Booleans and values of such
-datatypes. -/
-def guardedSorts (R : InputRead) (r : TermSteps) (L : Link) (s : Id) : Bool :=
-  let S := plainDatas (dataOf r)
-  qdOf R r L s && S.contains s && S.all (plainData (dataOf r) S)
-
-/-- The datatypes of the elements of the parameters that typing symbols guard: those of `elemData`
-whose values Inox types as `OfTy` does, matched with a sort of `guardedSorts`. -/
-def Link.guardData (L : Link) (R : InputRead) (r : TermSteps) (s : Id) : Bool :=
-  L.elemData R s && tcvTy R.sorts (tcvSorts R.ctors R.sorts) (.ADTType s []) &&
-    guardedSorts R r L (lowData L.μ s [])
-
-/-- The datatypes of the elements of the parameters that typing symbols guard: those of `guardData`,
-and those, at type arguments, that are lowered along the types of their fields. -/
-def Link.guardDs (L : Link) (R : InputRead) (r : TermSteps) : Insts :=
-  { L.ins R with has := L.guardData R r, rich := L.richAt R }
-
 /-- The instances of datatypes of `kd` that `chk` accepts, where it is given the instances that it
 accepts. -/
 def Link.instFix (L : Link) (chk : (Id → List Ty → Bool) → Id → List Ty → Bool) :
@@ -5639,19 +5594,21 @@ are of `ok`. -/
 def fieldsAll (R : InputRead) (s : Id) (tps : List Ty) (ok : List Ty → Bool) : Bool :=
   R.ctors.all fun | .Constructor c s0 _ => s0 != s || ok (fieldsAt R.ctors R.sorts s tps c)
 
-/-- The datatypes, at type arguments, of the keys of maps: the types of their fields are of
-`keyTyOk`, and the constructors of the datatype of the query that they are lowered to are those of
-their constructors. -/
-def Link.keyData (L : Link) (R : InputRead) (r : TermSteps) (s : Id) (tps : List Ty) : Bool :=
-  L.kdOk R && L.instFix (fun dk s tps => fieldsAll R s tps (keyTysOk L.τs dk) &&
+/-- The datatypes, at type arguments, that are lowered along the types of their fields, whose values in
+the query are all what a value of the input is lowered to: the types of their fields are of `upTy`,
+and the constructors of the datatype of the query are those of their constructors. -/
+def Link.upKd (L : Link) (R : InputRead) (r : TermSteps) (s : Id) (tps : List Ty) : Bool :=
+  L.kdOk R && L.instFix (fun dk s tps => fieldsAll R s tps (upTys L.τs dk) &&
     (dataOf r).all fun d => d.name != lowData L.μ s tps || d.ctors.all fun p =>
       R.ctors.any fun | .Constructor c _ _ => (match lookup_ctor R.ctors c with
           | .Ok (.Constructor c0 s0 _) => c0 == c && s0 == s
           | _ => false) && (L.sig R).ctors c (erase_all tps) == some p.1) s tps
 
-/-- The datatypes, at type arguments, whose fields have maps of keys of `keyTyOk`. -/
-def Link.mapData (L : Link) (R : InputRead) (r : TermSteps) (s : Id) (tps : List Ty) : Bool :=
-  L.kdOk R && L.instFix (fun md s tps => fieldsAll R s tps (mapsKeysOk L.τs (L.keyData R r) md)) s tps
+/-- The datatypes, at type arguments, whose values in the query are all what a value of the input is
+lowered to: those of `upKd`, and those of `elemData` that `lowM` pairs with a datatype of the query. -/
+def Link.upData (L : Link) (R : InputRead) (r : TermSteps) (s : Id) (tps : List Ty) : Bool :=
+  L.upKd R r s tps || tps.isEmpty && L.elemData R s && (lowM R r L).any fun (s0, Ts, s') =>
+    s0 == s && Ts.isEmpty && s' == lowData L.μ s []
 
 /-- The sort of a parameter of a type `T` of elements (`ekOf`) whose values a typing symbol guards,
 and the kind of these values: the type that `T` is lowered to (`lowTy`), whose values the program of
@@ -5660,13 +5617,11 @@ the query types with an answer, as its datatypes have fields refined only by pre
 def Link.guardElem (L : Link) (R : InputRead) (r : TermSteps) (T : Ty) : Option (Ty × LK) :=
   let D := dataOf r
   let A := lowTy L.τs L.μ T
-  match ekOf L.τ (L.guardDs R r) T with
+  match ekOf L.τ (L.witDs R) T with
   | some k =>
-    if ekTyOk D L.τ L.τs L.μ T && mapKeysOk L.τs (L.keyData R r)
-          (fun s tps => !L.richAt R s tps || L.mapData R r s tps) T &&
-        Inox.Bridge.fieldTyN (Inox.Bridge.simpleNames D) A &&
-        (L.refinements R).all (fun r => Inox.Input.pureExprCheck r.2.2.1 r.2.2.2) &&
-        Inox.Bridge.simpleDataN (Inox.Bridge.simpleNames D) D && foDataCheck D
+    if ekTyOk D L.τ L.τs L.μ T && upTy L.τs (L.upData R r) T && (L.symTy R T).isSome &&
+        Inox.Bridge.fieldTyN (wfNames (L.refinements R) D) A &&
+        wfDatas (L.refinements R) D (wfNames (L.refinements R) D) && foDataCheck D
     then some (A, k) else none
   | none => none
 
@@ -5678,7 +5633,7 @@ def lowerConsW (R : InputRead) (r : TermSteps) (L : Link) (M : List (Id × List 
   lowerConsWBy (fun S => lowerForallR S L.lamCode 1000) R L M gs cs q' ||
     (let γ := guardCalls 100 q'
      !γ.isEmpty && lowerConsWBy (fun S => orRf
-      (lowerForallG S L.lamCode M L.tys L.μ (guardedSorts R r L) (L.guardElem R r) γ 1000)
+      (lowerForallG S L.lamCode M L.tys (L.guardElem R r) γ 1000)
       (lowerForallR S L.lamCode 1000)) R L M gs cs q')
 
 /-- `lowerOk` up to the guards of the quantifiers of the query: `lowerConsW` of the constraints of

@@ -3,6 +3,7 @@ import Inox.Alpha
 import Inox.Joined.AlphaTypes
 import Inox.Joined.ContractDefs
 import Inox.Joined.Read
+import Inox.Joined.UpTypes
 import Inox.Joined.LamTR
 import Inox.Joined.LamInstances
 import Inox.Joined.ClassTypes
@@ -2471,9 +2472,20 @@ def collKeyss (ss : List ADTSort) (tc : List Id) : List Ty → Bool
 end
 
 /-- The type of the parameter of the typing symbol of the type `T`, where the symbol says that the
-lowerings that it holds of are of this type (`Mng.ty`): for the types of `collKeys`. -/
+lowerings that it holds of are of this type (`Mng.ty`): for the types of `collKeys`, and for the types
+of elements, where a value of the parameter is one of the type (`upTy`) but for the datatypes in it, so
+that the symbol can guard quantifiers (`guardUp_ek`). -/
 def Link.symTy (L : Link) (R : InputRead) (T : Ty) : Option Ty :=
-  if collKeys R.sorts (tcvSorts R.ctors R.sorts) T then some (lowTy L.τs L.μ T) else none
+  if collKeys R.sorts (tcvSorts R.ctors R.sorts) T ||
+      (ekOf L.τ (L.ds R) T).isSome && upTy L.τs (fun _ _ => true) T then
+    some (lowTy L.τs L.μ T)
+  else none
+
+theorem symTy_eq {L : Link} {R : InputRead} {T A : Ty} (h : L.symTy R T = some A) :
+    A = lowTy L.τs L.μ T := by
+  unfold Link.symTy at h
+  split at h <;> cases h
+  rfl
 
 /-- What the typing symbol `t` of the query means (`typingGB`). -/
 def Link.mng (L : Link) (R : InputRead) (t : Id) : Mng :=

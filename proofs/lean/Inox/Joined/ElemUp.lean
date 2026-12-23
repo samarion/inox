@@ -1,7 +1,8 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Joined.ForallData
 import Inox.Joined.ElemLow
-import Inox.Lowered.RightNorm
+import Inox.Joined.UpTypes
+import Inox.Lowered.CanonK
 
 /-!
 # Every value of the type of an element is what a value of the input is lowered to
@@ -9,8 +10,7 @@ import Inox.Lowered.RightNorm
 The elements of a set of the query, and the keys and the values of its maps, are of the type `lowTy`
 that the type `A` of the input is lowered to. Each value of this type is what some value of the input
 is lowered to at the kind of `A` (`ek_up`), as each value of the datatypes that wrap the values of
-type parameters is, and of those of the sorts that are matched with a datatype (`DataUp`). So the keys
-of the maps of a value of the query are distinct, and are what values are lowered to (`entries_ek`).
+type parameters is, and of those of the sorts that are matched with a datatype (`DataUp`).
 -/
 
 namespace Inox.Joined
@@ -28,24 +28,6 @@ structure DataUp (O : Oracle) (P : Program) (K : CMap) (C : Codes) (CT : DCodes)
     O.has_type P E w (.ADTType (lowData M s Us) []) = true → ∃ x, FoV x ∧ VK K C e x w CT
   wrap : ∀ a c s, τ.lookup a = some c → τs.lookup a = some s → ∀ E w,
     O.has_type P E w (.ADTType s []) = true → ∃ i tps, w = .ADTV c tps [.IntV i]
-
-mutual
-/-- The type `A` of elements holds no rounding modes, whose bit-vectors aren't all codes of one, its
-type parameters have a datatype, and its datatypes are of `dk`. -/
-def upTy (τs : List (Id × Id)) (dk : Id → List Ty → Bool) : Ty → Bool
-  | .RoundingModeType => false
-  | .TypeParameter a => (τs.lookup a).isSome
-  | .ADTType s Us => dk s Us
-  | .RefinementType _ T _ => upTy τs dk T
-  | .TupleType Ts => upTys τs dk Ts
-  | .SetType A => upTy τs dk A
-  | .MapType A B => upTy τs dk A && upTy τs dk B
-  | _ => true
-/-- `upTy` of each type. -/
-def upTys (τs : List (Id × Id)) (dk : Id → List Ty → Bool) : List Ty → Bool
-  | [] => true
-  | T :: Ts => upTy τs dk T && upTys τs dk Ts
-end
 
 /-- Lists of values that values are related to. -/
 theorem exists_preimages {R : Value → Value → Prop} : ∀ {ws : List Value},
@@ -310,56 +292,6 @@ theorem ekOfs_elKs {τ : List (Id × Id)} {ds : Insts} {E : Id → Bool}
     simp only [ekOfs] at h
     split at h <;> cases h
     next hk hks => simp only [elKs, ekOf_elK hdE hk, ekOfs_elKs hdE hks, Bool.and_self]
-end
-
-/-- A lookup of the key of an entry finds its value, where the keys have distinct normal forms. -/
-theorem mget_of_nodup {a b d : Value} : ∀ {es : List MapEntry},
-    ((map_keys es).map canonD).Nodup → MapEntry.MapEntry a b ∈ es → mget es d a = b
-  | .MapEntry a' b' :: es, hn, hm => by
-    simp only [map_keys, List.map_cons, List.nodup_cons, List.mem_map, not_exists, not_and] at hn
-    rcases List.mem_cons.mp hm with he | hm
-    · cases he; simp [mget, keyCls, clsVal, entryKey, entryVal]
-    · have hne : canonD a' ≠ canonD a := fun h => hn.1 a (mem_keys.mpr ⟨b, hm⟩) h.symm
-      have := mget_of_nodup (d := d) hn.2 hm
-      simp only [mget, keyCls, List.filter_cons, entryKey, hne, decide_false, Bool.false_eq_true,
-        ite_false] at this ⊢
-      exact this
-
-section
-variable {O : Oracle} {P PW : Program} {K : CMap} {C : Codes} {CT : DCodes}
-  {τ τs : List (Id × Id)} {ds : Insts} {E : Id → Bool} {dk : Id → List Ty → Bool} {M : List (Ty × Id)}
-  {n : Nat}
-
-/-- **The entries of a map of the type of an element have distinct keys, which are what values are
-lowered to.** -/
-theorem entries_ek (hO : O.Sound) (hTW : O.TypingWF PW) (hD : DataUp O P K C CT τ τs ds dk M n)
-    (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d) (hE : ElCtors E K.kinds)
-    (hdE : ∀ s Us e, ekOf τ ds (.ADTType s Us) = some e → elK E e = true)
-    (hne : ∀ c, sort_equality P c = none) {A B : Ty} {k : LK} (hk : ekOf τ ds A = some k)
-    (hu : upTy τs dk A = true) {env : Env} {kt vt : Ty} {es : List MapEntry} {d : Value}
-    (hsz : sizeOf (Value.MapV kt vt es d) ≤ n)
-    (hw : O.has_type P env (.MapV kt vt es d) (.MapType (lowTy τs M A) B) = true) :
-    ∀ a b, MapEntry.MapEntry a b ∈ es → (∃ x, FoV x ∧ VK K C k x a CT) ∧ mget es d a = b := by
-  obtain ⟨_, _, _, _, he, -, -, -, hes, fuel, hn⟩ := (has_type_map hO hTW).mp hw
-  cases he
-  have hA := fun a ha => let ⟨b, hm⟩ := mem_keys.mp ha
-    ek_up hO hTW hD hK hE.fo (fun s Us e h => elK_foK (hdE s Us e h)) hk hu (by
-      have := sizeOf_entries hm
-      simp only [entKey, Value.MapV.sizeOf_spec] at this hsz
-      omega) (hes a b hm).1
-  have hel := ekOf_elK hdE hk
-  classical
-  rw [distinct_of_eq hO (κ := canonD)
-    (fun a ha => by
-      obtain ⟨x, -, r⟩ := hA a ha
-      exact foV_noClo (vk_foV hE hel r))
-    (fun a ha b hb => by
-      obtain ⟨x, -, r⟩ := hA a ha
-      obtain ⟨y, -, q⟩ := hA b hb
-      exact (eqC2_low hO hK hE hne hel r q).1 fuel)] at hn
-  simp only [Result.Ok.injEq, decide_eq_true_eq] at hn
-  exact fun a b hm => ⟨hA a (mem_keys.mpr ⟨b, hm⟩), mget_of_nodup hn hm⟩
-
 end
 
 end Inox.Joined

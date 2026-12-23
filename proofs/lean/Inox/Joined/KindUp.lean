@@ -1,16 +1,13 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.GuardRight
+import Inox.Joined.ElemOfTy
 
 /-!
 # The values of datatypes with fields of any type of elements
 
 The values of a datatype at type arguments whose constructors have fields of kinds of elements
-(`KindsA`), such as sets and maps, are lowered along the types of these fields. What `GuardRight` and
-`KeyUp` need of the datatypes in a type holds of such datatypes, by induction on the size of the
-values: the values that Inox types are of `OfTy` (`kind_ofTy`), the values of the query are what
-values are lowered to (`kind_up`), where the constructors of the query are those of the input, what
-keys are lowered to is told apart by the SMT values (`kind_key`), and a value of the query with the
-SMT value of what a value is lowered to is what the value is lowered to (`kind_right`).
+(`KindsA`), such as sets and maps, are lowered along the types of these fields. By induction on the
+size of the values, those that Inox types are of `OfTy` (`kind_ofTy`), and those of the query are what
+values are lowered to (`kind_up`), where the constructors of the query are those of the input.
 -/
 
 namespace Inox.Joined
@@ -70,7 +67,7 @@ variable [FunTyping] [FunCodes]
 section
 variable {D : List Data} {K : CMap} {C : Codes} {CT : DCodes} {O : Oracle}
   {τ τs : List (Id × Id)} {dom : Id → List Ty → Bool} {nm : Id → List Ty → Id}
-  {dk md : Id → List Ty → Bool} {M : List (Ty × Id)} {cs : List Constructor} {ss : List ADTSort}
+  {dk : Id → List Ty → Bool} {M : List (Ty × Id)} {cs : List Constructor} {ss : List ADTSort}
 
 /-- The values that Inox gives a datatype of `dom` are of it for `OfTy`. -/
 theorem kind_ofTy {P : Program} (hO : O.Sound) (hTW : O.TypingWF P)
@@ -146,38 +143,6 @@ theorem kind_ctor
   rw [hc0] at hf
   exact ⟨fs, d, i, fs', hlc, by rw [ekOfs_kindInsts]; exact hks, hf, hn, hfs, hok⟩
 
-/-- What the keys of the datatypes of `dk`, whose fields are of types of keys, are lowered to is told
-apart by its SMT value. -/
-theorem kind_key (hD : DataOk D) (hF : FoData D)
-    (hA : KindsA cs ss K.kinds τ dom (fun s tps => nm s (erase_all tps)) (fun _ => none))
-    (hDA : DataTyA cs ss D K.name τ τs M dom)
-    (hdk : ∀ s Us, dom s Us = true → dk s Us = true → ∀ c fs,
-      lookup_ctor cs c = .Ok (.Constructor c s fs) → keyTysOk τs dk (fieldsAt cs ss s Us c) = true) :
-    ∀ n, DataKey D K C CT τ (kindInsts dom nm) dk M n
-  | 0 => fun _ _ _ _ _ _ _ h _ => absurd h (Nat.not_lt_zero _)
-  | n + 1 => fun s Us e he hk x b hs hx => by
-    obtain ⟨hd, rfl⟩ := ekOf_kind he
-    cases vk_data.mp hx with
-    | @mk c c' tps tps' tps0 ks xs bs hc hks hr =>
-    obtain ⟨fs, d, i, fs', hlc, hek, hf, hn, hfs, hok⟩ := kind_ctor hA hDA hd hc hks
-    obtain ⟨h1, h2⟩ := keys_right hD hF (kind_key hD hF hA hDA hdk n) hek hok (hdk s Us hd hk c fs hlc)
-      (fun y hy => by
-        have := List.sizeOf_lt_of_mem hy
-        simp only [Value.ADTV.sizeOf_spec] at hs
-        omega) (vks_rels.mpr hr)
-    refine ⟨.adt h1, fun a ha ht => ?_⟩
-    cases a <;> simp only [HasV] at ha
-    rename_i c2 tps2 as
-    obtain ⟨rfl, d2, i2, fs2, hf2, hn2, has⟩ := ha
-    obtain ⟨rfl, hl⟩ := trV_adt_ctor hD hf2 ht
-    rw [hf] at hf2; cases hf2
-    rw [hfs] at has
-    have has := hasVs_iff.mp has
-    have hlen : bs.length = as.length := by
-      rw [has.length_eq, lowTys_length, ← (Inox.Lowered.vks_length (vks_rels.mpr hr)).1,
-        ← (Inox.Lowered.vks_length (vks_rels.mpr hr)).2, ekOfs_length hek]
-    simp only [canonD, h2 as has (hl hlen)]
-
 /-- The values of the query of the datatypes of `dk`, whose constructors are those that the
 constructors of the input are lowered to, with fields of types of `upTy`, are what values of the
 input are lowered to. -/
@@ -219,51 +184,6 @@ theorem kind_up {PW : Program} (hO : O.Sound) (hTW : O.TypingWF PW) {Rf : List R
         simp only [Value.ADTV.sizeOf_spec] at hs
         omega) ht
     exact ⟨.ADTV c (erase_all Us) xs, .adt hx, vk_data.mpr (.mk hc hkk (vks_rels.mp hv))⟩, hwrap⟩
-
-/-- The values of the query of the datatypes of `md`, whose fields have maps of keys of `keyTyOk`,
-with the SMT value of what a value of the input is lowered to, are what this value is lowered to. -/
-theorem kind_right {PW : Program} (hO : O.Sound) (hTW : O.TypingWF PW) (hD : DataOk D) (hF : FoData D)
-    {Rf : List Refinement} {eqs : List Equation} {extra : List FunDef} {fe : FunctionEquality}
-    (hA : KindsA cs ss K.kinds τ dom (fun s tps => nm s (erase_all tps)) (fun _ => none))
-    (hDA : DataTyA cs ss D K.name τ τs M dom)
-    (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d) {E : Id → Bool}
-    (hE : ElCtors E K.kinds)
-    (hdE : ∀ s Us e, ekOf τ (kindInsts dom nm) (.ADTType s Us) = some e → elK E e = true)
-    (hne : ∀ c, sort_equality (programWithR D Rf eqs extra fe) c = none)
-    (hL : ElLow D K C CT cs ss τ τs (kindInsts dom nm) M)
-    (hkey : ∀ n, DataKey D K C CT τ (kindInsts dom nm) dk M n)
-    (hup : ∀ n, DataUp O (programWithR D Rf eqs extra fe) K C CT τ τs (kindInsts dom nm) dk M n)
-    (hmd : ∀ s Us, dom s Us = true → md s Us = true → ∀ c fs,
-      lookup_ctor cs c = .Ok (.Constructor c s fs) →
-        mapsKeysOk τs dk md (fieldsAt cs ss s Us c) = true) :
-    ∀ n, DataRight D K C CT O (programWithR D Rf eqs extra fe) cs ss τ (kindInsts dom nm) md M n
-  | 0 => fun _ _ _ _ _ _ _ _ _ h => absurd h (Nat.not_lt_zero _)
-  | n + 1 => fun s Us e he hm v v' w E' hs hv hk ht hw hwt => by
-    obtain ⟨hd, rfl⟩ := ekOf_kind he
-    obtain ⟨c1, ys, fs1, _, _, _, rfl, hc1, -, hys⟩ := ofTy_adt hv
-    cases vk_data.mp hk with
-    | @mk _ c' _ tps' tps0 ks _ vs' hc hks hr =>
-    obtain ⟨fs, d, i, fs', hlc, hek, hf, hn, hfs, hok⟩ := kind_ctor hA hDA hd hc hks
-    obtain ⟨c2, tps2, ws, c0, fields, s0, tparams, inv, eq, rfl, hlc', -, -, hpv, -⟩ :=
-      (Inox.Lowered.has_type_adt hO hTW).mp hwt
-    simp only [HasV] at hw
-    obtain ⟨rfl, d2, i2, fs2, hf2, hn2, hws⟩ := hw
-    obtain ⟨rfl, hl⟩ := trV_adt_ctor hD hf2 ht
-    rw [hf] at hf2; cases hf2
-    have hlc2 := lookup_ctor_ofR Rf hf
-    rw [show lookup_ctor _ c' = _ from hlc'] at hlc2; cases hlc2
-    have hts := paramsTyped_plain hO hTW hpv
-    rw [hfs] at hts hws
-    have hws := hasVs_iff.mp hws
-    have hlen : vs'.length = ws.length := by
-      rw [hws.length_eq, lowTys_length, ← (Inox.Lowered.vks_length (vks_rels.mpr hr)).1,
-        ← (Inox.Lowered.vks_length (vks_rels.mpr hr)).2, ekOfs_length hek]
-    exact vk_data.mpr (.mk hc hks (vks_rels.mp (eks_right hO hTW hD hF
-      (kind_right hO hTW hD hF hA hDA hK hE hdE hne hL hkey hup hmd n) hkey (hup n) hE hdE hK hne
-      hL hek hok (hmd s Us hd hm c1 fs hlc) (fun y hy => by
-        have := List.sizeOf_lt_of_mem hy
-        simp only [Value.ADTV.sizeOf_spec] at hs
-        omega) hys (vks_rels.mpr hr) (hl hlen) hws hts)))
 
 end
 

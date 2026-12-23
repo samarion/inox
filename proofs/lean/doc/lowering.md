@@ -180,16 +180,16 @@ side the quantifier is on.
   the SMT value of a lowering of a value of the type (`typingGS`), and a value of a plain sort
   (`plainQField`) is given by its SMT value (`trV_inj_plain`), so `w` is that lowering.
   One rule covers every type of elements (`Link.guardElem`, `guardUp_ek`): refinements, datatypes
-  at type arguments, type parameters, and tuples, sets and maps of these, at any depth. The value
-  `v` of the type and `w` are related by the kind of the type (`ek_right`), by induction on the
-  type: tuples by their components, sets by their members, and maps by their lookups, as equal SMT
-  maps give the same value at each key. The keys of `w` are what values are lowered to
-  (`entries_ek`), and the keys of the maps are of types whose values are told apart by their SMT
-  values (`keyTyOk`).
-  Of the datatypes in the type, the rule asks that their values are what the values of the input
-  are lowered to (`DataRight`, `DataKey`, `DataUp`). For those that are lowered along the types of
-  their fields (`Link.kd`), whose fields may have sets and maps in them, that follows from the rule
-  for the types of the fields, by induction on the size of the value (`KindRight`, `GuardLink`).
+  at type arguments, type parameters, and tuples, sets and maps of these, at any depth. The typing
+  symbol holds of a value `v` whose lowering has the normal form of `w` (`typingGB_typed`,
+  `Link.symTy`). As `w` is of the type of the query, it is also what some value `x` is lowered to
+  (`ek_up`). Values lowered to values of one normal form have one normal form themselves
+  (`vk_keepsD`), so `v` has that of `x`, and is lowered to `w` too (`vk_leftD`). The rule doesn't
+  look into the values, so it asks nothing of the elements of sets or of the keys of maps.
+  Of the types, it asks only that every value of the type of the query is what a value of the type is
+  lowered to (`upTy`). For the datatypes that are lowered along the types of their fields
+  (`Link.kd`), that follows from the types of the fields, by induction on the size of the value
+  (`kind_up`, `Link.upKd`).
 - **A quantifier that fails** has a witness, a value of the types of its parameters, so the guard
   only has to hold of a value of the type. `typedGuardsOk` takes any conjunction of assumptions
   that `unfTypingOk` accepts of one of the parameters, for quantifiers of Boolean bodies
