@@ -3,6 +3,7 @@ import Inox.FnApplyBack
 import Inox.FnAdmit
 import Inox.LambdaBack
 import Inox.Joined.ClassKinds
+import Inox.Joined.FnArgs
 
 /-!
 # The encoded program admits the closures of its lambdas
@@ -111,13 +112,27 @@ theorem has_type_back (hO : O.Sound) (hT : O.Answered) (hR : O.Respects)
   have e1 : erase_all (O.resolve_all [] ts) = ts := by
     rw [Inox.Bridge.resolve_all_empty hO, erase_all_ib hts]
   have e2 : erase (O.resolve [] u) = u := by rw [Inox.Bridge.resolve_empty hO, erase_ib hu]
-  refine FnTyping.fn_typed_back hO hT hs ⟨?_, ?_, args, res⟩ (applyBack_ev hT hR ha hr) hp ?_ h1 h2
+  have hb := applyBack_ev hT hR ha hr
+  have hcg : O.congruent Ps f = true := by
+    cases f with
+    | ClosureV ps b e =>
+      refine hT.detC _ _ (congruent_ib hO hT hts (hp.trans e1) fun qa hqa vs n r e hv => ?_)
+      obtain ⟨vs', hv', hR⟩ := args.fwd vs hv
+      obtain ⟨m, r', e', hR'⟩ := hb.hope _ _ hR n r (hqa.apply_hopeful e)
+      obtain rfl := relE_ib hR'
+      have ht := (fht_with hO hT h1 hT.hopeful_consistentC e').2 hv'
+      rw [(hT.so hO).has_type _ _ _ _ (hT.wf (q := .has_type ..) ht)] at ht
+      cases u <;> simp [intOrBool] at hu <;> cases r <;> simp at ht
+      · exact .inl ⟨_, rfl⟩
+      · exact .inr ⟨_, rfl⟩
+    | _ => exact hp.elim
+  refine FnTyping.fn_typed_back hO hT hs ⟨?_, ?_, args, res⟩ hb hp ?_ h1 h2 hcg
   · simpa only [env_types, env_vars, e1] using args
   · simpa only [env_types, env_vars, e2] using res
   · simpa only [env_types, Inox.Bridge.resolve_empty hO] using hadm
 
 section
-variable {G : List (Ty × Kind)}
+variable {G : List (Ty × Kind)} {L : List LambdaEntry}
 
 open Classical in
 /-- **The oracle of the encoded program admits the closures of an encoded lambda** of integer and
@@ -126,10 +141,10 @@ that it captures relate to values of the input, of which `Q` holds, and the clos
 lambda of the input at such values are admitted. -/
 theorem encOracle_closure (hO : O.Sound) (hT : O.Answered) (hR : O.Respects) (hne : Ps ≠ P)
     (hs : FnTyping.SameFns Ps P)
-    (ha : ∀ ks k f f', Rel (encOracle O Ps P N R E T0 Ko S G) P N R E T0 Ko S (.fn ks k) f f' →
-      FnTyping.ApplyBack (encOracle O Ps P N R E T0 Ko S G) Ps P
-        (fun vs vs' => Rel (encOracle O Ps P N R E T0 Ko S G) P N R E T0 Ko S (.tuple ks) (.TupleV vs) (.TupleV vs'))
-        (Rel (encOracle O Ps P N R E T0 Ko S G) P N R E T0 Ko S k) f f')
+    (ha : ∀ ks k f f', Rel (encOracle O Ps P N R E T0 Ko S G L) P N R E T0 Ko S (.fn ks k) f f' →
+      FnTyping.ApplyBack (encOracle O Ps P N R E T0 Ko S G L) Ps P
+        (fun vs vs' => Rel (encOracle O Ps P N R E T0 Ko S G L) P N R E T0 Ko S (.tuple ks) (.TupleV vs) (.TupleV vs'))
+        (Rel (encOracle O Ps P N R E T0 Ko S G L) P N R E T0 Ko S k) f f')
     {ts : List Ty} {u : Ty} (hts : ∀ T ∈ ts, intOrBool T = true) (hu : intOrBool u = true)
     (hm : (.FunctionType ts u, .fn (ts.map ibKind) (ibKind u)) ∈ G)
     {Te : Nat → Ty → Prop} {cl w : Bool} {Γ : Id → Option Kind} {ps ps' : List Param}
@@ -143,23 +158,23 @@ theorem encOracle_closure (hO : O.Sound) (hT : O.Answered) (hR : O.Respects) (hn
       ∃ v v', lookup_var vars' x = .Ok v' ∧ Q x v ∧ RelE O P N R E T0 Ko S kx v v')
     (hadm : ∀ vars, (∀ x kx, Γ x = some kx → occurs_free x (.Lambda ps body) = true →
         ∃ v, lookup_var vars x = .Ok v ∧ Q x v) →
-      admitted (encOracle O Ps P N R E T0 Ko S G) Ps (.FunctionType ts u) (.ClosureV ps body (.Env [] vars)) = true)
-    (h1 : (encOracle O Ps P N R E T0 Ko S G).function_has_type P (.Env [] [])
+      admitted (encOracle O Ps P N R E T0 Ko S G L) Ps (.FunctionType ts u) (.ClosureV ps body (.Env [] vars)) = true)
+    (h1 : (encOracle O Ps P N R E T0 Ko S G L).function_has_type P (.Env [] [])
       (.ClosureV ps' body' (.Env [] vars')) ts u = true)
-    (h2 : (encOracle O Ps P N R E T0 Ko S G).function_terminates P (.Env [] [])
+    (h2 : (encOracle O Ps P N R E T0 Ko S G L).function_terminates P (.Env [] [])
       (.ClosureV ps' body' (.Env [] vars')) ts = true)
-    (hc : admissible (encOracle O Ps P N R E T0 Ko S G) P (.FunctionType ts u)
+    (hc : admissible (encOracle O Ps P N R E T0 Ko S G L) P L (.FunctionType ts u)
       (.ClosureV ps' body' (.Env [] vars')) = true) :
-    admitted (encOracle O Ps P N R E T0 Ko S G) P (.FunctionType ts u)
+    admitted (encOracle O Ps P N R E T0 Ko S G L) P (.FunctionType ts u)
       (.ClosureV ps' body' (.Env [] vars')) = true := by
   have hO1 := encOracle_sound (Ps := Ps) (P := P) (N := N) (R := R) (E := E) (T0 := T0) (Ko := Ko)
-    (S := S) (G := G) hO hT hR hne
+    (S := S) (G := G) (L := L) hO hT hR hne
   have hT1 := encOracle_answered (Ps := Ps) (P := P) (N := N) (R := R) (E := E) (T0 := T0) (Ko := Ko)
-    (S := S) (G := G) hO hT hR hne
+    (S := S) (G := G) (L := L) hO hT hR hne
   have hR1 := encOracle_respects (Ps := Ps) (P := P) (N := N) (R := R) (E := E) (T0 := T0) (Ko := Ko)
-    (S := S) (G := G) hO hT hR hne
+    (S := S) (G := G) (L := L) hO hT hR hne
   have hrel := rel_oracle (encOracle_same (Ps := Ps) (P := P) (N := N) (R := R) (E := E) (T0 := T0)
-    (Ko := Ko) (S := S) (G := G) hO) (P := P) (N := N) (R := R) (E := E) (T0 := T0) (Ko := Ko) (S := S)
+    (Ko := Ko) (S := S) (G := G) (L := L) hO) (P := P) (N := N) (R := R) (E := E) (T0 := T0) (Ko := Ko) (S := S)
   have hte : erase_all ts = ts := erase_all_ib hts
   have her : erase (.FunctionType ts u) = .FunctionType ts u := by simp only [erase, hte, erase_ib hu]
   have hr0 : O.resolve [] (.TupleType ts) = .TupleType ts := by
@@ -167,7 +182,7 @@ theorem encOracle_closure (hO : O.Sound) (hT : O.Answered) (hR : O.Respects) (hn
     exact this
   obtain ⟨vars, hq, hf⟩ := lambda_back he (tys := []) (tys' := []) (vars' := vars') hTy
     (by rw [hps, hr0]; simp only [erase, hte]; exact hArg) hcap
-  have hf1 : RelE (encOracle O Ps P N R E T0 Ko S G) P N R E T0 Ko S (.fn (ts.map ibKind) (ibKind u))
+  have hf1 : RelE (encOracle O Ps P N R E T0 Ko S G L) P N R E T0 Ko S (.fn (ts.map ibKind) (ibKind u))
       (.ClosureV ps body (.Env [] vars)) (.ClosureV ps' body' (.Env [] vars')) := by
     obtain ⟨g, hg, e⟩ := hf
     exact ⟨g, hrel ▸ hg, e⟩

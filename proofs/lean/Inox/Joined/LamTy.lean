@@ -710,7 +710,7 @@ theorem admissible_closed_lam {O : Oracle} (_hO : O.Sound) {P : Program} {ps : L
     (hpi : (param_types ps).all intOrBool = true) (hsc : Inox.Scoped.inScope (param_ids ps) b = true)
     (hpe : erase_all (param_types ps) = erase_all Ts)
     (hty : type_of P [] [] (zip_params (param_ids ps) (param_types ps)) b = some (erase U)) :
-    admissible O P (.FunctionType Ts U) (.ClosureV ps b (.Env [] vs)) = true := by
+    admissible O P (O.lambdas P) (.FunctionType Ts U) (.ClosureV ps b (.Env [] vs)) = true := by
   have hnf : ∀ x, occurs_free x (.Lambda ps b) = false := by
     intro x
     simp only [occurs_free, occurs_free_params_ib ps x hpi, Bool.false_or, Bool.and_eq_false_iff,
@@ -775,7 +775,7 @@ theorem admissible_lam_gt {O : Oracle} (hO : O.Sound) {P : Program} {ps : List P
       value_type O P gt v = some t ∧ ctx_type Γ x = some t ∧ Inox.QEquiv.capOk O P gt v = true)
     (hty : type_of P gt [] (append_params (zip_params (param_ids ps) (param_types ps)) Γ) b =
       some (erase U)) :
-    admissible O P (.FunctionType Ts U) (.ClosureV ps b (.Env [] vs)) = true := by
+    admissible O P (O.lambdas P) (.FunctionType Ts U) (.ClosureV ps b (.Env [] vs)) = true := by
   have hfree : ∀ x, occurs_free x (.Lambda ps b) = true → x ∉ param_ids ps ∧ occurs_free x b = true := by
     intro x hx
     simp only [occurs_free, occurs_free_params_ib ps x hpi, Bool.false_or, Bool.and_eq_true,
@@ -836,7 +836,7 @@ theorem admissible_lam {O : Oracle} (hO : O.Sound) {P : Program} {ps : List Para
       value_type O P [] v = some t ∧ ctx_type Γ x = some t ∧ Inox.QEquiv.capOk O P [] v = true)
     (hty : type_of P [] [] (append_params (zip_params (param_ids ps) (param_types ps)) Γ) b =
       some (erase U)) :
-    admissible O P (.FunctionType Ts U) (.ClosureV ps b (.Env [] vs)) = true :=
+    admissible O P (O.lambdas P) (.FunctionType Ts U) (.ClosureV ps b (.Env [] vs)) = true :=
   admissible_lam_gt hO (by simp [instances_ok]) hpi hpe hvs hty
 
 theorem ctx_type_ints (x : Id) : ∀ (xs : List Id), x ∈ xs →
@@ -860,7 +860,7 @@ theorem admissible_int_lam {O : Oracle} (hO : O.Sound) {P : Program} {ps : List 
       ∃ i, lookup_var vs x = .Ok (.IntV i))
     (hty : type_of P [] [] (append_params (zip_params (param_ids ps) (param_types ps))
       (xs.map fun y => Param.Param y .IntegerType)) b = some (erase U)) :
-    admissible O P (.FunctionType Ts U) (.ClosureV ps b (.Env [] vs)) = true := by
+    admissible O P (O.lambdas P) (.FunctionType Ts U) (.ClosureV ps b (.Env [] vs)) = true := by
   refine admissible_lam hO hpi hpe (fun x hxp hxb => ?_) hty
   have hx : x ∈ xs := by
     have := Inox.Scoped.free_of_inScope hsc hxb
@@ -880,7 +880,7 @@ theorem admissible_int_lam_gt {O : Oracle} (hO : O.Sound) {P : Program} {ps : Li
       ∃ i, lookup_var vs x = .Ok (.IntV i))
     (hty : type_of P gt [] (append_params (zip_params (param_ids ps) (param_types ps))
       (xs.map fun y => Param.Param y .IntegerType)) b = some (erase U)) :
-    admissible O P (.FunctionType Ts U) (.ClosureV ps b (.Env [] vs)) = true := by
+    admissible O P (O.lambdas P) (.FunctionType Ts U) (.ClosureV ps b (.Env [] vs)) = true := by
   refine admissible_lam_gt hO hgt hpi hpe (fun x hxp hxb => ?_) hty
   have hx : x ∈ xs := by
     have := Inox.Scoped.free_of_inScope hsc hxb

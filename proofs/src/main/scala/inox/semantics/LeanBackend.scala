@@ -160,7 +160,7 @@ object LeanBackend {
       "all-check" -> "termination_by (sizeOf vs, 0)",
       "bag-check" -> "termination_by (sizeOf xs, 0)",
       "map-check" -> "termination_by (sizeOf xs, 0)",
-      "captured-check" -> "termination_by (sizeOf bs, 0)")
+      "captured-typed" -> "termination_by (sizeOf bs, 0)")
   }
 
   /** The functions of Inox's semantics whose termination Lean isn't shown yet: the oracle gives
@@ -180,14 +180,20 @@ object LeanBackend {
   val questions: Set[String] = Set(
     "has-type", "params-have-types", "sigma-has-type", "map-has-type", "bag-has-type", "all-have-type", "have-types",
     "holds", "invariant-holds", "function-has-type", "pi-has-type", "function-terminates", "pi-terminates",
-    "prop-holds", "prop-fails", "fails", "ext-equal", "assumption-holds", "assumption-fails")
+    "congruent", "same-value", "prop-holds", "prop-fails", "fails", "ext-equal", "assumption-holds", "assumption-fails")
 
   private class Writer(spec: Spec, measures: Map[String, String], assumed: Set[String], questionNames: Set[String]) {
-    /** The functions that quantify and are defined in terms of themselves: an oracle gives them. */
+    /** The functions that quantify and are defined in terms of themselves, without a measure, and
+      * the questions: an oracle gives them. A call to a function that the oracle gives anyway is no
+      * recursion. */
     val oracle: Set[String] = {
-      val groups = components[Function](spec.functions, f => calls(f).flatMap(spec.functionsByName.get))
+      val oracleGiven = assumed ++ declared ++ questionNames.filter(spec.functionsByName.contains)
+      val groups = components[Function](spec.functions,
+        f => calls(f).filterNot(oracleGiven).flatMap(spec.functionsByName.get))
       val recursive = groups.filter(g => g.size > 1 || calls(g.head).contains(g.head.name)).flatten.map(_.name).toSet
-      (spec.noncomputable & recursive) ++ assumed ++ declared
+      // a recursive function that quantifies, of a measure, is defined (its quantifiers by
+      // classical choice): Lean sees that it terminates
+      ((spec.noncomputable & recursive) -- measures.keySet) ++ oracleGiven
     }
 
     /** The parameters of the semantics: the functions that it declares without defining them. The

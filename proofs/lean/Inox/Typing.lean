@@ -77,12 +77,13 @@ end
 there. -/
 theorem Oracle.TypingWF.admitted {O : Oracle} {P : Program} (hT : O.TypingWF P) (t : Ty)
     (ps : List Param) (b : Expr) (e : Env) :
-    Inox.Semantics.admitted O P t (.ClosureV ps b e) = Inox.Semantics.admissible O P t (.ClosureV ps b e) := by
+    Inox.Semantics.admitted O P t (.ClosureV ps b e) =
+      Inox.Semantics.admissible O P (O.lambdas P) t (.ClosureV ps b e) := by
   simp [Inox.Semantics.admitted, hT.admits]
 
 /-- An admitted value is admissible, whatever the oracle admits. -/
 theorem admissible_of_admitted {O : Oracle} {P : Program} {t : Ty} {v : Value}
-    (h : Inox.Semantics.admitted O P t v = true) : Inox.Semantics.admissible O P t v = true := by
+    (h : Inox.Semantics.admitted O P t v = true) : Inox.Semantics.admissible O P (O.lambdas P) t v = true := by
   simp only [Inox.Semantics.admitted, Bool.and_eq_true] at h; exact h.1
 
 
@@ -1761,6 +1762,95 @@ theorem pi_terminates_of_body (hO : O.Sound) {P : Program} {env : Env} {ps : Lis
     (hb : ∀ (qa : Question → Bool) env', ∃ fuel, 0 ≤ fuel ∧ ∃ r, eval_with O qa P true fuel env' body = .Ok r) :
     O.pi_terminates P env (.ClosureV ps body cenv) qs = true :=
   hO.det (pi_terminates_of_body_det hlen hb)
+
+theorem bind_all_stuck_of_length : ∀ (ids : List Id) (vs : List Value), vs.length ≠ ids.length →
+    bind_all ids vs = .Stuck
+  | [], [], h => absurd rfl h
+  | x :: ids, v :: vs, h => by
+    simp only [bind_all, bind_all_stuck_of_length ids vs (by simpa using h)]
+  | [], _ :: _, _ => by simp [bind_all]
+  | _ :: _, [], _ => by simp [bind_all]
+
+theorem all_same_values_with_length {qa : Question → Bool} {P : Program} :
+    ∀ (xs ys : List Value), all_same_values_with O qa P xs ys = true → xs.length = ys.length
+  | [], [], _ => rfl
+  | _ :: xs, _ :: ys, h => by
+    simp only [all_same_values_with, Bool.and_eq_true] at h
+    simp [all_same_values_with_length xs ys h.2]
+  | [], _ :: _, h => by simp [all_same_values_with] at h
+  | _ :: _, [], h => by simp [all_same_values_with] at h
+
+/-- A closure applies alike to lists of arguments of the same length, where its body evaluates
+alike in all environments. -/
+theorem apply_with_const {qa : Question → Bool} {P : Program} {ps : List Param} {body : Expr}
+    {cenv : Env} (hb : ∀ n env env', eval_with O qa P true n env body = eval_with O qa P true n env' body)
+    {vs ws : List Value} (hl : vs.length = ws.length) (n : Int) :
+    apply_with O qa P true n (.ClosureV ps body cenv) vs =
+      apply_with O qa P true n (.ClosureV ps body cenv) ws := by
+  obtain ⟨tys, vars⟩ := cenv
+  simp only [apply_with]
+  split
+  · rfl
+  · by_cases hv : vs.length = (param_ids ps).length
+    · obtain ⟨bs, hbs⟩ := bind_all_of_length _ vs hv
+      obtain ⟨bs', hbs'⟩ := bind_all_of_length _ ws (hl ▸ hv)
+      rw [hbs, hbs']
+      exact hb _ _ _
+    · rw [bind_all_stuck_of_length _ vs hv, bind_all_stuck_of_length _ ws (hl ▸ hv)]
+
+/-- A value of an application of a closure is one of its body, in some environment. -/
+theorem apply_with_ok_body {qa : Question → Bool} {P : Program} {ps : List Param} {body : Expr}
+    {cenv : Env} {vs : List Value} {n : Int} {x : Value}
+    (h : apply_with O qa P true n (.ClosureV ps body cenv) vs = .Ok x) :
+    ∃ m env, eval_with O qa P true m env body = .Ok x := by
+  obtain ⟨tys, vars⟩ := cenv
+  simp only [apply_with] at h
+  split at h
+  · cases h
+  · split at h
+    · exact ⟨_, _, h⟩
+    · cases h
+    · cases h
+
+/-- A closure whose body evaluates alike in all environments, to values that are equal to
+themselves, is congruent. -/
+theorem congruent_of_const_det {P : Program} {ps : List Param} {body : Expr} {cenv : Env}
+    (hb : ∀ (qa : Question → Bool) n env env',
+      eval_with O qa P true n env body = eval_with O qa P true n env' body)
+    (hx : ∀ (qa : Question → Bool), (∀ r γ, O.Det r γ → qa r = γ) → ∀ n env x,
+      eval_with O qa P true n env body = .Ok x → qa (.same_value P x x) = true) :
+    O.Det (.congruent P (.ClosureV ps body cenv)) true := by
+  apply Oracle.Det.step; intro qa hqa
+  simp only [Oracle.rhsWith, decide_eq_true_eq]
+  intro vs ws
+  by_cases hl : all_same_values_with O qa P vs ws = true
+  · have happ := apply_with_const (cenv := cenv) (ps := ps) (hb qa) (all_same_values_with_length vs ws hl)
+    by_cases hex : ∃ n x, apply_with O qa P true n (.ClosureV ps body cenv) vs = .Ok x
+    · obtain ⟨n, x, h⟩ := hex
+      obtain ⟨m, env, he⟩ := apply_with_ok_body h
+      have hw : apply_with O qa P true n (.ClosureV ps body cenv) ws = .Ok x := (happ n) ▸ h
+      simp only [Bool.or_eq_true, decide_eq_true_eq]
+      exact .inr (.inr ⟨n, x, x, by simp [h, hw, hx qa hqa m env x he]⟩)
+    · simp only [Bool.or_eq_true, decide_eq_true_eq]
+      refine .inr (.inl fun n x => ?_)
+      have h1 : ¬ apply_with O qa P true n (.ClosureV ps body cenv) vs = .Ok x := fun h => hex ⟨n, x, h⟩
+      have h2 : ¬ apply_with O qa P true n (.ClosureV ps body cenv) ws = .Ok x := fun h =>
+        hex ⟨n, x, (happ n).trans h⟩
+      simp [h1, h2]
+  · simp [hl]
+
+/-- A closure whose body is a literal or an error, which reads no assumption, is congruent. -/
+theorem congruent_of_inert_det (hO : O.Sound) {P : Program} {ps : List Param} {body : Expr}
+    {cenv : Env} (hb : inert_expr body = true) :
+    O.Det (.congruent P (.ClosureV ps body cenv)) true := by
+  apply congruent_of_const_det
+  · intro qa n env env'
+    cases body <;> simp only [inert_expr, Bool.false_eq_true] at hb <;> simp [eval_with]
+  · intro qa hqa n env x h
+    cases body <;> simp only [inert_expr, Bool.false_eq_true] at hb <;>
+      simp only [eval_with, Result.Ok.injEq, reduceCtorEq] at h <;> subst h <;>
+      exact hqa _ _ (Oracle.Det.leaf fun _ _ => by
+        simp only [Oracle.rhsWith, decide_eq_true_eq]; exact ⟨0, by rw [hO.value_eq]; simp⟩)
 
 /-- Whether the function types of a program are partial (`PartialFunctions`), so that a function
 type has values whatever its result type. -/

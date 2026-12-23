@@ -413,13 +413,13 @@ def SortsChecked (O : Oracle) (Ps P : Program) (N : Names) (S : Sig) (T0 : Nat �
 private theorem fields_typed {κ : Nat → Kind} {D : Nat → Prop} {G : Id → List Ty → Kind → Prop}
     {tps : List Id} {args : List Ty} (ha : erase_all args = args) {m : Nat}
     (ih : ∀ {T : Ty} {k : Kind}, Checked S T0 κ D G T k → erase T = T → ∀ {v v' : Value},
-      sizeOf v' < m → Rel O P N R E T0 Ko S k v v' → value_checks O P gt (encTy N T) v' = true →
+      sizeOf v' < m → Rel O P N R E T0 Ko S k v v' → value_checks O P gt (O.lambdas P) (encTy N T) v' = true →
       O.has_type P (.Env [] []) v' (encTy N T) = true) :
     ∀ {ps : List Param} {ks : List Kind} {vs vs' : List Value},
       (∀ p ∈ ps, erase (paramTy p) = paramTy p) →
       List.Forall₂ (fun p k => Checked S T0 κ D G (fieldAt tps args (paramTy p)) k) ps ks →
       Rel O P N R E T0 Ko S (.tuple ks) (.TupleV vs) (.TupleV vs') → (∀ v' ∈ vs', sizeOf v' < m) →
-      values_check O P gt (erase_all (subst_types (zip_params tps (encTys N args))
+      values_check O P gt (O.lambdas P) (erase_all (subst_types (zip_params tps (encTys N args))
         (param_types (encParams N ps)))) vs' = true →
       List.Forall₂ (fun v' p => O.has_type P (.Env [] []) v' (encTy N (fieldAt tps args (paramTy p))) = true)
         vs' ps
@@ -446,9 +446,9 @@ private theorem fields_typed {κ : Nat → Kind} {D : Nat → Prop} {G : Id → 
 /-- A value of a sort that checks is built by a constructor of the sort, at the type arguments, with
 fields that check. -/
 theorem adt_checks {s c : Id} {tparams : List Id} {tps vtps : List Ty} {xs : List Value}
-    (hs : SortDef P s tparams) (h : value_checks O P gt (.ADTType s tps) (.ADTV c vtps xs) = true) :
+    (hs : SortDef P s tparams) (h : value_checks O P gt (O.lambdas P) (.ADTType s tps) (.ADTV c vtps xs) = true) :
     ∃ fields, CtorDef P c s fields ∧ vtps = erase_all tps ∧
-      values_check O P gt (erase_all (subst_types (zip_params tparams tps) (param_types fields))) xs = true := by
+      values_check O P gt (O.lambdas P) (erase_all (subst_types (zip_params tparams tps) (param_types fields))) xs = true := by
   cases P with
   | Program fs cs ss is eqs ft =>
   obtain ⟨s3, eqf, hs⟩ := hs
@@ -474,10 +474,10 @@ theorem checked_typed {κ : Nat → Kind} {D : Nat → Prop} {G : Id → List Ty
     (hW : HasWrap N eq P) (hD : ∀ i, D i → ElemTy O P (encTy N (T0 i)))
     (hG : SortsChecked O Ps P N S T0 κ D G)
     (hR : ∀ i, Checked S T0 κ D G (T0 i) (κ i) → ∀ v v', R i v v' →
-      value_checks O P gt (encTy N (T0 i)) v' = true →
+      value_checks O P gt (O.lambdas P) (encTy N (T0 i)) v' = true →
       O.has_type P (.Env [] []) v' (encTy N (T0 i)) = true) :
     ∀ (m : Nat) {T : Ty} {k : Kind}, Checked S T0 κ D G T k → erase T = T → ∀ {v v' : Value},
-      sizeOf v' < m → Rel O P N R E T0 Ko S k v v' → value_checks O P gt (encTy N T) v' = true →
+      sizeOf v' < m → Rel O P N R E T0 Ko S k v v' → value_checks O P gt (O.lambdas P) (encTy N T) v' = true →
       O.has_type P (.Env [] []) v' (encTy N T) = true := by
   intro m
   induction m with
@@ -589,7 +589,7 @@ theorem elems_ownedC {κ : Nat → Kind} {D : Nat → Prop} {G : Id → List Ty 
     (hx : Checked S T0 κ D G (T0 i) (κ i)) (hi : D i) :
     OwnedC O P N (elems O Ps P N T0 Ko S κ) T0 i := by
   have stage : ∀ n gt i, Checked S T0 κ D G (T0 i) (κ i) → ∀ v v', stage O Ps P N T0 Ko S κ n i v v' →
-      value_checks O P gt (encTy N (T0 i)) v' = true →
+      value_checks O P gt (O.lambdas P) (encTy N (T0 i)) v' = true →
       O.has_type P (.Env [] []) v' (encTy N (T0 i)) = true := by
     intro n
     induction n with

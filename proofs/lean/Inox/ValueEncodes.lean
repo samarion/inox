@@ -116,8 +116,8 @@ theorem tyEnc_ex {N : Names} {t : Ty} (h : encTy N (erase t) = erase t ∨ noBag
 section
 variable {O : Oracle} {P : Program} {gt : List Instance}
 
-private theorem all_check_mem {t : Ty} : ∀ {xs : List Value}, all_check O P gt t xs = true →
-    ∀ x ∈ xs, value_checks O P gt t x = true
+private theorem all_check_mem {t : Ty} : ∀ {xs : List Value}, all_check O P gt (O.lambdas P) t xs = true →
+    ∀ x ∈ xs, value_checks O P gt (O.lambdas P) t x = true
   | [], _, _, h => by simp at h
   | y :: ys, h, x, hx => by
     simp only [all_check, Bool.and_eq_true] at h
@@ -125,8 +125,8 @@ private theorem all_check_mem {t : Ty} : ∀ {xs : List Value}, all_check O P gt
     · exact h.1
     · exact all_check_mem h.2 x hx
 
-theorem bag_check_mem {t : Ty} : ∀ {xs : List BagEntry}, bag_check O P gt t xs = true →
-    ∀ x n, BagEntry.BagEntry x n ∈ xs → value_checks O P gt t x = true
+theorem bag_check_mem {t : Ty} : ∀ {xs : List BagEntry}, bag_check O P gt (O.lambdas P) t xs = true →
+    ∀ x n, BagEntry.BagEntry x n ∈ xs → value_checks O P gt (O.lambdas P) t x = true
   | [], _, _, _, h => by simp at h
   | .BagEntry y m :: ys, h, x, n, hx => by
     simp only [bag_check, Bool.and_eq_true] at h
@@ -135,8 +135,8 @@ theorem bag_check_mem {t : Ty} : ∀ {xs : List BagEntry}, bag_check O P gt t xs
     · exact h.1
     · exact bag_check_mem h.2 x n hx
 
-private theorem map_check_mem {k w : Ty} : ∀ {xs : List MapEntry}, map_check O P gt k w xs = true →
-    ∀ a b, MapEntry.MapEntry a b ∈ xs → value_checks O P gt k a = true ∧ value_checks O P gt w b = true
+private theorem map_check_mem {k w : Ty} : ∀ {xs : List MapEntry}, map_check O P gt (O.lambdas P) k w xs = true →
+    ∀ a b, MapEntry.MapEntry a b ∈ xs → value_checks O P gt (O.lambdas P) k a = true ∧ value_checks O P gt (O.lambdas P) w b = true
   | [], _, _, _, h => by simp at h
   | .MapEntry y z :: ys, h, a, b, hx => by
     simp only [map_check, Bool.and_eq_true] at h
@@ -145,8 +145,8 @@ private theorem map_check_mem {k w : Ty} : ∀ {xs : List MapEntry}, map_check O
     · exact h.1
     · exact map_check_mem h.2 a b hx
 
-theorem values_check_mem : ∀ {ts : List Ty} {xs : List Value}, values_check O P gt ts xs = true →
-    ts.length = xs.length ∧ ∀ p ∈ ts.zip xs, value_checks O P gt p.1 p.2 = true
+theorem values_check_mem : ∀ {ts : List Ty} {xs : List Value}, values_check O P gt (O.lambdas P) ts xs = true →
+    ts.length = xs.length ∧ ∀ p ∈ ts.zip xs, value_checks O P gt (O.lambdas P) p.1 p.2 = true
   | [], [], _ => ⟨rfl, by simp⟩
   | [], _ :: _, h => by simp [values_check] at h
   | _ :: _, [], h => by simp [values_check] at h
@@ -163,7 +163,7 @@ theorem values_check_mem : ∀ {ts : List Ty} {xs : List Value}, values_check O 
 theorem captured_check_lookup {e : Expr} : ∀ {seen : List Id} {bs : List Binding},
     captured_check O P gt e seen bs = true → ∀ x v, mem_id x seen = false →
     occurs_free x e = true → lookup_var bs x = .Ok v →
-    ∃ t, value_type O P gt v = some t ∧ value_checks O P gt (erase t) v = true
+    ∃ t, value_type O P gt v = some t ∧ value_checks O P gt (O.lambdas P) (erase t) v = true
   | seen, [], _, x, v, _, _, hl => by simp [lookup_var] at hl
   | seen, .Binding y w :: rest, h, x, v, hs, hx, hl => by
     simp only [captured_check] at h

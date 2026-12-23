@@ -174,7 +174,8 @@ theorem Coverage.oneWay {C : Coverage} (hC : C.Ok) {O : Oracle} {Ps P : Program}
       O.has_type Ps (.Env [] []) v (elemTy C.elems i) = true →
         O.has_type P (.Env [] []) v' (encTy C.names (elemTy C.elems i)) = true)
     (how : ∀ i ∈ C.own, OwnedC O P C.names R (elemTy C.elems) i)
-    (ha : ∀ t k, C.FnsAt O t k → Admits O Ps P C.names R E (elemTy C.elems) Ko C.sig.sig t k) :
+    (ha : ∀ t k, C.FnsAt O t k → CongrFwd O Ps P C.names R E (elemTy C.elems) Ko C.sig.sig t k ∧
+      Admits O Ps P C.names R E (elemTy C.elems) Ko C.sig.sig t k) :
     OneWay O Ps P C.names R E (elemTy C.elems) Ko C.sig.sig := by
   rintro Te k t t' ⟨L, hm, rfl⟩ tys tys' hT
   have h := List.all_eq_true.1 ((Bool.and_eq_true _ _).mp hC.2.2.2.2.2).1 _ hm
@@ -239,18 +240,18 @@ checks. -/
 theorem Coverage.admits {C : Coverage} (hC : C.Ok) {O : Oracle} {Ps P : Program}
     {R : Nat → Value → Value → Prop} {E : Nat → Value → Value → Bool} {Ko : Value → Prop}
     (hO : O.Sound) (hT : O.Answered) (hR : O.Respects) (hne : Ps ≠ P)
-    (hT0 : ∀ i, erase (elemTy C.elems i) = elemTy C.elems i)
+    {L : List LambdaEntry} (hT0 : ∀ i, erase (elemTy C.elems i) = elemTy C.elems i)
     (hfwd : ∀ t k, (t, k) ∈ C.fnKinds → erase t = t → ∀ f, O.has_type Ps (.Env [] []) f t = true →
       ∃ f', Encoded.Rel O P C.names R E (elemTy C.elems) Ko C.sig.sig k f f' ∧
-        admissible O P (encTy C.names t) f' = true)
+        admissible O P L (encTy C.names t) f' = true)
     (hlit : ∀ i b w, constVal b = some (w, elemKindAt C.sig i) → R i w w) {t : Ty} {k : Kind}
-    (h : C.FnsAt (encOracle O Ps P C.names R E (elemTy C.elems) Ko C.sig.sig C.fnKinds) t k) :
-    Admits (encOracle O Ps P C.names R E (elemTy C.elems) Ko C.sig.sig C.fnKinds) Ps P C.names R E
+    (h : C.FnsAt (encOracle O Ps P C.names R E (elemTy C.elems) Ko C.sig.sig C.fnKinds L) t k) :
+    Admits (encOracle O Ps P C.names R E (elemTy C.elems) Ko C.sig.sig C.fnKinds L) Ps P C.names R E
       (elemTy C.elems) Ko C.sig.sig t k := by
   have hO1 := encOracle_sound (P := P) (N := C.names) (R := R) (E := E) (T0 := elemTy C.elems)
-    (Ko := Ko) (S := C.sig.sig) (G := C.fnKinds) hO hT hR hne
+    (Ko := Ko) (S := C.sig.sig) (G := C.fnKinds) (L := L) hO hT hR hne
   obtain ⟨hm, he, Te, tys, tys', ts, u, ks, k', hTy, rfl, rfl, hc⟩ := h
-  have e : ∀ ts u, (encOracle O Ps P C.names R E (elemTy C.elems) Ko C.sig.sig C.fnKinds).resolve tys
+  have e : ∀ ts u, (encOracle O Ps P C.names R E (elemTy C.elems) Ko C.sig.sig C.fnKinds L).resolve tys
       (.FunctionType ts u) = .FunctionType _ _ := fun ts u => hO1.resolve _ _
   rw [e] at hm he ⊢
   obtain ⟨-, -, h3⟩ := C.fnKinds_sound hC hm

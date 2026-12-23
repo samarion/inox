@@ -20,13 +20,14 @@ open Inox.Semantics Inox.Bags Inox.Typing Inox.Encoded Inox.Input Inox.Joined
 section
 variable {O : Oracle} {L : BagLink} {C : Coverage} {R0 Re : InputRead}
 
-/-- The oracle of the encoded input. -/
-noncomputable def fnOracle (O : Oracle) (C : Coverage) (R0 Re : InputRead) : Oracle :=
+/-- The oracle of the encoded input, of the lambdas `L`. -/
+noncomputable def fnOracle (O : Oracle) (C : Coverage) (R0 Re : InputRead) (L : List LambdaEntry) :
+    Oracle :=
   encOracle O R0.program Re.program C.names (relOf O C R0 Re) (fun _ => veq O R0.program)
-    (elemTy C.elems) (fun _ => False) C.sig.sig C.fnKinds
+    (elemTy C.elems) (fun _ => False) C.sig.sig C.fnKinds L
 
 /-- What a solution of the encoded input takes of the elements of bags and of the functions of the input:
-the elements that relate and type check are typed, and each function of the types that quantifiers
+the encodings of functions have equal results at equal arguments (`congr`), the elements that relate and type check are typed, and each function of the types that quantifiers
 range over has an encoding that type checks. -/
 structure FnsEncoded (O : Oracle) (C : Coverage) (R0 Re : InputRead) (plain : Ty → Prop) : Prop where
   keeps : Keeps O Re.program plain
@@ -38,27 +39,29 @@ structure FnsEncoded (O : Oracle) (C : Coverage) (R0 Re : InputRead) (plain : Ty
   elems : ∀ i, C.sig.sig.quant i = true → ∀ v v', relOf O C R0 Re i v v' →
     O.has_type R0.program (.Env [] []) v (elemTy C.elems i) = true →
       O.has_type Re.program (.Env [] []) v' (encTy C.names (elemTy C.elems i)) = true
+  congr : ∀ t k, (t, k) ∈ C.fnKinds → CongrFwd O R0.program Re.program C.names (relOf O C R0 Re)
+    (fun _ => veq O R0.program) (elemTy C.elems) (fun _ => False) C.sig.sig t k
   own : ∀ i ∈ C.own, OwnedC O Re.program C.names (relOf O C R0 Re) (elemTy C.elems) i
 
 /-- Each function of the input of the types that quantifiers range over has an encoding that type
 checks. -/
-def FnsForward (O : Oracle) (C : Coverage) (R0 Re : InputRead) : Prop :=
+def FnsForward (O : Oracle) (C : Coverage) (R0 Re : InputRead) (L : List LambdaEntry) : Prop :=
   ∀ t k, (t, k) ∈ C.fnKinds → erase t = t → ∀ f, O.has_type R0.program (.Env [] []) f t = true →
     ∃ f', Encoded.Rel O Re.program C.names (relOf O C R0 Re) (fun _ => veq O R0.program) (elemTy C.elems)
-      (fun _ => False) C.sig.sig k f f' ∧ admissible O Re.program (encTy C.names t) f' = true
+      (fun _ => False) C.sig.sig k f f' ∧ admissible O Re.program L (encTy C.names t) f' = true
 
 /-- A solution of the input with bags gives one of the encoded input for the oracle `fnOracle`, where
 the check holds. -/
 theorem solution_fns (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hok : C.Ok)
     (h : coverCheck L C R0 Re = true) (hne : R0.program ≠ Re.program) (htot : R0.total = Re.total)
-    (hf : FnsForward O C R0 Re) {plain : Ty → Prop} (he : FnsEncoded (fnOracle O C R0 Re) C R0 Re plain)
-    {vs : List Value} (hs : Solves O R0 vs) : ∃ vs', InputSolution (fnOracle O C R0 Re) Re vs' := by
-  have hO1 : (fnOracle O C R0 Re).Sound := encOracle_sound hO hTW hR hne
-  have hT1 : (fnOracle O C R0 Re).Answered := encOracle_answered hO hTW hR hne
-  have hR1 : (fnOracle O C R0 Re).Respects := encOracle_respects hO hTW hR hne
-  have hs1 : SameRest O (fnOracle O C R0 Re) := encOracle_same hO
-  have hrel : relOf O C R0 Re = relOf (fnOracle O C R0 Re) C R0 Re := elems_oracle hs1
-  have hveq : veq O R0.program = veq (fnOracle O C R0 Re) R0.program := veq_oracle hs1
+    {Ls : List LambdaEntry} (hf : FnsForward O C R0 Re Ls) {plain : Ty → Prop} (he : FnsEncoded (fnOracle O C R0 Re Ls) C R0 Re plain)
+    {vs : List Value} (hs : Solves O R0 vs) : ∃ vs', InputSolution (fnOracle O C R0 Re Ls) Re vs' := by
+  have hO1 : (fnOracle O C R0 Re Ls).Sound := encOracle_sound hO hTW hR hne
+  have hT1 : (fnOracle O C R0 Re Ls).Answered := encOracle_answered hO hTW hR hne
+  have hR1 : (fnOracle O C R0 Re Ls).Respects := encOracle_respects hO hTW hR hne
+  have hs1 : SameRest O (fnOracle O C R0 Re Ls) := encOracle_same hO
+  have hrel : relOf O C R0 Re = relOf (fnOracle O C R0 Re Ls) C R0 Re := elems_oracle hs1
+  have hveq : veq O R0.program = veq (fnOracle O C R0 Re Ls) R0.program := veq_oracle hs1
   obtain ⟨hF, -, hB⟩ := coverCheck_base hO1 hT1 hok h
   refine solution_of hO1 hT1 hok h ?_ (hs.sameAt (encOracle_sameAt hO hTW hR hne))
   refine C.oneWay hok hB hF (Inox.Rules.fRespects_noGraph_answered hO1 hR1 hT1) ?_ he.keeps he.plain he.elems
@@ -66,8 +69,7 @@ theorem solution_fns (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hok : 
   · simp only [FnTyping.SameFns, InputRead.program, htot]
   · have := C.admits hok hO hTW hR hne hB.erased hf
       (fun _ _ _ h => ⟨1, const_rel h⟩) (t := t) (k := k) hm
-    rw [← hrel, ← hveq]
-    exact this
+    exact ⟨he.congr t k hm.1, by rw [← hrel, ← hveq]; exact this⟩
 
 end
 
