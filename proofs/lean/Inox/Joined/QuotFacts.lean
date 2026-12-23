@@ -40,23 +40,23 @@ theorem up_ex (hK : KindTys Ps K.kinds E T σ) (hD : KindData D K E nm)
     (hsort : ∀ {c s : Id} {tps : List Ty} {ks : List LK}, K.kinds c tps = some (s, ks) →
       ctorSort Ps c = some (σ s))
     (hUp : CtorsUp D K W T nm) (hWE : ∀ s, W s = true → E s = true)
-    (hW : ∀ c θ s ks, K.kinds c θ = some (s, ks) → W s = true → ks.all (eqKind W) = true)
+    (hW : ∀ c θ s ks, K.kinds c θ = some (s, ks) → W s = true → ks.all (repKind W) = true)
     (hrep : ∀ c θ s ks vs, K.kinds c θ = some (s, ks) → W s = true → C.rep c θ vs = vs)
     (hd : ∀ v, TypedData O Ps K.kinds E v → Cd.data v)
     (hty : ∀ c s ks vs, K.kinds c (T s) = some (s, ks) → W s = true → vs.length = ks.length →
       (∀ p ∈ vs.zip (ks.map (Inox.Lowered.kindTy σ T)), HasE O Ps p.2 p.1) →
         ∃ env args, O.has_type Ps env (.ADTV c (T s) vs) (.ADTType (σ s) args) = true) :
-    ∀ n : Nat, (∀ (k : LK) (v' : Value), sizeOf v' < n → eqKind W k = true →
+    ∀ n : Nat, (∀ (k : LK) (v' : Value), sizeOf v' < n → repKind W k = true →
         HasV D v' (kindLowTy nm k) → ∃ v, HasE O Ps (Inox.Lowered.kindTy σ T k) v ∧ Has K.kinds Cd k v ∧
           Own.VK K C k v v' CT ∧ RepV C.rep v v) ∧
-      ∀ (ks : List LK) (vs' : List Value), (∀ v' ∈ vs', sizeOf v' < n) → ks.all (eqKind W) = true →
+      ∀ (ks : List LK) (vs' : List Value), (∀ v' ∈ vs', sizeOf v' < n) → ks.all (repKind W) = true →
         HasVs D vs' (ks.map (kindLowTy nm)) → ∃ vs, vs.length = ks.length ∧
           (∀ p ∈ vs.zip (ks.map (Inox.Lowered.kindTy σ T)), HasE O Ps p.2 p.1) ∧
           Has K.kinds Cd (.tuple ks) (.TupleV vs) ∧ Own.VKs K C ks vs vs' CT ∧ RepVs C.rep vs vs := by
-  have hlist : ∀ n : Nat, (∀ (k : LK) (v' : Value), sizeOf v' < n → eqKind W k = true →
+  have hlist : ∀ n : Nat, (∀ (k : LK) (v' : Value), sizeOf v' < n → repKind W k = true →
         HasV D v' (kindLowTy nm k) → ∃ v, HasE O Ps (Inox.Lowered.kindTy σ T k) v ∧ Has K.kinds Cd k v ∧
           Own.VK K C k v v' CT ∧ RepV C.rep v v) →
-      ∀ (ks : List LK) (vs' : List Value), (∀ v' ∈ vs', sizeOf v' < n) → ks.all (eqKind W) = true →
+      ∀ (ks : List LK) (vs' : List Value), (∀ v' ∈ vs', sizeOf v' < n) → ks.all (repKind W) = true →
         HasVs D vs' (ks.map (kindLowTy nm)) → ∃ vs, vs.length = ks.length ∧
           (∀ p ∈ vs.zip (ks.map (Inox.Lowered.kindTy σ T)), HasE O Ps p.2 p.1) ∧
           Has K.kinds Cd (.tuple ks) (.TupleV vs) ∧ Own.VKs K C ks vs vs' CT ∧ RepVs C.rep vs vs := by
@@ -88,7 +88,7 @@ theorem up_ex (hK : KindTys Ps K.kinds E T σ) (hD : KindData D K E nm)
       hlist 0 fun _ _ h => absurd h (Nat.not_lt_zero _)⟩
   | succ n ih =>
     refine (fun h => ⟨h, hlist _ h⟩) fun k v' hn hk h => ?_
-    cases k <;> simp only [eqKind, Bool.false_eq_true] at hk <;> simp only [kindLowTy] at h
+    cases k <;> simp only [repKind, Bool.false_eq_true] at hk <;> simp only [kindLowTy] at h
     case int =>
       cases v' <;> simp only [HasV] at h
       exact ⟨_, .prim rfl, .int _, ⟨⟨_, rfl⟩, rfl⟩, .leaf rfl⟩
@@ -107,6 +107,14 @@ theorem up_ex (hK : KindTys Ps K.kinds E T σ) (hD : KindData D K E nm)
       cases v' <;> simp only [HasV] at h
       obtain ⟨rfl, rfl, h⟩ := h
       exact ⟨_, .prim (by simpa [Inox.Lowered.kindTy, prim_has_type, pow2_eq (Int.le_of_lt h.1)] using h.2), .bv h, ⟨⟨_, rfl⟩, rfl⟩, .leaf rfl⟩
+    case tuple ks =>
+      cases v' <;> simp only [HasV] at h
+      next vs' =>
+      rw [kindLowTys_map] at h
+      obtain ⟨vs, b0, b1, b2, b3, b4⟩ := ih.2 ks vs' (fun w hw => Nat.lt_of_lt_of_le
+        (Inox.Quotient.size_tuple hw) (Nat.le_of_lt_succ hn)) (repKind_tuple.symm.trans hk) h.2
+      exact ⟨.TupleV vs, .tuple (by simpa [kindTys_map] using b0) (kindTys_map (σ := σ) (D := T) ks ▸ b1),
+        b2, b3, .tuple b4⟩
     case data s =>
       cases v' <;> simp only [HasV] at h
       next c' tps vs' =>
@@ -150,8 +158,14 @@ theorem noTps_of_hasV {D : List Data} : ∀ (v : Value) (T : Ty), HasV D v T →
         simp only [noTps, List.isEmpty_nil, Bool.true_and]
         exact noTpss_of_hasVs vs _ h
     | _ => simp [HasV] at h
+  | .TupleV vs, T, h => by
+    cases T with
+    | TupleType Ts =>
+      simp only [HasV] at h
+      exact noTpss_of_hasVs vs _ h.2
+    | _ => simp [HasV] at h
   | .IntV _, _, _ | .BoolV _, _, _ | .UnitV, _, _ | .CharV _, _, _ | .RealV _ _, _, _
-  | .StringV _, _, _ | .BVV _ _ _, _, _ | .FPV _ _ _, _, _ | .RoundingModeV _, _, _ | .TupleV _, _, _
+  | .StringV _, _, _ | .BVV _ _ _, _, _ | .FPV _ _ _, _, _ | .RoundingModeV _, _, _
   | .SetV _ _, _, _ | .BagV _ _, _, _ | .MapV _ _ _ _, _, _ | .ClosureV _ _ _, _, _
   | .GenericV _ _, _, _ | .PropV _ _, _, _ => by simp only [noTps]
 /-- `noTps_of_hasV` of each value. -/
@@ -214,7 +228,7 @@ theorem own_class {c s f : Id} {tps : List Ty} {k : LK} {c' : Id} (hf : sort_equ
   have hB : BaseOk K.kinds E T := H.kinds.eqOk
   have hT : ∀ {v w}, Has K.kinds Cd (.data s) v → VK K C (.data s) v w CT → noTps w = true →
       HasV D w (.ADTType (nm s) []) := fun h1 h2 h3 =>
-    hasV_of_low (k := .data s) hB H.data H.ok h1 hs h2 h3
+    hasV_of_low (k := .data s) hB H.data H.dataOk H.ok h1 hs nofun h2 h3
   obtain ⟨y, e1, e2, e3, -⟩ := chosen_spec H.sound H.kinds H.reps H.laws hs hf hx
   obtain ⟨c1, tps1, vs, c2, tps2, tps0, ks, vs', e, rfl, k1, k2, hvs⟩ := vk_data_inv h
   cases e
@@ -239,7 +253,7 @@ theorem own_class {c s f : Id} {tps : List Ty} {k : LK} {c' : Id} (hf : sort_equ
     obtain ⟨_, _, -, -, h3, -⟩ := Inox.Quotient.least_spec H.sound H.laws (H.reps.hasS (k := .data s) hs hx)
     rwa [e1] at h3
   obtain ⟨M, hM⟩ := hv
-  have e4 := (H.keeps.el (eqKind_clK (k := .data s) H.sub hs)).eq ⟨hx, h⟩ ⟨e3, a2⟩ (hM M (Int.le_refl _))
+  have e4 := (H.keeps.el (repKind_clK (k := .data s) H.sub hs)).eq ⟨hx, h⟩ ⟨e3, a2⟩ (hM M (Int.le_refl _))
   have := eq_of_canonD_plain H.dataOk H.plain hp (hT hx h hn) (hT e3 a2 hn')
     (by simpa using e4)
   rw [a1, ← this]
@@ -313,7 +327,7 @@ theorem classOk_of {G : Graph} {q : Inox.Certify.ClassSig} {c s f : Id} {tps : L
       (H.reps.rep H.kinds hf hc (hdat hy hdy))
     obtain ⟨m, hm⟩ := hcall x y x' y' b n hx hy hvx hvy hb
     refine ⟨m, b, hm, ?_⟩
-    have e4 := (H.keeps.el (eqKind_clK (k := .data s) H.sub hs)).eq ⟨hdat hx hdx, a3⟩ ⟨hdat hy hdy, b3⟩
+    have e4 := (H.keeps.el (repKind_clK (k := .data s) H.sub hs)).eq ⟨hdat hx hdx, a3⟩ ⟨hdat hy hdy, b3⟩
       (Inox.Quotient.ve_adt_quot H.sound.toSoundRest hf hb)
     refine ⟨fun h => ?_, fun h => by rw [e4, h]; simp⟩
     rw [h] at e4

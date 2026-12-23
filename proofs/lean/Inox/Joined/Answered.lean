@@ -160,6 +160,30 @@ theorem LinkLowers.calls [Gs.Reads] [G.Reads] (H : LinkLowers Gs G O Ps P S C Cd
         fun f _ _ _ h => (by rw [hS.gfuns] at h; cases h)⟩) hp hL hE hT' (e1.trans hc)
     exact ⟨m, (e2 m).symm.trans hm⟩
 
+/-- **What a call of a function of the input is lowered to satisfies the equation of the function of the
+query**: the body of this has a value on what the arguments are lowered to, which that of the call is
+lowered to, whether the graph answers the calls of the function or not. -/
+theorem LinkLowers.body [Gs.Reads] [G.Reads] (H : LinkLowers Gs G O Ps P S C Cd CT) (hO : O.Sound) (hTW : O.TypingWF Ps)
+    (hsrc : Source Gs G O Ps P S C Cd CT) (hAp : AppsOk Gs G O Ps S C Cd CT) {f g : Id}
+    {o : Option (List Ty)} {ks : List LK} {k : LK} (hf : S.funs f o = some (g, ks, k))
+    (hn : Gs f = Option.none) {Θ : List (Id × Ty)} {tps : List Ty} {tenv : List TypeBinding}
+    {vs vs' : List Value} (hT : TyOk O Θ (.Env tenv [])) (hθ : ∀ θ, o = some θ → TysAt Θ tps θ)
+    (hv : Has S.kinds Cd (.tuple ks) (.TupleV vs)) (hvs : VKs S.cmap C ks vs vs' CT) {n : Int}
+    {v : Value} (hc : fcall Gs O Ps n f tps tenv vs = .Ok v) :
+    ∃ params' body' bs', Inox.Encoded.FunIn g [] params' body' P ∧ bind_all params' vs' = .Ok bs' ∧
+      Has S.kinds Cd k v ∧ ∃ v' m, VK S.cmap C k v v' CT ∧
+        ∀ m', m ≤ m' → feval G O P m' (.Env [] bs') body' = .Ok v' := by
+  obtain ⟨tparams, params, params', body, body1, body', hFS, hFP, hnd, hl1, hl2, hTo, hlow⟩ :=
+    H.funs f o g ks k hf hn
+  obtain ⟨hpos, bs, hbs, hbody⟩ := fcall_inv hn hFS hc
+  obtain ⟨bs', hbs', hl⟩ := bind_lowered hnd hl1 hl2 hv hvs hbs
+  obtain ⟨v1, hv1, hsame⟩ := (hTo _ (Inox.Semantics.Asm.Le.refl _) Inox.FLocal.asmC_local H.ctors.kindsIn Cd
+    (bind_types tparams tps tenv) vs bs hv hbs (n - 1)).1 v hbody
+  obtain ⟨hk, v', m, rv, hm⟩ := H.expr hO hTW hsrc hAp hlow (env' := .Env [] bs') (envOk_params hl 0)
+    (tyOk_scope (S := S.at Θ) (env := .Env tenv []) hO hT hθ) hv1
+  obtain ⟨hk, rv⟩ := sameV_back hsame hk rv
+  exact ⟨params', body', bs', hFP, hbs', hk, v', m, rv, hm⟩
+
 /-- A link that lowers the input on a graph that answers none of the functions `A` lowers it on the graph
 that answers these by their results in the input. -/
 theorem LinkLowers.answered [Gs.Reads] [G.Reads] (H : LinkLowers Gs G O Ps P S C Cd CT) (hO : O.Sound) (hTW : O.TypingWF Ps)

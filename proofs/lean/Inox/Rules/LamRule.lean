@@ -474,7 +474,7 @@ theorem failCall_spec [G.Reads] (C : RulesCtx G O P D S Γ env r Rf) : CallSpec 
     (fun p hp => by
       obtain ⟨e, he, rfl⟩ := List.mem_map.mp hp
       obtain ⟨he, hr⟩ := List.mem_filter.mp he
-      exact ⟨(C.hEB e he).1, hasBody_of_refs (C.hEB e he).2.1 (refsOf_eq_nil (by simpa using hr)),
+      exact ⟨(C.hEB e he).1, hasBody_of_unfolds (C.hEB e he).2.1 hr,
         (C.hEB e he).2.2.1⟩)
     ((funEqs r).length + 1)
 

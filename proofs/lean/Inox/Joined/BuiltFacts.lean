@@ -21,24 +21,23 @@ variable {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals} {E : Id →
 
 /-- The values of a kind whose equality is kept hold no function values. -/
 theorem no_holds (hB : BaseOk T E D) {k : LK} {v : Value} (h : Has T Cd k v) :
-    (eqKind E k = true → ∀ f, ¬ Holds v f) ∧ ∀ ks vs, k = .tuple ks → v = .TupleV vs →
-      ks.all (eqKind E) = true → ∀ w ∈ vs, ∀ f, ¬ Holds w f := by
+    repKind E k = true → ∀ f, ¬ Holds v f := by
   induction h with
-  | int | bool | real | str | bv => exact ⟨fun _ _ h => (by cases h), fun _ _ h => by cases h⟩
-  | tupleNil =>
-    exact ⟨fun h => (by simp [eqKind] at h), fun _ _ _ e _ w hw => by cases e; cases hw⟩
+  | int | bool | real | str | bv => exact fun _ _ h => by cases h
+  | tupleNil => exact fun _ f h => by cases h with | tuple h => cases h
   | tupleCons _ _ ih ihs =>
-    refine ⟨fun h => (by simp [eqKind] at h), fun ks vs e e' hk w hw f => ?_⟩
-    cases e; cases e'
-    simp only [List.all_cons, Bool.and_eq_true] at hk
-    rcases List.mem_cons.mp hw with rfl | hw
-    · exact ih.1 hk.1 f
-    · exact ihs.2 _ _ rfl rfl hk.2 w hw f
-  | data hc _ _ ih =>
-    refine ⟨fun h f hf => ?_, fun _ _ h => by cases h⟩
+    intro hk f hf
+    simp only [repKind, repKinds, Bool.and_eq_true] at hk
     cases hf with
-    | adt hw hf => exact ih.2 _ _ rfl rfl (hB _ _ _ _ hc h).1 _ hw _ hf
-  | _ => exact ⟨fun h => (by simp [eqKind] at h), fun _ _ h => by cases h⟩
+    | tuple hw hf =>
+    rcases List.mem_cons.mp hw with rfl | hw
+    · exact ih hk.1 f hf
+    · exact ihs hk.2 f (.tuple hw hf)
+  | data hc _ _ ih =>
+    intro h f hf
+    cases hf with
+    | adt hw hf => exact ih (repKind_tuple.trans (hB _ _ _ _ hc h).1) _ (.tuple hw hf)
+  | _ => exact fun h => by simp [repKind] at h
 
 end
 
@@ -137,19 +136,118 @@ theorem rep_alike {c s f : Id} {tps : List Ty} {k : LK} {c' : Id} (hf : sort_equ
   have r1 := H.reps.rep H.kinds hf hc hx
   have r2 := H.reps.rep H.kinds hf hc hm1
   obtain ⟨n, b, hb⟩ := H.laws.total c f tps x m hf r1 r2
-  have e := (H.keeps.el (eqKind_clK (k := .data s) H.sub hs)).eq ⟨hx, hv⟩ ⟨hm1, a2⟩
+  have e := (H.keeps.el (repKind_clK (k := .data s) H.sub hs)).eq ⟨hx, hv⟩ ⟨hm1, a2⟩
     (Inox.Quotient.ve_adt_quot H.sound.toSoundRest hf hb)
   refine ⟨r1, r2, n, ?_⟩
   rw [hb, e]; simp
 
 /-- Equal values of a kind whose equality is kept are lowered to the same value of a plain type. -/
-theorem lowered_same {k : LK} (hk : eqKind E k = true) {v w v' w' : Value}
+theorem lowered_same {k : LK} (hk : repKind E k = true) {v w v' w' : Value}
     (hv : Has K.kinds Cd k v) (hw : Has K.kinds Cd k w) (hv' : VK K C k v v' CT) (hw' : VK K C k w w' CT)
     (h : Veq O Ps v w true) {U : Ty} (hU : plainQField S U = true) (h1 : HasV D v' U)
     (h2 : HasV D w' U) : v' = w' := by
   obtain ⟨M, hM⟩ := h
-  have e := (H.keeps.el (eqKind_clK H.sub hk)).eq ⟨hv, hv'⟩ ⟨hw, hw'⟩ (hM M (Int.le_refl _))
+  have e := (H.keeps.el (repKind_clK H.sub hk)).eq ⟨hv, hv'⟩ ⟨hw, hw'⟩ (hM M (Int.le_refl _))
   exact eq_of_canonD_plain H.dataOk H.plain hU h1 h2 (by simpa using e)
+
+/-- A value of a kind whose equality is kept is lowered to one value of a plain type. -/
+theorem lowered_unique {k : LK} (hk : repKind E k = true) {v v' w' : Value} (hv : Has K.kinds Cd k v)
+    (hv' : VK K C k v v' CT) (hw' : VK K C k v w' CT) {U : Ty} (hU : plainQField S U = true)
+    (h1 : HasV D v' U) (h2 : HasV D w' U) : v' = w' :=
+  lowered_same H hk hv hv hv' hw' (Inox.Quotient.veq_refl H.sound H.laws (H.reps.hasS hk hv)) hU h1 h2
+
+end
+
+section
+variable [FunTyping] {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link}
+
+/-- **The body of a function has the value that the graph answers**: where the graph of the query answers
+a call of a function of `Q.ans` whose results are of a kind whose equality is kept, in a plain type,
+the body of the function has the same value there. -/
+theorem QuotBase.body_eq {E : Bool → Id → Bool} {Q : Quots} {es : List Id} {F : Value → Prop}
+    (H : QuotBase E O R r L Q es F) (hO : O.Sound) (hTW : O.TypingWF R.program) {g : Id}
+    (hg : Q.ans.contains g = true) {n : Int} {vs' : List Value} {w : Value}
+    (hc : fcall (linkGraph E O R r L Q es F) O (linkProgram R r L) n g [] [] vs' = .Ok w)
+    (hk : ∀ f o ks k, (L.sig R).funs f o = some (g, ks, k) → repKind es.contains k = true) {U : Ty}
+    (hU : plainQField (plainDatas (dataOf r)) U = true) (hw : HasV (dataOf r) w U)
+    (hb : ∀ params body bs m v', Inox.Encoded.FunIn g [] params body (linkProgram R r L) →
+      bind_all params vs' = .Ok bs →
+      feval (linkGraph E O R r L Q es F) O (linkProgram R r L) m (.Env [] bs) body = .Ok v' →
+      HasV (dataOf r) v' U) :
+    ∃ params body bs m, Inox.Encoded.FunIn g [] params body (linkProgram R r L) ∧
+      bind_all params vs' = .Ok bs ∧ ∀ m', m ≤ m' →
+        feval (linkGraph E O R r L Q es F) O (linkProgram R r L) m' (.Env [] bs) body = .Ok w := by
+  obtain ⟨f, o, ks, k, v, params, body, bs, h1, h2, h3, h4, h5, v', m, h6, h7⟩ := H.body hO hTW hg hc
+  cases lowered_unique H.hyps (hk _ _ _ _ h1) h4 h5 h6 hU hw (hb _ _ _ _ _ h2 h3 (h7 m (Int.le_refl _)))
+  exact ⟨params, body, bs, m, h2, h3, h7⟩
+
+/-- **The equations of the functions hold with the answers of the graph** (`AnswerOk`): the equation of a
+function that the graph answers, which the check of the link accepts (`ansEqOk`), gives a call the value
+that the body has. -/
+theorem QuotBase.answerOk {E : Bool → Id → Bool} {Q : Quots} {es : List Id} {F : Value → Prop}
+    (H : QuotBase E O R r L Q es F) (hO : O.Sound) (hL : Inox.Extend.LogosTyping)
+    (hTW : O.TypingWF R.program) (hsrc : sourceCheck r = true) (hq : quotLinkCheck R r L Q es = true)
+    (hU : FreeOk (linkGraph E O R r L Q es F) O (linkProgram R r L) (dataOf r) (sigsR r) (freeSigs r))
+    (hE : ∀ e ∈ r.equations, AnswerTy (linkGraph E O R r L Q es F) (dataOf r) e ∧
+      (Q.ans.contains (sigOf e).name = false → linkGraph E O R r L Q es F (sigOf e).name = none)) :
+    ∀ e ∈ r.equations, AnswerOk (linkGraph E O R r L Q es F) O (linkProgram R r L) (dataOf r) e := by
+  intro e he
+  refine (hE e he).1.ok fun hne => ?_
+  have hg : Q.ans.contains (sigOf e).name = true := by
+    cases h : Q.ans.contains (sigOf e).name with
+    | true => rfl
+    | false => exact absurd ((hE e he).2 h) hne
+  simp only [sourceCheck, Bool.and_eq_true] at hsrc
+  have hDf := foData_of_check hsrc.1.1.1.1
+  have hDk := dataOk_of_check hsrc.1.1.1.1
+  have hS := sigOk_of_check hDk hDf hsrc.1.1.1.2
+  have hP : ProgTy (linkGraph E O R r L Q es F) O (dataOf r) (sigsR r) (linkProgram R r L) :=
+    progTy_of_checkR (O := O) (L.refinements R) hDk hDf hsrc.1.1.1.2 hsrc.1.1.2 (fun e he => (hE e he).1) hU
+      (freeSigs_prop r) (freeSigs_safe r)
+  simp only [quotLinkCheck, Bool.and_eq_true] at hq
+  have h0 := List.all_eq_true.mp hq.1.1.1.1.1.1.1.1.1.1.1.1.1 _ (List.contains_iff_mem.mp hg)
+  simp only [Bool.and_eq_true] at h0
+  have h0 : ansEqOk R r L es e = true := by simpa using List.all_eq_true.mp h0.1.2 e he
+  simp only [ansEqOk, Bool.and_eq_true, Bool.not_eq_true', List.isEmpty_iff, List.all_eq_true] at h0
+  obtain ⟨⟨⟨⟨⟨-, a2⟩, -⟩, a4⟩, a5⟩, a6⟩ := h0
+  have hrefs : Inox.Bridge.refsOf e = [] := by simp [Inox.Bridge.refsOf, a4]
+  have hsig : sigOf e ∈ sigsR r := List.mem_append_left _ (List.mem_map_of_mem he)
+  have hnd := hS.nodup
+  have hfun : Inox.Encoded.FunIn (sigOf e).name [] ((sigOf e).params.map Prod.fst) (bodyOf e)
+      (linkProgram R r L) := by
+    refine ⟨(sigOf e).params.map Prod.snd, (sigOf e).ret, ?_⟩
+    have hnd' : ((sigsOf r.equations).map Sig.name).Nodup := by
+      rw [show sigsR r = sigsOf r.equations ++ freeSigs r from rfl, List.map_append] at hnd
+      exact (List.nodup_append.mp hnd).1
+    have h := lookup_fun_append_left (freeDefs (freeSigs r) (freeBodies R r L))
+      (lookup_funOf hnd' e he)
+    simpa only [funOf, hrefs, wrapRefs] using h
+  have hty := eqCheck_of_P (List.all_eq_true.mp hsrc.1.1.2 e he) a2
+  simp only [eqCheck, Bool.and_eq_true, decide_eq_true_eq] at hty
+  obtain ⟨k0, hk0⟩ := Option.isSome_iff_exists.mp hty.1.2
+  have hbty : HasTy (dataOf r) (sigsR r) (sigOf e).params (bodyOf e) (sigOf e).ret := by
+    rw [kind_spec hk0]
+    exact infer_sound hDk hDf _ _ _ k0 (hty.2.trans hk0)
+  intro vs hvs n v hc bs hbs
+  have hv := (call_ty' hO hL hS hP n).1 (sigOf e) hsig a2 [] vs v hvs hc
+  obtain ⟨params, body, bs', m, hf, hb, hm⟩ := H.body_eq hO hTW hg hc (fun f o ks k h => by
+      obtain ⟨n, h1, h2⟩ := funs_name h
+      obtain ⟨h3, h4⟩ := nameAt_spec h1
+      have h6 := a6 _ h2
+      simpa [h3, h4, h] using h6) a5 hv
+    fun params body bs1 m v' hf hb hv' => by
+      obtain ⟨_, _, h1⟩ := hf
+      obtain ⟨_, _, h2⟩ := hfun
+      cases h1.symm.trans h2
+      refine (ev hO hL hS hP.2.1 (call_ty' hO hL hS hP m) hbty (.Env [] bs1) v' ?_ hv').1
+      intro x T hx u hu
+      obtain ⟨u1, hu1, huT⟩ := Inox.Bridge.bind_lookup _ _ bs1 hb hvs x T hx
+      rw [lookup_var_det hu hu1]; exact huT
+  obtain ⟨_, _, h1⟩ := hf
+  obtain ⟨_, _, h2⟩ := hfun
+  cases h1.symm.trans h2
+  cases hb.symm.trans hbs
+  exact ⟨m, v, by rw [hrefs]; exact hm m (Int.le_refl _), rfl⟩
 
 end
 

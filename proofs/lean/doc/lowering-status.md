@@ -53,9 +53,10 @@ class, the least member (`Lowered/QuotientReps.lean`):
   and truths (`RefsOn`, `InvsOn`, `TruthOn`) is proved for the graph that answers nothing, and
   `Joined/HeldGraph.lean` proves it of the expressions that hold for any other.
 
-The representations are of primitive values and of datatypes of these. Those with function values,
-sets, maps or tuples inside aren't lowered yet, as the equality of datatypes with such fields isn't
-kept (`eqKind`). Sets and maps of values of quotients are lowered with the representatives of their
+The representations are of primitive values, and of datatypes and tuples of these (`repKind`,
+`Lowered/QuotientReps.lean`), which may hold values of other quotients. Those with function values, sets
+or maps inside aren't lowered yet: the lowering of a set is unique only up to the order of its elements.
+Sets and maps of values of quotients are lowered with the representatives of their
 elements, keys and values (`Joined/ElemRep.lean`), which keeps their comparisons and their types.
 
 The link of an input with quotients is one whose only function values are those of the variables of the
@@ -70,11 +71,21 @@ of the quotients (`InputRead.QuotientsAssumed`) only of inputs that have some.
 A variable of a function type is applied by its dispatcher, whose graph gives the results of the function
 value in the input (`appsBy`, `Lowered/QuotientApps.lean`). The solver's dispatchers give equal results at
 equal codes, so a certificate says something only of the function values that are congruent: those that
-give results of one class at arguments of one class (`InputRead.Congruent`).
-`no_congruent_solution_quotients` (`Certify/QuotCheck.lean`) states that an input has no solution with such
-function values. The arguments and results of the dispatchers are scalars or of the datatypes whose
-equality is kept. `certify` doesn't use this theorem yet: `quotCheck` takes inputs without
-variables of functions, and `quotCheckFns` takes the others too.
+give results of one class at arguments of one class (`InputRead.Congruent`). `certify_sound` concludes that
+an input has no solution with such function values (`InputRead.CongruentValues`), which are all of them for an
+input without quotients or without variables of functions. The arguments and results of the dispatchers are
+scalars or of the datatypes whose equality is kept.
+
+A function of the input that reads the representations of its arguments may be unfolded by the solver at a
+value of a quotient that the input constructs, with the representation that it constructs it from. The graph
+of the query answers the calls of such a function by their results in the input (`Quots.ans`,
+`Lowered/Answered.lean`), and `builtX` (`Certify/BuiltClauses.lean`) gives the equations of these calls, which
+hold where the solver assumes that the function gives one result on the members of a class
+(`InputRead.QuotientsOk.builts`). Where the query defines such a function by an equation, the equation is
+marked `answered`: it holds from a call that has a value to the body, which has the same value
+(`QuotBase.answerOk`, `Joined/BuiltFacts.lean`), and the rules use it in no other way
+(`no_solutionQ_rules`). The assumption of the solver is false of a function that returns a representation, and a certificate
+that needs this assumption of one says nothing of the input.
 
 The clauses that the solver states of the classes of the terms of a query hold in its intended models
 (`quotX_holds`, `Certify/QuotientClauses.lean`), and the calls of the class functions and of the
@@ -89,16 +100,18 @@ function that nothing defines. The link leaves these out of the constraint (`dro
 `Joined/SetUnfold.lean`): the element and the rest have the values that they have in what the set of the
 input is lowered to, and these functions hold of every value. An element of a type of a quotient is then
 its own class (`ownClass_set`, `Joined/QuotClasses.lean`).
+The solver unfolds these typings further, and `setX` (`Certify/SetClauses.lean`) gives the clauses that
+these steps follow from. The quotients inside of the fields of a variable, at any depth, are their own
+classes too (`quotClasses_parts`, `Certify/PartLink.lean`), and `partX` (`Certify/PartClauses.lean`) gives the
+clauses of the terms that select them, under the tests of the constructors that they are fields of.
 
-The checks take quotients with type parameters, quotients inside datatypes, and variables of sets and
-maps of quotients. They reject representations that hold values of other quotients, and lambdas next to
-quotients. The certificates of these are refused too:
+The checks take quotients with type parameters, quotients inside datatypes and representations,
+representations that are tuples, function variables, and variables of sets, maps and tuples of quotients.
+They reject lambdas next to quotients. The certificates of these are refused too:
 
 - those whose query unfolds the typing of a map of quotients, whose keys and values the query names,
-- those that unfold a function at a value of a quotient that the input constructs, with the
-  representation that it constructs it from. `built_lowered` (`Joined/QuotBuilt.lean`) proves that this
-  makes no difference where the call has a value in the input (`BuiltChosen`), and the rules
-  don't know yet that it has one.
+- those that unfold a function whose results are sets, maps or function values, and that the query defines
+  by an equation, at a value of a quotient that the input constructs (`ansEqOk`).
 
 The full build of `Lowered/` has no `sorry`.
 

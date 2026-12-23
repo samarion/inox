@@ -7,7 +7,7 @@ import Inox.Joined.Foralls
 
 `Link.withQuots` finds the functions of the query that the quotients of the input are lowered to: the
 class function of a quotient is the free function of the query from the datatype of the quotient to
-itself, and a function that reads representations is lowered to the read of the field of the
+itself that is no function of the input, and a function that reads representations is lowered to the read of the field of the
 datatype. The functions that no equation of the query defines and that read the representations of their
 arguments are answered by their results in the input (`Quots.ans`). The checks of the link (`quotLinkCheck`) say whether the choice is right, so no proof relies
 on it.
@@ -22,7 +22,7 @@ rounds of leaving out those that haven't. -/
 def keptInsts (tab : List (Id × List Ty × Id × List LK)) : Nat → List Id → List Id
   | 0, _ => []
   | n + 1, es =>
-    let es' := es.filter fun s => tab.all fun (_, _, s', ks) => s' != s || ks.all (eqKind es.contains)
+    let es' := es.filter fun s => tab.all fun (_, _, s', ks) => s' != s || ks.all (repKind es.contains)
     if es'.length == es.length then es else keptInsts tab n es'
 
 /-- The instances `θs` of functions with type parameters with those that the bodies of these call, each
@@ -52,7 +52,7 @@ def Link.withQuots (R : InputRead) (r : TermSteps) (L : Link) : Option (Link × 
   let abs := quot.map fun (c, θ, _) =>
     match (L.ctorAt R c θ).bind (findCtor D) with
     | some (d, _, _) => match ((freeSigs r).filter fun s =>
-        tysEqB (s.params.map Prod.snd) [.ADTType d.name []] && tysEqB [s.ret] [.ADTType d.name []]) with
+        !(L.φ.any (·.2 == s.name)) && tysEqB (s.params.map Prod.snd) [.ADTType d.name []] && tysEqB [s.ret] [.ADTType d.name []]) with
       | [s] => some (c, θ, s.name)
       | _ => none
     | none => none
@@ -69,13 +69,20 @@ def Link.withQuots (R : InputRead) (r : TermSteps) (L : Link) : Option (Link × 
   let es := keptInsts tab (tab.length + 1) (tab.map (·.2.2.1)).eraseDups
   let fields := sels.map (·.2)
   let abs := abs.filterMap id
-  -- the functions that no equation defines and that read representations of their arguments
-  let ans := (L.φ.filter fun (h, g) => !abs.any (·.2.2 == g) && !(sigsOf r.equations).any (·.name == g) &&
+  -- the functions that read representations of their arguments
+  let ans := (L.φ.filter fun (h, g) => !abs.any (·.2.2 == g) && 
+    (r.equations.all fun e => (sigOf e).name != g || !(sigOf e).prop && e.refs.isEmpty) &&
     match lookup_fun R.funs (L.fn h) with
     | .Ok (.FunDef _ _ xs _ _ b) => !xs.isEmpty && (readB P (L.fn h)).isNone &&
       (callInsts [] 10000 b).any fun c => readFns.any (·.1 == c.1)
     | _ => false).map (·.2)
   let Q : Quots := { abs, reads, sels := fields, readFns := readFns.map (·.1), ans }
-  some ({ L with quots := some Q }, es)
+  -- the typing symbols hold of every value here (`typingSyms`), so that none is of the function variables
+  let L : Link := { L with quots := some Q, tys := [], nf := [] }
+  -- the datatypes whose values are lowered along the types of their fields, also those of variables
+  -- (`richVarTy`): only the link with the quotients keeps the equality of these
+  let kf := filterFix (fun S (p : Id × List Ty) => ({ L with kf := S } : Link).kfOkAt R p.1 p.2)
+    (L.kd.length + 1) L.kd
+  some ({ L with kd := [], kf }, es)
 
 end Inox.Joined

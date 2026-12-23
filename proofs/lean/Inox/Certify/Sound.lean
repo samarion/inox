@@ -35,19 +35,6 @@ theorem isSome_orElse {α : Type} {a b : Option α} (h : (a <|> b).isSome = true
     a.isSome = true ∨ b.isSome = true := by
   cases a <;> simp_all
 
-/-- An arm that holds with the functions that the certificate doesn't have (`withCalls`) holds of steps
-with the same assumptions. -/
-theorem withCalls_isSome {R : InputRead} {r : TermSteps} {L : Link}
-    {f : TermSteps → Link → Option String} (h : (withCalls R r L f).isSome = true) :
-    ∃ r' L', (r'.assums = r.assums ∧ r'.trusted = r.trusted) ∧
-      (L'.dw = L.dw ∧ L'.parts = L.parts ∧ L'.quots = L.quots) ∧ (f r' L').isSome = true := by
-  rcases isSome_orElse h with h | h
-  · exact ⟨r, L, ⟨rfl, rfl⟩, ⟨rfl, rfl, rfl⟩, h⟩
-  · obtain ⟨s, hs⟩ := Option.isSome_iff_exists.mp h
-    obtain ⟨⟨r', L'⟩, hp, hs⟩ := Option.bind_eq_some_iff.mp hs
-    obtain ⟨h1, h2⟩ := Link.withCalls_same hp
-    exact ⟨r', L', h1, h2, by rw [hs]; rfl⟩
-
 theorem isSome_findSome? {α β : Type} {f : α → Option β} :
     ∀ {l : List α}, (l.findSome? f).isSome = true → ∃ x ∈ l, (f x).isSome = true
   | [], h => by simp at h
@@ -59,6 +46,20 @@ theorem isSome_findSome? {α β : Type} {f : α → Option β} :
       rw [hx] at h
       obtain ⟨y, hy, hfy⟩ := isSome_findSome? h
       exact ⟨y, .tail _ hy, hfy⟩
+
+/-- An arm that holds with the functions that the certificate doesn't have (`withCalls`) holds of steps
+with the same assumptions. -/
+theorem withCalls_isSome {R : InputRead} {r : TermSteps} {L : Link}
+    {f : TermSteps → Link → Option String} (h : (withCalls R r L f).isSome = true) :
+    ∃ r' L', (r'.assums = r.assums ∧ r'.trusted = r.trusted) ∧
+      (L'.dw = L.dw ∧ L'.parts = L.parts ∧ L'.quots = L.quots) ∧ (f r' L').isSome = true := by
+  rcases isSome_orElse h with h | h
+  · exact ⟨r, L, ⟨rfl, rfl⟩, ⟨rfl, rfl, rfl⟩, h⟩
+  · obtain ⟨_, _, h⟩ := isSome_findSome? h
+    obtain ⟨s, hs⟩ := Option.isSome_iff_exists.mp h
+    obtain ⟨⟨r', L'⟩, hp, hs⟩ := Option.bind_eq_some_iff.mp hs
+    obtain ⟨h1, h2⟩ := Link.withCalls_same hp
+    exact ⟨r', L', h1, h2, by rw [hs]; rfl⟩
 
 theorem arm_isSome {b : Bool} {why : String} (h : (arm b why).isSome = true) : b = true := by
   cases b <;> simp_all [arm]
@@ -292,12 +293,11 @@ theorem quotLinkedWhy_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Extend
   unfold quotLinkedWhy at h
   dsimp only at h
   generalize R.readForm = R at h hS hA hC
+  obtain ⟨r1, L1, ⟨ha1, ht1⟩, -, h⟩ := withCalls_isSome h
   split at h
   · next L es _ =>
     split at h
     · next Q hQ =>
-      obtain ⟨r1, L1, ⟨ha1, ht1⟩, ⟨-, -, hq1⟩, h⟩ := withCalls_isSome h
-      rw [← hq1] at hQ
       obtain ⟨r', hr', h⟩ := List.any_eq_true.mp (arm_isSome h)
       have hr1 : r'.assums = r.assums ∧ r'.trusted = r.trusted := by
         obtain ⟨starts, -, rfl⟩ := List.mem_map.mp hr'
@@ -306,9 +306,9 @@ theorem quotLinkedWhy_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Extend
       rw [← hr1.1] at hassums
       have hnil : r'.trusted = [] := by rw [hr1.2, htr]
       rw [← quotCheck_interps R is', ← quotClasses_interps R is',
-        ← quotBuilts_interps R is'] at h
+        ← quotBuilts_interps R is', ← partVars_interps R is', ← linkX_interps R is'] at h
       exact no_input_solution_quotients sound hO hty hTW hAccept hassums
-        (fun t ht => by rw [hnil] at ht; cases ht) hQ (quotX_clausesHold hty quotBuilts_reads) h hA
+        (fun t ht => by rw [hnil] at ht; cases ht) hQ (linkX_clausesHold hty quotBuilts_reads) h hA
         (fun _ => hRsp) vs hC hS
     · simp at h
   · simp at h

@@ -531,7 +531,7 @@ def totR (D : List Data) (fs : List Id) (x : Id) (c : Option Id) : Expr → Bool
 functions `fs`. -/
 def totEq (D : List Data) (fs : List Id) (e : Equation) : Bool :=
   match (sigOf e).params with
-  | [(x, _)] => !(sigOf e).prop && (totR D fs x none (bodyOf e) && e.refs.isEmpty)
+  | [(x, _)] => !(sigOf e).prop && (totR D fs x none (bodyOf e) && e.unfolds)
   | _ => false
 
 /-- The functions of the equations `eqs` whose calls give values (`totR`): those of a fixpoint
@@ -610,7 +610,7 @@ def flatParam : Ty → Bool
 types of `flatParam`: their calls give values wherever their arguments have values. -/
 def flatFns (eqs : List Equation) : List Id :=
   (eqs.filter fun e => (sigOf e).params.all (flatParam ·.2) &&
-    (flatB (sigOf e).params (bodyOf e) && e.refs.isEmpty)).map fun e => (sigOf e).name
+    (flatB (sigOf e).params (bodyOf e) && e.unfolds)).map fun e => (sigOf e).name
 
 /-- `(g, c)` is a call `c` of a function of `fs` of `flatFns`, at arguments of the types of its
 parameters. -/
@@ -643,7 +643,7 @@ on a body of `totalB` of the integers or the Booleans; the condition and the bod
 def condBody (e : Equation) : Option (Id × Ty × Expr) :=
   match (sigOf e).params, bodyOf e with
   | [(x, A)], .Assume q b =>
-    if condB q && totalB b && intBool (sigOf e).ret && noRealB A && e.refs.isEmpty then
+    if condB q && totalB b && intBool (sigOf e).ret && noRealB A && e.unfolds then
       some (x, A, q) else none
   | _, _ => none
 
@@ -666,7 +666,7 @@ def callsThrough (e e' : Equation) : Bool :=
   | [(x, A)], [(_, A')], .FunctionInvocation g [] [.Variable y] =>
     y == x && g == (sigOf e').name && (match A, A' with
       | .IntegerType, .IntegerType | .BooleanType, .BooleanType => true
-      | _, _ => false) && e.refs.isEmpty
+      | _, _ => false) && e.unfolds
   | _, _, _ => false
 
 /-- The activation literal `d` makes the call `c` give a value: `c` is a call of a function of
@@ -779,7 +779,7 @@ body is that call. -/
 def fwdOf (e : Equation) : Option Id :=
   match (sigOf e).params, bodyOf e with
   | [(x, _)], .FunctionInvocation g [] [.Variable y] =>
-    if y == x && e.refs.isEmpty then some g else none
+    if y == x && e.unfolds then some g else none
   | _, _ => none
 
 /-- The call `c` gives a value where the guard `d` holds: it is one of a function of `eqs` whose

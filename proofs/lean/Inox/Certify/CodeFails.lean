@@ -614,7 +614,7 @@ theorem lamCode_failsIn_link [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O
     {G : Graph} [G.Unfolds] {vs : List Value} (hD : Decides O R.program) (hTW : O.TypingWF R.program)
     (hG : G = appGraph (linkCd O R.program) O R L (codesT O R.program (linkCd O R.program)) (dataOf r))
     (hL : LamsLinked O R r L0 L G vs) (hS : SigOk (dataOf r) (sigsR r))
-    (hEB : ∀ e ∈ funEqs r, EqBody G (linkProgram R r L0) (dataOf r) (sigsR r) e)
+    (hEB : ∀ e ∈ funEqs r, EqBody G O (linkProgram R r L0) (dataOf r) (sigsR r) e)
     {bs : List Binding}
     (hbs : bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs =
       .Ok bs)
@@ -733,7 +733,7 @@ theorem lamCodeFailsOf_ok [Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) (h
     {G : Graph} [G.Unfolds] {vs : List Value}
     (hG : G = appGraph (linkCd O R.program) O R L (codesT O R.program (linkCd O R.program)) (dataOf r))
     (hL : LamsLinked O R r L0 L G vs) (hS : SigOk (dataOf r) (sigsR r))
-    (hEB : ∀ e ∈ funEqs r, EqBody G (linkProgram R r L0) (dataOf r) (sigsR r) e)
+    (hEB : ∀ e ∈ funEqs r, EqBody G O (linkProgram R r L0) (dataOf r) (sigsR r) e)
     {bs : List Binding}
     (hbs : bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs =
       .Ok bs)
@@ -828,7 +828,7 @@ theorem codeFailCall_spec [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : Sig
     (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L)) (hL : LinkTruth O R r L G)
     {Ps : Program} {K : CMap} {C : Ty → Inox.Lowered.Codes}
     (hG : Inox.Rules.TysGraph G (dataOf r) O Ps K C L.tys)
-    (hEB : ∀ e ∈ funEqs r, EqBody G (linkProgram R r L) (dataOf r) (sigsR r) e) :
+    (hEB : ∀ e ∈ funEqs r, EqBody G O (linkProgram R r L) (dataOf r) (sigsR r) e) :
     CallSpec G O (linkProgram R r L) (dataOf r) (sigsR r) (codeFailCall r L) :=
   failKW_spec hO hty hS hP
     (codeCall_spec hS (failPairsOf_ok fun p hp => (hL.fails p hp).2)
@@ -837,7 +837,7 @@ theorem codeFailCall_spec [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : Sig
     (B := failBodies r) (fun p hp => by
       obtain ⟨e, he, rfl⟩ := List.mem_map.mp hp
       obtain ⟨he, hr⟩ := List.mem_filter.mp he
-      exact ⟨(hEB e he).1, hasBody_of_refs (hEB e he).2.1 (refsOf_eq_nil (by simpa using hr)),
+      exact ⟨(hEB e he).1, hasBody_of_unfolds (hEB e he).2.1 hr,
         (hEB e he).2.2.1⟩)
     ((funEqs r).length + 1)
 

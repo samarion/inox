@@ -3518,7 +3518,13 @@ def kindOf (S : LSig) (Γ : Id → Option (Expr × LK)) : Expr → Option LK
   | .FPLiteral e s _ => some (.fp e s)
   | .RoundNearestTiesToEven | .RoundNearestTiesToAway | .RoundTowardPositive
   | .RoundTowardNegative | .RoundTowardZero => some .rm
-  | .FunctionInvocation f tps _ => (S.funAt f tps).map (·.2.2)
+  | .FunctionInvocation f tps es => match S.funAt f tps, es with
+    | some (_, _, k), _ => some k
+    -- a call of a function that reads the representation of a quotient
+    | none, [a] => match kindOf S Γ a with
+      | some (.data i) => (S.reads f i).map (·.2)
+      | _ => none
+    | none, _ => none
   | .Application (.Variable f) _ => match Γ f with
     | some (_, .code g) | some (_, .fn g _) => (S.apps g).map (·.2)
     | _ => none
@@ -3645,7 +3651,7 @@ def eqLK (E F : Id → Bool) : LK → Bool
   | .data s => F s
   | .mset _ e => clK E F e
   | .mmap _ _ k w => elK E k && clK E F w
-  | .tuple ks => eqLKs E F ks
+  | .tuple ks | .tupd _ ks => eqLKs E F ks
   | _ => false
 /-- `eqLK` of each kind. -/
 def eqLKs (E F : Id → Bool) : List LK → Bool
@@ -3670,7 +3676,7 @@ mutual
 /-- The kinds of `eqLK` whose values the semantics always compares: those without function values. -/
 def eqLKt (E : Id → Bool) : LK → Bool
   | .prim => true
-  | .tuple ks => eqLKts E ks
+  | .tuple ks | .tupd _ ks => eqLKts E ks
   | .int | .bool | .real | .bv _ _ | .str | .char | .unit | .wrap _ | .sbv _ | .fp _ _ | .rm => true
   | .data s => E s
   | .mset _ e => elK E e

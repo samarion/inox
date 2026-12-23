@@ -258,10 +258,10 @@ def liftCodesOf (R : InputRead) (r : TermSteps) (L0 : Link) : List LamCode :=
 
 /-! ## Where applications fail -/
 
-/-- The functions of the query, with their parameters and bodies, which check the refinements of
-their results. -/
+/-- The functions of the query whose calls are unfolded (not marked `answered`), with their
+parameters and bodies, which check the refinements of their results. -/
 def qryFun (r : TermSteps) (g : Id) : Option (List Id × Expr) :=
-  ((funEqs r).find? fun e => decide ((sigOf e).name = g)).map fun e =>
+  (((funEqs r).filter fun e => !e.answered).find? fun e => decide ((sigOf e).name = g)).map fun e =>
     ((sigOf e).params.map Prod.fst,
       Inox.Bridge.wrapRefs (Inox.Bridge.refsOf e) (Inox.Bridge.bodyOf e))
 
@@ -924,13 +924,14 @@ theorem liftPair_same {D : List Data} {S : List Sig} {M : SmtModel} {q1 q2 : Lam
   simpa only [LamCode.term, l1, l2] using this
 
 theorem defines_qryFun {G : Graph} {P : Program} {D : List Data} {S : List Sig} {r : TermSteps}
-    (hEB : ∀ e ∈ funEqs r, EqBody G P D S e) : Defines G P (qryFun r) := by
+    (hEB : ∀ e ∈ funEqs r, EqBody G O P D S e) : Defines G P (qryFun r) := by
   intro g ps b h
   simp only [qryFun, Option.map_eq_some_iff, Prod.mk.injEq] at h
   obtain ⟨e, he, rfl, rfl⟩ := h
   have hn := List.find?_some he
   simp only [decide_eq_true_eq] at hn
-  obtain ⟨hG, hl⟩ := (hEB e (List.mem_of_find?_eq_some he)).2.1
+  obtain ⟨he', ha⟩ := List.mem_filter.mp (List.mem_of_find?_eq_some he)
+  obtain ⟨hG, hl⟩ := (hEB e he').hasBodyW (by simpa using ha)
   subst hn
   refine ⟨hG, ?_⟩
   cases P with
@@ -943,7 +944,7 @@ theorem lamCode_failsAs {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSte
     (hG : G = appGraph (linkCd O R.program) O R L (codesT O R.program (linkCd O R.program)) (dataOf r))
     (hL : LamsLinked O R r L0 L G vs) {Hs : List Ty → Ty → Id → Prop} (hinst : inst = mkTyping Hs)
     (hS : SigOk (dataOf r) (sigsR r))
-    (hEB : ∀ e ∈ funEqs r, EqBody G (linkProgram R r L0) (dataOf r) (sigsR r) e)
+    (hEB : ∀ e ∈ funEqs r, EqBody G O (linkProgram R r L0) (dataOf r) (sigsR r) e)
     {bs : List Binding}
     (hbs : bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs =
       .Ok bs)
@@ -1175,7 +1176,7 @@ theorem lamTab_means [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) 
     (hL : LamsLinked O R r L0 L G vs) {Hs : List Ty → Ty → Id → Prop} (hinst : inst = mkTyping Hs)
     (hty : LogosTyping) (hS : SigOk (dataOf r) (sigsR r))
     (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L0))
-    (hEB : ∀ e ∈ funEqs r, EqBody G (linkProgram R r L0) (dataOf r) (sigsR r) e)
+    (hEB : ∀ e ∈ funEqs r, EqBody G O (linkProgram R r L0) (dataOf r) (sigsR r) e)
     {bs : List Binding}
     (hbs : bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs =
       .Ok bs)

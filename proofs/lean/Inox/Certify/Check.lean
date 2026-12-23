@@ -157,9 +157,9 @@ def markRound (r : TermSteps) : Nat → List Equation → List Equation
     let eqs' := eqs.map fun e => { e with safe := e.safe && safeCheck (dataOf r) S e }
     if eqs'.map (·.safe) == eqs.map (·.safe) then eqs else markRound r n eqs'
 
-/-- `r` with its functions that never get stuck marked. -/
+/-- `r` with its functions that never get stuck marked, but those that are `answered`. -/
 def markSafe (r : TermSteps) : TermSteps :=
-  let all := r.equations.map fun e => { e with safe := true }
+  let all := r.equations.map fun e => { e with safe := !e.answered }
   { r with equations := markRound r (all.length + 1) all }
 
 /-- The steps of `r` as the rules read them, with the input `R` that `L` links with its query, for
@@ -173,10 +173,11 @@ def choicesOf (R : InputRead) (r : TermSteps) (L : Link) : List TermSteps :=
   (startChoices r).map fun starts => Inox.Rules.arranged { rk with starts }
 
 /-- The arm `f` of the steps `r` and the link `L`, or else of these with the functions of the input that
-the certificate doesn't have (`Link.withCalls`), where its functions call some. -/
+the certificate doesn't have (`Link.withCalls`), where its functions call some: the recursive ones, or all, as
+calls at arguments other than variables aren't inlined. -/
 def withCalls (R : InputRead) (r : TermSteps) (L : Link) (f : TermSteps → Link → Option String) :
     Option String :=
-  f r L <|> (L.withCalls R r).bind fun p => f p.1 p.2
+  f r L <|> [false, true].findSome? fun all => (L.withCalls R r all).bind fun p => f p.1 p.2
 
 /-- The arm of the input `R` linked with the query of `r` (`no_input_solution_rules`), extended by
 the parts of its sets and maps that the query names (`chooseParts`) and by the arguments where
@@ -270,8 +271,8 @@ def quotientHints (certificate : Logos.Sexp) (checked : Checked) : FnHints :=
   let fns := plainHints certificate checked
   let gs := (quotientSyms certificate).ctors.map (·.2)
   let names := logosNames checked gs
-  { fns with codeFails := fns.codeFails ++ gs.filterMap fun g =>
-      (names.lookup g).map fun y => (y.toList.map Char.toNat, y.toList.map Char.toNat) }
+  { fns with codeFails := gs.filterMap fun g => (names.lookup g).map fun y =>
+      (y.toList.map Char.toNat, y.toList.map Char.toNat) }
 
 /-- The arm of the reading `R0` of an input with quotients, with its reads of representations by read
 functions (`InputRead.readForm`), and of the steps `r`, linked by the class functions of the quotients
@@ -281,23 +282,26 @@ holds (`no_input_solution_quotients`). -/
 def quotLinkedWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R0 : InputRead) :
     Option String :=
   let R := R0.readForm
-  match (Link.choose certificate checked R r).withQuots R r with
+  withCalls R r (Link.choose certificate checked R r) fun r L => match L.withQuots R r with
   | some (L, es) => match L.quots with
-    | some Q => withCalls R r L fun r L => arm ((choicesOf R r L).any fun r' =>
+    | some Q => arm ((choicesOf R (r.answering Q.ans) L).any fun r' =>
         let qs := quotClasses R r' L Q es
-        quotCheck R r' L Q es (quotXs r' qs (quotBuilts R r' L Q es)) (fun _ => quotCalls r' qs))
+        quotCheck R r' L Q es (linkX R r' L qs (quotBuilts R r' L Q es) (partVars R L es))
+          (fun _ => quotCalls r' qs))
         "the input has no solution, where the equivalences of its quotients are congruences"
     | none => none
   | none => none
 
 /-- The arms of an input with quotients, over the readings of the kinds of its functions: the
-certificate is read with the classes of the constructions of quotients (`quotientRead`). -/
+certificate is read with the classes of the constructions of quotients (`quotientRead`), and with its
+tuples. -/
 def quotientWhy (certificate : Logos.Sexp) (checked : Checked) : Option String :=
   if (quotientSyms certificate).ctors.isEmpty then none else
   match readInputKinds certificate with
   | .ok (R0, sigsAt, _) =>
     let checked := quotientRead certificate checked
-    match termSteps checked [] (quotientHints certificate checked) with
+    match termSteps checked ((tupleNames certificate).map fun s => s.toList.map Char.toNat)
+        (quotientHints certificate checked) with
     | .ok r =>
       if !r.trusted.isEmpty then none else
       (R0 :: kindInputs R0 sigsAt).findSome? (quotLinkedWhy certificate checked r)

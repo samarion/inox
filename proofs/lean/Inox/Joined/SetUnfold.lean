@@ -179,30 +179,49 @@ end
 its element and of its rest. -/
 def setPartsOf (qs : List Expr) : List (Id × Id × Id) := (qs.flatMap (sdOf 8)).eraseDups
 
-/-- `c` states nothing of the values of the variables `Γ`: it is `true`, an equality of a variable with itself,
-or the call at a variable of a function of `ts`, which are ones that are `true`. -/
-def typingAtom (D : List Data) (Γ : List (Id × Ty)) (ts : List Id) : Expr → Bool
+/-- The type of `e`, which is one of the variables `Γ`, or a component of a tuple or a field in one: of a
+constructor that is the only one of its datatype, or that `K` says that the value is of. -/
+def varPart (D : List Data) (Γ : List (Id × Ty)) (K : List (Expr × Id)) : Expr → Option Ty
+  | .Variable y => Γ.lookup y
+  | .ADTSelector a x => match findSel D x, varPart D Γ K a with
+    | some (d, i, _, T), some (.ADTType s []) =>
+      if d.name == s && (d.ctors.length == 1 || K.any fun p => Inox.Lowered.exprEq 0 p.1 a &&
+        ((findCtor D p.2).any fun q => q.2.1 == i)) then some T else none
+    | _, _ => none
+  | .TupleSelect a i => match varPart D Γ K a with
+    | some (.TupleType Ts) => if 1 ≤ i then Ts[(i - 1).toNat]? else none
+    | _ => none
+  | _ => none
+
+/-- `c` states nothing of the values of the variables `Γ`, where `K` holds: it is `true`, an equality of a part
+of a variable (`varPart`) with itself, or the call at such a part of a function of `ts`, which are ones that are
+`true`. -/
+def typingAtom (D : List Data) (Γ : List (Id × Ty)) (ts : List Id) (K : List (Expr × Id)) : Expr → Bool
   | .BooleanLiteral b => b
-  | .Equals (.Variable x) (.Variable y) =>
-    x == y && ((Γ.lookup x).bind (kind D)).any (·.isFoD (foNames D))
-  | .FunctionInvocation g [] [.Variable y] => ts.contains g && Γ.any (·.1 == y)
+  | .Equals a b =>
+    Inox.Lowered.exprEq 0 a b && ((varPart D Γ K a).bind (kind D)).any (·.isFoD (foNames D))
+  | .FunctionInvocation g [] [a] => ts.contains g && (varPart D Γ K a).isSome
   | _ => false
 
-/-- `c` is a typing of the variables `Γ`, within `n` unfoldings of the typings of the sets of `sd`: a
-conjunction of ones of `typingAtom` and of unfolded ones of sets. -/
+/-- `c` is a typing of the variables `Γ`, where `K` holds and within `n` unfoldings of the typings of the sets
+of `sd`: a conjunction of ones of `typingAtom`, of ones of the fields of a constructor, where the value is of
+it, and of unfolded ones of sets. -/
 def isTyping (D : List Data) (Γ : List (Id × Ty)) (ts : List Id) (sd : List (Id × Id × Id)) :
-    Nat → Expr → Bool
-  | 0, _ => false
-  | n + 1, c => (conjsOf c).all fun c => typingAtom D Γ ts c || match c with
+    Nat → List (Expr × Id) → Expr → Bool
+  | 0, _, _ => false
+  | n + 1, K, c => (conjsOf c).all fun c => typingAtom D Γ ts K c || match c with
     | .IfExpr (.Equals (.Variable q) (.FiniteSet [] _)) (.BooleanLiteral true)
         (.Assume (.Equals (.Variable q') (.SetUnion (.SetAdd (.FiniteSet [] _) (.Variable e))
-          (.Variable rest))) b) => q' == q && sd.contains (q, e, rest) && isTyping D Γ ts sd n b
+          (.Variable rest))) b) => q' == q && sd.contains (q, e, rest) && isTyping D Γ ts sd n K b
+    | .IfExpr (.BooleanLiteral true) a _ => isTyping D Γ ts sd n K a
+    | .IfExpr (.IsConstructor a k) b b' => (varPart D Γ K a).any (fun | .ADTType _ [] => true | _ => false) &&
+        isTyping D Γ ts sd n ((a, k) :: K) b && isTyping D Γ ts sd n K b'
     | _ => false
 
 /-- The constraint `q` of the query without the typings that it assumes. -/
 def dropTypings (D : List Data) (Γ : List (Id × Ty)) (ts : List Id) (sd : List (Id × Id × Id)) :
     Expr → Expr
-  | .Assume a b => if isTyping D Γ ts sd 10 a then dropTypings D Γ ts sd b else .Assume a b
+  | .Assume a b => if isTyping D Γ ts sd 10 [] a then dropTypings D Γ ts sd b else .Assume a b
   | q => q
 
 /-- The variables of the element and of the rest of each set of `sd` have its first element and the set of
@@ -222,52 +241,131 @@ theorem keyEq_hasV (hO : O.Sound) (hD : DataOk D) (hPD : ProgData D P) {A : Ty} 
   noFn _ h := no_closure_hasV hE h
   eq _ _ ha hb := ⟨_, value_eq_hasV hD hO P hPD hE ha hb, by simp⟩
 
-theorem typingAtom_eval (hO : O.Sound) (hD : DataOk D) (hF : FoData D) (hPD : ProgData D P)
+/-- The values of the expressions of `K` are of the constructors that it gives them. -/
+def KnownCtors (G : Graph) (O : Oracle) (P : Program) (m : Int) (env : Env) (K : List (Expr × Id)) : Prop :=
+  ∀ p ∈ K, ∃ vs, feval G O P m env p.1 = .Ok (.ADTV p.2 [] vs)
+
+omit [FunTyping] in
+theorem select_field_some : ∀ {fs : List (Id × Ty)} {vs : List Value} {x : Id}, vs.length = fs.length →
+    x ∈ fs.map Prod.fst → ∃ v, select_field (fs.map fun f => Param.Param f.1 f.2) vs x = .Ok v
+  | [], _, _, _, h => by cases h
+  | _ :: _, [], _, h, _ => by cases h
+  | f :: fs, v :: vs, x, hl, h => by
+    rw [List.map_cons, select_field]
+    split
+    · exact ⟨v, rfl⟩
+    · next hx =>
+      refine select_field_some (by simpa using hl) ((List.mem_cons.mp h).resolve_left fun h => hx ?_)
+      simp [h]
+
+/-- The parts of variables have values of their types. -/
+theorem varPart_eval [G.Reads] (hD : DataOk D) (hPD : ProgData D P)
+    {Γ : List (Id × Ty)} {vs : List Value} {bs : List Binding}
+    (hvs : List.Forall₂ (HasV D) vs (Γ.map Prod.snd)) (hbs : bind_all (Γ.map Prod.fst) vs = .Ok bs)
+    {m : Int} {K : List (Expr × Id)} (hK : KnownCtors G O P m (.Env [] bs) K) :
+    ∀ (e : Expr) {T : Ty}, varPart D Γ K e = some T →
+      ∃ v, feval G O P m (.Env [] bs) e = .Ok v ∧ HasV D v T := by
+  intro e
+  fun_induction varPart D Γ K e with
+  | case1 y =>
+    intro T hT
+    obtain ⟨v, hx, hv⟩ := bind_lookup_typed Γ vs bs hbs hvs y T hT
+    exact ⟨v, by simp [fevalA, env_vars, hx], hv⟩
+  | case2 a x d i j T s ha hx hc ih =>
+    intro T' hT
+    cases hT
+    simp only [Bool.and_eq_true, beq_iff_eq, Bool.or_eq_true, List.any_eq_true, Option.any_eq_true] at hc
+    obtain ⟨rfl, hc⟩ := hc
+    obtain ⟨v, he, hv⟩ := ih ha
+    obtain ⟨c', ws, d', i', fs', rfl, hc', hname, hws⟩ := hasV_data hv
+    obtain ⟨hd', hi'⟩ := findCtor_spec hc'
+    obtain ⟨hd, c, fs, hi, hj⟩ := findSel_spec hx
+    obtain rfl : d' = d := data_eq_of_name hD.nodup hd' hd hname
+    obtain rfl : i' = i := by
+      rcases hc with hc | ⟨p, hp, hpa, q, hq, hqi⟩
+      · have h1 := (List.getElem?_eq_some_iff.mp hi).1
+        have h2 := (List.getElem?_eq_some_iff.mp hi').1
+        omega
+      · obtain ⟨us, hus⟩ := hK p hp
+        rw [Inox.Lowered.exprEq_eq _ _ _ hpa, he] at hus
+        cases hus
+        rw [hc'] at hq
+        cases hq
+        exact hqi
+    simp only [hi, Option.some.injEq, Prod.mk.injEq] at hi'
+    obtain ⟨rfl, rfl⟩ := hi'
+    have hl : ws.length = fs.length := by simpa using hws.length_eq
+    obtain ⟨w, hw⟩ := select_field_some hl (List.mem_map_of_mem (List.mem_of_getElem? hj))
+    obtain ⟨j', T', hj', hwj⟩ := select_field_spec fs ws hw
+    have hfs := findSel_of hD hd hi hj'
+    rw [hx] at hfs
+    cases hfs
+    refine ⟨w, ?_, Inox.Bridge.forall₂_getElem? hws hwj (by simp [hj'])⟩
+    cases P with
+    | Program fns cs ss is eq _ =>
+    obtain ⟨⟨ps, hlc, hps⟩, _⟩ := hPD.1 _ _ _ _ hc'
+    rw [fevalA, he]
+    simp only [hlc, Graph.Reads.sel]
+    rw [select_field_params hps]
+    exact hw
+  | case5 a i Ts ha hi ih =>
+    intro T hT
+    obtain ⟨v, he, hv⟩ := ih ha
+    obtain ⟨ws, rfl, hws⟩ := hasV_tuple hv
+    have hl := hws.length_eq
+    have hj := (List.getElem?_eq_some_iff.mp hT).1
+    have hw : ws[(i - 1).toNat]? = some ws[(i - 1).toNat] := List.getElem?_eq_getElem (by omega)
+    have hn := nth_succ_of_getElem? ws _ _ hw
+    rw [show (1 : Int) + ((i - 1).toNat : Int) = i by omega] at hn
+    refine ⟨_, ?_, Inox.Bridge.forall₂_getElem? hws hw hT⟩
+    rw [fevalA, he]
+    exact hn
+  | _ => intro T h; cases h
+
+theorem typingAtom_eval [G.Reads] (hO : O.Sound) (hD : DataOk D) (hF : FoData D) (hPD : ProgData D P)
     {Γ : List (Id × Ty)} {vs : List Value} {bs : List Binding}
     (hvs : List.Forall₂ (HasV D) vs (Γ.map Prod.snd)) (hbs : bind_all (Γ.map Prod.fst) vs = .Ok bs)
     {ts : List Id} {m : Int} (hts : ∀ g ∈ ts, ∀ v, fcall G O P m g [] [] [v] = .Ok (.BoolV true))
-    {c : Expr} (h : typingAtom D Γ ts c = true) :
+    {K : List (Expr × Id)} (hK : KnownCtors G O P m (.Env [] bs) K)
+    {c : Expr} (h : typingAtom D Γ ts K c = true) :
     feval_bool G O P m (.Env [] bs) c = .Ok true := by
-  have hV : ∀ y T, Γ.lookup y = some T → ∃ v, feval G O P m (.Env [] bs) (.Variable y) = .Ok v ∧
-      HasV D v T := fun y T hT => by
-    obtain ⟨v, hx, hv⟩ := bind_lookup_typed Γ vs bs hbs hvs y T hT
-    exact ⟨v, by simp [fevalA, env_vars, hx], hv⟩
   unfold typingAtom at h
   split at h
   · subst h; simp [feval_boolA, fevalA]
-  · next x y =>
-    simp only [Bool.and_eq_true, beq_iff_eq, Option.any_eq_true, Option.bind_eq_some_iff] at h
-    obtain ⟨rfl, k, ⟨T, hT, hk⟩, hfo⟩ := h
-    obtain ⟨v, hx, hv⟩ := hV x T hT
+  · next a b =>
+    simp only [Bool.and_eq_true, Option.any_eq_true, Option.bind_eq_some_iff] at h
+    obtain ⟨hab, k, ⟨T, hT, hk⟩, hfo⟩ := h
+    obtain rfl := Inox.Lowered.exprEq_eq _ _ _ hab
+    obtain ⟨v, hx, hv⟩ := varPart_eval hD hPD hvs hbs hK a hT
     have he := feval_equals_ok hx hx
     rw [value_eq_hasV hD hO P hPD (eqTy_of_kind hF hk hfo) hv hv] at he
     rw [feval_boolA, he]
     simp
-  · next g y =>
-    simp only [Bool.and_eq_true, List.contains_iff_mem, List.any_eq_true, beq_iff_eq] at h
-    obtain ⟨hg, p, hp, rfl⟩ := h
-    obtain ⟨T, hT, -⟩ := lookup_of_mem hp
-    obtain ⟨v, hx, -⟩ := hV p.1 T hT
+  · next g a =>
+    simp only [Bool.and_eq_true, List.contains_iff_mem, Option.isSome_iff_exists] at h
+    obtain ⟨hg, T, hT⟩ := h
+    obtain ⟨v, hx, -⟩ := varPart_eval hD hPD hvs hbs hK a hT
     rw [feval_boolA, fevalA]
     simp only [feval_listA, hx, env_types]
     rw [hts g hg v]
   · cases h
 
 /-- The typings hold of the values of the parts of the sets. -/
-theorem isTyping_eval (hO : O.Sound) (hD : DataOk D) (hF : FoData D) (hPD : ProgData D P)
+theorem isTyping_eval [G.Reads] (hO : O.Sound) (hD : DataOk D) (hF : FoData D) (hPD : ProgData D P)
     {Γ : List (Id × Ty)} {vs : List Value} {bs : List Binding}
     (hvs : List.Forall₂ (HasV D) vs (Γ.map Prod.snd)) (hbs : bind_all (Γ.map Prod.fst) vs = .Ok bs)
     {ts : List Id} {m : Int} (hts : ∀ g ∈ ts, ∀ v, fcall G O P m g [] [] [v] = .Ok (.BoolV true))
     {sd : List (Id × Id × Id)} (hsd : SetParts D (lookup_var bs) sd) :
-    ∀ (n : Nat) {c : Expr}, isTyping D Γ ts sd n c = true →
-      feval_bool G O P m (.Env [] bs) c = .Ok true
-  | 0, _, h => by simp [isTyping] at h
-  | n + 1, c, h => by
+    ∀ (n : Nat) {K : List (Expr × Id)} {c : Expr}, KnownCtors G O P m (.Env [] bs) K →
+      isTyping D Γ ts sd n K c = true → feval_bool G O P m (.Env [] bs) c = .Ok true
+  | 0, _, _, _, h => by simp [isTyping] at h
+  | n + 1, K, c, hK, h => by
+    have ih := fun {K c} => isTyping_eval hO hD hF hPD hvs hbs hts hsd n (K := K) (c := c)
     simp only [isTyping, List.all_eq_true, Bool.or_eq_true] at h
     have key : ∀ c' ∈ conjsOf c, feval_bool G O P m (.Env [] bs) c' = .Ok true := by
       intro c' hc'
       rcases h c' hc' with h | h
-      · exact typingAtom_eval hO hD hF hPD hvs hbs hts h
+      · exact typingAtom_eval hO hD hF hPD hvs hbs hts hK h
       · split at h
         · next q _ q' _ e rest b =>
           simp only [Bool.and_eq_true, beq_iff_eq, List.contains_iff_mem] at h
@@ -275,8 +373,32 @@ theorem isTyping_eval (hO : O.Sound) (hD : DataOk D) (hF : FoData D) (hPD : Prog
           obtain ⟨A, B, xs, hE, hq, hxs, hne⟩ := hsd _ _ _ hm
           refine setUnfold_eval hO (keyEq_hasV hO hD hPD hE m) hq hxs fun hn => ?_
           obtain ⟨x, xs', B', h1, h2, h3⟩ := hne hn
-          exact ⟨x, xs', B', h1, h2, h3,
-            fevalA_of_boolA (isTyping_eval hO hD hF hPD hvs hbs hts hsd n hb)⟩
+          exact ⟨x, xs', B', h1, h2, h3, fevalA_of_boolA (ih hK hb)⟩
+        · next a _ _ =>
+          have h := fevalA_of_boolA (ih hK h)
+          rw [feval_boolA, fevalA]
+          simp [feval_boolA, fevalA, h]
+        · next a k b b' =>
+          simp only [Bool.and_eq_true, Option.any_eq_true] at h
+          obtain ⟨⟨⟨T, hT, hT'⟩, hb⟩, hb'⟩ := h
+          split at hT'
+          · next s =>
+            obtain ⟨v, he, hv⟩ := varPart_eval hD hPD hvs hbs hK a hT
+            obtain ⟨c', ws, -, -, -, rfl, -⟩ := hasV_data hv
+            have hi : feval_bool G O P m (.Env [] bs) (.IsConstructor a k) = .Ok (decide (k = c')) := by
+              simp [feval_boolA, fevalA, he]
+            by_cases hk : k = c'
+            · subst hk
+              have h := fevalA_of_boolA (ih (K := (a, k) :: K) (fun p hp => by
+                rcases List.mem_cons.mp hp with rfl | hp
+                · exact ⟨ws, he⟩
+                · exact hK p hp) hb)
+              rw [feval_boolA, fevalA, hi]
+              simp [h]
+            · have h := fevalA_of_boolA (ih hK hb')
+              rw [feval_boolA, fevalA, hi]
+              simp [h, hk]
+          · cases hT'
         · cases h
     by_cases hA : ∃ cs, c = .And cs
     · obtain ⟨cs, rfl⟩ := hA
@@ -285,7 +407,7 @@ theorem isTyping_eval (hO : O.Sound) (hD : DataOk D) (hF : FoData D) (hPD : Prog
     · exact key c (by rw [conjsOf_not_and hA]; exact List.mem_singleton_self _)
 
 /-- **A constraint of the query holds where it does without the typings that it assumes.** -/
-theorem dropTypings_sound (hO : O.Sound) (hD : DataOk D) (hF : FoData D) (hPD : ProgData D P)
+theorem dropTypings_sound [G.Reads] (hO : O.Sound) (hD : DataOk D) (hF : FoData D) (hPD : ProgData D P)
     {Γ : List (Id × Ty)} {vs : List Value} {bs : List Binding}
     (hvs : List.Forall₂ (HasV D) vs (Γ.map Prod.snd)) (hbs : bind_all (Γ.map Prod.fst) vs = .Ok bs)
     {ts : List Id} {m : Int} (hts : ∀ g ∈ ts, ∀ v, fcall G O P m g [] [] [v] = .Ok (.BoolV true))
@@ -296,7 +418,7 @@ theorem dropTypings_sound (hO : O.Sound) (hD : DataOk D) (hF : FoData D) (hPD : 
   fun_induction dropTypings D Γ ts sd q with
   | case1 a b h ih =>
     intro hb
-    rw [fevalA, isTyping_eval hO hD hF hPD hvs hbs hts hsd 10 h]
+    rw [fevalA, isTyping_eval hO hD hF hPD hvs hbs hts hsd 10 (K := []) (fun p hp => by cases hp) h]
     simpa using ih hb
   | case2 => exact id
   | case3 => exact id

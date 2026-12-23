@@ -270,7 +270,7 @@ theorem lookup_mem_vals : ∀ {xs : List Id} {vs : List Value} {bs : List Bindin
 
 /-- The instances of the datatypes of the input that the link `L` lowers. -/
 def quotInsts (R : InputRead) (L : Link) : List (Id × List Ty) :=
-  ((L.μ.filterMap fun (T, _) => match T with
+  ((L.μ.filterMap fun (T, _) => match unRich T with
     | .ADTType s tps => some (s, erase_all tps)
     | _ => none) ++
   (quotTab R L).filterMap fun (c, θ, _, _) => (ctorSort R.program c).map (·, θ)).foldl
@@ -298,7 +298,7 @@ def quotTypesCheck (R : InputRead) (L : Link) (es : List Id) : Bool :=
   W.all (flatInst P W) && cmpSortsB P &&
   es.all (fun s => cmpT (cmpSorts P) false (.ADTType (L.srt s) (L.instTargs R s))) &&
   R.vars.all (fun p => isFunArrow p.2 || collTyB P W (erase p.2)) &&
-  L.μ.all (fun (T, _) => match T with
+  L.μ.all (fun (T, _) => match unRich T with
     | .ADTType s tps => allCtors P s fun c => (sort_equality P c).isNone ||
         (simpleA tps && inList W s tps)
     | _ => true) &&
@@ -388,7 +388,9 @@ theorem quot_model_checked (hO : O.Sound) (hL : Inox.Extend.LogosTyping) (hTW : 
       FragTy (dataOf r) A → setElTy R r L A = true → ∃ v,
       O.has_type (linkProgram R r L) (.Env [] []) v A = true ∧ HasV (dataOf r) v A ∧ Own v A) :
     ∃ vs', let G := linkGraph (cmpSorts R.program) O R r L Q es (R.Answers O)
-      QuotCtx (cmpSorts R.program) O R r L Q es (R.Answers O) Own vs' ∧ (∀ e ∈ r.equations, G (sigOf e).name = none) ∧
+      QuotCtx (cmpSorts R.program) O R r L Q es (R.Answers O) Own vs' ∧
+      (∀ e ∈ r.equations, AnswerTy G (dataOf r) e ∧
+        (Q.ans.contains (sigOf e).name = false → G (sigOf e).name = none)) ∧
       FreeOk G O (linkProgram R r L) (dataOf r) (sigsR r) (freeSigs r) ∧
       List.Forall₂ (fun v T => O.has_type (linkProgram R r L) (Env.Env [] []) v T = true) vs'
         ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.snd) ∧
@@ -418,7 +420,11 @@ theorem quot_model_checked (hO : O.Sound) (hL : Inox.Extend.LogosTyping) (hTW : 
     (fun ⟨_, h⟩ => decides hO (hR h.1) hTW _) hN ?_
     (constructsTyped_flat t1 hTW hO ?_) hSol hI ?_ hOwnS hdflt
   · intro s tps s' hm c fs hc hne
-    have h := allCtors_ok (t5 _ hm) (c := c) (by
+    obtain ⟨p, hp, he⟩ := List.mem_map.mp hm
+    simp only [Prod.mk.injEq] at he
+    have h5 := t5 _ hp
+    simp only [he.1] at h5
+    have h := allCtors_ok h5 (c := c) (by
       revert hc
       cases R.program
       simp only [pCs, ctorSort]

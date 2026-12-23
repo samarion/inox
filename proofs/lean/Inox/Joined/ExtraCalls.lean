@@ -8,7 +8,8 @@ import Inox.Quotient.Table
 The solver may never unfold a call, and then the certificate has neither the body of the function nor
 the functions that this body calls. The query says nothing of the values of the function, but the
 model of the query needs them: they are those of the lowering of the body, which has to call something
-for each function that the body calls. Those that aren't recursive are inlined. `Link.withCalls` adds
+for each function that the body calls. Those that aren't recursive are inlined, where their arguments are
+variables. `Link.withCalls` adds
 the others to the free functions of the query (`FnHints.calls`), under names of their own, each with the
 lowering of its body. The theorems hold for any free functions, and the checks of the link say whether
 those that are added are right, so no proof relies on the choice.
@@ -45,30 +46,31 @@ def isRecursive (R : InputRead) (f : Id) : Bool := match lookup_fun R.funs f wit
 
 /-- The recursive functions that `todo`, functions at type arguments, call where the link `L` lowers
 them to no function, through functions that aren't recursive, which are inlined, and through these
-recursive functions, `n` deep. `seen` are the functions whose bodies are done. -/
-def missingCalls (R : InputRead) (L : Link) : Nat → List (Id × List Ty) → List (Id × List Ty) →
+recursive functions, `n` deep: all the functions that they call so, if `all`. `seen` are the functions whose
+bodies are done. -/
+def missingCalls (R : InputRead) (L : Link) (all : Bool) : Nat → List (Id × List Ty) → List (Id × List Ty) →
     List (Id × List Ty) → List (Id × List Ty)
   | 0, _, _, acc | _, [], _, acc => acc
   | n + 1, (f, θ) :: todo, seen, acc =>
     let same (a b : Id × List Ty) : Bool := a.1 == b.1 && Inox.Lowered.tysEqB a.2 b.2
-    if seen.any (same (f, θ)) then missingCalls R L n todo seen acc else
+    if seen.any (same (f, θ)) then missingCalls R L all n todo seen acc else
     match lookup_fun R.funs f with
     | .Ok (.FunDef _ tps _ _ _ b) =>
       let calls := (callInsts (tps.zip θ) 10000 b).filter fun (g, η) =>
         (((L.nameAt g (if L.plainFn g then none else some η)).bind (L.φ.lookup ·)).isNone &&
           (Inox.Quotient.readB R.program g).isNone)
-      missingCalls R L n (calls ++ todo) ((f, θ) :: seen)
-        (calls.foldl (fun acc c => if isRecursive R c.1 && !acc.any (same c) then acc ++ [c] else acc) acc)
-    | _ => missingCalls R L n todo seen acc
+      missingCalls R L all n (calls ++ todo) ((f, θ) :: seen)
+        (calls.foldl (fun acc c => if (all || isRecursive R c.1) && !acc.any (same c) then acc ++ [c] else acc) acc)
+    | _ => missingCalls R L all n todo seen acc
 
 /-- The steps `r` and the link `L` with the recursive functions that the bodies of the free functions of
-the query call and that the certificate doesn't have, where the query has the sorts of their parameters
-and results. -/
-def Link.withCalls (R : InputRead) (r : TermSteps) (L : Link) : Option (TermSteps × Link) :=
+the query call and that the certificate doesn't have, or with all of these functions if `all`, where the query has
+the sorts of their parameters and results. -/
+def Link.withCalls (R : InputRead) (r : TermSteps) (L : Link) (all : Bool) : Option (TermSteps × Link) :=
   let free := freeSigs r
   let start := (L.φ.filter fun (_, g) => free.any (·.name == g)).map fun (h, _) =>
     (L.fn h, (L.θs.lookup h).getD [])
-  let missing := missingCalls R L 1000 start [] []
+  let missing := missingCalls R L all 1000 start [] []
   if missing.isEmpty then none else
   let sorts := smtSorts r
   let sortOf (T : Ty) : Option SmtType :=
@@ -91,7 +93,7 @@ def Link.withCalls (R : InputRead) (r : TermSteps) (L : Link) : Option (TermStep
 /-- The functions that are added change neither what Logos reads of the certificate nor what the link says
 of the values of the variables and of the quotients. -/
 theorem Link.withCalls_same {R : InputRead} {r r' : TermSteps} {L L' : Link}
-    (h : L.withCalls R r = some (r', L')) :
+    {all : Bool} (h : L.withCalls R r all = some (r', L')) :
     (r'.assums = r.assums ∧ r'.trusted = r.trusted) ∧ L'.dw = L.dw ∧
       L'.parts = L.parts ∧ L'.quots = L.quots := by
   unfold Link.withCalls at h

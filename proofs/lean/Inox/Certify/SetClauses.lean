@@ -59,7 +59,7 @@ def elemClauses (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (ys : List
 
 /-- The calls among the terms `ts` of the functions `gs`, which hold of every value. -/
 def trueCalls (D : List Data) (S : List Sig) (gs : List Id) (ts : List SmtTerm) : List SmtTerm :=
-  if dataCheck D && realFreeB D then
+  if dataCheck D && Inox.TypedTerms.realFreeT D then
     ts.filter fun t => match t with
       | .Apply f a => S.any fun s => gs.contains s.name && !s.prop && match s.params with
         | [(_, A)] => decide (f = ClassShape.head D s) && valTyB D A && decide (__smtx_typeof a = trT D A)
@@ -106,7 +106,7 @@ def OwnSet (q : ClassSig) (M : SmtModel) (a : SmtTerm) : Prop :=
   ∃ B xs, HasV D (.SetV B xs) (.SetType (.ADTType q.d [])) ∧ (∀ x ∈ xs, ClassOf G O P q x x) ∧
     __smtx_model_eval M a = trV D (.SetV B xs)
 
-theorem ownSetB_sound (hty : LogosTyping) (hD : dataCheck D = true) (hR : realFreeB D = true)
+theorem ownSetB_sound (hty : LogosTyping) (hD : dataCheck D = true) (hR : Inox.TypedTerms.realFreeT D = true)
     {q : ClassSig} (hv : valTyB D (.ADTType q.d []) = true) {Γ : List (Id × Ty)} {ys : List Id}
     {defs : List (SmtTerm × SmtTerm)} {M : SmtModel} (hw : model_wf M)
     (hys : ∀ y ∈ ys, Γ.lookup y = some (.SetType (.ADTType q.d [])) →

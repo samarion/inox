@@ -897,7 +897,7 @@ private theorem eval_stripImpsLits (hty : LogosTyping) {M : SmtModel} (hw : mode
 /-- Soundness of plain N-ary function-body quantifier instantiation `bodyInstNB`. -/
 theorem bodyInstNB_sound {G : Graph} [G.Reads] {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
     (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
-    (hpl : ProgPlain D P) {eqs : List Equation} (hE : ∀ e ∈ eqs, EqBody G P D S e)
+    (hpl : ProgPlain D P) {eqs : List Equation} (hE : ∀ e ∈ eqs, EqBody G O P D S e)
     {M : SmtModel} (hw : model_wf M) (hcalls : ∀ m, CallsOk G O P D S m M)
     {K : List (SmtTerm × Bool)} (hK : Inox.KSound M K) {ψ c' : SmtTerm}
     (hpar : Called G O P D S M c') (h : bodyInstNB D S eqs K ψ c' = true) :
@@ -935,7 +935,7 @@ theorem bodyInstNB_sound {G : Graph} [G.Reads] {O : Oracle} {P : Program} {D : L
     simp only [Bool.and_eq_true, Bool.not_eq_true'] at hasm
     obtain ⟨_, ⟨hr, hi⟩, hRq⟩ := hasm
     rw [hpe, hargs] at hr hi hRq
-    obtain ⟨bs, hbs, hA⟩ := assumed_of_call hO hty hS hP hbody hbty hvs
+    obtain ⟨bs, _, hbs, hA⟩ := assumed_of_call hO hty hS hP hbody hbty hvs
       (SRes.call hcall hP hs hbody) hw' hc' hV' hw hT hK hr
     have hnvσ : ∀ q ∈ Inox.bindParams (ptys D (sigOf e).params) us, noVarB q.2.2 = true :=
       fun q hq => hnv q.2.2 (mem_bindParams_snd hq)
@@ -990,7 +990,7 @@ theorem bodyInstN_sound {G : Graph} [G.Reads] {O : Oracle} {P PW : Program} {D :
     {S : List Sig} (hO : O.Sound) (hTW : O.TypingWF PW) (hty : LogosTyping)
     (hS : SigOk D S) (hP : ProgTy G O D S P) (hpl : ProgPlain D P)
     {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env) {p : Paths} {M : SmtModel}
-    (hM : Ctx G O P D S Γ env p M) (hE : ∀ e ∈ p.eqs, EqBody G P D S e)
+    (hM : Ctx G O P D S Γ env p M) (hE : ∀ e ∈ p.eqs, EqBody G O P D S e)
     {J : List (SmtTerm × SmtTerm)} (hJ : Inox.Bridge.Inv G O P D S M J) {φ : SmtTerm}
     (h : p.bodyInstN D S J φ = true) :
     __smtx_model_eval M φ = SmtValue.Boolean true := by
@@ -1836,7 +1836,7 @@ theorem bodyInstNRB_sound {G : Graph} [G.Reads] {O : Oracle} {P PW : Program} {D
     (hbound : typed = true → ∀ x A, flatTy A = true → Γ.lookup x = some A →
       ∃ w, lookup_var (env_vars env) x = Result.Ok w)
     (hAdt : typed = true → Inox.AdtTypings.AdtOk O P Γ env)
-    {eqs : List Equation} (hE : ∀ e ∈ eqs, EqBody G P D S e)
+    {eqs : List Equation} (hE : ∀ e ∈ eqs, EqBody G O P D S e)
     {M : SmtModel} (hw : model_wf M) (hVars : VarsOk D Γ env M)
     (hcalls : ∀ m, CallsOk G O P D S m M)
     {K : List (SmtTerm × Bool)} (hK : Inox.KSound M K) {ψ c' : SmtTerm}
@@ -1881,7 +1881,7 @@ theorem bodyInstNRB_sound {G : Graph} [G.Reads] {O : Oracle} {P PW : Program} {D
     | some rawBs =>
       simp only [hm, Bool.and_eq_true, Bool.not_eq_true', decide_eq_true_eq, List.all_eq_true] at hasm
       obtain ⟨⟨⟨⟨⟨_hneQ, hr⟩, hφShape⟩, hbφNB⟩, hbφTy⟩, hargsOk, hψEq⟩ := hasm
-      obtain ⟨bs0, hbs0, hA⟩ := assumed_of_call hO hty hS hP hbody hbty hvs
+      obtain ⟨bs0, _, hbs0, hA⟩ := assumed_of_call hO hty hS hP hbody hbty hvs
         (SRes.call hcall hP hs hbody) hw' hc' hV' hw hT hK hr
       have hnvσ : ∀ q ∈ Inox.bindParams (ptys D (sigOf e).params) us, noVarB q.2.2 = true :=
         fun q hq => hnv q.2.2 (mem_bindParams_snd hq)
@@ -1938,7 +1938,7 @@ theorem bodyInstNR_sound {G : Graph} [G.Reads] {O : Oracle} {P PW : Program} {D 
       ∃ w, lookup_var (env_vars env) x = Result.Ok w)
     (hAdt : typed = true → Inox.AdtTypings.AdtOk O P Γ env)
     {p : Paths} {M : SmtModel} (hM : Ctx G O P D S Γ env p M)
-    (hE : ∀ e ∈ p.eqs, EqBody G P D S e)
+    (hE : ∀ e ∈ p.eqs, EqBody G O P D S e)
     {J : List (SmtTerm × SmtTerm)} (hJ : Inox.Bridge.Inv G O P D S M J) {φ : SmtTerm}
     (h : p.bodyInstNR D S R Γ typed J φ = true) :
     __smtx_model_eval M φ = SmtValue.Boolean true := by
@@ -2014,7 +2014,7 @@ theorem holds_bodyInstNIRaw {G : Graph} [G.Reads] {O : Oracle} {P PW : Program} 
     (hAdt : typed = true → Inox.AdtTypings.AdtOk O P Γ env)
     {r : TermSteps} (hDr : D = dataOf r) (hSr : S = sigsR r)
     (hΓr : Γ = varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
-    (hEB : ∀ e ∈ funEqs r, EqBody G P D S e)
+    (hEB : ∀ e ∈ funEqs r, EqBody G O P D S e)
     {M : SmtModel} (hC : Ctx G O P D S Γ env (pathsI r) M)
     (hJ : Inox.Bridge.Inv G O P D S M (callsI r))
     {φ : SmtTerm} (h : bodyInstNIRaw r Rf typed φ = true) :
@@ -2047,8 +2047,8 @@ theorem holds_bodyInstNI {G : Graph} [G.Reads] {O : Oracle} {P PW : Program} {D 
     (hnd : (targetsOf r.fresh).Nodup)
     (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
       ∃ n v, fevalA (asmC G O P) G O P n env q = Result.Ok v)
-    (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
-    (hEB : ∀ e ∈ funEqs r, EqBody G P D S e)
+    (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G O P D S s e)
+    (hEB : ∀ e ∈ funEqs r, EqBody G O P D S e)
     (halls : AllsOk G O P D S Γ env (pathsOf r).alls)
     {M : SmtModel} (hM : Intended G O P D S Γ env r M)
     {assums : List Term} (hsub : extend r.base r.fresh ⊆ assums) (hsat : Inox.Satisfies M assums)

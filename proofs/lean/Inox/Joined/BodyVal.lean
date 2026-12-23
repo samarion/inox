@@ -641,17 +641,19 @@ theorem wrapRefs_val (hO : O.Sound) {env : Env} {v : Value} :
     simp only [feval_boolA, ev_mono hO (le_max_right n m) hm, dite_true]
     rw [fevalA, lookup_env_bind, ite_eq_left rfl]
 
-/-- The call of a function at terms that hold values of the types of its parameters has a value unless
-one of the conditions of `defConds` holds. -/
+/-- The call of a function whose calls are unfolded (its equation isn't marked `answered`), at terms
+that hold values of the types of its parameters, has a value unless one of the conditions of
+`defConds` holds. -/
 theorem called_of_defConds [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hF : FoData D) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {M : SmtModel} (hw : model_wf M) (hC : ∀ n, CallsOk G O P D S n M)
-    {J : List (SmtTerm × SmtTerm)} (hJ : Inv G O P D S M J) {e : Equation} (he : EqBody G P D S e)
-    {us : List SmtTerm} (hpar : paramsB e.params us = true) {vs : List Value}
+    {J : List (SmtTerm × SmtTerm)} (hJ : Inv G O P D S M J) {e : Equation} (he : EqBody G O P D S e)
+    (ha : e.answered = false) {us : List SmtTerm} (hpar : paramsB e.params us = true) {vs : List Value}
     (hvs : List.Forall₂ (HasV D) vs ((sigOf e).params.map Prod.snd))
     (hus : us.map (__smtx_model_eval M) = vs.map (trV D)) :
     Hit M (defConds D S J e us) ∨ Called G O P D S M
       (spine (.UConst (nm (sigOf e).name) ((sigOf e).toDef D).ty) us) := by
-  obtain ⟨hes, hbody, hbty, hpe, -, hprop⟩ := he
+  have hbody := he.hasBodyW ha
+  obtain ⟨hes, -, hbty, hpe, -, hprop⟩ := he
   rw [hpe] at hpar
   obtain ⟨bs, hbs⟩ := bind_all_ok (ids := (sigOf e).params.map Prod.fst) (vs := vs)
     (by simpa using hvs.length_eq.symm)

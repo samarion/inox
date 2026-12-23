@@ -34,9 +34,10 @@ set_option linter.unusedSectionVars false
 /-- The functions with the checks of their results: those of the equations, and others. -/
 abbrev ResultChecks := List (Sig × List (Id × Expr))
 
-/-- The checks of the results of the functions of the equations. -/
+/-- The checks of the results of the functions of the equations whose calls are unfolded (not marked
+`answered`). -/
 def eqChecks (r : TermSteps) : ResultChecks :=
-  (funEqs r).map fun e => (sigOf e, refsOf e)
+  ((funEqs r).filter fun e => !e.answered).map fun e => (sigOf e, refsOf e)
 
 /-- The terms of the checks `cs` of the result of the call `c` of a function of `S`: each check
 that is a proposition of the fragment (`pinfer`) at the arguments of the call and at the call
