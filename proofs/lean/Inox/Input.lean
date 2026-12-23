@@ -921,8 +921,9 @@ def readInput (certificate : Sexp) (names : Option Names := none) : Read :=
     let (elems, calls) := usesIn f.ctx I withBags body (elemsOf I (ret :: sorts), [])
     pure ⟨f.name, f.tparams, f.params, sorts, ret, e, e', elems, calls, lamsIn f.ctx body,
       quantsIn f.ctx cout body body'⟩
-  -- the invariants of the datatypes, whose functions are those that the certificate names, by the sort,
-  -- or that the encoded program defines with the same body, or else named after the sort
+  -- the invariants of the datatypes, whose functions are named after the sort where `names` is given, as
+  -- `Inox.Joined.readInput` names them, or else are those that the certificate names, by the sort, or that
+  -- the encoded program defines with the same body, or named after the sort
   let invNames : List (String × String) := (sectionOf certificate "lowering").flatMap fun
     | .expr (.atom "invariants" :: rows) => rows.filterMap fun
       | .expr [.atom sort, .atom g] => some (sort, g)
@@ -933,7 +934,7 @@ def readInput (certificate : Sexp) (names : Option Names := none) : Read :=
   let funsOut : List Fun := funsOf cout encoded
   let invs : List (Id × Fun × Option Fun) := (invsOf cin definitions).map fun ((sort, f) : String × Fun) =>
     let out : Option Fun := (invsOut.find? fun (a, _) => tout.id a == tin.id sort).map (·.2)
-    let g := match invNames.lookup sort with
+    let g := if names.isSome then tin.id sort ++ "$inv" else match invNames.lookup sort with
       | some g => tout.id g
       | none => match out.bind fun f' => funsOut.find? fun h =>
           h.body == f'.body && h.params == f'.params && h.sorts == f'.sorts with
