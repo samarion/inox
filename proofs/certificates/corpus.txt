@@ -68,3 +68,7 @@ src/it/resources/regression/smtlib3/quotients/unordered-pairs-in-datatypes.smt3
 src/it/resources/regression/smtlib3/quotients/unordered-pairs-in-sets.smt3
 src/it/resources/regression/smtlib3/quotients/unordered-pairs-in-tuples.smt3
 src/it/resources/regression/smtlib3/quotients/unordered-pairs-of-any-type.smt3
+src/it/resources/regression/smtlib3/quotients/branches-that-build-generic-pairs.smt3
+src/it/resources/regression/smtlib3/quotients/functions-of-generic-pairs.smt3
+src/it/resources/regression/smtlib3/quotients/membership-of-generic-pairs.smt3
+src/it/resources/regression/smtlib3/quotients/recursive-calls-that-build-generic-pairs.smt3
