@@ -541,11 +541,20 @@ def totalFns (D : List Data) (eqs : List Equation) : List Id :=
     (eqs.map fun e => (sigOf e).name)
   if fs.all fun f => eqs.any fun e => (sigOf e).name == f && totEq D fs e then fs else []
 
-/-- The type is one of the integers, the Booleans, the bit vectors or a datatype: no real is
-among its values. -/
+mutual
+/-- The type is one of the integers, the Booleans, the bit vectors or a datatype, or one of sets, maps
+or tuples of such types: no real is among its values. -/
 def noRealB : Ty → Bool
   | .IntegerType | .BooleanType | .ADTType _ _ | .BVType _ _ => true
+  | .SetType A => noRealB A
+  | .MapType A B => noRealB A && noRealB B
+  | .TupleType Ts => noRealsB Ts
   | _ => false
+/-- `noRealB` of each of the types `Ts`. -/
+def noRealsB : List Ty → Bool
+  | [] => true
+  | T :: Ts => noRealB T && noRealsB Ts
+end
 
 /-- No real nor function value is among the fields of the datatypes `D`. -/
 def realFreeB (D : List Data) : Bool :=
@@ -600,16 +609,10 @@ def flatB (Γ : List (Id × Ty)) : Expr → Bool
   | .ElementOfSet a (.Variable y) => flatB Γ a && isIntSet (Γ.lookup y)
   | _ => false
 
-/-- The type of a parameter of a function of `flatFns`: one of `noRealB`, or the sets of
-integers. -/
-def flatParam : Ty → Bool
-  | .SetType .IntegerType => true
-  | T => noRealB T
-
 /-- The functions of the equations `eqs` whose bodies `flatB` accepts, of parameters of the
-types of `flatParam`: their calls give values wherever their arguments have values. -/
+types of `noRealB`: their calls give values wherever their arguments have values. -/
 def flatFns (eqs : List Equation) : List Id :=
-  (eqs.filter fun e => (sigOf e).params.all (flatParam ·.2) &&
+  (eqs.filter fun e => (sigOf e).params.all (noRealB ·.2) &&
     (flatB (sigOf e).params (bodyOf e) && e.unfolds)).map fun e => (sigOf e).name
 
 /-- `(g, c)` is a call `c` of a function of `fs` of `flatFns`, at arguments of the types of its
@@ -618,7 +621,7 @@ def flatCall (D : List Data) (S : List Sig) (fs : List Id) (q : SmtTerm × SmtTe
   S.any fun s => fs.contains s.name &&
     decide (q.2 = spine (.UConst (nm s.name) (s.toDef D).ty) (smtArgs q.2)) &&
     (smtArgs q.2).length == s.params.length &&
-    ((smtArgs q.2).zip s.params).all fun (u, (_, A)) => flatParam A &&
+    ((smtArgs q.2).zip s.params).all fun (u, (_, A)) => noRealB A &&
       decide (__smtx_typeof u = trT D A) && decide (__smtx_typeof u ≠ .None)
 
 /-- The calls of `cands` of functions of `flatFns`, under any guard. -/

@@ -3651,7 +3651,7 @@ def eqLK (E F : Id → Bool) : LK → Bool
   | .data s => F s
   | .mset _ e => clK E F e
   | .mmap _ _ k w => elK E k && clK E F w
-  | .tuple ks => eqLKs E F ks
+  | .tuple ks | .tupd _ ks => eqLKs E F ks
   | _ => false
 /-- `eqLK` of each kind. -/
 def eqLKs (E F : Id → Bool) : List LK → Bool
@@ -3676,7 +3676,7 @@ mutual
 /-- The kinds of `eqLK` whose values the semantics always compares: those without function values. -/
 def eqLKt (E : Id → Bool) : LK → Bool
   | .prim => true
-  | .tuple ks => eqLKts E ks
+  | .tuple ks | .tupd _ ks => eqLKts E ks
   | .int | .bool | .real | .bv _ _ | .str | .char | .unit | .wrap _ | .sbv _ | .fp _ _ | .rm => true
   | .data s => E s
   | .mset _ e => elK E e

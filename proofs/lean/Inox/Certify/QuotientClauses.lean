@@ -46,24 +46,9 @@ structure ClassShape where
   sg : Sig
   sf : Sig
 
-/-- The types whose SMT values are those of values (`typed_inv1`): ones without reals, or sets of such
-types, at any depth. -/
+/-- The types whose SMT values are those of values (`typed_inv1`): ones without reals. -/
 def valTyB (D : List Data) (T : Ty) : Bool :=
-  (kind D T).isSome && noReal T
-where
-  noReal : Ty → Bool
-    | .SetType A => noReal A
-    | T => noRealB T
-
-theorem noReal_sound : ∀ {T : Ty}, valTyB.noReal T = true → NoReal T
-  | .SetType A, h => by
-    unfold valTyB.noReal at h
-    simpa only [NoReal] using noReal_sound h
-  | .IntegerType, h | .BooleanType, h | .UnitType, h | .CharType, h | .RealType, h
-  | .StringType, h | .BVType _ _, h | .FPType _ _, h | .RoundingModeType, h | .TypeParameter _, h
-  | .ADTType _ _, h | .FunctionType _ _, h | .RefinementType _ _ _, h | .PiType _ _, h
-  | .SigmaType _ _, h | .PropType, h | .TupleType _, h | .MapType _ _, h | .BagType _, h =>
-    noRealB_sound (by simpa only [valTyB.noReal] using h)
+  (kind D T).isSome && noRealB T
 
 /-- The shape of the quotient `q` in the datatypes `D` and the signatures `S`, where it has the one
 that the clauses need: its datatype has the constructor `q.c` of one field, the class function is a
@@ -236,7 +221,7 @@ theorem val_of_typed (hty : LogosTyping) (hD : dataCheck D = true) (hR : realFre
   have hF := fragTy_of_kind (foData_of_check hD) hT.1
   have hne : __smtx_typeof u ≠ SmtType.None := hu ▸ trT_ne (dataOk_of_check hD) hF
   obtain ⟨h1, h2⟩ := hty.1 M u hw hne
-  obtain ⟨v, hv, he⟩ := typed_inv1 (dataOk_of_check hD) (realFree_of hR) hF (noReal_sound hT.2)
+  obtain ⟨v, hv, he⟩ := typed_inv1 (dataOk_of_check hD) (realFree_of hR) hF (noRealB_sound hT.2)
     (h1.trans hu) h2
   exact ⟨v, hv, he⟩
 

@@ -210,10 +210,10 @@ lowers: one of `foVarTy` or of `richVarTy`. -/
 def dataVarTy (R : InputRead) (L : Link) (T : Ty) : Bool := foVarTy R L T || richVarTy R L T
 
 theorem dataVarTy_spec {R : InputRead} {L : Link} {T : Ty} (h : dataVarTy R L T = true) :
-    (isPrimTy T || isDataTy T || isCollTy T) = true ∧ (foVarTy R L T = true ∨ richVarTy R L T = true) := by
+    isFoTy T = true ∧ (foVarTy R L T = true ∨ richVarTy R L T = true) := by
   have h := Bool.or_eq_true_iff.mp h
   refine ⟨h.elim (fun h => (foVarTy_spec h).1) fun h => ?_, h⟩
-  simp [(richVarTy_spec h).1]
+  simp [isFoTy, (richVarTy_spec h).1]
 
 /-- The variable `p` of the input is of a type of functions, and the query applies its values by a
 dispatcher, or doesn't mention it. -/
@@ -739,19 +739,13 @@ theorem firstOrder_model (hO : O.Sound) (hTW : O.TypingWF R.program)
     fun x T hx hf => (hvC x T hx).resolve_right fun h => by simp [fnVarQ, hf] at h
   have hpd : ∀ x T, R.vars.lookup x = some T → isFunArrow T = false →
       smKind L.τ (L.ds R) T = none →
-<<<<<<< HEAD
       L.fk R T = none → (isPrimTy T || isDataTy T || isTupTy T || isConvTy T) = true := fun x T hx hf hk hfk => by
     have hc := (dataVarTy_spec (hvD x T hx hf)).2.resolve_right fun h => by
       obtain ⟨-, -, ⟨k, h, -⟩, -⟩ := richVarTy_spec h
       rw [hfk] at h; cases h
-    rcases (foVarTy_spec hc).2.2.2 with h | h
-    · simp [h.1]
-=======
-      L.fk R T = none → (isPrimTy T || isDataTy T || isTupTy T || isConvTy T) = true := fun x T hx hf hk _ => by
-    rcases (foVarTy_spec (hvD x T hx hf)).2.2.2.1 with h | h
+    rcases (foVarTy_spec hc).2.2.2.1 with h | h
     · have h := h.1
       revert h; cases T <;> simp [isPlainTup, isPrimTy, isDataTy, isTupTy, isConvTy]
->>>>>>> origin/quotient-arm
     · rw [show smKind L.τ (L.ds R) T = none from hk] at h; cases h.2.1
   have hfkR : ∀ x T k, R.vars.lookup x = some T → L.fk R T = some k → richVarTy R L T = true :=
     fun x T k hx hk => by
@@ -866,20 +860,17 @@ theorem firstOrder_model (hO : O.Sound) (hTW : O.TypingWF R.program)
       · next hgn =>
         simp only [hgn, Option.isSome_none, Bool.false_or, Option.isNone_iff_eq_none] at hc
         simp [hc] at hx'
-<<<<<<< HEAD
     have hfa := not_funArrow_of_data (dataVarTy_spec hc).1
     rcases (dataVarTy_spec hc).2 with hc | hc
     swap
     · obtain ⟨-, hsk, ⟨k0, hk0, he⟩, -⟩ := richVarTy_spec hc
-      simp only [hfa, Bool.false_eq_true, ite_false, hsk, hk0, Link.ctxF, htde, List.lookup_nil,
-        Option.some.injEq, Prod.mk.injEq] at hx'
-      obtain ⟨-, rfl⟩ := hx'
-      exact hN (foV_noClo (has_foV hC.eqKinds.fo hh (elK_foK he)))
-    obtain ⟨hp, hfk, hdn, hs⟩ := foVarTy_spec hc
-=======
+      have hfo := elK_foK he
+      simp only [hfa, Bool.false_eq_true, ite_false, hsk, hk0, Link.ctxF, Option.some.injEq] at hx'
+      split at hx' <;> cases hx'
+      · cases hh with
+        | tupd hh => exact hN (foV_noClo (has_foV hC.eqKinds.fo hh hfo))
+      · exact hN (foV_noClo (has_foV hC.eqKinds.fo hh hfo))
     obtain ⟨hp, hfk, hdn, hs, hks⟩ := foVarTy_spec hc
-    have hfa := not_funArrow_of_data hp
->>>>>>> origin/quotient-arm
     have hO' := hvO.resolve_right fun h => by rw [h.1] at hfa; cases hfa
     simp only [hfa, Bool.false_eq_true, ite_false] at hx'
     split at hx'
@@ -1038,19 +1029,13 @@ theorem firstOrder_model (hO : O.Sound) (hTW : O.TypingWF R.program)
     (fun x T y hx hy =>
       let ⟨v, _, hvR, h, he⟩ := hgR x T y hx hy
       h.elim (fun ⟨ha, hv, ho, hn, hf⟩ =>
-<<<<<<< HEAD
         ⟨v, _, repOf_spec hRs v, .inr ((dataVarTy_spec (hvD x T hx ha)).2.elim
           (fun h =>
             let hT := foVarTy_spec h
-            hT.2.2.2.imp (fun h => ⟨h.1, h.2, hT.2.1⟩) fun h =>
+            hT.2.2.2.1.imp (fun h => ⟨h.2, hT.2.1⟩) fun h =>
               .inl ⟨h.2.1, fun _ => hSm h.1 h.2.2 (repOf_spec hRs v) hv ho hn⟩)
           fun h => .inr (.inr ⟨(richVarTy_spec h).1, (richVarTy_spec h).2.1,
             fun _ => hRi h (repOf_spec hRs v) ho hn⟩)), hvR, .inl ⟨ho, hn, hf⟩, he⟩)
-=======
-        let hT := foVarTy_spec (hvD x T hx ha)
-        ⟨v, _, repOf_spec hRs v, .inr (hT.2.2.2.1.imp (fun h => ⟨h.2, hT.2.1⟩) fun h =>
-          ⟨h.2.1, fun _ => hSm h.1 h.2.2 (repOf_spec hRs v) hv ho hn⟩), hvR, .inl ⟨ho, hn, hf⟩, he⟩)
->>>>>>> origin/quotient-arm
       fun ⟨ha, hr, hp⟩ => ⟨v, v, by have := repOf_spec hRs v; rwa [hr] at this, .inl ⟨rfl, fun h => by
         cases T <;> simp [isFunArrow] at ha
         simp [smKind] at h⟩, by rw [hvR, hr], .inr hp, by rw [hr] at he; exact he⟩)
