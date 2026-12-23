@@ -27,7 +27,6 @@ theorem ctx_inBs : (L.withInBs bs).ctx R = L.ctx R := rfl
 
 theorem wkeys_inBs : (L.withInBs bs).wkeys R = L.wkeys R := rfl
 
-theorem wg_inBs : (L.withInBs bs).wg R = L.wg R := rfl
 
 theorem qdOf_inBs : qdOf R r (L.withInBs bs) = qdOf R r L := rfl
 

@@ -1457,16 +1457,17 @@ theorem fnTyGraph_cg {L : Link} {R : InputRead} {T : Ty} {h : Id}
 
 /-- The function of `cg` that applies the function values of the type `T`, by its type without
 refinements (`fnTyGraph`): where the functions of `cg` are total, one of a type that gives their
-termination (`totalFnTy`). -/
+termination (`totalFnTy`), unless `cg` says that they needn't terminate. -/
 def witGraph (cg : List (Ty × Id × Bool)) (T : Ty) : Option Id :=
   (cg.find? fun p => Inox.Lowered.tyEq 100 p.1 (erase T) && (!p.2.2 || totalFnTy T)).map (·.2.1)
 
 /-- The functions of `wa` at the types without refinements of the function values that they
-apply (`witGraph`), with whether functions are total: a witness of a parameter of a quantifier of
+apply (`witGraph`), with whether functions are total and need values at all arguments of the erasure of
+the type (`InputRead.loose`): a witness of a parameter of a quantifier of
 a type of these is the code of a closure that they apply (`.code`). -/
 def Link.wg (L : Link) (R : InputRead) : List (Ty × Id × Bool) :=
   L.wa.filterMap fun (g, _) => match L.appTy R g with
-    | some (.FunctionType Ts U) => some (erase (.FunctionType Ts U), g, R.total)
+    | some (.FunctionType Ts U) => some (erase (.FunctionType Ts U), g, R.total && !R.loose (.FunctionType Ts U))
     | _ => none
 
 /-- The functions of `wg`, by their types. -/
@@ -1475,11 +1476,11 @@ def Link.wgT (L : Link) (R : InputRead) : List (Ty × Id) :=
 
 /-- The function that `wg` gives the function values of a type is a function of `wa` that
 applies function values of a type with the same erasure, whose typing gives their termination
-where functions are total (`totalFnTy`). -/
+where functions are total (`totalFnTy`), unless they needn't terminate (`InputRead.loose`). -/
 theorem witGraph_wg {L : Link} {R : InputRead} {T : Ty} {h : Id}
     (hf : witGraph (L.wg R) T = some h) :
     ∃ Ts U, L.appTy R h = some (.FunctionType Ts U) ∧ erase (.FunctionType Ts U) = erase T ∧
-      (R.total = true → totalFnTy T = true) ∧ ∃ T0, (h, T0) ∈ L.wa := by
+      (R.loose T = false → R.total = true → totalFnTy T = true) ∧ ∃ T0, (h, T0) ∈ L.wa := by
   unfold witGraph at hf
   obtain ⟨⟨T0, h0, t⟩, hp, rfl⟩ := Option.map_eq_some_iff.mp hf
   have hm := List.mem_of_find?_eq_some hp
@@ -1492,7 +1493,7 @@ theorem witGraph_wg {L : Link} {R : InputRead} {T : Ty} {h : Id}
   · next Ts U hT =>
     simp only [Option.some.injEq, Prod.mk.injEq] at hq
     obtain ⟨rfl, rfl, rfl⟩ := hq
-    exact ⟨Ts, U, hT, he, fun ht => by simpa [ht] using hs.2, T1, hg⟩
+    exact ⟨Ts, U, hT, he, fun hl ht => by simpa [ht, loose_erase he, hl] using hs.2, T1, hg⟩
   · cases hq
 
 /-- The applications that call `g` are of function values of the type of `x`. -/
@@ -1910,15 +1911,16 @@ and maps. -/
 def Link.ds (L : Link) (R : InputRead) : Insts := { L.ins R with has := L.elemData R, rich := L.richAt R }
 
 /-- The typing symbol of the query, of primitive values, whose type is that of the
-interpretation of the uninterpreted function `f` without type parameters and without its
-refinements: the lowering of the calls of `f` assumes it of the code of the interpretation
+interpretation of the uninterpreted function `f` without type parameters, and without its
+refinements unless under total functions its parameters have some: the lowering of the calls of `f` assumes it of the code of the interpretation
 (`LSig.utyp`), as Inox does where the result of `f` is refined. -/
 def Link.utypOf (L : Link) (R : InputRead) (f : Id) : Option Id :=
   match R.unintTys.find? (·.1 == f) with
   | some (_, [], T) =>
-    if isFnTy T && (!R.total || totalFnTy T) then
+    if isFnTy T then
       L.tys.findSome? fun (t, _, _) => match L.tys.find? (·.1 == t) with
-        | some (_, .any, U) => if tyEq 100 U (erase T) then some t else none
+        | some (_, .any, U) =>
+          if tyEq 100 U (if !R.total || totalFnTy T then erase T else T) then some t else none
         | _ => none
     else none
   | _ => none
@@ -1956,12 +1958,13 @@ theorem instIs_spec {L : Link} {R : InputRead} {i s : Id} {Us : List Ty}
 
 /-- The instance of a sort of the values of the field `f` of the type `T` of the instance `i`, where this
 is the type of an instance: `T` mentions no variable, and under total functions its type arguments,
-those of the instance `i` in them, have no refinements. -/
+those of the instance `i` in them, have no refinements, unless the function values of the fields of
+datatypes needn't terminate (`InputRead.looseArgs`). -/
 def Link.fnSub (L : Link) (R : InputRead) (i f : Id) (T : Ty) : Option Id :=
   match L.fieldKind R i (.Param f (Inox.Simplified.substTy (L.instSub R i) T)),
       erase (arrowAt (L.instSub R i) T) with
   | .data j, .ADTType s Us =>
-    if L.instIs R j s Us && closedIn 100 [] T && (!R.total ||
+    if L.instIs R j s Us && closedIn 100 [] T && (!R.total || R.looseArgs ||
         tyEq 100 (erase (Inox.TypeSubst.dsubst (fun x => (L.instSub R i).lookup x) T))
           (Inox.TypeSubst.dsubst (fun x => (L.instSub R i).lookup x) T)) then some j else none
   | _, _ => none
@@ -2154,10 +2157,12 @@ def Link.resIn (L : Link) (R : InputRead) (S : List Id) (g : Id) : Bool :=
 every environment, where it types those of the functions of `S`: functions are partial and the
 erasure is of `typedTy`, or no lambda of the link gives them, so that they are values of the
 variables of the input or results of other function values (`Link.resIn`). Where functions are
-total, Inox types a closure only if its applications have values. -/
+total, Inox types a closure only if its applications have values: those of the input whose
+applications need no values outside of the refinements of the type of `g` are not typed at its erasure
+(`InputRead.loose`). -/
 def Link.clIn (L : Link) (R : InputRead) (S : List Id) (g : Id) : Bool :=
   !R.total && (L.appTy R g).any (fun T => typedTy R.ctors R.sorts (erase T)) ||
-    L.resIn R S g && (L.lm ++ (L.lc ++ L.lf)).all (·.2.2.2 != g)
+    (L.appTy R g).any (fun T => !R.loose T) && L.resIn R S g && (L.lm ++ (L.lc ++ L.lf)).all (·.2.2.2 != g)
 
 /-- The largest part of `S` whose members `ok` accepts of the part, found in `n` rounds. -/
 def fixIn (ok : List Id → Id → Bool) : Nat → List Id → List Id
@@ -2191,8 +2196,19 @@ theorem clTyped_spec {L : Link} {R : InputRead} {g : Id} (h : L.clTyped R g = tr
     (R.total = false ∧ ∃ T, L.appTy R g = some T ∧ typedTy R.ctors R.sorts (erase T) = true) ∨
       L.resIn R (L.typedGs R) g = true ∧ ∀ p ∈ L.lm ++ (L.lc ++ L.lf), p.2.2.2 ≠ g := by
   have h : L.clIn R (L.typedGs R) g = true := fixIn_ok (List.contains_iff_mem.mp h)
-  simpa only [Link.clIn, Bool.or_eq_true, Bool.and_eq_true, Bool.not_eq_true', Option.any_eq_true,
-    List.all_eq_true, bne_iff_ne] using h
+  simp only [Link.clIn, Bool.or_eq_true, Bool.and_eq_true, Bool.not_eq_true', Option.any_eq_true,
+    List.all_eq_true, bne_iff_ne] at h
+  exact h.imp_right fun h => ⟨h.1.2, h.2⟩
+
+/-- The function values of the type of a function of `Link.clTyped` terminate at its erasure. -/
+theorem clTyped_loose {L : Link} {R : InputRead} {g : Id} {T : Ty} (h : L.clTyped R g = true)
+    (hT : L.appTy R g = some T) : R.loose T = false := by
+  have h : L.clIn R (L.typedGs R) g = true := fixIn_ok (List.contains_iff_mem.mp h)
+  simp only [Link.clIn, hT, Option.any_some, Bool.or_eq_true, Bool.and_eq_true,
+    Bool.not_eq_true'] at h
+  rcases h with h | h
+  · simp [InputRead.loose, h.1]
+  · exact h.1.1
 
 /-- The arguments that a function value takes at a parameter of the type `T` of function values
 are of a function of `Link.clTyped`. -/
@@ -2874,7 +2890,7 @@ def Link.sig (L : Link) (R : InputRead) : LSig where
     (L.lc.lookup c <|> L.lf.lookup c).map fun (ps, b, h) => (ps, b, .code h)
   lamRens c := (L.lr.filter (·.1 == c)).map Prod.snd
   qfn T := L.qfn R T
-  gfn T := if R.total && !totalFnTy T then none else fnTyGraph (L.cg R) T
+  gfn T := if !R.fnOk T then none else fnTyGraph (L.cg R) T
   lamArgs c := (L.la.lookup c).getD []
   lamDefs c := (L.ld.lookup c).getD []
   lamKind _ x := match L.capG R x with
@@ -3045,9 +3061,9 @@ end
 
 /-- Whether the function `g` applies, as codes, the function values of a type with the erasure of
 `T`: no graph of a typed function variable (`fnT`), applying function values (`appTy`) of a type
-of function values with the erasure of `T`, where `T` is of `totalFnTy` under total functions. -/
+of function values with the erasure of `T`. -/
 def Link.codeFor (L : Link) (R : InputRead) (T : Ty) (g : Id) : Bool :=
-  (L.fnT.lookup g).isNone && (!R.total || totalFnTy T) && match L.appTy R g with
+  (L.fnT.lookup g).isNone && match L.appTy R g with
     | some (.FunctionType Ts U) => tyEq 100 (erase (.FunctionType Ts U)) (erase T)
     | _ => false
 
@@ -3059,13 +3075,13 @@ def Link.compFn (L : Link) (R : InputRead) (T : Ty) : Option Id :=
 
 theorem compFn_spec {L : Link} {R : InputRead} {T : Ty} {g : Id} (h : L.compFn R T = some g) :
     ∃ Ts U, L.appTy R g = some (.FunctionType Ts U) ∧
-      erase (.FunctionType Ts U) = erase T ∧ (R.total = true → totalFnTy T = true) := by
+      erase (.FunctionType Ts U) = erase T := by
   have hc := List.find?_some h
   simp only [Link.codeFor, Bool.and_eq_true] at hc
-  obtain ⟨⟨-, ht⟩, hc⟩ := hc
+  obtain ⟨-, hc⟩ := hc
   split at hc
   · next Ts U ha =>
-    exact ⟨Ts, U, ha, Inox.Lowered.tyEq_eq _ _ _ hc, fun h => by simpa [h] using ht⟩
+    exact ⟨Ts, U, ha, Inox.Lowered.tyEq_eq _ _ _ hc⟩
   · cases hc
 
 /-- The graph that applies the function values of a type (`Link.cg`), where Inox types each of them at
@@ -3122,7 +3138,7 @@ def Link.ctxD (L : Link) (R : InputRead) (y : Id) (T : Ty) : Expr × LK :=
   match T with
   | .ADTType s Us =>
     let i := L.nm s (erase_all Us)
-    if (L.dataKind R i || L.fnSort R i && (!R.total || tysEqB (erase_all Us) Us)) &&
+    if (L.dataKind R i || L.fnSort R i && (!R.total || R.looseArgs || tysEqB (erase_all Us) Us)) &&
         L.instIs R i s Us then
       (.Variable y, .data i)
     else ctxOf y T
@@ -3159,7 +3175,7 @@ theorem ctxVar_ctxD (L : Link) (R : InputRead) (y : Id) (T : Ty) :
 theorem ctxD_cases (L : Link) (R : InputRead) (y : Id) (T : Ty) :
     L.ctxD R y T = ctxOf y T ∨
       (∃ i s Us, T = .ADTType s Us ∧
-        (L.dataKind R i || L.fnSort R i && (!R.total || tysEqB (erase_all Us) Us)) = true ∧
+        (L.dataKind R i || L.fnSort R i && (!R.total || R.looseArgs || tysEqB (erase_all Us) Us)) = true ∧
         L.instIs R i s Us = true ∧ L.ctxD R y T = (.Variable y, .data i)) ∨
       (∃ Ts ks, T = .TupleType Ts ∧ compKinds (L.dataArg R) (L.compFn R) Ts = some ks ∧
         L.td.lookup y = none ∧ L.ctxD R y T = (.Variable y, .tuple ks)) ∨
