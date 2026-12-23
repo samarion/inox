@@ -4,6 +4,8 @@ import Inox.ClosedTyping
 import Inox.Canon
 import Inox.ExprEq
 import Inox.Equivalent
+import Inox.BagInput.PlainTy
+import Inox.Joined.SameUpto
 
 /-!
 # The interpretation of the function of merges is typed
@@ -1753,6 +1755,166 @@ theorem binderOk_key {s K : Ty} (hs : keyTy s = true)
   · exact .inl fun v hv => subKey_keyOk hsk hv
 end
 
+/-! ## Keys and values of plain first-order types
+
+Keys and values of types of `plainTy` that are first-order (`FoTy`): tuples, sets and maps of such
+types, datatypes of sorts without invariants and custom equalities whose fields are of such types,
+with or without type parameters, the primitive types and type parameters. Their typing is
+structural (`fixed_plain`), and the equality of the semantics compares them by their normal forms
+(`value_eq_canonD`, `same_fo`). -/
+
+section Plain
+
+mutual
+theorem subst_plain {ss : List ADTSort} {S : List Id} {bd : Id → Bool} :
+    ∀ {T : Ty}, PlainTy.plainTy ss S bd T = true → subst_type [] T = T
+  | .TypeParameter _, _ => by simp [subst_type, ctx_type]
+  | .TupleType _, h => by
+    simp only [PlainTy.plainTy] at h
+    simp only [subst_type, subst_plains h]
+  | .SetType _, h => by
+    simp only [PlainTy.plainTy] at h
+    simp only [subst_type, subst_plain h]
+  | .BagType _, h => by
+    simp only [PlainTy.plainTy] at h
+    simp only [subst_type, subst_plain h]
+  | .MapType _ _, h => by
+    simp only [PlainTy.plainTy, Bool.and_eq_true] at h
+    simp only [subst_type, subst_plain h.1, subst_plain h.2]
+  | .ADTType _ _, h => by
+    simp only [PlainTy.plainTy, Bool.and_eq_true] at h
+    simp only [subst_type, subst_plains h.2]
+  | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RealType, _
+  | .StringType, _ | .RoundingModeType, _ | .BVType _ _, _ | .FPType _ _, _ => rfl
+  | .FunctionType _ _, h | .PropType, h | .PiType _ _, h | .SigmaType _ _, h
+  | .RefinementType _ _ _, h => by simp [PlainTy.plainTy, PlainTy.primTy] at h
+
+theorem subst_plains {ss : List ADTSort} {S : List Id} {bd : Id → Bool} :
+    ∀ {Ts : List Ty}, PlainTy.plainTys ss S bd Ts = true → subst_types [] Ts = Ts
+  | [], _ => rfl
+  | _ :: _, h => by
+    simp only [PlainTy.plainTys, Bool.and_eq_true] at h
+    simp only [subst_types, subst_plain h.1, subst_plains h.2]
+end
+
+mutual
+theorem free_plain {ss : List ADTSort} {S : List Id} {bd : Id → Bool} (z : Id) :
+    ∀ {T : Ty}, PlainTy.plainTy ss S bd T = true → occurs_free_type z T = false
+  | .TypeParameter _, _ => rfl
+  | .TupleType _, h => by
+    simp only [PlainTy.plainTy] at h
+    simp only [occurs_free_type, free_plains z h]
+  | .SetType _, h => by
+    simp only [PlainTy.plainTy] at h
+    simp only [occurs_free_type, free_plain z h]
+  | .BagType _, h => by
+    simp only [PlainTy.plainTy] at h
+    simp only [occurs_free_type, free_plain z h]
+  | .MapType _ _, h => by
+    simp only [PlainTy.plainTy, Bool.and_eq_true] at h
+    simp only [occurs_free_type, free_plain z h.1, free_plain z h.2, Bool.or_false]
+  | .ADTType _ _, h => by
+    simp only [PlainTy.plainTy, Bool.and_eq_true] at h
+    simp only [occurs_free_type, free_plains z h.2]
+  | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RealType, _
+  | .StringType, _ | .RoundingModeType, _ | .BVType _ _, _ | .FPType _ _, _ => rfl
+  | .FunctionType _ _, h | .PropType, h | .PiType _ _, h | .SigmaType _ _, h
+  | .RefinementType _ _ _, h => by simp [PlainTy.plainTy, PlainTy.primTy] at h
+
+theorem free_plains {ss : List ADTSort} {S : List Id} {bd : Id → Bool} (z : Id) :
+    ∀ {Ts : List Ty}, PlainTy.plainTys ss S bd Ts = true → occurs_free_types z Ts = false
+  | [], _ => rfl
+  | _ :: _, h => by
+    simp only [PlainTy.plainTys, Bool.and_eq_true] at h
+    simp only [occurs_free_types, free_plain z h.1, free_plains z h.2, Bool.or_false]
+end
+
+set_option linter.unusedTactic false in
+/-- Values of a type without refinements are primitive values alike, and those are their own normal
+forms. -/
+theorem eqPrim_valTy {cs : List Constructor} {ss : List ADTSort} {K : Ty} {a b : Value}
+    (hK : ∀ x u p, K ≠ .RefinementType x u p) (ha : valTy cs ss K a = true)
+    (hb : valTy cs ss K b = true) :
+    eqPrim a = eqPrim b ∧ (eqPrim a = true → canonD a = a ∧ canonD b = b) := by
+  cases K
+  case RefinementType x u p => exact absurd rfl (hK x u p)
+  all_goals (cases a <;> simp [valTy, baseV] at ha <;> cases b <;> simp [valTy, baseV] at hb <;>
+    simp [eqPrim, canonD])
+
+theorem plain_ne_refine {ss : List ADTSort} {S : List Id} {bd : Id → Bool} {K : Ty}
+    (hK : PlainTy.plainTy ss S bd K = true) : ∀ x u p, K ≠ .RefinementType x u p := by
+  rintro x u p rfl; simp [PlainTy.plainTy, PlainTy.primTy] at hK
+
+set_option smartUnfolding false in
+theorem same_upto_with_withAnswers (qa : Question → Bool) :
+    same_upto_with (O.withAnswers qa) = same_upto_with O := by
+  with_unfolding_all rfl
+
+/-- The typing at a plain type, as Inox decides it in the empty environment. -/
+noncomputable def plainOk (O : Oracle) (P : Program) (T : Ty) (v : Value) : Bool :=
+  O.has_type P (.Env [] []) v T
+
+variable (hO : O.Sound) {fs : List FunDef} {cs : List Constructor} {ss : List ADTSort}
+  {is : List Interpretation} {eqs : FunctionEquality} {ft : FunctionTypes}
+include hO
+
+/-- Inox decides the typing of values of plain types. -/
+theorem tyDet_plain {T : Ty} (hT : PlainTy.Plain (.Program fs cs ss is eqs ft) T) :
+    TyDet O (.Program fs cs ss is eqs ft) T (plainOk O (.Program fs cs ss is eqs ft) T) where
+  erase := PlainTy.erase_plain hT
+  subst := subst_plain hT
+  free z := free_plain z hT
+  det vars v := PlainTy.fixed_plain hO hT (sizeOf v + 1) [] vars T v (Nat.lt_succ_self _)
+    (Inox.Bridge.resolve_empty hO T)
+
+/-- `same-upto` at a positive depth compares values of first-order types by their normal forms,
+whatever the answers. -/
+theorem same_plain {P : Program} {T : Ty} (hT : FoTy P T) {qa : Question → Bool} {n : Int}
+    (hn : 0 < n) {a b : Value} (ha : valTy (pCs P) (pSs P) T a = true)
+    (hb : valTy (pCs P) (pSs P) T b = true) :
+    same_upto_with O qa P n a b = decide (canonD a = canonD b) := by
+  have e := same_fo (O := O.withAnswers qa) (P := P) (Oracle.soundRest_withAnswers hO.toSoundRest qa)
+    hn hT ha hb
+  simp only [sameR, ← same_upto_with_answer, Oracle.answer_withAnswers] at e
+  rw [same_upto_with_withAnswers] at e
+  exact Bool.eq_iff_iff.mpr (by simpa using e)
+
+/-- Keys of a plain first-order type: the equality of the semantics compares them by their normal
+forms. -/
+theorem keyEq_plain {K : Ty} (hK : PlainTy.Plain (.Program fs cs ss is eqs ft) K)
+    (hfo : FoTy (.Program fs cs ss is eqs ft) K) :
+    KeyEq O (.Program fs cs ss is eqs ft) cs ss K (plainOk O (.Program fs cs ss is eqs ft) K)
+      (fun v => valTy cs ss K v = true) (fun a b => canonD a = canonD b) where
+  toTyDet := tyDet_plain hO hK
+  fo := by rw [fo_type_eq, fo_sorts_eq]; exact hfo
+  dom_ok _ h := PlainTy.valTy_of_plain hO hK h
+  dom_of _ h := PlainTy.valTy_of_ofTy_plain hK hfo h
+  equiv := ⟨fun _ _ => rfl, fun _ _ _ _ h => h.symm, fun _ _ _ _ _ _ h1 h2 => h1.trans h2⟩
+  value_eq _ _ _ ha hb := value_eq_canonD hO.toSoundRest hfo ha hb
+  same _ _ _ _ hn ha hb := same_plain hO hfo hn ha hb
+  noFun _ ha := fo_no_closure hfo ha
+  prim a b ha hb hp := by
+    obtain ⟨e1, e2⟩ := (eqPrim_valTy (plain_ne_refine hK) ha hb).2 hp
+    rw [e1, e2]
+  uniform _ _ ha hb := (eqPrim_valTy (plain_ne_refine hK) ha hb).1
+
+/-- Values of a plain first-order type. -/
+theorem valEq_plain {V : Ty} (hV : PlainTy.Plain (.Program fs cs ss is eqs ft) V)
+    (hfo : FoTy (.Program fs cs ss is eqs ft) V) :
+    ValEq O (.Program fs cs ss is eqs ft) V (plainOk O (.Program fs cs ss is eqs ft) V) where
+  toTyDet := tyDet_plain hO hV
+  refl _ v h := by
+    have hv := PlainTy.valTy_of_plain hO hV h
+    rw [value_eq_canonD hO.toSoundRest hfo hv hv]; simp
+  same_symm qa n a b ha hb := by
+    have ha' := PlainTy.valTy_of_plain hO hV ha
+    have hb' := PlainTy.valTy_of_plain hO hV hb
+    by_cases hn : 0 < n
+    · rw [same_plain hO hfo hn ha' hb', same_plain hO hfo hn hb' ha']
+      exact decide_eq_decide.mpr eq_comm
+    · rw [same_upto_with.eq_def, same_upto_with.eq_def]; simp [show n ≤ 0 by omega]
+end Plain
+
 theorem keyOk_of_tcv {O : Oracle} {P : Program} {t : Ty} {v : Value} (ht : keyTy t = true)
     (h : TCV O P t v) : keyOk t v = true := by
   cases h with
@@ -1802,39 +1964,69 @@ theorem mapOk_of_tcv {O : Oracle} {P : Program} {K V : Ty} {v : Value} (hK : key
 
 /-! ## The check of the type of the function of merges -/
 
-/-- The types of the keys of merges that the check takes. -/
-def mergeKeyTy (K : Ty) : Bool := keyTy K
+/-- The types of the keys of merges that the check takes: primitive types and type parameters, and,
+where `wide`, the plain first-order types of the program (`PlainTy.plainTy`, `FoTy`). -/
+def mergeKeyTy (wide : Bool) (cs : List Constructor) (ss : List ADTSort) (K : Ty) : Bool :=
+  keyTy K || wide && PlainTy.plainTy ss (PlainTy.plainSorts cs ss) (fun _ => true) K &&
+    foTy ss (foSorts cs ss) K
 
-/-- The types of the values of merges that the check takes. -/
-def mergeValTy (V : Ty) : Bool := keyTy V
+/-- The types of the values of merges that the check takes: the same as those of keys. -/
+def mergeValTy (wide : Bool) (cs : List Constructor) (ss : List ADTSort) (V : Ty) : Bool :=
+  mergeKeyTy wide cs ss V
 
-/-- The type of the bound variable of the predicate that the check takes, where `skips`, quantifiers
-skip stuck instances. -/
+/-- The type of the bound variable of the predicate that the check takes: the type of the keys, or,
+for keys of a primitive type or a type parameter, one of the same shape, or another such type where
+`skips`, quantifiers skip stuck instances. -/
 def mergeBinderTy (skips : Bool) (s K : Ty) : Bool :=
-  keyTy s && keyTy K && (subKey s K || skips)
+  keyTy s && keyTy K && (subKey s K || skips) || tyBeq s K
+
+/-- The bound variable of the predicate of the type of the keys. -/
+theorem binderOk_self {P : Program} {cs : List Constructor} {ss : List ADTSort} {K : Ty}
+    {okK : Value → Bool} {D : Value → Prop} {E : Value → Value → Prop}
+    (hK : KeyEq O P cs ss K okK D E) : BinderOk O P K okK D :=
+  ⟨hK.toTyDet, .inl hK.dom_ok⟩
 
 /-- Keys and values of the types that the check takes are as the merges ask. -/
-theorem mergeOk_of (hO : O.Sound) {P : Program} {cs : List Constructor} {ss : List ADTSort}
-    {K V s : Ty} (hK : mergeKeyTy K = true) (hV : mergeValTy V = true)
-    (hs : mergeBinderTy (partialFns P) s K = true) : MergeOk O P cs ss K V s := by
-  simp only [mergeBinderTy, Bool.and_eq_true, Bool.or_eq_true] at hs
-  exact ⟨_, _, _, _, _, keyEq_key hO hK, valEq_key hO hV, binderOk_key hO hs.1.1 hs.2⟩
+theorem mergeOk_of (hO : O.Sound) {fs : List FunDef} {cs : List Constructor} {ss : List ADTSort}
+    {is : List Interpretation} {eqs : FunctionEquality} {ft : FunctionTypes} {wide : Bool}
+    {K V s : Ty} (hK : mergeKeyTy wide cs ss K = true) (hV : mergeValTy wide cs ss V = true)
+    (hs : mergeBinderTy (partialFns (.Program fs cs ss is eqs ft)) s K = true) :
+    MergeOk O (.Program fs cs ss is eqs ft) cs ss K V s := by
+  have hV' : ∃ okV, ValEq O (.Program fs cs ss is eqs ft) V okV := by
+    simp only [mergeValTy, mergeKeyTy, Bool.or_eq_true, Bool.and_eq_true] at hV
+    rcases hV with hV | ⟨⟨-, hp⟩, hfo⟩
+    · exact ⟨_, valEq_key hO hV⟩
+    · exact ⟨_, valEq_plain hO hp hfo⟩
+  obtain ⟨okV, hV'⟩ := hV'
+  simp only [mergeBinderTy, Bool.or_eq_true, Bool.and_eq_true] at hs
+  cases hk : keyTy K
+  · simp only [mergeKeyTy, hk, Bool.false_or, Bool.and_eq_true] at hK
+    obtain ⟨⟨-, hp⟩, hfo⟩ := hK
+    rcases hs with ⟨⟨-, h⟩, -⟩ | hs
+    · cases hk.symm.trans h
+    cases tyBeq_eq _ _ hs
+    exact ⟨_, _, _, _, _, keyEq_plain hO hp hfo, hV', binderOk_self (keyEq_plain hO hp hfo)⟩
+  · rcases hs with ⟨⟨hs1, -⟩, hs2⟩ | hs
+    · exact ⟨_, _, _, _, _, keyEq_key hO (cs := cs) (ss := ss) hk, hV', binderOk_key hO hs1 hs2⟩
+    · cases tyBeq_eq _ _ hs
+      exact ⟨_, _, _, _, _, keyEq_key hO (cs := cs) (ss := ss) hk, hV', binderOk_self (keyEq_key hO (cs := cs) (ss := ss) hk)⟩
 
 /-- The type of the function of merges, of keys and values of the types that the check takes, whose
 bound variable is of a type that it takes, where `skips`, quantifiers skip stuck instances, and whose
 names are distinct: the check that `mergeInterp_typed` asks of the type of the uninterpreted
 function. -/
-def mergeTyOk (skips : Bool) (T : Ty) : Bool :=
+def mergeTyOk (wide skips : Bool) (cs : List Constructor) (ss : List ADTSort) (T : Ty) : Bool :=
   match T with
   | .PiType [.Param m (.SetType K), .Param a (.MapType _ V), .Param b _]
       (.RefinementType y _ (.Forall [.Param x s] _)) =>
-    mergeKeyTy K && mergeValTy V && mergeBinderTy skips s K && decide [x, y, m, a, b].Nodup &&
-      tyBeq T (mergeTy K V s x y m a b)
+    mergeKeyTy wide cs ss K && mergeValTy wide cs ss V && mergeBinderTy skips s K &&
+      decide [x, y, m, a, b].Nodup && tyBeq T (mergeTy K V s x y m a b)
   | _ => false
 
-theorem mergeTyOk_spec {P : Program} {T : Ty} (h : mergeTyOk (partialFns P) T = true) :
-    ∃ K V s x y m a b, T = mergeTy K V s x y m a b ∧ mergeKeyTy K = true ∧ mergeValTy V = true ∧
-      mergeBinderTy (partialFns P) s K = true ∧ [x, y, m, a, b].Nodup := by
+theorem mergeTyOk_spec {wide skips : Bool} {cs : List Constructor} {ss : List ADTSort} {T : Ty}
+    (h : mergeTyOk wide skips cs ss T = true) :
+    ∃ K V s x y m a b, T = mergeTy K V s x y m a b ∧ mergeKeyTy wide cs ss K = true ∧
+      mergeValTy wide cs ss V = true ∧ mergeBinderTy skips s K = true ∧ [x, y, m, a, b].Nodup := by
   unfold mergeTyOk at h
   split at h
   · next m K a _ V b _ y _ x s _ =>
@@ -1849,14 +2041,14 @@ theorem mergeTyOk_spec {P : Program} {T : Ty} (h : mergeTyOk (partialFns P) T = 
 `b` is typed at the type `T` of the function, as `InputRead.InterpsTyped` asks of each
 interpretation: where `T` passes `mergeTyOk`, the closure that the interpretation is at `T` is a
 function value of `T` for `FunTyped`, and Inox types it so. -/
-theorem mergeInterp_typed (hO : O.Sound) {R : InputRead}
-    (hadm : ∀ K V, mergeKeyTy K = true → mergeValTy V = true → MergeAdm O R.program K V) {T : Ty}
-    (hT : mergeTyOk (partialFns R.program) T = true) {m a b : Id} (hn : [m, a, b].Nodup) :
+theorem mergeInterp_typed (hO : O.Sound) {R : InputRead} {wide : Bool}
+    (hadm : ∀ K V, mergeKeyTy wide R.ctors R.sorts K = true → mergeValTy wide R.ctors R.sorts V = true →
+      MergeAdm O R.program K V) {T : Ty}
+    (hT : mergeTyOk wide (partialFns R.program) R.ctors R.sorts T = true) {m a b : Id} (hn : [m, a, b].Nodup) :
     FunTyped O R T (interpClosure T [m, a, b] (mergeBody m a b)) ∧
       O.has_type R.program (.Env [] []) (interpClosure T [m, a, b] (mergeBody m a b)) T = true := by
   obtain ⟨K, V, s, x, y, m0, a0, b0, rfl, hK, hV, hs, hn0⟩ := mergeTyOk_spec hT
-  obtain ⟨okK, D, E, okV, okS, hK', hV', hs'⟩ :=
-    mergeOk_of (cs := R.ctors) (ss := R.sorts) hO hK hV hs
+  obtain ⟨okK, D, E, okV, okS, hK', hV', hs'⟩ := mergeOk_of hO hK hV hs
   simp only [List.nodup_cons, List.mem_cons, not_or, List.not_mem_nil,
     not_false_eq_true, List.nodup_nil, and_true] at hn hn0
   obtain ⟨⟨hma, hmb⟩, hab⟩ := hn
@@ -1877,24 +2069,32 @@ def mergeTcvOk : Ty → Bool
 
 /-- The results of the merge are of the type of the result of the function, at all the arguments that
 are of the types of its parameters as closures check them, where these are of `mergeTcvOk`. -/
-theorem mergeInterp_refined (hO : O.Sound) {R : InputRead} {T : Ty}
-    (hT : mergeTyOk (partialFns R.program) T = true) (hk : mergeTcvOk T = true) {m a b : Id}
+theorem mergeInterp_refined (hO : O.Sound) {R : InputRead} {T : Ty} {wide : Bool}
+    (hT : mergeTyOk wide (partialFns R.program) R.ctors R.sorts T = true) (hk : mergeTcvOk T = true) {m a b : Id}
     (hn : [m, a, b].Nodup) :
     ResultsRefined O R T (interpClosure T [m, a, b] (mergeBody m a b)) := by
   obtain ⟨K, V, s, x, y, m0, a0, b0, rfl, hK, hV, hs, hn0⟩ := mergeTyOk_spec hT
-  simp only [mergeBinderTy, Bool.and_eq_true, Bool.or_eq_true] at hs
   simp only [List.nodup_cons, List.mem_cons, not_or, List.not_mem_nil,
     not_false_eq_true, List.nodup_nil, and_true] at hn hn0
   obtain ⟨⟨hma, hmb⟩, hab⟩ := hn
   obtain ⟨⟨hxy, hxm, hxa, hxb⟩, ⟨hym, hya, hyb⟩, ⟨hma0, hmb0⟩, hab0⟩ := hn0
   simp only [interpClosure_merge]
+  have hK0 : keyTy K = true := by
+    simp only [mergeTy, mergeTcvOk, Bool.and_eq_true] at hk
+    cases K <;> simp_all [keyTy]
+  obtain ⟨okS, hs'⟩ : ∃ okS, BinderOk O R.program s okS (fun v => kindOk K v = true) := by
+    simp only [mergeBinderTy, Bool.and_eq_true, Bool.or_eq_true] at hs
+    rcases hs with ⟨⟨hs1, -⟩, hs2⟩ | hs
+    · exact ⟨_, binderOk_key hO hs1 hs2⟩
+    · cases tyBeq_eq _ _ hs
+      exact ⟨_, binderOk_self (keyEq_key hO (cs := R.ctors) (ss := R.sorts) hK0)⟩
   have hV' : keyTy V = true := by simp only [mergeTy, mergeTcvOk, Bool.and_eq_true] at hk; exact hk.1
   have hk' : ∀ v, kindOk K v = true → eq_prim v = true := by
     intro v hv
     simp only [mergeTy, mergeTcvOk, Bool.and_eq_true] at hk
     cases K <;> simp at hk <;> cases v <;> simp_all [kindOk, eq_prim]
-  exact refined_merge hO (keyEq_key hO hK) (valEq_key hO hV') (binderOk_key hO hs.1.1 hs.2)
-    (fun v h => setOk_of_tcv hK hk' h) (fun v h => mapOk_of_tcv hK hV' hk' h)
+  exact refined_merge hO (keyEq_key hO hK0) (valEq_key hO hV') hs'
+    (fun v h => setOk_of_tcv hK0 hk' h) (fun v h => mapOk_of_tcv hK0 hV' hk' h)
     hma hmb hab hxy hxm hxa hxb hym hya hyb hma0 hmb0 hab0
 
 /-! ## Inputs whose uninterpreted functions are those of merges -/
@@ -1918,31 +2118,33 @@ theorem mergeInterpOk_spec {f : Id} {tps : List Ty} {ps : List Id} {b : Expr}
 
 /-- The interpretations `is` are merges, and the uninterpreted functions of `R` that they interpret are
 of the type of a function of merges at the type arguments of each. -/
-def mergesTypedCheck (R : InputRead) (is : List Interpretation) : Bool :=
+def mergesTypedCheck (wide : Bool) (R : InputRead) (is : List Interpretation) : Bool :=
   is.all fun i => mergeInterpOk i && match i with
     | .Interpretation f tps _ _ => R.unintTys.all fun (g, tparams, T) =>
       g != f || tparams.length != tps.length ||
         let T' := tyAt (tparams.zip tps) T
-        mergeTyOk (!R.total) T' && (!R.total || mergeTcvOk T')
+        mergeTyOk wide (!R.total) R.ctors R.sorts T' && (!R.total || mergeTcvOk T')
 
 /-- The interpretations `is` are merges that are typed (`mergesTypedCheck`), and the uninterpreted
 functions of `R` have type parameters: then `is` is typed as `InputRead.InterpsTyped` asks, where the
 contracts of `R` hold (`interpsTyped_of_merges`). -/
-def mergesOnlyCheck (R : InputRead) (is : List Interpretation) : Bool :=
-  R.unintTys.all (fun (_, tparams, _) => !tparams.isEmpty) && mergesTypedCheck R is
+def mergesOnlyCheck (wide : Bool) (R : InputRead) (is : List Interpretation) : Bool :=
+  R.unintTys.all (fun (_, tparams, _) => !tparams.isEmpty) && mergesTypedCheck wide R is
 
-/-- `mergesOnlyCheck`, where the functions of the input have no contracts to hold. -/
+/-- `mergesOnlyCheck` of merges of primitive keys and values, where the functions of the input have
+no contracts to hold. -/
 def interpsTypedCheck (R : InputRead) (is : List Interpretation) : Bool :=
-  R.contracts.isEmpty && mergesOnlyCheck R is
+  R.contracts.isEmpty && mergesOnlyCheck false R is
 
 theorem partialFns_program (R : InputRead) : partialFns R.program = !R.total := by
   unfold InputRead.program; cases R.total <;> rfl
 
 /-- The merges of `mergesTypedCheck` are of the types of the uninterpreted functions that they interpret,
 whatever the interpretations of the input. -/
-theorem mergesTyped_of_check (hO : O.Sound) {R : InputRead} {is : List Interpretation}
-    (hadm : ∀ K V, mergeKeyTy K = true → mergeValTy V = true → MergeAdm O R.program K V)
-    (h : mergesTypedCheck R is = true) {f : Id} {tparams : List Id} {T : Ty}
+theorem mergesTyped_of_check (hO : O.Sound) {R : InputRead} {is : List Interpretation} {wide : Bool}
+    (hadm : ∀ K V, mergeKeyTy wide R.ctors R.sorts K = true → mergeValTy wide R.ctors R.sorts V = true →
+      MergeAdm O R.program K V)
+    (h : mergesTypedCheck wide R is = true) {f : Id} {tparams : List Id} {T : Ty}
     (hf : (f, tparams, T) ∈ R.unintTys) {tps : List Ty} {ps : List Id} {b : Expr}
     (hb : Interpretation.Interpretation f tps ps b ∈ is) (hl : tparams.length = tps.length) :
     let T' := tyAt (tparams.zip tps) T
@@ -1954,15 +2156,16 @@ theorem mergesTyped_of_check (hO : O.Sound) {R : InputRead} {is : List Interpret
   obtain ⟨m, a, c, rfl, rfl, hn⟩ := mergeInterpOk_spec hm
   have hT := hT _ hf
   simp only [bne_self_eq_false, hl, Bool.false_or, Bool.and_eq_true, Bool.or_eq_true] at hT
-  have hT1 : mergeTyOk (partialFns R.program) (tyAt (tparams.zip tps) T) = true := by
+  have hT1 : mergeTyOk wide (partialFns R.program) R.ctors R.sorts (tyAt (tparams.zip tps) T) = true := by
     rw [partialFns_program]; exact hT.1
   obtain ⟨h1, h2⟩ := mergeInterp_typed hO hadm hT1 hn
   refine ⟨h1, h2, fun ht => mergeInterp_refined hO hT1 (hT.2.resolve_left ?_) hn⟩
   simpa using ht
 
-theorem interpsTyped_of_merges (hO : O.Sound) {R : InputRead} {is : List Interpretation}
-    (hadm : ∀ K V, mergeKeyTy K = true → mergeValTy V = true → MergeAdm O { R with interps := is }.program K V)
-    (h : mergesOnlyCheck R is = true) (hC : InputRead.ContractsHold O { R with interps := is }) :
+theorem interpsTyped_of_merges (hO : O.Sound) {R : InputRead} {is : List Interpretation} {wide : Bool}
+    (hadm : ∀ K V, mergeKeyTy wide R.ctors R.sorts K = true → mergeValTy wide R.ctors R.sorts V = true →
+      MergeAdm O { R with interps := is }.program K V)
+    (h : mergesOnlyCheck wide R is = true) (hC : InputRead.ContractsHold O { R with interps := is }) :
     InputRead.InterpsTyped O { R with interps := is } := by
   simp only [mergesOnlyCheck, Bool.and_eq_true, List.all_eq_true] at h
   obtain ⟨hu, hi⟩ := h
@@ -1972,11 +2175,12 @@ theorem interpsTyped_of_merges (hO : O.Sound) {R : InputRead} {is : List Interpr
   simp at this
 
 theorem interpsTyped_of_check (hO : O.Sound) {R : InputRead} {is : List Interpretation}
-    (hadm : ∀ K V, mergeKeyTy K = true → mergeValTy V = true → MergeAdm O { R with interps := is }.program K V)
+    (hadm : ∀ K V, keyTy K = true → keyTy V = true → MergeAdm O { R with interps := is }.program K V)
     (h : interpsTypedCheck R is = true) :
     InputRead.InterpsTyped O { R with interps := is } := by
   simp only [interpsTypedCheck, Bool.and_eq_true, List.isEmpty_iff] at h
-  refine interpsTyped_of_merges hO hadm h.2 fun c hm => ?_
+  refine interpsTyped_of_merges hO (fun K V hK hV => hadm K V (by simpa [mergeKeyTy] using hK)
+    (by simpa [mergeValTy, mergeKeyTy] using hV)) h.2 fun c hm => ?_
   have hm : c ∈ R.contracts := hm
   rw [h.1] at hm; cases hm
 

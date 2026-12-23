@@ -15,7 +15,7 @@ gives the type (`fixed_plain`), and the values of the type are those of `valTy`
 
 namespace Inox.BagInput.PlainTy
 
-open Inox.Semantics Inox.Encoded Inox.Joined
+open Inox.Semantics Inox.Encoded Inox.Joined Inox.Simplified
 
 /-- The primitive types, whose formats exist. -/
 def primTy : Ty → Bool
@@ -126,6 +126,13 @@ theorem fixed_plain (hO : O.Sound) {P : Program} {T : Ty} (hT : Plain P T) (n : 
 /-- **The values of a type of `plainTy` are of `valTy`.** -/
 theorem valTy_of_plain (hO : O.Sound) {P : Program} {T : Ty} (hT : Plain P T) {v : Value}
     (h : O.has_type P (.Env [] []) v T = true) : valTy (pCs P) (pSs P) T v = true := by
+  sorry
+
+/-- **The values that `OfTy` gives a first-order type of `plainTy` are of `valTy`.** -/
+theorem valTy_of_ofTy_plain {cs : List Constructor} {ss : List ADTSort} {T : Ty}
+    (hT : plainTy ss (plainSorts cs ss) (fun _ => true) T = true)
+    (hfo : foTy ss (foSorts cs ss) T = true) {v : Value} (h : OfTy cs ss T v) :
+    valTy cs ss T v = true := by
   sorry
 
 end
