@@ -1,7 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
-public import Inox.Rules.Coverage.Horn
+public import Inox.Rules.Typed
 import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
@@ -26,8 +26,8 @@ certificate:
   round (`Step.define`, `Step.defineGuarded`, `Step.defineGuardedR`);
 * a step is a fact `(=> g c)` whose guard the chain makes true.
 
-`StepChain` is these chains, over any steps, types and queries, and `hornIT_typed` proves that
-`hornIT` covers the fact of every `Typed` rule along such a chain, however long.
+`StepChain` is these chains, over any steps, types and queries, and `clausesIT_typed` proves that
+`clausesIT` covers the fact of every `Typed` rule along such a chain, however long.
 
 Named gaps:
 
@@ -109,11 +109,17 @@ theorem StepChain.derives {r : TermSteps} {Rf : List Inox.Bridge.Refinement} {ty
   | _, _, @StepChain.fact _ _ g c hs h =>
     .clause (mem_clausesOfIT_one hs (φ := Inox.Extend.mkImp g c) rfl) (.imp .self h.derives)
 
-/-- `hornIT` covers the fact `(=> b (= c true))` of a `Typed` rule along a chain of steps, however
-long, over any steps, refinements and extra clauses, when the blocker and the typing are Boolean. -/
-theorem hornIT_typed {r : TermSteps} {Rf : List Inox.Bridge.Refinement} {typed : Bool}
+/-- `clausesIT` covers the fact `(=> b (= c true))` of a `Typed` rule along a chain of steps,
+however long, over any steps, refinements and extra clauses, when the blocker and the typing are
+Boolean. -/
+theorem clausesIT_typed {r : TermSteps} {Rf : List Inox.Bridge.Refinement} {typed : Bool}
     {X : List SmtTerm} {b c : Term} (h : StepChain r b c) (hbool : GapTypedBool b c) :
-    hornIT r Rf typed X (Inox.Extend.mkImp b (Inox.Extend.mkEq c (.Boolean true))) = true :=
-  hornFact_complete (h.derives (Rf := Rf) (typed := typed) (X := X)) hbool.1 hbool.2
+    Inox.Rules.clausesIT r Rf typed X
+      (Inox.Extend.mkImp b (Inox.Extend.mkEq c (.Boolean true))) = true := by
+  have hh := hornFact_complete (h.derives (Rf := Rf) (typed := typed) (X := X)) hbool.1 hbool.2
+  simp only [Inox.Rules.clausesIT, eo_to_smt_mkImp, eo_to_smt_mkEq]
+  have htrue : __eo_to_smt (Term.Boolean true) = .Boolean true := rfl
+  rw [htrue, hh]
+  simp
 
 end Inox.Rules.Coverage

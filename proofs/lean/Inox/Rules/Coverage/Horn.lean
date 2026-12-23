@@ -1,7 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
-public import Inox.Rules.Typed
+public import Inox.Entailed
 import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
@@ -26,7 +26,8 @@ the clauses give (`give`), until a round adds nothing. Each round that adds some
 subterm of a clause that it did not have (`subs`), so that the number of these subterms bounds the
 rounds and the check needs no bound on the length of the chains. `saturate_sound` proves its terms
 true, and `saturate_complete` that it has every term that a chain makes true, however long.
-`hornFact` checks a fact `(=> b c)` with it.
+`hornFact` checks a fact `(=> b c)` with it; `Inox.Rules.clausesIT` tries it on the clauses of
+`clausesOfIT` once its other checks fail.
 -/
 
 namespace Inox.Rules.Coverage
@@ -492,20 +493,5 @@ theorem hornFact_complete {C : List SmtTerm} {b c : SmtTerm} (h : Derives C b c)
     hornFact C (.imp b (.eq c (.Boolean true))) = true := by
   have hm := saturate_complete h
   simp [hornFact, hb, hc, hm]
-
-/-- The facts that follow from the clauses of `Inox.Rules.clausesIT` along chains (`hornFact`). -/
-def hornIT (r : TermSteps) (Rf : List Inox.Bridge.Refinement) (typed : Bool) (X : List SmtTerm)
-    (t : Term) : Bool :=
-  hornFact (Inox.Rules.clausesOfIT r Rf typed X) (__eo_to_smt t)
-
-/-- A fact that `hornIT` accepts holds in the models where the clauses of `clausesOfIT` do, as
-`Inox.Rules.holds_clausesIT` asks of the facts that `clausesIT` accepts. -/
-theorem holds_hornIT (hty : LogosTyping) {Good : SmtModel → Prop} {r : TermSteps}
-    {Rf : List Inox.Bridge.Refinement} {typed : Bool} {X : List SmtTerm} {t : Term}
-    (ht : hornIT r Rf typed X t = true) {assums : List Term}
-    (hC : ∀ M, Good M → Satisfies M assums → ∀ c ∈ Inox.Rules.clausesOfIT r Rf typed X,
-      __smtx_model_eval M c = SmtValue.Boolean true) :
-    Holds Good assums t := fun M hM hsat =>
-  hornFact_sound hty hsat.1 (hC M hM hsat) ht
 
 end Inox.Rules.Coverage
