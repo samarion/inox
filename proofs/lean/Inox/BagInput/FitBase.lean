@@ -6,7 +6,7 @@ import Inox.EncodesMove
 /-!
 # The elements of bags of the encoder of a coverage
 
-`fit_of` describes the program in `sigOf C`, the signature of the coverage `C` with the elements of
+`fit_of_with` describes the program in `sigOf C`, the signature of the coverage `C` with the elements of
 every other type past those of the coverage. This file gives what `Coverage.encoded` assumes of the
 elements of bags (`Base`) in that signature, from what the checks of the coverage give in the
 signature of the coverage. The two signatures differ only in the kinds of the elements past those
