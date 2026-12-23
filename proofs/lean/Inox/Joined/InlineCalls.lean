@@ -11,7 +11,7 @@ import Inox.FLocal
 # The calls of propositions, as their bodies
 
 A constraint of the input may call a function whose body is a proposition, such as the quantifier that a
-function is commutative, at type arguments that mention type parameters. `inlineCalls` puts the body in the
+function is commutative, at type arguments. `inlineCalls` puts the body in the
 place of such a call, at the type arguments and at the variables that are its arguments, wherever the call
 is an operand of connectives of propositions. The body holds or fails as the call does
 (`inlineCalls_truth`): it matches the body of the function, in the environment of the call, up to the names
@@ -40,10 +40,10 @@ def varIds : List Expr → Option (List Id)
   | .Variable y :: es => (varIds es).map (y :: ·)
   | _ => none
 
-/-- What a call of the function `f` at type arguments with type parameters is, where its body is a
-proposition: its body, at the type arguments and at the arguments. -/
+/-- What a call of the function `f` at type arguments is, where its body is a proposition: its body, at the
+type arguments and at the arguments. -/
 def callBody (funs : List FunDef) (f : Id) (tps : List Ty) (es : List Expr) : Option Expr :=
-  if Inox.Lowered.closedTys tps then none else
+  if tps.isEmpty then none else
   match lookup_fun funs f, varIds es with
   | .Ok (.FunDef _ tparams ps _ _ body), some ys =>
     if Inox.FMono.propForm body then bodyAt tparams tps ps ys body else none
