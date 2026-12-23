@@ -4800,7 +4800,7 @@ def Link.chooseWith (certificate : Sexp) (checked : Checked) (R : InputRead) (r 
   -- parameters that they capture, with these parameters and their types, and with the lets around
   -- them at the front of their bodies
   let paramOf (y : Id) : Option (Id × Ty) := L.φ.findSome? fun (f, g) =>
-    match lookup_fun R.funs f, r.equations.find? fun e => (sigOf e).name == g with
+    match lookup_fun R.funs (L.fn f), r.equations.find? fun e => (sigOf e).name == g with
     -- at the instance of the function, where it has type parameters
     | .Ok (.FunDef _ tps ps pts _ _), some e =>
       let θ := tps.zip ((L.θs.lookup f).getD [])

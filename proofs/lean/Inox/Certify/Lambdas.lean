@@ -144,10 +144,10 @@ def lamLowB (R : InputRead) (L : Link) (D : List Data) (cnd : List Expr) (e : Eq
     as.all (fun p => decide (p.2 ∉ xs.map Prod.fst)) &&
     (opBodies L (Inox.Bridge.bodyOf e)
       (b :: simpBodies R (condStep cnd (lamBodyStep R (stepResTy (erase U)))) vs ps b)).any (fun b =>
-      lowersCheck (L.sig R) 1000 (lamBodyCtx (lamCapCtx kd as) (param_ids ps) (xs.map Prod.fst) ks)
+      lamLowersB (L.sig R) (lamBodyCtx (lamCapCtx kd as) (param_ids ps) (xs.map Prod.fst) ks)
         b (Inox.Bridge.bodyOf e) k ||
       (match primRes (erase U) with
-        | some k' => k'.eqB k && lowersCheck (L.sig R) 1000
+        | some k' => k'.eqB k && lamLowersB (L.sig R)
             (lamBodyCtx (lamCapCtx kd as) (param_ids ps) (xs.map Prod.fst) ks) b
             (Inox.Bridge.bodyOf e) .prim
         | none => false)) &&
@@ -470,12 +470,12 @@ theorem lamLow_of_B {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingW
     obtain ⟨y, hy, rfl, -⟩ := hz
     exact ⟨y, rfl, h3 _ (Inox.Lowered.mem_of_lookup hy)⟩
   · rcases Bool.or_eq_true_iff.mp h4 with h4 | h4
-    · exact ⟨k, (lowers_sound _ _).1 _ _ _ _ h4, .inl rfl⟩
+    · exact ⟨k, lamLowersB_sound h4, .inl rfl⟩
     · split at h4
       · next k' hk' =>
         rw [Bool.and_eq_true] at h4
         rw [Inox.Lowered.LK.eqB_eq _ _ h4.1] at hk'
-        exact ⟨.prim, (lowers_sound _ _).1 _ _ _ _ h4.2, .inr ⟨rfl, hk'⟩⟩
+        exact ⟨.prim, lamLowersB_sound h4.2, .inr ⟨rfl, hk'⟩⟩
       · cases h4
 
 /-- The variables that a closure of a lambda captures have their values in the query. -/
