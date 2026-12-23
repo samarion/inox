@@ -3,6 +3,7 @@ import Inox.Joined.Read
 import Inox.ClosedTyping
 import Inox.Canon
 import Inox.ExprEq
+import Inox.Equivalent
 
 /-!
 # The interpretation of the function of merges is typed
@@ -760,18 +761,22 @@ theorem interpClosure_merge (K V s : Ty) (x y m0 a0 b0 m a b : Id) :
 theorem subst_type_key {t : Ty} (ht : keyTy t = true) : subst_type [] t = t := by
   cases t <;> simp_all [keyTy, subst_type, ctx_type]
 
-/-- The interpretation type checks at the type of the function. -/
+/-- The interpretation type checks at the type of the function, whatever the lambdas `L`. -/
 theorem admissible_merge {K V s : Ty} (hK : keyTy K = true) (hV : keyTy V = true) {x y m0 a0 b0 : Id}
-    {m a b : Id} (hma : m ≠ a) (hmb : m ≠ b) (hab : a ≠ b) (P : Program) :
-    admissible O P (mergeTy K V s x y m0 a0 b0)
+    {m a b : Id} (hma : m ≠ a) (hmb : m ≠ b) (hab : a ≠ b) (P : Program) (L : List LambdaEntry) :
+    admissible O P L (mergeTy K V s x y m0 a0 b0)
       (.ClosureV (mergeParams K V m a b) (mergeBody m a b) (.Env [] [])) = true := by
   simp only [admissible]
-  refine decide_eq_true ⟨[], ?_⟩
+  refine decide_eq_true ⟨.ClosureV (mergeParams K V m a b) (mergeBody m a b) (.Env [] []), [], ?_⟩
+  rw [Inox.Equivalent.eqv_refl]
   cases P
   simp [instances_ok, value_checks, mergeTy, erase, erase_params, erase_key hK, erase_key hV,
-    value_type, env_subst, subst_types, param_types, mergeParams, subst_type, subst_type_key hK,
-    subst_type_key hV, captured_ctx, type_of, mergeBody, zip_params, erase_all, append_params,
-    ctx_type, erase_type, captured_check, param_ids, Ne.symm hma, Ne.symm hmb, Ne.symm hab]
+    env_subst, subst_types, param_types, mergeParams, subst_type, subst_type_key hK,
+    subst_type_key hV, type_of, mergeBody, zip_params, erase_all, append_params,
+    ctx_type, erase_type, param_ids, Ne.symm hma, Ne.symm hmb, Ne.symm hab, pure_expr,
+    captured_typed]
+  refine .inl ⟨⟨[], rfl⟩, ?_⟩
+  simp [is_type]
 
 theorem setOk_shape {t : Ty} {v : Value} (h : setOk t v = true) : ∃ base ks, v = .SetV base ks := by
   cases v <;> simp [setOk] at h
@@ -813,6 +818,167 @@ theorem kinds_of_ok {K V : Ty} (hK : keyTy K = true) {base kt vt : Ty} {ks : Lis
     (∀ k ∈ ks, kindOk K k = true) ∧ KindKeys K es :=
   ⟨fun k hk => keyOk_kind hK ((setOk_spec hs).2.1 k hk),
     fun e he => keyOk_kind hK ((mapOk_spec hm).2.2.2.1 e he).1⟩
+
+/-! ## The interpretation is congruent -/
+
+/-- The entries have keys of the shape of `K` and values of the shape of `V`. -/
+def KindEntries (K V : Ty) (es : List MapEntry) : Prop :=
+  ∀ e ∈ es, kindOk K (ekey e) = true ∧ kindOk V (eval' e) = true
+
+theorem lookD_irrel {x d d' : Value} : ∀ {es : List MapEntry}, x ∈ es.map ekey →
+    lookD x d es = lookD x d' es
+  | [], h => by simp at h
+  | .MapEntry k v :: rest, h => by
+    simp only [lookD]
+    split
+    · rfl
+    · next hk =>
+      simp only [List.map_cons, ekey, List.mem_cons] at h
+      exact lookD_irrel (h.resolve_left (Ne.symm hk))
+
+theorem lookD_not_mem {x d : Value} : ∀ {es : List MapEntry}, x ∉ es.map ekey → lookD x d es = d
+  | [], _ => rfl
+  | .MapEntry k v :: rest, h => by
+    simp only [List.map_cons, ekey, List.mem_cons, not_or] at h
+    simp only [lookD, Ne.symm h.1, ite_false]
+    exact lookD_not_mem h.2
+
+theorem lookD_kind {V : Ty} {x d : Value} {es : List MapEntry} {K : Ty} (hd : kindOk V d = true)
+    (h : KindEntries K V es) : kindOk V (lookD x d es) = true :=
+  lookD_of (Q := fun v => kindOk V v = true) hd fun e he => (h e he).2
+
+section
+variable (hO : O.Sound) {P : Program} {qa : Question → Bool} {n : Int}
+include hO
+
+/-- Values of one shape are the same up to any positive depth where they are equal. -/
+theorem same_kind (hn : 0 < n) {t : Ty} {a b : Value} (ha : kindOk t a = true)
+    (hb : kindOk t b = true) : same_upto_with O qa P n a b = decide (a = b) := by
+  rw [same_upto_with.eq_def]
+  simp only [show ¬ n ≤ 0 by omega, ↓reduceDIte]
+  have e := fun f => value_eq_kind hO (P := P) (f := f) ha hb
+  cases t <;> cases a <;> simp only [kindOk, Bool.false_eq_true] at ha <;> simp [e]
+
+theorem same_member_kind (hn : 0 < n) {t : Ty} {v : Value} (hv : kindOk t v = true) :
+    ∀ {xs : List Value}, (∀ x ∈ xs, kindOk t x = true) →
+      same_member_with O qa P n xs v = decide (v ∈ xs)
+  | [], _ => by simp [same_member_with]
+  | x :: xs, h => by
+    rw [same_member_with, same_kind hO hn hv (h x List.mem_cons_self),
+      same_member_kind hn hv fun y hy => h y (List.mem_cons_of_mem _ hy)]
+    simp
+
+theorem same_subset_kind (hn : 0 < n) {t : Ty} {ys : List Value} (hys : ∀ y ∈ ys, kindOk t y = true) :
+    ∀ {xs : List Value}, (∀ x ∈ xs, kindOk t x = true) →
+      same_subset_with O qa P n xs ys = decide (∀ x ∈ xs, x ∈ ys)
+  | [], _ => by simp [same_subset_with]
+  | x :: xs, h => by
+    rw [same_subset_with, same_member_kind hO hn (h x List.mem_cons_self) hys,
+      same_subset_kind hn hys fun y hy => h y (List.mem_cons_of_mem _ hy)]
+    simp
+
+/-- Sets of values of one shape are the same up to any positive depth where they have the same
+elements. -/
+theorem same_set_kind (hn : 0 < n) {t base base' : Ty} {xs ys : List Value}
+    (hxs : ∀ x ∈ xs, kindOk t x = true) (hys : ∀ y ∈ ys, kindOk t y = true) :
+    same_upto_with O qa P n (.SetV base xs) (.SetV base' ys) = true ↔ ∀ x, x ∈ xs ↔ x ∈ ys := by
+  rw [same_upto_with.eq_def]
+  simp only [show ¬ n ≤ 0 by omega, ↓reduceDIte]
+  simp only [same_subset_kind hO hn hys hxs, same_subset_kind hO hn hxs hys, Bool.and_eq_true,
+    decide_eq_true_eq]
+  exact ⟨fun h x => ⟨h.1 x, h.2 x⟩, fun h => ⟨fun x => (h x).1, fun x => (h x).2⟩⟩
+
+theorem same_key_kind (hn : 0 < n) {K : Ty} {k : Value} (hk : kindOk K k = true) :
+    ∀ {seen : List MapEntry}, KindKeys K seen →
+      same_key_with O qa P n seen k = decide (k ∈ seen.map ekey)
+  | [], _ => by simp [same_key_with]
+  | .MapEntry k2 v2 :: rest, h => by
+    have h2 : kindOk K k2 = true := h _ List.mem_cons_self
+    rw [same_key_with, same_kind hO hn hk h2,
+      same_key_kind hn hk fun e he => h e (List.mem_cons_of_mem _ he)]
+    simp [ekey]
+
+theorem same_entry_kind (hn : 0 < n) {K V : Ty} {k v e : Value} (hk : kindOk K k = true)
+    (hv : kindOk V v = true) (he : kindOk V e = true) :
+    ∀ {ys : List MapEntry}, KindEntries K V ys →
+      same_entry_with O qa P n ys e k v = decide (v = lookD k e ys)
+  | [], _ => by rw [same_entry_with, same_kind hO hn hv he]; rfl
+  | .MapEntry k2 v2 :: rest, h => by
+    have h2 := h _ List.mem_cons_self
+    simp only [ekey, eval'] at h2
+    rw [same_entry_with]
+    simp only [same_kind hO hn hk h2.1, same_kind hO hn hv h2.2,
+      same_entry_kind hn hk hv he fun e he => h e (List.mem_cons_of_mem _ he), lookD,
+      decide_eq_true_eq]
+    by_cases hkk : k = k2
+    · subst hkk; simp
+    · simp [hkk, Ne.symm hkk]
+
+theorem same_entries_kind (hn : 0 < n) {K V : Ty} {ys : List MapEntry} {e : Value}
+    (hys : KindEntries K V ys) (he : kindOk V e = true) :
+    ∀ {seen xs : List MapEntry}, KindKeys K seen → KindEntries K V xs →
+      (same_entries_of_with O qa P n seen xs ys e = true ↔
+        ∀ k ∈ xs.map ekey, k ∉ seen.map ekey → lookD k e xs = lookD k e ys)
+  | seen, [], _, _ => by simp [same_entries_of_with]
+  | seen, .MapEntry k v :: rest, hs, hx => by
+    have h0 := hx _ List.mem_cons_self
+    have hr : KindEntries K V rest := fun e he => hx e (List.mem_cons_of_mem _ he)
+    have hs' : KindKeys K (.MapEntry k v :: seen) := by
+      intro e he
+      rcases List.mem_cons.mp he with rfl | he
+      · exact h0.1
+      · exact hs e he
+    simp only [ekey, eval'] at h0
+    rw [same_entries_of_with, Bool.and_eq_true, same_entries_kind hn hys he hs' hr,
+      same_key_kind hO hn h0.1 hs, same_entry_kind hO hn h0.1 h0.2 he hys]
+    simp only [Bool.or_eq_true, decide_eq_true_eq, List.map_cons, ekey, List.mem_cons, not_or,
+      lookD]
+    constructor
+    · rintro ⟨h1, h2⟩ k' hk' hns
+      by_cases hkk : k = k'
+      · subst hkk; simp only [ite_true]; exact h1.resolve_left hns
+      · simp only [hkk, ite_false]
+        exact h2 k' (hk'.resolve_left (Ne.symm hkk)) ⟨Ne.symm hkk, hns⟩
+    · intro h
+      refine ⟨?_, fun k' hk' hns => ?_⟩
+      · by_cases hks : k ∈ seen.map ekey
+        · exact .inl hks
+        · exact .inr (by simpa using h k (.inl rfl) hks)
+      · have := h k' (.inr hk') hns.2
+        simpa [Ne.symm hns.1] using this
+
+/-- Maps of keys and values of one shape are the same up to any positive depth where they have the
+same default and the same value at each key. -/
+theorem same_map_kind (hn : 0 < n) {K V kt vt kt' vt' : Ty} {xs ys : List MapEntry} {d e : Value}
+    (hxs : KindEntries K V xs) (hys : KindEntries K V ys) (hd : kindOk V d = true)
+    (he : kindOk V e = true) :
+    same_upto_with O qa P n (.MapV kt vt xs d) (.MapV kt' vt' ys e) = true ↔
+      d = e ∧ ∀ k, lookD k d xs = lookD k e ys := by
+  rw [same_upto_with.eq_def]
+  simp only [show ¬ n ≤ 0 by omega, ↓reduceDIte]
+  have nil : KindKeys K [] := by simp [KindKeys]
+  simp only [Bool.and_eq_true, same_kind hO hn hd he, decide_eq_true_eq,
+    same_entries_kind hO hn hys he nil hxs, same_entries_kind hO hn hxs hd nil hys]
+  simp only [List.map_nil, List.not_mem_nil, not_false_eq_true, forall_const]
+  constructor
+  · rintro ⟨rfl, h1, h2⟩
+    refine ⟨rfl, fun k => ?_⟩
+    by_cases hk : k ∈ xs.map ekey
+    · exact h1 k hk
+    · by_cases hk' : k ∈ ys.map ekey
+      · exact (h2 k hk').symm
+      · rw [lookD_not_mem hk, lookD_not_mem hk']
+  · rintro ⟨rfl, h⟩
+    exact ⟨rfl, fun k _ => h k, fun k _ => (h k).symm⟩
+
+omit hO in
+theorem kindEntries_of_mapOk {K V kt vt : Ty} (hK : keyTy K = true) (hV : keyTy V = true)
+    {es : List MapEntry} {d : Value} (h : mapOk K V (.MapV kt vt es d) = true) :
+    KindEntries K V es ∧ kindOk V d = true := by
+  obtain ⟨-, -, hd, hes, -⟩ := mapOk_spec h
+  exact ⟨fun e he => ⟨keyOk_kind hK (hes e he).1, keyOk_kind hV (hes e he).2⟩, keyOk_kind hV hd⟩
+
+end
 
 section
 variable (hO : O.Sound) {P : Program}
@@ -919,6 +1085,72 @@ theorem det_terminates_merge {K V : Ty} (hK : keyTy K = true) (hV : keyTy V = tr
     exact decide_eq_true ⟨1, .MapV kt2 vt2 (mergeD ks xs d1 ys) d2,
       by simp [apply_merge hO (fuel := 1) hma hmb hab hks hxs hys]⟩
 
+/-- The interpretation is congruent: applied to arguments of the types of its parameters that are
+the same at every depth, its results are the same at every depth. -/
+theorem det_congruent_merge {K V : Ty} (hK : keyTy K = true) (hV : keyTy V = true) {m a b : Id}
+    (hma : m ≠ a) (hmb : m ≠ b) (hab : a ≠ b) :
+    O.Det (.congruent P (.ClosureV (mergeParams K V m a b) (mergeBody m a b) (.Env [] []))) true :=
+  Oracle.Det.step fun qa hqa => by
+    have hdt : ∀ t ∈ [Ty.SetType K, .MapType K V, .MapType K V], dTy t = true := by
+      simp [dTy, hK, hV]
+    simp only [Oracle.rhsWith, env_types, erase_mergeParams_all hO hK hV]
+    refine decide_eq_true fun vs ws => ?_
+    rw [hqa _ _ (det_haves hO (P := P) hdt (vars := []) vs),
+      hqa _ _ (det_haves hO (P := P) hdt (vars := []) ws), havesOk_merge (m := m) (a := a) (b := b),
+      havesOk_merge (m := m) (a := a) (b := b)]
+    cases hp : paramsOk vs (mergeParams K V m a b)
+    · simp
+    cases hq : paramsOk ws (mergeParams K V m a b)
+    · simp
+    obtain ⟨base, ks, kt1, vt1, xs, d1, kt2, vt2, ys, d2, rfl, h0, h1, h2⟩ := paramsOk_merge hp
+    obtain ⟨base', ks', kt1', vt1', xs', d1', kt2', vt2', ys', d2', rfl, h0', h1', h2'⟩ :=
+      paramsOk_merge hq
+    by_cases hl : ∀ n, all_same_upto_with O qa P n
+        [.SetV base ks, .MapV kt1 vt1 xs d1, .MapV kt2 vt2 ys d2]
+        [.SetV base' ks', .MapV kt1' vt1' xs' d1', .MapV kt2' vt2' ys' d2'] = true
+    · have hks : ∀ k ∈ ks, kindOk K k = true := (kinds_of_ok hK h0 h1).1
+      have hks' : ∀ k ∈ ks', kindOk K k = true := (kinds_of_ok hK h0' h1').1
+      obtain ⟨ex1, ed1⟩ := kindEntries_of_mapOk hK hV h1
+      obtain ⟨ey1, ed2⟩ := kindEntries_of_mapOk hK hV h2
+      obtain ⟨ex1', ed1'⟩ := kindEntries_of_mapOk hK hV h1'
+      obtain ⟨ey1', ed2'⟩ := kindEntries_of_mapOk hK hV h2'
+      have hl1 := hl 1
+      simp only [all_same_upto_with, Bool.and_true, Bool.and_eq_true] at hl1
+      obtain ⟨s0, s1, s2⟩ := hl1
+      have ek := (same_set_kind hO (by omega) hks hks').mp s0
+      obtain ⟨-, ex⟩ := (same_map_kind hO (by omega) ex1 ex1' ed1 ed1').mp s1
+      obtain ⟨rfl, ey⟩ := (same_map_kind hO (by omega) ey1 ey1' ed2 ed2').mp s2
+      have kk : ∀ {zs : List MapEntry}, KindEntries K V zs → KindKeys K zs :=
+        fun h e he => (h e he).1
+      simp only [Bool.or_eq_true, decide_eq_true_eq]
+      refine .inr (.inr ⟨1, .MapV kt2 vt2 (mergeD ks xs d1 ys) d2,
+        .MapV kt2' vt2' (mergeD ks' xs' d1' ys') d2, ?_⟩)
+      rw [apply_merge hO hma hmb hab hks (kk ex1) (kk ey1),
+        apply_merge hO hma hmb hab hks' (kk ex1') (kk ey1')]
+      simp only [show ¬ (1 : Int) ≤ 0 by omega, ite_false, decide_true, Bool.true_and,
+        decide_eq_true_eq]
+      intro n
+      by_cases hn : n ≤ 0
+      · rw [same_upto_with.eq_def]; simp [hn]
+      have hm : ∀ {ks : List Value} {xs ys : List MapEntry} {d1 : Value},
+          (∀ k ∈ ks, kindOk K k = true) → KindEntries K V xs → KindEntries K V ys →
+          kindOk V d1 = true → KindEntries K V (mergeD ks xs d1 ys) := by
+        intro ks xs ys d1 hks hxs hys hd e he
+        rcases mem_mergeD he with he | ⟨k, hk, rfl⟩
+        · exact hys e he
+        · exact ⟨hks k hk, lookD_kind hd hxs⟩
+      refine (same_map_kind hO (by omega) (hm hks ex1 ey1 ed1) (hm hks' ex1' ey1' ed1') ed2
+        ed2).mpr ⟨rfl, fun k => ?_⟩
+      simp only [mergeD, lookD_merge]
+      by_cases hk : k ∈ ks
+      · have hk' : k ∈ ks' := (ek k).mp hk
+        simp only [hk, hk', ite_true]
+        exact ex k
+      · have hk' : k ∉ ks' := fun h => hk ((ek k).mpr h)
+        simp only [hk, hk', ite_false]
+        exact ey k
+    · simp [hl]
+
 /-- Inox types the interpretation at the type of the function, where the oracle admits the
 closures of the program. -/
 theorem det_has_type_merge (hadm : ∀ t v, O.admits P t v = true) {K V s : Ty} (hK : keyTy K = true)
@@ -934,11 +1166,12 @@ theorem det_has_type_merge (hadm : ∀ t v, O.admits P t v = true) {K V s : Ty} 
     have e2 := hqa _ _ (det_terminates_merge hO (P := P) hK hV (m0 := m0) (a0 := a0) (b0 := b0)
       hma hmb hab)
     have ea := admissible_merge (O := O) (s := s) (x := x) (y := y) (m0 := m0) (a0 := a0) (b0 := b0)
-      hK hV hma hmb hab P
+      hK hV hma hmb hab P (O.lambdas P)
+    have ec := hqa _ _ (det_congruent_merge hO (P := P) hK hV hma hmb hab)
     simp only [Oracle.rhsWith]
     simp only [env_types, Bridge.resolve_empty hO, admitted, ea, hadm, Bool.or_true, Bool.and_true]
     rw [mergeTy_eq]
-    simp [e1, e2, erase_mergeParams hO hK hV, erase_mergeParams_all hO hK hV]
+    simp [e1, e2, ec, erase_mergeParams hO hK hV, erase_mergeParams_all hO hK hV]
 
 
 omit hO in
@@ -960,15 +1193,17 @@ theorem ofTy_kinds {cs : List Constructor} {ss : List ADTSort} {K V : Ty} (hK : 
   cases hm with | map hk _ _ _ _ _ =>
   exact ⟨fun k hk' => ofTy_kind hK (h k hk'), fun ⟨a, b⟩ he => ofTy_kind hK (hk a b he)⟩
 
-/-- The interpretation is a function value of the type of the function, as `FunTyped` asks. -/
-theorem funTyped_merge {R : InputRead} {K V s : Ty}
+/-- The interpretation is a function value of the type of the function, as `FunTyped` asks, where
+the oracle admits the closures of the program. -/
+theorem funTyped_merge {R : InputRead} (hadm : ∀ t v, O.admits R.program t v = true) {K V s : Ty}
     (hK : keyTy K = true) (hV : keyTy V = true) (hs : subKey s K = true) {x y m0 a0 b0 m a b : Id}
     (hma : m ≠ a) (hmb : m ≠ b) (hab : a ≠ b) (hxy : x ≠ y) (hxm : x ≠ m0) (hxa : x ≠ a0)
     (hxb : x ≠ b0) (hym : y ≠ m0) (hya : y ≠ a0) (hyb : y ≠ b0) (hma0 : m0 ≠ a0) (hmb0 : m0 ≠ b0)
     (hab0 : a0 ≠ b0) :
     FunTyped O R (mergeTy K V s x y m0 a0 b0)
       (.ClosureV (mergeParams K V m a b) (mergeBody m a b) (.Env [] [])) := by
-  refine ⟨admissible_merge hK hV hma hmb hab _, ?_⟩
+  refine ⟨?_, ?_⟩
+  · simp only [admitted, admissible_merge hK hV hma hmb hab, hadm, Bool.or_true, Bool.true_and]
   rw [mergeTy_eq]
   refine ⟨⟨_, _, _, rfl, ?_⟩, ?_⟩
   · simp only [env_types, erase_mergeParams_all hO hK hV, erase_mergeParams hO hK hV]
@@ -1056,7 +1291,7 @@ theorem mergeInterp_typed (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.pro
   obtain ⟨⟨hma, hmb⟩, hab⟩ := hn
   obtain ⟨⟨hxy, hxm, hxa, hxb⟩, ⟨hym, hya, hyb⟩, ⟨hma0, hmb0⟩, hab0⟩ := hn0
   simp only [tyAt_mergeTy, interpClosure_merge]
-  exact ⟨funTyped_merge hO hK hV hs hma hmb hab hxy hxm hxa hxb hym hya hyb hma0 hmb0 hab0,
+  exact ⟨funTyped_merge hO hTW.admits hK hV hs hma hmb hab hxy hxm hxa hxb hym hya hyb hma0 hmb0 hab0,
     hO.det (det_has_type_merge hO hTW.admits hK hV hs hma hmb hab hxy hxm hxa hxb hym hya hyb
       hma0 hmb0 hab0)⟩
 
