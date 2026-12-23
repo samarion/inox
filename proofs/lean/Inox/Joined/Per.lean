@@ -168,9 +168,9 @@ def perLeaf {O : Oracle} {P : Program} (S : FnSpec O P) : LeafRel where
   syn := False
 
 /-- The typed relation with this leaf relation. -/
-abbrev TRp {O : Oracle} {P : Program} (S : FnSpec O P) := TRq O P (some (perLeaf S))
+abbrev TRp {O : Oracle} {P : Program} (S : FnSpec O P) := TRq (· = O) P (some (perLeaf S))
 /-- `TRp` position by position. -/
-abbrev TRLp {O : Oracle} {P : Program} (S : FnSpec O P) := TRLq O P (some (perLeaf S))
+abbrev TRLp {O : Oracle} {P : Program} (S : FnSpec O P) := TRLq (· = O) P (some (perLeaf S))
 
 theorem trlp_iff_of {Ts : List Ty} (h : ∀ T ∈ Ts, ∀ a b, TRp S T a b ↔ PerT S T a b) :
     ∀ xs ys, TRLp S Ts xs ys ↔ PerL S Ts xs ys := by
@@ -200,7 +200,7 @@ theorem trq_iff_per : ∀ (T : Ty), perTy P T = true → ∀ (a b : Value),
       | comp _ _ _ _ => exact (show False from ‹(perLeaf S).syn›).elim
       | sem h _ _ => exact h.2
       | perm hF => simp [foTy] at hF
-      | clo => rename_i hs; exact ((hs.out _ rfl).1).elim
+      | clo => exact ((‹SideC (some (perLeaf S)) _›.out _ rfl).1).elim
     · intro h
       have h' := h
       simp only [PerT] at h'
@@ -247,56 +247,56 @@ theorem mem2_symm {as bs xs ys : List Value} (h : Mem2 as bs xs ys) : Mem2 bs as
     fun x hx => (h.1 x hx).imp fun y hy => ⟨hy.1, hy.2.imp sw fun h => ⟨h.1.symm, h.2.2, h.2.1⟩⟩⟩
 
 mutual
-theorem trp_symm : ∀ {l : Leaf} {T : Ty} {a b : Value}, TRq O P l T a b →
-    l = some (perLeaf S) → TRq O P l T b a
-  | _, _, _, _, .base h, _ => .base h
-  | _, _, _, _, .tuple h, e => .tuple (trlp_symm h e)
-  | _, _, _, _, .adt hF h heq hta, e => .adt hF (trlp_symm h e) (fun hs => (heq hs).symm) hta
-  | _, _, _, _, .fo .., e => by cases e
-  | _, _, _, _, .comp (hs := hs) .., e => by cases e; exact hs.elim
-  | _, _, _, _, .sem (hs := hs) h ha hb, e => by
+theorem trp_symm : ∀ {Ws : Oracle → Prop} {l : Leaf} {T : Ty} {a b : Value}, TRq Ws P l T a b →
+    l = some (perLeaf S) → TRq Ws P l T b a
+  | _, _, _, _, _, .base h, _ => .base h
+  | _, _, _, _, _, .tuple h, e => .tuple (trlp_symm h e)
+  | _, _, _, _, _, .adt hF h heq hta, e => .adt hF (trlp_symm h e) (fun hs => (heq hs).symm) hta
+  | _, _, _, _, _, .fo .., e => by cases e
+  | _, _, _, _, _, .comp (hs := hs) .., e => by cases e; exact hs.elim
+  | _, _, _, _, _, .sem (hs := hs) h ha hb, e => by
     cases e; exact .sem (hs := hs) ⟨h.1, perT_symm _ _ _ h.2⟩ hb ha
-  | _, _, _, _, .prop (hsd := hs) .., e => (hs.out _ e).1.elim
-  | _, _, _, _, .clo (hsd := hs) .., e => (hs.out _ e).1.elim
-  | _, _, _, _, .set h hok, e => .set (trep_symm h e) hok.symm
-  | _, _, _, _, .bag (hsd := hs) h, e => .bag (hsd := hs) (trbp_symm h e)
-  | _, _, _, _, .map h hd hok, e => .map (trmp_symm h e) (trp_symm hd e) ⟨hok.2.1, hok.1, hok.2.2⟩
-  | _, _, _, _, .mapS hK h hd hok, e =>
+  | _, _, _, _, _, .prop (hsd := hs) .., e => (hs.out _ e).1.elim
+  | _, _, _, _, _, .clo (hsd := hs) .., e => (hs.out _ e).1.elim
+  | _, _, _, _, _, .set h hok, e => .set (trep_symm h e) hok.symm
+  | _, _, _, _, _, .bag (hsd := hs) h, e => .bag (hsd := hs) (trbp_symm h e)
+  | _, _, _, _, _, .map h hd hok, e => .map (trmp_symm h e) (trp_symm hd e) ⟨hok.2.1, hok.1, hok.2.2⟩
+  | _, _, _, _, _, .mapS hK h hd hok, e =>
     .mapS hK (fun κ => trcp_symm (h κ) e) (trp_symm hd e) ⟨hok.1.symm, hok.2.symm⟩
-  | _, _, _, _, .setS hT hx hy h hm hok, e =>
+  | _, _, _, _, _, .setS hT hx hy h hm hok, e =>
     .setS hT hy hx (trep_symm h e) (mem2_symm hm) hok.symm
-  | _, _, _, _, .refine h, e => .refine (trp_symm h e)
-  | _, _, _, _, .perm hT ha hb h, _ => .perm hT hb ha h.symm
+  | _, _, _, _, _, .refine h, e => .refine (trp_symm h e)
+  | _, _, _, _, _, .perm hT ha hb h, _ => .perm hT hb ha h.symm
 
-theorem trlp_symm : ∀ {l : Leaf} {Ts : List Ty} {xs ys : List Value}, TRLq O P l Ts xs ys →
-    l = some (perLeaf S) → TRLq O P l Ts ys xs
-  | _, _, _, _, .nil, _ => .nil
-  | _, _, _, _, .cons h t, e => .cons (trp_symm h e) (trlp_symm t e)
-
-theorem trep_symm : ∀ {l : Leaf} {T : Ty} {xs ys : List Value}, TREq O P l T xs ys →
-    l = some (perLeaf S) → TREq O P l T ys xs
-  | _, _, _, _, .nil, _ => .nil
-  | _, _, _, _, .cons h t, e => .cons (trp_symm h e) (trep_symm t e)
-
-theorem trbp_symm : ∀ {l : Leaf} {T : Ty} {xs ys : List BagEntry}, TRBq O P l T xs ys →
-    l = some (perLeaf S) → TRBq O P l T ys xs
-  | _, _, _, _, .nil, _ => .nil
-  | _, _, _, _, .cons h t, e => .cons (trp_symm h e) (trbp_symm t e)
-
-theorem trmp_symm : ∀ {l : Leaf} {K V : Ty} {xs ys : List MapEntry}, TRMq O P l K V xs ys →
-    l = some (perLeaf S) → TRMq O P l K V ys xs
+theorem trlp_symm : ∀ {Ws : Oracle → Prop} {l : Leaf} {Ts : List Ty} {xs ys : List Value}, TRLq Ws P l Ts xs ys →
+    l = some (perLeaf S) → TRLq Ws P l Ts ys xs
   | _, _, _, _, _, .nil, _ => .nil
-  | _, _, _, _, _, .cons h hv t, e => .cons (trp_symm h e) (trp_symm hv e) (trmp_symm t e)
+  | _, _, _, _, _, .cons h t, e => .cons (trp_symm h e) (trlp_symm t e)
 
-theorem trcp_symm : ∀ {l : Leaf} {K V : Ty} {d d' : Value} {xs ys : List MapEntry},
-    TRCq O P l K V d d' xs ys → l = some (perLeaf S) → TRCq O P l K V d' d ys xs
-  | _, _, _, _, _, _, _, .same h, e => .same (trmp_symm h e)
-  | _, _, _, _, _, _, _, .left hV hk h, e => .right hV hk (trp_symm h e)
-  | _, _, _, _, _, _, _, .right hV hk h, e => .left hV hk (trp_symm h e)
+theorem trep_symm : ∀ {Ws : Oracle → Prop} {l : Leaf} {T : Ty} {xs ys : List Value}, TREq Ws P l T xs ys →
+    l = some (perLeaf S) → TREq Ws P l T ys xs
+  | _, _, _, _, _, .nil, _ => .nil
+  | _, _, _, _, _, .cons h t, e => .cons (trp_symm h e) (trep_symm t e)
+
+theorem trbp_symm : ∀ {Ws : Oracle → Prop} {l : Leaf} {T : Ty} {xs ys : List BagEntry}, TRBq Ws P l T xs ys →
+    l = some (perLeaf S) → TRBq Ws P l T ys xs
+  | _, _, _, _, _, .nil, _ => .nil
+  | _, _, _, _, _, .cons h t, e => .cons (trp_symm h e) (trbp_symm t e)
+
+theorem trmp_symm : ∀ {Ws : Oracle → Prop} {l : Leaf} {K V : Ty} {xs ys : List MapEntry}, TRMq Ws P l K V xs ys →
+    l = some (perLeaf S) → TRMq Ws P l K V ys xs
+  | _, _, _, _, _, _, .nil, _ => .nil
+  | _, _, _, _, _, _, .cons h hv t, e => .cons (trp_symm h e) (trp_symm hv e) (trmp_symm t e)
+
+theorem trcp_symm : ∀ {Ws : Oracle → Prop} {l : Leaf} {K V : Ty} {d d' : Value} {xs ys : List MapEntry},
+    TRCq Ws P l K V d d' xs ys → l = some (perLeaf S) → TRCq Ws P l K V d' d ys xs
+  | _, _, _, _, _, _, _, _, .same h, e => .same (trmp_symm h e)
+  | _, _, _, _, _, _, _, _, .left hV hk h, e => .right hV hk (trp_symm h e)
+  | _, _, _, _, _, _, _, _, .right hV hk h, e => .left hV hk (trp_symm h e)
 end
 
 /-- Environments related by `TRp`. -/
-abbrev TEnvp {O : Oracle} {P : Program} (S : FnSpec O P) := TEnvq O P (some (perLeaf S))
+abbrev TEnvp {O : Oracle} {P : Program} (S : FnSpec O P) := TEnvq (· = O) P (some (perLeaf S))
 
 theorem tenvp_symm {Γ : List (Id × Ty)} {vs1 vs2 : List Binding} (h : TEnvp S Γ vs1 vs2) :
     TEnvp S Γ vs2 vs1 := by
@@ -405,7 +405,7 @@ theorem per_app {n : Int} {Ts : List Ty} {U : Ty} {f g : Value} {xs ys : List Va
   | base h => simp [baseV] at h
   | comp _ _ _ _ => exact (show False from ‹(perLeaf S).syn›).elim
   | perm hF => simp [foTy] at hF
-  | clo => rename_i hs; exact ((hs.out _ rfl).1).elim
+  | clo => exact ((‹SideC (some (perLeaf S)) _›.out _ rfl).1).elim
   | sem h _ _ =>
     obtain ⟨hT, h⟩ := h
     simp only [perTy, Bool.and_eq_true] at hT

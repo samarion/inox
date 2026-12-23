@@ -479,7 +479,7 @@ first: the expression that a set or a map is lowered to, with the definition tha
 the path and the types that `mk` gives. -/
 def partsIn : Nat → Expr → List (Expr × (Expr → Ty → Option PartDef))
   | 0, _ => []
-  | n + 1, e => (match unletE e with
+  | n + 1, e => (match e with
     | .IfExpr (.Equals q (.FiniteSet [] _)) (.BooleanLiteral true)
         (.Assume (.Equals _ (.SetUnion (.SetAdd (.FiniteSet [] _) (.Variable e)) (.Variable rest))) _) =>
       [(q, fun p T => match T with

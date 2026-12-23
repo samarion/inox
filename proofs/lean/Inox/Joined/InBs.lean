@@ -27,6 +27,12 @@ theorem ctx_inBs : (L.withInBs bs).ctx R = L.ctx R := rfl
 
 theorem wkeys_inBs : (L.withInBs bs).wkeys R = L.wkeys R := rfl
 
+theorem wg_inBs : (L.withInBs bs).wg R = L.wg R := rfl
+
+theorem qdOf_inBs : qdOf R r (L.withInBs bs) = qdOf R r L := rfl
+
+theorem lowM_inBs : lowM R r (L.withInBs bs) = lowM R r L := rfl
+
 theorem refinements_inBs : (L.withInBs bs).refinements R = L.refinements R := rfl
 
 theorem freeBodies_inBs : freeBodies R r (L.withInBs bs) = freeBodies R r L := rfl
@@ -133,8 +139,8 @@ theorem plowOk_inBs [ByResults] : plowOk R r (L.withInBs bs) = plowOk R r L := b
 theorem truthDefOk_inBs [ByResults] : truthDefOk R r (L.withInBs bs) = truthDefOk R r L := by
   funext q
   unfold truthDefOk truthDef
-  simp only [truth_inBs, sig_inBs, ctx_inBs, linkProgram_inBs, typGuards_inBs,
-    plowTo_inBs]
+  simp only [truth_inBs, sig_inBs, ctx_inBs, linkProgram_inBs, typGuards_inBs, plowTo_inBs, wg_inBs,
+    qdOf_inBs, lowM_inBs]
   rfl
 
 theorem branchesOk_inBs (F A M Q p i σ) (cs : List Constructor) :

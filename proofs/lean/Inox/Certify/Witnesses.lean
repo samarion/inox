@@ -114,7 +114,7 @@ theorem clLamRefs_hold [Inox.Bridge.FunTyping] {O : Oracle} {R : InputRead} {r :
   have hval := hV c C hc _ hcv
   have htyE : O.has_type R.program (.Env [] []) (.ClosureV ps b (.Env [] ws0))
       (erase (L.dTy R h)) = true := by
-    rw [Link.dTy, hT]; exact hty hB.1 []
+    rw [Link.dTy, hT]; exact hty.1 hB.1 []
   refine ⟨[], trivial, .ClosureV ps b (.Env [] ws0), _, hval, hA, ⟨htyE, ?_⟩, ?_⟩ <;>
     cases clo <;> simp only [Bool.false_eq_true, ↓reduceIte]
   · exact vk_code_of (codesAt_some hB1) ⟨hb1, rfl⟩
@@ -233,7 +233,7 @@ def witCands (R : InputRead) (r : TermSteps) (L : Link) (names : Std.HashSet nat
   let D := dataOf r
   let tys := witTys L ts
   if tys.isEmpty then [] else
-  let A := appTermsOf D (sigsR r) (callsI r) ++ codeFailTerms r L (callsI r) []
+  let A := appTermsOf D (sigsR r) (callsI r) ++ codeFailTerms r L (linkVals R r L (callsI r)) []
   ts.flatMap fun t => tys.flatMap fun T =>
     if sameClosed t.tenv t.T (erase T) then A.flatMap fun a =>
       if a.z = t.z then

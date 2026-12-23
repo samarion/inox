@@ -129,12 +129,12 @@ theorem eqs_of_canonDs_noColls {cs : List Constructor} {ss : List ADTSort} :
 termination_by xs _ Ts => (sizeOf xs, sizeOf Ts)
 end
 
-variable {O : Oracle} {P : Program} {br : ByResults}
+variable {Ws : Oracle → Prop} {O : Oracle} {P : Program} {br : ByResults}
 
 omit [ByResults] in
 mutual
 /-- Values related by `TR`, one of them plain, are the same value. -/
-theorem tr_plain : ∀ {l : Leaf} {T : Ty} {a b : Value}, TRq O P l T a b → Plain a ∨ Plain b → a = b
+theorem tr_plain : ∀ {l : Leaf} {T : Ty} {a b : Value}, TRq Ws P l T a b → Plain a ∨ Plain b → a = b
   | _, _, _, _, .base _, _ => rfl
   | _, _, _, _, .refine h, hp => tr_plain h hp
   | _, _, a, b, .perm _ ha hb h, hp => by
@@ -142,7 +142,7 @@ theorem tr_plain : ∀ {l : Leaf} {T : Ty} {a b : Value}, TRq O P l T a b → Pl
     · exact eq_of_canonD_noColl a b _ (noColl_of_plain hp) ha hb h
     · exact (eq_of_canonD_noColl b a _ (noColl_of_plain hp) hb ha h.symm).symm
   | _, _, _, _, .mapS .., hp | _, _, _, _, .setS .., hp => by simp [Plain] at hp
-  | _, _, _, _, .fo _ _ _ _ _ ⟨_, _, _, hf⟩ ⟨_, _, _, hg⟩, hp => by
+  | _, _, _, _, .fo _ _ _ _ _ _ _ _ _ ⟨_, _, _, hf⟩ ⟨_, _, _, hg⟩, hp => by
     subst hf hg; simp [Plain] at hp
   | _, _, _, _, .comp _ _ ⟨_, _, _, hf⟩ ⟨_, _, _, hg⟩, hp => by
     subst hf hg; simp [Plain] at hp
@@ -152,7 +152,7 @@ theorem tr_plain : ∀ {l : Leaf} {T : Ty} {a b : Value}, TRq O P l T a b → Pl
   | _, _, _, _, .tuple h, hp => by simp only [Plain] at hp; rw [trl_plain h hp]
   | _, _, _, _, .adt _ h _ _, hp => by simp only [Plain] at hp; rw [trl_plain h hp]
   | _, _, _, _, .set _ _, hp | _, _, _, _, .map _ _ _, hp => by simp [Plain] at hp
-theorem trl_plain : ∀ {l : Leaf} {Ts : List Ty} {xs ys : List Value}, TRLq O P l Ts xs ys →
+theorem trl_plain : ∀ {l : Leaf} {Ts : List Ty} {xs ys : List Value}, TRLq Ws P l Ts xs ys →
     Plains xs ∨ Plains ys → xs = ys
   | _, _, _, _, .nil, _ => rfl
   | _, _, _, _, .cons h t, hp => by
@@ -194,7 +194,7 @@ end
 theorem cstep_plain {T : Ty} {a b : Value} (h : CStep O P T a b) (hp : Plain a ∨ Plain b) :
     a = b := by
   obtain ⟨-, -, h | h⟩ := h
-  · obtain ⟨l, h, -⟩ := (h O world_self).trq
+  · obtain ⟨l, h, -⟩ := h.trq world_self
     exact tr_plain h hp
   · rcases hp with hp | hp
     · exact ev_plain h hp
@@ -212,11 +212,11 @@ theorem csame_plain {T : Ty} {a b : Value} (h : CSame O P T a b) : Plain a ∨ P
 
 mutual
 /-- Values related by `TR` hold collections outside closures alike. -/
-theorem noColl_tr : ∀ {l : Leaf} {T : Ty} {a b : Value}, TRq O P l T a b → (NoColl a ↔ NoColl b)
+theorem noColl_tr : ∀ {l : Leaf} {T : Ty} {a b : Value}, TRq Ws P l T a b → (NoColl a ↔ NoColl b)
   | _, _, _, _, .base _ => Iff.rfl
   | _, _, _, _, .tuple h => by simp only [NoColl]; exact noColls_trl h
   | _, _, _, _, .adt _ h _ _ => by simp only [NoColl]; exact noColls_trl h
-  | _, _, _, _, .fo _ _ _ _ _ ⟨_, _, _, hf⟩ ⟨_, _, _, hg⟩ => by subst hf hg; simp [NoColl]
+  | _, _, _, _, .fo _ _ _ _ _ _ _ _ _ ⟨_, _, _, hf⟩ ⟨_, _, _, hg⟩ => by subst hf hg; simp [NoColl]
   | _, _, _, _, .comp _ _ ⟨_, _, _, hf⟩ ⟨_, _, _, hg⟩ => by subst hf hg; simp [NoColl]
   | _, _, _, _, .sem _ ⟨_, _, _, hf⟩ ⟨_, _, _, hg⟩ => by subst hf hg; simp [NoColl]
   | _, _, _, _, .prop (hsd := _) .. => by simp [NoColl]
@@ -226,7 +226,7 @@ theorem noColl_tr : ∀ {l : Leaf} {T : Ty} {a b : Value}, TRq O P l T a b → (
   | _, _, a, b, .perm _ _ _ h => by rw [← noColl_canonD a, h, noColl_canonD b]
   | _, _, _, _, .clo (hsd := _) .. => by simp [NoColl]
 /-- `noColl_tr` position by position. -/
-theorem noColls_trl : ∀ {l : Leaf} {Ts : List Ty} {xs ys : List Value}, TRLq O P l Ts xs ys →
+theorem noColls_trl : ∀ {l : Leaf} {Ts : List Ty} {xs ys : List Value}, TRLq Ws P l Ts xs ys →
     (NoColls xs ↔ NoColls ys)
   | _, _, _, _, .nil => Iff.rfl
   | _, _, _, _, .cons h t => by simp only [NoColls]; rw [noColl_tr h, noColls_trl t]
@@ -271,7 +271,7 @@ end
 
 /-- Values without collections outside closures at a type neither of tuples, nor of data, nor of
 function values, are scalars: a value equivalent to one is the same. -/
-theorem ev_noColl {T : Ty} {a b : Value} (ha : TR O P T a a) (hN : NoColl a)
+theorem ev_noColl {T : Ty} {a b : Value} (ha : TR Ws P T a a) (hN : NoColl a)
     (h : Inox.Equivalent.EV a b) (h1 : ∀ Ts, T ≠ .TupleType Ts)
     (h2 : ∀ s tps, T ≠ .ADTType s tps) (h3 : ∀ Ts U, T ≠ .FunctionType Ts U)
     (h4 : ∀ x U p, T ≠ .RefinementType x U p) :
@@ -300,48 +300,53 @@ theorem noColl_csame {T : Ty} {a b : Value} (h : CSame O P T a b) : NoColl a ↔
   induction h with
   | step h =>
     obtain ⟨-, -, h | h⟩ := h
-    · obtain ⟨l, h, -⟩ := (h O world_self).trq
+    · obtain ⟨l, h, -⟩ := h.trq world_self
       exact noColl_tr h
     · exact noColl_ev h
   | symm _ ih => exact ih.symm
   | trans _ _ ih1 ih2 => exact ih1.trans ih2
 
-theorem both_tuple {W : Oracle} {Ts : List Ty} {xs ys : List Value}
-    (h : Both W P (.TupleType Ts) (.TupleV xs) (.TupleV ys)) : Boths W P Ts xs ys := by
+theorem both_tuple {Ws : Oracle → Prop} {Ts : List Ty} {xs ys : List Value}
+    (h : Both Ws P (.TupleType Ts) (.TupleV xs) (.TupleV ys)) : Boths Ws P Ts xs ys := by
   cases h with
   | per on h =>
+    refine .per on fun W w => ?_
+    have h := h W w
     simp only [PerT] at h
     obtain ⟨_, _, e1, e2, h⟩ := h
     cases e1; cases e2
-    exact .per on h
+    exact h
   | tr l hl h1 h2 =>
     obtain ⟨_, _, e1, e2, h1⟩ := tr_tuple_cases h1
     obtain ⟨_, _, e3, e4, h2⟩ := tr_tuple_cases h2
     cases e1; cases e2; cases e3; cases e4
     exact .tr l hl h1 h2
 
-theorem both_adt {W : Oracle} {s : Id} {tps Fs : List Ty} {c c' : Id} {t t' : List Ty}
+theorem both_adt {Ws : Oracle → Prop} {s : Id} {tps Fs : List Ty} {c c' : Id} {t t' : List Ty}
     {xs ys : List Value} (hF : ctorTys (pCs P) (pSs P) s tps c = some Fs)
-    (h : Both W P (.ADTType s tps) (.ADTV c t xs) (.ADTV c' t' ys)) :
-    Boths W P (erase_all Fs) xs ys := by
-  obtain ⟨l, hl, h1, h2⟩ : ∃ l, LeafOk W P l ∧ TRq W P l (.ADTType s tps) (.ADTV c t xs) (.ADTV c' t' ys) ∧
-      TRq W P l (.ADTType s tps) (.ADTV c' t' ys) (.ADTV c t xs) := by
+    (hm : Ws O) (h : Both Ws P (.ADTType s tps) (.ADTV c t xs) (.ADTV c' t' ys)) :
+    Boths Ws P (erase_all Fs) xs ys := by
+  obtain ⟨l, hl, h1, h2⟩ : ∃ l, LeafOks Ws P l ∧ TRq Ws P l (.ADTType s tps) (.ADTV c t xs) (.ADTV c' t' ys) ∧
+      TRq Ws P l (.ADTType s tps) (.ADTV c' t' ys) (.ADTV c t xs) := by
     cases h with
     | tr l hl h1 h2 => exact ⟨l, hl, h1, h2⟩
     | per on h =>
+      have h := h O hm
       simp only [PerT] at h
       obtain ⟨hT, ha, hb, h⟩ := h
-      exact ⟨none, leafOk_none, .perm hT ha hb h, .perm hT hb ha h.symm⟩
+      exact ⟨none, leafOks_none, .perm hT ha hb h, .perm hT hb ha h.symm⟩
   obtain ⟨_, _, _, _, F1, e1, e2, hF1, h1, -⟩ := tr_adt_cases h1
   obtain ⟨_, _, _, _, F2, e3, e4, hF2, h2, -⟩ := tr_adt_cases h2
   cases e1; cases e2; cases e3; cases e4
   rw [hF] at hF1 hF2; cases hF1; cases hF2
   exact .tr l hl h1 h2
 
-theorem boths_cons {W : Oracle} {T : Ty} {Ts : List Ty} {x y : Value} {xs ys : List Value}
-    (h : Boths W P (T :: Ts) (x :: xs) (y :: ys)) : Both W P T x y ∧ Boths W P Ts xs ys := by
+theorem boths_cons {Ws : Oracle → Prop} {T : Ty} {Ts : List Ty} {x y : Value} {xs ys : List Value}
+    (h : Boths Ws P (T :: Ts) (x :: xs) (y :: ys)) : Both Ws P T x y ∧ Boths Ws P Ts xs ys := by
   cases h with
-  | per on h => simp only [PerL] at h; exact ⟨.per on h.1, .per on h.2⟩
+  | per on h =>
+    simp only [PerL] at h
+    exact ⟨.per on fun W w => (h W w).1, .per on fun W w => (h W w).2⟩
   | tr l hl h1 h2 =>
     cases h1 with | cons h1 t1 =>
     cases h2 with | cons h2 t2 =>
@@ -360,21 +365,21 @@ mutual
 theorem lowerT_cstepN
     (hF : ∀ Ts U a b, erase (.FunctionType Ts U) = .FunctionType Ts U →
       CStep O P (.FunctionType Ts U) a b → c (.FunctionType Ts U) a = c (.FunctionType Ts U) b) :
-    ∀ {l : Leaf} {T : Ty} {a b : Value}, erase T = T → TRq O P l T a b →
-    (∀ W, World O P W → Both W P T a b) → SelfT O P T a → SelfT O P T b → NoColl a →
+    ∀ {l : Leaf} {T : Ty} {a b : Value}, erase T = T → TRq Ws P l T a b →
+    Both (World O P) P T a b → SelfT O P T a → SelfT O P T b → NoColl a →
     lowerT (pCs P) (pSs P) (fun T => c (erase T)) K T a =
       lowerT (pCs P) (pSs P) (fun T => c (erase T)) K T b
   | _, _, _, _, hT, .tuple h1, h, h3, h4, hN => by
     simp only [erase, Ty.TupleType.injEq] at hT
     simp only [lowerT]
-    rw [lowerTs_cstepN hF hT h1 (fun W hW => both_tuple (h W hW))
+    rw [lowerTs_cstepN hF hT h1 (both_tuple h)
       (selfT_tuple h3) (selfT_tuple h4) hN]
   | _, _, _, _, _, (.adt (Fs := Fs) (xs := xs) (ys := ys) hF1 h1 _ _), h, h3, h4, hN => by
     simp only [lowerT, hF1]
     rw [lowerTs_erase Fs xs, lowerTs_erase Fs ys,
-      lowerTs_cstepN hF (erase_all_erase_all Fs) h1 (fun W hW => both_adt hF1 (h W hW))
+      lowerTs_cstepN hF (erase_all_erase_all Fs) h1 (both_adt hF1 world_self h)
         (selfT_adt hF1 h3) (selfT_adt hF1 h4) hN]
-  | _, _, _, _, hT, .fo _ _ _ _ _ ⟨ps, b, e, hf⟩ ⟨ps', b', e', hg⟩, h2, h3, h4, _ => by
+  | _, _, _, _, hT, .fo _ _ _ _ _ _ _ _ _ ⟨ps, b, e, hf⟩ ⟨ps', b', e', hg⟩, h2, h3, h4, _ => by
     subst hf hg
     simp only [lowerT]
     rw [hT, hF _ _ _ _ hT ⟨h3, h4, .inl h2⟩]
@@ -401,7 +406,7 @@ theorem lowerTs_cstepN
     (hF : ∀ Ts U a b, erase (.FunctionType Ts U) = .FunctionType Ts U →
       CStep O P (.FunctionType Ts U) a b → c (.FunctionType Ts U) a = c (.FunctionType Ts U) b) :
     ∀ {l : Leaf} {Ts : List Ty} {xs ys : List Value}, erase_all Ts = Ts →
-    TRLq O P l Ts xs ys → (∀ W, World O P W → Boths W P Ts xs ys) →
+    TRLq Ws P l Ts xs ys → Boths (World O P) P Ts xs ys →
     SelfTs O P Ts xs → SelfTs O P Ts ys → NoColls xs →
     lowerTs (pCs P) (pSs P) (fun T => c (erase T)) K Ts xs =
       lowerTs (pCs P) (pSs P) (fun T => c (erase T)) K Ts ys
@@ -412,9 +417,9 @@ theorem lowerTs_cstepN
     obtain ⟨h4, t4⟩ := selfTs_cons h4
     simp only [NoColls] at hN
     simp only [lowerTs]
-    rw [lowerT_cstepN hF hT.1 h (fun W hW => (boths_cons (h2 W hW)).1)
+    rw [lowerT_cstepN hF hT.1 h (boths_cons h2).1
         h3 h4 hN.1,
-      lowerTs_cstepN hF hT.2 t (fun W hW => (boths_cons (h2 W hW)).2)
+      lowerTs_cstepN hF hT.2 t (boths_cons h2).2
         t3 t4 hN.2]
 end
 
@@ -426,7 +431,7 @@ theorem lowerT_csameN {T : Ty} (hT : erase T = T) {a b : Value} (h : CSame O P T
   induction h with
   | step h =>
     obtain ⟨h3, h4, h | h⟩ := h
-    · obtain ⟨l, h0, -⟩ := (h O world_self).trq
+    · obtain ⟨l, h0, -⟩ := h.trq world_self
       exact lowerT_cstepN hF hT h0 h h3 h4 hN
     · refine lowerT_ev (A := fun T => erase T = T) (Q := NoColl) (fun Ts h T hm => ?_)
         (fun _ _ _ Fs _ _ T hm => ?_) (fun T h => ?_)
@@ -450,7 +455,7 @@ theorem csame_tparam {x : Id} {a b : Value} (h : CSame O P (.TypeParameter x) a 
   induction h with
   | @step a b h =>
     obtain ⟨h0, -, h1 | h⟩ := h
-    · obtain ⟨l, h1, -⟩ := (h1 O world_self).trq
+    · obtain ⟨l, h1, -⟩ := h1.trq world_self
       cases h1 with
       | base _ => rfl
       | perm _ ha hb hc =>

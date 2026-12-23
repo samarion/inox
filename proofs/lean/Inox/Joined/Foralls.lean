@@ -22,7 +22,6 @@ import Inox.Joined.BodySteps
 import Inox.Joined.PlainSorts
 import Inox.Joined.HasTypeTcv
 import Inox.Lowered.PartsLow
-import Inox.Joined.Unlet
 
 namespace Inox.Joined
 
@@ -4122,7 +4121,7 @@ assumptions and conjunctions: `(ite (= q ∅) true (assume (= q (∪ {e} rest)) 
 of the set, its element `e` and its rest `rest`. -/
 def sdOf : Nat → Expr → List (Id × Id × Id)
   | 0, _ => []
-  | n + 1, e => match unletE e with
+  | n + 1, e => match e with
     | .IfExpr (.Equals (.Variable q) (.FiniteSet [] _)) (.BooleanLiteral true)
         (.Assume (.Equals (.Variable q') (.SetUnion (.SetAdd (.FiniteSet [] _) (.Variable e))
           (.Variable rest))) _) => if q' == q then [(q, e, rest)] else []
@@ -5732,8 +5731,7 @@ conjunction of such assumptions, or one of the typing of the type that `T` refin
 where `T` is a tuple type, and, where `T` is a datatype, it is one for each constructor of the
 datatype: the branch that is taken where the value is of this constructor (`testAt`), or the
 typing of a field, at the type arguments of `T` (`fieldTyAt`). Where `T` is a type of sets or maps
-and `es` the path of a definition of `ps`, it is one unfolded at its parts (`partGuard`),
-whose lets of the element or of the default are inlined (`unletE`). -/
+and `es` the path of a definition of `ps`, it is one unfolded at its parts (`partGuard`). -/
 def unfTypingOk (R : InputRead) (L : Link) (Γ : Id → Option (Expr × LK)) (ps : List PartDef) :
     Nat → Expr → Ty → Option (Id × List Param) → Expr → Bool
   | 0, _, _, _, _ => false
@@ -5761,7 +5759,7 @@ def unfTypingOk (R : InputRead) (L : Link) (Γ : Id → Option (Expr × LK)) (ps
           | none => false
       | _, _ => false) ||
     ps.any (fun d => Inox.Lowered.exprEq 1000 d.path es &&
-      partGuard R L Γ (fun e U c => unfTypingOk R L Γ ps n e U none c) T d (unletE a))
+      partGuard R L Γ (fun e U c => unfTypingOk R L Γ ps n e U none c) T d a)
 
 /-- Whether an expression of the query holds where a variable of the input, in a context, has a value
 of a type: it is the typing of the variable, unfolded (`unfTypingOk`). -/
@@ -6067,7 +6065,7 @@ def typedAsm (R : InputRead) (L : Link) (Γs : List (Id × Ty)) (a : Expr) : Boo
   (R.vars.any fun (x, _) => match R.vars.lookup x with
     | some T => closedIn 100 [] (R.tyOf x T) && unfTypingOk R L (L.ctx R) L.parts 40 (.Variable x) (R.tyOf x T) none a
     | none => false) ||
-  setTypingAsm R L Γs (unletE a)
+  setTypingAsm R L Γs a
 
 /-- The expression `q'` of the query is accepted by `ok` under assumptions that hold
 (`typedAsm`), within `n` of them: an assumption that holds, or the conjunction of one with

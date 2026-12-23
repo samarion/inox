@@ -98,7 +98,7 @@ theorem apply_letsFn {O : Oracle} {P : Program} (hO : O.Sound) (hD : Decides O P
 variable {cd : Ty → Value → Int}
 
 /-- Values related to themselves are each of its own class. -/
-theorem relTs_self {O : Oracle} {P : Program} : ∀ {xs : List Value} {Ts : List Ty},
+theorem relTs_self [ByResults] {O : Oracle} {P : Program} : ∀ {xs : List Value} {Ts : List Ty},
     List.Forall₂ (fun x T => SelfT O P (erase T) x) xs Ts →
       RelTs (CSame O P) (erase_all Ts) xs xs
   | _, _, .nil => trivial
@@ -110,7 +110,7 @@ theorem relTs_self {O : Oracle} {P : Program} : ∀ {xs : List Value} {Ts : List
 value of the type `Ts → U` that `j` stands for, and `appFun` answers
 `j` and the arguments `ws`, then `v` has a value at arguments related to values of the normal forms
 of `ws`, of the class of its result type. -/
-theorem fapply_of_appFun {O : Oracle} (hO : O.Sound) {R : InputRead} (hD : Decides O R.program) (hTW : O.TypingWF R.program)
+theorem fapply_of_appFun [ByResults] {O : Oracle} (hO : O.Sound) {R : InputRead} (hD : Decides O R.program) (hTW : O.TypingWF R.program)
     {K : CMap} (hC : ClassCodes O R.program cd)
     {τ τs : List (Id × Id)} {μ : List (Ty × Id)} {ds : Insts} {fg cg : List (Ty × Id)} {Ts : List Ty} {U : Ty}
     {H : Ty → Bool} {CT : DCodes} {W : List Value → List Value → Prop} {j : Int} {v : Value}
@@ -434,7 +434,7 @@ structure LamLow (R : InputRead) (L : Link) (D : List Data) (q : LamCode) (h : I
     k (erase U) (sigOf q.eq).ret = true
 
 /-- Results of kinds of dispatchers are closures. -/
-theorem clo_of_code {O : Oracle} {R : InputRead} {L : Link} {h : Id} {r : Value}
+theorem clo_of_code [ByResults] {O : Oracle} {R : InputRead} {L : Link} {h : Id} {r : Value}
     (hr : CodeTy O R L h r) : ∃ ps e env, r = .ClosureV ps e env := codeTy_clo hr
 
 /-- A call of a function that neither the graph nor the program has gives no value. -/
@@ -456,7 +456,7 @@ theorem fcall_none {G : Graph} {O : Oracle} {P : Program} {n : Int} {f : Id} {tp
 function value `w` whose applications have values of the closure of the lambda of `ps` and `b` in the
 environment `vs` (`AppsTo`), the answers `a` of the graph of the
 link to `h` at `j` and the arguments `ws` are the values of the lowered body. -/
-theorem runs_of_answer {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
+theorem runs_of_answer [ByResults] {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
     (hD : Decides O R.program) (hTW : O.TypingWF R.program) (hCC : ClassCd O R.program cd) {D D' : List Data} {S : List Sig}
     {G : Graph} {P : Program} (hG : G = appGraph cd O R L (codesT O R.program cd) D')
     (hsim : LinkSim G O P R.program (L.sig R) (codesT O R.program cd) (CodeTy O R L) (linkCT O cd R L))
@@ -486,7 +486,7 @@ theorem runs_of_answer {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
     exact hgg.symm
   obtain ⟨hC, c1, hc1, hFc⟩ := hCC
   -- the application has a value in the input
-  obtain ⟨T, hT, hw, hwE⟩ := hcd
+  obtain ⟨T, hT, hw, hwE⟩ := id hcd
   have hTe := Option.some.inj (hT.symm.trans hl.ty)
   subst hTe
   have hjT : TypedCodeOf O R.program cd (.FunctionType Ts U) w i :=
@@ -508,7 +508,7 @@ theorem runs_of_answer {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
     List.forall₂_map_right_iff.mp hwsT
   -- the value of the body
   obtain ⟨m', r', hrb, hrr'⟩ := hwr hr
-  rw [show r' = r from hrr'.elim id fun h => ext_stepResTy h.1 (tcv_tr hrr) h.2] at hrb
+  rw [show r' = r from hrr'.elim id fun h => ext_stepResTy (Ws := (· = O)) h.1 (tcv_tr hrr) h.2] at hrb
   rw [fapplyA] at hrb
   split at hrb
   · cases hrb
@@ -552,7 +552,7 @@ theorem runs_of_answer {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
 
 /-- **The applications of a code that is an integer run the lambda.** Where the functions `h` of the
 graph apply the codes, and the code of `q` is `j`. -/
-theorem runsIn_of_code {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
+theorem runsIn_of_code [ByResults] {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
     (hD : Decides O R.program) (hTW : O.TypingWF R.program) (hCC : ClassCd O R.program cd) {D D' : List Data} {S : List Sig}
     {G : Graph} {P : Program} (hG : G = appGraph cd O R L (codesT O R.program cd) D')
     (hsim : LinkSim G O P R.program (L.sig R) (codesT O R.program cd) (CodeTy O R L) (linkCT O cd R L))
@@ -613,7 +613,7 @@ variable {cd : Ty → Value → Int}
 /-- **The applications of a closure that applies a code run the lambda.** Where the function values
 of the query are closures `mkClo` (`mkTyping`), a dispatcher applies them, and the code of `q` is
 that of `mkClo h` at `j`. The body `b` has the values of that of the closure, `b0`. -/
-theorem runsIn_of_clo {Hs : List Ty → Ty → Id → Prop} [inst : FunTyping] (hinst : inst = mkTyping Hs)
+theorem runsIn_of_clo [ByResults] {Hs : List Ty → Ty → Id → Prop} [inst : FunTyping] (hinst : inst = mkTyping Hs)
     {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
     (hD : Decides O R.program) (hTW : O.TypingWF R.program) (hCC : ClassCd O R.program cd) {D D' : List Data} {S : List Sig}
     {G : Graph} {P : Program} (hG : G = appGraph cd O R L (codesT O R.program cd) D')

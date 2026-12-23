@@ -106,7 +106,7 @@ def factsLeft (r : TermSteps) (X : List Smtm.SmtTerm) (cov : Eo.Term → Bool) :
   left.reverse
 
 /-- What fails of `rulesCheck R r L`, where the input `R` is linked with the query of `r`. -/
-def diagnoseRules (R : Inox.Joined.InputRead) (r : TermSteps) (L : Inox.Joined.Link)
+def diagnoseRules [Inox.Joined.ByResults] (R : Inox.Joined.InputRead) (r : TermSteps) (L : Inox.Joined.Link)
     (remaining : Bool) : Report :=
   let clash := r.fresh.filter fun st =>
     !apart (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)

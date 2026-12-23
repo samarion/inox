@@ -21,7 +21,7 @@ theorem resultsOk_of_det [ByResults] {O : Oracle} (hO : O.Sound) {P : Program} (
   told T hT E v := by
     simp only [toldTy, Bool.true_and, Bool.or_eq_true] at hT
     rcases hT with hT | hT
-    · refine (has_type_told hO hTW (by simp [toldTy, hT]) E v).trans ⟨val_fo (sh_fo hT), And.left⟩
+    · refine (has_type_told (T := T) hO hTW (by simp only [Told, toldTy, hT, Bool.true_or]) E v).trans ⟨val_fo (sh_fo hT), And.left⟩
     · exact (has_type_iff_per hO hTW hD (applyMono_withAnswers hO O.answer) hT E v).trans
         ⟨fun h => ⟨perT_tcv _ _ _ h, fun _ => h⟩, fun h => h.2 on⟩
   adm _ := admitsSame_of hTW.admits
@@ -31,6 +31,8 @@ and that the relation of the classes speaks of, as the types of the variables th
 functions are total, and the uninterpreted ones have no type parameters. -/
 def perLinkCheck (R : InputRead) (L : Link) : Bool :=
   R.total && L.θs.isEmpty &&
+  (R.vars.all fun p => (L.fk R p.2).isNone || toldTy true R.ctors R.sorts (erase p.2) &&
+    (Inox.Lowered.tyEq 100 (R.tyOf p.1 p.2) (erase p.2) || isFnTy (R.tyOf p.1 p.2) && totalFnTy (R.tyOf p.1 p.2))) &&
   (L.resGs.all fun g => (L.appTy R g).all fun T =>
     toldTy true R.ctors R.sorts (erase T) && perTy (defsProg R.funs R.ctors R.sorts) (erase T)) &&
   (L.lt.all fun p => perTy (defsProg R.funs R.ctors R.sorts) (erase p.2))
@@ -49,13 +51,19 @@ theorem perLink_of_check [ByResults] {O : Oracle} {R : InputRead} {L : Link}
     have := h.1.2 g (appTy_resGs hT)
     simp only [hT, Option.all_some, Bool.and_eq_true] at this
     exact ⟨this.1, (perTy_defs _).trans this.2⟩
-  refine ⟨hR, app, fun on x T hT => ?_, fun on => by
+  refine ⟨hR, app, fun on x T hT => ?_, fun on x T hx hk => by
+    have h := h on
+    simp only [perLinkCheck, Bool.and_eq_true, List.all_eq_true] at h
+    have h := h.1.1.2 _ (Inox.Lowered.mem_of_lookup hx)
+    obtain ⟨k, hk⟩ := Option.isSome_iff_exists.mp hk
+    simp only [hk, Option.isNone_some, Bool.false_or, Bool.and_eq_true, Bool.or_eq_true] at h
+    exact ⟨h.1, h.2.imp_left (Inox.Lowered.tyEq_eq _ _ _)⟩, fun on => by
     have h := h on
     simp only [perLinkCheck, Bool.and_eq_true] at h
-    exact h.1.1.1, fun on f => by
+    exact h.1.1.1.1, fun on f => by
     have h := h on
     simp only [perLinkCheck, Bool.and_eq_true, List.isEmpty_iff] at h
-    rw [h.1.1.2]; rfl⟩
+    rw [h.1.1.1.2]; rfl⟩
   simp only [Link.laTy] at hT
   split at hT
   · split at hT

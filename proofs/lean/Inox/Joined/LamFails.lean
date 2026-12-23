@@ -41,7 +41,7 @@ variable {cd : Ty → Value → Int}
 arguments `ws` that values `xs` of the input are lowered to. The function value `w` of the code has
 a value only where the lambda of the body `b` has one, and has one where that of `b'` does: bodies
 that the steps of the simplification of its own give. -/
-theorem answer_iff {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
+theorem answer_iff [ByResults] {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
     (hD : Decides O R.program) {D : List Data} {G : Graph} {P : Program}
     (hsim : LinkSim G O P R.program (L.sig R) (codesT O R.program cd) (CodeTy O R L) (linkCT O cd R L))
     (hAB : ∀ h ks k, (L.sig R).apps h = some (ks, k) → AppsBoth G O R.program (L.sig R).cmap
@@ -103,7 +103,7 @@ variable {cd : Ty → Value → Int}
 
 /-- **The applications of a closure that applies the code of a lambda fail exactly where its lowered
 body does.** -/
-theorem failsAs_of_clo {Hs : List Ty → Ty → Id → Prop} [inst : FunTyping] (hinst : inst = mkTyping Hs)
+theorem failsAs_of_clo [ByResults] {Hs : List Ty → Ty → Id → Prop} [inst : FunTyping] (hinst : inst = mkTyping Hs)
     {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
     (hD : Decides O R.program) {D : List Data} {S : List Sig} {G : Graph} {P : Program}
     (hsim : LinkSim G O P R.program (L.sig R) (codesT O R.program cd) (CodeTy O R L) (linkCT O cd R L))

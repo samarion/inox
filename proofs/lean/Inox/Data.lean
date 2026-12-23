@@ -1711,9 +1711,27 @@ theorem exists_tuple {D : List Data} : ∀ {as : List SmtValue} {Ts : List Ty},
 /-- No datatype has a field with a real. -/
 def RealFree (D : List Data) : Prop := ∀ d ∈ D, ∀ c ∈ d.ctors, ∀ f ∈ c.2, NoReal f.2
 
-theorem typed_inv_k {D : List Data} (hD : DataOk D) (hR : RealFree D)
+/-- The types of `N` are without reals and functions, also in the fields of their datatypes: `N` holds
+of the parts of its types. -/
+structure InvClosed (D : List Data) (N : Ty → Prop) : Prop where
+  real : ¬ N .RealType
+  fn : ∀ As B, ¬ N (.FunctionType As B)
+  set : ∀ A, N (.SetType A) → N A
+  map : ∀ A B, N (.MapType A B) → N A ∧ N B
+  tuple : ∀ Ts, N (.TupleType Ts) → ∀ T ∈ Ts, N T
+  data : ∀ d ∈ D, N (.ADTType d.name []) → ∀ c ∈ d.ctors, ∀ f ∈ c.2, N f.2
+
+theorem invClosed_noReal {D : List Data} (hR : RealFree D) : InvClosed D NoReal where
+  real := id
+  fn _ _ := id
+  set _ := id
+  map _ _ := id
+  tuple _ h := noReals_iff.mp (by simpa only [NoReal] using h)
+  data d hd _ := hR d hd
+
+theorem typed_inv_k {D : List Data} (hD : DataOk D) {N : Ty → Prop} (hN : InvClosed D N)
     (uc : SmtUSortDom) : ∀ (k : Nat) (w : SmtValue),
-    sizeOf w < k → ∀ T, FragTy D T → NoReal T → __smtx_typeof_value w = trT D T →
+    sizeOf w < k → ∀ T, FragTy D T → N T → __smtx_typeof_value w = trT D T →
     __smtx_value_canonical uc w = true → ∃ v, HasV D v T ∧ w = trV D v
   | 0, _, h, _, _, _, _, _ => by omega
   | k + 1, w, hk, T, hT, hne, hw, hcw => by
@@ -1721,7 +1739,7 @@ theorem typed_inv_k {D : List Data} (hD : DataOk D) (hR : RealFree D)
       rfl | rfl | rfl | ⟨sg, u, hu, rfl⟩ | rfl | ⟨d, hd, rfl⟩ | ⟨A, hA, rfl⟩ | ⟨A, B, hA, hB, hkA, rfl⟩ |
         ⟨As, B, rfl⟩ | ⟨Ts, rfl⟩
     rotate_right 2
-    · exact absurd hne id
+    · exact absurd hne (hN.fn _ _)
     · obtain ⟨hTs, d, hf, hd, hs, hT'⟩ := fragTy_tuple hT
       rw [hT'] at hw
       obtain ⟨s, dd, i, as, fs, rfl, hfs, hch, hall⟩ := spine_inv w (by rw [hw]; trivial)
@@ -1747,14 +1765,14 @@ theorem typed_inv_k {D : List Data} (hD : DataOk D) (hR : RealFree D)
         have htake : (trTs D Ts).take as.length = trTs D Ts :=
           List.take_of_length_le (List.drop_eq_nil_iff.mp hdrop)
         rw [htake, trTs_eq] at hall
-        have hfr : ∀ T ∈ Ts, NoReal T := noReals_iff.mp (by simpa only [NoReal] using hne)
+        have hfr : ∀ T ∈ Ts, N T := hN.tuple _ hne
         have hcan := (canonical_applyVs_inv uc as _ hcw).2
         have hsz : ∀ a ∈ as, sizeOf a < k := fun a ha => by
           have := sizeOf_applyVs_lt as (.DtCons (nm d.name) d.decl 0) a ha
           omega
         have hex : ∀ (Ts : List Ty) (as : List SmtValue),
             List.Forall₂ (fun a U => __smtx_typeof_value a = U) as (Ts.map (trT D)) →
-            (∀ T ∈ Ts, FragTy D T) → (∀ T ∈ Ts, NoReal T) →
+            (∀ T ∈ Ts, FragTy D T) → (∀ T ∈ Ts, N T) →
             (∀ a ∈ as, __smtx_value_canonical uc a = true) → (∀ a ∈ as, sizeOf a < k) →
             List.Forall₂ (fun a T => ∃ v, HasV D v T ∧ a = trV D v) as Ts := by
           intro Ts
@@ -1768,7 +1786,7 @@ theorem typed_inv_k {D : List Data} (hD : DataOk D) (hR : RealFree D)
             rw [List.map_cons] at h
             cases h with
             | cons ha has =>
-              exact .cons (typed_inv_k hD hR uc k _ (h4 _ (.head _)) T (h1 T (.head _))
+              exact .cons (typed_inv_k hD hN uc k _ (h4 _ (.head _)) T (h1 T (.head _))
                   (h2 T (.head _)) ha (h3 _ (.head _)))
                 (ih _ has (fun g hg => h1 g (.tail _ hg)) (fun g hg => h2 g (.tail _ hg))
                   (fun b hb => h3 b (.tail _ hb)) fun b hb => h4 b (.tail _ hb))
@@ -1779,7 +1797,7 @@ theorem typed_inv_k {D : List Data} (hD : DataOk D) (hR : RealFree D)
       exact ⟨.IntV i, by simp [HasV], rfl⟩
     · obtain ⟨b, rfl⟩ := bool_value_canonical hw
       exact ⟨.BoolV b, by simp [HasV], rfl⟩
-    · exact absurd hne id
+    · exact absurd hne hN.real
     · simp only [trT] at hw
       obtain ⟨n, rfl⟩ := bitvec_value_canonical hw
       have hu' : native_nat_to_int u.toNat = u := by
@@ -1814,7 +1832,7 @@ theorem typed_inv_k {D : List Data} (hD : DataOk D) (hR : RealFree D)
           exact this
         rw [htake] at hall
         have hflds : ∀ f ∈ flds, FragTy D f.2 := hD.fields d hd (c, flds) (List.mem_of_getElem? hi)
-        have hfr : ∀ f ∈ flds, NoReal f.2 := hR d hd (c, flds) (List.mem_of_getElem? hi)
+        have hfr : ∀ f ∈ flds, N f.2 := hN.data d hd hne (c, flds) (List.mem_of_getElem? hi)
         have hcan := (canonical_applyVs_inv uc as _ hcw).2
         have hex : List.Forall₂ (fun a f => ∃ v, HasV D v f.2 ∧ a = trV D v) as flds := by
           have hsz : ∀ a ∈ as, sizeOf a < k := fun a ha => by
@@ -1826,7 +1844,7 @@ theorem typed_inv_k {D : List Data} (hD : DataOk D) (hR : RealFree D)
           | cons f flds ih =>
             cases hall with
             | cons ha has =>
-              exact .cons (typed_inv_k hD hR uc k _ (hsz _ (.head _)) f.2 (hflds f (.head _))
+              exact .cons (typed_inv_k hD hN uc k _ (hsz _ (.head _)) f.2 (hflds f (.head _))
                   (hfr f (.head _)) ha (hcan _ (.head _)))
                 (ih _ has (fun g hg => hflds g (.tail _ hg)) (fun g hg => hfr g (.tail _ hg))
                   (fun b hb => hcan b (.tail _ hb)) fun b hb => hsz b (.tail _ hb))
@@ -1838,8 +1856,8 @@ theorem typed_inv_k {D : List Data} (hD : DataOk D) (hR : RealFree D)
       obtain ⟨hm, hks⟩ := set_inv uc hw hcw
       have hex : ∀ j ∈ keys m, ∃ v, HasV D v A ∧ j = trV D v := fun j hj => by
         obtain ⟨h1, h2, h3⟩ := hks j hj
-        exact typed_inv_k hD hR uc k j (by simp only [SmtValue.Set.sizeOf_spec] at hk; omega) A hA
-          hne h1 h2
+        exact typed_inv_k hD hN uc k j (by simp only [SmtValue.Set.sizeOf_spec] at hk; omega) A hA
+          (hN.set _ hne) h1 h2
       obtain ⟨xs, hxs, hkeys⟩ := exists_all hex
       refine ⟨.SetV A xs, hasV_set_of hA hT.2 hxs, ?_⟩
       simp only [trV, trVl_eq, erase_frag hA]
@@ -1852,18 +1870,26 @@ theorem typed_inv_k {D : List Data} (hD : DataOk D) (hR : RealFree D)
         simp only [__smtx_map_canonical, native_and, Bool.and_eq_true] at hdc
         exact hdc.2
       have hsm : sizeOf m < k := by simp only [SmtValue.Map.sizeOf_spec] at hk; omega
-      obtain ⟨dv, hdv, hdeq⟩ := typed_inv_k hD hR uc k _
-        (Nat.lt_trans (sizeOf_get_default m) hsm) B hB hne.2 hdt hdcan
+      obtain ⟨dv, hdv, hdeq⟩ := typed_inv_k hD hN uc k _
+        (Nat.lt_trans (sizeOf_get_default m) hsm) B hB (hN.map _ _ hne).2 hdt hdcan
       have hex : ∀ p ∈ entries m, (∃ v, HasV D v A ∧ p.1 = trV D v) ∧
           ∃ v, HasV D v B ∧ p.2 = trV D v := fun p hp => by
         obtain ⟨h1, h2, h3, h4, h5, h6⟩ := hks p hp
-        exact ⟨typed_inv_k hD hR uc k _ (by omega) A hA hne.1 h1 h3,
-          typed_inv_k hD hR uc k _ (by omega) B hB hne.2 h2 h4⟩
+        exact ⟨typed_inv_k hD hN uc k _ (by omega) A hA (hN.map _ _ hne).1 h1 h3,
+          typed_inv_k hD hN uc k _ (by omega) B hB (hN.map _ _ hne).2 h2 h4⟩
       obtain ⟨es, hes, hents⟩ := exists_entries hex
       refine ⟨.MapV A B es dv, hasV_map_of hA hB hkA hT.2.2.2.1 hT.2.2.2.2 hdv hes, ?_⟩
       simp only [trV, erase_frag hA]
       rw [← hents, ← hdeq]
       exact congrArg SmtValue.Map hm
+
+/-- A canonical value of the sort of a type of the bridge is that of a value of the type, for the types
+of `N`, which reach no real nor function: a real of the models needs not be a fraction. -/
+theorem typed_inv_of {D : List Data} (hD : DataOk D) {N : Ty → Prop} (hN : InvClosed D N)
+    {uc : SmtUSortDom} {w : SmtValue} {T : Ty} (hT : FragTy D T) (hne : N T)
+    (hw : __smtx_typeof_value w = trT D T) (hcw : __smtx_value_canonical uc w = true) :
+    ∃ v, HasV D v T ∧ w = trV D v :=
+  typed_inv_k hD hN uc _ w (Nat.lt_succ_self _) T hT hne hw hcw
 
 /-- A canonical value of the sort of a type of the bridge is that of a value of the type, where
 no real is involved: a real of the models needs not be a fraction. -/
@@ -1871,7 +1897,7 @@ theorem typed_inv1 {D : List Data} (hD : DataOk D) (hR : RealFree D) {uc : SmtUS
     {w : SmtValue} {T : Ty} (hT : FragTy D T) (hne : NoReal T)
     (hw : __smtx_typeof_value w = trT D T) (hcw : __smtx_value_canonical uc w = true) :
     ∃ v, HasV D v T ∧ w = trV D v :=
-  typed_inv_k hD hR uc _ w (Nat.lt_succ_self _) T hT hne hw hcw
+  typed_inv_of hD (invClosed_noReal hR) hT hne hw hcw
 
 /-! ## The operators of the sets, on the values -/
 

@@ -148,20 +148,21 @@ theorem runs_of_sound (hO : O.Sound) {P' : Program} (hTW : O.TypingWF P') : Runs
   exact this
 
 /-- Applications eventually related, with the oracle's fuel lemmas: `tr_apply_leaf` at every fuel. -/
-theorem tr_apply_allR (hO : Runs O P) {l : Leaf} (hl : LeafOk O P l) {Ts : List Ty} {U : Ty}
-    {f g : Value} (hfg : TRq O P l (.FunctionType Ts U) f g) {xs ys : List Value}
-    (hxy : TRLq O P l Ts xs ys) {n : Int} {a : Value} (ha : apply O P true n f xs = .Ok a) :
-    ∃ m b, apply O P true m g ys = .Ok b ∧ TRq O P l U a b := by
+theorem tr_apply_allR {Ws : Oracle → Prop} (hW : Ws O) (hO : Runs O P) {l : Leaf}
+    (hl : LeafOk Ws P l) {Ts : List Ty} {U : Ty} {f g : Value}
+    (hfg : TRq Ws P l (.FunctionType Ts U) f g) {xs ys : List Value} (hxy : TRLq Ws P l Ts xs ys) {n : Int} {a : Value} (ha : apply O P true n f xs = .Ok a) :
+    ∃ m b, apply O P true m g ys = .Ok b ∧ TRq Ws P l U a b := by
   obtain ⟨N, b, hab, hN⟩ :=
-    tr_apply_leaf (n := n) (fun _ => tr_congr_leaf hO.rest hO.mono hl (n - 1)) hl hfg hxy a ha
+    tr_apply_leaf (n := n) hW (fun _ => tr_congr_leaf hW hO.rest hO.mono hl (n - 1)) hl hfg hxy a ha
   exact ⟨N, b, hN N (Int.le_refl _), hab⟩
 
 /-- `tr_apply_allR` for a sound oracle. -/
-theorem tr_apply_all (hO : O.Sound) {Ts : List Ty} {U : Ty} {f g : Value}
-    (hfg : TR O P (.FunctionType Ts U) f g) {xs ys : List Value} (hxy : TRL O P Ts xs ys)
+theorem tr_apply_all {Ws : Oracle → Prop} (hW : Ws O) (hO : O.Sound) {Ts : List Ty} {U : Ty}
+    {f g : Value} (hfg : TR Ws P (.FunctionType Ts U) f g) {xs ys : List Value}
+    (hxy : TRL Ws P Ts xs ys)
     {n : Int} {a : Value} (ha : apply O P true n f xs = .Ok a) :
-    ∃ m b, apply O P true m g ys = .Ok b ∧ TR O P U a b := by
-  obtain ⟨N, b, hab, hN⟩ := tr_apply (n := n) (fun _ => tr_congr hO.toSoundRest (callMono_of_sound hO) (n - 1)) hfg hxy a ha
+    ∃ m b, apply O P true m g ys = .Ok b ∧ TR Ws P U a b := by
+  obtain ⟨N, b, hab, hN⟩ := tr_apply (n := n) hW (fun _ => tr_congr hW hO.toSoundRest (callMono_of_sound hO) (n - 1)) hfg hxy a ha
   exact ⟨N, b, hN N (Int.le_refl _), hab⟩
 
 end Inox.Joined

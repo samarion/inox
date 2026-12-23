@@ -127,7 +127,7 @@ theorem stuckV_tcv {T : Ty} {v : Value} (h : dfltV (compP P) T = some v) :
 
 /-- Where the classes go by results, the default function values are the same as themselves as functions. -/
 def DfltPer (O : Oracle) (P : Program) : Prop :=
-  ∀ T v, perTy P (erase T) = true → dfltV (compP P) T = some v → PerS O P (erase T) v v
+  ∀ T v, perTy P (erase T) = true → dfltV (compP P) (erase T) = some v → PerS O P (erase T) v v
 
 /-- The integer `j` is the code of no function value of the erasure of `T`, which has a default
 function value, `v`. -/
@@ -158,7 +158,7 @@ theorem codeOf_total {T : Ty} (hd : ByResults.on → perTy P (erase T) = true �
   · obtain ⟨v, hv⟩ := Option.isSome_iff_exists.mp h
     exact ⟨v, .inr ⟨hv, fun T' w hT hw he => hj ⟨T', w, hT, hw, he⟩⟩,
       by simpa only [erase_erase] using dfltV_tcv (O := O) (P := P) hv, fun on => by
-        simpa only [erase_erase] using (hd on).2 (erase T) v (by simpa only [erase_erase] using (hd on).1) hv⟩
+        simpa only [erase_erase] using (hd on).2 T v (hd on).1 hv⟩
 
 /-- An integer stands for the function values of one class of a type. -/
 theorem codeOf_uniq (hC : ClassCodes O P cd) {T : Ty} {u w : Value} {j : Int}
