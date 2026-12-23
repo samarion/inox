@@ -1932,15 +1932,33 @@ they are: `T` is a type of `argTyOk`, or a type of function values without refin
 def argAsIs (H : Ty → Bool) (cs : List Constructor) (ss : List ADTSort) (T : Ty) : Bool :=
   argTyOk cs ss T || (T matches .FunctionType _ _) && tyEq 100 (erase T) T && H T
 
-/-- The instance `i` of a sort of the input is not one of `dataSorts` but has fields of function values: its
-constructors are those that `κ` matches, and their fields, at the type arguments of the instance
-that is matched, are of the types of `plainField` of the sorts of `dataSorts`, as `dataKind`
-checks them, or of function values of the code kinds of functions of Logos. -/
-def Link.fnSort (L : Link) (R : InputRead) (i : Id) : Bool :=
-  let S := L.dataSorts R
-  S.all (plainSort R.ctors R.sorts S (L.ins R)) &&
-  S.all (fun i => R.ctors.all fun
-    | .Constructor c s0 _ => s0 != L.srt i || (L.κ.lookup (c, i)).isSome) &&
+/-- `i` is the name of the instance of the sort `s` at the type arguments `Us`. -/
+def Link.instIs (L : Link) (R : InputRead) (i s : Id) (Us : List Ty) : Bool :=
+  L.nm s (erase_all Us) == i && L.srt i == s && tysEqB (erase_all Us) (L.instTargs R i)
+
+theorem instIs_spec {L : Link} {R : InputRead} {i s : Id} {Us : List Ty}
+    (h : L.instIs R i s Us = true) :
+    L.nm s (erase_all Us) = i ∧ L.srt i = s ∧ erase_all Us = L.instTargs R i := by
+  simp only [Link.instIs, Bool.and_eq_true, beq_iff_eq] at h
+  exact ⟨h.1.1, h.1.2, tysEqB_eq h.2⟩
+
+/-- The instance of a sort of the values of the field `f` of the type `T` of the instance `i`, where this
+is the type of an instance: `T` mentions no variable, and under total functions its type arguments,
+those of the instance `i` in them, have no refinements. -/
+def Link.fnSub (L : Link) (R : InputRead) (i f : Id) (T : Ty) : Option Id :=
+  match L.fieldKind R i (.Param f (Inox.Simplified.substTy (L.instSub R i) T)),
+      erase (arrowAt (L.instSub R i) T) with
+  | .data j, .ADTType s Us =>
+    if L.instIs R j s Us && closedIn 100 [] T && (!R.total ||
+        tyEq 100 (erase (Inox.TypeSubst.dsubst (fun x => (L.instSub R i).lookup x) T))
+          (Inox.TypeSubst.dsubst (fun x => (L.instSub R i).lookup x) T)) then some j else none
+  | _, _ => none
+
+/-- The constructors of the instance `i` of a sort of the input are those that `κ` matches, and their
+fields, at the type arguments of the instance that is matched, are of the types of `plainField` of the
+sorts `S`, of function values of the code kinds of functions of Logos, or of the instances `F`
+(`Link.fnSub`). -/
+def Link.fnSortOk (L : Link) (R : InputRead) (S F : List Id) (i : Id) : Bool :=
   (match lookup_sort R.sorts (L.srt i) with
     | .Ok (.Sort s' tps _ _) => !L.rich i && s' == L.srt i && L.nm (L.srt i) (L.instTargs R i) == i &&
       tps.length == (L.instTargs R i).length && tysEqB (erase_all (L.instTargs R i)) (L.instTargs R i)
@@ -1951,19 +1969,62 @@ def Link.fnSort (L : Link) (R : InputRead) (i : Id) : Bool :=
         | .Param f T => plainField S (L.ins R) (Inox.Simplified.substTy (L.instSub R i) T) ||
           isFnTy (arrowAt (L.instSub R i) T) && fnFieldOk R (L.instSub R i) T &&
             (L.fieldKind R i (.Param f (Inox.Simplified.substTy (L.instSub R i) T)) matches .code _) &&
-            match L.fieldFnTy R (L.fieldKey i f) with
+            (match L.fieldFnTy R (L.fieldKey i f) with
             | some U => tyEq 100 U (fnFieldTy (L.instArrow R i T))
-            | none => false
+            | none => false) ||
+          (L.fnSub R i f T).any F.contains
 
-/-- `i` is the name of the instance of the sort `s` at the type arguments `Us`. -/
-def Link.instIs (L : Link) (R : InputRead) (i s : Id) (Us : List Ty) : Bool :=
-  L.nm s (erase_all Us) == i && L.srt i == s && tysEqB (erase_all Us) (L.instTargs R i)
+/-- The sorts of `dataSorts` are such as `fnSortOk` reads them. -/
+def Link.dataSortsOk (L : Link) (R : InputRead) (S : List Id) : Bool :=
+  S.all (plainSort R.ctors R.sorts S (L.ins R)) &&
+  S.all fun i => R.ctors.all fun
+    | .Constructor c s0 _ => s0 != L.srt i || (L.κ.lookup (c, i)).isSome
 
-theorem instIs_spec {L : Link} {R : InputRead} {i s : Id} {Us : List Ty}
-    (h : L.instIs R i s Us = true) :
-    L.nm s (erase_all Us) = i ∧ L.srt i = s ∧ erase_all Us = L.instTargs R i := by
-  simp only [Link.instIs, Bool.and_eq_true, beq_iff_eq] at h
-  exact ⟨h.1.1, h.1.2, tysEqB_eq h.2⟩
+/-- The instances of the sorts of the input whose values may hold function values, in their fields or in
+those of the instances that these are of, at any depth (`fnSortOk`): the largest such set. -/
+def Link.fnSorts (L : Link) (R : InputRead) : List Id :=
+  let S := L.dataSorts R
+  if L.dataSortsOk R S then filterFix (L.fnSortOk R S) ((L.instIds R).length + 1) (L.instIds R) else []
+
+/-- `fnSortOk` holds of the sorts of `fnSorts`. -/
+theorem fnSorts_ok (L : Link) (R : InputRead) :
+    (L.fnSorts R).all (L.fnSortOk R (L.dataSorts R) (L.fnSorts R)) = true := by
+  unfold Link.fnSorts
+  dsimp only
+  split
+  · exact filterFix_all (by simp)
+  · rfl
+
+/-- The instance `i` of a sort of the input is not one of `dataSorts` but has fields of function values, or
+of such instances: it is one of `fnSorts`. -/
+def Link.fnSort (L : Link) (R : InputRead) (i : Id) : Bool := (L.fnSorts R).contains i
+
+theorem fnSort_dataSorts {L : Link} {R : InputRead} {i : Id} (h : L.fnSort R i = true) :
+    L.dataSortsOk R (L.dataSorts R) = true := by
+  unfold Link.fnSort Link.fnSorts at h
+  dsimp only at h
+  split at h
+  · assumption
+  · simp at h
+
+/-- The instances of `fnSorts` that the values of the instance `i` hold values of: `i` alone, where its
+fields are of no other ones, as for a list of function values, or all of them. -/
+def Link.fnFam (L : Link) (R : InputRead) (i : Id) : List Id :=
+  if L.fnSortOk R (L.dataSorts R) [i] i then [i] else L.fnSorts R
+
+theorem fnFam_ok (L : Link) (R : InputRead) (i : Id) :
+    (L.fnFam R i).all (L.fnSortOk R (L.dataSorts R) (L.fnFam R i)) = true := by
+  unfold Link.fnFam
+  split
+  · next h => simp [h]
+  · exact fnSorts_ok L R
+
+theorem fnFam_self {L : Link} {R : InputRead} {i : Id} (h : L.fnSort R i = true) :
+    i ∈ L.fnFam R i := by
+  unfold Link.fnFam
+  split
+  · simp
+  · simpa [Link.fnSort] using h
 
 /-- The instance of `dataKind` of the sort `s` at the type arguments `Us`. -/
 def Link.dataArg (L : Link) (R : InputRead) (s : Id) (Us : List Ty) : Option Id :=
@@ -2014,15 +2075,19 @@ def tysGs (cg : List (Ty × Id)) (fs : Id → List Ty → List Id) : List Ty →
   | T :: Ts => tyGs cg fs T ++ tysGs cg fs Ts
 end
 
-/-- The functions of Logos that apply the function values of the fields of the sort `s` at the type
-arguments `Us`, of an instance of `fnSort`. -/
-def Link.fieldGs (L : Link) (R : InputRead) (s : Id) (Us : List Ty) : List Id :=
-  let i := L.nm s (erase_all Us)
-  if !L.fnSort R i then [] else R.ctors.flatMap fun
+/-- The functions of Logos that apply the function values of the fields of the instance `i`. -/
+def Link.instGs (L : Link) (R : InputRead) (i : Id) : List Id :=
+  R.ctors.flatMap fun
     | .Constructor _ s0 fs => if s0 != L.srt i then [] else (L.instFields R i fs).filterMap fun p =>
       match L.fieldKind R i p with
       | .code g => some g
       | _ => none
+
+/-- The functions of Logos that apply the function values of the fields of the sort `s` at the type
+arguments `Us`, of an instance of `fnSort`, and those of the values of its fields (`fnFam`). -/
+def Link.fieldGs (L : Link) (R : InputRead) (s : Id) (Us : List Ty) : List Id :=
+  let i := L.nm s (erase_all Us)
+  if !L.fnSort R i then [] else (L.fnFam R i).flatMap (L.instGs R)
 
 /-- The functions of Logos that apply the function values inside of a result of the type `U` of a
 function value. -/
