@@ -99,9 +99,9 @@ include sound hty hO hEC hRsp hTW
 omit hTW in
 /-- The arm of an input linked with the query, which the link of any certificate `input` may give:
 the one that Logos accepts, or the one of its input with the bags encoded. The oracle answers as
-determined (`Oracle.Answered`), and admits the closures of the lambdas of the input
-(`InputRead.lams`, `Oracle.AdmitsLams`), which an oracle that admits every closure does
-(`linkedWhy_sound_typingWF`). -/
+determined (`Oracle.Answered`), and admits the closures of the lambdas of the input whose captured
+values have the types of their binders in the input (`InputRead.lams`, `Oracle.AdmitsLams`,
+`CapsTypedAt`), which an oracle that admits every closure does (`linkedWhy_sound_typingWF`). -/
 theorem linkedWhy_sound (hTW : O.Answered) {certificate input : Logos.Sexp} {checked : Checked}
     {r : TermSteps}
     (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String} {fns : FnHints}

@@ -269,14 +269,15 @@ theorem has_type_of_funPlain {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : 
       rw [Inox.Bridge.resolve_all_empty hO, erase_all_erase_all], hqa _ hfs.1⟩,
       ⟨hqa _ hfs.2, hqa _ hcg⟩, by simpa only [env_types] using hadm'⟩
 
-/-- The closure of a lambda of `lams`, which `AdmitsLams` admits, of integer and Boolean
-parameters and result, whose applications to values of the types of its parameters have values
-of its result type, is admitted where it is admissible. -/
+/-- The closure of a lambda of `lams` whose captured values have the types of its context, which
+`AdmitsLams` admits, of integer and Boolean parameters and result, whose applications to values
+of the types of its parameters have values of its result type, is admitted where it is
+admissible. -/
 theorem admitted_of_lams {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Answered)
-    {lams : List (List Param × Expr)} (hL : O.AdmitsLams R.program lams)
-    {Γ : List (Id × Ty)} {ps : List Param} {b : Expr} {vs : List Binding} {Ts : List Ty} {U : Ty}
-    (hm : (ps, b) ∈ lams) (hpi : ∀ T ∈ param_types ps, intOrBool T = true)
-    (hcap : CapsTyped O R.program Γ ps b vs)
+    {lams : List (List Param × Expr × List Param)} (hL : O.AdmitsLams R.program lams)
+    {ps : List Param} {b : Expr} {vs : List Binding} {Ts : List Ty} {U : Ty}
+    (hm : ∃ ctx, (ps, b, ctx) ∈ lams ∧ CapsTypedAt O R.program ctx ps b vs)
+    (hpi : ∀ T ∈ param_types ps, intOrBool T = true)
     (hpe0 : erase_all (param_types ps) = erase_all Ts)
     (hTs : ∀ T ∈ Ts, intOrBool (baseTy T) = true) (hU : intOrBool (baseTy U) = true)
     (hP : R.total = false)
@@ -284,7 +285,7 @@ theorem admitted_of_lams {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.An
     (happ : ∀ xs, List.Forall₂ (ArgOf O R) xs Ts → ResAll O R.program
       (.ClosureV ps b (.Env [] vs)) xs fun r => OfTy R.ctors R.sorts (baseTy U) r) :
     admitted O R.program (.FunctionType Ts U) (.ClosureV ps b (.Env [] vs)) = true :=
-  hL ps b hm Γ vs Ts U hpi hcap hpe0 hA
+  hm.elim fun _ hm => hL ps b _ hm.1 vs Ts U hpi hU hm.2 hpe0 hA
     (fun E => (fns_of_plain hO hTW hTs hU hP happ E).1)
     (fun E => (fns_of_plain hO hTW hTs hU hP happ E).2)
 
