@@ -486,7 +486,11 @@ def lowerStep (S : LSig) (lc : List Param → Expr → Option Id)
     (match a with
       | .Lambda _ _ =>
         if isLetsLam b then none else (Inox.Simplified.substL x a 1000 b).bind (rec Γ)
-      | _ => none)
+      | _ =>
+        if S.isPartial && !isLetsLam b then
+          (Inox.Simplified.substL x a 1000 b).bind fun b' =>
+            if strictB 1000 Γ a b' then rec Γ b' else none
+        else none)
   | .IntegerLiteral i => some (.IntegerLiteral i, .int)
   | .BooleanLiteral b => some (.BooleanLiteral b, .bool)
   | .FractionLiteral a b => some (.FractionLiteral a b, .real)
@@ -523,7 +527,10 @@ def lowerStep (S : LSig) (lc : List Param → Expr → Option Id)
     | _ => none
   | .BVUnsignedToSigned a => match rec Γ a with
     | some (a', .bv false _w) => some (.BVUnsignedToSigned a', .prim)
-    | r => if S.isPartial then none else un1 r .any .BVUnsignedToSigned .prim
+    | r => if S.isPartial then match bvTy Γ a with
+        | some (false, _w) => un1 r .prim .BVUnsignedToSigned .prim
+        | _ => none
+      else un1 r .any .BVUnsignedToSigned .prim
   | .BVToInt a => un1 (rec Γ a) .any .BVToInt .int
   | .IntToBV w s a =>
     if s then un1 (rec Γ a) .int (fun a' => .BVUnsignedToSigned (.IntToBV w false a')) .prim

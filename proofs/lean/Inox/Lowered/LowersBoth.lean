@@ -989,6 +989,19 @@ theorem lowers_bothN {A : Asm} {N : Nat} (hO : O.Sound) (hF : Funs O Ps P S) (hC
       obtain ⟨x', h1, rfl⟩ := r1
       cases h1
       exact ⟨.bv hb, _, ⟨⟨_, rfl⟩, rfl⟩, Ne1, Ue1, fun f hf => toSigned_ok (e1 f hf)⟩
+  | bvTyped _ ht ih =>
+    refine (fun h1 => ⟨h1, fun hp B env env' hΓ hTy fuel hfn r _ => ?_⟩) ?_
+    rotate_left
+    · obtain ⟨hk, v', hR, B', _, e⟩ :=
+        h1 B env env' hΓ hTy fuel hfn _ (Inox.FMono.feval_propForm hp)
+      rcases has_prop_any hk with h | ⟨g, h⟩ | ⟨g, n, h⟩ <;> cases h
+    replace ih := ih.1
+    intro Bf env env' hΓ hTy fuel hfn v hv
+    obtain ⟨_, v', r1, Ne1, Ue1, e1⟩ := ih Bf env env' hΓ hTy fuel hfn v hv
+    obtain ⟨x, rfl, hx⟩ := bvTy_sound
+      (fun x y k h => (hΓ x y k h).imp fun _ h => ⟨h.1, h.2.1⟩) _ _ ht v hv
+    rw [vr_prim r1 rfl] at e1
+    exact ⟨.bv hx, _, .prim rfl, Ne1, Ue1, e1⟩
   | eqSigned _ _ iha ihb =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace iha := iha.1

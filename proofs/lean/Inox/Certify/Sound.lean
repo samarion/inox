@@ -120,8 +120,12 @@ theorem linkedWhy_sound {certificate input : Logos.Sexp} {checked : Checked} {r 
     obtain ⟨hrules, ⟨⟨⟨hsrc, hplain⟩, hlink⟩, htyped⟩, hfnT⟩ := h
     have hassums := termSteps_parse hr
     exact no_input_solution_rules sound hO hEC hRsp hty hAccept
-      (by rw [Inox.Rules.arranged_assums]; exact hassums)
-      (fun t ht => htrust t (by rw [Inox.Rules.arranged_trusted] at ht; exact ht)) hsrc _
+      (by
+        rw [Inox.Rules.arranged_assums]
+        simpa only [markSafe, markRound_fields] using hassums)
+      (fun t ht => htrust t (by
+        rw [Inox.Rules.arranged_trusted] at ht
+        simpa only [markSafe, markRound_fields] using ht)) hsrc _
       hplain hrules hlink htyped hc.1 hfnT (hTW _) (fun _ h => h) is hit (hTW _)
 
 /-- The arms of the input with bags. -/

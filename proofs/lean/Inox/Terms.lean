@@ -1561,6 +1561,9 @@ structure TermSteps where
   they are the typings of, which the check takes the bodies of (`allBodies`): the typing symbols
   that the link answers by the typings of their types -/
   guards : List String := []
+  /-- the functions that no equation defines whose calls never get stuck: those that have bodies in
+  the input that can't (`Inox.Bridge.safeB`), which the check of the link shows -/
+  safe : List String := []
 
 /-- The constant `d` of a clause of a `Witness` rule, `(=> s d)`, or with failures `(=> s (or (not
 (= e1 e2)) (or (and (not e1) (and (not e2) (and d true))) false)))`: whether the applications
@@ -2910,7 +2913,7 @@ def termSteps (checked : Checked) (tups : List SmtEval.native_String := [])
                facts := r.facts ++ opq.map (·.1),
                kinds := r.kinds ++ opq.map fun (_, c) => ("Trusted", c),
                tags := r.tags ++ opq.map fun _ => none,
-               starts := startTerms checked, guards := gs,
+               starts := startTerms checked, guards := gs, safe := [],
                lifts := (liftedEquations checked).map ({ · with tuples := tups, fns := fns }) }
 
 /-- What `termSteps` reads of a certificate whatever the hints: the parses of its proof and of its
@@ -2991,7 +2994,7 @@ def termStepsP (p : Parsed) (tups : List SmtEval.native_String := [])
                facts := r.facts ++ opq.map (·.1),
                kinds := r.kinds ++ opq.map fun (_, c) => ("Trusted", c),
                tags := r.tags ++ opq.map fun _ => none,
-               starts := p.starts.get, guards := gs,
+               starts := p.starts.get, guards := gs, safe := [],
                lifts := p.lifts.get.map ({ · with tuples := tups, fns := fns }) }
 
 /-- `termStepsP` with the parses of `checked` is `termSteps`. -/
@@ -3632,6 +3635,23 @@ def TermSteps.remaining (r : TermSteps) : List (String × Sexp) :=
 /-- The steps are read with the hints that they are asked with. -/
 theorem termSteps_fns {checked : Checked} {tups : List SmtEval.native_String} {fns : FnHints}
     {gs : List String} {r : TermSteps} (h : termSteps checked tups fns gs = .ok r) : r.fns = fns := by
+  unfold termSteps at h
+  split at h
+  · cases h
+  · dsimp only at h
+    split at h
+    · cases h
+    · cases hq : termStepsOf (usableDefinitions checked) ‹_› tups fns with
+      | error e => rw [hq] at h; cases h
+      | ok r0 =>
+        rw [hq] at h
+        simp only [Except.map, Except.ok.injEq] at h
+        rw [← h]
+
+/-- The steps name no function that never gets stuck. -/
+theorem termSteps_safe {checked : Checked} {tups : List SmtEval.native_String} {fns : FnHints}
+    {gs : List String} {r : TermSteps} (h : termSteps checked tups fns gs = .ok r) :
+    r.safe = [] := by
   unfold termSteps at h
   split at h
   · cases h
