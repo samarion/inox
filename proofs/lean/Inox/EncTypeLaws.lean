@@ -203,12 +203,12 @@ mutual
 /-- The encoding of a type with an equality has one in the encoded program, where the sorts with
 an equality, or with fields that have one, still do, of the same type parameters, and the sort of
 the encoded bags has an equality. -/
-theorem eq_type_encTy (hW : sort_has_equality ss' N.wbag = true)
+theorem eq_type_encTy (hW : (sets && sort_has_equality ss' N.wbag) = true)
     (hE : ∀ s, sort_has_equality ss s = true → sort_has_equality ss' s = true)
     (hM : ∀ s, mem_id s es = true → mem_id s es' = true)
     (hA : ∀ s ts, sort_arity_fits ss s ts = true → sort_arity_fits ss' s (encTys N ts) = true) :
     ∀ t : Ty, eq_type ss es sets t = true → eq_type ss' es' sets (encTy N t) = true
-  | .BagType _, _ => by simp [encTy, eq_type, hW]
+  | .BagType _, _ => by simp only [encTy, eq_type, hW, Bool.true_or]
   | .SetType t, h => by
     simp only [eq_type, encTy, Bool.and_eq_true] at h ⊢; exact ⟨h.1, eq_type_encTy hW hE hM hA t h.2⟩
   | .MapType k w, h => by
@@ -226,7 +226,7 @@ theorem eq_type_encTy (hW : sort_has_equality ss' N.wbag = true)
   | .TypeParameter _, _ | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _
   | .RealType, _ | .StringType, _ | .BVType _ _, _ | .FPType _ _, _ | .RoundingModeType, _ => by
     simp [encTy, eq_type]
-theorem eq_types_encTys (hW : sort_has_equality ss' N.wbag = true)
+theorem eq_types_encTys (hW : (sets && sort_has_equality ss' N.wbag) = true)
     (hE : ∀ s, sort_has_equality ss s = true → sort_has_equality ss' s = true)
     (hM : ∀ s, mem_id s es = true → mem_id s es' = true)
     (hA : ∀ s ts, sort_arity_fits ss s ts = true → sort_arity_fits ss' s (encTys N ts) = true) :

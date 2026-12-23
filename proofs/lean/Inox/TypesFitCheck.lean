@@ -287,8 +287,8 @@ structure ProgFit (N : Names) (inv bi eq : Id) (fs : List FunDef) (cs : List Con
     ∃ fl0, Constructor.Constructor c s fl0 ∈ cs ∧ fl = encParams N fl0
   sortCtors' : ∀ c s fl, Constructor.Constructor c s fl ∈ cs →
     Constructor.Constructor c s (encParams N fl) ∈ cs'
-  eqSorts : ∀ s, mem_id s (eq_sorts cs ss) = true → mem_id s (eq_sorts (cs') (ss')) = true
-  bagEq : mem_id N.bag (eq_sorts (cs') (ss')) = true
+  eqSorts : ∀ s, mem_id s (eq_sorts cs ss true) = true → mem_id s (eq_sorts cs' ss' true) = true
+  bagEq : mem_id N.bag (eq_sorts cs' ss' true) = true
   bagCtors : BagCtors N (cs')
   wrapCtors : ∀ c fl, Constructor.Constructor c N.wbag fl ∈ cs' →
     c = N.wrap ∧ fl = [.Param N.tree (.ADTType N.bag [.TypeParameter N.T])]

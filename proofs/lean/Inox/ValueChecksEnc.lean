@@ -68,8 +68,9 @@ theorem ctx_bound_of {bs : List Binding} : ∀ {c : List Param},
 result in a context of the captured values, is checked at the encoded type. -/
 theorem closure_check {P' : Program} {gt' : List Instance} {L' : List LambdaEntry}
     {ts : List Ty} {u : Ty} {ps : List Param} {b' : Expr} {vars' : List Binding} {c' : List Param}
-    (hpts : erase_all (param_types ps) = erase_all ts) (hpure : pure_expr b' = true)
-    (hbound : ctx_bound c' vars' = true) (hcap : captured_typed O P' gt' L' c' [] vars' = true)
+    (hpts : erase_all (param_types ps) = erase_all ts) (hpure : pure_expr (program_sorts P') b' = true)
+    (hbound : ctx_bound c' vars' = true) (hdecl : declared_params (program_sorts P') c' = true)
+    (hcap : captured_typed O P' gt' L' c' [] vars' = true)
     (hty : type_of P' gt' [] (append_params (zip_params (param_ids ps)
       (encTys N (erase_all (param_types ps)))) c') b' = some (encTy N (erase u))) :
     value_checks O P' gt' L' (encTy N (erase (.FunctionType ts u)))
@@ -81,8 +82,8 @@ theorem closure_check {P' : Program} {gt' : List Instance} {L' : List LambdaEntr
   rw [value_checks]
   simp only [Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq]
   simp only [env_subst, hp, param_ids_encParams]
-  refine ⟨by rw [hpts, erase_all_enc, erase_all_erase_all], .inl ⟨hpure, c', ?_⟩⟩
-  simp only [hbound, hcap, hty, is_type, erase_enc, erase_erase, decide_true, and_self]
+  refine ⟨by rw [hpts, erase_all_enc, erase_all_erase_all], .inl ⟨⟨hpure, by simp [no_type_bindings]⟩, c', ?_⟩⟩
+  simp only [hbound, hdecl, hcap, hty, is_type, erase_enc, erase_erase, decide_true, and_self]
 
 theorem rel_tuple_length : ∀ {ks : List Kind} {xs xs' : List Value},
     Rel O P N R E T0 Ko S (.tuple ks) (.TupleV xs) (.TupleV xs') → xs.length = ks.length ∧ xs'.length = ks.length
@@ -274,6 +275,23 @@ def keepCtx (f : Id → Bool) : List Param → List Param
   | [] => []
   | .Param x t :: c => if f x then .Param x t :: keepCtx f c else keepCtx f c
 
+theorem declared_keep {ss : List ADTSort} (f : Id → Bool) : ∀ c : List Param,
+    declared_params ss c = true → declared_params ss (keepCtx f c) = true
+  | [], _ => rfl
+  | .Param x t :: c, h => by
+    simp only [declared_params, Bool.and_eq_true] at h
+    simp only [keepCtx]
+    split
+    · simp only [declared_params, h.1, declared_keep f c h.2, Bool.and_self]
+    · exact declared_keep f c h.2
+
+theorem ctxDeclared_params {ss : List ADTSort} : ∀ {c : List Param},
+    declared_params ss c = true → CtxDeclared ss c
+  | [], _ => fun x u h => by simp [ctx_type] at h
+  | .Param y t :: c, h => by
+    simp only [declared_params, Bool.and_eq_true] at h
+    exact ctxDeclared_cons h.1 (ctxDeclared_params h.2)
+
 theorem ctx_type_keep (f : Id → Bool) (x : Id) : ∀ c : List Param,
     ctx_type (keepCtx f c) x = if f x = true then ctx_type c x else none
   | [] => by simp [keepCtx, ctx_type]
@@ -378,8 +396,16 @@ encoded body has the encoded type of the result. -/
 theorem closure_enc_check (hO : O.SoundRest) {P' : Program} {gt' : List Instance}
     {L' : List LambdaEntry} {Pi : Program} {gti : List Instance}
     (hK : ∀ x t, occurs_free_type x (K.elemTy t) = false)
+    (hD : ∀ t, declared_type (program_sorts Pi) t = true →
+      declared_type (program_sorts P') (encTy N t) = true)
+    (hKd : ∀ t, declared_type (program_sorts Pi) t = true →
+      declared_type (program_sorts Pi) (K.elemTy t) = true)
+    (hTy : ∀ ctx e T, CtxDeclared (program_sorts Pi) ctx → pure_expr (program_sorts Pi) e = true →
+      type_of Pi gti [] ctx e = some T → declared_type (program_sorts Pi) T = true)
     {ts : List Ty} {u : Ty} {ps : List Param} {b : Expr} {vars vars' : List Binding} {c : List Param}
-    (hpts : erase_all (param_types ps) = erase_all ts) (hpure : pure_expr b = true)
+    (hpts : erase_all (param_types ps) = erase_all ts) (hpure : pure_expr (program_sorts Pi) b = true)
+    (hps : declared_params (program_sorts Pi) ps = true)
+    (hdc : declared_params (program_sorts Pi) c = true)
     (hb : ctx_bound c vars = true)
     (hcap : ∀ x v t, occurs_free x (.Lambda ps b) = true → lookup_var vars x = .Ok v →
       ctx_type c x = some t → ∃ v', lookup_var vars' x = .Ok v' ∧
@@ -391,7 +417,14 @@ theorem closure_enc_check (hO : O.SoundRest) {P' : Program} {gt' : List Instance
   let f := fun x => occurs_free x (.Lambda ps b)
   have hl : (param_ids ps).length = (encTys N (erase_all (param_types ps))).length := by
     rw [encTys_len, eraseAll_length, ids_types_length]
-  refine closure_check (c' := keepCtx f (encParams N c)) hpts (pure_enc _ _ hpure) ?_ ?_ ?_
+  have hbc : CtxDeclared (program_sorts Pi) (bodyCtx [] c ps) := by
+    simp only [bodyCtx]
+    exact ctxDeclared_append (ctxDeclared_zip (declared_erase_all _ _
+      (declared_subst_types (fun x u h => by simp [ctx_type] at h) _
+        (declared_param_types _ hps)))) (ctxDeclared_params hdc)
+  refine closure_check (c' := keepCtx f (encParams N c)) hpts
+    (pure_enc hD hKd (fun x u h => by simp [ctx_type] at h) hTy _ _ hbc hpure) ?_
+    (declared_keep f _ (encParams_decl hD _ hdc)) ?_ ?_
   · refine ctx_bound_of fun x t' hm => ?_
     obtain ⟨hm, hf⟩ := mem_keep hm
     obtain ⟨t, ht⟩ := mem_encParams hm

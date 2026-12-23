@@ -275,7 +275,8 @@ inductive Ann (O : Oracle) (P : Program) (N : Names) (R : Nat → Value → Valu
   asks, at types of elements `Te` of the closure's own; for every context in which the check accepts its captured values, those values. -/
   | closure (ts : List Ty) (u : Ty) (ps : List Param) (b : Expr) (tys : List TypeBinding)
       (vars : List Binding)
-      (hpure : pure_expr b = true → ∀ c, ctx_bound c vars = true →
+      (hpure : pure_expr ss b = true → no_type_bindings tys = true → ∀ c, ctx_bound c vars = true →
+        declared_params ss c = true →
         captured_typed O (Pin fs cs ss is' eqv ft) gt L c [] vars = true →
         gapFree N K (.Lambda ps b) = true ∧
         bagsOk K (Pin fs cs ss is' eqv ft) gt (env_subst O tys) c (.Lambda ps b) = true ∧
@@ -335,7 +336,8 @@ structure QHooks (O : Oracle) (P : Program) (N : Names) (R : Nat → Value → V
       (.ClosureV ps' b' (.Env tys' vars')) →
     (∀ x v t, occurs_free x (.Lambda ps b) = true → lookup_var vars x = .Ok v → ctx_type c x = some t →
       ∃ v', lookup_var vars' x = .Ok v' ∧ Q (erase t) v') →
-    ((pure_expr b = true ∧ gapFree N K (.Lambda ps b) = true ∧
+    ((pure_expr ss b = true ∧ no_type_bindings tys = true ∧ declared_params ss c = true ∧
+        gapFree N K (.Lambda ps b) = true ∧
         bagsOk K (Pin fs cs ss is' eqv ft) gt (env_subst O tys) c (.Lambda ps b) = true ∧
         ps' = encParams N ps ∧ tys' = encTBs N tys ∧
         b' = enc N K (Pin fs cs ss is' eqv ft) gt (env_subst O tys) (bodyCtx (env_subst O tys) c ps) b) ∨
@@ -612,8 +614,8 @@ theorem value_rel (hC : ∀ c s tps fts, ctor_sort cs c = some s → field_types
       obtain ⟨w, hw, hl', -, hq⟩ := hcap c hcb hct x t hx ht
       rw [hl] at hw; cases hw
       exact ⟨_, hl', hq⟩
-    rcases hbr with ⟨hp, c, ⟨hcb, hct⟩, hty⟩ | ⟨ctx, ⟨hm, hcb, hct⟩, hty⟩
-    · obtain ⟨hg, hbo, Te, hTy, hF, hArg⟩ := hpure hp c hcb hct
+    rcases hbr with ⟨⟨hp, hnt⟩, c, ⟨⟨hcb, hdc⟩, hct⟩, hty⟩ | ⟨ctx, ⟨⟨hm, -⟩, hcb, hct⟩, hty⟩
+    · obtain ⟨hg, hbo, Te, hTy, hF, hArg⟩ := hpure hp hnt c hcb hdc hct
       have hT : type_of (Pin fs cs ss is' eqv ft) gt (env_subst O tys) c (.Lambda ps b) =
           some (.FunctionType (erase_all (subst_types (env_subst O tys) (param_types ps))) (erase u)) := by
         simp only [type_of, is_type_inv hty]
@@ -625,7 +627,7 @@ theorem value_rel (hC : ∀ c s tps fts, ctor_sort cs c = some s → field_types
         rw [hpts]; simp only [kindOf, kindsOf_erase, kindOf_erase]
       rw [hk] at hr
       exact ⟨_, hr, hQ.closure ts u ps b tys vars c _ _ _ _ hc0 hcb hct hty hr (hQc c hcb hct)
-        (.inl ⟨hp, hg, hbo, rfl, rfl, rfl⟩)⟩
+        (.inl ⟨hp, hnt, hdc, hg, hbo, rfl, rfl, rfl⟩)⟩
     · obtain ⟨Te', cl, ub, Γ, ps', b', tys', he, hTy, hArg, hΓ, hQL⟩ := hlam ctx ts u hm hpts (is_type_inv hty)
       simp only [kindOf] at he
       have hr := lambda_closure_rel (vars := vars)

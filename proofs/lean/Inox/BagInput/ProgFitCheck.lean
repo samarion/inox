@@ -125,8 +125,8 @@ noncomputable def progFitCheck (N : Names) (inv bi : Id) (R0 Re : Program) (G0 :
         | .Constructor c0 s0 fl0 => c0 == c && s0 == s && paramsEq fl (encParams N fl0)) &&
     cs.all (fun k => match k with
       | .Constructor c s fl => cs'.any fun k1 => ctorEq k1 (.Constructor c s (encParams N fl))) &&
-    (eq_sorts cs ss).all (fun s => mem_id s (eq_sorts cs' ss')) &&
-    mem_id N.bag (eq_sorts cs' ss') &&
+    (eq_sorts cs ss true).all (fun s => mem_id s (eq_sorts cs' ss' true)) &&
+    mem_id N.bag (eq_sorts cs' ss' true) &&
     cs'.all (fun k => match k with
       | .Constructor c s fl => s != N.bag || (c == N.node && paramsEq fl (nodeFields N)) ||
           (c == N.elem && paramsEq fl (elemFields N)) || (c == N.leaf && fl.isEmpty)) &&

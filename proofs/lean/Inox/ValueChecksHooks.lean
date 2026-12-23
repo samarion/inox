@@ -1,5 +1,6 @@
 import Inox.ValueChecksEnc
 import Inox.TypesFitCheck
+import Inox.DeclaredTypes
 
 /-!
 # The encodings of values are checked in the encoded program
@@ -48,42 +49,44 @@ def FoEnc (N : Bags.Names) (S : Sig) (K : EncCfg) (t' : Ty) : Prop :=
 
 /-- A value of the encoded program with a closure with type bindings, or a set or a map whose
 elements or keys may be of kinds with functions or propositions. -/
-inductive Gap (N : Bags.Names) (S : Sig) (K : EncCfg) : Value → Prop where
+inductive Gap (ss0 : List ADTSort) (N : Bags.Names) (S : Sig) (K : EncCfg) : Value → Prop where
   | clo {ps : List Param} {b : Expr} {tys : List TypeBinding} {vars : List Binding} (h : tys ≠ []) :
-      Gap N S K (.ClosureV ps b (.Env tys vars))
+      Gap ss0 N S K (.ClosureV ps b (.Env tys vars))
+  | undecl {ps : List Param} {b : Expr} {tys : List TypeBinding} {vars : List Binding}
+      (h : declared_params ss0 (decParams N ps) = false) : Gap ss0 N S K (.ClosureV ps b (.Env tys vars))
   | cap {ps : List Param} {b : Expr} {tys : List TypeBinding} {vars : List Binding} {x : Id} {v : Value}
-      (hm : Binding.Binding x v ∈ vars) (h : Gap N S K v) : Gap N S K (.ClosureV ps b (.Env tys vars))
-  | tuple {xs : List Value} {v : Value} (hm : v ∈ xs) (h : Gap N S K v) : Gap N S K (.TupleV xs)
-  | adt {c : Id} {tps : List Ty} {xs : List Value} {v : Value} (hm : v ∈ xs) (h : Gap N S K v) :
-      Gap N S K (.ADTV c tps xs)
-  | set {t : Ty} {xs : List Value} (h : ¬ FoEnc N S K t) : Gap N S K (.SetV t xs)
-  | setE {t : Ty} {xs : List Value} {v : Value} (hm : v ∈ xs) (h : Gap N S K v) :
-      Gap N S K (.SetV t xs)
+      (hm : Binding.Binding x v ∈ vars) (h : Gap ss0 N S K v) : Gap ss0 N S K (.ClosureV ps b (.Env tys vars))
+  | tuple {xs : List Value} {v : Value} (hm : v ∈ xs) (h : Gap ss0 N S K v) : Gap ss0 N S K (.TupleV xs)
+  | adt {c : Id} {tps : List Ty} {xs : List Value} {v : Value} (hm : v ∈ xs) (h : Gap ss0 N S K v) :
+      Gap ss0 N S K (.ADTV c tps xs)
+  | set {t : Ty} {xs : List Value} (h : ¬ FoEnc N S K t) : Gap ss0 N S K (.SetV t xs)
+  | setE {t : Ty} {xs : List Value} {v : Value} (hm : v ∈ xs) (h : Gap ss0 N S K v) :
+      Gap ss0 N S K (.SetV t xs)
   | map {kt vt : Ty} {xs : List MapEntry} {d : Value} (h : ¬ FoEnc N S K kt) :
-      Gap N S K (.MapV kt vt xs d)
+      Gap ss0 N S K (.MapV kt vt xs d)
   | mapK {kt vt : Ty} {xs : List MapEntry} {d a b : Value} (hm : MapEntry.MapEntry a b ∈ xs)
-      (h : Gap N S K a) : Gap N S K (.MapV kt vt xs d)
+      (h : Gap ss0 N S K a) : Gap ss0 N S K (.MapV kt vt xs d)
   | mapV {kt vt : Ty} {xs : List MapEntry} {d a b : Value} (hm : MapEntry.MapEntry a b ∈ xs)
-      (h : Gap N S K b) : Gap N S K (.MapV kt vt xs d)
-  | mapD {kt vt : Ty} {xs : List MapEntry} {d : Value} (h : Gap N S K d) : Gap N S K (.MapV kt vt xs d)
+      (h : Gap ss0 N S K b) : Gap ss0 N S K (.MapV kt vt xs d)
+  | mapD {kt vt : Ty} {xs : List MapEntry} {d : Value} (h : Gap ss0 N S K d) : Gap ss0 N S K (.MapV kt vt xs d)
 
 /-- The encoding `v'` of a value of the type `t`, without gaps, is checked in the encoded program
 `P` at the encoded type, with the lambdas `L'`, under instances that `instances-ok` accepts. -/
-def QE (O : Oracle) (P : Program) (L' : List LambdaEntry) (N : Bags.Names) (S : Sig) (K : EncCfg)
+def QE (O : Oracle) (P : Program) (L' : List LambdaEntry) (ss0 : List ADTSort) (N : Bags.Names) (S : Sig) (K : EncCfg)
     (t : Ty) (v' : Value) : Prop :=
-  ¬ Gap N S K v' → ∃ g, instances_ok P g g = true ∧ FunsOk P g ∧
+  ¬ Gap ss0 N S K v' → ∃ g, instances_ok P g g = true ∧ FunsOk P g ∧
     value_checks O P g L' (encTy N (erase t)) v' = true
 
 /-- What the encodings of the closures of the lambdas of the input that `L` lists give: `QE` of the
 closure, from `QE` of the captured values that the body reads. -/
-def QLE (O : Oracle) (P : Program) (L' : List LambdaEntry) (N : Bags.Names) (S : Sig) (K : EncCfg)
+def QLE (O : Oracle) (P : Program) (L' : List LambdaEntry) (ss0 : List ADTSort) (N : Bags.Names) (S : Sig) (K : EncCfg)
     (ps : List Param) (b : Expr) (ctx : List Param) (tys : List TypeBinding) (ps' : List Param)
     (b' : Expr) (tys' : List TypeBinding) : Prop :=
   ∀ ts u vars vars',
     (∀ x v t, occurs_free x (.Lambda ps b) = true → lookup_var vars x = .Ok v →
       ctx_type (entryCtx O tys ctx) x = some t →
-      ∃ v', lookup_var vars' x = .Ok v' ∧ QE O P L' N S K (erase t) v') →
-    QE O P L' N S K (.FunctionType ts u) (.ClosureV ps' b' (.Env tys' vars'))
+      ∃ v', lookup_var vars' x = .Ok v' ∧ QE O P L' ss0 N S K (erase t) v') →
+    QE O P L' ss0 N S K (.FunctionType ts u) (.ClosureV ps' b' (.Env tys' vars'))
 
 /-! ## Lemmas -/
 
@@ -110,6 +113,11 @@ theorem gapFree_body {N : Bags.Names} {K : EncCfg} {ps : List Param} {b : Expr}
   simp only [gapFree, anyE, Bool.not_eq_true', Bool.or_eq_false_iff] at h ⊢
   exact h.2.2
 
+theorem noBagPs_of_gapFree {N : Bags.Names} {K : EncCfg} {ps : List Param} {b : Expr}
+    (h : gapFree N K (.Lambda ps b) = true) : noBagPs N ps = true := by
+  simp only [gapFree, anyE, Bool.not_eq_true', Bool.or_eq_false_iff] at h
+  exact noBagPs_of_any h.2.1
+
 theorem encTBs_ne_nil {N : Bags.Names} {tys : List TypeBinding} (h : tys ≠ []) : encTBs N tys ≠ [] := by
   cases tys with
   | nil => exact absurd rfl h
@@ -131,9 +139,9 @@ theorem field_types_erase {cs : List Constructor} {ss : List ADTSort} {s c : Id}
     · cases h
   · cases h
 
-theorem gap_encodeEntries {N : Bags.Names} {S : Sig} {K : EncCfg} {A : Ty} {y : Value} {n : Int} :
-    ∀ {ys : List BagEntry}, BagEntry.BagEntry y n ∈ ys → Gap N S K y →
-      Gap N S K (encodeEntries N A ys)
+theorem gap_encodeEntries {ss0 : List ADTSort} {N : Bags.Names} {S : Sig} {K : EncCfg} {A : Ty} {y : Value} {n : Int} :
+    ∀ {ys : List BagEntry}, BagEntry.BagEntry y n ∈ ys → Gap ss0 N S K y →
+      Gap ss0 N S K (encodeEntries N A ys)
   | [], hm, _ => by cases hm
   | .BagEntry z m :: ys, hm, hg => by
     simp only [encodeEntries]
@@ -231,10 +239,15 @@ theorem qHooks
     (hKe : ∀ t, erase t = t → erase (K.elemTy t) = t)
     (hKr : ∀ base, Refines (K.elemTy base) base)
     (hKf : ∀ x e, K.fresh e = x → occurs_free x e = false) (hKm : K.merge = none)
-    (hKv : ∀ x t, occurs_free_type x (K.elemTy t) = false) :
+    (hKv : ∀ x t, occurs_free_type x (K.elemTy t) = false)
+    (hKd : ∀ t, declared_type ss t = true → declared_type ss (K.elemTy t) = true)
+    (hSs : ∀ s, (∃ d, lookup_sort ss s = .Ok d) → ∃ d, lookup_sort ss' s = .Ok d)
+    (hWs : ∃ d, lookup_sort ss' N.wbag = .Ok d)
+    (hcsd : ∀ c s fl, Constructor.Constructor c s fl ∈ cs → declared_params ss fl = true)
+    (hgtd : ∀ g us ts u, Instance.Instance g us ts u ∈ gt → declared_type ss u = true) :
     QHooks O (.Program fs' cs' ss' is2 eqv2 ft2) N R E T0 Ko S K fs cs ss is' eqv ft gt L
-      (QE O (.Program fs' cs' ss' is2 eqv2 ft2) L' N S K)
-      (QLE O (.Program fs' cs' ss' is2 eqv2 ft2) L' N S K) where
+      (QE O (.Program fs' cs' ss' is2 eqv2 ft2) L' ss N S K)
+      (QLE O (.Program fs' cs' ss' is2 eqv2 ft2) L' ss N S K) where
   base := fun t v v' hb hc hr _ =>
     ⟨[], by simp [instances_ok], fun _ _ _ _ h => by simp at h, base_check hKt hb hc hr _ _ _⟩
   tuple := by
@@ -326,7 +339,7 @@ theorem qHooks
   refine := fun x u p v' h hng => by simpa [erase] using h hng
   closure := by
     intro ts u ps b tys vars c ps' b' tys' vars' hc hcb hcap hty hr hQv hbr hng
-    rcases hbr with ⟨hp, hgf, -, rfl, rfl, rfl⟩ | ⟨ctx, -, rfl, hql⟩
+    rcases hbr with ⟨hp, hnt, hdc, hgf, -, rfl, rfl, rfl⟩ | ⟨ctx, -, rfl, hql⟩
     · cases tys with
       | cons tb tys => exact absurd (Gap.clo (encTBs_ne_nil (List.cons_ne_nil tb tys))) hng
       | nil =>
@@ -363,7 +376,15 @@ theorem qHooks
         simp only [env_subst] at hc
         rw [← erase_substs_nil]; exact hc.1
       refine ⟨gb ++ gc, instances_ok_append hokb hokc hfob, funsOk_append hfob hfoc, ?_⟩
-      refine closure_enc_check hO hKv hpts hp hcb (fun x v t h1 h2 h3 => ?_)
+      have hps : declared_params ss ps = true := by
+        cases hd : declared_params ss ps
+        · refine absurd (Gap.undecl ?_) hng
+          rw [decPs_encPs N ps (noBagPs_of_gapFree hgf)]; exact hd
+        · rfl
+      refine closure_enc_check (Pi := .Program fs cs ss is' eqv ft) (P' := .Program fs' cs' ss' is2 eqv2 ft2)
+        hO hKv (declared_encTy hSs hWs) hKd
+        (fun ctx e T hc he hT => type_of_declared' hcsd hgtd (fun x u h => by simp [ctx_type] at h) hc he hT)
+        hpts hp hps hdc hcb (fun x v t h1 h2 h3 => ?_)
         (type_of_mono (by rw [instL_append]; exact instAgree_append _ _) htb)
       obtain ⟨v', hv', hcv⟩ := hallc x (mem_ids_of_ctx_type h3) v t h1 h2 h3
       exact ⟨v', hv', value_checks_mono (instAgree_shadow hokb hokc hfob) _ _ (Nat.lt_succ_self _) _ hcv⟩

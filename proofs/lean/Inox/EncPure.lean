@@ -1,5 +1,5 @@
 import Inox.TypedEncoder
-import Inox.DeclaredTypes
+import Inox.TypeOfDeclared
 
 /-!
 # The encoder keeps bodies pure
@@ -12,34 +12,6 @@ types substituted by no type parameters (`erase_subst_nil`).
 namespace Inox.Encoded
 
 open Inox.Semantics Inox.Bags
-
-/-- The types of the variables of a context are declared. -/
-def DeclCtx (ss : List ADTSort) (ctx : List Param) : Prop :=
-  ∀ x t, ctx_type ctx x = some t → declared_type ss t = true
-
-theorem declCtx_cons {ss : List ADTSort} {ctx : List Param} {y : Id} {t : Ty}
-    (ht : declared_type ss t = true) (h : DeclCtx ss ctx) : DeclCtx ss (.Param y t :: ctx) := by
-  intro x u hx
-  simp only [ctx_type] at hx
-  split at hx
-  · cases hx; exact ht
-  · exact h x u hx
-
-theorem declCtx_zip {ss : List ADTSort} : ∀ (ids : List Id) (ts : List Ty) {ctx : List Param},
-    declared_types ss ts = true → DeclCtx ss ctx → DeclCtx ss (append_params (zip_params ids ts) ctx)
-  | [], _, _, _, h => by simpa [zip_params, append_params] using h
-  | _ :: _, [], _, _, h => by simpa [zip_params, append_params] using h
-  | x :: ids, t :: ts, ctx, ht, h => by
-    simp only [declared_types, Bool.and_eq_true] at ht
-    simp only [zip_params, append_params]
-    exact declCtx_cons ht.1 (declCtx_zip ids ts ht.2 h)
-
-theorem declared_param_types {ss : List ADTSort} : ∀ ps : List Param,
-    declared_params ss ps = true → declared_types ss (param_types ps) = true
-  | [], _ => by simp [param_types, declared_types]
-  | .Param _ t :: ps, h => by
-    simp only [declared_params, param_types, declared_types, Bool.and_eq_true] at h ⊢
-    exact ⟨h.1, declared_param_types ps h.2⟩
 
 section Pure
 variable {N : Names} {K : EncCfg} {A : Ty} {ss : List ADTSort}
@@ -71,7 +43,7 @@ variable {N : Names} {K : EncCfg} {P : Program} {gt : List Instance} {sub : List
   (hD : ∀ t, declared_type ss t = true → declared_type ss' (encTy N t) = true)
   (hKd : ∀ t, declared_type ss t = true → declared_type ss (K.elemTy t) = true)
   (hsub : ∀ x u, ctx_type sub x = some u → declared_type ss u = true)
-  (hTy : ∀ ctx e T, DeclCtx ss ctx → pure_expr ss e = true → type_of P gt sub ctx e = some T →
+  (hTy : ∀ ctx e T, CtxDeclared ss ctx → pure_expr ss e = true → type_of P gt sub ctx e = some T →
     declared_type ss T = true)
 
 include hD in
@@ -91,7 +63,7 @@ theorem encParams_decl : ∀ ps : List Param, declared_params ss ps = true →
     exact ⟨hD t h.1, encParams_decl ps h.2⟩
 
 include hD hKd hTy in
-theorem bagElemTy_decl {ctx : List Param} (hc : DeclCtx ss ctx) {b : Expr}
+theorem bagElemTy_decl {ctx : List Param} (hc : CtxDeclared ss ctx) {b : Expr}
     (hb : pure_expr ss b = true) : declared_type ss' (encTy N (bagElemTy K P gt sub ctx b)) = true := by
   unfold bagElemTy
   split
@@ -102,14 +74,14 @@ theorem bagElemTy_decl {ctx : List Param} (hc : DeclCtx ss ctx) {b : Expr}
   · simp [encTy, declared_type]
 
 include hD hTy in
-theorem mergeTys_decl {ctx : List Param} (hc : DeclCtx ss ctx) {m : Expr}
+theorem mergeTys_decl {ctx : List Param} (hc : CtxDeclared ss ctx) {m : Expr}
     (hm : pure_expr ss m = true) : declared_types ss' (mergeTys N P gt sub ctx m) = true := by
   unfold mergeTys
   split
   · rename_i k v hkv
     have := hTy _ _ _ hc hm hkv
     simp only [declared_type, Bool.and_eq_true] at this
-    simp only [declared_types, hD _ (declared_erase _ this.1), hD _ (declared_erase _ this.2),
+    simp only [declared_types, hD _ (declared_erase ss _ this.1), hD _ (declared_erase ss _ this.2),
       Bool.and_self]
   · simp [declared_types]
 
@@ -123,19 +95,21 @@ macro "pu_tac" : tactic => `(tactic| (
     Bool.and_eq_true, Bool.false_eq_true, imp_false, true_and, and_true] at h ⊢
   (first | done | assumption | (simp_all; done) | grind)))
 
+set_option linter.unusedSectionVars false
+
 include hD hKd hsub hTy in
 mutual
 /-- What the encoder makes of a pure expression is pure, in a context of declared types. -/
-theorem pure_enc : ∀ (e : Expr) (ctx : List Param), DeclCtx ss ctx →
+theorem pure_enc : ∀ (e : Expr) (ctx : List Param), CtxDeclared ss ctx →
     pure_expr ss e = true → pure_expr ss' (enc N K P gt sub ctx e) = true
   | .Let y v b, ctx => by
     intro hc h
     simp only [pure_expr, Bool.and_eq_true] at h
-    have hc' : DeclCtx ss (match type_of P gt sub ctx v with
+    have hc' : CtxDeclared ss (match type_of P gt sub ctx v with
         | some t => .Param y t :: ctx
         | none => ctx) := by
       split
-      · rename_i t ht; exact declCtx_cons (hTy _ _ _ hc h.1 ht) hc
+      · rename_i t ht; exact ctxDeclared_cons (hTy _ _ _ hc h.1 ht) hc
       · exact hc
     simp only [enc, pure_expr, Bool.and_eq_true]
     exact ⟨pure_enc v ctx hc h.1, pure_enc b _ hc' h.2⟩
@@ -143,8 +117,8 @@ theorem pure_enc : ∀ (e : Expr) (ctx : List Param), DeclCtx ss ctx →
     intro hc h
     simp only [pure_expr, Bool.and_eq_true] at h
     simp only [enc, pure_expr, Bool.and_eq_true]
-    exact ⟨encParams_decl hD ps h.1, pure_enc b _ (declCtx_zip _ _ (declared_erase_all _
-      (declared_substs sub hsub _ (declared_param_types ps h.1))) hc) h.2⟩
+    exact ⟨encParams_decl hD ps h.1, pure_enc b _ (ctxDeclared_append (ctxDeclared_zip (declared_erase_all ss _
+      (declared_subst_types hsub _ (declared_param_types ss h.1)))) hc) h.2⟩
   | .FiniteBag [] base, ctx => by
     intro _ h
     simp only [pure_expr, pure_entries, Bool.true_and] at h
@@ -272,11 +246,11 @@ theorem pure_enc : ∀ (e : Expr) (ctx : List Param), DeclCtx ss ctx →
   | .ExtEquals a0 a1, ctx => by intro hc; have h0 := pure_enc a0 ctx hc; have h1 := pure_enc a1 ctx hc; pu_tac
   | .ExtElementOfSet a0 a1, ctx => by intro hc; have h0 := pure_enc a0 ctx hc; have h1 := pure_enc a1 ctx hc; pu_tac
   | .ExtSubsetOf a0 a1, ctx => by intro hc; have h0 := pure_enc a0 ctx hc; have h1 := pure_enc a1 ctx hc; pu_tac
-theorem pure_encL : ∀ (es : List Expr) (ctx : List Param), DeclCtx ss ctx →
+theorem pure_encL : ∀ (es : List Expr) (ctx : List Param), CtxDeclared ss ctx →
     pure_exprs ss es = true → pure_exprs ss' (encL N K P gt sub ctx es) = true
   | [], _ => by simp [encL, pure_exprs]
   | e :: es, ctx => by intro hc; have h0 := pure_enc e ctx hc; have h1 := pure_encL es ctx hc; pu_tac
-theorem pure_encPairs : ∀ (es : List ExprPair) (ctx : List Param), DeclCtx ss ctx →
+theorem pure_encPairs : ∀ (es : List ExprPair) (ctx : List Param), CtxDeclared ss ctx →
     pure_entries ss es = true → pure_entries ss' (encPairs N K P gt sub ctx es) = true
   | [], _ => by simp [encPairs, pure_entries]
   | .ExprPair a b :: es, ctx => by
