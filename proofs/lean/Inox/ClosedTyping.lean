@@ -221,6 +221,12 @@ def retys (t2 : List TypeBinding) : Question → Question
 noncomputable def gt (t t2 : List TypeBinding) (r : Question) : Question :=
   open Classical in if CQ r = true ∧ tysOf r = some t then retys t2 r else r
 
+theorem gt_of {t t2 : List TypeBinding} {r : Question} (hc : CQ r = true)
+    (ht : tysOf r = some t) : gt t t2 r = retys t2 r := by
+  simp [gt, hc, ht]
+
+set_option hygiene false in
+/-- Moves a consulted question at closed types to the other bindings. -/
 macro "gmove" : tactic => `(tactic|
   (intros; apply gt_of <;> simp_all [CQ, tysOf, env_types, tyClosed, tysClosed]))
 

@@ -2507,13 +2507,13 @@ def Link.resIn (L : Link) (R : InputRead) (S : List Id) (g : Id) : Bool :=
 
 /-- Inox types the function values whose applications call `g` at the erasure of the type of `g`, in
 every environment, where it types those of the functions of `S`: functions are partial and the
-erasure is of `typedTy`, or no lambda of the link gives them, so that they are values of the
+erasure is of `typedPart`, or no lambda of the link gives them, so that they are values of the
 variables of the input or results of other function values (`Link.resIn`). Where functions are
 total, Inox types a closure only if its applications have values: those of the input whose
 applications need no values outside of the refinements of the type of `g` are not typed at its erasure
 (`InputRead.loose`). -/
 def Link.clIn (L : Link) (R : InputRead) (S : List Id) (g : Id) : Bool :=
-  !R.total && (L.appTy R g).any (fun T => typedTy R.ctors R.sorts (erase T)) ||
+  !R.total && (L.appTy R g).any (fun T => typedPart R.ctors R.sorts (erase T)) ||
     (L.appTy R g).any (fun T => !R.loose T) && L.resIn R S g && (L.lm ++ (L.lc ++ L.lf)).all (·.2.2.2 != g)
 
 /-- The largest part of `S` whose members `ok` accepts of the part, found in `n` rounds. -/
@@ -2545,7 +2545,7 @@ every environment (`Link.typedGs`). -/
 def Link.clTyped (L : Link) (R : InputRead) (g : Id) : Bool := (L.typedGs R).contains g
 
 theorem clTyped_spec {L : Link} {R : InputRead} {g : Id} (h : L.clTyped R g = true) :
-    (R.total = false ∧ ∃ T, L.appTy R g = some T ∧ typedTy R.ctors R.sorts (erase T) = true) ∨
+    (R.total = false ∧ ∃ T, L.appTy R g = some T ∧ typedPart R.ctors R.sorts (erase T) = true) ∨
       L.resIn R (L.typedGs R) g = true ∧ ∀ p ∈ L.lm ++ (L.lc ++ L.lf), p.2.2.2 ≠ g := by
   have h : L.clIn R (L.typedGs R) g = true := fixIn_ok (List.contains_iff_mem.mp h)
   simp only [Link.clIn, Bool.or_eq_true, Bool.and_eq_true, Bool.not_eq_true', Option.any_eq_true,
@@ -2626,7 +2626,7 @@ the erasure of the type if it types those of the graph (`Link.clTyped`): functio
 types all of the type, or it types those inside of the values that it types (`Link.kfIn`). -/
 def Link.cgFn (L : Link) (R : InputRead) (T : Ty) : Option Id :=
   (fnTyGraph (L.cg R) T).filter fun h =>
-    !L.clTyped R h || (!R.total && typedTy R.ctors R.sorts (erase T)) || L.kfIn R
+    !L.clTyped R h || (!R.total && typedPart R.ctors R.sorts (erase T)) || L.kfIn R
 
 /-- The datatypes of `kf`, at their type arguments. -/
 def Link.kfdom (L : Link) (s : Id) (tps : List Ty) : Bool :=
@@ -3284,7 +3284,7 @@ quantifier of the query quantifies (`qfTy`), with a default function value, wher
 partial or the classes go by results (`Link.qt`). -/
 def Link.qfn (L : Link) (R : InputRead) (T : Ty) : Option Id :=
   if (T matches .FunctionType _ _) && tyEq 100 (erase T) T && L.qfTy (erase T) &&
-    (if R.total then L.qt else typedTy R.ctors R.sorts (erase T)) && (dfltV R.ctors R.sorts (erase T)).isSome then fnTyGraph (L.cg R) T
+    (if R.total then L.qt else typedPart R.ctors R.sorts (erase T)) && (dfltV R.ctors R.sorts (erase T)).isSome then fnTyGraph (L.cg R) T
   else none
 
 /-- The type of a variable `x` that the lambda `c` captures and that `Link.capG` doesn't read as a function
@@ -3639,7 +3639,7 @@ values of their types, or `T'` says it of them (`InputRead.innerOk`). The graphs
 themselves where `Link.kfIn` doesn't hold. -/
 def Link.innerTy (L : Link) (R : InputRead) (T' T : Ty) : Bool :=
   !L.kfIn R || R.innerOk T' || (kindGs (L.cg R) (L.kfGs R) T).all fun g =>
-    !L.clTyped R g || !R.total && (L.appTy R g).any fun U => typedTy R.ctors R.sorts (erase U)
+    !L.clTyped R g || !R.total && (L.appTy R g).any fun U => typedPart R.ctors R.sorts (erase U)
 
 /-- The kind of the values of a type `T` other than of function values, along the type: those that may
 have function values inside, type-checked closures (`InputRead.clTy`) of the functions that the link

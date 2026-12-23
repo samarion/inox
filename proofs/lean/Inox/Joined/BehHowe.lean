@@ -1,7 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
-public import Inox.Joined.BehFund
+public import Inox.Joined.BehStep
 import all Inox.Semantics
 
 @[expose] public section

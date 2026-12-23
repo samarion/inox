@@ -449,6 +449,28 @@ theorem pair_esubst (hS : TSub σ tys1 tys2) (rho : List IdPair) (e : Expr) :
 leaves alone has no type parameter. -/
 def unitS : Id → Option Ty := fun _ => some .UnitType
 
+theorem free_exprs : ∀ (es : List Expr) (rho : List IdPair), esubsts unitS es = es →
+    (∀ e ∈ es, esubst unitS e = e → ∀ rho,
+      pair_expr tys1 tys2 rho e e = pair_expr tys1 tys1 rho e e) →
+    pair_exprs tys1 tys2 rho es es = pair_exprs tys1 tys1 rho es es
+  | [], _, _, _ => by simp only [pair_exprs]
+  | e :: es, rho, hs, h => by
+    simp only [esubsts, List.cons.injEq] at hs
+    simp only [pair_exprs]
+    rw [h e List.mem_cons_self hs.1 rho,
+      free_exprs es rho hs.2 fun a ha => h a (List.mem_cons_of_mem _ ha)]
+
+theorem free_types : ∀ (ts : List Ty) (rho : List IdPair), dsubsts unitS ts = ts →
+    (∀ t ∈ ts, dsubst unitS t = t → ∀ rho,
+      pair_type tys1 tys2 rho t t = pair_type tys1 tys1 rho t t) →
+    pair_types tys1 tys2 rho ts ts = pair_types tys1 tys1 rho ts ts
+  | [], _, _, _ => by simp only [pair_types]
+  | t :: ts, rho, hs, h => by
+    simp only [dsubsts, List.cons.injEq] at hs
+    simp only [pair_types]
+    rw [h t List.mem_cons_self hs.1 rho,
+      free_types ts rho hs.2 fun a ha => h a (List.mem_cons_of_mem _ ha)]
+
 theorem free_params : ∀ (ps : List Param) (rho : List IdPair), psubst unitS ps = ps →
     (∀ x t, Param.Param x t ∈ ps → dsubst unitS t = t → ∀ rho,
       pair_type tys1 tys2 rho t t = pair_type tys1 tys1 rho t t) →
@@ -460,6 +482,21 @@ theorem free_params : ∀ (ps : List Param) (rho : List IdPair), psubst unitS ps
     rw [h x t List.mem_cons_self hs.1 rho,
       free_params ps _ hs.2 fun a b ha => h a b (List.mem_cons_of_mem _ ha)]
 
+theorem free_entries : ∀ (es : List ExprPair) (rho : List IdPair), epsubst unitS es = es →
+    (∀ a b, ExprPair.ExprPair a b ∈ es →
+      (esubst unitS a = a → ∀ rho, pair_expr tys1 tys2 rho a a = pair_expr tys1 tys1 rho a a) ∧
+      (esubst unitS b = b → ∀ rho, pair_expr tys1 tys2 rho b b = pair_expr tys1 tys1 rho b b)) →
+    pair_entries tys1 tys2 rho es es = pair_entries tys1 tys1 rho es es
+  | [], _, _, _ => by simp only [pair_entries]
+  | .ExprPair a b :: es, rho, hs, h => by
+    simp only [epsubst, List.cons.injEq, ExprPair.ExprPair.injEq] at hs
+    simp only [pair_entries]
+    have h1 := h a b List.mem_cons_self
+    rw [h1.1 hs.1.1 rho, h1.2 hs.1.2 rho,
+      free_entries es rho hs.2 fun a b ha => h a b (List.mem_cons_of_mem _ ha)]
+
+set_option hygiene false in
+/-- One step of `free_all`: the subterms are smaller than `s`. -/
 macro "free_auto" : tactic => `(tactic| repeat' (first
   | exact ih.1 _ (by omega) (by assumption) _
   | exact ih.2 _ (by omega) (by assumption) _

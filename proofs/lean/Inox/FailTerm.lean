@@ -359,6 +359,44 @@ def FailSpec (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List Si
     model_wf M → (∀ m, CallsOk G O P D S m M) → VarsOk D Γ env M → AppSpec G O P D app Γ env M →
     ∀ {t : SmtTerm}, failT D S call app Γ e = some t → FalseIff M t (Val G O P env e)
 
+omit [FunTyping] [FunCodes] in
+theorem ok_of_int {A : Asm} {n : Int} {e : Expr} {i : Int}
+    (h : feval_intA A G O P n env e = .Ok i) : fevalA A G O P n env e = .Ok (.IntV i) := by
+  rw [feval_intA] at h
+  split at h
+  · next v hv =>
+    split at h
+    · cases h; exact hv
+    · cases h
+  · cases h
+  · cases h
+
+omit [FunTyping] [FunCodes] in
+theorem ok_of_string {A : Asm} {n : Int} {e : Expr} {cs : List Int}
+    (h : feval_stringA A G O P n env e = .Ok cs) : fevalA A G O P n env e = .Ok (.StringV cs) := by
+  rw [feval_stringA] at h
+  split at h
+  · next v hv =>
+    split at h
+    · cases h; exact hv
+    · cases h
+  · cases h
+  · cases h
+
+omit [FunTyping] [FunCodes] in
+theorem ok_of_set {A : Asm} {n : Int} {e : Expr} {v : Value}
+    (h : feval_setA A G O P n env e = .Ok v) : fevalA A G O P n env e = .Ok v := by
+  rw [feval_setA] at h
+  split at h
+  · next w hw =>
+    split at h
+    · cases h; exact hw
+    · cases h
+  · cases h
+  · cases h
+
+set_option hygiene false in
+/-- The value of an operand with `n` fuel, from what evaluation gives of it. -/
 macro "val_of " h:ident : tactic => `(tactic|
   first
     | exact ⟨n, _, $h⟩

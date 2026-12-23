@@ -264,6 +264,11 @@ theorem rhs_has_type_congr (h : AgreeAt P qa qa') (n : Nat) :
       obtain ⟨fs, cs, ss, is, fe, ft⟩ := P
       simp only [Oracle.rhsWith, hq, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13]
 
+/-- `simp` rewrites the propositions that the definitions decide with this. -/
+theorem decide_classical_congr {p q : Prop} (h : p = q) :
+    @decide p (Classical.propDecidable p) = @decide q (Classical.propDecidable q) := by
+  subst h; rfl
+
 attribute [local congr] decide_classical_congr in
 /-- The definition of a question about `P` consults the answers to questions about `P` only. -/
 theorem Oracle.rhsWith_congr_at (h : AgreeAt P qa qa') {q : Question} (hq : q.program = P) :
@@ -453,6 +458,26 @@ theorem Oracle.TypingDet.answer_congr (hT : O.TypingDet) (hT' : O'.TypingDet) (h
       hw ⟨true, detC_congr_mp hO' hO ha.symm hq (hT'.true_detC q hx' h)⟩
     rw [Bool.not_eq_true] at h1 h2
     rw [h1, h2]
+
+theorem extGfp_congr_mp (hT : O.TypingDet) (hT' : O'.TypingDet) (hO : O.SoundRest)
+    (hO' : O'.SoundRest) (ha : O.admits P = O'.admits P) {q : Question} (hq : q.program = P)
+    (h : extGfp O q) : extGfp O' q := by
+  obtain ⟨S, hS, hq'⟩ := h
+  have hopen : ∀ r, r.program = P → (ExtOpen O r ↔ ExtOpen O' r) := fun r hr =>
+    and_congr_right fun _ => not_congr (wfc_congr_at hO hO' ha hr)
+  refine ⟨fun r => S r ∧ r.program = P, ?_, hq', hq⟩
+  rintro r ⟨hr, hp⟩
+  obtain ⟨ho, hrhs⟩ := hS r hr
+  refine ⟨(hopen r hp).1 ho, ?_⟩
+  rw [← hrhs]
+  refine (hO.rhs_congr_at hO' ha (fun s hs => ?_) hp).symm
+  unfold extAns
+  by_cases h1 : ExtOpen O s
+  · rw [ite_eq_left h1, ite_eq_left ((hopen s hs).1 h1)]
+    exact decide_eq_decide.2 ⟨fun h => ⟨h, hs⟩, fun h => h.1⟩
+  · rw [ite_eq_right h1, ite_eq_right fun h => h1 ((hopen s hs).2 h)]
+    exact hT.answer_congr hT' hO hO' ha hs fun hx =>
+      Classical.byContradiction fun hw => h1 ⟨hx, hw⟩
 
 /-- The variants of such oracles that answer the extensional equalities as their definitions do
 answer all the questions about `P` alike. -/

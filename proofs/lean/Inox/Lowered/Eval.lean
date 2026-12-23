@@ -116,11 +116,66 @@ theorem fpick_eval {Am : Asm} {fuel : Int} {env : Env} :
   | [], _, _, _, _, _, _, _, hp => by simp [pick] at hp
   | .Param _ _ :: _, [], _, _, _, _, _, _, hp => by simp [pick] at hp
 
+theorem pick_eval {fuel : Int} {env : Env} :
+    ∀ (fields : List Param) (args : List Expr) (vs : List Value) (sel : Id) {v : Value}
+      {a : Expr}, select_field fields vs sel = .Ok v → eval_list O P true fuel env args = .Ok vs →
+      pick fields args sel = some a → eval O P true fuel env a = .Ok v
+  | .Param f _ :: fs, b :: bs, vs, sel, v, a, hs, hl, hp => by
+    rw [eval_list] at hl
+    split at hl
+    · next vb hb =>
+      split at hl
+      · next ws hws =>
+        cases hl
+        simp only [pick] at hp
+        simp only [select_field] at hs
+        by_cases hf : f = sel
+        · simp only [hf, ite_true, Option.some.injEq] at hp
+          simp only [hf, dite_true, Result.Ok.injEq] at hs
+          subst hp; subst hs; exact hb
+        · simp only [hf, ite_false] at hp
+          simp only [hf, dite_false] at hs
+          exact pick_eval fs bs ws sel hs hws hp
+      · cases hl
+      · cases hl
+    · cases hl
+    · cases hl
+  | [], _, _, _, _, _, _, _, hp => by simp [pick] at hp
+  | .Param _ _ :: _, [], _, _, _, _, _, _, hp => by simp [pick] at hp
+
+
 theorem construct_ok {fuel : Int} {env : Env} {c : Id} {tps : List Ty} {vs : List Value}
     {w : Value} (h : construct O P true fuel env c tps vs = .Ok w) : ∃ tps', w = .ADTV c tps' vs := by
   rw [construct] at h
   repeat' (split at h)
   all_goals first | (cases h; exact ⟨_, rfl⟩) | cases h
+
+
+theorem pick_eq {fuel : Int} {env : Env} :
+    ∀ (fields : List Param) (args : List Expr) (vs : List Value) (sel : Id) {a : Expr},
+      eval_list O P true fuel env args = .Ok vs → pick fields args sel = some a →
+      eval O P true fuel env a = select_field fields vs sel
+  | .Param f _ :: fs, b :: bs, vs, sel, a, hl, hp => by
+    rw [eval_list] at hl
+    split at hl
+    · next vb hb =>
+      split at hl
+      · next ws hws =>
+        cases hl
+        simp only [pick] at hp
+        simp only [select_field]
+        by_cases hf : f = sel
+        · simp only [hf, ite_true, Option.some.injEq] at hp
+          subst hp; simp [hf, hb]
+        · simp only [hf, ite_false] at hp
+          simp only [hf, dite_false]
+          exact pick_eq fs bs ws sel hws hp
+      · cases hl
+      · cases hl
+    · cases hl
+    · cases hl
+  | [], _, _, _, _, _, hp => by simp [pick] at hp
+  | .Param _ _ :: _, [], _, _, _, _, hp => by simp [pick] at hp
 
 
 theorem fconstruct_ok {Am : Asm} {fuel : Int} {env : Env} {c : Id} {tps : List Ty} {vs : List Value}

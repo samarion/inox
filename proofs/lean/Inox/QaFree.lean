@@ -134,6 +134,24 @@ def qaFreeE (F : Id → Bool) : List ExprPair → Bool
   | .ExprPair a b :: es => qaFree F a && qaFree F b && qaFreeE F es
 end
 
+theorem qaFreeL_mem {F : Id → Bool} : ∀ {es : List Expr} {a : Expr}, qaFreeL F es = true → a ∈ es →
+    qaFree F a = true
+  | [], _, _, h => by cases h
+  | e :: es, a, h, hm => by
+    simp only [qaFreeL, Bool.and_eq_true] at h
+    rcases List.mem_cons.mp hm with rfl | hm
+    · exact h.1
+    · exact qaFreeL_mem h.2 hm
+
+theorem qaFreeE_mem {F : Id → Bool} : ∀ {es : List ExprPair} {a b : Expr}, qaFreeE F es = true →
+    ExprPair.ExprPair a b ∈ es → qaFree F a = true ∧ qaFree F b = true
+  | [], _, _, _, h => by cases h
+  | .ExprPair c d :: es, a, b, h, hm => by
+    simp only [qaFreeE, Bool.and_eq_true] at h
+    rcases List.mem_cons.mp hm with he | hm
+    · cases he; exact ⟨h.1.1, h.1.2⟩
+    · exact qaFreeE_mem h.2 hm
+
 /-- The bodies of the functions of `F` are of `qaFree F`, and the invariants of the sorts are
 functions of `F`. -/
 def QaProg (F : Id → Bool) : Program → Prop
@@ -164,6 +182,33 @@ theorem le_call_qf (hP : QaProg F P) (hnm : n ≤ m)
       dsimp only
       split
       · exact hpred (by omega) _ _ (hP.1 f g' tparams params pts r body hf hfd)
+      · exact Le.refl _
+      · exact Le.refl _
+    · exact Le.refl _
+    · exact Le.refl _
+
+theorem le_construct_qf (hP : QaProg F P)
+    (hcall : ∀ f, F f = true → ∀ tps tenv vs,
+      Le (call_with O qa P g n f tps tenv vs) (call_with O qa' P g m f tps tenv vs))
+    (env : Env) (c : Id) (tps : List Ty) (vs : List Value) :
+    Le (construct_with O qa P g n env c tps vs) (construct_with O qa' P g m env c tps vs) := by
+  cases P with
+  | Program fs cs ss is eq _ =>
+    rw [construct_with, construct_with]
+    dsimp only
+    split
+    · rename_i k _
+      obtain ⟨_, s, _⟩ := k
+      dsimp only
+      split
+      · rename_i srt hs
+        obtain ⟨s', tps', inv, eq'⟩ := srt
+        cases inv with
+        | none => exact Le.refl _
+        | some i =>
+          dsimp only
+          le_step (hcall i (hP.2 s s' tps' i eq' hs) _ _ _)
+          exact Le.refl _
       · exact Le.refl _
       · exact Le.refl _
     · exact Le.refl _

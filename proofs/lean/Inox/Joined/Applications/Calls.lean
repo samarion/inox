@@ -1117,6 +1117,12 @@ theorem appGraph_app {O : Oracle} {R : InputRead} {L : Link} {C : Codes} {D : Li
         (L.argsW cd O R C Ts) Ts U) := by
   simp only [appGraph, hT, hU, wrapF]
 
+/-- An integer of a predicate of the variables `xs`: a literal or one of them. -/
+def pIntIn (xs : List Id) : Expr → Bool
+  | .IntegerLiteral _ => true
+  | .Variable z => decide (z ∈ xs)
+  | _ => false
+
 mutual
 /-- A predicate of the integer variables `xs` that `pevalE` evaluates: comparisons of them and
 of literals, their negations and literals. -/

@@ -108,6 +108,12 @@ def ibVarTy : List (Id × Ty) → Id → Option Ty
   | [], _ => none
   | (y, T) :: rest, x => if x = y then some T else ibVarTy rest x
 
+/-- The value `v` is of the integer or Boolean type `T`. -/
+def IBV : Ty → Value → Prop
+  | .IntegerType, .IntV _ => True
+  | .BooleanType, .BoolV _ => True
+  | _, _ => False
+
 /-- A variable with a type in a context has an entry there. -/
 theorem ibVarTy_mem : ∀ {Γ : List (Id × Ty)} {x : Id} {T : Ty}, ibVarTy Γ x = some T →
     ∃ p ∈ Γ, p.1 = x

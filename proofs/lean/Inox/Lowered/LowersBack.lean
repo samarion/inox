@@ -375,6 +375,74 @@ theorem ok_of_bool {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel : Int}
   · cases h
   · cases h
 
+theorem ok_of_int {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env : Env}
+    {e : Expr} {r} (h : feval_intA A G O P fuel env e = .Ok r) :
+    ∃ w, fevalA A G O P fuel env e = .Ok w := by
+  rw [feval_intA] at h
+  split at h
+  · exact ⟨_, ‹_›⟩
+  · cases h
+  · cases h
+
+theorem ok_of_string {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env : Env}
+    {e : Expr} {r} (h : feval_stringA A G O P fuel env e = .Ok r) :
+    ∃ w, fevalA A G O P fuel env e = .Ok w := by
+  rw [feval_stringA] at h
+  split at h
+  · exact ⟨_, ‹_›⟩
+  · cases h
+  · cases h
+
+theorem ok_of_set {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env : Env}
+    {e : Expr} {r} (h : feval_setA A G O P fuel env e = .Ok r) :
+    ∃ w, fevalA A G O P fuel env e = .Ok w := by
+  rw [feval_setA] at h
+  split at h
+  · exact ⟨_, ‹_›⟩
+  · cases h
+  · cases h
+
+theorem ok_of_bag {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env : Env}
+    {e : Expr} {r} (h : feval_bagA A G O P fuel env e = .Ok r) :
+    ∃ w, fevalA A G O P fuel env e = .Ok w := by
+  rw [feval_bagA] at h
+  split at h
+  · exact ⟨_, ‹_›⟩
+  · cases h
+  · cases h
+
+theorem ok_of_rm {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env : Env}
+    {e : Expr} {r} (h : feval_rmA A G O P fuel env e = .Ok r) :
+    ∃ w, fevalA A G O P fuel env e = .Ok w := by
+  rw [feval_rmA] at h
+  split at h
+  · exact ⟨_, ‹_›⟩
+  · cases h
+  · cases h
+
+theorem ok_plus_l {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env : Env}
+    {a b : Expr} {w : Value} (h : fevalA A G O P fuel env (.Plus a b) = .Ok w) :
+    ∃ w, fevalA A G O P fuel env a = .Ok w := by
+  rw [fevalA] at h
+  repeat' (split at h <;> try cases h)
+  exact ⟨_, ‹_›⟩
+
+theorem ok_times_l {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env : Env}
+    {a b : Expr} {w : Value} (h : fevalA A G O P fuel env (.Times a b) = .Ok w) :
+    ∃ w, fevalA A G O P fuel env a = .Ok w := by
+  rw [fevalA] at h
+  repeat' (split at h <;> try cases h)
+  exact ⟨_, ‹_›⟩
+
+theorem ok_stringconcat_l {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env : Env}
+    {a b : Expr} {w : Value} (h : fevalA A G O P fuel env (.StringConcat a b) = .Ok w) :
+    ∃ w, fevalA A G O P fuel env a = .Ok w := by
+  rw [fevalA] at h
+  repeat' (split at h <;> try cases h)
+  exact ok_of_string ‹_›
+
+/-- That an operand of a lowered expression that has a value has one, from what the inversion of
+its evaluation gives. -/
 macro "lowok" : tactic => `(tactic| first
   | exact ⟨_, ‹fevalA _ _ _ _ _ _ _ = .Ok _›⟩
   | exact ok_of_bool ‹feval_boolA _ _ _ _ _ _ _ = .Ok _›

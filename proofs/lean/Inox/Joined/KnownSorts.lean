@@ -51,6 +51,11 @@ theorem knRs_iff {cs : List Constructor} {ss : List ADTSort} : ∀ {Ts : List Ty
   | [] => by simp [knRs]
   | T :: Ts => by simp [knRs, knRs_iff (Ts := Ts)]
 
+/-- A type without refinements whose values are those of type-checked closures, as Inox types them
+where functions are partial: of `typedTy` or of `knR`, whose functions may also be of datatypes and maps
+that hold functions. -/
+def typedPart (cs : List Constructor) (ss : List ADTSort) (T : Ty) : Bool := typedTy cs ss T || knR cs ss T
+
 /-- The types of `knR` in the program. -/
 abbrev KnR (P : Program) (T : Ty) : Prop := knR (pCs P) (pSs P) T = true
 
