@@ -10,6 +10,9 @@ classes are those of `value_eq`. Here the classes are those of `XEq`, the equali
 gives, so that the equivalence of a quotient may be a proposition: `ChoiceX` chooses a member of each
 class, and the lowering of the values of quotients as their chosen members (`LowQ`) keeps `XEq`
 (`keepsEqX_lowQ`), so that every lowering of values of shapes does (`lows_xeq`).
+
+The least members of the classes are such a choice (`choiceX_least`), and with it every value of a
+shape is lowered (`lowQX_exists`).
 -/
 
 namespace Inox.Quotient
@@ -22,6 +25,10 @@ structure ChoiceX (O : Oracle) (P : Program) (F : Id → List Ty → Option (Lis
     HasX O P F Rep (.adt s tps) (ch a) ∧ XEq O P a (ch a)
   eq : ∀ s tps a b, HasX O P F Rep (.adt s tps) a → HasX O P F Rep (.adt s tps) b →
     XEq O P a b → ch a = ch b
+  /-- Equivalent values have the same chosen member, where they are representations alike and the
+  answers of the oracle are alike on equivalent questions, those of propositions among them. -/
+  code : O.Respects → Respecting QEquiv.SQ O.answer → RespRep P Rep → ∀ {a b},
+    equiv_value a b = true → ch a = ch b
 
 section
 variable {O : Oracle} {Ps P : Program} {F : Id → List Ty → Option (List Shape)}
@@ -127,6 +134,147 @@ theorem keepsEqX_lowQ (hO : O.Sound) (hne : ∀ c, sort_equality P c = none)
 
 end
 
+/-! ## Equivalent values are of the same shapes and classes -/
+
+section
+variable {O : Oracle} {P : Program} {F : Id → List Ty → Option (List Shape)}
+  {Rep : Id → List Ty → Value → Prop}
+
+/-- `BoolRep` adds to `Rep` only a condition on the equivalence. -/
+theorem RespRep.bool (hs : RespRep P Rep) : RespRep P (BoolRep O P Rep) where
+  rep h hx := ⟨hs.rep h hx.1, hx.2⟩
+  sort hx := hs.sort hx.1
+
+variable (hR : O.Respects)
+include hR
+
+/-- Equivalent values have the same shapes. -/
+theorem hasX_ev (hs : RespRep P Rep) {S : Shape} {v w : Value} (h : HasX O P F Rep S v)
+    (hw : equiv_value v w = true) : HasX O P F Rep S w := by
+  induction h generalizing w with
+  | @base k v hk =>
+    have := (Equivalent.eqv_iff _ _).1 hw
+    cases v <;> simp only [baseKind, reduceCtorEq] at hk <;>
+      (simp only [Equivalent.Inv] at this; subst this; exact .base hk)
+  | tuple hl _ ih =>
+    obtain ⟨ws, rfl, h⟩ := (Equivalent.eqv_iff _ _).1 hw
+    obtain ⟨h1, h2⟩ := values_at h
+    refine .tuple (h1.symm.trans hl) fun p hp => ?_
+    obtain ⟨i, a, b⟩ := mem_zip_iff.1 hp
+    obtain ⟨x, c, e⟩ := h2 i _ a
+    exact ih (x, p.2) (mem_zip_iff.2 ⟨i, c, b⟩) e
+  | set _ ih =>
+    obtain ⟨u, ws, rfl, -, h⟩ := (Equivalent.eqv_iff _ _).1 hw
+    refine .set fun y hy => ?_
+    obtain ⟨i, hi⟩ := List.mem_iff_getElem?.1 hy
+    obtain ⟨x, hx, e⟩ := (values_at h).2 i y hi
+    exact ih x (List.mem_of_getElem? hx) e
+  | bag h =>
+    have h' := hasS_ev hR hs.bool h hw
+    cases h with
+    | bag _ _ =>
+      obtain ⟨u, ws, rfl, -⟩ := (Equivalent.eqv_iff _ _).1 hw
+      exact .bag h'
+  | map h =>
+    have h' := hasS_ev hR hs.bool h hw
+    cases h with
+    | map _ _ _ =>
+      obtain ⟨_, _, _, _, rfl, -⟩ := (Equivalent.eqv_iff _ _).1 hw
+      exact .map h'
+  | adt h0 h1 h2 hl _ ih =>
+    obtain ⟨ws, rfl, h⟩ := (Equivalent.eqv_iff _ _).1 hw
+    obtain ⟨h3, h4⟩ := values_at h
+    refine .adt h0 h1 h2 (h3.symm.trans hl) fun p hp => ?_
+    obtain ⟨i, a, b⟩ := mem_zip_iff.1 hp
+    obtain ⟨x, c, e⟩ := h4 i _ a
+    exact ih (x, p.2) (mem_zip_iff.2 ⟨i, c, b⟩) e
+  | quot h0 h1 hx =>
+    obtain ⟨ws, rfl, h⟩ := (Equivalent.eqv_iff _ _).1 hw
+    match ws, h with
+    | [y], h =>
+      simp only [Equivalent.values_cons, Bool.and_eq_true] at h
+      exact .quot h0 h1 (hs.rep h.1 hx)
+    | [], h => simp at h
+    | _ :: _ :: _, h => simp at h
+
+variable (hqa : Respecting QEquiv.SQ O.answer)
+include hqa
+
+/-- The equivalence holds of equivalent representations alike. -/
+theorem eqvH_ev {f : Id} {tps : List Ty} {x x' y : Value} (hx : equiv_value x x' = true)
+    (h : EqvH O P f tps x y) : EqvH O P f tps x' y := by
+  have hv : Equivalent.EVs [x, y] [x', y] := by
+    change equiv_values _ _ = true
+    simp only [Equivalent.values_cons, hx, Equivalent.eqv_refl, Bool.true_and]
+    simp
+  rcases h with ⟨n, hn⟩ | h
+  · have hc := (Equivalent.eqr_iff _ _).1
+      (Equivalent.call_respects (P := P) (gd := false) hR n f tps [] hv)
+    obtain ⟨w, hw, he⟩ := hc.ok hn
+    have := (Equivalent.eqv_iff _ _).1 he
+    simp only [Equivalent.Inv] at this
+    subst this
+    exact .inl ⟨n, hw⟩
+  · exact .inr ((QEquiv.prop_call_iff hR hqa hv).1 h)
+
+/-- Equivalent values are in the same classes of `XEq`. -/
+theorem xeq_ev {a a' b : Value} (h : XEq O P a b) (ha : equiv_value a a' = true) :
+    XEq O P a' b := by
+  induction h generalizing a' with
+  | @base a k hk =>
+    have e : a' = a := by
+      have := (Equivalent.eqv_iff _ _).1 ha
+      cases a <;> simp only [baseKind, reduceCtorEq] at hk <;>
+        (simp only [Equivalent.Inv] at this; exact this)
+    subst e; exact .base hk
+  | tuple hl _ ih =>
+    obtain ⟨ws, rfl, h⟩ := (Equivalent.eqv_iff _ _).1 ha
+    obtain ⟨h1, h2⟩ := values_at h
+    refine .tuple (h1.symm.trans hl) fun p hp => ?_
+    obtain ⟨i, a1, b1⟩ := mem_zip_iff.1 hp
+    obtain ⟨x, c, e⟩ := h2 i _ a1
+    exact ih (x, p.2) (mem_zip_iff.2 ⟨i, c, b1⟩) e
+  | adt hc hl _ ih =>
+    obtain ⟨ws, rfl, h⟩ := (Equivalent.eqv_iff _ _).1 ha
+    obtain ⟨h1, h2⟩ := values_at h
+    refine .adt hc (h1.symm.trans hl) fun p hp => ?_
+    obtain ⟨i, a1, b1⟩ := mem_zip_iff.1 hp
+    obtain ⟨x, c, e⟩ := h2 i _ a1
+    exact ih (x, p.2) (mem_zip_iff.2 ⟨i, c, b1⟩) e
+  | quot hc e =>
+    obtain ⟨ws, rfl, h⟩ := (Equivalent.eqv_iff _ _).1 ha
+    match ws, h with
+    | [x'], h =>
+      simp only [Equivalent.values_cons, Bool.and_eq_true] at h
+      exact .quot hc (eqvH_ev hR hqa h.1 e)
+    | [], h => simp at h
+    | _ :: _ :: _, h => simp at h
+  | @set B B' xs ys R _ h1 h2 ih =>
+    obtain ⟨u, ws, rfl, -, h⟩ := (Equivalent.eqv_iff _ _).1 ha
+    obtain ⟨hl, hat⟩ := values_at h
+    refine .set (fun x' y => y ∈ ys ∧ ∃ x, equiv_value x x' = true ∧ R x y)
+      (fun x' y ⟨_, x, e, r⟩ => ih x y r e) (fun x' hx' => ?_) (fun y hy => ?_)
+    · obtain ⟨i, hi⟩ := List.mem_iff_getElem?.1 hx'
+      obtain ⟨x, hx, e⟩ := hat i x' hi
+      obtain ⟨y, hy, r⟩ := h1 x (List.mem_of_getElem? hx)
+      exact ⟨y, hy, hy, x, e, r⟩
+    · obtain ⟨x, hx, r⟩ := h2 y hy
+      obtain ⟨i, hi, rfl⟩ := List.getElem_of_mem hx
+      have hi' : i < ws.length := hl ▸ hi
+      obtain ⟨z, hz, e⟩ := hat i ws[i] (List.getElem?_eq_getElem hi')
+      rw [List.getElem?_eq_getElem hi] at hz; cases hz
+      exact ⟨ws[i], List.getElem_mem hi', hy, _, e, r⟩
+  | bag e =>
+    have e' := (veq_ev hR ha).1 e
+    obtain ⟨u, ws, rfl, -⟩ := (Equivalent.eqv_iff _ _).1 ha
+    exact .bag e'
+  | map e =>
+    have e' := (veq_ev hR ha).1 e
+    obtain ⟨_, _, _, _, rfl, -⟩ := (Equivalent.eqv_iff _ _).1 ha
+    exact .map e'
+
+end
+
 /-! ## The least member of a class of `XEq` -/
 
 /-- `x` is a member of the class of `a` under `XEq`, a value of the shape of a sort, and none is
@@ -194,6 +342,17 @@ theorem choiceX_least : ChoiceX O Ps F Rep (leastX O Ps F Rep) where
       exact ⟨s, tps, hb, h2, xeq_trans hO hL hb ha h2 (xeq_symm hO hL ha hb h) h3,
         fun y hy hby => h4 y hy (xeq_trans hO hL ha hb hy h hby)⟩
     exact propext ⟨go ha hb h, go hb ha (xeq_symm hO hL ha hb h)⟩
+  code hR hqa hs := by
+    intro a b hab
+    unfold leastX
+    congr 1
+    funext x
+    have go : ∀ {a b : Value}, equiv_value a b = true → LeastX O Ps F Rep a x →
+        LeastX O Ps F Rep b x := by
+      rintro a b hab ⟨s, tps, h1, h2, h3, h4⟩
+      exact ⟨s, tps, hasX_ev hR hs h1 hab, h2, xeq_ev hR hqa h3 hab,
+        fun y hy hby => h4 y hy (xeq_ev hR hqa hby (Equivalent.eqv_symm hab))⟩
+    exact propext ⟨go hab, go (Equivalent.eqv_symm hab)⟩
 
 /-- The least member of the class of a value of a quotient is no larger than the value. -/
 theorem leastX_le {s : Id} {tps : List Ty} {a : Value} (ha : HasX O Ps F Rep (.adt s tps) a) :
@@ -201,6 +360,119 @@ theorem leastX_le {s : Id} {tps : List Ty} {a : Value} (ha : HasX O Ps F Rep (.a
   obtain ⟨s', tps', h1, -, -, h4⟩ := leastX_spec hO hL ha
   obtain ⟨rfl, rfl⟩ := hasX_adt_unique ha h1
   exact h4 _ ha (xeq_refl hO hL ha)
+
+end
+
+section
+variable {O : Oracle} {Ps : Program} {F : Id → List Ty → Option (List Shape)}
+  {Rep : Id → List Ty → Value → Prop} {K : Id → Option Id}
+  {RS : Id → List Ty → Option Shape} {J : Value → Value → Prop}
+
+/-- Every value of a shape is lowered, where the constructors of the program are, and the
+representations without a shape. The elements of bags and the keys and values of maps have shapes of
+`HasS` on `BoolRep`, which are shapes of `HasX`. -/
+theorem lowQX_exists (hO : O.Sound) (hL : GLaws O Ps Rep)
+    (hK : ∀ c s, ctorSort Ps c = some s → ∃ c', K c = some c')
+    (hRS : ∀ f tps T x, RS f tps = some T → Rep f tps x → HasX O Ps F Rep T x)
+    (hJ : ∀ f tps x, RS f tps = none → Rep f tps x → ∃ x', J x x') :
+    ∀ (N : Nat) (T : Shape) (a : Value), sizeOf a < N → HasX O Ps F Rep T a →
+      ∃ a', Lows Ps K (LowQ Ps K (leastX O Ps F Rep) RS J) a a'
+  | 0, _, _, h, _ => absurd h (Nat.not_lt_zero _)
+  | N + 1, T, a, sa, ha => by
+    have ih := lowQX_exists hO hL hK hRS hJ N
+    have hA := ha
+    cases ha with
+    | base h => exact ⟨_, .base h⟩
+    | @tuple ss xs hl h =>
+      obtain ⟨ps, rfl, hp⟩ := exists_pairs (xs := xs) fun x hx => by
+        obtain ⟨t, -, hm⟩ := mem_zip_left hl x hx
+        exact ih t x (Nat.lt_of_lt_of_le (size_tuple hx) (Nat.le_of_lt_succ sa)) (h _ hm)
+      exact ⟨_, .tuple hp⟩
+    | @set S b xs h =>
+      obtain ⟨ps, rfl, hp⟩ := exists_pairs (xs := xs) fun x hx =>
+        ih S x (Nat.lt_of_lt_of_le (size_set hx) (Nat.le_of_lt_succ sa)) (h x hx)
+      exact ⟨_, .set (b' := b) hp⟩
+    | @bag S _ h0 =>
+      cases h0 with
+      | @bag _ b xs h _ =>
+        obtain ⟨ps, hps, hp⟩ := exists_pairs (xs := xs)
+          (R := fun e (e' : BagEntry) => ∃ x x' n, e = .BagEntry x n ∧ e' = .BagEntry x' n ∧
+            Lows Ps K (LowQ Ps K (leastX O Ps F Rep) RS J) x x')
+          fun e he => by
+            obtain ⟨x, n⟩ := e
+            obtain ⟨x', hx'⟩ := ih S x (Nat.lt_of_lt_of_le (size_bag he) (Nat.le_of_lt_succ sa))
+              (hasX_of_hasS (h x n he))
+            exact ⟨_, x, x', n, rfl, rfl, hx'⟩
+        obtain ⟨qs, hq, hr⟩ : ∃ qs : List ((Value × Value) × Int), bagL qs = xs ∧
+            ∀ q ∈ qs, Lows Ps K (LowQ Ps K (leastX O Ps F Rep) RS J) q.1.1 q.1.2 := by
+          refine ⟨ps.map fun p => match p with
+            | (.BagEntry x n, .BagEntry x' _) => ((x, x'), n), ?_, ?_⟩
+          · rw [← hps, bagL, List.map_map]
+            refine List.map_congr_left fun p hm => ?_
+            obtain ⟨x, x', n, e1, e2, -⟩ := hp p hm
+            obtain ⟨p1, p2⟩ := p; cases e1; cases e2; rfl
+          · intro q hq
+            obtain ⟨p, hm, rfl⟩ := List.mem_map.1 hq
+            obtain ⟨x, x', n, e1, e2, l⟩ := hp p hm
+            obtain ⟨p1, p2⟩ := p; cases e1; cases e2; exact l
+        subst hq
+        exact ⟨_, .bag (b' := b) hr⟩
+    | @map A B _ h0 =>
+      cases h0 with
+      | @map _ _ kt vt xs d hk hv hd =>
+        obtain ⟨ps, hps, hp⟩ := exists_pairs (xs := xs)
+          (R := fun e (e' : MapEntry) => ∃ x x' w w', e = .MapEntry x w ∧ e' = .MapEntry x' w' ∧
+            Lows Ps K (LowQ Ps K (leastX O Ps F Rep) RS J) x x' ∧
+            Lows Ps K (LowQ Ps K (leastX O Ps F Rep) RS J) w w')
+          fun e he => by
+            obtain ⟨x, w⟩ := e
+            obtain ⟨x', hx'⟩ := ih A x
+              (Nat.lt_of_lt_of_le (size_map_key he) (Nat.le_of_lt_succ sa)) (hasX_of_hasS (hk x w he))
+            obtain ⟨w', hw'⟩ := ih B w
+              (Nat.lt_of_lt_of_le (size_map_val he) (Nat.le_of_lt_succ sa)) (hasX_of_hasS (hv x w he))
+            exact ⟨_, x, x', w, w', rfl, rfl, hx', hw'⟩
+        obtain ⟨d', hd'⟩ := ih B d (Nat.lt_of_lt_of_le size_map_default (Nat.le_of_lt_succ sa))
+          (hasX_of_hasS hd)
+        obtain ⟨qs, hq, h1, h2⟩ : ∃ qs : List ((Value × Value) × (Value × Value)), mapL qs = xs ∧
+            (∀ q ∈ qs, Lows Ps K (LowQ Ps K (leastX O Ps F Rep) RS J) q.1.1 q.1.2) ∧
+            ∀ q ∈ qs, Lows Ps K (LowQ Ps K (leastX O Ps F Rep) RS J) q.2.1 q.2.2 := by
+          refine ⟨ps.map fun p => match p with
+            | (.MapEntry x w, .MapEntry x' w') => ((x, x'), (w, w')), ?_, ?_, ?_⟩
+          · rw [← hps, mapL, List.map_map]
+            refine List.map_congr_left fun p hm => ?_
+            obtain ⟨x, x', w, w', e1, e2, -⟩ := hp p hm
+            obtain ⟨p1, p2⟩ := p; cases e1; cases e2; rfl
+          all_goals
+            intro q hq
+            obtain ⟨p, hm, rfl⟩ := List.mem_map.1 hq
+            obtain ⟨x, x', w, w', e1, e2, l1, l2⟩ := hp p hm
+            obtain ⟨p1, p2⟩ := p; cases e1; cases e2; first | exact l1 | exact l2
+        subst hq
+        exact ⟨_, .map (a' := kt) (b' := vt) h1 h2 hd'⟩
+    | @adt s c tps ss vs hs he _ hl h =>
+      obtain ⟨c', hc'⟩ := hK c s hs
+      obtain ⟨ps, rfl, hp⟩ := exists_pairs (xs := vs) fun x hx => by
+        obtain ⟨t, -, hm⟩ := mem_zip_left hl x hx
+        exact ih t x (Nat.lt_of_lt_of_le (size_adt hx) (Nat.le_of_lt_succ sa)) (h _ hm)
+      exact ⟨_, .adt (tps' := tps) he hc' hp⟩
+    | @quot s c f tps x hs he hr =>
+      obtain ⟨s', tps', h1, h2, -, h4⟩ := leastX_spec hO hL hA
+      obtain ⟨rfl, rfl⟩ := hasX_adt_unique hA h1
+      have hle := h4 _ hA (xeq_refl hO hL hA)
+      generalize hl : leastX O Ps F Rep (.ADTV c tps [x]) = l at h2 hle
+      cases h2 with
+      | adt k1 k2 => have := (sort_equality_same k1 hs).trans he; rw [k2] at this; cases this
+      | @quot _ d g _ y k1 k2 k3 =>
+        obtain ⟨d', hd'⟩ := hK d _ k1
+        have sy : sizeOf y < N := Nat.lt_of_lt_of_le (size_adt (c := d) (tps := tps) (x := y)
+          List.mem_cons_self) (Nat.le_trans hle (Nat.le_of_lt_succ sa))
+        cases hR : RS g tps with
+        | some T =>
+          obtain ⟨y', hy'⟩ := ih T y sy (hRS _ _ _ _ hR k3)
+          exact ⟨_, .quot he (.shape (tps' := tps) hl hd' k2 hR hy')⟩
+        | none =>
+          obtain ⟨y', hy'⟩ := hJ _ _ _ hR k3
+          exact ⟨_, .quot he (.other (tps' := tps) hl hd' k2 hR hy')⟩
 
 end
 
