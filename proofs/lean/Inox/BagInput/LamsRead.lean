@@ -40,9 +40,11 @@ def lamInsts (R : InputRead) (Ls : List LambdaEntry) : List Instance :=
   instsOf R (Ls.flatMap fun | .LambdaEntry _ b _ => tcCallsE R.ctors R.sorts [] b)
 
 /-- An instance of each function of `R0` in `Re`, at integers for the type parameters, and those that
-the bodies of these call. -/
+the bodies of these call, but of the functions that have none (`stuckFns`). -/
 def funInsts (R0 Re : InputRead) : List Instance :=
-  instsOf Re (R0.funs.map fun | .FunDef g tparams _ _ _ _ => (g, tparams.map fun _ => .IntegerType))
+  let stuck := Inox.Joined.stuckFns Re.funs Re.ctors Re.sorts Re.funs.length
+  (instsOf Re (R0.funs.map fun | .FunDef g tparams _ _ _ _ => (g, tparams.map fun _ => .IntegerType))).filter
+    fun | .Instance g _ _ _ => !stuck.contains g
 
 /-- The kinds of the variables of `ctx` that the lambda of `ps` and `b` reads. -/
 def capturedKinds (C : Coverage) (ps : List Param) (b : Expr) (ctx : List Param) : List (Id × Kind) :=
