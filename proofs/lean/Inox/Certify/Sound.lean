@@ -187,17 +187,21 @@ theorem namedWhy_sound {certificate input : Logos.Sexp} {checked : Checked} {r :
       ∀ vs, InputRead.CallsChecked O { R with interps := is } vs →
         ¬ InputSolution O { R with interps := is } vs := by
   unfold namedWhy at h
+  generalize chooseNamed R (Link.choose input checked R r) = ds at h
+  cases ds with
+  | nil => simp at h
+  | cons d ds =>
+  dsimp only at h
+  generalize d :: ds = ds at h
   split at h
+  swap
   · simp at h
-  · next ds _ =>
-    split at h
-    · next hd =>
-      refine no_solution_nameLams hO hRsp hTW ds hd le_rfl
-        (linkedWhy_sound sound hty hO hEC hRsp hTW hAccept hr htrust (fun on ht is => ?_) h
-          (nameLams_len ds R))
-      rw [← nameLams_interps, (nameLams_program ds _).1]
-      exact hRes on ((nameLams_program ds R).2 ▸ ht) is
-    · simp at h
+  next hd =>
+  have hL := linkedWhy_sound sound hty hO hEC hRsp hTW hAccept hr htrust (fun on ht is => by
+    rw [← nameLams_interps, (nameLams_program ds _).1]
+    rw [(nameLams_program ds R).2] at ht
+    exact hRes on ht is) h (nameLams_len ds R)
+  exact no_solution_nameLams hO hRsp hTW ds hd le_rfl hL
 
 /-- The arms of the input with bags. -/
 theorem bagsWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
@@ -437,8 +441,9 @@ with the closures that assume nothing, that make its constraints hold. -/
 theorem certifyTotal_sound_noAsm (sound : LogosSound) (hty : Inox.Extend.LogosTyping)
     {certificate : Logos.Sexp} (h : certifyTotal certificate = true) {R : InputRead}
     (hR : readInput certificate = .ok R) :
-    ∀ (is : List Interpretation), InputRead.InterpsTyped noAsmOracle { R with interps := is } →
-      ∀ vs, ¬ InputSolution noAsmOracle { R with interps := is } vs :=
+    ∀ (is : List Interpretation), InputRead.InterpsOfTypes noAsmOracle { R with interps := is } →
+      ∀ vs, InputRead.CallsChecked noAsmOracle { R with interps := is } vs →
+        ¬ InputSolution noAsmOracle { R with interps := is } vs :=
   certifyTotal_sound sound hty noAsmOracle_sound noAsmOracle_extCoherent noAsmOracle_respects
     noAsmOracle_typingWF (fun P _ ht => noAsmOracle_typesDetR (by
       obtain ⟨_, _, _, _, _, ft⟩ := P
