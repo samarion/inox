@@ -376,8 +376,10 @@ types with an equality in the input (`bagsEq`), and shows it of the type of the 
   sorts with an equality (`sort_has_equality`, `eq_sorts`), and instances of the functions of the
   input at the encoded type arguments, of the encoded parameters and results.
 - What it gives the encoder's trees, at the types of elements with an equality: the selector
-  `tree` of `Bag`, the instances of the invariant of the trees and of `get`, and the sort of the
-  trees among those with an equality.
+  `tree` of `Bag`, the instances of the invariant of the trees and of `get` at the types `U` that
+  the encoding annotates its calls and constructions with (`tysE`), and the sort of the trees among
+  those with an equality. Instances are monomorphic and finite in number, so they are given at the
+  types that the encoding uses only.
 - The elements of bags have types with an equality in the types of the context, of the
   substitution, of the results of the instances and selectors of the input, and of the annotations
   and literal bags of the expression (`eqElems`).
@@ -386,6 +388,25 @@ types with an equality in the input (`bagsEq`), and shows it of the type of the 
   are fresh.
 
 It doesn't cover the gaps of `gapFree`, as `enc_encodes`.
+
+### What the two programs give the typing of encodings ([`TypesFitCheck.lean`](../Inox/TypesFitCheck.lean))
+
+`enc_typed_insts` is `enc_typed` without type parameters to substitute, with `TypesFit` and the
+instances of the encoded program derived from finite conditions on the input and the encoded
+program (`ProgFit`), which a check decides: the constructors and sorts of the input are those of the
+encoded program, with the encoded fields, and the constructors of each of the input's sorts are the
+encodings of the input's; the sorts with an equality are kept; the encoder's datatypes and its
+functions `get` and `inv` are defined as the encoder does, with distinct names of fields; the elements
+of bags in the fields and results of the input have an equality; the functions of the input have no
+type parameters and functions of the same names, without type parameters, of the encoded types in the
+encoded program; and some instances `G0` of the encoded program, one of each function of the input
+among them, are accepted by `instances_ok`. For instances `gt` of the input that `instances_ok`
+accepts, `value_insts` builds those of the encoded program: `get` and `inv` at the types of elements
+that the encoding uses (`bagIs`, whose bodies type check by `getBody_typed` and `invBody_typed`),
+`G0`, and a copy of an instance of `G0` for each instance of `gt`, at the encoded type arguments.
+
+**Limits.** Functions of the input with type parameters, and substitutions of type parameters in
+the expression (as for closures whose environments bind type parameters), are not covered.
 
 ### An encoding of every value that checks ([`ClosureEncodes.lean`](../Inox/ClosureEncodes.lean), [`ValueEncodes.lean`](../Inox/ValueEncodes.lean))
 
