@@ -1,6 +1,5 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.FnsData
-import Inox.Needs
+import Inox.CollPos
 
 /-!
 # The encodings of the function values of the variables of the input
@@ -212,9 +211,90 @@ theorem tuple_enc_pos (hO : O.Sound) (hT : O.Answered)
       Rel.toE (.tupleCons r1 r2),
       hK.typed _ he' hp [] _ (pair vars [] _ _ _ _ ⟨r1.toE, c1⟩ ⟨r2.toE, c2⟩ g1 g2)⟩
 
+/-- The values of a type with encodings have them below each size. -/
+theorem EncPos.below (hTP : O.Answered) {t : Ty} {k : Kind} (h : EncPos O Ps P N R E T0 S t k) (n : Nat) :
+    FwdBelow O Ps P N R E T0 S t (encTy N t) k n := by
+  intro v _ hv
+  obtain ⟨w, _, q, ⟨v', hr, hE⟩, hc⟩ := h.fwd _ v hv
+  rw [← Inox.QEquiv.admissible_ev P _ _ hE] at hc
+  have hw : O.has_type Ps (.Env [] []) w t = true := by rw [← has_type_ev hTP q]; exact hv
+  exact ⟨w, v', q, h.pair [] [] w v' ⟨hr.toE, hc⟩ hw, hr⟩
+
+/-- A type has encodings where its values have them below each size, and what relates to its values and is
+admitted is typed. -/
+theorem EncPos.of_below (hO : O.Sound) (hT : O.Answered) {plain : Ty → Prop} (hK : Keeps O P plain) {t : Ty}
+    {k : Kind} (he : erase t = t) (hp : plain (encTy N t))
+    (pair : ∀ v v', RelA O P N R E T0 S t k v v' → O.has_type Ps (.Env [] []) v t = true →
+      O.has_type P (.Env [] []) v' (encTy N t) = true)
+    (fwd : ∀ n, FwdBelow O Ps P N R E T0 S t (encTy N t) k n) : EncPos O Ps P N R E T0 S t k := by
+  have he' : erase (encTy N t) = encTy N t := by rw [erase_enc, he]
+  refine ⟨fun vars vars' v v' hr hv => ?_, fun vars v hv => ?_⟩
+  · rw [has_type_vars hO hT he' P vars' []]
+    rw [has_type_vars hO hT he Ps vars []] at hv
+    exact pair v v' hr hv
+  · rw [has_type_vars hO hT he Ps vars []] at hv
+    obtain ⟨w, v', q, h1, hr⟩ := fwd _ v (Nat.lt_succ_self _) hv
+    exact ⟨w, v', q, hr.toE, hK.typed _ he' hp [] v' h1⟩
+
+/-- Sets of values with encodings have encodings. -/
+theorem set_enc_pos (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2) {plain : Ty → Prop}
+    (hK : Keeps O P plain) {t : Ty} {k : Kind} (he : erase t = t) (hn : noBag N t = true)
+    (hp : plain (encTy N (.SetType t))) (h : EncPos O Ps P N R E T0 S t k) :
+    EncPos O Ps P N R E T0 S (.SetType t) (.set k) := by
+  have hO := hB.sound
+  have hT := hB.typing
+  refine .of_below hO hT hK (by simp only [erase, he]) hp (fun v v' hr hv => ?_) fun n v hs hv =>
+    set_fwdBelow hB he hn (h.below hT n) v (Nat.lt_succ_of_lt hs) hv
+  obtain ⟨⟨w, r, hE⟩, c⟩ := hr
+  rw [← Inox.QEquiv.admissible_ev P _ _ hE, encTy] at c
+  rw [← has_type_ev hT hE]
+  refine set_rel_typed hB r hv ?_
+  rintro _ _ _ _ - rfl x - x' hx' r hx
+  exact h.pair [] [] x x' ⟨r.toE, admissible_set c x' hx'⟩ hx
+
+/-- Maps of keys and values with encodings have encodings. -/
+theorem map_enc_pos (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2) {plain : Ty → Prop}
+    (hK : Keeps O P plain) {t u : Ty} {kk kv : Kind} (he : erase t = t) (he' : erase u = u)
+    (hn : noBag N t = true) (hn' : noBag N u = true) (hp : plain (encTy N (.MapType t u)))
+    (h : EncPos O Ps P N R E T0 S t kk) (h' : EncPos O Ps P N R E T0 S u kv) :
+    EncPos O Ps P N R E T0 S (.MapType t u) (.map kk kv) := by
+  have hO := hB.sound
+  have hT := hB.typing
+  refine .of_below hO hT hK (by simp only [erase, he, he']) hp (fun v v' hr hv => ?_) fun n v hs hv =>
+    map_fwdBelow hB he he' hn hn' (h.below hT n) (h'.below hT n) v (Nat.lt_succ_of_lt hs) hv
+  obtain ⟨⟨w, r, hE⟩, c⟩ := hr
+  rw [← Inox.QEquiv.admissible_ev P _ _ hE, encTy] at c
+  rw [← has_type_ev hT hE]
+  refine map_rel_typed hB r hv ?_
+  rintro _ _ _ _ _ _ _ _ - rfl
+  have c := admissible_map c
+  exact ⟨fun r ht => h'.pair [] [] _ _ ⟨r.toE, c.1⟩ ht, fun k w k' w' _ hm r1 r2 t1 t2 =>
+    ⟨h.pair [] [] _ _ ⟨r1.toE, (c.2 k' w' hm).1⟩ t1, h'.pair [] [] _ _ ⟨r2.toE, (c.2 k' w' hm).2⟩ t2⟩⟩
+
+/-- Sets are the same where their elements are. -/
+theorem set_sameTy (hO : O.Sound) (hT : O.Answered) {t : Ty} {k : Kind} (h : SameTy O Ps P N R E T0 S t k) :
+    SameTy O Ps P N R E T0 S (.SetType t) (.set k) :=
+  .of_at fun d => by
+    by_cases hd : 0 < d
+    · exact SameBelow.all fun n a a' b b' hs hs' => set_sameBelow hO hT hd ((h.at d).below n) a a' b b'
+        (Nat.lt_succ_of_lt hs) (Nat.lt_succ_of_lt hs')
+    · intro a a' b b' _ _ _ _ qa _
+      rw [same_upto_nonpos (by omega), same_upto_nonpos (by omega)]
+
+/-- Maps are the same where their keys and values are. -/
+theorem map_sameTy (hO : O.Sound) (hT : O.Answered) {t u : Ty} {kk kv : Kind}
+    (h : SameTy O Ps P N R E T0 S t kk) (h' : SameTy O Ps P N R E T0 S u kv) :
+    SameTy O Ps P N R E T0 S (.MapType t u) (.map kk kv) :=
+  .of_at fun d => by
+    by_cases hd : 0 < d
+    · exact SameBelow.all fun n a a' b b' hs hs' => map_sameBelow hO hT hd ((h.at d).below n) ((h'.at d).below n)
+        a a' b b' (Nat.lt_succ_of_lt hs) (Nat.lt_succ_of_lt hs')
+    · intro a a' b b' _ _ _ _ qa _
+      rw [same_upto_nonpos (by omega), same_upto_nonpos (by omega)]
+
 /-- The type `t` of a variable that may hold functions, and the kind of its values: a type of `ArgTy`, a
 sort of `D` at type arguments, functions that take values of types of `ArgTy` and give values of these types,
-or tuples of these. The types of functions in it are of `G`, and the kinds of the values of types of
+or tuples, sets or maps of these. The types of functions in it are of `G`, and the kinds of the values of types of
 `ArgTy` are of `F`. -/
 inductive PosTy (S : Sig) (N : Names) (Te : Nat → Ty → Prop) (ok : Ty → Prop) (F : Kind → Prop)
     (G : Ty → Kind → Prop) (D : Id → List Ty → Kind → Prop) : Ty → Kind → Prop where
@@ -226,6 +306,11 @@ inductive PosTy (S : Sig) (N : Names) (Te : Nat → Ty → Prop) (ok : Ty → Pr
   | tupleCons {t : Ty} {ts : List Ty} {k : Kind} {ks : List Kind} (hk : PosTy S N Te ok F G D t k)
       (hr : PosTy S N Te ok F G D (.TupleType ts) (.tuple ks)) :
       PosTy S N Te ok F G D (.TupleType (t :: ts)) (.tuple (k :: ks))
+  | set {t : Ty} {k : Kind} (hk : PosTy S N Te ok F G D t k) (hn : noBag N t = true) :
+      PosTy S N Te ok F G D (.SetType t) (.set k)
+  | map {t u : Ty} {kk kv : Kind} (hk : PosTy S N Te ok F G D t kk) (hv : PosTy S N Te ok F G D u kv)
+      (hn : noBag N t = true) (hn' : noBag N u = true) :
+      PosTy S N Te ok F G D (.MapType t u) (.map kk kv)
 
 theorem PosTy.mono {Te : Nat → Ty → Prop} {ok : Ty → Prop} {F F' : Kind → Prop} {G G' : Ty → Kind → Prop}
     {D D' : Id → List Ty → Kind → Prop} (hF : ∀ {k}, F k → F' k) (hG : ∀ {t k}, G t k → G' t k)
@@ -236,6 +321,8 @@ theorem PosTy.mono {Te : Nat → Ty → Prop} {ok : Ty → Prop} {F F' : Kind �
   | sort h => exact .sort (hD h)
   | fn hg hts ho hk _ ih => exact .fn (hG hg) hts ho (hF hk) ih
   | tupleCons _ _ ih ihr => exact .tupleCons ih ihr
+  | set _ hn ih => exact .set ih hn
+  | map _ _ hn hn' ih ihv => exact .map ih ihv hn hn'
 
 /-- The types of `FnsTy` without functions are such types. -/
 theorem FnsTy.pos {Te : Nat → Ty → Prop} {ok : Ty → Prop} {G : Ty → Kind → Prop}
@@ -326,15 +413,22 @@ theorem posTy_enc (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hR : O.Respects
         .TupleType (O.resolve tys t :: O.resolve_all tys ts) := by
       simp only [erase, erase_all, h1.1, h2.1]
     exact ⟨ee, tuple_enc_pos hO hTP hK ee pl h1.2.1 h2.2.1, tuple_sameTy hO hTP h1.2.2 h2.2.2⟩
-
-/-- The values of such a type have encodings of the encoded type, below each size. -/
-theorem EncPos.below (hTP : O.Answered) {t : Ty} {k : Kind} (h : EncPos O Ps P N R E T0 S t k) (n : Nat) :
-    FwdBelow O Ps P N R E T0 S t (encTy N t) k n := by
-  intro v _ hv
-  obtain ⟨w, _, q, ⟨v', hr, hE⟩, hc⟩ := h.fwd _ v hv
-  rw [← Inox.QEquiv.admissible_ev P _ _ hE] at hc
-  have hw : O.has_type Ps (.Env [] []) w t = true := by rw [← has_type_ev hTP q]; exact hv
-  exact ⟨w, v', q, h.pair [] [] w v' ⟨hr.toE, hc⟩ hw, hr⟩
+  | set hk hn ih =>
+    have pl := hp _ _ ((PosTy.set hk hn).mono (fun _ => trivial) id id) ht
+    simp only [erase, Ty.SetType.injEq] at ht
+    obtain ⟨h1, h2, h3⟩ := ih ht
+    rw [hO.resolve] at pl ⊢
+    have nb := noBag_resolve hO N tys _ (hT.2.2.2 _ hO) hn
+    exact ⟨by simp only [erase, h1], set_enc_pos hB.toBaseCore hK h1 nb pl h2, set_sameTy hO hTP h3⟩
+  | map hk hv hn hn' ih ihv =>
+    have pl := hp _ _ ((PosTy.map hk hv hn hn').mono (fun _ => trivial) id id) ht
+    simp only [erase, Ty.MapType.injEq] at ht
+    obtain ⟨h1, h2, h3⟩ := ih ht.1
+    obtain ⟨g1, g2, g3⟩ := ihv ht.2
+    rw [hO.resolve] at pl ⊢
+    have nb := fun {t} => noBag_resolve hO N tys t (hT.2.2.2 _ hO)
+    exact ⟨by simp only [erase, h1, g1],
+      map_enc_pos hB.toBaseCore hK h1 g1 (nb hn) (nb hn') pl h2 g2, map_sameTy hO hTP h3 g3⟩
 
 /-- The values of a type whose values have encodings below each size have encodings of the encoded type,
 in any environments with the type bindings of `TysAt`, as `TypedFwd` asks of the values of variables. -/

@@ -36,6 +36,9 @@ def posTyCheck (N : Names) (S : CSig) (T0 : Nat → Ty) (Te : Types) (own : List
         argFo A (.tuple ks) && posTyCheck N S T0 Te own A G F u k
     | .TupleType (t :: ts), .tuple (k :: ks) =>
       posTyCheck N S T0 Te own A G F t k && posTyCheck N S T0 Te own A G F (.TupleType ts) (.tuple ks)
+    | .SetType t, .set k => noBag N t && posTyCheck N S T0 Te own A G F t k
+    | .MapType t u, .map kk kv => noBag N t && noBag N u && posTyCheck N S T0 Te own A G F t kk &&
+      posTyCheck N S T0 Te own A G F u kv
     | _, _ => false
 termination_by t => sizeOf t
 
@@ -69,6 +72,11 @@ theorem posTyCheck_sound {N : Names} {S : CSig} {T0 : Nat → Ty} {Te : Types} {
       · simp only [Bool.and_eq_true] at hc
         exact .tupleCons (posTyCheck_sound h n (by simp at hn; omega) hc.1)
           (posTyCheck_sound h n (by simp at hn ⊢; omega) hc.2)
+      · simp only [Bool.and_eq_true] at hc
+        exact .set (posTyCheck_sound h n (by simp at hn; omega) hc.2) hc.1
+      · simp only [Bool.and_eq_true] at hc
+        exact .map (posTyCheck_sound h n (by simp at hn; omega) hc.1.2)
+          (posTyCheck_sound h n (by simp at hn; omega) hc.2) hc.1.1.1 hc.1.1.2
       · cases hc
 
 /-- `PosTy` at a signature with more elements. -/
@@ -84,6 +92,8 @@ theorem _root_.Inox.Encoded.PosTy.move {S : Sig} {ek : Nat → Kind}
   | sort h => exact .sort h
   | fn hg hts ho hF _ ih => exact .fn hg (hts.move hX) ho hF ih
   | tupleCons _ _ ih ihr => exact .tupleCons ih ihr
+  | set _ hn ih => exact .set ih hn
+  | map _ _ hn hn' ih ihv => exact .map ih ihv hn hn'
 
 /-- What an environment makes of a type of `PosTy`, from what it makes of the types of elements
 (`atTy_eq`), where the types of the sorts of `D` have no type parameters. -/
@@ -107,6 +117,12 @@ theorem atTy_pos {O : Oracle} {N : Names} {T0 : Nat → Ty} {Te : Types} {tys ty
     rfl
   | tupleCons _ _ ih ihr =>
     rw [atTy]; exact getD_eq hO hT (by rw [consTy_eq hO, ih, ihr])
+  | @set t _ _ _ ih =>
+    have e : O.resolve tys (.SetType t) = .SetType (O.resolve tys t) := by rw [hO.resolve]
+    rw [atTy]; exact getD_eq hO hT (by rw [e, ih])
+  | @map t u _ _ _ _ _ _ ih ihv =>
+    have e : O.resolve tys (.MapType t u) = .MapType (O.resolve tys t) (O.resolve tys u) := by rw [hO.resolve]
+    rw [atTy]; exact getD_eq hO hT (by rw [e, ih, ihv])
 
 /-- Whether the type `t` of the kind `k` is of `PosTy`, with the types of functions of the coverage, the
 sorts without functions of the coverage, and the sorts `F`, whose values hold functions. -/

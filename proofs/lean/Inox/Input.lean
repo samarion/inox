@@ -589,6 +589,8 @@ def fnKindsIn (T0 : Nat → Ty) (Te : Types) : Ty → Kind → List (Ty × Kind)
       fnKindsIn T0 Te u k
   | .TupleType (t :: ts), .tuple (k :: ks) =>
     fnKindsIn T0 Te t k ++ fnKindsIn T0 Te (.TupleType ts) (.tuple ks)
+  | .SetType t, .set k => fnKindsIn T0 Te t k
+  | .MapType t u, .map kk kv => fnKindsIn T0 Te t kk ++ fnKindsIn T0 Te u kv
   | _, _ => []
 termination_by t => sizeOf t
 
