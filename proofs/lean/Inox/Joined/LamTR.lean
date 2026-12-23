@@ -1340,15 +1340,16 @@ theorem relLs_symm {Ws : Oracle → Prop} {Ts : List Ty} {xs ys : List Value}
   relL_symm (R := TRk Ws P j) (fun _ _ _ => trk_symm) (h j)
 
 /-- Closures of the leaf relation in place of others in related values are related the other way
-around, given that the values are. -/
+around, given that the values are, and the leaf relation is symmetric where it alone relates closures. -/
 def SymmAt (Ws : Oracle → Prop) (P : Program) (l : Leaf) : Prop :=
-  ∀ L, l = some L → ∀ Ts U a b c, TRq Ws P l (.FunctionType Ts U) a b →
-    TRq Ws P l (.FunctionType Ts U) b a → L Ts U b c → TRq Ws P l (.FunctionType Ts U) c a
+  ∀ L, l = some L → (∀ Ts U a b c, TRq Ws P l (.FunctionType Ts U) a b →
+    TRq Ws P l (.FunctionType Ts U) b a → L Ts U b c → TRq Ws P l (.FunctionType Ts U) c a) ∧
+      (¬L.syn → ∀ Ts U a c, L Ts U a c → L Ts U c a)
 
 theorem symmAt_none {Ws : Oracle → Prop} {P : Program} : SymmAt Ws P none := fun _ h => by cases h
 
-theorem Side.symm {l : Leaf} {p q : Prop} (h : Side l (p ∧ q)) : Side l (q ∧ p) :=
-  ⟨fun L hL => (h.out L hL).symm⟩
+theorem SideC.symm {l : Leaf} {p q : Prop} (h : SideC l (p ∧ q)) : SideC l (q ∧ p) :=
+  ⟨fun L hL => ⟨(h.out L hL).1, (h.out L hL).2.symm⟩⟩
 
 mutual
 /-- The typed relation is symmetric where closures of the leaf relation are related the other way
@@ -1366,11 +1367,12 @@ theorem trq_symm_of : ∀ {Ws : Oracle → Prop} {l : Leaf} {T : Ty} {a b : Valu
       (fun V W n xs ys r => res V W n ys xs r) (fun V W n xs ys r => bnd V W n ys xs r)
       (fun V W n xs ys r hV hW hxy hr => trq_symm_of (hrel V W n ys xs r hV hW (relLs_symm hxy) hr) symmAt_none)
       (fun V W n xs ys r hV hW hxy hr => hev V W n ys xs r hV hW (relLs_symm hxy) hr) hg hf
-  | _, _, _, _, _, .comp h hL _ _, hl => hl _ rfl _ _ _ _ _ h (trq_symm_of h hl) hL
+  | _, _, _, _, _, .comp h hL _ _, hl => (hl _ rfl).1 _ _ _ _ _ h (trq_symm_of h hl) hL
+  | _, _, _, _, _, .sem (hs := hs) h ha hc, hl => .sem (hs := hs) ((hl _ rfl).2 hs _ _ _ _ h) hc ha
   | Ws, _, _, _, _, .prop (hsd := _) Γ hfv hdom hval hstk, hl => by
     have hv := fun x T a a' h1 h2 h3 => trq_symm_of (hval x T a a' h1 h2 h3) hl
     have h := env_symm (R := fun T a b => TRq Ws P _ (erase T) b a) hdom hv hstk
-    have := (‹Side _ (CtxBound Γ _ _ ∧ CtxBound Γ _ _)›).symm
+    have := (‹SideC _ (CtxBound Γ _ _ ∧ CtxBound Γ _ _)›).symm
     exact .prop Γ hfv h.1 h.2.1 h.2.2
   | _, _, _, _, _, .set h hok, hl => .set (treq_symm h hl) hok.symm
   | _, _, _, _, _, .bag (hsd := _) h, hl => .bag (trbq_symm h hl)
@@ -1382,7 +1384,7 @@ theorem trq_symm_of : ∀ {Ws : Oracle → Prop} {l : Leaf} {T : Ty} {a b : Valu
   | Ws, _, _, _, _, .clo (hsd := _) GT hGT σ Γ hb hdom hval hstk hag, hl => by
     have hv := fun x T a a' h1 h2 h3 => trq_symm_of (hval x T a a' h1 h2 h3) hl
     have h := env_symm (R := fun T a b => TRq Ws P _ (erase T) b a) hdom hv hstk
-    have := (‹Side _ (CtxBound Γ _ (.Lambda _ _) ∧ CtxBound Γ _ (.Lambda _ _))›).symm
+    have := (‹SideC _ (CtxBound Γ _ (.Lambda _ _) ∧ CtxBound Γ _ (.Lambda _ _))›).symm
     exact .clo GT hGT σ Γ hb h.1 h.2.1 h.2.2 hag
 
 theorem trlq_symm : ∀ {Ws : Oracle → Prop} {l : Leaf}
@@ -1429,7 +1431,8 @@ theorem trq_mono {Vs Ws : Oracle → Prop} (hs : ∀ W, Vs W → Ws W) : ∀ {l 
       (fun V W n xs ys r hV => hev V W n xs ys r fun W h => hs W (hV W h)) res' bnd'
       (fun V W n xs ys r hV => hrel' V W n xs ys r fun W h => hs W (hV W h))
       (fun V W n xs ys r hV => hev' V W n xs ys r fun W h => hs W (hV W h)) hf hg
-  | _, _, _, _, .comp h hL ha hc => .comp (trq_mono hs h) hL ha hc
+  | _, _, _, _, .comp (hs := hy) h hL ha hc => .comp (hs := hy) (trq_mono hs h) hL ha hc
+  | _, _, _, _, .sem (hs := hy) h ha hc => .sem (hs := hy) h ha hc
   | _, _, _, _, .prop (hsd := _) Γ hfv hdom hval hstk =>
     .prop Γ hfv hdom (fun x T a a' h1 h2 h3 => trq_mono hs (hval x T a a' h1 h2 h3)) hstk
   | _, _, _, _, .set h hok => .set (treq_mono hs h) hok
@@ -2348,7 +2351,7 @@ theorem tr_call_body {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P 
       · cases hr
       · cases hr
 
-
+omit hW in
 /-- A call of an instance of `GT` on related arguments. -/
 theorem tr_call {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {g : Id}
     {tps : List Ty} {Ts : List Ty} {U : Ty} (hg : findInst GT g tps = some (Ts, U))

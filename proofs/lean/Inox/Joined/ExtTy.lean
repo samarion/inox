@@ -357,8 +357,9 @@ theorem ext_of_trq {T : Ty} (hT : ExtT O P T) : ∀ {a b : Value},
 include hTW in
 /-- The leaf relation of extensional equality relates values both ways. -/
 theorem extLeaf_symm : LeafSymm (· = O) P (some (extLeaf O P)) := fun _ _ _ h =>
-  trq_symm_of h (fun L hL Ts U a b c hab hba hbc => by
+  trq_symm_of h (fun L hL => by
     cases hL
+    refine ⟨fun Ts U a b c hab hba hbc => ?_, fun hs => absurd trivial hs⟩
     obtain ⟨he, hb, hc, hT⟩ := hbc
     have ha := (trq_extLeaf hab).1
     exact trq_ext hO hEC hT (trq_ext hO hEC hT (tcv_tr hc) (ext_symm hO hTW hEC hE hT hb hc he) hb)

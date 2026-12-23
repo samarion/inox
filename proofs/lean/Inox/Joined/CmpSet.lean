@@ -276,7 +276,7 @@ theorem tr_cf : ∀ {l : Leaf} {T : Ty} {a b : Value}, TRq Ws P l T a b → CmpP
   | _, _, _, _, .fo _ _ _ _ _ _ _ _ _ hf hg, _, hc => by
     obtain ⟨_, _, _, rfl⟩ := hf; obtain ⟨_, _, _, rfl⟩ := hg
     rcases hc with hc | hc <;> exact absurd hc not_cfV_closure
-  | _, _, _, _, .comp _ _ hf hg, _, hc => by
+  | _, _, _, _, .comp _ _ hf hg, _, hc | _, _, _, _, .sem _ hf hg, _, hc => by
     obtain ⟨_, _, _, rfl⟩ := hf; obtain ⟨_, _, _, rfl⟩ := hg
     rcases hc with hc | hc <;> exact absurd hc not_cfV_closure
   | _, _, _, _, .clo (hsd := _) .., _, hc => by rcases hc with hc | hc <;> exact absurd hc not_cfV_closure

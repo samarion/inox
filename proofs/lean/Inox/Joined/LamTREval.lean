@@ -656,10 +656,10 @@ structure StepOk (Ws : Oracle → Prop) (O : Oracle) (P : Program) (l : Leaf) (n
   prop : Q.prop = true → ∀ L, l = some L → L.syn
 
 section
-variable {Ws : Oracle → Prop} {O : Oracle} {P : Program} {l : Leaf} (hW : Ws O) (hO : O.SoundRest) (hM : CallMono O P)
+variable {Ws : Oracle → Prop} {O : Oracle} {P : Program} {l : Leaf} (hO : O.SoundRest) (hM : CallMono O P)
   {n : Int} {GT : List (Id × List Ty × List Ty × Ty)} {σ : List (Id × Ty)}
   {Q : Parts} (hS : StepOk Ws O P l n GT σ Q)
-include hW hO hM hS
+include hO hM hS
 
 set_option maxHeartbeats 40000000 in
 /-- Evaluation of an expression of the parts `Q` with the fuel `n` keeps the typed relation. -/
@@ -2683,7 +2683,7 @@ end
 theorem tr_step {Ws : Oracle → Prop} {O : Oracle} {P : Program} {l : Leaf} (hW : Ws O) (hO : O.SoundRest) (hM : CallMono O P)
     (hl : LeafOk Ws P l) {n : Int} (hpred : 0 < n → TvHq Ws O P l (n - 1)) : TvHq Ws O P l n :=
   fun GT hGT _ Γ e T tys vs1 vs2 hok hE hag hB =>
-    tr_step_s (Q := .all) hW hO hM
+    tr_step_s (Q := .all) hO hM
       { app := fun h h' => tr_apply_leaf hW hpred hl h h'
         call := fun _ => tr_call hpred hGT
         ctor := fun _ _ => rfl

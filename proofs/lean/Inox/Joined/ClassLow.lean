@@ -565,8 +565,10 @@ theorem lowEq_of_trq : ∀ {Ws : Oracle → Prop} {l : Leaf} {T' : Ty} {a b : Va
     | _ => simp only [erase, reduceCtorEq] at he'
   | _, _, _, _, _, .fo hlev res bnd hrel hev res' bnd' hrel' hev' hf hg, hl, hW, _, hT, he, ha, hb =>
     lowEq_fnq hG hF hT he hf hg hW hl (.fo hlev res bnd hrel hev res' bnd' hrel' hev' hf hg) ha hb
-  | _, _, _, _, _, .comp h hL hf hg, hl, hW, _, hT, he, ha, hb =>
-    lowEq_fnq hG hF hT he hf hg hW hl (.comp h hL hf hg) ha hb
+  | _, _, _, _, _, .comp (hs := hy) h hL hf hg, hl, hW, _, hT, he, ha, hb =>
+    lowEq_fnq hG hF hT he hf hg hW hl (.comp (hs := hy) h hL hf hg) ha hb
+  | _, _, _, _, _, .sem (hs := hy) h hf hg, hl, hW, _, hT, he, ha, hb =>
+    lowEq_fnq hG hF hT he hf hg hW hl (.sem (hs := hy) h hf hg) ha hb
   | _, _, _, _, _, h@(.clo (hsd := _) ..), hl, hW, _, hT, he, ha, hb =>
     lowEq_fnq hG hF hT he ⟨_, _, _, rfl⟩ ⟨_, _, _, rfl⟩ hW hl h ha hb
   | _, _, _, _, _, .prop (hsd := _) .., _, _, _, hT, he, _, _ => by
