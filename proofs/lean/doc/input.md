@@ -500,9 +500,15 @@ the certificate check doesn't use `varsOf`.
 - datatypes with type parameters that hold bags, as arguments of functions, at bit vectors or
   floating-point numbers;
 - sorts with an equality of their own that have type parameters or function fields;
-- functions and lambdas with type parameters, and contracts of functions whose parameters or result are
+- lambdas with type parameters, and contracts of functions whose parameters or result are
   of types with bags or functions, or whose refinements don't encode to themselves (the encoded input
   drops these contracts; see below);
+- functions with type parameters whose bodies have elements whose types mention them (`polyPlain`
+  fails), such as bags of a type parameter: the entries of their instances need the types of those
+  elements exactly, so refined type arguments aren't covered. Functions with type parameters whose
+  elements don't mention them are taken at any type arguments (`fitCheckP`, `fit_of_poly`), where the
+  instances have as many type arguments as their functions have type parameters (`ArityOk`, which
+  `instances_ok` doesn't check yet);
 - uninterpreted functions whose types have type parameters;
 - partial functions together with assumptions of propositions.
 
