@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Joined.ArgSteps
+import Inox.Joined.FreeVars
 import Inox.Joined.TypedEval
 import Inox.Lowered.TypingOf
 
@@ -17,6 +18,7 @@ types that Inox gives exactly to the values of type-checked closures, `Known.typ
 namespace Inox.Joined
 
 open Inox.Semantics Inox.Bridge
+open Inox.Simplified (Fact)
 
 /-- The parts of the entries of a bag or a map. -/
 def partsOf : List ExprPair → List Expr
@@ -128,9 +130,31 @@ structure Known (O : Oracle) (P : Program) (gk : Ty → Bool) : Prop where
 def Bnd (Γ : List (Id × Ty)) (vs : List Binding) : Prop :=
   ∀ x, (ibVarTy Γ x).isSome = true ↔ ∃ a, lookup_var vs x = .Ok a
 
-/-- The terms have the same values in the environments of the values of `Γ`. -/
-def SameAt (O : Oracle) (P : Program) (σ Γ : List (Id × Ty)) (e e' : Expr) : Prop :=
-  ∀ tys vs, TyAgree σ tys → Bnd Γ vs → CtxV O P Γ vs →
+/-- What the facts of the path to a position say (those of `dropPath`), with some fuel. -/
+def PathHolds (O : Oracle) (P : Program) (env : Env) : Fact → Prop
+  | .holds e | .outer e => ∃ m, eval O P true m env e = .Ok (.BoolV true)
+  | .binds x v => ∃ m w, lookup_var (env_vars env) x = .Ok w ∧ eval O P true m env v = .Ok w
+  | _ => True
+
+/-- The facts of the path `Fs` hold. -/
+def PathH (O : Oracle) (P : Program) (Fs : List Fact) (env : Env) : Prop :=
+  ∀ f ∈ Fs, PathHolds O P env f
+
+/-- The fact where the variables `xs` are bound again, if it doesn't mention them. As `Fact.keep`,
+it leaves the conditions to the rules whose cost isn't exponential in them. -/
+def dropPath (xs : List Id) : Fact → Option Fact
+  | .holds e | .outer e => if (fvE e).all (!xs.contains ·) then some (.outer e) else none
+  | .binds y w => if !xs.contains y && (fvE w).all (!xs.contains ·) then some (.binds y w) else none
+  | _ => none
+
+/-- The facts of the path in the body of a let of `v` for `x`. -/
+def letPath (Fs : List Fact) (x : Id) (v : Expr) : List Fact :=
+  (if (fvE v).contains x then [] else [.binds x v]) ++ Fs.filterMap (dropPath [x])
+
+/-- The terms have the same values in the environments of the values of `Γ` where the facts of the
+path `Fs` hold. -/
+def SameAt (O : Oracle) (P : Program) (σ Γ : List (Id × Ty)) (Fs : List Fact) (e e' : Expr) : Prop :=
+  ∀ tys vs, TyAgree σ tys → Bnd Γ vs → CtxV O P Γ vs → PathH O P Fs (.Env tys vs) →
     SameVal O P (fun m => eval O P true m (.Env tys vs) e) (fun m => eval O P true m (.Env tys vs) e')
 
 /-- Names for the operands of an operation. -/
@@ -161,19 +185,20 @@ def opOk (Γ : List (Id × Ty)) (op : List Expr → Expr) (es es' : List Expr) :
 /-- The types of the parameters of a lambda, as `tcE` has them in its body. -/
 def lamTys (ps : List Param) : List Ty := erase_all ((param_types ps).map (esubst fun x => σ.lookup x))
 
-/-- `e` after the step `r` at the position `p`, if the operands on the way type check. -/
-def stepIn (r : List (Id × Ty) → Expr → Option Expr) :
-    List (Id × Ty) → List Nat → Expr → Option Expr
-  | Γ, [], e => r Γ e
-  | Γ, i :: p, e => match e with
+/-- `e` after the step `r` at the position `p`, if the operands on the way type check. The step
+may use the conditions and the lets on the way (`Fs`). -/
+def stepIn (r : List (Id × Ty) → List Fact → Expr → Option Expr) :
+    List (Id × Ty) → List Fact → List Nat → Expr → Option Expr
+  | Γ, Fs, [], e => r Γ Fs e
+  | Γ, Fs, i :: p, e => match e with
     | .Let x v b =>
       match tcE cs ss GT σ Γ v with
       | none => none
       | some T =>
-        if i = 2 then (stepIn r ((x, T) :: Γ) p b).map (.Let x v ·)
+        if i = 2 then (stepIn r ((x, T) :: Γ) (letPath Fs x v) p b).map (.Let x v ·)
         else match p with
           | 0 :: 1 :: p =>
-            (stepIn r Γ p v).bind fun v' =>
+            (stepIn r Γ Fs p v).bind fun v' =>
               if (match tcE cs ss GT σ Γ v' with
                   | some T' => etyEq T T'
                   | none => false) &&
@@ -184,38 +209,99 @@ def stepIn (r : List (Id × Ty) → Expr → Option Expr) :
           | _ => none
     | .Lambda ps b =>
       if i = 2 && (lamTys σ ps).all gk then
-        (stepIn r ((param_ids ps).zip (lamTys σ ps) ++ Γ) p b).map (.Lambda ps ·)
+        (stepIn r ((param_ids ps).zip (lamTys σ ps) ++ Γ) (Fs.filterMap (dropPath (param_ids ps))) p b).map
+          (.Lambda ps ·)
       else none
     | .IfExpr c a b =>
       if i = 1 && selfOk cs ss GT σ gk Γ a && selfOk cs ss GT σ gk Γ b then
-        (stepIn r Γ p c).map (.IfExpr · a b)
+        (stepIn r Γ Fs p c).map (.IfExpr · a b)
       else if i = 2 && selfOk cs ss GT σ gk Γ c && selfOk cs ss GT σ gk Γ b then
-        (stepIn r Γ p a).map (.IfExpr c · b)
+        (stepIn r Γ (Fs ++ [.holds c]) p a).map (.IfExpr c · b)
       else if i = 3 && selfOk cs ss GT σ gk Γ c && selfOk cs ss GT σ gk Γ a then
-        (stepIn r Γ p b).map (.IfExpr c a ·)
+        (stepIn r Γ (Fs ++ [.holds (.Not c)]) p b).map (.IfExpr c a ·)
       else none
     | .Assume c a =>
-      if i = 1 && selfOk cs ss GT σ gk Γ a then (stepIn r Γ p c).map (.Assume · a)
-      else if i = 2 && selfOk cs ss GT σ gk Γ c then (stepIn r Γ p a).map (.Assume c ·)
+      if i = 1 && selfOk cs ss GT σ gk Γ a then (stepIn r Γ Fs p c).map (.Assume · a)
+      else if i = 2 && selfOk cs ss GT σ gk Γ c then
+        (stepIn r Γ (Fs ++ [.holds c]) p a).map (.Assume c ·)
       else none
     | .Implies c a =>
-      if i = 1 && selfOk cs ss GT σ gk Γ a then (stepIn r Γ p c).map (.Implies · a)
-      else if i = 2 && selfOk cs ss GT σ gk Γ c then (stepIn r Γ p a).map (.Implies c ·)
+      if i = 1 && selfOk cs ss GT σ gk Γ a then (stepIn r Γ Fs p c).map (.Implies · a)
+      else if i = 2 && selfOk cs ss GT σ gk Γ c then
+        (stepIn r Γ (Fs ++ [.holds c]) p a).map (.Implies c ·)
       else none
-    | .PropAssume c a => if i = 2 then (stepIn r Γ p a).map (.PropAssume c ·) else none
+    | .PropAssume c a => if i = 2 then (stepIn r Γ Fs p a).map (.PropAssume c ·) else none
     | .And es =>
       if es.all (selfOk cs ss GT σ gk Γ) then
-        (es[i - 1]?.bind (stepIn r Γ p)).map fun a => .And (es.set (i - 1) a)
+        (es[i - 1]?.bind (stepIn r Γ (Fs ++ (es.take (i - 1)).map .holds) p)).map fun a => .And (es.set (i - 1) a)
       else none
     | .Or es =>
       if es.all (selfOk cs ss GT σ gk Γ) then
-        (es[i - 1]?.bind (stepIn r Γ p)).map fun a => .Or (es.set (i - 1) a)
+        (es[i - 1]?.bind (stepIn r Γ (Fs ++ (es.take (i - 1)).map fun e => .holds (.Not e)) p)).map
+          fun a => .Or (es.set (i - 1) a)
       else none
     | e => match view e with
       | none => none
-      | some (op, es) => (es[i - 1]?.bind (stepIn r Γ p)).bind fun a =>
+      | some (op, es) => (es[i - 1]?.bind (stepIn r Γ Fs p)).bind fun a =>
           if es.all (selfOk cs ss GT σ gk Γ) && opOk cs ss GT σ gk Γ op es (es.set (i - 1) a) then
             some (op (es.set (i - 1) a)) else none
+
+end
+
+/-! ## The facts of the path -/
+
+section
+variable {O : Oracle} {P : Program}
+
+theorem eval_not_false {env : Env} {c : Expr} (h : ∃ m, eval O P true m env c = .Ok (.BoolV false)) :
+    ∃ m, eval O P true m env (.Not c) = .Ok (.BoolV true) := by
+  obtain ⟨m, h⟩ := h
+  exact ⟨m, by rw [eval, eval_bool, h]; rfl⟩
+
+theorem pathH_append {Fs Gs : List Fact} {env : Env} (h : PathH O P Fs env) (h' : PathH O P Gs env) :
+    PathH O P (Fs ++ Gs) env := fun f hf => (List.mem_append.1 hf).elim (h f) (h' f)
+
+theorem pathH_snoc {Fs : List Fact} {env : Env} {c : Expr} (h : PathH O P Fs env)
+    (hc : ∃ m, eval O P true m env c = .Ok (.BoolV true)) : PathH O P (Fs ++ [.holds c]) env :=
+  pathH_append h fun f hf => by obtain rfl := List.mem_singleton.1 hf; exact hc
+
+/-- The facts that don't mention the variables `xs` hold where only these have other values. -/
+theorem dropPath_hold {Fs : List Fact} {xs : List Id} {tys : List TypeBinding} {vs vs' : List Binding}
+    (h : PathH O P Fs (.Env tys vs)) (hv : ∀ y, y ∉ xs → lookup_var vs' y = lookup_var vs y) :
+    PathH O P (Fs.filterMap (dropPath xs)) (.Env tys vs') := by
+  have ev : ∀ {e : Expr}, (fvE e).all (!xs.contains ·) = true → ∀ m,
+      eval O P true m (.Env tys vs') e = eval O P true m (.Env tys vs) e := fun he m =>
+    Inox.Local.eval_local (fun z hz => hv z (by
+      simpa using List.all_eq_true.1 he z (fvE_sound _ hz))) m
+  intro f hf
+  obtain ⟨g, hg, hf⟩ := List.mem_filterMap.1 hf
+  have h := h g hg
+  cases g <;> simp only [dropPath, Option.ite_none_right_eq_some, Option.some.injEq,
+    Bool.and_eq_true, reduceCtorEq] at hf
+  case holds e => obtain ⟨he, rfl⟩ := hf; simpa only [PathHolds, ev he] using h
+  case outer e => obtain ⟨he, rfl⟩ := hf; simpa only [PathHolds, ev he] using h
+  case binds x v =>
+    obtain ⟨⟨hx, he⟩, rfl⟩ := hf
+    obtain ⟨m, w, h1, h2⟩ := h
+    exact ⟨m, w, by simpa only [env_vars, hv x (by simpa using hx)] using h1, by rw [ev he]; exact h2⟩
+
+/-- The facts of the path hold in the body of a let. -/
+theorem letPath_hold {Fs : List Fact} {x : Id} {v : Expr} {w : Value} {tys : List TypeBinding}
+    {vs : List Binding} {m : Int} (h : PathH O P Fs (.Env tys vs))
+    (hw : eval O P true m (.Env tys vs) v = .Ok w) :
+    PathH O P (letPath Fs x v) (.Env tys (.Binding x w :: vs)) := by
+  refine pathH_append (fun f hf => ?_) (dropPath_hold h fun y hy => ?_)
+  · split at hf
+    · simp at hf
+    · next hx =>
+      obtain rfl := List.mem_singleton.1 hf
+      refine ⟨m, w, by simp [env_vars, lookup_var], ?_⟩
+      rw [Inox.Local.eval_local (v2 := vs) (fun z hz => ?_) m]
+      · exact hw
+      · have : z ≠ x := fun e => hx (by simpa using e ▸ fvE_sound _ hz)
+        simp only [lookup_var, this, dite_false]
+  · have : y ≠ x := by simpa using hy
+    simp only [lookup_var, this, dite_false]
 
 end
 
@@ -315,9 +401,9 @@ theorem takes_of_tc {tys : List TypeBinding} (hσ : TyAgree σ tys) {Γ : List (
     (.clo GT hGT σ Γ ht (bnd_bound hb _) hv hσ))
 
 /-- A type-checked term of a type of `gk` has the same values as itself. -/
-theorem sameAt_self {Γ : List (Id × Ty)} {e : Expr}
-    (h : selfOk (pCs P) (pSs P) GT σ gk Γ e = true) : SameAt O P σ Γ e e := by
-  intro tys vs hσ hb hv
+theorem sameAt_self {Γ : List (Id × Ty)} {Fs : List Fact} {e : Expr}
+    (h : selfOk (pCs P) (pSs P) GT σ gk Γ e = true) : SameAt O P σ Γ Fs e e := by
+  intro tys vs hσ hb hv _
   simp only [selfOk, Bool.or_eq_true] at h
   rcases h with h | h
   · cases e <;> simp only [isError, Bool.false_eq_true] at h
@@ -355,13 +441,13 @@ theorem tcvl_of_eval {tys : List TypeBinding} (hσ : TyAgree σ tys) {Γ : List 
     · cases ht
 
 /-- A step in the value of a let. -/
-theorem sameAt_let {Γ : List (Id × Ty)} {x : Id} {v v' b : Expr} {T T' U : Ty}
+theorem sameAt_let {Γ : List (Id × Ty)} {Fs : List Fact} {x : Id} {v v' b : Expr} {T T' U : Ty}
     (hv : tcE (pCs P) (pSs P) GT σ Γ v = some T) (hv' : tcE (pCs P) (pSs P) GT σ Γ v' = some T')
     (hTT : erase T = erase T') (hT : gk (erase T) = true)
     (hs : erase (esubst (fun x => σ.lookup x) T) = erase T)
     (hb : tcE (pCs P) (pSs P) GT σ ((x, erase T) :: Γ) b = some U) (hU : gk (erase U) = true)
-    (h : SameAt O P σ Γ v v') : SameAt O P σ Γ (.Let x v b) (.Let x v' b) := by
-  intro tys vs hσ hB hV
+    (h : SameAt O P σ Γ Fs v v') : SameAt O P σ Γ Fs (.Let x v b) (.Let x v' b) := by
+  intro tys vs hσ hB hV hF
   have hl : lamTys σ [.Param x T] = [erase T] := by
     simp only [lamTys, param_types, List.map_cons, List.map_nil, erase_all, hs]
   have hC := takes_of_tc hK hGT hσ hB hV (ps := [.Param x T]) (b := b) (U := U)
@@ -375,38 +461,41 @@ theorem sameAt_let {Γ : List (Id × Ty)} {x : Id} {v v' b : Expr} {T T' U : Ty}
     rw [hE]
     exact tcv_eval hO.rest hO.call m GT hGT σ Γ e T' tys vs he hV
       (bnd_bound hB _) hσ w hw
-  exact sameVal_let hO hC (h tys vs hσ hB hV) (typed hv rfl) (typed hv' hTT)
+  exact sameVal_let hO hC (h tys vs hσ hB hV hF) (typed hv rfl) (typed hv' hTT)
 
 omit hK in
 /-- A step in the body of a let. -/
-theorem sameAt_let_body {Γ : List (Id × Ty)} {x : Id} {v b b' : Expr} {T : Ty}
-    (hv : tcE (pCs P) (pSs P) GT σ Γ v = some T) (h : SameAt O P σ ((x, T) :: Γ) b b') :
-    SameAt O P σ Γ (.Let x v b) (.Let x v b') := by
-  intro tys vs hσ hB hV
+theorem sameAt_let_body {Γ : List (Id × Ty)} {Fs : List Fact} {x : Id} {v b b' : Expr} {T : Ty}
+    (hv : tcE (pCs P) (pSs P) GT σ Γ v = some T) 
+    (h : SameAt O P σ ((x, T) :: Γ) (letPath Fs x v) b b') :
+    SameAt O P σ Γ Fs (.Let x v b) (.Let x v b') := by
+  intro tys vs hσ hB hV hF
   exact sameVal_let_body hO (fun _ => rfl) fun m w hw => h tys _ hσ (bnd_cons hB x T w)
     (ctxV_cons hV x (tcv_eval hO.rest hO.call m GT hGT σ Γ v T tys vs hv hV
-      (bnd_bound hB _) hσ w hw))
+      (bnd_bound hB _) hσ w hw)) (letPath_hold hF hw)
 
 omit hGT in
 /-- A step in the body of a lambda. -/
-theorem sameAt_lambda {Γ : List (Id × Ty)} {ps : List Param} {b b' : Expr}
+theorem sameAt_lambda {Γ : List (Id × Ty)} {Fs : List Fact} {ps : List Param} {b b' : Expr}
     (hps : ∀ T ∈ lamTys σ ps, gk T = true)
-    (h : SameAt O P σ ((param_ids ps).zip (lamTys σ ps) ++ Γ) b b') :
-    SameAt O P σ Γ (.Lambda ps b) (.Lambda ps b') := by
-  intro tys vs hσ hB hV
+    (h : SameAt O P σ ((param_ids ps).zip (lamTys σ ps) ++ Γ) (Fs.filterMap (dropPath (param_ids ps))) b b') :
+    SameAt O P σ Γ Fs (.Lambda ps b) (.Lambda ps b') := by
+  intro tys vs hσ hB hV hF
   refine sameVal_lambda hO rfl fun ws bs bs' hw hb hb' => ?_
   rw [hb] at hb'; cases hb'
   rw [askedTys_eq hO hσ, hK.typed hps _] at hw
-  refine h tys _ hσ (bnd_bind hB ?_ hb) ?_
+  refine h tys _ hσ (bnd_bind hB ?_ hb) ?_ (dropPath_hold hF fun y hy => ?_)
   · rw [param_ids_length, lamTys, erase_all_len, List.length_map, param_types_count]
   · rw [← append_env_list]
     exact ctxV_bind hV (by rw [lamTys, erase_all_erase_all]; exact hw) hb
+  · rw [← append_env_list]
+    exact Inox.Bridge.lookup_bind_not vs hb hy
 
 /-- A step in the operands of an operation. -/
-theorem sameAt_op {Γ : List (Id × Ty)} {op : List Expr → Expr} {es es' : List Expr}
+theorem sameAt_op {Γ : List (Id × Ty)} {Fs : List Fact} {op : List Expr → Expr} {es es' : List Expr}
     (hop : Strict O P es.length op) (hk : opOk (pCs P) (pSs P) GT σ gk Γ op es es' = true)
-    (h : List.Forall₂ (SameAt O P σ Γ) es es') : SameAt O P σ Γ (op es) (op es') := by
-  intro tys vs hσ hB hV
+    (h : List.Forall₂ (SameAt O P σ Γ Fs) es es') : SameAt O P σ Γ Fs (op es) (op es') := by
+  intro tys vs hσ hB hV hF
   rw [opOk] at hk
   split at hk
   · next Ts Ts' ht ht' =>
@@ -426,7 +515,7 @@ theorem sameAt_op {Γ : List (Id × Ty)} {op : List Expr → Expr} {es es' : Lis
         (by rw [hl]; exact hG) hU (by rw [hl, h1, List.append_nil]; exact hb)
       refine sameVal_strict hO hop (by rw [h1]; exact hn)
         (by rw [← param_ids_length, h1]; simp [opIds]) hC rfl
-        (h.imp fun _ _ h => h tys vs hσ hB hV) (fun m xs hx => ?_) (fun m xs hx => ?_)
+        (h.imp fun _ _ h => h tys vs hσ hB hV hF) (fun m xs hx => ?_) (fun m xs hx => ?_)
       · rw [askedTys_eq hO hσ, hl]
         exact (hK.typed hG _).2 (tcvl_of_eval hO hGT hσ hB hV ht hx)
       · rw [askedTys_eq hO hσ, hl, etysEq_eq hE]
@@ -436,19 +525,16 @@ theorem sameAt_op {Γ : List (Id × Ty)} {op : List Expr → Expr} {es es' : Lis
   · cases hk
 
 /-- The step at the position gives a term of the same values. -/
-theorem stepIn_same {r : List (Id × Ty) → Expr → Option Expr}
-    (hr : ∀ Γ e e', r Γ e = some e' → SameAt O P σ Γ e e') : ∀ (p : List Nat) (Γ : List (Id × Ty))
-    (e e' : Expr), stepIn (pCs P) (pSs P) GT σ gk r Γ p e = some e' → SameAt O P σ Γ e e'
-  | [], Γ, e, e', h => hr Γ e e' (by simpa only [stepIn] using h)
-  | i :: p, Γ, e, e', h => by
-    have self := fun {Γ : List (Id × Ty)} {e : Expr} => sameAt_self hO hK hGT (σ := σ) (Γ := Γ) (e := e)
+theorem stepIn_same {r : List (Id × Ty) → List Fact → Expr → Option Expr}
+    (hr : ∀ Γ Fs e e', r Γ Fs e = some e' → SameAt O P σ Γ Fs e e') :
+    ∀ (p : List Nat) (Γ : List (Id × Ty)) (Fs : List Fact) (e e' : Expr),
+      stepIn (pCs P) (pSs P) GT σ gk r Γ Fs p e = some e' → SameAt O P σ Γ Fs e e'
+  | [], Γ, Fs, e, e', h => hr Γ Fs e e' (by simpa only [stepIn] using h)
+  | i :: p, Γ, Fs, e, e', h => by
+    have self := fun {Γ : List (Id × Ty)} {e : Expr} =>
+      sameAt_self hO hK hGT (σ := σ) (Γ := Γ) (Fs := []) (e := e)
     have ih := stepIn_same hr p
-    have list : ∀ {es : List Expr} {a : Expr}, es.all (selfOk (pCs P) (pSs P) GT σ gk Γ) = true →
-        es[i - 1]?.bind (stepIn (pCs P) (pSs P) GT σ gk r Γ p) = some a →
-        List.Forall₂ (SameAt O P σ Γ) es (es.set (i - 1) a) := by
-      intro es a hs ha
-      obtain ⟨t, ht, ha⟩ := Option.bind_eq_some_iff.1 ha
-      exact forall₂_set (fun e he => self (List.all_eq_true.1 hs e he)) ht (ih Γ t a ha)
+    have nil : ∀ {E : Env}, PathH O P [] E := fun _ hf => by simp at hf
     rw [stepIn.eq_def] at h
     simp only at h
     split at h
@@ -458,7 +544,7 @@ theorem stepIn_same {r : List (Id × Ty) → Expr → Option Expr}
       · next T hT =>
         split at h
         · obtain ⟨b', hb, rfl⟩ := Option.map_eq_some_iff.1 h
-          exact sameAt_let_body hO hGT hT (ih _ _ _ hb)
+          exact sameAt_let_body hO hGT hT (ih _ _ _ _ hb)
         · split at h
           · next q =>
             obtain ⟨v', hv, h⟩ := Option.bind_eq_some_iff.1 h
@@ -469,7 +555,7 @@ theorem stepIn_same {r : List (Id × Ty) → Expr → Option Expr}
               split at h4
               · next U hU =>
                 exact sameAt_let hO hK hGT hT hT' (etyEq_eq h1) h2 (etyEq_eq h3) hU h4
-                  (stepIn_same hr q _ _ _ hv)
+                  (stepIn_same hr q _ _ _ _ hv)
               · cases h4
             · cases h1
           · cases h
@@ -478,71 +564,81 @@ theorem stepIn_same {r : List (Id × Ty) → Expr → Option Expr}
       · next hc =>
         simp only [Bool.and_eq_true, List.all_eq_true] at hc
         obtain ⟨b', hb, rfl⟩ := Option.map_eq_some_iff.1 h
-        exact sameAt_lambda hO hK hc.2 (ih _ _ _ hb)
+        exact sameAt_lambda hO hK hc.2 (ih _ _ _ _ hb)
       · cases h
     · next c a b =>
       split at h
       · next hc =>
         simp only [Bool.and_eq_true] at hc
         obtain ⟨c', hs, rfl⟩ := Option.map_eq_some_iff.1 h
-        exact fun tys vs h1 h2 h3 => sameVal_if hO (ih _ _ _ hs tys vs h1 h2 h3)
-          (fun _ => self hc.1.2 tys vs h1 h2 h3) fun _ => self hc.2 tys vs h1 h2 h3
+        exact fun tys vs h1 h2 h3 h4 => sameVal_if hO (ih _ _ _ _ hs tys vs h1 h2 h3 h4)
+          (fun _ => self hc.1.2 tys vs h1 h2 h3 nil) fun _ => self hc.2 tys vs h1 h2 h3 nil
       · split at h
         · next hc =>
           simp only [Bool.and_eq_true] at hc
           obtain ⟨c', hs, rfl⟩ := Option.map_eq_some_iff.1 h
-          exact fun tys vs h1 h2 h3 => sameVal_if hO (self hc.1.2 tys vs h1 h2 h3)
-            (fun _ => ih _ _ _ hs tys vs h1 h2 h3) fun _ => self hc.2 tys vs h1 h2 h3
+          exact fun tys vs h1 h2 h3 h4 => sameVal_if hO (self hc.1.2 tys vs h1 h2 h3 nil)
+            (fun ht => ih _ _ _ _ hs tys vs h1 h2 h3 (pathH_snoc h4 ht))
+            fun _ => self hc.2 tys vs h1 h2 h3 nil
         · split at h
           · next hc =>
             simp only [Bool.and_eq_true] at hc
             obtain ⟨c', hs, rfl⟩ := Option.map_eq_some_iff.1 h
-            exact fun tys vs h1 h2 h3 => sameVal_if hO (self hc.1.2 tys vs h1 h2 h3)
-              (fun _ => self hc.2 tys vs h1 h2 h3) fun _ => ih _ _ _ hs tys vs h1 h2 h3
+            exact fun tys vs h1 h2 h3 h4 => sameVal_if hO (self hc.1.2 tys vs h1 h2 h3 nil)
+              (fun _ => self hc.2 tys vs h1 h2 h3 nil)
+              fun ht => ih _ _ _ _ hs tys vs h1 h2 h3 (pathH_snoc h4 (eval_not_false ht))
           · cases h
     · next c a =>
       split at h
       · next hc =>
         simp only [Bool.and_eq_true] at hc
         obtain ⟨c', hs, rfl⟩ := Option.map_eq_some_iff.1 h
-        exact fun tys vs h1 h2 h3 => sameVal_assume hO (ih _ _ _ hs tys vs h1 h2 h3)
-          fun _ => self hc.2 tys vs h1 h2 h3
+        exact fun tys vs h1 h2 h3 h4 => sameVal_assume hO (ih _ _ _ _ hs tys vs h1 h2 h3 h4)
+          fun _ => self hc.2 tys vs h1 h2 h3 nil
       · split at h
         · next hc =>
           simp only [Bool.and_eq_true] at hc
           obtain ⟨c', hs, rfl⟩ := Option.map_eq_some_iff.1 h
-          exact fun tys vs h1 h2 h3 => sameVal_assume hO (self hc.2 tys vs h1 h2 h3)
-            fun _ => ih _ _ _ hs tys vs h1 h2 h3
+          exact fun tys vs h1 h2 h3 h4 => sameVal_assume hO (self hc.2 tys vs h1 h2 h3 nil)
+            fun ht => ih _ _ _ _ hs tys vs h1 h2 h3 (pathH_snoc h4 ht)
         · cases h
     · next c a =>
       split at h
       · next hc =>
         simp only [Bool.and_eq_true] at hc
         obtain ⟨c', hs, rfl⟩ := Option.map_eq_some_iff.1 h
-        exact fun tys vs h1 h2 h3 => sameVal_implies hO (ih _ _ _ hs tys vs h1 h2 h3)
-          fun _ => self hc.2 tys vs h1 h2 h3
+        exact fun tys vs h1 h2 h3 h4 => sameVal_implies hO (ih _ _ _ _ hs tys vs h1 h2 h3 h4)
+          fun _ => self hc.2 tys vs h1 h2 h3 nil
       · split at h
         · next hc =>
           simp only [Bool.and_eq_true] at hc
           obtain ⟨c', hs, rfl⟩ := Option.map_eq_some_iff.1 h
-          exact fun tys vs h1 h2 h3 => sameVal_implies hO (self hc.2 tys vs h1 h2 h3)
-            fun _ => ih _ _ _ hs tys vs h1 h2 h3
+          exact fun tys vs h1 h2 h3 h4 => sameVal_implies hO (self hc.2 tys vs h1 h2 h3 nil)
+            fun ht => ih _ _ _ _ hs tys vs h1 h2 h3 (pathH_snoc h4 ht)
         · cases h
     · split at h
       · obtain ⟨c', hs, rfl⟩ := Option.map_eq_some_iff.1 h
-        exact fun tys vs h1 h2 h3 => sameVal_propAssume hO (ih _ _ _ hs tys vs h1 h2 h3)
+        exact fun tys vs h1 h2 h3 h4 => sameVal_propAssume hO (ih _ _ _ _ hs tys vs h1 h2 h3 h4)
       · cases h
     · split at h
       · next hc =>
         obtain ⟨a, ha, rfl⟩ := Option.map_eq_some_iff.1 h
-        exact fun tys vs h1 h2 h3 => sameVal_and hO
-          ((list hc ha).imp fun _ _ h => h tys vs h1 h2 h3)
+        obtain ⟨t, ht, ha⟩ := Option.bind_eq_some_iff.1 ha
+        refine fun tys vs h1 h2 h3 h4 => sameVal_and_at hO ht
+          (fun e he => self (List.all_eq_true.1 hc e he) tys vs h1 h2 h3 nil) fun hb =>
+            ih _ _ _ _ ha tys vs h1 h2 h3 (pathH_append h4 fun f hf => ?_)
+        obtain ⟨d, hd, rfl⟩ := List.mem_map.1 hf
+        exact hb d hd
       · cases h
     · split at h
       · next hc =>
         obtain ⟨a, ha, rfl⟩ := Option.map_eq_some_iff.1 h
-        exact fun tys vs h1 h2 h3 => sameVal_or hO
-          ((list hc ha).imp fun _ _ h => h tys vs h1 h2 h3)
+        obtain ⟨t, ht, ha⟩ := Option.bind_eq_some_iff.1 ha
+        refine fun tys vs h1 h2 h3 h4 => sameVal_or_at hO ht
+          (fun e he => self (List.all_eq_true.1 hc e he) tys vs h1 h2 h3 nil) fun hb =>
+            ih _ _ _ _ ha tys vs h1 h2 h3 (pathH_append h4 fun f hf => ?_)
+        obtain ⟨d, hd, rfl⟩ := List.mem_map.1 hf
+        exact eval_not_false (hb d hd)
       · cases h
     · split at h
       · cases h
@@ -553,7 +649,9 @@ theorem stepIn_same {r : List (Id × Ty) → Expr → Option Expr}
           cases h
           simp only [Bool.and_eq_true] at hc
           obtain ⟨rfl, hop⟩ := view_strict (O := O) (P := P) hw
-          exact sameAt_op hO hK hGT hop hc.2 (list hc.1 ha)
+          obtain ⟨t, ht, ha⟩ := Option.bind_eq_some_iff.1 ha
+          exact sameAt_op hO hK hGT hop hc.2 (forall₂_set
+            (fun e he => sameAt_self hO hK hGT (List.all_eq_true.1 hc.1 e he)) ht (ih Γ Fs t a ha))
         · cases h
 termination_by p => p.length
 

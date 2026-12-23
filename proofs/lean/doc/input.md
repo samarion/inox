@@ -501,8 +501,13 @@ takes arguments that are the same to results that are (`same_results` in
   function types. Sets, bags and maps of function values, and datatypes with an
   equality of their own, aren't included.
 
-The facts of the path to the step (`holds`) aren't known inside of the term, only
-those of the types of the variables. Where functions are partial, the body of a
+The step may use the conditions of the conditionals, assumptions, implications,
+conjunctions and disjunctions around it, and the values that the lets around it
+bind, those inside of the term (`SameAt`, `dropPath`) and those outside of it. The
+rule `logic` takes the ones from outside of a let or a lambda only where they say
+something of the atoms of the step, directly or through other conditions
+(`outerFacts` in [`Simplified.lean`](../Inox/Simplified.lean)), as its cost is
+exponential in the atoms. Where functions are partial, the body of a
 quantifier that isn't a proposition must be one that never gets stuck
 (`unstuck`), because a step in an argument may turn a body that gets stuck into
 one that diverges.

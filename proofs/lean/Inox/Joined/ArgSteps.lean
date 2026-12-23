@@ -1022,6 +1022,26 @@ theorem sameVal_implies (hO : EvalOk O P) {E E' : Env} {c c' a a' : Expr}
   exact sameVal_if hO hc (fun h => sameVal_not hO (sameVal_not hO (ha h)))
     fun _ => sameVal_lit hO (T := .BooleanType) (v := .BoolV true) rfl (by rw [eval]) (by rw [eval])
 
+/-- A conjunction is a conditional on its first part. -/
+theorem eval_and_cons {E : Env} {e : Expr} {es : List Expr} (m : Int) :
+    eval O P true m E (.And (e :: es)) =
+      eval O P true m E (.IfExpr e (.And es) (.BooleanLiteral false)) := by
+  conv => lhs; rw [eval, eval_and]
+  conv => rhs; rw [eval]
+  cases eval_bool O P true m E e with
+  | Ok b => cases b <;> simp [eval]
+  | _ => rfl
+
+/-- A disjunction is a conditional on its first part. -/
+theorem eval_or_cons {E : Env} {e : Expr} {es : List Expr} (m : Int) :
+    eval O P true m E (.Or (e :: es)) =
+      eval O P true m E (.IfExpr e (.BooleanLiteral true) (.Or es)) := by
+  conv => lhs; rw [eval, eval_or]
+  conv => rhs; rw [eval]
+  cases eval_bool O P true m E e with
+  | Ok b => cases b <;> simp [eval]
+  | _ => rfl
+
 /-- Steps in the parts of a conjunction. -/
 theorem sameVal_and (hO : EvalOk O P) {E E' : Env} : ∀ {es es' : List Expr},
     List.Forall₂ (fun e e' => SameVal O P (fun m => eval O P true m E e)
@@ -1030,15 +1050,7 @@ theorem sameVal_and (hO : EvalOk O P) {E E' : Env} : ∀ {es es' : List Expr},
   | _, _, .nil => sameVal_lit hO (T := .BooleanType) (v := .BoolV true) rfl
       (by simp only [eval, eval_and]) (by simp only [eval, eval_and])
   | e :: es, e' :: es', .cons h t => by
-    have q : ∀ {E : Env} {e : Expr} {es : List Expr} (m : Int), eval O P true m E (.And (e :: es)) =
-        eval O P true m E (.IfExpr e (.And es) (.BooleanLiteral false)) := by
-      intro E e es m
-      conv => lhs; rw [eval, eval_and]
-      conv => rhs; rw [eval]
-      cases eval_bool O P true m E e with
-      | Ok b => cases b <;> simp [eval]
-      | _ => rfl
-    simp only [q]
+    simp only [eval_and_cons]
     exact sameVal_if hO h (fun _ => sameVal_and hO t)
       fun _ => sameVal_lit hO (T := .BooleanType) (v := .BoolV false) rfl (by rw [eval]) (by rw [eval])
 
@@ -1050,18 +1062,55 @@ theorem sameVal_or (hO : EvalOk O P) {E E' : Env} : ∀ {es es' : List Expr},
   | _, _, .nil => sameVal_lit hO (T := .BooleanType) (v := .BoolV false) rfl
       (by simp only [eval, eval_or]) (by simp only [eval, eval_or])
   | e :: es, e' :: es', .cons h t => by
-    have q : ∀ {E : Env} {e : Expr} {es : List Expr} (m : Int), eval O P true m E (.Or (e :: es)) =
-        eval O P true m E (.IfExpr e (.BooleanLiteral true) (.Or es)) := by
-      intro E e es m
-      conv => lhs; rw [eval, eval_or]
-      conv => rhs; rw [eval]
-      cases eval_bool O P true m E e with
-      | Ok b => cases b <;> simp [eval]
-      | _ => rfl
-    simp only [q]
+    simp only [eval_or_cons]
     exact sameVal_if hO h
       (fun _ => sameVal_lit hO (T := .BooleanType) (v := .BoolV true) rfl (by rw [eval]) (by rw [eval]))
       fun _ => sameVal_or hO t
+
+/-- A step in a part of a conjunction, where the parts before it are true. -/
+theorem sameVal_and_at (hO : EvalOk O P) {E : Env} {a a' : Expr} : ∀ {es : List Expr} {i : Nat},
+    es[i]? = some a →
+    (∀ e ∈ es, SameVal O P (fun m => eval O P true m E e) (fun m => eval O P true m E e)) →
+    ((∀ e ∈ es.take i, ∃ m, eval O P true m E e = .Ok (.BoolV true)) →
+      SameVal O P (fun m => eval O P true m E a) (fun m => eval O P true m E a')) →
+    SameVal O P (fun m => eval O P true m E (.And es)) (fun m => eval O P true m E (.And (es.set i a')))
+  | [], _, h, _, _ => by simp at h
+  | e :: es, 0, h, hs, ha => by
+    simp only [List.getElem?_cons_zero, Option.some.injEq] at h
+    subst h
+    exact sameVal_and hO (.cons (ha (by simp)) (List.forall₂_same.2 fun e he => hs e (.tail _ he)))
+  | e :: es, i + 1, h, hs, ha => by
+    simp only [List.set_cons_succ, eval_and_cons]
+    refine sameVal_if hO (hs e (.head _)) (fun ht => ?_)
+      fun _ => sameVal_lit hO (T := .BooleanType) (v := .BoolV false) rfl (by rw [eval]) (by rw [eval])
+    refine sameVal_and_at hO (by simpa using h) (fun e he => hs e (.tail _ he)) fun hb => ha ?_
+    intro d hd
+    rcases List.mem_cons.1 (List.take_succ_cons ▸ hd) with rfl | hd
+    · exact ht
+    · exact hb d hd
+
+/-- A step in a part of a disjunction, where the parts before it are false. -/
+theorem sameVal_or_at (hO : EvalOk O P) {E : Env} {a a' : Expr} : ∀ {es : List Expr} {i : Nat},
+    es[i]? = some a →
+    (∀ e ∈ es, SameVal O P (fun m => eval O P true m E e) (fun m => eval O P true m E e)) →
+    ((∀ e ∈ es.take i, ∃ m, eval O P true m E e = .Ok (.BoolV false)) →
+      SameVal O P (fun m => eval O P true m E a) (fun m => eval O P true m E a')) →
+    SameVal O P (fun m => eval O P true m E (.Or es)) (fun m => eval O P true m E (.Or (es.set i a')))
+  | [], _, h, _, _ => by simp at h
+  | e :: es, 0, h, hs, ha => by
+    simp only [List.getElem?_cons_zero, Option.some.injEq] at h
+    subst h
+    exact sameVal_or hO (.cons (ha (by simp)) (List.forall₂_same.2 fun e he => hs e (.tail _ he)))
+  | e :: es, i + 1, h, hs, ha => by
+    simp only [List.set_cons_succ, eval_or_cons]
+    refine sameVal_if hO (hs e (.head _))
+      (fun _ => sameVal_lit hO (T := .BooleanType) (v := .BoolV true) rfl (by rw [eval]) (by rw [eval]))
+      fun ht => ?_
+    refine sameVal_or_at hO (by simpa using h) (fun e he => hs e (.tail _ he)) fun hb => ha ?_
+    intro d hd
+    rcases List.mem_cons.1 (List.take_succ_cons ▸ hd) with rfl | hd
+    · exact ht
+    · exact hb d hd
 
 end
 
