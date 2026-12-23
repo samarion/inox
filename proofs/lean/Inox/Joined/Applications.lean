@@ -1839,21 +1839,6 @@ variable (R : InputRead) (r : TermSteps) (L : Link) (bs : List Binding)
 /-! What a link assumes of the results of calls (`Link.ur`, `Link.rf`) and the solution that it
 carries (`Link.inBs`) don't matter for the checks of its lambdas. -/
 
-mutual
-theorem argN_refs : ∀ T : Ty, ({ L with ur := u, rf := f } : Link).argN R T = L.argN R T
-  | .RefinementType _ T _ => by simp only [Link.argN, argN_refs T]
-  | .TupleType Ts => by simp only [Link.argN, argNs_refs Ts]
-  | .SetType E => by simp only [Link.argN, argN_refs E]; rfl
-  | .MapType A B => by simp only [Link.argN, argN_refs B]; rfl
-  | .FunctionType _ _ | .ADTType _ _ | .IntegerType | .BooleanType | .UnitType | .CharType
-  | .RealType | .StringType | .BVType _ _ | .FPType _ _ | .RoundingModeType | .TypeParameter _
-  | .BagType _ | .PropType | .PiType _ _ | .SigmaType _ _ => by simp only [Link.argN]; rfl
-
-theorem argNs_refs : ∀ Ts : List Ty, ({ L with ur := u, rf := f } : Link).argNs R Ts = L.argNs R Ts
-  | [] => by simp only [Link.argNs]
-  | T :: Ts => by simp only [Link.argNs, argN_refs T, argNs_refs Ts]
-end
-
 theorem laTy_refs : ({ L with ur := u, rf := f } : Link).laTy R = L.laTy R := by
   have h : ({ L with ur := u, rf := f } : Link).capTy R = L.capTy R := by
     funext T; simp only [Link.capTy, argN_refs]; rfl
@@ -10348,8 +10333,8 @@ theorem guardUp_link {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L
   -- where the guard holds of a value `w` of the sort, `w` is the lowering of a value of `T`
   have hlow : ∀ w, HasV (dataOf r) w T' →
       (∀ u, HasV (dataOf r) u T' → trV (dataOf r) u = trV (dataOf r) w → u = w) →
-      typingGS (dataOf r) O R.program (L.sig R).cmap (L.fnCodes O cd R (codesT O R.program cd) T)
-        (.Env [] []) k1 T [w] =
+      typingGB (L.opn R g0) (dataOf r) O R.program (L.sig R).cmap
+        (L.fnCodes O cd R (codesT O R.program cd) T) (.Env [] []) k1 T [w] =
         .Ok (.BoolV true) → ∀ E, env_types E = [] → ∃ v, O.has_type R.program E v T = true ∧
           VR (L.sig R).cmap (codesT O R.program cd) v w := by
     intro w _ hinj hb E hE
@@ -11712,7 +11697,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
     · exact ⟨(L0.withRefs R r).withInBs bs, (linkCheckAt_inBs R r _ bs).trans h,
         (withRefs_refinements (R := R) (r := r) L0).symm,
         (withRefs_ctors (R := R) (r := r) L0).symm, rfl, rfl,
-        .inr (withRefs_ur (R := R) (r := r) L0),
+        .inr ((withRefs_ur (R := R) (r := r) L0).trans (refsOf_inBs R _ bs).symm),
         rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
         rfl, .inr rfl, (congrArg (fun l => Link.sig l R) hA).trans rfl, rfl, rfl, rfl, rfl⟩
   -- the solution that the graph reads the types of the typing symbols at (`Link.tysD`)
@@ -12490,7 +12475,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
       have hb := @of_decide_eq_true _ (Classical.propDecidable _) hb
       obtain ⟨v', htr, hat⟩ := hb
       obtain ⟨u, hut, huk⟩ := (typingAt_iff (show (primK b0).noFn = true by cases b0 <;> rfl)).mp
-        (hat.resolve_right fun ⟨_, _, _, ho, _⟩ => absurd ho.1 (by simp [refChainB_isFnTy hrs]))
+        (hat.resolve_right fun ⟨_, _, _, _, ho, _⟩ => absurd ho.1 (by simp [refChainB_isFnTy hrs]))
       have hu := witV0_of_has hO (refChainB_kept hrs) (refChain_types hO hTW T b0 rs hrs hut).1
       obtain rfl : v' = u := vk_primLike_eq (primK_primLike b0) huk
       obtain rfl := trV_inj_kept hu hv htr
@@ -12847,8 +12832,8 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
       · rw [h0] at hr
         intro c g ks k hu hg
         refine ⟨fun ts hts => uguard_total hts fun t _ g k T hf =>
-          ⟨_, _, tysGraph_appGraph htys t g k T hf⟩, fun fuel vs v hHas hv => ?_⟩
-        obtain ⟨bs, hbs, hp, hof, hgd⟩ := ref_holds (cd := cd) hO _hRsp hTW hCC.1 hgt
+          ⟨_, _, _, tysGraph_appGraph htys t g k T hf⟩, fun fuel vs v hHas hv => ?_⟩
+        obtain ⟨bs, hbs, hp, hof, hgd⟩ := ref_holds (cd := cd) hO _hRsp hTW hCC.1 hgtc
           (cloSorts_spec hψ (cloSorts_ok L R)) hit hυ
           hψ hDo hdm hC.ctorInj h0 (fun _ _ _ _ _ _ t _ g k T hf => tysGraph_appGraph htys t g k T hf)
           f xs y pred hr c g ks k hu hg fuel vs v hHas hv
@@ -13797,7 +13782,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
         obtain ⟨-, u', hvku, B', -, hev⟩ := lowers_eval0 hO hTW hF hC hGf hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS rfl 0
           (Inox.Lowered.lower_lowers 1000 hl) _ _ _ hEnv 0 (le_refl _) _ (hu _ _ 0)
         have hG := typingD_graph (cd := cd) (O := O) (C := codesT O R.program cd) (D := dataOf r) htysA h0 hf
-        rw [hinBs] at hG
+        rw [hinBs, ← typingGB_open] at hG
         exact ⟨max (max 0 B') 1, fun m hm => typingGB_call hG (by omega)
           (hev m (by omega)) ((vk_of_symKind hkk
             ((codesAtTy_link hO hTW).vk hkT hut hvku)).imp fun _ h => ⟨h.1, _, hut, h.2⟩)⟩
@@ -14409,7 +14394,8 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
     fun bs hb hwf => ?_, ⟨L, hlinkL, rfl, by
       have hFC : L0.fnCodes O (linkCd O R.program) R = L.fnCodes O cd R := by
         rcases hLL with rfl | rfl <;> rfl
-      rw [hLcm, hLtys, hFC]; exact tysGraph_appGraph htys, by
+      have hOp : L0.opn R = L.opn R := by rcases hLL with rfl | rfl <;> rfl
+      rw [hLcm, hLtys, hFC, hOp]; exact tysGraph_appGraph htys, by
       have hCT : linkCT O (linkCd O R.program) R L0 = linkCT O cd R L := by
         rcases hLL with rfl | rfl <;> rfl
       have hCd : CodeTy O R L0 = CodeTy O R L := by rcases hLL with rfl | rfl <;> rfl
@@ -14655,8 +14641,13 @@ theorem sig_interps (R : InputRead) (is : List Interpretation) (L : Link) :
 theorem invLowFn_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
     invLowFn { R with interps := is } r L = invLowFn R r L := rfl
 
+theorem refPar_interps (R : InputRead) (is : List Interpretation) (L : Link) :
+    L.refPar { R with interps := is } = L.refPar R := by
+  funext a T; simp only [Link.refPar, argC_interps]; rfl
+
 theorem refsOf_interps (R : InputRead) (is : List Interpretation) (L : Link) :
-    L.refsOf { R with interps := is } = L.refsOf R := rfl
+    L.refsOf { R with interps := is } = L.refsOf R := by
+  unfold Link.refsOf; simp only [refPar_interps]; rfl
 
 theorem funCheck_interps (S : LSig) (R : InputRead) (is : List Interpretation) :
     funCheck S { R with interps := is } = funCheck S R := rfl

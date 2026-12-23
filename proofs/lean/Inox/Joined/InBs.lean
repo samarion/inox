@@ -146,6 +146,11 @@ end
 theorem argC_inBs : (L.withInBs bs).argC R = L.argC R := by
   funext T; simp only [Link.argC, argN_inBs]
 
+theorem refsOf_inBs : (L.withInBs bs).refsOf R = L.refsOf R := by
+  have h : (L.withInBs bs).refPar R = L.refPar R := by
+    funext a T; simp only [Link.refPar, argC_inBs]; rfl
+  unfold Link.refsOf; simp only [h]; rfl
+
 theorem appCheckL_inBs : appCheckL R r (L.withInBs bs) = appCheckL R r L := by
   funext x g
   unfold appCheckL appCheckT appCheck

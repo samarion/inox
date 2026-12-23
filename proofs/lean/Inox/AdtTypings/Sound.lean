@@ -10,7 +10,7 @@ environment of these variables (`adtOk_of_forall₂`).
 -/
 
 namespace Inox.AdtTypings
-open Inox.Semantics Inox.Bridge Logos
+open Inox.Semantics Inox.Bridge Inox.Joined Logos
 
 /-- A relation of the values to the types of the variables `Γ` relates the value and the type of
 the first of them that is named `x`. -/
