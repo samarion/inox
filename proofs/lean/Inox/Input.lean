@@ -748,13 +748,13 @@ def encField (N : Names) : Ty → Option Ty → Ty
 def argsIn (Ts : List Ty) : List (List Ty) :=
   (Ts.flatMap partsTy).filterMap fun | .FunctionType ts _ => some ts | _ => none
 
-/-- The datatypes whose fields hold bags. -/
-def bagDatas (ds : List Data) : List Id :=
+/-- The datatypes whose fields hold bags, or values of the datatypes `seeds`, with these. -/
+def bagDatas (ds : List Data) (seeds : List Id) : List Id :=
   go ds.length []
 where
   go : Nat → List Id → List Id
     | 0, l => l
-    | n + 1, l => go n ((ds.filter fun d => d.ctors.any fun (_, fs) => fs.any fun (_, T) =>
+    | n + 1, l => go n ((ds.filter fun d => seeds.contains d.name || d.ctors.any fun (_, fs) => fs.any fun (_, T) =>
         (partsTy T).any fun
           | .BagType _ => true
           | .ADTType s _ => l.contains s
@@ -895,7 +895,10 @@ def readInput (certificate : Sexp) (names : Option Names := none) : Read :=
   let cout : Ctx := ⟨tout.unints same, used, none, fun _ => none⟩
   let datas := datasOf cin definitions
   let I := innerOf datas
-  let withBags := bagDatas datas
+  -- the datatypes with type parameters and an invariant are read as those with bags: predicates of
+  -- refined types can't call their invariants, which are functions with type parameters
+  let withBags := bagDatas datas (((invsOf cin definitions).map (tin.id ·.1)).filter fun s =>
+    datas.any fun d => d.name == s && !d.tparams.isEmpty)
   let ann := annotate N tin tout
   -- the function that the encoder of merges of maps calls, and the function that it calls
   let merge : Option (Id × Id) :=
@@ -1599,10 +1602,11 @@ def topsOf (R : Read) : List Ty :=
   addTys (addTys args [.IntegerType]) R.elems ++ [.TypeParameter ""]
 
 /-- The input with a call of each function that it reaches with type parameters, at these: its coverage then
-has the entry of the function at every type (`polyOf`). -/
+has the entry of the function at every type (`polyOf`). It reaches the invariants of its sorts, at the
+types of the values that it constructs. -/
 def Read.withGenerics (R : Read) : Read :=
   { R with calls := R.calls ++ (go (R.funs.length + 1) (names (R.calls ++
-      (R.funs.filter (·.tparams.isEmpty)).flatMap (·.calls)))).filterMap fun f =>
+      (R.funs.filter (·.tparams.isEmpty)).flatMap (·.calls)) ++ R.invs.map (·.2))).filterMap fun f =>
     (R.funs.find? (·.name == f)).bind fun f =>
       if f.tparams.isEmpty then none else some (f.name, f.tparams.map .TypeParameter) }
 where

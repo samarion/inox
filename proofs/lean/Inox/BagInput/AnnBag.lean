@@ -100,15 +100,10 @@ theorem elemsAt_erase (hel : elemsOk C.plain = true) (i : Nat) : erase (elemsAt 
     exact tyEq_eq this.1.1.1.1.2
   · exact (elemsAt_ge h).1
 
-/-- The sorts of the input satisfy `EqSorts`, from `fitCheck`. -/
+/-- The sorts of the input satisfy `EqSorts`, from `fitBase`. -/
 theorem fitBase_eqSorts {R0 : InputRead} (hf : fitBase C R0 = true) :
     EqSorts C R0.sorts (eq_sorts R0.ctors R0.sorts true) := by
   simp only [fitBase, Bool.and_eq_true] at hf
-  exact eqSortsCheck_sound hf.2
-
-theorem fitCheck_eqSorts {R0 : InputRead} (hf : fitCheck C R0 = true) :
-    EqSorts C R0.sorts (eq_sorts R0.ctors R0.sorts true) := by
-  simp only [fitCheck, Bool.and_eq_true] at hf
   exact eqSortsCheck_sound hf.2
 
 /-- The part of the hook of a closure without type bindings on the signature, as for pure

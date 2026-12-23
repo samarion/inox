@@ -5405,10 +5405,12 @@ def encodedInput (certificate : Sexp) : Sexp :=
     let sdefs := match tp0 with
       | some t0 => sdefs.map fun d => if ofEncoder d then rename t0 d else d
       | none => sdefs
-    -- the invariant of a datatype that is a function of one parameter of the same body
+    -- the invariant of a datatype of an encoder that is a function of one parameter of the same body. Those
+    -- of the datatypes of the input are read as they are in the input
     let sdefs := sdefs.map fun
       | d@(.expr [.atom "datatype-invariant",
           .expr [.atom "par", tps, .atom p, .expr (.atom sort :: _), body]]) =>
+        if !made.contains sort then d else
         match sdefs.findSome? (fun
           | .expr [.atom _, .expr [.atom "par", tps', .expr [.atom f, .expr [.expr [.atom p', _]], _, b]]] =>
             if tps' == tps && p' == p && b == body then some f else none
