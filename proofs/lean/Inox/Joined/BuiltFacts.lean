@@ -164,13 +164,14 @@ section
 variable [FunTyping] {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link}
 
 /-- **The body of a function has the value that the graph answers**: where the graph of the query answers
-a call of a function of `Q.ans` whose results are of a kind whose equality is kept, in a plain type,
+a call of a function of `Q.ans` whose results are scalars or of a kind whose equality is kept, in a plain type,
 the body of the function has the same value there. -/
 theorem QuotBase.body_eq {E : Bool → Id → Bool} {Q : Quots} {es : List Id} {F : Value → Prop}
     (H : QuotBase E O R r L Q es F) (hO : O.Sound) (hTW : O.TypingWF R.program) {g : Id}
     (hg : Q.ans.contains g = true) {n : Int} {vs' : List Value} {w : Value}
     (hc : fcall (linkGraph E O R r L Q es F) O (linkProgram R r L) n g [] [] vs' = .Ok w)
-    (hk : ∀ f o ks k, (L.sig R).funs f o = some (g, ks, k) → repKind es.contains k = true) {U : Ty}
+    (hk : ∀ f o ks k, (L.sig R).funs f o = some (g, ks, k) → (repKind es.contains k || k.eqB .prim) = true)
+    {U : Ty}
     (hU : plainQField (plainDatas (dataOf r)) U = true) (hw : HasV (dataOf r) w U)
     (hb : ∀ params body bs m v', Inox.Encoded.FunIn g [] params body (linkProgram R r L) →
       bind_all params vs' = .Ok bs →
@@ -180,7 +181,12 @@ theorem QuotBase.body_eq {E : Bool → Id → Bool} {Q : Quots} {es : List Id} {
       bind_all params vs' = .Ok bs ∧ ∀ m', m ≤ m' →
         feval (linkGraph E O R r L Q es F) O (linkProgram R r L) m' (.Env [] bs) body = .Ok w := by
   obtain ⟨f, o, ks, k, v, params, body, bs, h1, h2, h3, h4, h5, v', m, h6, h7⟩ := H.body hO hTW hg hc
-  cases lowered_unique H.hyps H.plain (hk _ _ _ _ h1) h4 h5 h6 hU hw (hb _ _ _ _ _ h2 h3 (h7 m (Int.le_refl _)))
+  have hwv : w = v' := by
+    rcases Bool.or_eq_true_iff.mp (hk _ _ _ _ h1) with hk | hk
+    · exact lowered_unique H.hyps H.plain hk h4 h5 h6 hU hw (hb _ _ _ _ _ h2 h3 (h7 m (Int.le_refl _)))
+    · cases LK.eqB_eq _ _ hk
+      exact h5.2.trans h6.2.symm
+  cases hwv
   exact ⟨params, body, bs, m, h2, h3, h7⟩
 
 /-- **The equations of the functions hold with the answers of the graph** (`AnswerOk`): the equation of a
