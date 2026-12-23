@@ -1023,8 +1023,8 @@ theorem erase_tyOf {R : InputRead} (hR : R.funTysOk = true) {x : Id} {T : Ty}
   cases hl : R.funTys.lookup x with
   | none => rfl
   | some T' =>
-    simp only [hl] at h1
-    rw [Option.getD_some, ← erase_varTy, Inox.Lowered.tyEq_eq 100 _ _ h1]
+    simp only [hl, Bool.and_eq_true] at h1
+    rw [Option.getD_some, ← erase_varTy, Inox.Lowered.tyEq_eq 100 _ _ h1.1]
 
 /-- The lowering of the value of a path of the input along its type is the value down the path of
 selections of `selPathOf` from the lowering of the value of its variable along the type of the
