@@ -267,8 +267,8 @@ def linkedWhy [ByResults] (n : Nat) (certificate : Logos.Sexp) (checked : Checke
   let ws := witDiffs R r L0
   let R := R.addVarsL ws
   let L := L0.addWits ws
-  -- the link of the steps as they are read, first, to give up early
-  if !(R.funTysOk && linkedCheck R r L) then none else
+  -- the link of the steps with their functions that never get stuck marked, first, to give up early
+  if !(R.funTysOk && linkedCheck R (markSafe R r L) L) then none else
   arm ((choicesOf R r L).any fun r' => rulesCheck R r' L && linkedCheck R r' L &&
       r'.guards.all (L.guardSyms R r').contains)
     "the input has no solution"

@@ -67,6 +67,38 @@ end
 variable [FunTyping] [FunCodes] {G : Graph} {O : Oracle} {P : Program} {D : List Data}
   {S : List Sig} {Γ : List (Id × Ty)} {env : Env}
 
+/-- The quantifier is one of the fragment: of parameters of `QBinder` of distinct names, over a
+Boolean. -/
+def CondAll.typed (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (c : CondAll) : Bool :=
+  formulaCheck D S Γ (.Forall (c.ps.map fun p => .Param p.1 p.2) c.body)
+
+theorem CondAll.typed_spec (hD : DataOk D) (hF : FoData D) {c : CondAll} (h : c.typed D S Γ = true) :
+    (∀ p ∈ c.ps, QBinder D S p.1 p.2) ∧ (c.ps.map Prod.fst).Nodup ∧
+      HasTy D S (c.ps ++ Γ) c.body .BooleanType := by
+  have h := formula_sound hD hF S Γ _ h
+  generalize hf : Expr.Forall _ _ = f at h
+  cases h with
+  | leaf h => subst hf; cases h
+  | @forall_ x T b hB hb =>
+    injection hf with h1 h2
+    have := congrArg paramPairs h1
+    rw [paramPairs_map] at this
+    rw [this, h2]
+    exact ⟨by simpa [paramPairs] using hB, by simp [paramPairs], hb⟩
+  | foralls hne hB hn hb =>
+    injection hf with h1 h2
+    have := congrArg paramPairs h1
+    rw [paramPairs_map, paramPairs_map] at this
+    rw [this, h2]
+    exact ⟨hB, hn, hb⟩
+
+theorem CondAll.typed_of_check (hD : DataOk D) {c : CondAll}
+    (h : (dataCheck D && c.typed D S Γ) = true) :
+    (∀ p ∈ c.ps, QBinder D S p.1 p.2) ∧ (c.ps.map Prod.fst).Nodup ∧
+      HasTy D S (c.ps ++ Γ) c.body .BooleanType :=
+  have h := Bool.and_eq_true_iff.mp h
+  CondAll.typed_spec hD (foData_of_check h.1) h.2
+
 /-- The conditions of the quantifier, as terms. -/
 def CondAll.guards (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (c : CondAll) :
     List SmtTerm :=
@@ -76,9 +108,7 @@ def CondAll.guards (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (c : Co
 def CondAll.Ok (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List Sig)
     (Γ : List (Id × Ty)) (env : Env) (c : CondAll) : Prop :=
   (∃ p ∈ c.conds, (∃ e', QTy D S Γ p.1 e') ∧ ∃ n, feval G O P n env p.1 = .Ok (.BoolV p.2)) ∨
-    ((∀ p ∈ c.ps, QBinder D S p.1 p.2) ∧ (c.ps.map Prod.fst).Nodup ∧
-      HasTy D S (c.ps ++ Γ) c.body .BooleanType ∧
-      asmC G O P env (c.ps.map fun p => .Param p.1 p.2) c.body = some true)
+    asmC G O P env (c.ps.map fun p => .Param p.1 p.2) c.body = some true
 
 omit [FunTyping] [FunCodes] in
 theorem CondAll.Ok.unless {c : CondAll} {e : Expr} {b : Bool} (h : c.Ok G O P D S Γ env) :
@@ -123,9 +153,7 @@ theorem CondAll.Ok.guards (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (h
     (hc : ∀ n, CallsOk G O P D S n M) (hV : VarsOk D Γ env M) {c : CondAll}
     (h : c.Ok G O P D S Γ env) :
     (∃ g ∈ c.guards D S Γ, __smtx_model_eval M g = SmtValue.Boolean true) ∨
-      ((∀ p ∈ c.ps, QBinder D S p.1 p.2) ∧ (c.ps.map Prod.fst).Nodup ∧
-      HasTy D S (c.ps ++ Γ) c.body .BooleanType ∧
-        asmC G O P env (c.ps.map fun p => .Param p.1 p.2) c.body = some true) := by
+      asmC G O P env (c.ps.map fun p => .Param p.1 p.2) c.body = some true := by
   refine h.imp_left fun ⟨p, hp, ⟨e', hq⟩, n, he⟩ => ⟨_, List.mem_map_of_mem hp, ?_⟩
   have hev : __smtx_model_eval M (tr D S Γ p.1) = .Boolean p.2 := by
     rw [tr_of_q hq]
@@ -144,37 +172,19 @@ theorem condAlls_sound (hO : O.Sound) : ∀ (e : Expr), (∃ e', QTy D S Γ e e'
   cases e
   case PropAssume p b =>
     obtain ⟨_, hq⟩ := hq
-    obtain ⟨hp, hb⟩ : (∀ ps q, p = .Forall ps q → CondAll.Ok G O P D S Γ env
-        { ps := paramPairs ps, body := q }) ∧
-        ((∃ b', QTy D S Γ b b') ∧ ∃ v, feval G O P n env b = .Ok v) := by
+    have hp : ∀ ps q, p = .Forall ps q → CondAll.Ok G O P D S Γ env
+        { ps := paramPairs ps, body := q } := by
+      rintro ps q rfl
+      refine .inr ?_
+      rw [map_paramPairs]
+      exact (Inox.FMono.feval_assume_inv hO he).1
+    have hb : (∃ b', QTy D S Γ b b') ∧ ∃ v, feval G O P n env b = .Ok v := by
+      refine ⟨?_, v, Inox.FMono.feval_propAssume_body he⟩
       cases hq with
       | leaf h =>
         cases h with
-        | @assumeAll _ x T q _ _ hB hq _ hb =>
-          obtain ⟨hasm, he⟩ := Inox.FMono.feval_assume_inv hO he
-          refine ⟨fun ps' q' h => ?_, ⟨b, .leaf hb⟩, v, he⟩
-          cases h
-          exact .inr ⟨by simpa [paramPairs] using hB, by simp [paramPairs], hq, hasm⟩
-        | assumeAlls hl hB hn hq _ hb =>
-          obtain ⟨hasm, he⟩ := Inox.FMono.feval_assume_inv hO he
-          refine ⟨fun ps' q' h => ?_, ⟨b, .leaf hb⟩, v, he⟩
-          cases h
-          rw [paramPairs_map]
-          exact .inr ⟨hB, hn, hq, hasm⟩
-      | assumeQ hF hb =>
-        obtain ⟨hasm, he⟩ := Inox.FMono.feval_assume_inv hO he
-        refine ⟨fun ps' q' h => ?_, ⟨_, hb⟩, v, he⟩
-        cases h
-        generalize hf : Expr.Forall _ _ = f at hF
-        cases hF with
-        | leaf h => subst hf; cases h
-        | @forall_ x T b' hB hb =>
-          cases hf
-          exact .inr ⟨by simpa [paramPairs] using hB, by simp [paramPairs], hb, hasm⟩
-        | foralls hne hB hn hb =>
-          cases hf
-          rw [paramPairs_map]
-          exact .inr ⟨hB, hn, hb, hasm⟩
+        | assumeAll _ _ _ hb | assumeAlls _ _ _ _ _ hb | assumeP _ hb => exact ⟨b, .leaf hb⟩
+      | assumeQ _ hb => exact ⟨_, hb⟩
     unfold condAlls at hc
     rcases List.mem_append.mp hc with hc | hc
     · split at hc

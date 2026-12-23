@@ -500,7 +500,7 @@ theorem failO_ok (hcall : CallOk G O P D S call) {Γ : List (Id × Ty)} {e : Exp
     obtain ⟨n, v, hv⟩ := hval
     simp only [failO]
     exact ihb hE hV hwf hC hVars ⟨n, v, (Inox.FMono.feval_propAssume_inv hO hv).2⟩
-  | assumeAlls _ _ _ _ _ _ _ ihb =>
+  | assumeAlls _ _ _ _ _ _ _ ihb | assumeP _ _ ihb =>
     intro env M hE hV hwf hC hVars hval
     obtain ⟨n, v, hv⟩ := hval
     simp only [failO]

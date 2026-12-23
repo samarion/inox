@@ -160,15 +160,15 @@ def forallOf : Expr → Option Expr
   | .Forall qs q | .PropAssume (.Forall qs q) (.BooleanLiteral true) => some (.Forall qs q)
   | _ => none
 
-/-- The assumption of `p` around `b`: a `PropAssume` of a quantifier (`forallOf`), which is a
-proposition, and an `Assume` of another condition. -/
-def assumeOf (p b : Expr) : Expr :=
+/-- The assumption of `p` around `b`: a `PropAssume` of a quantifier (`forallOf`) or of another
+proposition (`BackHints.propE`), and an `Assume` of a condition that is a Boolean. -/
+def assumeOf (al : BackHints) (p b : Expr) : Expr :=
   match forallOf p with
   | some q => .PropAssume q b
-  | none => .Assume p b
+  | none => if al.propE p then .PropAssume p b else .Assume p b
 
 /-- The assumptions of the conjuncts `ps`, in turn, around `b` (`assumeOf`). -/
-def assumeEach (ps : List Expr) (b : Expr) : Expr := ps.foldr assumeOf b
+def assumeEach (al : BackHints) (ps : List Expr) (b : Expr) : Expr := ps.foldr (assumeOf al) b
 
 /-- Whether `p` says that a quantifier holds (`forallOf`). -/
 def isForall (p : Expr) : Bool := (forallOf p).isSome
@@ -176,7 +176,7 @@ def isForall (p : Expr) : Bool := (forallOf p).isSome
 mutual
 /-- The expression that the term `t` is read as. A term outside the fragment is read as `Error`,
 which no check accepts. An assumption is read from its mark (`markAssumes` of
-`Inox/Terms.lean`), as a `PropAssume` where it says that a quantifier holds (`forallOf`), and as
+`Inox/Terms.lean`), as a `PropAssume` where it says that a proposition holds (`assumeOf`), and as
 the assumptions of its conjuncts in turn where it is a conjunction of which one is (`assumeEach`),
 and `mod` as `Modulo`, which is `Remainder` on integers. A constant of `gl` is read as a call of the
 function of no parameters of its name, and a call of a function of `al` as the application of its
@@ -188,12 +188,12 @@ def backG (tl : List native_String) (al : BackHints) (gl : List native_String) :
   | .ite (.xor c (.Boolean false)) a _ =>
     match backG tl al gl c with
     | .And es =>
-      if es.any isForall then assumeEach es (backG tl al gl a)
+      if es.any isForall then assumeEach al es (backG tl al gl a)
       else .Assume (.And es) (backG tl al gl a)
     | .PropAnd es =>
-      if es.any isForall then assumeEach es (backG tl al gl a)
-      else .Assume (.PropAnd es) (backG tl al gl a)
-    | p => assumeOf p (backG tl al gl a)
+      if es.any isForall then assumeEach al es (backG tl al gl a)
+      else .PropAssume (.PropAnd es) (backG tl al gl a)
+    | p => assumeOf al p (backG tl al gl a)
   -- a variable of a `let` (`markVar` of `Inox/Terms.lean`), whose value is marked with its name
   | .ite (.xor (.eq (.String x) (.String _)) (.Boolean true)) _ _ => .Variable (idOf x)
   -- the body of a `let` (`markBody`), marked with its variables, whose values are those of
@@ -935,7 +935,7 @@ def infer (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → Optio
   | .Assume p b =>
     if infer D S Γ p = some .bool then infer D S Γ b else none
   | .PropAssume p b =>
-    if inferForall D S Γ p then infer D S Γ b else none
+    if !trackB D S Γ p || inferForall D S Γ p then infer D S Γ b else none
   | .Let x a b =>
     match infer D S Γ a with
     | some k =>
@@ -1948,6 +1948,8 @@ private theorem infer_sound_propAssume (hF : FoData D) (S : List Sig) (Γ : List
   simp only [infer] at h
   split at h
   · rename_i hf
+    rcases Bool.or_eq_true_iff.mp hf with hf | hf
+    · exact .assumeP (by simpa using hf) (ih.sInfer Γ b (by simp) k h)
     rcases inferForall_spec hF hf with ⟨x, T, q, rfl, hB, hq, hsq⟩ | ⟨ps, q, rfl, hne, hB, hn, hq, hsq⟩
     · have : sizeOf q < sizeOf (Expr.PropAssume (.Forall [.Param x T] q) b) := by
         simp only [Expr.PropAssume.sizeOf_spec, Expr.Forall.sizeOf_spec]; omega
@@ -3084,17 +3086,31 @@ def isBoolTy : Ty → Bool
 theorem isBoolTy_eq {T : Ty} (h : isBoolTy T = true) : T = .BooleanType := by
   cases T <;> simp [isBoolTy] at h ⊢
 
+/-- Whether the body of the quantifier `p` can't get stuck where the facts `Φ` hold (`FSafeF`). -/
+def fsafeFB (D : List Data) (S : List Sig) (Φ : List (Expr × Bool)) (Γ : List (Id × Ty)) :
+    Expr → Bool
+  | .Forall ps b =>
+    safeP D S (factsUnder ((paramPairs ps).map Prod.fst) Φ) (paramPairs ps ++ Γ) b
+  | _ => true
+
+theorem fsafeFB_spec {D : List Data} {S : List Sig} {Φ : List (Expr × Bool)} {Γ : List (Id × Ty)}
+    {p : Expr} (h : fsafeFB D S Φ Γ p = true) : FSafeF D S Φ Γ p := by
+  cases p <;> simp_all [fsafeFB, FSafeF]
+
 mutual
-/-- `e` is a proposition of the fragment (`PTy`), which calls predicates where `pc` is set. -/
-def pinfer (D : List Data) (S : List Sig) (pc : Bool) (Γ : List (Id × Ty)) : Expr → Bool
-  | .Forall ps q => formulaCheck D S Γ (.Forall ps q) && fsafeB D S Γ (.Forall ps q) &&
+/-- `e` is a proposition of the fragment (`PTyF`) where the facts `Φ` hold, which calls predicates
+where `pc` is set. -/
+def pinferF (D : List Data) (S : List Sig) (pc : Bool) (Φ : List (Expr × Bool))
+    (Γ : List (Id × Ty)) : Expr → Bool
+  | .Forall ps q => formulaCheck D S Γ (.Forall ps q) && fsafeFB D S Φ Γ (.Forall ps q) &&
       qNoReal (tr D S Γ (.Forall ps q))
-  | .PropAnd es => pinferAll D S pc Γ es
-  | .PropOr es => pinferAll D S pc Γ es
-  | .PropNot a => pinfer D S pc Γ a
-  | .PropImplies a b => pinfer D S pc Γ a && pinfer D S pc Γ b
-  | .PropEquals a b => pinfer D S pc Γ a && pinfer D S pc Γ b
-  | .PropIf c a b => pinfer D S pc Γ c && pinfer D S pc Γ a && pinfer D S pc Γ b
+  | .PropAnd es => pinferSeq D S pc true Φ Γ es
+  | .PropOr es => pinferSeq D S pc false Φ Γ es
+  | .PropNot a => pinferF D S pc Φ Γ a
+  | .PropImplies a b => pinferF D S pc Φ Γ a && pinferF D S pc (propFacts a true ++ Φ) Γ b
+  | .PropEquals a b => pinferF D S pc Φ Γ a && pinferF D S pc Φ Γ b
+  | .PropIf c a b => pinferF D S pc Φ Γ c && pinferF D S pc (propFacts c true ++ Φ) Γ a &&
+      pinferF D S pc (propFacts c false ++ Φ) Γ b
   | .FunctionInvocation f tps args =>
     decide (infer D S Γ (.FunctionInvocation f tps args) = some .bool) ||
       tps.isEmpty && pc && match findSig S f with
@@ -3102,11 +3118,17 @@ def pinfer (D : List Data) (S : List Sig) (pc : Bool) (Γ : List (Id × Ty)) : E
         | none => false
   | e => decide (infer D S Γ e = some .bool)
 
-/-- The expressions `es` are propositions of the fragment. -/
-def pinferAll (D : List Data) (S : List Sig) (pc : Bool) (Γ : List (Id × Ty)) : List Expr → Bool
+/-- The expressions `es` are propositions of the fragment, each where those before it have the truth
+`r`. -/
+def pinferSeq (D : List Data) (S : List Sig) (pc r : Bool) (Φ : List (Expr × Bool))
+    (Γ : List (Id × Ty)) : List Expr → Bool
   | [] => true
-  | e :: es => pinfer D S pc Γ e && pinferAll D S pc Γ es
+  | e :: es => pinferF D S pc Φ Γ e && pinferSeq D S pc r (propFacts e r ++ Φ) Γ es
 end
+
+/-- `e` is a proposition of the fragment (`PTy`), which calls predicates where `pc` is set. -/
+def pinfer (D : List Data) (S : List Sig) (pc : Bool) (Γ : List (Id × Ty)) (e : Expr) : Bool :=
+  pinferF D S pc [] Γ e
 
 /-- The equation `e` is the translation of the predicate read from it, whose body is a
 proposition of the fragment that calls no predicate. -/
@@ -3696,40 +3718,47 @@ theorem baseFor_of_check (hD : DataOk D) (hF : FoData D) {S : List Sig} {Γ : Li
     exact .inl ⟨q', inferQ_sound hD hF S Γ _ _ hq', hts⟩
   · exact .inr ⟨p, hp, infer_sound hD hF S Γ p .bool hpi, hpt⟩
 
-theorem pinferAll_iff (D : List Data) (S : List Sig) (pc : Bool) (Γ : List (Id × Ty)) :
-    ∀ es : List Expr, pinferAll D S pc Γ es = true ↔ ∀ e ∈ es, pinfer D S pc Γ e = true
-  | [] => by simp [pinferAll]
-  | e :: es => by simp [pinferAll, pinferAll_iff D S pc Γ es]
-
-theorem pinfer_sound_lt (hD : DataOk D) (hF : FoData D) (S : List Sig) (pc : Bool)
-    (Γ : List (Id × Ty)) : ∀ (k : Nat) (e : Expr), sizeOf e < k → pinfer D S pc Γ e = true →
-      PTy D S pc Γ e
-  | 0, _, hk, _ => absurd hk (Nat.not_lt_zero _)
-  | k + 1, e, hk, h => by
-    have ih := pinfer_sound_lt hD hF S pc Γ k
+theorem pinferF_sound_lt (hD : DataOk D) (hF : FoData D) (S : List Sig) (pc : Bool)
+    (Γ : List (Id × Ty)) : ∀ (k : Nat) (Φ : List (Expr × Bool)) (e : Expr), sizeOf e < k →
+      pinferF D S pc Φ Γ e = true → PTyF D S pc Φ Γ e
+  | 0, _, _, hk, _ => absurd hk (Nat.not_lt_zero _)
+  | k + 1, Φ, e, hk, h => by
+    have ih := fun {Φ} e => pinferF_sound_lt hD hF S pc Γ k Φ e
     cases e
     case Forall ps q =>
-      simp only [pinfer, Bool.and_eq_true] at h
-      exact .of_formula (formula_sound hD hF S Γ _ h.1.1) h.2 (fsafeB_spec h.1.2)
+      simp only [pinferF, Bool.and_eq_true] at h
+      exact .of_formula (formula_sound hD hF S Γ _ h.1.1) h.2 (fsafeFB_spec h.1.2)
     case PropAnd es =>
-      exact .and fun e he => ih e (by have := List.sizeOf_lt_of_mem he; simp at hk; omega)
-        ((pinferAll_iff D S pc Γ es).mp h e he)
+      simp only [pinferF] at h
+      simp only [Expr.PropAnd.sizeOf_spec] at hk
+      induction es generalizing Φ with
+      | nil => exact .andNil
+      | cons e es ihl =>
+        simp only [pinferSeq, Bool.and_eq_true] at h
+        simp only [List.cons.sizeOf_spec] at hk
+        exact .andCons (ih e (by omega) h.1) (ihl _ h.2 (by omega))
     case PropOr es =>
-      exact .or fun e he => ih e (by have := List.sizeOf_lt_of_mem he; simp at hk; omega)
-        ((pinferAll_iff D S pc Γ es).mp h e he)
-    case PropNot a => exact .not (ih a (by simp at hk; omega) h)
+      simp only [pinferF] at h
+      simp only [Expr.PropOr.sizeOf_spec] at hk
+      induction es generalizing Φ with
+      | nil => exact .orNil
+      | cons e es ihl =>
+        simp only [pinferSeq, Bool.and_eq_true] at h
+        simp only [List.cons.sizeOf_spec] at hk
+        exact .orCons (ih e (by omega) h.1) (ihl _ h.2 (by omega))
+    case PropNot a => exact .not (ih a (by simp at hk; omega) (by simpa only [pinferF] using h))
     case PropImplies a b =>
-      simp only [pinfer, Bool.and_eq_true] at h
+      simp only [pinferF, Bool.and_eq_true] at h
       exact .implies (ih a (by simp at hk; omega) h.1) (ih b (by simp at hk; omega) h.2)
     case PropEquals a b =>
-      simp only [pinfer, Bool.and_eq_true] at h
+      simp only [pinferF, Bool.and_eq_true] at h
       exact .equals (ih a (by simp at hk; omega) h.1) (ih b (by simp at hk; omega) h.2)
     case PropIf c a b =>
-      simp only [pinfer, Bool.and_eq_true] at h
+      simp only [pinferF, Bool.and_eq_true] at h
       exact .ite (ih c (by simp at hk; omega) h.1.1) (ih a (by simp at hk; omega) h.1.2)
         (ih b (by simp at hk; omega) h.2)
     case FunctionInvocation f tps args =>
-      simp only [pinfer, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq] at h
+      simp only [pinferF, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq] at h
       rcases h with h | ⟨⟨htps, hpc⟩, h⟩
       · exact .bool (infer_sound hD hF S Γ _ .bool h)
       cases tps
@@ -3743,11 +3772,11 @@ theorem pinfer_sound_lt (hD : DataOk D) (hF : FoData D) (S : List Sig) (pc : Boo
         obtain ⟨hlen, hall⟩ := inferArgs_sound hD hF S Γ _ _ ha
         exact .call hpc hs hp (isBoolTy_eq hr) (by simpa using hlen) hall
       · cases h
-    all_goals exact .bool (infer_sound hD hF S Γ _ .bool (by simpa [pinfer] using h))
+    all_goals exact .bool (infer_sound hD hF S Γ _ .bool (by simpa [pinferF] using h))
 
 theorem pinfer_sound (hD : DataOk D) (hF : FoData D) (S : List Sig) (pc : Bool)
     (Γ : List (Id × Ty)) (e : Expr) (h : pinfer D S pc Γ e = true) : PTy D S pc Γ e :=
-  pinfer_sound_lt hD hF S pc Γ _ e (Nat.lt_succ_self _) h
+  pinferF_sound_lt hD hF S pc Γ _ _ e (Nat.lt_succ_self _) h
 
 /-- The bodies of the predicates of the equations are propositions of the fragment that call no
 predicate. -/

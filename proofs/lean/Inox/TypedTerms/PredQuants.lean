@@ -147,12 +147,12 @@ theorem ev_foralls_plain (hS : SigOk D S) (hPD : ProgData D P) (hpl : PlainOn ns
     (hok : bindsPlain ns D (ps.map fun p => .Param p.1 p.2) = true) (hne : ps ≠ [])
     (hB : ∀ p ∈ ps, QBinder D S p.1 p.2) (hR : ∀ p ∈ ps, smtNoReal (trT D p.2) = true)
     (hn : (ps.map Prod.fst).Nodup) (hb : HasTy D S (ps ++ Γ) b .BooleanType)
-    (ih : ∀ m, Ev G O P D S m (ps ++ Γ) b .BooleanType)
-    (hns : partialFns P = true → ∀ m, NS G O P D m (ps ++ Γ) b) :
-    QAll G O P D S Γ (ps.map fun p => .Param p.1 p.2) b := by
+    (ih : ∀ m, Ev G O P D S m (ps ++ Γ) b .BooleanType) {env : Env} (hE : EnvTy D Γ env)
+    (hns : partialFns P = true → NSAt G O P D env ps b) :
+    QAllAt G O P D S Γ env (ps.map fun p => .Param p.1 p.2) b := by
   simp only [bindsPlain, paramPairs_map, Bool.and_eq_true, List.all_eq_true] at hok
   obtain ⟨hsd, hok⟩ := hok
-  refine ev_foralls_of hO hS hne hB hR hn (fun env vs h => ?_) (fun env vs h => ?_) hb ih hns
+  refine ev_foralls_at hO hS hne hB hR hn (fun env vs h => ?_) (fun env vs h => ?_) hb ih hE hns
   · replace h := (params_have_types_iff hO hTW).mp h
     clear hne hR hn hb ih hok hns
     induction ps generalizing vs env with
@@ -186,10 +186,11 @@ theorem pev_plain (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D P) {pla
     ∀ n env b, EnvTy D Γ env → EnvBd Γ env → ftruth G O P n env e = .Ok b →
       ∀ M, model_wf M → (∀ m, CallsOk G O P D S m M) → (pc = true → ∀ m, PCallsOk G O P D S m M) →
         VarsOk D Γ env M → __smtx_model_eval M (tr D S Γ e) = .Boolean b :=
-  pev_of hO hty hS hPD hct (fun _ _ _ hok hne hB hR hn hq hev hns =>
+  fun n env b hE hBd => pev_of hO hty hS hPD hct (fun _ _ _ _ hok hne hB hR hn hq hev hE hns =>
     (Bool.or_eq_true_iff.mp hok).elim
-      (fun h => ev_foralls hO hS hPD (hpl h) hne hB hR hn hq hev hns)
-      (fun h => ev_foralls_plain hO hTW hS hPD hpn h hne hB hR hn hq hev hns)) h hk
+      (fun h => ev_foralls_env hO hS hPD (hpl h) hne hB hR hn hq hev hE hns)
+      (fun h => ev_foralls_plain hO hTW hS hPD hpn h hne hB hR hn hq hev hE hns)) h hk
+    n env b hE hBd nofun
 
 end Sound
 

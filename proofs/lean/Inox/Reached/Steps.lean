@@ -95,7 +95,8 @@ theorem keeps_of_apart {Γ : List (Id × Ty)} {env : Env} {r : TermSteps}
 assumptions of the query that hold. -/
 theorem assumedAlls_hasTy (hO : O.Sound) {Γ : List (Id × Ty)} {env : Env} : ∀ {e : Expr} {T : Ty},
     HasTy D S Γ e T → ∀ {n : Int} {v : Value}, feval G O P n env e = .Ok v → ∀ f ∈ assumedAlls e,
-      ∃ ps q, f = .Forall ps q ∧ Formula D S Γ f ∧ asmC G O P env ps q = some true := by
+      ∃ ps q, f = .Forall ps q ∧ (trackB D S Γ f = true → Formula D S Γ f) ∧
+        asmC G O P env ps q = some true := by
   intro e
   induction e using assumedAlls.induct with
   | case1 p b ih =>
@@ -105,14 +106,26 @@ theorem assumedAlls_hasTy (hO : O.Sound) {Γ : List (Id × Ty)} {env : Env} : �
       obtain ⟨hasm, he⟩ := Inox.FMono.feval_assume_inv hO he
       simp only [assumedAlls, List.singleton_append, List.mem_cons] at hf
       rcases hf with rfl | hf
-      · exact ⟨_, _, rfl, .forall_ hB hq, hasm⟩
+      · exact ⟨_, _, rfl, fun _ => .forall_ hB hq, hasm⟩
       · exact ih hb he f hf
     | @assumeAlls _ ps _ q _ hl hB hn hq hsq hb =>
       obtain ⟨hasm, he⟩ := Inox.FMono.feval_assume_inv hO he
       simp only [assumedAlls, List.singleton_append, List.mem_cons] at hf
       rcases hf with rfl | hf
-      · exact ⟨_, _, rfl, .foralls (List.ne_nil_of_length_pos (by omega)) hB hn hq, hasm⟩
+      · exact ⟨_, _, rfl, fun _ => .foralls (List.ne_nil_of_length_pos (by omega)) hB hn hq, hasm⟩
       · exact ih hb he f hf
+    | assumeP hp hb =>
+      have hb' := Inox.FMono.feval_propAssume_body he
+      simp only [assumedAlls, List.mem_append] at hf
+      rcases hf with hf | hf
+      · split at hf
+        · next ps q =>
+          cases List.mem_singleton.mp hf
+          refine ⟨ps, q, rfl, fun h => ?_, (Inox.FMono.feval_assume_inv hO he).1⟩
+          rw [hp] at h
+          cases h
+        · cases hf
+      · exact ih hb hb' f hf
   | case2 p b ih =>
     intro T h n v he f hf
     cases h with
@@ -158,7 +171,8 @@ theorem assumedAlls_hasTy (hO : O.Sound) {Γ : List (Id × Ty)} {env : Env} : �
 assumptions of the query that hold. -/
 theorem assumedAlls_sound (hO : O.Sound) {Γ : List (Id × Ty)} {env : Env} {e e' : Expr} (h : QTy D S Γ e e') :
     ∀ {n : Int} {v : Value}, feval G O P n env e = .Ok v → ∀ f ∈ assumedAlls e,
-      ∃ ps q, f = .Forall ps q ∧ Formula D S Γ f ∧ asmC G O P env ps q = some true := by
+      ∃ ps q, f = .Forall ps q ∧ (trackB D S Γ f = true → Formula D S Γ f) ∧
+        asmC G O P env ps q = some true := by
   induction h with
   | leaf h =>
     intro n v he f hf
@@ -178,7 +192,7 @@ theorem assumedAlls_sound (hO : O.Sound) {Γ : List (Id × Ty)} {env : Env} {e e
     obtain ⟨hq, he⟩ := Inox.FMono.feval_assume_inv hO he
     simp only [assumedAlls, List.singleton_append, List.mem_cons] at hf
     rcases hf with rfl | hf
-    · exact ⟨ps, q, rfl, hp, hq⟩
+    · exact ⟨ps, q, rfl, fun _ => hp, hq⟩
     · exact ih he f hf
   | ite => intro n v _ f hf; simp [assumedAlls] at hf
   | @and es es' hl _ ih =>
@@ -253,6 +267,15 @@ theorem allBodies_ok (hO : O.Sound) (hD : DataOk D) (hPD : ProgData D P) {Γ : L
   obtain ⟨q, hq', f, hf, ha⟩ := ha
   obtain ⟨⟨q', hq''⟩, n, v, hv⟩ := hqs q hq'
   obtain ⟨ps, b, rfl, hF, hasm⟩ := assumedAlls_sound hO hq'' hv f hf
+  replace hF := hF <| by
+    match ps, ha with
+    | [.Param x T], ha =>
+      dsimp only at ha
+      split at ha
+      · next hT => exact (Bool.and_eq_true_iff.mp hT).2
+      · cases ha
+    | [], ha => simp at ha
+    | _ :: _ :: _, ha => simp at ha
   cases hF with
   | leaf h => cases h
   | @forall_ x T b' hB hb =>

@@ -1014,7 +1014,7 @@ theorem eval_with_hasV (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P)
   | assumeAll _ _ _ _ _ ihb =>
     intro env v hE he
     exact ihb env v hE (eval_with_propAssume_inv he)
-  | assumeAlls _ _ _ _ _ _ _ ihb =>
+  | assumeAlls _ _ _ _ _ _ _ ihb | assumeP _ _ ihb =>
     intro env v hE he
     exact ihb env v hE (eval_with_propAssume_inv he)
   | @adt Γ c d i fs args hc hl _ ih =>
