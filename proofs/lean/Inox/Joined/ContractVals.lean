@@ -15,11 +15,11 @@ the typing of a function value for its applications (`funs_of_typed`).
 
 namespace Inox.Joined
 
-open Inox.Semantics Inox.Bridge Inox.Lowered Inox.Classes Inox.TypedTerms Inox.Extensional
+open Inox.Semantics Inox.Bridge Inox.Lowered Inox.TypedTerms
 
 /-- The types of parameters whose values Inox types as the closures that type check are typed: their
 values hold no function values (`typed_of_tcv`). -/
-def valTys (R : InputRead) (Ts : List Ty) : Bool :=
+def dataTys (R : InputRead) (Ts : List Ty) : Bool :=
   ebeqs (erase_all Ts) Ts && Ts.all fun T => typedTy R.ctors R.sorts T && noFun T
 
 /-- The type `T` where the type parameters stand for the types of `tenv`, without its refinements. -/
@@ -56,10 +56,10 @@ def contractTys (R : InputRead) (insts : Id → List (List Ty)) : List (Id × Li
 section
 variable {O : Oracle} {R : InputRead}
 
-theorem paramsTyped_of_valTys (hO : O.Sound) (hTW : O.TypingWF R.program) {ps : List Param}
-    (h : valTys R (param_types ps) = true) {vs : List Value} (hvs : TCVL O R.program (param_types ps) vs)
+theorem paramsTyped_of_dataTys (hO : O.Sound) (hTW : O.TypingWF R.program) {ps : List Param}
+    (h : dataTys R (param_types ps) = true) {vs : List Value} (hvs : TCVL O R.program (param_types ps) vs)
     (E : List Binding) : ParamsTyped O R.program (.Env [] E) vs ps := by
-  simp only [valTys, Bool.and_eq_true] at h
+  simp only [dataTys, Bool.and_eq_true] at h
   exact paramsTyped_of_tcv hO hTW ⟨_, rfl⟩ hvs (fun _ hT => erased_mem (ebeqs_sound h.1) hT) h.2
 
 theorem paramsTyped_at (hO : O.Sound) (hTW : O.TypingWF R.program) {tenv : List TypeBinding} :
@@ -147,7 +147,7 @@ theorem contractTys_ok [FunTyping] (hO : O.Sound) (hTW : O.TypingWF R.program)
 /-- Under total functions, a function value of a type of functions has a value at the arguments of
 the types of its parameters. -/
 theorem funs_of_typed (hO : O.Sound) (hTW : O.TypingWF R.program) (htot : R.total = true)
-    {Ts : List Ty} {U : Ty} (hTs : valTys R Ts = true)
+    {Ts : List Ty} {U : Ty} (hTs : dataTys R Ts = true)
     (hn : (Ts.all fun T => !(fvT T).contains "") = true) {E : List Binding} {f : Value}
     (hf : O.has_type R.program (.Env [] E) f (.FunctionType Ts U) = true) {xs : List Value}
     (hxs : TCVL O R.program Ts xs) : ∃ r, Has O R.program f xs r := by
@@ -158,7 +158,7 @@ theorem funs_of_typed (hO : O.Sound) (hTW : O.TypingWF R.program) (htot : R.tota
     | cons T Ts ih => simp only [List.map_cons, param_types, ih]
   obtain ⟨n, a, ha⟩ := has_of_parts hO hTW ⟨_, _, _, _, _, by rw [InputRead.program, htot]; rfl⟩
     (ps := Ts.map (.Param "")) (U := U) (dep := false) (by simp only [fnParts, hn, ite_true]) hf
-    (paramsTyped_of_valTys hO hTW (by rwa [he]) (by rwa [he]) E)
+    (paramsTyped_of_dataTys hO hTW (by rwa [he]) (by rwa [he]) E)
   exact ⟨a, n, ha⟩
 
 end

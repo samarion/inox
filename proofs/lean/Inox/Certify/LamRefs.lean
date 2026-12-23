@@ -78,7 +78,7 @@ def capFuns (R : InputRead) (L : Link) (kd : Id → LK) (as : List (Id × Id)) :
   if R.total then as.filterMap fun p => match kd p.1 with
     | .code g => match (L.appTy R g).map erase with
       | some (.FunctionType Ts _) =>
-        if L.clTyped R g && valTys R Ts && Ts.all (fun T => !(fvT T).contains "") then some (p.1, Ts)
+        if L.clTyped R g && dataTys R Ts && Ts.all (fun T => !(fvT T).contains "") then some (p.1, Ts)
         else none
       | _ => none
     | _ => none
