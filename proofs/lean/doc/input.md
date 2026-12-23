@@ -528,6 +528,12 @@ the coverage and have no functions (`belowCheck`, `elemOf_move`, `sortsOf_move`,
 `BaseCore.restrict`). `coverCheck_base_sigOf` gives it where `coverCheck` holds, for a coverage
 without predicates of refined types.
 
+`progFitCheck` ([`BagInput/ProgFitCheck.lean`](../Inox/BagInput/ProgFitCheck.lean)) decides
+what the typing of encodings needs of the input and of the encoded program (`ProgFit`), given the
+instances `G0` of the encoded program that it asks for, and `progFit_of` gives `ProgFit` from it and
+`bagsCheck`. It reads `instances_ok`, which isn't computable, so `G0` and that part of the check
+are for now hypotheses of the theorems rather than a check that runs.
+
 **What it doesn't cover yet.**
 
 - Closures whose environments bind type parameters, such as those that a generic function

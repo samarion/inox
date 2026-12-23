@@ -24,6 +24,17 @@ namespace Inox.Encoded
 
 open Inox.Semantics Inox.Bags
 
+theorem subst_params_types (s : List Param) : ∀ ps : List Param,
+    subst_params s ps = subst_types s (param_types ps)
+  | [] => rfl
+  | .Param _ t :: ps => by simp only [subst_params, param_types, subst_types, subst_params_types s ps]
+
+theorem subst_types_append_types (s : List Param) : ∀ ts us : List Ty,
+    subst_types s (append_types ts us) = append_types (subst_types s ts) (subst_types s us)
+  | [], _ => rfl
+  | t :: ts, us => by
+    simp only [append_types, subst_types, subst_types_append_types s ts us]
+
 /-- A substitution doesn't read refinements. -/
 theorem subst_of_refines (s : List Param) {T A : Ty} (h : Refines T A) :
     subst_type s A = subst_type s T := by
@@ -36,6 +47,12 @@ theorem subst_of_refines (s : List Param) {T A : Ty} (h : Refines T A) :
   | set _ ih => simp only [subst_type, ih]
   | map _ _ ih1 ih2 => simp only [subst_type, ih1, ih2]
   | adt _ ih => simp only [subst_type, Ty.TupleType.injEq] at ih ⊢; rw [ih]
+  | fn _ _ ih1 ih2 => simp only [subst_type, Ty.TupleType.injEq] at ih1 ⊢; rw [ih1, ih2]
+  | pi _ _ ih1 ih2 =>
+    simp only [subst_type, Ty.TupleType.injEq] at ih1 ⊢; rw [subst_params_types, ih1, ih2]
+  | sigma _ ih =>
+    simp only [subst_type, Ty.TupleType.injEq] at ih ⊢
+    rw [← ih, subst_types_append_types, subst_params_types]; rfl
 
 theorem encTy_scalar (N : Names) {t : Ty} (h : scalar_type t = true) : encTy N t = t := by
   cases t <;> simp_all [scalar_type, encTy]
