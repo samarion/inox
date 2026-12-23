@@ -23,11 +23,11 @@ theorem shapeK_cases {Γ : Id → Option (Expr × LK)} {e : Expr} {k : LK} (h : 
     k = .bool ∨ k = .str ∨ ∃ s w, k = .bv s w := by
   unfold shapeK at h
   split at h
-  case h_12 =>
+  case h_13 =>
     split at h
     · cases h; exact .inr (.inl rfl)
     · cases h
-  case h_13 =>
+  case h_14 =>
     obtain ⟨w, -, rfl⟩ := Option.map_eq_some_iff.mp h
     exact .inr (.inr ⟨w.1, w.2, rfl⟩)
   all_goals cases h; exact .inl rfl
@@ -258,11 +258,11 @@ theorem shapeK_has {A : Asm} {G : Graph} {O : Oracle} {P : Program}
     (h : shapeK Γ e = some k) (hv : fevalA A G O P fuel env e = .Ok v) : Has T Cd k v := by
   unfold shapeK at h
   split at h
-  case h_13 =>
+  case h_14 =>
     obtain ⟨w, hw, rfl⟩ := Option.map_eq_some_iff.mp h
     obtain ⟨x, rfl, hx⟩ := bvShape_val hΓ e hw hv
     exact .bv hx
-  case h_12 =>
+  case h_13 =>
     split at h
     · next hc =>
       cases h

@@ -483,6 +483,13 @@ theorem shaped_inv {Γ : Id → Option (Expr × LK)} {e e' : Expr} {k : LK} {r :
     | some k' => rw [hs] at h; exact .inr ⟨rfl, by rw [← h]; rfl⟩
   · exact .inl h
 
+/-- The instances of datatypes that the values of what the lowering gives `r` may be of, which have a
+constructor or a field of the name `f`: that of its kind. -/
+def LSig.instsAt (S : LSig) (r : Option (Expr × LK)) (f : Id) : List Id :=
+  match r with
+  | some (_, .data s) => [s]
+  | _ => S.insts f
+
 /-- What the lowering gives, with the bits of a signed bit-vector in place of its signed view: each
 type has one kind, so that a value lowered inside of another one, such as a tuple, is of the kind that
 the type of the latter gives it (`Lowered/Accepts.lean`). -/
@@ -719,7 +726,7 @@ def lowerStep (S : LSig) (lc : List Param → Expr → Option Id)
           pure (.FunctionInvocation g [] es', k)
         else none
       | none => match es with
-        | [a] => (S.instsOf Γ a f).findSome? fun s => match S.reads f s with
+        | [a] => (S.instsAt (rec Γ a) f).findSome? fun s => match S.reads f s with
           | some (f', k) => un1 (rec Γ a) (.data s) (fun a' => .ADTSelector a' f') k
           | none => none
         | _ => none
@@ -739,7 +746,7 @@ def lowerStep (S : LSig) (lc : List Param → Expr → Option Id)
       | none => asAny
     | none => none
   | .IsConstructor a c =>
-    match (S.instsOf Γ a c).findSome? fun s => match S.ctors c (S.dtargs s) with
+    match (S.instsAt (rec Γ a) c).findSome? fun s => match S.ctors c (S.dtargs s) with
       | some c' => un1 (rec Γ a) (.data s) (fun a' => .IsConstructor a' c') .prim
       | none => none with
     | some r => some r
@@ -747,7 +754,7 @@ def lowerStep (S : LSig) (lc : List Param → Expr → Option Id)
       | some c' => un1 (rec Γ a) .any (fun a' => .IsConstructor a' c') .prim
       | none => none
   | .ADTSelector a f => if S.quotf f then none else
-    match (S.instsOf Γ a f).findSome? fun s => match S.fields s f, S.fieldKinds s f with
+    match (S.instsAt (rec Γ a) f).findSome? fun s => match S.fields s f, S.fieldKinds s f with
       | some f', some kf =>
         un1 (rec Γ a) (.data s) (fun a' => .ADTSelector a' f') kf
       | _, _ => none with

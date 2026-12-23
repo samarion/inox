@@ -53,7 +53,7 @@ def bvOf : Expr → Option (Expr × Option Bool × Option Int)
 strings for a string, or the bit-vectors of one signedness and width. -/
 def shapeK (Γ : Id → Option (Expr × LK)) : Expr → Option LK
   | .And _ | .Or _ | .Implies _ _ | .Not _ | .Equals _ _ | .IsConstructor _ _ | .LessThan _ _
-  | .GreaterThan _ _ | .LessEquals _ _ | .GreaterEquals _ _ | .ElementOfSet _ _ => some .bool
+  | .GreaterThan _ _ | .LessEquals _ _ | .GreaterEquals _ _ | .ElementOfSet _ _ | .SubsetOf _ _ => some .bool
   | .StringLiteral cs => if cs.all fun c => decide (0 ≤ c ∧ c < 196608) then some .str else none
   | e => (bvShape Γ e).map fun p => .bv p.1 p.2
 
