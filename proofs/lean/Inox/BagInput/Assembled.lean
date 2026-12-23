@@ -150,15 +150,26 @@ theorem fns_applyBack (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hok :
   intro ks k f f' hf
   exact applyBack_base hB hSo hFn hR1 (ftOf_same hsame) ht hf
 
+/-- Whether a program has total functions. -/
+def totalProg : Program → Bool
+  | .Program _ _ _ _ _ .TotalFunctions => true
+  | _ => false
+
+theorem totalProg_sound {P0 : Program} (h : totalProg P0 = true) :
+    Inox.AsmConverse.ftOf P0 = .TotalFunctions := by
+  obtain ⟨_, _, _, _, _, ft⟩ := P0
+  cases ft <;> simp_all [totalProg, Inox.AsmConverse.ftOf]
+
 /-- The checks of the functions of a coverage that the assembled solution takes: of the lambdas `es`
 of the encoded input (`capLamsCheck`), of the types of functions (`fnKindsIbCheck`,
-`fnKindsAdmitCheck`, `fnsForwardCheck`), and the totality of the functions of the signature. -/
+`fnKindsAdmitCheck`, `fnsForwardCheck`), the totality of the functions of the signature, and, where
+bodies may assume propositions, that the input has total functions. -/
 def fnsCheck (P0 : Program) (C : Coverage) (S : CSig) (g : List (Id × Kind) → Expr → Kind)
     (lams : List (List Param × Expr)) (es : List LamEntry) : Bool :=
   capLamsCheck P0 C.names S C.elems g lams C.fnKinds es && fnKindsIbCheck C.names C.fnKinds &&
     fnKindsAdmitCheck C S C.elems && fnsForwardCheck C && C.sig.sig.totalFns &&
     foKind (foOf C.sig) C.sig.paramKind && C.sig.fns.all (fun e => argFo (foOf C.sig) e.2.1) &&
-    !C.sig.asms
+    (!C.sig.asms || totalProg P0)
 
 theorem fnsCheck_sound {C : Coverage} {S : CSig} {g : List (Id × Kind) → Expr → Kind}
     {lams : List (List Param × Expr)} {es : List LamEntry} {P0 : Program} (h : fnsCheck P0 C S g lams es = true) :
@@ -166,10 +177,11 @@ theorem fnsCheck_sound {C : Coverage} {S : CSig} {g : List (Id × Kind) → Expr
       fnKindsIbCheck C.names C.fnKinds = true ∧ fnKindsAdmitCheck C S C.elems = true ∧
       fnsForwardCheck C = true ∧ (sigOf C).totalFns = true ∧
       foKind (foOf C.sig) C.sig.paramKind = true ∧
-      (∀ L k t t', (L, k, t, t') ∈ C.sig.fns → argFo (foOf C.sig) k = true) ∧ C.sig.asms = false := by
-  simp only [fnsCheck, Bool.and_eq_true, Bool.not_eq_true'] at h
+      (∀ L k t t', (L, k, t, t') ∈ C.sig.fns → argFo (foOf C.sig) k = true) ∧
+      (C.sig.asms = false ∨ Inox.AsmConverse.ftOf P0 = .TotalFunctions) := by
+  simp only [fnsCheck, Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at h
   exact ⟨h.1.1.1.1.1.1.1, h.1.1.1.1.1.1.2, h.1.1.1.1.1.2, h.1.1.1.1.2, h.1.1.1.2, h.1.1.2,
-    fun L k t t' hm => List.all_eq_true.1 h.1.2 _ hm, h.2⟩
+    fun L k t t' hm => List.all_eq_true.1 h.1.2 _ hm, h.2.imp id totalProg_sound⟩
 
 /-- **A solution of the input with bags gives an oracle that admits the lambdas of the encoded input
 and a solution of the encoded input under it**, where the checks hold. -/

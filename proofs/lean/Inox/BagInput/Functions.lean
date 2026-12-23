@@ -60,7 +60,7 @@ theorem solution_fns (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hok : 
     (htot : R0.total = Re.total)
     (hpk : foKind (foOf C.sig) C.sig.paramKind = true)
     (hak : ∀ L k t t', (L, k, t, t') ∈ C.sig.fns → argFo (foOf C.sig) k = true)
-    (hna : C.sig.asms = false)
+    (hna : C.sig.asms = false ∨ Inox.AsmConverse.ftOf R0.program = .TotalFunctions)
     {Ls : List LambdaEntry} (hf : FnsForward O C R0 Re Ls) {plain : Ty → Prop}
     (he : FnsEncoded (fnOracle O C R0 Re Ls) C R0 Re plain)
     {vs : List Value} (hs : Solves O R0 vs) : ∃ vs', InputSolution (fnOracle O C R0 Re Ls) Re vs' := by

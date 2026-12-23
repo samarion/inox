@@ -201,7 +201,8 @@ theorem Coverage.oneWay {C : Coverage} (hC : C.Ok) {O : Oracle} {Ps P : Program}
       foKind A ((C.sig.sig.withElems ek fa ta).elemKind i) = true)
     (hpk : foKind A (C.sig.sig.withElems ek fa ta).paramKind = true)
     (hak : ∀ L k t t', (L, k, t, t') ∈ C.sig.fns → argFo A k = true)
-    (hna : (C.sig.sig.withElems ek fa ta).asms = false)
+    (hna : (C.sig.sig.withElems ek fa ta).asms = false ∨
+      Inox.AsmConverse.ftOf Ps = .TotalFunctions)
     (ha : ∀ t k, C.FnsAt O T0 (C.sig.sig.withElems ek fa ta) t k →
       Admits O Ps P C.names R E T0 Ko (C.sig.sig.withElems ek fa ta) t k) :
     OneWay O Ps P C.names R E T0 Ko (C.sig.sig.withElems ek fa ta) := by
@@ -214,7 +215,7 @@ theorem Coverage.oneWay {C : Coverage} (hC : C.Ok) {O : Oracle} {Ps P : Program}
   have hO := hB.sound
   have hrf := List.all_eq_true.1 hrf
   have hSo : (C.sig.sig.withElems ek fa ta).Ok := sigOk_sound hC.1
-  refine fnTy_fwd hB hRs hR hT ((fnTy_alike hB hR.oracle hK hSo hFn ⟨htot, hna⟩ hfo hq hpk hFn.2.2.2
+  refine fnTy_fwd hB hRs hR hT ((fnTy_alike hB hR.oracle hK hSo hFn htot (ftOf_same hs) hna hfo hq hpk hFn.2.2.2
     hs hT he (fun _ _ _ _ hr => apply_alike_base hB hSo hFn hR.oracle (ftOf_same hs) htot hr)
     hFT (hp L tys tys' hT) (fun ts u ks k hf hg hc he => ha _ _ ⟨?_, ?_, L, tys, tys', ts, u, ks, k,
       hT, rfl, rfl, hc⟩) (tyEq_eq he1) (hak _ _ _ _ hm)).imp_right And.left)
