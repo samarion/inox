@@ -538,7 +538,7 @@ theorem runs_of_answer {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
   -- the value of the body
   obtain ⟨m', r', hrb, hrr'⟩ := hwr hr
   rw [show r' = r from hrr'.elim id fun h => ext_stepResTy h.1 hrr h.2] at hrb
-  rw [fapplyA] at hrb
+  rw [fapplyA_closure] at hrb
   split at hrb
   · cases hrb
   next hm =>
@@ -624,7 +624,7 @@ theorem runsIn_of_code {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
       · rw [fcall_graph (hsn ▸ hgg) hn] at hres
         exact hres
     · cases he
-      rw [fapplyA] at hres
+      rw [fapplyA_closure] at hres
       · cases hres
       · intros; simp_all
   exact runs_of_answer hO hD hTW hCC hG hsim hty hS hP hl hj hB hcd hwr hE hEt hh.body hws hgg hans haT

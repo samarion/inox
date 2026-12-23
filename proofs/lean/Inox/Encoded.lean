@@ -4200,7 +4200,7 @@ theorem encodes_both (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
         cases hRf with
         | @closure Tc Γ0 ps ps' body body' ks k tys tys' vars vars' cvs cvs' hp hTc hb hr
             hv1 hv2 =>
-          rw [fapplyA] at hv
+          rw [fapplyA_closure] at hv
           by_cases hf0 : fuel ≤ 0
           · rw [dite_eq_left_of_eq_true (eq_true hf0)] at hv
             cases hv
@@ -4227,7 +4227,7 @@ theorem encodes_both (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo : S.O
                 fun hu => by have := bd1 hu; have := bd2 hu; have := bdm rfl; omega, hRv,
                 fun f' hf' => ?_⟩
               simp only [fevalA, e1 f' (by omega), eval_tuple_inv (e2 f' (by omega))]
-              rw [fapplyA, dite_eq_right_of_eq_false (eq_false (by omega))]
+              rw [fapplyA_closure, dite_eq_right_of_eq_false (eq_false (by omega))]
               simp only [← hp, hbs']
               exact e3 (f' - 1) (by omega)
             · cases hv
@@ -6194,7 +6194,7 @@ theorem encodes_stuck_from (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo
         cases hRf with
         | @closure Tc Γ0 ps ps' body body' ks k tys tys' vars vars' cvs cvs' hp hTc hb hr
             hv1 hv2 =>
-          rw [fapplyA] at hv
+          rw [fapplyA_closure] at hv
           by_cases hf0 : fuel ≤ 0
           · rw [dite_eq_left_of_eq_true (eq_true hf0)] at hv
             cases hv
@@ -6219,13 +6219,13 @@ theorem encodes_stuck_from (hB : Base O Ps P N K E T0 Ko S inv bi eq b1 b2) (hSo
                 (fuel - 1) (by omega) hv
               refine ⟨max (max n1 n2) (max (m2 + 1) 1), fun f' hf' => ?_⟩
               simp only [fevalA, e1 f' (by omega), eval_tuple_inv (e2 f' (by omega))]
-              rw [fapplyA, dite_eq_right_of_eq_false (eq_false (by omega))]
+              rw [fapplyA_closure, dite_eq_right_of_eq_false (eq_false (by omega))]
               simp only [← hp, hbs']
               exact s3 (f' - 1) (by omega)
             · next hbs =>
               refine ⟨max (max n1 n2) 1, fun f' hf' => ?_⟩
               simp only [fevalA, e1 f' (by omega), eval_tuple_inv (e2 f' (by omega))]
-              rw [fapplyA, dite_eq_right_of_eq_false (eq_false (by omega))]
+              rw [fapplyA_closure, dite_eq_right_of_eq_false (eq_false (by omega))]
               simp only [← hp, bind_stuck_len (rel_tuple_len hR) hbs]
             · cases hv
       · next hs =>

@@ -112,12 +112,12 @@ theorem unint_total (hO : O.Sound) (hRsp : O.Respects) {R : InputRead} (hTW : O.
   have hpos : ¬ m ≤ 0 := by
     intro h0
     simp only [interpClosure] at hq
-    rw [fapplyA] at hq
+    rw [fapplyA_closure] at hq
     simp [h0] at hq
   unfold unintEval
   simp only [hpos, ite_false, InputRead.program, hl]
   simp only [interpClosure] at hq
-  rw [fapplyA] at hq
+  rw [fapplyA_closure] at hq
   simp only [hpos, dite_false, param_ids_interpParams] at hq
   split at hq
   · next bs hbs => rw [hbs]; simpa only [append_env_nil, InputRead.program] using hq

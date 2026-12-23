@@ -335,7 +335,7 @@ theorem beta_up (hO : O.Sound) {t t' : Expr} (h : betaB t t' = true) {n : Int} {
   refine ⟨N + 1, ?_⟩
   rw [fevalA]
   simp only [fevalA, vals_list.mpr (vals_mono hO (show N ≤ N + 1 by omega) havs)]
-  rw [fapply_capture asmC_local, fapplyA, dite_eq_right (by omega)]
+  rw [fapply_capture asmC_local, fapplyA_closure, dite_eq_right (by omega)]
   simp only [hbs, Int.add_sub_cancel]
   rw [← withArgs_eval h1 h3 hvs hvs', hw]
 
@@ -350,7 +350,7 @@ theorem beta_down (hO : O.Sound) {t t' : Expr} (h : betaB t t' = true) {n : Int}
   split at hw
   · next avs havs =>
     have havs := vals_list.mp havs
-    rw [fapply_capture asmC_local, fapplyA] at hw
+    rw [fapply_capture asmC_local, fapplyA_closure] at hw
     split at hw
     · cases hw
     · next hn =>

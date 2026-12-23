@@ -226,7 +226,7 @@ theorem lookup_zip_params {β : Type} {R : β → Ty → Prop} :
       exact ⟨w, by simp [List.lookup, beq_false_of_ne hxy, hw], hR⟩
 
 section Eval
-variable {G : Id → Option (List Value → Result Value)} {O : Oracle} {P : Program} {n : Int}
+variable {G : Graph} {O : Oracle} {P : Program} {n : Int}
 
 /-- The semantics gives a pure expression the value that `pv` gives it, where the variables have
 the values of `ρ`. -/

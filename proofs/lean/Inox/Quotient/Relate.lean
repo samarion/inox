@@ -295,14 +295,15 @@ theorem r_prop {e : Expr} {tys tys' : List TypeBinding} {vs vs' : List Binding}
   .prop Γ τ hj ht he.1.keys (fun i x y v w a b c => (h i x y v w a b c).1)
     (fun i x y v w a b c => (h i x y v w a b c).2) he.2
 
-theorem r_clo_inv {Ts : List ST} {U : ST} {f g : Value} (hn : ¬ D.Opaque) (h : Rl (.fn Ts U) f g) :
+theorem r_clo_inv {Ts : List ST} {U : ST} {f g : Value} (hn : ¬ D.Opaque)
+    (h : Rl (.fn Ts U) f g) : (D.Fn Ts U f ∧ g = f) ∨
     ∃ ps b tys tys' vs vs' Γ, f = .ClosureV ps b (.Env tys vs) ∧
       g = .ClosureV ps b (.Env tys' vs') ∧ Ts.length = ps.length ∧
       J D O P tys ((param_ids ps).zip Ts ++ Γ) b U ∧ Te tys tys' ∧ Env≈ Γ vs vs' := by
   cases h with
   | clo Γ τ hl hj ht hk _ _ hv =>
-    exact ⟨_, _, _, _, _, _, Γ, rfl, rfl, hl, hj, ht, bindR_of hk, hv⟩
-  | opq h => exact absurd h hn
+    exact .inr ⟨_, _, _, _, _, _, Γ, rfl, rfl, hl, hj, ht, bindR_of hk, hv⟩
+  | opq h => exact .inl ⟨h.resolve_left hn, rfl⟩
 
 theorem r_prop_inv {f g : Value} (h : Rl .prop f g) : ∃ e tys tys' vs vs' Γ,
     f = .PropV e (.Env tys vs) ∧ g = .PropV e (.Env tys' vs') ∧ J D O P tys Γ e .prop ∧

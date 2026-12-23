@@ -697,7 +697,7 @@ theorem lamCode_failsIn_link [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O
       · rw [fcall_zero hn] at hres; cases hres
       · rwa [Inox.Bridge.fcall_graph (hsn ▸ hgg) hn] at hres
     · cases he
-      rw [fapplyA] at hres
+      rw [fapplyA_closure] at hres
       · cases hres
       · intros; simp_all
   · rw [Inox.Bridge.fcall_graph (hsn ▸ hgg) (by decide)]

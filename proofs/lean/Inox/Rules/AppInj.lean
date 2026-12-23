@@ -43,7 +43,7 @@ end
 
 /-- **AppInj, for the coding by classes.** Function values with the same code have results that
 are the same values of Logos. -/
-theorem appInj_classes {G : Graph} {O : Oracle} {P : Program} {D : List Data}
+theorem appInj_classes {G : Graph} [G.Unfolds] {O : Oracle} {P : Program} {D : List Data}
     (h : FRespects G O P) (s : Sig) : @AppInj _ FunCodes.classes G O P D s := by
   intro T f g _ hf hg htr vs a ⟨n, hn⟩
   cases f
@@ -53,6 +53,6 @@ theorem appInj_classes {G : Graph} {O : Oracle} {P : Program} {D : List Data}
     simp only [trV, Smtm.SmtValue.Numeral.injEq] at htr
     obtain ⟨a', ha', hs⟩ := (fapply_same h (funCode_eq_iff.1 htr)).1 n vs a hn
     exact ⟨n, a', ha', (trV_same D hs).symm⟩
-  all_goals (simp [fapplyA] at hn)
+  all_goals (simp [fapplyA, Graph.Unfolds.app] at hn)
 
 end Inox.Rules

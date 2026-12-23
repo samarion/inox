@@ -213,7 +213,7 @@ theorem lets_apply (hO : O.Sound) {ps : List Param} {b : Expr} {tys : List TypeB
       obtain ⟨m, hm⟩ := lets_apply hO (ds := ds) (vs := .Binding x w :: vs)
         (by simpa only [letsIn, Bool.and_eq_true, Bool.not_eq_true', List.all_eq_true] using hd)
         hf hr
-      rw [fapplyA] at hm
+      rw [fapplyA_closure] at hm
       split at hm
       · cases hm
       next hm0 =>
@@ -222,7 +222,7 @@ theorem lets_apply (hO : O.Sound) {ps : List Param} {b : Expr} {tys : List TypeB
         rw [hbs] at hm
         simp only at hm
         refine ⟨max m (max n 0 + 1), ?_⟩
-        rw [fapplyA, dite_eq_right_of_eq_false (eq_false (by omega)), hbs]
+        rw [fapplyA_closure, dite_eq_right_of_eq_false (eq_false (by omega)), hbs]
         have hw' : feval noGraph O P (max m (max n 0 + 1) - 1) (.Env tys (append_env bs vs)) a =
             .Ok w := by
           rw [Inox.FLocal.feval_local (v2 := vs)]

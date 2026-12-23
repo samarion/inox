@@ -2158,7 +2158,7 @@ theorem fapply_interp {O : Oracle} {P : Program} {fuel : Int} {T : Ty} {ps : Lis
     fapply noGraph O P fuel (interpClosure T ps b) vs =
       feval noGraph O P (fuel - 1) (.Env [] bs) b := by
   simp only [interpClosure]
-  rw [fapplyA]
+  rw [fapplyA_closure]
   simp only [hpos, dite_false, param_ids_interpParams, hbs, append_env_nil]
 
 /-- The predicates that `pevalE` evaluates: comparisons of integers, negations and literals. -/

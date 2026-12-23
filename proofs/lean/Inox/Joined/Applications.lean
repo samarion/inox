@@ -1212,8 +1212,8 @@ noncomputable def nfGraph (cd : Ty → Value → Int) (O : Oracle) (R : InputRea
 /-- The graph of the functions that applications of function values call, and of the functions
 of no parameters that give the codes of the interpretations of uninterpreted functions. -/
 noncomputable def appGraph (cd : Ty → Value → Int) (O : Oracle) (R : InputRead) (L : Link) (C : Codes)
-    (D : List Data) : Graph := fun g =>
-  match L.appTy R g with
+    (D : List Data) : Graph where
+  call g := match L.appTy R g with
   | some (.FunctionType Ts U) => some (wrapF (fnRes L.fg U)
       (appFun cd O R (L.sig R).cmap C (linkCT O cd R L) L.τ L.τs L.μ (L.ds R) L.fg (L.cg R) (L.argTyped R) (L.argsW cd O R C Ts) Ts U))
   | _ => match L.υ.find? (·.2 == g) with
@@ -1222,6 +1222,9 @@ noncomputable def appGraph (cd : Ty → Value → Int) (O : Oracle) (R : InputRe
         (interpAt R (L.fn f) ((L.θs.lookup f).getD []))))
     | none => (((mergeGraph O cd R L g).or (typingGraph cd O R L C D g)).or (gfGraph O R L g)).or
         (nfGraph cd O R L C g)
+
+instance {O : Oracle} {R : InputRead} {L : Link} {C : Codes} {D : List Data} :
+    (appGraph cd O R L C D).Unfolds := ⟨fun _ => rfl⟩
 
 /-- The graph of the applications whose results no graph applies. -/
 theorem appGraph_app {O : Oracle} {R : InputRead} {L : Link} {C : Codes} {D : List Data} {g : Id}
@@ -5229,7 +5232,7 @@ theorem fapply_interp_stuck {O : Oracle} {P : Program} {fuel : Int} {T : Ty} {ps
     {b : Expr} {vs : List Value} (hpos : ¬ fuel ≤ 0) (hbs : bind_all ps vs = .Stuck) :
     fapply noGraph O P fuel (interpClosure T ps b) vs = .Stuck := by
   simp only [interpClosure]
-  rw [fapplyA]
+  rw [fapplyA_closure]
   simp only [hpos, dite_false, param_ids_interpParams, hbs]
 
 omit [FunTyping] in
@@ -6999,7 +7002,7 @@ theorem unintSem_ne_of_stuck {O : Oracle} (hO : O.Sound) {Ps : Program} (hTW : O
       refine Inox.Truth.fapply_stuck_no_apply (P := .Program fs cs ss is eq fe)
         (f := .ClosureV [] b (.Env [] bs)) (vs := [])
         (n := n) hO hTW ?_ m v ?_
-      · rw [fapplyA]
+      · rw [fapplyA_closure]
         simpa [hn, param_ids, bind_all, append_env] using h
       · rw [apply]
         simpa [hm, param_ids, bind_all, append_env] using hv

@@ -202,7 +202,9 @@ without invariants, at type arguments, that quantifiers range over (`det`), and 
 only checked where their values are compared or at type arguments of `data`, as those whose
 invariants apply functions (`inv`), and the templates that satisfy a law, with the types of their
 holes and of their instances (`exps`). The check looks for `depth` instances inside each other. With
-`opq`, it rejects the applications of function values, and nothing is asked of these. -/
+`opq`, it rejects the applications of function values, and nothing is asked of these. Quantifiers range
+over functions only with `qfn`. The check
+doesn't read `fn`: the function values that are related to themselves whatever their code. -/
 structure Decls where
   cmp : List Id
   cmpS : List Id
@@ -218,6 +220,8 @@ structure Decls where
   exps : List (Tm × List ST × ST) := []
   depth : Nat := 8
   opq : Bool := false
+  qfn : Bool := true
+  fn : List ST → ST → Value → Prop := fun _ _ _ => False
 
 /-- The type parameters of a function. -/
 def tparamsOf (P : Program) (f : Id) : List Id :=
@@ -266,12 +270,13 @@ def Decls.rules (O : Oracle) : Rules where
   Con c θ := (c, θ) ∈ dc.cons
   Int f θ Ts U := (f, θ, Ts, U) ∈ dc.ints
   Bnd tys _ ps Ts := partialFns P = false ∧ simpleA (O.resolve_all tys (param_types ps)) = true ∧
-    (∀ t ∈ O.resolve_all tys (param_types ps), bndB dc.E dc.data (inList dc.det) t = true) ∧
+    (∀ t ∈ O.resolve_all tys (param_types ps), bndB dc.E dc.data (inList dc.det) dc.qfn t = true) ∧
       Ts = stA dc.E (O.resolve_all tys (param_types ps))
   Ext _ := False
   Cap := ST.Plain
   Exp t Ts U := (t, Ts, U) ∈ dc.exps
   Opaque := dc.opq = true
+  Fn := dc.fn
 
 /-- The types of the field `sel` in the constructors of a sort. -/
 def Decls.fieldTs (s : Id) (θ : List Ty) (sel : Id) : List ST :=
@@ -344,7 +349,7 @@ def Decls.plainTable (σ : List Param) : Table where
     | _ => true
   bnd _ ps :=
     let ts := subst_types σ (param_types ps)
-    if !partialFns P && simpleA (param_types ps) && simpleA ts && ts.all (bndB dc.E dc.data (inList dc.det)) then
+    if !partialFns P && simpleA (param_types ps) && simpleA ts && ts.all (bndB dc.E dc.data (inList dc.det) dc.qfn) then
       some (stA dc.E ts) else none
   ext _ := false
   cap := ST.plain

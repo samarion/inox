@@ -518,27 +518,28 @@ section GraphRespectsBuilders
 
 /-- The empty graph respects equivalent values. -/
 theorem graphRespects_noGraph : GraphRespects noGraph := by
-  intro f g h
-  simp [noGraph] at h
+  refine ⟨fun f g h => ?_, fun _ _ _ => .inl ⟨rfl, rfl⟩⟩
+  simp at h
 
-/-- Any graph whose functions preserve `RL EV` respects equivalent values. -/
-theorem graphRespects_of_equiv {Gr : Graph}
+/-- Any graph that answers no application and whose functions preserve `RL EV` respects equivalent
+values. -/
+theorem graphRespects_of_equiv {Gr : Graph} (ha : ∀ v, Gr.app v = none)
     (hGr : ∀ f g, Gr f = some g → ∀ vs ws, EVs vs ws →
       g vs = .OutOfFuel ∨ (g vs = .Stuck ∧ g ws = .Stuck) ∨
         ∃ v w, g vs = .Ok v ∧ g ws = .Ok w ∧ EV v w) :
     GraphRespects Gr := by
-  intro f g hg vs ws hvs
+  refine ⟨fun f g hg vs ws hvs => ?_, fun _ _ _ => .inl ⟨ha _, ha _⟩⟩
   rcases hGr f g hg vs ws hvs with h | ⟨h1, h2⟩ | ⟨v, w, h1, h2, hvw⟩
   · exact .inl h
   · exact .inr (by simp [h1, h2, RR])
   · exact .inr (by simp [h1, h2, RR]; exact hvw)
 
-/-- Any graph whose functions return equal results on `EVs`-equivalent inputs respects
-equivalent values. -/
-theorem graphRespects_of_eq {Gr : Graph}
+/-- Any graph that answers no application and whose functions return equal results on
+`EVs`-equivalent inputs respects equivalent values. -/
+theorem graphRespects_of_eq {Gr : Graph} (ha : ∀ v, Gr.app v = none)
     (hGr : ∀ f g, Gr f = some g → ∀ vs ws, EVs vs ws → g vs = g ws) :
     GraphRespects Gr := by
-  intro f g hg vs ws hvs
+  refine ⟨fun f g hg vs ws hvs => ?_, fun _ _ _ => .inl ⟨ha _, ha _⟩⟩
   rw [hGr f g hg vs ws hvs]
   exact RL.refl_ev _
 

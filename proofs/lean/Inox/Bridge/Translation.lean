@@ -1144,10 +1144,10 @@ def liar (fl : Id) (T : Ty) : Value :=
     (.IfExpr (.FunctionInvocation fl [] [.Variable "h", .Variable "h"]) (.IntegerLiteral 0) .Error)
     (.Env [] [])
 
-theorem fapply_liar {fl : Id} {g : List Value → Result Value} (hg : G fl = some g) (T : Ty)
+theorem fapply_liar [G.Unfolds] {fl : Id} {g : List Value → Result Value} (hg : G fl = some g) (T : Ty)
     {b : Bool} (hb : g [liar fl T, liar fl T] = .Ok (.BoolV b)) (m : Int) (hm : 1 < m) :
     fapply G O P m (liar fl T) [liar fl T] = if b then .Ok (.IntV 0) else .Stuck := by
-  rw [liar, fapplyA, dite_eq_right_of_eq_false (eq_false (by omega))]
+  rw [liar, fapplyA_closure, dite_eq_right_of_eq_false (eq_false (by omega))]
   simp only [param_ids, bind_all, append_env]
   rw [fevalA]
   simp only [feval_boolA]
@@ -1160,7 +1160,7 @@ theorem fapply_liar {fl : Id} {g : List Value → Result Value} (hg : G fl = som
 evaluation with that graph: the closure `liar` applied to itself has a value exactly where the
 graph says that it has none. So the functions of failures are not functions of the graph that
 evaluation uses, whose functions the closures may call (`FailSig`). -/
-theorem no_failure_graph (fl : Id) : ¬ ∃ g, G fl = some g ∧ ∀ f vs, ∃ b,
+theorem no_failure_graph [G.Unfolds] (fl : Id) : ¬ ∃ g, G fl = some g ∧ ∀ f vs, ∃ b,
     g (f :: vs) = .Ok (.BoolV b) ∧ (b = true ↔ ∀ n a, fapply G O P n f vs ≠ .Ok a) := by
   rintro ⟨g, hg, h⟩
   obtain ⟨b, hb, hiff⟩ := h (liar fl .IntegerType) [liar fl .IntegerType]
@@ -1171,7 +1171,7 @@ theorem no_failure_graph (fl : Id) : ¬ ∃ g, G fl = some g ∧ ∀ f vs, ∃ b
     refine absurd (hiff.mpr fun m a ha => ?_) (by simp)
     by_cases hm : 1 < m
     · rw [hl m hm] at ha; cases ha
-    · rw [liar, fapplyA] at ha
+    · rw [liar, fapplyA_closure] at ha
       split at ha
       · cases ha
       · simp only [param_ids, bind_all, append_env] at ha
