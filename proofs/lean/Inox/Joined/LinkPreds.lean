@@ -94,8 +94,16 @@ theorem queryQ_of_predsCheck {ok : List Param → Bool} {r : TermSteps}
 (`PTy`), whose quantifiers and those of the propositions that it assumes around it (`pcondsE`) have
 parameters that `ok` accepts. -/
 def propQueryB (ok : List Param → Bool) (r : TermSteps) (q : Expr) : Bool :=
-  pinfer (dataOf r) (sigsR r) true (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) q &&
-    quantsB ok q && (pcondsE q).all (quantsB ok)
+  Inox.Joined.pchain q && pinfer (dataOf r) (sigsR r) true (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) q &&
+    quantsB ok q && (pcondsE q).all (quantsB ok) &&
+    !hasFnEq (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) q
+
+/-- The base clause `t` is the translation of an expression of the query that passes `propQueryB`,
+or of a proposition of the fragment that it assumes around it (`propBaseB` of that expression). -/
+def propBaseQ (ok : List Param → Bool) (r : TermSteps) (t : Term) : Bool :=
+  r.query.any fun s => propQueryB ok r (back r.tuples (appIds r) (__eo_to_smt s)) &&
+    propBaseB r.tuples (appIds r) (dataOf r) (sigsR r)
+      (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) [s] t
 
 /-- `predsCheck` where the expressions of the query may also be propositions that call predicates
 (`propQueryB`), and the base clauses their translations or those of the propositions that they
@@ -108,8 +116,7 @@ def predsCheckP (ok : List Param → Bool) (r : TermSteps) : Bool :=
     r.base.all fun t =>
       plainBaseB r.tuples (appIds r) (dataOf r) (sigsR r)
         (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r.query t ||
-      propBaseB r.tuples (appIds r) (dataOf r) (sigsR r)
-        (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r.query t
+      propBaseQ ok r t
 
 omit [FunTyping] [FunCodes] in
 /-- A certificate that passes `predsCheck` passes `predsCheckP`. -/
@@ -119,6 +126,63 @@ theorem predsCheckP_of {ok : List Param → Bool} {r : TermSteps} (h : predsChec
   simp only [predsCheckP, Bool.and_eq_true, List.all_eq_true, Bool.or_eq_true]
   exact ⟨⟨fun e he => Bool.or_eq_true_iff.mp (h.1.1 e he), fun q hq => .inl (h.1.2 q hq)⟩,
     fun t ht => .inl (h.2 t ht)⟩
+
+omit [FunTyping] [FunCodes] in
+/-- The parts of `predsCheckP`: the bodies of the predicates, the expressions of the query and the
+base clauses. -/
+theorem predsCheckP_parts {ok : List Param → Bool} {r : TermSteps} (h : predsCheckP ok r = true) :
+    (r.equations.all fun e => !(sigOf e).prop || quantsB ok (bodyOf e)) = true ∧
+    (∀ q ∈ queryOf r.tuples (appIds r) r.query,
+      (inferQ (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
+        q).isSome = true ∨ propQueryB ok r q = true) ∧
+    ∀ t ∈ r.base, plainBaseB r.tuples (appIds r) (dataOf r) (sigsR r)
+        (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r.query t = true ∨
+      propBaseQ ok r t = true := by
+  simp only [predsCheckP, Bool.and_eq_true] at h
+  obtain ⟨⟨h1, h2⟩, h3⟩ := h
+  simp only [List.all_eq_true, Bool.or_eq_true] at h2 h3
+  exact ⟨h1, h2, h3⟩
+
+omit [FunTyping] [FunCodes] in
+/-- An expression of the query with an equality of function values is of `QTy`. -/
+theorem queryQ_of_fnEq {ok : List Param → Bool} {r : TermSteps} (h : predsCheckP ok r = true)
+    {q : Expr} (hq : q ∈ queryOf r.tuples (appIds r) r.query)
+    (hf : hasFnEq (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
+      q = true) :
+    (inferQ (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
+      q).isSome = true :=
+  ((predsCheckP_parts h).2.1 q hq).resolve_right fun h' => by
+    simp only [propQueryB, Bool.and_eq_true, Bool.not_eq_true'] at h'
+    rw [h'.2] at hf; cases hf
+
+omit [FunTyping] [FunCodes] in
+/-- An expression of the query that is not a proposition under assumptions is of `QTy`. -/
+theorem queryQ_of_chain {ok : List Param → Bool} {r : TermSteps} (h : predsCheckP ok r = true)
+    {q : Expr} (hq : q ∈ queryOf r.tuples (appIds r) r.query) (hc : Inox.Joined.pchain q = false) :
+    (inferQ (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
+      q).isSome = true :=
+  ((predsCheckP_parts h).2.1 q hq).resolve_right fun h' => by
+    simp only [propQueryB, Bool.and_eq_true] at h'
+    rw [h'.1.1.1.1] at hc; cases hc
+
+omit [FunTyping] [FunCodes] in
+/-- An expression of the query that passes `propQueryB` has no equality of function values. -/
+theorem fnEq_of_propQuery {ok : List Param → Bool} {r : TermSteps} {q : Expr}
+    (h : propQueryB ok r q = true) :
+    hasFnEq (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) q =
+      false := by
+  simp only [propQueryB, Bool.and_eq_true, Bool.not_eq_true'] at h
+  exact h.2
+
+/-- The calls of the predicates agree with a model that gives their symbols the same values as one
+where they do. -/
+theorem PCallsOk.of_same {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
+    {n : Int} {M M' : SmtModel}
+    (h : ∀ s ∈ S, ∀ ws,
+      applyAll M' (__smtx_model_eval M' (.UConst (nm s.name) (s.toDef D).ty)) ws =
+        applyAll M (__smtx_model_eval M (.UConst (nm s.name) (s.toDef D).ty)) ws)
+    (hc : PCallsOk G O P D S n M) : PCallsOk G O P D S n M' :=
+  fun s hs hp tenv vs b hvs ht => (h s hs _).trans (hc s hs hp tenv vs b hvs ht)
 
 /-! ## The calls of the predicates -/
 
@@ -242,8 +306,6 @@ variable {fe : FunctionEquality}
 they are translations of expressions of the query of `QTy` (`plainBaseB`). -/
 theorem base_true_of_plainBase {G : Graph} {O : Oracle} (hO : O.Sound) (hty : LogosTyping)
     {r : TermSteps} {Rf : List Refinement} (hsrc : sourceCheck r = true)
-    (hbp : r.base.all (plainBaseB r.tuples (appIds r) (dataOf r) (sigsR r)
-      (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r.query) = true)
     {extra : List FunDef}
     (hG : ∀ e ∈ r.equations, G (sigOf e).name = none)
     (hU : FreeOk G O (programWithR (dataOf r) Rf r.equations extra fe) (dataOf r) (sigsR r)
@@ -251,7 +313,9 @@ theorem base_true_of_plainBase {G : Graph} {O : Oracle} (hO : O.Sound) (hty : Lo
     {vs : List Value} {bs : List Binding}
     (hvs : List.Forall₂ (HasV (dataOf r)) vs ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.snd))
     (hbs : bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs = .Ok bs)
-    (hsol : ∀ q ∈ queryOf r.tuples (appIds r) r.query, ∃ n, feval G O (programWithR (dataOf r) Rf r.equations extra fe)
+    (hsol : ∀ q ∈ queryOf r.tuples (appIds r) r.query,
+      (inferQ (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
+        q).isSome = true → ∃ n, feval G O (programWithR (dataOf r) Rf r.equations extra fe)
       n (Env.Env [] bs) q = .Ok (.BoolV true) ∨
       hasFnEq (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) q = true ∧
       QH G O (programWithR (dataOf r) Rf r.equations extra fe) (dataOf r) (sigsR r) n
@@ -260,7 +324,9 @@ theorem base_true_of_plainBase {G : Graph} {O : Oracle} (hO : O.Sound) (hty : Lo
     (hA : (∀ m, CallsOk G O (programWithR (dataOf r) Rf r.equations extra fe) (dataOf r)
       (sigsR r) m M) ∧ VarsOk (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
       (Env.Env [] bs) M) :
-    ∀ t ∈ r.base, __smtx_model_eval M (__eo_to_smt t) = SmtValue.Boolean true := by
+    ∀ t, plainBaseB r.tuples (appIds r) (dataOf r) (sigsR r)
+      (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r.query t = true →
+      __smtx_model_eval M (__eo_to_smt t) = SmtValue.Boolean true := by
   simp only [sourceCheck, Bool.and_eq_true] at hsrc
   obtain ⟨⟨⟨⟨hD', hS'⟩, hE'⟩, _⟩, -⟩ := hsrc
   have hF := foData_of_check hD'
@@ -272,8 +338,8 @@ theorem base_true_of_plainBase {G : Graph} {O : Oracle} (hO : O.Sound) (hty : Lo
     obtain ⟨u, hu, huT⟩ := bind_lookup _ vs bs hbs hvs x T hx
     rw [lookup_var_det hw' hu]; exact huT
   intro t ht
-  obtain ⟨q, hq, -, h⟩ := baseFor_of_check hD hF (List.all_eq_true.mp hbp t ht)
-  obtain ⟨n, hn⟩ := hsol q hq
+  obtain ⟨q, hq, hqi, h⟩ := baseFor_of_check hD hF ht
+  obtain ⟨n, hn⟩ := hsol q hq hqi
   have hqh : QH G O (programWithR (dataOf r) Rf r.equations extra fe) (dataOf r) (sigsR r) n
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) q := by
     rcases hn with hn | ⟨_, hn⟩
@@ -303,16 +369,13 @@ theorem base_true_of_propBase {G : Graph} {O : Oracle} (hO : O.Sound) (hty : Log
     (hbs : bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs = .Ok bs)
     (hsol : ∀ q ∈ queryOf r.tuples (appIds r) r.query, propQueryB ok r q = true →
       ∃ n, ftruth G O (programWithR (dataOf r) Rf r.equations extra fe) n (Env.Env [] bs) q = .Ok true)
-    (hok : ∀ q ∈ queryOf r.tuples (appIds r) r.query, pinfer (dataOf r) (sigsR r) true
-      (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) q = true → propQueryB ok r q = true)
     {M : SmtModel} (hwf : model_wf M)
     (hA : (∀ m, CallsOk G O (programWithR (dataOf r) Rf r.equations extra fe) (dataOf r)
       (sigsR r) m M) ∧ VarsOk (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
       (Env.Env [] bs) M)
     (hpc : ∀ m, PCallsOk G O (programWithR (dataOf r) Rf r.equations extra fe) (dataOf r) (sigsR r)
       m M) :
-    ∀ t ∈ r.base, propBaseB r.tuples (appIds r) (dataOf r) (sigsR r)
-      (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r.query t = true →
+    ∀ t, propBaseQ ok r t = true →
       __smtx_model_eval M (__eo_to_smt t) = SmtValue.Boolean true := by
   simp only [sourceCheck, Bool.and_eq_true] at hsrc
   obtain ⟨⟨⟨⟨hD', hS'⟩, hE'⟩, _⟩, -⟩ := hsrc
@@ -324,26 +387,60 @@ theorem base_true_of_propBase {G : Graph} {O : Oracle} (hO : O.Sound) (hty : Log
     intro x T hx w hw'
     obtain ⟨u, hu, huT⟩ := bind_lookup _ vs bs hbs hvs x T hx
     rw [lookup_var_det hw' hu]; exact huT
-  intro t _ ht
-  simp only [propBaseB, List.any_eq_true, Bool.and_eq_true, Bool.or_eq_true,
-    decide_eq_true_eq] at ht
-  obtain ⟨s, hs, hqi, ht⟩ := ht
+  intro t ht
+  simp only [propBaseQ, propBaseB, List.any_eq_true, Bool.and_eq_true, Bool.or_eq_true,
+    decide_eq_true_eq, List.mem_singleton, exists_eq_left] at ht
+  obtain ⟨s, hs, hok', hqi, ht⟩ := ht
   have hq := List.mem_map_of_mem (f := fun s => back r.tuples (appIds r) (__eo_to_smt s)) hs
-  have hok' := hok _ hq hqi
   obtain ⟨n, hn⟩ := hsol _ hq hok'
   simp only [propQueryB, Bool.and_eq_true, List.all_eq_true] at hok'
+  obtain ⟨⟨⟨⟨-, -⟩, hqb⟩, hpcs⟩, -⟩ := hok'
   -- the proposition whose translation `t` is, which holds with some fuel
   obtain ⟨p, hpi, hpq, ⟨m, hm⟩, htr⟩ : ∃ p, pinfer (dataOf r) (sigsR r) true
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) p = true ∧ quantsB ok p = true ∧
       (∃ m, ftruth G O (programWithR (dataOf r) Rf r.equations extra fe) m (Env.Env [] bs) p = .Ok true) ∧
       __eo_to_smt t = tr (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) p := by
     rcases ht with ht | ⟨p, hp, hpi, htr⟩
-    · exact ⟨_, hqi, hok'.1.2, ⟨n, hn⟩, ht⟩
-    · exact ⟨p, hpi, hok'.2 p hp, pcondsE_hold hO hn p hp, htr⟩
+    · exact ⟨_, hqi, hqb, ⟨n, hn⟩, ht⟩
+    · exact ⟨p, hpi, hpcs p hp, pcondsE_hold hO hn p hp, htr⟩
   rw [htr]
   exact pev_of hO hty hS hP.data (fun m => call_ty' hO hty hS hP m) hqa
     (pinfer_sound hD hF _ true _ p hpi) hpq m _ true hEnv (envBd_of_bind hbs) nofun hm M hwf hA.1
     (fun _ => hpc) hA.2
+
+/-- The base clauses of a certificate that passes `predsCheckP` are true in a model where the calls
+of the functions and of the predicates and the variables agree with a solution: one in which the
+expressions of `QTy` evaluate to `true` (or hold as `QH` reads them), and the propositions of the
+query (`propQueryB`) hold. -/
+theorem base_true_of_predsP {G : Graph} {O : Oracle} (hO : O.Sound) (hty : LogosTyping)
+    {r : TermSteps} {Rf : List Refinement} (hsrc : sourceCheck r = true) {ok : List Param → Bool}
+    (hpp : predsCheckP ok r = true) {extra : List FunDef}
+    (hG : ∀ e ∈ r.equations, G (sigOf e).name = none)
+    (hU : FreeOk G O (programWithR (dataOf r) Rf r.equations extra fe) (dataOf r) (sigsR r)
+      (freeSigs r))
+    (hqa : QuantsAgree G O (programWithR (dataOf r) Rf r.equations extra fe) (dataOf r) (sigsR r) ok)
+    {vs : List Value} {bs : List Binding}
+    (hvs : List.Forall₂ (HasV (dataOf r)) vs ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.snd))
+    (hbs : bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs = .Ok bs)
+    (hsolB : ∀ q ∈ queryOf r.tuples (appIds r) r.query,
+      (inferQ (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
+        q).isSome = true → ∃ n, feval G O (programWithR (dataOf r) Rf r.equations extra fe)
+      n (Env.Env [] bs) q = .Ok (.BoolV true) ∨
+      hasFnEq (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) q = true ∧
+      QH G O (programWithR (dataOf r) Rf r.equations extra fe) (dataOf r) (sigsR r) n
+        (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) q)
+    (hsolP : ∀ q ∈ queryOf r.tuples (appIds r) r.query, propQueryB ok r q = true →
+      ∃ n, ftruth G O (programWithR (dataOf r) Rf r.equations extra fe) n (Env.Env [] bs) q = .Ok true)
+    {M : SmtModel} (hwf : model_wf M)
+    (hA : (∀ m, CallsOk G O (programWithR (dataOf r) Rf r.equations extra fe) (dataOf r)
+      (sigsR r) m M) ∧ VarsOk (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
+      (Env.Env [] bs) M)
+    (hpc : ∀ m, PCallsOk G O (programWithR (dataOf r) Rf r.equations extra fe) (dataOf r) (sigsR r)
+      m M) :
+    ∀ t ∈ r.base, __smtx_model_eval M (__eo_to_smt t) = SmtValue.Boolean true := fun t ht =>
+  ((predsCheckP_parts hpp).2.2 t ht).elim
+    (base_true_of_plainBase hO hty hsrc hG hU hvs hbs hsolB hwf hA t)
+    (base_true_of_propBase hO hty hsrc hG hU hqa hvs hbs hsolP hwf hA hpc t)
 
 /-! ## The program of a linked query -/
 

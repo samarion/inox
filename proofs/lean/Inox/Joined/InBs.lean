@@ -203,6 +203,12 @@ theorem plowOk_inBs [ByResults] : plowOk R r (L.withInBs bs) = plowOk R r L := b
   unfold plowOk
   simp only [plowTo_inBs]
 
+theorem pqOk_inBs [ByResults] : pqOk R r (L.withInBs bs) = pqOk R r L := by
+  funext q'
+  unfold pqOk Link.pqLow Link.predPairs
+  simp only [sig_inBs, ctx_inBs, freeBodies_inBs]
+  rfl
+
 set_option maxHeartbeats 1000000 in
 theorem truthDefOk_inBs [ByResults] : truthDefOk R r (L.withInBs bs) = truthDefOk R r L := by
   funext q
@@ -358,7 +364,7 @@ theorem linkCheckAt_inBs [ByResults] : linkCheckAt R r (L.withInBs bs) = linkChe
   simp only [sig_inBs, ctx_inBs, wkeys_inBs, refinements_inBs, freeBodies_inBs, linkProgram_inBs,
     lowerOkW_inBs, plowOk_inBs, typGuards_inBs, typedAsmsOk_inBs, strippedOk_inBs, droppedOk_inBs, typFnsCheck_inBs,
     truthDefOk_inBs, appCheckL_inBs, rappCheck_inBs, gtCheck_inBs, waCheck_inBs, lamFree_inBs,
-    unintsCheck_inBs, tdFnOk_inBs]
+    unintsCheck_inBs, tdFnOk_inBs, pqOk_inBs]
   repeat' refine congrArg₂ Bool.and ?_ ?_
   all_goals rfl
 

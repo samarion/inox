@@ -30,6 +30,7 @@ public import Inox.Joined.HasTypeTcv
 public import Inox.Joined.TypedTy
 public import Inox.Lowered.PartsLow
 public import Inox.Joined.DataKinds
+public import Inox.Joined.PropQueryLink
 import all Inox.FEval
 import all Inox.Semantics
 import all Cpc.Logos
@@ -6912,6 +6913,38 @@ def plowTo [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (q q' : Expr) 
 def plowOk [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (q' : Expr) : Bool :=
   R.queryProps.any fun q => Inox.PropRead.isPropE q && plowTo R r L q q'
 
+/-- The predicates of the input whose bodies are propositions under assumptions (`pchain`), with
+the functions of the query that the link lowers them to and the kinds of their parameters. -/
+def Link.predPairs (R : InputRead) (L : Link) : List (Id × Id × List LK) :=
+  L.φ.filterMap fun (f, _) => match (L.sig R).funs (L.fn f) (L.θs.lookup f) with
+    | some (g, ks, _) => match lookup_fun R.funs (L.fn f) with
+      | .Ok (.FunDef _ _ _ _ _ b) => if pchain b then some (L.fn f, g, ks) else none
+      | _ => none
+    | none => none
+
+/-- The leaves of the lowering of the propositions of the input to those of the query: expressions
+lowered as Booleans, or as propositions of the same truth (`propK`), at both polarities. -/
+def pqLeaf (S : LSig) (γ : QCtx) (_ : Bool) (e e' : Expr) : Bool :=
+  lowersCheck S 1000 γ.2 e e' (Inox.Lowered.propK e)
+
+/-- The lowering of the propositions of the input to propositions of the query of the link, with
+the calls of the predicates of `Link.predPairs`. -/
+def Link.pqLow (R : InputRead) (L : Link) : PolLow QCtx :=
+  qLowB (L.sig R) (L.predPairs R) (pqLeaf (L.sig R)) fun _ _ => false
+
+/-- The expression `q'` of the query is a proposition under assumptions, not of `QTy`, that a
+proposition of the input is lowered to where it holds (`Link.pqLow`), where the predicates of the
+input that the lowering calls are lowered to predicates that equations of the query define
+(`predPairOk`). -/
+def pqOk (R : InputRead) (r : TermSteps) (L : Link) (q' : Expr) : Bool :=
+  pchain q' &&
+    (inferQ (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
+      q').isNone &&
+    (L.predPairs R).all (fun p => predPairOk (L.pqLow R) R.funs
+      (r.equations.map funOf ++ freeDefs (freeSigs r) (freeBodies R r L)) p &&
+      r.equations.any fun e => (sigOf e).name == p.2.1) &&
+    R.queryProps.any fun q => (L.pqLow R).low 1000 (true, L.ctx R) true q q'
+
 /-- The expression `q'` of the query says what follows from the truth of the quantifier `e`, which
 the variable `y` stands for: where `y` is true, what `e` is lowered to (`lowerQuant`), or where `y`
 is false, what the negation of `e` entails (`holdsCheck`), such as the negation of the body of `e`
@@ -7052,7 +7085,8 @@ the conjunct that the constraints are lowered to (`lowerOk`), a literal of the s
 a conjunct that a constraint entails (`holdsCheck`, `letsCheck`), a proposition (`plowOk`), what
 follows from the truth of a quantifier (`truthDefOk`), or the conjunct that the constraints are lowered to under
 assumptions of the typings of the variables (`typedAsmsOk`, `strippedOk`, `droppedOk`), or a conjunct that a
-constraint entails, what a proposition is lowered to or `true`, under such assumptions. -/
+constraint entails, what a proposition is lowered to or `true`, under such assumptions, or a
+proposition of the query that one of the input is lowered to (`pqOk`). -/
 def qArms [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (q' : Expr) : Bool :=
   let S := L.sig R
   let Γ := L.ctx R
@@ -7065,10 +7099,11 @@ def qArms [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (q' : Expr) : B
       holdsCheck S (boolExpr R.funs) R.sorted (qdOf R r L) (typGuards R L) M Γ R.heldFacts (L.wits R) L.ω (Link.exs R) 1000 q (lamSub L q') ||
       letsCheck S M L.ω (skolemVars L Γt) 1000 Γ [] [] q (lamSub L q')) ||
     plowOk R r L q' ||
-    let ok := fun b => trueLit b || lowerOkW R r L (lowM R r L) b || (R.finals.any fun q =>
+    (let ok := fun b => trueLit b || lowerOkW R r L (lowM R r L) b || (R.finals.any fun q =>
       holdsCheck S (boolExpr R.funs) R.sorted (qdOf R r L) (typGuards R L) M Γ R.heldFacts (L.wits R) L.ω (Link.exs R) 1000 q
         (lamSub L b)) || plowOk R r L b
-    (typedAsmsOk R L Γt ok 4 q' || strippedOk R L Γt ok q' || droppedOk R r L Γt ok q')
+    (typedAsmsOk R L Γt ok 4 q' || strippedOk R L Γt ok q' || droppedOk R r L Γt ok q')) ||
+    pqOk R r L q'
 
 /-- Whether a table of the link `L` names the function `g`: the graph of the link model
 (`appGraph`) answers the calls of no other function. -/
