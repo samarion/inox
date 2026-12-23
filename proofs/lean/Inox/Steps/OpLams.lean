@@ -34,17 +34,17 @@ def paramArgs (ids : List Id) (zs : List (Expr × Expr)) : List Expr :=
 
 /-- Whether the operands of the lambda's own that come before arguments of it never get stuck where
 the variables `B` have values. -/
-def inOrder (nc : Id → Bool) (B ids : List Id) : List (Expr × Expr) → Bool
+def inOrder (cs : List Constructor) (nc : Id → Bool) (B ids : List Id) : List (Expr × Expr) → Bool
   | [] => true
-  | z :: zs => (isParam ids z.2 || zs.all (fun z => !isParam ids z.2) || noStuck nc B 100 z.1) &&
-      inOrder nc B ids zs
+  | z :: zs => (isParam ids z.2 || zs.all (fun z => !isParam ids z.2) || noStuck [] cs nc B 100 z.1) &&
+      inOrder cs nc B ids zs
 
 /-- Whether the application `t'` of a lambda gets stuck where the operation `t` does, where the
 variables `B` have values. -/
-def stuckB (nc : Id → Bool) (B : List Id) (t t' : Expr) : Bool :=
+def stuckB (cs : List Constructor) (nc : Id → Bool) (B : List Id) (t t' : Expr) : Bool :=
   match t' with
   | .Application (.Lambda ps b) as => match opArgs t, opArgs b with
-    | some es, some es' => inOrder nc B (param_ids ps) (es.zip es') &&
+    | some es, some es' => inOrder cs nc B (param_ids ps) (es.zip es') &&
         exprEq 1000 (.Tuple as) (.Tuple (paramArgs (param_ids ps) (es.zip es')))
     | _, _ => false
   | _ => false
@@ -124,11 +124,13 @@ theorem stuck_of_args {t : Expr} {es : List Expr} (ht : opArgs t = some es) {n :
     all_goals simp_all
 
 /-- Where the operands get stuck, the arguments of the lambda get stuck or all have values. -/
-theorem args_stuck {nc : Id → Bool} (hnc : ∀ c, nc c = true → ∀ tps fuel env vs,
+theorem args_stuck {fns : List FunDef} {cs : List Constructor} {ss : List ADTSort}
+    {is : List Interpretation} {eqm : FunctionEquality} {ft : FunctionTypes}
+    (hP : P = .Program fns cs ss is eqm ft) {nc : Id → Bool} (hnc : ∀ c, nc c = true → ∀ tps fuel env vs,
       fconstruct noGraph O P fuel env c tps vs =
         .Ok (.ADTV c (erase_all (O.resolve_all (env_types env) tps)) vs))
     {ids B : List Id} {n : Int} {env : Env} (hB : BoundIn B env) :
-    ∀ {zs : List (Expr × Expr)}, inOrder nc B ids zs = true →
+    ∀ {zs : List (Expr × Expr)}, inOrder cs nc B ids zs = true →
       feval_list noGraph O P n env (zs.map Prod.fst) = .Stuck →
       feval_list noGraph O P n env (paramArgs ids zs) = .Stuck ∨
         ∃ vs, EvalsTo O P n env (paramArgs ids zs) vs
@@ -143,7 +145,7 @@ theorem args_stuck {nc : Id → Bool} (hnc : ∀ c, nc c = true → ∀ tps fuel
       split at h
       · cases h
       · next hs =>
-        rcases args_stuck hnc hB ho hs with ih | ⟨vs, ih⟩
+        rcases args_stuck hP hnc hB ho hs with ih | ⟨vs, ih⟩
         · refine .inl ?_
           simp only [paramArgs, List.filterMap_cons] at ih ⊢
           split
@@ -174,7 +176,7 @@ theorem args_stuck {nc : Id → Bool} (hnc : ∀ c, nc c = true → ∀ tps fuel
             · simp [hp]
             · simp [hz w hw]
           rw [this]; exact .nil
-        · exact absurd hv (noStuck_never hnc 100 B z.1 n env hz hB)
+        · exact absurd hv (noStuck_never hP (fun _ _ h => by simp [lookup_fun] at h) hnc 100 B z.1 n env hz hB)
     · cases h
 
 /-- Where the operands get stuck and the arguments of the lambda have the values `avs`, those of the
@@ -223,10 +225,12 @@ theorem body_stuck (hO : O.Sound) {n : Int} {ids : List Id} {as : List Expr} {av
     · cases h
 
 /-- **Where the operation gets stuck, so does the application of the lambda.** -/
-theorem beta_stuck (hO : O.Sound) {nc : Id → Bool} (hnc : ∀ c, nc c = true → ∀ tps fuel env vs,
+theorem beta_stuck (hO : O.Sound) {fns : List FunDef} {cs : List Constructor} {ss : List ADTSort}
+    {is : List Interpretation} {eqm : FunctionEquality} {ft : FunctionTypes}
+    (hP : P = .Program fns cs ss is eqm ft) {nc : Id → Bool} (hnc : ∀ c, nc c = true → ∀ tps fuel env vs,
       fconstruct noGraph O P fuel env c tps vs =
         .Ok (.ADTV c (erase_all (O.resolve_all (env_types env) tps)) vs))
-    {B : List Id} {t t' : Expr} (h : betaB t t' = true) (hs : stuckB nc B t t' = true) {n : Int}
+    {B : List Id} {t t' : Expr} (h : betaB t t' = true) (hs : stuckB cs nc B t t' = true) {n : Int}
     {env : Env} (hB : BoundIn B env) (ht : feval noGraph O P n env t = .Stuck) :
     ∃ m, feval noGraph O P m env t' = .Stuck := by
   obtain ⟨ps, b, as, es, es', rfl, h1, h2, h3, hl, hnd, hal, hop, has⟩ := Inox.Joined.betaB_inv h
@@ -258,7 +262,7 @@ theorem beta_stuck (hO : O.Sound) {nc : Id → Bool} (hnc : ∀ c, nc c = true �
     have hsnd : (es.zip es').map Prod.snd = es' := List.map_snd_zip (by omega)
     have hst' : feval_list noGraph O P N (.Env tys vars) ((es.zip es').map Prod.fst) = .Stuck := by
       rw [hfst]; exact hst
-    rcases args_stuck hnc hB ho hst' with hq | ⟨avs, havs⟩
+    rcases args_stuck hP hnc hB ho hst' with hq | ⟨avs, havs⟩
     · rw [← hasE] at hq
       exact ⟨N, by rw [fevalA]; simp only [fevalA, hq]⟩
     · rw [← hasE] at havs
@@ -288,10 +292,10 @@ end
 
 /-- `b` with `t'` in the place of `t` at the position `p`, where the variables `B` have values and
 `t'` is an application of a lambda that is the operation `t`. -/
-def opAt (nc : Id → Bool) (fe : Bool) (t t' : Expr) : List Id → List Nat → Expr → Option Expr
-  | B, 2 :: p, .Let x v b => (opAt nc fe t t' (x :: B) p b).map (.Let x v)
-  | B, p, b => rewriteX fe nc (fun _ Fs B _ e => match refinedBy Fs e with
-      | some e' => if betaB e e' && stuckB nc B e e' then some e' else none
+def opAt (cs : List Constructor) (nc : Id → Bool) (fe : Bool) (t t' : Expr) : List Id → List Nat → Expr → Option Expr
+  | B, 2 :: p, .Let x v b => (opAt cs nc fe t t' (x :: B) p b).map (.Let x v)
+  | B, p, b => rewriteX (fun _ _ => []) fe nc (fun _ Fs B _ e => match refinedBy Fs e with
+      | some e' => if betaB e e' && stuckB cs nc B e e' then some e' else none
       | none => none) true [.refines t t'] B [] p b
 
 /-- `operation`: a quantifier whose body has an operation as the application of a lambda, where the
@@ -300,7 +304,7 @@ def opCheck (cs : List Constructor) (ss : List ADTSort) (fe : Bool) (t t' : Expr
   match t, t' with
   | .Forall ps b, .Forall _ b' => noEq ss && (opsIn 1000 b').any fun (p, u') =>
       match (opsIn 1000 b).lookup p with
-      | some u => betaB u u' && (opAt (noInvCtor cs ss) fe u u' (param_ids ps) p b).any fun b1 =>
+      | some u => betaB u u' && (opAt cs (noInvCtor cs ss) fe u u' (param_ids ps) p b).any fun b1 =>
           exprEq 1000 (.Forall ps b1) t'
       | none => false
   | _, _ => false
@@ -309,8 +313,8 @@ def opCheck (cs : List Constructor) (ss : List ADTSort) (fe : Bool) (t t' : Expr
 def stepO (cs : List Constructor) (ss : List ADTSort) (fe : Bool) (s : Step) (p : List Nat)
     (e : Expr) : Option Expr :=
   if s.rule == "operation" then
-    rewriteT (fun _ t => if opCheck cs ss fe t s.result then some s.result else none)
-      (fun _ _ _ => none) (fun _ _ _ => none) [] p e
+    rewriteT (fun _ _ => []) (fun _ t => if opCheck cs ss fe t s.result then some s.result else none)
+      (fun _ _ _ => none) (fun _ _ _ _ => none) [] p e
   else none
 
 section
@@ -328,13 +332,16 @@ theorem up_truth (hO : O.Sound) {Fs : List Fact} {b b' : Expr} (h : Up O P b b')
   obtain ⟨m, v', hv', hx⟩ := h n env v hv
   exact vt_ftruth hO hv' (ext_vt hx hvt)
 
-theorem opAt_sound (hO : O.Sound) (hEq : ∀ c, sort_equality P c = none) {fe : Bool}
+theorem opAt_sound (hO : O.Sound) {fns : List FunDef} {cs : List Constructor} {ss : List ADTSort}
+    {is : List Interpretation} {eqm : FunctionEquality} {ft : FunctionTypes}
+    (hP : P = .Program fns cs ss is eqm ft)
+    (hEq : ∀ c, sort_equality P c = none) {fe : Bool}
     (hfe : fe = false → funEq P = false) {nc : Id → Bool}
     (hnc : ∀ c, nc c = true → ∀ tps fuel env vs,
       fconstruct noGraph O P fuel env c tps vs =
         .Ok (.ADTV c (erase_all (O.resolve_all (env_types env) tps)) vs))
     {t t' : Expr} (ht : betaB t t' = true) :
-    ∀ (B : List Id) (p : List Nat) (b b' : Expr), opAt nc fe t t' B p b = some b' →
+    ∀ (B : List Id) (p : List Nat) (b b' : Expr), opAt cs nc fe t t' B p b = some b' →
       Up O P b b' ∧ StuckG (O := O) (P := P) [] B [] b b' := by
   intro B p b
   induction B, p, b using opAt.induct with
@@ -366,8 +373,8 @@ theorem opAt_sound (hO : O.Sound) (hEq : ∀ c, sort_equality P c = none) {fe : 
       · cases hw
   | case2 B p b hne =>
     intro b' hb
-    rw [opAt.eq_2 _ _ _ _ _ _ _ hne] at hb
-    obtain ⟨h1, h2⟩ := rewriteX_refines hO hEq hfe hnc (r := _) (by
+    rw [opAt.eq_2 _ _ _ _ _ _ _ _ hne] at hb
+    obtain ⟨h1, h2⟩ := rewriteX_refines hO (fun _ _ => bodyFacts_nil) hEq hfe hnc (r := _) (by
       intro sp Fs B G e e' he
       split at he
       · next a' ha =>
@@ -376,7 +383,7 @@ theorem opAt_sound (hO : O.Sound) (hEq : ∀ c, sort_equality P c = none) {fe : 
           cases he
           simp only [Bool.and_eq_true] at hc
           refine ⟨fun k env v hF _ hv => ⟨v, ?_, .refl v⟩,
-            fun _ k env _ hB _ hv => beta_stuck hO hnc hc.1 hc.2 hB hv⟩
+            fun _ k env _ hB _ hv => beta_stuck hO hP hnc hc.1 hc.2 hB hv⟩
           obtain ⟨f, hf, hfa⟩ := List.exists_of_findSome?_eq_some ha
           split at hfa
           · next c c' =>
@@ -430,9 +437,9 @@ theorem opCheck_refines {fns : List FunDef} {cs : List Constructor} {ss : List A
       simp only [Bool.and_eq_true, Option.any_eq_true] at h
       obtain ⟨hB, b1, hb1, he⟩ := h
       rw [← exprEq_eq _ _ _ he]
-      obtain ⟨h1, h2⟩ := opAt_sound hO (fun c => (hP ▸ sort_equality_none (fs := fns) (is := is) (eqm := eqm) hne c :
+      obtain ⟨h1, h2⟩ := opAt_sound hO hP (fun c => (hP ▸ sort_equality_none (fs := fns) (is := is) (eqm := eqm) hne c :
         sort_equality P c = none)) hfe (fun c hc tps => construct_noinv' hO hP hc) hB _ _ _ _ hb1
-      exact refinesT_Forall hO (up_truth hO h1) h2
+      exact refinesT_Forall hO bodyFacts_nil (up_truth hO h1) h2
     · cases h
   · cases h
 
@@ -443,10 +450,10 @@ theorem stepO_refines {fns : List FunDef} {cs : List Constructor} {ss : List ADT
     (h : stepO cs ss fe s p e = some e1) : RefinesT O P Fs e e1 := by
   unfold stepO at h
   split at h
-  · have := rewriteT_refines (O := O) (P := P) hO (fun Fs t t' ht => by
+  · have := rewriteT_refines (O := O) (P := P) hO (fun _ _ => bodyFacts_nil) (fun Fs t t' ht => by
       split at ht
       · next hc => cases ht; exact opCheck_refines hO hP hfe hc
-      · cases ht) (fun _ _ _ _ h => by cases h) (fun _ _ _ _ h => by cases h) [] p e e1 h
+      · cases ht) (fun _ _ _ _ h => by cases h) (fun _ _ _ _ _ h => by cases h) [] p e e1 h
     exact fun n env r _ ht => this n env r (fun _ h => by simp at h) ht
   · cases h
 
