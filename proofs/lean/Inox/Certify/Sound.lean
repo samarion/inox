@@ -150,16 +150,16 @@ theorem linkedWhy_sound {certificate input : Logos.Sexp} {checked : Checked} {r 
   · next hc =>
     simp only [Bool.not_eq_true', Bool.not_eq_false, Bool.and_eq_true] at hc
     obtain ⟨r', hr', h⟩ := List.any_eq_true.mp (arm_isSome h)
-    obtain ⟨starts, -, rfl⟩ := List.mem_map.mp hr'
+    obtain ⟨hs1, hs2⟩ := choicesOf_same hr'
     simp only [linkedCheck, Bool.and_eq_true] at h
     obtain ⟨⟨hrules, ⟨⟨⟨⟨hsrc, hplain⟩, hlink⟩, htyped⟩, hfnT⟩, hPL⟩, hguards⟩ := h
     have hassums := termSteps_parse hr
     exact no_input_solution_rules sound hO hEC hRsp hty hAccept
       (by
-        rw [Inox.Rules.arranged_assums]
+        rw [hs1]
         simpa only [markSafe, markRound_fields] using hassums)
       (fun t ht => htrust t (by
-        rw [Inox.Rules.arranged_trusted] at ht
+        rw [hs2] at ht
         simpa only [markSafe, markRound_fields] using ht)) hsrc _
       hplain hrules hlink htyped hc.1 hfnT (hTW _)
       (fun g hg => List.contains_iff_mem.mp (List.all_eq_true.mp hguards g hg)) (hRes2 _ _)

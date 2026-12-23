@@ -205,14 +205,28 @@ def failDefs (r : TermSteps) : List Step :=
 /-- The steps of `r` as the rules read them, with the input `R` that `L` links with its query, for
 each choice of the meanings of their targets (`startChoices`): with the functions that never get
 stuck marked (`markSafe`), the typing symbols of the link as guards of the instances of quantifiers,
-and in an order where each target comes with what it means (`arranged`). The counterexamples of the query that aren't shown to be ones are read as any
+and in an order where each target comes with what it means (`arranged`), and then with the values of
+instances read as false where the solver doesn't reach their quantifiers (`strictInsts`). The counterexamples of the query that aren't shown to be ones are read as any
 constants. The failures that nothing defines have the definitions of `failDefs`. -/
 def choicesOf [ByResults] (R : InputRead) (r : TermSteps) (L : Link) : List TermSteps :=
   let r : TermSteps := { r with fresh := r.fresh ++ failDefs r }
   let rm := markSafe R r L
   let rg : TermSteps := { rm with guards := L.guardSyms R rm }
   let rk : TermSteps := { rg with skolems := if cxsOk R rg L then r.skolems else [] }
-  (startChoices r).map fun starts => Inox.Rules.arranged { rk with starts }
+  let rs := (startChoices r).map fun starts => { rk with starts }
+  (rs ++ rs.filterMap Inox.Rules.strictInsts).map Inox.Rules.arranged
+
+/-- The choices only change the steps, the facts and what the rules read. -/
+theorem choicesOf_same {R : InputRead} {r r' : TermSteps} {L : Link} (h : r' ∈ choicesOf R r L) :
+    r'.assums = (markSafe R r L).assums ∧ r'.trusted = (markSafe R r L).trusted := by
+  obtain ⟨r1, h1, rfl⟩ := List.mem_map.mp h
+  rcases List.mem_append.mp h1 with h1 | h1
+  · obtain ⟨starts, -, rfl⟩ := List.mem_map.mp h1
+    exact ⟨rfl, rfl⟩
+  · obtain ⟨r2, h2, h1⟩ := List.mem_filterMap.mp h1
+    obtain ⟨starts, -, rfl⟩ := List.mem_map.mp h2
+    obtain ⟨ha, ht, -⟩ := Inox.Rules.strictInsts_same h1
+    exact ⟨ha, ht⟩
 
 /-- The number of the variables of `R` whose function values are of `InputRead.CallsTyped`: all of them
 where `own` says so, and none otherwise. -/
