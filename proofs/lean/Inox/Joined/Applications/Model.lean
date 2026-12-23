@@ -673,7 +673,9 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
         LamVarAll (L.sig R) (codesT O R.program cd) (CodeTy O R L) (linkCT O cd R L) ((L.sig R).lamKind c)
           (mkClo h (Inox.Lowered.fnParams ps.length))
           (L.lcCode O cd R c ps b h (((L.la.lookup c).getD []).map Prod.fst)) bs' c ps b h
-          ((L.la.lookup c).getD [])) := by
+          ((L.la.lookup c).getD [])) ∧
+      Inox.Subst.ConstsOk (appGraph cd O R L (codesT O R.program cd) (dataOf r)) (L.lmArgsW false)
+          bs' := by
     intro sk
     let g : Id → Value := queryVal O cd R r L bs AW AWg WD sk
     have hg : ∀ x T y, R.vars.lookup x = some T → L.pre y = some x →
@@ -2173,6 +2175,74 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
       · refine (hl' c (List.mem_map.mpr ⟨_, Inox.Lowered.mem_of_lookup hΓ, rfl⟩)).trans ?_
         show Result.Ok (queryVal _ _ _ _ _ _ _ _ _ _ c) = _
         simp only [queryVal, hpre, hAWnone c hnw, hnw, hΓ, hlk, Link.lcCode, List.map_map]; rfl
+    -- the graph answers the calls of the constants of lambdas with their values
+    have hCs : ∀ (all : Bool) (bsX : List Binding), (all = true → ∀ y T, (L.gkeys R).lookup y = some T →
+          lookup_var bsX y = .Ok (awVal cd R L (AW ++ AWg) y)) → (∀ y ∈ (varsOf r.tuples (fnVars
+              r.tuples r.fns) (sigsR r) r.query).map
+        Prod.fst, lookup_var bsX y = .Ok (g y)) →
+        Inox.Subst.ConstsOk (appGraph cd O R L (codesT O R.program cd) (dataOf r)) (L.lmArgsW all)
+            bsX := by
+      intro all bs' hga hl' c hc
+      obtain ⟨⟨c', ps', b', h'⟩, hp, rfl⟩ := List.mem_map.mp hc
+      obtain ⟨hp, hng⟩ := List.mem_filter.mp hp
+      simp only [Bool.or_eq_true, List.all_eq_true, Bool.not_eq_true', List.any_eq_false,
+        beq_iff_eq] at hng
+      have hF : ∀ (fv : Id × Id → Value) (l : List (Id × Id)),
+          (∀ q ∈ l, lookup_var bs' q.2 = .Ok (fv q)) →
+          List.Forall₂ (fun a u => lookup_var bs' a = .Ok u) (l.map Prod.snd) (l.map fv) := by
+        intro fv l hl
+        induction l with
+        | nil => exact .nil
+        | cons q l ih => exact .cons (hl q (.head _)) (ih fun q' h => hl q' (.tail _ h))
+      -- the witnesses and the variables of the input that the closures capture have their
+      -- values in the query
+      have hgv : ∀ {c : Id} {as : List (Id × Id)}, (∀ q ∈ as, LaOk R r L c q) →
+          (all = true ∨ ∀ q ∈ as, ∀ q' ∈ L.ωg, ¬ q'.2 = q.2) →
+          ∀ q ∈ as, lookup_var bs' q.2 = .Ok (laVal cd R r L bs (AW ++ AWg) q) := by
+        intro c as hwit hng q hq
+        rcases hwit q hq with ⟨hψq, -, ⟨hpn, ⟨hpq, hwq, T, hTq⟩ | ⟨⟨q', hq', hqe⟩, hgq⟩⟩ |
+            ⟨hpq, hTk, T, hTq⟩⟩ |
+          ⟨g0, -, -, hψq, -, -, -, -, hpq, hwq, -, -, T, hTq⟩ |
+          ⟨g0, -, -, hψq, -, -, hpq, ⟨T, hT, hfT⟩, T', hTq⟩
+        · have hl := hl' q.2 (List.mem_map.mpr ⟨_, Inox.Lowered.mem_of_lookup hTq, rfl⟩)
+          rw [hl]
+          exact congrArg _ (queryVal_laVal_wit (Link.capG_none hψq) hpq hwq (by
+            rw [List.lookup_append, hAWgnone q.2 (hwg q.2 _ hwq), Option.or_none]))
+        · rcases hng with hall | hng
+          · rw [laVal_none (Link.capG_none hψq) hpn fun T hT => by rw [hwg _ _ hT] at hgq; cases hgq]
+            exact hga hall _ _ hgq
+          · exact absurd hqe (hng q hq q' hq')
+        · have hl := hl' q.2 (List.mem_map.mpr ⟨_, Inox.Lowered.mem_of_lookup hTq, rfl⟩)
+          rw [hl]
+          exact congrArg _ (queryVal_laVal_pre (Link.capG_none hψq) hpq)
+        · have hl := hl' q.2 (List.mem_map.mpr ⟨_, Inox.Lowered.mem_of_lookup hTq, rfl⟩)
+          rw [hl]
+          exact congrArg _ (queryVal_laVal_wit hψq hpq hwq (by
+            rw [List.lookup_append, hAWgnone q.2 (hwg q.2 _ hwq), Option.or_none]))
+        · have hl := hl' q.2 (List.mem_map.mpr ⟨_, Inox.Lowered.mem_of_lookup hTq, rfl⟩)
+          obtain ⟨v, hv1, -⟩ := bind_lookup_typed R.vars vs bs hbs hvs q.1 T hT
+          rw [hl]
+          simp only [g, queryVal, hpq, hT, hv1, hfT, ite_true, hψq, laVal, Option.isSome_some]
+      rcases List.mem_append.mp hp with hp | hp
+      · obtain ⟨⟨ps, b, h⟩, hlk, -⟩ := lookup_of_mem hp
+        simp only at hlk
+        obtain ⟨⟨As, B, hΓ⟩, hpre, hnw, hTn, hυc, hmc, hcsc', -, -, -, hwit, -⟩ :=
+          lamFree_spec (hlmc _ hp)
+        refine ⟨_, _, _, lam_graph hlk hTn hυc hmc hcsc',
+          hF (laVal cd R r L bs (AW ++ AWg)) _ (hgv hwit hng), rfl, ?_⟩
+        have hl := hl' c' (List.mem_map.mpr ⟨_, Inox.Lowered.mem_of_lookup hΓ, rfl⟩)
+        simp only [g, queryVal, hpre, hAWnone c' hnw, hnw, hΓ, hlk] at hl
+        exact hl
+      · obtain ⟨⟨ps, b, h⟩, hlk, -⟩ := lookup_of_mem hp
+        simp only at hlk
+        obtain ⟨hΓ, hpre, hnw, hTn, hυc, hmc, hcsc', -, -, -, hlmn, hfpc, hwit, -, hld, -⟩ :=
+          lcCheck_spec (hlcc _ hp)
+        refine ⟨_, _, _, lc_graph hO (show (L.lc.lookup c' <|> L.lf.lookup c') = some (ps, b, h) by
+            rw [hlk]; rfl) hTn hυc hmc hcsc' hlmn hfpc hld,
+          hF (laVal cd R r L bs (AW ++ AWg)) _ (hgv hwit hng), rfl, ?_⟩
+        have hl := hl' c' (List.mem_map.mpr ⟨_, Inox.Lowered.mem_of_lookup hΓ, rfl⟩)
+        simp only [g, queryVal, hpre, hAWnone c' hnw, hnw, hΓ, hlk] at hl
+        exact hl
     -- an expression of the query whose substitution of the lambdas holds, holds
     have hσX : ∀ (all : Bool) (bsX : List Binding), (all = true → ∀ y T, (L.gkeys R).lookup y = some T →
           lookup_var bsX y = .Ok (awVal cd R L (AW ++ AWg) y)) → (∀ y ∈ (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map
@@ -2184,67 +2254,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
       unfold lamSubW at h1
       split at h1
       · next hsc =>
-        refine (Inox.Subst.feval_substC_eq hO (by omega : 0 < m) hsc ?_).trans h1
-        intro c hc
-        obtain ⟨⟨c', ps', b', h'⟩, hp, rfl⟩ := List.mem_map.mp hc
-        obtain ⟨hp, hng⟩ := List.mem_filter.mp hp
-        simp only [Bool.or_eq_true, List.all_eq_true, Bool.not_eq_true', List.any_eq_false,
-          beq_iff_eq] at hng
-        have hF : ∀ (fv : Id × Id → Value) (l : List (Id × Id)),
-            (∀ q ∈ l, lookup_var bs' q.2 = .Ok (fv q)) →
-            List.Forall₂ (fun a u => lookup_var bs' a = .Ok u) (l.map Prod.snd) (l.map fv) := by
-          intro fv l hl
-          induction l with
-          | nil => exact .nil
-          | cons q l ih => exact .cons (hl q (.head _)) (ih fun q' h => hl q' (.tail _ h))
-        -- the witnesses and the variables of the input that the closures capture have their
-        -- values in the query
-        have hgv : ∀ {c : Id} {as : List (Id × Id)}, (∀ q ∈ as, LaOk R r L c q) →
-            (all = true ∨ ∀ q ∈ as, ∀ q' ∈ L.ωg, ¬ q'.2 = q.2) →
-            ∀ q ∈ as, lookup_var bs' q.2 = .Ok (laVal cd R r L bs (AW ++ AWg) q) := by
-          intro c as hwit hng q hq
-          rcases hwit q hq with ⟨hψq, -, ⟨hpn, ⟨hpq, hwq, T, hTq⟩ | ⟨⟨q', hq', hqe⟩, hgq⟩⟩ |
-              ⟨hpq, hTk, T, hTq⟩⟩ |
-            ⟨g0, -, -, hψq, -, -, -, -, hpq, hwq, -, -, T, hTq⟩ |
-            ⟨g0, -, -, hψq, -, -, hpq, ⟨T, hT, hfT⟩, T', hTq⟩
-          · have hl := hl' q.2 (List.mem_map.mpr ⟨_, Inox.Lowered.mem_of_lookup hTq, rfl⟩)
-            rw [hl]
-            exact congrArg _ (queryVal_laVal_wit (Link.capG_none hψq) hpq hwq (by
-              rw [List.lookup_append, hAWgnone q.2 (hwg q.2 _ hwq), Option.or_none]))
-          · rcases hng with hall | hng
-            · rw [laVal_none (Link.capG_none hψq) hpn fun T hT => by rw [hwg _ _ hT] at hgq; cases hgq]
-              exact hga hall _ _ hgq
-            · exact absurd hqe (hng q hq q' hq')
-          · have hl := hl' q.2 (List.mem_map.mpr ⟨_, Inox.Lowered.mem_of_lookup hTq, rfl⟩)
-            rw [hl]
-            exact congrArg _ (queryVal_laVal_pre (Link.capG_none hψq) hpq)
-          · have hl := hl' q.2 (List.mem_map.mpr ⟨_, Inox.Lowered.mem_of_lookup hTq, rfl⟩)
-            rw [hl]
-            exact congrArg _ (queryVal_laVal_wit hψq hpq hwq (by
-              rw [List.lookup_append, hAWgnone q.2 (hwg q.2 _ hwq), Option.or_none]))
-          · have hl := hl' q.2 (List.mem_map.mpr ⟨_, Inox.Lowered.mem_of_lookup hTq, rfl⟩)
-            obtain ⟨v, hv1, -⟩ := bind_lookup_typed R.vars vs bs hbs hvs q.1 T hT
-            rw [hl]
-            simp only [g, queryVal, hpq, hT, hv1, hfT, ite_true, hψq, laVal, Option.isSome_some]
-        rcases List.mem_append.mp hp with hp | hp
-        · obtain ⟨⟨ps, b, h⟩, hlk, -⟩ := lookup_of_mem hp
-          simp only at hlk
-          obtain ⟨⟨As, B, hΓ⟩, hpre, hnw, hTn, hυc, hmc, hcsc', -, -, -, hwit, -⟩ :=
-            lamFree_spec (hlmc _ hp)
-          refine ⟨_, _, _, lam_graph hlk hTn hυc hmc hcsc',
-            hF (laVal cd R r L bs (AW ++ AWg)) _ (hgv hwit hng), rfl, ?_⟩
-          have hl := hl' c' (List.mem_map.mpr ⟨_, Inox.Lowered.mem_of_lookup hΓ, rfl⟩)
-          simp only [g, queryVal, hpre, hAWnone c' hnw, hnw, hΓ, hlk] at hl
-          exact hl
-        · obtain ⟨⟨ps, b, h⟩, hlk, -⟩ := lookup_of_mem hp
-          simp only at hlk
-          obtain ⟨hΓ, hpre, hnw, hTn, hυc, hmc, hcsc', -, -, -, hlmn, hfpc, hwit, -, hld, -⟩ :=
-            lcCheck_spec (hlcc _ hp)
-          refine ⟨_, _, _, lc_graph hO (show (L.lc.lookup c' <|> L.lf.lookup c') = some (ps, b, h) by rw [hlk]; rfl) hTn hυc hmc hcsc' hlmn hfpc hld,
-            hF (laVal cd R r L bs (AW ++ AWg)) _ (hgv hwit hng), rfl, ?_⟩
-          have hl := hl' c' (List.mem_map.mpr ⟨_, Inox.Lowered.mem_of_lookup hΓ, rfl⟩)
-          simp only [g, queryVal, hpre, hAWnone c' hnw, hnw, hΓ, hlk] at hl
-          exact hl
+        exact (Inox.Subst.feval_substC_eq hO (by omega : 0 < m) hsc (hCs all bs' hga hl')).trans h1
       · exact h1
     have hσ : ∀ e' m v, 1 ≤ m → feval (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O
         (linkProgram R r L0) m (Env.Env [] bs') (lamSub L e') = .Ok v →
@@ -2377,7 +2387,9 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
         hTV, Inox.TypedTerms.lowerTruth_of hO hTW hF hC hGn hSrc hApp hUn hUnT hGF hLamC hInl hRef
           hMerge hBase hPS,
         linkTyped_link (dataOk_of_check hsrc'.1.1.1.1) hO hTW hTQ hlinkL hLrefs hLp0 hFb0 hLc hLμ
-          hRCw hIL (by rcases hLL with rfl | rfl <;> exact ⟨(capInj_link hC).1, (capInj_link hC).2⟩), hSide, hSim, hLift, ⟨_, _, hEnv⟩, hLV, hLVF⟩
+          hRCw hIL (by rcases hLL with rfl | rfl <;> exact ⟨(capInj_link hC).1, (capInj_link
+              hC).2⟩), hSide, hSim, hLift, ⟨_, _, hEnv⟩, hLV, hLVF,
+          hCs false bs' (fun h => by cases h) hl'⟩
     intro q' hq'
     obtain ⟨Nt0, hNt0⟩ := fuel_all _ (typings_hold hO hTW hBI hIH hbs hvsI0)
     obtain ⟨Np0, hNp0⟩ := fuel_all _ (pathTypings_hold hO hTW (refsHeld hO hD) hVO)
@@ -3644,7 +3656,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
         (by simp) (by simp) hqq hqN
       exact ⟨_, hB'⟩
   obtain ⟨bs0, hbs0, hEnvI, hl0, hvs0, hvsT0, hsol0, hFree, hGd, hTV0, hTr0, hTy0, hSide0,
-    hSim0, hLift0, hEnv0, hLV0, hLVF0⟩ := key fun _ => 0
+    hSim0, hLift0, hEnv0, hLV0, hLVF0, hCs0⟩ := key fun _ => 0
   -- the functions of the failures of the applications of codes
   have hFails : ∀ p ∈ L0.nf, nfCheck R r L0 p = true ∧
       NoAnswer (appGraph cd O R L (codesT O R.program cd) (dataOf r)) p.1 p.2 :=
@@ -3700,7 +3712,9 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
       rw [hLcm, hTVeq, hWGeq, hCT, hOu, hDG]; exact hTV0,
       ⟨_, hLL⟩, hSim0, hAB, hLift0, fun bs hb => by rw [hbs0] at hb; cases hb; exact hEnv0,
       fun bs hb => by rw [hbs0] at hb; cases hb; exact hLV0,
-      fun bs hb => by rw [hbs0] at hb; cases hb; exact hLVF0⟩, fun bs hb => ?_, ⟨hvs0, bs0, hbs0, fun q hq => (hsol0 q hq).imp fun _ h =>
+      fun bs hb => by rw [hbs0] at hb; cases hb; exact hLVF0,
+      fun bs hb => by rw [hbs0] at hb; cases hb; exact hCs0⟩, fun bs hb => ?_,
+      ⟨hvs0, bs0, hbs0, fun q hq => (hsol0 q hq).imp fun _ h =>
       h.imp Inox.FMono.ftruth_of_bool fun h => ⟨h.1,
         queryQ_of_predsCheck hplain q hq, h.2⟩⟩, hAnsN⟩
   · -- the variables of the witnesses that two function values differ are those of definitions that

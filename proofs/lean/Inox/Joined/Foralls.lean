@@ -5176,12 +5176,15 @@ def Link.chooseWith [ByResults] (certificate : Sexp) (checked : Checked) (R : In
   let ψ := ψ.filter fun (x, _) => R.vars.any (·.1 == x) || !ω.any (·.1 == x)
   let ψr := L.ψr.filter fun (x, _) => R.vars.any (·.1 == x) || !ω.any (·.1 == x)
   let L := { L with ψ, ψr }
+  -- the lambdas of the bodies of lambdas that the query names (`innerLams`), and
   -- the functions that the solver builds itself, which the query names as lambdas (`solverLam`)
+  let named (y : Id) : Bool := Γt.any (·.1 == y) && (L.pre y).isNone
+  let F : Names := { F with lams := innerLams (lamEqs r) named 100 F.lams }
   let made := if r.lambdas.isEmpty then [] else
     let apps := readApps certificate checked R
     Γt.filterMap fun (y, _) => if (L.pre y).isSome || F.lams.any (·.1 == y) then none else
       (solverLam R r L apps 100 y).bind fun (ps, b) => if (L.lamTy R r ps b).isSome then some (y, ps, b) else none
-  let F : Names := { F with lams := F.lams ++ made }
+  let F : Names := { F with lams := innerLams (lamEqs r) named 100 (F.lams ++ made) }
   -- the lambdas that the query names by integers (the codes of their closures), and the
   -- function variables that the query has as integers and doesn't apply, which are compared
   -- with them through the graphs of their variables of the query

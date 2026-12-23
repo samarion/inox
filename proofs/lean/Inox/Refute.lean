@@ -1576,7 +1576,7 @@ def conditions (T : Nodes) : List Nat :=
 /-- The node `f` is true where the values of `s0` hold: once `f` has the value `false`, the search
 finds splits under which propagation gives a node both values, or `lf` accepts the values that
 propagation gives without splitting, or `lc` those that it gives under each value of the conditions
-of conditionals. -/
+of conditionals, or of the atoms nearest to `f`. -/
 def entailsAt (T : Nodes) (P : Adj) (s0 : PState) (f : Nat) (lf lc : Vals → Bool) :
     Bool :=
   let fuel := fuelOf T
@@ -1588,7 +1588,8 @@ def entailsAt (T : Nodes) (P : Adj) (s0 : PState) (f : Nat) (lf lc : Vals → Bo
       | none => false) ||
      (match (search T P fuel (decisions T) s1 (budgetOf T)).1 with
       | some t => refutes T P fuel s f t
-      | none => false) || lf s1.V || (splitL T P fuel lc (conditions T) s1 32).1)
+      | none => false) || lf s1.V || (splitL T P fuel lc (conditions T) s1 32).1 ||
+     (splitL T P fuel lc (nearFirst T P f) s1 64).1)
 
 theorem entailsAt_sound (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) {T : Nodes}
     (hT : Wf T) {P : Adj} {s0 : PState} (hs : SoundS M T s0) {f : Nat}
@@ -1600,7 +1601,7 @@ theorem entailsAt_sound (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) {T
     __smtx_model_eval M (termAt T f) = SmtValue.Boolean true := by
   simp only [entailsAt, Bool.and_eq_true, Bool.or_eq_true] at h
   obtain ⟨hb, hm⟩ := h
-  rcases hm with ((hm | hm) | hm) | hm
+  rcases hm with (((hm | hm) | hm) | hm) | hm
   · split at hm
     · exact refutes_sound hty hwf hT (propagate_sound hty hwf hT P _ hs) hm
     · cases hm
@@ -1612,7 +1613,8 @@ theorem entailsAt_sound (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) {T
     · exact hlf _ (propagate_sound hty hwf hT P _
         (assign_sound (propagate_sound hty hwf hT P _ hs) hb')).1 hm
     · exact hb'
-  · obtain ⟨b, hb'⟩ := eval_bool hty hwf (bool_typeof hT f hb)
+  all_goals
+    obtain ⟨b, hb'⟩ := eval_bool hty hwf (bool_typeof hT f hb)
     cases b
     · exact (splitL_sound hty hwf hT P _ hlc _ (propagate_sound hty hwf hT P _
         (assign_sound (propagate_sound hty hwf hT P _ hs) hb')) hm).elim

@@ -24,7 +24,8 @@ import all Logos.Sexp
 
 `diffsCheckP R ds` checks of each definition of `ds` that it is that of two expressions of the
 input, variables or lambdas, of one type of function values of parameters of `ToldR` and
-results of `extTyOf` (`sideTy`), that are variables that the input says differ (`neqIn`) or whose parameters are of types
+results of `extTyOf` (`witSideTy`), that are variables that the input says differ (`neqIn`) or
+    whose parameters are of types
 that have values, and that its variables are fresh: then the solutions of `R` extend to solutions of `R.addVarsL ds` (`diffsOkP_of_check`), whose values of
 the arguments are where the two function values differ if they do (`diffsHold_at`), so that `R` has
 no solution where the extension has none (`no_solution_withWits`).
@@ -35,7 +36,8 @@ namespace Inox.Joined
 open Inox.Semantics Inox.Bridge Inox.Classes Inox.Lowered
 
 /-- The definition `d` extends `R` by arguments where two expressions of the input differ: `f` and
-`g` have function values of parameters `Ts`, of `ToldR`, and results `U` of `extTyOf` (`sideTy`), which
+`g` have function values of parameters `Ts`, of `ToldR`, and results `U` of `extTyOf`
+(`witSideTy`), which
 have values
 at every argument where functions are total (`sideTotal`, or since the classes go by results); the variables `ws` are distinct, one for
 each parameter, and fresh. -/
@@ -258,10 +260,44 @@ def anyDefs [ByResults] (Γs : List (Id × Ty)) (Ts : List Ty) :
     | some d => d :: anyDefs Γs Ts (R.addVars d.ws d.Ts) (L.addWits [d]) qs
     | none => anyDefs Γs Ts R L qs
 
+/-- The type of the function value that the variable `y` of the query is: that of the expression of the
+input that is lowered to it (`Link.sideOf`), or of an argument of the definitions `ds`. -/
+def witSideTy [ByResults] (R : InputRead) (L : Link) (ds : List DiffDef) (y : Id) : Option Ty :=
+  ((ds.flatMap fun d => d.ws.zip d.Ts).lookup y).or ((L.sideOf y).bind fun f =>
+    (tcE R.ctors R.sorts (instL (lamGt R f)) [] (sideCtx R f) f).map erase)
+
+/-- The definition of a function value that one of the witnesses `ps` compares with one whose type is
+known (`witSideTy`), where it is itself no expression of the input and no argument of a witness,
+and is a
+variable of `Γs`: the solver compares the arguments of witnesses with any others at which it compares
+the bodies of lambdas. It is any value of this type. -/
+def freeSide [ByResults] (R : InputRead) (L : Link) (Γs : List (Id × Ty)) (ds : List DiffDef)
+    (ps : List (Id × Id × List Id)) : Option DiffDef :=
+  let free (y : Id) : Bool := (Γs.lookup y).isSome && (L.sideOf y).isNone && !ds.any (·.ws.contains
+      y) &&
+    !ps.any (·.2.2.contains y)
+  let any (y z : Id) : Option DiffDef := if !free y then none else
+    ((witSideTy R L ds z).map (anyDef y)).filter (diffStepCheckP (R.addVarsL ds) ·)
+  ps.findSome? fun w => (any w.1 w.2.1).or (any w.2.1 w.1)
+
+/-- The definitions `ds`, with those of the witnesses `ps` that are steps after them (`diffPasses`),
+and, `n` times, of the other function values that these compare (`freeSide`). -/
+def allPasses [ByResults] (R : InputRead) (L : Link) (Γs : List (Id × Ty)) (ps : List (Id × Id ×
+    List Id)) :
+    Nat → List DiffDef → List DiffDef
+  | 0, ds => ds
+  | n + 1, ds =>
+    let left := ps.filter fun p => !ds.any (·.ws == p.2.2)
+    let ds := ds ++ diffPasses L left.length (R.addVarsL ds) (ds.flatMap (·.ws)) left
+    match freeSide R L Γs ds (ps.filter fun p => !ds.any (·.ws == p.2.2)) with
+    | some d => allPasses R L Γs ps n (ds ++ [d])
+    | none => ds
+
 /-- The definitions of the arguments of the witnesses of `r` whose definitions are steps, at the
 link `L`: of each witness whose function values are those of expressions of the input
 (`Link.sideOf`) or arguments of other witnesses, of a type of function values, after those of the
-values that the query only types (`anyDefs`). -/
+values that the query only types (`anyDefs`), with those of the values that the witnesses compare them
+with (`allPasses`). -/
 def witDiffs [ByResults] (R : InputRead) (r : Inox.TermSteps) (L : Link) : List DiffDef :=
   if !R.extEq then [] else
   let Γ := varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query
@@ -273,7 +309,7 @@ def witDiffs [ByResults] (R : InputRead) (r : Inox.TermSteps) (L : Link) : List 
   let vs := anyDefs Γ (((Ts ++ L.tys.map (·.2.2)).map erase).foldl (init := []) fun acc T =>
     if acc.any (tyEq 100 T) then acc else acc ++ [T]) R L
     (queryOf r.tuples (appIds r) r.query)
-  vs ++ diffPasses L ps.length (R.addVarsL vs) (vs.flatMap (·.ws)) ps
+  allPasses R L Γ ps (2 * ps.length + 1) vs
 
 theorem diffPass_ok [ByResults] (L : Link) : ∀ (ps : List (Id × Id × List Id)) (R : InputRead)
     (known : List Id), diffsCheckP R (diffPass L R known ps).1 = true
@@ -324,12 +360,39 @@ theorem anyDefs_ok [ByResults] (Γs : List (Id × Ty)) (Ts : List Ty) :
       exact anyDefs_ok Γs Ts qs _ _
     · exact anyDefs_ok Γs Ts qs _ _
 
+theorem freeSide_ok [ByResults] {R : InputRead} {L : Link} {Γs : List (Id × Ty)} {ds : List DiffDef}
+    {ps : List (Id × Id × List Id)} {d : DiffDef} (h : freeSide R L Γs ds ps = some d) :
+    diffStepCheckP (R.addVarsL ds) d = true := by
+  obtain ⟨w, -, hw⟩ := List.exists_of_findSome?_eq_some h
+  rcases Option.or_eq_some_iff.mp hw with hw | ⟨-, hw⟩ <;>
+  · dsimp only at hw
+    split at hw
+    · cases hw
+    · exact (Option.filter_eq_some_iff.mp hw).2
+
+theorem allPasses_ok [ByResults] (R : InputRead) (L : Link) (Γs : List (Id × Ty))
+    (ps : List (Id × Id × List Id)) : ∀ (n : Nat) (ds : List DiffDef), diffsCheckP R ds = true →
+      diffsCheckP R (allPasses R L Γs ps n ds) = true
+  | 0, _, h => h
+  | n + 1, ds, h => by
+    unfold allPasses
+    dsimp only
+    have h' := diffsCheckP_append _ _ _ h (diffPasses_ok L (ps.filter fun p =>
+      !ds.any (·.ws == p.2.2)).length (R.addVarsL ds) (ds.flatMap (·.ws))
+      (ps.filter fun p => !ds.any (·.ws == p.2.2)))
+    split
+    · next d hd =>
+      exact allPasses_ok R L Γs ps n _ (diffsCheckP_append _ _ _ h' (by
+        rw [diffsCheckP, freeSide_ok hd, Bool.true_and]
+        rfl))
+    · exact h'
+
 theorem witDiffs_ok [ByResults] (R : InputRead) (r : Inox.TermSteps) (L : Link) :
     diffsCheckP R (witDiffs R r L) = true ∧ (witDiffs R r L = [] ∨ R.extEq = true) := by
   unfold witDiffs
   split
   · exact ⟨rfl, .inl rfl⟩
-  · next h => exact ⟨diffsCheckP_append _ _ _ (anyDefs_ok _ _ _ _ _) (diffPasses_ok _ _ _ _ _),
+  · next h => exact ⟨allPasses_ok _ _ _ _ _ _ (anyDefs_ok _ _ _ _ _),
       .inr (by simpa using h)⟩
 
 theorem diffsOkP_of_check [ByResults] {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) :
