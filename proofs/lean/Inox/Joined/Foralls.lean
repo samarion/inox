@@ -4906,8 +4906,18 @@ def Link.chooseWith (certificate : Sexp) (checked : Checked) (R : InputRead) (r 
           some (i, argK L.τ (L.ds R) (L.cg R) T) else none
       | none => none
     | _ => []
+  -- the parameters of tuples, sets and maps that hold function values are of the kinds of their
+  -- types at the instance, whose function values are codes that the functions of the link apply
+  let deepKinds (f : Id) : List (Nat × LK) := match lookup_fun R.funs (L.fn f) with
+    | .Ok (.FunDef _ tps _ pts _ _) => pts.zipIdx.filterMap fun (T, i) =>
+      let T := esubst (fun a => (tps.zip ((L.θs.lookup f).getD [])).lookup a) T
+      match T with
+      | .TupleType _ | .SetType _ | .MapType _ _ =>
+        if Inox.Simplified.noFnTy T then none else some (i, argK L.τ (L.ds R) (L.cg R) T)
+      | _ => none
+    | _ => []
   let L : Link := { L with fpk := (L.φ.map Prod.fst).eraseDups.filterMap fun f =>
-    let ps := (L.fpk.lookup f).getD [] ++ capKinds f
+    let ps := (L.fpk.lookup f).getD [] ++ capKinds f ++ deepKinds f
     if ps.isEmpty then none else some (f, ps) }
   -- the lambdas that the query names by one constant, up to the names of the variables that they
   -- bind
