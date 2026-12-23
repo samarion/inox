@@ -757,7 +757,7 @@ theorem enc_encodes_lt (hF : Fit N S Te K cs ss gt sub) : ∀ n (e : Expr),
     cases hT
     simp only [enc, kindOf]
     simp only [prim_has_type, Bool.and_eq_true, decide_eq_true_eq] at hc
-    exact .primOp (.fpLit (by tauto)) .tupleNil rfl
+    exact .primOp (.fpLit (by omega)) .tupleNil rfl
   | BVLiteral a b d =>
     simp only [type_of] at hT
     split at hT
