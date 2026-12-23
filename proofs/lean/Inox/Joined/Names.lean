@@ -244,6 +244,10 @@ def pairsI (I : Id → Option (List Id × Expr)) : Nat → Expr → Expr → Nam
     | .Times a b, .Times a' (.Times b' (.IntegerLiteral 1)) => all [a, b] [a', b']
     | .Forall _ b, .Forall _ b' => pairsI I n b b'
     | e, .Assume p (.BooleanLiteral true) => pairsI I n e p
+    -- a quantifier at a counterexample, under the guard that its parameters are of their types
+    | .Forall _ b, .Implies τ b' =>
+      let N := pairsI I n b (.Implies τ b')
+      if N.isEmpty && N.lams.isEmpty then pairsI I n b b' else N
     | .Forall _ b, e' => pairsI I n b e'
     | .Not (.Implies a b), .And [a', b'] => all [a, .Not b] [a', b']
     | .Not (.Implies a b), .And qs' => alignBy (pairsI I n) (conjs 1000 (.Not (.Implies a b))) qs'
@@ -273,7 +277,10 @@ def pairsI (I : Id → Option (List Id × Expr)) : Nat → Expr → Expr → Nam
     | e, .Implies (.BooleanLiteral true) e' => pairsI I n e e'
     | e, e' =>
       match kids e, kids e' with
-      | some (i, es), some (j, es') => if i == j then all es es' else {}
+      | some (i, es), some (j, es') => if i == j then all es es' else match e' with
+        -- the term of a Boolean expression, or that it may fail
+        | .Or (a' :: _) => pairsI I n e a'
+        | _ => {}
       | _, _ => {}
 
 /-- `pairsI` without inlining. -/
