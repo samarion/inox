@@ -225,6 +225,153 @@ theorem paramsEnc_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok
     simp only [Inox.Lowered.ParamsTyped, env_bind]
     exact ⟨h1, h2⟩
 
+
+/-- The encoding of a body with the checks of the refinements of its result is that of the body, where
+the refinements of the result types encode. -/
+theorem postBody_encs {Bs : Ty → Ty → Kind → Prop} {Te Te' : Nat → Ty → Prop} {Γ0 : Id → Option Kind}
+    {k0 : Kind} {u0 : Bool} (hnr : ∀ T T' k, Bs T T' k → ∀ b, postBody T b = b ∧ postBody T' b = b)
+    {cl : Bool} {Γ : Id → Option Kind} {b b' : Expr} {k : Kind} {u : Bool} :
+    ∀ {U U'}, RefsEnc N S Te Bs Γ0 k0 u0 U U' →
+      Encodes N S Te' cl Γ (postBody U b) (postBody U' b') k u → Encodes N S Te' cl Γ b b' k u
+  | _, _, .base h, he => by rw [(hnr _ _ _ h b).1, (hnr _ _ _ h b').2] at he; exact he
+  | _, _, .ref h _, he => by
+    simp only [postBody] at he
+    cases he with
+    | let_ _ ha hb =>
+      split at hb <;> split at hb
+      all_goals first
+        | (cases hb with
+            | propAssume _ _ _ hv =>
+              cases hv with
+              | var _ _ hx =>
+                simp only [ite_true, Option.some.injEq] at hx
+                subst hx
+                exact postBody_encs hnr h ha
+              | primOp hp _ _ => cases hp
+            | primOp hp _ _ => cases hp)
+        | (cases hb with
+            | assume _ hv =>
+              cases hv with
+              | var _ _ hx =>
+                simp only [ite_true, Option.some.injEq] at hx
+                subst hx
+                exact postBody_encs hnr h ha
+              | primOp hp _ _ => cases hp
+            | primOp hp _ _ => cases hp)
+        | (cases hb with
+            | primOp hp _ _ => cases hp)
+    | primOp hp _ _ => cases hp
+
+
+theorem bind_varsEV : ∀ {ids : List Id} {ws vs : List Value} {bs bs' : List Binding},
+    equiv_values ws vs = true → bind_all ids ws = .Ok bs → bind_all ids vs = .Ok bs' → VarsEV bs bs'
+  | [], [], [], _, _, _, h1, h2 => by
+    simp only [bind_all, Result.Ok.injEq] at h1 h2
+    subst h1 h2
+    exact varsEV_refl []
+  | x :: ids, w :: ws, v :: vs, bs, bs', he, h1, h2 => by
+    simp only [Inox.Equivalent.values_cons, Bool.and_eq_true] at he
+    simp only [bind_all] at h1 h2
+    cases e1 : bind_all ids ws with
+    | Ok cs =>
+      cases e2 : bind_all ids vs with
+      | Ok ds =>
+        rw [e1] at h1
+        rw [e2] at h2
+        simp only [Result.Ok.injEq] at h1 h2
+        subst h1 h2
+        exact varsEV_cons (bind_varsEV he.2 e1 e2) x he.1
+      | Stuck => rw [e2] at h2; cases h2
+      | OutOfFuel => rw [e2] at h2; cases h2
+    | Stuck => rw [e1] at h1; cases h1
+    | OutOfFuel => rw [e1] at h1; cases h1
+  | [], _ :: _, _, _, _, _, h1, _ | [], [], _ :: _, _, _, he, _, _ => by
+    first | simp [bind_all] at h1 | simp at he
+  | _ :: _, [], _, _, _, _, h1, _ | _ :: _, _ :: _, [], _, _, he, _, _ => by
+    first | simp [bind_all] at h1 | simp at he
+
+/-- **The contract of a function of the encoded program without type parameters whose parameters and
+result encode those of a function of the input** (`ParamsEnc`, `RefsEnc`): it holds where that of the
+input does, where the bases of the types of the parameters have values of the input that relate to
+equivalent ones of their values (`hBk`), and those of the result have values that relate to values of
+theirs (`hBp`). -/
+theorem contract_enc_bags (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
+    (hF : Funs O Ps P N T0 S) (ht : S.totalFns = true ∧ S.asms = false) (hR : O.Respects)
+    (hTW : O.Answered) {c c' : Contract} {ks : List Kind} {k : Kind} {u0 u1 : Bool}
+    (hc0 : c.tparams = []) (hc0' : c'.tparams = []) (hfun : S.funs c.f [] = some (ks, k))
+    (htf : S.total c.f [] = true) (hfl : S.flatFns = false) (hcmp : S.cmpArgs ks = false)
+    (hlS : FunIn c.f [] (param_ids c.ps) (postBody c.U c.body) Ps)
+    (hlP : FunIn c.f [] (param_ids c.ps) (postBody c'.U c'.body) P)
+    (hids : param_ids c'.ps = param_ids c.ps) (hnb : noBagPs N c.ps = true)
+    {Te0 : Nat → Ty → Prop} (hTe0 : ∀ i T, ¬ Te0 i T) {Bs : Ty → Ty → Kind → Prop}
+    (hnr : ∀ T T' k, Bs T T' k → ∀ b, postBody T b = b ∧ postBody T' b = b)
+    (hpe : ParamsEnc N S Te0 Bs u0 (fun _ => none) c.ps c'.ps ks)
+    (hue : RefsEnc N S Te0 Bs (fun x => ((param_ids c.ps).zip ks).lookup x) k u1 c.U c'.U)
+    (hBk : ∀ T T' k vars vars', Bs T T' k → ∀ v', O.has_type P (.Env [] vars') v' T' = true →
+      ∃ v w', O.has_type Ps (.Env [] vars) v T = true ∧ Rel O P N R E T0 S k v w' ∧
+        equiv_value w' v' = true)
+    (hBp : ∀ T T' k vars vars' v v', Bs T T' k → Rel O P N R E T0 S k v v' →
+      O.has_type Ps (.Env [] vars) v T = true → O.has_type P (.Env [] vars') v' T' = true)
+    {totS totP : Bool} (htot : totP = true → totS = true) (hR0 : ContractAt O Ps totS c []) :
+    ContractAt O P totP c' [] := by
+  have hO := hB.sound
+  obtain ⟨Tf, tparams, params, body, body', hFS, hFP, hEnc, hTf⟩ := hF.1 _ _ _ _ hfun
+  obtain ⟨rfl, rfl, rfl⟩ := funIn_unique hFS hlS
+  obtain ⟨-, -, rfl⟩ := funIn_unique hFP hlP
+  rw [htf] at hEnc
+  have hbody := postBody_encs hnr hue hEnc
+  have hT : TysAt O N Tf T0 [] [] :=
+    .of hO (fun i T h => by simpa [bind_types] using hTf [] [] (by simp [hO.resolve_all]) i T h)
+      (TysRel.nil N)
+  have hT0 : TysAt O N Te0 T0 [] [] := .of hO (fun i T h => (hTe0 i T h).elim) (TysRel.nil N)
+  have hf : Rel O P N R E T0 S (.fn ks k) (.ClosureV c.ps c.body (.Env [] []))
+      (.ClosureV (encParams N c.ps) c'.body (.Env [] [])) :=
+    .closure (by simp [hfl]) (fun _ => rfl) [] (param_ids_encParams N c.ps).symm hT (by simpa using hbody)
+      .tupleNil rfl rfl rfl hnb (by simp [hcmp])
+  have hbe : ∀ vs, bind_all (param_ids (encParams N c.ps)) vs = bind_all (param_ids c'.ps) vs := by
+    intro vs; rw [param_ids_encParams, hids]
+  have main := contract_of_relE (tot := totP = true) hB hSo hF ht hR hTW hf
+    (PT := fun vs => Inox.Lowered.ParamsTyped O Ps (.Env [] []) vs c.ps)
+    (PT' := fun vs => Inox.Lowered.ParamsTyped O P (.Env [] []) vs c'.ps)
+    (T := fun vs r => ∀ bs, bind_all (param_ids c.ps) vs = .Ok bs →
+      O.has_type Ps (.Env [] bs) r c.U = true)
+    (T' := fun vs r => ∀ bs, bind_all (param_ids c.ps) vs = .Ok bs →
+      O.has_type P (.Env [] bs) r c'.U = true)
+    (fun vs' h => paramsEnc_back hB hSo hF ht hTW hT0 hBk hpe (vars := []) (vars' := [])
+      (fun _ _ h => by cases h) vs' h)
+    (fun vs h => by
+      simp only [hc0, ContractAt, bind_types] at hR0
+      obtain ⟨bs, hbs⟩ := Inox.Simplified.bind_of_length (param_ids c.ps) vs (paramsTyped_len h)
+      refine ⟨fun n r hr bs' hbs' => ?_, fun htp => ?_⟩
+      · obtain ⟨bs'', hbs'', e⟩ := apply_closure_ok hr
+        rw [hbs'] at hbs''
+        cases hbs''
+        exact (hR0 vs bs' h hbs').1 _ _ e
+      · obtain ⟨n, r, e⟩ := (hR0 vs bs h hbs).2 (htot htp)
+        have e' := (Inox.Bridge.eval_mono_all hO (show n ≤ max n 0 by omega) c.body _).ok e
+        exact ⟨max n 0 + 1, r, by rw [apply_closure_eq hbs _ (by omega)]; exact e'⟩)
+    (fun vs ws' vs' r r' hp _ hRv hE hrE hT1 bs' hbs' => by
+      obtain ⟨r'', hrr, hEr⟩ := hrE
+      obtain ⟨bs, hbs⟩ := Inox.Simplified.bind_of_length (param_ids c.ps) vs (paramsTyped_len hp)
+      obtain ⟨bs'', hbs'', hl⟩ := rel_bind hRv hbs
+      have := refsEnc_pair hB hSo hF ht hTW hT0 (vars := bs) (vars' := bs'') hl hrr
+        (fun T T' hb hv => hBp T T' _ bs bs'' r r'' hb hrr hv) hue (hT1 bs hbs)
+      rw [has_type_varsEV hTW (bind_varsEV hE hbs'' hbs') hEr] at this
+      exact this)
+  intro vs bs hvs hbs
+  simp only [hc0', bind_types] at hvs ⊢
+  have m := main vs hvs
+  have hbs1 : bind_all (param_ids (encParams N c.ps)) vs = .Ok bs := by rw [hbe]; exact hbs
+  have hbs2 : bind_all (param_ids c.ps) vs = .Ok bs := by rw [← hids]; exact hbs
+  refine ⟨fun n r hr => ?_, fun htp => ?_⟩
+  · have e := (Inox.Bridge.eval_mono_all hO (show n ≤ max n 0 by omega) c'.body _).ok hr
+    exact m.1 (max n 0 + 1) r (by rw [apply_closure_eq hbs1 _ (by omega)]; exact e) bs hbs2
+  · obtain ⟨n, r, hr⟩ := m.2 htp
+    obtain ⟨bs', hbs', e⟩ := apply_closure_ok hr
+    rw [hbs1] at hbs'
+    cases hbs'
+    exact ⟨n - 1, r, e⟩
+
 end
 
 end Inox.BagInput
