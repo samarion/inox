@@ -2,6 +2,7 @@
 import Inox.BagInput.Functions
 import Inox.BagInput.DeclaredChecks
 import Inox.FnEncodes
+import Inox.FnVars
 
 /-!
 # Every function of the input has an encoding that the encoded program admits
