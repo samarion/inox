@@ -87,7 +87,7 @@ omit [FunTyping] in
 /-- The constraints of an input whose variables are scalars and datatypes hold after their
 simplifications (`InputRead.final`). -/
 theorem final_of_solution (hO : O.Sound) (hTW : O.TypingWF R.program) (hft : R.funTysOk = true)
-    (hvT : ∀ p ∈ R.vars, (isPrimTy p.2 || isDataTy p.2) = true) {vs : List Value}
+    (hvT : ∀ p ∈ R.vars, (isPrimTy p.2 || isDataTy p.2 || isCollTy p.2) = true) {vs : List Value}
     (hsol : InputSolution O R vs) : ∃ bs, bind_all (R.vars.map Prod.fst) vs = .Ok bs ∧
       ∀ q ∈ R.final, ∃ n, ftruth noGraph O R.program n (.Env [] bs) q = .Ok true := by
   obtain ⟨hvsT, bs, hbs, hq⟩ := hsol
@@ -103,7 +103,7 @@ theorem final_of_solution (hO : O.Sound) (hTW : O.TypingWF R.program) (hft : R.f
     · cases hpf
     · cases hpf
       obtain ⟨v, hv1, hv2⟩ := bind_lookup_typed R.vars vs bs hbs hvs p.1 T hT
-      exact ⟨v, hv1, typed_of_not_fun' (O := O) (.inl ⟨hv2.2.2.1, hv2.2.2.2.2⟩) (by simp [hv2.1])⟩
+      exact ⟨v, hv1, hv2.2.2.1⟩
   · obtain ⟨p, _, hpf⟩ := List.mem_filterMap.mp hf
     obtain ⟨T, hT, hpf⟩ := Option.bind_eq_some_iff.mp hpf
     split at hpf
@@ -176,9 +176,9 @@ theorem quot_model (hO : O.Sound) (hTW : O.TypingWF R.program)
       SolutionQ G O (linkProgram R r L) (dataOf r) (sigsR r)
         (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
         (queryOf r.tuples (appIds r) r.query) vs' := by
-  have hvT : ∀ p ∈ R.vars, (isPrimTy p.2 || isDataTy p.2) = true := by
+  have hvT : ∀ p ∈ R.vars, (isPrimTy p.2 || isDataTy p.2 || isCollTy p.2) = true := by
     simp only [firstOrderCheck, Bool.and_eq_true] at hchk
-    exact fun p hp => (Bool.and_eq_true_iff.mp (List.all_eq_true.mp hchk.1.1.1.1.2 p hp)).1
+    exact fun p hp => (foVarTy_spec (List.all_eq_true.mp hchk.1.1.1.1.2 p hp)).1
   obtain ⟨bs, hbs, hsol⟩ := final_of_solution hO hTW hft hvT hSol
   have hvsT := hSol.1
   have hbe := bindsOf_eq hbs

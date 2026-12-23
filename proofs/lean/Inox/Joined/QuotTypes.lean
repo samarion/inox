@@ -106,6 +106,19 @@ def flatInst (P : Program) (W : List (Id × List Ty)) (p : Id × List Ty) : Bool
 def InstTy (P : Program) (W : List (Id × List Ty)) (T : Ty) : Prop :=
   detB (inList W) T = true ∧ flatTyB (pSs P) T = true
 
+/-- The type is a flat one of the instances `W`, or one of sets or maps of such types. -/
+def collTyB (P : Program) (W : List (Id × List Ty)) : Ty → Bool
+  | .SetType A => collTyB P W A
+  | .MapType A B => collTyB P W A && collTyB P W B
+  | T => detB (inList W) T && flatTyB (pSs P) T
+
+theorem collTyB_flat {P : Program} {W : List (Id × List Ty)} {T : Ty} (h : InstTy P W T) :
+    collTyB P W T = true := by
+  obtain ⟨h1, h2⟩ := h
+  cases T <;> first
+    | (simp [flatTyB] at h2; done)
+    | (simp only [collTyB, h1, h2, Bool.and_self])
+
 section
 variable {P : Program} {W : List (Id × List Ty)} (hW : ∀ p ∈ W, flatInst P W p = true)
 include hW
@@ -160,6 +173,15 @@ theorem flatTys_inst : FlatTys P (InstTy P W) where
   coll {T} h := by
     have := h.2
     cases T <;> first | rfl | simp [flatTyB] at this
+
+/-- The types of variables: flat ones of `W`, and sets and maps of them. -/
+theorem collTys_inst : ClosedTys (pCs P) (pSs P) (fun T => collTyB P W T = true) where
+  tuple {Ts} h t ht := collTyB_flat ((flatTys_inst hW).tuple (Ts := Ts) (by
+    simpa only [collTyB, Bool.and_eq_true] using h) t ht)
+  set h := by simpa only [collTyB] using h
+  map h := by simpa only [collTyB, Bool.and_eq_true] using h
+  adt h hc F hF := collTyB_flat ((flatTys_inst hW).adt (by
+    simpa only [collTyB, Bool.and_eq_true] using h) hc F hF)
 
 omit hW in
 /-- The values of flat types hold collections in the values of sorts only. -/
@@ -226,13 +248,14 @@ def quotInsts (R : InputRead) (L : Link) : List (Id × List Ty) :=
 
 /-- The check of the types of an input with quotients, for a link that keeps the equality of the
 instances `es`: these are of sorts whose values are compared, and the types of the variables, those
-of the quotients that the link lowers and the instances `es` are of `quotInsts`, which are flat. -/
+of the quotients that the link lowers and the instances `es` are of `quotInsts`, which are flat, but
+for the variables of sets and maps, whose elements are of flat types. -/
 def quotTypesCheck (R : InputRead) (L : Link) (es : List Id) : Bool :=
   let P := R.program
   let W := quotInsts R L
   W.all (flatInst P W) && cmpSortsB P &&
   es.all (fun s => cmpT (cmpSorts P) false (.ADTType (L.srt s) (L.instTargs R s))) &&
-  R.vars.all (fun p => detB (inList W) (erase p.2) && flatTyB (pSs P) (erase p.2)) &&
+  R.vars.all (fun p => collTyB P W (erase p.2)) &&
   L.μ.all (fun (T, _) => match T with
     | .ADTType s tps => allCtors P s fun c => (sort_equality P c).isNone ||
         (simpleA tps && inList W s tps)
@@ -283,8 +306,9 @@ theorem quot_model_checked (hO : O.Sound) (hTW : O.TypingWF R.program)
   have hN := flatTys_inst t1
   have hD := detSorts_flat t1
   refine quot_model hO hTW hTQ hsrc hQL hq hchk htyped hft hinst hHQ (sortsCmp_cmpSorts t2)
-    (fun s hs => t3 s (List.contains_iff_mem.mp hs)) hN.toClosedTys (fun p hp => t4 p hp)
-    (repsOfTy_chosen hO hTW hA.laws (fun h h' => hK.inj h h') hN fun _ _ _ _ _ _ h => h)
+    (fun s hs => t3 s (List.contains_iff_mem.mp hs)) (collTys_inst t1) (fun p hp => t4 p hp)
+    (repsOfTy_chosen hO hTW hA.laws (fun h h' => hK.inj h h') hN fun _ _ _ _ _ _ h => by
+      simpa only [collTyB, Bool.and_eq_true] using h)
     (repsTyped_chosen hO hTW hA.laws (fun h h' => hK.inj h h') hD.fields hD.inv ?_) hA
     (constructsTyped_flat t1 hTW hO ?_) hSol
   · intro s tps s' hm c fs hc hne

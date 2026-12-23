@@ -1476,8 +1476,8 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
       (fun _ _ _ _ _ _ _ _ ht => ht)
       (fun x T y hx hy =>
         let ⟨v, h1, h⟩ := hg2 x T y hx hy
-        ⟨v, v, repV_own v, .inl rfl, h1, h⟩)
-      hDH hC (fun _ _ _ _ => hKp) hRCw (invLow_of_all hIL)
+        ⟨v, v, repV_own v, .inl ⟨rfl, fun _ => hKp⟩, h1, h⟩)
+      hDH hC hRCw (invLow_of_all hIL)
       (fun s g hs T E w h1 h2 u hu w' hw' =>
         invLow_of_all hIL s g hs T E w h1 h2 w' (repV_det hu (repV_own w) ▸ hw')) hfkT
       (dataOk_of_check (by simp only [sourceCheck, Bool.and_eq_true] at hsrc; exact hsrc.1.1.1.1)) (foData_of_source hsrc) hILA hILF hnd' hAWty hAWadt

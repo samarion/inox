@@ -9633,7 +9633,9 @@ theorem noInput_typed {O : Oracle} {R : InputRead} {r : TermSteps} {qOk : Expr �
     {rep : Id → List Ty → List Value → List Value} (hRs : RepsSmaller rep)
     (hRT : RepsTyped O R.program L.μ rep)
     (hg2 : ∀ x T y, R.vars.lookup x = some T → L.pre y = some x →
-      ∃ u v, RepV rep u v ∧ (u = v ∨
+      ∃ u v, RepV rep u v ∧ ((u = v ∧ ((smKind L.τ (L.ds R) T).isSome = true →
+            KeepsEq O R.program (linkProgram R r L0) (L.sig R).kinds (CodeTy O R L) (L.sig R).cmap
+              (codesT O R.program cd) (linkCT O cd R L) (L.sig R).eqSorts (L.sig R).clSorts)) ∨
           ((isPrimTy T || isDataTy T) = true ∧ smKind L.τ (L.ds R) T = none ∧ L.fk R T = none) ∨
           ((smKind L.τ (L.ds R) T).isSome = true ∧
             ∀ T0, smTyOk (dataOf r) L.τ L.τs (L.ds R) L.μ T T0 = true →
@@ -9646,9 +9648,6 @@ theorem noInput_typed {O : Oracle} {R : InputRead} {r : TermSteps} {qOk : Expr �
     (hDH : DataHas cd (CodeTy O R L) (L.sig R).cmap (codesT O R.program cd) (linkCT O cd R L)
       R.ctors R.sorts L.τ L.τs L.μ (L.ds R))
     (hC : Ctors R.program (linkProgram R r L0) (L.sig R))
-    (hKp : ∀ x T, R.vars.lookup x = some T → (smKind L.τ (L.ds R) T).isSome = true →
-      KeepsEq O R.program (linkProgram R r L0) (L.sig R).kinds (CodeTy O R L) (L.sig R).cmap
-      (codesT O R.program cd) (linkCT O cd R L) (L.sig R).eqSorts (L.sig R).clSorts)
     (hRCw : RefCtors R.funs R.ctors R.sorts (L.sig R).ctors (dataOf r) (L.refinements R) (invLowFn R r L0) L.μ)
     (hIL : InvLow cd O R.program (programWithR (dataOf r) (L.refinements R) r.equations
       (freeDefs (freeSigs r) (freeBodies R r L0)) .NoFunctionEquality) (L.sig R).ctors
@@ -9722,7 +9721,7 @@ theorem noInput_typed {O : Oracle} {R : InputRead} {r : TermSteps} {qOk : Expr �
           simp only [hnf, Bool.false_eq_true, ↓reduceIte]
           simp only [lowerQ, hsk, hk, Option.isSome_none, Option.isSome_some, Bool.false_eq_true,
             ite_false, ite_true]
-          obtain rfl := hsp.resolve_right (by simp [isPrimTy, isDataTy, smKind])
+          obtain ⟨rfl, -⟩ := hsp.resolve_right (by simp [isPrimTy, isDataTy, smKind])
           rcases hv with ⟨ho, ht, -⟩ | hf
           swap
           · simp [FunPlain, isArrow] at hf
@@ -9748,7 +9747,7 @@ theorem noInput_typed {O : Oracle} {R : InputRead} {r : TermSteps} {qOk : Expr �
         have htd1 : tdTyOk (dataOf r) L.μ c T' p.2 = true := by
           simp only [Link.tdOk, Bool.and_eq_true] at hT; exact hT.1
         obtain ⟨Ts, -, -, -, -, rfl, -⟩ := tdTyOk_spec htd1
-        obtain rfl := hsp.resolve_right (by simp [isPrimTy, isDataTy, smKind])
+        obtain ⟨rfl, -⟩ := hsp.resolve_right (by simp [isPrimTy, isDataTy, smKind])
         have hnf : isFunArrow (.TupleType Ts) = false := rfl
         simp only [hnf, Bool.false_eq_true, ↓reduceIte]
         rw [lowerQ_none _ _ _ _ _ _ _ rfl (fk_none (alongTy_td hdm htd1)), lowerIn_none rfl]
@@ -9823,7 +9822,7 @@ theorem noInput_typed {O : Oracle} {R : InputRead} {r : TermSteps} {qOk : Expr �
           simp only [smTyOk, Bool.and_eq_true] at hT; exact hT.1.1
         have hnf : isFunArrow T' = false := by revert hsk; cases T' <;> simp [smKind, isFunArrow]
         simp only [hnf, Bool.false_eq_true, ↓reduceIte]
-        rcases hsp with rfl | h | ⟨-, h⟩
+        rcases hsp with ⟨rfl, hKp⟩ | h | ⟨-, h⟩
         rotate_left
         · rw [h.2.1] at hsk; cases hsk
         · exact h _ hT
@@ -9837,9 +9836,9 @@ theorem noInput_typed {O : Oracle} {R : InputRead} {r : TermSteps} {qOk : Expr �
           refine sm_has_type (K := (L.sig R).cmap) hO hTW hTQm hdm hRC
             (fun a c hm => List.all_eq_true.mpr (hwr (a, c) hm)) hDH
             (E := (L.sig R).eqSorts) (dataFo_link L R) hC.ctorInj ?_
-            codesT_plain (fun h => hP ▸ (hKp x T' hx hsk).el (elK_clK hC.eqCl h))
+            codesT_plain (fun h => hP ▸ (hKp hsk).el (elK_clK hC.eqCl h))
             (fun h _ _ h1 => ⟨foV_noClo (has_foV hC.eqKinds.fo h1.1 (elK_foK h)),
-              ((hKp x T' hx hsk).el (elK_clK hC.eqCl h)).clo h1⟩)
+              ((hKp hsk).el (elK_clK hC.eqCl h)).clo h1⟩)
             ?_ hT ho
             (hasNA_has (fun Ts hTs => by subst hTs; simp [smKind] at hsk)
               (by revert hsk; cases T' <;> simp [smKind, isArrow]) ht)
@@ -9889,7 +9888,7 @@ theorem noInput_typed {O : Oracle} {R : InputRead} {r : TermSteps} {qOk : Expr �
         · revert hsk hf; cases T' <;> simp [smKind, FunPlain, isArrow]
       · simp only [not_fun_of_tup hT, Bool.false_eq_true, ↓reduceIte]
         rw [lowerQ_none _ _ _ _ _ _ _ (smKind_tup hT) (fk_none (alongTy_tup hdm hT)), lowerIn_none (wrapTy_tup hT)]
-        obtain rfl := hsp.resolve_right
+        obtain ⟨rfl, -⟩ := hsp.resolve_right
           (by obtain ⟨_, _, rfl, -⟩ := tupTyOk_tup hT; simp [isPrimTy, isDataTy, smKind])
         rcases hv with ⟨ho, ht, -⟩ | hf
         · show O.has_type (programWithR (dataOf r) (L0.refinements R) r.equations
@@ -9917,7 +9916,7 @@ theorem noInput_typed {O : Oracle} {R : InputRead} {r : TermSteps} {qOk : Expr �
         simp only [lowerQ, hsk, hk, Option.isSome_none, Option.isSome_some, Bool.false_eq_true,
           ite_false, ite_true]
         rw [hT2]
-        obtain rfl := hsp.resolve_right (by simp [hsk, hk])
+        obtain ⟨rfl, -⟩ := hsp.resolve_right (by simp [hsk, hk])
         rcases hv with ⟨ho, ht, -⟩ | hf
         · show O.has_type (programWithR (dataOf r) (L0.refinements R) r.equations
             (freeDefs (freeSigs r) (freeBodies R r L0)) .NoFunctionEquality) _ _ _ = true
