@@ -4552,10 +4552,17 @@ def Link.codeApp (L : Link) (R : InputRead) (T : Ty) : Option Id :=
   (L.wa.map (·.1) ++ L.ψ.map (·.2)).find? fun g =>
     (L.fnT.lookup g).isNone && (L.appTy R g).any (tyEq 100 · T)
 
+/-- The functions of `ψ` that the query calls with integer results, where `ψr` matches none with
+their function values, such as those whose results the query only applies through a function, or
+compares. -/
+def resOwnFns (r : TermSteps) (L : Link) : List Id :=
+  (L.ψ.filter fun (x, g) => (L.ψr.lookup x).isNone && (L.fnT.lookup g).isNone &&
+    (freeSigs r).any fun s => s.name == g && (s.ret matches .IntegerType)).map (·.2)
+
 /-- The graphs of their own of the types of the results, in turn function values, of the function
-values that the functions of `ψr` and `wa` apply, that no function of `L` applies. -/
-def resCodeGraphs (R : InputRead) (L : Link) : List (Id × Ty) :=
-  ((L.ψr.map (·.2) ++ L.wa.map (·.1)).flatMap fun g =>
+values that the functions of `resOwnFns`, `ψr` and `wa` apply, that no function of `L` applies. -/
+def resCodeGraphs (R : InputRead) (r : TermSteps) (L : Link) : List (Id × Ty) :=
+  ((resOwnFns r L ++ L.ψr.map (·.2) ++ L.wa.map (·.1)).flatMap fun g =>
       ((L.appTy R g).map (resFns 20)).getD []).foldl (fun acc T =>
     if (fnRes L.fg T).isSome || (L.codeApp R T).isSome || acc.any (tyEq 100 ·.2 T) then acc
     else acc ++ [("res$" ++ toString acc.length, T)]) []
@@ -4569,12 +4576,9 @@ function values, that no function of `cg` applies, one for each type without ref
     else acc ++ [("comp$" ++ toString acc.length, T)]) []
 
 /-- The functions that apply the results of the function values of `ψr` and `wa` by their codes
-(`Link.wr`), and those of the function values of the functions of `ψ` that the query calls, where
-`ψr` matches none with them, such as results that the query only applies through a function. -/
+(`Link.wr`), and those of the functions of `resOwnFns`. -/
 def resCodes (R : InputRead) (r : TermSteps) (L : Link) : List (Id × Id) :=
-  let ψs := (L.ψ.filter fun (x, g) => (L.ψr.lookup x).isNone && (L.fnT.lookup g).isNone &&
-    (freeSigs r).any fun s => s.name == g && (s.ret matches .IntegerType)).map (·.2)
-  (ψs ++ L.ψr.map (·.2) ++ L.wa.map (·.1)).filterMap fun g => match L.appTy R g with
+  (resOwnFns r L ++ L.ψr.map (·.2) ++ L.wa.map (·.1)).filterMap fun g => match L.appTy R g with
     | some (.FunctionType _ U) =>
       if isFnTy U && (fnRes L.fg U).isNone then (L.codeApp R U).map (g, ·) else none
     | _ => none
@@ -4967,7 +4971,7 @@ def Link.chooseWith [ByResults] (certificate : Sexp) (checked : Checked) (R : In
   -- their type applies
   -- the results of the function values that these functions apply, where they are function values
   -- themselves, are codes that a function of their type applies
-  let wa := wa ++ resCodeGraphs R { L with ω, ωg, fnT, gt, wa }
+  let wa := wa ++ resCodeGraphs R r { L with ω, ωg, fnT, gt, wa }
   -- and so are the function values inside of these results
   let wa := wa ++ compCodeGraphs R { L with ω, ωg, fnT, gt, wa }
   let fcs := fieldCodeGraphs R r { L with ω, ωg, fnT, gt, wa }
@@ -6876,21 +6880,34 @@ def sideLow (R : InputRead) (r : TermSteps) (L : Link) (h : Id) (n : Nat) (e : E
   fnVarOk R L (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) y && sideCode R L h n e y &&
     lowersCheck (L.sig R) 1000 (L.ctx R) e (lamSub L (.Variable y)) (.fn h n)
 
+/-- The graph answers the applications of function values of the result type `U` with values of the
+type `T'` of Logos: they are lowered as `resOk` says, or they are the codes of function values. -/
+def Link.ansTy (L : Link) (R : InputRead) (r : TermSteps) (U T' : Ty) : Bool :=
+  resOk (dataOf r) L.μ L.τ L.τs (L.ds R) R.fo U T' ||
+    ((T' matches .IntegerType) && (U matches .FunctionType _ _) && (fnRes L.fg U).isNone)
+
+/-- The results of the kind `k` and the type `U` of the input, of the type `T'` of Logos, are of one
+class where they are lowered to one SMT value: the semantics compares them as the query does, or the
+classes are known from the lowerings. -/
+def Link.injTy (L : Link) (R : InputRead) (r : TermSteps) (k : LK) (U T' : Ty) : Bool :=
+  let S := L.sig R
+  R.extEq && eqTyCheck (dataOf r) T' &&
+    (eqLK S.eqSorts S.clSorts k && foTy R.sorts (foSorts R.ctors R.sorts) U ||
+      (L.plainSorts R).all (plainSort R.ctors R.sorts (L.plainSorts R) (L.ins R)) && L.classOk R k U)
+
 /-- A witness whose definition is a step, whose variables `a` and `b` two expressions `f` and `g` of
 the input are lowered to (`sideLow`), and whose arguments the link reads from variables of the input
 whose values are arguments where the applications of `f` and `g` differ if `f` and `g` do
 (`Link.dw`): `a` and `b` are the closures that apply `f` and `g` through one function of the graph,
-of parameters of the kinds of the arguments and of results of one kind whose equality the lowering
-keeps (`eqLK`), lowered to values of a type that the query compares (`eqTyCheck`). -/
+of parameters of the kinds of the arguments and of results whose classes are known from their SMT
+values (`Link.injTy`). -/
 def witFOk (R : InputRead) (r : TermSteps) (L : Link) (w : WitF) : Bool :=
   let S := L.sig R
-  let D := dataOf r
   match L.sideFn w.2.2.1.1 with
   | some h =>
     match S.apps h, L.appTy R h with
     | some (ks, k), some (.FunctionType Ts U) =>
-      eqLK S.eqSorts S.clSorts k && eqTyCheck D w.2.1.ret &&
-        resOk D L.μ L.τ L.τs (L.ds R) R.fo U w.2.1.ret &&
+      L.injTy R r k (erase U) w.2.1.ret && L.ansTy R r U w.2.1.ret &&
         witArgsOk (L.ctx R) ks (w.2.2.2.2.map Prod.fst) &&
         L.dw.any fun p => p.2.2.1 == w.2.2.2.2.map Prod.fst &&
           tyEq 100 (erase p.2.2.2) (erase (.FunctionType Ts U)) &&
@@ -6916,12 +6933,10 @@ function values of two expressions of the input, that the variables `a` and `b` 
 their type to. -/
 def witCOk (R : InputRead) (r : TermSteps) (L : Link) (w : WitF) : Bool :=
   let S := L.sig R
-  let D := dataOf r
   let h := w.2.1.name
   match S.apps h, L.appTy R h with
   | some (ks, k), some (.FunctionType Ts U) =>
-    eqLK S.eqSorts S.clSorts k && eqTyCheck D w.2.1.ret &&
-      resOk D L.μ L.τ L.τs (L.ds R) R.fo U w.2.1.ret &&
+    L.injTy R r k (erase U) w.2.1.ret && L.ansTy R r U w.2.1.ret &&
       witArgsOk (L.ctx R) ks (w.2.2.2.2.map Prod.fst) &&
       L.dw.any fun p => p.2.2.1 == w.2.2.2.2.map Prod.fst &&
         tyEq 100 (erase p.2.2.2) (erase (.FunctionType Ts U)) &&

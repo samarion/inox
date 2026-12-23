@@ -145,7 +145,7 @@ theorem sq_isExt {r r' : Question} (h : QEquiv.SQ r r') : r.IsExt ↔ r'.IsExt :
   | trans _ _ ih1 ih2 => exact ih1.trans ih2
 
 section
-variable (hT : O.Answered)
+variable (hT : O.TypingDet)
 include hT
 
 theorem wfc_sq {r r' : Question} (h : QEquiv.SQ r r') (hw : O.WFC r) : O.WFC r' :=
@@ -200,7 +200,7 @@ end
 
 /-- The answers of the greatest fixed point are those of the definitions of the extensional
 equalities. -/
-theorem extCoh_coherent (hT : O.Answered) (P : Program) (a b : Value) :
+theorem extCoh_coherent (hT : O.TypingDet) (P : Program) (a b : Value) :
     extCoh O (.ext_equal P a b) = O.rhsWith (extCoh O) (.ext_equal P a b) := by
   by_cases hw : O.WFC (.ext_equal P a b)
   · obtain ⟨β, h⟩ := hw
@@ -248,7 +248,7 @@ theorem Oracle.extVariant_answer {q : Question} (hq : ¬q.IsExt) :
     O.extVariant.answer q = O.answer q := by
   rw [Oracle.extVariant, Oracle.answer_withAnswers, extCoh_rest hq]
 
-theorem Oracle.Answered.extVariant (hT : O.Answered) : O.extVariant.Answered where
+theorem Oracle.TypingDet.extVariant (hT : O.TypingDet) : O.extVariant.TypingDet where
   rhs_sq := by rw [Oracle.extVariant, Oracle.rhsWith_withAnswers]; exact hT.rhs_sq
   respecting := by rw [Oracle.extVariant, Oracle.answer_withAnswers]; exact extCoh_respecting hT
   detC := by
@@ -261,25 +261,25 @@ theorem Oracle.Answered.extVariant (hT : O.Answered) : O.extVariant.Answered whe
 
 theorem Oracle.extVariant_typingWF {P : Program} (hT : O.TypingWF P) :
     O.extVariant.TypingWF P where
-  toAnswered := hT.toAnswered.extVariant
-  admits t v := by rw [Oracle.extVariant]; exact hT.admits t v
+  toTypingDet := hT.toTypingDet.extVariant
+  admits_iff t v := hT.admits_iff t v
 
 /-- The variant is sound. -/
-theorem Oracle.Answered.extVariant_sound (hT : O.Answered) (hO : O.SoundRest) :
+theorem Oracle.TypingDet.extVariant_sound (hT : O.TypingDet) (hO : O.SoundRest) :
     O.extVariant.Sound :=
   hT.extVariant.toSound (Oracle.soundRest_withAnswers hO _)
 
 theorem Oracle.extVariant_sound (hO : O.Sound) {P : Program} (hT : O.TypingWF P) :
-    O.extVariant.Sound := hT.toAnswered.extVariant_sound hO.toSoundRest
+    O.extVariant.Sound := hT.toTypingDet.extVariant_sound hO.toSoundRest
 
 /-- The variant answers the extensional equalities as their definitions do. -/
-theorem Oracle.Answered.extVariant_extCoherent (hT : O.Answered) : O.extVariant.ExtCoherent := by
+theorem Oracle.TypingDet.extVariant_extCoherent (hT : O.TypingDet) : O.extVariant.ExtCoherent := by
   intro P a b
   rw [Oracle.extVariant, Oracle.answer_withAnswers, Oracle.rhsWith_withAnswers]
   exact extCoh_coherent hT P a b
 
 theorem Oracle.extVariant_extCoherent {P : Program} (hT : O.TypingWF P) :
-    O.extVariant.ExtCoherent := hT.toAnswered.extVariant_extCoherent
+    O.extVariant.ExtCoherent := hT.toTypingDet.extVariant_extCoherent
 
 theorem Oracle.extVariant_respects (hR : O.Respects) : O.extVariant.Respects := by
   have hh : ∀ P env p, O.extVariant.assumption_holds P env p = O.assumption_holds P env p :=

@@ -1,4 +1,5 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
+import Inox.Joined.AdmitsSameOf
 import Inox.Joined.CodedLow
 import Inox.Joined.PerCheck
 import Inox.Joined.TypedEval
@@ -45,13 +46,139 @@ theorem lamTys_dflt {Ts : List Ty} (hE : erase_all Ts = Ts) :
     lamTys ([] : List (Id × Ty)) (Ts.map (.Param "$x")) = Ts := by
   simp only [param_types_dflt, esubsts_nil, hE]
 
+/-- The constructors of the sorts without invariants are safe. -/
+def plainCtors (cs : List Constructor) (ss : List ADTSort) : Safe :=
+  ⟨fun _ => false, fun _ => false, fun c => match lookup_ctor cs c with
+    | .Ok (.Constructor _ s _) => match lookup_sort ss s with
+      | .Ok (.Sort _ _ (some _) _) => false
+      | _ => true
+    | _ => true⟩
+
+theorem safeIn_plainCtors : ∀ P : Program, SafeIn (plainCtors (pCs P) (pSs P)) P
+  | .Program fs cs ss is eqs ft => by
+    simp only [SafeIn, safeOk, plainCtors, pCs, pSs, Bool.not_false, Bool.true_or, Bool.and_eq_true,
+      List.all_eq_true]
+    refine ⟨⟨fun fd _ => ?_, fun i _ => ?_⟩, fun c _ => ?_⟩
+    · obtain ⟨⟩ := fd; trivial
+    · obtain ⟨⟩ := i; trivial
+    · obtain ⟨c, _, _⟩ := c
+      simp only [Semantics.invOk]
+      split <;> split <;> simp_all
+
+/-- Default expressions assume nothing: their constructors are of sorts without invariants. -/
+theorem dfltE_noAsm {S : List (Id × Id)} {L : List Id} : ∀ (n : Nat) {seen : List Ty} {T A : Ty}
+    {e : Expr} {Γ : List (Id × Ty)}, dfltE (pCs P) (pSs P) S L n seen T = some e →
+      tcE (pCs P) (pSs P) [] [] Γ e = some A → noAsm (safeAll P) e = true := by
+  intro n
+  induction n with
+  | zero => intro _ _ _ _ _ h; cases h
+  | succ n ih =>
+    intro seen T A e Γ h ht
+    have ihL : ∀ {seen : List Ty} {Ts As : List Ty} {es : List Expr},
+        allSome (dfltE (pCs P) (pSs P) S L n seen) Ts = some es →
+        tcL (pCs P) (pSs P) [] [] Γ es = some As → noAsmL (safeAll P) es = true := by
+      intro seen Ts
+      induction Ts with
+      | nil => intro As es h _; cases h; rfl
+      | cons T Ts ihT =>
+        intro As es h ht
+        simp only [allSome] at h
+        split at h
+        · next e' es' he hes =>
+          cases h
+          simp only [tcL] at ht
+          split at ht
+          · next B Bs hB hBs =>
+            simp only [noAsmL, ih he hB, ihT hes hBs, Bool.and_self]
+          · cases ht
+        · cases h
+    cases T <;> simp only [dfltE, Option.some.injEq, reduceCtorEq] at h
+    case IntegerType | BooleanType | UnitType | CharType | StringType | RoundingModeType | BVType
+        | FPType | RealType | SetType | BagType =>
+      subst h; simp [noAsm, noAsmL, noAsmE]
+    case TypeParameter a =>
+      split at h
+      · cases h; simp [noAsm]
+      · cases h
+    case MapType K V =>
+      obtain ⟨d, hd, rfl⟩ := Option.map_eq_some_iff.mp h
+      simp only [tcE] at ht
+      split at ht
+      · next B hB => simp only [noAsm, noAsmE, ih hd hB, Bool.and_self]
+      · cases ht
+    case TupleType Ts =>
+      obtain ⟨es, hes, rfl⟩ := Option.map_eq_some_iff.mp h
+      simp only [tcE, Option.map_eq_some_iff] at ht
+      obtain ⟨As, hAs, -⟩ := ht
+      simp only [noAsm]
+      exact ihL hes hAs
+    case FunctionType Ts U =>
+      obtain ⟨b, hb, rfl⟩ := Option.map_eq_some_iff.mp h
+      simp only [tcE, Option.map_eq_some_iff] at ht
+      obtain ⟨B, hB, -⟩ := ht
+      simp only [noAsm]
+      exact ih hb hB
+    case ADTType s Us =>
+      split at h
+      · cases h
+      split at h
+      rotate_left
+      · cases h
+      split at h
+      rotate_left
+      · cases h
+      obtain ⟨es, hes, rfl⟩ := Option.map_eq_some_iff.mp h
+      simp only [tcE] at ht
+      split at ht
+      rotate_left
+      · cases ht
+      next s' hs' =>
+      split at ht
+      rotate_left
+      · cases ht
+      next hAs =>
+      split at ht
+      rotate_left
+      · cases ht
+      next hc' =>
+      simp only [Bool.and_eq_true] at hc'
+      have h3 := hc'.1.1
+      simp only [noAsm, ihL hes hAs, Bool.and_true]
+      refine (le_safeAll (safeIn_plainCtors P)).ct _ ?_
+      unfold ctorSortP at hs'
+      split at hs'
+      · next hk =>
+        cases hs'
+        simp only [plainCtors, hk]
+        unfold invOk at h3
+        split at h3
+        · next hs => simp only [hs]
+        · simp [findInst] at h3
+        · cases h3
+      · cases hs'
+
+/-- An oracle of the typings admits the closures of bodies that assume nothing, in environments of
+related values. -/
+theorem admits_clo (hTW : O.TypingWF P) (T : Ty) {Γ : List (Id × Ty)} {ps : List Param} {b : Expr}
+    {vs vs' : List Binding} (hn : noAsm (safeAll P) b = true) (hE : TEnvp (fnSpec O P) Γ vs vs')
+    (hB : CtxBound Γ vs (.Lambda ps b)) : O.admits P T (.ClosureV ps b (.Env [] vs)) = true := by
+  refine (hTW.admits_iff _ _).2 ?_
+  by_cases hN : O.AdmitsAll P ∨ progPartial P = true
+  · exact hN.elim .inl fun h => .inr (.inl h)
+  refine .inr (.inr ?_)
+  have hA : ∀ T ps b e, admitted O P T (.ClosureV ps b e) = true →
+      noAsmV (safeAll P) (.ClosureV ps b e) = true := fun _ _ _ _ h =>
+    admitNeed_or (admitNeed_of_admitted hTW h) hN
+  simp only [noAsmV, Bool.or_eq_true, Bool.and_eq_true]
+  exact .inr ⟨hn, noAsmFree_of_tenvp hA hE hB⟩
+
 /-- Closures of one body in related environments are related, where the body has related values in
-related environments, and the oracle admits closures. -/
-theorem per_clo (hO : O.Sound) (hA : ∀ T v, O.admits P T v = true) {Γ : List (Id × Ty)}
+related environments, and assumes nothing. -/
+theorem per_clo (hO : O.Sound) (hTW : O.TypingWF P) {Γ : List (Id × Ty)}
     {Ts : List Ty} {U B : Ty} {b : Expr} {vs vs' : List Binding} (hEs : erase_all Ts = Ts)
     (hT : perTys P Ts = true) (hU : perTy P U = true)
     (hb : tcE (pCs P) (pSs P) [] [] ((param_ids (Ts.map (.Param "$x"))).zip Ts ++ Γ) b = some B)
-    (hB : erase B = U) (hE : TEnvp (fnSpec O P) Γ vs vs')
+    (hB : erase B = U) (hn : noAsm (safeAll P) b = true) (hE : TEnvp (fnSpec O P) Γ vs vs')
     (b1 : CtxBound Γ vs (.Lambda (Ts.map (.Param "$x")) b))
     (b2 : CtxBound Γ vs' (.Lambda (Ts.map (.Param "$x")) b))
     (h : ∀ ws ws', TEnvp (fnSpec O P) ((param_ids (Ts.map (.Param "$x"))).zip Ts ++ Γ) ws ws' →
@@ -75,7 +202,8 @@ theorem per_clo (hO : O.Sound) (hA : ∀ T v, O.admits P T v = true) {Γ : List 
         hB (ctxV_of_tenvp hE) tyAgree_nil
       rwa [hl] at this
     have := (admissible_iff_tcv hO.toSoundRest (T := .FunctionType Ts (erase B))).2 (by rw [he]; exact ht)
-    exact ⟨he, by simp only [perTy, hT, hU, Bool.and_self], by simp [admitted, this, hA], ht⟩
+    exact ⟨he, by simp only [perTy, hT, hU, Bool.and_self], by
+      simp [admitted, this, admits_clo hTW (.FunctionType Ts (erase B)) hn hE hB], ht⟩
   simp only [PerT]
   refine ⟨hadm hE b1, hadm (tenvp_symm hE) b2, fun xs ys hxy => ?_⟩
   have hlen : (param_ids (Ts.map (.Param "$x"))).length = Ts.length := by
@@ -101,7 +229,7 @@ theorem per_clo (hO : O.Sound) (hA : ∀ T v, O.admits P T v = true) {Γ : List 
     exact ⟨_, v, a1, hr⟩
 
 /-- The default expression of a type has related values in related environments. -/
-theorem dfltE_per (hO : O.Sound) (hA : ∀ T v, O.admits P T v = true) {S : List (Id × Id)}
+theorem dfltE_per (hO : O.Sound) (hTW : O.TypingWF P) {S : List (Id × Id)}
     {L : List Id} : ∀ (n : Nat) {seen : List Ty} {T A : Ty} {e : Expr} {Γ : List (Id × Ty)},
       DfltCtxOk Γ L → dfltE (pCs P) (pSs P) S L n seen T = some e → erase T = T → perTy P T = true →
       tcE (pCs P) (pSs P) [] [] Γ e = some A → ∀ vs vs', TEnvp (fnSpec O P) Γ vs vs' →
@@ -237,7 +365,7 @@ theorem dfltE_per (hO : O.Sound) (hA : ∀ T v, O.admits P T v = true) {S : List
       have hBU : erase B = U := by rw [hBU, hE.2]
       simp only [perTy, Bool.and_eq_true] at hp
       refine ⟨0, _, _, by rw [eval]; rfl, by rw [eval]; rfl,
-        per_clo hO hA hE.1 hp.1 hp.2 hB hBU (tenv_trim hvs _) b1.trim b2.trim
+        per_clo hO hTW hE.1 hp.1 hp.2 hB hBU (dfltE_noAsm n hb hB) (tenv_trim hvs _) b1.trim b2.trim
           fun ws ws' hw c1 c2 => ih (dfltCtxOk_params hΓ _ _) hb hE.2 hp.2 hB ws ws' hw c1 c2⟩
     case ADTType s Us =>
       have hf : foTy (pSs P) (foSorts (pCs P) (pSs P)) (.ADTType s Us) = true := by
@@ -298,8 +426,8 @@ theorem dfltE_per (hO : O.Sound) (hA : ∀ T v, O.admits P T v = true) {S : List
       exact fo (m := m) hf (hcon h1) (hcon h2) (by
         simp only [canonD, perL_fo hfs hx])
 
-/-- Where the oracle admits every closure, the default function values are of a class. -/
-theorem dfltPer_of [ByResults] (hO : O.Sound) (hA : ∀ T v, O.admits P T v = true) : DfltPer O P := by
+/-- Where the oracle is one of the typings, the default function values are of a class. -/
+theorem dfltPer_of [ByResults] (hO : O.Sound) (hTW : O.TypingWF P) : DfltPer O P := by
   have key : ∀ T v, erase T = T → perTy P T = true → dfltV (pCs P) (pSs P) T = some v →
       PerS O P T v v := by
     intro T v hE hp h
@@ -328,8 +456,8 @@ theorem dfltPer_of [ByResults] (hO : O.Sound) (hA : ∀ T v, O.admits P T v = tr
         (perT_self_fo (by simp [FoTy, foTy]) (.base (by simp [baseV])))
     have hbE := (Option.filter_eq_some_iff.mp hb).1
     rw [hE.2] at hbE ht hbd hvs ⊢
-    exact per_clo hO hA hE.1 hp.1 hp.2 ht hE.2 hvs (hbd _) (hbd _) fun ws ws' hw c1 c2 =>
-      dfltE_per hO hA 100 (dfltCtxOk_params (dfltCtx_ok _) _ _) hbE hE.2 hp.2 ht ws ws' hw c1 c2
+    exact per_clo hO hTW hE.1 hp.1 hp.2 ht hE.2 (dfltE_noAsm 100 hbE ht) hvs (hbd _) (hbd _) fun ws ws' hw c1 c2 =>
+      dfltE_per hO hTW 100 (dfltCtxOk_params (dfltCtx_ok _) _ _) hbE hE.2 hp.2 ht ws ws' hw c1 c2
   intro T v hp h
   exact key (erase T) v (erase_erase T) hp h
 

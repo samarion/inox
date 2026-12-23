@@ -215,15 +215,20 @@ environment of variables. -/
 def Inhab (O : Oracle) (P : Program) (T : Ty) (v : Value) : Prop :=
   TCV O P (erase T) v ∧ ∀ E, O.DetC QEquiv.SQ (.has_type P (.Env [] E) v T) true
 
-/-- `Inhab`, where, if `r`, the value is the same as itself. -/
+/-- A constant function captures only its constant. -/
+theorem noAsmV_constV {S : Safe} {Ts : List Ty} {v : Value} (h : noAsmV S v = true) :
+    noAsmV S (constV Ts v) = true := by
+  simp [constV, noAsmV, noAsm, noAsmFree, h]
+
+/-- `Inhab`, where, if `r`, the value is the same as itself, and the oracle needs to admit it. -/
 def InhabR (O : Oracle) (P : Program) (r : Bool) (T : Ty) (v : Value) : Prop :=
-  Inhab O P T v ∧ (r = true → SelfSame O P v)
+  Inhab O P T v ∧ (r = true → SelfSame O P v) ∧ noAsmV (safeAll P) v = true
 
 theorem inhab_of_det (hTW : O.TypingWF P) {r : Bool} {T : Ty} {v : Value}
     (h : TCV O P (erase T) v) (hs : SelfSame O P v)
-    (ht : ∀ E, O.Det (.has_type P (.Env [] E) v T) true) :
+    (ht : ∀ E, O.Det (.has_type P (.Env [] E) v T) true) (ha : noAsmV (safeAll P) v = true) :
     ∃ v, InhabR O P r T v :=
-  ⟨v, ⟨h, fun _ => hTW.detC_of_det (ht _)⟩, fun _ => hs⟩
+  ⟨v, ⟨h, fun _ => hTW.detC_of_det (ht _)⟩, fun _ => hs, ha⟩
 
 /-- A constant function has at lists of arguments of one length either no value or its constant. -/
 theorem constV_both (hA : ApplyMono O P) (Ts : List Ty) (v : Value) {vs ws : List Value}
@@ -280,16 +285,17 @@ theorem inhab_list (hTW : O.TypingWF P) {r : Bool} {f : Ty → Bool}
     (ih : ∀ T, f T = true → ∃ v, InhabR O P r T v) :
     ∀ Ts : List Ty, Ts.all f = true → ∃ vs, TCVL O P (erase_all Ts) vs ∧
       (∀ E, O.DetC QEquiv.SQ (.have_types P (.Env [] E) vs Ts) true) ∧
-      (r = true → ∀ qa, O.ConsistentC qa → ∀ n, List.Forall₂ (sameR (O.withAnswers qa) P n) vs vs)
+      (r = true → ∀ qa, O.ConsistentC qa → ∀ n, List.Forall₂ (sameR (O.withAnswers qa) P n) vs vs) ∧
+      noAsmVs (safeAll P) vs = true
   | [], _ => ⟨[], .nil, fun E => hTW.step fun _ _ => by simp only [Oracle.rhsWith],
-      fun _ _ _ _ => .nil⟩
+      fun _ _ _ _ => .nil, by simp [noAsmVs]⟩
   | T :: Ts, h => by
     simp only [List.all_cons, Bool.and_eq_true] at h
-    obtain ⟨v, ⟨h1, h2⟩, s1⟩ := ih T h.1
-    obtain ⟨vs, h3, h4, s2⟩ := inhab_list hTW ih Ts h.2
+    obtain ⟨v, ⟨h1, h2⟩, s1, a1⟩ := ih T h.1
+    obtain ⟨vs, h3, h4, s2, a2⟩ := inhab_list hTW ih Ts h.2
     exact ⟨v :: vs, .cons h1 h3, fun E => hTW.step fun qa hqa => by
       simp only [Oracle.rhsWith, hqa.2 _ _ (h2 E), hqa.2 _ _ (h4 E), Bool.and_self],
-      fun hr qa hq n => .cons (s1 hr qa hq n) (s2 hr qa hq n)⟩
+      fun hr qa hq n => .cons (s1 hr qa hq n) (s2 hr qa hq n), by simp only [noAsmVs, a1, a2, Bool.and_self]⟩
 
 /-- Values of the types of the fields `fs`, where `tys` binds their type parameters as `σ` does. -/
 theorem inhab_fields (hTW : O.TypingWF P) {r : Bool} {f : Ty → Bool}
@@ -298,14 +304,16 @@ theorem inhab_fields (hTW : O.TypingWF P) {r : Bool} {f : Ty → Bool}
     ∀ fs : List Param, (fs.all fun | .Param _ F => f (dsubst σ F)) = true →
       ∃ vs, TCVL O P (erase_all ((param_types fs).map (esubst σ'))) vs ∧
         (∀ w, O.DetC QEquiv.SQ (.params_have_types P (.Env tys w) vs fs) true) ∧
-        (r = true → ∀ qa, O.ConsistentC qa → ∀ n, List.Forall₂ (sameR (O.withAnswers qa) P n) vs vs)
+        (r = true → ∀ qa, O.ConsistentC qa → ∀ n, List.Forall₂ (sameR (O.withAnswers qa) P n) vs vs) ∧
+        noAsmVs (safeAll P) vs = true
   | [], _ => ⟨[], .nil, fun w => hTW.step fun _ _ => by simp only [Oracle.rhsWith],
-      fun _ _ _ _ => .nil⟩
+      fun _ _ _ _ => .nil, by simp [noAsmVs]⟩
   | .Param x F :: fs, h => by
     simp only [List.all_cons, Bool.and_eq_true] at h
-    obtain ⟨v, ⟨h1, h2⟩, s1⟩ := ih _ h.1
-    obtain ⟨vs, h3, h4, s2⟩ := inhab_fields hTW ih hE hσ fs h.2
-    refine ⟨v :: vs, .cons ?_ h3, fun w => ?_, fun hr qa hq n => .cons (s1 hr qa hq n) (s2 hr qa hq n)⟩
+    obtain ⟨v, ⟨h1, h2⟩, s1, a1⟩ := ih _ h.1
+    obtain ⟨vs, h3, h4, s2, a2⟩ := inhab_fields hTW ih hE hσ fs h.2
+    refine ⟨v :: vs, .cons ?_ h3, fun w => ?_, fun hr qa hq n => .cons (s1 hr qa hq n) (s2 hr qa hq n),
+      by simp only [noAsmVs, a1, a2, Bool.and_self]⟩
     · show TCV O P (erase (esubst σ' F)) v
       rw [esubst, erase_tsubst_dsubst hσ]; exact h1
     · have ht : O.DetC QEquiv.SQ (.has_type P (.Env tys w) v F) true :=
@@ -323,48 +331,51 @@ theorem inhabitedR_typed (hO : O.Sound) (hTW : O.TypingWF P) :
   | n + 1, seen, r, T, h => by
     have ih := fun {seen : List Ty} => inhabitedR_typed hO hTW n seen
     have scalar : ∀ v, baseV (erase T) v = true →
-        (∀ E, O.Det (.has_type P (.Env [] E) v T) true) → ∃ v, InhabR O P r T v :=
-      fun v hb ht => inhab_of_det hTW (.base hb) (fun qa _ _ =>
-        sameR_base (Oracle.soundRest_withAnswers hO.toSoundRest qa) hb) ht
+        (∀ E, O.Det (.has_type P (.Env [] E) v T) true) → noAsmV (safeAll P) v = true →
+          ∃ v, InhabR O P r T v :=
+      fun v hb ht ha => inhab_of_det hTW (.base hb) (fun qa _ _ =>
+        sameR_base (Oracle.soundRest_withAnswers hO.toSoundRest qa) hb) ht ha
     unfold inhabitedR at h
     split at h
-    · exact scalar (.IntV 0) rfl fun _ => Oracle.Det.int
-    · exact scalar (.BoolV false) rfl fun _ => Oracle.Det.bool
-    · exact scalar .UnitV rfl fun _ => Oracle.Det.leaf fun _ _ => rfl
-    · exact scalar (.CharV 0) (by simp [erase, baseV, value_in_range]) fun _ =>
-        Oracle.Det.leaf fun _ _ => by simp [Oracle.rhsWith, prim_has_type]
+    · exact scalar (.IntV 0) rfl (fun _ => Oracle.Det.int) (by simp [noAsmV])
+    · exact scalar (.BoolV false) rfl (fun _ => Oracle.Det.bool) (by simp [noAsmV])
+    · exact scalar .UnitV rfl (fun _ => Oracle.Det.leaf fun _ _ => rfl) (by simp [noAsmV])
+    · exact scalar (.CharV 0) (by simp [erase, baseV, value_in_range]) (fun _ =>
+        Oracle.Det.leaf fun _ _ => by simp [Oracle.rhsWith, prim_has_type]) (by simp [noAsmV])
     · exact scalar (.RealV 0 1) (by
         have ha : Inox.Semantics.abs (0 : Int) = 0 := by decide
         have hg1 : gcd (1 : Int) 0 = 1 := by unfold gcd; simp
         have hg : gcd (0 : Int) 1 = 1 := by unfold gcd; simp [hg1]
-        simp only [erase, baseV, value_in_range, ha, hg]; decide) fun _ => Inox.Steps.Drop.real_typed hO _
-    · exact scalar (.StringV []) (by simp [erase, baseV, value_in_range, valid_chars]) fun _ =>
-        Oracle.Det.leaf fun _ _ => rfl
-    · exact scalar (.RoundingModeV .RNE) rfl fun _ => Oracle.Det.leaf fun _ _ => rfl
+        simp only [erase, baseV, value_in_range, ha, hg]; decide) (fun _ => Inox.Steps.Drop.real_typed hO _) (by simp [noAsmV])
+    · exact scalar (.StringV []) (by simp [erase, baseV, value_in_range, valid_chars]) (fun _ =>
+        Oracle.Det.leaf fun _ _ => rfl) (by simp [noAsmV])
+    · exact scalar (.RoundingModeV .RNE) rfl (fun _ => Oracle.Det.leaf fun _ _ => rfl) (by simp [noAsmV])
     · next a =>
-      exact scalar (.GenericV a 0) (by simp [erase, baseV]) fun _ =>
-        Oracle.Det.leaf fun _ _ => by simp [Oracle.rhsWith, env_types, lookup_type]
+      exact scalar (.GenericV a 0) (by simp [erase, baseV]) (fun _ =>
+        Oracle.Det.leaf fun _ _ => by simp [Oracle.rhsWith, env_types, lookup_type]) (by simp [noAsmV])
     · next U =>
-      refine inhab_of_det hTW (v := .SetV U []) (.set .nil ?_) (fun _ _ _ => sameR_set_nil) fun E => ?_
+      refine inhab_of_det hTW (v := .SetV U []) (.set .nil ?_) (fun _ _ _ => sameR_set_nil) (fun E => ?_)
+        (by simp [noAsmV, noAsmVs])
       · simp [storedOk, prims_distinct, erase_erase]
       · have := Inox.Steps.Drop.set_typed (P := P) hO U (.Env [] E)
         rwa [env_types, Inox.Bridge.resolve_empty hO] at this
     · next U =>
-      refine inhab_of_det hTW (v := .BagV U []) (.bag .nil (erase_erase U).symm) (fun _ _ _ => sameR_bag_nil) fun E => ?_
+      refine inhab_of_det hTW (v := .BagV U []) (.bag .nil (erase_erase U).symm) (fun _ _ _ => sameR_bag_nil)
+        (fun E => ?_) (by simp [noAsmV, noAsmBag])
       have := Inox.Steps.Drop.bag_typed (P := P) hO U (.Env [] E)
       rwa [env_types, Inox.Bridge.resolve_empty hO] at this
     · next s w =>
       exact scalar (.BVV s w 0) (by simp [erase, baseV, value_in_range, Inox.Steps.Drop.pow2_pos, of_decide_eq_true h])
-        fun _ => Inox.Steps.Drop.bv_typed hO s w _
+        (fun _ => Inox.Steps.Drop.bv_typed hO s w _) (by simp [noAsmV])
     · next e m =>
       exact scalar (.FPV e m 0) (by
         simp [erase, baseV, value_in_range, fp_bits_ok, h, fp_canonical, fp_nan, fp_frac,
           Inox.Steps.Drop.pow2_pos])
-        fun _ => Inox.Steps.Drop.fp_typed hO e m _
+        (fun _ => Inox.Steps.Drop.fp_typed hO e m _) (by simp [noAsmV])
     · next K V =>
-      obtain ⟨d, ⟨h1, h2⟩, hs⟩ := ih r V h
+      obtain ⟨d, ⟨h1, h2⟩, hs, ha⟩ := ih r V h
       refine ⟨.MapV K V [] d, ⟨.map .nil h1 ⟨?_, (erase_erase V).symm⟩, fun E => ?_⟩,
-        fun hr qa hq n => sameR_map_nil (hs hr qa hq n)⟩
+        fun hr qa hq n => sameR_map_nil (hs hr qa hq n), by simp only [noAsmV, noAsmMap, ha, Bool.and_self]⟩
       · simp [storedOk, map_keys, prims_distinct, erase_erase]
       · have h0 : O.DetC QEquiv.SQ (.map_has_type P (.Env [] E) [] K V) true :=
           hTW.step fun _ _ => by simp only [Oracle.rhsWith]
@@ -375,9 +386,10 @@ theorem inhabitedR_typed (hO : O.Sound) (hTW : O.TypingWF P) :
           simp only [Oracle.rhsWith, env_types, Inox.Bridge.resolve_empty hO, hqa.2 _ _ (h2 E),
             hqa.2 _ _ h0, decide_eq_true hdis, decide_true, Bool.and_self]
     · next Ts =>
-      obtain ⟨vs, h1, h2, hs⟩ := inhab_list hTW (ih r) Ts h
+      obtain ⟨vs, h1, h2, hs, ha⟩ := inhab_list hTW (ih r) Ts h
       refine ⟨.TupleV vs, ⟨.tuple h1, fun E => hTW.step fun qa hqa => by
-        simp only [Oracle.rhsWith, hqa.2 _ _ (h2 E)]⟩, fun hr qa hq n => ?_⟩
+        simp only [Oracle.rhsWith, hqa.2 _ _ (h2 E)]⟩, fun hr qa hq n => ?_,
+        by simp only [noAsmV, ha]⟩
       have hS := sameUpto_sameR (P := P) (Oracle.soundRest_withAnswers hO.toSoundRest qa)
       by_cases hn : 0 < n
       · exact (hS.tuple hn).2 (hs hr qa hq n)
@@ -385,11 +397,12 @@ theorem inhabitedR_typed (hO : O.Sound) (hTW : O.TypingWF P) :
     · next Ts U =>
       simp only [Bool.and_eq_true] at h
       have hU := Inox.Lowered.tyEq_eq _ _ _ h.1
-      obtain ⟨v, ⟨h1, h2⟩, hs⟩ := ih true U h.2
+      obtain ⟨v, ⟨h1, h2⟩, hs, ha⟩ := ih true U h.2
       obtain ⟨hcg, hss⟩ := constV_congruent hO hTW Ts (hs rfl)
       have hcg := hTW.true_detC (.congruent P (constV Ts v)) (by simp [Question.IsExt]) hcg
       have ht := tcv_constV (Ts := Ts) h1
-      refine ⟨constV Ts v, ⟨ht, fun E => ?_⟩, fun _ => hss⟩
+      have hac : noAsmV (safeAll P) (constV Ts v) = true := noAsmV_constV ha
+      refine ⟨constV Ts v, ⟨ht, fun E => ?_⟩, fun _ => hss, hac⟩
       have hf : O.DetC QEquiv.SQ (.function_has_type P (.Env [] E) (constV Ts v) Ts U) true :=
         hTW.step fun qa hqa => by
           simp only [Oracle.rhsWith, decide_eq_true_eq]
@@ -406,7 +419,7 @@ theorem inhabitedR_typed (hO : O.Sound) (hTW : O.TypingWF P) :
         have h4 := hqa.2 _ _ (hTW.detC_of_det (constV_terminates (O := O) (P := P) Ts v (.Env [] E)))
         have h5 := hqa.2 _ _ hcg
         simp only [constV] at h3 h4 h5 hadm ⊢
-        simp only [Oracle.rhsWith, hTW.admitted, env_types, Inox.Bridge.resolve_empty hO, hadm,
+        simp only [Oracle.rhsWith, hTW.admitted _ _ _ _ (.inr (.inr hac)), env_types, Inox.Bridge.resolve_empty hO, hadm,
           param_types_const, h3, h4, h5, decide_true, Bool.and_self]
     · next s args =>
       obtain ⟨fns, cs, ss, is, eqs, ft⟩ := P
@@ -424,11 +437,11 @@ theorem inhabitedR_typed (hO : O.Sound) (hTW : O.TypingWF P) :
           obtain ⟨rfl, hf⟩ := hf
           have hE := erc_bind_types erc_nil tparams args
             fun U hU => pair_closed (List.all_eq_true.mp hc U hU)
-          obtain ⟨vs, h1, h2, hss⟩ := inhab_fields hTW (ih r)
+          obtain ⟨vs, h1, h2, hss, ha⟩ := inhab_fields hTW (ih r)
             (σ' := fun x => (tparams.zip (erase_all args)).lookup x) hE
             (zip_erase_lookup tparams args) fs hf
           refine ⟨.ADTV c (erase_all args) vs, ⟨.adt (Fs := _) ?_ h1 rfl, fun E => ?_⟩,
-            fun hr qa hq n => sameR_adt ?_ (hss hr qa hq n)⟩
+            fun hr qa hq n => sameR_adt ?_ (hss hr qa hq n), by simp only [noAsmV, ha]⟩
           · simp only [ctorTys, pCs, pSs] at hk hs ⊢
             rw [hk, hs]
             simp [erase_all_len, hl]

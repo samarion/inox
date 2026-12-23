@@ -322,7 +322,7 @@ theorem clo_valued {Q : List (Id × Ty) → Parts} (htot : (fnSpec O P).tot)
 /-- The parts of the levels up to `N`, and none above. -/
 def cutParts (P : Program) (GT : List (Id × List Ty × List Ty × Ty)) (N k : Nat) :
     List (Id × Ty) → Parts :=
-  if k ≤ N then levelParts P GT k else fun _ => ⟨fun _ => false, fun _ => false, fun _ _ _ => false, false⟩
+  if k ≤ N then levelParts P GT k else fun _ => ⟨fun _ => false, fun _ => false, fun _ _ _ => false, false, false⟩
 
 /-- The levels up to `N` are levels, if evaluation by those below keeps the relation. -/
 theorem levels_cut (hA : AdmitsSame O P GT) {N : Nat}
@@ -345,7 +345,7 @@ theorem levels_cut (hA : AdmitsSame O P GT) {N : Nat}
     | zero => exact ⟨_, _, _, levelParts_zero⟩
     | succ k => exact ⟨_, _, _, levelParts_succ k⟩
   have hc : ∀ k, (k ≤ N ∧ cutParts P GT N k = levelParts P GT k) ∨
-      cutParts P GT N k = fun _ => ⟨fun _ => false, fun _ => false, fun _ _ _ => false, false⟩ := by
+      cutParts P GT N k = fun _ => ⟨fun _ => false, fun _ => false, fun _ _ _ => false, false, false⟩ := by
     intro k
     by_cases h : k ≤ N
     · exact .inl ⟨h, by simp only [cutParts, h, ite_true]⟩

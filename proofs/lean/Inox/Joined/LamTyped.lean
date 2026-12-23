@@ -5,6 +5,7 @@ import Inox.Joined.AlwaysValued
 import Inox.Joined.LamHasType
 import Inox.Joined.TcvOfOpen
 import Inox.TypedTerms.FnTypes
+import Inox.Joined.TkNoAsm
 
 /-!
 # Inox types the closures of lambdas of integers and Booleans
@@ -167,6 +168,7 @@ theorem typed_lam {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P)
     (hps : (param_ids ps).length = ks.length) {n : Nat}
     (hb : tk false fk ((param_ids ps).zip ks ++ Γ) b = some (k, n)) (E : List Binding) :
     O.has_type P (.Env [] E) (.ClosureV ps b e) (.FunctionType Ts U) = true := by
+  have hN : O.AdmitNeed P (.ClosureV ps b e) := .inr (.inr (noAsmV_tk hfk hb hΓ))
   have hprim : ∀ T ∈ Ts, T = .IntegerType ∨ T = .BooleanType := fun T hT => by
     have : skOf T ∈ ks.map some := hTs ▸ List.mem_map_of_mem hT
     obtain ⟨k', -, hk'⟩ := List.mem_map.mp this
@@ -338,7 +340,7 @@ theorem typed_lam_in {Ts : List Ty} {U : Ty} {ps : List Param} {b : Expr}
     {vars : List Binding}
     (h : TCV O P (.FunctionType Ts U) (.ClosureV ps b (.Env [] vars)))
     (hTs : tcvTys (pSs P) (tcvSorts (pCs P) (pSs P)) Ts = true) (hE1 : erase_all Ts = Ts)
-    (hE2 : erase U = U) (hc1 : congTys (pCs P) (pSs P) Ts = true)
+    (hE2 : erase U = U) (hc1 : congTys (pCs P) hN (pSs P) Ts = true)
     (hc2 : congTy (pCs P) (pSs P) U = true) {n : Nat} {σ Γ : List (Id × Ty)}
     (hag : TyAgree σ []) (hΓ : CtxV O P Γ vars) (hB : CtxBound Γ vars (.Lambda ps b))
     {F : List (Id × List Ty)} (hF : FunsV O P F vars) (hps : (param_ids ps).length = Ts.length)
