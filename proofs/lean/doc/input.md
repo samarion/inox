@@ -484,7 +484,7 @@ takes arguments that are the same to results that are (`same_results` in
 - `StepCtx.lean` starts from the constraint: it keeps the types of the variables
   under its connectives, quantifiers and lets, and takes the step in the Boolean
   term that it reaches (`stepC`, `stepC_refines`). The step must hold in both
-  directions there (`bothWays`).
+  directions there (`twoWays`).
 - [`Joined/StepTypes.lean`](../Inox/Joined/StepTypes.lean) says which types the
   operands on the way may have (`stepTy`): first-order types, tuples, functions of
   parameters of any types, and datatypes, also recursive ones with fields of
@@ -1045,7 +1045,7 @@ none is, and the input is first checked without assuming any (`linkCheck`).
   the refinements of the type arguments.
 - **Type parameters.** The datatype of the input may have type parameters, of
   type arguments of integers, Booleans, their refinements and such datatypes
-  (`argTys`): the fields are then checked in an environment of the type
+  (`askedTys`): the fields are then checked in an environment of the type
   arguments, in which they resolve to the fields where the type parameters are
   the type arguments (`resolve_inst`).
 - **Refined fields.** The program that the input is lowered to refines the

@@ -18,7 +18,7 @@ open Inox.Semantics
 
 /-- The types that `SameTy` asks of the parts of the type `T`, or nothing if `T` isn't of the kinds
 of types that it is for. `E` are the first-order sorts. -/
-def partTys (cs : List Constructor) (ss : List ADTSort) (E : List Id) (T : Ty) : Option (List Ty) :=
+def typeParts (cs : List Constructor) (ss : List ADTSort) (E : List Id) (T : Ty) : Option (List Ty) :=
   if foTy ss E T then some []
   else match T with
     | .TupleType Ts => some Ts
@@ -35,12 +35,12 @@ def partsFrom (cs : List Constructor) (ss : List ADTSort) (E : List Id) :
   | 0, V, _ | _ + 1, V, [] => V
   | n + 1, V, T :: Ts =>
     if V.any (ebeq T) then partsFrom cs ss E n V Ts
-    else partsFrom cs ss E n (T :: V) ((partTys cs ss E T).getD [] ++ Ts)
+    else partsFrom cs ss E n (T :: V) ((typeParts cs ss E T).getD [] ++ Ts)
 
 /-- Whether the values of the type are told apart by what evaluation finds of them (`SameTy`). -/
 def stepTy (cs : List Constructor) (ss : List ADTSort) (E : List Id) (T : Ty) : Bool :=
   let V := partsFrom cs ss E 1000 [] [T]
-  V.any (ebeq T) && V.all fun U => match partTys cs ss E U with
+  V.any (ebeq T) && V.all fun U => match typeParts cs ss E U with
     | some Us => Us.all fun W => V.any (ebeq W)
     | none => false
 
@@ -63,7 +63,7 @@ theorem sameTy_of_step (hA : ∀ Ts, ArgsTold O P Ts) {T : Ty}
   · cases h
   next Us hUs =>
   have hm := fun W hW => mem_of_ebeq (List.all_eq_true.1 h W hW)
-  unfold partTys at hUs
+  unfold typeParts at hUs
   split at hUs
   · next hf => exact .fo hf
   · split at hUs

@@ -11,7 +11,7 @@ import Inox.LamBodies
 `stepIn` takes a step at any position of a term whose variables have values of type-checked
 closures. Here this is a step of a simplification (`stepC`): on the way to the term, through the
 connectives, the quantifiers and the lets around it, the types of the variables are kept (`parCtx`,
-`letCtx`), and in the term the step is one of those that hold in both directions (`bothWays`).
+`stepLetCtx`), and in the term the step is one of those that hold in both directions (`twoWays`).
 
 The evaluator of the proofs answers the assumptions of propositions by what it finds itself. It is
 the evaluation of the oracle of these answers (`mixAns`), so the congruence of closures is asked of
@@ -91,7 +91,7 @@ def inCtx (Γ : List (Id × Ty)) (e : Expr) : Bool :=
   (fvE e).all fun x => (ibVarTy Γ x).isSome
 
 /-- The types of the variables in the body of a let of `v` for `x`. -/
-def letCtx (cs : List Constructor) (ss : List ADTSort) (fns : List FunDef) (Γ : List (Id × Ty))
+def stepLetCtx (cs : List Constructor) (ss : List ADTSort) (fns : List FunDef) (Γ : List (Id × Ty))
     (x : Id) (v : Expr) : List (Id × Ty) :=
   match if inCtx Γ v then tcE cs ss (gtOf fns cs ss v) [] Γ v else none with
   | some T => (x, T) :: dropCtx [x] Γ
@@ -107,6 +107,14 @@ theorem ibVarTy_or {Γ Δ : List (Id × Ty)} {x : Id} :
     split
     · simp
     · exact ih
+
+theorem ibVarTy_pair {x : Id} {T : Ty} : ∀ {Γ : List (Id × Ty)}, ibVarTy Γ x = some T → (x, T) ∈ Γ
+  | [], h => by simp [ibVarTy] at h
+  | (y, U) :: Γ, h => by
+    simp only [ibVarTy] at h
+    split at h
+    · next e => cases h; subst e; exact .head _
+    · exact .tail _ (ibVarTy_pair h)
 
 theorem ibVarTy_drop {xs : List Id} {Γ : List (Id × Ty)} {x : Id} {T : Ty}
     (h : ibVarTy (dropCtx xs Γ) x = some T) : x ∉ xs ∧ ibVarTy Γ x = some T := by
@@ -224,15 +232,15 @@ theorem ctxH_bound {Γ : List (Id × Ty)} {vars : List Binding} (h : CtxH O P Γ
     exact hT
 
 include hO in
-theorem letCtx_hold (Γ : List (Id × Ty)) (x : Id) (v : Expr) (n : Int) (env : Env) (w : Value)
+theorem stepLetCtx_hold (Γ : List (Id × Ty)) (x : Id) (v : Expr) (n : Int) (env : Env) (w : Value)
     (hH : CtxH O P Γ env) (hw : feval noGraph O P n env v = .Ok w) :
-    CtxH O P (letCtx (pCs P) (pSs P) (progFuns P) Γ x v) (env_bind env x w) := by
+    CtxH O P (stepLetCtx (pCs P) (pSs P) (progFuns P) Γ x v) (env_bind env x w) := by
   obtain ⟨vars, rfl, hv⟩ := id hH
   have hd : CtxH O P (dropCtx [x] Γ) (.Env [] (.Binding x w :: vars)) :=
     ctxH_drop hH fun y hy => by
       simp only [List.mem_singleton] at hy
       simp only [lookup_var, hy, dite_false]
-  simp only [env_bind, letCtx]
+  simp only [env_bind, stepLetCtx]
   split
   · next T hT =>
     simp only [Option.ite_none_right_eq_some] at hT
@@ -301,7 +309,7 @@ variable (cs : List Constructor) (ss : List ADTSort) (GT : List (Id × List Ty �
   (gk : Ty → Bool)
 
 /-- The result of the step `s` where it holds in both directions, for variables of the types `Γ`. -/
-def bothWays (s : Step) (Γ : List (Id × Ty)) (t : Expr) : Option Expr :=
+def twoWays (s : Step) (Γ : List (Id × Ty)) (t : Expr) : Option Expr :=
   let Fs := ctxFacts Γ
   if (ruleCheck cs ss s.rule Fs t s.result || Inox.Steps.stepCheck s.rule Fs t s.result) &&
       revCheck cs ss s.rule Fs t s.result && selfOk cs ss GT [] gk Γ t then some s.result else none
@@ -324,7 +332,7 @@ def stepArg (fns : List FunDef) (s : Step) (Γ : List (Id × Ty)) (p : List Nat)
   if Inox.FMono.propForm e then none
   else
     let GT := gtOf fns cs ss (.Tuple [e, s.result])
-    (stepIn cs ss GT [] gk (bothWays cs ss GT gk s) Γ p e).bind fun e' =>
+    (stepIn cs ss GT [] gk (twoWays cs ss GT gk s) Γ p e).bind fun e' =>
     if !Inox.FMono.propForm e' && inCtx Γ e && inCtx Γ e' && isBoolE cs ss GT Γ e then some e' else none
 
 /-- `e` after the step `s0`, inside of the arguments of calls (`stepArg`) of a term under the
@@ -333,7 +341,7 @@ don't count, the body of a quantifier that isn't a proposition must be one that 
 def stepC (fns : List FunDef) (tot : Bool) (Γ : List (Id × Ty)) (Fs : List Fact) (e : Expr)
     (s0 : Step) : Option Expr :=
   let s := renameStep e s0
-  rewriteH (bodyFacts cs ss) (parCtx (ctxTy cs ss)) (letCtx cs ss fns) (fun _ _ => none)
+  rewriteH (bodyFacts cs ss) (parCtx (ctxTy cs ss)) (stepLetCtx cs ss fns) (fun _ _ => none)
     (fun Γ _ p e => stepArg cs ss gk fns s Γ p e)
     (fun Γ _ B p e => if tot || noStuck fns cs (noInvCtor cs ss) B 1000 e then
       stepArg cs ss gk fns s Γ p e else none) Γ Fs s.pos e
@@ -341,11 +349,11 @@ def stepC (fns : List FunDef) (tot : Bool) (Γ : List (Id × Ty)) (Fs : List Fac
 end
 
 include hO in
-theorem bothWays_same {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {gk : Ty → Bool}
+theorem twoWays_same {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {gk : Ty → Bool}
     (hK : Congr O P gk) (s : Step) (Γ : List (Id × Ty)) (e e' : Expr)
-    (h : bothWays (pCs P) (pSs P) GT gk s Γ e = some e') :
+    (h : twoWays (pCs P) (pSs P) GT gk s Γ e = some e') :
     SameAt (O.withAnswers (mixAns O P)) P [] Γ e e' := by
-  simp only [bothWays, Option.ite_none_right_eq_some, Option.some.injEq, Bool.and_eq_true] at h
+  simp only [twoWays, Option.ite_none_right_eq_some, Option.some.injEq, Bool.and_eq_true] at h
   obtain ⟨⟨⟨h1, h2⟩, h3⟩, rfl⟩ := h
   intro tys vs hσ hB hV
   have hs := sameAt_self (evalOk_withAnswers hO _) hK.known hGT h3 tys vs hσ hB hV
@@ -397,7 +405,7 @@ theorem stepArg_same {gk : Ty → Bool}
     rw [ha] at hv
     cases hv
     exact tcv_oracle hT
-  have hs := stepIn_same hE hK.known hGT (bothWays_same hO hGT hK s) p Γ e e1 h1 [] _ tyAgree_nil hB hV
+  have hs := stepIn_same hE hK.known hGT (twoWays_same hO hGT hK s) p Γ e e1 h1 [] _ tyAgree_nil hB hV
   have ha : ∀ a, inCtx Γ a = true → ∀ m, feval noGraph O P m (.Env [] vars) a =
       eval (O.withAnswers (mixAns O P)) P true m (.Env [] (keepVars Γ vars)) a := fun a ha m => by
     rw [feval_mix]
@@ -443,7 +451,7 @@ theorem stepC_refines {gk : Ty → Bool}
     (h : stepC (pCs P) (pSs P) gk (progFuns P) tot Γ Fs e s0 = some e') :
     RefinesH O P (CtxH O P Γ) Fs e e' := by
   refine rewriteH_refines (H := CtxH O P) hO (bodyFacts_hold hO hTW) (parCtx_hold hO hTW)
-    (letCtx_hold hO) (fun _ _ _ h => by cases h)
+    (stepLetCtx_hold hO) (fun _ _ _ h => by cases h)
     (fun Γ Fs p t t' h => refinesH_of_bool fun env hH => stepArg_same hO hK h hH)
     (fun Γ Fs B p t t' h => ?_) Γ Fs _ e e' h
   simp only [Option.ite_none_right_eq_some, Bool.or_eq_true] at h

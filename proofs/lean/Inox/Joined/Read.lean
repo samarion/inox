@@ -4532,7 +4532,7 @@ theorem ctx_hold {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R
       (R.vars.map fun p => R.tyOf p.1 p.2))
     (hbs : bind_all (R.vars.map Prod.fst) vs = .Ok bs) : CtxH O R.program R.ctx (.Env [] bs) := by
   refine ⟨_, rfl, fun x U hx => ?_⟩
-  obtain ⟨p, -, hp⟩ := List.mem_filterMap.mp (ibVarTy_mem hx)
+  obtain ⟨p, -, hp⟩ := List.mem_filterMap.mp (ibVarTy_pair hx)
   obtain ⟨T, hT, hp⟩ := Option.bind_eq_some_iff.mp hp
   simp only [Option.ite_none_right_eq_some, Option.some.injEq, Prod.mk.injEq] at hp
   obtain ⟨hc, rfl, rfl⟩ := hp

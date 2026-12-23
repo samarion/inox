@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Joined.AdmissibleIff
+import Inox.Joined.Read
 import Inox.Joined.SameUpto
 import Inox.Joined.ShTy
 import Inox.Joined.TcvOfTyped
