@@ -77,7 +77,8 @@ end
 there. -/
 theorem Oracle.TypingWF.admitted {O : Oracle} {P : Program} (hT : O.TypingWF P) (t : Ty)
     (ps : List Param) (b : Expr) (e : Env) :
-    Inox.Semantics.admitted O P t (.ClosureV ps b e) = Inox.Semantics.admissible O P t (.ClosureV ps b e) := by
+    Inox.Semantics.admitted O P t (.ClosureV ps b e) =
+      Inox.Semantics.admissible O P (O.lambdas P) t (.ClosureV ps b e) := by
   simp [Inox.Semantics.admitted, hT.admits]
 
 

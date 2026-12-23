@@ -74,7 +74,7 @@ theorem inert_expr_of_pair {ta tb : List TypeBinding} {rho : List IdPair} {e f :
   cases h1 : inert_expr e <;> cases h2 : inert_expr f <;> simp_all
 
 /-- Equivalent closures are admitted alike. -/
-theorem admitted_equiv (hO : O.SoundRest) (hR : O.Respects) {P : Program} {t : Ty}
+theorem admitted_equiv (hR : O.Respects) {P : Program} {t : Ty}
     {ps1 ps2 : List Param} {b1 b2 : Expr} {cenv1 cenv2 : Env} {X : Option (List IdPair)}
     {ta tb : List TypeBinding} {rho pairs : List IdPair}
     (hj : join_pairs X (pair_expr ta tb rho b1 b2) = some pairs)
@@ -88,7 +88,7 @@ theorem admitted_equiv (hO : O.SoundRest) (hR : O.Respects) {P : Program} {t : T
     rcases ha with ha | ha
     · rw [hv] at ha; cases ha
     · exact ha
-  simp only [admitted, admissible_ev hO P t hv, inert_expr_of_pair hp, ha']
+  simp only [admitted, admissible_ev P _ t hv, inert_expr_of_pair hp, ha']
 
 /-! ## Matching types resolve to the same erased types -/
 
@@ -730,7 +730,7 @@ theorem rhs_has_type_shape (hO : O.SoundRest) {P : Program} {ta tb : List TypeBi
         qe_eq hqa (.function_has_type hv' ⟨ta, tb, v1, v2, rho, rfl, rfl, hG0⟩),
         qe_eq hqa (.function_terminates hv' ⟨ta, tb, v1, v2, rho, rfl, rfl, h1⟩),
         qe_eq hqa (.congruent (P := P) hv'),
-        admitted_erase eT, admitted_equiv hO hR hj hv']
+        admitted_erase eT, admitted_equiv hR hj hv']
   case PiType.PiType ps1 a ps2 b =>
     obtain ⟨h1, -⟩ := G.join_iff.1 hG
     obtain ⟨_, hp1, -⟩ := id h1
@@ -747,7 +747,7 @@ theorem rhs_has_type_shape (hO : O.SoundRest) {P : Program} {ta tb : List TypeBi
         qe_eq hqa (.pi_has_type hv' ⟨ta, tb, v1, v2, rho, rfl, rfl, hG0⟩),
         qe_eq hqa (.pi_terminates hv' ⟨ta, tb, v1, v2, rho, rfl, rfl, h1⟩),
         qe_eq hqa (.congruent (P := P) hv'),
-        admitted_erase eT, admitted_equiv hO hR hj hv']
+        admitted_erase eT, admitted_equiv hR hj hv']
   case SigmaType.SigmaType ps1 a ps2 b =>
     apply eqv_elim _ _ hv <;> intros <;> simp only [Oracle.rhsWith]
     case scalar => scalar_tac

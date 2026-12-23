@@ -33,7 +33,7 @@ theorem admitted_erase {P : Program} {t u : Ty} {v : Value} (h : erase t = erase
 
 /-- A closure whose body is a literal or an error is admitted where it type checks. -/
 theorem admitted_of_inert {P : Program} {t : Ty} {ps : List Param} {b : Expr} {e : Env}
-    (h : admissible O P t (.ClosureV ps b e) = true) (hb : inert_expr b = true) :
+    (h : admissible O P (O.lambdas P) t (.ClosureV ps b e) = true) (hb : inert_expr b = true) :
     admitted O P t (.ClosureV ps b e) = true := by
   simp [admitted, h, hb]
 
