@@ -36,20 +36,20 @@ theorem trl_inv {T : Ty} {Ts : List Ty} {x y : Value} {xs ys : List Value}
   | cons h t => exact ⟨h, t⟩
 
 theorem selfT_tuple {Ts : List Ty} {xs : List Value} (h : SelfT O P (.TupleType Ts) (.TupleV xs)) :
-    SelfTs O P Ts xs := fun W hW => by
-  obtain ⟨_, h1, h⟩ := tcv_tuple (h W hW)
+    SelfTs O P Ts xs := by
+  obtain ⟨_, h1, h⟩ := tcv_tuple h
   cases h1; exact h
 
 theorem selfT_adt {s : Id} {tps Fs : List Ty} {c : Id} {t : List Ty} {xs : List Value}
     (hF : ctorTys (pCs P) (pSs P) s tps c = some Fs) (h : SelfT O P (.ADTType s tps) (.ADTV c t xs)) :
-    SelfTs O P (erase_all Fs) xs := fun W hW => by
-  obtain ⟨_, _, Fs', h1, hF', h⟩ := tcv_adt (h W hW)
+    SelfTs O P (erase_all Fs) xs := by
+  obtain ⟨_, _, Fs', h1, hF', h⟩ := tcv_adt h
   cases h1; rw [hF] at hF'; cases hF'; exact h
 
 theorem selfTs_cons {T : Ty} {Ts : List Ty} {x : Value} {xs : List Value}
     (h : SelfTs O P (T :: Ts) (x :: xs)) : SelfT O P T x ∧ SelfTs O P Ts xs :=
-  ⟨fun W hW => by cases h W hW with | cons h _ => exact h,
-    fun W hW => by cases h W hW with | cons _ t => exact t⟩
+  match h with
+  | .cons h t => ⟨h, t⟩
 
 /-- `TCV` at a type is `TCV` at the type that its refinements refine. -/
 theorem tcv_to_unref : ∀ {T : Ty} {v : Value}, TCV O P T v → TCV O P (unrefTy T) v
@@ -186,13 +186,11 @@ theorem lowerT_ev {c : Ty → Value → Int} {K : Id → List Ty → Option Id} 
           lowerTs (pCs P) (pSs P) (fun T => c (erase T)) K Ts ys := by
       intro Ts
       induction Ts with
-      | nil => intro xs ys _ _ _ hx hy _; cases hx O world_self; cases hy O world_self; rfl
+      | nil => intro xs ys _ _ _ hx hy _; cases hx; cases hy; rfl
       | cons U Us ihs =>
         intro xs ys hsz hU hq hx hy he
-        cases hx O world_self with | cons _ _ =>
-        cases hy O world_self with | cons _ _ =>
-        obtain ⟨h1, t1⟩ := selfTs_cons hx
-        obtain ⟨h2, t2⟩ := selfTs_cons hy
+        cases hx with | cons h1 t1 =>
+        cases hy with | cons h2 t2 =>
         have he' : equiv_values _ _ = true := he
         unfold equiv_values at he'
         obtain ⟨e1, e2⟩ := Bool.and_eq_true_iff.mp he'
@@ -207,8 +205,8 @@ theorem lowerT_ev {c : Ty → Value → Int} {K : Id → List Ty → Option Id} 
     obtain ⟨-, -, hnr⟩ :=
       unref_fo_valTy (cs := pCs P) (ss := pSs P) (E := foSorts (pCs P) (pSs P)) T0 a
     rw [← lowerT_unref T0 a, ← lowerT_unref T0 b]
-    replace ha : SelfT O P (unrefTy T0) a := fun W hW => tcv_to_unref (ha W hW)
-    replace hb : SelfT O P (unrefTy T0) b := fun W hW => tcv_to_unref (hb W hW)
+    replace ha : SelfT O P (unrefTy T0) a := tcv_to_unref ha
+    replace hb : SelfT O P (unrefTy T0) b := tcv_to_unref hb
     replace hA := hAr _ hA
     generalize unrefTy T0 = T at ha hb hA hnr
     cases T with
@@ -282,7 +280,7 @@ theorem chainCodeT_inv {T T' : Ty} {v w : Value} (h : chainCodeT O P T v = chain
 /-- Function values of one code at their type, applied to arguments of one class position by
 position, have results of one class at the type of the results, the function value of the code
 being type checked. -/
-theorem chainCodeT_apply (hO : O.Sound) {P' : Program} (hTW : O.TypingWF P') {Ts : List Ty} {U : Ty} {f g : Value}
+theorem chainCodeT_apply [KeepsAdmitted O P] (hO : O.Sound) {P' : Program} (hTW : O.TypingWF P') {Ts : List Ty} {U : Ty} {f g : Value}
     (hc : chainCodeT O P (.FunctionType Ts U) f = chainCodeT O P (.FunctionType Ts U) g)
     (hg : SelfT O P (.FunctionType Ts U) g) {xs ys : List Value} (hx : RelTs (CSame O P) Ts xs ys)
     {n m : Int} {a b : Value} (ha : apply O P true n f xs = .Ok a)

@@ -327,8 +327,7 @@ theorem stuck_fwd (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
   | setUnion hu ha hb iha ihb => intro hcl; subst hcl; exact ⟨C.setUnion ha hb (iha rfl).1 (ihb rfl).1, by intro _ _ h; cases h⟩
   | setInter hu ha hb iha ihb => intro hcl; subst hcl; exact ⟨C.setInter ha hb (iha rfl).1 (ihb rfl).1, by intro _ _ h; cases h⟩
   | setDiff hu ha hb iha ihb => intro hcl; subst hcl; exact ⟨C.setDiff ha hb (iha rfl).1 (ihb rfl).1, by intro _ _ h; cases h⟩
-  | mult i hi hek he hb ob hs ihe ihb => intro hcl; subst hcl; exact ⟨C.multTotal hek he hb ob (ihe rfl).1 (ihb rfl).1 (hs rfl), by intro _ _ h; cases h⟩
-  | multLet i hi hek he x hb ob ihe ihb => intro hcl; subst hcl; exact ⟨C.multLet hek he x hb ob (ihe rfl).1 (ihb rfl).1, by intro _ _ h; cases h⟩
+  | mult i hi hek he hb ob ihe ihb => intro hcl; subst hcl; exact ⟨C.mult hek he hb ob (ihe rfl).1 (ihb rfl).1, by intro _ _ h; cases h⟩
   | tupleNil => intro hcl; subst hcl; exact ⟨FwdCtx.tupleNil, fun _ _ h1 h2 => by cases h1; cases h2; trivial⟩
   | tupleCons he hr ihe ihr =>
     intro hcl; subst hcl

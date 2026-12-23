@@ -38,109 +38,6 @@ def noPropPs : List Param → Bool
   | .Param _ t :: ps => noProp t && noPropPs ps
 end
 
-theorem noProps_append : ∀ {ts us : List Ty}, noProps ts = true → noProps us = true →
-    noProps (append_types ts us) = true
-  | [], _, _, h => by simpa [append_types] using h
-  | t :: ts, us, h, h' => by
-    simp only [noProps, append_types, Bool.and_eq_true] at h ⊢
-    exact ⟨h.1, noProps_append h.2 h'⟩
-
-mutual
-theorem noProp_erase : ∀ t : Ty, noProp t = true → noProp (erase t) = true
-  | .BagType t, h => by simp only [noProp, erase] at h ⊢; exact noProp_erase t h
-  | .TupleType ts, h => by simp only [noProp, erase] at h ⊢; exact noProps_erase ts h
-  | .SetType t, h => by simp only [noProp, erase] at h ⊢; exact noProp_erase t h
-  | .MapType k v, h => by
-    simp only [noProp, erase, Bool.and_eq_true] at h ⊢; exact ⟨noProp_erase k h.1, noProp_erase v h.2⟩
-  | .FunctionType ts t, h => by
-    simp only [noProp, erase, Bool.and_eq_true] at h ⊢
-    exact ⟨noProps_erase ts h.1, noProp_erase t h.2⟩
-  | .ADTType s ts, h => by simp only [noProp, erase] at h ⊢; exact noProps_erase ts h
-  | .RefinementType y t p, h => by simp only [noProp, erase] at h ⊢; exact noProp_erase t h
-  | .PiType ps t, h => by
-    simp only [noProp, erase, Bool.and_eq_true] at h ⊢
-    exact ⟨noPropPs_erase ps h.1, noProp_erase t h.2⟩
-  | .SigmaType ps t, h => by
-    simp only [noProp, erase, Bool.and_eq_true] at h ⊢
-    exact noProps_append (noPropPs_erase ps h.1) (by simp [noProps, noProp_erase t h.2])
-  | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RealType, _
-  | .StringType, _ | .BVType _ _, _ | .FPType _ _, _ | .RoundingModeType, _
-  | .TypeParameter _, _ => by simp [noProp, erase]
-  | .PropType, h => by simp [noProp] at h
-theorem noProps_erase : ∀ ts : List Ty, noProps ts = true → noProps (erase_all ts) = true
-  | [], _ => by simp [erase_all, noProps]
-  | t :: ts, h => by
-    simp only [noProps, erase_all, Bool.and_eq_true] at h ⊢
-    exact ⟨noProp_erase t h.1, noProps_erase ts h.2⟩
-theorem noPropPs_erase : ∀ ps : List Param, noPropPs ps = true → noProps (erase_params ps) = true
-  | [], _ => by simp [erase_params, noProps]
-  | .Param x t :: ps, h => by
-    simp only [noPropPs, erase_params, noProps, Bool.and_eq_true] at h ⊢
-    exact ⟨noProp_erase t h.1, noPropPs_erase ps h.2⟩
-end
-
-section
-variable {s : List Param}
-mutual
-theorem noProp_subst (h : ∀ x u, ctx_type s x = some u → noProp u = true) :
-    ∀ t : Ty, noProp t = true → noProp (subst_type s t) = true
-  | .TypeParameter x, _ => by
-    simp only [subst_type]
-    cases hx : ctx_type s x with
-    | none => rfl
-    | some u => exact h x u hx
-  | .TupleType ts, ht => by
-    simp only [subst_type, noProp] at ht ⊢; exact noProps_subst h ts ht
-  | .SetType u, ht => by simp only [subst_type, noProp] at ht ⊢; exact noProp_subst h u ht
-  | .BagType u, ht => by simp only [subst_type, noProp] at ht ⊢; exact noProp_subst h u ht
-  | .MapType u w, ht => by
-    simp only [subst_type, noProp, Bool.and_eq_true] at ht ⊢
-    exact ⟨noProp_subst h u ht.1, noProp_subst h w ht.2⟩
-  | .FunctionType ts u, ht => by
-    simp only [subst_type, noProp, Bool.and_eq_true] at ht ⊢
-    exact ⟨noProps_subst h ts ht.1, noProp_subst h u ht.2⟩
-  | .ADTType srt ts, ht => by
-    simp only [subst_type, noProp] at ht ⊢; exact noProps_subst h ts ht
-  | .RefinementType _ u _, ht => by simp only [subst_type, noProp] at ht ⊢; exact noProp_subst h u ht
-  | .PiType ps u, ht => by
-    simp only [subst_type, noProp, Bool.and_eq_true] at ht ⊢
-    exact ⟨noPropPs_subst h ps ht.1, noProp_subst h u ht.2⟩
-  | .SigmaType ps u, ht => by
-    simp only [subst_type, noProp, Bool.and_eq_true] at ht ⊢
-    exact noProps_append (noPropPs_subst h ps ht.1) (by simp [noProps, noProp_subst h u ht.2])
-  | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RealType, _
-  | .StringType, _ | .BVType _ _, _ | .FPType _ _, _ | .RoundingModeType, _ => by
-    simp [subst_type, noProp]
-  | .PropType, ht => by simp [noProp] at ht
-theorem noProps_subst (h : ∀ x u, ctx_type s x = some u → noProp u = true) :
-    ∀ ts : List Ty, noProps ts = true → noProps (subst_types s ts) = true
-  | [], _ => rfl
-  | t :: ts, ht => by
-    simp only [subst_types, noProps, Bool.and_eq_true] at ht ⊢
-    exact ⟨noProp_subst h t ht.1, noProps_subst h ts ht.2⟩
-theorem noPropPs_subst (h : ∀ x u, ctx_type s x = some u → noProp u = true) :
-    ∀ ps : List Param, noPropPs ps = true → noProps (subst_params s ps) = true
-  | [], _ => rfl
-  | .Param _ t :: ps, ht => by
-    simp only [subst_params, noPropPs, noProps, Bool.and_eq_true] at ht ⊢
-    exact ⟨noProp_subst h t ht.1, noPropPs_subst h ps ht.2⟩
-end
-end
-
-theorem noProps_mem : ∀ {ts : List Ty}, noProps ts = true → ∀ t ∈ ts, noProp t = true
-  | [], _, _, h => by cases h
-  | t :: ts, h, u, hu => by
-    simp only [noProps, Bool.and_eq_true] at h
-    rcases List.mem_cons.1 hu with rfl | hu
-    · exact h.1
-    · exact noProps_mem h.2 u hu
-
-theorem noProps_param_types : ∀ {ps : List Param}, noPropPs ps = true → noProps (param_types ps) = true
-  | [], _ => rfl
-  | .Param _ t :: ps, h => by
-    simp only [noPropPs, param_types, noProps, Bool.and_eq_true] at h ⊢
-    exact ⟨h.1, noProps_param_types h.2⟩
-
 end NoProp
 
 section
@@ -184,7 +81,7 @@ structure AnnHooks (O : Oracle) (P : Program) (N : Names) (R : Nat → Value →
       LamEnc O N S T0 K (Pin fs cs ss is' eqv ft) gt L QL ps b tys ∧
       ∀ c x t, PureCtx O (Pin fs cs ss is' eqv ft) gt L u ps b tys vars c ∨
             LamCtx O (Pin fs cs ss is' eqv ft) gt L u ps b tys vars c →
-        occurs_free x (.Lambda ps b) = true → ctx_type c x = some t → D (erase t)
+        ctx_type c x = some t → D (erase t)
 
 private theorem lookup_size : ∀ {vars : List Binding} {x : Id} {a : Value},
     lookup_var vars x = .Ok a → sizeOf a < sizeOf vars
@@ -194,9 +91,6 @@ private theorem lookup_size : ∀ {vars : List Binding} {x : Id} {a : Value},
     split at h
     · cases h; simp; omega
     · have := lookup_size h; simp; omega
-
-private theorem prim_base {v : Value} {t : Ty} (h : prim_has_type v t = true) : base_value t v = true := by
-  cases t <;> cases v <;> simp_all [prim_has_type, base_value]
 
 /-- **A value that checks at a type of `D` has the annotation `Ann`.** -/
 theorem ann_of_checks {D : Ty → Prop}
@@ -236,7 +130,7 @@ theorem ann_of_checks {D : Ty → Prop}
       | none => simp [hft] at hc
       | some fts =>
         simp only [hft, Bool.and_eq_true, decide_eq_true_eq] at hc
-        obtain ⟨rfl, hcs⟩ := hc
+        obtain ⟨⟨rfl, -⟩, hcs⟩ := hc
         obtain ⟨-, hcs⟩ := values_check_mem hcs
         obtain ⟨hn, hg⟩ := hH.adtEnc s tps hD
         refine .adt s tps c _ xs hn hg fun fts' hft' p hp => ?_
@@ -254,7 +148,7 @@ theorem ann_of_checks {D : Ty → Prop}
     | SetV a xs =>
       have hc0 := hc
       simp only [value_checks, Bool.and_eq_true, decide_eq_true_eq] at hc
-      obtain ⟨⟨he, hcs⟩, -⟩ := hc
+      obtain ⟨⟨he, -⟩, hcs⟩ := hc
       obtain ⟨hu, hn⟩ := hH.set u hD
       refine .set u a xs (by rw [he]; exact hn) fun x hx => hrec x ?_ u hu (all_checks_mem hcs x hx)
       have := List.sizeOf_lt_of_mem hx
@@ -275,7 +169,7 @@ theorem ann_of_checks {D : Ty → Prop}
     cases v with
     | MapV ka wa xs d =>
       simp only [value_checks, Bool.and_eq_true, decide_eq_true_eq] at hc
-      obtain ⟨⟨⟨hka, hwa⟩, hcs, hd⟩, -⟩ := hc
+      obtain ⟨⟨⟨hka, hwa⟩, -⟩, hcs, hd⟩ := hc
       obtain ⟨hk, hw, hnk, hnw⟩ := hH.map k w hD
       refine .map k w ka wa xs d (by rw [hka]; exact hnk) (by rw [hwa]; exact hnw)
         (fun a b hx => hrec a ?_ k hk (map_checks_mem hcs a b hx).1)
@@ -295,18 +189,16 @@ theorem ann_of_checks {D : Ty → Prop}
     | ClosureV ps b env =>
       obtain ⟨tys, vars⟩ := env
       obtain ⟨hpure, hlam, hD'⟩ := hH.closure ts u ps b tys vars hD hc
-      refine .closure ts u ps b tys vars hpure hlam fun c x w t hcc hf hl hty => ?_
+      refine .closure ts u ps b tys vars hpure hlam fun c x w t hcc hl hty => ?_
       have hct := hcc.elim (fun h => h.2.2.2.2.1) fun h => h.2.2.2.1
-      refine hrec w ?_ _ (hD' c x t hcc hf hty)
+      refine hrec w ?_ _ (hD' c x t hcc hty)
         (captured_typed_lookup hct x w t (by simp [mem_id]) hl hty)
       have := lookup_size hl
       simp only [Value.ClosureV.sizeOf_spec, Env.Env.sizeOf_spec]; omega
     | _ => simp [value_checks] at hc
   | _ =>
-    simp only [value_checks] at hc
-    first
-    | exact .base _ v (prim_base hc)
-    | exact .base _ v hc
+    simp only [value_checks, Bool.and_eq_true] at hc
+    exact .base _ v hc.1
 
 end
 
@@ -386,71 +278,5 @@ theorem noBags_param_types {N : Names} : ∀ {ps : List Param}, noBagPs N ps = t
   | .Param _ t :: ps, h => by
     simp only [noBagPs, param_types, noBags, Bool.and_eq_true] at h ⊢
     exact ⟨h.1, noBags_param_types h.2⟩
-
-section
-variable {O : Oracle} {P : Program} {N : Names} {R : Nat → Value → Value → Prop}
-  {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {S : Sig} {K : EncCfg}
-  {fs : List FunDef} {cs : List Constructor} {ss : List ADTSort} {is' : List Interpretation}
-  {eqv : FunctionEquality} {ft : FunctionTypes} {gt : List Inst} {L : List LambdaEntry}
-  {Q : Ty → Value → Prop}
-  {QL : List Param → Expr → List Param → List TypeBinding → List Param → Expr → List TypeBinding → Prop}
-
-/-- The types of `annHooks_noBag`: without the datatype of the encoder and without propositions at
-any depth. -/
-def NoBagProp (N : Names) (t : Ty) : Prop := noBag N t = true ∧ noProp t = true
-
-/-- `AnnHooks` at the types without the datatype of the encoder (`noBag`) and without propositions
-(`noProp`), where the fields of the constructors have neither, and the hooks of bags and closures
-hold. Propositions are left out: a captured proposition is an arbitrary formula. -/
-theorem annHooks_noBag
-    (hcs : ∀ c c' srt fields, lookup_ctor cs c = .Ok (.Constructor c' srt fields) →
-      noBagPs N fields = true ∧ noPropPs fields = true)
-    (hbag : ∀ u t xs, NoBagProp N (.BagType u) →
-      value_checks O (Pin fs cs ss is' eqv ft) gt L (.BagType u) (.BagV t xs) = true →
-      K.elemOk u = true ∧ erase t = erase (T0 (K.bag (erase u))))
-    (hclo : ∀ ts u ps b tys vars, NoBagProp N (.FunctionType ts u) →
-      value_checks O (Pin fs cs ss is' eqv ft) gt L (.FunctionType ts u)
-        (.ClosureV ps b (.Env tys vars)) = true →
-      PureEnc O N S T0 K cs ss (Pin fs cs ss is' eqv ft) gt L u ps b tys vars ∧
-        LamEnc O N S T0 K (Pin fs cs ss is' eqv ft) gt L QL ps b tys ∧
-        ∀ c x t, PureCtx O (Pin fs cs ss is' eqv ft) gt L u ps b tys vars c ∨
-              LamCtx O (Pin fs cs ss is' eqv ft) gt L u ps b tys vars c →
-          occurs_free x (.Lambda ps b) = true → ctx_type c x = some t → NoBagProp N (erase t)) :
-    AnnHooks O P N R E T0 S K fs cs ss is' eqv ft gt L Q QL (NoBagProp N) where
-  tuple ts h t ht := by
-    simp only [NoBagProp, noBag, noProp] at h
-    exact ⟨noBags_mem h.1 t ht, noProps_mem h.2 t ht⟩
-  adt srt tps c fts h hft t ht := by
-    simp only [NoBagProp, noBag, noProp, Bool.and_eq_true] at h
-    unfold field_types at hft
-    split at hft
-    · rename_i fields hc
-      split at hft
-      · rename_i tparams _ _ _
-        split at hft
-        · cases hft
-          have hf := hcs _ _ _ _ hc
-          exact ⟨noBags_mem (noBags_erase N _ (noBags_subst (fun x u hx => noBags_mem h.1.2 u
-            (ctx_type_zip_mem hx)) _ (noBags_param_types hf.1))) t ht,
-            noProps_mem (noProps_erase _ (noProps_subst (fun x u hx => noProps_mem h.2 u
-            (ctx_type_zip_mem hx)) _ (noProps_param_types hf.2))) t ht⟩
-        · cases hft
-      · cases hft
-    · cases hft
-  adtEnc srt tps h := by
-    have h := h.1
-    simp only [noBag, Bool.and_eq_true] at h
-    exact ⟨.inr (noBags_erase N _ h.2), fun _ => noBags_erase N _ h.2⟩
-  set u h := by
-    simp only [NoBagProp, noBag, noProp] at h; exact ⟨h, .inr (noBag_erase N u h.1)⟩
-  bag u t xs h hc := ⟨by simpa only [NoBagProp, noBag, noProp] using h, hbag u t xs h hc⟩
-  map k w h := by
-    simp only [NoBagProp, noBag, noProp, Bool.and_eq_true] at h
-    exact ⟨⟨h.1.1, h.2.1⟩, ⟨h.1.2, h.2.2⟩, .inr (noBag_erase N k h.1.1), .inr (noBag_erase N w h.1.2)⟩
-  refine x u p h := by simpa only [NoBagProp, noBag, noProp] using h
-  prop e env h _ := by simp [NoBagProp, noProp] at h
-  closure := hclo
-
-end
 
 end Inox.Encoded

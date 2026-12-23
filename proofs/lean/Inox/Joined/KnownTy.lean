@@ -18,6 +18,8 @@ namespace Inox.Joined
 
 open Inox.Semantics Inox.Bridge
 
+set_option linter.unusedSectionVars false
+
 /-- Types whose values, for any answers to the questions that agree with determination, are values of
 type-checked closures: of `tcvTy`, and sets and maps of keys that the semantics compares as values. -/
 def openTy (ss : List ADTSort) (E : List Id) : Ty → Bool
@@ -151,16 +153,16 @@ variable {O : Oracle} {P : Program}
 abbrev Kn (P : Program) (T : Ty) : Prop :=
   knTy (pSs P) (shSorts (pCs P) (pSs P)) (tcvSorts (pCs P) (pSs P)) T = true
 
-theorem tcvl_iff_forall₂ : ∀ {Ts : List Ty} {xs : List Value},
-    TCVL O P Ts xs ↔ List.Forall₂ (fun v T => TCV O P T v) xs Ts
+theorem tcvla_iff_forall₂ {A : Ask} : ∀ {Ts : List Ty} {xs : List Value},
+    TCVLA A P Ts xs ↔ List.Forall₂ (fun v T => TCVA A P T v) xs Ts
   | [], [] => ⟨fun _ => .nil, fun _ => .nil⟩
   | [], _ :: _ | _ :: _, [] => ⟨fun h => (by cases h), fun h => (by cases h)⟩
   | T :: Ts, x :: xs => by
-    rw [List.forall₂_cons, ← tcvl_iff_forall₂]
+    rw [List.forall₂_cons, ← tcvla_iff_forall₂]
     exact ⟨fun h => by cases h with | cons h t => exact ⟨h, t⟩, fun h => .cons h.1 h.2⟩
 
 /-- What Inox answers `true`, any answers that agree with determination may. -/
-theorem openAns_true (hTW : O.TypingWF P) {q : Question} (hx : ¬q.IsExt) (h : O.answer q = true) :
+theorem openAns_true (hTW : O.Answered) {q : Question} (hx : ¬q.IsExt) (h : O.answer q = true) :
     openAns O q = true := by
   simp only [openAns, decide_eq_true_eq]
   intro hf
@@ -172,7 +174,7 @@ def OpenTcv (O : Oracle) (P : Program) (T : Ty) : Prop :=
   ∀ E v, openAns O (.has_type P (.Env [] E) v T) = true → TCV O P T v
 
 section
-variable (hO : O.Sound) (hTW : O.TypingWF P)
+variable [KeepsAdmitted O P] (hO : O.Sound) (hTW : O.TypingWF P)
 include hO hTW
 
 omit hO in
@@ -193,7 +195,7 @@ theorem openTcv_tcvTy {T : Ty} (hT : tcvTy (pSs P) (tcvSorts (pCs P) (pSs P)) T 
     (hE : erase T = T) : OpenTcv O P T := by
   intro E v h
   obtain ⟨fs, cs, ss, is, eqs, ft⟩ := P
-  have := tcv_of_typed hO hTW v [] T E (by rw [QEquiv.resolveT_nil, hE]; exact hT) (open_type hTW h)
+  have := tcv_of_typed (A := .admitted O (.Program fs cs ss is eqs ft)) hO hTW v [] T E (by rw [QEquiv.resolveT_nil, hE]; exact hT) (open_type hTW h)
   rwa [QEquiv.resolveT_nil, hE] at this
 
 theorem keyTy_openTcv {T : Ty} (hT : keyTy T = true) : OpenTcv O P T :=
@@ -244,7 +246,7 @@ theorem openTcv_open : ∀ {T : Ty}, openTy (pSs P) (tcvSorts (pCs P) (pSs P)) T
     obtain ⟨ht, ha, n, hd⟩ := h
     rw [env_types, resolve_empty hO] at ht
     have hx := open_all hTW (keyTy_openTcv hO hTW hT) ha
-    exact .set (tcve_iff.2 hx) (by
+    exact .set (hA := ⟨⟨n, hd⟩⟩) (tcve_iff.2 hx) (by
       simp only [storedOk, Bool.and_eq_true, decide_eq_true_eq]
       exact ⟨ht, keyTy_distinct hO hT hx hd⟩)
   | .MapType K V, hT, hE => fun E v h => by
@@ -257,7 +259,7 @@ theorem openTcv_open : ∀ {T : Ty}, openTy (pSs P) (tcvSorts (pCs P) (pSs P)) T
     rw [env_types, resolve_empty hO] at hk ht
     have hV := openTcv_tcvTy hO hTW hT.2 hE.2
     have hx := open_map hTW (keyTy_openTcv hO hTW hT.1) hV hm
-    refine .map (tcvm_iff.2 hx) (hV E _ hd) ⟨?_, ht⟩
+    refine .map (hA := ⟨⟨n, hn⟩⟩) (tcvm_iff.2 hx) (hV E _ hd) ⟨?_, ht⟩
     simp only [storedOk, Bool.and_eq_true, decide_eq_true_eq]
     refine ⟨hk, keyTy_distinct hO hT.1 (fun k hk => ?_) hn⟩
     rw [map_keys_eq] at hk
@@ -288,10 +290,14 @@ theorem kn_open : ∀ (T : Ty), Kn P T → OpenTcv O P T
     simp only [Kn, knTy, Bool.and_eq_true] at h
     exact openTcv_open hO hTW h.2 (sh_erase h.1)
 
+omit [KeepsAdmitted O P] hO hTW in
+theorem tcvl_iff_forall₂ {Ts : List Ty} {xs : List Value} :
+    TCVL O P Ts xs ↔ List.Forall₂ (fun v T => TCV O P T v) xs Ts := tcvla_iff_forall₂
+
 theorem argsTold_of {Ts : List Ty}
-    (h : ∀ T ∈ Ts, ∀ v, O.has_type P (.Env [] []) v T = true ↔ TCV O P T v) : ArgsTold O P Ts :=
+    (h : ∀ T ∈ Ts, ∀ v, O.has_type P (.Env [] []) v T = true ↔ TCV O P T v) : ArgsTold (.admitted O P) O P Ts :=
   fun xs => by
-    rw [Inox.Lowered.have_types_iff hO hTW, tcvl_iff_forall₂]
+    rw [Inox.Lowered.have_types_iff hO hTW, tcvla_iff_forall₂]
     exact forall₂_congr_mem fun a _ T hT => h T hT a
 
 /-- Types of `knTy` that Inox gives exactly to the values of type-checked closures are given so by
@@ -299,21 +305,21 @@ any answers that agree with determination. -/
 theorem argsTold_with {qa : Question → Bool} (hqa : O.ConsistentC qa) {Ts : List Ty}
     (hk : ∀ T ∈ Ts, Kn P T)
     (h : ∀ T ∈ Ts, ∀ v, O.has_type P (.Env [] []) v T = true ↔ TCV O P T v) :
-    ArgsTold (O.withAnswers qa) P Ts := fun xs => by
+    ArgsTold (.admitted O P) (O.withAnswers qa) P Ts := fun xs => by
   have hq : (O.withAnswers qa).have_types P (.Env [] []) xs Ts =
       qa (.have_types P (.Env [] []) xs Ts) :=
     congrFun (Oracle.answer_withAnswers (O := O) qa) (.have_types P (.Env [] []) xs Ts)
   rw [hq]
-  refine ⟨fun hx => tcvl_oracle (tcvl_of_openTcv hTW (fun T hT => kn_open hO hTW T (hk T hT))
-    (fun _ h => h) (openAns_of hqa hx)), fun hx => ?_⟩
+  refine ⟨fun hx => tcvl_of_openTcv hTW (fun T hT => kn_open hO hTW T (hk T hT))
+    (fun _ h => h) (openAns_of hqa hx), fun hx => ?_⟩
   exact hqa.2 _ _ (hTW.true_detC (.have_types P (.Env [] []) xs Ts) (by simp [Question.IsExt])
-    ((argsTold_of hO hTW h xs).2 (tcvl_oracle hx)))
+    ((argsTold_of hO hTW h xs).2 hx))
 
 /-- Types of `sameTy` are of `SameTy`, where Inox gives the parameters of their functions exactly to
 the values of type-checked closures, with any answers that agree with determination. -/
 theorem sameTy_of {qa : Question → Bool} (hqa : O.ConsistentC qa) : ∀ (T : Ty), (∀ U, sizeOf U < sizeOf T → Kn P U →
       ∀ v, O.has_type P (.Env [] []) v U = true ↔ TCV O P U v) →
-    sameTy (pCs P) (pSs P) T = true → SameTy (O.withAnswers qa) P T
+    sameTy (pCs P) (pSs P) T = true → SameTy (.admitted O P) (O.withAnswers qa) P T
   | .FunctionType Ts U, hk, h => by
     simp only [sameTy, Bool.and_eq_true, knTys_iff] at h
     simp only [Ty.FunctionType.sizeOf_spec] at hk
@@ -337,33 +343,33 @@ include hTW in
 arguments that Inox types, with any answers that agree with determination, are values of type-checked
 closures. -/
 theorem congruent_of_tcv {Ts : List Ty} {U : Ty} {f : Value} (hf : TCV O P (.FunctionType Ts U) f)
-    (hTs : ∀ qa, O.ConsistentC qa → ∀ T ∈ Ts, SameTy (O.withAnswers qa) P T)
-    (hU : ∀ qa, O.ConsistentC qa → SameTy (O.withAnswers qa) P U)
+    (hTs : ∀ qa, O.ConsistentC qa → ∀ T ∈ Ts, SameTy (.admitted O P) (O.withAnswers qa) P T)
+    (hU : ∀ qa, O.ConsistentC qa → SameTy (.admitted O P) (O.withAnswers qa) P U)
     (hA : ∀ xs, openAns O (.have_types P (.Env [] []) xs Ts) = true → TCVL O P Ts xs) :
     O.congruent P f = true := by
   obtain ⟨ps, b, e, rfl⟩ := tcv_closure hf
   refine congruent_of_takesSame hTW fun qa hqa vs ws hv hw h => ?_
   have hS := Oracle.soundRest_withAnswers hO.toSoundRest qa
-  have hf' : TCV (O.withAnswers qa) P (.FunctionType Ts U) (.ClosureV ps b e) := tcv_oracle hf
+  have := KeepsAdmitted.collsWith (P := P) hqa
   have hq : ∀ xs, (O.withAnswers qa).have_types P (.Env [] []) xs Ts = true →
-      TCVL (O.withAnswers qa) P Ts xs := fun xs hx =>
-    tcvl_oracle (hA xs (openAns_of hqa (by
+      TCVL O P Ts xs := fun xs hx =>
+    hA xs (openAns_of hqa (by
       rw [← hx]
       exact (congrFun (Oracle.answer_withAnswers (O := O) qa)
-        (.have_types P (.Env [] []) xs Ts)).symm)))
-  rw [tcv_params hS hf'] at hv hw
+        (.have_types P (.Env [] []) xs Ts)).symm))
+  rw [tcv_params hS hf] at hv hw
   exact same_results hS (callMono_withAnswers hO qa) (applyMono_withAnswers hO qa)
-    (sameUpto_sameR hS) hf' (hTs qa hqa) (hU qa hqa) (hq _ hv) (hq _ hw) h
+    (sameUpto_sameR hS) hf (hTs qa hqa) (hU qa hqa) (hq _ hv) (hq _ hw) h
 
 /-- Types of `congTy` are of `SameTy` with any answers that agree with determination, whether or not
 functions are total. -/
 theorem sameTy_of_congTy {qa : Question → Bool} (hqa : O.ConsistentC qa) : ∀ (T : Ty),
-    congTy (pCs P) (pSs P) T = true → SameTy (O.withAnswers qa) P T
+    congTy (pCs P) (pSs P) T = true → SameTy (.admitted O P) (O.withAnswers qa) P T
   | .FunctionType Ts U, h => by
     simp only [congTy, Bool.and_eq_true, List.all_eq_true] at h
     exact .of_step (.fn (argsTold_with hO hTW hqa (fun T hT => (h.1 T hT).2) fun T hT v =>
       (has_type_sh hO hTW hTW _ T v [] (Nat.lt_succ_self _) (h.1 T hT).1).trans
-        ⟨tcv_of_valTy _ _ _ (Nat.lt_succ_self _) (sh_fo (h.1 T hT).1), tcv_valTy⟩)
+        ⟨tcv_of_sh hO _ _ _ (Nat.lt_succ_self _) (h.1 T hT).1, tcv_valTy⟩)
       (sameTy_of_congTy hqa U h.2))
   | .TupleType Ts, h => by
     simp only [congTy, congTys_iff] at h
@@ -396,8 +402,8 @@ where
 results are of `SameTy`, is of the type, if its results are of the type of the results. -/
 theorem has_type_fn_of_tcv (hP : Inox.Typing.PartialFns P) {Ts : List Ty} {U : Ty} {f : Value}
     {E : List Binding} (hf : TCV O P (.FunctionType Ts U) f)
-    (hTs : ∀ qa, O.ConsistentC qa → ∀ T ∈ Ts, SameTy (O.withAnswers qa) P T)
-    (hU : ∀ qa, O.ConsistentC qa → SameTy (O.withAnswers qa) P U) (hA : ∀ E xs, openAns O (.have_types P (.Env [] E) xs Ts) = true → TCVL O P Ts xs)
+    (hTs : ∀ qa, O.ConsistentC qa → ∀ T ∈ Ts, SameTy (.admitted O P) (O.withAnswers qa) P T)
+    (hU : ∀ qa, O.ConsistentC qa → SameTy (.admitted O P) (O.withAnswers qa) P U) (hA : ∀ E xs, openAns O (.have_types P (.Env [] E) xs Ts) = true → TCVL O P Ts xs)
     (hr : ∀ r, TCV O P U r → O.has_type P (.Env [] E) r U = true)
     (hEr : erase (.FunctionType Ts U) = .FunctionType Ts U) :
     O.has_type P (.Env [] E) f (.FunctionType Ts U) = true := by
@@ -417,11 +423,11 @@ theorem has_type_fn_of_tcv (hP : Inox.Typing.PartialFns P) {Ts : List Ty} {U : T
     · cases hv : qa (.have_types P (.Env [] E) vs Ts)
       · simp
       · have hd := hTW.true_detC (.has_type P (.Env [] E) r U) (by simp [Question.IsExt])
-          (hr r (apply_with_tcv hO qa hf (hA E vs (openAns_of hqa hv)) ha))
+          (hr r (apply_with_tcv' hO hqa hf (hA E vs (openAns_of hqa hv)) ha))
         simp [hqa.2 _ _ hd]
     · simp [ha]
-  · rw [hTW.admitted, env_types, resolve_empty hO]
-    exact admissible_of_tcv hO.toSoundRest (hEr.symm ▸ hf)
+  · rw [env_types, resolve_empty hO]
+    exact admitted_of_tcv hEr hf
 
 /-- Where functions are partial, Inox gives the types of `knTy` exactly to the values of type-checked
 closures of them. -/
@@ -436,8 +442,8 @@ theorem has_type_kn (hP : Inox.Typing.PartialFns P) : ∀ (T : Ty), Kn P T →
     constructor
     · intro hv
       obtain ⟨ps, b, e, rfl, -, -, -, -, ha⟩ := (Inox.Lowered.has_type_fn hO hTW).mp hv
-      rw [hTW.admitted, env_types, resolve_empty hO] at ha
-      have := (admissible_iff_tcv hO.toSoundRest).mp ha
+      rw [env_types, resolve_empty hO] at ha
+      have := AdmitsCaptured.tcv (A := .admitted O P) hO.toSoundRest ha
       rwa [hEr] at this
     · intro hv
       exact has_type_fn_of_tcv hO hTW hP hv
@@ -456,10 +462,10 @@ theorem has_type_kn (hP : Inox.Typing.PartialFns P) : ∀ (T : Ty), Kn P T →
     rw [Inox.Lowered.has_type_tuple hO hTW]
     constructor
     · rintro ⟨vs, rfl, h⟩
-      exact .tuple (tcvl_iff_forall₂.mpr ((forall₂_congr_mem fun a _ T hT => ihs T hT E a).mp h))
+      exact .tuple (tcvla_iff_forall₂.mpr ((forall₂_congr_mem fun a _ T hT => ihs T hT E a).mp h))
     · intro hv
       obtain ⟨vs, rfl, h⟩ := tcv_tuple hv
-      exact ⟨vs, rfl, (forall₂_congr_mem fun a _ T hT => ihs T hT E a).mpr (tcvl_iff_forall₂.mp h)⟩
+      exact ⟨vs, rfl, (forall₂_congr_mem fun a _ T hT => ihs T hT E a).mpr (tcvla_iff_forall₂.mp h)⟩
   | .IntegerType, h, E, v | .BooleanType, h, E, v | .UnitType, h, E, v | .CharType, h, E, v
   | .RealType, h, E, v | .StringType, h, E, v | .BVType _ _, h, E, v | .FPType _ _, h, E, v
   | .RoundingModeType, h, E, v | .TypeParameter _, h, E, v | .SetType _, h, E, v
@@ -467,7 +473,7 @@ theorem has_type_kn (hP : Inox.Typing.PartialFns P) : ∀ (T : Ty), Kn P T →
   | .PiType _ _, h, E, v | .SigmaType _ _, h, E, v | .RefinementType _ _ _, h, E, v => by
     simp only [Kn, knTy, Bool.and_eq_true] at h
     exact (has_type_sh hO hTW hTW _ _ v E (Nat.lt_succ_self _) h.1).trans
-      ⟨tcv_of_valTy _ _ _ (Nat.lt_succ_self _) (sh_fo h.1), tcv_valTy⟩
+      ⟨tcv_of_sh hO _ _ _ (Nat.lt_succ_self _) h.1, tcv_valTy⟩
 termination_by T => sizeOf T
 
 end

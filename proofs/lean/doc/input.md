@@ -335,7 +335,8 @@ that what `enc` makes of an expression of the type `T` relates to it by `Encodes
 `T`, with `cl = true`, so that the encoding evaluates only where the expression does. Where a bag
 of one element has a multiplicity that isn't a positive literal, `enc` binds the element to a
 variable before it tests the multiplicity, so that an element that fails makes the encoding fail
-too.
+too. A multiplicity calls `get` on the element and then on the tree of the bag, for the same reason:
+evaluation goes through the arguments of a call in order.
 A bag of several elements adds each element after the first by binding the bag so far, the
 element and its multiplicity to variables and setting the multiplicity of the element in the tree
 (`snocs`, `Encodes.snoc`).
@@ -368,11 +369,11 @@ asks the elements of bags to have an equality (`bag_elem_type`) is to replace th
 
 `enc_typed` shows that what `enc` makes of an expression of the type `T` type checks in the
 encoded program at `encTy N T`, in the encodings of the context and of the substitution of type
-parameters (`encParams`), with instances `gt'` of the encoded program. The bags of the encoding
-are values of `Bag(tree)`, whose sort has an equality, so that the type checker asks the type of
-its field, the trees of the elements, to have one: the theorem asks the elements of bags to have
-types with an equality in the input (`bagsEq`), and shows it of the type of the expression
-(`enc_typed_lt`), as well as that this type is erased.
+parameters (`encParams`), with instances `gt'` of the encoded program, and that the type of the
+expression is erased (`enc_typed_lt`). The bags of the encoding are values of `Bag(tree)`, whose
+sort has an equality, and the encoding calls `get` and builds trees at the types of the elements of
+the bags that the expression builds or reads: the type checker asks those to have an equality
+(`bag_elem_type`, which is `eq_type`), so the theorem asks nothing of the other types.
 
 **What it assumes.**
 
@@ -388,9 +389,6 @@ types with an equality in the input (`bagsEq`), and shows it of the type of the 
   the encoding annotates its calls and constructions with (`tysE`), and the sort of the trees among
   those with an equality. Instances are monomorphic and finite in number, so they are given at the
   types that the encoding uses only.
-- The elements of bags have types with an equality in the types of the context, of the
-  substitution, of the results of the instances and selectors of the input, and of the annotations
-  and literal bags of the expression (`eqElems`).
 - The encoder's configuration: the types of the elements of trees are those of the elements once
   substituted and erased (`elemOp`, and `Refines` for literals), and the variables that it binds
   are fresh.
@@ -454,7 +452,38 @@ oracle does.
   input for each oracle that admits the closures of its lambdas; `lambda_back`
   ([`LambdaBack.lean`](../Inox/LambdaBack.lean)) relates these to closures of the lambdas of the input.
 
-`check` doesn't accept these inputs yet: `FnsForward` and `Keeps` are hypotheses.
+`checkFns` ([`BagInput/CheckFns.lean`](../Inox/BagInput/CheckFns.lean)) decides `FnsForward` from the
+certificate. The certificate check doesn't use it yet: it needs the refutation of the encoded input for
+oracles that don't admit every closure.
+
+### Variables that hold functions next to bags ([`BagInput/VarFns.lean`](../Inox/BagInput/VarFns.lean), [`BagInput/CheckInput.lean`](../Inox/BagInput/CheckInput.lean))
+
+Where no quantifier ranges over functions, only the functions that the variables of a solution
+hold need encodings, in one direction: `VarsFwd` says that each value of the type of a variable has one.
+These types are functions of first-order arguments (`foPosTyCheck`) and datatypes that hold such
+functions (`varSortsCheck`), recursive ones included. No oracle is restricted then: `varOracle` admits
+every closure of the encoded program.
+
+- `checkVars` decides from the certificate that the definitions and the lambdas of the input have
+  encodings that type check, that the types of the values of the elements of bags are those of the
+  coverage, and that the interpretations of merges of maps are typed. `varsChecks` names each check.
+- `no_solution_of_checkVars` then says that the input has no solution where the encoded input has none.
+- `varsOf` computes what `checkVars` takes from a certificate (`lamsCertOf` encodes the lambdas), and
+  `no_solution_of_varsOf` states the theorem whatever the interpretations of the input.
+
+**What is left as hypotheses.** The oracle lists for the input its own lambdas (`Oracle.LamsIn`), and
+evaluation keeps closures admissible in the encoded program (`VarKeeps`). Until the second is proven,
+the certificate check doesn't use `varsOf`.
+
+**Limits.** Next to bags, these inputs are refused:
+
+- variables of functions that take functions, of functions whose results are datatypes that hold
+  functions, and of maps and sets of functions or of datatypes that hold some;
+- datatypes that hold functions and have an invariant, refined fields, or function fields whose types mention
+  the type parameters of the sort;
+- sorts with an equality of their own that have type parameters or function fields;
+- functions and lambdas with type parameters, uninterpreted functions, and functions with contracts;
+- partial functions together with assumptions of propositions.
 
 ### Reading a certificate's input ([`Input.lean`](../Inox/Input.lean))
 
@@ -2273,6 +2302,9 @@ n)`, is encoded as the bag of the `Node` of a `Leaf` and of the `Elem` of `e` an
 elements before it, of which there are none): `Encodes.single`, which
 `encodesCheck` checks. The operand of an operation is the tree of a bag: the
 tree that a bag is built of, or the field `tree` of another bag (`IsOperand`).
+A multiplicity, `(bag.multiplicity e b)`, is encoded as the call `(get e' (tree b'))`, whose first
+argument is the element, so that the encoding evaluates the element before the bag, as the input
+does: an element that fails makes the multiplicity fail even where the bag doesn't end.
 
 The constraints of `expressions/bags` with one bag operation, and those with
 bag literals of one element, have no solution so.

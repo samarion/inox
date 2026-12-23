@@ -4,7 +4,7 @@ import Inox.Joined.Semantic
 import Inox.LamExt
 import Inox.LamSetMemSound
 import Inox.LamCloSound
-import Inox.BagInput.Sound
+import Inox.BagInput.CheckInput
 import Inox.Intended
 import Inox.IntendedClass
 
@@ -142,17 +142,12 @@ theorem bagsWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : TermSt
   simp only at h
   split at h
   · next Re _ =>
-    have hc : ({ Re with contracts := [] } : InputRead).contracts = [] := rfl
-    generalize ({ Re with contracts := [] } : InputRead) = Re at h hc
+    generalize ({ Re with contracts := [] } : InputRead) = Re at h
     split at h
     · next hbags =>
-      have hu := Inox.BagInput.unintTys_of_check hbags
-      obtain ⟨vs', hs'⟩ := Inox.BagInput.solution_encoded hO (R0 := { R0 with interps := is })
-        (hTW _) (hTW _) hbags hs
-      exact linkedWhy_sound sound hty hO hEC hRsp hTW hAccept hr htrust
-        (by simpa using h) Re.interps
-        ⟨fun c h => by simp [hc] at h, fun f T h => by simp [hu] at h,
-          fun f tparams T h => by simp [hu] at h⟩ vs' hs'
+      obtain ⟨hbags, hty'⟩ := Bool.and_eq_true_iff.1 hbags
+      exact Inox.BagInput.no_solution_of_encoded hO (hTW _) hbags hty' is
+        (linkedWhy_sound sound hty hO hEC hRsp hTW hAccept hr htrust (by simpa using h) _) vs hs
     · simp at h
   · simp at h
 
@@ -256,7 +251,7 @@ theorem inputWhy_sound {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) (hTW : 
   rw [hR0] at h
   simp only at h
   rcases isSome_orElse h with h | h
-  · exact no_input_solution_of_false hO (hTW _) (R := { R0 with interps := is }) (arm_isSome h)
+  · exact no_input_solution_of_false hO (hTW _) (hTW _).admitsConsts (R := { R0 with interps := is }) (arm_isSome h)
   rcases isSome_orElse h with h | h
   · exact Inox.LamInput.no_input_solution_lamExt hO hEC (R := { R0 with interps := is }) (arm_isSome h)
   rcases isSome_orElse h with h | h

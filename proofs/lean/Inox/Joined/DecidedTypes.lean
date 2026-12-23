@@ -147,7 +147,7 @@ theorem typed_of_open : ∀ {T : Ty} {Γ : List (Id × SK)}, decTyB cs ss part k
     obtain ⟨⟨⟨⟨hp, he⟩, hr⟩, ht⟩, hty⟩ := h
     have he := tyBeq_eq _ _ he
     have hr := tyBeq_eq _ _ hr
-    have := tcv_of_typed hO hTW _ [] _ _ (hr.symm ▸ ht) (open_type hTW ho)
+    have := tcv_of_typed (A := .none O) hO hTW _ [] _ _ (hr.symm ▸ ht) (open_type hTW ho)
     rw [hr] at this
     exact hTW.detC (.has_type _ _ _ _) _ (typed_of_tcv hO hTW _
       ((Bool.or_eq_true_iff.mp hp).imp_left hpart) hty he _ this)

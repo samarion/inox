@@ -52,18 +52,49 @@ def FnsForward (O : Oracle) (C : Coverage) (R0 Re : InputRead) (L : List LambdaE
       (fun _ => veq O R0.program) (elemsAt C) (sigOf C) k w f' ∧
         admissible O Re.program L (encTy C.names t) f' = true
 
+/-- The elements of the coverage are elements of the signature, where the checks hold. -/
+theorem cover_elems_lt (h : coverCheck L C R0 Re = true) (hc : sigOfCheck C = true) :
+    ∀ p ∈ C.elems, p.1 < top C := by
+  obtain ⟨hp, -, -, -, -, -⟩ := sigOfCheck_sound hc
+  have h0 := h
+  simp only [coverCheck, Bool.and_eq_true, decide_eq_true_eq, List.isEmpty_iff] at h0
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, -⟩, -⟩, hel⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩ := h0
+  have e : C.sig.noPreds = C.sig := by unfold CSig.noPreds; rw [← hp]
+  have hpl : C.plain = C := by simp only [Coverage.plain, e]
+  rw [hpl] at hel
+  exact fun p hp => elems_lt hel p.1 p.2 hp
+
+/-- The types of the elements of the coverage are those of `elemsAt C`, where the checks hold. -/
+theorem tysAt_cover (hO : O.Sound) (hTW : O.Answered) (hok : C.Ok) (h : coverCheck L C R0 Re = true)
+    (hi : Interprets Re.interps (mergeInterps C.plain.sig Re)) (hc : sigOfCheck C = true) : TysAt O C.names (TeOf C.elems) (elemsAt C) [] [] := by
+  obtain ⟨-, hT, -⟩ := coverCheck_base hO hTW hok h hi
+  exact tysAt_elemsAt (cover_elems_lt h hc) hT
+
+/-- The sorts of the coverage whose fields hold functions are as `FnSorts` takes them, at the types of
+the elements, the types of functions and the sorts without functions of the coverage
+(`Inox.Input.fnSortsCheck`). -/
+def fnSortsOk (C : Coverage) (R0 Re : InputRead) : Bool :=
+  fnSortsCheck C.names C.sig (elemTy C.elems) C.elems C.own C.fnKinds C.fnSorts (foOf C.sig) R0.program
+    Re.program
+
+/-- Whether the types that quantifiers range over and that may hold functions hold them as `FnsData`
+says, given the sorts without functions of the coverage. -/
+def fnsFoCheck (C : Coverage) : Bool :=
+  C.sig.fns.all fun (Te, k, t, _) =>
+    dataCheck (foFnTyCheck C.names C.sig (elemTy C.elems) Te C.own C.fnKinds (foOf C.sig)) C.fnSorts t k
+
 /-- A solution of the input with bags gives one of the encoded input for the oracle `fnOracle`, where the
 checks hold. -/
 theorem solution_fns (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hok : C.Ok)
-    (h : coverCheck L C R0 Re = true) (hi : Re.interps = mergeInterps C.plain.sig Re) (hc : sigOfCheck C = true)
+    (h : coverCheck L C R0 Re = true) (hi : Interprets Re.interps (mergeInterps C.plain.sig Re)) (hc : sigOfCheck C = true)
     (hU : UnintsAt C R0.program Re.program (elemsAt C)) (hne : R0.program ≠ Re.program)
     (htot : R0.total = Re.total)
     (hpk : foKind (foOf C.sig) C.sig.paramKind = true)
-    (hak : ∀ L k t t', (L, k, t, t') ∈ C.sig.fns → argFo (foOf C.sig) k = true)
+    (hak : fnsFoCheck C = true)
     (hna : C.sig.asms = false ∨ Inox.AsmConverse.ftOf R0.program = .TotalFunctions)
     {Ls : List LambdaEntry} (hf : FnsForward O C R0 Re Ls) {plain : Ty → Prop}
-    (he : FnsEncoded (fnOracle O C R0 Re Ls) C R0 Re plain)
-    {vs : List Value} (hs : Solves O R0 vs) : ∃ vs', InputSolution (fnOracle O C R0 Re Ls) Re vs' := by
+    (he : FnsEncoded (fnOracle O C R0 Re Ls) C R0 Re plain) (hfs : fnSortsOk C R0 Re = true)
+    (hvf : C.varFns = []) {vs : List Value} (hs : Solves O R0 vs) : ∃ vs', InputSolution (fnOracle O C R0 Re Ls) Re vs' := by
   have hO1 : (fnOracle O C R0 Re Ls).Sound := encOracle_sound hO hTW hR hne
   have hT1 : (fnOracle O C R0 Re Ls).Answered := encOracle_answered hO hTW hR hne
   have hR1 : (fnOracle O C R0 Re Ls).Respects := encOracle_respects hO hTW hR hne
@@ -72,12 +103,15 @@ theorem solution_fns (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hok : 
   have hveq : veq O R0.program = veq (fnOracle O C R0 Re Ls) R0.program := veq_oracle hs1
   obtain ⟨hp, -, -, hfa, hTe, hki⟩ := sigOfCheck_sound hc
   obtain ⟨hF, hB⟩ := coverCheck_sigOf hO1 hT1 hok h hi hc
-  have hFn := funs_sigOf hO1 hok hfa hF hU
-  refine solution_at hO1 hT1 hok h hi hc hU ?_ (hs.sameAt (encOracle_sameAt hO hTW hR hne))
+  have hFn := funs_sigOf hO1 hok hfa (sigOfCheck_plainFuns hc) hF hU
+  refine solution_at hO1 hT1 hok h hi hc hU ?_ (varsFwd_nil hvf) (hs.sameAt (encOracle_sameAt hO hTW hR hne))
   refine C.oneWay hok (sigOf_extends hfa) (fun L k t t' hm p hp => elemsAt_lt (hTe L k t t' hm p hp))
     hB hFn (Inox.Rules.fRespects_noGraph_answered hO1 hR1 hT1)
     (Inox.Rules.fRespects_noGraph_answered hO1 hR1 hT1) ?_ he.keeps he.plain he.elems
-    he.own (coverCheck_fo_sigOf h hp).1 (coverCheck_fo_sigOf h hp).2 hpk hak hna fun t k hm => ?_
+    he.own (coverCheck_fo_sigOf h hp).1 (coverCheck_fo_sigOf h hp).2 hpk
+    (fun _ _ _ _ hm => List.all_eq_true.1 hak _ hm) hna (fun t k hm => ?_)
+    (fun _ => ⟨tysAt_cover hO1 hT1 hok h hi hc, fun p hp => elemsAt_lt (cover_elems_lt h hc p hp)⟩)
+    ((dataSortsCheck_sound hO1 (foFnTyCheck_sound he.own) hfs).move fun _ _ h => h.move (sigOf_extends hfa))
   · simp only [FnTyping.SameFns, InputRead.program, htot]
   · have := C.admits hok hO hTW hR hne hB.erased hf
       (fun i ⟨_, _, _, hm⟩ _ _ h => ⟨1, by

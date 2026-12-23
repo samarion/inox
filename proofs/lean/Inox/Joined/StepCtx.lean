@@ -44,7 +44,7 @@ theorem feval_mix {O : Oracle} {P : Program} (n : Int) (env : Env) (e : Expr) :
 binds a type parameter. -/
 def CtxH (O : Oracle) (P : Program) (Γ : List (Id × Ty)) (env : Env) : Prop :=
   ∃ vars, env = .Env [] vars ∧ ∀ x T, ibVarTy Γ x = some T →
-    ∃ v, lookup_var vars x = .Ok v ∧ TCV O P (erase T) v
+    ∃ v, lookup_var vars x = .Ok v ∧ TCW O P (erase T) v
 
 /-- Whether the values of the type are of type-checked closures. -/
 def ctxTy (cs : List Constructor) (ss : List ADTSort) (T : Ty) : Bool :=
@@ -113,7 +113,7 @@ theorem ibVarTy_drop {xs : List Id} {Γ : List (Id × Ty)} {x : Id} {T : Ty}
       · next e => rw [ite_eq_right e]; exact ih h
 
 section
-variable {O : Oracle} {P : Program} (hO : O.Sound) (hTW : O.TypingWF P)
+variable {O : Oracle} {P : Program} (hO : O.Sound) (hTW : O.Answered)
 
 theorem ctxH_drop {Γ : List (Id × Ty)} {xs : List Id} {vars vars' : List Binding}
     (h : CtxH O P Γ (.Env [] vars)) (hv : ∀ y, y ∉ xs → lookup_var vars' y = lookup_var vars y) :
@@ -127,9 +127,9 @@ theorem ctxH_drop {Γ : List (Id × Ty)} {xs : List Id} {vars vars' : List Bindi
 
 include hO hTW in
 theorem tcv_of_ctxTy {T : Ty} (hT : ctxTy (pCs P) (pSs P) T = true) {E : List Binding} {v : Value}
-    (h : openAns O (.has_type P (.Env [] E) v T) = true) : TCV O P (erase T) v := by
+    (h : openAns O (.has_type P (.Env [] E) v T) = true) : TCW O P (erase T) v := by
   obtain ⟨fs, cs, ss, is, eqs, ft⟩ := P
-  have := tcv_of_typed hO hTW v [] T E (by rw [QEquiv.resolveT_nil]; exact hT) (open_type hTW h)
+  have := tcv_of_typed (A := .none O) hO hTW v [] T E (by rw [QEquiv.resolveT_nil]; exact hT) (open_type hTW h)
   rwa [QEquiv.resolveT_nil] at this
 
 include hO hTW in
@@ -196,7 +196,7 @@ theorem inCtx_free {Γ : List (Id × Ty)} {e : Expr} (h : inCtx Γ e = true) {x 
   List.all_eq_true.1 h x (fvE_sound e hx)
 
 theorem ctxH_bound {Γ : List (Id × Ty)} {vars : List Binding} (h : CtxH O P Γ (.Env [] vars))
-    {e : Expr} (hi : inCtx Γ e = true) : CtxBound Γ vars e ∧ CtxV O P Γ vars := by
+    {e : Expr} (hi : inCtx Γ e = true) : CtxBound Γ vars e ∧ CtxW O P Γ vars := by
   obtain ⟨_, e, h⟩ := h
   cases e
   refine ⟨fun x hx => ⟨fun hs => ?_, fun _ => inCtx_free hi hx⟩, fun x T a hx ha => ?_⟩
@@ -264,7 +264,7 @@ def ctxFacts (Γ : List (Id × Ty)) : List Fact :=
     | none => []
 
 theorem ctxFacts_hold {Γ : List (Id × Ty)} {tys : List TypeBinding} {vs : List Binding}
-    (hB : Bnd Γ vs) (hV : CtxV O P Γ vs) {n : Int} :
+    (hB : Bnd Γ vs) (hV : CtxW O P Γ vs) {n : Int} :
     ∀ f ∈ ctxFacts Γ, f.Holds O P n (.Env tys vs) := by
   intro f hf
   obtain ⟨⟨x, U⟩, _, hf⟩ := List.mem_flatMap.1 hf
@@ -426,7 +426,7 @@ include hO in
 theorem freeOfStuck_ok {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {Γ : List (Id × Ty)}
     {t : Expr} (h : freeOfStuck (pCs P) (pSs P) GT (progFuns P) Γ t = true) {tys : List TypeBinding}
     {vs : List Binding} (hσ : TyAgree [] tys) (hB : Bnd Γ vs)
-    (hV : CtxV (O.withAnswers (mixAns O P)) P Γ vs) (n : Int) :
+    (hV : CtxW (O.withAnswers (mixAns O P)) P Γ vs) (n : Int) :
     feval noGraph O P n (.Env tys vs) t ≠ .Stuck := by
   have hE := evalOk_withAnswers (P := P) hO (mixAns O P)
   rcases Bool.or_eq_true _ _ ▸ h with h | h
@@ -434,7 +434,7 @@ theorem freeOfStuck_ok {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : G
     exact noStuck_never rfl (fun _ _ h => h) (fun c hc tps => construct_noinv' hO rfl hc) 1000 _ t n
       _ h fun x hx => (hB x).1 (ibVarTy_of_mem hx)
   · rw [show progFuns P = pFs P by cases P; rfl] at h
-    obtain ⟨v, ⟨k, hk⟩, -⟩ := valued_sound hE hGT 200 hσ [] Γ t vs h hV (fun x _ => hB x)
+    obtain ⟨v, ⟨k, hk⟩, -⟩ := valued_sound (A := .none O) hE hGT 200 hσ [] Γ t vs h lamsOk_none hV (fun x _ => hB x)
       fun f Ts w hf => by simp at hf
     intro hst
     rw [feval_mix] at hst
@@ -453,7 +453,7 @@ theorem stepRoot_part {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GT
   obtain ⟨⟨h1, h3⟩, h2⟩ := h
   refine ⟨Option.isSome_iff_exists.1 h3, fun tys vs hσ hB hV hF => ?_⟩
   have hE := evalOk_withAnswers (P := P) hO (mixAns O P)
-  have hV' : CtxV O P Γ vs := fun x T a hx ha => tcv_oracle (hV x T a hx ha)
+  have hV' : CtxW O P Γ vs := fun x T a hx ha => tcv_oracle (hV x T a hx ha)
   -- the facts hold with enough fuel, and so does the step
   obtain ⟨k, hk⟩ := pathH_facts hE hF
   have hFs : ∀ n, k ≤ n → ∀ f ∈ ctxFacts Γ ++ Gs.filter isPath, f.Holds O P n (.Env tys vs) :=
@@ -505,7 +505,7 @@ theorem stepArg_follows {s : Step} {keep : Bool} {Γ : List (Id × Ty)} {Fs : Li
       obtain ⟨v, hv, _⟩ := hv x T hT
       simp [hv]
     | false => simpa using lookup_keep.2 hx
-  have hV : CtxV (O.withAnswers (mixAns O P)) P Γ (keepVars Γ vars) := fun x T a hx ha => by
+  have hV : CtxW (O.withAnswers (mixAns O P)) P Γ (keepVars Γ vars) := fun x T a hx ha => by
     rw [lookup_keep.1 (by rw [hx]; rfl)] at ha
     obtain ⟨v, hv, hT⟩ := hv x T hx
     rw [ha] at hv
@@ -595,7 +595,7 @@ theorem unstuck_never {Γ : List (Id × Ty)} {B : List Id} {e : Expr}
     rw [show progFuns P = pFs P by cases P; rfl] at h2
     have hG := gtOf_ok P e
     rw [show progFuns P = pFs P by cases P; rfl] at hG
-    obtain ⟨v, ⟨k, hk⟩, -⟩ := valued_sound hE hG 200 tyAgree_nil [] Γ e vars h2
+    obtain ⟨v, ⟨k, hk⟩, -⟩ := valued_sound (A := .none O) hE hG 200 tyAgree_nil [] Γ e vars h2 lamsOk_none
       (fun x T a hx ha => tcv_oracle (hv x T a hx ha)) hb fun f Ts w hf => by simp at hf
     intro hst
     rw [feval_mix] at hst
@@ -666,7 +666,7 @@ def stepsPartialXC (cs : List Constructor) (ss : List ADTSort) (fns : List FunDe
       ((stepXC cs ss fns fe tot Γ Fs e s0).getD e)
 
 section
-variable {O : Oracle} {P : Program} (hO : O.Sound) (hTW : O.TypingWF P) {fns : List FunDef}
+variable {O : Oracle} {P : Program} (hO : O.Sound) (hTW : O.Answered) {fns : List FunDef}
   {cs : List Constructor} {ss : List ADTSort} {is : List Interpretation} {eqm : FunctionEquality}
   {ft : FunctionTypes} (hP : P = .Program fns cs ss is eqm ft) {fe tot : Bool}
   (hfe : fe = false → funEq P = false) (hfe' : fe = true → funEq P = true)

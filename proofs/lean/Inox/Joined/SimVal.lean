@@ -386,7 +386,7 @@ the path `Fs` hold: `e` type checks, `e'` has the values of `e`, and, given `S`,
 def PartStep (O : Oracle) (P : Program) (S : Prop) (GT : List (Callee × List Ty × List Ty × Ty))
     (σ Γ : List (Id × Ty)) (Fs : List Fact) (e e' : Expr) : Prop :=
   (∃ T, tcE (pCs P) (pSs P) GT σ Γ e = some T) ∧
-  ∀ tys vs, TyAgree σ tys → Bnd Γ vs → CtxV O P Γ vs → PathH O P Fs (.Env tys vs) →
+  ∀ tys vs, TyAgree σ tys → Bnd Γ vs → CtxW O P Γ vs → PathH O P Fs (.Env tys vs) →
     (∀ m v, eval O P true m (.Env tys vs) e = .Ok v → ∃ k, eval O P true k (.Env tys vs) e' = .Ok v) ∧
     (S → ∀ m, eval O P true m (.Env tys vs) e = .Stuck → ∃ k, eval O P true k (.Env tys vs) e' = .Stuck)
 
@@ -449,7 +449,7 @@ inductive VR (O : Oracle) (P : Program) (S : Prop) : Value → Value → Prop wh
       {E E' : Env} (GT : List (Callee × List Ty × List Ty × Ty)) (hGT : GTOk P GT) (σ Γ : List (Id × Ty))
       (Fs : List Fact) {U : Ty}
       (hb : tcE (pCs P) (pSs P) GT σ ((param_ids ps).zip (lamTys σ ps) ++ Γ) b' = some U)
-      (hval : CtxV O P Γ vs') (hag : TyAgree σ tys)
+      (hval : CtxW O P Γ vs') (hag : TyAgree σ tys)
       (hdom : ∀ x, (∃ a, lookup_var vs x = .Ok a) ↔ ∃ a, lookup_var vs' x = .Ok a)
       (hrel : ∀ x a a', lookup_var vs x = .Ok a → lookup_var vs' x = .Ok a' → VR O P S a a')
       (hB : CtxBound Γ vs' (.Lambda ps b'))

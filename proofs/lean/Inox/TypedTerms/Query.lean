@@ -217,7 +217,7 @@ theorem varsHold_of {Ps : Program} {Γ : List (Id × Ty)} {E : List Binding} {en
   obtain ⟨hB, v, w, u, hx, hu, he, hA, hT⟩ := h c hc'
   exact ⟨v, w, hx, (hvars _ _ hB _ hu).trans he, hA, hT⟩
 
-theorem declRefs_hold {Ps PW : Program} (hTW : O.Answered) {E : List Binding} {ws vs : List CVar}
+theorem declRefs_hold {Ps : Program} (hTW : O.Answered) {E : List Binding} {ws vs : List CVar}
     (h : VarsHold D O Ps K C CT M E (ws ++ vs)) :
     RefsHold D O Ps K C CT M (declRefs ws vs) := by
   intro r hr

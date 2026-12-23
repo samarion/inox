@@ -53,8 +53,8 @@ theorem foKind_eq_type (hgen : EqSorts C ss es) : ∀ t : Ty,
   | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RealType, _
   | .StringType, _ | .BVType _ _, _ | .FPType _ _, _ | .RoundingModeType, _
   | .TypeParameter _, _ => by
-    simp only [Encoded.kindOf, K0, tparamKind]
-    split <;> rfl
+    simp only [Encoded.kindOf, K0]
+    first | rfl | (split <;> rfl)
   | .FunctionType _ _, h | .RefinementType _ _ _, h | .PropType, h | .PiType _ _, h
   | .SigmaType _ _, h => by simp [eq_type] at h
 theorem foKinds_eq_types (hgen : EqSorts C ss es) : ∀ ts : List Ty,
@@ -88,29 +88,6 @@ theorem bagHook_of (hel : elemsOk C.plain = true) {O : Oracle} {fs : List FunDef
   have h := (elemsAt_bagOf hel (erase u) (erase_erase u) hok).1
   show erase t = erase (elemsAt C (bagOf C (erase u)))
   rw [h, he, erase_erase]
-
-/-- `AnnHooks` for the configuration of a coverage, at the types without the datatype of the encoder
-and without propositions, where the fields of the constructors are such types, the sorts satisfy
-`EqSorts`, and the hook of closures holds. -/
-theorem annHooks_of (hel : elemsOk C.plain = true) {O : Oracle} {P : Program}
-    {R : Nat → Value → Value → Prop} {E : Nat → Value → Value → Bool} {S : Sig}
-    {fs : List FunDef} {cs : List Constructor} {ss : List ADTSort} {is' : List Interpretation}
-    {eqv : FunctionEquality} {ft : FunctionTypes} {gt : List Inst} {L : List LambdaEntry}
-    {Q : Ty → Value → Prop}
-    {QL : List Param → Expr → List Param → List TypeBinding → List Param → Expr → List TypeBinding → Prop}
-    (hgen : EqSorts C ss (eq_sorts cs ss true))
-    (hcs : ∀ c c' srt fields, lookup_ctor cs c = .Ok (.Constructor c' srt fields) →
-      noBagPs C.names fields = true ∧ noPropPs fields = true)
-    (hclo : ∀ ts u ps b tys vars, NoBagProp C.names (.FunctionType ts u) →
-      value_checks O (Pin fs cs ss is' eqv ft) gt L (.FunctionType ts u)
-        (.ClosureV ps b (.Env tys vars)) = true →
-      PureEnc O C.names S (elemsAt C) (K_of C) cs ss (Pin fs cs ss is' eqv ft) gt L u ps b tys vars ∧
-        LamEnc O C.names S (elemsAt C) (K_of C) (Pin fs cs ss is' eqv ft) gt L QL ps b tys ∧
-        ∀ c x t, PureCtx O (Pin fs cs ss is' eqv ft) gt L u ps b tys vars c ∨
-              LamCtx O (Pin fs cs ss is' eqv ft) gt L u ps b tys vars c →
-          occurs_free x (.Lambda ps b) = true → ctx_type c x = some t → NoBagProp C.names (erase t)) :
-    AnnHooks O P C.names R E (elemsAt C) S (K_of C) fs cs ss is' eqv ft gt L Q QL (NoBagProp C.names) :=
-  annHooks_noBag hcs (fun _ _ _ h hc => bagHook_of hel hgen (by simpa [noBag] using h.1) hc) hclo
 
 /-- The types of the elements are erased. -/
 theorem elemsAt_erase (hel : elemsOk C.plain = true) (i : Nat) : erase (elemsAt C i) = elemsAt C i := by

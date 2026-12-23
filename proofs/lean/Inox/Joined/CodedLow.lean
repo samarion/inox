@@ -41,27 +41,31 @@ the input. -/
 theorem dfltE_tcS {cs : List Constructor} {ss : List ADTSort}
     {GT : List (Callee × List Ty × List Ty × Ty)} {σ : List (Id × Ty)}
     (hσ : ∀ T : Ty, erase (esubst (fun y => σ.lookup y) T) = erase T) :
-    ∀ {T : Ty} {e : Expr} {Γ : List (Id × Ty)}, dfltE (compSorts cs ss) T = some e →
+    ∀ {T : Ty} {e : Expr} {Γ : List (Id × Ty)}, dfltE (dfltTys cs ss) T = some e →
       tcE cs ss GT σ Γ e = some (erase T)
   | .IntegerType, _, _, h | .BooleanType, _, _, h | .UnitType, _, _, h | .RealType, _, _, h => by
     simp only [dfltE, Option.some.injEq] at h; subst h; simp [tcE, erase]
   | .StringType, _, _, h => by
     simp only [dfltE, Option.some.injEq] at h; subst h; simp [tcE, erase, value_in_range, valid_chars]
   | .SetType T, _, _, h => by
-    simp only [dfltE, Option.some.injEq] at h; subst h
+    simp only [dfltE, Option.ite_none_right_eq_some, Option.some.injEq] at h
+    obtain ⟨-, rfl⟩ := h
     simp [tcE, tcL, erase, hσ T]
   | .BagType T, _, _, h => by
     simp only [dfltE] at h
     split at h
-    · next hE => cases h; simp [tcE, tcP, erase, hσ T, hE]
+    · next hE =>
+      cases h
+      simp only [dfltTys, Bool.and_eq_true] at hE
+      simp [tcE, tcP, erase, hσ T, hE.2]
     · cases h
   | .TupleType Ts, _, _, h => by
     simp only [dfltE, Option.map_eq_some_iff] at h
     obtain ⟨es, h, rfl⟩ := h
     simp [tcE, erase, dfltEs_tcS hσ h]
   | .FunctionType Ts U, _, _, h => by
-    simp only [dfltE, Option.map_eq_some_iff] at h
-    obtain ⟨b, h, rfl⟩ := h
+    simp only [dfltE, Option.ite_none_right_eq_some, Option.map_eq_some_iff] at h
+    obtain ⟨-, b, h, rfl⟩ := h
     simp only [tcE, erase, dfltE_tcS hσ h, Option.map_some, param_types_dflt]
     rw [erases_esubst hσ Ts]
   | .CharType, _, _, h | .BVType _ _, _, _, h | .FPType _ _, _, _, h | .RoundingModeType, _, _, h
@@ -71,7 +75,7 @@ theorem dfltE_tcS {cs : List Constructor} {ss : List ADTSort}
 theorem dfltEs_tcS {cs : List Constructor} {ss : List ADTSort}
     {GT : List (Callee × List Ty × List Ty × Ty)} {σ : List (Id × Ty)}
     (hσ : ∀ T : Ty, erase (esubst (fun y => σ.lookup y) T) = erase T) :
-    ∀ {Ts : List Ty} {es : List Expr} {Γ : List (Id × Ty)}, dfltEs (compSorts cs ss) Ts = some es →
+    ∀ {Ts : List Ty} {es : List Expr} {Γ : List (Id × Ty)}, dfltEs (dfltTys cs ss) Ts = some es →
       tcL cs ss GT σ Γ es = some (erase_all Ts)
   | [], _, _, h => by simp only [dfltEs, Option.some.injEq] at h; subst h; simp [tcL, erase_all]
   | T :: Ts, _, _, h => by
@@ -733,7 +737,7 @@ theorem csame_of_codes (hC : ClassCodes O P cd) {A : Ty} (hA : isArrow A = true)
     · obtain ⟨he, h⟩ := hC (hc'.trans hc.symm)
       rw [he, hT', hE] at h
       rcases h with rfl | h
-      · exact .step (cstep_self (selfT_of_tcv tu))
+      · exact .step (cstep_self tu)
       · exact h
     · have he := dfltV_ty hd tu hA
       rw [erase_erase] at he
@@ -776,10 +780,10 @@ theorem coded_csame (hC : ClassCodes O P cd) {K : CMap}
       have wu := tcv_valTy tu
       have wv := tcv_valTy tv
       have h := low_canonD hK hT hE tu tv hu hv hc
-      exact .step ⟨selfT_of_tcv tu, selfT_of_tcv tv, .inl ⟨none, leafOks_none, .perm hT wu wv h, .perm hT wv wu h.symm⟩⟩
+      exact .step ⟨tu, tv, .inl ⟨none, leafOks_none, .perm hT wu wv h, .perm hT wv wu h.symm⟩⟩
     | same hT hv =>
       cases low_eq hK hT tu tv hu hv hc
-      exact .step (cstep_self (selfT_of_tcv tu))
+      exact .step (cstep_self tu)
     | fn hj h =>
       obtain ⟨_, _, _, rfl⟩ := tcv_closure tu
       obtain ⟨i, B, hi, hB, hb⟩ := low_clo hu

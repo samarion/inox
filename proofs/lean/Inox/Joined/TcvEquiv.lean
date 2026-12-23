@@ -306,8 +306,8 @@ theorem ctorTys_sort {cs : List Constructor} {ss : List ADTSort} {s s' c : Id} {
 
 mutual
 /-- Equivalent values of type-checked closures are of one type, up to erasure. -/
-theorem tcv_type_ev (hO : O.SoundRest) : ∀ {T : Ty} {v : Value}, TCV O P T v → ∀ {T' : Ty} {w : Value},
-    TCV O P T' w → EV v w → erase T = erase T'
+theorem tcv_type_ev (hO : O.SoundRest) : ∀ {T : Ty} {v : Value}, TCW O P T v → ∀ {T' : Ty} {w : Value},
+    TCW O P T' w → EV v w → erase T = erase T'
   | T, v, .base h, T', w, hw, hev => by
     obtain ⟨T', he, hw, hn⟩ := tcva_unrefined hw
     rw [he]
@@ -390,8 +390,8 @@ theorem tcv_type_ev (hO : O.SoundRest) : ∀ {T : Ty} {v : Value}, TCV O P T v �
       cases t3
       rw [← e1, ← e2, e3]
 /-- `tcv_type_ev` position by position. -/
-theorem tcvl_type_ev (hO : O.SoundRest) : ∀ {Ts : List Ty} {vs : List Value}, TCVL O P Ts vs →
-    ∀ {Ts' : List Ty} {ws : List Value}, TCVL O P Ts' ws → EVs vs ws → erase_all Ts = erase_all Ts'
+theorem tcvl_type_ev (hO : O.SoundRest) : ∀ {Ts : List Ty} {vs : List Value}, TCWL O P Ts vs →
+    ∀ {Ts' : List Ty} {ws : List Value}, TCWL O P Ts' ws → EVs vs ws → erase_all Ts = erase_all Ts'
   | _, _, .nil, _, _, hw, hev => by
     cases hw with
     | nil => rfl
@@ -449,7 +449,7 @@ theorem pairCtx_ok (hO : O.SoundRest) {ta tb : List TypeBinding} {Γ : List (Id 
     {vs1 vs2 : List Binding} {e f : Expr} {pairs : List IdPair}
     (hp : pair_expr ta tb [] e f = some pairs) (hc : equiv_captures pairs vs1 vs2 = true)
     (hb2 : CtxBound Γ vs2 f)
-    (hval : ∀ x T a, ibVarTy Γ x = some T → lookup_var vs2 x = .Ok a → TCV O P (erase T) a) :
+    (hval : ∀ x T a, ibVarTy Γ x = some T → lookup_var vs2 x = .Ok a → TCW O P (erase T) a) :
     CtxBound (pairCtx Γ pairs) vs1 e ∧ CRel [] pairs (eCtx (pairCtx Γ pairs)) (eCtx Γ) := by
   have h1 : CtxBound (pairCtx Γ pairs) vs1 e := by
     intro x hx

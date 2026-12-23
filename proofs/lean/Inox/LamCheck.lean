@@ -63,7 +63,9 @@ noncomputable def lamCheck (N : Names) (S : CSig) (Te : Types) (g : List (Id × 
       c.ctx.all (fun p => match ctx_type (entryCtxS c.sub ctx) p.1 with
         | some t => kindEq (kindOf K t) p.2
         | none => false) &&
-      !S.sig.cmpArgs (kindsOf K (erase_all (subst_types c.sub (param_types ps)))) &&
+      (!S.sig.cmpArgs (kindsOf K (erase_all (subst_types c.sub (param_types ps)))) ||
+        argTyCheck N S Te (.TupleType (param_types ps))
+          (.tuple (kindsOf K (erase_all (subst_types c.sub (param_types ps)))))) &&
       mem_lambda c.ps' c.body' (encParams N ctx) Le
   | none => true
 
@@ -92,10 +94,28 @@ theorem lookup_mem_of_eq {x : Id} {k : Kind} : ∀ {Γ : List (Id × Kind)}, Γ.
       simp only [List.lookup, this] at h
       exact List.mem_cons_of_mem _ (lookup_mem_of_eq h)
 
+/-- What `lamCheck` decides of the arguments of a lambda whose functions are compared: they are of
+types of `ArgTy`. -/
+theorem lamArgs_of {O : Oracle} (hO : O.Sound) {N : Names} {S : CSig} {S0 : Sig} (hS : S.sig.Grows S0) {Te : Types}
+    {T0 : Nat → Ty} (he : ∀ i, erase (T0 i) = T0 i) {K : EncCfg} {tys tys' : List TypeBinding}
+    (hTy : TysAt O N (TeOf Te) T0 tys tys') {sub ps : List Param} {ts : List Ty}
+    (hpts : erase_all (subst_types sub (param_types ps)) = erase_all ts)
+    (h : S.sig.cmpArgs (kindsOf K (erase_all (subst_types sub (param_types ps)))) = false ∨
+      argTyCheck N S Te (.TupleType (param_types ps))
+        (.tuple (kindsOf K (erase_all (subst_types sub (param_types ps))))) = true)
+    (hc : S0.cmpArgs (kindsOf K ts) = true) :
+    ArgTy S0 N (fun i T => T = T0 i) (erase (O.resolve tys (.TupleType (param_types ps))))
+      (.tuple (kindsOf K ts)) := by
+  rw [hpts, kindsOf_erase] at h
+  rcases h with h | h
+  · rw [hS.cmpArgs, h] at hc; cases hc
+  · exact (argTy_resolved hO he hTy (argTyCheck_sound _ (Nat.lt_succ_self _) h)).grow hS
+
 /-- The check gives the encodings of the closures of the lambdas of `L` whose type bindings are
 an instantiation that the certificate lists for each entry of the lambda, with encoded entries in
 `Le`, given the relation of the type bindings to their encodings. -/
-theorem lamsCheck_sound {O : Oracle} {N : Names} {S : CSig} {S0 : Sig} (hS : S.sig.Grows S0) {Te : Types} {T0 : Nat → Ty}
+theorem lamsCheck_sound {O : Oracle} (hO : O.Sound) {N : Names} {S : CSig} {S0 : Sig}
+    (hS : S.sig.Grows S0) {Te : Types} {T0 : Nat → Ty} (he : ∀ i, erase (T0 i) = T0 i)
     {g : List (Id × Kind) → Expr → Kind} {K : EncCfg} {P : Program} {gt : List Inst}
     {Le L : List LambdaEntry} {C : List (LambdaEntry × LamCert)}
     (h : lamsCheck N S Te g K P gt Le C = true) {ps : List Param} {b : Expr} {tys : List TypeBinding}
@@ -103,37 +123,34 @@ theorem lamsCheck_sound {O : Oracle} {N : Names} {S : CSig} {S0 : Sig} (hS : S.s
     (hin : ∀ ctx, mem_lambda ps b ctx L = true →
       ∃ c, (LambdaEntry.LambdaEntry ps b ctx, c) ∈ C ∧ c.sub = env_subst O tys) :
     LamEnc O N S0 T0 K P gt L (QLe N Le) ps b tys := by
-  intro ctx ts u hm hpts hty
+  intro ctx ts u hm _ hpts hty
   obtain ⟨c, hcm, hcs⟩ := hin ctx hm
   simp only [lamsCheck, List.all_eq_true] at h
   have hc := h _ hcm
   simp only at hc
   rw [entryCtx_eq, ← hcs] at hty
   rw [← hcs] at hpts
-  simp only [lamCheck, hty, Bool.and_eq_true, Bool.not_eq_true'] at hc
+  simp only [lamCheck, hty, Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at hc
   obtain ⟨⟨⟨henc, hctx⟩, hcmp⟩, hle⟩ := hc
   have hk : kindOf K (.FunctionType (erase_all (subst_types c.sub (param_types ps))) (erase u)) =
       kindOf K (.FunctionType ts u) := by
     rw [hpts]; simp only [kindOf, kindsOf_erase, kindOf_erase]
   rw [hk] at henc
   refine ⟨TeOf Te, c.cl, c.u, fun x => c.ctx.lookup x, c.ps', c.body', encTBs N tys,
-    (encodesCheck_sound henc).grow hS, hTy, fun h => ?_, fun x kx hx _ => ?_, rfl, hle⟩
-  · rw [hS.cmpArgs, ← kindsOf_erase K ts, ← hpts, kindsOf_erase] at h
-    rw [kindsOf_erase] at hcmp
-    rw [hcmp] at h; cases h
+    (encodesCheck_sound henc).grow hS, hTy, lamArgs_of hO hS he hTy hpts hcmp, fun x kx hx _ => ?_, rfl, hle⟩
   · have hm' := List.all_eq_true.1 hctx _ (lookup_mem_of_eq hx)
     rw [entryCtx_eq, ← hcs]
     split at hm'
     · rename_i t ht; exact ⟨t, ht, kindEq_eq hm'⟩
     · cases hm'
 
-/-- Types of elements without type parameters relate any type bindings without bags to their
+/-- Types of elements without type parameters relate any type bindings that `TysRel` takes to their
 encodings as they relate the empty ones. -/
 theorem TysAt.of_nil {O : Oracle} (hO : O.Sound) {N : Names} {Te : Nat → Ty → Prop} {T0 : Nat → Ty}
     (h0 : TysAt O N Te T0 [] []) (hc : ∀ i T, Te i T → closedTy T = true) {tys : List TypeBinding}
-    (hn : nbTBs N tys = true) : TysAt O N Te T0 tys (encTBs N tys) :=
+    (hn : TysRel N tys (encTBs N tys)) : TysAt O N Te T0 tys (encTBs N tys) :=
   TysAt.of hO (fun i T hT => by
     rw [resolve_closed hO tys T (hc i T hT), ← resolve_closed hO [] T (hc i T hT)]
-    exact h0.1 i T hT) ⟨rfl, hn⟩
+    exact h0.1 i T hT) hn
 
 end Inox.Encoded

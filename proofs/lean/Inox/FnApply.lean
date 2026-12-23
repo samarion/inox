@@ -236,7 +236,7 @@ theorem fn_enc_alike (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2) (hR : O.R
     rw [tupA _ _ _ _ (hT.wf (q := .has_type ..) hv)] at hv
     exact ⟨vs, hv, hr⟩
   have res : FnTyping.PairAlike O Ps P (RelA O P N R E T0 S u k) (.Env [] vars) (.Env [] vars') u
-      (encTy N u) := ⟨(hu vars vars').wf, (hu vars vars').pair⟩
+      (encTy N u) := ⟨(hu vars vars').pair⟩
   have e1 : erase_all (O.resolve_all [] ts) = ts := by
     rw [Inox.Bridge.resolve_all_empty hO, hets]
   have e2 : erase_all (O.resolve_all [] (encTys N ts)) = encTys N ts := by

@@ -313,7 +313,7 @@ theorem partTy_eval {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingW
             have hσ' : sortSub R.sorts s tps = tparams'.zip tps := by simp only [sortSub, hs']
             rw [hσ] at hT'
             obtain ⟨⟨te, bs'⟩, hE', ht'⟩ :=
-              fieldTyAt_typed hO hTW (plainOk_plain R) (by rw [hE'']; rfl) hT' ht
+              fieldTyAt_typed hO hTW (plainOk_plain O R) (by rw [hE'']; rfl) hT' ht
             simp only [env_types] at hE'
             subst hE'
             refine .inl ⟨u, fun A G fuel => by rw [hev, hsel],
