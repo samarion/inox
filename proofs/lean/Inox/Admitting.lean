@@ -134,11 +134,12 @@ theorem same_upto_congr (h : AgreeAt P qa qa') (n : Int) (a b : Value) :
   | BagV t xs =>
     cases b <;> try rfl
     simp only []
-    rw [same_counts_congr h n _ _, same_counts_congr h n _ _]
+    rw [same_counts_congr h n [] _ _, same_counts_congr h n [] _ _]
   | MapV k t xs d =>
     cases b <;> try rfl
     simp only []
-    rw [same_upto_congr h n d _, same_entries_of_congr h n _ _ _, same_entries_of_congr h n _ _ _]
+    rw [same_upto_congr h n d _, same_entries_of_congr h n [] _ _ _,
+      same_entries_of_congr h n [] _ _ _]
   | ADTV c ts xs =>
     simp only []
     split
@@ -176,14 +177,25 @@ theorem same_subset_congr (h : AgreeAt P qa qa') (n : Int) (xs ys : List Value) 
     rw [same_member_congr h n ys x, same_subset_congr h n xs ys]
 termination_by (n.toNat, sizeOf xs + sizeOf ys, 0)
 
-theorem same_counts_congr (h : AgreeAt P qa qa') (n : Int) (xs ys : List BagEntry) :
-    same_counts_with O qa P n xs ys = same_counts_with O qa' P n xs ys := by
+theorem same_element_congr (h : AgreeAt P qa qa') (n : Int) (seen : List BagEntry) (x : Value) :
+    same_element_with O qa P n seen x = same_element_with O qa' P n seen x := by
+  match seen with
+  | [] => simp only [same_element_with]
+  | .BagEntry y k :: seen =>
+    simp only [same_element_with]
+    rw [same_upto_congr h n x y, same_element_congr h n seen x]
+termination_by (n.toNat, sizeOf seen + sizeOf x, 0)
+
+theorem same_counts_congr (h : AgreeAt P qa qa') (n : Int) (seen xs ys : List BagEntry) :
+    same_counts_with O qa P n seen xs ys = same_counts_with O qa' P n seen xs ys := by
   match xs with
   | [] => simp only [same_counts_with]
   | .BagEntry x k :: xs =>
     simp only [same_counts_with]
-    rw [same_count_congr h n ys x, same_counts_congr h n xs ys]
-termination_by (n.toNat, sizeOf xs + sizeOf ys, 0)
+    rw [same_element_congr h n seen x, same_count_congr h n xs x, same_count_congr h n ys x,
+      same_counts_congr h n (.BagEntry x k :: seen) xs ys]
+termination_by (n.toNat, sizeOf seen + sizeOf xs + sizeOf ys, sizeOf xs)
+decreasing_by all_goals (simp_wf; simp only [Prod.lex_def, true_and, Nat.lt_irrefl, false_or]; omega)
 
 theorem same_count_congr (h : AgreeAt P qa qa') (n : Int) (ys : List BagEntry) (v : Value) :
     same_count_with O qa P n ys v = same_count_with O qa' P n ys v := by
@@ -194,14 +206,26 @@ theorem same_count_congr (h : AgreeAt P qa qa') (n : Int) (ys : List BagEntry) (
     rw [same_upto_congr h n v y, same_count_congr h n ys v]
 termination_by (n.toNat, sizeOf ys + sizeOf v, 0)
 
-theorem same_entries_of_congr (h : AgreeAt P qa qa') (n : Int) (xs ys : List MapEntry) (e : Value) :
-    same_entries_of_with O qa P n xs ys e = same_entries_of_with O qa' P n xs ys e := by
+theorem same_key_congr (h : AgreeAt P qa qa') (n : Int) (seen : List MapEntry) (k : Value) :
+    same_key_with O qa P n seen k = same_key_with O qa' P n seen k := by
+  match seen with
+  | [] => simp only [same_key_with]
+  | .MapEntry k2 v2 :: seen =>
+    simp only [same_key_with]
+    rw [same_upto_congr h n k k2, same_key_congr h n seen k]
+termination_by (n.toNat, sizeOf seen + sizeOf k, 0)
+
+theorem same_entries_of_congr (h : AgreeAt P qa qa') (n : Int) (seen xs ys : List MapEntry)
+    (e : Value) :
+    same_entries_of_with O qa P n seen xs ys e = same_entries_of_with O qa' P n seen xs ys e := by
   match xs with
   | [] => simp only [same_entries_of_with]
   | .MapEntry k v :: xs =>
     simp only [same_entries_of_with]
-    rw [same_entry_congr h n ys e k v, same_entries_of_congr h n xs ys e]
-termination_by (n.toNat, sizeOf xs + sizeOf ys + sizeOf e, 0)
+    rw [same_key_congr h n seen k, same_entry_congr h n ys e k v,
+      same_entries_of_congr h n (.MapEntry k v :: seen) xs ys e]
+termination_by (n.toNat, sizeOf seen + sizeOf xs + sizeOf ys + sizeOf e, sizeOf xs)
+decreasing_by all_goals (simp_wf; simp only [Prod.lex_def, true_and, Nat.lt_irrefl, false_or]; omega)
 
 theorem same_entry_congr (h : AgreeAt P qa qa') (n : Int) (ys : List MapEntry) (e k v : Value) :
     same_entry_with O qa P n ys e k v = same_entry_with O qa' P n ys e k v := by
