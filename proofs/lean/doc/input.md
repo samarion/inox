@@ -515,7 +515,10 @@ the certificate check doesn't use `varsOf`.
   elements don't mention them are taken at any type arguments (`fitCheckP`, `fit_of_poly`), where the
   instances have as many type arguments as their functions have type parameters (`ArityOk`, which
   `instances_ok` doesn't check yet);
-- uninterpreted functions whose types have type parameters;
+- uninterpreted functions with type parameters are taken at the elements of their entries in the
+  signature (`unintsAtCheckP`, `unints_sigOf_poly` in [`UnintsPoly.lean`](../Inox/BagInput/UnintsPoly.lean)),
+  where the input interprets them at the types of these elements; functions with type parameters don't
+  call them at elements that mention their own type parameters (`polyOk_unint`);
 - partial functions together with assumptions of propositions.
 
 ### Reading a certificate's input ([`Input.lean`](../Inox/Input.lean))
