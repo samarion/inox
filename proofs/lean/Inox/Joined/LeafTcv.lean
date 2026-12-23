@@ -94,6 +94,12 @@ theorem tcvl_of_trl : ∀ {Ts : List Ty} {xs ys : List Value}, (∀ T ∈ Ts, Fo
   | _, _, _, hT, .cons h t => .cons (tcv_of_valTy _ _ _ (Nat.lt_succ_self _) (hT _ (.head _))
       (tr_valTy h)) (tcvl_of_trl (fun U hU => hT U (.tail _ hU)) t)
 
+theorem tcv_closure {O : Oracle} {P : Program} {Ts : List Ty} {U : Ty} {v : Value}
+    (h : TCV O P (.FunctionType Ts U) v) : ∃ ps b e, v = .ClosureV ps b e := by
+  cases h with
+  | base h => simp [baseV] at h
+  | clo => exact ⟨_, _, _, rfl⟩
+
 /-- The parameters of a closure of `TCV` are of the types of the parameters of its type. -/
 theorem tcv_params {O : Oracle} (hO : O.SoundRest) {P : Program} {Ts : List Ty} {U : Ty}
     {ps : List Param} {b : Expr} {e : Env} (h : TCV O P (.FunctionType Ts U) (.ClosureV ps b e)) :

@@ -1628,12 +1628,6 @@ theorem funPlain_of_admissible {O : Oracle} (hO : O.SoundRest) {R : InputRead} {
     (hT : isArrow T = true) (h : admissible O R.program T v = true) : FunPlain O R T v :=
   let ⟨_, _, h⟩ := tcv_of_admissible hO h; ⟨hT, h⟩
 
-theorem tcv_closure {O : Oracle} {P : Program} {Ts : List Ty} {U : Ty} {v : Value}
-    (h : TCV O P (.FunctionType Ts U) v) : ∃ ps b e, v = .ClosureV ps b e := by
-  cases h with
-  | base h => simp [baseV] at h
-  | clo => exact ⟨_, _, _, rfl⟩
-
 /-- A function value is a closure. -/
 theorem funPlain_closure {O : Oracle} {R : InputRead} {T : Ty} {v : Value}
     (h : FunPlain O R T v) : ∃ ps b e, v = .ClosureV ps b e := by

@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Joined.Read
+import Inox.Joined.ShTy
 
 /-!
 # The types of function values whose extensional equalities the link lowers
@@ -18,62 +19,6 @@ fields are of such types.
 namespace Inox.Joined
 
 open Inox.Semantics
-
-/-- The primitive types, whose formats exist. -/
-def shPrim : Ty → Bool
-  | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType
-  | .RoundingModeType => true
-  | .BVType _ w => decide (0 < w)
-  | .FPType e s => fp_format e s
-  | _ => false
-
-/-- The types whose values the semantics compares as values in sets and as keys of maps. -/
-def keyTy : Ty → Bool
-  | .IntegerType | .BooleanType | .RealType | .StringType => true
-  | .BVType _ w => decide (0 < w)
-  | _ => false
-
-/-- The sort `s` takes `n` type parameters. -/
-def sortAr (ss : List ADTSort) (s : Id) (n : Nat) : Bool :=
-  match lookup_sort ss s with
-  | .Ok (.Sort _ tparams _ _) => tparams.length == n
-  | _ => false
-
-mutual
-/-- Types of values that the semantics types by their shapes, given the sorts `S` whose fields are
-of such types and the type parameters `bd`: primitive types, tuples, sets of values of `keyTy`,
-maps of such keys, and datatypes of the sorts of `S`. -/
-def shTy (ss : List ADTSort) (S : List Id) (bd : Id → Bool) : Ty → Bool
-  | .TypeParameter x => bd x
-  | .TupleType Ts => shTys ss S bd Ts
-  | .SetType T => keyTy T
-  | .MapType K V => keyTy K && shTy ss S bd V
-  | .ADTType s Ts => S.contains s && sortAr ss s Ts.length && shTys ss S bd Ts
-  | T => shPrim T
-/-- `shTy` of each type. -/
-def shTys (ss : List ADTSort) (S : List Id) (bd : Id → Bool) : List Ty → Bool
-  | [] => true
-  | T :: Ts => shTy ss S bd T && shTys ss S bd Ts
-end
-
-/-- The sort `s` has no invariant and no custom equality, and the fields of its constructors are
-of `shTy`, given the sorts `S`. -/
-def sortFieldsSh (cs : List Constructor) (ss : List ADTSort) (S : List Id) (s : Id) : Bool :=
-  match lookup_sort ss s with
-  | .Ok (.Sort _ tparams none none) => cs.all fun
-    | .Constructor _ s' fs => s' != s || (param_types fs).all (shTy ss S (tparams.contains ·))
-  | _ => false
-
-/-- Removes, `k` times, the sorts of `S` whose fields are not of `shTy` given `S`. -/
-def shSortsIter (cs : List Constructor) (ss : List ADTSort) : Nat → List Id → List Id
-  | 0, S => S
-  | k + 1, S => shSortsIter cs ss k (S.filter (sortFieldsSh cs ss S))
-
-/-- First-order sorts whose fields are of `shTy` given these sorts: the greatest such set, computed
-from all first-order sorts, and checked. -/
-def shSorts (cs : List Constructor) (ss : List ADTSort) : List Id :=
-  let S := shSortsIter cs ss (ss.length + 1) (foSorts cs ss)
-  if S.all (fun s => sortFieldsSh cs ss S s && (foSorts cs ss).contains s) then S else []
 
 /-- Types of functions whose parameters are of `shTy`, curried ones included, and whose final
 results are too, and the types of `shTy`, given the constructors `cs` and the sorts `ss`. -/
