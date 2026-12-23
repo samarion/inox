@@ -19,7 +19,8 @@ lambda or of a construction any type of its kind. The checker picks it among the
 and the types `tys` that the caller gives, such as those of the input.
 
 The only condition that isn't decided here is `InvLw`, of the invariants that constructions check
-under partial functions: the caller gives a test `invOk` that implies it.
+under partial functions: the caller gives a test `invOk` that implies it, such as `invOkB`
+(`Lowered/WTCheckInv.lean`).
 -/
 
 namespace Inox.Lowered
