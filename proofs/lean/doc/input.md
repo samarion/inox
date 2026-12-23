@@ -476,6 +476,34 @@ of the types of the encoded input, which has the encoder's datatypes, are also o
 bridge types them (`OfTy`), which [`Typed.lean`](../Inox/BagInput/Typed.lean) proves for any
 sorts whose fields have no functions (`ofTy_of_typed`).
 
+### The encoder of a coverage ([`BagInput/Fit.lean`](../Inox/BagInput/Fit.lean))
+
+`enc_encodes` needs a configuration of the encoder and a signature that describe the program
+(`Fit`). A coverage has a finite table of the elements of bags, but a function of the input may
+build bags of any type in its body, so the elements are extended by an enumeration of all types
+(`tyCode`, from `Countable Ty`): the elements of the coverage keep their numbers, and those of
+every other type are numbered past them (`elemsAt`). `sigOf C` is the signature of the coverage
+with these elements, of the kinds of their types, where quantifiers don't range, and with the
+functions without type parameters at every type argument, as `type_of` doesn't check the arity of
+calls. `K_of C` numbers bags so (`bagOf`), gives the trees the erased types of the elements, the
+kind of the integers to type parameters, and type parameters to the sorts of `C.sig.pctors`.
+
+`fitCheck C R0` says that the constructors and functions of the input are those of the
+signature of the coverage, with the kinds that `K_of C` gives their types, that the invariants of
+its sorts are functions of the signature, that the elements of the coverage are of the kinds of
+their types, and that so are the types of functions that quantifiers range over (`fnKinds`).
+`fit_of` gives `Fit` from it and from `elemsOk`, for every list of instances that the program
+accepts, and `tysAt_nil` the types of the elements of an environment without type bindings.
+
+**What it doesn't cover yet.**
+
+- Closures whose environments bind type parameters, such as those that a generic function
+  returns: `Fit` takes the types of the elements of all closures at once, but `TysAt` reads them
+  in the environment of each. This is the first limit to remove.
+- Functions with type parameters, the invariants of sorts with type parameters, and sorts with
+  type parameters whose fields hold bags of these, whose kinds depend on the type arguments.
+- Comparisons of functions (`cmpArgs`).
+
 ### Inputs that the encoders keep ([`Unchanged.lean`](../Inox/Unchanged.lean))
 
 The encoders change an input only where it has bags or merges of maps. A

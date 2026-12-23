@@ -390,6 +390,17 @@ inductive Refines : Ty → Ty → Prop where
       Refines (.MapType k t) (.MapType k' t')
   | adt {s : Id} {ts ts' : List Ty} (h : Refines (.TupleType ts) (.TupleType ts')) :
       Refines (.ADTType s ts) (.ADTType s ts')
+  | fn {ts ts' : List Ty} {t t' : Ty} (h : Refines (.TupleType ts) (.TupleType ts'))
+      (hr : Refines t t') : Refines (.FunctionType ts t) (.FunctionType ts' t')
+  /-- A dependent type of functions refines the type of functions of the types of its
+  parameters. -/
+  | pi {ts : List Ty} {ps : List Param} {t t' : Ty}
+      (h : Refines (.TupleType ts) (.TupleType (param_types ps))) (hr : Refines t t') :
+      Refines (.FunctionType ts t) (.PiType ps t')
+  /-- A dependent type of tuples refines the type of tuples of its components. -/
+  | sigma {ts : List Ty} {ps : List Param} {t : Ty}
+      (h : Refines (.TupleType ts) (.TupleType (append_types (param_types ps) [t]))) :
+      Refines (.TupleType ts) (.SigmaType ps t)
 
 /-- The kinds of the elements `i` of bags: `elem i`, or the kind of the values of their type. -/
 def BagKind (S : Sig) (i : Nat) (k : Kind) : Prop := k = .elem i ∨ k = S.elemKind i
@@ -2648,6 +2659,22 @@ theorem rel_pure (hO : O.Sound) (hSo : S.Ok) {Q : Program} (hQ : SortsIn S.sorts
 A quantifier over bags ranges over the encoder's datatype on the encoded side. Each value of a
 parameter relates to one of the encoded parameter, and the other way round. -/
 
+theorem erase_resolve_params (hO : O.Sound) (tys : List TypeBinding) : ∀ ps : List Param,
+    erase_params (O.resolve_params tys ps) = erase_all (O.resolve_all tys (param_types ps))
+  | [] => by rw [hO.resolve_params, hO.resolve_all]; rfl
+  | .Param _ t :: ps => by
+    rw [hO.resolve_params, hO.resolve_all]
+    simp only [param_types, erase_params, erase_all, erase_resolve_params hO tys ps]
+
+theorem erase_resolve_append (hO : O.Sound) (tys : List TypeBinding) : ∀ ts us : List Ty,
+    erase_all (O.resolve_all tys (append_types ts us)) =
+      append_types (erase_all (O.resolve_all tys ts)) (erase_all (O.resolve_all tys us))
+  | [], us => by rw [hO.resolve_all tys []]; rfl
+  | t :: ts, us => by
+    rw [show append_types (t :: ts) us = t :: append_types ts us from rfl,
+      hO.resolve_all tys (t :: append_types ts us), hO.resolve_all tys (t :: ts)]
+    simp only [append_types, erase_all, erase_resolve_append hO tys ts us]
+
 /-- A refinement of a type resolves to the same type up to refinements. -/
 theorem refines_erase (hO : O.Sound) (tys : List TypeBinding) : ∀ {T A : Ty}, Refines T A →
     erase (O.resolve tys A) = erase (O.resolve tys T)
@@ -2671,6 +2698,24 @@ theorem refines_erase (hO : O.Sound) (tys : List TypeBinding) : ∀ {T A : Ty}, 
     simp only [hO.resolve tys (.TupleType _), hO.resolve tys (.ADTType _ _), erase,
       Ty.TupleType.injEq] at e ⊢
     rw [e]
+  | _, _, .fn h hr => by
+    have e := refines_erase hO tys h
+    simp only [hO.resolve tys (.TupleType _), hO.resolve tys (.FunctionType _ _), erase,
+      Ty.TupleType.injEq] at e ⊢
+    rw [e, refines_erase hO tys hr]
+  | _, _, .pi h hr => by
+    have e := refines_erase hO tys h
+    simp only [hO.resolve tys (.TupleType _), hO.resolve tys (.FunctionType _ _),
+      hO.resolve tys (.PiType _ _), erase, Ty.TupleType.injEq] at e ⊢
+    rw [erase_resolve_params hO, e, refines_erase hO tys hr]
+  | _, _, .sigma h => by
+    have e := refines_erase hO tys h
+    simp only [hO.resolve tys (.TupleType _), hO.resolve tys (.SigmaType _ _), erase,
+      Ty.TupleType.injEq] at e ⊢
+    rw [← e, erase_resolve_append hO, erase_resolve_params hO, hO.resolve_all tys [_]]
+    dsimp only
+    rw [hO.resolve_all tys []]
+    rfl
 
 /-- The types of the elements that a refinement of the type of elements gives resolve to `T0`, up
 to refinements. -/
