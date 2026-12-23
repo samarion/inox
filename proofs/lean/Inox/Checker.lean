@@ -908,6 +908,7 @@ def check (certificate : Sexp) : Check Checked := do
     let templateClauses := assertsOf templateScript
 
     let tables ← Lowering.Tables.make (script ++ templateScript) solverSymbols sourceDefinitions sourceSymbols
+      lowering
     -- the datatype types with refined type arguments of a datatype that has several of them, whose
     -- typings are read as the calls of their typing functions (`typingFnName`): the fields of
     -- the datatype of the session can't have the refinements of all of them
