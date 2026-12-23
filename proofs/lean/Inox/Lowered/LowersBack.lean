@@ -1411,7 +1411,7 @@ input holds. -/
 def AsBack (G : Graph) (O : Oracle) (Ps P : Program) (S : LSig) (C : Codes)
     (Cd : Id → Value → Prop) (CT : DCodes) (Al : Asm) : Prop :=
   ∀ {Θ : List (Id × Ty)} {Γ : Id → Option (Expr × LK)} {p p' a a' : Expr} {k : LK},
-    Lowers (S.at Θ) Γ (.PropAssume p a) (.PropAssume p' a') k →
+    Lowers (S.at Θ) Γ (.PropAssume p a) (.PropAssume p' a') k → Lowers (S.at Θ) Γ p p' (propK p) →
     ∀ (B : Int) (env env' : Env), EnvOk G O P S.ctors C S.kinds Cd B Γ env env' CT →
       TyOk O Θ env → Al.as env' p' = some true → (asmC noGraph O Ps).as env p = some true
 
@@ -2732,7 +2732,7 @@ theorem lowers_halts (H : BackHyps G O Ps P S C Cd CT) {Al : Asm} (hAl : Al.Le (
     simp only [peelK, peel, fevalA] at hv
     split at hv
     · next hp' =>
-      have hr := hAs (Lowers.propAssume hp ha) Bf env env' hΓ hTy hp'
+      have hr := hAs (Lowers.propAssume hp ha) hp Bf env env' hΓ hTy hp'
       obtain ⟨N1, r1, hr1, hN1⟩ := halts_stable hO
         (iha Bf env env' hΓ hTy fuel hfn _ (peel_ok _ hv).choose_spec)
       refine ⟨N1, ?_⟩
@@ -4714,6 +4714,307 @@ theorem lowers_halts (H : BackHyps G O Ps P S C Cd CT) {Al : Asm} (hAl : Al.Le (
     · cases hv
     · cases hv
 
+/-- Where a lowered expression has a value at a lowered truth of assumptions `Al`, the expression
+of the input has a value, which it lowers to. -/
+theorem lowers_backA (H : BackHyps G O Ps P S C Cd CT) {Al : Asm} (hAl : Al.Le (asmC G O P))
+    (hLoc : Inox.FLocal.ALocal Al) (hAs : AsBack G O Ps P S C Cd CT Al) {Θ : List (Id × Ty)}
+    {Γ : Id → Option (Expr × LK)} {e e' : Expr} {k : LK} (h : Lowers (S.at Θ) Γ e e' k)
+    {B : Int} {env env' : Env} (hΓ : EnvOk G O P S.ctors C S.kinds Cd B Γ env env' CT)
+    (hTy : TyOk O Θ env) {m : Int} {w : Value} (hv : fevalA Al G O P m env' e' = .Ok w) :
+    ∃ n v, feval noGraph O Ps n env e = .Ok v ∧ Has S.kinds Cd k v ∧ VK S.ctors C k v w CT := by
+  obtain ⟨u, hu⟩ := peel_ok e' hv
+  obtain ⟨N, r, hr, hN⟩ := halts_stable H.hO
+    (lowers_halts H hAl hLoc hAs m.toNat h B env env' hΓ hTy m (Int.self_le_toNat m) u hu)
+  cases r with
+  | OutOfFuel => exact absurd rfl hr
+  | Stuck =>
+    obtain ⟨m0, hm0⟩ := H.stuck h B env env' hΓ hTy N (hN N (Int.le_refl _))
+    have h1 := hm0 (max m m0) (by omega)
+    have h2 := (Inox.FMono.feval_mono_allA H.hO hAl (show m ≤ max m m0 by omega)
+      (peelK k e') env').ok hu
+    rw [h1] at h2
+    cases h2
+  | Ok v =>
+    have hvN := hN (max N 0) (by omega)
+    obtain ⟨hHas, v', hVK, B', -, hB'⟩ := (H.both (max N 0).toNat h).1 B env env' hΓ hTy
+      (max N 0) (by omega) v hvN
+    have hw : w = v' := ok_unique_monoA H.hO hAl hv (fun f hf => hB' f (by omega))
+    subst hw
+    exact ⟨max N 0, v, hvN, hHas, hVK⟩
+
+/-- A lowered operand that isn't a proposition holds or fails as the operand of the input does. -/
+theorem truth_leaf (H : BackHyps G O Ps P S C Cd CT) {Al : Asm} (hAl : Al.Le (asmC G O P))
+    (hLoc : Inox.FLocal.ALocal Al) (hAs : AsBack G O Ps P S C Cd CT Al) {Θ : List (Id × Ty)}
+    {Γ : Id → Option (Expr × LK)} {e e' : Expr} (hf : Inox.FMono.propForm e = false)
+    (h : Lowers (S.at Θ) Γ e e' (propK e))
+    {B : Int} {env env' : Env} (hΓ : EnvOk G O P S.ctors C S.kinds Cd B Γ env env' CT)
+    (hTy : TyOk O Θ env) {m : Int} {b : Bool} (hb : ftruthA Al G O P m env' e' = .Ok b) :
+    ∃ n, ftruth noGraph O Ps n env e = .Ok b := by
+  have hk : propK e = .prim := by simp [propK, hf]
+  rw [hk] at h
+  -- the value of the lowered operand is that of the input, which is primitive
+  have back : ∀ w, fevalA Al G O P m env' e' = .Ok w →
+      ∃ n, feval noGraph O Ps n env e = .Ok w ∧ IsPrim w = true := by
+    intro w hw
+    obtain ⟨n, v, hv, hHas, hVK⟩ := lowers_backA H hAl hLoc hAs h hΓ hTy hw
+    cases hHas with
+    | prim hp =>
+    rw [vk_primLike_eq (by rfl) hp hVK]
+    exact ⟨n, hv, hp⟩
+  by_cases hf' : Inox.FMono.propForm e' = false
+  · rw [Inox.FMono.ftruthA_leaf _ _ _ _ _ _ hf'] at hb
+    cases hw : fevalA Al G O P m env' e' with
+    | Ok w =>
+      rw [hw] at hb
+      obtain ⟨n, hn, hp⟩ := back w hw
+      cases w <;> simp [Inox.FMono.leafT, IsPrim] at hb hp
+      subst hb
+      exact ⟨n, Inox.FMono.ftruth_of_bool hn⟩
+    | Stuck => rw [hw] at hb; cases hb
+    | OutOfFuel => rw [hw] at hb; cases hb
+  · -- a lowered proposition evaluates to a proposition, which isn't primitive
+    have hw : ∃ t penv, fevalA Al G O P m env' e' = .Ok (.PropV t penv) := by
+      cases e' <;> simp [Inox.FMono.propForm] at hf' <;> exact ⟨_, _, by rw [fevalA]⟩
+    obtain ⟨t, penv, hw⟩ := hw
+    obtain ⟨n, -, hp⟩ := back _ hw
+    simp [IsPrim] at hp
+
+theorem flat_prop {t : Expr} {es : List Expr} (h : flat t = some es) :
+    Inox.FMono.propForm t = false := by
+  cases t <;> first | rfl | (simp [flat] at h)
+
+theorem setArgs_prop {t : Expr} {es : List Expr} (h : setArgs t = some es) :
+    Inox.FMono.propForm t = false := by
+  cases t <;> first | rfl | (simp [setArgs] at h)
+
+set_option maxHeartbeats 4000000 in
+/-- A proposition of the input lowers to a proposition, of the kind `any`. -/
+theorem lowers_prop {S : LSig} {Γ : Id → Option (Expr × LK)} {e e' : Expr} {k : LK}
+    (h : Lowers S Γ e e' k) :
+    Inox.FMono.propForm e = true → k = .any ∧ Inox.FMono.propForm e' = true := by
+  induction h
+  all_goals intro hpf
+  all_goals try first
+    | (simp [Inox.FMono.propForm] at hpf; done)
+    | exact ⟨rfl, rfl⟩
+    | (cases ‹BvBin› <;> simp [BvBin.e, Inox.FMono.propForm] at hpf; done)
+    | (cases ‹BvUn› <;> simp [BvUn.e, Inox.FMono.propForm] at hpf)
+    | (cases ‹FpCmp› <;> simp [FpCmp.expr, Inox.FMono.propForm] at hpf)
+    | (cases ‹FPClass› <;> simp [fpClassExpr, Inox.FMono.propForm] at hpf)
+    | (cases ‹FpU› <;> simp [FpU.expr, Inox.FMono.propForm] at hpf)
+    | (cases ‹FpB› <;> simp [FpB.expr, Inox.FMono.propForm] at hpf)
+    | (cases ‹FpRU› <;> simp [FpRU.expr, Inox.FMono.propForm] at hpf)
+    | (cases ‹FpRB› <;> simp [FpRB.expr, Inox.FMono.propForm] at hpf)
+    | (cases ‹RoundingMode› <;> simp [rmExpr, Inox.FMono.propForm] at hpf)
+    | (rw [flat_prop ‹flat _ = some _›] at hpf; cases hpf)
+    | (rw [setArgs_prop ‹setArgs _ = some _›] at hpf; cases hpf)
+    | (rw [‹Inox.FMono.propForm _ = false›] at hpf; cases hpf)
+    | (have h2 := ‹Inox.FMono.propForm _ = true → _ ∧ _› hpf
+       simp [Inox.FMono.propForm] at h2
+       done)
+  case weaken k1 k2 h1 hs ih =>
+    obtain ⟨rfl, h2⟩ := ih hpf
+    cases k2 <;> simp [Sub] at hs ⊢
+    exact h2
+
+theorem leaf_or_any {k : LK} {e : Expr} (hk : k = propK e) :
+    (Inox.FMono.propForm e = false ∧ k = .prim) ∨ (Inox.FMono.propForm e = true ∧ k = .any) := by
+  unfold propK at hk
+  split at hk
+  · next hn => exact .inr ⟨hn, hk⟩
+  · next hn => exact .inl ⟨by simpa using hn, hk⟩
+
+theorem ftruth_up (hO : O.Sound) {n n' : Int} {env : Env} {e : Expr} {b : Bool}
+    (h : ftruth noGraph O Ps n env e = .Ok b) (hn : n ≤ n') :
+    ftruth noGraph O Ps n' env e = .Ok b :=
+  (Inox.FMono.ftruth_mono_allA hO (Asm.Le.refl _) hn e env).ok h
+
+set_option maxHeartbeats 4000000 in
+/-- Where a lowered proposition holds or fails at a lowered truth of assumptions `Al`, the
+proposition of the input does, when its quantifiers have a truth (`QD`). -/
+theorem truth_back (H : BackHyps G O Ps P S C Cd CT) {Al : Asm} (hAl : Al.Le (asmC G O P))
+    (hLoc : Inox.FLocal.ALocal Al) (hAs : AsBack G O Ps P S C Cd CT Al) {Θ : List (Id × Ty)}
+    {Γ : Id → Option (Expr × LK)} {e e' : Expr} {k : LK} (h : Lowers (S.at Θ) Γ e e' k) :
+    k = propK e → ∀ (B : Int) (env env' : Env), EnvOk G O P S.ctors C S.kinds Cd B Γ env env' CT →
+      TyOk O Θ env → QD O Ps env e → ∀ (m : Int) (b : Bool), ftruthA Al G O P m env' e' = .Ok b →
+        ∃ n, ftruth noGraph O Ps n env e = .Ok b := by
+  have hO := H.hO
+  have h0 := h
+  induction h
+  all_goals intro hk B env env' hΓ hTy hq m b hft
+  all_goals try first
+    | (refine truth_leaf H hAl hLoc hAs ?_ (hk ▸ h0) hΓ hTy hft; simp [Inox.FMono.propForm]; done)
+  -- the rules of a generic input: an input that isn't a proposition is an operand; one that is
+  -- has the kind `any`, which these rules don't give
+  all_goals try first
+    | (rcases leaf_or_any hk with ⟨hpf, -⟩ | ⟨hpt, hk'⟩
+       · exact truth_leaf H hAl hLoc hAs hpf (hk ▸ h0) hΓ hTy hft
+       · first
+           | (cases hk'; done)
+           | (have h2 := (lowers_prop h0 hpt).2
+              simp [Inox.FMono.propForm] at h2
+              done)
+           | (rw [setArgs_prop ‹setArgs _ = some _›] at hpt; cases hpt))
+  case weaken k1 k2 h1 hs ih =>
+    rcases leaf_or_any hk with ⟨hpf, -⟩ | ⟨hpt, -⟩
+    · exact truth_leaf H hAl hLoc hAs hpf (hk ▸ h0) hΓ hTy hft
+    · refine ih h1 ?_ B env env' hΓ hTy hq m b hft
+      rw [(lowers_prop h1 hpt).1]
+      simp [propK, hpt]
+  case forallQ ps ps' ks bd bd' hT hnr hbd ihb =>
+    cases hq with
+    | leaf hf => simp [Inox.FMono.propForm] at hf
+    | forall_ hne =>
+    obtain ⟨r, hr⟩ := Option.ne_none_iff_exists'.mp hne
+    have h2 := H.fa hT hnr hbd B env env' hΓ hTy r hr
+    simp only [ftruthA] at hft
+    split at hft
+    · next r' hr' =>
+      cases hft
+      have h3 := hAl.1 _ _ _ _ hr'
+      rw [h2] at h3
+      cases h3
+      exact ⟨0, by simp [ftruthA, hr]⟩
+    · cases hft
+  case propNot a a' ha iha =>
+    cases hq with
+    | leaf hf => simp [Inox.FMono.propForm] at hf
+    | not hqa =>
+    simp only [ftruthA] at hft
+    split at hft
+    · next b0 hb0 =>
+      cases hft
+      obtain ⟨n, hn⟩ := iha ha rfl B env env' hΓ hTy hqa m b0 hb0
+      exact ⟨n, by simp [ftruthA, hn]⟩
+    · cases hft
+    · cases hft
+  case propImplies a a' c c' ha hc iha ihc =>
+    cases hq with
+    | leaf hf => simp [Inox.FMono.propForm] at hf
+    | impl hqa hqc =>
+    simp only [ftruthA] at hft
+    split at hft
+    · next b0 hb0 =>
+      obtain ⟨n1, hn1⟩ := iha ha rfl B env env' hΓ hTy hqa m b0 hb0
+      split at hft
+      · next hbt =>
+        obtain ⟨n2, hn2⟩ := ihc hc rfl B env env' hΓ hTy hqc m b hft
+        refine ⟨max n1 n2, ?_⟩
+        simp [ftruthA, ftruth_up hO hn1 (Int.le_max_left n1 n2),
+          ftruth_up hO hn2 (Int.le_max_right n1 n2), hbt]
+      · next hbt =>
+        cases hft
+        exact ⟨n1, by simp [ftruthA, hn1, hbt]⟩
+    · cases hft
+    · cases hft
+  case propEquals a a' c c' ha hc iha ihc =>
+    cases hq with
+    | leaf hf => simp [Inox.FMono.propForm] at hf
+    | eq hqa hqc =>
+    simp only [ftruthA] at hft
+    split at hft
+    · next b0 hb0 =>
+      obtain ⟨n1, hn1⟩ := iha ha rfl B env env' hΓ hTy hqa m b0 hb0
+      split at hft
+      · next b1 hb1 =>
+        cases hft
+        obtain ⟨n2, hn2⟩ := ihc hc rfl B env env' hΓ hTy hqc m b1 hb1
+        refine ⟨max n1 n2, ?_⟩
+        simp [ftruthA, ftruth_up hO hn1 (Int.le_max_left n1 n2),
+          ftruth_up hO hn2 (Int.le_max_right n1 n2)]
+      · cases hft
+      · cases hft
+    · cases hft
+    · cases hft
+  case propIf c c' a a' d d' hc ha hd ihc iha ihd =>
+    cases hq with
+    | leaf hf => simp [Inox.FMono.propForm] at hf
+    | ite hqc hqa hqd =>
+    simp only [ftruthA] at hft
+    split at hft
+    · next b0 hb0 =>
+      obtain ⟨n1, hn1⟩ := ihc hc rfl B env env' hΓ hTy hqc m b0 hb0
+      split at hft
+      · next hbt =>
+        obtain ⟨n2, hn2⟩ := iha ha rfl B env env' hΓ hTy hqa m b hft
+        refine ⟨max n1 n2, ?_⟩
+        simp [ftruthA, ftruth_up hO hn1 (Int.le_max_left n1 n2),
+          ftruth_up hO hn2 (Int.le_max_right n1 n2), hbt]
+      · next hbt =>
+        obtain ⟨n2, hn2⟩ := ihd hd rfl B env env' hΓ hTy hqd m b hft
+        refine ⟨max n1 n2, ?_⟩
+        simp [ftruthA, ftruth_up hO hn1 (Int.le_max_left n1 n2),
+          ftruth_up hO hn2 (Int.le_max_right n1 n2), hbt]
+    · cases hft
+    · cases hft
+  case propAndNil =>
+    exact ⟨0, by simp only [ftruthA, ftruth_allA] at hft ⊢; exact hft⟩
+  case propAndCons a a' es es' ha hr iha ihr =>
+    cases hq with
+    | leaf hf => simp [Inox.FMono.propForm] at hf
+    | andCons hqa hqr =>
+    simp only [ftruthA, ftruth_allA] at hft
+    split at hft
+    · next b0 hb0 =>
+      obtain ⟨n1, hn1⟩ := iha ha rfl B env env' hΓ hTy hqa m b0 hb0
+      split at hft
+      · next hbt =>
+        obtain ⟨n2, hn2⟩ := ihr hr rfl B env env' hΓ hTy hqr m b (by simp only [ftruthA]; exact hft)
+        refine ⟨max n1 n2, ?_⟩
+        have hn2' := ftruth_up hO hn2 (Int.le_max_right n1 n2)
+        simp only [ftruthA] at hn2'
+        simp [ftruthA, ftruth_allA, ftruth_up hO hn1 (Int.le_max_left n1 n2), hbt, hn2']
+      · next hbt =>
+        cases hft
+        exact ⟨n1, by simp [ftruthA, ftruth_allA, hn1, hbt]⟩
+    · cases hft
+    · cases hft
+  case propOrNil =>
+    exact ⟨0, by simp only [ftruthA, ftruth_anyA] at hft ⊢; exact hft⟩
+  case propOrCons a a' es es' ha hr iha ihr =>
+    cases hq with
+    | leaf hf => simp [Inox.FMono.propForm] at hf
+    | orCons hqa hqr =>
+    simp only [ftruthA, ftruth_anyA] at hft
+    split at hft
+    · next b0 hb0 =>
+      obtain ⟨n1, hn1⟩ := iha ha rfl B env env' hΓ hTy hqa m b0 hb0
+      split at hft
+      · next hbt =>
+        cases hft
+        exact ⟨n1, by simp [ftruthA, ftruth_anyA, hn1, hbt]⟩
+      · next hbt =>
+        obtain ⟨n2, hn2⟩ := ihr hr rfl B env env' hΓ hTy hqr m b (by simp only [ftruthA]; exact hft)
+        refine ⟨max n1 n2, ?_⟩
+        have hn2' := ftruth_up hO hn2 (Int.le_max_right n1 n2)
+        simp only [ftruthA] at hn2'
+        simp [ftruthA, ftruth_anyA, ftruth_up hO hn1 (Int.le_max_left n1 n2), hbt, hn2']
+    · cases hft
+    · cases hft
+
+/-- The lowered truth of assumptions of any depth says that an assumption holds only where the
+assumption of the input holds: by induction on the depth, with `truth_back` at each node. -/
+theorem asBack_depth (H : BackHyps G O Ps P S C Cd CT) :
+    ∀ d : Depth, AsBack G O Ps P S C Cd CT (asmD G O P d) := by
+  intro d
+  induction d with
+  | zero =>
+    unfold AsBack
+    intro Θ Γ p p' a a' k h hp B env env' hΓ hTy hp'
+    simp [asmD] at hp'
+  | node g ih =>
+    unfold AsBack
+    intro Θ Γ p p' a a' k h hp B env env' hΓ hTy hp'
+    obtain ⟨m, hm⟩ := Inox.FMono.asmD_node_as_inv hp'
+    rw [Inox.FLocal.ftruth_capture (Inox.FLocal.asmD_local _)] at hm
+    obtain ⟨n, hn⟩ := truth_back H (Inox.FMono.asmD_le_asmC H.hO _) (Inox.FLocal.asmD_local _)
+      (ih (capture env' p') [] p' []) hp rfl B env env' hΓ hTy (H.assumeQ h B env env' hΓ hTy) m
+      true hm
+    exact (Inox.FMono.asmC_as_iff H.hO).2 ⟨n, hn⟩
+
+theorem asBack_asmC (H : BackHyps G O Ps P S C Cd CT) : AsBack G O Ps P S C Cd CT (asmC G O P) :=
+  asBack_depth H (dstar G O P)
+
 /-- Where a lowered expression has a value, the expression of the input has one, under partial
 functions: it halts (`lowers_halts`), and doesn't get stuck, where the lowered one would
 (`BackHyps.stuck`). Its value relates to the lowered one by `lowers_eval`. -/
@@ -4721,20 +5022,8 @@ theorem lowers_back (H : BackHyps G O Ps P S C Cd CT) {Θ : List (Id × Ty)}
     {Γ : Id → Option (Expr × LK)} {e e' : Expr} {k : LK} (h : Lowers (S.at Θ) Γ e e' k)
     {B : Int} {env env' : Env} (hΓ : EnvOk G O P S.ctors C S.kinds Cd B Γ env env' CT)
     (hTy : TyOk O Θ env) {m : Int} {v' : Value} (hv : feval G O P m env' e' = .Ok v') :
-    ∃ n v, feval noGraph O Ps n env e = .Ok v := by
-  obtain ⟨w, hw⟩ := peel_ok e' hv
-  obtain ⟨N, r, hr, hN⟩ := halts_stable H.hO
-    (lowers_halts H m.toNat h B env env' hΓ hTy m (Int.self_le_toNat m) w hw)
-  cases r with
-  | Ok v => exact ⟨N, v, hN N (Int.le_refl _)⟩
-  | OutOfFuel => exact absurd rfl hr
-  | Stuck =>
-    obtain ⟨m0, hm0⟩ := H.stuck h B env env' hΓ hTy N (hN N (Int.le_refl _))
-    have h1 := hm0 (max m m0) (by omega)
-    have h2 := (Inox.FMono.feval_mono_all (A := asmC G O P) (G := G) (P := P) H.hO
-      (show m ≤ max m m0 by omega) (peelK k e') env').ok hw
-    rw [h1] at h2
-    cases h2
+    ∃ n v, feval noGraph O Ps n env e = .Ok v ∧ Has S.kinds Cd k v ∧ VK S.ctors C k v v' CT :=
+  lowers_backA H (Asm.Le.refl _) Inox.FLocal.asmC_local (asBack_asmC H) h hΓ hTy hv
 
 end Back
 
