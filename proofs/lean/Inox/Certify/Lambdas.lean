@@ -5,6 +5,7 @@ import Inox.Joined.Valued
 import Inox.Rules.Complete
 import Inox.SameClosures
 import Inox.Rules.LamRule
+import Inox.TypedTerms.Symbols
 
 /-!
 # The lambdas of the query of a certificate
@@ -131,7 +132,7 @@ def _root_.Inox.Joined.LiftLam.code (l : LiftLam) (D : List Data) : LamCode wher
 /-- The term `u` has the value of a value of the type `T` in every model of the query: a term of the
 sort of a type without reals and functions, or a variable of the query. -/
 def capValB (D : List Data) (Γ : List (Id × Ty)) (T : Ty) (u : SmtTerm) : Bool :=
-  ((kind D T).isSome && noRealB T && realFreeB D && valueSortB u &&
+  ((kind D T).isSome && Inox.TypedTerms.noRealTy T && realFreeB D && valueSortB u &&
       decide (__smtx_typeof u = trT D T)) ||
     Γ.any fun z => decide (u = .UConst (nm z.1) (trT D T)) &&
       match Γ.lookup z.1 with
@@ -539,7 +540,8 @@ theorem capVal_spec {D : List Data} (hty : LogosTyping) (hD : dataCheck D = true
   rcases h with ⟨⟨⟨⟨hk, hnr⟩, hrf⟩, hv⟩, ht⟩ | ⟨z, -, hu, hz⟩
   · simp only [valueSortB, Bool.and_eq_true, Bool.not_eq_true', decide_eq_false_iff_not] at hv
     obtain ⟨h1, h2⟩ := hty.1 M u hw hv.1
-    exact typed_inv1 (dataOk_of_check hD) (realFree_of hrf) (fragTy_of_kind (foData_of_check hD) hk) (noRealB_sound hnr)
+    exact typed_inv1 (dataOk_of_check hD) (realFree_of hrf) (fragTy_of_kind (foData_of_check hD) hk)
+      (Inox.TypedTerms.noRealTy_sound hnr)
       (h1.trans ht) h2
   · split at hz
     · next T' hT' =>

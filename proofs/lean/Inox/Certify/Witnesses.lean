@@ -308,13 +308,15 @@ def argConsts : List SmtTerm → List LK → List Ty → Option (List ArgConst)
   | _, _, _ => none
 
 /-- The types of function values in the type `T`, `n` deep: `T`, and those of the parameters and of the
-results of a type of function values. -/
+results of a type of function values, and those of the components of tuples. -/
 def fnTysIn : Nat → Ty → List Ty
   | 0, _ => []
   | n + 1, T => match T with
     | .RefinementType _ U _ => fnTysIn n U
     | .FunctionType Ts U => T :: ((Ts ++ [U]).flatMap (fnTysIn n))
     | .PiType ps U => T :: ((param_types ps ++ [U]).flatMap (fnTysIn n))
+    | .TupleType Ts => Ts.flatMap (fnTysIn n)
+    | .SigmaType ps U => (param_types ps ++ [U]).flatMap (fnTysIn n)
     | _ => []
 
 /-- The types that the steps of `r` may say that a function value isn't of: those of the typing symbols,
@@ -390,6 +392,42 @@ def scriptEqs (r : TermSteps) : List (SmtTerm × SmtTerm) :=
     | .eq (.UConst n T) b => some (.UConst n T, b)
     | .eq a (.UConst n T) => some (a, .UConst n T)
     | _ => none
+
+/-- The fields that the script selects of the terms that it says equal to applications of
+constructors: the arguments of these. -/
+def selClauses (r : TermSteps) : List SmtTerm :=
+  let es := scriptEqs r
+  ((scriptTerms r).flatMap fun
+    | .Apply (.DtSel s d i j) x => es.filterMap fun (a, b) =>
+        let b := if a = x then b else a
+        match notSame x b, selArg s d i j b with
+        | some G, some t => some (Inox.TypedTerms.orAll G (.eq (.Apply (.DtSel s d i j) x) t))
+        | _, _ => none
+    | _ => []).filter fun c => decide (__smtx_typeof c = .Bool)
+
+/-- They hold in every model. -/
+theorem selClauses_hold (hty : LogosTyping) {r : TermSteps} {M : SmtModel} (hw : model_wf M) :
+    ∀ c ∈ selClauses r, __smtx_model_eval M c = .Boolean true := by
+  intro c hc
+  obtain ⟨hc, hb⟩ := List.mem_filter.mp hc
+  rw [decide_eq_true_eq] at hb
+  obtain ⟨t, -, hc⟩ := List.mem_flatMap.mp hc
+  split at hc
+  swap
+  · cases hc
+  next s d i j x =>
+  obtain ⟨⟨a, b⟩, -, hc⟩ := List.mem_filterMap.mp hc
+  simp only at hc
+  split at hc
+  swap
+  · cases hc
+  next G u hG hu =>
+  cases hc
+  refine Inox.TypedTerms.orAll_true hty hw hb ((notSame_ok hty hw hG).imp_right fun he => ?_)
+  have h1 := Inox.eval_selArg hty hw hu
+  simp only [__smtx_model_eval] at h1 ⊢
+  rw [he, h1]
+  exact Inox.Fresh.eval_eq_self _
 
 /-- The arguments that the steps of `r` name where a function value of one of the terms `ts` isn't of
 a type of `witTys`: those of the applications of the term, with the constants that may say
