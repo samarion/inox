@@ -450,7 +450,7 @@ def polyFnOk (C : Coverage) (d : Id × List Id × List Id × Expr × Expr) : Boo
         (C.sig.cmpArgs.isEmpty || !anyE isLam (fun _ => false) body)) &&
       c.types.all (fun p => decide (p.1 < top C) && tyEq p.2 (elemTy C.elems p.1) && tyEq (erase p.2) p.2 &&
         okTyC C p.2 && bagsIn C xs p.2 && tpsIn xs p.2) &&
-      genK C xs k && genKs C xs ks &&
+      c.types.all (fun p => !mentionsIn xs p.2) && genK C xs k && genKs C xs ks &&
       C.sig.funs.all fun e => e.1 != d.1 || (e.2.1.length == xs.length && e.2.1.all (· < top C) &&
         (match instKindsC C xs (e.2.1.map (elemTy C.elems)) (k :: ks) with
           | some l => kindsEq l (e.2.2.2 :: e.2.2.1)
@@ -492,16 +492,10 @@ noncomputable def polyQOk (C : Coverage) (f : Id) (is : List Nat) : Bool :=
   | some xs => match tparamElems C xs with
     | some js => match entryAt C.scopes f js with
       | some c => c.types.all fun p => !quantOf C (instBag C xs (is.map (elemsAt C)) p.1) ||
-          paramsAll (fun a => (xs.zip (is.map (quantOf C))).lookup a == some true) p.2
+          !mentionsIn xs p.2 || paramsAll (fun a => (xs.zip (is.map (quantOf C))).lookup a == some true) p.2
       | none => true
     | none => true
   | none => true
-
-/-- `polyQOk` at the elements that the instances of functions with type parameters make of the
-elements of the calls in their bodies. This is for now a hypothesis of the theorems on the instances;
-the closure by rank over the calls of the bodies is to give it. -/
-def PolyQClosed (C : Coverage) : Prop :=
-  ∀ (g : Id) (is : List Nat) (xs : List Id) (us : List Ty), polyQOk C g (is.map (instBag C xs us)) = true
 
 /-- The entry of a function with type parameters at the elements `is`, where the coverage has none. -/
 noncomputable def polyFuns (C : Coverage) (f : Id) (is : List Nat) : Option (List Kind × Kind) :=
