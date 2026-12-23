@@ -63,15 +63,11 @@ admits in `P0`. -/
 theorem not_typesDet (hO : O.SoundRest) (ha : O.admits P0 T0 f0 = true) : ¬TypesDet O P0 :=
   fun hD => not_wf_terminates (.Env [] []) (hD.fn (E := []) kn_T0 (admitted_f0 hO ha)).2.1
 
-/-- An oracle that admits every closure, as `Oracle.TypingWF` asks, doesn't determine the
-questions of the types of the closures that it admits in `P0`. -/
-theorem not_typingWF_typesDet (hO : O.SoundRest) (hT : O.TypingWF P0) : ¬TypesDet O P0 :=
-  not_typesDet hO (hT.admits _ _)
-
-/-- The hypotheses `∀ P, O.TypingWF P` and `∀ P, TypesDet O P` of `certifyTotal_sound` never hold
-together. -/
-theorem not_all_typingWF_typesDet (hO : O.SoundRest) :
-    ¬((∀ P, O.TypingWF P) ∧ ∀ P, TypesDet O P) :=
-  fun ⟨hT, hD⟩ => not_typingWF_typesDet hO (hT P0) (hD P0)
+/-- An oracle that admits every closure doesn't determine the questions of the types of the
+closures that it admits in `P0`: no oracle admitting every closure meets `TypesDet` at every
+program, which is why `Oracle.TypingWF` asks only for the closures of `AdmitNeed`. -/
+theorem not_all_admits_typesDet (hO : O.SoundRest) :
+    ¬((∀ P t v, O.admits P t v = true) ∧ ∀ P, TypesDet O P) :=
+  fun ⟨hA, hD⟩ => not_typesDet hO (hA _ _ _) (hD P0)
 
 end Inox.Joined

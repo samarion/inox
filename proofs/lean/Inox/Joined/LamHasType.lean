@@ -67,7 +67,7 @@ the result, and it is congruent. -/
 theorem typed_of_tcv_fun (hO : O.Sound) (hTW : O.TypingWF P) {Ts : List Ty} {U : Ty}
     (hTs : tcvTys (pSs P) (tcvSorts (pCs P) (pSs P)) Ts = true) (hE1 : erase_all Ts = Ts) (hE2 : erase U = U)
     (E : List Binding) {ps : List Param} {b : Expr} {e : Env}
-    (h : TCV O P (.FunctionType Ts U) (.ClosureV ps b e))
+    (h : TCV O P (.FunctionType Ts U) (.ClosureV ps b e)) (hN : O.AdmitNeed P (.ClosureV ps b e))
     (hr : ∀ r, TCV O P U r → O.DetC QEquiv.SQ (.has_type P (.Env [] E) r U) true)
     (hterm : O.DetC QEquiv.SQ (.function_terminates P (.Env [] E) (.ClosureV ps b e) Ts) true)
     (hcg : O.congruent P (.ClosureV ps b e) = true) :
@@ -109,7 +109,7 @@ theorem typed_of_tcv_fun (hO : O.Sound) (hTW : O.TypingWF P) {Ts : List Ty} {U :
   have hadm' : admissible O (.Program fs cs ss is eqs ft) (O.resolve [] (.FunctionType Ts U))
       (.ClosureV ps b e) = true := by rw [Inox.Bridge.resolve_empty hO]; exact hadm
   exact hTW.step fun qa hqa => by
-    simp only [Oracle.rhsWith, hTW.admitted, henv, hadm', hps, hqa.2 _ _ htd,
+    simp only [Oracle.rhsWith, hTW.admitted _ _ _ _ hN, henv, hadm', hps, hqa.2 _ _ htd,
       hqa.2 _ _ hterm, hqa.2 _ _ (hTW.true_detC (.congruent _ (.ClosureV ps b e))
         (by simp [Question.IsExt]) hcg), decide_true,
       Bool.and_self]

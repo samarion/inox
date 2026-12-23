@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Founded
+import Inox.Semantics
+import Lean.Elab.Tactic
 
 /-!
 # Expressions and values without assumptions of propositions
@@ -266,5 +267,173 @@ theorem noAsmFree_eq (S : Id → Bool) (e : Expr) : ∀ (seen : List Id) (bs : L
   | seen, .Binding y v :: bs => by
     rw [noAsmFree, trim_vars, noAsmFree_eq S e (y :: seen) bs]
     split <;> simp [noAsmBs, *]
+
+/-! ## More safe names keep expressions and values safe -/
+
+section Mono
+variable {S S' : Id → Bool}
+
+theorem noAsmL_of_mono (H : ∀ e ∈ es, noAsm S e = true → noAsm S' e = true) :
+    ∀ {es' : List Expr}, es' = es → noAsmL S es' = true → noAsmL S' es' = true
+  | [], _, _ => by simp [noAsmL]
+  | e :: es', he, h => by
+    subst he
+    simp only [noAsmL, Bool.and_eq_true] at h ⊢
+    exact ⟨H e (by simp) h.1, noAsmL_of_mono (es := es') (fun x hx => H x (by simp [hx])) rfl h.2⟩
+
+theorem noAsmE_of_mono (H : ∀ a b, ExprPair.ExprPair a b ∈ es →
+      (noAsm S a = true → noAsm S' a = true) ∧ (noAsm S b = true → noAsm S' b = true)) :
+    ∀ {es' : List ExprPair}, es' = es → noAsmE S es' = true → noAsmE S' es' = true
+  | [], _, _ => by simp [noAsmE]
+  | .ExprPair a b :: es', he, h => by
+    subst he
+    simp only [noAsmE, Bool.and_eq_true] at h ⊢
+    have H1 := H a b (by simp)
+    exact ⟨⟨H1.1 h.1.1, H1.2 h.1.2⟩,
+      noAsmE_of_mono (es := es') (fun x y hx => H x y (by simp [hx])) rfl h.2⟩
+
+open Lean Elab Tactic Meta in
+/-- Splits the conjunctions of the hypotheses. -/
+local elab "split_hyps" : tactic => do
+  for _ in [0:6] do
+    withMainContext do
+      for ldecl in (← getLCtx) do
+        if ldecl.isImplementationDetail then continue
+        let ty ← instantiateMVars ldecl.type
+        if ty.isAppOfArity ``And 2 then
+          let fv ← Term.exprToSyntax (mkFVar ldecl.fvarId)
+          try evalTactic (← `(tactic| obtain ⟨_, _⟩ := $fv)) catch _ => pure ()
+
+set_option hygiene false in
+open Lean Elab Tactic Meta in
+/-- Turns each hypothesis `noAsm S x = true` (or of a list, or of entries, or `S f = true`) into
+the one of `S'`, by `ih`, the size `hs` and `hS`. -/
+local elab "mono_hyps" : tactic => withMainContext do
+  for ldecl in (← getLCtx) do
+    if ldecl.isImplementationDetail then continue
+    let ty ← instantiateMVars ldecl.type
+    let some (_, lhs, _) := ty.eq? | continue
+    let fv ← Term.exprToSyntax (mkFVar ldecl.fvarId)
+    if lhs.isAppOfArity ``Inox.Semantics.noAsm 2 then
+      try evalTactic (← `(tactic| have := ih _ (by simp at hs; omega) $fv)) catch _ => pure ()
+    else if lhs.isAppOfArity ``Inox.Semantics.noAsmL 2 then
+      try evalTactic (← `(tactic| have := noAsmL_of_mono (fun e he h => ih e (by
+        have := List.sizeOf_lt_of_mem he; simp at hs; omega) h) rfl $fv)) catch _ => pure ()
+    else if lhs.isAppOfArity ``Inox.Semantics.noAsmE 2 then
+      try evalTactic (← `(tactic| have := noAsmE_of_mono (fun a b he =>
+        have := List.sizeOf_lt_of_mem he
+        ⟨ih a (by simp at hs this; omega), ih b (by simp at hs this; omega)⟩) rfl $fv))
+      catch _ => pure ()
+    else
+      try evalTactic (← `(tactic| have := hS _ $fv)) catch _ => pure ()
+
+theorem noAsm_mono_k (hS : ∀ x, S x = true → S' x = true) :
+    ∀ n (e : Expr), sizeOf e < n → noAsm S e = true → noAsm S' e = true
+  | 0, _, hs, _ => absurd hs (Nat.not_lt_zero _)
+  | n + 1, e, hs, h => by
+    have ih := noAsm_mono_k hS n
+    cases e <;> simp only [noAsm, Bool.and_eq_true] at h ⊢ <;> split_hyps <;> mono_hyps <;>
+      simp_all
+
+/-- More safe names keep an expression safe. -/
+theorem noAsm_mono (hS : ∀ x, S x = true → S' x = true) {e : Expr} (h : noAsm S e = true) :
+    noAsm S' e = true :=
+  noAsm_mono_k hS _ e (Nat.lt_succ_self _) h
+
+mutual
+theorem noAsmV_mono (hS : ∀ x, S x = true → S' x = true) :
+    ∀ v : Value, noAsmV S v = true → noAsmV S' v = true
+  | .TupleV xs, h => by simp only [noAsmV] at h ⊢; exact noAsmVs_mono hS xs h
+  | .ClosureV ps b (.Env _ bs), h => by
+    simp only [noAsmV, Bool.or_eq_true, Bool.and_eq_true] at h ⊢
+    exact h.imp id fun h => ⟨noAsm_mono hS h.1, noAsmFree_mono hS b _ bs h.2⟩
+  | .SetV _ xs, h => by simp only [noAsmV] at h ⊢; exact noAsmVs_mono hS xs h
+  | .BagV _ xs, h => by simp only [noAsmV] at h ⊢; exact noAsmBag_mono hS xs h
+  | .MapV _ _ xs d, h => by
+    simp only [noAsmV, Bool.and_eq_true] at h ⊢
+    exact ⟨noAsmMap_mono hS xs h.1, noAsmV_mono hS d h.2⟩
+  | .ADTV _ _ xs, h => by simp only [noAsmV] at h ⊢; exact noAsmVs_mono hS xs h
+  | .IntV _, _ | .BoolV _, _ | .UnitV, _ | .CharV _, _ | .RealV _ _, _ | .StringV _, _
+  | .BVV _ _ _, _ | .FPV _ _ _, _ | .RoundingModeV _, _ | .GenericV _ _, _ | .PropV _ _, _ => by
+    simp [noAsmV]
+theorem noAsmVs_mono (hS : ∀ x, S x = true → S' x = true) :
+    ∀ xs : List Value, noAsmVs S xs = true → noAsmVs S' xs = true
+  | [], _ => by simp [noAsmVs]
+  | x :: xs, h => by
+    simp only [noAsmVs, Bool.and_eq_true] at h ⊢
+    exact ⟨noAsmV_mono hS x h.1, noAsmVs_mono hS xs h.2⟩
+theorem noAsmFree_mono (hS : ∀ x, S x = true → S' x = true) (e : Expr) :
+    ∀ (seen : List Id) (bs : List Binding), noAsmFree S e seen bs = true →
+      noAsmFree S' e seen bs = true
+  | _, [], _ => by simp [noAsmFree]
+  | seen, .Binding y v :: bs, h => by
+    simp only [noAsmFree, Bool.and_eq_true] at h ⊢
+    refine ⟨?_, noAsmFree_mono hS e (y :: seen) bs h.2⟩
+    split
+    · next hc => exact noAsmV_mono hS v (by simpa [hc] using h.1)
+    · rfl
+theorem noAsmBag_mono (hS : ∀ x, S x = true → S' x = true) :
+    ∀ xs : List BagEntry, noAsmBag S xs = true → noAsmBag S' xs = true
+  | [], _ => by simp [noAsmBag]
+  | .BagEntry v _ :: xs, h => by
+    simp only [noAsmBag, Bool.and_eq_true] at h ⊢
+    exact ⟨noAsmV_mono hS v h.1, noAsmBag_mono hS xs h.2⟩
+theorem noAsmMap_mono (hS : ∀ x, S x = true → S' x = true) :
+    ∀ xs : List MapEntry, noAsmMap S xs = true → noAsmMap S' xs = true
+  | [], _ => by simp [noAsmMap]
+  | .MapEntry k v :: xs, h => by
+    simp only [noAsmMap, Bool.and_eq_true] at h ⊢
+    exact ⟨⟨noAsmV_mono hS k h.1.1, noAsmV_mono hS v h.1.2⟩, noAsmMap_mono hS xs h.2⟩
+end
+
+theorem invOk_mono (hS : ∀ x, S x = true → S' x = true) {ss : List ADTSort} {s : Id}
+    (h : invOk S ss s = true) : invOk S' ss s = true := by
+  unfold invOk at h ⊢
+  split at h <;> simp_all
+
+end Mono
+
+open Classical in
+/-- The names of every set of safe names: the greatest one (`safeIn_safeAll`, `le_safeAll`). -/
+noncomputable def safeAll (P : Program) (f : Id) : Bool := decide (∃ S, SafeIn S P ∧ S f = true)
+
+theorem le_safeAll {S : Id → Bool} {P : Program} (h : SafeIn S P) {f : Id} (hf : S f = true) :
+    safeAll P f = true := by
+  simp only [safeAll, decide_eq_true_eq]; exact ⟨S, h, hf⟩
+
+/-- The union of the sets of safe names is safe. -/
+theorem safeIn_safeAll : ∀ P : Program, SafeIn (safeAll P) P
+  | .Program fs cs ss is eqs ft => by
+    have hm : ∀ {f}, safeAll (.Program fs cs ss is eqs ft) f = true →
+        ∃ S, SafeIn S (.Program fs cs ss is eqs ft) ∧ S f = true := fun h => by
+      simpa [safeAll] using h
+    have hle : ∀ {S}, SafeIn S (.Program fs cs ss is eqs ft) → ∀ x, S x = true →
+        safeAll (.Program fs cs ss is eqs ft) x = true := fun h _ hx => le_safeAll h hx
+    simp only [SafeIn, safeOk, Bool.and_eq_true, List.all_eq_true]
+    refine ⟨⟨fun fd hfd => ?_, fun i hi => ?_⟩, fun c hc => ?_⟩
+    · obtain ⟨f, _, _, _, _, b⟩ := fd
+      simp only [Bool.or_eq_true, Bool.not_eq_true']
+      cases hf : safeAll (.Program fs cs ss is eqs ft) f
+      · exact .inl rfl
+      · obtain ⟨S, hS, hSf⟩ := hm hf
+        have := (List.all_eq_true.mp (by simp only [SafeIn, safeOk, Bool.and_eq_true] at hS; exact hS.1.1)) _ hfd
+        simp only [hSf, Bool.not_true, Bool.false_or] at this
+        exact .inr (noAsm_mono (hle hS) this)
+    · obtain ⟨f, _, _, b⟩ := i
+      simp only [Bool.or_eq_true, Bool.not_eq_true']
+      cases hf : safeAll (.Program fs cs ss is eqs ft) f
+      · exact .inl rfl
+      · obtain ⟨S, hS, hSf⟩ := hm hf
+        have := (List.all_eq_true.mp (by simp only [SafeIn, safeOk, Bool.and_eq_true] at hS; exact hS.1.2)) _ hi
+        simp only [hSf, Bool.not_true, Bool.false_or] at this
+        exact .inr (noAsm_mono (hle hS) this)
+    · obtain ⟨c, s, _⟩ := c
+      simp only [Bool.or_eq_true, Bool.not_eq_true']
+      cases hf : safeAll (.Program fs cs ss is eqs ft) c
+      · exact .inl rfl
+      · obtain ⟨S, hS, hSf⟩ := hm hf
+        have := (List.all_eq_true.mp (by simp only [SafeIn, safeOk, Bool.and_eq_true] at hS; exact hS.2)) _ hc
+        simp only [hSf, Bool.not_true, Bool.false_or] at this
+        exact .inr (invOk_mono (hle hS) this)
 
 end Inox.Semantics

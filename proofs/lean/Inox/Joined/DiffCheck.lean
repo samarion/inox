@@ -52,6 +52,12 @@ theorem hasValue_typed {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.Typing
   let ⟨n, _, hn⟩ := List.any_eq_true.mp h
   inhabited_typed hO hTW n T hn
 
+/-- `hasValue_typed`, with a value that the oracle needs to admit. -/
+theorem hasValue_typedR {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) (T : Ty)
+    (h : hasValue (pCs P) (pSs P) T = true) : ∃ v, InhabR O P false T v :=
+  let ⟨n, _, hn⟩ := List.any_eq_true.mp h
+  inhabitedR_typed hO hTW n false T hn
+
 /-- The definition `d` is of `diffTyCheck`, of variables that the input says differ or whose
 parameters are of types that have values. -/
 def diffStepCheckP [ByResults] (R : InputRead) (d : DiffDef) : Bool :=
@@ -207,7 +213,7 @@ theorem diffsOkP_of_check [ByResults] {O : Oracle} (hO : O.Sound) (hEC : O.ExtCo
       obtain ⟨n, fv, gv, h1, h2, h3, h4, h5, h6⟩ := hfg vs hs bs hbs
       refine ⟨n, fv, gv, h1, h2, h3, h4, hin.imp h5 fun hi => ?_, h6⟩
       obtain ⟨ys, -, hys, -⟩ := inhab_list (r := false) hTW
-        (fun T h => (hasValue_typed hO hTW T h).imp fun _ h => ⟨h, by simp⟩) d.Ts
+        (fun T h => hasValue_typedR hO hTW T h) d.Ts
         (List.all_eq_true.mpr hi)
       exact ⟨ys, (argsVal_toldR hO hTW (fun on => (hR on).told) hTs ys).1 (hTW.detC _ _ (hys []))⟩
 

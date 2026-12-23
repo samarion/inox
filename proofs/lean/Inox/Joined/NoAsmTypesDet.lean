@@ -6,7 +6,7 @@ import Inox.Joined.NoAsmEval
 # The types of closures without assumptions are determined
 
 An oracle that admits exactly the closures without reachable assumptions (`noAsmV` of the safe
-names of the program, `safeFns`) determines the questions of the types of the closures that it
+names of the program, `safeAll`) determines the questions of the types of the closures that it
 admits (`typesDet_noAsm`), in every program.
 
 The typing of a value at a type of `knTy` is determined (`knOk`), and where it is determined to
@@ -535,7 +535,7 @@ theorem same_upto_with_eq (qa : Question → Bool) :
 /-! ## Types of `knTy` -/
 
 /-- The safe names of the program. -/
-abbrev Sf (P : Program) : Id → Bool := ((safeFns P).contains ·)
+noncomputable abbrev Sf (P : Program) : Id → Bool := safeAll P
 
 /-- The typing of values at `T` is determined, and where it holds the value is of type-checked
 closures without assumptions. -/
@@ -578,9 +578,9 @@ answers. -/
 theorem apply_eq {f : Value} (hf : noAsmV (Sf P) f = true) {xs : List Value}
     (hx : noAsmVs (Sf P) xs = true) (qa qa' : Question → Bool) (g : Bool) (n : Int) :
     apply_with O qa P g n f xs = apply_with O qa' P g n f xs := by
-  have h1 := apply_with_noAsm_le (qa := qa) (qa' := qa') (g := g) hO (safeIn_safeFns P)
+  have h1 := apply_with_noAsm_le (qa := qa) (qa' := qa') (g := g) hO (safeIn_safeAll P)
     (Int.le_refl n) hf hx
-  have h2 := apply_with_noAsm_le (qa := qa') (qa' := qa) (g := g) hO (safeIn_safeFns P)
+  have h2 := apply_with_noAsm_le (qa := qa') (qa' := qa) (g := g) hO (safeIn_safeAll P)
     (Int.le_refl n) hf hx
   rcases h1 with h1 | h1
   · rcases h2 with h2 | h2
@@ -688,8 +688,8 @@ theorem fnOk {Ts : List Ty} {U : Ty} (hEr : erase (.FunctionType Ts U) = .Functi
       intro m x y hx hy
       have tx := apply_with_tcv hO _ hft tv hx
       have ty := apply_with_tcv hO _ hft tw hy
-      have nx := apply_with_noAsmV hO.toSoundRest (safeIn_safeFns P) hfn nv hx
-      have ny := apply_with_noAsmV hO.toSoundRest (safeIn_safeFns P) hfn nw hy
+      have nx := apply_with_noAsmV hO.toSoundRest (safeIn_safeAll P) hfn nv hx
+      have ny := apply_with_noAsmV hO.toSoundRest (safeIn_safeAll P) hfn nw hy
       simp only [same_upto_with_eq]
       exact ⟨fun h n => hsU qa _ hqa Oracle.consistent_detAnswer n x y tx ty nx ny (h n),
         fun h n => hsU _ qa Oracle.consistent_detAnswer hqa n x y tx ty nx ny (h n)⟩
@@ -797,8 +797,8 @@ theorem sameOk_fn {Ts : List Ty} {U : Ty} (hTs : ∀ T ∈ Ts, KnOk O P T) (hU :
       rw [← Inox.QEquiv.apply_with_eq] at hx hy
       exact hU qa qa' hqa hqa' (n - 1) x y (apply_with_tcv hO qa ha tv hx)
         (apply_with_tcv hO qa hb tv hy)
-        (apply_with_noAsmV hO.toSoundRest (safeIn_safeFns P) na nv hx)
-        (apply_with_noAsmV hO.toSoundRest (safeIn_safeFns P) nb nv hy) hs
+        (apply_with_noAsmV hO.toSoundRest (safeIn_safeAll P) na nv hx)
+        (apply_with_noAsmV hO.toSoundRest (safeIn_safeAll P) nb nv hy) hs
   · exact same_zero (by omega) _ _
 
 /-- The typing of values at a type of `knTy` is determined, and values of type-checked closures
@@ -833,7 +833,7 @@ end
 /-- An oracle that admits exactly the closures without reachable assumptions determines the
 questions of the types of the closures that it admits, in every program. -/
 theorem typesDet_noAsm (hO : O.Sound)
-    (hA : ∀ t v, O.admits P t v = noAsmV ((safeFns P).contains ·) v) : TypesDet O P where
+    (hA : ∀ t v, O.admits P t v = noAsmV (safeAll P) v) : TypesDet O P where
   fn {Ts U f E} hk hf := by
     have hk' := hk
     simp only [Kn, knTy, Bool.and_eq_true, knTys_iff] at hk'

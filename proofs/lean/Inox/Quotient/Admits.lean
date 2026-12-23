@@ -59,13 +59,12 @@ theorem baseAdmitting_respects : (baseAdmitting a).Respects :=
       · simp [respects_admits, baseAdmitting, ha P t v w e]
       · simp [respects_admits, e]⟩
 
-theorem admitting_typingWF {P : Program} (hP : ∀ t v, a P t v = true) :
-    (admitting a).TypingWF P := by
+/-- The oracle is determined as `Oracle.TypingDet` says, whatever closures it admits. -/
+theorem admitting_typingDet : (admitting a).TypingDet := by
   have hrhs := rhs_sq (baseAdmitting_soundRest (a := a)) (baseAdmitting_respects ha)
   have hans : (admitting a).answer = (baseAdmitting a).detCAnswer SQ := by
     rw [admitting, Oracle.answer_withAnswers]
   constructor
-  case admits => exact hP
   case rhs_sq => rw [admitting, Oracle.rhsWith_withAnswers]; exact hrhs
   case respecting => rw [hans]; exact Oracle.detCAnswer_respecting sq_equivalence hrhs
   case detC =>
@@ -80,8 +79,16 @@ theorem admitting_typingWF {P : Program} (hP : ∀ t v, a P t v = true) :
     · next he => exact h ▸ he.choose_spec
     · cases h
 
-theorem admitting_sound {P : Program} (hP : ∀ t v, a P t v = true) : (admitting a).Sound :=
-  (admitting_typingWF ha hP).toSound (Oracle.soundRest_withAnswers baseAdmitting_soundRest _)
+theorem admitting_typingWF {P : Program} (hP : ∀ t v, a P t v = true) :
+    (admitting a).TypingWF P :=
+  { admitting_typingDet ha with admits_iff := Oracle.admits_iff_of_all (O := admitting a) hP }
+
+/-- The oracle is sound, whatever closures it admits. -/
+theorem admitting_sound_det : (admitting a).Sound :=
+  (admitting_typingDet ha).toSound (Oracle.soundRest_withAnswers baseAdmitting_soundRest _)
+
+theorem admitting_sound {P : Program} (_hP : ∀ t v, a P t v = true) : (admitting a).Sound :=
+  admitting_sound_det ha
 
 end
 
