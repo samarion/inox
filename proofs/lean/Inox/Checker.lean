@@ -386,9 +386,14 @@ members of the classes that the calls are (see `Ref.CallRepresentation` in Inox)
 functions are the identity on the classes of the session. -/
 structure Facts where
   blockers : Std.HashMap String Sexp := {}
+  /-- The blockers that the `Enables` rules of a blocker say hold where it does. -/
+  enabled : Std.HashMap String (List Sexp) := {}
+  /-- The blockers that enable a blocker, which only holds where one of them does. -/
+  enablers : Std.HashMap String (List Sexp) := {}
   /-- Each equation holds where all its guards do, such as the equation of the result of a call
-  that may fail, which holds where its path does and the call doesn't fail. -/
-  equations : List (List Sexp × Sexp × Sexp) := []
+  that may fail, which holds where its path does and the call doesn't fail. Its sides are followed
+  by what they are `normalized`. -/
+  equations : List (List Sexp × (Sexp × Sexp) × Sexp × Sexp) := []
   representations : Std.HashMap String String := {}
   classFunctions : Std.HashSet String := {}
 
@@ -409,18 +414,28 @@ partial def normalized (f : Facts) : Sexp → Sexp
   | .expr items => .expr (items.map f.normalized)
   | a => a
 
-/-- `b` entails `x`: `x` is `b`, or a literal of what `b` is the conjunction of, or the
-conjunction of literals that `b` entails. -/
-partial def entails (f : Facts) (b x : Sexp) (depth : Nat := 0) : Bool :=
-  depth < 64 && (b == x ||
-    (match b with
-      | .atom a => match f.blockers.get? a with
-        | some (.expr (.atom "and" :: bs)) => bs.any (f.entails · x (depth + 1))
-        | _ => false
-      | _ => false) ||
+/-- What holds where the literals `bs` do, with `seen`: the literals of the conjunctions that they
+are, the blockers that they enable, and the only blockers that enable them. -/
+partial def implied (f : Facts) (seen : Std.HashSet String) : List Sexp → Std.HashSet String
+  | [] => seen
+  | b :: bs =>
+    let t := text b
+    if seen.contains t then f.implied seen bs else
+      let literals := match f.blockers.get? t with
+        | some (.expr (.atom "and" :: ls)) => ls
+        | _ => []
+      let enablers := match f.enablers.get? t with
+        | some [e] => [e]
+        | _ => []
+      f.implied (seen.insert t) (literals ++ (f.enabled.get? t).getD [] ++ enablers ++ bs)
+
+/-- `x` holds where all of `holding` do: it is one of them, or the conjunction of literals that hold
+there. -/
+partial def holdsIn (f : Facts) (holding : Std.HashSet String) (x : Sexp) (depth : Nat := 0) : Bool :=
+  depth < 64 && (holding.contains (text x) ||
     (match x with
       | .atom a => match f.blockers.get? a with
-        | some (.expr (.atom "and" :: xs)) => xs.all (f.entails b · (depth + 1))
+        | some (.expr (.atom "and" :: xs)) => xs.all (f.holdsIn holding · (depth + 1))
         | _ => false
       | _ => false))
 
@@ -434,15 +449,19 @@ partial def negated (f : Facts) (b : Sexp) (depth : Nat := 0) : List Sexp :=
   | _ => []
 
 def disjoint (f : Facts) (b1 b2 : Sexp) : Bool :=
-  (f.negated b1).any (f.entails b2 ·) || (f.negated b2).any (f.entails b1 ·)
+  let shown (b b' : Sexp) := match f.negated b with
+    | [] => false
+    | ls => let holding := f.implied {} [b']; ls.any (f.holdsIn holding ·)
+  shown b1 b2 || shown b2 b1
 
 /-- The facts show that `witness` is `value` where `blocker` holds, without the facts that
 mention `symbol`, which the instance defines. -/
 def shows (f : Facts) (witness value : Sexp) (blocker : Option Sexp) (symbol : String) : Bool := Id.run do
   let target := text (f.normalized value)
-  let usable := f.equations.filterMap fun (gs, l, r) =>
-    if gs.all (fun g => blocker.any (f.entails · g)) && !Lowering.Tables.mentionsAtom symbol l &&
-      !Lowering.Tables.mentionsAtom symbol r then some (f.normalized l, f.normalized r) else none
+  let holding := f.implied {} blocker.toList
+  let usable := f.equations.filterMap fun (gs, (l, r), sides) =>
+    if gs.all (f.holdsIn holding ·) && !Lowering.Tables.mentionsAtom symbol l &&
+      !Lowering.Tables.mentionsAtom symbol r then some sides else none
   let start := f.normalized witness
   let mut seen : Std.HashSet String := Std.HashSet.emptyWithCapacity.insert (text start)
   let mut frontier := [start]
@@ -466,9 +485,17 @@ define a symbol. -/
 def Facts.make (clauses : Array Sexp) (defining : Array Bool) (session : Array Lowering.Entry)
     (ruleLines : List Sexp) : Check Facts := do
   let mut blockers : Std.HashMap String Sexp := {}
+  let mut enabled : Std.HashMap String (List Sexp) := {}
+  let mut enablers : Std.HashMap String (List Sexp) := {}
   let mut equations : Array (List Sexp × Sexp × Sexp) := #[]
   for line in ruleLines do
     match line with
+    | .expr (.atom "Enables" :: _ :: is) =>
+      for i in is do
+        if let .expr [.atom "=>", b, target] := clauses[← index i clauses.size "the script"]! then
+          enabled := enabled.insert (text b) (target :: (enabled.get? (text b)).getD [])
+          let bs := (enablers.get? (text target)).getD []
+          if !bs.contains b then enablers := enablers.insert (text target) (b :: bs)
     | .expr (.atom kind :: .expr (.atom "args" :: _) :: rest) =>
       let (template, indices) := match rest with
         | .expr (.atom "instance" :: t :: _) :: is => (some t, is)
@@ -494,10 +521,12 @@ def Facts.make (clauses : Array Sexp) (defining : Array Bool) (session : Array L
     if e.kind == "call-representation" then
       (functions.find? fun g => g.descriptions == e.descriptions && g.sort == e.sort).map (e.name, ·.name)
     else none
-  pure { blockers, equations := equations.toList,
-         representations := Std.HashMap.ofList representations,
-         classFunctions := Std.HashSet.ofList (session.toList.filterMap fun e =>
-           if e.kind == "quotient-class" then some e.name else none) }
+  let facts : Facts :=
+    { blockers, enabled, enablers, representations := Std.HashMap.ofList representations,
+      classFunctions := Std.HashSet.ofList (session.toList.filterMap fun e =>
+        if e.kind == "quotient-class" then some e.name else none) }
+  pure { facts with equations := equations.toList.map fun (gs, l, r) =>
+    (gs, (l, r), facts.normalized l, facts.normalized r) }
 
 /-- `m` is the typing of a value, `((as typing!0 T) mode x)`, or the inhabitedness of a type,
 `(as inhabited!0 T)`: an application of a marker of Inox's typings. -/
