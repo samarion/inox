@@ -287,7 +287,7 @@ theorem quot_model (hO : O.Sound) (hty : Inox.Extend.LogosTyping) (hTW : O.Typin
     (hvG : ∀ p ∈ R.vars, isFunArrow p.2 = false → GT (erase p.2))
     (hRO : RepsOfTy R.ctors R.sorts GT
       (chosenRep O R.program (fieldShapes R.program) (LinkRep E O R.program)))
-    (hRT : RepsTyped O R.program L.μ
+    (hRT : RepsTyped O R.program (L.μ.map fun p => (unRich p.1, p.2))
       (chosenRep O R.program (fieldShapes R.program) (LinkRep E O R.program)))
     (hA : QuotientAssumption (LinkRep E O R.program) O R.program (fieldShapes R.program)
       (fun _ => none) (R.vars.map fun p => (p.1, R.tyOf p.1 p.2)) R.final F I)
@@ -326,7 +326,7 @@ theorem quot_model (hO : O.Sound) (hty : Inox.Extend.LogosTyping) (hTW : O.Typin
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨hl0, -⟩, hFO⟩, -⟩, hvT0⟩, -⟩, -⟩, -⟩, -⟩ := hchk0
   have hvT : ∀ p ∈ R.vars, isFoTy p.2 = true ∨
       isFunArrow p.2 = true := fun p hp => (Bool.or_eq_true_iff.mp (hvT0 p hp)).imp
-    (fun h => (foVarTy_spec h).1) fun h => by simp only [fnVarQ, Bool.and_eq_true] at h; exact h.1.1
+    (fun h => (dataVarTy_spec h).1) fun h => by simp only [fnVarQ, Bool.and_eq_true] at h; exact h.1.1
   have hdisp : ∀ g p, (L.sig R).apps g = some p → ∃ x, (x, g) ∈ L.ψ ∧ appCheckL R r L x g = true := by
     intro g p h
     obtain ⟨x, hx⟩ := Link.apps_firstOrder hFO h

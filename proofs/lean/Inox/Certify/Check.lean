@@ -293,13 +293,15 @@ def quotLinkedWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps)
   | none => none
 
 /-- The arms of an input with quotients, over the readings of the kinds of its functions: the
-certificate is read with the classes of the constructions of quotients (`quotientRead`). -/
+certificate is read with the classes of the constructions of quotients (`quotientRead`), and with its
+tuples. -/
 def quotientWhy (certificate : Logos.Sexp) (checked : Checked) : Option String :=
   if (quotientSyms certificate).ctors.isEmpty then none else
   match readInputKinds certificate with
   | .ok (R0, sigsAt, _) =>
     let checked := quotientRead certificate checked
-    match termSteps checked [] (quotientHints certificate checked) with
+    match termSteps checked ((tupleNames certificate).map fun s => s.toList.map Char.toNat)
+        (quotientHints certificate checked) with
     | .ok r =>
       if !r.trusted.isEmpty then none else
       (R0 :: kindInputs R0 sigsAt).findSome? (quotLinkedWhy certificate checked r)
