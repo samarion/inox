@@ -1,4 +1,5 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
+import Inox.Joined.Codes
 import Inox.Joined.LinkCodes
 import Inox.Joined.OfTyAll
 import Inox.Joined.ChainLower
@@ -20,9 +21,11 @@ of such instances (`FnStep`). Inox's typing is one (`fnStep_typed`), at types th
 
 namespace Inox.Joined
 
-open Inox.Semantics Inox.Lowered Inox.TypeSubst
-open Inox.Simplified (OfTy OfTys)
-open Inox.Local (esubst)
+open Inox.Semantics Inox.Lowered Logos
+open Inox.Bridge (resolve_empty resolve_all_empty)
+open Inox.Simplified (OfTy OfTys substParams lookup_ctor_mem)
+open Inox.TypeSubst (dsubst dsubsts noS bindS ERc erc_nil erc_bind_types lookup_bind_types
+  bindS_bind_types_lookup dsubst_noS has_type_dsubst params_dsubst adt_fields)
 
 /-- The constructors of the instances of `dataSorts` that `κ` all matches are of the kinds of their
 fields at the type arguments of the instance. -/
@@ -299,8 +302,11 @@ theorem erase_substTy_dsubst (tparams : List Id) (Us : List Ty) (T0 : Ty) :
       erase (dsubst (fun x => (tparams.zip Us).lookup x) T0) := by
   rw [← erase_tsubst_substTy]
   refine erase_tsubst_dsubst (fun x => ?_) T0
-  rw [lookup_eraseSub, ← lookup_zip_map_erase]
-  cases (tparams.zip (erase_all Us)).lookup x <;> simp [erase_erase]
+  rw [lookup_eraseSub]
+  have h := lookup_zip_map_erase tparams Us x
+  rw [← h]
+  generalize (tparams.zip (erase_all Us)).lookup x = o
+  cases o <;> simp [erase_erase]
 
 /-- A type whose erasure is a datatype is a datatype but for its refinements. -/
 theorem baseTy_of_erase {s : Id} {Us : List Ty} : ∀ {T : Ty}, erase T = .ADTType s Us →
@@ -327,15 +333,6 @@ theorem lowerT_baseTy {cs : List Constructor} {ss : List ADTSort} {cd : Ty → V
   | .TypeParameter _ | .TupleType _ | .SetType _ | .BagType _ | .MapType _ _
   | .FunctionType _ _ | .ADTType _ _ | .PropType | .PiType _ _
   | .SigmaType _ _ => rfl
-
-theorem ofTy_baseTy {cs : List Constructor} {ss : List ADTSort} {v : Value} : ∀ {T : Ty},
-    OfTy cs ss T v → OfTy cs ss (baseTy T) v
-  | .RefinementType _ B _, h => by cases h with | refine h => exact ofTy_baseTy (T := B) h
-  | .IntegerType, h | .BooleanType, h | .UnitType, h | .CharType, h | .RealType, h
-  | .StringType, h | .BVType _ _, h | .FPType _ _, h | .RoundingModeType, h
-  | .TypeParameter _, h | .TupleType _, h | .SetType _, h | .BagType _, h | .MapType _ _, h
-  | .FunctionType _ _, h | .ADTType _ _, h | .PropType, h | .PiType _ _, h
-  | .SigmaType _ _, h => h
 
 /-! ## The values of the instances of `fnSorts` -/
 
@@ -422,9 +419,9 @@ theorem has_fnSorts {R : InputRead} {L : Link} {Cd : Id → Value → Prop} {F :
         ∀ (O : Oracle) (cd : Ty → Value → Int) (T' : Ty), erase T' = erase T →
           DF (L.sig R).cmap (linkCT O cd R L) (.data i) v
             (lowerT R.ctors R.sorts cd (L.sig R).ctors T' v)
-  | 0, _, hn => absurd hn (Nat.not_lt_zero _)
-  | n + 1, v, hn => by
-    intro i s T Us hi hT hin hv
+  | 0, _, hn, _, _, _, _, _, _, _, _ => absurd hn (Nat.not_lt_zero _)
+  | n + 1, v, hn, i, s, T, Us, hi, hT, hin, hv => by
+    have hD' := hD
     obtain ⟨hnm, rfl, htp⟩ := instIs_spec hin
     simp only [Link.dataSortsOk, Bool.and_eq_true, List.all_eq_true] at hD
     obtain ⟨hS, hκS⟩ := hD
@@ -521,8 +518,8 @@ theorem has_fnSorts {R : InputRead} {L : Link} {Cd : Id → Value → Prop} {F :
         obtain ⟨h1, h2, h3⟩ := instIs_spec hin'
         have hUe : erase_all Us' = Us' := by rw [← hU2, erase_all_erase_all]
         rw [hUe, ← hU2] at h1 h3
-        refine has_fnSorts (by simpa [Link.dataSortsOk, List.all_eq_true] using ⟨hS, hκS⟩) hF hdisp hQ n hsz hsub
-          hb (by simp [Link.instIs, h1, h2, h3, Inox.Lowered.tysEqB_refl]) (hw.sub hcl fun ht => ?_)
+        refine has_fnSorts hD' hF hdisp hQ n hsz hsub
+          hb (by unfold Link.instIs; rw [h1, h2, ← h3]; simp [Inox.Lowered.tysEqB_refl]) (hw.sub hcl fun ht => ?_)
         rcases htot with h | h
         · rw [ht] at h; cases h
         · exact Inox.Lowered.tyEq_eq _ _ _ h
@@ -610,13 +607,13 @@ theorem closedTys_args {σ : Id → Option Ty} {tenv : List TypeBinding} (h : Cl
     | case2 U hU =>
       intro n hc hb
       cases U <;> simp only [dsubst, baseTy, noS, reduceCtorEq, Ty.ADTType.injEq] at hb
-      · exact absurd rfl (hU _ _ _)
       · obtain ⟨rfl, rfl⟩ := hb
         cases n with
         | zero => simp [closedIn] at hc
         | succ n =>
         simp only [closedIn, List.all_eq_true] at hc
         exact ⟨_, _, _, .nil, fun U hm => ⟨n, hc U hm⟩, rfl⟩
+      · exact absurd rfl (hU _ _ _)
   | @bind σ0 tenv0 h0 ids Vs hV ihE =>
     intro U
     induction U using baseTy.induct with
@@ -642,13 +639,13 @@ theorem closedTys_args {σ : Id → Option Ty} {tenv : List TypeBinding} (h : Cl
           exact ihE t m hm hb
       cases U <;> simp only [dsubst, baseTy, reduceCtorEq, Ty.ADTType.injEq] at hb
       · exact absurd ⟨_, rfl⟩ hx
-      · exact absurd rfl (hU _ _ _)
       · obtain ⟨rfl, rfl⟩ := hb
         cases n with
         | zero => simp [closedIn] at hc
         | succ n =>
         simp only [closedIn, List.all_eq_true] at hc
         exact ⟨_, _, _, h0.bind ids Vs hV, fun U hm => ⟨n, hc U hm⟩, rfl⟩
+      · exact absurd rfl (hU _ _ _)
 
 /-! ## The two predicates -/
 
@@ -673,11 +670,10 @@ theorem fnStep_typed {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typing
   rw [hT] at hw
   have hUs : R.total = true → erase_all (dsubsts σ' Us') = dsubsts σ' Us' := fun h => by
     have h1 := htot h
-    have h2 := hT
     have h3 := erase_baseTy (dsubst σ U)
     rw [h1, hT, erase_adt] at h3
-    rw [h3, baseTy] at hT
-    exact (Ty.ADTType.injEq .. ▸ hT).2
+    rw [h3] at hT
+    simpa [baseTy] using hT
   have hTW' : O.TypingWF (.Program R.funs R.ctors R.sorts R.interps
       (if R.extEq then .ExtensionalEquality else .NoFunctionEquality)
       (if R.total then .TotalFunctions else .PartialFunctions)) := hTW
@@ -745,7 +741,7 @@ theorem fnStep_tcv {O : Oracle} {R : InputRead} {L : Link} {Cd : Id → Value �
   simp only [ctorTys, hc, hs, erase_all_length, hl, beq_self_eq_true, Bool.and_self, ↓reduceIte,
     Option.some.injEq] at hct
   subst hct
-  clear hF hc hv
+  clear hF hc hv ho
   have hA : ∀ s ∈ L.dataSorts R, erase_all ((L.ins R).targs s) = (L.ins R).targs s := fun s hs =>
     (plainSort_spec (hS s hs)).choose_spec.choose_spec.choose_spec.2.2.1
   induction fs generalizing xs with
