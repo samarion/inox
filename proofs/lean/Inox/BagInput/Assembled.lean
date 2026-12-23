@@ -108,7 +108,7 @@ theorem argTy_ib {S : Sig} {N : Inox.Bags.Names} {Te : Nat → Ty → Prop} :
 
 /-- The types of the elements of the coverage are those of `elemsAt C`, where the checks hold. -/
 theorem tysAt_cover (hO : O.Sound) (hTW : O.Answered) (hok : C.Ok) (h : coverCheck L C R0 Re = true)
-    (hc : sigOfCheck C = true) : TysAt O C.names (TeOf C.elems) (elemsAt C) [] [] := by
+    (hi : Re.interps = mergeInterps C.plain.sig Re) (hc : sigOfCheck C = true) : TysAt O C.names (TeOf C.elems) (elemsAt C) [] [] := by
   obtain ⟨hp, -, -, -, -, -⟩ := sigOfCheck_sound hc
   obtain ⟨-, hT, -⟩ := coverCheck_base hO hTW hok h hi
   have h0 := h
