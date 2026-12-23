@@ -167,10 +167,10 @@ structure GLaws (Rep : Id → List Ty → Value → Prop) : Prop where
 def BoolOn (f : Id) (tps : List Ty) (x y : Value) : Prop :=
   ∀ n v, call O P false n f tps [] [x, y] = .Ok v → ∃ b, v = .BoolV b
 
-/-- The representations of `Rep` on which their equivalence gives only Booleans, with any other. These
-are the ones that `value_eq` compares: it is stuck on a proposition. -/
+/-- The representations of `Rep` of the quotients whose equivalence gives only Booleans on `Rep`, at their
+type arguments. These are the ones that `value_eq` compares: it is stuck on a proposition. -/
 def BoolRep (Rep : Id → List Ty → Value → Prop) (f : Id) (tps : List Ty) (x : Value) : Prop :=
-  Rep f tps x ∧ ∀ y, Rep f tps y → BoolOn O P f tps x y ∧ BoolOn O P f tps y x
+  Rep f tps x ∧ ∀ y z, Rep f tps y → Rep f tps z → BoolOn O P f tps y z
 
 end General
 
@@ -199,12 +199,12 @@ theorem GLaws.bool (h : GLaws O P Rep) : Laws O P (BoolRep O P Rep) where
   total c f tps x y hc hx hy := by
     obtain ⟨n, ⟨b, hb⟩ | ⟨t, env, he⟩⟩ := h.total c f tps x y hc hx.1 hy.1
     · exact ⟨n, b, hb⟩
-    · obtain ⟨b, hb⟩ := (hx.2 y hy.1).1 n _ he; cases hb
-  refl c f tps x hc hx := (h.refl c f tps x hc hx.1).bool (hx.2 x hx.1).1
+    · obtain ⟨b, hb⟩ := hx.2 x y hx.1 hy.1 n _ he; cases hb
+  refl c f tps x hc hx := (h.refl c f tps x hc hx.1).bool (hx.2 x x hx.1 hx.1)
   symm c f tps x y n hc hx hy e :=
-    (h.symm c f tps x y hc hx.1 hy.1 (.inl ⟨n, e⟩)).bool (hy.2 x hx.1).1
+    (h.symm c f tps x y hc hx.1 hy.1 (.inl ⟨n, e⟩)).bool (hx.2 y x hy.1 hx.1)
   trans c f tps x y z n n' hc hx hy hz e e' :=
-    (h.trans c f tps x y z hc hx.1 hy.1 hz.1 (.inl ⟨n, e⟩) (.inl ⟨n', e'⟩)).bool (hx.2 z hz.1).1
+    (h.trans c f tps x y z hc hx.1 hy.1 hz.1 (.inl ⟨n, e⟩) (.inl ⟨n', e'⟩)).bool (hx.2 x z hx.1 hz.1)
 
 /-- Laws of equivalences that give Booleans are general laws. -/
 theorem Laws.glaws (hO : O.Sound) (h : Laws O P Rep) : GLaws O P Rep where

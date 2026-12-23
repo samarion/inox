@@ -526,7 +526,7 @@ theorem xeq_iff_veq {T : Shape} {a b : Value} (ha : HasS O P F (BoolRep O P Rep)
         cases h with
         | quot hc' e =>
           rw [hcf] at hc'; cases hc'
-          exact e.bool (hx.2 y hy.1).1
+          exact e.bool (hx.2 x y hx.1 hy.1)
         | adt hc' => rw [hcf] at hc'; cases hc'
         | base hk => simp [baseKind] at hk
       · intro h; exact .quot hcf (.inl h)
