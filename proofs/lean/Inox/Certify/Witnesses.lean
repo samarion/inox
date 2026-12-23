@@ -839,18 +839,21 @@ theorem witCandsBy_mem {es : List (SmtTerm × SmtTerm)} {R : InputRead} {r : Ter
     exact ⟨_, ht, .inr ⟨by rw [h1]; exact he, h4, hc.1, by rw [h3]; exact hc.2⟩, h2 ▸ witTys_ctx _ hT⟩
 
 /-- The arguments of `witCandsBy` by the equations that the script says, after those by all of its
-equations: `takeWits` prefers the last ones, so that arguments for one of two lambdas in a tuple are not
-taken for the other one, where the script only tests whether a component is that lambda. -/
+equations, and before those of the terms that the applied ones are by the selections from constructions
+alone: `takeWits` prefers the last ones, so that arguments for one of two lambdas in a tuple or in a
+list are not taken for the other one, where the script only tests whether a component is that lambda. -/
 def witCands (R : InputRead) (r : TermSteps) (L : Link) (names : Std.HashSet native_String)
     (ts : List (TRef × (Ty → Bool))) : List ArgWit :=
-  witCandsBy (scriptEqs r) R r L names ts ++ witCandsBy (saidEqs r).eraseDups R r L names ts
+  witCandsBy (scriptEqs r) R r L names ts ++ (witCandsBy (saidEqs r).eraseDups R r L names ts ++
+    witCandsBy [] R r L names ts)
 
 theorem witCands_mem {R : InputRead} {r : TermSteps} {L : Link} {names : Std.HashSet native_String}
     {ts : List (TRef × (Ty → Bool))} :
     ∀ w ∈ witCands R r L names ts, ∃ p ∈ ts, ((w.t = p.1 ∧ w.det = p.2 w.T ∧ w.typ = false) ∨
         (eraseRef R p.1 = some w.t ∧ w.det = false ∧ p.1.tenv = [] ∧ sameClosed [] p.1.T w.T = true)) ∧
       (w.ctx = [] ∨ ∃ t ∈ ts.map Prod.fst, t.tenv = [] ∧ w.ctx = t.ctx) := fun w hw =>
-  (List.mem_append.mp hw).elim (witCandsBy_mem w) (witCandsBy_mem w)
+  (List.mem_append.mp hw).elim (witCandsBy_mem w) fun hw =>
+    (List.mem_append.mp hw).elim (witCandsBy_mem w) (witCandsBy_mem w)
 
 /-- The names that the constants of the arguments of `witsOf` don't have: those of the query, and those
 of the symbols that its model reads as false (`silents`). -/
