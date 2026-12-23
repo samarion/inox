@@ -331,6 +331,19 @@ which have operations that the reader doesn't read yet, such as `exists` or
 
 ## The steps of the simplification
 
+### Terms that only have one value ([`ClosedEval.lean`](../Inox/ClosedEval.lean))
+
+A constraint that never holds needs no link with the query (`InputRead.isFalse`,
+[`Joined/Never.lean`](../Inox/Joined/Never.lean)). Besides the connectives,
+`neverIs` evaluates the terms of the constraint in the checker (`ceval`), also
+those that call functions and compute with function values and constructions of
+any types. It keeps what is known of each value: nothing, a literal, a closure
+with what is known of the variables that it captures, or a construction with
+what is known of its fields. Every value that the semantics gives, with any
+fuel, is one that `ceval` represents (`ceval_sound`), so a term that it
+evaluates to `false` never holds, whatever its variables, its assumptions and
+the steps of the simplification.
+
 ### Steps that keep the values ([`Simplified.lean`](../Inox/Simplified.lean))
 
 `Simplified.lean` checks the steps that the certificate records of the
