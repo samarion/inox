@@ -126,7 +126,7 @@ theorem value_answers {ts : List Ty} {ks : List Kind} {k : Kind}
 
 /-- The values of functions of the input at arguments that have encodings are equivalent to ones that have
 encodings. -/
-theorem value_rel {ts : List Ty} {ks : List Kind} {k : Kind}
+theorem value_results {ts : List Ty} {ks : List Kind} {k : Kind}
     (hargs : EncAlike O Ps P N R E T0 S (.TupleType ts) (.tuple ks)) {vs : List Value}
     (tv : O.has_type Ps (.Env [] []) (.TupleV vs) (.TupleType ts) = true) {f f' : Value}
     (hf : Rel O P N R E T0 S (.fn ks k) f f') {qa : Question → Bool} (h1 : O.ConsistentC qa) {n : Int} {x : Value}
@@ -191,8 +191,8 @@ theorem fn_sameAnsAt {ts : List Ty} {u : Ty} {ks : List Kind} {k : Kind} (hets :
     · obtain ⟨m1, f1⟩ := val hg mg h1 h2 e1
       obtain ⟨m2, f2⟩ := val hh mh h1 h2 e2
       refine .inr ⟨max m1 m2, x, y, f1 _ (Int.le_max_left ..), f2 _ (Int.le_max_right ..), ?_⟩
-      obtain ⟨x1, x', hx, rx⟩ := value_rel hB hSo hF ht hR hFt hargs tv hg h1 e1
-      obtain ⟨y1, y', hy, ry⟩ := value_rel hB hSo hF ht hR hFt hargs tv hh h1 e2
+      obtain ⟨x1, x', hx, rx⟩ := value_results hB hSo hF ht hR hFt hargs tv hg h1 e1
+      obtain ⟨y1, y', hy, ry⟩ := value_results hB hSo hF ht hR hFt hargs tv hh h1 e2
       have tx := res fg e1
       have ty := res fh e2
       rw [has_type_ev hT hx] at tx
@@ -370,7 +370,8 @@ theorem closure_params (hO : O.Sound) {L : List LambdaEntry} {ts : List Ty} {u :
 it**, but for being admitted: the function checks at the type in the input, which admits what checks, the
 typing of its arguments is determined, and its results are typed where their encodings are. -/
 theorem fn_back {plain : Ty → Prop} (hK : Keeps O Ps plain)
-    (hAd : ∀ t v, admissible O Ps (O.lambdas Ps) t v = true → admitted O Ps t v = true)
+    (hAd : ∀ t ps b e, admissible O Ps (O.lambdas Ps) t (.ClosureV ps b e) = true →
+      admitted O Ps t (.ClosureV ps b e) = true)
     (hs : FnTyping.SameFns Ps P) {ts : List Ty} {u : Ty} {ks : List Kind} {k : Kind}
     (he : erase (.FunctionType ts u) = .FunctionType ts u) (hpl : plain (.TupleType ts))
     (hargs : EncAlike O Ps P N R E T0 S (.TupleType ts) (.tuple ks)) (hdet : TypeDet O Ps (.TupleType ts))
@@ -441,7 +442,9 @@ theorem fn_back {plain : Ty → Prop} (hK : Keeps O Ps plain)
   refine FnTyping.fn_typed_back hO hT hs hE hb cl ?_ h1 h2
     (congr_back hB hSo hF ht hR hFt hets hargs hdet hsa hsq hres hrq hf cl (hA.imp id fun h => ⟨h, t2⟩) t1 cg)
   rw [env_types, r0]
-  exact hAd _ _ hc
+  obtain ⟨_, hr0, -⟩ := hf
+  obtain ⟨_, _, _, _, _, _, _, _, rfl, -, -, -⟩ := rel_fn_inv hO hr0
+  exact hAd _ _ _ _ hc
 
 end
 

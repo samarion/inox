@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 -- SPDX-License-Identifier: Apache-2.0
 import Inox.BagInput.UnintInterps
+import Inox.BagInput.ExactLams
 
 /-!
 # The check of inputs with bags whose variables are functions
@@ -18,7 +19,7 @@ section
 variable {O : Oracle} {L : BagLink} {C : Coverage} {R0 Re : InputRead}
 
 /-- The computed hypotheses of `no_solution_of_checkVars`, each with its name. -/
-def varsChecks (L : BagLink) (C : Coverage) (lams : List (List Param × Expr)) (es : List LamEntry)
+def varsChecks (L : BagLink) (C : Coverage) (es : List LamEntry)
     (G0 : List Inst) (LC : LamsCert) (R0 Re : InputRead) :
     List (String × Bool) :=
   [("the encoded input is the encoding of the input", coverCheck L C R0 Re),
@@ -63,12 +64,13 @@ def varsChecks (L : BagLink) (C : Coverage) (lams : List (List Param × Expr)) (
     ("the bodies of the lambdas with type parameters keep their types under substitutions",
       lamsSubstCheck C R0 Re LC),
     ("the lambdas of the encoded input are encodings, where these are the functions that quantifiers range over",
-      exactLamsCheck R0.program C (Input.kindOf C.kinds C.sig ⟨C.elems, []⟩) lams es)]
+      exactLamsCheck C (Input.kindOf C.kinds C.sig ⟨C.elems, []⟩) R0 Re (LC.insts C R0) (LC.instsE C R0 Re)
+        LC.certs es)]
 
 /-- Whether the hypotheses of `no_solution_of_checkVars` that are computed hold. -/
-def checkVars (L : BagLink) (C : Coverage) (lams : List (List Param × Expr)) (es : List LamEntry)
+def checkVars (L : BagLink) (C : Coverage) (es : List LamEntry)
     (G0 : List Inst) (LC : LamsCert) (R0 Re : InputRead) : Bool :=
-  (varsChecks L C lams es G0 LC R0 Re).all (·.2)
+  (varsChecks L C es G0 LC R0 Re).all (·.2)
 
 /-- **`checkVars` decides that the input, whose variables may be functions, has no solution where the
 encoded input has none** under the oracles that admit every function or, where quantifiers range over functions or
@@ -76,22 +78,17 @@ functions take functions (`exactFns`), under those that admit the lambdas `es` o
 the oracle, not about the certificate: the lambdas that the oracle lists for the input are those of
 the certificate (`O.LamsIn`), the interpretations of the input are typed (`InterpsTyped`), of the types of its
 uninterpreted functions (`InterpsDeclared`), evaluation keeps closures admissible in the encoded
-program (`VarKeeps`, `KeepsAdmitted`), and the input admits its lambdas (`hin`). -/
+program (`VarKeeps`, `KeepsAdmitted`) and in the input (`InKeeps`), and the input admits its lambdas (`hin`). -/
 theorem no_solution_of_checkVars (hO : O.Sound) (hR : O.Respects) (hE : O.ExtCoherent)
     (hTW : ∀ Q, O.TypingWF Q) (hok : C.Ok) (hi : Re.interps = allInterps C R0 Re)
-    {lams : List (List Param × Expr)} {es : List LamEntry} {G0 : List Inst} {LC : LamsCert}
-    (h : checkVars L C lams es G0 LC R0 Re = true)
+    {es : List LamEntry} {G0 : List Inst} {LC : LamsCert}
+    (h : checkVars L C es G0 LC R0 Re = true)
     (hid : InterpsDeclared R0)
-    (hL : O.LamsIn R0.program LC.lams) (hit : InputRead.InterpsTyped O R0) {plain : Ty → Prop}
+    (hL : O.LamsIn R0.program LC.lams) (hit : InputRead.InterpsTyped O R0) {plain plainS : Ty → Prop}
     (hk : VarKeeps (varOracle O C R0 Re LC.entries) C R0 Re plain)
+    (hkS : InKeeps (varOracle O C R0 Re LC.entries) C R0 Re plainS)
     [KeepsAdmitted (varOracle O C R0 Re LC.entries) Re.program]
-    (hin : ∀ ps b ctx ps' b', (ps', b', ctx) ∈ es → (ps, b) ∈ lams → ∀ u, intOrBool u = true →
-      (.FunctionType (param_types ps) u, .fn ((param_types ps).map ibKind) (ibKind u)) ∈ exactFns C →
-      lamBodyTy R0.program ps b (capCtx C.names (exactFns C) (.Lambda ps b) ctx) = some (erase u) →
-      capsWf ps b (capCtx C.names (exactFns C) (.Lambda ps b) ctx) = true → ∀ vars,
-      (∀ x kx, (capKinds C.names (exactFns C) ctx).lookup x = some kx → occurs_free x (.Lambda ps b) = true →
-        ∃ v, lookup_var vars x = .Ok v ∧ CapQ O R0.program C.names (exactFns C) ctx x v) →
-      admitted O R0.program (.FunctionType (param_types ps) u) (.ClosureV ps b (.Env [] vars)) = true)
+    (hin : O.AdmitsTyped R0.program (LC.certs.map fun | (.LambdaEntry ps b ctx, _) => (ps, b, ctx)))
     (hno : ∀ O1 : Oracle, O1.Sound → O1.Answered → (exactFns C = [] → ∀ Q, O1.TypingWF Q) →
       (exactFns C ≠ [] → O1.AdmitsLams Re.program es) → O1.Respects → O1.ExtCoherent →
       InputRead.InterpsTyped O1 Re → ∀ vs, ¬ InputSolution O1 Re vs) :
@@ -141,8 +138,8 @@ theorem no_solution_of_checkVars (hO : O.Sound) (hR : O.Respects) (hE : O.ExtCoh
   obtain ⟨vs', hs1⟩ := solution_vars hO hTA hR (hTW _) hok h hi' hc hU hne htot
     hfw hsc hvc hvs (sigOfCheck_sound hc).1 how hel hf hk hs'
   exact hno _ h1 (encOracle_answered hO hTA hR hne) hW1
-    (fun hx => varOracle_admitsLams hO hTA hR (hTW _) hok h hi' hc hU hne htot (by
-      simp only [varSigCheck, Bool.and_eq_true] at hsc; exact hsc.1.1) hf hx hxl hin) (encOracle_respects hO hTA hR hne) (encOracle_extCoherent hO hR hne hE)
+    (fun hx => varOracle_admitsLams hO hTA hR hTW hok h hi' hc hU hne htot hsc (sigOfCheck_sound hc).1 how hel
+      (plainCheck_sort hpl) hf hk hkS hGi hGe hx hxl hin) (encOracle_respects hO hTA hR hne) (encOracle_extCoherent hO hR hne hE)
     (allInterps_typed hO hTA hR hTW hok h hi hc hfa hpl har hdc hUD hIF hb hpf hef hne htot hsc hfc
       (sigOfCheck_sound hc).1 how hel hf hk
       (dataSorts_sound hO hTA hR (hTW _) hok h hi' hc hU hne htot hfw hsc hvs (sigOfCheck_sound hc).1

@@ -27,6 +27,16 @@ namespace Inox.BagInput
 
 open Inox.Semantics Inox.Bags Inox.Typing Inox.Encoded Inox.Input Inox.Joined Inox.BagInput.MergeTyped
 
+/-- Whether a program has total functions. -/
+def totalProg : Program → Bool
+  | .Program _ _ _ _ _ .TotalFunctions => true
+  | _ => false
+
+theorem totalProg_sound {P0 : Program} (h : totalProg P0 = true) :
+    Inox.AsmConverse.ftOf P0 = .TotalFunctions := by
+  obtain ⟨_, _, _, _, _, ft⟩ := P0
+  cases ft <;> simp_all [totalProg, Inox.AsmConverse.ftOf]
+
 /-- Whether the type `t` of the kind `k` is of `PosTy`, with the types of functions of `G` and the sorts `F` at
 type arguments, where the functions that functions take are of the types `X`, and kinds are of `argFo` for the
 sorts `A`. -/

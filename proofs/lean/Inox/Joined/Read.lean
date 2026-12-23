@@ -26,6 +26,7 @@ import Inox.Extensional
 import Inox.BoundTyping
 import Inox.Lowered.TypingOf
 import Inox.Lowered.PropAssumes
+import Inox.Joined.AdmitsLams
 import Inox.Joined.SetGuard
 import Inox.Joined.StepCtx
 import Inox.Joined.InlineCalls
@@ -2135,37 +2136,6 @@ def CapsTypedAt (O : Oracle) (P : Program) (ctx : List Param) (ps : List Param) 
     lookup_var vs x = .Ok w ∧
     ((erase T = .IntegerType ∧ ∃ i, w = .IntV i) ∨
       ((∃ As B, erase T = .FunctionType As B) ∧ ∀ E, O.has_type P (.Env [] E) w (erase T) = true))
-
-/-- The oracle admits in `P` the closures of the lambdas `lams`, entries `(ps, b, ctx)` of a
-lambda `Lambda ps b` with the types of the variables of its scope (`Inox.Lams.Entry`), that the
-proofs build: those of parameters and a result of integers and Booleans whose captured values
-have the types that `ctx` gives their variables (`CapsTypedAt`), wherever such a closure is
-admissible at a type of function values `Ts → U` with the types of its parameters, and Inox types
-its applications (`function_has_type`, `function_terminates`) in every environment without types.
-An oracle that admits every closure does (`Oracle.TypingWF.admitsLams`); an oracle that admits
-fewer closures, as that of an encoded program, needs it of the lambdas of the input
-(`InputRead.lams`). -/
-def _root_.Inox.Semantics.Oracle.AdmitsLams (O : Oracle) (P : Program)
-    (lams : List (List Param × Expr × List Param)) : Prop :=
-  ∀ ps b ctx, (ps, b, ctx) ∈ lams → ∀ (vs : List Binding) (Ts : List Ty) (U : Ty),
-    (∀ T ∈ param_types ps, intOrBool T = true) → intOrBool (baseTy U) = true →
-    CapsTypedAt O P ctx ps b vs →
-    erase_all (param_types ps) = erase_all Ts →
-    admissible O P (O.lambdas P) (.FunctionType Ts U) (.ClosureV ps b (.Env [] vs)) = true →
-    (∀ E, O.function_has_type P (.Env [] E) (.ClosureV ps b (.Env [] vs)) (erase_all Ts)
-      (erase U) = true) →
-    (∀ E, O.function_terminates P (.Env [] E) (.ClosureV ps b (.Env [] vs)) (erase_all Ts) = true) →
-    admitted O P (.FunctionType Ts U) (.ClosureV ps b (.Env [] vs)) = true
-
-/-- An oracle that admits every closure admits those of any lambdas. -/
-theorem _root_.Inox.Semantics.Oracle.TypingWF.admitsLams {O : Oracle} {P : Program} (hT : O.TypingWF P)
-    (lams : List (List Param × Expr × List Param)) : O.AdmitsLams P lams :=
-  fun _ _ _ _ _ _ _ _ _ _ _ hA _ _ => by rw [hT.admitted]; exact hA
-
-theorem _root_.Inox.Semantics.Oracle.AdmitsLams.mono {O : Oracle} {P : Program}
-    {lams lams' : List (List Param × Expr × List Param)} (h : O.AdmitsLams P lams')
-    (hs : ∀ l ∈ lams, l ∈ lams') : O.AdmitsLams P lams :=
-  fun ps b ctx hm => h ps b ctx (hs _ hm)
 
 /-- The captured values of a lambda that `CapsTyped` types in `Γ` have the types of `ctx` where
 `ctx` gives each variable of `Γ` that the lambda captures a type of the same erasure. -/

@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.BagInput.Assembled
+import Inox.BagInput.EncodedAdmits
+import Inox.BagInput.FnsForward
 import Inox.BagInput.MergeFn
 import Inox.BagInput.Owned
 

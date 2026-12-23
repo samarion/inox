@@ -63,7 +63,7 @@ end Iff
 section
 variable {O : Oracle} {P : Program}
 
-theorem bag_check_mem {gt : List Inst} {L : List LambdaEntry} {t : Ty} {x : Value} {n : Int} :
+theorem bag_checks_of_mem {gt : List Inst} {L : List LambdaEntry} {t : Ty} {x : Value} {n : Int} :
     ∀ {xs ys : List BagEntry}, equiv_bag xs ys = true → bag_check O P gt L t ys = true →
       BagEntry.BagEntry x n ∈ xs → ValChecks O P gt t x
   | [], _, _, _, hx => by cases hx
@@ -73,7 +73,7 @@ theorem bag_check_mem {gt : List Inst} {L : List LambdaEntry} {t : Ty} {x : Valu
     rw [bag_check, Bool.and_eq_true, Bool.and_eq_true] at h
     rcases List.mem_cons.1 hx with e | hx
     · cases e; exact ⟨L, c', hE.1.2, h.1.2⟩
-    · exact bag_check_mem hE.2 h.2 hx
+    · exact bag_checks_of_mem hE.2 h.2 hx
 
 /-- The elements of a bag that checks check. -/
 theorem ValChecks.bag {gt : List Inst} {A t : Ty} {xs : List BagEntry}
@@ -82,7 +82,7 @@ theorem ValChecks.bag {gt : List Inst} {A t : Ty} {xs : List BagEntry}
   obtain ⟨L, w, hw, h⟩ := h
   obtain ⟨u, ys, rfl, -, hE⟩ := (Inox.Equivalent.eqv_iff _ _).1 hw
   simp only [value_checks, Bool.and_eq_true] at h
-  exact fun x n hx => bag_check_mem hE h.1.2 hx
+  exact fun x n hx => bag_checks_of_mem hE h.1.2 hx
 
 /-- The type in a set that checks. -/
 theorem ValChecks.set_type {gt : List Inst} {A t : Ty} {xs : List Value}
