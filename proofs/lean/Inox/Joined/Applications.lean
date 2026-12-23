@@ -215,7 +215,7 @@ class PerLink (O : Oracle) (R : InputRead) (L : Link) : Prop where
   app : ByResults.on → ∀ g T, L.appTy R g = some T →
     toldTy true true R.ctors R.sorts (erase T) = true ∧ perTy R.program (erase T) = true
   tight : ByResults.on → ∀ g T, L.appTy R g = some T → R.loose T = false
-  cap : ByResults.on → ∀ x T, L.laTy R x = some T → perTy R.program (erase T) = true
+  cap : ByResults.on → ∀ c x T, L.laTy R c x = some T → perTy R.program (erase T) = true
   var : ByResults.on → ∀ x T, R.vars.lookup x = some T → (L.fk R T).isSome = true →
     toldTy true true R.ctors R.sorts (erase T) = true ∧
       (R.tyOf x T = erase T ∨ isFnTy (R.tyOf x T) = true ∧ totalFnTy (R.tyOf x T) = true)
@@ -5484,7 +5484,7 @@ theorem lamArgs_dec {R : InputRead} {L : Link} [PerLink O R L] {c : Id} {vars : 
         have ht : ∀ i, CVal O R.program .IntegerType (.IntV i) := fun _ =>
           val_fo (by simp [FoTy, foTy]) (.base rfl)
         exact ⟨ht _, .step (cstep_self (ht _).selfT)⟩
-      · have hp := fun on => PerLink.cap (O := O) on _ _ hT
+      · have hp := fun on => PerLink.cap (O := O) on _ _ _ hT
         have h1 := argN_val hS hcl hN hp hH
         exact ⟨h1, argN_csame hK hC hS hN ⟨(argN_of_has hS hcl hN hH).1, h1⟩
           ⟨(argN_of_has hS hcl hN hd.1).1, argN_val hS hcl hN hp hd.1⟩ hvk hd.2.1 hd.2.2.symm⟩
@@ -12965,7 +12965,7 @@ theorem laVal_tuple {R : InputRead} {r : TermSteps} {L : Link} {C : Codes} {CT :
 the code of a function value of its type: the witness, or, where the quantifier has none, one that
 `0` is the code of. -/
 theorem laVal_fnWit {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
-    {r : TermSteps} {L : Link} {bs : List Binding} {AW AW' : List (Id × Value)}
+    {r : TermSteps} {L : Link} [PerLink O R L] {bs : List Binding} {AW AW' : List (Id × Value)}
     (hAWv : ∀ y T v, AW.lookup y = some v → (L.wkeys R).lookup y = some T →
       y ∈ (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst →
       AwOk O cd R L (codesT O R.program cd) (linkCT O cd R L) T v)
