@@ -216,11 +216,52 @@ def fnTysIn : Nat → Ty → List Ty
 
 /-- The types that the steps of `r` may say that a function value isn't of: those of the typing symbols,
 and those in the types of the terms `ts` and in these, such as the types of the parameters of a
-function value that the query applies. -/
-def witTys (L : Link) (ts : List TRef) : List Ty :=
-  let all := ((L.tys.map fun q => q.2.2) ++ ts.map TRef.T).flatMap (fnTysIn 8)
-  let tys := all.filter fun T => (fnParts T).isSome && !tyBeq T (erase T)
-  tys.foldl (fun Ts T => if Ts.any (tyBeq T) then Ts else Ts ++ [T]) []
+function value that the query applies; each with the context of its variables, if it has some. -/
+def witTys (L : Link) (ts : List TRef) : List (List CVar × Ty) :=
+  let all := (L.tys.map fun q => ([], q.2.2)) ++
+    (ts.filter fun t => t.tenv.isEmpty).map fun t => (t.ctx, t.T)
+  let tys := (all.flatMap fun (ctx, T) => (fnTysIn 8 T).map fun T =>
+      (if sameClosed [] T T then [] else ctx, T)).filter
+    fun (_, T) => (fnParts T).isSome && !tyBeq T (erase T)
+  tys.foldl (fun Ts (ctx, T) =>
+    if Ts.any (fun (ctx', T') => decide (ctx.map CVar.t = ctx'.map CVar.t) && tyBeq T T') then Ts
+    else Ts ++ [(ctx, T)]) []
+
+/-- The contexts of `witTys` are empty or those of terms of `ts`. -/
+theorem witTys_ctx {L : Link} {ts : List TRef} : ∀ p ∈ witTys L ts,
+    p.1 = [] ∨ ∃ t ∈ ts, t.tenv = [] ∧ p.1 = t.ctx := by
+  have hfold : ∀ (l Ts : List (List CVar × Ty)), ∀ p ∈ l.foldl (fun Ts (ctx, T) =>
+      if Ts.any (fun (ctx', T') => decide (ctx.map CVar.t = ctx'.map CVar.t) && tyBeq T T') then Ts
+      else Ts ++ [(ctx, T)]) Ts, p ∈ Ts ∨ p ∈ l := by
+    intro l
+    induction l with
+    | nil => intro Ts p hp; exact .inl hp
+    | cons q l ih =>
+      intro Ts p hp
+      rcases ih _ p hp with hp | hp
+      · simp only at hp
+        split at hp
+        · exact .inl hp
+        · rcases List.mem_append.mp hp with hp | hp
+          · exact .inl hp
+          · exact .inr (List.mem_singleton.mp hp ▸ List.mem_cons_self)
+      · exact .inr (List.mem_cons_of_mem _ hp)
+  intro p hp
+  rcases hfold _ _ p hp with hp | hp
+  · cases hp
+  obtain ⟨⟨ctx, T⟩, hq, hp⟩ := List.mem_flatMap.mp (List.mem_filter.mp hp).1
+  obtain ⟨T', -, rfl⟩ := List.mem_map.mp hp
+  simp only
+  split
+  · exact .inl rfl
+  rcases List.mem_append.mp hq with hq | hq
+  · obtain ⟨q, -, he⟩ := List.mem_map.mp hq
+    cases he
+    exact .inl rfl
+  · obtain ⟨t, ht, he⟩ := List.mem_map.mp hq
+    cases he
+    obtain ⟨ht, hte⟩ := List.mem_filter.mp ht
+    exact .inr ⟨t, ht, List.isEmpty_iff.mp hte, rfl⟩
 
 /-- The arguments that the steps of `r` name where a function value of one of the terms `ts` isn't of
 a type of `witTys`: those of the applications of the term, with the constants that may say
@@ -231,26 +272,28 @@ def witCands (R : InputRead) (r : TermSteps) (L : Link) (names : Std.HashSet nat
   let tys := witTys L ts
   if tys.isEmpty then [] else
   let A := appTermsOf D (sigsR r) (callsI r) ++ codeFailTerms r L (callsI r) []
-  ts.flatMap fun t => tys.flatMap fun T =>
-    if sameClosed t.tenv t.T (erase T) then A.flatMap fun a =>
+  ts.flatMap fun t => tys.flatMap fun (ctx, T) =>
+    if t.tenv.isEmpty && sameClosed t.tenv t.T (erase T) then A.flatMap fun a =>
       if a.z = t.z then
         match (appHead D a.s a.us.length t.k).bind (L.sig R).apps with
         | some (ks, _) => match argConsts a.us ks ((a.s.params.map Prod.snd).drop 1) with
-          | some xs => (choiceConsts r names a.c).map fun c => ⟨c, t, T, xs⟩
+          | some xs => (choiceConsts r names a.c).map fun c => ⟨c, t, ctx, T, xs⟩
           | none => []
         | none => []
       else []
     else []
 
 theorem witCands_mem {R : InputRead} {r : TermSteps} {L : Link} {names : Std.HashSet native_String}
-    {ts : List TRef} : ∀ w ∈ witCands R r L names ts, w.t ∈ ts := by
+    {ts : List TRef} : ∀ w ∈ witCands R r L names ts, w.t ∈ ts ∧
+      (w.ctx = [] ∨ ∃ t ∈ ts, t.tenv = [] ∧ w.ctx = t.ctx) := by
   intro w hw
   unfold witCands at hw
   simp only at hw
   split at hw
   · cases hw
   obtain ⟨t, ht, hw⟩ := List.mem_flatMap.mp hw
-  obtain ⟨T, -, hw⟩ := List.mem_flatMap.mp hw
+  obtain ⟨⟨ctx, T⟩, hT, hw⟩ := List.mem_flatMap.mp hw
+  simp only at hw
   split at hw
   swap
   · cases hw
@@ -265,7 +308,7 @@ theorem witCands_mem {R : InputRead} {r : TermSteps} {L : Link} {names : Std.Has
   swap
   · cases hw
   obtain ⟨c, -, rfl⟩ := List.mem_map.mp hw
-  exact ht
+  exact ⟨ht, witTys_ctx _ hT⟩
 
 /-- The names that the constants of the arguments of `witsOf` don't have: those of the query, and those
 of the symbols that its model reads as false (`silents`). -/
@@ -319,7 +362,9 @@ theorem wits_model [Inox.Bridge.FunTyping] {G : Graph} {O : Oracle} (hO : O.Soun
     (hts : ∀ w ∈ ws, ∀ M, Agrees G O P (dataOf r) (sigsR r)
         (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) env M → model_wf M →
       RefHold (dataOf r) O R.program (L.sig R).cmap (codesT O R.program (linkCd O R.program))
-        (linkCT O (linkCd O R.program) R L) M w.t)
+        (linkCT O (linkCd O R.program) R L) M w.t ∧
+      ∃ E, CtxOk (dataOf r) O R.program (L.sig R).cmap (codesT O R.program (linkCd O R.program))
+        (linkCT O (linkCd O R.program) R L) M [] w.ctx E)
     {M : SmtModel} (hM : Agrees G O P (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) env M)
     (hsat : Satisfies M r.base)

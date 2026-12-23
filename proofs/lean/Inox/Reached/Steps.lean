@@ -196,6 +196,7 @@ theorem assumedAlls_sound (hO : O.Sound) {Γ : List (Id × Ty)} {env : Env} {e e
     ok_split he
     rename_i b hb
     exact ih (eval_bool_ok hb) f (by simpa [assumedAlls] using hf)
+  | implies => intro n v _ f hf; simp [assumedAlls] at hf
 
 theorem guardedBy_spec {S : List Sig} {gs : List Id} {x : Id} {T : Ty} {b : Expr}
     (h : guardedBy S gs x T b = true) : ∃ s ∈ S, ∃ y b', gs.contains s.name = true ∧

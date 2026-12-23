@@ -179,6 +179,12 @@ side the quantifier is on.
   `guardUp_link` proves `GuardUp` for all of them at once: the symbol holds of `w` where `w` has
   the SMT value of a lowering of a value of the type (`typingGS`), and a value of a plain sort
   (`plainQField`) is given by its SMT value (`trV_inj_plain`), so `w` is that lowering.
+  One rule covers every type of elements (`Link.guardElem`, `guardUp_ek`): refinements, datatypes,
+  type parameters, and tuples, sets and maps of these, at any depth. The value `v` of the type and
+  `w` are related by the kind of the type (`ek_right`), by induction on the type: tuples by their
+  components, sets by their members, and maps by their lookups, as equal SMT maps give the same
+  value at each key. The keys of `w` are what values are lowered to (`keysAt_ek`), and the keys of
+  the maps are of types whose values are told apart by their SMT values (`keyTyOk`).
 - **A quantifier that fails** has a witness, a value of the types of its parameters, so the guard
   only has to hold of a value of the type. `typedGuardsOk` takes any conjunction of assumptions
   that `unfTypingOk` accepts of one of the parameters, for quantifiers of Boolean bodies
