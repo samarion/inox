@@ -8379,6 +8379,33 @@ structure LinkTyped (O : Oracle) (R : InputRead) (r : TermSteps) (L : Link) : Pr
   /-- the lowering keeps apart the values of the kinds that `eqKindT` accepts -/
   inj : Inox.Lowered.CapInj (L.sig R)
 
+/-- The fields of the datatypes of `eqSorts` are of kinds of `elK`. -/
+theorem link_eqKinds {L : Link} {R : InputRead} {c s : Id} {tps : List Ty} {ks : List LK}
+    (hk : (L.sig R).kinds c = some (s, tps, ks)) (hs : (L.sig R).eqSorts s = true) :
+    elKs (L.sig R).eqSorts ks = true := by
+  have e1 : (L.sig R).eqSorts = (L.eqList R).contains := rfl
+  rw [e1] at hs ⊢
+  rw [elKs_eq_all]
+  exact kinds_all hk hs (keptList_spec (chk := elK) hs).2
+
+/-- The types of the keys and of the values of the constant maps that calls of the function `g` of the
+query are, where no other table of the graph answers `g` (`const_graph`). -/
+def Link.mapConsts (L : Link) (R : InputRead) (g : Id) : Option (Ty × Ty) :=
+  if (L.appTy R g).isNone && L.υ.all (·.2 != g) && L.mg.all (fun m => m.h != g && m.c != g) then
+    (L.cs.find? (·.1 == g)).map (·.2)
+  else none
+
+theorem mapConsts_graph {O : Oracle} {R : InputRead} {L : Link} {C : Codes} {D : List Data} {g : Id}
+    {K V : Ty} (h : L.mapConsts R g = some (K, V)) :
+    appGraph cd O R L C D g = some (Inox.Lowered.constG K V) := by
+  unfold Link.mapConsts at h
+  split at h
+  · next hc =>
+    obtain ⟨c, hf, he⟩ := Option.map_eq_some_iff.mp h
+    simp only [Bool.and_eq_true, List.all_eq_true, bne_iff_ne, ne_eq, Option.isNone_iff_eq_none] at hc
+    rw [const_graph hf hc.1.1 hc.1.2 hc.2, he]
+  · cases h
+
 /-- What the link `L` gives of the query of the input `R` in the graph `G`. -/
 structure LinkTruth (O : Oracle) (R : InputRead) (r : TermSteps) (L : Link) (G : Graph) :
     Prop where
@@ -8397,6 +8424,8 @@ structure LinkTruth (O : Oracle) (R : InputRead) (r : TermSteps) (L : Link) (G :
   codes : CodesTruth G O R L (codesT O R.program (linkCd O R.program)) (linkCT O (linkCd O R.program) R L)
   /-- the contracts of the functions of the input hold, and the interpretations are of their types -/
   interps : R.InterpsTyped O
+  /-- the calls of the functions of constant maps are these -/
+  consts : ∀ g K V, L.mapConsts R g = some (K, V) → G g = some (Inox.Lowered.constG K V)
 
 /-- What holds in the program of an input holds in the evaluator of the proofs, under total and under
 partial functions. -/
@@ -8455,7 +8484,23 @@ def linkBuild (R : InputRead) (r : TermSteps) (L : Link) : Inox.TypedTerms.Build
   { data := dataOf r, funs := R.funs, ctors := R.ctors, sorts := R.sorts, names := (L.sig R).cmap,
     sigs := sigsR r, tys := L.tys, fk := fkOf false R.program, pr := linkPredEval R r L,
     allC := fun T => (fnTyGraph (L.cg R) T).isNone,
-    cmp := Inox.TypedTerms.cmpTy (Inox.TypedTerms.cmpSorts R.ctors R.sorts) Inox.TypedTerms.cmpDepth }
+    cmp := Inox.TypedTerms.cmpTy true (Inox.TypedTerms.cmpSorts true R.ctors R.sorts)
+      Inox.TypedTerms.cmpDepth,
+    key := fun tenv U k => Inox.TypedTerms.cmpTy false (Inox.TypedTerms.cmpSorts false R.ctors R.sorts)
+      Inox.TypedTerms.cmpDepth tenv U && foK (L.sig R).eqSorts k,
+    consts := L.mapConsts R }
+
+/-- The keys of maps that the conclusions of typings read are as `KeyOk` asks. -/
+theorem linkBuild_key {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps} {L : Link}
+    (hTW : O.TypingWF R.program) {C : Codes}
+    (hK : ∀ c d c', (L.sig R).ctors c = some c' → (L.sig R).ctors d = some c' → c = d) :
+    Inox.TypedTerms.KeyOk O R.program (L.sig R).cmap C (linkBuild R r L).key := by
+  intro tenv U k h
+  simp only [linkBuild, Bool.and_eq_true] at h
+  have hF := fun bs a => Inox.TypedTerms.foTy_ok hO hTW h.1 (bs := bs) (a := a)
+  exact ⟨hF, fun bs a b ha hb => Inox.TypedTerms.cmpTy_ok hO hTW tenv U h.1 bs a b ha hb
+    (foV_noClo (hF bs a ha)) (foV_noClo (hF bs b hb)),
+    fun CT => vk_keepsD hK (ElCtors.fo fun _ _ _ _ => link_eqKinds) h.2⟩
 
 open Eo SmtEval Smtm in
 /-- The conditions under which the value of the term `z` may not be one that the program of the query
@@ -8507,7 +8552,7 @@ theorem linkAlts_hold {G : Graph} {O : Oracle} (hO : O.Sound)
   · next hf =>
     refine (Inox.TypedTerms.build_ok (c := linkBuild R r L) hO hTW hty hw
       (dataOk_of_check hsrc'.1.1.1.1) (fkOf_ok false _) hpr (Inox.TypedTerms.cmpTy_ok hO hTW)
-      hG fnCodes_le (hM.1 1) 12 _ [] [] [] z
+      (linkBuild_key hO hTW hL.typed.inj.1) hG fnCodes_le hL.consts (hM.1 1) 12 _ [] [] [] z
       _ Tin T A
       trivial ⟨w, hwT, hz⟩ hA).imp_right fun ⟨v, v', he, _, hT, hr⟩ => ?_
     exact hL.typed.up Tin T v v' w _ hf hT hr (he.symm.trans hz) hwT
@@ -11561,15 +11606,6 @@ theorem link_clSrc {L : Link} {R : InputRead} {s : Id} (hs : (L.sig R).clSorts s
   · exact (keptList_spec
       (chk := fun F => clK (L.eqList R).contains fun s => (L.eqList R).contains s || F s) hs).1
 
-/-- The fields of the datatypes of `eqSorts` are of kinds of `elK`. -/
-theorem link_eqKinds {L : Link} {R : InputRead} {c s : Id} {tps : List Ty} {ks : List LK}
-    (hk : (L.sig R).kinds c = some (s, tps, ks)) (hs : (L.sig R).eqSorts s = true) :
-    elKs (L.sig R).eqSorts ks = true := by
-  have e1 : (L.sig R).eqSorts = (L.eqList R).contains := rfl
-  rw [e1] at hs ⊢
-  rw [elKs_eq_all]
-  exact kinds_all hk hs (keptList_spec (chk := elK) hs).2
-
 /-- The checks of the link on constructors and fields are sound for the program of the query. -/
 private theorem ctors_link {R : InputRead} {r : TermSteps} {L L0 : Link}
     (hLrefs : L0.refinements R = L.refinements R)
@@ -14510,7 +14546,8 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
         rcases hLL with rfl | rfl <;> rfl
       have hCd : CodeTy O R L0 = CodeTy O R L := by rcases hLL with rfl | rfl <;> rfl
       have hSg : (L0.accepted R r).sig R = L.sig R := hLA
-      exact ⟨by rw [hCT, hCd, hSg]; exact hTr0, hTy0, hAppsT, hFails, hCodesT, hit⟩, fun bs hb => by
+      exact ⟨by rw [hCT, hCd, hSg]; exact hTr0, hTy0, hAppsT, hFails, hCodesT, hit,
+        fun g K V h => mapConsts_graph (by rcases hLL with rfl | rfl <;> exact h)⟩, fun bs hb => by
       rw [hbs0] at hb; cases hb
       have hTVeq : ∀ Γ, Inox.TypedTerms.qVars R L0 Γ = Inox.TypedTerms.qVars R L Γ := by
         rcases hLL with rfl | rfl <;> exact fun _ => rfl
