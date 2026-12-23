@@ -1543,7 +1543,7 @@ def Link.appRefsW (L : Link) (R : InputRead) (r : TermSteps) : List AppRef :=
   -- the function that applies the function values of a witness: that of `ψ`, or the one of `wa`
   -- of their type (`wg`)
   let ws := L.ω.filterMap fun (x, z) => if L.ψ.any (·.1 == x) then none else
-    (((L.wkeys R).lookup z).bind (fnTyGraph (L.wg R))).map (x, ·)
+    (((L.wkeys R).lookup z).bind (witGraph (L.wg R))).map (x, ·)
   (L.ψ ++ ws).filterMap fun (x, g1) =>
     match L.ω.lookup x with
     | some z => match (L.wkeys R).lookup z, L.xTy R x with
@@ -8195,7 +8195,7 @@ theorem df_witFn {cd : Ty → Value → Int} {R : InputRead} {L : Link} {K : Id 
   have hT' : (L.wkeys R).lookup y = some T := hT
   obtain ⟨hS, -, g', hgg, hf⟩ := witFnKind_shape hg
   cases hgg
-  obtain ⟨Ts, U, hap, her, -⟩ := fnTyGraph_wg hf
+  obtain ⟨Ts, U, hap, her, -⟩ := witGraph_wg hf
   refine .code fun ps b env j hv hj => ?_
   subst hv
   simp only [Link.witCodeTy, hT', Option.getD_some, lowerT_fnShape hS, Value.IntV.injEq] at hj
@@ -12983,9 +12983,9 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
     intro U g hk vars v ht
     obtain ⟨hs, -, g', hg', hf⟩ := witFnKind_shape hk
     cases hg'
-    obtain ⟨Ts, W, happ, he, -, hP, -⟩ := fnTyGraph_wg hf
+    obtain ⟨Ts, W, happ, he, hP, -⟩ := witGraph_wg hf
     exact codeTy_of_typed happ (funPlain_at hO hTW (isArrow_of hs) ht rfl he)
-      fun E => by rw [he]; exact has_type_erase_fn hO hTW hs (fun h => by rw [hP] at h; cases h) ht E
+      fun E => by rw [he]; exact has_type_erase_fn hO hTW hs (fun h => totalFnTy_shape hs (hP h)) ht E
   -- the typing functions of the link
   have htyp' := htyp
   simp only [typFnsCheck, Bool.and_eq_true, List.all_eq_true, List.any_eq_true, beq_iff_eq]
@@ -15881,7 +15881,7 @@ theorem finals_interps : InputRead.finals { R with interps := is } = R.finals :=
 theorem typings_interps : typings { R with interps := is } = typings R := rfl
 theorem exs_interps : Link.exs { R with interps := is } = Link.exs R := rfl
 theorem falseQ_interps (S : LSig) (L : Link) (D : List Data) (Sq : List Sig)
-    (Γt : List (Id × Ty)) (τok : TypGuards) (cg : List (Ty × Id)) (ω : List (Id × Id)) :
+    (Γt : List (Id × Ty)) (τok : TypGuards) (cg : List (Ty × Id × Bool)) (ω : List (Id × Id)) :
     falseQ S { R with interps := is } L D Sq Γt τok cg ω = falseQ S R L D Sq Γt τok cg ω := by
   funext n
   induction n with

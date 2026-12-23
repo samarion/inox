@@ -2794,7 +2794,7 @@ def andSplits (bx : Expr → Bool) (ps : List Param) : List Expr → List Expr
 /-- Whether the call of the function `f` without type parameters at `es`, one of `X`, where it is
 false, is lowered to `b'`, which is then false, as the body of the function is (`falseCheck`). -/
 def falseCallCheck (S : LSig) (Pi : Program) (τok : TypGuards) (Γ : Id → Option (Expr × LK))
-    (cg : List (Ty × Id)) (ω : List (Id × Id)) (X : List Expr) (f : Id) (es : List Expr)
+    (cg : List (Ty × Id × Bool)) (ω : List (Id × Id)) (X : List Expr) (f : Id) (es : List Expr)
     (b' : Expr) : Bool :=
   X.any (Inox.Lowered.exprEq 1000 (.FunctionInvocation f [] es)) && match S.inl f with
     | some (ps, body) =>
@@ -2812,7 +2812,7 @@ lowered to a quantifier (`trueCheck`). The query may also assume what an express
 lowered to: one of `T`, or a part of `q` (`conjs`), a quantifier among them. -/
 def holdsCheck (S : LSig) (bx : Expr → Bool) (Pi : Program) (qd : Id → Bool) (τok : TypGuards)
     (M : List (Id × List Ty × Id)) (Γ : Id → Option (Expr × LK))
-    (T : List Expr) (cg : List (Ty × Id)) (ω : List (Id × Id)) (X : List Expr) : Nat → Expr → Expr → Bool
+    (T : List Expr) (cg : List (Ty × Id × Bool)) (ω : List (Id × Id)) (X : List Expr) : Nat → Expr → Expr → Bool
   | 0, _, _ => false
   | n + 1, q, q' =>
     lowersCheck S 1000 Γ q q' .prim ||
@@ -4271,7 +4271,7 @@ types of `qf`, that no graph of `L` applies (`fnTyGraph`), one for each type wit
       | (.FunctionType As _, _) => argFns 20 As
       | _ => []
   Ts.foldl (fun acc T =>
-    if (fnTyGraph (L.fg ++ L.cg R ++ L.wg R) T).isSome || acc.any (fun (_, U) => tyEq 100 U T)
+    if (fnTyGraph (L.fg ++ L.cg R ++ L.wgT R) T).isSome || acc.any (fun (_, U) => tyEq 100 U T)
     then acc else acc ++ [("lamP$" ++ toString acc.length, T)]) []
 
 /-- The types of the results of the function values of the type `T` that are function values, those of
@@ -4337,7 +4337,7 @@ for each type without refinements, where the query has the function values of fi
     if (L.ψ.lookup f).isSome || acc.any (·.1 == f) then acc else
     match L.fieldFnTy R f with
     | some T =>
-      if !tyEq 100 T (erase T) || (fnTyGraph (L.fg ++ L.cg R ++ L.wg R) T).isSome then acc else
+      if !tyEq 100 T (erase T) || (fnTyGraph (L.fg ++ L.cg R ++ L.wgT R) T).isSome then acc else
       match acc.find? (fun (_, _, U) => tyEq 100 U T) with
       | some (_, g, _) => acc ++ [(f, g, T)]
       | none => acc ++ [(f, "app$" ++ f, T)]
@@ -4361,7 +4361,7 @@ is matched with a field. -/
           let same (U : Ty) : Bool := tyEq 100 (.FunctionType As B) U
           if !same T || !L.graphTy R r T || !resOk (dataOf r) L.μ L.τ L.τs (L.ds R) R.fo B B ||
             (fnTyGraph L.fg T).isSome then ψf else
-          match fnTyGraph (L.cg R ++ L.wg R) T with
+          match fnTyGraph (L.cg R ++ L.wgT R) T with
           | some g => if L.wa.any (·.1 == g) || !(L.appTy R g).any same then ψf else ψf ++ [(f, g)]
           | none => ψf
         | _ => ψf) acc) acc) []
@@ -4936,7 +4936,7 @@ theorem lamFree_spec {R : InputRead} {r : TermSteps} {L : Link} {c : Id}
 /-- The variable of the query of the type `T` witnesses a parameter of the function values of
 the type `T'`: it is an integer, the code of the closure, which the function of `cg` of the type
 applies (`witFnKind`). -/
-def witFnTyOk (cg : List (Ty × Id)) (T' T : Ty) : Bool :=
+def witFnTyOk (cg : List (Ty × Id × Bool)) (T' T : Ty) : Bool :=
   (T matches .IntegerType) && (witFnKind cg T').isSome
 
 theorem waFree_spec {R : InputRead} {r : TermSteps} {L : Link} {Ts : List Ty} {U : Ty} {g : Id}

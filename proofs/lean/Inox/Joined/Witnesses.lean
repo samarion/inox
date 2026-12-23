@@ -84,14 +84,15 @@ theorem witKindT_of {U : Ty} {k : LK} (h : witKind U = some k) : witKindT U = so
   cases U <;> simp [keptTy] at hk <;> simpa [witKindT, ewitKind] using h
 
 /-- The kind of the values of a parameter of a quantifier of function values that a variable of
-the query may witness: the code of the closure, which the function of `cg` of its type applies. -/
-def witFnKind (cg : List (Ty × Id)) : Ty → Option LK
-  | T@(.FunctionType _ _) | T@(.PiType _ _) => (fnTyGraph cg T).map .code
+the query may witness: the code of the closure, which the function of `cg` of its type applies
+(`witGraph`). -/
+def witFnKind (cg : List (Ty × Id × Bool)) : Ty → Option LK
+  | T@(.FunctionType _ _) | T@(.PiType _ _) => (witGraph cg T).map .code
   | _ => none
 
 /-- The variable of the query that `ω` matches with the parameter `x` of the type `T`, where it
 may witness it, with its kind: that of the type that `T` refines, if it is a refinement. -/
-def witVar (cg : List (Ty × Id)) (ω : List (Id × Id)) (x : Id) (T : Ty) : Option (Id × LK) :=
+def witVar (cg : List (Ty × Id × Bool)) (ω : List (Id × Id)) (x : Id) (T : Ty) : Option (Id × LK) :=
   match ω.lookup x, witKindT (baseTy T) with
   | some y, some k => some (y, k)
   | some y, none => (witFnKind cg (baseTy T)).map (y, ·)
@@ -99,20 +100,20 @@ def witVar (cg : List (Ty × Id)) (ω : List (Id × Id)) (x : Id) (T : Ty) : Opt
 
 /-- `Γ` under the parameters `ps` of a quantifier: each is the variable of the query that
 witnesses it, or isn't lowered. -/
-def wctx (Γ : Id → Option (Expr × LK)) (cg : List (Ty × Id)) (ω : List (Id × Id)) :
+def wctx (Γ : Id → Option (Expr × LK)) (cg : List (Ty × Id × Bool)) (ω : List (Id × Id)) :
     List Param → Id → Option (Expr × LK)
   | [] => Γ
   | .Param x T :: ps =>
     bindCtx (wctx Γ cg ω ps) x ((witVar cg ω x T).map fun (y, k) => (.Variable y, k))
 
 /-- The variables of the query that witness the parameters `ps`, with the values `vs`. -/
-def named (cg : List (Ty × Id)) (ω : List (Id × Id)) : List Param → List Value → List (Id × Value)
+def named (cg : List (Ty × Id × Bool)) (ω : List (Id × Id)) : List Param → List Value → List (Id × Value)
   | .Param x T :: ps, v :: vs =>
     ((witVar cg ω x T).map fun (y, _) => (y, v)).toList ++ named cg ω ps vs
   | _, _ => []
 
 /-- The variables of the query that witness the parameters `ps`, with their types. -/
-def keysOf (cg : List (Ty × Id)) (ω : List (Id × Id)) : List Param → List (Id × Ty)
+def keysOf (cg : List (Ty × Id × Bool)) (ω : List (Id × Id)) : List Param → List (Id × Ty)
   | .Param x T :: ps => ((witVar cg ω x T).map fun (y, _) => (y, witTy (baseTy T))).toList ++
     keysOf cg ω ps
   | [] => []
@@ -181,7 +182,7 @@ noncomputable def witness (O : Oracle) (P : Program) (env : Env) (ps : List Para
 /-- The variables of the query that witness the parameters of the quantifiers of `e`, with
 their values: those of `e`, a quantifier, and those of its body, where it is false, under
 double negations, in the conclusions of implications and in the operands of disjunctions. -/
-noncomputable def wits (O : Oracle) (P : Program) (cg : List (Ty × Id)) (ω : List (Id × Id)) :
+noncomputable def wits (O : Oracle) (P : Program) (cg : List (Ty × Id × Bool)) (ω : List (Id × Id)) :
     Env → Expr → List (Id × Value)
   | env, .Forall ps body =>
     named cg ω ps (witness O P env ps body) ++ (more ω ps (witness O P env ps body) ++
@@ -194,7 +195,7 @@ noncomputable def wits (O : Oracle) (P : Program) (cg : List (Ty × Id)) (ω : L
 
 /-- The variables of the query that witness the parameters of the quantifiers of `e`, with
 their types. -/
-def witKeys (cg : List (Ty × Id)) (ω : List (Id × Id)) : Expr → List (Id × Ty)
+def witKeys (cg : List (Ty × Id × Bool)) (ω : List (Id × Id)) : Expr → List (Id × Ty)
   | .Forall ps body => keysOf cg ω ps ++ (moreKeys ω ps ++ witKeys cg ω body)
   | .Not (.Not e) => witKeys cg ω e
   | .PropImplies _ r => witKeys cg ω r
@@ -212,7 +213,7 @@ noncomputable def argVals (O : Oracle) (P : Program) (env : Env) (es : List Expr
 /-- `wits`, where a call of a function of `P` is its body, where its parameters are the values of
 its arguments, and the parameters of a quantifier that it is are at the instance of the type
 arguments. -/
-noncomputable def witsC (O : Oracle) (P : Program) (cg : List (Ty × Id)) (ω : List (Id × Id)) (env : Env) :
+noncomputable def witsC (O : Oracle) (P : Program) (cg : List (Ty × Id × Bool)) (ω : List (Id × Id)) (env : Env) :
     Expr → List (Id × Value)
   | .FunctionInvocation f tps es => match P with
     | .Program fns _ _ _ _ _ => match lookup_fun fns f with
@@ -224,7 +225,7 @@ noncomputable def witsC (O : Oracle) (P : Program) (cg : List (Ty × Id)) (ω : 
   | e => wits O P cg ω env e
 
 /-- `witKeys`, where a call of a function of `fns` is its body. -/
-def witKeysC (fns : List FunDef) (cg : List (Ty × Id)) (ω : List (Id × Id)) : Expr → List (Id × Ty)
+def witKeysC (fns : List FunDef) (cg : List (Ty × Id × Bool)) (ω : List (Id × Id)) : Expr → List (Id × Ty)
   | .FunctionInvocation f tps _ => match lookup_fun fns f with
     | .Ok (.FunDef _ tparams _ _ _ body) =>
       witKeys (if tps = [] then cg else []) ω (instQ (tparams.zip tps) body)
@@ -232,11 +233,11 @@ def witKeysC (fns : List FunDef) (cg : List (Ty × Id)) (ω : List (Id × Id)) :
   | e => witKeys cg ω e
 
 /-- `witKeysC` of the functions of `P`. -/
-def witKeysP (P : Program) (cg : List (Ty × Id)) (ω : List (Id × Id)) (e : Expr) : List (Id × Ty) :=
+def witKeysP (P : Program) (cg : List (Ty × Id × Bool)) (ω : List (Id × Id)) (e : Expr) : List (Id × Ty) :=
   match P with
   | .Program fns _ _ _ _ _ => witKeysC fns cg ω e
 
-theorem witKeysP_forall {P : Program} {cg : List (Ty × Id)} {ω : List (Id × Id)} {ps : List Param}
+theorem witKeysP_forall {P : Program} {cg : List (Ty × Id × Bool)} {ω : List (Id × Id)} {ps : List Param}
     {b : Expr} : witKeysP P cg ω (.Forall ps b) = witKeys cg ω (.Forall ps b) := by
   cases P; rfl
 
@@ -468,7 +469,7 @@ theorem dataWitI_eq {S : LSig} {s : Id} {tps : List Ty} (h : dataWit S s tps = t
 
 /-- `wctx`, where the parameters of the sorts of `dataWit` are witnessed as values of their
 datatypes (`dataCtx`). -/
-def wctxD (S : LSig) (Γ : Id → Option (Expr × LK)) (cg : List (Ty × Id)) (ω : List (Id × Id)) :
+def wctxD (S : LSig) (Γ : Id → Option (Expr × LK)) (cg : List (Ty × Id × Bool)) (ω : List (Id × Id)) :
     List Param → Id → Option (Expr × LK)
   | [] => Γ
   | .Param x T :: ps => match baseTy T with
@@ -562,7 +563,7 @@ that witnesses a parameter of a sort, of the program `Pi` of the input, where it
 (`typIn`), or from the typings of the parameters (`typedGuardsOk`). A disjunction of what `e` is
 lowered to and of where its assumptions or its applications fail is false too, as they hold where `e`
 has a value and these have values where what it is lowered to has one (`noFail`). -/
-def falseCheck (S : LSig) (Pi : Program) (τok : TypGuards) (cg : List (Ty × Id)) (ω : List (Id × Id)) :
+def falseCheck (S : LSig) (Pi : Program) (τok : TypGuards) (cg : List (Ty × Id × Bool)) (ω : List (Id × Id)) :
     Nat → (Id → Option (Expr × LK)) → Expr → Expr → Bool
   | 0, _, _, _ => false
   | n + 1, Γ, e, b' => lowersCheck S 1000 Γ e b' .prim ||
@@ -685,7 +686,7 @@ theorem forall_false {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program} {fuel
   obtain ⟨vs, -, hvs, hm⟩ := (Inox.FLocal.asmC_false_iff hO).1 h
   exact ⟨vs, hvs, hm⟩
 
-theorem named_sub (cg : List (Ty × Id)) (ω : List (Id × Id)) : ∀ (ps : List Param) (vs : List Value),
+theorem named_sub (cg : List (Ty × Id × Bool)) (ω : List (Id × Id)) : ∀ (ps : List Param) (vs : List Value),
     List.Sublist ((named cg ω ps vs).map Prod.fst) ((keysOf cg ω ps).map Prod.fst)
   | [], _ => by simp [named]
   | .Param _ _ :: ps, [] => by simp [named]
@@ -739,6 +740,12 @@ theorem witV0_kind {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → 
 /-- The types of function values that `witFnKind` gives a kind. -/
 def FnShape (T : Ty) : Prop := (∃ As W, T = .FunctionType As W) ∨ ∃ qs W, T = .PiType qs W
 
+/-- What `totalFnTy` gives of a type of function values without refinements. -/
+theorem totalFnTy_shape {T : Ty} (hT : FnShape T) (h : totalFnTy T = true) :
+    (∃ As W, T = .FunctionType As W ∧ erase_all As = As) ∨
+      ∃ qs W, T = .PiType qs W ∧ detTys (param_types qs) = true := by
+  rcases hT with ⟨As, W, rfl⟩ | ⟨qs, W, rfl⟩ <;> exact totalFnTy_spec h
+
 /-- The values of the witnesses: of the integers or the Booleans, of a sort of closed type
 arguments, in some environment, of a type of function values, in an environment without
 variables of types, or of sets or maps of primitive values; where `ty0` holds, that of the sort has no variables of types either. -/
@@ -756,8 +763,8 @@ kind is the code of a closure that the function of `cg` of the type applies. -/
 @[simp] theorem witFnKind_nil (U : Ty) : witFnKind [] U = none := by
   cases U <;> rfl
 
-theorem witFnKind_shape {cg : List (Ty × Id)} {U : Ty} {k : LK} (h : witFnKind cg U = some k) :
-    FnShape U ∧ witTy U = U ∧ ∃ g, k = .code g ∧ fnTyGraph cg U = some g := by
+theorem witFnKind_shape {cg : List (Ty × Id × Bool)} {U : Ty} {k : LK} (h : witFnKind cg U = some k) :
+    FnShape U ∧ witTy U = U ∧ ∃ g, k = .code g ∧ witGraph cg U = some g := by
   cases U <;> simp only [witFnKind, reduceCtorEq] at h
   · obtain ⟨g, hg, rfl⟩ := Option.map_eq_some_iff.mp h
     exact ⟨.inl ⟨_, _, rfl⟩, rfl, g, rfl, hg⟩
@@ -943,7 +950,7 @@ to: a function value at the kind of the dispatcher of the function type of the v
 construction at that of its datatype, where `dk` holds of it, and a set or a map of primitive values
 at its kind. -/
 def WitL (K : CMap) (C : Codes) (env' : Env) (p : Id × Value)
-    (cg : List (Ty × Id) := []) (_ω : List (Id × Id) := []) (CT : DCodes := DCodes.all)
+    (cg : List (Ty × Id × Bool) := []) (_ω : List (Id × Id) := []) (CT : DCodes := DCodes.all)
     (dk : Id → List Ty → Option Id := fun _ _ => none) : Prop :=
   ∃ v', lookup_var (env_vars env') p.1 = .Ok v' ∧ VK K C .any p.2 v' CT ∧
     (IsPrim p.2 = true ∨
@@ -972,7 +979,7 @@ theorem witL_of_eq {K : CMap} {C : Codes} {env' : Env} {p : Id × Value}
 
 /-- A witness of a sort of `dk` is lowered to a value of the kind of the sort. -/
 theorem witL_data {K : CMap} {C : Codes} {env' : Env} {y : Id} {v : Value}
-    {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop} {cg : List (Ty × Id)}
+    {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop} {cg : List (Ty × Id × Bool)}
     {ω : List (Id × Id)} {CT : DCodes} {dk : Id → List Ty → Option Id} {s i : Id} {tps : List Ty}
     (h : WitL K C env' (y, v) cg ω CT dk) (hk : CT.wk.lookup y = some (.ADTType s tps))
     (hd : dk s tps = some i) (hcl : closedTys tps = true) (hh : Has T Cd (.data i) v) :
@@ -1054,7 +1061,7 @@ theorem witKind_prim {O : Oracle} (hO : O.Sound) {Q : Program} (hTW : O.TypingWF
     IsPrim v = true :=
   witV0_prim (witV0_of_has hO (witKind_spec hk).1 (has_type_base hO hTW _ ht))
 
-theorem named_ty {O : Oracle} {Q : Program} (hO : O.Sound) (hTW : O.TypingWF Q) (cg : List (Ty × Id)) (ω : List (Id × Id))
+theorem named_ty {O : Oracle} {Q : Program} (hO : O.Sound) (hTW : O.TypingWF Q) (cg : List (Ty × Id × Bool)) (ω : List (Id × Id))
     {ty0 : Prop} :
     ∀ {ps : List Param} {vs : List Value} {E : Env}, cg = [] ∨ env_types E = [] →
       (ty0 → env_types E = []) → O.params_have_types Q E vs ps = true →
@@ -1121,12 +1128,12 @@ theorem witVar_nil_code {ω : List (Id × Id)} {x : Id} {U : Ty} {y g : Id} :
     exact witKindT_nc hk g h.2
   · obtain ⟨k, hf, -⟩ := Option.map_eq_some_iff.mp h
     unfold witFnKind at hf
-    split at hf <;> simp [fnTyGraph] at hf
+    split at hf <;> simp [witGraph] at hf
   · cases h
 
 /-- The variables that witness the parameters `ps` of function types, and of the datatypes that
 `dk` holds of, are of these types in `CT.wk`. -/
-def FnKeys (CT : DCodes) (cg : List (Ty × Id)) (ω : List (Id × Id)) (ps : List Param)
+def FnKeys (CT : DCodes) (cg : List (Ty × Id × Bool)) (ω : List (Id × Id)) (ps : List Param)
     (dk : Id → List Ty → Option Id := fun _ _ => none) : Prop :=
   ∀ x U y k, .Param x U ∈ ps → witVar cg ω x U = some (y, k) →
     ((∃ g, k = .code g) ∨ ∃ s tps, baseTy U = .ADTType s tps ∧ (dk s tps).isSome = true) →
@@ -1138,7 +1145,7 @@ theorem fnKeys_nil {CT : DCodes} {ω : List (Id × Id)} {ps : List Param} : FnKe
     · exact absurd h witVar_nil_code
     · cases hk
 
-theorem witVar_code {cg : List (Ty × Id)} {ω : List (Id × Id)} {x : Id} {U : Ty} {y g : Id}
+theorem witVar_code {cg : List (Ty × Id × Bool)} {ω : List (Id × Id)} {x : Id} {U : Ty} {y g : Id}
     (h : witVar cg ω x U = some (y, .code g)) :
     (y, witTy (baseTy U)) ∈ keysOf cg ω [.Param x U] ∧ FnShape (baseTy U) ∧
       witTy (baseTy U) = baseTy U := by
@@ -1155,7 +1162,7 @@ theorem witVar_code {cg : List (Ty × Id)} {ω : List (Id × Id)} {x : Id} {U : 
     exact ⟨hS, hw⟩
   · cases h'
 
-theorem keysOf_mem {cg : List (Ty × Id)} {ω : List (Id × Id)} {x : Id} {U : Ty} {k : Id × Ty} :
+theorem keysOf_mem {cg : List (Ty × Id × Bool)} {ω : List (Id × Id)} {x : Id} {U : Ty} {k : Id × Ty} :
     ∀ {ps : List Param}, .Param x U ∈ ps → k ∈ keysOf cg ω [.Param x U] → k ∈ keysOf cg ω ps
   | [], hx, _ => by cases hx
   | .Param z V :: ps, hx, hk => by
@@ -1165,7 +1172,7 @@ theorem keysOf_mem {cg : List (Ty × Id)} {ω : List (Id × Id)} {x : Id} {U : T
       exact .inl (by simpa using hk)
     · simp only [keysOf, List.mem_append]; exact .inr (keysOf_mem hx hk)
 
-theorem fnKeys_of {CT : DCodes} {cg : List (Ty × Id)} {ω : List (Id × Id)} {ps : List Param}
+theorem fnKeys_of {CT : DCodes} {cg : List (Ty × Id × Bool)} {ω : List (Id × Id)} {ps : List Param}
     {dk : Id → List Ty → Option Id} (h : KeysIn CT (keysOf cg ω ps)) : FnKeys CT cg ω ps dk := by
   intro x U y k hx hw hk
   have hm := keysOf_mem (cg := cg) (ω := ω) (k := (y, witTy (baseTy U))) hx (by simp [keysOf, hw])
@@ -1178,7 +1185,7 @@ theorem fnKeys_of {CT : DCodes} {cg : List (Ty × Id)} {ω : List (Id × Id)} {p
   rwa [hwt] at this
 
 /-- A witness of a variable is one where no dispatcher reads it. -/
-theorem witL_nil {K : CMap} {env' : Env} {p : Id × Value} {cg : List (Ty × Id)}
+theorem witL_nil {K : CMap} {env' : Env} {p : Id × Value} {cg : List (Ty × Id × Bool)}
     {ω ω' : List (Id × Id)} {dk : Id → List Ty → Option Id} (h : WitL K C env' p cg ω CT dk) :
     WitL K C env' p [] ω' CT :=
   let ⟨v', h1, h2, h3⟩ := h
@@ -1186,7 +1193,7 @@ theorem witL_nil {K : CMap} {env' : Env} {p : Id × Value} {cg : List (Ty × Id)
     h.2.2⟩⟩
 
 theorem WitL.mono {K : CMap} {C : Codes} {env' : Env} {p : Id × Value}
-    {cg : List (Ty × Id)} {ω : List (Id × Id)} {CT : DCodes} {dk dk' : Id → List Ty → Option Id}
+    {cg : List (Ty × Id × Bool)} {ω : List (Id × Id)} {CT : DCodes} {dk dk' : Id → List Ty → Option Id}
     (h : WitL K C env' p cg ω CT dk) (hd : ∀ s tps i, dk' s tps = some i → dk s tps = some i) :
     WitL K C env' p cg ω CT dk' :=
   let ⟨v', h1, h2, h3⟩ := h
@@ -1194,13 +1201,13 @@ theorem WitL.mono {K : CMap} {C : Codes} {env' : Env} {p : Id × Value}
     h.2.2⟩⟩
 
 theorem WitL.toFalse {K : CMap} {C : Codes} {env' : Env} {p : Id × Value}
-    {cg : List (Ty × Id)} {ω : List (Id × Id)} {CT : DCodes} {dk : Id → List Ty → Option Id}
+    {cg : List (Ty × Id × Bool)} {ω : List (Id × Id)} {CT : DCodes} {dk : Id → List Ty → Option Id}
     (h : WitL K C env' p cg ω CT dk) : WitL K C env' p cg ω CT :=
   h.mono fun _ _ _ hk => by cases hk
 
 /-- The variable of the query that witnesses the parameter `x` of the type `T`, with its kind:
 the values of the instance that `dk` gives, where `T` refines a type of closed type arguments, and that of `witVar` otherwise. -/
-def witVarK (dk : Id → List Ty → Option Id) (cg : List (Ty × Id)) (ω : List (Id × Id)) (x : Id)
+def witVarK (dk : Id → List Ty → Option Id) (cg : List (Ty × Id × Bool)) (ω : List (Id × Id)) (x : Id)
     (T : Ty) : Option (Id × LK) :=
   match baseTy T with
   | .ADTType s tps =>
@@ -1210,14 +1217,14 @@ def witVarK (dk : Id → List Ty → Option Id) (cg : List (Ty × Id)) (ω : Lis
   | _ => witVar cg ω x T
 
 /-- `wctx`, where the parameters are witnessed as `witVarK` gives it. -/
-def wctxK (dk : Id → List Ty → Option Id) (Γ : Id → Option (Expr × LK)) (cg : List (Ty × Id))
+def wctxK (dk : Id → List Ty → Option Id) (Γ : Id → Option (Expr × LK)) (cg : List (Ty × Id × Bool))
     (ω : List (Id × Id)) : List Param → Id → Option (Expr × LK)
   | [] => Γ
   | .Param x T :: ps =>
     bindCtx (wctxK dk Γ cg ω ps) x ((witVarK dk cg ω x T).map fun (y, k) => (.Variable y, k))
 
 /-- The witness of `witVarK` is that of `witVar`, of the kind of the instance that `dk` gives. -/
-theorem witVarK_cases {dk : Id → List Ty → Option Id} {cg : List (Ty × Id)} {ω : List (Id × Id)}
+theorem witVarK_cases {dk : Id → List Ty → Option Id} {cg : List (Ty × Id × Bool)} {ω : List (Id × Id)}
     {x : Id} {T : Ty} {y : Id} {k : LK} (h : witVarK dk cg ω x T = some (y, k)) :
     (∃ s tps i, baseTy T = .ADTType s tps ∧ dk s tps = some i ∧ closedTys tps = true ∧
       k = .data i ∧ witVar cg ω x T = some (y, .any)) ∨ witVar cg ω x T = some (y, k) := by
@@ -1241,7 +1248,7 @@ theorem witVarK_cases {dk : Id → List Ty → Option Id} {cg : List (Ty × Id)}
 of the sort. -/
 theorem envOk_wctxK {G : Graph} {O : Oracle} {P : Program} {K : CMap}
     {T : Id → List Ty → Option (Id × List LK)} {B : Int} {Γ : Id → Option (Expr × LK)}
-    {cg : List (Ty × Id)} {ω : List (Id × Id)} {env' : Env} {tys : List TypeBinding} {O' : Oracle} {Q : Program}
+    {cg : List (Ty × Id × Bool)} {ω : List (Id × Id)} {env' : Env} {tys : List TypeBinding} {O' : Oracle} {Q : Program}
     {dk : Id → List Ty → Option Id}
     (hO : O'.Sound) (hTW : O'.TypingWF Q)
     (hCg : ∀ U g, witFnKind cg U = some (.code g) → ∀ vars v,
@@ -1327,7 +1334,7 @@ theorem envOk_wctxK {G : Graph} {O : Oracle} {P : Program} {K : CMap}
     · cases hb
 
 /-- `wctxK` where `dk` holds of no sort is `wctx`. -/
-theorem wctxK_false {Γ : Id → Option (Expr × LK)} {cg : List (Ty × Id)} {ω : List (Id × Id)} :
+theorem wctxK_false {Γ : Id → Option (Expr × LK)} {cg : List (Ty × Id × Bool)} {ω : List (Id × Id)} :
     ∀ {ps : List Param}, wctxK (fun _ _ => none) Γ cg ω ps = wctx Γ cg ω ps
   | [] => rfl
   | .Param x T :: ps => by
@@ -1336,7 +1343,7 @@ theorem wctxK_false {Γ : Id → Option (Expr × LK)} {cg : List (Ty × Id)} {ω
     simp only [wctxK, wctx, hw, wctxK_false]
 
 /-- Parameters of the integers and the Booleans are witnessed alike by `wctxK` and `wctx`. -/
-theorem witVarK_noADT {dk : Id → List Ty → Option Id} {cg : List (Ty × Id)} {ω : List (Id × Id)}
+theorem witVarK_noADT {dk : Id → List Ty → Option Id} {cg : List (Ty × Id × Bool)} {ω : List (Id × Id)}
     {x : Id} {T : Ty} (hT : ∀ s tps, baseTy T ≠ .ADTType s tps) :
     witVarK dk cg ω x T = witVar cg ω x T := by
   unfold witVarK; split
@@ -1345,7 +1352,7 @@ theorem witVarK_noADT {dk : Id → List Ty → Option Id} {cg : List (Ty × Id)}
 
 theorem envOk_wctx {G : Graph} {O : Oracle} {P : Program} {K : CMap}
     {T : Id → List Ty → Option (Id × List LK)} {B : Int} {Γ : Id → Option (Expr × LK)}
-    {cg : List (Ty × Id)} {ω : List (Id × Id)} {env' : Env} {tys : List TypeBinding} {O' : Oracle} {Q : Program}
+    {cg : List (Ty × Id × Bool)} {ω : List (Id × Id)} {env' : Env} {tys : List TypeBinding} {O' : Oracle} {Q : Program}
     {dk : Id → List Ty → Option Id} (hO : O'.Sound) (hTW : O'.TypingWF Q)
     (hCg : ∀ U g, witFnKind cg U = some (.code g) → ∀ vars v,
       O'.has_type Q (.Env [] vars) v U = true → Cd g v)
@@ -2291,7 +2298,7 @@ theorem sigWit_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} {env' 
 /-- `EnvOk` of `wctxD`, as `envOk_wctx`. -/
 theorem envOk_wctxD {G : Graph} {O : Oracle} {P Q : Program} {S : LSig} {C : Codes}
     {Cd : Id → Value → Prop} {CT : DCodes} {B : Int} {Γ : Id → Option (Expr × LK)}
-    {cg : List (Ty × Id)} {ω : List (Id × Id)} {env' : Env} {tys : List TypeBinding}
+    {cg : List (Ty × Id × Bool)} {ω : List (Id × Id)} {env' : Env} {tys : List TypeBinding}
     (hO : O.Sound) (hTW : O.TypingWF Q)
     (hCg : ∀ U g, witFnKind cg U = some (.code g) → ∀ vars v,
       O.has_type Q (.Env [] vars) v U = true → Cd g v)
@@ -2775,7 +2782,7 @@ theorem false_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
       Has S.kinds Cd (.data (S.instOf s (erase_all tps))) v ∧ contains_function v = false)
     (hBI : InvsBool O Ps) (hIH : InvsHeld O Ps) (hRH : RefsHeld O Ps S.held)
     (hGFs : SemCalls G O Ps S C Cd CT)
-    {cg : List (Ty × Id)} {ω : List (Id × Id)} {B : Int} {env' : Env}
+    {cg : List (Ty × Id × Bool)} {ω : List (Id × Id)} {B : Int} {env' : Env}
     (hCg : ∀ U g, witFnKind cg U = some (.code g) → ∀ vars v,
       O.has_type Ps (.Env [] vars) v U = true → Cd g v)
     {τok : TypGuards} (hTk : TypGuardsOk G O P Ps S C Cd CT B env' τok) :

@@ -1376,47 +1376,44 @@ theorem fnTyGraph_cg {L : Link} {R : InputRead} {T : Ty} {h : Id}
       | some n => rw [hl] at hn; cases hn rfl
     · cases hq
 
-/-- The results of the function values that `wg` applies: no function values. -/
-def wgOk (R : InputRead) (U : Ty) : Bool :=
-  !R.total && match U with
-    | .FunctionType _ _ => false
-    | _ => true
+/-- The function of `cg` that applies the function values of the type `T`, by its type without
+refinements (`fnTyGraph`): where the functions of `cg` are total, one of a type that gives their
+termination (`totalFnTy`). -/
+def witGraph (cg : List (Ty × Id × Bool)) (T : Ty) : Option Id :=
+  (cg.find? fun p => Inox.Lowered.tyEq 100 p.1 (erase T) && (!p.2.2 || totalFnTy T)).map (·.2.1)
 
 /-- The functions of `wa` at the types without refinements of the function values that they
-apply (`fnTyGraph`): a witness of a parameter of a quantifier of a type of these is the code of a
-closure that they apply (`.code`). -/
-def Link.wg (L : Link) (R : InputRead) : List (Ty × Id) :=
+apply (`witGraph`), with whether functions are total: a witness of a parameter of a quantifier of
+a type of these is the code of a closure that they apply (`.code`). -/
+def Link.wg (L : Link) (R : InputRead) : List (Ty × Id × Bool) :=
   L.wa.filterMap fun (g, _) => match L.appTy R g with
-    | some (.FunctionType Ts U) =>
-      if wgOk R U then
-        some (erase (.FunctionType Ts U), g)
-      else none
+    | some (.FunctionType Ts U) => some (erase (.FunctionType Ts U), g, R.total)
     | _ => none
 
-/-- The function that `wg` gives the function values of a type is a function of `wa` that
-applies function values of a type with the same erasure, of a result that is no function
-value. -/
-theorem fnTyGraph_wg {L : Link} {R : InputRead} {T : Ty} {h : Id}
-    (hf : fnTyGraph (L.wg R) T = some h) :
-    ∃ Ts U, L.appTy R h = some (.FunctionType Ts U) ∧ erase (.FunctionType Ts U) = erase T ∧
+/-- The functions of `wg`, by their types. -/
+def Link.wgT (L : Link) (R : InputRead) : List (Ty × Id) :=
+  (L.wg R).map fun p => (p.1, p.2.1)
 
-      (∀ As W, U ≠ .FunctionType As W) ∧ R.total = false ∧ ∃ T0, (h, T0) ∈ L.wa := by
-  unfold fnTyGraph at hf
-  obtain ⟨⟨T0, h0⟩, hp, rfl⟩ := Option.map_eq_some_iff.mp hf
+/-- The function that `wg` gives the function values of a type is a function of `wa` that
+applies function values of a type with the same erasure, whose typing gives their termination
+where functions are total (`totalFnTy`). -/
+theorem witGraph_wg {L : Link} {R : InputRead} {T : Ty} {h : Id}
+    (hf : witGraph (L.wg R) T = some h) :
+    ∃ Ts U, L.appTy R h = some (.FunctionType Ts U) ∧ erase (.FunctionType Ts U) = erase T ∧
+      (R.total = true → totalFnTy T = true) ∧ ∃ T0, (h, T0) ∈ L.wa := by
+  unfold witGraph at hf
+  obtain ⟨⟨T0, h0, t⟩, hp, rfl⟩ := Option.map_eq_some_iff.mp hf
   have hm := List.mem_of_find?_eq_some hp
-  have he := Inox.Lowered.tyEq_eq _ _ _ (by simpa using List.find?_some hp)
+  have hs := List.find?_some hp
+  simp only [Bool.and_eq_true] at hs
+  have he := Inox.Lowered.tyEq_eq _ _ _ hs.1
   obtain ⟨⟨g, T1⟩, hg, hq⟩ := List.mem_filterMap.mp hm
   simp only at hq ⊢
   split at hq
   · next Ts U hT =>
-    by_cases hc : wgOk R U = true
-    · simp only [hc, ite_true, Option.some.injEq, Prod.mk.injEq] at hq
-      obtain ⟨rfl, rfl⟩ := hq
-      simp only [wgOk, Bool.and_eq_true] at hc
-      obtain ⟨hP, hF⟩ := hc
-      refine ⟨Ts, U, hT, he, ?_, by simpa using hP, T1, hg⟩
-      rintro As W rfl; simp at hF
-    · simp [hc] at hq
+    simp only [Option.some.injEq, Prod.mk.injEq] at hq
+    obtain ⟨rfl, rfl, rfl⟩ := hq
+    exact ⟨Ts, U, hT, he, fun ht => by simpa [ht] using hs.2, T1, hg⟩
   · cases hq
 
 /-- The applications that call `g` are of function values of the type of `x`. -/
