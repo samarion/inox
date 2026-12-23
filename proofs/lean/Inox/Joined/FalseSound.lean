@@ -428,6 +428,105 @@ theorem envOk_bind {G : Graph} {O : Oracle} {P Pq : Program} {S : LSig} {C : Cod
     · cases hc
   · cases hc
 
+theorem nestB_leaf : ∀ (k : Nat) (e : Expr), Inox.FMono.propForm (nestB k e) = Inox.FMono.propForm e
+  | 0, e => by simp [nestB]
+  | k + 1, e => by unfold nestB; split <;> rfl
+
+section Nest
+variable {A : Asm} {G : Graph} {O : Oracle} {P : Program} {n : Int} {env : Env}
+
+/-- A disjunction whose value is that of its operands after the first, as its last operand. -/
+theorem orA_nest {a x : Expr} : ∀ {es : List Expr},
+    fevalA A G O P n env x = feval_orA A G O P n env es →
+    feval_orA A G O P n env [a, x] = feval_orA A G O P n env (a :: es) := by
+  have hb : ∀ es : List Expr, ∀ v, feval_orA A G O P n env es = .Ok v → ∃ b, v = .BoolV b := by
+    intro es
+    induction es with
+    | nil => intro v h; rw [feval_orA] at h; cases h; exact ⟨_, rfl⟩
+    | cons e es ih =>
+      intro v h
+      rw [feval_orA] at h
+      split at h
+      · split at h
+        · cases h; exact ⟨_, rfl⟩
+        · exact ih v h
+      · cases h
+      · cases h
+  intro es h
+  have : feval_orA A G O P n env [x] = feval_orA A G O P n env es := by
+    rw [feval_orA, feval_boolA, h, feval_orA]
+    cases hr : feval_orA A G O P n env es with
+    | Ok v => obtain ⟨b, rfl⟩ := hb es v hr; cases b <;> simp
+    | Stuck => rfl
+    | OutOfFuel => rfl
+  conv => lhs; rw [feval_orA]
+  conv => rhs; rw [feval_orA]
+  rw [this]
+
+/-- A conjunction whose value is that of its operands after the first, as its last operand. -/
+theorem andA_nest {a x : Expr} : ∀ {es : List Expr},
+    fevalA A G O P n env x = feval_andA A G O P n env es →
+    feval_andA A G O P n env [a, x] = feval_andA A G O P n env (a :: es) := by
+  have hb : ∀ es : List Expr, ∀ v, feval_andA A G O P n env es = .Ok v → ∃ b, v = .BoolV b := by
+    intro es
+    induction es with
+    | nil => intro v h; rw [feval_andA] at h; cases h; exact ⟨_, rfl⟩
+    | cons e es ih =>
+      intro v h
+      rw [feval_andA] at h
+      split at h
+      · split at h
+        · exact ih v h
+        · cases h; exact ⟨_, rfl⟩
+      · cases h
+      · cases h
+  intro es h
+  have : feval_andA A G O P n env [x] = feval_andA A G O P n env es := by
+    rw [feval_andA, feval_boolA, h, feval_andA]
+    cases hr : feval_andA A G O P n env es with
+    | Ok v => obtain ⟨b, rfl⟩ := hb es v hr; cases b <;> simp
+    | Stuck => rfl
+    | OutOfFuel => rfl
+  conv => lhs; rw [feval_andA]
+  conv => rhs; rw [feval_andA]
+  rw [this]
+
+/-- Nesting the operands of the disjunctions and conjunctions of an expression keeps its value. -/
+theorem nestB_eval : ∀ (k : Nat) (e : Expr),
+    fevalA A G O P n env (nestB k e) = fevalA A G O P n env e
+  | 0, e => by simp [nestB]
+  | k + 1, e => by
+    have ih := nestB_eval k
+    unfold nestB
+    split
+    · next k' a b c es hk =>
+      cases (Nat.succ.inj hk)
+      have h := ih (.Or (b :: c :: es))
+      rw [show fevalA A G O P n env (.Or (b :: c :: es)) = _ from by rw [fevalA]] at h
+      rw [fevalA, fevalA, orA_nest h]
+    · next k' a b c es hk =>
+      cases (Nat.succ.inj hk)
+      have h := ih (.And (b :: c :: es))
+      rw [show fevalA A G O P n env (.And (b :: c :: es)) = _ from by rw [fevalA]] at h
+      rw [fevalA, fevalA, andA_nest h]
+    · next k' a hk =>
+      cases (Nat.succ.inj hk)
+      simp only [fevalA, feval_boolA, ih a]
+    · rfl
+
+end Nest
+
+theorem nestB_truth {G : Graph} {O : Oracle} {P : Program} {n : Int} {env : Env} (k : Nat) (e : Expr) :
+    ftruth G O P n env (nestB k e) = ftruth G O P n env e := by
+  cases h : Inox.FMono.propForm e with
+  | false => exact Inox.Subst.ftruth_leaf_eq ((nestB_leaf k e).trans h) h (nestB_eval k e)
+  | true =>
+    have : nestB k e = e := by
+      cases k with
+      | zero => simp [nestB]
+      | succ k => unfold nestB; split <;> first | rfl | (simp [Inox.FMono.propForm] at h)
+    rw [this]
+
 section Sound
 
 variable {G : Graph} {O : Oracle} {Ps Pq : Program} {S : LSig} {R : InputRead} {L : Link}
@@ -500,8 +599,9 @@ theorem falseQ_sound :
       simp only [falseB, Bool.or_eq_true] at ha
       have hlow : ∃ a0, lowersCheck S 1000 Γ a0 (lamSubW L true a') .prim = true ∧
           ftruth Gs O Ps fuel (.Env [] vars) a0 = .Ok false := by
-        rcases ha with ha | ha
+        rcases ha with (ha | ha) | ha
         · exact ⟨a, ha, hh⟩
+        · exact ⟨_, (Bool.and_eq_true_iff.mp ha).2, (nestB_truth 100 a).trans hh⟩
         · split at ha
           · next p =>
             simp only [Bool.and_eq_true] at ha

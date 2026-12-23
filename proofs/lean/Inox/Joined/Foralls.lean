@@ -9,6 +9,7 @@ import Inox.Joined.AlphaTypes
 import Inox.Subst
 import Inox.Joined.PropKinds
 import Inox.Joined.FalseProps
+import Inox.Joined.DropGuards
 import Inox.Joined.TruthVars
 import Inox.Truth
 import Inox.Lowered.Conjuncts
@@ -6516,6 +6517,18 @@ def strippedOk (R : InputRead) (L : Link) (Γs : List (Id × Ty)) (ok : Expr →
     Bool :=
   (List.range (max 1 (guardDepth 101 q'))).any fun k => ok (guardStrip (fun e => typedAsm R L Γs (iteTrue e)) (k + 1) q')
 
+/-- The conditions of the assumptions anywhere in the expression `q'` of the query, outside its
+binders, that `typedAsm` says hold. -/
+def heldConds (R : InputRead) (L : Link) (Γs : List (Id × Ty)) (q' : Expr) : List Expr :=
+  (asmConds 100 q').filter fun e => typedAsm R L Γs (iteTrue e)
+
+/-- The expression `q'` of the query, which has no equality of function values, is accepted by `ok`
+without its assumptions of typings of the variables (`heldConds`), wherever they are. -/
+def droppedOk (R : InputRead) (r : TermSteps) (L : Link) (Γs : List (Id × Ty)) (ok : Expr → Bool)
+    (q' : Expr) : Bool :=
+  let gs := heldConds R L Γs q'
+  !gs.isEmpty && !Inox.Bridge.hasFnEq (dataOf r) (sigsR r) Γs (dropG gs 100 q') && ok (dropG gs 100 q')
+
 /-- The literal `true`, which the query has under the typing of a variable that nothing else in it
 mentions. -/
 def trueLit : Expr → Bool
@@ -6526,7 +6539,7 @@ def trueLit : Expr → Bool
 the conjunct that the constraints are lowered to (`lowerOk`), a literal of the solver (`litOk`),
 a conjunct that a constraint entails (`holdsCheck`, `letsCheck`), a proposition (`plowOk`), what
 follows from the truth of a quantifier (`truthDefOk`), or the conjunct that the constraints are lowered to under
-assumptions of the typings of the variables (`typedAsmsOk`, `strippedOk`), or a conjunct that a
+assumptions of the typings of the variables (`typedAsmsOk`, `strippedOk`, `droppedOk`), or a conjunct that a
 constraint entails, what a proposition is lowered to or `true`, under such assumptions. -/
 def qArms (R : InputRead) (r : TermSteps) (L : Link) (q' : Expr) : Bool :=
   let S := L.sig R
@@ -6543,7 +6556,7 @@ def qArms (R : InputRead) (r : TermSteps) (L : Link) (q' : Expr) : Bool :=
     let ok := fun b => trueLit b || lowerOkW R r L (lowM R r L) b || (R.finals.any fun q =>
       holdsCheck S (boolExpr R.funs) R.sorted (qdOf R r L) (typGuards R L) M Γ R.heldFacts (L.wits R) L.ω (Link.exs R) 1000 q
         (lamSub L b)) || plowOk R r L b
-    (typedAsmsOk R L Γt ok 4 q' || strippedOk R L Γt ok q')
+    (typedAsmsOk R L Γt ok 4 q' || strippedOk R L Γt ok q' || droppedOk R r L Γt ok q')
 
 /-- Whether a table of the link `L` names the function `g`: the graph of the link model
 (`appGraph`) answers the calls of no other function. -/
@@ -6880,14 +6893,28 @@ def Link.withDeepTys (L : Link) (R : InputRead) (r : TermSteps) : Link :=
     else none
   { L with sy }
 
+/-- The link where the fields of function values of the instances of the datatypes that no
+function of the query applies (`Link.ψ`) are applied by the function of `Link.wa` of their type,
+such as that of the elements of a list of functions, which `Link.ψ` has then in place of
+`Link.wa`. -/
+def Link.withFieldApps (L : Link) (R : InputRead) : Link :=
+  let fields := (L.instIds R).flatMap fun i => R.ctors.flatMap fun
+    | .Constructor _ s fs => if s == L.srt i then fs.map (L.fieldKey i <| paramName ·) else []
+  let ms := fields.filterMap fun f => if (L.ψ.lookup f).isSome then none else
+    (L.fieldFnTy R f).bind fun T => (L.wa.find? fun p => tyEq 100 p.2 T).map (f, ·.1)
+  { L with ψ := L.ψ ++ ms, wa := L.wa.filter fun p => ms.all (·.2 != p.1) }
+
 /-- The link that the checks are of (`Link.chooseWith`): with names of their own for the lambdas of
 the bodies of functions where the link with them links, and otherwise without them; and with types
 for the typing symbols whose names give none (`Link.withPathTys`), with the variables for the
 truth of quantifiers (`Link.withTruths`), and with types of the query for the typing symbols of the
-types of sets, maps and tuples that hold function values (`Link.withDeepTys`). -/
+types of sets, maps and tuples that hold function values (`Link.withDeepTys`). The fields that no
+function applies have that of their type (`Link.withFieldApps`) where the link links with it. -/
 def Link.choose (certificate : Sexp) (checked : Checked) (R : InputRead) (r : TermSteps) : Link :=
   let L := (((Link.chooseWith certificate checked R r true).withPathTys checked R r).withTruths R
     r).withDeepTys R r
+  let F := L.withFieldApps R
+  if F.ψ.length != L.ψ.length && linkCheck R r F then F else
   if L.lf.any (fun p => "lamB$".isPrefixOf p.1) && !linkCheck R r L then
     (((Link.chooseWith certificate checked R r false).withPathTys checked R r).withTruths R
       r).withDeepTys R r

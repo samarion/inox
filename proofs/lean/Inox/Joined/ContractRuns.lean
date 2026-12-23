@@ -36,13 +36,18 @@ def fnKindOk (R : InputRead) (L : Link) (tenv : List TypeBinding) (T : Ty) (g : 
       tyEq 100 (erase T) (erase (.FunctionType Ts U))
   | _ => false
 
-/-- The values of the type `T` are of the kind `k`, as `linkPred` says or, for the function values of
-the functions of the link, by `fnKindOk`. -/
-def linkAtom (R : InputRead) (r : TermSteps) (L : Link) (tenv : List TypeBinding) (T : Ty) (k : LK) :
-    Bool :=
-  (linkPred R r L).atomH tenv T k || match k with
+/-- The function values of the type `T` are of the kind `k`, as `linkFnH` or `fnKindOk` says. -/
+def linkFnAt (R : InputRead) (L : Link) (tenv : List TypeBinding) (T : Ty) (k : LK) : Bool :=
+  linkFnH R L tenv T k || match k with
     | .code g | .fn g _ => fnKindOk R L tenv T g
     | _ => false
+
+/-- The values of the type `T` are of the kind `k`, as `linkPred` says or, for the function values of
+the functions of the link and the datatypes with fields of such function values, by `linkFnAt`. -/
+def linkAtom (R : InputRead) (r : TermSteps) (L : Link) (tenv : List TypeBinding) (T : Ty) (k : LK) :
+    Bool :=
+  (linkPred R r L).atomH tenv T k ||
+    dataH R.ctors R.sorts (L.sig R).kinds L.nm (linkFnAt R L) 32 tenv T k
 
 /-- The kinds of the values of the types of the input that the link takes function values to, at any
 depth in sets, maps and tuples. -/
@@ -220,13 +225,19 @@ theorem linkKindTo_ok {C : Codes} (hC : C.Plain) (hO : O.Sound) (hTW : O.TypingW
     (fun _ _ _ _ _ _ _ => by rw [hC]) fun g T v h1 h2 h3 => codeTy_of_typed h1 h2 fun _ => h3
   simp only [linkKindTo, Bool.or_eq_true, Bool.and_eq_true] at h
   obtain ⟨h1, h2⟩ := h
-  have hh := hasK_sound hO hTW (m := sizeOf v + 1) (fun tenv T k h bs v _ hv => by
-    unfold linkAtom at h
+  have hfn : ∀ tenv T k, linkFnAt R L tenv T k = true → ∀ bs v,
+      O.has_type R.program (.Env tenv bs) v T = true →
+        Has (L.sig R).kinds (CodeTy O R L) k v := by
+    intro tenv T k h bs v hv
     rcases Bool.or_eq_true_iff.mp h with h | h
-    · exact hA.has tenv T k h bs v hv
+    · exact hA.has tenv T k (Bool.or_eq_true_iff.mpr (.inl h)) bs v hv
     · cases k <;> simp only [Bool.false_eq_true] at h
       · exact .code (fnKindOk_sound hO hTW h hv)
-      · exact .fn (fnKindOk_sound hO hTW h hv)) _ h1 (Nat.lt_succ_self _) hv
+      · exact .fn (fnKindOk_sound hO hTW h hv)
+  have hh := hasK_sound hO hTW (m := sizeOf v + 1) (fun tenv T k h bs v _ hv => by
+    rcases Bool.or_eq_true_iff.mp h with h | h
+    · exact hA.has tenv T k h bs v hv
+    · exact dataH_sound hO hTW hfn h bs v hv) _ h1 (Nat.lt_succ_self _) hv
   refine ⟨hh, ?_⟩
   rcases h2 with h2 | h2
   · exact LK.eqB_eq _ _ h2 ▸ hw
