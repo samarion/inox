@@ -3865,8 +3865,8 @@ arguments of types whose values the query compares by their terms, of any functi
 `g` applies, and nothing else answers `f`, which is no function of the input or of an equation. -/
 def nfCheck (R : InputRead) (r : TermSteps) (L : Link) : Id × Id → Bool
   | (f, g) =>
-  let SD := plainDatas (dataOf r)
-  SD.all (plainData (dataOf r) SD) &&
+  let SD := foDatas (dataOf r)
+  SD.all (foData (dataOf r) SD) &&
   (L.appTy R g matches some (.FunctionType _ _)) &&
   (freeSigs r).all (fun s => s.name != f ||
     !s.app && !s.fail && (s.ret matches .BooleanType) && match s.params.map Prod.snd with
@@ -4437,9 +4437,9 @@ model gives it the graph of the applications (`appGraph`), as to the functions o
 def waFree (R : InputRead) (r : TermSteps) (L : Link) (Ts : List Ty) (U : Ty) (g : Id)
     (s : Sig) : Bool :=
   s.name != g || !s.app && !s.fail && L.resTo R r g U s.ret &&
-    (plainDatas (dataOf r)).all (plainData (dataOf r) (plainDatas (dataOf r))) &&
+    (foDatas (dataOf r)).all (foData (dataOf r) (foDatas (dataOf r))) &&
     (match s.params.map Prod.snd with
-      | .IntegerType :: Ts' => Ts'.all (qArg (plainDatas (dataOf r)))
+      | .IntegerType :: Ts' => Ts'.all (qArg (foDatas (dataOf r)))
       | _ => false) &&
     (funKinds L.τ (L.ds R) L.fg (L.cg R) (L.resData R) (.FunctionType Ts U)).isSome
 
@@ -4859,8 +4859,8 @@ def appSigOk (r : TermSteps) (L : Link) (s : Sig) : Bool :=
   !(L.ψ.any (·.2 == s.name)) && !(L.ψr.any (·.2 == s.name)) && !(L.υ.any (·.2 == s.name)) &&
   !(L.mg.any (fun m => m.h == s.name || m.c == s.name)) && !(L.cs.any (·.1 == s.name)) &&
   !(L.fps.any (·.1 == s.name)) &&
-  let SD := plainDatas (dataOf r)
-  SD.all (plainData (dataOf r) SD) &&
+  let SD := foDatas (dataOf r)
+  SD.all (foData (dataOf r) SD) &&
   match s.params.map Prod.snd with
   | .FunctionType As B :: As' => tysEqB As As' && tyEq 100 B s.ret &&
     As.all (fun A => qArg SD A || A matches .FunctionType _ _)
@@ -4877,8 +4877,8 @@ def failSigOk (r : TermSteps) (L : Link) (s : Sig) : Bool :=
   !(L.ψ.any (·.2 == s.name)) && !(L.ψr.any (·.2 == s.name)) && !(L.υ.any (·.2 == s.name)) &&
   !(L.mg.any (fun m => m.h == s.name || m.c == s.name)) && !(L.cs.any (·.1 == s.name)) &&
   !(L.fps.any (·.1 == s.name)) &&
-  let SD := plainDatas (dataOf r)
-  SD.all (plainData (dataOf r) SD) &&
+  let SD := foDatas (dataOf r)
+  SD.all (foData (dataOf r) SD) &&
   match s.params.map Prod.snd with
   | .FunctionType As _ :: As' => tysEqB As As' &&
     As.all (fun A => qArg SD A || A matches .FunctionType _ _)
@@ -4990,9 +4990,9 @@ def witFnTyOk (cg : List (Ty × Id × Bool)) (T' T : Ty) : Bool :=
 theorem waFree_spec {R : InputRead} {r : TermSteps} {L : Link} {Ts : List Ty} {U : Ty} {g : Id}
     {s : Sig} (h : waFree R r L Ts U g s = true) (hn : s.name = g) :
     s.app = false ∧ s.fail = false ∧ L.resTo R r g U s.ret = true ∧
-      (plainDatas (dataOf r)).all (plainData (dataOf r) (plainDatas (dataOf r))) = true ∧
+      (foDatas (dataOf r)).all (foData (dataOf r) (foDatas (dataOf r))) = true ∧
       (∃ Ts', s.params.map Prod.snd = .IntegerType :: Ts' ∧
-        ∀ T ∈ Ts', qArg (plainDatas (dataOf r)) T = true) ∧
+        ∀ T ∈ Ts', qArg (foDatas (dataOf r)) T = true) ∧
       (funKinds L.τ (L.ds R) L.fg (L.cg R) (L.resData R) (.FunctionType Ts U)).isSome = true := by
   unfold waFree at h
   simp only [hn, bne_self_eq_false, Bool.false_or, Bool.and_eq_true, Bool.not_eq_true'] at h

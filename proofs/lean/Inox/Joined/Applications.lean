@@ -1753,8 +1753,8 @@ def lfCheck (R : InputRead) (r : TermSteps) (L : Link) : Id × List Param × Exp
     let as := (L.la.lookup c).getD []
     let ds := (L.ld.lookup c).getD []
     (freeSigs r).all (fun s => s.name != c || !s.app && !s.fail && (s.ret matches .IntegerType) &&
-      s.params.all (fun p => qArg (plainDatas (dataOf r)) p.2) &&
-      (plainDatas (dataOf r)).all (plainData (dataOf r) (plainDatas (dataOf r)))) &&
+      s.params.all (fun p => qArg (foDatas (dataOf r)) p.2) &&
+      (foDatas (dataOf r)).all (foData (dataOf r) (foDatas (dataOf r)))) &&
     (L.appTy R c).isNone &&
     L.υ.all (·.2 != c) && L.mg.all (fun m => m.h != c && m.c != c) &&
     L.cs.all (·.1 != c) && L.φ.all (·.2 != c) && r.equations.all (fun e => (sigOf e).name != c) &&
@@ -1833,8 +1833,8 @@ theorem lamTOk_of_lc {R : InputRead} {r : TermSteps} {L : Link} {c : Id} {ps : L
 theorem lfCheck_spec {R : InputRead} {r : TermSteps} {L : Link} {c : Id} {ps : List Param}
     {b : Expr} {h : Id} (hc : lfCheck R r L (c, ps, b, h) = true) :
     (∀ s ∈ freeSigs r, s.name = c → s.app = false ∧ s.fail = false ∧ s.ret = .IntegerType ∧
-      (∀ p ∈ s.params, qArg (plainDatas (dataOf r)) p.2 = true) ∧
-      (plainDatas (dataOf r)).all (plainData (dataOf r) (plainDatas (dataOf r))) = true) ∧
+      (∀ p ∈ s.params, qArg (foDatas (dataOf r)) p.2 = true) ∧
+      (foDatas (dataOf r)).all (foData (dataOf r) (foDatas (dataOf r))) = true) ∧
     L.appTy R c = none ∧ (∀ p ∈ L.υ, p.2 ≠ c) ∧
     (∀ m ∈ L.mg, m.h ≠ c ∧ m.c ≠ c) ∧ (∀ p ∈ L.cs, p.1 ≠ c) ∧ (∀ p ∈ L.φ, p.2 ≠ c) ∧
     (∀ e ∈ r.equations, (sigOf e).name ≠ c) ∧
@@ -7610,11 +7610,11 @@ theorem gf_graph {O : Oracle} {R : InputRead} {L : Link} {C : Codes} {f g u : Id
 /-- What `nfCheck` checks of the function `f` of the failures of the applications that `g` makes. -/
 theorem nfCheck_spec {R : InputRead} {r : TermSteps} {L : Link} {f g : Id}
     (hc : nfCheck R r L (f, g) = true) :
-    (plainDatas (dataOf r)).all (plainData (dataOf r) (plainDatas (dataOf r))) = true ∧
+    (foDatas (dataOf r)).all (foData (dataOf r) (foDatas (dataOf r))) = true ∧
     (∃ Ts U, L.appTy R g = some (.FunctionType Ts U)) ∧ (∀ s ∈ freeSigs r, s.name = f →
       s.app = false ∧ s.fail = false ∧ s.ret = .BooleanType ∧
         ∃ Ts', s.params.map Prod.snd = .IntegerType :: Ts' ∧
-          ∀ T ∈ Ts', qArg (plainDatas (dataOf r)) T = true) ∧
+          ∀ T ∈ Ts', qArg (foDatas (dataOf r)) T = true) ∧
     L.appTy R f = none ∧ (∀ p ∈ L.υ, p.2 ≠ f) ∧ (∀ m ∈ L.mg, m.h ≠ f ∧ m.c ≠ f) ∧
     (∀ p ∈ L.cs, p.1 ≠ f) ∧ (∀ q ∈ L.fps, q.1 ≠ f) ∧ L.lm.lookup f = none ∧
     L.lc.lookup f = none ∧ L.lf.lookup f = none ∧ (∀ t ∈ L.tysAll, t.1 ≠ f) ∧
@@ -7720,7 +7720,7 @@ theorem nf_ty {O : Oracle} {R : InputRead} {r : TermSteps} (hsrc : DataOk (dataO
   rw [hb'] at hv'
   cases hv'
   rw [hps] at hvs hvs'
-  have := trVs_canonDs hsrc (foData_of_plain hSD) vs vs' (.IntegerType :: Ts') (fun T hT' => by
+  have := trVs_canonDs hsrc hSD vs vs' (.IntegerType :: Ts') (fun T hT' => by
     rcases List.mem_cons.mp hT' with rfl | h
     · rfl
     · exact hTs' T h) (hasVs_iff.mpr hvs) (hasVs_iff.mpr hvs') he
@@ -9924,7 +9924,7 @@ private theorem noInput_bodies {O : Oracle} {R : InputRead} {r : TermSteps} {L0 
       subst hTU
       obtain ⟨-, -, hres, hSD, ⟨Ts', hps, hTs'⟩, -⟩ :=
         waFree_spec (hfw _ (List.of_mem_zip hp).1 rfl).2 rfl
-      exact appGraph_ty hD (foData_of_source hsrc) hT (foData_of_plain hSD) hps
+      exact appGraph_ty hD (foData_of_source hsrc) hT hSD hps
         hTs' hdm hrm (resTo_ty hres)
     rotate_right
     · exact absurd rfl ((gtCheck_names (hgtc _ (Inox.Lowered.mem_of_lookup hgl))).2.2 _
@@ -10113,11 +10113,11 @@ private theorem noInput_bodies {O : Oracle} {R : InputRead} {r : TermSteps} {L0 
     cases hv
     refine ⟨by rw [hret]; trivial, fun vs' v' hvs' heq hv' => ?_⟩
     cases hv'
-    have hpl : ∀ T ∈ p.1.params.map Prod.snd, qArg (plainDatas (dataOf r)) T = true := by
+    have hpl : ∀ T ∈ p.1.params.map Prod.snd, qArg (foDatas (dataOf r)) T = true := by
       intro T hT
       obtain ⟨q, hq, rfl⟩ := List.mem_map.mp hT
       exact hpar q hq
-    rw [decArgs_congr (trVs_canonDs hD (foData_of_plain hS) vs vs' _ hpl (hasVs_iff.mpr hvs) (hasVs_iff.mpr hvs')
+    rw [decArgs_congr (trVs_canonDs hD hS vs vs' _ hpl (hasVs_iff.mpr hvs) (hasVs_iff.mpr hvs')
       heq)]
   left
   refine ⟨?_, ?_⟩
@@ -14174,8 +14174,8 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
           simp only [appGraph, hT, Option.some.injEq] at hg
           subst hg
           obtain ⟨vs1, hs1, hc1⟩ := sameArgs_of_trV (fun v v' A hA h1 h2 he =>
-            (trV_canonD hD h1 h2 (foV_qArg hD (foData_of_plain hSD) v A hA h1)
-              (foV_qArg hD (foData_of_plain hSD) v' A hA h2)).mp he)
+            (trV_canonD hD h1 h2 (foV_qArg hD hSD v A hA h1)
+              (foV_qArg hD hSD v' A hA h2)).mp he)
             (fun A hA' => by
               have := hAs A hA'
               revert this
@@ -14240,8 +14240,8 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
           simp only [appGraph, hT, Option.some.injEq] at hg
           subst hg
           obtain ⟨vs1, hs1, hc1⟩ := sameArgs_of_trV (fun v v' A hA h1 h2 he =>
-            (trV_canonD hD h1 h2 (foV_qArg hD (foData_of_plain hSD) v A hA h1)
-              (foV_qArg hD (foData_of_plain hSD) v' A hA h2)).mp he)
+            (trV_canonD hD h1 h2 (foV_qArg hD hSD v A hA h1)
+              (foV_qArg hD hSD v' A hA h2)).mp he)
             (fun A hA' => by
               have := hAs A hA'
               revert this
