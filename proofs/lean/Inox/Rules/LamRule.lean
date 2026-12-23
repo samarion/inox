@@ -86,12 +86,12 @@ def lamAssumesAtB (p : Paths) (J : List (SmtTerm × SmtTerm)) (D : List Data) (S
     | [] => false
 
 /-- Under `prem`, the term `u` has the value of a value of the type `T`: any term of the sort of a
-type without reals and functions, a variable that the lambda of `q` captures, and a call that
+type that reaches no real nor function, a variable that the lambda of `q` captures, and a call that
 evaluation goes through. A real of the models needn't be a fraction, nor an integer the code of a
 function value. -/
 def argValB (p : Paths) (J : List (SmtTerm × SmtTerm)) (D : List Data) (S : List Sig)
     (prem : SmtTerm) (q : LamCode) (T : Ty) (u : SmtTerm) : Bool :=
-  ((kind D T).isSome && noRealB T && realFreeB D && valueSortB u &&
+  ((kind D T).isSome && invTyB D T && valueSortB u &&
       decide (__smtx_typeof u = trT D T)) ||
     (q.ctx.any fun z => decide (u = q.term D z.1 T) &&
       match q.ctx.lookup z.1 with
@@ -433,11 +433,10 @@ theorem argVal_sound (C : RulesCtx G O P D S Γ env r Rf) (hD : dataCheck D = tr
     (h : argValB p J D S prem q T u = true) :
     ∃ v, HasV D v T ∧ __smtx_model_eval M u = trV D v := by
   simp only [argValB, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq, List.any_eq_true] at h
-  rcases h with (⟨⟨⟨⟨hk, hnr⟩, hrf⟩, hv⟩, ht⟩ | ⟨z, -, hu, hz⟩) | ⟨⟨s, hs, hsT, hsu⟩, hre⟩
+  rcases h with (⟨⟨⟨hk, hnr⟩, hv⟩, ht⟩ | ⟨z, -, hu, hz⟩) | ⟨⟨s, hs, hsT, hsu⟩, hre⟩
   · simp only [valueSortB, Bool.and_eq_true, Bool.not_eq_true', decide_eq_false_iff_not] at hv
     obtain ⟨h1, h2⟩ := C.hty.1 M u hctx.wf hv.1
-    exact typed_inv1 (dataOk_of_check hD) (realFree_of hrf) (fragTy_of_kind (foData_of_check hD) hk)
-      (noRealB_sound hnr) (h1.trans ht) h2
+    exact typed_invB (dataOk_of_check hD) (fragTy_of_kind (foData_of_check hD) hk) hnr (h1.trans ht) h2
   · split at hz
     · next T' hT' =>
       cases tyEqB_eq hz

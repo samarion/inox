@@ -26,8 +26,8 @@ open Inox.Extend Inox.TypedTerms Inox.Fresh
 /-- The conditions under which one of the terms `us` may not hold the lowering of an argument of the
 function `h` of the link that applies codes, of the types `As` of the query, in several ways, given
 the terms `gs`, each of its type unless one of its conditions holds. -/
-def codeArgsAt (R : InputRead) (r : TermSteps) (L : Link) (gs : List (List SmtTerm × TRef)) (h : Id)
-    (As : List Ty) (us : List SmtTerm) : List (List SmtTerm) :=
+def codeArgsAt (R : InputRead) (r : TermSteps) (L : Link) (V : ValSig)
+    (gs : List (List SmtTerm × TRef)) (h : Id) (As : List Ty) (us : List SmtTerm) : List (List SmtTerm) :=
   match L.appTy R h, (L.sig R).apps h with
   | some (.FunctionType Ts _), some (ks, _) =>
     let on := gs.filter fun g => us.any fun u => decide (g.2.z = u)
@@ -35,7 +35,7 @@ def codeArgsAt (R : InputRead) (r : TermSteps) (L : Link) (gs : List (List SmtTe
       fun G => Gs.map (G ++ ·)).take altCap) [[]]
     Gs.flatMap fun G =>
       let known := on.filterMap fun g => if g.1.all (G.contains ·) then some g.2 else none
-      (argAlts (linkBuild R r L) R.total (linkKindTo R r L) (known ++ known.filterMap (eraseRef R)) [] []
+      (argAlts (linkBuild R r L V) R.total (linkKindTo R r L) (known ++ known.filterMap (eraseRef R)) [] []
         (Ts.map (.Param "")) As ks us).map fun a => G ++ a.1
   | _, _ => []
 
@@ -59,16 +59,17 @@ and to those of `ws`, where the terms `gs` are of their types unless one of thei
 def codeArgClauses (R : InputRead) (r : TermSteps) (L : Link) (J : List (SmtTerm × SmtTerm))
     (gs : List (List SmtTerm × TRef)) (ws : List ArgWit) : List SmtTerm :=
   let ps := failPairsOf (sigsR r) L.nf
+  let V := linkVals R r L J
   witValues R r L ps ws ++
-    lamClauses (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) ps J
-      (codeFailCall r L) (codeArgsAt R r L gs) [] ((lamCodeFailsOf false R r L).filter fun q =>
+    lamClauses (dataOf r) (sigsR r) V ps
+      (codeFailCall r L) (codeArgsAt R r L V gs) [] ((lamCodeFailsOf false R r L).filter fun q =>
         !(lamCodeFailOkB true R r { L with ur := [] } q.eq &&
           lamCodeFailOkB true R r (L.withRefs R r) q.eq)) (scriptTerms r)
 
 theorem codeArgClauses_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link)
     (J : List (SmtTerm × SmtTerm)) (gs : List (List SmtTerm × TRef)) (ws : List ArgWit) :
     codeArgClauses { R with interps := is } r L J gs ws = codeArgClauses R r L J gs ws := by
-  have h1 : codeArgsAt { R with interps := is } r L gs = codeArgsAt R r L gs := by
+  have h1 : ∀ V, codeArgsAt { R with interps := is } r L V gs = codeArgsAt R r L V gs := fun V => by
     funext h As us
     unfold codeArgsAt
     rw [linkBuild_interps, linkKindTo_interps]
@@ -77,7 +78,8 @@ theorem codeArgClauses_interps (R : InputRead) (is : List Interpretation) (r : T
     unfold witValues
     rw [linkKindTo_interps]
     rfl
-  simp only [codeArgClauses, h1, h2, lamCodeFailsOf_interps, lamCodeFailOkB_interps, withRefs_interps]
+  simp only [codeArgClauses, h1, h2, lamCodeFailsOf_interps, lamCodeFailOkB_interps, withRefs_interps,
+    linkVals_interps]
 
 section
 variable [FunTyping] {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link}
@@ -91,11 +93,11 @@ theorem codeArgsAt_ok (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.pro
     (hL : LinkTruth O R r L G)
     (hM : Agrees G O (linkProgram R r L) (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) env M) (hw : model_wf M)
-    {gs : List (List SmtTerm × TRef)}
+    {V : ValSig} (hvals : ValsOk (dataOf r) M V.vals) {gs : List (List SmtTerm × TRef)}
     (hgs : GHold (dataOf r) O R.program (L.sig R).cmap (codesT O R.program (linkCd O R.program))
       (linkCT O (linkCd O R.program) R L) M gs)
     {h : Id} {As : List Ty} {us : List SmtTerm} {ws : List Value} {B : List SmtTerm}
-    (hB : B ∈ codeArgsAt R r L gs h As us) (hws : List.Forall₂ (HasV (dataOf r)) ws As)
+    (hB : B ∈ codeArgsAt R r L V gs h As us) (hws : List.Forall₂ (HasV (dataOf r)) ws As)
     (hus : us.map (__smtx_model_eval M) = ws.map (trV (dataOf r))) :
     (∃ g ∈ B, __smtx_model_eval M g = .Boolean true) ∨
       ∃ ws', List.Forall₂ (HasV (dataOf r)) ws' As ∧
@@ -103,10 +105,10 @@ theorem codeArgsAt_ok (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.pro
   have hpr := linkPredEval_ok hO hTW hty hsrc hP hL hM hw
   simp only [sourceCheck, Bool.and_eq_true] at hsrc
   have hD := dataOk_of_check hsrc.1.1.1.1
-  have hb : BuildXOk (linkBuild R r L) O R.program (codesT O R.program (linkCd O R.program))
+  have hb : BuildXOk (linkBuild R r L V) O R.program (codesT O R.program (linkCd O R.program))
       (linkCT O (linkCd O R.program) R L) M :=
-    buildX_ok (c := linkBuild R r L) hO hTW hty hw hD (fkOf_ok false _) hpr (cmpTy_ok hO hTW)
-      (linkBuild_key (r := r) hO hTW hL.typed.inj.1) hL.typed.syms hG fnCodes_le hL.consts (hM.1 1)
+    buildX_ok (c := linkBuild R r L V) hO hTW hty hw hD (fkOf_ok false _) hpr (cmpTy_ok hO hTW)
+      (linkBuild_key (r := r) (V := V) hO hTW hL.typed.inj.1) hL.typed.syms hvals hG fnCodes_le hL.consts (hM.1 1)
   unfold codeArgsAt at hB
   split at hB
   swap
@@ -127,7 +129,7 @@ theorem codeArgsAt_ok (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.pro
       Option.some.injEq] at he
     obtain ⟨he, rfl⟩ := he
     exact (hgs _ _ (List.mem_filter.mp h0).1).resolve_left fun ⟨g, hg, h⟩ => hG0 ⟨g, he g hg, h⟩
-  rcases argAlts_ok (c := linkBuild R r L) hO hTW (fkOf_ok false _) hpr appsOk_nil
+  rcases argAlts_ok (c := linkBuild R r L V) hO hTW (fkOf_ok false _) hpr appsOk_nil
     (fun h => ⟨by simp only [h, ite_true], holdsEval_program hO hRsp hTW⟩) hb
     (linkKindTo_ok (r := r) hO hTW) (fun t ht => (List.mem_append.mp ht).elim (hkn t) fun ht => by
       obtain ⟨t0, h0, he⟩ := List.mem_filterMap.mp ht
@@ -186,11 +188,7 @@ theorem codeArgClauses_ok (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R
     (hL : LinkTruth O R r L G) {env : Env} {M : SmtModel} (hw : model_wf M)
     (hM : Agrees G O (linkProgram R r L) (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) env M)
-    (hEnv : EnvTy (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) env)
-    (hB : ∀ x T, (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup x = some T →
-      ∃ v, lookup_var (env_vars env) x = .Ok v)
-    {J : List (SmtTerm × SmtTerm)}
-    (hJ : Inv G O (linkProgram R r L) (dataOf r) (sigsR r) M J)
+    {J : List (SmtTerm × SmtTerm)} (hvals : ValsOk (dataOf r) M (linkVals R r L J).vals)
     (hcall : CallSpec G O (linkProgram R r L) (dataOf r) (sigsR r) (codeFailCall r L))
     (hfail : ∀ q ∈ lamCodeFailsOf false R r L,
       q.FailsIn (CodeArgs O R L false) G O (linkProgram R r L) (dataOf r) (sigsR r) M)
@@ -206,9 +204,9 @@ theorem codeArgClauses_ok (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R
   intro c hc
   rcases List.mem_append.mp hc with hc | hc
   · exact witValues_ok hO hRsp hTW hty hS hL hw hM.1 hps hws c hc
-  · exact lamClauses_ok hO hty hsrc'.1.1.1.1 hS hP hw hM.1 hEnv hM.2.1 hB hps hJ hcall
+  · exact lamClauses_ok hO hty hsrc'.1.1.1.1 hS hP hw hM.1 hvals hps hcall
       (fun _ h => absurd h List.not_mem_nil) (fun q hq => hfail q (List.mem_filter.mp hq).1)
-      (fun _ _ _ _ _ h hv hu => codeArgsAt_ok hO hRsp hTW hty hsrc hP hG hL hM hw hgs h hv hu) c hc
+      (fun _ _ _ _ _ h hv hu => codeArgsAt_ok hO hRsp hTW hty hsrc hP hG hL hM hw hvals hgs h hv hu) c hc
 
 end
 

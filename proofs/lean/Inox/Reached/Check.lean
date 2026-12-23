@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Reach
+import Inox.InvTypes
 import Inox.Input
 import Inox.ExprEq
 import Inox.Quant
@@ -541,31 +542,19 @@ def totalFns (D : List Data) (eqs : List Equation) : List Id :=
     (eqs.map fun e => (sigOf e).name)
   if fs.all fun f => eqs.any fun e => (sigOf e).name == f && totEq D fs e then fs else []
 
-/-- The type is one of the integers, the Booleans, the bit vectors or a datatype: no real is
-among its values. -/
-def noRealB : Ty → Bool
-  | .IntegerType | .BooleanType | .ADTType _ _ | .BVType _ _ => true
-  | _ => false
-
-/-- No real nor function value is among the fields of the datatypes `D`. -/
-def realFreeB (D : List Data) : Bool :=
-  D.all fun d => d.ctors.all fun c => c.2.all fun f => noRealB f.2
-
 /-- `(g, c)` is a call `c` of a function of `fs`, at an argument of the type of its parameter. -/
 def totalCall (D : List Data) (S : List Sig) (fs : List Id) (q : SmtTerm × SmtTerm) : Bool :=
   decide (__smtx_typeof q.1 = .Bool) && match q.2 with
   | .Apply h u => S.any fun s => fs.contains s.name &&
       decide (h = .UConst (nm s.name) (s.toDef D).ty) && match s.params with
-      | [(_, A)] => noRealB A && decide (__smtx_typeof u = trT D A) &&
+      | [(_, A)] => invTyB D A && decide (__smtx_typeof u = trT D A) &&
           decide (__smtx_typeof u ≠ .None)
       | _ => false
   | _ => false
 
 /-- The calls of `cands` of functions whose calls give values (`totalFns`), under any guard. -/
 def totalCalls (r : TermSteps) (cands : List (SmtTerm × SmtTerm)) : List (SmtTerm × SmtTerm) :=
-  if realFreeB (dataOf r) then
-    cands.filter (totalCall (dataOf r) (sigsR r) (totalFns (dataOf r) (funEqs r)))
-  else []
+  cands.filter (totalCall (dataOf r) (sigsR r) (totalFns (dataOf r) (funEqs r)))
 
 /-- The type is that of the sets of integers. -/
 def isIntSet : Option Ty → Bool
@@ -600,17 +589,10 @@ def flatB (Γ : List (Id × Ty)) : Expr → Bool
   | .ElementOfSet a (.Variable y) => flatB Γ a && isIntSet (Γ.lookup y)
   | _ => false
 
-/-- The type of a parameter of a function of `flatFns`: one of `noRealB`, or the sets of
-integers. -/
-def flatParam : Ty → Bool
-  | .SetType .IntegerType => true
-  | T => noRealB T
-
-/-- The functions of the equations `eqs` whose bodies `flatB` accepts, of parameters of the
-types of `flatParam`: their calls give values wherever their arguments have values. -/
+/-- The functions of the equations `eqs` whose bodies `flatB` accepts: their calls give values wherever
+their arguments have values. -/
 def flatFns (eqs : List Equation) : List Id :=
-  (eqs.filter fun e => (sigOf e).params.all (flatParam ·.2) &&
-    (flatB (sigOf e).params (bodyOf e) && e.refs.isEmpty)).map fun e => (sigOf e).name
+  (eqs.filter fun e => flatB (sigOf e).params (bodyOf e) && e.refs.isEmpty).map fun e => (sigOf e).name
 
 /-- `(g, c)` is a call `c` of a function of `fs` of `flatFns`, at arguments of the types of its
 parameters. -/
@@ -618,14 +600,12 @@ def flatCall (D : List Data) (S : List Sig) (fs : List Id) (q : SmtTerm × SmtTe
   S.any fun s => fs.contains s.name &&
     decide (q.2 = spine (.UConst (nm s.name) (s.toDef D).ty) (smtArgs q.2)) &&
     (smtArgs q.2).length == s.params.length &&
-    ((smtArgs q.2).zip s.params).all fun (u, (_, A)) => flatParam A &&
+    ((smtArgs q.2).zip s.params).all fun (u, (_, A)) => invTyB D A &&
       decide (__smtx_typeof u = trT D A) && decide (__smtx_typeof u ≠ .None)
 
 /-- The calls of `cands` of functions of `flatFns`, under any guard. -/
 def flatCalls (r : TermSteps) (cands : List (SmtTerm × SmtTerm)) : List (SmtTerm × SmtTerm) :=
-  if realFreeB (dataOf r) then
-    cands.filter (flatCall (dataOf r) (sigsR r) (flatFns (funEqs r)))
-  else []
+  cands.filter (flatCall (dataOf r) (sigsR r) (flatFns (funEqs r)))
 
 /-- The condition `q` of an assumption gets a Boolean value wherever its variables have values:
 a Boolean literal, or a comparison of an integer of `totalB` with an integer literal, maybe
@@ -643,7 +623,7 @@ on a body of `totalB` of the integers or the Booleans; the condition and the bod
 def condBody (e : Equation) : Option (Id × Ty × Expr) :=
   match (sigOf e).params, bodyOf e with
   | [(x, A)], .Assume q b =>
-    if condB q && totalB b && intBool (sigOf e).ret && noRealB A && e.refs.isEmpty then
+    if condB q && totalB b && intBool (sigOf e).ret && e.refs.isEmpty then
       some (x, A, q) else none
   | _, _ => none
 
@@ -653,7 +633,7 @@ def Paths.condAt (p : Paths) (D : List Data) (S : List Sig) (d u : SmtTerm) (e :
     Bool :=
   match condBody e with
   | some (_, A, c) =>
-    decide (__smtx_typeof u = trT D A) && decide (__smtx_typeof u ≠ .None) &&
+    invTyB D A && decide (__smtx_typeof u = trT D A) && decide (__smtx_typeof u ≠ .None) &&
       paramsB e.params [u] &&
       decide (red (p.under d) (substSmt (bindParams e.params [u])
         (tr D S (sigOf e).params c)) = .Boolean true)
@@ -684,9 +664,7 @@ def Paths.condGuards (p : Paths) (D : List Data) (S : List Sig) (eqs : List Equa
 /-- The calls of `cands` that their guards make give values (`Paths.condGuards`). -/
 def condCalls (r : TermSteps) (p : Paths) (cands : List (SmtTerm × SmtTerm)) :
     List (SmtTerm × SmtTerm) :=
-  if realFreeB (dataOf r) then
-    cands.filter (p.condGuards (dataOf r) (sigsR r) (funEqs r))
-  else []
+  cands.filter (p.condGuards (dataOf r) (sigsR r) (funEqs r))
 
 /-- The subterms of `t`. -/
 def eoSubterms : Term → List Term
@@ -752,7 +730,7 @@ most of their definitions, so `foldOf` runs once on each of them (`foldTable`). 
 def foldedE (r : TermSteps) : List (Term × SmtTerm × Term) :=
   let D := dataOf r
   let fs := totalFns D (funEqs r)
-  if !realFreeB D || fs.isEmpty then [] else
+  if fs.isEmpty then [] else
   let ctx := Std.HashSet.ofList (extend r.base r.fresh)
   let eqs := (pathsOf r).eqs
   let tbl := foldTable eqs (foldHeads eqs D (sigsR r) fs) D (sigsR r) fs

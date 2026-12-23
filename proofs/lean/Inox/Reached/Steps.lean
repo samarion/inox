@@ -1646,7 +1646,7 @@ theorem condB_eval (hO : O.Sound) (hD : DataOk D) (hPD : ProgData D P) {Γ : Lis
 (`Paths.condAt`) gives a value, with one unit of fuel. -/
 theorem condAt_val {r : TermSteps} {p : Paths} (hO : O.Sound) (hty : LogosTyping)
     (hP : ProgTy G O (dataOf r) (sigsR r) P) (hS : SigOk (dataOf r) (sigsR r))
-    (hR : realFreeB (dataOf r) = true) {Γ : List (Id × Ty)} {env : Env}
+    {Γ : List (Id × Ty)} {env : Env}
     {M : SmtModel} (hM : Ctx G O P (dataOf r) (sigsR r) Γ env p M) {d u : SmtTerm}
     (hd : __smtx_model_eval M d = SmtValue.Boolean true) {e : Equation}
     (heb : EqBody G P (dataOf r) (sigsR r) e)
@@ -1660,7 +1660,7 @@ theorem condAt_val {r : TermSteps} {p : Paths} (hO : O.Sound) (hty : LogosTyping
   · cases hg
   rename_i A cnd hcb
   simp only [Bool.and_eq_true, decide_eq_true_eq] at hg
-  obtain ⟨⟨⟨hut, hne⟩, hpar⟩, hred⟩ := hg
+  obtain ⟨⟨⟨⟨hnr, hut⟩, hne⟩, hpar⟩, hred⟩ := hg
   unfold condBody at hcb
   split at hcb
   swap
@@ -1674,14 +1674,14 @@ theorem condAt_val {r : TermSteps} {p : Paths} (hO : O.Sound) (hty : LogosTyping
   obtain ⟨-, hA, hc⟩ := hcb
   subst hA hc
   simp only [Bool.and_eq_true] at hcnd
-  obtain ⟨⟨⟨⟨hqc, hbt⟩, hret⟩, hnr⟩, hre⟩ := hcnd
+  obtain ⟨⟨⟨hqc, hbt⟩, hret⟩, hre⟩ := hcnd
   obtain ⟨hes, hbd, hbty, hpe, -, hprop⟩ := heb
   replace hbd := hasBody_of_refs hbd (refsOf_eq_nil (by simpa using hre))
   -- the argument is the term of a value of the type of the parameter
   have hfA : FragTy (dataOf r) A0 := hS.params _ hes (x0, A0) (by rw [hps]; exact .head _)
   have hT := hty.1 M u hM.wf hne
   rw [hut] at hT
-  obtain ⟨v, hv, hvu⟩ := typed_inv1 hS.data (realFree_of hR) hfA (noRealB_sound hnr) hT.1 hT.2
+  obtain ⟨v, hv, hvu⟩ := typed_invB hS.data hfA hnr hT.1 hT.2
   have hvs : List.Forall₂ (HasV (dataOf r)) [v] ((sigOf e).params.map Prod.snd) := by
     rw [hps]; exact .cons hv .nil
   obtain ⟨hw', hc0', hV'⟩ := bound_model (G := G) (O := O) (P := P) hS hes hM.wf hvs
@@ -1744,10 +1744,6 @@ theorem inv_condCalls {r : TermSteps} {p : Paths} (hO : O.Sound) (hty : LogosTyp
     Inv G O P (dataOf r) (sigsR r) M (condCalls r p cands) := by
   intro q hq hd
   unfold condCalls at hq
-  split at hq
-  swap
-  · cases hq
-  rename_i hR
   have hg := (List.mem_filter.mp hq).2
   obtain ⟨d, c⟩ := q
   simp only [Paths.condGuards, Bool.and_eq_true, decide_eq_true_eq] at hg
@@ -1763,7 +1759,7 @@ theorem inv_condCalls {r : TermSteps} {p : Paths} (hO : O.Sound) (hty : LogosTyp
   subst hh
   obtain ⟨hes, hbd, -, -, -, hprop⟩ := hE e he
   rcases Bool.or_eq_true_iff.mp hor with hg | hg
-  · obtain ⟨x, A, v, w, hps, hv, hvu, hcall⟩ := condAt_val hO hty hP hS hR hM hd (hE e he) hg
+  · obtain ⟨x, A, v, w, hps, hv, hvu, hcall⟩ := condAt_val hO hty hP hS hM hd (hE e he) hg
     have hvs : List.Forall₂ (HasV (dataOf r)) [v] ((sigOf e).params.map Prod.snd) := by
       rw [hps]; exact .cons hv .nil
     exact ⟨sigOf e, hes, [u], [v], rfl, by simp [hvu], hvs, 1, w, .inl ⟨hprop, hcall⟩⟩
@@ -1771,7 +1767,7 @@ theorem inv_condCalls {r : TermSteps} {p : Paths} (hO : O.Sound) (hty : LogosTyp
     simp only [Bool.and_eq_true] at hg
     obtain ⟨hth, hg'⟩ := hg
     obtain ⟨x', A', v, w, hps', hv, hvu, hcall⟩ :=
-      condAt_val hO hty hP hS hR hM hd (hE e' he') hg'
+      condAt_val hO hty hP hS hM hd (hE e' he') hg'
     unfold callsThrough at hth
     split at hth
     swap

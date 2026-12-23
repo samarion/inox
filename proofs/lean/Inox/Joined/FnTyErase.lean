@@ -462,8 +462,8 @@ theorem funTyped_ofE {O : Oracle} {R : InputRead} {T : Ty} {v : Value}
 omit [Bridge.FunTyping]
 
 /-- A function value of a field of a value of a datatype, of the type of the field with the type
-arguments of the datatype substituted (as Inox types the fields), is of the types that `FieldFns`
-gives it where the field is of `fnFieldOk`. -/
+arguments of the datatype substituted (as Inox types the fields), is of the type of the field without its
+refinements where the field is of `fnFieldOk`. -/
 theorem fieldFn_of_has_type {O : Oracle} (hO : O.Sound) {R : InputRead}
     (hTW : O.TypingWF R.program) {tparams : List Id} {Us : List Ty} {T0 : Ty}
     {w' : List Binding} {v : Value} (hA : isFnTy (arrowAt (tparams.zip (erase_all Us)) T0) = true)
@@ -500,25 +500,6 @@ theorem fieldFn_of_has_type {O : Oracle} (hO : O.Sound) {R : InputRead}
       funext x; rw [Inox.TypeSubst.bindS_bind_types_lookup, hUs ht]
     rw [← hσ] at htot
     simpa [ht] using htot
-
-/-- The function values of the fields of a value of a datatype of closed type arguments, as Inox
-types it, are of the types that `FieldFns` gives them. -/
-theorem fieldFns_of_has_type {O : Oracle} (hO : O.Sound) {R : InputRead}
-    (hTW : O.TypingWF R.program) {E : List Binding} {s : Id} {Us : List Ty} {v : Value}
-    (hU : ∀ U ∈ Us, pair_type [] [] [] U U = some [])
-    (h : O.has_type R.program (.Env [] E) v (.ADTType s Us) = true) :
-    FieldFns O R (.ADTType s Us) v := by
-  cases v with
-  | ADTV c tps vs =>
-    unfold FieldFns
-    intro fs tparams inv eq hc hs
-    have hf := Inox.TypeSubst.adt_fields_dsubst hTW rfl hc hs hU h
-    refine hf.imp fun {p w} hp => ?_
-    cases p with
-    | Param _ T0 =>
-      obtain ⟨w', hw⟩ := hp
-      exact fun hA hok hUs => fieldFn_of_has_type hO hTW hA hok hUs hw
-  | _ => unfold FieldFns; trivial
 
 /-- A function value as Inox types it is of the types that `FnPlainAt` gives it. -/
 theorem fnPlainAt_of_has_type {O : Oracle} (hO : O.Sound) {R : InputRead}
@@ -680,7 +661,7 @@ theorem fieldFns_vars {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typin
       have hc : closedIn 100 [] (.ADTType s Us) = true := by
         simpa [isFnTy, varClosed] using (Bool.and_eq_true_iff.mp h3).1
       have hc : ∀ U ∈ Us, closedIn 99 [] U = true := List.all_eq_true.mp (by unfold closedIn at hc; exact hc)
-      exact fieldFns_of_has_type hO hTW (fun U hU => pair_closed (hc U hU)) ht
+      cases v <;> exact ⟨hc, _, ht⟩
     case TupleType Ts =>
       have hc : CompFn O R (.TupleType Ts) v := by
         unfold InputRead.tyOf at ht

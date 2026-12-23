@@ -3757,24 +3757,13 @@ def CompFns (O : Oracle) (R : InputRead) : List Ty → List Value → Prop
   | _, _ => True
 end
 
-/-- The function values of the fields of the value `v` of a datatype of the type `T` are of the
-types of their fields, where the type parameters of the sort are the type arguments of `T`
-without their refinements, as `FunPlain` types them, and Inox types them at the erasure of these
-types, where the types are of `fnFieldOk` and, under total functions, the type arguments have no
-refinements; and those of the components of a value of a type of tuples are of `CompFns`. The
-typing of the input gives this of its variables (`fieldFns_vars`). -/
+/-- Inox types the value `v` of a datatype of the type `T`, of type arguments that mention no variable,
+and so the function values inside of it; and those of the components of a value of a type of tuples
+are of `CompFns`. The typing of the input gives this of its variables (`fieldFns_vars`). -/
 def FieldFns (O : Oracle) (R : InputRead) (T : Ty) (v : Value) : Prop :=
   match T, v with
-  | .ADTType s Us, .ADTV c _ vs =>
-    ∀ fs tparams inv eq, lookup_ctor R.ctors c = .Ok (.Constructor c s fs) →
-      lookup_sort R.sorts s = .Ok (.Sort s tparams inv eq) →
-      List.Forall₂ (fun p w => match p with
-        | .Param _ T0 => isFnTy (arrowAt (tparams.zip (erase_all Us)) T0) = true →
-          fnFieldOk R (tparams.zip (erase_all Us)) T0 = true →
-          (R.total = true → erase_all Us = Us) →
-          FunPlain O R (fnFieldTy (arrowAt (tparams.zip (erase_all Us)) T0)) w ∧
-            ∀ E, O.has_type R.program (.Env [] E) w
-              (erase (fnFieldTy (arrowAt (tparams.zip (erase_all Us)) T0))) = true) fs vs
+  | .ADTType s Us, v => (∀ U ∈ Us, closedIn 99 [] U = true) ∧
+    ∃ E, O.has_type R.program (.Env [] E) v (.ADTType s Us) = true
   | .TupleType Ts, .TupleV vs => CompFns O R Ts vs
   | _, _ => True
 
@@ -4844,7 +4833,7 @@ def readPiSort (c : Ctx) (outs : List Id) : Sexp → Option Ty
       | (.expr [.atom "!", .atom "Int", .atom ":var", .atom x], _) =>
         if outs.contains x then none else some (Param.Param x .IntegerType)
       | (.expr [.atom "!", .atom "Int", .atom ":var", .atom x, .atom ":restrict", q], i) => do
-        let q' ← Inox.Input.readPure c 100 q
+        let q' ← Inox.Input.readPure c (Inox.Input.readSortTy c [] 100) 100 q
         -- the parameters before it
         let before := (ps.take i).filterMap fun
           | .expr (.atom "!" :: _ :: .atom ":var" :: .atom z :: _) => some z
@@ -4856,7 +4845,7 @@ def readPiSort (c : Ctx) (outs : List Id) : Sexp → Option Ty
       -- their components
       | (.expr [.atom "!", s, .atom ":var", .atom x, .atom ":restrict", q], i) => do
         let T ← piParamTy (← Inox.Input.readSortTy c [] 100 s)
-        let q' ← Inox.Input.readPure c 100 q
+        let q' ← Inox.Input.readPure c (Inox.Input.readSortTy c [] 100) 100 q
         let before := (ps.take i).filterMap fun
           | .expr (.atom "!" :: _ :: .atom ":var" :: .atom z :: _) => some z
           | _ => none
