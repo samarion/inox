@@ -214,18 +214,19 @@ def Inhab (O : Oracle) (P : Program) (T : Ty) (v : Value) : Prop :=
 
 /-- `Inhab`, where, if `r`, the value is the same as itself. -/
 def InhabR (O : Oracle) (P : Program) (r : Bool) (T : Ty) (v : Value) : Prop :=
-  Inhab O P T v ∧ (r = true → ∀ n, sameR O P n v v)
+  Inhab O P T v ∧ (r = true → SelfSame O P v)
 
 theorem inhab_of_det (hTW : O.TypingWF P) {r : Bool} {T : Ty} {v : Value}
-    (h : TCV O P (erase T) v) (hs : ∀ n, sameR O P n v v)
+    (h : TCV O P (erase T) v) (hs : SelfSame O P v)
     (ht : ∀ E, O.Det (.has_type P (.Env [] E) v T) true) :
     ∃ v, InhabR O P r T v :=
   ⟨v, ⟨h, fun _ => hTW.detC_of_det (ht _)⟩, fun _ => hs⟩
 
-/-- A constant function whose constant is the same as itself is congruent, and the same as itself. -/
-theorem constV_congruent (hO : O.Sound) (hTW : O.TypingWF P) (Ts : List Ty) {v : Value}
-    (hv : ∀ n, sameR O P n v v) :
-    O.congruent P (constV Ts v) = true ∧ ∀ n, sameR O P n (constV Ts v) (constV Ts v) := by
+/-- A constant function has at lists of arguments of one length either no value or its constant. -/
+theorem constV_both (hA : ApplyMono O P) (Ts : List Ty) (v : Value) {vs ws : List Value}
+    (hl : vs.length = ws.length) :
+    (∀ m x, apply O P true m (constV Ts v) vs ≠ .Ok x ∧ apply O P true m (constV Ts v) ws ≠ .Ok x) ∨
+      ∃ m, apply O P true m (constV Ts v) vs = .Ok v ∧ apply O P true m (constV Ts v) ws = .Ok v := by
   have hr : ∀ {m vs x}, apply O P true m (constV Ts v) vs = .Ok x → x = v := fun h =>
     apply_constV (qa := O.answer) (by rw [apply_with_answer']; exact h)
   have ht : ∀ {vs ws : List Value} {m x}, vs.length = ws.length →
@@ -244,44 +245,48 @@ theorem constV_congruent (hO : O.Sound) (hTW : O.TypingWF P) (Ts : List Ty) {v :
       simp [eval, env_vars, bind_all_skip (const_id_free Ts) hbs']
     · cases h
     · cases h
-  have both : ∀ {vs ws : List Value}, vs.length = ws.length →
-      (∀ m x, apply O P true m (constV Ts v) vs ≠ .Ok x ∧ apply O P true m (constV Ts v) ws ≠ .Ok x) ∨
-      ∃ m, apply O P true m (constV Ts v) vs = .Ok v ∧ apply O P true m (constV Ts v) ws = .Ok v := by
-    intro vs ws hl
-    by_cases h : ∃ m x, apply O P true m (constV Ts v) vs = .Ok x
-    · obtain ⟨m, x, h⟩ := h
-      obtain ⟨m1, h1⟩ := ht hl h
-      obtain ⟨m2, h2⟩ := ht hl.symm h1
-      exact .inr ⟨max m1 m2, (Inox.Bridge.apply_mono_all hO (by omega) _ _).ok h2,
-        (Inox.Bridge.apply_mono_all hO (by omega) _ _).ok h1⟩
-    · exact .inl fun m x => ⟨fun h1 => h ⟨m, x, h1⟩, fun h1 => h ⟨_, _, (ht hl.symm h1).choose_spec⟩⟩
+  by_cases h : ∃ m x, apply O P true m (constV Ts v) vs = .Ok x
+  · obtain ⟨m, x, h⟩ := h
+    obtain ⟨m1, h1⟩ := ht hl h
+    obtain ⟨m2, h2⟩ := ht hl.symm h1
+    exact .inr ⟨max m1 m2, hA _ _ (by omega) _ _ _ h2,
+      hA _ _ (by omega) _ _ _ h1⟩
+  · exact .inl fun m x => ⟨fun h1 => h ⟨m, x, h1⟩, fun h1 => h ⟨_, _, (ht hl.symm h1).choose_spec⟩⟩
+
+/-- A constant function whose constant is the same as itself is congruent, and the same as itself. -/
+theorem constV_congruent (hO : O.Sound) (hTW : O.TypingWF P) (Ts : List Ty) {v : Value}
+    (hv : SelfSame O P v) :
+    O.congruent P (constV Ts v) = true ∧ SelfSame O P (constV Ts v) := by
   constructor
-  · refine congrOf_sameR hO hTW _ _ _ fun vs ws _ _ h => ?_
-    rcases both (h 1 (by omega)).length_eq with h | ⟨m, h1, h2⟩
+  · refine congruent_of_takesSame hTW fun qa hqa vs ws _ _ h => ?_
+    rcases constV_both (applyMono_withAnswers hO qa) Ts v (h 1 (by omega)).length_eq with
+      h | ⟨m, h1, h2⟩
     · exact .inl h
-    · exact .inr ⟨m, v, v, h1, h2, hv⟩
-  · intro n
+    · exact .inr ⟨m, v, v, h1, h2, hv qa hqa⟩
+  · intro qa hqa n
+    have hS := sameUpto_sameR (P := P) (Oracle.soundRest_withAnswers hO.toSoundRest qa)
     by_cases hn : 0 < n
-    · refine ((sameUpto_sameR hO).clo hn).2 ⟨⟨_, _, _, rfl⟩, fun vs _ => ?_⟩
-      rcases both (vs := vs) (ws := vs) rfl with h | ⟨m, h1, h2⟩
+    · refine (hS.clo hn).2 ⟨⟨_, _, _, rfl⟩, fun vs _ => ?_⟩
+      rcases constV_both (applyMono_withAnswers hO qa) Ts v (vs := vs) (ws := vs) rfl with
+        h | ⟨m, h1, h2⟩
       · exact .inl h
-      · exact .inr ⟨m, v, v, h1, h2, hv _⟩
-    · exact (sameUpto_sameR hO).zero (by omega)
+      · exact .inr ⟨m, v, v, h1, h2, hv qa hqa _⟩
+    · exact hS.zero (by omega)
 
 theorem inhab_list (hTW : O.TypingWF P) {r : Bool} {f : Ty → Bool}
     (ih : ∀ T, f T = true → ∃ v, InhabR O P r T v) :
     ∀ Ts : List Ty, Ts.all f = true → ∃ vs, TCVL O P (erase_all Ts) vs ∧
       (∀ E, O.DetC QEquiv.SQ (.have_types P (.Env [] E) vs Ts) true) ∧
-      (r = true → ∀ n, List.Forall₂ (sameR O P n) vs vs)
+      (r = true → ∀ qa, O.ConsistentC qa → ∀ n, List.Forall₂ (sameR (O.withAnswers qa) P n) vs vs)
   | [], _ => ⟨[], .nil, fun E => hTW.step fun _ _ => by simp only [Oracle.rhsWith],
-      fun _ _ => .nil⟩
+      fun _ _ _ _ => .nil⟩
   | T :: Ts, h => by
     simp only [List.all_cons, Bool.and_eq_true] at h
     obtain ⟨v, ⟨h1, h2⟩, s1⟩ := ih T h.1
     obtain ⟨vs, h3, h4, s2⟩ := inhab_list hTW ih Ts h.2
     exact ⟨v :: vs, .cons h1 h3, fun E => hTW.step fun qa hqa => by
       simp only [Oracle.rhsWith, hqa.2 _ _ (h2 E), hqa.2 _ _ (h4 E), Bool.and_self],
-      fun hr n => .cons (s1 hr n) (s2 hr n)⟩
+      fun hr qa hq n => .cons (s1 hr qa hq n) (s2 hr qa hq n)⟩
 
 /-- Values of the types of the fields `fs`, where `tys` binds their type parameters as `σ` does. -/
 theorem inhab_fields (hTW : O.TypingWF P) {r : Bool} {f : Ty → Bool}
@@ -290,14 +295,14 @@ theorem inhab_fields (hTW : O.TypingWF P) {r : Bool} {f : Ty → Bool}
     ∀ fs : List Param, (fs.all fun | .Param _ F => f (dsubst σ F)) = true →
       ∃ vs, TCVL O P (erase_all ((param_types fs).map (esubst σ'))) vs ∧
         (∀ w, O.DetC QEquiv.SQ (.params_have_types P (.Env tys w) vs fs) true) ∧
-        (r = true → ∀ n, List.Forall₂ (sameR O P n) vs vs)
+        (r = true → ∀ qa, O.ConsistentC qa → ∀ n, List.Forall₂ (sameR (O.withAnswers qa) P n) vs vs)
   | [], _ => ⟨[], .nil, fun w => hTW.step fun _ _ => by simp only [Oracle.rhsWith],
-      fun _ _ => .nil⟩
+      fun _ _ _ _ => .nil⟩
   | .Param x F :: fs, h => by
     simp only [List.all_cons, Bool.and_eq_true] at h
     obtain ⟨v, ⟨h1, h2⟩, s1⟩ := ih _ h.1
     obtain ⟨vs, h3, h4, s2⟩ := inhab_fields hTW ih hE hσ fs h.2
-    refine ⟨v :: vs, .cons ?_ h3, fun w => ?_, fun hr n => .cons (s1 hr n) (s2 hr n)⟩
+    refine ⟨v :: vs, .cons ?_ h3, fun w => ?_, fun hr qa hq n => .cons (s1 hr qa hq n) (s2 hr qa hq n)⟩
     · show TCV O P (erase (esubst σ' F)) v
       rw [esubst, erase_tsubst_dsubst hσ]; exact h1
     · have ht : O.DetC QEquiv.SQ (.has_type P (.Env tys w) v F) true :=
@@ -315,7 +320,8 @@ theorem inhabitedR_typed (hO : O.Sound) (hTW : O.TypingWF P) :
     have ih := inhabitedR_typed hO hTW n
     have scalar : ∀ v, baseV (erase T) v = true →
         (∀ E, O.Det (.has_type P (.Env [] E) v T) true) → ∃ v, InhabR O P r T v :=
-      fun v hb ht => inhab_of_det hTW (.base hb) (fun _ => sameR_base hO.toSoundRest hb) ht
+      fun v hb ht => inhab_of_det hTW (.base hb) (fun qa _ _ =>
+        sameR_base (Oracle.soundRest_withAnswers hO.toSoundRest qa) hb) ht
     unfold inhabitedR at h
     split at h
     · exact scalar (.IntV 0) rfl fun _ => Oracle.Det.int
@@ -335,12 +341,12 @@ theorem inhabitedR_typed (hO : O.Sound) (hTW : O.TypingWF P) :
       exact scalar (.GenericV a 0) (by simp [erase, baseV]) fun _ =>
         Oracle.Det.leaf fun _ _ => by simp [Oracle.rhsWith, env_types, lookup_type]
     · next U =>
-      refine inhab_of_det hTW (v := .SetV U []) (.set .nil ?_) (fun _ => sameR_set_nil) fun E => ?_
+      refine inhab_of_det hTW (v := .SetV U []) (.set .nil ?_) (fun _ _ _ => sameR_set_nil) fun E => ?_
       · simp [storedOk, prims_distinct, erase_erase]
       · have := Inox.Steps.Drop.set_typed (P := P) hO U (.Env [] E)
         rwa [env_types, Inox.Bridge.resolve_empty hO] at this
     · next U =>
-      refine inhab_of_det hTW (v := .BagV U []) (.bag .nil (erase_erase U).symm) (fun _ => sameR_bag_nil) fun E => ?_
+      refine inhab_of_det hTW (v := .BagV U []) (.bag .nil (erase_erase U).symm) (fun _ _ _ => sameR_bag_nil) fun E => ?_
       have := Inox.Steps.Drop.bag_typed (P := P) hO U (.Env [] E)
       rwa [env_types, Inox.Bridge.resolve_empty hO] at this
     · next s w =>
@@ -354,7 +360,7 @@ theorem inhabitedR_typed (hO : O.Sound) (hTW : O.TypingWF P) :
     · next K V =>
       obtain ⟨d, ⟨h1, h2⟩, hs⟩ := ih r V h
       refine ⟨.MapV K V [] d, ⟨.map .nil h1 ⟨?_, (erase_erase V).symm⟩, fun E => ?_⟩,
-        fun hr n => sameR_map_nil (hs hr n)⟩
+        fun hr qa hq n => sameR_map_nil (hs hr qa hq n)⟩
       · simp [storedOk, map_keys, prims_distinct, erase_erase]
       · have h0 : O.DetC QEquiv.SQ (.map_has_type P (.Env [] E) [] K V) true :=
           hTW.step fun _ _ => by simp only [Oracle.rhsWith]
@@ -367,10 +373,11 @@ theorem inhabitedR_typed (hO : O.Sound) (hTW : O.TypingWF P) :
     · next Ts =>
       obtain ⟨vs, h1, h2, hs⟩ := inhab_list hTW (ih r) Ts h
       refine ⟨.TupleV vs, ⟨.tuple h1, fun E => hTW.step fun qa hqa => by
-        simp only [Oracle.rhsWith, hqa.2 _ _ (h2 E)]⟩, fun hr n => ?_⟩
+        simp only [Oracle.rhsWith, hqa.2 _ _ (h2 E)]⟩, fun hr qa hq n => ?_⟩
+      have hS := sameUpto_sameR (P := P) (Oracle.soundRest_withAnswers hO.toSoundRest qa)
       by_cases hn : 0 < n
-      · exact ((sameUpto_sameR hO).tuple hn).2 (hs hr n)
-      · exact (sameUpto_sameR hO).zero (by omega)
+      · exact (hS.tuple hn).2 (hs hr qa hq n)
+      · exact hS.zero (by omega)
     · next Ts U =>
       simp only [Bool.and_eq_true] at h
       have hU := Inox.Lowered.tyEq_eq _ _ _ h.1
@@ -417,7 +424,7 @@ theorem inhabitedR_typed (hO : O.Sound) (hTW : O.TypingWF P) :
             (σ' := fun x => (tparams.zip (erase_all args)).lookup x) hE
             (zip_erase_lookup tparams args) fs hf
           refine ⟨.ADTV c (erase_all args) vs, ⟨.adt (Fs := _) ?_ h1 rfl, fun E => ?_⟩,
-            fun hr n => sameR_adt ?_ (hss hr n)⟩
+            fun hr qa hq n => sameR_adt ?_ (hss hr qa hq n)⟩
           · simp only [ctorTys, pCs, pSs] at hk hs ⊢
             rw [hk, hs]
             simp [erase_all_len, hl]

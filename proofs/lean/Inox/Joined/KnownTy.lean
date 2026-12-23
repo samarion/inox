@@ -274,23 +274,38 @@ theorem argsTold_of {Ts : List Ty}
     rw [Inox.Lowered.have_types_iff hO hTW, tcvl_iff_forall₂]
     exact forall₂_congr_mem fun a _ T hT => h T hT a
 
+/-- Types of `knTy` that Inox gives exactly to the values of type-checked closures are given so by
+any answers that agree with determination. -/
+theorem argsTold_with {qa : Question → Bool} (hqa : O.ConsistentC qa) {Ts : List Ty}
+    (hk : ∀ T ∈ Ts, Kn P T)
+    (h : ∀ T ∈ Ts, ∀ v, O.has_type P (.Env [] []) v T = true ↔ TCV O P T v) :
+    ArgsTold (O.withAnswers qa) P Ts := fun xs => by
+  have hq : (O.withAnswers qa).have_types P (.Env [] []) xs Ts =
+      qa (.have_types P (.Env [] []) xs Ts) :=
+    congrFun (Oracle.answer_withAnswers (O := O) qa) (.have_types P (.Env [] []) xs Ts)
+  rw [hq]
+  refine ⟨fun hx => tcvl_oracle (tcvl_of_openTcv hTW (fun T hT => kn_open hO hTW T (hk T hT))
+    (fun _ h => h) (openAns_of hqa hx)), fun hx => ?_⟩
+  exact hqa.2 _ _ (hTW.true_detC (.have_types P (.Env [] []) xs Ts) (by simp [Question.IsExt])
+    ((argsTold_of hO hTW h xs).2 (tcvl_oracle hx)))
+
 /-- Types of `sameTy` are of `SameTy`, where Inox gives the parameters of their functions exactly to
-the values of type-checked closures. -/
-theorem sameTy_of : ∀ (T : Ty), (∀ U, sizeOf U < sizeOf T → Kn P U →
+the values of type-checked closures, with any answers that agree with determination. -/
+theorem sameTy_of {qa : Question → Bool} (hqa : O.ConsistentC qa) : ∀ (T : Ty), (∀ U, sizeOf U < sizeOf T → Kn P U →
       ∀ v, O.has_type P (.Env [] []) v U = true ↔ TCV O P U v) →
-    sameTy (pCs P) (pSs P) T = true → SameTy O P T
+    sameTy (pCs P) (pSs P) T = true → SameTy (O.withAnswers qa) P T
   | .FunctionType Ts U, hk, h => by
     simp only [sameTy, Bool.and_eq_true, knTys_iff] at h
     simp only [Ty.FunctionType.sizeOf_spec] at hk
-    exact .of_step (.fn (argsTold_of hO hTW fun T hT => hk T
+    exact .of_step (.fn (argsTold_with hO hTW hqa h.1 fun T hT => hk T
       (by have := List.sizeOf_lt_of_mem hT; omega) (h.1 T hT))
-      (sameTy_of U (fun V hV => hk V (by omega)) h.2))
+      (sameTy_of hqa U (fun V hV => hk V (by omega)) h.2))
   | .TupleType Ts, hk, h => by
     simp only [sameTy, sameTys_iff] at h
     simp only [Ty.TupleType.sizeOf_spec] at hk
     exact .of_step (.tuple fun T hT =>
       have := List.sizeOf_lt_of_mem hT
-      sameTy_of T (fun V hV => hk V (by omega)) (h T hT))
+      sameTy_of hqa T (fun V hV => hk V (by omega)) (h T hT))
   | .IntegerType, _, h | .BooleanType, _, h | .UnitType, _, h | .CharType, _, h | .RealType, _, h
   | .StringType, _, h | .BVType _ _, _, h | .FPType _ _, _, h | .RoundingModeType, _, h
   | .TypeParameter _, _, h | .SetType _, _, h | .BagType _, _, h | .MapType _ _, _, h
@@ -299,27 +314,37 @@ theorem sameTy_of : ∀ (T : Ty), (∀ U, sizeOf U < sizeOf T → Kn P U →
 
 include hTW in
 /-- A type-checked closure whose parameters and results are of `SameTy` is congruent, where the
-arguments that Inox types are values of type-checked closures. -/
+arguments that Inox types, with any answers that agree with determination, are values of type-checked
+closures. -/
 theorem congruent_of_tcv {Ts : List Ty} {U : Ty} {f : Value} (hf : TCV O P (.FunctionType Ts U) f)
-    (hTs : ∀ T ∈ Ts, SameTy O P T) (hU : SameTy O P U)
-    (hA : ∀ xs, O.have_types P (.Env [] []) xs Ts = true → TCVL O P Ts xs) :
+    (hTs : ∀ qa, O.ConsistentC qa → ∀ T ∈ Ts, SameTy (O.withAnswers qa) P T)
+    (hU : ∀ qa, O.ConsistentC qa → SameTy (O.withAnswers qa) P U)
+    (hA : ∀ xs, openAns O (.have_types P (.Env [] []) xs Ts) = true → TCVL O P Ts xs) :
     O.congruent P f = true := by
   obtain ⟨ps, b, e, rfl⟩ := tcv_closure hf
-  refine congrOf_sameR hO hTW ps b e fun vs ws hv hw h => ?_
-  rw [tcv_params hO.toSoundRest hf] at hv hw
-  exact same_results hO.toSoundRest (callMono_of_sound hO)
-    (fun _ _ hnm f vs x hx => (apply_mono_all hO hnm f vs).ok hx) (sameUpto_sameR hO) hf hTs hU (hA _ hv) (hA _ hw) h
+  refine congruent_of_takesSame hTW fun qa hqa vs ws hv hw h => ?_
+  have hS := Oracle.soundRest_withAnswers hO.toSoundRest qa
+  have hf' : TCV (O.withAnswers qa) P (.FunctionType Ts U) (.ClosureV ps b e) := tcv_oracle hf
+  have hq : ∀ xs, (O.withAnswers qa).have_types P (.Env [] []) xs Ts = true →
+      TCVL (O.withAnswers qa) P Ts xs := fun xs hx =>
+    tcvl_oracle (hA xs (openAns_of hqa (by
+      rw [← hx]
+      exact (congrFun (Oracle.answer_withAnswers (O := O) qa)
+        (.have_types P (.Env [] []) xs Ts)).symm)))
+  rw [tcv_params hS hf'] at hv hw
+  exact same_results hS (callMono_withAnswers hO qa) (applyMono_withAnswers hO qa)
+    (sameUpto_sameR hS) hf' (hTs qa hqa) (hU qa hqa) (hq _ hv) (hq _ hw) h
 
 /-- Where functions are partial, a type-checked closure of a type of functions, whose parameters and
 results are of `SameTy`, is of the type, if its results are of the type of the results. -/
 theorem has_type_fn_of_tcv (hP : Inox.Typing.PartialFns P) {Ts : List Ty} {U : Ty} {f : Value}
-    {E : List Binding} (hf : TCV O P (.FunctionType Ts U) f) (hTs : ∀ T ∈ Ts, SameTy O P T)
-    (hU : SameTy O P U) (hA : ∀ E xs, openAns O (.have_types P (.Env [] E) xs Ts) = true → TCVL O P Ts xs)
+    {E : List Binding} (hf : TCV O P (.FunctionType Ts U) f)
+    (hTs : ∀ qa, O.ConsistentC qa → ∀ T ∈ Ts, SameTy (O.withAnswers qa) P T)
+    (hU : ∀ qa, O.ConsistentC qa → SameTy (O.withAnswers qa) P U) (hA : ∀ E xs, openAns O (.have_types P (.Env [] E) xs Ts) = true → TCVL O P Ts xs)
     (hr : ∀ r, TCV O P U r → O.has_type P (.Env [] E) r U = true)
     (hEr : erase (.FunctionType Ts U) = .FunctionType Ts U) :
     O.has_type P (.Env [] E) f (.FunctionType Ts U) = true := by
-  have hc := congruent_of_tcv hO hTW hf hTs hU
-    fun xs hx => hA [] xs (openAns_true hTW (by simp [Question.IsExt]) hx)
+  have hc := congruent_of_tcv hO hTW hf hTs hU (hA [])
   obtain ⟨ps, b, e, rfl⟩ := tcv_closure hf
   have hE := hEr
   simp only [erase, Ty.FunctionType.injEq] at hE
@@ -359,10 +384,10 @@ theorem has_type_kn (hP : Inox.Typing.PartialFns P) : ∀ (T : Ty), Kn P T →
       rwa [hEr] at this
     · intro hv
       exact has_type_fn_of_tcv hO hTW hP hv
-        (fun T hT => sameTy_of hO hTW T (fun V hV hk v =>
+        (fun qa hqa T hT => sameTy_of hO hTW hqa T (fun V hV hk v =>
           have := List.sizeOf_lt_of_mem hT
           has_type_kn hP V hk [] v) (knTy_same T (h.1 T hT)))
-        (sameTy_of hO hTW U (fun V hV hk v => has_type_kn hP V hk [] v) (knTy_same U h.2))
+        (fun qa hqa => sameTy_of hO hTW hqa U (fun V hV hk v => has_type_kn hP V hk [] v) (knTy_same U h.2))
         (fun E xs hx => tcvl_of_openTcv hTW (fun T hT => kn_open hO hTW T (h.1 T hT))
           (fun _ h => h) hx)
         (fun r hr => (has_type_kn hP U h.2 E r).mpr hr) hEr
