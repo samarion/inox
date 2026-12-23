@@ -49,8 +49,8 @@ theorem keepsEqX_lowQ (hO : O.Sound) (hne : ∀ c, sort_equality P c = none)
     (hK : ∀ c d c', K c = some c' → K d = some c' → c = d) (hL : GLaws O Ps Rep)
     (hch : ChoiceX O Ps F Rep ch)
     (hRS : ∀ f tps T x, RS f tps = some T → Rep f tps x → HasX O Ps F Rep T x)
-    (hcongr : ∀ c f tps x y, sort_equality Ps c = some f → Rep f tps x → Rep f tps y →
-      XEq O Ps x y → EqvH O Ps f tps x y)
+    (hcongr : ∀ c f tps T x y, sort_equality Ps c = some f → RS f tps = some T → Rep f tps x →
+      Rep f tps y → XEq O Ps x y → EqvH O Ps f tps x y)
     (hJ1 : ∀ f tps x x' x'', RS f tps = none → Rep f tps x → J x x' → J x x'' → Veq O P x' x'' true)
     (hJ2 : ∀ c f tps x y x' y', sort_equality Ps c = some f → RS f tps = none → Rep f tps x →
       Rep f tps y → J x x' → J y y' → ¬ EqvH O Ps f tps x y → Veq O P x' y' false) :
@@ -122,7 +122,7 @@ theorem keepsEqX_lowQ (hO : O.Sound) (hne : ∀ c, sort_equality P c = none)
             exact a1
           · cases r2' with
             | false => exact a1
-            | true => exact absurd (hcongr _ _ _ _ _ q1 r1 r2 (a2.2 rfl)) hn
+            | true => exact absurd (hcongr _ _ _ _ _ _ q1 h1 r1 r2 (a2.2 rfl)) hn
         | other e2 k2 q2 h2 l2 =>
           refine fin e1 e2 k1 k2 q1 q2 fun hg ht _ _ => ?_
           subst hg ht; rw [h1] at h2; cases h2
@@ -366,6 +366,100 @@ theorem leastX_le {s : Id} {tps : List Ty} {a : Value} (ha : HasX O Ps F Rep (.a
   obtain ⟨s', tps', h1, -, -, h4⟩ := leastX_spec hO hL ha
   obtain ⟨rfl, rfl⟩ := hasX_adt_unique ha h1
   exact h4 _ ha (xeq_refl hO hL ha)
+
+end
+
+/-- Two values of a quotient that `value_eq` compares are equal by `XEq` exactly where it finds them
+equal. -/
+theorem xeq_of_value_eq {O : Oracle} {P : Program} (hO : O.Sound) {c d f : Id} {tps tps' : List Ty}
+    {x y : Value} {n : Int} {r : Bool} (hc : sort_equality P c = some f)
+    (h : O.value_eq P n (.ADTV c tps [x]) (.ADTV d tps' [y]) = .Ok r) :
+    XEq O P (.ADTV c tps [x]) (.ADTV d tps' [y]) ↔ r = true := by
+  have hcall := ve_adt_quot' hO.toSoundRest hc h
+  constructor
+  · intro e
+    cases e with
+    | quot hc' e =>
+      rw [hc] at hc'; cases hc'
+      rcases e with ⟨m, hm⟩ | ⟨m, t, env, hm, -⟩
+      · cases call_ok_det hO hcall hm; rfl
+      · cases call_ok_det hO hcall hm
+    | adt hc' => rw [hc] at hc'; cases hc'
+    | base hk => simp [baseKind] at hk
+  · rintro rfl; exact .quot hc (.inl ⟨n, hcall⟩)
+
+/-! ## Where the equivalences give Booleans, the least members are those of `Veq` -/
+
+section
+variable {O : Oracle} {P : Program} {F : Id → List Ty → Option (List Shape)}
+  {Rep : Id → List Ty → Value → Prop}
+
+/-- Where the equivalences give Booleans, the representations of a shape are those of `BoolRep`. -/
+theorem hasS_boolRep (hB : BoolEqvs O P Rep) {T : Shape} {v : Value} (h : HasS O P F Rep T v) :
+    HasS O P F (BoolRep O P Rep) T v := by
+  induction h with
+  | base h => exact .base h
+  | tuple hl _ ih => exact .tuple hl ih
+  | set _ ih => exact .set ih
+  | bag _ hd ih => exact .bag ih hd
+  | map _ _ _ ih1 ih2 ih3 => exact .map ih1 ih2 ih3
+  | adt h1 h2 h3 h4 _ ih => exact .adt h1 h2 h3 h4 ih
+  | quot h1 h2 h3 => exact .quot h1 h2 (hB.boolRep h2 h3)
+
+/-- The representations of `BoolRep` are of `Rep`. -/
+theorem hasS_of_boolRep {T : Shape} {v : Value} (h : HasS O P F (BoolRep O P Rep) T v) :
+    HasS O P F Rep T v := by
+  induction h with
+  | base h => exact .base h
+  | tuple hl _ ih => exact .tuple hl ih
+  | set _ ih => exact .set ih
+  | bag _ hd ih => exact .bag ih hd
+  | map _ _ _ ih1 ih2 ih3 => exact .map ih1 ih2 ih3
+  | adt h1 h2 h3 h4 _ ih => exact .adt h1 h2 h3 h4 ih
+  | quot h1 h2 h3 => exact .quot h1 h2 h3.1
+
+/-- A value of a shape of `HasX` has it under `HasS`. -/
+theorem hasS_of_hasX {T : Shape} {v : Value} (h : HasX O P F Rep T v) : HasS O P F Rep T v := by
+  induction h with
+  | base h => exact .base h
+  | tuple hl _ ih => exact .tuple hl ih
+  | set _ ih => exact .set ih
+  | bag h => exact hasS_of_boolRep h
+  | map h => exact hasS_of_boolRep h
+  | adt h1 h2 h3 h4 _ ih => exact .adt h1 h2 h3 h4 ih
+  | quot h1 h2 h3 => exact .quot h1 h2 h3
+
+/-- A value of a quotient has its shape under `HasX` where it has it under `HasS`. -/
+theorem hasX_of_hasS_quot {s c f : Id} {tps tps' : List Ty} {vs : List Value}
+    (h : HasS O P F Rep (.adt s tps) (.ADTV c tps' vs)) (hc : sort_equality P c = some f) :
+    HasX O P F Rep (.adt s tps) (.ADTV c tps' vs) := by
+  cases h with
+  | adt _ h2 => rw [hc] at h2; cases h2
+  | quot h1 h2 h3 => exact .quot h1 h2 h3
+
+/-- Where the equivalences give Booleans, the least members of the classes of `XEq` are those of
+`Veq`. -/
+theorem leastX_eq_least (hO : O.Sound) (hL : Laws O P Rep) : leastX O P F Rep = least O P F Rep := by
+  have hB := hL.boolEqvs hO
+  have hG := hL.glaws hO
+  have hx : ∀ {T : Shape} {v : Value}, HasX O P F Rep T v ↔ HasS O P F Rep T v :=
+    ⟨hasS_of_hasX, fun h => hasX_of_hasS (hasS_boolRep hB h)⟩
+  have he : ∀ {T : Shape} {a b : Value}, HasS O P F Rep T a → HasS O P F Rep T b →
+      (XEq O P a b ↔ Veq O P a b true) :=
+    fun ha hb => xeq_iff_veq hO hG (hasS_boolRep hB ha) (hasS_boolRep hB hb)
+  funext a
+  unfold leastX least
+  congr 1
+  funext x
+  apply propext
+  constructor
+  · rintro ⟨s, tps, h1, h2, h3, h4⟩
+    have h1' := hx.1 h1
+    exact ⟨s, tps, h1', hx.1 h2, (he h1' (hx.1 h2)).1 h3,
+      fun y hy hay => h4 y (hx.2 hy) ((he h1' hy).2 hay)⟩
+  · rintro ⟨s, tps, h1, h2, h3, h4⟩
+    exact ⟨s, tps, hx.2 h1, hx.2 h2, (he h1 h2).2 h3,
+      fun y hy hay => h4 y (hx.1 hy) ((he h1 (hx.1 hy)).1 hay)⟩
 
 end
 

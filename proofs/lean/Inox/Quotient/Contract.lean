@@ -2,7 +2,7 @@
 module
 
 public import Inox.FEq
-public import Inox.Quotient.Chosen
+public import Inox.Quotient.ChosenX
 import all Inox.FEval
 import all Inox.Semantics
 
@@ -41,8 +41,8 @@ functions of `A` are taken up to it. With no value in `F`, every application is 
 code of the function values has to obey a discipline (`Reflexive.lean`).
 
 `QuotientAssumption` is all that is assumed of a program with quotients, with the laws of the
-equivalences. It also assumes that the equivalences give Booleans (`boolEqvs`), as the proofs that read
-it compare representations by `value_eq`. A program without quotients satisfies it, with no function in `A`
+equivalences. It also assumes that the equivalences that the reader doesn't classify as propositions give
+Booleans (`bools`), as the proofs compare the values of their quotients by `value_eq`. A program without quotients satisfies it, with no function in `A`
 (`assumption_of_noEq`), and has the same evaluations with and without the graph
 (`classGraph_of_noEq`).
 -/
@@ -168,45 +168,65 @@ def BodiesChosen (O : Oracle) (P : Program) (ch : Value → Value)
           ∃ n v, fcall noGraph O (.Program fs cs ss is eqm ft) n f θ [] vs = .Ok v
 
 /-- What the solver assumes of a program with quotients and of the constraints `qs` of a query on
-the variables `vars`, for the least members of the classes as the chosen ones, and the functions
+the variables `vars`, for the least members of the classes of `XEq` as the chosen ones, and the functions
 `A` and the function values `Ans` answered by their results. The function values of the input are of
 `I`. The laws are assumed of the representations
 `Rep`, which are those of the values of the quotients' types at least (`TypedRep`). Stainless proves
 them of these alone. A larger `Rep`, such as one that ignores the types that sets, bags and maps
 carry, needs the laws of its other representations as well: they hold because no function sees the
 types that collections carry, which only typing reads, but this is a step of its own that the user of
-a larger `Rep` has to prove. -/
+a larger `Rep` has to prove.
+
+An equivalence may be a proposition. Those that are not, by the reader's classification of the
+functions whose bodies are propositions (`Pr`), give Booleans on the representations (`bools`):
+`value_eq` compares the values of their quotients, and is stuck on the others. -/
 structure QuotientAssumption (Rep : Id → List Ty → Value → Prop) (O : Oracle) (P : Program) (F : Id → List Ty → Option (List Shape))
     (A : Id → Option (List Ty)) (vars : List (Id × Ty)) (qs : List Expr)
-    (Ans : Value → Prop := fun _ => False) (I : Value → Prop := fun _ => True) : Prop where
+    (Ans : Value → Prop := fun _ => False) (I : Value → Prop := fun _ => True)
+    (Pr : Id → Prop := fun _ => False) : Prop where
   /-- The equivalences, which may be propositions, are equivalences on the representations. -/
   laws : GLaws O P Rep
-  /-- The equivalences give only Booleans on the representations. The proofs that read the assumption
-  compare representations by `value_eq`, which is stuck on a proposition (`boolLaws`). -/
-  boolEqvs : BoolEqvs O P Rep
+  /-- The equivalences that are not classified as propositions give only Booleans on the
+  representations. -/
+  bools : ∀ c f tps x y, sort_equality P c = some f → ¬ Pr f → Rep f tps x → Rep f tps y →
+    BoolOn O P f tps x y
   /-- The equivalences hold of equal representations. -/
   equal : ∀ c f tps x y, sort_equality P c = some f → Rep f tps x →
     Rep f tps y → Veq O P x y true → EqvH O P f tps x y
   /-- The bodies of the functions can't tell the members of a class apart. -/
-  bodies : BodiesChosen O P (least O P F Rep) A Ans I
+  bodies : BodiesChosen O P (leastX O P F Rep) A Ans I
   /-- The constraints can't tell them apart. -/
-  reads : ReadsChosen O P (least O P F Rep) A vars qs Ans I
+  reads : ReadsChosen O P (leastX O P F Rep) A vars qs Ans I
 
-/-- The laws of `value_eq` of the equivalences. -/
-theorem QuotientAssumption.boolLaws {Rep : Id → List Ty → Value → Prop} {O : Oracle} {P : Program}
-    {F : Id → List Ty → Option (List Shape)} {A : Id → Option (List Ty)} {vars : List (Id × Ty)}
-    {qs : List Expr} {Ans I : Value → Prop} (h : QuotientAssumption Rep O P F A vars qs Ans I) :
+section
+variable {Rep : Id → List Ty → Value → Prop} {O : Oracle} {P : Program}
+  {F : Id → List Ty → Option (List Shape)} {A : Id → Option (List Ty)} {vars : List (Id × Ty)}
+  {qs : List Expr} {Ans I : Value → Prop} {Pr : Id → Prop}
+
+/-- A representation of an equivalence that is not a proposition is one that `value_eq` compares. -/
+theorem QuotientAssumption.boolRep (h : QuotientAssumption Rep O P F A vars qs Ans I Pr) {c f : Id}
+    {tps : List Ty} {x : Value} (hc : sort_equality P c = some f) (hf : ¬ Pr f) (hx : Rep f tps x) :
+    BoolRep O P Rep f tps x :=
+  ⟨hx, fun y z hy hz => h.bools c f tps y z hc hf hy hz⟩
+
+/-- Where no equivalence is classified as a proposition, they all give Booleans. -/
+theorem QuotientAssumption.boolEqvs (h : QuotientAssumption Rep O P F A vars qs Ans I) :
+    BoolEqvs O P Rep :=
+  fun c f tps x y hc hx hy => h.bools c f tps x y hc id hx hy
+
+/-- Where no equivalence is classified as a proposition, the laws are those of `value_eq`. -/
+theorem QuotientAssumption.boolLaws (h : QuotientAssumption Rep O P F A vars qs Ans I) :
     Laws O P Rep :=
   h.laws.ofBoolEqvs h.boolEqvs
 
-/-- The equivalences give `true` on equal representations. -/
-theorem QuotientAssumption.boolEqual {Rep : Id → List Ty → Value → Prop} {O : Oracle} {P : Program}
-    {F : Id → List Ty → Option (List Shape)} {A : Id → Option (List Ty)} {vars : List (Id × Ty)}
-    {qs : List Expr} {Ans I : Value → Prop} (h : QuotientAssumption Rep O P F A vars qs Ans I)
+/-- Where no equivalence is classified as a proposition, they give `true` on equal representations. -/
+theorem QuotientAssumption.boolEqual (h : QuotientAssumption Rep O P F A vars qs Ans I)
     (c f : Id) (tps : List Ty) (x y : Value) (hc : sort_equality P c = some f) (hx : Rep f tps x)
     (hy : Rep f tps y) (e : Veq O P x y true) :
     ∃ n, call O P false n f tps [] [x, y] = .Ok (.BoolV true) :=
   (h.equal c f tps x y hc hx hy e).bool (h.boolEqvs c f tps x y hc hx hy)
+
+end
 
 /-- A program without quotients has no read function. -/
 theorem readFn_of_noEq {P : Program} (h : ¬ HasQuotients P) (f : Id) : readFn P f = none := by
@@ -305,10 +325,10 @@ theorem classGraph_applied {O : Oracle} {P : Program} {ch : Value → Value}
 
 /-- A program without quotients satisfies the assumption, whatever the query. -/
 theorem assumption_of_noEq {Rep : Id → List Ty → Value → Prop} {O : Oracle} {P : Program} {F : Id → List Ty → Option (List Shape)}
-    {vars : List (Id × Ty)} {qs : List Expr} (h : ¬ HasQuotients P) {I : Value → Prop} :
-    QuotientAssumption Rep O P F (fun _ => none) vars qs (I := I) where
+    {vars : List (Id × Ty)} {qs : List Expr} (h : ¬ HasQuotients P) {I : Value → Prop} {Pr : Id → Prop} :
+    QuotientAssumption Rep O P F (fun _ => none) vars qs (I := I) (Pr := Pr) where
   laws := glaws_of_noEq h
-  boolEqvs c f _ _ _ hc := absurd ⟨c, f, hc⟩ h
+  bools c f _ _ _ hc := absurd ⟨c, f, hc⟩ h
   equal c f _ _ _ hc := absurd ⟨c, f, hc⟩ h
   bodies := bodiesChosen_none _ _ _ _ _
   reads _ _ _ _ _ _ _ n _ hb := ⟨n, by rw [classGraph_of_noEq h]; exact hb⟩
@@ -320,11 +340,11 @@ theorem assumption_of_laws {Rep : Id → List Ty → Value → Prop} {O : Oracle
     (hQ : QuotientLaws Rep O P) (hBool : BoolEqvs O P Rep)
     (hT : ∀ c f tps x y, sort_equality P c = some f → Rep f tps x →
       Rep f tps y → TypedArgs O P f tps [] [x, y])
-    {Ans I : Value → Prop} (hB : BodiesChosen O P (least O P F Rep) A Ans I)
-    (hR : ReadsChosen O P (least O P F Rep) A vars qs Ans I) :
+    {Ans I : Value → Prop} (hB : BodiesChosen O P (leastX O P F Rep) A Ans I)
+    (hR : ReadsChosen O P (leastX O P F Rep) A vars qs Ans I) :
     QuotientAssumption Rep O P F A vars qs Ans I where
   laws := hQ.glaws
-  boolEqvs := hBool
+  bools c f tps x y hc _ hx hy := hBool c f tps x y hc hx hy
   equal _ _ _ _ _ hc hx hy h :=
     .inl (equiv_of_sameV hO hQ hT hc (hBool.boolRep hc hx) hy (.eq h))
   bodies := hB
@@ -333,12 +353,12 @@ theorem assumption_of_laws {Rep : Id → List Ty → Value → Prop} {O : Oracle
 /-- Where no solution is one that reads the chosen members, there is no solution. -/
 theorem no_solution_of_chosen {Rep : Id → List Ty → Value → Prop} {O : Oracle} {P : Program}
     {F : Id → List Ty → Option (List Shape)} {A : Id → Option (List Ty)} {vars : List (Id × Ty)}
-    {qs : List Expr} {Ans I : Value → Prop}
-    (hA : QuotientAssumption Rep O P F A vars qs Ans I) {vs : List Value} {bs : List Binding}
+    {qs : List Expr} {Ans I : Value → Prop} {Pr : Id → Prop}
+    (hA : QuotientAssumption Rep O P F A vars qs Ans I Pr) {vs : List Value} {bs : List Binding}
     (hb : bind_all (vars.map Prod.fst) vs = .Ok bs)
     (hv : List.Forall₂ (fun v T => O.has_type P (.Env [] bs) v T = true) vs (vars.map Prod.snd))
     (hI : ∀ v ∈ vs, Within I v)
-    (h : ¬ ∀ q ∈ qs, ∃ n, ftruth (classGraph O P (least O P F Rep) A Ans) O P n (.Env [] bs) q =
+    (h : ¬ ∀ q ∈ qs, ∃ n, ftruth (classGraph O P (leastX O P F Rep) A Ans) O P n (.Env [] bs) q =
       .Ok true) :
     ¬ ∀ q ∈ qs, ∃ n, ftruth noGraph O P n (.Env [] bs) q = .Ok true := fun hs =>
   h fun q hq => let ⟨n, hn⟩ := hs q hq; hA.reads vs bs hb hv hI q hq n true hn
