@@ -4542,16 +4542,30 @@ def unintApps (us : List String) : Nat → Sexp → Sexp
   | n + 1, .expr items => .expr (items.map (unintApps us n))
   | _, s => s
 
-/-- Every mention of `f` in `s`, `n` deep, is `(as f tps)`, at its type parameters `tps` themselves. -/
-def parUsesOk (f : String) (tps : List Sexp) : Nat → Sexp → Bool
+/-- `s`, `n` deep, has the atom `a`. -/
+def atomIn (a : String) : Nat → Sexp → Bool
+  | 0, _ => false
+  | _, .atom b => a == b
+  | n + 1, .expr es => es.any (atomIn a n)
+
+/-- Every mention of `f` in `s`, `n` deep, is `(as f tps)`, at its type parameters `tps` themselves,
+or, where `own` (each of `tps` is in the sort of a parameter of `f` or in the sort `ret` of its
+result), `(as f ret)`: a call that its result has the sort `ret` itself qualifies, as Inox writes the
+calls of uninterpreted functions with type parameters. The type arguments of such a call are then
+`tps` themselves: those in `ret` by its qualifier, and the others by the sorts of its arguments,
+which are those of its parameters where it is read as a function of these sorts. -/
+def parUsesOk (f : String) (tps : List Sexp) (ret : Sexp) (own : Bool) : Nat → Sexp → Bool
   | 0, _ => false
   | _, .atom a => a != f
-  | n + 1, .expr [.atom "as", .atom g, .expr S] =>
-    if g == f then S.length == tps.length && (S.zip tps).all fun
-        | (.atom a, .atom b) => a == b
-        | _ => false
-      else S.all (parUsesOk f tps n)
-  | n + 1, .expr items => items.all (parUsesOk f tps n)
+  | n + 1, .expr [.atom "as", .atom g, S] =>
+    if g == f then
+      (match S with
+        | .expr S => S.length == tps.length && (S.zip tps).all fun
+          | (.atom a, .atom b) => a == b
+          | _ => false
+        | _ => false) || (own && S == ret)
+      else parUsesOk f tps ret own n S
+  | n + 1, .expr items => items.all (parUsesOk f tps ret own n)
 
 /-- The declarations of the datatypes of a declaration of mutually recursive ones, one by one,
 which are the same sorts of the program. -/
@@ -4871,7 +4885,10 @@ def varUnints (input definitions : List Sexp) : List (String × List Sexp × Sex
   let constraints := input.filter fun | .expr (.atom "constraint" :: _) => true | _ => false
   (unintsOf definitions).filter (fun (f, _, _) => !called f) ++ definitions.filterMap fun
     | .expr [.atom "declare-fun", .expr [.atom "par", .expr tps, .expr [.atom f, .expr ps, ret]]] =>
-      if !calledIn definitions f false && constraints.all (parUsesOk f tps 1000) then some (f, ps, ret) else none
+      let own := tps.all fun | .atom a => (ret :: ps).any (atomIn a 1000) | _ => false
+      if !calledIn definitions f false && constraints.all (parUsesOk f tps ret own 1000) then
+        some (f, ps, ret)
+      else none
     | _ => none
 
 /-- The body that `n` checks of refinements of its value wrap, with their variables and predicates,
@@ -5445,7 +5462,12 @@ def readInputKinds (certificate : Sexp) :
         pure (Ty.PiType ts U)
       | none => do
         let T := Ty.FunctionType (← orThrow (ps.mapM sortTy) why) U
-        if closedRefs 100 T then pure T else throw why
+        -- or, as the sorts of the variables of function values are (`varFunTys`), one whose
+        -- refinements mention their own variables and those of the components before them, such
+        -- as a dependent tuple
+        let eqs := !(sectionOf certificate "simplifications").contains
+          (.expr [.atom "function-equality", .atom "none"])
+        if closedRefs 100 T || refsIn eqs 100 [] T then pure T else throw why
     pure (some (f, T))
   -- the types of the variables of function values, whose results may be refined
   let intVars : List Id := declared.filterMap fun (o, s) => match primTy s with
