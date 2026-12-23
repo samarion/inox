@@ -46,8 +46,8 @@ theorem er_eq_of_tr {T : Ty} (hT : T = .IntegerType ∨ T = .BooleanType ∨ T =
   subst hba
   exact ⟨N, b, rfl, hN⟩
 
-theorem scalarTy_eqTy {ss : List ADTSort} {E V : List Id} {T : Ty} (h : scalarTy T = true) :
-    eqTy ss E V T = true := by
+theorem scalarTy_eqTy {ss : List ADTSort} {E : List Id} {T : Ty} (h : scalarTy T = true) :
+    eqTy ss E T = true := by
   cases T <;> simp_all [scalarTy, eqTy]
 
 /-- The scalar type of a scalar value. -/
