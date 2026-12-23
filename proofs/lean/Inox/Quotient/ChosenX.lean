@@ -127,4 +127,81 @@ theorem keepsEqX_lowQ (hO : O.Sound) (hne : ∀ c, sort_equality P c = none)
 
 end
 
+/-! ## The least member of a class of `XEq` -/
+
+/-- `x` is a member of the class of `a` under `XEq`, a value of the shape of a sort, and none is
+smaller. -/
+def LeastX (O : Oracle) (P : Program) (F : Id → List Ty → Option (List Shape))
+    (Rep : Id → List Ty → Value → Prop) (a x : Value) : Prop :=
+  ∃ s tps, HasX O P F Rep (.adt s tps) a ∧ HasX O P F Rep (.adt s tps) x ∧ XEq O P a x ∧
+    ∀ y, HasX O P F Rep (.adt s tps) y → XEq O P a y → sizeOf x ≤ sizeOf y
+
+/-- A chosen member of the class of a value under `XEq`, of the least size. -/
+noncomputable def leastX (O : Oracle) (P : Program) (F : Id → List Ty → Option (List Shape))
+    (Rep : Id → List Ty → Value → Prop) (a : Value) : Value :=
+  Classical.epsilon (LeastX O P F Rep a)
+
+section
+variable {O : Oracle} {Ps : Program} {F : Id → List Ty → Option (List Shape)}
+  {Rep : Id → List Ty → Value → Prop}
+
+/-- A value has the shape of the values of one sort at most. -/
+theorem hasX_adt_unique {s s' : Id} {tps tps' : List Ty} {v : Value}
+    (h : HasX O Ps F Rep (.adt s tps) v) (h' : HasX O Ps F Rep (.adt s' tps') v) :
+    s = s' ∧ tps = tps' := by
+  cases h with
+  | adt h1 => cases h' with
+    | adt h2 => rw [h1] at h2; cases h2; exact ⟨rfl, rfl⟩
+    | quot h2 => rw [h1] at h2; cases h2; exact ⟨rfl, rfl⟩
+  | quot h1 => cases h' with
+    | adt h2 => rw [h1] at h2; cases h2; exact ⟨rfl, rfl⟩
+    | quot h2 => rw [h1] at h2; cases h2; exact ⟨rfl, rfl⟩
+
+variable (hO : O.Sound) (hL : GLaws O Ps Rep)
+include hO hL
+
+theorem leastX_spec {s : Id} {tps : List Ty} {a : Value} (ha : HasX O Ps F Rep (.adt s tps) a) :
+    LeastX O Ps F Rep a (leastX O Ps F Rep a) := by
+  refine Classical.epsilon_spec (p := LeastX O Ps F Rep a) ?_
+  have ex : ∀ n x, sizeOf x ≤ n → HasX O Ps F Rep (.adt s tps) x → XEq O Ps a x →
+      ∃ z, LeastX O Ps F Rep a z := by
+    intro n
+    induction n using Nat.strongRecOn with
+    | ind n ih =>
+      intro x hn hx hax
+      by_cases h : ∀ y, HasX O Ps F Rep (.adt s tps) y → XEq O Ps a y → sizeOf x ≤ sizeOf y
+      · exact ⟨x, s, tps, ha, hx, hax, h⟩
+      · obtain ⟨y, h⟩ := Classical.not_forall.1 h
+        obtain ⟨hy, h⟩ := Classical.not_imp.1 h
+        obtain ⟨hay, h⟩ := Classical.not_imp.1 h
+        exact ih (sizeOf y) (by omega) y (Nat.le_refl _) hy hay
+  exact ex _ a (Nat.le_refl _) ha (xeq_refl hO hL ha)
+
+/-- The least members are a choice of a member of each class. -/
+theorem choiceX_least : ChoiceX O Ps F Rep (leastX O Ps F Rep) where
+  mem s tps a ha := by
+    obtain ⟨s', tps', h1, h2, h3, -⟩ := leastX_spec hO hL ha
+    obtain ⟨rfl, rfl⟩ := hasX_adt_unique ha h1
+    exact ⟨h2, h3⟩
+  eq s tps a b ha hb h := by
+    unfold leastX
+    congr 1
+    funext x
+    have go : ∀ {a b : Value}, HasX O Ps F Rep (.adt s tps) a → HasX O Ps F Rep (.adt s tps) b →
+        XEq O Ps a b → LeastX O Ps F Rep a x → LeastX O Ps F Rep b x := by
+      rintro a b ha hb h ⟨s', tps', h1, h2, h3, h4⟩
+      obtain ⟨rfl, rfl⟩ := hasX_adt_unique ha h1
+      exact ⟨s, tps, hb, h2, xeq_trans hO hL hb ha h2 (xeq_symm hO hL ha hb h) h3,
+        fun y hy hby => h4 y hy (xeq_trans hO hL ha hb hy h hby)⟩
+    exact propext ⟨go ha hb h, go hb ha (xeq_symm hO hL ha hb h)⟩
+
+/-- The least member of the class of a value of a quotient is no larger than the value. -/
+theorem leastX_le {s : Id} {tps : List Ty} {a : Value} (ha : HasX O Ps F Rep (.adt s tps) a) :
+    sizeOf (leastX O Ps F Rep a) ≤ sizeOf a := by
+  obtain ⟨s', tps', h1, -, -, h4⟩ := leastX_spec hO hL ha
+  obtain ⟨rfl, rfl⟩ := hasX_adt_unique ha h1
+  exact h4 _ ha (xeq_refl hO hL ha)
+
+end
+
 end Inox.Quotient
