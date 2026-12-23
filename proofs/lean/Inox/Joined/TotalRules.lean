@@ -192,8 +192,9 @@ def instTuples (ks : List SmtTerm) (cs : Unit → List SmtTerm) (D : List Data) 
     (us.flatMap fun u => (instTuples ks cs D ps).map (u :: ·)).take 256
 
 /-- The calls that `keep` accepts of the instances of the quantifiers that the query assumes
-(`condAlls`), at the arguments of the calls `C`, and at those of the calls that the constants among these
-are defined as, such as the captures of a lambda. -/
+(`condAlls`), and of the assumptions in their bodies, which the terms leave out, at the arguments of the
+calls `C`, and at those of the calls that the constants among these are defined as, such as the captures of
+a lambda. -/
 def instCalls (r : TermSteps) (keep : SmtTerm → Bool) (C : List SmtTerm) : List SmtTerm :=
   let D := dataOf r
   let S := sigsR r
@@ -203,7 +204,7 @@ def instCalls (r : TermSteps) (keep : SmtTerm → Bool) (C : List SmtTerm) : Lis
     | .define c t => if as.contains (__eo_to_smt c) then smtArgs (__eo_to_smt t) else []
     | _ => []).eraseDups
   ((queryEv r).flatMap condAlls).flatMap fun a =>
-    let ts := (appTerms (tr D S (a.ps ++ Γ) a.body)).eraseDups
+    let ts := ((a.body :: asmConds 1000 a.body).flatMap fun e => appTerms (tr D S (a.ps ++ Γ) e)).eraseDups
     (instTuples ks (fun _ => []) D a.ps).flatMap fun us =>
       (ts.map (substSmt (bindParams (ptys D a.ps) us))).filter keep
 
