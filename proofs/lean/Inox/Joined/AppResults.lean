@@ -51,13 +51,19 @@ def fnKindOk (R : InputRead) (L : Link) (tenv : List TypeBinding) (T : Ty) (g : 
       tyEq 100 (erase T) (erase (.FunctionType Ts U))
   | _ => false
 
-/-- The kinds of the values of the types of the input that the link takes function values to. -/
-def linkKindTo (R : InputRead) (r : TermSteps) (L : Link) : KindTo := fun tenv T k0 k =>
-  (hasK (linkPred R r L).atomH (linkPred R r L).depth tenv T k &&
-    (LK.eqB k0 k || relK (linkPred R r L).atomR ((linkPred R r L).depth + 1) k0 k)) ||
-  (LK.eqB k0 k && match k with
+/-- The values of the type `T` are of the kind `k`, as `linkPred` says or, for the function values of
+the functions of the link, by `fnKindOk`. -/
+def linkAtom (R : InputRead) (r : TermSteps) (L : Link) (tenv : List TypeBinding) (T : Ty) (k : LK) :
+    Bool :=
+  (linkPred R r L).atomH tenv T k || match k with
     | .code g | .fn g _ => fnKindOk R L tenv T g
-    | _ => false)
+    | _ => false
+
+/-- The kinds of the values of the types of the input that the link takes function values to, at any
+depth in sets, maps and tuples. -/
+def linkKindTo (R : InputRead) (r : TermSteps) (L : Link) : KindTo := fun tenv T k0 k =>
+  hasK (linkAtom R r L) (linkPred R r L).depth tenv T k &&
+    (LK.eqB k0 k || relK (linkPred R r L).atomR ((linkPred R r L).depth + 1) k0 k)
 
 /-- The function of the link that the application by `s` of a function value of the kind `k` to `n`
 arguments calls. -/
@@ -153,19 +159,18 @@ theorem linkKindTo_ok (hO : O.Sound) (hTW : O.TypingWF R.program) {C : Codes} {C
   have hA := atomsOk_link (r := r) (L := L) (C := C) (CT := CT) hO hTW
     (Cd := CodeTy O R L) fun g T v h1 h2 h3 => codeTy_of_typed h1 h2 h3
   simp only [linkKindTo, Bool.or_eq_true, Bool.and_eq_true] at h
-  rcases h with ⟨h1, h2⟩ | ⟨h1, h2⟩
-  · have hh := hasK_sound hO hTW (m := sizeOf v + 1)
-      (fun tenv T k h bs v _ hv => hA.has tenv T k h bs v hv) _ h1 (Nat.lt_succ_self _) hv
-    refine ⟨hh, ?_⟩
-    rcases h2 with h2 | h2
-    · exact LK.eqB_eq _ _ h2 ▸ hw
-    · exact relK_sound hA _ h2 hh hw
-  · have := LK.eqB_eq _ _ h1
-    subst this
-    refine ⟨?_, hw⟩
-    cases k0 <;> simp only [Bool.false_eq_true] at h2
-    · exact .code (fnKindOk_sound hO hTW h2 hv)
-    · exact .fn (fnKindOk_sound hO hTW h2 hv)
+  obtain ⟨h1, h2⟩ := h
+  have hh := hasK_sound hO hTW (m := sizeOf v + 1) (fun tenv T k h bs v _ hv => by
+    unfold linkAtom at h
+    rcases Bool.or_eq_true_iff.mp h with h | h
+    · exact hA.has tenv T k h bs v hv
+    · cases k <;> simp only [Bool.false_eq_true] at h
+      · exact .code (fnKindOk_sound hO hTW h hv)
+      · exact .fn (fnKindOk_sound hO hTW h hv)) _ h1 (Nat.lt_succ_self _) hv
+  refine ⟨hh, ?_⟩
+  rcases h2 with h2 | h2
+  · exact LK.eqB_eq _ _ h2 ▸ hw
+  · exact relK_sound hA _ h2 hh hw
 
 /-- What the applications of `A` say: they are calls of functions of the query, which have values
 where their conditions don't hold. -/

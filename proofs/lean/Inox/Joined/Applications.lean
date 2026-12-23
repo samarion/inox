@@ -2660,16 +2660,18 @@ theorem guardSortsOk_spec {R : InputRead} {r : TermSteps} {L : Link} (h : unints
     {x : List Id × Id × Expr} (hf : L.ur.lookup f = some x)
     (hfd : R.unintTys.find? (·.1 == f) = some (f', tps, .PiType ps U)) :
     (plainDatas (dataOf r)).all (plainData (dataOf r) (plainDatas (dataOf r))) = true ∧
-      ∀ T ∈ param_types ps, ((L.freePar R T = true ∨ L.fnPar R T = true) ∨
-        collTy R.funs R.ctors R.sorts T = true) ∨ ∃ A, parSort (dataOf r) (plainDatas (dataOf r)) L.μ L.τ T = some A := by
+      ∀ T ∈ param_types ps, ((((L.freePar R T = true ∨ L.fnPar R T = true) ∨
+        collTy R.funs R.ctors R.sorts T = true) ∨ L.decDeep R T = true) ∨
+          ∃ A, parSort (dataOf r) (plainDatas (dataOf r)) L.μ L.τ T = some A) ∧
+        deepParOk R r L T = true := by
   unfold unintsCheck at h
   simp only [Bool.and_eq_true] at h
   have hg := h.1.2
   unfold guardSortsOk at hg
   simp only [ht, Bool.false_or, Bool.and_eq_true] at hg
   have h2 := List.all_eq_true.mp hg.2 _ (Inox.Lowered.mem_of_lookup hf)
-  simp only [hfd, List.all_eq_true, Bool.or_eq_true, Option.isSome_iff_exists] at h2
-  exact ⟨hg.1, h2⟩
+  simp only [hfd, List.all_eq_true, Bool.and_eq_true, Bool.or_eq_true, Option.isSome_iff_exists] at h2
+  exact ⟨hg.1, fun T hT => (h2 T hT).symm⟩
 
 theorem mergeKeyCheck_spec {D : List Data} {cs : List Constructor} {K : Ty}
     (h : mergeKeyCheck D cs K = true) :
@@ -7353,7 +7355,8 @@ theorem ref_holds {O : Oracle} (hO : O.Sound) (hR : O.Respects) {R : InputRead} 
     {r : TermSteps} {L : Link} (hgtc : ∀ p ∈ L.gt, gtCheck R r L p = true)
     (hcl : L.CloSorts R (L.cloSorts R)) (hit : R.InterpsTyped O) (hυ : unintsCheck R r L = true)
     (hψ : ∀ p ∈ L.ψ, appCheckL R r L p.1 p.2 = true)
-    (hD : DataOk (dataOf r)) (hM : dataMapOk R.ctors R.sorts (L.sig R).ctors (dataOf r) L.μ = true)
+    (hD : DataOk (dataOf r)) (hFo : FoData (dataOf r))
+    (hM : dataMapOk R.ctors R.sorts (L.sig R).ctors (dataOf r) L.μ = true)
     (hK : ∀ c tps d tps' c', (L.sig R).ctors c tps = some c' →
       (L.sig R).ctors d tps' = some c' → c = d)
     (hur : L.ur = L.refsOf R) {G : Graph}
@@ -7470,15 +7473,24 @@ theorem ref_holds {O : Oracle} (hO : O.Sound) (hR : O.Respects) {R : InputRead} 
       have hsorts' : ∀ T ∈ param_types ps, L.decTy R T = true → L.freePar R T = false →
           collTy R.funs R.ctors R.sorts T = true ∨
             ∃ A, parSort (dataOf r) (plainDatas (dataOf r)) L.μ L.τ T = some A := fun T hT h1 h2 => by
-        rcases hsorts T hT with ((h | h) | h) | h
+        rcases (hsorts T hT).1 with (((h | h) | h) | h) | h
         · rw [h] at h2; cases h2
         · simp only [Link.decTy, Bool.and_eq_true] at h1
           have := argL_isFnTy h1.1
           rw [fnPar_isFnTy h] at this; cases this
         · exact .inl h
+        · simp only [Link.decDeep, h1, Bool.not_true, Bool.false_and, Bool.false_eq_true] at h
         · exact .inr h
-      obtain ⟨gs, hgs, hgt⟩ := params_of_syms hO hTW hCC hD hQ hM hK hts'
-        hsorts' hargT' (hks ▸ hvs')
+      have hDk : RkData O R.program (dataOf r) (L.sig R).cmap (rkIn (L.rkInsts R (dataOf r))) :=
+        rkFix_ok (P := R.program) (fun h => by
+          obtain ⟨fs, hl, -, hθ, -⟩ := link_kinds_inv h
+          exact ⟨hθ, _, _, (Inox.Simplified.lookup_ctor_mem hl).1⟩) _ _
+      obtain ⟨gs, hgs, hgt⟩ := params_of_syms hO hTW hCC hD hQ hM hK hDk hts'
+        hsorts' (fun T hT hdd t A hs hty => by
+          have h := (hsorts T hT).2
+          simp only [deepParOk, hdd, hs, hty, Bool.not_true, Bool.false_or, Option.any_some, deepSort,
+            Bool.and_eq_true] at h
+          exact ⟨h.1.1.1, h.1.1.2, fragTy_of_kind hFo h.1.2, h.2⟩) hargT' (hks ▸ hvs')
         fun t ht g k T hf => ⟨opn_uguard hfd hts ht hf, hG f' _ _ hu0 ts hts t ht g k T hf⟩
       exact ⟨gs, hgs, fun h => hheld (.inr (hgt h []))⟩
   · cases hu
@@ -13346,10 +13358,11 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
     -- whose bodies assume none are lowered without them
     have hRef : Inox.Lowered.RefsOk (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O R.program
         (codesT O R.program cd) (CodeTy O R L) (L.sig R) (linkCT O cd R L) := by
-      have hDo : DataOk (dataOf r) := by
+      have hDc : dataCheck (dataOf r) = true := by
         have hsrc2 := hsrc
         simp only [sourceCheck, Bool.and_eq_true] at hsrc2
-        exact dataOk_of_check hsrc2.1.1.1.1
+        exact hsrc2.1.1.1.1
+      have hDo := dataOk_of_check hDc
       intro f xs y pred hr
       rw [show (L.sig R).urefs = L.ur from rfl] at hr
       rcases hLur with h0 | h0
@@ -13360,7 +13373,8 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
           ⟨_, _, _, tysGraph_appGraph htys t g k T hf⟩, fun fuel vs v hHas hv => ?_⟩
         obtain ⟨bs, hbs, hp, hof, hgd⟩ := ref_holds (cd := cd) hO _hRsp hTW hCC.1 hgtc
           (cloSorts_spec hψ (cloSorts_ok L R)) hit hυ
-          hψ hDo hdm hC.ctorInj h0 (fun _ _ _ _ _ _ t _ g k T hf => tysGraph_appGraph htys t g k T hf)
+          hψ hDo (foData_of_check hDc) hdm hC.ctorInj h0
+          (fun _ _ _ _ _ _ t _ g k T hf => tysGraph_appGraph htys t g k T hf)
           f xs y pred hr c g ks k hu hg fuel vs v hHas hv
         refine ⟨bs, hbs, hp, fun t ht => ?_, hgd⟩
         obtain ⟨f', ps, B, hfd, -⟩ := refsOf_spec hr
@@ -15193,7 +15207,24 @@ theorem wa_interps (r : TermSteps) (L : Link) :
     waCheck { R with interps := is } r L = waCheck R r L := by
   funext p; unfold waCheck; simp only [argC_interps]; rfl
 theorem unints_interps (r : TermSteps) (L : Link) :
-    unintsCheck { R with interps := is } r L = unintsCheck R r L := rfl
+    unintsCheck { R with interps := is } r L = unintsCheck R r L := by
+  have hi : L.rkInsts { R with interps := is } = L.rkInsts R := by
+    funext D
+    unfold Link.rkInsts
+    rfl
+  have hd : deepParOk { R with interps := is } r L = deepParOk R r L := by
+    have h : deepSort { R with interps := is } r L = deepSort R r L := by
+      funext T A
+      simp only [deepSort, argN_interps, hi]
+      rfl
+    funext T
+    simp only [deepParOk, h]
+    rfl
+  have hg : guardSortsOk { R with interps := is } r L = guardSortsOk R r L := by
+    simp only [guardSortsOk, hd]
+    rfl
+  simp only [unintsCheck, hg]
+  rfl
 end Interps
 
 theorem sig_interps (R : InputRead) (is : List Interpretation) (L : Link) :

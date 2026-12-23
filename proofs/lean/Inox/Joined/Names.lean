@@ -8,6 +8,7 @@ import Inox.Joined.LamInstances
 import Inox.Joined.ClassTypes
 import Inox.Joined.TcvOfTyped
 import Inox.Joined.DfltFns
+import Inox.Joined.DeepDefs
 import Inox.Lowered.KindLike
 import Inox.ExprEqRefl
 
@@ -386,6 +387,9 @@ captures, with the code of the closure in the environment of these values, as fo
   them with the typing of the lowered values of the type, up to the SMT values of the datatypes of
   the query (`Inox.Joined.typingGS`) -/
   tys : List (Id × LK × Ty) := []
+  /-- the types of sets, maps and tuples that hold function values of the typing symbols, with the types
+  of the query of the parameters of the symbols (`Link.symTy`) -/
+  sy : List (Ty × Ty) := []
   /-- the variables of the query that the unfolded typing of a set of integers of the input
   names: the variable of the input, and those of the query for an element of it and for the rest
   of it, which the model gives the first element of the set and the others -/
@@ -1937,15 +1941,49 @@ def Link.decFn (L : Link) (R : InputRead) (T : Ty) : Bool :=
   L.fnPar R T && L.argTyped R (baseTy T) && (fnTyGraph (L.cg R) T).isSome && L.fnKindOk R T (L.parKind R T) &&
     ctOk R.ctors R.sorts (instL (lamGt R (.And (tyPreds T)))) R.total (!R.extEq) T
 
+mutual
+/-- The type `T` is one of maps of keys that are or hold sets or maps, or of sets, tuples and maps of
+such values: two such keys are of one SMT value where they have the same members, if they store the
+same types too. -/
+def collKeys (ss : List ADTSort) (tc : List Id) : Ty → Bool
+  | .MapType A B => !tcvTy ss tc (erase A) || collKeys ss tc B
+  | .SetType A => collKeys ss tc A
+  | .TupleType Ts => collKeyss ss tc Ts
+  | .RefinementType _ T _ => collKeys ss tc T
+  | _ => false
+/-- `collKeys` of one of the types. -/
+def collKeyss (ss : List ADTSort) (tc : List Id) : List Ty → Bool
+  | [] => false
+  | T :: Ts => collKeys ss tc T || collKeyss ss tc Ts
+end
+
+/-- The type of the parameter of the typing symbol of the type `T`, where the symbol says that the
+lowerings that it holds of are of this type (`Mng.ty`): for the types that `sy` gives one, and those of
+`collKeys`. -/
+def Link.symTy (L : Link) (R : InputRead) (T : Ty) : Option Ty :=
+  match (L.sy.find? fun (U, _) => tyBeq U T) with
+  | some (_, A) => some A
+  | none => if collKeys R.sorts (tcvSorts R.ctors R.sorts) T then some (lowTy L.τs L.μ T) else none
+
+/-- The parameters of the type `T` of sets, maps and tuples that hold function values whose typing the
+query's typing symbol of `T` decides at their lowerings: whose contracts, at any depth, say the same of
+all values of one class (`deepOk`), whose values Inox types at the erased type (`deepTy`), and none of
+whose function values are of a type that the query quantifies over (`noDflt`). -/
+def Link.decDeep (L : Link) (R : InputRead) (T : Ty) : Bool :=
+  !L.decTy R T && !isFnTy T && !R.total && (fnTyGraph (L.cg R) T).isNone &&
+    deepOk R.ctors R.sorts (instL (lamGt R (.And (tyPreds T)))) R.total (!R.extEq) T &&
+    HasTyOk R.sorts T && hasTyFieldsB R.program && deepTy R.ctors R.sorts (erase T) &&
+    noDflt R.ctors R.sorts L.qfTy (erase T)
+
 /-- The typing symbol of the query that says of the lowered argument of a parameter of the type `T`
-that the argument is of `T`, for types of `Link.decTy` or `Link.decFn` that mention no variable: none
+that the argument is of `T`, for types of `Link.decTy`, `Link.decFn` or `Link.decDeep` that mention no variable: none
 for the types of whose values Inox types all (`Link.freePar`). -/
 def Link.paramSym (L : Link) (R : InputRead) (T : Ty) : Option (Option Id) :=
   if L.freePar R T then some none
-  else if (L.decTy R T || L.decFn R T) && closedIn 1000 [] T then
+  else if (L.decTy R T || L.decFn R T || L.decDeep R T) && closedIn 1000 [] T then
     (L.tys.findSome? fun (t, _, _) => match L.tys.find? (·.1 == t) with
       | some (_, k, U) => if (k.eqB (L.parKind R T) || L.decFn R T && symKind k (L.parKind R T)) &&
-          tyAlpha U T then some t else none
+          tyAlpha U T && (!L.decDeep R T || (L.symTy R U).isSome) then some t else none
       | _ => none).map some
   else none
 
@@ -1965,7 +2003,8 @@ theorem paramSym_some {L : Link} {R : InputRead} {T : Ty} {t : Id}
     L.freePar R T = false ∧ closedIn 1000 [] T = true ∧
       ∃ g k U, L.tys.find? (·.1 == t) = some (g, k, U) ∧ tyAlpha U T = true ∧
         (L.decFn R T = true ∧ symKind k (L.parKind R T) = true ∨
-          L.decTy R T = true ∧ k = L.parKind R T) := by
+          L.decTy R T = true ∧ k = L.parKind R T ∨
+          L.decDeep R T = true ∧ ∃ A, L.symTy R U = some A) := by
   unfold Link.paramSym at h
   split at h
   · cases h
@@ -1983,11 +2022,15 @@ theorem paramSym_some {L : Link} {R : InputRead} {T : Ty} {t : Id}
         · next hk =>
           cases he
           simp only [Bool.and_eq_true, Bool.or_eq_true] at hk
-          refine ⟨by simpa using hn, hc.2, g, k, U, hf, hk.2, ?_⟩
-          rcases hk.1 with hk | hk
-          · obtain rfl := LK.eqB_eq _ _ hk
-            exact hc.1.symm.imp (fun h => ⟨h, by simp [symKind, like_refl]⟩) fun h => ⟨h, rfl⟩
-          · exact .inl hk
+          refine ⟨by simpa using hn, hc.2, g, k, U, hf, hk.1.2, ?_⟩
+          rcases hk.1.1 with hk1 | hk1
+          · obtain rfl := LK.eqB_eq _ _ hk1
+            rcases hc.1 with (h | h) | h
+            · exact .inr (.inl ⟨h, rfl⟩)
+            · exact .inl ⟨h, by simp [symKind, like_refl]⟩
+            · rw [h] at hk
+              exact .inr (.inr ⟨h, Option.isSome_iff_exists.mp (by simpa using hk.2)⟩)
+          · exact .inl hk1
         · cases he
       · cases he
     · cases h
@@ -2019,27 +2062,6 @@ these refinements hold only of arguments that are of the types of the parameters
 def Link.opn (L : Link) (R : InputRead) (t : Id) : Bool :=
   !((L.tys.find? (·.1 == t)).any fun (_, _, T) => isFnTy T) ||
     !R.unintTys.any fun (f, _) => (L.uguardOf R f).any (·.contains (some t))
-
-mutual
-/-- The type `T` is one of maps of keys that are or hold sets or maps, or of sets, tuples and maps of
-such values: two such keys are of one SMT value where they have the same members, if they store the
-same types too. -/
-def collKeys (ss : List ADTSort) (tc : List Id) : Ty → Bool
-  | .MapType A B => !tcvTy ss tc (erase A) || collKeys ss tc B
-  | .SetType A => collKeys ss tc A
-  | .TupleType Ts => collKeyss ss tc Ts
-  | .RefinementType _ T _ => collKeys ss tc T
-  | _ => false
-/-- `collKeys` of one of the types. -/
-def collKeyss (ss : List ADTSort) (tc : List Id) : List Ty → Bool
-  | [] => false
-  | T :: Ts => collKeys ss tc T || collKeyss ss tc Ts
-end
-
-/-- The type of the parameter of the typing symbol of the type `T`, where the symbol says that the
-lowerings that it holds of are of this type (`Mng.ty`): for the types of `collKeys`. -/
-def Link.symTy (L : Link) (R : InputRead) (T : Ty) : Option Ty :=
-  if collKeys R.sorts (tcvSorts R.ctors R.sorts) T then some (lowTy L.τs L.μ T) else none
 
 /-- What the typing symbol `t` of the query means (`typingGB`). -/
 def Link.mng (L : Link) (R : InputRead) (t : Id) : Mng :=

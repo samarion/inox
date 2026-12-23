@@ -165,22 +165,6 @@ end
 /-! ## Integers that are the code of no function value -/
 
 mutual
-/-- The types of function values in the erased type are none of `qf`, up to those in the fields of
-data, which has none. -/
-def noDflt (cs : List Constructor) (ss : List ADTSort) (qf : Ty → Bool) : Ty → Bool
-  | .FunctionType Ts U => !qf (erase (.FunctionType Ts U))
-  | .TupleType Ts => noDflts cs ss qf Ts
-  | .SetType T => noDflt cs ss qf T
-  | .MapType _ B => noDflt cs ss qf B
-  | .ADTType s tps => foTy ss (foSorts cs ss) (.ADTType s tps)
-  | _ => true
-/-- `noDflt` of each type. -/
-def noDflts (cs : List Constructor) (ss : List ADTSort) (qf : Ty → Bool) : List Ty → Bool
-  | [] => true
-  | T :: Ts => noDflt cs ss qf T && noDflts cs ss qf Ts
-end
-
-mutual
 theorem fo_noDflt : ∀ {T : Ty} {v a : Value}, DfltIn O P cd dt T v a → ¬ FoTy P T
   | _, _, _, .here _ _ _, hT => by simp [FoTy, foTy] at hT
   | _, _, _, .tuple _ h, hT => fos_noDflt h (by simpa only [FoTy, foTy] using hT)
@@ -207,27 +191,6 @@ theorem noDflts_ok {qf : Ty → Bool} : ∀ {Ts : List Ty} {vs as : List Value},
     DfltInL O P cd (qf · = true) Ts vs as → ¬ noDflts (pCs P) (pSs P) qf Ts = true
   | _, _, _, .head h, hT => noDflt_ok h (by simp only [noDflts, Bool.and_eq_true] at hT; exact hT.1)
   | _, _, _, .tail h, hT => noDflts_ok h (by simp only [noDflts, Bool.and_eq_true] at hT; exact hT.2)
-end
-
-section
-variable (cs : List Constructor) (ss : List ADTSort) (GT : List (Id × List Ty × List Ty × Ty))
-  (total opn : Bool)
-
-mutual
-/-- The check of `typed_of_low`: the contracts of the type are in the elements of its sets, the values
-of its maps, whose keys are of a first-order type without contracts, the components of its tuples,
-and in types of `ctOk`. -/
-def deepOk : Ty → Bool
-  | .RefinementType x B p => deepOk B && predCheck cs ss GT [(x, B)] p
-  | .TupleType Ts => deepOks Ts
-  | .SetType A => deepOk A
-  | .MapType A B => isErased A && foTy ss (foSorts cs ss) A && deepOk B
-  | T => ctOk cs ss GT total opn T
-/-- `deepOk` of each type. -/
-def deepOks : List Ty → Bool
-  | [] => true
-  | T :: Ts => deepOk T && deepOks Ts
-end
 end
 
 section Main
