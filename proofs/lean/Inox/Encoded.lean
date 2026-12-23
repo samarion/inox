@@ -147,6 +147,9 @@ structure Sig where
   /-- The function that the encoder of merges of maps calls, and the uninterpreted function
   that its body calls. -/
   merge : Option (Id × Id)
+  /-- The type arguments, given the types of the elements, at which the program interprets the
+  uninterpreted function of merges as the merge: those that the merges of maps resolve to. -/
+  mergeTys : (Nat → Ty) → List Ty → Prop := fun _ _ => True
   /-- The functions with type parameters called at other types than the elements: at each of
   these type arguments, the type of the elements in their bodies and the kinds of their
   parameters and of their bodies. -/
@@ -953,7 +956,9 @@ inductive Encodes (N : Names) (S : Sig) (Te : Nat → Ty → Prop) :
       Encodes N S Te cl Γ (.FunctionInvocation f tps es) (.FunctionInvocation f (encTys N tps) es') k
         false
   | mapMerge {cl : Bool} {Γ : Id → Option Kind} {f g : Id} {kk kv : Kind} {tps : List Ty}
-      {m m' a a' b b' : Expr} (hS : S.merge = some (f, g))
+      {m m' a a' b b' : Expr} (hS : S.merge = some (f, g)) (hl : tps.length = 2)
+      (ht : ∀ (O : Oracle), O.Sound → ∀ T0 tys tys', TysAt O N Te T0 tys tys' →
+        S.mergeTys T0 (erase_all (O.resolve_all tys' tps)))
       (hm : Encodes N S Te cl Γ m m' (.set kk) false)
       (ha : Encodes N S Te cl Γ a a' (.map kk kv) false)
       (hb : Encodes N S Te cl Γ b b' (.map kk kv) false) :
@@ -1283,12 +1288,12 @@ def InterpIn (f : Id) (tps : List Ty) (params : List Id) (body : Expr) : Program
     lookup_interpretation is f tps = .Ok (.Interpretation f tps params body)
 
 /-- The program has the function `f` of the encoder of merges of maps, whose body calls the
-uninterpreted function `g`, which it interprets as the merge. -/
-def MergeIn (f g : Id) (Q : Program) : Prop :=
-  ∃ (A B x y z q0 q1 q2 : Id), x ≠ y ∧ x ≠ z ∧ y ≠ z ∧ q0 ≠ q1 ∧ q0 ≠ q2 ∧ q1 ≠ q2 ∧
+uninterpreted function `g`, which it interprets as the merge at the type arguments `M`. -/
+def MergeIn (f g : Id) (M : List Ty → Prop) (Q : Program) : Prop :=
+  ∃ (A B x y z q0 q1 q2 : Id), A ≠ B ∧ x ≠ y ∧ x ≠ z ∧ y ≠ z ∧ q0 ≠ q1 ∧ q0 ≠ q2 ∧ q1 ≠ q2 ∧
     FunIn f [A, B] [x, y, z] (.UninterpretedCall g [.TypeParameter A, .TypeParameter B]
       [.Variable x, .Variable y, .Variable z]) Q ∧
-    ∀ tps, InterpIn g tps [q0, q1, q2] (.MapMerge (.Variable q0) (.Variable q1) (.Variable q2)) Q
+    ∀ tps, M tps → InterpIn g tps [q0, q1, q2] (.MapMerge (.Variable q0) (.Variable q1) (.Variable q2)) Q
 
 /-- The extensional equality of `a` and `b` in the input and that of `a'` and `b'` in the encoded
 program are determined, and are the same: their definitions are, with any answers that agree with
@@ -1336,7 +1341,7 @@ structure BaseCore (O : Oracle) (Ps P : Program) (N : Names) (R : Nat → Value 
   ctorS : ∀ c s fs, S.ctors c = some (s, fs) → CtorIn S.invs c s fs Ps
   ctor : ∀ c s fs, S.ctors c = some (s, fs) → CtorIn S.invs c s fs P
   pctorS : ∀ c s fs, S.pctors c = some (s, fs) → CtorIn S.invs c s fs Ps
-  merge : ∀ f g, S.merge = some (f, g) → MergeIn f g P
+  merge : ∀ f g, S.merge = some (f, g) → MergeIn f g (S.mergeTys T0) P
   pctor : ∀ c s fs, S.pctors c = some (s, fs) → CtorIn S.invs c s fs P
   /-- No closure is an element of a bag, whose equality would be undefined. -/
   noClosure : ∀ i v v', R i v v' → has_closure v = false ∧ has_closure v' = false
@@ -2301,6 +2306,21 @@ theorem uninterp_fun {Q : Program} {f : Id} {tps tps0 : List Ty} {params : List 
   simp only []
   rw [dite_eq_right_of_eq_false (eq_false (by omega))]
   simp only [hr, h, hbs]
+
+/-- The type parameters `[A, B]` of the encoder's function of merges, bound to two type arguments,
+resolve to these. -/
+theorem resolve_merge_tys (hO : O.Sound) {A B : Id} (hAB : A ≠ B) {tps : List Ty}
+    (hl : tps.length = 2) (tys : List TypeBinding) :
+    O.resolve_all (bind_types [A, B] tps tys) [.TypeParameter A, .TypeParameter B] =
+      O.resolve_all tys tps := by
+  match tps, hl with
+  | [t, u], _ =>
+    have e : ∀ c, O.resolve (bind_types [A, B] [t, u] tys) (.TypeParameter c) =
+        match lookup_type (bind_types [A, B] [t, u] tys) c with
+        | some (.TypeBinding _ t' env) => O.resolve env t'
+        | none => .TypeParameter c := fun c => by rw [hO.resolve]; rfl
+    simp only [hO.resolve_all, e]
+    simp [bind_types, lookup_type, Ne.symm hAB]
 
 theorem map_has_type_mem (hO : O.Sound) {Q : Program} {env : Env} {u t : Ty} :
     ∀ {xs : List MapEntry}, O.WF (.map_has_type Q env xs u t) →
@@ -5334,15 +5354,16 @@ theorem encodes_both {w : Bool} (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2)
       exact e2 (f' - 1) (by omega)
     · cases hv
     · cases hv
-  | @mapMerge cl Γ f g kk kv tps m m' a a' b b' hS _ _ _ ihm iha ihb =>
+  | @mapMerge cl Γ f g kk kv tps m m' a a' b b' hS hl ht _ _ _ ihm iha ihb =>
     intro hw
     refine ⟨?_, fun _ hp => by simp [Inox.FMono.propForm] at hp⟩
     replace ihm := (ihm hw).1
     replace iha := (iha hw).1
     replace ihb := (ihb hw).1
     intro env env' hT hΓ fuel hfn v hv'
-    obtain ⟨A, B, x, y, z, q0, q1, q2, hxy, hxz, hyz, h01, h02, h12, hFP, hI⟩ :=
+    obtain ⟨A, B, x, y, z, q0, q1, q2, hAB, hxy, hxz, hyz, h01, h02, h12, hFP, hI⟩ :=
       hB.merge f g hS
+    have hI := hI _ (ht O hO T0 _ _ hT)
     simp only [fevalA] at hv'
     split at hv'
     · next sv hsv =>
@@ -5390,7 +5411,8 @@ theorem encodes_both {w : Bool} (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2)
                           e3 f' (by omega)]
                       simp only [fevalA, hargs]
                       rw [call_fun hFP (by omega) _ _ rfl]
-                      rw [uninterp_fun (hI _) rfl
+                      rw [uninterp_fun hI
+                        (by simp only [env_types, resolve_merge_tys hO hAB hl])
                         (vs := [.SetV t1' ks', .MapV kt1' vt1' xs' d1', .MapV kt' vt' ys' d2']) (by
                           simp only [feval_listA, fevalA, env_vars, lookup_var, hxy, hxz, hyz,
                             dite_true, dite_false, Ne.symm hxy, Ne.symm hxz, Ne.symm hyz])
