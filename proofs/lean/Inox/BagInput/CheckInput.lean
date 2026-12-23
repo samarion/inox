@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.BagInput.LamsRead
+import Inox.BagInput.UnintVars
 import Inox.TypeCheck
 import Inox.Intended
 
@@ -150,7 +151,7 @@ quantifiers don't, where `checkVars` accepts it with the encoded input `Re`. -/
 def varsOf (certificate : Logos.Sexp) (R0 Re : InputRead) : Option (BagLink × Coverage) :=
   match linkOf (encoderSymbols certificate "bags") Re with
   | some L =>
-    let C := varsCover (coversTotal (Inox.Input.readInput certificate (some L.N)))
+    let C := varsCover (coversTotal (Inox.Input.readInput (unintsAsVars certificate) (some L.N)))
     let Re := withMerges C Re
     if checkVars L C (funInsts R0 Re) (lamsCertOf C R0 Re) R0 Re then some (L, C) else none
   | none => none
