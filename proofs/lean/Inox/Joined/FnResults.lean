@@ -38,8 +38,8 @@ theorem fnK_vk_right (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' �
   have hEl := link_elKinds L R
   have hCl := link_clKinds L R
   have hle : ∀ i, (L.sig R).eqSorts i = true → (L.sig R).clSorts i = true := hCl.2.1
-  exact vk_rightD hK hEl.1 (fun k hf => vk_keepsD hK (ElCtors.fo hEl) hf)
-    (fun c s tps ks hks hE => keysFos_of_cl hle (hCl.2.2 _ _ _ _ hks hE)) (fnK_spec h).2.2 _ _ _ _
+  exact vk_rightD hK hEl.1 (fun k hf => vk_keepsD codesT_plain hK (ElCtors.fo hEl) hf)
+    (fun c s tps ks hks hE => keysFos_of_cl hle (hCl.2.2 _ _ _ _ hks hE)) codesT_plain (fnK_spec h).2.2 _ _ _ _
     (fnK_vk hK h hC hy) (fnK_vk hK h hC hz) he.symm
 
 /-- The results that are lowered along their types are lowered to values of the types that Logos has
@@ -118,7 +118,7 @@ theorem lowParts_link (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' 
         obtain ⟨_, _, _, _, _, _, -, -, hf⟩ := kfOk_spec hk hd
         obtain ⟨-, ks, h1, h2⟩ := hf c fs hc
         exact ⟨ks, h2, elKs_foKs (hEl.2 _ _ _ _ h1 he)⟩) _ y A (Nat.lt_succ_self _) hy h1 hf
-    exact (vk_keepsD hK (ElCtors.fo hEl) hf _ _ _ _ (fo ha) (fo hb)
+    exact (vk_keepsD codesT_plain hK (ElCtors.fo hEl) hf _ _ _ _ (fo ha) (fo hb)
       (fnK_vk (τs := τs) hK hk' hC ha) (fnK_vk (τs := τs) hK hk' hC hb)).symm
   case adt =>
     rintro s tps ⟨k, h⟩ c Fs hF

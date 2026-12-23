@@ -158,8 +158,9 @@ def opOk (Γ : List (Id × Ty)) (op : List Expr → Expr) (es es' : List Expr) :
       | none => false
   | _, _ => false
 
-/-- The types of the parameters of a lambda, as `tcE` has them in its body. -/
-def lamTys (ps : List Param) : List Ty := erase_all ((param_types ps).map (esubst fun x => σ.lookup x))
+/-- The types of the parameters of a lambda, without their refinements, at an instance of the type
+parameters, as `tcE` has them in its body. -/
+abbrev lamTys (ps : List Param) : List Ty := erase_all ((param_types ps).map (esubst fun x => σ.lookup x))
 
 /-- `e` after the step `r` at the position `p`, if the operands on the way type check. -/
 def stepIn (r : List (Id × Ty) → Expr → Option Expr) :

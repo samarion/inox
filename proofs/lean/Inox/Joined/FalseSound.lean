@@ -140,14 +140,14 @@ theorem fkR_relK [ByResults] {O : Oracle} {P : Program} {S : LSig} {R : InputRea
     {X : LK → Value → Value → Prop} {Ev : Value → Prop} (hO : O.Sound) {P' : Program}
     (hTW : O.TypingWF P') (hEC : O.ExtCoherent) (hE : IsExt P)
     (hTy : ∀ a v, opTyped R L Γ Δ a (kindTy R L k) = true →
-      fevalA A noGraph O P f (.Env [] vars) a = .Ok v → CVal O P (erase (kindTy R L k)) v)
+      feval noGraph O P f (.Env [] vars) a = .Ok v → CVal O P (erase (kindTy R L k)) v)
     (hOp : ∀ a v, fkE S R L all D Sq Γt Γ Δ a a' k = true →
       fevalA A Gs O P f (.Env [] vars) a = .Ok v → ∃ v', RelO O P (kindTy R L) X k v v' ∧ Ev v')
     {a : Expr} {v : Value} (hk : fkR S R L all D Sq Γt Γ Δ a a' k = true)
     (hv : fevalA A Gs O P f (.Env [] vars) a = .Ok v) : ∃ v', RelO O P (kindTy R L) X k v v' ∧ Ev v' := by
   rcases fkR_spec hk with h | ⟨ps, b, ps', b', rfl, hkf, hren, hty, h⟩
   · exact hOp a v h hv
-  · have hf := hTy _ v hty hv
+  · have hf := hTy _ v hty (by simpa only [fevalA] using hv)
     simp only [fevalA] at hv
     cases hv
     obtain ⟨v', hr, he⟩ := hOp (.Lambda ps' b')

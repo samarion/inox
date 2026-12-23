@@ -311,13 +311,13 @@ theorem clo_valued {Q : List (Id × Ty) → Parts} (htot : (fnSpec O P).tot)
     rw [erase_all_erase_all]; exact (trlq_iff_per hTs _ _).2 hxy
   obtain ⟨bs, hbs⟩ := Inox.Lowered.bind_all_ok' (hlen.trans (tcvl_length (perL_tcvl hxy)))
   obtain ⟨bs', -, hE'⟩ := tenv_bind (Ts := lamTys σ ps) hE hR hbs
-  obtain ⟨v, ⟨m, hm⟩, -⟩ := valued_sound hO hGT (rich_per htot hQ) _ _ hag _ _ b _ hv
+  obtain ⟨v, ⟨m, hm⟩, -⟩ := valued_sound (evalOk_of_sound hO) hGT (rich_per htot hQ) _ _ hag _ _ b _ hv
     (ctxV_of_tenvp hE')
     (.bind hlen hbs fun x hx hxb => hB x (by simp [occurs_free, hx, hxb]))
     (fun _ _ _ hf => by simp at hf) fun _ => ⟨_, hE'⟩
   refine ⟨max m 0 + 1, v, ?_⟩
   rw [apply, dite_eq_right (by omega), hbs]
-  exact eval_up hO (by omega) hm
+  exact eval_up (evalOk_of_sound hO) (by omega) hm
 
 /-- The parts of the levels up to `N`, and none above. -/
 def cutParts (P : Program) (GT : List (Id × List Ty × List Ty × Ty)) (N k : Nat) :
@@ -515,7 +515,7 @@ theorem evalSame_of_check [ByResults] (on : ByResults.on) (hO : O.Sound) (hTW : 
       rw [apply.eq_def]
       simp only [param_ids, bind_all, append_env]
       rw [dite_eq_right_of_eq_false (eq_false (by omega))]
-      exact eval_up hO (by omega) hv
+      exact eval_up (evalOk_of_sound hO) (by omega) hv
     obtain ⟨v', h2, he⟩ := (hRuns.ev (ev_lam_tys hcl tys tys' vs)
       (Inox.Equivalent.values_refl' [])).ok h1
     rw [apply.eq_def] at h2

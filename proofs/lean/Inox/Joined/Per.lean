@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Joined.LeafTcv
 import Inox.Joined.SameTcv
+import Inox.Joined.StepIn
 
 /-!
 # Functions that give the same results on the same arguments
@@ -315,11 +316,6 @@ theorem trp_tcv {T : Ty} {a b : Value} (h : TRp S T a b) : TCV O P T a ∧ TCV O
     exact ⟨S.tcv h.1, S.tcv h.2.1⟩⟩
 
 /-! ## Evaluation keeps the relation -/
-
-/-- The types of the parameters of a lambda, without their refinements, at an instance of the type
-parameters. -/
-abbrev lamTys (σ : List (Id × Ty)) (ps : List Param) : List Ty :=
-  erase_all ((param_types ps).map (esubst fun x => σ.lookup x))
 
 /-- The parts of the evaluations of each level, at each instance `σ` of the type parameters. The
 functions that a level calls have bodies of the level. The lambdas of a level take and give values of

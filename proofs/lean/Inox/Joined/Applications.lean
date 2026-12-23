@@ -6388,15 +6388,6 @@ theorem opCtx_val {O : Oracle} {R : InputRead} {L : Link}
     cases hu
     exact (tcv_of_has (plainSorts_ok L R) hH).1 _ hU
 
-/-- A type of a context is that of one of its variables. -/
-theorem ibVarTy_pair : ∀ {Γ : List (Id × Ty)} {x : Id} {T : Ty}, ibVarTy Γ x = some T → (x, T) ∈ Γ
-  | [], _, _, h => by simp [ibVarTy] at h
-  | (y, U) :: Γ, x, T, h => by
-    simp only [ibVarTy] at h
-    split at h
-    · next he => cases h; subst he; exact .head _
-    · exact .tail _ (ibVarTy_pair h)
-
 /-- The type of `opCtx` for a variable is that of its kind, where this tells one. -/
 theorem opCtx_kind {R : InputRead} {L : Link} {Γ : Id → Option (Expr × LK)} {Δ : Id → Option Ty}
     {e : Expr} {x : Id} {T V : Ty} (hx : ibVarTy (opCtx R L Γ Δ e) x = some T)
@@ -11601,9 +11592,9 @@ theorem guardUp_elem {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L
   · next k0 hk =>
     obtain ⟨hc, h⟩ := Option.ite_none_right_eq_some.mp h
     cases h
-    exact guardUp_ek hO hTW hTQ hD hF hPD rfl
+    exact guardUp_ek hO hTW hTQ hD hF hPD codesT_plain rfl
       (fun _ _ _ he _ _ ht => linkInsts_wit.ofTy hO hTW (fun _ hs => (witData_spec hs).2) he ht)
-      (linkInsts_wit.dataOnto hO hTQ hC.ctorInj hrm hU) linkInsts_wit.name_nil foA_spec hC.eqKinds linkInsts_wit.elK hC.ctorInj
+      (linkInsts_wit.dataOnto codesT_plain hO hTQ hC.ctorInj hrm hU) linkInsts_wit.name_nil foA_spec hC.eqKinds linkInsts_wit.elK hC.ctorInj
       (fun _ _ _ he => dataHas_link hC.ctorInj hdm _ _ _ (linkInsts_wit.ds he))
       hsd hk hok (Bool.and_eq_true_iff.mp hc).2 hn hwf hcl (hty.trans hA) hG
   · split at h
@@ -11612,7 +11603,7 @@ theorem guardUp_elem {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L
       cases h
       have hfn := fnOnto_link (L := L) (cd := cd) hO hTW
       exact guardUp_fn hO hTW hTQ hD hF hPD hfn
-        (dataOnto_kf hO hTQ hC.ctorInj hrmF hfn (fnK_spec (gk_spec hk).2.2.1).1 hU)
+        (dataOnto_kf codesT_plain hO hTQ hC.ctorInj hrmF hfn (fnK_spec (gk_spec hk).2.2.1).1 hU)
         (fun _ _ h => (ontoKf_spec h).2.1) hC.ctorInj
         (fun F g ps b e h ht => cgFn_code hO hTW h (by rwa [erase_erase])) hsd hk hok
         (Bool.and_eq_true_iff.mp hc).2 hn hwf hcl (hty.trans hA) hct hG
@@ -11635,7 +11626,8 @@ theorem guardUp_free_link {G : Graph} {O : Oracle} {R : InputRead} {r : TermStep
   obtain ⟨k0, hk, -⟩ := Option.map_eq_some_iff.mp h'
   simp only [Bool.and_eq_true] at hc
   have hfn := fnOnto_link (L := L) (cd := cd) hO hTW
-  exact guardUp_free hO hTW hTQ hfn (dataOnto_kf hO hTQ hC.ctorInj hrmF hfn (fnK_spec hk).1 hU)
+  exact guardUp_free codesT_plain hO hTW hTQ hfn
+    (dataOnto_kf codesT_plain hO hTQ hC.ctorInj hrmF hfn (fnK_spec hk).1 hU)
     hC.ctorInj (fun _ _ => codeTy_clo) (fun F g v hg hc => by rw [cgFn_dTy hg]; exact codeTy_tcv hc) h
     (sortTyped_wf hO hD hLrefs hc.1.2)
 

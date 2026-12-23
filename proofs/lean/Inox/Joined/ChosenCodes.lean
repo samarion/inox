@@ -32,6 +32,8 @@ noncomputable def srcGraph (A : Id → Option (List Ty)) : Graph := classGraph O
 theorem srcGraph_of_noEq (h : ¬ HasQuotients P) : srcGraph E O P (fun _ => none) = noGraph :=
   classGraph_of_noEq h _
 
+variable [ByResults]
+
 open Classical in
 /-- The codes of the function values of `P` at the types `cd`, and the members that the values of its
 quotients are lowered to. -/

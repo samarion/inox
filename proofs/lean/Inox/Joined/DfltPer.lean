@@ -143,7 +143,7 @@ theorem apply_dflt (hO : O.Sound) {Ts : List Ty} {U : Ty} {b : Expr}
     rw [apply.eq_def]
     simp only [hb]
     rw [dite_eq_right_of_eq_false (eq_false (by omega))]
-    exact eval_up hO (by omega) hv
+    exact eval_up (evalOk_of_sound hO) (by omega) hv
   exact ⟨v, v', key hb hv, key hb' hv', hr⟩
 
 /-- A default expression of a first-order type, whose value doesn't depend on the environment. -/
@@ -186,7 +186,7 @@ theorem dfltE_per (hO : O.Sound) (hA : ∀ T v, O.admits P T v = true) :
     have key : ∀ {vs xs}, eval_list O P true n (.Env [] vs) es = .Ok xs →
         eval O P true (max n 0 + 1) (.Env [] vs) (.Tuple es) = .Ok (.TupleV xs) := fun h => by
       rw [eval.eq_def]
-      simp [up_list hO (show n ≤ max n 0 + 1 by omega) es h]
+      simp [up_list (evalOk_of_sound hO) (show n ≤ max n 0 + 1 by omega) es h]
     refine ⟨_, _, key h1, key h2, ?_⟩
     simp only [erase, PerT]
     exact ⟨_, _, rfl, rfl, hr⟩
@@ -231,9 +231,9 @@ theorem dfltEs_per (hO : O.Sound) (hA : ∀ T v, O.admits P T v = true) :
       obtain ⟨xs, xs', b1, b2, b⟩ := h2 vs vs'
       refine ⟨v :: xs, v' :: xs', ?_, ?_, by simp only [erase_all, PerL]; exact ⟨a, b⟩⟩
       · rw [eval_list.eq_def]
-        simp [eval_up hO (Int.le_max_left n m) a1, up_list hO (Int.le_max_right n m) es b1]
+        simp [eval_up (evalOk_of_sound hO) (Int.le_max_left n m) a1, up_list (evalOk_of_sound hO) (Int.le_max_right n m) es b1]
       · rw [eval_list.eq_def]
-        simp [eval_up hO (Int.le_max_left n m) a2, up_list hO (Int.le_max_right n m) es b2]
+        simp [eval_up (evalOk_of_sound hO) (Int.le_max_left n m) a2, up_list (evalOk_of_sound hO) (Int.le_max_right n m) es b2]
     · cases h
 end
 

@@ -113,7 +113,7 @@ variable [FunTyping] in
 /-- Function values that differ at arguments (`PDiff`) are lowered to codes whose applications in the
 graph differ at the lowerings of the arguments, where both have values if both function values do. -/
 theorem witC_apps {G : Graph} {O : Oracle} (hO : O.Sound) {Ps P : Program} {K : CMap}
-    {T : Id → List Ty → Option (Id × List LK)} {C : Codes} {Cd : Id → Value → Prop} {CT : DCodes}
+    {T : Id → List Ty → Option (Id × List LK)} {C : Codes} {Cd : Vals} {CT : DCodes}
     {D : List Data} (hD : DataOk D) (hPD : ProgData D P) {ks : List LK} {k : LK} {h : Id}
     (hA : AppsBoth G O Ps K T C Cd CT h ks k)
     (hEq : EqK O Ps P T Cd K C CT k) {U : Ty} (hU : EqTy D U)

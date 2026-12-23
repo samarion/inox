@@ -22,7 +22,7 @@ open Inox.Quotient (HasQuotients QuotientAssumption TypedRep CmpArgs SortsCmp cm
 
 /-- What the proof of the link needs of the graph `Gs` that the input is read with, and of the codes
 `C` of its values. -/
-structure InputOn (Gs G : Graph) (O : Oracle) (Ps P : Program) (S : LSig) (C : Codes) (Cd : Vals)
+structure InputOn [ByResults] (Gs G : Graph) (O : Oracle) (Ps P : Program) (S : LSig) (C : Codes) (Cd : Vals)
     (CT : DCodes) (cd : Ty → Value → Int) (B : List Id) : Prop where
   invs : InvsOn Gs O Ps
   refs : RefsOn Gs O Ps B !S.hasQuots
@@ -38,7 +38,7 @@ variable {G : Graph} {O : Oracle} {fns : List FunDef} {cs : List Constructor} {s
 local notation "Ps" => Program.Program fns cs ss is eqm ft
 
 /-- A program without quotients is read as it is. -/
-theorem inputOn_none {Cd : Vals} {CT : DCodes} (hO : O.Sound) (hT : O.TypingWF Ps)
+theorem inputOn_none [ByResults] {Cd : Vals} {CT : DCodes} (hO : O.Sound) (hT : O.TypingWF Ps)
     (hh : heldOk fns ss = true) (hsrc : Source noGraph G O Ps P S (codesT O Ps cd) Cd CT) :
     InputOn noGraph G O Ps P S (codesT O Ps cd) Cd CT cd (heldSet fns) where
   invs := invsOn_noGraph (invsHeld_of_heldOk hh)
@@ -58,7 +58,7 @@ theorem heldOn_srcGraph {E : Bool → Id → Bool} {A : Id → Option (List Ty)}
 
 /-- A program with quotients is read with the graph of the chosen members of their classes, under
 the assumption that Stainless proves of it. -/
-theorem inputOn_quotients {E : Bool → Id → Bool} {A : Id → Option (List Ty)}
+theorem inputOn_quotients [ByResults] {E : Bool → Id → Bool} {A : Id → Option (List Ty)}
     {vars : List (Id × Ty)} {qs : List Expr} {σ : Id → Id} {CT : DCodes}
     {code : Id → Value → Prop} {B : Id → Bool} {D : Id → List Ty} (hO : O.Sound) (hT : O.TypingWF Ps)
     (hh : heldOk fns ss = true) (hB : S.held = heldSet fns) (hq : S.hasQuots = true)

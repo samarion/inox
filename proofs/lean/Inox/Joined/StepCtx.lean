@@ -319,7 +319,7 @@ result has the value of the term, and has none where the term has none, because 
 def twoWays (fns : List FunDef) (s : Step) (Γ : List (Id × Ty)) (t : Expr) : Option Expr :=
   let Fs := ctxFacts Γ
   if oneWay cs ss s.rule Fs t s.result && (revCheck cs ss s.rule Fs t s.result ||
-      oneWay cs ss s.rule Fs s.result t || valued fns cs ss GT 200 [] [] Γ t) &&
+      oneWay cs ss s.rule Fs s.result t || valued fns cs ss GT noRich 200 false [] [] Γ t) &&
       selfOk cs ss GT [] gk Γ t then some s.result else none
 
 /-- Whether `e` type checks as a Boolean. -/
@@ -347,7 +347,7 @@ def stepArg (fns : List FunDef) (s : Step) (Γ : List (Id × Ty)) (p : List Nat)
 is of a form that never does (`noStuck`), or it always has a value (`valued`). -/
 def unstuck (fns : List FunDef) (Γ : List (Id × Ty)) (B : List Id) (e : Expr) : Bool :=
   noStuck fns cs (noInvCtor cs ss) B 1000 e ||
-    inCtx Γ e && valued fns cs ss (gtOf fns cs ss e) 200 [] [] Γ e
+    inCtx Γ e && valued fns cs ss (gtOf fns cs ss e) noRich 200 false [] [] Γ e
 
 /-- `e` after the step `s0`, inside of the arguments of calls (`stepArg`) of a term under the
 connectives, the quantifiers and the lets of `e`. Where the instances of quantifiers that get stuck
@@ -402,8 +402,8 @@ theorem twoWays_same {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P 
     rw [he, hm]
   · exact ⟨m, oneWay_ok hO h2 hB hV' hm⟩
   · rw [show progFuns P = pFs P by cases P; rfl] at h2
-    obtain ⟨v, ⟨k, hk⟩, -⟩ := valued_sound hE hGT 200 hσ [] Γ e vs h2 hV (fun x _ => hB x)
-      fun f Ts w hf => by simp at hf
+    obtain ⟨v, ⟨k, hk⟩, -⟩ := valued_sound hE hGT rich_none 200 _ hσ [] Γ e vs h2 hV (fun x _ => hB x)
+      (fun f Ts w hf => by simp at hf) fun h => by cases h
     rw [Up.unique (up_eval hE _ _) hm (oneWay_ok hO h1 hB hV' hk)]
     exact ⟨k, hk⟩
 
@@ -494,8 +494,9 @@ theorem unstuck_never {Γ : List (Id × Ty)} {B : List Id} {e : Expr}
     rw [show progFuns P = pFs P by cases P; rfl] at h2
     have hG := gtOf_ok P e
     rw [show progFuns P = pFs P by cases P; rfl] at hG
-    obtain ⟨v, ⟨k, hk⟩, -⟩ := valued_sound hE hG 200 tyAgree_nil [] Γ e vars h2
-      (fun x T a hx ha => tcv_oracle (hv x T a hx ha)) hb fun f Ts w hf => by simp at hf
+    obtain ⟨v, ⟨k, hk⟩, -⟩ := valued_sound hE hG rich_none 200 _ tyAgree_nil [] Γ e vars h2
+      (fun x T a hx ha => tcv_oracle (hv x T a hx ha)) hb (fun f Ts w hf => by simp at hf)
+      fun h => by cases h
     intro hst
     rw [feval_mix] at hst
     have h1 := (hE.eval (Int.le_max_left n k) e (.Env [] vars)).stuck hst

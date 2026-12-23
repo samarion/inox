@@ -177,7 +177,7 @@ theorem codesAtTy_link [ByResults] {O : Oracle} (hO : O.Sound) {cd : Ty → Valu
         obtain ⟨_, _, _, j, B, h, rfl, hj, hb⟩ := vk_code_clo hv
         cases h
         obtain ⟨B', hj', hb'⟩ := codesAt_mk (CT := linkCT O cd R L) (h := g)
-          (C := fun j => some fun v => L.StandsFor O cd R T v j) rfl (hct hok hj hb)
+          (C := ⟨fun j => some fun v => L.StandsFor O cd R T v j, (codesT O R.program cd).rep⟩) rfl (hct hok hj hb)
           (codesAt_inv hj hb).2
         exact vk_code_of hj' hb'
       · next g n =>
@@ -186,7 +186,7 @@ theorem codesAtTy_link [ByResults] {O : Oracle} (hO : O.Sound) {cd : Ty → Valu
         cases hr with
         | mk hj hb =>
           obtain ⟨B', hj', hb'⟩ := codesAt_mk (CT := linkCT O cd R L) (h := g)
-            (C := fun j => some fun v => L.StandsFor O cd R T v j) rfl (hct hok hj hb)
+            (C := ⟨fun j => some fun v => L.StandsFor O cd R T v j, (codesT O R.program cd).rep⟩) rfl (hct hok hj hb)
             (codesAt_inv hj hb).2
           exact .mk hj' hb'
       · cases hok
@@ -194,7 +194,7 @@ theorem codesAtTy_link [ByResults] {O : Oracle} (hO : O.Sound) {cd : Ty → Valu
 /-- What the typing symbol `t` of the query means in the intended model (`Link.mng`): it also says
 which function value the codes inside the value that it finds stand for, where the dispatchers of
 the link apply them. -/
-noncomputable def Link.mngC (O : Oracle) (cd : Ty → Value → Int) (R : InputRead) (L : Link) (t : Id) :
+noncomputable def Link.mngC [ByResults] (O : Oracle) (cd : Ty → Value → Int) (R : InputRead) (L : Link) (t : Id) :
     Mng := { L.mng R t with ct := linkCT O cd R L }
 
 /-- A code that a dispatcher takes for a function value is its code, where the query quantifies over

@@ -69,7 +69,7 @@ theorem guardUp_ek {G : Graph} {O : Oracle} (hO : O.Sound) {Ps P : Program} (hTW
   have hof := ek_ofTy hO hTW hnm hd hk ht
   have hvk := vk_elK_codes (C' := C) (CT' := CT) hE hrep hel hvk
   have hc := (trV_canonD_eq hD (ek_eq hF hok) hv' hw).mp htr
-  have hvw : VK S.cmap C k v w CT := kA_right (E := E) (Q := E) (cg := fun _ => none) hO hTP (hU _)
+  have hvw : VK S.cmap C k v w CT := kA_right (E := E) (Q := E) (cg := fun _ => none) hO hTP hrp (hU _)
     (fun _ _ _ h => by cases h) hK hE.fo hky
     (fun s Us hd _ => by simpa only [elK] using hdE s Us _ (ekOf_dom hnm hd)) hE.1
     (fun c s tps ks hks hs => keysFos_of_el (hE.2 _ _ _ _ hks hs)) (ekOf_kA hnm hk) hm
