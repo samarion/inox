@@ -2337,7 +2337,7 @@ inductive LowersAt (S : LSig) : List (Id × Ty) → (Id → Option (Expr × LK))
       {a a' : Expr}
       (hq : S.absf c (erase_all (tps.map (tyAt Θ))) = some (g, s, k))
       (htp : boundTys Θ tps = true)
-      (hc : S.ctors c (erase_all (tps.map (tyAt S.tenv))) = some c') (ha : LowersAt S Θ Γ a a' k)
+      (hc : S.ctors c (erase_all (tps.map (tyAt Θ))) = some c') (ha : LowersAt S Θ Γ a a' k)
       (hni : S.isPartial = true → S.invs c = none) :
       LowersAt S Θ Γ (.ADT c tps [a]) (.FunctionInvocation g tps' [.ADT c' tps0 [a']]) (.data s)
   /-- A call of a function that reads the representative of the class of a value of a quotient, which

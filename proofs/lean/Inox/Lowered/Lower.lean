@@ -499,12 +499,13 @@ def lowerInv (S : LSig) (rec : (Id → Option (Expr × LK)) → Expr → Option 
     (Γ : Id → Option (Expr × LK)) (c c' : Id) (tps : List Ty) (es : List Expr) :
     Option (Expr × LK) :=
   match S.kindsAt c tps, S.invs c with
-  | some (s, ks), some (p, fields, B) => do
-    let es' ← argsAt (rec Γ) es ks
-    let xs := offVars es' ks.length
-    let I ← instInv c p fields (xs.map .Variable) 1000 B
-    let J ← atK (rec (varsCtx xs ks) I) .prim
-    pure (lets xs es' (.Assume J (.ADT c' [] (xs.map .Variable))), .data s)
+  | some (s, ks), some (p, fields, B) => if S.plainFields fields then do
+      let es' ← argsAt (rec Γ) es ks
+      let xs := offVars es' ks.length
+      let I ← instInv c p fields (xs.map .Variable) 1000 B
+      let J ← atK (rec (varsCtx xs ks) I) .prim
+      pure (lets xs es' (.Assume J (.ADT c' [] (xs.map .Variable))), .data s)
+    else none
   | _, _ => none
 
 /-- The selection of the component `i` of a lowered tuple. -/

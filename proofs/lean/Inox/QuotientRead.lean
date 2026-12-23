@@ -215,7 +215,7 @@ def quotientEquations (certificate : Sexp) (checked : Checked) : List (Sexp × L
   let defs := Input.sectionOf certificate "source-definitions"
   let rows := Input.sectionOf certificate "solver-symbols"
   match Lowering.Tables.make (checked.script ++ checked.templateScript) rows defs
-      (Input.sectionOf certificate "source-symbols") with
+      (Input.sectionOf certificate "source-symbols") (Input.sectionOf certificate "lowering") with
   | .error _ => []
   | .ok t =>
     let heads := checked.sources.filterMap sourceHead

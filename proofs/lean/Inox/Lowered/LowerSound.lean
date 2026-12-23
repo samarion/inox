@@ -716,11 +716,14 @@ theorem lowerInv_lowers {Γ : Id → Option (Expr × LK)}
   unfold lowerInv at h
   split at h
   · next s ks p fields B hk hv =>
+    split at h
+    case isFalse => cases h
+    next hq =>
     simp only [Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def, Option.some.injEq,
       Prod.mk.injEq] at h
     obtain ⟨es', hes, I, hI, J, hJ, rfl, rfl⟩ := h
     obtain ⟨hcl, hk⟩ := kindsAt_spec hk
-    exact .adtInvLet hc hv (offVars_nodup _ _) (by rw [offVars_length, argsAt_length hes])
+    exact .adtInvLet hc hv hq (offVars_nodup _ _) (by rw [offVars_length, argsAt_length hes])
       (offVars_length _ _) (fun _ hx => offVars_free hx) hI
       (atK_lowers (fun _ _ hr => hrec _ _ _ _ hr) hJ) (argsAt_lowers (hrec Γ) hes)
       (.inr ⟨s, rfl, hk, hcl⟩)

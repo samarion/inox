@@ -568,7 +568,7 @@ theorem quot_model_checked (off : ¬ByResults.on) (hO : O.Sound) (hRsp : O.Respe
     obtain ⟨⟨⟨⟨⟨⟨⟨⟨hl, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩ := hchk
     unfold linkCheckOn at hl
     simp only [Bool.and_eq_true] at hl
-    exact hl.1.2.1
+    simpa [hQL] using hl.1.2.1
   have hHG : HeldOn (linkSrc (cmpSorts R.program) O R (R.Answers O)) R.funs R.ctors R.sorts :=
     heldOn_srcGraph fun f hf => ⟨by
       simp only [quotLinkCheck, Bool.and_eq_true] at hq

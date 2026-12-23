@@ -239,9 +239,28 @@ theorem select_field_ne_oof : ∀ (fs : List Param) (vs : List Value) (sel : Id)
     · exact fun h => by cases h
     · exact select_field_ne_oof fs vs sel
 
+/-- The selections that the graph answers don't run out of fuel. -/
+class _root_.Inox.Semantics.Graph.SelFuel (G : Graph) : Prop where
+  fuel : ∀ f g v, G.sel f = some g → g v ≠ .OutOfFuel
+
+instance {G : Graph} [h : G.Reads] : G.SelFuel := ⟨fun f _ _ hg => by rw [h.sel] at hg; cases hg⟩
+
+theorem LSig.Selects.selFuel {S : LSig} {G : Graph} (h : S.Selects G) : G.SelFuel := ⟨h.fuel⟩
+
+/-- Reading a field never runs out of fuel. -/
+theorem selectField_ne_oof (P : Program) (v : Value) (sel : Id) : selectField P v sel ≠ .OutOfFuel := by
+  unfold selectField
+  split
+  · split
+    split
+    · exact select_field_ne_oof _ _ _
+    · exact fun h => by cases h
+    · next hl => exact absurd hl (lookup_ctor_ne_oof _ _)
+  · exact fun h => by cases h
+
 /-- An expression of `nofB` never runs out of fuel, where the constructions of the constructors of
 `ni` don't. -/
-theorem nof_ne_oof {A : Asm} {G : Graph} {O : Oracle} {P : Program} {ni : Id → List Ty → Bool}
+theorem nof_ne_oof {A : Asm} {G : Graph} [G.SelFuel] {O : Oracle} {P : Program} {ni : Id → List Ty → Bool}
     {fuel : Int} {env : Env}
     (hni : ∀ c tps vs, ni c tps = true → fconstructA A G O P fuel env c tps vs ≠ .OutOfFuel) :
     ∀ (n : Nat) (e : Expr), nofB ni n e = true → fevalA A G O P fuel env e ≠ .OutOfFuel
@@ -254,19 +273,13 @@ theorem nof_ne_oof {A : Asm} {G : Graph} {O : Oracle} {P : Program} {ni : Id →
     · rw [fevalA]; exact fun h => by cases h
     · rw [fevalA]; exact fun h => by cases h
     · next b sel =>
-      rw [fevalA]
+      rw [fevalA_select]
       cases hb : fevalA A G O P fuel env b with
       | Ok v =>
-        simp only []
+        simp only [Graph.select]
         split
-        · next c tps vs =>
-          obtain ⟨fns, cs, ss, is, eqm, ft⟩ := P
-          simp only []
-          cases hl : lookup_ctor cs c with
-          | Ok k => obtain ⟨_, _, fs⟩ := k; exact select_field_ne_oof _ _ _
-          | Stuck => simp
-          | OutOfFuel => exact absurd hl (lookup_ctor_ne_oof _ _)
-        · exact fun h => by cases h
+        · next g hg => exact Graph.SelFuel.fuel _ g v hg
+        · exact selectField_ne_oof _ _ _
       | Stuck => simp
       | OutOfFuel => exact absurd hb (ih b h)
     · next b c =>
@@ -302,7 +315,7 @@ theorem nof_ne_oof {A : Asm} {G : Graph} {O : Oracle} {P : Program} {ni : Id →
 
 /-- An operand that can't get stuck (`totalB`) or can't run out of fuel (`nofB`) has a value or
 gets stuck. -/
-theorem goes_ok {A : Asm} {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program}
+theorem goes_ok {A : Asm} {G : Graph} [G.SelFuel] {O : Oracle} (hO : O.Sound) {P : Program}
     {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals} {ni : Id → List Ty → Bool}
     {Γ : Id → Option (Expr × LK)} {env : Env} (hΓ : EnvHas T Cd Γ env) {fuel : Int}
     (hni : ∀ c tps vs, ni c tps = true → fconstructA A G O P fuel env c tps vs ≠ .OutOfFuel)
@@ -320,7 +333,7 @@ theorem goes_ok {A : Asm} {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program}
 mutual
 
 /-- Where `a` gets stuck, so does an expression that always evaluates it. -/
-theorem strict_stuck {A : Asm} {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program}
+theorem strict_stuck {A : Asm} {G : Graph} [G.SelFuel] {O : Oracle} (hO : O.Sound) {P : Program}
     {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals}
     {ni : Id → List Ty → Bool} {Γ : Id → Option (Expr × LK)} {env : Env} (hΓ : EnvHas T Cd Γ env)
     {a : Expr} {fuel : Int}
@@ -386,7 +399,7 @@ theorem strict_stuck {A : Asm} {G : Graph} {O : Oracle} (hO : O.Sound) {P : Prog
               cases hk; rename_i b
               rw [fevalA]; simp only [feval_boolA, hv, h1, h4]; cases b <;> simp))
 
-theorem strictL_stuck {A : Asm} {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program}
+theorem strictL_stuck {A : Asm} {G : Graph} [G.SelFuel] {O : Oracle} (hO : O.Sound) {P : Program}
     {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals}
     {ni : Id → List Ty → Bool} {Γ : Id → Option (Expr × LK)} {env : Env} (hΓ : EnvHas T Cd Γ env)
     {a : Expr} {fuel : Int}

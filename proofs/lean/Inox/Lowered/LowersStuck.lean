@@ -1082,7 +1082,8 @@ theorem lowers_stuck [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
       rcases ht hSP with ht | ⟨m, ht⟩
       · exact absurd hsa (total_not_stuck hO (envOk_all hΓ) ht fuel)
       · exact ihb Bf env env' hΓ hTy fuel hfn
-          (strict_stuck hO (envOk_all hΓ).has (hC.noInv_nof hSP) hsa m b' ht)
+          (haveI : Gs.SelFuel := LSig.Selects.selFuel (S := S) inferInstance
+            strict_stuck hO (envOk_all hΓ).has (hC.noInv_nof hSP) hsa m b' ht)
     · cases hst
   case lamLet a b0 x c k hl args hvar hfr ht =>
     intro Bf env env' hΓ hTy fuel hfn hst
@@ -3322,7 +3323,8 @@ theorem lowers_stuck [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
       rcases ht (by simpa [LSig.at] using hSP) a ha' with ht | ⟨hst, m, ht⟩
       · exact absurd hsa (total_not_stuck hO (envOk_all hΓ) ht fuel)
       · exact ihs hst Bf env env' hΓ hTy fuel hfn
-          (strict_stuck hO (envOk_all hΓ).has (hC.noInv_nof hSP) hsa m b0 ht)
+          (haveI : Gs.SelFuel := LSig.Selects.selFuel (S := S) inferInstance
+            strict_stuck hO (envOk_all hΓ).has (hC.noInv_nof hSP) hsa m b0 ht)
     · cases hs
   case beta ps b es e' k0 hβ hb ht hl ihb =>
     intro Bf env env' hΓ hTy fuel hfn hs

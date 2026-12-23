@@ -5575,7 +5575,7 @@ theorem lowers_bothN [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
     · cases hv
     · cases hv
 
-  | @selRead _ f f' s k a a' hr _ iha =>
+  | @selRead Θ _ f f' s k a a' hr _ iha =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     replace iha := iha.1
     intro Bf env env' hΓ hTy fuel hfn v hv

@@ -234,9 +234,9 @@ theorem AppsOk.answered (h : AppsOk Gs G O Ps S C Cd CT) (hA : ∀ g, A g = true
 
 omit [G.Unfolds] [S.Applies Gs] in
 /-- What the link needs of the graphs holds of the one that answers `A`. -/
-theorem InputOn.answered [ByResults] {cd : Ty → Value → Int} {B : List Id} (h : InputOn Gs G O Ps P S C Cd CT cd B)
+theorem InputOn.answered [ByResults] {cd : Ty → Value → Int} (h : InputOn Gs G O Ps P S C Cd CT cd)
     (hA : ∀ g, A g = true → G g = none) :
-    InputOn Gs (ansGraph Gs G O Ps P S C Cd CT A) O Ps P S C Cd CT cd B :=
+    InputOn Gs (ansGraph Gs G O Ps P S C Cd CT A) O Ps P S C Cd CT cd :=
   { h with src := source_ansGraph hA h.src }
 
 omit [G.Unfolds] [S.Applies Gs] in

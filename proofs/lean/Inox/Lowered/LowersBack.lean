@@ -1342,7 +1342,7 @@ def AsBack (G : Graph) (O : Oracle) (Ps P : Program) (S : LSig) (C : Codes)
 mutual
 
 /-- Where `a` runs out of fuel, an expression that always evaluates it has no value. -/
-theorem strict_oof {A : Asm} {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program}
+theorem strict_oof {A : Asm} {G : Graph} [G.SelFuel] {O : Oracle} (hO : O.Sound) {P : Program}
     {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals}
     {ni : Id → List Ty → Bool} {Γ : Id → Option (Expr × LK)} {env : Env} (hΓ : EnvHas T Cd Γ env)
     {a : Expr} {fuel : Int}
@@ -1407,7 +1407,7 @@ theorem strict_oof {A : Asm} {G : Graph} {O : Oracle} (hO : O.Sound) {P : Progra
               rcases ih _ h2 with h1 | h1 <;> rcases ih _ h3 with h4 | h4 <;>
                 (rw [fevalA]; simp only [feval_boolA, hv, h1, h4]; cases b <;> simp)))
 
-theorem strictL_oof {A : Asm} {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program}
+theorem strictL_oof {A : Asm} {G : Graph} [G.SelFuel] {O : Oracle} (hO : O.Sound) {P : Program}
     {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals}
     {ni : Id → List Ty → Bool} {Γ : Id → Option (Expr × LK)} {env : Env} (hΓ : EnvHas T Cd Γ env)
     {a : Expr} {fuel : Int}

@@ -2591,14 +2591,17 @@ theorem propE_props {al al' : BackHints} (h : al.props = al'.props) (e : Expr) :
     al.propE e = al'.propE e := by
   unfold BackHints.propE; rw [h]
 
-theorem propE_assumeOf (al : BackHints) (p b : Expr) : al.propE (assumeOf p b) = false := by
-  unfold assumeOf; split <;> rfl
+theorem propE_assumeOf {al : BackHints} (al' : BackHints) (p b : Expr) :
+    al'.propE (assumeOf al p b) = false := by
+  unfold assumeOf; split
+  · rfl
+  · split <;> rfl
 
-theorem propE_assumeEach (al : BackHints) {es : List Expr} (h : es.any isForall = true) (b : Expr) :
-    al.propE (assumeEach es b) = false := by
+theorem propE_assumeEach {al : BackHints} (al' : BackHints) {es : List Expr}
+    (h : es.any isForall = true) (b : Expr) : al'.propE (assumeEach al es b) = false := by
   cases es with
   | nil => cases h
-  | cons e es => exact propE_assumeOf al e _
+  | cons e es => exact propE_assumeOf al' e _
 
 
 mutual
@@ -2670,49 +2673,6 @@ theorem propE_backOrG {tl gl} {al : BackHints} (hal : al.props = []) (t : SmtTer
   · next h => unfold isPropOr; split <;> simp_all
 termination_by sizeOf t
 end
-
-/-- `sigOf`, which reads only the form of the body. -/
-def sigOfFast (e : Equation) : Sig :=
-  match __eo_to_smt e.term with
-  | .eq lhs rhs =>
-    { name := backHead lhs
-      params := match e.params with
-        | [] => []
-        | ps => let vs := fnVars e.tuples e.fns
-          ps.map fun p => (idOf p.1, (vs.lookup p.1).getD (tyOf e.tuples p.2))
-      ret := tyOf e.tuples (resultTy e.params.length (headTy lhs))
-      prop := match e.source with
-        | none => isProp rhs
-        | some s => match __eo_to_smt s with
-          | .eq _ rhs => isProp rhs
-          | _ => false
-      safe := e.safe }
-  | _ => { name := "", params := [], ret := .UnitType }
-
-@[csimp] theorem sigOf_eq_fast : @sigOf = @sigOfFast := by
-  funext e
-  unfold sigOf
-  have hp : ({} : BackHints).propE (bodyOf e) = match __eo_to_smt (e.source.getD e.term) with
-      | .eq _ rhs => isProp rhs
-      | _ => false := by
-    unfold bodyOf
-    cases __eo_to_smt (e.source.getD e.term) <;> first
-      | exact (propE_props rfl _).trans (propE_backG (al := { apps := _, vars := _ }) rfl _)
-      | rfl
-  split
-  · next lhs rhs h =>
-    rw [hp]
-    simp only [sigOfFast, h]
-    congr 1
-    · cases e.params <;> rfl
-    · cases hs : e.source with
-      | none => simp only [Option.getD_none, h]
-      | some s => rfl
-  · next h =>
-    unfold sigOfFast
-    split
-    · next h' => exact absurd h' (h _ _)
-    · rfl
 
 end
 

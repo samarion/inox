@@ -794,7 +794,7 @@ theorem firstOrder_model [ByResults] (off : ¬ByResults.on) (hO : O.Sound) (hTW 
     (hL : LinkLowers Gs G O R.program (linkProgram R r L) (L.sig R) C Cd
       (linkCT O (linkCd O R.program) R L))
     (hIn : InputOn Gs G O R.program (linkProgram R r L) (L.sig R) C Cd
-      (linkCT O (linkCd O R.program) R L) (linkCd O R.program) (L.sig R).held)
+      (linkCT O (linkCd O R.program) R L) (linkCd O R.program))
     (hGt : ∀ g ∈ typingSyms r L, G g = none)
     (hGf : ∀ s ∈ freeSigs r, G s.name = none ∨ GraphTy G (dataOf r) s)
     {Own : Value → Ty → Prop}

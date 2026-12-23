@@ -65,7 +65,7 @@ theorem ctorsNoInvB_sound {Ps : Program} {S : LSig} (h : ctorsNoInvB Ps S = true
 /-- The assignment that says nothing. -/
 def noAsm : Asm := ⟨fun _ _ _ => none, fun _ _ => none⟩
 
-instance {S : LSig} {Gs : Graph} [h : S.Selects Gs] : S.vals.Selects Gs := ⟨h.none⟩
+instance {S : LSig} {Gs : Graph} [h : S.Selects Gs] : S.vals.Selects Gs := ⟨h.none, h.fuel⟩
 
 instance {S : LSig} {Gs : Graph} [h : S.Applies Gs] : S.vals.Applies Gs := ⟨h.clo, h.beta⟩
 

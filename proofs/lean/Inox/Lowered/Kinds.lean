@@ -1456,12 +1456,16 @@ instance {S : LSig} {Gs : Graph} [h : S.Applies Gs] : S.base.Applies Gs := ⟨h.
 lowering lowers as reads. -/
 class LSig.Selects (S : LSig) (Gs : Graph) : Prop where
   none : ∀ f, S.quotf f = false → Gs.sel f = none
+  /-- the selections that the graph answers don't run out of fuel -/
+  fuel : ∀ f g v, Gs.sel f = some g → g v ≠ .OutOfFuel
 
-instance {S : LSig} {Gs : Graph} [h : Gs.Reads] : S.Selects Gs := ⟨fun f _ => h.sel f⟩
+instance {S : LSig} {Gs : Graph} [h : Gs.Reads] : S.Selects Gs :=
+  ⟨fun f _ => h.sel f, fun f _ _ hg => by rw [h.sel] at hg; cases hg⟩
 
-instance {S : LSig} {Gs : Graph} [h : S.Selects Gs] : S.base.Selects Gs := ⟨h.none⟩
+instance {S : LSig} {Gs : Graph} [h : S.Selects Gs] : S.base.Selects Gs := ⟨h.none, h.fuel⟩
 
-instance {S : LSig} {Θ : List (Id × Ty)} {Gs : Graph} [h : S.Selects Gs] : (S.at Θ).Selects Gs := ⟨h.none⟩
+instance {S : LSig} {Θ : List (Id × Ty)} {Gs : Graph} [h : S.Selects Gs] : (S.at Θ).Selects Gs :=
+  ⟨h.none, h.fuel⟩
 
 /-- The calls of the typing symbols `ts` of the parameters at the lowered arguments `es`. -/
 def guardCalls (ts : List (Option Id)) (es : List Expr) : List Expr :=

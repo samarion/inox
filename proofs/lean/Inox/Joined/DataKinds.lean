@@ -415,7 +415,7 @@ theorem list_vals (R : Expr → Value → Prop) : ∀ (es : List Expr),
 
 /-- An expression of a kind (`dkind`) has a value of its kind, at each fuel from some on, where its
 variables have values of their kinds and constructors. -/
-theorem dkind_eval (hO : O.Sound) (hNi : ∀ f ps b, S.inl f = some (ps, b) → Gs f = none)
+theorem dkind_eval [Gs.Reads] (hO : O.Sound) (hNi : ∀ f ps b, S.inl f = some (ps, b) → Gs f = none)
     (hK : ∀ c s tps ks, S.kinds c tps = some (s, ks) →
       ∃ fs, CtorIn c fs Ps ∧ FieldKinds (S.fieldKinds s) fs ks)
     (hX : ShapesAll S Ps X)
@@ -504,7 +504,7 @@ theorem dkind_eval (hO : O.Sound) (hNi : ∀ f ps b, S.inl f = some (ps, b) → 
             cases Ps with
             | Program _ ctors _ _ _ _ =>
             obtain ⟨s, hl⟩ := hfs
-            simp only [fevalA, hw f' hf, hl, hv]
+            simp only [fevalA, hw f' hf, hl, hv, Graph.Reads.sel]
           · cases h
         · cases h
       · cases h

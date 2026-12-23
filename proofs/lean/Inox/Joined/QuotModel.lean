@@ -256,12 +256,32 @@ def InvsHold (E : Bool → Id → Bool) (O : Oracle) (R : InputRead) (r : TermSt
         fcall G O (linkProgram R r L) m g [] [] [w] = .Ok (.BoolV true)
 
 omit [FunTyping] [ByResults] in
+/-- Reading the representative of a value never runs out of fuel. -/
+theorem readRep_ne_oof (P : Program) (sel : Id) (v : Value) :
+    Inox.Quotient.readRep P sel v ≠ .OutOfFuel := by
+  unfold Inox.Quotient.readRep
+  split
+  · split
+    · exact select_field_ne_oof _ _ _
+    · exact fun h => by cases h
+  · exact fun h => by cases h
+
+omit [FunTyping] [ByResults] in
 /-- The graph of the chosen members answers the selections of the fields of quotients only. -/
 theorem selects_classGraph {O : Oracle} {Ps P : Program} {S : LSig} {ch : Value → Value}
     {A : Id → Option (List Ty)} {F : Value → Prop} (hC : Ctors Ps P S)
     (hq : ∀ c, S.quots c = (sort_equality Ps c).isSome) :
     S.Selects (Inox.Quotient.classGraph O Ps ch A F) := by
-  refine ⟨fun f hf => ?_⟩
+  refine ⟨fun f hf => ?_, fun f g v hg => ?_⟩
+  rotate_left
+  · simp only [Inox.Quotient.classGraph, Inox.Quotient.readGraph] at hg
+    split at hg
+    · cases hg
+      unfold Inox.Quotient.selChosen
+      split
+      · exact readRep_ne_oof _ _ _
+      · exact selectField_ne_oof _ _ _
+    · cases hg
   simp only [Inox.Quotient.classGraph, Inox.Quotient.readGraph]
   split
   · next hr =>
@@ -517,7 +537,7 @@ theorem quot_model (off : ¬ByResults.on) (hO : O.Sound) (hRsp : O.Respects) (ht
     obtain ⟨⟨⟨⟨⟨⟨⟨⟨hl, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩ := hchk
     unfold linkCheckOn at hl
     simp only [Bool.and_eq_true] at hl
-    exact hl.1.2.1
+    simpa [hQL] using hl.1.2.1
   have hcl : ∀ {g : Id} {v : Value}, FnVal E O R L F g v → ∃ ps b env, v = .ClosureV ps b env :=
     fun h => codeTy_clo h.1
   have hrd : ∀ f, readFn R.program f = none → Gs f = none := fun f h => by
@@ -590,7 +610,7 @@ theorem quot_model (off : ¬ByResults.on) (hO : O.Sound) (hRsp : O.Respects) (ht
   have hLow : LowersTo (L.sig R).cmap Cd C CT B N0 (PartsOk (dataOf r) (quotData (dataOf r) L)) :=
     lowersTo_typed (kindData_of hTab q11) (dataOk_of_check hsrc.1.1.1.1) (link_kindsFn L R) hsig.ctors
       hC.ctorInj
-  have hIn : InputOn Gs G O R.program (linkProgram R r L) (L.sig R) C Cd CT cd (L.sig R).held :=
+  have hIn : InputOn Gs G O R.program (linkProgram R r L) (L.sig R) C Cd CT cd :=
     inputOn_quotients hO hTW hheld rfl rfl hRQ.hasQuots (fun f hf => ⟨by
         have := q5 f (List.contains_iff_mem.mp hf)
         rw [Inox.Quotient.readB_eq, Option.isNone_iff_eq_none] at this
