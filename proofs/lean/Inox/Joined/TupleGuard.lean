@@ -309,7 +309,8 @@ theorem guardUp_tup {G : Graph} {O : Oracle} (hO : O.Sound) {Ps P : Program}
     (CT := .all) hO hTW hk hv
   rw [h4 _ (vk_sub (sub_any_plain hpl) hvk)] at htr
   rw [hinj _ _ hpq hv hw htr] at ht
-  refine ⟨w, hTW.not_false (q := .has_type Ps E w T) ?_, h1, h2⟩
+  suffices h : O.has_type Ps E w T = true from
+    ⟨w, hTW.not_false (q := .has_type Ps E w T) h, h1, h2, fun _ => h⟩
   cases E with
   | Env tys vars =>
   simp only [env_types] at hE0

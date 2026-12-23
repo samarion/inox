@@ -3,6 +3,8 @@ import Inox.Joined.ContractVals
 import Inox.Joined.DecidedTypes
 import Inox.Joined.LamRuns
 import Inox.Joined.LamTyped
+import Inox.Joined.SafeNames
+import Inox.Joined.TrpNoAsm
 import Inox.Joined.TypeWitness
 import Inox.Certify.Lambdas
 import Inox.TypedTerms.Symbols
@@ -105,6 +107,23 @@ def capTyped (R : InputRead) (L : Link) (kd : Id → LK) (as : List (Id × Id)) 
     | .code g => if L.clTyped R g then (L.appTy R g).map fun T => (p.1, erase T) else none
     | _ => none
 
+/-- The values that a lambda captures as `x`, of the kind `k`, assume nothing: they are of a type
+without function values, or function values that Inox types. -/
+def capNeed (R : InputRead) (L : Link) (x : Id) (k : LK) : Bool :=
+  (capVTy R L x k).any (fun T => foTy R.sorts (foSorts R.ctors R.sorts) (erase T)) ||
+    match k with
+    | .code g => L.clTyped R g &&
+        (L.appTy R g).any fun T => tcvTy R.sorts (tcvSorts R.ctors R.sorts) (erase T)
+    | _ => false
+
+/-- The closures of the lambda of the parameters `ps` and the body `b`, which captures `as`, are ones
+that the typings need (`Oracle.AdmitNeed`): functions are partial, or the body and what it captures
+assume nothing. -/
+def lamNeed (R : InputRead) (L : Link) (kd : Id → LK) (as : List (Id × Id)) (ps : List Param)
+    (b : Expr) : Bool :=
+  !R.total || as.all (fun p => !occurs_free p.1 (.Lambda ps b) || capNeed R L p.1 (kd p.1)) &&
+    noAsm (safeNames R.program) b
+
 /-- The body `b` of a lambda of the parameters `ps`, of the types `Ts`, and of the result type `U`,
 which captures `as`, has values of its type (`typedAs_sound`). -/
 def lamValued (R : InputRead) (L : Link) (W : List (Id × List Ty × List Ty))
@@ -114,7 +133,8 @@ def lamValued (R : InputRead) (L : Link) (W : List (Id × List Ty × List Ty))
     (ebeqs (erase_all Ts) Ts && ebeq (erase U) U) &&
     (fvE (.Lambda ps b)).all (fun x => (ibVarTy Γ x).isSome) &&
     typedAs W V R.funs R.ctors R.sorts (gtOf R.funs R.ctors R.sorts (.Lambda ps b)) 200 []
-      (capFuns R L kd as) Γ (capTyped R L kd as) (.Lambda ps b) (.FunctionType Ts U)
+      (capFuns R L kd as) Γ (capTyped R L kd as) (.Lambda ps b) (.FunctionType Ts U) &&
+    lamNeed R L kd as ps b
 
 /-- The body `b` of a lambda of the parameters `ps`, which captures `as`, has values at arguments of the
 types `Ts` (`lam_applies`). -/
@@ -185,10 +205,20 @@ theorem capVTy_interps (R : InputRead) (is : List Interpretation) (L : Link) :
   rw [laTy_interps]
   rfl
 
+theorem lamNeed_interps {R : InputRead} {is : List Interpretation} {L : Link} :
+    lamNeed { R with interps := is } L = lamNeed R L := by
+  have h : capNeed { R with interps := is } L = capNeed R L := by
+    funext x k
+    simp only [capNeed, capVTy_interps]
+    rfl
+  funext kd as ps b
+  simp only [lamNeed, h]
+  rfl
+
 theorem lamValued_interps {R : InputRead} {is : List Interpretation} {L : Link} :
     lamValued { R with interps := is } L = lamValued R L := by
   funext W V kd as ps b Ts U
-  simp only [lamValued, capTys, capVTy_interps]
+  simp only [lamValued, capTys, capVTy_interps, lamNeed_interps]
   rfl
 
 theorem lamRuns_interps {R : InputRead} {is : List Interpretation} {L : Link} :
@@ -206,10 +236,20 @@ theorem capVTy_inBs (R : InputRead) (L : Link) (bs : List Binding) :
   rfl
 
 omit [ByResults] in
+theorem lamNeed_inBs (R : InputRead) (L : Link) (bs : List Binding) :
+    lamNeed R (L.withInBs bs) = lamNeed R L := by
+  have h : capNeed R (L.withInBs bs) = capNeed R L := by
+    funext x k
+    simp only [capNeed, capVTy_inBs]
+    rfl
+  funext kd as ps b
+  simp only [lamNeed, h]
+
+omit [ByResults] in
 theorem lamValued_inBs (R : InputRead) (L : Link) (bs : List Binding) :
     lamValued R (L.withInBs bs) = lamValued R L := by
   funext W V kd as ps b Ts U
-  simp only [lamValued, capTys, capVTy_inBs]
+  simp only [lamValued, capTys, capVTy_inBs, lamNeed_inBs]
   rfl
 
 omit [ByResults] in
@@ -401,6 +441,46 @@ theorem lamTk_typed {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingW
   obtain ⟨hl, n, hb⟩ := hc
   exact typed_lam hO hTW htcv (mapM_skOf hks) hk (fkOf_ok false _) (envK_capKinds h) hl hb E
 
+/-- The closures of the lambdas of `lamNeed` are ones that the typings need. -/
+theorem lamNeed_ok [FunTyping] {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
+    (hTW : O.TypingWF R.program) (hcl : L.CloSorts R (L.cloSorts R))
+    (hS : (L.plainSorts R).all (plainSort R.ctors R.sorts (L.plainSorts R) (L.ins R)) = true)
+    {kd : Id → LK} {vs : List Binding} {as : List (Id × Id)}
+    (h : ∀ p ∈ as, ∃ w, lookup_var vs p.1 = .Ok w ∧ Has (L.sig R).kinds (CodeTy O R L) (kd p.1) w)
+    {ps : List Param} {b : Expr} (hfv : ∀ x, occurs_free x (.Lambda ps b) = true → ∃ p ∈ as, p.1 = x)
+    (hc : lamNeed R L kd as ps b = true) :
+    O.AdmitNeed R.program (.ClosureV ps b (.Env [] vs)) := by
+  by_cases hN : O.AdmitsAll R.program ∨ progPartial R.program = true
+  · exact hN.elim .inl fun h => .inr (.inl h)
+  simp only [lamNeed, Bool.or_eq_true, Bool.and_eq_true, List.all_eq_true, Bool.not_eq_true'] at hc
+  rcases hc with hc | ⟨hcap, hb⟩
+  · exact .inr (.inl (by simp [InputRead.program, hc, progPartial]))
+  refine .inr (.inr ?_)
+  simp only [noAsmV, Bool.or_eq_true, Bool.and_eq_true]
+  refine .inr ⟨noAsm_mono (le_safeAll (safeIn_safeNames _)) hb, (noAsmFree_iff _ _ _).2 fun x v hx hs hv => ?_⟩
+  have hx' : occurs_free x (.Lambda ps b) = true := by simp [occurs_free, hx, hs]
+  obtain ⟨p, hp, rfl⟩ := hfv x hx'
+  obtain ⟨w, hw, hh⟩ := h p hp
+  rw [hw] at hv; cases hv
+  have hk := (hcap p hp).resolve_left (by simp [hx'])
+  simp only [capNeed, Bool.or_eq_true, Option.any_eq_true] at hk
+  rcases hk with ⟨T, hT, hF⟩ | hk
+  · exact noAsmV_of_fo hF (tcv_valTy (capVTy_typed hS hcl hT hh))
+  split at hk
+  swap
+  · cases hk
+  next g hkd =>
+  simp only [Bool.and_eq_true, Option.any_eq_true] at hk
+  obtain ⟨hg, T, hT, hF⟩ := hk
+  rw [hkd] at hh
+  cases hh with
+  | code hc =>
+    obtain ⟨T', hT', -, hty, -⟩ := hc
+    rw [hT] at hT'; cases hT'
+    exact admitNeed_or (admitNeed_of_typed hO hTW w [] (erase T) []
+      (by rw [Inox.QEquiv.resolveT_nil, erase_erase]; exact hF)
+      (open_type hTW (openAns_true hTW (by simp [Question.IsExt]) (hty hg [])))) hN
+
 /-- The lambdas of `lamValued` are of their types. -/
 theorem lamValued_typed [FunTyping] {O : Oracle} (hO : O.Sound) (hRsp : O.Respects) {R : InputRead}
     {L : Link} (hTW : O.TypingWF R.program) (hcl : L.CloSorts R (L.cloSorts R))
@@ -413,14 +493,19 @@ theorem lamValued_typed [FunTyping] {O : Oracle} (hO : O.Sound) (hRsp : O.Respec
     (htcv : TCV O R.program (.FunctionType Ts U) (.ClosureV ps b (.Env [] vs))) (E : List Binding) :
     O.has_type R.program (.Env [] E) (.ClosureV ps b (.Env [] vs)) (.FunctionType Ts U) = true := by
   simp only [lamValued, Bool.and_eq_true] at hc
-  obtain ⟨⟨⟨hS, hT, hU⟩, hfv⟩, hb⟩ := hc
+  obtain ⟨⟨⟨⟨hS, hT, hU⟩, hfv⟩, hb⟩, hnd⟩ := hc
   obtain ⟨hΓ, hbd⟩ := capTys_typed hcl hS h
   exact hTW.detC _ _ (typedAs_clo hO hRsp hTW hW (gtOf_ok R.program (.Lambda ps b)) hV 200 tyAgree_nil
     hb (by rw [erase, ebeqs_sound hT, ebeq_sound hU]) hΓ
     (fun x hx => by
       have hs := List.all_eq_true.mp hfv x (fvE_sound _ hx)
       exact ⟨hbd x, fun _ => hs⟩)
-    (capFuns_vals hO hTW h) (capTyped_ok hTW h) htcv E)
+    (capFuns_vals hO hTW h) (capTyped_ok hTW h) htcv
+    (lamNeed_ok hO hTW hcl hS h (fun x hx => by
+      obtain ⟨T, hT⟩ := Option.isSome_iff_exists.mp (List.all_eq_true.mp hfv x (fvE_sound _ hx))
+      obtain ⟨p, hp, he⟩ := List.mem_filterMap.mp (ibVarTy_pair hT)
+      obtain ⟨U, -, he⟩ := Option.map_eq_some_iff.mp he
+      cases he; exact ⟨p, hp, rfl⟩) hnd) E)
 
 /-- The applications of the lambdas of `lamRuns` have values. -/
 theorem lamRuns_det [FunTyping] {O : Oracle} (hO : O.Sound) (hRsp : O.Respects) {R : InputRead}

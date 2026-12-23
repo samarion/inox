@@ -127,7 +127,7 @@ theorem linkedWhy_sound {certificate input : Logos.Sexp} {checked : Checked} {r 
     · obtain ⟨r', hr', h⟩ := List.any_eq_true.mp (arm_isSome h)
       obtain ⟨starts, -, rfl⟩ := List.mem_map.mp hr'
       simp only [linkedCheck, Bool.and_eq_true] at h
-      have hPL := h.2.2
+      have hPL := h.1.2.2
       simp only [perLinkOk, on, ite_true, perLinkCheck, Bool.and_eq_true] at hPL
       have ht := hPL.1.1.1.1.1
       rwa [addVarsL_total, (addParts_same _ _).2.1] at ht
@@ -301,7 +301,8 @@ theorem lamCloCheck_interps (R : InputRead) (is : List Interpretation) :
   simp only [cloOf_interps, cloSet_interps]
 
 /-- The arms of the input alone. -/
-theorem inputWhy_sound {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) (hTW : ∀ P, O.TypingWF P)
+theorem inputWhy_sound {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.Respects)
+    (hTW : ∀ P, O.TypingWF P)
     {certificate : Logos.Sexp} (h : (inputWhy certificate).isSome = true) {R0 : InputRead}
     (hR0 : readInput certificate = .ok R0) :
     ∀ (is : List Interpretation) vs, ¬ InputSolution O { R0 with interps := is } vs := by
@@ -310,7 +311,7 @@ theorem inputWhy_sound {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) (hTW : 
   rw [hR0] at h
   simp only at h
   rcases isSome_orElse h with h | h
-  · exact no_input_solution_of_false hO (hTW _) (R := { R0 with interps := is }) (arm_isSome h)
+  · exact no_input_solution_of_false hO hRsp (hTW _) (R := { R0 with interps := is }) (arm_isSome h)
   rcases isSome_orElse h with h | h
   · exact Inox.LamInput.no_input_solution_lamExt hO hEC (R := { R0 with interps := is }) (arm_isSome h)
   rcases isSome_orElse h with h | h
@@ -339,8 +340,8 @@ theorem inputSolutionWhy_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Ext
     rcases isSome_orElse h with h | h
     · obtain ⟨⟨tups, fns⟩, _, h⟩ := isSome_findSome? h
       exact hintedWhy_sound sound hty hO hEC hRsp hTW hAccept hRes h hR is hit vs hc
-    · exact inputWhy_sound hO hEC hTW h hR is vs
-  · exact inputWhy_sound hO hEC hTW h hR is vs
+    · exact inputWhy_sound hO hEC hRsp hTW h hR is vs
+  · exact inputWhy_sound hO hEC hRsp hTW h hR is vs
 
 /-- The input that a certificate reads has no solution where `certify` holds of it: no values of
 its variables, of their types, make its constraints hold in its program, whatever the
@@ -393,7 +394,7 @@ theorem certifyTotal_sound_noAsm (sound : LogosSound) (hty : Inox.Extend.LogosTy
     ∀ (is : List Interpretation), InputRead.InterpsTyped noAsmOracle { R with interps := is } →
       ∀ vs, ¬ InputSolution noAsmOracle { R with interps := is } vs :=
   certifyTotal_sound sound hty noAsmOracle_sound noAsmOracle_extCoherent noAsmOracle_respects
-    noAsmOracle_typingWF (fun P _ ht => noAsmOracle_typesDet (by
+    noAsmOracle_typingWF (fun P _ ht => noAsmOracle_typesDetR (by
       obtain ⟨_, _, _, _, _, ft⟩ := P
       cases ft <;> simp_all [Joined.totalFns, progPartial])) h hR
 

@@ -1,7 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Admitting
 import Inox.Joined.NoAsmEquiv
-import Inox.Joined.NoAsmTypesDet
+import Inox.Joined.NoAsmKnown
 
 /-!
 # The oracle of the closures without assumptions
@@ -57,10 +57,16 @@ theorem noAsmOracle_extCoherent : noAsmOracle.ExtCoherent := admitting_extCohere
 
 theorem noAsmOracle_respects : noAsmOracle.Respects := admitting_respects noAsmA_ev
 
-/-- The oracle determines the types of the closures that it admits where functions are total. -/
-theorem noAsmOracle_typesDet {P : Program} (hP : progPartial P = false) : TypesDet noAsmOracle P :=
-  typesDet_noAsm noAsmOracle_sound fun t v => by
+/-- The oracle determines the types of the closures that it admits where functions are total, at
+the types of functions of `knR`. -/
+theorem noAsmOracle_typesDetR {P : Program} (hP : progPartial P = false) :
+    TypesDetR noAsmOracle P :=
+  typesDetR_noAsm noAsmOracle_sound fun t v => by
     show noAsmA P t v = _
     simp [noAsmA, hP]
+
+/-- The oracle determines the types of the closures that it admits where functions are total. -/
+theorem noAsmOracle_typesDet {P : Program} (hP : progPartial P = false) : TypesDet noAsmOracle P :=
+  (noAsmOracle_typesDetR hP).det
 
 end Inox.Joined

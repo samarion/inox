@@ -74,7 +74,8 @@ theorem guardUp_ek {G : Graph} {O : Oracle} (hO : O.Sound) {Ps P : Program} (hTW
     (fun s Us hd _ => by simpa only [elK] using hdE s Us _ (ekOf_dom hnm hd)) hE.1
     (fun c s tps ks hks hs => keysFos_of_el (hE.2 _ _ _ _ hks hs)) (ekOf_kA hnm hk) hm
     (Nat.lt_succ_self _) hwt hvk hc
-  refine ⟨v, hTW.not_false (q := .has_type Ps E0 v T) ?_, ek_has hDt hk hof, hvw⟩
+  suffices h : O.has_type Ps E0 v T = true from
+    ⟨v, hTW.not_false (q := .has_type Ps E0 v T) h, ek_has hDt hk hof, hvw, fun _ => h⟩
   obtain ⟨tys0, vars⟩ := E0
   simp only [env_types] at hE0
   subst hE0

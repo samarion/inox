@@ -415,6 +415,211 @@ theorem inlE_le (hO : O.Sound) {fs : List FunDef}
     le_step (ih _ (by omega) hb hnm hS)
     exact Le.refl _
 
+/-- As `lets_le`, the other way around. -/
+theorem lets_ge {t1 t2 : List TypeBinding} {v1 : List Binding} {σ : List (Id × Id)} {e' : Expr} :
+    ∀ {es es' : List Expr} {ys : List Id} {v2 : List Binding} {k : List Value → Result Value},
+      es.length = es'.length →
+      ys.length = es'.length → SameVars σ v1 v2 → (∀ y ∈ ys, y ∉ σ.map Prod.snd) →
+      (∀ p ∈ es.zip es', ∀ v2, SameVars σ v1 v2 →
+        Le (fevalA A noGraph O P m (.Env t2 v2) p.2) (fevalA A noGraph O P n (.Env t1 v1) p.1)) →
+      (∀ vs, vs.length = ys.length →
+        Le (fevalA A noGraph O P m (.Env t2 (bindNames ys vs v2)) e') (k vs)) →
+      Le (fevalA A noGraph O P m (.Env t2 v2) (argLets ys es' e'))
+        (match feval_listA A noGraph O P n (.Env t1 v1) es with
+        | .Ok vs => k vs | .Stuck => .Stuck | .OutOfFuel => .OutOfFuel)
+  | [], [], [], v2, _, _, _, _, _, _, hk => by
+    simp only [feval_listA, argLets]
+    exact hk [] rfl
+  | [], [], _ :: _, _, _, _, hl, _, _, _, _ => by simp at hl
+  | [], _ :: _, _, _, _, hl, _, _, _, _, _ => by simp at hl
+  | _ :: _, [], _, _, _, hl, _, _, _, _, _ => by simp at hl
+  | _ :: _, _ :: _, [], _, _, _, hl, _, _, _, _ => by simp at hl
+  | e :: es, a :: es', y :: ys, v2, k, hl, hl', hS, hf, he, hk => by
+    rw [feval_listA, argLets, fevalA]
+    rcases he (e, a) (by simp) v2 hS with h | h
+    · simp only at h; rw [h]; exact .inl rfl
+    · simp only at h; rw [h]
+      cases hv : fevalA A noGraph O P m (.Env t2 v2) a with
+      | Stuck => exact Le.refl _
+      | OutOfFuel => exact Le.refl _
+      | Ok v =>
+        have := lets_ge (t1 := t1) (t2 := t2) (v1 := v1) (σ := σ) (e' := e') (k := fun vs => k (v :: vs))
+          (es := es) (es' := es') (ys := ys) (v2 := .Binding y v :: v2) (by simpa using hl)
+          (by simpa using hl') (hS.bind (hf y (by simp)) v)
+          (fun z hz => hf z (List.mem_cons_of_mem _ hz))
+          (fun p hp => he p (by simp [hp])) (fun vs hvs => hk (v :: vs) (by simp [hvs]))
+        simp only [env_bind]
+        cases hvs : feval_listA A noGraph O P n (.Env t1 v1) es with
+        | Ok vs => rw [hvs] at this; exact this
+        | Stuck => rw [hvs] at this; exact this
+        | OutOfFuel => rw [hvs] at this; exact this
+
+theorem mem_zip_swap {α β : Type} {xs : List α} {ys : List β} {p : β × α} (h : p ∈ ys.zip xs) :
+    (p.2, p.1) ∈ xs.zip ys := by
+  obtain ⟨i, hi, he⟩ := List.mem_iff_getElem.mp h
+  rw [List.getElem_zip] at he
+  subst he
+  exact List.mem_iff_getElem.mpr ⟨i, by
+    rw [List.length_zip] at hi ⊢; omega, by simp⟩
+
+set_option maxHeartbeats 1000000 in
+/-- The expression of `inlE` evaluates as the one that it is of, with the fuel of the calls that it has
+as bodies. -/
+theorem inlE_ge (hO : O.Sound) {fs : List FunDef}
+    (hP : ∃ cs ss is eq ft, P = .Program fs cs ss is eq ft) {keep : Id → Bool} :
+    ∀ (d s : Nat) (e : Expr), sizeOf e < s → ∀ {σ : List (Id × Id)} {e' : Expr},
+      inlE fs keep d σ e = some e' → ∀ {n m : Int}, 0 ≤ m → m + d ≤ n → ∀ {t1 t2 : List TypeBinding}
+        {v1 v2 : List Binding}, SameVars σ v1 v2 →
+        Le (fevalA A noGraph O P m (.Env t2 v2) e') (fevalA A noGraph O P n (.Env t1 v1) e) := by
+  intro d
+  induction d using Nat.strongRecOn with
+  | ind d ihd =>
+  intro s
+  induction s with
+  | zero => intro e h; omega
+  | succ s ih =>
+  intro e hs σ e' h n m hm0 hnm t1 t2 v1 v2 hS
+  have hl : ∀ {es es' : List Expr}, sizeOf es < s → inlL fs keep d σ es = some es' →
+      ∀ p ∈ es.zip es', ∀ v2, SameVars σ v1 v2 →
+        Le (fevalA A noGraph O P m (.Env t2 v2) p.2) (fevalA A noGraph O P n (.Env t1 v1) p.1) := by
+    intro es es' hes hi p hp v2 hS
+    have := List.sizeOf_lt_of_mem (List.of_mem_zip hp).1
+    exact ih p.1 (by omega) (inlL_zip hi p hp) hm0 hnm hS
+  have hmn : m ≤ n := by omega
+  have hve : ∀ a b, Inox.Bridge.VeLe O P m n a b := Inox.Bridge.value_eq_mono_all hO hmn
+  cases e <;> simp only [inlE, Option.map_eq_some_iff, Option.bind_eq_some_iff, reduceCtorEq,
+    Option.some.injEq] at h
+  case Variable x =>
+    obtain ⟨y, hy, rfl⟩ := h
+    rw [fevalA, fevalA]
+    simp only [env_vars]
+    rw [hS x y hy]
+    exact Le.refl _
+  case FunctionInvocation f tps es =>
+    simp only [Expr.FunctionInvocation.sizeOf_spec] at hs
+    split at h
+    · cases h
+    next es' hes =>
+    have hlen := inlL_length hes
+    have hz := hl (by omega) hes
+    split at h
+    · split at h
+      · next ht =>
+        cases h
+        obtain rfl : tps = [] := by simpa using ht
+        rw [fevalA, fevalA]
+        le_step (inl_list_le hlen.symm fun p hp => hz _ (mem_zip_swap hp) v2 hS)
+        simp only [env_types]
+        rw [call_tenv f t1 t2]
+        exact fcall_mono_all hO hmn _ _ _ _
+      · cases h
+    · split at h
+      · next d f0 tparams ps pts rt body hf =>
+        split at h
+        · next hps =>
+          split at h
+          · next ys hys =>
+            obtain ⟨b', hb', rfl⟩ := Option.map_eq_some_iff.mp h
+            obtain ⟨hn, hfr, hyl⟩ := argNames_spec hys
+            rw [fevalA]
+            refine lets_ge hlen (hyl.trans hps) hS hfr hz ?_
+            intro vs hvs
+            have h0 : ¬ n ≤ 0 := by push_cast at hnm; omega
+            · obtain ⟨cs, ss, is, eq, ft, rfl⟩ := hP
+              rw [fcallA, dite_eq_right_of_eq_false (eq_false h0)]
+              simp only [hf, env_types]
+              cases hbs : bind_all ps vs with
+              | Ok bs =>
+                exact ihd d (Nat.lt_succ_self d) _ body (Nat.lt_succ_self _) hb' hm0 (by push_cast at hnm; omega)
+                  (bindNames_params hn hyl.symm hbs)
+              | Stuck =>
+                exact absurd hbs (by
+                  obtain ⟨bs, h⟩ := bind_all_some (hvs.trans hyl).symm
+                  rw [h]; simp)
+              | OutOfFuel =>
+                exact absurd hbs (by
+                  obtain ⟨bs, h⟩ := bind_all_some (hvs.trans hyl).symm
+                  rw [h]; simp)
+          · cases h
+        · cases h
+      · cases h
+  case And es =>
+    simp only [Expr.And.sizeOf_spec] at hs
+    obtain ⟨es', hes, rfl⟩ := h
+    rw [fevalA, fevalA]
+    exact inl_and_le (inlL_length hes).symm fun p hp =>
+      hl (by omega) hes _ (mem_zip_swap hp) v2 hS
+  case Or es =>
+    simp only [Expr.Or.sizeOf_spec] at hs
+    obtain ⟨es', hes, rfl⟩ := h
+    rw [fevalA, fevalA]
+    exact inl_or_le (inlL_length hes).symm fun p hp =>
+      hl (by omega) hes _ (mem_zip_swap hp) v2 hS
+  case IfExpr c a b =>
+    simp only [Expr.IfExpr.sizeOf_spec] at hs
+    obtain ⟨c', hc, a', ha, b', hb, rfl⟩ := h
+    rw [fevalA, fevalA]
+    le_step (inl_bool_le (ih c (by omega) hc hm0 hnm hS))
+    split
+    · exact ih a (by omega) ha hm0 hnm hS
+    · exact ih b (by omega) hb hm0 hnm hS
+  case IntegerLiteral => subst h; rw [fevalA, fevalA]; exact Le.refl _
+  case BooleanLiteral => subst h; rw [fevalA, fevalA]; exact Le.refl _
+  case StringLiteral => subst h; rw [fevalA, fevalA]; exact Le.refl _
+  case BVLiteral => subst h; rw [fevalA, fevalA]; exact Le.refl _
+  case ADTSelector a f =>
+    simp only [Expr.ADTSelector.sizeOf_spec] at hs
+    obtain ⟨a', ha, rfl⟩ := h
+    rw [fevalA, fevalA]
+    le_step (ih a (by omega) ha hm0 hnm hS)
+    exact Le.refl _
+  case IsConstructor a c =>
+    simp only [Expr.IsConstructor.sizeOf_spec] at hs
+    obtain ⟨a', ha, rfl⟩ := h
+    rw [fevalA, fevalA]
+    le_step (ih a (by omega) ha hm0 hnm hS)
+    exact Le.refl _
+  case Not a =>
+    simp only [Expr.Not.sizeOf_spec] at hs
+    obtain ⟨a', ha, rfl⟩ := h
+    rw [fevalA, fevalA]
+    le_step (inl_bool_le (ih a (by omega) ha hm0 hnm hS))
+    exact Le.refl _
+  case Equals a b =>
+    simp only [Expr.Equals.sizeOf_spec] at hs
+    obtain ⟨a', ha, b', hb, rfl⟩ := h
+    rw [fevalA, fevalA]
+    le_step (ih a (by omega) ha hm0 hnm hS)
+    le_step (ih b (by omega) hb hm0 hnm hS)
+    le_step (hve _ _)
+    exact Le.refl _
+  case Implies a b =>
+    simp only [Expr.Implies.sizeOf_spec] at hs
+    obtain ⟨a', ha, b', hb, rfl⟩ := h
+    rw [fevalA, fevalA]
+    le_step (inl_bool_le (ih a (by omega) ha hm0 hnm hS))
+    split
+    · le_step (inl_bool_le (ih b (by omega) hb hm0 hnm hS))
+      exact Le.refl _
+    · exact Le.refl _
+  case Assume a b =>
+    simp only [Expr.Assume.sizeOf_spec] at hs
+    obtain ⟨a', ha, b', hb, rfl⟩ := h
+    rw [fevalA, fevalA]
+    le_step (inl_bool_le (ih a (by omega) ha hm0 hnm hS))
+    split
+    · exact ih b (by omega) hb hm0 hnm hS
+    · exact Le.refl _
+  all_goals
+    obtain ⟨a', ha, b', hb, rfl⟩ := h
+    simp only [Expr.Plus.sizeOf_spec, Expr.Minus.sizeOf_spec, Expr.Times.sizeOf_spec,
+      Expr.LessThan.sizeOf_spec, Expr.GreaterThan.sizeOf_spec, Expr.LessEquals.sizeOf_spec,
+      Expr.GreaterEquals.sizeOf_spec] at hs
+    rw [fevalA, fevalA]
+    le_step (ih _ (by omega) ha hm0 hnm hS)
+    le_step (ih _ (by omega) hb hm0 hnm hS)
+    exact Le.refl _
+
 /-- The body `b` of a function of the parameters `params`, in which the calls of functions of `fs` but
 for those that `keep` accepts are their bodies (`inlE`), if it is one that `inlE` reads. -/
 def inlBody (fs : List FunDef) (keep : Id → Bool) (params : List Id) (b : Expr) : Expr :=
@@ -430,21 +635,26 @@ theorem lookup_diag {xs : List Id} {x y : Id} (h : (xs.map fun x => (x, x)).look
     · next hx => cases h; exact (eq_of_beq hx).symm
     · exact ih h
 
-/-- Where `b1` stands for the body of a function of a program without partial functions, so does it with
-its calls inlined. -/
+/-- Where `b1` stands for the body of a function, so does it with its calls inlined. -/
 theorem inlBody_to (hO : O.Sound) {S : LSig} {params ps : List Id} {ks : List LK} {k : LK}
     {b b1 : Expr} {fs : List FunDef} (hP : ∃ cs ss is eq ft, P = .Program fs cs ss is eq ft)
-    (keep : Id → Bool) (hN : S.isPartial = false) (h : BodyTo noGraph O P S params ks k b b1) :
+    (keep : Id → Bool) (h : BodyTo noGraph O P S params ks k b b1) :
     BodyTo noGraph O P S params ks k b (inlBody fs keep ps b1) := by
   unfold inlBody
   cases hi : inlE fs keep 20 (ps.map fun x => (x, x)) b1 with
   | none => exact h
   | some b2 =>
     intro A hA hl hK Cd tys vs bs hv hb fuel
-    obtain ⟨h1, -⟩ := h A hA hl hK Cd tys vs bs hv hb fuel
+    obtain ⟨h1, h2⟩ := h A hA hl hK Cd tys vs bs hv hb fuel
     have hle := inlE_le (A := A) hO hP 20 _ b1 (Nat.lt_succ_self _) hi (Int.le_refl fuel)
       (t1 := tys) (t2 := tys) (v1 := bs) (v2 := bs) fun x y hxy => by rw [lookup_diag hxy]
     exact ⟨fun v hv => let ⟨v1, hv1, hs⟩ := h1 v hv; ⟨v1, hle.ok hv1, hs⟩,
-      fun hp => by rw [hN] at hp; cases hp⟩
+      fun hp => ⟨fun hs => hle.stuck ((h2 hp).1 hs), fun h0 hf => ?_⟩⟩
+    have hge := inlE_ge (A := A) hO hP 20 _ b1 (Nat.lt_succ_self _) hi h0
+      (Int.le_refl (fuel + (20 : Nat))) (t1 := tys) (t2 := tys) (v1 := bs) (v2 := bs)
+      fun x y hxy => by rw [lookup_diag hxy]
+    obtain ⟨m, hm, hr⟩ := ((h A hA hl hK Cd tys vs bs hv hb (fuel + (20 : Nat))).2 hp).2
+      (by omega) (by rw [hge.resolve_left hf]; exact hf)
+    exact ⟨m, hm, hr⟩
 
 end Inox.Joined
