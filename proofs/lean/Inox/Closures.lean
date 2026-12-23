@@ -2533,6 +2533,9 @@ theorem facts_mono (hO : O.Sound) {n m : Int} (hnm : n ≤ m) {env : Env} {Fs : 
     exact ⟨w, hw, (Inox.FMono.feval_mono_all hO hnm v env).ok he⟩
   | prim x => exact this
   | typed x T => exact this
+  | outer e => exact (Inox.FMono.feval_mono_all hO hnm e env).ok this
+  | kinded K x k => exact this
+  | boolFn f => exact this
 
 theorem gholds_mono (hO : O.Sound) {n m : Int} (hnm : n ≤ m) {env : Env} {G : List (Id × Expr)}
     (h : GHolds (O := O) (P := P) G n env) : GHolds (O := O) (P := P) G m env := by
@@ -4570,7 +4573,7 @@ theorem ruleV_sound {fns : List FunDef}
       · simp only [Bool.or_eq_true, Bool.and_eq_true] at hc
         rcases hc with (((((hc | hc) | ⟨_, hc⟩) | ⟨_, hc⟩) | ⟨_, hc⟩) | ⟨_, hc⟩)
         · exact refinesG_of (refinesX_of (ruleCheck_refines hO ⟨fns, is, eqm, _, hP⟩ hc))
-        · exact refinesG_of (refinesX_of (Inox.Steps.stepCheck_refines hO hc))
+        · exact refinesG_of (refinesX_of (Inox.Steps.stepCheck_refines hO Inox.FLocal.asmC_local hc))
         · rcases hc with (hc | hc) | hc
           · exact refinesG_of (callCheck_refinesX hO hEq hP hc)
           · intro fuel env v _ _ hv
@@ -4594,7 +4597,7 @@ theorem ruleV_sound {fns : List FunDef}
         · have hr' : Refines O P Fs t s.result := by
             rcases hr with hr | hr
             · exact ruleCheck_refines hO ⟨fns, is, eqm, _, hP⟩ hr
-            · exact Inox.Steps.stepCheck_refines hO hr
+            · exact Inox.Steps.stepCheck_refines hO Inox.FLocal.asmC_local hr
           exact stuckG_of_eq (revCheck_equiv hP hr' hq)
     · cases ht
   · cases ht
@@ -4619,7 +4622,7 @@ theorem stepV_refines {fns : List FunDef}
         cases ht
         rcases Bool.or_eq_true_iff.mp hc with hc | hc
         · exact ruleCheck_refines hO ⟨fns, is, eqm, _, hP⟩ hc
-        · exact Inox.Steps.stepCheck_refines hO hc
+        · exact Inox.Steps.stepCheck_refines hO Inox.FLocal.asmC_local hc
       · cases ht
     · intro Fs t t' ht hq
       split at ht
@@ -4628,7 +4631,7 @@ theorem stepV_refines {fns : List FunDef}
         have hr : Refines O P Fs t s.result := by
           rcases Bool.or_eq_true_iff.mp hc with hc | hc
           · exact ruleCheck_refines hO ⟨fns, is, eqm, _, hP⟩ hc
-          · exact Inox.Steps.stepCheck_refines hO hc
+          · exact Inox.Steps.stepCheck_refines hO Inox.FLocal.asmC_local hc
         exact revCheck_equiv hP hr hq
       · cases ht
   · split at h

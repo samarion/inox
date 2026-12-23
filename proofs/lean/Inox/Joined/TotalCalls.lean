@@ -326,7 +326,7 @@ given that the calls of `J` have values where their guards hold. -/
 def totalApps (R : InputRead) (r : TermSteps) (L : Link) (C : List SmtTerm)
     (J : List (SmtTerm × SmtTerm)) : List (SmtTerm × SmtTerm) :=
   if R.total && !C.isEmpty && realFreeB (dataOf r) then
-    let ts := typedAll R r L J
+    let ts := typedAll R r L J [] [] []
     let known := ts.filterMap fun (G, t) => if G.isEmpty then some t else none
     (ts.flatMap fun (G, t) => totalAt R r L known C G t).eraseDups
   else []
@@ -357,7 +357,7 @@ theorem argsTyped_ok (hty : LogosTyping) {D : List Data} (hD : DataOk D) (hrf : 
 /-- The calls of `totalApps` have values where their guards hold. -/
 theorem inv_totalApps (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program)
     (hty : LogosTyping) (hsrc : sourceCheck r = true)
-    (hK : ∀ c d c', (L.sig R).ctors c = some c' → (L.sig R).ctors d = some c' → c = d)
+    (hK : ∀ c d c', (L.sig R).cmap c = some c' → (L.sig R).cmap d = some c' → c = d)
     (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L)) {env : Env} {M : SmtModel}
     (hG : Inox.Rules.TysGraph G (dataOf r) O R.program (L.sig R).cmap
       (L.fnCodes O (linkCd O R.program) R (codesT O R.program (linkCd O R.program))) L.tys)
@@ -372,9 +372,11 @@ theorem inv_totalApps (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.pro
     {J : List (SmtTerm × SmtTerm)}
     (hJ : Inv G O (linkProgram R r L) (dataOf r) (sigsR r) M J) (C : List SmtTerm) :
     Inv G O (linkProgram R r L) (dataOf r) (sigsR r) M (totalApps R r L C J) := by
-  have hall := typedAll_ok hO hTW hty hsrc hK hP hG hL hV hM hsat hJ
+  have hall := typedAll_ok hO hTW hty hsrc hK hP hG hL hV hM hsat hJ (B := []) (ls := []) (ws := [])
+    (fun _ h => absurd h List.not_mem_nil) (fun _ h => absurd h List.not_mem_nil)
+    (fun _ h => absurd h List.not_mem_nil)
   have hk : RefsHold (dataOf r) O R.program (L.sig R).cmap (codesT O R.program (linkCd O R.program))
-      (linkCT O (linkCd O R.program) R L) M ((typedAll R r L J).filterMap fun (G, t) =>
+      (linkCT O (linkCd O R.program) R L) M ((typedAll R r L J [] [] []).filterMap fun (G, t) =>
         if G.isEmpty then some t else none) := by
     intro t ht
     obtain ⟨⟨G0, t0⟩, h0, he⟩ := List.mem_filterMap.mp ht
@@ -389,7 +391,7 @@ theorem inv_totalApps (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.pro
   have hb : ∀ n, RecOk (dataOf r) O R.program (L.sig R).cmap (codesT O R.program (linkCd O R.program))
       (linkCT O (linkCd O R.program) R L) M (build (linkBuild R r L) n) :=
     build_ok (c := linkBuild R r L) hO hTW hty hsat.1 hD (fkOf_ok false _) hpr (cmpTy_ok hO hTW)
-      (linkBuild_key hO hTW hL.ctorInj) hG fnCodes_le hL.consts (hM.1 1)
+      (linkBuild_key hO hTW hL.typed.inj.1) hG fnCodes_le hL.consts (hM.1 1)
   rintro ⟨gd, c⟩ hq hgd
   unfold totalApps at hq
   split at hq

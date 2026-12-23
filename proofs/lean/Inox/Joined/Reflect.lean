@@ -406,6 +406,13 @@ def reflB (S : LSig) (K : Id → Bool) (F F' : Id → Option (List Id × Expr)) 
       match S.apps g with
       | some (ks, _) => re Γ f f' && lc Γ f f' (.code g) && args Γ es es' ks && K g
       | none => false
+    | .Application (.Variable x) es, .Application f' es' =>
+      match Γ x with
+      | some (_, .fn h m) => match S.apps h with
+        | some (ks, _) => re Γ (.Variable x) f' && lc Γ (.Variable x) f' (.fn h m) &&
+            args Γ es es' ks && K h && decide (ks.length = m)
+        | none => false
+      | _ => false
     | _, _ => false
 
 section Sound
@@ -417,7 +424,8 @@ where their applications have values. -/
 def AppRefl (K : Id → Bool) (G : Graph) (O : Oracle) (Ps : Program) (S : LSig) (C : Codes) (Cd : Id → Value → Prop)
     (CT : DCodes) : Prop :=
   ∀ g ks k, S.apps g = some (ks, k) → K g = true → ∃ gg, G g = some gg ∧
-    ∀ w, Cd g w → ∀ w', VK S.cmap C (.code g) w w' CT →
+    ∀ w, Cd g w → ∀ w', (∀ ps b e, w = .ClosureV ps b e →
+      ∃ j B, w' = .IntV j ∧ codesAt CT g C j = some B ∧ B w) →
     ∀ vs vs', Has S.kinds Cd (.tuple ks) (.TupleV vs) → VKs S.cmap C ks vs vs' CT →
     ∀ r, gg (w' :: vs') = .Ok r → ∃ n v, fapply noGraph O Ps n w vs = .Ok v
 
@@ -838,9 +846,56 @@ theorem reflB_sound : ∀ (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : Ex
       split at hv
       · cases hv
       simp only [hgg] at hv
-      obtain ⟨m3, r, hr⟩ := hA w hc w' hKw vs vs' hH hK v hv
+      obtain ⟨m3, r, hr⟩ := hA w hc w' (fun ps b e hw => by
+        subst hw
+        obtain ⟨_, _, _, j, B, he, hw', hj, hB⟩ := vk_code_clo hKw
+        cases he
+        exact ⟨j, B, hw', hj, hB⟩) vs vs' hH hK v hv
       refine ⟨max m3 (max m1 m2), r, ?_⟩
       rw [fevalA, (feval_mono_all hO (show m2 ≤ max m3 (max m1 m2) by omega) f env).ok hw]
+      simp only [(Inox.FMono.le_eval_list fun a _ =>
+        feval_mono_all hO (show m1 ≤ max m3 (max m1 m2) by omega) a env).ok hvs]
+      exact (fapply_mono_all hO (Int.le_max_left _ _) w vs).ok hr
+    · -- an application of a function value that is lowered to a closure
+      next x es f' es' _ =>
+      split at h
+      swap
+      · cases h
+      next h0 m0 _ =>
+      split at h
+      swap
+      · cases h
+      next ks k0 hg =>
+      rw [Bool.and_eq_true, Bool.and_eq_true, Bool.and_eq_true, Bool.and_eq_true] at h
+      obtain ⟨⟨⟨⟨h1, h2⟩, ha⟩, hk⟩, hm0⟩ := h
+      have hm0 := of_decide_eq_true hm0
+      obtain ⟨m, v, hv⟩ := hv
+      rw [fevalA] at hv
+      split at hv
+      rotate_left
+      · cases hv
+      · cases hv
+      next w' hw' =>
+      split at hv
+      rotate_left
+      · cases hv
+      · cases hv
+      next vs' hvs' =>
+      obtain ⟨m1, vs, hvs, hl, hH, hK⟩ := argsV ha hvs'
+      obtain ⟨m2, w, hw⟩ := ih h1 hE ht ⟨_, _, hw'⟩
+      obtain ⟨hHw, hKw⟩ := low_rel hO hsim h2 hE ht hw hw'
+      cases hHw with
+      | fn hc =>
+      obtain ⟨gg, hgg, hA⟩ := hA h0 ks k0 hg hk
+      simp only [VK] at hKw
+      obtain ⟨j, qs, hr, rfl, hnd, hlen⟩ := hKw
+      rw [fapply_mkClo hgg hnd j (by have := vks_length hK; omega) (fapply_mkClo_fuel hv)] at hv
+      obtain ⟨m3, r, hr⟩ := hA w hc _ (fun ps b e hw => by
+        subst hw
+        cases hr with
+        | mk hj hB => exact ⟨_, _, rfl, hj, hB⟩) vs vs' hH hK v hv
+      refine ⟨max m3 (max m1 m2), r, ?_⟩
+      rw [fevalA, (feval_mono_all hO (show m2 ≤ max m3 (max m1 m2) by omega) _ env).ok hw]
       simp only [(Inox.FMono.le_eval_list fun a _ =>
         feval_mono_all hO (show m1 ≤ max m3 (max m1 m2) by omega) a env).ok hvs]
       exact (fapply_mono_all hO (Int.le_max_left _ _) w vs).ok hr
@@ -880,7 +935,7 @@ theorem relTs_of_reflB {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
     VKs (L.sig R).cmap (codesT O R.program cd) (Ts.map (paramKind L.τ (L.elemData R) L.fg (L.cg R))) xs us (linkCT O cd R L) →
     canonDs us = canonDs vs' →
     VKs (L.sig R).cmap (codesT O R.program cd) (Ts.map (paramKind L.τ (L.elemData R) L.fg (L.cg R))) vs vs' (linkCT O cd R L) →
-    List.Forall₂ (fun x T => TR O R.program (erase T) x x) xs Ts →
+    List.Forall₂ (fun x T => SelfT O R.program (erase T) x) xs Ts →
     RelTs (CSame O R.program) (erase_all Ts) xs vs
   | [], xs, vs, _, _, _, hx, hv, _, _, _, _ => by
     cases hx; cases hv; trivial
@@ -972,8 +1027,7 @@ theorem appRefl_link {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
   subst hks
   refine ⟨_, by simp only [appGraph, hT]; rfl, fun w hw w' hww vs vs' hH hV r hr => ?_⟩
   obtain ⟨ps, b, e, rfl⟩ := clo_of_code hw
-  obtain ⟨_, _, _, j, B, hwc, rfl, hj, hB⟩ := vk_code_clo hww
-  rw [← hwc] at hB
+  obtain ⟨j, B, rfl, hj, hB⟩ := hww ps b e rfl
   obtain ⟨T, hT', hp, -⟩ := hw
   cases hT.symm.trans hT'
   have hjT : TypedCodeOf O R.program cd (.FunctionType Ts U) (.ClosureV ps b e) j :=

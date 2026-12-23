@@ -393,6 +393,18 @@ captures, with the code of the closure in the environment of these values, as fo
   `wa` give, where these are function values: the results are the codes that these functions
   (`Link.resCode`) apply -/
   wr : List (Id × Id) := []
+  /-- the free functions of the query that say where the applications of codes of function values
+  fail, with the functions that apply these codes: the graph answers them by whether that of the
+  latter has no answer (`Inox.Joined.nfGraph`) -/
+  nf : List (Id × Id) := []
+
+/-- The graph answers the function `g` by an uninterpreted function (`Link.gf`) or as the failures of
+applications (`Link.nf`). -/
+def Link.own (L : Link) (g : Id) : Bool := L.gf.any (·.2 == g) || L.nf.any (·.1 == g)
+
+theorem Link.own_false {L : Link} {g : Id} (h : L.own g = false) :
+    (∀ p ∈ L.gf, p.2 ≠ g) ∧ ∀ p ∈ L.nf, p.1 ≠ g := by
+  simpa [Link.own] using h
 
 /-- A quantifier of the query quantifies over the function values of the erased type `T`. -/
 def Link.qfTy (L : Link) (T : Ty) : Bool := L.qf.any (tyEq 100 · T)
@@ -762,7 +774,7 @@ of the input. The source of a counterexample instance's template defines the lit
 with the parameters of its template after the first in place of those of the quantifier, in
 order, and the `Instance` rule of kind `counterexample` binds them to variables of the query, which
 Logos reads as `logosNames` gives. The link is a guess, which the checks refute if it is wrong
-(`no_input_solution`), so that nothing here is trusted. -/
+(`no_input_solution_rules`), so that nothing here is trusted. -/
 def readWitnesses (certificate : Sexp) (checked : Checked) : List (Id × Id) :=
   let templates := (sectionOf certificate "templates").filterMap fun
     | .expr (.atom i :: .expr (.atom "params" :: ps) :: s :: _) =>
@@ -1698,6 +1710,25 @@ theorem refChainB_kept : ∀ {T b : Ty} {rs : List (Id × Expr)}, refChainB T = 
       · next hk => cases h; exact hk
       · cases h
 
+/-- A chain of refinements of a type of `keptTy` isn't of function values. -/
+theorem refChainB_isFnTy {T b : Ty} {rs : List (Id × Expr)} (h : refChainB T = some (b, rs)) :
+    isFnTy T = false := by
+  have key : ∀ (n : Nat) (T b : Ty) (rs : List (Id × Expr)), sizeOf T ≤ n →
+      refChainB T = some (b, rs) → isFnTy T = false := by
+    intro n
+    induction n with
+    | zero => intro T; cases T <;> simp
+    | succ n ih =>
+      intro T b rs hn h
+      cases T <;> first
+        | rfl
+        | (simp [refChainB, keptTy] at h; done)
+        | (rename_i y t p
+           simp only [refChainB, Option.map_eq_some_iff] at h
+           obtain ⟨⟨b', rs'⟩, h', -⟩ := h
+           exact ih t b' rs' (by simp at hn; omega) h')
+  exact key _ T b rs (Nat.le_refl _) h
+
 /-- The type of a typing symbol of `L.tys` for a chain of refinements of a type of `keptTy`, at the
 kind of that type. -/
 def tysKept : Option (Id × LK × Ty) → Option Ty
@@ -1796,6 +1827,7 @@ def Link.sig (L : Link) (R : InputRead) : LSig where
     | .Ok (.FunDef f0 tps _ _ _ _) => if f0 = f then some tps else none
     | _ => none
   urefs := L.ur
+  nf f := (L.nf.find? (·.1 == f)).map (·.2)
   rfuns f := match L.rf.contains f, L.φ.lookup f, R.sigs.lookup f with
     | true, some g, some (ks, k) =>
       some (g, (L.fpKinds f (L.instKinds R f ks k).1, (L.instKinds R f ks k).2))

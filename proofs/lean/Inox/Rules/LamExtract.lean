@@ -1108,13 +1108,13 @@ theorem holds_witnessB (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
       ∃ n v, feval G O P n env q = .Ok v)
     (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
     (halls : AllsOk G O P D S Γ env (pathsOf r).alls)
-    {X : List SmtTerm}
-    (hX : ∀ M, Intended G O P D S Γ env r M → Satisfies M (extend r.base r.fresh) →
+    {K : SmtModel → Prop} {X : List SmtTerm}
+    (hX : ∀ M, Intended G O P D S Γ env r M → K M → Satisfies M (extend r.base r.fresh) →
       ∀ c ∈ X, __smtx_model_eval M c = SmtValue.Boolean true)
     {t : Term} (h : witnessB r X t = true) {assums : List Term}
     (hsub : extend r.base r.fresh ⊆ assums) :
-    Holds (Intended G O P D S Γ env r) assums t := by
-  intro M hM hsat
+    Holds (fun M => Intended G O P D S Γ env r M ∧ K M) assums t := by
+  intro M ⟨hM, hKM⟩ hsat
   unfold witnessB at h
   dsimp only at h
   rw [Bool.and_eq_true, decide_eq_true_eq] at h
@@ -1141,7 +1141,7 @@ theorem holds_witnessB (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
     · exact dispatchedTrueIn_sound hty hM hsub hsat hK hprem hdt
     · obtain ⟨wc, hwcm, hwch⟩ := List.any_eq_true.mp hwc
       have hwcEval : __smtx_model_eval M wc = SmtValue.Boolean true :=
-        hX M hM ⟨hsat.1, fun u hu => hsat.2 u (hsub hu)⟩ wc hwcm
+        hX M hM hKM ⟨hsat.1, fun u hu => hsat.2 u (hsub hu)⟩ wc hwcm
       cases himpwc : asImp wc with
       | some pc =>
         rcases pc with ⟨wcPrem, wcConc⟩
@@ -1176,16 +1176,16 @@ theorem holds_extraRulesB (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
       ∃ n v, feval G O P n env q = .Ok v)
     (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
     (halls : AllsOk G O P D S Γ env (pathsOf r).alls)
-    {X : List SmtTerm}
-    (hX : ∀ M, Intended G O P D S Γ env r M → Satisfies M (extend r.base r.fresh) →
+    {K : SmtModel → Prop} {X : List SmtTerm}
+    (hX : ∀ M, Intended G O P D S Γ env r M → K M → Satisfies M (extend r.base r.fresh) →
       ∀ c ∈ X, __smtx_model_eval M c = SmtValue.Boolean true)
     {t : Term} (h : extraRulesB r X t = true) {assums : List Term}
     (hsub : extend r.base r.fresh ⊆ assums) :
-    Holds (Intended G O P D S Γ env r) assums t := by
+    Holds (fun M => Intended G O P D S Γ env r M ∧ K M) assums t := by
   simp only [extraRulesB, Bool.or_eq_true] at h
   rcases h with (h | h) | h
-  · exact holds_dispatchedB hO hTW hty hS hP hEnv hnd hbase hE halls h hsub
-  · exact holds_sameLambdaB hO hTW hty hS hP hEnv hnd hbase hE halls h hsub
+  · exact fun M hM => holds_dispatchedB hO hTW hty hS hP hEnv hnd hbase hE halls h hsub M hM.1
+  · exact fun M hM => holds_sameLambdaB hO hTW hty hS hP hEnv hnd hbase hE halls h hsub M hM.1
   · exact holds_witnessB hO hTW hty hS hP hEnv hnd hbase hE halls hX h hsub
 
 end ExtraSoundness

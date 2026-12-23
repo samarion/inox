@@ -63,7 +63,7 @@ theorem invLow_sound {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L
     {Rf : List Refinement} {I : Id → Option Id} {extra : List FunDef} {C : Codes}
     {Cd : Id → Value → Prop} (hO : O.Sound) (hTW : O.TypingWF R.program)
     (hBI : InvsBool O R.program) (hIH : InvsHeld O R.program)
-    (hF : Funs R.program (programWithR (dataOf r) Rf r.equations extra fe) (L.sig R))
+    (hF : Funs O R.program (programWithR (dataOf r) Rf r.equations extra fe) (L.sig R))
     (hC : Ctors R.program (programWithR (dataOf r) Rf r.equations extra fe) (L.sig R))
     (hG : ∀ f g ks k, (L.sig R).funs f = some (g, ks, k) → G g = none)
     (hApp : ∀ g ks k, (L.sig R).apps g = some (ks, k) → ∀ w, Cd g w →

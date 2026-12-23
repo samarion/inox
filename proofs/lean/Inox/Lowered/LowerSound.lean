@@ -972,7 +972,7 @@ theorem lower_lowers : ∀ (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : E
             simp only [Option.bind_eq_some_iff,
               Option.some.injEq, Prod.mk.injEq] at h
             obtain ⟨_, hes, rfl, rfl⟩ := h
-            exact .callG hf hk.1.1 hk.1.2 (argsAt_lowers ihr hes) (by simpa using hk.2)
+            exact .callG hf hk.1 hk.2 (argsAt_lowers ihr hes)
           · cases h
         · cases h
     case ADT c tps es =>

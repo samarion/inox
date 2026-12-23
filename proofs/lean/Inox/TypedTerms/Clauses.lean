@@ -342,6 +342,7 @@ theorem typingClauses_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) 
     (hty : LogosTyping) (hwf : model_wf M) {fns : List FunDef} {cs : List Constructor}
     {ss : List ADTSort} {is : List Interpretation} {fe : FunctionEquality} {ft : FunctionTypes}
     {leaf : Leaf} (hl : LeafOk D O (.Program fns cs ss is fe ft) K C CT M leaf)
+   
     {Cs ts : List SmtTerm} (hC : ∀ c ∈ Cs, __smtx_model_eval M c = .Boolean true)
     {dflts : List (SmtTerm × SmtTerm)} (hdf : DfltsOk M dflts)
     {fo : Id → Bool} (hfo : FoCtors fo K.kinds) {rs : List TRef}
