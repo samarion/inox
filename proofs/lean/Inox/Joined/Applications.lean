@@ -14246,7 +14246,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
         · exact hTv y e _ he0 (truthVal_true hO he0 he) m
       · cases h
     -- a constraint, or the negation of a quantifier, that holds entails an expression of the query
-    have hHB : ∀ f0 : Int, ∀ e e', holdsCheck (L.sig R) R.sorted (qdOf R r L) (typGuards R L)
+    have hHB : ∀ f0 : Int, ∀ e e', holdsCheck (L.sig R) (boolExpr R.funs) R.sorted (qdOf R r L) (typGuards R L)
           (if dataLinkCheck R L (linkProgram R r L0) L.sortPairs = true then L.sortPairs else [])
           (L.ctx R) R.heldFacts (L.wg R) L.ω (Link.exs R) 1000 e (lamSub L e') = true →
         ftruthA (asmC noGraph O R.program) noGraph O R.program (max f0 0) (Env.Env [] bs) e =
@@ -14256,10 +14256,10 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
             (Env.Env [] bs') e' = .Ok (.BoolV true) := by
       intro f0 e e' hH he
       exact hLS e' (holds_sound hO hTW hTQ hF hC hGf hApp hUn hUnT hGF hLamC hInl
-        hRef hMerge hBase (fun _ _ => rfl) hPS rfl (Pc := R.sorted) ⟨rfl, rfl⟩
-        (fun _ _ _ _ hd hta hcl ht => ⟨dsorts_has hO hTW hd hta hcl ht, dsorts_noCloT hO hTW hd hta hcl ht⟩) hBI hIH hRH hGFs hTI hUp rfl hCgW hEnv (fun e he p hp => (hW e he p hp).toFalse) (keysIn_link hwkN)
+        hRef hMerge hBase hPS rfl (Pc := R.sorted) ⟨rfl, rfl⟩
+        (fun _ _ _ _ hd hta hcl ht => ⟨dsorts_has hO hTW hd hta hcl ht, dsorts_noCloT hO hTW hd hta hcl ht⟩) hBI hIH hRH hGFs hTI hUp rfl hCgW hEnv (fun e he p hp => (hW e he p hp).mono fun _ _ h => by simp [h]) (keysIn_link hwkN)
         (qdOf_wf hO (dataOk_of_check (by
-          simp only [sourceCheck, Bool.and_eq_true] at hsrc; exact hsrc.1.1.1.1)) hLrefs) (hTk _)
+          simp only [sourceCheck, Bool.and_eq_true] at hsrc; exact hsrc.1.1.1.1)) hLrefs) (hTk _) hBxR
         1000 e (lamSub L e') (max f0 0) (le_max_right _ _) hNt hH he)
     -- what the query says of the variable for the truth of a quantifier
     -- an expression of the query that a proposition of the input is lowered to

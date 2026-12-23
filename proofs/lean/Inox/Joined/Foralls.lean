@@ -1977,11 +1977,11 @@ theorem true_stuck {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
     (hRef : RefsOk G O Ps C Cd S CT)
     (hMerge : MapsOk G O P S)
     (hBase : S.urefs ≠ [] → BaseSound G O Ps P C Cd S CT)
-    (hDk : CT.plain = false → ∀ c, CT.fk c = (S.kinds c).map (fun x => x.2.2)) (hPS : PartialOk G O Ps P S C Cd CT)
+    (hPS : PartialOk G O Ps P S C Cd CT)
     (hS0 : S.tenv = []) (hpf : partialFns Ps = true) {M : List (Id × List Ty × Id)}
     {ω : List (Id × Id)} {tps : List (Id × Ty)} {B : Int} {env' : Env} :
     ∀ (n : Nat) (Γ : Id → Option (Expr × LK)) (env : Env) (e b' : Expr) (fuel : Int),
-      EnvOk G O P S.ctors C S.kinds Cd B Γ env env' CT →
+      EnvOk G O P S.cmap C S.kinds Cd B Γ env env' CT →
       trueCheck S true M ω tps n Γ e b' = true →
       feval noGraph O Ps fuel env e = .Stuck →
       ∃ m, feval G O P m env' b' = .Stuck
@@ -1990,7 +1990,7 @@ theorem true_stuck {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
     have low : ∀ {a a' : Expr} {k : LK} {fuel : Int}, Lowers S Γ a a' k →
         feval noGraph O Ps fuel env a = .Stuck → ∃ m, feval G O P m env' a' = .Stuck :=
       fun hl hs => lowers_stuck0 hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase
-        hDk hPS hpf hS0 hl hE hs
+        hPS hpf hS0 hl hE hs
     have hnt : S.total = false := by
       cases ht : S.total
       · rfl
@@ -2014,7 +2014,7 @@ theorem true_stuck {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
             obtain ⟨-, hb0 | ⟨bs, hbs, hbody⟩⟩ := fcall_stuck_inv rfl hFS he
             · obtain ⟨bs, hbs⟩ := bind_all_ok' (ids := ps) (vs := vs) (by rw [hl, list_length hvs])
               rw [hbs] at hb0; cases hb0
-            · exact true_stuck hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hDk
+            · exact true_stuck hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase
                 hPS hS0 hpf n _ _ body b' _ (envOk_inline hE hvs hbs) hb hbody
           · next hsl =>
             obtain ⟨a, ha, hsa⟩ := list_stuck hsl
@@ -2035,12 +2035,12 @@ theorem true_stuck {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
           | false => simp at he
           | true =>
             obtain ⟨_, _, r1, N1, e1⟩ :=
-              lowers_eval0N hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hDk hPS
+              lowers_eval0N hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS
                 hS0 fuel.toNat hna B env env' hE fuel (Int.self_le_toNat fuel) _
                 (not_of (Lowered.eval_bool_ok hc))
             rw [vr_bool r1] at e1
             obtain ⟨m, hm⟩ := true_stuck hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge
-              hBase hDk hPS hS0 hpf n Γ env (.Or [q]) (.Or bs) fuel hE hq (by
+              hBase hPS hS0 hpf n Γ env (.Or [q]) (.Or bs) fuel hE hq (by
                 simp only [dite_true] at he
                 simp only [fevalA]
                 rw [feval_orA]
@@ -2089,11 +2089,11 @@ theorem true_stuck {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
         · obtain ⟨m, hm⟩ := low (.orCons ha .orNil) hs
           exact ⟨m, or_single_stuck hm⟩
         · obtain ⟨_, _, r1, N1, e1⟩ :=
-            lowers_eval0N hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hDk hPS
+            lowers_eval0N hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS
               hS0 fuel.toNat ha B env env' hE fuel (Int.self_le_toNat fuel) _ hf
           rw [vr_bool r1] at e1
           obtain ⟨m, hm⟩ := true_stuck hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge
-            hBase hDk hPS hS0 hpf n Γ env (.Or qs) (.Or bs) fuel hE hq hs
+            hBase hPS hS0 hpf n Γ env (.Or qs) (.Or bs) fuel hE hq hs
           exact or_tail_stuck hO e1 hm
       · cases h
     all_goals
@@ -2202,7 +2202,7 @@ theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
         obtain ⟨m, hm⟩ := forall_true hO he _ ((Inox.Local.pht_capture_iff hO hTW).2 hp)
           (instSk_ns hC hsafe (by
             rintro rfl hpf tys vars bs rfl hbs ⟨m, hm⟩
-            exact hNS rfl hpf (true_stuck hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hDk hPS hS0
+            exact hNS rfl hpf (true_stuck hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS hS0
               hpf n _ _ body b' m (envOk_uwctx (ω := ω) hE hbs hn) hr hm)))
         obtain ⟨hb, tys, vars, bs, rfl, hbs, hx⟩ := finst_ok hm
         have hE' := envOk_uwctx (ω := ω) hE hbs hn
@@ -2385,7 +2385,7 @@ theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
               (instSk_ns hC hsafe (by
                 rintro rfl hpf tys vars bs heq hbs ⟨m, hm⟩
                 cases heq
-                exact hNS rfl hpf ((let ⟨_, h⟩ := (true_stuck hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hDk hPS hS0 hpf n _ _ body _ m
+                exact hNS rfl hpf ((let ⟨_, h⟩ := (true_stuck hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS hS0 hpf n _ _ body _ m
                   (envOk_uwctx (ω := ω) (ps := [Param.Param x b0]) hE
                     (by simpa [param_ids] using hbs) hn1) hb hm)
                   implies_stuck hO hg1 h))))
@@ -2465,7 +2465,7 @@ theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
               (instSk_ns hC hsafe (by
                 rintro rfl hpf tys vars bs heq hbs ⟨m, hm⟩
                 cases heq
-                exact hNS rfl hpf ((let ⟨_, h⟩ := (true_stuck hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hDk hPS hS0 hpf n _ _ body _ m
+                exact hNS rfl hpf ((let ⟨_, h⟩ := (true_stuck hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS hS0 hpf n _ _ body _ m
                   (envOk_uwctx (ω := ω) (ps := [Param.Param x b0]) hE
                     (by simpa [param_ids] using hbs) hn1) hb hm)
                   implies_stuck hO hcall h))))
@@ -2528,7 +2528,7 @@ theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
               (instSk_ns hC hsafe (by
                 rintro rfl hpf tys vars bs heq hbs ⟨m, hm⟩
                 cases heq
-                exact hNS rfl hpf ((let ⟨_, h⟩ := (true_stuck hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hDk hPS hS0 hpf n _ _ body _ m
+                exact hNS rfl hpf ((let ⟨_, h⟩ := (true_stuck hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS hS0 hpf n _ _ body _ m
                   (envOk_uwctx (ω := ω) (ps := [Param.Param x T]) hE
                     (by simpa [param_ids] using hbs) hn1) hb hm)
                   implies_stuck hO (N := f0) (fun f hf => by simp [feval_boolA, fevalA, feval_listA, hl, hb0 f hf]) h))))
@@ -2584,7 +2584,7 @@ theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
               (instSk_ns hC hsafe (by
                 rintro rfl hpf tys vars bs heq hbs ⟨m, hm⟩
                 cases heq
-                exact hNS rfl hpf ((true_stuck hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hDk hPS hS0 hpf n _ _ body _ m
+                exact hNS rfl hpf ((true_stuck hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS hS0 hpf n _ _ body _ m
                   (envOk_uwctx (ω := ω) (ps := [Param.Param x b0]) hE
                     (by simpa [param_ids] using hbs) hn1) hb hm))))
           obtain ⟨hb2, tys', vars', bs, heq, hbs, hx⟩ := finst_ok hm2
@@ -2640,7 +2640,7 @@ theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
               (instSk_ns hC hsafe (by
                 rintro rfl hpf tys vars bs heq hbs ⟨m, hm⟩
                 cases heq
-                exact hNS rfl hpf ((let ⟨_, h⟩ := (true_stuck hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hDk hPS hS0 hpf n _ _ body _ m
+                exact hNS rfl hpf ((let ⟨_, h⟩ := (true_stuck hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS hS0 hpf n _ _ body _ m
                   (envOk_uwctx (ω := ω) (ps := [Param.Param x (.TupleType bts)]) hE
                     (by simpa [param_ids] using hbs) hn1) hb hm)
                   implies_stuck hO hg1 h))))
@@ -2682,7 +2682,7 @@ theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
               (instSk_ns hC hsafe (by
                 rintro rfl hpf tys vars bs heq hbs ⟨m, hm⟩
                 cases heq
-                exact hNS rfl hpf ((true_stuck hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hDk hPS hS0 hpf n _ _ body _ m
+                exact hNS rfl hpf ((true_stuck hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS hS0 hpf n _ _ body _ m
                   (envOk_uwctx (ω := ω) (ps := [Param.Param x (.TupleType bts)]) hE
                     (by simpa [param_ids] using hbs) hn1) hb hm))))
           obtain ⟨hb2, tys', vars', bs', heq, hbs, hx⟩ := finst_ok hm2
@@ -5965,7 +5965,7 @@ def truthDef (R : InputRead) (r : TermSteps) (L : Link) (y : Id) (e q' : Expr) :
     (lowerQuant R r L (lowM R r L) e q1 || plowTo R r L e q1)
   | .Implies (.Not (.Variable z)) q1 => z == y &&
     let M := if dataLinkCheck R L (linkProgram R r L) L.sortPairs then L.sortPairs else []
-    (holdsCheck (L.sig R) R.sorted (qdOf R r L) (typGuards R L) M (L.ctx R) R.heldFacts (L.wg R)
+    (holdsCheck (L.sig R) (boolExpr R.funs) R.sorted (qdOf R r L) (typGuards R L) M (L.ctx R) R.heldFacts (L.wg R)
       L.ω (Link.exs R) 1000 (.PropNot e) (lamSub L q1) ||
       plowTo R r L (.PropNot e) q1)
   | _ => false
