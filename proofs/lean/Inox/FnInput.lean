@@ -307,7 +307,7 @@ theorem Coverage.oneWay {C : Coverage} (hC : C.Ok) {O : Oracle} {Ps P : Program}
     (hq : ∀ i, (C.sig.sig.withElems ek fa ta qt fu fl tot).quant i = true →
       foKind A ((C.sig.sig.withElems ek fa ta qt fu fl tot).elemKind i) = true)
     (hpk : foKind A (C.sig.sig.withElems ek fa ta qt fu fl tot).paramKind = true)
-    (hak : ∀ L k t t', (L, k, t, t') ∈ C.sig.fns → dataCheck
+    (hak : ∀ L k t t', (L, k, t, t') ∈ C.sig.fns → tyEq (erase t) t = true → dataCheck
       (foFnTyCheck C.names C.sig (elemTy C.elems) L C.own C.fnKinds A) C.fnSorts t k = true)
     (hna : (C.sig.sig.withElems ek fa ta qt fu fl tot).asms = false ∨
       Inox.AsmConverse.ftOf Ps = .TotalFunctions)
@@ -318,14 +318,19 @@ theorem Coverage.oneWay {C : Coverage} (hC : C.Ok) {O : Oracle} {Ps P : Program}
     (hD : FnSorts O Ps P (C.sig.sig.withElems ek fa ta qt fu fl tot) C.names A (TeOf C.elems)
       (fun A => ∀ i, TeOf C.elems i A → OwnedC O P C.names R T0 i)
       (fun t k => (atTy (elemTy C.elems) C.elems t, k) ∈ C.fnKinds)
-      (fun s args k => (s, args, k) ∈ C.fnSorts)) :
+      (fun s args k => (s, args, k) ∈ C.fnSorts))
+    (hRf : ∀ L k t t', (L, k, t, t') ∈ C.sig.fns → tyEq (erase t) t = false → ∀ tys tys',
+      TypedFwd O Ps P C.names R E T0 (C.sig.sig.withElems ek fa ta qt fu fl tot) tys tys' t t' k) :
     OneWay O Ps P C.names R E T0 (C.sig.sig.withElems ek fa ta qt fu fl tot) := by
   rintro Te k t t' ⟨L, hm, rfl⟩ tys tys' hT
   have h := List.all_eq_true.1 ((Bool.and_eq_true _ _).mp hC.2.2.2.2.2).1 _ hm
-  simp only [Bool.and_eq_true, Bool.or_eq_true] at h
-  obtain ⟨⟨⟨⟨⟨htot, he1⟩, he2⟩, hrf⟩, hre⟩, -⟩ := h
+  by_cases he1 : tyEq (erase t) t = true
+  swap
+  · exact hRf _ _ _ _ hm (by simpa using he1) tys tys'
+  simp only [he1, Bool.not_true, Bool.false_or, Bool.and_eq_true, Bool.or_eq_true] at h
+  obtain ⟨⟨⟨⟨htot, he2⟩, hrf⟩, hre⟩, -⟩ := h
   cases tyEq_eq he2
-  have hFD := (dataCheck_sound (foFnTyCheck_sound how) _ (Nat.lt_succ_self _) (hak _ _ _ _ hm)).mono
+  have hFD := (dataCheck_sound (foFnTyCheck_sound how) _ (Nat.lt_succ_self _) (hak _ _ _ _ hm he1)).mono
     fun _ _ h => h.move hX
   have hO := hB.sound
   have hSo : (C.sig.sig.withElems ek fa ta qt fu fl tot).Ok := sigOk_sound hC.1

@@ -81,7 +81,7 @@ def fnSortsOk (C : Coverage) (R0 Re : InputRead) : Bool :=
 /-- Whether the types that quantifiers range over and that may hold functions hold them as `FnsData`
 says, given the sorts without functions of the coverage. -/
 def fnsFoCheck (C : Coverage) : Bool :=
-  C.sig.fns.all fun (Te, k, t, _) =>
+  C.sig.fns.all fun (Te, k, t, _) => !tyEq (erase t) t ||
     dataCheck (foFnTyCheck C.names C.sig (elemTy C.elems) Te C.own C.fnKinds (foOf C.sig)) C.fnSorts t k
 
 /-- The oracle of the encoded input that lists the lambdas `Ls` for it. It admits only the encodings of the

@@ -2,6 +2,7 @@
 -- SPDX-License-Identifier: Apache-2.0
 import Inox.BagInput.UnintInterps
 import Inox.BagInput.ExactLams
+import Inox.BagInput.VarSolution
 
 /-!
 # The check of inputs with bags whose variables are functions
@@ -139,19 +140,21 @@ theorem no_solution_of_checkVars (hO : O.Sound) (hR : O.Respects) (hE : O.ExtCoh
     (sigOfCheck_sound hc).1 how hel (plainCheck_sort hpl) hf hk hkS fun hx => by
       simp only [exactLamsCheck, Bool.or_eq_true, List.isEmpty_iff, hx, false_or, Bool.and_eq_true] at hxl
       exact hxl.1
+  have hW := oneWay_of hO hTA hR hTW hok h hi' hc hU hne htot hfw hsc (sigOfCheck_sound hc).1 how hel
+    (plainCheck_sort hpl) hf hEx hk hkS
   intro vs hs
   have hs' : Solves O R0 vs := by
     obtain ⟨hty, hq⟩ := hs
     exact ⟨hty.imp fun _ _ h => h.elim (·.2.1) (·.1), hq⟩
-  obtain ⟨vs', hs1⟩ := solution_vars hO hTA hR (hTW _) hok h hi' hc hU hne htot
-    hfw hsc hvc hvs (sigOfCheck_sound hc).1 how hel hf hEx hk hs'
+  obtain ⟨vs', hs1⟩ := solution_vars hO hTA hR hTW hok h hi' hc hU hne htot
+    hsc hvc hvs (sigOfCheck_sound hc).1 how hel hf hEx (plainCheck_sort hpl) hk hkS hW hs'
   exact hno _ h1 (encOracle_answered hO hTA hR hne) hW1
     (fun hx => varOracle_admitsLams hO hTA hR hTW hok h hi' hc hU hne htot hsc (sigOfCheck_sound hc).1 how hel
       (plainCheck_sort hpl) hf hEx hk hkS hGi hGe hx hxl hin) (encOracle_respects hO hTA hR hne) (encOracle_extCoherent hO hR hne hE)
     (allInterps_typed hO hTA hR hTW hok h hi hc hfa hpl har hdc hUD hIF hb hpf hef hne htot hsc hfc
       (sigOfCheck_sound hc).1 how hel hf hEx hk
-      (dataSorts_sound hO hTA hR (hTW _) hok h hi' hc hU hne htot hfw hsc hvs (sigOfCheck_sound hc).1
-        how hel hf hEx hk) hm hit hP hco) vs' hs1
+      (dataSorts_sound hO hTA hR (hTW _) hok h hi' hc hU hne htot hsc hvs (sigOfCheck_sound hc).1
+        how hel hf hEx hk hW) hm hit hP hco) vs' hs1
 
 end
 

@@ -578,13 +578,13 @@ def litKindAt (S : CSig) (u : Ty) (k : Kind) : Bool :=
   litKind u k || match k with | .elem i => litKind u (elemKindAt S i) | _ => false
 
 /-- Whether the types of quantified parameters that may hold functions, whose typing need not be
-determined in the input, are without refinements, of `FnsTy`, and encoded, where the values of the
+determined in the input, are of `FnsTy` and encoded, but for those with refinements (`refWayCheck`), where the values of the
 elements `own` of bags are of their types, and the types of functions `G` that they hold are of one
 kind each, whose results are of the kinds of literals where they are of their types (`litKindAt`). Functions then have values in the input where their encodings do. -/
 def fnsCheck (N : Names) (S : CSig) (elems : Types) (own : List Nat) (G : List (Ty × Kind))
     (F : List (Id × List Ty × Kind)) : Bool :=
   (S.fns.all fun (Te, k, t, t') =>
-    S.totalFns && tyEq (erase t) t && tyEq (encTy N t) t' && (Te.all fun p => tyEq p.2 p.2) &&
+    !tyEq (erase t) t || S.totalFns && tyEq (encTy N t) t' && (Te.all fun p => tyEq p.2 p.2) &&
       (F.isEmpty || elems.all fun p => tyEq p.2 p.2) && fnDataCheck N S (elemTy elems) Te own G F t k) &&
   G.all fun p => noBag N p.1 && (match p with | (.FunctionType _ u, .fn _ k) => litKindAt S u k | _ => true) &&
     G.all fun q => tyNe p.1 q.1 || kindEq p.2 q.2
@@ -1182,6 +1182,15 @@ partial def fnParamPreds (kindOf : Ty → Option Kind) (Te : Types) (t t' : Ty) 
   | .TupleType ts, .TupleType ts' => (ts.zip ts').flatMap fun (t, t') => fnParamPreds kindOf Te t t'
   | _, _ => []
 
+/-- `paramPreds` for the results of the functions in the type `t`, encoded as `t'`. -/
+partial def fnResPreds (kindOf : Ty → Option Kind) (Te : Types) (t t' : Ty) :
+    List (List (Nat × Ty) × Kind × Id × Expr × Expr) :=
+  match t, t' with
+  | .FunctionType _ u, .FunctionType _ u' => paramPreds kindOf Te u u' ++ fnResPreds kindOf Te u u'
+  | .RefinementType _ A _, .RefinementType _ A' _ => fnResPreds kindOf Te A A'
+  | .TupleType ts, .TupleType ts' => (ts.zip ts').flatMap fun (t, t') => fnResPreds kindOf Te t t'
+  | _, _ => []
+
 /-- Whether functions may be parts of the values of the type `t`, other than in the fields of sorts. -/
 def mentionsFns (t : Ty) : Bool := (partsTy t).any fun | .FunctionType _ _ | .PiType _ _ => true | _ => false
 
@@ -1538,10 +1547,13 @@ def coversSkip (R : Read) (cmp : Bool) (top : Ty) (skip : List Id) : Coverage ×
     ((es.filter (·.atElems)).map fun e => (e.fn.name, e.is),
       (es.filter (!·.atElems)).map fun e => (e.fn.name, e.tps))
   let quants := R.quants.map ((closed, ·)) ++ entries.flatMap fun e => e.fn.quants.map ((e.scope, ·))
+  -- the types with functions and refinements that quantifiers range over
+  let fnQuants := (quants.filter fun (_, t, _) => mentionsFns t && !tyEq (erase t) t).map (·.2)
   let preds := ((quants.flatMap fun (C, t, t') => predsIn N S C.types t t') ++
-    R.varTys.flatMap fun (_, t, t') => fnParamPreds (E.of closed) closed.types t t').map
-      (fun (L, e) => (L, [], e)) ++
-    R.varTys.flatMap fun (_, t, t') => fnDepPreds (E.of closed) closed.types t t'
+    (R.varTys.map (·.2) ++ fnQuants).flatMap (fun (t, t') => fnParamPreds (E.of closed) closed.types t t') ++
+    fnQuants.flatMap fun (t, t') => paramPreds (E.of closed) closed.types t t' ++
+      fnResPreds (E.of closed) closed.types t t').map (fun (L, e) => (L, [], e)) ++
+    (R.varTys.map (·.2) ++ fnQuants).flatMap fun (t, t') => fnDepPreds (E.of closed) closed.types t t'
   let rec keepLow (sigOf : CSig → List (Id × List Nat) → List (Id × List Ty) → CSig) :
       Nat → List Entry → List Entry
     | 0, es => es
@@ -1577,9 +1589,9 @@ def coversSkip (R : Read) (cmp : Bool) (top : Ty) (skip : List Id) : Coverage ×
   let fnTypes (l : List (Scope × Ty × Ty)) := (l.filter fun q => holdsFns q.2.1).filterMap
     fun (C, t, t') => (E.of C t).map fun k => (C.types, k, t, t')
   let fns := (fnTypes (fnVars ++ quants)).filter fun f =>
-    fnsCheck N { S with fns := [f] } Te own (fnKindsIn (elemTy Te) f.1 f.2.2.1 f.2.1 ++ fieldKinds) fnSorts
+    fnsCheck N { S with fns := [f] } Te own (fnKindsIn (elemTy Te) f.1 (erase f.2.2.1) f.2.1 ++ fieldKinds) fnSorts
   let S := { S with preds := preds, fns := fns }
-  let fnKinds := S.fns.flatMap (fun f => fnKindsIn (elemTy Te) f.1 f.2.2.1 f.2.1) ++ fieldKinds
+  let fnKinds := S.fns.flatMap (fun f => fnKindsIn (elemTy Te) f.1 (erase f.2.2.1) f.2.1) ++ fieldKinds
   -- the signature of the functions `es`
   let sigOf (es : List Entry) (flat : List (Id × List Nat)) (total : List (Id × List Ty)) : CSig :=
     let isTotal (e : Entry) := total.any fun t => t.1 == e.fn.name && tysEq t.2 e.tps
