@@ -2772,11 +2772,12 @@ def fnArgs (r : TermSteps) : List (native_String × List Ty) :=
   (r.query.map __eo_to_smt ++ r.equations.map fun e => __eo_to_smt e.term).flatMap
     (fnArgHeads r.tuples (fnVars r.tuples r.fns))
 
-/-- The constants that the query mentions of those that give the codes of uninterpreted functions
-(`FnHints.codes`). -/
+/-- The constants of those that give the codes of uninterpreted functions (`FnHints.codes`) that the
+query or the steps mention: the typing of a refined type may apply a function that the query doesn't. -/
 def unintHeads (r : TermSteps) : List (native_String × SmtType) :=
   if r.fns.codes.isEmpty then [] else
-  ((r.query.map __eo_to_smt).flatMap consts).filter fun p => r.fns.codes.contains (idOf p.1)
+  ((r.query ++ r.facts).flatMap fun t => consts (__eo_to_smt t)).filter fun p =>
+    r.fns.codes.contains (idOf p.1)
 
 /-- The signature `s`, marked as that of a function whose calls never get stuck where it is named
 in `ns`. -/
@@ -2806,7 +2807,7 @@ lambdas call and that no equation defines, those that apply codes and those of t
 hints name (`codeHeads`, `codeFailHints`), those that only the assumptions of a body call (in the
 equation's source), the typing symbols of the unrollings of typings (`typingHeads`), the functions
 that lift lambdas (`liftHeads`) and those of no parameters that the bodies mention as constants
-(`globalsOf`) and that give the codes of uninterpreted functions in the query (`unintHeads`)
+(`globalsOf`) and that give the codes of uninterpreted functions in these or in the steps (`unintHeads`)
 included.
 Nothing is known of them but which never get stuck (`TermSteps.safe`): the theorems hold whatever
 their bodies or their graphs are, among those of their types. -/
