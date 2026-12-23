@@ -172,6 +172,8 @@ theorem selTy_erased {cs : List Constructor} {ss : List ADTSort} {s : Id} {tps :
   unfold selTy at h
   split at h
   · rename_i tparams _ _ _
+    split at h
+    case isFalse => cases h
     dsimp only at h
     have key : ∀ U ∈ cs.filterMap (fun k => match k with
         | .Constructor _ s' fs => if s' == s then
@@ -631,6 +633,10 @@ theorem selector_type_eq (cs : List Constructor) (ss : List ADTSort) (s : Id) (t
   generalize lookup_sort ss s = r
   rcases r with ⟨⟨_, tparams, _, _⟩⟩ | _ | _
   · dsimp only
+    by_cases ha : same_arity tparams tps = true
+    swap
+    · simp only [ha, Bool.false_eq_true, dite_false, ite_false]
+    simp only [ha, dite_true, ite_true]
     rw [selector_types_eq, ctxL_zip]
     have key : ∀ U ∈ cs.filterMap (fun k => match k with
         | .Constructor _ s' fs => if s' == s then

@@ -3064,13 +3064,16 @@ through one variable is admissible where the other is.
     ((Nil) true)
     ((Cons u rest) (and (= u t) (all-same-type t rest)))))
 
-;; the type of the field `sel` of the sort `s` at `tps`: the same in every constructor that has it
+;; the type of the field `sel` of the sort `s` at `tps`, as many as the parameters of `s`: the same in
+;; every constructor that has it
 (define (selector-type (cs (List Constructor)) (ss (List Sort)) (s Id) (tps (List Type)) (sel Id)) (Option Type)
   (match (lookup-sort ss s)
     ((Ok (Sort _ tparams _ _))
-      (match (selector-types cs s (zip-params tparams tps) sel)
-        ((Cons t rest) (if (all-same-type t rest) (Some t) (None)))
-        ((Nil) (None))))
+      (if (same-arity tparams tps)
+        (match (selector-types cs s (zip-params tparams tps) sel)
+          ((Cons t rest) (if (all-same-type t rest) (Some t) (None)))
+          ((Nil) (None)))
+        (None)))
     (_ (None))))
 
 (define (sort-has-equality (ss (List Sort)) (s Id)) Bool

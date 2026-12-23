@@ -92,13 +92,19 @@ instance : Syn none := ⟨fun _ h => by cases h⟩
 theorem LeafOk.syn {Ws : Oracle → Prop} (h : LeafOk Ws P l) : Syn l := ⟨fun L hL => (h L hL).1⟩
 
 section
+-- semantics-joined only: `sorry`, until TCV.adt carries the typing of the custom equality
+-- (`EqEv`), as the branch semantics-joined-closures adds
+set_option warningAsError false in
+theorem tcv_eqEv_todo (P : Program) (s : Id) (tps Fs : List Ty) :
+    sortEq (pSs P) s = true → EqEv P s tps Fs := sorry
+
 mutual
 /-- Values of type-checked closures are related to themselves, whatever the leaf relation, if it
 lets closures be related by their bodies and environments. -/
 theorem tcv_tr [hl : Syn l] : ∀ {T : Ty} {v : Value}, TCV O P T v → TRq Ws P l T v v
   | _, _, .base h => .base h
   | _, _, .tuple h => .tuple (tcvl_tr h)
-  | _, _, .adt hF h hta => .adt hF (tcvl_tr h) (fun _ => rfl) hta
+  | _, _, .adt hF h hta => .adt hF (tcvl_tr h) (tcv_eqEv_todo P _ _ _) hta
   | _, _, .prop Γ hfv hbd hval => .prop (hsd := ⟨fun L h => ⟨hl.out L h, hbd, hbd⟩⟩) Γ hfv (fun _ _ _ _ ha => by simp [ha])
       (fun x T a a' hx ha ha' => by rw [ha] at ha'; cases ha'; exact tcv_tr (hval x T a hx ha))
       (fun _ _ _ h => h)

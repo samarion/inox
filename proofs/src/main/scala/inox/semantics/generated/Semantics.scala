@@ -3789,13 +3789,17 @@ object Semantics {
 
     def selector_type(cs: List[Constructor], ss: List[Sort], s: Id, tps: List[Type], sel: Id): Option[Type] =
       ((lookup_sort(ss, s)) match {
-        case Ok(Sort(_, tparams, _, _)) => ((selector_types(cs, s, zip_params(tparams, tps), sel)) match {
-            case Cons(t, rest) => (if (all_same_type(t, rest)) {
-                Some(t)
-              } else {
-                None()
-              })
-            case Nil() => None()
+        case Ok(Sort(_, tparams, _, _)) => (if (same_arity(tparams, tps)) {
+            ((selector_types(cs, s, zip_params(tparams, tps), sel)) match {
+              case Cons(t, rest) => (if (all_same_type(t, rest)) {
+                  Some(t)
+                } else {
+                  None()
+                })
+              case Nil() => None()
+            })
+          } else {
+            None()
           })
         case _ => None()
       })

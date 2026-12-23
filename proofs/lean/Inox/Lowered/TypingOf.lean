@@ -52,6 +52,9 @@ def SigmaTyped (O : Oracle) (P : Program) : Env → List Value → List Param �
     O.has_type P env v t = true ∧ SigmaTyped O P (env_bind env x v) vs ps tb
   | _, _, _, _ => False
 
+/-- `twf` with the determined answers of an oracle that answers as determined. -/
+macro_rules | `(tactic| twf) => `(tactic| (apply Oracle.Answered.wf (by assumption); assumption))
+
 section Semantic
 include hO hTW
 

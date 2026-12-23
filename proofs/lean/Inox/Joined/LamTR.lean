@@ -437,20 +437,22 @@ def pTyOf (sel : Id) : List Param → Option Ty
   | [] => none
   | .Param f T :: fs => if f = sel then some T else pTyOf sel fs
 
-/-- The type of the field `sel` of the sort `s` at the type arguments `tps`, without refinements:
-the same in every
+/-- The type of the field `sel` of the sort `s` at the type arguments `tps`, as many as its
+parameters, without refinements: the same in every
 constructor of the sort that has the field (a selection in the others is stuck). -/
 def selTy (cs : List Constructor) (ss : List ADTSort) (s : Id) (tps : List Ty) (sel : Id) :
     Option Ty :=
   match lookup_sort ss s with
   | .Ok (.Sort _ tparams _ _) =>
-    let Ts := cs.filterMap fun k => match k with
-      | .Constructor _ s' fs => if s' == s then
-          (pTyOf sel fs).map (fun T0 => erase (esubst (fun x => (tparams.zip tps).lookup x) T0))
-          else none
-    match Ts with
-    | T :: rest => if rest.all (fun U => ebeq U T) then some T else none
-    | [] => none
+    if same_arity tparams tps then
+      let Ts := cs.filterMap fun k => match k with
+        | .Constructor _ s' fs => if s' == s then
+            (pTyOf sel fs).map (fun T0 => erase (esubst (fun x => (tparams.zip tps).lookup x) T0))
+            else none
+      match Ts with
+      | T :: rest => if rest.all (fun U => ebeq U T) then some T else none
+      | [] => none
+    else none
   | _ => none
 
 /-- `t` is the expression `Error`, which has every type, as its evaluation is stuck. -/
@@ -855,6 +857,14 @@ def GTOk (P : Program) (GT : List (Id × List Ty × List Ty × Ty)) : Prop :=
 
 theorem gtOk_nil {P : Program} : GTOk P [] := fun q hq => by cases hq
 
+/-- What a data value of the sort `s` at `tps`, of a constructor whose fields are of the types `Fs`,
+has of the custom equality of its sort: its fields are of types with an equality, and the equality
+has an instance, in instances whose bodies type check, from two lists of fields of these types to
+Booleans. Evaluation calls it on the fields of the values it compares. -/
+def EqEv (P : Program) (s : Id) (tps Fs : List Ty) : Prop :=
+  eqTys (pSs P) (eqSorts (pCs P) (pSs P) true) true (erase_all Fs) = true ∧
+    ∃ GT, GTOk P GT ∧ eqOk (pSs P) GT s tps Fs = true
+
 /-- What the type `T` says for `T` to be a type of `CmpTy`, whose components are of `S`. -/
 def CmpStep (cs : List Constructor) (ss : List ADTSort) (S : Ty → Prop) : Ty → Prop
   | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType
@@ -921,7 +931,7 @@ inductive TRg (Ws : Oracle → Prop) (P : Program) (R : (Oracle → Prop) → Na
       TRg Ws P R d (.TupleType Ts) (.TupleV xs) (.TupleV ys)
   | adt {s : Id} {tps : List Ty} {c : Id} {t : List Ty} {xs ys : List Value} {Fs : List Ty}
       (hF : ctorTys (pCs P) (pSs P) s tps c = some Fs) (h : TRLg Ws P R d (erase_all Fs) xs ys)
-      (heq : sortEq (pSs P) s = true → ys = xs) (hta : t = tps) :
+      (heq : sortEq (pSs P) s = true → EqEv P s tps Fs) (hta : t = tps) :
       TRg Ws P R d (.ADTType s tps) (.ADTV c t xs) (.ADTV c t ys)
   | fo {Ts : List Ty} {U : Ty} {f g : Value} (h : FOg Ws P R d Ts U f g)
       (hf : ∃ ps b env, f = .ClosureV ps b env) (hg : ∃ ps b env, g = .ClosureV ps b env) :
@@ -1083,7 +1093,7 @@ inductive TRi (P : Program) :
       TRi P Ws l (.TupleType Ts) (.TupleV xs) (.TupleV ys)
   | adt {Ws : Oracle → Prop} {l : Leaf} {s : Id} {tps : List Ty} {c : Id} {t : List Ty} {xs ys : List Value} {Fs : List Ty}
       (hF : ctorTys (pCs P) (pSs P) s tps c = some Fs) (h : TRLi P Ws l (erase_all Fs) xs ys)
-      (heq : sortEq (pSs P) s = true → ys = xs) (hta : t = tps) :
+      (heq : sortEq (pSs P) s = true → EqEv P s tps Fs) (hta : t = tps) :
       TRi P Ws l (.ADTType s tps) (.ADTV c t xs) (.ADTV c t ys)
   /-- closures related by their values: only without a leaf relation -/
   | fo {Ws : Oracle → Prop} {Ts : List Ty} {U : Ty} {f g : Value} (hlev : ∀ d, FOg Ws P (Rk P d) d Ts U f g)
@@ -1293,7 +1303,7 @@ mutual
 theorem trg_symm (hR : ∀ V j T a b, R V j T a b → R V j T b a) : ∀ {T : Ty} {a b : Value}, TRg Ws P R d T a b → TRg Ws P R d T b a
   | _, _, _, .base h => .base h
   | _, _, _, .tuple h => .tuple (trlg_symm hR h)
-  | _, _, _, .adt hF h heq hta => .adt hF (trlg_symm hR h) (fun hs => (heq hs).symm) hta
+  | _, _, _, .adt hF h heq hta => .adt hF (trlg_symm hR h) heq hta
   | _, _, _, .fo h hf hg => .fo (h.symm hR) hg hf
   | _, _, _, .prop Γ hfv hdom hval hstk =>
     have h := env_symm (R := fun T a b => TRg Ws P R d (erase T) b a) hdom
@@ -1377,7 +1387,7 @@ theorem trq_symm_of : ∀ {Ws : Oracle → Prop} {l : Leaf} {T : Ty} {a b : Valu
     SymmAt Ws P l → TRq Ws P l T b a
   | _, _, _, _, _, .base h, _ => .base h
   | _, _, _, _, _, .tuple h, hl => .tuple (trlq_symm h hl)
-  | _, _, _, _, _, .adt hF h heq hta, hl => .adt hF (trlq_symm h hl) (fun hs => (heq hs).symm) hta
+  | _, _, _, _, _, .adt hF h heq hta, hl => .adt hF (trlq_symm h hl) heq hta
   | _, _, _, _, _, .fo hlev res bnd hrel hev res' bnd' hrel' hev' hf hg, _ =>
     .fo (fun d => (hlev d).symm (R := Rk P d) fun _ _ _ _ _ => rk_symm)
       (fun V W n xs ys r => res' V W n ys xs r) (fun V W n xs ys r => bnd' V W n ys xs r)

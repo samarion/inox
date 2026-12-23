@@ -1,6 +1,7 @@
 import Inox.Joined.LamTROracle
 import Inox.Joined.ValueRange
 import Inox.Joined.ValueParts
+import Inox.Joined.EqElems
 
 /-!
 # Evaluation keeps the typed relation
@@ -293,10 +294,10 @@ theorem ctorTys_erase {cs : List Constructor} {ss : List ADTSort} {s c : Id} {tp
 arguments. -/
 theorem tr_adt_erase {s c : Id} {tps Fs t : List Ty} {xs ys : List Value}
     (hF : ctorTys (pCs P) (pSs P) s tps c = some Fs) (h : TRLq Ws P l (erase_all Fs) xs ys)
-    (heq : sortEq (pSs P) s = true → ys = xs) (hta : t = erase_all tps) :
+    (heq : sortEq (pSs P) s = true → EqEv P s (erase_all tps) Fs) (hta : t = erase_all tps) :
     TRq Ws P l (.ADTType s (erase_all tps)) (.ADTV c t xs) (.ADTV c t ys) := by
   obtain ⟨Fs', hF', he⟩ := ctorTys_erase hF
-  exact .adt hF' (he ▸ h) heq hta
+  exact .adt hF' (he ▸ h) (fun hs => (eqEv_erase he.symm).mp (heq hs)) hta
 
 /-- A resolved type erases as the erasure of its substitution. -/
 theorem resolve_tag (hO : O.SoundRest) {tys : List TypeBinding} {σ : List (Id × Ty)}
@@ -337,6 +338,8 @@ theorem selTy_ctor {cs : List Constructor} {ss : List ADTSort} {s : Id} {tps : L
   unfold selTy at h
   split at h
   · rename_i nm tparams inv eqf hs
+    split at h
+    case isFalse => cases h
     refine ⟨nm, tparams, inv, eqf, hs, ?_⟩
     have hmem : erase (esubst (fun x => (tparams.zip tps).lookup x) T0) ∈
         cs.filterMap (fun k => match k with
@@ -476,8 +479,8 @@ theorem tcP_cons {cs : List Constructor} {ss : List ADTSort} {GT : List (Id × L
     · rename_i V' hV; rw [hV, ebeq_sound h2]
     · cases h2
 
-variable (hO : O.SoundRest) (hM : CallMono O P) {n : Int}
-include hO hM
+variable (hO : O.SoundRest) (hM : CallMono O P) {n : Int} (hC : EqResp O P n)
+include hO hM hC
 
 /-- The entries of a type-checked bag literal are related. -/
 theorem er_tbag_entries {GT : List (Id × List Ty × List Ty × Ty)} {σ : List (Id × Ty)}
@@ -507,7 +510,7 @@ theorem er_tbag_entries {GT : List (Id × List Ty × List Ty × Ty)} {σ : List 
           refine absorbV (er_int (er_eq_of_tr (by simp)
             (h k c (.head _) c (.tail _ (.head _)) _ hc)) i hi) ?_
           intro i' hii; subst hii
-          refine absorbV (rr_bag_set (tr_hv_bagElem hO hM hT) i ha hww acc2 hacc) ?_
+          refine absorbV (rr_bag_set (tr_hv_eqTy hO hM hC hT) i ha hww acc2 hacc) ?_
           intro acc2' ha2
           refine absorbV (er_tbag_entries hT ha2 hr (fun k' c' hm => h k' c' (.tail _ hm)) v hv) ?_
           intro w2 hw2
@@ -543,7 +546,7 @@ theorem er_tmap_entries {GT : List (Id × List Ty × List Ty × Ty)} {σ : List 
           intro w' hww
           refine absorbV (h k c (.head _) c (.tail _ (.head _)) _ hc x hx) ?_
           intro x' hxx
-          refine absorbV (rr_map_put (sr_hv hO hM (erase K)) (rm_sr_comp hK' ha) (sr_of_comp hK' hww) hxx acc2 hacc) ?_
+          refine absorbV (rr_map_put (sr_hv hO hM hC (erase K)) (rm_sr_comp hK' ha) (sr_of_comp hK' hww) hxx acc2 hacc) ?_
           intro acc2' ha2
           replace ha2 := rm_tr ha2
           refine absorbV (er_tmap_entries hK' ha2 hr (fun k' c' hm => h k' c' (.tail _ hm)) v hv) ?_
@@ -658,11 +661,9 @@ structure StepOk (Ws : Oracle → Prop) (O : Oracle) (P : Program) (l : Leaf) (n
 section
 variable {Ws : Oracle → Prop} {O : Oracle} {P : Program} {l : Leaf} (hO : O.SoundRest) (hM : CallMono O P)
   {n : Int} {GT : List (Id × List Ty × List Ty × Ty)} {σ : List (Id × Ty)}
-  {Q : Parts} (hS : StepOk Ws O P l n GT σ Q)
-include hO hM hS
+  {Q : Parts} (hS : StepOk Ws O P l n GT σ Q) (hC : EqResp O P n) (hGT : GTOk P GT)
+include hO hM hS hC hGT
 
--- semantics-joined only: the custom-equality case of constructors is `sorry`
-set_option warningAsError false in
 set_option maxHeartbeats 40000000 in
 /-- Evaluation of an expression of the parts `Q` with the fuel `n` keeps the typed relation. -/
 theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ Γ T tys vs1 vs2,
@@ -1930,7 +1931,7 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ Γ T tys vs1 vs2,
           · rename_i hc
             cases hok
             simp only [Bool.and_eq_true, Bool.or_eq_true] at hc
-            obtain ⟨⟨⟨hni, -⟩, hsame⟩, hce⟩ := hc
+            obtain ⟨⟨⟨hni, heqOk⟩, hsame⟩, hce⟩ := hc
             have hAF := ebeqs_sound hsame
             subst hAF
             rw [eval] at hv
@@ -1952,11 +1953,12 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ Γ T tys vs1 vs2,
                     rw [hk] at hs
                     simp only [Option.some.injEq] at hs
                     subst hs
-                    -- TODO (semantics-joined): data of a sort with a custom equality may now hold
-                    -- sets and maps, whose related values differ; the relation at such sorts is to
-                    -- become the respect of the equality, proved by fuel (the guard flag of TR).
-                    have hEQ : sortEq (pSs (.Program fs cs ss is eqs x)) s' = true → ys = xs := by
-                      sorry
+                    -- data of a sort with a custom equality carry the typing of the equality
+                    have hEQ : sortEq (pSs (.Program fs cs ss is eqs x)) s' = true →
+                        EqEv (.Program fs cs ss is eqs x) s'
+                          (erase_all (erase_all (tps.map (esubst fun x => σ.lookup x)))) Fs := fun hse => by
+                      rw [erase_all_erase_all]
+                      refine ⟨eqTys_erase (hce.resolve_left (by simp [hse])), GT, hGT, heqOk⟩
                     dsimp only at hv
                     split at hv
                     · rename_i srt hsrt
@@ -2027,7 +2029,7 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ Γ T tys vs1 vs2,
               split at hv
               · rename_i same heq
                 cases hv
-                refine absorbV (rr_value_eq' (sr_hv hO hM _) (sr_of_comp hcT hxx) (sr_of_comp hcT hyy) same heq) ?_
+                refine absorbV (rr_value_eq' (sr_hv hO hM hC _) (sr_of_comp hcT hxx) (sr_of_comp hcT hyy) same heq) ?_
                 intro c hc; subst hc
                 exact closeV 0 _ (fun m _ h3 h2 h1 => by
                   dsimp only at *; rw [eval, h1]; dsimp only; rw [h2]; dsimp only; rw [h3])
@@ -2051,7 +2053,7 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ Γ T tys vs1 vs2,
             split at hv
             · rename_i zs hzs
               cases hv
-              refine absorbV (er_both (rr_set_insert_all hO (sr_hv hO hM _) (tr_hc _) .nil
+              refine absorbV (er_both (rr_set_insert_all hO (sr_hv hO hM hC _) (tr_hc _) .nil
                 (trl_all hys hall)) (fun _ h => set_insert_all_pd hO rfl h)
                 (fun _ _ h => set_insert_all_pd hO rfl h) zs hzs) ?_
               intro zs' hzz
@@ -2082,7 +2084,7 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ Γ T tys vs1 vs2,
               split at hv
               · rename_i zs hzs
                 cases hv
-                refine absorbV (er_set_insert hO hM huu hww
+                refine absorbV (er_set_insert hO hM hC huu hww
                   zs hzs) ?_
                 intro zs' hzz
                 exact closeV 0 _ (fun m _ h3 h2 h1 => by
@@ -2114,7 +2116,7 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ Γ T tys vs1 vs2,
               split at hv
               · rename_i inn hin
                 cases hv
-                refine absorbV (er_set_contains hO hM hcT huu hww inn hin) ?_
+                refine absorbV (er_set_contains hO hM hC hcT huu hww inn hin) ?_
                 intro c hc; subst hc
                 exact closeV 0 _ (fun m _ h3 h2 h1 => by
                   dsimp only at *; rw [eval, h1]; dsimp only; rw [h2]; dsimp only; rw [h3])
@@ -2145,7 +2147,7 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ Γ T tys vs1 vs2,
               split at hv
               · rename_i sub hsub
                 cases hv
-                refine absorbV (er_subset hO hM hcT huu hww sub hsub) ?_
+                refine absorbV (er_subset hO hM hC hcT huu hww sub hsub) ?_
                 intro c hc; subst hc
                 exact closeV 0 _ (fun m _ h3 h2 h1 => by
                   dsimp only at *; rw [eval, h1]; dsimp only; rw [h2]; dsimp only; rw [h3])
@@ -2176,7 +2178,7 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ Γ T tys vs1 vs2,
               split at hv
               · rename_i zs hzs
                 cases hv
-                refine absorbV (er_set_filter hO hM true hcT huu hww zs hzs) ?_
+                refine absorbV (er_set_filter hO hM hC true hcT huu hww zs hzs) ?_
                 intro zs' hzz
                 exact closeV 0 _ (fun m _ h3 h2 h1 => by
                   dsimp only at *; rw [eval, h1]; dsimp only; rw [h2]; dsimp only; rw [h3])
@@ -2207,7 +2209,7 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ Γ T tys vs1 vs2,
               split at hv
               · rename_i zs hzs
                 cases hv
-                refine absorbV (er_set_filter hO hM false hcT huu hww zs hzs) ?_
+                refine absorbV (er_set_filter hO hM hC false hcT huu hww zs hzs) ?_
                 intro zs' hzz
                 exact closeV 0 _ (fun m _ h3 h2 h1 => by
                   dsimp only at *; rw [eval, h1]; dsimp only; rw [h2]; dsimp only; rw [h3])
@@ -2236,7 +2238,7 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ Γ T tys vs1 vs2,
               split at hv
               · rename_i zs hzs
                 cases hv
-                refine absorbV (er_set_insert_all hO hM huu hww zs hzs) ?_
+                refine absorbV (er_set_insert_all hO hM hC huu hww zs hzs) ?_
                 intro zs' hzz
                 exact closeV 0 _ (fun m _ h3 h2 h1 => by
                   dsimp only at *; rw [eval, h1]; dsimp only; rw [h2]; dsimp only; rw [h3])
@@ -2266,7 +2268,7 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ Γ T tys vs1 vs2,
               split at hv
               · rename_i zs hzs
                 cases hv
-                refine absorbV (rr_bag_merge hO (tr_hv_bagElem hO hM hcT) _ (tr_bag_entries hww) .nil
+                refine absorbV (rr_bag_merge hO (tr_hv_eqTy hO hM hC hcT) _ (tr_bag_entries hww) .nil
                   (tr_bag_entries huu) zs hzs) ?_
                 intro zs' hzz
                 exact closeV 0 _ (fun m _ h3 h2 h1 => by
@@ -2297,7 +2299,7 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ Γ T tys vs1 vs2,
               split at hv
               · rename_i zs hzs
                 cases hv
-                refine absorbV (rr_bag_merge hO (tr_hv_bagElem hO hM hcT) _ (tr_bag_entries hww) .nil
+                refine absorbV (rr_bag_merge hO (tr_hv_eqTy hO hM hC hcT) _ (tr_bag_entries hww) .nil
                   (tr_bag_entries huu) zs hzs) ?_
                 intro zs' hzz
                 exact closeV 0 _ (fun m _ h3 h2 h1 => by
@@ -2328,7 +2330,7 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ Γ T tys vs1 vs2,
               split at hv
               · rename_i zs hzs
                 cases hv
-                refine absorbV (rr_bag_add_all hO (tr_hv_bagElem hO hM hcT) (tr_bag_entries huu)
+                refine absorbV (rr_bag_add_all hO (tr_hv_eqTy hO hM hC hcT) (tr_bag_entries huu)
                   (tr_bag_entries hww) zs hzs) ?_
                 intro zs' hzz
                 exact closeV 0 _ (fun m _ h3 h2 h1 => by
@@ -2363,7 +2365,7 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ Γ T tys vs1 vs2,
         split at hv
         · rename_i zs hzs
           cases hv
-          refine absorbV (er_tbag_entries hO hM hcT .nil hP IHP zs hzs) ?_
+          refine absorbV (er_tbag_entries hO hM hC hcT .nil hP IHP zs hzs) ?_
           intro zs' hzz
           exact closeV 0 _ (fun m _ h1 => by
             dsimp only at *; rw [eval, h1]; simp only [env_types])
@@ -2389,12 +2391,12 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ Γ T tys vs1 vs2,
               intro w' hww
               split at hv
               · rename_i k hk
-                refine absorbV (rr_bag_get' hO (tr_hv_bagElem hO hM hcT) (tr_bag_entries huu) hww k hk) ?_
+                refine absorbV (rr_bag_get' hO (tr_hv_eqTy hO hM hC hcT) (tr_bag_entries huu) hww k hk) ?_
                 intro c hc; subst hc
                 split at hv
                 · rename_i zs hzs
                   cases hv
-                  refine absorbV (rr_bag_set (tr_hv_bagElem hO hM hcT) _ (tr_bag_entries huu) hww zs hzs) ?_
+                  refine absorbV (rr_bag_set (tr_hv_eqTy hO hM hC hcT) _ (tr_bag_entries huu) hww zs hzs) ?_
                   intro zs' hzz
                   exact closeV 0 _ (fun m _ h4 h3 h2 h1 => by
                     dsimp only at *; rw [eval, h1]; dsimp only; rw [h2]; dsimp only; rw [h3]
@@ -2425,7 +2427,7 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ Γ T tys vs1 vs2,
               split at hv
               · rename_i k hk
                 cases hv
-                refine absorbV (rr_bag_get' hO (tr_hv_bagElem hO hM hcT)
+                refine absorbV (rr_bag_get' hO (tr_hv_eqTy hO hM hC hcT)
                   (tr_bag_entries huu) hww k hk) ?_
                 intro c hc; subst hc
                 exact closeV 0 _ (fun m _ h3 h2 h1 => by
@@ -2462,7 +2464,7 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ Γ T tys vs1 vs2,
           rw [eval] at hv
           split at hv
           · rename_i zs hzs
-            refine absorbV (er_both (er_tmap_entries hO hM hcT .nil hP IHP) (fun _ h => eval_map_entries_pd hO rfl h)
+            refine absorbV (er_both (er_tmap_entries hO hM hC hcT .nil hP IHP) (fun _ h => eval_map_entries_pd hO rfl h)
               (fun _ _ h => eval_map_entries_pd hO rfl h) zs hzs) ?_
             intro zs' hzz
             split at hv
@@ -2498,7 +2500,7 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ Γ T tys vs1 vs2,
               intro k' hkk
               split at hv
               · rename_i kt vt xs d
-                obtain ⟨_, _, ys, d', rfl, hget⟩ := er_map_get hO hM (n := n) hcT huu hkk
+                obtain ⟨_, _, ys, d', rfl, hget⟩ := er_map_get hO hM hC (n := n) hcT huu hkk
                 refine absorbV (hget v hv) ?_
                 intro w hw
                 exact closeV 0 w (fun m _ h3 h2 h1 => by
@@ -2533,7 +2535,7 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ Γ T tys vs1 vs2,
                 intro w' hww
                 split at hv
                 · rename_i kt vt xs d
-                  obtain ⟨_, _, ys, d', rfl, hput⟩ := er_map_put hO hM (n := n) hcT huu hkk hww
+                  obtain ⟨_, _, ys, d', rfl, hput⟩ := er_map_put hO hM hC (n := n) hcT huu hkk hww
                   split at hv
                   · rename_i zs hzs
                     cases hv
@@ -2679,7 +2681,8 @@ theorem tr_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ Γ T tys vs1 vs2,
 end
 
 theorem tr_step {Ws : Oracle → Prop} {O : Oracle} {P : Program} {l : Leaf} (hW : Ws O) (hO : O.SoundRest) (hM : CallMono O P)
-    (hl : LeafOk Ws P l) {n : Int} (hpred : 0 < n → TvHq Ws O P l (n - 1)) : TvHq Ws O P l n :=
+    (hl : LeafOk Ws P l) {n : Int} (hpred : 0 < n → TvHq Ws O P l (n - 1))
+    (hU : 0 < n → TvHq (· = O.unguarded) O.unguarded P none (n - 1)) : TvHq Ws O P l n :=
   fun GT hGT _ Γ e T tys vs1 vs2 hok hE hag hB =>
     tr_step_s (Q := .all) hO hM
       { app := fun h h' => tr_apply_leaf hW hpred hl h h'
@@ -2689,18 +2692,23 @@ theorem tr_step {Ws : Oracle → Prop} {O : Oracle} {P : Program} {l : Leaf} (hW
           have : SideC l _ := ⟨fun L h => ⟨(hl L h).1, hB.out L h⟩⟩
           .clo GT hGT _ _ hU hE.1 hE.2.1 hE.2.2 hag
         prop := fun _ L h => (hl L h).1 }
-      _ e (Nat.lt_succ_self _) Γ T tys vs1 vs2 hok hE hag hB (partsOk_all _ _)
+      (eqResp_of hO hU) hGT _ e (Nat.lt_succ_self _) Γ T tys vs1 vs2 hok hE hag hB (partsOk_all _ _)
 
-theorem tr_congr_k {Ws : Oracle → Prop} {O : Oracle} {P : Program} {l : Leaf} (hW : Ws O) (hO : O.SoundRest) (hM : CallMono O P)
-    (hl : LeafOk Ws P l) : ∀ (k : Nat) (n : Int), n.toNat ≤ k → TvHq Ws O P l n
-  | 0, _, _ => tr_step hW hO hM hl fun h => absurd h (by omega)
-  | k + 1, n, _ => tr_step hW hO hM hl fun _ => tr_congr_k hW hO hM hl k (n - 1) (by omega)
+/-- By induction on the fuel, for all oracles at once: the custom equalities evaluate unguarded,
+which is guarded evaluation with another oracle, one fuel lower. -/
+theorem tr_congr_k {P : Program} : ∀ (k : Nat) (n : Int), n.toNat ≤ k → ∀ {Ws : Oracle → Prop}
+    {O : Oracle} {l : Leaf}, Ws O → O.SoundRest → CallMono O P → LeafOk Ws P l → TvHq Ws O P l n
+  | 0, _, hk, _, _, _, hW, hO, hM, hl =>
+    tr_step hW hO hM hl (fun h => absurd hk (by omega)) (fun h => absurd hk (by omega))
+  | k + 1, n, hk, _, _, _, hW, hO, hM, hl =>
+    tr_step hW hO hM hl (fun _ => tr_congr_k k (n - 1) (by omega) hW hO hM hl)
+      (fun _ => tr_congr_k k (n - 1) (by omega) rfl hO.unguarded (callMono_unguarded hM) leafOk_none)
 
 /-- Type-checked bodies, in environments of `TEnvq`, eventually have values related to those they
 have in the first. -/
 theorem tr_congr_leaf {Ws : Oracle → Prop} {O : Oracle} {P : Program} {l : Leaf} (hW : Ws O) (hO : O.SoundRest) (hM : CallMono O P)
     (hl : LeafOk Ws P l) (n : Int) : TvHq Ws O P l n :=
-  tr_congr_k hW hO hM hl _ n (Nat.le_refl _)
+  tr_congr_k _ n (Nat.le_refl _) hW hO hM hl
 
 /-- Type-checked bodies, in environments of `TEnv`, eventually have values related to those they
 have in the first. -/

@@ -3965,13 +3965,16 @@ def all_same_type (t : Ty) (ts : List Ty) : Bool :=
 def selector_type (cs : List Constructor) (ss : List ADTSort) (s : Id) (tps : List Ty) (sel : Id) : Option Ty :=
   (match (lookup_sort ss s) with
   | (Result.Ok (ADTSort.Sort _ tparams _ _)) =>
-    (match (selector_types cs s (zip_params tparams tps) sel) with
-    | (List.cons t rest) =>
-      (if _h : (all_same_type t rest) = true then
-        (Option.some t)
-      else
+    (if _h : (same_arity tparams tps) = true then
+      (match (selector_types cs s (zip_params tparams tps) sel) with
+      | (List.cons t rest) =>
+        (if _h : (all_same_type t rest) = true then
+          (Option.some t)
+        else
+          Option.none)
+      | List.nil =>
         Option.none)
-    | List.nil =>
+    else
       Option.none)
   | _ =>
     Option.none)
