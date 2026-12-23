@@ -5,6 +5,7 @@ import Inox.FnAdmit
 import Inox.CoverageMove
 import Inox.FnApplyBack
 import Inox.AsmDet
+import Inox.AsmHyps
 
 /-!
 # The types of functions that the quantifiers of an input range over
@@ -199,8 +200,7 @@ theorem Coverage.oneWay {C : Coverage} (hC : C.Ok) {O : Oracle} {Ps P : Program}
     (how : ∀ i ∈ C.own, OwnedC O P C.names R T0 i)
     (ha : ∀ t k, C.FnsAt O T0 (C.sig.sig.withElems ek fa ta) t k →
       CongrFwd O Ps P C.names R E T0 Ko (C.sig.sig.withElems ek fa ta) t k ∧
-        Admits O Ps P C.names R E T0 Ko (C.sig.sig.withElems ek fa ta) t k)
-    (hH : C.sig.asms = true → Inox.AsmConverse.Hyps O Ps P C.names R E T0 Ko (C.sig.sig.withElems ek fa ta)) :
+        Admits O Ps P C.names R E T0 Ko (C.sig.sig.withElems ek fa ta) t k) :
     OneWay O Ps P C.names R E T0 Ko (C.sig.sig.withElems ek fa ta) := by
   rintro Te k t t' ⟨L, hm, rfl⟩ tys tys' hT
   have h := List.all_eq_true.1 ((Bool.and_eq_true _ _).mp hC.2.2.2.2.2).1 _ hm
@@ -213,7 +213,8 @@ theorem Coverage.oneWay {C : Coverage} (hC : C.Ok) {O : Oracle} {Ps P : Program}
   have hSo : (C.sig.sig.withElems ek fa ta).Ok := sigOk_sound hC.1
   refine fnTy_fwd hB hRs hR hT (fnTy_alike hB hR.oracle hK hSo hFn.2.2.2 hs hT he
     (fun _ _ _ _ hr => apply_alike_det hB hSo hFn htot (fun h =>
-      Inox.AsmConverse.detEncoded hB hSo hFn h hR.oracle (hH h) (ftOf_same hs)) hr)
+      Inox.AsmConverse.detEncoded hB hSo hFn h hR.oracle
+        (Inox.AsmConverse.Base.hyps hB hSo hFn) (ftOf_same hs)) hr)
     hFT (hp L tys tys' hT) (fun ts u ks k hf hg hc he => ha _ _ ⟨?_, ?_, L, tys, tys', ts, u, ks, k,
       hT, rfl, rfl, hc⟩) (tyEq_eq he1))
   · have e := hT0 _ _ _ _ hm
