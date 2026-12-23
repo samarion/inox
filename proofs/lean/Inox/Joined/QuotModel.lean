@@ -203,6 +203,7 @@ structure QuotBase (E : Bool → Id → Bool) (O : Oracle) (R : InputRead) (r : 
     (linkCT O (linkCd O R.program) R L)
   held : HeldOn (linkSrc E O R F) R.funs R.sorts
   base : ∀ g, Q.ans.contains g = true → baseGraph E O R L Q es F g = none
+  typing : ∀ g ∈ typingSyms r L, linkGraph E O R r L Q es F g = none
 
 /-- What a solution `vs'` of the query, which comes from one of the input, has besides (`QuotBase`): its
 values are those that the ones `bs` of the variables of the input are lowered to, and `Own` holds of
@@ -523,6 +524,17 @@ theorem quot_model (hO : O.Sound) (hty : Inox.Extend.LogosTyping) (hTW : O.Typin
     obtain ⟨ks, k⟩ := p
     exact ⟨_, (hno0 g (hdk hg).2.2.2.1).trans (appsBy_app hg)⟩
   have hrepK := repKinds_typed (Cd := Cd) hTW hO hQ hK (fun _ => .rfl) hS hcmp hA.laws
+  have hGt : ∀ g ∈ typingSyms r L, G g = none := by
+    intro g hg
+    obtain ⟨s, hs, rfl⟩ := List.mem_map.mp hg
+    have hs := (List.mem_filter.mp hs).2
+    simp only [Bool.and_eq_true, hQL, Option.all_some, List.all_eq_true, bne_iff_ne] at hs
+    refine (hno0 _ (by simpa using hs.2)).trans (appsBy_none ?_)
+    cases ha : (L.sig R).apps s.name with
+    | none => rfl
+    | some p =>
+      obtain ⟨x, hx⟩ := Link.apps_firstOrder hFO ha
+      exact absurd rfl (hs.1.2 _ hx)
   have hBase : QuotBase E O R r L Q es F := {
     hyps := {
       sound := hO, kinds := hQ, reps := hrepK, laws := hA.laws, ctors := hsig.ctors, rep := hCrep
@@ -541,18 +553,8 @@ theorem quot_model (hO : O.Sound) (hty : Inox.Extend.LogosTyping) (hTW : O.Typin
       have := q5 f (List.contains_iff_mem.mp hf)
       rw [Inox.Quotient.readB_eq, Option.isNone_iff_eq_none] at this
       exact this, rfl⟩
-    base := hnone }
-  have hGt : ∀ g ∈ typingSyms r L, G g = none := by
-    intro g hg
-    obtain ⟨s, hs, rfl⟩ := List.mem_map.mp hg
-    have hs := (List.mem_filter.mp hs).2
-    simp only [Bool.and_eq_true, hQL, Option.all_some, List.all_eq_true, bne_iff_ne] at hs
-    refine (hno0 _ (by simpa using hs.2)).trans (appsBy_none ?_)
-    cases ha : (L.sig R).apps s.name with
-    | none => rfl
-    | some p =>
-      obtain ⟨x, hx⟩ := Link.apps_firstOrder hFO ha
-      exact absurd rfl (hs.1.2 _ hx)
+    base := hnone
+    typing := fun g hg => (ansGraph_none (hansT g hg)).trans (hGt g hg) }
   -- the link lowers the input on the graph that answers no function of `Q.ans`, and then on the one that does
   have model := fun {G1 : Graph} [G1.Unfolds] hL hIn hGt hGf hAp hGa => firstOrder_model hO hTW hTQ hsrc0 hchk
     htyped hft hinst (Gs := Gs) (G := G1) (C := C) (Cd := Cd) hflat
@@ -567,7 +569,7 @@ theorem quot_model (hO : O.Sound) (hty : Inox.Extend.LogosTyping) (hTW : O.Typin
     progTy_of_checkR (O := O) (L.refinements R) hDk hDf hsrc.1.1.1.2 hsrc.1.1.2 hnoE hU0 (freeSigs_prop r)
       (freeSigs_safe r)
   obtain ⟨vs', h1, h2, h3, bs', h5, h6, h7⟩ := model (G1 := linkGraph E O R r L Q es F) hBase.lowers
-    (hIn.answered hnone) (fun g hg => (ansGraph_none (hansT g hg)).trans (hGt g hg))
+    (hIn.answered hnone) hBase.typing
     (fun s hs => by
       cases h : Q.ans.contains s.name with
       | true => exact .inr (graphTy_answered hO hty (sigOk_of_check hDk hDf hsrc.1.1.1.2) hP0
