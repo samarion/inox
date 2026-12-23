@@ -190,6 +190,60 @@ theorem same_entries_fo {xs ys : List MapEntry} {e δ : Value}
         lookupC (canonDE ys) (canonD (entryKey x)) (canonD e) := by
   rw [same_entries_fo' (δ := δ) (by simpa using hs) hk hv he]; simp
 
+theorem same_entry_lookup {k v e : Value} : ∀ {ys : List MapEntry},
+    (∀ y ∈ ys, (sameR O P n k (entryKey y) ↔ canonD k = canonD (entryKey y))) →
+    (same_entry O P n ys e k v = true ↔ sameR O P n v (lookupK (eqKey k) ys e))
+  | [], _ => by rw [same_entry.eq_def]; simp [lookupK, clsE, sameR]
+  | .MapEntry k2 v2 :: ys, h => by
+    have hk := h _ List.mem_cons_self
+    simp only [entryKey, sameR] at hk
+    rw [same_entry.eq_def, lookupK_cons]; dsimp only
+    have ek : entryKey (.MapEntry k2 v2) = k2 := rfl
+    by_cases hc : canonD k = canonD k2
+    · rw [dite_eq_left (hk.2 hc), ite_eq_left (eqKey_eq_iff.mpr (ek ▸ hc.symm))]; rfl
+    · rw [dite_eq_right (mt hk.1 hc), ite_eq_right fun he => hc (ek ▸ eqKey_eq_iff.mp he).symm]
+      exact same_entry_lookup fun y hy => h y (List.mem_cons_of_mem _ hy)
+
+/-- The entries that no entry before them hides have values that are the same as what lookups of
+their keys find in `ys`, where the keys are the same where their normal forms are. -/
+theorem same_entries_lookup {ys : List MapEntry} {e δ : Value} : ∀ {xs seen : List MapEntry},
+    (∀ z ∈ seen ++ xs, ∀ x ∈ xs,
+      (sameR O P n (entryKey x) (entryKey z) ↔ canonD (entryKey x) = canonD (entryKey z))) →
+    (∀ x ∈ xs, ∀ y ∈ ys,
+      (sameR O P n (entryKey x) (entryKey y) ↔ canonD (entryKey x) = canonD (entryKey y))) →
+    (same_entries_of O P n seen xs ys e = true ↔ ∀ x ∈ xs,
+      (∀ z ∈ seen, eqKey (entryKey z) ≠ eqKey (entryKey x)) →
+      sameR O P n (lookupK (eqKey (entryKey x)) xs δ) (lookupK (eqKey (entryKey x)) ys e))
+  | [], seen, _, _ => by rw [same_entries_of.eq_def]; simp
+  | .MapEntry k v :: xs, seen, hs, hk => by
+    have ih := same_entries_lookup (ys := ys) (e := e) (δ := δ) (xs := xs)
+      (seen := .MapEntry k v :: seen)
+      (fun z hz x hx => hs z (by
+        simp only [List.cons_append, List.mem_cons, List.mem_append] at hz ⊢; tauto) x
+        (List.mem_cons_of_mem _ hx))
+      (fun x hx => hk x (List.mem_cons_of_mem _ hx))
+    have h1 : same_key O P n seen k = true ↔ ∃ z ∈ seen, eqKey k = eqKey (entryKey z) := by
+      rw [same_key_iff]
+      exact exists_congr fun z => and_congr_right fun hz =>
+        (hs z (List.mem_append_left _ hz) _ List.mem_cons_self).trans eqKey_eq_iff.symm
+    have h2 := same_entry_lookup (v := v) (e := e) (k := k) fun y hy => hk _ List.mem_cons_self y hy
+    rw [same_entries_of.eq_def]; dsimp only
+    rw [Bool.and_eq_true, Bool.or_eq_true, ih, h1, h2]
+    have ek : entryKey (.MapEntry k v) = k := rfl
+    have ev : entryVal (.MapEntry k v) = v := rfl
+    simp only [List.forall_mem_cons, ek, ev, lookupK_cons, ite_true]
+    refine ⟨fun ⟨ha, hb⟩ => ⟨fun hn => ha.resolve_left fun ⟨z, hz, h⟩ => hn z hz h.symm,
+      fun x hx hn => ?_⟩, fun ⟨ha, hb⟩ => ⟨?_, fun x hx hn => ?_⟩⟩
+    · by_cases hc : eqKey k = eqKey (entryKey x)
+      · rw [ite_eq_left hc, ← hc]
+        exact ha.resolve_left fun ⟨z, hz, h⟩ => hn z hz (h.symm.trans hc)
+      · rw [ite_eq_right hc]; exact hb x hx ⟨hc, hn⟩
+    · by_cases h : ∃ z ∈ seen, eqKey k = eqKey (entryKey z)
+      · exact .inl h
+      · exact .inr (ha fun z hz hc => h ⟨z, hz, hc.symm⟩)
+    · have := hb x hx hn.2
+      rwa [ite_eq_right hn.1] at this
+
 theorem same_map (hn : 0 < n) {k t k' t' : Ty} {xs ys : List MapEntry} {d e : Value} :
     sameR O P n (.MapV k t xs d) (.MapV k' t' ys e) ↔ sameR O P n d e ∧
       same_entries_of O P n [] xs ys e = true ∧ same_entries_of O P n [] ys xs d = true := by
@@ -342,6 +396,20 @@ theorem sameUpto_sameR (hO : O.SoundRest) : SameUpto O P (sameR O P) where
     | none => rfl
     | some f => rw [sortEq_of_ctorTys hF hc] at hs; cases hs)
   fo hn hT ha hb := same_fo hO hn hT ha hb
+  map {n _ _ _ _ _ xs ys _ _} hn hK hx hy := by
+    have key : ∀ x ∈ xs ++ ys, ∀ y ∈ xs ++ ys, (sameR O P n (entryKey x) (entryKey y) ↔
+        canonD (entryKey x) = canonD (entryKey y)) := by
+      have hv : ∀ x ∈ xs ++ ys, valTy (pCs P) (pSs P) _ (entryKey x) = true := fun x hm =>
+        (List.mem_append.mp hm).elim (hx x) (hy x)
+      exact fun x hx y hy => same_fo hO hn hK (hv x hx) (hv y hy)
+    have inl : ∀ x ∈ xs, x ∈ xs ++ ys := fun x hx => List.mem_append_left _ hx
+    have inr : ∀ y ∈ ys, y ∈ xs ++ ys := fun y hy => List.mem_append_right _ hy
+    rw [same_map hn, same_entries_lookup (fun z hz x hx => key x (inl x hx) z (inl z hz))
+        (fun x hx y hy => key x (inl x hx) y (inr y hy)),
+      same_entries_lookup (fun z hz x hx => key x (inr x hx) z (inr z hz))
+        (fun x hx y hy => key x (inr x hx) y (inl y hy))]
+    simp only [List.not_mem_nil, false_imp_iff, implies_true, true_imp_iff]
+    exact .rfl
 
 /-- More fuel keeps the results of calls, whatever answers the oracle is given. -/
 theorem applyMono_withAnswers (hO : O.Sound) (qa : Question → Bool) :

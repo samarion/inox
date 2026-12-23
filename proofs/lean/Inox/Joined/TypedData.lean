@@ -101,7 +101,7 @@ theorem typed_of_tcvIn [KeepsAdmitted O P] (hO : O.Sound) (hTW : O.TypingWF P) (
         exact .cons (typed_of_tcvIn hO hTW hP hdt n x _ (hs _ (.head _)) hT.1 hE.1 h E)
           (ih _ (fun y hy => hs y (.tail _ hy)) hT.2 hE.2 hr)
     have hold : typedTy (pCs P) (pSs P) T = true → O.has_type P (.Env [] E) v T = true := fun h1 =>
-      hTW.detC _ _ (typed_of_tcv hO hTW T (.inl hP) h1 hE E h)
+      hTW.detC _ _ (typed_of_tcv hO hTW T (.inl ⟨hP, h1⟩) hE E h)
     cases T with
     | TupleType Ts =>
       simp only [typedIn] at hT
@@ -129,13 +129,13 @@ theorem typed_of_tcvIn [KeepsAdmitted O P] (hO : O.Sound) (hTW : O.TypingWF P) (
       · obtain ⟨ha, hb⟩ := tcvm_iff.mp h a b hm
         have := Inox.Bridge.sizeOf_entries hm
         simp only [Inox.Bridge.entKey, Inox.Bridge.entVal] at this
-        exact ⟨hTW.detC _ _ (typed_of_tcv hO hTW K (.inl hP) (typedTy_elem hT.1.1 hT.1.2) hE.1 E ha),
+        exact ⟨hTW.detC _ _ (typed_of_flat hO hTW K (.inl hP) (flatTy_elem hT.1.1 hT.1.2) hE.1 E ha),
           typed_of_tcvIn hO hTW hP hdt n b V (by omega) hT.2 hE.2 hb E⟩
       · exact distinct_of_prims hO hT.1.1 _ _ (tcve_keys h) hok.2
     | ADTType s Us =>
       simp only [typedIn, Bool.or_eq_true] at hT
       rcases hT with hT | hT
-      · exact hold (by simpa only [typedTy] using hT)
+      · exact hold (by simp only [typedTy, flatTy, hT, Bool.true_or])
       have hd := hdt _ _ hT
       obtain ⟨fns, cs, ss, is, fe, ft⟩ := P
       cases h with

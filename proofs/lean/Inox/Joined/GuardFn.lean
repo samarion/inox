@@ -117,10 +117,10 @@ theorem typesTcv_has {O : Oracle}
   obtain ⟨hE, h⟩ := h
   replace hE := Inox.Lowered.tyEq_eq _ _ _ hE
   refine ⟨hE, fun E v hv => ?_⟩
-  rcases h with ⟨hP, h⟩ | ⟨hN, h⟩
+  rcases h with ⟨hP, h⟩ | h
   · exact typed_of_tcvIn hO hTW (by simp [InputRead.program, Inox.Typing.PartialFns, hP])
       (dt := L.typedKf R) (fun s Us h => (instFix_spec h).2) _ v T (Nat.lt_succ_self _) h hE hv E
-  · exact hTW.detC _ _ (typed_of_tcv hO hTW T (.inr hN) h hE E hv)
+  · exact hTW.detC _ _ (typed_of_tcv hO hTW T (.inr h) hE E hv)
 
 omit [FunTyping] [FunCodes] in
 /-- `GuardUp` of a parameter of a type `T` that needs no guard (`Link.freeElem`): every value of the

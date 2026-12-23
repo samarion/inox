@@ -790,11 +790,11 @@ theorem hasV_of_vk {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P
         (fun hc hw hB h hr he => hasV_of_vk hO hTW hD hc hw hB h hr he) hc hws
         (by simp only [FragTy] at hB; exact hB.1)
         hvs (vks_replicate_any hrs) (trVl_of_tuple (trV_ne hD hw) he rfl)
-      exact ⟨.TupleV us, vk_any.mpr (.tuple (anyRs_of_vks h1)), hasV_tuple_of hB h2, trV_tuple_congr h3⟩
+      exact ⟨.TupleV us, Own.vk_any.mpr (.tuple (anyRs_of_vks h1)), hasV_tuple_of hB h2, trV_tuple_congr h3⟩
     · next heq =>
       cases heq
       rename_i Bs
-      obtain ⟨ws', rfl, hrs⟩ := vk_tuple_inv hr
+      obtain ⟨ws', rfl, hrs⟩ := Own.vk_tuple_inv hr
       obtain ⟨ws, rfl, hws⟩ := hasV_tuple hw
       obtain ⟨us, h1, h2, h3⟩ := hasPs_of_vks hO hTW hD
         (fun hc hw hB h hr he => hasV_of_vk hO hTW hD hc hw hB h hr he) hc hws
@@ -845,24 +845,24 @@ theorem hasVs_of_vks {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF
 theorem hasPs_of_vks {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P)
     (hD : DataOk D) {U : Ty}
     (hU : ∀ {B : Ty} {k : LK} {v w' w : Value} {bs : List Binding}, collTy k U B = true → HasV D w B →
-      FragTy D B → O.has_type P (.Env [] bs) v U = true → VK K C k v w' CT → trV D w' = trV D w →
-      ∃ w'', VK K C k v w'' CT' ∧ HasV D w'' B ∧ trV D w'' = trV D w) :
+      FragTy D B → O.has_type P (.Env [] bs) v U = true → Own.VK K C k v w' CT → trV D w' = trV D w →
+      ∃ w'', Own.VK K C k v w'' CT' ∧ HasV D w'' B ∧ trV D w'' = trV D w) :
     ∀ {ps : List Param} {Bs : List Ty} {ks : List LK} {vs ws' ws : List Value} {bs : List Binding},
       collPs (fun k B => collTy k U B) ks ps Bs = true → List.Forall₂ (HasV D) ws Bs → FragTys D Bs →
-      Inox.Lowered.SigmaTyped O P (.Env [] bs) vs ps U → VKs K C ks vs ws' CT →
+      Inox.Lowered.SigmaTyped O P (.Env [] bs) vs ps U → Own.VKs K C ks vs ws' CT →
       ws'.map (trV D) = ws.map (trV D) →
-      ∃ us, VKs K C ks vs us CT' ∧ List.Forall₂ (HasV D) us Bs ∧ us.map (trV D) = ws.map (trV D)
+      ∃ us, Own.VKs K C ks vs us CT' ∧ List.Forall₂ (HasV D) us Bs ∧ us.map (trV D) = ws.map (trV D)
   | [], [B], [k], [v], [w'], _, _, hc, .cons hw .nil, hB, h, hr, he => by
     simp only [collPs] at hc
     simp only [FragTys] at hB
-    simp only [VKs] at hr
+    simp only [Own.VKs] at hr
     simp only [List.map_cons, List.cons.injEq] at he
     obtain ⟨u, h1, h2, h3⟩ := hU hc hw hB.1 (by simpa only [Inox.Lowered.SigmaTyped] using h) hr.1 he.1
     exact ⟨[u], ⟨h1, trivial⟩, .cons h2 .nil, by simp [h3]⟩
   | .Param x T :: ps, B :: Bs, k :: ks, v :: vs, _ :: _, _, _, hc, .cons hw hws, hB, h, hr, he => by
     simp only [collPs, Bool.and_eq_true] at hc
     simp only [FragTys] at hB
-    simp only [VKs] at hr
+    simp only [Own.VKs] at hr
     simp only [Inox.Lowered.SigmaTyped] at h
     simp only [List.map_cons, List.cons.injEq] at he
     obtain ⟨u, h1, h2, h3⟩ := hasV_of_vk hO hTW hD hc.1 hw hB.1 h.1 hr.1 he.1
@@ -871,7 +871,7 @@ theorem hasPs_of_vks {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF
     exact ⟨u :: us, ⟨h1, g1⟩, .cons h2 g2, by simp [h3, g3]⟩
   | [], _, _, [], _, _, _, _, _, _, h, _, _ | [], _, _, _ :: _ :: _, _, _, _, _, _, _, h, _, _
   | .Param _ _ :: _, _, _, [], _, _, _, _, _, _, h, _, _ => by simp [Inox.Lowered.SigmaTyped] at h
-  | _, _, _ :: _, _ :: _, [], _, _, _, _, _, _, hr, _ => by simp [VKs] at hr
+  | _, _, _ :: _, _ :: _, [], _, _, _, _, _, _, hr, _ => by simp [Own.VKs] at hr
   | [], [], _, _, _, _, _, hc, _, _, _, _, _ | [], _ :: _ :: _, _, _, _, _, _, hc, _, _, _, _, _
   | [], _, [], _, _, _, _, hc, _, _, _, _, _ | [], _, _ :: _ :: _, _, _, _, _, hc, _, _, _, _, _
   | .Param _ _ :: _, [], _, _, _, _, _, hc, _, _, _, _, _

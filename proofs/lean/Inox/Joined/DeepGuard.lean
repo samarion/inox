@@ -112,7 +112,7 @@ theorem has_type_deep
   | .FunctionType _ _, hT, hE, v, h | .RefinementType _ _ _, hT, hE, v, h | .PropType, hT, hE, v, h
   | .PiType _ _, hT, hE, v, h | .SigmaType _ _, hT, hE, v, h => by
     simp only [deepTy] at hT
-    exact hTW.detC _ _ (typed_of_tcv hO hTW _ (.inl hP) hT hE E h)
+    exact hTW.detC _ _ (typed_of_tcv hO hTW _ (.inl ⟨hP, hT⟩) hE E h)
 theorem has_types_deep
     [KeepsAdmitted O P] (hO : O.Sound) (hTW : O.TypingWF P) (hP : Inox.Typing.PartialFns P)
     (E : List Binding) : ∀ (Ts : List Ty), deepTys (pCs P) (pSs P) Ts = true → erase_all Ts = Ts →
