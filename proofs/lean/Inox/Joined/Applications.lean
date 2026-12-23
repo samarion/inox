@@ -3036,13 +3036,13 @@ theorem answersNS_of_total {O : Oracle} {R : InputRead} {r : TermSteps} {L : Lin
     match vs, hvs with
     | [_], .cons _ .nil => simp [Inox.Lowered.constG]
   · obtain ⟨c, hc, he⟩ := List.any_eq_true.mp h
-    obtain ⟨env, k, T, hm0, hG⟩ := typingAll_graph (cd := cd) (O := O) (C := C)
+    obtain ⟨opn, env, k, T, hm0, hG⟩ := typingAll_graph (cd := cd) (O := O) (C := C)
       (D := D) htys ⟨c, hc, by simpa using he⟩
     obtain ⟨A, hA, -⟩ := (tysCheck_spec (htys _ hm0)).1 s hs rfl
     refine ⟨_, hG, fun vs hvs => ?_⟩
     rw [hA] at hvs
     match vs, hvs with
-    | [_], .cons _ .nil => simp [typingGS]
+    | [_], .cons _ .nil => simp [typingGB]
 
 /-- The graph of a link whose typing symbols `tysCheck` accepts interprets them by `typingGB`. -/
 theorem tysGraph_appGraph {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link} {C : Codes}
@@ -9791,6 +9791,7 @@ private theorem noInput_typed {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L
         · obtain ⟨rfl, Ts, rfl, hT, -⟩ := witTupOk_spec hc
           simp only [dfltT]
           exact witV_has hO hTQ (show WitV (.TupleV (Ts.map dflt)) (.TupleType Ts) from tup_dflt hT)
+set_option maxHeartbeats 1000000 in
 /-- The free functions of the program have bodies that the graph of the applications gives. -/
 private theorem noInput_bodies {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L : Link}
     (hsrc : sourceCheck r = true) (hlink : linkCheckAt R r L = true)
@@ -10041,7 +10042,7 @@ private theorem noInput_bodies {O : Oracle} {R : InputRead} {r : TermSteps} {L0 
       intro T hT
       obtain ⟨q, hq, rfl⟩ := List.mem_map.mp hT
       exact hpar q hq
-    rw [decArgs_congr (trVs_canonDs hD hS vs vs' _ hpl (hasVs_iff.mpr hvs) (hasVs_iff.mpr hvs')
+    rw [decArgs_congr (trVs_canonDs hD (foData_of_plain hS) vs vs' _ hpl (hasVs_iff.mpr hvs) (hasVs_iff.mpr hvs')
       heq)]
   left
   refine ⟨?_, ?_⟩
@@ -12602,7 +12603,7 @@ theorem nf_noAnswer {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L : Link} {
     nf_graph_check (cd := cd) (O := O) (C := C) (D := D) hnf.1 hp (hnf.2 p hp)
   exact ⟨h.1 ▸ hnf.2 p hp, gg, ff, h1, h2, h3⟩
 
-set_option maxHeartbeats 1600000 in
+set_option maxHeartbeats 3200000 in
 /-- The core of `input_link_model_base`, retaining
 the full `(L0.fnT = [] ∨ ∀ As B, T ≠ .FunctionType As B)` typing conclusion from `noInput_typed`. -/
 private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) (_hRsp : O.Respects)
@@ -14113,7 +14114,8 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
           simp only [appGraph, hT, Option.some.injEq] at hg
           subst hg
           obtain ⟨vs1, hs1, hc1⟩ := sameArgs_of_trV (fun v v' A hA h1 h2 he =>
-            (trV_canonD hD h1 h2 (foV_qArg hD hSD v A hA h1) (foV_qArg hD hSD v' A hA h2)).mp he)
+            (trV_canonD hD h1 h2 (foV_qArg hD (foData_of_plain hSD) v A hA h1)
+              (foV_qArg hD (foData_of_plain hSD) v' A hA h2)).mp he)
             (fun A hA' => by
               have := hAs A hA'
               revert this
@@ -14176,7 +14178,8 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
           simp only [appGraph, hT, Option.some.injEq] at hg
           subst hg
           obtain ⟨vs1, hs1, hc1⟩ := sameArgs_of_trV (fun v v' A hA h1 h2 he =>
-            (trV_canonD hD h1 h2 (foV_qArg hD hSD v A hA h1) (foV_qArg hD hSD v' A hA h2)).mp he)
+            (trV_canonD hD h1 h2 (foV_qArg hD (foData_of_plain hSD) v A hA h1)
+              (foV_qArg hD (foData_of_plain hSD) v' A hA h2)).mp he)
             (fun A hA' => by
               have := hAs A hA'
               revert this
@@ -14277,8 +14280,8 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
             ⟨dsorts_has hO hTW hd hcl ht, dsorts_noCloT hO hTW hd hcl ht⟩) hEnv hin hV
           ((Inox.Local.pht_capture_iff hO hTW).mp hp)
           (fun p hp => (hW _ hex p (by
-            simp only [witsC, wits, List.mem_append]; exact .inl hp)).mono fun _ _ h =>
-              Bool.or_eq_true_iff.mpr (.inr h))
+            simp only [witsC, wits, List.mem_append]; exact .inl hp)).mono
+              (dk' := dataWitI (L.sig R)) fun s tps i h => witDK_or h)
           ((keysIn_link hwkN _ hex).mono fun k hk => by
             simp only [witKeysP, witKeysC, witKeys, List.mem_append]; exact .inl hk)
     -- the application that a call of an uninterpreted function is lowered to is answered only where
