@@ -148,7 +148,7 @@ def queryLifted (R : InputRead) (r : TermSteps) (L : Link) (lams : List (Id Ã— L
         ((param_ids ps).zip (erase_all (param_types ps))) ++ given
       let q := Inox.Bridge.bodyOf e
       acc ++ liftedOf acc vars ((withLifts r (vars.map Prod.snd) q
-        (b :: simpBodies R (lamBodyStep R false) [] ps b)).flatMap fun b => (pairs 1000 b q).lfs)
+        (b :: simpBodies R (lamBodyStep R (vars.map Prod.snd) false) [] ps b)).flatMap fun b => (pairs 1000 b q).lfs)
     | none => acc
 
 /-- The functions of `ls`, followed by those that lift the lambdas of the bodies of their lambdas,
@@ -167,7 +167,7 @@ def nestedLams (R : InputRead) (r : TermSteps) (S : List Sig) (L : Link) : Nat â
         let b0 := letsE ds b
         let q := Inox.Bridge.bodyOf l.eq
         acc ++ liftedOf (ls ++ acc) vars ((withLifts r (vars.map Prod.snd) q
-          (b0 :: simpBodies R (lamBodyStep R false) (ds.map Prod.fst) ps b0)).flatMap fun b0 =>
+          (b0 :: simpBodies R (lamBodyStep R (vars.map Prod.snd) false) (ds.map Prod.fst) ps b0)).flatMap fun b0 =>
             (pairs 1000 b0 q).lfs)
       | none => acc
     if more.isEmpty then ls else nestedLams R r S L n (ls ++ more)

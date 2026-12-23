@@ -6427,7 +6427,7 @@ theorem val_of_has {O : Oracle} {R : InputRead} {L : Link}
     | (split at hT <;> first | (cases hT; done) | (cases hT; simpa only [erase, perTy, FoTy] using hp))
 
 /-- The variables of `opCtx` have values. -/
-theorem opCtx_look {O : Oracle} {R : InputRead} {L : Link}
+theorem opCtx_lookup {O : Oracle} {R : InputRead} {L : Link}
     {G : Graph} {P : Program} {C : Codes} {B : Int} {Γ : Id → Option (Expr × LK)}
     {vars : List Binding} {env' : Env} {CT : DCodes}
     (hE : EnvOk G O P (L.sig R).cmap C (L.sig R).kinds (CodeTy O R L) B Γ (.Env [] vars) env' CT)
@@ -6456,7 +6456,7 @@ theorem opCtx_bound {O : Oracle} {R : InputRead} {L : Link}
     CtxBound (opCtx R L Γ Δ e) vars e := by
   refine fun x hx => ⟨fun hs => ?_, fun _ => h x (fvE_sound _ hx)⟩
   obtain ⟨T, hT⟩ := Option.isSome_iff_exists.mp hs
-  exact opCtx_look hE hΔ hT
+  exact opCtx_lookup hE hΔ hT
 
 /-- The variables of an operand have values of `TCV` at the types of `opCtx`. -/
 theorem opCtx_val {O : Oracle} {R : InputRead} {L : Link}
@@ -6525,7 +6525,7 @@ theorem opCtx_same {O : Oracle} {R : InputRead} {L : Link}
   simp only [opSame, Bool.and_eq_true] at h
   have h1 := List.all_eq_true.mp h.1.1 x hm
   simp only [hx, Option.any_some, Bool.or_eq_true, Bool.and_eq_true] at h1
-  obtain ⟨a, ha⟩ := opCtx_look hE hΔ hx
+  obtain ⟨a, ha⟩ := opCtx_lookup hE hΔ hx
   refine .inl ⟨a, a, ha, ha, .step (cstep_self (CVal.selfT ?_))⟩
   have ht := opCtx_val hE hΔ e x T a hx ha
   rcases h1 with h1 | ⟨h1, h2⟩

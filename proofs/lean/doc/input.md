@@ -511,6 +511,33 @@ stuck in it (`keepsStuck`). Instances that diverge need nothing: they are neithe
 instances that hold nor ones that fail, before the step, so the constraint has no
 value to keep.
 
+Two checks at the position of a step in a term go by no rule of values alone:
+
+- `byCases` in [`Joined/SplitCheck.lean`](../Inox/Joined/SplitCheck.lean)
+  compares two terms of any type by the results of their conditions: `true`,
+  `false`, stuck or divergent. It evaluates the connectives, conditionals,
+  assumptions and lets of both terms from left to right, and tells the results of
+  a condition apart only when it needs them. The types of the variables exclude
+  some of them (`possRes`): a condition that always has a value is not stuck and
+  doesn't diverge, and a test for the only constructor of a sort is not `false`.
+- `unfoldCheck` in [`Joined/UnfoldStep.lean`](../Inox/Joined/UnfoldStep.lean)
+  replaces a call of a function without type parameters by its body under lets of
+  the parameters. Both have the same results, function values included.
+
+A step at the position of a proposition also goes by the cases of its conditions:
+`propCases` in [`Joined/SplitProp.lean`](../Inox/Joined/SplitProp.lean) evaluates
+the connectives of propositions as `byCases` does those of values. Its atoms are
+the conditions whose values are Booleans and the other propositions, such as
+quantifiers, which hold, fail, or do neither. So negations move through
+conjunctions and disjunctions of any length. Where all functions are total,
+`stepC` takes the rules of propositions that need this too (`truthCheck`).
+
+A variable has values of its type at all types but those of propositions
+(`ctxTy`), so sets, bags and maps of any elements are among them: the elements of
+a value that Inox types are values of type-checked function values and data
+themselves (`tcv_of_parts` in
+[`Joined/TcvOfTyped.lean`](../Inox/Joined/TcvOfTyped.lean)).
+
 The step may use the conditions of the conditionals, assumptions, implications,
 conjunctions and disjunctions around it, and the values that the lets around it
 bind, those inside of the term (`PathH`, `dropPath`) and those outside of it. The

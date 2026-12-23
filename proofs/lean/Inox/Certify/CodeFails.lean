@@ -564,7 +564,8 @@ def bodyReflB (all : Bool) (R : InputRead) (r : TermSteps) (L : Link) (e : Equat
   | some (ks, _) =>
     (!all || lamArgsB (dataOf r) (L.sig R).ctors (L.sig R).kinds (ctorInsts R L) ks (xs.map Prod.snd)) &&
     decide (ps.length = xs.length) &&
-    (opBodies L (Inox.Bridge.bodyOf e) (b :: simpBodies R (lamBodyStepRev R) [] ps b)).any fun b =>
+    (opBodies L (Inox.Bridge.bodyOf e) (b :: simpBodies R (lamBodyStepRev R
+      (bodyTys R L (lamCapCtx kd as) (param_ids ps) (xs.map Prod.fst) ks b)) [] ps b)).any fun b =>
       reflB R (L.sig R) (qryFun r) 1000
         (lamBodyCtx (lamCapCtx kd as) (param_ids ps) (xs.map Prod.fst) ks) b (Inox.Bridge.bodyOf e)
   | none => false
@@ -607,7 +608,8 @@ theorem failsIn_of_code [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Soun
     (hEB : ∀ e ∈ funEqs r, EqBody G (linkProgram R r L0) (dataOf r) (sigsR r) e)
     {M : SmtModel} {q : LamCode} {h c : Id} {ps : List Param} {b b' : Expr} {xs : List (Id × Ty)}
     {kd : Id → LK} {as : List (Id × Id)} {Ts : List Ty} {U : Ty} {ks : List LK} {k : LK} {x : Bool}
-    (hbb : RunTo O R.program x b b')
+    (hbb : RunTo O R.program (CtxH O R.program
+      (bodyTys R L (lamCapCtx kd as) (param_ids ps) (xs.map Prod.fst) ks b)) x b b')
     (hl : LamLow R L (dataOf r) q h ps b' (lamCapCtx kd as) xs Ts U ks k)
     (hpar : (sigOf q.eq).params = (c, .IntegerType) :: xs) (hname : (sigOf q.eq).name = h)
     (hr : bodyReflB all R r L q.eq kd h ps b as xs = true)
@@ -632,7 +634,8 @@ theorem failsIn_of_code [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Soun
   simp only [bodyReflB, hl.kinds, Bool.and_eq_true, decide_eq_true_eq] at hr
   obtain ⟨⟨hargs, hlen⟩, hr⟩ := hr
   obtain ⟨b2, hb2, hr⟩ := List.any_eq_true.mp hr
-  have hb2 : RunTo O R.program false b2 b := by
+  have hb2 : RunTo O R.program (CtxH O R.program
+      (bodyTys R L (lamCapCtx kd as) (param_ids ps) (xs.map Prod.fst) ks b)) false b2 b := by
     obtain ⟨b1, hb1, -, h1⟩ := runTo_of_opBodies (P := R.program) hO hb2
     refine runTo_trans h1 ?_
     rcases List.mem_cons.mp hb1 with rfl | hb1
@@ -659,12 +662,14 @@ theorem failsIn_of_code [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Soun
     · rw [hsn, hl.kinds] at hk'
       cases hk'
       exact ⟨us, hH, hVk⟩
-  have hback : AppsTo O R.program false (.ClosureV ps b2 (.Env [] vs)) w := fun ha => by
-    obtain ⟨m, v, ha, he⟩ := appsTo_of_runTo hO hb2 (ps := ps) (env := .Env [] vs) (fun h => ⟨_, h⟩) ha
+  have hback : AppsTo O R.program (ArgsIn (CtxH O R.program
+      (bodyTys R L (lamCapCtx kd as) (param_ids ps) (xs'.map Prod.fst) ks b)) ps (.Env [] vs)) false
+      (.ClosureV ps b2 (.Env [] vs)) w := fun hA ha => by
+    obtain ⟨m, v, ha, he⟩ := appsTo_of_runTo hO hb2 (ps := ps) (env := .Env [] vs) (fun h => ⟨_, h⟩) hA ha
     obtain ⟨m, ha⟩ := hap' ha
     exact ⟨m, v, ha, he⟩
   obtain ⟨gg, hgg, hiff⟩ := answer_iff hO hD hL.sim hL.apps
-    (defines_qryFun hEB) hl hr hlen hj hB hcd (appsTo_of_runTo hO hbb hap) hback hE hH hVk hbs'
+    (defines_qryFun hEB) hl hr hlen hj hB hcd rfl (appsTo_of_runTo hO hbb hap) hback hE hH hVk hbs'
   refine Iff.trans ⟨fun ⟨n, a, hres⟩ => ⟨a, ?_⟩, fun ⟨a, ha⟩ => ⟨1, a, .inl ⟨hsp, ?_⟩⟩⟩ hiff
   · rcases hres with ⟨-, hres⟩ | ⟨-, f, xs', he, hres⟩
     · by_cases hn : n ≤ 0
