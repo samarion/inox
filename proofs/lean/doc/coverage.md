@@ -139,22 +139,22 @@ The cases of `Rule` in `src/main/scala/inox/solvers/unrolling/RuleKernel.scala`.
 | Name | State | Witness | Note |
 | --- | --- | --- | --- |
 | `Define` | checked | `smtlib3/function-semantics/none-comparisons-with-constructors-without-functions.smt3` | Introduces its literal (`no_good_model_of_accept`). |
-| `Enables` | checked | `tip/UNSAT/FunctionMatchers.tip` | The `Enables` rules of a target together introduce it (`no_good_model_of_accept`). The clauses of a cycle through several definitions are facts that no check covers ([what is not proved](not-proved.md)). |
+| `Enables` | checked | `tip/UNSAT/FunctionMatchers.tip` | The `Enables` rules of a target together introduce it (`no_good_model_of_accept`). The clauses of a cycle are covered by the meanings of the targets ([the intended model](rules.md#the-intended-model)), except through a value or a negation ([what is not proved](not-proved.md)). |
 | `Hypothesis` | checked | `smtlib3/simplifications/lambdas-with-partial-bodies-extensional.smt3` | Introduces its literal (`no_good_model_of_accept`). |
-| `Unfold` | checked | `smtlib3/type-unrolling/empty-type-parameter.smt3` | A fact: proved for the bodies of functions of the fragment (`unfoldB`); otherwise the check of each certificate covers it, or it is trusted. |
-| `Instance` | checked | `smtlib3/partial-operations/bitvector-division-by-zero-is-total.smt3` | A fact: the check of each certificate covers it, or it is trusted. No theorem for the kind. |
+| `Unfold` | checked | `smtlib3/type-unrolling/empty-type-parameter.smt3` | A fact: covered by the rules of the checker, or follows from the facts before it ([the rules](rules.md)); `certify` refuses a certificate with a fact that nothing covers. |
+| `Instance` | checked | `smtlib3/partial-operations/bitvector-division-by-zero-is-total.smt3` | A fact: covered by the rules of the checker, or follows from the facts before it ([the rules](rules.md)); `certify` refuses a certificate with a fact that nothing covers. |
 | `Root` | checked | `smtlib3/partial-operations/bitvector-division-by-zero-is-total.smt3` | Introduces its literal (`no_good_model_of_accept`). |
-| `Typed` | checked | `smtlib3/type-unrolling/empty-type-parameter.smt3` | A fact: the check of each certificate covers it, or it is trusted. No theorem for the kind. |
-| `Holds` | checked | none | A fact: the check of each certificate covers it, or it is trusted. No theorem for the kind. No certificate of the regression suite has a rule of this name: its clauses come among those of the instances of templates. |
-| `Unreachable` | checked | `smtlib3/simplifications/lambdas-with-partial-bodies-extensional.smt3` | A fact: the check of each certificate covers it, or it is trusted. No theorem for the kind. |
+| `Typed` | checked | `smtlib3/type-unrolling/empty-type-parameter.smt3` | A fact: covered by the rules of the checker, or follows from the facts before it ([the rules](rules.md)); `certify` refuses a certificate with a fact that nothing covers. |
+| `Holds` | checked | none | A fact: covered by the rules of the checker, or follows from the facts before it ([the rules](rules.md)); `certify` refuses a certificate with a fact that nothing covers. No certificate of the regression suite has a rule of this name: its clauses come among those of the instances of templates. |
+| `Unreachable` | checked | `smtlib3/simplifications/lambdas-with-partial-bodies-extensional.smt3` | A fact: covered by the rules of the checker, or follows from the facts before it ([the rules](rules.md)); `certify` refuses a certificate with a fact that nothing covers. |
 | `Decreases` | checked | none | A fact that holds in every model once the symbols that the unrolling leaves open are fresh ([what is proved](proved.md#the-rules-that-hold-in-every-model)). No certificate of the regression suite has a rule of this name: its clauses come among those of the instances of templates. |
 | `Outside` | checked | `smtlib3/quantifiers/quantified-collection-instances.smt3` | Introduces its element, an integer, real or string that none of the sets contains, as these sorts are infinite and the sets of Logos are finite (`outside_extends`, `no_good_model_of_accept`). |
 | `Congruence` | checked | `tip/UNSAT/STLCTerms.scala-3.tip` | A fact that holds in every model ([what is proved](proved.md#the-rules-that-hold-in-every-model)). |
-| `Witness` | checked | `smtlib3/function-semantics/none-nullary-lambda-that-calls-a-captured-function.smt3` | A fact about function values: covered under the conditions of [function values](input.md#function-values), or trusted. No theorem for the kind. |
-| `Dispatched` | checked | `smtlib3/quantifiers/unification.smt3` | A fact about function values: covered under the conditions of [function values](input.md#function-values), or trusted. No theorem for the kind. |
-| `DispatchFailure` | checked | `smtlib3/simplifications/lambdas-with-partial-bodies-extensional.smt3` | A fact about function values: covered under the conditions of [function values](input.md#function-values), or trusted. No theorem for the kind. |
-| `SameLambda` | checked | `smtlib3/function-semantics/none-nullary-lambda-that-calls-a-captured-function.smt3` | A fact about function values: covered under the conditions of [function values](input.md#function-values), or trusted. No theorem for the kind. |
-| `LambdaEquality` | checked | `tip/UNSAT/Lambdas3.scala-0.tip` | A fact about function values: covered under the conditions of [function values](input.md#function-values), or trusted. No theorem for the kind. |
+| `Witness` | checked | `smtlib3/function-semantics/none-nullary-lambda-that-calls-a-captured-function.smt3` | A fact about function values: covered by the rules of the checker ([the rules](rules.md)), or follows from the facts before it; `certify` refuses a certificate with a fact that nothing covers. |
+| `Dispatched` | checked | `smtlib3/quantifiers/unification.smt3` | A fact about function values: covered by the rules of the checker ([the rules](rules.md)), or follows from the facts before it; `certify` refuses a certificate with a fact that nothing covers. |
+| `DispatchFailure` | checked | `smtlib3/simplifications/lambdas-with-partial-bodies-extensional.smt3` | A fact about function values: covered by the rules of the checker ([the rules](rules.md)), or follows from the facts before it; `certify` refuses a certificate with a fact that nothing covers. |
+| `SameLambda` | checked | `smtlib3/function-semantics/none-nullary-lambda-that-calls-a-captured-function.smt3` | A fact about function values: covered by the rules of the checker ([the rules](rules.md)), or follows from the facts before it; `certify` refuses a certificate with a fact that nothing covers. |
+| `LambdaEquality` | checked | `tip/UNSAT/Lambdas3.scala-0.tip` | A fact about function values: covered by the rules of the checker ([the rules](rules.md)), or follows from the facts before it; `certify` refuses a certificate with a fact that nothing covers. |
 
 ## Rules of the steps of the simplification
 
@@ -204,7 +204,7 @@ Informational table computed from the Lean sources (not gated by `coverage.tsv`)
 | `MapType` | yes | `.map` | `.mmap` | `.mmap` relates maps by their lookups, whatever the order of their entries. |
 | `FunctionType` | yes | `.fn` | `.code`, `.fn` | `.code` for integer codes, `.fn` for closures. |
 | `ADTType` | yes | `.data` | `.data` |  |
-| `RefinementType` | yes | none | erased | Unwrapped to its base type in `ekOfTy`/`lowSetTy`; refinements are checked separately. |
+| `RefinementType` | yes | none | erased | Unwrapped to its base type in `kindOfTy` and `lowSetTy`; refinements are checked separately. |
 | `PropType` | no | none | none | Propositional connectives are tracked on `Expr` (`Prop*`). |
 | `PiType` | yes | none | none | Dependent function types have no lowered kind. |
 | `SigmaType` | yes | none | none | Of the kind of the tuple of its components (`kA_sigma`, `ekOf_sigma`). |
