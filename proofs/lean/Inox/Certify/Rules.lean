@@ -1186,7 +1186,7 @@ theorem inv_valuesIter {R : InputRead} {r : TermSteps} {L : Link} {qf : List Ino
 
 /-- The calls of `typedCalls` have values where their guards hold and the typings do. -/
 theorem inv_typedCalls [FunTyping] {G : Graph} {O : Oracle} (hO : O.Sound) (hRsp : O.Respects)
-    {R : InputRead} {r : TermSteps} {L : Link} (hTW : O.TypingWF R.program) (hty : LogosTyping)
+    {R : InputRead} {r : TermSteps} {L : Link} [PerLink O R L] (hTW : O.TypingWF R.program) (hty : LogosTyping)
     (hsrc : sourceCheck r = true) (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L))
     {env : Env} {M : SmtModel} (hL : LinkTruth O R r L G)
     (hM : Agrees G O (linkProgram R r L) (dataOf r) (sigsR r)
@@ -1411,15 +1411,17 @@ def intendedXWith (JK : List (SmtTerm × SmtTerm) × List (SmtTerm × SmtTerm)) 
   let B := codeFailTerms r L V (T.map (·.code))
   let ws := witsOf R r L
   let ks := (ws.map (·.t.z)).eraseDups
-  let gs := typedAll R r L J B (lamRefs R r L) ws (collsOf R r L)
-  withSel <| typedAppsX R r L J B ws gs ++
+  let gs := typedAll R r L J B (lamRefs R r L) ws (collsOf R r L) (defClauses r J J)
+  let A := typedAppsX R r L J B ws gs
+  let F := codeFailClauses R r L V J T
+  withSel <| A ++
     ((E ++ viaClauses (Inox.Rules.baseCtx r) E) ++
       (typsX (knownBuild R r L V gs) ((symCalls r).flatMap smtArgs).eraseDups ++
-        (codeFailClauses R r L V J T ++ (selClauses r ++ (witClausesV r (dataOf r) (sigsR r)
+        (F ++ (selClauses r ++ (witClausesV r (dataOf r) (sigsR r)
           (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (witFlag R r L) ++
           constSelects R r L V (r.facts.map __eo_to_smt)))))) ++
     (blockClauses (Inox.Rules.pathsI r) ++ (noFailClauses r te ++
-      ((if ks.isEmpty then [] else altInstClauses r te ks ++ failInstClauses r te ks) ++
+      ((if ks.isEmpty then [] else altInstClauses r te ks ++ (failInstClauses r te ks ++ cmpClauses (A ++ F))) ++
         codeArgClauses R r L J gs ws)))
 
 theorem teOfWith_eq (R : InputRead) (r : TermSteps) (L : Link) :
