@@ -26,7 +26,7 @@ open Classical in
 encode to themselves. -/
 theorem mergeAdm_encoded (hO : O.Sound) (hTW0 : O.TypingWF R0.program) (hTWF : O.TypingWF Re.program)
     (hok : C.Ok) (hel : elemsOk C.plain = true) (hfit : fitCheck C R0 = true)
-    (hfc : fnsForwardCheck C = true) (hfl : C.sig.sig.flatFns = false) {O1 : Oracle}
+    (hfc : fnsForwardCheck C = true) {O1 : Oracle}
     (ha : O1.admits Re.program = encAdmits O R0.program Re.program C.names (relAt O C R0 Re)
       (fun _ => veq O R0.program) (elemsAt C) (fun _ => False) (sigOf C) C.fnKinds Re.program)
     {K V : Ty} (hK : keyTy K = true) (hV : keyTy V = true) : MergeAdm O1 Re.program K V := by
@@ -66,7 +66,7 @@ theorem mergeAdm_encoded (hO : O.Sound) (hTW0 : O.TypingWF R0.program) (hTWF : O
     have harg := harg (mergeParams K V m a b)
     rw [hkp] at harg
     rw [← hk]
-    exact (rel_mergeFn hTe hK hV hma hmb hab (show (sigOf C).flatFns = false from hfl) harg).toE
+    exact (rel_mergeFn hTe hK hV hma hmb hab rfl harg).toE
   · exact hTWF.admits _ _
 
 end
@@ -99,7 +99,6 @@ theorem no_solution_fns (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
     (hE : O.ExtCoherent) (hTW0 : O.TypingWF R0.program) (hTWF : O.TypingWF Re.program) (hok : C.Ok)
     (h : coverCheck L C R0 Re = true) (hi : Re.interps = mergeInterps C.plain.sig Re)
     (hit : interpsTypedCheck Re Re.interps = true) (hfit : fitCheck C R0 = true)
-    (hfl : C.sig.sig.flatFns = false)
     (hc : sigOfCheck C = true) (hU : UnintsAt C R0.program Re.program (elemsAt C))
     (hne : R0.program ≠ Re.program) (htot : R0.total = Re.total)
     {Ls : List LambdaEntry} (hf : FnsForward O C R0 Re Ls) {n : Nat}
@@ -140,7 +139,7 @@ theorem no_solution_fns (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
       (fnsEncoded_of hO hTW hR hok h hi hc hne hbl how hel hk hp) hS hfc hin hs'
   exact hno O1 h1 h2 h3 h4 h5
     (interpsTyped_of_check (R := Re) (is := Re.interps) h1
-      (fun K V => mergeAdm_encoded hO hTW0 hTWF hok hel0 hfit (fnsCheck_sound hfc).2.2.2.1 hfl ha) hit) vs' hs1
+      (fun K V => mergeAdm_encoded hO hTW0 hTWF hok hel0 hfit (fnsCheck_sound hfc).2.2.2.1 ha) hit) vs' hs1
 
 end
 
