@@ -252,7 +252,7 @@ theorem resolve_key {k : Nat} {σ : Id → Option Ty} {tenv : List TypeBinding}
     rw [hO.resolve]
   case TypeParameter x =>
     cases hl : lookup_type tenv x with
-    | none => rfl
+    | none => simp only [hl]
     | some b =>
       obtain ⟨a, t, uenv⟩ := b
       obtain ⟨σ', -, he, -⟩ := hS.2 x a t uenv hl

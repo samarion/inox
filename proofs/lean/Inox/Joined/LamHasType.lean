@@ -120,12 +120,12 @@ theorem typed_of_tcv_res (hO : O.Sound) (hTW : O.TypingWF P) {Ts : List Ty} {U :
 theorem typed_of_tcv_fun (hO : O.Sound) (hTW : O.TypingWF P) {Ts : List Ty} {U : Ty}
     (hTs : tcvTys (pSs P) (tcvSorts (pCs P) (pSs P)) Ts = true) (hE1 : erase_all Ts = Ts) (hE2 : erase U = U)
     (E : List Binding) {ps : List Param} {b : Expr} {e : Env}
-    (h : TCV O P (.FunctionType Ts U) (.ClosureV ps b e))
+    (h : TCV O P (.FunctionType Ts U) (.ClosureV ps b e)) (hN : O.AdmitNeed P (.ClosureV ps b e))
     (hr : ∀ r, TCV O P U r → O.DetC QEquiv.SQ (.has_type P (.Env [] E) r U) true)
     (hterm : O.DetC QEquiv.SQ (.function_terminates P (.Env [] E) (.ClosureV ps b e) Ts) true)
     (hcg : O.congruent P (.ClosureV ps b e) = true) :
     O.DetC QEquiv.SQ (.has_type P (.Env [] E) (.ClosureV ps b e) (.FunctionType Ts U)) true :=
-  typed_of_tcv_res hO hTW hTs hE1 hE2 E h
+  typed_of_tcv_res hO hTW hTs hE1 hE2 E h hN
     (fun qa hqa _ hv fuel r ha => hr r (resAll_tcv hO h hv qa hqa fuel r ha)) hterm hcg
 
 theorem detC_all_of_tcve (hTW : O.TypingWF P) {env : Env} {T : Ty}
