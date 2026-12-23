@@ -3092,10 +3092,10 @@ through one variable is admissible where the other is.
     ((None) (None))))
 
 ;; the types of the elements of bags: types with an equality, those whose values are compared
-;; as they are (`eq-type`, given the sorts `es` of such fields), and type parameters, which the
-;; substitution of the check leaves only where they are unbound, of integers, and functions where
-;; the program compares them
-(define (elem-eq-type (ss (List Sort)) (es (List Id)) (eqs FunctionEquality) (t Type)) Bool
+;; as they are (`eq-type`, given the sorts `es` of such fields), sets and maps of these, which
+;; `value-eq` compares up to order, and type parameters, which the substitution of the check leaves
+;; only where they are unbound, of integers
+(define (elem-eq-type (ss (List Sort)) (es (List Id)) (t Type)) Bool
   (match t
     ((IntegerType) true)
     ((BooleanType) true)
@@ -3107,21 +3107,22 @@ through one variable is admissible where the other is.
     ((FPType _ _) true)
     ((RoundingModeType) true)
     ((TypeParameter _) true)
-    ((FunctionType _ _) (match eqs ((ExtensionalEquality) true) (_ false)))
-    ((TupleType ts) (elem-eq-types ss es eqs ts))
-    ((BagType u) (elem-eq-type ss es eqs u))
+    ((TupleType ts) (elem-eq-types ss es ts))
+    ((SetType u) (elem-eq-type ss es u))
+    ((BagType u) (elem-eq-type ss es u))
+    ((MapType k w) (and (elem-eq-type ss es k) (elem-eq-type ss es w)))
     ((ADTType s tps)
       (or (sort-has-equality ss s)
-        (and (and (mem-id s es) (sort-arity-fits ss s tps)) (elem-eq-types ss es eqs tps))))
+        (and (and (mem-id s es) (sort-arity-fits ss s tps)) (elem-eq-types ss es tps))))
     (_ false)))
 
-(define (elem-eq-types (ss (List Sort)) (es (List Id)) (eqs FunctionEquality) (ts (List Type))) Bool
+(define (elem-eq-types (ss (List Sort)) (es (List Id)) (ts (List Type))) Bool
   (match ts
     ((Nil) true)
-    ((Cons t rest) (and (elem-eq-type ss es eqs t) (elem-eq-types ss es eqs rest)))))
+    ((Cons t rest) (and (elem-eq-type ss es t) (elem-eq-types ss es rest)))))
 
 (define (bag-elem-type (P Program) (t Type)) Bool
-  (match P ((Program _ cs ss _ eqs _) (elem-eq-type ss (eq-sorts cs ss) eqs t))))
+  (match P ((Program _ cs ss _ _ _) (elem-eq-type ss (eq-sorts cs ss) t))))
 
 (define (type-of (P Program) (gt (List Instance)) (sub (List Param)) (ctx (List Param)) (e Expr)) (Option Type)
   (match P

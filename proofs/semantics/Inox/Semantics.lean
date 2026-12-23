@@ -3985,7 +3985,7 @@ def boolean_of (a : Option Ty) : Option Ty :=
     Option.none)
 
 mutual
-def elem_eq_type (ss : List ADTSort) (es : List Id) (eqs : FunctionEquality) (t : Ty) : Bool :=
+def elem_eq_type (ss : List ADTSort) (es : List Id) (t : Ty) : Bool :=
   (match t with
   | Ty.IntegerType =>
     true
@@ -4007,33 +4007,31 @@ def elem_eq_type (ss : List ADTSort) (es : List Id) (eqs : FunctionEquality) (t 
     true
   | (Ty.TypeParameter _) =>
     true
-  | (Ty.FunctionType _ _) =>
-    (match eqs with
-    | FunctionEquality.ExtensionalEquality =>
-      true
-    | _ =>
-      false)
   | (Ty.TupleType ts) =>
-    (elem_eq_types ss es eqs ts)
+    (elem_eq_types ss es ts)
+  | (Ty.SetType u) =>
+    (elem_eq_type ss es u)
   | (Ty.BagType u) =>
-    (elem_eq_type ss es eqs u)
+    (elem_eq_type ss es u)
+  | (Ty.MapType k w) =>
+    ((elem_eq_type ss es k) && (elem_eq_type ss es w))
   | (Ty.ADTType s tps) =>
-    ((sort_has_equality ss s) || (((mem_id s es) && (sort_arity_fits ss s tps)) && (elem_eq_types ss es eqs tps)))
+    ((sort_has_equality ss s) || (((mem_id s es) && (sort_arity_fits ss s tps)) && (elem_eq_types ss es tps)))
   | _ =>
     false)
 
-def elem_eq_types (ss : List ADTSort) (es : List Id) (eqs : FunctionEquality) (ts : List Ty) : Bool :=
+def elem_eq_types (ss : List ADTSort) (es : List Id) (ts : List Ty) : Bool :=
   (match ts with
   | List.nil =>
     true
   | (List.cons t rest) =>
-    ((elem_eq_type ss es eqs t) && (elem_eq_types ss es eqs rest)))
+    ((elem_eq_type ss es t) && (elem_eq_types ss es rest)))
 end
 
 def bag_elem_type (P : Program) (t : Ty) : Bool :=
   (match P with
-  | (Program.Program _ cs ss _ eqs _) =>
-    (elem_eq_type ss (eq_sorts cs ss) eqs t))
+  | (Program.Program _ cs ss _ _ _) =>
+    (elem_eq_type ss (eq_sorts cs ss) t))
 
 def set_op_type (a : Option Ty) (b : Option Ty) : Option Ty :=
   (match a with

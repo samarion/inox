@@ -3876,7 +3876,7 @@ object Semantics {
         case None() => None()
       })
 
-    def elem_eq_type(ss: List[Sort], es: List[Id], eqs: FunctionEquality, t: Type): Boolean =
+    def elem_eq_type(ss: List[Sort], es: List[Id], t: Type): Boolean =
       ((t) match {
         case IntegerType() => true
         case BooleanType() => true
@@ -3888,25 +3888,23 @@ object Semantics {
         case FPType(_, _) => true
         case RoundingModeType() => true
         case TypeParameter(_) => true
-        case FunctionType(_, _) => ((eqs) match {
-            case ExtensionalEquality() => true
-            case _ => false
-          })
-        case TupleType(ts) => elem_eq_types(ss, es, eqs, ts)
-        case BagType(u) => elem_eq_type(ss, es, eqs, u)
-        case ADTType(s, tps) => (sort_has_equality(ss, s) || ((mem_id(s, es) && sort_arity_fits(ss, s, tps)) && elem_eq_types(ss, es, eqs, tps)))
+        case TupleType(ts) => elem_eq_types(ss, es, ts)
+        case SetType(u) => elem_eq_type(ss, es, u)
+        case BagType(u) => elem_eq_type(ss, es, u)
+        case MapType(k, w) => (elem_eq_type(ss, es, k) && elem_eq_type(ss, es, w))
+        case ADTType(s, tps) => (sort_has_equality(ss, s) || ((mem_id(s, es) && sort_arity_fits(ss, s, tps)) && elem_eq_types(ss, es, tps)))
         case _ => false
       })
 
-    def elem_eq_types(ss: List[Sort], es: List[Id], eqs: FunctionEquality, ts: List[Type]): Boolean =
+    def elem_eq_types(ss: List[Sort], es: List[Id], ts: List[Type]): Boolean =
       ((ts) match {
         case Nil() => true
-        case Cons(t, rest) => (elem_eq_type(ss, es, eqs, t) && elem_eq_types(ss, es, eqs, rest))
+        case Cons(t, rest) => (elem_eq_type(ss, es, t) && elem_eq_types(ss, es, rest))
       })
 
     def bag_elem_type(v_P: Program, t: Type): Boolean =
       ((v_P) match {
-        case Program(_, cs, ss, _, eqs, _) => elem_eq_type(ss, eq_sorts(cs, ss), eqs, t)
+        case Program(_, cs, ss, _, _, _) => elem_eq_type(ss, eq_sorts(cs, ss), t)
       })
 
     def type_of(v_P: Program, gt: List[Instance], sub: List[Param], ctx: List[Param], e: Expr): Option[Type] =
