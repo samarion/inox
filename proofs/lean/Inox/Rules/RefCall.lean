@@ -1,7 +1,22 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Rules.FailOk
-import Inox.Reached.Fields
-import Inox.QuantSubst
+module
+
+public import Inox.Rules.FailOk
+public import Inox.Reached.Fields
+public import Inox.QuantSubst
+import all Inox.FEval
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtModelDefs
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # A predicate of a call and its result, where the call gives a value

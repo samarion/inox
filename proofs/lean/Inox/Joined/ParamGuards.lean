@@ -1,11 +1,24 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.LinkCodes
-import Inox.Joined.CodedLow
-import Inox.Joined.TypingGraphTy
-import Inox.Joined.SameTrV
-import Inox.Joined.ArgLow
-import Inox.Joined.PropCodes
-import Inox.Joined.ContractCheck
+module
+
+public import Inox.Joined.LinkCodes
+public import Inox.Joined.CodedLow
+public import Inox.Joined.TypingGraphTy
+public import Inox.Joined.SameTrV
+public import Inox.Joined.ArgLow
+public import Inox.Joined.PropCodes
+public import Inox.Joined.ContractCheck
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # The parameter types that the typing symbols of the arguments decide

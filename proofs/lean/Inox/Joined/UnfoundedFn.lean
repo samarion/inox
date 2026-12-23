@@ -1,5 +1,10 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.Unfounded
+module
+
+public import Inox.Joined.Unfounded
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # A closure whose termination isn't well-founded

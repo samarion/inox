@@ -1,8 +1,30 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Skolem
-import Inox.Reached
-import Inox.Joined
-import Inox.Incremental
+module
+
+public import Inox.Skolem
+public import Inox.Reached
+public import Inox.Joined
+public import Inox.Incremental
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.Proofs.Closed.ContainsAtomicTermListFree
+import all Cpc.Proofs.Closed.Support
+import all Cpc.Proofs.Common
+import all Cpc.Proofs.RuleSupport.SubstituteSimulEvalSupport
+import all Cpc.Proofs.Translation.EoTypeofCore
+import all Cpc.Proofs.Translation.Inversions
+import all Cpc.Proofs.TypePreservation.Common
+import all Cpc.Proofs.TypePreservation.Predicates
+import all Cpc.SmtEval
+import all Cpc.SmtModelDefs
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # Facts justified by the tags of their clauses

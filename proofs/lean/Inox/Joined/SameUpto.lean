@@ -1,7 +1,20 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.SameTcv
-import Inox.Joined.FoEq
-import Inox.TypingClass
+module
+
+public import Inox.Joined.SameTcv
+public import Inox.Joined.FoEq
+public import Inox.TypingClass
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # `same-upto` of the semantics tells what evaluation finds of values

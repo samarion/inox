@@ -1,6 +1,12 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.Truth
-import Inox.PropRead
+module
+
+public import Inox.Joined.Truth
+public import Inox.PropRead
+import all Inox.FEval
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # Lets of propositions

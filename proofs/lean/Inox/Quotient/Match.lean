@@ -1,6 +1,11 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.CheckEquiv
-import Inox.Intended
+module
+
+public import Inox.CheckEquiv
+public import Inox.Intended
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # Types without refinements

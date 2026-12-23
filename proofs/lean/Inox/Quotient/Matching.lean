@@ -1,5 +1,10 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Quotient.Check
+module
+
+public import Inox.Quotient.Check
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # Matching expressions with templates

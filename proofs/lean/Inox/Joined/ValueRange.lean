@@ -1,9 +1,22 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.LamTR
-import Inox.Lowered.FpRange
-import Inox.Lowered.FpCanon
-import Inox.Lowered.ShapeSound
-import Inox.Data
+module
+
+public import Inox.Joined.LamTR
+public import Inox.Lowered.FpRange
+public import Inox.Lowered.FpCanon
+public import Inox.Lowered.ShapeSound
+public import Inox.Data
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # The scalars that evaluation gives are within the ranges of their types

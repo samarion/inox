@@ -1,7 +1,21 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.FalseProps
-import Inox.Joined.ClassKinds
-import Inox.Joined.LamAlpha
+module
+
+public import Inox.Joined.FalseProps
+public import Inox.Joined.ClassKinds
+public import Inox.Joined.LamAlpha
+import all Inox.FEval
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # Soundness of the lowering of negated quantifiers over propositions

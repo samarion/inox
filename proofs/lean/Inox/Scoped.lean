@@ -1,6 +1,11 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.FEval
-import Inox.Merged
+module
+
+public import Inox.FEval
+public import Inox.Merged
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # Evaluation depends only on the free variables

@@ -1,10 +1,24 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.ClosedEval
-import Inox.Closures
-import Inox.Extensional
-import Inox.PropContext
-import Inox.Steps.OpLams
-import Inox.Steps.RenameLam
+module
+
+public import Inox.ClosedEval
+public import Inox.Closures
+public import Inox.Extensional
+public import Inox.PropContext
+public import Inox.Steps.OpLams
+public import Inox.Steps.RenameLam
+import all Inox.FEval
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # Steps in the lambdas of extensional equalities

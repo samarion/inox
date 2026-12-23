@@ -1,6 +1,11 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Bridge.AnswerMono
-import Inox.FEq
+module
+
+public import Inox.Bridge.AnswerMono
+public import Inox.FEq
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # Evaluation that reads no answers

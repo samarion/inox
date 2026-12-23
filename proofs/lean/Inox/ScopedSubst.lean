@@ -1,7 +1,12 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Scoped
-import Inox.TypeSubst
-import Inox.Classes
+module
+
+public import Inox.Scoped
+public import Inox.TypeSubst
+public import Inox.Classes
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 ## Closures that name no type are equivalent in any type environment

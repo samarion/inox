@@ -1,17 +1,30 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Steps.Arith
-import Inox.Steps.Assoc
-import Inox.Steps.Beta
-import Inox.Steps.Drop
-import Inox.Steps.DropPart
-import Inox.Steps.Fold
-import Inox.Steps.FoldId
-import Inox.Steps.Lift
-import Inox.Steps.Matchers
-import Inox.Steps.LiftAssumptions
-import Inox.Steps.Merge
-import Inox.Steps.PrenexPart
-import Inox.Steps.Logic
+module
+
+public import Inox.Steps.Arith
+public import Inox.Steps.Assoc
+public import Inox.Steps.Beta
+public import Inox.Steps.Drop
+public import Inox.Steps.DropPart
+public import Inox.Steps.Fold
+public import Inox.Steps.FoldId
+public import Inox.Steps.Lift
+public import Inox.Steps.Matchers
+public import Inox.Steps.LiftAssumptions
+public import Inox.Steps.Merge
+public import Inox.Steps.PrenexPart
+public import Inox.Steps.Logic
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # The table of the recorded steps

@@ -1,8 +1,13 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Quotient.Classes
-import Inox.Quotient.Lowering
-import Inox.Quotient.RespRep
-import Inox.Quotient.Typed
+module
+
+public import Inox.Quotient.Classes
+public import Inox.Quotient.Lowering
+public import Inox.Quotient.RespRep
+public import Inox.Quotient.Typed
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # The values of quotients, lowered as the chosen members of their classes

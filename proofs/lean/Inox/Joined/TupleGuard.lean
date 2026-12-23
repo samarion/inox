@@ -1,8 +1,21 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.ForallTyped
-import Inox.Joined.PathTy
-import Inox.Joined.SameTrV
-import Inox.TypedTerms.PredKinds
+module
+
+public import Inox.Joined.ForallTyped
+public import Inox.Joined.PathTy
+public import Inox.Joined.SameTrV
+public import Inox.TypedTerms.PredKinds
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # Guarded quantifiers over tuples

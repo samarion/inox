@@ -1,9 +1,22 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Rules.LamExtract
-import Inox.Rules.EqualityCheck
-import Inox.Rules.CycleBlock
-import Inox.Reached.BodyInstN
-import Inox.Rules.DispatchedOnce
+module
+
+public import Inox.Rules.LamExtract
+public import Inox.Rules.EqualityCheck
+public import Inox.Rules.CycleBlock
+public import Inox.Reached.BodyInstN
+public import Inox.Rules.DispatchedOnce
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # The rule recognizers of the rulesIT check, reading the certificate once

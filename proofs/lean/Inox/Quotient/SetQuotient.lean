@@ -1,6 +1,11 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Quotient.SetTree
-import Inox.Quotient.Parts
+module
+
+public import Inox.Quotient.SetTree
+public import Inox.Quotient.Parts
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # The sets of the encoder satisfy what the check asks of a quotient

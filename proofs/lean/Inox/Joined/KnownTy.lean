@@ -1,9 +1,22 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.AdmissibleIff
-import Inox.Joined.Read
-import Inox.Joined.SameUpto
-import Inox.Joined.ShTy
-import Inox.Joined.TypedTy
+module
+
+public import Inox.Joined.AdmissibleIff
+public import Inox.Joined.Read
+public import Inox.Joined.SameUpto
+public import Inox.Joined.ShTy
+public import Inox.Joined.TypedTy
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # Types that Inox gives exactly to their type-checked values, functions of any order included

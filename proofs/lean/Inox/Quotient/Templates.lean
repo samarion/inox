@@ -1,7 +1,13 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.FLocal
-import Inox.Quotient.Equal
-import Inox.Quotient.Scalar
+module
+
+public import Inox.FLocal
+public import Inox.Quotient.Equal
+public import Inox.Quotient.Scalar
+import all Inox.FEval
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # Expressions that satisfy a law

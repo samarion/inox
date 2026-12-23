@@ -1,6 +1,12 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Lowered
-import Inox.Lowered.SubstA
+module
+
+public import Inox.Lowered
+public import Inox.Lowered.SubstA
+import all Inox.FEval
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # The steps of the simplifications

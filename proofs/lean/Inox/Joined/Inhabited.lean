@@ -1,13 +1,26 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Extensional
-import Inox.Joined.AdmissibleIff
-import Inox.Joined.ClosedEnv
-import Inox.Joined.SameUpto
-import Inox.Joined.ScopedTyping
-import Inox.MonoAll
-import Inox.Steps.Drop
-import Inox.TypeSubst
-import Inox.TypingClass
+module
+
+public import Inox.Extensional
+public import Inox.Joined.AdmissibleIff
+public import Inox.Joined.ClosedEnv
+public import Inox.Joined.SameUpto
+public import Inox.Joined.ScopedTyping
+public import Inox.MonoAll
+public import Inox.Steps.Drop
+public import Inox.TypeSubst
+public import Inox.TypingClass
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # Types that have values

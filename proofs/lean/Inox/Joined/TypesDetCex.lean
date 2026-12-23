@@ -1,6 +1,19 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.PerType
-import Inox.Joined.UnfoundedFn
+module
+
+public import Inox.Joined.PerType
+public import Inox.Joined.UnfoundedFn
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # An oracle that admits every closure doesn't determine the types of the closures it admits

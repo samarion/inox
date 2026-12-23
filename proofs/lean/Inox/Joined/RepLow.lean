@@ -1,11 +1,24 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Lowered.Flat
-import Inox.Lowered.Representatives
-import Inox.Joined.ChosenCodes
-import Inox.Joined.CollLow
-import Inox.Joined.Down
-import Inox.Joined.RepTyped
-import Inox.Quotient.Ground
+module
+
+public import Inox.Lowered.Flat
+public import Inox.Lowered.Representatives
+public import Inox.Joined.ChosenCodes
+public import Inox.Joined.CollLow
+public import Inox.Joined.Down
+public import Inox.Joined.RepTyped
+public import Inox.Quotient.Ground
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # The lowering of inputs of the types of quotients

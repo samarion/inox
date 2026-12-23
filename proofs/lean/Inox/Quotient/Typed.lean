@@ -1,8 +1,13 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.SetOps
-import Inox.Quotient.Lowering
-import Inox.CheckEquiv
-import Inox.Typing
+module
+
+public import Inox.SetOps
+public import Inox.Quotient.Lowering
+public import Inox.CheckEquiv
+public import Inox.Typing
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # The values of a type have its shape

@@ -1,7 +1,13 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Lowered.Eval
-import Inox.Lowered.FpRange
-import Inox.Lowered.Shape
+module
+
+public import Inox.Lowered.Eval
+public import Inox.Lowered.FpRange
+public import Inox.Lowered.Shape
+import all Inox.FEval
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # The values of expressions are of the kinds of their operations

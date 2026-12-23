@@ -1,6 +1,20 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Rules.Kinds
-import Inox.ClassCodes
+module
+
+public import Inox.Rules.Kinds
+public import Inox.ClassCodes
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtModelDefs
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # `Enables`, up to the equalities that a blocker makes known
@@ -132,7 +146,7 @@ private theorem eval_eq_symm_of_ne_reg {M : SmtModel} {x y : SmtTerm}
 
 /-- Symmetric non-`RegLan` equality invariant: two terms agree on whether they evaluate to
 `RegLan`, and evaluate to identical SMT values whenever not `RegLan`. -/
-private def SameNonReg (M : SmtModel) (u w : SmtTerm) : Prop :=
+def SameNonReg (M : SmtModel) (u w : SmtTerm) : Prop :=
   ((∀ r, __smtx_model_eval M u ≠ .RegLan r) ↔ (∀ r, __smtx_model_eval M w ≠ .RegLan r)) ∧
   ((∀ r, __smtx_model_eval M w ≠ .RegLan r) → __smtx_model_eval M u = __smtx_model_eval M w)
 

@@ -1,8 +1,21 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.NoAsm
-import Inox.Joined.TypedEval
-import Inox.QaFree
-import Inox.Local
+module
+
+public import Inox.Joined.NoAsm
+public import Inox.Joined.TypedEval
+public import Inox.QaFree
+public import Inox.Local
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # Evaluation without assumptions of propositions

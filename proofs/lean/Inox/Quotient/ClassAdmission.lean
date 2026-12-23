@@ -1,6 +1,11 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Quotient.Invariants
-import Inox.Rules.FRespectsGraph
+module
+
+public import Inox.Quotient.Invariants
+public import Inox.Rules.FRespectsGraph
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # Function values that are equivalent to ones that obey the discipline

@@ -1,7 +1,12 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Guarded
-import Inox.QClass
-import Inox.Joined.NoAsm
+module
+
+public import Inox.Guarded
+public import Inox.QClass
+public import Inox.Joined.NoAsm
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # Well-founded questions

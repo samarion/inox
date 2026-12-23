@@ -1,11 +1,24 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.FnArgs
-import Inox.Bridge.Complete
-import Inox.Joined.AlwaysValued
-import Inox.Joined.LamHasType
-import Inox.Joined.TcvOfOpen
-import Inox.TypedTerms.FnTypes
-import Inox.Joined.TkNoAsm
+module
+
+public import Inox.Joined.FnArgs
+public import Inox.Bridge.Complete
+public import Inox.Joined.AlwaysValued
+public import Inox.Joined.LamHasType
+public import Inox.Joined.TcvOfOpen
+public import Inox.TypedTerms.FnTypes
+public import Inox.Joined.TkNoAsm
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # Inox types the closures of lambdas of integers and Booleans

@@ -1,6 +1,11 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Founded
-import Inox.Lowered.Kinds
+module
+
+public import Inox.Founded
+public import Inox.Lowered.Kinds
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # The typing of lowered values, for every type

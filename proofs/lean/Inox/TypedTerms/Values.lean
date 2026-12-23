@@ -1,8 +1,22 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.TypedTerms.Build
-import Inox.Rules.LamMeaning
-import Inox.Rules.Equality
-import Inox.Reached.Sound
+module
+
+public import Inox.TypedTerms.Build
+public import Inox.Rules.LamMeaning
+public import Inox.Rules.Equality
+public import Inox.Reached.Sound
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtModelDefs
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # The terms that have values of Inox

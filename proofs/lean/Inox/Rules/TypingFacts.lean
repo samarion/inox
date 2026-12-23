@@ -1,6 +1,11 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Rules.Model
-import Inox.Joined.TypingGraphTy
+module
+
+public import Inox.Rules.Model
+public import Inox.Joined.TypingGraphTy
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # The typing symbols in the graph of the intended model

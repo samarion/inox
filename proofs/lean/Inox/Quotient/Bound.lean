@@ -1,8 +1,13 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.ExprEq
-import Inox.TypingClass
-import Inox.Quotient.Match
-import Inox.Quotient.Reflexive
+module
+
+public import Inox.ExprEq
+public import Inox.TypingClass
+public import Inox.Quotient.Match
+public import Inox.Quotient.Reflexive
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # The values that quantifiers range over

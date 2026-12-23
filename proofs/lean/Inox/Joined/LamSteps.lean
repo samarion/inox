@@ -1,10 +1,23 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.LamBodies
-import Inox.Joined.LamBeta
-import Inox.Joined.LamTR
-import Inox.Joined.Names
-import Inox.Joined.SameValue
-import Inox.Joined.StepCtx
+module
+
+public import Inox.LamBodies
+public import Inox.Joined.LamBeta
+public import Inox.Joined.LamTR
+public import Inox.Joined.Names
+public import Inox.Joined.SameValue
+public import Inox.Joined.StepCtx
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # The bodies of lambdas that Inox simplified

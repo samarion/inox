@@ -1,11 +1,25 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.CallsBack
-import Inox.Joined.DiffInput
-import Inox.Joined.MapFree
-import Inox.Joined.PostTyped
-import Inox.Joined.TotalPred
-import Inox.TypedTerms.OpenArgs
-import Inox.TypedTerms.Symbols
+module
+
+public import Inox.Joined.CallsBack
+public import Inox.Joined.DiffInput
+public import Inox.Joined.MapFree
+public import Inox.Joined.PostTyped
+public import Inox.Joined.TotalPred
+public import Inox.TypedTerms.OpenArgs
+public import Inox.TypedTerms.Symbols
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtModelDefs
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # The results of the functions of the input, under partial functions

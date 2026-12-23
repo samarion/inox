@@ -1,8 +1,21 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.FnLink
-import Inox.Joined.GuardElem
-import Inox.Joined.GuardLink
-import Inox.Joined.ParamSyms
+module
+
+public import Inox.Joined.FnLink
+public import Inox.Joined.GuardElem
+public import Inox.Joined.GuardLink
+public import Inox.Joined.ParamSyms
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # Typing symbols guard the parameters of types whose values have function values inside

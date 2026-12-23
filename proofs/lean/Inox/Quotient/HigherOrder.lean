@@ -1,6 +1,11 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Quotient.Alike
-import Inox.Quotient.FirstOrder
+module
+
+public import Inox.Quotient.Alike
+public import Inox.Quotient.FirstOrder
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # Evaluation that doesn't hang on what is assumed

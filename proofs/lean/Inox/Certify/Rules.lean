@@ -1,41 +1,55 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Rules.Theorem
-import Inox.Rules.Typed
-import Inox.Rules.CxVacuous
-import Inox.Rules.LamExtract
-import Inox.Rules.Complete
-import Inox.Rules.CompleteMemo
-import Inox.Rules.CoverOnce
-import Inox.Rules.RulesOnce
-import Inox.Rules.CycleBlock
-import Inox.Rules.StepCalls
-import Inox.Rules.Silent
-import Inox.Rules.EqLawsCheck
-import Inox.Rules.FactRules
-import Inox.ClassCodes
-import Inox.ExtCoherent
-import Inox.Rules.FRespectsGraph
-import Inox.Reached.BodyInstN
-import Inox.Reached.CondAlls
-import Inox.AdtTypings.Sound
-import Inox.Joined
-import Inox.Joined.AppResults
-import Inox.Joined.TotalRules
-import Inox.Joined.PerLinkCheck
-import Inox.Joined.InstVal
-import Inox.Joined.UnintPred
-import Inox.Joined.ConstSelect
-import Inox.TypedTerms.PredCalls
-import Inox.Justified
-import Inox.Certify.Cover
-import Inox.Certify.Lambdas
-import Inox.Certify.Witnesses
-import Inox.Certify.CodeArgs
-import Inox.Certify.CollWits
-import Inox.Rules.LamValues
-import Inox.Rules.FailOk
-import Inox.Rules.RefCall
-import Inox.Rules.RefFacts
+module
+
+public import Inox.Rules.Theorem
+public import Inox.Rules.Typed
+public import Inox.Rules.CxVacuous
+public import Inox.Rules.LamExtract
+public import Inox.Rules.Complete
+public import Inox.Rules.CompleteMemo
+public import Inox.Rules.CoverOnce
+public import Inox.Rules.RulesOnce
+public import Inox.Rules.CycleBlock
+public import Inox.Rules.StepCalls
+public import Inox.Rules.Silent
+public import Inox.Rules.EqLawsCheck
+public import Inox.Rules.FactRules
+public import Inox.ClassCodes
+public import Inox.ExtCoherent
+public import Inox.Rules.FRespectsGraph
+public import Inox.Reached.BodyInstN
+public import Inox.Reached.CondAlls
+public import Inox.AdtTypings.Sound
+public import Inox.Joined
+public import Inox.Joined.AppResults
+public import Inox.Joined.TotalRules
+public import Inox.Joined.PerLinkCheck
+public import Inox.Joined.InstVal
+public import Inox.Joined.UnintPred
+public import Inox.Joined.ConstSelect
+public import Inox.TypedTerms.PredCalls
+public import Inox.Justified
+public import Inox.Certify.Cover
+public import Inox.Certify.Lambdas
+public import Inox.Certify.Witnesses
+public import Inox.Certify.CodeArgs
+public import Inox.Certify.CollWits
+public import Inox.Rules.LamValues
+public import Inox.Rules.FailOk
+public import Inox.Rules.RefCall
+public import Inox.Rules.RefFacts
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtModelDefs
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # The rules theorem on an input

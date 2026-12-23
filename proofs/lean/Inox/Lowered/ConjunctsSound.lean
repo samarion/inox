@@ -1,7 +1,13 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Lowered.Conjuncts
-import Inox.Lowered.LowerSound
-import Inox.Lowered.LowersEval
+module
+
+public import Inox.Lowered.Conjuncts
+public import Inox.Lowered.LowerSound
+public import Inox.Lowered.LowersEval
+import all Inox.FEval
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # The conjuncts of the query hold

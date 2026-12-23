@@ -1,7 +1,20 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Admitting
-import Inox.Joined.NoAsmEquiv
-import Inox.Joined.NoAsmTypesDet
+module
+
+public import Inox.Admitting
+public import Inox.Joined.NoAsmEquiv
+public import Inox.Joined.NoAsmTypesDet
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # The oracle of the closures without assumptions

@@ -1,8 +1,21 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Alpha
-import Inox.Joined.ClosedEnv
-import Inox.Joined.TypingGraphTy
-import Inox.Lowered.Lower
+module
+
+public import Inox.Alpha
+public import Inox.Joined.ClosedEnv
+public import Inox.Joined.TypingGraphTy
+public import Inox.Lowered.Lower
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # Types that are the same up to the names of the variables they bind

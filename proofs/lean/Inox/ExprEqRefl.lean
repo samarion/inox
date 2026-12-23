@@ -1,5 +1,10 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Lowered.Kinds
+module
+
+public import Inox.Lowered.Kinds
+import all Inox.Semantics
+
+@[expose] public section
 
 /-! The structural equality of types and expressions (`tyBeq`, `exprBeq`) holds of a type and
 itself: its fuel, the depth of the first argument, is enough. -/

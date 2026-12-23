@@ -1,6 +1,12 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.EncodedBack
-import Inox.MonoWith
+module
+
+public import Inox.EncodedBack
+public import Inox.MonoWith
+import all Inox.FEval
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # The encoding and the evaluator of the oracle

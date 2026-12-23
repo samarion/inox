@@ -1,32 +1,46 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.TypedData
-import Inox.Joined.OntoTypes
-import Inox.FLocal
-import Inox.LocalTyping
-import Inox.Joined.Witnesses
-import Inox.Joined.LiftLams
-import Inox.Joined.Typings
-import Inox.Joined.AlphaTypes
-import Inox.Subst
-import Inox.Joined.PropKinds
-import Inox.Joined.FalseProps
-import Inox.Joined.DropGuards
-import Inox.Joined.TruthVars
-import Inox.Truth
-import Inox.Lowered.Conjuncts
-import Inox.Lowered.KindLike
-import Inox.ArgTyping
-import Inox.Lowered.Split
-import Inox.Rules.LamCheck
-import Inox.Joined.LamTR
-import Inox.Joined.LamInstances
-import Inox.Joined.ScopedTyping
-import Inox.Joined.BodySteps
-import Inox.Joined.InlineBody
-import Inox.Joined.PlainSorts
-import Inox.Joined.HasTypeTcv
-import Inox.Joined.TypedTy
-import Inox.Lowered.PartsLow
+module
+
+public import Inox.Joined.TypedData
+public import Inox.Joined.OntoTypes
+public import Inox.FLocal
+public import Inox.LocalTyping
+public import Inox.Joined.Witnesses
+public import Inox.Joined.LiftLams
+public import Inox.Joined.Typings
+public import Inox.Joined.AlphaTypes
+public import Inox.Subst
+public import Inox.Joined.PropKinds
+public import Inox.Joined.FalseProps
+public import Inox.Joined.DropGuards
+public import Inox.Joined.TruthVars
+public import Inox.Truth
+public import Inox.Lowered.Conjuncts
+public import Inox.Lowered.KindLike
+public import Inox.ArgTyping
+public import Inox.Lowered.Split
+public import Inox.Rules.LamCheck
+public import Inox.Joined.LamTR
+public import Inox.Joined.LamInstances
+public import Inox.Joined.ScopedTyping
+public import Inox.Joined.BodySteps
+public import Inox.Joined.InlineBody
+public import Inox.Joined.PlainSorts
+public import Inox.Joined.HasTypeTcv
+public import Inox.Joined.TypedTy
+public import Inox.Lowered.PartsLow
+import all Inox.FEval
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 namespace Inox.Joined
 

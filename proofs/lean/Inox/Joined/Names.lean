@@ -1,17 +1,30 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Alpha
-import Inox.Joined.AlphaTypes
-import Inox.Joined.ContractDefs
-import Inox.Joined.Read
-import Inox.Joined.LamTR
-import Inox.Joined.LamInstances
-import Inox.Joined.ClassTypes
-import Inox.Joined.KnownTy
-import Inox.Joined.TypedTy
-import Inox.Joined.DfltFns
-import Inox.Joined.DeepDefs
-import Inox.Lowered.KindLike
-import Inox.ExprEqRefl
+module
+
+public import Inox.Alpha
+public import Inox.Joined.AlphaTypes
+public import Inox.Joined.ContractDefs
+public import Inox.Joined.Read
+public import Inox.Joined.LamTR
+public import Inox.Joined.LamInstances
+public import Inox.Joined.ClassTypes
+public import Inox.Joined.KnownTy
+public import Inox.Joined.TypedTy
+public import Inox.Joined.DfltFns
+public import Inox.Joined.DeepDefs
+public import Inox.Lowered.KindLike
+public import Inox.ExprEqRefl
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 namespace Inox.Joined
 

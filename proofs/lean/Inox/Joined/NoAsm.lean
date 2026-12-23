@@ -1,6 +1,11 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Semantics
-import Lean.Elab.Tactic
+module
+
+public import Inox.Semantics
+public import Lean.Elab.Tactic
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # Expressions and values without assumptions of propositions

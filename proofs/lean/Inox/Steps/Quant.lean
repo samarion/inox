@@ -1,6 +1,12 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Steps.Drop
-import Inox.TypingClass
+module
+
+public import Inox.Steps.Drop
+public import Inox.TypingClass
+import all Inox.FEval
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # Quantifiers over more parameters
