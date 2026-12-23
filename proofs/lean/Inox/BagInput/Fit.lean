@@ -603,7 +603,7 @@ def entryOk (C : Coverage) (cs : List Constructor) (ss : List ADTSort) (gen : Bo
 
 /-- A constructor of the program is in the signature: in `pctors` if its sort is of `genOf`, in
 `ctors` otherwise. -/
-def ctorIn (C : Coverage) : Constructor → Bool
+def ctorFits (C : Coverage) : Constructor → Bool
   | .Constructor c s _ =>
     ((if genOf C s then C.sig.pctors.lookup c else C.sig.ctors.lookup c).map (·.1 == s)).getD false
 
@@ -617,7 +617,7 @@ def invIn (C : Coverage) (e : Id × Id) : Bool :=
 
 /-- A function of the program has no type parameters, and is in the signature with the kinds of
 the types of its parameters and of its result. -/
-def funIn (C : Coverage) : FunDef → Bool
+def funFits (C : Coverage) : FunDef → Bool
   | .FunDef g tparams _ pts r _ => tparams.isEmpty && C.sig.sig.totalAt g [] &&
     match C.sig.sig.funsAt g [], pkinds C [] pts, pkind C [] r with
     | some (ks, k), some ks', some k' => kindsEq ks ks' && kindEq k k'
@@ -639,10 +639,10 @@ def fnKindIn (C : Coverage) (e : Ty × Kind) : Bool :=
 that `K_of C` gives their types, and so are the types of functions that quantifiers range over
 (`fit_of`). -/
 def fitCheck (C : Coverage) (R0 : InputRead) : Bool :=
-  C.sig.totalFns && C.sig.cmpArgs.isEmpty && R0.ctors.all (ctorIn C) &&
+  C.sig.totalFns && C.sig.cmpArgs.isEmpty && R0.ctors.all (ctorFits C) &&
     C.sig.ctors.all (entryOk C R0.ctors R0.sorts false) &&
     C.sig.pctors.all (entryOk C R0.ctors R0.sorts true) && C.sig.invs.all (invIn C) &&
-    R0.funs.all (funIn C) && C.elems.all (elemKindIn C) && C.fnKinds.all (fnKindIn C)
+    R0.funs.all (funFits C) && C.elems.all (elemKindIn C) && C.fnKinds.all (fnKindIn C)
 
 /-! ## `Fit` from the check -/
 
@@ -833,7 +833,8 @@ theorem fit_of (N : Names) (hel : elemsOk C.plain = true) (hf : fitCheck C R0 = 
       bagKind := fun t hok => ?_
       cmp := fun ps h => ?_
       closed := fun x t => fv_erase x t
-      fresh := fun x e h => h ▸ freshOf_not_free e }
+      fresh := fun x e h => h ▸ freshOf_not_free e
+      merge := fun _ h => by cases h }
   · -- constructors
     intro c s tps fts hcs hfs
     unfold ctor_sort at hcs
@@ -850,7 +851,7 @@ theorem fit_of (N : Names) (hel : elemsOk C.plain = true) (hf : fitCheck C R0 = 
       · rename_i name tparams inv eq hs
         simp only [dite_eq_ite, ↓reduceIte, Option.some.injEq] at hfs
         subst hfs
-        simp only [ctorIn] at hin
+        simp only [ctorFits] at hin
         refine ⟨fun hg => ?_, fun hg => ?_⟩
         · rw [hgen] at hg
           simp only [hg, Bool.false_eq_true, ↓reduceIte] at hin
@@ -941,7 +942,7 @@ theorem fit_of (N : Names) (hel : elemsOk C.plain = true) (hf : fitCheck C R0 = 
       obtain ⟨hmf, a0, b0, c0, d0, e0, hfd⟩ := lookup_fun_some hl
       cases hfd
       have hfi := hfun _ hmf
-      simp only [funIn, Bool.and_eq_true, List.isEmpty_iff] at hfi
+      simp only [funFits, Bool.and_eq_true, List.isEmpty_iff] at hfi
       obtain ⟨⟨htp, hta⟩, hfi⟩ := hfi
       subst htp
       split at hfi
