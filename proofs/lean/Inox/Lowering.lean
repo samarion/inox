@@ -29,8 +29,14 @@ A lambda, which a source has under a quantifier whose instances name it by a sym
 is lowered to the lambda of its parameters, of the lowered sorts, and of its lowered body. Only the
 meaning of the literal of the quantifier mentions it, which the checker doesn't read.
 
-It refuses a symbol of which the session has no symbol or several, and bags and string
-operations, which it doesn't lower.
+A sort of which the session has no sort, as the script mentions no value of it (such as the type
+of the variables of a quantifier that the query assumes and that the solver doesn't need), is left
+as the sources write it when it is an instance of a datatype of the sources or a tuple, and so are
+its constructors, testers and selectors (`written`): no clause of the session can mention them.
+The checker declares these datatypes for Logos (`absentDecls`).
+
+It refuses another symbol of which the session has no symbol, a symbol of which it has several,
+and bags and string operations, which it doesn't lower.
 -/
 
 namespace Inox.Lowering
@@ -319,7 +325,9 @@ partial def lowerSort (s : Sexp) : Lower Sexp := t.lowerSortIn [] s
 /-- The declarations of the datatypes of the source `declarations` that the lowered terms leave as
 the sources write them (`written`), where they mention their names (`mentioned`), with the sorts of
 their fields lowered: Logos then reads these terms. A group of datatypes that has a name of the
-session, or a field whose sort doesn't lower, has none. -/
+session, of which the session has the sort of an instance, or with a field whose sort doesn't
+lower, has none: an instance of a datatype of which the session has another instance is left as
+the sources write it, but Logos doesn't read it. -/
 def absentDecls (declarations : List Sexp) (mentioned : Std.HashSet String) : List Sexp :=
   declarations.filterMap fun d => match d with
     | .expr [.atom "declare-datatypes", .expr heads, .expr bodies] =>
@@ -328,7 +336,13 @@ def absentDecls (declarations : List Sexp) (mentioned : Std.HashSet String) : Li
         | _ => none
       let fresh := (atomsS (.expr bodies)).all fun a =>
         (t.source a "constructor").isNone && (t.source a "selector").isNone || !t.sessionNames.contains a
-      if !names.any mentioned.contains || !names.all (t.written <| .atom ·) || !fresh then none
+      -- the session has no sort of any instance of them, which a source then only writes in
+      -- the keys of its markers
+      let sessionOf (n : String) := t.session.any fun e => e.kind == "sort" && match e.sort with
+        | some (.atom a) | some (.expr (.atom a :: _)) => a == n
+        | _ => false
+      if !names.any mentioned.contains || !names.all (t.written <| .atom ·) || !fresh ||
+        names.any sessionOf then none
       else
         let lowerCtors (ps : List String) (cs : List Sexp) : Option (List Sexp) := cs.mapM fun
           | .expr (c :: fs) => do

@@ -58,7 +58,7 @@ theorem envV_cons {Γ : List (Id × Ty)} {E : List Binding} (h : EnvV O P Γ E) 
     obtain ⟨b, hb, ht⟩ := h y U this
     exact ⟨b, by simpa [lookup_var, hxy] using hb, ht⟩
 
-theorem EnvV.tenvq {Γ : List (Id × Ty)} {E : List Binding} (h : EnvV O P Γ E) {l : Leaf} :
+theorem EnvV.tenvq {Γ : List (Id × Ty)} {E : List Binding} (h : EnvV O P Γ E) {l : Leaf} [Syn l] :
     TEnvq (· = O) P l Γ E E :=
   ⟨fun _ _ _ _ ha => by simp [ha], fun x T a a' hx ha ha' => by
     obtain ⟨b, hb, ht⟩ := h x T hx
@@ -105,13 +105,14 @@ theorem cenv_cons {Γ : List (Id × Ty)} {E1 E2 : List Binding} (h : CEnv O P Γ
   · induction hab with
     | step h => exact .step ⟨envV_cons h1 x (h.1 O rfl), envV_cons h1 x (h.2.1 O rfl), h.2.2.imp
         (fun ⟨l, hl, h, h'⟩ =>
+          have := hl.syn (O := O) (Ws := (· = O)) rfl
           ⟨l, hl.ok (Ws := (· = O)) (O := O) rfl, tenv_cons h1.tenvq x h, tenv_cons h1.tenvq x h'⟩)
         fun h => lookEV_cons (lookEV_refl _) x h⟩
     | symm h ih => exact .symm (ih (sameO_self h).2)
     | trans _ h ih1 ih2 => exact .trans (ih1 (sameO_self h).1) (ih2 hb)
   · induction h with
     | step h => exact .step ⟨envV_cons h.1 x hb, envV_cons h.2.1 x hb, h.2.2.imp
-        (fun ⟨l, hl, h, h'⟩ => ⟨l, hl, tenv_cons h x (tcv_tr hb), tenv_cons h' x (tcv_tr hb)⟩)
+        (fun ⟨l, hl, h, h'⟩ => have := hl.syn; ⟨l, hl, tenv_cons h x (tcv_tr hb), tenv_cons h' x (tcv_tr hb)⟩)
         fun h => lookEV_cons h x (Inox.Equivalent.eqv_refl b)⟩
     | symm h ih => exact .symm (ih (cenv_self h).1)
     | trans _ h ih1 ih2 => exact .trans (ih1 h1) (ih2 (cenv_self h).1)

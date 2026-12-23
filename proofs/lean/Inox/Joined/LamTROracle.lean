@@ -124,6 +124,7 @@ theorem tr_leaf : ∀ {l : Leaf} {i : Ty} {a w : Value}, ¬ foI P i → TRq Ws P
   | _, _, _, _, hn, .perm hT _ _ _, _ => absurd hT hn
   | _, _, _, _, _, .fo _ _ _ _ _ _ _ _ _ hf _, hl => by obtain ⟨_, _, _, rfl⟩ := hf; simp [leafV] at hl
   | _, _, _, _, _, .comp _ _ hf _, hl => by obtain ⟨_, _, _, rfl⟩ := hf; simp [leafV] at hl
+  | _, _, _, _, _, .sem _ hf _, hl => by obtain ⟨_, _, _, rfl⟩ := hf; simp [leafV] at hl
   | _, _, _, _, _, .tuple _, hl | _, _, _, _, _, .adt .., hl | _, _, _, _, _, .prop (hsd := _) .., hl
   | _, _, _, _, _, .set _ _, hl | _, _, _, _, _, .setS .., hl | _, _, _, _, _, .bag (hsd := _) _, hl | _, _, _, _, _, .map .., hl
   | _, _, _, _, _, .clo (hsd := _) .., hl => by simp [leafV] at hl
@@ -134,6 +135,7 @@ theorem tr_tupleS : ∀ {l : Leaf} {i : Ty} {xs : List Value} {w : Value}, ¬ fo
   | _, _, _, _, _, .tuple h => ⟨_, rfl, by simp only [tupI]; exact trl_rli h⟩
   | _, _, _, _, _, .fo _ _ _ _ _ _ _ _ _ hf _ => by obtain ⟨_, _, _, hf⟩ := hf; cases hf
   | _, _, _, _, _, .comp _ _ hf _ => by obtain ⟨_, _, _, hf⟩ := hf; cases hf
+  | _, _, _, _, _, .sem _ hf _ => by obtain ⟨_, _, _, hf⟩ := hf; cases hf
   | _, _, _, _, hn, .refine h => by simp only [tupI]; exact tr_tupleS (by simpa only [foI, foTy] using hn) h
   | _, _, _, _, hn, .perm hT _ _ _ => absurd hT hn
 
@@ -143,6 +145,7 @@ theorem tr_setS : ∀ {l : Leaf} {i : Ty} {t : Ty} {xs : List Value} {w : Value}
   | _, _, _, _, _, _, _, .set h _ => ⟨_, rfl, by simp only [elI]; exact tre_rl h⟩
   | _, _, _, _, _, _, _, .fo _ _ _ _ _ _ _ _ _ hf _ => by obtain ⟨_, _, _, hf⟩ := hf; cases hf
   | _, _, _, _, _, _, _, .comp _ _ hf _ => by obtain ⟨_, _, _, hf⟩ := hf; cases hf
+  | _, _, _, _, _, _, _, .sem _ hf _ => by obtain ⟨_, _, _, hf⟩ := hf; cases hf
   | _, _, _, _, _, hn, hm, .refine h => by
     simp only [elI]
     exact tr_setS (by simpa only [foI, foTy] using hn) (by simpa only [mcI, unrefTy] using hm) h
@@ -155,6 +158,7 @@ theorem tr_bagS : ∀ {l : Leaf} {i : Ty} {t : Ty} {xs : List BagEntry} {w : Val
   | _, _, _, _, _, _, .bag (hsd := _) h => ⟨_, rfl, by simp only [elI]; exact trb_rb h⟩
   | _, _, _, _, _, _, .fo _ _ _ _ _ _ _ _ _ hf _ => by obtain ⟨_, _, _, hf⟩ := hf; cases hf
   | _, _, _, _, _, _, .comp _ _ hf _ => by obtain ⟨_, _, _, hf⟩ := hf; cases hf
+  | _, _, _, _, _, _, .sem _ hf _ => by obtain ⟨_, _, _, hf⟩ := hf; cases hf
   | _, _, _, _, _, hn, .refine h => by simp only [elI]; exact tr_bagS (by simpa only [foI, foTy] using hn) h
   | _, _, _, _, _, hn, .perm hT _ _ _ => absurd hT hn
 
@@ -167,6 +171,7 @@ theorem tr_mapS : ∀ {l : Leaf} {i : Ty} {k t : Ty} {xs : List MapEntry} {d w :
       by simp only [valI]; exact hd⟩
   | _, _, _, _, _, _, _, _, _, .fo _ _ _ _ _ _ _ _ _ hf _ => by obtain ⟨_, _, _, hf⟩ := hf; cases hf
   | _, _, _, _, _, _, _, _, _, .comp _ _ hf _ => by obtain ⟨_, _, _, hf⟩ := hf; cases hf
+  | _, _, _, _, _, _, _, _, _, .sem _ hf _ => by obtain ⟨_, _, _, hf⟩ := hf; cases hf
   | _, _, _, _, _, _, _, hn, hm, .refine h => by
     simp only [keyI, valI]
     exact tr_mapS (by simpa only [foI, foTy] using hn) (by simpa only [mcI, unrefTy] using hm) h
@@ -179,6 +184,7 @@ theorem tr_adtS : ∀ {l : Leaf} {i : Ty} {c : Id} {tps : List Ty} {xs : List Va
   | _, _, _, _, _, _, _, .adt hF h _ _ => ⟨_, rfl, by simp only [adtI, hF, Option.getD_some]; exact trl_rli h⟩
   | _, _, _, _, _, _, _, .fo _ _ _ _ _ _ _ _ _ hf _ => by obtain ⟨_, _, _, hf⟩ := hf; cases hf
   | _, _, _, _, _, _, _, .comp _ _ hf _ => by obtain ⟨_, _, _, hf⟩ := hf; cases hf
+  | _, _, _, _, _, _, _, .sem _ hf _ => by obtain ⟨_, _, _, hf⟩ := hf; cases hf
   | _, _, _, _, _, _, hn, .refine h => by simp only [adtI]; exact tr_adtS (by simpa only [foI, foTy] using hn) h
   | _, _, _, _, _, _, hn, .perm hT _ _ _ => absurd hT hn
 
@@ -290,7 +296,7 @@ theorem tr_eq_sortEqU : ∀ {l : Leaf} {T : Ty} {a b : Value} {s : Id} {tps : Li
     simp only [unrefTy, Ty.ADTType.injEq] at hT; obtain ⟨rfl, -⟩ := hT; rw [heq hs]
   | _, _, _, _, _, _, .refine h, hT, hs => tr_eq_sortEqU h (by simpa only [unrefTy] using hT) hs
   | _, _, _, _, _, _, .perm hf _ _ _, hT, hs => by rw [foTy_unref hf hT] at hs; cases hs
-  | _, _, _, _, _, _, .tuple _, hT, _ | _, _, _, _, _, _, .fo .., hT, _ | _, _, _, _, _, _, .comp .., hT, _ | _, _, _, _, _, _, .prop (hsd := _) .., hT, _
+  | _, _, _, _, _, _, .tuple _, hT, _ | _, _, _, _, _, _, .fo .., hT, _ | _, _, _, _, _, _, .comp .., hT, _ | _, _, _, _, _, _, .sem .., hT, _ | _, _, _, _, _, _, .prop (hsd := _) .., hT, _
   | _, _, _, _, _, _, .set _ _, hT, _ | _, _, _, _, _, _, .setS .., hT, _ | _, _, _, _, _, _, .bag (hsd := _) _, hT, _ | _, _, _, _, _, _, .map .., hT, _
   | _, _, _, _, _, _, .clo (hsd := _) .., hT, _ => by simp [unrefTy] at hT
 
@@ -306,6 +312,7 @@ theorem tr_adt_sortEq {f : Id} : ∀ {l : Leaf} {T : Ty} {c : Id} {tps : List Ty
   | _, _, _, _, _, _, .base h, _ => by simp [baseV] at h
   | _, _, _, _, _, _, .fo _ _ _ _ _ _ _ _ _ hg _, _ => by obtain ⟨_, _, _, hg⟩ := hg; cases hg
   | _, _, _, _, _, _, .comp _ _ hg _, _ => by obtain ⟨_, _, _, hg⟩ := hg; cases hg
+  | _, _, _, _, _, _, .sem _ hg _, _ => by obtain ⟨_, _, _, hg⟩ := hg; cases hg
   | _, _, _, _, _, _, .adt hF _ heq _, hf => by
     have hs := sortEq_of_ctorTys hF hf
     exact ⟨_, _, rfl, hs, by rw [heq hs]⟩

@@ -124,6 +124,7 @@ theorem cstep_set_head (hT : CmpTy (pCs P) (pSs P) T) {a b : Value} {xs : List V
   refine ⟨hs ha, hs hb, ?_⟩
   rcases h with h | h
   · obtain ⟨l, hl, h1, h2⟩ := h
+    have := hl.syn world_self
     have hx := fun x hm => tcv_tr (l := l) (Ws := World O P) (hx' O world_self x hm)
     have ha := tcv_tr (l := l) (Ws := World O P) (ha O world_self)
     have hb := tcv_tr (l := l) (Ws := World O P) (hb O world_self)

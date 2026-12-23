@@ -1017,9 +1017,20 @@ theorem trk_def {Ws : Oracle → Prop} {P : Program} {d : Nat} : TRk Ws P d = TR
 theorem rk_lt {Ws : Oracle → Prop} {P : Program} {d j : Nat} (h : j < d) : Rk P d Ws j = TRk Ws P j := by
   funext T a b; simp [Rk, h]
 
+/-- A relation of closures for the typed relation to take. -/
+structure LeafRel where
+  /-- the relation of two closures at the types of their parameters and results -/
+  rel : List Ty → Ty → Value → Value → Prop
+  /-- Closures of one body in related environments are related too, and the relation says which
+  closures may replace each other. Where this doesn't hold, two closures are related at their type
+  exactly where `rel` relates them. -/
+  syn : Prop
+
+instance : CoeFun LeafRel fun _ => List Ty → Ty → Value → Value → Prop := ⟨LeafRel.rel⟩
+
 /-- What the typed relation takes for related closures of a function type besides those of its own
 cases, if anything. -/
-abbrev Leaf := Option (List Ty → Ty → Value → Value → Prop)
+abbrev Leaf := Option LeafRel
 
 /-- `Γ` has the types of the free variables of `e` that the environment `vs` binds, and of no other
 free variable. The variables that `e` reads have types in `Γ`, so they are bound; those that only
@@ -1033,6 +1044,15 @@ class Side (l : Leaf) (p : Prop) : Prop where
   out : ∀ L, l = some L → p
 
 instance {p : Prop} : Side none p := ⟨fun _ h => by cases h⟩
+
+/-- `p` holds where the typed relation takes a leaf relation, and this lets closures be related by
+their bodies and environments. -/
+class SideC (l : Leaf) (p : Prop) : Prop where
+  out : ∀ L, l = some L → L.syn ∧ p
+
+instance {p : Prop} : SideC none p := ⟨fun _ h => by cases h⟩
+
+theorem SideC.side {l : Leaf} {p : Prop} (h : SideC l p) : Side l p := ⟨fun L hL => (h.out L hL).2⟩
 
 mutual
 /-- Values related at a type, given a leaf relation: closures that it relates may replace each
@@ -1063,10 +1083,14 @@ inductive TRi (P : Program) :
       (hf : ∃ ps b env, f = .ClosureV ps b env) (hg : ∃ ps b env, g = .ClosureV ps b env) :
       TRi P Ws none (.FunctionType Ts U) f g
   /-- a closure in place of another that the leaf relation relates it to -/
-  | comp {Ws : Oracle → Prop} {L : List Ty → Ty → Value → Value → Prop} {Ts : List Ty} {U : Ty} {a b c : Value}
+  | comp {Ws : Oracle → Prop} {L : LeafRel} {Ts : List Ty} {U : Ty} {a b c : Value} {hs : L.syn}
       (h : TRi P Ws (some L) (.FunctionType Ts U) a b) (hL : L Ts U b c)
       (ha : ∃ ps b env, a = .ClosureV ps b env) (hc : ∃ ps b env, c = .ClosureV ps b env) :
       TRi P Ws (some L) (.FunctionType Ts U) a c
+  /-- closures that the leaf relation relates, where it alone relates closures -/
+  | sem {Ws : Oracle → Prop} {L : LeafRel} {Ts : List Ty} {U : Ty} {a c : Value} {hs : ¬L.syn}
+      (h : L Ts U a c) (ha : ∃ ps b env, a = .ClosureV ps b env)
+      (hc : ∃ ps b env, c = .ClosureV ps b env) : TRi P Ws (some L) (.FunctionType Ts U) a c
   | prop {Ws : Oracle → Prop} {l : Leaf} {e : Expr} {tys : List TypeBinding} {vs1 vs2 : List Binding} (Γ : List (Id × Ty))
       (hfv : ∀ z ∈ fvE e, (ibVarTy Γ z).isSome = true)
       (hdom : ∀ x T a, ibVarTy Γ x = some T → lookup_var vs1 x = .Ok a →
@@ -1074,7 +1098,7 @@ inductive TRi (P : Program) :
       (hval : ∀ x T a a', ibVarTy Γ x = some T → lookup_var vs1 x = .Ok a →
         lookup_var vs2 x = .Ok a' → TRi P Ws l (erase T) a a')
       (hstk : ∀ x T, ibVarTy Γ x = some T → lookup_var vs1 x = .Stuck →
-        lookup_var vs2 x = .Stuck) [hsd : Side l (CtxBound Γ vs1 e ∧ CtxBound Γ vs2 e)] :
+        lookup_var vs2 x = .Stuck) [hsd : SideC l (CtxBound Γ vs1 e ∧ CtxBound Γ vs2 e)] :
       TRi P Ws l .PropType (.PropV e (.Env tys vs1)) (.PropV e (.Env tys vs2))
   | set {Ws : Oracle → Prop} {l : Leaf} {T t : Ty} {xs ys : List Value} (h : TREi P Ws l T xs ys)
       (hok : storedOk T t xs = true ∧ storedOk T t ys = true) :
@@ -1120,7 +1144,7 @@ inductive TRi (P : Program) :
         lookup_var vs2 x = .Ok a' → TRi P Ws l (erase T) a a')
       (hstk : ∀ x T, ibVarTy Γ x = some T → lookup_var vs1 x = .Stuck →
         lookup_var vs2 x = .Stuck) (hag : TyAgree σ tys)
-      [hsd : Side l (CtxBound Γ vs1 (.Lambda ps b) ∧ CtxBound Γ vs2 (.Lambda ps b))] :
+      [hsd : SideC l (CtxBound Γ vs1 (.Lambda ps b) ∧ CtxBound Γ vs2 (.Lambda ps b))] :
       TRi P Ws l (.FunctionType (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) (erase U))
         (.ClosureV ps b (.Env tys vs1)) (.ClosureV ps b (.Env tys vs2))
 
@@ -1482,7 +1506,7 @@ theorem tvh_iff {Ws : Oracle → Prop} {O : Oracle} {P : Program} {n : Int} : Tv
 /-- The leaf relation keeps the typed relation under applications: closures that it relates, applied
 to the same related arguments, have values that may replace each other. -/
 def LeafOk (Ws : Oracle → Prop) (P : Program) (l : Leaf) : Prop :=
-  ∀ L, l = some L → ∀ Ts U b c, L Ts U b c → ∀ xs ys, TRLq Ws P l Ts xs ys →
+  ∀ L, l = some L → L.syn ∧ ∀ Ts U b c, L Ts U b c → ∀ xs ys, TRLq Ws P l Ts xs ys →
     ∀ W, Ws W → ∀ n r, apply W P true n b ys = .Ok r → ∃ N r', (∀ m, N ≤ m → apply W P true m c ys = .Ok r') ∧
       ∀ a, TRq Ws P l U a r → TRq Ws P l U a r'
 
@@ -1650,7 +1674,7 @@ theorem tr_trk_aux : ∀ {l : Leaf} {T : Ty} {a b : Value}, TRq Ws P l T a b →
     rw [trk_def]
     exact .clo GT hGT σ Γ hb hdom (fun x T a a' h1 h2 h3 => by
       have := tr_trk_aux (hval x T a a' h1 h2 h3) hl d; rwa [trk_def] at this) hstk hag
-  | _, _, _, _, .comp .., hl, _ => by cases hl
+  | _, _, _, _, .comp .., hl, _ | _, _, _, _, .sem .., hl, _ => by cases hl
 
 theorem trl_trk_aux : ∀ {l : Leaf} {Ts : List Ty} {xs ys : List Value}, TRLq Ws P l Ts xs ys → l = none → ∀ d,
     TRLg Ws P (Rk P d) d Ts xs ys
@@ -2026,7 +2050,7 @@ theorem tr_eq : ∀ {l : Leaf} {T : Ty} {a b : Value}, TRq Ws P l T a b → eqTy
   | _, _, _, _, .fo .., hT | _, _, _, _, .clo (hsd := _) .., hT => by simp [eqTy] at hT
   | _, _, _, _, .prop (hsd := _) .., hT => by simp [eqTy] at hT
   | _, _, _, _, .refine _, hT => by simp [eqTy] at hT
-  | _, _, _, _, .comp .., hT => by simp [eqTy] at hT
+  | _, _, _, _, .comp .., hT | _, _, _, _, .sem .., hT => by simp [eqTy] at hT
   | _, _, _, _, .perm hF ha hb h, hT => by
     exact (eq_of_canonD _ _ _ _ (Nat.lt_succ_self _) hT hF ha hb h).symm
 
@@ -2076,6 +2100,7 @@ theorem tr_valTy : ∀ {l : Leaf} {T : Ty} {a b : Value}, TRq Ws P l T a b → v
   | _, _, _, _, .clo (hsd := _) .. => by simp [valTy]
   | _, _, _, _, .prop (hsd := _) .. => by simp [valTy]
   | _, _, _, _, .comp h _ _ _ => tr_valTy h
+  | _, _, _, _, .sem _ ha _ => by obtain ⟨_, _, _, rfl⟩ := ha; simp [valTy]
   | _, _, _, _, .refine h => by simp only [valTy]; exact tr_valTy h
   | _, _, _, _, .perm _ ha _ _ => ha
   | _, _, _, _, .mapS _ h hd hok => by
@@ -2127,7 +2152,8 @@ theorem tr_valTy_r : ∀ {l : Leaf} {T : Ty} {a b : Value}, TRq Ws P l T a b →
   | _, _, _, _, .fo (hg := hg) .. => by obtain ⟨_, _, _, rfl⟩ := hg; simp [valTy]
   | _, _, _, _, .clo (hsd := _) .. => by simp [valTy]
   | _, _, _, _, .prop (hsd := _) .. => by simp [valTy]
-  | _, _, _, _, .comp _ _ _ hc => by obtain ⟨_, _, _, rfl⟩ := hc; simp [valTy]
+  | _, _, _, _, .comp _ _ _ hc | _, _, _, _, .sem _ _ hc => by
+    obtain ⟨_, _, _, rfl⟩ := hc; simp [valTy]
   | _, _, _, _, .refine h => by simp only [valTy]; exact tr_valTy_r h
   | _, _, _, _, .perm _ _ hb _ => hb
   | _, _, _, _, .mapS _ h hd hok => by
@@ -2207,8 +2233,9 @@ theorem tr_apply_leaf_aux (hl : LeafOk Ws P l) : ∀ {l' : Leaf} {T : Ty} {f g :
     obtain ⟨N, r1, hrr, hN⟩ := tr_apply_leaf_aux hl h hl' hT hxy r hr
     subst hl'
     cases hT
-    obtain ⟨N2, r2, h2, hk⟩ := hl _ rfl _ _ _ _ hL _ _ hxy O hW N r1 (hN N (Int.le_refl _))
+    obtain ⟨N2, r2, h2, hk⟩ := (hl _ rfl).2 _ _ _ _ hL _ _ hxy O hW N r1 (hN N (Int.le_refl _))
     exact ⟨N2, r2, hk _ hrr, h2⟩
+  | _, _, _, _, .sem (hs := hs) _ _ _, hl', _, _, _, _, _, _ => by subst hl'; exact absurd (hl _ rfl).1 hs
   | _, _, _, _, .fo _ res bnd hrel hev _ _ _ _ _ _, hl', _, _, hT, xs, ys, hxy => fun r hr => by
     subst hl'
     cases hT
@@ -2227,7 +2254,7 @@ theorem tr_apply_leaf_aux (hl : LeafOk Ws P l) : ∀ {l' : Leaf} {T : Ty} {f g :
           (by rwa [erase_all_erase_all]) hbs
         obtain ⟨N, r', hrr, hN⟩ := hpred (by omega) GT hGT σ _ _ _ _ _ _ hb hE hag
           ⟨fun L h => by
-            have hs := (‹Side _ (CtxBound Γ _ (.Lambda _ _) ∧ CtxBound Γ _ (.Lambda _ _))›).out L h
+            have hs := ((‹SideC _ (CtxBound Γ _ (.Lambda _ _) ∧ CtxBound Γ _ (.Lambda _ _))›).out L h).2
             have hlen : ∀ ps : List Param, (param_ids ps).length = (erase_all ((param_types ps).map
                 (esubst fun x => σ.lookup x))).length := fun ps => by
               simp [erase_all_len, Inox.Typing.param_ids_length', Inox.QEquiv.param_types_length]
@@ -2253,9 +2280,18 @@ theorem tr_apply_leaf (hl : LeafOk Ws P l) {Ts : List Ty} {U : Ty} {f g : Value}
     ER (TRq Ws P l U) (apply O P true n f xs) (fun m => apply O P true m g ys) :=
   tr_apply_leaf_aux hW hpred hl hfg rfl rfl hxy
 
-omit hW in
-/-- A call of an instance of `GT` on related arguments. -/
-theorem tr_call {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {g : Id}
+omit hW hpred in
+/-- A call of an instance of `GT` on related arguments, given that the evaluation of its body with
+less fuel keeps the relation. -/
+theorem tr_call_body {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {g : Id}
+    (hbody : 0 < n → ∀ q ∈ GT, q.1 = g → ∀ {nm : Id} {tparams ids : List Id} {pts : List Ty}
+      {r : Ty} {body : Expr}, lookup_fun (progFuns P) g = .Ok (.FunDef nm tparams ids pts r body) →
+      ∀ {tys : List TypeBinding} {vs1 vs2 : List Binding},
+        tcE (pCs P) (pSs P) GT (tparams.zip q.2.1) (ids.zip q.2.2.1) body = some (erase q.2.2.2) →
+        TEnvq Ws P l (ids.zip q.2.2.1) vs1 vs2 → TyAgree (tparams.zip q.2.1) tys →
+        Side l (CtxBound (ids.zip q.2.2.1) vs1 body ∧ CtxBound (ids.zip q.2.2.1) vs2 body) →
+        ER (TRq Ws P l (erase (erase q.2.2.2))) (eval O P true (n - 1) (.Env tys vs1) body)
+          (fun m => eval O P true m (.Env tys vs2) body))
     {tps : List Ty} {Ts : List Ty} {U : Ty} (hg : findInst GT g tps = some (Ts, U))
     (tps0 : List Ty) (tenv : List TypeBinding) {xs ys : List Value}
     (hxy : TRLq Ws P l (erase_all Ts) xs ys)
@@ -2290,16 +2326,18 @@ theorem tr_call {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {
             obtain ⟨bs', hbs', hE⟩ := tenv_bind (tenv_nil (Ws := Ws) (P := .Program fs cs ss is eq x)
               [] []) hxy hbs
             simp only [append_env_nil, List.append_nil] at hE
-            obtain ⟨N, r', hrr, hN⟩ := hpred (by omega) GT hGT _ _ _ (erase U) _ _ _ hok hE
+            obtain ⟨N, r', hrr, hN⟩ := hbody (by omega) q hmem hq1 hl (by rw [hqe]; exact hok)
+              (by rw [hqe]; exact hE)
               (tyAgree_zip_erase (by rw [hq2]; exact hag tparams))
               ⟨fun _ _ => by
+                rw [hqe]
                 have h1 := CtxBound.bind (Γ := []) (vs := []) (b := body) hlen hbs
                   fun x _ _ => by simp [ibVarTy, lookup_var]
                 have h2 := CtxBound.bind (Γ := []) (vs := []) (b := body) hlen hbs'
                   fun x _ _ => by simp [ibVarTy, lookup_var]
                 simp only [append_env_nil, List.append_nil] at h1 h2
                 exact ⟨h1, h2⟩⟩ r hr
-            rw [erase_erase] at hrr
+            rw [hqe, erase_erase] at hrr
             refine ⟨max (N + 1) 1, r', hrr, fun m hm => ?_⟩
             dsimp only
             rw [call, dite_eq_right (by omega)]
@@ -2309,6 +2347,17 @@ theorem tr_call {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {
           · cases hr
       · cases hr
       · cases hr
+
+
+/-- A call of an instance of `GT` on related arguments. -/
+theorem tr_call {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {g : Id}
+    {tps : List Ty} {Ts : List Ty} {U : Ty} (hg : findInst GT g tps = some (Ts, U))
+    (tps0 : List Ty) (tenv : List TypeBinding) {xs ys : List Value}
+    (hxy : TRLq Ws P l (erase_all Ts) xs ys)
+    (hag : ∀ tparams : List Id, TyAgree (tparams.zip tps) (bind_types tparams tps0 tenv)) :
+    ER (TRq Ws P l (erase U)) (call O P true n g tps0 tenv xs) (fun m => call O P true m g tps0 tenv ys) :=
+  tr_call_body hGT (fun hn _ _ _ _ _ _ _ _ _ _ _ _ _ hok hE hag hB =>
+    hpred hn GT hGT _ _ _ _ _ _ _ hok hE hag hB) hg tps0 tenv hxy hag
 
 end
 

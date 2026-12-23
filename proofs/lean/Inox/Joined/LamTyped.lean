@@ -1,4 +1,5 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
+import Inox.Joined.FnArgs
 import Inox.Joined.LamHasType
 import Inox.TypedTerms.FnTypes
 
@@ -121,6 +122,23 @@ theorem typed_lam {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P)
     · exact .inr h
   have htT : ∀ T ∈ Ts, tcvTy (pSs P) (tcvSorts (pCs P) (pSs P)) T = true := fun T hT => by
     rcases hprim T hT with rfl | rfl <;> simp [tcvTy]
+  have hV : ∀ (E : List Binding) vs, openAns O (.have_types P (.Env [] E) vs Ts) = true →
+      TCVL O P Ts vs := fun E vs hv => by
+    have := tcvl_of_types hTW (tenv := []) (fun x _ T hm hs =>
+      tcv_of_typed hO hTW x [] T E (by
+        rw [QEquiv.resolveT_nil]
+        have := htT T hm
+        rcases hprim T hm with rfl | rfl <;> exact this) (open_type hTW hs)) hv
+    rwa [QEquiv.resolveA_nil, hE1] at this
+  have hcg : O.DetC QEquiv.SQ (.congruent P (.ClosureV ps b e)) true :=
+    congruent_ib hO hTW (fun T hT => by rcases hprim T hT with rfl | rfl <;> rfl)
+      (tcv_params hO.toSoundRest h) fun qa hqa vs fuel r ha hv => by
+        have hr := resAll_tcv hO h (hV [] vs (openAns_of hqa (hqa.2 _ _ (hTW.true_detC _
+          (by simp [Question.IsExt]) hv)))) qa hqa fuel r ha
+        have hv := ofTy_of_tcv (T := U) (by rcases hU' with rfl | rfl <;> exact hr)
+        rcases hU' with rfl | rfl <;> cases hv
+        · exact .inl ⟨_, rfl⟩
+        · exact .inr ⟨_, rfl⟩
   refine hTW.detC _ _ (typed_of_tcv_fun hO hTW (tcvTys_all.mpr htT) hE1
     (by rcases hU' with rfl | rfl <;> rfl) E h (fun r hr => ?_) ?_
     (congruent_of_congTy hO hTW h (tcvTys_all.mpr htT) hE1
@@ -143,14 +161,7 @@ theorem typed_lam {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P)
     cases hv : qa (.have_types P (.Env [] E) vs Ts)
     · exact .inl rfl
     refine .inr ?_
-    have hvs : TCVL O P Ts vs := by
-      have := tcvl_of_types hTW (tenv := []) (fun x _ T hm hs =>
-        tcv_of_typed hO hTW x [] T E (by
-          rw [QEquiv.resolveT_nil]
-          have := htT T hm
-          rcases hprim T hm with rfl | rfl <;> exact this) (open_type hTW hs))
-        (openAns_of hqa hv)
-      rwa [QEquiv.resolveA_nil, hE1] at this
+    have hvs : TCVL O P Ts vs := hV E vs (openAns_of hqa hv)
     have hof : List.Forall₂ (OfTy (pCs P) (pSs P)) Ts vs := by
       exact ofTys_of_tcvl hprim hvs
     have hks := hasL_of_types hTs hof

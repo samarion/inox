@@ -209,6 +209,8 @@ theorem LeafOks.ok (hm : Ws O) {l : Leaf} (h : LeafOks Ws P l) : LeafOk Ws P l :
 theorem LeafOks.symm (hm : Ws O) {l : Leaf} (h : LeafOks Ws P l) : LeafSymm Ws P l :=
   (h Ws ⟨O, hm⟩ fun _ h => h).2
 
+theorem LeafOks.syn (hm : Ws O) {l : Leaf} (h : LeafOks Ws P l) : Syn l := (h.ok hm).syn
+
 theorem LeafOks.mono {Vs : Oracle → Prop} (hs : ∀ W, Vs W → Ws W) {l : Leaf}
     (h : LeafOks Ws P l) : LeafOks Vs P l := fun V hm hV => h V hm fun W h => hs W (hV W h)
 
@@ -338,7 +340,7 @@ theorem stepW_fun (hW : Worlds Ws O P) {Ts : List Ty} {U : Ty} {f g : Value}
     ∃ m b, apply O P true m g xs = .Ok b ∧ StepW Ws P U a b :=
   hf.2.2.elim
     (fun h => results_tr hW hf.1 hf.2.1 hs hs (let ⟨l, hl, h⟩ := h
-      ⟨l, hl, h, tcvl_tr (hs O hW.mem), tcvl_tr (hs O hW.mem)⟩) ha)
+      have := hl.syn hW.mem; ⟨l, hl, h, tcvl_tr (hs O hW.mem), tcvl_tr (hs O hW.mem)⟩) ha)
     fun h => results_ev hW hf.1 hf.2.1 h hs hs (Inox.Equivalent.values_refl' xs) ha
 
 /-- One function value, applied to lists of arguments of one step, gives results of one step. -/
@@ -348,7 +350,7 @@ theorem stepW_args (hW : Worlds Ws O P) {Ts : List Ty} {U : Ty} {f : Value}
     ∃ m b, apply O P true m f ys = .Ok b ∧ StepW Ws P U a b :=
   hs.2.2.elim
     (fun h => results_tr hW hf hf hs.1 hs.2.1 (let ⟨l, hl, h⟩ := h
-      ⟨l, hl, ⟨tcv_tr (hf O hW.mem), tcv_tr (hf O hW.mem)⟩, h⟩) ha)
+      have := hl.syn hW.mem; ⟨l, hl, ⟨tcv_tr (hf O hW.mem), tcv_tr (hf O hW.mem)⟩, h⟩) ha)
     fun h => results_ev hW hf hf (Inox.Equivalent.eqv_refl f) hs.1 hs.2.1 h ha
 
 /-- Results that the steps of a chain keep, the chain keeps, both ways. -/
@@ -404,7 +406,7 @@ theorem gen_head (hm : Ws O) {T : Ty} {Ts : List Ty} {xs : List Value} (hxs : Se
   | step h =>
     exact .step ⟨fun W hW => .cons (h.1 W hW) (hxs W hW), fun W hW => .cons (h.2.1 W hW) (hxs W hW),
       h.2.2.imp (fun ⟨l, hl, h1, h2⟩ =>
-        ⟨l, hl, .cons h1 (tcvl_tr (hxs O hm)), .cons h2 (tcvl_tr (hxs O hm))⟩) fun h => by
+        have := hl.syn hm; ⟨l, hl, .cons h1 (tcvl_tr (hxs O hm)), .cons h2 (tcvl_tr (hxs O hm))⟩) fun h => by
         show equiv_values _ _ = true
         unfold equiv_values
         exact Bool.and_eq_true_iff.mpr ⟨h, Inox.Equivalent.values_refl' xs⟩⟩
@@ -418,7 +420,7 @@ theorem gen_tail (hm : Ws O) {T : Ty} {Ts : List Ty} {a : Value} (ha : SelfW Ws 
   | step h =>
     exact .step ⟨fun W hW => .cons (ha W hW) (h.1 W hW), fun W hW => .cons (ha W hW) (h.2.1 W hW),
       h.2.2.imp (fun ⟨l, hl, h1, h2⟩ =>
-        ⟨l, hl, .cons (tcv_tr (ha O hm)) h1, .cons (tcv_tr (ha O hm)) h2⟩) fun h => by
+        have := hl.syn hm; ⟨l, hl, .cons (tcv_tr (ha O hm)) h1, .cons (tcv_tr (ha O hm)) h2⟩) fun h => by
         show equiv_values _ _ = true
         unfold equiv_values
         exact Bool.and_eq_true_iff.mpr ⟨Inox.Equivalent.eqv_refl a, h⟩⟩

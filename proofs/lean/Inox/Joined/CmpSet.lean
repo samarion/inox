@@ -360,7 +360,7 @@ theorem tr_contains_function : ∀ {l : Leaf} {T : Ty} {a b : Value}, TRq Ws P l
   | _, _, _, _, .adt _ h _ _ => by simp only [contains_function]; exact trl_contains_function h
   | _, _, _, _, .fo _ _ _ _ _ _ _ _ _ hf hg => by
     obtain ⟨_, _, _, rfl⟩ := hf; obtain ⟨_, _, _, rfl⟩ := hg; rfl
-  | _, _, _, _, .comp _ _ hf hg => by
+  | _, _, _, _, .comp _ _ hf hg | _, _, _, _, .sem _ hf hg => by
     obtain ⟨_, _, _, rfl⟩ := hf; obtain ⟨_, _, _, rfl⟩ := hg; rfl
   | _, _, _, _, .clo (hsd := _) .. => rfl
   | _, _, _, _, .prop (hsd := _) .. => rfl
