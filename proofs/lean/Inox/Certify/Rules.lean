@@ -1450,17 +1450,18 @@ def rulesCheck (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
 
 /-- `coveredITExt`, given what `coveredITX` reads from the certificate (`c`), what the rule
 recognizers read of it (`k`), whether its signatures are first-order (`fo`), `eqIdsOf r` (`ids`)
-and the calls that have values (`TagEnv.vals`), also in the bodies of the lambdas of `T` (`Jl`). -/
+and the calls that have values (`TagEnv.vals`), also in the bodies of the lambdas of `T` (`Jl`). The rules
+about lambdas come first: the others search longer for such facts. -/
 def coveredITExtWith (c : Inox.Rules.CoverIT) (k : Inox.Rules.RuleCtx) (fo : Bool) (ids : List Id)
     (r : TermSteps) (Rf : List Refinement) (typed : Bool)
     (T : Inox.Rules.LamTab) (Jl : List (SmtTerm × SmtTerm)) (t : Term)
     (te : TagEnv := { plain := Rf.isEmpty }) : Bool :=
+  Inox.Rules.lamFactsB r k.p Jl k.D k.S T t ||
   c.covers r t ||
   Inox.Rules.extraRulesBP k r t ||
   (fo && (Inox.Rules.bodyInstNIP k Rf typed t || Inox.Rules.enablesEqBC k r t)) ||
   Inox.Rules.openJunctionB r t ||
   Inox.Rules.equalityIP k ids t ||
-  Inox.Rules.lamFactsB r k.p Jl k.D k.S T t ||
   Inox.Rules.factRulesWithB r Rf typed [] t ||
   tagI r te t
 
@@ -1474,7 +1475,8 @@ theorem coveredITExtWith_eq (r : TermSteps) (Rf : List Refinement)
   simp only [coveredITExtWith, Inox.Rules.coverITX_covers, coveredITExt,
     ← Inox.Rules.extraRulesB_eq_P, ← Inox.Rules.bodyInstNI_eq_P r X,
     ← Inox.Rules.enablesEqB_eq_P r X, ← Inox.Rules.equalityI_eq_P r X]
-  simp only [Inox.Rules.ruleCtx]
+  simp only [Inox.Rules.ruleCtx, Bool.or_assoc]
+  simp only [Bool.or_left_comm (Inox.Rules.lamFactsB _ _ _ _ _ _ _)]
 
 /-- `teOf`, given what `valuesOf` reads from the certificate. -/
 def teOfWith (JK : List (SmtTerm × SmtTerm) × List (SmtTerm × SmtTerm)) (R : InputRead) (r : TermSteps)

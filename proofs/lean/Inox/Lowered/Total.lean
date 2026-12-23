@@ -244,6 +244,18 @@ theorem strict_stuck {A : Asm} {G : Graph} {O : Oracle} (hO : O.Sound) {P : Prog
          | (rw [fevalA, feval_orA]; simp only [feval_boolA, h1]))
       | (have h1 := ihL _ h
          rw [fevalA]; simp only [h1])
+      | (have h1 := ihL _ h
+         rename_i f es
+         rw [feval_listA] at h1
+         rw [fevalA]
+         cases hf : fevalA A G O P fuel env f with
+         | Ok v =>
+           cases he : feval_listA A G O P fuel env es with
+           | Ok vs => simp only [hf, he] at h1; cases h1
+           | Stuck => rfl
+           | OutOfFuel => simp only [hf, he] at h1; cases h1
+         | Stuck => rfl
+         | OutOfFuel => simp only [hf] at h1; cases h1)
       | (simp only [Bool.or_eq_true, Bool.and_eq_true] at h
          rcases h with h | ⟨h, h2⟩
          · have h1 := ih _ h

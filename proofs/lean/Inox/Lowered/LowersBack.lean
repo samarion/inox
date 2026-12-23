@@ -1376,6 +1376,18 @@ theorem strict_oof {A : Asm} {G : Graph} {O : Oracle} (hO : O.Sound) {P : Progra
          | (rw [fevalA, feval_orA]; simp [feval_boolA, h1]))
       | (have hL := ihL _ h
          rcases hL with h1 | h1 <;> (rw [fevalA]; simp [h1]))
+      | (have hL := ihL _ h
+         rename_i f es
+         rw [feval_listA] at hL
+         rw [fevalA]
+         cases hf : fevalA A G O P fuel env f with
+         | Ok v =>
+           cases he : feval_listA A G O P fuel env es with
+           | Ok vs => simp [hf, he] at hL
+           | Stuck => simp
+           | OutOfFuel => simp
+         | Stuck => simp
+         | OutOfFuel => simp)
       | (simp only [Bool.or_eq_true, Bool.and_eq_true] at h
          rcases h with h | ⟨h, h2⟩
          · rcases ih _ h with h1 | h1 <;>
