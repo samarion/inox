@@ -240,6 +240,37 @@ structure BackHyps (G : Graph) (O : Oracle) (Ps P : Program) (S : LSig) (C : Cod
     ∀ (B : Int) (env env' : Env), EnvOk G O P S.ctors C S.kinds Cd B Γ env env' CT →
       TyOk O Θ env → QD O Ps env p
 
+/-- What the converse of the lowering needs besides the hypotheses of `lowers_eval`: that the
+graphs of the lowered applications and uninterpreted calls only answer where the input halts, and
+that the quantifiers of the assumptions of the input have a truth (`QD`). -/
+structure BackExtra (G : Graph) (O : Oracle) (Ps P : Program) (S : LSig) (C : Codes)
+    (Cd : Id → Value → Prop) (CT : DCodes) : Prop where
+  /-- The graph of the applications of function values of the code kind `g` answers only where
+  the application halts (as `AppsTruth` of the link). -/
+  app : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w →
+    ∀ j B, codesAt CT g C j = some B → B w → ∀ vs vs', Has S.kinds Cd (.tuple ks) (.TupleV vs) →
+      VKs S.ctors C ks vs vs' CT → ∃ gg, G g = some gg ∧
+        ∀ q, gg (.IntV j :: vs') = .Ok q → ∃ n, fapply noGraph O Ps n w vs ≠ .OutOfFuel
+  /-- The code of the interpretation of an uninterpreted function is a constant, and the graph
+  of the applications of function values answers it only where the call of the uninterpreted
+  function halts. -/
+  unint : ∀ f c g, S.unints f = some (c, g) → ∀ ks k, S.apps g = some (ks, k) →
+    ∃ gc j, G c = some gc ∧ gc [] = .Ok (.IntV j) ∧
+      ∀ vs vs', Has S.kinds Cd (.tuple ks) (.TupleV vs) → VKs S.ctors C ks vs vs' CT →
+        ∃ gg, G g = some gg ∧
+          ∀ q, gg (.IntV j :: vs') = .Ok q → ∃ n, unintEval O Ps n f vs ≠ .OutOfFuel
+  /-- The same of an uninterpreted function at its one instance. -/
+  unintT : ∀ f θ c g, S.unintsT f = some (θ, c, g) → ∀ ks k, S.apps g = some (ks, k) →
+    ∃ gc j, G c = some gc ∧ gc [] = .Ok (.IntV j) ∧
+      ∀ vs vs', Has S.kinds Cd (.tuple ks) (.TupleV vs) → VKs S.ctors C ks vs vs' CT →
+        ∃ gg, G g = some gg ∧
+          ∀ q, gg (.IntV j :: vs') = .Ok q → ∃ n, unintEvalAt O Ps n f θ vs ≠ .OutOfFuel
+  /-- The quantifiers of the assumptions of the input have a truth (see `QD`). -/
+  assumeQ : ∀ {Θ : List (Id × Ty)} {Γ : Id → Option (Expr × LK)} {p p' a a' : Expr} {k : LK},
+    Lowers (S.at Θ) Γ (.PropAssume p a) (.PropAssume p' a') k →
+    ∀ (B : Int) (env env' : Env), EnvOk G O P S.ctors C S.kinds Cd B Γ env env' CT →
+      TyOk O Θ env → QD O Ps env p
+
 /-- The hypotheses of `lowers_eval`, under partial functions, with those of the converse. -/
 theorem backHyps_of (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Funs Ps P S) (hC : Ctors Ps P S)
     (hG : ∀ f g ks k, S.funs f = some (g, ks, k) → G g = none)
@@ -273,24 +304,7 @@ theorem backHyps_of (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Fu
     (hBase : S.urefs ≠ [] → BaseSound G O Ps P C Cd S CT)
     (hDk : CT.plain = false → ∀ c, CT.fk c = (S.kinds c).map (fun x => x.2.2))
     (hPS : PartialOk G O Ps P S C Cd CT) (hpS : partialFns Ps = true)
-    (hAppB : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w →
-      ∀ j B, codesAt CT g C j = some B → B w → ∀ vs vs', Has S.kinds Cd (.tuple ks) (.TupleV vs) →
-        VKs S.ctors C ks vs vs' CT → ∃ gg, G g = some gg ∧
-          ∀ q, gg (.IntV j :: vs') = .Ok q → ∃ n, fapply noGraph O Ps n w vs ≠ .OutOfFuel)
-    (hUnB : ∀ f c g, S.unints f = some (c, g) → ∀ ks k, S.apps g = some (ks, k) →
-      ∃ gc j, G c = some gc ∧ gc [] = .Ok (.IntV j) ∧
-        ∀ vs vs', Has S.kinds Cd (.tuple ks) (.TupleV vs) → VKs S.ctors C ks vs vs' CT →
-          ∃ gg, G g = some gg ∧
-            ∀ q, gg (.IntV j :: vs') = .Ok q → ∃ n, unintEval O Ps n f vs ≠ .OutOfFuel)
-    (hUnTB : ∀ f θ c g, S.unintsT f = some (θ, c, g) → ∀ ks k, S.apps g = some (ks, k) →
-      ∃ gc j, G c = some gc ∧ gc [] = .Ok (.IntV j) ∧
-        ∀ vs vs', Has S.kinds Cd (.tuple ks) (.TupleV vs) → VKs S.ctors C ks vs vs' CT →
-          ∃ gg, G g = some gg ∧
-            ∀ q, gg (.IntV j :: vs') = .Ok q → ∃ n, unintEvalAt O Ps n f θ vs ≠ .OutOfFuel)
-    (hAsQ : ∀ {Θ : List (Id × Ty)} {Γ : Id → Option (Expr × LK)} {p p' a a' : Expr} {k : LK},
-      Lowers (S.at Θ) Γ (.PropAssume p a) (.PropAssume p' a') k →
-      ∀ (B : Int) (env env' : Env), EnvOk G O P S.ctors C S.kinds Cd B Γ env env' CT →
-        TyOk O Θ env → QD O Ps env p) :
+    (hX : BackExtra G O Ps P S C Cd CT) :
     BackHyps G O Ps P S C Cd CT where
   hO := hO
   both := lowers_both hO hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hDk
@@ -315,10 +329,10 @@ theorem backHyps_of (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Fu
   hC := hC
   hG := hG
   hInl := hInl
-  app := hAppB
-  unint := hUnB
-  unintT := hUnTB
-  assumeQ := hAsQ
+  app := hX.app
+  unint := hX.unint
+  unintT := hX.unintT
+  assumeQ := hX.assumeQ
 
 /-! The operations on values that need no fuel never run out of it. -/
 

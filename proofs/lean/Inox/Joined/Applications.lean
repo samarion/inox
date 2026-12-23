@@ -6373,14 +6373,16 @@ theorem appsTruth_link {O : Oracle} (hO : O.Sound) {R : InputRead}
   cases hq'
   exact ⟨n, v, hv, hv'⟩
 
-/-- What the graph `G` answers of the constants of the uninterpreted functions of the link: the code
+/-- What the graph `G` answers of the constants of the uninterpreted functions of the link, which are
+of the input: the code
 of the interpretation, a function value of the type of the function at its type arguments, whose
 results, under total functions, are of the type of the result whatever the refinements of the
-parameters (`ResultsRefined`); or, where the function has type arguments that it isn't interpreted
+parameters (`ResultsRefined`), and whose applications are the calls of the function; or, where the function has type arguments that it isn't interpreted
 at, a code whose applications have no value. -/
 def CodesTruth (G : Graph) (O : Oracle) (R : InputRead) (L : Link) (C : Codes) (CT : DCodes) :
     Prop :=
   ∀ f c g, (f, c) ∈ L.υ → L.ψ.lookup f = some g →
+    (∃ x, R.unintTys.find? (·.1 == f) = some x) ∧
     ∀ f' tps T, R.unintTys.find? (·.1 == f) = some (f', tps, T) →
       ∃ gc j, G c = some gc ∧ gc [] = .Ok (.IntV j) ∧
         ((∃ w B, CodeTy O R L g w ∧ codesAt CT g C j = some B ∧ B w ∧
@@ -6389,7 +6391,10 @@ def CodesTruth (G : Graph) (O : Oracle) (R : InputRead) (L : Link) (C : Codes) (
             (R.total = true → ∀ ks k, (L.sig R).apps g = some (ks, k) → ∀ vs,
               Has (L.sig R).kinds (CodeTy O R L) (.tuple ks) (.TupleV vs) → ∀ n r,
                 apply O R.program true n w vs = .Ok r →
-                  ResultAt O R (tyAt (tps.zip ((L.θs.lookup f).getD [])) T) vs r)) ∨
+                  ResultAt O R (tyAt (tps.zip ((L.θs.lookup f).getD [])) T) vs r) ∧
+            -- the code is that of the interpretation, whose applications are the calls of `f`
+            ∀ n vs r, fapply noGraph O R.program n w vs = .Ok r →
+              unintEvalAt O R.program n f ((L.θs.lookup f).getD []) vs = .Ok r) ∨
           L.θs.lookup f ≠ none ∧ ∀ xs, ∃ gg, G g = some gg ∧ gg (.IntV j :: xs) = .Stuck)
 
 /-- Arguments of the types of the parameters of the plain type of `T` are arguments of the types of
@@ -6412,7 +6417,11 @@ theorem codesTruth_link {O : Oracle} (hO : O.Sound) {R : InputRead}
     (hψ : ∀ p ∈ L.ψ, appCheckL R r L p.1 p.2 = true)
     (hgt : ∀ p ∈ L.gt, gtCheck R r L p = true) (hwa : ∀ p ∈ L.wa, waCheck R r L p = true) :
     CodesTruth (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O R L (codesT O R.program cd) (linkCT O cd R L) := by
-  intro f c g hm hg f' tps T hfd
+  intro f c g hm hg
+  refine ⟨?_, ?_⟩
+  · obtain ⟨⟨f1, tps1, T1, hfd1, -⟩, -⟩ := (unintsCheck_spec hυ).2 _ _ hm
+    exact ⟨_, hfd1⟩
+  intro f' tps T hfd
   obtain ⟨⟨f1, tps1, T1, hfd1, htp0, htpθ, htot⟩, hvn, -⟩ := (unintsCheck_spec hυ).2 _ _ hm
   rw [hfd] at hfd1
   cases hfd1
@@ -6470,7 +6479,8 @@ theorem codesTruth_link {O : Oracle} (hO : O.Sound) {R : InputRead}
     obtain ⟨hft, hht, hrr⟩ := hit.2.2 f' tps T hfm θ ps b hmi hlen.1
     rw [← hw] at hft hht hrr
     obtain ⟨_, hBj, hBw⟩ := codesAt_cd (O := O) (cd := cd) hdT (interpAt R f' θ)
-    refine .inl ⟨interpAt R f' θ, _, ?_, hBj, hBw, hht, fun ht ks k hk vs hHas n r ha => ?_⟩
+    refine .inl ⟨interpAt R f' θ, _, ?_, hBj, hBw, hht, fun ht ks k hk vs hHas n r ha => ?_,
+      fun n vs r hv => ?_⟩
     · refine codeTy_of_typed happ (funTyped_plain hO hft) fun E => ?_
       rw [erase_plainTy]
       exact has_type_erase_isFn hO hTW hfn htot hht E
@@ -6484,6 +6494,17 @@ theorem codesTruth_link {O : Oracle} (hO : O.Sound) {R : InputRead}
       obtain ⟨rfl, -⟩ := hk
       exact hrr ht vs (argOfs_plainTy hfn hpT (args_of_argT (args_of_has_fn hS
         (cloSorts_spec hψ (cloSorts_ok L R)) hgt hArgs hHas).2)) n r ha
+    · rw [hw] at hv
+      by_cases hpos : n ≤ 0
+      · simp [interpClosure, fapplyA, hpos] at hv
+      cases hb : bind_all ps vs with
+      | Ok bs =>
+        rw [fapply_interp hpos hb] at hv
+        unfold unintEvalAt
+        simp only [hpos, ite_false, InputRead.program, hl, hb]
+        exact hv
+      | Stuck => rw [fapply_interp_stuck hpos hb] at hv; cases hv
+      | OutOfFuel => simp [interpClosure, fapplyA, hpos, param_ids_interpParams, hb] at hv
 
 theorem isFunArrow_of_curried {T : Ty} (h : isCurried T = true) : isFunArrow T = true := by
   cases T with

@@ -481,7 +481,7 @@ theorem codeRefs_ok (hL : LinkTruth O R r L G) {M : SmtModel}
   have hsc := List.find?_some hs
   simp only [Bool.and_eq_true, decide_eq_true_eq, List.isEmpty_iff, Bool.not_eq_true'] at hsc
   obtain ⟨⟨rfl, hsp⟩, hpr⟩ := hsc
-  obtain ⟨gc, j, hgc, hj, hcase⟩ := hL.codes f _ g hm hg f' tps T hfd
+  obtain ⟨gc, j, hgc, hj, hcase⟩ := (hL.codes f _ g hm hg).2 f' tps T hfd
   have hz : __smtx_model_eval M (.UConst (nm s.name) (s.toDef (dataOf r)).ty) =
       .Numeral j := by
     have h := (hc 1).1 s hsm hpr [] [] (.IntV j) (by rw [hsp]; exact .nil)
@@ -493,7 +493,7 @@ theorem codeRefs_ok (hL : LinkTruth O R r L G) {M : SmtModel}
     rw [List.mem_singleton] at ht
     cases ht
     refine ⟨rfl, rfl, .inr ?_⟩
-    rcases hcase with ⟨w, B, hcd, hjB, hB, hT, hr⟩ | ⟨hn, -⟩
+    rcases hcase with ⟨w, B, hcd, hjB, hB, hT, hr, -⟩ | ⟨hn, -⟩
     · obtain ⟨ps, b, e, rfl⟩ := codeTy_clo hcd
       have hvk := vk_code_of (K := (L.sig R).ctors) hjB hB
       exact ⟨_, .IntV j, ⟨hz, hint, ⟨hT, vk_all hvk⟩, hvk⟩, g, rfl, hr⟩
