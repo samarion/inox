@@ -19,6 +19,25 @@ namespace Inox.BagInput
 
 open Inox.Semantics Inox.Bags Inox.Typing Inox.Encoded Inox.Input Inox.Joined
 
+/-- The types of functions of `G` whose encodings take and give integers and Booleans are their own
+encodings, of the kinds of `ibKind`. -/
+def fnKindsIbCheck (N : Names) (G : List (Ty × Kind)) : Bool :=
+  G.all fun p => match encTy N p.1 with
+    | .FunctionType ts u =>
+      !(ts.all intOrBool && intOrBool u) ||
+        (tyEq p.1 (.FunctionType ts u) && Encoded.kindEq p.2 (.fn (ts.map ibKind) (ibKind u)))
+    | _ => true
+
+theorem fnKindsIbCheck_sound {N : Names} {G : List (Ty × Kind)} (h : fnKindsIbCheck N G = true) :
+    ∀ T k, (T, k) ∈ G → ∀ ts u, encTy N T = .FunctionType ts u → (∀ t ∈ ts, intOrBool t = true) →
+      intOrBool u = true → T = .FunctionType ts u ∧ k = .fn (ts.map ibKind) (ibKind u) := by
+  intro T k hm ts u he hts hu
+  have h1 := List.all_eq_true.1 h _ hm
+  simp only [he] at h1
+  have hall : ts.all intOrBool = true := List.all_eq_true.2 hts
+  simp only [hall, hu, Bool.and_self, Bool.not_true, Bool.false_or, Bool.and_eq_true] at h1
+  exact ⟨tyEq_eq h1.1, Encoded.kindEq_eq h1.2⟩
+
 section
 variable {O : Oracle} {L : BagLink} {C : Coverage} {R0 Re : InputRead}
 
