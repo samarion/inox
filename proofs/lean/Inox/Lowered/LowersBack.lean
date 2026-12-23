@@ -145,7 +145,7 @@ structure BackHyps (G : Graph) (O : Oracle) (Ps P : Program) (S : LSig) (C : Cod
   /-- the truth of the quantifiers of the input is that of the lowered ones -/
   fa : ∀ {Θ : List (Id × Ty)} {Γ : Id → Option (Expr × LK)} {ps ps' : List Param}
     {ks : List LK} {b b' : Expr}, PrimPs Θ ps ps' ks →
-    S.urefs = [] → Lowers (S.at Θ) (forallsCtx Γ (param_ids ps) (param_ids ps') ks) b b'
+    Lowers (S.at Θ) (forallsCtx Γ (param_ids ps) (param_ids ps') ks) b b'
       (propK b) →
     ∀ (B : Int) (env env' : Env), EnvOk G O P S.cmap C S.kinds Cd B Γ env env' CT →
       TyOk O Θ env → ∀ r, asmC noGraph O Ps env ps b = some r → asmC G O P env' ps' b' = some r
@@ -2762,7 +2762,7 @@ theorem lowers_halts (H : BackHyps G O Ps P S C Cd CT) {Al : Asm} (hAl : Al.Le (
     clear hN0
     simp only [fevalA, hR0]
     cases r0 <;> noOOF)
-  case forallQ ps ps' ks b b' hT hnr hb ihb =>
+  case forallQ ps ps' ks b b' hT hb ihb =>
     intro Bf env env' hΓ hTy fuel hfn v' hv
     exact ⟨0, by simp [fevalA]⟩
   case propNot a a' ha iha =>
@@ -4537,12 +4537,12 @@ theorem truth_back (H : BackHyps G O Ps P S C Cd CT) {Al : Asm} (hAl : Al.Le (as
     · refine ih h1 ?_ B env env' hΓ hTy hq m b hft
       rw [(lowers_prop h1 hpt).1]
       simp [propK, hpt]
-  case forallQ ps ps' ks bd bd' hT hnr hbd ihb =>
+  case forallQ ps ps' ks bd bd' hT hbd ihb =>
     cases hq with
     | leaf hf => simp [Inox.FMono.propForm] at hf
     | forall_ hne =>
     obtain ⟨r, hr⟩ := Option.ne_none_iff_exists'.mp hne
-    have h2 := H.fa hT hnr hbd B env env' hΓ hTy r hr
+    have h2 := H.fa hT hbd B env env' hΓ hTy r hr
     simp only [ftruthA] at hft
     split at hft
     · next r' hr' =>

@@ -311,7 +311,7 @@ theorem dataTruthSound_of (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs O Ps P
     {Γ : Id → Option (Expr × LK)} {B : Int} {env env' : Env} (hE : env_types env = [])
     (hΓ : EnvOk G O P S.cmap C S.kinds Cd B Γ env env' CT) :
     DataTruthSound S M Γ O Ps env G P env' := by
-  intro qs b qs' ks b' hD hnr hb fuel ht
+  intro qs b qs' ks b' hD hb fuel ht
   cases env with
   | Env tys vars =>
   cases env' with

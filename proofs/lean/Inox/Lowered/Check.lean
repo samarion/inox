@@ -95,54 +95,6 @@ theorem lowers_stuck0 (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : 
   lowers_stuckC hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS hpS (Θ := [])
     (by rw [LSig.at_self S hS0]; exact h) hE (tyOk_nil _ _) hs
 
-/-- `lowers_eval0` with a bound of the fuel uniform in the values, where no refinement of a
-result is assumed. -/
-theorem lowers_eval0U (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Funs O Ps P S) (hC : Ctors Ps P S)
-    (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → G g = none)
-    (hApp : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w →
-      ∀ j B, codesAt CT g C j = some B → B w →
-      ∀ vs vs', Has S.kinds Cd (.tuple ks) (.TupleV vs) → VKs S.cmap C ks vs vs' CT →
-        ∀ fuel r, fapply noGraph O Ps fuel w vs = .Ok r → Has S.kinds Cd k r ∧
-          ∃ r', VK S.cmap C k r r' CT ∧ ∃ gg, G g = some gg ∧ gg (.IntV j :: vs') = .Ok r')
-    (hUn : ∀ f c g, S.unints f = some (c, g) → ∀ fuel vs r, unintEval O Ps fuel f vs = .Ok r →
-      ∃ w j B, Cd g w ∧ codesAt CT g C j = some B ∧ B w ∧ fapply noGraph O Ps fuel w vs = .Ok r ∧
-        ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j) ∧
-        (∀ t, S.utyp f = some t →
-          ∃ gt, G t = some gt ∧ gt [.IntV j] = .Ok (.BoolV true)) ∧
-        ∀ t, S.restyp f t = true → ∀ ks k, S.apps g = some (ks, k) →
-          Has S.kinds Cd (.tuple ks) (.TupleV vs) →
-          ∀ v', VK S.cmap C k r v' CT →
-          ∃ gt, G t = some gt ∧ gt [v'] = .Ok (.BoolV true))
-    (hUnT : ∀ f θ c g, S.unintsT f θ = some (c, g) → ∀ fuel vs r,
-      unintEvalAt O Ps fuel f θ vs = .Ok r →
-      ∃ w j B, Cd g w ∧ codesAt CT g C j = some B ∧ B w ∧ fapply noGraph O Ps fuel w vs = .Ok r ∧
-        ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j))
-    (hGF : ∀ f g ks k, S.gfuns f = some (g, ks, k) → ∀ fuel tps tenv vs v,
-      Has S.kinds (Cd) (.tuple ks) (.TupleV vs) →
-      fcall noGraph O Ps fuel f tps tenv vs = .Ok v →
-      Has S.kinds (Cd) k v ∧ ∃ gg, G g = some gg ∧ gg vs = .Ok v)
-    (hLamC : ValuesOk CT S C Cd G O Ps)
-    (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧
-      ∀ ts, S.inlT f = some ts → ts = tparams)
-    (hRef : RefsOk G O Ps C Cd S CT)
-    (hMerge : MapsOk G O P S)
-    (hBase : S.urefs ≠ [] → BaseSound G O Ps P C Cd S CT)
-    (hPS : PartialOk G O Ps P S C Cd CT)
-    (hS0 : S.tenv = []) (hNR : S.urefs = []) (n : Nat) {Γ : Id → Option (Expr × LK)}
-    {e e' : Expr} {k : LK}
-    (h : Lowers S Γ e e' k) (B : Int) (env env' : Env)
-    (hE : EnvOk G O P S.cmap C S.kinds Cd B Γ env env' CT) (fuel : Int)
-    (hf : fuel ≤ n)
-    (v : Value) (hv : feval noGraph O Ps fuel env e = .Ok v)
-    :
-    Has S.kinds Cd k v ∧ ∃ v' : Value, VK S.cmap C k v v' CT ∧
-      ∀ fuel' : Int, max (max fuel 0 + 2) B ≤ fuel' → feval G O P fuel' env' e' = .Ok v' := by
-  obtain ⟨hk, v', rv, B', hB, e⟩ :=
-    lowers_eval0 hO hTW hF hC hG hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS hS0 n h B env env' hE
-      fuel hf v hv
-  have := hB hNR
-  exact ⟨hk, v', rv, fun f hf => e f (by omega)⟩
-
 /-- `lowers_eval0` with some bound of the fuel, refinements of results assumed or not. -/
 theorem lowers_eval0N (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Funs O Ps P S) (hC : Ctors Ps P S)
     (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → G g = none)

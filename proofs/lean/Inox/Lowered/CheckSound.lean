@@ -1062,10 +1062,10 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
             exact .weaken (.selData hf hk (ih _ _ _ _ ha)) hs
           · cases h
         · exact .weaken (.sel hf (ih _ _ _ _ ha)) hs
-      · simp only [Bool.and_eq_true, List.isEmpty_iff] at h
-        obtain ⟨⟨hs, hnr⟩, h⟩ := h
+      · simp only [Bool.and_eq_true] at h
+        obtain ⟨hs, h⟩ := h
         split at h
-        · next ks hks => exact .weaken (.forallQ (primKs_spec hks) hnr (ih _ _ _ _ h)) hs
+        · next ks hks => exact .weaken (.forallQ (primKs_spec hks) (ih _ _ _ _ h)) hs
         · cases h
       · simp only [Bool.and_eq_true] at h
         exact .propAssume h.1.1 (ih _ _ _ _ h.1.2) (ih _ _ _ _ h.2)

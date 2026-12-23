@@ -50,20 +50,6 @@ def AssumesQD (G : Graph) (O : Oracle) (R : InputRead) (r : TermSteps) (L : Link
       TyOk O Θ env → QD O R.program env p
 
 omit [FunTyping] in
-/-- Where a call of a function has a value in the semantics, it has it in the evaluator of the
-proofs. -/
-theorem fcall_of_call {P : Program} (hO : O.Sound) (hD : Decides O P) {n : Int} {f : Id}
-    {tps : List Ty} {tenv : List TypeBinding} {vs : List Value} {v : Value}
-    (h : call O P true n f tps tenv vs = .Ok v) : fcall noGraph O P n f tps tenv vs = .Ok v := by
-  have h1 : fcall noGraph O P n f tps tenv vs =
-      call_with O (qaOf (asmC noGraph O P)) P true n f tps tenv vs :=
-    feq_call (fun _ env e => feval_eq_asmC O P (n - 1) env e) f tps tenv vs
-  rw [h1]
-  exact (Inox.AnswerMono.le_call_of (Int.le_refl n) (fun _ e env =>
-    Inox.AnswerMono.eval_mono hO (Inox.Complete.ansLe_good hD) (Int.le_refl _) e env) f tps tenv
-      vs).ok (by rw [call_with_answer']; exact h)
-
-omit [FunTyping] in
 /-- A tuple of the kind of `ks` has as many components. -/
 theorem has_tuple_length {T : Id → List Ty → Option (Id × List LK)} {Cd : Id → Value → Prop} :
     ∀ {ks : List LK} {vs : List Value}, Has T Cd (.tuple ks) (.TupleV vs) → vs.length = ks.length

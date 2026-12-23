@@ -116,7 +116,7 @@ def piTypCheck (S : LSig) (Γx : Id → Option (Expr × LK)) (x : Id) (T : Ty) (
     (τ : Expr) : Bool :=
   match piRef T with
   | some (a?, A, r, _, p) =>
-    inScope (r :: a?.toList) p && heldE S.held p && a? != some x &&
+    inScope (r :: a?.toList) p && a? != some x &&
     match A, τ with
     | .IntegerType, τ => lowersCheck S 1000 Γx (piExpr x a? r p n) τ .prim
     | .RefinementType a' .IntegerType q, .Implies τq τp =>
@@ -202,10 +202,10 @@ variable {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} {env' : Env}
 
 /-- Where `x` is a closure of a type of `piRef`, applied to `n` of the type of its parameter,
 the predicate of the refinement of its result holds at that application. -/
-theorem piExpr_holds (hO : O.Sound) (hTW : O.TypingWF Ps) (hRH : RefsHeld O Ps S.held)
+theorem piExpr_holds (hO : O.Sound) (hTW : O.TypingWF Ps) (hRH : RefsHeld O Ps)
     {T A U : Ty} {a? : Option Id} {r : Id} {p : Expr} {n fuel : Int} {r0 : Value}
     (hpr : piRef T = some (a?, A, r, U, p)) (hsc : inScope (r :: a?.toList) p = true)
-    (hheld : heldE S.held p = true) (hax : a? ≠ some x)
+    (hax : a? ≠ some x)
     (hT : O.has_type Ps (.Env tys vars) v T = true)
     (hA : O.has_type Ps (.Env tys vars) (.IntV n) A = true)
     (ha : feval noGraph O Ps fuel (.Env tys (.Binding x v :: vars))
@@ -230,7 +230,7 @@ theorem piExpr_holds (hO : O.Sound) (hTW : O.TypingWF Ps) (hRH : RefsHeld O Ps S
         (by simpa [env_bind] using hf0)
       simp only [Option.toList, List.mem_singleton] at hy
       subst hy; simp [lookup_var]
-    have hf2 := hRH _ _ hheld _ _ hf1
+    have hf2 := hRH _ _ _ _ hf1
     refine ⟨max fuel f0, w0, ?_, hw0⟩
     have haF := (Inox.FMono.feval_mono_all hO (le_max_left fuel f0) _ _).ok ha
     simp only [piExpr]
@@ -249,7 +249,7 @@ theorem piExpr_holds (hO : O.Sound) (hTW : O.TypingWF Ps) (hRH : RefsHeld O Ps S
       refine (Inox.Scoped.eval_scoped hO hsc (fun y hy => ?_) w0).1 hf0
       simp only [Option.toList, List.mem_cons, List.not_mem_nil, or_false] at hy
       rcases hy with rfl | rfl <;> simp [lookup_var]
-    have hf2 := hRH _ _ hheld _ _ hf1
+    have hf2 := hRH _ _ _ _ hf1
     refine ⟨max fuel f0, w0, ?_, hw0⟩
     have haF := (Inox.FMono.feval_mono_all hO (le_max_left fuel f0) _ _).ok ha
     rw [app_eval hx lit_eval] at haF
@@ -268,7 +268,7 @@ theorem piExpr_holds (hO : O.Sound) (hTW : O.TypingWF Ps) (hRH : RefsHeld O Ps S
       (by simpa [env_bind] using hf2)
 
 /-- What `piTypCheck` lowers the typing of an application of `x` that has a value to holds. -/
-theorem piTyp_sound (hO : O.Sound) (hTW : O.TypingWF Ps) (hRH : RefsHeld O Ps S.held)
+theorem piTyp_sound (hO : O.Sound) (hTW : O.TypingWF Ps) (hRH : RefsHeld O Ps)
     (hL : ∀ e t (fl : Int) (w : Value), lowersCheck S 1000 Γx e t .prim = true →
       feval noGraph O Ps fl (.Env tys (.Binding x v :: vars)) e = .Ok w →
       (∀ a b, w ≠ .PropV a b) ∧ ∀ β, w = .BoolV β →
@@ -282,8 +282,8 @@ theorem piTyp_sound (hO : O.Sound) (hTW : O.TypingWF Ps) (hRH : RefsHeld O Ps S.
   split at hc
   · next a? A r U p hpr =>
     simp only [Bool.and_eq_true, bne_iff_ne, ne_eq] at hc
-    obtain ⟨⟨⟨hsc, hheld⟩, hax⟩, hc⟩ := hc
-    have hp := fun hA => piExpr_holds hO hTW hRH hpr hsc hheld hax hT hA ha
+    obtain ⟨⟨hsc, hax⟩, hc⟩ := hc
+    have hp := fun hA => piExpr_holds hO hTW hRH hpr hsc hax hT hA ha
     split at hc
     · obtain ⟨f0, w0, hf0, hw0⟩ := hp hO.int_typed
       have h1 := hL _ _ _ _ hc hf0
@@ -308,7 +308,7 @@ theorem piTyp_sound (hO : O.Sound) (hTW : O.TypingWF Ps) (hRH : RefsHeld O Ps S.
 
 /-- A conjunct of the body of a quantifier has, at the witness `v` of its parameter `x`, the
 value of what `piPairCheck` lowers it to. -/
-theorem piPair_sound (hO : O.Sound) (hTW : O.TypingWF Ps) (hRH : RefsHeld O Ps S.held)
+theorem piPair_sound (hO : O.Sound) (hTW : O.TypingWF Ps) (hRH : RefsHeld O Ps)
     (hL : ∀ e t (fl : Int) (w : Value), lowersCheck S 1000 Γx e t .prim = true →
       feval noGraph O Ps fl (.Env tys (.Binding x v :: vars)) e = .Ok w →
       (∀ a b, w ≠ .PropV a b) ∧ ∀ β, w = .BoolV β →

@@ -1,7 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Typing
 import Inox.FSound
-import Inox.Joined.HeldExpr
 
 /-! Invariants that are Boolean.
 
@@ -52,6 +51,10 @@ def growN (fs : List FunDef) : Nat → List Id → List Id
   | 0, B => B
   | n + 1, B => growN fs n (growB fs B)
 
+/-- The invariants of the sorts `ss`. -/
+def invNames (ss : List ADTSort) : List Id :=
+  ss.filterMap fun | .Sort _ _ (some f) _ => some f | _ => none
+
 /-- The invariants of the sorts `ss` give Booleans, with the functions whose calls give their
 results. -/
 def invsBool (fs : List FunDef) (ss : List ADTSort) : Bool :=
@@ -73,18 +76,16 @@ def InvsBool (O : Oracle) : Program → Prop
       lookup_sort ss s = .Ok (.Sort s0 tps (some f) eq) → BoolFn O P f
 
 /-- The invariants of the sorts of the program have, in the evaluator of the proofs, the values
-that they have in the semantics: their evaluations go through no assumption of a proposition
-that doesn't hold. -/
+that they have in the semantics (`invsHeld`). -/
 def InvsHeld (O : Oracle) : Program → Prop
   | P@(.Program _ _ ss _ _ _) => ∀ s s0 tps f eq,
       lookup_sort ss s = .Ok (.Sort s0 tps (some f) eq) → ∀ fuel targs tenv vs r,
         call O P true fuel f targs tenv vs = .Ok r → fcall noGraph O P fuel f targs tenv vs = .Ok r
 
-/-- The predicates of refinements, where they are held with the functions of `B` (`heldE`),
-have, in the evaluator of the proofs and in any environment, the values that they have in the
-semantics. -/
-def RefsHeld (O : Oracle) (P : Program) (B : List Id) : Prop :=
-  ∀ E p, heldE B p = true → ∀ fuel w,
+/-- The predicates of refinements have, in the evaluator of the proofs and in any environment, the
+values that they have in the semantics (`refsHeld`). -/
+def RefsHeld (O : Oracle) (P : Program) : Prop :=
+  ∀ E p fuel w,
     eval O P true fuel E p = .Ok w → feval noGraph O P fuel E p = .Ok w
 
 variable {O : Oracle}

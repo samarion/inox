@@ -801,6 +801,12 @@ def Link.ofNames (R : InputRead) (r : TermSteps) (N : Names) : Link :=
   let qs := (queryOf r.tuples (appIds r) r.query).flatMap (qParams 1000)
   let μ0 := μ0 ++ ((R.final.flatMap (qParams 1000)).filterMap fun (x, T) =>
     qSortPair (fun T => μ0.any fun p => sameInst p.1 T) qs x T)
+  -- and the types of datatypes at refined type arguments of these parameters, whose values are lowered
+  -- along the types of their fields (`kds`), as the typing symbols that guard the quantifiers of the
+  -- query are those of these types
+  let μq : List (Ty × Id) := (R.final.flatMap (qParams 1000)).filterMap fun (x, T) => match T with
+    | .ADTType _ tps => if tysEqB tps (erase_all tps) then none else qSortPair (fun _ => false) qs x T
+    | _ => none
   -- and the instances of the constructions that the query matches with those of its own
   let μ0 := N.cinsts.foldl (fun μ (c, tps, c') =>
     if tps.isEmpty || !argTys tps then μ else
@@ -835,6 +841,8 @@ def Link.ofNames (R : InputRead) (r : TermSteps) (N : Names) : Link :=
           | .MapType A B, .MapType A' B' => dataOfEl A A' ++ dataOfEl B B'
           | T, T' => tupPairs 100 T T'
       | _ => []).filter fun (T, _) => !μ0.any fun p => sameInst p.1 T)
+  let μ0 := (μq ++ μq.map fun p => (erase p.1, p.2)).foldl (fun μ (T, s') =>
+    if μ.any fun p => p.2 == s' && tyEq 100 p.1 T then μ else μ ++ [(T, s')]) μ0
   let μ1 := tyClosure (fun U U' => match U, U' with
     | .ADTType s tps, .ADTType s' [] => [(.ADTType s tps, s')]
     | _, _ => []) R.ctors R.sorts D (R.ctors.length + 1) μ0
@@ -906,10 +914,12 @@ def Link.ofNames (R : InputRead) (r : TermSteps) (N : Names) : Link :=
   let inColls := Γt.flatMap fun (y, T') => match (ρ.find? (·.2 == y)).map (·.1) with
     | some x => ((R.vars.lookup x).map fun T => if alongTy [] T then dataPairs 100 T T' else []).getD []
     | none => []
-  let anyRich := (kfs.any fun e => !among plain e) || inColls.any fun e => among kfs e && !among kds e
+  let anyRich := !μq.isEmpty || (kfs.any fun e => !among plain e) ||
+    inColls.any fun e => among kfs e && !among kds e
   let μp := if anyRich then μ1 ++ kfs.filter (!among μ1 ·) else μ1
   let μ := if anyRich then μp.map fun e =>
-      if among kfs e && !among plain e then (richTy e.1, e.2) else e
+      if among kfs e && (!among plain e || μq.any fun p => sameInst p.1 e.1) then (richTy e.1, e.2)
+      else e
     else μ1
   let atArgs (l : List (Ty × Id)) : List (Id × List Ty) :=
     if anyRich then l.filterMap fun (T, _) => match T with
@@ -2895,7 +2905,6 @@ def Link.sig (L : Link) (R : InputRead) : LSig where
       some (g, (L.fpKinds h (L.instKinds R h ks k).1, (L.instKinds R h ks k).2))
       | _, _, _ => none
     | none => none
-  held := heldSet R.funs
   typFns := L.typFns
   lams c := ((L.lm.lookup c).map fun (ps, b, h) => (ps, b, .fn h ps.length)) <|>
     (L.lc.lookup c <|> L.lf.lookup c).map fun (ps, b, h) => (ps, b, .code h)

@@ -830,7 +830,7 @@ theorem lowers_bothN {A : Asm} {N : Nat} (hO : O.Sound) (hF : Funs O Ps P S) (hC
     (hAle : A.Le (asmC noGraph O Ps)) (hAl : Inox.FLocal.ALocal A)
     (hA : ∀ {Θ : List (Id × Ty)} {Γ : Id → Option (Expr × LK)} {ps ps' : List Param}
       {ks : List LK} {b b' : Expr}, PrimPs Θ ps ps' ks →
-      S.urefs = [] → Lowers (S.at Θ) (forallsCtx Γ (param_ids ps) (param_ids ps') ks) b b'
+      Lowers (S.at Θ) (forallsCtx Γ (param_ids ps) (param_ids ps') ks) b b'
         (propK b) →
       ∀ (B : Int) (env env' : Env), EnvOk G O P S.cmap C S.kinds Cd B Γ env env' CT →
         TyOk O Θ env → ∀ r, A env ps b = some r →
@@ -3504,7 +3504,7 @@ theorem lowers_bothN {A : Asm} {N : Nat} (hO : O.Sound) (hF : Funs O Ps P S) (hC
     replace iha := iha.1
     intro Bf env env' hΓ hTy fuel hfn v hv
     exact iha Bf env env' hΓ hTy fuel hfn v (Inox.FMono.feval_propAssume_body hv)
-  | @forallQ Γ ps ps' ks b b' hT hnr hb ihb =>
+  | @forallQ Γ ps ps' ks b b' hT hb ihb =>
     refine ⟨?_, fun _ => ?_⟩
     · intro Bf env env' hΓ hTy fuel hfn v hv
       simp only [fevalA] at hv
@@ -3517,7 +3517,7 @@ theorem lowers_bothN {A : Asm} {N : Nat} (hO : O.Sound) (hF : Funs O Ps P S) (hC
       | some c =>
         rw [hq] at hr
         cases hr
-        have := hA hT hnr hb Bf env env' hΓ hTy r hq
+        have := hA hT hb Bf env env' hΓ hTy r hq
         exact ⟨Bf, fun _ => by omega, fun f _ => by rw [ftruthA, this]⟩
   | @propNot Γ a a' _ iha =>
     refine ⟨?_, fun _ => ?_⟩
@@ -5016,7 +5016,7 @@ theorem lowers_both {A : Asm} (hO : O.Sound) (hF : Funs O Ps P S) (hC : Ctors Ps
     (hAle : A.Le (asmC noGraph O Ps)) (hAl : Inox.FLocal.ALocal A)
     (hA : ∀ {Θ : List (Id × Ty)} {Γ : Id → Option (Expr × LK)} {ps ps' : List Param}
       {ks : List LK} {b b' : Expr}, PrimPs Θ ps ps' ks →
-      S.urefs = [] → Lowers (S.at Θ) (forallsCtx Γ (param_ids ps) (param_ids ps') ks) b b'
+      Lowers (S.at Θ) (forallsCtx Γ (param_ids ps) (param_ids ps') ks) b b'
         (propK b) →
       ∀ (B : Int) (env env' : Env), EnvOk G O P S.cmap C S.kinds Cd B Γ env env' CT →
         TyOk O Θ env → ∀ r, A env ps b = some r →

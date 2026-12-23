@@ -1178,10 +1178,6 @@ structure LSig where
   /-- the datatypes of the elements of sets, whose values may hold function values: those without an
   equality of their own, of fields of the kinds of `clK`, among them those of `eqSorts` -/
   clSorts : Id → Bool := fun _ => false
-  /-- the functions of the input whose bodies are held (`Inox.Joined.heldSet`): the predicates
-  of the refinements that the checks read are held with them, so that they have the same values
-  in the semantics and in the evaluator of the proofs (`Inox.Joined.RefsHeld`) -/
-  held : List Id := []
   /-- the typing functions of the instances of datatypes of the input with refined type
   arguments that the lowering guards the quantifiers over them with: each type of the input, with
   its typing function and the datatype of Logos of its values (`Inox.Joined.typFnOk`) -/

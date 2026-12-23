@@ -36,37 +36,6 @@ set_option linter.unusedSectionVars false
 section Codes
 variable [FunTyping]
 
-/-- What the oracle answers `true` about `P`, the evaluator of the proofs decides. An oracle that
-says `true` only where the semantics determines it (`Oracle.TypingWF`) is one where the evaluator
-is complete for `P` (`Inox.Complete.good_of_detC`). -/
-def Decides (O : Oracle) (P : Program) : Prop :=
-  ∀ q, ¬ q.IsExt → Inox.Complete.OnP P q → O.answer q = true → Inox.Complete.Good O q
-
-theorem decides {O : Oracle} {PW : Program} (hO : O.Sound) (hR : O.Respects)
-    (hT : O.TypingWF PW) (P : Program) : Decides O P :=
-  fun q hq hon ha => Inox.Complete.good_of_detC hO hR hT (hT.true_detC q hq ha) hon
-
-/-- An application of a function value with a value in the semantics has it in the evaluator of the
-proofs. -/
-theorem fapply_of_apply {O : Oracle} {P : Program} (hO : O.Sound) (hD : Decides O P) {n : Int}
-    {f : Value} {vs : List Value} {v : Value} (h : apply O P true n f vs = .Ok v) :
-    fapply noGraph O P n f vs = .Ok v := by
-  have h1 : fapply noGraph O P n f vs =
-      apply_with O (qaOf (asmC noGraph O P)) P true n f vs :=
-    feq_apply (fun _ env e => feval_eq_asmC O P (n - 1) env e) f vs
-  rw [h1]
-  exact (le_apply_of (Int.le_refl n) (fun _ e env =>
-    Inox.AnswerMono.eval_mono hO (Inox.Complete.ansLe_good hD) (Int.le_refl _) e env) f vs).ok
-    (by rw [apply_with_answer']; exact h)
-
-/-- An expression with a value in the semantics has it in the evaluator of the proofs. -/
-theorem feval_of_eval {O : Oracle} {P : Program} (hO : O.Sound) (hD : Decides O P) {n : Int}
-    {env : Env} {e : Expr} {v : Value} (h : eval O P true n env e = .Ok v) :
-    feval noGraph O P n env e = .Ok v := by
-  rw [feval_eq_asmC]
-  exact (Inox.AnswerMono.eval_mono hO (Inox.Complete.ansLe_good hD) (Int.le_refl _) e env).ok
-    (by rw [eval_with_answer]; exact h)
-
 /-- The applications of the function value of a lambda with lets around it are those of the lambda
 whose body has the lets. -/
 theorem letsFn_apply {O : Oracle} {P : Program} (hO : O.Sound) (hD : Decides O P)

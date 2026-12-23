@@ -1566,14 +1566,10 @@ theorem lower_lowers : ∀ (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : E
       · cases h
     case Forall ps b =>
       split at h
-      · next hnr =>
-        split at h
-        · next ks hks =>
-          obtain ⟨b', hb', h⟩ := Option.map_eq_some_iff.mp h
-          cases h
-          exact .forallQ (primKs_spec hks) (List.isEmpty_iff.mp hnr)
-            (atK_lowers (fun _ _ hr => ih hr) hb')
-        · cases h
+      · next ks hks =>
+        obtain ⟨b', hb', h⟩ := Option.map_eq_some_iff.mp h
+        cases h
+        exact .forallQ (primKs_spec hks) (atK_lowers (fun _ _ hr => ih hr) hb')
       · cases h
     case PropAssume =>
       by_cases hpa : S.propAsm = true

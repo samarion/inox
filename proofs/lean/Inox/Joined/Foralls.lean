@@ -5460,7 +5460,7 @@ the predicates of the chain (`chainPreds`). -/
 def lowerForallR (S : LSig) (lc : List Param → Expr → Option Id) (n : Nat)
     (Γ : Id → Option (Expr × LK)) : List Param → Expr → List Id → Option Expr
   | [.Param x T], e, [x'] =>
-    if S.urefs.isEmpty && S.tenv.isEmpty then
+    if S.tenv.isEmpty then
       match refChainB T with
       | some (b, rs) => if rs.isEmpty then none else do
         let gs ← chainPreds S lc n Γ x' b [] rs
@@ -5547,7 +5547,7 @@ The parameters without a typing symbol in the query (`γ`) are those that `lower
 def lowerForallG (S : LSig) (lc : List Param → Expr → Option Id) (M : List (Id × List Ty × Id))
     (tys : List (Id × LK × Ty)) (ge : Ty → Option (Ty × LK)) (γ : List (Id × Id)) (n : Nat)
     (Γ : Id → Option (Expr × LK)) (ps : List Param) (b : Expr) (xs : List Id) : Option Expr :=
-  if S.urefs.isEmpty && S.tenv.isEmpty then
+  if S.tenv.isEmpty then
     match guardedParams S M tys ge γ ps xs with
     | some (ps', ks, gs) =>
       if (guardsE (param_ids ps') gs).isEmpty || !decide (param_ids ps').Nodup then none
@@ -5746,14 +5746,11 @@ def lowerQuant (R : InputRead) (r : TermSteps) (L : Link) (M : List (Id × List 
 
 /-- The conjunct `c` is the predicate of one of the refinements of the type `T` (`refsOf`), with
 its variable bound to the lowering of `es`, lowered (`lowersCheck`): where `es` has a value of
-`T`, the predicates of all its refinements hold of it, those of the functions that the
-evaluators agree on (`heldE`). -/
+`T`, the predicates of all its refinements hold of it. -/
 def refTypingOk (R : InputRead) (L : Link) (Γ : Id → Option (Expr × LK))
     (es : Expr) (T : Ty) (c : Expr) : Bool :=
-  let rs := refsOf 100 T
-  rs.all (fun r => heldE (L.sig R).held r.2.2) &&
   match Inox.Lowered.lower (L.sig R) L.lamCode 1000 Γ es with
-  | some (e', k) => rs.any fun r =>
+  | some (e', k) => (refsOf 100 T).any fun r =>
     lowersCheck (L.sig R) 1000 (bindCtx (fun _ => none) r.1 (some (e', k))) r.2.2 c .prim
   | none => false
 
@@ -6006,12 +6003,9 @@ def pRen (y z : Id) : Expr → Expr
 
 /-- The conjunct `c` is the predicate of one of the refinements of the type `T` (`refsOf`), with
 its variable bound to the expression `e'` of the query, of the kind `k`, lowered
-(`lowersCheck`), and the predicates of all its refinements are of the functions that the
-evaluators agree on (`heldE`). -/
+(`lowersCheck`). -/
 def refTypingAt (R : InputRead) (L : Link) (e' : Expr) (k : LK) (T : Ty) (c : Expr) : Bool :=
-  let rs := refsOf 100 T
-  rs.all (fun r => heldE (L.sig R).held r.2.2) &&
-  rs.any fun r => lowersCheck (L.sig R) 1000 (bindCtx (fun _ => none) r.1 (some (e', k))) r.2.2 c .prim
+  (refsOf 100 T).any fun r => lowersCheck (L.sig R) 1000 (bindCtx (fun _ => none) r.1 (some (e', k))) r.2.2 c .prim
 
 /-- The type `U` is that of the integers, refined. -/
 def intRefTy : Nat → Ty → Bool
@@ -6143,14 +6137,13 @@ def pathsFrom (R : InputRead) : Nat → Expr → List Expr
   | n + 1, p => p :: (pathSels R p).flatMap (pathsFrom R n)
 
 /-- The refinements of the types of the paths of the input (`pathsFrom`, within three selections)
-hold of their values, where these types mention no variable and the predicates are of the functions
-that the evaluators agree on (`heldE`): the predicates, which are Booleans, with the path in place
-of their variable. -/
+hold of their values, where these types mention no variable: the predicates, which are Booleans, with
+the path in place of their variable. -/
 def pathTypings (R : InputRead) : List Expr :=
   R.vars.flatMap fun (x, _) => (pathsFrom R 3 (.Variable x)).flatMap fun p =>
     match pathTy R 1000 p with
     | some T =>
-      if (refsOf 100 T).all fun r => heldE (heldSet R.funs) r.2.2 && boolExpr R.funs r.2.2 then
+      if (refsOf 100 T).all fun r => boolExpr R.funs r.2.2 then
         (refsOf 100 T).filterMap fun r => Inox.Simplified.subst r.1 p 1000 r.2.2
       else []
     | none => []
@@ -6472,7 +6465,7 @@ def qArms (R : InputRead) (r : TermSteps) (L : Link) (q' : Expr) : Bool :=
   truthDefOk R r L q' || lowerOk R L (lowM R r L) q' || litOk L W Γt Qt q' ||
     (R.finals.any fun q =>
       holdsCheck S (boolExpr R.funs) R.sorted (qdOf R r L) (typGuards R L) M Γ R.heldFacts (L.wits R) L.ω (Link.exs R) 1000 q (lamSub L q') ||
-      S.urefs.isEmpty && letsCheck S M L.ω (skolemVars L Γt) 1000 Γ [] [] q (lamSub L q')) ||
+      letsCheck S M L.ω (skolemVars L Γt) 1000 Γ [] [] q (lamSub L q')) ||
     plowOk R r L q' ||
     let ok := fun b => trueLit b || lowerOkW R r L (lowM R r L) b || (R.finals.any fun q =>
       holdsCheck S (boolExpr R.funs) R.sorted (qdOf R r L) (typGuards R L) M Γ R.heldFacts (L.wits R) L.ω (Link.exs R) 1000 q
@@ -6592,7 +6585,7 @@ def linkCheckWith (qOk : Expr → Bool) (R : InputRead) (r : TermSteps) (L : Lin
     L.lm.all (fun p => lamFree R r L p.1) &&
     L.gt.all (gtCheck R r L) &&
     L.wa.all (waCheck R r L) &&
-    (heldOk R.funs R.sorts && typFnsCheck R r L) &&
+    typFnsCheck R r L &&
     (decide ((L.wkeys R ++ L.gkeys R).map Prod.fst).Nodup &&
       (L.gkeys R).all (fun (y, T) => (T matches .IntegerType) && !Γt.any (·.1 == y)) &&
       L.td.all fun (_, c, fs) => tdCtorCheck ((dataOf r).flatMap (ctorsOfDataR (L.refinements R)))

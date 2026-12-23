@@ -1041,7 +1041,7 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
           | none => false) ||
         (S.fields1 f == some f' && Sub .any k && lowersCheck S n Γ a a' .any)
     | .Forall ps b, .Forall ps' b' =>
-      Sub .any k && S.urefs.isEmpty &&
+      Sub .any k &&
         match primKs S.tenv ps ps' with
         | some ks =>
           lowersCheck S n (forallsCtx Γ (param_ids ps) (param_ids ps') ks) b b' (propK b)
@@ -1577,7 +1577,6 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
   one or has a primitive value. -/
   | forallQ {Γ : Id → Option (Expr × LK)} {ps ps' : List Param} {ks : List LK} {b b' : Expr}
       (hT : PrimPs S.tenv ps ps' ks)
-      (hnr : S.urefs = [])
       (hb : Lowers S (forallsCtx Γ (param_ids ps) (param_ids ps') ks) b b' (propK b)) :
       Lowers S Γ (.Forall ps b) (.Forall ps' b') .any
   /-- An assumption of a proposition. -/

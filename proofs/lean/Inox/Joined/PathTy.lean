@@ -401,7 +401,7 @@ theorem pathTy_eval {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingW
 /-- The refinements of the types of the paths of the input (`pathTypings`) hold, with enough fuel,
 where the variables of the input have values of their types. -/
 theorem pathTypings_hold {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
-    (hRH : RefsHeld O R.program (heldSet R.funs)) {bs : List Binding}
+    (hRH : RefsHeld O R.program) {bs : List Binding}
     (hV : ∀ x T0, R.vars.lookup x = some T0 →
       ∃ v, lookup_var bs x = .Ok v ∧ O.has_type R.program (.Env [] bs) v (R.tyOf x T0) = true) :
     ∀ e ∈ pathTypings R, ∃ N : Int, ∀ m, N ≤ m →
@@ -414,12 +414,11 @@ theorem pathTypings_hold {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Ty
     split at he
     · next hall =>
       obtain ⟨r, hr, hs⟩ := List.mem_filterMap.mp he
-      simp only [List.all_eq_true, Bool.and_eq_true] at hall
+      simp only [List.all_eq_true] at hall
       obtain ⟨hc, v, hv, hvT⟩ := pathTy_eval hO hTW hV 1000 p T hT
-      obtain ⟨-, f0, w, hf0, hw⟩ := refs_spec hO hTW hRH 100 T (has_type_open (E := bs) hTW hc hvT)
-        (fun r hr => (hall r hr).1) r hr
+      obtain ⟨-, f0, w, hf0, hw⟩ := refs_spec hO hTW hRH 100 T (has_type_open (E := bs) hTW hc hvT) r hr
       obtain rfl := holds_bool
-        (boolExpr_eval hO (hall r hr).2 (Inox.Truth.feval_sound_guarded hO hTW hf0)) hw
+        (boolExpr_eval hO (hall r hr) (Inox.Truth.feval_sound_guarded hO hTW hf0)) hw
       refine ⟨f0, fun m hm => ?_⟩
       rw [← Inox.Simplified.subst_eval (hv _ _ m) _ _ _ hs]
       exact (Inox.FMono.feval_mono_all hO hm _ _).ok hf0
