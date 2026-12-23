@@ -55,8 +55,20 @@ class, the least member (`Lowered/QuotientReps.lean`):
 
 The representations are of primitive values and of datatypes of these. Those with function values,
 sets, maps or tuples inside aren't lowered yet, as the equality of datatypes with such fields isn't
-kept (`eqKind`). The link (`Joined/`) doesn't use these signatures and graphs yet, so it still
-rejects programs with quotients.
+kept (`eqKind`).
+
+The link of an input with quotients is one without function values (`Joined/QuotLink.lean`,
+`Joined/QuotModel.lean`), whose functions of the query `Link.withQuots` finds
+(`Joined/QuotChoose.lean`) and whose checks are computed (`quotLinkCheck`, `quotTypesCheck`). A solution
+of the input then gives one of the query (`quot_model_checked`), and the class functions of the query
+give the values of a quotient as the solver's clauses say (`quotClasses_ok`,
+`Joined/QuotClasses.lean`). `quotientWhy` (`Certify/Check.lean`) is the arm of the verdict for these inputs
+(`no_input_solution_quotients`, `Certify/QuotCheck.lean`), and `certify_sound` assumes what the solver does
+of the quotients (`InputRead.QuotientsAssumed`) only of inputs that have some.
+
+The checks reject inputs that select the field of a representation outside a function that only
+reads it, representations that hold values of other quotients, and variables of quotients inside
+sets, maps and function values.
 
 The full build of `Lowered/` has no `sorry`.
 

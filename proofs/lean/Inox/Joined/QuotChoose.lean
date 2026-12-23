@@ -33,8 +33,8 @@ def Link.withQuots (R : InputRead) (r : TermSteps) (L : Link) : Option (Link × 
   let quot := tab.filter fun (c, _) => (sort_equality P c).isSome
   let abs := quot.map fun (c, θ, _) =>
     match (L.ctorAt R c θ).bind (findCtor D) with
-    | some (d, _, _) => match (freeSigs r).filter fun s =>
-        tysEqB (s.params.map Prod.snd) [.ADTType d.name []] && tysEqB [s.ret] [.ADTType d.name []] with
+    | some (d, _, _) => match ((freeSigs r).filter fun s =>
+        tysEqB (s.params.map Prod.snd) [.ADTType d.name []] && tysEqB [s.ret] [.ADTType d.name []]) with
       | [s] => some (c, θ, s.name)
       | _ => none
     | none => none
@@ -49,7 +49,8 @@ def Link.withQuots (R : InputRead) (r : TermSteps) (L : Link) : Option (Link × 
     | some (_, _, [(f', _)]), [k] => some (f, s, f', k)
     | _, _ => none
   let es := keptInsts tab (tab.length + 1) (tab.map (·.2.2.1)).eraseDups
-  some ({ L with quots := some { abs := abs.filterMap id, reads, sels := sels.map (·.2),
-    readFns := readFns.map (·.1) } }, es)
+  let fields := sels.map (·.2)
+  let Q : Quots := Quots.mk (abs.filterMap id) reads fields (readFns.map (·.1))
+  some ({ L with quots := some Q }, es)
 
 end Inox.Joined

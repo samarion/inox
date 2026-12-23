@@ -71,7 +71,7 @@ def quotLinkCheck (R : InputRead) (r : TermSteps) (L : Link) (Q : Quots) (es : L
   quotFieldB Q R.program &&
   quotKindsB R.program (L.ctorKinds R) es.contains (L.instTargs R) L.srt (quotTab R L) es &&
   es.all (fun s => (L.sig R).clSorts s) &&
-  (heldSet R.funs).all (fun f => (readB R.program f).isNone) &&
+  (heldSet R.funs R.sorts).all (fun f => (readB R.program f).isNone) &&
   R.funs.all (fun | .FunDef f _ _ _ _ _ => (readB R.program f).isNone || Q.readFns.contains f) &&
   R.sorts.all (fun | .Sort _ _ i _ => i.all fun f => (readB R.program f).isNone) &&
   L.φ.all (fun (h, g) => (readB R.program (L.fn h)).isNone && !Q.abs.any (·.2.2 == g)) &&
@@ -140,7 +140,7 @@ structure QuotCtx (E : Bool → Id → Bool) (O : Oracle) (R : InputRead) (r : T
   source : Source (srcGraph E O R.program fun _ => none) (linkGraph E O R L Q es) O R.program
     (linkProgram R r L) (L.sig R) (linkCodes E O R.program (linkCd O R.program)) (linkVals O R L es)
     (linkCT O (linkCd O R.program) R L)
-  held : HeldOn (srcGraph E O R.program fun _ => none) R.funs
+  held : HeldOn (srcGraph E O R.program fun _ => none) R.funs R.sorts
   vars : ∃ bs bs', bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst)
       vs' = .Ok bs' ∧ EnvOk (linkGraph E O R L Q es) O (linkProgram R r L) (L.sig R).cmap
         (linkCodes E O R.program (linkCd O R.program)) (L.sig R).kinds (linkVals O R L es) 0 (L.ctx R)

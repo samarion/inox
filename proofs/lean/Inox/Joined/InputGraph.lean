@@ -40,7 +40,7 @@ local notation "Ps" => Program.Program fns cs ss is eqm ft
 /-- A program without quotients is read as it is. -/
 theorem inputOn_none {Cd : Vals} {CT : DCodes} (hO : O.Sound) (hT : O.TypingWF Ps)
     (hh : heldOk fns ss = true) (hsrc : Source noGraph G O Ps P S (codesT O Ps cd) Cd CT) :
-    InputOn noGraph G O Ps P S (codesT O Ps cd) Cd CT cd (heldSet fns) where
+    InputOn noGraph G O Ps P S (codesT O Ps cd) Cd CT cd (heldSet fns ss) where
   invs := invsOn_noGraph (invsHeld_of_heldOk hh)
   refs := refsOn_noGraph hO hT (refsHeld_of_heldOk hh)
   truth := truthOn_noGraph hO hT
@@ -50,8 +50,8 @@ theorem inputOn_none {Cd : Vals} {CT : DCodes} (hO : O.Sound) (hT : O.TypingWF P
 /-- The graph of the chosen members answers none of the functions of `B`, where none of them reads a
 representation or is of `A`. -/
 theorem heldOn_srcGraph {E : Bool → Id → Bool} {A : Id → Option (List Ty)}
-    (h : ∀ f, (heldSet fns).contains f = true → readFn Ps f = none ∧ A f = none) :
-    HeldOn (srcGraph E O Ps A) fns := fun f hf => by
+    (h : ∀ f, (heldSet fns ss).contains f = true → readFn Ps f = none ∧ A f = none) :
+    HeldOn (srcGraph E O Ps A) fns ss := fun f hf => by
   obtain ⟨h1, h2⟩ := h f hf
   simp [srcGraph, Inox.Quotient.classGraph, Inox.Quotient.readGraph, Inox.Quotient.resultGraph, h1,
     h2]
@@ -61,8 +61,8 @@ the assumption that Stainless proves of it. -/
 theorem inputOn_quotients {E : Bool → Id → Bool} {A : Id → Option (List Ty)}
     {vars : List (Id × Ty)} {qs : List Expr} {σ : Id → Id} {CT : DCodes}
     {code : Id → Value → Prop} {B : Id → Bool} {D : Id → List Ty} (hO : O.Sound) (hT : O.TypingWF Ps)
-    (hh : heldOk fns ss = true) (hB : S.held = heldSet fns) (hq : S.hasQuots = true)
-    (hr : ∀ f, (heldSet fns).contains f = true → readFn Ps f = none ∧ A f = none)
+    (hh : heldOk fns ss = true) (hB : S.held = heldSet fns ss) (hq : S.hasQuots = true)
+    (hr : ∀ f, (heldSet fns ss).contains f = true → readFn Ps f = none ∧ A f = none)
     (hE : HasQuotients Ps) (hC : Ctors Ps P S) (hQ : QuotKinds Ps S.kinds B D σ)
     (hK : KindTys Ps S.kinds B D σ)
     (hBE : ∀ s, B s = true → S.clSorts s = true)
@@ -73,7 +73,7 @@ theorem inputOn_quotients {E : Bool → Id → Bool} {A : Id → Option (List Ty
     (hsig : QuotSig (srcGraph E O Ps A) G Ps P S (linkCodes E O Ps cd)
       ⟨code, TypedData O Ps S.kinds B⟩ CT B (leastRep E O Ps)) :
     InputOn (srcGraph E O Ps A) G O Ps P S (linkCodes E O Ps cd)
-      ⟨code, TypedData O Ps S.kinds B⟩ CT cd (heldSet fns) where
+      ⟨code, TypedData O Ps S.kinds B⟩ CT cd (heldSet fns ss) where
   invs := invsOn_of_heldOk hh (heldOn_srcGraph hr)
   refs := {
     value := fun E p h fuel w hw => ⟨fuel, refsOn_value hh (heldOn_srcGraph hr) h hw⟩

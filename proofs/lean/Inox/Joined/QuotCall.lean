@@ -1,7 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Joined.FirstOrder
 import Inox.Joined.HeldGraph
-import Inox.Joined.HeldAny
+import Inox.Joined.Held
 
 /-!
 # The equivalences of the quotients in the query
@@ -22,14 +22,14 @@ variable {Gs G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} {C : Codes} {Cd
 the semantics, whether guarded or not. -/
 theorem call_heldOn {fs : List FunDef} {cs : List Constructor} {ss : List ADTSort}
     {is : List Interpretation} {eqs : FunctionEquality} {ft : FunctionTypes} {gd : Bool}
-    (h : heldOk fs ss = true) (hG : HeldOn Gs fs) {f : Id} (hf : (heldSet fs).contains f = true)
+    (h : heldOk fs ss = true) (hG : HeldOn Gs fs ss) {f : Id} (hf : (heldSet fs ss).contains f = true)
     {tps : List Ty} {tenv : List TypeBinding} {vs : List Value} {v : Value} {n : Int}
     (hv : call O (.Program fs cs ss is eqs ft) gd n f tps tenv vs = .Ok v) :
     fcall Gs O (.Program fs cs ss is eqs ft) n f tps tenv vs = .Ok v := by
   simp only [heldOk, Bool.and_eq_true] at h
   exact call_graph_of h.1 (fun _ _ => rfl) hG
     (fun _ _ _ he _ h' => held_graph h.1 h.2 (fun _ _ => rfl) hG he h') f hf tps tenv vs v
-    (Any.call_held (A := asmC noGraph O (.Program fs cs ss is eqs ft)) h.1 h.2 hf hv)
+    (call_held (A := asmC noGraph O (.Program fs cs ss is eqs ft)) h.1 h.2 hf hv)
 
 /-- A call of a function that a link without function values lowers has in the query the lowering of its
 value. -/
@@ -40,8 +40,8 @@ theorem call_lowered (hO : O.Sound) (hTW : O.TypingWF Ps)
     (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧
       ∀ ts, S.inlT f = some ts → ts = tparams)
     (hpt : partialFns Ps = true → S.isPartial = true)
-    {f g : Id} {k1 k2 k : LK} {tps : List Ty} (hf : S.funs f (some tps) = some (g, [k1, k2], k))
-    (hcl : closedTys tps = true) (her : erase_all tps = tps)
+    {f g : Id} {k1 k2 k : LK} {tps : List Ty} {o : Option (List Ty)}
+    (hf : S.funs f o = some (g, [k1, k2], k)) (ho : ∀ θ, o = some θ → θ = tps) (hcl : closedTys tps = true) (her : erase_all tps = tps)
     {x y x' y' v : Value} (hx : Has S.kinds Cd k1 x) (hy : Has S.kinds Cd k2 y)
     (hvx : VK S.cmap C k1 x x' CT) (hvy : VK S.cmap C k2 y y' CT) {n : Int}
     (h : fcall Gs O Ps n f tps [] [x, y] = .Ok v) :
@@ -54,7 +54,7 @@ theorem call_lowered (hO : O.Sound) (hTW : O.TypingWF Ps)
     exact List.map_id'' (fun t => Inox.Lowered.tyAt_nil t) _
   have hl : Lowers S Γ (.FunctionInvocation f tps [.Variable "x", .Variable "y"])
       (.FunctionInvocation g [] [.Variable "x", .Variable "y"]) k :=
-    .call hf (fun _ h => by cases h; exact hθ)
+    .call hf (fun θ h => by rw [ho θ h]; exact hθ)
       (.tupleCons (.var rfl) (.tupleCons (.var rfl) .tupleNil))
   have hE : EnvOk G O P S.cmap C S.kinds Cd 0 Γ (.Env [] [.Binding "x" x, .Binding "y" y])
       (.Env [] [.Binding "x" x', .Binding "y" y']) CT := by
@@ -101,9 +101,11 @@ theorem eqv_lowered (hO : O.Sound) (hTW : O.TypingWF Ps)
       ∀ ts, S.inlT f = some ts → ts = tparams)
     (hpt : partialFns Ps = true → S.isPartial = true)
     (hheld : ∀ fs cs ss is eqs ft, Ps = .Program fs cs ss is eqs ft →
-      heldOk fs ss = true ∧ HeldOn Gs fs)
-    {f g : Id} {k : LK} {tps : List Ty} (hf : S.funs f (some tps) = some (g, [k, k], .bool))
-    (hh : ∀ fs cs ss is eqs ft, Ps = .Program fs cs ss is eqs ft → (heldSet fs).contains f = true)
+      heldOk fs ss = true ∧ HeldOn Gs fs ss)
+    {f g : Id} {k kr : LK} {tps : List Ty} {o : Option (List Ty)}
+    (hf : S.funs f o = some (g, [k, k], kr)) (hkr : kr = .bool ∨ kr = .prim)
+    (ho : ∀ θ, o = some θ → θ = tps)
+    (hh : ∀ fs cs ss is eqs ft, Ps = .Program fs cs ss is eqs ft → (heldSet fs ss).contains f = true)
     (hcl : closedTys tps = true) (her : erase_all tps = tps)
     {x y x' y' : Value} {b : Bool} {n : Int} (hx : Has S.kinds Cd k x) (hy : Has S.kinds Cd k y)
     (hvx : VK S.cmap C k x x' CT) (hvy : VK S.cmap C k y y' CT)
@@ -114,8 +116,11 @@ theorem eqv_lowered (hO : O.Sound) (hTW : O.TypingWF Ps)
     | Program fs cs ss is eqs ft =>
       obtain ⟨h1, h2⟩ := hheld _ _ _ _ _ _ rfl
       exact call_heldOn h1 h2 (hh _ _ _ _ _ _ rfl) h
-  obtain ⟨v', m, h1, h2⟩ := call_lowered hO hTW hS hF hC hG hsrc hInl hpt hf hcl her hx hy hvx hvy h0
-  obtain ⟨-, rfl⟩ := h1
-  exact ⟨m, h2⟩
+  obtain ⟨v', m, h1, h2⟩ := call_lowered hO hTW hS hF hC hG hsrc hInl hpt hf ho hcl her hx hy hvx hvy h0
+  rcases hkr with rfl | rfl
+  · obtain ⟨-, rfl⟩ := h1
+    exact ⟨m, h2⟩
+  · obtain ⟨-, rfl⟩ := h1
+    exact ⟨m, h2⟩
 
 end Inox.Joined

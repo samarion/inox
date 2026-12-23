@@ -5288,9 +5288,9 @@ as `Inox/Quotient/BagQuotient.lean`, `SetQuotient.lean` and `RealQuotient.lean`
 prove of the sorts and the functions that the encoders emit, and front-ends prove them of the others, as Stainless does with
 the laws of its quotient classes: a law assumes the precondition of one of the
 two calls that it compares, and that of the other must follow.
-The link of the Lean checker doesn't read quotients yet, so it rejects the
-certificates that need them, and no theorem about certificates rests on these
-conditions. `Inox/Quotient/Reflexive.lean` proves that they are enough for the
+The theorem about certificates (`certify_sound`) has these conditions as a
+hypothesis for inputs with quotients alone (`InputRead.QuotientsAssumed`), and
+has none of them for the others. `Inox/Quotient/Reflexive.lean` proves that they are enough for the
 truth of the constraints not to depend on the representations that are read.
 
 ```inox-sem

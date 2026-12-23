@@ -2445,7 +2445,7 @@ def Link.sig (L : Link) (R : InputRead) : LSig where
       some (g, (L.fpKinds h (L.instKinds R h ks k).1, (L.instKinds R h ks k).2))
       | _, _, _ => none
     | none => none
-  held := heldSet R.funs
+  held := heldSet R.funs R.sorts
   typFns := L.typFns
   lams c := ((L.lm.lookup c).map fun (ps, b, h) => (ps, b, .fn h ps.length)) <|>
     (L.lc.lookup c <|> L.lf.lookup c).map fun (ps, b, h) => (ps, b, .code h)

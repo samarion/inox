@@ -253,11 +253,57 @@ theorem inputWhy_sound {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) (hTW : 
   · exact Inox.LamInput.no_input_solution_lamSetMem hO hEC (R := { R0 with interps := is }) (arm_isSome h)
   · exact Inox.LamInput.no_input_solution_lamClo hO hEC (R := { R0 with interps := is }) (by rw [lamCloCheck_interps]; exact arm_isSome h)
 
+/-- The arm of the inputs with quotients, under what the solver assumes of these. -/
+theorem quotientWhy_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Extend.LogosTyping)
+    (hO : O.Sound) (hTW : ∀ P, O.TypingWF P) {certificate : Logos.Sexp} {checked : Checked}
+    (hAccept : accept certificate = .ok checked)
+    (h : (quotientWhy certificate checked).isSome = true) {R : InputRead}
+    (hR : readInput certificate = .ok R) (is : List Interpretation)
+    (hA : InputRead.QuotientsAssumed O { R with interps := is }) :
+    ∀ vs, ¬ InputSolution O { R with interps := is } vs := by
+  unfold quotientWhy at h
+  split at h
+  · simp at h
+  rw [hR] at h
+  dsimp only at h
+  split at h
+  · next r hr =>
+    split at h
+    · simp at h
+    next htr =>
+    split at h
+    · next L es hL =>
+      split at h
+      · next Q hQ =>
+        obtain ⟨r', hr', h⟩ := List.any_eq_true.mp (arm_isSome h)
+        have hassums := termSteps_parse hr
+        have hp : (quotientRead certificate checked).proof = checked.proof := by
+          simp only [quotientRead, quotientReadWith]
+          split
+          · rfl
+          · rfl
+        rw [hp] at hassums
+        have hr1 : r'.assums = r.assums ∧ r'.trusted = r.trusted := by
+          obtain ⟨starts, -, rfl⟩ := List.mem_map.mp hr'
+          exact ⟨Inox.Rules.arranged_assums .., Inox.Rules.arranged_trusted ..⟩
+        have hnil : r'.trusted = [] := by rw [hr1.2]; simpa using htr
+        rw [← hr1.1] at hassums
+        clear hr' hr1 hr htr
+        generalize Link.choose certificate checked R r = L0 at hL
+        clear hL
+        rw [← quotCheck_interps R is, ← quotClasses_interps R is] at h
+        exact no_input_solution_quotients sound hO hty hTW hAccept hassums
+          (fun t ht => by rw [hnil] at ht; cases ht) hQ quotClauses_hold h hA
+      · simp at h
+    · simp at h
+  · simp at h
+
 /-! ## The theorem -/
 
 /-- The input that a certificate reads has no solution where `certify` holds of it: no values of
 its variables, of their types, make its constraints hold in its program, whatever the
-interpretations of its uninterpreted functions, of their types. Its hypotheses are the soundness
+interpretations of its uninterpreted functions, of their types, where the solver's assumption of
+its quotients holds, if it has some (`InputRead.QuotientsAssumed`). Its other hypotheses are the soundness
 of Logos and that its evaluation preserves types, and that the oracle gives the semantics: it is
 sound, answers extensional equalities as their definitions do, it respects the equality of values,
 and it answers `true` only to the questions whose definitions determine their answers. -/
@@ -266,14 +312,17 @@ theorem certify_sound {O : Oracle} (sound : LogosSound) (hty : Inox.Extend.Logos
     {certificate : Logos.Sexp} (h : certify certificate = true) {R : InputRead}
     (hR : readInput certificate = .ok R) :
     ∀ (is : List Interpretation), InputRead.InterpsTyped O { R with interps := is } →
+      InputRead.QuotientsAssumed O { R with interps := is } →
       ∀ vs, ¬ InputSolution O { R with interps := is } vs := by
-  intro is hit
+  intro is hit hA
   unfold certify certifyWhy inputSolutionWhy at h
   split at h
   · next checked hAccept =>
     rcases isSome_orElse h with h | h
     · obtain ⟨⟨tups, fns⟩, _, h⟩ := isSome_findSome? h
       exact hintedWhy_sound sound hty hO hEC hRsp hTW hAccept h hR is hit
+    rcases isSome_orElse h with h | h
+    · exact quotientWhy_sound sound hty hO hTW hAccept h hR is hA
     · exact inputWhy_sound hO hEC hTW h hR is
   · exact inputWhy_sound hO hEC hTW h hR is
 
@@ -286,15 +335,17 @@ theorem certify_sound_sem {O : Oracle} (sound : LogosSound) (hty : Inox.Extend.L
     {certificate : Logos.Sexp} (h : certify certificate = true) {R : InputRead}
     (hR : readInput certificate = .ok R) :
     ∀ (is : List Interpretation), InputRead.InterpsTyped O { R with interps := is } →
+      InputRead.QuotientsAssumed O { R with interps := is } →
       ∀ vs, ¬ DecidedSolution O { R with interps := is } vs :=
-  fun is hit =>
-    no_decided_solution hO (hTW R.program) (certify_sound sound hty hO hEC hRsp hTW h hR is hit)
+  fun is hit hA =>
+    no_decided_solution hO (hTW R.program) (certify_sound sound hty hO hEC hRsp hTW h hR is hit hA)
 
 /-- `certify_sound` for the oracle of the semantics: its only hypotheses are on Logos. -/
 theorem certify_sound_intended (sound : LogosSound) (hty : Inox.Extend.LogosTyping)
     {certificate : Logos.Sexp} (h : certify certificate = true) {R : InputRead}
     (hR : readInput certificate = .ok R) :
     ∀ (is : List Interpretation), InputRead.InterpsTyped Oracle.intended.extVariant { R with interps := is } →
+      InputRead.QuotientsAssumed Oracle.intended.extVariant { R with interps := is } →
       ∀ vs, ¬ InputSolution Oracle.intended.extVariant { R with interps := is } vs :=
   certify_sound sound hty
     (Oracle.extVariant_sound Oracle.intended_sound (Oracle.intended_typingWF R.program))
@@ -307,6 +358,7 @@ theorem certify_sound_intended_sem (sound : LogosSound) (hty : Inox.Extend.Logos
     {certificate : Logos.Sexp} (h : certify certificate = true) {R : InputRead}
     (hR : readInput certificate = .ok R) :
     ∀ (is : List Interpretation), InputRead.InterpsTyped Oracle.intended.extVariant { R with interps := is } →
+      InputRead.QuotientsAssumed Oracle.intended.extVariant { R with interps := is } →
       ∀ vs, ¬ DecidedSolution Oracle.intended.extVariant { R with interps := is } vs :=
   certify_sound_sem sound hty
     (Oracle.extVariant_sound Oracle.intended_sound (Oracle.intended_typingWF R.program))

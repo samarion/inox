@@ -171,10 +171,18 @@ def heldIter (fs : List FunDef) : Nat → List Id → List Id
   | 0, B => B
   | n + 1, B => heldIter fs n (heldStep fs B)
 
+/-- Whether the function reads a field of a value of a quotient, whose members the solver may
+choose: its body selects from its parameter, of a sort of `ss` with an equality of its own. -/
+def readsQuot (ss : List ADTSort) : FunDef → Bool
+  | .FunDef _ _ [x] [.ADTType s _] _ (.ADTSelector (.Variable y) _) =>
+    x == y && ss.any fun | .Sort s' _ _ eq => s' == s && eq.isSome
+  | _ => false
+
 /-- The functions of the program that are held, as far as `heldStep` finds them: those whose
-bodies are held, with the functions that remain. -/
-def heldSet (fs : List FunDef) : List Id :=
-  heldIter fs (fs.length + 1) (fs.map fun | .FunDef f _ _ _ _ _ => f)
+bodies are held, with the functions that remain. Those that read a member of a class are left out,
+with their callers (`readsQuot`). -/
+def heldSet (fs : List FunDef) (ss : List ADTSort) : List Id :=
+  heldIter fs (fs.length + 1) ((fs.filter (!readsQuot ss ·)).map fun | .FunDef f _ _ _ _ _ => f)
 
 /-- The invariants of the sorts `ss`. -/
 def invNames (ss : List ADTSort) : List Id :=
@@ -183,6 +191,6 @@ def invNames (ss : List ADTSort) : List Id :=
 /-- The functions of `heldSet` have held bodies, and the invariants of the sorts are among
 them. -/
 def heldOk (fs : List FunDef) (ss : List ADTSort) : Bool :=
-  heldFuns fs (heldSet fs) && (invNames ss).all (heldSet fs).contains
+  heldFuns fs (heldSet fs ss) && (invNames ss).all (heldSet fs ss).contains
 
 end Inox.Joined

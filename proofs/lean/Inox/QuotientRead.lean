@@ -80,6 +80,57 @@ def quotientReads (Q : QuotientSyms) (checked : Checked) : List (Sexp × Sexp) :
     | _ => none
   reads.filter fun (v, r) => reads.all fun (v', r') => v' != v || r' == r
 
+/-- The definitions of `d` with the sorts of their parameters: `f ((x S) ..) R body` and
+`(par (A ..) (f ((x S) ..) R body))`, as the function, the sort parameters and the sorts. -/
+def paramSortsOf : Sexp → Option (String × List Sexp × List Sexp)
+  | .expr [.atom "define-fun", .atom f, .expr xs, _, _]
+  | .expr [.atom "define-fun-rec", .atom f, .expr xs, _, _] => some (f, [], sortsOf xs)
+  | .expr [.atom "define-fun", .expr [.atom "par", .expr ps, .expr [.atom f, .expr xs, _, _]]]
+  | .expr [.atom "define-fun-rec", .expr [.atom "par", .expr ps, .expr [.atom f, .expr xs, _, _]]] =>
+    some (f, ps, sortsOf xs)
+  | _ => none
+where
+  sortsOf (xs : List Sexp) : List Sexp := xs.filterMap fun
+    | .expr [_, S] => some S
+    | _ => none
+
+/-- The equations of the equivalences of the quotients of the script that no template defines, with
+the declarations of their parameters. The solver only unfolds an equivalence where it compares
+representations whose classes it relates, but the clauses of a quotient mention it in any case. -/
+def quotientEquations (certificate : Sexp) (checked : Checked) : List (Sexp × List Sexp) :=
+  let defs := Input.sectionOf certificate "source-definitions"
+  let rows := Input.sectionOf certificate "solver-symbols"
+  match Lowering.Tables.make (checked.script ++ checked.templateScript) rows defs
+      (Input.sectionOf certificate "source-symbols") with
+  | .error _ => []
+  | .ok t =>
+    let heads := checked.sources.filterMap sourceHead
+    rows.filterMap fun
+      | .expr [_, .atom "quotient-class", _, T] => do
+        let (s, targs) ← match T with
+          | .atom s => some (s, [])
+          | .expr (.atom s :: targs) => some (s, targs)
+          | _ => none
+        let f ← defs.findSome? fun
+          | .expr [.atom "datatype-equality", .atom s', .atom f] => if s' == s then some f else none
+          | _ => none
+        let (_, ps, sorts) ← (defs.filterMap paramSortsOf).find? (·.1 == f)
+        let θ : Std.HashMap String Sexp := Std.HashMap.ofList <| (ps.zip targs).filterMap fun
+          | (.atom p, T) => some (p, T)
+          | _ => none
+        let xs := (List.range sorts.length).map fun i => s!"quotarg.{f}.{s}.{i}"
+        let bound : Std.HashSet String := Std.HashSet.ofList xs
+        let head := if targs.isEmpty then .atom f else Sexp.expr [.atom "as", .atom f, .expr targs]
+        let call := Sexp.expr (head :: xs.map .atom)
+        let get {α : Type} (x : Except String α) : Option α := x.toOption
+        let decls ← get <| (xs.zip sorts).mapM fun (x, S) => do
+          pure (Sexp.expr [.atom "declare-fun", .atom x, .expr [], ← t.lowerSort (substitute θ [] S)])
+        let left ← get (t.lower bound call)
+        let right ← get (t.defined call [] >>= t.lower bound)
+        let e := testers (.expr [.atom "=", left, right])
+        if (sourceHead e).any heads.contains then none else some (e, decls)
+      | _ => none
+
 /-- `checked` with the classes of the constructions of quotients in its source expressions, the
 bodies of its functions and the meanings of its local symbols, and these of the representations that
 values are read as defined as these. -/
@@ -92,8 +143,13 @@ def quotientReadWith (Q : QuotientSyms) (checked : Checked) : Checked :=
     lambdaSources := Q.wrapAll false checked.lambdaSources
     defined := checked.defined.map (·.map fun (v, m) => (v, (reads.lookup v).getD (Q.wrap false m))) }
 
-/-- `quotientReadWith` of the quotients of the certificate. -/
+/-- `quotientReadWith` of the quotients of the certificate, with the equations of their equivalences. -/
 def quotientRead (certificate : Sexp) (checked : Checked) : Checked :=
-  quotientReadWith (quotientSyms certificate) checked
+  let Q := quotientSyms certificate
+  if Q.ctors.isEmpty then checked else
+  let eqs := quotientEquations certificate checked
+  quotientReadWith Q { checked with
+    sources := checked.sources ++ eqs.map (·.1)
+    templateScript := checked.templateScript ++ eqs.flatMap (·.2) }
 
 end Inox

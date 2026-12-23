@@ -8,6 +8,8 @@ import Inox.LamClo
 import Inox.BagInput.Check
 import Inox.Certify.Rules
 import Inox.Certify.Cover
+import Inox.Certify.QuotCheck
+import Inox.QuotientRead
 import Inox.Rules.Arrange
 
 /-!
@@ -244,6 +246,38 @@ def inputWhy (certificate : Logos.Sexp) : Option String :=
       "the input has no solution: the outcomes of its functions decide their comparison against it"
   | .error _ => none
 
+/-- The hints of the reading of a certificate with quotients: the plain ones, and the class functions of
+the quotients, which are functions of the query even where only its steps call them. -/
+def quotientHints (certificate : Logos.Sexp) (checked : Checked) : FnHints :=
+  let fns := plainHints certificate checked
+  let gs := (quotientSyms certificate).ctors.map (·.2)
+  let names := logosNames checked gs
+  { fns with codeFails := fns.codeFails ++ gs.filterMap fun g =>
+      (names.lookup g).map fun y => (y.toList.map Char.toNat, y.toList.map Char.toNat) }
+
+/-- The arm of an input with quotients (`no_input_solution_quotients`): the certificate is read with the
+classes of the constructions of quotients (`quotientRead`), and linked with the input by the class
+functions of the quotients (`Link.withQuots`). Each fact holds in the intended model of the steps, by the
+rules or the clauses of the solver about quotients, where the solver's assumption of the quotients
+holds. -/
+def quotientWhy (certificate : Logos.Sexp) (checked : Checked) : Option String :=
+  if (quotientSyms certificate).ctors.isEmpty then none else
+  match readInput certificate with
+  | .ok R =>
+    let checked := quotientRead certificate checked
+    match termSteps checked [] (quotientHints certificate checked) with
+    | .ok r =>
+      if !r.trusted.isEmpty then none else
+      match (Link.choose certificate checked R r).withQuots R r with
+      | some (L, es) => match L.quots with
+        | some Q => arm ((choicesOf R r L).any fun r' =>
+            quotCheck R r' L Q es (quotClauses R r' L (quotClasses R r' L Q es)))
+            "the input has no solution, where the equivalences of its quotients are congruences"
+        | none => none
+      | none => none
+    | .error _ => none
+  | .error _ => none
+
 /-- Why the input of the certificate has no solution of the proofs (`InputSolution`), where a
 theorem that trusts nothing says so: the first arm that applies, over the readings of the script
 and of the input. -/
@@ -251,7 +285,7 @@ def inputSolutionWhy (certificate : Logos.Sexp) : Option String :=
   match accept certificate with
   | .ok checked =>
     (hintsOf certificate checked).findSome? (fun (tups, h) => hintedWhy certificate checked tups h) <|>
-      inputWhy certificate
+      quotientWhy certificate checked <|> inputWhy certificate
   | .error _ => inputWhy certificate
 
 /-- Why the input of the certificate has no solution, where a theorem that trusts nothing says

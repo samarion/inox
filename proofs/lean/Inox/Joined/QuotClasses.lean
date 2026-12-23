@@ -63,6 +63,11 @@ def flatInsts (R : InputRead) (r : TermSteps) (L : Link) : Nat → List Id → L
     let es' := es.filter (flatInstB R r L es)
     if es'.length == es.length then es else flatInsts R r L n es'
 
+/-- The type arguments that the link lowers the function `f` at `θ` with: these, or none, where it lowers
+`f` whatever its type arguments. -/
+def funTargs (R : InputRead) (L : Link) (f : Id) (θ : List Ty) : Option (List Ty) :=
+  if ((L.sig R).funs f (some θ)).isSome then some θ else none
+
 /-- The constructor `c` at `θ`, whose class function is `g`, as a quotient of the query, where its
 representations are of a kind of `W`, no other constructor is of its datatype, its equivalence is
 lowered to a function of the query, and each variable of the query of its datatype is one of the
@@ -72,12 +77,12 @@ def classAt (R : InputRead) (r : TermSteps) (L : Link) (Q : Quots) (es W : List 
   let (c, θ, g) := e
   let D := dataOf r
   match L.ctorKinds R c θ, L.ctorAt R c θ, sort_equality R.program c with
-  | some (s, [k]), some c', some f => match (L.sig R).funs f (some θ) with
+  | some (s, [k]), some c', some f => match (L.sig R).funs f (funTargs R L f θ) with
     | some (gf, [k1, k2], kr) =>
       let d := quotData D L s
-      if Q.absAt c θ == some g && es.contains s && k1.eqB k && k2.eqB k && kr.eqB .bool &&
+      if Q.absAt c θ == some g && es.contains s && k1.eqB k && k2.eqB k && (kr.eqB .bool || kr.eqB .prim) &&
           plainQField (plainDatas D) (.ADTType d []) && closedTys θ && tysEqB (erase_all θ) θ &&
-          (heldSet R.funs).contains f && eqKind W.contains k &&
+          (heldSet R.funs R.sorts).contains f && eqKind W.contains k &&
           D.all (fun d' => d'.name != d || d'.ctors.all (·.1 == c')) &&
           (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).all fun (y, T) =>
             !tysEqB [T] [.ADTType d []] || R.vars.any fun (x, _) => match L.ctx R x with
@@ -164,12 +169,13 @@ theorem flat_up (hO : O.Sound) (hTW : O.TypingWF R.program) (hty : quotTypesChec
 omit [FunTyping] in
 /-- What `classAt` checks. -/
 theorem classAt_spec {W : List Id} {e : Id × List Ty × Id} {q : Inox.Certify.ClassSig}
-    (h : classAt R r L Q es W e = some q) : ∃ c θ s k f, e = (c, θ, q.g) ∧
+    (h : classAt R r L Q es W e = some q) : ∃ c θ s k f kr, e = (c, θ, q.g) ∧
       L.ctorKinds R c θ = some (s, [k]) ∧ L.ctorAt R c θ = some q.c ∧
-      sort_equality R.program c = some f ∧ (L.sig R).funs f (some θ) = some (q.f, [k, k], .bool) ∧
+      sort_equality R.program c = some f ∧ (kr = .bool ∨ kr = .prim) ∧
+      (L.sig R).funs f (funTargs R L f θ) = some (q.f, [k, k], kr) ∧
       q.d = quotData (dataOf r) L s ∧ Q.absAt c θ = some q.g ∧ es.contains s = true ∧
       plainQField (plainDatas (dataOf r)) (.ADTType q.d []) = true ∧ closedTys θ = true ∧
-      erase_all θ = θ ∧ (heldSet R.funs).contains f = true ∧ eqKind W.contains k = true ∧
+      erase_all θ = θ ∧ (heldSet R.funs R.sorts).contains f = true ∧ eqKind W.contains k = true ∧
       (∀ d' ∈ dataOf r, d'.name = q.d → ∀ p ∈ d'.ctors, p.1 = q.c) ∧
       ∀ y, (y, Ty.ADTType q.d []) ∈ varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query →
         ∃ x, L.ctx R x = some (.Variable y, .data s) := by
@@ -187,8 +193,8 @@ theorem classAt_spec {W : List Id} {e : Id × List Ty × Id} {q : Inox.Certify.C
         obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨a1, a2⟩, a3⟩, a4⟩, a5⟩, a6⟩, a7⟩, a8⟩, a9⟩, a10⟩, a11⟩, a12⟩ := h5
         cases LK.eqB_eq _ _ a3
         cases LK.eqB_eq _ _ a4
-        cases LK.eqB_eq _ _ a5
-        refine ⟨c, θ, s, k, f, rfl, h1, h2, h3, h4, rfl, a1, a2, a6, a7, tysEqB_eq a8, a9, a10,
+        refine ⟨c, θ, s, k, f, kr, rfl, h1, h2, h3,
+          (Bool.or_eq_true _ _ ▸ a5).imp (LK.eqB_eq _ _) (LK.eqB_eq _ _), h4, rfl, a1, a2, a6, a7, tysEqB_eq a8, a9, a10,
           fun d' hd hn p hp => ?_, fun y hy => ?_⟩
         · have := a11 d' hd
           simp only [hn, bne_self_eq_false, Bool.false_or, List.all_eq_true, beq_iff_eq] at this
@@ -233,7 +239,7 @@ theorem quotClasses_ok (hO : O.Sound) (hTW : O.TypingWF R.program) (hty : quotTy
     {q : Inox.Certify.ClassSig} (h : q ∈ quotClasses R r L Q es) :
     Inox.Certify.ClassOk (linkGraph (cmpSorts R.program) O R L Q es) O (linkProgram R r L) (dataOf r) q := by
   obtain ⟨W, hW, e, he⟩ := quotClasses_mem h
-  obtain ⟨c, θ, s, k, f, -, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, -⟩ := classAt_spec he
+  obtain ⟨c, θ, s, k, f, kr, -, h1, h2, h3, hkr, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, -⟩ := classAt_spec he
   have h1' : (L.sig R).cmap.kinds c θ = some (s, [k]) := h1
   have hty0 := hty
   simp only [quotTypesCheck, Bool.and_eq_true, List.all_eq_true] at hty0
@@ -251,7 +257,8 @@ theorem quotClasses_ok (hO : O.Sound) (hTW : O.TypingWF R.program) (hty : quotTy
     exact ⟨_, (typed_ctor t1 hTW hO (H.hyps.kinds.sort h1') h6.1 h6.2 (H.tys.fields h1 h7) rfl
       (by simpa using a1)).imp fun _ h => h.imp fun _ h => ⟨H.hyps.kinds.sort h1', h⟩⟩
   · exact eqv_lowered hO hTW H.lowers.first H.lowers.funs H.lowers.ctors H.lowers.none H.source
-      H.lowers.inl H.lowers.part (fun _ _ _ _ _ _ hP => by cases hP; exact ⟨hh, H.held⟩) h4
+      H.lowers.inl H.lowers.part (fun _ _ _ _ _ _ hP => by cases hP; exact ⟨hh, H.held⟩) h4 hkr
+      (fun θ' h => by unfold funTargs at h; split at h <;> cases h; rfl)
       (fun _ _ _ _ _ _ hP => by cases hP; exact h11) h9 h10 hx hy hvx hvy hc
 
 /-- The value of a variable of the query of the datatype of a quotient is its own class. -/
@@ -263,7 +270,7 @@ theorem quotClasses_vars {vs' : List Value} (H : QuotCtx (cmpSorts R.program) O 
     {v : Value} (hv : lookup_var bs' y = .Ok v) (hT : HasV (dataOf r) v (.ADTType q.d [])) :
     Inox.Certify.ClassOf (linkGraph (cmpSorts R.program) O R L Q es) O (linkProgram R r L) q v v := by
   obtain ⟨W, hW, e, he⟩ := quotClasses_mem h
-  obtain ⟨c, θ, s, k, f, -, h1, h2, h3, -, h5, h6, h7, h8, -, -, -, -, h13, h14⟩ := classAt_spec he
+  obtain ⟨c, θ, s, k, f, kr, -, h1, h2, h3, -, -, h5, h6, h7, h8, -, -, -, -, h13, h14⟩ := classAt_spec he
   have h1' : (L.sig R).cmap.kinds c θ = some (s, [k]) := h1
   obtain ⟨x, hx⟩ := h14 y hy
   obtain ⟨bs, bs1, e1, hE⟩ := H.vars

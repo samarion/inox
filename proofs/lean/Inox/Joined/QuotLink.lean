@@ -53,10 +53,44 @@ theorem Link.sig_firstOrder {L : Link} (h : L.firstOrder = true) (R : InputRead)
     typFns := htf
     qfn := fun T => by simp [Link.sig, Link.qfn, Link.qfTy, hqf] }
 
-/-- Whether the constraint `q'` of the query is one that a constraint of the input is lowered to. -/
-def firstOrderArm (R : InputRead) (L : Link) (q' : Expr) : Bool :=
+/-- The constraint `q` of the query without the assumptions that a variable equals itself, which is what
+the solver's typing of a variable of a quotient, that it is the class of its representation, is read
+as. -/
+def dropRefl (D : List Data) (Γ : List (Id × Ty)) : Expr → Expr
+  | .Assume (.Equals (.Variable x) (.Variable y)) b =>
+    if x == y && ((Γ.lookup x).bind (kind D)).any (·.isFoD (foNames D)) then dropRefl D Γ b
+    else .Assume (.Equals (.Variable x) (.Variable y)) b
+  | q => q
+
+/-- A constraint holds where it does without these assumptions. -/
+theorem dropRefl_sound [FunTyping] {G : Graph} {O : Oracle} {P : Program} {D : List Data} (hO : O.Sound)
+    (hD : DataOk D) (hF : FoData D) (hPD : ProgData D P) {Γ : List (Id × Ty)} {vs : List Value}
+    {bs : List Binding} (hvs : List.Forall₂ (HasV D) vs (Γ.map Prod.snd))
+    (hbs : bind_all (Γ.map Prod.fst) vs = .Ok bs) {f : Int} : ∀ {q : Expr},
+    feval G O P f (.Env [] bs) (dropRefl D Γ q) = .Ok (.BoolV true) →
+      feval G O P f (.Env [] bs) q = .Ok (.BoolV true) := by
+  intro q
+  fun_induction dropRefl D Γ q with
+  | case1 x y b h ih =>
+    intro hb
+    simp only [Bool.and_eq_true, beq_iff_eq, Option.any_eq_true, Option.bind_eq_some_iff] at h
+    obtain ⟨rfl, k, ⟨T, hT, hk⟩, hfo⟩ := h
+    obtain ⟨v, hx, hv⟩ := bind_lookup_typed Γ vs bs hbs hvs x T hT
+    have hxv : feval G O P f (.Env [] bs) (.Variable x) = .Ok v := by
+      simp [fevalA, env_vars, hx]
+    have he := feval_equals_ok hxv hxv
+    rw [value_eq_hasV hD hO P hPD (eqTy_of_kind hF hk hfo) hv hv] at he
+    rw [fevalA, feval_boolA, he]
+    simpa using ih hb
+  | case2 => exact id
+  | case3 => exact id
+
+/-- Whether the constraint `q'` of the query is one that a constraint of the input is lowered to, but
+for the assumptions that variables equal themselves. -/
+def firstOrderArm (R : InputRead) (r : TermSteps) (L : Link) (q' : Expr) : Bool :=
   R.final.any fun q => holdsCheck (L.sig R) R.sorted (fun _ => false) (fun _ _ _ _ => false) []
-    (L.ctx R) [] [] [] [] 1000 q q'
+    (L.ctx R) [] [] [] [] 1000 q
+    (dropRefl (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) q')
 
 /-- The constructors have no fields of function types. -/
 def noFnFields (cs : List Constructor) : Bool :=
@@ -71,7 +105,7 @@ def noAdtWits (R : InputRead) (L : Link) : Bool :=
 /-- `linkCheckWith` for a link that lowers no function value, of an input whose variables are scalars
 and datatypes, and which the query reads by no witness. -/
 def firstOrderCheck (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
-  linkCheckWith (firstOrderArm R L) R r L && L.firstOrder && (L.wkeys R).isEmpty &&
+  linkCheckWith (firstOrderArm R r L) R r L && L.firstOrder && (L.wkeys R).isEmpty &&
   R.vars.all (fun p => (isPrimTy p.2 || isDataTy p.2) && (smKind L.τ (L.ds R) p.2).isNone) &&
   noFnFields R.ctors &&
   R.sorts.all (fun | .Sort s _ _ _ => (invLowFn R r L s).isNone && (invLowFnA R r L s).isNone) &&
@@ -419,7 +453,8 @@ theorem firstOrder_model (hO : O.Sound) (hTW : O.TypingWF R.program)
           simp only [h2] at hc
           exact wrap_typed hO hTQ hc h
         · cases hw) hBI rfl hEnv hc hn
-    exact ⟨B, .inl (Inox.FMono.ftruth_of_bool (hB B (le_refl _)))⟩
+    exact ⟨B, .inl (Inox.FMono.ftruth_of_bool (dropRefl_sound hO hDo hFd
+      (progData_programWithR _ _ _ _ _) hHV hbs' (hB B (le_refl _))))⟩
 
 end
 

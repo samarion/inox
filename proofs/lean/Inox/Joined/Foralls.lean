@@ -2783,15 +2783,20 @@ def freeBody (R : InputRead) (L : Link) (s : Sig) : Option Expr :=
     | _, _ => freeBodyRen R L0 s
   | none => none
 
-/-- The body of a free function of the result type `T` that the input gives none: a literal of
-the integers where `T` is, and `true` otherwise. -/
-def dfltBody : Ty → Expr
+/-- The body of a free function `s` that the input gives none: a literal of the integers where its
+result is one, its first parameter of the datatype of its result where that is one, as the class
+functions of quotients have, and `true` otherwise. -/
+def dfltBody (s : Sig) : Expr :=
+  match s.ret with
   | .IntegerType => .IntegerLiteral 0
+  | T@(.ADTType _ _) => match s.params.find? (Inox.Lowered.tyEq 100 T ·.2) with
+    | some (x, _) => .Variable x
+    | none => .BooleanLiteral true
   | _ => .BooleanLiteral true
 
 /-- The bodies of the functions of the query that no equation defines. -/
 def freeBodies (R : InputRead) (r : TermSteps) (L : Link) : List Expr :=
-  (freeSigs r).map fun s => ((freeBody R L s).getD (dfltBody s.ret))
+  (freeSigs r).map fun s => ((freeBody R L s).getD (dfltBody s))
 
 /-- The variable of the lowering of an invariant. -/
 def invVar : Id := "inv$x"
@@ -5486,7 +5491,7 @@ def pathTypings (R : InputRead) : List Expr :=
   R.vars.flatMap fun (x, _) => (pathsFrom R 3 (.Variable x)).flatMap fun p =>
     match pathTy R 1000 p with
     | some T =>
-      if (refsOf 100 T).all fun r => heldE (heldSet R.funs) r.2.2 && boolExpr R.funs r.2.2 then
+      if (refsOf 100 T).all fun r => heldE (heldSet R.funs R.sorts) r.2.2 && boolExpr R.funs r.2.2 then
         (refsOf 100 T).filterMap fun r => Inox.Simplified.subst r.1 p 1000 r.2.2
       else []
     | none => []
