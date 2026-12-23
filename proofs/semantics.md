@@ -2886,12 +2886,14 @@ inferred from the values: a value doesn't tell the type it is used at (an
 empty set checks at any element type). Collections are annotated with the
 erasure of their type, and the elements of sets and the keys of maps that
 equality compares as values are distinct (`prims-distinct`), as the operations
-keep them, and multiplicities are positive; the elements of a bag are
-distinct by the equality of the program (`distinct-values`), as a bag's
-multiplicity reads its first entry where equality compares them all; bags hold elements of types with an
+keep them, and multiplicities are positive; the elements of sets and bags
+and the keys of maps are distinct by the equality of the program
+(`distinct-values`), as `has-type` asks of them and the operations keep them
+(a bag's multiplicity reads its first entry where equality compares them all); bags hold elements of types with an
 equality (`bag-elem-type`), as `type-of` asks of their operations; data of a
 sort with a custom equality has an instance of it at its type arguments
-(`equality-ok`), as `type-of` asks of its constructor.
+(`equality-ok`) and fields of types with an equality (`eq-types`), as
+`type-of` asks of its constructor.
 
 A value is admissible at a type where an equivalent value (`equiv-value`)
 checks at it, under instances whose bodies type check. Two closures that read
@@ -4108,7 +4110,9 @@ through one variable is admissible where the other is.
             ((Program _ cs ss _ _ _)
               (match (field-types cs ss s tps c)
                 ((Some fs)
-                  (and (and (= vtps (erase-all tps)) (equality-ok ss gt s tps fs))
+                  (and (and (= vtps (erase-all tps))
+                      (and (equality-ok ss gt s tps fs)
+                        (or (not (sort-has-equality ss s)) (eq-types ss (eq-sorts cs ss true) true fs))))
                     (values-check P gt L (erase-all fs) xs)))
                 ((None) false)))))
         (_ false)))
@@ -4120,7 +4124,10 @@ through one variable is admissible where the other is.
         (_ false)))
     ((SetType u)
       (match v
-        ((SetV st xs) (and (and (= (erase st) (erase u)) (prims-distinct xs)) (all-check P gt L u xs)))
+        ((SetV st xs)
+          (and (and (= (erase st) (erase u))
+              (and (prims-distinct xs) (exists ((fuel Int)) (= (distinct-values P fuel xs) (Ok true)))))
+            (all-check P gt L u xs)))
         (_ false)))
     ((BagType u)
       (match v
@@ -4131,7 +4138,9 @@ through one variable is admissible where the other is.
     ((MapType k w)
       (match v
         ((MapV kt wt xs d)
-          (and (and (and (= (erase kt) (erase k)) (= (erase wt) (erase w))) (prims-distinct (map-keys xs)))
+          (and (and (and (= (erase kt) (erase k)) (= (erase wt) (erase w)))
+              (and (prims-distinct (map-keys xs))
+                (exists ((fuel Int)) (= (distinct-values P fuel (map-keys xs)) (Ok true)))))
             (and (map-check P gt L k w xs) (value-checks P gt L w d))))
         (_ false)))
     ((RefinementType _ u _) (value-checks P gt L u v))
