@@ -1,7 +1,12 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Classes
-import Inox.Quotient.ValueEq
-import Inox.Mathlib.Forall2
+module
+
+public import Inox.Classes
+public import Inox.Quotient.ValueEq
+public import Inox.Mathlib.Forall2
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # What the solver assumes of a program with quotients

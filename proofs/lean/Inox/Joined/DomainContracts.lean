@@ -1,5 +1,18 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.OpenTyping
+module
+
+public import Inox.Joined.OpenTyping
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # Contracts in the parameters of functions only
@@ -67,14 +80,15 @@ variable (hO : O.Sound) (hTW : O.TypingWF P)
 include hO hTW
 
 theorem admittedFn_of_tcv {As : List Ty} {U : Ty} {v : Value}
-    (h : TCV O P (.FunctionType As U) v) (hcg : O.congruent P v = true) : AdmittedFn O P As U v := by
+    (h : TCV O P (.FunctionType As U) v) (hcg : O.congruent P v = true) (hN : O.AdmitNeed P v) :
+    AdmittedFn O P As U v := by
   have he : erase (.FunctionType As U) = .FunctionType As U := by
     cases h with
     | base h => simp [baseV] at h
     | clo => simp only [erase, erase_all_erase_all, erase_erase]
   obtain ⟨qs, b, cenv, rfl⟩ := closure_of_tcv h
   refine ⟨qs, b, cenv, rfl, tcv_params hO.toSoundRest h, hcg, ?_⟩
-  rw [hTW.admitted]
+  rw [hTW.admitted _ _ _ _ hN]
   exact admissible_of_tcv hO.toSoundRest (by rwa [he])
 
 theorem admittedFn_of_typed {As : List Ty} {U : Ty} {v : Value} {E : List Binding}

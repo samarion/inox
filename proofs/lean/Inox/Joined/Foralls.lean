@@ -1,31 +1,46 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.TypedData
-import Inox.Joined.OntoTypes
-import Inox.FLocal
-import Inox.LocalTyping
-import Inox.Joined.Witnesses
-import Inox.Joined.LiftLams
-import Inox.Joined.Typings
-import Inox.Joined.AlphaTypes
-import Inox.Subst
-import Inox.Joined.PropKinds
-import Inox.Joined.FalseProps
-import Inox.Joined.DropGuards
-import Inox.Joined.TruthVars
-import Inox.Truth
-import Inox.Lowered.Conjuncts
-import Inox.Lowered.KindLike
-import Inox.ArgTyping
-import Inox.Lowered.Split
-import Inox.Rules.LamCheck
-import Inox.Joined.LamTR
-import Inox.Joined.LamInstances
-import Inox.Joined.ScopedTyping
-import Inox.Joined.BodySteps
-import Inox.Joined.PlainSorts
-import Inox.Joined.HasTypeTcv
-import Inox.Joined.TypedTy
-import Inox.Lowered.PartsLow
+module
+
+public import Inox.Joined.TypedData
+public import Inox.Joined.OntoTypes
+public import Inox.FLocal
+public import Inox.LocalTyping
+public import Inox.Joined.Witnesses
+public import Inox.Joined.LiftLams
+public import Inox.Joined.Typings
+public import Inox.Joined.AlphaTypes
+public import Inox.Subst
+public import Inox.Joined.PropKinds
+public import Inox.Joined.FalseProps
+public import Inox.Joined.DropGuards
+public import Inox.Joined.TruthVars
+public import Inox.Truth
+public import Inox.Lowered.Conjuncts
+public import Inox.Lowered.KindLike
+public import Inox.ArgTyping
+public import Inox.Lowered.Split
+public import Inox.Rules.LamCheck
+public import Inox.Joined.LamTR
+public import Inox.Joined.LamInstances
+public import Inox.Joined.ScopedTyping
+public import Inox.Joined.BodySteps
+public import Inox.Joined.InlineBody
+public import Inox.Joined.PlainSorts
+public import Inox.Joined.HasTypeTcv
+public import Inox.Joined.TypedTy
+public import Inox.Lowered.PartsLow
+import all Inox.FEval
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 namespace Inox.Joined
 
@@ -537,7 +552,7 @@ def trueCheck (S : LSig) (sk : Bool) (M : List (Id × List Ty × Id)) (ω : List
       | .Forall [.Param x _] _, .Implies (.BooleanLiteral true) b'' =>
         tps.any fun (k, _) => trueCheck S sk M ((x, k) :: ω) tps n Γ e b''
       | .FunctionInvocation f [] es, b' => match S.inl f with
-        | some (ps, body) => S.tenv.isEmpty && ps.length == es.length &&
+        | some (ps, body) => S.baseTy && ps.length == es.length &&
           (!sk || S.total || es.all fun a => totalB 1000 Γ a .any) &&
           trueCheck S sk M ω tps n (inlineCtx Γ ps es) body b'
         | none => false
@@ -579,7 +594,7 @@ def trueCheck (S : LSig) (sk : Bool) (M : List (Id × List Ty × Id)) (ω : List
         | none => false
       | _, _ => false
     | _, _ => false) ||
-    -- a quantifier over an instance of a datatype with refined type arguments, lowered to one
+    -- a quantifier over an instance of a datatype with refined type arguments or invariants, lowered to one
     -- over its datatype of Logos whose body is guarded by the call of its typing function
     (match e, b' with
     | .Forall [.Param x T] body, .Implies (.FunctionInvocation g [] [.Variable k']) b'' =>
@@ -588,7 +603,7 @@ def trueCheck (S : LSig) (sk : Bool) (M : List (Id × List Ty × Id)) (ω : List
           (match tps.lookup k with
             | some T' => tyEq 100 T' (.ADTType s' [])
             | none => false) &&
-          (T matches .ADTType _ (_ :: _)) &&
+          (T matches .ADTType _ _) &&
           trueCheck S sk M ω tps n (uwctx Γ S.wraps S.instOf ω [.Param x T]) body b''
       | _, _ => false
     | _, _ => false) ||
@@ -1399,7 +1414,7 @@ theorem gcheck_eval {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O
     (hMerge : Inox.Lowered.MapsOk G O P S)
     (hBase : S.urefs ≠ [] → BaseSound Gs G O Ps P C Cd S CT)
     (hPS : PartialOk Gs G O Ps P S C Cd CT)
-    (hS0 : S.tenv = [])
+    (hS0 : TyOk0 O S)
     {B : Int} {Γ : Id → Option (Expr × LK)} {env' : Env} {kd : Id → Option ValK} :
     ∀ (env : Env) (as : List Expr) (p g : Expr),
       (∀ z κ, kd z = some κ → ∃ w, lookup_var (env_vars env) z = .Ok w ∧ κ.has w) →
@@ -1983,15 +1998,15 @@ theorem true_stuck {Gs G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO :
     (hMerge : Inox.Lowered.MapsOk G O P S)
     (hBase : S.urefs ≠ [] → BaseSound Gs G O Ps P C Cd S CT)
     (hPS : PartialOk Gs G O Ps P S C Cd CT)
-    (hS0 : S.tenv = []) (hpf : partialFns Ps = true) {M : List (Id × List Ty × Id)}
+    (hS0 : TyOk0 O S) (hpf : partialFns Ps = true) {M : List (Id × List Ty × Id)}
     {ω : List (Id × Id)} {tps : List (Id × Ty)} {B : Int} {env' : Env} :
     ∀ (n : Nat) (Γ : Id → Option (Expr × LK)) (env : Env) (e b' : Expr) (fuel : Int),
       EnvOk G O P S.cmap C S.kinds Cd B Γ env env' CT →
       trueCheck S true M ω tps n Γ e b' = true →
-      feval Gs O Ps fuel env e = .Stuck →
+      feval Gs O Ps fuel env e = .Stuck → ∀ (_ : env_types env = [] := by no_types),
       ∃ m, feval G O P m env' b' = .Stuck
-  | 0, _, _, _, _, _, _, h, _ => by simp [trueCheck] at h
-  | n + 1, Γ, env, e, b', fuel, hE, h, he => by
+  | 0, _, _, _, _, _, _, h, _, _ => by simp [trueCheck] at h
+  | n + 1, Γ, env, e, b', fuel, hE, h, he, _ => by
     have low : ∀ {a a' : Expr} {k : LK} {fuel : Int}, Lowers S Γ a a' k →
         feval Gs O Ps fuel env a = .Stuck → ∃ m, feval G O P m env' a' = .Stuck :=
       fun hl hs => lowers_stuck0 hO hTW hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase
@@ -2009,8 +2024,8 @@ theorem true_stuck {Gs G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO :
       · next b0 f es =>
         split at h
         · next ps body hinl =>
-          simp only [Bool.and_eq_true, beq_iff_eq, List.isEmpty_iff, Bool.not_true, hnt,
-            Bool.false_or, List.all_eq_true] at h
+          simp only [Bool.and_eq_true, beq_iff_eq, Bool.not_true, hnt, Bool.false_or,
+            List.all_eq_true] at h
           obtain ⟨⟨⟨h0, hl⟩, ht⟩, hb⟩ := h
           obtain ⟨tparams, hFS, -⟩ := hInl f ps body hinl
           simp only [fevalA] at he
@@ -2019,7 +2034,9 @@ theorem true_stuck {Gs G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO :
             obtain ⟨-, hb0 | ⟨bs, hbs, hbody⟩⟩ := fcall_stuck_inv (hSrc.inl _ _ _ hinl) hFS he
             · obtain ⟨bs, hbs⟩ := bind_all_ok' (ids := ps) (vs := vs) (by rw [hl, list_length hvs])
               rw [hbs] at hb0; cases hb0
-            · exact true_stuck hO hTW hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase
+            · have hty0 : env_types (.Env (bind_types tparams [] (env_types env)) bs) = [] := by
+                cases tparams <;> simp [env_types, bind_types]
+              exact true_stuck hO hTW hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase
                 hPS hS0 hpf n _ _ body b' _ (envOk_inline hE hvs hbs) hb hbody
           · next hsl =>
             obtain ⟨a, ha, hsa⟩ := list_stuck hsl
@@ -2141,7 +2158,7 @@ theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
     (hMerge : Inox.Lowered.MapsOk G O P S)
     (hBase : S.urefs ≠ [] → BaseSound Gs G O Ps P C Cd S CT)
     (hPS : PartialOk Gs G O Ps P S C Cd CT)
-    (hS0 : S.tenv = [])
+    (hS0 : TyOk0 O S)
     (hTr : TruthOn Gs O Ps (truthOk S)) (hTI : ∀ t T b0 rs, S.tysI t = some T → refChainB T = some (b0, rs) → ∃ gt, G t = some gt ∧
       ∀ v, WitV.WitV0 v b0 → ∃ b, gt [v] = .Ok (.BoolV b) ∧
         (b = true → O.has_type Ps (.Env [] []) v T = true))
@@ -2180,7 +2197,7 @@ theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
       · next b0 f es =>
         split at h
         · next ps body hinl =>
-          simp only [Bool.and_eq_true, beq_iff_eq, List.isEmpty_iff] at h
+          simp only [Bool.and_eq_true, beq_iff_eq] at h
           obtain ⟨⟨⟨h0, hl⟩, -⟩, hb⟩ := h
           obtain ⟨tparams, hFS, -⟩ := hInl f ps body hinl
           obtain ⟨v, he, hvt⟩ := Inox.Closures.ftruth_vt he
@@ -2517,9 +2534,7 @@ theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
             have hux : uwitVar S.wraps S.instOf ω x T = some (k, fieldKindOfTy S.instOf T) := by
               cases T with
               | ADTType s0 Ts =>
-                cases Ts with
-                | nil => simp at hpw
-                | cons => simp [uwitVar, hk, pwitKind, fieldKindOfTy]
+                cases Ts <;> simp [uwitVar, hk, pwitKind, uwitKind, fieldKindOfTy, erase_all]
               | _ => simp at hpw
             have hn1 : UOk S.cmap C S.kinds Cd S.wraps S.instOf ω (env_vars env') CT [.Param x T] [up v'] := by
               simp only [UOk, and_true]
@@ -2715,7 +2730,7 @@ inlined, whose body is one. -/
 def boolShaped (S : LSig) : Nat → Expr → Bool
   | 0, _ => false
   | n + 1, .FunctionInvocation f [] es => match S.inl f with
-    | some (ps, body) => S.tenv.isEmpty && ps.length == es.length && boolShaped S n body
+    | some (ps, body) => S.baseTy && ps.length == es.length && boolShaped S n body
     | none => false
   | _ + 1, _ => false
 
@@ -2836,7 +2851,7 @@ def pullQ (bx : Expr → Bool) : Expr → Option Expr
 
 /-- The parameters `ps` have values of their types (`inhabited`), at some depth up to 20. -/
 def paramsInhabited (Pi : Program) (ps : List Param) : Bool :=
-  (List.range 20).any fun n => ps.all fun | .Param _ T => inhabited (pCs Pi) (pSs Pi) n T
+  (List.range 20).any fun n => ps.all fun | .Param _ T => inhabited false (pCs Pi) (pSs Pi) n T
 
 /-- The parts of the body of the quantifier `q` (`conjs`) that mention none of its parameters,
 which hold where `q` does: its parameters have values (`paramsInhabited`), and, where functions
@@ -2857,7 +2872,8 @@ does (`conjs`) are lowered to. A disjunction is lowered to a disjunction whose d
 the last are what those of `q` are lowered to, and whose last is lowered from the last of `q` where
 it holds; anything that holds, a call of a function whose body is a quantifier among them, may be
 lowered to a quantifier (`trueCheck`). The query may also assume what an expression that holds is
-lowered to: one of `T`, or a part of `q` (`conjs`), a quantifier among them. -/
+lowered to: one of `T`, or a part of `q` (`conjs`), a quantifier among them, or the conjunction of
+what several of these are. -/
 def holdsCheck (S : LSig) (bx : Expr → Bool) (Pi : Program) (qd : Id → Bool) (τok : TypGuards)
     (M : List (Id × List Ty × Id)) (Γ : Id → Option (Expr × LK))
     (T : List Expr) (cg : Wits) (ω : List (Id × Id)) (X : List Expr) : Nat → Expr → Expr → Bool
@@ -2880,7 +2896,9 @@ def holdsCheck (S : LSig) (bx : Expr → Bool) (Pi : Program) (qd : Id → Bool)
     | q, .Assume p (.BooleanLiteral true) => holdsCheck S bx Pi qd τok M Γ T cg ω X n q p
     | q, .Assume p b' =>
       holdsCheck S bx Pi qd τok M Γ T cg ω X n q b' &&
-        (T ++ conjs 1000 q).any fun e => holdsCheck S bx Pi qd τok M Γ T cg ω X n e p
+        ((T ++ conjs 1000 q).any (fun e => holdsCheck S bx Pi qd τok M Γ T cg ω X n e p) ||
+          (andArgs p).any fun ps => ps.all fun p' =>
+            (T ++ conjs 1000 q).any fun e => holdsCheck S bx Pi qd τok M Γ T cg ω X n e p')
     | .And qs, .And qs' =>
       qs.length == qs'.length && (qs.zip qs').all fun (a, a') => holdsCheck S bx Pi qd τok M Γ T cg ω X n a a'
     | .Or [a], .Or [a'] => holdsCheck S bx Pi qd τok M Γ T cg ω X n a a'
@@ -3166,13 +3184,18 @@ lambdas named by the constants of the link. Neither depends on the refinements o
 calls of the link (`Link.ur`, `Link.rf`), which the lowering doesn't read. -/
 def freeBody (R : InputRead) (L : Link) (s : Sig) : Option Expr :=
   let L0 : Link := { L with ur := [], rf := [] }
-  let lc : List Param → Expr → Option Id := fun ps b => ((L0.lm ++ L0.lc ++ L0.lf).find? fun m =>
-    Inox.Lowered.paramsEq 1000 m.2.1 ps && Inox.Lowered.exprEq 1000 m.2.2.1 b).map (·.1)
   match L0.φ.find? (·.2 == s.name) with
   | some (f, _) => match lookup_fun R.funs (L0.fn f), (L0.sig R).funs (L0.fn f) (L0.θs.lookup f) with
     | .Ok (.FunDef _ tp ps _ _ b), some (_, ks, k) =>
       if ps.length == s.params.length && ks.length == ps.length then
         let S := (L0.sig R).scope (L0.θs.lookup f) tp
+        -- the constants name the lambdas with the types of the instance in place
+        let σ := Inox.TypeSubst.instS S.tenv
+        let lc : List Param → Expr → Option Id := fun ps b =>
+          let ps := Inox.TypeSubst.psubst σ ps
+          let b := Inox.TypeSubst.esubst σ b
+          ((L0.lm ++ L0.lc ++ L0.lf).find? fun m =>
+            Inox.Lowered.paramsEq 1000 m.2.1 ps && Inox.Lowered.exprEq 1000 m.2.2.1 b).map (·.1)
         let Γ := paramsCtx ps (s.params.map Prod.fst) ks
         -- the body with the checks of its result, else without them (`peelResultRefs`)
         let lowAt (b : Expr) : Option Expr := match k with
@@ -3269,9 +3292,24 @@ is lowered to are typed without the others, which only hold of fewer values. -/
 def refKept (F : List FunDef) (y : Id) (U : Ty) (p q : Expr) : Bool :=
   selfTy U && (Inox.Lowered.exprEq 100 p q && Inox.Input.pureExprCheck y p || chainPure F y U p)
 
+/-- The refinement that a field of the type `T` has in Logos, as a variable for its value and a
+predicate: that of a chain of refinements is the conjunction of their predicates, with their
+assumptions as conjunctions, where the constructors of Logos can have it, and that of a field of a sort
+with an invariant holds of its values. -/
+def Link.fieldRef (L : Link) (R : InputRead) : Ty → Option (Id × Expr)
+  | .RefinementType y U p =>
+    let q := normTop (chainPred R.funs y U p)
+    if refKept R.funs y U p q then some (y, q) else none
+  | .ADTType s' [] => if L.iv.contains s' then match lookup_sort R.sorts s' with
+    | .Ok (.Sort _ [] (some inv) _) =>
+      (L.φ.lookup inv).map fun g => ("inv$y", .FunctionInvocation g [] [.Variable "inv$y"])
+    | _ => none else none
+  | _ => none
+
 /-- The refinements of the fields of the constructors of Logos: those of the fields of the
 constructors of the input that `κ` and `σ` match with them, at the type arguments of the values
-that are lowered to them (`targs`). -/
+that are lowered to them (`targs`). Where values at several type arguments, of other refinements, are
+lowered to one constructor, its fields have the refinements that those at all of them have. -/
 def Link.refinements (L : Link) (R : InputRead) : List Refinement :=
   (L.instIds R).flatMap fun i => R.ctors.flatMap fun
     | .Constructor c s fs => if s != L.srt i then [] else match L.κ.lookup (c, i) with
@@ -3281,20 +3319,17 @@ def Link.refinements (L : Link) (R : InputRead) : List Refinement :=
         let tps := match lookup_sort R.sorts s with
           | .Ok (.Sort _ tps _ _) => tps
           | _ => []
+        let others := ((L.μ.filterMap fun (T, _) => match T with
+          | .ADTType s1 Us => if s1 == s then some Us else none
+          | _ => none) ++ (L.kd ++ L.kf).filterMap fun (s1, Us) => if s1 == s then some Us else none).filter
+            fun Us => !Us.isEmpty && L.κ.lookup (c, L.nm s (erase_all Us)) == some c'
         fs.filterMap fun
-        | .Param f T => match Inox.Simplified.substTy (tps.zip (L.targs c')) T with
-          -- (of a chain of refinements, the conjunction of their predicates, with their
-          -- assumptions as conjunctions, where the constructors of Logos can have it)
-          | .RefinementType y U p =>
-            let q := normTop (chainPred R.funs y U p)
-            if refKept R.funs y U p q then (L.σ.lookup (i, f)).map fun f' => (c', f', y, q) else none
-          -- a field of a sort with an invariant, which holds of its values
-          | .ADTType s' [] => if L.iv.contains s' then match lookup_sort R.sorts s' with
-            | .Ok (.Sort _ [] (some inv) _) => match L.φ.lookup inv, L.σ.lookup (i, f) with
-              | some g, some f' => some (c', f', "inv$y", .FunctionInvocation g [] [.Variable "inv$y"])
-              | _, _ => none
-            | _ => none else none
-          | _ => none
+        | .Param f T =>
+          ((L.fieldRef R (Inox.Simplified.substTy (tps.zip (L.targs c')) T)).bind fun (y, q) =>
+            if others.all fun Us =>
+                (L.fieldRef R (Inox.Simplified.substTy (tps.zip Us) T)).any fun (y1, q1) =>
+                  y1 == y && Inox.Lowered.exprEq 1000 q1 q
+            then (L.σ.lookup (i, f)).map fun f' => (c', f', y, q) else none)
       | none => []
 
 /-- The program of Logos, with the functions that no equation defines lowered from the input,
@@ -3427,7 +3462,8 @@ theorem paramsCtx_fresh (ps ps' : List Id) (ks : List LK) :
     exact ⟨y, he.1.symm, fun hy => hx y hyk.1 hy.symm⟩
 
 /-- The function `f` of the input is lowered to the function `g` of `P`: its body is, or what the
-steps of its simplification make of it (`bodySimp`), where the input has no quotients. -/
+steps of its simplification make of it (`bodySimp`), also with the guards of its lambdas
+(`bodySimpG`), where the input has no quotients. -/
 def funCheck (S : LSig) (R : InputRead) (P : List FunDef) (f : Id) (o : Option (List Ty))
     (g : Id) (ks : List LK) (k : LK) : Bool :=
   match lookup_fun R.funs f, lookup_fun P g with
@@ -3435,8 +3471,15 @@ def funCheck (S : LSig) (R : InputRead) (P : List FunDef) (f : Id) (o : Option (
     f0 == f && g0 == g && tp'.isEmpty && decide ps'.Nodup &&
       ps.length == ks.length && ps'.length == ks.length &&
       (funBodyCheck (S.scope o tp) (paramsCtx ps ps' ks) b b' k (paramsFresh ps' ks) ||
+        !S.hasQuots && (funBodyCheck (S.scope o tp) (paramsCtx ps ps' ks)
+          (bodySimp R.funs R.ctors R.sorts S.isPartial ⟨S.kinds, S.dtargs⟩ R.simps ps ks b) b' k (paramsFresh ps' ks) ||
+          funBodyCheck (S.scope o tp) (paramsCtx ps ps' ks)
+          (bodySimpG R.funs R.ctors R.sorts S.isPartial ⟨S.kinds, S.dtargs⟩ R.simps ps ks b) b' k (paramsFresh ps' ks)) ||
+        -- the calls of functions that the query has no function for, as their bodies
         !S.hasQuots && funBodyCheck (S.scope o tp) (paramsCtx ps ps' ks)
-          (bodySimp R.funs R.ctors R.sorts S.isPartial ⟨S.kinds, S.dtargs⟩ R.simps ps ks b) b' k (paramsFresh ps' ks))
+          (inlBody R.funs (fun h => (S.funs h none).isSome || (S.gfuns h).isSome) ps
+            (bodySimp R.funs R.ctors R.sorts S.isPartial ⟨S.kinds, S.dtargs⟩ R.simps ps ks b))
+          b' k (paramsFresh ps' ks))
   | _, _ => false
 
 theorem funCheck_sound {O : Oracle} {Gs : Graph} (hO : O.Sound) {S : LSig} {R : InputRead} {P : List FunDef}
@@ -3454,12 +3497,20 @@ theorem funCheck_sound {O : Oracle} {Gs : Graph} (hO : O.Sound) {S : LSig} {R : 
   · next f0 tp ps _ _ b g1 tp' ps' _ _ b' hb hb' =>
     simp only [Bool.and_eq_true, beq_iff_eq, List.isEmpty_iff, decide_eq_true_eq,
       Bool.or_eq_true] at h
-    obtain ⟨⟨⟨⟨⟨⟨rfl, rfl⟩, rfl⟩, hnd⟩, hl1⟩, hl2⟩, hl | ⟨hq, hl⟩⟩ := h
+    obtain ⟨⟨⟨⟨⟨⟨rfl, rfl⟩, rfl⟩, hnd⟩, hl1⟩, hl2⟩, (hl | ⟨hq, hl | hl⟩) | ⟨hq, hl⟩⟩ := h
     · exact ⟨tp, ps, ps', b, b, b', ⟨_, _, hb⟩, ⟨_, _, hb'⟩, hnd, hl1, hl2, .refl,
         funBodyCheck_sound hl (paramsCtx_fresh _ _ _)⟩
     · cases hQ (by simpa using hq)
       exact ⟨tp, ps, ps', b, _, b', ⟨_, _, hb⟩, ⟨_, _, hb'⟩, hnd, hl1, hl2,
         bodySimp_to hO S R.simps ps ks k b,
+        funBodyCheck_sound hl (paramsCtx_fresh _ _ _)⟩
+    · cases hQ (by simpa using hq)
+      exact ⟨tp, ps, ps', b, _, b', ⟨_, _, hb⟩, ⟨_, _, hb'⟩, hnd, hl1, hl2,
+        bodySimpG_to hO S R.simps ps ks k b,
+        funBodyCheck_sound hl (paramsCtx_fresh _ _ _)⟩
+    · cases hQ (by simpa using hq)
+      exact ⟨tp, ps, ps', b, _, b', ⟨_, _, hb⟩, ⟨_, _, hb'⟩, hnd, hl1, hl2,
+        inlBody_to hO ⟨_, _, _, _, _, rfl⟩ _ (bodySimp_to hO S R.simps ps ks k b),
         funBodyCheck_sound hl (paramsCtx_fresh _ _ _)⟩
   · cases h
 
@@ -3948,9 +3999,6 @@ def plainSym (R : InputRead) (r : TermSteps) (L : Link) (T A : Ty) : Bool :=
   let ns := plainNames (dataOf r) Rf
   plainFields (dataOf r) Rf ns && foInB ns A)
 
-/-- The typing symbols of the link, with their kinds and types. -/
-def Link.tysAll (L : Link) : List (Id × LK × Ty) := L.tys ++ L.tysD.map fun t => (t.1, t.2.1, t.2.2.1)
-
 mutual
 /-- The type is one of function values, or of sets, maps or tuples of such values. -/
 def holdsFn : Ty → Bool
@@ -3977,32 +4025,16 @@ def parOnly (T : Ty) : Bool :=
   | .MapType A B => holdsFn A || holdsFn B
   | _ => false
 
-/-- The kind of a typing symbol of the type `T` of tuples of primitive values (`guardedTup`) is that of
-the tuples of values of the kinds of their components: the symbol guards the parameters of uninterpreted
-functions (`Link.uguardOf`) and no quantifier (`Link.guardSyms`). -/
-def partSym (k : LK) (T : Ty) : Bool := (k matches .tuple _) && (guardedTup T).isSome
-
 /-- The typing symbol `g` of the link is a free function of the query of one parameter to the
-Booleans, of the sort that lowers its type (`fieldTyOk`, or the sort of a set or a map at its kind,
-`elemSym`, or of tuples of primitive values, or the sort of values with function values inside, at
-their kind, without refined fields, `plainSym`) or, for a type of functions, of the integers of their
-codes, or of any sort at a kind of closures (`LK.noFn`) or for a type of `parOnly` or of `partSym`,
-where the symbol
-guards no quantifier (`Link.guardSyms`), which no other table of the
-graph answers, and no function of the input or equation of the query is: the graph answers it
-with the typing of its type (`typingGraph`). -/
+Booleans, which is of the sort of `tupSym` for a type of tuples of primitive values at a plain kind. No
+other table of the graph answers it, and no function of the input or equation of the query is: the graph
+answers it with the typing of its type (`typingGraph`). -/
 def tysCheck (R : InputRead) (r : TermSteps) (L : Link) : Id × LK × Ty → Bool
   | (g, k, T) =>
-  (k.plain || ekIs L.τ (L.ds R) T k || ((L.gk R T).or (L.fk R T)).any (k.eqB ·) || (k matches .wrap _) || !k.noFn ||
-    parOnly T || partSym k T) &&
   (freeSigs r).all (fun s => s.name != g ||
     s.params.length == 1 && (s.ret matches .BooleanType) && !s.app && !s.fail &&
-      (match s.params.map Prod.snd with
-        | [A] => k.plain && (fieldTyOk L.μ T A || isFnTy T && (A matches .IntegerType)) ||
-          ekIs L.τ (L.ds R) T k && elemSym R r L T A ||
-          k.plain && tupSym (dataOf r) T A ||
-          wrapSymOk R r L k A || !k.noFn || parOnly T || partSym k T ||
-          ((L.gk R T).or (L.fk R T)).any (k.eqB ·) && (plainSym R r L T A || tupSym (dataOf r) T A)
+      (!k.plain || (guardedTup T).isNone || match s.params.map Prod.snd with
+        | [A] => tupSym (dataOf r) T A
         | _ => false)) &&
   (freeSigs r).any (·.name == g) &&
   (L.appTy R g).isNone && L.υ.all (·.2 != g) &&
@@ -4014,14 +4046,27 @@ def tysCheck (R : InputRead) (r : TermSteps) (L : Link) : Id × LK × Ty → Boo
     | some A => (freeSigs r).all fun s => s.name != g || tysEqB (s.params.map Prod.snd) [A]
     | none => true)
 
+/-- The values of the sort of the parameter of the typing symbol `g` that it holds of are typed in the
+program of the query: the sort lowers its type at a plain kind (`fieldTyOk`), or is that of the
+integers of the codes for a type of functions, or of a set or a map at its kind (`elemSym`), of tuples
+of primitive values (`tupSym`), of a wrapper of a type parameter, or of values with function values
+inside, at their kind, without refined fields (`plainSym`). -/
+def symSortOk (R : InputRead) (r : TermSteps) (L : Link) : Id × LK × Ty → Bool
+  | (g, k, T) => (freeSigs r).all fun s => s.name != g || match s.params.map Prod.snd with
+    | [A] => k.plain && (fieldTyOk L.μ T A || isFnTy T && (A matches .IntegerType)) ||
+      ekIs L.τ (L.ds R) T k && elemSym R r L T A ||
+      k.plain && tupSym (dataOf r) T A ||
+      wrapSymOk R r L k A ||
+      ((L.gk R T).or (L.fk R T)).any (k.eqB ·) && (plainSym R r L T A || tupSym (dataOf r) T A)
+    | _ => false
+
 /-- The typing symbols of the link that guard the quantifiers of the query (`GuardsOk`): the values
-that such a symbol holds of are typed in the program of the query. This leaves out the symbols at
-kinds of closures (`LK.noFn`), as the typing of a closure there would ask for that of its body, and
-those of the types of `parOnly` and of `partSym`, whose values the lowering of the query is
-not read for. -/
-def Link.guardSyms (L : Link) : List Id :=
+that such a symbol holds of are typed in the program of the query (`symSortOk`). This leaves out the
+symbols at kinds of closures (`LK.noFn`), as the typing of a closure there would ask for that of its
+body, and those of types with refinements inside that the sorts of the query don't have. -/
+def Link.guardSyms (L : Link) (R : InputRead) (r : TermSteps) : List Id :=
   (L.tys.map (·.1)).filter fun g => (L.tys.find? (·.1 == g)).any fun t =>
-    t.2.1.noFn && !parOnly t.2.2 && !partSym t.2.1 t.2.2
+    t.2.1.noFn && symSortOk R r L t
 
 /-- What the link checks of a function `f` of the input whose calls are lowered to calls of the
 free function `g` of the query, which the graph answers by the evaluation of the uninterpreted
@@ -4187,10 +4232,10 @@ def fpCheck (R : InputRead) (r : TermSteps) (L : Link) : Id × Inox.Lowered.FpFn
   (L.lm.lookup g).isNone && L.φ.all (·.2 != g) &&
   (sigsOf r.equations).all (·.name != g)
 
-/-- The instances of datatypes of the input with refined type arguments that its quantifiers
+/-- The instances of datatypes of the input that its quantifiers
 are over, with those of the fields of their constructors at these type arguments, `n` deep. -/
 def typCands (R : InputRead) : List Ty :=
-  let keep (U : Ty) : Bool := (U matches .ADTType _ (_ :: _)) && hasRef U
+  let keep (U : Ty) : Bool := U matches .ADTType _ _
   let add (acc : List Ty) (U : Ty) : List Ty :=
     if acc.any (tyEq 100 U) then acc else acc ++ [U]
   let base := (((R.final ++ R.query).flatMap (qParams 1000)).map Prod.snd).filter keep
@@ -4220,7 +4265,7 @@ those of the fields of the previous round, `8` rounds. -/
 def chooseTypFns (R : InputRead) (r : TermSteps) (ns : List String) (L : Link) :
     List (Ty × Id × Id) :=
   let Q := linkProgram R r L
-  let M := if dataLinkCheck R L Q L.sortPairs then L.sortPairs else []
+  let M := keptPairs R L Q L.sortPairs
   let A0 := (typingSigs r ns).flatMap fun (g, s') => (typCands R).map fun T => (T, g, s')
   (List.range 8).foldl (fun A _ => A0.filter fun e => typFnEntryOk R L Q M (e :: A) e) []
 
@@ -4266,7 +4311,8 @@ def quantTys : Nat → Expr → List Ty
     | _ => []
 
 /-- The types of functions inside the maps and the datatypes of the type, `n` deep, whose codes in the
-values of its sort a typing symbol may say nothing of (`rightTy`). -/
+values of its sort a typing symbol may say nothing of (`rightTy`), and all those inside of it where
+`inside` holds. -/
 def partFnTys (R : InputRead) : Nat → Bool → Ty → List Ty
   | 0, _, _ => []
   | n + 1, inside, T => match T with
@@ -4284,12 +4330,14 @@ def partFnTys (R : InputRead) : Nat → Bool → Ty → List Ty
 /-- The types of functions without refinements over which the quantifiers of the constraints
 quantify, or inside the types over which they do (`partFnTys`; all of them where the type has no
 refinements, as the query then has no guard for it), each once, that have a default function value
-(`Link.qf`): those of functions that are partial. -/
-def quantFnTys (R : InputRead) : List Ty :=
-  if R.total then [] else
+(`Link.qf`): where functions are total, as the classes go by results (`Link.qt`), those of the
+values that the semantics tells. -/
+def quantFnTys [ByResults] (R : InputRead) : List Ty :=
+  if R.total && !ByResults.on then [] else
   ((R.final.flatMap (quantTys 20)).flatMap fun T =>
       T :: partFnTys R 5 (tyEq 100 (erase T) T) T).foldl (fun acc T =>
-    if (T matches .FunctionType _ _) && tyEq 100 (erase T) T && typedTy R.ctors R.sorts (erase T) &&
+    if (T matches .FunctionType _ _) && tyEq 100 (erase T) T &&
+      (if R.total then toldTy true true R.ctors R.sorts (erase T) else typedTy R.ctors R.sorts (erase T)) &&
       (dfltV R.ctors R.sorts (erase T)).isSome && !acc.any (tyEq 100 · T) then acc ++ [T] else acc) []
 
 /-- The types that `T` is made of, `T` first. -/
@@ -4373,7 +4421,7 @@ def callInsts (Θ : List (Id × Ty)) : Nat → Expr → List (Id × List Ty)
 
 /-- The instances of the functions of the input with type parameters that the query calls them
 at, through the bodies of the functions it calls, `n` times: each function that all its calls call
-at the same integers and Booleans. They are only candidates, which the check of the lowering
+at the same integers, Booleans and type parameters of the input. They are only candidates, which the check of the lowering
 checks. -/
 @[irreducible] def funInsts (R : InputRead) : Nat → List (Id × List Ty) → List (Id × List Ty)
   | 0, θs => θs
@@ -4387,7 +4435,7 @@ checks. -/
       | (_, θ) :: rest =>
         match lookup_fun R.funs f with
         | .Ok (.FunDef _ tps _ _ _ _) =>
-          if !θ.isEmpty && θ.length == tps.length && θ.all atomTy &&
+          if !θ.isEmpty && θ.length == tps.length && θ.all (fun T => atomTy T || T matches .TypeParameter _) &&
               rest.all (fun (_, θ') => Inox.Lowered.tysEqB θ' θ) then some (f, θ) else none
         | _ => none
       | [] => none
@@ -4428,14 +4476,48 @@ def bindersIn (R : InputRead) : Nat → List (Id × Ty) → Expr → List (Id ×
       | some (_, es) => all es
       | none => []
 
-/-- The lambdas of the bodies of the functions of `φ` without type parameters, with names of
-their own and the variables of the bodies that they capture, with the types of these: the lowering
+/-- The lambdas of `e`, `n` deep, with lets around them (`bodySimpG`), with these lets. -/
+def guardsIn : Nat → Expr → List (List (Id × Expr) × List Param × Expr)
+  | 0, _ => []
+  | n + 1, e =>
+    let all (es : List Expr) := es.flatMap (guardsIn n)
+    let here := match letsOf e with
+      | (d :: ds, .Lambda ps b) => [(d :: ds, ps, b)]
+      | _ => []
+    here ++ match e with
+    | .Lambda _ b | .Forall _ b => guardsIn n b
+    | .Let _ a b | .PropAssume a b | .PropImplies a b | .PropEquals a b => all [a, b]
+    | .PropNot a | .IsConstructor a _ | .ADTSelector a _ | .TupleSelect a _ => guardsIn n a
+    | .PropIf c a b => all [c, a, b]
+    | .PropAnd es | .PropOr es | .FunctionInvocation _ _ es | .ADT _ _ es
+    | .UninterpretedCall _ _ es => all es
+    | .Application f es => all (f :: es)
+    | e => match Inox.Lowered.kids e with
+      | some (_, es) => all es
+      | none => []
+
+/-- The lambdas of the bodies of the functions of `φ` with the lets that pin the variables that
+they capture to the values that the conditions of their places give (`bodySimpG`), with these
+lets. -/
+def bodyGuards (L : Link) (R : InputRead) : List (List (Id × Expr) × List Param × Expr) :=
+  L.φ.flatMap fun (f, _) =>
+    let S := L.sig R
+    match lookup_fun R.funs (L.fn f), S.funs (L.fn f) (L.θs.lookup f) with
+    | .Ok (.FunDef _ tp ps _ _ b), some (_, ks, _) =>
+      let S := S.scope (L.θs.lookup f) tp
+      guardsIn 1000 (bodySimpG R.funs R.ctors R.sorts S.isPartial ⟨S.kinds, S.dtargs⟩ R.simps ps ks b)
+    | _, _ => []
+
+/-- The lambdas of the bodies of the functions of `φ`, with the types of the instance in place of the
+type parameters of the function, with names of their own and the variables of the bodies that they capture, with the types of these: the lowering
 of these bodies calls the graphs of these names, at the values of these variables, for the codes of
 their closures. -/
 def bodyLams (L : Link) (R : InputRead) : List (Id × List Param × Expr × List (Id × Ty)) :=
   let lams := L.φ.flatMap fun (f, _) => match lookup_fun R.funs (L.fn f) with
-    | .Ok (.FunDef _ [] ps pts _ b) =>
-      let Γ := ps.zip (erase_all pts)
+    | .Ok (.FunDef _ tps ps pts _ b) =>
+      let σ := Inox.TypeSubst.instS (tps.zip ((L.θs.lookup f).getD []))
+      let b := Inox.TypeSubst.esubst σ b
+      let Γ := ps.zip (erase_all (Inox.TypeSubst.dsubsts σ pts))
       let Γ := Γ ++ bindersIn R 1000 Γ b
       (lamsIn 1000 b).filterMap fun (ps, b) =>
         let xs := Γ.filter fun (x, _) => occurs_free x (.Lambda ps b)
@@ -4445,6 +4527,40 @@ def bodyLams (L : Link) (R : InputRead) : List (Id × List Param × Expr × List
     if acc.any fun (ps', b', _) => Inox.Lowered.paramsEq 1000 ps' ps && exprEq 1000 b' b then acc
     else acc ++ [(ps, b, xs)]) []
   lams.zipIdx.map fun ((ps, b, xs), i) => ("lamB$" ++ toString i, ps, b, xs)
+
+/-- The calls in `e`, `n` deep, with their type arguments and their arguments. -/
+def callsWith : Nat → Expr → List (Id × List Ty × List Expr)
+  | 0, _ => []
+  | n + 1, e =>
+    let all (es : List Expr) : List (Id × List Ty × List Expr) := es.flatMap (callsWith n)
+    match e with
+    | .FunctionInvocation f tps es => (f, tps, es) :: all es
+    | .Lambda _ b | .Forall _ b => callsWith n b
+    | .Let _ a b | .PropAssume a b | .PropImplies a b | .PropEquals a b => all [a, b]
+    | .PropNot a | .IsConstructor a _ | .ADTSelector a _ | .TupleSelect a _ => callsWith n a
+    | .PropIf c a b => all [c, a, b]
+    | .PropAnd es | .PropOr es | .ADT _ _ es | .UninterpretedCall _ _ es => all es
+    | .Application f es => all (f :: es)
+    | e => match operands e with
+      | some (_, es) => all es
+      | none => []
+
+/-- The variables that `e` applies function values to, `n` deep. -/
+def appliedTo : Nat → Expr → List Id
+  | 0, _ => []
+  | n + 1, e =>
+    let all (es : List Expr) : List Id := es.flatMap (appliedTo n)
+    match e with
+    | .Application f es => es.filterMap (fun | .Variable x => some x | _ => none) ++ all (f :: es)
+    | .Lambda _ b | .Forall _ b => appliedTo n b
+    | .Let _ a b | .PropAssume a b | .PropImplies a b | .PropEquals a b => all [a, b]
+    | .PropNot a | .IsConstructor a _ | .ADTSelector a _ | .TupleSelect a _ => appliedTo n a
+    | .PropIf c a b => all [c, a, b]
+    | .PropAnd es | .PropOr es | .ADT _ _ es | .UninterpretedCall _ _ es
+    | .FunctionInvocation _ _ es => all es
+    | e => match operands e with
+      | some (_, es) => all es
+      | none => []
 
 /-- The variables that the lambdas of the link may capture, with those of the query that have their
 values: the witnesses of `ω` and `ωg`, and the variables of the input of the query, of the
@@ -4456,7 +4572,7 @@ def Link.capVars (L : Link) (Γt : List (Id × Ty)) : List (Id × Id) :=
 /-- The type of the lambda of the parameters `ps` and the body `b`, whose captures are variables of
 the query, or those that `caps` gives with their types, as it type checks: without refinements in
 its result. -/
-def Link.lamTy (L : Link) (R : InputRead) (r : TermSteps) (ps : List Param) (b : Expr)
+def Link.lamTy [ByResults] (L : Link) (R : InputRead) (r : TermSteps) (ps : List Param) (b : Expr)
     (caps : Option (List (Id × Ty)) := none) : Option Ty :=
   let keys := L.wkeys R ++ L.gkeys R
   let known := L.capVars (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
@@ -4483,7 +4599,7 @@ apply, with the entries of `lc` that compare these lambdas through them: the lam
 `lcCheck` accepts, whose graphs `waCheck` accepts (in `Link.na`, where the link doesn't lower the
 arguments or the results). A lambda comes with the variables that it captures, with their types,
 where these are not variables of the query. -/
-@[irreducible] def lamCodeGraphs (R : InputRead) (r : TermSteps) (L : Link)
+@[irreducible] def lamCodeGraphs [ByResults] (R : InputRead) (r : TermSteps) (L : Link)
     (lams : List (Id × List Param × Expr × Option (List (Id × Ty)))) (known : List Id) :
       List (Id × List Param × Expr × Id) × List (Id × Ty) :=
   lams.foldl (fun (acc, wc) (y, ps, b, caps) =>
@@ -4550,10 +4666,17 @@ def Link.codeApp (L : Link) (R : InputRead) (T : Ty) : Option Id :=
   (L.wa.map (·.1) ++ L.ψ.map (·.2)).find? fun g =>
     (L.fnT.lookup g).isNone && (L.appTy R g).any (tyEq 100 · T)
 
+/-- The functions of `ψ` that the query calls with integer results, where `ψr` matches none with
+their function values, such as those whose results the query only applies through a function, or
+compares. -/
+def resOwnFns (r : TermSteps) (L : Link) : List Id :=
+  (L.ψ.filter fun (x, g) => (L.ψr.lookup x).isNone && (L.fnT.lookup g).isNone &&
+    (freeSigs r).any fun s => s.name == g && (s.ret matches .IntegerType)).map (·.2)
+
 /-- The graphs of their own of the types of the results, in turn function values, of the function
-values that the functions of `ψr` and `wa` apply, that no function of `L` applies. -/
-def resCodeGraphs (R : InputRead) (L : Link) : List (Id × Ty) :=
-  ((L.ψr.map (·.2) ++ L.wa.map (·.1)).flatMap fun g =>
+values that the functions of `resOwnFns`, `ψr` and `wa` apply, that no function of `L` applies. -/
+def resCodeGraphs (R : InputRead) (r : TermSteps) (L : Link) : List (Id × Ty) :=
+  ((resOwnFns r L ++ L.ψr.map (·.2) ++ L.wa.map (·.1)).flatMap fun g =>
       ((L.appTy R g).map (resFns 20)).getD []).foldl (fun acc T =>
     if (fnRes L.fg T).isSome || (L.codeApp R T).isSome || acc.any (tyEq 100 ·.2 T) then acc
     else acc ++ [("res$" ++ toString acc.length, T)]) []
@@ -4566,13 +4689,11 @@ function values, that no function of `cg` applies, one for each type without ref
     if (fnTyGraph (L.cg R) T).isSome || acc.any (tyEq 100 ·.2 T) then acc
     else acc ++ [("comp$" ++ toString acc.length, T)]) []
 
-/-- The functions that apply the results of the function values of `ψr` and `wa` by their codes
-(`Link.wr`), and those of the function values of the functions of `ψ` that the query calls, where
-`ψr` matches none with them, such as results that the query only applies through a function. -/
+/-- The functions that apply the results of the function values of `ψr` and `wa`, and of those of `ψ`
+that the query applies by their codes, by their codes (`Link.wr`), and those of the functions of `resOwnFns`. -/
 def resCodes (R : InputRead) (r : TermSteps) (L : Link) : List (Id × Id) :=
-  let ψs := (L.ψ.filter fun (x, g) => (L.ψr.lookup x).isNone && (L.fnT.lookup g).isNone &&
-    (freeSigs r).any fun s => s.name == g && (s.ret matches .IntegerType)).map (·.2)
-  (ψs ++ L.ψr.map (·.2) ++ L.wa.map (·.1)).filterMap fun g => match L.appTy R g with
+  (resOwnFns r L ++ L.ψr.map (·.2) ++ L.wa.map (·.1) ++ ((L.ψ.map (·.2)).filter fun g =>
+      (L.fnT.lookup g).isNone && (freeSigs r).any (·.name == g))).filterMap fun g => match L.appTy R g with
     | some (.FunctionType _ U) =>
       if isFnTy U && (fnRes L.fg U).isNone then (L.codeApp R U).map (g, ·) else none
     | _ => none
@@ -4619,11 +4740,26 @@ for each type without refinements, where the query has the function values of fi
       | none => acc ++ [(f, "app$" ++ f, T)]
     | none => acc) []).map fun (f, g, _) => (f, g)
 
+/-- The functions of `wa` that apply the function values of the types of the fields of the sorts of the
+input, at the type arguments of the instances that are matched, that `ψ` doesn't apply: each becomes the
+function of the applications of these fields, as those of `ψ` are, and is one of `wa` no more, so that the
+fields hold its codes. -/
+@[irreducible] def fieldAppGraphs (R : InputRead) (r : TermSteps) (L : Link) : List (Id × Id) :=
+  if !r.fns.fields.isEmpty then [] else
+  let fs := (L.instIds R).flatMap fun i => R.ctors.flatMap fun
+    | .Constructor _ s fs => if s == L.srt i then fs.map (L.fieldKey i <| paramName ·) else []
+  fs.foldl (fun acc f =>
+    if (L.ψ.lookup f).isSome || acc.any (·.1 == f) then acc else
+    match (L.fieldFnTy R f).bind fun T => L.wa.find? fun p => (L.appTy R p.1).any (tyEq 100 T) with
+    | some (g, _) =>
+      let L' := { L with ψ := L.ψ ++ acc ++ [(f, g)], wa := L.wa.filter (·.1 != g) }
+      if appCheck R r L' f g then acc ++ [(f, g)] else acc
+    | none => acc) []
+
 /-- The graphs that apply the function values of the fields of the sorts of the input, at the type
 arguments of the instances that are matched, of types without refinements that a graph may apply
 (`Link.graphTy`), that `ψ` doesn't apply: those of `cg` and `wg` of the type of the field
-(`fnTyGraph`). A graph of `wa` is of function values that nothing else applies (`waCheck`), so none
-is matched with a field. -/
+(`fnTyGraph`). -/
 @[irreducible] def fieldCodeGraphs (R : InputRead) (r : TermSteps) (L : Link) : List (Id × Id) :=
   (L.instIds R).foldl (fun acc i => R.ctors.foldl (fun acc c => match c with
     | .Constructor _ s fs => if s != L.srt i then acc else fs.foldl (fun ψf p => match p with
@@ -4638,7 +4774,7 @@ is matched with a field. -/
           if !same T || !L.graphTy R r T || !resOk (dataOf r) L.μ L.τ L.τs (L.ds R) R.fo B B ||
             (fnTyGraph L.fg T).isSome then ψf else
           match fnTyGraph (L.cg R ++ L.wgT R) T with
-          | some g => if L.wa.any (·.1 == g) || !(L.appTy R g).any same then ψf else ψf ++ [(f, g)]
+          | some g => if !(L.appTy R g).any same then ψf else ψf ++ [(f, g)]
           | none => ψf
         | _ => ψf) acc) acc) []
 
@@ -4725,18 +4861,34 @@ def InputRead.guardTys (R : InputRead) : List Ty :=
         [baseTy U].filter parOnly
     | _ => []
 
+/-- The constructors of the instances of the sorts of the parameters and results of the function
+values that the certificate states functions of the query apply, with those of Logos: these may be of
+no variable of the input, as those of a lambda that is only passed to a function. -/
+def appliedInsts (certificate : Sexp) (checked : Checked) (R : InputRead) (r : TermSteps) :
+    List (Id × List Ty × Id) :=
+  (readApps certificate checked R).flatMap fun (g, T) =>
+    match T, (freeSigs r).find? (·.name == g) with
+    | .FunctionType Ts U, some s =>
+      ((U :: Ts).zip (s.ret :: (s.params.map Prod.snd).drop 1)).flatMap fun (T, T') =>
+        (dataPairs 100 T T').flatMap fun (T, s') => match T with
+          | .ADTType s tps@(_ :: _) => ((sortPairs R.ctors (dataOf r) s s').take 1).map
+              fun (c, c') => (c, tps, c')
+          | _ => []
+    | _, _ => []
+
 /-- The link that the checks are of: that of the certificate's lowering witness where it has
 one, and the one that `pairs` finds otherwise, with the witnesses of the parameters of quantifiers
 that the certificate gives (`readWitnesses`) in place of those that `pairs` finds. Any link will do for the theorem
 (`no_input_solution_rules`): a wrong one makes the checks fail. With `bodyL`, the lambdas of the
 bodies of the functions have names of their own (`bodyLams`). -/
-def Link.chooseWith (certificate : Sexp) (checked : Checked) (R : InputRead) (r : TermSteps)
+def Link.chooseWith [ByResults] (certificate : Sexp) (checked : Checked) (R : InputRead) (r : TermSteps)
     (bodyL : Bool) : Link :=
   -- the witnesses of the parameters of quantifiers that the certificate gives, before those that
   -- `pairs` finds
   let T := readWitnesses certificate checked
   let F := Link.found R r
-  let F := { F with vars := T ++ F.vars.filter fun (x, _) => T.all (·.1 != x) }
+  let F : Names := { F with vars := T ++ F.vars.filter fun (x, _) => T.all (·.1 != x) }
+  let F := { F with cinsts := F.cinsts ++ appliedInsts certificate checked R r }
   let L := match readLowering certificate checked with
     | some W => Link.prune R r (Link.ofWitness R r W F)
     | none => Link.ofNames R r F
@@ -4775,16 +4927,20 @@ def Link.chooseWith (certificate : Sexp) (checked : Checked) (R : InputRead) (r 
       | none => (x, g)
     else (x, g)
   -- the function variables that the query passes as codes but doesn't apply are applied
-  -- through graphs of their own, which no function of the query is, so that the parameters of
-  -- their types take their codes (`cg`)
-  let ψ := ψ ++ L.ρ.filterMap fun (x, y) =>
-    if ψ.any (·.1 == x) then none else
+  -- through graphs of their own, which no function of the query is, one for each type, so that the
+  -- parameters of their types take their codes (`cg`)
+  let ψ := (L.ρ.foldl (fun (acc : List (Id × Id) × List (Ty × Id)) (x, y) =>
+    if ψ.any (·.1 == x) || acc.1.any (·.1 == x) then acc else
     match R.vars.lookup x, Γt.lookup y with
-    | some T, some .IntegerType => if isFunArrow T then some (x, "app$" ++ x) else none
+    | some T, some .IntegerType => if !isFunArrow T then acc else
+      match acc.2.find? (tyEq 100 ·.1 T) with
+      | some (_, g) => (acc.1 ++ [(x, g)], acc.2)
+      | none => (acc.1 ++ [(x, "app$" ++ x)], acc.2 ++ [(T, "app$" ++ x)])
     -- those that the query has as function values are applied through the graphs of their
     -- variables, also where it only passes or compares them
-    | some T, some (.FunctionType _ _) => if isFunArrow T then some (x, fnGraph y) else none
-    | _, _ => none
+    | some T, some (.FunctionType _ _) =>
+      if isFunArrow T then (acc.1 ++ [(x, fnGraph y)], acc.2) else acc
+    | _, _ => acc) (ψ, [])).1
   -- a parameter of a quantifier that a variable of the query witnesses is no function variable of
   -- the input, even where the matching pairs its applications with those of the function that
   -- applies its witness: that function applies the code of the witness (`wa`)
@@ -4794,7 +4950,9 @@ def Link.chooseWith (certificate : Sexp) (checked : Checked) (R : InputRead) (r 
   -- the lambdas that the query names by integers (the codes of their closures), and the
   -- function variables that the query has as integers and doesn't apply, which are compared
   -- with them through the graphs of their variables of the query
-  let lamsC := F.lams.filter fun (y, _, _) => Γt.lookup y matches some .IntegerType
+  -- (a variable of the query that is one of the input names no lambda: the steps of the
+  -- simplification make `h` of `x ↦ h(x)`)
+  let lamsC := F.lams.filter fun (y, _, _) => (Γt.lookup y matches some .IntegerType) && (L.pre y).isNone
   let lamsF := F.lams.filter fun (y, _, _) => !(Γt.lookup y matches some .IntegerType)
   -- the lambdas of the bodies of functions that the certificate lifts to functions of Logos of the
   -- parameters that they capture, with these parameters and their types, and with the lets around
@@ -4814,6 +4972,16 @@ def Link.chooseWith (certificate : Sexp) (checked : Checked) (R : InputRead) (r 
       | none => acc) (queryLifted R r L F.lams)
   let lifted := (nestedLams R r (sigsR r) L 100 lifted).filter fun (c, _) => (freeSigs r).any fun s =>
     s.name == c && !s.app && !s.fail && (s.ret matches .IntegerType)
+  -- a lambda of the body of a function that captures variables that its lifted function doesn't
+  -- take is under the lets that pin these variables (`bodySimpG`)
+  let guards := bodyGuards L R
+  let lifted := lifted.map fun (c, ds, ps, b, xs) =>
+    if !ds.isEmpty then (c, ds, ps, b, xs) else
+    match guards.find? fun (ds', ps', b') => Inox.Lowered.paramsEq 1000 ps' ps && exprEq 1000 b' b &&
+        ds'.all fun d => !xs.any (·.1 == d.1) with
+    | some (ds', _, _) => (c, ds', ps, b, xs)
+    | none => (c, ds, ps, b, xs)
+  let lifted := atInstances R r L lifted
   let lamsL : List (Id × List Param × Expr × List (Id × Ty)) := lifted.map fun (c, ds, ps, b, xs) =>
     (c, ps, letsE ds b, xs)
   let ψc := if lamsC.isEmpty && lamsL.isEmpty then [] else R.vars.filterMap fun (x, T) =>
@@ -4882,6 +5050,10 @@ def Link.chooseWith (certificate : Sexp) (checked : Checked) (R : InputRead) (r 
   let wa := (readApps certificate checked R).filter fun (g, _) =>
     L.ψ.all (·.2 != g) && L.ψr.all (·.2 != g) && gt.all (·.1 != g) &&
     (freeSigs r).all (fun s => s.name != g || !s.app && !s.fail)
+  -- those that apply the function values of fields are functions of the applications of the fields
+  let ψa := fieldAppGraphs R r { L with ω, ωg, fnT, gt, wa }
+  let wa := wa.filter fun (g, _) => ψa.all (·.2 != g)
+  let L : Link := { L with ψ := L.ψ ++ ψa }
   -- the fields of function values of types that nothing applies are applied through graphs of
   -- their own, which no function of the query is, so that their values are codes
   let own := (fieldOwnGraphs R r { L with ω, ωg, fnT, gt, wa }).filter fun (x, g) =>
@@ -4938,7 +5110,7 @@ def Link.chooseWith (certificate : Sexp) (checked : Checked) (R : InputRead) (r 
   let lc := lc ++ lc'.filter fun (y, _) => !lamsB.any (·.1 == y)
   let wa := wa ++ wc
   -- the types of functions over which the constraints quantify
-  let L := { L with qf := quantFnTys R }
+  let L := { L with qf := quantFnTys R, qt := R.total && ByResults.on }
   -- the parameters of function values of the functions of the link, at their instances, of a
   -- type that no graph applies, are codes that graphs of their own apply
   let wa := wa ++ paramCodeGraphs R { L with ω, ωg, fnT, gt, wa }
@@ -4946,10 +5118,14 @@ def Link.chooseWith (certificate : Sexp) (checked : Checked) (R : InputRead) (r 
   -- their type applies
   -- the results of the function values that these functions apply, where they are function values
   -- themselves, are codes that a function of their type applies
-  let wa := wa ++ resCodeGraphs R { L with ω, ωg, fnT, gt, wa }
+  let wa := wa ++ resCodeGraphs R r { L with ω, ωg, fnT, gt, wa }
   -- and so are the function values inside of these results
   let wa := wa ++ compCodeGraphs R { L with ω, ωg, fnT, gt, wa }
-  let L := { L with ψ := L.ψ ++ fieldCodeGraphs R r { L with ω, ωg, fnT, gt, wa } }
+  let fcs := fieldCodeGraphs R r { L with ω, ωg, fnT, gt, wa }
+  let L := { L with ψ := L.ψ ++ fcs }
+  -- the graphs that `ψ` matches with fields are none of `wa`, whose function values nothing else
+  -- applies (`waCheck`)
+  let wa := wa.filter fun p => fcs.all (·.2 != p.1)
   -- the function values that sets, maps, tuples and datatypes hold are codes that graphs of their
   -- own apply where the query applies none of their type
   let wa := wa ++ heldCodeGraphs R { L with ω, ωg, fnT, gt, wa }
@@ -4994,14 +5170,32 @@ def Link.chooseWith (certificate : Sexp) (checked : Checked) (R : InputRead) (r 
     | none => true
   let L : Link := { L with lf := L.lf.filter fun q => lfOk q.1 }
   -- the parameters of the functions of the input that these lambdas capture are of the kinds of
-  -- their types, at which the lambdas take them
+  -- their types, at which the lambdas take them, as are those of a type parameter that the functions
+  -- apply function values to
   let capKinds (f : Id) : List (Nat × LK) := match lookup_fun R.funs (L.fn f) with
-    | .Ok (.FunDef _ tps ps pts _ _) => (ps.zip pts).zipIdx.filterMap fun ((x, T), i) =>
-      let T := erase (esubst (fun a => (tps.zip ((L.θs.lookup f).getD [])).lookup a) T)
-      if !(T matches .IntegerType) && L.lf.any fun q => (L.capG R q.1 x).isNone &&
-          (((lamsB.lookup q.1).bind fun m => m.2.2.lookup x).any (tyEq 100 · T)) then
+    | .Ok (.FunDef _ tps ps pts _ b) => (ps.zip pts).zipIdx.filterMap fun ((x, T0), i) =>
+      let T := erase (esubst (fun a => (tps.zip ((L.θs.lookup f).getD [])).lookup a) T0)
+      if !(T matches .IntegerType) && ((L.lf.any fun q => (L.capG R q.1 x).isNone &&
+          (((lamsB.lookup q.1).bind fun m => m.2.2.lookup x).any (tyEq 100 · T))) ||
+          (T0 matches .TypeParameter _) && !(T matches .TypeParameter _) && (appliedTo 1000 b).contains x) then
         some (i, argK L.τ (L.ds R) (L.cg R) T) else none
     | _ => []
+  -- so are the parameters that the functions pass on to these, as arguments of their calls
+  let calls := L.φ.map fun (f, _) => match lookup_fun R.funs (L.fn f) with
+    | .Ok (.FunDef _ tps ps _ _ b) =>
+      let Θ := tps.zip ((L.θs.lookup f).getD [])
+      (f, (callsWith 1000 b).filterMap fun (g, tys, es) =>
+        ((L.fkey g (tys.map (Inox.Lowered.tyAt Θ))).or (if L.plainFn g then some g else none)).map fun h =>
+          (h, es.map fun | .Variable x => ps.idxOf? x | _ => none))
+    | _ => (f, [])
+  let passK (K : List (Id × List (Nat × LK))) : List (Id × List (Nat × LK)) := K.map fun (f, ks) =>
+    (f, ((calls.lookup f).getD []).foldl (fun ks (h, is) =>
+      ((K.lookup h).getD []).foldl (fun ks (i, k) => match is[i]?.join with
+        | some j => if (ks.lookup j).isSome then ks else ks ++ [(j, k)]
+        | none => ks) ks) ks)
+  let capKs := L.φ.map fun (f, _) => (f, capKinds f)
+  let capKs := if capKs.all (·.2.isEmpty) then capKs else
+    (List.range L.φ.length).foldl (fun K _ => passK K) capKs
   -- the parameters of tuples, sets and maps that hold function values are of the kinds of their
   -- types at the instance, whose function values are codes that the functions of the link apply
   let deepKinds (f : Id) : List (Nat × LK) := match lookup_fun R.funs (L.fn f) with
@@ -5013,7 +5207,7 @@ def Link.chooseWith (certificate : Sexp) (checked : Checked) (R : InputRead) (r 
       | _ => none
     | _ => []
   let L : Link := { L with fpk := (L.φ.map Prod.fst).eraseDups.filterMap fun f =>
-    let ps := (L.fpk.lookup f).getD [] ++ capKinds f ++ deepKinds f
+    let ps := (L.fpk.lookup f).getD [] ++ (capKs.lookup f).getD [] ++ deepKinds f
     if ps.isEmpty then none else some (f, ps) }
   -- the lambdas that the query names by one constant, up to the names of the variables that they
   -- bind
@@ -5052,9 +5246,13 @@ def Link.chooseWith (certificate : Sexp) (checked : Checked) (R : InputRead) (r 
   let L := { L with kf }
   let L := { L with typFns := chooseTypFns R r ns L }
   -- the sorts whose invariants refine the fields of their sort: those whose invariants are
-  -- lowered to total functions of Logos
+  -- lowered to total functions of Logos, but for the sorts that a typing function states the
+  -- invariants of, whose guards only match fields without refinements (`guardsOk`)
+  let typed (s : Id) := L.typFns.any fun t => match t.1 with
+    | .ADTType s' _ => s' == s
+    | _ => false
   let L := { L with iv := R.sorts.filterMap fun (d : ADTSort) => match d with
-    | .Sort s [] (some _) _ => if (invLowFn R r L s).isSome then some s else none
+    | .Sort s [] (some _) _ => if (invLowFn R r L s).isSome && !typed s then some s else none
     | _ => none }
   -- the typing symbols of the query, with the types of the input that they are the typings of,
   -- which the graph answers by the typing of these types (`typingGraph`)
@@ -5518,7 +5716,7 @@ theorem wa_not_unint {R : InputRead} {r : TermSteps} {L : Link}
 equations of the certificate, and the typing symbols and the free functions answered by
 uninterpreted functions of the link are those that `tysCheck` and `gfCheck` accept. -/
 def typFnsCheck (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
-  let M := if dataLinkCheck R L (linkProgram R r L) L.sortPairs then L.sortPairs else []
+  let M := keptPairs R L (linkProgram R r L) L.sortPairs
   typFnOk R L (linkProgram R r L) M L.typFns &&
     (L.typFns.all (fun (_, g, _) => r.equations.any fun e => (sigOf e).name == g) &&
       (L.tysAll.all (tysCheck R r L) &&
@@ -5609,7 +5807,7 @@ the predicates of the chain (`chainPreds`). The query may give the body (`lowerB
 def lowerForallR (S : LSig) (lc : List Param → Expr → Option Id) (bs : List (List Id × Expr)) (n : Nat)
     (Γ : Id → Option (Expr × LK)) : List Param → Expr → List Id → Option Expr
   | [.Param x T], e, [x'] =>
-    if S.urefs.isEmpty && S.tenv.isEmpty then
+    if S.urefs.isEmpty && S.baseTy then
       match refChainB T with
       | some (b, rs) => if rs.isEmpty || !rs.all (fun a => truthOk S a.2) then none else do
         let gs ← chainPreds S lc n Γ x' b [] rs
@@ -5703,7 +5901,7 @@ body (`lowerBody`). -/
 def lowerForallG (S : LSig) (lc : List Param → Expr → Option Id) (M : List (Id × List Ty × Id))
     (tys : List (Id × LK × Ty)) (ge fe : Ty → Option (Ty × LK)) (γ : List (Id × Id))
     (bs : List (List Id × Expr)) (n : Nat) (Γ : Id → Option (Expr × LK)) (ps : List Param) (b : Expr) (xs : List Id) : Option Expr :=
-  if S.urefs.isEmpty && S.tenv.isEmpty then
+  if S.urefs.isEmpty && S.baseTy then
     match guardedParams S M tys ge fe γ ps xs with
     | some (ps', ks, gs) =>
       if !decide (param_ids ps').Nodup then none
@@ -5722,12 +5920,11 @@ def orRf (rf rf' : (Id → Option (Expr × LK)) → List Param → Expr → List
 may take for one another (`lowerForallD`): those of the link, where their data agree, whose sorts
 have a well-founded typing in the program of Logos (`qdOf`). -/
 def lowM (R : InputRead) (r : TermSteps) (L : Link) : List (Id × List Ty × Id) :=
-  (if dataLinkCheck R L (linkProgram R r L) L.sortPairs then L.sortPairs else []).filter
+  (keptPairs R L (linkProgram R r L) L.sortPairs).filter
     fun (_, _, s') => qdOf R r L s'
 
 /-- The constraints of the input that the query assumes: the first, and the others that are
-Booleans. The query needn't assume the others, such as the quantifier that a variable of a set of
-refined elements gives (`refinedVars`), for which it has the typing of the variable instead. -/
+Booleans. The query needn't assume the others, which are propositions. -/
 def lowerInputs (R : InputRead) : List Expr :=
   match R.final with
   | [] => []
@@ -6052,28 +6249,42 @@ def Link.oneK (L : Link) (R : InputRead) (k : LK) : Bool :=
 
 /-- The conditions `g` and `g'` of the query say of the value of the path of the definition that it is
 empty, and what its parts make it, where the kinds of the parts are of `clK`, with function values
-inside: the path, and the variables of the definition, are lowered to the sides of the equations. What
-one value is lowered to in two places is equal where each function value inside has one code at its
-dispatcher, so where the query quantifies over no function values of its type (`Link.oneK`). -/
-def partLow (R : InputRead) (L : Link) (Γ : Id → Option (Expr × LK)) (d : PartDef) (g g' : Expr) :
-    Bool :=
-  let chk := lowersCheck (L.sig R) 1000 Γ
+inside: the path, and the variables of the definition, are lowered to the sides of the equations, as
+`chk` finds it. What one value is lowered to in two places is equal where each function value inside
+has one code at its dispatcher, which `one` says of its kind. -/
+def partLowOf (R : InputRead) (L : Link) (Γ : Id → Option (Expr × LK))
+    (chk : Expr → Expr → LK → Bool) (one : LK → Bool) (d : PartDef) (g g' : Expr) : Bool :=
   match d, g, g' with
   | .set p e rest _, .Equals q (.FiniteSet [] _), .Equals q' (.SetUnion s r) =>
     match Γ rest, Inox.Lowered.Own.oneElem s with
     | some (_, .mset A ke), some e' =>
-      L.oneK R ke && clK (L.sig R).eqSorts (L.sig R).clSorts ke && chk p q (.mset A ke) &&
+      one ke && clK (L.sig R).eqSorts (L.sig R).clSorts ke && chk p q (.mset A ke) &&
         chk p q' (.mset A ke) && chk (.Variable rest) r (.mset A ke) && chk (.Variable e) e' ke
     | _, _ => false
   | .map p k v d rest _ _, .Equals q (.FiniteMap [] δ _ _), .Equals q' (.MapUpdated r k' v') =>
     match Γ rest with
     | some (_, .mmap A B kk kw) =>
-      L.oneK R (.mmap A B kk kw) && clK (L.sig R).eqSorts (L.sig R).clSorts (.mmap A B kk kw) &&
+      one (.mmap A B kk kw) && clK (L.sig R).eqSorts (L.sig R).clSorts (.mmap A B kk kw) &&
         chk p q (.mmap A B kk kw) && chk p q' (.mmap A B kk kw) &&
         chk (.Variable rest) r (.mmap A B kk kw) && chk (.Variable k) k' kk &&
         chk (.Variable v) v' kw && chk (.Variable d) δ kw
     | _ => false
   | _, _, _ => false
+
+/-- The variable `e` of the input is lowered to `q`, of the kind `k`, by the context. -/
+def ctxLow (Γ : Id → Option (Expr × LK)) (e q : Expr) (k : LK) : Bool :=
+  match e with
+  | .Variable x => (Γ x).any fun (q', k') => Inox.Lowered.exprEq 1000 q' q && k'.eqB k
+  | _ => false
+
+/-- `partLowOf` of the lowerings of any path, where the query quantifies over no function values of
+the types of those inside (`Link.oneK`), and of a path that is a variable, whatever the query
+quantifies over: the values of the variables are lowered to the codes of the function values
+themselves, of which each has one. -/
+def partLow (R : InputRead) (L : Link) (Γ : Id → Option (Expr × LK)) (d : PartDef) (g g' : Expr) :
+    Bool :=
+  partLowOf R L Γ (lowersCheck (L.sig R) 1000 Γ) (L.oneK R) d g g' ||
+    partLowOf R L Γ (ctxLow Γ) (fun _ => true) d g g'
 
 /-- The conditions `g` and `g'` of the query say of the value of the path of the definition that it is
 empty, and what its parts make it: they are the lowerings of the equations of the input, where the
@@ -6181,6 +6392,10 @@ def unfTypingOk (R : InputRead) (L : Link) (Γ : Id → Option (Expr × LK)) (ps
       | .TupleType Ts, _ => (List.range Ts.length).any fun i => match Ts[i]? with
         | some U => unfTypingOk R L Γ ps n (.TupleSelect es (i + 1)) U none a
         | none => false
+      | .SigmaType Ps U, _ => (List.range (Ps.length + 1)).any fun i =>
+        match (param_types Ps ++ [U])[i]? with
+        | some V => unfTypingOk R L Γ ps n (.TupleSelect es (1 + i)) V none a
+        | none => false
       | .ADTType s _, none => R.ctors.all fun
         | .Constructor cI s' fs => s' != s || unfTypingOk R L Γ ps n es T (some (cI, fs)) a
       | .ADTType s tps, some (_, fs) => decide (fieldSels es ≤ fieldDepth 1000 a) && fs.any fun
@@ -6190,73 +6405,6 @@ def unfTypingOk (R : InputRead) (L : Link) (Γ : Id → Option (Expr × LK)) (ps
       | _, _ => false) ||
     ps.any (fun d => Inox.Lowered.exprEq 1000 d.path es &&
       partGuard R L Γ (fun e U c => unfTypingOk R L Γ ps n e U none c) T d a))
-
-/-- Whether an expression of the query holds where a variable of the input, in a context, has a value
-of a type: it is the typing of the variable, unfolded (`unfTypingOk`). -/
-def typGuards (R : InputRead) (L : Link) : TypGuards :=
-  fun Γ x T g => unfTypingOk R L Γ [] 40 (.Variable x) T none g
-
-/-- An operand of a comparison of `pBoolT`: a literal or a variable, of integers. -/
-def pIntT : Expr → Bool
-  | .IntegerLiteral _ | .Variable _ => true
-  | _ => false
-
-/-- A predicate of `pShape` that is well typed where its variables are integers: it never gets
-stuck there. -/
-def pBoolT : Expr → Bool
-  | .BooleanLiteral _ => true
-  | .LessThan a b | .GreaterThan a b | .LessEquals a b | .GreaterEquals a b => pIntT a && pIntT b
-  | .Not a => pBoolT a
-  | _ => false
-
-theorem pIntT_eval {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env : Env}
-    {y : Id} {i : Int} (hy : lookup_var (env_vars env) y = .Ok (.IntV i)) :
-    ∀ {a : Expr}, pIntT a = true → (∀ z ∈ pVars a, z = y) →
-      ∃ j, fevalA A G O P fuel env a = .Ok (.IntV j)
-  | .IntegerLiteral j, _, _ => ⟨j, by rw [fevalA]⟩
-  | .Variable z, _, hv => by
-    obtain rfl := hv z (by simp [pVars])
-    exact ⟨i, by rw [fevalA]; exact hy⟩
-
-theorem pBoolT_eval {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env : Env}
-    {y : Id} {i : Int} (hy : lookup_var (env_vars env) y = .Ok (.IntV i)) :
-    ∀ {e : Expr}, pBoolT e = true → (∀ z ∈ pVars e, z = y) →
-      ∃ b, fevalA A G O P fuel env e = .Ok (.BoolV b)
-  | .BooleanLiteral b, _, _ => ⟨b, by rw [fevalA]⟩
-  | .LessThan a c, h, hv | .GreaterThan a c, h, hv | .LessEquals a c, h, hv
-  | .GreaterEquals a c, h, hv => by
-    simp only [pBoolT, Bool.and_eq_true] at h
-    obtain ⟨j, hj⟩ := pIntT_eval (A := A) (G := G) (O := O) (P := P) (fuel := fuel) hy h.1
-      fun z hz => hv z (by simp [pVars, hz])
-    obtain ⟨k, hk⟩ := pIntT_eval (A := A) (G := G) (O := O) (P := P) (fuel := fuel) hy h.2
-      fun z hz => hv z (by simp [pVars, hz])
-    rw [fevalA]
-    first | (simp [hj, hk, arith_lt, arith_le]; done) | (simp [hj, hk, arith_lt, arith_le]; omega)
-  | .Not a, h, hv => by
-    obtain ⟨b, hb⟩ := pBoolT_eval (A := A) (G := G) (O := O) (P := P) (fuel := fuel) hy (e := a) h
-      fun z hz => hv z (by simpa [pVars] using hz)
-    exact ⟨!b, by rw [fevalA]; simp [feval_boolA, hb]⟩
-
-/-- The sets of refined integers of the input: a variable `x` of a set of integers whose members
-the input constrains, `(forall ((y Int)) (=> (member y x) e))` (`refinedVars` in `readInput`), with
-`y` and the predicate `e` of `y` that `pevalE` evaluates (`pShape`, of no other variable). -/
-def setPredsOf (R : InputRead) : List (Id × Id × Expr) :=
-  R.query.filterMap fun q => match q with
-    | .Forall [.Param y .IntegerType] (.Implies (.ElementOfSet (.Variable y') (.Variable x)) e) =>
-      if decide (y' = y) && decide (x ≠ y) && pShape e && pBoolT e && (pVars e).all (· == y) &&
-          (R.vars.lookup x matches some (.SetType .IntegerType)) then some (x, y, e)
-      else none
-    | _ => none
-
-/-- The predicate `p` of `pShape` with its variable `y` renamed to `z`. -/
-def pRen (y z : Id) : Expr → Expr
-  | .Variable x => .Variable (if x == y then z else x)
-  | .LessThan a b => .LessThan (pRen y z a) (pRen y z b)
-  | .GreaterThan a b => .GreaterThan (pRen y z a) (pRen y z b)
-  | .LessEquals a b => .LessEquals (pRen y z a) (pRen y z b)
-  | .GreaterEquals a b => .GreaterEquals (pRen y z a) (pRen y z b)
-  | .Not a => .Not (pRen y z a)
-  | e => e
 
 /-- The conjunct `c` is the predicate of one of the refinements of the type `T` (`refsOf`), with
 its variable bound to the expression `e'` of the query, of the kind `k`, lowered
@@ -6278,9 +6426,7 @@ def intRefTy : Nat → Ty → Bool
 element `e` and its rest `rest` that `L.sd` names for it, and that the variables of the query
 `Γs` type: `(ite (= x' ∅) true (assume (= x' (∪ {e} rest)) b))`, where `x'` is the lowering of
 `x`, and each conjunct of `b` is the predicate of a refinement of the type of the elements at `e`
-(`refTypingAt`) or of a constraint of the input on the members of `x` (`setPredsOf`), or the call
-of the typing symbol of the type of `x` on `rest`, or of the set of the integers that such a
-constraint refines. -/
+(`refTypingAt`), or the call of the typing symbol of the type of `x` on `rest`. -/
 def setTypingAsm (R : InputRead) (L : Link) (Γs : List (Id × Ty)) : Expr → Bool
   | .IfExpr (.Equals (.Variable q) (.FiniteSet [] _)) (.BooleanLiteral true)
       (.Assume (.Equals (.Variable q') (.SetUnion (.SetAdd (.FiniteSet [] _) (.Variable e))
@@ -6298,15 +6444,10 @@ def setTypingAsm (R : InputRead) (L : Link) (Γs : List (Id × Ty)) : Expr → B
             | some (.Variable q0, .mset (some .IntegerType) .int) => q0 == q
             | _ => false) &&
           (conjsOf b).all fun c => refTypingAt R L (.Variable e) .int U c ||
-            (setPredsOf R).any (fun (x', y, p) => x' == x && Inox.Lowered.exprEq 1000 (pRen y e p) c) ||
             (match c with
               | .FunctionInvocation g [] [.Variable rest'] => rest' == rest &&
                 (match L.tys.find? (·.1 == g) with
-                  | some (_, .mset (some .IntegerType) .int, T') => Inox.Lowered.tyEq 100 T' (.SetType U) ||
-                    (U matches .IntegerType) && (match T' with
-                      | .SetType (.RefinementType z .IntegerType p') => (setPredsOf R).any fun (x', y, p) =>
-                        x' == x && Inox.Lowered.exprEq 1000 (pRen y z p) p'
-                      | _ => false)
+                  | some (_, .mset (some .IntegerType) .int, T') => Inox.Lowered.tyEq 100 T' (.SetType U)
                   | _ => false)
               | _ => false)
         | _ => false
@@ -6396,16 +6537,36 @@ def pathsFrom (R : InputRead) : Nat → Expr → List Expr
   | 0, p => [p]
   | n + 1, p => p :: (pathSels R p).flatMap (pathsFrom R n)
 
+/-- The expression `e` selects components of a variable of `xs`. -/
+def pathOn (xs : List Id) : Expr → Bool
+  | .Variable x => xs.contains x
+  | .TupleSelect a _ | .ADTSelector a _ => pathOn xs a
+  | _ => false
+
+/-- The expression `e` with the paths of `δ` in place of their variables, the first ones first. -/
+def depSubst : List (Id × Expr) → Expr → Option Expr
+  | [], e => some e
+  | (x, p) :: δ, e => (Inox.Simplified.subst x p 1000 e).bind (depSubst δ)
+
+/-- The variables of `δ` are none of the input, and their values are paths of the input that have
+types (`depTy`): `depSubst` gives an expression over the variables of the input. -/
+def depsOn (R : InputRead) (δ : List (Id × Expr)) : Bool :=
+  δ.all fun d => !(R.vars.map Prod.fst).contains d.1 && pathOn (R.vars.map Prod.fst) d.2 &&
+    (depTy R 1000 d.2).isSome
+
 /-- The refinements of the types of the paths of the input (`pathsFrom`, within three selections)
-hold of their values, where these types mention no variable and the predicates are of the functions
-that the evaluators agree on (`heldE`): the predicates, which are Booleans, with the path in place
-of their variable. -/
+hold of their values, where the predicates are of the functions that the evaluators agree on
+(`heldE`): the predicates, which are Booleans, with the path in place of their variable, and, in the
+type of a component of a dependent tuple, with the paths of the components before it in place of the
+parameters that the type mentions (`depTy`). -/
 def pathTypings (R : InputRead) : List Expr :=
   R.vars.flatMap fun (x, _) => (pathsFrom R 3 (.Variable x)).flatMap fun p =>
-    match pathTy R 1000 p with
-    | some T =>
-      if (refsOf 100 T).all fun r => heldE (heldSet R.funs) r.2.2 && boolExpr R.funs r.2.2 then
-        (refsOf 100 T).filterMap fun r => Inox.Simplified.subst r.1 p 1000 r.2.2
+    match depTy R 1000 p with
+    | some (T, δ) =>
+      if pathOn (R.vars.map Prod.fst) p && depsOn R δ && (refsOf 100 T).all fun r =>
+          heldE (heldSet R.funs) r.2.2 && boolExpr R.funs r.2.2 then
+        (refsOf 100 T).filterMap fun r =>
+          (Inox.Simplified.subst r.1 p 1000 r.2.2).bind (depSubst δ)
       else []
     | none => []
 
@@ -6455,27 +6616,52 @@ parameter of a quantifier of the type `T`, as itself. -/
 def Link.witCtx (L : Link) (R : InputRead) (y : Id) (T : Ty) : Id → Option (Expr × LK) :=
   wctxK (L.witDK R) (L.ctx R) (L.wits R) [(y, y)] [.Param y T]
 
-/-- `pathTypedIn` of the paths of a variable `y` of the query that witnesses a parameter, of closed
-type, of a negated quantifier that is a conjunct of a constraint of the input (`adtWitOk`): the
-witness is then a value of that type. -/
-def witTypedAsm (R : InputRead) (L : Link) (g : Id) (e : Expr) : Bool :=
-  (L.wkeys R).any fun (y, T) => adtWitOk R L y && closedIn 100 [] T &&
-    pathTypedIn (R.only y T) (L.fnKindOk R) L (L.sig R) (L.witCtx R y T) g e
-
 /-- The variables and the paths of their values of `a` and of `b` are the same. -/
 def depsEq : List (Id × Expr) → List (Id × Expr) → Bool
   | [], [] => true
   | (x, e) :: a, (y, f) :: b => x == y && Inox.Lowered.exprEq 1000 e f && depsEq a b
   | _, _ => false
 
-/-- The expression `e` of the query is the lowering of a path of the input whose type mentions
-variables, that of the typing symbol `g` (`Link.tysD`), whose call at `e` then holds. -/
-def depTypedAsm (R : InputRead) (L : Link) (g : Id) (e : Expr) : Bool :=
+/-- The expression `e` of the query is the lowering, where `Γ` gives the variables of `R`, of a path
+of them whose type mentions variables, that of the typing symbol `g` (`Link.tysD`), of a kind that
+`ok` accepts for this type. -/
+def depTypedIn (R : InputRead) (ok : Ty → LK → Bool) (L : Link) (S : Inox.Lowered.LSig)
+    (Γ : Id → Option (Expr × LK)) (g : Id) (e : Expr) : Bool :=
   (L.tys.find? (·.1 == g)).isNone && match L.tysD.find? (·.1 == g) with
-  | some (_, k, T, δ) => (pathsTo R L (L.sig R) (L.ctx R) 1000 e).any fun p =>
+  | some (_, k, T, δ) => (pathsTo R L S Γ 1000 e).any fun p =>
     (depTy R 1000 p).any (fun t => Inox.Lowered.tyEq 1000 t.1 T && depsEq t.2 δ) &&
-      pathLowers L (L.sig R) (L.ctx R) (fun k' => symKind k k' && L.fnKindOk R T k') p e
+      pathLowers L S Γ (fun k' => symKind k k' && ok T k') p e
   | none => false
+
+/-- The type `T` mentions variables of the input and those that `δ` gives paths of the input. -/
+def depsScoped (R : InputRead) (T : Ty) (δ : List (Id × Expr)) : Bool :=
+  (δ.all fun d => pathOn (R.vars.map Prod.fst) d.2) &&
+    (Inox.Joined.fvT T).all fun x => (δ.map Prod.fst ++ R.vars.map Prod.fst).contains x
+
+/-- `depTypedIn` of the paths of the input: the call of the typing symbol `g` at `e` holds where the
+graph reads its type at the values of the input (`Link.inBs`). -/
+def depTypedAsm (R : InputRead) (L : Link) (g : Id) (e : Expr) : Bool :=
+  (L.tysD.find? (·.1 == g)).any (fun t => depsScoped R t.2.2.1 t.2.2.2) &&
+    depTypedIn R (L.fnKindOk R) L (L.sig R) (L.ctx R) g e
+
+/-- `pathTypedIn` of the paths of a variable `y` of the query that witnesses a parameter, of closed
+type, of a negated quantifier that is a conjunct of a constraint of the input (`adtWitOk`): the
+witness is then a value of that type. The type of the path, such as that of a component of a
+dependent tuple, may mention the components before it (`depTypedIn`), which the graph then reads in
+the witness (`Link.inBs`). -/
+def witTypedAsm (R : InputRead) (L : Link) (g : Id) (e : Expr) : Bool :=
+  (L.wkeys R).any fun (y, T) => adtWitOk R L y && closedIn 100 [] T &&
+    (pathTypedIn (R.only y T) (L.fnKindOk R) L (L.sig R) (L.witCtx R y T) g e ||
+      (R.vars.lookup y).isNone &&
+        depTypedIn (R.only y T) (L.fnKindOk R) L (L.sig R) (L.witCtx R y T) g e)
+
+/-- Whether an expression of the query holds where a variable of the input, in a context, has a value
+of a type: it is the typing of the variable, unfolded (`unfTypingOk`), or one that holds of a witness
+of the query (`witTypedAsm`). -/
+def typGuards (R : InputRead) (L : Link) : TypGuards :=
+  fun Γ x T a => unfTypingOk R L Γ [] 40 (.Variable x) T none a || (match a with
+    | .FunctionInvocation g [] [e] => witTypedAsm R L g e
+    | _ => false)
 
 /-- An assumption of the query that holds where its variables are the lowerings of those of a
 solution of the input: the call of a typing symbol on a variable that it types
@@ -6513,7 +6699,7 @@ def typedAsmsOk (R : InputRead) (L : Link) (Γs : List (Id × Ty)) (ok : Expr �
 variables (`typedAsm`), or is entailed (`holdsCheck`) by a typing or a final constraint of the
 input, so it is true where the input holds. -/
 def guardOk (R : InputRead) (r : TermSteps) (L : Link) (g' : Expr) : Bool :=
-  let M := if dataLinkCheck R L (linkProgram R r L) L.sortPairs then L.sortPairs else []
+  let M := keptPairs R L (linkProgram R r L) L.sortPairs
   typedAsm R L (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) g' ||
   R.heldFacts.any fun e =>
     holdsCheck (L.sig R) (boolExpr R.funs) R.sorted (qdOf R r L) (typGuards R L) M (L.ctx R) R.heldFacts
@@ -6547,6 +6733,62 @@ def truthVarOf (R : InputRead) (r : TermSteps) (L : Link) (e e' : Expr) : Bool :
   | .Variable y => (L.truth R r y).any (exprEq 1000 e)
   | _ => false
 
+/-- The context under a quantifier of the parameters `ps`, which the query has under the names `xs'`, at
+the kinds `ks`: the parameters are of their types, those that `dt` tells (`declTy`), but for those of
+function values, whose kinds tell their types. -/
+def LetCtx.under (dt : List (Id × Ty) → (Id → Option Ty) → Id → Option Ty) (c : LetCtx) (ps : List Param) (xs' : List Id) (ks : List LK) :
+    LetCtx :=
+  ⟨forallsCtx c.Γ (param_ids ps) xs' ks,
+    fun x => (dt (declParams ps) c.Δ x).filter fun T => (((declParams ps).lookup x).isNone || !isFnTy T),
+    false⟩
+
+/-- The conclusion of an implication, or the expression itself. -/
+def concl : Expr → Expr
+  | .Implies _ b => b
+  | b => b
+
+/-- The quantifier `e` of the input, whose body is a proposition, is lowered to the assumption `e'`
+of a quantifier of the query, over the sorts that the types of its parameters are lowered to, under the guards that
+`guardedParams` gives (`lowerForallG`), where the body is lowered to a Boolean expression that holds where
+it does (`plow`, in the context under the parameters, with the quantifiers of fewer levels). The
+parameters have names that no other variable of the query has. -/
+def lowerForallP (S : LSig) (dt : List (Id × Ty) → (Id → Option Ty) → Id → Option Ty)
+    (M : List (Id × List Ty × Id)) (tys : List (Id × LK × Ty))
+    (ge fe : Ty → Option (Ty × LK)) (D : List Data) (Sq : List Sig) (Γt : List (Id × Ty))
+    (plow : (LetCtx → Expr → Expr → Bool) → LetCtx → Expr → Expr → Bool) :
+    Nat → LetCtx → Expr → Expr → Bool
+  | n + 1, c, .Forall ps b, .PropAssume (.Forall ps' e') (.BooleanLiteral true) =>
+    S.urefs.isEmpty && S.tenv.isEmpty && Inox.FMono.propForm b &&
+      match guardedParams S M tys ge fe (guardCalls 100 (.Forall ps' e')) ps (param_ids ps') with
+      | some (qs', ks, gs) =>
+        let g := guardsE (param_ids qs') gs
+        let b' := if g.isEmpty then e' else concl e'
+        decide (param_ids qs').Nodup && (param_ids qs').all (fun x => (Γt.lookup x).isNone) &&
+          Inox.Lowered.exprEq 1000 (.Forall ps' e') (.Forall qs' (underGuards g b')) &&
+          !Inox.Bridge.hasFnEq D Sq Γt b' && evalShape true b' &&
+          plow (lowerForallP S dt M tys ge fe D Sq Γt plow n) (c.under dt ps (param_ids qs') ks) b b'
+      | none => false
+  | _, _, _, _ => false
+
+/-- Whether the proposition `q`, in the context `c` of the parameters of quantifiers, is lowered to `q'`,
+which holds where `q` does (`plowP`): its Boolean expressions by `lowersCheck`, and its quantifiers by
+`A`. -/
+def plowIn [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (A : LetCtx → Expr → Expr → Bool) (c : LetCtx)
+    (q q' : Expr) : Bool :=
+  let S := L.sig R
+  let Γt := varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query
+  let D := dataOf r
+  let Fk := fun (c : LetCtx) a a' k => R.extEq && fkR S R L false D (sigsR r) Γt c.Γ c.Δ a a' k
+  plowP S (letCtx S D (sigsR r) Γt)
+    (fun c e e' => lowersCheck S 1000 c.Γ e (lamSub L e') .prim || A c e e')
+    (fun c e e' => lowersCheck S 1000 c.Γ e (lamSub L e') .prim)
+    (boolExpr R.funs) (fun _ => false) Fk Fk 1000 c q q'
+
+/-- `lowerForallP` of the quantifiers of the link, whose bodies `plowIn` lowers. -/
+def quantProp [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (c : LetCtx) (e e' : Expr) : Bool :=
+  lowerForallP (L.sig R) (declTy R.program) (lowM R r L) L.tys (L.guardElem R r) (L.freeElem R r) (dataOf r) (sigsR r)
+    (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (plowIn R r L) 5 c e e'
+
 /-- The literal `true`, which the query has under the typing of a variable that nothing else in it
 mentions, or for a quantifier that it needs no instance of. -/
 def trueLit : Expr → Bool
@@ -6557,19 +6799,20 @@ def trueLit : Expr → Bool
 (`plowP`): its Boolean expressions as the other constraints are (`holdsCheck`), its quantifiers
 that hold as those of the first constraint (`lowerQuant`), its negated
 quantifiers at their witnesses (`falseQ`), those that a variable of the query stands for the truth
-of as that variable (`truthVarOf`), and those under bindings, where the constraints of the
-input say nothing of the variables, by `lowersCheck`. -/
-def plowR (R : InputRead) (r : TermSteps) (L : Link) (q q' : Expr) : Bool :=
+of as that variable (`truthVarOf`), those whose bodies are propositions by `quantProp`, and Boolean
+expressions under bindings, where the constraints of the input say nothing of the variables, by
+`lowersCheck`. -/
+def plowR [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (q q' : Expr) : Bool :=
   let S := L.sig R
   let Γt := varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query
   let D := dataOf r
-  let M := if dataLinkCheck R L (linkProgram R r L) L.sortPairs then L.sortPairs else []
+  let M := keptPairs R L (linkProgram R r L) L.sortPairs
   let Fk := fun (c : LetCtx) a a' k => R.extEq && fkR S R L false D (sigsR r) Γt c.Γ c.Δ a a' k
   plowP S (letCtx S D (sigsR r) Γt) (fun c e e' => trueLit e' || if c.top then
         holdsCheck S (boolExpr R.funs) R.sorted (qdOf R r L) (typGuards R L) M (L.ctx R) R.heldFacts (L.wits R)
           L.ω (Link.exs R) 1000 e (lamSub L e') || lowerQuant R r L (lowM R r L) e e' ||
-          truthVarOf R r L e e'
-      else lowersCheck S 1000 c.Γ e (lamSub L e') .prim)
+          truthVarOf R r L e e' || quantProp R r L c e e'
+      else lowersCheck S 1000 c.Γ e (lamSub L e') .prim || quantProp R r L c e e')
     (fun c e e' => lowersCheck S 1000 c.Γ e (lamSub L e') .prim || c.top && truthVarOf R r L e e' ||
       c.top && (Link.exs R).any (exprEq 1000 e) &&
       falseQ S R L D (sigsR r) Γt (typGuards R L) (L.wits R) (L.ω ++ L.ωg) 1000 (L.ctx R) R.declTys e e' &&
@@ -6579,26 +6822,26 @@ def plowR (R : InputRead) (r : TermSteps) (L : Link) (q q' : Expr) : Bool :=
 /-- The expression `q'` of the query is what the proposition `q` of the input is lowered to
 (`plowR`), and it has an equality of function values, or it evaluates to what the proposition does
 (`evalShape`). -/
-def plowTo (R : InputRead) (r : TermSteps) (L : Link) (q q' : Expr) : Bool :=
+def plowTo [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (q q' : Expr) : Bool :=
   (Inox.Bridge.hasFnEq (dataOf r) (sigsR r)
     (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) q' || evalShape true q') &&
   plowR R r L q q'
 
 /-- The expression `q'` of the query is what a proposition of the input is lowered to
 (`plowTo`). -/
-def plowOk (R : InputRead) (r : TermSteps) (L : Link) (q' : Expr) : Bool :=
+def plowOk [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (q' : Expr) : Bool :=
   R.queryProps.any fun q => Inox.PropRead.isPropE q && plowTo R r L q q'
 
 /-- The expression `q'` of the query says what follows from the truth of the quantifier `e`, which
 the variable `y` stands for: where `y` is true, what `e` is lowered to (`lowerQuant`), or where `y`
 is false, what the negation of `e` entails (`holdsCheck`), such as the negation of the body of `e`
 at a counterexample, or what they are lowered to as propositions (`plowTo`). -/
-def truthDef (R : InputRead) (r : TermSteps) (L : Link) (y : Id) (e q' : Expr) : Bool :=
+def truthDef [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (y : Id) (e q' : Expr) : Bool :=
   match q' with
   | .Implies (.Variable z) q1 => z == y &&
     (lowerQuant R r L (lowM R r L) e q1 || plowTo R r L e q1)
   | .Implies (.Not (.Variable z)) q1 => z == y &&
-    let M := if dataLinkCheck R L (linkProgram R r L) L.sortPairs then L.sortPairs else []
+    let M := keptPairs R L (linkProgram R r L) L.sortPairs
     (holdsCheck (L.sig R) (boolExpr R.funs) R.sorted (qdOf R r L) (typGuards R L) M (L.ctx R) R.heldFacts (L.wits R)
       L.ω (Link.exs R) 1000 (.PropNot e) (lamSub L q1) ||
       plowTo R r L (.PropNot e) q1)
@@ -6628,7 +6871,7 @@ def truthPos (r : TermSteps) (y : Id) : Bool :=
 variable of the query stands for (`truthDef`). Either the quantifier holds or fails where the
 constraints of the input hold, or the variable has the value for which `q'` says something only
 where the quantifier holds, or only where it fails (`truthPos`). -/
-def truthDefOk (R : InputRead) (r : TermSteps) (L : Link) (q' : Expr) : Bool :=
+def truthDefOk [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (q' : Expr) : Bool :=
   match condVar q' with
   | some y => match L.truth R r y with
     | some e => (R.dets.any (exprEq 1000 e) || truthPos r y == condPos q') && truthDef R r L y e q'
@@ -6637,7 +6880,7 @@ def truthDefOk (R : InputRead) (r : TermSteps) (L : Link) (q' : Expr) : Bool :=
 
 /-- The link with the variables of the query that stand for the truth of quantifiers of the input:
 each with a quantifier that all that the query says of its variable follows from (`truthDefOk`). -/
-def Link.withTruths (L : Link) (R : InputRead) (r : TermSteps) : Link :=
+def Link.withTruths [ByResults] (L : Link) (R : InputRead) (r : TermSteps) : Link :=
   let Qt := queryOf r.tuples (appIds r) r.query
   let ys := (Qt.filterMap condVar).eraseDups.filter fun y => (L.pre y).isNone
   if ys.isEmpty then L else
@@ -6699,16 +6942,29 @@ def strippedOk (R : InputRead) (L : Link) (Γs : List (Id × Ty)) (ok : Expr →
     Bool :=
   (List.range (max 1 (guardDepth 101 q'))).any fun k => ok (guardStrip (fun e => typedAsm R L Γs (iteTrue e)) (k + 1) q')
 
+/-- The expression `e` is a Boolean variable of the query that nothing gives a value, and that the
+model of the query makes true: it is matched with no variable of the input, witnesses nothing, stands for
+the truth of no quantifier (`Link.truth`), and the query doesn't have its negation (`negated`). The
+query has such a variable for whether a type has a value. -/
+def freeTrue (R : InputRead) (r : TermSteps) (L : Link) (Γs : List (Id × Ty)) : Expr → Bool
+  | .Variable y => L.pre y == none && ((L.wkeys R).lookup y).isNone &&
+    (Γs.lookup y matches some .BooleanType) && (L.truth R r y).isNone &&
+      !negated (queryOf r.tuples (appIds r) r.query) y
+  | _ => false
+
 /-- The conditions of the assumptions anywhere in the expression `q'` of the query, outside its
-binders, that `typedAsm` says hold. -/
-def heldConds (R : InputRead) (L : Link) (Γs : List (Id × Ty)) (q' : Expr) : List Expr :=
-  (asmConds 100 q').filter fun e => typedAsm R L Γs (iteTrue e)
+binders, that `typedAsm` says hold, and the premises of implications that do (`freeTrue`). -/
+def heldConds (R : InputRead) (r : TermSteps) (L : Link) (Γs : List (Id × Ty)) (q' : Expr) :
+    List Expr :=
+  ((asmConds 100 q').filter fun e => typedAsm R L Γs (iteTrue e)) ++
+    (impConds 100 q').filter (freeTrue R r L Γs)
 
 /-- The expression `q'` of the query, which has no equality of function values, is accepted by `ok`
-without its assumptions of typings of the variables (`heldConds`), wherever they are. -/
+without its assumptions of typings of the variables, nor its premises that hold (`heldConds`), wherever
+they are. -/
 def droppedOk (R : InputRead) (r : TermSteps) (L : Link) (Γs : List (Id × Ty)) (ok : Expr → Bool)
     (q' : Expr) : Bool :=
-  let gs := heldConds R L Γs q'
+  let gs := heldConds R r L Γs q'
   !gs.isEmpty && !Inox.Bridge.hasFnEq (dataOf r) (sigsR r) Γs (dropG gs 100 q') && ok (dropG gs 100 q')
 
 /-- The ways an expression `q'` of the query may come from the input that `linkCheckAt` accepts:
@@ -6717,13 +6973,13 @@ a conjunct that a constraint entails (`holdsCheck`, `letsCheck`), a proposition 
 follows from the truth of a quantifier (`truthDefOk`), or the conjunct that the constraints are lowered to under
 assumptions of the typings of the variables (`typedAsmsOk`, `strippedOk`, `droppedOk`), or a conjunct that a
 constraint entails, what a proposition is lowered to or `true`, under such assumptions. -/
-def qArms (R : InputRead) (r : TermSteps) (L : Link) (q' : Expr) : Bool :=
+def qArms [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (q' : Expr) : Bool :=
   let S := L.sig R
   let Γ := L.ctx R
   let Γt := varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query
   let Qt := queryOf r.tuples (appIds r) r.query
   let W := L.wkeys R
-  let M := if dataLinkCheck R L (linkProgram R r L) L.sortPairs then L.sortPairs else []
+  let M := keptPairs R L (linkProgram R r L) L.sortPairs
   truthDefOk R r L q' || lowerOk R L (lowM R r L) q' || litOk L W Γt Qt q' ||
     (R.finals.any fun q =>
       holdsCheck S (boolExpr R.funs) R.sorted (qdOf R r L) (typGuards R L) M Γ R.heldFacts (L.wits R) L.ω (Link.exs R) 1000 q (lamSub L q') ||
@@ -6768,7 +7024,7 @@ def linkCheckWith (qOk : Expr → Bool) (R : InputRead) (r : TermSteps) (L : Lin
   let Qt := queryOf r.tuples (appIds r) r.query
   let D := dataOf r
   let W := L.wkeys R
-  let M := if dataLinkCheck R L (linkProgram R r L) L.sortPairs then L.sortPairs else []
+  let M := keptPairs R L (linkProgram R r L) L.sortPairs
   dataLinkCheck R L (linkProgram R r L) M &&
   ((freeSigs r).zip (freeBodies R r L)).all (fun (s, b) => (!s.safe || safeFree r L s b) &&
     if s.fail then failSigOk r L s else
@@ -6857,7 +7113,7 @@ def linkCheckWith (qOk : Expr → Bool) (R : InputRead) (r : TermSteps) (L : Lin
 
 /-- `linkCheckWith` where each expression of the query comes from the input in one of the ways
 of `qArms`. -/
-def linkCheckAt (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
+def linkCheckAt [ByResults] (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
   linkCheckWith (qArms R r L) R r L
 
 /-- `linkCheckWith` is monotone in the ways it accepts expressions of the query. -/
@@ -6909,17 +7165,13 @@ def Link.sideFn (L : Link) (y : Id) : Option Id :=
 /-- The constant `c` names the closures of the lambda `e`, with the lets around it, of the kind
 `k` (`LSig.NamesLam`). -/
 def sideLam (S : LSig) (c : Id) (e : Expr) (k : LK) : Bool :=
-  (S.lams c).any fun (ps0, b0, k0) => k0.eqB k &&
-    ((ps0, b0) :: S.lamRens c).any fun q => exprEq 10000 (letsE (S.lamDefs c) (.Lambda q.1 q.2)) e
+  (S.lamOf c e).any (·.eqB k)
 
 theorem sideLam_spec {S : LSig} {c : Id} {e : Expr} {k : LK} (h : sideLam S c e k = true) :
-    ∃ ps b, S.NamesLam c ps b k ∧ e = letsE (S.lamDefs c) (.Lambda ps b) := by
-  obtain ⟨⟨ps0, b0, k0⟩, hl, h1⟩ := (Option.any_eq_true _ _).mp h
-  simp only [Bool.and_eq_true] at h1
-  obtain ⟨hk, h2⟩ := h1
+    S.NamesLam c e k := by
+  obtain ⟨k0, hl, hk⟩ := (Option.any_eq_true _ _).mp h
   obtain rfl := LK.eqB_eq _ _ hk
-  obtain ⟨⟨ps, b⟩, hm, he⟩ := List.any_eq_true.mp h2
-  exact ⟨ps, b, ⟨ps0, b0, hl, by simpa using hm⟩, (exprEq_eq _ _ _ he).symm⟩
+  exact LSig.lamOf_spec hl
 
 /-- The closure of the variable `y` of the query, to which the expression `e` is lowered at the
 dispatcher `h`, has the code of the value of `e`: where the query quantifies over the function values
@@ -6940,21 +7192,34 @@ def sideLow (R : InputRead) (r : TermSteps) (L : Link) (h : Id) (n : Nat) (e : E
   fnVarOk R L (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) y && sideCode R L h n e y &&
     lowersCheck (L.sig R) 1000 (L.ctx R) e (lamSub L (.Variable y)) (.fn h n)
 
+/-- The graph answers the applications of function values of the result type `U` with values of the
+type `T'` of Logos: they are lowered as `resOk` says, or they are the codes of function values. -/
+def Link.ansTy (L : Link) (R : InputRead) (r : TermSteps) (U T' : Ty) : Bool :=
+  resOk (dataOf r) L.μ L.τ L.τs (L.ds R) R.fo U T' ||
+    ((T' matches .IntegerType) && (U matches .FunctionType _ _) && (fnRes L.fg U).isNone)
+
+/-- The results of the kind `k` and the type `U` of the input, of the type `T'` of Logos, are of one
+class where they are lowered to one SMT value: the semantics compares them as the query does, or the
+classes are known from the lowerings. -/
+def Link.injTy (L : Link) (R : InputRead) (r : TermSteps) (k : LK) (U T' : Ty) : Bool :=
+  let S := L.sig R
+  R.extEq && eqTyCheck (dataOf r) T' &&
+    (eqLK S.eqSorts S.clSorts k && foTy R.sorts (foSorts R.ctors R.sorts) U ||
+      (L.plainSorts R).all (plainSort R.ctors R.sorts (L.plainSorts R) (L.ins R)) && L.classOk R k U)
+
 /-- A witness whose definition is a step, whose variables `a` and `b` two expressions `f` and `g` of
 the input are lowered to (`sideLow`), and whose arguments the link reads from variables of the input
 whose values are arguments where the applications of `f` and `g` differ if `f` and `g` do
 (`Link.dw`): `a` and `b` are the closures that apply `f` and `g` through one function of the graph,
-of parameters of the kinds of the arguments and of results of one kind whose equality the lowering
-keeps (`eqLK`), lowered to values of a type that the query compares (`eqTyCheck`). -/
+of parameters of the kinds of the arguments and of results whose classes are known from their SMT
+values (`Link.injTy`). -/
 def witFOk (R : InputRead) (r : TermSteps) (L : Link) (w : WitF) : Bool :=
   let S := L.sig R
-  let D := dataOf r
   match L.sideFn w.2.2.1.1 with
   | some h =>
     match S.apps h, L.appTy R h with
     | some (ks, k), some (.FunctionType Ts U) =>
-      eqLK S.eqSorts S.clSorts k && eqTyCheck D w.2.1.ret &&
-        resOk D L.μ L.τ L.τs (L.ds R) R.fo U w.2.1.ret &&
+      L.injTy R r k (erase U) w.2.1.ret && L.ansTy R r U w.2.1.ret &&
         witArgsOk (L.ctx R) ks (w.2.2.2.2.map Prod.fst) &&
         L.dw.any fun p => p.2.2.1 == w.2.2.2.2.map Prod.fst &&
           tyEq 100 (erase p.2.2.2) (erase (.FunctionType Ts U)) &&
@@ -6962,12 +7227,42 @@ def witFOk (R : InputRead) (r : TermSteps) (L : Link) (w : WitF) : Bool :=
     | _, _ => false
   | none => false
 
+/-- The variable `y` of the query has the code of the value of the expression `e` of the input that is
+lowered to it, at the type of the function values that `h` applies: where the query quantifies over
+the function values of this type (`Link.qf`), an integer that is no code stands for one of them too,
+and `y` is the variable of the query for a variable of the input. -/
+def codeLow (R : InputRead) (r : TermSteps) (L : Link) (h : Id) (e : Expr) (y : Id) : Bool :=
+  lowersCheck (L.sig R) 1000 (L.ctx R) e (lamSub L (.Variable y)) (.code h) &&
+    (!L.qfTy (erase ((L.appTy R h).getD .UnitType)) || match e with
+      | .Variable x => L.pre y == some x && L.ψ.lookup x == some h &&
+        ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup y).isSome &&
+        (R.vars.lookup x).any isFunArrow
+      | _ => false)
+
+/-- A witness of codes of function values (`witFOk`): its definition applies the codes of the
+function values of two expressions of the input, that the variables `a` and `b` of the query have
+(`codeLow`), through a function that the link lowers the applications of the function values of
+their type to. -/
+def witCOk (R : InputRead) (r : TermSteps) (L : Link) (w : WitF) : Bool :=
+  let S := L.sig R
+  let h := w.2.1.name
+  match S.apps h, L.appTy R h with
+  | some (ks, k), some (.FunctionType Ts U) =>
+    L.injTy R r k (erase U) w.2.1.ret && L.ansTy R r U w.2.1.ret &&
+      witArgsOk (L.ctx R) ks (w.2.2.2.2.map Prod.fst) &&
+      L.dw.any fun p => p.2.2.1 == w.2.2.2.2.map Prod.fst &&
+        tyEq 100 (erase p.2.2.2) (erase (.FunctionType Ts U)) &&
+        codeLow R r L h p.1 w.2.2.1.1 && codeLow R r L h p.2.1 w.2.2.2.1.1
+  | _, _ => false
+
 /-- The check takes the witnesses of the reached calls that two function values differ, at the link
-`L` (`witFOk`). -/
+`L` (`witFOk`, `witCOk`). -/
 def witsAt (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
   let Γt := varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query
-  ((witFsOf r (dataOf r) (sigsR r) Γt).filter (·.1.fail)).all (witFOk R r L) &&
-    (witTsOf r (dataOf r) (sigsR r) Γt).all fun w => R.total && witFOk R r L w
+  ((witFsC r (dataOf r) (sigsR r) Γt).all fun w => if w.2.1.app then witFOk R r L w else
+    L.nf.contains (w.1.name, w.2.1.name) && witCOk R r L w) &&
+  (witTsOf r (dataOf r) (sigsR r) Γt).all fun w => R.total &&
+    if w.2.1.app then witFOk R r L w else witCOk R r L w
 
 /-- Whether the reached calls read the witnesses that two function values differ (`wit`): where
 the check takes each, at the link and at the link with
@@ -7016,7 +7311,7 @@ theorem withRefs_ur {R : InputRead} {r : TermSteps} (L : Link) :
 
 /-- `linkCheckAt` of the link `L`, or of it where the lowering assumes the refinements of results
 of calls (`Link.withRefs`), which universal quantifiers can't be lowered with. -/
-def linkCheck (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
+def linkCheck [ByResults] (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
   linkCheckAt R r { L with ur := [] } || (!(L.refsOf R).isEmpty && linkCheckAt R r (L.withRefs R r))
 
 /-- The arguments of the calls of the function `g` of one parameter in the conditions of the
@@ -7033,7 +7328,9 @@ def callArgs (g : Id) : Nat → Expr → List Expr
 
 /-- The link with types for the typing symbols of the query whose names give no type, or one that
 mentions variables: that of a path of the input, or of a witness, whose lowering the query calls
-the symbol at (`pathTypedAsm`, `witTypedAsm`, `depTypedAsm`). -/
+the symbol at (`pathTypedAsm`, `witTypedAsm`, `depTypedAsm`), or, where there is none, the type of
+the name, as it is where it mentions variables of the input only, which then have the values that the
+input gives them (`Link.tysD`). -/
 def Link.withPathTys (L : Link) (checked : Checked) (R : InputRead) (r : TermSteps) : Link :=
   let Qt := queryOf r.tuples (appIds r) r.query
   let kindAt (T : Ty) : LK := match wrapTy L.τ T with
@@ -7052,12 +7349,14 @@ def Link.withPathTys (L : Link) (checked : Checked) (R : InputRead) (r : TermSte
           (depTy R 1000 p).map fun t => (kindOf p t.1, t.1, t.2)) <|>
         ((L.wkeys R).filter fun (y, T) => adtWitOk R L y && closedIn 100 [] T).findSome? fun (y, T) =>
           (pathsTo (R.only y T) L (L.sig R) (L.witCtx R y T) 1000 e).findSome? fun p =>
-            (pathTy (R.only y T) 1000 p).map fun T => (kindAt T, T, ([] : List (Id × Expr)))).map (g, ·)
+            (depTy (R.only y T) 1000 p).map fun t => (kindAt t.1, t.1, t.2)).map (g, ·)
   let found := found.filter fun t => tysCheck R r L (t.1, t.2.1, t.2.2.1)
   let (tys, tysD) := found.partition fun t => closedIn 100 [] t.2.2.1
+  let (inp, named) := (L.tys.filter fun t => !found.any (·.1 == t.1)).partition fun t =>
+    !closedIn 100 [] t.2.2 && closedIn 100 (R.vars.map Prod.fst) t.2.2
   { L with
-    tys := L.tys.filter (fun t => !found.any (·.1 == t.1)) ++ tys.map fun t => (t.1, t.2.1, t.2.2.1)
-    tysD }
+    tys := named ++ tys.map fun t => (t.1, t.2.1, t.2.2.1)
+    tysD := tysD ++ inp.map fun t => (t.1, t.2.1, t.2.2, []) }
 
 /-- The link with the types of the query of the parameters of the typing symbols of the types of
 `Link.decDeep`, where they are of `deepSort` (`Link.symTy`). -/
@@ -7088,7 +7387,7 @@ for the typing symbols whose names give none (`Link.withPathTys`), with the vari
 truth of quantifiers (`Link.withTruths`), and with types of the query for the typing symbols of the
 types of sets, maps and tuples that hold function values (`Link.withDeepTys`). The fields that no
 function applies have that of their type (`Link.withFieldApps`) where the link links with it. -/
-def Link.choose (certificate : Sexp) (checked : Checked) (R : InputRead) (r : TermSteps) : Link :=
+def Link.choose [ByResults] (certificate : Sexp) (checked : Checked) (R : InputRead) (r : TermSteps) : Link :=
   let L := (((Link.chooseWith certificate checked R r true).withPathTys checked R r).withTruths R
     r).withDeepTys R r
   let F := L.withFieldApps R

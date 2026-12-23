@@ -1,6 +1,11 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Lowered.RepK
-import Inox.Lowered.Transport
+module
+
+public import Inox.Lowered.RepK
+public import Inox.Lowered.Transport
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # The lowering of quotients to representatives keeps the comparisons of values
@@ -29,11 +34,10 @@ def repCodes (code : Int → Option (Value → Prop))
 
 /-- The representatives `rep` of the values of the quotients of `Ps`: the constructions of the other
 datatypes are read as they are (`own`), those of quotients as constructions of the same kind
-(`has`), which `P` compares as `Ps` compares the values (`eq`); and `Ps` compares any two values of
-the quotients in the datatypes of `E`, whose equality is kept (`ns`). The function values of the
-kinds of codes are closures (`clo`). -/
+(`has`), which `P` compares as `Ps` compares the values (`eq`). The function values of the kinds of
+codes are closures (`clo`). -/
 structure RepsOk (O : Oracle) (Ps P : Program) (T : Id → List Ty → Option (Id × List LK))
-    (Cd : Vals) (E : Id → Bool) (rep : Id → List Ty → List Value → List Value) : Prop where
+    (Cd : Vals) (rep : Id → List Ty → List Value → List Value) : Prop where
   own : ∀ {c : Id}, sort_equality Ps c = none → ∀ tps vs, rep c tps vs = vs
   has : ∀ {c s : Id} {tps : List Ty} {ks : List LK} {vs : List Value},
     sort_equality Ps c ≠ none → T c tps = some (s, ks) → Has T Cd (.data s) (.ADTV c tps vs) →
@@ -42,9 +46,6 @@ structure RepsOk (O : Oracle) (Ps P : Program) (T : Id → List Ty → Option (I
     sort_equality Ps c ≠ none → Has T Cd (.data s) (.ADTV c tps vs) → Has T Cd (.data s) b →
       RepV rep (.ADTV c tps vs) x → RepV rep b y → O.value_eq Ps n (.ADTV c tps vs) b = .Ok r →
         O.value_eq P n x y = .Ok r
-  ns : ∀ {c s : Id} {tps : List Ty} {vs : List Value} {b : Value} {n : Int}, E s = true →
-    sort_equality Ps c ≠ none → Has T Cd (.data s) (.ADTV c tps vs) → Has T Cd (.data s) b →
-      O.value_eq Ps n (.ADTV c tps vs) b ≠ .Stuck
   clo : ∀ {g : Id} {v : Value}, Cd g v → ∃ ps b env, v = .ClosureV ps b env
 
 section Lists
@@ -109,7 +110,7 @@ variable {O : Oracle} {Ps P : Program} {T : Id → List Ty → Option (Id × Lis
 
 mutual
 /-- A value with its representatives is of the kind of the value. -/
-theorem has_repV (hR : RepsOk O Ps P T Cd E rep) : ∀ {v w : Value} {k : LK}, RepV rep v w →
+theorem has_repV (hR : RepsOk O Ps P T Cd rep) : ∀ {v w : Value} {k : LK}, RepV rep v w →
     Has T Cd k v → Has T ⟨Cd.code, fun _ => True⟩ k w
   | _, _, _, _, .any _ => .any _
   | _, _, _, .leaf hl, h => by
@@ -168,19 +169,19 @@ theorem has_repV (hR : RepsOk O Ps P T Cd E rep) : ∀ {v w : Value} {k : LK}, R
       have := has_repVE hR hs fun a b hm => ⟨hk a b hm, hw a b hm⟩
       exact .mmap (fun a b hm => (this a b hm).1) (fun a b hm => (this a b hm).2) (has_repV hR hd h)
         hA hB (repVs_distinct (repVE_keys hs) hn)
-theorem has_repVs (hR : RepsOk O Ps P T Cd E rep) : ∀ {vs ws : List Value} {ks : List LK},
+theorem has_repVs (hR : RepsOk O Ps P T Cd rep) : ∀ {vs ws : List Value} {ks : List LK},
     RepVs rep vs ws → Has T Cd (.tuple ks) (.TupleV vs) →
       Has T ⟨Cd.code, fun _ => True⟩ (.tuple ks) (.TupleV ws)
   | _, _, _, .nil, h => by cases h; exact .tupleNil
   | _, _, _, .cons hv hs, h => by
     cases h with
     | tupleCons h1 h2 => exact .tupleCons (has_repV hR hv h1) (has_repVs hR hs h2)
-theorem has_repVs_all (hR : RepsOk O Ps P T Cd E rep) : ∀ {vs ws : List Value} {k : LK},
+theorem has_repVs_all (hR : RepsOk O Ps P T Cd rep) : ∀ {vs ws : List Value} {k : LK},
     RepVs rep vs ws → (∀ v ∈ vs, Has T Cd k v) → ∀ w ∈ ws, Has T ⟨Cd.code, fun _ => True⟩ k w
   | _, _, _, .nil, _, _, hw => by cases hw
   | _, _, _, .cons hv _, h, _, .head _ => has_repV hR hv (h _ (.head _))
   | _, _, _, .cons _ hs, h, w, .tail _ hw => has_repVs_all hR hs (fun v hv => h v (.tail _ hv)) w hw
-theorem has_repVE (hR : RepsOk O Ps P T Cd E rep) : ∀ {xs ys : List MapEntry} {k w : LK},
+theorem has_repVE (hR : RepsOk O Ps P T Cd rep) : ∀ {xs ys : List MapEntry} {k w : LK},
     RepVE rep xs ys → (∀ a b, MapEntry.MapEntry a b ∈ xs → Has T Cd k a ∧ Has T Cd w b) →
       ∀ a b, MapEntry.MapEntry a b ∈ ys → Has T ⟨Cd.code, fun _ => True⟩ k a ∧
         Has T ⟨Cd.code, fun _ => True⟩ w b
@@ -241,7 +242,7 @@ theorem CmpAt.values (hO : O.Sound) (hN : CmpAt O Ps P T Cd E F rep n N) {r : Bo
 
 /-- `P` compares the representatives of values of the kinds of `clK` as `Ps` compares the values. -/
 theorem value_eq_rep (hO : O.Sound) (hE : ElCtors E T) (hF : ClCtors E F T)
-    (hne : ∀ c, sort_equality P c = none) (hR : RepsOk O Ps P T Cd E rep) (n : Int) :
+    (hne : ∀ c, sort_equality P c = none) (hR : RepsOk O Ps P T Cd rep) (n : Int) :
     ∀ N : Nat, CmpAt O Ps P T Cd E F rep n N
   | 0 => fun h => absurd h (Nat.not_lt_zero _)
   | N + 1 => by
@@ -376,140 +377,11 @@ theorem value_eq_rep (hO : O.Sound) (hE : ElCtors E T) (hF : ClCtors E F T)
       | false => exact h
       | true => exact same_entries_to hO hR hW hx hd hy he hy (by simpa using h)
 
-theorem values_ns (hO : O.Sound) {D : LK → Value → Prop} {ks0 : List LK}
-    (h : ∀ k ∈ ks0, ∀ a b, D k a → D k b → O.value_eq Ps n a b ≠ .Stuck) :
-    ∀ {ks : List LK} {xs ys : List Value}, (∀ k ∈ ks, k ∈ ks0) →
-      (∀ k x, Has T Cd k x → (x ∈ xs ∨ x ∈ ys) → D k x) → Has T Cd (.tuple ks) (.TupleV xs) →
-        Has T Cd (.tuple ks) (.TupleV ys) → O.values_eq Ps n xs ys ≠ .Stuck
-  | [], _, _, _, _, .tupleNil, .tupleNil => by rw [hO.values_eq]; simp
-  | k :: ks, x :: xs, y :: ys, hk, hd, .tupleCons h1 h2, .tupleCons g1 g2 => by
-    rw [hO.values_eq]
-    dsimp only
-    have h0 := h k (hk k (.head _)) x y (hd k x h1 (.inl (.head _))) (hd k y g1 (.inr (.head _)))
-    cases e : O.value_eq Ps n x y with
-    | Stuck => exact absurd e h0
-    | OutOfFuel => simp
-    | Ok s =>
-      cases s with
-      | false => simp
-      | true =>
-        simpa using values_ns hO h (fun k h => hk k (.tail _ h)) (fun k x hx hm => hd k x hx
-          (hm.imp (.tail _) (.tail _))) h2 g2
-
-theorem elKs_mem : ∀ {ks : List LK}, elKs E ks = true → ∀ k ∈ ks, elK E k = true
-  | _ :: _, h, _, .head _ => by simp only [elKs, Bool.and_eq_true] at h; exact h.1
-  | _ :: _, h, _, .tail _ hk => by
-    simp only [elKs, Bool.and_eq_true] at h; exact elKs_mem h.2 _ hk
-
-/-- The input compares any two values of a kind of `elK`. -/
-theorem value_eq_ns (hO : O.Sound) (hE : ElCtors E T) (hR : RepsOk O Ps P T Cd E rep) :
-    ∀ (N : Nat) {k : LK} {a b : Value}, sizeOf a < N → sizeOf b < N → elK E k = true →
-      Has T Cd k a → Has T Cd k b → O.value_eq Ps n a b ≠ .Stuck
-  | 0, _, _, _, h, _, _, _, _ => absurd h (Nat.not_lt_zero _)
-  | N + 1, k, a, b, sa, sb, hk, ha, hb => by
-    have ih : ∀ {k : LK} {a b : Value}, sizeOf a < N → sizeOf b < N → elK E k = true →
-        Has T Cd k a → Has T Cd k b → O.value_eq Ps n a b ≠ .Stuck := value_eq_ns hO hE hR N
-    have hv : ∀ {ks : List LK} {xs ys : List Value}, elKs E ks = true → (∀ x ∈ xs, sizeOf x < N) →
-        (∀ y ∈ ys, sizeOf y < N) → Has T Cd (.tuple ks) (.TupleV xs) →
-          Has T Cd (.tuple ks) (.TupleV ys) → O.values_eq Ps n xs ys ≠ .Stuck := fun hk sx sy h1 h2 =>
-      values_ns hO (D := fun k v => sizeOf v < N ∧ Has T Cd k v)
-        (fun k hm a b ha hb => ih ha.1 hb.1 (elKs_mem hk k hm) ha.2 hb.2) (fun _ h => h)
-        (fun k x hx hm => ⟨hm.elim (sx x) (sy x), hx⟩) h1 h2
-    cases ha with
-    | any | prim | fn | tupd | code => simp [elK] at hk
-    | int | bool | bv | char | unit | real | sbv | fp | rm | str | wrap =>
-      cases hb; rw [hO.value_eq]; simp
-    | tupleNil => cases hb; rw [hO.value_eq]; exact hv hk (by simp) (by simp) .tupleNil .tupleNil
-    | tupleCons h1 h2 =>
-      cases hb with
-      | tupleCons g1 g2 =>
-      rw [hO.value_eq]
-      simp only [Value.TupleV.sizeOf_spec] at sa sb
-      exact hv hk (fun v hv => by have := size_mem hv; omega)
-        (fun v hv => by have := size_mem hv; omega) (.tupleCons h1 h2) (.tupleCons g1 g2)
-    | @data s c tps ks vs hc hvs hd =>
-      by_cases hq : sort_equality Ps c = none
-      swap
-      · exact hR.ns hk hq (.data hc hvs hd) hb
-      cases hb with
-      | @data _ c' tps' ks' us hc' hus hd' =>
-      rw [hO.value_eq]
-      dsimp only
-      rw [hq]
-      dsimp only
-      split
-      · next e =>
-        subst e
-        obtain rfl := hE.1 hc hc'
-        cases hc.symm.trans hc'
-        simp only [Value.ADTV.sizeOf_spec] at sa sb
-        exact hv (hE.2 _ _ _ _ hc hk) (fun v hv => by have := size_mem hv; omega)
-          (fun v hv => by have := size_mem hv; omega) hvs hus
-      · simp
-    | @mset e A A' xs h1 _ _ =>
-      cases hb with
-      | @mset _ _ B' ys g1 _ _ =>
-      simp only [Value.SetV.sizeOf_spec] at sa sb
-      have hc : ∀ x ∈ xs, ∀ y ∈ ys, O.value_eq Ps n x y ≠ .Stuck ∧ O.value_eq Ps n y x ≠ .Stuck :=
-        fun x hx y hy => by
-          have := size_mem hx; have := size_mem hy
-          exact ⟨ih (k := e) (by omega) (by omega) hk (h1 x hx) (g1 y hy),
-            ih (k := e) (by omega) (by omega) hk (g1 y hy) (h1 x hx)⟩
-      have s1 := subset_ns hO (xs := xs) (ys := ys) (P := Ps) (n := n) fun x hx y hy => (hc x hx y hy).2
-      have s2 := subset_ns hO (xs := ys) (ys := xs) (P := Ps) (n := n) fun y hy x hx => (hc x hx y hy).1
-      rw [hO.value_eq]
-      dsimp only
-      cases e1 : O.subset Ps n xs ys with
-      | Stuck => exact absurd e1 s1
-      | OutOfFuel => simp
-      | Ok s => cases s <;> simp [s2]
-    | @mmap kk w A B A' B' xs d h1 h2 h3 _ _ _ =>
-      cases hb with
-      | @mmap _ _ _ _ _ _ ys e g1 g2 g3 _ _ _ =>
-      simp only [elK, Bool.and_eq_true] at hk
-      simp only [Value.MapV.sizeOf_spec] at sa sb
-      have hw : ∀ u v, (u = d ∨ ∃ a, MapEntry.MapEntry a u ∈ xs) →
-          (v = e ∨ ∃ a, MapEntry.MapEntry a v ∈ ys) → O.value_eq Ps n u v ≠ .Stuck := by
-        intro u v hu hv
-        have su : sizeOf u < N ∧ Has T Cd w u := by
-          rcases hu with rfl | ⟨a, hm⟩
-          · exact ⟨by omega, h3⟩
-          · have := size_entry hm; exact ⟨by omega, h2 _ _ hm⟩
-        have sv : sizeOf v < N ∧ Has T Cd w v := by
-          rcases hv with rfl | ⟨a, hm⟩
-          · exact ⟨by omega, g3⟩
-          · have := size_entry hm; exact ⟨by omega, g2 _ _ hm⟩
-        exact ih su.1 sv.1 hk.2 su.2 sv.2
-      have hkeys : ∀ {a b : Value}, MapEntry.MapEntry a b ∈ xs ∨ MapEntry.MapEntry a b ∈ ys →
-          sizeOf a < N ∧ Has T Cd kk a := by
-        rintro a b (hm | hm)
-        · have := size_entry hm; exact ⟨by omega, h1 _ _ hm⟩
-        · have := size_entry hm; exact ⟨by omega, g1 _ _ hm⟩
-      have s1 := same_entries_ns hO hw (ks := xs) fun k w hm a b h =>
-        ih (hkeys h).1 (hkeys (.inl hm)).1 hk.1 (hkeys h).2 (hkeys (.inl hm)).2
-      have s2 := same_entries_ns hO hw (ks := ys) fun k w hm a b h =>
-        ih (hkeys h).1 (hkeys (.inr hm)).1 hk.1 (hkeys h).2 (hkeys (.inr hm)).2
-      have s0 := hw d e (.inl rfl) (.inl rfl)
-      rw [hO.value_eq]
-      dsimp only
-      cases e1 : O.value_eq Ps n d e with
-      | Stuck => exact absurd e1 s0
-      | OutOfFuel => simp
-      | Ok s =>
-      cases s with
-      | false => simp
-      | true =>
-      simp only [dite_true]
-      cases e2 : O.same_entries Ps n xs xs d ys e with
-      | Stuck => exact absurd e2 s1
-      | OutOfFuel => simp
-      | Ok s => cases s <;> simp [s2]
-
 /-! ## The lowering keeps the comparisons -/
 
 /-- The relation of values to their representatives, at a kind. -/
 theorem eqTo_rep (hO : O.Sound) (hE : ElCtors E T) (hF : ClCtors E F T)
-    (hne : ∀ c, sort_equality P c = none) (hR : RepsOk O Ps P T Cd E rep) {k : LK}
+    (hne : ∀ c, sort_equality P c = none) (hR : RepsOk O Ps P T Cd rep) {k : LK}
     (hk : clK E F k = true) : EqTo O Ps P n fun v w => Has T Cd k v ∧ RepV rep v w := by
   intro a a' b b' r ⟨ha, ra⟩ ⟨hb, rb⟩ h
   exact value_eq_rep hO hE hF hne hR n (max (sizeOf a) (sizeOf b) + 1) (by omega) (by omega) hk
@@ -529,15 +401,19 @@ theorem map_rep {A B : Option Ty} {kk w : LK} {A1 B1 : Ty} {xs : List MapEntry} 
       exact ⟨_, _, rfl, pwe_of_repVE r fun a b hm => ⟨h1 a b hm, h2 a b hm⟩, h3, rd⟩
 
 /-- The lowering of the values of quotients to their representatives keeps the comparisons of
-values, where the input finds two values equal when they have the same representatives. -/
+values, where the input finds two values equal when they have the same representatives, and the
+equalities of the quotients return (`hown`). -/
 theorem keepsEq_reps (hO : O.Sound)
     (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d)
     (hE : ElCtors E K.kinds) (hF : ClCtors E F K.kinds) (hne : ∀ c, sort_equality P c = none)
-    (hR : RepsOk O Ps P K.kinds Cd E C.rep) : KeepsEq O Ps P K.kinds Cd K C CT E F := by
+    (hR : RepsOk O Ps P K.kinds Cd C.rep) (hown : OwnHalts O Ps K.kinds Cd F) :
+    KeepsEq O Ps P K.kinds Cd K C CT E F := by
   have hs : ∀ {G : Id → Bool}, NoOwnEq G K.kinds P := fun c _ _ _ _ _ => hne c
   have hq : ∀ {k n}, clK E F k = true →
       EqTo O Ps P n fun v w => Has K.kinds Cd k v ∧ RepV C.rep v w := eqTo_rep hO hE hF hne hR
-  refine ⟨fun {k} hk => ⟨?_, ?_, ?_, ?_⟩, ?_, ?_, ?_, ?_⟩
+  have hH := eqHalts_of hO hE hF hown hR.clo
+  refine ⟨fun {k} hk => ⟨?_, ?_, ?_, ?_⟩, ?_, ?_, ?_, fun hk ha hb => veq_ns hO (hH.el hk ha hb),
+    fun hk ca cb ha hb => veq_ns hO (hH.free hk ca cb ha hb)⟩
   · rintro n x x' y y' r ⟨hx, rx⟩ ⟨hy, ry⟩ h
     obtain ⟨u, ru, hu⟩ := vk_rep.mp rx
     obtain ⟨v, rv, hv⟩ := vk_rep.mp ry
@@ -611,8 +487,6 @@ theorem keepsEq_reps (hO : O.Sound)
     | mmap _ _ h3 hA hB hn =>
       exact .mmap (fun a b h => (r2 a b h).1) (fun a b h => (r2 a b h).2) h3 hA hB
         (map_take_pd hO.toSoundRest (map_without_pd hn h1) h2)
-  · intro k a b fuel hk ha hb
-    exact value_eq_ns hO hE hR (max (sizeOf a) (sizeOf b) + 1) (by omega) (by omega) hk ha hb
 
 end Keep
 

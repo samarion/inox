@@ -1,6 +1,20 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Rules.LamRule
-import Inox.Joined.BodyVal
+module
+
+public import Inox.Rules.LamRule
+public import Inox.Joined.BodyVal
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtModelDefs
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # The applications of lambdas have values where the calls of their bodies do
@@ -66,7 +80,8 @@ theorem called_of_lamConds (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     lam_model (G := G) (O := O) (P := P) hty hS hh hw hE hf hfc hw'.ty (hus.trans hw'.same.symm) hpar
   have hA : At G O P D S M (q.lamPars ++ q.ctx) (substSmt (q.subst D us)) N
       (.Env [] (append_env bs vars)) := by
-    refine ⟨fun e T h => hsub _ (noBinder_tr h), hwf, fun n => hCN n (hC n), hVN bs hw'.bind,
+    refine ⟨fun e T h => hsub _ (noBinder_tr h), fun t h _ => hsub t h, hwf,
+      fun n => hCN n (hC n), hVN bs hw'.bind,
       envTy_bounds hE.ty hw'.ty hw'.bind, fun x T hx => ?_, rfl⟩
     simp only [env_vars]
     rcases bound_cases hw'.ty x with ⟨_, u, h1, _, h3⟩ | ⟨h1, h2⟩

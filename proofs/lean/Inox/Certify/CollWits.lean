@@ -1,5 +1,19 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Certify.Witnesses
+module
+
+public import Inox.Certify.Witnesses
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtModelDefs
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # The witnesses that the certificate names where sets and maps aren't of their types
@@ -18,6 +32,8 @@ open Inox.Extend Inox.TypedTerms Inox.Fresh
 
 set_option linter.unusedSectionVars false
 set_option linter.concreteInstances false
+
+variable [ByResults]
 
 /-- The types and the kinds of the keys of maps that the conclusions of typings read (`linkBuild`). -/
 def collKey (R : InputRead) (L : Link) : List TypeBinding → Ty → LK → Bool := fun tenv U k =>

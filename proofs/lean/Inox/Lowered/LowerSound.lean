@@ -1,6 +1,11 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Lowered.Lower
-import Inox.Lowered.Relation
+module
+
+public import Inox.Lowered.Lower
+public import Inox.Lowered.Relation
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # The lowering function is a lowering
@@ -333,11 +338,7 @@ theorem lowerIte_lowers {Γ : Id → Option (Expr × LK)} {c : Expr}
         exact .ite hc (.weaken ha0 h1) (.weaken hb0 h2)
       · have ha1 := sbvProm_lowers ha0
         have hb1 := sbvProm_lowers hb0
-        generalize (match ka0 with | .sbv w => (Expr.BVUnsignedToSigned a', LK.bv true w) | _ => (a', ka0)) = p1 at hm ha1
-        generalize (match kb0 with | .sbv w => (Expr.BVUnsignedToSigned b', LK.bv true w) | _ => (b', kb0)) = p2 at hm hb1
-        rcases p1 with ⟨a1, ka1⟩
-        rcases p2 with ⟨b1, kb1⟩
-        exact hjoin ha1 hb1 hm
+        cases ka0 <;> cases kb0 <;> simp only at hm ha1 hb1 <;> exact hjoin ha1 hb1 hm
     split at h
     · next a0 w b0 w' has hbs =>
       by_cases hw : w = w'
@@ -361,14 +362,14 @@ theorem lowerTuple_lowers {Γ : Id → Option (Expr × LK)} {rec : Expr → Opti
     obtain ⟨e', k, he, es'', ks', hes, rfl, rfl⟩ := h
     exact .tupleCons (hrec _ _ _ he) (lowerTuple_lowers hrec hes)
 
-theorem setBinOp_lowers {Γ : Id → Option (Expr × LK)} {ra rb : Option (Expr × LK)}
+theorem setBinOp_lowers {ok : LK → Bool} {Γ : Id → Option (Expr × LK)} {ra rb : Option (Expr × LK)}
     {a b e' : Expr} {k : LK} {mk : Expr → Expr → Expr}
-    (hmk : ∀ {A B : Option Ty} {e : LK} {a' b' : Expr}, S.clOk e = true →
+    (hmk : ∀ {A B : Option Ty} {e : LK} {a' b' : Expr}, ok e = true →
       Lowers S Γ a a' (.mset A e) → Lowers S Γ b b' (.mset B e) →
         Lowers S Γ (mk a b) (mk a' b') (.mset A e))
     (hra : ∀ e'' k', ra = some (e'', k') → Lowers S Γ a e'' k')
     (hrb : ∀ e'' k', rb = some (e'', k') → Lowers S Γ b e'' k')
-    (h : setBinOp S ra rb mk = some (e', k)) :
+    (h : setBinOp ok ra rb mk = some (e', k)) :
     Lowers S Γ (mk a b) e' k := by
   unfold setBinOp at h
   split at h
@@ -1105,7 +1106,7 @@ theorem lower_lowers : ∀ (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : E
         · obtain ⟨_, ha, rfl, rfl⟩ := un1_spec h; exact .tupSel (ihk ha)
     case FiniteSet es T =>
       have hmk : ∀ {ek : LK},
-          (if S.clOk ek then do
+          (if S.insOk ek then do
             let es' ← argsAt (lower S lc n Γ) es (es.map fun _ => ek)
             pure (.FiniteSet es' (lowSetTy S T), .mset (S.storedTy T) ek)
           else none) = some (e', k) →
@@ -1577,12 +1578,9 @@ theorem lower_lowers : ∀ (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : E
         · rename_i k hl
           split at h
           · rename_i hc
-            simp only [Bool.and_eq_true] at hc
-            obtain ⟨hd, hfr⟩ := hc
             obtain ⟨as, has, h⟩ := Option.map_eq_some_iff.mp h
             cases h
-            exact .lam (LSig.lamOf_spec hl) (List.isEmpty_iff.mp hd) (capArgs_spec has)
-              (List.all_eq_true.mp hfr)
+            exact .lam (LSig.lamOf_spec hl) (capArgs_spec has) (List.all_eq_true.mp hc)
           · cases h
         · cases h
       · cases h

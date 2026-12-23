@@ -54,6 +54,12 @@ the same operation. What this needs is that the lowering keeps the comparison of
 `eqLK`, `clK` and `elK` say of which kinds it does, and `KeepsEq`
 ([`KeepsEq.lean`](../Inox/Lowered/KeepsEq.lean)) what follows for the operations.
 
+Under partial functions the semantics gets stuck where it compares values with function values inside, and
+the query doesn't, as it compares their codes. So a membership, an inclusion, an intersection or a
+difference is only of sets whose elements have none (`LSig.clOk`). A union, an insertion or a literal is of
+sets of elements of any kind of `clK` (`LSig.insOk`): `set_insert` compares the elements without function
+values inside only, which gives an answer (`KeepsEq.nsFree`, `EqHalts.free`), and adds the others.
+
 ## The theorems
 
 - `lowers_eval` ([`LowersEval.lean`](../Inox/Lowered/LowersEval.lean)): where `e` has a value, `e'` has
@@ -270,10 +276,8 @@ conjunct, and `lowerC_true` says that it holds, with enough fuel, where the typi
 constraints are Booleans that are true; what it takes of the lowering is `LowSound`, that an
 expression lowered at the kind `any` evaluates to the Boolean of the input, which `lowers_eval`
 gives (`lowSound_of_eval`). Constraints whose value is a proposition (quantified ones) are the
-quantifier stage. The other constraints that aren't Booleans, such as the quantifier
-`∀ y. y ∈ s ⟹ p y` that a variable `s` of a set of refined elements gives (`refinedVars`), are
-left out (`lowerInputs`): the query has the typing of the variable instead, and a conjunct with
-fewer assumptions still holds.
+quantifier stage. The other constraints that aren't Booleans are left out (`lowerInputs`): a
+conjunct with fewer assumptions still holds.
 
 Quantifiers, as the certificates show them: a call of a function whose body is a quantifier,
 which holds, is lowered to `(passume (forall ps' b') true)`, whose value is `true` where the

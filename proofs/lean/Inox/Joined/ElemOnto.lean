@@ -1,9 +1,22 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.ForallData
-import Inox.Joined.ElemLow
-import Inox.Joined.OntoTypes
-import Inox.Lowered.CanonK
-import Inox.Joined.LowAll
+module
+
+public import Inox.Joined.ForallData
+public import Inox.Joined.ElemLow
+public import Inox.Joined.OntoTypes
+public import Inox.Lowered.CanonK
+public import Inox.Joined.LowAll
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # Every value of the type of an element is what a value of the input is lowered to

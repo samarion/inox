@@ -1,6 +1,12 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Quotient.Transport
-import Inox.Rules.FRespectsGraph
+module
+
+public import Inox.Quotient.Transport
+public import Inox.Rules.FRespectsGraph
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Values of one class, for the proofs

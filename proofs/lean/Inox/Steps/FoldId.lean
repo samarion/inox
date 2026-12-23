@@ -1,5 +1,11 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Steps.Drop
+module
+
+public import Inox.Steps.Drop
+import all Inox.FEval
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # Steps of the rule `fold`: identities of bit vectors and reals

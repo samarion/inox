@@ -1,5 +1,10 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.LocalTyping
+module
+
+public import Inox.LocalTyping
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # Typing at closed types reads no environment

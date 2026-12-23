@@ -1,7 +1,20 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.ElemGuard
-import Inox.Joined.LowAll
-import Inox.Joined.Down
+module
+
+public import Inox.Joined.ElemGuard
+public import Inox.Joined.LowAll
+public import Inox.Joined.Down
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # The lowered values are typed in the program of the query

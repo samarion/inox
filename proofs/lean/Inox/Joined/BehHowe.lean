@@ -1,5 +1,10 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.BehStep
+module
+
+public import Inox.Joined.BehStep
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # Bisimilarity is a congruence

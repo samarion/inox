@@ -1,10 +1,24 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.LocalTyping
-import Inox.SameUpTo
-import Inox.TypingClass
-import Inox.FLocal
-import Inox.Joined.Never
-import Inox.Steps.Quant
+module
+
+public import Inox.LocalTyping
+public import Inox.SameUpTo
+public import Inox.TypingClass
+public import Inox.FLocal
+public import Inox.Joined.Never
+public import Inox.Steps.Quant
+import all Inox.FEval
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # Nested quantifiers
@@ -20,28 +34,12 @@ front (`forall_implies_pull`).
 namespace Inox.Joined
 
 open Inox.Semantics Inox.Local
-open Inox.Steps.Quant (append_env_append param_ids_append bind_all_append lookup_append_comm)
+open Inox.Steps.Quant (append_env_append param_ids_append bind_all_append lookup_append_comm
+  pht_false_left openVals_iff)
 open Inox.Simplified (bind_of_length param_ids_length)
 
 section
 variable {G : Graph} {O : Oracle} {P PW : Program}
-
-/-- The typing of values of parameters is determined `false` where that of the first ones is. -/
-theorem pht_false_left (hO : O.Sound) (hTW : O.TypingWF PW) {ws : List Value} {qs : List Param} :
-    ∀ {ps : List Param} {us : List Value} {env : Env}, us.length = ps.length →
-      O.DetC QEquiv.SQ (.params_have_types P env us ps) false →
-      O.DetC QEquiv.SQ (.params_have_types P env (us ++ ws) (ps ++ qs)) false
-  | [], [], env, _, h => by
-    have h1 := hTW.detC _ _ h
-    simp only [Oracle.answer, Inox.Steps.Quant.pht_nil hO env] at h1
-    cases h1
-  | [], _ :: _, _, hl, _ => by simp at hl
-  | _ :: _, [], _, hl, _ => by simp at hl
-  | .Param x T :: ps, u :: us, env, hl, h => by
-    rcases hTW.params_cons_false_inv h with h | h
-    · exact hTW.step fun qa hqa => by
-        simp only [List.cons_append, Oracle.rhsWith, hqa.2 _ _ h, Bool.false_and]
-    · exact hTW.params_cons_false_tail (pht_false_left hO hTW (by simpa using hl) h)
 
 /-- The typing of values of parameters is determined `false` where that of the last ones is, where
 the first ones have their values. -/
@@ -72,37 +70,6 @@ theorem pht_false_right (hTW : O.TypingWF PW) {ws : List Value} {qs : List Param
       rw [hy]
       exact hn.1
     all_goals cases hb
-
-/-- Values are open for parameters in what a quantifier over them captures of an environment where
-they are in the environment. -/
-theorem sq_pht_capture {tys : List TypeBinding} {vars : List Binding} {vs : List Value}
-    {ps : List Param} :
-    QEquiv.SQ (.params_have_types P (capture (.Env tys vars) (.Forall ps (.BooleanLiteral true))) vs ps)
-      (.params_have_types P (.Env tys vars) vs ps) := by
-  have hc : capture (.Env tys vars) (.Forall ps (.BooleanLiteral true)) =
-      .Env tys (env_vars (capture (.Env tys vars) (.Forall ps (.BooleanLiteral true)))) := by
-    simp [capture, env_vars]
-  rw [hc]
-  exact sq_pht_agree fun z hz => agree_capture _ tys vars z (by simp [occurs_free, hz])
-
-/-- Values that the typing of parameters doesn't rule out: it isn't determined `false`. -/
-theorem openVals_iff (hTW : O.TypingWF PW) {tys : List TypeBinding} {vars : List Binding}
-    {vs : List Value} {ps : List Param} :
-    (O.WFC (.params_have_types P (capture (.Env tys vars) (.Forall ps (.BooleanLiteral true))) vs ps) →
-      O.params_have_types P (capture (.Env tys vars) (.Forall ps (.BooleanLiteral true))) vs ps = true) ↔
-      ¬O.DetC QEquiv.SQ (.params_have_types P (.Env tys vars) vs ps) false := by
-  constructor
-  · intro h hf
-    have hf := hf.inv hTW.rhs_sq (QEquiv.sq_equivalence.symm sq_pht_capture)
-    have h1 := h ⟨_, hf⟩
-    have h2 := hTW.detC _ _ hf
-    simp only [Oracle.answer] at h2
-    rw [h1] at h2
-    cases h2
-  · rintro h ⟨β, hβ⟩
-    cases β with
-    | true => exact hTW.detC _ _ hβ
-    | false => exact absurd (hβ.inv hTW.rhs_sq sq_pht_capture) h
 
 /-- A quantifier of a quantifier that holds is one over the parameters of both that holds. -/
 theorem forall_flatten (hO : O.Sound) (hTW : O.TypingWF PW) {ps qs : List Param} {b : Expr}

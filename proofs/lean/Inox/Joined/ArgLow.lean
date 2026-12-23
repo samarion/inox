@@ -1,10 +1,23 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.CollLow
-import Inox.Joined.LowKinds
-import Inox.Joined.OfTyAll
-import Inox.Joined.ExtFo
-import Inox.Joined.FnClo
-import Inox.Joined.SameTrV
+module
+
+public import Inox.Joined.CollLow
+public import Inox.Joined.LowKinds
+public import Inox.Joined.OfTyAll
+public import Inox.Joined.ExtFo
+public import Inox.Joined.FnClo
+public import Inox.Joined.SameTrV
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # The arguments of function values
@@ -953,18 +966,20 @@ end
 
 /-- Arguments of a type of `argL` that are lowered to values of the same normal form, so to the
 same value up to the order of sets and maps, are of one class. -/
-theorem argL_csame {O : Oracle} {P : Program} {A : Insts} (hds : DsIn ds A) {K : CMap} {C : Codes}
+theorem argL_csame [ByResults] {O : Oracle} {P : Program} {A : Insts} (hds : DsIn ds A) {K : CMap} {C : Codes}
     {CT CT' : DCodes} (hrp : C.Plain) (hR : RichIn ds (pCs P) (pSs P) K.kinds E fo)
     (hSE : ∀ i, S.contains i = true → E i = true) (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d)
     (hE : FoCtors E K.kinds) (hS : S.all (plainSort (pCs P) (pSs P) S A) = true)
     (hfo : ∀ T, fo T = true → FoTy P (erase T)) {T : Ty} (h : argL S A τ ds fo T = true)
     {x y a b : Value} (hx : OfTy (pCs P) (pSs P) T x) (hy : OfTy (pCs P) (pSs P) T y)
     (h1 : VK K C (valK τ ds T) x a CT) (h2 : VK K C (valK τ ds T) y b CT')
-    (hc : canonD a = canonD b) : CSame O P (erase T) x y := by
+    (hc : canonD a = canonD b) (sx : ByResults.on → PerS O P (erase T) x x)
+    (sy : ByResults.on → PerS O P (erase T) y y) : CSame O P (erase T) x y := by
   have fx := argL_tcv (O := O) hR hS hfo T h hx
   have fy := argL_tcv (O := O) hR hS hfo T h hy
   have hxy := (vk_canonD hrp hK hE (argL_foK hds hSE hR.el (plainSorts_erased hS) h) h1 h2 fx.2 fy.2).mpr hc
-  exact .step ⟨selfT_of_tcv fx.1, selfT_of_tcv fy.1, .inl ⟨none, leafOks_none, argL_tr (O := O) hR hS hfo T h hx hy hxy, argL_tr (O := O) hR hS hfo T h hy hx hxy.symm⟩⟩
+  exact .step ⟨selfT_of_tcv fx.1 sx, selfT_of_tcv fy.1 sy, .inl
+    (.tr none leafOks_none (argL_tr (O := O) hR hS hfo T h hx hy hxy) (argL_tr (O := O) hR hS hfo T h hy hx hxy.symm))⟩
 
 /-- The kind of a type of a field of a plain sort is first-order. -/
 theorem plainField_foK {A : Insts} : ∀ T : Ty, PlainFieldE S A T →

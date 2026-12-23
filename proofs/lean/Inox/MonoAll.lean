@@ -1,6 +1,11 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Mono
-import Inox.Founded
+module
+
+public import Inox.Mono
+public import Inox.Founded
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # Fuel monotonicity of the generated evaluator, on every expression

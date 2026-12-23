@@ -1,9 +1,23 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.Link
-import Inox.Joined.ElemLow
-import Inox.Joined.Flatten
-import Inox.Lowered.ConjunctsSound
-import Inox.Lowered.Representatives
+module
+
+public import Inox.Joined.Link
+public import Inox.Joined.ElemLow
+public import Inox.Joined.Flatten
+public import Inox.Lowered.ConjunctsSound
+public import Inox.Lowered.Representatives
+import all Inox.FEval
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 namespace Inox.Joined
 
@@ -1813,7 +1827,7 @@ theorem closedQ_holds {Gs : Graph} {O : Oracle} (hO : O.Sound) {P Pi : Program} 
       obtain ⟨ha1, ha2⟩ := List.mem_filter.mp ha
       obtain ⟨n, -, hn⟩ := List.any_eq_true.mp hc.2
       rw [hcs, hss] at hn
-      obtain ⟨vs, hvs⟩ := inhabited_params hO hTW ps hn
+      obtain ⟨vs, hvs⟩ := inhabited_params hO hTW (pt := false) (by simp) ps hn
       rw [Inox.FMono.ftruth_forall] at hq
       have ht := (Inox.FLocal.asmC_true_iff_total hO (hpf hc.1)).1 hq
       cases env with
@@ -1911,7 +1925,7 @@ theorem lets_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
     (hMerge : Inox.Lowered.MapsOk G O P S)
     (hBase : S.urefs ≠ [] → BaseSound Gs G O Ps P C Cd S CT)
     (hPS : PartialOk Gs G O Ps P S C Cd CT)
-    (hS0 : S.tenv = []) (hNR : S.urefs = []) (hTr : TruthOn Gs O Ps (truthOk S))
+    (hS0 : TyOk0 O S) (hNR : S.urefs = []) (hTr : TruthOn Gs O Ps (truthOk S))
     (hTI : ∀ t T b0 rs, S.tysI t = some T → refChainB T = some (b0, rs) → ∃ gt, G t = some gt ∧
       ∀ v, WitV.WitV0 v b0 → ∃ b, gt [v] = .Ok (.BoolV b) ∧
         (b = true → O.has_type Ps (.Env [] []) v T = true))
@@ -2050,7 +2064,7 @@ theorem holds_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
     (hMerge : Inox.Lowered.MapsOk G O P S)
     (hBase : S.urefs ≠ [] → BaseSound Gs G O Ps P C Cd S CT)
     (hPS : PartialOk Gs G O Ps P S C Cd CT)
-    (hS0 : S.tenv = []) (hPc : Inox.Simplified.ctorsOf Pc = Inox.Simplified.ctorsOf Ps ∧
+    (hS0 : TyOk0 O S) (hPc : Inox.Simplified.ctorsOf Pc = Inox.Simplified.ctorsOf Ps ∧
       Inox.Simplified.sortsOf Pc = Inox.Simplified.sortsOf Ps)
     (hDK : ∀ s tps E v, S.dsorts s (erase_all tps) = true → closedTys tps = true →
       O.has_type Ps E v (.ADTType s tps) = true →
@@ -2198,16 +2212,33 @@ theorem holds_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
         have := h1 f hf
         simp only [fevalA, feval_boolA, this, dite_true]
       · next p b' _ =>
-        simp only [Bool.and_eq_true, List.any_eq_true] at h
-        obtain ⟨hb, e, he, hep⟩ := h
-        obtain ⟨m, hm0, hTe⟩ : ∃ m : Int, 0 ≤ m ∧ ftruth Gs O Ps m env e = .Ok true := by
-          rcases List.mem_append.mp he with he | he
-          · obtain ⟨m, hm⟩ := hT e he
-            exact ⟨max m 0, by omega,
-              (Inox.FMono.ftruth_mono_allA hO (Asm.Le.refl _) (by omega) _ _).ok hm⟩
-          · exact conjs_holds hO hTW 1000 q hq e he
-        obtain ⟨B1, hm⟩ := holds_sound hO hTW hTP hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS hS0 hPc hDK hBI hIH hTr hRH hGFs hTI hU hty hCg hE hW hKW hQW hTk hBx
-          n e p m hm0 hT hep hTe
+        rw [Bool.and_eq_true] at h
+        obtain ⟨hb, hp⟩ := h
+        have hone : ∀ (c : Expr), (∃ e ∈ T ++ conjs 1000 q,
+            holdsCheck S bx Pc qd τok M Γ T cg ω X n e c = true) →
+            ∃ B' : Int, ∀ f, B' ≤ f → feval G O P f env' c = .Ok (.BoolV true) := by
+          rintro c ⟨e, he, hep⟩
+          obtain ⟨m, hm0, hTe⟩ : ∃ m : Int, 0 ≤ m ∧ ftruth Gs O Ps m env e = .Ok true := by
+            rcases List.mem_append.mp he with he | he
+            · obtain ⟨m, hm⟩ := hT e he
+              exact ⟨max m 0, by omega,
+                (Inox.FMono.ftruth_mono_allA hO (Asm.Le.refl _) (by omega) _ _).ok hm⟩
+            · exact conjs_holds hO hTW 1000 q hq e he
+          exact holds_sound hO hTW hTP hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS hS0 hPc hDK hBI hIH hTr hRH hGFs hTI hU hty hCg hE hW hKW hQW hTk hBx
+            n e c m hm0 hT hep hTe
+        obtain ⟨B1, hm⟩ : ∃ B' : Int, ∀ f, B' ≤ f → feval G O P f env' p = .Ok (.BoolV true) := by
+          rw [Bool.or_eq_true, List.any_eq_true, Option.any_eq_true] at hp
+          rcases hp with hp | ⟨ps, hps, hp⟩
+          · exact hone p hp
+          · cases p <;> simp only [andArgs, reduceCtorEq, Option.some.injEq] at hps
+            subst hps
+            obtain ⟨Bq, hBq⟩ := bound_all
+              (Q := fun a' f => feval G O P f env' a' = .Ok (.BoolV true)) fun c hc =>
+                hone c (List.any_eq_true.mp (List.all_eq_true.mp hp c hc))
+            refine ⟨Bq, fun f hf => ?_⟩
+            simp only [fevalA]
+            rw [eval_and_true]
+            exact hBq f hf
         obtain ⟨B2, h2⟩ :=
           holds_sound hO hTW hTP hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS hS0 hPc hDK hBI hIH hTr hRH hGFs hTI hU hty hCg hE hW hKW hQW hTk hBx n q b' fuel h0 hT
               hb hq

@@ -1,8 +1,21 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.ClassLow
-import Inox.Joined.CollLow
-import Inox.Joined.FnLink
-import Inox.Joined.TypedOfTy
+module
+
+public import Inox.Joined.ClassLow
+public import Inox.Joined.CollLow
+public import Inox.Joined.FnLink
+public import Inox.Joined.TypedOfTy
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # Results of function values that are lowered along their types
@@ -20,7 +33,7 @@ namespace Inox.Joined
 open Inox.Semantics Inox.Bridge Inox.Lowered
 open Inox.Simplified (OfTy)
 
-variable {L : Link} {R : InputRead}
+variable {L : Link} {R : InputRead} {br : ByResults}
 
 /-- The kind of a type relates a value of the type to the lowering of each value of the type that has
 the normal form of its own. -/

@@ -1,5 +1,10 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.BehManual
+module
+
+public import Inox.Joined.BehManual
+import all Inox.Semantics
+
+@[expose] public section
 
 /-! # The cases of evaluation (statements generated from `Semantics.lean`) -/
 

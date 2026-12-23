@@ -1,5 +1,18 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Rules.LamExtract
+module
+
+public import Inox.Rules.LamExtract
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # The recognizers of `Dispatched`, `SameLambda` and `Witness`, with the steps read once
@@ -111,6 +124,8 @@ def dFalseC (B : List SmtTerm) (F : List CStep) (K : List (SmtTerm × Bool)) (pr
             dFalseC B F K prem n (rhs)
         | _ => false)
 
+/-- As `sameTermVia`, but for the types of the sides of a step, which are only asked for where the step
+is about one of the terms. -/
 def sameC (B : List SmtTerm) (F : List CStep) (K : List (SmtTerm × Bool)) (prem : SmtTerm)
     (sa sb : List SmtTerm) : Nat → SmtTerm → SmtTerm → Bool
   | 0, _, _ => false
@@ -125,6 +140,7 @@ def sameC (B : List SmtTerm) (F : List CStep) (K : List (SmtTerm × Bool)) (prem
         | .define c rhs =>
           let c' := c
           let rhs' := rhs
+          (decide (c' = a) || decide (rhs' = a) || decide (c' = b) || decide (rhs' = b)) &&
           nonRegTerm c' && nonRegTerm rhs' &&
           ((decide (c' = a) && !sa.contains rhs' && sameC B F K prem (a :: sa) sb n rhs' b) ||
            (decide (rhs' = a) && !sa.contains c' && sameC B F K prem (a :: sa) sb n c' b) ||
@@ -133,8 +149,8 @@ def sameC (B : List SmtTerm) (F : List CStep) (K : List (SmtTerm × Bool)) (prem
         | .defineGuarded c g rhs =>
           let c' := c
           let rhs' := rhs
-          nonRegTerm c' && nonRegTerm rhs' &&
           (decide (c' = a) || decide (rhs' = a) || decide (c' = b) || decide (rhs' = b)) &&
+          nonRegTerm c' && nonRegTerm rhs' &&
           dTrueC B F K prem n (g) &&
           ((decide (c' = a) && !sa.contains rhs' && sameC B F K prem (a :: sa) sb n rhs' b) ||
            (decide (rhs' = a) && !sa.contains c' && sameC B F K prem (a :: sa) sb n c' b) ||
@@ -143,8 +159,8 @@ def sameC (B : List SmtTerm) (F : List CStep) (K : List (SmtTerm × Bool)) (prem
         | .defineGuardedR c g rhs =>
           let c' := c
           let rhs' := rhs
-          nonRegTerm c' && nonRegTerm rhs' &&
           (decide (c' = a) || decide (rhs' = a) || decide (c' = b) || decide (rhs' = b)) &&
+          nonRegTerm c' && nonRegTerm rhs' &&
           dTrueC B F K prem n (g) &&
           ((decide (c' = a) && !sa.contains rhs' && sameC B F K prem (a :: sa) sb n rhs' b) ||
            (decide (rhs' = a) && !sa.contains c' && sameC B F K prem (a :: sa) sb n c' b) ||
@@ -204,6 +220,18 @@ def witConcC (B : List SmtTerm) (F : List CStep) (K : List (SmtTerm × Bool)) (p
     (disjuncts concl).any fun d2 =>
       (conjuncts d2).all fun c2 => boolFromTermC B F Kd prem fuel c2
 
+/-- A disjunction of conjunctions that start with `p1` to `p4` needs one of these. -/
+private theorem any_first (p1 p2 p3 p4 q1 q2 y1 y2 y3 y4 z1 z2 z3 z4 : Bool) :
+    ((p1 || p2 || p3 || p4) && q1 && q2 &&
+        ((p1 && y1 && z1) || (p2 && y2 && z2) || (p3 && y3 && z3) || (p4 && y4 && z4))) =
+      (q1 && q2 &&
+        ((p1 && y1 && z1) || (p2 && y2 && z2) || (p3 && y3 && z3) || (p4 && y4 && z4))) := by
+  cases p1 <;> cases p2 <;> cases p3 <;> cases p4 <;> simp
+
+private theorem first_swap (p q1 q2 t x : Bool) :
+    (p && q1 && q2 && t && x) = (q1 && q2 && p && t && x) := by
+  cases p <;> simp
+
 theorem dC_eq (r : TermSteps) (prem : SmtTerm) : ∀ n,
     (∀ K u, dTrueC (baseC r) (freshC r) K prem n u = dispatchedTrueIn r K prem n u) ∧
     (∀ K u, dFalseC (baseC r) (freshC r) K prem n u = dispatchedFalseIn r K prem n u) ∧
@@ -228,7 +256,10 @@ theorem dC_eq (r : TermSteps) (prem : SmtTerm) : ∀ n,
       simp only [baseC, freshC, List.any_map, Function.comp_def]
       congr
       funext st
-      cases st <;> simp [cstep]
+      cases st <;> simp only [cstep]
+      · exact any_first ..
+      · exact first_swap ..
+      · exact first_swap ..
 
 theorem dTrueC_eq (r : TermSteps) (K : List (SmtTerm × Bool)) (prem : SmtTerm) (n : Nat)
     (u : SmtTerm) : dTrueC (baseC r) (freshC r) K prem n u = dispatchedTrueIn r K prem n u :=

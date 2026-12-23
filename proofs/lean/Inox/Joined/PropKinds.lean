@@ -1,7 +1,20 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.Names
-import Inox.Joined.PropLink
-import Inox.Joined.ExtTypes
+module
+
+public import Inox.Joined.Names
+public import Inox.Joined.PropLink
+public import Inox.Joined.ExtTypes
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # The types of the function values of the kinds of dispatchers

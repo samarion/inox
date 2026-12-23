@@ -1,5 +1,10 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Quotient.Folds
+module
+
+public import Inox.Quotient.Folds
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # The equality of values, in a program with quotients

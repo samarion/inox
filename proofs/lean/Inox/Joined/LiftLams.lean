@@ -1,6 +1,19 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.Names
-import Inox.Joined.LamSteps
+module
+
+public import Inox.Joined.Names
+public import Inox.Joined.LamSteps
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # The lambdas that the steps of a certificate define as calls
@@ -183,7 +196,7 @@ def queryLifted (R : InputRead) (r : TermSteps) (L : Link) (lams : List (Id × L
         ((param_ids ps).zip (erase_all (param_types ps))) ++ given
       let q := Inox.Bridge.bodyOf e
       acc ++ liftedOf acc vars ((withLifts r (vars.map Prod.snd) q
-        (b :: simpBodies R (lamBodyStep R false) [] ps b)).flatMap fun b => (pairs 1000 b q).lfs)
+        (b :: simpBodies R (lamBodyStep R (vars.map Prod.snd) false) [] ps b)).flatMap fun b => (pairs 1000 b q).lfs)
     | none => acc
 
 /-- The functions of `ls`, followed by those that lift the lambdas of the bodies of their lambdas,
@@ -202,9 +215,41 @@ def nestedLams (R : InputRead) (r : TermSteps) (S : List Sig) (L : Link) : Nat �
         let b0 := letsE ds b
         let q := Inox.Bridge.bodyOf l.eq
         acc ++ liftedOf (ls ++ acc) vars ((withLifts r (vars.map Prod.snd) q
-          (b0 :: simpBodies R (lamBodyStep R false) (ds.map Prod.fst) ps b0)).flatMap fun b0 =>
+          (b0 :: simpBodies R (lamBodyStep R (vars.map Prod.snd) false) (ds.map Prod.fst) ps b0)).flatMap fun b0 =>
             (pairs 1000 b0 q).lfs)
       | none => acc
     if more.isEmpty then ls else nestedLams R r S L n (ls ++ more)
+
+/-- The types of the type parameters of the function of the input whose body, at the instance that
+the function of the query is of, has the lambda that `c` lifts: the function whose equation calls
+`c`, or that of the lambda whose body has it. -/
+def instTypes (R : InputRead) (r : TermSteps) (L : Link) (ls : List Lifted) :
+    Nat → Id → List (Id × Ty)
+  | 0, _ => []
+  | n + 1, c =>
+    let outer (c : Id) : List (Id × Ty) := match ls.lookup c with
+      | some (_, ps, b, _) =>
+        match ls.find? fun (c', ds', _, b', _) => c' != c && (lamsIn 1000 (letsE ds' b')).any
+            fun (ps0, b0) => Inox.Lowered.paramsEq 1000 ps0 ps && Inox.Lowered.exprEq 1000 b0 b with
+        | some (c', _) => instTypes R r L ls n c'
+        | none => []
+      | none => []
+    match r.equations.find? fun e => (calleesIn 1000 (Inox.Bridge.bodyOf e)).contains c with
+    | some e => match L.φ.find? (·.2 == (sigOf e).name) with
+      | some (f, _) => match lookup_fun R.funs (L.fn f) with
+        | .Ok (.FunDef _ tps _ _ _ _) => tps.zip ((L.θs.lookup f).getD [])
+        | _ => outer c
+      | none => outer c
+    | none => outer c
+
+/-- The lambdas of `ls` with the types of the instance of the function that has them (`instTypes`) in
+place of its type parameters, which a lifted function has none of. -/
+def atInstances (R : InputRead) (r : TermSteps) (L : Link) (ls : List Lifted) : List Lifted :=
+  ls.map fun (c, ds, ps, b, xs) =>
+    let Θ := instTypes R r L ls 100 c
+    if Θ.isEmpty then (c, ds, ps, b, xs) else
+    let σ := Inox.TypeSubst.instS Θ
+    (c, ds.map fun (x, a) => (x, Inox.TypeSubst.esubst σ a), Inox.TypeSubst.psubst σ ps,
+      Inox.TypeSubst.esubst σ b, xs.map fun (x, T) => (x, erase (Inox.TypeSubst.dsubst σ T)))
 
 end Inox.Joined

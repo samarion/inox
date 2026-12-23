@@ -1,8 +1,21 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.ForallTyped
-import Inox.Joined.PathTy
-import Inox.Joined.SameTrV
-import Inox.TypedTerms.PredKinds
+module
+
+public import Inox.Joined.ForallTyped
+public import Inox.Joined.PathTy
+public import Inox.Joined.SameTrV
+public import Inox.TypedTerms.PredKinds
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # Guarded quantifiers over tuples
@@ -309,7 +322,8 @@ theorem guardUp_tup {G : Graph} {O : Oracle} (hO : O.Sound) {Ps P : Program}
     (CT := .all) hO hTW hk hv
   rw [h4 _ (vk_sub (sub_any_plain hpl) hvk)] at htr
   rw [hinj _ _ hpq hv hw htr] at ht
-  refine ⟨w, hTW.not_false (q := .has_type Ps E w T) ?_, h1, h2⟩
+  suffices h : O.has_type Ps E w T = true from
+    ⟨w, hTW.not_false (q := .has_type Ps E w T) h, h1, h2, fun _ => h⟩
   cases E with
   | Env tys vars =>
   simp only [env_types] at hE0

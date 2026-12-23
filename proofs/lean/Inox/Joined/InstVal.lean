@@ -1,6 +1,20 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.BodyVal
-import Inox.Reached.CondAlls
+module
+
+public import Inox.Joined.BodyVal
+public import Inox.Reached.CondAlls
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtModelDefs
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # The instances of quantifiers whose bodies call functions
@@ -32,11 +46,14 @@ theorem at_bounds (hty : LogosTyping) (hS : SigOk D S) {M : SmtModel} (hw : mode
     At G O P D S M (ps ++ Γ) (substSmt (bindParams (ptys D ps) us))
       (boundModels D M ps (vs.map (trV D))) (.Env [] (append_env bs vars)) := by
   obtain ⟨hσ, -⟩ := params_of_paramsB hty hw hp
-  refine ⟨fun e T h => ?_, wf_bounds hw (typedAll_trV hS.data M hvs),
+  have hsub : ∀ t, noBinder t = true → noVarB t = true →
+      __smtx_model_eval M (substSmt (bindParams (ptys D ps) us) t) =
+        __smtx_model_eval (boundModels D M ps (vs.map (trV D))) t := fun t h h' => by
+    rw [eval_subst hσ M _ h, bindingValues_bindParams, ← hv, boundModels, triples_eq_bindValues,
+      eval_pushAll_noVar _ h']
+  refine ⟨fun e T h => hsub _ (noBinder_tr h) (noVarB_tr h), hsub, wf_bounds hw (typedAll_trV hS.data M hvs),
     fun n => callsOk_bounds hB (hC n) _, varsOk_bounds hn hV hvs hbs, envTy_bounds hE hvs hbs,
     envBd_bounds hBd hvs hbs, rfl⟩
-  rw [eval_subst hσ M _ (noBinder_tr h), bindingValues_bindParams, ← hv, boundModels,
-    triples_eq_bindValues, eval_pushAll_noVar _ (noVarB_tr h)]
 
 /-- The conditions under which the instance at `us` of a quantifier over `ps` of the body `b` may have
 no value, given that the calls of `J` have some where their guards hold: none where the body never

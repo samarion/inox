@@ -1,6 +1,11 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Quotient.Matching
-import Inox.Quotient.Bound
+module
+
+public import Inox.Quotient.Matching
+public import Inox.Quotient.Bound
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # The rules and the tables of a program

@@ -1,5 +1,18 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.PropSolution
+module
+
+public import Inox.PropSolution
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # The program and the query of a certificate, on a first-order fragment
@@ -1064,7 +1077,7 @@ theorem inferForall_spec {D : List Data} (hF : FoData D) {S : List Sig} {Γ : Li
   | _ => simp [inferForall] at h
 
 /-- The soundness of `infer`, `inferAll`, `inferList` and `inferArgs` below the size `n`. -/
-private structure SoundBelow (D : List Data) (S : List Sig) (n : Nat) : Prop where
+structure SoundBelow (D : List Data) (S : List Sig) (n : Nat) : Prop where
   sInfer : ∀ (Γ : List (Id × Ty)) (e : Expr), sizeOf e < n → ∀ k : K,
     infer D S Γ e = some k → HasTy D S Γ e (k.ty)
   sAll : ∀ (Γ : List (Id × Ty)) (es : List Expr), sizeOf es < n →
@@ -2677,14 +2690,26 @@ def ordHints (r : TermSteps) : List (native_String × SmtType) :=
     | .FunctionType _ _ => some (p.1, SmtType.Bool)
     | _ => none
 
+/-- The functions of one argument that the conjuncts of the branches of `t` apply, with their sorts. -/
+def callsUnder : SmtTerm → List (native_String × SmtType)
+  | .ite _ a b | .and a b => callsUnder a ++ callsUnder b
+  | .Apply (.UConst s T) _ => [(s, T)]
+  | _ => []
+
 /-- The typing symbols that the typings of terms in the unrollings of typings (`r.typingCalls`)
 apply, as `c = g x`. Some, such as the typings of contract modes, which leave out the invariants
 of the datatypes, only these mention: they are free functions too, which the link can then answer
-with the typing of their type. -/
+with the typing of their type. So are those that the unrolling of the typing of a set or of a datatype
+applies in its branches, such as that of the function values that are the elements of a set, which
+nothing else may name. -/
 def typingHeads (r : TermSteps) : List (native_String × SmtType) :=
-  r.typingCalls.filterMap fun t => match __eo_to_smt t with
+  (r.typingCalls.filterMap fun t => match __eo_to_smt t with
     | .eq _ (.Apply (.UConst s T) _) => some (s, T)
-    | _ => none
+    | _ => none) ++ r.fresh.flatMap fun
+      | .define _ rhs => match __eo_to_smt rhs with
+        | .ite _ a b => callsUnder a ++ callsUnder b
+        | _ => []
+      | _ => []
 
 /-- The function that a call applies, or a constant, with its sort. -/
 def callHead : SmtTerm → Option (native_String × SmtType)

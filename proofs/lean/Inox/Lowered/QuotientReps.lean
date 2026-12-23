@@ -1,6 +1,11 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Lowered.Representatives
-import Inox.Quotient.Chosen
+module
+
+public import Inox.Lowered.Representatives
+public import Inox.Quotient.Chosen
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # The representatives that the lowering of quotients chooses
@@ -138,7 +143,8 @@ theorem chosen_spec (hO : O.Sound) (hQ : QuotKinds Ps T E D σ) (hS : RepKinds O
   have hdef : chosenRep O Ps F Rep c tps vs =
       match least O Ps F Rep (.ADTV c tps vs) with
       | .ADTV _ _ ws => ws
-      | _ => vs := by rw [chosenRep, ite_eq_left ⟨by simp [hf], _, _, h0⟩]
+      | _ => vs := by
+    rw [chosenRep, ite_eq_left ⟨by simp [hf], _, _, h0⟩]; rfl
   generalize least O Ps F Rep (.ADTV c tps vs) = l at h2 hle hdef ⊢
   have hD := (hQ.eqOk _ _ _ _ hc hs).2
   have heq := hQ.sort hc
@@ -333,8 +339,8 @@ theorem repsOk_chosen (hO : O.Sound) (hQ : QuotKinds Ps T E D σ)
       Rep f tps y → Veq O Ps x y true →
         ∃ n, call O Ps false n f tps [] [x, y] = .Ok (.BoolV true))
     (hne : ∀ c, sort_equality P c = none)
-    (hcl : ∀ {g : Id} {v : Value}, Cd g v → ∃ ps b env, v = .ClosureV ps b env) {G : Id → Bool} :
-    RepsOk O Ps P T Cd G (chosenRep O Ps F Rep) where
+    (hcl : ∀ {g : Id} {v : Value}, Cd g v → ∃ ps b env, v = .ClosureV ps b env) :
+    RepsOk O Ps P T Cd (chosenRep O Ps F Rep) where
   own h tps vs := chosenRep_own h tps vs
   has {c s tps ks vs} hq hc h := by
     obtain ⟨f, he⟩ := Option.ne_none_iff_exists'.mp hq
@@ -347,20 +353,6 @@ theorem repsOk_chosen (hO : O.Sound) (hQ : QuotKinds Ps T E D σ)
     obtain ⟨q, h1, h2⟩ := cmp_chosen (P := P) (k := .data s) hO hQ hS hL hcongr hne hs ha hb hx hy
     cases Inox.Quotient.veq_unique ((Inox.Quotient.veq_iff hO).2 ⟨n, h⟩) h1
     exact h2 n
-  ns {c s tps vs b n} _ hq ha hb := by
-    obtain ⟨f, he⟩ := Option.ne_none_iff_exists'.mp hq
-    have hs : E s = true := by cases ha with | data hc _ _ => exact hQ.quot he hc
-    have hex := fun {v : Value} (h : Has T Cd (.data s) v) =>
-      (chosen_ends hO hQ hS hL _).1 (Nat.lt_succ_self (sizeOf v)) (k := .data s) hs h
-    obtain ⟨x, hx⟩ := hex ha
-    obtain ⟨y, hy⟩ := hex hb
-    obtain ⟨q, h1, -⟩ := cmp_chosen (P := P) (k := .data s) hO hQ hS hL hcongr hne hs ha hb hx hy
-    obtain ⟨N, hN⟩ := h1
-    have hm := hN (max n N) (Int.le_max_right _ _)
-    have hle := Int.le_max_left n N
-    intro h
-    have := (Inox.Bridge.value_eq_mono_all hO hle _ _).stuck h
-    cases this.symm.trans hm
   clo := hcl
 
 end

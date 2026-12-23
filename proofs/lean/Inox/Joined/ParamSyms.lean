@@ -1,12 +1,25 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.AlphaTypes
-import Inox.Joined.CollParams
-import Inox.Joined.EraseKinds
-import Inox.Joined.DeepGuard
-import Inox.Joined.Foralls
-import Inox.Joined.LinkRich
-import Inox.Joined.ParamGuards
-import Inox.Joined.ParamTyping
+module
+
+public import Inox.Joined.AlphaTypes
+public import Inox.Joined.CollParams
+public import Inox.Joined.EraseKinds
+public import Inox.Joined.DeepGuard
+public import Inox.Joined.Foralls
+public import Inox.Joined.LinkRich
+public import Inox.Joined.ParamGuards
+public import Inox.Joined.ParamTyping
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # The typing symbols of the parameters of uninterpreted functions
@@ -25,7 +38,7 @@ arguments (`Link.uguardOf`):
 namespace Inox.Joined
 
 set_option linter.unusedSectionVars false
-variable [Inox.Bridge.FunTyping]
+variable [Inox.Bridge.FunTyping] [ByResults]
 
 open Inox.Semantics Inox.Bridge Inox.Lowered Logos
 open Inox.Simplified (OfTy OfTys)
@@ -139,7 +152,7 @@ theorem params_free {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingW
 the types of the parameters without their contracts, and where they are all `true`, the arguments
 are of the types of the parameters: also function values, whose contracts the strict meaning of the
 symbols decides (`Link.opn`). -/
-theorem params_of_syms {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
+theorem params_of_syms [NotByResults] {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
     {cd : Ty → Value → Int} (hC : ClassCodes O R.program cd)
     {L : Link} {G : Graph} {D : List Data} (hD : DataOk D) {Q : List Id}
     (hQ : Q.all (plainData D Q) = true)

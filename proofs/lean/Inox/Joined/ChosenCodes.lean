@@ -1,6 +1,19 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.DefCodes
-import Inox.Lowered.QuotientTypes
+module
+
+public import Inox.Joined.DefCodes
+public import Inox.Lowered.QuotientTypes
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # The codes and the source graph of a link
@@ -31,6 +44,8 @@ noncomputable def srcGraph (A : Id → Option (List Ty)) : Graph := classGraph O
 /-- A program without quotients is read with no graph. -/
 theorem srcGraph_of_noEq (h : ¬ HasQuotients P) : srcGraph E O P (fun _ => none) = noGraph :=
   classGraph_of_noEq h _
+
+variable [ByResults]
 
 open Classical in
 /-- The codes of the function values of `P` at the types `cd`, and the members that the values of its

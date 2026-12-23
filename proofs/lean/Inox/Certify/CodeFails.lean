@@ -1,6 +1,20 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Certify.Lambdas
-import Inox.Joined.AppResults
+module
+
+public import Inox.Certify.Lambdas
+public import Inox.Joined.AppResults
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtModelDefs
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # The failures of the applications of codes
@@ -26,6 +40,8 @@ open Inox.Extend Inox.TypedTerms Inox.Fresh
 
 set_option linter.unusedSectionVars false
 set_option linter.concreteInstances false
+
+variable [ByResults]
 
 /-! ## The functions of the failures -/
 
@@ -563,7 +579,8 @@ def bodyReflB (all : Bool) (R : InputRead) (r : TermSteps) (L : Link) (cnd : Lis
   | some (ks, _) =>
     (!all || lamArgsB (dataOf r) (L.sig R).ctors (L.sig R).kinds (ctorInsts R L) ks (xs.map Prod.snd)) &&
     decide (ps.length = xs.length) &&
-    (opBodies L (Inox.Bridge.bodyOf e) (b :: simpBodies R (condStep cnd (lamBodyStepRev R)) [] ps b)).any fun b =>
+    (opBodies L (Inox.Bridge.bodyOf e) (b :: simpBodies R (condStep cnd (lamBodyStepRev R
+      (bodyTys R L (lamCapCtx kd as) (param_ids ps) (xs.map Prod.fst) ks b))) [] ps b)).any fun b =>
       reflB R (L.sig R) (qryFun r) 1000
         (lamBodyCtx (lamCapCtx kd as) (param_ids ps) (xs.map Prod.fst) ks) b (Inox.Bridge.bodyOf e)
   | none => false
@@ -607,14 +624,15 @@ theorem failsIn_of_code [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Soun
     (hL : LamsLinked O R r L0 L G vs0)
     (hEB : ∀ e ∈ funEqs r, EqBody G (linkProgram R r L0) (dataOf r) (sigsR r) e)
     {M : SmtModel} {q : LamCode} {h c : Id} {ps : List Param} {b b' : Expr} {xs : List (Id × Ty)}
-    {kd : Id → LK} {as : List (Id × Id)} {Ts : List Ty} {U : Ty} {ks : List LK} {k : LK} {x : Bool} {cnd : List Expr}
-    (hbb : RunToC O R.program cnd x b b')
+    {kd : Id → LK} {as : List (Id × Id)} {Ts : List Ty} {U : Ty} {ks : List LK} {k : LK} {x : Bool}
+    {cnd : List Expr} (hbb : RunTo O R.program (BodyH O R.program
+      (bodyTys R L (lamCapCtx kd as) (param_ids ps) (xs.map Prod.fst) ks b) cnd) x b b')
     (hl : LamLow R L (dataOf r) q h ps b' (lamCapCtx kd as) xs Ts U ks k)
     (hpar : (sigOf q.eq).params = (c, .IntegerType) :: xs) (hname : (sigOf q.eq).name = h)
     (hr : bodyReflB all R r L cnd q.eq kd h ps b as xs = true)
     {vs vars : List Binding}
-    (hcnd : ∀ as bs, bind_all (param_ids ps) as = .Ok bs → ∀ e ∈ cnd,
-      ∃ m, feval noGraph O R.program m (.Env [] (append_env bs vs)) e = .Ok (.BoolV true))
+    (hcnd : ∀ as bs, bind_all (param_ids ps) as = .Ok bs →
+      CondsH O R.program cnd (.Env [] (append_env bs vs)))
     {w : Value} {j : Int} {B : Value → Prop}
     (hj : codesAt (linkCT O (linkCd O R.program) R L) h
       (codesT O R.program (linkCd O R.program)) j = some B)
@@ -636,9 +654,13 @@ theorem failsIn_of_code [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Soun
   simp only [bodyReflB, hl.kinds, Bool.and_eq_true, decide_eq_true_eq] at hr
   obtain ⟨⟨hargs, hlen⟩, hr⟩ := hr
   obtain ⟨b2, hb2, hr⟩ := List.any_eq_true.mp hr
-  obtain ⟨b1, hb1, -, h1⟩ := runTo_of_opBodies (P := R.program) hO hb2
-  replace hb2 := runToC_trans (runToC_of h1) ((List.mem_cons.mp hb1).elim
-    (fun h => h ▸ runToC_of runTo_refl) (runToC_of_simpBodiesRev hO))
+  have hb2 : RunTo O R.program (BodyH O R.program
+      (bodyTys R L (lamCapCtx kd as) (param_ids ps) (xs.map Prod.fst) ks b) cnd) false b2 b := by
+    obtain ⟨b1, hb1, -, h1⟩ := runTo_of_opBodies (P := R.program) hO hb2
+    refine runTo_trans h1 ?_
+    rcases List.mem_cons.mp hb1 with rfl | hb1
+    · exact runTo_refl
+    · exact runTo_of_simpBodiesRev hO hb1
   intro c0 C0 xs' s hh hsp f vs' hf hfc hvs hQ
   have hpe := hh.params.symm.trans hpar
   simp only [List.cons.injEq, Prod.mk.injEq] at hpe
@@ -660,12 +682,14 @@ theorem failsIn_of_code [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Soun
     · rw [hsn, hl.kinds] at hk'
       cases hk'
       exact ⟨us, hH, hVk⟩
-  have hback : AppsTo O R.program false (.ClosureV ps b2 (.Env [] vs)) w := fun ha => by
-    obtain ⟨m, v, ha, he⟩ := appsTo_of_runToC hO hb2 (ps := ps) hcnd (fun h => ⟨_, h⟩) ha
+  have hback : AppsTo O R.program (ArgsIn (CtxH O R.program
+      (bodyTys R L (lamCapCtx kd as) (param_ids ps) (xs'.map Prod.fst) ks b)) ps (.Env [] vs)) false
+      (.ClosureV ps b2 (.Env [] vs)) w := fun hA ha => by
+    obtain ⟨m, v, ha, he⟩ := appsTo_of_body hO hb2 (ps := ps) hcnd (fun h => ⟨_, h⟩) hA ha
     obtain ⟨m, ha⟩ := hap' ha
     exact ⟨m, v, ha, he⟩
   obtain ⟨gg, hgg, hiff⟩ := answer_iff hO hD hL.sim hL.apps
-    (defines_qryFun hEB) hl hr hlen hj hB hcd (appsTo_of_runToC hO hbb hcnd hap) hback hE hH hVk hbs'
+    (defines_qryFun hEB) hl hr hlen hj hB hcd rfl (appsTo_of_body hO hbb hcnd hap) hback hE hH hVk hbs'
   refine Iff.trans ⟨fun ⟨n, a, hres⟩ => ⟨a, ?_⟩, fun ⟨a, ha⟩ => ⟨1, a, .inl ⟨hsp, ?_⟩⟩⟩ hiff
   · rcases hres with ⟨-, hres⟩ | ⟨-, f, xs', he, hres⟩
     · by_cases hn : n ≤ 0
@@ -782,14 +806,14 @@ theorem liftFailOkB_inBs (all : Bool) (R : InputRead) (r : TermSteps) (L : Link)
 theorem lamCodeFailOkB_interps (all : Bool) (R : InputRead) (is : List Interpretation) (r : TermSteps)
     (L : Link) : lamCodeFailOkB all { R with interps := is } r L = lamCodeFailOkB all R r L := by
   funext u e
-  simp only [lamCodeFailOkB, bodyReflB, lamCond_interps, sig_interps, simpBodiesRevC_interps, reflB_interps]
+  simp only [lamCodeFailOkB, bodyReflB, lamCond_interps, sig_interps, simpBodiesRev_interps, reflB_interps]
   rfl
 
 theorem lamCodeFailsOf_interps (all : Bool) (R : InputRead) (is : List Interpretation) (r : TermSteps)
     (L : Link) : lamCodeFailsOf all { R with interps := is } r L = lamCodeFailsOf all R r L := by
   have h3 : ∀ L', liftFailOkB all { R with interps := is } r L' = liftFailOkB all R r L' := fun L' => by
     funext l
-    simp only [liftFailOkB, bodyReflB, liftCond, lamCond_interps, sig_interps, simpBodiesRevC_interps, reflB_interps]
+    simp only [liftFailOkB, bodyReflB, liftCond, lamCond_interps, sig_interps, simpBodiesRev_interps, reflB_interps]
     rfl
   simp only [lamCodeFailsOf, lamCodesOf_interps, lamCodeFailOkB_interps, h3, liftsOf_interps, withRefs_interps]
 

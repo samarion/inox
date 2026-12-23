@@ -1,7 +1,20 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.PropCodes
-import Inox.Joined.ExtFo
-import Inox.Joined.WitFns
+module
+
+public import Inox.Joined.PropCodes
+public import Inox.Joined.ExtFo
+public import Inox.Joined.WitFns
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # The kinds of function values compared by their classes
@@ -19,15 +32,15 @@ open Inox.Semantics Inox.Bridge Inox.Classes
 open Inox.Lowered (mkClo fnParams LK)
 
 variable [Inox.Bridge.FunTyping]
-variable {O : Oracle} {P : Program}
+variable {O : Oracle} {P : Program} [ByResults]
 
 /-- How the link relates the function values of the variables whose extensional equalities it
 lowers to their values in the query: the value of the kind of their code, the code of their class
 at the erasure of the type `Tk k` of the kind, a type of functions at which extensional equality is
-the equality of classes (`ExtT`), and at which they are typed (`TCV`). -/
+the equality of classes (`ExtT`), and at which they are values that the classes speak of (`CVal`). -/
 def RelK (O : Oracle) (P : Program) (Tk : LK → Ty) (k : LK) (v v' : Value) : Prop :=
   v' = kindVal k (chainCodeT O P (erase (Tk k)) v) ∧ (∃ ps b e, v = .ClosureV ps b e) ∧
-    ExtT O P (erase (Tk k)) ∧ TCV O P (erase (Tk k)) v
+    ExtT O P (erase (Tk k)) ∧ CVal O P (erase (Tk k)) v
 
 section
 variable (hO : O.Sound) {P' : Program} (hTW : O.TypingWF P') (hEC : O.ExtCoherent) (hE : IsExt P)
@@ -51,7 +64,7 @@ theorem relK_ext_of_code {Tk : LK → Ty} {k k' : LK} {v w v' w' : Value}
   rw [← hk] at hiw h
   refine (ext_iff_csame hO hTW hEC hE hT hiv hiw).2 ?_
   rcases (chainCodeT_inv h).2 with rfl | hc
-  · exact .step (cstep_self (selfT_of_tcv hiv))
+  · exact .step (cstep_self hiv.selfT)
   · exact hc
 
 /-- Function values related by `RelK` at a common code kind are extensionally equal exactly when
@@ -80,12 +93,14 @@ theorem relK_code_closure {Tk : LK → Ty} {g : Id} {v v' : Value}
 /-- A function value at the type of the dispatcher of a kind, a type of `extTy`, is related by
 `RelK` to the value of the kind of its code. -/
 theorem relK_of_funPlain (hO : O.Sound) {R : Inox.Joined.InputRead} {L : Link}
-    (hTW : O.TypingWF R.program) {k : LK} {T : Ty} {v : Value}
-    (hk : kindTy R L k = T) (hT : extTy R.program (erase T) = true) (h : FunPlain O R T v) :
+    (hTW : O.TypingWF R.program) (hR : ByResults.on → ResTold O R.program) {k : LK} {T : Ty}
+    {v : Value}
+    (hk : kindTy R L k = T) (hT : extTy R.program (erase T) = true) (h : FunPlain O R T v)
+    (hv : CVal O R.program (erase T) v) :
     RelK O R.program (kindTy R L) k v
       (kindVal k (chainCodeT O R.program (erase (kindTy R L k)) v)) := by
   subst hk
-  exact ⟨rfl, funPlain_closure h, extT_of_extTy hO hTW hT, h.2⟩
+  exact ⟨rfl, funPlain_closure h, extT_of_extTy hO hTW hR hT, hv⟩
 
 
 end Inox.Joined

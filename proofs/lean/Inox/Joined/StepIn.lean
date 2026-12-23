@@ -1,8 +1,21 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.ArgSteps
-import Inox.Joined.FreeVars
-import Inox.Joined.TypedEval
-import Inox.Lowered.TypingOf
+module
+
+public import Inox.Joined.ArgSteps
+public import Inox.Joined.FreeVars
+public import Inox.Joined.TypedEval
+public import Inox.Lowered.TypingOf
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # A checker for steps at any position of a term
@@ -142,7 +155,7 @@ def letPath (Fs : List Fact) (x : Id) (v : Expr) : List Fact :=
   (if (fvE v).contains x then [] else [.binds x v]) ++ Fs.filterMap (dropPath [x])
 
 /-- The types of the parameters of a lambda, as `tcE` has them in its body. -/
-def lamTys (σ : List (Id × Ty)) (ps : List Param) : List Ty :=
+abbrev lamTys (σ : List (Id × Ty)) (ps : List Param) : List Ty :=
   erase_all ((param_types ps).map (esubst fun x => σ.lookup x))
 
 section

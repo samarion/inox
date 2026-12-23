@@ -1,14 +1,20 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Lowered.LowersStuck
+module
+
+public import Inox.Lowered.LowersStuck
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # Operations on sets and maps that have results
 
 The operations on the elements of sets and the entries of maps compare values with `value_eq` only.
 Where it has an answer for the values compared (`D`), with some fuel, they have results with this
-fuel. The comparison of values of a quotient evaluates its equivalence, which can diverge, so the
-operations on these have no results in general: the lemmas of the same names out of this namespace
-say that they don't get stuck.
+fuel. The comparison of values of a quotient evaluates its equivalence, which needs more fuel for
+some values than for others, but some fuel serves for the finitely many values that an operation
+compares (`EqHalts.list`): `D` is then of these. The lemmas of the same names out of this namespace
+only say that the operations don't get stuck.
 -/
 
 namespace Inox.Lowered.Compared
@@ -22,7 +28,8 @@ theorem so_contains {O : Oracle} (hO : O.Sound) {P : Program} {fuel : Int}
   ⟨_, contains_ok hO (fun x hm => hD (hx x hm) hv)⟩
 
 theorem so_insert {O : Oracle} (hO : O.Sound) {P : Program} {fuel : Int}
-    {D : Value → Prop} (hD : ∀ {a b}, D a → D b → ∃ r, O.value_eq P fuel a b = .Ok r)
+    {D : Value → Prop} (hD : ∀ {a b}, contains_function a = false → contains_function b = false →
+      D a → D b → ∃ r, O.value_eq P fuel a b = .Ok r)
     {xs : List Value} {v : Value} (hx : ∀ x ∈ xs, D x) (hv : D v) :
     ∃ ys, set_insert O P fuel xs v = .Ok ys ∧ ∀ y ∈ ys, D y := by
   have hc : ∀ y ∈ v :: xs, D y := fun y hy => by
@@ -32,8 +39,11 @@ theorem so_insert {O : Oracle} (hO : O.Sound) {P : Program} {fuel : Int}
   unfold set_insert
   split
   · exact ⟨_, rfl, hc⟩
-  · obtain ⟨b, hb⟩ := so_contains hO hD
-      (fun x hm => hx x (mem_without_functions.mp hm).1) hv
+  · next hn =>
+    obtain ⟨b, hb⟩ := so_contains hO (D := fun x => contains_function x = false ∧ D x)
+      (fun ha hb => hD ha.1 hb.1 ha.2 hb.2)
+      (fun x hm => ⟨(mem_without_functions.mp hm).2, hx x (mem_without_functions.mp hm).1⟩)
+      ⟨by simpa using hn, hv⟩
     rw [hb]
     simp only []
     split
@@ -41,7 +51,8 @@ theorem so_insert {O : Oracle} (hO : O.Sound) {P : Program} {fuel : Int}
     · exact ⟨_, rfl, hc⟩
 
 theorem so_insert_all {O : Oracle} (hO : O.Sound) {P : Program} {fuel : Int}
-    {D : Value → Prop} (hD : ∀ {a b}, D a → D b → ∃ r, O.value_eq P fuel a b = .Ok r) :
+    {D : Value → Prop} (hD : ∀ {a b}, contains_function a = false → contains_function b = false →
+      D a → D b → ∃ r, O.value_eq P fuel a b = .Ok r) :
     ∀ {vs xs : List Value}, (∀ x ∈ xs, D x) → (∀ v ∈ vs, D v) →
       ∃ ys, set_insert_all O P fuel xs vs = .Ok ys
   | [], xs, _, _ => ⟨xs, by simp only [set_insert_all]⟩

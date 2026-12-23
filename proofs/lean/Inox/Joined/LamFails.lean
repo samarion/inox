@@ -1,6 +1,20 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.Reflect
-import Inox.Joined.ArgKinds
+module
+
+public import Inox.Joined.Reflect
+public import Inox.Joined.ArgKinds
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtModelDefs
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # Where the applications of a lambda fail
@@ -41,7 +55,7 @@ variable {cd : Ty → Value → Int}
 arguments `ws` that values `xs` of the input are lowered to. The function value `w` of the code has
 a value only where the lambda of the body `b` has one, and has one where that of `b'` does: bodies
 that the steps of the simplification of its own give. -/
-theorem answer_iff {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
+theorem answer_iff [ByResults] {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
     (hD : Decides O R.program) {D : List Data} {G : Graph} {P : Program}
     (hsim : LinkSim noGraph G O P R.program (L.sig R) (codesT O R.program cd) (CodeTy O R L) (linkCT O cd R L))
     (hAB : ∀ h ks k, (L.sig R).apps h = some (ks, k) → AppsBoth G O R.program (L.sig R).cmap
@@ -56,8 +70,10 @@ theorem answer_iff {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
     {vs : List Binding} {i : Int} {w : Value}
     {B : Value → Prop} (hj : codesAt (linkCT O cd R L) h (codesT O R.program cd) i = some B)
     (hB : B w) (hcd : CodeTy O R L h w)
-    {x : Bool} (hb1 : AppsTo O R.program x w (.ClosureV ps b (.Env [] vs)))
-    (hb2 : AppsTo O R.program false (.ClosureV ps b' (.Env [] vs)) w)
+    {x : Bool} {e0 : Expr} {A : List Value → Prop} (hA : A = ArgsIn (CtxH O R.program
+      (bodyTys R L Γ (param_ids ps) (xs0.map Prod.fst) ks e0)) ps (.Env [] vs))
+    (hb1 : AppsTo O R.program A x w (.ClosureV ps b (.Env [] vs)))
+    (hb2 : AppsTo O R.program A false (.ClosureV ps b' (.Env [] vs)) w)
     {vars : List Binding} {B0 : Int}
     (hE : EnvOk G O P (L.sig R).cmap (codesT O R.program cd) (L.sig R).kinds (CodeTy O R L) B0 Γ
       (.Env [] vs) (.Env tys vars) (linkCT O cd R L))
@@ -76,9 +92,11 @@ theorem answer_iff {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
   obtain ⟨bs1, hbs1⟩ := bind_all_ok' (ids := param_ids ps) (vs := xs)
     (by rw [Inox.Encoded.param_ids_length, hlen, hxl])
   have hE' := envOk_lamBody hE hl.ctx hl.nodup hH hV hbs1 hbs
+  have hA : A xs := hA ▸ fun bs' hbs' =>
+    ctxH_bodyTys (envOk_lamBody hE hl.ctx hl.nodup hH hV hbs' hbs) e0
   refine ⟨gg, hgg, ⟨fun ⟨a, ha⟩ => ?_, fun hv => ?_⟩⟩
   · obtain ⟨n, v, hv⟩ := hback a ha
-    obtain ⟨_, v, hv, -⟩ := hb1 hv
+    obtain ⟨_, v, hv, -⟩ := hb1 hA hv
     rw [fapplyA] at hv
     split at hv
     · cases hv
@@ -87,11 +105,11 @@ theorem answer_iff {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
     obtain ⟨-, r1, -, N, hN⟩ := hlow.elim (fun h => hsim.low h hE' rfl _ _ hv)
       (fun h => hsim.low h (envOk_sbvView hE') rfl _ _ hv)
     exact ⟨N, r1, hN N le_rfl⟩
-  · obtain ⟨n, v, hv⟩ := reflB_sound hO hsim.ops (fun _ _ _ _ h => ⟨(kinds_targs h).1, kinds_ctorIn h⟩) hF' hrefl 1000 hr hE' (tyOk_nil _ _) hv
+  · obtain ⟨n, v, hv⟩ := reflB_sound hO hsim.ops (fun _ _ _ _ h => ⟨(kinds_targs h).1, kinds_ctorIn h⟩) hF' hrefl 1000 hr hE' (tyOk_abs hO _ rfl) hv
     have hf : fapply noGraph O R.program (max n 0 + 1) (.ClosureV ps b' (.Env [] vs)) xs = .Ok v := by
       rw [fapplyA, dite_eq_right (by omega), hbs1]
       exact (feval_mono_all hO (by omega) b' _).ok hv
-    obtain ⟨_, v, hf, -⟩ := hb2 hf
+    obtain ⟨_, v, hf, -⟩ := hb2 hA hf
     obtain ⟨-, r2, -, gg', hgg', hans⟩ := hsim.app h ks k hl.kinds _ hcd i B hj hB xs ws hH hV _ _ hf
     rw [hgg] at hgg'
     cases hgg'
@@ -104,7 +122,7 @@ variable {cd : Ty → Value → Int}
 
 /-- **The applications of a closure that applies the code of a lambda fail exactly where its lowered
 body does.** -/
-theorem failsAs_of_clo {Hs : List Ty → Ty → Id → Prop} [inst : FunTyping] (hinst : inst = mkTyping Hs)
+theorem failsAs_of_clo [ByResults] {Hs : List Ty → Ty → Id → Prop} [inst : FunTyping] (hinst : inst = mkTyping Hs)
     {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
     (hD : Decides O R.program) {D : List Data} {S : List Sig} {G : Graph} {P : Program}
     (hsim : LinkSim noGraph G O P R.program (L.sig R) (codesT O R.program cd) (CodeTy O R L) (linkCT O cd R L))
@@ -123,8 +141,10 @@ theorem failsAs_of_clo {Hs : List Ty → Ty → Id → Prop} [inst : FunTyping] 
     {vs : List Binding} {j : Int}
     {B : Value → Prop} (hj : codesAt (linkCT O cd R L) h (codesT O R.program cd) j = some B)
     (hB : B (.ClosureV ps b0 (.Env [] vs))) (hcd : CodeTy O R L h (.ClosureV ps b0 (.Env [] vs)))
-    {x : Bool} (hb1 : AppsTo O R.program x (.ClosureV ps b0 (.Env [] vs)) (.ClosureV ps b (.Env [] vs)))
-    (hb2 : AppsTo O R.program false (.ClosureV ps b' (.Env [] vs)) (.ClosureV ps b0 (.Env [] vs)))
+    {x : Bool} {e0 : Expr} {A : List Value → Prop} (hA : A = ArgsIn (CtxH O R.program
+      (bodyTys R L Γ (param_ids ps) (xs0.map Prod.fst) ks e0)) ps (.Env [] vs))
+    (hb1 : AppsTo O R.program A x (.ClosureV ps b0 (.Env [] vs)) (.ClosureV ps b (.Env [] vs)))
+    (hb2 : AppsTo O R.program A false (.ClosureV ps b' (.Env [] vs)) (.ClosureV ps b0 (.Env [] vs)))
     {vars : List Binding} {B0 : Int}
     (hE : EnvOk G O P (L.sig R).cmap (codesT O R.program cd) (L.sig R).kinds (CodeTy O R L) B0 Γ
       (.Env [] vs) (.Env [] vars) (linkCT O cd R L)) {M : SmtModel}
@@ -147,7 +167,7 @@ theorem failsAs_of_clo {Hs : List Ty → Ty → Id → Prop} [inst : FunTyping] 
     (fun _ _ _ _ _ _ _ => ⟨rfl, trivial⟩)
     (List.forall₂_map_right_iff.mpr hws)
   obtain ⟨gg, hgg, hiff⟩ := answer_iff hO hD hsim hAB hF' hl hr hlen hj hB hcd
-    hb1 hb2 hE hH hV hbs
+    hA hb1 hb2 hE hH hV hbs
   subst hinst
   let _ := mkTyping Hs
   obtain ⟨h', qs, i, rfl, -, hnd, hlen'⟩ := mkTyping_fun hf

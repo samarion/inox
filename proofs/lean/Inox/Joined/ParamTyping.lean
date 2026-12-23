@@ -1,10 +1,23 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.ArgLow
-import Inox.Joined.Link
-import Inox.Joined.ScopedTyping
-import Inox.Joined.TypedTy
-import Inox.Joined.TypedOfTy
-import Inox.Joined.TypingGraphTy
+module
+
+public import Inox.Joined.ArgLow
+public import Inox.Joined.Link
+public import Inox.Joined.ScopedTyping
+public import Inox.Joined.TypedTy
+public import Inox.Joined.TypedOfTy
+public import Inox.Joined.TypingGraphTy
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # Parameters whose typing the query decides

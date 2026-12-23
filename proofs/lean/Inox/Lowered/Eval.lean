@@ -1,6 +1,12 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Lowered.Values
-import Inox.Lowered.CollOps
+module
+
+public import Inox.Lowered.Values
+public import Inox.Lowered.CollOps
+import all Inox.FEval
+import all Inox.Semantics
+
+@[expose] public section
 
 namespace Inox.Lowered
 
@@ -208,21 +214,33 @@ theorem eval_lists_eq {Am : Asm} {f1 f2 : Int} {env1 env2 : Env} {r : Expr → O
     (ih : ∀ e e', r e = some e' → fevalA Am G O P f1 env1 e = fevalA Am G O P f2 env2 e') :
     ∀ (es es' : List Expr), es.mapM r = some es' →
       feval_andA Am G O P f1 env1 es = feval_andA Am G O P f2 env2 es' ∧
-      feval_orA Am G O P f1 env1 es = feval_orA Am G O P f2 env2 es'
+      feval_orA Am G O P f1 env1 es = feval_orA Am G O P f2 env2 es' ∧
+      feval_listA Am G O P f1 env1 es = feval_listA Am G O P f2 env2 es'
   | [], es', h => by
     simp at h; subst h
-    exact ⟨by rw [feval_andA, feval_andA], by rw [feval_orA, feval_orA]⟩
+    exact ⟨by rw [feval_andA, feval_andA], by rw [feval_orA, feval_orA], by rw [feval_listA, feval_listA]⟩
   | a :: as, es', h => by
     simp only [List.mapM_cons, Option.bind_eq_bind, Option.bind_eq_some_iff,
       Option.pure_def, Option.some.injEq] at h
     obtain ⟨a', ha, as', has, rfl⟩ := h
-    obtain ⟨h2, h3⟩ := eval_lists_eq ih as as' has
+    obtain ⟨h2, h3, h4⟩ := eval_lists_eq ih as as' has
     have hae := ih a a' ha
     exact ⟨by rw [feval_andA, feval_andA, feval_boolA, feval_boolA, hae, h2],
-      by rw [feval_orA, feval_orA, feval_boolA, feval_boolA, hae, h3]⟩
+      by rw [feval_orA, feval_orA, feval_boolA, feval_boolA, hae, h3],
+      by rw [feval_listA, feval_listA, hae, h4]⟩
+
+/-- A call without type arguments doesn't depend on the types of its environment. -/
+theorem call_tenv {Am : Asm} {G : Graph} {O : Oracle} {P : Program} {n : Int} (f : Id)
+    (t1 t2 : List TypeBinding) (vs : List Value) :
+    fcallA Am G O P n f [] t1 vs = fcallA Am G O P n f [] t2 vs := by
+  cases P with
+  | Program fs cs ss is eq ft =>
+    have hb : ∀ xs t, bind_types xs [] t = [] := fun xs t => by cases xs <;> rfl
+    unfold fcallA
+    simp only [hb]
 
 /-- Where `p` is a construction of `c` of the values `vs` of the arguments `args`, the body of
-an invariant has the value of what `instInv` makes of it, whatever the fuel and the types. -/
+an invariant has the value of what `instInv` makes of it, whatever the types. -/
 theorem feval_cmpShaped {Am : Asm} {G : Graph} {O : Oracle} {P : Program} {f : Int} {env : Env} {x : Expr}
     {v : Value} (hx : cmpShaped x = true) (h : fevalA Am G O P f env x = .Ok v) : ∃ b, v = .BoolV b := by
   cases x <;> simp only [cmpShaped, Bool.false_eq_true] at hx <;> simp only [fevalA] at h <;>
@@ -276,7 +294,7 @@ theorem instInv_eval {Am : Asm} {p : Id} {fields : List Param} {args : List Expr
       simp only [instInv] at h
       split at h
       · next x hes =>
-        have heq := (eval_lists_eq ih _ _ hes).2
+        have heq := (eval_lists_eq ih _ _ hes).2.1
         split at h
         · next hx =>
           cases h
@@ -287,7 +305,7 @@ theorem instInv_eval {Am : Asm} {p : Id} {fields : List Param} {args : List Expr
           simp only [fevalA]; exact heq
       · obtain ⟨es', hes, rfl⟩ := Option.map_eq_some_iff.mp h
         simp only [fevalA]
-        exact (eval_lists_eq ih _ _ hes).2
+        exact (eval_lists_eq ih _ _ hes).2.1
     case IfExpr d a b =>
       simp only [instInv] at h
       split at h
@@ -302,6 +320,13 @@ theorem instInv_eval {Am : Asm} {p : Id} {fields : List Param} {args : List Expr
       · simp only [Option.bind_eq_some_iff, Option.map_eq_some_iff] at h
         obtain ⟨d', h1, a', h2, b', h3, rfl⟩ := h
         simp only [fevalA, feval_boolA, ih _ _ h1, ih _ _ h2, ih _ _ h3]
+    case FunctionInvocation f tps es =>
+      cases tps with
+      | cons => simp [instInv] at h
+      | nil =>
+        simp only [instInv, Option.map_eq_some_iff] at h
+        obtain ⟨es', hes, rfl⟩ := h
+        simp only [fevalA, (eval_lists_eq ih _ _ hes).2.2, call_tenv f (env_types env1) (env_types env2)]
     all_goals simp only [instInv, Option.bind_eq_some_iff, Option.map_eq_some_iff] at h
     all_goals try first
       | (obtain ⟨a', h1, b', h2, rfl⟩ := h; simp only [fevalA, feval_boolA, ih _ _ h1, ih _ _ h2])
@@ -336,10 +361,10 @@ environment, the closure that a lambda gives with the lets around it (`LSig.lamD
 kind from the arguments that stand for the values of the captured variables. -/
 def LamOk (CT : DCodes) (S : LSig) (C : Codes) (Cd : Vals) (Gs G : Graph) (O : Oracle)
     (Ps : Program) : Prop :=
-  ∀ c ps b k, S.NamesLam c ps b k → ∀ env,
+  ∀ Θ c e k, (S.at Θ).NamesLam c e k → ∀ env, TyOk O Θ env →
     ∀ vs, List.Forall₂ (fun p v => ∃ w, lookup_var (env_vars env) p.1 = .Ok w ∧
         LamArgV CT S C Cd c p.1 w v) (S.lamArgs c) vs →
-    ∀ fuel v, feval Gs O Ps fuel env (letsE (S.lamDefs c) (.Lambda ps b)) = .Ok v →
+    ∀ fuel v, feval Gs O Ps fuel env e = .Ok v →
     Has S.kinds Cd k v ∧
       ∃ v', VK S.cmap C k v v' CT ∧ ∃ gc, G c = some gc ∧ gc vs = .Ok v'
 
@@ -348,12 +373,17 @@ def ValTypOk (CT : DCodes) (S : LSig) (C : Codes) (Cd : Vals) (G : Graph) : Prop
   ∀ t, ∀ k ∈ S.valKinds t, ∃ gt, G t = some gt ∧ ∀ v v', Has S.kinds Cd k v →
     VK S.cmap C k v v' CT → gt [v'] = .Ok (.BoolV true)
 
+/-- The calls of the typing symbols `S.typs` have a Boolean value at every value. -/
+def TypBoolOk (S : LSig) (G : Graph) : Prop :=
+  ∀ t, S.typs t = true → ∃ gt, G t = some gt ∧ ∀ v, ∃ b, gt [v] = .Ok (.BoolV b)
+
 /-- What the graph gives of the values that the expressions of the query build: the lowerings of
 the closures of the lambdas that the query names, and the typings of values. -/
 structure ValuesOk (CT : DCodes) (S : LSig) (C : Codes) (Cd : Vals) (Gs G : Graph)
     (O : Oracle) (Ps : Program) : Prop where
   lam : LamOk CT S C Cd Gs G O Ps
   typ : ValTypOk CT S C Cd G
+  bool : TypBoolOk S G
 
 /-- The variables of `Γ` have values in `env` and `env'` that relate, of their kinds. -/
 def EnvOk (G : Graph) (O : Oracle) (P : Program) (K : CMap)
@@ -1896,6 +1926,43 @@ theorem guard_and_settles {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {e
       refine .inr ?_
       simp only [feval_boolA, fevalA, feval_listA, hv]
     | OutOfFuel => exact absurd (by simp only [feval_listA, hv]) hs
+
+/-- The conjunction of the calls of the typing symbols at expressions that have values has a Boolean
+value. -/
+theorem guard_ok {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env : Env}
+    (hf : ¬ fuel ≤ 0) {ts : List (Option Id)} {es : List Expr} {vs : List Value}
+    (hT : ∀ t, some t ∈ ts → ∃ gt, G t = some gt ∧ ∀ v, ∃ b, gt [v] = .Ok (.BoolV b))
+    (he : feval_list G O P fuel env es = .Ok vs) :
+    ∃ b, feval G O P fuel env (andE (guardCalls ts es)) = .Ok (.BoolV b) := by
+  suffices h : ∃ bs, List.Forall₂ (fun e b => feval G O P fuel env e = .Ok (.BoolV b))
+      (guardCalls ts es) bs from h.elim fun _ h => ⟨_, andE_eval h⟩
+  induction ts generalizing es vs with
+  | nil => exact ⟨[], by simp only [guardCalls]; exact .nil⟩
+  | cons t ts ih =>
+    cases es with
+    | nil => exact ⟨[], by cases t <;> simp only [guardCalls] <;> exact .nil⟩
+    | cons e es =>
+      simp only [feval_listA] at he
+      split at he
+      · next v hv =>
+        split at he
+        · next ws hws =>
+          obtain ⟨bs, h⟩ := ih (fun t ht => hT t (List.mem_cons_of_mem _ ht)) hws
+          cases t with
+          | none => exact ⟨bs, by simpa only [guardCalls] using h⟩
+          | some t =>
+            obtain ⟨gt, hgt, hgv⟩ := hT t List.mem_cons_self
+            obtain ⟨b, hb⟩ := hgv v
+            refine ⟨b :: bs, ?_⟩
+            simp only [guardCalls]
+            refine .cons ?_ h
+            simp only [fevalA, feval_listA, hv]
+            rw [fcallA, dite_eq_right_of_eq_false (eq_false hf), hgt]
+            exact hb
+        · cases he
+        · cases he
+      · cases he
+      · cases he
 
 /-- `guard_and_settles` for the conjunction `andE` of these calls. -/
 theorem guard_settles {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env : Env}

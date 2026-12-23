@@ -1,8 +1,22 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.TypedTerms.Query
-import Inox.Joined.Link
-import Inox.Joined.Names
-import Inox.Lowered.Eval
+module
+
+public import Inox.TypedTerms.Query
+public import Inox.Joined.Link
+public import Inox.Joined.Names
+public import Inox.Lowered.Eval
+import all Inox.FEval
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # The typed terms of a query that is linked to its input

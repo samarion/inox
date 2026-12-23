@@ -1,7 +1,12 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Lowered.Kinds
-import Inox.Lowered.Shape
-import Inox.Lowered.SubstA
+module
+
+public import Inox.Lowered.Kinds
+public import Inox.Lowered.Shape
+public import Inox.Lowered.SubstA
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # The lowering of the input, as a function
@@ -318,13 +323,14 @@ def hasVar : Expr → Bool
   | _ => false
 
 /-- Lowers a binary operation on sets (`SetUnion`, `SetIntersection`, `SetDifference`): the first
-operand at its kind and the second as a set of the same elements, of any stored type. -/
-def setBinOp (S : LSig) (ra rb : Option (Expr × LK)) (mk : Expr → Expr → Expr) :
+operand at its kind and the second as a set of the same elements, of any stored type, where `ok`
+holds of their kind. -/
+def setBinOp (ok : LK → Bool) (ra rb : Option (Expr × LK)) (mk : Expr → Expr → Expr) :
     Option (Expr × LK) :=
   match ra, rb with
   | some (_, .mset A ea), some (_, .mset _ eb) =>
     let e := if LK.eqB ea eb then ea else ea.weak
-    if S.clOk e then bin2 ra rb (.mset A e) (.mset none e) mk (.mset A e) else none
+    if ok e then bin2 ra rb (.mset A e) (.mset none e) mk (.mset A e) else none
   | _, _ => none
 
 /-- Lowers the equality of the operands `ra` and `rb`, at the kind of either of them, where the
@@ -743,7 +749,7 @@ def lowerStep (S : LSig) (lc : List Param → Expr → Option Id)
     | _ => un1 ra .any (fun a' => .TupleSelect a' i) .any
   | .FiniteSet es T =>
     let mkSet (ek : LK) : Option (Expr × LK) :=
-      if S.clOk ek then do
+      if S.insOk ek then do
         let es' ← argsAt (rec Γ) es (es.map fun _ => ek)
         pure (.FiniteSet es' (lowSetTy S T), .mset (S.storedTy T) ek)
       else none
@@ -758,7 +764,7 @@ def lowerStep (S : LSig) (lc : List Param → Expr → Option Id)
     let (t', kt) ← rec Γ t
     match kt with
     | .mset A ek =>
-      if S.clOk ek then do
+      if S.insOk ek then do
         let a' ← atK (rec Γ a) ek
         match t with
         | .FiniteSet [] T =>
@@ -786,9 +792,9 @@ def lowerStep (S : LSig) (lc : List Param → Expr → Option Id)
       if S.clOk ek then bin2 ra rb (.mset none ek) (.mset none ek) .SubsetOf .prim
       else none
     | _ => none
-  | .SetUnion a b => setBinOp S (rec Γ a) (rec Γ b) .SetUnion
-  | .SetIntersection a b => setBinOp S (rec Γ a) (rec Γ b) .SetIntersection
-  | .SetDifference a b => setBinOp S (rec Γ a) (rec Γ b) .SetDifference
+  | .SetUnion a b => setBinOp S.insOk (rec Γ a) (rec Γ b) .SetUnion
+  | .SetIntersection a b => setBinOp S.clOk (rec Γ a) (rec Γ b) .SetIntersection
+  | .SetDifference a b => setBinOp S.clOk (rec Γ a) (rec Γ b) .SetDifference
   | .FiniteMap ps d K V =>
     match S.kindAt K, S.kindAt V, S.constOf K V with
     | some kk, some w, some g =>
@@ -1000,10 +1006,9 @@ def lowerStep (S : LSig) (lc : List Param → Expr → Option Id)
     lowerApp S (rec Γ) f' k es
   | .UninterpretedCall f tps es => lowerUnint S (rec Γ) f tps es
   | .Lambda ps b => match lc ps b with
-    | some c => match S.lamOf c ps b with
+    | some c => match S.lamOf c (.Lambda ps b) with
       | some k =>
-        if (S.lamDefs c).isEmpty &&
-            freeOk (.Lambda ps b) (S.lamArgs c) then
+        if freeOk (.Lambda ps b) (S.lamArgs c) then
           (capArgs S c Γ (S.lamArgs c)).map fun as => (.FunctionInvocation c [] as, k)
         else none
       | none => none

@@ -1,33 +1,47 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.FLocal
-import Inox.Joined.Never
-import Inox.Joined.TypedOfTy
-import Inox.Joined.LeafTcv
-import Inox.Joined.ChainCodes
-import Inox.Joined.TypingGraphTy
-import Inox.Reached
-import Inox.Halts
-import Inox.Input
-import Inox.Lowered
-import Inox.MergeFn
-import Inox.Joined.BoolInv
-import Inox.Simplified
-import Inox.Closures
-import Inox.LamBodies
-import Inox.Countable
-import Inox.ClassCodes
-import Inox.Joined.ClosedEnv
-import Inox.TypeSubst
-import Inox.TypingClass
-import Inox.PropRead
-import Inox.PropLets
-import Inox.Extensional
-import Inox.BoundTyping
-import Inox.Lowered.TypingOf
-import Inox.Lowered.PropAssumes
-import Inox.Joined.SetGuard
-import Inox.Joined.StepCtx
-import Inox.Joined.InlineCalls
+module
+
+public import Inox.FLocal
+public import Inox.Joined.Never
+public import Inox.Joined.TypedOfTy
+public import Inox.Joined.LeafTcv
+public import Inox.Joined.ChainCodes
+public import Inox.Joined.TypingGraphTy
+public import Inox.Reached
+public import Inox.Halts
+public import Inox.Input
+public import Inox.Lowered
+public import Inox.MergeFn
+public import Inox.Joined.BoolInv
+public import Inox.Simplified
+public import Inox.Closures
+public import Inox.LamBodies
+public import Inox.Countable
+public import Inox.ClassCodes
+public import Inox.Joined.ClosedEnv
+public import Inox.TypeSubst
+public import Inox.TypingClass
+public import Inox.PropRead
+public import Inox.PropLets
+public import Inox.Extensional
+public import Inox.BoundTyping
+public import Inox.Lowered.TypingOf
+public import Inox.Lowered.PropAssumes
+public import Inox.Joined.SetGuard
+public import Inox.Joined.StepCtx
+public import Inox.Joined.InlineCalls
+import all Inox.FEval
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 namespace Inox.Joined
 
@@ -1567,7 +1581,9 @@ theorem fieldKindOk_eq {F : Id → Option LK} {K : Param → LK} {p : Param}
 
 /-- A function `f` of the input, of the type parameters `tparams`, whose parameters and result are of
 the types `ps` and `U`, refinements included, and whose body is `body` before it checks the
-refinements of the result (`postBody`). -/
+refinements of the result (`postBody`). Under total functions, results without refinements have
+contracts too, which say that the function terminates, and the type of the last parameter has the
+precondition of the function (`preParams`): the contract says nothing of the calls that violate it. -/
 structure Contract where
   f : Id
   tparams : List Id
@@ -2374,9 +2390,8 @@ theorem funPlain_of_has_type {O : Oracle} (hO : O.Sound) {R : InputRead}
     | ClosureV ps b e =>
       simp only [Bool.and_eq_true] at h
       have ha := h.2.2
-      rw [show env_types (.Env [] vars) = [] from rfl, Inox.Bridge.resolve_empty hO,
-        hTW.admitted] at ha
-      exact ha
+      rw [show env_types (.Env [] vars) = [] from rfl, Inox.Bridge.resolve_empty hO] at ha
+      exact admissible_of_admitted ha
     | _ => simp at h
 
 theorem isArrow_of {T : Ty} (h : (∃ As W, T = .FunctionType As W) ∨ ∃ qs W, T = .PiType qs W) :
@@ -2871,8 +2886,8 @@ result, refinements included. So the precondition implies the postcondition, whi
 checks for each function on its own, and the solver assumes of the calls.
 
 Under partial functions, the function may diverge or get stuck at such arguments. Under total ones,
-as under `--assume-checked`, the body has a value there: it is of its type as a function value, and
-those are total. -/
+as under `--assume-checked`, the body has a value there, where the precondition holds, which is then a
+refinement of the last parameter: it is of its type as a function value, and those are total. -/
 def InputRead.ContractsHold (O : Oracle) (R : InputRead) : Prop :=
   ∀ c ∈ R.contracts, ∀ θ, c.tparams.length = θ.length →
     let env : Env := .Env (bind_types c.tparams θ []) []
@@ -3826,7 +3841,7 @@ theorem funTyped_of_has_type {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : 
       simp only [Bool.and_eq_true, decide_eq_true_eq] at h
       obtain ⟨⟨hps, hf⟩, -, hadm⟩ := h
       simp only [env_types, Inox.Bridge.resolve_empty hO] at hadm
-      rw [hTW.admitted] at hadm
+      replace hadm := admissible_of_admitted hadm
       have hP := funPlain_of_admissible hO.toSoundRest (R := R) rfl hadm
       refine ⟨hadm, ⟨ps, b, e, rfl, hps⟩, fun xs hxs qa hqa n r ha => ?_⟩
       have F := fht_with hO hTW hf hqa ha
@@ -3841,7 +3856,7 @@ theorem funTyped_of_has_type {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : 
       simp only [Bool.and_eq_true, decide_eq_true_eq] at h
       obtain ⟨⟨hps, hf⟩, -, hadm⟩ := h
       simp only [env_types, Inox.Bridge.resolve_empty hO] at hadm
-      rw [hTW.admitted] at hadm
+      replace hadm := admissible_of_admitted hadm
       have hP := funPlain_of_admissible hO.toSoundRest (R := R) rfl hadm
       refine ⟨hadm, ⟨ps, b, e, rfl, hps⟩, fun xs hxs qa hqa n r ha => ?_⟩
       obtain ⟨bs, hbs⟩ := Inox.Simplified.bind_of_length (param_ids qs) xs (by
@@ -4026,11 +4041,24 @@ theorem bind_all_mem : ∀ {xs : List Id} {as : List Value} {bs : List Binding} 
     · cases h
     · cases h
 
+/-- A type without its refinements and those of the elements, the keys and the values of its sets, bags
+and maps, at any nesting. -/
+def setPlain : Ty → Ty
+  | .RefinementType _ T _ => setPlain T
+  | .SetType A => .SetType (setPlain A)
+  | .BagType A => .BagType (setPlain A)
+  | .MapType K V => .MapType (setPlain K) (setPlain V)
+  | T => T
+
 mutual
 /-- The type of tuples of the components of a dependent tuple, at any nesting, each without its
-refinements and of the type of `plainTy` where it is a type of function values. -/
+refinements, nor those inside of its sets, bags and maps (`setPlain`), and of the type of `plainTy`
+where it is a type of function values. -/
 def sigComp : Ty → Ty
   | .RefinementType _ T _ => sigComp T
+  | .SetType A => setPlain (.SetType A)
+  | .BagType A => setPlain (.BagType A)
+  | .MapType K V => setPlain (.MapType K V)
   | .SigmaType ps U => .TupleType (sigComps ps ++ [sigComp U])
   | .TupleType Ts => .TupleType (sigCompAll Ts)
   | T => plainTy T
@@ -4044,10 +4072,79 @@ def sigCompAll : List Ty → List Ty
   | T :: Ts => sigComp T :: sigCompAll Ts
 end
 
+/-- `setPlain` has the erasure of the type. -/
+theorem erase_setPlain : ∀ T : Ty, erase (setPlain T) = erase T
+  | .RefinementType _ T _ => by simp only [setPlain, erase, erase_setPlain T]
+  | .SetType A => by simp only [setPlain, erase, erase_setPlain A]
+  | .BagType A => by simp only [setPlain, erase, erase_setPlain A]
+  | .MapType K V => by simp only [setPlain, erase, erase_setPlain K, erase_setPlain V]
+  | .TypeParameter _ | .ADTType _ _ | .TupleType _
+  | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType
+  | .BVType _ _ | .FPType _ _ | .RoundingModeType | .PropType | .FunctionType _ _ | .PiType _ _
+  | .SigmaType _ _ => rfl
+
+/-- A value of a type is of the type without the refinements of the elements of its sets. -/
+theorem ofTy_setPlain {cs : List Constructor} {ss : List ADTSort} :
+    ∀ (T : Ty) {v : Value}, OfTy cs ss T v → OfTy cs ss (setPlain T) v
+  | .RefinementType _ T _, _, .refine h => by simp only [setPlain]; exact ofTy_setPlain T h
+  | .SetType A, _, .set h he hn => by
+    simp only [setPlain]
+    exact .set (fun x hx => ofTy_setPlain A (h x hx)) (he.trans (erase_setPlain A).symm) hn
+  | .BagType A, _, .bag h => by
+    simp only [setPlain]
+    exact .bag fun x k hx => ofTy_setPlain A (h x k hx)
+  | .MapType K V, _, .map hk hw hd hek hew hn => by
+    simp only [setPlain]
+    exact .map (fun k w h => ofTy_setPlain K (hk k w h)) (fun k w h => ofTy_setPlain V (hw k w h))
+      (ofTy_setPlain V hd) (hek.trans (erase_setPlain K).symm) (hew.trans (erase_setPlain V).symm) hn
+  | .TypeParameter _, _, h | .ADTType _ _, _, h
+  | .TupleType _, _, h | .IntegerType, _, h | .BooleanType, _, h | .UnitType, _, h
+  | .CharType, _, h | .RealType, _, h | .StringType, _, h | .BVType _ _, _, h | .FPType _ _, _, h
+  | .RoundingModeType, _, h | .PropType, _, h | .FunctionType _ _, _, h | .PiType _ _, _, h
+  | .SigmaType _ _, _, h => by simpa only [setPlain] using h
+
+/-- `ofTy_setPlain` of the typing of the semantics. -/
+theorem has_type_setPlain {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
+    {P : Program} {E : List Binding} : ∀ (T : Ty) {v : Value},
+    O.has_type P (Env.Env [] E) v T = true → O.has_type P (Env.Env [] E) v (setPlain T) = true
+  | .RefinementType _ T _, _, h => by
+    simp only [setPlain]; exact has_type_setPlain hO hTW T ((has_type_ref hO hTW).1 h).1
+  | .SetType A, _, h => by
+    simp only [setPlain]
+    obtain ⟨b, xs, rfl, he, hx, hd⟩ := (has_type_set hO hTW).1 h
+    refine (has_type_set hO hTW).2
+      ⟨b, xs, rfl, ?_, fun x hm => has_type_setPlain hO hTW A (hx x hm), hd⟩
+    rw [env_types, resolve_empty hO] at he ⊢
+    rw [he, erase_setPlain]
+  | .BagType A, _, h => by
+    simp only [setPlain]
+    obtain ⟨b, xs, rfl, he, hx, hd⟩ := (has_type_bag hO hTW).1 h
+    refine (has_type_bag hO hTW).2
+      ⟨b, xs, rfl, ?_, fun x n hm => ⟨(hx x n hm).1, has_type_setPlain hO hTW A (hx x n hm).2⟩, hd⟩
+    rw [env_types, resolve_empty hO] at he ⊢
+    rw [he, erase_setPlain]
+  | .MapType K V, _, h => by
+    simp only [setPlain]
+    obtain ⟨kt, vt, xs, d, rfl, hk, hv, hd, hx, hn⟩ := (has_type_map hO hTW).1 h
+    refine (has_type_map hO hTW).2 ⟨kt, vt, xs, d, rfl, ?_, ?_, has_type_setPlain hO hTW V hd,
+      fun a b hm => ⟨has_type_setPlain hO hTW K (hx a b hm).1,
+        has_type_setPlain hO hTW V (hx a b hm).2⟩, hn⟩
+    · rw [env_types, resolve_empty hO] at hk ⊢
+      rw [hk, erase_setPlain]
+    · rw [env_types, resolve_empty hO] at hv ⊢
+      rw [hv, erase_setPlain]
+  | .TypeParameter _, _, h | .ADTType _ _, _, h
+  | .TupleType _, _, h | .IntegerType, _, h | .BooleanType, _, h | .UnitType, _, h
+  | .CharType, _, h | .RealType, _, h | .StringType, _, h | .BVType _ _, _, h | .FPType _ _, _, h
+  | .RoundingModeType, _, h | .PropType, _, h | .FunctionType _ _, _, h | .PiType _ _, _, h
+  | .SigmaType _ _, _, h => by simpa only [setPlain] using h
+
 /-- The type of a variable of the input of the type `T` as the checker reads it: `sigComp` of
-a dependent tuple, and `plainTy` otherwise. -/
+a dependent tuple, the type of a set without the refinements of its elements, and `plainTy`
+otherwise. -/
 def varTy : Ty → Ty
   | .SigmaType ps U => sigComp (.SigmaType ps U)
+  | .SetType A => .SetType (setPlain A)
   | T => plainTy T
 
 /-- The type that a value of the type `T` is typed at by `OfTy`: `sigComp` of a dependent tuple,
@@ -4119,8 +4216,9 @@ theorem ofTy_sigComp {cs : List Constructor} {ss : List ADTSort} :
   | _, _, .fn | _, _, .pi => by simp only [sigComp, plainTy]; exact .fn
   | _, _, h@(.int _) | _, _, h@(.bool _) | _, _, h@(.real _) | _, _, h@(.adt ..)
   | _, _, h@(.bv _) | _, _, h@(.char _) | _, _, h@.unit | _, _, h@(.fp ..) | _, _, h@(.rm _)
-  | _, _, h@(.str _) | _, _, h@(.tparam ..) | _, _, h@(.set ..) | _, _, h@(.map ..)
-  | _, _, h@(.bag _) | _, _, h@.prop => by simpa only [sigComp, plainTy] using h
+  | _, _, h@(.str _) | _, _, h@(.tparam ..) | _, _, h@.prop => by simpa only [sigComp, plainTy] using h
+  | _, _, h@(.set ..) | _, _, h@(.map ..) | _, _, h@(.bag _) => by
+    simp only [sigComp]; exact ofTy_setPlain _ h
 /-- `ofTy_sigComp` of the components of a dependent tuple. -/
 theorem ofTys_sigComps {cs : List Constructor} {ss : List ADTSort} :
     ∀ {ps : List Param} {U : Ty} {vs : List Value}, OfTys cs ss (ps ++ [.Param "" U]) vs →
@@ -4140,6 +4238,7 @@ theorem ofTy_sigPlain {cs : List Constructor} {ss : List ADTSort} {T : Ty} {v : 
     (h : OfTy cs ss T v) : OfTy cs ss (sigPlain T) v := by
   cases T <;> first | exact h | exact ofTy_sigComp h
 
+set_option maxHeartbeats 1000000 in
 mutual
 /-- A value of a type, in an environment of variables, is of `HasNA` of its `sigComp` where that
 mentions no variable. -/
@@ -4167,10 +4266,13 @@ theorem hasNA_sigComp {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.Typing
   | .IntegerType, _, _, _, h, hc | .BooleanType, _, _, _, h, hc | .UnitType, _, _, _, h, hc
   | .CharType, _, _, _, h, hc | .RealType, _, _, _, h, hc | .StringType, _, _, _, h, hc
   | .BVType _ _, _, _, _, h, hc | .FPType _ _, _, _, _, h, hc | .RoundingModeType, _, _, _, h, hc
-  | .TypeParameter _, _, _, _, h, hc | .SetType _, _, _, _, h, hc | .BagType _, _, _, _, h, hc
-  | .MapType _ _, _, _, _, h, hc | .ADTType _ _, _, _, _, h, hc | .PropType, _, _, _, h, hc => by
+  | .TypeParameter _, _, _, _, h, hc | .ADTType _ _, _, _, _, h, hc | .PropType, _, _, _, h, hc => by
     simp only [sigComp, plainTy] at hc ⊢
     exact (hasNA_of_not_tuple (by simp)).2 (.inr (has_type_closedC hTW hc h))
+  | .SetType _, _, _, _, h, hc | .BagType _, _, _, _, h, hc | .MapType _ _, _, _, _, h, hc => by
+    simp only [sigComp] at hc ⊢
+    exact (hasNA_of_not_tuple (by simp [setPlain])).2
+      (.inr (has_type_closedC hTW hc (has_type_setPlain hO hTW _ h)))
 theorem hasNAs_sigComps {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
     {P : Program} : ∀ (ps : List Param) (U : Ty) {n : Nat} {E : List Binding} {vs : List Value},
     Inox.Lowered.SigmaTyped O P (Env.Env [] E) vs ps U → (∀ T ∈ sigComps ps ++ [sigComp U], closedIn n [] T = true) →
@@ -4222,7 +4324,8 @@ theorem erase_sigComp : ∀ T : Ty, erase (sigComp T) = erase T
   | .TupleType Ts => by simp only [sigComp, erase, erase_sigCompAll Ts]
   | .FunctionType Ts U => by simp only [sigComp, erase_plainTy]
   | .PiType ps U => by simp only [sigComp, erase_plainTy]
-  | .TypeParameter _ | .SetType _ | .BagType _ | .MapType _ _ | .ADTType _ _
+  | .SetType _ | .BagType _ | .MapType _ _ => by simp only [sigComp, erase_setPlain]
+  | .TypeParameter _ | .ADTType _ _
   | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType
   | .BVType _ _ | .FPType _ _ | .RoundingModeType | .PropType => rfl
 theorem erase_sigComps : ∀ (ps : List Param) {Us : List Ty},
@@ -4240,6 +4343,7 @@ end
 theorem erase_varTy (T : Ty) : erase (varTy T) = erase T := by
   cases T <;> first
     | exact erase_sigComp (.SigmaType _ _)
+    | exact erase_setPlain (.SetType _)
     | (simp only [varTy]; exact erase_plainTy _)
 
 /-- A value of a type whose refinements mention no variable of the input in the environment
@@ -4283,12 +4387,12 @@ theorem totalFnTy_spec : ∀ {T : Ty}, totalFnTy T = true →
     simp [totalFnTy] at h
 
 /-- The types of `vars` are those of `funTys` as the checker reads them (`varTy`): without their
-refinements (`plainTy`), and a dependent tuple as a tuple of its components (`sigComp`); those of
-function values are types of functions, and the others mention no variable. The function values of the
+refinements (`plainTy`, `setPlain`), and a dependent tuple as a tuple of its components
+(`sigComp`); those of function values are types of functions, and the others mention no variable. The function values of the
 variables and of the components of tuples are of types of `InputRead.fnOk`. -/
 def InputRead.funTysOk (R : InputRead) : Bool :=
   (R.vars.all fun (x, T) => match R.funTys.lookup x with
-    | some T' => tyEq 100 (varTy T') T
+    | some T' => tyEq 100 (varTy T') T && (!(T' matches .SetType _) || closedIn 100 [] T')
     | none => true) &&
   (R.vars.all fun (x, T) => (!isFnTy (R.tyOf x T) || isArrow (R.tyOf x T)) &&
     R.compOk (R.tyOf x T)) &&
@@ -4340,9 +4444,9 @@ theorem funTyped_vars {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typin
     · exact .inl h
     · exact .inr (funTyped_of_has_type hO hTW (hx.resolve_left (by simp [hf])) ht)
 
-theorem varTy_of_not_sigma {T : Ty} (h : ∀ qs W, T ≠ .SigmaType qs W) :
+theorem varTy_of_not_sigma {T : Ty} (h : ∀ qs W, T ≠ .SigmaType qs W) (hs : ∀ A, T ≠ .SetType A) :
     varTy T = plainTy T ∧ sigPlain T = T := by
-  cases T <;> first | exact absurd rfl (h _ _) | exact ⟨rfl, rfl⟩
+  cases T <;> first | exact absurd rfl (h _ _) | exact absurd rfl (hs _) | exact ⟨rfl, rfl⟩
 
 theorem not_ofTy_fun {cs : List Constructor} {ss : List ADTSort} {T : Ty} {v : Value}
     (h : OfTy cs ss T v) (hT : plainTy T ≠ T) (hf : isFnTy T = false) : False := by
@@ -4387,8 +4491,8 @@ theorem typed_vars {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF
       · exact .inr (funTyped_funPlain hO h)
     | some T' =>
       rw [hl, Option.getD_some] at h h3
-      simp only [hl] at hx
-      have he := Inox.Lowered.tyEq_eq _ _ _ hx
+      simp only [hl, Bool.and_eq_true] at hx
+      have he := Inox.Lowered.tyEq_eq _ _ _ hx.1
       subst he
       rcases h with ⟨ho, ht, hf⟩ | h
       · have hc := (varClosed_spec (h3.resolve_left (by simp [hf]))).1
@@ -4396,7 +4500,13 @@ theorem typed_vars {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF
         · obtain ⟨qs, W, rfl⟩ := hσ
           refine .inl ⟨ho, hasNA_sigComp hO hTW _ ht hc, ?_⟩
           simp [varTy, sigComp, isFnTy]
-        · obtain ⟨h1, h2⟩ := varTy_of_not_sigma (fun qs W h => hσ ⟨qs, W, h⟩)
+        by_cases hS : ∃ A, T' = .SetType A
+        · obtain ⟨A, rfl⟩ := hS
+          have hcl : closedIn 100 [] (.SetType A) = true := by simpa using hx.2
+          rw [hE _ hcl] at ht
+          exact .inl ⟨ofTy_setPlain (.SetType A) ho,
+            hasNA_of_has_type hO hTW _ (has_type_setPlain hO hTW (.SetType A) ht), rfl⟩
+        · obtain ⟨h1, h2⟩ := varTy_of_not_sigma (fun qs W h => hσ ⟨qs, W, h⟩) fun A h => hS ⟨A, h⟩
           rw [h1] at hc ⊢
           rw [h2] at ho
           by_cases hp : plainTy T' = T'
@@ -4406,6 +4516,7 @@ theorem typed_vars {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF
           · exact absurd ho (fun h1 => not_ofTy_fun h1 hp hf)
       · cases T' with
         | SigmaType _ _ => simp [FunTypedE] at h
+        | SetType _ => simp [FunTypedE] at h
         | _ => exact .inr (funTyped_plain hO h)
 
 /-- Whether `v` is of a proposition: one itself, or a call of a function whose body is one. -/
@@ -4433,7 +4544,7 @@ def InputRead.finalOf (R : InputRead) (q : Expr) : Expr :=
       (stepsApplyXC R.ctors R.sorts R.funs R.extEq R.total R.ctx R.facts ss q).getD q
     | none => q)
 
-/-- The constraints after their simplifications, with the bodies of the calls of propositions at type
+/-- The constraints after their simplifications, with the bodies of the calls of propositions with type
 parameters in their places (`inlineCalls`). -/
 def InputRead.final (R : InputRead) : List Expr := R.query.map fun q => inlineCalls R.funs (R.finalOf q)
 
@@ -4461,7 +4572,8 @@ theorem queryProps_holds {O : Oracle} (hO : O.Sound) {R : InputRead} {P : Progra
     · exact h0
     · rw [List.mem_singleton.mp hq]; exact hf _ (List.mem_map_of_mem hq0)
 
-theorem finalOf_refines {O : Oracle} (hO : O.Sound) (hRsp : O.Respects) (R : InputRead) (hTW : O.TypingWF R.program) (q : Expr) :
+theorem finalOf_refines {O : Oracle} (hO : O.Sound) (hR : O.Respects) (R : InputRead)
+    (hTW : O.TypingWF R.program) (q : Expr) :
     Inox.Closures.RefinesH O R.program (CtxH O R.program R.ctx) R.facts q (R.finalOf q) := by
   unfold InputRead.finalOf
   refine refinesH_trans hO ?_ fun fuel env r _ _ h =>
@@ -4472,7 +4584,7 @@ theorem finalOf_refines {O : Oracle} (hO : O.Sound) (hRsp : O.Respects) (R : Inp
     | none => exact Inox.Closures.refinesH_of Inox.Closures.refinesT_refl
     | some e =>
       simp only [Option.getD_some]
-      exact stepsApplyXC_refines (P := R.program) hO hRsp hTW rfl
+      exact stepsApplyXC_refines (P := R.program) hO hTW hR rfl
         (fun h => by simp [InputRead.program, Inox.Closures.funEq, h])
         (fun h => by simp [InputRead.program, Inox.Closures.funEq, h])
         (fun h => by simp [InputRead.program, h, partialFns])
@@ -4743,7 +4855,8 @@ theorem ctx_hold {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R
 that hold, one that never evaluates to `true`: the steps keep the values of the constraints up to
 closures, so at a Boolean they keep them; or where one is that a variable of a type of
 `emptySetTy` isn't the empty set. -/
-theorem no_input_solution_of_false {O : Oracle} (hO : O.Sound) (hRsp : O.Respects) {R : InputRead} (hTW : O.TypingWF R.program)
+theorem no_input_solution_of_false {O : Oracle} (hO : O.Sound) (hR : O.Respects)
+    {R : InputRead} (hTW : O.TypingWF R.program)
     (h : R.isFalse = true) : ∀ vs, ¬ InputSolution O R vs := by
   intro vs ⟨hvs, bs, hbs, hsol⟩
   obtain ⟨q, hq, hn⟩ := List.any_eq_true.mp h
@@ -4760,7 +4873,7 @@ theorem no_input_solution_of_false {O : Oracle} (hO : O.Sound) (hRsp : O.Respect
       (R.partialOf q) := by
     unfold InputRead.partialOf
     split
-    · exact stepsPartialXC_refines (P := R.program) hO hRsp hTW rfl
+    · exact stepsPartialXC_refines (P := R.program) hO hTW hR rfl
         (fun h => by simp [InputRead.program, Inox.Closures.funEq, h])
         (fun h => by simp [InputRead.program, Inox.Closures.funEq, h])
         (fun h => by simp [InputRead.program, h, partialFns])
@@ -4768,7 +4881,7 @@ theorem no_input_solution_of_false {O : Oracle} (hO : O.Sound) (hRsp : O.Respect
     · exact Inox.Closures.refinesH_of Inox.Closures.refinesT_refl
   obtain ⟨m, hm⟩ := hr _ _ _ (varFacts_hold hO hTW hvs hbs _) (ctx_hold hO hTW hvs hbs) hv
   exact neverIs_sound hO hTW (P := R.program) (tot := R.total)
-    (fun h => by simp [InputRead.program, h, partialFns]) 1000 true _ hn m bs hm
+    (by cases h : R.total <;> simp [InputRead.program, h, partialFns]) 1000 true _ hn m bs hm
 
 /-- The expression that a source expression of the simplifications assumes the typing of its
 free variables of, and how many of them it assumes. -/
@@ -5039,10 +5152,14 @@ a function of its own, it is also the constraint, read with the symbols of the i
 and the subterms of its steps where the encoding differs from the constraint are those of the
 constraint: the steps rewrite the constraint as they rewrite its encoding, which they check.
 
-The bodies of the functions, with the steps of their simplifications, are among them. -/
+The bodies of the functions, with the steps of their simplifications, are among them. The sorts
+that `cIn` reads as type parameters of the input are read as those here too. -/
 def readSimps (certificate : Sexp) (us : List String) (cIn : Ctx)
     (encs : List (Sexp × Sexp) := []) : List (Expr × List Step) :=
-  let c : Ctx := ⟨unintTable us (sectionOf certificate "source-symbols"), "Int", true, []⟩
+  let t := unintTable us (sectionOf certificate "source-symbols")
+  let t : Table := { t with rows := t.rows.map fun (a, k, d) =>
+    if k == "sort" && cIn.table.kind a == "usort" then (a, "usort", d) else (a, k, d) }
+  let c : Ctx := ⟨t, "Int", true, []⟩
   (sectionOf certificate "simplifications").flatMap fun
     | .expr [.atom "expression", _, original, .expr (.atom "names" :: _),
         .expr (.atom "steps" :: ss)] =>
@@ -5095,33 +5212,6 @@ def orThrow {α : Type} (o : Option α) (why : String) : Except String α :=
   | some a => .ok a
   | none => .error why
 
-/-- Whether the function `f` is one of the program that the input is read as: the definitions
-`definitions` of the input call it, or it is an uninterpreted function whose result is refined, as
-the calls of a variable of function values say nothing of the refinement. -/
-def calledIn (definitions : List Sexp) (f : String) : Bool :=
-  let rec mentions (f : String) : Nat → Sexp → Bool
-    | 0, _ => true
-    | _ + 1, .atom a => a == f
-    | n + 1, .expr items => items.any (mentions f n)
-  definitions.any fun d => match d with
-    | .expr [.atom "declare-fun", .atom g, .expr (_ :: _), .expr (.atom "!" :: _)] => g == f
-    | .expr (.atom "declare-fun" :: _) => false
-    | d => mentions f 1000 d
-
-/-- The uninterpreted functions of the input that are read as variables, with the sorts of their
-parameters and of their results: those that no definition calls (`calledIn`), as those that definitions
-call are called in the program, where they have interpretations, since a body doesn't bind variables.
-One with type parameters is read so where the input only mentions it at these type parameters
-themselves (`parUsesOk`), which are then sorts of the input that no definition declares: it is the
-function of these sorts. -/
-def varUnints (input definitions : List Sexp) : List (String × List Sexp × Sexp) :=
-  let called := calledIn definitions
-  let constraints := input.filter fun | .expr (.atom "constraint" :: _) => true | _ => false
-  (unintsOf definitions).filter (fun (f, _, _) => !called f) ++ definitions.filterMap fun
-    | .expr [.atom "declare-fun", .expr [.atom "par", .expr tps, .expr [.atom f, .expr ps, ret]]] =>
-      if !called f && constraints.all (parUsesOk f tps 1000) then some (f, ps, ret) else none
-    | _ => none
-
 /-- The predicate mentions no variable other than those of `xs` (`pureIn`), nor do the type
 arguments of its calls. -/
 def ownOnly (xs : List Id) (p : Expr) : Bool := pureIn xs p && argsNoRef p
@@ -5136,6 +5226,47 @@ def peelRefs : Nat → Sexp → Sexp × List (String × Sexp)
       (b, rs ++ [(y, p)])
     | s => (s, [])
 
+/-- The sort `s`, without its refinements, is one of function values, of sets, of maps or of tuples. -/
+def compSort (s : Sexp) : Bool :=
+  match (peelRefs 100 s).1 with
+  | .expr (.atom h :: _) => ["->", "Set", "Array", "Tuple"].contains h
+  | _ => false
+
+/-- Whether the function `f` is one of the program that the input is read as: the definitions
+`definitions` of the input call it, or it is an uninterpreted function whose result is refined, as
+the calls of a variable of function values say nothing of the refinement, or one that takes or gives
+function values, sets, maps or tuples, as the variables of function values that are read don't (one
+with type parameters only where `par` holds). -/
+def calledIn (definitions : List Sexp) (f : String) (par : Bool := true) : Bool :=
+  let rec mentions (f : String) : Nat → Sexp → Bool
+    | 0, _ => true
+    | _ + 1, .atom a => a == f
+    | n + 1, .expr items => items.any (mentions f n)
+  let refined : Sexp → Bool
+    | .expr (.atom "!" :: _) => true
+    | _ => false
+  definitions.any fun d => match d with
+    | .expr [.atom "declare-fun", .atom g, .expr ps@(_ :: _), ret] =>
+      g == f && (refined ret || (ret :: ps).any compSort)
+    | .expr [.atom "declare-fun", .expr [.atom "par", _, .expr [.atom g, .expr ps@(_ :: _), ret]]] =>
+      g == f && (refined ret || par && (ret :: ps).any compSort)
+    | .expr (.atom "declare-fun" :: _) => false
+    | d => mentions f 1000 d
+
+/-- The uninterpreted functions of the input that are read as variables, with the sorts of their
+parameters and of their results: those that no definition calls (`calledIn`), as those that definitions
+call are called in the program, where they have interpretations, since a body doesn't bind variables.
+One with type parameters is read so, also where it takes or gives function values, where the input only
+mentions it at these type parameters themselves (`parUsesOk`), which are then sorts of the input that no definition declares: it is the
+function of these sorts. -/
+def varUnints (input definitions : List Sexp) : List (String × List Sexp × Sexp) :=
+  let called := fun f => calledIn definitions f
+  let constraints := input.filter fun | .expr (.atom "constraint" :: _) => true | _ => false
+  (unintsOf definitions).filter (fun (f, _, _) => !called f) ++ definitions.filterMap fun
+    | .expr [.atom "declare-fun", .expr [.atom "par", .expr tps, .expr [.atom f, .expr ps, ret]]] =>
+      if !calledIn definitions f false && constraints.all (parUsesOk f tps 1000) then some (f, ps, ret) else none
+    | _ => none
+
 /-- The body that `n` checks of refinements of its value wrap, with their variables and predicates,
 innermost first. -/
 def peelPost : Nat → Expr → Option (Expr × List (Id × Expr))
@@ -5143,6 +5274,18 @@ def peelPost : Nat → Expr → Option (Expr × List (Id × Expr))
   | n + 1, .Let y b (.Assume q (.Variable z)) | n + 1, .Let y b (.PropAssume q (.Variable z)) =>
     if y = z then (peelPost n b).map fun (b, qs) => (b, qs ++ [(y, q)]) else none
   | _, _ => none
+
+/-- The parameters `ps`, the last of which is of its type where `p` holds of them. -/
+def refineLast : List Param → Expr → Option (List Param)
+  | [], _ => none
+  | [.Param x T], p => some [.Param x (.RefinementType x T p)]
+  | q :: ps, p => (refineLast ps p).map (q :: ·)
+
+/-- The parameters `ps` of a function of the body `b`, at the arguments where its precondition holds:
+only there does the body have a value. -/
+def preParams (ps : List Param) : Expr → Option (List Param)
+  | .Assume p _ | .PropAssume p _ => refineLast ps p
+  | _ => some ps
 
 /-- The refinements of the type mention no variable other than their own: a sort of function
 values whose refinements mention the variable of a parameter is a dependent type, which this
@@ -5455,32 +5598,6 @@ def elemOfSexp (t : Table) (B : List Id) : Nat → Sexp → Option Ty
     | none, .expr (.atom "Tuple" :: xs) => (xs.mapM (elemOfSexp t B n)).map .TupleType
     | none, _ => none
 
-/-- Peel `k + 1` nested `(Set ... (Set (! base :var y :restrict p)))` wrappers from a sort Sexp. -/
-def peelSetRef : Sexp → Option (Nat × Sexp × String × Sexp)
-  | .expr [.atom "Set", .expr [.atom "!", base, .atom ":var", .atom y, .atom ":restrict", p]] =>
-    some (0, base, y, p)
-  | .expr [.atom "Set", inner] =>
-    (peelSetRef inner).map fun (k, base, y, p) => (k + 1, base, y, p)
-  | _ => none
-
-/-- The `(k + 1)`-nested set type `.SetType (... (.SetType T))`. -/
-def nestSetTy : Nat → Ty → Ty
-  | 0, T => .SetType T
-  | k + 1, T => .SetType (nestSetTy k T)
-
-private def padA : Nat → String
-  | 0 => ""
-  | n + 1 => padA n ++ "a"
-
-/-- Build the `(k + 1)`-nested universal set-membership constraint on `cur` with innermost
-element predicate `e` over `y : T`, using fresh intermediate binders derived from `x` and `y`. -/
-def nestSetPred (x y : Id) (T : Ty) (e : Expr) : Nat → Id → Expr
-  | 0, cur => .Forall [.Param y T] (.Implies (.ElementOfSet (.Variable y) (.Variable cur)) e)
-  | k + 1, cur =>
-    let s := x ++ "_" ++ y ++ "_s" ++ padA k
-    .Forall [.Param s (nestSetTy k T)]
-      (.Implies (.ElementOfSet (.Variable s) (.Variable cur)) (nestSetPred x y T e k s))
-
 /-- The kinds of the parameters and the results of the functions of an input (`InputRead.sigs`),
 as `readInputKinds` gives them: with `setKinds`, those of the functions of sets and maps are the
 kinds of sets and maps, and with `genData`, those
@@ -5545,8 +5662,8 @@ def readInputKinds (certificate : Sexp) :
   let definitions := input.flatMap fun | .expr (.atom "definitions" :: ds) => ds | _ => []
   -- the uninterpreted functions, which are read as variables of function values
   -- (`varUnints`)
-  let called := calledIn definitions
   let unints := varUnints input definitions
+  let called := fun f => calledIn definitions f && unints.all (·.1 != f)
   let us := unints.map (·.1)
   let decls := (definitions.filter fun | .expr (.atom "declare-fun" :: _) => true | _ => false).length
   let definitions0 := definitions
@@ -5734,19 +5851,6 @@ def readInputKinds (certificate : Sexp) :
             if ownOnly [y] e then some (Expr.Let y (.Variable x) e) else none with
         | some T, some es => some (x, T, .And es)
         | _, _ => none
-    -- a set of such elements, as a set of the base sort whose members satisfy the predicate,
-    -- `(forall ((y B)) (=> (member y x) p))` (including arbitrary-depth nested `(Set ...)`)
-    | .expr [.atom "Set", _] =>
-      match peelSetRef s with
-      | some (k, base, y, p) =>
-        match primTy base, (readExpr c 1000 p).toOption with
-        -- but where the predicate is `false` at depth 0, which `neEmpty` reads as the empty set
-        | some T, some e =>
-          if ownOnly [y] e && (0 < k || !(e matches .BooleanLiteral false)) then
-            some (x, nestSetTy k T, nestSetPred x y T e k x)
-          else none
-        | _, _ => none
-      | none => none
     | _ => none
   let vars ← (declared ++ unintVars).mapM fun (x, s) =>
       match primTy s, s with
@@ -5790,6 +5894,14 @@ def readInputKinds (certificate : Sexp) :
     match primTy s, refinedVars.lookup x, Inox.Input.readSortTy c [] 100 s with
     | none, none, some (.SigmaType ps U) => some (x, .SigmaType ps U)
     | _, _, _ => none
+  -- the variables of sets of refined elements, of their types, which `vars` reads as sets of the
+  -- base sort (`setPlain`)
+  let setVarTys : List (Id × Ty) := declared.filterMap fun (x, s) =>
+    match refinedVars.lookup x, Inox.Input.readSortTy c [] 100 s with
+    | some (T, _), some (.SetType A) =>
+      if tyEq 100 (varTy (.SetType A)) T && closedIn 100 [] (.SetType A) then some (x, .SetType A)
+      else none
+    | _, _ => none
   -- the types of the uninterpreted functions that definitions call, where they are read
   let unintTys : List (Id × List Id × Ty) := definitions0.filterMap fun d => do
     let (f, tps, ps, ret) ← match d with
@@ -5836,16 +5948,18 @@ def readInputKinds (certificate : Sexp) :
   let read := (read.zip fs).map fun (d, f) => match d with
     | .FunDef g tps ps pts r b => FunDef.FunDef g tps ps pts r (prop (paramTys ps f) b)
   -- the functions whose results are of refined types, whose refinements are those that the bodies
-  -- check
+  -- check, and under total functions all of them: their bodies have values where their preconditions
+  -- hold
   let contracts : List Contract := (read.zip fs).filterMap fun (d, f) => match d with
     | FunDef.FunDef g tps xs _ _ b => do
       let (base, refs) := peelRefs 100 f.ret
       let (b, qs) ← peelPost refs.length b
       let U := qs.foldl (fun T (y, q) => Ty.RefinementType y T q)
         (← Inox.Input.readSortTy f.ctx f.tparams 100 base)
-      if tyEq 100 (erase U) U then none
+      if tyEq 100 (erase U) U && !total then none
       let ps ← (xs.zip f.sorts).mapM fun (x, s) =>
         (Inox.Input.readSortTy f.ctx f.tparams 100 s).map (Param.Param x)
+      let ps ← if total then preParams ps b else some ps
       pure ⟨g, tps, ps, U, b⟩
   -- the steps of a simplification are read as the constraint is, the variables that their
   -- quantifiers and lambdas bind of the types of their parameters
@@ -5870,7 +5984,7 @@ def readInputKinds (certificate : Sexp) :
           | none => if invs.any (·.1 == s) then some (s ++ "$inv") else none) (eqs.lookup s)
       extEq
       simps := (readSimps certificate us c encs).map propSimp
-      funTys := (funTys ++ varFunTys ++ sigVarTys).filter fun (_, T) => !tyEq 100 (varTy T) T
+      funTys := (funTys ++ varFunTys ++ sigVarTys ++ setVarTys).filter fun (_, T) => !tyEq 100 (varTy T) T
       -- the types of the typing symbols of the query are those of the sources, whose sorts
       -- are named as the source symbols name them, with their calls of the uninterpreted functions
       -- read as those of the input

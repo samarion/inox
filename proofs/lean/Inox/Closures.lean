@@ -1,11 +1,25 @@
-import Inox.Joined.Truth
-import Inox.ParamFacts
-import Inox.Simplified
-import Inox.Steps.Exact
-import Inox.Steps.Table
-import Inox.SameValues
-import Inox.Alpha
-import Inox.Joined.FreeVars
+module
+
+public import Inox.Joined.Truth
+public import Inox.ParamFacts
+public import Inox.Simplified
+public import Inox.Steps.Exact
+public import Inox.Steps.Table
+public import Inox.SameValues
+public import Inox.Alpha
+public import Inox.Joined.FreeVars
+import all Inox.FEval
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # Steps up to the values of closures
@@ -2410,6 +2424,7 @@ theorem forall₂_mode {ms : List Nat} {k : Nat} (hk : ms.foldr max 0 ≤ k)
   | _, _, .cons ⟨m, hm, h⟩ hs =>
     .cons (modeR_lift hC hNo (by have := le_foldr_max hm; omega) h) (forall₂_mode hk hC hNo hs)
 
+set_option maxHeartbeats 3200000 in
 /-- An operation on numbers of related operands has the same value. -/
 theorem simC_num {op : Expr → Expr → Expr} (hop : NumOp op) {E1 E2 : Env} {fuel : Int}
     {a b a' b' : Expr}

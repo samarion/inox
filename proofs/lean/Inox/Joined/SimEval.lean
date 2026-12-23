@@ -1,6 +1,19 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.SimVal
-import Inox.Joined.LamTREval
+module
+
+public import Inox.Joined.SimVal
+public import Inox.Joined.LamTREval
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # The run of a term after a step follows the run before it
@@ -435,7 +448,7 @@ abbrev Run (O : Oracle) (P : Program) (S : Prop) (n : Int) (tys : List TypeBindi
 /-- The term is the same after the step, or the facts of the path to the step hold. -/
 def Stepped (O : Oracle) (P : Program) (S : Prop) (GT : List (Id × List Ty × List Ty × Ty))
     (σ Γ : List (Id × Ty)) (tys : List TypeBinding) (vs' : List Binding) (e e' : Expr) : Prop :=
-  e = e' ∨ ∃ Fs, Bnd Γ vs' ∧ PathH O P Fs (.Env tys vs') ∧ XR O P S GT σ Γ Fs e e'
+  e = e' ∨ ∃ Fs, (σ = [] → tys = []) ∧ Bnd Γ vs' ∧ PathH O P Fs (.Env tys vs') ∧ XR O P S GT σ Γ Fs e e'
 
 /-- With the fuel `n`, the runs of type-checked terms after a step follow those before it. -/
 def SimH (O : Oracle) (P : Program) (S : Prop) (n : Int) : Prop :=
@@ -506,7 +519,7 @@ theorem sim_apply {Ts : List Ty} {U : Ty} {f f' : Value} (hf : VR O P S f f')
       · exact .bind (by simp [lamTys, erase_all_len, Inox.Typing.param_ids_length',
             Inox.QEquiv.param_types_length]) h2 fun x hx hxb =>
           hB x (by simp [occurs_free, hx, hxb])
-      · refine hXR.imp id fun ⟨hb', hP, hr⟩ => ⟨_, ?_, dropPath_hold hP fun y hy => ?_, hr⟩
+      · refine hXR.imp id fun ⟨h0, hb', hP, hr⟩ => ⟨_, h0, ?_, dropPath_hold hP fun y hy => ?_, hr⟩
         · rw [append_env_list]
           exact bnd_bind hb' (by simp [lamTys, erase_all_len, param_ids_length, param_types_count]) h2
         · exact Inox.Bridge.lookup_bind_not vs' h2 hy

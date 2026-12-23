@@ -1,5 +1,10 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Lowered.LowersEval
+module
+
+public import Inox.Lowered.LowersEval
+import all Inox.Semantics
+
+@[expose] public section
 
 namespace Inox.Lowered
 
@@ -10,10 +15,14 @@ variable {Gs : Graph}
 
 /-! ## The check -/
 
-theorem LSig.at_self (S : LSig) (h : S.tenv = []) : S.at [] = S := by
-  cases S; simp only [LSig.at] at h ⊢; rw [h]
+/-- Finds that the environment of the goal binds no types, as one of the context binds none. -/
+macro "no_types" : tactic => `(tactic| first
+  | assumption
+  | rfl
+  | (rw [Inox.Simplified.env_types_bind]; assumption)
+  | simpa [env_types] using ‹env_types _ = []›)
 
-/-- `lowers_eval` where no type parameters are in scope. -/
+/-- `lowers_eval` where the type parameters in scope are those of the input (`TyOk0`). -/
 theorem lowers_eval0 (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)
     (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none → G g = none)
     (hSrc : Source Gs G O Ps P S C Cd CT)
@@ -46,17 +55,17 @@ theorem lowers_eval0 (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : F
     (hMerge : MapsOk G O P S)
     (hBase : S.urefs ≠ [] → BaseSound Gs G O Ps P C Cd S CT)
     (hPS : PartialOk Gs G O Ps P S C Cd CT)
-    (hS0 : S.tenv = []) (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : Expr} {k : LK}
+    (hS0 : TyOk0 O S) (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : Expr} {k : LK}
     (h : Lowers S Γ e e' k) (B : Int) (env env' : Env)
     (hE : EnvOk G O P S.cmap C S.kinds Cd B Γ env env' CT) (fuel : Int)
     (hf : fuel ≤ n)
     (v : Value) (hv : feval Gs O Ps fuel env e = .Ok v)
-    :
+    (hty : env_types env = [] := by no_types) :
     Has S.kinds Cd k v ∧ ∃ v' : Value, VK S.cmap C k v v' CT ∧ ∃ B' : Int,
       (S.urefs = [] → B' ≤ max (max fuel 0 + 2) B) ∧
       ∀ fuel' : Int, max fuel B' ≤ fuel' → feval G O P fuel' env' e' = .Ok v' :=
-  lowers_eval hO hTW hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS n (Θ := [])
-    (by rw [LSig.at_self S hS0]; exact h) B env env' hE (tyOk_nil _ _) fuel hf v hv
+  lowers_eval hO hTW hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS n (Θ := S.tenv)
+    h B env env' hE (hS0 _ hty) fuel hf v hv
 
 /-- `lowers_stuckC` where the type parameters have no types. -/
 theorem lowers_stuck0 (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)
@@ -91,13 +100,13 @@ theorem lowers_stuck0 (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : 
     (hMerge : MapsOk G O P S)
     (hBase : S.urefs ≠ [] → BaseSound Gs G O Ps P C Cd S CT)
     (hPS : PartialOk Gs G O Ps P S C Cd CT) (hpS : partialFns Ps = true)
-    (hS0 : S.tenv = []) {Γ : Id → Option (Expr × LK)} {e e' : Expr} {k : LK}
+    (hS0 : TyOk0 O S) {Γ : Id → Option (Expr × LK)} {e e' : Expr} {k : LK}
     (h : Lowers S Γ e e' k) {B : Int} {env env' : Env}
     (hE : EnvOk G O P S.cmap C S.kinds Cd B Γ env env' CT) {fuel : Int}
-    (hs : feval Gs O Ps fuel env e = .Stuck) :
+    (hs : feval Gs O Ps fuel env e = .Stuck) (hty : env_types env = [] := by no_types) :
     ∃ m : Int, feval G O P m env' e' = .Stuck :=
-  lowers_stuckC hO hTW hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS hpS (Θ := [])
-    (by rw [LSig.at_self S hS0]; exact h) hE (tyOk_nil _ _) hs
+  lowers_stuckC hO hTW hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS hpS (Θ := S.tenv)
+    h hE (hS0 _ hty) hs
 
 /-- `lowers_eval0` with a bound of the fuel uniform in the values, where no refinement of a
 result is assumed. -/
@@ -133,13 +142,13 @@ theorem lowers_eval0U (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : 
     (hMerge : MapsOk G O P S)
     (hBase : S.urefs ≠ [] → BaseSound Gs G O Ps P C Cd S CT)
     (hPS : PartialOk Gs G O Ps P S C Cd CT)
-    (hS0 : S.tenv = []) (hNR : S.urefs = []) (n : Nat) {Γ : Id → Option (Expr × LK)}
+    (hS0 : TyOk0 O S) (hNR : S.urefs = []) (n : Nat) {Γ : Id → Option (Expr × LK)}
     {e e' : Expr} {k : LK}
     (h : Lowers S Γ e e' k) (B : Int) (env env' : Env)
     (hE : EnvOk G O P S.cmap C S.kinds Cd B Γ env env' CT) (fuel : Int)
     (hf : fuel ≤ n)
     (v : Value) (hv : feval Gs O Ps fuel env e = .Ok v)
-    :
+    (hty : env_types env = [] := by no_types) :
     Has S.kinds Cd k v ∧ ∃ v' : Value, VK S.cmap C k v v' CT ∧
       ∀ fuel' : Int, max (max fuel 0 + 2) B ≤ fuel' → feval G O P fuel' env' e' = .Ok v' := by
   obtain ⟨hk, v', rv, B', hB, e⟩ :=
@@ -181,13 +190,13 @@ theorem lowers_eval0N (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : 
     (hMerge : MapsOk G O P S)
     (hBase : S.urefs ≠ [] → BaseSound Gs G O Ps P C Cd S CT)
     (hPS : PartialOk Gs G O Ps P S C Cd CT)
-    (hS0 : S.tenv = []) (n : Nat) {Γ : Id → Option (Expr × LK)}
+    (hS0 : TyOk0 O S) (n : Nat) {Γ : Id → Option (Expr × LK)}
     {e e' : Expr} {k : LK}
     (h : Lowers S Γ e e' k) (B : Int) (env env' : Env)
     (hE : EnvOk G O P S.cmap C S.kinds Cd B Γ env env' CT) (fuel : Int)
     (hf : fuel ≤ n)
     (v : Value) (hv : feval Gs O Ps fuel env e = .Ok v)
-    :
+    (hty : env_types env = [] := by no_types) :
     Has S.kinds Cd k v ∧ ∃ v' : Value, VK S.cmap C k v v' CT ∧
       ∃ N : Int, ∀ fuel' : Int, N ≤ fuel' → feval G O P fuel' env' e' = .Ok v' := by
   obtain ⟨hk, v', rv, B', -, e⟩ :=
@@ -227,16 +236,16 @@ theorem base_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Fun
     (hPS : PartialOk Gs G O Ps P S C Cd CT) :
     BaseSound Gs G O Ps P C Cd S CT := by
   intro n Γ e e' k h B env env' hE fuel v hv
-  obtain ⟨hk, v', rv, B', -, e2⟩ := lowers_eval0 (S := S.base) hO hTW hF
+  obtain ⟨hk, v', rv, B', -, e2⟩ := lowers_eval (S := S.base) (Θ := []) hO hTW hF
     { ctor := hC.ctor, ctorInj := hC.ctorInj, ctor1 := hC.ctor1, fieldInj := hC.fieldInj,
       field1 := hC.field1, targs := hC.targs, kinds := hC.kinds, inv := hC.inv, noEq := hC.noEq,
       elFields := hC.elFields, eqCl := hC.eqCl, clFields := hC.clFields,
       quotF := hC.quotF, partialP := hC.partialP, totalP := hC.totalP, noInv := hC.noInv,
-      tctor := hC.tctor } hG hSrc hApp hUn hUnT hGF ⟨hLamC.lam, hLamC.typ⟩ hInl
+      tctor := hC.tctor } hG hSrc hApp hUn hUnT hGF ⟨hLamC.lam, hLamC.typ, hLamC.bool⟩ hInl
     (fun f xs r pred h => by simp [LSig.base] at h)
     ⟨fun g kk h => by simp [LSig.base] at h, fun g h => by simp [LSig.base] at h,
-      fun g o h => by simp [LSig.base] at h⟩ (fun h => absurd rfl h) hPS rfl fuel.toNat
-    ((lowers_sound _ n).1 _ _ _ _ h) B env env' hE fuel (Int.self_le_toNat fuel) v hv
+      fun g o h => by simp [LSig.base] at h⟩ (fun h => absurd rfl h) hPS fuel.toNat
+    ((lowers_sound _ n).1 _ _ _ _ h) B env env' hE (tyOk_nil _ _) fuel (Int.self_le_toNat fuel) v hv
   exact ⟨hk, v', rv, max fuel B', fun f hf => e2 f hf⟩
 
 end Inox.Lowered

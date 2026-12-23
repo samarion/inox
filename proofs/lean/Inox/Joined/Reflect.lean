@@ -1,10 +1,24 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Abstracted
-import Inox.Joined.LamRuns
-import Inox.Joined.BodySteps
-import Inox.Lowered.CheckSound
-import Inox.Lowered.Total
-import Inox.ExprEq
+module
+
+public import Inox.Abstracted
+public import Inox.Joined.LamRuns
+public import Inox.Joined.BodySteps
+public import Inox.Lowered.CheckSound
+public import Inox.Lowered.Total
+public import Inox.ExprEq
+import all Inox.FEval
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # Where a lowered expression has a value only if the input has one
@@ -504,9 +518,11 @@ def reflIn (T : FunInsts) (R : Inox.Joined.InputRead) (S : LSig) (F' : Id → Op
     | _, _ => false
 
 /-- The bodies that stand for the body `b` of a function of the parameters `ps` of the kinds `ks`: it
-and what the steps of its simplification that keep its failures make of it. -/
+and what the steps of its simplification that keep its failures make of it, without and with the
+guards of its lambdas. -/
 def fnBodies (R : Inox.Joined.InputRead) (S : LSig) (ps : List Id) (ks : List LK) (b : Expr) : List Expr :=
-  [b, Inox.Joined.bodySimp R.funs R.ctors R.sorts true ⟨S.kinds, S.dtargs⟩ R.simps ps ks b]
+  [b, Inox.Joined.bodySimp R.funs R.ctors R.sorts true ⟨S.kinds, S.dtargs⟩ R.simps ps ks b,
+    Inox.Joined.bodySimpG R.funs R.ctors R.sorts true ⟨S.kinds, S.dtargs⟩ R.simps ps ks b]
 
 /-- The body of a function has a value where one that stands for it has. -/
 theorem fnBodies_ok {O : Oracle} (hO : O.Sound) {R : Inox.Joined.InputRead} {S : LSig}
@@ -517,19 +533,34 @@ theorem fnBodies_ok {O : Oracle} (hO : O.Sound) {R : Inox.Joined.InputRead} {S :
     {bs : List Binding} (hbs : bind_all ps vs = .Ok bs) {tys : List TypeBinding}
     (hv : HasVal noGraph O R.program (.Env tys bs) b1) :
     HasVal noGraph O R.program (.Env tys bs) b := by
+  have hF : ∀ n, ∀ f ∈ Inox.Joined.kindFacts ⟨S.kinds, S.dtargs⟩ ps ks ++
+      (Inox.Steps.Exact.boolFns R.funs).map Inox.Simplified.Fact.boolFn,
+      f.Holds O R.program n (.Env tys bs) := fun n f hf => (List.mem_append.mp hf).elim
+    (Inox.Joined.kindFacts_hold (K := ⟨S.kinds, S.dtargs⟩) hK hH hbs n f)
+    (Inox.Steps.Exact.boolFns_hold n _ f)
   rcases List.mem_cons.mp h with rfl | h
   · exact hv
+  rcases List.mem_cons.mp h with rfl | h
+  · revert hv
+    unfold Inox.Joined.bodySimp
+    split
+    · next steps _ =>
+      rintro ⟨n, v, hv⟩
+      refine ⟨n, v, ?_⟩
+      rw [← hv]
+      exact (Inox.Joined.bodySteps_keeps (part := true) hO Inox.FLocal.asmC_local
+        ⟨_, _, _, _, rfl⟩ steps b).2 rfl n _ (hF n)
+    · exact id
   cases List.mem_singleton.mp h
   revert hv
-  unfold Inox.Joined.bodySimp
+  unfold Inox.Joined.bodySimpG
   split
   · next steps _ =>
     rintro ⟨n, v, hv⟩
     refine ⟨n, v, ?_⟩
     rw [← hv]
-    exact (Inox.Joined.bodySteps_keeps (part := true) hO Inox.FLocal.asmC_local
-      ⟨_, _, _, _, rfl⟩ steps b).2 rfl n _ fun f hf => (List.mem_append.mp hf).elim
-        (Inox.Joined.kindFacts_hold (K := ⟨S.kinds, S.dtargs⟩) hK hH hbs n f) (Inox.Steps.Exact.boolFns_hold n _ f)
+    exact (Inox.Joined.bodyStepsG_keeps (part := true) hO Inox.FLocal.asmC_local
+      ⟨_, _, _, _, rfl⟩ steps b).2 rfl n _ (hF n)
   · exact id
 
 /-- Whether the function `p.2.2` of the query has a value only where the function `p.1` of the input

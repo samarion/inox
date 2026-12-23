@@ -1,9 +1,23 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.ForallRef
-import Inox.Joined.ForallData
-import Inox.Joined.TypingGraphTy
-import Inox.Joined.ClosedEnv
-import Inox.Joined.QueryGuards
+module
+
+public import Inox.Joined.ForallRef
+public import Inox.Joined.ForallData
+public import Inox.Joined.TypingGraphTy
+public import Inox.Joined.ClosedEnv
+public import Inox.Joined.QueryGuards
+import all Inox.FEval
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # Quantifiers guarded by typing symbols
@@ -65,13 +79,15 @@ theorem implies_guard_stuck {A : Asm} {m : Int} {env : Env}
 
 /-- A value `w` of the type `T'` of a parameter of the query, whose typing has an answer, gives its
 guard `g` a Boolean value, and where that is `true`, `w` is lowered from a value of the kind `k`
-that isn't determined not to be of the type `T` of the parameter of the input. -/
+that isn't determined not to be of the type `T` of the parameter of the input, and that is of `T`
+where this isn't a type of function values. -/
 def GuardUp (G : Graph) (O : Oracle) (Ps P : Program) (S : LSig) (C : Codes)
     (Cd : Vals) (CT : DCodes) (g : Option Id) (T T' : Ty) (k : LK) : Prop :=
   ∀ (E' : Env) (w : Value), O.WF (.has_type P E' w T') ∧
     (O.has_type P E' w T' = true → ∃ bb, GuardVal G g w bb ∧
       (bb = true → ∀ E, env_types E = [] → ∃ u, ¬O.DetC QEquiv.SQ (.has_type Ps E u T) false ∧
-        Has S.kinds Cd k u ∧ VK S.cmap C k u w CT))
+        Has S.kinds Cd k u ∧ VK S.cmap C k u w CT ∧
+        (isFnTy T = false → O.has_type Ps E u T = true)))
 
 /-- `GuardUp` of each parameter. -/
 def GuardPs (G : Graph) (O : Oracle) (Ps P : Program) (S : LSig) (C : Codes)
@@ -87,6 +103,13 @@ def GuardVals (G : Graph) : List (Option Id) → List Value → List Bool → Pr
   | [], [], [] => True
   | g :: gs, w :: ws, bb :: bbs => GuardVal G g w bb ∧ GuardVals G gs ws bbs
   | _, _, _ => False
+
+/-- The values `us` of the parameters `ps` are of their types, but for those of types of function
+values. -/
+def DataTyped (O : Oracle) (P : Program) : List Param → List Value → Prop
+  | .Param _ T :: ps, u :: us =>
+    (isFnTy T = false → ∃ E, O.has_type P (.Env [] E) u T = true) ∧ DataTyped O P ps us
+  | _, _ => True
 
 /-- The parameters of the lowering of `guardedParams` are of `GuardPs` where each is. -/
 theorem guardPs_of {M : List (Id × List Ty × Id)} {tys : List (Id × LK × Ty)}
@@ -114,7 +137,8 @@ theorem guardPs_of {M : List (Id × List Ty × Id)} {tys : List (Id × LK × Ty)
 
 /-- The values of the parameters of a quantifier of the query, whose typing has an answer, give
 the guards Boolean values, and where these are all `true`, are lowered from values that aren't
-determined not to be of the types of the parameters of the quantifier of the input. -/
+determined not to be of the types of the parameters of the quantifier of the input, and that are of
+those that aren't of function values. -/
 theorem guarded_up (hO : O.Sound) (hTW : O.TypingWF Ps) :
     ∀ {ps ps' : List Param} {ks : List LK} {gs : List (Option Id)},
       GuardPs G O Ps P S C Cd CT ps ps' ks gs → ∀ E' : Env,
@@ -123,7 +147,7 @@ theorem guarded_up (hO : O.Sound) (hTW : O.TypingWF Ps) :
         ∃ bbs, GuardVals G gs vs' bbs ∧
           (bbs.all id = true → ∀ E, env_types E = [] →
             ∃ us, ¬O.DetC QEquiv.SQ (.params_have_types Ps E us ps) false ∧
-              DataVs S.cmap S.kinds Cd C CT ks us vs')
+              DataVs S.cmap S.kinds Cd C CT ks us vs' ∧ DataTyped O Ps ps us)
   | [], [], [], [], _, E' => by
     have hw : ∀ vs', O.WF (.params_have_types P E' vs' []) := fun vs' => by
       cases vs' <;> wf_leaf
@@ -131,7 +155,7 @@ theorem guarded_up (hO : O.Sound) (hTW : O.TypingWF Ps) :
     rw [hO.params_have_types _ _ _ _ (hw vs')] at h
     cases vs' with
     | nil =>
-      refine ⟨[], trivial, fun _ E _ => ⟨[], ?_, trivial⟩⟩
+      refine ⟨[], trivial, fun _ E _ => ⟨[], ?_, trivial, trivial⟩⟩
       have hw0 : O.WF (.params_have_types Ps E [] []) := by wf_leaf
       refine hTW.not_false (q := .params_have_types Ps E [] []) ?_
       simp only [Oracle.answer]
@@ -156,10 +180,13 @@ theorem guarded_up (hO : O.Sound) (hTW : O.TypingWF Ps) :
       obtain ⟨bbs, hbbs, hus⟩ := (guarded_up hO hTW hD (env_bind E' x' w)).2 rest hr
       refine ⟨bb :: bbs, ⟨hbb, hbbs⟩, fun hall E hE => ?_⟩
       simp only [List.all_cons, id_eq, Bool.and_eq_true] at hall
-      obtain ⟨u, hPs, hk', hv⟩ := hu hall.1 E hE
-      obtain ⟨us, hr', hvs⟩ := hus hall.2 (env_bind E x u)
+      obtain ⟨u, hPs, hk', hv, ht⟩ := hu hall.1 E hE
+      obtain ⟨us, hr', hvs, hts⟩ := hus hall.2 (env_bind E x u)
         (by cases E; simpa [env_bind, env_types] using hE)
-      exact ⟨u :: us, fun hf => (hTW.params_cons_false_inv hf).elim hPs hr', hk', hv, hvs⟩
+      exact ⟨u :: us, fun hf => (hTW.params_cons_false_inv hf).elim hPs hr', ⟨hk', hv, hvs⟩, fun hn => by
+        obtain ⟨tys, vars⟩ := E
+        cases hE
+        exact ⟨vars, ht hn⟩, hts⟩
 
 theorem guardPs_len :
     ∀ {ps ps' : List Param} {ks : List LK} {gs : List (Option Id)} {ws : List Value}
@@ -293,6 +320,7 @@ theorem refTruthSoundG_of (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Gs O P
   case isTrue hc =>
   simp only [Bool.and_eq_true, List.isEmpty_iff] at hc
   obtain ⟨hNR, hS0⟩ := hc
+  replace hS0 := tyOk0_base hO hS0
   split at hq
   case h_2 => cases hq
   case h_1 qs' ks gs hps =>
@@ -325,7 +353,7 @@ theorem refTruthSoundG_of (hO : O.Sound) (hTW : O.TypingWF Ps) (hF : Funs Gs O P
     simp only [ftinstanceA, hbs']
     exact Inox.FMono.ftruth_of_bool (underGuards_false (hall ▸ hge 1 (by omega)))
   | true =>
-    obtain ⟨us, hPs, hDV⟩ := hus hall
+    obtain ⟨us, hPs, hDV, -⟩ := hus hall
       (capture (.Env [] vars) (.Forall qs (.BooleanLiteral true))) (by simp [capture, env_types])
     -- an instance that gets stuck is lowered to one that gets stuck where the guards hold,
     -- which the lowered quantifier skips too

@@ -1,4 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
+module
+
+@[expose] public section
 
 -- Generated from semantics.md by inox.semantics.Codegen. Do not edit: change semantics.md
 -- and regenerate (see proofs/README.md).

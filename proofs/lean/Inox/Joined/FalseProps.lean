@@ -1,7 +1,20 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.Witnesses
-import Inox.Joined.Operands
-import Inox.Joined.FailQ
+module
+
+public import Inox.Joined.Witnesses
+public import Inox.Joined.Operands
+public import Inox.Joined.FailQ
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # Negated quantifiers over propositions
@@ -82,7 +95,7 @@ def letCtx (S : LSig) (D : List Data) (Sq : List Sig) (Γt : List (Id × Ty)) : 
 (`typedGuardsOk`). A disjunction of what `e` is lowered to and of where its assumptions or its
 applications fail doesn't hold either, as these have values where what it is lowered to has one
 (`noFailQ`). The declared types of the variables in scope are `Δ`. -/
-def falseQ (S : LSig) (R : InputRead) (L : Link) (D : List Data) (Sq : List Sig)
+def falseQ [ByResults] (S : LSig) (R : InputRead) (L : Link) (D : List Data) (Sq : List Sig)
     (Γt : List (Id × Ty)) (τok : TypGuards) (cg : Wits) (ω : List (Id × Id)) :
     Nat → (Id → Option (Expr × LK)) → (Id → Option Ty) → Expr → Expr → Bool
   | 0, _, _, _, _ => false

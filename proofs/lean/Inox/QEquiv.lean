@@ -1,8 +1,13 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Classes
-import Inox.Guarded
-import Inox.Intended
-import Inox.CheckEquiv
+module
+
+public import Inox.Classes
+public import Inox.Guarded
+public import Inox.Intended
+public import Inox.CheckEquiv
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # Equivalent questions have the same definitions

@@ -1,7 +1,20 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.SameTcv
-import Inox.Joined.FoEq
-import Inox.TypingClass
+module
+
+public import Inox.Joined.SameTcv
+public import Inox.Joined.FoEq
+public import Inox.TypingClass
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # `same-upto` of the semantics tells what evaluation finds of values
@@ -196,6 +209,64 @@ theorem same_map (hn : 0 < n) {k t k' t' : Ty} {xs ys : List MapEntry} {d e : Va
   rw [sameR, same_upto.eq_def]; simp [not_le.mpr hn, sameR]
 
 
+/-- The value `v` of the key `k` is the same as what a lookup of the class of `k` finds, where the
+keys are the same where they are of one class. -/
+theorem same_entry_cls {k v e : Value} : ∀ {ys : List MapEntry},
+    (∀ y ∈ ys, sameR O P n k (entryKey y) ↔ eqKey k = eqKey (entryKey y)) →
+    (same_entry O P n ys e k v = true ↔ sameR O P n v (lookupK (eqKey k) ys e))
+  | [], _ => by rw [same_entry.eq_def]; simp [lookupK, clsE, sameR]
+  | .MapEntry k2 v2 :: ys, h => by
+    have hk := h _ List.mem_cons_self
+    simp only [entryKey, sameR] at hk
+    rw [same_entry.eq_def]; dsimp only
+    rw [lookupK_cons]
+    simp only [entryKey, entryVal]
+    by_cases hc : eqKey k = eqKey k2
+    · have hc' : eqKey k2 = eqKey k := hc.symm
+      rw [dite_eq_left (hk.2 hc)]
+      simp only [hc', ite_true]; rfl
+    · have hc' : ¬eqKey k2 = eqKey k := Ne.symm hc
+      rw [dite_eq_right (mt hk.1 hc)]
+      simp only [hc', ite_false]
+      exact same_entry_cls fun y hy => h y (List.mem_cons_of_mem _ hy)
+
+/-- The entries that no entry before them hides have the values that lookups of their classes of
+keys find in `ys`, where the keys are the same where they are of one class. -/
+theorem same_entries_cls {ys : List MapEntry} {e : Value} : ∀ {xs seen : List MapEntry} {d : Value},
+    (∀ x ∈ xs, ∀ z ∈ seen ++ xs,
+      (sameR O P n (entryKey x) (entryKey z) ↔ eqKey (entryKey x) = eqKey (entryKey z))) →
+    (∀ x ∈ xs, ∀ y ∈ ys,
+      (sameR O P n (entryKey x) (entryKey y) ↔ eqKey (entryKey x) = eqKey (entryKey y))) →
+    (same_entries_of O P n seen xs ys e = true ↔ ∀ x ∈ xs,
+      (∀ z ∈ seen, eqKey (entryKey z) ≠ eqKey (entryKey x)) →
+      sameR O P n (lookupK (eqKey (entryKey x)) xs d) (lookupK (eqKey (entryKey x)) ys e))
+  | [], seen, _, _, _ => by rw [same_entries_of.eq_def]; simp
+  | .MapEntry k v :: xs, seen, d, hs, hk => by
+    have ih := same_entries_cls (ys := ys) (e := e) (xs := xs) (seen := .MapEntry k v :: seen) (d := d)
+      (fun x hx z hz => hs x (List.mem_cons_of_mem _ hx) z (by
+        simp only [List.cons_append, List.mem_cons, List.mem_append] at hz ⊢; tauto))
+      (fun x hx => hk x (List.mem_cons_of_mem _ hx))
+    have h1 : same_key O P n seen k = true ↔ ∃ z ∈ seen, eqKey k = eqKey (entryKey z) := by
+      rw [same_key_iff]
+      exact exists_congr fun z => and_congr_right fun hz =>
+        hs _ List.mem_cons_self z (List.mem_append_left _ hz)
+    have h2 := same_entry_cls (k := k) (v := v) (e := e) (ys := ys) (hk _ List.mem_cons_self)
+    rw [same_entries_of.eq_def]; dsimp only
+    rw [Bool.and_eq_true, Bool.or_eq_true, ih, h1, h2]
+    have ek : entryKey (.MapEntry k v) = k := rfl
+    simp only [List.forall_mem_cons, ek, lookupK_cons, entryVal, ite_true]
+    refine ⟨fun ⟨ha, hb⟩ => ⟨fun hn => ha.resolve_left fun ⟨z, hz, h⟩ => hn z hz h.symm,
+      fun x hx hn => ?_⟩, fun ⟨ha, hb⟩ => ⟨?_, fun x hx hn => ?_⟩⟩
+    · by_cases hc : eqKey k = eqKey (entryKey x)
+      · rw [ite_eq_left hc, ← hc]
+        exact ha.resolve_left fun ⟨z, hz, h⟩ => hn z hz (h.symm.trans hc)
+      · rw [ite_eq_right hc]; exact hb x hx ⟨hc, hn⟩
+    · by_cases h : ∃ z ∈ seen, eqKey k = eqKey (entryKey z)
+      · exact .inl h
+      · exact .inr (ha fun z hz hc => h ⟨z, hz, hc.symm⟩)
+    · have := hb x hx hn.2
+      rwa [ite_eq_right hn.1] at this
+
 theorem same_step (hO : O.SoundRest) (hn : 0 < n) {s : Nat}
     (IH : ∀ T a b, max (sizeOf a) (sizeOf b) < s →
       foTy (pSs P) (foSorts (pCs P) (pSs P)) T = true →
@@ -329,6 +400,26 @@ theorem same_fo (hO : O.SoundRest) (hn : 0 < n) {T : Ty} {a b : Value} (hT : FoT
   | zero => intro T a b h; omega
   | succ s ih => exact same_step hO hn ih
 
+/-- Maps of first-order keys are the same when their defaults are, and the lookups of the classes of
+their keys. -/
+theorem same_map_cls (hO : O.SoundRest) (hn : 0 < n) {K : Ty} (hK : FoTy P K) {k t k' t' : Ty}
+    {xs ys : List MapEntry} {d e : Value}
+    (hk : ∀ x ∈ xs ++ ys, valTy (pCs P) (pSs P) K (entryKey x) = true) :
+    sameR O P n (.MapV k t xs d) (.MapV k' t' ys e) ↔ sameR O P n d e ∧
+      (∀ x ∈ xs, sameR O P n (lookupK (eqKey (entryKey x)) xs d) (lookupK (eqKey (entryKey x)) ys e)) ∧
+      ∀ y ∈ ys, sameR O P n (lookupK (eqKey (entryKey y)) ys e) (lookupK (eqKey (entryKey y)) xs d) := by
+  have key : ∀ a ∈ xs ++ ys, ∀ b ∈ xs ++ ys,
+      (sameR O P n (entryKey a) (entryKey b) ↔ eqKey (entryKey a) = eqKey (entryKey b)) :=
+    fun a ha b hb => (same_fo hO hn hK (hk a ha) (hk b hb)).trans eqKey_eq_iff.symm
+  rw [same_map hn,
+    same_entries_cls (d := d) (fun x hx z hz => key x (List.mem_append_left _ hx) z
+      (List.mem_append_left _ (by simpa using hz)))
+      (fun x hx y hy => key x (List.mem_append_left _ hx) y (List.mem_append_right _ hy)),
+    same_entries_cls (d := e) (fun x hx z hz => key x (List.mem_append_right _ hx) z
+      (List.mem_append_right _ (by simpa using hz)))
+      (fun x hx y hy => key x (List.mem_append_right _ hx) y (List.mem_append_left _ hy))]
+  simp
+
 end Fo
 
 /-! ## The relation, and congruence -/
@@ -342,6 +433,7 @@ theorem sameUpto_sameR (hO : O.SoundRest) : SameUpto O P (sameR O P) where
     | none => rfl
     | some f => rw [sortEq_of_ctorTys hF hc] at hs; cases hs)
   fo hn hT ha hb := same_fo hO hn hT ha hb
+  map hn hK hk := same_map_cls hO hn hK hk
 
 /-- More fuel keeps the results of calls, whatever answers the oracle is given. -/
 theorem applyMono_withAnswers (hO : O.Sound) (qa : Question → Bool) :

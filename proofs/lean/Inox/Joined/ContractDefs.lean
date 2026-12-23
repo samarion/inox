@@ -1,8 +1,21 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.Read
-import Inox.Joined.LamTR
-import Inox.Joined.KnownTy
-import Inox.Joined.TypedTy
+module
+
+public import Inox.Joined.Read
+public import Inox.Joined.LamTR
+public import Inox.Joined.KnownTy
+public import Inox.Joined.TypedTy
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # The checks of the contracts inside a type

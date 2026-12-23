@@ -1,9 +1,22 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.LinkRich
-import Inox.Joined.LowTyped
-import Inox.Joined.LinkCodes
-import Inox.Joined.FnFields
-import Inox.Joined.LamHasType
+module
+
+public import Inox.Joined.LinkRich
+public import Inox.Joined.LowTyped
+public import Inox.Joined.LinkCodes
+public import Inox.Joined.FnFields
+public import Inox.Joined.LamHasType
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # The values with function values inside of a link, lowered along their types
@@ -220,7 +233,7 @@ theorem link_clKinds (L : Link) (R : InputRead) :
 
 /-- The values of a type with a kind, and their normal forms, are related by the kind to what they
 are lowered to along the type. -/
-theorem fnK_vk (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' →
+theorem fnK_vk [ByResults] (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' →
       (L.sig R).cmap d tps' = some c' → c = d) {O : Oracle} {CT : DCodes}
     {cd : Ty → Value → Int} {τs : List (Id × Id)} {T : Ty} {k : LK} (h : L.fnK R T = some k)
     (hC : ∀ F h ps b e, L.cgFn R (erase F) = some h →

@@ -1,6 +1,19 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.LinkRich
-import Inox.Joined.ParamGuards
+module
+
+public import Inox.Joined.LinkRich
+public import Inox.Joined.ParamGuards
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # Function values inside data, sets and maps
@@ -22,7 +35,7 @@ open Inox.Semantics Inox.Bridge Inox.Lowered Inox.Classes Inox.Encoded
 open Inox.Simplified (OfTy OfTys)
 
 set_option linter.unusedSectionVars false
-variable {O : Oracle} {P : Program} {cd : Ty → Value → Int} {dt : Ty → Prop}
+variable {O : Oracle} {P : Program} {cd : Ty → Value → Int} {dt : Ty → Prop} {br : ByResults}
 
 /-- Values position by position, lowered at any kinds, hold the codes of their function values where
 those of smaller values do. -/
@@ -562,7 +575,7 @@ end Link
 /-! ## Arguments of any type -/
 
 section Param
-variable [FunTyping]
+variable [FunTyping] [NotByResults]
 attribute [local instance] FunCodes.classes
 
 /-- The lowering of a value determines its typing at a type with contracts at any depth that isn't
@@ -592,10 +605,11 @@ theorem lowDecides_coded {D : List Data} (hD : DataOk D) {S : List Id}
   rw [erase_erase] at tv
   have hu' := hlow k' u u' hl hu.1 hu.2
   have hc := (trV_canonD hD hu' hv' (foV_qArg hD hS _ _ hA hu') (foV_qArg hD hS _ _ hA hv')).mp he
-  have h := (coded_csame hC hK (erase_erase T) tu tv ((vk_own codesT_plain).mp hu.2) hd hc).resolve_right hn
+  have h := (coded_csame hC hK (erase_erase T) (.off tu) (.off tv) ((vk_own codesT_plain).mp hu.2) hd hc).resolve_right hn
   exact has_type_of_csame hO hTW hX hGT hE hT h tv hu.1 hv
 
-/-- **What a type check says of an argument that holds function values.** An argument of a type
+/-- **What a type check says of an argument that holds function values**, where the classes don't go by
+results. An argument of a type
 that no dispatcher of the link applies the values of, such as one of tuples or of data with function
 values in it, at whose lowering the typing symbol of the type is `true`, is of the type, or one of
 the function values in it is lowered to an integer that is the code of none. -/

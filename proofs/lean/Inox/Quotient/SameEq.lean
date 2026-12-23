@@ -1,5 +1,10 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Quotient.Chosen
+module
+
+public import Inox.Quotient.Chosen
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # Values that can't be told apart are equal where they are compared

@@ -1,8 +1,21 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.FnLink
-import Inox.Joined.GuardElem
-import Inox.Joined.GuardLink
-import Inox.Joined.ParamSyms
+module
+
+public import Inox.Joined.FnLink
+public import Inox.Joined.GuardElem
+public import Inox.Joined.GuardLink
+public import Inox.Joined.ParamSyms
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # Typing symbols guard the parameters of types whose values have function values inside
@@ -18,7 +31,7 @@ namespace Inox.Joined
 
 open Inox.Semantics Inox.Bridge Inox.Lowered Inox.Simplified
 
-variable {L : Link} {R : InputRead}
+variable {L : Link} {R : InputRead} {br : ByResults}
 
 theorem gk_spec {T : Ty} {k : LK} (h : L.gk R T = some k) :
     R.clTy T = true ∧ isFnTy T = false ∧ L.fnK R T = some k ∧ k.noFn = true := by
@@ -26,11 +39,11 @@ theorem gk_spec {T : Ty} {k : LK} (h : L.gk R T = some k) :
   obtain ⟨hc, h⟩ := Option.ite_none_right_eq_some.mp h
   simp only [Bool.and_eq_true, Bool.not_eq_true'] at hc
   obtain ⟨h1, h2⟩ := Option.filter_eq_some_iff.mp h
-  exact ⟨hc.1.1, hc.1.2, h1, h2⟩
+  exact ⟨hc.1.1.1, hc.1.1.2, h1, h2⟩
 
 theorem gk_inner {T : Ty} {k : LK} (h : L.gk R T = some k) : L.innerTy R T T = true := by
   unfold Link.gk at h
-  exact (Bool.and_eq_true_iff.mp (Option.ite_none_right_eq_some.mp h).1).2
+  exact (Bool.and_eq_true_iff.mp (Option.ite_none_right_eq_some.mp h).1).1 |> Bool.and_eq_true_iff.mp |>.2
 
 variable [FunTyping] [FunCodes]
 
@@ -96,8 +109,8 @@ theorem guardUp_fn {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program} (hTW : 
         obtain ⟨_, _, _, _, _, _, hE, -⟩ := kfOk_spec hkf (hdk s Us h); exact hE) hEl.1
       (fun c s tps ks hks hs => keysFos_of_cl hCl.2.1 (hCl.2.2 _ _ _ _ hks hs)) hkA hm
       (Nat.lt_succ_self _) hwt hvk hc
-  refine ⟨v, hTW.not_false (q := .has_type R.program E0 v T) ?_,
-    hHas ht, hvw⟩
+  suffices h : O.has_type R.program E0 v T = true from
+    ⟨v, hTW.not_false (q := .has_type R.program E0 v T) h, hHas ht, hvw, fun _ => h⟩
   obtain ⟨tys0, vars⟩ := E0
   simp only [env_types] at hE0
   subst hE0
@@ -152,6 +165,7 @@ theorem guardUp_free {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program} (hTW 
   have ht := kA_tcv (P := R.program) hA hCd _ x T (Nat.lt_succ_self _) hkA hx ho
   obtain ⟨tys0, vars⟩ := E0
   cases hE0
-  exact ⟨x, hTW.not_false (q := .has_type R.program (.Env [] vars) x T) (hht vars x (hE ▸ ht)), hx, hv⟩
+  have h := hht vars x (hE ▸ ht)
+  exact ⟨x, hTW.not_false (q := .has_type R.program (.Env [] vars) x T) h, hx, hv, fun _ => h⟩
 
 end Inox.Joined

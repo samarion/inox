@@ -1,5 +1,10 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Quotient.Eventually
+module
+
+public import Inox.Quotient.Eventually
+import all Inox.Semantics
+
+@[expose] public section
 
 /-!
 # The comparisons of collections, of an equivalence of their elements

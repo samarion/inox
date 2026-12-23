@@ -1,8 +1,21 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.ElemCodes
-import Inox.Joined.ForallTyped
-import Inox.Joined.ElemOfTy
-import Inox.Joined.LinkRich
+module
+
+public import Inox.Joined.ElemCodes
+public import Inox.Joined.ForallTyped
+public import Inox.Joined.ElemOfTy
+public import Inox.Joined.LinkRich
+import all Inox.Semantics
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+
+@[expose] public section
 
 /-!
 # Typing symbols guard the parameters of every type of elements
@@ -74,7 +87,8 @@ theorem guardUp_ek {G : Graph} {O : Oracle} (hO : O.Sound) {Ps P : Program} (hTW
     (fun s Us hd _ => by simpa only [elK] using hdE s Us _ (ekOf_dom hnm hd)) hE.1
     (fun c s tps ks hks hs => keysFos_of_el (hE.2 _ _ _ _ hks hs)) (ekOf_kA hnm hk) hm
     (Nat.lt_succ_self _) hwt hvk hc
-  refine ⟨v, hTW.not_false (q := .has_type Ps E0 v T) ?_, ek_has hDt hk hof, hvw⟩
+  suffices h : O.has_type Ps E0 v T = true from
+    ⟨v, hTW.not_false (q := .has_type Ps E0 v T) h, ek_has hDt hk hof, hvw, fun _ => h⟩
   obtain ⟨tys0, vars⟩ := E0
   simp only [env_types] at hE0
   subst hE0
