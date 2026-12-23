@@ -37,15 +37,14 @@ theorem fn_rel (hC : ∀ c s tps fts, ctor_sort cs c = some s → field_types cs
     {QL : List Param → Expr → List Param → List TypeBinding → List Param → Expr → List TypeBinding → Prop}
     (hQ : ∀ gt, instances_ok (Pin fs cs ss is' eqv ft) gt gt = true →
       QHooks O P N R E T0 Ko S K fs cs ss is' eqv ft gt (O.lambdas (Pin fs cs ss is' eqv ft)) (Q gt) QL)
-    (hL : LamsEnc O N S T0 K (O.lambdas (Pin fs cs ss is' eqv ft)) QL)
     (hf : O.has_type (Pin fs cs ss is' eqv ft) env f (.FunctionType ts u) = true)
     (ha : ∀ gt w, instances_ok (Pin fs cs ss is' eqv ft) gt gt = true → equiv_value f w = true →
-      Ann O P N R E T0 Ko S Te K fs cs ss is' eqv ft gt (O.lambdas (Pin fs cs ss is' eqv ft)) (Q gt)
+      Ann O P N R E T0 Ko S Te K fs cs ss is' eqv ft gt (O.lambdas (Pin fs cs ss is' eqv ft)) (Q gt) QL
         (erase (O.resolve (env_types env) (.FunctionType ts u))) w) :
     ∃ w gt, equiv_value f w = true ∧ instances_ok (Pin fs cs ss is' eqv ft) gt gt = true ∧
       ∃ w', Rel O P N R E T0 Ko S (kindOf K (O.resolve (env_types env) (.FunctionType ts u))) w w' ∧
         Q gt (erase (O.resolve (env_types env) (.FunctionType ts u))) w' := by
   obtain ⟨_, _, _, -, -, -, -, hadm⟩ := (Inox.Lowered.has_type_fn hO hTW).1 hf
-  exact admitted_rel hC hBK hKS hKP hkR hO hnc htp hQ hL hadm.2 ha
+  exact admitted_rel hC hBK hKS hKP hkR hO hnc htp hQ hadm.2 ha
 
 end Inox.Encoded
