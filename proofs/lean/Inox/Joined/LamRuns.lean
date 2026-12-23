@@ -441,7 +441,7 @@ def bodyTys (R : InputRead) (L : Link) (Γ : Id → Option (Expr × LK)) (ps ys 
 
 /-- The variables of the body of a lambda have values of their types, at arguments that the query
 passes. -/
-theorem ctxH_bodyTys {O : Oracle} {R : InputRead} {L : Link} {G : Graph} {P : Program} {C : Inox.Lowered.Codes}
+theorem ctxH_bodyTys [ByResults] {O : Oracle} {R : InputRead} {L : Link} {G : Graph} {P : Program} {C : Inox.Lowered.Codes}
     {B : Int} {Γ : Id → Option (Expr × LK)} {ps ys : List Id} {ks : List LK} {vars : List Binding}
     {env' : Env} {CT : DCodes}
     (hE : EnvOk G O P (L.sig R).cmap C (L.sig R).kinds (CodeTy O R L) B (lamBodyCtx Γ ps ys ks)
