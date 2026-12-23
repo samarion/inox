@@ -138,6 +138,13 @@ def QAll (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List Sig)
     ∀ M, model_wf M → (∀ m, CallsOk G O P D S m M) → VarsOk D Γ env M →
       __smtx_model_eval M (tr D S Γ (.Forall ps b)) = SmtValue.Boolean r
 
+/-- The agreement of a quantifier in the environment `env` (`QAll`). -/
+def QAllAt (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List Sig)
+    (Γ : List (Id × Ty)) (env : Env) (ps : List Param) (b : Expr) : Prop :=
+  ∀ r, asmC G O P env ps b = some r →
+    ∀ M, model_wf M → (∀ m, CallsOk G O P D S m M) → VarsOk D Γ env M →
+      __smtx_model_eval M (tr D S Γ (.Forall ps b)) = SmtValue.Boolean r
+
 /-- The agreement of a universal quantifier. -/
 theorem ev_forall (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P)
     (hpl : ProgPlain D P)
@@ -746,9 +753,23 @@ theorem forall₂_length {α β : Type} {R : α → β → Prop} :
   | [], [], _ => rfl
   | _ :: _, _ :: _, .cons _ h => by simp [forall₂_length h]
 
-/-- The agreement of a universal quantifier of several parameters, in a program that types the
-values of its parameters as the bridge does. -/
-theorem ev_foralls_of (hO : O.Sound) (hS : SigOk D S)
+/-- The instances in `env` of the body `b` of a quantifier over `ps`, at values of their types, don't
+get stuck. -/
+def NSAt (G : Graph) (O : Oracle) (P : Program) (D : List Data) (env : Env)
+    (ps : List (Id × Ty)) (b : Expr) : Prop :=
+  ∀ us bs, List.Forall₂ (fun u p => HasV D u p.2) us ps → bind_all (ps.map Prod.fst) us = .Ok bs →
+    ∀ m, feval G O P m (.Env (env_types env) (append_env bs (env_vars env))) b ≠ .Stuck
+
+theorem nsAt_of_ns {Γ ps : List (Id × Ty)} {b : Expr} (hns : ∀ m, NS G O P D m (ps ++ Γ) b)
+    {env : Env} (hE : EnvTy D Γ env) (hBd : EnvBd Γ env) : NSAt G O P D env ps b := by
+  cases env with
+  | Env tys vars =>
+  exact fun us bs hus hbs m => hns m _ (envTy_bounds hE hus hbs) (envBd_bounds hBd hus hbs)
+
+/-- The agreement of a universal quantifier of several parameters in the environment `env`, where the
+instances of its body don't get stuck there, in a program that types the values of its parameters as
+the bridge does. -/
+theorem ev_foralls_at (hO : O.Sound) (hS : SigOk D S)
     {Γ : List (Id × Ty)} {ps : List (Id × Ty)} {b : Expr} (hne : ps ≠ [])
     (hB : ∀ p ∈ ps, QBinder D S p.1 p.2) (hR : ∀ p ∈ ps, smtNoReal (trT D p.2) = true)
     (hn : (ps.map Prod.fst).Nodup)
@@ -757,10 +778,10 @@ theorem ev_foralls_of (hO : O.Sound) (hS : SigOk D S)
     (hp' : ∀ env vs, List.Forall₂ (fun u p => HasV D u p.2 ∧ NodupV D u) vs ps →
       O.params_have_types P env vs (ps.map fun p => .Param p.1 p.2) = true)
     (hb : HasTy D S (ps ++ Γ) b .BooleanType)
-    (ih : ∀ m, Ev G O P D S m (ps ++ Γ) b .BooleanType)
-    (hns : partialFns P = true → ∀ m, NS G O P D m (ps ++ Γ) b) :
-    QAll G O P D S Γ (ps.map fun p => .Param p.1 p.2) b := by
-  intro env r hE hBd he M hw hc hV
+    (ih : ∀ m, Ev G O P D S m (ps ++ Γ) b .BooleanType) {env : Env} (hE : EnvTy D Γ env)
+    (hns : partialFns P = true → NSAt G O P D env ps b) :
+    QAllAt G O P D S Γ env (ps.map fun p => .Param p.1 p.2) b := by
+  intro r he M hw hc hV
   cases env with
   | Env tys vars =>
   have htr : tr D S Γ (.Forall (ps.map fun p => .Param p.1 p.2) b) =
@@ -796,7 +817,7 @@ theorem ev_foralls_of (hO : O.Sound) (hS : SigOk D S)
       (by simp [forall₂_length hus])
     obtain ⟨m, hi⟩ := h3 us (fun _ => hpu) fun hpf _ ⟨m', hm'⟩ => by
       simp only [finstanceA, params_map_ids, hbs] at hm'
-      exact hns hpf m' _ (envTy_bounds hE hus hbs) (envBd_bounds hBd hus hbs) hm'
+      exact hns hpf us bs hus hbs m' hm'
     replace hi := Inox.FMono.ftinstance_bool hi
       (by simp only [finstanceA, params_map_ids, hbs]; exact bool_of_ev (ih m) (envTy_bounds hE hus hbs))
     simp only [finstanceA, params_map_ids, hbs] at hi
@@ -804,6 +825,22 @@ theorem ev_foralls_of (hO : O.Sound) (hS : SigOk D S)
     rw [eval_not_def, eval_bounds hB hn M (by simp [forall₂_length hus]) hb,
       hM _ (wf_bounds hw hws) (callsOk_bounds hB (hc m) _) (varsOk_bounds hn hV hus hbs)] at hwv
     simp [trV, __smtx_model_eval_not, native_not] at hwv
+
+/-- The agreement of a universal quantifier of several parameters whose body can't get stuck
+(`ev_foralls_at`). -/
+theorem ev_foralls_of (hO : O.Sound) (hS : SigOk D S)
+    {Γ : List (Id × Ty)} {ps : List (Id × Ty)} {b : Expr} (hne : ps ≠ [])
+    (hB : ∀ p ∈ ps, QBinder D S p.1 p.2) (hR : ∀ p ∈ ps, smtNoReal (trT D p.2) = true)
+    (hn : (ps.map Prod.fst).Nodup)
+    (hp : ∀ env vs, O.params_have_types P env vs (ps.map fun p => .Param p.1 p.2) = true →
+      List.Forall₂ (fun u p => HasV D u p.2) vs ps)
+    (hp' : ∀ env vs, List.Forall₂ (fun u p => HasV D u p.2 ∧ NodupV D u) vs ps →
+      O.params_have_types P env vs (ps.map fun p => .Param p.1 p.2) = true)
+    (hb : HasTy D S (ps ++ Γ) b .BooleanType)
+    (ih : ∀ m, Ev G O P D S m (ps ++ Γ) b .BooleanType)
+    (hns : partialFns P = true → ∀ m, NS G O P D m (ps ++ Γ) b) :
+    QAll G O P D S Γ (ps.map fun p => .Param p.1 p.2) b := fun _ r hE hBd =>
+  ev_foralls_at hO hS hne hB hR hn hp hp' hb ih hE (fun h => nsAt_of_ns (hns h) hE hBd) r
 
 /-- The agreement of a universal quantifier of several parameters, in a program whose fields are not
 refined. -/
@@ -819,6 +856,61 @@ theorem ev_foralls (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P)
   ev_foralls_of hO hS hne hB hR hn
     (fun env vs h => ((pht_bounds hO hS.data hPD hpl hB vs env).1 h).imp fun _ _ h => h.1)
     (fun env vs h => (pht_bounds hO hS.data hPD hpl hB vs env).2 h) hb ih hns
+
+/-- `ev_foralls` in the environment `env`, where the instances of the body don't get stuck there. -/
+theorem ev_foralls_env (hO : O.Sound) (hS : SigOk D S) (hPD : ProgData D P)
+    (hpl : ProgPlain D P)
+    {Γ : List (Id × Ty)} {ps : List (Id × Ty)} {b : Expr} (hne : ps ≠ [])
+    (hB : ∀ p ∈ ps, QBinder D S p.1 p.2) (hR : ∀ p ∈ ps, smtNoReal (trT D p.2) = true)
+    (hn : (ps.map Prod.fst).Nodup)
+    (hb : HasTy D S (ps ++ Γ) b .BooleanType)
+    (ih : ∀ m, Ev G O P D S m (ps ++ Γ) b .BooleanType) {env : Env} (hE : EnvTy D Γ env)
+    (hns : partialFns P = true → NSAt G O P D env ps b) :
+    QAllAt G O P D S Γ env (ps.map fun p => .Param p.1 p.2) b :=
+  ev_foralls_at hO hS hne hB hR hn
+    (fun env vs h => ((pht_bounds hO hS.data hPD hpl hB vs env).1 h).imp fun _ _ h => h.1)
+    (fun env vs h => (pht_bounds hO hS.data hPD hpl hB vs env).2 h) hb ih hE hns
+
+/-- The facts of `Φ` that don't mention the variables `xs`. -/
+def factsUnder (xs : List Id) (Φ : List (Expr × Bool)) : List (Expr × Bool) :=
+  Φ.filter fun p => xs.all fun x => !occurs_free x p.1
+
+theorem lookup_append_notMem {x : Id} : ∀ {ids : List Id} {vs : List Value} {bs vars : List Binding},
+    bind_all ids vs = .Ok bs → x ∉ ids → lookup_var (append_env bs vars) x = lookup_var vars x
+  | [], [], bs, vars, h, _ => by simp [bind_all] at h; subst h; simp [append_env]
+  | [], _ :: _, _, _, h, _ => by simp [bind_all] at h
+  | _ :: _, [], _, _, h, _ => by simp [bind_all] at h
+  | y :: ids, v :: vs, bs, vars, h, hx => by
+    rw [bind_all] at h
+    split at h
+    · rename_i bs' hbs
+      cases h
+      simp only [List.mem_cons, not_or] at hx
+      simp [append_env, lookup_var, hx.1, lookup_append_notMem hbs hx.2]
+    · cases h
+    · cases h
+
+/-- The instances of the body of a quantifier that can't get stuck where the facts `Φ` hold
+(`safeP`) don't, in an environment where they do. -/
+theorem nsAt_of_facts (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D P)
+    (hct : ∀ m, CallTy G O P D S m) {Γ ps : List (Id × Ty)} {b : Expr} {T : Ty}
+    (hb : HasTy D S (ps ++ Γ) b T) {Φ : List (Expr × Bool)}
+    (hs : safeP D S (factsUnder (ps.map Prod.fst) Φ) (ps ++ Γ) b = true)
+    {env : Env} (hE : EnvTy D Γ env) (hBd : EnvBd Γ env) {n : Int}
+    (hΦ : FactsHold G O P n env Φ) : NSAt G O P D env ps b := by
+  intro us bs hus hbs m hm
+  cases env with
+  | Env tys vars =>
+  have hm' := (Inox.FMono.feval_mono_all hO (Int.le_max_left m n) b _).stuck hm
+  refine noStuckP hO hty hS hPD (hct _) hb hs _ (envTy_bounds hE hus hbs) (envBd_bounds hBd hus hbs)
+    risksOk_none (fun p hp => ?_) hm'
+  obtain ⟨hp, hx⟩ := List.mem_filter.mp hp
+  rw [← (Inox.FMono.feval_mono_all hO (Int.le_max_right m n) p.1 _).ok (hΦ p hp)]
+  refine Inox.FLocal.feval_local (fun z hz => ?_) _
+  refine lookup_append_notMem hbs fun hzm => ?_
+  have := List.all_eq_true.mp hx z hzm
+  rw [hz] at this
+  cases this
 
 end Agree
 
@@ -973,10 +1065,19 @@ theorem tr_of_q {Γ : List (Id × Ty)} {e e' : Expr} (h : QTy D S Γ e e') :
   | not _ ih => simp only [tr, ih]
   | implies _ _ iha ihb => simp only [tr, iha, ihb]
 
-/-- The conditions of the assumptions of `q` that hold where `q` is true: those of the
-assumptions around it, and of those of its conjuncts. -/
+/-- What holds where `q` is true: its conjuncts, its assumptions, and what holds of the branch of a
+conditional whose other branch is `true`, unless its condition does, as the element and the rest that the
+unfolded typing of a set splits it into where it isn't empty. -/
+def heldIn : Expr → List Expr
+  | .Assume p b => p :: heldIn b
+  | .IfExpr g (.BooleanLiteral true) a => (heldIn a).map fun q => .Or [g, q]
+  | .And es => es.attach.flatMap fun ⟨e, _⟩ => e :: heldIn e
+  | _ => []
+
+/-- The conditions of the assumptions of `q` that hold where `q` is true, with what holds where they
+do (`heldIn`): those of the assumptions around it, and of those of its conjuncts. -/
 def condsE : Expr → List Expr
-  | .Assume p b => p :: condsE b
+  | .Assume p b => p :: heldIn p ++ condsE b
   | .PropAssume (.Forall ps q) b => .Forall ps q :: condsE b
   | .And es => es.attach.flatMap fun ⟨e, _⟩ => condsE e
   | _ => []
@@ -1020,6 +1121,51 @@ theorem eval_of_pHolds {Γ : List (Id × Ty)} {env : Env} {p : Expr}
     | exact hp
     | (cases h)
 
+/-- Where `q` is true, what `heldIn` says holds. -/
+theorem heldIn_eval_lt {env : Env} : ∀ (k : Nat) (q : Expr), sizeOf q < k →
+    feval G O P n env q = .Ok (.BoolV true) →
+      ∀ p ∈ heldIn q, feval G O P n env p = .Ok (.BoolV true)
+  | 0, _, hk, _, _, _ => absurd hk (Nat.not_lt_zero _)
+  | k + 1, q, hk, h, p, hp => by
+    unfold heldIn at hp
+    split at hp
+    · next a b =>
+      simp only [Expr.Assume.sizeOf_spec] at hk
+      rw [fevalA] at h
+      ok_split h
+      rename_i c hc
+      split at h
+      · next hct =>
+        subst hct
+        rcases List.mem_cons.mp hp with rfl | hp
+        · exact eval_bool_ok hc
+        · exact heldIn_eval_lt k b (by omega) h p hp
+      · cases h
+    · next g a =>
+      simp only [Expr.IfExpr.sizeOf_spec] at hk
+      obtain ⟨q, hq, rfl⟩ := List.mem_map.mp hp
+      rw [fevalA] at h
+      ok_split h
+      rename_i c hc
+      rw [fevalA, feval_orA, hc]
+      cases c
+      · have h' := heldIn_eval_lt k a (by omega) (by simpa using h) q hq
+        simp [feval_orA, feval_boolA, h']
+      · simp
+    · next es =>
+      simp only [Expr.And.sizeOf_spec] at hk
+      rw [fevalA] at h
+      obtain ⟨⟨e, he⟩, -, hp⟩ := List.mem_flatMap.mp hp
+      have := List.sizeOf_lt_of_mem he
+      rcases List.mem_cons.mp hp with rfl | hp
+      · exact and_true_mem h _ he
+      · exact heldIn_eval_lt k e (by omega) (and_true_mem h e he) p hp
+    · cases hp
+
+theorem heldIn_eval {env : Env} {q : Expr} (h : feval G O P n env q = .Ok (.BoolV true)) :
+    ∀ p ∈ heldIn q, PHolds G O P n env p :=
+  fun p hp => pHolds_of_eval (heldIn_eval_lt _ q (Nat.lt_succ_self _) h p hp)
+
 theorem cond_eval_lt (hO : O.Sound) {env : Env} : ∀ (k : Nat) (q : Expr), sizeOf q < k →
     feval G O P n env q = .Ok (.BoolV true) →
       ∀ p ∈ condsE q, PHolds G O P n env p
@@ -1035,8 +1181,9 @@ theorem cond_eval_lt (hO : O.Sound) {env : Env} : ∀ (k : Nat) (q : Expr), size
       split at h
       · next hct =>
         subst hct
-        rcases hp with rfl | hp
+        rcases hp with rfl | hp | hp
         · exact pHolds_of_eval (eval_bool_ok hc)
+        · exact heldIn_eval (eval_bool_ok hc) p hp
         · exact cond_eval_lt hO k b (by omega) h p hp
       · cases h
     case And es =>
@@ -1390,8 +1537,8 @@ theorem q_assumes (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
   | @assumeQ ps q b b' hp _ ih =>
     intro env v hE he M hw hc hV K hK φ hr
     obtain ⟨hq, he⟩ := Inox.FMono.feval_assume_inv hO he
-    simp only [assumesW, Bool.or_eq_true, decide_eq_true_eq] at hr
-    rcases hr with (hr | hr) | hr
+    simp only [assumesW, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq] at hr
+    rcases hr with ⟨_, hr⟩ | hr
     · subst hr
       refine .inr ⟨_, hp, rfl, hq, ?_, .inr (hQF _ (by simp [qForalls]))⟩
       cases hp with
@@ -1400,7 +1547,6 @@ theorem q_assumes (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
       | foralls hne hB hn hb =>
         obtain ⟨p, ps, rfl⟩ := List.exists_cons_of_ne_nil hne
         simp [tr, isQuant, exs, ptys, paramPairs]
-    · simp at hr
     · exact ih (fun p hp => hQF p (by simp [qForalls, hp])) env v hE he M hw hc hV K hK φ hr
   | @ite c a a' b b' htc _ _ iha ihb =>
     have hA : ∀ p ∈ qForalls a, p ∈ QF := fun p hp => hQF p (by simp [qForalls, hp])

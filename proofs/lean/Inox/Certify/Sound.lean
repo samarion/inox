@@ -273,8 +273,8 @@ theorem termsWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : TermS
   split at h
   · simp at h
   · next hc =>
-    simp only [Bool.not_eq_true', Bool.not_eq_false, Bool.and_eq_true, List.isEmpty_iff] at hc
-    have hnil := hc.1
+    simp only [Bool.not_eq_true', Bool.not_eq_false, List.isEmpty_iff] at hc
+    have hnil := hc
     have htrust : r.TrustedHold := fun t ht => by rw [hnil] at ht; cases ht
     split at h
     · next R1 sigsAt plain hk =>

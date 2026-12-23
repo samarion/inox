@@ -430,13 +430,17 @@ theorem outside_extends {g : Term} {sets : List Term} (hT : OutsideSort T)
     (hsets : ∀ S ∈ sets, mentions s T (__eo_to_smt S) = false)
     (hbool : ∀ S ∈ sets, __smtx_typeof (__eo_to_smt (mkImp g (mkNotMember c S))) = SmtType.Bool) :
     ∃ M', Satisfies M' (assums ++ sets.map fun S => mkImp g (mkNotMember c S)) ∧
-      Reinterprets c M M' := by
+      Reinterprets c M M' ∧
+      (T = SmtType.Real → ∃ q : ℚ, __smtx_model_eval M' (__eo_to_smt c) = SmtValue.Real q) := by
   obtain ⟨n, hn⟩ := exists_inj_not_mem (outsideValue_inj hT)
     ((sets.map fun S => __smtx_model_eval M (__eo_to_smt S)).flatMap valueKeys)
   have hv := outsideValue_typed hT n
   have hcan := outsideValue_canonical hT M.usortDom n
   have hwf' := wf_setConst (s := s) hsat.1 hv hcan
-  refine ⟨_, satisfies_setConst hsat hs hfresh hv hcan ?_, Or.inr ⟨_, _, _, hc, rfl⟩⟩
+  refine ⟨_, satisfies_setConst hsat hs hfresh hv hcan ?_, Or.inr ⟨_, _, _, hc, rfl⟩, fun hR => ?_⟩
+  swap
+  · subst hR
+    exact ⟨n, by rw [hc, eval_setConst_self]; simp [outsideValue]⟩
   intro t ht
   obtain ⟨S, hS, rfl⟩ := List.mem_map.mp ht
   have hb := hbool S hS
@@ -526,10 +530,11 @@ def Fresh (st : Step) (assums : List Term) : Prop :=
     (∀ t ∈ st.clauses, __smtx_typeof (__eo_to_smt t) = SmtType.Bool) ∧ st.wf = true
 
 /-- What the model of a step's clauses also has: the constant of an `Enables` step holds only if
-one of its blockers does, when it has blockers, and the constant of a guarded `Define`, when it is
-a Boolean, holds where its guard doesn't. The clauses don't say so, but the model that makes `c`
-the disjunction of the blockers, or true where the guard is false, does, and the later steps keep
-it. -/
+one of its blockers does, when it has blockers, the constant of a guarded `Define`, when it is
+a Boolean, holds where its guard doesn't, and the element of an `Outside` step of the reals is a
+rational number, a value of Inox. The clauses don't say so, but the model that makes `c` the
+disjunction of the blockers, or true where the guard is false, or a natural number outside the
+sets (`outsideValue`), does, and the later steps keep it. -/
 def Only (st : Step) (M : SmtModel) : Prop :=
   match st with
   | enables c bs => bs ≠ [] → __smtx_model_eval M (__eo_to_smt c) = SmtValue.Boolean true →
@@ -537,6 +542,8 @@ def Only (st : Step) (M : SmtModel) : Prop :=
   | defineGuarded c g _ => __smtx_typeof (__eo_to_smt c) = SmtType.Bool →
       __smtx_model_eval M (__eo_to_smt g) = SmtValue.Boolean false →
       __smtx_model_eval M (__eo_to_smt c) = SmtValue.Boolean true
+  | outside c _ sets => sets ≠ [] → __smtx_typeof (__eo_to_smt c) = SmtType.Real →
+      ∃ q : ℚ, __smtx_model_eval M (__eo_to_smt c) = SmtValue.Real q
   | _ => True
 
 /-- Reinterpreting a constant that the clauses of a step don't mention keeps `Only` of it. -/
@@ -563,6 +570,13 @@ theorem only_setConst {st : Step} {assums : List Term} (hsub : ∀ t ∈ st.clau
     rw [eval_setConst hs M v _ hm.1] at hgf
     rw [eval_setConst hs M v _ hm.2.1]
     exact h hcT hgf
+  case outside c g sets =>
+    intro hne hR
+    obtain ⟨S, hS⟩ := List.exists_mem_of_ne_nil sets hne
+    have hm := hfresh _ (hsub (mkImp g (mkNotMember c S)) (List.mem_map_of_mem hS))
+    simp only [eo_to_smt_mkImp, eo_to_smt_mkNotMember, mentions, Bool.or_eq_false_iff] at hm
+    rw [eval_setConst hs M v _ hm.2.1]
+    exact h hne hR
   all_goals trivial
 
 /-- A model of `assums` extends to a model of `assums` and the clauses of a step that can follow
@@ -620,9 +634,12 @@ theorem extends_reinterprets (hty : LogosTyping) {st : Step} {assums : List Term
     next => exact absurd hwst (by simp)
   case outside c g sets =>
     simp only [wf, outsideB, hc, decide_eq_true_eq] at hwst
-    simpa using outside_extends hty hsat hc hs hfresh hwst (hparts g List.mem_cons_self)
-      (fun S hS => hparts S (List.mem_cons_of_mem _ hS))
+    obtain ⟨M', hM', hr, hq⟩ := outside_extends hty hsat hc hs hfresh hwst
+      (hparts g List.mem_cons_self) (fun S hS => hparts S (List.mem_cons_of_mem _ hS))
       (fun S hS => hbool _ (List.mem_map_of_mem hS))
+    refine ⟨M', hM', hr, fun _ hR => hq ?_⟩
+    rw [hc, outsideSort_wf hwst] at hR
+    exact hR
 
 end Step
 

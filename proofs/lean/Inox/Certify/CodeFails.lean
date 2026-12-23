@@ -2,6 +2,7 @@
 module
 
 public import Inox.Certify.Lambdas
+public import Inox.Bridge.FailBody
 public import Inox.Joined.AppResults
 import all Inox.Semantics
 import all Cpc.Logos
@@ -214,10 +215,13 @@ def codeCall (D : List Data) (ps : List (Sig × Sig)) (call : Id → List SmtTer
   | none => call g ts
 
 /-- The functions of the query that have a value everywhere: those of the failures of the
-applications of codes, and the typing symbols, which take one argument. -/
+applications of codes, the typing symbols, which take one argument, and the constants of the codes of
+the uninterpreted functions of the input. -/
 def totalFns (S : List Sig) (L : Link) : List Id :=
-  L.nf.map Prod.fst ++ (L.tys.map (·.1)).filter fun g =>
-    S.all fun s => s.name != g || s.params.length == 1
+  (L.nf.map Prod.fst ++ (L.tys.map (·.1)).filter fun g =>
+    S.all fun s => s.name != g || s.params.length == 1) ++
+  ((L.υ.filter fun p => (L.ψ.lookup p.1).isSome).map Prod.snd).filter fun c =>
+    S.all fun s => s.name != c || s.params.isEmpty
 
 /-- The term of whether the call of the function `g` at the terms `ts` has no value: it always has one
 for the functions `fs`, and `call` says it for the others. -/
@@ -360,10 +364,26 @@ theorem totalCall_spec {fs : List Id} (hfs : ∀ g ∈ fs, Answers G S g)
     fun _ => rfl⟩
 
 /-- The functions of `totalFns` have a value everywhere in the graph of the link. -/
-theorem totalFns_answer {L : Link} (hnf : ∀ p ∈ L.nf, NoAnswer G p.1 p.2) {Ps : Program}
+theorem totalFns_answer {L : Link} (hnf : ∀ p ∈ L.nf, NoAnswer G p.1 p.2)
+    (hυ : ∀ f c g, (f, c) ∈ L.υ → L.ψ.lookup f = some g → ∃ gc v, G c = some gc ∧ gc [] = .Ok v)
+    {Ps : Program}
     {K : CMap} {C : Ty → Inox.Lowered.Codes} {opn : Id → Inox.Joined.Mng} (hG : Inox.Rules.TysGraph opn G D O Ps K C L.tys) :
     ∀ g ∈ totalFns S L, Answers G S g := by
   intro g hg s hs hsg
+  rcases List.mem_append.mp hg with hg | hg
+  swap
+  · obtain ⟨hg, hl⟩ := List.mem_filter.mp hg
+    obtain ⟨⟨f, c⟩, hp, rfl⟩ := List.mem_map.mp hg
+    obtain ⟨hp, hf⟩ := List.mem_filter.mp hp
+    obtain ⟨g, hf⟩ := Option.isSome_iff_exists.mp hf
+    obtain ⟨gc, v, hgc, hv⟩ := hυ f c g hp hf
+    have h0 : s.params = [] := by
+      have := List.all_eq_true.mp hl s hs
+      simpa [hsg] using this
+    refine ⟨gc, hgc, fun vs hvs => ⟨v, ?_⟩⟩
+    rw [h0] at hvs
+    rw [List.length_eq_zero_iff.mp hvs]
+    exact hv
   rcases List.mem_append.mp hg with hg | hg
   · obtain ⟨p, hp, rfl⟩ := List.mem_map.mp hg
     obtain ⟨gg, ff, -, hff, h⟩ := hnf p hp
@@ -879,7 +899,7 @@ failures for the applications of codes (`failPairsOf`), none for the functions t
 equation of the query or by the link (`freeFailBodies`). -/
 @[macro_inline] def codeFailCall (R : InputRead) (r : TermSteps) (L : Link) :
     Id → List SmtTerm → Option SmtTerm :=
-  failKW (dataOf r) (sigsR r) (codeCall (dataOf r) (failPairsOf (sigsR r) L.nf)
+  failKWP (dataOf r) (sigsR r) (codeCall (dataOf r) (failPairsOf (sigsR r) L.nf)
       (totalCall (totalFns (sigsR r) L) fun _ _ => none))
     (failBodies r ++ freeFailBodies R r L) ((failBodies r ++ freeFailBodies R r L).length + 1)
 
@@ -941,14 +961,18 @@ theorem hasBody_free (hS : ((sigsR r).map Sig.name).Nodup) {s : Sig} {b : Expr}
 theorem codeFailCall_spec (hO : O.Sound) (hty : LogosTyping) (hsrc : sourceCheck r = true)
     (hS : SigOk (dataOf r) (sigsR r))
     (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L)) (hL : LinkTruth O R r L G)
-    {Ps : Program} {K : CMap} {C : Ty → Inox.Lowered.Codes} {opn : Id → Inox.Joined.Mng}
+    (hTW : O.TypingWF (linkProgram R r L)) {Ps : Program} {K : CMap} {C : Ty → Inox.Lowered.Codes} {opn : Id → Inox.Joined.Mng}
     (hG : Inox.Rules.TysGraph opn G (dataOf r) O Ps K C L.tys)
     (hEB : ∀ e ∈ funEqs r, EqBody G (linkProgram R r L) (dataOf r) (sigsR r) e)
     (hAns : ∀ g, L.answers g = false → G g = none) :
     CallSpec G O (linkProgram R r L) (dataOf r) (sigsR r) (codeFailCall R r L) :=
-  failKW_spec hO hty hS hP
+  failKWP_spec hO hty hTW hS (foData_of_source hsrc) hP
     (codeCall_spec hS (failPairsOf_ok fun p hp => (hL.fails p hp).2)
-      (totalCall_spec (totalFns_answer (fun p hp => (hL.fails p hp).2) hG)
+      (totalCall_spec (totalFns_answer (fun p hp => (hL.fails p hp).2)
+        (fun f c g hf hg => by
+          obtain ⟨⟨⟨f', tps, T⟩, hx⟩, h⟩ := hL.codes f c g hf hg
+          obtain ⟨gc, j, hgc, hj, -⟩ := h f' tps T hx
+          exact ⟨gc, _, hgc, hj⟩) hG)
         fun _ _ _ _ _ _ _ _ _ _ _ ht => by cases ht))
     (B := failBodies r ++ freeFailBodies R r L) (fun p hp => by
       rcases List.mem_append.mp hp with hp | hp

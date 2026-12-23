@@ -3268,11 +3268,40 @@ def freeBody (R : InputRead) (L : Link) (s : Sig) : Option Expr :=
     | _, _ => freeBodyRen R L0 s
   | none => none
 
-/-- The body of a free function of the result type `T` that the input gives none: a literal of
-the integers where `T` is, and `true` otherwise. -/
-def dfltBody : Ty → Expr
-  | .IntegerType => .IntegerLiteral 0
-  | _ => .BooleanLiteral true
+mutual
+/-- A literal of the type `T`, where `ds` gives values of the datatypes. -/
+def literalOf (ds : List (Id × Expr)) : Ty → Option Expr
+  | .IntegerType => some (.IntegerLiteral 0)
+  | .BooleanType => some (.BooleanLiteral true)
+  | .RealType => some (.FractionLiteral 0 1)
+  | .StringType => some (.StringLiteral [])
+  | .BVType s w => some (.BVLiteral s w 0)
+  | .ADTType d [] => ds.lookup d
+  | .SetType A => some (.FiniteSet [] A)
+  | .TupleType Ts => (literalsOf ds Ts).map .Tuple
+  | _ => none
+
+/-- Literals of the types `Ts`. -/
+def literalsOf (ds : List (Id × Expr)) : List Ty → Option (List Expr)
+  | [] => some []
+  | T :: Ts => do pure ((← literalOf ds T) :: (← literalsOf ds Ts))
+end
+
+/-- Values of the datatypes `D`, each of the first constructor whose fields have values already. A
+round finds the values of the datatypes that need only those of the rounds before it, so that as
+many rounds as there are datatypes find them all. -/
+def dataLiterals (D : List Data) : List (Id × Expr) :=
+  D.foldl (fun ds _ => D.foldl (fun ds d =>
+    if (ds.lookup d.name).isSome then ds else
+      match d.ctors.findSome? fun (c, fs) =>
+          (literalsOf ds (fs.map Prod.snd)).map (Expr.ADT c []) with
+      | some v => (d.name, v) :: ds
+      | none => ds) ds) []
+
+/-- The body of the free function `s` that the input gives none: a literal of its result type, or
+a call of itself where its result type has no literal in the fragment (maps). -/
+def dfltBody (ds : List (Id × Expr)) (s : Sig) : Expr :=
+  (literalOf ds s.ret).getD (.FunctionInvocation s.name [] (s.params.map (.Variable ·.1)))
 
 /-- The function `s` that no equation defines says where a function that merges maps (`Link.mg`) fails:
 it is a predicate of the parameters of such a function. -/
@@ -3283,7 +3312,9 @@ def mergeFails (r : TermSteps) (L : Link) (s : Sig) : Bool :=
 
 /-- The bodies of the functions of the query that no equation defines. -/
 def freeBodies (R : InputRead) (r : TermSteps) (L : Link) : List Expr :=
-  (freeSigs r).map fun s => ((freeBody R L s).getD (if mergeFails r L s then .BooleanLiteral false else dfltBody s.ret))
+  let ds := dataLiterals (dataOf r)
+  (freeSigs r).map fun s => (freeBody R L s).getD
+    (if mergeFails r L s then .BooleanLiteral false else dfltBody ds s)
 
 /-- The variable of the lowering of an invariant. -/
 def invVar : Id := "inv$x"
@@ -3416,14 +3447,14 @@ theorem lowers_of_peelResultRefs {S : LSig} (hnp : S.isPartial = false)
       · subst hy
         simp only [ite_true] at h
         exact .letIn (lowers_of_peelResultRefs hnp h) (.dropAssume hnp (.var (by simp [bindCtx])))
-          (fun h => absurd h (by rw [hnp]; simp))
+          (fun h => absurd h (by rw [show (S.at []).isPartial = false from hnp]; simp))
       · simpa [hy] using h
     · rename_i y a p y'
       by_cases hy : y = y'
       · subst hy
         simp only [ite_true] at h
         exact .letIn (lowers_of_peelResultRefs hnp h) (.dropPropAssume hnp (.var (by simp [bindCtx])))
-          (fun h => absurd h (by rw [hnp]; simp))
+          (fun h => absurd h (by rw [show (S.at []).isPartial = false from hnp]; simp))
       · simpa [hy] using h
     · exact h
 
@@ -5232,6 +5263,10 @@ def Link.chooseWith [ByResults] (certificate : Sexp) (checked : Checked) (R : In
   -- the function values that sets, maps, tuples and datatypes hold are codes that graphs of their
   -- own apply where the query applies none of their type
   let wa := wa ++ heldCodeGraphs R { L with ω, ωg, fnT, gt, wa }
+  -- which the fields of their types are matched with too
+  let fcs := fieldCodeGraphs R r { L with ω, ωg, fnT, gt, wa }
+  let L := { L with ψ := L.ψ ++ fcs }
+  let wa := wa.filter fun p => fcs.all (·.2 != p.1)
   let lf := (lfL ++ lfB).map fun (c, ps, b, g) =>
     (c, ps, ((lifted.lookup c).map fun (_, _, b, _) => b).getD b, g)
   let ld : List (Id × List (Id × Expr)) := lf.filterMap fun (c, _) => (lifted.lookup c).bind fun (ds, _) =>

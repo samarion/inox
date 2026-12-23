@@ -411,9 +411,9 @@ theorem alongTys_tup {cs : List Constructor} {ss : List ADTSort} {K : Id → Lis
     simp only [alongTys, Bool.or_eq_false_iff]
     refine ⟨?_, alongTys_tup hM h.2⟩
     rcases h.1 with (h | h) | h
-    · exact alongTy_field hM h
-    · exact alongTy_tup hM h
-    · revert h; cases T <;> simp [isArrow, alongTy]
+    · exact ⟨alongTy_field hM h, recodedTy_field h⟩
+    · exact ⟨alongTy_tup hM h, by cases T <;> simp [tupTyOk] at h; rfl⟩
+    · revert h; cases T <;> simp [isArrow, alongTy, recodedTy]
 end
 
 /-- `alongTy_field` of the types of tuples that are lowered to the constructions of a datatype. -/

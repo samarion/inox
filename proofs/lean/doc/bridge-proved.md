@@ -595,8 +595,16 @@ that `back` reads.
 ## Predicates
 
 A function whose body reads as a proposition (a quantifier, or a connective of propositions,
-`BackHints.propE`) is a predicate (`Sig.prop`), and `peqCheck` checks its equation. The intended
-model interprets a predicate as true on the arguments where its call holds (`interpP`,
-`Inox/Props.lean`), and its calls agree with it (`pcallsOk_star`). The theorems of the input
-([`Inox/Joined`](../Inox/Joined)) take a certificate without predicates (`plainCheck`), so `certify`
-accepts none with them.
+`BackHints.propE`) is a predicate (`Sig.prop`), and `peqCheck` checks its equation: its body is a
+proposition of the fragment that calls no predicate (`pinfer`). The query may call predicates: its
+expressions are of `QTy` or propositions of the fragment. The intended model interprets a predicate as
+true on the arguments where its call holds (`interpP`, `Inox/Props.lean`), and its calls agree with it
+(`pcallsOk_star`).
+
+The theorems of the input ([`Inox/Joined`](../Inox/Joined), [`Inox/Certify`](../Inox/Certify)) take a
+certificate whose equations may define predicates and whose query calls none (`predsCheck`). The
+quantifiers of the bodies of the predicates range over the values of the models only where their
+parameters are of types that reach no refined field (`linkQuants`, `bindsPlain`), or where the input has
+no refinements; the calls of the predicates then agree with the intended model (`pcallsOk_star_of`).
+The reader gives a predicate of the input the kind of any value (`.any`), at which propositions are
+lowered.

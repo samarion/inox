@@ -1371,6 +1371,8 @@ def absTys (as : List Id) : List (Id × Ty) := as.map fun a => (a, .TypeParamete
 /-- `S` where the types of the type parameters in scope are `Θ`. -/
 def LSig.at (S : LSig) (Θ : List (Id × Ty)) : LSig := { S with tenv := Θ }
 
+theorem LSig.at_at (S : LSig) (Θ Θ' : List (Id × Ty)) : (S.at Θ).at Θ' = S.at Θ' := rfl
+
 /-- `S` in the body of a function of the type parameters `tparams`: where these have the types of
 the instance `o` of the function that the lowering lowers, if it is one, and those of the input
 (`LSig.abs`) are types of their own. -/
@@ -1384,13 +1386,6 @@ own. -/
 def LSig.baseTy (S : LSig) : Bool :=
   S.tenv.length == S.abs.length &&
     S.tenv.all fun p => match p.2 with | .TypeParameter a => a == p.1 | _ => false
-
-/-- The function `f` can be inlined where the type parameters have the types of `S.tenv`: these are
-type parameters of the input, which the body of `f` has too as it has none of its own of their
-names. -/
-def LSig.inlTy (S : LSig) (f : Id) : Bool :=
-  S.tenv.isEmpty || (S.inlT f).any fun ts => S.tenv.all fun p =>
-    (match p.2 with | .TypeParameter a => a == p.1 | _ => false) && !ts.contains p.1
 
 /-- `S` where the refinements of results of calls are lowered: with the functions of `rfuns`,
 no refinements of results of calls assumed, and no type parameters in scope. -/
@@ -1721,25 +1716,6 @@ theorem tyOk_abs {O : Oracle} (hO : O.Sound) (as : List Id) {env : Env} (he : en
     TyOk O (absTys as) env := fun a u h => by
   obtain ⟨rfl, -⟩ := lookup_absTys h
   exact resolve_unbound hO (by rw [he]; simp [lookup_type])
-
-/-- The type parameters of the body of an inlined function (`LSig.inlTy`). -/
-theorem tyOk_inl {O : Oracle} (hO : O.Sound) {S : LSig} {f : Id} (h : S.inlTy f = true)
-    {tparams : List Id} (hT : ∀ ts, S.inlT f = some ts → ts = tparams) {tps : List Ty}
-    {tenv : List TypeBinding} {bs : List Binding} :
-    TyOk O S.tenv (.Env (bind_types tparams tps tenv) bs) := fun a u hu => by
-  simp only [LSig.inlTy, Bool.or_eq_true, List.isEmpty_iff] at h
-  rcases h with h | h
-  · rw [h] at hu; simp at hu
-  · obtain ⟨ts, hts, h⟩ := (Option.any_eq_true _ _).mp h
-    obtain rfl := hT ts hts
-    have := List.all_eq_true.mp h _ (lookup_tenv_mem hu)
-    simp only [Bool.and_eq_true, Bool.not_eq_true', List.contains_eq_mem, decide_eq_false_iff_not] at this
-    obtain ⟨h1, h2⟩ := this
-    split at h1
-    · next b _ =>
-      rw [beq_iff_eq.mp h1]
-      exact resolve_unbound hO (lookup_bind_types h2 _ _)
-    · cases h1
 
 /-- Type arguments at the instance `Θ` of the type parameters, which resolve to it where their
 type parameters have types in `Θ`. -/
@@ -3594,6 +3570,16 @@ theorem kindsAt_spec {S : LSig} {c : Id} {tps : List Ty} {r : Id × List LK}
   · next hc => exact ⟨hc, h⟩
   · cases h
 
+/-- The types of the type parameters in the body of the function `f` that the lowering inlines,
+where it is called with the type arguments `tps` and the type parameters in scope have the types
+`Θ`: of its own, unless `Θ` doesn't tell the type arguments, and those of the input
+(`LSig.scope`). -/
+def LSig.inlEnv (S : LSig) (Θ : List (Id × Ty)) (f : Id) (tps : List Ty) : List (Id × Ty) :=
+  match S.inlT f with
+  | some tparams =>
+    (S.scope (if tysAtB Θ tps (tps.map (tyAt Θ)) then some (tps.map (tyAt Θ)) else none) tparams).tenv
+  | none => []
+
 /-- The function that the calls of `f` with the type arguments `tps` are lowered to calls of, with
 the kinds of its parameters and of its result: whatever the type arguments, or at the instance
 that they are of. -/
@@ -4276,32 +4262,50 @@ theorem totalB_sound : ∀ {n : Nat} {Γ : Id → Option (Expr × LK)} {e : Expr
     case Lambda => exact .weaken (.lambda _ _) h
     case Forall => exact .weaken (.forallQ _ _) h
 
+/-- Whether `e` never runs out of fuel, in at most `n` steps of the check: a variable, a literal, a
+field or a test of the constructor of such an expression, or a construction of such expressions
+by a constructor of `ni`, whose construction never runs out of fuel (`LSig.noInvB`). -/
+def nofB (ni : Id → List Ty → Bool) : Nat → Expr → Bool
+  | 0, _ => false
+  | n + 1, e => match e with
+    | .Variable _ | .IntegerLiteral _ | .BooleanLiteral _ => true
+    | .ADTSelector b _ | .IsConstructor b _ => nofB ni n b
+    | .ADT c tps es => ni c tps && es.all (nofB ni n ·)
+    | _ => false
+
+/-- The constructors that `nofB` reads: those that `S` lowers, which have no invariant in
+`S.invs`, and so none in the input under partial functions (`LowersHyps.noInv`). -/
+def LSig.noInvB (S : LSig) (c : Id) (tps : List Ty) : Bool :=
+  (S.invs c).isNone && (S.ctors c tps).isSome
+
 mutual
 
 /-- Whether `e` gets stuck wherever `a` does, where the variables of `Γ` have values of their kinds:
-it evaluates `a` after operands that can't get stuck only (`totalB`), whatever they evaluate to. -/
-def strictB : Nat → (Id → Option (Expr × LK)) → Expr → Expr → Bool
+it evaluates `a` after operands that can't get stuck (`totalB`) or can't run out of fuel (`nofB`,
+of the constructors `ni`) only, whatever they evaluate to. -/
+def strictB (ni : Id → List Ty → Bool) : Nat → (Id → Option (Expr × LK)) → Expr → Expr → Bool
   | 0, _, _, _ => false
   | n + 1, Γ, a, e => exprEq 1000 a e ||
     match e with
     | .Not b | .UMinus b | .ADTSelector b _ | .IsConstructor b _ | .TupleSelect b _
-    | .Implies b _ | .Let _ b _ => strictB n Γ a b
+    | .Implies b _ | .Let _ b _ => strictB ni n Γ a b
     | .Plus b c | .Minus b c | .Times b c | .Division b c | .Remainder b c | .Modulo b c
     | .LessThan b c | .GreaterThan b c | .LessEquals b c | .GreaterEquals b c | .Equals b c =>
-      strictB n Γ a b || (totalB 1000 Γ b .any && strictB n Γ a c)
-    | .Assume p b => strictB n Γ a p || (totalB 1000 Γ p .bool && strictB n Γ a b)
+      strictB ni n Γ a b || ((totalB 1000 Γ b .any || nofB ni 1000 b) && strictB ni n Γ a c)
+    | .Assume p b => strictB ni n Γ a p || (totalB 1000 Γ p .bool && strictB ni n Γ a b)
     | .IfExpr c b d =>
-      strictB n Γ a c || (totalB 1000 Γ c .bool && strictB n Γ a b && strictB n Γ a d)
-    | .And (b :: _) | .Or (b :: _) => strictB n Γ a b
-    | .FunctionInvocation _ _ es | .ADT _ _ es | .Tuple es => strictL n Γ a es
-    | .Application f es => strictL n Γ a (f :: es)
+      strictB ni n Γ a c || (totalB 1000 Γ c .bool && strictB ni n Γ a b && strictB ni n Γ a d)
+    | .And (b :: _) | .Or (b :: _) => strictB ni n Γ a b
+    | .FunctionInvocation _ _ es | .ADT _ _ es | .Tuple es => strictL ni n Γ a es
+    | .Application f es => strictL ni n Γ a (f :: es)
     | _ => false
 
 /-- `strictB` of operands that are evaluated in turn. -/
-def strictL : Nat → (Id → Option (Expr × LK)) → Expr → List Expr → Bool
+def strictL (ni : Id → List Ty → Bool) : Nat → (Id → Option (Expr × LK)) → Expr → List Expr → Bool
   | 0, _, _, _ => false
   | _, _, _, [] => false
-  | n + 1, Γ, a, e :: es => strictB n Γ a e || (totalB 1000 Γ e .any && strictL n Γ a es)
+  | n + 1, Γ, a, e :: es =>
+    strictB ni n Γ a e || ((totalB 1000 Γ e .any || nofB ni 1000 e) && strictL ni n Γ a es)
 
 end
 

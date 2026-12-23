@@ -249,7 +249,7 @@ theorem base_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Fun
       field1 := hC.field1, targs := hC.targs, kinds := hC.kinds, inv := hC.inv, noEq := hC.noEq,
       elFields := hC.elFields, eqCl := hC.eqCl, clFields := hC.clFields,
       quotF := hC.quotF, partialP := hC.partialP, totalP := hC.totalP, noInv := hC.noInv,
-      tctor := hC.tctor }
+      tctor := hC.tctor, shapes := hC.shapes }
   have hRb : RefsOk Gs G O Ps C Cd S.base CT :=
     ⟨fun f θ xs r pred h => by simp [LSig.uref, LSig.base] at h, hUnG⟩
   have hMb : MapsOk G O P S.base :=

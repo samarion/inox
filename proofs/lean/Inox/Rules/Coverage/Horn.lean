@@ -447,12 +447,15 @@ theorem saturate_complete {C : List SmtTerm} {b c : SmtTerm} (h : Derives C b c)
 /-! ## Facts -/
 
 /-- The fact `(=> b φ)` holds in the models of `C`: `φ`, or `c` when `φ` is `(= c true)`, is among
-the terms that the chains of `C` make true where `b` is (`saturate`). -/
+the terms that the chains of `C` make true where `b` is (`saturate`), or `φ` is an equality of a
+Boolean term with itself, as the failures of two applications of the same function to the same
+arguments are once their definitions are in place (`hornSubst`). -/
 def hornFact (C : List SmtTerm) : SmtTerm → Bool
   | .imp b φ => decide (__smtx_typeof b = .Bool) && decide (__smtx_typeof φ = .Bool) &&
       let R := saturate C b
       (R.contains φ || match φ with
         | .eq c (.Boolean true) => R.contains c
+        | .eq x y => decide (x = y) && decide (__smtx_typeof x = .Bool)
         | _ => false)
   | _ => false
 
@@ -481,6 +484,11 @@ theorem hornFact_sound (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) {C 
         · exact hR φ (by simpa using h)
         · split at h
           · next c => exact eval_eq_true_of (hR c (by simpa using h))
+          · next x y _ =>
+            simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+            obtain ⟨rfl, hx⟩ := h
+            obtain ⟨vx, hvx⟩ := eval_bool hty hwf hx
+            simp [__smtx_model_eval, hvx, __smtx_model_eval_eq, native_veq]
           · cases h
       simp only [__smtx_model_eval, hvb, hgoal, __smtx_model_eval_imp, __smtx_model_eval_not,
         __smtx_model_eval_or, native_not, native_or]
