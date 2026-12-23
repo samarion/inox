@@ -2092,13 +2092,28 @@ def signedOf (c : Ctx) : Nat → Sexp → Option Bool
     | .expr (.atom op :: a :: _) => if bvSameWidth.contains op then signedOf c n a else none
     | _ => none
 
+mutual
+/-- Whether two s-expressions are the same, structurally: the derived `==` of `Sexp`, which is
+opaque, so proofs can't unfold it. -/
+def sexpEq : Sexp → Sexp → Bool
+  | .atom a, .atom b => a == b
+  | .expr xs, .expr ys => sexpsEq xs ys
+  | _, _ => false
+
+/-- `sexpEq` of lists. -/
+def sexpsEq : List Sexp → List Sexp → Bool
+  | [], [] => true
+  | x :: xs, y :: ys => sexpEq x y && sexpsEq xs ys
+  | _, _ => false
+end
+
 /-- Whether `(ite (bvslt x z) a b)` is the integer of the signed bit-vector `x`, as Inox prints it:
 SMT-LIB's `bv2nat` is the integer of the unsigned bits, so the integer of a signed bit-vector `x` of
 `w` bits is `(ite (bvslt x #b0…0) (- (bv2nat x) 2^w) (bv2nat x))`, with `z` the zero of `w` bits. -/
 def signedToIntOf (x : Sexp) (z : String) : Sexp → Sexp → Bool
   | .expr [.atom "-", .expr [.atom "bv2nat", x1], .atom p], .expr [.atom "bv2nat", x2] =>
     let w := z.length - 2
-    0 < w && z == binOf w 0 && x1 == x && x2 == x && numeral p == some (2 ^ w)
+    0 < w && z == binOf w 0 && sexpEq x1 x && sexpEq x2 x && numeral p == some (2 ^ w)
   | _, _ => false
 
 /-- Whether the atom `a` occurs in `s`. -/
@@ -2351,8 +2366,9 @@ def fpToBVOf (x : Sexp) : Sexp → Option (Int × Bool × Sexp)
       let lo : Int := if sg then -(2 ^ (wn - 1) : Int) else 0
       let hi : Int := if sg then (2 ^ (wn - 1) : Int) else 2 ^ wn
       let r := Sexp.expr [.atom "fp.roundToIntegral", m, x]
-      if (op == "fp.to_sbv" || op == "fp.to_ubv") && 0 < w && x1 == x && x2 == x && r1 == r &&
-          r2 == r && ne1 == ne2 && ns1 == ns2 && bvLitOf sg wn 0 z && bvLitOf sg wn (hi - 1) hiV &&
+      if (op == "fp.to_sbv" || op == "fp.to_ubv") && 0 < w && sexpEq x1 x && sexpEq x2 x &&
+          sexpEq r1 r && sexpEq r2 r && ne1 == ne2 && ns1 == ns2 && bvLitOf sg wn 0 z &&
+          bvLitOf sg wn (hi - 1) hiV &&
           bvLitOf sg wn lo loV && bvLitOf true (wn + 2) hi hiB && bvLitOf true (wn + 2) lo loB then
         some (w, sg, m)
       else none
