@@ -28,7 +28,8 @@ argument itself is of the type where its lowering determines its typing (`LowDec
   with contracts in their components.
 - `lowDecides_fn`: with the codes of the link it does for function values, as codes and as the
   closures that apply them, and `typed_of_fn_symbol`: an argument that the typing symbol of a
-  function type accepts is of that type, where a check accepts the type (`param_typed_fn`).
+  function type accepts is of that type, where a check accepts the type (`param_typed_fn`) and no
+  typing at it is undetermined (`NoOpenFn`).
 - `params_of_guards`: arguments that the typing symbols accept, each in the environment of those
   before it, are of the types of the parameters (`params_have_types`), the premise of
   `unint_typed_of_args`.

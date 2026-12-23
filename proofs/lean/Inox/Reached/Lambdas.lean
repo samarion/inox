@@ -888,7 +888,7 @@ def reachedCovered0T (r : TermSteps) (R : List Refinement) (Rr : List ResultRef)
     R.isEmpty && p.bodyInst2 D S J φ
   let sub := (substituted r).filter fun q => ok q.2
   let inst := Std.HashSet.ofList (sub.map Prod.fst)
-  let Qs := r.query.flatMap Inox.Instantiate.foralls
+  let Qs := Inox.Instantiate.quantifiers r.query
   let iq := fun t => p.instQuery D S Γ qs Qs R typed t ||
     typed && p.orFailQuery D S Γ qs Qs (((funEqs r).filter fun e => e.refs.isEmpty).map fun e => (sigOf e, bodyOf e))
       ((extend r.base r.fresh).map __eo_to_smt) t

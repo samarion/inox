@@ -1,6 +1,9 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
+import Inox.Joined.CallArgs
+import Inox.Joined.DiffInput
+import Inox.Joined.PostTyped
+import Inox.TypedTerms.OpenArgs
 import Inox.TypedTerms.Refuted
-import Inox.TypedTerms.Results
 import Inox.TypedTerms.Symbols
 
 /-!
@@ -17,6 +20,11 @@ The calls of the uninterpreted functions of the input are such applications, of 
 interpretations (`codeRefs`): their results are of the types of the results of the functions, of any
 parameters and of any result, where the arguments are of the types of the parameters, and under total
 functions whatever the refinements of the parameters (`codeResults`).
+
+The contracts of the functions of the input hold (`InputRead.ContractsHold`): their calls at arguments
+of the types of the parameters are of the types of the results, refinements included, those of the
+parts of the result too, such as the elements of a set. Under total functions, these calls have values
+in the input, whose lowerings the calls of the query hold (`contractResults`).
 -/
 
 namespace Inox.Joined
@@ -70,28 +78,91 @@ def appHead (D : List Data) (s : Sig) (n : Nat) : LK → Option Id
   | .fn g m => if s.app && decide (m = n) then some g else none
   | _ => none
 
-/-- The typings of the applications `A` of the function value of the term `t`, of parameters `ps` and
-of a result of the type `U`, which has the parameters bound to the arguments if `dep` says so, where
-the terms `known` hold values of their types. -/
-def appStepAt (R : InputRead) (r : TermSteps) (L : Link) (known : List TRef) (A : List AppTerm)
-    (t : TRef) (ps : List Param) (U : Ty) (dep : Bool) : List (List SmtTerm × TRef) :=
+/-- The term and the kind of an argument that is a literal or a variable of the context `ctx`. -/
+def primTerm (tenv : List TypeBinding) (ctx : List CVar) : Expr → Option (SmtTerm × SK)
+  | .IntegerLiteral i => some (.Numeral i, .int)
+  | .BooleanLiteral b => some (.Boolean b, .bool)
+  | .Variable x => (ctx.find? fun u => decide (x = u.x)).bind fun u =>
+    if Sub u.k .any then (tyK 32 tenv u.T).map (u.t, ·) else none
+  | _ => none
+
+/-- `primTerm` of each argument. -/
+def primTerms (tenv : List TypeBinding) (ctx : List CVar) : List Expr → Option (List (SmtTerm × SK))
+  | [] => some []
+  | e :: es => match primTerm tenv ctx e, primTerms tenv ctx es with
+    | some p, some ps => some (p :: ps)
+    | _, _ => none
+
+/-- The arguments of a function, of the types `As` of the query and of the kinds `ks`, may be integers
+and Booleans of the kinds `ss`. -/
+def argKindsOk : List Ty → List LK → List SK → Bool
+  | [], [], [] => true
+  | A :: As, k :: ks, s :: ss => tyBeq A (skTy s) && (match k with
+    | .int => decide (s = .int)
+    | .bool => decide (s = .bool)
+    | .prim | .any => true
+    | _ => false) && argKindsOk As ks ss
+  | _, _, _ => false
+
+/-- The applications `A` of the query as those of the function values of a context to integers and
+Booleans, with integers and Booleans as results (`AppsOk`). -/
+def linkApps (R : InputRead) (r : TermSteps) (L : Link) (A : List AppTerm) : AppWays :=
+  fun tenv ctx y as => match ctx.find? fun u => decide (y = u.x), primTerms tenv ctx as with
+    | some u, some us => A.flatMap fun a =>
+      if a.z = u.t ∧ a.us = us.map Prod.fst ∧ linkKindTo R r L tenv u.T u.k u.k = true then
+        match (appHead (dataOf r) a.s a.us.length u.k).bind (L.sig R).apps, a.s.params.map Prod.snd,
+          appK tenv u.T (us.map Prod.snd) with
+        | some (ks, k), A0 :: As, some k' =>
+          if (tyBeq A0 u.A && Sub k .any && argKindsOk As ks (us.map Prod.snd)) = true then
+            [(a.G, a.c, k')] else []
+        | _, _, _ => []
+      else []
+    | _, _ => []
+
+/-- What `build` reads, with the applications `A` of the query. -/
+def appBuild (R : InputRead) (r : TermSteps) (L : Link) (A : List AppTerm) : BuildSig :=
+  { linkBuild R r L with apps := linkApps R r L A }
+
+/-- The typings of the applications `A` of the function value of the term `t`, of a result of the type
+`U`, which has the parameters bound to the arguments if `dep` says so, where `alts` gives the conditions
+for the arguments, of the types and the kinds that the applied function reads. -/
+def appStepWith (R : InputRead) (r : TermSteps) (L : Link) (A : List AppTerm)
+    (alts : List Ty → List LK → List SmtTerm → List (List SmtTerm × List CVar)) (t : TRef) (U : Ty)
+    (dep : Bool) : List (List SmtTerm × TRef) :=
   A.flatMap fun a =>
     if a.z = t.z ∧ linkKindTo R r L t.tenv t.T t.k t.k = true then
       match (appHead (dataOf r) a.s a.us.length t.k).bind (L.sig R).apps, a.s.params.map Prod.snd with
       | some (ks, k), A0 :: As => if tyBeq A0 t.A then
-          (argAlts (linkBuild R r L) (linkKindTo R r L) known t.tenv t.ctx ps As ks a.us).map
+          (alts As ks a.us).map
             fun (G, ctx') => (a.G ++ G, ⟨t.tenv, if dep then ctx' else t.ctx, a.c, k, U, a.s.ret⟩)
         else []
       | _, _ => []
     else []
 
+/-- The typings of the applications `A` of the function value of the term `t`, of parameters `ps` and
+of a result of the type `U`, which has the parameters bound to the arguments if `dep` says so, where
+the terms `known` hold values of their types. -/
+def appStepAt (R : InputRead) (r : TermSteps) (L : Link) (known : List TRef) (A : List AppTerm)
+    (t : TRef) (ps : List Param) (U : Ty) (dep : Bool) : List (List SmtTerm × TRef) :=
+  appStepWith R r L A (argAlts (appBuild R r L A) R.total (linkKindTo R r L) known t.tenv t.ctx ps) t U
+    dep
+
+/-- Those where an argument is a function value of `ws` whose typing isn't refuted. -/
+def appOpenAt (R : InputRead) (r : TermSteps) (L : Link) (known : List TRef) (ws : List ArgWit)
+    (A : List AppTerm) (t : TRef) (ps : List Param) (U : Ty) (dep : Bool) :
+    List (List SmtTerm × TRef) :=
+  if ws.isEmpty then [] else
+  appStepWith R r L A
+    (openAlts (appBuild R r L A) R.total (linkKindTo R r L) known ws t.tenv false t.ctx ps) t U dep
+
 /-- The typings of the applications `A` of the function value of the term `t`, where the terms
-`known` hold values of their types. -/
-def appStep (R : InputRead) (r : TermSteps) (L : Link) (known : List TRef) (A : List AppTerm)
-    (t : TRef) : List (List SmtTerm × TRef) :=
+`known` hold values of their types and `ws` are the arguments where function values aren't of their
+types. -/
+def appStep (R : InputRead) (r : TermSteps) (L : Link) (known : List TRef) (ws : List ArgWit)
+    (A : List AppTerm) (t : TRef) : List (List SmtTerm × TRef) :=
   match fnParts t.T with
   | none => []
-  | some (ps, U, dep) => appStepAt R r L known A t ps U dep
+  | some (ps, U, dep) => appStepAt R r L known A t ps U dep ++ appOpenAt R r L known ws A t ps U dep
 
 /-- The codes of the interpretations of the uninterpreted functions: the constants of the query that
 the lowerings of their calls apply, function values of the types of the functions. Those of a
@@ -124,6 +195,46 @@ def codeResults (R : InputRead) (r : TermSteps) (L : Link) (known : List TRef) (
   if R.total then (codeRefs R r L A).flatMap fun (G, t) => match fnParts (bareParams t.T) with
     | none => []
     | some (ps, U, dep) => (appStepAt R r L known A t ps U dep).map fun (G', t') => (G ++ G', t')
+  else []
+
+/-- The typing of the call `c` of the function of the query of the signature `s`, that the function of
+the contract `d` is lowered to at the type arguments `θ`, of the kinds `ks` and `k`: where the
+arguments are of the types of the parameters, the call holds a value of the type of the result. -/
+def contractAt (R : InputRead) (r : TermSteps) (L : Link) (known : List TRef) (s : Sig)
+    (d : Contract) (θ : List Ty) (ks : List LK) (k : LK) (c : SmtTerm) :
+    List (List SmtTerm × TRef) :=
+  if spine (.UConst (nm s.name) (s.toDef (dataOf r)).ty) (smtArgs c) = c ∧
+      argsTyped (dataOf r) (smtArgs c) (s.params.map Prod.snd) = true then
+    (argAlts (linkBuild R r L) R.total (linkKindTo R r L) known (bind_types d.tparams θ []) [] d.ps
+      (s.params.map Prod.snd) ks (smtArgs c)).map
+        fun (G, ctx') => (G, ⟨bind_types d.tparams θ [], ctx', c, k, d.U, s.ret⟩)
+  else []
+
+/-- The function of the contract `d` in the input has its body with the checks of the refinements of
+its result, which have values where the refinements hold (`postTy`). -/
+def contractOk (R : InputRead) (d : Contract) (θ : List Ty) : Bool :=
+  (match lookup_fun R.funs d.f with
+    | .Ok (.FunDef g tps ps _ _ b) => decide (g = d.f) && decide (tps = d.tparams) &&
+        decide (ps = param_ids d.ps) && exprEq 1000 b (postBody d.U d.body)
+    | _ => false) &&
+  decide (param_ids d.ps).Nodup && (tenvOk R.sorts 32 (bind_types d.tparams θ []) &&
+      hasTyFieldsB R.program && postTy R (bind_types d.tparams θ [])
+        (paramsT R.sorts (bind_types d.tparams θ []) d.ps []) d.U) &&
+    decide (d.tparams.length = θ.length) && θ.all atomTy
+
+/-- The typings of the calls among `C` of the functions of the input whose results are of refined
+types, by their contracts (`InputRead.ContractsHold`), under total functions, where these calls have
+values in the input. -/
+def contractResults (R : InputRead) (r : TermSteps) (L : Link) (known : List TRef)
+    (C : List SmtTerm) : List (List SmtTerm × TRef) :=
+  if R.total && realFreeB (dataOf r) then R.contracts.flatMap fun d =>
+    let θ := (L.θs.lookup d.f).getD []
+    match (L.sig R).funs d.f with
+    | some (g, ks, k) =>
+      match (sigsR r).find? fun s => decide (s.name = g) && !s.prop with
+      | some s => if contractOk R d θ then C.flatMap (contractAt R r L known s d θ ks k) else []
+      | none => []
+    | none => []
   else []
 
 section Sound
@@ -296,18 +407,177 @@ theorem app_value (hO : O.Sound) (hty : LogosTyping) (hS : SigOk (dataOf r) (sig
     rw [← htq]
     exact hev _ ((hc n).2.1 s hs happ _ _ _ hvs' hf)
 
-/-- The typings that `appStepAt` gives of a term `t` hold where the term holds a value `v` of its type,
-and where the results of `v` at arguments of the types of the parameters `ps` are of the type `U`. -/
-theorem appStepAt_ok (hO : O.Sound) (hTW : O.TypingWF R.program) (hty : LogosTyping)
+/-- The variable of a context has the value that its term holds. -/
+theorem ctx_find {D : List Data} {P : Program} {K : CMap} {C : Codes} {CT : DCodes}
+    {M : SmtModel} {tenv : List TypeBinding} {y : Id} {u : CVar} : ∀ {ctx : List CVar} {bs : List Binding},
+    CtxOk D O P K C CT M tenv ctx bs → ctx.find? (fun u => decide (y = u.x)) = some u →
+      ∃ bs0 v w, lookup_var bs y = .Ok v ∧ HoldsAt D O P K C CT M (.Env tenv bs0) u.t u.k u.T u.A v w
+  | [], _, _, h => by cases h
+  | _ :: _, [], hc, _ => by simp [CtxOk] at hc
+  | c :: ctx, .Binding x v :: bs, ⟨hx, ⟨w, hw⟩, hc⟩, h => by
+    subst hx
+    rw [lookup_var]
+    by_cases hy : y = c.x
+    · subst hy
+      simp only [List.find?_cons, decide_true, Option.some.injEq] at h
+      subst h
+      exact ⟨bs, v, w, by simp, hw⟩
+    · simp only [List.find?_cons, hy, decide_false] at h
+      obtain ⟨bs0, v', w', h1, h2⟩ := ctx_find hc h
+      exact ⟨bs0, v', w', by simp [hy, h1], h2⟩
+
+/-- The arguments of `primTerms` have values, integers and Booleans, which their terms hold. -/
+theorem primTerms_ok (hO : O.Sound) (hTW : O.TypingWF R.program) {D : List Data} {K : CMap}
+    {C : Codes} {CT : DCodes} {M : SmtModel} {tenv : List TypeBinding} {ctx : List CVar}
+    {bs : List Binding} (hc : CtxOk D O R.program K C CT M tenv ctx bs) :
+    ∀ {as : List Expr} {us : List (SmtTerm × SK)}, primTerms tenv ctx as = some us →
+      ∃ vs, eval_list O R.program true 0 (.Env tenv bs) as = .Ok vs ∧
+        (us.map Prod.fst).map (__smtx_model_eval M) = vs.map (trV D) ∧
+        SK.hasL (us.map Prod.snd) vs := by
+  intro as
+  induction as with
+  | nil => intro us h; cases h; exact ⟨[], by rw [eval_list], rfl, trivial⟩
+  | cons e es ih =>
+    intro us h
+    unfold primTerms at h
+    split at h
+    swap
+    · cases h
+    next p ps hp hps =>
+    cases h
+    obtain ⟨vs, h1, h2, h3⟩ := ih hps
+    obtain ⟨v, hv, hev, hk⟩ : ∃ v, eval O R.program true 0 (.Env tenv bs) e = .Ok v ∧
+        __smtx_model_eval M p.1 = trV D v ∧ p.2.has v := by
+      unfold primTerm at hp
+      split at hp
+      · cases hp; exact ⟨_, by rw [eval], by simp [__smtx_model_eval, trV], _, rfl⟩
+      · cases hp; exact ⟨_, by rw [eval], by simp [__smtx_model_eval, trV], _, rfl⟩
+      · obtain ⟨u, hu, hp⟩ := Option.bind_eq_some_iff.mp hp
+        split at hp
+        swap
+        · cases hp
+        next hpl =>
+        obtain ⟨k, hk, rfl⟩ := Option.map_eq_some_iff.mp hp
+        obtain ⟨bs0, v, w, hl, he, -, ⟨ht, -⟩, hvk⟩ := ctx_find hc hu
+        have hh := tyK_has hO hTW hk ht
+        have hpv : Inox.Encoded.IsPrim v = true := by
+          cases k <;> obtain ⟨_, rfl⟩ := hh <;> rfl
+        rw [vk_prim_eq hvk hpv hpl] at he
+        exact ⟨v, by rw [eval]; simp only [env_vars, hl], he, hh⟩
+      · cases hp
+    exact ⟨v :: vs, by rw [eval_list, hv, h1], by simp only [List.map_cons, hev, h2], hk, h3⟩
+
+/-- Integers and Booleans that `argKindsOk` accepts are of the types and the kinds. -/
+theorem argKindsOk_ok {D : List Data} {T : Id → List Ty → Option (Id × List LK)}
+    {Cd : Id → Value → Prop} {K : CMap} {C : Codes} {CT : DCodes} :
+    ∀ {As : List Ty} {ks : List LK} {ss : List SK} {vs : List Value},
+      argKindsOk As ks ss = true → SK.hasL ss vs →
+      List.Forall₂ (HasV D) vs As ∧ Has T Cd (.tuple ks) (.TupleV vs) ∧ VKs K C ks vs vs CT
+  | [], [], [], [], _, _ => ⟨.nil, .tupleNil, trivial⟩
+  | A :: As, k :: ks, s :: ss, v :: vs, h, ⟨hv, hvs⟩ => by
+    simp only [argKindsOk, Bool.and_eq_true] at h
+    obtain ⟨⟨hA, hk⟩, h⟩ := h
+    obtain ⟨h1, h2, h3⟩ := argKindsOk_ok (D := D) (T := T) (Cd := Cd) (K := K) (C := C) (CT := CT) h hvs
+    have hp : Inox.Encoded.IsPrim v = true := by
+      cases s <;> obtain ⟨_, rfl⟩ := hv <;> rfl
+    have hvv : VK K C k v v CT := by
+      cases k <;> simp only [Bool.false_eq_true, decide_eq_true_eq] at hk
+      · subst hk; obtain ⟨_, rfl⟩ := hv; exact ⟨⟨_, rfl⟩, rfl⟩
+      · exact ⟨hp, rfl⟩
+      · exact vk_any.mpr (.prim hp)
+      · subst hk; obtain ⟨_, rfl⟩ := hv; exact ⟨⟨_, rfl⟩, rfl⟩
+    have hh : Has T Cd k v := by
+      cases k <;> simp only [Bool.false_eq_true, decide_eq_true_eq] at hk
+      · subst hk; obtain ⟨_, rfl⟩ := hv; exact .int _
+      · exact .prim hp
+      · exact .any _
+      · subst hk; obtain ⟨_, rfl⟩ := hv; exact .bool _
+    refine ⟨.cons ?_ h1, .tupleCons hh h2, hvv, h3⟩
+    rw [tyBeq_eq _ _ hA]
+    cases s <;> obtain ⟨_, rfl⟩ := hv <;> simp [skTy, HasV]
+  | _ :: _, _ :: _, _ :: _, [], _, h => by simp [SK.hasL] at h
+  | [], [], [], _ :: _, _, h => by simp [SK.hasL] at h
+  | [], _ :: _, _, _, h, _ | [], [], _ :: _, _, h, _ | _ :: _, [], _, _, h, _
+  | _ :: _, _ :: _, [], _, h, _ => by simp [argKindsOk] at h
+
+/-- The applications of the query are those that `linkApps` says. -/
+theorem linkApps_ok (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program) (hty : LogosTyping)
+    (hsrc : sourceCheck r = true) (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L))
+    {env : Env} {M : SmtModel} (hL : LinkTruth O R r L G)
+    (hM : Agrees G O (linkProgram R r L) (dataOf r) (sigsR r)
+      (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) env M)
+    {A : List AppTerm} (hA : AppTermsOk G O (linkProgram R r L) (dataOf r) (sigsR r) M A) :
+    AppsOk (dataOf r) O R.program (L.sig R).cmap (codesT O R.program (linkCd O R.program))
+      (linkCT O (linkCd O R.program) R L) M (linkApps R r L A) := by
+  have hFo := foData_of_source hsrc
+  simp only [sourceCheck, Bool.and_eq_true] at hsrc
+  have hS := sigOk_of_check (dataOk_of_check hsrc.1.1.1.1) hFo hsrc.1.1.1.2
+  intro tenv ctx bs y as Gs t k hc hm
+  unfold linkApps at hm
+  split at hm
+  swap
+  · cases hm
+  next u us hu hus =>
+  obtain ⟨a, ha, hm⟩ := List.mem_flatMap.mp hm
+  split at hm
+  swap
+  · cases hm
+  next hz =>
+  obtain ⟨hz, hau, hkt⟩ := hz
+  split at hm
+  swap
+  · cases hm
+  next ks k1 A0 As k2 hhd hps hk2 =>
+  split at hm
+  swap
+  · cases hm
+  next hb =>
+  simp only [Bool.and_eq_true] at hb
+  obtain ⟨⟨hA0, hpl⟩, hks⟩ := hb
+  obtain h := List.mem_singleton.mp hm
+  simp only [Prod.mk.injEq] at h
+  obtain ⟨rfl, rfl, rfl⟩ := h
+  obtain ⟨has, hac, hcall⟩ := hA a ha
+  rcases hcall with h | hcall
+  · exact .inl h
+  rw [hac] at hcall
+  obtain ⟨g, hg, hgk⟩ := Option.bind_eq_some_iff.mp hhd
+  obtain ⟨bs0, f, w, hl, hzv, hwA, ⟨hf, -⟩, hvk⟩ := ctx_find hc hu
+  obtain ⟨hvh, hvk⟩ := linkKindTo_ok (r := r) hO hTW _ _ _ _ hkt bs0 f w hf hvk
+  obtain ⟨vs, hvs, hevs, hkvs⟩ := primTerms_ok hO hTW hc hus
+  obtain ⟨hws, hh, hvks⟩ := argKindsOk_ok (D := dataOf r) (T := (L.sig R).kinds) (Cd := CodeTy O R L)
+    (K := (L.sig R).cmap) (C := codesT O R.program (linkCd O R.program))
+    (CT := linkCT O (linkCd O R.program) R L) hks hkvs
+  obtain ⟨n, v', w', hv', hev, -, hvk'⟩ :=
+    app_value hO hty hS hP hL hM.1 has hps hcall hg hgk (hz ▸ hzv) (tyBeq_eq _ _ hA0 ▸ hwA) hvh hvk
+      (hau ▸ hevs) hws hh hvks
+  -- the value is an integer or a Boolean, as the type of the function value says
+  have hk' : k.has v' := by
+    unfold appK at hk2
+    split at hk2
+    swap
+    · cases hk2
+    next ps U dep hparts =>
+    split at hk2
+    swap
+    · cases hk2
+    next hpk =>
+    have hf' := has_type_fnBase hO hTW hf
+    exact tyK_has hO hTW hk2 (has_type_result hO hTW hparts hf'
+      (paramsTyped_prims hO hTW (tenv := tenv) (bs := bs0) hpk hkvs) hv')
+  have hp : Inox.Encoded.IsPrim v' = true := by cases k <;> obtain ⟨_, rfl⟩ := hk' <;> rfl
+  rw [vk_prim_eq hvk' hp hpl] at hev
+  exact .inr ⟨v', evs_of_apply hO hTW (holdsEval_program hO hRsp hTW) hl hvs hv' hk', hk', hac ▸ hev⟩
+
+/-- The typings that `appStepWith` gives of a term `t` hold where the term holds a value `v` of its
+type, where one of the conditions of `alts` holds or the arguments have values of which `Q` is true
+(`halts`), and where the results of `v` at such arguments are of the type `U`. -/
+theorem appStepWith_ok (hO : O.Sound) (hTW : O.TypingWF R.program) (hty : LogosTyping)
     (hsrc : sourceCheck r = true) (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L))
     {env : Env} {M : SmtModel}
-    (hG : Inox.Rules.TysGraph (L.opn R) G (dataOf r) O R.program (L.sig R).cmap
-      (L.fnCodes O (linkCd O R.program) R (codesT O R.program (linkCd O R.program))) L.tys)
     (hL : LinkTruth O R r L G)
     (hM : Agrees G O (linkProgram R r L) (dataOf r) (sigsR r)
-      (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) env M) (hw : model_wf M)
-    {known : List TRef} (hk : RefsHold (dataOf r) O R.program (L.sig R).cmap
-      (codesT O R.program (linkCd O R.program)) (linkCT O (linkCd O R.program) R L) M known)
+      (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) env M)
     {A : List AppTerm}
     (hA : AppTermsOk G O (linkProgram R r L) (dataOf r) (sigsR r) M A) {t : TRef}
     {bs : List Binding}
@@ -315,21 +585,31 @@ theorem appStepAt_ok (hO : O.Sound) (hTW : O.TypingWF R.program) (hty : LogosTyp
       (linkCT O (linkCd O R.program) R L) M t.tenv t.ctx bs) {v w : Value}
     (ht : HoldsAt (dataOf r) O R.program (L.sig R).cmap (codesT O R.program (linkCd O R.program))
       (linkCT O (linkCd O R.program) R L) M (.Env t.tenv bs) t.z t.k t.T t.A v w)
-    {ps : List Param} {U : Ty} {dep : Bool}
+    {ps : List Param} {U : Ty} {dep : Bool} {Q : List Value → List CVar → Prop}
+    {alts : List Ty → List LK → List SmtTerm → List (List SmtTerm × List CVar)}
+    (halts : ∀ As ks us ws0 G ctx', List.Forall₂ (HasV (dataOf r)) ws0 As →
+      us.map (__smtx_model_eval M) = ws0.map (trV (dataOf r)) → (G, ctx') ∈ alts As ks us →
+      (∃ g ∈ G, __smtx_model_eval M g = .Boolean true) ∨
+        ∃ vs ws, Q vs ctx' ∧ List.Forall₂ (HasV (dataOf r)) ws As ∧
+          us.map (__smtx_model_eval M) = ws.map (trV (dataOf r)) ∧
+          Has (L.sig R).kinds (CodeTy O R L) (.tuple ks) (.TupleV vs) ∧
+          VKs (L.sig R).cmap (codesT O R.program (linkCd O R.program)) ks vs ws
+            (linkCT O (linkCd O R.program) R L) ∧
+          CtxOk (dataOf r) O R.program (L.sig R).cmap (codesT O R.program (linkCd O R.program))
+            (linkCT O (linkCd O R.program) R L) M t.tenv ctx' (bindArgs ps vs bs))
     (hres : ∀ s n g ks k, appHead (dataOf r) s n t.k = some g → (L.sig R).apps g = some (ks, k) →
-      ∀ vs, ParamsTyped O R.program (.Env t.tenv bs) vs ps →
+      ∀ vs ctx', Q vs ctx' →
         Has (L.sig R).kinds (CodeTy O R L) (.tuple ks) (.TupleV vs) → ∀ m q,
           apply O R.program true m v vs = .Ok q →
             O.has_type R.program (.Env t.tenv (if dep then bindArgs ps vs bs else bs)) q U = true) :
     GHold (dataOf r) O R.program (L.sig R).cmap (codesT O R.program (linkCd O R.program))
-      (linkCT O (linkCd O R.program) R L) M (appStepAt R r L known A t ps U dep) := by
-  have hpr := linkPredEval_ok hO hTW hty hsrc hP hL hM hw
+      (linkCT O (linkCd O R.program) R L) M (appStepWith R r L A alts t U dep) := by
   have hFo := foData_of_source hsrc
   simp only [sourceCheck, Bool.and_eq_true] at hsrc
   have hD := dataOk_of_check hsrc.1.1.1.1
   have hS := sigOk_of_check hD hFo hsrc.1.1.1.2
   intro G' t' hG'
-  unfold appStepAt at hG'
+  unfold appStepWith at hG'
   obtain ⟨a, ha, hG'⟩ := List.mem_flatMap.mp hG'
   obtain ⟨has, hac, hcall⟩ := hA a ha
   split at hG'
@@ -368,24 +648,102 @@ theorem appStepAt_ok (hO : O.Sound) (hTW : O.TypingWF R.program) (hty : LogosTyp
     obtain ⟨f0, vs1, -, hvs1, rfl⟩ := List.forall₂_cons_right_iff.mp hvs'
     simp only [List.map_cons, List.cons.injEq] at hus'
     exact ⟨vs1, hvs1, hus'.2⟩
-  have hb : ∀ n, RecOk (dataOf r) O R.program (L.sig R).cmap (codesT O R.program (linkCd O R.program))
-      (linkCT O (linkCd O R.program) R L) M (build (linkBuild R r L) n) :=
-    build_ok (c := linkBuild R r L) hO hTW hty hw hD (fkOf_ok false _) hpr (cmpTy_ok hO hTW)
-      (linkBuild_key hO hTW hL.typed.inj.1) hL.typed.syms hG fnCodes_le hL.consts (hM.1 1)
-  rcases argAlts_ok (c := linkBuild R r L) hTW hb (linkKindTo_ok (r := r) hO hTW) hk hctx hws0 hus0
+  rcases halts _ _ _ _ _ _ hws0 hus0
     hG1 with ⟨x, hx, h⟩ | ⟨vs, ws, hvs, hws, hus, hvh', hvks, hctx'⟩
   · exact .inl ⟨x, List.mem_append_right _ hx, h⟩
   refine .inr ?_
   obtain ⟨n, v', w', hv', hev, hw', hvk'⟩ :=
     app_value hO hty hS hP hL hM.1 has hps hcall hg hgk (hz ▸ hzv) hwA0 hvh hvk hus hws hvh' hvks
-  have hres' := hres _ _ _ _ _ hg hgk vs hvs hvh' n v' hv'
+  have hres' := hres _ _ _ _ _ hg hgk vs ctx' hvs hvh' n v' hv'
   refine ⟨if dep then bindArgs ps vs bs else bs, ?_, v', w', hac ▸ hev, hw', ⟨hres', vk_all hvk'⟩, hvk'⟩
   cases dep
   · exact hctx
   · exact hctx'
 
+/-- The typings that `appStepAt` gives of a term `t` hold where the term holds a value `v` of its type,
+and where the results of `v` at arguments of the types of the parameters `ps` are of the type `U`. -/
+theorem appStepAt_ok (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program) (hty : LogosTyping)
+    (hsrc : sourceCheck r = true) (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L))
+    {env : Env} {M : SmtModel}
+    (hG : Inox.Rules.TysGraph (L.opn R) G (dataOf r) O R.program (L.sig R).cmap
+      (L.fnCodes O (linkCd O R.program) R (codesT O R.program (linkCd O R.program))) L.tys)
+    (hL : LinkTruth O R r L G)
+    (hM : Agrees G O (linkProgram R r L) (dataOf r) (sigsR r)
+      (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) env M) (hw : model_wf M)
+    {known : List TRef} (hk : RefsHold (dataOf r) O R.program (L.sig R).cmap
+      (codesT O R.program (linkCd O R.program)) (linkCT O (linkCd O R.program) R L) M known)
+    {A : List AppTerm}
+    (hA : AppTermsOk G O (linkProgram R r L) (dataOf r) (sigsR r) M A) {t : TRef}
+    {bs : List Binding}
+    (hctx : CtxOk (dataOf r) O R.program (L.sig R).cmap (codesT O R.program (linkCd O R.program))
+      (linkCT O (linkCd O R.program) R L) M t.tenv t.ctx bs) {v w : Value}
+    (ht : HoldsAt (dataOf r) O R.program (L.sig R).cmap (codesT O R.program (linkCd O R.program))
+      (linkCT O (linkCd O R.program) R L) M (.Env t.tenv bs) t.z t.k t.T t.A v w)
+    {ps : List Param} {U : Ty} {dep : Bool}
+    (hres : ∀ s n g ks k, appHead (dataOf r) s n t.k = some g → (L.sig R).apps g = some (ks, k) →
+      ∀ vs, ParamsTyped O R.program (.Env t.tenv bs) vs ps →
+        Has (L.sig R).kinds (CodeTy O R L) (.tuple ks) (.TupleV vs) → ∀ m q,
+          apply O R.program true m v vs = .Ok q →
+            O.has_type R.program (.Env t.tenv (if dep then bindArgs ps vs bs else bs)) q U = true) :
+    GHold (dataOf r) O R.program (L.sig R).cmap (codesT O R.program (linkCd O R.program))
+      (linkCT O (linkCd O R.program) R L) M (appStepAt R r L known A t ps U dep) := by
+  have hpr := linkPredEval_ok hO hTW hty hsrc hP hL hM hw
+  have hD := dataOk_of_check (by simp only [sourceCheck, Bool.and_eq_true] at hsrc; exact hsrc.1.1.1.1)
+  have hb : ∀ n, RecOk (dataOf r) O R.program (L.sig R).cmap (codesT O R.program (linkCd O R.program))
+      (linkCT O (linkCd O R.program) R L) M (build (appBuild R r L A) n) :=
+    build_ok (c := appBuild R r L A) hO hTW hty hw hD (fkOf_ok false _) hpr (cmpTy_ok hO hTW)
+      (linkBuild_key (r := r) hO hTW hL.typed.inj.1) hG fnCodes_le hL.consts (hM.1 1)
+  exact appStepWith_ok hO hTW hty hsrc hP hL hM hA hctx ht
+    (Q := fun vs _ => ParamsTyped O R.program (.Env t.tenv bs) vs ps)
+    (fun _ _ _ _ _ _ hws0 hus0 hm => argAlts_ok (c := appBuild R r L A) hO hTW (fkOf_ok false _) hpr
+      (linkApps_ok hO hRsp hTW hty hsrc hP hL hM hA)
+      (fun h => ⟨by simp only [h, ite_true], holdsEval_program hO hRsp hTW⟩) hb
+      (linkKindTo_ok (r := r) hO hTW) hk hctx hws0 hus0 hm)
+    fun s n g ks k hg hgk vs _ hvs => hres s n g ks k hg hgk vs hvs
+
+/-- The typings that `appOpenAt` gives of a term hold where the term holds a value of its type. -/
+theorem appOpenAt_ok (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program) (hty : LogosTyping)
+    (hsrc : sourceCheck r = true) (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L))
+    {env : Env} {M : SmtModel}
+    (hG : Inox.Rules.TysGraph (L.opn R) G (dataOf r) O R.program (L.sig R).cmap
+      (L.fnCodes O (linkCd O R.program) R (codesT O R.program (linkCd O R.program))) L.tys)
+    (hL : LinkTruth O R r L G)
+    (hM : Agrees G O (linkProgram R r L) (dataOf r) (sigsR r)
+      (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) env M) (hw : model_wf M)
+    {known : List TRef} (hk : RefsHold (dataOf r) O R.program (L.sig R).cmap
+      (codesT O R.program (linkCd O R.program)) (linkCT O (linkCd O R.program) R L) M known)
+    {A : List AppTerm}
+    (hA : AppTermsOk G O (linkProgram R r L) (dataOf r) (sigsR r) M A) {t : TRef}
+    {bs : List Binding}
+    (hctx : CtxOk (dataOf r) O R.program (L.sig R).cmap (codesT O R.program (linkCd O R.program))
+      (linkCT O (linkCd O R.program) R L) M t.tenv t.ctx bs) {v w : Value}
+    (ht : HoldsAt (dataOf r) O R.program (L.sig R).cmap (codesT O R.program (linkCd O R.program))
+      (linkCT O (linkCd O R.program) R L) M (.Env t.tenv bs) t.z t.k t.T t.A v w)
+    {ps : List Param} {U : Ty} {dep : Bool}
+    (hparts : fnParts t.T = some (ps, U, dep)) {ws : List ArgWit}
+    (hws : ∀ w ∈ ws, WitOk (dataOf r) O R.program (L.sig R).cmap
+      (codesT O R.program (linkCd O R.program)) (linkCT O (linkCd O R.program) R L) M w) :
+    GHold (dataOf r) O R.program (L.sig R).cmap (codesT O R.program (linkCd O R.program))
+      (linkCT O (linkCd O R.program) R L) M (appOpenAt R r L known ws A t ps U dep) := by
+  have hpr := linkPredEval_ok hO hTW hty hsrc hP hL hM hw
+  have hD := dataOk_of_check (by simp only [sourceCheck, Bool.and_eq_true] at hsrc; exact hsrc.1.1.1.1)
+  have hb : ∀ n, RecOk (dataOf r) O R.program (L.sig R).cmap (codesT O R.program (linkCd O R.program))
+      (linkCT O (linkCd O R.program) R L) M (build (appBuild R r L A) n) :=
+    build_ok (c := appBuild R r L A) hO hTW hty hw hD (fkOf_ok false _) hpr (cmpTy_ok hO hTW)
+      (linkBuild_key (r := r) hO hTW hL.typed.inj.1) hG fnCodes_le hL.consts (hM.1 1)
+  unfold appOpenAt
+  split
+  · exact fun _ _ h => absurd h List.not_mem_nil
+  exact appStepWith_ok hO hTW hty hsrc hP hL hM hA hctx ht (ps := ps)
+    (Q := fun vs _ => ParamsOpen O R.program (.Env t.tenv bs) vs ps)
+    (fun _ _ _ _ _ _ hws0 hus0 hm => openAlts_ok (c := appBuild R r L A) hO hTW (fkOf_ok false _) hpr
+      (linkApps_ok hO hRsp hTW hty hsrc hP hL hM hA)
+      (fun h => ⟨by simp only [h, ite_true], holdsEval_program hO hRsp hTW⟩) hb
+      (linkKindTo_ok (r := r) hO hTW) hk hws hctx hws0 hus0 hm)
+    fun _ _ _ _ _ _ _ _ _ hvs _ _ _ ha => has_type_result_open hO hTW hparts ht.2.2.1.1 hvs ha
+
 /-- The typings that `appStep` gives of a term hold where the term holds a value of its type. -/
-theorem appStep_ok (hO : O.Sound) (hTW : O.TypingWF R.program) (hty : LogosTyping)
+theorem appStep_ok (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program) (hty : LogosTyping)
     (hsrc : sourceCheck r = true) (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L))
     {env : Env} {M : SmtModel}
     (hG : Inox.Rules.TysGraph (L.opn R) G (dataOf r) O R.program (L.sig R).cmap
@@ -398,16 +756,22 @@ theorem appStep_ok (hO : O.Sound) (hTW : O.TypingWF R.program) (hty : LogosTypin
     {A : List AppTerm}
     (hA : AppTermsOk G O (linkProgram R r L) (dataOf r) (sigsR r) M A) {t : TRef}
     (ht : RefHold (dataOf r) O R.program (L.sig R).cmap (codesT O R.program (linkCd O R.program))
-      (linkCT O (linkCd O R.program) R L) M t) :
+      (linkCT O (linkCd O R.program) R L) M t) {ws : List ArgWit}
+    (hws : ∀ w ∈ ws, WitOk (dataOf r) O R.program (L.sig R).cmap
+      (codesT O R.program (linkCd O R.program)) (linkCT O (linkCd O R.program) R L) M w) :
     GHold (dataOf r) O R.program (L.sig R).cmap (codesT O R.program (linkCd O R.program))
-      (linkCT O (linkCd O R.program) R L) M (appStep R r L known A t) := by
+      (linkCT O (linkCd O R.program) R L) M (appStep R r L known ws A t) := by
   obtain ⟨bs, hctx, v, w, hv⟩ := ht
   unfold appStep
   split
   · exact fun _ _ h => absurd h List.not_mem_nil
   · next hparts =>
-    exact appStepAt_ok hO hTW hty hsrc hP hG hL hM hw hk hA hctx hv
-      fun _ _ _ _ _ _ _ _ hvs _ _ _ ha => has_type_result hO hTW hparts hv.2.2.1.1 hvs ha
+    intro G' t' hm
+    rcases List.mem_append.mp hm with hm | hm
+    swap
+    · exact appOpenAt_ok hO hRsp hTW hty hsrc hP hG hL hM hw hk hA hctx hv hparts hws G' t' hm
+    refine appStepAt_ok hO hRsp hTW hty hsrc hP hG hL hM hw hk hA hctx hv
+      (fun _ _ _ _ _ _ _ _ hvs _ _ _ ha => has_type_result hO hTW hparts hv.2.2.1.1 hvs ha) G' t' hm
 
 /-- The constants of `codeRefs` hold function values of the types of the uninterpreted functions,
 whose results, under total functions, are of the type of the result whatever the refinements of the
@@ -521,7 +885,7 @@ theorem resultAt_bare (hO : O.Sound) (hTW : O.TypingWF R.program) {T : Ty} {ps :
     · cases h
 
 /-- The typings of `codeResults` hold. -/
-theorem codeResults_ok (hO : O.Sound) (hTW : O.TypingWF R.program) (hty : LogosTyping)
+theorem codeResults_ok (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program) (hty : LogosTyping)
     (hsrc : sourceCheck r = true) (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L))
     {env : Env} {M : SmtModel}
     (hG : Inox.Rules.TysGraph (L.opn R) G (dataOf r) O R.program (L.sig R).cmap
@@ -554,7 +918,7 @@ theorem codeResults_ok (hO : O.Sound) (hTW : O.TypingWF R.program) (hty : LogosT
   obtain ⟨rfl, rfl⟩ := he
   obtain ⟨hte, hct, ⟨x, hx, h⟩ | ⟨v, w, hv, g, hkg, hr⟩⟩ := codeRefs_ok hL hM.1 hS hA ht
   · exact .inl ⟨x, List.mem_append_left _ hx, h⟩
-  refine (appStepAt_ok hO hTW hty hsrc hP hG hL hM hw hk hA (t := t) (bs := []) (by
+  refine (appStepAt_ok hO hRsp hTW hty hsrc hP hG hL hM hw hk hA (t := t) (bs := []) (by
     rw [hct]; trivial) (by rw [hte]; exact hv) (fun s n g' ks k hg' hk' vs hvs hHas m q ha => ?_)
     G2 t2 hG2).imp_left fun ⟨x, hx, h⟩ => ⟨x, List.mem_append_right _ hx, h⟩
   rw [hte] at hvs ⊢
@@ -815,7 +1179,7 @@ theorem appFails_hold (hO : O.Sound) (hTW : O.TypingWF R.program) (hty : LogosTy
   simp only [resultApart, Bool.and_eq_true] at hap
   obtain ⟨⟨⟨⟨heq, hk1⟩, hk2⟩, hqf⟩, hpd⟩ := hap
   have hb := build_ok (c := linkBuild R r L) hO hTW hty hw hD (fkOf_ok false _) hpr (cmpTy_ok hO hTW)
-    (linkBuild_key hO hTW hL.typed.inj.1) hL.typed.syms hG fnCodes_le hL.consts
+    (linkBuild_key (r := r) hO hTW hL.typed.inj.1) hL.typed.syms hG fnCodes_le hL.consts
     (hM.1 1) 12
   have hctx' : CtxOk (dataOf r) O R.program (L.sig R).cmap (codesT O R.program (linkCd O R.program))
       (linkCT O (linkCd O R.program) R L) M []
@@ -842,6 +1206,212 @@ theorem appFails_hold (hO : O.Sound) (hTW : O.TypingWF R.program) (hty : LogosTy
     hvk' hr0
   exact this ▸ hv0
 
+/-- Where the call of a function of the input has a value, at values bound to the names `ids`, the call
+of the function `g` of the query that it is lowered to has the lowering of this value at the lowerings
+of the arguments. -/
+theorem def_call (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program)
+    (hL : LinkTruth O R r L G) {f g : Id} {ks : List LK} {k : LK}
+    (hf : (L.sig R).funs f = some (g, ks, k)) {θ : List Ty}
+    (hθ : ∀ θ', (L.sig R).finst f = some θ' → TysAt [] θ θ') {ids : List Id} (hnd : ids.Nodup)
+    (hidl : ids.length = ks.length) {vs ws : List Value} {bs : List Binding}
+    (hbs : bind_all ids vs = .Ok bs) (hlen : ids.length = ws.length)
+    (hvs : Has (L.sig R).kinds (CodeTy O R L) (.tuple ks) (.TupleV vs))
+    (hvks : VKs (L.sig R).cmap (codesT O R.program (linkCd O R.program)) ks vs ws
+      (linkCT O (linkCd O R.program) R L)) {n : Int} {a : Value}
+    (ha : eval O R.program true n (.Env [] bs) (.FunctionInvocation f θ (ids.map .Variable)) =
+      .Ok a) :
+    ∃ m q, fcall G O (linkProgram R r L) m g [] [] ws = .Ok q ∧
+      VK (L.sig R).cmap (codesT O R.program (linkCd O R.program)) k a q
+        (linkCT O (linkCd O R.program) R L) := by
+  obtain ⟨bs', hbs'⟩ := bind_all_ok' (ids := ids) (vs := ws) hlen
+  let Γ : Id → Option (Expr × LK) := fun x => ((ids.zip ks).lookup x).map fun k => (.Variable x, k)
+  have hc : ((L.accepted R r).sig R).cmap = (L.sig R).cmap ∧
+      ((L.accepted R r).sig R).kinds = (L.sig R).kinds ∧
+      ((L.accepted R r).sig R).finst = (L.sig R).finst := by
+    rcases accepted_cases L R r with h | h <;> rw [h] <;> exact ⟨rfl, rfl, rfl⟩
+  have hf' : ((L.accepted R r).sig R).funs f = some (g, ks, k) := by
+    rcases accepted_cases L R r with h | h <;> rw [h] <;> exact hf
+  have hlow : Lowers (((L.accepted R r).sig R).at []) Γ
+      (.FunctionInvocation f θ (ids.map .Variable))
+      (.FunctionInvocation g [] (ids.map .Variable)) k :=
+    .call hf' (fun θ' h => hθ θ' (by rw [← hc.2.2]; exact h))
+      (lowers_vars (forall2_imp_mem (lookup_zip_kinds hnd hidl) fun x k' _ h => by
+        simp only [Γ, h, Option.map_some]))
+  have hEnv : EnvOk G O (linkProgram R r L) ((L.accepted R r).sig R).cmap
+      (codesT O R.program (linkCd O R.program)) ((L.accepted R r).sig R).kinds (CodeTy O R L) 0 Γ
+      (.Env [] bs) (.Env [] bs') (linkCT O (linkCd O R.program) R L) := by
+    rw [hc.1, hc.2.1]
+    intro x y k' hx
+    obtain ⟨k1, hk1, he⟩ := Option.map_eq_some_iff.mp hx
+    cases he
+    obtain ⟨v1, w1, h1, h2, h3, h4⟩ := lookup_kinds hbs hbs' hvs hvks x k' hk1
+    exact ⟨v1, by simpa [env_vars] using h1, h3, w1, h4,
+      fun _ _ => by rw [fevalA]; simpa [env_vars] using h2⟩
+  obtain ⟨-, q, hq, m, hm⟩ := hL.truth.value [] Γ _ _ k hlow 0 _ _ hEnv (tyOk_nil _ _) n a
+    (Inox.Complete.feval_of_eval hO hRsp hTW ha)
+  have hq' := hm m le_rfl
+  rw [fevalA] at hq'
+  have hl := Inox.Lowered.feval_list_vars (G := G) (O := O) (P := linkProgram R r L) (n := m)
+    (env := .Env [] bs') (forall2_imp_mem (bind_lookups hnd hbs') fun x _ _ h => by
+      simpa [env_vars] using h)
+  simp only [hl] at hq'
+  rw [hc.1] at hq
+  exact ⟨m, q, hq', hq⟩
+
+omit [FunTyping] in
+/-- The type arguments `θ` that are integers or Booleans are themselves, whatever the type parameters
+in scope. -/
+theorem tysAt_self {Θ : List (Id × Ty)} : ∀ {θ : List Ty}, θ.all atomTy = true → TysAt Θ θ θ
+  | [], _ => trivial
+  | _ :: _, h => by
+    simp only [List.all_cons, Bool.and_eq_true] at h
+    exact ⟨⟨h.1, .inl rfl⟩, tysAt_self h.2⟩
+
+/-- Where the contract of a function holds and the arguments are of the types of the parameters, its
+call has a value in the input, of the type of the result, under total functions. -/
+theorem contract_call (hO : O.Sound) (hTW : O.TypingWF R.program) (hC : R.InterpsTyped O)
+    (htot : R.total = true) {d : Contract} (hd : d ∈ R.contracts) {θ : List Ty}
+    (hok : contractOk R d θ = true) {vs : List Value}
+    (hvs : ParamsTyped O R.program (.Env (bind_types d.tparams θ []) []) vs d.ps) :
+    ∃ n a bs, bind_all (param_ids d.ps) vs = .Ok bs ∧
+      eval O R.program true n (.Env [] bs)
+        (.FunctionInvocation d.f θ ((param_ids d.ps).map .Variable)) = .Ok a ∧
+      O.has_type R.program (.Env (bind_types d.tparams θ []) (bindArgs d.ps vs [])) a d.U = true := by
+  simp only [contractOk, Bool.and_eq_true, decide_eq_true_eq] at hok
+  obtain ⟨⟨⟨⟨hfd, hnd⟩, ⟨hE, hF⟩, hpo⟩, hlθ⟩, -⟩ := hok
+  split at hfd
+  swap
+  · cases hfd
+  next g tps ps pts rt b hlk =>
+  simp only [Bool.and_eq_true, decide_eq_true_eq] at hfd
+  obtain ⟨⟨⟨rfl, rfl⟩, rfl⟩, hb⟩ := hfd
+  have hb := exprEq_eq _ _ _ hb
+  subst hb
+  have hdt := hC.1 d hd θ hlθ
+  simp only at hdt
+  have hparts : fnParts (.PiType d.ps d.U) = some (d.ps, d.U, true) := by simp [fnParts, hnd]
+  obtain ⟨n, a, ha⟩ := has_of_parts hO hTW
+    ⟨_, _, _, _, _, by rw [InputRead.program, htot]; rfl⟩ hparts hdt hvs
+  have hres := has_type_result hO hTW hparts hdt hvs ha
+  obtain ⟨n', bs, hbs, hev⟩ : ∃ n' bs, bind_all (param_ids d.ps) vs = .Ok bs ∧
+      eval O R.program true n' (.Env (bind_types d.tparams θ []) bs) d.body = .Ok a := by
+    rw [apply] at ha
+    split at ha
+    · cases ha
+    · split at ha
+      · next bs hbs =>
+        simp only [append_env_nil] at ha
+        exact ⟨_, bs, hbs, ha⟩
+      · cases ha
+      · cases ha
+  have hres' : O.has_type R.program (.Env (bind_types d.tparams θ []) bs) a d.U = true := by
+    have h : ∀ z, lookup_var bs z = lookup_var (bindArgs d.ps vs []) z := fun z => by
+      rw [← lookup_bindArgs (E := []) hnd hbs, append_env_nil]
+    rw [← hres]
+    exact has_type_agree hTW fun z _ => h z
+  have hF := hasTyFieldsB_ok hF
+  have hE := tenvOk_sound 32 hE
+  have hEs : EnvT O R.program (paramsT R.sorts (bind_types d.tparams θ []) d.ps []) bs := by
+    intro x T hx
+    obtain ⟨v, hv, ht⟩ := paramsT_ok hO hTW hF hE envT_nil hvs x T hx
+    exact ⟨v, by rw [← hv, ← lookup_bindArgs (E := []) hnd hbs, append_env_nil], ht⟩
+  obtain ⟨m, hm⟩ := eval_postBody hO hTW hev (postTy_ok hO hTW hC hF hE hEs d.U hpo hres') hres'
+  refine ⟨max m 0 + 1, a, bs, hbs, ?_, hres⟩
+  have hl : eval_list O R.program true (max m 0 + 1) (.Env [] bs) ((param_ids d.ps).map .Variable) =
+      .Ok vs := eval_list_vars (bind_lookups hnd hbs)
+  rw [eval, hl]
+  simp only [env_types]
+  rw [call]
+  have hlk' : lookup_fun R.funs d.f = .Ok (.FunDef d.f d.tparams (param_ids d.ps) pts rt
+      (postBody d.U d.body)) := hlk
+  simp only [show ¬ max m 0 + 1 ≤ 0 by omega, dite_false, InputRead.program, hlk', hbs]
+  exact (eval_mono_all hO (by omega) _ _).ok hm
+
+/-- The typings of `contractResults` hold: the calls of the functions of the input that have a value
+of their declared type, at arguments of the types of the parameters, hold its lowering. -/
+theorem contractResults_ok (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program)
+    (hty : LogosTyping) (hsrc : sourceCheck r = true)
+    (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L))
+    {env : Env} {M : SmtModel}
+    (hG : Inox.Rules.TysGraph (L.opn R) G (dataOf r) O R.program (L.sig R).cmap
+      (L.fnCodes O (linkCd O R.program) R (codesT O R.program (linkCd O R.program))) L.tys)
+    (hL : LinkTruth O R r L G)
+    (hM : Agrees G O (linkProgram R r L) (dataOf r) (sigsR r)
+      (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) env M) (hw : model_wf M)
+    {known : List TRef} (hk : RefsHold (dataOf r) O R.program (L.sig R).cmap
+      (codesT O R.program (linkCd O R.program)) (linkCT O (linkCd O R.program) R L) M known)
+    (C : List SmtTerm) :
+    GHold (dataOf r) O R.program (L.sig R).cmap (codesT O R.program (linkCd O R.program))
+      (linkCT O (linkCd O R.program) R L) M (contractResults R r L known C) := by
+  have hpr := linkPredEval_ok hO hTW hty hsrc hP hL hM hw
+  have hFo := foData_of_source hsrc
+  simp only [sourceCheck, Bool.and_eq_true] at hsrc
+  have hD := dataOk_of_check hsrc.1.1.1.1
+  have hS := sigOk_of_check hD hFo hsrc.1.1.1.2
+  intro G' t' hG'
+  unfold contractResults at hG'
+  split at hG'
+  swap
+  · cases hG'
+  next hc =>
+  simp only [Bool.and_eq_true] at hc
+  obtain ⟨htot, hrf⟩ := hc
+  obtain ⟨d, hd, hG'⟩ := List.mem_flatMap.mp hG'
+  simp only at hG'
+  split at hG'
+  swap
+  · cases hG'
+  next g ks k hf =>
+  split at hG'
+  swap
+  · cases hG'
+  next s hs =>
+  split at hG'
+  swap
+  · cases hG'
+  next hok =>
+  obtain ⟨c, -, hG'⟩ := List.mem_flatMap.mp hG'
+  unfold contractAt at hG'
+  split at hG'
+  swap
+  · cases hG'
+  next hcs =>
+  obtain ⟨hsp, hat⟩ := hcs
+  obtain ⟨⟨G1, ctx'⟩, hG1, he⟩ := List.mem_map.mp hG'
+  simp only [Prod.mk.injEq] at he
+  obtain ⟨rfl, rfl⟩ := he
+  have hsm := List.mem_of_find?_eq_some hs
+  have hsc := List.find?_some hs
+  simp only [Bool.and_eq_true, decide_eq_true_eq, Bool.not_eq_true'] at hsc
+  obtain ⟨rfl, hpp⟩ := hsc
+  obtain ⟨ws0, hus0, hws0⟩ := argsTyped_ok hty hD hrf hw hat (hS.params s hsm)
+  have hb : ∀ n, RecOk (dataOf r) O R.program (L.sig R).cmap (codesT O R.program (linkCd O R.program))
+      (linkCT O (linkCd O R.program) R L) M (build (linkBuild R r L) n) :=
+    build_ok (c := linkBuild R r L) hO hTW hty hw hD (fkOf_ok false _) hpr (cmpTy_ok hO hTW)
+      (linkBuild_key (r := r) hO hTW hL.typed.inj.1) hG fnCodes_le hL.consts (hM.1 1)
+  rcases argAlts_ok (c := linkBuild R r L) hO hTW (fkOf_ok false _) hpr appsOk_nil
+    (fun h => ⟨by simp only [h, ite_true], holdsEval_program hO hRsp hTW⟩) hb
+    (linkKindTo_ok (r := r) hO hTW) hk
+    (bs := []) (ctx := []) trivial hws0 hus0 hG1 with h | ⟨vs, ws, hvs, hws, hus, hvh, hvks, hctx'⟩
+  · exact .inl h
+  refine .inr ?_
+  obtain ⟨n, a, bs0, hbs0, hev, hres⟩ := contract_call hO hTW hL.interps htot hd hok hvs
+  simp only [contractOk, Bool.and_eq_true, decide_eq_true_eq] at hok
+  obtain ⟨⟨⟨⟨-, hnd⟩, -⟩, -⟩, hat⟩ := hok
+  have hidl := bind_all_length hbs0
+  have hlen := Inox.Lowered.vks_length hvks
+  obtain ⟨m, q, hq, hvk⟩ := def_call hO hRsp hTW hL hf (θ := (L.θs.lookup d.f).getD [])
+    (fun θ' h => by
+      have h' : L.θs.lookup d.f = some θ' := h
+      rw [h', Option.getD_some] at hat ⊢
+      exact tysAt_self hat) hnd (hidl.symm.trans hlen.2.symm) hbs0
+    (hidl.symm.trans hlen.1) hvh hvks hev
+  have hqv : HasV (dataOf r) q s.ret := (call_ty' hO hty hS hP m).1 s hsm hpp [] _ _ hws hq
+  have hcv : __smtx_model_eval M c = trV (dataOf r) q := by
+    rw [← hsp, eval_spine _ _ _ rfl, hus]
+    exact (hM.1 m).1 s hsm hpp [] _ _ hws hq
+  exact ⟨bindArgs d.ps vs [], hctx', a, q, hcv, hqv, ⟨hres, vk_all hvk⟩, hvk⟩
+
 end Sound
 
 /-- The calls of typing symbols that the definitions of the script name. -/
@@ -856,11 +1426,18 @@ def appCall (R : InputRead) (r : TermSteps) (L : Link) (c : SmtTerm) : Bool :=
   (sigsR r).any fun s => decide (smtHead c = .UConst (nm s.name) (s.toDef (dataOf r)).ty) &&
     decide ((smtArgs c).length = s.params.length) && (s.app || ((L.sig R).apps s.name).isSome)
 
+/-- The terms whose typings the definitions of the script name. -/
+def typedArgs (r : TermSteps) : List SmtTerm :=
+  ((r.typingCalls.map __eo_to_smt).filterMap fun
+    | .eq _ (.Apply _ t) => some t
+    | _ => none).eraseDups
+
 /-- The typings of the terms of the query that those of the variables of the input, of the terms `ls`,
-of the terms of the typing symbols (`symRefs`) and of the uninterpreted functions and their results
-(`codeRefs`, `codeResults`) give, through the parts of values and through the applications of function
-values among the calls of `J` and among `B` (`appStep`); and those of the arguments `ws` where
-function values aren't of their types (`witRefs`). -/
+of the terms of the typing symbols (`symRefs`), of the uninterpreted functions and their results
+(`codeRefs`, `codeResults`) and of the results of the functions of the input (`contractResults`)
+give, through the parts of values and through the applications of function values among the calls of
+`J` and among `B` (`appStep`); and those of the arguments `ws` where function values aren't of their
+types (`witRefs`). -/
 def typedAll (R : InputRead) (r : TermSteps) (L : Link) (J : List (SmtTerm × SmtTerm))
     (B : List AppTerm) (ls : List TRef) (ws : List ArgWit) :
     List (List SmtTerm × TRef) :=
@@ -868,9 +1445,10 @@ def typedAll (R : InputRead) (r : TermSteps) (L : Link) (J : List (SmtTerm × Sm
   let A := appTermsOf D (sigsR r) J ++ B
   let sc := typedScan R r L
   let rs := typedRefs R r L ++ ls
-  let cs := codeRefs R r L A ++ symRefs (linkBuild R r L) (symCalls r)
+  let cs := codeRefs R r L A ++ symRefs (linkBuild R r L) (symCalls r) ++
+    contractResults R r L rs (J.map Prod.snd ++ typedArgs r).eraseDups
   let front := rs.map (fun t => ([], t)) ++ (cs ++ codeResults R r L rs A) ++ ws.flatMap (witRefs D)
-  close (fun t => steps D R.ctors R.sorts (L.sig R).cmap sc t ++ appStep R r L rs A t)
+  close (fun t => steps D R.ctors R.sorts (L.sig R).cmap sc t ++ appStep R r L rs ws A t)
     (typedDepth sc (rs ++ cs.map Prod.snd) + A.length) front front
 
 /-- The term `t` of function values at the erasure of their type, where the typing gives it: always
@@ -900,6 +1478,19 @@ def typedAppsX (R : InputRead) (r : TermSteps) (L : Link) (J : List (SmtTerm × 
     ws.flatMap fun w => witTyping (dataOf r) (sigsR r) (L.openTys R) (L.fnKindOk R) w ++
       appFails R r L (appTermsOf (dataOf r) (sigsR r) J ++ B) w
 
+theorem contractOk_interps (R : InputRead) (is : List Interpretation) (d : Contract) (θ : List Ty) :
+    contractOk { R with interps := is } d θ = contractOk R d θ := by
+  unfold contractOk
+  rw [postTy_interps]
+  rfl
+
+theorem contractResults_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link)
+    (known : List TRef) (C : List SmtTerm) :
+    contractResults { R with interps := is } r L known C = contractResults R r L known C := by
+  unfold contractResults contractAt linkBuild
+  simp only [linkPredEval_interps, contractOk_interps]
+  rfl
+
 section
 variable (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link)
 
@@ -918,16 +1509,22 @@ theorem linkBuild_interps : linkBuild { R with interps := is } r L = linkBuild R
   rw [linkPredEval_interps]
   rfl
 
-theorem appStep_interps (known : List TRef) (A : List AppTerm) (t : TRef) :
-    appStep { R with interps := is } r L known A t = appStep R r L known A t := by
-  unfold appStep appStepAt
-  rw [linkKindTo_interps, linkBuild_interps]
+theorem appBuild_interps (A : List AppTerm) :
+    appBuild { R with interps := is } r L A = appBuild R r L A := by
+  unfold appBuild linkApps
+  rw [linkBuild_interps, linkKindTo_interps]
+  rfl
+
+theorem appStep_interps (known : List TRef) (ws : List ArgWit) (A : List AppTerm) (t : TRef) :
+    appStep { R with interps := is } r L known ws A t = appStep R r L known ws A t := by
+  unfold appStep appStepAt appOpenAt appStepWith
+  rw [linkKindTo_interps, appBuild_interps]
   rfl
 
 theorem codeResults_interps (known : List TRef) (A : List AppTerm) :
     codeResults { R with interps := is } r L known A = codeResults R r L known A := by
-  unfold codeResults appStepAt
-  rw [linkKindTo_interps, linkBuild_interps]
+  unfold codeResults appStepAt appStepWith
+  rw [linkKindTo_interps, appBuild_interps]
   rfl
 
 theorem appFails_interps (A : List AppTerm) (w : ArgWit) :
@@ -940,7 +1537,7 @@ theorem typedAll_interps (J : List (SmtTerm × SmtTerm)) (B : List AppTerm) (ls 
     (ws : List ArgWit) :
     typedAll { R with interps := is } r L J B ls ws = typedAll R r L J B ls ws := by
   unfold typedAll
-  simp only [linkBuild_interps, appStep_interps, codeResults_interps]
+  simp only [linkBuild_interps, appStep_interps, codeResults_interps, contractResults_interps]
   rfl
 
 end
@@ -991,7 +1588,7 @@ variable {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link}
 that agree with the evaluation, where the graph interprets the typing symbols by `typingGS`, the
 query holds where the input does (`LinkTruth`), the variables are lowerings of values of their
 types, and the calls of `J` have values where their guards hold. -/
-theorem typedAll_ok (hO : O.Sound) (hTW : O.TypingWF R.program)
+theorem typedAll_ok (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program)
     (hty : LogosTyping) (hsrc : sourceCheck r = true)
     (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' →
       (L.sig R).cmap d tps' = some c' → c = d)
@@ -1002,7 +1599,8 @@ theorem typedAll_ok (hO : O.Sound) (hTW : O.TypingWF R.program)
     (hV : QueryTyped (dataOf r) O R.program (L.sig R).cmap
       (codesT O R.program (linkCd O R.program)) (linkCT O (linkCd O R.program) R L)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) env
-      (qVars R L (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)) R.query)
+      (qVars R L (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)) R.query
+        (witGroups R L (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)))
     (hM : Agrees G O (linkProgram R r L) (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) env M)
     (hsat : Inox.Satisfies M (Inox.Extend.extend r.base r.fresh))
@@ -1035,7 +1633,9 @@ theorem typedAll_ok (hO : O.Sound) (hTW : O.TypingWF R.program)
   have h0 : GHold (dataOf r) O R.program (L.sig R).cmap (codesT O R.program (linkCd O R.program))
       (linkCT O (linkCd O R.program) R L) M ((typedRefs R r L ++ ls).map (fun t => ([], t)) ++
         ((codeRefs R r L (appTermsOf (dataOf r) (sigsR r) J ++ B) ++
-            symRefs (linkBuild R r L) (symCalls r)) ++
+            symRefs (linkBuild R r L) (symCalls r) ++
+            contractResults R r L (typedRefs R r L ++ ls)
+              (J.map Prod.snd ++ typedArgs r).eraseDups) ++
           codeResults R r L (typedRefs R r L ++ ls) (appTermsOf (dataOf r) (sigsR r) J ++ B)) ++
         ws.flatMap (witRefs (dataOf r))) := by
     intro G r' hm
@@ -1050,19 +1650,22 @@ theorem typedAll_ok (hO : O.Sound) (hTW : O.TypingWF R.program)
     rcases List.mem_append.mp hm with hm | hm
     · rcases List.mem_append.mp hm with hm | hm
       swap
+      · exact contractResults_ok hO hRsp hTW hty hsrc' hP hG hL hM hsat.1 hrs _ _ _ hm
+      rcases List.mem_append.mp hm with hm | hm
+      swap
       · exact symRefs_ok (c := linkBuild R r L) hO hTW hty hsat.1 hS (anyFields_link L R) hG fnCodes_le (hM.1 1) _ _ _ hm
       obtain ⟨hte, hct, h | ⟨v, w, hv, -⟩⟩ := codeRefs_ok hL hM.1 hS hA hm
       · exact .inl h
       · exact .inr ⟨[], by rw [hct]; trivial, v, w, by rw [hte]; exact hv⟩
-    · exact codeResults_ok hO hTW hty hsrc' hP hG hL hM hsat.1 hrs hA _ _ hm
+    · exact codeResults_ok hO hRsp hTW hty hsrc' hP hG hL hM hsat.1 hrs hA _ _ hm
   refine close_sound (fun t ht G' t' hm => ?_) _ _ _ h0 h0
   rcases List.mem_append.mp hm with hm | hm
   · refine steps_sound hO hTW hD hK hty hsat.1 (constDefs_ok hty hsat.1 fun c hc => ?_)
       (fun _ h => absurd h List.not_mem_nil) (foCtors_plain (plainSorts_ok L R)) (anyFields_link L R) ht G' t' hm
     obtain ⟨t, ht, rfl⟩ := List.mem_map.mp hc
     exact hsat.2 t ht
-  · exact appStep_ok hO hTW hty hsrc' hP hG hL hM hsat.1 hrs
-      hA ht G' t' hm
+  · exact appStep_ok hO hRsp hTW hty hsrc' hP hG hL hM hsat.1 hrs
+      hA ht hws G' t' hm
 
 /-- What `erasedLeaf` gives of a term holds where it holds a function value of its type. -/
 theorem erasedLeaf_ok (hO : O.Sound) (hTW : O.TypingWF R.program) {D : List Data}
@@ -1102,7 +1705,8 @@ theorem typedAppsX_hold (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.p
     (hV : QueryTyped (dataOf r) O R.program (L.sig R).cmap
       (codesT O R.program (linkCd O R.program)) (linkCT O (linkCd O R.program) R L)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) env
-      (qVars R L (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)) R.query)
+      (qVars R L (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)) R.query
+        (witGroups R L (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)))
     (hM : Agrees G O (linkProgram R r L) (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) env M)
     (hsat : Inox.Satisfies M (Inox.Extend.extend r.base r.fresh))
@@ -1141,7 +1745,7 @@ theorem typedAppsX_hold (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.p
         (hws w hw) c hc
   rcases List.mem_append.mp hc with hc | hc
   · exact leafClauses_sound hty hsat.1 hl
-      (dropRefuted_ok hty hsat.1 (typedAll_ok hO hTW hty hsrc' hK hP hG hL hV hM hsat hJ hB hls hws)) c hc
+      (dropRefuted_ok hty hsat.1 (typedAll_ok hO hRsp hTW hty hsrc' hK hP hG hL hV hM hsat hJ hB hls hws)) c hc
   · exact chosenClauses_sound hty hsat.1 _ c hc
 
 end Sound

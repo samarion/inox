@@ -1231,6 +1231,36 @@ theorem sub_opK_of_prim (S : LSig) {k : LK} (h : Sub k .prim = true) : Sub k (op
   · exact h
   · cases k <;> simp_all [Sub]
 
+/-- Whether `x` are the bits of a bit-vector of the width `w`. -/
+def bitsOk (w x : Int) : Bool := 0 < w && 0 ≤ x && x < 2 ^ w.toNat
+
+theorem bitsOk_spec {w x : Int} (h : bitsOk w x = true) : 0 < w ∧ 0 ≤ x ∧ x < 2 ^ w.toNat := by
+  simpa [bitsOk, Bool.and_eq_true, decide_eq_true_eq, and_assoc] using h
+
+/-- The signedness and the width of the bit-vectors that an expression evaluates to where it has a
+value, where the kinds of its variables and its form tell them. -/
+def bvTy (Γ : Id → Option (Expr × LK)) : Expr → Option (Bool × Int)
+  | .Variable x => match Γ x with
+    | some (_, .bv s w) => some (s, w)
+    | some (_, .sbv w) => some (true, w)
+    | _ => none
+  | .BVLiteral s w x => if bitsOk w x then some (s, w) else none
+  | .IntToBV w s _ => if 0 < w then some (s, w) else none
+  | .BVNarrowingCast a v | .BVWideningCast a v =>
+    if 0 < v then (bvTy Γ a).map fun (s, _) => (s, v) else none
+  | .BVSignedToUnsigned a => match bvTy Γ a with
+    | some (true, w) => some (false, w)
+    | _ => none
+  | .BVUnsignedToSigned a => match bvTy Γ a with
+    | some (false, w) => some (true, w)
+    | _ => none
+  | .BVNot a | .UMinus a | .Division a _ | .Remainder a _ | .Modulo a _ => bvTy Γ a
+  | .BVAnd a b | .BVOr a b | .BVXor a b | .BVShiftLeft a b | .BVAShiftRight a b
+  | .BVLShiftRight a b | .Plus a b | .Minus a b | .Times a b | .IfExpr _ a b =>
+    if bvTy Γ a = bvTy Γ b then bvTy Γ a else none
+  | .Assume _ a => bvTy Γ a
+  | _ => none
+
 /-- The kind of the operand of a signed view of a bit-vector of the width `w`: any value, or,
 under partial functions, an unsigned bit-vector, whose view can't get stuck, as rules that strip
 the view (`toUnsigned`, `eqSigned`) drop its check. -/
@@ -3202,6 +3232,34 @@ theorem totalB_sound : ∀ {n : Nat} {Γ : Id → Option (Expr × LK)} {e : Expr
     case IfExpr => exact .ite (totalB_sound h.1.1) (totalB_sound h.1.2) (totalB_sound h.2)
     case Lambda => exact .weaken (.lambda _ _) h
     case Forall => exact .weaken (.forallQ _ _) h
+
+mutual
+
+/-- Whether `e` gets stuck wherever `a` does, where the variables of `Γ` have values of their kinds:
+it evaluates `a` after operands that can't get stuck only (`totalB`), whatever they evaluate to. -/
+def strictB : Nat → (Id → Option (Expr × LK)) → Expr → Expr → Bool
+  | 0, _, _, _ => false
+  | n + 1, Γ, a, e => exprEq 1000 a e ||
+    match e with
+    | .Not b | .UMinus b | .ADTSelector b _ | .IsConstructor b _ | .TupleSelect b _
+    | .Implies b _ | .Let _ b _ => strictB n Γ a b
+    | .Plus b c | .Minus b c | .Times b c | .Division b c | .Remainder b c | .Modulo b c
+    | .LessThan b c | .GreaterThan b c | .LessEquals b c | .GreaterEquals b c | .Equals b c =>
+      strictB n Γ a b || (totalB 1000 Γ b .any && strictB n Γ a c)
+    | .Assume p b => strictB n Γ a p || (totalB 1000 Γ p .bool && strictB n Γ a b)
+    | .IfExpr c b d =>
+      strictB n Γ a c || (totalB 1000 Γ c .bool && strictB n Γ a b && strictB n Γ a d)
+    | .And (b :: _) | .Or (b :: _) => strictB n Γ a b
+    | .FunctionInvocation _ _ es | .ADT _ _ es | .Tuple es => strictL n Γ a es
+    | _ => false
+
+/-- `strictB` of operands that are evaluated in turn. -/
+def strictL : Nat → (Id → Option (Expr × LK)) → Expr → List Expr → Bool
+  | 0, _, _, _ => false
+  | _, _, _, [] => false
+  | n + 1, Γ, a, e :: es => strictB n Γ a e || (totalB 1000 Γ e .any && strictL n Γ a es)
+
+end
 
 /-- The values of the lets of `ds` can't get stuck (`TotalK`) where the variables of `Γ` have values
 of their kinds and those of the lets before each have any values. -/

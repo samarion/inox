@@ -829,14 +829,10 @@ def guardedCallsOn (r : TermSteps) (p : Paths) (J : List (SmtTerm × SmtTerm)) :
 def guardedCalls (r : TermSteps) : List (SmtTerm × SmtTerm) :=
   guardedCallsOn r (pathsOf r) []
 
-/-- The applications in the term `t`. -/
-def appTerms : SmtTerm → List SmtTerm
-  | .Apply f a => .Apply f a :: (appTerms f ++ appTerms a)
-  | .and x y | .or x y | .eq x y | .imp x y | .plus x y | .neg x y | .mult x y | .lt x y
-  | .leq x y | .gt x y | .geq x y => appTerms x ++ appTerms y
-  | .not x | .uneg x => appTerms x
-  | .ite c a b => appTerms c ++ appTerms a ++ appTerms b
-  | _ => []
+/-- The applications in the term `t` that are not under a binder, those of its assumptions (the
+conditions that `backG` reads so) included. -/
+def appTerms (t : SmtTerm) : List SmtTerm :=
+  (subterms t).filter fun | .Apply _ _ => true | _ => false
 
 /-- Evaluating the application `t` of the dispatcher to the lambda of the equation `e` goes
 through the call `c`, under the literals `K`: the function value of `t` is the constant of the
