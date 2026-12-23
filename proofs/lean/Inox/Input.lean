@@ -2810,7 +2810,13 @@ def Fun.entry (f : Fun) : Id × List Id × Ty × List Kind × Kind :=
 /-- The functions that the definitions of the input give, where their sorts have kinds. Those of
 several type parameters, which have no type of elements, are read where `several`. -/
 def funsOf (t : Table) (ints : Bool) (top : String) (definitions : List Sexp)
-    (several : Bool := false) : List Fun :=
+    (several : Bool := false) (collections : Bool := false) : List Fun :=
+  -- the kind of a sort, where `collections` also reads the bags and the sets that have none, of
+  -- a caller that reads the types of the sorts rather than these kinds
+  let kindAt (c : Ctx) (s : Sexp) : Option Kind :=
+    (kindOfSort c 100 s).toOption <|> match s with
+      | .expr [.atom "Bag", _] | .expr [.atom "Set", _] => if collections then some .prim else none
+      | _ => none
   definitions.filterMap fun d =>
     let read (tparams : List String) (elem : String) (f : String) (params : List Sexp)
         (ret body : Sexp) : Option Fun :=
@@ -2819,8 +2825,8 @@ def funsOf (t : Table) (ints : Bool) (top : String) (definitions : List Sexp)
       let c : Ctx := ⟨{ t with sorts := ss ++ t.sorts }, elem, ints,
         if tparams.length > 1 then tparams else []⟩
       match params.mapM fun
-        | .expr [.atom p, sort] => (kindOfSort c 100 sort).toOption.map fun k => (p, k)
-        | _ => none, (kindOfSort c 100 ret).toOption with
+        | .expr [.atom p, sort] => (kindAt c sort).map fun k => (p, k)
+        | _ => none, kindAt c ret with
       | some ps, some k =>
         some ⟨t.id f, tparams, elemTy t elem, ps.map (·.2), k, ps.map (·.1), body, c,
           params.map (fun | .expr [_, sort] => sort | p => p), ret⟩
