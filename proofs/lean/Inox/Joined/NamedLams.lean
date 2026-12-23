@@ -307,7 +307,7 @@ theorem nameLams_len : ∀ (ds : List NamedLam) (R : InputRead),
     R.vars.length ≤ (R.nameLams ds).vars.length
   | [], _ => le_rfl
   | d :: ds, R => (show R.vars.length ≤ (R.nameLam d).vars.length by
-      simp only [InputRead.nameLam, List.length_append]; omega).trans (nameLams_len ds (R.nameLam d))
+      simp [InputRead.nameLam, InputRead.addVars]).trans (nameLams_len ds (R.nameLam d))
 
 theorem nameLams_interps (is : List Interpretation) : ∀ (ds : List NamedLam) (R : InputRead),
     InputRead.nameLams { R with interps := is } ds = { R.nameLams ds with interps := is }
