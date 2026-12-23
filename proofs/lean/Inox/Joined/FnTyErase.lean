@@ -437,8 +437,8 @@ theorem erased_vars {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingW
       · exact has_type_erase_isFn hO hTW hfT (fnOk_spec (hx3 hfT) hlo) h.1 E
     | some T' =>
       rw [hl, Option.getD_some] at h hx3
-      simp only [hl] at hx
-      have he := Inox.Lowered.tyEq_eq _ _ _ hx
+      simp only [hl, Bool.and_eq_true] at hx
+      have he := Inox.Lowered.tyEq_eq _ _ _ hx.1
       subst he
       have hfT' : isFnTy T' = true := by
         cases T' <;> exact hfT
@@ -684,7 +684,7 @@ theorem fieldFns_vars {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typin
         split at h1
         · next T' hl =>
           rw [hl]
-          have he := Inox.Lowered.tyEq_eq 100 _ _ h1
+          have he := Inox.Lowered.tyEq_eq 100 _ _ (Bool.and_eq_true_iff.mp h1).1
           cases T' <;> simp [varTy, sigComp, plainTy] at he
           simp [he]
         · next hl => rw [hl]; rfl
@@ -700,12 +700,13 @@ theorem fieldFns_vars {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typin
         split at h1
         · next T' hl =>
           rw [hl, Option.getD_some] at ht
-          have he := Inox.Lowered.tyEq_eq 100 _ _ h1
+          have he := Inox.Lowered.tyEq_eq 100 _ _ (Bool.and_eq_true_iff.mp h1).1
           by_cases hσ : ∃ qs W, T' = .SigmaType qs W
           · obtain ⟨qs, W, rfl⟩ := hσ
             rw [← he]
             exact compFn_sigComp hO hTW _ ht (by simpa only [hl, Option.getD_some] using h2)
-          · rw [(varTy_of_not_sigma (fun qs W h => hσ ⟨qs, W, h⟩)).1] at he
+          · rw [(varTy_of_not_sigma (fun qs W h => hσ ⟨qs, W, h⟩)
+              fun A h => by subst h; simp [varTy] at he).1] at he
             cases T' <;> simp [plainTy] at he
             subst he
             exact compFn_of_has_type hO hTW _ _ (by simpa only [hl, Option.getD_some] using h2) ht

@@ -276,12 +276,16 @@ def pairsI (I : Id → Option (List Id × Expr)) : Nat → Expr → Expr → Nam
     | .PropImplies a b, .Implies a' b' => all [a, b] [a', b']
     | e, .Implies (.BooleanLiteral true) e' => pairsI I n e e'
     | e, e' =>
+      -- the typings that the lowering assumes of a call, one around the other
+      let assumed : Names := match e' with
+        | .Assume _ e1 => pairsI I n e e1
+        | _ => {}
       match kids e, kids e' with
       | some (i, es), some (j, es') => if i == j then all es es' else match e' with
         -- the term of a Boolean expression, or that it may fail
         | .Or (a' :: _) => pairsI I n e a'
-        | _ => {}
-      | _, _ => {}
+        | _ => assumed
+      | _, _ => assumed
 
 /-- `pairsI` without inlining. -/
 def pairs : Nat → Expr → Expr → Names := pairsI fun _ => none

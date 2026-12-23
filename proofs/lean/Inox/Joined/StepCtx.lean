@@ -385,7 +385,7 @@ def possRes (fns : List FunDef) (Γ : List (Id × Ty)) (a : Expr) : List Res4 :=
   let bool := isBoolE cs ss GT Γ a
   .val true :: (if neverFalse cs ss GT Γ a then [] else [.val false]) ++
     (if bool && freeOfStuck cs ss GT fns Γ a then [] else [.stuck]) ++
-    (if bool && valued fns cs ss GT 200 [] [] Γ a then [] else [.oof])
+    (if bool && valued fns cs ss GT noRich 200 false [] [] Γ a then [] else [.oof])
 
 /-- Whether the terms compare as those of `byCases`, both Booleans or `t` of another type. -/
 def casesCheck (fns : List FunDef) (keep : Bool) (Γ : List (Id × Ty)) (Fs : List Fact)
@@ -631,8 +631,8 @@ theorem possRes_ok {GT : List (Id × List Ty × List Ty × Ty)} (hGT : GTOk P GT
     · next hn =>
       exfalso
       rw [Bool.and_eq_true, show progFuns P = pFs P by cases P; rfl] at hn
-      obtain ⟨v, ⟨k, hk⟩, -⟩ := valued_sound hE hGT 200 hσ [] Γ a vs hn.2 hV (fun x _ => hB x)
-        fun f Ts w hf => by simp at hf
+      obtain ⟨v, ⟨k, hk⟩, -⟩ := valued_sound hE hGT rich_none 200 _ hσ [] Γ a vs hn.2 hV (fun x _ => hB x)
+        (fun f Ts w hf => by simp at hf) fun h => by cases h
       have h1 := (hE.eval (Int.le_max_right K k) a _).ok hk
       rw [← feval_mix] at h1
       have h2 := hK _ (Int.le_max_left K k)
