@@ -35,29 +35,21 @@ theorem declCheck_funs {R0 : InputRead} (h : declCheck R0 = true) :
   simp only [declCheck, Bool.and_eq_true, List.all_eq_true] at h
   exact h.2 _ (lookup_fun_some hl).1
 
-/-- The instances that `instances-ok` accepts of functions without type parameters and with declared
-results have declared results. -/
-theorem instances_declared {fs : List FunDef} {cs : List Constructor} {ss : List ADTSort}
-    {is' : List Interpretation} {eqv : FunctionEquality} {ft : FunctionTypes} {gt0 : List Inst}
-    (hfun : ∀ g nm tparams ids pts r body, lookup_fun fs g = .Ok (.FunDef nm tparams ids pts r body) →
-      tparams = [] ∧ declared_type ss r = true) :
-    ∀ {gt : List Inst}, instances_ok (.Program fs cs ss is' eqv ft) gt0 gt = true →
-      ∀ g us ts u, Inst.Instance g us ts u ∈ gt → declared_type ss u = true
-  | [], _, _, _, _, _, hm => by cases hm
-  | .Instance g0 us0 ts0 u0 :: gt, h, g, us, ts, u, hm => by
-    simp only [instances_ok, Bool.and_eq_true] at h
-    obtain ⟨h1, h2⟩ := h
-    rcases List.mem_cons.1 hm with e | hm
-    · cases e
-      split at h1
-      · rename_i nm tparams ids pts r body hl
-        obtain ⟨rfl, hr⟩ := hfun _ _ _ _ _ _ _ hl
-        simp only [Bool.and_eq_true, decide_eq_true_eq] at h1
-        have hu : erase u0 = erase r := by
-          rw [h1.1.2.2]; simp only [zip_params]; exact erase_subst_nil r
-        exact declared_of_erase _ (by rw [hu]; exact declared_erase _ _ hr)
-      · cases h1
-    · exact instances_declared hfun h2 g us ts u hm
+/-- The instances of the declared types have declared results, where the functions have no type parameters
+and have declared results. -/
+theorem instances_declared {C : Coverage} {R0 : InputRead} (hU : UnintDecl C R0)
+    (hfun : ∀ g nm tparams ids pts r body, lookup_fun R0.funs g = .Ok (.FunDef nm tparams ids pts r body) →
+      tparams = [] ∧ declared_type R0.sorts r = true) {gt : List Inst}
+    (hgt : ∀ i ∈ gt, InstDecl R0.program i) : InstResults (declared_type R0.sorts) gt := by
+  refine ⟨fun g us ts u hm => ?_, fun f us ts u hm => ?_⟩
+  · obtain ⟨nm, tparams, ids, pts, r, body, hl, -, e⟩ := hgt _ hm
+    obtain ⟨rfl, hr⟩ := hfun _ _ _ _ _ _ _ hl
+    refine declared_of_erase _ ?_
+    rw [e]; simp only [zip_params]; rw [erase_subst_nil]
+    exact declared_erase _ _ hr
+  · obtain ⟨-, ts', u', -, -, rfl, hd, -⟩ := hU _ _ _ _ (hgt _ hm)
+    simp only [declared_type, Bool.and_eq_true] at hd
+    exact declared_of_erase _ hd.2
 
 /-- The scalars of the elements of every stage are their own encodings. -/
 theorem primSame_relAt {O : Oracle} {C : Coverage} {R0 Re : InputRead} : PrimSame (relAt O C R0 Re) := by
@@ -73,23 +65,23 @@ section
 variable {O : Oracle} {L : BagLink} {C : Coverage} {R0 Re : InputRead}
 
 theorem admHooks_of (hO : O.Sound) (hTW : O.Answered) (hok : C.Ok) (h : coverCheck L C R0 Re = true)
-    (hi : Interprets Re.interps (mergeInterps C.plain.sig Re)) (hc : sigOfCheck C = true) {G0 : List Inst}
+    (hi : Interprets Re.interps (mergeInterps C.plain.sig Re)) (hc : sigOfCheck C = true)
     (hb : bagsCheck C.names L.inv L.bi L.eq L.b1 L.b2 Re.program = true)
-    (hpf : progFitCheck C.names L.inv L.bi R0.program Re.program G0 = true)
+    (hpf : progFitCheck C.names L.inv L.bi R0.program Re.program = true)
     (hef : eqFnsCheck C.names L.inv L.eq L.b1 L.b2 Re.funs = true)
-    (hdc : declCheck R0 = true) {Ls : List LambdaEntry} :
+    (hdc : declCheck R0 = true) (hUD : UnintDecl C R0)
+    (hIF : InstsFit C.names (K_of C) R0.program Re.program) {Ls : List LambdaEntry} :
     ∀ gt, instances_ok R0.program gt gt = true →
       AdmHooks O C R0 Re Ls (QLD O R0.program Re.program Ls R0.sorts C.names) gt := by
   obtain ⟨-, hB⟩ := coverCheck_sigOf hO hTW hok h hi hc
   have hF := progFit_of hb hpf hef
   intro gt hgt
   exact qHooksD hB.toBaseCore hF hgt hO.toSoundRest primSame_relAt
-    (fun t ht => by show erase (erase t) = t; rw [erase_erase, ht]) refines_erase_self
-    (fun x e hx => hx ▸ freshOf_not_free e) rfl (fun x t => fv_erase x t)
+    hIF (fun x t => fv_erase x t)
     (fun t ht => declared_erase _ _ ht)
     (declCheck_ctors hdc)
-    (instances_declared (fun g nm tparams ids pts r body hl =>
-      ⟨(hF.funs g nm tparams ids pts r body hl).1, declCheck_funs hdc g nm tparams ids pts r body hl⟩) hgt)
+    (instances_declared hUD (fun g nm tparams ids pts r body hl =>
+      ⟨(hF.funs g nm tparams ids pts r body hl).1, declCheck_funs hdc g nm tparams ids pts r body hl⟩) (instDecl_of_all hgt))
 
 end
 

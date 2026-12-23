@@ -149,7 +149,7 @@ theorem bagsWhy_sound {certificate : Logos.Sexp} {checked : Checked} {r : TermSt
     · next hbags =>
       simp only [Bool.and_eq_true] at hbags
       obtain ⟨⟨hbags, hcc⟩, hty'⟩ := hbags
-      exact Inox.BagInput.no_solution_of_encoded hO (hTW _) hbags hcc hty' is hit.1
+      exact Inox.BagInput.no_solution_of_encoded hO hRsp (hTW _) hbags hcc hty' is hit.1
         (linkedWhy_sound sound hty hO hEC hRsp hTW hKA hAccept hr htrust (by simpa using h) _) vs hs
     · simp at h
   · simp at h
@@ -254,7 +254,9 @@ theorem inputWhy_sound {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) (hTW : 
   rw [hR0] at h
   simp only at h
   rcases isSome_orElse h with h | h
-  · exact no_input_solution_of_false hO (hTW _) (hTW _).admitsConsts (R := { R0 with interps := is }) (arm_isSome h)
+  · have hT := hTW (InputRead.program { R0 with interps := is })
+    exact no_input_solution_of_false hO hT hT.admitsConsts (R := { R0 with interps := is })
+      (arm_isSome h)
   rcases isSome_orElse h with h | h
   · exact Inox.LamInput.no_input_solution_lamExt hO hEC (R := { R0 with interps := is }) (arm_isSome h)
   rcases isSome_orElse h with h | h

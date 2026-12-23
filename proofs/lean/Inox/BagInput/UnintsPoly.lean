@@ -44,8 +44,8 @@ def unintsAtCheckP (C : Coverage) (R0 : InputRead) : Bool :=
 types of the elements of their entries. -/
 def InterpsEncodableP (C : Coverage) (R0 : InputRead) : Prop :=
   ∀ f is ks k, (f, is, ks, k) ∈ C.sig.unint → ∀ xs T, unintTyAt R0 f = some (xs, T) →
-    ∃ ps b gt, lookup_interpretation R0.interps f (is.map (elemsAt C)) =
-        .Ok (.Interpretation f (is.map (elemsAt C)) ps b) ∧
+    ∃ ps pts r b gt, lookup_interpretation R0.interps f (is.map (elemsAt C)) =
+        .Ok (.Interpretation f (is.map (elemsAt C)) ps pts r b) ∧
       InterpEncodable C R0 (tyAtElems C xs T is) ps b gt
 
 /-- The interpretation of the uninterpreted function `f` at the elements `is` in the encoded input:
@@ -53,8 +53,10 @@ at the encodings of the types of the elements, what the encoder makes of its int
 input. -/
 noncomputable def encInterpAt (C : Coverage) (R0 : InputRead) (f : Id) (is : List Nat) : Option Interpretation :=
   match lookup_interpretation R0.interps f (is.map (elemsAt C)), unintTyAt R0 f with
-  | .Ok (.Interpretation _ _ ps b), some (xs, T) =>
+  | .Ok (.Interpretation _ _ ps _ _ b), some (xs, T) =>
     some (.Interpretation f (is.map fun i => encTy C.names (elemsAt C i)) ps
+      (encTys C.names (erase_all (paramTysOf (tyAtElems C xs T is))))
+      (encTy C.names (erase (resTyOf (tyAtElems C xs T is))))
       (enc C.names (K_of C) R0.program (interpInsts C R0 (tyAtElems C xs T is) ps b) []
         (interpCtx (tyAtElems C xs T is) ps) b))
   | _, _ => none
@@ -79,8 +81,8 @@ the checks hold, the interpretations of the input at the types of the elements a
 (`InterpsEncodableP`), and the encoded program `P` interprets the functions as `encInterpAt`. -/
 theorem unints_sigOf_poly (hFA : FitAll C R0) (hc : unintsAtCheckP C R0 = true)
     (hE : InterpsEncodableP C R0) {P : Program}
-    (hP : ∀ f is ps b', (∃ u ∈ C.sig.unint, u.1 = f ∧ u.2.1 = is) →
-      encInterpAt C R0 f is = some (.Interpretation f (is.map fun i => encTy C.names (elemsAt C i)) ps b') →
+    (hP : ∀ f is ps pts r b', (∃ u ∈ C.sig.unint, u.1 = f ∧ u.2.1 = is) →
+      encInterpAt C R0 f is = some (.Interpretation f (is.map fun i => encTy C.names (elemsAt C i)) ps pts r b') →
       InterpIn f (is.map fun i => encTy C.names (elemsAt C i)) ps b' P) :
     UnintsAt C R0.program P (elemsAt C) := by
   intro f is ks k hu
@@ -97,7 +99,7 @@ theorem unints_sigOf_poly (hFA : FitAll C R0) (hc : unintsAtCheckP C R0 = true)
       obtain ⟨hks', hk'⟩ := hck
       cases kindsEq_eq hks'
       cases kindEq_eq hk'
-      obtain ⟨ps, b, gt, hl, hE⟩ := hE f is ks k hm xs T hT
+      obtain ⟨ps, pts, r, b, gt, hl, hE⟩ := hE f is ks k hm xs T hT
       obtain ⟨hgt, -, hty, hg, hbo⟩ := interpInsts_spec hE
       have hF := hFA _ hgt
       have he := enc_encodes_ctx hF hty hg hbo
@@ -110,8 +112,9 @@ theorem unints_sigOf_poly (hFA : FitAll C R0) (hc : unintsAtCheckP C R0 = true)
       rw [hΓ] at he
       refine ⟨teOf C, ps, b,
         enc C.names (K_of C) R0.program (interpInsts C R0 (tyAtElems C xs T is) ps b) []
-          (interpCtx (tyAtElems C xs T is) ps) b, hl,
-        hP f is ps _ ⟨_, hm, rfl, rfl⟩ (by simp only [encInterpAt, hl, hT]), ?_, ?_⟩
+          (interpCtx (tyAtElems C xs T is) ps) b, ⟨_, _, hl⟩,
+        hP f is ps (encTys C.names (erase_all (paramTysOf (tyAtElems C xs T is))))
+          (encTy C.names (erase (resTyOf (tyAtElems C xs T is)))) _ ⟨_, hm, rfl, rfl⟩ (by simp only [encInterpAt, hl, hT]), ?_, ?_⟩
       · have hfl' : (sigOf C).flat f is = false := by
           simpa [sigOf, CSig.sig] using hfl
         rw [hfl']
