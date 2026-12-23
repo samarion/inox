@@ -718,7 +718,10 @@ def ExprOk (N : Names) (c : Ctx) : Expr → Prop
   | .Times a b => ExprOk N c a ∧ ExprOk N c b ∧
     (timesHead N a = some "bvmul" → isProduct N "bvmul" a = false ∧ isProduct N "bvmul" b = false) ∧
     (timesHead N a = some "*" → isProduct N "bvmul" a = false ∧ isProduct N "bvmul" b = false)
-  | .Minus a b | .Division a b | .Remainder a b | .Modulo a b | .LessThan a b | .GreaterThan a b
+  -- a division whose operands don't print as numerals, which the reader reads as a fraction
+  | .Division a b => ExprOk N c a ∧ ExprOk N c b ∧
+    ∀ sa sb, printExpr N a = some sa → printExpr N b = some sb → fracOf sa sb = none
+  | .Minus a b | .Remainder a b | .Modulo a b | .LessThan a b | .GreaterThan a b
   | .LessEquals a b | .GreaterEquals a b | .BVAnd a b | .BVOr a b | .BVXor a b | .BVShiftLeft a b
   | .BVAShiftRight a b | .BVLShiftRight a b => ExprOk N c a ∧ ExprOk N c b
   | .UMinus a | .BVNot a | .BVUnsignedToSigned a | .BVSignedToUnsigned a => ExprOk N c a
