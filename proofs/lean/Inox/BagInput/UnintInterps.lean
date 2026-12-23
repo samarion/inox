@@ -296,8 +296,7 @@ theorem interpsEncodable_of (hO : O.Sound) (h : coverCheck L C R0 Re = true)
 
 /-- What `Funs` assumes of the uninterpreted functions of the coverage, with the encoded
 interpretations. -/
-theorem unintsAt_of (hO : O.Sound) (hTW : O.Answered) (hok : C.Ok) (h : coverCheck L C R0 Re = true)
-    (hi : Re.interps = allInterps C R0 Re) (hc : sigOfCheck C = true)
+theorem unintsAt_of (hO : O.Sound) (h : coverCheck L C R0 Re = true) (hi : Re.interps = allInterps C R0 Re)
     (hfit : FitAll C R0 ∧ fitBase C R0 = true) (hpl : plainCheck C.names R0 = true) (har : sortArityCheck C R0 = true)
     (hdc : declCheck R0 = true) (hUD : UnintDecl C R0)
     (hb : bagsCheck C.names L.inv L.bi L.eq L.b1 L.b2 Re.program = true)
@@ -354,7 +353,7 @@ theorem allInterps_typed (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
     InputRead.InterpsTyped (varOracle O C R0 Re Ls) Re := by
   have hO1 : (varOracle O C R0 Re Ls).Sound := encOracle_sound hO hTW hR hne
   have hT1 : (varOracle O C R0 Re Ls).Answered := encOracle_answered hO hTW hR hne
-  have hU := unintsAt_of hO hTW hok h hi hc hfit hpl har hdc hUD hb hpf hef hck hit hL
+  have hU := unintsAt_of hO h hi hfit hpl har hdc hUD hb hpf hef hck hit hL
   have hi' := allInterps_merges hi
   have hcov := tysAt_cover hO1 hT1 hok h hi' hc
   have hty1 : ∀ env v t, (varOracle O C R0 Re Ls).has_type R0.program env v t = O.has_type R0.program env v t :=

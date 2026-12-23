@@ -152,7 +152,7 @@ theorem mem_param_ids_of : ∀ {ctx : List Param} {x : Id} {T : Ty}, Param.Param
 theorem entryTys_length (s : List Param) : ∀ ctx : List Param,
     (param_ids ctx).length = (erase_all (subst_params s ctx)).length
   | [] => rfl
-  | .Param _ _ :: ctx => by simp [param_ids, subst_params, erase_all, entryTys_length s ctx]
+  | .Param _ _ :: ctx => by simp [param_ids, subst_params, entryTys_length s ctx]
 
 /-! ## The encoded closures check -/
 
@@ -187,13 +187,13 @@ theorem qLt_qLD (hO : O.Sound)
         obtain ⟨v', hv', hq⟩ := hQv x v t h2 h3
         obtain ⟨T, hT, rfl⟩ := ctx_type_entry _ h3
         obtain ⟨g, hok, hfo, hcg⟩ := hq (by
-          rw [erase_erase]
+          rw [erase_erase, erase_erase]
           exact declared_erase _ _ (declared_subst (fun y w hy => ctxDeclared_params hds y w hy) _
             (declared_mem hLd hT)))
         refine ⟨g, hok, hfo, fun v1 t1 h2' h3' => ?_⟩
         rw [h2] at h2'; cases h2'
         rw [h3] at h3'; cases h3'
-        exact ⟨v', hv', by rw [erase_erase] at hcg; exact hcg⟩
+        exact ⟨v', hv', by simpa only [erase_erase] using hcg⟩
       · exact ⟨[], by simp [instances_ok], fun _ _ _ _ h => by simp at h,
           fun v t h2 h3 => absurd ⟨v, t, h2, h3⟩ hx⟩)
   refine ⟨ge ++ gc, instances_ok_append hge hokc (funsOk_of_ok hge),

@@ -1085,7 +1085,7 @@ theorem admissible_merge {fs : List FunDef} {cs : List Constructor} {ss : List A
     env_subst, subst_types, param_types, mergeParams, subst_type, hKs,
     hVs, type_of, mergeBody, zip_params, erase_all, append_params,
     ctx_type, erase_type, param_ids, Ne.symm hma, Ne.symm hmb, Ne.symm hab, pure_expr, reads_declared,
-    declared_type, hKd, hVd, captured_typed, no_type_bindings, hfo]
+    program_sorts, declared_type, hKd, hVd, captured_typed, no_type_bindings, hfo]
   exact .inl ⟨⟨[], by simp [ctx_bound, ctx_covers, declared_params]⟩, by simp [is_type]⟩
 
 /-- The values of the types of the parameters of the function of merges, position by position. -/
@@ -1834,7 +1834,7 @@ end
 theorem same_arity_of_length : ∀ {xs : List Id} {ts : List Ty}, xs.length = ts.length →
     same_arity xs ts = true
   | [], [], _ => rfl
-  | _ :: _, _ :: _, h => same_arity_of_length (Nat.succ.inj h)
+  | _ :: xs, _ :: ts, h => same_arity_of_length (xs := xs) (ts := ts) (by simpa using h)
   | [], _ :: _, h | _ :: _, [], h => by simp at h
 
 mutual
