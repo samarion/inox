@@ -331,7 +331,7 @@ theorem lowerQuant_true {n : Nat} {Γ : Id → Option (Expr × LK)} {env env' : 
     (hg : ftruth noGraph O Ps fuel env (.Forall ps g) = .Ok true) :
     ∃ m : Int, ∀ f : Int, m ≤ f → ftruth G O P f env' q = .Ok true := by
   unfold lowerQuant at h
-  rcases Option.or_eq_some_iff.mp h with h | ⟨-, h⟩
+  rcases or_some_cases h with h | h
   · rcases Option.or_eq_some_iff.mp h with h | ⟨-, h⟩
     · exact hCS.1 _ _ (lowerForall_lowers h) (by simp [Inox.FMono.propForm]) fuel hg
     · unfold lowerForallD at h
@@ -571,7 +571,7 @@ theorem callRc_sound (hO : O.Sound) (hpf : S.isPartial = false → partialFns Ps
   intro f tps es ps qs b tparams xs q hf ht hθ h fuel he
   obtain ⟨E, m, hb, hCS', hDR, hL'⟩ := hIn f tps es ps qs b tparams fuel hf ht hθ he
   unfold callRc at h
-  rcases Option.or_eq_some_iff.mp h with h | ⟨-, h⟩
+  rcases or_some_cases h with h | h
   · unfold lowerForallD at h
     split at h
     · next hnr =>
