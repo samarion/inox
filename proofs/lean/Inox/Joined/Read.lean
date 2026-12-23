@@ -5231,7 +5231,9 @@ def compSort (s : Sexp) : Bool :=
 /-- Whether the function `f` is one of the program that the input is read as: the definitions
 `definitions` of the input call it, or it is an uninterpreted function whose result is refined, as
 the calls of a variable of function values say nothing of the refinement, or one that takes or gives
-function values, sets, maps or tuples, as the variables of function values that are read don't. -/
+function values, sets, maps or tuples, as the variables of function values that are read don't. One
+with type parameters is none of these: its interpretation isn't linked, so that it is only read as a
+variable of its type. -/
 def calledIn (definitions : List Sexp) (f : String) : Bool :=
   let rec mentions (f : String) : Nat → Sexp → Bool
     | 0, _ => true
@@ -5241,8 +5243,7 @@ def calledIn (definitions : List Sexp) (f : String) : Bool :=
     | .expr (.atom "!" :: _) => true
     | _ => false
   definitions.any fun d => match d with
-    | .expr [.atom "declare-fun", .atom g, .expr ps@(_ :: _), ret]
-    | .expr [.atom "declare-fun", .expr [.atom "par", _, .expr [.atom g, .expr ps@(_ :: _), ret]]] =>
+    | .expr [.atom "declare-fun", .atom g, .expr ps@(_ :: _), ret] =>
       g == f && (refined ret || (ret :: ps).any compSort)
     | .expr (.atom "declare-fun" :: _) => false
     | d => mentions f 1000 d
