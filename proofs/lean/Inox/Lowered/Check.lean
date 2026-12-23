@@ -254,7 +254,7 @@ theorem base_sound {G : Graph} [G.Reads] [G.Unfolds] {S : LSig} [S.Applies Gs] [
       elFields := hC.elFields, eqCl := hC.eqCl, clFields := hC.clFields,
       quotF := hC.quotF, partialP := hC.partialP, totalP := hC.totalP, noInv := hC.noInv,
       tctor := hC.tctor, shapes := hC.shapes }
-  have (fun f o g ks k h hn => .inl (hRb f o g ks k h hn)) : RefsOk Gs G O Ps C Cd S.base CT :=
+  have hRb : RefsOk Gs G O Ps C Cd S.base CT :=
     ⟨fun f θ xs r pred h => by simp [LSig.uref, LSig.base] at h, hUnG⟩
   have hMb : MapsOk G O P S.base :=
     ⟨fun g kk h => by simp [LSig.base] at h, fun g h => by simp [LSig.base] at h,
@@ -264,10 +264,10 @@ theorem base_sound {G : Graph} [G.Reads] [G.Unfolds] {S : LSig} [S.Applies Gs] [
   swap
   · have hl := (lowers_sound S.base n).1 _ _ _ _ h
     rw [show LK.any = propK e by simp [propK, hp]] at hl
-    exact lowers_truth (S := S.base) (Θ := []) hO hTW hF hCb hG hSrc hApp hUn hUnT hGF
+    exact lowers_truth (S := S.base) (Θ := []) hO hTW hF hCb (fun f o g ks k h hn => .inl (hG f o g ks k h hn)) hSrc hApp hUn hUnT hGF
       ⟨hLamC.lam, hLamC.typ, hLamC.bool⟩ hInl hRb hMb (fun h => absurd rfl h) hPS
       (by rw [LSig.at_self S.base rfl]; exact hl) hE (tyOk_nil _ _) hr
-  obtain ⟨hk, v', rv, B', -, e2⟩ := lowers_eval0T (S := S.base) hO hTW hF hCb hG hSrc
+  obtain ⟨hk, v', rv, B', -, e2⟩ := lowers_eval0T (S := S.base) hO hTW hF hCb (fun f o g ks k h hn => .inl (hG f o g ks k h hn)) hSrc
     hApp hUn hUnT hGF ⟨hLamC.lam, hLamC.typ, hLamC.bool⟩ hInl hRb hMb (fun h => absurd rfl h) hPS fuel.toNat
     ((lowers_sound _ n).1 _ _ _ _ h) B env env' hE (tyOk_nil _ _) fuel (Int.self_le_toNat fuel) v hv
   exact ⟨hk, v', rv, max fuel B', fun f hf => e2 f hf⟩

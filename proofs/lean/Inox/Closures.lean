@@ -6756,6 +6756,7 @@ theorem ruleV0_sound {fns : List FunDef}
           subst hsp hfe0
           have hNo := hfe rfl
           have hC := Inox.SameValues.codeOk_noExt hO hR hTW (noExt_of_funEq hNo)
+            (fun c _ h => by rw [hEq c] at h; cases h)
           rcases hc with ⟨_, hc⟩ | ⟨_, hc⟩
           · exact refinesG_of (callSimCheck_refinesX hO hC hNo hP hc)
           · exact refinesG_of (letSimCheck_refinesX hO hC hNo hc)
