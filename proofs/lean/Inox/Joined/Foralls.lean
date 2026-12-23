@@ -2660,7 +2660,7 @@ theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
           have hw0 := hw (max fu 0) (le_max_left _ _)
           obtain ⟨_, _, r1, N1, e1⟩ :=
             lowers_eval0N hO hTW hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS
-              hS0 (max fu 0).toNat (.weaken (k' := .any) ((lowers_sound _ 1000).1 _ _ _ _ hg) rfl) B _ env' hE1
+              hS0 (max fu 0).toNat (.weaken (k' := .any) ((lowers_sound _ 1000).1 _ _ _ _ hg) rfl) B _ env' hE1 (by envty)
               (max fu 0) (Int.self_le_toNat _) _ hw0
           rw [any_prim r1 rfl] at e1
           have hg1 : ∀ f, N1 ≤ f → feval_boolA (asmC G O P) G O P f env' g = .Ok c :=
@@ -2680,7 +2680,7 @@ theorem true_sound {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO : O.
               (instSk_ns hC hsafe (by
                 rintro rfl hpf tys vars bs heq hbs ⟨m, hm⟩
                 cases heq
-                exact hNS rfl hpf ((let ⟨_, h⟩ := (true_stuck hO hTW hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS hS0 hpf n _ _ body _ m
+                exact hNS rfl hpf ((let ⟨_, h⟩ := (true_stuck hO hTW hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS hS0 hpf n _ _ body _ m (by envty)
                   (envOk_uwctx (ω := ω) (ps := [Param.Param x (.ADTType s Ts)]) hE
                     (by simpa [param_ids] using hbs) hn1) hb hm)
                   implies_stuck hO hg1 h))))
