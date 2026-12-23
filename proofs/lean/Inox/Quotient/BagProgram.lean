@@ -23,7 +23,7 @@ abbrev B (t : Ty) : Ty := .ADTType "Bag" [t]
 abbrev Tr (t : Ty) : Ty := .ADTType "BagTree" [t]
 def v (x : Id) : Expr := .Variable x
 def sel (x f : Id) : Expr := .ADTSelector (.Variable x) f
-def tget (t : Ty) (a x : Expr) : Expr := .FunctionInvocation "treeGet" [t] [a, x]
+def tget (t : Ty) (a x : Expr) : Expr := .FunctionInvocation "treeGet" [t] [x, a]
 def tsame (a b c : Expr) : Expr := .FunctionInvocation "sameOn" [T] [a, b, c]
 
 /-- The bodies of the functions of bags. -/
@@ -59,7 +59,7 @@ def squareBody : Expr := .Times (v "x") (v "x")
 /-- The functions, the constructors and the sorts of the encoder of bags. -/
 def bagFuns : List FunDef :=
   [.FunDef "get" ["T"] ["bag", "x"] [B T, T] .IntegerType (tget T (sel "bag" "tree") (v "x")),
-    .FunDef "treeGet" ["T"] ["t", "x"] [Tr T, T] .IntegerType treeGetBody,
+    .FunDef "treeGet" ["T"] ["x", "t"] [T, Tr T] .IntegerType treeGetBody,
     .FunDef "sameOn" ["T"] ["keys", "b1", "b2"] [Tr T, Tr T, Tr T] .BooleanType sameBody,
     .FunDef "equals" ["T"] ["b1", "b2"] [Tr T, Tr T] equalsType
       (.And [tsame (v "b1") (v "b1") (v "b2"), tsame (v "b2") (v "b1") (v "b2")]),
@@ -116,7 +116,7 @@ def decls : Decls where
   cmpS := ["Bag", "BagTree", "Z"]
   sigs := Bag.sigs names "equals" "inv" Z (.adt "Z" []) ++
     [⟨"square", [], [.rep "eqv" []], .int, true⟩, ⟨"square", [], [.int], .int, false⟩,
-      ⟨"get", [Z], [shB, shZ], .int, false⟩, ⟨"treeGet", [Z], [shT, shZ], .int, false⟩,
+      ⟨"get", [Z], [shB, shZ], .int, false⟩, ⟨"treeGet", [Z], [shZ, shT], .int, false⟩,
       ⟨"sameOn", [Z], [shT, shT, shT], .bool, false⟩, ⟨"inv", [Z], [shT], .bool, false⟩]
   claws := Bag.claws names "equals" Z (.adt "Z" [])
   cons := []

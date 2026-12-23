@@ -817,11 +817,11 @@ theorem truths_forall {A : List Value → Asm} (hl : ∀ xs, FLocal.ALocal (A xs
   rcases h with ⟨rfl, xs, hw, hx, m, hm⟩ | ⟨rfl, h⟩
   · obtain ⟨b1, b2, b3⟩ := hD.bnd (xs := xs) hB ht he
     exact (asmC_false_iff hO).2 ⟨xs, b1.1 hw, b2.symm.trans hx, inst (b3 fun _ => hx) hm⟩
-  · refine (asmC_true_iff hO).2 fun xs hx => ?_
+  · refine (asmC_true_iff hO).2 fun xs hx _ => ?_
     obtain ⟨b1, b2, b3⟩ := hD.bnd (xs := xs) hB ht he
     have hx' : O.WFC (typedQ P (.Env tys vs) ps xs) → typedA O P (.Env tys vs) ps xs = true :=
       fun hw => b2.trans (hx (b1.1 hw))
-    obtain ⟨m, hm⟩ := h xs hx'
+    obtain ⟨m, hm⟩ := h xs hx' fun hp => absurd hp (by simp [hD.total hB])
     exact inst (b3 hx') hm
 
 /-- The classes of the quantifiers at each depth have the same truth in related environments, where

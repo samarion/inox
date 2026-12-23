@@ -686,7 +686,7 @@ theorem lamCode_failsIn_link [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O
   refine ⟨vs', bs', ⟨hvs, rfl, hbs'⟩, ?_⟩
   obtain ⟨us, hH, hVk⟩ := lamArgs_back (K := (L.sig R).cmap) (Cd := CodeTy O R L)
     (C := codesT O R.program (linkCd O R.program)) (CT := linkCT O (linkCd O R.program) R L) hargs
-    (List.forall₂_map_right_iff.mpr hvs)
+    (fun _ _ _ _ _ _ _ => ⟨rfl, trivial⟩) (List.forall₂_map_right_iff.mpr hvs)
   obtain ⟨gg, hgg, hiff⟩ := answer_iff hO hD hTW classCd_link.1 hG hL.sim (defines_srcFun R)
     (defines_qryFun hEB) hl hA hr hlen hj hB hcd hbb hb2 (envOk_caps hcap) hH hVk hbs'
   rw [← hij] at hiff

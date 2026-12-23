@@ -21,10 +21,12 @@ def notColl : Ty → Bool
   | .SetType _ | .BagType _ | .MapType _ _ => false
   | _ => true
 
-/-- The erased types `N` hold the types of the components of their tuples and of the fields of their
-constructors. -/
+/-- The erased types `N` hold the types of the components of their tuples, of the elements of their
+sets, of the keys and the values of their maps and of the fields of their constructors. -/
 structure ClosedTys (cs : List Constructor) (ss : List ADTSort) (N : Ty → Prop) : Prop where
   tuple : ∀ {ts : List Ty}, N (.TupleType ts) → ∀ t ∈ ts, N t
+  set : ∀ {t : Ty}, N (.SetType t) → N t
+  map : ∀ {t u : Ty}, N (.MapType t u) → N t ∧ N u
   adt : ∀ {s c : Id} {tps Fs : List Ty}, N (.ADTType s tps) → ctorTys cs ss s tps c = some Fs →
     ∀ F ∈ erase_all Fs, N F
 
