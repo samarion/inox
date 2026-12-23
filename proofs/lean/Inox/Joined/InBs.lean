@@ -183,10 +183,20 @@ theorem typFnsCheck_inBs : typFnsCheck R r (L.withInBs bs) = typFnsCheck R r L :
   rw [h]
   rfl
 
+theorem classOk_inBs : (L.withInBs bs).classOk R = L.classOk R := rfl
+
+theorem injTy_inBs : (L.withInBs bs).injTy R r = L.injTy R r := by
+  funext k U T'
+  unfold Link.injTy
+  simp only [sig_inBs, classOk_inBs]
+  rfl
+
+theorem ansTy_inBs : (L.withInBs bs).ansTy R r = L.ansTy R r := rfl
+
 theorem witFOk_inBs : witFOk R r (L.withInBs bs) = witFOk R r L := by
   funext w
   unfold witFOk
-  simp only [sig_inBs, ctx_inBs, ds_inBs]
+  simp only [injTy_inBs, ansTy_inBs, sig_inBs, ctx_inBs]
   rfl
 
 theorem codeLow_inBs : codeLow R r (L.withInBs bs) = codeLow R r L := by
@@ -198,7 +208,7 @@ theorem codeLow_inBs : codeLow R r (L.withInBs bs) = codeLow R r L := by
 theorem witCOk_inBs : witCOk R r (L.withInBs bs) = witCOk R r L := by
   funext w
   unfold witCOk
-  simp only [sig_inBs, ctx_inBs, ds_inBs, codeLow_inBs]
+  simp only [injTy_inBs, ansTy_inBs, sig_inBs, ctx_inBs, codeLow_inBs]
   rfl
 
 theorem witsAt_inBs : witsAt R r (L.withInBs bs) = witsAt R r L := by

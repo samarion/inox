@@ -13191,9 +13191,54 @@ theorem vk_fn_code {O : Oracle} {R : InputRead} {L : Link} (hCC : ClassCd O R.pr
       exact mkClo_inj he
   rw [hqs, he]
 
+theorem ansTy_spec {L : Link} {R : InputRead} {r : TermSteps} {U T' : Ty}
+    (h : L.ansTy R r U T' = true) :
+    resOk (dataOf r) L.μ L.τ L.τs (L.ds R) R.fo U T' = true ∨
+      (∃ Ts1 U1, U = .FunctionType Ts1 U1) ∧ T' = .IntegerType ∧ fnRes L.fg U = none := by
+  simp only [Link.ansTy, Bool.or_eq_true, Bool.and_eq_true, Option.isNone_iff_eq_none] at h
+  refine h.imp id fun ⟨⟨h1, h2⟩, h3⟩ => ?_
+  cases U <;> cases T' <;> simp at h1 h2; exact ⟨⟨_, _, rfl⟩, rfl, h3⟩
+
+/-- The values that the graph answers are of the type that `Link.ansTy` allows. -/
+theorem appGraph_ans {O : Oracle} {R : InputRead} {L : Link} {C : Codes} {r : TermSteps}
+    (hF : FoData (dataOf r))
+    (hdm : dataMapOk R.ctors R.sorts (L.sig R).cmap (dataOf r) L.μ = true)
+    (hrm : richMapOk R.ctors R.sorts (L.sig R).ctors (dataOf r) L.τ L.τs L.μ L.kd = true)
+    (hrf : richMapOk R.ctors R.sorts (L.sig R).ctors (dataOf r) L.τ L.τs L.μ L.kf = true)
+    {h : Id} {Ts : List Ty} {U T' : Ty} (hT : L.appTy R h = some (.FunctionType Ts U))
+    (hr : L.ansTy R r U T' = true) (gg : List Value → Result Value) (vs : List Value) (v : Value)
+    (hg : appGraph cd O R L C (dataOf r) h = some gg) (hv : gg vs = .Ok v) :
+    HasV (dataOf r) v T' := by
+  have hr := ansTy_spec hr
+  rw [appGraph_app hT (hr.elim fnRes_resOk (·.2.2)), Option.some.injEq] at hg
+  subst hg
+  rcases hr with hr | ⟨⟨Ts1, U1, rfl⟩, rfl, -⟩
+  · exact appFun_ty hdm hF (dataHasV_link hdm hF hrm) (lowHasV_link hF hrf) hr vs v hv
+  · obtain ⟨i, rfl⟩ := appFun_fn vs v hv
+    simp [HasV]
+
+/-- Results that `Link.injTy` takes are of one class where they are lowered to one SMT value. -/
+theorem injTy_resInj {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) {R : InputRead}
+    (hTW : O.TypingWF R.program) (hC : ClassCodes O R.program cd)
+    {r : TermSteps} {L : Link} {Pq : Program} (hD : DataOk (dataOf r)) (hPD : ProgData (dataOf r) Pq)
+    (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' →
+      (L.sig R).cmap d tps' = some c' → c = d)
+    (hKp : KeepsEq O R.program Pq (L.sig R).kinds (CodeTy O R L) (L.sig R).cmap
+      (codesT O R.program cd) (linkCT O cd R L) (L.sig R).eqSorts (L.sig R).clSorts)
+    {k : LK} {U T' : Ty} (h : L.injTy R r k U T' = true) :
+    ResInj O R.program (L.sig R).cmap (L.sig R).kinds (codesT O R.program cd) (CodeTy O R L)
+      (linkCT O cd R L) (dataOf r) k U (HasV (dataOf r) · T') := by
+  simp only [Link.injTy, Bool.and_eq_true, Bool.or_eq_true] at h
+  have hT' := eqTy_of_check hD h.1.2
+  have hE : IsExt R.program := by simp [IsExt, InputRead.program, h.1.1]
+  rcases h.2 with ⟨hk, hU⟩ | ⟨hS, hk⟩
+  · exact resInj_eqK hO hTW hEC hE hD hPD (eqK_link hO hKp _ hk) hU hT'
+  · intro a c x y _ _ ta tc vx vy tx ty he
+    exact classOk_csame hK hC hS hk ta tc vx vy ((trV_canonD_eq hD hT' tx ty).1 he)
+
 /-- A witness of `witFOk` is one at the values that the link gives the variables of the query,
 where those of the input are where the expressions of `Link.dw` differ. -/
-theorem witFOk_sound {O : Oracle} (hO : O.Sound) {R : InputRead}
+theorem witFOk_sound {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) {R : InputRead}
     (hTW : O.TypingWF R.program) (hCC : ClassCd O R.program cd) {r : TermSteps} {L : Link} [PerLink O R L]
     {Pq : Program} (hD : DataOk (dataOf r)) (hF : FoData (dataOf r)) (hPD : ProgData (dataOf r) Pq)
     (hdm : dataMapOk R.ctors R.sorts (L.sig R).cmap (dataOf r) L.μ = true)
@@ -13236,7 +13281,7 @@ theorem witFOk_sound {O : Oracle} (hO : O.Sound) {R : InputRead}
   · cases h
   next ks k Ts U ha hT =>
   simp only [Bool.and_eq_true, beq_iff_eq, List.any_eq_true, sideLow] at h
-  obtain ⟨⟨⟨⟨hE, hU⟩, hr⟩, hargs⟩, ⟨f1, f2, ys, Tw⟩, hm, ⟨⟨hys, hTw⟩, ⟨hy1, hc1⟩, hl1⟩, ⟨hy2, hc2⟩, hl2⟩ := h
+  obtain ⟨⟨⟨hinj, hr⟩, hargs⟩, ⟨f1, f2, ys, Tw⟩, hm, ⟨⟨hys, hTw⟩, ⟨hy1, hc1⟩, hl1⟩, ⟨hy2, hc2⟩, hl2⟩ := h
   simp only at hys hTw hl1 hl2 hc1 hc2
   subst hys
   obtain ⟨fl, fv, gv, xs, hf, hg, hxs, hd⟩ := hdw _ hm
@@ -13253,15 +13298,13 @@ theorem witFOk_sound {O : Oracle} (hO : O.Sound) {R : InputRead}
   have hgc := hclo hgk
   obtain ⟨xs', hxs', hlen, hxk, hxv⟩ := witArgsOk_spec hEnv hargs hxs
   -- the values that the graph answers are of the type of the results of the query
-  have hret : ∀ {h : Id} {Ts : List Ty} {U : Ty}, L.appTy R h = some (.FunctionType Ts U) →
-      resOk (dataOf r) L.μ L.τ L.τs (L.ds R) R.fo U w.2.1.ret = true → ∀ gg vs v,
-      appGraph cd O R L (codesT O R.program cd) (dataOf r) h = some gg → gg vs = .Ok v →
-      HasV (dataOf r) v w.2.1.ret := by
-    intro h Ts U hT hr gg vs v hg hv
-    simp only [appGraph, hT, fnRes_resOk hr, wrapF, Option.some.injEq] at hg
-    subst hg
-    exact appFun_ty hdm hF (dataHasV_link hdm hF hrm) (lowHasV_link hF hrf) hr vs v hv
+  have hret := appGraph_ans hF hdm hrm hrf (C := codesT O R.program cd) (cd := cd) (O := O) hT hr
   refine ⟨fv', gv', xs', hfl', hgl', List.forall₂_map_left_iff.mp hxs', fun hne => ?_⟩
+  -- the results are of the type of the graph
+  replace hd := hd.imp_left fun ⟨Ts0, U0, h0, h⟩ => by
+    rw [Inox.Lowered.tyEq_eq _ _ _ hTw] at h0
+    simp only [erase, Ty.FunctionType.injEq] at h0
+    exact h0.2 ▸ h
   -- function values of one class have one code, so that their closures are equal
   replace hd := hd.resolve_right fun hc => hne <| by
     have he : cd (L.dTy R g) fv = cd (L.dTy R g) gv := hcd <| by
@@ -13269,15 +13312,15 @@ theorem witFOk_sound {O : Oracle} (hO : O.Sound) {R : InputRead}
       exact hc
     rw [vk_fn_code hCC hfc hfv hfq (hS.2.1 hy1 hfl'), vk_fn_code hCC hgc hgv hgq (hS.2.1 hy2 hgl'), he]
   have hA := appsBoth_link hO hTW hCC hdm hψ hψr hgt hwa hC.ctorInj (dataFo_link L R) ha
-  exact witF_apps hO hD hPD hA hA (eqK_link hO hKp _ hE)
-      (eqTy_of_check hD hU) (hret hT hr) (hret hT hr) rfl rfl hfc hgc hfk hgk hfv hgv
+  have hinj' := injTy_resInj hO hEC hTW hCC.1 hD hPD hC.ctorInj hKp hinj
+  exact witF_apps hA hA hinj' hret hret rfl rfl hfc hgc hfk hgk hfv hgv
       hlen hxk hxv hd
 
 /-- A witness of `witCOk` is one at the values that the link gives the variables of the query, where
 those of the input are where the expressions of `Link.dw` differ: the graph answers the call with the
 code of one of the two function values and not that with the other, or it answers both, as it does
 where functions are total, with different values. -/
-theorem witCOk_sound {O : Oracle} (hO : O.Sound) {R : InputRead}
+theorem witCOk_sound {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) {R : InputRead}
     (hTW : O.TypingWF R.program) (hCC : ClassCd O R.program cd) {r : TermSteps} {L : Link} [PerLink O R L]
     {Pq : Program} (hD : DataOk (dataOf r)) (hF : FoData (dataOf r)) (hPD : ProgData (dataOf r) Pq)
     (hdm : dataMapOk R.ctors R.sorts (L.sig R).cmap (dataOf r) L.μ = true)
@@ -13312,7 +13355,7 @@ theorem witCOk_sound {O : Oracle} (hO : O.Sound) {R : InputRead}
   · cases h
   next ks k Ts U ha hT =>
   simp only [Bool.and_eq_true, beq_iff_eq, List.any_eq_true] at h
-  obtain ⟨⟨⟨⟨hE, hU⟩, hr⟩, hargs⟩, ⟨f1, f2, ys, Tw⟩, hm, ⟨⟨hys, hTw⟩, hl1⟩, hl2⟩ := h
+  obtain ⟨⟨⟨hinj, hr⟩, hargs⟩, ⟨f1, f2, ys, Tw⟩, hm, ⟨⟨hys, hTw⟩, hl1⟩, hl2⟩ := h
   simp only at hys hTw hl1 hl2
   subst hys
   obtain ⟨fl, fv, gv, xs, hf, hg, hxs, hd⟩ := hdw _ hm
@@ -13322,6 +13365,11 @@ theorem witCOk_sound {O : Oracle} (hO : O.Sound) {R : InputRead}
   obtain ⟨gv', hgl', hgk, hgv, hgc⟩ := hS.2.2 hl2 fl gv hg
   obtain ⟨xs', hxs', -, hxk, hxv⟩ := witArgsOk_spec hEnv hargs hxs
   refine ⟨fv', gv', xs', hfl', hgl', List.forall₂_map_left_iff.mp hxs', fun hne => ?_⟩
+  -- the results are of the type of the graph
+  replace hd := hd.imp_left fun ⟨Ts0, U0, h0, h⟩ => by
+    rw [Inox.Lowered.tyEq_eq _ _ _ hTw] at h0
+    simp only [erase, Ty.FunctionType.injEq] at h0
+    exact h0.2 ▸ h
   -- function values of one class have one code
   replace hd := hd.resolve_right fun hc => hne <| by
     have he : cd (L.dTy R w.2.1.name) fv = cd (L.dTy R w.2.1.name) gv := hcd <| by
@@ -13329,15 +13377,11 @@ theorem witCOk_sound {O : Oracle} (hO : O.Sound) {R : InputRead}
       exact hc
     rw [hfc, hgc, he]
   -- the values that the graph answers are of the type of the results of the query
-  have hret : ∀ gg vs v, appGraph cd O R L (codesT O R.program cd) (dataOf r) w.2.1.name = some gg →
-      gg vs = .Ok v → HasV (dataOf r) v w.2.1.ret := by
-    intro gg vs v hg hv
-    simp only [appGraph, hT, fnRes_resOk hr, wrapF, Option.some.injEq] at hg
-    subst hg
-    exact appFun_ty hdm hF (dataHasV_link hdm hF hrm) (lowHasV_link hF hrf) hr vs v hv
-  exact witC_apps hO hD hPD
+  have hret := appGraph_ans hF hdm hrm hrf (C := codesT O R.program cd) (cd := cd) (O := O) hT hr
+  have hinj' := injTy_resInj hO hEC hTW hCC.1 hD hPD hC.ctorInj hKp hinj
+  exact witC_apps
     (appsBoth_link hO hTW hCC hdm hψ hψr hgt hwa hC.ctorInj (dataFo_link L R) ha)
-    (eqK_link hO hKp _ hE) (eqTy_of_check hD hU) hret hfk hgk hfv hgv hxk hxv hd
+    hinj' hret hfk hgk hfv hgv hxk hxv hd
 
 /-- A function that the graph answers is called with its answer. -/
 theorem fcall_of_graph {G : Graph} {O : Oracle} {P : Program} {f : Id}
@@ -16859,12 +16903,12 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
     simp only [witsAt, Bool.and_eq_true, List.all_eq_true] at hwL
     -- the witnesses whose definitions are steps
     have hwF : ∀ {w : WitF}, witFOk R r L w = true → _ := fun {w} h =>
-      witFOk_sound hO hTW hCC (dataOk_of_check (by
+      witFOk_sound hO hEC hTW hCC (dataOk_of_check (by
           simp only [sourceCheck, Bool.and_eq_true] at hsrc; exact hsrc.1.1.1.1))
         (foData_of_source hsrc) (progData_programWithR _ _ _ _ _) hdm hrm hrmF hψ hψr hgtc hwac hC hKp hEnvI
         (by rw [hLdw]; exact (hWI bs hbs).1) (fun h => chainCodeT_eq h) hSide0 h
     have hwC : ∀ {w : WitF}, witCOk R r L w = true → _ := fun {w} h =>
-      witCOk_sound hO hTW hCC (dataOk_of_check (by
+      witCOk_sound hO hEC hTW hCC (dataOk_of_check (by
           simp only [sourceCheck, Bool.and_eq_true] at hsrc; exact hsrc.1.1.1.1))
         (foData_of_source hsrc) (progData_programWithR _ _ _ _ _) hdm hrm hrmF hψ hψr hgtc hwac hC hKp hEnvI
         (by rw [hLdw]; exact (hWI bs hbs).1) (fun h => chainCodeT_eq h) hSide0 h
@@ -17398,7 +17442,7 @@ theorem witFOk_interps (R : InputRead) (is : List Interpretation) (r : TermSteps
     witFOk { R with interps := is } r L = witFOk R r L := by
   funext w
   unfold witFOk
-  simp only [sig_interps, ctx_interps, ds_interps]
+  simp only [Link.ansTy, sig_interps, ctx_interps, ds_interps]
   rfl
 
 theorem witCOk_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
