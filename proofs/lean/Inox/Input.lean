@@ -1272,7 +1272,7 @@ def coversSkip (R : Read) (cmp : Bool) (top : Ty) (skip : List Id) : Coverage ×
     let σ := tps.map (·, top)
     ((tps.map (fun _ => top) ++ bs.map (substTy σ)).mapM (E.of closed)).map (s, ·) }
   let own (T : Ty) (i : Nat) : Kind := match T with
-    | .TypeParameter _ => .elem i
+    | .TypeParameter a => .other a
     | _ => (E.of closed T).getD (.elem i)
   let E := { E with elems := elems.zipIdx.map fun (T, i) => own T i }
   let paramKind := (E.of closed top).getD (.other "")
