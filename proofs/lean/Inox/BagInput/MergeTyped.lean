@@ -2131,10 +2131,9 @@ contracts of `R` hold (`interpsTyped_of_merges`). -/
 def mergesOnlyCheck (wide : Ty → Bool) (R : InputRead) (is : List Interpretation) : Bool :=
   R.unintTys.all (fun (_, tparams, _) => !tparams.isEmpty) && mergesTypedCheck wide R is
 
-/-- `mergesOnlyCheck` of merges of primitive keys and values, where the functions of the input have
-no contracts to hold. -/
-def interpsTypedCheck (R : InputRead) (is : List Interpretation) : Bool :=
-  R.contracts.isEmpty && mergesOnlyCheck (fun _ => false) R is
+/-- `mergesOnlyCheck`, where the functions of the input have no contracts to hold. -/
+def interpsTypedCheck (wide : Ty → Bool) (R : InputRead) (is : List Interpretation) : Bool :=
+  R.contracts.isEmpty && mergesOnlyCheck wide R is
 
 theorem partialFns_program (R : InputRead) : partialFns R.program = !R.total := by
   unfold InputRead.program; cases R.total <;> rfl
@@ -2175,12 +2174,13 @@ theorem interpsTyped_of_merges (hO : O.Sound) {R : InputRead} {is : List Interpr
   simp at this
 
 theorem interpsTyped_of_check (hO : O.Sound) {R : InputRead} {is : List Interpretation}
-    (hadm : ∀ K V, keyTy K = true → keyTy V = true → MergeAdm O { R with interps := is }.program K V)
-    (h : interpsTypedCheck R is = true) :
+    {wide : Ty → Bool}
+    (hadm : ∀ K V, mergeKeyTy wide R.ctors R.sorts K = true → mergeValTy wide R.ctors R.sorts V = true →
+      MergeAdm O { R with interps := is }.program K V)
+    (h : interpsTypedCheck wide R is = true) :
     InputRead.InterpsTyped O { R with interps := is } := by
   simp only [interpsTypedCheck, Bool.and_eq_true, List.isEmpty_iff] at h
-  refine interpsTyped_of_merges hO (fun K V hK hV => hadm K V (by simpa [mergeKeyTy] using hK)
-    (by simpa [mergeValTy, mergeKeyTy] using hV)) h.2 fun c hm => ?_
+  refine interpsTyped_of_merges hO hadm h.2 fun c hm => ?_
   have hm : c ∈ R.contracts := hm
   rw [h.1] at hm; cases hm
 

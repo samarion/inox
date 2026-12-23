@@ -24,6 +24,38 @@ variable {O : Oracle} {L : BagLink} {C : Coverage} {R0 Re : InputRead}
 theorem paramTyOk_key {S : CSig} {t : Ty} (ht : keyTy t = true) : paramTyOk S t = true := by
   cases t <;> simp_all [keyTy, paramTyOk]
 
+/-- The types of keys and values of merges, other than primitive types and type parameters, that the
+check of functions of the input takes: plain first-order types of the input (`PlainTy.plainTy`,
+`FoTy`) that are their own encodings, mention no bag and whose sorts have the arities of the
+signature. -/
+def mergeWide (C : Coverage) (R0 : InputRead) (t : Ty) : Bool :=
+  tyBeq (encTy C.names t) t && noBag C.names t && paramTyOk C.sig t &&
+    PlainTy.plainTy R0.sorts (PlainTy.plainSorts R0.ctors R0.sorts) (fun _ => true) t &&
+    foTy R0.sorts (foSorts R0.ctors R0.sorts) t
+
+/-- What the merges at keys or values of a type of `mergeKeyTy (mergeWide C R0)` ask of the type. -/
+structure MergeFit (O : Oracle) (C : Coverage) (R0 : InputRead) (t : Ty) : Prop where
+  enc : encTy C.names t = t
+  noBag : noBag C.names t = true
+  param : paramTyOk C.sig t = true
+  erase : erase t = t
+  subst : subst_type [] t = t
+  key : ∃ ok D E, KeyEq O R0.program R0.ctors R0.sorts t ok D E
+  val : ∃ ok, ValEq O R0.program t ok
+
+theorem mergeFit_of (hO : O.Sound) {C : Coverage} {R0 : InputRead} {cs : List Constructor}
+    {ss : List ADTSort} {t : Ty} (h : mergeKeyTy (mergeWide C R0) cs ss t = true) :
+    MergeFit O C R0 t := by
+  simp only [mergeKeyTy, Bool.or_eq_true, Bool.and_eq_true] at h
+  rcases h with h | ⟨⟨h, -⟩, -⟩
+  · exact ⟨encTy_key h, noBag_key h, paramTyOk_key h, erase_key h, subst_type_key h,
+      ⟨_, _, _, keyEq_key hO h⟩, ⟨_, valEq_key hO h⟩⟩
+  · simp only [mergeWide, Bool.and_eq_true] at h
+    obtain ⟨⟨⟨⟨he, hn⟩, hp⟩, hpl⟩, hfo⟩ := h
+    exact ⟨tyBeq_eq _ _ he, hn, hp, PlainTy.erase_plain hpl, subst_plain hpl,
+      ⟨_, _, _, keyEq_plain hO (fs := R0.funs) (is := R0.interps) hpl hfo⟩,
+      ⟨_, valEq_plain hO (fs := R0.funs) (is := R0.interps) hpl hfo⟩⟩
+
 open Classical in
 /-- The oracle of the encoded input admits the merges of maps, which are functions of the input that
 encode to themselves. -/
@@ -32,7 +64,7 @@ theorem mergeAdm_encoded (hO : O.Sound) (hTW0 : O.TypingWF R0.program) (hTWF : O
     (hfc : fnsForwardCheck C = true) {O1 : Oracle}
     (ha : O1.admits Re.program = encAdmits O R0.program Re.program C.names (relAt O C R0 Re)
       (fun _ => veq O R0.program) (elemsAt C) (sigOf C) C.fnKinds Re.program)
-    {K V : Ty} (hK : keyTy K = true) (hV : keyTy V = true) : MergeAdm O1 Re.program K V := by
+    {K V : Ty} (hK : MergeFit O C R0 K) (hV : MergeFit O C R0 V) : MergeAdm O1 Re.program K V := by
   intro m a b hma hmb hab
   rw [ha]
   unfold encAdmits
@@ -40,14 +72,16 @@ theorem mergeAdm_encoded (hO : O.Sound) (hTW0 : O.TypingWF R0.program) (hTWF : O
   · next h =>
     obtain ⟨-, T, k, hm, e⟩ := h
     have hee : encTy C.names (mergeFnTy K V) = mergeFnTy K V := by
-      simp [mergeFnTy, encTy, encTys, encTy_key hK, encTy_key hV]
+      simp [mergeFnTy, encTy, encTys, hK.enc, hV.enc]
     have hnb : noBag C.names (mergeFnTy K V) = true := by
-      simp [mergeFnTy, noBag, noBags, noBag_key hK, noBag_key hV]
+      simp [mergeFnTy, noBag, noBags, hK.noBag, hV.noBag]
     have hG := hok.2.2.2.2.2
     simp only [Inox.Input.fnsCheck, Bool.and_eq_true, List.all_eq_true] at hG
     have hT : T = mergeFnTy K V := encTy_inj (N := C.names) (hG.2 _ hm).1.1 hnb (by rw [hee, e])
     subst hT
-    refine decide_eq_true ⟨_, k, _, hm, e, hO.det (det_has_type_mergeFn_key hO hK hV hma hmb hab
+    obtain ⟨_, _, _, hK'⟩ := hK.key
+    obtain ⟨_, hV'⟩ := hV.val
+    refine decide_eq_true ⟨_, k, _, hm, e, hO.det (det_has_type_mergeFn hO hK' hV' hma hmb hab
       fun _ _ _ _ _ _ => hTW0.admits _ _), ?_⟩
     have hk : kindOf (K_of C) (mergeFnTy K V) = k := by
       have hki := List.all_eq_true.1 (Bool.and_eq_true_iff.1 hfc).1 _ hm
@@ -64,13 +98,13 @@ theorem mergeAdm_encoded (hO : O.Sound) (hTW0 : O.TypingWF R0.program) (hTWF : O
         (param_types (mergeParams K V m a b)))) =
         [.set (kindOf (K_of C) K), .map (kindOf (K_of C) K) (kindOf (K_of C) V),
           .map (kindOf (K_of C) K) (kindOf (K_of C) V)] := by
-      simp [mergeParams, param_types, env_subst, subst_types, subst_type, subst_type_key hK,
-        subst_type_key hV, erase_all, erase, erase_key hK, erase_key hV, kindsOf, Encoded.kindOf]
+      simp [mergeParams, param_types, env_subst, subst_types, subst_type, hK.subst,
+        hV.subst, erase_all, erase, hK.erase, hV.erase, kindsOf, Encoded.kindOf]
     have harg := harg (mergeParams K V m a b) (by
-      simp [mergeParams, param_types, paramTyOk, paramTyOk_key hK, paramTyOk_key hV])
+      simp [mergeParams, param_types, paramTyOk, hK.param, hV.param])
     rw [hkp] at harg
     rw [← hk]
-    exact (rel_mergeFn hTe hK hV hma hmb hab rfl harg).toE
+    exact (rel_mergeFn hTe hK.enc hV.enc hK.noBag hV.noBag hma hmb hab rfl harg).toE
   · exact hTWF.admits _ _
 
 end
@@ -103,7 +137,7 @@ determined and admit its lambdas. -/
 theorem no_solution_fns (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
     (hE : O.ExtCoherent) (hTW0 : O.TypingWF R0.program) (hTWF : O.TypingWF Re.program) (hok : C.Ok)
     (h : coverCheck L C R0 Re = true) (hi : Interprets Re.interps (mergeInterps C.plain.sig Re))
-    (hit : interpsTypedCheck Re Re.interps = true) (hfit : FitAll C R0)
+    (hit : interpsTypedCheck (mergeWide C R0) Re Re.interps = true) (hfit : FitAll C R0)
     (hc : sigOfCheck C = true) (hU : UnintsAt C R0.program Re.program (elemsAt C))
     (hne : R0.program ≠ Re.program) (htot : R0.total = Re.total)
     {Ls : List LambdaEntry} (hf : FnsForward O C R0 Re Ls) {n : Nat}
@@ -144,7 +178,8 @@ theorem no_solution_fns (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
       (fnsEncoded_of hO hTW hR hok h hi hc hne hbl how hel hk hp) hfs hvf hfc hin hs'
   exact hno O1 h1 h2 h3 h4 h5
     (interpsTyped_of_check (R := Re) (is := Re.interps) h1
-      (fun K V => mergeAdm_encoded hO hTW0 hTWF hok hel0 hfit (fnsCheck_sound hfc).2.2.2.1 ha) hit) vs' hs1
+      (fun K V hK hV => mergeAdm_encoded hO hTW0 hTWF hok hel0 hfit (fnsCheck_sound hfc).2.2.2.1 ha
+        (mergeFit_of hO hK) (mergeFit_of hO hV)) hit) vs' hs1
 
 end
 

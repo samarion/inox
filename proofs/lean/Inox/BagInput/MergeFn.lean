@@ -104,18 +104,21 @@ theorem det_has_type_mergeFn_key {O : Oracle} (hO : O.Sound) {P : Program} {K V 
   obtain ⟨fs, cs, ss, is, eqs, ft⟩ := P
   exact det_has_type_mergeFn hO (keyEq_key hO (cs := cs) (ss := ss) hK) (valEq_key hO hV) hma hmb hab hadm
 
-/-- The types of keys and values of merges are their own encodings. -/
+/-- The types of keys and values of merges of primitive types or type parameters are their own
+encodings. -/
 theorem encTy_key {N : Names} {t : Ty} (ht : keyTy t = true) : encTy N t = t := by
   cases t <;> simp_all [keyTy, encTy]
 
 theorem noBag_key {N : Names} {t : Ty} (ht : keyTy t = true) : noBag N t = true := by
   cases t <;> simp_all [keyTy, noBag]
 
-/-- The merge of maps relates to itself. -/
+/-- The merge of maps relates to itself, at keys and values that are their own encodings and mention
+no bag. -/
 theorem rel_mergeFn {O : Oracle} {P : Program} {N : Names} {R : Nat → Value → Value → Prop}
     {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {S : Sig}
-    {Te : Nat → Ty → Prop} (hT : TysAt O N Te T0 [] []) {K V : Ty} (hK : keyTy K = true)
-    (hV : keyTy V = true) {m a b : Id} (hma : m ≠ a) (hmb : m ≠ b) (hab : a ≠ b) (hfl : S.flatFns = false)
+    {Te : Nat → Ty → Prop} (hT : TysAt O N Te T0 [] []) {K V : Ty} (hK : encTy N K = K)
+    (hV : encTy N V = V) (hKb : noBag N K = true) (hVb : noBag N V = true) {m a b : Id}
+    (hma : m ≠ a) (hmb : m ≠ b) (hab : a ≠ b) (hfl : S.flatFns = false)
     {kk kv : Kind}
     (hty : S.cmpArgs [.set kk, .map kk kv, .map kk kv] = true →
       ArgTy S N (fun i T => T = T0 i)
@@ -132,7 +135,7 @@ theorem rel_mergeFn {O : Oracle} {P : Program} {N : Names} {R : Nat → Value �
   · exact .mapMergeOp (.var _ _ (by simp [mergeParams, param_ids]))
       (.var _ _ (by simp [mergeParams, param_ids, List.lookup, h1]))
       (.var _ _ (by simp [mergeParams, param_ids, List.lookup, h2, h3]))
-  · simp [mergeParams, encParams, encTy, encTy_key hK, encTy_key hV]
-  · simp [mergeParams, noBagPs, noBag, noBag_key hK, noBag_key hV]
+  · simp [mergeParams, encParams, encTy, hK, hV]
+  · simp [mergeParams, noBagPs, noBag, hKb, hVb]
 
 end Inox.BagInput.MergeTyped
