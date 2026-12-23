@@ -4198,6 +4198,8 @@ theorem inhabitant_typed {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.Typi
     refine hO.has_type_of_det (Oracle.Det.step fun qa hqa => ?_)
     simp only [Oracle.rhsWith, inhabitant, param_types_map, env_types, decide_true,
       hqa _ _ hf, hqa _ _ (Inox.Typing.function_terminates_of_partial_det hPf),
+      hqa _ _ (Inox.Typing.congruent_of_inert_det hO (P := P) (ps := Ts.map (.Param "$x")) (body := bodyOf U)
+        (cenv := .Env [] []) (by rcases hUl with rfl | rfl <;> rfl)),
       Bool.and_self, hadm]
   | TupleType Ts =>
     simp only [inhabited] at hT

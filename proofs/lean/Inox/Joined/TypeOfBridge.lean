@@ -626,7 +626,7 @@ theorem type_of_eq (fs : List FunDef) (cs : List Constructor) (ss : List ADTSort
       boolean_of_eq, map_tuple_type_eq, is_error_eq, is_some_type_eq, all_boolean_eq,
       selector_type_eq, ctor_sort_eq, field_types_eq, invariant_ok_eq, sort_has_equality_eq,
       eq_types_eq, eq_sorts_eq, subst_types_map, subst_type_eq, ctx_vars_eq, eq_vars_eq,
-      ← find_instance_eq, set_op_type, bag_op_type, dite_eq_ite, is_type_eq (u := Ty.BooleanType) rfl, is_type_eq (u := Ty.IntegerType) rfl,
+      ← find_instance_eq, set_op_type, bag_op_type, bag_elem_type, dite_eq_ite, is_type_eq (u := Ty.BooleanType) rfl, is_type_eq (u := Ty.IntegerType) rfl,
       is_type_eq (u := Ty.StringType) rfl, is_type_eq (u := Ty.RoundingModeType) rfl]
     all_goals clear ih IHL
     case succ.FiniteMap ps d kt vt =>

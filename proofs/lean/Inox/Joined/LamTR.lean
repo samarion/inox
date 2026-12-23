@@ -520,11 +520,12 @@ def tcE (cs : List Constructor) (ss : List ADTSort) (GT : List (Id × List Ty ×
   | .ADTSelector a sel => match tcE cs ss GT σ Γ a with
     | some (.ADTType s tps) => selTy cs ss s tps sel
     | _ => none
-  | .CharLiteral _ => some .CharType
-  | .BVLiteral sg w _ => some (.BVType sg w)
+  | .CharLiteral c => if prim_has_type (.CharV c) .CharType then some .CharType else none
+  | .BVLiteral sg w x => if prim_has_type (.BVV sg w x) (.BVType sg w) then some (.BVType sg w) else none
   | .FractionLiteral _ _ => some .RealType
-  | .FPLiteral e m _ => some (.FPType e m)
-  | .StringLiteral _ => some .StringType
+  | .FPLiteral e m x =>
+    if prim_has_type (.FPV e m (fp_canonical e m x)) (.FPType e m) then some (.FPType e m) else none
+  | .StringLiteral cs => if valid_chars cs then some .StringType else none
   | .RoundNearestTiesToEven | .RoundNearestTiesToAway | .RoundTowardPositive
   | .RoundTowardNegative | .RoundTowardZero => some .RoundingModeType
   | .Plus a b | .Minus a b | .Times a b | .Division a b | .Remainder a b | .Modulo a b
@@ -632,17 +633,17 @@ def tcE (cs : List Constructor) (ss : List ADTSort) (GT : List (Id × List Ty ×
     | _, _ => none
   | .FiniteBag es base =>
     let T := erase (esubst (fun x => σ.lookup x) base)
-    if tcP cs ss GT σ Γ T .IntegerType es then some (.BagType T) else none
+    if elem_eq_type ss (eqSorts cs ss) T && tcP cs ss GT σ Γ T .IntegerType es then some (.BagType T) else none
   | .BagAdd a b => match tcE cs ss GT σ Γ a, tcE cs ss GT σ Γ b with
-    | some (.BagType T), some U => if ebeq U T then some (.BagType T) else none
+    | some (.BagType T), some U => if ebeq U T && elem_eq_type ss (eqSorts cs ss) T then some (.BagType T) else none
     | _, _ => none
   | .MultiplicityInBag a b => match tcE cs ss GT σ Γ a, tcE cs ss GT σ Γ b with
-    | some U, some (.BagType T) => if ebeq U T then some .IntegerType else none
+    | some U, some (.BagType T) => if ebeq U T && elem_eq_type ss (eqSorts cs ss) T then some .IntegerType else none
     | _, _ => none
   | .BagIntersection a b | .BagUnion a b | .BagDifference a b =>
     match tcE cs ss GT σ Γ a, tcE cs ss GT σ Γ b with
     | some (.BagType T), some (.BagType U) =>
-      if ebeq U T then some (.BagType T) else none
+      if ebeq U T && elem_eq_type ss (eqSorts cs ss) T then some (.BagType T) else none
     | _, _ => none
   | .FiniteMap es d kt vt =>
     let K := erase (esubst (fun x => σ.lookup x) kt)
