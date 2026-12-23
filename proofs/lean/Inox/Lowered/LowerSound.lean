@@ -871,9 +871,16 @@ theorem lower_lowers : ∀ (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : E
         · next hp =>
           obtain ⟨_, ha, rfl, rfl⟩ := un1_spec h
           exact .toSigned 0 (by unfold sK; simp only [Bool.not_eq_true] at hp; simp only [hp]; exact ihk ha)
-    case BVToInt =>
-      obtain ⟨_, ha, rfl, rfl⟩ := un1_spec h
-      exact .bv2int (ihk ha)
+    case BVToInt a =>
+      split at h
+      · next a' w ha =>
+        cases h
+        exact .bv2intSigned (.ofSbv (ih ha))
+      · next a' w ha =>
+        cases h
+        exact .bv2intSigned (ih ha)
+      · obtain ⟨_, ha, rfl, rfl⟩ := un1_spec h
+        exact .bv2int (ihk ha)
     case IntToBV w s a =>
       cases s <;> simp only [↓reduceIte, Bool.false_eq_true] at h
       · obtain ⟨_, ha, rfl, rfl⟩ := un1_spec h

@@ -358,6 +358,45 @@ theorem bv_has {T : Id → List Ty → Option (Id × List LK)} {sg : Bool} {w : 
     (h : Has T Cd (.bv sg w) v) : ∃ x, v = .BVV sg w x ∧ 0 < w ∧ 0 ≤ x ∧ x < 2 ^ w.toNat := by
   cases h; exact ⟨_, rfl, ‹_›⟩
 
+/-- The integer of a signed bit-vector as Inox prints it (`signedInt`) is that of the signed
+bit-vector. -/
+theorem feval_signedInt {A : Asm} {fuel : Int} {env : Env} {a' : Expr} {w x : Int}
+    (hw : 0 < w) (hx : 0 ≤ x ∧ x < 2 ^ w.toNat)
+    (h : fevalA A G O P fuel env a' = .Ok (.BVV false w x)) :
+    fevalA A G O P fuel env (signedInt a' w) = .Ok (.IntV (bv_int true w x)) := by
+  have hp := pow2_eq_pow w
+  have hp1 := FpRange.pow2_sub_one (n := w) (by omega)
+  have hq := FpRange.pow2_pos (w - 1)
+  have h0 : twos w 0 = 0 := by
+    unfold twos; rw [dite_eq_right_of_eq_false (eq_false (by omega))]
+  simp only [signedInt, fevalA, feval_boolA, h, arith_lt, arith_minus, same_bv, bv_int, h0,
+    decide_true, Bool.and_self, dite_true]
+  unfold twos
+  by_cases hc : pow2 (w - 1) ≤ x
+  · rw [dite_eq_left_of_eq_true (eq_true hc)]
+    simp only [show x - pow2 w < 0 by omega, decide_true, dite_true, Bool.false_eq_true, dite_false,
+      ← hp]
+  · rw [dite_eq_right_of_eq_false (eq_false hc)]
+    simp only [show ¬ x < 0 by omega, decide_false, Bool.false_eq_true, dite_false]
+
+/-- Where the signed view of its unsigned bits is stuck, so is the integer of a signed bit-vector
+as Inox prints it. -/
+theorem signedInt_stuck {A : Asm} {fuel : Int} {env : Env} {a' : Expr} {w : Int}
+    (h : fevalA A G O P fuel env (.BVUnsignedToSigned a') = .Stuck) :
+    fevalA A G O P fuel env (signedInt a' w) = .Stuck := by
+  simp only [signedInt, fevalA, feval_boolA]
+  simp only [fevalA] at h
+  rw [h]
+
+/-- Where the integer of a signed bit-vector as Inox prints it has a value, so has its operand. -/
+theorem signedInt_ok {A : Asm} {fuel : Int} {env : Env} {a' : Expr} {w : Int} {v : Value}
+    (h : fevalA A G O P fuel env (signedInt a' w) = .Ok v) :
+    ∃ u, fevalA A G O P fuel env a' = .Ok u := by
+  cases hu : fevalA A G O P fuel env a' with
+  | Ok u => exact ⟨u, rfl⟩
+  | Stuck => simp [signedInt, fevalA, feval_boolA, hu] at h
+  | OutOfFuel => simp [signedInt, fevalA, feval_boolA, hu] at h
+
 theorem fpToReal_prim {e s x : Int} {v : Value} (h : fpToReal e s x = .Ok v) : IsPrim v = true := by
   unfold fpToReal at h
   split at h
@@ -1787,6 +1826,23 @@ theorem lowers_bothN {A : Asm} {N : Nat} (hO : O.Sound) (hF : Funs Gs O Ps P S) 
         exact ⟨.int _, _, ⟨⟨_, rfl⟩, rfl⟩, (max Bf Ne1), fun hu => by have := Ue1 hu; omega,
           fun f hf => by simp only [fevalA, e1 f (by omega)]⟩
       · cases hv
+    · cases hv
+    · cases hv
+  | bv2intSigned _ iha =>
+    refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
+    replace iha := iha.1
+    intro Bf env env' hΓ hTy fuel hfn v hv
+    simp only [fevalA] at hv
+    split at hv
+    · next va ha =>
+      obtain ⟨hka, va', ra, Ne1, Ue1, e1⟩ := iha Bf env env' hΓ hTy fuel hfn va ha
+      cases hka with
+      | bv hx =>
+      rw [vk_prim_eq ra rfl] at e1
+      have ea := unsigned_of e1
+      cases hv
+      exact ⟨.int _, _, ⟨⟨_, rfl⟩, rfl⟩, (max Bf Ne1), fun hu => by have := Ue1 hu; omega,
+        fun f hf => feval_signedInt hx.1 hx.2 (ea f (by omega))⟩
     · cases hv
     · cases hv
   | @int2bv _ a _ w s _ iha =>

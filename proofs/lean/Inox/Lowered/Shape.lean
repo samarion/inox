@@ -75,4 +75,11 @@ theorem capAt_spec {a a0 : Expr} {k k' : LK} (h : capAt a k k' = some a0) :
       · cases h
     · cases h
 
+/-- The integer of a signed bit-vector of the width `w` whose unsigned bits are `a'`, as Inox
+prints it and Logos reads it: SMT-LIB's `bv2nat` is the integer of the unsigned bits, so the query
+has `(ite (bvslt x #b0…0) (- (bv2nat x) 2^w) (bv2nat x))`. -/
+def signedInt (a' : Expr) (w : Int) : Expr :=
+  .IfExpr (.LessThan (.BVUnsignedToSigned a') (.BVUnsignedToSigned (.BVLiteral false w 0)))
+    (.Minus (.BVToInt a') (.IntegerLiteral (2 ^ w.toNat))) (.BVToInt a')
+
 end Inox.Lowered
