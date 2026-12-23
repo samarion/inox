@@ -27,12 +27,6 @@ theorem ibVarTy_map_erase (x : Id) : ∀ Γ : List (Id × Ty),
     · rfl
     · exact ibVarTy_map_erase x Γ
 
-/-- `Γ` has the types of the free variables of `e` that the environment `vs` binds, and of no other
-free variable. The variables that `e` reads have types in `Γ`, so they are bound; those that only
-the types in `e` mention needn't be. -/
-def CtxBound (Γ : List (Id × Ty)) (vs : List Binding) (e : Expr) : Prop :=
-  ∀ x, occurs_free x e = true → ((ibVarTy Γ x).isSome = true ↔ ∃ a, lookup_var vs x = .Ok a)
-
 mutual
 /-- `v` is a value of `T` whose closures have type-checked bodies, as far as `TR` goes by its
 syntactic cases. -/

@@ -916,42 +916,42 @@ variable {O : Oracle} {P : Program}
 
 mutual
 /-- At a first-order type, related values are the same for the equality. -/
-theorem tr_fo : ∀ {T : Ty} {a b : Value}, TR O P T a b →
+theorem tr_fo : ∀ {l : Leaf} {T : Ty} {a b : Value}, TRq O P l T a b →
     foTy (pSs P) (foSorts (pCs P) (pSs P)) T = true → canonD a = canonD b
-  | _, _, _, .base _, _ => rfl
-  | _, _, _, .tuple h, hT => by simp only [canonD]; rw [trl_fo h (by simpa only [foTy] using hT)]
-  | _, _, _, .adt hF h _ _, hT => by simp only [canonD]; rw [trl_fo h (ctorTys_foTys hF hT)]
-  | _, _, _, .set h _, hT => by simp only [canonD]; rw [tre_fo h (by simpa only [foTy] using hT)]
-  | _, _, _, .map h hd _, hT => by
+  | _, _, _, _, .base _, _ => rfl
+  | _, _, _, _, .tuple h, hT => by simp only [canonD]; rw [trl_fo h (by simpa only [foTy] using hT)]
+  | _, _, _, _, .adt hF h _ _, hT => by simp only [canonD]; rw [trl_fo h (ctorTys_foTys hF hT)]
+  | _, _, _, _, .set h _, hT => by simp only [canonD]; rw [tre_fo h (by simpa only [foTy] using hT)]
+  | _, _, _, _, .map h hd _, hT => by
     simp only [foTy, Bool.and_eq_true] at hT
     simp only [canonD]; rw [trm_fo h hT.1 hT.2, tr_fo hd hT.2]
-  | _, _, _, .refine h, hT => tr_fo h (by simpa only [foTy] using hT)
-  | _, _, _, .perm _ _ _ h, _ => h
-  | _, _, _, .mapS _ h hd _, hT => by
+  | _, _, _, _, .refine h, hT => tr_fo h (by simpa only [foTy] using hT)
+  | _, _, _, _, .perm _ _ _ h, _ => h
+  | _, _, _, _, .mapS _ h hd _, hT => by
     simp only [foTy, Bool.and_eq_true] at hT
     exact canonD_map_iff.mpr ⟨tr_fo hd hT.2, fun κ => by
       unfold lookupK
       rw [canonD_head, canonD_head, trm_fo (h κ) hT.1 hT.2, tr_fo hd hT.2]⟩
-  | _, _, _, .bag _, hT | _, _, _, .fo .., hT | _, _, _, .clo .., hT | _, _, _, .prop .., hT => by
+  | _, _, _, _, .bag (hsd := _) _, hT | _, _, _, _, .fo .., hT | _, _, _, _, .comp .., hT | _, _, _, _, .clo (hsd := _) .., hT | _, _, _, _, .prop (hsd := _) .., hT => by
     simp [foTy] at hT
 
-theorem trl_fo : ∀ {Ts : List Ty} {xs ys : List Value}, TRL O P Ts xs ys →
+theorem trl_fo : ∀ {l : Leaf} {Ts : List Ty} {xs ys : List Value}, TRLq O P l Ts xs ys →
     foTys (pSs P) (foSorts (pCs P) (pSs P)) Ts = true → canonDs xs = canonDs ys
-  | _, _, _, .nil, _ => rfl
-  | _, _, _, .cons h t, hT => by
+  | _, _, _, _, .nil, _ => rfl
+  | _, _, _, _, .cons h t, hT => by
     simp only [foTys, Bool.and_eq_true] at hT
     simp only [canonDs]; rw [tr_fo h hT.1, trl_fo t hT.2]
 
-theorem tre_fo : ∀ {T : Ty} {xs ys : List Value}, TRE O P T xs ys →
+theorem tre_fo : ∀ {l : Leaf} {T : Ty} {xs ys : List Value}, TREq O P l T xs ys →
     foTy (pSs P) (foSorts (pCs P) (pSs P)) T = true → canonDs xs = canonDs ys
-  | _, _, _, .nil, _ => rfl
-  | _, _, _, .cons h t, hT => by simp only [canonDs]; rw [tr_fo h hT, tre_fo t hT]
+  | _, _, _, _, .nil, _ => rfl
+  | _, _, _, _, .cons h t, hT => by simp only [canonDs]; rw [tr_fo h hT, tre_fo t hT]
 
-theorem trm_fo : ∀ {K V : Ty} {xs ys : List MapEntry}, TRM O P K V xs ys →
+theorem trm_fo : ∀ {l : Leaf} {K V : Ty} {xs ys : List MapEntry}, TRMq O P l K V xs ys →
     foTy (pSs P) (foSorts (pCs P) (pSs P)) K = true →
     foTy (pSs P) (foSorts (pCs P) (pSs P)) V = true → canonDE xs = canonDE ys
-  | _, _, _, _, .nil, _, _ => rfl
-  | _, _, _, _, .cons h hv t, hK, hV => by
+  | _, _, _, _, _, .nil, _, _ => rfl
+  | _, _, _, _, _, .cons h hv t, hK, hV => by
     simp only [canonDE]; rw [tr_fo h hK, tr_fo hv hV, trm_fo t hK hV]
 end
 
