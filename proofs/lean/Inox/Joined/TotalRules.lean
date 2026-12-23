@@ -253,7 +253,6 @@ theorem inv_defCalls (hO : O.Sound) (hty : LogosTyping) (hF : FoData (dataOf r))
   · cases hq
   next hc =>
   obtain ⟨A, hA, hq⟩ := Option.bind_eq_some_iff.mp hq
-  simp only at hq
   split at hq
   · cases hq
   cases hq
