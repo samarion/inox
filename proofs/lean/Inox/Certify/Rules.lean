@@ -1358,12 +1358,26 @@ def coveredITExt (r : TermSteps) (Rf : List Refinement) (typed : Bool)
   Inox.Rules.factRulesWithB r Rf typed [] t ||
   tagI r te t
 
+/-- The terms `ks`, and the applications of constructors among the terms `ts` that hold one of them, up
+to `n` deep. -/
+def holdersOf (ts : List SmtTerm) : Nat → List SmtTerm → List SmtTerm
+  | 0, ks => ks
+  | n + 1, ks =>
+    let new := ts.filter fun t => !ks.contains t && (Inox.TypedTerms.spineC t).any (·.2.any ks.contains)
+    if new.isEmpty then ks else holdersOf ts n (ks ++ new)
+
+/-- The terms at which `witInsts` instantiates the quantifiers: the function values of `ws`, and the
+tuples and the constructions of the script that hold these (`holdersOf`). -/
+def witHolders (r : TermSteps) (ws : List Inox.TypedTerms.ArgWit) : List SmtTerm :=
+  let ks := (ws.map (·.t.z)).eraseDups
+  if ks.isEmpty then [] else holdersOf (scriptTerms r) 8 ks
+
 /-- The instances of the quantifiers that the query assumes (`altInstClauses`, `failInstClauses`) at the
-function values of `witsOf`: such a function value is of its type or the certificate names arguments
-where it isn't, and the first case needs the instance. The clauses `X` say what the applications to
+function values of `witsOf`, and at the data that holds these (`witHolders`): such a function value is
+of its type or the certificate names arguments where it isn't, and the first case needs the instance. The clauses `X` say what the applications to
 these arguments are, and `cmpClauses` compares them. -/
 def witInsts (R : InputRead) (r : TermSteps) (L : Link) (X : List SmtTerm) : List SmtTerm :=
-  let ks := ((witsOf R r L).map (·.t.z)).eraseDups
+  let ks := witHolders r (witsOf R r L)
   if ks.isEmpty then [] else
   altInstClauses r (teOf R r L) ks ++ (failInstClauses r (teOf R r L) ks ++ cmpClauses X)
 
@@ -1392,7 +1406,7 @@ def intendedX (R : InputRead) (r : TermSteps) (L : Link) : List SmtTerm :=
   let F := codeFailClauses R r L V J (lamTab R r L).run
   withSel <| T ++
     (callEqs R r L ++
-      (typsXD R r L (knownBuild R r L V gs) ((symCalls r).flatMap smtArgs).eraseDups ++
+      (typsXD R r L (knownBuild R r L V gs) ((symCalls r).flatMap smtArgs ++ witHolders r ws).eraseDups ++
         (F ++ (selClauses r ++ (witClausesV r (dataOf r) (sigsR r)
           (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (witFlag R r L) ++
           constSelects R r L V (r.facts.map __eo_to_smt)))))) ++
@@ -1500,13 +1514,13 @@ def intendedXWith (J : List (SmtTerm × SmtTerm)) (te : TagEnv) (R : InputRead)
   let T := (lamTab R r L).run
   let B := codeFailTerms r L V (T.map (·.code))
   let ws := witsOf R r L
-  let ks := (ws.map (·.t.z)).eraseDups
+  let ks := witHolders r ws
   let gs := typedAll R r L J B (lamRefs R r L) ws (collsOf R r L) (defClauses r J J ++ sameFns r J)
   let A := typedAppsX R r L J B ws gs
   let F := codeFailClauses R r L V J T
   withSel <| A ++
     (te.eqs ++
-      (typsXD R r L (knownBuild R r L V gs) ((symCalls r).flatMap smtArgs).eraseDups ++
+      (typsXD R r L (knownBuild R r L V gs) ((symCalls r).flatMap smtArgs ++ ks).eraseDups ++
         (F ++ (selClauses r ++ (witClausesV r (dataOf r) (sigsR r)
           (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (witFlag R r L) ++
           constSelects R r L V (r.facts.map __eo_to_smt)))))) ++
