@@ -3119,7 +3119,7 @@ theorem answersNS_of_total {O : Oracle} {R : InputRead} {r : TermSteps} {L : Lin
     match vs, hvs with
     | [_], .cons _ .nil => simp [Inox.Lowered.constG]
   · obtain ⟨c, hc, he⟩ := List.any_eq_true.mp h
-    obtain ⟨_, env, k, T, hm0, hG⟩ := typingAll_graph (cd := cd) (O := O) (C := C)
+    obtain ⟨_, env, k, T, hm0, -, hG⟩ := typingAll_graph (cd := cd) (O := O) (C := C)
       (D := D) htys ⟨c, hc, by simpa using he⟩
     obtain ⟨A, hA, -⟩ := (tysCheck_spec (htys _ hm0)).1 s hs rfl
     refine ⟨_, hG, fun vs hvs => ?_⟩
@@ -10636,7 +10636,7 @@ theorem trV_low_prim {K : CMap} {C : Codes} {CT : DCodes} {D : List Data} {k : L
     case char | unit | fp | rm | wrap =>
       simp only [VK] at h
       cases v <;> simp at h; cases T <;> simp [HasV] at hv
-    case sbv => simp only [VK] at h; obtain ⟨_, rfl, rfl⟩ := h; simp [trV]
+    case sbv => simp only [VK] at h; obtain ⟨_, rfl, rfl, -⟩ := h; simp [trV]
     case tuple => cases v <;> first | (simp [Inox.Encoded.IsPrim] at hp; done) | simp [VK] at h
     case fn | tupd => simp [LK.lowOk] at hk
     all_goals exact absurd rfl hs
@@ -11587,7 +11587,7 @@ theorem upTy_ok {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.
       (by rw [show env_types (Env.Env [] bs) = [] from rfl, resolve_nil hO]; exact hf)
     have hl := lowerT_low R.ctors R.sorts (allCd O R.program cd) (L.sig R).ctors T v
     obtain ⟨u, hu, htr⟩ := vk_low (K := (L.sig R).cmap) hD hKD (sig_low L R)
-      (lowOk_of_plain hp) hr (hvh _ hl).1
+      hp hr (hvh _ hl).1
       hl (hvh _ hl).2 hw hvw
     obtain ⟨h1, h2⟩ := hvh u hu
     have key : ∀ CT, VK (L.sig R).cmap (codesT O R.program cd) k v u CT := fun CT => by
@@ -11598,7 +11598,7 @@ theorem upTy_ok {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.
       · exact dataKindTy_vk hO hTW hk ht h1
     exact ⟨u, htr, h2, key _, key _⟩
   · obtain ⟨-, ps, b, e, rfl⟩ := has_type_fn_clo hO hTW hfn ht
-    obtain ⟨j, B, rfl, hB, hb⟩ := vk_plain_clo (lowOk_of_plain hp) hr
+    obtain ⟨j, B, rfl, hB, hb⟩ := vk_plain_clo hp hr
     cases k <;> simp at hk
     obtain rfl := tyBeq_eq _ _ hA
     exact ⟨_, rfl, by simp [HasV], vk_any_of_vr (.code hB hb), vk_any_of_vr (.code hB hb)⟩
