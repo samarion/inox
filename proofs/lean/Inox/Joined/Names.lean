@@ -1031,8 +1031,11 @@ def Link.ofNames (R : InputRead) (r : TermSteps) (N : Names) : Link :=
       if μ.any (fun p => sameInst p.1 (.ADTType s tps)) then μ else μ ++ [(.ADTType s tps, s')]
     | _, _ => μ) μ0
   -- and the instances of the sorts with type parameters of the constructions of the
-  -- constraints, of the sorts that nothing above gives an instance of
-  let μ0 := μ0 ++ ((R.query ++ R.final).flatMap (ctorInsts 1000)).filterMap fun (c, tps) =>
+  -- constraints and of the bodies of the functions without type parameters, such as the lists that
+  -- a function returns, of the sorts that nothing above gives an instance of
+  let bodyInsts := R.funs.flatMap fun
+    | .FunDef _ tparams _ _ _ b => if tparams.isEmpty then ctorInsts 1000 b else []
+  let μ0 := μ0 ++ ((R.query ++ R.final).flatMap (ctorInsts 1000) ++ bodyInsts).filterMap fun (c, tps) =>
     if tps.isEmpty then none else
     match lookup_ctor R.ctors c, κ1.lookup c with
     | .Ok (.Constructor _ s _), some c' =>
