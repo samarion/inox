@@ -503,8 +503,9 @@ the certificate check doesn't use `varsOf`.
 - sorts with an equality of their own that have type parameters or function fields;
 - sorts with an invariant that have type parameters (`invIn`);
 - merges of maps whose keys or values aren't primitive values or type parameters (`keyTy`);
-- contracts of functions whose parameters are of types with functions, or whose results are of types
-  with bags or functions (the encoded input drops these contracts; see below);
+- contracts of functions whose parameters are of types with functions, and, where `bagsWhy` reads
+  them (`contractsCheck`), whose results are of types with bags or functions (the encoded input drops
+  these contracts; see below);
 - lambdas with type parameters are taken from one entry of a certificate at the substitution `[]`
   (`lamsPolyCheck`, `lamPolyEnc`, `lamsEnc_of_checks` in
   [`LamsPoly.lean`](../Inox/BagInput/LamsPoly.lean)), where their bodies have no quantifiers, the kinds
@@ -612,7 +613,8 @@ interpretations of that function as the merge at the type arguments of the merge
 (`mergeTysCheck`, `CSig.mergeAt`, which the coverage fills with the merges of the encoded constraints
 and bodies). `bagsWhy` still takes encoded inputs without uninterpreted functions, until these
 interpretations are typed (`InterpsTyped`). The encoded input assumes the contracts of its functions
-that encode those of the input ([`BagInput/ContractsBags.lean`](../Inox/BagInput/ContractsBags.lean)):
+that encode those of the input ([`BagInput/ContractsBags.lean`](../Inox/BagInput/ContractsBags.lean),
+[`BagInput/ContractsKeeps.lean`](../Inox/BagInput/ContractsKeeps.lean)):
 `keepContract` keeps a contract of a function without type parameters of the coverage, total and
 without assumptions, of a contract of the input of the same function. The parameters of the input are
 of types of compared arguments (`ArgTy`: bags, sets, maps and tuples of elements of the coverage and
@@ -627,7 +629,16 @@ whose refinements hold in both (`holds_enc_iff`); the encoded function at these 
 the function of the input, up to equivalence (`contract_of_relE`); and those that relate to results
 of the type of the input are of the encoded type (`refsEnc_pair`), so the contract of the input gives
 that of the encoded input (`contract_enc_bags`). The same check (`unintInterpsCheck`) keeps them next
-to uninterpreted functions, under the oracle of the encoded input (`allInterps_typed`). The
+to uninterpreted functions, under the oracle of the encoded input (`allInterps_typed`), and there also
+those whose results are of types of compared arguments whose bags hold elements that the coverage
+owns, or of types of `foPosTyCheck`, which may hold functions, without refinements (`ResBase`,
+`resultBaseCheck`): evaluation keeps closures admissible in the encoded program
+(`Keeps`, which `VarKeeps` gives), the closure of the encoded function is admissible, its body being
+pure and of the type of its result (`keepsCheck`), and so are its arguments, of the encodings of
+compared arguments (`paramsEnc_tuple`), so its results are admissible (`keeps_result`); and an
+admissible value that relates to a typed value of the input is of the encoded type (`resBase_pair`,
+from `arg_pairC` and, for functions, `foPos_enc`), so the contract of the input gives that of the encoded input
+(`contract_enc_core`). The
 types of its variables are those that quantifiers may range over (`ParamKind`), so
 that each value of a variable relates to a value of the encoded type
 (`param_alike`), with the relation of elements that `base_exists` gives. The values

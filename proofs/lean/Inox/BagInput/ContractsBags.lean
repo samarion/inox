@@ -28,7 +28,8 @@ theorem contract_of_relE (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.
     (hC : ∀ vs, PT vs → (∀ n r, apply O Ps true n f vs = .Ok r → T vs r) ∧
       (tot → ∃ n r, apply O Ps true n f vs = .Ok r))
     (hres : ∀ vs ws' vs' r r', PT vs → PT' vs' → Rel O P N R E T0 S (.tuple ks) (.TupleV vs) (.TupleV ws') →
-      equiv_values ws' vs' = true → RelE O P N R E T0 S k r r' → T vs r → T' vs' r') :
+      equiv_values ws' vs' = true → RelE O P N R E T0 S k r r' → T vs r →
+      (∃ n, apply O P true n f' vs' = .Ok r') → T' vs' r') :
     ∀ vs', PT' vs' → (∀ n r', apply O P true n f' vs' = .Ok r' → T' vs' r') ∧
       (tot → ∃ n r', apply O P true n f' vs' = .Ok r') := by
   have hqa := hTW.consistentC
@@ -54,6 +55,7 @@ theorem contract_of_relE (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.
     rw [e1] at e3
     cases e3
     exact hres vs ws' vs' r r' hp hp' hRv hE ⟨r2, hRr, Inox.Equivalent.eqv_symm hr2⟩ ((hC vs hp).1 n r hr)
+      ⟨n, h'⟩
   · obtain ⟨n, r, hr⟩ := (hC vs hp).2 htot
     obtain ⟨r', m, -, e⟩ := fwd n r hr
     obtain ⟨r2, e2, -⟩ := mv hE m r' (e m (Int.le_refl m))
@@ -159,16 +161,16 @@ theorem refsEnc_pair (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
     {tys tys' : List TypeBinding} {vars vars' : List Binding} (hT : TysAt O N Te T0 tys tys')
     (hΓ : ∀ x k, Γ x = some k → ∃ v v', lookup_var vars x = .Ok v ∧
       lookup_var vars' x = .Ok v' ∧ Rel O P N R E T0 S k v v') {v v' : Value}
-    (hr : Rel O P N R E T0 S k v v')
-    (hBp : ∀ T T', Bs T T' k → O.has_type Ps (.Env tys vars) v T = true →
+    (hr : Rel O P N R E T0 S k v v') {Q : Ty → Prop} (hQ : ∀ y T q, Q (.RefinementType y T q) → Q T)
+    (hBp : ∀ T T', Bs T T' k → Q T' → O.has_type Ps (.Env tys vars) v T = true →
       O.has_type P (.Env tys' vars') v' T' = true) :
-    ∀ {U U'}, RefsEnc N S Te Bs Γ k u U U' → O.has_type Ps (.Env tys vars) v U = true →
+    ∀ {U U'}, RefsEnc N S Te Bs Γ k u U U' → Q U' → O.has_type Ps (.Env tys vars) v U = true →
       O.has_type P (.Env tys' vars') v' U' = true
-  | _, _, .base h, hv => hBp _ _ h hv
-  | _, _, .ref (y := y) (q := q) (q' := q') h hq, hv => by
+  | _, _, .base h, hq, hv => hBp _ _ h hq hv
+  | _, _, .ref (y := y) (q := q) (q' := q') h hq, hq', hv => by
     have hO := hB.sound
     rw [has_type_ref_iff hO hTW] at hv
-    refine (has_type_ref_iff hO hTW).2 ⟨refsEnc_pair hB hSo hF ht hTW hT hΓ hr hBp h hv.1, ?_⟩
+    refine (has_type_ref_iff hO hTW).2 ⟨refsEnc_pair hB hSo hF ht hTW hT hΓ hr hQ hBp h (hQ _ _ _ hq') hv.1, ?_⟩
     have := (holds_enc_iff hB hSo hF ht hTW hq (env := .Env tys (.Binding y v :: vars))
       (env' := .Env tys' (.Binding y v' :: vars')) (by simpa [env_types] using hT)
       (by simpa [env_vars] using lookup_bind_rel hΓ hr)).1 (by simpa [env_bind] using hv.2)
@@ -294,8 +296,8 @@ theorem bind_varsEV : ∀ {ids : List Id} {ws vs : List Value} {bs bs' : List Bi
 result encode those of a function of the input** (`ParamsEnc`, `RefsEnc`): it holds where that of the
 input does, where the bases of the types of the parameters have values of the input that relate to
 equivalent ones of their values (`hBk`), and those of the result have values that relate to values of
-theirs (`hBp`). -/
-theorem contract_enc_bags (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
+theirs that are equivalent to results of the encoded function, of which `A` holds (`hAd`, `hBp`). -/
+theorem contract_enc_core (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
     (hF : Funs O Ps P N T0 S) (ht : S.totalFns = true ∧ S.asms = false) (hR : O.Respects)
     (hTW : O.Answered) {c c' : Contract} {ks : List Kind} {k : Kind} {u0 u1 : Bool}
     (hc0 : c.tparams = []) (hc0' : c'.tparams = []) (hfun : S.funs c.f [] = some (ks, k))
@@ -310,8 +312,11 @@ theorem contract_enc_bags (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S
     (hBk : ∀ T T' k vars vars', Bs T T' k → ∀ v', O.has_type P (.Env [] vars') v' T' = true →
       ∃ v w', O.has_type Ps (.Env [] vars) v T = true ∧ Rel O P N R E T0 S k v w' ∧
         equiv_value w' v' = true)
-    (hBp : ∀ T T' k vars vars' v v', Bu T T' k → Rel O P N R E T0 S k v v' →
-      O.has_type Ps (.Env [] vars) v T = true → O.has_type P (.Env [] vars') v' T' = true)
+    {A : Ty → Value → Prop} (hA : ∀ y T q w, A (.RefinementType y T q) w → A T w)
+    (hAd : ∀ vs' n r', Inox.Lowered.ParamsTyped O P (.Env [] []) vs' c'.ps →
+      apply O P true n (.ClosureV (encParams N c.ps) c'.body (.Env [] [])) vs' = .Ok r' → A c'.U r')
+    (hBp : ∀ T T' k vars vars' v v' w, Bu T T' k → Rel O P N R E T0 S k v v' → equiv_value v' w = true →
+      A T' w → O.has_type Ps (.Env [] vars) v T = true → O.has_type P (.Env [] vars') v' T' = true)
     {totS totP : Bool} (htot : totP = true → totS = true) (hR0 : ContractAt O Ps totS c []) :
     ContractAt O P totP c' [] := by
   have hO := hB.sound
@@ -350,12 +355,14 @@ theorem contract_enc_bags (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S
       · obtain ⟨n, r, e⟩ := (hR0 vs bs h hbs).2 (htot htp)
         have e' := (Inox.Bridge.eval_mono_all hO (show n ≤ max n 0 by omega) c.body _).ok e
         exact ⟨max n 0 + 1, r, by rw [apply_closure_eq hbs _ (by omega)]; exact e'⟩)
-    (fun vs ws' vs' r r' hp _ hRv hE hrE hT1 bs' hbs' => by
+    (fun vs ws' vs' r r' hp hp' hRv hE hrE hT1 ⟨n, hap⟩ bs' hbs' => by
       obtain ⟨r'', hrr, hEr⟩ := hrE
       obtain ⟨bs, hbs⟩ := Inox.Simplified.bind_of_length (param_ids c.ps) vs (paramsTyped_len hp)
       obtain ⟨bs'', hbs'', hl⟩ := rel_bind hRv hbs
       have := refsEnc_pair hB hSo hF ht hTW hT0 (vars := bs) (vars' := bs'') hl hrr
-        (fun T T' hb hv => hBp T T' _ bs bs'' r r'' hb hrr hv) hue (hT1 bs hbs)
+        (Q := fun T => A T r') (fun y T q h => hA y T q r' h)
+        (fun T T' hb hq hv => hBp T T' _ bs bs'' r r'' r' hb hrr hEr hq hv) hue (hAd vs' n r' hp' hap)
+        (hT1 bs hbs)
       rw [has_type_varsEV hTW (bind_varsEV hE hbs'' hbs') hEr] at this
       exact this)
   intro vs bs hvs hbs
@@ -371,6 +378,31 @@ theorem contract_enc_bags (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S
     rw [hbs1] at hbs'
     cases hbs'
     exact ⟨n - 1, r, e⟩
+
+/-- `contract_enc_core` where the bases of the types of the result have values that relate to values of
+theirs (`hBp`). -/
+theorem contract_enc_bags (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
+    (hF : Funs O Ps P N T0 S) (ht : S.totalFns = true ∧ S.asms = false) (hR : O.Respects)
+    (hTW : O.Answered) {c c' : Contract} {ks : List Kind} {k : Kind} {u0 u1 : Bool}
+    (hc0 : c.tparams = []) (hc0' : c'.tparams = []) (hfun : S.funs c.f [] = some (ks, k))
+    (htf : S.total c.f [] = true) (hfl : S.flatFns = false) (hcmp : S.cmpArgs ks = false)
+    (hlS : FunIn c.f [] (param_ids c.ps) (postBody c.U c.body) Ps)
+    (hlP : FunIn c.f [] (param_ids c.ps) (postBody c'.U c'.body) P)
+    (hids : param_ids c'.ps = param_ids c.ps) (hnb : noBagPs N c.ps = true)
+    {Te0 : Nat → Ty → Prop} (hTe0 : ∀ i T, ¬ Te0 i T) {Bs Bu : Ty → Ty → Kind → Prop}
+    (hnr : ∀ T T' k, Bu T T' k → ∀ b, postBody T b = b ∧ postBody T' b = b)
+    (hpe : ParamsEnc N S Te0 Bs u0 (fun _ => none) c.ps c'.ps ks)
+    (hue : RefsEnc N S Te0 Bu (fun x => ((param_ids c.ps).zip ks).lookup x) k u1 c.U c'.U)
+    (hBk : ∀ T T' k vars vars', Bs T T' k → ∀ v', O.has_type P (.Env [] vars') v' T' = true →
+      ∃ v w', O.has_type Ps (.Env [] vars) v T = true ∧ Rel O P N R E T0 S k v w' ∧
+        equiv_value w' v' = true)
+    (hBp : ∀ T T' k vars vars' v v', Bu T T' k → Rel O P N R E T0 S k v v' →
+      O.has_type Ps (.Env [] vars) v T = true → O.has_type P (.Env [] vars') v' T' = true)
+    {totS totP : Bool} (htot : totP = true → totS = true) (hR0 : ContractAt O Ps totS c []) :
+    ContractAt O P totP c' [] :=
+  contract_enc_core hB hSo hF ht hR hTW hc0 hc0' hfun htf hfl hcmp hlS hlP hids hnb hTe0 hnr hpe hue hBk
+    (A := fun _ _ => True) (fun _ _ _ _ _ => trivial) (fun _ _ _ _ _ => trivial)
+    (fun T T' k vars vars' v v' _ hb hr _ _ hv => hBp T T' k vars vars' v v' hb hr hv) htot hR0
 
 
 /-! ## Bases of types of compared arguments and of pure types -/
@@ -473,68 +505,6 @@ theorem paramsEncCheck_sound {C : Coverage} {ek : Nat → Kind} {fa : Id → Lis
     rwa [lookup_cons_fun] at this
   | _, [], [], _ :: _, h | _, [], _ :: _, _, h | _, _ :: _, [], _, h
   | _, .Param _ _ :: _, .Param _ _ :: _, [], h => by simp [paramsEncCheck] at h
-
-
-/-- **The contracts that the encoded input keeps hold** where those of the input do: each is that of a
-contract of the input (`contract_enc_bags`). -/
-theorem keepContract_holds {C : Coverage} {R0 Re : InputRead} {R : Nat → Value → Value → Prop}
-    {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {inv bi eq b1 b2 : Id}
-    {ek : Nat → Kind} {fa : Id → List Ty → Option (List Kind × Kind)} {ta : Id → List Ty → Bool}
-    {qt : Nat → Bool} {fu : Id → List Nat → Option (List Kind × Kind)} {fl tot : Id → List Nat → Bool}
-    (hX : C.sig.sig.Extends ek fa ta qt fu fl tot)
-    (hB : Base O R0.program Re.program C.names R E T0 (C.sig.sig.withElems ek fa ta qt fu fl tot) inv bi eq b1 b2)
-    (hSo : (C.sig.sig.withElems ek fa ta qt fu fl tot).Ok)
-    (hF : Funs O R0.program Re.program C.names T0 (C.sig.sig.withElems ek fa ta qt fu fl tot)) (hR : O.Respects) (hTW : O.Answered)
-    (hTe : TysAt O C.names (TeOf C.elems) T0 [] [])
-    (hR0 : R0.ContractsHold O) {c' : Contract}
-    (hk : keepContract C R0 Re c' = true) : ContractAt O Re.program Re.total c' [] := by
-  simp only [keepContract, Bool.and_eq_true, Bool.not_eq_true', List.isEmpty_iff, List.any_eq_true,
-    beq_iff_eq] at hk
-  obtain ⟨⟨⟨⟨⟨htf, has⟩, htot⟩, hc0'⟩, harg⟩, c, hc, h⟩ := hk
-  obtain ⟨⟨⟨⟨⟨⟨hf, hc0⟩, hids⟩, hlS⟩, hlP⟩, hnb⟩, hm⟩ := h
-  split at hm
-  · next ks k hfun =>
-    simp only [Bool.and_eq_true, Bool.not_eq_true'] at hm
-    obtain ⟨⟨⟨htf1, hcmp⟩, hpc⟩, hrc⟩ := hm
-    obtain ⟨f, tps, ps, U, b⟩ := c
-    obtain ⟨f', tps', ps', U', b'⟩ := c'
-    simp only at hf hc0 hids hlS hlP hnb hc0' hfun htf1 hpc hrc ⊢
-    subst hf hc0 hc0'
-    have hTe0 : ∀ i T, ¬ TeOf ([] : Types) i T := fun i T h => by simp [TeOf] at h
-    have hpo := paramsEncCheck_sound hX [] _ _ _ hpc
-    have hn : (fun x => ([] : List (Id × Kind)).lookup x) = fun _ => none := rfl
-    rw [hn] at hpo
-    exact contract_enc_bags (c := ⟨f, [], ps, U, b⟩) (c' := ⟨f, [], ps', U', b'⟩) hB hSo hF ⟨htf, has⟩ hR hTW
-      rfl rfl (hX.funs _ _ _ hfun) (hX.total _ _ htf1) rfl hcmp (funBodyIs_sound hlS) (funBodyIs_sound hlP)
-      hids hnb hTe0 pureBase_post hpo
-      (refsEncCheck_sound hX pureBaseCheck_sound _ _ _ (Nat.lt_succ_self _) hrc)
-      (argBase_back hB hSo hF hTe) (pureBase_pair hB hSo hF) (fun h => by simpa [h] using htot)
-      (hR0 _ hc [] rfl harg)
-  · cases hm
-
-theorem keepContract_tparams {C : Coverage} {R0 Re : InputRead} {c : Contract}
-    (h : keepContract C R0 Re c = true) : c.tparams = [] := by
-  simp only [keepContract, Bool.and_eq_true, List.isEmpty_iff] at h
-  exact h.1.1.2
-
-/-- **The contracts of the encoded input hold** where it keeps them all (`keepContract`) and those of
-the input hold. -/
-theorem contractsHold_of_keep {C : Coverage} {R0 Re : InputRead} {R : Nat → Value → Value → Prop}
-    {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {inv bi eq b1 b2 : Id}
-    {ek : Nat → Kind} {fa : Id → List Ty → Option (List Kind × Kind)} {ta : Id → List Ty → Bool}
-    {qt : Nat → Bool} {fu : Id → List Nat → Option (List Kind × Kind)} {fl tot : Id → List Nat → Bool}
-    (hX : C.sig.sig.Extends ek fa ta qt fu fl tot)
-    (hB : Base O R0.program Re.program C.names R E T0 (C.sig.sig.withElems ek fa ta qt fu fl tot) inv bi eq b1 b2)
-    (hSo : (C.sig.sig.withElems ek fa ta qt fu fl tot).Ok)
-    (hF : Funs O R0.program Re.program C.names T0 (C.sig.sig.withElems ek fa ta qt fu fl tot)) (hR : O.Respects) (hTW : O.Answered)
-    (hTe : TysAt O C.names (TeOf C.elems) T0 [] [])
-    (hR0 : R0.ContractsHold O) (hall : Re.contracts.all (keepContract C R0 Re) = true) :
-    Re.ContractsHold O := by
-  intro c hc θ hl _
-  have hk := List.all_eq_true.1 hall c hc
-  rw [keepContract_tparams hk] at hl
-  cases List.length_eq_zero_iff.1 hl.symm
-  exact keepContract_holds hX hB hSo hF hR hTW hTe hR0 hk
 
 end
 

@@ -1,6 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 -- SPDX-License-Identifier: Apache-2.0
-import Inox.BagInput.ContractsBags
+import Inox.BagInput.ContractsKeeps
 
 /-!
 # The interpretations of the uninterpreted functions that definitions call
@@ -31,20 +31,6 @@ theorem encParams_interpParams (N : Names) : ∀ (ps : List Id) (ts : List Ty),
 
 theorem interpClosure_fn {ts : List Ty} {u : Ty} {ps : List Id} {b : Expr} :
     interpClosure (.FunctionType ts u) ps b = .ClosureV (interpParams ps ts) b (.Env [] []) := rfl
-
-/-- A closure of a pure body without an environment that type checks at `.FunctionType ts u` checks at
-this type. -/
-theorem value_checks_closed {O : Oracle} {P : Program} {gt : List Inst} {L : List LambdaEntry}
-    {ts : List Ty} {u : Ty} {qs : List Param} {b : Expr} (hts : erase_all ts = ts) (hu : erase u = u)
-    (hq : erase_all (param_types qs) = ts) (hp : pure_expr (program_sorts P) b = true)
-    (hT : type_of P gt [] (zip_params (param_ids qs) ts) b = some u) :
-    value_checks O P gt L (.FunctionType ts u) (.ClosureV qs b (.Env [] [])) = true := by
-  rw [value_checks]
-  classical
-  simp only [Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq, env_subst, subst_nils, hq, hts, true_and]
-  refine .inl ⟨⟨hp, by simp [no_type_bindings]⟩, ⟨[], ?_⟩⟩
-  simp [ctx_bound, ctx_covers, declared_params, captured_typed, QEquiv.append_params_nil', hT,
-    is_type, hu]
 
 section
 variable {O : Oracle} {L : BagLink} {C : Coverage} {R0 Re : InputRead}
@@ -139,10 +125,16 @@ def unintCallOk (C : Coverage) (F : List (Id × List Ty × Kind)) (R0 Re : Input
         (encTys C.names ts).all (argTyOk Re.ctors Re.sorts))
   | _ => false
 
+/-- The bases of the types of results of contracts next to uninterpreted functions: those of
+`bagBaseCheck`, and types without refinements of `foPosTyCheck`, with the sorts `F`, and their
+encodings. -/
+def resultBaseCheck (C : Coverage) (F : List (Id × List Ty × Kind)) (T T' : Ty) (k : Kind) : Bool :=
+  bagBaseCheck C T T' k || tyEq (erase T) T && tyEq T' (encTy C.names T) && foPosTyCheck C F C.elems T k
+
 /-- Whether the uninterpreted functions of the encoded input are those of merges of maps, whose
 interpretations are typed, and the ones of the coverage, whose encodings are (`unintCallOk`). -/
 def unintInterpsCheck (C : Coverage) (F : List (Id × List Ty × Kind)) (R0 Re : InputRead) : Bool :=
-  Re.contracts.all (keepContract C R0 Re) && typesBelow C C.elems && unintsAtCheck C R0 &&
+  Re.contracts.all (keepContract C R0 Re (some (resultBaseCheck C F))) && typesBelow C C.elems && unintsAtCheck C R0 &&
     C.sig.unint.all (fun u => Re.unintTys.any fun p => p.1 == u.1 && p.2.1.isEmpty) &&
     Re.unintTys.all (fun p => !p.2.1.isEmpty ||
       C.sig.unint.any (fun u => u.1 == p.1) && unintCallOk C F R0 Re p.1 p.2.2) &&
@@ -387,9 +379,24 @@ theorem allInterps_typed (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
   obtain ⟨⟨⟨⟨⟨⟨hcon, htb⟩, -⟩, -⟩, hun⟩, hne'⟩, hmt⟩ := hck'
   refine ⟨?_, fun f T hm => ?_, fun f tparams T hm tps ps b hmi hl => ?_⟩
   · obtain ⟨-, -, -, hfa, -, -⟩ := sigOfCheck_sound hc
-    obtain ⟨hF, hB, -⟩ := coverCheck_sigOf_fixed hO1 hT1 hok h hi' hc
+    obtain ⟨hF, hB, hfx⟩ := coverCheck_sigOf_fixed hO1 hT1 hok h hi' hc
+    have r0 := Inox.Bridge.resolve_empty hO1
     exact contractsHold_of_keep (sigOf_extends hfa) hB (sigOk_sound hok.1)
       (funs_sigOf hO1 hok hfa (sigOfCheck_plainFuns hc) hF hU) (encOracle_respects hO hTW hR hne) hT1 hcov
+      (fun b hb => by
+        cases hb
+        have hown := own_of_check (sigOfCheck_sound hc).1 hbl hB hfx how
+        refine ⟨plain, ⟨hk.keeps, fun t k ha hb he => by
+          have := hk.plain C.elems [] [] hcov t k (.base ha hb trivial) he
+          rwa [r0] at this, hown, elems_of_check hO1 hT1 hok h hi' hc hbl hel⟩, fun T T' k hr => ?_⟩
+        simp only [resultBaseCheck, Bool.or_eq_true, Bool.and_eq_true] at hr
+        rcases hr with hr | ⟨⟨h1, h2⟩, h3⟩
+        · exact bagBaseCheck_sound (sigOf_extends hfa) hown T T' k hr
+        · have he := tyEq_eq h1
+          obtain ⟨-, hp, -⟩ := foPos_enc hO hTW hR (hTWF _) hok h hi' hc hU hne htot hsc hbl how hel hf hk
+            htb hcov hD h3 he
+          rw [r0] at hp
+          exact .inr (.inr ⟨he, tyEq_eq h2, hp⟩))
       (contractsHold_congr (encOracle_sameAt hO hTW hR hne) hty1 hit.1) hcon
   · have h1 := hun _ hm
     simp only [List.isEmpty_nil, Bool.not_true, Bool.false_or, Bool.and_eq_true, List.any_eq_true,
