@@ -436,14 +436,14 @@ structure InputRead.QuotientsOk (O : Oracle) (R : InputRead) : Prop where
     (fun _ => none) (R.vars.map fun p => (p.1, R.tyOf p.1 p.2)) R.final (R.Answers O)
     (fun f => R.hasFns = true →
       CongruentAt (cmpSorts R.program) O R.program (LinkRep (cmpSorts R.program) O R.program) f)
-  /-- A function that is called on a value of a quotient reads any representation of its class with equal
-  results: the solver reads the one that the value is built from. This is false of an input that reaches
-  a function that tells the members of a class apart, as one that returns the representation does. -/
   /-- The closures of the lambdas of the input that the query may name by codes, and which have no free
   variables, are congruent. -/
   lams : ∀ ps b, R.codes (.Lambda ps b) = true → (∀ y, occurs_free y (.Lambda ps b) = false) → ∀ tys,
     CongruentAt (cmpSorts R.program) O R.program (LinkRep (cmpSorts R.program) O R.program)
       (.ClosureV ps b (.Env tys []))
+  /-- A function that is called on a value of a quotient reads any representation of its class with equal
+  results: the solver reads the one that the value is built from. This is false of an input that reaches
+  a function that tells the members of a class apart, as one that returns the representation does. -/
   builts : ∀ B, R.BuiltForm O B →
     Inox.Quotient.BuiltWith (fun v w => Inox.Quotient.Veq O R.program v w true) O R.program
       (LinkRep (cmpSorts R.program) O R.program) (leastRep (cmpSorts R.program) O R.program)

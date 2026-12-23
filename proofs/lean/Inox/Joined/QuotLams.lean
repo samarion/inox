@@ -81,6 +81,7 @@ theorem lamAt_code (hO : O.Sound) (hTW : O.TypingWF R.program) (h : lamsClosed R
   subst hv'
   exact ⟨Ts, U, hT, hf, hcd⟩
 
+omit [FunTyping] in
 /-- No binding is kept of the variables that don't occur free in `e`. -/
 theorem trim_vars_closed {e : Expr} (h : ∀ y, occurs_free y e = false) :
     ∀ (seen : List Id) (vs : List Binding), trim_vars e seen vs = []
@@ -95,7 +96,7 @@ theorem lc_closed (h : lamsClosed R r L = true) {c : Id} {ps : List Param} {b : 
     (hg : L.lc.lookup c = some (ps, b, g)) : ∀ y, occurs_free y (.Lambda ps b) = false := by
   obtain ⟨hlc, -, -, -⟩ := lamsClosed_spec h
   obtain ⟨hc, hla, -⟩ := hlc _ (Inox.Lowered.mem_of_lookup hg)
-  obtain ⟨-, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, hwf⟩ := lcCheck_spec hc
+  obtain ⟨-, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, Ts, U, -, -, -, hwf⟩ := lcCheck_spec hc
   rw [hla] at hwf
   have hfree : ∀ y, occurs_free y (.Lambda ps b) = false := fun y => by
     cases hy : occurs_free y (.Lambda ps b) with
