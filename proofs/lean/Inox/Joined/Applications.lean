@@ -75,6 +75,7 @@ import Inox.Joined.KindClasses
 import Inox.Joined.LamSim
 import Inox.Joined.LinkCodes
 import Inox.Joined.ParamSyms
+import Inox.Joined.HasTypeColls
 
 namespace Inox.Joined
 
@@ -8132,7 +8133,7 @@ theorem witEl_has {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R
   rcases Link.wits_ek hk with he | ⟨-, hg⟩
   · exact ek_has (cd := cd) (K := (L.sig R).cmap) (C := codesT O R.program cd) (CT := linkCT O cd R L)
       (fun _ _ _ he => dataHas_link hC.ctorInj hdm _ _ _ (linkInsts_wit.ds he)) he (witEl_ofTy hO hTW hk ht)
-      sorry -- TEMP: the values that Inox types at `T` have distinct sets and maps
+      (hasColls_of_has_type hO hTW.toAnswered ht)
   · exact gk_has hO hTW hg ht
 
 /-- The variables of the query that witness function values are of their types of `wkeys` in
@@ -9017,7 +9018,9 @@ private theorem noInput_env {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L :
       (isPrimTy T || isDataTy T || isTupTy T || isConvTy T) = true)
     (hO : O.Sound) [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program)
     (hfkT : ∀ x T k v, R.vars.lookup x = some T → L.fk R T = some k → lookup_var bs x = .Ok v →
-      TCV O R.program (erase T) v ∧ Has (L.sig R).kinds (CodeTy O R L) k v) :
+      TCV O R.program (erase T) v ∧ Has (L.sig R).kinds (CodeTy O R L) k v)
+    (hvC : ∀ x T v, R.vars.lookup x = some T → lookup_var bs x = .Ok v →
+      HasColls (Dist O R.program) v) :
     EnvOk (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O (linkProgram R r L0)
       (L.sig R).cmap (codesT O R.program cd) (L.sig R).kinds (CodeTy O R L) 0
       (L.ctx R) (Env.Env [] bs) (Env.Env [] bs') (linkCT O cd R L) := by
@@ -9100,7 +9103,7 @@ private theorem noInput_env {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L :
       have hv2 := typed_of_sm (τ := L.τ) (ds := L.ds R) hv2 (by simp [hsk])
       have hl := hl' y0 (List.mem_map.mpr ⟨y1, hy1, hy⟩)
       obtain ⟨hh, hvk⟩ := sm_env (τs := L.τs) (M := L.μ) (CT := linkCT O cd R L) (fk := L.fk R) codesT_plain hDH (dataFo_link L R) hC.ctorInj hsk hv2
-        sorry -- TEMP: the values of the environment have distinct sets and maps
+        (hvC x T v h2 hv1)
       exact ⟨v, hv1, hh, _, hvk, fun _ _ => by simp only [fevalA, env_vars, hl, hgv]⟩
      | none =>
      simp only [hsk] at hx'
@@ -9867,7 +9870,7 @@ private theorem noInput_typed {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L
             codesT_plain (fun h => hP ▸ hKp.el (elK_clK hC.eqCl h))
             (fun h _ _ h1 => ⟨foV_noClo (has_foV hC.eqKinds.fo h1.1 (elK_foK h)),
               (hKp.el (elK_clK hC.eqCl h)).clo h1⟩)
-            ?_ (fun _ _ _ => sorry) -- TEMP: the values that Inox types have distinct sets and maps
+            ?_ (fun _ _ ht => hasColls_of_has_type hO hTW.toAnswered ht)
             hT ho
             (hasNA_has (fun Ts hTs => by subst hTs; simp [smKind] at hsk)
               (by revert hsk; cases T' <;> simp [smKind, isArrow]) ht)
@@ -9967,7 +9970,7 @@ private theorem noInput_typed {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L
           codesT_plain (fun h => hP ▸ hKp.el (elK_clK hC.clKinds.2.1 h))
           (fun h _ _ hab => Own.vh_noClo (K := (L.sig R).cmap) hC.eqKinds h
             ⟨hab.1, (vk_own codesT_plain).mp hab.2⟩)
-          linkInsts_wit.elK (fun _ _ _ => sorry) -- TEMP: the values that Inox types have distinct sets and maps
+          linkInsts_wit.elK (fun _ _ ht => hasColls_of_has_type hO hTW.toAnswered ht)
           hok he (witEl_ofTy hO hTW hek ht) ht
       rw [witLow_none hek]
       obtain ⟨-, -, hft⟩ := awit_vh (K := (L.sig R).cmap) (cd := cd) (CT := linkCT O cd R L) (C := codesT O R.program cd) hO hTW hdm hRCw (codesT_code (O := O) (P := R.program) cd) (ownReps_plain codesT_plain) hw hek hc
@@ -11236,7 +11239,7 @@ theorem guardUp_elem {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L
       (linkInsts_wit.dataOnto hO hTQ hC.ctorInj hrm hU codesT_plain (fun _ => trivial) collOfHas_codeTy)
       linkInsts_wit.name_nil foA_spec hC.eqKinds linkInsts_wit.elK hC.ctorInj
       (fun _ _ _ he => dataHas_link hC.ctorInj hdm _ _ _ (linkInsts_wit.ds he))
-      hsd hk (fun _ _ _ => sorry) -- TEMP: the values that Inox types at `T` have distinct sets and maps
+      hsd hk (fun _ _ ht => hasColls_of_has_type hO hTW.toAnswered ht)
       hok (Bool.and_eq_true_iff.mp hc).2 hn hwf hcl (hty.trans hA) hG
   · split at h
     · next k0 hk =>
@@ -13601,7 +13604,13 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
       have hc := he ▸ tcv_of_clTy hO hTW
         (by rw [← clTy_erase, he, clTy_erase]; exact (fk_spec hk).2.2.1) ht
       exact ⟨hc, innerTy_has hO hTW (fk_spec hk).2.2.2 hi he hc ht⟩
-    have hEnv := noInput_env hC hlinkL hLp0 hFb0 hbs hff hg hl' hDH hpd hO hTW hfkT
+    have hvC : ∀ x T0 v, R.vars.lookup x = some T0 → lookup_var bs x = .Ok v →
+        HasColls (Dist O R.program) v := by
+      intro x T0 v hx hv
+      obtain ⟨v', hv', ht⟩ := hVO x T0 hx
+      rw [hv] at hv'; cases hv'
+      exact hasColls_of_has_type hO hTW.toAnswered ht
+    have hEnv := noInput_env hC hlinkL hLp0 hFb0 hbs hff hg hl' hDH hpd hO hTW hfkT hvC
     -- an uninterpreted function that has an interpretation at the type arguments that the link
     -- gives it is answered by the code of that interpretation
     have hUnI : ∀ f c g θ, L.υ.lookup f = some c → L.ψ.lookup f = some g →
@@ -14469,9 +14478,8 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
       have hw2 := has_type_adt_env hTW hw2 (.Env [] [])
       exact invLowW_sound (C := codesT O R.program cd) (Cd := CodeTy O R L) hO hTW hBI hIH hF hC
         hGn hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS rfl (sigOk_of_check hDo hFo hS') hEq
-        s g hg _ w _ hw2 (kdom_has hkd hd (fun _ _ _ _ _ _ => trivial)
-          (fun _ _ _ => sorry) -- TEMP: the sets and maps of the values of the input are distinct
-          hof) (kdom_vk hC.ctorInj codesT_plain hkd hd (rep_self hof))
+        s g hg _ w _ hw2 (kdom_has_colls hkd hd (fun _ _ _ _ _ _ => trivial) hof
+          (hasColls_of_has_type hO hTW.toAnswered hw)) (kdom_vk hC.ctorInj codesT_plain hkd hd (rep_self hof))
         (fun B hB => tyEq_eq _ _ _ hB ▸ kdom_hasV hFo hrm hkd hd (rep_self hof)) E1 y
     have hRCA : RefCtorsA R.funs R.ctors R.sorts (dataOf r) (L.sig R).ctors (L.refinements R)
         (invLowFnA R r L0) L.kdom := by
