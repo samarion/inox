@@ -36,9 +36,10 @@ theorem totalFns_program (R : InputRead) : totalFns R.program = R.total := by
 theorem fnPar_isFnTy {L : Link} {R : InputRead} {T : Ty} (h : L.fnPar R T = true) :
     isFnTy T = true := by
   simp only [Link.fnPar, Bool.or_eq_true] at h
-  obtain ⟨_, _, h⟩ : ∃ As B, erase T = .FunctionType As B :=
-    h.elim (fun h => (fnArg_spec h).2) fun h => (fnArg_spec h).2
-  rw [← isFnTy_erase_eq, h]; rfl
+  have h : isArrow (erase T) = true := h.elim (fun h => (fnArg_spec h).2) fun h => (fnArg_spec h).2
+  cases hT : isFnTy T
+  · rw [isArrow_erase hT] at h; cases h
+  · rfl
 
 /-- The strict symbols: those of function types that guard the results of an uninterpreted
 function. -/

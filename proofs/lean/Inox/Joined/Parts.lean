@@ -57,24 +57,13 @@ end
 
 end
 
-/-- The type of a field at type arguments is that of the values of the field. -/
-theorem fieldTyAt_substTy {ok : Id → Bool} {σ : List (Id × Ty)} {U T : Ty}
-    (h : fieldTyAt ok σ U = some T) : substTy σ U = T := by
-  cases U with
-  | TypeParameter a => simp only [fieldTyAt] at h; simp [substTy, h]
-  | _ =>
-    simp only [fieldTyAt] at h
-    split at h
-    · next hz => cases h; rw [List.isEmpty_iff.mp hz]; exact Inox.Simplified.substTy_nil _
-    · split at h
-      · next hF => cases h; exact (tsubst_substTy hF).symm
-      · cases h
-
 /-- The type of the field `sel` of the values of the sort `s` at the type arguments `tps`, at those
 of its constructors that have the field, where they all have it at one type. -/
 def partSelTy (R : InputRead) (s : Id) (tps : List Ty) (sel : Id) : Option Ty :=
   let tyOf : Constructor → Option Ty := fun
-    | .Constructor _ _ fs => (fieldTy fs sel).bind (fieldTyAt (plainOk R) (sortSub R.sorts s tps))
+    | .Constructor _ _ fs => (fieldTy fs sel).bind fun U =>
+      (fieldTyAt (plainOk R) (sortSub R.sorts s tps) U).filter
+        (Inox.Lowered.tyEq 1000 (substTy (sortSub R.sorts s tps) U))
   match R.ctors.findSome? (fun | k@(.Constructor _ s' _) => if s' == s then tyOf k else none) with
   | some T =>
     if R.ctors.all (fun
@@ -86,7 +75,8 @@ theorem partSelTy_spec {R : InputRead} {s sel : Id} {tps : List Ty} {T : Ty}
     (h : partSelTy R s tps sel = some T) {c : Id} {fs : List Param}
     (hc : Constructor.Constructor c s fs ∈ R.ctors) :
     fieldTy fs sel = none ∨
-      (fieldTy fs sel).bind (fieldTyAt (plainOk R) (sortSub R.sorts s tps)) = some T := by
+      ∃ U, fieldTy fs sel = some U ∧ fieldTyAt (plainOk R) (sortSub R.sorts s tps) U = some T ∧
+        substTy (sortSub R.sorts s tps) U = T := by
   unfold partSelTy at h
   simp only at h
   split at h
@@ -99,7 +89,10 @@ theorem partSelTy_spec {R : InputRead} {s sel : Id} {tps : List Ty} {T : Ty}
         Option.any_eq_true] at hf
       rcases hf with hf | ⟨T', hT', he⟩
       · exact .inl hf
-      · exact .inr (by rw [hT', Inox.Lowered.tyEq_eq _ _ _ he])
+      · obtain rfl := Inox.Lowered.tyEq_eq _ _ _ he
+        obtain ⟨U, hU, hT'⟩ := Option.bind_eq_some_iff.mp hT'
+        obtain ⟨hU', hs⟩ := Option.filter_eq_some_iff.mp hT'
+        exact .inr ⟨U, hU, hU', Inox.Lowered.tyEq_eq _ _ _ hs⟩
     · cases h
   · cases h
 
@@ -315,10 +308,9 @@ theorem partTy_eval {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingW
             simp only [fevalA, this, hc]
           rcases partSelTy_spec hp (lookup_ctor_mem' hc) with hnf | hf
           · exact .inr fun A G fuel v hv => select_field_none hnf v (by rw [← hev A G fuel]; exact hv)
-          · obtain ⟨U0, hU0, hT'⟩ := Option.bind_eq_some_iff.mp hf
+          · obtain ⟨U0, hU0, hT', hT2⟩ := hf
             obtain ⟨u, E'', hsel, hE'', ht⟩ := select_field_ty hO hTW hp0 hU0
             have hσ' : sortSub R.sorts s tps = tparams'.zip tps := by simp only [sortSub, hs']
-            have hT2 := hT'
             rw [hσ] at hT'
             obtain ⟨⟨te, bs'⟩, hE', ht'⟩ :=
               fieldTyAt_typed hO hTW (plainOk_plain R) (by rw [hE'']; rfl) hT' ht
@@ -327,7 +319,7 @@ theorem partTy_eval {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingW
             refine .inl ⟨u, fun A G fuel => by rw [hev, hsel],
               has_type_closed hO hTW hcl ht', fun _ => ?_⟩
             rw [hσ'] at hT2
-            rw [← fieldTyAt_substTy hT2]
+            rw [← hT2]
             simp only [fieldsAt, hc, hs'] at hys
             exact select_field_ofTy hys hU0 hsel
         · refine .inr fun A G fuel v hv => ?_

@@ -279,7 +279,7 @@ def varTyOk (R : InputRead) (r : TermSteps) (L : Link) : Id × Ty → Bool :=
                 | some w, .ADTType s [] => wrapOk D w.2 s
                 | _, _ => false) ||
               smTyOk D L.τ L.τs (L.ds R) L.μ T' T || tupTyOk D L.μ T' T ||
-              convEq D L.μ T' T
+              convEq D L.μ T' T || fnTyOk D L.τ L.τs (L.fk R) L.μ T' T
           | none => false) &&
         (match Γ x with
           | some (e, _) => ctxVar e == some y
@@ -309,7 +309,7 @@ def linkParts (R : InputRead) (r : TermSteps) (L : Link) : List (String × Bool)
         (kind D s.ret).isSome && infer D (sigsR r) s.params (splitRefs b).2 == kind D s.ret)),
    ("the variables of the input are primitive, of datatypes, of functions or of tuples",
     R.vars.all (fun p => isPrimTy p.2 || isDataTy p.2 || isFunArrow p.2 ||
-      (smKind L.τ (L.ds R) p.2).isSome || isTupTy p.2)),
+      (smKind L.τ (L.ds R) p.2).isSome || isTupTy p.2 || isConvTy p.2 || (L.fk R p.2).isSome)),
    ("each expression of the query is what a constraint is lowered to",
     Qt.all (fun q' => Inox.Joined.truthDefOk R r L q' || litOk L W Γt Qt q' ||
       (R.final.any fun q => holdsCheck S (Inox.Joined.boolExpr R.funs) R.sorted (Inox.Joined.qdOf R r L) (Inox.Joined.typGuards R L) M Γ R.heldFacts (L.wits R) L.ω (Link.exs R) 1000 q (lamSub L q')) ||
