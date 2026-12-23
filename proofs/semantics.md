@@ -2757,7 +2757,8 @@ asked of it (`lambdas`), which evaluation makes. The context is not
 inferred from the values: a value doesn't tell the type it is used at (an
 integer may stand for a type parameter). Collections are well formed as
 `has-type` asks: annotated with the erasure of their type, of distinct elements
-or keys, and of positive multiplicities.
+or keys, and of positive multiplicities; bags hold elements of types with an
+equality (`bag-elem-type`), as `type-of` asks of their operations.
 
 A value is admissible at a type where an equivalent value (`equiv-value`)
 checks at it, under instances whose bodies type check. Two closures that read
@@ -3090,6 +3091,38 @@ through one variable is admissible where the other is.
     ((Some _) (Some (BooleanType)))
     ((None) (None))))
 
+;; the types of the elements of bags: types with an equality, those whose values are compared
+;; as they are (`eq-type`, given the sorts `es` of such fields), and type parameters, which the
+;; substitution of the check leaves only where they are unbound, of integers, and functions where
+;; the program compares them
+(define (elem-eq-type (ss (List Sort)) (es (List Id)) (eqs FunctionEquality) (t Type)) Bool
+  (match t
+    ((IntegerType) true)
+    ((BooleanType) true)
+    ((UnitType) true)
+    ((CharType) true)
+    ((RealType) true)
+    ((StringType) true)
+    ((BVType _ _) true)
+    ((FPType _ _) true)
+    ((RoundingModeType) true)
+    ((TypeParameter _) true)
+    ((FunctionType _ _) (match eqs ((ExtensionalEquality) true) (_ false)))
+    ((TupleType ts) (elem-eq-types ss es eqs ts))
+    ((BagType u) (elem-eq-type ss es eqs u))
+    ((ADTType s tps)
+      (or (sort-has-equality ss s)
+        (and (and (mem-id s es) (sort-arity-fits ss s tps)) (elem-eq-types ss es eqs tps))))
+    (_ false)))
+
+(define (elem-eq-types (ss (List Sort)) (es (List Id)) (eqs FunctionEquality) (ts (List Type))) Bool
+  (match ts
+    ((Nil) true)
+    ((Cons t rest) (and (elem-eq-type ss es eqs t) (elem-eq-types ss es eqs rest)))))
+
+(define (bag-elem-type (P Program) (t Type)) Bool
+  (match P ((Program _ cs ss _ eqs _) (elem-eq-type ss (eq-sorts cs ss) eqs t))))
+
 (define (type-of (P Program) (gt (List Instance)) (sub (List Param)) (ctx (List Param)) (e Expr)) (Option Type)
   (match P
     ((Program _ cs ss _ _ _)
@@ -3321,24 +3354,24 @@ through one variable is admissible where the other is.
         ((SetDifference a b) (set-op-type (type-of P gt sub ctx a) (type-of P gt sub ctx b)))
         ((FiniteBag es base)
           (let ((t (erase (subst-type sub base))))
-            (if (type-of-pairs P gt sub ctx t (IntegerType) es) (Some (BagType t)) (None))))
+            (if (and (bag-elem-type P t) (type-of-pairs P gt sub ctx t (IntegerType) es)) (Some (BagType t)) (None))))
         ((BagAdd a b)
           (match (type-of P gt sub ctx a)
             ((Some (BagType t))
               (match (type-of P gt sub ctx b)
-                ((Some u) (if (= u t) (Some (BagType t)) (None)))
+                ((Some u) (if (and (= u t) (bag-elem-type P t)) (Some (BagType t)) (None)))
                 ((None) (None))))
             (_ (None))))
         ((MultiplicityInBag a b)
           (match (type-of P gt sub ctx a)
             ((Some u)
               (match (type-of P gt sub ctx b)
-                ((Some (BagType t)) (if (= u t) (Some (IntegerType)) (None)))
+                ((Some (BagType t)) (if (and (= u t) (bag-elem-type P t)) (Some (IntegerType)) (None)))
                 (_ (None))))
             ((None) (None))))
-        ((BagIntersection a b) (bag-op-type (type-of P gt sub ctx a) (type-of P gt sub ctx b)))
-        ((BagUnion a b) (bag-op-type (type-of P gt sub ctx a) (type-of P gt sub ctx b)))
-        ((BagDifference a b) (bag-op-type (type-of P gt sub ctx a) (type-of P gt sub ctx b)))
+        ((BagIntersection a b) (bag-op-type P (type-of P gt sub ctx a) (type-of P gt sub ctx b)))
+        ((BagUnion a b) (bag-op-type P (type-of P gt sub ctx a) (type-of P gt sub ctx b)))
+        ((BagDifference a b) (bag-op-type P (type-of P gt sub ctx a) (type-of P gt sub ctx b)))
         ((FiniteMap es d kt vt)
           (let ((k (erase (subst-type sub kt))) (v (erase (subst-type sub vt))))
             (match (type-of P gt sub ctx d)
@@ -3393,11 +3426,11 @@ through one variable is admissible where the other is.
         (_ (None))))
     (_ (None))))
 
-(define (bag-op-type (a (Option Type)) (b (Option Type))) (Option Type)
+(define (bag-op-type (P Program) (a (Option Type)) (b (Option Type))) (Option Type)
   (match a
     ((Some (BagType t))
       (match b
-        ((Some (BagType u)) (if (= u t) (Some (BagType t)) (None)))
+        ((Some (BagType u)) (if (and (= u t) (bag-elem-type P t)) (Some (BagType t)) (None)))
         (_ (None))))
     (_ (None))))
 
@@ -3755,7 +3788,7 @@ through one variable is admissible where the other is.
     ((BagType u)
       (match v
         ((BagV a xs)
-          (and (and (= (erase a) (erase u)) (bag-check P gt L u xs))
+          (and (and (and (= (erase a) (erase u)) (bag-elem-type P (erase u))) (bag-check P gt L u xs))
             (exists ((fuel Int)) (= (distinct-values P fuel (bag-elems xs)) (Ok true)))))
         (_ false)))
     ((MapType k w)

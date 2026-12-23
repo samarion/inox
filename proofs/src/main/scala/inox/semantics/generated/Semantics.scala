@@ -3876,6 +3876,39 @@ object Semantics {
         case None() => None()
       })
 
+    def elem_eq_type(ss: List[Sort], es: List[Id], eqs: FunctionEquality, t: Type): Boolean =
+      ((t) match {
+        case IntegerType() => true
+        case BooleanType() => true
+        case UnitType() => true
+        case CharType() => true
+        case RealType() => true
+        case StringType() => true
+        case BVType(_, _) => true
+        case FPType(_, _) => true
+        case RoundingModeType() => true
+        case TypeParameter(_) => true
+        case FunctionType(_, _) => ((eqs) match {
+            case ExtensionalEquality() => true
+            case _ => false
+          })
+        case TupleType(ts) => elem_eq_types(ss, es, eqs, ts)
+        case BagType(u) => elem_eq_type(ss, es, eqs, u)
+        case ADTType(s, tps) => (sort_has_equality(ss, s) || ((mem_id(s, es) && sort_arity_fits(ss, s, tps)) && elem_eq_types(ss, es, eqs, tps)))
+        case _ => false
+      })
+
+    def elem_eq_types(ss: List[Sort], es: List[Id], eqs: FunctionEquality, ts: List[Type]): Boolean =
+      ((ts) match {
+        case Nil() => true
+        case Cons(t, rest) => (elem_eq_type(ss, es, eqs, t) && elem_eq_types(ss, es, eqs, rest))
+      })
+
+    def bag_elem_type(v_P: Program, t: Type): Boolean =
+      ((v_P) match {
+        case Program(_, cs, ss, _, eqs, _) => elem_eq_type(ss, eq_sorts(cs, ss), eqs, t)
+      })
+
     def type_of(v_P: Program, gt: List[Instance], sub: List[Param], ctx: List[Param], e: Expr): Option[Type] =
       ((v_P) match {
         case Program(_, cs, ss, _, _, _) => ((e) match {
@@ -4218,7 +4251,7 @@ object Semantics {
             case SetDifference(a, b) => set_op_type(type_of(v_P, gt, sub, ctx, a), type_of(v_P, gt, sub, ctx, b))
             case FiniteBag(es, base) => {
                 val t = erase(subst_type(sub, base))
-                (if (type_of_pairs(v_P, gt, sub, ctx, t, IntegerType(), es)) {
+                (if ((bag_elem_type(v_P, t) && type_of_pairs(v_P, gt, sub, ctx, t, IntegerType(), es))) {
                   Some(BagType(t))
                 } else {
                   None()
@@ -4226,7 +4259,7 @@ object Semantics {
               }
             case BagAdd(a, b) => ((type_of(v_P, gt, sub, ctx, a)) match {
                 case Some(BagType(t)) => ((type_of(v_P, gt, sub, ctx, b)) match {
-                    case Some(u) => (if ((u == t)) {
+                    case Some(u) => (if (((u == t) && bag_elem_type(v_P, t))) {
                         Some(BagType(t))
                       } else {
                         None()
@@ -4237,7 +4270,7 @@ object Semantics {
               })
             case MultiplicityInBag(a, b) => ((type_of(v_P, gt, sub, ctx, a)) match {
                 case Some(u) => ((type_of(v_P, gt, sub, ctx, b)) match {
-                    case Some(BagType(t)) => (if ((u == t)) {
+                    case Some(BagType(t)) => (if (((u == t) && bag_elem_type(v_P, t))) {
                         Some(IntegerType())
                       } else {
                         None()
@@ -4246,9 +4279,9 @@ object Semantics {
                   })
                 case None() => None()
               })
-            case BagIntersection(a, b) => bag_op_type(type_of(v_P, gt, sub, ctx, a), type_of(v_P, gt, sub, ctx, b))
-            case BagUnion(a, b) => bag_op_type(type_of(v_P, gt, sub, ctx, a), type_of(v_P, gt, sub, ctx, b))
-            case BagDifference(a, b) => bag_op_type(type_of(v_P, gt, sub, ctx, a), type_of(v_P, gt, sub, ctx, b))
+            case BagIntersection(a, b) => bag_op_type(v_P, type_of(v_P, gt, sub, ctx, a), type_of(v_P, gt, sub, ctx, b))
+            case BagUnion(a, b) => bag_op_type(v_P, type_of(v_P, gt, sub, ctx, a), type_of(v_P, gt, sub, ctx, b))
+            case BagDifference(a, b) => bag_op_type(v_P, type_of(v_P, gt, sub, ctx, a), type_of(v_P, gt, sub, ctx, b))
             case FiniteMap(es, d, kt, vt) => {
                 val k = erase(subst_type(sub, kt))
                 val v = erase(subst_type(sub, vt))
@@ -4372,10 +4405,10 @@ object Semantics {
         case _ => None()
       })
 
-    def bag_op_type(a: Option[Type], b: Option[Type]): Option[Type] =
+    def bag_op_type(v_P: Program, a: Option[Type], b: Option[Type]): Option[Type] =
       ((a) match {
         case Some(BagType(t)) => ((b) match {
-            case Some(BagType(u)) => (if ((u == t)) {
+            case Some(BagType(u)) => (if (((u == t) && bag_elem_type(v_P, t))) {
                 Some(BagType(t))
               } else {
                 None()

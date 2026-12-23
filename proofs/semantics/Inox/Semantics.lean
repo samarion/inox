@@ -3984,6 +3984,57 @@ def boolean_of (a : Option Ty) : Option Ty :=
   | Option.none =>
     Option.none)
 
+mutual
+def elem_eq_type (ss : List ADTSort) (es : List Id) (eqs : FunctionEquality) (t : Ty) : Bool :=
+  (match t with
+  | Ty.IntegerType =>
+    true
+  | Ty.BooleanType =>
+    true
+  | Ty.UnitType =>
+    true
+  | Ty.CharType =>
+    true
+  | Ty.RealType =>
+    true
+  | Ty.StringType =>
+    true
+  | (Ty.BVType _ _) =>
+    true
+  | (Ty.FPType _ _) =>
+    true
+  | Ty.RoundingModeType =>
+    true
+  | (Ty.TypeParameter _) =>
+    true
+  | (Ty.FunctionType _ _) =>
+    (match eqs with
+    | FunctionEquality.ExtensionalEquality =>
+      true
+    | _ =>
+      false)
+  | (Ty.TupleType ts) =>
+    (elem_eq_types ss es eqs ts)
+  | (Ty.BagType u) =>
+    (elem_eq_type ss es eqs u)
+  | (Ty.ADTType s tps) =>
+    ((sort_has_equality ss s) || (((mem_id s es) && (sort_arity_fits ss s tps)) && (elem_eq_types ss es eqs tps)))
+  | _ =>
+    false)
+
+def elem_eq_types (ss : List ADTSort) (es : List Id) (eqs : FunctionEquality) (ts : List Ty) : Bool :=
+  (match ts with
+  | List.nil =>
+    true
+  | (List.cons t rest) =>
+    ((elem_eq_type ss es eqs t) && (elem_eq_types ss es eqs rest)))
+end
+
+def bag_elem_type (P : Program) (t : Ty) : Bool :=
+  (match P with
+  | (Program.Program _ cs ss _ eqs _) =>
+    (elem_eq_type ss (eq_sorts cs ss) eqs t))
+
 def set_op_type (a : Option Ty) (b : Option Ty) : Option Ty :=
   (match a with
   | (Option.some (Ty.SetType t)) =>
@@ -3998,12 +4049,12 @@ def set_op_type (a : Option Ty) (b : Option Ty) : Option Ty :=
   | _ =>
     Option.none)
 
-def bag_op_type (a : Option Ty) (b : Option Ty) : Option Ty :=
+def bag_op_type (P : Program) (a : Option Ty) (b : Option Ty) : Option Ty :=
   (match a with
   | (Option.some (Ty.BagType t)) =>
     (match b with
     | (Option.some (Ty.BagType u)) =>
-      (if _h : u = t then
+      (if _h : (u = t) ∧ ((bag_elem_type P t) = true) then
         (Option.some (Ty.BagType t))
       else
         Option.none)
@@ -4436,7 +4487,7 @@ def type_of (P : Program) (gt : List Instance) (sub : List Param) (ctx : List Pa
       (set_op_type (type_of P gt sub ctx a) (type_of P gt sub ctx b))
     | (Expr.FiniteBag es base) =>
       (let t := (erase (subst_type sub base))
-      (if _h : (type_of_pairs P gt sub ctx t Ty.IntegerType es) = true then
+      (if _h : ((bag_elem_type P t) = true) ∧ ((type_of_pairs P gt sub ctx t Ty.IntegerType es) = true) then
         (Option.some (Ty.BagType t))
       else
         Option.none))
@@ -4445,7 +4496,7 @@ def type_of (P : Program) (gt : List Instance) (sub : List Param) (ctx : List Pa
       | (Option.some (Ty.BagType t)) =>
         (match (type_of P gt sub ctx b) with
         | (Option.some u) =>
-          (if _h : u = t then
+          (if _h : (u = t) ∧ ((bag_elem_type P t) = true) then
             (Option.some (Ty.BagType t))
           else
             Option.none)
@@ -4458,7 +4509,7 @@ def type_of (P : Program) (gt : List Instance) (sub : List Param) (ctx : List Pa
       | (Option.some u) =>
         (match (type_of P gt sub ctx b) with
         | (Option.some (Ty.BagType t)) =>
-          (if _h : u = t then
+          (if _h : (u = t) ∧ ((bag_elem_type P t) = true) then
             (Option.some Ty.IntegerType)
           else
             Option.none)
@@ -4467,11 +4518,11 @@ def type_of (P : Program) (gt : List Instance) (sub : List Param) (ctx : List Pa
       | Option.none =>
         Option.none)
     | (Expr.BagIntersection a b) =>
-      (bag_op_type (type_of P gt sub ctx a) (type_of P gt sub ctx b))
+      (bag_op_type P (type_of P gt sub ctx a) (type_of P gt sub ctx b))
     | (Expr.BagUnion a b) =>
-      (bag_op_type (type_of P gt sub ctx a) (type_of P gt sub ctx b))
+      (bag_op_type P (type_of P gt sub ctx a) (type_of P gt sub ctx b))
     | (Expr.BagDifference a b) =>
-      (bag_op_type (type_of P gt sub ctx a) (type_of P gt sub ctx b))
+      (bag_op_type P (type_of P gt sub ctx a) (type_of P gt sub ctx b))
     | (Expr.FiniteMap es d kt vt) =>
       (let k := (erase (subst_type sub kt))
       (let v := (erase (subst_type sub vt))
@@ -5013,7 +5064,7 @@ def value_checks (O : Oracle) (P : Program) (gt : List Instance) (L : List Expr)
   | (Ty.BagType u) =>
     (match v with
     | (Value.BagV a xs) =>
-      (((decide ((erase a) = (erase u))) && (bag_check O P gt L u xs)) && (decide (∃ (fuel : Int), (decide ((distinct_values O P fuel (bag_elems xs)) = (Result.Ok true))) = true)))
+      ((((decide ((erase a) = (erase u))) && (bag_elem_type P (erase u))) && (bag_check O P gt L u xs)) && (decide (∃ (fuel : Int), (decide ((distinct_values O P fuel (bag_elems xs)) = (Result.Ok true))) = true)))
     | _ =>
       false)
   | (Ty.MapType k w) =>
