@@ -245,7 +245,7 @@ theorem ctx_sem_of {Γ : List (Id × Ty)} {env : Env} {r : TermSteps} {all done 
     (hdone : ∀ st ∈ done, SemOnly (mixMeans G O P D S all cands cyc) st M)
     (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
       ∃ n v, feval G O P n env q = .Ok v)
-    (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
+    (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G O P D S s e)
     (halls : AllsOk G O P D S Γ env (pathsOf r).alls) :
     Ctx G O P D S Γ env (pathsSem r cyc done) M where
   alls := halls
@@ -290,7 +290,7 @@ theorem ctx_sem {Γ : List (Id × Ty)} {env : Env} {r : TermSteps} {all done : L
     (hdone : ∀ st ∈ done, SemOnly (mixMeans G O P D S all cands cyc) st M)
     (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
       ∃ n v, feval G O P n env q = .Ok v)
-    (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
+    (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G O P D S s e)
     (halls : AllsOk G O P D S Γ env (pathsOf r).alls) :
     Ctx G O P D S Γ env (pathsSem r cyc done) M :=
   ctx_sem_of hA hsat.1 (fun _ _ hst => hsat.2 _ (hsub _ hst _ (by simp [Step.clauses]))) hnd hdin
@@ -322,14 +322,14 @@ theorem inv_sem {all done : List Step} {cands : List (SmtTerm × SmtTerm)} {cyc 
 /-- The obligation of an `Enables` step that `enablesSemB` accepts: where a blocker holds, in a
 model of the definitions of the steps `done` where the calls and the variables agree and the targets before it
 hold where their meanings do, each call that the target guards gives a value. -/
-theorem enables_sem_obligation_of (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S)
+theorem enables_sem_obligation_of [G.Reads] (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
     {r : TermSteps} {cands : List (SmtTerm × SmtTerm)} {cyc : List SmtTerm}
     {all done : List Step} {c : Term} {bs : List Term}
     (hchk : enablesSemB r cands cyc done c bs = true)
     (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
       ∃ n v, feval G O P n env q = .Ok v)
-    (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
+    (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G O P D S s e)
     (halls : AllsOk G O P D S Γ env (pathsOf r).alls)
     (hnd : (targetsOf all).Nodup) (hdin : ∀ st ∈ done, st ∈ all)
     {M : SmtModel} (hA : Agrees G O P D S Γ env M)
@@ -354,14 +354,14 @@ theorem enables_sem_obligation_of (hO : O.Sound) {PW : Program} (hTW : O.TypingW
 /-- The obligation of an `Enables` step that `enablesSemB` accepts: where a blocker holds, in a
 model of the clauses before it where the calls and the variables agree and the targets before it
 hold where their meanings do, each call that the target guards gives a value. -/
-theorem enables_sem_obligation (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S)
+theorem enables_sem_obligation [G.Reads] (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
     {r : TermSteps} {cands : List (SmtTerm × SmtTerm)} {cyc : List SmtTerm}
     {all done : List Step} {c : Term} {bs : List Term}
     (hchk : enablesSemB r cands cyc done c bs = true)
     (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
       ∃ n v, feval G O P n env q = .Ok v)
-    (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
+    (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G O P D S s e)
     (halls : AllsOk G O P D S Γ env (pathsOf r).alls)
     (hnd : (targetsOf all).Nodup) (hdin : ∀ st ∈ done, st ∈ all)
     {M : SmtModel} (hA : Agrees G O P D S Γ env M) {assums : List Term}
@@ -375,7 +375,7 @@ theorem enables_sem_obligation (hO : O.Sound) {PW : Program} (hTW : O.TypingWF P
 /-- A fact `(=> b c)` of a target of `cyc`, whose blocker `enablesSemB` accepts with all the steps,
 holds in the models of all the clauses of the steps where the calls and the variables agree and
 the targets hold where their meanings do. -/
-theorem enables_fact_sem (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S)
+theorem enables_fact_sem [G.Reads] (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
     {r : TermSteps} {cands : List (SmtTerm × SmtTerm)} {cyc : List SmtTerm} {b c : Term}
     {bs : List Term} (hst : Step.enables c bs ∈ r.fresh) (hcy : isCyc cyc c = true)
@@ -383,7 +383,7 @@ theorem enables_fact_sem (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (ht
     (hbool : __smtx_typeof (__eo_to_smt (mkImp b c)) = SmtType.Bool)
     (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
       ∃ n v, feval G O P n env q = .Ok v)
-    (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
+    (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G O P D S s e)
     (halls : AllsOk G O P D S Γ env (pathsOf r).alls)
     (hnd : (targetsOf r.fresh).Nodup)
     {M : SmtModel} (hA : Agrees G O P D S Γ env M) {assums : List Term}

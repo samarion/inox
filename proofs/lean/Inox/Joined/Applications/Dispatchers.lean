@@ -402,7 +402,7 @@ theorem fapply_interp_stuck {O : Oracle} {P : Program} {fuel : Int} {T : Ty} {ps
     {b : Expr} {vs : List Value} (hpos : ¬ fuel ≤ 0) (hbs : bind_all ps vs = .Stuck) :
     fapply noGraph O P fuel (interpClosure T ps b) vs = .Stuck := by
   simp only [interpClosure]
-  rw [fapplyA]
+  rw [fapplyA_closure]
   simp only [hpos, dite_false, param_ids_interpParams, hbs]
 
 omit [FunTyping] in
@@ -1242,12 +1242,16 @@ theorem bind_lookup_typedF {Q : Value → Ty → Prop} (f : Id → Ty → Ty) (p
 /-- The refinements of the fields of Logos, which the input gives the fields that they are
 lowered from, are of the predicates of those fields at the type arguments of the instance that is
 lowered (`RefCtors`, and `RefCtorsA` for the datatypes of `kd` and of `kf`), and the wrappers of type
-parameters have no refinements. -/
-def typedCheck (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
-  refCtorsCheck R.funs R.ctors R.sorts (L.sig R).ctors (dataOf r) (L.refinements R) (invLowFn R r L) L.μ &&
-    (refCtorsACheck R.funs R.ctors R.sorts (dataOf r) (L.sig R).ctors (L.refinements R) (invLowFnA R r L) L.kd &&
-      refCtorsACheck R.funs R.ctors R.sorts (dataOf r) (L.sig R).ctors (L.refinements R) (invLowFnA R r L) L.kf) &&
+parameters have no refinements. The functions `I` and `IA` hold of the values of the sorts of the input. -/
+def typedCheckW (I IA : Id → Option Id) (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
+  refCtorsCheck R.funs R.ctors R.sorts (L.sig R).ctors (dataOf r) (L.refinements R) I L.μ &&
+    (refCtorsACheck R.funs R.ctors R.sorts (dataOf r) (L.sig R).ctors (L.refinements R) IA L.kd &&
+      refCtorsACheck R.funs R.ctors R.sorts (dataOf r) (L.sig R).ctors (L.refinements R) IA L.kf) &&
     L.τ.all fun (_, c) => (L.refinements R).all (·.1 != c)
+
+/-- `typedCheckW` with the functions that the invariants of the input are lowered to. -/
+def typedCheck (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
+  typedCheckW (invLowFn R r L) (invLowFnA R r L) R r L
 
 theorem forall₂_mapP {P : Value → Ty → Prop} (g : Id → Value) : ∀ {Γ : List (Id × Ty)},
     (∀ p ∈ Γ, P (g p.1) p.2) → List.Forall₂ P ((Γ.map Prod.fst).map g) (Γ.map Prod.snd)

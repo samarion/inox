@@ -106,7 +106,7 @@ theorem guardUp_fn {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program} (hTW : 
     kA_right (E := (L.sig R).eqSorts) (Q := (L.sig R).clSorts) (cg := L.cgFn R) hO hTP codesT_plain (hU _) hfn hK
       hEl.fo foA_spec
       (fun s Us _ h => by
-        obtain ⟨_, _, _, _, _, _, hE, -⟩ := kfOk_spec hkf (hdk s Us h); exact hE) hEl.1
+        obtain ⟨_, _, _, _, _, _, _, hE, -⟩ := kfOk_spec hkf (hdk s Us h); exact hE) hEl.1
       (fun c s tps ks hks hs => keysFos_of_cl hCl.2.1 (hCl.2.2 _ _ _ _ hks hs)) hkA hm
       (Nat.lt_succ_self _) hwt hvk hc
   suffices h : O.has_type R.program E0 v T = true from

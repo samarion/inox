@@ -104,13 +104,13 @@ theorem termsBefore_clauses {c : Term} {bs : List Term} {assums : List Term}
 
 /-- A block of steps that `blocksOkB` accepts extends a model of the clauses before it that `Good`
 selects, with the meanings of the targets of the steps before it and of its own. -/
-theorem extend_sat_blocks (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
+theorem extend_sat_blocks [G.Reads] (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
     (hS : SigOk D S) (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env}
     (hEnv : EnvTy D Γ env) {r : TermSteps} {cands : List (SmtTerm × SmtTerm)}
     {cyc : List SmtTerm} {all : List Step} (hnd : (targetsOf all).Nodup)
     (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
       ∃ n v, feval G O P n env q = .Ok v)
-    (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
+    (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G O P D S s e)
     (halls : AllsOk G O P D S Γ env (pathsOf r).alls)
     {Good : SmtModel → Prop} (hgoodA : ∀ M, Good M → Agrees G O P D S Γ env M) :
     ∀ (blocks : List (List Step)) (names : Std.HashSet native_String) (done : List Step)
@@ -260,7 +260,7 @@ are the closures of their bodies.
 
 The steps `r` may be read from the certificate in any way (`hassums`), as long as every assumption
 of its proof is one of their clauses (`closedCheck`). -/
-theorem no_agreeing_model_of_intended (sound : LogosSound) (hO : O.Sound) {PW : Program}
+theorem no_agreeing_model_of_intended [G.Reads] (sound : LogosSound) (hO : O.Sound) {PW : Program}
     (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
     {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env) {certificate : Logos.Sexp}
     {checked : Checked} {r : TermSteps} (hAccept : accept certificate = .ok checked)
@@ -269,7 +269,7 @@ theorem no_agreeing_model_of_intended (sound : LogosSound) (hO : O.Sound) {PW : 
     (hin : intendedCheck r = true)
     (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
       ∃ n v, feval G O P n env q = .Ok v)
-    (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
+    (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G O P D S s e)
     (halls : AllsOk G O P D S Γ env (pathsOf r).alls)
     {K : SmtModel → Prop} (hK : ∀ st ∈ r.fresh, KeepsConst K st.const)
     (hfacts : FactsHold (fun M => Intended G O P D S Γ env r M ∧ K M) (extend r.base r.fresh)

@@ -269,7 +269,7 @@ theorem nodup_tail_names {pre : List Param} {f : Id} {T : Ty} {rest : List Param
   exact (List.nodup_append.mp h).2.2 _ hm _ (by simp) rfl
 
 /-- The selection of the field `f'` from the value of `p` is the value of the field. -/
-theorem feval_sel {As : Asm} {G : Graph} {O : Oracle} {Q : Program} {fuel : Int} {env : Env}
+theorem feval_sel {As : Asm} {G : Graph} [G.Reads] {O : Oracle} {Q : Program} {fuel : Int} {env : Env}
     {p c' f' s2 : Id} {tps : List Ty} {T' : Ty} {pre rest : List Param} {vpre vrest : List Value}
     {w : Value} (hp : lookup_var (env_vars env) p = .Ok (.ADTV c' tps (vpre ++ w :: vrest)))
     (hc : lookup_ctor (Inox.Simplified.ctorsOf Q) c' = .Ok (.Constructor c' s2 (pre ++ .Param f' T' :: rest)))
@@ -278,11 +278,11 @@ theorem feval_sel {As : Asm} {G : Graph} {O : Oracle} {Q : Program} {fuel : Int}
   cases Q with
   | Program fns cs ss is eqs ft =>
   simp only [Inox.Simplified.ctorsOf] at hc
-  simp only [fevalA, hp, hc]
+  simp only [fevalA, hp, hc, Graph.Reads.sel]
   exact select_field_app pre vpre f' T' rest w vrest hpre hn
 
 /-- The fields whose guards hold, at the selections from the value of `p`, are of `FieldG`. -/
-theorem guards_sem {As : Asm} {G : Graph} {O : Oracle} (hO : O.Sound) {Ps Q : Program}
+theorem guards_sem {As : Asm} {G : Graph} [G.Reads] {O : Oracle} (hO : O.Sound) {Ps Q : Program}
     {M : List (Id × List Ty × Id)} {A : List (Ty × Id × Id)} {p : Id} {fuel : Int} {env : Env}
     {c' : Id} {tps : List Ty} {s2 : Id} {iv : List Expr → Bool} :
     ∀ (fs fs' pre : List Param) (vpre vs : List Value) (cs : List Expr),
@@ -508,7 +508,7 @@ theorem conjs_total {As : Asm} {G : Graph} {O : Oracle} {Q : Program} {env : Env
 
 /-- The guards of the fields of a value, where the calls of typing functions at its fields have
 Boolean values, have Boolean values. -/
-theorem guards_total {As : Asm} {G : Graph} {O : Oracle} {Q : Program} (hO : O.Sound)
+theorem guards_total {As : Asm} {G : Graph} [G.Reads] {O : Oracle} {Q : Program} (hO : O.Sound)
     (hTQ : O.TypingWF Q) {M : List (Id × List Ty × Id)} {A : List (Ty × Id × Id)} {p : Id}
     {env : Env} {c' : Id} {tps : List Ty} {s2 : Id} {iv : List Expr → Bool}
     (hiv : ∀ cs, iv cs = true → TotL As G O Q env cs) :
@@ -584,7 +584,7 @@ theorem guards_total {As : Asm} {G : Graph} {O : Oracle} {Q : Program} (hO : O.S
 
 /-- The body of a typing function, at a value of a constructor of Logos whose fields are typed
 and where the calls of typing functions at its fields have Boolean values, has a Boolean value. -/
-theorem branches_total {As : Asm} {G : Graph} {O : Oracle} {Q : Program} (hO : O.Sound)
+theorem branches_total {As : Asm} {G : Graph} [G.Reads] {O : Oracle} {Q : Program} (hO : O.Sound)
     (hTQ : O.TypingWF Q) {A : List (Ty × Id × Id)} {M : List (Id × List Ty × Id)} {L : Link}
     {p : Id} {σ : List (Id × Ty)} {env : Env} {cv : Id} {tps : List Ty} {vs : List Value}
     {sv : Id} {fsv : List Param} {E : Env} {iv : Id → List Param → List Param → List Expr → Bool}
@@ -675,7 +675,7 @@ theorem isPrim_of_has {k : ValK} (hk : k ≠ .other) {v : Value} (h : k.has v) :
 
 /-- The selection of a field from the value of `p` (`fieldSel`) gives the value of the field of the
 value of the input that it is lowered from. -/
-theorem fieldSel_val {As : Asm} {G : Graph} {O : Oracle} (hO : O.Sound) {Q : Program}
+theorem fieldSel_val {As : Asm} {G : Graph} [G.Reads] {O : Oracle} (hO : O.Sound) {Q : Program}
     (hTQ : O.TypingWF Q) {L : Link} {B : Id → List Ty} {p : Id} {env : Env} {c' : Id}
     {tps : List Ty} {s2 g : Id} {e : Expr} {k : ValK} :
     ∀ (fs fs' pre : List Param) (vpre vs : List Value) (E : Env),
@@ -702,7 +702,7 @@ theorem fieldSel_val {As : Asm} {G : Graph} {O : Oracle} (hO : O.Sound) {Q : Pro
         refine ⟨w, ⟨hw, fun fuel => feval_sel hp hc hpre hnf⟩, ?_⟩
         simp only [upVs, select_field, upV_prim (isPrim_of_has hk hw), dite_true]
     · next hfg =>
-      obtain ⟨w', h1, h2⟩ := fieldSel_val hO hTQ fs fs' (pre ++ [.Param f' T']) (vpre ++ [w]) ws _
+      obtain ⟨w', h1, h2⟩ := fieldSel_val (As := As) (G := G) hO hTQ fs fs' (pre ++ [.Param f' T']) (vpre ++ [w]) ws _
         (by simpa using hp) (by simpa using hc) (by simp [hpre]) hn' ht.2 h
       exact ⟨w', h1, by simpa only [upVs, select_field, hfg, dite_false] using h2⟩
   | [], _, _, _, _, _, _, _, _, _, _, h => by simp [fieldSel] at h
@@ -710,7 +710,7 @@ theorem fieldSel_val {As : Asm} {G : Graph} {O : Oracle} (hO : O.Sound) {Q : Pro
 
 /-- The conjuncts that state an invariant (`invTail`) have a Boolean value, which is that of the
 invariant at the value of the input, with enough fuel. -/
-theorem invTail_val {As : Asm} {G : Graph} {O : Oracle} (hO : O.Sound) {Q : Program}
+theorem invTail_val {As : Asm} {G : Graph} [G.Reads] {O : Oracle} (hO : O.Sound) {Q : Program}
     (hTQ : O.TypingWF Q) {R : InputRead} {L : Link} {B : Id → List Ty} {p : Id} {env : Env}
     {c c' : Id} {tps : List Ty} {s s2 : Id} {σ : List (Id × Ty)} {fs fs' : List Param}
     {vs : List Value} {E : Env} {inv : Option Id} {es : List Expr}
@@ -779,7 +779,7 @@ theorem invTail_val {As : Asm} {G : Graph} {O : Oracle} (hO : O.Sound) {Q : Prog
 
 /-- The calls of the typing functions of `A` at values of their datatypes of Logos have Boolean
 values. -/
-theorem typing_total {As : Asm} {G : Graph} {O : Oracle} {R : InputRead} {L : Link}
+theorem typing_total {As : Asm} {G : Graph} [G.Reads] {O : Oracle} {R : InputRead} {L : Link}
     {M : List (Id × List Ty × Id)} {A : List (Ty × Id × Id)} (hO : O.Sound) {Q : Program}
     (hTQ : O.TypingWF Q) (hA : typFnOk R L Q M A = true)
     (hG : ∀ T g s', (T, g, s') ∈ A → G g = none) :
@@ -1034,7 +1034,7 @@ theorem upG_fields (hO : O.Sound) {Q : Program} (hTW : O.TypingWF R.program)
 /-- A value of the datatype of Logos of a typing function of `A` that holds of it is lowered from
 its `upV`, which is of the type of the input of the typing function, at type arguments that
 resolve to those of the type. -/
-theorem up_guarded (hO : O.Sound) {Q : Program} (hTW : O.TypingWF R.program)
+theorem up_guarded [G.Reads] (hO : O.Sound) {Q : Program} (hTW : O.TypingWF R.program)
     (hTQ : O.TypingWF Q) (hM : dataLinkCheck R L Q M = true) (hA : typFnOk R L Q M A = true)
     (hG : ∀ T g s', (T, g, s') ∈ A → G g = none)
     (hCd : Cd.Typed O R.program)

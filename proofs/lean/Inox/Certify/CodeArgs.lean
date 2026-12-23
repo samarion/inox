@@ -99,7 +99,7 @@ section
 variable [FunTyping] {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link}
 
 /-- One of the conditions of `codeArgsAt` holds, or the terms hold arguments of the function. -/
-theorem codeArgsAt_ok [ByResults] [PerLink O R L] (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program)
+theorem codeArgsAt_ok [G.Unfolds] [G.Reads] [ByResults] [PerLink O R L] (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program)
     (hty : LogosTyping) (hsrc : sourceCheck r = true)
     (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L)) {env : Env} {M : SmtModel}
     (hG : Inox.Rules.TysGraph (L.mngC O (linkCd O R.program) R) G (dataOf r) O R.program (L.sig R).cmap
@@ -157,7 +157,7 @@ theorem codeArgsAt_ok [ByResults] [PerLink O R L] (hO : O.Sound) (hRsp : O.Respe
   · exact .inr ⟨ws', hws', hus', .inr ⟨ks, k, vs, hk, hvh, hvks⟩⟩
 
 /-- What `witValues` says holds where the model takes the arguments of `ws`. -/
-theorem witValues_ok [ByResults] [PerLink O R L] (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program)
+theorem witValues_ok [G.Unfolds] [ByResults] [PerLink O R L] (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program)
     (hty : LogosTyping) (hS : SigOk (dataOf r) (sigsR r)) (hL : LinkTruth O R r L G) {M : SmtModel}
     (hw : model_wf M) (hC : ∀ m, CallsOk G O (linkProgram R r L) (dataOf r) (sigsR r) m M)
     {ps : List (Sig × Sig)} (hps : ∀ p ∈ ps, FailPair G (sigsR r) p) {ws : List ArgWit}
@@ -198,7 +198,7 @@ theorem witValues_ok [ByResults] [PerLink O R L] (hO : O.Sound) (hRsp : O.Respec
   simp only [__smtx_model_eval, failPair_called hS hC (hps p hp) hcl]
   rfl
 
-theorem codeArgClauses_ok [ByResults] [PerLink O R L] (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program)
+theorem codeArgClauses_ok [G.Unfolds] [G.Reads] [ByResults] [PerLink O R L] (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program)
     (hty : LogosTyping) (hsrc : sourceCheck r = true)
     (hS : SigOk (dataOf r) (sigsR r)) (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L))
     (hG : Inox.Rules.TysGraph (L.mngC O (linkCd O R.program) R) G (dataOf r) O R.program (L.sig R).cmap

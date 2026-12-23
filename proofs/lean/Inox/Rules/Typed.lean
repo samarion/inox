@@ -101,7 +101,7 @@ def queryIT (r : TermSteps) (Rf : List Refinement) (typed : Bool) (t : Term) : B
   let Qs := Inox.Instantiate.quantifiers r.query
   let iq := fun t => p.instQuery D S Γ qs Qs Rf typed t ||
     typed && p.orFailQuery D S Γ qs Qs
-      (((funEqs r).filter fun e => e.refs.isEmpty).map fun e => (sigOf e, bodyOf e))
+      (((funEqs r).filter fun e => e.unfolds).map fun e => (sigOf e, bodyOf e))
       ((extend r.base r.fresh).map __eo_to_smt) t
   iq t ||
     ((substitutedE r ++ foldedE r).filter fun q =>
@@ -196,9 +196,9 @@ private theorem hTy_of_adtOk {O : Oracle} {P : Program} {Γ : List (Id × Ty)} {
       lookup_var (env_vars env) x = .Ok w ∧ O.DetC QEquiv.SQ (.has_type P env w A) true :=
   hTy_of_adtOkNF htys hbound (Inox.AdtTypings.adtOkNF_of_adtOk hAdt)
 
-private theorem eval_of_foldedE_intended {r : TermSteps} (hO : O.Sound) (hty : LogosTyping)
+private theorem eval_of_foldedE_intended [G.Reads] {r : TermSteps} (hO : O.Sound) (hty : LogosTyping)
     (hS : SigOk (dataOf r) (sigsR r)) (hP : ProgTy G O (dataOf r) (sigsR r) P)
-    (hE : ∀ e ∈ funEqs r, EqBody G P (dataOf r) (sigsR r) e) {Γ : List (Id × Ty)} {env : Env}
+    (hE : ∀ e ∈ funEqs r, EqBody G O P (dataOf r) (sigsR r) e) {Γ : List (Id × Ty)} {env : Env}
     {M : SmtModel} (hM : Ctx G O P (dataOf r) (sigsR r) Γ env (pathsI r) M)
     {assums : List Term} (hsub : extend r.base r.fresh ⊆ assums) (hsat : Satisfies M assums)
     {q : Term × SmtTerm × Term} (hq : q ∈ foldedE r) :
@@ -225,14 +225,14 @@ private theorem eval_of_foldedE_intended {r : TermSteps} (hO : O.Sound) (hty : L
         simp only [List.mem_filter, Std.HashSet.contains_ofList, List.contains_iff_mem] at hd
         exact defBinding_sound hty hsat.1 hb (hsat.2 d (hsub hd.2))
 
-private theorem holds_reachedIT0 (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
+private theorem holds_reachedIT0 [G.Reads] (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
     (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
     {Rf : List Refinement} {eqs : List Equation} {extra : List FunDef} {fe : FunctionEquality}
     (hpw : P = programWithR D Rf eqs extra fe)
     {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
     {r : TermSteps} (hDr : D = dataOf r) (hSr : S = sigsR r)
     (hΓr : Γ = varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
-    (hEB : ∀ e ∈ funEqs r, EqBody G P D S e)
+    (hEB : ∀ e ∈ funEqs r, EqBody G O P D S e)
     {M : SmtModel} (hC : Ctx G O P D S Γ env (pathsI r) M) (hJ : Inv G O P D S M (callsI r))
     {φ : SmtTerm} (h : reachedIT0 r Rf φ = true) :
     __smtx_model_eval M φ = SmtValue.Boolean true := by
@@ -248,7 +248,7 @@ private theorem holds_reachedIT0 (hO : O.Sound) {PW : Program} (hTW : O.TypingWF
     exact bodyInst2_sound hO hty hS hP (progPlain_programWithR_nil hpw h.1) hC hEB hJ h.2
 
 /-- A fact that `reachedIT` accepts holds in the intended models of the clauses before it. -/
-theorem holds_reachedIT (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
+theorem holds_reachedIT [G.Reads] (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
     (hS : SigOk D S) (hP : ProgTy G O D S P)
     {Rf : List Refinement} {eqs : List Equation} {extra : List FunDef} {fe : FunctionEquality}
     (hpw : P = programWithR D Rf eqs extra fe)
@@ -258,8 +258,8 @@ theorem holds_reachedIT (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty
     (hnd : (targetsOf r.fresh).Nodup)
     (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
       ∃ n v, feval G O P n env q = .Ok v)
-    (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
-    (hEB : ∀ e ∈ funEqs r, EqBody G P D S e)
+    (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G O P D S s e)
+    (hEB : ∀ e ∈ funEqs r, EqBody G O P D S e)
     (halls : AllsOk G O P D S Γ env (pathsOf r).alls)
     {t : Term} (h : reachedIT r Rf t = true) {assums : List Term}
     (hsub : extend r.base r.fresh ⊆ assums) :
@@ -290,7 +290,7 @@ theorem smtConjuncts_true {M : SmtModel} (ψ : SmtTerm) {φ : SmtTerm} (hm : φ 
 termination_by sizeOf ψ
 
 /-- The clauses of `asmClauses` hold in the models where the query has values. -/
-theorem asmClauses_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+theorem asmClauses_sound [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P)
     {R : List Refinement} {eqs : List Equation} {extra : List FunDef} {fe : FunctionEquality}
     (hpw : P = programWithR D R eqs extra fe)
@@ -310,7 +310,7 @@ theorem asmClauses_sound (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
   · cases hc
 
 /-- A fact that `queryIT` accepts holds in the intended models of the clauses before it. -/
-theorem holds_queryIT_nf (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
+theorem holds_queryIT_nf [G.Reads] (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
     (hS : SigOk D S) (hP : ProgTy G O D S P)
     {Rf : List Refinement} {eqs : List Equation} {extra : List FunDef} {fe : FunctionEquality}
     (hpw : P = programWithR D Rf eqs extra fe)
@@ -320,8 +320,8 @@ theorem holds_queryIT_nf (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (ht
     (hnd : (targetsOf r.fresh).Nodup)
     (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
       ∃ n v, feval G O P n env q = .Ok v)
-    (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
-    (hEB : ∀ e ∈ funEqs r, EqBody G P D S e)
+    (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G O P D S s e)
+    (hEB : ∀ e ∈ funEqs r, EqBody G O P D S e)
     (halls : AllsOk G O P D S Γ env (pathsOf r).alls)
     (hqs : ∀ q ∈ queryEv r, (∃ q', QTy D S Γ q q') ∧ ∃ n v, feval G O P n env q = .Ok v)
     {typed : Bool}
@@ -347,7 +347,7 @@ theorem holds_queryIT_nf (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (ht
       · intro q hq
         obtain ⟨e, he, rfl⟩ := List.mem_map.mp hq
         obtain ⟨he, hr⟩ := List.mem_filter.mp he
-        exact ⟨(hEB e he).1, hasBody_of_refs (hEB e he).2.1 (refsOf_eq_nil (List.isEmpty_iff.mp hr)),
+        exact ⟨(hEB e he).1, hasBody_of_unfolds (hEB e he).2.1 hr,
           (hEB e he).2.2.1⟩
       · intro c hc
         obtain ⟨t', ht', rfl⟩ := List.mem_map.mp hc
@@ -366,7 +366,7 @@ theorem holds_queryIT_nf (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (ht
       · intro q hq
         obtain ⟨e, he, rfl⟩ := List.mem_map.mp hq
         obtain ⟨he, hr⟩ := List.mem_filter.mp he
-        exact ⟨(hEB e he).1, hasBody_of_refs (hEB e he).2.1 (refsOf_eq_nil (List.isEmpty_iff.mp hr)),
+        exact ⟨(hEB e he).1, hasBody_of_unfolds (hEB e he).2.1 hr,
           (hEB e he).2.2.1⟩
       · intro c hc
         obtain ⟨t', ht', rfl⟩ := List.mem_map.mp hc
@@ -423,7 +423,7 @@ theorem holds_clausesIT (hty : LogosTyping) {Good : SmtModel → Prop} {r : Term
 /-- The facts that the lemmas of the kinds cover in the intended model with the refinements `Rf`
 and the typings of the query (`coveredITX`), with the clauses `X` that hold in the
 intended models that `K` selects. -/
-def ruleIT {Γ : List (Id × Ty)} {env : Env} {r : TermSteps} {Rf : List Refinement}
+def ruleIT [G.Reads] {Γ : List (Id × Ty)} {env : Env} {r : TermSteps} {Rf : List Refinement}
     {typed : Bool} (htys : typed = true → env_types env = [])
     (hbound : typed = true → ∀ x A, flatTy A = true → Γ.lookup x = some A →
       ∃ w, lookup_var (env_vars env) x = .Ok w)
@@ -528,7 +528,7 @@ def ruleIT {Γ : List (Id × Ty)} {env : Env} {r : TermSteps} {Rf : List Refinem
 /-- The rules theorem in the intended model, generalized to arbitrary refinements `Rf`,
 typed queries (`typed`, `AdtOkNF`),
 invariant `K`, and extra clauses `X`. -/
-theorem no_agreeing_model_of_rulesITK_nf (sound : LogosSound) (hO : O.Sound) {PW : Program}
+theorem no_agreeing_model_of_rulesITK_nf [G.Reads] (sound : LogosSound) (hO : O.Sound) {PW : Program}
     (hTW : O.TypingWF PW) (hty : LogosTyping)
     (hS : SigOk D S) (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env}
     (hEnv : EnvTy D Γ env) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
@@ -538,8 +538,8 @@ theorem no_agreeing_model_of_rulesITK_nf (sound : LogosSound) (hO : O.Sound) {PW
     (hDr : D = dataOf r) (hSr : S = sigsR r)
     (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
       ∃ n v, feval G O P n env q = .Ok v)
-    (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
-    (hEB : ∀ e ∈ funEqs r, EqBody G P D S e)
+    (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G O P D S s e)
+    (hEB : ∀ e ∈ funEqs r, EqBody G O P D S e)
     (halls : AllsOk G O P D S Γ env (pathsOf r).alls)
     (hcx : ∀ M, Intended G O P D S Γ env r M → model_wf M →
       (∀ a ∈ r.base, __smtx_model_eval M (__eo_to_smt a) = SmtValue.Boolean true) →

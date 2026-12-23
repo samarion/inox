@@ -84,7 +84,7 @@ theorem kfdom_mem {s : Id} {tps : List Ty} (h : L.kfdom s tps = true) : (s, tps)
   rw [← tysEqB_eq he]; exact hm
 
 theorem kfOk_spec (h : L.kfOk R = true) {s : Id} {tps : List Ty} (hd : L.kfdom s tps = true) :
-    ∃ tparams inv, lookup_sort R.sorts s = .Ok (.Sort s tparams inv none) ∧
+    ∃ tparams inv eq, lookup_sort R.sorts s = .Ok (.Sort s tparams inv eq) ∧
       tparams.length = tps.length ∧ L.srt (L.nmE s tps) = s ∧
       L.instTargs R (L.nmE s tps) = erase_all tps ∧ (L.sig R).clSorts (L.nmE s tps) = true ∧
       R.clTy (.ADTType s tps) = true ∧
@@ -96,10 +96,10 @@ theorem kfOk_spec (h : L.kfOk R = true) {s : Id} {tps : List Ty} (hd : L.kfdom s
   have h := List.all_eq_true.mp h _ (kfdom_mem hd)
   dsimp only [Link.kfOkAt] at h
   split at h
-  · next s' tparams inv hs =>
+  · next s' tparams inv eq hs =>
     simp only [Bool.and_eq_true, beq_iff_eq] at h
     obtain ⟨⟨⟨⟨⟨⟨⟨rfl, hl⟩, hsrt⟩, hE⟩, ht⟩, htc⟩, -⟩, hc⟩ := h
-    refine ⟨tparams, inv, hs, hl, hsrt, tysEqB_eq ht, hE, htc, fun c fs hlc => ?_⟩
+    refine ⟨tparams, inv, eq, hs, hl, hsrt, tysEqB_eq ht, hE, htc, fun c fs hlc => ?_⟩
     have hc := List.all_eq_true.mp hc _ (Inox.Simplified.lookup_ctor_mem hlc).1
     simp only [bne_self_eq_false, Bool.false_or, Bool.and_eq_true] at hc
     obtain ⟨he, hk⟩ := hc
@@ -117,18 +117,18 @@ theorem kfOk_spec (h : L.kfOk R = true) {s : Id} {tps : List Ty} (hd : L.kfdom s
 theorem kindsF_link (h : L.kfOk R = true) :
     KindsA R.ctors R.sorts (L.sig R).kinds L.τ L.kfdom L.nmE (L.cgFn R) where
   srt s tps hd := by
-    obtain ⟨tparams, inv, hs, hl, -⟩ := kfOk_spec h hd
-    exact ⟨tparams, inv, none, hs, hl⟩
+    obtain ⟨tparams, inv, eq, hs, hl, -⟩ := kfOk_spec h hd
+    exact ⟨tparams, inv, eq, hs, hl⟩
   fwd s tps hd c fs hc := by
-    obtain ⟨_, _, _, _, _, _, -, -, hk⟩ := kfOk_spec h hd
+    obtain ⟨_, _, _, _, _, _, _, -, -, hk⟩ := kfOk_spec h hd
     obtain ⟨-, ks, h1, h2⟩ := hk c fs hc
     exact ⟨ks, h2, h1⟩
   bwd s tps hd c t ks hk := by
-    obtain ⟨_, _, _, _, hsrt, ht, -⟩ := kfOk_spec h hd
+    obtain ⟨_, _, _, _, _, hsrt, ht, -⟩ := kfOk_spec h hd
     obtain ⟨fs, hc, -, ht', -⟩ := link_kinds_inv hk
     exact ⟨ht'.trans ht, fs, by rw [← hsrt]; exact hc⟩
   era s tps hd c fs tparams inv eq hc hs := by
-    obtain ⟨_, _, hs', _, _, _, -, -, hk⟩ := kfOk_spec h hd
+    obtain ⟨_, _, _, hs', _, _, _, -, -, hk⟩ := kfOk_spec h hd
     rw [hs'] at hs; cases hs
     exact (hk c fs hc).1
 
@@ -136,7 +136,7 @@ theorem kindsF_link (h : L.kfOk R = true) :
 theorem kFs_link (h : L.kfOk R = true) (s : Id) (tps : List Ty) (hd : L.kfdom s tps = true)
     (c : Id) (fs : List Param) (hc : lookup_ctor R.ctors c = .Ok (.Constructor c s fs)) :
     ∃ ks, kAs L.τ L.kfdom L.nmE (L.cgFn R) (fieldsAt R.ctors R.sorts s tps c) = some ks := by
-  obtain ⟨_, _, _, _, _, _, _, -, hf⟩ := kfOk_spec h hd
+  obtain ⟨_, _, _, _, _, _, _, _, -, hf⟩ := kfOk_spec h hd
   obtain ⟨-, ks, -, h2⟩ := hf c fs hc
   exact ⟨ks, h2⟩
 
@@ -180,7 +180,7 @@ theorem cgFn_code {O : Oracle} (hO : O.Sound) (hTW : O.TypingWF R.program) {T : 
 /-- The kind of the values of the datatypes of `kf`. -/
 theorem fnK_kfdom (h : L.kfOk R = true) {s : Id} {Us : List Ty} (hd : L.kfdom s Us = true) :
     L.fnK R (.ADTType s Us) = some (.data (L.nmE s Us)) := by
-  obtain ⟨_, _, _, _, _, _, hE, -⟩ := kfOk_spec h hd
+  obtain ⟨_, _, _, _, _, _, _, hE, -⟩ := kfOk_spec h hd
   have hE : L.clS R (L.nmE s Us) = true := hE
   simp only [Link.fnK, h, ite_true, kA, hd, Option.filter, keysFo, hE]
 
@@ -253,14 +253,14 @@ theorem fnK_vk [ByResults] (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = som
     hK hEl.1 (fun c s tps ks hks hE => keysFos_of_cl hle (hCl.2.2 _ _ _ _ hks hE))
     (dataVK_of codesT_plain (K := (L.sig R).cmap) hA fun s tps hd c fs hc => ?_)
     hC _ y _ (Nat.lt_succ_self _) hy h1 h2
-  · obtain ⟨_, _, _, _, _, _, -, -, hf⟩ := kfOk_spec hk hd
+  · obtain ⟨_, _, _, _, _, _, _, -, -, hf⟩ := kfOk_spec hk hd
     obtain ⟨-, ks, h1, h2⟩ := hf c fs hc
     exact ⟨ks, h2, elKs_foKs (hEl.2 _ _ _ _ h1 he)⟩
-  · obtain ⟨_, _, _, _, _, _, hE, -, hf⟩ := kfOk_spec hk hd
+  · obtain ⟨_, _, _, _, _, _, _, hE, -, hf⟩ := kfOk_spec hk hd
     obtain ⟨-, ks', h1, h2⟩ := hf c fs hc
     rw [h2] at hks; cases hks
     exact keysFos_of_cl hle (hCl.2.2 _ _ _ _ h1 hE)
-  · obtain ⟨_, _, _, _, _, _, -, -, hf⟩ := kfOk_spec hk hd
+  · obtain ⟨_, _, _, _, _, _, _, -, -, hf⟩ := kfOk_spec hk hd
     obtain ⟨-, ks, h1, -⟩ := hf c fs hc
     obtain ⟨c', hκ⟩ := link_kinds_κ (L := L) (R := R) h1
     show (L.ctorAt R c (erase_all tps)).isSome = true

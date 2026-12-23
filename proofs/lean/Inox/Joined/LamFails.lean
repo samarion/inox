@@ -56,7 +56,7 @@ arguments `ws` that values `xs` of the input are lowered to. The function value 
 a value only where the lambda of the body `b` has one, and has one where that of `b'` does: bodies
 that the steps of the simplification of its own give. -/
 theorem answer_iff [ByResults] {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
-    (hD : Decides O R.program) {D : List Data} {G : Graph} {P : Program}
+    (hD : Decides O R.program) {D : List Data} {G : Graph} [G.Unfolds] {P : Program}
     (hsim : LinkSim noGraph G O P R.program (L.sig R) (codesT O R.program cd) (CodeTy O R L) (linkCT O cd R L))
     (hAB : ∀ h ks k, (L.sig R).apps h = some (ks, k) → AppsBoth G O R.program (L.sig R).cmap
       (L.sig R).kinds (codesT O R.program cd) (CodeTy O R L) (linkCT O cd R L) h ks k)
@@ -97,7 +97,7 @@ theorem answer_iff [ByResults] {O : Oracle} (hO : O.Sound) {R : InputRead} {L : 
   refine ⟨gg, hgg, ⟨fun ⟨a, ha⟩ => ?_, fun hv => ?_⟩⟩
   · obtain ⟨n, v, hv⟩ := hback a ha
     obtain ⟨_, v, hv, -⟩ := hb1 hA hv
-    rw [fapplyA] at hv
+    rw [fapplyA_closure] at hv
     split at hv
     · cases hv
     rw [hbs1] at hv
@@ -107,7 +107,7 @@ theorem answer_iff [ByResults] {O : Oracle} (hO : O.Sound) {R : InputRead} {L : 
     exact ⟨N, r1, hN N le_rfl⟩
   · obtain ⟨n, v, hv⟩ := reflB_sound hO hsim.ops (fun _ _ _ _ h => ⟨(kinds_targs h).1, kinds_ctorIn h⟩) hF' hrefl 1000 hr hE' (tyOk_abs hO _ rfl) hv
     have hf : fapply noGraph O R.program (max n 0 + 1) (.ClosureV ps b' (.Env [] vs)) xs = .Ok v := by
-      rw [fapplyA, dite_eq_right (by omega), hbs1]
+      rw [fapplyA_closure, dite_eq_right (by omega), hbs1]
       exact (feval_mono_all hO (by omega) b' _).ok hv
     obtain ⟨_, v, hf, -⟩ := hb2 hA hf
     obtain ⟨-, r2, -, gg', hgg', hans⟩ := hsim.app h ks k hl.kinds _ hcd i B hj hB xs ws hH hV _ _ hf
@@ -124,7 +124,7 @@ variable {cd : Ty → Value → Int}
 body does.** -/
 theorem failsAs_of_clo [ByResults] {Hs : List Ty → Ty → Id → Prop} [inst : FunTyping] (hinst : inst = mkTyping Hs)
     {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
-    (hD : Decides O R.program) {D : List Data} {S : List Sig} {G : Graph} {P : Program}
+    (hD : Decides O R.program) {D : List Data} {S : List Sig} {G : Graph} [G.Unfolds] {P : Program}
     (hsim : LinkSim noGraph G O P R.program (L.sig R) (codesT O R.program cd) (CodeTy O R L) (linkCT O cd R L))
     (hAB : ∀ h ks k, (L.sig R).apps h = some (ks, k) → AppsBoth G O R.program (L.sig R).cmap
       (L.sig R).kinds (codesT O R.program cd) (CodeTy O R L) (linkCT O cd R L) h ks k)

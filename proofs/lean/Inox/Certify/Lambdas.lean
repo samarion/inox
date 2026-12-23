@@ -501,10 +501,10 @@ def liftCodesOf (R : InputRead) (r : TermSteps) (L0 : Link) : List LamCode :=
 
 /-! ## Where applications fail -/
 
-/-- The functions of the query, with their parameters and bodies, which check the refinements of
-their results. -/
+/-- The functions of the query whose calls are unfolded (not marked `answered`), with their
+parameters and bodies, which check the refinements of their results. -/
 def qryFun (r : TermSteps) (g : Id) : Option (List Id × Expr) :=
-  ((funEqs r).find? fun e => decide ((sigOf e).name = g)).map fun e =>
+  (((funEqs r).filter fun e => !e.answered).find? fun e => decide ((sigOf e).name = g)).map fun e =>
     ((sigOf e).params.map Prod.fst,
       Inox.Bridge.wrapRefs (Inox.Bridge.refsOf e) (Inox.Bridge.bodyOf e))
 
@@ -718,7 +718,7 @@ theorem kindClass_is {R : InputRead} {L : Link} {Cd : Vals} : ∀ {n : Nat} {k :
 /-- A term that `exprTerm?` accepts has the value of its expression of the input, in an environment of the
 input whose variables are lowered as `ctx` says. -/
 theorem exprTerm_spec {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps} {L0 L : Link}
-    {G : Graph} {vs : List Value} (hL : LamsLinked O R r L0 L G vs)
+    {G : Graph} [G.Reads] {vs : List Value} (hL : LamsLinked O R r L0 L G vs)
     (hty : LogosTyping) (hS : SigOk (dataOf r) (sigsR r)) (hD : dataCheck (dataOf r) = true)
     (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L0)) {bs : List Binding}
     {Γ : List (Id × Ty)}
@@ -768,7 +768,7 @@ theorem exprTerm_spec {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps
 
 /-- **The condition of a lambda holds in its closures**, at any arguments, where that of the query does. -/
 theorem lamCond_true {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps} {L0 L : Link}
-    {G : Graph} {vs : List Value} (hL : LamsLinked O R r L0 L G vs)
+    {G : Graph} [G.Reads] {vs : List Value} (hL : LamsLinked O R r L0 L G vs)
     (hty : LogosTyping) (hS : SigOk (dataOf r) (sigsR r))
     (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L0)) {bs : List Binding}
     {Γ : List (Id × Ty)}
@@ -808,7 +808,7 @@ theorem lamCond_true {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps}
 
 /-- **The applications of the lambdas of the query run their bodies**, in the graph of the link. -/
 theorem lamCode_runs {O : Oracle} (hO : O.Sound) (hRsp : O.Respects) {R : InputRead} {r : TermSteps} {L0 L : Link}
-    {G : Graph} {vs : List Value} (hD : Decides O R.program) (hTW : O.TypingWF R.program)
+    {G : Graph} [G.Reads] {vs : List Value} (hD : Decides O R.program) (hTW : O.TypingWF R.program)
     (hG : G = appGraph (linkCd O R.program) O R L (codesT O R.program (linkCd O R.program)) (dataOf r))
     (hL : LamsLinked O R r L0 L G vs) {Hs : List Ty → Ty → Id → Prop} (hinst : inst = mkTyping Hs)
     (hty : LogosTyping) (hS : SigOk (dataOf r) (sigsR r))
@@ -922,7 +922,7 @@ theorem capVal_spec {D : List Data} (hty : LogosTyping) (hD : dataCheck D = true
 
 /-- A term that `capCodeB` accepts has the value of the code of a function value of the input that
 the function `g` applies. -/
-theorem capCode_spec {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L : Link} {G : Graph}
+theorem capCode_spec {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L : Link} {G : Graph} [G.Reads]
     {vs : List Value} (hL : LamsLinked O R r L0 L G vs) {bs : List Binding}
     (hbs : bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs =
       .Ok bs) {M : SmtModel}
@@ -1013,7 +1013,7 @@ theorem caps_model {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : L
 
 /-- A term that `capExprB` accepts has the value of an expression of the input. -/
 theorem capExpr_spec {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps} {L0 L : Link}
-    {G : Graph} {vs : List Value} (hL : LamsLinked O R r L0 L G vs)
+    {G : Graph} [G.Reads] {vs : List Value} (hL : LamsLinked O R r L0 L G vs)
     (hty : LogosTyping) (hS : SigOk (dataOf r) (sigsR r)) (hD : dataCheck (dataOf r) = true)
     (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L0)) {bs : List Binding}
     (hbs : bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs =
@@ -1123,7 +1123,7 @@ theorem capExpr_spec {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps}
 code of the function value of the lambda** (`letsFn`), in the values `wf` of the variables that it
 captures, where the terms of its arguments have the values `f` that these are lowered to. -/
 theorem liftCall_spec {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps} {L0 L : Link}
-    {G : Graph} {vs0 : List Value} (hL : LamsLinked O R r L0 L G vs0)
+    {G : Graph} [G.Reads] {vs0 : List Value} (hL : LamsLinked O R r L0 L G vs0)
     (hty : LogosTyping) (hS : SigOk (dataOf r) (sigsR r))
     (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L0)) {M : SmtModel}
     (hcalls : ∀ m, CallsOk G O (linkProgram R r L0) (dataOf r) (sigsR r) m M)
@@ -1183,7 +1183,7 @@ theorem liftCall_spec {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps
 code of the function value of the lambda (`letsFn`) in values of the variables that it captures, of
 their kinds, where its arguments have values of the input. -/
 theorem liftTerm_spec {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps} {L0 L : Link}
-    {G : Graph} {vs0 : List Value} (hL : LamsLinked O R r L0 L G vs0)
+    {G : Graph} [G.Reads] {vs0 : List Value} (hL : LamsLinked O R r L0 L G vs0)
     (hty : LogosTyping) (hS : SigOk (dataOf r) (sigsR r))
     (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L0)) {M : SmtModel}
     (hcalls : ∀ m, CallsOk G O (linkProgram R r L0) (dataOf r) (sigsR r) m M)
@@ -1234,7 +1234,7 @@ theorem liftTerm_spec {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps
 /-- A term that `capTermB` accepts has the value of a value of its type, which one of the input of
 the kind `k` is lowered to. -/
 theorem capTerm_spec {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps} {L0 L : Link}
-    {G : Graph} {vs0 : List Value} (hL : LamsLinked O R r L0 L G vs0)
+    {G : Graph} [G.Reads] {vs0 : List Value} (hL : LamsLinked O R r L0 L G vs0)
     (hty : LogosTyping) (hS : SigOk (dataOf r) (sigsR r)) (hD : dataCheck (dataOf r) = true)
     (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L0)) {bs : List Binding}
     (hbs : bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs0 =
@@ -1383,7 +1383,7 @@ theorem capTerm_spec {O : Oracle} (hO : O.Sound) {R : InputRead} {r : TermSteps}
 the lowering of, whose function value has the code of the lambda in the values of the captured
 variables, those of the query and those of the input. -/
 theorem liftLam_at {O : Oracle} (hO : O.Sound) (hRsp : O.Respects) {R : InputRead} {r : TermSteps} {L0 L : Link}
-    {G : Graph} {vs0 : List Value} (hDc : Decides O R.program) (hTW : O.TypingWF R.program)
+    {G : Graph} [G.Reads] {vs0 : List Value} (hDc : Decides O R.program) (hTW : O.TypingWF R.program)
     (hL : LamsLinked O R r L0 L G vs0)
     (hty : LogosTyping) (hS : SigOk (dataOf r) (sigsR r))
     (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L0)) {bs : List Binding}
@@ -1526,7 +1526,7 @@ theorem liftLam_at {O : Oracle} (hO : O.Sound) (hRsp : O.Respects) {R : InputRea
 /-- **The applications of the lambdas of the bodies of functions run their bodies**, in the graph of
 the link. -/
 theorem liftLam_runs {O : Oracle} (hO : O.Sound) (hRsp : O.Respects) {R : InputRead} {r : TermSteps} {L0 L : Link}
-    {G : Graph} {vs0 : List Value} (hDc : Decides O R.program) (hTW : O.TypingWF R.program)
+    {G : Graph} [G.Reads] {vs0 : List Value} (hDc : Decides O R.program) (hTW : O.TypingWF R.program)
     (hG : G = appGraph (linkCd O R.program) O R L (codesT O R.program (linkCd O R.program)) (dataOf r))
     (hL : LamsLinked O R r L0 L G vs0)
     (hty : LogosTyping) (hS : SigOk (dataOf r) (sigsR r))
@@ -1586,13 +1586,14 @@ theorem liftPair_same {D : List Data} {S : List Sig} {M : SmtModel} {q1 q2 : Lam
   simpa only [LamCode.term, l1, l2] using this
 
 theorem defines_qryFun {G : Graph} {P : Program} {D : List Data} {S : List Sig} {r : TermSteps}
-    (hEB : ∀ e ∈ funEqs r, EqBody G P D S e) : Defines G P (qryFun r) := by
+    (hEB : ∀ e ∈ funEqs r, EqBody G O P D S e) : Defines G P (qryFun r) := by
   intro g ps b h
   simp only [qryFun, Option.map_eq_some_iff, Prod.mk.injEq] at h
   obtain ⟨e, he, rfl, rfl⟩ := h
   have hn := List.find?_some he
   simp only [decide_eq_true_eq] at hn
-  obtain ⟨hG, hl⟩ := (hEB e (List.mem_of_find?_eq_some he)).2.1
+  obtain ⟨he', ha⟩ := List.mem_filter.mp (List.mem_of_find?_eq_some he)
+  obtain ⟨hG, hl⟩ := (hEB e he').hasBodyW (by simpa using ha)
   subst hn
   refine ⟨hG, ?_⟩
   cases P with
@@ -1601,11 +1602,11 @@ theorem defines_qryFun {G : Graph} {P : Program} {D : List Data} {S : List Sig} 
 /-- **The applications of the lambdas of the query fail exactly where their bodies do**, in the
 graph of the link, where `lamFailOkB` accepts them. -/
 theorem lamCode_failsAs {O : Oracle} (hO : O.Sound) (hRsp : O.Respects) {R : InputRead} {r : TermSteps} {L0 L : Link}
-    {G : Graph} {vs : List Value} (hD : Decides O R.program) (hTW : O.TypingWF R.program)
+    {G : Graph} [G.Reads] [G.Unfolds] {vs : List Value} (hD : Decides O R.program) (hTW : O.TypingWF R.program)
     (hL : LamsLinked O R r L0 L G vs) {Hs : List Ty → Ty → Id → Prop} (hinst : inst = mkTyping Hs)
     (hty : LogosTyping) (hS : SigOk (dataOf r) (sigsR r))
     (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L0))
-    (hEB : ∀ e ∈ funEqs r, EqBody G (linkProgram R r L0) (dataOf r) (sigsR r) e)
+    (hEB : ∀ e ∈ funEqs r, EqBody G O (linkProgram R r L0) (dataOf r) (sigsR r) e)
     {bs : List Binding}
     (hbs : bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs =
       .Ok bs)

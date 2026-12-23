@@ -1216,6 +1216,9 @@ structure FnHints where
   /-- the functions of the script that say where the applications of codes of function values fail,
   each with the function that applies these codes -/
   codeFails : List (SmtEval.native_String × SmtEval.native_String) := []
+  /-- functions of the input that the certificate doesn't have, but the bodies of its functions
+  call, with names that the script has no function of and their sorts (`Link.withCalls`) -/
+  calls : List (SmtEval.native_String × SmtType) := []
 
 /-- The defining equation `(= (f x1 … xn) body)` of a function, as Logos reads it: the term,
 the parameters `x1 … xn` as Logos reads them, and their constants, which the equation holds for
@@ -1240,9 +1243,18 @@ structure Equation where
   /-- whether the calls of the function never get stuck (`Inox.Bridge.safeB` of its body, which
   the checker checks) -/
   safe : Bool := false
+  /-- whether the calls of the function may be answered with the results of the input rather than
+  unfolded, where they have a value: then the rules use its equation only from a call that has a
+  value to its body, never from a body that has a value to its call. The certificates of inputs
+  without quotients have none (`Inox.Bridge.BodyOk`). -/
+  answered : Bool := false
   /-- the functions of the equations that are predicates, whose calls the body reads as propositions:
   a hint that nothing relies on -/
   props : List String := []
+
+/-- The equation checks no result of its function, whose calls are unfolded (`Equation.answered`):
+the rules that go from a body that has a value to its call ask this. -/
+def Equation.unfolds (e : Equation) : Bool := e.refs.isEmpty && !e.answered
 
 /-- The arguments of a call, if it is one. -/
 def callArgs : Term → Option (List Term)
