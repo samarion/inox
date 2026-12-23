@@ -72,3 +72,9 @@ src/it/resources/regression/smtlib3/quotients/branches-that-build-generic-pairs.
 src/it/resources/regression/smtlib3/quotients/functions-of-generic-pairs.smt3
 src/it/resources/regression/smtlib3/quotients/membership-of-generic-pairs.smt3
 src/it/resources/regression/smtlib3/quotients/recursive-calls-that-build-generic-pairs.smt3
+src/it/resources/regression/smtlib3/quotients/variables-that-are-functions-of-pairs.smt3
+src/it/resources/regression/smtlib3/quotients/generic-pairs-of-generic-pairs.smt3
+src/it/resources/regression/smtlib3/quotients/variables-that-are-pairs-of-generic-pairs.smt3
+src/it/resources/regression/smtlib3/quotients/generic-pairs-in-another-quotient.smt3
+src/it/resources/regression/smtlib3/quotients/generic-sets-as-lists-membership.smt3
+src/it/resources/regression/smtlib3/quotients/sets-of-pairs-in-datatypes.smt3
