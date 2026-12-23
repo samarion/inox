@@ -135,6 +135,8 @@ def diagnoseLinked (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps
   let R := R.addVarsL ws
   let L := L0.addWits ws
   (match firstFailing [
+      ("the bodies of functions with lambdas don't type check generically", fun _ =>
+        Inox.Joined.genericB R),
       ("the types of its function variables are not read", fun _ => R.funTysOk),
       ("the query has predicates", fun _ => plainCheck r),
       ("the input is not linked with the query", fun _ => Inox.Joined.linkCheck R r L),

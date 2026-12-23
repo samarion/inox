@@ -450,6 +450,7 @@ theorem no_solution_withParts (hO : O.Sound) (hEC : O.ExtCoherent)
     (h : ∀ (is : List Interpretation),
       InputRead.InterpsTyped O { (R.addParts ps).addVarsL ds with interps := is } →
       O.TypingWF { (R.addParts ps).addVarsL ds with interps := is }.program →
+      KeepsAdmitted O { (R.addParts ps).addVarsL ds with interps := is }.program →
       ∀ vs, WitFIn O { (R.addParts ps).addVarsL ds with interps := is } (L.addWits ds) vs →
         ¬ InputSolution O { (R.addParts ps).addVarsL ds with interps := is } vs) :
     ∀ (is : List Interpretation), InputRead.InterpsTyped O { R with interps := is } →

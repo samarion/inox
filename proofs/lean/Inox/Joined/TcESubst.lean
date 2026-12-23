@@ -107,7 +107,7 @@ theorem lookup_zip_map (f : Ty → Ty) : ∀ (xs : List Id) (K : List Ty) (x : I
     · rfl
     · exact lookup_zip_map f xs K x
 
-theorem lookup_zip_some : ∀ {xs : List Id} {K : List Ty} {x : Id}, xs.length = K.length →
+theorem lookup_zip_isSome : ∀ {xs : List Id} {K : List Ty} {x : Id}, xs.length = K.length →
     xs.contains x = true → ∃ k, (xs.zip K).lookup x = some k
   | [], _, _, _, h => by simp at h
   | _ :: _, [], _, hl, _ => by simp at hl
@@ -122,7 +122,7 @@ theorem lookup_zip_some : ∀ {xs : List Id} {K : List Ty} {x : Id}, xs.length =
         rcases h with h | h
         · rw [h] at hxy; cases hxy
         · exact h
-      exact lookup_zip_some hl this
+      exact lookup_zip_isSome hl this
 
 section Comp
 variable (σ : List (Id × Ty)) (xs : List Id) (K : List Ty) (hl : xs.length = K.length)
@@ -137,7 +137,7 @@ theorem comp : ∀ t : Ty, tpClosed xs t = true →
       img σ (Inox.Local.tsubst (fun x => (xs.zip K).lookup x) t)
   | .TypeParameter x, h => by
     simp only [tpClosed] at h
-    obtain ⟨k, hk⟩ := lookup_zip_some hl h
+    obtain ⟨k, hk⟩ := lookup_zip_isSome hl h
     simp only [Inox.Local.tsubst, lookup_zip_map, hk, Option.map_some, erase_img]
   | .TupleType ts, h => by
     simp only [tpClosed] at h
