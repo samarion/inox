@@ -386,6 +386,15 @@ theorem _root_.Inox.Joined.InputRead.fnOk_of_compOk (R : InputRead) : ∀ {T : T
     have := R.fnOk_of_compOk hf h
     simpa only [InputRead.fnOk, totalFnTy, InputRead.loose, erase] using this
   | .FunctionType _ _, _, h | .PiType _ _, _, h => by simpa [InputRead.compOk, isFnTy] using h
+
+omit [Bridge.FunTyping] in
+theorem _root_.Inox.Joined.InputRead.compOk_of_fnOk (R : InputRead) : ∀ {T : Ty}, isFnTy T = true →
+    R.fnOk T = true → R.compOk T = true
+  | .RefinementType _ T _, hf, h => by
+    simp only [InputRead.compOk]
+    refine R.compOk_of_fnOk (T := T) (by simpa only [isFnTy] using hf) ?_
+    simpa only [InputRead.fnOk, totalFnTy, InputRead.loose, erase] using h
+  | .FunctionType _ _, _, h | .PiType _ _, _, h => by simpa [InputRead.compOk, isFnTy] using h
   | .IntegerType, h, _ | .BooleanType, h, _ | .UnitType, h, _ | .CharType, h, _ | .RealType, h, _
   | .StringType, h, _ | .BVType _ _, h, _ | .FPType _ _, h, _ | .RoundingModeType, h, _
   | .TypeParameter _, h, _ | .TupleType _, h, _ | .SetType _, h, _ | .BagType _, h, _
@@ -570,7 +579,7 @@ theorem fnPlainAt_plainTy {O : Oracle} (hO : O.Sound) {R : InputRead}
     (hok : R.fnOk T = true) (h : O.has_type R.program (.Env [] B) v T = true) : CompFn O R (plainTy T) v := by
   by_cases href : ∃ x B p, T = .RefinementType x B p
   · obtain ⟨_, _, _, rfl⟩ := href
-    simpa only [plainTy] using compFn_of_has_type hO hTW _ v h
+    simpa only [plainTy] using compFn_of_has_type hO hTW _ v (R.compOk_of_fnOk hA hok) h
   have hT : (∃ As W, T = .FunctionType As W) ∨ ∃ qs W, T = .PiType qs W := by
     cases T <;> simp [isFnTy] at hA href <;> simp
   have hp := fnPlainAt_of_has_type hO hTW hT hok h
