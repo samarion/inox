@@ -229,8 +229,8 @@ def openParts (c : BuildSig)
     (tenv : List TypeBinding) (ctx : List CVar) (z : SmtTerm) (k : LK) (T A : Ty) : List (List SmtTerm) :=
   match T, A with
   | .ADTType s args, .ADTType n [] =>
-    adtWays c (fun inv _ sel tenv' ks ps As =>
-      if inv.isNone then openFields rec [] sel tenv' 0 ks ps As else []) tenv z k s args n
+    adtWays c (fun inv _ sel tparams ks ps As =>
+      if inv.isNone then openFields rec [] sel (bind_types tparams args tenv) 0 ks ps As else []) tenv z k s args n
   | .TupleType Ts, .TupleType As => match trT c.data (.TupleType As), k with
     | .Datatype s dd, .tuple ks =>
       if Ts.all fun T => !(fvT T).contains "" then
@@ -409,10 +409,10 @@ theorem openParts_ok (hD : DataOk c.data) (hOwn : OwnNames c.names C) (hCd : ∀
   unfold openParts at hG
   split at hG
   · next s args n =>
-    rcases adtWays_ok (full := true) (Q := fun inv _ tenv ks vs ps => inv = none ∧
-        ParamsOpen O (.Program c.funs c.ctors c.sorts is fe ft) (.Env tenv []) vs ps ∧
+    rcases adtWays_ok (full := true) (Q := fun inv _ tparams ks vs ps => inv = none ∧
+        ParamsOpen O (.Program c.funs c.ctors c.sorts is fe ft) (.Env (bind_types tparams args tenv) []) vs ps ∧
           Has c.names.kinds Cd (.tuple ks) (.TupleV vs)) hO hTW hD hOwn
-        (fun inv _ sel tenv ks ps As ws G hws hsel hG => by
+        (fun inv _ sel tparams ks ps As ws G hws hsel hG => by
           split at hG
           swap
           · cases hG

@@ -261,10 +261,10 @@ def selDepth : SmtTerm → Nat
 /-- The conditions of a value of the sort `sI` of the input at the type arguments `args`, for each
 constructor of the datatype `n` of the query, but for terms under more than two selections, which
 would not end. `F` gives those of its fields and of the invariant, from the function of the latter,
-the constructor, the terms of the fields, the types that the type parameters of the sort are, and the
-kinds and the types of the fields. -/
+the constructor, the terms of the fields, the type parameters of the sort, and the kinds and the types
+of the fields. -/
 def adtWays (c : BuildSig)
-    (F : Option Id → Id → (Nat → SmtTerm) → List TypeBinding → List LK → List Param → List Ty →
+    (F : Option Id → Id → (Nat → SmtTerm) → List Id → List LK → List Param → List Ty →
       List (List SmtTerm))
     (tenv : List TypeBinding) (z : SmtTerm)
     (k : LK) (sI : Id) (args : List Ty) (n : Id) : List (List SmtTerm) :=
@@ -279,8 +279,8 @@ def adtWays (c : BuildSig)
         | .Ok (.Constructor _ s1 fields) =>
           match fieldKinds c.names k cn (erase_all (Intended.resolveA tenv args)) fs'.length with
           | some ks => if s1 = sI ∧ c.names cn (erase_all (Intended.resolveA tenv args)) = some c' then
-              (F inv cn (fieldT (nm d.name) d.decl i z) (bind_types tparams args tenv)
-                ks fields (fs'.map Prod.snd)).map (cond ++ ·)
+              (F inv cn (fieldT (nm d.name) d.decl i z) tparams ks fields
+                (fs'.map Prod.snd)).map (cond ++ ·)
             else []
           | none => []
         | _ => []
@@ -302,14 +302,20 @@ def predAlts (c : BuildSig) (tenv : List TypeBinding) (ctx : List CVar) (p : Exp
   | none => (boolNeg c tenv ctx p).map ([·])
 
 /-- `adtWays` where the fields are of their types, and where the invariant holds of them
-(`invExpr`). -/
+(`invExpr`), at the types of the fields where the function of the latter has type parameters of other
+names (`paramsAt`). -/
 def adtAlts (c : BuildSig) (rec : Alts) (full : Bool) (tenv : List TypeBinding) (z : SmtTerm)
     (k : LK) (sI : Id) (args : List Ty) (n : Id) : List (List SmtTerm) :=
-  adtWays c (fun inv cn sel tenv' ks ps As => match inv with
-    | none => fieldAlts rec full sel tenv' [] 0 ks ps As
+  adtWays c (fun inv cn sel tparams ks ps As => match inv with
+    | none => fieldAlts rec full sel (bind_types tparams args tenv) [] 0 ks ps As
     | some f => match invExpr c.funs f cn ps with
-      | some p => ((predAlts c tenv' (fieldCtx sel [] 0 ks ps As) p).flatMap fun ts =>
-          (fieldAlts rec true sel tenv' [] 0 ks ps As).map (· ++ ts)).take altCap
+      | some (tparams', p) =>
+        match if tparams = tparams' then some ps else
+            paramsAt (bind_types tparams args tenv) (bind_types tparams' args tenv) ps with
+        | some ps' =>
+          ((predAlts c (bind_types tparams' args tenv) (fieldCtx sel [] 0 ks ps' As) p).flatMap fun ts =>
+            (fieldAlts rec true sel (bind_types tparams args tenv) [] 0 ks ps As).map (· ++ ts)).take altCap
+        | none => []
       | none => []) tenv z k sI args n
 
 /-- The conditions that a typing symbol of the type `T`, of a kind and of a type that `kOk` accepts, does
@@ -977,13 +983,13 @@ theorem sigmaTyped_of_params {P : Program} {U : Ty} : ∀ {ps : List Param} {E :
 /-- The conditions of the values of a sort of the input, where those of its fields say `Q` of their
 values: one holds, or the term holds a construction of fields of which `Q` is true. -/
 theorem adtWays_ok (hD : DataOk c.data) (hOwn : OwnNames c.names C)
-    {F : Option Id → Id → (Nat → SmtTerm) → List TypeBinding → List LK → List Param → List Ty →
+    {F : Option Id → Id → (Nat → SmtTerm) → List Id → List LK → List Param → List Ty →
       List (List SmtTerm)}
-    {Q : Option Id → Id → List TypeBinding → List LK → List Value → List Param → Prop} {full : Bool}
-    (hF : ∀ inv cn sel tenv ks ps As ws G, List.Forall₂ (HasV c.data) ws As →
+    {Q : Option Id → Id → List Id → List LK → List Value → List Param → Prop} {full : Bool}
+    (hF : ∀ inv cn sel tparams ks ps As ws G, List.Forall₂ (HasV c.data) ws As →
       (∀ i w, ws[i]? = some w → __smtx_model_eval M (sel (0 + i)) = trV c.data w) →
-      G ∈ F inv cn sel tenv ks ps As → (∃ g ∈ G, __smtx_model_eval M g = .Boolean true) ∨
-        ∃ vs ws', Q inv cn tenv ks vs ps ∧ VKs c.names C ks vs ws' ∧
+      G ∈ F inv cn sel tparams ks ps As → (∃ g ∈ G, __smtx_model_eval M g = .Boolean true) ∨
+        ∃ vs ws', Q inv cn tparams ks vs ps ∧ VKs c.names C ks vs ws' ∧
           ws'.map (trV c.data) = ws.map (trV c.data) ∧
             (full = true → List.Forall₂ (HasV c.data) ws' As ∧ VKs c.names C ks vs ws' CT))
     {tenv : List TypeBinding} {z : SmtTerm} {k : LK} {sI : Id} {args : List Ty} {n : Id}
@@ -996,7 +1002,7 @@ theorem adtWays_ok (hD : DataOk c.data) (hOwn : OwnNames c.names C)
           lookup_ctor c.ctors cn = .Ok (.Constructor cn1 sI fields) ∧
           lookup_sort c.sorts sI = .Ok (.Sort s0 tparams inv eq0) ∧
           fieldKinds c.names k cn (erase_all (O.resolve_all tenv args)) m = some ks ∧
-          Q inv cn (bind_types tparams args tenv) ks vs fields := by
+          Q inv cn tparams ks vs fields := by
   unfold adtWays at hG0
   split at hG0
   · next d s0 tparams inv eq0 hfd hls =>
@@ -1147,11 +1153,13 @@ theorem adtAlts_ok (hD : DataOk c.data) (hOwn : OwnNames c.names C)
     (∃ g ∈ G, __smtx_model_eval M g = .Boolean true) ∨
       Got c.data O (.Program c.funs c.ctors c.sorts is fe ft) c.names C CT M full (.Env tenv bs) z
         k (.ADTType sI args) (.ADTType n []) := by
-  rcases adtWays_ok (Q := fun inv cn tenv _ vs ps =>
-      ParamsTyped O (.Program c.funs c.ctors c.sorts is fe ft) (.Env tenv []) vs ps ∧
-        ∀ f, inv = some f → ∃ p, invExpr c.funs f cn ps = some p ∧
-          Evs O (.Program c.funs c.ctors c.sorts is fe ft) (.Env tenv (fieldBinds [] ps vs)) p
-            (.BoolV true)) hO hTW hD hOwn (fun inv cn sel tenv ks ps As ws G hws hsel hG => by
+  rcases adtWays_ok (Q := fun inv cn tparams _ vs ps =>
+      ParamsTyped O (.Program c.funs c.ctors c.sorts is fe ft)
+        (.Env (bind_types tparams args tenv) []) vs ps ∧
+        ∀ f, inv = some f → ∃ tparams' p, invExpr c.funs f cn ps = some (tparams', p) ∧
+          Evs O (.Program c.funs c.ctors c.sorts is fe ft)
+            (.Env (bind_types tparams' args tenv) (fieldBinds [] ps vs)) p (.BoolV true))
+      hO hTW hD hOwn (fun inv cn sel tparams ks ps As ws G hws hsel hG => by
       split at hG
       · exact (fieldAlts_ok hO hTW hrec (ctx := []) (bs := []) (bs' := []) trivial
           (fun _ _ _ _ _ => rfl) hws hsel hG).imp_right
@@ -1160,14 +1168,23 @@ theorem adtAlts_ok (hD : DataOk c.data) (hOwn : OwnNames c.names C)
         split at hG
         swap
         · cases hG
-        next p hp =>
+        next tparams' p hp =>
+        split at hG
+        swap
+        · cases hG
+        next ps' hps' =>
         obtain ⟨ts, hts, hG⟩ := List.mem_flatMap.mp (List.mem_of_mem_take hG)
         obtain ⟨G1, hG1, rfl⟩ := List.mem_map.mp hG
         rcases fieldAlts_ok hO hTW hrec (ctx := []) (bs := []) (bs' := []) trivial
           (fun _ _ _ _ _ => rfl) hws hsel hG1 with ⟨g, hg, hgt⟩ | ⟨vs, ws', hpt, hr, he, hf⟩
         · exact .inl ⟨g, List.mem_append_left _ hg, hgt⟩
         obtain ⟨hA, hrc⟩ := hf rfl
-        have hc := ctxOk_fields (ctx := []) (bs := []) (j := 0) trivial hpt hr hrc hA fun i w' hi => by
+        obtain ⟨hpt', hids⟩ : ParamsTyped O (.Program c.funs c.ctors c.sorts is fe ft)
+            (.Env (bind_types tparams' args tenv) []) vs ps' ∧ param_ids ps' = param_ids ps := by
+          split at hps'
+          · next heq => cases hps'; subst heq; exact ⟨hpt, rfl⟩
+          · exact ⟨paramsAt_typed hTW hps' hpt, paramsAt_ids hps'⟩
+        have hc := ctxOk_fields (ctx := []) (bs := []) (j := 0) trivial hpt' hr hrc hA fun i w' hi => by
           have h1 : (ws.map (trV c.data))[i]? = some (trV c.data w') := by
             rw [← he, List.getElem?_map, hi]; rfl
           rw [List.getElem?_map] at h1
@@ -1175,15 +1192,15 @@ theorem adtAlts_ok (hD : DataOk c.data) (hOwn : OwnNames c.names C)
           rw [hsel i w hw, hww]
         rcases predAlts_ok hO hTW ⟨_, _, _, _, _, rfl⟩ hfk hpr hbl hc hts with ⟨t, ht, h⟩ | h
         · exact .inl ⟨t, List.mem_append_right _ ht, h⟩
-        · exact .inr ⟨vs, ws', ⟨hpt, fun f' h' => by cases h'; exact ⟨p, hp, h⟩⟩, hr, he,
-            fun _ => ⟨hA, hrc⟩⟩)
+        · exact .inr ⟨vs, ws', ⟨hpt, fun f' h' => by
+            cases h'; exact ⟨tparams', p, hp, fieldBinds_ids hids ▸ h⟩⟩, hr, he, fun _ => ⟨hA, hrc⟩⟩)
       hz hG0 with
     h | ⟨v, w, he, hf, hr, cn, vs, ks, m, cn1, fields, s0, tparams, inv, eq0, rfl, hlc, hls, -, hp, hi⟩
   · exact .inl h
   · refine .inr ⟨_, w, he, hf, (Lowered.has_type_adt hO hTW).mpr ⟨cn, _, vs, cn1, fields, s0, tparams,
       inv, eq0, rfl, hlc, hls, rfl, hp, fun f hf => ?_⟩, hr⟩
-    obtain ⟨p, hp', h⟩ := hi f hf
-    exact invariant_of_fields hO hTW hp' hlc (paramsTyped_length hp) h _ _
+    obtain ⟨tparams', p, hp', h⟩ := hi f hf
+    exact invariant_of_fields hO hTW hp' hlc (paramsTyped_length hp) h _
 
 omit hO hTW in
 /-- The call of a typing symbol of the query is false, or its meaning holds of the value of its term. -/
