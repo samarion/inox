@@ -306,7 +306,7 @@ theorem kdom_vk (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' →
     (h : L.kdom s Us = true) {y : Value} (hy : Rep R.ctors R.sorts (.ADTType s Us) y) :
     VK (L.sig R).cmap C (.data (L.nmE s Us)) y
       (lowA R.ctors R.sorts cd (L.sig R).ctors L.τ τs L.μ (.ADTType s Us) y) CT :=
-  kA_vk hK hrp hk (kA_kdom h) (kdOk_spec hk h).choose_spec.choose_spec.2.2.2.2.1 hy
+  kA_vk hK hrp hk (kA_kdom h) (kdOk_spec hk h).choose_spec.choose_spec.choose_spec.2.2.2.2.1 hy
 
 /-- The values of a datatype that is lowered along the types of its fields, and their normal forms, are
 related by its kind to what they are lowered to. -/

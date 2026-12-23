@@ -478,6 +478,10 @@ theorem lowA_typedR [FunTyping] [FunCodes] (hO : O.Sound)
     | SigmaType ps U =>
       subst hres
       obtain ⟨vs, rfl, hvs⟩ := (has_type_sigma hO hTW).mp h
+      obtain ⟨us, rfl, hus⟩ : ∃ us, u = .TupleV us ∧ RepVs rep vs us := by
+        cases hu with
+        | leaf h => cases h
+        | tuple h => exact ⟨_, rfl, h⟩
       obtain ⟨k, hk'⟩ := hkT
       rw [kA_sigma] at hk'
       rw [ekTyOk_sigma] at hok
@@ -494,15 +498,18 @@ theorem lowA_typedR [FunTyping] [FunCodes] (hO : O.Sound)
         omega
       replace hok := hok.1
       replace hh := hH.tuple (hH.sigma hh)
-      clear h hrep hk' hV hm hsz ihm
+      clear h hrep hk' hV hm hsz ihm hu
       generalize he : env_types E = tenv at hks hys hok hh ⊢
-      induction ps generalizing vs ks E with
+      induction ps generalizing vs us ks E with
       | nil =>
         rw [hO.resolve_params] at hks hys hok hh ⊢
         simp only [param_types, List.nil_append] at hks hys hok hh ⊢
         cases hys with
-        | @cons _ v _ vs hy hys =>
+        | cons hy hys =>
         cases hys
+        cases hus with
+        | @cons v _ vs _ hu hus =>
+        cases hus
         cases hh with
         | cons hhv _ =>
         simp only [SigmaTyped] at hvs
@@ -511,14 +518,16 @@ theorem lowA_typedR [FunTyping] [FunCodes] (hO : O.Sound)
         next hk1 _ =>
         simp only [ekTysOk, Bool.and_eq_true] at hok
         simp only [lowAs, lowTys]
-        exact .cons (lowA_typed hO hTW hTQ hDO hF hD hk hRC hW hI hH n v (hszs v (.head _)) U E E' hvs _
-          (by rw [he]) hy hhv ⟨_, hk1⟩ hok.1) .nil
+        exact .cons (lowA_typedR hO hTW hTQ hDO hF hD hk hRC hW hI hH hRs hRT n v (hszs v (.head _)) U E E' hvs _
+          (by rw [he]) _ hu hy hhv ⟨_, hk1⟩ hok.1) .nil
       | cons p ps ihs =>
         obtain ⟨x, t⟩ := p
         rw [hO.resolve_params] at hks hys hok hh ⊢
         simp only [param_types, List.cons_append] at hks hys hok hh ⊢
         cases hys with
-        | @cons _ v _ vs hy hys =>
+        | cons hy hys =>
+        cases hus with
+        | @cons v _ vs _ hu hus =>
         cases hh with
         | cons hhv hh =>
         simp only [SigmaTyped] at hvs
@@ -527,9 +536,10 @@ theorem lowA_typedR [FunTyping] [FunCodes] (hO : O.Sound)
         next hk1 hks1 =>
         simp only [ekTysOk, Bool.and_eq_true] at hok
         simp only [lowAs, lowTys]
-        exact .cons (lowA_typed hO hTW hTQ hDO hF hD hk hRC hW hI hH n v (hszs v (.head _)) t E E' hvs.1 _
-          (by rw [he]) hy hhv ⟨_, hk1⟩ hok.1) (ihs _ _ hvs.2 _ (fun x hx => hszs x (.tail _ hx))
-            (by rw [Inox.Simplified.env_types_bind, he]) hks1 hys hok.2 hh)
+        exact .cons (lowA_typedR hO hTW hTQ hDO hF hD hk hRC hW hI hH hRs hRT n v (hszs v (.head _)) t E E' hvs.1 _
+          (by rw [he]) _ hu hy hhv ⟨_, hk1⟩ hok.1) (ihs (E := env_bind E x v) (vs := vs) (us := _) (ks := _) hvs.2 (hus := hus)
+            (hszs := fun x hx => hszs x (.tail _ hx))
+            (he := by rw [Inox.Simplified.env_types_bind, he]) (hks := hks1) (hys := hys) (hok := hok.2) (hh := hh))
     | SetType A =>
       subst hres
       obtain ⟨B, xs, rfl, -, hxs, -⟩ := (has_type_set hO hTW).mp h

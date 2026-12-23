@@ -199,8 +199,10 @@ def quotCallsOf (r : TermSteps) (qs : List ClassSig) : List SmtTerm → List (Sm
 def quotCalls (r : TermSteps) (qs : List ClassSig) : List (SmtTerm × SmtTerm) :=
   let ks := qs.filterMap fun q => (classShape (dataOf r) (sigsR r) q).map (q, ·)
   let ok := quotCallOk (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) ks
-  let keep := fun c => (Inox.Joined.defEq r c).isSome || ok c
-  quotCallsOf r qs (Inox.Joined.bodyCands r keep 2 ((Inox.Rules.clauseCalls r keep).map Prod.snd).eraseDups)
+  let D := dataOf r
+  let es := funEqs r
+  let keep := fun c => (Inox.Joined.defEqIn es D c).isSome || ok c
+  quotCallsOf r qs (Inox.Joined.bodyCands (Inox.Joined.srcCalls es D) keep 2 ((Inox.Rules.clauseCalls r keep).map Prod.snd).eraseDups)
 
 /-! ## The clauses hold -/
 

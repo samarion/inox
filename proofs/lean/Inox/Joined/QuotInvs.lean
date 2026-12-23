@@ -155,7 +155,7 @@ theorem invsHold_of_check (hO : O.Sound) (hTW : O.TypingWF R.program) (hQL : L.q
         have := H.applies
         have := H.selects
         obtain ⟨v1, M, hv1, h7⟩ := call_lowered1 hO hTW hL.first hL.lam hL.constOk hAp hL.funs hL.ctors hL.none hsrc hL.inl hL.part
-          hf (fun θ' h => by unfold funTargs at h; split at h <;> cases h; rfl) h4 (tysEqB_eq h5)
+          hf (fun θ' h => by unfold funTargs at h; split at h <;> cases h; rfl) h4
           (.data hk hvs hd) huw hcall
         refine ⟨M, fun m hm => ?_⟩
         rw [h7 m hm]

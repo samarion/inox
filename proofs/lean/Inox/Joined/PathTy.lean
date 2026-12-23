@@ -449,8 +449,8 @@ theorem pathOn_eval {O : Oracle} {P : Program} {xs : List Id} {A : Asm} {G : Gra
 theorem inVal_congr {O : Oracle} {R : InputRead} {bs bs' : List Binding} {e : Expr}
     (h : ∀ A G fuel, fevalA A G O R.program fuel (.Env [] bs') e =
       fevalA A G O R.program fuel (.Env [] bs) e) : inVal O R bs' e = inVal O R bs e := by
-  have hP : (fun v => ∀ A G fuel, fevalA A G O R.program fuel (.Env [] bs') e = .Ok v) =
-      fun v => ∀ A G fuel, fevalA A G O R.program fuel (.Env [] bs) e = .Ok v :=
+  have hP : (fun v : Value => ∀ (A : Asm) (G : Graph), G.Reads → ∀ fuel, fevalA A G O R.program fuel (.Env [] bs') e = .Ok v) =
+      fun v : Value => ∀ (A : Asm) (G : Graph), G.Reads → ∀ fuel, fevalA A G O R.program fuel (.Env [] bs) e = .Ok v :=
     funext fun v => by simp only [h]
   classical
   exact congrArg (fun P : Value → Prop =>
@@ -542,7 +542,7 @@ theorem depSubst_eval {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typin
     refine Inox.Simplified.subst_eval (env := .Env [] (depEnv O R bs δ)) (vw := inVal O R bs p)
       ?_ _ _ _ h1
     rw [pathOn_eval (depsOn_lookup (by simpa only [depsOn] using hδ)) p hp, inVal_eq hv]
-    exact hv _ _ _
+    exact hv _ _ inferInstance _
 
 /-- The refinements of the types of the paths of the input (`pathTypings`) hold, with enough fuel,
 where the variables of the input have values of their types. -/

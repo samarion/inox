@@ -116,10 +116,10 @@ theorem lowersTo_typed (hD : KindData D K E nm) (hDO : DataOk D)
   | int n => exact ⟨fun _ _ => ⟨.IntV n, trivial, ⟨_, rfl⟩, rfl⟩, fun _ _ h => by cases h⟩
   | bool b => exact ⟨fun _ _ => ⟨.BoolV b, trivial, ⟨_, rfl⟩, rfl⟩, fun _ _ h => by cases h⟩
   | @real n d h =>
-    exact ⟨fun _ _ => ⟨.RealV n d, rat_of_canon h.1 h.2, ⟨_, _, rfl⟩, rfl⟩, fun _ _ h => by cases h⟩
-  | @str cs h => exact ⟨fun _ _ => ⟨.StringV cs, h, ⟨_, rfl⟩, rfl⟩, fun _ _ h => by cases h⟩
+    exact ⟨fun _ _ => ⟨.RealV n d, rat_of_canon h.1 h.2, ⟨_, _, rfl, h⟩, rfl⟩, fun _ _ h => by cases h⟩
+  | @str cs h => exact ⟨fun _ _ => ⟨.StringV cs, h, ⟨_, rfl, h⟩, rfl⟩, fun _ _ h => by cases h⟩
   | @bv s w x h =>
-    exact ⟨fun _ _ => ⟨.BVV s w x, ⟨rfl, rfl, h⟩, ⟨_, rfl⟩, rfl⟩, fun _ _ h => by cases h⟩
+    exact ⟨fun _ _ => ⟨.BVV s w x, ⟨rfl, rfl, h⟩, ⟨_, rfl, h⟩, rfl⟩, fun _ _ h => by cases h⟩
   | tupleNil =>
     refine ⟨fun hT _ => ⟨.TupleV [], ⟨hT, trivial⟩, trivial⟩, fun ks vs h1 h2 _ _ => ?_⟩
     cases h1; cases h2

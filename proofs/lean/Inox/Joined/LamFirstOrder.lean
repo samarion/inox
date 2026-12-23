@@ -44,6 +44,7 @@ structure ApplyLams (S : LSig) : Prop where
   tysI : ∀ t, S.tysI t = none
   typFns : S.typFns = []
   qfn : ∀ T, S.qfn T = none
+  typs : ∀ t, S.typs t = false
 
 theorem ApplyOnly.applyLams {S : LSig} (h : ApplyOnly S) : ApplyLams S :=
   { h with }
@@ -51,10 +52,13 @@ theorem ApplyOnly.applyLams {S : LSig} (h : ApplyOnly S) : ApplyLams S :=
 variable {Gs G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} {C : Codes} {Cd : Vals}
   {CT : DCodes} {cd : Ty → Value → Int}
 
-/-- `holds_applyOnly` where the signature names lambdas by constants, which the graph of the query
+/-- The constraint `q'` of the query that `holdsCheck` accepts for the constraint `q` of the input,
+without the typings, the witnesses and the guards of quantifiers over data, holds where `q` does, if
+the graph of the query answers the dispatchers of the function values as the input applies these,
+where the signature names lambdas by constants, which the graph of the query
 answers with the lowerings of their closures (`hLam`), and lowers constant maps to calls of functions
 that the graph answers with these maps (`hK`). -/
-theorem holds_applyLams [G.Reads] [G.Unfolds] [S.Applies Gs] [S.Selects Gs] {Pc : Program} (hO : O.Sound) (hTW : O.TypingWF Ps)
+theorem holds_applyLams [ByResults] [G.Reads] [G.Unfolds] [S.Applies Gs] [S.Selects Gs] {Pc : Program} (hO : O.Sound) (hTW : O.TypingWF Ps)
     (hTP : O.TypingWF P) (hS : ApplyLams S) (hLam : LamOk CT S C Cd Gs G O Ps)
     (hK : ∀ g, S.consts g = true → ConstOk G O P g)
     (hAp : AppsOk Gs G O Ps S C Cd CT) (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)
@@ -74,7 +78,7 @@ theorem holds_applyLams [G.Reads] [G.Unfolds] [S.Applies Gs] [S.Selects Gs] {Pc 
     (hBI : InvsBool O Ps) {Γ : Id → Option (Expr × LK)} {B : Int} {env env' : Env}
     (hty : env_types env = []) (hE : EnvOk G O P S.cmap C S.kinds Cd B Γ env env' CT)
     {n : Nat} {q q' : Expr} {fuel : Int}
-    (h : holdsCheck S noNx Pc (fun _ => false) (fun _ _ _ _ => false) [] Γ [] [] [] [] n q q' = true)
+    (h : holdsCheck S (fun _ => false) noNx Pc (fun _ => false) (fun _ _ _ _ => false) [] Γ [] {} [] [] n q q' = true)
     (hq : ftruth Gs O Ps fuel env q = .Ok true) :
     ∃ B' : Int, ∀ f, B' ≤ f → feval G O P f env' q' = .Ok (.BoolV true) :=
   holds_sound hO hTW hTP hF hC hG hIn.src
@@ -82,7 +86,8 @@ theorem holds_applyLams [G.Reads] [G.Unfolds] [S.Applies Gs] [S.Selects Gs] {Pc 
     (fun f _ _ h => by rw [hS.unints] at h; cases h)
     (fun f _ _ _ h => by rw [hS.unintsT] at h; cases h)
     (fun f _ _ _ h => by rw [hS.gfuns] at h; cases h)
-    ⟨hLam, fun t k h => (by rw [hS.valKinds] at h; cases h)⟩
+    ⟨hLam, fun t k h => (by rw [hS.valKinds] at h; cases h),
+      fun t h => (by rw [hS.typs] at h; cases h)⟩
     hInl
     (fun f _ _ _ h => by rw [hS.urefs] at h; cases h)
     ⟨fun g _ h => (by rw [hS.merges] at h; cases h), hK,
@@ -104,9 +109,9 @@ theorem holds_applyLams [G.Reads] [G.Unfolds] [S.Applies Gs] [S.Selects Gs] {Pc 
       total := fun _ _ _ _ _ _ h => by rw [hS.typFns] at h; cases h
       guarded := fun _ _ _ _ _ _ h => by rw [hS.typFns] at h; cases h
       code := fun T _ h => by rw [hS.qfn] at h; cases h }
-    hty noStuckAt_none (fun U g h => by revert h; cases U <;> simp [witFnKind, fnTyGraph])
+    hty noStuckAt_none witsOk_nil
     hE (fun _ h => by cases h) (fun _ h => by cases h) (fun _ h => by cases h)
-    (fun _ _ _ _ h => by cases h) n q q' (max fuel 0) (le_max_right _ _)
+    (fun _ _ _ _ h => by cases h) (fun _ h => by cases h) n q q' (max fuel 0) (le_max_right _ _)
     (fun _ h => by cases h) h
     ((Inox.FMono.ftruth_mono_allA hO (Asm.Le.refl _) (le_max_left fuel 0) q _).ok hq)
 

@@ -98,20 +98,44 @@ def quotXs (r : TermSteps) (qs : List ClassSig) (Bs : List BuiltSig) (ps : List 
   let Q := quotX r qs ++ partX r ps qs
   fun J => Q ++ builtX r Bs (leastGuards J)
 
+/-- The functions of the query that no equation defines and that the graph doesn't answer (`noAnswerB`). -/
+def undefdFns (R : InputRead) (r : TermSteps) (L : Link) : List Id :=
+  ((sigsR r).map (·.name)).filter fun g =>
+    !(r.equations.any fun e => (sigOf e).name == g) && noAnswerB R L g
+
+theorem undefdFns_noAnswer {R : InputRead} {r : TermSteps} {L : Link} {g : Id}
+    (h : (undefdFns R r L).contains g = true) : noAnswerB R L g = true := by
+  unfold undefdFns at h
+  exact (Bool.and_eq_true_iff.mp (List.mem_filter.mp (List.contains_iff_mem.mp h)).2).2
+
+/-- The calls of the functions `no` in the steps of `r`, and in the bodies of the functions that they call,
+whose bodies are in `P`. -/
+def undefdCalls (r : TermSteps) (D : List Data) (S : List Sig) (P : Program) (no : Id → Bool) : List SmtTerm :=
+  let keep := fun c => (progDef D S P no c).isSome
+  (progCands D S P no 2
+    (bodyCands (srcCalls (funEqs r) D) keep 2 ((Inox.Rules.clauseCalls r keep).map Prod.snd).eraseDups)).filter keep
+
 /-- The calls of the class functions and of the equivalences of the quotients `qs` (`quotCalls`), those
 in the bodies of the functions `Bs` (`builtVals`), and those of the functions that no equation of the query
 defines and whose bodies the program of the link has (`progIter`), given the calls that have values. -/
 def quotVs (R : InputRead) (r : TermSteps) (L : Link) (qs : List ClassSig) (Bs : List BuiltSig) :
     OfCalls (SmtTerm × SmtTerm) :=
+  let D := dataOf r
+  let S := sigsR r
   let Q := quotCalls r qs
   let P := linkProgram R r L
-  let no := fun g => !(r.equations.any fun e => (sigOf e).name == g) && noAnswerB R L g
-  let keep := fun c => (progDef (dataOf r) (sigsR r) P no c).isSome
-  let C := (progCands (dataOf r) (sigsR r) P no 2
-    (bodyCands r keep 2 ((Inox.Rules.clauseCalls r keep).map Prod.snd).eraseDups)).filter keep
+  let ns := undefdFns R r L
+  let C := undefdCalls r D S P ns.contains
   fun J =>
     let J1 := Q ++ builtVals r Bs J
-    J1 ++ progIter (dataOf r) (sigsR r) P no (quotCallsOf r qs) C 3 (J ++ J1)
+    J1 ++ progIter D S P ns.contains (quotCallsOf r qs) C 3 (J ++ J1)
+
+theorem quotVs_eq (R : InputRead) (r : TermSteps) (L : Link) (qs : List ClassSig) (Bs : List BuiltSig)
+    (J : List (SmtTerm × SmtTerm)) :
+    quotVs R r L qs Bs J = (quotCalls r qs ++ builtVals r Bs J) ++
+      progIter (dataOf r) (sigsR r) (linkProgram R r L) (undefdFns R r L).contains (quotCallsOf r qs)
+        (undefdCalls r (dataOf r) (sigsR r) (linkProgram R r L) (undefdFns R r L).contains) 3
+        (J ++ (quotCalls r qs ++ builtVals r Bs J)) := rfl
 
 /-- The clauses `quotXs` hold, and the calls of `quotVs` have values, where the functions `Bs` read the quotients `qs`. -/
 theorem quotX_clausesHold (hty : LogosTyping) {R : InputRead} {r : TermSteps} {L : Link}
@@ -140,8 +164,9 @@ theorem quotX_clausesHold (hty : LogosTyping) {R : InputRead} {r : TermSteps} {L
     inv_append (inv_quotCalls hty hok hvars' hsat.1 hM.1.2.1) fun q hq h => inv_builtVals hO hty hS hP
       (hBs hS hP) (fun b hb rd h => hok _ (hB b hb rd h)) (fun b hb rd h => hvars' _ (hB b hb rd h)) hctx
       hM.1.1 hM.1.2.1 hbX hJ q hq h
+  rw [quotVs_eq]
   refine ⟨fun c hc => ?_, inv_append hV1 (inv_progIter hO hty hS hP hsat.1 hM.1.1
-    (fun g h => hno g (Bool.and_eq_true_iff.mp h).2)
+    (fun g h => hno g (undefdFns_noAnswer h))
     (fun C => inv_quotCallsOf hty hok hvars' hsat.1 hM.1.2.1 C) _ 3 (inv_append hJ hV1))⟩
   have hQ : ∀ c ∈ quotX r qs ++ partX r ps qs, __smtx_model_eval M c = SmtValue.Boolean true := by
     intro c hc
@@ -405,10 +430,14 @@ theorem linkX_interps (qs : List ClassSig) (Bs : List BuiltSig) (ps : List Id) :
   unfold linkX ownSetVars setElTy callLinkX ownAnswersB
   simp only [ctx_interps, refs_interps, lp_interps, noAnswerB_interps]
 
+theorem undefdFns_interps :
+    undefdFns { R with interps := is } r L = undefdFns R r L := by
+  simp only [undefdFns, noAnswerB_interps]
+
 theorem quotVs_interps (qs : List ClassSig) (Bs : List BuiltSig) :
     quotVs { R with interps := is } r L qs Bs = quotVs R r L qs Bs := by
   unfold quotVs
-  simp only [lp_interps, noAnswerB_interps]
+  simp only [lp_interps, undefdFns_interps]
 
 theorem quotBuilts_interps :
     quotBuilts { R with interps := is } r L Q es = quotBuilts R r L Q es := by
