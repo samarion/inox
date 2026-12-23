@@ -15,6 +15,8 @@ namespace Inox.NoAsmEquiv
 
 open Inox.Semantics Inox.Equivalent Inox.CapRank Inox.QEquiv
 
+variable {S : Id → Bool}
+
 /-- The parts of an expression that matches, from the match `h`. -/
 local macro "match_inv " h:ident : tactic => `(tactic| (
   unfold pair_expr at $h:ident
@@ -25,8 +27,8 @@ local macro "match_inv " h:ident : tactic => `(tactic| (
   all_goals subst_vars))
 
 theorem noAsmL_of {ta tb : List TypeBinding} {rho ps : List IdPair} : ∀ {es fs : List Expr},
-    (∀ e ∈ es, ∀ f qs, pair_expr ta tb rho e f = some qs → noAsm e = noAsm f) →
-    pair_exprs ta tb rho es fs = some ps → noAsmL es = noAsmL fs
+    (∀ e ∈ es, ∀ f qs, pair_expr ta tb rho e f = some qs → noAsm S e = noAsm S f) →
+    pair_exprs ta tb rho es fs = some ps → noAsmL S es = noAsmL S fs
   | [], [], _, _ => rfl
   | [], _ :: _, _, h => by simp [pair_exprs] at h
   | _ :: _, [], _, h => by simp [pair_exprs] at h
@@ -38,8 +40,8 @@ theorem noAsmL_of {ta tb : List TypeBinding} {rho ps : List IdPair} : ∀ {es fs
 
 theorem noAsmE_of {ta tb : List TypeBinding} {rho ps : List IdPair} : ∀ {es fs : List ExprPair},
     (∀ a b, ExprPair.ExprPair a b ∈ es → ∀ c d qs1 qs2, pair_expr ta tb rho a c = some qs1 →
-      pair_expr ta tb rho b d = some qs2 → noAsm a = noAsm c ∧ noAsm b = noAsm d) →
-    pair_entries ta tb rho es fs = some ps → noAsmE es = noAsmE fs
+      pair_expr ta tb rho b d = some qs2 → noAsm S a = noAsm S c ∧ noAsm S b = noAsm S d) →
+    pair_entries ta tb rho es fs = some ps → noAsmE S es = noAsmE S fs
   | [], [], _, _ => rfl
   | [], _ :: _, _, h => by simp [pair_entries] at h
   | .ExprPair _ _ :: _, [], _, h => by simp [pair_entries] at h
@@ -72,7 +74,7 @@ local elab "noasm_rw" : tactic => withMainContext do
       catch _ => pure ()
 
 theorem noAsm_pair_k : ∀ n {ta tb : List TypeBinding} {rho ps : List IdPair} (e f : Expr),
-    sizeOf e < n → pair_expr ta tb rho e f = some ps → noAsm e = noAsm f
+    sizeOf e < n → pair_expr ta tb rho e f = some ps → noAsm S e = noAsm S f
   | 0, _, _, _, _, _, _, hs, _ => absurd hs (Nat.not_lt_zero _)
   | n + 1, _, _, _, _, e, f, hs, h => by
     have ih := @noAsm_pair_k n
@@ -80,7 +82,7 @@ theorem noAsm_pair_k : ∀ n {ta tb : List TypeBinding} {rho ps : List IdPair} (
 
 /-- Matching expressions are alike in `noAsm`. -/
 theorem noAsm_pair {ta tb : List TypeBinding} {rho ps : List IdPair} {e f : Expr}
-    (h : pair_expr ta tb rho e f = some ps) : noAsm e = noAsm f :=
+    (h : pair_expr ta tb rho e f = some ps) : noAsm S e = noAsm S f :=
   noAsm_pair_k _ e f (Nat.lt_succ_self _) h
 
 theorem mem_id_eq (x : Id) : ∀ s : List Id, mem_id x s = decide (x ∈ s)
@@ -90,8 +92,8 @@ theorem mem_id_eq (x : Id) : ∀ s : List Id, mem_id x s = decide (x ∈ s)
 /-- `noAsmFree e seen bs`: the values that `bs` gives the variables free in `e`, other than those
 of `seen`, are of `noAsmV`. -/
 theorem noAsmFree_iff (e : Expr) : ∀ (seen : List Id) (bs : List Binding),
-    noAsmFree e seen bs = true ↔ ∀ y w, occurs_free y e = true → y ∉ seen →
-      lookup_var bs y = .Ok w → noAsmV w = true
+    noAsmFree S e seen bs = true ↔ ∀ y w, occurs_free y e = true → y ∉ seen →
+      lookup_var bs y = .Ok w → noAsmV S w = true
   | seen, [] => by simp [noAsmFree, lookup_var]
   | seen, .Binding z v :: bs => by
     rw [noAsmFree, Bool.and_eq_true, noAsmFree_iff e (z :: seen) bs, mem_id_eq]
@@ -123,8 +125,8 @@ theorem free_fwd (hxs : pair_params ta tb [] ps qs = some xs)
     (hys : pair_expr ta tb (bind_pairs ps qs []) b c = some ys)
     (hcap : equiv_captures (xs ++ ys) vars vars2 = true)
     (IH : ∀ w w', sizeOf w < sizeOf vars → sizeOf w' < sizeOf vars2 → EV w w' →
-      noAsmV w = noAsmV w')
-    (h : noAsmFree b (param_ids ps) vars = true) : noAsmFree c (param_ids qs) vars2 = true := by
+      noAsmV S w = noAsmV S w')
+    (h : noAsmFree S b (param_ids ps) vars = true) : noAsmFree S c (param_ids qs) vars2 = true := by
   have hlen := pair_params_len hxs
   rw [noAsmFree_iff] at h ⊢
   intro y w' hy hq hl
@@ -145,8 +147,8 @@ theorem free_bwd (hxs : pair_params ta tb [] ps qs = some xs)
     (hys : pair_expr ta tb (bind_pairs ps qs []) b c = some ys)
     (hcap : equiv_captures (xs ++ ys) vars vars2 = true)
     (IH : ∀ w w', sizeOf w < sizeOf vars → sizeOf w' < sizeOf vars2 → EV w w' →
-      noAsmV w = noAsmV w')
-    (h : noAsmFree c (param_ids qs) vars2 = true) : noAsmFree b (param_ids ps) vars = true := by
+      noAsmV S w = noAsmV S w')
+    (h : noAsmFree S c (param_ids qs) vars2 = true) : noAsmFree S b (param_ids ps) vars = true := by
   have hlen := pair_params_len hxs
   rw [noAsmFree_iff] at h ⊢
   intro x w hx hp' hl
@@ -164,7 +166,7 @@ theorem free_bwd (hxs : pair_params ta tb [] ps qs = some xs)
 end
 
 theorem noAsmVs_ev : ∀ {xs ys : List Value}, EVs xs ys →
-    (∀ x ∈ xs, ∀ y ∈ ys, EV x y → noAsmV x = noAsmV y) → noAsmVs xs = noAsmVs ys
+    (∀ x ∈ xs, ∀ y ∈ ys, EV x y → noAsmV S x = noAsmV S y) → noAsmVs S xs = noAsmVs S ys
   | [], [], _, _ => rfl
   | [], _ :: _, h, _ => by simp [EVs] at h
   | _ :: _, [], h, _ => by simp [EVs] at h
@@ -175,7 +177,7 @@ theorem noAsmVs_ev : ∀ {xs ys : List Value}, EVs xs ys →
 
 theorem noAsmBag_ev : ∀ {xs ys : List BagEntry}, EB xs ys →
     (∀ x n, BagEntry.BagEntry x n ∈ xs → ∀ y m, BagEntry.BagEntry y m ∈ ys → EV x y →
-      noAsmV x = noAsmV y) → noAsmBag xs = noAsmBag ys
+      noAsmV S x = noAsmV S y) → noAsmBag S xs = noAsmBag S ys
   | [], [], _, _ => rfl
   | [], _ :: _, h, _ => by simp [EB] at h
   | _ :: _, [], h, _ => by simp [EB] at h
@@ -186,8 +188,8 @@ theorem noAsmBag_ev : ∀ {xs ys : List BagEntry}, EB xs ys →
 
 theorem noAsmMap_ev : ∀ {xs ys : List MapEntry}, EM xs ys →
     (∀ k v, MapEntry.MapEntry k v ∈ xs → ∀ l w, MapEntry.MapEntry l w ∈ ys →
-      (EV k l → noAsmV k = noAsmV l) ∧ (EV v w → noAsmV v = noAsmV w)) →
-    noAsmMap xs = noAsmMap ys
+      (EV k l → noAsmV S k = noAsmV S l) ∧ (EV v w → noAsmV S v = noAsmV S w)) →
+    noAsmMap S xs = noAsmMap S ys
   | [], [], _, _ => rfl
   | [], _ :: _, h, _ => by simp [EM] at h
   | _ :: _, [], h, _ => by simp [EM] at h
@@ -197,11 +199,11 @@ theorem noAsmMap_ev : ∀ {xs ys : List MapEntry}, EM xs ys →
     simp only [noAsmMap, H1.1 h.1.1, H1.2 h.1.2,
       noAsmMap_ev h.2 (fun a c ha b d hb => H a c (by simp [ha]) b d (by simp [hb]))]
 
-theorem noAsmV_ev_k : ∀ n (v w : Value), sizeOf v + sizeOf w < n → EV v w → noAsmV v = noAsmV w
+theorem noAsmV_ev_k : ∀ n (v w : Value), sizeOf v + sizeOf w < n → EV v w → noAsmV S v = noAsmV S w
   | 0, _, _, h, _ => absurd h (Nat.not_lt_zero _)
   | n + 1, v, w, hs, h => by
     revert hs
-    apply eqv_elim (motive := fun v w => sizeOf v + sizeOf w < n + 1 → noAsmV v = noAsmV w) v w h
+    apply eqv_elim (motive := fun v w => sizeOf v + sizeOf w < n + 1 → noAsmV S v = noAsmV S w) v w h
     · intro _ _ _; rfl
     · intro xs ys he hs
       simp only [noAsmV]
@@ -214,7 +216,7 @@ theorem noAsmV_ev_k : ∀ n (v w : Value), sizeOf v + sizeOf w < n → EV v w �
       simp only [noAsmV]
       rw [inert_expr_of_pair (by rw [hys]; simp), noAsm_pair hys]
       have IH : ∀ w w', sizeOf w < sizeOf vars → sizeOf w' < sizeOf vars2 → EV w w' →
-          noAsmV w = noAsmV w' := fun w w' h1 h2 h3 =>
+          noAsmV S w = noAsmV S w' := fun w w' h1 h2 h3 =>
         noAsmV_ev_k n w w' (by simp at hs; omega) h3
       congr 1; congr 1
       exact Bool.eq_iff_iff.2 ⟨free_fwd hxs hys hcap IH, free_bwd hxs hys hcap IH⟩
@@ -248,7 +250,7 @@ theorem noAsmV_ev_k : ∀ n (v w : Value), sizeOf v + sizeOf w < n → EV v w �
     · intro _ _ _ _ _ _ _ _ _ _; simp [noAsmV]
 
 /-- Equivalent values are alike in `noAsmV`. -/
-theorem noAsmV_ev {v w : Value} (h : EV v w) : noAsmV v = noAsmV w :=
+theorem noAsmV_ev {v w : Value} (h : EV v w) : noAsmV S v = noAsmV S w :=
   noAsmV_ev_k _ v w (Nat.lt_succ_self _) h
 
 end Inox.NoAsmEquiv
