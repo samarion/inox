@@ -4104,6 +4104,21 @@ def invariant_ok (ss : List ADTSort) (gt : List Instance) (s : Id) (tps : List T
   | _ =>
     false)
 
+def equality_ok (ss : List ADTSort) (gt : List Instance) (s : Id) (tps : List Ty) (fs : List Ty) : Bool :=
+  (match (lookup_sort ss s) with
+  | (Result.Ok (ADTSort.Sort _ _ _ eq)) =>
+    (match eq with
+    | Option.none =>
+      true
+    | (Option.some f) =>
+      (match (find_instance gt f tps) with
+      | (Option.some (Instance.Instance _ _ ts r)) =>
+        ((decide ((erase r) = Ty.BooleanType)) && (decide ((erase_all ts) = (append_types (erase_all fs) (erase_all fs)))))
+      | Option.none =>
+        false))
+  | _ =>
+    false)
+
 def is_error (e : Expr) : Bool :=
   (match e with
   | Expr.Error =>
@@ -4503,7 +4518,7 @@ def type_of (P : Program) (gt : List Instance) (sub : List Param) (ctx : List Pa
         | (Option.some fs) =>
           (match (type_of_list P gt sub ctx args) with
           | (Option.some ats) =>
-            (if _h : (((invariant_ok ss gt s tps2) = true) ∧ (ats = (erase_all fs))) ∧ ((¬ ((sort_has_equality ss s) = true)) ∨ ((eq_types ss (eq_sorts cs ss true) true fs) = true)) then
+            (if _h : ((((invariant_ok ss gt s tps2) = true) ∧ ((equality_ok ss gt s tps2 fs) = true)) ∧ (ats = (erase_all fs))) ∧ ((¬ ((sort_has_equality ss s) = true)) ∨ ((eq_types ss (eq_sorts cs ss true) true fs) = true)) then
               (Option.some (Ty.ADTType s tps2))
             else
               Option.none)
@@ -5178,7 +5193,7 @@ def value_checks (O : Oracle) (P : Program) (gt : List Instance) (L : List Lambd
       | (Program.Program _ cs ss _ _ _) =>
         (match (field_types cs ss s tps c) with
         | (Option.some fs) =>
-          ((decide (vtps = (erase_all tps))) && (values_check O P gt L (erase_all fs) xs))
+          (((decide (vtps = (erase_all tps))) && (equality_ok ss gt s tps fs)) && (values_check O P gt L (erase_all fs) xs))
         | Option.none =>
           false))
     | _ =>

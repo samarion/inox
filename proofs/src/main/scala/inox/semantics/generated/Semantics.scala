@@ -3910,6 +3910,18 @@ object Semantics {
         case _ => false
       })
 
+    def equality_ok(ss: List[Sort], gt: List[Instance], s: Id, tps: List[Type], fs: List[Type]): Boolean =
+      ((lookup_sort(ss, s)) match {
+        case Ok(Sort(_, _, _, eq)) => ((eq) match {
+            case None() => true
+            case Some(f) => ((find_instance(gt, f, tps)) match {
+                case Some(Instance(_, _, ts, r)) => ((erase(r) == BooleanType()) && (erase_all(ts) == append_types(erase_all(fs), erase_all(fs))))
+                case None() => false
+              })
+          })
+        case _ => false
+      })
+
     def is_error(e: Expr): Boolean =
       ((e) match {
         case Error() => true
@@ -4203,7 +4215,7 @@ object Semantics {
                 ((ctor_sort(cs, c)) match {
                   case Some(s) => ((field_types(cs, ss, s, tps2, c)) match {
                       case Some(fs) => ((type_of_list(v_P, gt, sub, ctx, args)) match {
-                          case Some(ats) => (if (((invariant_ok(ss, gt, s, tps2) && (ats == erase_all(fs))) && (!(sort_has_equality(ss, s)) || eq_types(ss, eq_sorts(cs, ss, true), true, fs)))) {
+                          case Some(ats) => (if ((((invariant_ok(ss, gt, s, tps2) && equality_ok(ss, gt, s, tps2, fs)) && (ats == erase_all(fs))) && (!(sort_has_equality(ss, s)) || eq_types(ss, eq_sorts(cs, ss, true), true, fs)))) {
                               Some(ADTType(s, tps2))
                             } else {
                               None()
