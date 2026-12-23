@@ -80,7 +80,7 @@ hold, and that those that `V` finds in the body do. -/
 def progCalls (D : List Data) (S : List Sig) (P : Program) (no : Id → Bool)
     (V : List SmtTerm → List (SmtTerm × SmtTerm)) (J : List (SmtTerm × SmtTerm)) (C : List SmtTerm) :
     List (SmtTerm × SmtTerm) :=
-  if realFreeB D && dataCheck D then C.filterMap fun c => match progDef D S P no c with
+  if dataCheck D then C.filterMap fun c => match progDef D S P no c with
     | some (s, b) =>
       let us := smtArgs c
       if decide (spine (smtHead c) us = c) && paramsB (ptys D s.params) us &&

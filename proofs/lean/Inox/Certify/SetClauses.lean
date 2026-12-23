@@ -74,7 +74,7 @@ def elemClauses (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (ys : List
 
 /-- The calls among the terms `ts` of the functions `gs`, which hold of every value. -/
 def trueCalls (D : List Data) (S : List Sig) (gs : List Id) (ts : List SmtTerm) : List SmtTerm :=
-  if dataCheck D && realFreeB D then
+  if dataCheck D then
     ts.filter fun t => match t with
       | .Apply f a => S.any fun s => gs.contains s.name && !s.prop && match s.params with
         | [(_, A)] => decide (f = ClassShape.head D s) && valTyB D A && decide (__smtx_typeof a = trT D A)
@@ -121,7 +121,7 @@ def OwnSet (q : ClassSig) (M : SmtModel) (a : SmtTerm) : Prop :=
   ∃ B xs, HasV D (.SetV B xs) (.SetType (.ADTType q.d [])) ∧ (∀ x ∈ xs, ClassOf G O P D q x x) ∧
     __smtx_model_eval M a = trV D (.SetV B xs)
 
-theorem ownSetB_sound (hty : LogosTyping) (hD : dataCheck D = true) (hR : realFreeB D = true)
+theorem ownSetB_sound (hty : LogosTyping) (hD : dataCheck D = true)
     {q : ClassSig} (hv : valTyB D (.ADTType q.d []) = true) {Γ : List (Id × Ty)} {ys : List Id}
     {defs : List (SmtTerm × SmtTerm)} {M : SmtModel} (hw : model_wf M)
     (hys : ∀ y ∈ ys, Γ.lookup y = some (.SetType (.ADTType q.d [])) →
@@ -130,7 +130,7 @@ theorem ownSetB_sound (hty : LogosTyping) (hD : dataCheck D = true) (hR : realFr
     ∀ (n : Nat) (t : SmtTerm), ownSetB D q Γ ys defs n t = true → OwnSet G O P D q M t
   | 0, _, h => by simp [ownSetB] at h
   | n + 1, t, h => by
-    have ih := ownSetB_sound hty hD hR hv hw hys hdefs n
+    have ih := ownSetB_sound hty hD hv hw hys hdefs n
     simp only [ownSetB, Bool.or_eq_true, List.any_eq_true, Bool.and_eq_true, decide_eq_true_eq] at h
     rcases h with (⟨y, hy, hT, rfl⟩ | h) | ⟨p, hp, rfl, h⟩
     · split at hT
@@ -141,7 +141,7 @@ theorem ownSetB_sound (hty : LogosTyping) (hD : dataCheck D = true) (hR : realFr
         simp only [Bool.and_eq_true, decide_eq_true_eq] at h
         obtain ⟨he, ha⟩ := h
         obtain ⟨B, xs, h1, h2, h3⟩ := ih a ha
-        obtain ⟨v, hvT, hev⟩ := val_of_typed hty hD hR hv hw he
+        obtain ⟨v, hvT, hev⟩ := val_of_typed hty hD hv hw he
         obtain ⟨zs, g1, g2, g3⟩ := hasV_minus_of (dataOk_of_check hD) h1 h2 hvT
         refine ⟨_, zs, g1, g2, g3 ▸ ?_⟩
         rw [__smtx_model_eval.eq_def]
@@ -168,7 +168,7 @@ theorem elemClauses_hold (hty : LogosTyping) {Γ : List (Id × Ty)} {ys : List I
   split at hc
   · cases hc
   next k hk =>
-  obtain ⟨fx, -, -, hg, hgn, hgp, hgs, -, -, -, -, hD, hR, hvd, -⟩ := classShape_spec hk
+  obtain ⟨fx, -, -, hg, hgn, hgp, hgs, -, -, -, -, hD, hvd, -⟩ := classShape_spec hk
   obtain ⟨t, -, hc⟩ := List.mem_filterMap.mp hc
   split at hc
   · next a T =>
@@ -178,7 +178,7 @@ theorem elemClauses_hold (hty : LogosTyping) {Γ : List (Id × Ty)} {ys : List I
       cases hc
       simp only [Bool.and_eq_true, decide_eq_true_eq] at h
       obtain ⟨⟨rfl, ha⟩, ho⟩ := h
-      obtain ⟨B, xs, h1, h2, h3⟩ := ownSetB_sound hty hD hR hvd hw hys hdefs _ _ ha
+      obtain ⟨B, xs, h1, h2, h3⟩ := ownSetB_sound hty hD hvd hw hys hdefs _ _ ha
       obtain ⟨m, hm⟩ : ∃ m, trV D (.SetV B xs) = .Set m := ⟨_, by rw [trV]⟩
       have hem := h3.trans hm
       have hD' := dataOk_of_check hD
