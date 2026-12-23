@@ -7,10 +7,10 @@ import Inox.Joined.InstOk
 /-!
 # Admissible values are type-checked values
 
-A value that `semantics.md` admits at a type (`admissible`: its closures, and the closures they
-capture, have bodies that its erased type check accepts, with function instances whose bodies it
-accepts) is a value of `TCV` at the erased type (`tcv_of_admissible`), so the typed relation relates
-it to itself (`tcv_tr`).
+A value that `semantics.md` admits at a type (`admissible`: it is equivalent to a value whose
+closures, and the closures they capture, have bodies that its erased type check accepts, with
+function instances whose bodies it accepts) is equivalent to a value of `TCV` at the erased type
+(`tcv_of_admissible`), which the typed relation relates to itself (`tcv_tr`).
 -/
 
 namespace Inox.Joined
@@ -56,70 +56,37 @@ theorem lookup_var_size : ∀ {vars : List Binding} {x : Id} {a : Value},
     · cases h; simp; omega
     · have := lookup_var_size h; simp; omega
 
-/-- A variable already seen is not in the context of the captured values. -/
-theorem captured_ctx_seen {O : Oracle} {P : Program} {gt : List Instance} {e : Expr} {x : Id} :
-    ∀ {seen : List Id} {vars : List Binding} {ctx : List Param},
-    captured_ctx O P gt e seen vars = some ctx → mem_id x seen = true →
-    ibVarTy (ctxL ctx) x = none
-  | _, [], ctx, hc, _ => by simp only [captured_ctx, Option.some.injEq] at hc; subst hc; rfl
-  | seen, .Binding y w :: rest, ctx, hc, hx => by
-    have hx' : mem_id x (y :: seen) = true := by simp [mem_id, hx]
-    simp only [captured_ctx] at hc
-    split at hc
-    · rename_i hy
-      split at hc
-      · split at hc
-        · rename_i ctx' hctx
-          cases hc
-          have hxy : x ≠ y := fun h => hy.2 (h ▸ hx)
-          simp only [ctxL_cons, ibVarTy, hxy, ite_false]
-          exact captured_ctx_seen hctx hx'
-        · cases hc
-      · cases hc
-    · exact captured_ctx_seen hc hx'
-
-/-- The values that a closure or a proposition captures and reads are checked at the types of the
-context that the semantics gives them. -/
-theorem captured_vals {O : Oracle} {P : Program} {gt : List Instance} {e : Expr} :
-    ∀ {seen : List Id} {vars : List Binding} {ctx : List Param},
-    captured_ctx O P gt e seen vars = some ctx →
-    captured_check O P gt e seen vars = true → ∀ x T a, ibVarTy (ctxL ctx) x = some T →
-    lookup_var vars x = .Ok a → value_checks O P gt (O.lambdas P) (erase T) a = true
-  | _, [], ctx, hc, _, x, T, a, _, ha => by simp [lookup_var] at ha
-  | seen, .Binding y w :: rest, ctx, hc, hk, x, T, a, hx, ha => by
-    simp only [captured_ctx] at hc
-    simp only [captured_check] at hk
-    split at hc
-    · rename_i hy
-      rw [dite_eq_left hy, Bool.and_eq_true] at hk
-      split at hc
-      · rename_i t ht
-        split at hc
-        · rename_i ctx' hctx
-          cases hc
-          simp only [ht] at hk
-          simp only [ctxL_cons, ibVarTy] at hx
-          simp only [lookup_var] at ha
-          by_cases hxy : x = y
-          · simp only [hxy, ite_true, dite_true, Option.some.injEq, Result.Ok.injEq] at hx ha
-            subst hx; subst ha
-            exact hk.1
-          · simp only [hxy, ite_false, dite_false] at hx ha
-            exact captured_vals hctx hk.2 x T a hx ha
-        · cases hc
-      · cases hc
-    · rename_i hy
-      rw [dite_eq_right hy] at hk
-      simp only [lookup_var] at ha
+/-- The values that a closure or a proposition captures and reads, and that are not hidden by an
+earlier binding, are checked at the erased types of the context. -/
+theorem captured_vals {O : Oracle} {P : Program} {gt : List Instance} {L : List LambdaEntry}
+    {ctx : List Param} : ∀ {seen : List Id} {vars : List Binding},
+    captured_typed O P gt L ctx seen vars = true → ∀ x T a, mem_id x seen = false →
+    ibVarTy (ctxL ctx) x = some T → lookup_var vars x = .Ok a →
+    value_checks O P gt L (erase T) a = true
+  | _, [], _, x, T, a, _, _, ha => by simp [lookup_var] at ha
+  | seen, .Binding y w :: rest, hk, x, T, a, hs, hx, ha => by
+    simp only [captured_typed] at hk
+    simp only [lookup_var] at ha
+    by_cases hy : mem_id y seen = true
+    · simp only [hy, ↓reduceDIte] at hk
+      have hxy : x ≠ y := fun h => by subst h; simp [hs] at hy
+      simp only [hxy, ↓reduceDIte] at ha
+      exact captured_vals hk x T a hs hx ha
+    · simp only [hy, ↓reduceDIte, Bool.false_eq_true, Bool.and_eq_true] at hk
       by_cases hxy : x = y
-      · exact absurd hx (by rw [captured_ctx_seen hc (by simp [mem_id, hxy])]; simp)
-      · simp only [hxy, dite_false] at ha
-        exact captured_vals hc hk x T a hx ha
+      · subst hxy
+        simp only [↓reduceDIte, Result.Ok.injEq] at ha
+        subst ha
+        have h1 := hk.1
+        rw [ctx_type_eq, hx] at h1
+        exact h1
+      · simp only [hxy, ↓reduceDIte] at ha
+        exact captured_vals hk.2 x T a (by simp [mem_id, hxy, hs]) hx ha
 
-theorem tcvl_of_checks {O : Oracle} {P : Program} {gt : List Instance} :
+theorem tcvl_of_checks {O : Oracle} {P : Program} {gt : List Instance} {L : List LambdaEntry} :
     ∀ {ts : List Ty} {xs : List Value},
-    (∀ a ∈ xs, ∀ t, value_checks O P gt (O.lambdas P) t a = true → TCV O P (erase t) a) →
-    values_check O P gt (O.lambdas P) ts xs = true → TCVL O P (erase_all ts) xs
+    (∀ a ∈ xs, ∀ t, value_checks O P gt L t a = true → TCV O P (erase t) a) →
+    values_check O P gt L ts xs = true → TCVL O P (erase_all ts) xs
   | [], [], _, _ => .nil
   | [], _ :: _, _, h => by simp [values_check] at h
   | _ :: _, [], _, h => by simp [values_check] at h
@@ -128,30 +95,30 @@ theorem tcvl_of_checks {O : Oracle} {P : Program} {gt : List Instance} :
     exact .cons (ih a (.head _) t h.1)
       (tcvl_of_checks (fun b hb => ih b (.tail _ hb)) h.2)
 
-theorem tcve_of_checks {O : Oracle} {P : Program} {gt : List Instance} {t : Ty} :
+theorem tcve_of_checks {O : Oracle} {P : Program} {gt : List Instance} {L : List LambdaEntry} {t : Ty} :
     ∀ {xs : List Value},
-    (∀ a ∈ xs, ∀ t, value_checks O P gt (O.lambdas P) t a = true → TCV O P (erase t) a) →
-    all_check O P gt (O.lambdas P) t xs = true → TCVE O P (erase t) xs
+    (∀ a ∈ xs, ∀ t, value_checks O P gt L t a = true → TCV O P (erase t) a) →
+    all_check O P gt L t xs = true → TCVE O P (erase t) xs
   | [], _, _ => .nil
   | a :: xs, ih, h => by
     simp only [all_check, Bool.and_eq_true] at h
     exact .cons (ih a (.head _) t h.1) (tcve_of_checks (fun b hb => ih b (.tail _ hb)) h.2)
 
-theorem tcvb_of_checks {O : Oracle} {P : Program} {gt : List Instance} {t : Ty} :
+theorem tcvb_of_checks {O : Oracle} {P : Program} {gt : List Instance} {L : List LambdaEntry} {t : Ty} :
     ∀ {xs : List BagEntry},
-    (∀ a k, BagEntry.BagEntry a k ∈ xs → ∀ t, value_checks O P gt (O.lambdas P) t a = true → TCV O P (erase t) a) →
-    bag_check O P gt (O.lambdas P) t xs = true → TCVB O P (erase t) xs
+    (∀ a k, BagEntry.BagEntry a k ∈ xs → ∀ t, value_checks O P gt L t a = true → TCV O P (erase t) a) →
+    bag_check O P gt L t xs = true → TCVB O P (erase t) xs
   | [], _, _ => .nil
   | .BagEntry a k :: xs, ih, h => by
     simp only [bag_check, Bool.and_eq_true] at h
-    exact .cons (ih a k (.head _) t h.1)
+    exact .cons (ih a k (.head _) t h.1.2)
       (tcvb_of_checks (fun b j hb => ih b j (.tail _ hb)) h.2)
 
-theorem tcvm_of_checks {O : Oracle} {P : Program} {gt : List Instance} {k w : Ty} :
+theorem tcvm_of_checks {O : Oracle} {P : Program} {gt : List Instance} {L : List LambdaEntry} {k w : Ty} :
     ∀ {xs : List MapEntry},
-    (∀ a c, MapEntry.MapEntry a c ∈ xs → ∀ t, (value_checks O P gt (O.lambdas P) t a = true → TCV O P (erase t) a) ∧
-      (value_checks O P gt (O.lambdas P) t c = true → TCV O P (erase t) c)) →
-    map_check O P gt (O.lambdas P) k w xs = true → TCVM O P (erase k) (erase w) xs
+    (∀ a c, MapEntry.MapEntry a c ∈ xs → ∀ t, (value_checks O P gt L t a = true → TCV O P (erase t) a) ∧
+      (value_checks O P gt L t c = true → TCV O P (erase t) c)) →
+    map_check O P gt L k w xs = true → TCVM O P (erase k) (erase w) xs
   | [], _, _ => .nil
   | .MapEntry a c :: xs, ih, h => by
     simp only [map_check, Bool.and_eq_true] at h
@@ -182,19 +149,21 @@ theorem tyAgree_env_subst {O : Oracle} (hO : O.SoundRest) :
       rw [e2, ih, esubst_tp, esubst_tp]
       simp [env_subst, ctxL, List.lookup_cons, hb]
 
+set_option linter.unusedTactic false in
+open Classical in
 /-- A value that the semantics checks at `t`, with instances whose bodies type check, is a value of
 `TCV` at the erased `t`. -/
 theorem tcv_of_checks {O : Oracle} (hO : O.SoundRest) {P : Program} {gt : List Instance}
-    (hGT : GTOk P (instL gt)) :
-    ∀ n, ∀ v : Value, sizeOf v < n → ∀ t, value_checks O P gt (O.lambdas P) t v = true → TCV O P (erase t) v := by
+    {L : List LambdaEntry} (hGT : GTOk P (instL gt)) :
+    ∀ n, ∀ v : Value, sizeOf v < n → ∀ t, value_checks O P gt L t v = true → TCV O P (erase t) v := by
   intro n
   induction n with
   | zero => intro v hv; omega
   | succ n ihn =>
     intro v hv
-    have IHv : ∀ a, sizeOf a < sizeOf v → ∀ t, value_checks O P gt (O.lambdas P) t a = true → TCV O P (erase t) a :=
+    have IHv : ∀ a, sizeOf a < sizeOf v → ∀ t, value_checks O P gt L t a = true → TCV O P (erase t) a :=
       fun a ha t h => ihn a (by omega) t h
-    suffices H : ∀ m, ∀ t, sizeOf t < m → value_checks O P gt (O.lambdas P) t v = true → TCV O P (erase t) v from
+    suffices H : ∀ m, ∀ t, sizeOf t < m → value_checks O P gt L t v = true → TCV O P (erase t) v from
       fun t => H _ t (Nat.lt_succ_self _)
     intro m
     induction m with
@@ -235,32 +204,32 @@ theorem tcv_of_checks {O : Oracle} (hO : O.SoundRest) {P : Program} {gt : List I
         split at h
         rotate_left; · cases h
         rename_i e tys vars
-        split at h
-        · rename_i ctx hctx
-          simp only [Bool.and_eq_true] at h
-          obtain ⟨hcv, hk⟩ := h
-          rw [ctx_vars_eq] at hcv
-          refine .prop (ctxL ctx) (fun z hz => List.all_eq_true.mp hcv z hz) (fun y T a hy ha => ?_)
-          have := IHv a (by have := lookup_var_size ha; simp; omega) _
-            (captured_vals hctx hk y T a hy ha)
-          rwa [erase_erase] at this
-        · cases h
+        obtain ⟨ctx, hctx⟩ := of_decide_eq_true h
+        simp only [Bool.and_eq_true] at hctx
+        obtain ⟨⟨hcv, -⟩, hk⟩ := hctx
+        rw [ctx_vars_eq] at hcv
+        refine .prop (ctxL ctx) (fun z hz => List.all_eq_true.mp hcv z hz) (fun y T a hy ha => ?_)
+        have := IHv a (by have := lookup_var_size ha; simp; omega) _
+          (captured_vals hk y T a rfl hy ha)
+        rwa [erase_erase] at this
       | SetType u =>
         dsimp only at h
         split at h
         rotate_left; · cases h
         rename_i t' xs
+        simp only [Bool.and_eq_true] at h
         simp only [erase]
         exact .set (tcve_of_checks (fun a ha t h => IHv a
-          (by have := List.sizeOf_lt_of_mem ha; simp; omega) t h) h)
+          (by have := List.sizeOf_lt_of_mem ha; simp; omega) t h) h.1.2)
       | BagType u =>
         dsimp only at h
         split at h
         rotate_left; · cases h
         rename_i t' xs
+        simp only [Bool.and_eq_true] at h
         simp only [erase]
         exact .bag (tcvb_of_checks (fun a k ha t h => IHv a
-          (by have := List.sizeOf_lt_of_mem ha; simp at this ⊢; omega) t h) h)
+          (by have := List.sizeOf_lt_of_mem ha; simp at this ⊢; omega) t h) h.1.2)
       | MapType k w =>
         dsimp only at h
         split at h
@@ -270,8 +239,8 @@ theorem tcv_of_checks {O : Oracle} (hO : O.SoundRest) {P : Program} {gt : List I
         simp only [erase]
         exact .map (tcvm_of_checks (fun a c ha t => ⟨fun h => IHv a
           (by have := List.sizeOf_lt_of_mem ha; simp at this ⊢; omega) t h, fun h => IHv c
-          (by have := List.sizeOf_lt_of_mem ha; simp at this ⊢; omega) t h⟩) h.1)
-          (IHv d (by simp) w h.2)
+          (by have := List.sizeOf_lt_of_mem ha; simp at this ⊢; omega) t h⟩) h.1.2.1)
+          (IHv d (by simp) w h.1.2.2)
       | RefinementType y u p =>
         dsimp only at h
         simp only [erase]
@@ -281,46 +250,61 @@ theorem tcv_of_checks {O : Oracle} (hO : O.SoundRest) {P : Program} {gt : List I
         split at h
         rotate_left; · cases h
         rename_i ps b tys vars
-        split at h
-        · rename_i ft hft
-          simp only [Bool.and_eq_true, decide_eq_true_eq] at h
-          obtain ⟨hft', hk⟩ := h
-          simp only [value_type] at hft
-          split at hft
-          · rename_i ctx hctx
-            split at hft
-            · rename_i u' hu'
-              cases hft
-              rw [type_of_eq fs cs ss is eqs x gt _ b (Nat.lt_succ_self _), ctxL_append, ctxL_zip,
-                subst_types_map] at hu'
-              have hc := TCV.clo (O := O) (P := .Program fs cs ss is eqs x) (tys := tys) (vs := vars)
-                (instL gt) hGT (ctxL (env_subst O tys)) (ctxL ctx) hu' (fun y T a hy ha => by
-                  have := IHv a (by have := lookup_var_size ha; simp; omega) _
-                    (captured_vals hctx hk y T a hy ha)
-                  rwa [erase_erase] at this) (tyAgree_env_subst hO tys)
-              simp only [erase, erase_all_erase_all] at hft'
-              rw [subst_types_map] at hft'
-              simp only [erase]
-              rw [← hft']
-              exact hc
-            · cases hft
-          · cases hft
-        · cases h
+        simp only [Bool.and_eq_true, Bool.or_eq_true] at h
+        obtain ⟨hpt, h⟩ := h
+        have hpt' := of_decide_eq_true hpt
+        rw [subst_types_map] at hpt'
+        -- both rules type the body in a context whose captured values are checked
+        have key : ∀ c : List Param, captured_typed O (.Program fs cs ss is eqs x) gt L c [] vars = true →
+            is_type (erase u) (type_of (.Program fs cs ss is eqs x) gt (env_subst O tys)
+              (append_params (zip_params (param_ids ps)
+                (erase_all (subst_types (env_subst O tys) (param_types ps)))) c) b) = true →
+            TCV O (.Program fs cs ss is eqs x) (erase (.FunctionType ts u))
+              (.ClosureV ps b (.Env tys vars)) := by
+          intro c hk hu
+          simp only [is_type] at hu
+          split at hu
+          · rename_i U hU
+            have hUu := of_decide_eq_true hu
+            rw [type_of_eq fs cs ss is eqs x gt _ b (Nat.lt_succ_self _), ctxL_append, ctxL_zip,
+              subst_types_map] at hU
+            have hc := TCV.clo (O := O) (P := .Program fs cs ss is eqs x) (tys := tys) (vs := vars)
+              (instL gt) hGT (ctxL (env_subst O tys)) (ctxL c) hU (fun y T a hy ha => by
+                have := IHv a (by have := lookup_var_size ha; simp; omega) _
+                  (captured_vals hk y T a rfl hy ha)
+                rwa [erase_erase] at this) (tyAgree_env_subst hO tys)
+            subst hUu
+            rw [erase_erase] at hc
+            simp only [erase]
+            rw [← hpt']
+            exact hc
+          · cases hu
+        rcases h with h | h
+        · obtain ⟨-, hc⟩ := h
+          obtain ⟨c, hc⟩ := of_decide_eq_true hc
+          exact key c hc.1.2 hc.2
+        · obtain ⟨c, hc⟩ := of_decide_eq_true h
+          exact key _ hc.1.2.2 hc.2
       | _ =>
         dsimp only at h
-        exact .base (by simp_all [base_value_eq, baseV, erase])
+        clear ihn ihm IHv hv ht hGT
+        refine .base ?_
+        revert h
+        cases v <;> simp [base_value_eq, baseV, erase]
+        all_goals (intro h1 h2; intros; exact ⟨h1, h2⟩)
 
 open Classical in
-/-- A value that the semantics admits at `t` is a value of `TCV` at the erased `t`, with instances
-whose bodies type check. -/
-theorem tcv_of_admissible {O : Oracle} (hO : O.SoundRest) {P : Program} {t : Ty} {v : Value}
-    (h : admissible O P (O.lambdas P) t v = true) : ∃ GT, GTOk P GT ∧ TCV O P (erase t) v := by
+/-- A value that the semantics admits at `t` is equivalent to a value of `TCV` at the erased `t`,
+with instances whose bodies type check. -/
+theorem tcv_of_admissible {O : Oracle} (hO : O.SoundRest) {P : Program} {L : List LambdaEntry}
+    {t : Ty} {v : Value} (h : admissible O P L t v = true) :
+    ∃ w, equiv_value v w = true ∧ ∃ GT, GTOk P GT ∧ TCV O P (erase t) w := by
   unfold admissible at h
-  obtain ⟨gt, hg⟩ := of_decide_eq_true h
+  obtain ⟨w, gt, hg⟩ := of_decide_eq_true h
   simp only [Bool.and_eq_true] at hg
-  have hGT := gtOk_of_instances_ok hg.1
-  have := tcv_of_checks hO hGT _ v (Nat.lt_succ_self _) _ hg.2
+  have hGT := gtOk_of_instances_ok hg.2.1
+  have := tcv_of_checks hO hGT _ w (Nat.lt_succ_self _) _ hg.2.2
   rw [erase_erase] at this
-  exact ⟨_, hGT, this⟩
+  exact ⟨w, hg.1, _, hGT, this⟩
 
 end Inox.Joined
