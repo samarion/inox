@@ -6598,7 +6598,7 @@ def lowerForallP (S : LSig) (dt : List (Id × Ty) → (Id → Option Ty) → Id 
 /-- Whether the proposition `q`, in the context `c` of the parameters of quantifiers, is lowered to `q'`,
 which holds where `q` does (`plowP`): its Boolean expressions by `lowersCheck`, and its quantifiers by
 `A`. -/
-def plowIn (R : InputRead) (r : TermSteps) (L : Link) (A : LetCtx → Expr → Expr → Bool) (c : LetCtx)
+def plowIn [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (A : LetCtx → Expr → Expr → Bool) (c : LetCtx)
     (q q' : Expr) : Bool :=
   let S := L.sig R
   let Γt := varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query
@@ -6610,7 +6610,7 @@ def plowIn (R : InputRead) (r : TermSteps) (L : Link) (A : LetCtx → Expr → E
     (boolExpr R.funs) (fun _ => false) Fk Fk 1000 c q q'
 
 /-- `lowerForallP` of the quantifiers of the link, whose bodies `plowIn` lowers. -/
-def quantProp (R : InputRead) (r : TermSteps) (L : Link) (c : LetCtx) (e e' : Expr) : Bool :=
+def quantProp [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (c : LetCtx) (e e' : Expr) : Bool :=
   lowerForallP (L.sig R) (declTy R.program) (lowM R r L) L.tys (L.guardElem R r) (L.freeElem R r) (dataOf r) (sigsR r)
     (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (plowIn R r L) 5 c e e'
 
