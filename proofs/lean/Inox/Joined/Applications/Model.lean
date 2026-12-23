@@ -1572,15 +1572,18 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
       simp only [Link.sig, List.any_eq_true, Bool.and_eq_true, beq_iff_eq] at h
       obtain ⟨m, hm, hg, hkm⟩ := h
       subst hg
-      obtain ⟨⟨e, he, hen⟩, ⟨p1, p2, p3, x, hfun, hx1, hx2, hx3, h12, h13, h23, -, hcs, -⟩, -, -,
+      obtain ⟨⟨e, he, hen⟩, ⟨p1, p2, p3, b, hfun, hbo, -, hcs, -⟩, -, -,
         hTh, hTc, hυm, hmc, -, -⟩ := mergeCheck_spec (hmgc _ hm)
       have hmk := Inox.MergeFn.mergeKeyP_of_match hkm hcs
       have hne := hC.noEq
       rw [hLp0] at hne ⊢
-      exact Inox.MergeFn.merge_ok hO hTW hne hfun (hen ▸ hGe e he)
+      exact Inox.MergeFn.merge_ok hO hTW hne hfun hbo (hen ▸ hGe e he)
         (merge_graphH hm hTh fun q hq => (hυm q hq).1)
         (merge_graphC hm hTc (fun q hq => (hυm q hq).2) hmc) rfl
-        hx1 hx2 hx3 h12 h13 h23
+        (fun t ht => by
+          obtain ⟨k, T, hf, htrue⟩ := typing_mergeCode (cd := cd) (D := dataOf r)
+            (K := (L.sig R).cmap) (m := L.mngC O cd R t) hO hTW ht
+          exact ⟨_, tysGraph_appGraph htys _ _ _ _ hf, htrue⟩)
         (fun env w hw => by
           unfold linkProgram programWithR at hw
           exact Inox.MergeFn.keyV_of_has_type_mergeKey hO hmk
@@ -3646,6 +3649,20 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
   have hFails : ∀ p ∈ L0.nf, nfCheck R r L0 p = true ∧
       NoAnswer (appGraph cd O R L (codesT O R.program cd) (dataOf r)) p.1 p.2 :=
     nf_noAnswer hLL hnfnd
+  -- the values of the sorts of types that need no guard
+  have hFreeE : ∀ T T' k, isFnTy T = false → L.freeElem R r T = some (T', k) → ∀ E w,
+      O.has_type (linkProgram R r L0) E w T' = true → ∃ u, O.has_type R.program (.Env [] []) u T = true ∧
+        VK (L.sig R).cmap (codesT O R.program cd) k u w (linkCT O cd R L) := by
+    intro T T' k hfn hf E w hw
+    obtain ⟨-, h⟩ := guardUp_free_link hO hTW hTQ (dataOk_of_check (by
+        simp only [sourceCheck, Bool.and_eq_true] at hsrc; exact hsrc.1.1.1.1)) hC hrmF hLrefs
+      (upOk_sub hUp (M' := lowM R r L) fun m hm => by
+        unfold lowM at hm
+        rw [← hLp0] at hm
+        exact (List.mem_filter.mp hm).1) hf E w
+    obtain ⟨_, rfl, h⟩ := h hw
+    obtain ⟨u, -, -, hu, ht⟩ := h rfl (.Env [] []) rfl
+    exact ⟨u, ht hfn, hu⟩
   have hLcm : (L0.sig R).cmap = (L.sig R).cmap := by rcases hLL with rfl | rfl <;> rfl
   refine ⟨_, _, hGe, hFree, hGd, List.Forall₂.imp (fun _ _ k hc =>
       hTQ.det hO (q := .has_type _ _ _ _) (k hc)) hvsT0,
@@ -3667,7 +3684,8 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
         fun g K V h => mapConsts_graph (by rcases hLL with rfl | rfl <;> exact h),
         by
           have h := appArgs_link (R := R) hO.toSoundRest hψ hψr hgtc hwac
-          rcases hLL with rfl | rfl <;> exact h⟩, fun bs hb => by
+          rcases hLL with rfl | rfl <;> exact h,
+        by rcases hLL with rfl | rfl <;> exact hFreeE⟩, fun bs hb => by
       rw [hbs0] at hb; cases hb
       have hTVeq : ∀ Γ, Inox.TypedTerms.qVars R L0 Γ = Inox.TypedTerms.qVars R L Γ := by
         rcases hLL with rfl | rfl <;> exact fun _ => rfl

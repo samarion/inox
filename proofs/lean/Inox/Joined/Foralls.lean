@@ -3274,9 +3274,16 @@ def dfltBody : Ty → Expr
   | .IntegerType => .IntegerLiteral 0
   | _ => .BooleanLiteral true
 
+/-- The function `s` that no equation defines says where a function that merges maps (`Link.mg`) fails:
+it is a predicate of the parameters of such a function. -/
+def mergeFails (r : TermSteps) (L : Link) (s : Sig) : Bool :=
+  (s.ret matches .BooleanType) && L.mg.any fun m => (freeSigs r).any fun h =>
+    h.name == m.h && h.params.length == s.params.length &&
+      (h.params.zip s.params).all fun (p, q) => tyBeq p.2 q.2
+
 /-- The bodies of the functions of the query that no equation defines. -/
 def freeBodies (R : InputRead) (r : TermSteps) (L : Link) : List Expr :=
-  (freeSigs r).map fun s => ((freeBody R L s).getD (dfltBody s.ret))
+  (freeSigs r).map fun s => ((freeBody R L s).getD (if mergeFails r L s then .BooleanLiteral false else dfltBody s.ret))
 
 /-- The variable of the lowering of an invariant. -/
 def invVar : Id := "inv$x"
@@ -3832,12 +3839,20 @@ def Link.prune (R : InputRead) (r : TermSteps) (L : Link) : Link :=
 and the key and value types of the maps they merge. -/
 def mergesOf (r : TermSteps) : List MergeEntry :=
   (r.equations.map funOf).filterMap fun fd => match fd with
-    | .FunDef g _ _ _ _ _ => (Inox.MergeFn.mergeShape fd).bind fun (h, c, _, _, _, _, keyTy) =>
+    | .FunDef g _ _ _ _ b => (Inox.MergeFn.mergeHead none b).bind fun (h, c, keyTy) =>
       match (freeSigs r).find? (·.name == h) with
       | some s => match s.ret with
         | .MapType _ valTy => some { g, h, c, keyTy, valTy }
         | _ => none
       | none => none
+
+/-- The function `m` that merges maps, with the type of the input whose typing its body assumes of the
+code of `m.c`, by the typing symbols of the link. -/
+def Link.typeMerge (L : Link) (r : TermSteps) (m : MergeEntry) : MergeEntry :=
+  let ts := match lookup_fun (r.equations.map funOf) m.g with
+    | .Ok (.FunDef _ _ _ _ _ b) => Inox.MergeFn.mergeTypings b
+    | _ => []
+  { m with cty := (L.tys.find? (ts.contains ·.1)).map (·.2.2) }
 
 /-- Whether a lowered type `K` is a valid key type of a map-merge function: a primitive key type
 (integers, Booleans, reals, bit-vectors) or a nullary datatype whose constructors each take a
@@ -3849,8 +3864,8 @@ def mergeKeyCheck (D : List Data) (cs : List Constructor) : Ty → Bool
     cs.all (fun | .Constructor _ s ps => s != k || ps matches [.Param _ .IntegerType])
   | _ => false
 
-/-- The function `m.g` of the equations merges maps, with `m.h` and `m.c`: its body is
-`Inox.MergeFn.mergeBody` over key type `m.keyTy`, `m.keyTy` passes `mergeKeyCheck`, `m.h` is a
+/-- The function `m.g` of the equations merges maps, with `m.h` and `m.c`: its body is of
+`Inox.MergeFn.mergeBodyOk` over key type `m.keyTy`, assuming only typings that hold of `m.c`, `m.keyTy` passes `mergeKeyCheck`, `m.h` is a
 free function of a code, a set and two maps of keys `m.keyTy` and values `m.valTy` to a map of
 their types, `m.c` is a free function of no parameters of an integer, and nothing else gives them
 graphs or bodies. -/
@@ -3858,11 +3873,11 @@ def mergeCheck (R : InputRead) (r : TermSteps) (L : Link) (m : MergeEntry) : Boo
   let D := dataOf r
   (sigsOf r.equations).any (·.name == m.g) &&
   (match lookup_fun (r.equations.map funOf ++ freeDefs (freeSigs r) (freeBodies R r L)) m.g with
-   | .Ok (.FunDef g0 tps ps pts rt b) => g0 == m.g &&
-     match Inox.MergeFn.mergeShape (.FunDef g0 tps ps pts rt b) with
-     | some (h', c', p1, p2, p3, x, K) =>
-       h' == m.h && c' == m.c && Inox.Lowered.tyEq 100 K m.keyTy &&
-       x != p1 && x != p2 && x != p3 && p1 != p2 && p1 != p3 && p2 != p3 &&
+   | .Ok (.FunDef g0 tps ps _ _ b) => g0 == m.g && tps.isEmpty &&
+     match ps with
+     | [p1, p2, p3] =>
+       Inox.MergeFn.mergeBodyOk (L.mergeTyped R m.c) m.h m.c m.keyTy
+         [(p1, .ks), (p2, .m1), (p3, .m2)] b &&
        mergeKeyCheck D (D.flatMap (ctorsOfDataR (L.refinements R))) m.keyTy &&
        (freeSigs r).any (fun s => s.name == m.h && match s.params.map Prod.snd, s.ret with
          | [.IntegerType, .SetType K1, .MapType K2 B1, .MapType K3 B2], .MapType K4 B3 =>
@@ -3871,7 +3886,7 @@ def mergeCheck (R : InputRead) (r : TermSteps) (L : Link) (m : MergeEntry) : Boo
              Inox.Lowered.tyEq 100 B1 m.valTy && Inox.Lowered.tyEq 100 B2 m.valTy &&
              Inox.Lowered.tyEq 100 B3 m.valTy
          | _, _ => false)
-     | none => false
+     | _ => false
    | _ => false) &&
   (freeSigs r).any (fun s => s.name == m.c && s.params.isEmpty && s.ret matches .IntegerType) &&
   m.h != m.c && (L.appTy R m.h).isNone && (L.appTy R m.c).isNone &&
@@ -5131,8 +5146,10 @@ def Link.chooseWith [ByResults] (certificate : Sexp) (checked : Checked) (R : In
     if L.lm.any (·.1 == y) || acc.any (·.1 == y) then acc
     else acc ++ [(y, ps, b, (fnVarGraph y).getD
       (((lamTys.lookup y).bind (fnTyGraph fg)).getD (fnGraph y)))]) []
-  -- the functions that the certificate states apply function values, which nothing else owns
-  let wa := (readApps certificate checked R).filter fun (g, _) =>
+  -- the functions that the certificate states apply function values, which nothing else owns: not those
+  -- that functions that merge maps constrain, which the graph answers with the merge
+  let mhs := (mergesOf r).map (·.h)
+  let wa := (readApps certificate checked R).filter fun (g, _) => !mhs.contains g &&
     L.ψ.all (·.2 != g) && L.ψr.all (·.2 != g) && gt.all (·.1 != g) &&
     (freeSigs r).all (fun s => s.name != g || !s.app && !s.fail)
   -- those that apply the function values of fields are functions of the applications of the fields
@@ -6090,6 +6107,29 @@ def weakOk (L : Link) : Nat → Expr → Expr → Bool
         symGuards L (param_ids ps) g
     | _, _ => false
 
+/-- The values of `f` at `keys`. -/
+def tabOf {α : Type} (keys : List Id) (f : Id → α) : List (Id × α) := keys.map fun x => (x, f x)
+
+/-- `f`, with its values in the table `tab` read there. -/
+def tabAt {α : Type} (tab : List (Id × α)) (f : Id → α) (x : Id) : α :=
+  match tab.lookup x with
+  | some a => a
+  | none => f x
+
+theorem tabAt_eq {α : Type} (keys : List Id) (f : Id → α) : tabAt (tabOf keys f) f = f := by
+  funext x
+  unfold tabAt
+  split
+  · next a h =>
+    obtain ⟨y, -, he⟩ := List.mem_map.mp (Inox.Lowered.mem_of_lookup h)
+    cases he
+    rfl
+  · rfl
+
+/-- `Link.ctx`, computed once for each variable of the input. -/
+def Link.ctxTab (L : Link) (R : InputRead) : List (Id × Option (Expr × LK)) :=
+  tabOf (R.vars.map Prod.fst) (L.ctx R)
+
 /-- The conjunct `q'` of the query is what the constraints `cs` of the input are lowered to under
 the typings `gs` (`lowerC`), up to the guards of its quantifiers (`weakOk`), with the quantifiers
 that `rfm` lowers. -/
@@ -6106,6 +6146,27 @@ def lowerConsWBy (rfm : LSig → (Id → Option (Expr × LK)) → List Param →
       (fun qs Γ => wctxK (L.witDK R) Γ (L.wits R) L.ω qs) 1000 (L.ctx R) gs cs with
   | some c' => weakOk L 4 c' (lamSub L q')
   | none => false
+
+/-- `lowerConsWBy`, which computes the context of the variables of the input once. -/
+def lowerConsWOnce (rfm : LSig → (Id → Option (Expr × LK)) → List Param → Expr → List Id → Option Expr)
+    (R : InputRead) (L : Link) (M : List (Id × List Ty × Id)) (gs cs : List Expr) (q' : Expr) :
+    Bool :=
+  let c := cs.headD (.BooleanLiteral true)
+  let tab := L.ctxTab R
+  match Inox.Lowered.lowerC (L.sig R) L.lamCode M
+      (splitRf (L.sig R) L.lamCode M (rfm (L.sig R)) (boolExpr R.funs) 1000
+        (Link.operand c q') (fun e q => weakOk L 4 e (lamSub L q)))
+      (callRc L.lamCode M rfm (boolExpr R.funs) 1000
+        (Link.operand c q') (fun e q => weakOk L 4 e (lamSub L q)))
+      (Link.binders c q') (boolExpr R.funs)
+      (fun qs Γ => wctxK (L.witDK R) Γ (L.wits R) L.ω qs) 1000 (tabAt tab (L.ctx R)) gs cs with
+  | some c' => weakOk L 4 c' (lamSub L q')
+  | none => false
+
+omit [Inox.Bridge.FunTyping] in
+@[csimp] theorem lowerConsWBy_eq_once : @lowerConsWBy = @lowerConsWOnce := by
+  funext rfm R L M gs cs q'
+  simp only [lowerConsWBy, lowerConsWOnce, Link.ctxTab, tabAt_eq]
 
 /-- The instances of the list `l` of datatypes at type arguments that `chk` accepts, given the others that
 it does: the largest set of them that it accepts with itself. -/
@@ -7110,6 +7171,21 @@ def qArms [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (q' : Expr) : B
         (lamSub L b)) || plowOk R r L b
     (typedAsmsOk R L Γt ok 4 q' || strippedOk R L Γt ok q' || droppedOk R r L Γt ok q')
 
+/-- `qArms`, given what it reads of the certificate and of the link whatever the expression `q'` is. -/
+def qArmsGiven [ByResults] (Γ : Id → Option (Expr × LK)) (Γt : List (Id × Ty)) (Qt : List Expr)
+    (W : List (Id × Ty)) (M N : List (Id × List Ty × Id)) (Hs Xs : List Expr)
+    (R : InputRead) (r : TermSteps) (L : Link) (q' : Expr) : Bool :=
+  let S := L.sig R
+  truthDefOk R r L q' || lowerOk R L N q' || litOk L W Γt Qt q' ||
+    (R.finals.any fun q =>
+      holdsCheck S (boolExpr R.funs) noNx R.sorted (qdOf R r L) (typGuards R r L) M Γ Hs (L.wits R) L.ω Xs 1000 q (lamSub L q') ||
+      letsCheck S M L.ω (skolemVars L Γt) 1000 Γ [] [] q (lamSub L q')) ||
+    plowOk R r L q' ||
+    let ok := fun b => trueLit b || lowerOkW R r L N b || (R.finals.any fun q =>
+      holdsCheck S (boolExpr R.funs) noNx R.sorted (qdOf R r L) (typGuards R r L) M Γ Hs (L.wits R) L.ω Xs 1000 q
+        (lamSub L b)) || plowOk R r L b
+    (typedAsmsOk R L Γt ok 4 q' || strippedOk R L Γt ok q' || droppedOk R r L Γt ok q')
+
 /-- Whether a table of the link `L` names the function `g`: the graph of the link model
 (`appGraph`) answers the calls of no other function. -/
 def Link.answers (L : Link) (g : Id) : Bool :=
@@ -7235,6 +7311,25 @@ def linkCheckWith (qOk : Expr → Bool) (R : InputRead) (r : TermSteps) (L : Lin
 of `qArms`. -/
 def linkCheckAt [ByResults] (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
   linkCheckWith (qArms R r L) R r L
+
+/-- `linkCheckAt`, which reads the certificate and the link once for all the expressions of the query. -/
+def linkCheckOnce [ByResults] (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
+  let tab := L.ctxTab R
+  let Γt := varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query
+  let Qt := queryOf r.tuples (appIds r) r.query
+  let W := L.wkeys R
+  let M := keptPairs R L (linkProgram R r L) L.sortPairs
+  let N := lowM R r L
+  let Hs := R.heldFacts
+  let Xs := Link.exs R
+  linkCheckWith (qArmsGiven (tabAt tab (L.ctx R)) Γt Qt W M N Hs Xs R r L) R r L
+
+omit [Inox.Bridge.FunTyping] in
+@[csimp] theorem linkCheckAt_eq_once : @linkCheckAt = @linkCheckOnce := by
+  funext _ R r L
+  unfold linkCheckAt linkCheckOnce
+  simp only [Link.ctxTab, tabAt_eq]
+  rfl
 
 /-- The functions of `φ` whose bodies are lowered without assuming refinements of results of
 calls, where those of `rf` are: those that remain where the others are left out, `n` times. -/
@@ -7438,7 +7533,8 @@ def callArgs (g : Id) : Nat → Expr → List Expr
 mentions variables: that of a path of the input, or of a witness, whose lowering the query calls
 the symbol at (`pathTypedAsm`, `witTypedAsm`, `depTypedAsm`), or, where there is none, the type of
 the name, as it is where it mentions variables of the input only, which then have the values that the
-input gives them (`Link.tysD`). -/
+input gives them (`Link.tysD`). The functions that merge maps then have the types whose typings they
+assume (`Link.typeMerge`). -/
 def Link.withPathTys (L : Link) (checked : Checked) (R : InputRead) (r : TermSteps) : Link :=
   let Qt := queryOf r.tuples (appIds r) r.query
   let kindAt (T : Ty) : LK := match wrapTy L.τ T with
@@ -7462,9 +7558,10 @@ def Link.withPathTys (L : Link) (checked : Checked) (R : InputRead) (r : TermSte
   let (tys, tysD) := found.partition fun t => closedIn 100 [] t.2.2.1
   let (inp, named) := (L.tys.filter fun t => !found.any (·.1 == t.1)).partition fun t =>
     !closedIn 100 [] t.2.2 && closedIn 100 (R.vars.map Prod.fst) t.2.2
-  { L with
+  let L : Link := { L with
     tys := named ++ tys.map fun t => (t.1, t.2.1, t.2.2.1)
     tysD := tysD ++ inp.map fun t => (t.1, t.2.1, t.2.2, []) }
+  { L with mg := L.mg.map (L.typeMerge r) }
 
 /-- The link with the types of the query of the parameters of the typing symbols of the types of
 `Link.decDeep`, where they are of `deepSort` (`Link.symTy`). -/

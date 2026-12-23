@@ -904,9 +904,9 @@ theorem mergeKeyCheck_spec {D : List Data} {cs : List Constructor} {K : Ty}
 theorem mergeCheck_spec {R : InputRead} {r : TermSteps} {L : Link} {m : MergeEntry}
     (hm : mergeCheck R r L m = true) :
     (∃ e ∈ r.equations, (sigOf e).name = m.g) ∧
-    (∃ p1 p2 p3 x, FunIn m.g [] [p1, p2, p3]
-        (Inox.MergeFn.mergeBody m.h m.c p1 p2 p3 x m.keyTy) (linkProgram R r L) ∧
-      x ≠ p1 ∧ x ≠ p2 ∧ x ≠ p3 ∧ p1 ≠ p2 ∧ p1 ≠ p3 ∧ p2 ≠ p3 ∧
+    (∃ p1 p2 p3 b, FunIn m.g [] [p1, p2, p3] b (linkProgram R r L) ∧
+      Inox.MergeFn.mergeBodyOk (L.mergeTyped R m.c) m.h m.c m.keyTy
+        [(p1, .ks), (p2, .m1), (p3, .m2)] b = true ∧
       Inox.MergeFn.MergeKeyD (dataOf r) m.keyTy ∧
       (∀ k, m.keyTy = .ADTType k [] → ∀ c' c0 ps,
         lookup_ctor ((dataOf r).flatMap (ctorsOfDataR (L.refinements R))) c' =
@@ -928,16 +928,14 @@ theorem mergeCheck_spec {R : InputRead} {r : TermSteps} {L : Link} {m : MergeEnt
     exact hg
   · split at hb
     · next g0 tps ps pts rt b hl =>
-      simp only [Bool.and_eq_true, beq_iff_eq] at hb
-      obtain ⟨rfl, hb⟩ := hb
+      simp only [Bool.and_eq_true, beq_iff_eq, List.isEmpty_iff] at hb
+      obtain ⟨⟨rfl, rfl⟩, hb⟩ := hb
       split at hb
-      · next h' c' p1 p2 p3 x K hms =>
-        obtain ⟨rfl, rfl, rfl⟩ := Inox.MergeFn.mergeShape_spec hms
-        simp only [Bool.and_eq_true, beq_iff_eq, bne_iff_ne, ne_eq, List.any_eq_true] at hb
-        obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨rfl, rfl⟩, hK⟩, h1⟩, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, hmk⟩, s, hs, hsn, hsh⟩ := hb
-        cases Inox.Lowered.tyEq_eq _ _ _ hK
+      · next p1 p2 p3 =>
+        simp only [Bool.and_eq_true, beq_iff_eq, List.any_eq_true] at hb
+        obtain ⟨⟨hbo, hmk⟩, s, hs, hsn, hsh⟩ := hb
         obtain ⟨hD, hcs⟩ := mergeKeyCheck_spec hmk
-        refine ⟨p1, p2, p3, x, ⟨_, _, hl⟩, h1, h2, h3, h4, h5, h6, hD, hcs, s, hs, hsn, ?_⟩
+        refine ⟨p1, p2, p3, b, ⟨_, _, hl⟩, hbo, hD, hcs, s, hs, hsn, ?_⟩
         revert hsh
         split
         · next K1 K2 B1 K3 B2 K4 B3 hp hr =>
@@ -980,7 +978,7 @@ theorem merge_graphH {O : Oracle} {R : InputRead} {L : Link} {C : Codes}
 theorem merge_graphC {O : Oracle} {R : InputRead} {L : Link} {C : Codes}
     {m : MergeEntry} (hm : m ∈ L.mg) (hT : L.appTy R m.c = none)
     (hυ : ∀ p ∈ L.υ, p.2 ≠ m.c) (hc : ∀ m' ∈ L.mg, m'.h ≠ m.c) :
-    appGraph cd O R L C D m.c = some fun _ => .Ok (.IntV 0) := by
+    appGraph cd O R L C D m.c = some fun _ => .Ok (.IntV (mergeCode cd L m.c)) := by
   unfold appGraph
   rw [hT, List.find?_eq_none.mpr fun q hq he => hυ q hq (by simpa using he)]
   simp only [mergeGraph]

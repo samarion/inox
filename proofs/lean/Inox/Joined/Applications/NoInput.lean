@@ -1290,7 +1290,7 @@ theorem noInput_bodies {O : Oracle} {R : InputRead} {r : TermSteps} {L0 L : Link
   · -- a free function that a function that merges maps calls
     right
     obtain ⟨m, hm, hc⟩ := List.any_eq_true.mp hmg
-    obtain ⟨-, ⟨-, -, -, -, -, -, -, -, -, -, -, hmk, -, sh, hsh, hshn, hshp, hshr⟩,
+    obtain ⟨-, ⟨-, -, -, -, -, -, hmk, -, sh, hsh, hshn, hshp, hshr⟩,
       ⟨sc, hsc, hscn, hscp, hscr⟩, -, hTh, hTc, hυm, hmc, -, -⟩ := mergeCheck_spec (hmgc _ hm)
     have hnd := (sigOk_of_check hD hF hsrc'.1.1.1.2).nodup
     rw [sigsR, List.map_append] at hnd
