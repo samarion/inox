@@ -3030,10 +3030,10 @@ def ctorsPlainG (cs : List Constructor) (ss : List ADTSort) : Bool :=
       | _ => true
 
 mutual
-/-- The types without type parameters of the integers, the Booleans and the sorts of
-`sortPlainG`. -/
+/-- The types of the integers, the Booleans, the type parameters and the sorts of `sortPlainG`:
+without type parameters where the environment of types binds none. -/
 def groundOk (ss : List ADTSort) : Ty → Bool
-  | .IntegerType | .BooleanType => true
+  | .IntegerType | .BooleanType | .TypeParameter _ => true
   | .ADTType s args => sortPlainG ss s args.length && groundsOk ss args
   | _ => false
 def groundsOk (ss : List ADTSort) : List Ty → Bool
@@ -3042,13 +3042,16 @@ def groundsOk (ss : List ADTSort) : List Ty → Bool
 end
 
 mutual
-/-- `T` is, in the environment of types `tenv`, the type without type parameters `G`. -/
+/-- `T` is, in the environment of types `tenv`, the type `G`, whose type parameters `tenv`
+does not bind. -/
 inductive GR (ss : List ADTSort) : List TypeBinding → Ty → Ty → Prop where
   | int (tenv : List TypeBinding) : GR ss tenv .IntegerType .IntegerType
   | bool (tenv : List TypeBinding) : GR ss tenv .BooleanType .BooleanType
   | tp {tenv uenv : List TypeBinding} {a b : Id} {u G : Ty}
       (hl : lookup_type tenv a = some (.TypeBinding b u uenv)) (h : GR ss uenv u G) :
       GR ss tenv (.TypeParameter a) G
+  | free {tenv : List TypeBinding} {a : Id} (hl : lookup_type tenv a = none) :
+      GR ss tenv (.TypeParameter a) (.TypeParameter a)
   | adt {tenv : List TypeBinding} {s : Id} {args Gs : List Ty}
       (hs : sortPlainG ss s args.length = true) (h : GRs ss tenv args Gs) :
       GR ss tenv (.ADTType s args) (.ADTType s Gs)
@@ -3059,34 +3062,37 @@ inductive GRs (ss : List ADTSort) : List TypeBinding → List Ty → List Ty →
 end
 
 mutual
-theorem gr_ground (ss : List ADTSort) (tenv : List TypeBinding) :
+theorem gr_ground (ss : List ADTSort) (tenv : List TypeBinding)
+    (hT : ∀ a, lookup_type tenv a = none) :
     ∀ T : Ty, groundOk ss T = true → GR ss tenv T T
   | .IntegerType, _ => .int _
   | .BooleanType, _ => .bool _
+  | .TypeParameter a, _ => .free (hT a)
   | .ADTType s args, h => by
     simp only [groundOk, Bool.and_eq_true] at h
-    exact .adt h.1 (grs_ground ss tenv args h.2)
+    exact .adt h.1 (grs_ground ss tenv hT args h.2)
   | .UnitType, h | .CharType, h | .RealType, h | .StringType, h | .BVType _ _, h
-  | .FPType _ _, h | .RoundingModeType, h | .TypeParameter _, h | .TupleType _, h
+  | .FPType _ _, h | .RoundingModeType, h | .TupleType _, h
   | .SetType _, h | .BagType _, h | .MapType _ _, h | .FunctionType _ _, h
   | .RefinementType _ _ _, h | .PropType, h | .PiType _ _, h | .SigmaType _ _, h => by
     simp [groundOk] at h
-theorem grs_ground (ss : List ADTSort) (tenv : List TypeBinding) :
+theorem grs_ground (ss : List ADTSort) (tenv : List TypeBinding)
+    (hT : ∀ a, lookup_type tenv a = none) :
     ∀ Ts : List Ty, groundsOk ss Ts = true → GRs ss tenv Ts Ts
   | [], _ => .nil _
   | T :: Ts, h => by
     simp only [groundsOk, Bool.and_eq_true] at h
-    exact .cons (gr_ground ss tenv T h.1) (grs_ground ss tenv Ts h.2)
+    exact .cons (gr_ground ss tenv hT T h.1) (grs_ground ss tenv hT Ts h.2)
 end
 
 mutual
 theorem erase_ground (ss : List ADTSort) : ∀ T : Ty, groundOk ss T = true → erase T = T
-  | .IntegerType, _ | .BooleanType, _ => by simp [erase]
+  | .IntegerType, _ | .BooleanType, _ | .TypeParameter _, _ => by simp [erase]
   | .ADTType s args, h => by
     simp only [groundOk, Bool.and_eq_true] at h
     simp only [erase, erase_all_ground ss args h.2]
   | .UnitType, h | .CharType, h | .RealType, h | .StringType, h | .BVType _ _, h
-  | .FPType _ _, h | .RoundingModeType, h | .TypeParameter _, h | .TupleType _, h
+  | .FPType _ _, h | .RoundingModeType, h | .TupleType _, h
   | .SetType _, h | .BagType _, h | .MapType _ _, h | .FunctionType _ _, h
   | .RefinementType _ _ _, h | .PropType, h | .PiType _ _, h | .SigmaType _ _, h => by
     simp [groundOk] at h
@@ -3105,6 +3111,7 @@ theorem gr_resolve {O : Oracle} (hO : O.Sound) {ss : List ADTSort} :
   | _, _, _, .int _ => by rw [hO.resolve]
   | _, _, _, .bool _ => by rw [hO.resolve]
   | _, _, _, .tp hl h => by rw [hO.resolve]; simp only [hl]; exact gr_resolve hO h
+  | _, _, _, .free hl => by rw [hO.resolve]; simp only [hl]
   | _, _, _, .adt _ h => by rw [hO.resolve]; simp only [grs_resolve hO h]
 theorem grs_resolve {O : Oracle} (hO : O.Sound) {ss : List ADTSort} :
     ∀ {tenv : List TypeBinding} {Ts Gs : List Ty}, GRs ss tenv Ts Gs → O.resolve_all tenv Ts = Gs
@@ -3213,6 +3220,10 @@ theorem has_type_gr {O : Oracle} (hO : O.Sound) {fns cs ss is eqs ft}
   | _, _, _, .bool _, _, _, _, hv => by cases hv; exact Oracle.Det.bool
   | _, _, _, .tp hl h, v, _, hk, hv =>
     Oracle.Det.tparam (by simp only [env_types]; exact hl) (has_type_gr hO hC k ih h v [] hk hv)
+  | _, _, _, .free hl, v, _, _, hv => by
+    cases hv
+    exact Oracle.Det.leaf fun qa _ => by
+      rw [Oracle.rhsWith_tparam_none qa (by simp only [env_types]; exact hl)]; simp
   | tenv, _, _, @GR.adt _ _ s args Gs hs h, v, vars, hk, hv => by
     cases hv with
     | @adt c _ _ fs vs tparams inv eq hc hsort hl hvs vtps he =>
@@ -3300,6 +3311,11 @@ theorem ofTy_gr {O : Oracle} (hO : O.Sound) {fns cs ss is eqs ft}
     (rw [(hTW.so hO).has_type] at h <;> try twf)
     simp only [env_types, hl] at h
     exact ofTy_gr hO hTW hC k ih hg v [] hk h
+  | _, _, _, .free hl, v, _, _, h => by
+    (rw [(hTW.so hO).has_type] at h <;> try twf)
+    simp only [env_types, hl] at h
+    cases v <;> simp at h
+    subst h; exact .tparam _ _
   | tenv, _, _, @GR.adt _ _ s args Gs hs hg, v, vars, hk, h => by
     (rw [(hTW.so hO).has_type] at h <;> try twf)
     cases v with
@@ -3469,7 +3485,7 @@ theorem det_has_type_arg0 {O : Oracle} (hO : O.Sound) {fns cs ss is eqs} {vars :
     | cons a as =>
       simp only [argTyOk0, Bool.and_eq_true] at hT
       exact has_type_gr_all hO hT.2 _ x _ _ [] vars (Nat.lt_succ_self _)
-        (gr_ground ss [] _ hT.1) h
+        (gr_ground ss [] (fun _ => rfl) _ hT.1) h
     | nil =>
     simp only [argTyOk0, Bool.and_eq_true] at hT
     exact has_type_plain hO hT.2 _ x _ vars (Nat.lt_succ_self _) (by simp [fieldPlain, hT.1]) h
@@ -5498,16 +5514,29 @@ def sortAtoms : Nat → Sexp → List String
   | n + 1, .expr (.atom "!" :: base :: _) => sortAtoms n base
   | n + 1, .expr l => l.flatMap (sortAtoms n)
 
+/-- The sorts of the parameters of the quantifiers in `s`, `n` deep. -/
+def binderSorts : Nat → Sexp → List String
+  | 0, _ => []
+  | n + 1, .expr [.atom q, .expr ps, b] =>
+    (if q == "forall" || q == "exists" then ps.flatMap fun
+      | .expr [_, srt] => sortAtoms 100 srt
+      | _ => []
+    else []) ++ (ps.flatMap (binderSorts n)) ++ binderSorts n b
+  | n + 1, .expr l => l.flatMap (binderSorts n)
+  | _, _ => []
+
 /-- The sorts that the variables and the functions of the input are of and that no symbol of
 the table declares, such as those of `(declare-sort S 0)`: Inox reads them as type parameters
 that no definition binds, of the variables (`uninterpTy`) as of the parameters and results of
-the functions and of the uninterpreted functions `unints` that are variables. The type parameters of
-a function are its own. -/
+the functions and of the uninterpreted functions `unints` that are variables, and of the
+parameters of the quantifiers of the constraints `cs`, such as `T` of `(declare-type-var T)` in
+`(exists ((c (Box T))) ...)`. The type parameters of a function are its own. -/
 def undeclaredSorts (t : Table) (symbols definitions : List Sexp)
-    (unints : List (String × List Sexp × Sexp)) : List String :=
+    (unints : List (String × List Sexp × Sexp)) (cs : List Sexp := []) : List String :=
   let ofVars := symbols.flatMap fun
     | .expr [.atom _, .atom "variable", _, _, s] => sortAtoms 100 s
     | _ => []
+  let ofVars := ofVars ++ cs.flatMap (binderSorts 1000)
   let ofFuns := (Inox.Input.funsOf t true "Int" definitions (several := true)).flatMap fun f =>
     ((f.ret :: f.sorts).flatMap (sortAtoms 100)).filter (!f.tparams.contains ·)
   let ofUnints := unints.flatMap fun (_, ps, ret) => (ret :: ps).flatMap (sortAtoms 100)
@@ -5548,7 +5577,8 @@ def readInputKinds (certificate : Sexp) :
     if k == "sort" && !dts.contains (t0.id a) then (a, "usort", d) else (a, k, d) }
   -- and so are the sorts that no symbol declares (`undeclaredSorts`)
   let t : Table := { t with rows := t.rows ++
-    (undeclaredSorts t symbols definitions unints).map fun a => (a, "usort", []) }
+    (undeclaredSorts t symbols definitions unints (constraints ++ encs.map (·.2))).map fun a =>
+      (a, "usort", []) }
   let c : Ctx := ⟨t, "Int", true, []⟩
   let fs := funsOf t true "Int" definitions (several := true)
   let sorts := Inox.Input.sortsOf t true "Int" definitions
@@ -5862,8 +5892,13 @@ def readInputKinds (certificate : Sexp) :
       -- are named as the source symbols name them, with their calls of the uninterpreted functions
       -- read as those of the input
       sortTy := fun s0 => let s := unintApps us 1000 s0; ((Inox.Input.readSortTy c [] 100 s).orElse fun _ =>
+        -- (where the sorts that no symbol declares, such as the type parameters of
+        -- `declare-type-var`, are the uninterpreted sorts of the input, as there)
+        let st := unintTable us (sectionOf certificate "source-symbols")
         Inox.Input.readSortTy
-          ⟨unintTable us (sectionOf certificate "source-symbols"), "Int", true, []⟩ [] 100 s).orElse
+          ⟨{ st with rows := st.rows.map (fun (a, k, d) => if t.kind a == "usort" then (a, "usort", d)
+              else (a, k, d)) ++ t.rows.filter fun (a, k, _) => k == "usort" && st.kind a == "" },
+            "Int", true, []⟩ [] 100 s).orElse
         -- an uninterpreted sort, which Inox reads as a type parameter, as the variables of
         -- the input are read
         fun _ => uninterpTy t s

@@ -57,7 +57,7 @@ theorem fails_lowered {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO :
     (hMerge : Inox.Lowered.MapsOk G O P S)
     (hBase : S.urefs ≠ [] → BaseSound Gs G O Ps P C Cd S CT)
     (hPS : PartialOk Gs G O Ps P S C Cd CT)
-    (hS0 : S.tenv = []) {cg : Wits} {ω : List (Id × Id)} {B : Int} {env' : Env}
+    (hS0 : FreeTs S.tenv) {cg : Wits} {ω : List (Id × Id)} {B : Int} {env' : Env}
     (hCg : WitsOk O Ps cg S.kinds Cd)
     {dk : Id → List Ty → Option Id}
     (hDK : ∀ s tps i vars v, dk s tps = some i → closedTys tps = true →
@@ -77,7 +77,7 @@ theorem fails_lowered {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO :
   rw [hx] at hb
   obtain ⟨v, hev, hvt⟩ := Inox.Closures.ftruth_vt hb
   obtain ⟨hh, v', rv, B', -, hm⟩ := lowers_eval0 hO hTW hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS hS0 Nw.toNat hlow
-    B _ env' hE' Nw (Int.self_le_toNat Nw) _ hev
+    B _ env' hE' (by envty) Nw (Int.self_le_toNat Nw) _ hev
   obtain rfl := vt_prim_bool hh hvt
   rw [vk_primLike_eq rfl rv] at hm
   exact ⟨max Nw B', fun f hf => hm f hf⟩
@@ -173,7 +173,7 @@ theorem fails_lowered_at {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (h
     (hMerge : Inox.Lowered.MapsOk G O P S)
     (hBase : S.urefs ≠ [] → BaseSound Gs G O Ps P C Cd S CT)
     (hPS : PartialOk Gs G O Ps P S C Cd CT)
-    (_hS0 : S.tenv = []) {cg : Wits} {ω : List (Id × Id)} {B : Int} {env' : Env}
+    (_hS0 : FreeTs S.tenv) {cg : Wits} {ω : List (Id × Id)} {B : Int} {env' : Env}
     (hCg : WitsOk O Ps cg S.kinds Cd)
     {Θ : List (Id × Ty)} {Γ : Id → Option (Expr × LK)} {env : Env} {qs : List Param}
     {ks : List LK} {b b' : Expr} {fuel : Int} (hT : PrimPs [] qs qs ks)
@@ -234,7 +234,7 @@ theorem fails_call_lowered {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} 
     (hMerge : Inox.Lowered.MapsOk G O P S)
     (hBase : S.urefs ≠ [] → BaseSound Gs G O Ps P C Cd S CT)
     (hPS : PartialOk Gs G O Ps P S C Cd CT)
-    (hS0 : S.tenv = []) {cg : Wits} {ω : List (Id × Id)} {B : Int} {env' : Env}
+    (hS0 : FreeTs S.tenv) {cg : Wits} {ω : List (Id × Id)} {B : Int} {env' : Env}
     (hCg : WitsOk O Ps cg S.kinds Cd)
     {Γ : Id → Option (Expr × LK)} {env : Env} {f : Id} {tps : List Ty} {es : List Expr}
     {ps tparams : List Id} {qs : List Param} {ks : List LK} {b b' : Expr} {fuel : Int}
@@ -351,7 +351,7 @@ theorem falseSound_of {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO :
     (hMerge : Inox.Lowered.MapsOk G O P S)
     (hBase : S.urefs ≠ [] → BaseSound Gs G O Ps P C Cd S CT)
     (hPS : PartialOk Gs G O Ps P S C Cd CT)
-    (hS0 : S.tenv = []) {cg : Wits} {ω : List (Id × Id)} {B : Int} {env' : Env}
+    (hS0 : FreeTs S.tenv) {cg : Wits} {ω : List (Id × Id)} {B : Int} {env' : Env}
     (hCg : WitsOk O Ps cg S.kinds Cd)
     {dk : Id → List Ty → Option Id}
     (hDK : ∀ s tps i vars v, dk s tps = some i → closedTys tps = true →
@@ -368,6 +368,6 @@ theorem falseSound_of {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} (hO :
     fun _ _ _ _ _ _ _ _ _ hx hf ht hθ hT hlow _ he => by
       beta_reduce at hlow
       rw [wctxK_prim hT.right] at hlow
-      exact fails_call_lowered hO hTW hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS hS0 hCg hf ht (hS0 ▸ hθ) hT hty hE hlow he (fun p hp => (hW _ hx p hp).toFalse) (hKW _ hx)⟩
+      exact fails_call_lowered hO hTW hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS hS0 hCg hf ht ⟨(List.map_congr_left (fun T _ => Inox.Lowered.tyAt_nil T)).trans (List.map_id _), hθ.2⟩ hT hty hE hlow he (fun p hp => (hW _ hx p hp).toFalse) (hKW _ hx)⟩
 
 end Inox.Joined

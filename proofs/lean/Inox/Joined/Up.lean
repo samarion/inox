@@ -540,9 +540,11 @@ theorem fieldPair_adt {F : List FunDef} {s : Id} {Ts : List Ty} {T' : Ty}
     | cons _ _ => simp [fieldPair] at h
   | _ => simp [fieldPair] at h
 
-theorem resolve_argTys (hO : O.Sound) (tenv : List TypeBinding) {Ts : List Ty}
-    (h : argTys Ts = true) : O.resolve_all tenv Ts = Ts :=
-  Inox.Lowered.resolve_all_closed hO tenv (argTys_closed h)
+/-- Type arguments of `argTys` resolve to themselves at the top of the input, where no type
+binding binds their type parameters. -/
+theorem resolve_argTys (hO : O.Sound) {Ts : List Ty}
+    (h : argTys Ts = true) : O.resolve_all [] Ts = Ts :=
+  Inox.Lowered.resolve_all_unbound_nil hO (argTys_unbound h)
 
 theorem lookup_bind (hO : O.Sound) (tenv : List TypeBinding) (a : Id) :
     ∀ (tps : List Id) (args : List Ty),
