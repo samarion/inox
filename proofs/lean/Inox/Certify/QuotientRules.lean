@@ -3,6 +3,7 @@ module
 
 public import Inox.Certify.BuiltClauses
 public import Inox.Certify.TestedCases
+public import Inox.Certify.ClosedGuards
 public import Inox.Certify.Rules
 import all Cpc.Logos
 import all Cpc.LogosTerm
@@ -104,7 +105,8 @@ guards hold. -/
 abbrev OfCalls (α : Type) := List (SmtTerm × SmtTerm) → List α
 
 /-- The calls that have values where their guards hold, given that those of `V` do: those of the steps
-of `r`, and those of the functions whose bodies have values with them, each under the least guards. -/
+of `r`, and those of the functions whose bodies have values with them, each under the least guards, and under none
+where its guard holds (`closeGuards`). -/
 def callVals (r : TermSteps) (V : OfCalls (SmtTerm × SmtTerm)) : List (SmtTerm × SmtTerm) :=
   let D := dataOf r
   let es := funEqs r
@@ -112,8 +114,9 @@ def callVals (r : TermSteps) (V : OfCalls (SmtTerm × SmtTerm)) : List (SmtTerm 
   let p := Inox.Rules.pathsI r
   let S := Inox.Rules.clauseCalls r fun _ => true
   let T := underTable p (S.map Prod.fst ++ p.enab.flatMap (·.2)).eraseDups
-  leastGuards (callsIter r (bodyCands (srcCalls es D) keep 2 ((Inox.Rules.clauseCalls r keep).map Prod.snd).eraseDups) 3
-    (leastGuards (let J := queryVals r ++ V (queryVals r); stepIter p (underIn p T) S 8 true J J)))
+  let close := fun J => leastGuards (closeGuards p.norm J)
+  close (callsIter r (bodyCands (srcCalls es D) keep 2 ((Inox.Rules.clauseCalls r keep).map Prod.snd).eraseDups) 3
+    (close (let J := queryVals r ++ V (queryVals r); stepIter p (underIn p T) S 8 true J J)))
 
 /-- The clauses `X`, and the equations of the calls of `J`, each under the least guards, with the
 equalities that they give two results of a call, and what the clauses say of the equalities of the
@@ -331,13 +334,17 @@ theorem no_solutionQ_rules [ByResults] {O : Oracle} (sound : LogosSound) (hO : O
     have hctx := Inox.Rules.ctx_intended hty hM hnd (fun _ h => h) hsat hbase hE halls
     have hq := Inox.Rules.inv_stepCalls hO hTQ hty hS_sig hP hEnv hctx
       (Inox.Rules.inv_callsI hO hTQ hty hS_sig hP hEnv rfl rfl hEB hM hctx) fun _ => true
-    refine fun q h => inv_callsIter hO hty (foData_of_source hsrc) hS_sig hP hEB hsat.1 hM.1.1
+    have hclose : ∀ {J : List (SmtTerm × SmtTerm)}, Inv G O (linkProgram R r L) (dataOf r) (sigsR r) M J →
+        Inv G O (linkProgram R r L) (dataOf r) (sigsR r) M
+          (leastGuards (closeGuards (Inox.Rules.pathsI r).norm J)) := fun h q hq =>
+      inv_closeGuards hty hsat.1 (Inox.Rules.eval_norm hctx hty) h q (List.mem_of_mem_filter hq)
+    refine hclose (inv_callsIter hO hty (foData_of_source hsrc) hS_sig hP hEB hsat.1 hM.1.1
       (fun J hJ => Inox.TypedTerms.queryVals_ok hO hty hS_sig (foData_of_source hsrc) hP hsat.1 hM.1.1
         hEnv hM.1.2.1 (fun x T h => (htot x T h)) hJ fun _ _ _ h => by cases h) _ _
-      (fun q h => ?_) q (List.mem_of_mem_filter h)
+      (hclose fun q h => ?_))
     exact inv_stepIter hO hTQ hty hS_sig hP hEnv hctx _ _
       (inv_append hq (hX hbs hS_sig hP M hM hsat hctx _ hq).2) (fun _ h => h) q
-      (List.mem_of_mem_filter (underIn_eq _ _ ▸ h))
+      (underIn_eq _ _ ▸ h)
   have hX : ∀ M, Inox.Rules.Intended G O (linkProgram R r L) (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) r M →
       Satisfies M (extend r.base r.fresh) →
