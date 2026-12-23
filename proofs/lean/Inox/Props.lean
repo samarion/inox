@@ -247,6 +247,7 @@ theorem ftruth_call (n : Int) (env : Env) (f : Id) (args : List Expr) :
   rw [ftruthA_leaf _ _ _ _ _ _ rfl, fevalA]
   cases h : feval_list G O P n env args <;> rfl
 
+omit [FunTyping] [FunCodes] in
 /-- A proposition under the assumption of a proposition holds or fails, where it does, as the
 proposition does: the assumption only decides whether it has a truth. -/
 theorem ftruth_propAssume (hO : O.Sound) {n : Int} {env : Env} {p b : Expr} {r : Bool}
@@ -277,6 +278,7 @@ def pcondsE : Expr → List Expr
   | .PropAssume p b => p :: pcondsE b
   | _ => []
 
+omit [FunTyping] [FunCodes] in
 /-- Where a proposition holds or fails, the propositions that it assumes around it hold. -/
 theorem pcondsE_hold (hO : O.Sound) {env : Env} :
     ∀ {e : Expr} {n : Int} {r : Bool}, ftruth G O P n env e = .Ok r →
