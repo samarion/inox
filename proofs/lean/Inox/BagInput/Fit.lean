@@ -426,13 +426,16 @@ def elemsFit (C : Coverage) : Bool :=
     | none => false
 
 /-- A function of the coverage with type parameters has no entries, or an entry at the elements of its
-type parameters as `polyOk` asks, and its other entries are what `instSub` makes of this one. -/
+type parameters as `polyOk` asks, and its other entries are what `instSub` makes of this one. Its body has
+no quantifiers, and no lambdas where the signature compares functions (`cmpArgs`): the kinds of a lambda
+over its type parameters can become, at an instance, kinds of functions that the input compares. -/
 def polyFnOk (C : Coverage) (d : Id × List Id × List Id × Expr × Expr) : Bool :=
   d.2.1.isEmpty || (C.sig.funs.all fun e => e.1 != d.1) ||
   match tparamElems C d.2.1, C.defs.lookup d.1 with
   | some js, some (xs, _, body, _) => match C.sig.sig.funs d.1 js, entryAt C.scopes d.1 js with
     | some (ks, k), some c =>
-      xs == d.2.1 && !anyE isQ (fun _ => false) body &&
+      xs == d.2.1 && (!anyE isQ (fun _ => false) body &&
+        (C.sig.cmpArgs.isEmpty || !anyE isLam (fun _ => false) body)) &&
       c.types.all (fun p => decide (p.1 < top C) && tyEq p.2 (elemTy C.elems p.1) && tyEq (erase p.2) p.2 &&
         okTyC C p.2 && bagsIn C xs p.2 && tpsIn xs p.2) &&
       genK C xs k && genKs C xs ks &&
@@ -444,9 +447,10 @@ def polyFnOk (C : Coverage) (d : Id × List Id × List Id × Expr × Expr) : Boo
     | _, _ => false
   | _, _ => false
 
-/-- Whether the signature of the coverage takes the functions with type parameters at other types. -/
+/-- Whether the signature of the coverage takes the functions with type parameters at other types. The
+kinds of the functions that it compares (`cmpArgs`) are fixed. -/
 def polyOk (C : Coverage) : Bool :=
-  C.sig.cmpArgs.isEmpty && elemsFit C && C.sig.totalAt.all (fun e => (polyOf C e.1).isNone) &&
+  C.sig.cmpArgs.all (fun ks => ks.all (fixedAll C)) && elemsFit C && C.sig.totalAt.all (fun e => (polyOf C e.1).isNone) &&
     C.sig.flat.all (fun e => (entryAt C.sig.funs e.1 e.2).isSome || (entryAt C.sig.unint e.1 e.2).isSome) &&
     C.sig.total.all (fun e => (entryAt C.sig.funs e.1 e.2).isSome || (entryAt C.sig.unint e.1 e.2).isSome) &&
     C.sig.funs.all (fun e => (polyOf C e.1).isSome ||
