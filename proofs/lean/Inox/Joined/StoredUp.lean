@@ -61,7 +61,7 @@ theorem up_stored (hO : O.Sound) (hK : KindTys Ps K.kinds E T σ) (hD : KindData
     (hUp : CtorsUp D K W T nm) (hWE : ∀ s, W s = true → E s = true)
     (hW : ∀ c θ s ks, K.kinds c θ = some (s, ks) → W s = true → ks.all (repKind W) = true)
     (hSt : ∀ c θ s ks, K.kinds c θ = some (s, ks) → W s = true → ks.all storedK = true)
-    (hEl : ∀ e, repKind W e = true → ElRel O Ps P fun x x' => Has K.kinds Cd e x ∧ Own.VK K C e x x' CT)
+    (hEl : ∀ e, repKind W e = true → ElRel O Ps P fun x x' => Has K.kinds Cd e x ∧ VK K C e x x' CT)
     (hH : ∀ e a b, repKind W e = true → Has K.kinds Cd e a → Has K.kinds Cd e b → ∃ r, Veq O Ps a b r)
     (hrep : ∀ c θ s ks vs, K.kinds c θ = some (s, ks) → W s = true → C.rep c θ vs = vs)
     (hd : ∀ v, TypedData O Ps K.kinds E v → Cd.data v)
@@ -164,9 +164,9 @@ theorem up_stored (hO : O.Sound) (hK : KindTys Ps K.kinds E T σ) (hD : KindData
           RepV C.rep v v ∧ Stored O Ps (Inox.Lowered.kindTy σ T e) v) fun x' hx' =>
             ih.1 e x' (Nat.lt_of_lt_of_le (Inox.Quotient.size_set hx') (Nat.le_of_lt_succ hn)) hk hg.2 hs
               (hasVall_iff.mp h.2.2 x' hx')
-      have hpm : Pm (fun x x' => Has K.kinds Cd e x ∧ Own.VK K C e x x' CT) xs xs' :=
-        ⟨fun x hx => let ⟨x', hx', a⟩ := h2 x hx; ⟨x', hx', a.2.1, a.2.2.1⟩,
-          fun x' hx' => let ⟨x, hx, a⟩ := h1 x' hx'; ⟨x, hx, a.2.1, a.2.2.1⟩⟩
+      have hpm : Pm (fun x x' => Has K.kinds Cd e x ∧ VK K C e x x' CT) xs xs' :=
+        ⟨fun x hx => let ⟨x', hx', a⟩ := h2 x hx; ⟨x', hx', a.2.1, vk_rep.mpr ⟨x, a.2.2.2.1, a.2.2.1⟩⟩,
+          fun x' hx' => let ⟨x, hx, a⟩ := h1 x' hx'; ⟨x, hx, a.2.1, vk_rep.mpr ⟨x, a.2.2.2.1, a.2.2.1⟩⟩⟩
       have hfo := repKind_foK hk
       obtain ⟨ys, hsub, hnd, hpm', n0, hdist⟩ := (hEl e hk).dedup hO hpm
         (fun x hx => let ⟨_, _, a⟩ := h2 x hx; foV_noClo (has_foV hF a.2.1 hfo))
@@ -181,7 +181,11 @@ theorem up_stored (hO : O.Sound) (hK : KindTys Ps K.kinds E T σ) (hD : KindData
       · obtain ⟨_, -, -, h, -⟩ := h2 x hx; exact h
       · rw [optTyEq_eq hg.1.1] at hU; cases hU; exact he
       · obtain ⟨x', hx', -, -, h, -⟩ := h2 x hx; exact ⟨x', hx', h⟩
-      · obtain ⟨x, hx, -, h⟩ := hpm'.2 x' hx'; exact ⟨x, hx, h⟩
+      · obtain ⟨x, hx, -, h⟩ := hpm'.2 x' hx'
+        obtain ⟨u, hu, h⟩ := vk_rep.mp h
+        obtain ⟨_, -, -, -, -, hr, -⟩ := h2 x hx
+        cases repV_det hu hr
+        exact ⟨x, hx, h⟩
       · obtain ⟨_, -, -, -, -, h, -⟩ := h2 x hx; exact h
       · obtain ⟨_, -, -, -, -, -, h⟩ := h2 x hx; exact h
     case mmap => simp [storedK] at hs
