@@ -928,6 +928,23 @@ def propQs : Nat → Expr → List Expr
     | .PropIf c a b => propQs n c ++ propQs n a ++ propQs n b
     | _ => []
 
+/-- The quantifiers of a proposition, and the calls of functions, that may fail where it holds
+(`some true`), fails (`some false`), or has either truth value (`none`): `propQs` without those that
+hold there, whose parameters have no witnesses. -/
+def failQs : Nat → Option Bool → Expr → List Expr
+  | 0, _, _ => []
+  | n + 1, p, e => match e with
+    | .Forall _ _ | .FunctionInvocation _ _ _ => if p = some true then [] else [e]
+    | .PropNot a | .Not a => failQs n (p.map (!·)) a
+    | .PropAnd es => es.flatMap (failQs n (if p = some true then p else none))
+    | .PropOr es => es.flatMap (failQs n (if p = some false then p else none))
+    | .PropImplies a b => if p = some false then failQs n (some true) a ++ failQs n p b
+      else failQs n none a ++ failQs n none b
+    | .PropEquals a b => failQs n none a ++ failQs n none b
+    | .PropIf c a b => failQs n none c ++ failQs n p a ++ failQs n p b
+    | .PropAssume _ a => failQs n p a
+    | _ => []
+
 /-- The quantifiers `e` and `f` have a parameter in common, or are calls of one function, so that
 the variables of the query that witness the parameters of one witness those of the other. -/
 def sharesWits : Expr → Expr → Bool
@@ -940,11 +957,11 @@ def addQuants (X es : List Expr) : List Expr :=
   X ++ es.foldl (fun acc e => if (X ++ acc).any (sharesWits e) then acc else acc ++ [e]) []
 
 /-- The quantifiers of the constraints of the input that may fail: those whose negations
-`holdsCheck` may find, and the others of its propositions, which the query may have a variable for
-the truth of. -/
+`holdsCheck` may find, and the others of its propositions that may fail (`failQs`), which the query
+may have a variable for the truth of. -/
 def Link.exs (R : InputRead) : List Expr :=
   addQuants (R.final.flatMap (topEx 1000))
-    ((R.final.filter Inox.PropRead.isPropE).flatMap (propQs 1000))
+    ((R.final.filter Inox.PropRead.isPropE).flatMap (failQs 1000 (some true)))
 
 /-- The quantifiers that `topEx` finds in a constraint are among those of the constraints. -/
 theorem mem_exs {R : InputRead} {q e : Expr} (hq : q ∈ R.final) (he : e ∈ topEx 1000 q) :
