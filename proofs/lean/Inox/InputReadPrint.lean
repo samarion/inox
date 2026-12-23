@@ -1,5 +1,6 @@
 module
 public import Inox.InputRoundTrip
+public import Inox.InputSums
 import all Inox.InputRoundTrip
 import all Inox.InputPrint
 import all Inox.Input
@@ -14,25 +15,6 @@ expressions and the updates of a map. -/
 
 namespace Inox.InputPrint
 open Inox.Semantics Inox.Input Logos
-
-theorem read_plus (N : Names) (c : Ctx) (a b : Expr) (pa pb : Sexp) (h : String)
-    (hpa : printExpr N a = some pa) (hpb : printExpr N b = some pb)
-    (hok : ExprOk N c (.Plus a b)) (hh : plusHead N a = some h)
-    (ia : ∀ n, sizeOf a < n → readExpr c n pa = .ok (readBack N c a))
-    (ib : ∀ n, sizeOf b < n → readExpr c n pb = .ok (readBack N c b)) :
-    ∀ n, 1 + sizeOf a + sizeOf b < n →
-      readExpr c n (.expr (.atom h :: (spread h pa ++ spread h pb))) =
-        .ok (readBack N c (.Plus a b)) := sorry
-
-theorem read_times (N : Names) (c : Ctx) (a b : Expr) (pa pb : Sexp) (h : String)
-    (hpa : printExpr N a = some pa) (hpb : printExpr N b = some pb)
-    (hok : ExprOk N c (.Times a b)) (hh : timesHead N a = some h)
-    (ia : ∀ n, sizeOf a < n → readExpr c n pa = .ok (readBack N c a))
-    (ib : ∀ n, sizeOf b < n → readExpr c n pb = .ok (readBack N c b)) :
-    ∀ n, 1 + sizeOf a + sizeOf b < n →
-      readExpr c n (.expr (.atom h :: (spread h pa ++ spread h pb))) =
-        .ok (readBack N c (.Times a b)) := sorry
-
 
 mutual
 theorem read_print (N : Names) (c : Ctx) : ∀ (e : Expr) (s : Sexp) (n : Nat), ExprOk N c e →
