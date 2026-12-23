@@ -771,7 +771,7 @@ theorem coded_csame (hC : ClassCodes O P cd) {K : CMap}
       have wu := tcv_valTy tu
       have wv := tcv_valTy tv
       have h := low_canonD hK hT hE tu tv hu hv hc
-      exact .step ⟨selfT_of_tcv tu, selfT_of_tcv tv, .inl fun _ _ => ⟨none, leafOk_none, .perm hT wu wv h, .perm hT wv wu h.symm⟩⟩
+      exact .step ⟨selfT_of_tcv tu, selfT_of_tcv tv, .inl ⟨none, leafOks_none, .perm hT wu wv h, .perm hT wv wu h.symm⟩⟩
     | same hT hv =>
       cases low_eq hK hT tu tv hu hv hc
       exact .step (cstep_self (selfT_of_tcv tu))

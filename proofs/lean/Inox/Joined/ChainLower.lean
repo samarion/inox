@@ -17,21 +17,21 @@ namespace Inox.Joined
 
 open Inox.Semantics Inox.Bridge Inox.Classes
 
-variable {O : Oracle} {P : Program}
+variable {Ws : Oracle → Prop} {O : Oracle} {P : Program}
 
 theorem tr_tuple_inv {Ts : List Ty} {xs ys : List Value}
-    (h : TR O P (.TupleType Ts) (.TupleV xs) (.TupleV ys)) : TRL O P Ts xs ys := by
+    (h : TR Ws P (.TupleType Ts) (.TupleV xs) (.TupleV ys)) : TRL Ws P Ts xs ys := by
   obtain ⟨_, _, h1, h2, h⟩ := tr_tuple_cases h
   cases h1; cases h2; exact h
 
 theorem tr_adt_inv {s : Id} {tps : List Ty} {c c' : Id} {t t' : List Ty} {xs ys : List Value}
-    (h : TR O P (.ADTType s tps) (.ADTV c t xs) (.ADTV c' t' ys)) :
-    c = c' ∧ t = t' ∧ ∃ Fs, ctorTys (pCs P) (pSs P) s tps c = some Fs ∧ TRL O P (erase_all Fs) xs ys := by
+    (h : TR Ws P (.ADTType s tps) (.ADTV c t xs) (.ADTV c' t' ys)) :
+    c = c' ∧ t = t' ∧ ∃ Fs, ctorTys (pCs P) (pSs P) s tps c = some Fs ∧ TRL Ws P (erase_all Fs) xs ys := by
   obtain ⟨_, _, _, _, Fs, h1, h2, hF, h, -⟩ := tr_adt_cases h
   cases h1; cases h2; exact ⟨rfl, rfl, Fs, hF, h⟩
 
 theorem trl_inv {T : Ty} {Ts : List Ty} {x y : Value} {xs ys : List Value}
-    (h : TRL O P (T :: Ts) (x :: xs) (y :: ys)) : TR O P T x y ∧ TRL O P Ts xs ys := by
+    (h : TRL Ws P (T :: Ts) (x :: xs) (y :: ys)) : TR Ws P T x y ∧ TRL Ws P Ts xs ys := by
   cases h with
   | cons h t => exact ⟨h, t⟩
 
@@ -73,11 +73,11 @@ theorem lowerT_unref {cd : Ty → Value → Int} {K : Id → List Ty → Option 
   | .PropType, _ | .PiType .., _ | .SigmaType .., _ | .ADTType .., _ => rfl
 
 /-- A value related at a type of function values is a closure. -/
-theorem clo_of_tr_fn {As : List Ty} {U : Ty} {a b : Value} (h : TR O P (.FunctionType As U) a b) :
+theorem clo_of_tr_fn {As : List Ty} {U : Ty} {a b : Value} (h : TR Ws P (.FunctionType As U) a b) :
     ∃ ps bd e, a = .ClosureV ps bd e := by
   cases h with
   | base h => cases a <;> simp [baseV] at h
-  | fo _ _ _ _ _ hf _ => exact hf
+  | fo _ _ _ _ _ _ _ _ _ hf _ => exact hf
   | clo => exact ⟨_, _, _, rfl⟩
   | perm hT => simp [foTy] at hT
 
@@ -168,7 +168,7 @@ theorem lowerT_ev {c : Ty → Value → Int} {K : Id → List Ty → Option Id} 
     (hQt : ∀ xs, Q (.TupleV xs) → ∀ x ∈ xs, Q x) (hQd : ∀ c t xs, Q (.ADTV c t xs) → ∀ x ∈ xs, Q x)
     (hF : ∀ Ts U a b, A (.FunctionType Ts U) → CStep O P (.FunctionType Ts U) a b →
       c (erase (.FunctionType Ts U)) a = c (erase (.FunctionType Ts U)) b)
-    (hX : ∀ T a b, Q a → TR O P T a a → TR O P T b b → Inox.Equivalent.EV a b → (∀ Ts, T ≠ .TupleType Ts) →
+    (hX : ∀ T a b, Q a → TR (World O P) P T a a → TR (World O P) P T b b → Inox.Equivalent.EV a b → (∀ Ts, T ≠ .TupleType Ts) →
       (∀ s tps, T ≠ .ADTType s tps) → (∀ Ts U, T ≠ .FunctionType Ts U) →
       (∀ x U p, T ≠ .RefinementType x U p) →
       lowerT (pCs P) (pSs P) (fun T => c (erase T)) K T a =

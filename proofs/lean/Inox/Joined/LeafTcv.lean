@@ -13,7 +13,7 @@ namespace Inox.Joined
 open Inox.Semantics
 
 section
-variable {O : Oracle} {P : Program}
+variable {Ws : Oracle → Prop} {O : Oracle} {P : Program}
 
 theorem tcv_unref : ∀ {T : Ty} {v : Value}, TCV O P (unrefTy T) v → TCV O P T v
   | .RefinementType _ T _, v, h => .refine (tcv_unref (T := T) (by simpa only [unrefTy] using h))
@@ -160,7 +160,7 @@ termination_by T v => (sizeOf v, sizeOf T)
 decreasing_by all_goals first | decreasing_tactic | (subst_vars; simp_wf; left; simp only [MapEntry.MapEntry.sizeOf_spec] at *; omega)
 
 theorem tcvl_of_trl : ∀ {Ts : List Ty} {xs ys : List Value}, (∀ T ∈ Ts, FoTy P T) →
-    TRL O P Ts xs ys → TCVL O P Ts xs
+    TRL Ws P Ts xs ys → TCVL O P Ts xs
   | _, _, _, _, .nil => .nil
   | _, _, _, hT, .cons h t => .cons (tcv_of_valTy _ _ _ (Nat.lt_succ_self _) (hT _ (.head _))
       (tr_valTy h)) (tcvl_of_trl (fun U hU => hT U (.tail _ hU)) t)
@@ -200,7 +200,7 @@ theorem ctxV_both {Γ : List (Id × Ty)} {vs1 vs2 : List Binding}
 mutual
 /-- Values related with a leaf relation that relates to values of type-checked closures are such
 values. -/
-theorem trq_tcv : ∀ {l : Leaf} {T : Ty} {a b : Value}, TRq O P l T a b →
+theorem trq_tcv : ∀ {l : Leaf} {T : Ty} {a b : Value}, TRq Ws P l T a b →
     (∃ L, l = some L ∧ ∀ Ts U b c, L Ts U b c → TCV O P (.FunctionType Ts U) c) →
     TCV O P T a ∧ TCV O P T b
   | _, _, _, _, .base h, _ => ⟨.base h, .base h⟩
@@ -250,28 +250,28 @@ theorem trq_tcv : ∀ {l : Leaf} {T : Ty} {a b : Value}, TRq O P l T a b →
     have hs := (‹Side _ (CtxBound Γ _ (.Lambda _ _) ∧ CtxBound Γ _ (.Lambda _ _))›).out L h1
     exact ⟨.clo GT hGT σ Γ hb hs.1 hv.1 hag, .clo GT hGT σ Γ hb hs.2 hv.2 hag⟩
 
-theorem trlq_tcv : ∀ {l : Leaf} {Ts : List Ty} {xs ys : List Value}, TRLq O P l Ts xs ys →
+theorem trlq_tcv : ∀ {l : Leaf} {Ts : List Ty} {xs ys : List Value}, TRLq Ws P l Ts xs ys →
     (∃ L, l = some L ∧ ∀ Ts U b c, L Ts U b c → TCV O P (.FunctionType Ts U) c) →
     TCVL O P Ts xs ∧ TCVL O P Ts ys
   | _, _, _, _, .nil, _ => ⟨.nil, .nil⟩
   | _, _, _, _, .cons h t, hL =>
     ⟨.cons (trq_tcv h hL).1 (trlq_tcv t hL).1, .cons (trq_tcv h hL).2 (trlq_tcv t hL).2⟩
 
-theorem treq_tcv : ∀ {l : Leaf} {T : Ty} {xs ys : List Value}, TREq O P l T xs ys →
+theorem treq_tcv : ∀ {l : Leaf} {T : Ty} {xs ys : List Value}, TREq Ws P l T xs ys →
     (∃ L, l = some L ∧ ∀ Ts U b c, L Ts U b c → TCV O P (.FunctionType Ts U) c) →
     TCVE O P T xs ∧ TCVE O P T ys
   | _, _, _, _, .nil, _ => ⟨.nil, .nil⟩
   | _, _, _, _, .cons h t, hL =>
     ⟨.cons (trq_tcv h hL).1 (treq_tcv t hL).1, .cons (trq_tcv h hL).2 (treq_tcv t hL).2⟩
 
-theorem trbq_tcv : ∀ {l : Leaf} {T : Ty} {xs ys : List BagEntry}, TRBq O P l T xs ys →
+theorem trbq_tcv : ∀ {l : Leaf} {T : Ty} {xs ys : List BagEntry}, TRBq Ws P l T xs ys →
     (∃ L, l = some L ∧ ∀ Ts U b c, L Ts U b c → TCV O P (.FunctionType Ts U) c) →
     TCVB O P T xs ∧ TCVB O P T ys
   | _, _, _, _, .nil, _ => ⟨.nil, .nil⟩
   | _, _, _, _, .cons h t, hL =>
     ⟨.cons (trq_tcv h hL).1 (trbq_tcv t hL).1, .cons (trq_tcv h hL).2 (trbq_tcv t hL).2⟩
 
-theorem trmq_tcv : ∀ {l : Leaf} {K V : Ty} {xs ys : List MapEntry}, TRMq O P l K V xs ys →
+theorem trmq_tcv : ∀ {l : Leaf} {K V : Ty} {xs ys : List MapEntry}, TRMq Ws P l K V xs ys →
     (∃ L, l = some L ∧ ∀ Ts U b c, L Ts U b c → TCV O P (.FunctionType Ts U) c) →
     TCVM O P K V xs ∧ TCVM O P K V ys
   | _, _, _, _, _, .nil, _ => ⟨.nil, .nil⟩
@@ -280,7 +280,7 @@ theorem trmq_tcv : ∀ {l : Leaf} {K V : Ty} {xs ys : List MapEntry}, TRMq O P l
       .cons (trq_tcv h hL).2 (trq_tcv hv hL).2 (trmq_tcv t hL).2⟩
 
 theorem trcq_tcv : ∀ {l : Leaf} {K V : Ty} {d d' : Value} {xs ys : List MapEntry},
-    FoTy P K → TRCq O P l K V d d' xs ys →
+    FoTy P K → TRCq Ws P l K V d d' xs ys →
     (∃ L, l = some L ∧ ∀ Ts U b c, L Ts U b c → TCV O P (.FunctionType Ts U) c) →
     TCVM O P K V xs ∧ TCVM O P K V ys
   | _, _, _, _, _, _, _, _, .same h, hL => trmq_tcv h hL

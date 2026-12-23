@@ -35,8 +35,8 @@ theorem relTs_of_stepLW {Ws : Oracle → Prop} (hm : Ws O) : ∀ {Ts : List Ty} 
       obtain ⟨a1, t1⟩ := selfTs_consW h1
       obtain ⟨a2, t2⟩ := selfTs_consW h2
       rcases h with h | h
-      · exact ⟨.step ⟨a1, a2, .inl fun W hW => (boths_cons (h W hW)).1⟩,
-          relTs_of_stepLW hm ⟨t1, t2, .inl fun W hW => (boths_cons (h W hW)).2⟩⟩
+      · exact ⟨.step ⟨a1, a2, .inl (boths_cons h).1⟩,
+          relTs_of_stepLW hm ⟨t1, t2, .inl (boths_cons h).2⟩⟩
       · simp only [Inox.Equivalent.EVs, equiv_values, Bool.and_eq_true] at h
         exact ⟨.step ⟨a1, a2, .inr h.1⟩, relTs_of_stepLW hm ⟨t1, t2, .inr h.2⟩⟩
 
@@ -68,10 +68,10 @@ theorem csame_adt {s c : Id} {tps Fs : List Ty} (hF : ctorTys (pCs P) (pSs P) s 
     (heq : sortEq (pSs P) s = false) {xs ys : List Value}
     (h : RelTs (CSame O P) (erase_all Fs) xs ys) :
     CSame O P (.ADTType s tps) (.ADTV c tps xs) (.ADTV c tps ys) := by
-  refine gen_map (R := StepLW (World O P) P (erase_all Fs)) (S := CStep O P (.ADTType s tps)) (Value.ADTV c tps) ?_ (gen_of_relTs h)
+  refine gen_map (R := StepLW (World O P) P (erase_all Fs)) (S := CStep O P (.ADTType s tps)) (Value.ADTV c tps) ?_ (gen_of_relTs world_self h)
   rintro as bs ⟨h1, h2, h3⟩
   refine ⟨fun W hW => .adt hF (h1 W hW) rfl, fun W hW => .adt hF (h2 W hW) rfl,
-    h3.imp (fun h W hW => let ⟨l, hl, a, b⟩ := h W hW
+    h3.imp (fun h => let ⟨l, hl, a, b⟩ := h
       ⟨l, hl, .adt hF a (by simp [heq]) rfl, .adt hF b (by simp [heq]) rfl⟩) fun h => ?_⟩
   rw [Inox.Equivalent.EV, Inox.Equivalent.eqv_iff]
   exact ⟨bs, rfl, h⟩
@@ -79,10 +79,10 @@ theorem csame_adt {s c : Id} {tps Fs : List Ty} (hF : ctorTys (pCs P) (pSs P) s 
 /-- Tuples of components of one class position by position are of one class. -/
 theorem csame_tuple {Ts : List Ty} {xs ys : List Value} (h : RelTs (CSame O P) Ts xs ys) :
     CSame O P (.TupleType Ts) (.TupleV xs) (.TupleV ys) := by
-  refine gen_map (R := StepLW (World O P) P Ts) (S := CStep O P (.TupleType Ts)) Value.TupleV ?_ (gen_of_relTs h)
+  refine gen_map (R := StepLW (World O P) P Ts) (S := CStep O P (.TupleType Ts)) Value.TupleV ?_ (gen_of_relTs world_self h)
   rintro as bs ⟨h1, h2, h3⟩
   exact ⟨fun W hW => .tuple (h1 W hW), fun W hW => .tuple (h2 W hW),
-    h3.imp (fun h W hW => let ⟨l, hl, a, b⟩ := h W hW; ⟨l, hl, .tuple a, .tuple b⟩) ev_tuple_iff.mpr⟩
+    h3.imp (fun h => let ⟨l, hl, a, b⟩ := h; ⟨l, hl, .tuple a, .tuple b⟩) ev_tuple_iff.mpr⟩
 
 /-- Tuples of one class are of one class component by component. -/
 theorem sameW_tuple_inv {Ws : Oracle → Prop} (hm : Ws O) {Ts : List Ty} {a b : Value} (h : SameW Ws P (.TupleType Ts) a b) :
@@ -95,7 +95,7 @@ theorem sameW_tuple_inv {Ws : Oracle → Prop} (hm : Ws O) {Ts : List Ty} {a b :
     refine ⟨xs, ys, rfl, rfl, relTs_of_stepLW hm ⟨fun W hW => ?_, fun W hW => ?_, ?_⟩⟩
     · obtain ⟨_, e, h⟩ := tcv_tuple (h1 W hW); cases e; exact h
     · obtain ⟨_, e, h⟩ := tcv_tuple (h2 W hW); cases e; exact h
-    · exact h.imp (fun h W hW => both_tuple (h W hW)) ev_tuple_iff.mp
+    · exact h.imp both_tuple ev_tuple_iff.mp
   | symm _ ih =>
     obtain ⟨xs, ys, rfl, rfl, h⟩ := ih
     exact ⟨ys, xs, rfl, rfl, relTs_symm h⟩

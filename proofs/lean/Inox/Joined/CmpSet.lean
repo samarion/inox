@@ -19,7 +19,7 @@ open Classical
 /-! ## Values that the equality finds the same -/
 
 section True
-variable {O : Oracle} {P : Program} {n : Int} (hO : O.SoundRest)
+variable {Ws : Oracle → Prop} {O : Oracle} {P : Program} {n : Int} (hO : O.SoundRest)
 include hO
 
 theorem values_eq_true : ∀ {Ts : List Ty} {xs ys : List Value},
@@ -212,11 +212,11 @@ end True
 /-! ## Related values without closures -/
 
 section Rel
-variable {O : Oracle} {P : Program}
+variable {Ws : Oracle → Prop} {O : Oracle} {P : Program}
 
 mutual
 /-- Related values have the same normal form if one of them has no closures in its. -/
-theorem tr_cf : ∀ {l : Leaf} {T : Ty} {a b : Value}, TRq O P l T a b → CmpP P T → (cfV a ∨ cfV b) →
+theorem tr_cf : ∀ {l : Leaf} {T : Ty} {a b : Value}, TRq Ws P l T a b → CmpP P T → (cfV a ∨ cfV b) →
     canonD a = canonD b
   | _, _, _, _, .base _, _, _ => rfl
   | _, _, _, _, .tuple h, hT, hc => by
@@ -273,7 +273,7 @@ theorem tr_cf : ∀ {l : Leaf} {T : Ty} {a b : Value}, TRq O P l T a b → CmpP 
     exact this (hc.imp (fun h => h.2 κ) (fun h => h.2 κ))
   | _, _, _, _, .refine h, hT, hc => tr_cf h hT.step hc
   | _, _, _, _, .perm _ _ _ h, _, _ => h
-  | _, _, _, _, .fo _ _ _ _ _ hf hg, _, hc => by
+  | _, _, _, _, .fo _ _ _ _ _ _ _ _ _ hf hg, _, hc => by
     obtain ⟨_, _, _, rfl⟩ := hf; obtain ⟨_, _, _, rfl⟩ := hg
     rcases hc with hc | hc <;> exact absurd hc not_cfV_closure
   | _, _, _, _, .comp _ _ hf hg, _, hc => by
@@ -283,7 +283,7 @@ theorem tr_cf : ∀ {l : Leaf} {T : Ty} {a b : Value}, TRq O P l T a b → CmpP 
   | _, _, _, _, .bag (hsd := _) _, hT, _ | _, _, _, _, .prop (hsd := _) .., hT, _ => by
     have := hT.step; simp [CmpStep] at this
 
-theorem trl_cf : ∀ {l : Leaf} {Ts : List Ty} {xs ys : List Value}, TRLq O P l Ts xs ys →
+theorem trl_cf : ∀ {l : Leaf} {Ts : List Ty} {xs ys : List Value}, TRLq Ws P l Ts xs ys →
     (∀ T ∈ Ts, CmpP P T) → ((∀ x ∈ xs, cfV x) ∨ ∀ y ∈ ys, cfV y) → canonDs xs = canonDs ys
   | _, _, _, _, .nil, _, _ => rfl
   | _, _, _, _, .cons h t, hT, hc => by
@@ -292,7 +292,7 @@ theorem trl_cf : ∀ {l : Leaf} {Ts : List Ty} {xs ys : List Value}, TRLq O P l 
       trl_cf t (fun T hm => hT T (.tail _ hm)) (hc.imp (fun h z hz => h z (.tail _ hz))
         (fun h z hz => h z (.tail _ hz)))]
 
-theorem tre_cf : ∀ {l : Leaf} {T : Ty} {xs ys : List Value}, TREq O P l T xs ys → CmpP P T →
+theorem tre_cf : ∀ {l : Leaf} {T : Ty} {xs ys : List Value}, TREq Ws P l T xs ys → CmpP P T →
     (∀ x ∈ xs, ∃ y ∈ ys, (cfV x ∨ cfV y) → canonD x = canonD y) ∧
       (∀ y ∈ ys, ∃ x ∈ xs, (cfV x ∨ cfV y) → canonD x = canonD y) ∧
       ∀ p ∈ xs.zip ys, (cfV p.1 ∨ cfV p.2) → canonD p.1 = canonD p.2
@@ -312,7 +312,7 @@ theorem tre_cf : ∀ {l : Leaf} {T : Ty} {xs ys : List Value}, TREq O P l T xs y
       · exact h0
       · exact h3 p hp
 
-theorem trm_cf : ∀ {l : Leaf} {K V : Ty} {xs ys : List MapEntry}, TRMq O P l K V xs ys →
+theorem trm_cf : ∀ {l : Leaf} {K V : Ty} {xs ys : List MapEntry}, TRMq Ws P l K V xs ys →
     foTy (pSs P) (foSorts (pCs P) (pSs P)) K = true → CmpP P V → ∀ (κ : Int) {d d' : Value},
     ((cfV d ∨ cfV d') → canonD d = canonD d') →
     (cfV (lookupK κ xs d) ∨ cfV (lookupK κ ys d')) →
@@ -335,7 +335,7 @@ theorem trm_cf : ∀ {l : Leaf} {K V : Ty} {xs ys : List MapEntry}, TRMq O P l K
       rw [e1, e2] at hc ⊢
       exact trm_cf t hK hV κ hd hc
 
-theorem trc_cf : ∀ {l : Leaf} {K V : Ty} {d d' : Value} {xs ys : List MapEntry}, TRCq O P l K V d d' xs ys →
+theorem trc_cf : ∀ {l : Leaf} {K V : Ty} {d d' : Value} {xs ys : List MapEntry}, TRCq Ws P l K V d d' xs ys →
     foTy (pSs P) (foSorts (pCs P) (pSs P)) K = true → CmpP P V → ∀ (κ : Int),
     ((cfV d ∨ cfV d') → canonD d = canonD d') →
     (cfV (lookupK κ xs d) ∨ cfV (lookupK κ ys d')) →
@@ -354,11 +354,11 @@ theorem trc_cf : ∀ {l : Leaf} {K V : Ty} {d d' : Value} {xs ys : List MapEntry
 end
 
 mutual
-theorem tr_contains_function : ∀ {l : Leaf} {T : Ty} {a b : Value}, TRq O P l T a b → contains_function a = contains_function b
+theorem tr_contains_function : ∀ {l : Leaf} {T : Ty} {a b : Value}, TRq Ws P l T a b → contains_function a = contains_function b
   | _, _, _, _, .base _ => rfl
   | _, _, _, _, .tuple h => by simp only [contains_function]; exact trl_contains_function h
   | _, _, _, _, .adt _ h _ _ => by simp only [contains_function]; exact trl_contains_function h
-  | _, _, _, _, .fo _ _ _ _ _ hf hg => by
+  | _, _, _, _, .fo _ _ _ _ _ _ _ _ _ hf hg => by
     obtain ⟨_, _, _, rfl⟩ := hf; obtain ⟨_, _, _, rfl⟩ := hg; rfl
   | _, _, _, _, .comp _ _ hf hg => by
     obtain ⟨_, _, _, rfl⟩ := hf; obtain ⟨_, _, _, rfl⟩ := hg; rfl
@@ -409,19 +409,19 @@ theorem tr_contains_function : ∀ {l : Leaf} {T : Ty} {a b : Value}, TRq O P l 
   | _, _, _, _, .refine h => tr_contains_function h
   | _, _, _, _, .perm hT ha hb _ => by rw [fo_no_closure hT ha, fo_no_closure hT hb]
 
-theorem trl_contains_function : ∀ {l : Leaf} {Ts : List Ty} {xs ys : List Value}, TRLq O P l Ts xs ys →
+theorem trl_contains_function : ∀ {l : Leaf} {Ts : List Ty} {xs ys : List Value}, TRLq Ws P l Ts xs ys →
     any_contains_function xs = any_contains_function ys
   | _, _, _, _, .nil => rfl
   | _, _, _, _, .cons h t => by
     simp only [any_contains_function]; rw [tr_contains_function h, trl_contains_function t]
 
-theorem tre_contains_function : ∀ {l : Leaf} {T : Ty} {xs ys : List Value}, TREq O P l T xs ys →
+theorem tre_contains_function : ∀ {l : Leaf} {T : Ty} {xs ys : List Value}, TREq Ws P l T xs ys →
     any_contains_function xs = any_contains_function ys
   | _, _, _, _, .nil => rfl
   | _, _, _, _, .cons h t => by
     simp only [any_contains_function]; rw [tr_contains_function h, tre_contains_function t]
 
-theorem tre_contains_function_zip : ∀ {l : Leaf} {T : Ty} {xs ys : List Value}, TREq O P l T xs ys →
+theorem tre_contains_function_zip : ∀ {l : Leaf} {T : Ty} {xs ys : List Value}, TREq Ws P l T xs ys →
     ∀ p ∈ xs.zip ys, contains_function p.1 = contains_function p.2
   | _, _, _, _, .nil, _, hp => by simp at hp
   | _, _, _, _, .cons h t, p, hp => by
@@ -430,13 +430,13 @@ theorem tre_contains_function_zip : ∀ {l : Leaf} {T : Ty} {xs ys : List Value}
     · exact tr_contains_function h
     · exact tre_contains_function_zip t p hp
 
-theorem trb_contains_function : ∀ {l : Leaf} {T : Ty} {xs ys : List BagEntry}, TRBq O P l T xs ys →
+theorem trb_contains_function : ∀ {l : Leaf} {T : Ty} {xs ys : List BagEntry}, TRBq Ws P l T xs ys →
     any_contains_function_bag xs = any_contains_function_bag ys
   | _, _, _, _, .nil => rfl
   | _, _, _, _, .cons h t => by
     simp only [any_contains_function_bag]; rw [tr_contains_function h, trb_contains_function t]
 
-theorem trm_contains_function : ∀ {l : Leaf} {K V : Ty} {xs ys : List MapEntry}, TRMq O P l K V xs ys →
+theorem trm_contains_function : ∀ {l : Leaf} {K V : Ty} {xs ys : List MapEntry}, TRMq Ws P l K V xs ys →
     any_contains_function_map xs = any_contains_function_map ys
   | _, _, _, _, _, .nil => rfl
   | _, _, _, _, _, .cons h hv t => by
@@ -444,7 +444,7 @@ theorem trm_contains_function : ∀ {l : Leaf} {K V : Ty} {xs ys : List MapEntry
     rw [tr_contains_function h, tr_contains_function hv, trm_contains_function t]
 
 theorem trc_contains_function : ∀ {l : Leaf} {K V : Ty} {d d' : Value} {xs ys : List MapEntry},
-    TRCq O P l K V d d' xs ys → foTy (pSs P) (foSorts (pCs P) (pSs P)) K = true →
+    TRCq Ws P l K V d d' xs ys → foTy (pSs P) (foSorts (pCs P) (pSs P)) K = true →
     contains_function d = contains_function d' →
     (any_contains_function_map xs || contains_function d) = (any_contains_function_map ys || contains_function d')
   | _, _, _, _, _, _, _, .same h, _, hd => by rw [trm_contains_function h, hd]

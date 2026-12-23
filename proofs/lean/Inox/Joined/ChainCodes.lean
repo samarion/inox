@@ -11,7 +11,7 @@ import Inox.MonoWith
 # Codes by chains of the typed relation
 
 One step relates values of type-checked closures related at their type both ways by the typed
-relation, with a leaf relation or none, with every oracle of `World` (`CStep`); a class is a chain of
+relation, with a leaf relation or none and the oracles of `World` (`CStep`); a class is a chain of
 steps (`CSame`). The property codes
 need: function values of one class, applied to arguments of one class position by position, have
 results of one class (`csame_apply`). Along the chain of the functions the arguments stay fixed
@@ -167,20 +167,21 @@ theorem runs_of_sound (hO : O.Sound) {P' : Program} (hTW : O.TypingWF P') : Runs
   exact this
 
 /-- Applications eventually related, with the oracle's fuel lemmas: `tr_apply_leaf` at every fuel. -/
-theorem tr_apply_allR (hO : Runs O P) {l : Leaf} (hl : LeafOk O P l) {Ts : List Ty} {U : Ty}
-    {f g : Value} (hfg : TRq O P l (.FunctionType Ts U) f g) {xs ys : List Value}
-    (hxy : TRLq O P l Ts xs ys) {n : Int} {a : Value} (ha : apply O P true n f xs = .Ok a) :
-    ∃ m b, apply O P true m g ys = .Ok b ∧ TRq O P l U a b := by
+theorem tr_apply_allR {Ws : Oracle → Prop} (hW : Ws O) (hO : Runs O P) {l : Leaf}
+    (hl : LeafOk Ws P l) {Ts : List Ty} {U : Ty} {f g : Value}
+    (hfg : TRq Ws P l (.FunctionType Ts U) f g) {xs ys : List Value} (hxy : TRLq Ws P l Ts xs ys) {n : Int} {a : Value} (ha : apply O P true n f xs = .Ok a) :
+    ∃ m b, apply O P true m g ys = .Ok b ∧ TRq Ws P l U a b := by
   obtain ⟨N, b, hab, hN⟩ :=
-    tr_apply_leaf (n := n) (fun _ => tr_congr_leaf hO.rest hO.mono hl (n - 1)) hl hfg hxy a ha
+    tr_apply_leaf (n := n) hW (fun _ => tr_congr_leaf hW hO.rest hO.mono hl (n - 1)) hl hfg hxy a ha
   exact ⟨N, b, hN N (Int.le_refl _), hab⟩
 
 /-- `tr_apply_allR` for a sound oracle. -/
-theorem tr_apply_all (hO : O.Sound) {Ts : List Ty} {U : Ty} {f g : Value}
-    (hfg : TR O P (.FunctionType Ts U) f g) {xs ys : List Value} (hxy : TRL O P Ts xs ys)
+theorem tr_apply_all {Ws : Oracle → Prop} (hW : Ws O) (hO : O.Sound) {Ts : List Ty} {U : Ty}
+    {f g : Value} (hfg : TR Ws P (.FunctionType Ts U) f g) {xs ys : List Value}
+    (hxy : TRL Ws P Ts xs ys)
     {n : Int} {a : Value} (ha : apply O P true n f xs = .Ok a) :
-    ∃ m b, apply O P true m g ys = .Ok b ∧ TR O P U a b := by
-  obtain ⟨N, b, hab, hN⟩ := tr_apply (n := n) (fun _ => tr_congr hO.toSoundRest (callMono_of_sound hO) (n - 1)) hfg hxy a ha
+    ∃ m b, apply O P true m g ys = .Ok b ∧ TR Ws P U a b := by
+  obtain ⟨N, b, hab, hN⟩ := tr_apply (n := n) hW (fun _ => tr_congr hW hO.toSoundRest (callMono_of_sound hO) (n - 1)) hfg hxy a ha
   exact ⟨N, b, hN N (Int.le_refl _), hab⟩
 
 /-! ## Steps with several oracles, and classes -/
@@ -191,35 +192,67 @@ variable {Ws : Oracle → Prop}
 def SelfW (Ws : Oracle → Prop) (P : Program) (T : Ty) (a : Value) : Prop :=
   ∀ W, Ws W → TCV W P T a
 
+/-- Values related with the leaf relation are related the other way around. -/
+def LeafSymm (Ws : Oracle → Prop) (P : Program) (l : Leaf) : Prop :=
+  ∀ T a b, TRq Ws P l T a b → TRq Ws P l T b a
+
+/-- What the classes need of a leaf relation, with any oracles of `Ws`: applications keep it, and
+values related with it are related the other way around. -/
+def LeafOks (Ws : Oracle → Prop) (P : Program) (l : Leaf) : Prop :=
+  ∀ V : Oracle → Prop, (∃ W, V W) → (∀ W, V W → Ws W) → LeafOk V P l ∧ LeafSymm V P l
+
+theorem leafOks_none : LeafOks Ws P none := fun _ _ _ => ⟨leafOk_none, fun _ _ _ => tr_symm⟩
+
+theorem LeafOks.ok (hm : Ws O) {l : Leaf} (h : LeafOks Ws P l) : LeafOk Ws P l :=
+  (h Ws ⟨O, hm⟩ fun _ h => h).1
+
+theorem LeafOks.symm (hm : Ws O) {l : Leaf} (h : LeafOks Ws P l) : LeafSymm Ws P l :=
+  (h Ws ⟨O, hm⟩ fun _ h => h).2
+
+theorem LeafOks.mono {Vs : Oracle → Prop} (hs : ∀ W, Vs W → Ws W) {l : Leaf}
+    (h : LeafOks Ws P l) : LeafOks Vs P l := fun V hm hV => h V hm fun W h => hs W (hV W h)
+
+/-- With one oracle, a leaf relation is one of `LeafOks` where it is with this oracle. -/
+theorem leafOks_one {l : Leaf} (h : LeafOk (· = O) P l) (hs : LeafSymm (· = O) P l) :
+    LeafOks (· = O) P l := fun V ⟨W, hW⟩ hV => by
+  rw [show V = (· = O) from funext fun W' => propext ⟨hV W', fun h => h ▸ hV W hW ▸ hW⟩]
+  exact ⟨h, hs⟩
+
 /-- Values related at the type `T` both ways, with a leaf relation that applications keep, or none. -/
-def Both (W : Oracle) (P : Program) (T : Ty) (a b : Value) : Prop :=
-  ∃ l : Leaf, LeafOk W P l ∧ TRq W P l T a b ∧ TRq W P l T b a
+def Both (Ws : Oracle → Prop) (P : Program) (T : Ty) (a b : Value) : Prop :=
+  ∃ l : Leaf, LeafOks Ws P l ∧ TRq Ws P l T a b ∧ TRq Ws P l T b a
 
 /-- `Both` position by position, with one leaf relation. -/
-def Boths (W : Oracle) (P : Program) (Ts : List Ty) (xs ys : List Value) : Prop :=
-  ∃ l : Leaf, LeafOk W P l ∧ TRLq W P l Ts xs ys ∧ TRLq W P l Ts ys xs
+def Boths (Ws : Oracle → Prop) (P : Program) (Ts : List Ty) (xs ys : List Value) : Prop :=
+  ∃ l : Leaf, LeafOks Ws P l ∧ TRLq Ws P l Ts xs ys ∧ TRLq Ws P l Ts ys xs
 
-theorem Both.symm {W : Oracle} {T : Ty} {a b : Value} (h : Both W P T a b) : Both W P T b a :=
+theorem Both.symm {T : Ty} {a b : Value} (h : Both Ws P T a b) : Both Ws P T b a :=
   let ⟨l, hl, h1, h2⟩ := h; ⟨l, hl, h2, h1⟩
 
-theorem Boths.symm {W : Oracle} {Ts : List Ty} {xs ys : List Value} (h : Boths W P Ts xs ys) :
-    Boths W P Ts ys xs :=
+theorem Boths.symm {Ts : List Ty} {xs ys : List Value} (h : Boths Ws P Ts xs ys) :
+    Boths Ws P Ts ys xs :=
   let ⟨l, hl, h1, h2⟩ := h; ⟨l, hl, h2, h1⟩
 
-theorem both_self {W : Oracle} {T : Ty} {a : Value} (h : TCV W P T a) : Both W P T a a :=
-  ⟨none, leafOk_none, tcv_tr h, tcv_tr h⟩
+/-- Values related with some oracles are related with fewer. -/
+theorem Both.mono {Vs : Oracle → Prop} (hs : ∀ W, Vs W → Ws W) {T : Ty} {a b : Value}
+    (h : Both Ws P T a b) : Both Vs P T a b :=
+  let ⟨l, hl, h1, h2⟩ := h
+  ⟨l, hl.mono hs, trq_mono hs h1, trq_mono hs h2⟩
 
-/-- One step at the type `T`: values of type-checked closures related both ways, with every oracle
+theorem both_self {W : Oracle} {T : Ty} {a : Value} (h : TCV W P T a) : Both Ws P T a a :=
+  ⟨none, leafOks_none, tcv_tr h, tcv_tr h⟩
+
+/-- One step at the type `T`: values of type-checked closures related both ways with the oracles
 of `Ws`, or equivalent: the same but for the names of their bound variables and for how their
 closures bind type parameters. -/
 def StepW (Ws : Oracle → Prop) (P : Program) (T : Ty) (a b : Value) : Prop :=
-  SelfW Ws P T a ∧ SelfW Ws P T b ∧ ((∀ W, Ws W → Both W P T a b) ∨ Inox.Equivalent.EV a b)
+  SelfW Ws P T a ∧ SelfW Ws P T b ∧ (Both Ws P T a b ∨ Inox.Equivalent.EV a b)
 
-theorem stepW_self {T : Ty} {a : Value} (h : SelfW Ws P T a) : StepW Ws P T a a :=
-  ⟨h, h, .inl fun W hW => both_self (h W hW)⟩
+theorem stepW_self (hm : Ws O) {T : Ty} {a : Value} (h : SelfW Ws P T a) : StepW Ws P T a a :=
+  ⟨h, h, .inl (both_self (h O hm))⟩
 
 theorem stepW_symm {T : Ty} {a b : Value} (h : StepW Ws P T a b) : StepW Ws P T b a :=
-  ⟨h.2.1, h.1, h.2.2.imp (fun h W hW => (h W hW).symm) Inox.Equivalent.eqv_symm⟩
+  ⟨h.2.1, h.1, h.2.2.imp (fun h => h.symm) Inox.Equivalent.eqv_symm⟩
 
 /-- Values of one class at the type `T`, with the oracles of `Ws`. -/
 abbrev SameW (Ws : Oracle → Prop) (P : Program) (T : Ty) : Value → Value → Prop :=
@@ -237,7 +270,7 @@ theorem sameW_mono {Ws' : Oracle → Prop} (hs : ∀ W, Ws' W → Ws W) {T : Ty}
     (h : SameW Ws P T a b) : SameW Ws' P T a b := by
   induction h with
   | step h => exact .step ⟨fun W hW => h.1 W (hs W hW), fun W hW => h.2.1 W (hs W hW),
-      h.2.2.imp_left fun h W hW => h W (hs W hW)⟩
+      h.2.2.imp_left fun h => h.mono hs⟩
   | symm _ ih => exact .symm ih
   | trans _ _ ih1 ih2 => exact .trans ih1 ih2
 
@@ -249,11 +282,11 @@ def SelfsW (Ws : Oracle → Prop) (P : Program) (Ts : List Ty) (xs : List Value)
 or equivalent. -/
 def StepLW (Ws : Oracle → Prop) (P : Program) (Ts : List Ty) (xs ys : List Value) : Prop :=
   SelfsW Ws P Ts xs ∧ SelfsW Ws P Ts ys ∧
-    ((∀ W, Ws W → Boths W P Ts xs ys) ∨ Inox.Equivalent.EVs xs ys)
+    (Boths Ws P Ts xs ys ∨ Inox.Equivalent.EVs xs ys)
 
 theorem stepLW_symm {Ts : List Ty} {xs ys : List Value} (h : StepLW Ws P Ts xs ys) :
     StepLW Ws P Ts ys xs :=
-  ⟨h.2.1, h.1, h.2.2.imp (fun h W hW => (h W hW).symm) Inox.Equivalent.values_symm'⟩
+  ⟨h.2.1, h.1, h.2.2.imp (fun h => h.symm) Inox.Equivalent.values_symm'⟩
 
 /-- What steps with the oracles of `Ws` need of them, `O` being one: a result with `O` is one with
 each of them. -/
@@ -277,22 +310,16 @@ relation, have results related both ways. -/
 theorem results_tr (hW : Worlds Ws O P) {Ts : List Ty} {U : Ty} {f g : Value}
     (hf : SelfW Ws P (.FunctionType Ts U) f) (hg : SelfW Ws P (.FunctionType Ts U) g)
     {xs ys : List Value} (hx : SelfsW Ws P Ts xs) (hy : SelfsW Ws P Ts ys)
-    (h : ∀ W, Ws W → ∃ l : Leaf, LeafOk W P l ∧ (TRq W P l (.FunctionType Ts U) f g ∧
-      TRq W P l (.FunctionType Ts U) g f) ∧ TRLq W P l Ts xs ys ∧ TRLq W P l Ts ys xs) {n : Int}
+    (h : ∃ l : Leaf, LeafOks Ws P l ∧ (TRq Ws P l (.FunctionType Ts U) f g ∧
+      TRq Ws P l (.FunctionType Ts U) g f) ∧ TRLq Ws P l Ts xs ys ∧ TRLq Ws P l Ts ys xs) {n : Int}
     {a : Value} (ha : apply O P true n f xs = .Ok a) :
     ∃ m b, apply O P true m g ys = .Ok b ∧ StepW Ws P U a b := by
-  obtain ⟨l, hl, hfg, hxy⟩ := h O hW.mem
-  obtain ⟨m, b, hb, -⟩ := tr_apply_allR (hW.runs hW.mem) hl hfg.1 hxy.1 ha
-  have key : ∀ W, Ws W → ∀ {l : Leaf}, LeafOk W P l → ∀ {f g : Value} {xs ys : List Value}
-      {n m : Int} {a b : Value}, TRq W P l (.FunctionType Ts U) f g → TRLq W P l Ts xs ys →
-        apply O P true n f xs = .Ok a → apply O P true m g ys = .Ok b → TRq W P l U a b :=
-    fun W h {l} hl {f g xs ys n m a b} hfg hxy ha hb => by
-      obtain ⟨m', b', hb', hab⟩ := tr_apply_allR (hW.runs h) hl hfg hxy (hW.up h ha)
-      cases (hW.runs h).uniq (hW.up h hb) hb'
-      exact hab
-  exact ⟨m, b, hb, results_self hW hf hx ha, results_self hW hg hy hb, .inl fun W hw =>
-    let ⟨l, hl, hfg, hxy⟩ := h W hw
-    ⟨l, hl, key W hw hl hfg.1 hxy.1 ha hb, key W hw hl hfg.2 hxy.2 hb ha⟩⟩
+  obtain ⟨l, hl, hfg, hxy⟩ := h
+  have hO := hW.runs hW.mem
+  obtain ⟨m, b, hb, hab⟩ := tr_apply_allR hW.mem hO (hl.ok hW.mem) hfg.1 hxy.1 ha
+  obtain ⟨_, a', ha', hba⟩ := tr_apply_allR hW.mem hO (hl.ok hW.mem) hfg.2 hxy.2 hb
+  cases hO.uniq ha ha'
+  exact ⟨m, b, hb, results_self hW hf hx ha, results_self hW hg hy hb, .inl ⟨l, hl, hab, hba⟩⟩
 
 /-- Equivalent function values, applied to equivalent arguments, have equivalent results. -/
 theorem results_ev (hW : Worlds Ws O P) {Ts : List Ty} {U : Ty} {f g : Value}
@@ -310,8 +337,8 @@ theorem stepW_fun (hW : Worlds Ws O P) {Ts : List Ty} {U : Ty} {f g : Value}
     {a : Value} (ha : apply O P true n f xs = .Ok a) :
     ∃ m b, apply O P true m g xs = .Ok b ∧ StepW Ws P U a b :=
   hf.2.2.elim
-    (fun h => results_tr hW hf.1 hf.2.1 hs hs (fun W hW => let ⟨l, hl, h⟩ := h W hW
-      ⟨l, hl, h, tcvl_tr (hs W hW), tcvl_tr (hs W hW)⟩) ha)
+    (fun h => results_tr hW hf.1 hf.2.1 hs hs (let ⟨l, hl, h⟩ := h
+      ⟨l, hl, h, tcvl_tr (hs O hW.mem), tcvl_tr (hs O hW.mem)⟩) ha)
     fun h => results_ev hW hf.1 hf.2.1 h hs hs (Inox.Equivalent.values_refl' xs) ha
 
 /-- One function value, applied to lists of arguments of one step, gives results of one step. -/
@@ -320,8 +347,8 @@ theorem stepW_args (hW : Worlds Ws O P) {Ts : List Ty} {U : Ty} {f : Value}
     {n : Int} {a : Value} (ha : apply O P true n f xs = .Ok a) :
     ∃ m b, apply O P true m f ys = .Ok b ∧ StepW Ws P U a b :=
   hs.2.2.elim
-    (fun h => results_tr hW hf hf hs.1 hs.2.1 (fun W hW => let ⟨l, hl, h⟩ := h W hW
-      ⟨l, hl, ⟨tcv_tr (hf W hW), tcv_tr (hf W hW)⟩, h⟩) ha)
+    (fun h => results_tr hW hf hf hs.1 hs.2.1 (let ⟨l, hl, h⟩ := h
+      ⟨l, hl, ⟨tcv_tr (hf O hW.mem), tcv_tr (hf O hW.mem)⟩, h⟩) ha)
     fun h => results_ev hW hf hf (Inox.Equivalent.eqv_refl f) hs.1 hs.2.1 h ha
 
 /-- Results that the steps of a chain keep, the chain keeps, both ways. -/
@@ -371,13 +398,13 @@ theorem sameW_apply_args (hW : Worlds Ws O P) {Ts : List Ty} {U : Ty} {f : Value
     fun n b hb => let ⟨a, ⟨m, ha⟩, h⟩ := h2 b ⟨n, hb⟩; ⟨m, a, ha, h⟩⟩
 
 /-- Changing the head of the arguments along a chain. -/
-theorem gen_head {T : Ty} {Ts : List Ty} {xs : List Value} (hxs : SelfsW Ws P Ts xs) {a b : Value}
+theorem gen_head (hm : Ws O) {T : Ty} {Ts : List Ty} {xs : List Value} (hxs : SelfsW Ws P Ts xs) {a b : Value}
     (h : SameW Ws P T a b) : Gen (StepLW Ws P (T :: Ts)) (a :: xs) (b :: xs) := by
   induction h with
   | step h =>
     exact .step ⟨fun W hW => .cons (h.1 W hW) (hxs W hW), fun W hW => .cons (h.2.1 W hW) (hxs W hW),
-      h.2.2.imp (fun h W hW => let ⟨l, hl, h1, h2⟩ := h W hW
-        ⟨l, hl, .cons h1 (tcvl_tr (hxs W hW)), .cons h2 (tcvl_tr (hxs W hW))⟩) fun h => by
+      h.2.2.imp (fun ⟨l, hl, h1, h2⟩ =>
+        ⟨l, hl, .cons h1 (tcvl_tr (hxs O hm)), .cons h2 (tcvl_tr (hxs O hm))⟩) fun h => by
         show equiv_values _ _ = true
         unfold equiv_values
         exact Bool.and_eq_true_iff.mpr ⟨h, Inox.Equivalent.values_refl' xs⟩⟩
@@ -385,13 +412,13 @@ theorem gen_head {T : Ty} {Ts : List Ty} {xs : List Value} (hxs : SelfsW Ws P Ts
   | trans _ _ ih1 ih2 => exact .trans ih1 ih2
 
 /-- Changing the tail of the arguments along a chain. -/
-theorem gen_tail {T : Ty} {Ts : List Ty} {a : Value} (ha : SelfW Ws P T a) {xs ys : List Value}
+theorem gen_tail (hm : Ws O) {T : Ty} {Ts : List Ty} {a : Value} (ha : SelfW Ws P T a) {xs ys : List Value}
     (h : Gen (StepLW Ws P Ts) xs ys) : Gen (StepLW Ws P (T :: Ts)) (a :: xs) (a :: ys) := by
   induction h with
   | step h =>
     exact .step ⟨fun W hW => .cons (ha W hW) (h.1 W hW), fun W hW => .cons (ha W hW) (h.2.1 W hW),
-      h.2.2.imp (fun h W hW => let ⟨l, hl, h1, h2⟩ := h W hW
-        ⟨l, hl, .cons (tcv_tr (ha W hW)) h1, .cons (tcv_tr (ha W hW)) h2⟩) fun h => by
+      h.2.2.imp (fun ⟨l, hl, h1, h2⟩ =>
+        ⟨l, hl, .cons (tcv_tr (ha O hm)) h1, .cons (tcv_tr (ha O hm)) h2⟩) fun h => by
         show equiv_values _ _ = true
         unfold equiv_values
         exact Bool.and_eq_true_iff.mpr ⟨Inox.Equivalent.eqv_refl a, h⟩⟩
@@ -406,12 +433,12 @@ theorem genL_self {Ts : List Ty} {xs ys : List Value} (h : Gen (StepLW Ws P Ts) 
   | trans _ _ ih1 ih2 => exact ⟨ih1.1, ih2.2⟩
 
 /-- Arguments of one class position by position are one chain of lists. -/
-theorem gen_of_relTs : ∀ {Ts : List Ty} {xs ys : List Value}, RelTs (SameW Ws P) Ts xs ys →
+theorem gen_of_relTs (hm : Ws O) : ∀ {Ts : List Ty} {xs ys : List Value}, RelTs (SameW Ws P) Ts xs ys →
     Gen (StepLW Ws P Ts) xs ys
-  | [], [], [], _ => .step ⟨fun _ _ => .nil, fun _ _ => .nil, .inl fun _ _ => ⟨none, leafOk_none, .nil, .nil⟩⟩
+  | [], [], [], _ => .step ⟨fun _ _ => .nil, fun _ _ => .nil, .inl ⟨none, leafOks_none, .nil, .nil⟩⟩
   | _ :: _, _ :: _, _ :: _, ⟨h, t⟩ => by
-    have ht := gen_of_relTs t
-    exact .trans (gen_head (genL_self ht).1 h) (gen_tail (sameW_self h).2 ht)
+    have ht := gen_of_relTs hm t
+    exact .trans (gen_head hm (genL_self ht).1 h) (gen_tail hm (sameW_self h).2 ht)
   | [], _ :: _, _, h | [], [], _ :: _, h | _ :: _, [], _, h | _ :: _, _ :: _, [], h => h.elim
 
 /-- Function values of one class, applied to arguments of one class position by position, have
@@ -420,7 +447,7 @@ theorem sameW_apply (hW : Worlds Ws O P) {Ts : List Ty} {U : Ty} {f g : Value}
     (hf : SameW Ws P (.FunctionType Ts U) f g) {xs ys : List Value}
     (hx : RelTs (SameW Ws P) Ts xs ys) {n : Int} {a : Value} (ha : apply O P true n f xs = .Ok a) :
     ∃ m b, apply O P true m g ys = .Ok b ∧ SameW Ws P U a b := by
-  have hg := gen_of_relTs hx
+  have hg := gen_of_relTs hW.mem hx
   obtain ⟨m, b, hb, hab⟩ := (sameW_apply_fun hW (genL_self hg).1 hf).1 n a ha
   obtain ⟨m', c, hc, hbc⟩ := (sameW_apply_args hW (sameW_self hf).2 hg).1 m b hb
   exact ⟨m', c, hc, .trans hab hbc⟩
@@ -444,7 +471,7 @@ abbrev SelfT (O : Oracle) (P : Program) : Ty → Value → Prop := SelfW (World 
 
 theorem SelfT.tcv {T : Ty} {a : Value} (h : SelfT O P T a) : TCV O P T a := h O world_self
 
-theorem SelfT.tr {T : Ty} {a : Value} (h : SelfT O P T a) : TR O P T a a := tcv_tr h.tcv
+theorem SelfT.tr {T : Ty} {a : Value} (h : SelfT O P T a) : TR (World O P) P T a a := tcv_tr h.tcv
 
 /-- Type-checked closures are so with every oracle. -/
 theorem selfT_of_tcv {O' : Oracle} {T : Ty} {v : Value} (h : TCV O' P T v) : SelfT O P T v :=
@@ -453,8 +480,8 @@ theorem selfT_of_tcv {O' : Oracle} {T : Ty} {v : Value} (h : TCV O' P T v) : Sel
 /-- Values of type-checked closures related both ways with the only oracle of `World`, where the
 program compares functions, are one step of a class. -/
 theorem cstep_ext (hE : Inox.Bridge.IsExt P) {T : Ty} {a b : Value} (ha : TCV O P T a)
-    (hb : TCV O P T b) (h : Both O P T a b) : StepW (World O P) P T a b :=
-  ⟨selfT_of_tcv ha, selfT_of_tcv hb, .inl fun _ hW => world_ext hE hW ▸ h⟩
+    (hb : TCV O P T b) (h : Both (· = O) P T a b) : StepW (World O P) P T a b :=
+  ⟨selfT_of_tcv ha, selfT_of_tcv hb, .inl (h.mono fun _ hW => world_ext hE hW)⟩
 
 /-- The arguments `xs` are of type-checked closures of the types `Ts`, with every oracle of
 `World`. -/
@@ -463,7 +490,7 @@ abbrev SelfTs (O : Oracle) (P : Program) : List Ty → List Value → Prop := Se
 /-- One step of a class at the type `T`, with the oracles of `World`. -/
 abbrev CStep (O : Oracle) (P : Program) : Ty → Value → Value → Prop := StepW (World O P) P
 
-theorem cstep_self {T : Ty} {a : Value} (h : SelfT O P T a) : CStep O P T a a := stepW_self h
+theorem cstep_self {T : Ty} {a : Value} (h : SelfT O P T a) : CStep O P T a a := stepW_self world_self h
 
 theorem cstep_symm {T : Ty} {a b : Value} (h : CStep O P T a b) : CStep O P T b a := stepW_symm h
 

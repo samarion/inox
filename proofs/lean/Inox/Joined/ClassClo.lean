@@ -15,7 +15,7 @@ namespace Inox.Joined
 
 open Inox.Semantics Inox.Bridge Inox.Classes
 
-variable {O : Oracle} {P : Program}
+variable {Ws : Oracle → Prop} {O : Oracle} {P : Program}
 
 /-- Each variable of `Γ` has values in both environments, related by `R` at its type without
 refinements, or a value in neither, as the variables that a lambda doesn't read in the
@@ -48,7 +48,7 @@ theorem EnvRel.trim {R : Ty → Value → Value → Prop} {Γ : List (Id × Ty)}
 
 /-- Environments whose variables of `Γ` have related values are of `TEnvq`. -/
 theorem tenv_of_vals {Γ : List (Id × Ty)} {vs1 vs2 : List Binding}
-    {l : Leaf} (h : EnvRel (TRq O P l) Γ vs1 vs2) : TEnvq O P l Γ vs1 vs2 := by
+    {l : Leaf} (h : EnvRel (TRq Ws P l) Γ vs1 vs2) : TEnvq Ws P l Γ vs1 vs2 := by
   refine ⟨fun x T a hx ha => ?_, fun x T a a' hx ha ha' => ?_, fun x T hx hs => ?_⟩
   · rcases h x T hx with ⟨_, _, -, h2, -⟩ | ⟨h1, -⟩
     · rw [h2]; exact fun h => by cases h
@@ -112,23 +112,23 @@ both ways with one leaf relation, are of one step of a class at their type. -/
 theorem clo_cstep {vs1 vs2 : List Binding} (hbd1 : CtxBound Γ vs1 (.Lambda ps b))
     (hbd2 : CtxBound Γ vs2 (.Lambda ps b))
     (hs : EnvRel (fun T a b => SelfT O P T a ∧ SelfT O P T b) Γ vs1 vs2)
-    (h : ∀ W, World O P W → ∃ l, LeafOk W P l ∧
-      EnvRel (fun T a b => TRq W P l T a b ∧ TRq W P l T b a) Γ vs1 vs2) :
+    (h : ∃ l, LeafOks (World O P) P l ∧
+      EnvRel (fun T a b => TRq (World O P) P l T a b ∧ TRq (World O P) P l T b a) Γ vs1 vs2) :
     CStep O P (.FunctionType (erase_all ((param_types ps).map (esubst fun x => σ.lookup x)))
       (erase U)) (.ClosureV ps b (.Env tys vs1)) (.ClosureV ps b (.Env tys vs2)) := by
-  have tr : ∀ {W : Oracle} {l : Leaf} {l1 l2 : List Binding}, CtxBound Γ l1 (.Lambda ps b) →
-      CtxBound Γ l2 (.Lambda ps b) → EnvRel (TRq W P l) Γ l1 l2 →
-      TRq W P l (.FunctionType (erase_all ((param_types ps).map (esubst fun x => σ.lookup x)))
+  have tr : ∀ {l : Leaf} {l1 l2 : List Binding}, CtxBound Γ l1 (.Lambda ps b) →
+      CtxBound Γ l2 (.Lambda ps b) → EnvRel (TRq (World O P) P l) Γ l1 l2 →
+      TRq (World O P) P l (.FunctionType (erase_all ((param_types ps).map (esubst fun x => σ.lookup x)))
         (erase U)) (.ClosureV ps b (.Env tys l1)) (.ClosureV ps b (.Env tys l2)) :=
     fun b1 b2 h => have h := tenv_of_vals h
       .clo (hsd := ⟨fun _ _ => ⟨b1, b2⟩⟩) GT hGT σ Γ hb h.1 h.2.1 h.2.2 htag
   refine ⟨clo_self GT hGT σ Γ tys hb htag hbd1 fun x T a hx ha => ?_,
-    clo_self GT hGT σ Γ tys hb htag hbd2 fun x T a hx ha => ?_, .inl fun W hW => ?_⟩
+    clo_self GT hGT σ Γ tys hb htag hbd2 fun x T a hx ha => ?_, .inl ?_⟩
   · rcases hs x T hx with ⟨_, _, h1, -, h2⟩ | ⟨h1, -⟩ <;> rw [h1] at ha <;> cases ha
     exact h2.1
   · rcases hs x T hx with ⟨_, _, -, h1, h2⟩ | ⟨-, h1⟩ <;> rw [h1] at ha <;> cases ha
     exact h2.2
-  · obtain ⟨l, hl, h⟩ := h W hW
+  · obtain ⟨l, hl, h⟩ := h
     exact ⟨l, hl, tr hbd1 hbd2 (h.mono fun _ _ _ h => h.1), tr hbd2 hbd1 fun x T hx =>
       (h x T hx).imp (fun ⟨a, a', h1, h2, h3⟩ => ⟨a', a, h2, h1, h3.2⟩) And.symm⟩
 
@@ -144,8 +144,8 @@ theorem clo_csame {vs1 vs2 : List Binding} (hbd1 : CtxBound Γ vs1 (.Lambda ps b
       CStep O P (.FunctionType (erase_all ((param_types ps).map (esubst fun x => σ.lookup x)))
         (erase U)) (.ClosureV ps b (.Env tys l1)) (.ClosureV ps b (.Env tys l2)) :=
     fun b1 b2 h => clo_cstep GT hGT σ Γ tys hb htag b1 b2
-      (h.mono fun _ _ _ h => ⟨h.2, h.1 ▸ h.2⟩) fun W hW => ⟨none, leafOk_none,
-        h.mono fun _ _ _ h => h.1 ▸ ⟨tcv_tr (h.2 W hW), tcv_tr (h.2 W hW)⟩⟩
+      (h.mono fun _ _ _ h => ⟨h.2, h.1 ▸ h.2⟩) ⟨none, leafOks_none,
+        h.mono fun _ _ _ h => h.1 ▸ ⟨tcv_tr (h.2 O world_self), tcv_tr (h.2 O world_self)⟩⟩
   -- the environment changed at the variables of `zs`
   suffices key : ∀ (zs : List Id) (l : List Binding), CtxBound Γ l (.Lambda ps b) →
       EnvSame O P Γ l vs2 →
@@ -199,9 +199,9 @@ theorem clo_csame {vs1 vs2 : List Binding} (hbd1 : CtxBound Γ vs1 (.Lambda ps b
         have hs := env (S := fun T a b => SelfT O P T a ∧ SelfT O P T b) ⟨hc.1, hc.2.1⟩
           fun _ _ h => ⟨h, h⟩
         obtain ⟨h11, h22, h12 | hev⟩ := hc
-        · exact .step (clo_cstep GT hGT σ Γ tys hb htag b1 b2 hs fun W hW =>
-            let ⟨l, hl, h⟩ := h12 W hW
-            ⟨l, hl, env h fun _ _ h => ⟨tcv_tr (h W hW), tcv_tr (h W hW)⟩⟩)
+        · exact .step (clo_cstep GT hGT σ Γ tys hb htag b1 b2 hs (
+            let ⟨l, hl, h⟩ := h12
+            ⟨l, hl, env h fun _ _ h => ⟨tcv_tr (h O world_self), tcv_tr (h O world_self)⟩⟩))
         · refine .step ⟨clo_self GT hGT σ Γ tys hb htag b1 fun x T a hx ha => ?_,
             clo_self GT hGT σ Γ tys hb htag b2 fun x T a hx ha => ?_, .inr (clo_ev fun x _ => ?_)⟩
           · rcases hs x T hx with ⟨_, _, h1, -, h2⟩ | ⟨h1, -⟩ <;> rw [h1] at ha <;> cases ha

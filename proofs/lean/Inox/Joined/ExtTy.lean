@@ -157,7 +157,7 @@ theorem sameW_fo {Ws : Oracle → Prop} (hm : Ws O) {T : Ty} (hT : FoTy P T) {a 
   induction h with
   | step h =>
     obtain ⟨h1, h2, h | h⟩ := h
-    · obtain ⟨l, -, h, -⟩ := h O hm
+    · obtain ⟨l, -, h, -⟩ := h
       exact tr_fo h hT
     · exact ev_fo _ T _ _ (Nat.lt_succ_self _) hT (tcv_valTy (h1 O hm)) (tcv_valTy (h2 O hm)) h
   | symm _ ih => exact ih.symm
@@ -181,12 +181,12 @@ def extLeaf (O : Oracle) (P : Program) : List Ty → Ty → Value → Value → 
   fun Ts U b c => O.ext_equal P b c = true ∧ TCV O P (.FunctionType Ts U) b ∧
     TCV O P (.FunctionType Ts U) c ∧ ExtT O P (.FunctionType Ts U)
 
-theorem trq_extLeaf {T : Ty} {a b : Value} (h : TRq O P (some (extLeaf O P)) T a b) :
+theorem trq_extLeaf {T : Ty} {a b : Value} (h : TRq (· = O) P (some (extLeaf O P)) T a b) :
     TCV O P T a ∧ TCV O P T b :=
   trq_tcv h ⟨_, rfl, fun _ _ _ _ h => h.2.2.1⟩
 
 theorem trlq_extLeaf {Ts : List Ty} {xs ys : List Value}
-    (h : TRLq O P (some (extLeaf O P)) Ts xs ys) : TCVL O P Ts xs ∧ TCVL O P Ts ys :=
+    (h : TRLq (· = O) P (some (extLeaf O P)) Ts xs ys) : TCVL O P Ts xs ∧ TCVL O P Ts ys :=
   trlq_tcv h ⟨_, rfl, fun _ _ _ _ h => h.2.2.1⟩
 
 theorem tcvl_cons {T : Ty} {Ts : List Ty} {v : Value} {vs : List Value}
@@ -235,8 +235,8 @@ theorem has_tcv {Ts : List Ty} {U : Ty} {f : Value} (hf : TCV O P (.FunctionType
 omit hE in
 /-- A value related to one that is extensionally equal to another is related to that one. -/
 theorem trq_ext {T : Ty} (hT : ExtT O P T) : ∀ {a b c : Value},
-    TRq O P (some (extLeaf O P)) T a b → O.ext_equal P b c = true → TCV O P T c →
-      TRq O P (some (extLeaf O P)) T a c := by
+    TRq (· = O) P (some (extLeaf O P)) T a b → O.ext_equal P b c = true → TCV O P T c →
+      TRq (· = O) P (some (extLeaf O P)) T a c := by
   induction hT with
   | fo hT =>
     intro a b c h he hc
@@ -263,9 +263,9 @@ theorem trq_ext {T : Ty} (hT : ExtT O P T) : ∀ {a b c : Value},
 
 include hTW in
 /-- Extensionally equal function values give related results at related arguments. -/
-theorem extLeaf_ok : LeafOk O P (some (extLeaf O P)) := by
-  rintro L hL Ts U b c hbc xs ys hxy n r hr
-  cases hL
+theorem extLeaf_ok : LeafOk (· = O) P (some (extLeaf O P)) := by
+  rintro L hL Ts U b c hbc xs ys hxy W hW n r hr
+  cases hL; cases hW
   obtain ⟨he, hb, hc, hT⟩ := hbc
   cases hT with
   | fo h => simp [FoTy, foTy] at h
@@ -310,6 +310,55 @@ theorem ext_symm {T : Ty} (hT : ExtT O P T) : ∀ {a b : Value}, TCV O P T a →
     · exact .inr ⟨c, a, hc, ha, ih (has_tcv hO hTW hf hx ha) (has_tcv hO hTW hg hx hc) h⟩
 
 include hTW in
+/-- Values related both ways with the leaf relation of extensional equality are extensionally
+equal. -/
+theorem ext_of_trq {T : Ty} (hT : ExtT O P T) : ∀ {a b : Value},
+    TRq (· = O) P (some (extLeaf O P)) T a b → TRq (· = O) P (some (extLeaf O P)) T b a →
+      O.ext_equal P a b = true := by
+  have hR := runs_of_sound (P := P) hO hTW
+  have hl := extLeaf_ok hO hTW hEC hE
+  induction hT with
+  | fo hT =>
+    intro a b h _
+    exact (ext_fo hO hEC hT (trq_extLeaf h).1 (trq_extLeaf h).2).2 (tr_fo h hT)
+  | @tuple Ts hTs ih =>
+    intro a b h0 h0'
+    obtain ⟨xs, ys, rfl, rfl, h⟩ := tr_tuple_cases h0
+    obtain ⟨_, _, e1, e2, h'⟩ := tr_tuple_cases h0'
+    cases e1; cases e2
+    rw [ext_tuple hEC]
+    clear hTs h0 h0'
+    induction Ts generalizing xs ys with
+    | nil => cases h; simp only [all_ext_equal]
+    | cons T Ts ihl =>
+      cases h with | cons h t =>
+      cases h' with | cons h' t' =>
+      rw [all_ext_cons]
+      exact ⟨ih _ (.head _) h h', ihl (fun T hT => @ih T (.tail _ hT)) _ _ t t'⟩
+  | @fn Ts U hTs _ ih =>
+    intro f g h h'
+    rw [ext_fn hO hEC hE hTs (trq_extLeaf h).1 (trq_extLeaf h).2]
+    intro xs hx
+    by_cases hx' : ∃ a, Has O P f xs a
+    · obtain ⟨a, n, ha⟩ := hx'
+      obtain ⟨m, r, hr, hab⟩ := tr_apply_allR (Ws := (· = O)) rfl hR hl h (tcvl_tr hx) ha
+      obtain ⟨m', a', ha', hba⟩ := tr_apply_allR (Ws := (· = O)) rfl hR hl h' (tcvl_tr hx) hr
+      cases hR.uniq ha ha'
+      exact .inr ⟨a, r, ⟨n, ha⟩, ⟨m, hr⟩, ih hab hba⟩
+    · exact .inl ⟨fun a ha => hx' ⟨a, ha⟩, fun r ⟨n, hr⟩ =>
+        let ⟨m, a, ha, _⟩ := tr_apply_allR (Ws := (· = O)) rfl hR hl h' (tcvl_tr hx) hr; hx' ⟨a, m, ha⟩⟩
+
+include hTW in
+/-- The leaf relation of extensional equality relates values both ways. -/
+theorem extLeaf_symm : LeafSymm (· = O) P (some (extLeaf O P)) := fun _ _ _ h =>
+  trq_symm_of h (fun L hL Ts U a b c hab hba hbc => by
+    cases hL
+    obtain ⟨he, hb, hc, hT⟩ := hbc
+    have ha := (trq_extLeaf hab).1
+    exact trq_ext hO hEC hT (trq_ext hO hEC hT (tcv_tr hc) (ext_symm hO hTW hEC hE hT hb hc he) hb)
+      (ext_of_trq hO hTW hEC hE hT hba hab) ha)
+
+include hTW in
 /-- Values of one class are extensionally equal. -/
 theorem ext_of_csame {T : Ty} (hT : ExtT O P T) : ∀ {a b : Value}, CSame O P T a b →
     O.ext_equal P a b = true := by
@@ -345,7 +394,7 @@ include hTW in
 extensionally equal exactly when they are of one class. -/
 theorem ext_iff_csame {T : Ty} (hT : ExtT O P T) {a b : Value} (ha : TCV O P T a)
     (hb : TCV O P T b) : O.ext_equal P a b = true ↔ CSame O P T a b :=
-  ⟨fun h => .step (cstep_ext hE ha hb ⟨_, extLeaf_ok hO hTW hEC hE,
+  ⟨fun h => .step (cstep_ext hE ha hb ⟨_, leafOks_one (extLeaf_ok hO hTW hEC hE) (extLeaf_symm hO hTW hEC hE),
     trq_ext hO hEC hT (tcv_tr ha) h hb,
     trq_ext hO hEC hT (tcv_tr hb) (ext_symm hO hTW hEC hE hT ha hb h) ha⟩),
     ext_of_csame hO hTW hEC hE hT⟩
