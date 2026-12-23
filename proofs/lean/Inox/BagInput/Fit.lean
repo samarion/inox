@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.BagInput.Sound
+import Inox.EncodesSubst
 import Inox.TypedEncoder
 import Inox.Countable
 import Inox.Joined.FreeVars
@@ -139,6 +140,100 @@ def isTParam (C : Coverage) : Ty → Bool
   | .TypeParameter a => (indexOf C (.TypeParameter a)).isNone
   | _ => false
 
+mutual
+/-- Whether a type has one of the type parameters `xs`, outside of the predicates of refinements. -/
+def mentionsIn (xs : List Id) : Ty → Bool
+  | .TypeParameter a => xs.contains a
+  | .TupleType ts => mentionsInL xs ts
+  | .SetType t | .BagType t | .RefinementType _ t _ => mentionsIn xs t
+  | .MapType k v => mentionsIn xs k || mentionsIn xs v
+  | .FunctionType ts t => mentionsInL xs ts || mentionsIn xs t
+  | .ADTType _ ts => mentionsInL xs ts
+  | .PiType ps t | .SigmaType ps t => mentionsInP xs ps || mentionsIn xs t
+  | _ => false
+def mentionsInL (xs : List Id) : List Ty → Bool
+  | [] => false
+  | t :: ts => mentionsIn xs t || mentionsInL xs ts
+def mentionsInP (xs : List Id) : List Param → Bool
+  | [] => false
+  | .Param _ t :: ps => mentionsIn xs t || mentionsInP xs ps
+end
+
+mutual
+/-- Whether a type has a type parameter, outside of the predicates of refinements. -/
+def freeTP : Ty → Bool
+  | .TypeParameter _ => true
+  | .TupleType ts | .ADTType _ ts => freeTPs ts
+  | .SetType t | .BagType t | .RefinementType _ t _ => freeTP t
+  | .MapType k v => freeTP k || freeTP v
+  | .FunctionType ts t => freeTPs ts || freeTP t
+  | .PiType ps t | .SigmaType ps t => freeTPP ps || freeTP t
+  | _ => false
+def freeTPs : List Ty → Bool
+  | [] => false
+  | t :: ts => freeTP t || freeTPs ts
+def freeTPP : List Param → Bool
+  | [] => false
+  | .Param _ t :: ps => freeTP t || freeTPP ps
+end
+
+/-! ## Functions with type parameters
+
+The certificate gives the body of a function with type parameters `xs` at the elements of the types
+`.TypeParameter a` of `xs` (`tparamElems`). At the types `us` of other elements, or at type arguments
+`us`, its entry is the kinds that `instSub C xs us` makes of these: the elements of the types that
+mention `xs` move to those of the types where `us` stand for `xs`, and `.other a` becomes the kind of
+the type that stands for `a`. -/
+
+/-- The type parameters of a function of the coverage that has some. -/
+def polyOf (C : Coverage) (f : Id) : Option (List Id) :=
+  match C.defs.lookup f with
+  | some (xs, _) => if xs.isEmpty then none else some xs
+  | none => none
+
+/-- The elements of the type parameters `xs`, if the coverage has them all. -/
+def tparamElems (C : Coverage) (xs : List Id) : Option (List Nat) :=
+  xs.mapM fun a => indexOf C (.TypeParameter a)
+
+/-- The elements that the types `us` in place of the type parameters `xs` make of `i`. -/
+noncomputable def instBag (C : Coverage) (xs : List Id) (us : List Ty) (i : Nat) : Nat :=
+  if mentionsIn xs (elemsAt C i) then bagOf C (erase (subst_type (zip_params xs us) (elemsAt C i))) else i
+
+/-- The substitution of kinds that the types `us` in place of the type parameters `xs` make. -/
+noncomputable def instSub (C : Coverage) (xs : List Id) (us : List Ty) : Encoded.KSub where
+  bag := instBag C xs us
+  elem i := .elem (instBag C xs us i)
+  other a := match ctx_type (zip_params xs us) a with
+    | some u => kindOf (K_of C) u
+    | none => .other a
+
+/-- The entry of a function with type parameters of the coverage at the types `us`. -/
+noncomputable def polyEntry (C : Coverage) (f : Id) (us : List Ty) : Option (List Kind × Kind) :=
+  match polyOf C f with
+  | some xs => match tparamElems C xs with
+    | some js => if us.length = xs.length then
+        (C.sig.sig.funs f js).map fun e => (e.1.map (instSub C xs us).kind, (instSub C xs us).kind e.2)
+      else none
+    | none => none
+  | none => none
+
+/-- Whether the body of a function with type parameters of the coverage is total. -/
+def polyTotal (C : Coverage) (f : Id) : Bool :=
+  match polyOf C f with
+  | some xs => match tparamElems C xs with
+    | some js => C.sig.sig.total f js
+    | none => false
+  | none => false
+
+/-- The entry of a function with type parameters at the elements `is`, where the coverage has none. -/
+noncomputable def polyFuns (C : Coverage) (f : Id) (is : List Nat) : Option (List Kind × Kind) :=
+  if (C.sig.sig.funs f is).isNone && (C.sig.sig.unint f is).isNone then polyEntry C f (is.map (elemsAt C))
+  else none
+
+/-- The entry of a function with type parameters at type arguments without type parameters. -/
+noncomputable def polyAt (C : Coverage) (f : Id) (tps : List Ty) : Option (List Kind × Kind) :=
+  if freeTPs tps then none else polyEntry C f (erase_all tps)
+
 /-- The signature of the coverage, with the elements of every other type, of the kinds of their
 types, where quantifiers may range over those of other type parameters, and functions without type
 parameters called at any type arguments. -/
@@ -161,24 +256,6 @@ def idx : List Id → Id → Option Nat
   | [], _ => none
   | x :: xs, a => if a = x then some 0 else (idx xs a).map (· + 1)
 
-mutual
-/-- Whether a type has one of the type parameters `xs`, outside of the predicates of refinements. -/
-def mentionsIn (xs : List Id) : Ty → Bool
-  | .TypeParameter a => xs.contains a
-  | .TupleType ts => mentionsInL xs ts
-  | .SetType t | .BagType t | .RefinementType _ t _ => mentionsIn xs t
-  | .MapType k v => mentionsIn xs k || mentionsIn xs v
-  | .FunctionType ts t => mentionsInL xs ts || mentionsIn xs t
-  | .ADTType _ ts => mentionsInL xs ts
-  | .PiType ps t | .SigmaType ps t => mentionsInP xs ps || mentionsIn xs t
-  | _ => false
-def mentionsInL (xs : List Id) : List Ty → Bool
-  | [] => false
-  | t :: ts => mentionsIn xs t || mentionsInL xs ts
-def mentionsInP (xs : List Id) : List Param → Bool
-  | [] => false
-  | .Param _ t :: ps => mentionsIn xs t || mentionsInP xs ps
-end
 
 mutual
 /-- The kind of the values of a type, where the type parameters `xs` of a sort have the kinds
