@@ -1095,7 +1095,7 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
         · next ks hks => exact .weaken (.forallQ (primKs_spec hks) hnr (ih _ _ _ _ h)) hs
         · cases h
       · simp only [Bool.and_eq_true] at h
-        exact .propAssume (ih _ _ _ _ h.1) (ih _ _ _ _ h.2)
+        exact .propAssume h.1.1 (ih _ _ _ _ h.1.2) (ih _ _ _ _ h.2)
       · simp only [Bool.and_eq_true] at h
         exact .weaken (.propNot (ih _ _ _ _ h.2)) h.1
       · simp only [Bool.and_eq_true] at h

@@ -2,6 +2,7 @@
 import Inox.Lowered.KindLike
 import Inox.Lowered.TypingClauses
 import Inox.Bridge.Translation
+import Inox.Joined.Retype
 
 /-!
 # Typing symbols as functions of the SMT values
@@ -93,41 +94,98 @@ noncomputable def typingGS (D : List Data) (O : Oracle) (Ps : Program) (K : CMap
       (TypingAt O Ps K C env k T v' ∨ OpenAt O Ps K C env k T v'))))
   | _ => .Stuck
 
+theorem OpenAt.isFn {O : Oracle} {Ps : Program} {K : CMap} {C : Codes} {env : Env} {k : LK} {T : Ty}
+    {v' : Value} (h : OpenAt O Ps K C env k T v') : isFnTy T = true :=
+  let ⟨_, _, _, hv, _⟩ := h
+  hv.1
+
 /-- What the call of a typing symbol means. With `opn`, it is `true` also of the function values whose
 typing isn't determined to fail. Without it, it is the strict meaning, which the guards of the
 arguments of a function need: the input says that a contract of its result holds only of arguments
-that are of the types of the parameters. With a type `ty`, that of the parameter of the symbol, the
-value that is the lowering of one of the type is of `ty` where the argument is: a lowering
-(`VK`) says nothing of the types that sets and maps store, which their SMT values have. -/
+that are of the types of the parameters. With a type `ty`, that of the parameter of the symbol, it
+also says that the argument with the stored types of `ty` (`retype`) has the SMT value of the
+lowering of one of the type, which is of `ty` where the argument is: a lowering (`VK`) says nothing of
+the types that sets and maps store, which their SMT values have. The codes of the function values
+inside this lowering are of those that `ct` accepts, which says which function value a code stands
+for where a dispatcher applies it. -/
 structure Mng where
   opn : Bool
   ty : Option Ty := none
+  ct : DCodes := .all
 
-/-- `v` is of the type `T`, where `ty` is `T`, if `w` is. -/
-def TyKept (D : List Data) (ty : Option Ty) (v w : Value) : Prop :=
-  ∀ A, ty = some A → HasV D w A → HasV D v A
+/-- The value `v'` of the lowered program is what the symbol with the meaning `m` holds of: the
+lowering of a value of the type `T`, or, with `opn`, of a function value of `OpenFn`. -/
+@[reducible] def Mng.Holds (m : Mng) (O : Oracle) (Ps : Program) (K : CMap) (C : Codes) (env : Env)
+    (k : LK) (T : Ty) (v' : Value) : Prop :=
+  TypingAt O Ps K C env k T v' ∨ m.opn = true ∧ OpenAt O Ps K C env k T v'
 
-theorem TyKept.rfl {D : List Data} {ty : Option Ty} {v : Value} : TyKept D ty v v := fun _ _ h => h
+/-- `Mng.Holds`, with the lowering of a value of a type `T` of values other than function values at the
+codes of `m.ct`. -/
+@[reducible] def Mng.HoldsC (m : Mng) (O : Oracle) (Ps : Program) (K : CMap) (C : Codes) (env : Env)
+    (k : LK) (T : Ty) (v' : Value) : Prop :=
+  m.Holds O Ps K C env k T v' ∧ (isFnTy T = false → TypingAtC O Ps K C m.ct env k T v')
 
-theorem TyKept.none {D : List Data} {v w : Value} : TyKept D Option.none v w := fun _ h => by cases h
+theorem holdsC_of {m : Mng} {O : Oracle} {Ps : Program} {K : CMap} {C : Codes} {env : Env}
+    {k : LK} {T : Ty} {v' : Value} (h : TypingAtC O Ps K C m.ct env k T v') :
+    m.HoldsC O Ps K C env k T v' := ⟨.inl h.at, fun _ => h⟩
+
+theorem holdsC_fn {m : Mng} {O : Oracle} {Ps : Program} {K : CMap} {C : Codes} {env : Env} {k : LK}
+    {T : Ty} {v' : Value} (hT : isFnTy T = true) (h : m.Holds O Ps K C env k T v') :
+    m.HoldsC O Ps K C env k T v' := ⟨h, fun hF => by rw [hT] at hF; cases hF⟩
+
+/-- `w` with the stored types of `ty` has the SMT value of one of `H`, which is of the type `ty` if
+this value is. -/
+def TyKept (D : List Data) (ty : Option Ty) (H : Value → Prop) (w : Value) : Prop :=
+  ∀ A, ty = some A → ∃ v, trV D v = trV D (retype D A w) ∧ H v ∧
+    (HasV D (retype D A w) A → HasV D v A)
+
+theorem holdsC_retype {D : List Data} {m : Mng} {O : Oracle} {Ps : Program} {K : CMap} {C : Codes}
+    {env : Env} {k : LK} {T : Ty} {w : Value} (A : Ty) (h : m.HoldsC O Ps K C env k T w) :
+    m.HoldsC O Ps K C env k T (retype D A w) := by
+  refine ⟨?_, fun hT => let ⟨k', hk, v, ht, hv⟩ := h.2 hT; ⟨k', hk, v, ht, vk_retype A hv⟩⟩
+  replace h := h.1
+  rcases h with ⟨k', hk, v, ht, hv⟩ | ⟨ho, k', hk, v, ht, hv⟩
+  · exact .inl ⟨k', hk, v, ht, vk_retype A hv⟩
+  · exact .inr ⟨ho, k', hk, v, ht, vk_retype A hv⟩
+
+theorem TyKept.of {D : List Data} {ty : Option Ty} {m : Mng} {O : Oracle} {Ps : Program} {K : CMap}
+    {C : Codes} {env : Env} {k : LK} {T : Ty} {w : Value} (h : m.HoldsC O Ps K C env k T w) :
+    TyKept D ty (m.HoldsC O Ps K C env k T) w :=
+  fun A _ => ⟨_, rfl, holdsC_retype A h, id⟩
+
+/-- What the symbol with the meaning `m` says of a value that it holds of. -/
+theorem holds_self {D : List Data} {ty : Option Ty} {m : Mng} {O : Oracle} {Ps : Program} {K : CMap}
+    {C : Codes} {env : Env} {k : LK} {T : Ty} {w : Value} (h : m.HoldsC O Ps K C env k T w) :
+    ∃ v', trV D v' = trV D w ∧ m.Holds O Ps K C env k T v' ∧ TyKept D ty (m.HoldsC O Ps K C env k T) w :=
+  ⟨w, rfl, h.1, .of h⟩
+
+/-- `TyKept` at values with one SMT value. -/
+theorem TyKept.congr {D : List Data} {ty : Option Ty} {H : Value → Prop} {v w : Value}
+    (e : trV D v = trV D w) (hv : ∀ A, ty = some A → HasV D v A) (hw : ∀ A, ty = some A → HasV D w A)
+    (h : TyKept D ty H v) : TyKept D ty H w := fun A hA => by
+  obtain ⟨u, h1, h2, h3⟩ := h A hA
+  refine ⟨u, ?_, h2, fun _ => h3 (hasV_retype_self (hv A hA))⟩
+  rw [h1, trV_retype (hv A hA), trV_retype (hw A hA), e]
+
+theorem TyKept.none {D : List Data} {H : Value → Prop} {w : Value} : TyKept D Option.none H w :=
+  fun _ h => by cases h
 
 open Classical in
 /-- `typingGS` with a choice of its meaning (`Mng`). -/
 noncomputable def typingGB (opn : Mng) (D : List Data) (O : Oracle) (Ps : Program) (K : CMap)
     (C : Codes) (env : Env) (k : LK) (T : Ty) : List Value → Result Value
   | [w] => .Ok (.BoolV (decide (∃ v', trV D v' = trV D w ∧
-      (TypingAt O Ps K C env k T v' ∨ opn.opn = true ∧ OpenAt O Ps K C env k T v') ∧
-        TyKept D opn.ty v' w)))
+      opn.Holds O Ps K C env k T v' ∧ TyKept D opn.ty (opn.HoldsC O Ps K C env k T) w)))
   | _ => .Stuck
 
 theorem typingGB_open {D : List Data} {O : Oracle} {Ps : Program} {K : CMap} {C : Codes} {env : Env}
-    {k : LK} {T : Ty} : typingGB ⟨true, none⟩ D O Ps K C env k T = typingGS D O Ps K C env k T := by
+    {k : LK} {T : Ty} : typingGB ⟨true, none, .all⟩ D O Ps K C env k T = typingGS D O Ps K C env k T := by
   funext vs
   match vs with
   | [_] =>
     unfold typingGB typingGS
     exact congrArg (fun b => Result.Ok (Value.BoolV b)) (decide_eq_decide.mpr (by
-      simp only [true_and, TyKept, reduceCtorEq, false_implies, implies_true, and_true]))
+      simp only [Mng.Holds, true_and, TyKept, reduceCtorEq, false_implies, implies_true, and_true]))
   | [] | _ :: _ :: _ => rfl
 
 /-- The two meanings of a typing symbol are the same at types of values other than function
@@ -142,7 +200,7 @@ theorem typingGB_eq {opn : Mng} {D : List Data} {O : Oracle} {Ps : Program} {K :
   | [_] =>
     unfold typingGB typingGS
     exact congrArg (fun b => Result.Ok (Value.BoolV b)) (decide_eq_decide.mpr (by
-      simp only [hn, and_false, TyKept, hty, reduceCtorEq, false_implies, implies_true, and_true]))
+      simp only [Mng.Holds, hn, and_false, TyKept, hty, reduceCtorEq, false_implies, implies_true, and_true]))
   | [] | _ :: _ :: _ => rfl
 
 /-- A graph that answers a typing symbol by `typingGB` answers it as `GraphTy` asks. -/
@@ -169,9 +227,8 @@ theorem graphTy_typingGB {opn : Mng} {G : Graph} {D : List Data} {O : Oracle} {P
   have h2 : HasV D w' A := by cases hvs' with | cons h _ => exact h
   refine congrArg (fun b => trV D (Value.BoolV b)) (decide_eq_decide.mpr (exists_congr fun v' => ?_))
   rw [e]
-  refine and_congr_right fun _ => and_congr_right fun _ => ?_
-  exact ⟨fun h B hB _ => by cases hA B hB; exact h _ hB h1, fun h B hB _ => by
-    cases hA B hB; exact h _ hB h2⟩
+  refine and_congr_right fun _ => and_congr_right fun _ => ⟨.congr e ?_ ?_, .congr e.symm ?_ ?_⟩ <;>
+    intro B hB <;> cases hA B hB <;> assumption
 
 /-- A graph that answers a typing symbol by `typingGS` answers it as `GraphTy` asks. -/
 theorem graphTy_typingGS {G : Graph} {D : List Data} {O : Oracle} {Ps : Program}
@@ -188,8 +245,7 @@ theorem typingGB_true {opn : Mng} {D : List Data} {O : Oracle} {Ps : Program} {K
     {C : Codes} {env : Env} {k : LK} {T : Ty} {w : Value}
     (h : typingGB opn D O Ps K C env k T [w] = .Ok (.BoolV true)) :
     ∃ v', trV D v' = trV D w ∧
-      (TypingAt O Ps K C env k T v' ∨ opn.opn = true ∧ OpenAt O Ps K C env k T v') ∧
-        TyKept D opn.ty v' w := by
+      opn.Holds O Ps K C env k T v' ∧ TyKept D opn.ty (opn.HoldsC O Ps K C env k T) w := by
   unfold typingGB at h
   simp only [Result.Ok.injEq, Value.BoolV.injEq] at h
   exact of_decide_eq_true h
@@ -198,13 +254,14 @@ open Classical in
 /-- The call of a typing symbol with either meaning is `true` at the lowering of a value of the
 type. -/
 theorem typingGB_of {opn : Mng} {D : List Data} {O : Oracle} {Ps : Program} {K : CMap}
-    {C : Codes} {env : Env} {k : LK} {T : Ty} {v' : Value} (h : TypingAt O Ps K C env k T v') :
+    {C : Codes} {env : Env} {k : LK} {T : Ty} {v' : Value}
+    (h : TypingAtC O Ps K C opn.ct env k T v') :
     typingGB opn D O Ps K C env k T [v'] = .Ok (.BoolV true) := by
   unfold typingGB
   exact congrArg (fun b => Result.Ok (Value.BoolV b))
     (decide_eq_true (show ∃ u', trV D u' = trV D v' ∧
-      (TypingAt O Ps K C env k T u' ∨ opn.opn = true ∧ OpenAt O Ps K C env k T u') ∧
-        TyKept D opn.ty u' v' from ⟨v', rfl, .inl h, .rfl⟩))
+      opn.Holds O Ps K C env k T u' ∧ TyKept D opn.ty (opn.HoldsC O Ps K C env k T) v'
+        from ⟨v', rfl, .inl h.at, .of (holdsC_of h)⟩))
 
 open Classical in
 /-- Where the call of a typing symbol is `true`, a value of the same SMT value is the lowering of
@@ -266,8 +323,8 @@ theorem typingGB_of_open {opn : Mng} {D : List Data} {O : Oracle} {Ps : Program}
   unfold typingGB
   exact congrArg (fun b => Result.Ok (Value.BoolV b))
     (decide_eq_true (show ∃ u', trV D u' = trV D v' ∧
-      (TypingAt O Ps K C env k T u' ∨ opn.opn = true ∧ OpenAt O Ps K C env k T u') ∧
-        TyKept D opn.ty u' v' from ⟨v', rfl, .inr ⟨ho, h⟩, .rfl⟩))
+      opn.Holds O Ps K C env k T u' ∧ TyKept D opn.ty (opn.HoldsC O Ps K C env k T) v'
+        from ⟨v', rfl, .inr ⟨ho, h⟩, .of (holdsC_fn h.isFn (.inr ⟨ho, h⟩))⟩))
 
 open Classical in
 /-- Where the call of a typing symbol is `true` with one of its meanings, it is with that of
@@ -303,6 +360,18 @@ theorem typingGB_noFn {opn : Mng} {D : List Data} {O : Oracle} {Ps : Program} {K
   · exact ⟨v', he, k', hk, v, ht, hv⟩
   · rw [ht.1] at hT; cases hT
 
+/-- `typingGB_noFn` for a symbol whose meaning names the type `A` of its parameter: an argument with
+the stored types of `A` has the SMT value of the lowering of a value of the type, which is of `A`
+where the argument is. -/
+theorem typingGB_retype {opn : Mng} {D : List Data} {O : Oracle} {Ps : Program} {K : CMap}
+    {C : Codes} {env : Env} {k : LK} {T A : Ty} {w : Value} (hT : isFnTy T = false)
+    (hA : opn.ty = some A) (h : typingGB opn D O Ps K C env k T [w] = .Ok (.BoolV true)) :
+    ∃ v', trV D v' = trV D (retype D A w) ∧ (HasV D (retype D A w) A → HasV D v' A) ∧
+      TypingAtC O Ps K C opn.ct env k T v' := by
+  obtain ⟨-, -, -, hs⟩ := typingGB_true h
+  obtain ⟨v', he, hv, hH⟩ := hs A hA
+  exact ⟨v', he, hH, hv.2 hT⟩
+
 /-- `typingGB_noFn` for a symbol whose meaning says that the value it finds is of the type `A` of its
 parameter. -/
 theorem typingGB_typed {opn : Mng} {D : List Data} {O : Oracle} {Ps : Program} {K : CMap}
@@ -310,10 +379,9 @@ theorem typingGB_typed {opn : Mng} {D : List Data} {O : Oracle} {Ps : Program} {
     (hA : opn.ty = some A) (hw : HasV D w A)
     (h : typingGB opn D O Ps K C env k T [w] = .Ok (.BoolV true)) :
     ∃ v', trV D v' = trV D w ∧ HasV D v' A ∧
-      ∃ k', k.like k' = true ∧ ∃ v, LTyped O Ps K C env k' T v v' := by
-  obtain ⟨v', he, ⟨k', hk, v, ht, hv⟩ | ⟨-, k', hk, v, ht, hv⟩, hs⟩ := typingGB_true h
-  · exact ⟨v', he, hs A hA hw, k', hk, v, ht, hv⟩
-  · rw [ht.1] at hT; cases hT
+      TypingAtC O Ps K C opn.ct env k T v' := by
+  obtain ⟨v', he, hv, ht⟩ := typingGB_retype hT hA h
+  exact ⟨v', he.trans (trV_retype hw), hv (hasV_retype_self hw), ht⟩
 
 /-- Where the SMT values of a type of values other than function values are those of one value each
 (`trV` is injective on them), `typingGS` is `typingG`. -/

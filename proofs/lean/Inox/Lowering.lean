@@ -399,11 +399,17 @@ def keyed : Sexp → Option (Sexp × Sexp × List Sexp)
 
 /-- The calls of the typing symbols (`typingFnName`) of the variables `bs` of a quantifier whose
 sorts are refined somewhere, such as `(! Int :var y :restrict (> y 0))` or
-`(List (! Int :var y :restrict (> y 0)))`: the quantifier is over the values of these types only,
-as Inox means it, and its body is guarded by them. -/
+`(List (! Int :var y :restrict (> y 0)))`, or have tuples, sets or maps in them but no function
+values, such as `(Set Int)`: the quantifier is over the values of these types only, as Inox means
+it, and its body is guarded by them. Not every value of the sort of such a type is the lowering of
+one of the type, such as a set of elements of a refined type, so that the link reads the guard as
+the typing of the type (`Inox.Joined.Link.tys`). The parameters of function types are left
+unguarded: the link reads them by the codes that the dispatcher of their type applies. -/
 def typingGuard (bs : List (String × Sexp)) : Option Sexp :=
+  let guarded (s : Sexp) : Bool := (atomsS s).any (· == ":restrict") ||
+    (!(atomsS s).any (· == "->") && (atomsS s).any fun a => a == "Tuple" || a == "Set" || a == "Array")
   match bs.filterMap fun (x, s) =>
-      if (atomsS s).contains ":restrict" then some (app (typingFnName s) [.atom x]) else none with
+      if guarded s then some (app (typingFnName s) [.atom x]) else none with
   | [] => none
   | [g] => some g
   | gs => some (app "and" gs)
@@ -787,9 +793,18 @@ partial def binds : Sexp → Bool
   | .expr items => items.any binds
   | .atom _ => false
 
+/-- The meaning `r` of a marker of the expression `e` mentions a variable that is neither one of `e` nor
+of those that `meanings` defines: one that the template picks, such as the element and the rest that
+the typing of the values of a set without refinements takes the set apart into. -/
+partial def picks (e : Sexp) (meanings : List (Sexp × Sexp)) (r : Sexp) : Bool :=
+  match r with
+  | .atom a => (t.source a "variable").isSome && (meanings.lookup r).isNone && !mentionsAtom a e
+  | .expr items => items.any (picks e meanings)
+
 /-- What the checker in Lean states of the expression of a lowered source of kind `expression`,
 which an instance of `expression` kind asserts: the expression, with the meanings that the source
-gives to its markers in place of the markers, and those of its local symbols that have no marker
+gives to its markers in place of the markers, but for the typings whose meanings pick variables
+(`picks`), which are the calls of their typing symbols, and those of its local symbols that have no marker
 left and bind no variable in place of these symbols, the typings of the elements of domains of
 refinements of the integers and the Booleans as their predicates (`domainTypings`), its unused
 bindings evaluated (`unusedLets`),
@@ -800,7 +815,9 @@ meanings of the markers, which only the Scala checker checks against the clauses
 template. -/
 def statement : Source → Option Sexp
   | .expression e meanings =>
-    let terms := meanings.filter fun (l, _) => match l with | .expr _ => true | _ => false
+    let terms := meanings.filter fun (l, r) => match l with
+      | .expr _ => !(t.hasMarker l && t.picks e meanings r)
+      | _ => false
     -- the local symbols whose meanings have no marker left and bind no variable, such as the
     -- components of a value that the meaning of its typing names, stand for their meanings: the
     -- statement is about the parameters of the source only

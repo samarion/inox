@@ -1,5 +1,4 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.CongrTcv
 import Inox.Joined.CollLow
 import Inox.Joined.ContractDefs
 import Inox.Joined.DomainContracts
@@ -50,15 +49,16 @@ theorem sameO_fo_oracle {O' : Oracle} {T : Ty}
     (hT : foTy (pSs P) (foSorts (pCs P) (pSs P)) T = true) {a b : Value} (h : SameO O P T a b) :
     SameO O' P T a b := by
   have hc := sameW_fo (Ws := (· = O)) rfl hT h
-  have ha := tr_valTy (sameO_self h).1
-  have hb := tr_valTy (sameO_self h).2
-  exact sameO_tr (.perm hT ha hb hc) (.perm hT hb ha hc.symm) (.perm hT ha ha rfl) (.perm hT hb hb rfl)
+  have ha := tcv_valTy (sameO_self h).1
+  have hb := tcv_valTy (sameO_self h).2
+  exact sameO_tr (.perm hT ha hb hc) (.perm hT hb ha hc.symm)
+    (tcv_oracle (sameO_self h).1) (tcv_oracle (sameO_self h).2)
 
 /-- Values of type-checked closures are of their own class, with every oracle. -/
 theorem relTs_tcvl {O' : Oracle} : ∀ {Ts : List Ty} {xs : List Value}, TCVL O P Ts xs →
     RelTs (SameO O' P) Ts xs xs
   | _, _, .nil => trivial
-  | _, _, .cons h t => ⟨sameO_refl (tcv_tr (tcv_oracle h)), relTs_tcvl t⟩
+  | _, _, .cons h t => ⟨sameO_refl (tcv_oracle h), relTs_tcvl t⟩
 
 mutual
 /-- The types whose predicates type check in `Γ`, and that have refinements at the top, in the
@@ -134,14 +134,14 @@ include hGT
 /-- A predicate that type checks, and holds in an environment with `openAns`, evaluates to
 `true` there. -/
 theorem evals_of_open {Γ : List (Id × Ty)} {p : Expr} {E : List Binding}
-    (hp : tcE (pCs P) (pSs P) GT [] Γ p = some .BooleanType) (hE : TEnv (openO O) P Γ E E)
+    (hp : tcE (pCs P) (pSs P) GT [] Γ p = some .BooleanType) (hE : TEnv (· = openO O) P Γ E E)
     (h : openAns O (.holds P (.Env [] E) p) = true) : Evals (openO O) P E p := by
   have h := open_holds hTW h
   simp only [Oracle.rhsWith, decide_eq_true_eq, Bool.and_eq_true] at h
   obtain ⟨n, v, hv, hh⟩ := h
   rw [Inox.QEquiv.eval_with_eq] at hv
   have hR := runs_withAnswers (P := P) hO (openAns_consistent hTW)
-  obtain ⟨N, w, hw, -⟩ := tr_congr hR.rest hR.mono n GT hGT [] _ p _ [] _ _ hp hE tyAgree_nil _ hv
+  obtain ⟨N, w, hw, -⟩ := tr_congr (Ws := (· = openO O)) rfl hR.rest hR.mono n GT hGT [] _ p _ [] _ _ hp hE tyAgree_nil _ hv
   obtain ⟨-, hb⟩ := tr_scalar hw (.inr (.inl rfl))
   cases v <;> simp [baseV] at hb
   simp only [value_holds_with] at hh
@@ -159,14 +159,14 @@ theorem open_of_evals {p : Expr} {E : List Binding} (h : Evals (openO O) P E p) 
 
 /-- A predicate that type checks holds where it evaluates to `true`. -/
 theorem holds_iff_evals {Γ : List (Id × Ty)} {p : Expr} {E : List Binding}
-    (hp : tcE (pCs P) (pSs P) GT [] Γ p = some .BooleanType) (hE : TEnv O P Γ E E) :
+    (hp : tcE (pCs P) (pSs P) GT [] Γ p = some .BooleanType) (hE : TEnv (· = O) P Γ E E) :
     O.holds P (.Env [] E) p = true ↔ Evals O P E p := by
   constructor
   · intro h
     rw [(hTW.so hO).holds _ _ _ (hTW.wf (q := .holds _ _ _) h)] at h
     simp only [decide_eq_true_eq, Bool.and_eq_true] at h
     obtain ⟨n, v, hv, hh⟩ := h
-    obtain ⟨N, w, hw, -⟩ := tr_congr hO.toSoundRest (callMono_of_sound hO) n GT hGT [] _ p _ []
+    obtain ⟨N, w, hw, -⟩ := tr_congr (Ws := (· = O)) rfl hO.toSoundRest (callMono_of_sound hO) n GT hGT [] _ p _ []
       _ _ hp hE tyAgree_nil _ hv
     obtain ⟨-, hb⟩ := tr_scalar hw (.inr (.inl rfl))
     cases v <;> simp [baseV] at hb
@@ -186,11 +186,11 @@ theorem open_env : ∀ (T : Ty) {Γ : List (Id × Ty)}, PredEnvOk P GT Γ T → 
     have h := open_type hTW h
     refine open_of_rhs hTW ?_
     simp only [Oracle.rhsWith, Bool.and_eq_true, env_bind] at h ⊢
-    have hv := tcv_tr (tcv_oracle (O' := openO O) (tcv_of_open hO hTW hT.2.2 h.1))
+    have hv := tcv_oracle (O' := openO O) (tcv_of_open hO hTW hT.2.2 h.1)
     have hE' := cenv_cons hE x (sameO_refl hv)
     exact ⟨open_env B hT.1 hE h.1, open_of_evals hO hTW
       ((evals_cenv (runs_withAnswers hO (openAns_consistent hTW)) hGT hT.2.1 hE').1
-        (evals_of_open hO hTW hGT hT.2.1 (cenv_self hE').1 h.2))⟩
+        (evals_of_open hO hTW hGT hT.2.1 (cenv_self hE').1.tenvq h.2))⟩
   | .TupleType Ts, Γ, hT, E1, E2, v, hE, h => by
     simp only [PredEnvOk] at hT
     have h := open_type hTW h
@@ -255,7 +255,7 @@ theorem open_envS : ∀ (ps : List Param) (U : Ty) {Γ : List (Id × Ty)}, PredE
     | nil => simp only [Oracle.rhsWith] at h; cases h
     | cons v vs =>
       simp only [Oracle.rhsWith, Bool.and_eq_true, env_bind] at h ⊢
-      have hv := tcv_tr (tcv_oracle (O' := openO O) (tcv_of_open hO hTW hT.2.1 h.1))
+      have hv := tcv_oracle (O' := openO O) (tcv_of_open hO hTW hT.2.1 h.1)
       exact ⟨open_env T hT.1 hE h.1,
         open_envS ps U hT.2.2 hU (cenv_cons hE x (sameO_refl hv)) h.2⟩
 end
@@ -277,7 +277,7 @@ theorem open_envP : ∀ (ps : List Param) {Γ : List (Id × Ty)}, PredEnvOkP P G
     | nil => simp only [Oracle.rhsWith] at h; cases h
     | cons v vs =>
       simp only [Oracle.rhsWith, Bool.and_eq_true, env_bind] at h ⊢
-      have hv := tcv_tr (tcv_oracle (O' := openO O) (tcv_of_open hO hTW hT.2.1 h.1))
+      have hv := tcv_oracle (O' := openO O) (tcv_of_open hO hTW hT.2.1 h.1)
       exact ⟨open_env hO hTW hGT T hT.1 hE h.1,
         open_envP ps hT.2.2 (cenv_cons hE x (sameO_refl hv)) h.2⟩
 
@@ -287,10 +287,12 @@ end Open
 
 /-- What the results at arguments of the erased parameter types `As` are of, for a function value
 that isn't known to be of the erased type: the erased type `U` of its results is one that they are
-known to be of, unless the parameters have no refinements. -/
+known to be of, unless the parameters have no refinements. The parameters and the results are of types
+whose values evaluation tells apart, so that the function value is congruent. -/
 def RawRes (P : Program) (As : List Ty) (U : Ty) : Prop :=
-  erase_all As = As ∧ rawFn (pCs P) (pSs P) (erase U) = true ∨
-    rawTy (pCs P) (pSs P) (erase U) = true
+  (congTys (pCs P) (pSs P) (erase_all As) = true ∧ congTy (pCs P) (pSs P) (erase U) = true) ∧
+    (erase_all As = As ∧ rawFn (pCs P) (pSs P) (erase U) = true ∨
+      rawTy (pCs P) (pSs P) (erase U) = true)
 
 mutual
 /-- The types whose contracts say the same of all values of one class at the erased type
@@ -360,7 +362,7 @@ theorem cenv_bind {Γ : List (Id × Ty)} {E1 E2 : List Binding} (h : CEnv O P Γ
     · rename_i bs1 hbs
       cases hb
       simp only [param_ids, param_types, List.zip_cons_cons, List.cons_append, append_env]
-      exact cenv_cons (cenv_bind h hvs hbs) x (sameO_refl (tcv_tr hv))
+      exact cenv_cons (cenv_bind h hvs hbs) x (sameO_refl hv)
     all_goals cases hb
 
 /-- The components of tuples of one class are of one class. -/
@@ -480,6 +482,8 @@ theorem raw_csame (hP : totalFns P = true) : ∀ (T : Ty), rawFn (pCs P) (pSs P)
       O.has_type P (.Env [] E1) u T = true → O.has_type P (.Env [] E2) v T = true
   | .FunctionType As U, hT, hE, E1, E2, u, v, hS, htv, hu => by
     simp only [rawFn, Bool.and_eq_true] at hT
+    obtain ⟨⟨⟨hT1, hcA⟩, hcU⟩, hT2⟩ := hT
+    replace hT := And.intro hT1 hT2
     simp only [erase, Ty.FunctionType.injEq] at hE
     obtain ⟨_, _, _, _, -, hfu, htu, -⟩ := (has_type_fn hO hTW).mp hu
     have ht : ∀ {vs}, openAns O (.have_types P (.Env [] E2) vs As) = true →
@@ -498,7 +502,7 @@ theorem raw_csame (hP : totalFns P = true) : ∀ (T : Ty), rawFn (pCs P) (pSs P)
         exact raw_csame hP U hT.2 hE.2 (hr hP) (apply_with_tcv hO qa htv (hvs ho) ha)
           (fn_result hTW hqa' hfu ha' (opens_erased_env hO hTW hE.1 _ _ ho))
     exact fn_intro hO hTW (admittedFn_of_tcv hO hTW (by rw [hE.1, hE.2]; exact htv)
-      (hTW.detC _ _ (placeholder_congruent_of_tcv O _ htv))) (by rw [hE.1, hE.2]; exact h2) h2
+      (congruent_of_congTy hO hTW htv hT.1 hE.1 hcA hcU)) (by rw [hE.1, hE.2]; exact h2) h2
       fun _ qa hqa vs ho => terminates_csame hO hTW hS (hvs ho) (ht ho) hqa
   | .TupleType Ts, hT, hE, E1, E2, u, v, hS, htv, hu => by
     simp only [rawFn] at hT
@@ -559,9 +563,9 @@ theorem has_type_csame : ∀ (T : Ty) {er opn both same : Bool} {Γ : List (Id �
     have hE' := cenv_cons hE x hc
     have hself := cenv_self hE'
     simp only [env_bind] at hu ⊢
-    exact (holds_iff_evals hO hTW hGT hT.2.1 hself.2).2
+    exact (holds_iff_evals hO hTW hGT hT.2.1 hself.2.tenvq).2
       ((evals_cenv (runs_of_sound hO hTW) hGT hT.2.1 hE').1
-        ((holds_iff_evals hO hTW hGT hT.2.1 hself.1).1 hu.2))
+        ((holds_iff_evals hO hTW hGT hT.2.1 hself.1.tenvq).1 hu.2))
   | .TupleType Ts, er, opn, both, same, Γ, hT, hb, hbo, het, E1, E2, u, v, hs, hE, hEM, hM, hS,
       htv, hu, hv => by
     simp only [CtOk] at hT
@@ -590,9 +594,9 @@ theorem has_type_csame : ∀ (T : Ty) {er opn both same : Bool} {Γ : List (Id �
     obtain ⟨_, _, _, _, -, hfu, htu, -⟩ := (has_type_fn hO hTW).mp hu
     -- the results of `v` at arguments of the erased types, where it is of the erased type
     have hv1 : er = true → O.function_has_type P (.Env [] E2) v (erase_all As) (erase U) = true ∧
-        O.function_terminates P (.Env [] E2) v (erase_all As) = true := fun h => by
-      obtain ⟨_, _, _, _, -, hf, ht, -⟩ := (has_type_fn hO hTW).mp (hv h)
-      exact ⟨hf, ht⟩
+        O.function_terminates P (.Env [] E2) v (erase_all As) = true ∧ O.congruent P v = true := fun h => by
+      obtain ⟨_, _, _, _, -, hf, ht, hcg, -⟩ := (has_type_fn hO hTW).mp (hv h)
+      exact ⟨hf, ht, hcg⟩
     have hopen : ∀ {vs}, openAns O (.have_types P (.Env [] E2) vs As) = true →
         openAns O (.have_types P (.Env [] E1) vs As) = true := fun h =>
       hAs.elim (fun h' => by rw [hs h']; exact h)
@@ -600,8 +604,13 @@ theorem has_type_csame : ∀ (T : Ty) {er opn both same : Bool} {Γ : List (Id �
     have htu' : ∀ {vs}, openAns O (.have_types P (.Env [] E2) vs As) = true → totalFns P = true →
         ∃ n r, apply_with O O.answer P true n u vs = .Ok r := fun ho hP =>
       fn_terminates_open hTW hTW.consistentC hP htu (hopen ho)
-    refine fn_intro hO hTW (admittedFn_of_tcv hO hTW htv
-      (hTW.detC _ _ (placeholder_congruent_of_tcv O _ htv))) (fun qa hqa vs n r ho ha => ?_) (fun qa hqa vs n r ho ha => ?_)
+    have hcg : O.congruent P v = true := by
+      cases er with
+      | true => exact (hv1 rfl).2.2
+      | false =>
+        have hc := (hR.resolve_left (by simp)).1
+        exact congruent_of_congTy hO hTW htv hAt (erase_all_erase_all _) hc.1 hc.2
+    refine fn_intro hO hTW (admittedFn_of_tcv hO hTW htv hcg) (fun qa hqa vs n r ho ha => ?_) (fun qa hqa vs n r ho ha => ?_)
       fun hP qa hqa vs ho => terminates_csame hO hTW (hS (hb hP)) (tcvl_of_open hO hTW hAt ho)
         (htu' ho hP) hqa
     · cases er with
@@ -612,7 +621,7 @@ theorem has_type_csame : ∀ (T : Ty) {er opn both same : Bool} {Γ : List (Id �
           have := tcvl_of_open hO hTW (by rw [erase_all_erase_all]; exact hAt) ho
           rwa [erase_all_erase_all] at this
         have hrt := apply_with_tcv hO qa htv hvt ha
-        rcases hR with h | ⟨he, hR⟩ | hR
+        rcases hR with h | ⟨-, ⟨he, hR⟩ | hR⟩
         · cases h
         · have ho' := ho
           rw [he] at ho'
@@ -636,9 +645,9 @@ theorem has_type_csame : ∀ (T : Ty) {er opn both same : Bool} {Γ : List (Id �
     obtain ⟨_, _, _, _, -, hfu, htu, -⟩ := (has_type_pi hO hTW).mp hu
     have he : erase_params ps = erase_all (param_types ps) := Inox.QEquiv.erase_params_eq_all ps
     have hv1 : er = true → O.function_has_type P (.Env [] E2) v (erase_params ps) (erase U) = true ∧
-        O.function_terminates P (.Env [] E2) v (erase_params ps) = true := fun h => by
-      obtain ⟨_, _, _, _, -, hf, ht, -⟩ := (has_type_fn hO hTW).mp (hv h)
-      exact ⟨hf, ht⟩
+        O.function_terminates P (.Env [] E2) v (erase_params ps) = true ∧ O.congruent P v = true := fun h => by
+      obtain ⟨_, _, _, _, -, hf, ht, hcg, -⟩ := (has_type_fn hO hTW).mp (hv h)
+      exact ⟨hf, ht, hcg⟩
     have env : ∀ {E1 E2 : List Binding} {r : Value}, O.has_type P (.Env [] E1) r (erase U) = true →
         O.has_type P (.Env [] E2) r (erase U) = true := fun {E1 E2 r} h =>
       (hTW.respecting _ _ (sq_erased (erase_erase U) E1 E2 r)).symm.trans h
@@ -651,8 +660,14 @@ theorem has_type_csame : ∀ (T : Ty) {er opn both same : Bool} {Γ : List (Id �
       pi_terminates_open hTW hTW.consistentC hP htu (hopen ho)
     have hvP : ∀ {vs}, openAns O (.params_have_types P (.Env [] E2) vs ps) = true →
         TCVL O P (erase_params ps) vs := fun ho => tcvl_of_openP hO hTW hAt ho
-    refine pi_intro hO hTW (admittedFn_of_tcv hO hTW htv
-      (hTW.detC _ _ (placeholder_congruent_of_tcv O _ htv))) (fun qa hqa vs n r bs hbs ho ha => ?_)
+    have hcg : O.congruent P v = true := by
+      cases er with
+      | true => exact (hv1 rfl).2.2
+      | false =>
+        have hc := (hR.resolve_left (by simp)).1
+        rw [← he] at hc
+        exact congruent_of_congTy hO hTW htv hAt (erase_all_erase_params _) hc.1 hc.2
+    refine pi_intro hO hTW (admittedFn_of_tcv hO hTW htv hcg) (fun qa hqa vs n r bs hbs ho ha => ?_)
       (fun qa hqa vs n r bs hbs ho ha => ?_)
       fun hP qa hqa vs ho => terminates_csame hO hTW (hS (hb hP)) (hvP ho) (htu' ho hP) hqa
     · cases er with
@@ -663,7 +678,7 @@ theorem has_type_csame : ∀ (T : Ty) {er opn both same : Bool} {Γ : List (Id �
           have := tcvl_of_open hO hTW (by rw [erase_all_erase_params]; exact hAt) ho
           rwa [erase_all_erase_params] at this
         have hrt := apply_with_tcv hO qa htv hvt ha
-        rcases hR with h | ⟨he', hR⟩ | hR
+        rcases hR with h | ⟨-, ⟨he', hR⟩ | hR⟩
         · cases h
         · have ho' := open_params_erased hO hTW he' E2 E2 (by rw [← he', ← he]; exact ho)
           obtain ⟨qa', m, r', hqa', ha', -, hr⟩ := results_csame hO hTW hM (fun h => hS (hb h)) hw

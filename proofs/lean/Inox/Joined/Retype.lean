@@ -280,6 +280,54 @@ section
 variable [FunTyping] [FunCodes]
 
 mutual
+/-- A value of the type `A` is one with the stored types of `A`. -/
+theorem hasV_retype_self : ∀ {A : Ty} {w : Value}, HasV D w A → HasV D (retype D A w) A
+  | A, .TupleV xs, h => by
+    cases A <;> simp only [HasV] at h
+    simp only [retype, HasV]
+    exact ⟨h.1, hasVs_retype_self h.2⟩
+  | A, .SetV B xs, h => by
+    cases A <;> simp only [HasV] at h
+    obtain ⟨-, hF, hx⟩ := h
+    simp only [retype, HasV]
+    exact ⟨erase_frag hF.1, hF, hasVall_retype_self hx⟩
+  | A, .MapV B E es d, h => by
+    cases A <;> simp only [HasV] at h
+    obtain ⟨-, -, hA, hB, hE, hd, he⟩ := h
+    simp only [retype, HasV]
+    exact ⟨erase_frag hA, erase_frag hB, hA, hB, hE, hasV_retype_self hd, hasEs_retype_self he⟩
+  | A, .ADTV c tps xs, h => by
+    cases A <;> try (simp only [HasV] at h)
+    rename_i s args
+    cases args <;> simp only [HasV] at h
+    obtain ⟨-, d, i, fs, hc, hs, hx⟩ := h
+    simp only [retype, hc, HasV, true_and]
+    exact ⟨d, i, fs, rfl, hs, hasVs_retype_self hx⟩
+  | A, .IntV _, h | A, .BoolV _, h | A, .RealV _ _, h | A, .BVV _ _ _, h | A, .StringV _, h
+  | A, .CharV _, h | A, .UnitV, h | A, .FPV _ _ _, h | A, .RoundingModeV _, h | A, .GenericV _ _, h
+  | A, .BagV _ _, h | A, .ClosureV _ _ _, h | A, .PropV _ _, h => by
+    unfold retype; split <;> first | exact h | (rename_i h; cases h)
+theorem hasVs_retype_self : ∀ {Ts : List Ty} {xs : List Value}, HasVs D xs Ts →
+    HasVs D (retypes D Ts xs) Ts
+  | [], [], _ => by simp only [retypes, HasVs]
+  | _ :: _, _ :: _, h => by
+    simp only [retypes, HasVs]; exact ⟨hasV_retype_self h.1, hasVs_retype_self h.2⟩
+  | [], _ :: _, h | _ :: _, [], h => h.elim
+theorem hasVall_retype_self : ∀ {A : Ty} {xs : List Value}, HasVall D xs A →
+    HasVall D (retypeAll D A xs) A
+  | _, [], _ => by simp only [retypeAll, HasVall]
+  | _, _ :: _, h => by
+    simp only [retypeAll, HasVall]; exact ⟨hasV_retype_self h.1, hasVall_retype_self h.2⟩
+theorem hasEs_retype_self : ∀ {A B : Ty} {es : List MapEntry}, HasEs D es A B →
+    HasEs D (retypeEs D A B es) A B
+  | _, _, [], _ => by simp only [retypeEs, HasEs]
+  | _, _, .MapEntry _ _ :: _, h => by
+    simp only [HasEs] at h
+    simp only [retypeEs, HasEs]
+    exact ⟨hasV_retype_self h.1, hasV_retype_self h.2.1, hasEs_retype_self h.2.2⟩
+end
+
+mutual
 /-- A value of the type `A` keeps its SMT value. -/
 theorem trV_retype : ∀ {A : Ty} {w : Value}, HasV D w A → trV D (retype D A w) = trV D w
   | A, .TupleV xs, h => by

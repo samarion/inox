@@ -170,15 +170,14 @@ theorem fo_csame (hr : C.Plain) (hK : ∀ c tps d tps' c', K c tps = some c' →
     {k : LK} {U : Ty} {x y a b : Value} (hk : foK G k = true) (hT : FoTy P U)
     (hx : TCV O P U x) (hy : TCV O P U y) (h1 : VK K C k x a CT) (h2 : VK K C k y b CT')
     (hc : canonD a = canonD b) : CSame O P U x y := by
-  have vx := tr_valTy (tcv_tr hx)
-  have vy := tr_valTy (tcv_tr hy)
+  have vx := tcv_valTy hx
+  have vy := tcv_valTy hy
   have h := (vk_canonD hr hK hG hk h1 h2 (foV_of_fo hT vx) (foV_of_fo hT vy)).mpr hc
-  exact .step ⟨fun _ _ => tcv_tr (tcv_oracle hx), fun _ _ => tcv_tr (tcv_oracle hy),
-    .inl fun _ _ => ⟨.perm hT vx vy h, .perm hT vy vx h.symm⟩⟩
+  exact .step ⟨selfT_of_tcv hx, selfT_of_tcv hy, .inl ⟨none, leafOks_none, .perm hT vx vy h, .perm hT vy vx h.symm⟩⟩
 
 theorem keyTy_prim {K : Ty} {v : Value} (h : keyTy K = true) (hv : TCV O P K v) :
     eq_prim v = true := by
-  have h1 := tr_valTy (tcv_tr hv)
+  have h1 := tcv_valTy hv
   cases K <;> simp only [keyTy, Bool.false_eq_true] at h <;> cases v <;>
     first | rfl | simp only [valTy, baseV, Bool.false_eq_true] at h1
 
@@ -296,7 +295,7 @@ theorem ck_csame (hr : C.Plain) (hK : ∀ c tps d tps' c', K c tps = some c' →
         have kf : ∀ {zs : List MapEntry} {δ : Value}, (∀ k w, MapEntry.MapEntry k w ∈ zs →
             TCV O P KT k ∧ TCV O P V w) → ∀ e ∈ zs, TCV O P KT (entryKey e) :=
           fun h ⟨k, w⟩ hm => (h k w hm).1
-        have vk : ∀ {v}, TCV O P KT v → FoV v := fun h => foV_of_fo hKT (tr_valTy (tcv_tr h))
+        have vk : ∀ {v}, TCV O P KT v → FoV v := fun h => foV_of_fo hKT (tcv_valTy h)
         have fk : ∀ {zs : List MapEntry}, (∀ k w, MapEntry.MapEntry k w ∈ zs →
             TCV O P KT k ∧ TCV O P V w) → ∀ k ∈ entryKeys zs, TCV O P KT k := fun h k hk =>
           let ⟨w, hm⟩ := entryKeys_mem hk; (h k w hm).1
@@ -317,8 +316,8 @@ theorem ck_csame (hr : C.Plain) (hK : ∀ c tps d tps' c', K c tps = some c' →
         refine csame_map hKT (cmpTy_of_ck hD hk)
           (cls_of_prims (fun e he => keyTy_prim hkt (kf (δ := d) tx e he)) (ho ox.1))
           (cls_of_prims (fun e he => keyTy_prim hkt (kf (δ := d) ty e he)) (ho oy.1))
-          (fun e he => tr_valTy (tcv_tr (kf (δ := d) tx e he)))
-          (fun e he => tr_valTy (tcv_tr (kf (δ := d) ty e he))) (fun κ => ?_) rd
+          (fun e he => tcv_valTy (kf (δ := d) tx e he))
+          (fun e he => tcv_valTy (kf (δ := d) ty e he)) (fun κ => ?_) rd
           ⟨⟨ox.1, oy.1⟩, ox.2, oy.2⟩
         by_cases h : ∃ k, TCV O P KT k ∧ eqKey k = κ ∧ (k ∈ entryKeys xs ∨ k ∈ entryKeys ys)
         · obtain ⟨k, tk, rfl, hm⟩ := h

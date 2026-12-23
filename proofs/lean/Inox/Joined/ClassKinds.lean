@@ -24,10 +24,10 @@ variable {O : Oracle} {P : Program}
 /-- How the link relates the function values of the variables whose extensional equalities it
 lowers to their values in the query: the value of the kind of their code, the code of their class
 at the erasure of the type `Tk k` of the kind, a type of functions at which extensional equality is
-the equality of classes (`ExtT`), and at which they are typed (`ExtV`). -/
+the equality of classes (`ExtT`), and at which they are typed (`TCV`). -/
 def RelK (O : Oracle) (P : Program) (Tk : LK → Ty) (k : LK) (v v' : Value) : Prop :=
   v' = kindVal k (chainCodeT O P (erase (Tk k)) v) ∧ (∃ ps b e, v = .ClosureV ps b e) ∧
-    ExtT O P (erase (Tk k)) ∧ ExtV O P (erase (Tk k)) v
+    ExtT O P (erase (Tk k)) ∧ TCV O P (erase (Tk k)) v
 
 section
 variable (hO : O.Sound) {P' : Program} (hTW : O.TypingWF P') (hEC : O.ExtCoherent) (hE : IsExt P)
@@ -51,7 +51,7 @@ theorem relK_ext_of_code {Tk : LK → Ty} {k k' : LK} {v w v' w' : Value}
   rw [← hk] at hiw h
   refine (ext_iff_csame hO hTW hEC hE hT hiv hiw).2 ?_
   rcases (chainCodeT_inv h).2 with rfl | hc
-  · exact .step (cstep_self (selfT_ext hE (extV_tr hiv)))
+  · exact .step (cstep_self (selfT_of_tcv hiv))
   · exact hc
 
 /-- Function values related by `RelK` at a common code kind are extensionally equal exactly when
@@ -80,12 +80,12 @@ theorem relK_code_closure {Tk : LK → Ty} {g : Id} {v v' : Value}
 /-- A function value at the type of the dispatcher of a kind, a type of `extTy`, is related by
 `RelK` to the value of the kind of its code. -/
 theorem relK_of_funPlain (hO : O.Sound) {R : Inox.Joined.InputRead} {L : Link}
-    (hTW : O.TypingWF R.program) (hEC : O.ExtCoherent) {k : LK} {T : Ty} {v : Value}
+    (hTW : O.TypingWF R.program) {k : LK} {T : Ty} {v : Value}
     (hk : kindTy R L k = T) (hT : extTy R.program (erase T) = true) (h : FunPlain O R T v) :
     RelK O R.program (kindTy R L) k v
       (kindVal k (chainCodeT O R.program (erase (kindTy R L k)) v)) := by
   subst hk
-  exact ⟨rfl, funPlain_closure h, extT_of_extTy hO hTW hEC hT, extV_of_tcv hO hTW hT h.2⟩
+  exact ⟨rfl, funPlain_closure h, extT_of_extTy hO hTW hT, h.2⟩
 
 
 end Inox.Joined

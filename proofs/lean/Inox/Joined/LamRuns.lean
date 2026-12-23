@@ -117,7 +117,7 @@ theorem fapply_of_appFun {O : Oracle} (hO : O.Sound) {R : InputRead} (hD : Decid
     (hv : TypedCodeOf O R.program cd (.FunctionType Ts U) v j) {ws : List Value} {a : Value}
     (h : appFun cd O R K (codesT O R.program cd) CT τ τs μ ds fg cg H W Ts U (.IntV j :: ws) = .Ok a) :
     ∃ xs n r, W xs ws ∧
-      fapply noGraph O R.program n v xs = .Ok r ∧ TR O R.program (erase U) r r := by
+      fapply noGraph O R.program n v xs = .Ok r ∧ TCV O R.program (erase U) r := by
   obtain ⟨w, r0, xs, hbw, -, -, ⟨n, hn⟩, -, rfl, hS, hW⟩ := appFun_okA h
   have hwv := hbw.csame hC hv
   simp only [erase] at hwv
@@ -393,9 +393,9 @@ def primRes : Ty → Option LK
 /-- A primitive value of the type `U` that is lowered to `v'` is so at the kind of `U`. -/
 theorem has_primRes {P : Program} {O : Oracle} {T : Id → List Ty → Option (Id × List LK)}
     {Cd : Vals} {K : CMap} {C : Inox.Lowered.Codes} {CT : DCodes} {U : Ty} {k : LK}
-    (hU : primRes U = some k) {v v' : Value} (hv : TR O P U v v)
+    (hU : primRes U = some k) {v v' : Value} (hv : TCV O P U v)
     (h : VK K C .prim v v' CT) : Has T Cd k v ∧ VK K C k v v' CT := by
-  have hb := tr_valTy_r hv
+  have hb := tcv_valTy hv
   cases U <;> simp only [primRes, reduceCtorEq, Option.some.injEq] at hU
   case BVType s w =>
     cases s <;> simp only [reduceCtorEq, Option.some.injEq] at hU
@@ -507,7 +507,7 @@ theorem runs_of_answer {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
     List.forall₂_map_right_iff.mp hwsT
   -- the value of the body
   obtain ⟨m', r', hrb, hrr'⟩ := hwr hr
-  rw [show r' = r from hrr'.elim id fun h => ext_stepResTy h.1 hrr h.2] at hrb
+  rw [show r' = r from hrr'.elim id fun h => ext_stepResTy (Ws := (· = O)) h.1 (tcv_tr hrr) h.2] at hrb
   rw [fapplyA] at hrb
   split at hrb
   · cases hrb
@@ -547,7 +547,7 @@ theorem runs_of_answer {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
       obtain ⟨T2, hT2, rfl⟩ := linkCT_ct_cd h2 hn
       rw [hc1]
       show c1 (erase T1) v = c1 (erase T2) v
-      rw [hT1, hT2]) k _ _ hl.det hrr hHr hr1 hr2 hbT haT
+      rw [hT1, hT2]) k _ _ hl.det (tcv_tr hrr) hHr hr1 hr2 hbT haT
 
 /-- **The applications of a code that is an integer run the lambda.** Where the functions `h` of the
 graph apply the codes, and the code of `q` is `j`. -/

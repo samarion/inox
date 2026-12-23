@@ -132,54 +132,8 @@ end
 
 mutual
 /-- The types of the fields of the datatypes that a quantifier may range over: integers,
-Booleans, strings, reals, bit vectors of positive widths, datatypes named in `ns` and tuples of
-these. -/
-def simpleTyN (ns : List Id) : Ty → Bool
-  | .IntegerType | .BooleanType | .StringType | .RealType => true
-  | .BVType _ w => decide (0 < w)
-  | .ADTType s args => args.isEmpty && ns.contains s
-  | .TupleType Ts => simpleTyNL ns Ts
-  | _ => false
-
-/-- The types `Ts` are of `simpleTyN ns`. -/
-def simpleTyNL (ns : List Id) : List Ty → Bool
-  | [] => true
-  | T :: Ts => simpleTyN ns T && simpleTyNL ns Ts
-end
-
-theorem simpleTyNL_mem {ns : List Id} :
-    ∀ {Ts : List Ty}, simpleTyNL ns Ts = true → ∀ T ∈ Ts, simpleTyN ns T = true
-  | [], _, _, h => by cases h
-  | U :: Us, h, T, hT => by
-    simp only [simpleTyNL, Bool.and_eq_true] at h
-    rcases List.mem_cons.mp hT with rfl | hT
-    · exact h.1
-    · exact simpleTyNL_mem h.2 T hT
-
-/-- The fields of the datatypes of `D` named in `ns` are of the types of `simpleTyN ns`: the
-datatypes of `ns` are closed under their fields, whatever the other datatypes of `D`. -/
-def simpleDataN (ns : List Id) (D : List Data) : Bool :=
-  D.all fun d => !ns.contains d.name || d.ctors.all fun c => c.2.all fun f => simpleTyN ns f.2
-
-theorem simpleTyN_field {ns : List Id} {D : List Data} (h : simpleDataN ns D = true) {d : Data}
-    (hd : d ∈ D) (hn : ns.contains d.name = true) {c : Id × List (Id × Ty)} (hc : c ∈ d.ctors)
-    {f : Id × Ty} (hf : f ∈ c.2) : simpleTyN ns f.2 = true := by
-  simp only [simpleDataN, List.all_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at h
-  rcases h d hd with h | h
-  · rw [hn] at h; cases h
-  · exact h c hc f hf
-
-/-- The datatypes of `D` that `simpleDataN` can close over: starting from all of them, those
-some of whose fields are not of `simpleTyN` of the current names are dropped, as many times as
-`D` has datatypes. `simpleDataN` checks the result, so it needn't be the largest such set. -/
-def simpleNames (D : List Data) : List Id :=
-  (List.range (D.length + 1)).foldl (fun ns _ =>
-    (D.filter fun d => ns.contains d.name &&
-      d.ctors.all fun c => c.2.all fun f => simpleTyN ns f.2).map Data.name) (D.map Data.name)
-
-mutual
-/-- The types of the fields of the datatypes that a quantifier may range over: those of
-`simpleTyN ns`, the reals, and sets and maps of these, nested. -/
+Booleans, strings, reals, bit vectors of positive widths, datatypes named in `ns`, and tuples,
+sets and maps of these, nested. -/
 def fieldTyN (ns : List Id) : Ty → Bool
   | .IntegerType | .BooleanType | .StringType | .RealType => true
   | .BVType _ w => decide (0 < w)
@@ -204,28 +158,8 @@ theorem fieldTyNL_mem {ns : List Id} :
     · exact h.1
     · exact fieldTyNL_mem h.2 T hT
 
-mutual
-theorem fieldTyN_of_simple {ns : List Id} : ∀ {T : Ty}, simpleTyN ns T = true → fieldTyN ns T = true
-  | .TupleType Ts, h => by
-    simp only [simpleTyN] at h
-    simpa [fieldTyN] using fieldTyNL_of_simple h
-  | .IntegerType, _ | .BooleanType, _ | .StringType, _ => rfl
-  | .BVType _ _, h | .ADTType _ _, h => by simpa [simpleTyN, fieldTyN] using h
-  | .RealType, _ => rfl
-  | .UnitType, h | .CharType, h | .FPType _ _, h | .RoundingModeType, h
-  | .TypeParameter _, h | .SetType _, h | .BagType _, h | .MapType _ _, h
-  | .FunctionType _ _, h | .RefinementType _ _ _, h | .PropType, h | .PiType _ _, h
-  | .SigmaType _ _, h => by simp [simpleTyN] at h
-
-theorem fieldTyNL_of_simple {ns : List Id} :
-    ∀ {Ts : List Ty}, simpleTyNL ns Ts = true → fieldTyNL ns Ts = true
-  | [], _ => rfl
-  | _ :: _, h => by
-    simp only [simpleTyNL, Bool.and_eq_true] at h
-    simp [fieldTyNL, fieldTyN_of_simple h.1, fieldTyNL_of_simple h.2]
-end
-
-/-- The fields of the datatypes of `D` named in `ns` are of the types of `fieldTyN ns`. -/
+/-- The fields of the datatypes of `D` named in `ns` are of the types of `fieldTyN ns`: the
+datatypes of `ns` are closed under their fields, whatever the other datatypes of `D`. -/
 def fieldDataN (ns : List Id) (D : List Data) : Bool :=
   D.all fun d => !ns.contains d.name || d.ctors.all fun c => c.2.all fun f => fieldTyN ns f.2
 
@@ -247,7 +181,9 @@ def qTopN (ns : List Id) : Ty → Bool
 theorem fieldTyN_of_top {ns : List Id} {T : Ty} (h : qTopN ns T = true) : fieldTyN ns T = true := by
   cases T <;> simp_all [qTopN, fieldTyN]
 
-/-- `simpleNames`, for `fieldTyN`: the datatypes of `D` that `fieldDataN` can close over. -/
+/-- The datatypes of `D` that `fieldDataN` can close over: starting from all of them, those
+some of whose fields are not of `fieldTyN` of the current names are dropped, as many times as
+`D` has datatypes. `fieldDataN` checks the result, so it needn't be the largest such set. -/
 def fieldNames (D : List Data) : List Id :=
   (List.range (D.length + 1)).foldl (fun ns _ =>
     (D.filter fun d => ns.contains d.name &&

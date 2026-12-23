@@ -439,8 +439,8 @@ theorem pathLowers_spec {L : Link} {S : LSig} {Γ : Id → Option (Expr × LK)} 
   · cases h
 
 /-- The values that the kind of a typing symbol relates (`symKind`), at one of the kinds like it. -/
-theorem vk_of_symKind {K : CMap} {C : Codes} {a b : LK} (h : symKind a b = true)
-    {v v' : Value} (hv : VK K C b v v') : ∃ a', a.like a' = true ∧ VK K C a' v v' := by
+theorem vk_of_symKind {K : CMap} {C : Codes} {CT : DCodes} {a b : LK} (h : symKind a b = true)
+    {v v' : Value} (hv : VK K C b v v' CT) : ∃ a', a.like a' = true ∧ VK K C a' v v' CT := by
   unfold symKind at h
   rw [Bool.or_eq_true] at h
   rcases h with h | h
@@ -781,7 +781,7 @@ theorem params_have_types_single {O : Oracle} {PW : Program} (hTW : O.TypingWF P
   exact hTW.answer_of_step (q := .params_have_types P env [v] [.Param x T]) fun qa hqa => by
     simp only [Oracle.rhsWith, hqa.2 _ _ hd, hqa.2 _ _ ht, Bool.and_self]
 
-theorem named_single {cg : List (Ty × Id × Bool)} {y : Id} {T : Ty} {v : Value} {p : Id × Value}
+theorem named_single {cg : Wits} {y : Id} {T : Ty} {v : Value} {p : Id × Value}
     (hp : p ∈ named cg [(y, y)] [.Param y T] [v]) : p = (y, v) := by
   simp only [named, List.append_nil] at hp
   cases hw : witVar cg [(y, y)] y T with
@@ -790,11 +790,8 @@ theorem named_single {cg : List (Ty × Id × Bool)} {y : Id} {T : Ty} {v : Value
     simp only [hw, Option.map_some, Option.toList_some, List.mem_singleton] at hp
     subst hp
     obtain ⟨y1, k⟩ := w
-    unfold witVar at hw
-    simp only [List.lookup, beq_self_eq_true] at hw
-    cases hk : witKindT (baseTy T) <;> simp [hk] at hw
-    · obtain ⟨_, -, rfl, -⟩ := hw; rfl
-    · obtain ⟨rfl, -⟩ := hw; rfl
+    obtain rfl : y = y1 := by simpa [List.lookup] using (witVar_cases hw).1
+    rfl
 
 theorem lookup_single_append (y : Id) (v : Value) (bs : List Binding) :
     lookup_var (append_env [.Binding y v] bs) y = .Ok v := by

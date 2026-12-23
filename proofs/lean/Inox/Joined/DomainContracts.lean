@@ -55,34 +55,34 @@ theorem types_erased_env (hTW : O.TypingWF P) {E1 E2 : List Binding} :
     exact .cons ((hTW.respecting _ _ (sq_erased he.1 E1 E2 _)).symm.trans h)
       (types_erased_env hTW he.2 hs)
 
-/-- The value `v` is a closure of parameters of the erased types `As` that is admitted at the function
-type of the result `U` and takes the same arguments to the same results. -/
+/-- The value `v` is a congruent closure of parameters of the erased types `As` that is admitted at the
+function type of the result `U`. -/
 def AdmittedFn (O : Oracle) (P : Program) (As : List Ty) (U : Ty) (v : Value) : Prop :=
   ∃ qs b cenv, v = .ClosureV qs b cenv ∧
-    erase_all (O.resolve_all (env_types cenv) (param_types qs)) = As ∧
-    O.congruent P v = true ∧ admitted O P (.FunctionType As U) v = true
+    erase_all (O.resolve_all (env_types cenv) (param_types qs)) = As ∧ O.congruent P v = true ∧
+    admitted O P (.FunctionType As U) v = true
 
 section Main
 variable (hO : O.Sound) (hTW : O.TypingWF P)
 include hO hTW
 
 theorem admittedFn_of_tcv {As : List Ty} {U : Ty} {v : Value}
-    (h : TCV O P (.FunctionType As U) v) (hc : O.congruent P v = true) : AdmittedFn O P As U v := by
+    (h : TCV O P (.FunctionType As U) v) (hcg : O.congruent P v = true) : AdmittedFn O P As U v := by
   have he : erase (.FunctionType As U) = .FunctionType As U := by
     cases h with
     | base h => simp [baseV] at h
     | clo => simp only [erase, erase_all_erase_all, erase_erase]
   obtain ⟨qs, b, cenv, rfl⟩ := closure_of_tcv h
-  refine ⟨qs, b, cenv, rfl, tcv_params hO.toSoundRest h, hc, ?_⟩
+  refine ⟨qs, b, cenv, rfl, tcv_params hO.toSoundRest h, hcg, ?_⟩
   rw [hTW.admitted]
   exact admissible_of_tcv hO.toSoundRest (by rwa [he])
 
 theorem admittedFn_of_typed {As : List Ty} {U : Ty} {v : Value} {E : List Binding}
     (h : O.has_type P (.Env [] E) v (.FunctionType (erase_all As) (erase U)) = true) :
     AdmittedFn O P (erase_all As) (erase U) v := by
-  obtain ⟨qs, b, cenv, rfl, hq, -, -, hc, hadm⟩ := (has_type_fn hO hTW).mp h
+  obtain ⟨qs, b, cenv, rfl, hq, -, -, hcg, hadm⟩ := (has_type_fn hO hTW).mp h
   simp only [env_types, resolve_all_empty hO, resolve_empty hO, erase_all_erase_all] at hq hadm
-  exact ⟨qs, b, cenv, rfl, hq, hc, hadm⟩
+  exact ⟨qs, b, cenv, rfl, hq, hcg, hadm⟩
 
 /-- A closure of a function type is one whose results are of the types that its arguments ask for,
 and that terminates where functions are total. -/
@@ -97,8 +97,8 @@ theorem fn_intro {As : List Ty} {U : Ty} {v : Value} {E : List Binding}
       openAns O (.have_types P (.Env [] E) vs As) = true →
         ∃ n r, apply_with O qa P true n v vs = .Ok r) :
     O.has_type P (.Env [] E) v (.FunctionType As U) = true := by
-  obtain ⟨qs, b, cenv, rfl, hq, hc, hadm⟩ := hv
-  refine (has_type_fn hO hTW).mpr ⟨qs, b, cenv, rfl, ?_, ?_, ?_, hc, ?_⟩
+  obtain ⟨qs, b, cenv, rfl, hq, hcg, hadm⟩ := hv
+  refine (has_type_fn hO hTW).mpr ⟨qs, b, cenv, rfl, ?_, ?_, ?_, hcg, ?_⟩
   · simpa only [env_types, resolve_all_empty hO] using hq
   · refine hTW.detC (.function_has_type P (.Env [] E) (.ClosureV qs b cenv) As U) true
       (hTW.step fun qa hqa => ?_)
@@ -151,8 +151,8 @@ theorem pi_intro {ps : List Param} {U : Ty} {v : Value} {E : List Binding}
       openAns O (.params_have_types P (.Env [] E) vs ps) = true →
         ∃ n r, apply_with O qa P true n v vs = .Ok r) :
     O.has_type P (.Env [] E) v (.PiType ps U) = true := by
-  obtain ⟨qs, b, cenv, rfl, hq, hc, hadm⟩ := hv
-  refine (has_type_pi hO hTW).mpr ⟨qs, b, cenv, rfl, ?_, ?_, ?_, hc, ?_⟩
+  obtain ⟨qs, b, cenv, rfl, hq, hcg, hadm⟩ := hv
+  refine (has_type_pi hO hTW).mpr ⟨qs, b, cenv, rfl, ?_, ?_, ?_, hcg, ?_⟩
   · simpa only [env_types, resolve_params_empty hO] using hq
   · refine hTW.detC (.pi_has_type P (.Env [] E) (.ClosureV qs b cenv) ps U) true
       (hTW.step fun qa hqa => ?_)

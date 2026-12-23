@@ -2,7 +2,7 @@
 import Inox.Joined.ArgLow
 import Inox.Joined.Link
 import Inox.Joined.ScopedTyping
-import Inox.Joined.TcvOfTyped
+import Inox.Joined.TypedTy
 import Inox.Joined.TypedOfTy
 import Inox.Joined.TypingGraphTy
 
@@ -325,7 +325,7 @@ theorem noColl_decTy {A : Insts} (hS : S.all (plainSort cs ss S A) = true) {E : 
   | .BagType _, h, _, _, _ | .FunctionType _ _, h, _, _, _ | .PropType, h, _, _, _
   | .PiType _ _, h, _, _, _ => by simp [argL] at h
 termination_by T => 2 * sizeOf T
-decreasing_by all_goals argL_dec
+decreasing_by all_goals sigma_dec
 /-- `noColl_decTy` position by position. -/
 theorem noColls_decTy {A : Insts} (hS : S.all (plainSort cs ss S A) = true) {E : List Id} :
     ∀ (Ts : List Ty), argLs S A τ {} fo Ts = true → tcvTys ss E (erase_all Ts) = true →
@@ -339,7 +339,7 @@ theorem noColls_decTy {A : Insts} (hS : S.all (plainSort cs ss S A) = true) {E :
     · exact noColl_decTy hS T h.1 ht.1 h1
     · exact noColls_decTy hS Ts h.2 ht.2 hr v hv
 termination_by Ts => 2 * sizeOf Ts - 1
-decreasing_by all_goals argL_dec
+decreasing_by all_goals sigma_dec
 end
 
 /-- The values that Inox types, at a type whose values keep no sets or maps, are of it for
@@ -519,7 +519,7 @@ theorem low_hasV {A : Insts} (hds : DsIn ds A) (hS : S.all (plainSort cs ss S A)
   | .PropType, _, _, hB, _, _, _, _ | .PiType _ _, _, _, hB, _, _, _, _ => by
     simp [parSort, scalarSort] at hB
 termination_by T => 2 * sizeOf T
-decreasing_by all_goals argL_dec
+decreasing_by all_goals sigma_dec
 /-- `low_hasV` position by position. -/
 theorem lows_hasV {A : Insts} (hds : DsIn ds A) (hS : S.all (plainSort cs ss S A) = true) {D : List Data}
     {Q : List Id} (hQ : Q.all (plainData D Q) = true) {M : List (Ty × Id)} {K : CMap}
@@ -547,7 +547,7 @@ theorem lows_hasV {A : Insts} (hds : DsIn ds A) (hS : S.all (plainSort cs ss S A
         simp only [canonDs, aw, bw], a1, b1⟩, ⟨a2, b2⟩, by simp only [plainQFields, a3, b3, Bool.and_self]⟩
     · cases hB
 termination_by Ts => 2 * sizeOf Ts - 1
-decreasing_by all_goals argL_dec
+decreasing_by all_goals sigma_dec
 end
 
 /-- Values of a type of `argL` without sets and maps that are lowered to one SMT value are the
@@ -572,7 +572,7 @@ theorem low_inj {O : Oracle} {P : Program} {A : Insts} (hds : DsIn ds A)
   have fu := argL_tcv (O := O) hR hS hfo T hT hu
   have fv := argL_tcv (O := O) hR hS hfo T hT hv
   exact eq_of_canonD_noColl u v (erase T) (noColl_decTy hS T hT0 hTt hu)
-    (tr_valTy (tcv_tr fu.1)) (tr_valTy (tcv_tr fv.1))
+    (tcv_valTy fu.1) (tcv_valTy fv.1)
     ((vk_canonD hrp hK hE (argL_foK hds hSE hR.el (plainSorts_erased hS) hT) h1 h2 fu.2 fv.2).mpr (ac.symm.trans bc))
 
 /-- The typing symbol of a type of `argL` without sets and maps, at the lowering of a value of the

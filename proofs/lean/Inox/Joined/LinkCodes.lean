@@ -150,7 +150,7 @@ theorem codesAtTy_link {O : Oracle} (hO : O.Sound) {cd : Ty → Value → Int} {
     cases hg : fnTyGraph (L.cg R) T with
     | none =>
       rw [fnCodes_none (by rw [hg]; rfl)]
-      exact vk_all hv
+      exact hv
     | some g0 =>
       obtain ⟨-, ps, b, e, rfl⟩ := has_type_fn_clo hO hTW (isFnTy_of_graph hg) ht
       have hC : L.fnCodes O cd R (codesT O R.program cd) T =
@@ -175,14 +175,26 @@ theorem codesAtTy_link {O : Oracle} (hO : O.Sound) {cd : Ty → Value → Int} {
       · next g =>
         obtain ⟨_, _, _, j, B, h, rfl, hj, hb⟩ := vk_code_clo hv
         cases h
-        exact vk_code_of (by rw [codesAt_all]) (hct hok hj hb)
+        obtain ⟨B', hj', hb'⟩ := codesAt_mk (CT := linkCT O cd R L) (h := g)
+          (C := { code := fun j => some fun v => L.StandsFor O cd R T v j }) rfl (hct hok hj hb)
+          (codesAt_inv hj hb).2
+        exact vk_code_of hj' hb'
       · next g n =>
         obtain ⟨j, qs, hr, rfl, hn, hl⟩ := hv
         refine ⟨j, qs, ?_, rfl, hn, hl⟩
-        rw [codesAt_all]
         cases hr with
-        | mk hj hb => exact .mk rfl (hct hok hj hb)
+        | mk hj hb =>
+          obtain ⟨B', hj', hb'⟩ := codesAt_mk (CT := linkCT O cd R L) (h := g)
+            (C := { code := fun j => some fun v => L.StandsFor O cd R T v j }) rfl (hct hok hj hb)
+            (codesAt_inv hj hb).2
+          exact .mk hj' hb'
       · cases hok
+
+/-- What the typing symbol `t` of the query means in the intended model (`Link.mng`): it also says
+which function value the codes inside the value that it finds stand for, where the dispatchers of
+the link apply them. -/
+noncomputable def Link.mngC (O : Oracle) (cd : Ty → Value → Int) (R : InputRead) (L : Link) (t : Id) :
+    Mng := { L.mng R t with ct := linkCT O cd R L }
 
 /-- A code that a dispatcher takes for a function value is its code, where the query quantifies over
 no function values of the type. -/
@@ -195,6 +207,15 @@ theorem linkCT_ct_cd {O : Oracle} {cd : Ty → Value → Int} {R : InputRead} {L
 
 /-- A function value of the codes of the link at a dispatcher has a code that stands for it at the
 type of the dispatcher. -/
+theorem standsFor_codesAt {O : Oracle} {cd : Ty → Value → Int} {R : InputRead} {L : Link} {h : Id}
+    {j : Int} {B : Value → Prop} {v : Value}
+    (hj : codesAt (linkCT O cd R L) h (codesT O R.program cd) j = some B) (hb : B v) :
+    L.StandsFor O cd R (L.dTy R h) v j := by
+  have h := (codesAt_inv hj hb).2
+  simp only [linkCT, decide_eq_true_eq] at h
+  exact h
+
+/-- `standsFor_codesAt`, for a code that may be of no function value. -/
 theorem codeOf_codesAt {O : Oracle} {cd : Ty → Value → Int} {R : InputRead} {L : Link} {h : Id}
     {j : Int} {B : Value → Prop} {v : Value}
     (hj : codesAt (linkCT O cd R L) h (codesT O R.program cd) j = some B) (hb : B v) :
@@ -254,18 +275,28 @@ theorem cloArg_spec {L : Link} {R : InputRead} (hcl : L.CloSorts R (L.cloSorts R
 
 /-- A function value at a kind of a dispatcher `h` is lowered to a code that stands for it at the type
 of `h`. -/
+theorem vk_standsFor {K : CMap} {O : Oracle} {cd : Ty → Value → Int} {R : InputRead}
+    {L : Link} {k : LK} {h : Id} (hk : k = .code h ∨ ∃ n, k = .fn h n) {ps : List Param} {b : Expr}
+    {e : Env} {u' : Value}
+    (hu : VK K (codesT O R.program cd) k (.ClosureV ps b e) u' (linkCT O cd R L)) :
+    ∃ j, L.StandsFor O cd R (L.dTy R h) (.ClosureV ps b e) j ∧
+      (u' = .IntV j ∧ k = .code h ∨ ∃ qs, u' = mkClo h qs j) := by
+  rcases hk with rfl | ⟨n, rfl⟩
+  · obtain ⟨_, _, _, j, B, h, rfl, hj, hb⟩ := vk_code_clo hu
+    cases h
+    exact ⟨j, standsFor_codesAt hj hb, .inl ⟨rfl, rfl⟩⟩
+  · obtain ⟨j, ps', hv, rfl, -⟩ := hu
+    cases hv with
+    | mk hj hb => exact ⟨j, standsFor_codesAt hj hb, .inr ⟨ps', rfl⟩⟩
+
+/-- `vk_standsFor`, for a code that may be of no function value. -/
 theorem vk_codeOf {K : CMap} {O : Oracle} {cd : Ty → Value → Int} {R : InputRead}
     {L : Link} {k : LK} {h : Id} (hk : k = .code h ∨ ∃ n, k = .fn h n) {ps : List Param} {b : Expr}
     {e : Env} {u' : Value}
     (hu : VK K (codesT O R.program cd) k (.ClosureV ps b e) u' (linkCT O cd R L)) :
     ∃ j, CodeOf O R.program cd (L.dTy R h) (.ClosureV ps b e) j ∧
-      (u' = .IntV j ∧ k = .code h ∨ ∃ qs, u' = mkClo h qs j) := by
-  rcases hk with rfl | ⟨n, rfl⟩
-  · obtain ⟨_, _, _, j, B, h, rfl, hj, hb⟩ := vk_code_clo hu
-    cases h
-    exact ⟨j, codeOf_codesAt hj hb, .inl ⟨rfl, rfl⟩⟩
-  · obtain ⟨j, ps', hv, rfl, -⟩ := hu
-    cases hv with
-    | mk hj hb => exact ⟨j, codeOf_codesAt hj hb, .inr ⟨ps', rfl⟩⟩
+      (u' = .IntV j ∧ k = .code h ∨ ∃ qs, u' = mkClo h qs j) :=
+  let ⟨j, hj, h⟩ := vk_standsFor hk hu
+  ⟨j, hj.imp id And.right, h⟩
 
 end Inox.Joined

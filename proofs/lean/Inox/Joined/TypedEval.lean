@@ -29,7 +29,7 @@ open Inox.Semantics
 /-! ## Elements of the results of the operations on collections -/
 
 section
-variable {O : Oracle} {P : Program} {n : Int}
+variable {Ws : Oracle → Prop} {O : Oracle} {P : Program} {n : Int}
 
 theorem all_set_insert {p : Value → Prop} {xs ys : List Value} {v : Value}
     (h : set_insert O P n xs v = .Ok ys) (hx : ∀ x ∈ xs, p x) (hv : p v) : ∀ y ∈ ys, p y := by
@@ -219,7 +219,7 @@ end
 /-! ## Values of type-checked closures, element by element -/
 
 section
-variable {O : Oracle} {P : Program}
+variable {Ws : Oracle → Prop} {O : Oracle} {P : Program}
 
 theorem tcve_iff {T : Ty} : ∀ {xs : List Value}, TCVE O P T xs ↔ ∀ x ∈ xs, TCV O P T x
   | [] => by constructor <;> intro _; · simp
@@ -307,7 +307,7 @@ theorem tcv_select {sub : Ty → Ty} {sel : Id} : ∀ {fs : List Param} {Fs : Li
 
 /-- A value related to another at a scalar type is of `TCV` there. -/
 theorem tcv_of_tr_scalar {T : Ty} (hs : scalarTy T = true) {v w : Value}
-    (h : TR O P (erase T) v w) : TCV O P (erase T) v := by
+    (h : TR Ws P (erase T) v w) : TCV O P (erase T) v := by
   have hv := tr_valTy h
   refine .base ?_
   cases T <;> simp [scalarTy] at hs <;> simpa [erase, valTy] using hv
@@ -353,74 +353,6 @@ theorem ctxV_bind {Γ : List (Id × Ty)} {vs : List Binding} (h : CtxV O P Γ vs
 theorem ctxV_trim {Γ : List (Id × Ty)} {vs : List Binding} (h : CtxV O P Γ vs) (e : Expr) :
     CtxV O P Γ (sort_bindings (trim_vars e [] vs)) := fun x T a hx hw =>
   h x T a hx (lookup_trim_ok hw).2
-
-/-! ## Environments that bind the free variables of the context -/
-
-theorem CtxBound.cons {Γ : List (Id × Ty)} {vs : List Binding} {y : Id} {b : Expr}
-    (h : ∀ x, x ≠ y → occurs_free x b = true →
-      ((ibVarTy Γ x).isSome = true ↔ ∃ a, lookup_var vs x = .Ok a)) (T : Ty) (w : Value) :
-    CtxBound ((y, T) :: Γ) (.Binding y w :: vs) b := by
-  intro x hx
-  by_cases hxy : x = y
-  · simp [ibVarTy, lookup_var, hxy]
-  · simpa [ibVarTy, lookup_var, hxy] using h x hxy hx
-
-/-- Parameters are bound to the arguments, so an environment that binds the free variables of the
-context but the parameters binds them all with the arguments. -/
-theorem CtxBound.bind {Γ : List (Id × Ty)} {vs : List Binding} {b : Expr} :
-    ∀ {ids : List Id} {Ts : List Ty} {xs : List Value} {bs : List Binding},
-      ids.length = Ts.length → bind_all ids xs = .Ok bs →
-      (∀ x, mem_id x ids = false → occurs_free x b = true →
-        ((ibVarTy Γ x).isSome = true ↔ ∃ a, lookup_var vs x = .Ok a)) →
-      CtxBound (ids.zip Ts ++ Γ) (append_env bs vs) b
-  | [], Ts, xs, bs, _, hb, h => by
-    cases xs with
-    | nil =>
-      rw [bind_all] at hb; cases hb
-      intro x hx
-      simpa [append_env] using h x (by simp [mem_id]) hx
-    | cons => simp [bind_all] at hb
-  | y :: ids, [], xs, bs, hl, _, _ => by simp at hl
-  | y :: ids, T :: Ts, xs, bs, hl, hb, h => by
-    cases xs with
-    | nil => simp [bind_all] at hb
-    | cons a xs =>
-      rw [bind_all] at hb
-      split at hb
-      · rename_i cs hc
-        cases hb
-        intro x hx
-        by_cases hxy : x = y
-        · simp [ibVarTy, append_env, lookup_var, hxy]
-        · have := CtxBound.bind (Γ := Γ) (vs := vs) (b := .Assume (.Variable x) .UnitLiteral)
-            (ids := ids) (Ts := Ts) (by simpa using hl) hc (fun z hz hzb => by
-              have hzx : z = x := by simpa [occurs_free] using hzb
-              subst hzx
-              exact h z (by simp [mem_id, hz, hxy]) hx) x (by simp [occurs_free])
-          simpa [ibVarTy, append_env, lookup_var, hxy] using this
-      all_goals cases hb
-
-/-- The captured environment binds the free variables as the environment that it is of. -/
-theorem CtxBound.trim {Γ : List (Id × Ty)} {vs : List Binding} {e : Expr} (h : CtxBound Γ vs e) :
-    CtxBound Γ (sort_bindings (trim_vars e [] vs)) e := fun x hx => by
-  rw [Inox.Canon.lookup_sort_trim hx vs]; exact h x hx
-
-theorem occurs_free_exprs_of_mem {x : Id} {a : Expr} (hx : occurs_free x a = true) :
-    ∀ {es : List Expr}, a ∈ es → occurs_free_exprs x es = true
-  | _ :: _, h => by
-    simp only [occurs_free_exprs, Bool.or_eq_true]
-    rcases List.mem_cons.1 h with rfl | h
-    · exact .inl hx
-    · exact .inr (occurs_free_exprs_of_mem hx h)
-
-theorem occurs_free_entries_of_mem {x : Id} {k c : Expr}
-    (hx : occurs_free x k = true ∨ occurs_free x c = true) :
-    ∀ {es : List ExprPair}, ExprPair.ExprPair k c ∈ es → occurs_free_entries x es = true
-  | .ExprPair _ _ :: _, h => by
-    simp only [occurs_free_entries, Bool.or_eq_true]
-    rcases List.mem_cons.1 h with h | h
-    · cases h; exact .inl hx
-    · exact .inr (occurs_free_entries_of_mem hx h)
 
 theorem tcv_tuple {Ts : List Ty} {v : Value} (h : TCV O P (.TupleType Ts) v) :
     ∃ xs, v = .TupleV xs ∧ TCVL O P Ts xs := by
@@ -649,7 +581,7 @@ theorem tcv_step_s : ∀ s, ∀ e : Expr, sizeOf e < s → ∀ σ Γ T tys vs,
     intro e hs σ Γ T tys vs hok hE hB hag v hv
     -- the values of scalar types are those that the typed relation gives
     by_cases hsc : scalarTy T = true
-    · obtain ⟨N, w, hw, -⟩ := tr_congr hO hM n GT hGT σ Γ e T tys vs vs hok (tenv_of_tcv hE) hag v hv
+    · obtain ⟨N, w, hw, -⟩ := tr_congr (Ws := (· = O)) rfl hO hM n GT hGT σ Γ e T tys vs vs hok (tenv_of_tcv hE) hag v hv
       exact tcv_of_tr_scalar hsc hw
     have IH : ∀ a U, sizeOf a < s → tcE (pCs P) (pSs P) GT σ Γ a = some U →
         ∀ v, eval O P true n (.Env tys vs) a = .Ok v →

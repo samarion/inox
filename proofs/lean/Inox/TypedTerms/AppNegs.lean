@@ -203,7 +203,7 @@ proofs, where the value is an integer or a Boolean. -/
 theorem evs_of_apply (hHE : HoldsEval noGraph O P) {tenv : List TypeBinding} {vars : List Binding} {y : Id}
     {f : Value} (hy : lookup_var vars y = .Ok f) {as : List Expr} {vs : List Value} {n m : Int}
     (hvs : eval_list O P true n (.Env tenv vars) as = .Ok vs) {a : Value}
-    (ha : apply O P true m f vs = .Ok a) {k : SK} (hka : k.has a) :
+    (ha : apply O P true m f vs = .Ok a) {k : SK} (hk : k.prim = true) (hka : k.has a) :
     Evs O P (.Env tenv vars) (.Application (.Variable y) as) a := by
   have hN : ∀ N : Int, max n m ≤ N →
       eval O P true N (.Env tenv vars) (.Application (.Variable y) as) = .Ok a := by
@@ -214,23 +214,21 @@ theorem evs_of_apply (hHE : HoldsEval noGraph O P) {tenv : List TypeBinding} {va
     simp only [env_vars, hy, h1, h2]
   obtain ⟨l, hl⟩ : ∃ l : Expr, ∀ N env, eval O P true N env l = .Ok a ∧
       feval noGraph O P N env l = .Ok a := by
-    cases k with
-    | int =>
-      obtain ⟨i, rfl⟩ := hka
+    rcases SK.prim_cases hk with rfl | rfl
+    · obtain ⟨i, rfl⟩ := hka
       refine ⟨.IntegerLiteral i, fun N env => ⟨by rw [eval], ?_⟩⟩
       show fevalA _ _ _ _ _ _ _ = _
       rw [fevalA]
-    | bool =>
-      obtain ⟨b, rfl⟩ := hka
+    · obtain ⟨b, rfl⟩ := hka
       refine ⟨.BooleanLiteral b, fun N env => ⟨by rw [eval], ?_⟩⟩
       show fevalA _ _ _ _ _ _ _ = _
       rw [fevalA]
   have heq : ∀ N, O.value_eq P N a a = .Ok true := by
     intro N
     rw [hO.value_eq]
-    cases k with
-    | int => obtain ⟨i, rfl⟩ := hka; simp
-    | bool => obtain ⟨b, rfl⟩ := hka; simp
+    rcases SK.prim_cases hk with rfl | rfl
+    · obtain ⟨i, rfl⟩ := hka; simp
+    · obtain ⟨b, rfl⟩ := hka; simp
   have hev : eval O P true (max n m) (.Env tenv vars)
       (.Equals (.Application (.Variable y) as) l) = .Ok (.BoolV true) := by
     rw [eval, hN _ le_rfl, (hl _ _).1]
@@ -284,7 +282,7 @@ theorem app_evs (htot : ∃ fs cs ss is eq, P = .Program fs cs ss is eq .TotalFu
     have h := Inox.Truth.feval_sound_guarded hO hTW h
     rw [eval] at h
     split at h <;> simp_all
-  exact ⟨a, evs_of_apply hO hTW hHE hy hvs2 ha hka, hka⟩
+  exact ⟨a, evs_of_apply hO hTW hHE hy hvs2 ha (tyK_prim hk) hka, hka⟩
 
 /-- Where the expressions `ds` have names, their names have the values of the expressions: an
 expression has there the value of the expression where those of `ds` are in the place of their names,

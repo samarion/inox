@@ -1,7 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.CongrTcv
 import Inox.Joined.AdmissibleIff
-import Inox.Joined.TcvOfTyped
+import Inox.Joined.KnownTy
+import Inox.Joined.TypedTy
 
 /-!
 # Inox types the values of type-checked closures
@@ -63,15 +63,15 @@ theorem detC_types_of_tcvl (hTW : O.TypingWF P) {env : Env} : ∀ {Ts : List Ty}
         simp only [Oracle.rhsWith, hqa.2 _ _ h1, hqa.2 _ _ h2, Bool.and_self]
 
 /-- The value of a type-checked closure of a type of function values is of the type as Inox types it,
-in every environment of variables, where its applications terminate, their results are of the type
-of the result, and it takes the same arguments to the same results. -/
+in every environment of variables, where its applications terminate, their results are of the type of
+the result, and it is congruent. -/
 theorem typed_of_tcv_fun (hO : O.Sound) (hTW : O.TypingWF P) {Ts : List Ty} {U : Ty}
     (hTs : tcvTys (pSs P) (tcvSorts (pCs P) (pSs P)) Ts = true) (hE1 : erase_all Ts = Ts) (hE2 : erase U = U)
     (E : List Binding) {ps : List Param} {b : Expr} {e : Env}
     (h : TCV O P (.FunctionType Ts U) (.ClosureV ps b e))
     (hr : ∀ r, TCV O P U r → O.DetC QEquiv.SQ (.has_type P (.Env [] E) r U) true)
     (hterm : O.DetC QEquiv.SQ (.function_terminates P (.Env [] E) (.ClosureV ps b e) Ts) true)
-    (hcg : O.DetC QEquiv.SQ (.congruent P (.ClosureV ps b e)) true) :
+    (hcg : O.congruent P (.ClosureV ps b e) = true) :
     O.DetC QEquiv.SQ (.has_type P (.Env [] E) (.ClosureV ps b e) (.FunctionType Ts U)) true := by
   have hE : erase (.FunctionType Ts U) = .FunctionType Ts U := by simp only [erase, hE1, hE2]
   have hadm : admissible O P (.FunctionType Ts U) (.ClosureV ps b e) = true :=
@@ -111,7 +111,9 @@ theorem typed_of_tcv_fun (hO : O.Sound) (hTW : O.TypingWF P) {Ts : List Ty} {U :
       (.ClosureV ps b e) = true := by rw [Inox.Bridge.resolve_empty hO]; exact hadm
   exact hTW.step fun qa hqa => by
     simp only [Oracle.rhsWith, hTW.admitted, henv, hadm', hps, hqa.2 _ _ htd,
-      hqa.2 _ _ hterm, hqa.2 _ _ hcg, decide_true, Bool.and_self]
+      hqa.2 _ _ hterm, hqa.2 _ _ (hTW.true_detC (.congruent _ (.ClosureV ps b e))
+        (by simp [Question.IsExt]) hcg), decide_true,
+      Bool.and_self]
 
 theorem detC_all_of_tcve (hTW : O.TypingWF P) {env : Env} {T : Ty}
     (ih : ∀ x, TCV O P T x → O.DetC QEquiv.SQ (.has_type P env x T) true) : ∀ {xs : List Value},
@@ -167,16 +169,19 @@ theorem typed_of_tcv (hO : O.Sound) (hTW : O.TypingWF P) (T : Ty)
     exact hTW.step fun qa hqa => by simp only [Oracle.rhsWith, hqa.2 _ _ ht]
   | FunctionType Ts U =>
     replace hP := hP.resolve_right (by simp [noFun])
-    simp only [typedTy, Bool.and_eq_true] at hT
+    simp only [typedTy, Bool.and_eq_true, List.all_eq_true] at hT
+    obtain ⟨⟨hTs, hU⟩, hUs⟩ := hT
+    have hEr := hE
     simp only [erase, Ty.FunctionType.injEq] at hE
-    obtain ⟨ps, b, e, rfl⟩ : ∃ ps b e, v = .ClosureV ps b e := by
-      cases h with
-      | base h => simp [baseV] at h
-      | clo => exact ⟨_, _, _, rfl⟩
-    exact typed_of_tcv_fun hO hTW hT.1 hE.1 hE.2 E h
-      (fun r hr => typed_of_tcv hO hTW U (.inl hP) hT.2 hE.2 E hr)
-      (hTW.detC_of_det (Inox.Typing.function_terminates_of_partial_det (O := O) hP))
-      (placeholder_congruent_of_tcv O _ h)
+    have hkn := fun V (hV : Kn P V) => has_type_kn hO hTW hP V hV []
+    refine hTW.true_detC _ (by simp [Question.IsExt]) (has_type_fn_of_tcv hO hTW hP h
+      (fun qa hqa T hm => sameTy_of hO hTW hqa T (fun V _ hV => hkn V hV) (hTs T hm).2)
+      (fun qa hqa => sameTy_of hO hTW hqa U (fun V _ hV => hkn V hV) hUs)
+      (fun E xs hx => tcvl_of_openTcv hTW (fun T hm => ?_) (fun _ h => h) hx)
+      (fun r hr => hTW.detC _ _ (typed_of_tcv hO hTW U (.inl hP) hU hE.2 E hr)) hEr)
+    rcases Bool.or_eq_true _ _ ▸ (hTs T hm).1 with h1 | h1
+    · exact openTcv_tcvTy hO hTW h1 (erased_mem hE.1 hm)
+    · exact kn_open hO hTW T h1
   | SetType T =>
     simp only [typedTy, Bool.and_eq_true] at hT
     simp only [erase, Ty.SetType.injEq] at hE

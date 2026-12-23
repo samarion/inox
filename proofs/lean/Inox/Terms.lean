@@ -1538,9 +1538,9 @@ structure TermSteps where
   completeBase : Nat := 0
   /-- the kind of each fact, with its clause as the certificate states it -/
   kinds : List (String × Sexp) := []
-  /-- the local symbols that the counterexamples of quantifiers define, with their definitions,
-  which the source expressions have in their place -/
-  cx : List (Term × Term) := []
+  /-- the local symbols that the counterexamples of quantifiers define, with their definitions, which
+  each source expression has in their place, where one of them has an assumption -/
+  cx : List (List (Term × Term)) := []
   /-- whether a source expression still has a local symbol with the definitions of the
   counterexamples and of the symbols that name values in place, where closing the typings
   through their unrolling (`FnHints.fold`) may change it -/
@@ -2228,6 +2228,32 @@ def namedVars (checked : Checked) (fns : FnHints) (r : TermSteps) : List Term :=
       | none => false
     | _ => false
 
+/-- Whether the bridge compares the constant `w` with itself: it is no function value of `fns`, or
+one of a type whose function values a function of the script applies. -/
+def compared (fns : FnHints) (w : Term) : Bool :=
+  match (asConst (__eo_to_smt w)).bind fun (n, _) => fns.vars.lookup n with
+  | some A => fns.apps.any fun p => beqFnTy A p.2
+  | none => true
+
+/-- The clause `c`, or, where it is the call of a function of one parameter on a constant that isn't
+`compared`, such as the typing of an argument of a witness, `true` where `c` holds, marked as
+`markAssumes` marks assumptions. -/
+def assumeTyping (fns : FnHints) (c : Term) : Term :=
+  match c with
+  | .Apply (.UConst _ _) w@(.UConst _ _) =>
+    if compared fns w then c else
+    .Apply (.Apply (.Apply (.UOp .ite) (.Apply (.Apply (.UOp .xor) c) (.Boolean false)))
+      (.Boolean true)) (.Boolean true)
+  | _ => c
+
+/-- The call in the term of a function of one parameter on `w`, such as that of the typing symbol of
+the type of `w`. -/
+def typingOf (w : Term) : Term → Option Term
+  | .Apply f a =>
+    if a == w && (asConst (__eo_to_smt f)).isSome then some (.Apply f a)
+    else (typingOf w f).or (typingOf w a)
+  | _ => none
+
 /-- The source expressions among the clauses `terms` of the second parse, which come last. -/
 def expressionTerms (checked : Checked) (terms : List Term) : List Term :=
   terms.drop (checked.query.length + ((checked.applied.map fun (_, cs) => cs.length).sum) +
@@ -2580,10 +2606,15 @@ def termStepsOfW (checked : Checked) (terms : List Term)
     -- fails, `(=> tp (or body f))`, with a failure literal `f` that a definition `(=> g (= f m))`
     -- under the guard `g` of the instance defines: the source expressions have `m`, with `g` true,
     -- in its place, as they have the instance in the place of the local symbol; the symbols that
-    -- `m` mentions, such as that of a failure that several paths share, have their definitions
+    -- `m` mentions, such as that of a failure that several paths share, have their definitions; the
+    -- failure literal is a symbol that an instance makes, and no counterexample, which tells it from
+    -- the second disjunct of a body that is a disjunction
+    let isFail (f : Term) : Bool := (constNumber f).any fun i =>
+      made.any (·.contains i) && !(statedSkolems.any (·.contains i))
     let failLits : List (Term × Term) := cxsAll.filterMap fun (_, u, g) => match u with
       | .Apply (.Apply (.UOp .imp) _) (.Apply (.Apply (.UOp .or) _)
-          (.Apply (.Apply (.UOp .or) f) (.Boolean false))) => some (f, g)
+          (.Apply (.Apply (.UOp .or) f) (.Boolean false))) =>
+        if (f matches .UConst _ _) && !mentionsNone fresh f then if isFail f then some (f, g) else none
       | _ => none
     let symDefs : List Term := fresh.filterMap fun st => match st with
       | .define c rhs => some (Extend.mkEq c rhs)
@@ -2620,10 +2651,24 @@ def termStepsOfW (checked : Checked) (terms : List Term)
     let cxNT := if !fns.fold then [] else cxND.map fun (c, u) => (c, TypingFold.closeTyping
       (TypingFold.typingSubst defs (ruleTerms ++ facts) (TypingFold.enablesClauses counts ruleTerms)
         given0) 16 u)
+    -- where the guard of the instance stays a local symbol, such as the typing of a function value
+    -- in the counterexample, which the certificate unrolls: the instance as the certificate means it,
+    -- with the call of the typing symbol for this guard
+    let meant : List (Term × Term) := closed.filterMap fun (c, _) => defs.findSome? fun d => match d with
+      | .Apply (.Apply (.UOp .eq) v) m => if v == c then some (c, m) else none
+      | _ => none
+    let meantAs (m : Term) : List Term := (if failLits.isEmpty then [m] else [replaceAll failDefs m, noFail m]).map
+      (closeDefs defs 8)
+    let cxM := meant.filter fun e => !truthLits.contains e.1
     let readings := (if fns.fold then [cx, cxD, cxT] else [cx, cxD]) ++
-      (if cxN.isEmpty then [] else if fns.fold then [cxN, cxND, cxNT] else [cxN, cxND])
+      (if cxN.isEmpty then [] else if fns.fold then [cxN, cxND, cxNT] else [cxN, cxND]) ++
+      (if cxM.isEmpty then [] else [cxM.map fun (c, m) => (c, (meantAs m).headD m),
+        cxM.map fun (c, m) => (c, (meantAs m).getLastD m)])
     let read (e : Term) : Term :=
       (firstOrLast (mentionsNone fresh) (readings.map fun s _ => replaceAll s e)).getD e
+    let cxRead := if !checked.expressions.any hasAssume then [] else
+      (expressionTerms checked terms).map fun e =>
+        (readings.find? fun s => mentionsNone fresh (replaceAll s e)).getD (readings.getLastD [])
     -- where the literal of a quantifier is false, so is the instance at its counterexample: a
     -- source expression, with the instance read as those in the place of the other literals
     let falseLits := truthLits.filterMap fun c => (closed.lookup c).map fun u =>
@@ -2631,7 +2676,7 @@ def termStepsOfW (checked : Checked) (terms : List Term)
       let us := [v, closeDefs defs 8 v] ++
         (if fns.fold then [TypingFold.closeTyping (TypingFold.typingSubst defs (ruleTerms ++ facts)
           (TypingFold.enablesClauses counts ruleTerms) given0) 16 (closeDefs defs 8 v)] else []) ++
-        [noFail u, closeDefs defs 8 (noFail u)]
+        [noFail u, closeDefs defs 8 (noFail u)] ++ ((meant.lookup c).map meantAs).getD []
       Extend.mkImp (.Apply (.UOp .not) c)
         (.Apply (.UOp .not) ((firstOrLast (mentionsNone fresh) (us.map fun u _ => read u)).getD u))
     let exprTerms := (rest.drop (nrules + nc + ndefs.sum)).map read ++ falseLits
@@ -2662,7 +2707,17 @@ def termStepsOfW (checked : Checked) (terms : List Term)
           | some (n, _) => !keptNames.contains n && mentionsNone fresh w
           | none => false
       | _ => []).eraseDups
-    let exprs := kept ++ witArgs.map fun w => Extend.mkEq w w
+    -- an argument that is a function value of a type that no function of the script applies, which
+    -- the bridge doesn't compare, stays one with its typing, which the source expression assumes and
+    -- which the query assumes of `true` (`assumeTyping`)
+    let witMarked : List Term := if witArgs.all (compared fns) then [] else
+      match marked0.get with
+      | .ok (ms, _) => ((exprTerms.zip (expressionTerms checked ms)).filter
+          fun (e, _) => witSrcs.contains e).map (·.2)
+      | .error _ => []
+    let witTypings := (witArgs.filter (!compared fns ·)).filterMap fun w =>
+      witMarked.findSome? (typingOf w)
+    let exprs := kept ++ (witArgs.filter (compared fns)).map (fun w => Extend.mkEq w w) ++ witTypings
     let (completeBase, completeFacts) :=
       (completeTerms.zip checked.complete).partition fun (t, _) => mentionsNone fresh t
     let base := terms.take nq ++ exprs ++ completeBase.map (·.1)
@@ -2812,7 +2867,8 @@ def termStepsOfW (checked : Checked) (terms : List Term)
           kinds := factKinds checked counts ruleTerms (fresh ++ fresh0) ++
             (completeFacts.map fun (_, c) => ("complete", c)) ++
             (cyclic.map fun _ => ("Enables", .atom "cycle")) ++
-            strict.map fun _ => ("Define", .atom "guarded"), cx,
+            strict.map fun _ => ("Define", .atom "guarded"),
+          cx := cxRead,
           tags,
           cxInst := cxs.map fun (_, u, g) => .Apply (.Apply (.UOp .imp) g) u,
           -- those of the instances read with their definitions in place are only steps: their
@@ -2916,11 +2972,12 @@ def termSteps (checked : Checked) (tups : List SmtEval.native_String := [])
       let marked :=
         if checked.expressions.any hasAssume then
           match parseProof (clauseText checked (markAssumes ∘ typingsTrue)) with
-          | .ok (ms, _) => ((expressionTerms checked terms).map (replaceAll r.cx)).zip
-              ((expressionTerms checked ms).map (replaceAll r.cx))
+          | .ok (ms, _) => ((expressionTerms checked terms).zipWith (fun e s => replaceAll s e) r.cx).zip
+              ((expressionTerms checked ms).zipWith (fun e s => replaceAll s e) r.cx)
           | .error _ => []
         else []
-      let query := r.base.map fun t => ((marked.find? (·.1 == t)).map (·.2)).getD t
+      let query := r.base.map fun t => ((marked.find? (·.1 == t)).map (·.2)).getD
+        (assumeTyping fns t)
       -- the conditions of the assumptions that hold where the query does, which have no
       -- assumption or binder and mention no constant of the steps, are base clauses too
       let conds := ((query.flatMap condTerms).filter fun c =>
@@ -2997,11 +3054,12 @@ def termStepsP (p : Parsed) (tups : List SmtEval.native_String := [])
       let marked :=
         if checked.expressions.any hasAssume then
           match p.marked.get with
-          | .ok (ms, _) => ((expressionTerms checked terms).map (replaceAll r.cx)).zip
-              ((expressionTerms checked ms).map (replaceAll r.cx))
+          | .ok (ms, _) => ((expressionTerms checked terms).zipWith (fun e s => replaceAll s e) r.cx).zip
+              ((expressionTerms checked ms).zipWith (fun e s => replaceAll s e) r.cx)
           | .error _ => []
         else []
-      let query := r.base.map fun t => ((marked.find? (·.1 == t)).map (·.2)).getD t
+      let query := r.base.map fun t => ((marked.find? (·.1 == t)).map (·.2)).getD
+        (assumeTyping fns t)
       -- the conditions of the assumptions that hold where the query does, which have no
       -- assumption or binder and mention no constant of the steps, are base clauses too
       let conds := ((query.flatMap condTerms).filter fun c =>

@@ -1598,7 +1598,12 @@ theorem lower_lowers : ∀ (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : E
         · cases h
       · cases h
     case PropAssume =>
-      obtain ⟨_, hp, _, _, ha, rfl, rfl⟩ := h; exact .propAssume (ihk hp) (ih ha)
+      by_cases hpa : S.propAsm = true
+      · simp only [hpa, ite_true, Option.bind_eq_some_iff, Option.some.injEq, Prod.mk.injEq,
+          Prod.exists] at h
+        obtain ⟨_, hp, _, _, ha, rfl, rfl⟩ := h
+        exact .propAssume hpa (ihk hp) (ih ha)
+      · simp [hpa] at h
     case PropNot => obtain ⟨_, ha, rfl, rfl⟩ := un1_spec h; exact .propNot (ihk ha)
     case PropImplies =>
       obtain ⟨_, _, ha, hb, rfl, rfl⟩ := bin2_spec h; exact .propImplies (ihk ha) (ihk hb)

@@ -136,9 +136,9 @@ def stepC (cs : List Constructor) (ss : List ADTSort) (fns : List FunDef) (fe : 
     (Fs : List Fact) (e : Expr) (s0 : Step) : Option Expr :=
   let s := renameStep e s0
   rewriteC (fun Fs Cs t => if (s.rule == "unused" && unusedCheck t s.result) ||
-      (s.rule == "logic" && (propLogicCheck t s.result || propCtxCheck Fs Cs t s.result)) ||
+      (s.rule == "logic" && (propLogicCheck cs Fs t s.result || propCtxCheck Fs Cs t s.result)) ||
       Inox.Steps.truthCheck false s.rule Fs t s.result then some s.result
-    else none) (stepV cs ss fns fe s) (stepQ cs ss fns fe s) Fs [] s.pos e
+    else none) (stepV cs ss fns fe s) (stepQ cs ss fns fe s []) Fs [] s.pos e
 
 section
 variable {O : Oracle} {P : Program}
@@ -559,6 +559,10 @@ theorem refinesC_PropEquals (hO : O.Sound) {Fs : List Fact} {Cs : List Expr} {a 
 theorem refinesC_refl {Fs : List Fact} {Cs : List Expr} {t : Expr} : RefinesC O P Fs Cs t t :=
   fun fuel _ _ _ _ ht => ⟨fuel, ht⟩
 
+theorem refinesT_PropNot {Fs : List Fact} {a a' : Expr} (h : RefinesT O P Fs a a') :
+    RefinesT O P Fs (.PropNot a) (.PropNot a') :=
+  refinesT_of_H (refinesH_PropNot (H := fun _ => True) (refinesH_of h))
+
 /-- `rewriteC` keeps whether the proposition holds or fails, where `r`, `fb` and `fq` do. -/
 theorem rewriteC_refines (hO : O.Sound) {r : List Fact → List Expr → Expr → Option Expr}
     {fb : List Fact → List Nat → Expr → Option Expr}
@@ -581,20 +585,20 @@ theorem rewriteC_refines (hO : O.Sound) {r : List Fact → List Expr → Expr �
     · obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.mp h
       exact refinesC_PropNot (rewriteC_refines hO hr hfb hfq _ _ _ _ _ ha)
     · obtain ⟨b', hb, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact refinesC_of (refinesT_PropNot (refinesT_Forall hO (refinesT_PropNot
+      exact refinesC_of (refinesT_PropNot (refinesT_Forall hO bodyFacts_nil (refinesT_PropNot
         (refinesT_of_C (rewriteC_refines hO hr hfb hfq _ _ _ _ _ hb))) (stuckG_propForm rfl)))
     · obtain ⟨b', hb, rfl⟩ := Option.map_eq_some_iff.mp h
       obtain ⟨h1, h2⟩ := hfq _ _ _ _ hb
-      exact refinesC_of (refinesT_PropNot (refinesT_Forall hO
+      exact refinesC_of (refinesT_PropNot (refinesT_Forall hO bodyFacts_nil
         (refinesT_of hO (refinesX_of_G (refinesX_Not h1))) (stuckG_Not hO h1 h2)))
     · split at h
       · next hpf =>
         obtain ⟨b', hb, rfl⟩ := Option.map_eq_some_iff.mp h
-        exact refinesC_of (refinesT_Forall hO
+        exact refinesC_of (refinesT_Forall hO bodyFacts_nil
           (refinesT_of_C (rewriteC_refines hO hr hfb hfq _ _ _ _ _ hb)) (stuckG_propForm hpf))
       · obtain ⟨b', hb, rfl⟩ := Option.map_eq_some_iff.mp h
         obtain ⟨h1, h2⟩ := hfq _ _ _ _ hb
-        exact refinesC_of (refinesT_Forall hO (refinesT_of hO (refinesX_of_G h1)) h2)
+        exact refinesC_of (refinesT_Forall hO bodyFacts_nil (refinesT_of hO (refinesX_of_G h1)) h2)
     · obtain ⟨es', ht, rfl⟩ := Option.map_eq_some_iff.mp h
       obtain ⟨t, t', post, hd, ht', rfl⟩ := atIdx_some ht
       exact refinesC_PropAnd hO hd (rewriteC_refines hO hr hfb hfq _ _ _ _ _ ht')
@@ -620,7 +624,7 @@ termination_by _ _ p => p.length
 decreasing_by all_goals (subst_vars; exact Nat.lt_succ_self _)
 
 /-- A step in its context keeps whether the proposition holds or fails. -/
-theorem stepC_refines (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {fns : List FunDef} {cs : List Constructor}
+theorem stepC_refines (hO : O.Sound) (hTW : O.TypingWF P) {fns : List FunDef} {cs : List Constructor}
     {ss : List ADTSort} {is : List Interpretation} {eqm : FunctionEquality} {ft : FunctionTypes}
     (hP : P = .Program fns cs ss is eqm ft) {fe : Bool} (hfe : fe = false → funEq P = false)
     (Fs : List Fact) (s0 : Step) (e e1 : Expr)
@@ -629,14 +633,14 @@ theorem stepC_refines (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {fns :
   generalize renameStep e s0 = s at h
   refine refinesT_of_C (rewriteC_refines hO (fun Fs Cs t t' ht => ?_)
     (fun Fs p t t' ht => stepV_refines hO hTW hP hfe s Fs p t t' ht)
-    (fun B p t t' ht => stepQ_sound hO hP hfe s B p t t' ht) Fs [] s.pos e e1 h)
+    (fun B p t t' ht => stepQ_sound hO hTW hP hfe s [] B p t t' ht) Fs [] s.pos e e1 h)
   split at ht
   · next hc =>
     cases ht
     simp only [Bool.or_eq_true, Bool.and_eq_true] at hc
     rcases hc with (hc | ⟨_, hc | hc⟩) | hc
     · exact refinesC_of (unusedCheck_refinesT hO hc.2)
-    · exact refinesC_of (propLogicCheck_refinesT hO hc)
+    · exact refinesC_of (propLogicCheck_refinesT hO hP hc)
     · exact propCtxCheck_refines hO hc
     · exact refinesC_of (Inox.Steps.truthCheck_refines hO (fun h => by cases h) hTW hc)
   · cases ht

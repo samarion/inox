@@ -1,0 +1,219 @@
+/- Copyright 2009-2026 EPFL, Lausanne -/
+import Inox.Joined.Applications
+import Inox.Joined.DeepGuard
+import Inox.TypedTerms.Results
+
+/-!
+# Typed terms that hold function values inside
+
+The call of the typing symbol of a type of sets, maps and tuples that hold function values
+(`Link.decDeep`) says of its term that the value that it holds is of the type, where the term is known to
+hold a value of the erased type (`param_typed_deep`): the function values inside are then those whose
+codes the term has, whose contracts the class of a code decides. So a tuple of a lambda that such a
+symbol holds of has a component of the type of the component, contracts included (`deepRefs`), which the
+script may refute for the lambda.
+
+The terms of these calls are of the types of the symbols too where their parts are (`builtRefs`), as
+where the body of a function has a tuple of a parameter, which no term of the input is.
+-/
+
+namespace Inox.Joined
+
+open Inox.Semantics Inox.Bridge Inox.Lowered Logos
+open Eo SmtEval Smtm Inox.Fresh Inox.Extend
+open Inox.TypedTerms
+
+/-- The typings of the terms of the calls `cs` of the typing symbols of types of `Link.decDeep`, each
+unless the call is false, or one of the conditions `ways` holds, under which the term may hold no value
+of the erased type. -/
+def deepRefs (R : InputRead) (r : TermSteps) (L : Link) (V : ValSig)
+    (ways : SmtTerm → LK → Ty → Ty → List (List SmtTerm × LK)) (cs : List SmtTerm) :
+    List (List SmtTerm × TRef) :=
+  if (plainDatas (dataOf r)).all (plainData (dataOf r) (plainDatas (dataOf r))) then cs.flatMap fun
+    | .Apply h z => (L.tys.map (·.1)).flatMap fun g =>
+      match L.tys.find? (·.1 == g), (sigsR r).find? (fun s => s.name == g) with
+      | some (_, _, T), some s => match s.params.map Prod.snd with
+        | [A] =>
+          let k := argK L.τ (L.ds R) (L.cg R) (erase T)
+          if decide (h = .UConst (nm s.name) (s.toDef (dataOf r)).ty) && !s.prop && L.decDeep R T &&
+              deepSort R r L T A && (L.symTy R T).any (tyBeq A) then
+            match V.vals A z with
+            | some N => (ways z k (erase T) A).filterMap fun (G, k') =>
+              if k'.eqB k then some (N ++ (.not (.Apply h z) :: G), ⟨[], [], z, k, T, A⟩) else none
+            | none => []
+          else []
+        | _ => []
+      | _, _ => []
+    | _ => []
+  else []
+
+/-- `T` is a type of tuples, sets or maps that hold function values. -/
+def deepFnTy : Ty → Bool
+  | .TupleType Ts => !Inox.Simplified.noFnTy (.TupleType Ts)
+  | .SetType T => !Inox.Simplified.noFnTy T
+  | .MapType A B => !(Inox.Simplified.noFnTy A && Inox.Simplified.noFnTy B)
+  | _ => false
+
+/-- The typings of the terms of the calls `cs` of the typing symbols of types of tuples, sets and maps
+that hold function values, at these types, each unless one of the conditions `ways` holds. -/
+def builtRefs (R : InputRead) (r : TermSteps) (L : Link) (V : ValSig)
+    (ways : SmtTerm → LK → Ty → Ty → List (List SmtTerm × LK)) (cs : List SmtTerm) :
+    List (List SmtTerm × TRef) :=
+  cs.flatMap fun
+    | .Apply h z => L.tys.flatMap fun (g, _, T) =>
+      if deepFnTy T then
+        match (sigsR r).find? (fun s => s.name == g) with
+        | some s => match s.params.map Prod.snd with
+          | [A] =>
+            if h = .UConst (nm s.name) (s.toDef (dataOf r)).ty then
+              match V.vals A z with
+              | some N => (ways z (argK L.τ (L.ds R) (L.cg R) T) T A).map fun (G, k') =>
+                (N ++ G, ⟨[], [], z, k', T, A⟩)
+              | none => []
+            else []
+          | _ => []
+        | none => []
+      else []
+    | _ => []
+
+/-- The typings of `builtRefs` hold. -/
+theorem builtRefs_ok [FunTyping] {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link}
+    {K : CMap} {C : Codes} {CT : DCodes} {M : SmtModel}
+    {V : ValSig} (hvals : ValsOk (dataOf r) M V.vals)
+    {ways : SmtTerm → LK → Ty → Ty → List (List SmtTerm × LK)}
+    (hw : ∀ z k T A, AtTy (dataOf r) M z A → ∀ N k', (N, k') ∈ ways z k T A →
+      (∃ g ∈ N, __smtx_model_eval M g = .Boolean true) ∨
+        ∃ v w, HoldsAt (dataOf r) O R.program K C CT M (.Env [] []) z k' T A v w)
+    (cs : List SmtTerm) :
+    GHold (dataOf r) O R.program K C CT M (builtRefs R r L V ways cs) := by
+  intro Gs t ht
+  obtain ⟨c, -, ht⟩ := List.mem_flatMap.mp ht
+  split at ht
+  swap
+  · cases ht
+  next h z =>
+  obtain ⟨⟨g, k0, T⟩, -, ht⟩ := List.mem_flatMap.mp ht
+  simp only at ht
+  split at ht
+  swap
+  · cases ht
+  split at ht
+  swap
+  · cases ht
+  split at ht
+  swap
+  · cases ht
+  split at ht
+  swap
+  · cases ht
+  split at ht
+  swap
+  · cases ht
+  next N hN =>
+  obtain ⟨⟨G1, k'⟩, hG1, ht⟩ := List.mem_map.mp ht
+  simp only [Prod.mk.injEq] at ht
+  obtain ⟨rfl, rfl⟩ := ht
+  rcases hvals _ _ _ hN with ⟨x, hx, hxt⟩ | hz
+  · exact .inl ⟨x, List.mem_append_left _ hx, hxt⟩
+  rcases hw _ _ _ _ hz _ _ hG1 with ⟨x, hx, hxt⟩ | h
+  · exact .inl ⟨x, List.mem_append_right _ hx, hxt⟩
+  exact .inr ⟨[], trivial, h⟩
+
+/-- The typings of `deepRefs` hold. -/
+theorem deepRefs_ok [FunTyping] {G : Graph} {O : Oracle} (hO : O.Sound) {R : InputRead}
+    {r : TermSteps} {L : Link} (hTW : O.TypingWF R.program) (hS : SigOk (dataOf r) (sigsR r))
+    (hFo : FoData (dataOf r))
+    (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' →
+      (L.sig R).cmap d tps' = some c' → c = d) {M : SmtModel}
+    (hG : Inox.Rules.TysGraph (L.mng R) G (dataOf r) O R.program (L.sig R).cmap
+      (L.fnCodes O (linkCd O R.program) R (codesT O R.program (linkCd O R.program))) L.tys)
+    {Pq : Program} (hcalls : CallsOk G O Pq (dataOf r) (sigsR r) 1 M)
+    {V : ValSig} (hvals : ValsOk (dataOf r) M V.vals)
+    {ways : SmtTerm → LK → Ty → Ty → List (List SmtTerm × LK)}
+    (hw : ∀ z k T A, AtTy (dataOf r) M z A → ∀ N k', (N, k') ∈ ways z k T A →
+      (∃ g ∈ N, __smtx_model_eval M g = .Boolean true) ∨
+        ∃ v w, HoldsAt (dataOf r) O R.program (L.sig R).cmap (codesT O R.program (linkCd O R.program))
+          (linkCT O (linkCd O R.program) R L) M (.Env [] []) z k' T A v w)
+    (cs : List SmtTerm) :
+    GHold (dataOf r) O R.program (L.sig R).cmap (codesT O R.program (linkCd O R.program))
+      (linkCT O (linkCd O R.program) R L) M (deepRefs R r L V ways cs) := by
+  intro Gs t ht
+  unfold deepRefs at ht
+  split at ht
+  swap
+  · cases ht
+  next hSD =>
+  obtain ⟨c, -, ht⟩ := List.mem_flatMap.mp ht
+  split at ht
+  swap
+  · cases ht
+  next h z =>
+  obtain ⟨g, -, ht⟩ := List.mem_flatMap.mp ht
+  split at ht
+  swap
+  · cases ht
+  next g0 k0 T s hf hs =>
+  split at ht
+  swap
+  · cases ht
+  next A hA =>
+  simp only at ht
+  split at ht
+  swap
+  · cases ht
+  next hok =>
+  simp only [Bool.and_eq_true, decide_eq_true_eq, Bool.not_eq_true'] at hok
+  obtain ⟨⟨⟨⟨rfl, hprop⟩, hdd⟩, hds⟩, hsy⟩ := hok
+  split at ht
+  swap
+  · cases ht
+  next N hN =>
+  obtain ⟨⟨G1, k'⟩, hG1, ht⟩ := List.mem_filterMap.mp ht
+  simp only [Option.ite_none_right_eq_some, Option.some.injEq, Prod.mk.injEq] at ht
+  obtain ⟨hk', rfl, rfl⟩ := ht
+  have hk' := LK.eqB_eq _ _ hk'
+  subst hk'
+  rcases hvals _ _ _ hN with ⟨x, hx, hxt⟩ | hz
+  · exact .inl ⟨x, List.mem_append_left _ hx, hxt⟩
+  rcases hw _ _ _ _ hz _ _ hG1 with ⟨x, hx, hxt⟩ | ⟨v, w, he, hwA, ⟨hvT, -⟩, hvk⟩
+  · exact .inl ⟨x, List.mem_append_right _ (List.mem_cons_of_mem _ hx), hxt⟩
+  have hname : s.name = g := by simpa using List.find?_some hs
+  have hGg := hG _ _ _ _ hf
+  rw [← hname] at hGg
+  rcases symCall_ok (c := linkBuild R r L V) (P := R.program) hGg hcalls
+    (List.mem_of_find?_eq_some hs) hprop hA hwA he with hn | hb
+  · exact .inl ⟨_, List.mem_append_right _ List.mem_cons_self, hn⟩
+  have hty : (L.mng R s.name).ty = some A := by
+    obtain ⟨A', hA', hAA⟩ := (Option.any_eq_true ..).mp hsy
+    rw [hname]
+    simp only [Link.mng, hf, Option.bind_some, hA', tyBeq_eq _ _ hAA]
+  simp only [deepSort, Bool.and_eq_true] at hds
+  obtain ⟨⟨⟨hNk, hqA⟩, hkd⟩, hrk⟩ := hds
+  simp only [Link.decDeep, Bool.and_eq_true, Bool.not_eq_true'] at hdd
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨-, hfn⟩, -⟩, hg⟩, hdo⟩, hTo⟩, hTf⟩, -⟩, hnd⟩, hke⟩ := hdd
+  have tv : TCV O R.program (erase T) v :=
+    erase_erase T ▸ tcv_of_has_type_nil hO hTW (hasTyFieldsB_ok hTf) ((hasTyOk_erase T).trans hTo) hvT
+  have hDk : RkData O R.program (dataOf r) (L.sig R).cmap (rkIn (L.rkInsts R (dataOf r))) :=
+    rkFix_ok (P := R.program) (fun h => by
+      obtain ⟨fs, hl, -, hθ, -⟩ := link_kinds_inv h
+      exact ⟨hθ, _, _, (Inox.Simplified.lookup_ctor_mem hl).1⟩) _ _
+  have hT := param_typed_deep hS.data (foData_of_plain hSD) hO hTW (opn := !R.extEq) (fun h => by
+      intro hx; simp [IsExt, InputRead.program] at hx h; rw [h] at hx; cases hx)
+    classCodes_chain hK (plainSorts_ok L R) (lamGt_ok R _) hDk (totalFns_program R ▸ hdo)
+    (hasTyFieldsB_ok hTf) hTo hfn hg hNk hnd hqA (fragTy_of_kind hFo hkd) hrk hty tv hvT (LK.eqB_eq _ _ hke ▸ hvk) hb
+  exact .inr ⟨[], trivial, v, w, he, hwA, ⟨hT, vk_all hvk⟩, hvk⟩
+
+theorem deepRefs_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link)
+    (V : ValSig) (ways : SmtTerm → LK → Ty → Ty → List (List SmtTerm × LK)) (cs : List SmtTerm) :
+    deepRefs { R with interps := is } r L V ways cs = deepRefs R r L V ways cs := by
+  have hi : L.rkInsts { R with interps := is } = L.rkInsts R := rfl
+  have hd : L.decDeep { R with interps := is } = L.decDeep R := rfl
+  unfold deepRefs
+  simp only [hd, deepSort, argN_interps, hi]
+  rfl
+
+theorem builtRefs_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link)
+    (V : ValSig) (ways : SmtTerm → LK → Ty → Ty → List (List SmtTerm × LK)) (cs : List SmtTerm) :
+    builtRefs { R with interps := is } r L V ways cs = builtRefs R r L V ways cs := rfl
+
+end Inox.Joined

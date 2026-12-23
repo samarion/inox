@@ -79,7 +79,7 @@ def lamBodySteps (R : InputRead) (step : Expr → Step → Expr) (ks ps : List I
   | s0 :: ss, e, b =>
     let s := renameStep e s0
     lamBodySteps R step ks ps ss
-      ((Inox.LamBodies.stepXL R.ctors R.sorts R.funs R.extEq [] e s0).getD e)
+      ((stepXC R.ctors R.sorts R.funs R.extEq R.total R.ctx [] e s0).getD e)
       (match relPos ks ps s.pos e none with
         | some p => step b { s with pos := p }
         | none => b)
@@ -157,7 +157,7 @@ def RunTo (O : Oracle) (P : Program) (x : Bool) (b b' : Expr) : Prop :=
     ∃ m v', feval noGraph O P m env b' = .Ok v' ∧ (v' = v ∨ x = true ∧ Ext O P false v v')
 
 section
-variable {O : Oracle} {P : Program}
+variable {Ws : Oracle → Prop} {O : Oracle} {P : Program}
 
 theorem runTo_refl {x : Bool} {b : Expr} : RunTo O P x b b :=
   fun n _ v h => ⟨n, v, h, .inl rfl⟩
@@ -174,7 +174,7 @@ theorem runTo_trans {x : Bool} {a b c : Expr} (h1 : RunTo O P x a b) (h2 : RunTo
     · exact .inr ⟨hx, e1⟩
     · exact .inr ⟨hx, ext_trans e1 e2⟩
 
-theorem lamBodyStep_runTo (hO : O.Sound) {R : InputRead} {PW : Program} (hTW : O.TypingWF PW)
+theorem lamBodyStep_runTo (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
     (x : Bool) (e : Expr) (s : Step) : RunTo O R.program x e (lamBodyStep R x e s) := by
   unfold lamBodyStep
   split
@@ -243,7 +243,7 @@ theorem lamBodySteps_ind {R : InputRead} {step : Expr → Step → Expr} {Q : Ex
     · exact h0 _
 
 /-- **The steps of the simplification keep the values of the body of a lambda.** -/
-theorem runTo_of_simpBodies (hO : O.Sound) {R : InputRead} {PW : Program} (hTW : O.TypingWF PW)
+theorem runTo_of_simpBodies (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
     {x : Bool} {ks : List Id} {ps : List Param} {b b' : Expr}
     (h : b' ∈ simpBodies R (lamBodyStep R x) ks ps b) : RunTo O R.program x b b' := by
   obtain ⟨⟨e, ss⟩, -, rfl⟩ := List.mem_map.mp h
@@ -309,7 +309,7 @@ theorem appsTo_of_runTo (hO : O.Sound) {x : Bool} {b b' : Expr} (h : RunTo O P x
   | _ => rw [hb] at hr; cases hr
 
 /-- A value of a type of `stepResTy` holds no function values that a step may have changed. -/
-theorem ext_stepResTy {U : Ty} (hU : stepResTy U = true) {r r' : Value} (hr : TR O P U r r)
+theorem ext_stepResTy {U : Ty} (hU : stepResTy U = true) {r r' : Value} (hr : TR Ws P U r r)
     (h : Ext O P false r r') : r' = r := by
   have hb := tr_valTy_r hr
   cases h with

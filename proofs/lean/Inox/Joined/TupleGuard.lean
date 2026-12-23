@@ -1,5 +1,8 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.CollGuard
+import Inox.Joined.ForallTyped
+import Inox.Joined.PathTy
+import Inox.Joined.SameTrV
+import Inox.TypedTerms.PredKinds
 
 /-!
 # Guarded quantifiers over tuples
