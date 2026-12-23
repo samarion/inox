@@ -73,7 +73,7 @@ theorem closure_rel {O : Oracle} {P : Program} {R : Nat → Value → Value → 
     {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {Ko : Value → Prop}
     (hF : Fit N S Te K cs ss gt sub) {ctx ps : List Param} {b : Expr}
     {T : Ty} (hT : type_of (.Program fs cs ss is' eqv ft) gt sub ctx (.Lambda ps b) = some T)
-    (hg : gapFree N (.Lambda ps b) = true) {tys tys' : List TypeBinding}
+    (hg : gapFree N K (.Lambda ps b) = true) {tys tys' : List TypeBinding}
     {vars vars' : List Binding} (hTy : TysAt O N Te T0 tys tys')
     (hArg : S.cmpArgs (kindsOf K (erase_all (subst_types sub (param_types ps)))) = true →
       ArgTy S N (fun i T => T = T0 i) (erase (O.resolve tys (.TupleType (param_types ps))))
@@ -162,7 +162,7 @@ theorem closure_value_rel {O : Oracle} {P : Program} {R : Nat → Value → Valu
     (hF : Fit N S Te K cs ss gt (env_subst O tys)) {ctx : List Param}
     {T : Ty} (hc : captured_ctx O (.Program fs cs ss is' eqv ft) gt (.Lambda ps b) [] vars = some ctx)
     (hv : value_type O (.Program fs cs ss is' eqv ft) gt (.ClosureV ps b (.Env tys vars)) = some T)
-    (hg : gapFree N (.Lambda ps b) = true) (hTy : TysAt O N Te T0 tys tys')
+    (hg : gapFree N K (.Lambda ps b) = true) (hTy : TysAt O N Te T0 tys tys')
     (hArg : S.cmpArgs (kindsOf K (erase_all (subst_types (env_subst O tys) (param_types ps)))) = true →
       ArgTy S N (fun i T => T = T0 i) (erase (O.resolve tys (.TupleType (param_types ps))))
         (.tuple (kindsOf K (erase_all (subst_types (env_subst O tys) (param_types ps)))))) (f : Value → Value)

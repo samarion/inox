@@ -952,12 +952,12 @@ inductive Encodes (N : Names) (S : Sig) (Te : Nat → Ty → Prop) :
       (hnb : noBags N tps = true) (hcl : cl = true → S.totalAt f tps = true) :
       Encodes N S Te cl Γ (.FunctionInvocation f tps es) (.FunctionInvocation f (encTys N tps) es') k
         false
-  | mapMerge {Γ : Id → Option Kind} {f g : Id} {kk kv : Kind} {tps : List Ty}
+  | mapMerge {cl : Bool} {Γ : Id → Option Kind} {f g : Id} {kk kv : Kind} {tps : List Ty}
       {m m' a a' b b' : Expr} (hS : S.merge = some (f, g))
-      (hm : Encodes N S Te false Γ m m' (.set kk) false)
-      (ha : Encodes N S Te false Γ a a' (.map kk kv) false)
-      (hb : Encodes N S Te false Γ b b' (.map kk kv) false) :
-      Encodes N S Te false Γ (.MapMerge m a b) (.FunctionInvocation f tps [m', a', b']) (.map kk kv)
+      (hm : Encodes N S Te cl Γ m m' (.set kk) false)
+      (ha : Encodes N S Te cl Γ a a' (.map kk kv) false)
+      (hb : Encodes N S Te cl Γ b b' (.map kk kv) false) :
+      Encodes N S Te cl Γ (.MapMerge m a b) (.FunctionInvocation f tps [m', a', b']) (.map kk kv)
         false
   | lambda {cl : Bool} {Γ : Id → Option Kind} {u cb ub : Bool}
       (hub : S.flatFns = true ∨ u = true → ub = true)
@@ -5334,7 +5334,7 @@ theorem encodes_both {w : Bool} (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2)
       exact e2 (f' - 1) (by omega)
     · cases hv
     · cases hv
-  | @mapMerge Γ f g kk kv tps m m' a a' b b' hS _ _ _ ihm iha ihb =>
+  | @mapMerge cl Γ f g kk kv tps m m' a a' b b' hS _ _ _ ihm iha ihb =>
     intro hw
     refine ⟨?_, fun _ hp => by simp [Inox.FMono.propForm] at hp⟩
     replace ihm := (ihm hw).1

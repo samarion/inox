@@ -240,7 +240,7 @@ inductive Ann (O : Oracle) (P : Program) (N : Names) (R : Nat → Value → Valu
       (h : Ann O P N R E T0 Ko S Te K fs cs ss is' eqv ft gt u v) :
       Ann O P N R E T0 Ko S Te K fs cs ss is' eqv ft gt (.RefinementType x u p) v
   | closure (ts : List Ty) (u : Ty) (ps : List Param) (b : Expr) (tys : List TypeBinding)
-      (vars : List Binding) (hg : gapFree N (.Lambda ps b) = true)
+      (vars : List Binding) (hg : gapFree N K (.Lambda ps b) = true)
       (hTy : TysAt O N Te T0 tys (encTBs N tys))
       (hF : Fit N S Te K cs ss gt (env_subst O tys))
       (hArg : S.cmpArgs (kindsOf K (erase_all (subst_types (env_subst O tys) (param_types ps)))) = true →

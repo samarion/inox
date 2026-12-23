@@ -13,7 +13,8 @@ The theorem takes as hypotheses what the encoded program `P` and its instances `
 (`TypesFit`): the constructors, selectors, invariants and equalities of the sorts of the input,
 encoded; the instances of the functions of the input at the encoded type arguments; and the
 encoder's own datatypes and functions (`HasBags`, `HasSort`, `HasWrap`, the instances of `get` and
-of the invariant of the trees), at the types of the elements of bags. The sort of the encoded bags
+of the invariant of the trees), at the types of the elements of bags, and those of its function
+for merges of maps, at the types of the keys and the values. The sort of the encoded bags
 has an equality, so that the type checker asks the fields of `Bag(tree)` to have one: the
 elements of bags have types with an equality (`bagsEq`), which the theorem asks of the types of
 the context, the substitution, the annotations of the expression (`eqElems`), the results of
@@ -345,6 +346,12 @@ structure TypesFit (N : Names) (K : EncCfg) (cs : List Constructor) (ss : List A
     erase (subst_type sub (K.elemTy t)) = t
   elemLit : ∀ base, Refines (K.elemTy base) base
   fresh : ∀ x e, K.fresh e = x → occurs_free x e = false
+  /-- The encoder's function of merges of maps, at the encoded types of the keys and the values. -/
+  merge : ∀ f, K.merge = some f → ∀ k v, erase k = k → erase v = v →
+    ∃ nm itps ts u, find_instance gt' f (encTys N (erase_all (subst_types sub [k, v]))) =
+      some (.Instance nm itps ts u) ∧
+      erase_all ts = [.SetType (encTy N k), .MapType (encTy N k) (encTy N v),
+        .MapType (encTy N k) (encTy N v)] ∧ erase u = .MapType (encTy N k) (encTy N v)
 
 /-- A literal bag whose elements have no equality. -/
 def litNoEq (ss : List ADTSort) (es : List Id) : Expr → Bool
@@ -602,7 +609,7 @@ theorem enc_typed_lt (hF : TypesFit N K cs ss cs' ss' gt gt' sub)
     (hS : HasSort N inv bi (.Program fs' cs' ss' is2 eqv2 ft2))
     (hW : HasWrap N eq (.Program fs' cs' ss' is2 eqv2 ft2)) : ∀ n (e : Expr),
     sizeOf e < n → ∀ (ctx : List Param) (T : Ty) (ctx' : List Param),
-    type_of (.Program fs cs ss is' eqv ft) gt sub ctx e = some T → anyE gapE (nbq N) e = false →
+    type_of (.Program fs cs ss is' eqv ft) gt sub ctx e = some T → anyE (gapE K) (nbq N) e = false →
     anyE (litNoEq ss (eq_sorts cs ss)) (bagsNoEq ss (eq_sorts cs ss)) e = false →
     (∀ x t, ctx_type ctx x = some t → bagsEq ss (eq_sorts cs ss) t = true) →
     (∀ x, occurs_free x (enc N K (.Program fs cs ss is' eqv ft) gt sub ctx e) = true →
@@ -618,7 +625,7 @@ theorem enc_typed_lt (hF : TypesFit N K cs ss cs' ss' gt gt' sub)
   | succ n IH =>
   intro e hs ctx T ctx' hT hg hq hctx hag
   have IHL : ∀ (es : List Expr), sizeOf es < n → ∀ (ts : List Ty),
-      type_of_list (.Program fs cs ss is' eqv ft) gt sub ctx es = some ts → anyL gapE (nbq N) es = false →
+      type_of_list (.Program fs cs ss is' eqv ft) gt sub ctx es = some ts → anyL (gapE K) (nbq N) es = false →
       anyL (litNoEq ss (eq_sorts cs ss)) (bagsNoEq ss (eq_sorts cs ss)) es = false →
       (∀ x, occurs_free_exprs x (encL N K (.Program fs cs ss is' eqv ft) gt sub ctx es) = true →
         ctx_type ctx' x = ctx_type (encParams N ctx) x) →
@@ -1284,7 +1291,44 @@ theorem enc_typed_lt (hF : TypesFit N K cs ss cs' ss' gt gt' sub)
   | ExtEquals _ _ => simp [anyE, gapE] at hg
   | ExtElementOfSet _ _ => simp [anyE, gapE] at hg
   | ExtSubsetOf _ _ => simp [anyE, gapE] at hg
-  | MapMerge _ _ _ => simp [anyE, gapE] at hg
+  | MapMerge m a b =>
+    cases hK : K.merge with
+    | none => simp [anyE, gapE, hK] at hg
+    | some f =>
+    simp only [anyE, gapE, hK, Option.isNone_some, Bool.false_or] at hg
+    simp only [enc, hK] at hag ⊢
+    simp only [type_of] at hT
+    cases hm : type_of (.Program fs cs ss is' eqv ft) gt sub ctx m with
+    | none => simp [hm] at hT
+    | some t0 =>
+      cases t0 <;> simp only [hm, reduceCtorEq] at hT
+      rename_i k0
+      cases ha : type_of (.Program fs cs ss is' eqv ft) gt sub ctx a with
+      | none => simp [ha] at hT
+      | some t1 =>
+        cases t1 <;> simp only [ha, reduceCtorEq] at hT
+        rename_i k v
+        cases hb : type_of (.Program fs cs ss is' eqv ft) gt sub ctx b with
+        | none => simp [hb] at hT
+        | some t2 =>
+          cases t2 <;> simp only [hb, reduceCtorEq] at hT
+          rename_i k2 v2
+          split at hT
+          · cases hT; rename_i h; obtain ⟨⟨h1, h2⟩, h3⟩ := h; subst k0 k2 v2
+            obtain ⟨-, -, em⟩ := iht m hm
+            obtain ⟨g1, g2, ea⟩ := iht a ha
+            obtain ⟨-, -, eb⟩ := iht b hb
+            refine ⟨g1, g2, ?_⟩
+            simp only [erase, Ty.MapType.injEq] at g1
+            obtain ⟨nm, itps, ts, u, hfi, hts, hu⟩ := hF.merge f hK k v g1.1 g1.2
+            simp only [encTy] at em ea eb ⊢
+            have htps : erase_all (subst_types (encParams N sub) (mergeTys N
+                (.Program fs cs ss is' eqv ft) gt sub ctx a)) =
+                encTys N (erase_all (subst_types sub [k, v])) := by
+              rw [← eraseAll_subst_enc]; simp [mergeTys, ha, g1.1, g1.2, encTys]
+            rw [type_of]
+            simp [htps, hfi, type_of_list, em, ea, eb, hts, hu]
+          · cases hT
   | UninterpretedCall _ _ _ => simp [type_of] at hT
   | Error => simp [type_of] at hT
   | Lambda ps b =>
@@ -1482,7 +1526,7 @@ theorem enc_typed (hF : TypesFit N K cs ss cs' ss' gt gt' sub)
     (hP : HasBags N (.Program fs' cs' ss' is2 eqv2 ft2))
     (hS : HasSort N inv bi (.Program fs' cs' ss' is2 eqv2 ft2))
     (hW : HasWrap N eq (.Program fs' cs' ss' is2 eqv2 ft2)) {ctx : List Param} {e : Expr} {T : Ty}
-    (hT : type_of (.Program fs cs ss is' eqv ft) gt sub ctx e = some T) (hg : gapFree N e = true)
+    (hT : type_of (.Program fs cs ss is' eqv ft) gt sub ctx e = some T) (hg : gapFree N K e = true)
     (hq : eqElems ss (eq_sorts cs ss) e = true)
     (hctx : ∀ x t, ctx_type ctx x = some t → bagsEq ss (eq_sorts cs ss) t = true) :
     type_of (.Program fs' cs' ss' is2 eqv2 ft2) gt' (encParams N sub) (encParams N ctx)

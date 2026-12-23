@@ -1,5 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Encoded
+import Inox.LocalTyping
 
 /-!
 # An encoding of every expression that type checks
@@ -19,9 +20,9 @@ multiplicity isn't a positive literal, bound as above. It takes the signature to
 program (`Fit`): the kinds of the fields of constructors and of the parameters of the functions
 at the instances that the expression calls, the types of elements of bags. It doesn't cover, by
 `gapFree`, quantifiers and the other propositions, whose subterms `type_of` doesn't type,
-set and map literals with elements, bag literals with several elements, merges of maps and
-assumptions of propositions, which have no encoding with `cl = true`, and types that mention the
-datatype of the encoder.
+set and map literals with elements, bag literals with several elements, assumptions of
+propositions, which have no encoding with `cl = true`, merges of maps where the encoder has no
+function of its own for them (`EncCfg.merge`), and types that mention the datatype of the encoder.
 -/
 
 namespace Inox.Encoded
@@ -30,14 +31,15 @@ open Inox.Semantics Inox.Bags
 
 /-- How the encoder reads types: the index of the elements of the bags of each type of elements,
 the type of elements that it gives the trees of these, the kind of each type parameter, the sorts
-whose constructors `Sig.pctors` describes, and a variable that doesn't occur free in an
-expression. -/
+whose constructors `Sig.pctors` describes, a variable that doesn't occur free in an
+expression, and the function that it makes merges of maps calls of, if any. -/
 structure EncCfg where
   bag : Ty → Nat
   elemTy : Ty → Ty
   tparam : Id → Kind
   gen : Id → Bool
   fresh : Expr → Id
+  merge : Option Id := none
 
 mutual
 /-- The kind of the values of a type. -/
@@ -197,16 +199,17 @@ def anyPairs (p : Expr → Bool) (q : Ty → Bool) : List ExprPair → Bool
   | .ExprPair a b :: es => anyE p q a || anyE p q b || anyPairs p q es
 end
 
-/-- The expressions that `enc_encodes` doesn't cover. -/
-def gapE : Expr → Bool
+/-- The expressions that `enc_encodes` doesn't cover: the propositions, and the merges of maps
+where the encoder has no function for them. -/
+def gapE (K : EncCfg) : Expr → Bool
   | .Forall _ _ | .PropAnd _ | .PropOr _ | .PropImplies _ _ | .PropNot _ | .PropEquals _ _
-  | .PropIf _ _ _ | .PropAssume _ _ | .ExtEquals _ _ | .ExtElementOfSet _ _ | .ExtSubsetOf _ _
-  | .MapMerge _ _ _ => true
+  | .PropIf _ _ _ | .PropAssume _ _ | .ExtEquals _ _ | .ExtElementOfSet _ _ | .ExtSubsetOf _ _ => true
+  | .MapMerge _ _ _ => K.merge.isNone
   | _ => false
 
 /-- The expression has none of the constructs that `enc_encodes` doesn't cover, and its types
 don't mention the datatype of the encoder. -/
-def gapFree (N : Names) (e : Expr) : Bool := !anyE gapE (fun t => !noBag N t) e
+def gapFree (N : Names) (K : EncCfg) (e : Expr) : Bool := !anyE (gapE K) (fun t => !noBag N t) e
 
 /-- The tree of a bag, as the encoder reads the operand of an operation: its field `tree`, which
 keeps the free variables of the operand. -/
@@ -257,6 +260,13 @@ noncomputable def bagElemTy (ctx : List Param) (b : Expr) : Ty :=
   match type_of P gt sub ctx b with
   | some (.BagType t) => K.elemTy t
   | _ => .IntegerType
+
+/-- The type arguments of the encoder's function of merges at a merge of the map `m`: the
+encodings of the types of its keys and of its values. -/
+noncomputable def mergeTys (ctx : List Param) (m : Expr) : List Ty :=
+  match type_of P gt sub ctx m with
+  | some (.MapType k v) => [encTy N (erase k), encTy N (erase v)]
+  | _ => []
 
 mutual
 /-- What the encoder makes of an expression in the context `ctx` of the types of its variables. -/
@@ -382,7 +392,9 @@ noncomputable def enc (ctx : List Param) : Expr → Expr
   | .FiniteMap a0 a1 a2 a3 => .FiniteMap (encPairs ctx a0) (enc ctx a1) (encTy N a2) (encTy N a3)
   | .MapApply a0 a1 => .MapApply (enc ctx a0) (enc ctx a1)
   | .MapUpdated a0 a1 a2 => .MapUpdated (enc ctx a0) (enc ctx a1) (enc ctx a2)
-  | .MapMerge a0 a1 a2 => .MapMerge (enc ctx a0) (enc ctx a1) (enc ctx a2)
+  | .MapMerge a0 a1 a2 => match K.merge with
+    | some f => .FunctionInvocation f (mergeTys N P gt sub ctx a1) [enc ctx a0, enc ctx a1, enc ctx a2]
+    | none => .MapMerge (enc ctx a0) (enc ctx a1) (enc ctx a2)
   | .PropAnd a0 => .PropAnd (encL ctx a0)
   | .PropOr a0 => .PropOr (encL ctx a0)
   | .PropImplies a0 a1 => .PropImplies (enc ctx a0) (enc ctx a1)
@@ -472,6 +484,10 @@ macro "fv_tac" : tactic => `(tactic| (
     occurs_free_types, fvT_enc, fvTs_enc, fvPs_enc, param_ids_encParams, treeOf, singleTree, *,
     Bool.or_eq_true, Bool.and_eq_true, Bool.not_eq_true', Bool.or_false, Bool.false_or] at h ⊢
   (first | grind | simp_all)))
+
+theorem fv_mergeTys (ctx : List Param) (m : Expr) (x : Id) :
+    occurs_free_types x (mergeTys N P gt sub ctx m) = false := by
+  unfold mergeTys; split <;> simp [occurs_free_types, fvT_enc, Inox.Local.fv_erase]
 
 variable {N K P gt sub} in
 theorem fv_bagElemTy (hK : ∀ x t, occurs_free_type x (K.elemTy t) = false) (ctx : List Param) (b : Expr)
@@ -635,7 +651,10 @@ theorem fv_enc (hK : ∀ x t, occurs_free_type x (K.elemTy t) = false) :
   | .FiniteMap a0 a1 a2 a3, ctx, x => by have h0 := fv_encPairs hK a0 ctx x; have h1 := fv_enc hK a1 ctx x; fv_tac
   | .MapApply a0 a1, ctx, x => by have h0 := fv_enc hK a0 ctx x; have h1 := fv_enc hK a1 ctx x; fv_tac
   | .MapUpdated a0 a1 a2, ctx, x => by have h0 := fv_enc hK a0 ctx x; have h1 := fv_enc hK a1 ctx x; have h2 := fv_enc hK a2 ctx x; fv_tac
-  | .MapMerge a0 a1 a2, ctx, x => by have h0 := fv_enc hK a0 ctx x; have h1 := fv_enc hK a1 ctx x; have h2 := fv_enc hK a2 ctx x; fv_tac
+  | .MapMerge a0 a1 a2, ctx, x => by
+    have h0 := fv_enc hK a0 ctx x; have h1 := fv_enc hK a1 ctx x; have h2 := fv_enc hK a2 ctx x
+    have h3 := fv_mergeTys N P gt sub ctx a1 x
+    cases hm : K.merge <;> fv_tac
   | .PropAnd a0, ctx, x => by have h0 := fv_encL hK a0 ctx x; fv_tac
   | .PropOr a0, ctx, x => by have h0 := fv_encL hK a0 ctx x; fv_tac
   | .PropImplies a0 a1, ctx, x => by have h0 := fv_enc hK a0 ctx x; have h1 := fv_enc hK a1 ctx x; fv_tac
@@ -880,6 +899,8 @@ structure Fit (N : Names) (S : Sig) (Te : Nat → Ty → Prop) (K : EncCfg) (cs 
     ArgTy S N Te (.TupleType (param_types ps)) (.tuple (kindsOf K (erase_all (subst_types sub (param_types ps)))))
   closed : ∀ x t, occurs_free_type x (K.elemTy t) = false
   fresh : ∀ x e, K.fresh e = x → occurs_free x e = false
+  /-- The function of merges of the encoder is that of the signature. -/
+  merge : ∀ f, K.merge = some f → ∃ g, S.merge = some (f, g)
 
 /-- `Γ` gives the variables that are free in `e'` the kinds of their types in `ctx`. -/
 def Agree (K : EncCfg) (Γ : Id → Option Kind) (ctx : List Param) (e' : Expr) : Prop :=
