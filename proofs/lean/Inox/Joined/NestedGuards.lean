@@ -1,4 +1,5 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
+import Inox.Joined.CongrTcv
 import Inox.Joined.CollLow
 import Inox.Joined.ContractDefs
 import Inox.Joined.DomainContracts
@@ -496,7 +497,8 @@ theorem raw_csame (hP : totalFns P = true) : ∀ (T : Ty), rawFn (pCs P) (pSs P)
           (fun h => by cases h) (fun _ => hS) (.inl hP) (hvs ho) (fun _ => ht ho) hqa ha
         exact raw_csame hP U hT.2 hE.2 (hr hP) (apply_with_tcv hO qa htv (hvs ho) ha)
           (fn_result hTW hqa' hfu ha' (opens_erased_env hO hTW hE.1 _ _ ho))
-    exact fn_intro hO hTW (admittedFn_of_tcv hO hTW (by rw [hE.1, hE.2]; exact htv)) (by rw [hE.1, hE.2]; exact h2) h2
+    exact fn_intro hO hTW (admittedFn_of_tcv hO hTW (by rw [hE.1, hE.2]; exact htv)
+      (hTW.detC _ _ (placeholder_congruent_of_tcv O _ htv))) (by rw [hE.1, hE.2]; exact h2) h2
       fun _ qa hqa vs ho => terminates_csame hO hTW hS (hvs ho) (ht ho) hqa
   | .TupleType Ts, hT, hE, E1, E2, u, v, hS, htv, hu => by
     simp only [rawFn] at hT
@@ -598,7 +600,8 @@ theorem has_type_csame : ∀ (T : Ty) {er opn both same : Bool} {Γ : List (Id �
     have htu' : ∀ {vs}, openAns O (.have_types P (.Env [] E2) vs As) = true → totalFns P = true →
         ∃ n r, apply_with O O.answer P true n u vs = .Ok r := fun ho hP =>
       fn_terminates_open hTW hTW.consistentC hP htu (hopen ho)
-    refine fn_intro hO hTW (admittedFn_of_tcv hO hTW htv) (fun qa hqa vs n r ho ha => ?_) (fun qa hqa vs n r ho ha => ?_)
+    refine fn_intro hO hTW (admittedFn_of_tcv hO hTW htv
+      (hTW.detC _ _ (placeholder_congruent_of_tcv O _ htv))) (fun qa hqa vs n r ho ha => ?_) (fun qa hqa vs n r ho ha => ?_)
       fun hP qa hqa vs ho => terminates_csame hO hTW (hS (hb hP)) (tcvl_of_open hO hTW hAt ho)
         (htu' ho hP) hqa
     · cases er with
@@ -648,7 +651,8 @@ theorem has_type_csame : ∀ (T : Ty) {er opn both same : Bool} {Γ : List (Id �
       pi_terminates_open hTW hTW.consistentC hP htu (hopen ho)
     have hvP : ∀ {vs}, openAns O (.params_have_types P (.Env [] E2) vs ps) = true →
         TCVL O P (erase_params ps) vs := fun ho => tcvl_of_openP hO hTW hAt ho
-    refine pi_intro hO hTW (admittedFn_of_tcv hO hTW htv) (fun qa hqa vs n r bs hbs ho ha => ?_)
+    refine pi_intro hO hTW (admittedFn_of_tcv hO hTW htv
+      (hTW.detC _ _ (placeholder_congruent_of_tcv O _ htv))) (fun qa hqa vs n r bs hbs ho ha => ?_)
       (fun qa hqa vs n r bs hbs ho ha => ?_)
       fun hP qa hqa vs ho => terminates_csame hO hTW (hS (hb hP)) (hvP ho) (htu' ho hP) hqa
     · cases er with

@@ -23,22 +23,6 @@ open Inox.Encoded (IsPrim)
 
 /-! ## Values that are lowered to one normal form -/
 
-mutual
-/-- The keys of maps in a kind have kinds without function values, and its
-datatypes are of `P`. -/
-def keysFo (E P : Id → Bool) : LK → Bool
-  | .any => false
-  | .data s => P s
-  | .mset _ e => keysFo E P e
-  | .mmap _ _ k w => foK E k && keysFo E P k && keysFo E P w
-  | .tuple ks | .tupd _ ks => keysFos E P ks
-  | _ => true
-/-- `keysFo` of each kind. -/
-def keysFos (E P : Id → Bool) : List LK → Bool
-  | [] => true
-  | k :: ks => keysFo E P k && keysFos E P ks
-end
-
 /-- What `R` relates `x` to, it relates to each value of the same normal form that it relates to
 something. -/
 def RightD (R : Value → Value → Prop) : Prop :=

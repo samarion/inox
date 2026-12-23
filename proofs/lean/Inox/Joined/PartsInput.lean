@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Joined.DiffCheck
 import Inox.Joined.Parts
+import Inox.Joined.LinkCodes
 
 /-!
 # Inputs extended by the parts of their sets and maps
@@ -41,12 +42,12 @@ def hasValueIn (R : InputRead) (T : Ty) : Bool :=
 
 /-- The definition `d` extends `R` by the parts of the value of its path. -/
 def partCheck (R : InputRead) (d : PartDef) : Bool :=
-  partTyOk R d && foTy R.sorts (foSorts R.ctors R.sorts) (erase d.ty) &&
+  partTyOk R d &&
   decide (d.vars.map Prod.fst).Nodup &&
   (d.vars.all fun p => !(R.vars.map Prod.fst).contains p.1 && (R.funTys.lookup p.1).isNone &&
     R.query.all (fun q => !occurs_free p.1 q) &&
     R.vars.all (fun q => !occurs_free_type p.1 (R.tyOf q.1 q.2)) &&
-    closedIn 100 [] p.2 && (!isFnTy p.2 && noSig p.2) && hasValueIn R p.2)
+    closedIn 100 [] p.2 && noSig p.2 && hasValueIn R p.2)
 
 /-- `partCheck` of each definition, in the input extended by the parts of those before it. -/
 def partsCheck (R : InputRead) : List PartDef → Bool
@@ -70,9 +71,20 @@ theorem takeParts_ok : ∀ (ds : List PartDef) (R : InputRead), partsCheck R (ta
 section
 variable {O : Oracle}
 
-/-- The value `v` is of the type `T`, which holds no function values. -/
+/-- The value `v` is of the type `T`. -/
 def Fits (O : Oracle) (R : InputRead) (T : Ty) (v : Value) : Prop :=
   O.has_type R.program (.Env [] []) v T = true ∧ OfTy R.ctors R.sorts T v
+
+/-- The values of a type of function values are closures. -/
+theorem ofTy_fn (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program) :
+    ∀ {T : Ty} {bs : List Binding} {v : Value}, isFnTy T = true →
+      O.has_type R.program (.Env [] bs) v T = true → OfTy R.ctors R.sorts T v
+  | .RefinementType _ T _, _, _, hf, h => .refine (ofTy_fn hO hTW (T := T) hf
+      ((Inox.Lowered.has_type_ref hO hTW).1 h).1)
+  | .FunctionType _ _, _, _, hf, h => by
+    obtain ⟨-, _, _, _, rfl⟩ := has_type_fn_clo hO hTW hf h; exact .fn
+  | .PiType _ _, _, _, hf, h => by
+    obtain ⟨-, _, _, _, rfl⟩ := has_type_fn_clo hO hTW hf h; exact .pi
 
 theorem Fits.strip (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program) {T : Ty} {v : Value}
     (h : Fits O R T v) : Fits O R (stripRefs T) v :=
@@ -164,7 +176,7 @@ theorem solution_vars {R : InputRead} {vs : List Value} (hsol : InputSolution O 
 theorem hasValueIn_fits (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
     {vs : List Value} (hsol : InputSolution O R vs) {bs : List Binding}
     (hbs : bind_all (R.vars.map Prod.fst) vs = .Ok bs) {T : Ty} (h : hasValueIn R T = true)
-    (hc : closedIn 100 [] T = true) (hf : isFnTy T = false) (hs : noSig T = true) : ∃ v, Fits O R T v := by
+    (hc : closedIn 100 [] T = true) (hs : noSig T = true) : ∃ v, Fits O R T v := by
   simp only [hasValueIn, Bool.or_eq_true] at h
   rcases h with h | h
   · obtain ⟨v, hv, hd⟩ := hasValue_typed hO hTW T h
@@ -175,8 +187,11 @@ theorem hasValueIn_fits (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.progr
     obtain rfl := Inox.Lowered.tyEq_eq _ _ _ he
     obtain ⟨v, -, hv, hvO⟩ := solution_vars hsol hbs p.1 T0 hx
     refine ⟨v, has_type_closed hO hTW hc hv, ?_⟩
-    have := hvO hf
-    rwa [sigPlain_noSig hs] at this
+    cases hf : isFnTy (R.tyOf p.1 T0) with
+    | false =>
+      have := hvO hf
+      rwa [sigPlain_noSig hs] at this
+    | true => exact ofTy_fn hO hTW hf hv
 
 /-- The parts of the value of the path of a definition of `partTyOk`, and values of its types where
 the path has no value or no parts. -/
@@ -299,20 +314,20 @@ theorem inputSolution_addPart (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R
       ∀ cs', PartAt O R (bs ++ cs ++ cs') d := by
   simp only [partCheck, Bool.and_eq_true, List.all_eq_true, Bool.not_eq_true',
     Option.isNone_iff_eq_none, decide_eq_true_eq] at h
-  obtain ⟨⟨⟨hty, hfo⟩, hnd⟩, hv⟩ := h
+  obtain ⟨⟨hty, hnd⟩, hv⟩ := h
   obtain ⟨xs, hxs, hparts⟩ := part_values hO hTW hsol hbs hty fun p hp =>
-    hasValueIn_fits hO hTW hsol hbs (hv p hp).2 (hv p hp).1.1.2 (hv p hp).1.2.1 (hv p hp).1.2.2
+    hasValueIn_fits hO hTW hsol hbs (hv p hp).2 (hv p hp).1.1.2 (hv p hp).1.2
   have hlen : (d.vars.map Prod.fst).length = xs.length := by simpa using hxs.length_eq
   have hfr : FreshFor R (d.vars.map Prod.fst) := fun w hw => by
     obtain ⟨p, hp, rfl⟩ := List.mem_map.mp hw
     obtain ⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, -⟩, -⟩, -⟩ := hv p hp
     exact ⟨by simpa using h1, h2, h3, h4⟩
   have hfit : List.Forall₂ (fun T x => OfTy R.ctors R.sorts (sigPlain T) x ∧
-      (∀ E, O.has_type R.program (.Env [] E) x T = true) ∧ isFnTy T = false)
+      ∀ E, O.has_type R.program (.Env [] E) x T = true)
       (d.vars.map Prod.snd) xs := by
     rw [List.forall₂_map_left_iff]
-    have hm : ∀ p ∈ d.vars, closedIn 100 [] p.2 = true ∧ isFnTy p.2 = false ∧ noSig p.2 = true := fun p hp =>
-      ⟨(hv p hp).1.1.2, (hv p hp).1.2.1, (hv p hp).1.2.2⟩
+    have hm : ∀ p ∈ d.vars, closedIn 100 [] p.2 = true ∧ noSig p.2 = true := fun p hp =>
+      ⟨(hv p hp).1.1.2, (hv p hp).1.2⟩
     clear hparts hlen hv
     revert hm
     generalize d.vars = l at hxs
@@ -320,8 +335,8 @@ theorem inputSolution_addPart (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R
     induction hxs with
     | nil => exact .nil
     | @cons p x l xs h _ ih =>
-      obtain ⟨hc, hf, hs⟩ := hm p (.head _)
-      exact .cons ⟨by rw [sigPlain_noSig hs]; exact h.2, fun E => has_type_open hTW hc h.1, hf⟩
+      obtain ⟨hc, hs⟩ := hm p (.head _)
+      exact .cons ⟨by rw [sigPlain_noSig hs]; exact h.2, fun E => has_type_open hTW hc h.1⟩
         (ih fun q hq => hm q (.tail _ hq))
   obtain ⟨hsol', hbs'⟩ := inputSolution_addTyped hTW hsol (by simp) hfit hfr hbs
   refine ⟨xs, _, hsol', hbs', fun cs' v hval => ?_⟩
@@ -339,7 +354,7 @@ theorem inputSolution_addPart (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R
       rw [lookup_append_of_ne (keys_bind_all hbs w (hfr w hw).1)]
       exact lookup_append_of_ok hl
     exact List.forall₂_map_left_iff.mp this) v hval'
-  exact ⟨hfo, h1, h2⟩
+  exact ⟨h1, h2⟩
 
 theorem addParts_cons (R : InputRead) (d : PartDef) (ds : List PartDef) :
     R.addParts (d :: ds) = (R.addPart d).addParts ds := rfl
@@ -460,7 +475,7 @@ first: the expression that a set or a map is lowered to, with the definition tha
 the path and the types that `mk` gives. -/
 def partsIn : Nat → Expr → List (Expr × (Expr → Ty → Option PartDef))
   | 0, _ => []
-  | n + 1, e => (match e with
+  | n + 1, e => (match unletE e with
     | .IfExpr (.Equals q (.FiniteSet [] _)) (.BooleanLiteral true)
         (.Assume (.Equals _ (.SetUnion (.SetAdd (.FiniteSet [] _) (.Variable e)) (.Variable rest))) _) =>
       [(q, fun p T => match T with
