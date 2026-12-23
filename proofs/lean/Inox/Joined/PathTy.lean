@@ -751,7 +751,7 @@ theorem params_have_types_single {O : Oracle} {PW : Program} (hTW : O.TypingWF P
   exact hTW.answer_of_step (q := .params_have_types P env [v] [.Param x T]) fun qa hqa => by
     simp only [Oracle.rhsWith, hqa.2 _ _ hd, hqa.2 _ _ ht, Bool.and_self]
 
-theorem named_single {cg : List (Ty × Id)} {y : Id} {T : Ty} {v : Value} {p : Id × Value}
+theorem named_single {cg : List (Ty × Id × Bool)} {y : Id} {T : Ty} {v : Value} {p : Id × Value}
     (hp : p ∈ named cg [(y, y)] [.Param y T] [v]) : p = (y, v) := by
   simp only [named, List.append_nil] at hp
   cases hw : witVar cg [(y, y)] y T with

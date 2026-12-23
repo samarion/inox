@@ -950,7 +950,7 @@ theorem more_ty {O : Oracle} {Q : Program} (hO : O.Sound) (hTW : O.TypingWF Q) (
         moreKind_witV hO hTW hk ht⟩
   · cases hp
 
-theorem wits_sub (O : Oracle) (P : Program) (cg : List (Ty × Id)) (ω : List (Id × Id)) (env : Env) (e : Expr) :
+theorem wits_sub (O : Oracle) (P : Program) (cg : List (Ty × Id × Bool)) (ω : List (Id × Id)) (env : Env) (e : Expr) :
     List.Sublist ((wits O P cg ω env e).map Prod.fst) ((witKeys cg ω e).map Prod.fst) := by
   fun_induction wits O P cg ω env e
   next env ps body ih =>
@@ -985,11 +985,11 @@ theorem witness_cases (O : Oracle) (P : Program) (env : Env) (ps : List Param) (
   · next h => exact .inl (Classical.choose_spec (Nat.find_spec h)).1
   · exact .inr rfl
 
-theorem named_nil (cg : List (Ty × Id)) (ω : List (Id × Id)) : ∀ ps : List Param, named cg ω ps [] = []
+theorem named_nil (cg : List (Ty × Id × Bool)) (ω : List (Id × Id)) : ∀ ps : List Param, named cg ω ps [] = []
   | [] => rfl
   | .Param _ _ :: _ => rfl
 
-theorem wits_ty {O : Oracle} {P : Program} (hO : O.Sound) (hTW : O.TypingWF P) (cg : List (Ty × Id)) (ω : List (Id × Id)) (env : Env)
+theorem wits_ty {O : Oracle} {P : Program} (hO : O.Sound) (hTW : O.TypingWF P) (cg : List (Ty × Id × Bool)) (ω : List (Id × Id)) (env : Env)
     (e : Expr) {ty0 : Prop} : (ty0 → env_types env = []) → cg = [] ∨ env_types env = [] →
       ∀ p ∈ wits O P cg ω env e, ∃ T, (p.1, T) ∈ witKeys cg ω e ∧ AWitV O P p.2 T ty0 := by
   fun_induction wits O P cg ω env e
@@ -1032,7 +1032,7 @@ theorem wits_ty {O : Oracle} {P : Program} (hO : O.Sound) (hTW : O.TypingWF P) (
   next => simp
 
 theorem witsC_sub (O : Oracle) {fns : List FunDef} {cs : List Constructor} {ss : List ADTSort}
-    {is : List Interpretation} {eqs : FunctionEquality} {ft : FunctionTypes} (cg : List (Ty × Id)) (ω : List (Id × Id))
+    {is : List Interpretation} {eqs : FunctionEquality} {ft : FunctionTypes} (cg : List (Ty × Id × Bool)) (ω : List (Id × Id))
     (env : Env) (e : Expr) :
     List.Sublist ((witsC O (.Program fns cs ss is eqs ft) cg ω env e).map Prod.fst)
       ((witKeysC fns cg ω e).map Prod.fst) := by
@@ -1052,7 +1052,7 @@ theorem witsC_sub (O : Oracle) {fns : List FunDef} {cs : List Constructor} {ss :
 
 theorem witsC_ty {O : Oracle} {fns : List FunDef} {cs : List Constructor} {ss : List ADTSort}
     {is : List Interpretation} {eqs : FunctionEquality} {ft : FunctionTypes} (hO : O.Sound) (hTW : O.TypingWF (.Program fns cs ss is eqs ft))
-    (cg : List (Ty × Id)) (ω : List (Id × Id)) (env : Env) (e : Expr) (hE : env_types env = []) :
+    (cg : List (Ty × Id × Bool)) (ω : List (Id × Id)) (env : Env) (e : Expr) (hE : env_types env = []) :
     ∀ p ∈ witsC O (.Program fns cs ss is eqs ft) cg ω env e,
       ∃ T, (p.1, T) ∈ witKeysC fns cg ω e ∧
         AWitV O (.Program fns cs ss is eqs ft) p.2 T (∃ qs b, e = .Forall qs b) := by
@@ -1092,7 +1092,7 @@ theorem lookAll_app (x : Id) : ∀ ω ωg : List (Id × Id), lookAll x (ω ++ ω
     simp only [List.cons_append, lookAll]
     split <;> simp [lookAll_app x ω ωg]
 
-theorem witVar_app {cg : List (Ty × Id)} {ω ωg : List (Id × Id)} {x : Id} {T : Ty} {y : Id}
+theorem witVar_app {cg : List (Ty × Id × Bool)} {ω ωg : List (Id × Id)} {x : Id} {T : Ty} {y : Id}
     {k : LK} (h : witVar cg (ω ++ ωg) x T = some (y, k)) :
     witVar cg ω x T = some (y, k) ∨ witVar cg ωg x T = some (y, k) := by
   unfold witVar at h ⊢
@@ -1108,7 +1108,7 @@ theorem witVar_app {cg : List (Ty × Id)} {ω ωg : List (Id × Id)} {x : Id} {T
     · exact .inr (by rw [hl, hk]; exact h)
   · cases h
 
-theorem named_app {cg : List (Ty × Id)} {ω ωg : List (Id × Id)} {p : Id × Value} : ∀ (ps : List Param) (vs : List Value),
+theorem named_app {cg : List (Ty × Id × Bool)} {ω ωg : List (Id × Id)} {p : Id × Value} : ∀ (ps : List Param) (vs : List Value),
     p ∈ named cg (ω ++ ωg) ps vs → p ∈ named cg ω ps vs ∨ p ∈ named cg ωg ps vs
   | .Param x T :: ps, v :: vs, h => by
     simp only [named, List.mem_append] at h ⊢
@@ -1129,7 +1129,7 @@ theorem named_app {cg : List (Ty × Id)} {ω ωg : List (Id × Id)} {p : Id × V
   | [], _, h => by simp [named] at h
   | _ :: _, [], h => by simp [named] at h
 
-theorem more_app {cg : List (Ty × Id)} {ω ωg : List (Id × Id)} {p : Id × Value} (ps : List Param) (vs : List Value)
+theorem more_app {cg : List (Ty × Id × Bool)} {ω ωg : List (Id × Id)} {p : Id × Value} (ps : List Param) (vs : List Value)
     (h : p ∈ more (ω ++ ωg) ps vs) :
     p ∈ more ω ps vs ∨ p ∈ named cg ωg ps vs ∨ p ∈ more ωg ps vs := by
   unfold more at h
@@ -1162,7 +1162,7 @@ theorem more_app {cg : List (Ty × Id)} {ω ωg : List (Id × Id)} {p : Id × Va
                 simp only [more, hk, hB, List.tail_cons, List.mem_map]; exact ⟨y, hy, rfl⟩))
   · simp at h
 
-theorem wits_app (O : Oracle) (P : Program) (cg : List (Ty × Id)) (ω ωg : List (Id × Id)) (env : Env) (e : Expr) :
+theorem wits_app (O : Oracle) (P : Program) (cg : List (Ty × Id × Bool)) (ω ωg : List (Id × Id)) (env : Env) (e : Expr) :
     ∀ p ∈ wits O P cg (ω ++ ωg) env e, p ∈ wits O P cg ω env e ∨ p ∈ wits O P cg ωg env e := by
   fun_induction wits O P cg (ω ++ ωg) env e
   next env ps body ih =>
@@ -1199,7 +1199,7 @@ theorem wits_app (O : Oracle) (P : Program) (cg : List (Ty × Id)) (ω ωg : Lis
     · exact .inr ⟨q, hq, h⟩
   next => intro p hp; simp at hp
 
-theorem witsC_app (O : Oracle) (P : Program) (cg : List (Ty × Id)) (ω ωg : List (Id × Id)) (env : Env) (e : Expr) :
+theorem witsC_app (O : Oracle) (P : Program) (cg : List (Ty × Id × Bool)) (ω ωg : List (Id × Id)) (env : Env) (e : Expr) :
     ∀ p ∈ witsC O P cg (ω ++ ωg) env e, p ∈ witsC O P cg ω env e ∨ p ∈ witsC O P cg ωg env e := by
   cases e
   case FunctionInvocation f tps es =>
@@ -1225,7 +1225,7 @@ theorem moreKeys_nfn {ω : List (Id × Id)} {ps : List Param} {k : Id × Ty} (h 
     · simp at h
   · simp at h
 
-theorem keysOf_app {cg : List (Ty × Id)} {ω ωg : List (Id × Id)} {k : Id × Ty} : ∀ (ps : List Param),
+theorem keysOf_app {cg : List (Ty × Id × Bool)} {ω ωg : List (Id × Id)} {k : Id × Ty} : ∀ (ps : List Param),
     k ∈ keysOf cg (ω ++ ωg) ps → k ∈ keysOf cg ω ps ∨ k ∈ keysOf cg ωg ps
   | [], h => by simp [keysOf] at h
   | .Param x T :: ps, h => by
@@ -1246,7 +1246,7 @@ theorem keysOf_app {cg : List (Ty × Id)} {ω ωg : List (Id × Id)} {k : Id × 
       · exact .inr (.inr h)
 
 /-- The keys of function types of `witKeys` at `ω ++ ωg` are those at `ω` or at `ωg`. -/
-theorem witKeys_app (cg : List (Ty × Id)) (ω ωg : List (Id × Id)) (e : Expr) :
+theorem witKeys_app (cg : List (Ty × Id × Bool)) (ω ωg : List (Id × Id)) (e : Expr) :
     ∀ k ∈ witKeys cg (ω ++ ωg) e, CodedShape k.2 → k ∈ witKeys cg ω e ∨ k ∈ witKeys cg ωg e := by
   fun_induction witKeys cg (ω ++ ωg) e
   next ps body ih =>
@@ -1280,7 +1280,7 @@ theorem witKeys_app (cg : List (Ty × Id)) (ω ωg : List (Id × Id)) (e : Expr)
     · exact .inr ⟨q, hq, h⟩
   next => intro k hk; simp at hk
 
-theorem witKeysC_app (fns : List FunDef) (cg : List (Ty × Id)) (ω ωg : List (Id × Id)) (e : Expr) :
+theorem witKeysC_app (fns : List FunDef) (cg : List (Ty × Id × Bool)) (ω ωg : List (Id × Id)) (e : Expr) :
     ∀ k ∈ witKeysC fns cg (ω ++ ωg) e, CodedShape k.2 →
       k ∈ witKeysC fns cg ω e ∨ k ∈ witKeysC fns cg ωg e := by
   cases e
@@ -1314,7 +1314,7 @@ theorem flatMap_sub {α β γ : Type} {f : α → List (Id × β)} {g : α → L
     simp only [List.flatMap_cons, List.map_append]
     exact (h x List.mem_cons_self).append (flatMap_sub fun y hy => h y (List.mem_cons_of_mem _ hy))
 
-theorem named_of_keys {O : Oracle} (hO : O.Sound) {Q : Program} (hTW : O.TypingWF Q) (cg : List (Ty × Id)) (ω : List (Id × Id)) {y : Id} :
+theorem named_of_keys {O : Oracle} (hO : O.Sound) {Q : Program} (hTW : O.TypingWF Q) (cg : List (Ty × Id × Bool)) (ω : List (Id × Id)) {y : Id} :
     ∀ {ps : List Param} {vs : List Value} {E : Env}, O.params_have_types Q E vs ps = true →
       y ∈ (keysOf cg ω ps).map Prod.fst → ∃ v, (y, v) ∈ named cg ω ps vs
   | [], _, _, _, h => by simp [keysOf] at h
@@ -1337,7 +1337,7 @@ theorem named_of_keys {O : Oracle} (hO : O.Sound) {Q : Program} (hTW : O.TypingW
 /-- A value that `named` gives a variable of the query is of the type of its parameter, in an
 environment without types where the parameters are of the values in one without types, and the
 variable is a key of `keysOf` with the type that `witTy` makes of the type of the parameter. -/
-theorem named_typed {O : Oracle} (hO : O.Sound) {Q : Program} (hTW : O.TypingWF Q) (cg : List (Ty × Id)) (ω : List (Id × Id)) {y : Id} {v : Value} :
+theorem named_typed {O : Oracle} (hO : O.Sound) {Q : Program} (hTW : O.TypingWF Q) (cg : List (Ty × Id × Bool)) (ω : List (Id × Id)) {y : Id} {v : Value} :
     ∀ {ps : List Param} {vs : List Value} {E : List Binding},
       O.params_have_types Q (.Env [] E) vs ps = true → (y, v) ∈ named cg ω ps vs →
       ∃ T E', (y, witTy (baseTy T)) ∈ keysOf cg ω ps ∧ O.has_type Q (.Env [] E') v T = true
@@ -1904,7 +1904,7 @@ theorem holds_sound {G : Graph} {O : Oracle} {Ps P Pc : Program} {S : LSig} (hO 
         (b = true → O.has_type Ps (.Env [] []) v T = true))
     {up : Value → Value} {M : List (Id × List Ty × Id)} (hU : UpOk G O Ps P S C Cd up M CT)
     {Γ : Id → Option (Expr × LK)} {B : Int} {env env' : Env} {T : List Expr}
-    {cg : List (Ty × Id)} {ω : List (Id × Id)} {X : List Expr} (hty : env_types env = [])
+    {cg : List (Ty × Id × Bool)} {ω : List (Id × Id)} {X : List Expr} (hty : env_types env = [])
     (hCg : ∀ U g, witFnKind cg U = some (.code g) → ∀ vars v,
       O.has_type Ps (.Env [] vars) v U = true → Cd g v)
     (hE : EnvOk G O P S.cmap C S.kinds Cd B Γ env env' CT)
