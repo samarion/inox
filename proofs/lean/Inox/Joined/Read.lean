@@ -5988,9 +5988,16 @@ def readInputKinds (certificate : Sexp) :
       -- the types of the typing symbols of the query are those of the sources, whose sorts
       -- are named as the source symbols name them, with their calls of the uninterpreted functions
       -- read as those of the input
-      sortTy := fun s0 => let s := unintApps us 1000 s0; ((Inox.Input.readSortTy c [] 100 s).orElse fun _ =>
-        Inox.Input.readSortTy
-          ⟨unintTable us (sectionOf certificate "source-symbols"), "Int", true, []⟩ [] 100 s).orElse
+      sortTy := fun s0 =>
+        let s := unintApps us 1000 s0
+        let src : Inox.Input.Ctx :=
+          ⟨unintTable us (sectionOf certificate "source-symbols"), "Int", true, []⟩
+        -- the sorts that no symbol of the sources names are the type parameters that they are inside of
+        let ps := (sortAtoms 100 s).filter fun a =>
+          a.contains '!' && (src.table.kind a == "" || src.table.kind a == "usort")
+        ((Inox.Input.readSortTy c [] 100 s).orElse fun _ =>
+          (Inox.Input.readSortTy src [] 100 s).orElse fun _ =>
+            Inox.Input.readSortTy src ps 100 s).orElse
         -- an uninterpreted sort, which Inox reads as a type parameter, as the variables of
         -- the input are read
         fun _ => uninterpTy t s

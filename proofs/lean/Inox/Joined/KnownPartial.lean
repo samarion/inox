@@ -27,7 +27,7 @@ determined (`TypesDetR`) nor that more fuel keeps the values of applications (`A
 The fields of a datatype of `knSorts` are of types built of its type arguments, of datatypes of
 `knSorts` and of tuples, and of types of `knTy` without type parameters (`kc_fields`, for any set of
 types that these keep). By the size of the values, Inox gives these types exactly to their
-type-checked values (`kb_typed`); their values are told apart by evaluation (`sameTy_kb`), as those
+type-checked values (`knb_typed`); their values are told apart by evaluation (`sameTy_kb`), as those
 of functions of parameters of such types are (`sameTyR`), and with any answers that agree with
 determination their values are of type-checked closures (`knR_open`), whose typing
 `tcv_of_parts` reads through the types of `OT`.
@@ -134,28 +134,28 @@ end
 /-! ## Types built of datatypes of `knSorts` -/
 
 /-- Types built of datatypes of `knSorts` and tuples from types of `Q` without refinements. -/
-inductive KB (P : Program) (Q : Ty → Prop) : Ty → Prop where
-  | leaf {T : Ty} (h : Q T) (he : erasedB T = true) : KB P Q T
-  | tuple {Ts : List Ty} (h : ∀ T ∈ Ts, KB P Q T) : KB P Q (.TupleType Ts)
+inductive KnB (P : Program) (Q : Ty → Prop) : Ty → Prop where
+  | leaf {T : Ty} (h : Q T) (he : erasedB T = true) : KnB P Q T
+  | tuple {Ts : List Ty} (h : ∀ T ∈ Ts, KnB P Q T) : KnB P Q (.TupleType Ts)
   | adt {s : Id} {tps : List Ty} (hs : s ∈ knSorts (pCs P) (pSs P))
-      (har : sortAr (pSs P) s tps.length = true) (h : ∀ T ∈ tps, KB P Q T) : KB P Q (.ADTType s tps)
+      (har : sortAr (pSs P) s tps.length = true) (h : ∀ T ∈ tps, KnB P Q T) : KnB P Q (.ADTType s tps)
 
-theorem kb_erasedB {Q : Ty → Prop} {T : Ty} (h : KB P Q T) : erasedB T = true := by
+theorem knb_erasedB {Q : Ty → Prop} {T : Ty} (h : KnB P Q T) : erasedB T = true := by
   induction h with
   | leaf _ he => exact he
   | tuple _ ih => simp only [erasedB]; exact erasedBs_iff.2 ih
   | adt _ _ _ ih => simp only [erasedB]; exact erasedBs_iff.2 ih
 
-theorem kb_closed {Q : Ty → Prop} (hK : ∀ T, Kn P T → Q T) : KClosed P (KB P Q) where
+theorem knb_closed {Q : Ty → Prop} (hK : ∀ T, Kn P T → Q T) : KClosed P (KnB P Q) where
   tuple h := .tuple fun T hT => (h T hT).1
   adt hs har h := .adt hs har fun T hT => (h T hT).1
   kn hT _ he := .leaf (hK _ hT) he
 
 /-- The fields of a datatype built of datatypes of `knSorts` are built of them too. -/
-theorem kb_fields {Q : Ty → Prop} (hK : ∀ T, Kn P T → Q T) {s c : Id} {tps Fs : List Ty}
-    (hs : s ∈ knSorts (pCs P) (pSs P)) (h : ∀ T ∈ tps, KB P Q T)
-    (hF : ctorTys (pCs P) (pSs P) s tps c = some Fs) : ∀ F ∈ erase_all Fs, KB P Q F :=
-  kc_fields (kb_closed hK) hs (fun T hT => ⟨h T hT, kb_erasedB (h T hT)⟩) hF
+theorem knb_fields {Q : Ty → Prop} (hK : ∀ T, Kn P T → Q T) {s c : Id} {tps Fs : List Ty}
+    (hs : s ∈ knSorts (pCs P) (pSs P)) (h : ∀ T ∈ tps, KnB P Q T)
+    (hF : ctorTys (pCs P) (pSs P) s tps c = some Fs) : ∀ F ∈ erase_all Fs, KnB P Q F :=
+  kc_fields (knb_closed hK) hs (fun T hT => ⟨h T hT, knb_erasedB (h T hT)⟩) hF
 
 /-! ## Typing, value by value -/
 
@@ -173,7 +173,7 @@ include hO hTW
 
 /-- Inox gives the types built of datatypes of `knSorts` from types that it gives exactly to their
 type-checked values exactly to theirs, by the size of the values. -/
-theorem kb_typed (hK : ∀ T, Kn P T → TyIff O P T) : ∀ (n : Nat) {T : Ty}, KB P (TyIff O P) T →
+theorem knb_typed (hK : ∀ T, Kn P T → TyIff O P T) : ∀ (n : Nat) {T : Ty}, KnB P (TyIff O P) T →
     TyIffN O P n T := by
   intro n
   induction n with
@@ -196,9 +196,9 @@ theorem kb_typed (hK : ∀ T, Kn P T → TyIff O P T) : ∀ (n : Nat) {T : Ty}, 
       exact ⟨vs, rfl, (forall₂_congr_mem fun a ha T hT =>
         ih (h T hT) E a (by have := List.sizeOf_lt_of_mem ha; omega)).2 (tcvl_iff_forall₂.1 hl)⟩
   | @adt s tps hs har h =>
-    have he : erasedBs tps = true := erasedBs_iff.2 fun T hT => kb_erasedB (h T hT)
+    have he : erasedBs tps = true := erasedBs_iff.2 fun T hT => knb_erasedB (h T hT)
     have hc : ∀ {c Fs}, ctorTys (pCs P) (pSs P) s tps c = some Fs → ∀ F ∈ erase_all Fs,
-        TyIffN O P n F := fun hF F hm => ih (kb_fields hK hs h hF F hm)
+        TyIffN O P n F := fun hF F hm => ih (knb_fields hK hs h hF F hm)
     intro E v hsz
     rw [has_type_knS hO hTW hs har he]
     constructor
@@ -212,8 +212,8 @@ theorem kb_typed (hK : ∀ T, Kn P T → TyIff O P T) : ∀ (n : Nat) {T : Ty}, 
       exact ⟨c, xs, Fs, rfl, hF, (forall₂_congr_mem fun a ha T hT =>
         hc hF T hT [] a (by have := List.sizeOf_lt_of_mem ha; omega)).2 (tcvl_iff_forall₂.1 hl)⟩
 
-theorem kb_tyIff (hK : ∀ T, Kn P T → TyIff O P T) {T : Ty} (h : KB P (TyIff O P) T) : TyIff O P T :=
-  fun E v => kb_typed hO hTW hK (sizeOf v + 1) h E v (Nat.lt_succ_self _)
+theorem knb_tyIff (hK : ∀ T, Kn P T → TyIff O P T) {T : Ty} (h : KnB P (TyIff O P) T) : TyIff O P T :=
+  fun E v => knb_typed hO hTW hK (sizeOf v + 1) h E v (Nat.lt_succ_self _)
 
 /-- Inox gives a type of maps of keys of `keyTy` exactly to its type-checked values where it does so
 the type of the values. -/
@@ -396,15 +396,15 @@ theorem sameStep_mono {O : Oracle} {E E' : Ty → Prop} (hE : ∀ T, E T → E' 
 
 /-- Types built of datatypes of `knSorts` from types of `SameTy` are of `SameTy`. -/
 theorem sameTy_kb {O' : Oracle} (hK : ∀ T, Kn P T → SameTy O' P T) {T : Ty}
-    (h : KB P (SameTy O' P) T) : SameTy O' P T := by
-  refine ⟨fun T => SameTy O' P T ∨ KB P (SameTy O' P) T, .inr h, fun T hT => ?_⟩
+    (h : KnB P (SameTy O' P) T) : SameTy O' P T := by
+  refine ⟨fun T => SameTy O' P T ∨ KnB P (SameTy O' P) T, .inr h, fun T hT => ?_⟩
   rcases hT with hT | hT
   · exact sameStep_mono (fun _ h => .inl h) hT.step
   · cases hT with
     | leaf h _ => exact sameStep_mono (fun _ h => .inl h) h.step
     | tuple h => exact .tuple fun T hT => .inr (h T hT)
     | adt hs _ h =>
-      exact .adt (perSorts_noEq (knSorts_per hs)) fun c Fs hF T hT => .inr (kb_fields hK hs h hF T hT)
+      exact .adt (perSorts_noEq (knSorts_per hs)) fun c Fs hF T hT => .inr (knb_fields hK hs h hF T hT)
 
 section
 variable (hO : O.Sound) (hTW : O.TypingWF P) (hP : Inox.Typing.PartialFns P)
@@ -497,7 +497,7 @@ theorem has_type_knR : ∀ (T : Ty), KnR P T →
     simp only [KnR, knR, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq, knRs_iff] at h
     rcases h with h | ⟨⟨⟨hs, har⟩, he⟩, h⟩
     · exact has_type_kn hO hTW hP _ h E v
-    · exact kb_tyIff hO hTW (fun T hT => has_type_kn hO hTW hP T hT)
+    · exact knb_tyIff hO hTW (fun T hT => has_type_kn hO hTW hP T hT)
         (.adt hs har fun T hT => .leaf (fun E v =>
           have := List.sizeOf_lt_of_mem hT
           has_type_knR T (h T hT) E v) (erasedBs_iff.1 he T hT)) E v
