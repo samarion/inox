@@ -2014,6 +2014,35 @@ theorem no_input_solution_rules_at {O : Oracle} (sound : LogosSound) (hO : O.Sou
       Inox.Rules.silent_keeps st hst s T hc M v h.2⟩)
     (fun M hM hK => hX M hM hK.1) hfacts M' hA' ⟨hK, hQ'⟩ hsat'
 
+mutual
+theorem compOk_interps (R : InputRead) (is : List Interpretation) :
+    ∀ T : Ty, InputRead.compOk { R with interps := is } T = R.compOk T
+  | .RefinementType _ T _ => by simp only [InputRead.compOk, compOk_interps R is T]
+  | .SigmaType ps U => by
+    simp only [InputRead.compOk, compsOk_interps R is ps, compOk_interps R is U]
+  | .TupleType Ts => by simp only [InputRead.compOk, compOkAll_interps R is Ts]
+  | .FunctionType _ _ | .PiType _ _ => by simp only [InputRead.compOk]; rfl
+  | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType | .BVType _ _
+  | .FPType _ _ | .RoundingModeType | .TypeParameter _ | .SetType _ | .BagType _ | .MapType _ _
+  | .ADTType _ _ | .PropType => by simp only [InputRead.compOk]; rfl
+theorem compsOk_interps (R : InputRead) (is : List Interpretation) :
+    ∀ ps : List Param, InputRead.compsOk { R with interps := is } ps = R.compsOk ps
+  | [] => by simp only [InputRead.compsOk]
+  | .Param _ T :: ps => by
+    simp only [InputRead.compsOk, compOk_interps R is T, compsOk_interps R is ps]
+theorem compOkAll_interps (R : InputRead) (is : List Interpretation) :
+    ∀ Ts : List Ty, InputRead.compOkAll { R with interps := is } Ts = R.compOkAll Ts
+  | [] => by simp only [InputRead.compOkAll]
+  | T :: Ts => by
+    simp only [InputRead.compOkAll, compOk_interps R is T, compOkAll_interps R is Ts]
+end
+
+/-- `InputRead.funTysOk` doesn't read the interpretations of the input. -/
+theorem funTysOk_interps (R : InputRead) (is : List Interpretation) :
+    InputRead.funTysOk { R with interps := is } = R.funTysOk := by
+  simp only [InputRead.funTysOk, compOk_interps]
+  rfl
+
 /-- Where the input linked with the query (`linkCheck`) satisfies the rules theorem
 in the intended model (`rulesCheck`), the input has no solution whose values are as the link says of
 the arguments where function values differ (`WitFIn`), whatever the interpretations of its
@@ -2037,7 +2066,7 @@ theorem no_input_solution_rules {O : Oracle} (sound : LogosSound) (hO : O.Sound)
   have e2 : linkCheck { R with interps := is } r L = linkCheck R r L := by
     unfold linkCheck
     simp only [withRefs_interps, refsOf_interps, linkCheckAt_interps]
-  have e3 : InputRead.funTysOk { R with interps := is } = R.funTysOk := rfl
+  have e3 := funTysOk_interps R is
   have e4 : typedCheck { R with interps := is } r L = typedCheck R r L := by
     unfold typedCheck
     simp only [sig_interps, refs_interps, invLowFn_interps, invLowFnA_interps]
