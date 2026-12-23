@@ -156,7 +156,7 @@ theorem side_value (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] (h
   have : CollsOk (.admitted O R.program) (O.withAnswers O.answer) R.program :=
     KeepsAdmitted.collsWith hTW.consistentC
   exact ⟨v, hev, eval_with_tcva hO O.answer hGT hU (KeepsAdmitted.lamsOk hO hGT hp) hV hB
-    tyAgree_nil (n := 0) (tys := [])
+    tyAgree_nil (.inr tysOk_nil) (n := 0) (tys := [])
     (by rw [eval_with_answer]; exact Inox.Truth.feval_sound_guarded hO hTW (hev 0))⟩
 
 /-- `Sh`, as a check. -/
@@ -242,7 +242,7 @@ theorem side_total (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] (h
     simp only [fevalA, Result.Ok.injEq] at hev
     subst hev
     obtain ⟨a, ⟨k, hk⟩, -⟩ := valued_sound (A := .none O) (evalOk_of_sound hO) (gtOk_of_instances_ok (lamGt_ok R (.Lambda ps b)))
-      _ tyAgree_nil _ _ b (append_env cs (sort_bindings (trim_vars (.Lambda ps b) [] bs))) hk
+      _ tyAgree_nil (.inl fun _ _ => trivial) _ _ b (append_env cs (sort_bindings (trim_vars (.Lambda ps b) [] bs))) hk
       (lamsOk_none (O := O)) (ctxV_bind (ctxV_trim (fun x T a hx ha => (hV x T a hx ha).weak) _) (by have := hyt.weak (O := O); rwa [erase_all_id fun T hT => sh_erase (hTs T hT)]) hcs)
       (CtxBound.bind hl hcs fun x h1 h2 => hB.trim x (by simp [occurs_free, h1, h2]))
       (funsV_bind hF hcs (q := fun f => !mem_id f (param_ids ps)) fun f hf hm => by

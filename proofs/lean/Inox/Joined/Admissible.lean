@@ -1,4 +1,5 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
+import Inox.Joined.DeclaredErase
 import Inox.Joined.EqElems
 import Inox.Joined.TypeOfBridge
 import Inox.Joined.LamTREval
@@ -298,6 +299,42 @@ theorem value_checks_fn_erase {O : Oracle} {P : Program} {gt : List Inst} {L : L
   rw [erase_erase, erase_all_erase_all]
 
 set_option linter.unusedTactic false in
+/-- Contexts of declared types type their variables at declared types. -/
+theorem ctxDecl_of_declared {ss : List ADTSort} {e : Expr} : ∀ {c : List Param},
+    declared_params ss c = true → CtxDecl ss (ctxL c) e
+  | [], _ => fun x T hx _ => by simp [ibVarTy] at hx
+  | .Param y t :: c, h => fun x T hx hf => by
+    simp only [declared_params, Bool.and_eq_true] at h
+    simp only [ctxL_cons, ibVarTy] at hx
+    split at hx
+    · cases hx; exact declared_erase _ _ h.1
+    · exact ctxDecl_of_declared h.2 x T hx hf
+
+theorem declared_ctx_type {ss : List ADTSort} {x : Id} {u : Ty} : ∀ {c : List Param},
+    declared_params ss c = true → ctx_type c x = some u → declared_type ss u = true
+  | [], _, hx => by simp [ctx_type_eq, ibVarTy] at hx
+  | .Param y t :: c, h, hx => by
+    simp only [declared_params, Bool.and_eq_true] at h
+    rw [ctx_type_eq, ctxL_cons] at hx
+    simp only [ibVarTy] at hx
+    split at hx
+    · cases hx; exact h.1
+    · exact declared_ctx_type h.2 (by rw [ctx_type_eq]; exact hx)
+
+/-- A declared context stays declared when declared types replace its type parameters. -/
+theorem declared_zip_subst {ss : List ADTSort} {c sub : List Param}
+    (hc : declared_params ss c = true) (hs : declared_params ss sub = true) :
+    declared_params ss (zip_params (param_ids c) (subst_params sub c)) = true := by
+  have hs' : ∀ x u, ctx_type sub x = some u → declared_type ss u = true :=
+    fun _ _ h => declared_ctx_type hs h
+  induction c with
+  | nil => simp [param_ids, subst_params, zip_params, declared_params]
+  | cons p c ih =>
+    obtain ⟨y, t⟩ := p
+    simp only [declared_params, Bool.and_eq_true] at hc
+    simp only [param_ids, subst_params, zip_params, declared_params, Bool.and_eq_true]
+    exact ⟨declared_subst hs' t hc.1, ih hc.2⟩
+
 open Classical in
 /-- A value that the semantics checks at `t`, with instances whose bodies type check, is a value of
 `TCW` at `t`, which has no refinements. -/
@@ -419,13 +456,14 @@ theorem tcva_of_checks {A : Ask} {O : Oracle} (hO : O.SoundRest) {P : Program} {
         rw [subst_types_map] at hpt'
         -- both rules type the body in a context whose captured values are checked
         have key : ∀ c : List Param, CtxBound (ctxL c) vars (.Lambda ps b) →
+            declared_params (program_sorts (.Program fs cs ss is eqs x)) c = true →
             captured_typed O (.Program fs cs ss is eqs x) gt (O.lambdas (.Program fs cs ss is eqs x)) c [] vars = true →
             is_type (erase u) (type_of (.Program fs cs ss is eqs x) gt (env_subst O tys)
               (append_params (zip_params (param_ids ps)
                 (erase_all (subst_types (env_subst O tys) (param_types ps)))) c) b) = true →
             TCVA A (.Program fs cs ss is eqs x) (.FunctionType ts u)
               (.ClosureV ps b (.Env tys vars)) := by
-          intro c hbd hk hu
+          intro c hbd hd hk hu
           simp only [is_type] at hu
           split at hu
           · rename_i U hU
@@ -440,19 +478,18 @@ theorem tcva_of_checks {A : Ask} {O : Oracle} (hO : O.SoundRest) {P : Program} {
               (instL gt) hGT (ctxL (env_subst O tys)) (ctxL c) hU hbd (fun y T a hy ha =>
                 IHv a (by have := lookup_var_size ha; simp; omega) _ (erase_erase T)
                   (captured_vals hk y T a rfl hy ha)) (tyAgree_env_subst hO tys)
+              (.inr (ctxDecl_of_declared hd))
             subst hUu
             rwa [erase_erase, hpt', hte, hue] at hc
           · cases hu
         rcases h with h | h
         · obtain ⟨-, hc⟩ := h
           obtain ⟨c, hc⟩ := of_decide_eq_true hc
-          try simp only [Bool.and_eq_true] at hc
-          obtain ⟨⟨⟨⟨hb, hcv⟩, -⟩, hk⟩, hu⟩ := hc
-          exact key c (ctxBound_of hb hcv) hk hu
+          obtain ⟨⟨⟨⟨hb, hcv⟩, hd⟩, hk⟩, hu⟩ := hc
+          exact key c (ctxBound_of hb hcv) hd hk hu
         · obtain ⟨c, hc⟩ := of_decide_eq_true h
-          try simp only [Bool.and_eq_true] at hc
-          obtain ⟨⟨-, ⟨hb, hcv⟩, hk⟩, hu⟩ := hc
-          exact key _ (ctxBound_of hb hcv) hk hu
+          obtain ⟨⟨⟨⟨-, hd⟩, hs⟩, ⟨hb, hcv⟩, hk⟩, hu⟩ := hc
+          exact key _ (ctxBound_of hb hcv) (declared_zip_subst hd hs) hk hu
       | _ =>
         dsimp only at h
         clear ihn ihm IHv hv ht hGT h0 hgt hAd

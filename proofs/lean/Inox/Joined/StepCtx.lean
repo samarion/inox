@@ -434,7 +434,7 @@ theorem freeOfStuck_ok {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : G
     exact noStuck_never rfl (fun _ _ h => h) (fun c hc tps => construct_noinv' hO rfl hc) 1000 _ t n
       _ h fun x hx => (hB x).1 (ibVarTy_of_mem hx)
   · rw [show progFuns P = pFs P by cases P; rfl] at h
-    obtain ⟨v, ⟨k, hk⟩, -⟩ := valued_sound (A := .none O) hE hGT 200 hσ [] Γ t vs h lamsOk_none hV (fun x _ => hB x)
+    obtain ⟨v, ⟨k, hk⟩, -⟩ := valued_sound (A := .none O) hE hGT 200 hσ (.inl fun _ _ => trivial) [] Γ t vs h lamsOk_none hV (fun x _ => hB x)
       fun f Ts w hf => by simp at hf
     intro hst
     rw [feval_mix] at hst
@@ -595,7 +595,7 @@ theorem unstuck_never {Γ : List (Id × Ty)} {B : List Id} {e : Expr}
     rw [show progFuns P = pFs P by cases P; rfl] at h2
     have hG := gtOf_ok P e
     rw [show progFuns P = pFs P by cases P; rfl] at hG
-    obtain ⟨v, ⟨k, hk⟩, -⟩ := valued_sound (A := .none O) hE hG 200 tyAgree_nil [] Γ e vars h2 lamsOk_none
+    obtain ⟨v, ⟨k, hk⟩, -⟩ := valued_sound (A := .none O) hE hG 200 tyAgree_nil (.inl fun _ _ => trivial) [] Γ e vars h2 lamsOk_none
       (fun x T a hx ha => tcv_oracle (hv x T a hx ha)) hb fun f Ts w hf => by simp at hf
     intro hst
     rw [feval_mix] at hst

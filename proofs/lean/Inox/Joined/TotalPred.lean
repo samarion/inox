@@ -475,7 +475,8 @@ theorem tcvl_erased {P : Program} : ∀ {Ts : List Ty} {xs : List Value}, TCVL O
 
 /-- An expression of `typeV` has a value, of its type. -/
 theorem typeV_ok (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] {σ Γ : List (Id × Ty)} {e : Expr} {T : Ty}
-    {tys : List TypeBinding} (hag : TyAgree σ tys) {vs : List Binding} (h : typeV R σ Γ e = some T) (hE : EnvT O R.program Γ vs) :
+    {tys : List TypeBinding} (hag : TyAgree σ tys) (hTys : TysOk R.program σ tys) {vs : List Binding}
+    (h : typeV R σ Γ e = some T) (hE : EnvT O R.program Γ vs) :
     ∃ v, (∃ m, eval O R.program true m (.Env tys vs) e = .Ok v) ∧ TCV O R.program T v ∧
       erase T = T := by
   unfold typeV at h
@@ -485,7 +486,7 @@ theorem typeV_ok (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] {σ 
   · cases h
   next hc =>
   simp only [Bool.and_eq_true, List.all_eq_true] at hc
-  obtain ⟨v, hv, hT⟩ := valued_sound (evalOk_of_sound hO) (gtOf_ok R.program e) 200 hag [] Γ e vs hc.1.2
+  obtain ⟨v, hv, hT⟩ := valued_sound (evalOk_of_sound hO) (gtOf_ok R.program e) 200 hag (.inr hTys) [] Γ e vs hc.1.2
     (KeepsAdmitted.lamsOk hO (gtOf_ok R.program e) hc.2)
     (fun x U a hx ha => by
       obtain ⟨b, hb, ht⟩ := hE x U hx
@@ -611,21 +612,22 @@ theorem tyAll_ok (hO : O.Sound) {P : Program} {env : Env} {g : Expr → Option T
 /-- An expression has a value, of the type of `typeU`. -/
 theorem typeU_ok (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program)
     (hit : R.InterpsTyped O) : ∀ (n : Nat) {σ Γ : List (Id × Ty)} {e : Expr} {T : Ty}
-    {tys : List TypeBinding} {vs : List Binding}, TyAgree σ tys → typeU R n σ Γ e = some T → EnvT O R.program Γ vs →
+    {tys : List TypeBinding} {vs : List Binding}, TyAgree σ tys → TysOk R.program σ tys → typeU R n σ Γ e = some T →
+      EnvT O R.program Γ vs →
       ∃ v, (∃ m, eval O R.program true m (.Env tys vs) e = .Ok v) ∧ TCV O R.program T v ∧
         erase T = T
-  | 0, _, _, _, _, _, _, _, h, _ => by cases h
-  | n + 1, σ, Γ, e, T, tys, vs, hag, h, hE => by
+  | 0, _, _, _, _, _, _, _, _, h, _ => by cases h
+  | n + 1, σ, Γ, e, T, tys, vs, hag, hTys, h, hE => by
     have ih := fun {σ Γ e T tys vs} => typeU_ok hO hTW hit n (σ := σ) (Γ := Γ) (e := e) (T := T) (tys := tys) (vs := vs)
-    have ihl := fun {es Ts} => tyAll_ok hO (es := es) (Ts := Ts) fun a T h => ih (e := a) (T := T) hag h hE
+    have ihl := fun {es Ts} => tyAll_ok hO (es := es) (Ts := Ts) fun a T h => ih (e := a) (T := T) hag hTys h hE
     unfold typeU at h
     split at h
-    · next hv => cases h; exact typeV_ok hO hag hv hE
+    · next hv => cases h; exact typeV_ok hO hag hTys hv hE
     split at h
     · split at h
       · next U hU =>
-        obtain ⟨v, ⟨m, hm⟩, hv, he⟩ := ih hag hU hE
-        obtain ⟨w, ⟨k, hk⟩, hw⟩ := ih hag h (envT_cons hE _ (he.symm ▸ hv))
+        obtain ⟨v, ⟨m, hm⟩, hv, he⟩ := ih hag hTys hU hE
+        obtain ⟨w, ⟨k, hk⟩, hw⟩ := ih hag hTys h (envT_cons hE _ (he.symm ▸ hv))
         refine ⟨w, ⟨max m k, ?_⟩, hw⟩
         rw [eval, eval_up (evalOk_of_sound hO) (le_max_left m k) hm]
         exact eval_up (evalOk_of_sound hO) (le_max_right m k) hk
@@ -644,7 +646,7 @@ theorem typeU_ok (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] (hTW
         · next hlen =>
           obtain ⟨xs, ⟨m, hm⟩, hx, he⟩ := ihl hAs
           obtain ⟨bs, hbs⟩ := bind_all_ok' (hlen.trans (tcvl_length hx))
-          obtain ⟨w, ⟨k, hk⟩, hw⟩ := ih tyAgree_nil h (envT_bind (tcvl_erased hx he) hbs)
+          obtain ⟨w, ⟨k, hk⟩, hw⟩ := ih tyAgree_nil tysOk_nil h (envT_bind (tcvl_erased hx he) hbs)
           refine ⟨w, ⟨max m (max k 0 + 1), ?_⟩, hw⟩
           rw [eval, up_list (evalOk_of_sound hO) (le_max_left _ _) _ hm]
           have hn : ¬ (max m (max k 0 + 1) ≤ 0) := by omega
@@ -661,7 +663,7 @@ theorem typeU_ok (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] (hTW
           · next hn =>
             obtain ⟨xs, ⟨m, hm⟩, hx, he⟩ := ihl hAs
             obtain ⟨bs, hbs⟩ := bind_all_ok' (hn.1.trans (tcvl_length hx))
-            obtain ⟨w, ⟨k, hk⟩, hw⟩ := typeV_ok hO hag h (envT_bind (tcvl_erased hx he) hbs)
+            obtain ⟨w, ⟨k, hk⟩, hw⟩ := typeV_ok hO hag hTys h (envT_bind (tcvl_erased hx he) hbs)
             refine ⟨w, ⟨max m k, ?_⟩, hw⟩
             have hl := lookup_bind_all [] hn.2 hbs
             rw [append_env_nil] at hl
@@ -677,6 +679,14 @@ theorem typeU_ok (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] (hTW
 /-- The types that the type parameters bound in `tenv` stand for. -/
 def tenvT (tenv : List TypeBinding) : List (Id × Ty) :=
   tenv.map fun | .TypeBinding x U uenv => (x, erase (Intended.resolveT uenv U))
+
+/-- `TysDecl`, as a check. -/
+def tysDeclB (ss : List ADTSort) (tys : List TypeBinding) : Bool :=
+  tys.all fun | .TypeBinding _ u uenv => declared_type ss (erase (Intended.resolveT uenv u))
+
+theorem tysOk_tenvT {P : Program} {tenv : List TypeBinding} (h : tysDeclB (pSs P) tenv = true) :
+    TysOk P (tenvT tenv) tenv :=
+  ⟨fun he => List.map_eq_nil_iff.mp he, fun _ _ _ hm => List.all_eq_true.mp h _ hm⟩
 
 /-- `HasTyEnv`, as a check `n` environments deep. -/
 def tenvOk (ss : List ADTSort) : Nat → List TypeBinding → Bool
@@ -766,7 +776,7 @@ theorem ctxT_ok [FunTyping] {M : SmtModel} {C : Codes} {CT : DCodes} (hO : O.Sou
 
 /-- The predicate `p` has a Boolean value, where the variables of `ctx` have values of their types. -/
 def boolT (R : InputRead) (tenv : List TypeBinding) (ctx : List CVar) (p : Expr) : Bool :=
-  tenvOk R.sorts 32 tenv && hasTyFieldsB R.program &&
+  tenvOk R.sorts 32 tenv && hasTyFieldsB R.program && tysDeclB R.sorts tenv &&
     match typeU R 32 (tenvT tenv) (ctxT R.sorts tenv ctx) p with
     | some .BooleanType => true
     | _ => false
@@ -778,10 +788,10 @@ theorem boolT_ok [FunTyping] {M : SmtModel} {C : Codes} {CT : DCodes} (hO : O.So
     (hc : CtxOk D O R.program K C CT M tenv ctx bs) :
     ∃ b, Evs O R.program (.Env tenv bs) p (.BoolV b) := by
   simp only [boolT, Bool.and_eq_true] at h
-  obtain ⟨⟨hE, hF⟩, h⟩ := h
+  obtain ⟨⟨⟨hE, hF⟩, hD⟩, h⟩ := h
   split at h
   · next hT =>
-    obtain ⟨v, ⟨m, hm⟩, hv, -⟩ := typeU_ok hO hTW hit 32 (tyAgree_tenvT tenv) hT
+    obtain ⟨v, ⟨m, hm⟩, hv, -⟩ := typeU_ok hO hTW hit 32 (tyAgree_tenvT tenv) (tysOk_tenvT hD) hT
       (ctxT_ok hO hTW (hasTyFieldsB_ok hF) (tenvOk_sound 32 hE) hc)
     cases hv; rename_i hb
     cases v <;> simp [baseV] at hb
