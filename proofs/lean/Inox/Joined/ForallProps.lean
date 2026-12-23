@@ -138,6 +138,17 @@ theorem lowerForallP_sound (hO : O.Sound) (hTW : O.TypingWF Ps) {M : List (Id ×
   | zero => intro c vars bsX _ _ _ e e' h; simp [lowerForallP] at h
   | succ n ih =>
   intro c vars bsX hg ⟨⟨B, hΓ⟩, hΔ⟩ hTop e e' h ht
+  have hUpC : ∀ bad γ x T p k g, guardedParamD S M tys (c.depTys tysD) vs bad ge fe γ x T = some (p, k, g) →
+      ∃ T', p = .Param x T' ∧ (GuardUp G O Ps P S C Cd CT g T T' k ∨
+        (vars = E0 ∧ ∀ y ∈ bad, occurs_free_type y T = false) ∧ GuardUpD G O Ps P S C Cd CT E0 g T T' k) := by
+    intro bad γ x T p k g hg
+    by_cases hct : c.top = true
+    · simp only [LetCtx.depTys, hct, ite_true] at hg
+      obtain ⟨T', rfl, hu⟩ := hUpD _ _ _ _ _ _ _ hg
+      exact ⟨T', rfl, hu.imp_right fun ⟨hb, hd⟩ => ⟨⟨hTop hct, hb⟩, hd⟩⟩
+    · simp only [LetCtx.depTys, hct, Bool.false_eq_true, ite_false, guardedParamD_nil] at hg
+      obtain ⟨T', rfl, hu⟩ := hUp _ _ _ _ _ _ hg
+      exact ⟨T', rfl, .inl hu⟩
   unfold lowerForallP at h
   split at h
   case h_2 => cases h
@@ -156,17 +167,10 @@ theorem lowerForallP_sound (hO : O.Sound) (hTW : O.TypingWF Ps) {M : List (Id ×
   refine passume_true hO ⟨0, fun f _ => ?_⟩
   rw [hq, Inox.FMono.ftruth_forall]
   have hGP : GuardPsD G O Ps P S C Cd CT E0
-      (fun T => c.top = true ∧ ∀ y ∈ param_ids ps, occurs_free_type y T = false) ps qs' ks gs :=
-    guardPsD_of (fun x T p k g hg => by
-      by_cases hct : c.top = true
-      · simp only [LetCtx.depTys, hct, if_true] at hg
-        obtain ⟨T', rfl, hu⟩ := hUpD _ _ _ _ _ _ _ hg
-        exact ⟨T', rfl, hu.imp_right fun ⟨hb, hd⟩ => ⟨⟨hct, hb⟩, hd⟩⟩
-      · simp only [LetCtx.depTys, hct, if_false, Bool.false_eq_true, guardedParamD_nil] at hg
-        obtain ⟨T', rfl, hu⟩ := hUp _ _ _ _ _ _ hg
-        exact ⟨T', rfl, .inl hu⟩) hps
+      (fun T => vars = E0 ∧ ∀ y ∈ param_ids ps, occurs_free_type y T = false) ps qs' ks gs :=
+    guardPsD_of (fun x T p k g hg => hUpC _ _ x T p k g hg) hps
   have hup := guarded_upD hO hTW hGP
-    (Z := fun z => c.top = true ∧ z ∉ param_ids ps ∧ occurs_free z (.Forall ps (.BooleanLiteral true)) = true)
+    (Z := fun z => vars = E0 ∧ z ∉ param_ids ps ∧ occurs_free z (.Forall ps (.BooleanLiteral true)) = true)
     (fun x hx hz => hz.2.1 hx)
     (fun y T hm hQ z hz => ⟨hQ.1, fun hzp => by simp [hQ.2 z hzp] at hz, by
       simp only [occurs_free, Bool.or_eq_true]
@@ -188,9 +192,9 @@ theorem lowerForallP_sound (hO : O.Sound) (hTW : O.TypingWF Ps) {M : List (Id ×
   | true =>
     obtain ⟨us, hPs, hDV, hDT⟩ := hus hall
       (capture (.Env [] vars) (.Forall ps (.BooleanLiteral true))) (by simp [capture, env_types])
-      fun z ⟨hct, _, hz⟩ => by
-        rw [← hTop hct]
-        exact agree_capture _ _ _ z hz
+      fun z ⟨hv, _, hz⟩ => by
+        rw [← hv]
+        exact Inox.Local.agree_capture _ _ _ z hz
     obtain ⟨m, hm⟩ := forall_true_open hO hTW ht _ hPs (by
       rintro - ⟨bs, hbs⟩ ⟨ms, hms⟩
       simp only [finstanceA, hbs] at hms

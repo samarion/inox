@@ -1201,7 +1201,7 @@ theorem guardUpD_link {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {
   case h_2 => cases hd
   case h_1 g0 k1 T1 δ hf =>
   simp only [Bool.and_eq_true] at hd
-  obtain ⟨⟨⟨⟨⟨⟨⟨hδ, hnf⟩, hpl⟩, hTT⟩, -⟩, hcl⟩, hbad⟩⟩ := hd
+  obtain ⟨⟨⟨⟨⟨⟨hδ, hnf⟩, hpl⟩, hTT⟩, -⟩, hcl⟩, hbad⟩ := hd
   cases Inox.Lowered.tyEq_eq _ _ _ hTT
   obtain rfl : δ = [] := List.isEmpty_iff.mp hδ
   unfold guardedFn at hs
@@ -1240,7 +1240,7 @@ theorem guardUpD_link {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {
     (ht0.elim (fun h => hTW.not_false
         (q := .has_type R.program (.Env [] (depEnv O R (E0 ++ W) [])) (.ClosureV ps b e) T) h)
       fun h => h.2.2) (hf.inv hTW.rhs_sq (Inox.QEquiv.sq_equivalence.symm
-        (sq_has_type_agree (P := R.program) (v := .ClosureV ps b e) (tys := []) hag)))
+        (Inox.Local.sq_has_type_agree (P := R.program) (v := .ClosureV ps b e) (tys := []) hag)))
   refine ⟨_, ht', ?_⟩
   cases hgf : (L.sig R).gfn T with
   | none => exact ⟨.any _, vk_any.mpr (.code hj' hB'), fun h => by rw [hfn] at h; cases h⟩
