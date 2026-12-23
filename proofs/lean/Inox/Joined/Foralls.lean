@@ -4,6 +4,7 @@ import Inox.LocalTyping
 import Inox.Joined.Witnesses
 import Inox.Joined.LiftLams
 import Inox.Joined.Typings
+import Inox.Joined.AlphaTypes
 import Inox.Subst
 import Inox.Joined.PropKinds
 import Inox.Joined.FalseProps

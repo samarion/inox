@@ -45,23 +45,21 @@ negates. -/
 def witGroups (R : InputRead) (L : Link) (Γ : List (Id × Ty)) : List (List QVar × List QVar) :=
   (negParams R).map (witGroup (L.sig R) (L.ctx R) (L.wg R) L.ω Γ (inputVars R))
 
-theorem wctxD_congr {S S' : LSig} (h : dataWit S = dataWit S') (hi : S.instOf = S'.instOf)
-    (Γc : Id → Option (Expr × LK))
+theorem wctxD_congr {S S' : LSig} (h : (dataWit S, S.instOf) = (dataWit S', S'.instOf)) (Γc : Id → Option (Expr × LK))
     (cg : List (Ty × Id)) (ω : List (Id × Id)) :
     ∀ ps, wctxD S Γc cg ω ps = wctxD S' Γc cg ω ps
   | [] => rfl
   | .Param x T :: ps => by
-    simp only [wctxD, h, hi, wctxD_congr h hi Γc cg ω ps]
+    simp only [wctxD, (Prod.mk.inj h).1, (Prod.mk.inj h).2, wctxD_congr h Γc cg ω ps]
 
 /-- What links that agree on the variables and on their witnesses give is the same. -/
 theorem witGroups_congr {R : InputRead} {L L' : Link}
-    (hd : dataWit (L.sig R) = dataWit (L'.sig R)) (hi : (L.sig R).instOf = (L'.sig R).instOf)
-    (hc : L.ctx R = L'.ctx R) (hg : L.wg R = L'.wg R)
+    (hd : (dataWit (L.sig R), (L.sig R).instOf) = (dataWit (L'.sig R), (L'.sig R).instOf)) (hc : L.ctx R = L'.ctx R) (hg : L.wg R = L'.wg R)
     (hω : L.ω = L'.ω) {Γ : List (Id × Ty)} : witGroups R L Γ = witGroups R L' Γ := by
   have : witGroup (L.sig R) (L.ctx R) (L.wg R) L.ω Γ (inputVars R) =
       witGroup (L'.sig R) (L'.ctx R) (L'.wg R) L'.ω Γ (inputVars R) := by
     funext ps
-    simp only [witGroup, wctxD_congr hd hi, hc, hg, hω]
+    simp only [witGroup, wctxD_congr hd, hc, hg, hω]
   simp only [witGroups, this]
 
 theorem lookup_append_env_none : ∀ {ids : List Id} {vs : List Value} {bs vars : List Binding} {z : Id},
