@@ -831,7 +831,7 @@ theorem noVarB_spine : ∀ (us : List SmtTerm) (f : SmtTerm), noVarB f = true �
       fun u hu => h u (.tail _ hu)
 
 /-- Substituting terms without variables keeps a term without variables. -/
-private theorem noVarB_substSmt' {σ : List (native_String × SmtType × SmtTerm)}
+theorem noVarB_substSmt {σ : List (native_String × SmtType × SmtTerm)}
     (hσ : ∀ e ∈ σ, noVarB e.2.2 = true) (t : SmtTerm) (h : noVarB t = true) :
     noVarB (substSmt σ t) = true := by
   cases t
@@ -845,8 +845,8 @@ private theorem noVarB_substSmt' {σ : List (native_String × SmtType × SmtTerm
     | (simp [noVarB] at h; done)
     | (simp only [noVarB, Bool.and_eq_true] at h
        first
-       | simp only [substSmt, noVarB, noVarB_substSmt' hσ _ h]
-       | simp_all [noVarB, substSmt, noVarB_substSmt' hσ])
+       | simp only [substSmt, noVarB, noVarB_substSmt hσ _ h]
+       | simp_all [noVarB, substSmt, noVarB_substSmt hσ])
 termination_by structural t
 
 /-- The term of an expression of the fragment has no variable. -/
@@ -881,9 +881,10 @@ theorem noVarB_tr {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
   | assume _ _ _ ihb => simpa [tr] using ihb
   | assumeAll _ _ _ _ _ ihb => simpa [tr] using ihb
   | assumeAlls _ _ _ _ _ _ _ ihb => simpa [tr] using ihb
+  | assumeP _ _ ihb => simpa [tr] using ihb
   | letIn _ _ ha _ iha ihb =>
     simp only [tr, tyE_eq ha]
-    refine noVarB_substSmt' (fun e he => ?_) _ ihb
+    refine noVarB_substSmt (fun e he => ?_) _ ihb
     simp only [List.mem_singleton] at he
     subst he; exact iha
   | @adt Γ c d i fs args hc hl _ ih =>
@@ -1480,54 +1481,6 @@ def closOf1 (env : Env) (e : Equation) : Value :=
 def envAfter : Env → List Binding → Env
   | .Env tys vars, acc => .Env tys (vars ++ acc)
 
-/-- `lamEnvs` from the codes `Λ` of the lambdas before, bound to their closures in `acc`. -/
-def lamEnvsFrom (Γ : List (Id × Ty)) (env : Env) : List (Id × Ty) → List Binding →
-    List Equation → List (Equation × List (Id × Ty) × Env)
-  | _, _, [] => []
-  | Λ, acc, e :: es =>
-    (e, Γ ++ Λ, envAfter env acc) :: lamEnvsFrom Γ env (Λ ++ (codeOf Γ e).toList)
-      (acc ++ (codeOf Γ e).toList.map fun p => .Binding p.1 (closOf1 (envAfter env acc) e)) es
-
-/-- Each lambda of `Lc` with its context (`lamCtxs`) and the environment of its closure: `env`,
-where the variables of the query `Γ` are bound, and the codes of the lambdas before it that are not
-variables of `Γ`, bound to the closures of their bodies in their own environments. -/
-def lamEnvs (Γ : List (Id × Ty)) (env : Env) (Lc : List Equation) :
-    List (Equation × List (Id × Ty) × Env) :=
-  lamEnvsFrom Γ env [] [] Lc
-
-theorem lamEnvsFrom_ctx (Γ : List (Id × Ty)) (env : Env) :
-    ∀ (Λ : List (Id × Ty)) (acc : List Binding) (es : List Equation),
-      (lamEnvsFrom Γ env Λ acc es).map (fun q => (q.1, q.2.1)) = lamCtxsFrom Γ Λ es
-  | _, _, [] => rfl
-  | Λ, acc, e :: es => by
-    simp only [lamEnvsFrom, lamCtxsFrom, List.map_cons]
-    rw [lamEnvsFrom_ctx Γ env]
-
-theorem lamEnvs_ctx (Γ : List (Id × Ty)) (env : Env) (Lc : List Equation) :
-    (lamEnvs Γ env Lc).map (fun q => (q.1, q.2.1)) = lamCtxs Γ Lc :=
-  lamEnvsFrom_ctx Γ env [] [] Lc
-
-theorem mem_lamEnvs_of_ctx {Γ : List (Id × Ty)} {env : Env} {Lc : List Equation}
-    {p : Equation × List (Id × Ty)} (h : p ∈ lamCtxs Γ Lc) :
-    ∃ enve, (p.1, p.2, enve) ∈ lamEnvs Γ env Lc := by
-  rw [← lamEnvs_ctx Γ env Lc] at h
-  obtain ⟨q, hq, rfl⟩ := List.mem_map.mp h
-  exact ⟨q.2.2, hq⟩
-
-theorem mem_lamEnvsFrom (Γ : List (Id × Ty)) (env : Env) :
-    ∀ (Λ : List (Id × Ty)) (acc : List Binding) (es : List Equation) (e : Equation), e ∈ es →
-      ∃ Γe enve, (e, Γe, enve) ∈ lamEnvsFrom Γ env Λ acc es
-  | _, _, [], _, h => by cases h
-  | Λ, acc, e0 :: es, e, h => by
-    rcases List.mem_cons.mp h with rfl | h
-    · exact ⟨_, _, List.mem_cons_self⟩
-    · obtain ⟨Γe, enve, hm⟩ := mem_lamEnvsFrom Γ env _ _ es e h
-      exact ⟨Γe, enve, List.mem_cons_of_mem _ hm⟩
-
-theorem mem_lamEnvs {Γ : List (Id × Ty)} {env : Env} {Lc : List Equation} {e : Equation}
-    (h : e ∈ Lc) : ∃ Γe enve, (e, Γe, enve) ∈ lamEnvs Γ env Lc :=
-  mem_lamEnvsFrom Γ env [] [] Lc e h
-
 /-- The codes of the lambdas of `Lc` that are not variables of `Γ`. -/
 def codesOf (Γ : List (Id × Ty)) (Lc : List Equation) : List (Id × Ty) :=
   Lc.filterMap (codeOf Γ)
@@ -1543,13 +1496,6 @@ def codeBindsFrom (Γ : List (Id × Ty)) (env : Env) : List Binding → List Equ
 environments of `lamEnvs`. -/
 def codeBinds (Γ : List (Id × Ty)) (env : Env) (Lc : List Equation) : List Binding :=
   codeBindsFrom Γ env [] Lc
-
-/-- In the model `M`, the codes of the lambdas of `Lc` that are not variables of `Γ` are the
-closures of their bodies in their environments (`codeBinds`): what the intended model gives these
-symbols, which nothing else constrains. -/
-def LamCodes (D : List Data) (Γ : List (Id × Ty)) (env : Env) (Lc : List Equation)
-    (M : SmtModel) : Prop :=
-  VarsOk D (codesOf Γ Lc) (.Env [] (codeBinds Γ env Lc)) M
 
 /-- Where the code of the lambda of `e` has a value in `enve`, as a variable of the query, that
 value is the value of the lambda in `enve`: the closure of its body over what it captures. -/
@@ -1577,24 +1523,6 @@ structure LamEnvOk (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (env : 
   own : ∀ c C, codeOf Γ e = some (c, C) →
     (codesOf Γ Lc).lookup c = some C ∧ lookup_var (codeBinds Γ env Lc) c = .Ok (closOf1 enve e)
   cap : LamCap enve e
-
-/-- The context `Γe` of a lambda agrees with the model where the variables of the query and the
-codes do. -/
-theorem varsOk_lamEnv {Γ : List (Id × Ty)} {env : Env} {Lc : List Equation}
-    {Γe : List (Id × Ty)} {enve : Env} {e : Equation} {M : SmtModel}
-    (h : LamEnvOk D S Γ env Lc Γe enve e) (hV : VarsOk D Γ env M) (hk : LamCodes D Γ env Lc M) :
-    VarsOk D Γe enve M := by
-  intro x T hx w hw
-  cases hΓ : Γ.lookup x with
-  | some T' =>
-    have h1 := h.sub x T' hΓ
-    rw [hx] at h1
-    cases h1
-    rw [h.agree x T hΓ] at hw
-    exact hV x T hΓ w hw
-  | none =>
-    obtain ⟨h1, h2⟩ := h.codes x T hx hΓ
-    exact hk x T h1 w (h2 w hw)
 
 /-- What a lambda of `lamEnvs` has in a model: `LamCore` in its context and environment, where
 its code is the closure of its body (`LamClos`). -/
@@ -1644,39 +1572,6 @@ theorem LamIn.vals {Γ : List (Id × Ty)} {env : Env} {Γe : List (Id × Ty)} {e
   intro x T hx
   rw [← h.agree x T hx]
   exact hvals x T (h.sub x T hx)
-
-/-- A lambda of `lamEnvs` is that of `LamClos` in a model where the variables of the query agree
-and the codes of the lambdas that are not variables are their closures. -/
-theorem lamClos_of {Γ : List (Id × Ty)} {env : Env} {M : SmtModel} {Lc : List Equation}
-    {q : Equation × List (Id × Ty) × Env} (_hq : q ∈ lamEnvs Γ env Lc)
-    (hc : LamEnvOk D S Γ env Lc q.2.1 q.2.2 q.1) (hV : VarsOk D Γ env M)
-    (hk : LamCodes D Γ env Lc M) : LamClos D S Γ env M q.2.1 q.2.2 q.1 := by
-  have hVe := varsOk_lamEnv hc hV hk
-  refine ⟨?_, ⟨hc.ty, hVe, hc.sub, hc.agree, hc.tys⟩⟩
-  obtain ⟨c, C, xs, s, hps, hs, happ, hsn, hsp, hsr, hnd, hfr, hty, hpe, hterm, hvals, hclo,
-    hcΓ⟩ := hc.core
-  refine ⟨c, C, xs, s, hps, hs, happ, hsn, hsp, hsr, hnd, hfr, hty, hpe, hterm, hvals, hclo,
-    ?_, hcΓ⟩
-  cases hl : q.2.1.lookup c with
-  | none =>
-    have hΓ : Γ.lookup c = none := by
-      cases hg : Γ.lookup c with
-      | none => rfl
-      | some T =>
-        have := hc.sub c T hg
-        rw [hl] at this
-        cases this
-    have hcode : codeOf Γ q.1 = some (c, C) := by
-      unfold codeOf
-      rw [hps]
-      simp [hΓ]
-    obtain ⟨h1, h2⟩ := hc.own c C hcode
-    have h := hk c C h1 _ h2
-    simp only [closOf1, hps] at h
-    exact h
-  | some C' =>
-    obtain ⟨rfl, cv, hcv, heq⟩ := hcΓ C' hl
-    exact (hVe c C' hl cv hcv).trans heq
 
 /-- The variables of the parameters of a lambda and of the query agree with the model where the
 constants of the parameters are the arguments, in the environment of the application of its
@@ -1796,22 +1691,6 @@ theorem unreach_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty :
     simp only [__smtx_model_eval, hf]
     rfl
   · cases h
-
-/-- The values of the applications of a function of failures to a lambda: where they are, they
-say whether the body of the equation of the lambda gets no value: it gets none where they are
-true, and one where they are false at arguments of the types of its parameters. -/
-def FailOk (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List Sig)
-    (Γ : List (Id × Ty)) (env : Env) (Ls : List Equation) (Fl : List SmtTerm) : Prop :=
-  ∀ F ∈ Fl, ∀ s ∈ S, F = .UConst (nm s.name) (s.toDef D).ty → ∀ e ∈ Ls, ∀ x,
-    Γ.lookup x = some .IntegerType → e.params.head? = some (nm x, .Int) →
-    ∃ c, lookup_var (env_vars env) x = .Ok c ∧ ∀ ws,
-      List.Forall₂ (HasV D) (c :: ws) (s.params.map Prod.snd) →
-      (∃ n b, fcall G O P n s.name [] [] (c :: ws) = .Ok (.BoolV b)) ∧
-      ∀ n b, fcall G O P n s.name [] [] (c :: ws) = .Ok (.BoolV b) →
-        ∀ bs, bind_all ((sigOf e).params.map Prod.fst) (c :: ws) = .Ok bs →
-          (b = true → ∀ m v, feval G O P m (.Env (bind_types [] [] []) bs) (bodyOf e) ≠ .Ok v) ∧
-          (List.Forall₂ (HasV D) (c :: ws) ((sigOf e).params.map Prod.snd) → b = false →
-            ∃ m v, feval G O P m (.Env (bind_types [] [] []) bs) (bodyOf e) = .Ok v)
 
 /-- The witnesses hold: where the values of the two lambdas differ, their applications at the
 values of the arguments fail differently, or don't fail and the value of whether they differ is
@@ -2080,58 +1959,6 @@ theorem eval_tester_ctor {D : List Data} {c : Id} {vs : List Value} {d : Data} {
     __smtx_model_eval_dt_tester (nm d.name) d.decl i (trV D (.ADTV c [] vs)) = .Boolean true := by
   simp only [__smtx_model_eval_dt_tester, trV, hc, trVs_eq, head_applyVs,
     __smtx_apply_head_value, native_veq, decide_true]
-
-theorem lookup_mem' {β : Type} : ∀ {l : List (Id × β)} {c : Id} {v : β},
-    l.lookup c = some v → (c, v) ∈ l
-  | [], _, _, h => by simp at h
-  | (d, w) :: l, c, v, h => by
-    simp only [List.lookup_cons] at h
-    split at h
-    · next hc => cases h; rw [beq_iff_eq.mp hc]; exact List.mem_cons_self
-    · exact List.mem_cons_of_mem _ (lookup_mem' h)
-
-theorem selV1_spec {ρx : List (Id × Value)} {n x : Id} {j : Nat} {p : Id × Value}
-    (h : selV1 ρx (n, x, j) = some p) :
-    p.1 = n ∧ ∃ ws, ρx.lookup x = some (.TupleV ws) ∧ ws[j]? = some p.2 := by
-  simp only [selV1] at h
-  split at h
-  · next ws hx =>
-    obtain ⟨w, hw, rfl⟩ := Option.map_eq_some_iff.mp h
-    exact ⟨rfl, ws, hx, hw⟩
-  · cases h
-
-theorem lookup_filterMap_none {β : Type} {f : Id × Id × Nat → Option (Id × β)} {n : Id} :
-    ∀ {l : List (Id × Id × Nat)}, (∀ a p, f a = some p → p.1 = a.1) → n ∉ l.map (·.1) →
-      (l.filterMap f).lookup n = none
-  | [], _, _ => rfl
-  | a :: l, hf, hn => by
-    simp only [List.map_cons, List.mem_cons, not_or] at hn
-    rw [List.filterMap_cons]
-    cases ha : f a with
-    | none => exact lookup_filterMap_none hf hn.2
-    | some p =>
-      obtain ⟨pn, pw⟩ := p
-      have := hf a _ ha
-      simp only at this
-      subst this
-      simp only [List.lookup_cons]
-      rw [show (n == a.1) = false from beq_false_of_ne hn.1]
-      exact lookup_filterMap_none hf hn.2
-
-theorem lookup_filterMap_cons_ne {β : Type} {f : Id × Id × Nat → Option (Id × β)}
-    {a : Id × Id × Nat} {l : List (Id × Id × Nat)} {n : Id}
-    (hf : ∀ p, f a = some p → p.1 = a.1) (hn : n ≠ a.1) :
-    ((a :: l).filterMap f).lookup n = (l.filterMap f).lookup n := by
-  rw [List.filterMap_cons]
-  cases ha : f a with
-  | none => rfl
-  | some p =>
-    obtain ⟨pn, pw⟩ := p
-    have := hf _ ha
-    simp only at this
-    subst this
-    simp only [List.lookup_cons]
-    rw [show (n == a.1) = false from beq_false_of_ne hn]
 
 set_option linter.internalConstructors false in
 /-- The instance at a ground term of a quantifier of one variable whose Inox quantifier is true. -/

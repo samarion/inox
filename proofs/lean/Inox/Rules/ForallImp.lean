@@ -70,29 +70,6 @@ theorem eval_inst_setConst {kn : native_String} {T : SmtType} (hkn : Unreserved 
   rw [eval_substVar s T (k := .UConst kn T) rfl rfl _ b hb, eval_setConst_self, push_setConst,
     eval_setConst hkn _ w b hm]
 
-/-- A universal quantifier holds at a constant of the sort of its variable. -/
-theorem forall_inst_const (hty : LogosTyping) {kn : native_String} {T : SmtType}
-    {s : native_String} {b : SmtTerm} (hT : __smtx_type_wf T = true) (hb : noBinder b = true)
-    (hty1 : __smtx_typeof (substVar s T (.UConst kn T) b) = .Bool)
-    {M : SmtModel} (hwf : model_wf M)
-    (h : __smtx_model_eval M (.not (.exists s T (.not b))) = .Boolean true) :
-    __smtx_model_eval M (substVar s T (.UConst kn T) b) = .Boolean true := by
-  obtain ⟨x, hx⟩ := eval_bool hty hwf hty1
-  cases x
-  · exfalso
-    have hx' := hx
-    rw [eval_substVar s T (k := .UConst kn T) rfl rfl M b hb] at hx'
-    have hkT := hwf.1 false kn T hT
-    have hkc := hwf.2.1 false kn T hT
-    simp only [__smtx_model_eval] at hkT hkc hx'
-    have he : __smtx_model_eval M (.exists s T (.not b)) = .Boolean true :=
-      eval_exists_true' _ hkT hkc (by
-        simp only [__smtx_model_eval, native_model_lookup, model_key] at hx' ⊢
-        simp [hx', __smtx_model_eval_not, native_not])
-    rw [eval_not_def', he] at h
-    cases h
-  · exact hx
-
 /-- A universal quantifier holds at a term of the sort of its variable that mentions no
 variable. -/
 theorem forall_inst_term (hty : LogosTyping) {k : SmtTerm} {T : SmtType}

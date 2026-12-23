@@ -133,14 +133,6 @@ theorem decPs_encPs (N : Names) : ∀ ps, noBagPs N ps = true → decParams N (e
     simp only [encParams, decParams, dec_enc N t h.1, decPs_encPs N ps h.2]
 end
 
-theorem encTys_inj {N : Names} {ts ts' : List Ty} (h : noBags N ts = true) (h' : noBags N ts' = true)
-    (e : encTys N ts = encTys N ts') : ts = ts' := by
-  rw [← decs_encs N ts h, e, decs_encs N ts' h']
-
-theorem encParams_inj {N : Names} {ps ps' : List Param} (h : noBagPs N ps = true)
-    (h' : noBagPs N ps' = true) (e : encParams N ps = encParams N ps') : ps = ps' := by
-  rw [← decPs_encPs N ps h, e, decPs_encPs N ps' h']
-
 theorem param_ids_encParams (N : Names) : ∀ ps, param_ids (encParams N ps) = param_ids ps
   | [] => rfl
   | .Param x t :: ps => by simp [encParams, param_ids, param_ids_encParams N ps]

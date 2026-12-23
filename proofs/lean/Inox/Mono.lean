@@ -701,22 +701,6 @@ theorem call_mono' (hO : O.Sound) (hP : ProgFrag P) (hnm : n ≤ m) (g f tps ten
     Le (call O P g n f tps tenv vs) (call O P g m f tps tenv vs) :=
   call_mono hO hP n.toNat (eval_mono_k hO hP n.toNat) (Nat.le_succ _) hnm g f tps tenv vs
 
-theorem eval_ok_mono (hO : O.Sound) (hP : ProgFrag P) (hnm : n ≤ m) {e : Expr} (he : Frag e) {env : Env}
-    {v : Value}
-    (h : eval O P g n env e = .Ok v) : eval O P g m env e = .Ok v :=
-  (eval_mono hO hP hnm he env).ok h
-
-theorem call_ok_mono (hO : O.Sound) (hP : ProgFrag P) (hnm : n ≤ m) {f tps tenv vs} {v : Value}
-    (h : call O P g n f tps tenv vs = .Ok v) : call O P g m f tps tenv vs = .Ok v :=
-  (call_mono' hO hP hnm g f tps tenv vs).ok h
-
-/-- A call has at most one value, whatever the fuel. -/
-theorem call_ok_unique (hO : O.Sound) (hP : ProgFrag P) {f tps tenv vs} {v v' : Value}
-    (h : call O P g n f tps tenv vs = .Ok v) (h' : call O P g m f tps tenv vs = .Ok v') : v = v' := by
-  rcases Int.le_total n m with hnm | hnm
-  · have := call_ok_mono hO hP hnm h; rw [h'] at this; cases this; rfl
-  · have := call_ok_mono hO hP hnm h'; rw [h] at this; cases this; rfl
-
 end
 
 end Inox.Bridge

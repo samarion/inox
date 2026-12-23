@@ -6,6 +6,7 @@ public import Inox.ExprEq
 public import Inox.Bits
 public import Inox.Relative
 public import Inox.FMono
+public import Inox.BoolFacts
 public import Cpc.Proofs.TypePreservation.Helpers
 import all Inox.FEval
 import all Inox.Semantics
@@ -421,22 +422,6 @@ def tyEs (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : List Expr → L
   | e :: es => tyE D S Γ e :: tyEs D S Γ es
 end
 
-mutual
-/-- What the value `b` of the Boolean `e` says of `e` and of its operands: each of these expressions
-evaluates to the Boolean with it, with the fuel and in the environment of `e` (`facts_hold`). -/
-def boolFacts : Expr → Bool → List (Expr × Bool)
-  | .Not a, b => (.Not a, b) :: boolFacts a !b
-  | .And es, true => boolFactsL es true
-  | .Or es, false => boolFactsL es false
-  | .Implies a b, false => boolFacts a true ++ boolFacts b false
-  | e, b => [(e, b)]
-
-/-- What the same value of each of the expressions says. -/
-def boolFactsL : List Expr → Bool → List (Expr × Bool)
-  | [], _ => []
-  | e :: es, b => boolFacts e b ++ boolFactsL es b
-end
-
 /-- The number that a literal stands for in the comparisons of values of the type `T` with zero:
 one of the integers, or the zero of the reals. -/
 def litAt : Ty → Expr → Option Int
@@ -583,6 +568,18 @@ def safeP (D : List Data) (S : List Sig) : List (Expr × Bool) → List (Id × T
 variables have values of their types. -/
 def safeB (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (e : Expr) : Bool :=
   safeP D S [] Γ e
+
+/-- The variables and types of the parameters of a quantifier. -/
+def paramPairs : List Param → List (Id × Ty)
+  | [] => []
+  | .Param x T :: ps => (x, T) :: paramPairs ps
+
+/-- Whether the assumption `p` is a universal quantifier whose body is known not to get stuck
+(`safeB`): one that is an assumption of the fragment (`HasTy.assumeAll`, `HasTy.assumeAlls`), whose
+instances hold where evaluation goes through it. -/
+def trackB (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → Bool
+  | .Forall ps q => safeB D S (paramPairs ps ++ Γ) q
+  | _ => false
 
 /-- `e` is an expression of type `T` of the fragment that the bridge covers, where the functions
 have the signatures `S` and the variables the types `Γ`. -/
@@ -810,6 +807,11 @@ inductive HasTy (D : List Data) (S : List Sig) : List (Id × Ty) → Expr → Ty
       (∀ p ∈ ps, QBinder D S p.1 p.2) → (ps.map Prod.fst).Nodup →
       HasTy D S (ps ++ Γ) q .BooleanType → safeB D S (ps ++ Γ) q = true → HasTy D S Γ b U →
       HasTy D S Γ (.PropAssume (.Forall (ps.map fun p => .Param p.1 p.2) q) b) U
+  /-- Any other assumption, such as the negation of a quantifier, or a quantifier whose body may
+  get stuck. Nothing is known of it: the term of the expression is that of its body, whose value it
+  has where it has one. -/
+  | assumeP {Γ : List (Id × Ty)} {p b : Expr} {U : Ty} : trackB D S Γ p = false →
+      HasTy D S Γ b U → HasTy D S Γ (.PropAssume p b) U
 
 theorem HasTy.fragTy {S : List Sig} (hS : SigOk D S) {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
     (h : HasTy D S Γ e T) : FragTy D T := by
@@ -822,6 +824,7 @@ theorem HasTy.fragTy {S : List Sig} (hS : SigOk D S) {Γ : List (Id × Ty)} {e :
   | letIn _ _ _ _ _ ihb => exact ihb
   | assumeAll _ _ _ _ _ ihb => exact ihb
   | assumeAlls _ _ _ _ _ _ _ ihb => exact ihb
+  | assumeP _ _ ihb => exact ihb
   | adt hc _ _ _ => exact fragTy_data hS.data (findCtor_spec hc).1
   | tupSel _ _ hT ih => exact (fragTy_tuple ih).1 _ (List.mem_of_getElem? hT)
   | sel hx _ _ =>
@@ -1297,6 +1300,7 @@ theorem mapTyE_eq {S : List Sig} {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
   | letIn _ _ hv _ _ ihb => intro _ _ h; simpa only [mapTyE, tyE_eq hv] using ihb h
   | assumeAll _ _ _ _ _ ihb => intro _ _ h; simpa only [mapTyE] using ihb h
   | assumeAlls _ _ _ _ _ _ _ ihb => intro _ _ h; simpa only [mapTyE] using ihb h
+  | assumeP _ _ ihb => intro _ _ h; simpa only [mapTyE] using ihb h
   | sel hx _ _ => intro _ _ _; simp only [mapTyE, hx]
   | tupSel he _ hT _ => intro _ _ _; simp only [mapTyE, tyE_eq he, Ty.comp, hT, Option.getD_some]
   | mapApply _ _ ihm _ => intro _ _ _; simp only [mapTyE, ihm rfl, Ty.valTy]
@@ -1348,6 +1352,7 @@ theorem isBv_eq {S : List Sig} {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
   | letIn _ _ hv _ _ ihb => simpa only [isBv, tyE_eq hv] using ihb
   | assumeAll _ _ _ _ _ ihb => simpa only [isBv] using ihb
   | assumeAlls _ _ _ _ _ _ _ ihb => simpa only [isBv] using ihb
+  | assumeP _ _ ihb => simpa only [isBv] using ihb
   | mapApply hm _ _ _ => simp only [isBv, mapTyE_eq hm rfl, Ty.valTy]
   | sel hx _ _ => simp only [isBv, hx]
   | tupSel he _ hT _ => simp only [isBv, tyE_eq he, Ty.comp, hT, Option.getD_some]
@@ -1406,6 +1411,7 @@ theorem isSigned_eq {S : List Sig} {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
   | letIn _ _ hv _ _ ihb => simpa only [isSigned, tyE_eq hv] using ihb
   | assumeAll _ _ _ _ _ ihb => simpa only [isSigned] using ihb
   | assumeAlls _ _ _ _ _ _ _ ihb => simpa only [isSigned] using ihb
+  | assumeP _ _ ihb => simpa only [isSigned] using ihb
   | mapApply hm _ _ _ => simp only [isSigned, mapTyE_eq hm rfl, Ty.valTy]
   | sel hx _ _ => simp only [isSigned, hx]
   | tupSel he _ hT _ => simp only [isSigned, tyE_eq he, Ty.comp, hT, Option.getD_some]
@@ -1468,6 +1474,7 @@ theorem width_eq {S : List Sig} {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
   | letIn _ _ hv _ _ ihb => simpa only [width, tyE_eq hv] using ihb
   | assumeAll _ _ _ _ _ ihb => simpa only [width] using ihb
   | assumeAlls _ _ _ _ _ _ _ ihb => simpa only [width] using ihb
+  | assumeP _ _ ihb => simpa only [width] using ihb
   | mapApply hm _ _ _ => simp only [width, mapTyE_eq hm rfl, Ty.valTy]
   | sel hx _ _ => simp only [width, hx]
   | tupSel he _ hT _ => simp only [width, tyE_eq he, Ty.comp, hT, Option.getD_some]
@@ -1524,6 +1531,7 @@ theorem isReal_eq {S : List Sig} {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
   | letIn _ _ hv _ _ ihb => simpa only [isReal, tyE_eq hv] using ihb
   | assumeAll _ _ _ _ _ ihb => simpa only [isReal] using ihb
   | assumeAlls _ _ _ _ _ _ _ ihb => simpa only [isReal] using ihb
+  | assumeP _ _ ihb => simpa only [isReal] using ihb
   | mapApply hm _ _ _ => simp only [isReal, mapTyE_eq hm rfl, Ty.valTy]
   | sel hx _ _ => simp only [isReal, hx]
   | tupSel he _ hT _ => simp only [isReal, tyE_eq he, Ty.comp, hT, Option.getD_some]
@@ -1544,11 +1552,6 @@ theorem lit_typeof (k : Int) : __smtx_typeof (lit k) = .Int := by
 
 theorem lit_eval (M : SmtModel) (k : Int) : __smtx_model_eval M (lit k) = .Numeral k := by
   unfold lit; split <;> simp [__smtx_model_eval, __smtx_model_eval_uneg, native_zneg]
-
-/-- The variables and types of the parameters of a quantifier. -/
-def paramPairs : List Param → List (Id × Ty)
-  | [] => []
-  | .Param x T :: ps => (x, T) :: paramPairs ps
 
 /-- The term `t` under an existential quantifier of each of the variables `ks`, the first
 outermost. -/
@@ -2069,6 +2072,7 @@ theorem plainHead_tr {S : List Sig} {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
   | assume _ _ _ ihb => simpa only [tr] using ihb
   | assumeAll _ _ _ _ _ ihb => simpa only [tr] using ihb
   | assumeAlls _ _ _ _ _ _ _ ihb => simpa only [tr] using ihb
+  | assumeP _ _ ihb => simpa only [tr] using ihb
   | and _ _ => simp only [tr]; cases trs D S _ _ <;> rfl
   | or _ _ => simp only [tr]; cases trs D S _ _ <;> rfl
   | _ =>
@@ -2287,6 +2291,7 @@ theorem tr_typeof {S : List Sig} (hS : SigOk D S) {Γ : List (Id × Ty)} {e : Ex
       exact ⟨plainHead_tr hv, by rw [ihv, typeof_uconst_wf (trT_wf hS.data (hv.fragTy hS))]⟩
   | assumeAll _ _ _ _ _ ihb => simpa only [tr] using ihb
   | assumeAlls _ _ _ _ _ _ _ ihb => simpa only [tr] using ihb
+  | assumeP _ _ ihb => simpa only [tr] using ihb
   | @adt Γ c d i fs args hc hl _ ih =>
     obtain ⟨hd, hi⟩ := findCtor_spec hc
     simp only [tr, hc, trs_eq]

@@ -874,7 +874,7 @@ def lamPairs (R : InputRead) (L : Link) (D : List Data) (Γ : List (Id × Ty)) (
     List (List (SmtTerm × SmtTerm)) :=
   match lamSrc? R L D Γ n1, lamSrc? R L D Γ n2 with
   | some s1, some s2 =>
-    if s1.okB && !L.qfTy (erase (L.dTy R s1.h)) && (s2.okB && !L.qfTy (erase (L.dTy R s2.h))) then
+    if s1.okB && !L.jfTy (erase (L.dTy R s1.h)) && (s2.okB && !L.jfTy (erase (L.dTy R s2.h))) then
       srcPairs R L D (LamSrc.bodies R L) s1 s2 ++ liftPairs R L D s1 s2
     else []
   | _, _ => []
@@ -920,7 +920,7 @@ theorem lamPairs_congr {R : InputRead} {L L' : Link} (h1 : (L'.sig R).kinds = (L
     (hk : (L'.sig R).lamKind = (L.sig R).lamKind) (hl : (L'.sig R).lams = (L.sig R).lams)
     (hd : (L'.sig R).lamDefs = (L.sig R).lamDefs) (h2 : L'.κ = L.κ)
     (h3 : L'.instTargs R = L.instTargs R) (h4 : kindVTy R L' = kindVTy R L) (h5 : L'.appTy R = L.appTy R)
-    (h6 : L'.qfTy = L.qfTy) (h7 : L'.dTy R = L.dTy R) (h8 : lamInfo L' = lamInfo L)
+    (h6 : L'.jfTy = L.jfTy) (h7 : L'.dTy R = L.dTy R) (h8 : lamInfo L' = lamInfo L)
     (h9 : lamCaps L' = lamCaps L) (D : List Data) : lamPairs R L' D = lamPairs R L D := by
   have hs : lamSrc? R L' D = lamSrc? R L D := by
     funext Γ n

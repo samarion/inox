@@ -345,11 +345,10 @@ theorem lowerQuant_true {n : Nat} {Γ : Id → Option (Expr × LK)} {env env' : 
     · unfold lowerForallD at h
       split at h
       · next hnr =>
-        simp only [Bool.and_eq_true, List.isEmpty_iff] at hnr
         split at h
         · next ps' ks hdp =>
           obtain ⟨b', hb', rfl⟩ := Option.map_eq_some_iff.mp h
-          exact hDS hnr.2 ps g ps' ks b' (dataParams_spec hdp).1 hnr.1
+          exact hDS hnr ps g ps' ks b' (dataParams_spec hdp).1
             (atK_lowers (fun _ _ h => lower_lowers n h) hb') fuel hg
         · cases h
       · cases h
@@ -583,11 +582,10 @@ theorem callRc_sound (hO : O.Sound) (hpf : S.isPartial = false → partialFns Ps
   · unfold lowerForallD at h
     split at h
     · next hnr =>
-      simp only [Bool.and_eq_true, List.isEmpty_iff] at hnr
       split at h
       · next ps' ks hdp =>
         obtain ⟨b', hb', rfl⟩ := Option.map_eq_some_iff.mp h
-        exact (hDR hnr.2).1 qs b ps' ks b' (dataParams_spec hdp).1 hnr.1
+        exact (hDR hnr).1 qs b ps' ks b' (dataParams_spec hdp).1
           (atK_lowers (fun _ _ h => lower_lowers n h) hb') m hb
       · cases h
     · cases h

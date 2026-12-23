@@ -102,7 +102,7 @@ def leafCalls (ss : List ADTSort) (pr : CallTr) (gs : List (List SmtTerm × TRef
       | _ => [])).map fun (G', c) => (G ++ G', c)
 
 /-- `predCalls` for the query that the link `L` gives the input `R`. -/
-def linkPredCalls [ByResults] (R : InputRead) (r : TermSteps) (L : Link) : CallTr :=
+@[macro_inline] def linkPredCalls [ByResults] (R : InputRead) (r : TermSteps) (L : Link) : CallTr :=
   predCalls (linkPred R r (L.accepted R r))
 
 theorem linkPredCalls_interps [ByResults] (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :

@@ -334,23 +334,6 @@ theorem has_type_free {T : Ty} (hT : freeArg R.ctors R.sorts T = true) {v : Valu
   · exact has_type_arg hO hTW hv hT
   · exact coll_free hO hTW hT hv
 
-/-- Arguments of parameters of types of `freeArg` are of the types of the parameters. -/
-theorem params_have_types_free : ∀ {ps : List Param} {vs : List Value} {vars : List Binding},
-    List.Forall₂ (fun v T => OfTy R.ctors R.sorts T v) vs (param_types ps) →
-      (∀ T ∈ param_types ps, freeArg R.ctors R.sorts T = true) →
-      O.params_have_types R.program (.Env [] vars) vs ps = true
-  | [], _, _, h, _ => by
-    simp only [param_types] at h
-    cases h
-    exact (params_have_types_iff hO hTW).mpr trivial
-  | .Param x T :: ps, _, _, h, hT => by
-    simp only [param_types] at h hT
-    cases h with
-    | cons h hs =>
-    exact (params_have_types_iff hO hTW).mpr ⟨has_type_free hO hTW (hT T (.head _)) h,
-      (params_have_types_iff hO hTW).mp
-        (params_have_types_free hs fun U hU => hT U (.tail _ hU))⟩
-
 /-- A value of a type of `collTy`, without its refinements, is of the type where a value of its
 normal form is. -/
 theorem coll_typed {S : List Id} {A : Insts} {τ : List (Id × Id)} {ds : Insts}
@@ -434,9 +417,9 @@ omit hO in
 /-- The primitive elements that Inox types are of their type for `OfTy`. -/
 theorem primEl_typed_ofTy (hO : O.Sound) {E : Ty} (hE : primElTy E = true) {v : Value}
     (h : O.has_type R.program (.Env [] vars) v E = true) : OfTy R.ctors R.sorts E v :=
-  ofTy_of_typed hO hTW (P := R.program) (by
+  ofTy_of_typed (b := true) hO hTW (P := R.program) (by
     clear h
-    induction E using primElTy.induct <;> simp_all [primElTy, erase, tcvTy]) h
+    induction E using primElTy.induct <;> simp_all [primElTy, erase, tcvTyC]) h
 
 /-- The sets and maps that Inox types are of their type for `OfTy`. -/
 theorem coll_typed_ofTy : ∀ {T : Ty}, collTy R.funs R.ctors R.sorts T = true → ∀ {v : Value},

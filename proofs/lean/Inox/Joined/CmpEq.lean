@@ -264,35 +264,6 @@ theorem se_of {K : Ty} (hK : foTy (pSs P) (foSorts (pCs P) (pSs P)) K = true) {x
       (fun z hz => hv z (List.mem_cons_of_mem _ hz))]
     simp [List.all_cons, entryKey]
 
-/-- The entries of maps of first-order keys are the same only if the equality says so of the values
-of each class. -/
-theorem se_true {K : Ty} (hK : foTy (pSs P) (foSorts (pCs P) (pSs P)) K = true) {xs ys : List MapEntry}
-    {d e : Value} (hx : ∀ x ∈ xs, valTy (pCs P) (pSs P) K (entryKey x) = true)
-    (hy : ∀ y ∈ ys, valTy (pCs P) (pSs P) K (entryKey y) = true) : ∀ {ks : List MapEntry},
-    (∀ k ∈ ks, valTy (pCs P) (pSs P) K (entryKey k) = true) →
-    O.same_entries P n ks xs d ys e = .Ok true → ∀ k ∈ ks,
-      O.value_eq P n (lookupK (eqKey (entryKey k)) xs d) (lookupK (eqKey (entryKey k)) ys e) = .Ok true
-  | [], _, _ => by simp
-  | .MapEntry k w :: ks, hk, h => by
-    have hk0 := hk _ List.mem_cons_self
-    simp only [entryKey] at hk0
-    rw [hO.same_entries] at h; dsimp only at h
-    rw [map_get_fo hO hK hk0 hx, map_get_fo hO hK hk0 hy] at h; dsimp only at h
-    split at h
-    · rename_i b hb
-      split at h
-      · rename_i o ho
-        simp only [Result.Ok.injEq, Bool.and_eq_true] at h
-        obtain ⟨rfl, rfl⟩ := h
-        intro z hz
-        rcases List.mem_cons.mp hz with rfl | hz
-        · simp only [entryKey, lookupK]; exact hb
-        · exact se_true hK hx hy (fun z hz => hk z (List.mem_cons_of_mem _ hz)) ho z hz
-      · cases h
-      · cases h
-    · cases h
-    · cases h
-
 theorem ve_cmp_step {s : Nat}
     (IH : ∀ T a b, max (sizeOf a) (sizeOf b) < s → CmpP P T →
       valTy (pCs P) (pSs P) T a = true → valTy (pCs P) (pSs P) T b = true → (cfV a ∨ cfV b) →

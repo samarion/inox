@@ -772,6 +772,11 @@ theorem ekOf_kA {τ : List (Id × Id)} {ds : Insts} {cg : Ty → Option Id}
   | .TupleType Ts, _, h => by
     obtain ⟨ks, hk, rfl⟩ := Option.map_eq_some_iff.mp h
     simp only [kA, ekOfs_kAs hn hk, Option.map_some]
+  | .SigmaType ps U, _, h => by
+    rw [ekOf_sigma] at h
+    obtain ⟨ks, hk, rfl⟩ := Option.map_eq_some_iff.mp h
+    rw [kA_sigma]
+    simp only [kA, ekOfs_kAs hn hk, Option.map_some]
   | .SetType A, _, h => by
     obtain ⟨k, hk, rfl⟩ := Option.map_eq_some_iff.mp h
     simp only [kA, ekOf_kA hn hk, Option.map_some]
@@ -783,7 +788,9 @@ theorem ekOf_kA {τ : List (Id × Id)} {ds : Insts} {cg : Ty → Option Id}
   | .CharType, _, h | .UnitType, _, h | .RoundingModeType, _, h | .BVType _ _, _, h
   | .FPType _ _, _, h | .TypeParameter _, _, h => h
   | .BagType _, _, h | .FunctionType _ _, _, h | .PropType, _, h
-  | .PiType _ _, _, h | .SigmaType _ _, _, h => by simp [ekOf] at h
+  | .PiType _ _, _, h => by simp [ekOf] at h
+termination_by A => 2 * sizeOf A
+decreasing_by all_goals sigma_dec
 /-- `ekOf_kA` of each type. -/
 theorem ekOfs_kAs {τ : List (Id × Id)} {ds : Insts} {cg : Ty → Option Id}
     (hn : ∀ s, ds s = true → ds.name s [] = s) :
@@ -793,6 +800,8 @@ theorem ekOfs_kAs {τ : List (Id × Id)} {ds : Insts} {cg : Ty → Option Id}
     simp only [ekOfs] at h
     split at h <;> cases h
     next hk hks => simp only [kAs, ekOf_kA hn hk, ekOfs_kAs hn hks]
+termination_by As => 2 * sizeOf As - 1
+decreasing_by all_goals sigma_dec
 end
 
 mutual
@@ -817,6 +826,10 @@ theorem ekOf_elK {τ : List (Id × Id)} {ds : Insts} {E : Id → Bool}
   | .TupleType Ts, _, h => by
     obtain ⟨ks, hk, rfl⟩ := Option.map_eq_some_iff.mp h
     simp only [elK]; exact ekOfs_elKs hdE hk
+  | .SigmaType ps U, _, h => by
+    rw [ekOf_sigma] at h
+    obtain ⟨ks, hk, rfl⟩ := Option.map_eq_some_iff.mp h
+    simp only [elK]; exact ekOfs_elKs hdE hk
   | .SetType A, _, h => by
     obtain ⟨k, hk, rfl⟩ := Option.map_eq_some_iff.mp h
     simp only [elK]; exact ekOf_elK hdE (A := A) hk
@@ -825,7 +838,9 @@ theorem ekOf_elK {τ : List (Id × Id)} {ds : Insts} {E : Id → Bool}
     split at h <;> cases h
     next hk hw => simp only [elK, ekOf_elK hdE hk, ekOf_elK hdE hw, Bool.and_self]
   | .BagType _, _, h | .FunctionType _ _, _, h | .PropType, _, h
-  | .PiType _ _, _, h | .SigmaType _ _, _, h => by simp [ekOf] at h
+  | .PiType _ _, _, h => by simp [ekOf] at h
+termination_by A => 2 * sizeOf A
+decreasing_by all_goals sigma_dec
 /-- `ekOf_elK` of each type. -/
 theorem ekOfs_elKs {τ : List (Id × Id)} {ds : Insts} {E : Id → Bool}
     (hdE : ∀ s Us e, ekOf τ ds (.ADTType s Us) = some e → elK E e = true) :
@@ -835,6 +850,8 @@ theorem ekOfs_elKs {τ : List (Id × Id)} {ds : Insts} {E : Id → Bool}
     simp only [ekOfs] at h
     split at h <;> cases h
     next hk hks => simp only [elKs, ekOf_elK hdE hk, ekOfs_elKs hdE hks, Bool.and_self]
+termination_by As => 2 * sizeOf As - 1
+decreasing_by all_goals sigma_dec
 end
 
 end Inox.Joined

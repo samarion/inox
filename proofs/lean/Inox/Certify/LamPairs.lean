@@ -211,7 +211,7 @@ def srcPairs (R : InputRead) (L : Link) (D : List Data) (B : LamSrc → List Ty 
   match L.appTy R s1.h with
   | some (.FunctionType Ts U) =>
     if s1.clo == s2.clo && s1.h == s2.h && decide (s1.ps.length = s2.ps.length) &&
-        !L.qfTy (erase (L.dTy R s1.h)) &&
+        !L.jfTy (erase (L.dTy R s1.h)) &&
         foTy (pSs R.program) (foSorts (pCs R.program) (pSs R.program)) (erase U) &&
         s1.okB && s2.okB then
       let c2s := B s2 Ts
@@ -275,7 +275,7 @@ def LamSrc.Coded (s : LamSrc) (R : InputRead) (L : Link) (O : Oracle) (D : List 
 
 theorem LamSrc.At.coded {s : LamSrc} {R : InputRead} {L : Link} {O : Oracle} {D : List Data}
     {bs : List Binding} {M : SmtModel} {u : SmtTerm} (h : s.At R L O D bs M u)
-    (hq : L.qfTy (erase (L.dTy R s.h)) = false) : s.Coded R L O D bs M u := by
+    (hq : L.jfTy (erase (L.dTy R s.h)) = false) : s.Coded R L O D bs M u := by
   obtain ⟨w, v, j, hv, he, hB⟩ := h
   refine ⟨w, v, j, hv, he, fun w' v' hw => ?_⟩
   obtain ⟨B, hj, hb, hc⟩ := hB w' v' hw

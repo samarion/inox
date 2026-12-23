@@ -56,13 +56,10 @@ theorem fnPar_isFnTy {L : Link} {R : InputRead} {T : Ty} (h : L.fnPar R T = true
 
 /-- The strict symbols: those of function types that guard the results of an uninterpreted
 function. -/
-theorem opn_uguard {L : Link} {R : InputRead} {f f' t : Id} {tps : List Id} {F : Ty}
-    (hfd : R.unintTys.find? (·.1 == f) = some (f', tps, F)) {ts : List (Option Id)}
+theorem opn_uguard {L : Link} {R : InputRead} {f t : Id}
+    (hm : f ∈ L.υ.map Prod.fst) {ts : List (Option Id)}
     (hts : L.uguardOf R f = some ts) (ht : some t ∈ ts) {g : Id} {k : LK} {T : Ty}
     (hf : L.tys.find? (·.1 == t) = some (g, k, T)) (hT : isFnTy T = true) : L.opn R t = false := by
-  have hm := List.mem_of_find?_eq_some hfd
-  have he : f' = f := by simpa using List.find?_some hfd
-  subst he
   simp only [Link.opn, hf, Option.any_some, hT, Bool.not_true, Bool.false_or,
     Bool.not_eq_false', List.any_eq_true]
   exact ⟨_, hm, by simp only [hts, Option.any_some]; exact List.contains_iff_mem.mpr ht⟩

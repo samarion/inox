@@ -343,14 +343,6 @@ def pairKids : List ExprPair → List Expr
   | [] => []
   | .ExprPair k c :: rest => k :: c :: pairKids rest
 
-theorem pairKids_mem : ∀ {es : List ExprPair} {k c : Expr}, ExprPair.ExprPair k c ∈ es →
-    k ∈ pairKids es ∧ c ∈ pairKids es
-  | .ExprPair k' c' :: rest, k, c, h => by
-    rcases List.mem_cons.mp h with h | h
-    · cases h; simp [pairKids]
-    · have := pairKids_mem h
-      exact ⟨by simp [pairKids, this.1], by simp [pairKids, this.2]⟩
-
 /-- The operands of an operation that evaluates all of them, and calls no function other than an
 invariant of a sort or the equality of one: none where `e` is no such operation. -/
 def operands : Expr → Option (List Expr)

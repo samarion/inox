@@ -36,9 +36,6 @@ open Inox.Semantics Inox.Bridge Inox.Lowered
 open Inox.Simplified (OfTy)
 open Inox.TypedTerms (lookup_append_ok)
 
-/-- The kinds of the types of integers and Booleans, position by position. -/
-def skTys (Ts : List Ty) : Option (List SK) := Ts.mapM skOf
-
 theorem skOf_spec {T : Ty} {k : SK} (h : skOf T = some k) :
     T = .IntegerType ∧ k = .int ∨ T = .BooleanType ∧ k = .bool := by
   unfold skOf at h
@@ -204,7 +201,7 @@ theorem typed_lam {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P)
     · exact .inl h
     · exact .inr h
   refine typed_lam_of hO hTW h hN
-    (tcvTys_all.mpr fun T hT => by rcases hprim T hT with rfl | rfl <;> simp [tcvTy]) hE1
+    (tcvTys_all.mpr fun T hT => by rcases hprim T hT with rfl | rfl <;> simp [tcvTyC]) hE1
     (by rcases hU' with rfl | rfl <;> rfl)
     (congTys_iff.2 fun T hT => by rcases hprim T hT with rfl | rfl <;> simp [congTy, foTy])
     (by rcases hU' with rfl | rfl <;> simp [congTy, foTy])

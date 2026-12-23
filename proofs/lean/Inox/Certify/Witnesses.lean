@@ -81,10 +81,12 @@ bodies are, at the types of the closures, with the types of parameters at which 
 have values (`lamDetB`). -/
 def clLamRefs (R : InputRead) (r : TermSteps) (L0 : Link) : List (TRef × (Ty → Bool)) :=
   let W := contractVals R (callTys L0)
-  (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).filterMap fun (c, _) =>
-    match (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup c with
+  let D := dataOf r
+  let Γ := varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query
+  Γ.filterMap fun (c, _) =>
+    match Γ.lookup c with
     | some C => if lamRefB R { L0 with ur := [] } c && lamRefB R (L0.withRefs R r) c then
-        (lamRef R L0 (dataOf r) c C).map (·, lamDetB R L0 W c) else none
+        (lamRef R L0 D c C).map (·, lamDetB R L0 W c) else none
     | none => none
 
 /-- The body of the lambda that the function `f` of the query lifts, of the parameters `ps` and the body

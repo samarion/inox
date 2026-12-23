@@ -33,8 +33,8 @@ open Inox.Simplified (OfTy)
 /-- The datatypes of Logos of `Link.mapFree` are those of values of the types of the link. -/
 theorem mapFree_ofTy {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
     {r : TermSteps} {L : Link} {i : Id} (h : i ∈ L.mapFree R r) {s : Id} {Us : List Ty}
-    (hd : L.kdom s Us = true) {v : Value}
-    (hv : O.has_type R.program (.Env [] []) v (.ADTType s Us) = true) :
+    (hd : L.kdom s Us = true) {vars : List Binding} {v : Value}
+    (hv : O.has_type R.program (.Env [] vars) v (.ADTType s Us) = true) :
     OfTy R.ctors R.sorts (.ADTType s Us) v := by
   unfold Link.mapFree at h
   split at h
@@ -50,19 +50,19 @@ theorem rich_guard [FunTyping] [FunCodes] {O : Oracle} (hO : O.Sound) {R : Input
     (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' → (L.sig R).cmap d tps' = some c' → c = d)
     (hrm : richMapOk R.ctors R.sorts (L.sig R).ctors (dataOf r) L.τ L.τs L.μ L.kd = true)
     (hmf : mapFreeD (dataOf r) (L.mapFree R r) = true)
-    (hT : ∀ s Us, L.kdom s Us = true → L.kdOk R = true → ∀ v,
-      O.has_type R.program (.Env [] []) v (.ADTType s Us) = true →
+    (hT : ∀ s Us, L.kdom s Us = true → L.kdOk R = true → ∀ vars v,
+      O.has_type R.program (.Env [] vars) v (.ADTType s Us) = true →
       OfTy R.ctors R.sorts (.ADTType s Us) v → ekTyOk (dataOf r) L.τ L.τs L.μ (.ADTType s Us) = true →
       ∀ env', O.has_type P env' (lowA R.ctors R.sorts cd (L.sig R).ctors L.τ L.τs L.μ (.ADTType s Us) v)
         (lowTy L.τs L.μ (.ADTType s Us)) = true) :
     ∀ s Us, (L.ds R).rich s Us = true →
       mapFreeIn (L.mapFree R r) (lowTy L.τs L.μ (.ADTType s Us)) = true →
-      ekTyOk (dataOf r) L.τ L.τs L.μ (.ADTType s Us) = true → ∀ v v' w,
-      O.has_type R.program (.Env [] []) v (.ADTType s Us) = true →
+      ekTyOk (dataOf r) L.τ L.τs L.μ (.ADTType s Us) = true → ∀ vars v v' w,
+      O.has_type R.program (.Env [] vars) v (.ADTType s Us) = true →
       VK (L.sig R).cmap C (.data ((L.ds R).name s (erase_all Us))) v v' CT →
       trV (dataOf r) v' = trV (dataOf r) w → HasV (dataOf r) w (lowTy L.τs L.μ (.ADTType s Us)) →
       ∃ u, TypedAs (dataOf r) O P (lowTy L.τs L.μ (.ADTType s Us)) w u := by
-  intro s Us hr hm hok v v' w hv hk ht hw
+  intro s Us hr hm hok vars v v' w hv hk ht hw
   obtain ⟨hd, -, hkd, hE⟩ := richAt_spec hr
   have hof := mapFree_ofTy hO hTW (List.contains_iff_mem.mp hm) hd hv
   have hvk := kdom_vk (cd := cd) (τs := L.τs) (C := C) (CT := CT) hK hrp hkd hd (rep_self hof)
@@ -74,6 +74,6 @@ theorem rich_guard [FunTyping] [FunCodes] {O : Oracle} (hO : O.Sound) {R : Input
     (elK_foK hf)
   have hc := (vk_keepsD hrp hK (ElCtors.fo hEl) (elK_foK hf) _ _ _ _ fv fv hk hvk).mp rfl
   exact ⟨_, trV_of_canonD hDo (mapFreeD_spec hmf) hm (ek_eq hFo hok) hu hw hc ht, hu,
-    hT s Us hd hkd v hv hof hok⟩
+    hT s Us hd hkd vars v hv hof hok⟩
 
 end Inox.Joined

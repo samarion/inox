@@ -2,6 +2,7 @@
 module
 
 public import Inox.Reached.BodyInst2Sound
+public import Inox.Reached.LetAlls
 public import Inox.Rules.Typed
 public import Inox.AdtTypings.Sound
 import all Inox.FEval
@@ -29,7 +30,7 @@ from 2-variable `.UConst` instantiation to:
    `PropAnd`, `Let`, and `IfExpr`.
 3. Plain N-ary body quantifier rules (`bodyInstNB`, `Paths.bodyInstN`) and refined-program N-ary
    body quantifier rules (`bodyInstNR`, `Paths.bodyInstNR`) for ground and `AdtOk`-typed
-   parameters.
+   parameters; both also after the local values of a body (`qasms`, `letInstNB`, `letInstNRB`).
 4. Intended-model bridge (`bodyInstNI`, `holds_bodyInstNI`).
 -/
 
@@ -44,6 +45,8 @@ open Inox.Semantics
 open Inox.Model
 
 set_option linter.unusedSectionVars false
+
+variable [FunTyping] [FunCodes]
 
 /-! ## 1. Arbitrary-arity, arbitrary-term quantifier instantiation on SMT terms -/
 
@@ -707,6 +710,18 @@ def bodyInstNB (D : List Data) (S : List Sig) (eqs : List Equation)
         assumesW D S (sigOf e).params (substSmt σ) K φ (bodyOf e) && instN φ ψ && qNoReal φ
       | _ => false
 
+/-- `bodyInstNB`, for the quantifiers that the body assumes after its local values (`qasms`). -/
+def letInstNB (D : List Data) (S : List Sig) (eqs : List Equation)
+    (K : List (SmtTerm × Bool)) (ψ c' : SmtTerm) : Bool :=
+  let args := smtArgs c'
+  args.all noVarB &&
+  eqs.any fun e =>
+    smtHead (lhsOf e) == smtHead c' &&
+    Inox.paramsB e.params args &&
+    (qasms D S K (sigOf e).params (bindParams e.params args) (bodyOf e)).any fun a =>
+      let φ := substSmt a.σ (tr D S a.ctx (.Forall a.ps a.q))
+      instN φ ψ && qNoReal φ
+
 /-- Decomposes an SMT implication `.imp g u` into `(g, u)`. -/
 def asImpB : SmtTerm → Option (SmtTerm × SmtTerm)
   | .imp g u => some (g, u)
@@ -719,10 +734,11 @@ def Paths.bodyInstN (p : Paths) (D : List Data) (S : List Sig)
   match asImpB φ with
   | some (g, u) =>
     let (K, body) := stripImpsLits u (p.under g)
-    J.any fun q => callOk p J g K q && bodyInstNB D S p.eqs K body q.2
+    J.any fun q => callOk p J g K q && (bodyInstNB D S p.eqs K body q.2 || letInstNB D S p.eqs K body q.2)
   | none =>
     let K := p.under (.Boolean true)
-    J.any fun q => callOk p J (.Boolean true) K q && bodyInstNB D S p.eqs K φ q.2
+    J.any fun q => callOk p J (.Boolean true) K q &&
+      (bodyInstNB D S p.eqs K φ q.2 || letInstNB D S p.eqs K φ q.2)
 
 /-- Primitive Inox types whose SMT sort values are all inhabited and unrefined (`Int`, `Bool`,
 `BV`). -/
@@ -791,6 +807,27 @@ def bodyInstNRB (D : List Data) (S : List Sig) (R : List Refinement) (Γ : List 
         | none => false
       | _ => false
 
+/-- `bodyInstNRB`, for the quantifiers that the body assumes after its local values (`qasms`). -/
+def letInstNRB (D : List Data) (S : List Sig) (R : List Refinement) (Γ : List (Id × Ty))
+    (typed : Bool) (eqs : List Equation) (K : List (SmtTerm × Bool)) (ψ c' : SmtTerm) : Bool :=
+  let args := smtArgs c'
+  args.all noVarB &&
+  eqs.any fun e =>
+    smtHead (lhsOf e) == smtHead c' &&
+    Inox.paramsB e.params args &&
+    (qasms D S K (sigOf e).params (bindParams e.params args) (bodyOf e)).any fun a =>
+      let psQ := paramPairs a.ps
+      let ks := ptys D psQ
+      let φ := substSmt a.σ (tr D S a.ctx (.Forall a.ps a.q))
+      let b0 := substSmt (boundSubst ks) (tr D S (psQ ++ a.ctx) a.q)
+      let bφ := substSmt a.σ b0
+      decide (φ = .not (exs ks (.not bφ))) &&
+      match matchBoundVars bφ ψ with
+      | some rawBs =>
+        let bs := mkInstSubst ks rawBs
+        (psQ.zip bs).all (fun p => argOkR D R Γ typed p.2.2.2 p.1.2) && decide (ψ = substVars bs bφ)
+      | none => false
+
 /-- `bodyInstNRB` lifted to `Paths` and call guards `J`. -/
 def Paths.bodyInstNR (p : Paths) (D : List Data) (S : List Sig) (R : List Refinement)
     (Γ : List (Id × Ty)) (typed : Bool) (J : List (SmtTerm × SmtTerm)) (φ : SmtTerm) : Bool :=
@@ -798,10 +835,12 @@ def Paths.bodyInstNR (p : Paths) (D : List Data) (S : List Sig) (R : List Refine
   match asImpB φ with
   | some (g, u) =>
     let (K, body) := stripImpsLits u (p.under g)
-    J.any fun q => callOk p J g K q && Inox.Bridge.bodyInstNRB D S R Γ typed p.eqs K body q.2
+    J.any fun q => callOk p J g K q && (Inox.Bridge.bodyInstNRB D S R Γ typed p.eqs K body q.2 ||
+      letInstNRB D S R Γ typed p.eqs K body q.2)
   | none =>
     let K := p.under (.Boolean true)
-    J.any fun q => callOk p J (.Boolean true) K q && Inox.Bridge.bodyInstNRB D S R Γ typed p.eqs K φ q.2
+    J.any fun q => callOk p J (.Boolean true) K q && (Inox.Bridge.bodyInstNRB D S R Γ typed p.eqs K φ q.2 ||
+      letInstNRB D S R Γ typed p.eqs K φ q.2)
 
 /-! ## 4. Soundness of plain N-ary body quantifier instantiation -/
 
@@ -1000,6 +1039,30 @@ theorem bodyInstNB_sound {G : Graph} {O : Oracle} {P : Program} {D : List Data} 
     exact instN_sound hty hw hφ hi
   | _ => simp at hasm
 
+/-- Soundness of `letInstNB`. -/
+theorem letInstNB_sound {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
+    (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
+    (hpl : ProgPlain D P) {eqs : List Equation} (hE : ∀ e ∈ eqs, EqBody G P D S e)
+    {M : SmtModel} (hw : model_wf M) (hcalls : ∀ m, CallsOk G O P D S m M)
+    {K : List (SmtTerm × Bool)} (hK : Inox.KSound M K) {ψ c' : SmtTerm}
+    (hpar : Called G O P D S M c') (h : letInstNB D S eqs K ψ c' = true) :
+    __smtx_model_eval M ψ = SmtValue.Boolean true := by
+  simp only [letInstNB, Bool.and_eq_true, List.all_eq_true, List.any_eq_true, beq_iff_eq] at h
+  obtain ⟨hnv, e, he, ⟨hhead, hparams⟩, a, ha, hi, hRq⟩ := h
+  obtain ⟨ps, bs, hps, hne, hB, hn, hq, hsq, hC, hF⟩ :=
+    qasms_of_called hO hty hS hP (hE e he) hw hcalls hK hpar hnv hhead hparams a ha
+  rw [hps] at hi hRq hF
+  have hR' := qNoReal_forall (qNoReal_substSmt _ _ hRq)
+  have hQ := ev_foralls hO hS (ProgTy.data hP) hpl hne hB
+    (fun p hp => hR' p (by simpa [paramPairs_map] using hp)) hn hq
+    (fun m => ev hO hty hS (ProgTy.data hP) (call_ty' hO hty hS hP m) hq)
+    (fun _ m => noStuck hO hty hS (ProgTy.data hP) (call_ty' hO hty hS hP m) hq hsq)
+    _ true hC.ty hC.bound hF _ hC.wf hC.calls hC.vars
+  refine instN_sound hty hw ?_ hi
+  rw [eval_substQ (fun b hb => ⟨(hC.subst b hb).1.1, (hC.subst b hb).1.2, (hC.subst b hb).2⟩) M _
+    (quantOnly_tr_foralls (ps := ps) hq)]
+  exact hQ
+
 /-- Soundness of `Paths.bodyInstN` for plain programs (`ProgPlain D P`). -/
 theorem bodyInstN_sound {G : Graph} {O : Oracle} {P PW : Program} {D : List Data}
     {S : List Sig} (hO : O.Sound) (hTW : O.TypingWF PW) (hty : LogosTyping)
@@ -1018,7 +1081,9 @@ theorem bodyInstN_sound {G : Graph} {O : Oracle} {P PW : Program} {D : List Data
     obtain ⟨q, hq, hok, hbi⟩ := by simpa only [List.any_eq_true, Bool.and_eq_true] using h
     have hK0 := kSound_paths_under hty hM (g := .Boolean true) rfl
     have hcal := called_of_callOk hO hTW hty hS hP hEnv hM hJ rfl hK0 hK0 hq hok
-    exact bodyInstNB_sound hO hty hS hP hpl hE hM.wf hM.calls hK0 hcal hbi
+    exact (Bool.or_eq_true_iff.mp hbi).elim
+      (bodyInstNB_sound hO hty hS hP hpl hE hM.wf hM.calls hK0 hcal)
+      (letInstNB_sound hO hty hS hP hpl hE hM.wf hM.calls hK0 hcal)
   | some pr =>
     obtain ⟨g, u⟩ := pr
     rw [himp] at h
@@ -1039,7 +1104,9 @@ theorem bodyInstN_sound {G : Graph} {O : Oracle} {P PW : Program} {D : List Data
       have hK0 := kSound_paths_under hty hM hbg
       have hu_true := eval_stripImpsLits hty hM.wf u (p.under g) K body hu hK0 hst fun hK =>
         let hcal := called_of_callOk hO hTW hty hS hP hEnv hM hJ hbg hK0 hK hq hok
-        bodyInstNB_sound hO hty hS hP hpl hE hM.wf hM.calls hK hcal hbi
+        (Bool.or_eq_true_iff.mp hbi).elim
+          (bodyInstNB_sound hO hty hS hP hpl hE hM.wf hM.calls hK hcal)
+          (letInstNB_sound hO hty hS hP hpl hE hM.wf hM.calls hK hcal)
       simp only [__smtx_model_eval, hbg, hu_true]
       rfl
 
@@ -1709,46 +1776,45 @@ private theorem bodyInstNRB_asmC_sound {G : Graph} {O : Oracle} {P PW : Program}
       ∃ w, lookup_var (env_vars env) x = Result.Ok w)
     (hAdt : typed = true → Inox.AdtTypings.AdtOk O P Γ env)
     {M : SmtModel} (hw : model_wf M) (hVars : VarsOk D Γ env M)
-    {s : Sig} (us : List SmtTerm)
+    {Δ : List (Id × Ty)} {σ : List (native_String × SmtType × SmtTerm)}
     (bs0 : List Binding)
-    (hσ : ∀ e ∈ Inox.bindParams (ptys D s.params) us, Unreserved e.1 ∧ plainHead e.2.2 = true)
-    (hnvσ : ∀ e ∈ Inox.bindParams (ptys D s.params) us, noVarB e.2.2 = true)
-    (hw' : model_wf (setConsts M (bindingValues M (Inox.bindParams (ptys D s.params) us))))
+    (hσ : ∀ e ∈ σ, Unreserved e.1 ∧ plainHead e.2.2 = true)
+    (hnvσ : ∀ e ∈ σ, noVarB e.2.2 = true)
+    (hw' : model_wf (setConsts M (bindingValues M σ)))
     (hc' : ∀ m, CallsOk G O P D S m
-      (setConsts M (bindingValues M (Inox.bindParams (ptys D s.params) us))))
-    (hV' : VarsOk D s.params (Env.Env (bind_types [] [] []) bs0)
-      (setConsts M (bindingValues M (Inox.bindParams (ptys D s.params) us))))
-    (hEnv' : EnvTy D s.params (Env.Env (bind_types [] [] []) bs0))
+      (setConsts M (bindingValues M σ)))
+    (hV' : VarsOk D Δ (Env.Env (bind_types [] [] []) bs0)
+      (setConsts M (bindingValues M σ)))
+    (hEnv' : EnvTy D Δ (Env.Env (bind_types [] [] []) bs0))
     {qps : List Param} {psP : List (Id × Ty)} {q qA : Expr}
     (hB : ∀ p ∈ psP, QBinder D S p.1 p.2) (hndP : (psP.map Prod.fst).Nodup)
-    (hqA : HasTy D S (psP ++ s.params) qA .BooleanType)
-    (hsqA : safeB D S (psP ++ s.params) qA = true)
-    (hBd' : EnvBd s.params (Env.Env (bind_types [] [] []) bs0))
+    (hqA : HasTy D S (psP ++ Δ) qA .BooleanType)
+    (hsqA : safeB D S (psP ++ Δ) qA = true)
+    (hBd' : EnvBd Δ (Env.Env (bind_types [] [] []) bs0))
     {rawBs : List (native_String × SmtType × SmtTerm)} {ψ : SmtTerm}
-    (hφShape : substSmt (Inox.bindParams (ptys D s.params) us) (tr D S s.params (.Forall qps q)) =
-      .not (exs (ptys D (paramPairs qps)) (.not (substSmt (Inox.bindParams (ptys D s.params) us)
+    (hφShape : substSmt σ (tr D S Δ (.Forall qps q)) =
+      .not (exs (ptys D (paramPairs qps)) (.not (substSmt σ
         (substSmt (boundSubst (ptys D (paramPairs qps)))
-          (tr D S (paramPairs qps ++ s.params) q))))))
+          (tr D S (paramPairs qps ++ Δ) q))))))
     (hargsOk : ∀ p ∈ (paramPairs qps).zip (mkInstSubst (ptys D (paramPairs qps)) rawBs),
       argOkR D R Γ typed p.2.2.2 p.1.2 = true)
     (hψEq : ψ = substVars (mkInstSubst (ptys D (paramPairs qps)) rawBs)
-      (substSmt (Inox.bindParams (ptys D s.params) us)
+      (substSmt σ
         (substSmt (boundSubst (ptys D (paramPairs qps)))
-          (tr D S (paramPairs qps ++ s.params) q))))
-    (hφ' : substSmt (Inox.bindParams (ptys D s.params) us)
-        (tr D S s.params (.Forall (psP.map fun p => .Param p.1 p.2) qA)) =
-      substSmt (Inox.bindParams (ptys D s.params) us) (tr D S s.params (.Forall qps q)))
+          (tr D S (paramPairs qps ++ Δ) q))))
+    (hφ' : substSmt σ
+        (tr D S Δ (.Forall (psP.map fun p => .Param p.1 p.2) qA)) =
+      substSmt σ (tr D S Δ (.Forall qps q)))
     (hF : asmC G O P (Env.Env (bind_types [] [] []) bs0) (psP.map fun p => .Param p.1 p.2) qA =
       some true) :
     __smtx_model_eval M ψ = SmtValue.Boolean true := by
-  let σ := Inox.bindParams (ptys D s.params) us
   let psQ := paramPairs qps
   let ks := ptys D psQ
   let ksP := ptys D psP
-  let tA := tr D S (psP ++ s.params) qA
+  let tA := tr D S (psP ++ Δ) qA
   let bA0 := substSmt (boundSubst ksP) tA
-  let bφ := substSmt σ (substSmt (boundSubst ks) (tr D S (psQ ++ s.params) q))
-  have hLHS : substSmt σ (tr D S s.params (.Forall (psP.map fun p => .Param p.1 p.2) qA)) =
+  let bφ := substSmt σ (substSmt (boundSubst ks) (tr D S (psQ ++ Δ) q))
+  have hLHS : substSmt σ (tr D S Δ (.Forall (psP.map fun p => .Param p.1 p.2) qA)) =
       SmtTerm.not (exs ksP (SmtTerm.not (substSmt σ bA0))) := by
     rw [tr_forall_map]
     change SmtTerm.not (substSmt σ (exs ksP (SmtTerm.not bA0))) =
@@ -1772,10 +1838,10 @@ private theorem bodyInstNRB_asmC_sound {G : Graph} {O : Oracle} {P PW : Program}
   obtain ⟨m, hft⟩ := hasm
   rw [← Inox.FLocal.ftinstance_capture Inox.FLocal.asmC_local] at hft
   let envCap := capture env' (.Forall psA qA)
-  have hEnvCap : EnvTy D s.params envCap := by
+  have hEnvCap : EnvTy D Δ envCap := by
     intro z U hz v' hv'
     exact hEnv' z U hz v' (lookup_var_capture_ok hv')
-  have hVarsCap : VarsOk D s.params envCap
+  have hVarsCap : VarsOk D Δ envCap
       (setConsts M (bindingValues M σ)) := by
     intro z U hz v' hv'
     exact hV' z U hz v' (lookup_var_capture_ok hv')
@@ -1934,12 +2000,43 @@ theorem bodyInstNRB_sound {G : Graph} {O : Oracle} {P PW : Program} {D : List Da
         have hpm : ([Param.Param x T] : List Param) = [(x, T)].map (fun p => Param.Param p.1 p.2) := rfl
         rw [hpm] at hφ' hF
         rw [← hM'] at hw' hc' hV'
-        exact bodyInstNRB_asmC_sound hO hTW hty hS hP hpw hEnv hbound hAdt hw hVars us bs0
+        exact bodyInstNRB_asmC_sound hO hTW hty hS hP hpw hEnv hbound hAdt hw hVars bs0
           hσ hnvσ hw' hc' (hV' bs0 hbs0) hEnv' hB' hnd' hq hsq hBd' hφShape hargsOk hψEq hφ' hF
       · rw [← hM'] at hw' hc' hV'
-        exact bodyInstNRB_asmC_sound hO hTW hty hS hP hpw hEnv hbound hAdt hw hVars us bs0
+        exact bodyInstNRB_asmC_sound hO hTW hty hS hP hpw hEnv hbound hAdt hw hVars bs0
           hσ hnvσ hw' hc' (hV' bs0 hbs0) hEnv' hB hn hq hsq hBd' hφShape hargsOk hψEq hφ' hF
   | _ => simp at hasm
+
+/-- Soundness of `letInstNRB`. -/
+theorem letInstNRB_sound {G : Graph} {O : Oracle} {P PW : Program} {D : List Data} {S : List Sig}
+    (hO : O.Sound) (hTW : O.TypingWF PW) (hty : LogosTyping)
+    (hS : SigOk D S) (hP : ProgTy G O D S P)
+    {R : List Refinement} {eqsP : List Equation} {extra : List FunDef} {fe : FunctionEquality}
+    (hpw : P = programWithR D R eqsP extra fe)
+    {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
+    {typed : Bool}
+    (hbound : typed = true → ∀ x A, flatTy A = true → Γ.lookup x = some A →
+      ∃ w, lookup_var (env_vars env) x = Result.Ok w)
+    (hAdt : typed = true → Inox.AdtTypings.AdtOk O P Γ env)
+    {eqs : List Equation} (hE : ∀ e ∈ eqs, EqBody G P D S e)
+    {M : SmtModel} (hw : model_wf M) (hVars : VarsOk D Γ env M)
+    (hcalls : ∀ m, CallsOk G O P D S m M)
+    {K : List (SmtTerm × Bool)} (hK : Inox.KSound M K) {ψ c' : SmtTerm}
+    (hpar : Called G O P D S M c') (h : letInstNRB D S R Γ typed eqs K ψ c' = true) :
+    __smtx_model_eval M ψ = SmtValue.Boolean true := by
+  simp only [letInstNRB, Bool.and_eq_true, List.all_eq_true, List.any_eq_true, beq_iff_eq] at h
+  obtain ⟨hnv, e, he, ⟨hhead, hparams⟩, a, ha, hφShape, h⟩ := h
+  split at h
+  swap
+  · cases h
+  rename_i rawBs _
+  simp only [Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq] at h hφShape
+  obtain ⟨hargsOk, hψEq⟩ := h
+  obtain ⟨ps, bs, hps, _, hB, hn, hq, hsq, hC, hF⟩ :=
+    qasms_of_called hO hty hS hP (hE e he) hw hcalls hK hpar hnv hhead hparams a ha
+  exact bodyInstNRB_asmC_sound hO hTW hty hS hP hpw hEnv hbound hAdt hw hVars bs
+    (fun e he => (hC.subst e he).1) (fun e he => (hC.subst e he).2) hC.wf hC.calls hC.vars hC.ty
+    hB hn hq hsq hC.bound hφShape hargsOk hψEq (by rw [hps]) (hps ▸ hF)
 
 /-- Soundness of `Paths.bodyInstNR` for refined programs. -/
 theorem bodyInstNR_sound {G : Graph} {O : Oracle} {P PW : Program} {D : List Data}
@@ -1966,8 +2063,9 @@ theorem bodyInstNR_sound {G : Graph} {O : Oracle} {P PW : Program} {D : List Dat
     obtain ⟨q, hq, hok, hbi⟩ := by simpa only [List.any_eq_true, Bool.and_eq_true] using h
     have hK0 := kSound_paths_under hty hM (g := .Boolean true) rfl
     have hcal := called_of_callOk hO hTW hty hS hP hEnv hM hJ rfl hK0 hK0 hq hok
-    exact bodyInstNRB_sound hO hTW hty hS hP hpw hEnv hbound hAdt hE hM.wf hM.vars hM.calls hK0
-      hcal hbi
+    exact (Bool.or_eq_true_iff.mp hbi).elim
+      (bodyInstNRB_sound hO hTW hty hS hP hpw hEnv hbound hAdt hE hM.wf hM.vars hM.calls hK0 hcal)
+      (letInstNRB_sound hO hTW hty hS hP hpw hEnv hbound hAdt hE hM.wf hM.vars hM.calls hK0 hcal)
   | some pr =>
     obtain ⟨g, u⟩ := pr
     rw [himp] at h
@@ -1988,8 +2086,9 @@ theorem bodyInstNR_sound {G : Graph} {O : Oracle} {P PW : Program} {D : List Dat
       have hK0 := kSound_paths_under hty hM hbg
       have hu_true := eval_stripImpsLits hty hM.wf u (p.under g) K body hu hK0 hst fun hK =>
         let hcal := called_of_callOk hO hTW hty hS hP hEnv hM hJ hbg hK0 hK hq hok
-        bodyInstNRB_sound hO hTW hty hS hP hpw hEnv hbound hAdt hE hM.wf hM.vars hM.calls hK
-          hcal hbi
+        (Bool.or_eq_true_iff.mp hbi).elim
+          (bodyInstNRB_sound hO hTW hty hS hP hpw hEnv hbound hAdt hE hM.wf hM.vars hM.calls hK hcal)
+          (letInstNRB_sound hO hTW hty hS hP hpw hEnv hbound hAdt hE hM.wf hM.vars hM.calls hK hcal)
       simp only [__smtx_model_eval, hbg, hu_true]
       rfl
 
@@ -2015,6 +2114,8 @@ with `substituted r` wrapper. -/
 def bodyInstNI (r : TermSteps) (Rf : List Refinement) (typed : Bool) (t : Term) : Bool :=
   bodyInstNIRaw r Rf typed (__eo_to_smt t) ||
     (substituted r).any fun q => decide (q.1 = t) && bodyInstNIRaw r Rf typed q.2
+
+variable [FunTyping] [FunCodes]
 
 /-- Raw soundness of `bodyInstNIRaw` at `pathsI r` and `callsI r`. -/
 theorem holds_bodyInstNIRaw {G : Graph} {O : Oracle} {P PW : Program} {D : List Data}

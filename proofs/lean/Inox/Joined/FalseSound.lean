@@ -652,14 +652,14 @@ theorem falseQ_sound :
         have hb : Inox.Lowered.Evaluated.Evs (asmC G O Pq) G O Pq env' b'' (.BoolV false) :=
           ⟨N, fun m hm => (hN m hm).2 hf hs⟩
         obtain ⟨v, hev, -⟩ := Inox.Closures.ftruth_vt he
-        have hA := heldAssumes_ok hInl hGi hEo hev
+        have hA := heldAssumes_okT hInl hGi rfl hEo hev
         have hlowq : ∀ q, ((heldAssumes S Γ e).any fun (Γ', p) =>
             lowersCheck S 1000 Γ' p (lamSubW L true q) .prim) = true →
             Inox.Lowered.Evaluated.Evs (asmC G O Pq) G O Pq env' q (.BoolV true) := by
           intro q hq
           obtain ⟨⟨Γ', p⟩, hp, hl⟩ := List.any_eq_true.mp hq
           obtain ⟨⟨tys0, vars0⟩, f0, hty0, hE0, hf0⟩ := hA _ hp
-          obtain rfl : tys0 = [] := hty0 rfl
+          obtain rfl : tys0 = [] := hty0
           obtain ⟨B', hB'⟩ := hLow _ _ _ p (lamSubW L true q) (max f0 0) true (le_max_right _ _)
             hE0 hl (Inox.FMono.ftruth_of_bool
               ((Inox.FMono.feval_mono_all hO (le_max_left f0 0) _ _).ok hf0))

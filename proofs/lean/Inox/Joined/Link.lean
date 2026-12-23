@@ -29,18 +29,6 @@ variable {fe : FunctionEquality} {cd : Value → Int}
 
 /-! ## The theorem -/
 
-theorem hasV_prim {D : List Data} {T : Ty} (hT : isPrimTy T = true) {v : Value}
-    (h : HasV [] v T) : HasV D v T := by
-  cases T <;> simp [isPrimTy] at hT <;> cases v <;> exact h
-
-theorem hasV_of_typed {cs : List Constructor} {ss : List ADTSort} {T : Ty}
-    (hT : isPrimTy T = true) {v : Value}
-    (h : OfTy cs ss T v) : HasV [] v T := by
-  cases h <;> simp [isPrimTy] at hT <;> simp only [HasV]
-  next h => exact h
-  next h => exact ⟨trivial, trivial, h⟩
-  next h => exact h
-
 /-- The value of a variable of the query is of its type. -/
 theorem hasV_query {cs : List Constructor} {ss : List ADTSort} {D : List Data} {T' T : Ty}
     {v : Value}
@@ -53,10 +41,6 @@ theorem primValue_of_typed {cs : List Constructor} {ss : List ADTSort} {T : Ty}
     (hT : isPrimTy T = true)
     {v : Value} (h : OfTy cs ss T v) : primValue v = true := by
   cases h <;> simp [isPrimTy] at hT <;> rfl
-
-theorem primValue_of_hasV {T : Ty} (hT : isPrimTy T = true) {v : Value} (h : HasV [] v T) :
-    primValue v = true := by
-  cases T <;> simp [isPrimTy] at hT <;> cases v <;> simp [HasV] at h <;> rfl
 
 /-- A key of a list of pairs has a value in it, the first of the key. -/
 theorem lookup_of_mem {α β : Type} [BEq α] [LawfulBEq α] :
@@ -76,19 +60,6 @@ theorem lookup_of_mem {α β : Type} [BEq α] [LawfulBEq α] :
       split
       · next he => exact absurd (beq_iff_eq.mp he) hp
       · exact hb
-
-/-- A rational number is a reduced fraction of a positive denominator, as the semantics types
-the real numbers. -/
-theorem has_of_hasV {D : List Data} {K : Id → List Ty → Option (Id × List LK)} {T : Ty}
-    (hT : isPrimTy T = true) {v : Value} (h : HasV D v T) : Has K Cd (kindOfTy T) v := by
-  cases T <;> simp [isPrimTy] at hT <;> cases v <;> simp only [HasV] at h <;>
-    first
-    | exact .int _
-    | (obtain ⟨q, rfl, rfl⟩ := h; exact .real (rat_canon q))
-    | exact .prim rfl
-    | (obtain ⟨rfl, rfl, h⟩ := h; rw [kindOfTy]; split
-       · next hs => subst hs; exact .sbv h
-       · exact .prim rfl)
 
 theorem prim_of_kind {K : Id → List Ty → Option (Id × List LK)} {T : Ty} (hT : isPrimTy T = true)
     {v : Value} (h : Has K Cd (kindOfTy T) v) : IsPrim v = true := by
@@ -212,19 +183,6 @@ theorem link_kindsFn (L : Link) (R : InputRead) : KindsFn (L.sig R).kinds :=
     obtain ⟨_, -, -, h, -⟩ := link_kinds_inv h1
     obtain ⟨_, -, -, h', -⟩ := link_kinds_inv h2
     exact h.trans h'.symm
-
-/-- The kinds of the fields of a constructor that the link matches at the type arguments of an
-instance. -/
-theorem link_kinds_of {L : Link} {R : InputRead} {c c' s : Id} {tps : List Ty} {fs : List Param}
-    (hκ : (L.sig R).ctors c tps = some c')
-    (hl : lookup_ctor R.ctors c = .Ok (.Constructor c s fs)) (hs : L.srt (L.nm s tps) = s)
-    (ht : tps = L.instTargs R (L.nm s tps)) :
-    (L.sig R).kinds c tps = some (L.nm s tps,
-      (L.instFields R (L.nm s tps) fs).map (L.fieldKind R (L.nm s tps))) := by
-  have hκ' : L.κ.lookup (c, L.nm s tps) = some c' := by
-    rw [← ctorAt_eq hl]; exact hκ
-  simp only [Link.sig, Link.ctorKinds, hl, hκ', Option.isSome_some, hs, beq_self_eq_true, Bool.true_and,
-    ← ht, Inox.Lowered.tysEqB_refl, ite_true]
 
 theorem nfn_of_plainField {S : List Id} {A : Insts} {T : Ty}
     (h : plainField S A T = true) : isFnTy T = false := plainField_isFnTy T h
@@ -557,12 +515,6 @@ theorem lower_ty (hM : dataMapOk cs ss K D M = true)
     VR K C v (lowerV cd K v) ∧ HasV D (lowerV cd K v) T' :=
   lower_tyL (cd := fun _ => cd) hM (fun _ v => hC v) hrep hv h (lowerV_low _ K .UnitType v)
 
-theorem lower_tys (hM : dataMapOk cs ss K D M = true)
-    (hC : ∀ v, ∃ B, C (cd v) = some B ∧ B v) (hrep : OwnReps cs M C) {fs : List Param} {vs : List Value}
-    {fs' : List (Id × Ty)} (hv : OfTys cs ss fs vs) (h : fieldsMatch M fs fs' = true) :
-    VRs K C vs (lowerVs cd K vs) ∧ HasVs D (lowerVs cd K vs) (fs'.map Prod.snd) :=
-  lower_tysL (cd := fun _ => cd) hM (fun _ v => hC v) hrep hv h (lowerVs_low _ K .UnitType vs)
-
 theorem hasVs_fragTys : ∀ {vs : List Value} {Ts : List Ty}, HasVs D vs Ts → FragTys D Ts
   | [], [], _ => trivial
   | _ :: _, _ :: _, h => ⟨hasV_fragTy h.1, hasVs_fragTys h.2⟩
@@ -623,12 +575,6 @@ theorem lower_tup (hM : dataMapOk cs ss K D M = true)
     VR K C v (lowerV cd K v) ∧ HasV D (lowerV cd K v) T' :=
   lower_tupL (cd := fun _ => cd) hM (fun _ v => hC v) hrep hv h (lowerV_low _ K .UnitType v)
 
-theorem lower_tups (hM : dataMapOk cs ss K D M = true)
-    (hC : ∀ v, ∃ B, C (cd v) = some B ∧ B v) (hrep : OwnReps cs M C) {fs : List Param} {vs : List Value} {Ts' : List Ty}
-    (hv : OfTys cs ss fs vs) (h : tupTysOk D M (fs.map paramTy) Ts' = true) :
-    VRs K C vs (lowerVs cd K vs) ∧ HasVs D (lowerVs cd K vs) Ts' :=
-  lower_tupsL (cd := fun _ => cd) hM (fun _ v => hC v) hrep hv h (lowerVs_low _ K .UnitType vs)
-
 /-- An input tuple lowered to the construction `c` of a datatype (`tdTyOk`): its components are
 lowered as those of a tuple, and the construction of them is of the type of the datatype. -/
 theorem lower_tdL {cd : Ty → Value → Int} (hM : dataMapOk cs ss K D M = true)
@@ -648,16 +594,6 @@ theorem lower_tdL {cd : Ty → Value → Int} (hM : dataMapOk cs ss K D M = true
       simp only [tdWrap, HasV]
       exact ⟨by trivial, d, i, fs', hfc, hdn, hv⟩
     | other _ ht => exact absurd rfl (ht _)
-
-/-- `lower_tdL` with the codes of one type. -/
-theorem lower_td (hM : dataMapOk cs ss K D M = true)
-    (hC : ∀ v, ∃ B, C (cd v) = some B ∧ B v) (hrep : OwnReps cs M C) {c : Id} {fs : List Id} {T : Ty} {v : Value}
-    {T' : Ty} (hv : OfTy cs ss T v) (hT : tdTyOk D M c T T' = true) :
-    ∃ Ts vs, T = .TupleType Ts ∧ v = .TupleV vs ∧ VR K C v (lowerV cd K v) ∧
-      HasV D (tdWrap (some (c, fs)) T (lowerV cd K v)) T' := by
-  obtain ⟨Ts, vs, -, h1, h2, -, h3, h4⟩ :=
-    lower_tdL (cd := fun _ => cd) (fs := fs) hM (fun _ v => hC v) hrep hv hT (lowerV_low _ K .UnitType v)
-  exact ⟨Ts, vs, h1, h2, h3, h4⟩
 
 /-- A character, the value of the unit type, a floating-point number or a rounding mode of the
 input, of a type that `convEq` lowers, is lowered to a value of that type. -/
