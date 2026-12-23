@@ -5012,6 +5012,12 @@ object Semantics {
           }) && ctx_bound(rest, bs))
       })
 
+    def ctx_covers(ctx: List[Param], bs: List[Binding], e: Expr): Boolean =
+      ((bs) match {
+        case Nil() => true
+        case Cons(Binding(y, _), rest) => ((!(occurs_free(y, e)) || is_some_type(ctx_type(ctx, y))) && ctx_covers(ctx, rest, e))
+      })
+
     def base_value(t: Type, v: Value): Boolean =
       ((t) match {
         case IntegerType() => ((v) match {

@@ -4166,7 +4166,7 @@ theorem witness_typed (hO : O.Sound) {T : Ty} {w : Expr} (h : witness T = some w
         Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq]
       rw [erase_subst_resolve_all hO [] Ts', Inox.Bridge.resolve_all_empty hO]
       exact ⟨by simp only [Ts', Inox.Semantics.erase_all_erase_all],
-        .inl ⟨[], by simp [ctx_bound, captured_typed, declared_params, hwt, is_type]⟩⟩
+        .inl ⟨[], by simp [ctx_bound, ctx_covers, captured_typed, declared_params, hwt, is_type]⟩⟩
     have hadm : admitted O P (O.resolve tys (.FunctionType Ts U))
         (.ClosureV (witParams Ts') wu (.Env [] [])) = true :=
       admitted_of_inert hadm0 (by cases U <;> simp [baseWitness] at hu <;> subst hu <;> rfl)
