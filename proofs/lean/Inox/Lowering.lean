@@ -351,6 +351,9 @@ partial def lowerSortIn (ps : List String) (s : Sexp) : Lower Sexp :=
   | .expr (.atom "->" :: _) => pure intSort
   | .expr [.atom "Array", k, v] => do pure (app "Array" [← lowerSortIn ps k, ← lowerSortIn ps v])
   | .expr [.atom "Set", e] => do pure (app "Set" [← lowerSortIn ps e])
+  -- the session's name of a floating-point sort is `FloatingPoint`, without its sizes
+  | .expr [.atom "_", .atom "FloatingPoint", e, m] =>
+    pure (.expr [.atom "_", .atom "FloatingPoint", e, m])
   | other => fallback other
 where
   fallback (other : Sexp) : Lower Sexp :=
@@ -450,7 +453,8 @@ datatype with an invariant, or whose datatypes hold function values with contrac
 or whose values have rounding modes or floating-point numbers in them (`codedData`):
 the quantifier is over the values of these types only, as Inox means it, and its body is guarded by
 them. Not every value of the sort of such a type is the lowering of
-one of the type, such as a set of elements of a refined type or the bits of a NaN other than Inox's, so that the link reads the guard as
+one of the type, such as a set of elements of a refined type or the bits of a NaN other than Inox's,
+so that the link reads the guard as
 the typing of the type (`Inox.Joined.Link.tys`). The parameters of function types are left
 unguarded: the link reads them by the codes that the dispatcher of their type applies. -/
 def typingGuard (bs : List (String × Sexp)) : Option Sexp :=
