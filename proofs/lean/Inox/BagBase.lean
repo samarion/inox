@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.BagStages
 import Inox.Compare
+import Inox.SameFo
 import Inox.ArgTyping
 import Inox.SortTyping
 
@@ -602,7 +603,7 @@ theorem elemOf_inhab (hO : O.Sound) {oks : Id → Bool} {pred : Id → List Ty �
     exact ⟨.TupleV (v :: vs), by
       rw [(tuple_typed hO ((hf h he.1 hn.1 _).nil_wf hO [] (Nat.lt_succ_self (sizeOf v))) (w _)).2, hv, hvs]; rfl⟩
 
-open Inox.Local in
+open Inox.Local Classical in
 /-- The hypotheses of `Base` on the elements of bags can be met, given those on the definitions of
 the programs. The elements `i` are of the kind `κ i`, without functions. -/
 theorem base_exists (hO : O.Sound) (hT : O.Answered) (hN : N.Distinct) (hP : HasBags N P)
@@ -612,11 +613,14 @@ theorem base_exists (hO : O.Sound) (hT : O.Answered) (hN : N.Distinct) (hP : Has
     (hKo : KeyEq O Ps Ko (veq O Ps)) (hKoC : ∀ v, Ko v → has_closure v = false)
     (other : ∀ a b, Ko a → Ko b → ∀ fuel fuel', O.value_eq Ps fuel a b = O.value_eq P fuel' a b)
     (extO : ∀ a b, Ko a → Ko b → SameExt O Ps P a a b b)
+    (sameO : ∀ a b, Ko a → Ko b → SameUp O Ps P a a b b)
+    (sameOS : ∀ a b, Ko a → Ko b → ∀ d, 0 < d → same_upto_with O O.answer Ps d a b =
+      decide (∃ fuel : Int, O.value_eq Ps fuel a b = .Ok true))
     (cS : ∀ c s fs, S.ctors c = some (s, fs) → CtorIn S.invs c s fs Ps)
     (cP : ∀ c s fs, S.ctors c = some (s, fs) → CtorIn S.invs c s fs P)
     (pS : ∀ c s fs, S.pctors c = some (s, fs) → CtorIn S.invs c s fs Ps)
     (pP : ∀ c s fs, S.pctors c = some (s, fs) → CtorIn S.invs c s fs P)
-    (hm : ∀ f g, S.merge = some (f, g) → MergeIn f g P)
+    (hm : ∀ f g, S.merge = some (f, g) → MergeIn f g (S.mergeTys T0) P)
     (sS : SortsIn S.sorts S.invs Ps) (sP : SortsIn S.sorts S.invs P)
     {κ : Nat → Kind} (hκ : ∀ i, S.elemKind i = .elem i ∨ S.elemKind i = κ i)
     {A : Id → Bool} (hA : S.fo A) (hfo : ∀ i, foKind A (κ i) = true)
@@ -665,6 +669,7 @@ theorem base_exists (hO : O.Sound) (hT : O.Answered) (hN : N.Distinct) (hP : Has
       ∃ n, stage O Ps P N T0 Ko S κ n i a a' ∧ stage O Ps P N T0 Ko S κ n i b b' :=
     fun ⟨n, h⟩ ⟨m, h'⟩ =>
       ⟨max n m, up _ _ _ _ _ (Nat.le_max_left ..) h, up _ _ _ _ _ (Nat.le_max_right ..) h'⟩
+  have sst := stage_same hO (fun n => (ok n).1) hKo cS pS hA hfo sameO sameOS
   have keyS : ∀ i, KeyEq O Ps (Dom (elems O Ps P N T0 Ko S κ i)) (veq O Ps) := fun i => {
       eq := fun fuel a b ⟨_, ha⟩ ⟨_, hb⟩ =>
         let ⟨n, h1, h2⟩ := two ha hb; ((ok n).1.keyS i).eq fuel a b ⟨_, h1⟩ ⟨_, h2⟩
@@ -685,6 +690,10 @@ theorem base_exists (hO : O.Sound) (hT : O.Answered) (hN : N.Distinct) (hP : Has
     erased := erased, noBag := noBag
     closed := closed, extO := extO, funEq := hfe
     ext := fun i a a' b b' ha hb => let ⟨n, h1, h2⟩ := two ha hb; same n i a a' b b' h1 h2
+    same := fun i a a' b b' ha hb => let ⟨n, h1, h2⟩ := two ha hb; (sst n i a a' b b' h1 h2).2
+    sameS := fun i a b ⟨_, ha⟩ ⟨_, hb⟩ d hd =>
+      let ⟨n, h1, h2⟩ := two ha hb; (sst n i _ _ _ _ h1 h2).1 d hd
+    sameO := sameO, sameOS := sameOS
     sortsS := sS, sortsP := sP
     keyS := keyS, key := key
     keyK := fun k ⟨_, hA', hk⟩ => ⟨_, rel_keyEq hO keyS hKo cS pS hA' hk⟩

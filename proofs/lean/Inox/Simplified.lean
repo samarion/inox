@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Lowered
 import Inox.Lowered.SubstA
+import Inox.ClosedTyping
 
 /-!
 # The steps of the simplifications
@@ -4240,28 +4241,38 @@ theorem witness_typed (hO : O.Sound) {T : Ty} {w : Expr} (h : witness T = some w
   split at h
   · next Ts U =>
     obtain ⟨wu, hu, rfl⟩ := Option.map_eq_some_iff.mp h
-    refine ⟨.ClosureV (witParams Ts) wu (capture (.Env tys []) (.Lambda (witParams Ts) wu)), fun env' henv => ?_⟩
-    have hft : O.Det (.function_terminates P env' (.ClosureV (witParams Ts) wu (capture (.Env tys []) (.Lambda (witParams Ts) wu))) Ts) true :=
-      Inox.Typing.function_terminates_of_body_det (witParams_length Ts) fun qa env'' =>
+    let Ts' := erase_all (O.resolve_all tys Ts)
+    have hlen : Ts'.length = Ts.length := by
+      have h1 : ∀ ts : List Ty, (erase_all ts).length = ts.length := fun ts => by
+        induction ts with
+        | nil => rfl
+        | cons _ ts ih => simp [erase_all, ih]
+      have h2 : ∀ ts : List Ty, (O.resolve_all tys ts).length = ts.length := fun ts => by
+        induction ts with
+        | nil => rw [hO.resolve_all]
+        | cons _ ts ih => rw [hO.resolve_all]; simp [ih]
+      simp only [Ts', h1, h2]
+    refine ⟨.ClosureV (witParams Ts') wu (.Env [] []), fun env' henv => ?_⟩
+    have hft : O.Det (.function_terminates P env' (.ClosureV (witParams Ts') wu (.Env [] [])) Ts) true :=
+      Inox.Typing.function_terminates_of_body_det ((witParams_length Ts').trans hlen) fun qa env'' =>
         have h0 := baseWitness_typed' (P := P) hO hu 0 env''
         ⟨0, Int.le_refl 0, h0.choose, (baseWitness_eval_with hu qa 0 env'').trans h0.choose_spec.1⟩
     have hpl : erase U = U := by
       cases U <;> simp [baseWitness] at hu <;> first | rfl
-    have hfh : O.Det (.function_has_type P env' (.ClosureV (witParams Ts) wu (capture (.Env tys []) (.Lambda (witParams Ts) wu))) Ts U) true := by
+    have hfh : O.Det (.function_has_type P env' (.ClosureV (witParams Ts') wu (.Env [] [])) Ts U) true := by
       apply Oracle.Det.step; intro qa hqa
       simp only [Oracle.rhsWith]
       refine decide_eq_true (fun vs fuel' r => ?_)
       simp only [Bool.or_eq_true, Bool.and_eq_true, Bool.not_eq_true', decide_eq_false_iff_not]
-      by_cases ha : apply_with O qa P true fuel' (.ClosureV (witParams Ts) wu (capture (.Env tys []) (.Lambda (witParams Ts) wu))) vs = .Ok r
+      by_cases ha : apply_with O qa P true fuel' (.ClosureV (witParams Ts') wu (.Env [] [])) vs = .Ok r
       · right
-        simp only [capture, apply_with, baseWitness_eval_with hu] at ha
+        simp only [apply_with, baseWitness_eval_with hu] at ha
         split at ha
         · cases ha
         · split at ha
           · next bs hbs =>
             obtain ⟨r', hr, hrt⟩ :=
-              baseWitness_typed' (P := P) hO hu (fuel' - 1)
-                (Env.Env tys (append_env bs (sort_bindings (trim_vars (.Lambda (witParams Ts) wu) [] []))))
+              baseWitness_typed' (P := P) hO hu (fuel' - 1) (Env.Env [] (append_env bs []))
             rw [hr] at ha
             cases ha
             have hg : erase (O.resolve (env_types env') U) = U := by
@@ -4274,32 +4285,34 @@ theorem witness_typed (hO : O.Sound) {T : Ty} {w : Expr} (h : witness T = some w
           · cases ha
       · left; exact ha
     apply Oracle.Det.step; intro qa hqa
-    have hc : env_types (capture (.Env tys []) (.Lambda (witParams Ts) wu)) = tys := rfl
+    have hP : erase_all (O.resolve_all (env_types (Env.Env [] [])) (param_types (witParams Ts'))) =
+        erase_all (O.resolve_all tys Ts) := by
+      simp only [env_types, param_types_wit, Inox.Bridge.resolve_all_empty hO, Ts',
+        Inox.Semantics.erase_all_erase_all]
     have hadm0 : admissible O P (O.lambdas P) (O.resolve tys (.FunctionType Ts U))
-        (.ClosureV (witParams Ts) wu (capture (.Env tys []) (.Lambda (witParams Ts) wu))) = true := by
+        (.ClosureV (witParams Ts') wu (.Env [] [])) = true := by
       unfold admissible
-      refine decide_eq_true ⟨.ClosureV (witParams Ts) wu
-        (capture (.Env tys []) (.Lambda (witParams Ts) wu)), [], ?_⟩
+      refine decide_eq_true ⟨.ClosureV (witParams Ts') wu (.Env [] []), [], ?_⟩
       rw [Inox.Equivalent.eqv_refl, Bool.true_and]
-      have hwt : ∀ ctx, type_of P [] (env_subst O tys) ctx wu = some U := by
-        intro ctx; cases U <;> simp [baseWitness] at hu <;> subst hu <;> (unfold type_of; rfl)
-      have hpu : pure_expr wu = true := by
-        cases U <;> simp [baseWitness] at hu <;> subst hu <;> rfl
+      have hwt : ∀ sub ctx, type_of P [] sub ctx wu = some U := by
+        intro sub ctx; cases U <;> simp [baseWitness] at hu <;> subst hu <;> (unfold type_of; rfl)
+      have hpu : ∀ ss, pure_expr ss wu = true := by
+        intro ss; cases U <;> simp [baseWitness] at hu <;> subst hu <;> rfl
       have hU : O.resolve tys U = U := by
         rw [hO.resolve]; cases U <;> simp [baseWitness] at hu <;> rfl
       rw [hO.resolve]
-      simp only [instances_ok, erase, value_checks, capture, trim_vars, sort_bindings, param_types_wit,
-        hpu, hU, hpl, Bool.true_and, Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq]
-      rw [erase_subst_resolve_all hO tys Ts]
-      exact ⟨(Inox.Semantics.erase_all_erase_all _).symm,
-        .inl ⟨[], by simp [ctx_bound, captured_typed, hwt, is_type]⟩⟩
+      simp only [instances_ok, erase, value_checks, no_type_bindings, param_types_wit, hpu, hU, hpl, Bool.true_and,
+        Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq]
+      rw [erase_subst_resolve_all hO [] Ts', Inox.Bridge.resolve_all_empty hO]
+      exact ⟨by simp only [Ts', Inox.Semantics.erase_all_erase_all],
+        .inl ⟨[], by simp [ctx_bound, captured_typed, declared_params, hwt, is_type]⟩⟩
     have hadm : admitted O P (O.resolve tys (.FunctionType Ts U))
-        (.ClosureV (witParams Ts) wu (capture (.Env tys []) (.Lambda (witParams Ts) wu))) = true :=
+        (.ClosureV (witParams Ts') wu (.Env [] [])) = true :=
       admitted_of_inert hadm0 (by cases U <;> simp [baseWitness] at hu <;> subst hu <;> rfl)
-    have hcg := hqa _ _ (Inox.Typing.congruent_of_inert_det hO (P := P) (ps := witParams Ts) (body := wu)
-      (cenv := capture (.Env tys []) (.Lambda (witParams Ts) wu))
+    have hcg := hqa _ _ (Inox.Typing.congruent_of_inert_det hO (P := P) (ps := witParams Ts') (body := wu)
+      (cenv := .Env [] [])
       (by cases U <;> simp [baseWitness] at hu <;> subst hu <;> rfl))
-    simp only [Oracle.rhsWith, param_types_wit, henv, hc, decide_true, Bool.true_and,
+    simp only [Oracle.rhsWith, henv, hP, decide_true, Bool.true_and,
       hqa _ _ hfh, hqa _ _ hft, hcg, hadm]
   · obtain ⟨v, _, ht⟩ := baseWitness_typed (P := P) hO h 0 (.Env tys [])
     exact ⟨v, fun env' _ => ht env'⟩

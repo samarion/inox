@@ -1338,12 +1338,17 @@ theorem encodes_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.O
       exact ev
     · cases hv'
     · cases hv'
-  | @mapMerge cl Γ f g kk kv tps m m' a a' b b' hS hm ha hb ihm iha ihb =>
+  | @mapMerge cl Γ f g kk kv tps m m' a a' b b' hS hl ht hm ha hb ihm iha ihb =>
     intro hu
     refine ⟨?_, fun _ hp => by simp [Inox.FMono.propForm] at hp⟩
     intro env env' hT hΓ fuel hfn v' hv'
-    obtain ⟨A0, B0, x, y, z, q0, q1, q2, hxy, hxz, hyz, h01, h02, h12, hFP, hI⟩ :=
+    obtain ⟨A0, B0, x, y, z, q0, q1, q2, hAB, hxy, hxz, hyz, h01, h02, h12, hFP, hI⟩ :=
       hB.toBaseCore.merge f g hS
+    have hI := hI _ (ht O hO T0 _ _ hT)
+    have hr : ∀ bs, erase_all (O.resolve_all (env_types (Env.Env (bind_types [A0, B0] tps
+        (env_types env')) bs)) [.TypeParameter A0, .TypeParameter B0]) =
+        erase_all (O.resolve_all (env_types env') tps) := fun _ => by
+      simp only [env_types, resolve_merge_tys hO hAB hl]
     simp only [fevalA] at hv'
     split at hv'
     · next vs' hvs' =>
@@ -1380,8 +1385,8 @@ theorem encodes_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.O
                     .Ok [.SetV t1' ks', .MapV kt1' vt1' xs' d1', .MapV kt' vt' ys' d2'] := by
                   simp only [feval_listA, fevalA, env_vars, lookup_var, hxy, hxz, hyz,
                     dite_true, dite_false, Ne.symm hxy, Ne.symm hxz, Ne.symm hyz]
-                obtain ⟨_, _, hpos2, _⟩ := uninterp_inv (hI _) rfl hv'
-                rw [uninterp_fun (hI _) rfl hargs hpos2 rfl] at hv'
+                obtain ⟨_, _, hpos2, _⟩ := uninterp_inv hI (hr _) hv'
+                rw [uninterp_fun hI (hr _) hargs hpos2 rfl] at hv'
                 simp only [fevalA, feval_setA, env_vars, lookup_var, h01, h02, h12, dite_true,
                   dite_false, Ne.symm h01, Ne.symm h02, Ne.symm h12, set_elems] at hv'
                 split at hv'
@@ -1414,6 +1419,63 @@ theorem encodes_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.O
         · cases hvs'
       · cases hvs'
       · cases hvs'
+    · cases hv'
+    · cases hv'
+  | @mapMergeOp cl Γ kk kv m m' a a' b b' hm ha hb ihm iha ihb =>
+    intro hu
+    refine ⟨?_, fun _ hp => by simp [Inox.FMono.propForm] at hp⟩
+    intro env env' hT hΓ fuel hfn v' hv'
+    simp only [fevalA] at hv'
+    split at hv'
+    · next sv0' hsv' =>
+      simp only [feval_setA] at hsv'
+      split at hsv'
+      · next sv' hm' =>
+        split at hsv'
+        · next t0 ks0 =>
+          cases hsv'
+          split at hv'
+          · next mv1' ha' =>
+            split at hv'
+            · next mv2' hb' =>
+              obtain ⟨sv, esv⟩ := (ihm hu).1 env env' hT hΓ fuel hfn _ hm'
+              obtain ⟨mv1, ema⟩ := (iha hu).1 env env' hT hΓ fuel hfn mv1' ha'
+              obtain ⟨mv2, emb⟩ := (ihb hu).1 env env' hT hΓ fuel hfn mv2' hb'
+              obtain ⟨t1, t1', ks, ks', rfl, hs1, hks, _⟩ :=
+                rel_set_inv (fwd_rel hB hSo hF hA hle hm hu hT hΓ esv hm')
+              cases hs1
+              obtain ⟨kt1, kt1', vt1, vt1', xs, xs', d1, d1', rfl, rfl, hxs, hd1, _⟩ :=
+                rel_map_inv (fwd_rel hB hSo hF hA hle ha hu hT hΓ ema ha')
+              obtain ⟨kt, kt', vt, vt', ys, ys', d2, d2', rfl, rfl, hys, hd2, _⟩ :=
+                rel_map_inv (fwd_rel hB hSo hF hA hle hb hu hT hΓ emb hb')
+              simp only [set_elems] at hv'
+              split at hv'
+              · next rest' hrest' =>
+                split at hv'
+                · next zs' hzs' =>
+                  have he := rel_value_eq_back (T0 := T0) (fuel := fuel) (k := kk) hB.eqs
+                  obtain ⟨rest, hr, m4, hm4, e4⟩ := map_without_up
+                    (R' := fun v' v => Rel O P N R E T0 Ko S kv v v') hO he hks.symm
+                    (hys.symm.imp fun _ _ h => h.symm) hrest'
+                  obtain ⟨zs, _, m5, hm5, e5⟩ := map_take_up
+                    (R' := fun v' v => Rel O P N R E T0 Ko S kv v v') hO he hd1
+                    (hxs.symm.imp fun _ _ h => h.symm) hks.symm hr hzs'
+                  have := hm4 trivial
+                  have := hm5 trivial
+                  exact ⟨_, by
+                    simp only [fevalA, feval_setA, esv, ema, emb, set_elems,
+                      e4 fuel (by omega), e5 fuel (by omega)]; rfl⟩
+                · cases hv'
+                · cases hv'
+              · cases hv'
+              · cases hv'
+            · cases hv'
+            · cases hv'
+          · cases hv'
+          · cases hv'
+        · cases hsv'
+      · cases hsv'
+      · cases hsv'
     · cases hv'
     · cases hv'
   | tupleNil =>

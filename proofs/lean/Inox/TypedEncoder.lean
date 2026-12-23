@@ -228,12 +228,10 @@ def anyPairs (p : Expr → Bool) (q : Ty → Bool) : List ExprPair → Bool
   | .ExprPair a b :: es => anyE p q a || anyE p q b || anyPairs p q es
 end
 
-/-- The expressions that `enc_encodes` doesn't cover: the propositions, and the merges of maps
-where the encoder has no function for them. -/
-def gapE (K : EncCfg) : Expr → Bool
+/-- The expressions that `enc_encodes` doesn't cover: the propositions. -/
+def gapE (_K : EncCfg) : Expr → Bool
   | .Forall _ _ | .PropAnd _ | .PropOr _ | .PropImplies _ _ | .PropNot _ | .PropEquals _ _
   | .PropIf _ _ _ | .PropAssume _ _ | .ExtEquals _ _ | .ExtElementOfSet _ _ | .ExtSubsetOf _ _ => true
-  | .MapMerge _ _ _ => K.merge.isNone
   | _ => false
 
 /-- The expression has none of the constructs that `enc_encodes` doesn't cover, and its types
@@ -1070,6 +1068,10 @@ structure Fit (N : Names) (S : Sig) (Te : Nat → Ty → Prop) (K : EncCfg) (cs 
   fresh : ∀ x e, K.fresh e = x → occurs_free x e = false
   /-- The function of merges of the encoder is that of the signature. -/
   merge : ∀ f, K.merge = some f → ∃ g, S.merge = some (f, g)
+  /-- Where the encoder has a function of merges, the signature interprets the merge at the type
+  arguments that the encodings of the types of keys and values resolve to. -/
+  mergeTys : K.merge.isSome = true → ∀ k v (O : Oracle), O.Sound → ∀ T0 tys tys',
+    TysAt O N Te T0 tys tys' → S.mergeTys T0 (erase_all (O.resolve_all tys' [encTy N k, encTy N v]))
 
 /-- `Γ` gives the variables that are free in `e'` the kinds of their types in `ctx`. -/
 def Agree (K : EncCfg) (Γ : Id → Option Kind) (ctx : List Param) (e' : Expr) : Prop :=

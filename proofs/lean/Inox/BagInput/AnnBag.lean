@@ -9,8 +9,8 @@ import Inox.AnnChecks
 `annHooks_of` gives `AnnHooks` for `K_of C`, at the types without the datatype of the encoder and
 without propositions. The hook of bags comes from the check of the bag itself: the rule of typing on
 the elements of bags (`bag_elem_type`) gives the kind without functions that `okTy` asks
-(`foKind_eq_type`), where the sorts with a custom equality aren't sorts with type arguments of the
-coverage (`eqSortsCheck`). `closureFit_nil` gives the part of the hook of closures on the signature,
+(`foKind_eq_type`), where the sorts with an equality have no functions in them, and those with a custom
+one aren't sorts with type arguments of the coverage (`eqSortsCheck`). `closureFit_nil` gives the part of the hook of closures on the signature,
 at the type bindings of pure closures, which are empty.
 -/
 
@@ -26,35 +26,38 @@ variable {ss : List ADTSort} {es : List Id}
 
 mutual
 /-- The types with an equality have kinds without functions or propositions. -/
-theorem foKind_eq_type (hgen : ∀ s, sort_has_equality ss s = true → genOf C s = false) : ∀ t : Ty, eq_type ss es t = true →
-    foKind (fun _ => true) (kindOf (K0 C) t) = true
+theorem foKind_eq_type (hgen : EqSorts C ss es) : ∀ t : Ty,
+    eq_type ss es true t = true →
+    foKind (foOf C.sig) (kindOf (K0 C) t) = true
   | .TupleType ts, h => by
     simp only [eq_type] at h; simp only [Encoded.kindOf, foKind]; exact foKinds_eq_types hgen ts h
   | .SetType u, h => by
-    simp only [eq_type] at h; simp only [Encoded.kindOf, foKind]; exact foKind_eq_type hgen u h
+    simp only [eq_type, Bool.true_and] at h; simp only [Encoded.kindOf, foKind]; exact foKind_eq_type hgen u h
   | .BagType _, _ => by simp [Encoded.kindOf, foKind]
   | .MapType k w, h => by
-    simp only [eq_type, Bool.and_eq_true] at h
+    simp only [eq_type, Bool.true_and, Bool.and_eq_true] at h
     simp only [Encoded.kindOf, foKind, Bool.and_eq_true]
     exact ⟨foKind_eq_type hgen k h.1, foKind_eq_type hgen w h.2⟩
   | .ADTType s tps, h => by
     simp only [Encoded.kindOf]
+    simp only [eq_type, Bool.true_and, Bool.or_eq_true, Bool.and_eq_true] at h
+    have hfo : foOf C.sig s = true := hgen.2 s (h.imp id fun h => h.1.1)
     cases hg : (K0 C).gen s with
-    | false => simp [foKind]
+    | false => simpa [foKind] using hfo
     | true =>
-      simp only [eq_type, Bool.or_eq_true, Bool.and_eq_true] at h
       rcases h with h | ⟨-, h⟩
-      · have : genOf C s = false := hgen s h
+      · have : genOf C s = false := hgen.1 s h
         simp only [K0] at hg
         rw [this] at hg; cases hg
-      · simp only [↓reduceIte, foKind, Bool.true_and]; exact foKinds_eq_types hgen tps h
+      · simp only [↓reduceIte, foKind, hfo, Bool.true_and]; exact foKinds_eq_types hgen tps h
   | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RealType, _
   | .StringType, _ | .BVType _ _, _ | .FPType _ _, _ | .RoundingModeType, _
   | .TypeParameter _, _ => by simp [Encoded.kindOf, foKind, K0]
   | .FunctionType _ _, h | .RefinementType _ _ _, h | .PropType, h | .PiType _ _, h
   | .SigmaType _ _, h => by simp [eq_type] at h
-theorem foKinds_eq_types (hgen : ∀ s, sort_has_equality ss s = true → genOf C s = false) : ∀ ts : List Ty, eq_types ss es ts = true →
-    foKinds (fun _ => true) (kindsOf (K0 C) ts) = true
+theorem foKinds_eq_types (hgen : EqSorts C ss es) : ∀ ts : List Ty,
+    eq_types ss es true ts = true →
+    foKinds (foOf C.sig) (kindsOf (K0 C) ts) = true
   | [], _ => rfl
   | t :: ts, h => by
     simp only [eq_types, Bool.and_eq_true] at h
@@ -69,7 +72,7 @@ the type of their elements is that of the elements of the index that `K_of C` gi
 theorem bagHook_of (hel : elemsOk C.plain = true) {O : Oracle} {fs : List FunDef}
     {cs : List Constructor} {ss : List ADTSort} {is' : List Interpretation} {eqv : FunctionEquality}
     {ft : FunctionTypes} {gt : List Instance} {L : List LambdaEntry}
-    (hgen : ∀ s, sort_has_equality ss s = true → genOf C s = false) {u t : Ty} {xs : List BagEntry}
+    (hgen : EqSorts C ss (eq_sorts cs ss true)) {u t : Ty} {xs : List BagEntry}
     (hn : noBag C.names u = true)
     (hc : value_checks O (.Program fs cs ss is' eqv ft) gt L (.BagType u) (.BagV t xs) = true) :
     (K_of C).elemOk u = true ∧ erase t = erase (elemsAt C ((K_of C).bag (erase u))) := by
@@ -85,31 +88,24 @@ theorem bagHook_of (hel : elemsOk C.plain = true) {O : Oracle} {fs : List FunDef
   rw [h, he, erase_erase]
 
 /-- `AnnHooks` for the configuration of a coverage, at the types without the datatype of the encoder
-and without propositions, where the fields of the constructors are such types, the sorts with a
-custom equality aren't sorts with type arguments of the coverage, and the hook of closures holds. -/
+and without propositions, where the fields of the constructors are such types, the sorts satisfy
+`EqSorts`, and the hook of closures holds. -/
 theorem annHooks_of (hel : elemsOk C.plain = true) {O : Oracle} {P : Program}
     {R : Nat → Value → Value → Prop} {E : Nat → Value → Value → Bool} {Ko : Value → Prop} {S : Sig}
     {fs : List FunDef} {cs : List Constructor} {ss : List ADTSort} {is' : List Interpretation}
     {eqv : FunctionEquality} {ft : FunctionTypes} {gt : List Instance} {L : List LambdaEntry}
     {Q : Ty → Value → Prop}
     {QL : List Param → Expr → List Param → List TypeBinding → List Param → Expr → List TypeBinding → Prop}
-    (hgen : ∀ s, sort_has_equality ss s = true → genOf C s = false)
+    (hgen : EqSorts C ss (eq_sorts cs ss true))
     (hcs : ∀ c c' srt fields, lookup_ctor cs c = .Ok (.Constructor c' srt fields) →
       noBagPs C.names fields = true ∧ noPropPs fields = true)
     (hclo : ∀ ts u ps b tys vars, NoBagProp C.names (.FunctionType ts u) →
       value_checks O (Pin fs cs ss is' eqv ft) gt L (.FunctionType ts u)
         (.ClosureV ps b (.Env tys vars)) = true →
-      (pure_expr b = true → ∀ c, ctx_bound c vars = true →
-          captured_typed O (Pin fs cs ss is' eqv ft) gt L c [] vars = true →
-          gapFree C.names (K_of C) (.Lambda ps b) = true ∧
-          bagsOk (K_of C) (Pin fs cs ss is' eqv ft) gt (env_subst O tys) c (.Lambda ps b) = true ∧
-          ∃ Te : Nat → Ty → Prop, TysAt O C.names Te (elemsAt C) tys (encTBs C.names tys) ∧
-            Fit C.names S Te (K_of C) cs ss gt (env_subst O tys) ∧
-          (S.cmpArgs (kindsOf (K_of C) (erase_all (subst_types (env_subst O tys) (param_types ps)))) = true →
-            ArgTy S C.names (fun i T => T = elemsAt C i) (erase (O.resolve tys (.TupleType (param_types ps))))
-              (.tuple (kindsOf (K_of C) (erase_all (subst_types (env_subst O tys) (param_types ps))))))) ∧
+      PureEnc O C.names S (elemsAt C) (K_of C) cs ss (Pin fs cs ss is' eqv ft) gt L u ps b tys vars ∧
         LamEnc O C.names S (elemsAt C) (K_of C) (Pin fs cs ss is' eqv ft) gt L QL ps b tys ∧
-        ∀ c x t, ctx_bound c vars = true → captured_typed O (Pin fs cs ss is' eqv ft) gt L c [] vars = true →
+        ∀ c x t, PureCtx O (Pin fs cs ss is' eqv ft) gt L u ps b tys vars c ∨
+              LamCtx O (Pin fs cs ss is' eqv ft) gt L u ps b tys vars c →
           occurs_free x (.Lambda ps b) = true → ctx_type c x = some t → NoBagProp C.names (erase t)) :
     AnnHooks O P C.names R E (elemsAt C) Ko S (K_of C) fs cs ss is' eqv ft gt L Q QL (NoBagProp C.names) :=
   annHooks_noBag hcs (fun _ _ _ h hc => bagHook_of hel hgen (by simpa [noBag] using h.1) hc) hclo
@@ -124,12 +120,11 @@ theorem elemsAt_erase (hel : elemsOk C.plain = true) (i : Nat) : erase (elemsAt 
     exact tyEq_eq this.1.1.1.1.2
   · exact (elemsAt_ge h).1
 
-/-- The sorts with a custom equality of the input aren't sorts with type arguments of the coverage,
-from `fitCheck`. -/
-theorem fitCheck_gen {R0 : InputRead} (hf : fitCheck C R0 = true) {s : Id}
-    (hs : sort_has_equality R0.sorts s = true) : genOf C s = false := by
+/-- The sorts of the input satisfy `EqSorts`, from `fitCheck`. -/
+theorem fitCheck_eqSorts {R0 : InputRead} (hf : fitCheck C R0 = true) :
+    EqSorts C R0.sorts (eq_sorts R0.ctors R0.sorts true) := by
   simp only [fitCheck, Bool.and_eq_true] at hf
-  exact eqSortsCheck_sound hf.2 hs
+  exact eqSortsCheck_sound hf.2
 
 /-- The part of the hook of a closure without type bindings on the signature, as for pure
 closures: the types of elements of `sigOf C` relate the empty bindings to themselves, the

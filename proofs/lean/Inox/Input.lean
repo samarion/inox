@@ -1053,6 +1053,148 @@ def Read.freeFuns (R : Read) : Nat → List Id → List Id
     let kept := F.filter fun f => R.funs.all fun g => g.name != f || (free g.body && free g.body')
     if kept.length == F.length then F else R.freeFuns n kept
 
+mutual
+/-- What `p` gives of each subexpression, but in the predicates of refinements. -/
+def allE {α : Type} (p : Expr → List α) (e : Expr) : List α :=
+  p e ++ match e with
+  | .Assume a0 a1 => allE p a0 ++ allE p a1
+  | .Variable _ => []
+  | .Let _ a1 a2 => allE p a1 ++ allE p a2
+  | .Application a0 a1 => allE p a0 ++ allL p a1
+  | .Lambda _ a1 => allE p a1
+  | .Forall _ a1 => allE p a1
+  | .UninterpretedCall _ _ a2 => allL p a2
+  | .Error => []
+  | .FunctionInvocation _ _ a2 => allL p a2
+  | .IfExpr a0 a1 a2 => allE p a0 ++ allE p a1 ++ allE p a2
+  | .CharLiteral _ => []
+  | .BVLiteral _ _ _ => []
+  | .IntegerLiteral _ => []
+  | .FractionLiteral _ _ => []
+  | .FPLiteral _ _ _ => []
+  | .BooleanLiteral _ => []
+  | .StringLiteral _ => []
+  | .UnitLiteral => []
+  | .RoundNearestTiesToEven => []
+  | .RoundNearestTiesToAway => []
+  | .RoundTowardPositive => []
+  | .RoundTowardNegative => []
+  | .RoundTowardZero => []
+  | .ADT _ _ a2 => allL p a2
+  | .IsConstructor a0 _ => allE p a0
+  | .ADTSelector a0 _ => allE p a0
+  | .Equals a0 a1 => allE p a0 ++ allE p a1
+  | .And a0 => allL p a0
+  | .Or a0 => allL p a0
+  | .Implies a0 a1 => allE p a0 ++ allE p a1
+  | .Not a0 => allE p a0
+  | .StringConcat a0 a1 => allE p a0 ++ allE p a1
+  | .SubString a0 a1 a2 => allE p a0 ++ allE p a1 ++ allE p a2
+  | .StringLength a0 => allE p a0
+  | .Plus a0 a1 => allE p a0 ++ allE p a1
+  | .Minus a0 a1 => allE p a0 ++ allE p a1
+  | .UMinus a0 => allE p a0
+  | .Times a0 a1 => allE p a0 ++ allE p a1
+  | .Division a0 a1 => allE p a0 ++ allE p a1
+  | .Remainder a0 a1 => allE p a0 ++ allE p a1
+  | .Modulo a0 a1 => allE p a0 ++ allE p a1
+  | .LessThan a0 a1 => allE p a0 ++ allE p a1
+  | .GreaterThan a0 a1 => allE p a0 ++ allE p a1
+  | .LessEquals a0 a1 => allE p a0 ++ allE p a1
+  | .GreaterEquals a0 a1 => allE p a0 ++ allE p a1
+  | .BVNot a0 => allE p a0
+  | .BVAnd a0 a1 => allE p a0 ++ allE p a1
+  | .BVOr a0 a1 => allE p a0 ++ allE p a1
+  | .BVXor a0 a1 => allE p a0 ++ allE p a1
+  | .BVShiftLeft a0 a1 => allE p a0 ++ allE p a1
+  | .BVAShiftRight a0 a1 => allE p a0 ++ allE p a1
+  | .BVLShiftRight a0 a1 => allE p a0 ++ allE p a1
+  | .BVNarrowingCast a0 _ => allE p a0
+  | .BVWideningCast a0 _ => allE p a0
+  | .BVUnsignedToSigned a0 => allE p a0
+  | .BVSignedToUnsigned a0 => allE p a0
+  | .BVToInt a0 => allE p a0
+  | .IntToBV _ _ a2 => allE p a2
+  | .FPEquals a0 a1 => allE p a0 ++ allE p a1
+  | .FPAdd a0 a1 a2 => allE p a0 ++ allE p a1 ++ allE p a2
+  | .FPSub a0 a1 a2 => allE p a0 ++ allE p a1 ++ allE p a2
+  | .FPUMinus a0 => allE p a0
+  | .FPFMA a0 a1 a2 a3 => allE p a0 ++ allE p a1 ++ allE p a2 ++ allE p a3
+  | .FPMul a0 a1 a2 => allE p a0 ++ allE p a1 ++ allE p a2
+  | .FPDiv a0 a1 a2 => allE p a0 ++ allE p a1 ++ allE p a2
+  | .FPAbs a0 => allE p a0
+  | .FPMax a0 a1 => allE p a0 ++ allE p a1
+  | .FPMin a0 a1 => allE p a0 ++ allE p a1
+  | .FPRound a0 a1 => allE p a0 ++ allE p a1
+  | .Sqrt a0 a1 => allE p a0 ++ allE p a1
+  | .FPCast _ _ a2 a3 => allE p a2 ++ allE p a3
+  | .FPFromBinary _ _ a2 => allE p a2
+  | .FPToBV _ _ a2 a3 => allE p a2 ++ allE p a3
+  | .FPToReal a0 => allE p a0
+  | .FPLessThan a0 a1 => allE p a0 ++ allE p a1
+  | .FPGreaterThan a0 a1 => allE p a0 ++ allE p a1
+  | .FPLessEquals a0 a1 => allE p a0 ++ allE p a1
+  | .FPGreaterEquals a0 a1 => allE p a0 ++ allE p a1
+  | .FPIsZero a0 => allE p a0
+  | .FPIsInfinite a0 => allE p a0
+  | .FPIsNaN a0 => allE p a0
+  | .FPIsNegative a0 => allE p a0
+  | .FPIsPositive a0 => allE p a0
+  | .FPIsNormal a0 => allE p a0
+  | .FPIsSubnormal a0 => allE p a0
+  | .Tuple a0 => allL p a0
+  | .TupleSelect a0 _ => allE p a0
+  | .FiniteSet a0 _ => allL p a0
+  | .SetAdd a0 a1 => allE p a0 ++ allE p a1
+  | .ElementOfSet a0 a1 => allE p a0 ++ allE p a1
+  | .SubsetOf a0 a1 => allE p a0 ++ allE p a1
+  | .SetIntersection a0 a1 => allE p a0 ++ allE p a1
+  | .SetUnion a0 a1 => allE p a0 ++ allE p a1
+  | .SetDifference a0 a1 => allE p a0 ++ allE p a1
+  | .FiniteBag a0 _ => allPairs p a0
+  | .BagAdd a0 a1 => allE p a0 ++ allE p a1
+  | .MultiplicityInBag a0 a1 => allE p a0 ++ allE p a1
+  | .BagIntersection a0 a1 => allE p a0 ++ allE p a1
+  | .BagUnion a0 a1 => allE p a0 ++ allE p a1
+  | .BagDifference a0 a1 => allE p a0 ++ allE p a1
+  | .FiniteMap a0 a1 _ _ => allPairs p a0 ++ allE p a1
+  | .MapApply a0 a1 => allE p a0 ++ allE p a1
+  | .MapUpdated a0 a1 a2 => allE p a0 ++ allE p a1 ++ allE p a2
+  | .MapMerge a0 a1 a2 => allE p a0 ++ allE p a1 ++ allE p a2
+  | .PropAnd a0 => allL p a0
+  | .PropOr a0 => allL p a0
+  | .PropImplies a0 a1 => allE p a0 ++ allE p a1
+  | .PropNot a0 => allE p a0
+  | .PropEquals a0 a1 => allE p a0 ++ allE p a1
+  | .PropIf a0 a1 a2 => allE p a0 ++ allE p a1 ++ allE p a2
+  | .PropAssume a0 a1 => allE p a0 ++ allE p a1
+  | .ExtEquals a0 a1 => allE p a0 ++ allE p a1
+  | .ExtElementOfSet a0 a1 => allE p a0 ++ allE p a1
+  | .ExtSubsetOf a0 a1 => allE p a0 ++ allE p a1
+def allL {α : Type} (p : Expr → List α) : List Expr → List α
+  | [] => []
+  | e :: es => allE p e ++ allL p es
+def allPairs {α : Type} (p : Expr → List α) : List ExprPair → List α
+  | [] => []
+  | .ExprPair a b :: es => allE p a ++ allE p b ++ allPairs p es
+end
+
+/-- The type arguments of the calls of `f` in an expression, erased. -/
+def callTysIn (f : Id) : Expr → List (List Ty) :=
+  allE fun
+    | .FunctionInvocation g tps _ => if g == f then [erase_all tps] else []
+    | _ => []
+
+/-- The type arguments of the merges of maps of the encoded constraints and of the bodies of the functions
+after the encoders: the calls of the encoder's function of merges there. -/
+def Read.mergeAt (R : Read) : List (List Ty) :=
+  match R.merge with
+  | some (f, _) =>
+    let all := (R.constraints.filterMap (·.toOption)).flatMap (callTysIn f ·.2) ++
+      R.funs.flatMap (callTysIn f ·.body')
+    all.foldl (fun l tps => if l.any (tysEq tps) then l else l ++ [tps]) []
+  | none => []
+
 /-- The coverage of an input, where the type parameters of the sorts of quantifiers are of the kind of
 the type `top`. Where `cmp`, the input may compare functions, whose bodies then have values where
 their encodings do. Quantifiers don't range over the sorts `skip` where their fields hold bags. It also
@@ -1090,7 +1232,7 @@ def coversSkip (R : Read) (cmp : Bool) (top : Ty) (skip : List Id) : Coverage ×
   let S : CSig :=
     { ctors := ctors, pctors := pctors, funs := [], unint := [], flat := [], sorts := []
       elems := E.elems.map (·, true, false), paramKind := paramKind
-      merge := R.merge, invs := R.invs }
+      merge := R.merge, mergeAt := R.mergeAt, invs := R.invs }
   -- the elements without bags, and those that quantifiers may range over
   let nb := (nbSorts S).contains
   let flatElem (T : Ty) (k : Kind) : Bool := match T with
@@ -1238,7 +1380,8 @@ def coversSkip (R : Read) (cmp : Bool) (top : Ty) (skip : List Id) : Coverage ×
              totalAt := total
              funs := (es.filter (·.atElems)).map fun e => (e.fn.name, e.is, e.kinds, e.kind)
              funsAt := (es.filter (!·.atElems)).map fun e => (e.fn.name, e.tps, e.kinds, e.kind)
-             flat := unints.map (fun u => (u.1, u.2.1)) ++ flat }
+             -- the uninterpreted functions aren't flat: their interpretations may have bags
+             flat := flat }
   -- those whose encoded bodies are what the encoder makes of them, given the others, and
   -- among them those whose bodies have no operations of bags (`flat`), and, where the input
   -- compares functions, those whose bodies have values where their encodings do (`total`)
@@ -1380,12 +1523,42 @@ def Coverage.FunsIn (C : Coverage) (O : Oracle) (Ps P : Program) (T0 : Nat → T
       FunIn f tparams params body Ps ∧ FunIn f tparams params body' P ∧
         ∀ tys i T, (i, T) ∈ c.types → O.resolve (bind_types tparams tps tys) T = T0 i
 
-/-- The functions of a coverage are what the theorems assume of them. -/
-theorem Coverage.funs {C : Coverage} (hC : C.Ok) {O : Oracle} {Ps P : Program} {T0 : Nat → Ty}
-    (h : C.FunsIn O Ps P T0) : Funs O Ps P C.names T0 C.sig.sig := by
+/-- `Coverage.FunsIn` without its uninterpreted functions. -/
+def Coverage.FunsDefs (C : Coverage) (O : Oracle) (Ps P : Program) (T0 : Nat → Ty) : Prop :=
+  (∀ f is ks k tparams params body body' c, C.sig.sig.funs f is = some (ks, k) →
+    C.defs.lookup f = some (tparams, params, body, body') → entryAt C.scopes f is = some c →
+      FunIn f tparams params body Ps ∧ FunIn f tparams params body' P ∧
+        ∀ tys tps, O.resolve_all tys tps = is.map T0 →
+          ∀ i T, (i, T) ∈ c.types → O.resolve (bind_types tparams tps tys) T = T0 i) ∧
+  ∀ f tps ks k tparams params body body' c, C.sig.sig.funsAt f tps = some (ks, k) →
+    C.defs.lookup f = some (tparams, params, body, body') → entryOf C.scopesAt f tps = some c →
+      FunIn f tparams params body Ps ∧ FunIn f tparams params body' P ∧
+        ∀ tys i T, (i, T) ∈ c.types → O.resolve (bind_types tparams tps tys) T = T0 i
+
+theorem Coverage.FunsIn.defs {C : Coverage} {O : Oracle} {Ps P : Program} {T0 : Nat → Ty}
+    (h : C.FunsIn O Ps P T0) : C.FunsDefs O Ps P T0 := ⟨h.1, h.2.2⟩
+
+/-- The functions of a coverage but its uninterpreted ones are what the theorems assume of them,
+from the first and the last parts of `Coverage.FunsIn`. -/
+theorem Coverage.funs_parts {C : Coverage} (hC : C.Ok) {O : Oracle} {Ps P : Program} {T0 : Nat → Ty}
+    (h : C.FunsDefs O Ps P T0) :
+    (∀ f is ks k, C.sig.sig.funs f is = some (ks, k) →
+      ∃ Tf tparams params body body', FunIn f tparams params body Ps ∧
+        FunIn f tparams params body' P ∧
+        Encodes C.names C.sig.sig Tf (C.sig.sig.total f is) (fun x => (params.zip ks).lookup x) body body' k
+          (C.sig.sig.flat f is) ∧
+        ∀ tys tps, O.resolve_all tys tps = is.map T0 →
+          ∀ i T, Tf i T → O.resolve (bind_types tparams tps tys) T = T0 i) ∧
+    (∀ f tps ks k, C.sig.sig.funsAt f tps = some (ks, k) →
+      ∃ Tf tparams params body body', FunIn f tparams params body Ps ∧
+        FunIn f tparams params body' P ∧
+        Encodes C.names C.sig.sig Tf (C.sig.sig.totalAt f tps) (fun x => (params.zip ks).lookup x) body
+          body' k false ∧
+        ∀ tys i T, Tf i T → O.resolve (bind_types tparams tps tys) T = T0 i) ∧
+    Inox.CallPred.Same C.sig.sig.calls Ps P := by
+  obtain ⟨hdefs, hinsts⟩ := h
   have hD := hC.2.1
   simp only [defsCheck, bodiesCheck, Bool.and_eq_true] at hD
-  obtain ⟨hdefs, hints, hinsts⟩ := h
   have hfun : ∀ f is ks k, C.sig.sig.funs f is = some (ks, k) → ∃ tparams params body body' c,
       C.defs.lookup f = some (tparams, params, body, body') ∧ entryAt C.scopes f is = some c ∧
         encodesCheck C.names C.sig c.types (kindOf C.kinds C.sig c) (C.sig.total.contains (f, is))
@@ -1396,7 +1569,7 @@ theorem Coverage.funs {C : Coverage} (hC : C.Ok) {O : Oracle} {Ps P : Program} {
     split at hall
     · next tparams params body body' c hd hc => exact ⟨tparams, params, body, body', c, hd, hc, hall⟩
     · cases hall
-  refine ⟨fun f is ks k hf => ?_, hints, fun f tps ks k hf => ?_, ?_⟩
+  refine ⟨fun f is ks k hf => ?_, fun f tps ks k hf => ?_, ?_⟩
   rotate_left 2
   · have hc : ∀ f ps body, C.sig.sig.calls f = some (ps, body) →
         Inox.CallPred.CallExpr C.sig.sig.calls ps body ∧ FunIn f [] ps body Ps ∧
@@ -1433,6 +1606,12 @@ theorem Coverage.funs {C : Coverage} (hC : C.Ok) {O : Oracle} {Ps P : Program} {
       obtain ⟨h1, h2, h3⟩ := hinsts f tps ks k tparams params body body' c hf hd he
       exact ⟨_, tparams, params, body, body', h1, h2, encodesCheck_sound hall, h3⟩
     · cases hall
+
+/-- The functions of a coverage are what the theorems assume of them. -/
+theorem Coverage.funs {C : Coverage} (hC : C.Ok) {O : Oracle} {Ps P : Program} {T0 : Nat → Ty}
+    (h : C.FunsIn O Ps P T0) : Funs O Ps P C.names T0 C.sig.sig :=
+  have hp := Coverage.funs_parts hC h.defs
+  ⟨hp.1, h.2.1, hp.2.1, hp.2.2⟩
 
 /-- Where the constraints of the input that are covered all evaluate to `true` in the program
 `Ps` of the input, so do their encoded terms in the encoded program `P`: `P` defines the

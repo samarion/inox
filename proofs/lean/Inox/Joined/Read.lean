@@ -4259,13 +4259,14 @@ theorem inhabitant_typed {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.Answ
       have hwt : ∀ ctx, type_of P [] (env_subst O []) ctx (literalOf U) = some U := by
         intro ctx; rcases hUl with rfl | rfl <;> (unfold type_of; rfl)
       have hpl : erase U = U := by rcases hUl with rfl | rfl <;> rfl
-      have hpu : pure_expr (literalOf U) = true := by rcases hUl with rfl | rfl <;> rfl
+      have hpu : ∀ ss, pure_expr ss (literalOf U) = true := by
+        intro ss; rcases hUl with rfl | rfl <;> rfl
       rw [hO.resolve, hb]
-      simp only [instances_ok, erase, value_checks, param_types_map, hpu, hU, hpl, Bool.true_and,
+      simp only [instances_ok, erase, value_checks, no_type_bindings, param_types_map, hpu, hU, hpl, Bool.true_and,
         Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq]
       rw [erase_subst_resolve_all hO [] Ts]
       exact ⟨(erase_all_erase_all _).symm,
-        .inl ⟨[], by simp [ctx_bound, captured_typed, hwt, is_type]⟩⟩
+        .inl ⟨[], by simp [ctx_bound, captured_typed, declared_params, hwt, is_type]⟩⟩
     have hadm : admitted O P (O.resolve [] (.FunctionType Ts U))
         (.ClosureV (Ts.map (.Param "$x")) (bodyOf U) (.Env [] [])) = true :=
       admitted_of_inert hadm0 (by rcases hUl with rfl | rfl <;> rfl)
@@ -4992,7 +4993,8 @@ def encodedInput (certificate : Sexp) : Sexp :=
     let sdefs := sectionOf certificate "source-definitions"
     let ssyms := (sectionOf certificate "source-symbols").filter fun
       | .expr (_ :: .atom k :: _) =>
-        k == "sort" || k == "constructor" || k == "selector" || k == "function" || k == "tester"
+        k == "sort" || k == "constructor" || k == "selector" || k == "function" || k == "tester" ||
+          k == "uninterpreted"
       | _ => false
     -- the bodies of the functions as the encoders make them, before their simplifications
     let bodies : List (String × Sexp) := (sectionOf certificate "input").filterMap fun
@@ -5008,6 +5010,15 @@ def encodedInput (certificate : Sexp) : Sexp :=
         else .expr [.atom d, .atom f, ps, r, b]
       | d => d
     let sdefs := sdefs.map withBody
+    -- the instances of the uninterpreted functions with type parameters at type arguments, which the
+    -- printer of the sources declares with the constants of their free variables, are not definitions
+    let instances : List String := (sectionOf certificate "source-symbols").filterMap fun
+      | .expr [.atom f, .atom "uninterpreted", _, .expr (_ :: _)] => some f
+      | _ => none
+    let sdefs := sdefs.filter fun
+      | .expr (.atom "declare-const" :: _) => false
+      | .expr (.atom "declare-fun" :: .atom f :: _) => !instances.contains f
+      | _ => true
     -- the definitions of one type parameter name it as the first datatype of one does, which
     -- renames a bound name only
     let tp0 : Option Sexp := sdefs.findSome? fun (d : Sexp) => match d with

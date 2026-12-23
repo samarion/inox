@@ -147,6 +147,9 @@ structure Sig where
   /-- The function that the encoder of merges of maps calls, and the uninterpreted function
   that its body calls. -/
   merge : Option (Id × Id)
+  /-- The type arguments, given the types of the elements, at which the program interprets the
+  uninterpreted function of merges as the merge: those that the merges of maps resolve to. -/
+  mergeTys : (Nat → Ty) → List Ty → Prop := fun _ _ => True
   /-- The functions with type parameters called at other types than the elements: at each of
   these type arguments, the type of the elements in their bodies and the kinds of their
   parameters and of their bodies. -/
@@ -973,12 +976,21 @@ inductive Encodes (N : Names) (S : Sig) (Te : Nat → Ty → Prop) :
       Encodes N S Te cl Γ (.FunctionInvocation f tps es) (.FunctionInvocation f (encTys N tps) es') k
         false
   | mapMerge {cl : Bool} {Γ : Id → Option Kind} {f g : Id} {kk kv : Kind} {tps : List Ty}
-      {m m' a a' b b' : Expr} (hS : S.merge = some (f, g))
+      {m m' a a' b b' : Expr} (hS : S.merge = some (f, g)) (hl : tps.length = 2)
+      (ht : ∀ (O : Oracle), O.Sound → ∀ T0 tys tys', TysAt O N Te T0 tys tys' →
+        S.mergeTys T0 (erase_all (O.resolve_all tys' tps)))
       (hm : Encodes N S Te cl Γ m m' (.set kk) false)
       (ha : Encodes N S Te cl Γ a a' (.map kk kv) false)
       (hb : Encodes N S Te cl Γ b b' (.map kk kv) false) :
       Encodes N S Te cl Γ (.MapMerge m a b) (.FunctionInvocation f tps [m', a', b']) (.map kk kv)
         false
+  /-- A merge of maps that the encoded program makes as the same merge of the encodings: the merge
+  of related maps by related masks relates. -/
+  | mapMergeOp {cl : Bool} {Γ : Id → Option Kind} {kk kv : Kind} {m m' a a' b b' : Expr}
+      (hm : Encodes N S Te cl Γ m m' (.set kk) false)
+      (ha : Encodes N S Te cl Γ a a' (.map kk kv) false)
+      (hb : Encodes N S Te cl Γ b b' (.map kk kv) false) :
+      Encodes N S Te cl Γ (.MapMerge m a b) (.MapMerge m' a' b') (.map kk kv) false
   | lambda {cl : Bool} {Γ : Id → Option Kind} {u cb ub : Bool}
       (hub : S.flatFns = true ∨ u = true → ub = true)
       (hcb : S.totalFns = true ∨ cl = true → cb = true) (Γ0 : List (Id × Kind)) {ps ps' : List Param}
@@ -1305,12 +1317,12 @@ def InterpIn (f : Id) (tps : List Ty) (params : List Id) (body : Expr) : Program
     lookup_interpretation is f tps = .Ok (.Interpretation f tps params body)
 
 /-- The program has the function `f` of the encoder of merges of maps, whose body calls the
-uninterpreted function `g`, which it interprets as the merge. -/
-def MergeIn (f g : Id) (Q : Program) : Prop :=
-  ∃ (A B x y z q0 q1 q2 : Id), x ≠ y ∧ x ≠ z ∧ y ≠ z ∧ q0 ≠ q1 ∧ q0 ≠ q2 ∧ q1 ≠ q2 ∧
+uninterpreted function `g`, which it interprets as the merge at the type arguments `M`. -/
+def MergeIn (f g : Id) (M : List Ty → Prop) (Q : Program) : Prop :=
+  ∃ (A B x y z q0 q1 q2 : Id), A ≠ B ∧ x ≠ y ∧ x ≠ z ∧ y ≠ z ∧ q0 ≠ q1 ∧ q0 ≠ q2 ∧ q1 ≠ q2 ∧
     FunIn f [A, B] [x, y, z] (.UninterpretedCall g [.TypeParameter A, .TypeParameter B]
       [.Variable x, .Variable y, .Variable z]) Q ∧
-    ∀ tps, InterpIn g tps [q0, q1, q2] (.MapMerge (.Variable q0) (.Variable q1) (.Variable q2)) Q
+    ∀ tps, M tps → InterpIn g tps [q0, q1, q2] (.MapMerge (.Variable q0) (.Variable q1) (.Variable q2)) Q
 
 /-- The extensional equality of `a` and `b` in the input and that of `a'` and `b'` in the encoded
 program are determined, and are the same: their definitions are, with any answers that agree with
@@ -1318,6 +1330,11 @@ determination. -/
 def SameExt (O : Oracle) (Ps P : Program) (a a' b b' : Value) : Prop :=
   ∀ qa qa', O.Consistent qa → O.Consistent qa' →
     O.rhsWith qa (.ext_equal Ps a b) = O.rhsWith qa' (.ext_equal P a' b')
+
+/-- The values `a` and `b` of the input are the same, at each depth, with its answers, where `a'` and
+`b'` are in the encoded program, with any answers consistent with determination. -/
+def SameUp (O : Oracle) (Ps P : Program) (a a' b b' : Value) : Prop :=
+  ∀ qa, O.ConsistentC qa → ∀ d, same_upto_with O O.answer Ps d a b = same_upto_with O qa P d a' b'
 
 /-- The program compares functions by their values. -/
 def ComparesFns : Program → Prop
@@ -1330,6 +1347,7 @@ def ExtAlike (O : Oracle) (Ps P : Program) (N : Names) (R : Nat → Value → Va
   ∀ {k : Kind}, CmpExt S k → ∀ {a a' b b' : Value}, Rel O P N R E T0 Ko S k a a' →
     Rel O P N R E T0 Ko S k b b' → SameExt O Ps P a a' b b'
 
+open Classical in
 /-- What the theorems assume of the program `Ps` of the input and of the encoded program `P`,
 other than of their functions: `P` defines the datatype of the encoder as the encoder does,
 both have the same equality on the elements and on the values of other type parameters, and
@@ -1358,7 +1376,7 @@ structure BaseCore (O : Oracle) (Ps P : Program) (N : Names) (R : Nat → Value 
   ctorS : ∀ c s fs, S.ctors c = some (s, fs) → CtorIn S.invs c s fs Ps
   ctor : ∀ c s fs, S.ctors c = some (s, fs) → CtorIn S.invs c s fs P
   pctorS : ∀ c s fs, S.pctors c = some (s, fs) → CtorIn S.invs c s fs Ps
-  merge : ∀ f g, S.merge = some (f, g) → MergeIn f g P
+  merge : ∀ f g, S.merge = some (f, g) → MergeIn f g (S.mergeTys T0) P
   pctor : ∀ c s fs, S.pctors c = some (s, fs) → CtorIn S.invs c s fs P
   /-- No closure is an element of a bag, whose equality would be undefined. -/
   noClosure : ∀ i v v', R i v v' → has_closure v = false ∧ has_closure v' = false
@@ -1377,6 +1395,14 @@ structure BaseCore (O : Oracle) (Ps P : Program) (N : Names) (R : Nat → Value 
   /-- The extensional equality of the elements is the same in both programs. -/
   ext : ∀ i a a' b b', R i a a' → R i b b' → SameExt O Ps P a a' b b'
   extO : ∀ a b, Ko a → Ko b → SameExt O Ps P a a b b
+  /-- Elements that relate are the same in the input where their encodings are, and where `E` says
+  they are equal; so are the values of the other type parameters. -/
+  same : ∀ i a a' b b', R i a a' → R i b b' → SameUp O Ps P a a' b b'
+  sameS : ∀ i a b, Dom (R i) a → Dom (R i) b → ∀ d, 0 < d →
+    same_upto_with O O.answer Ps d a b = E i a b
+  sameO : ∀ a b, Ko a → Ko b → SameUp O Ps P a a b b
+  sameOS : ∀ a b, Ko a → Ko b → ∀ d, 0 < d → same_upto_with O O.answer Ps d a b =
+    decide (∃ fuel : Int, O.value_eq Ps fuel a b = .Ok true)
   /-- Where the input may compare functions, both programs compare them by their values, or neither
   does. -/
   funEq : (∃ ks, S.cmpArgs ks = true) → (ComparesFns Ps ↔ ComparesFns P)
@@ -2321,6 +2347,21 @@ theorem uninterp_fun {Q : Program} {f : Id} {tps tps0 : List Ty} {params : List 
   simp only []
   rw [dite_eq_right_of_eq_false (eq_false (by omega))]
   simp only [hr, h, hbs]
+
+/-- The type parameters `[A, B]` of the encoder's function of merges, bound to two type arguments,
+resolve to these. -/
+theorem resolve_merge_tys (hO : O.Sound) {A B : Id} (hAB : A ≠ B) {tps : List Ty}
+    (hl : tps.length = 2) (tys : List TypeBinding) :
+    O.resolve_all (bind_types [A, B] tps tys) [.TypeParameter A, .TypeParameter B] =
+      O.resolve_all tys tps := by
+  match tps, hl with
+  | [t, u], _ =>
+    have e : ∀ c, O.resolve (bind_types [A, B] [t, u] tys) (.TypeParameter c) =
+        match lookup_type (bind_types [A, B] [t, u] tys) c with
+        | some (.TypeBinding _ t' env) => O.resolve env t'
+        | none => .TypeParameter c := fun c => by rw [hO.resolve]; rfl
+    simp only [hO.resolve_all, e]
+    simp [bind_types, lookup_type, Ne.symm hAB]
 
 theorem map_has_type_mem (hO : O.Sound) {Q : Program} {env : Env} {u t : Ty} :
     ∀ {xs : List MapEntry}, O.WF (.map_has_type Q env xs u t) →
@@ -5441,15 +5482,16 @@ theorem encodes_both {w : Bool} (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2)
       exact e2 (f' - 1) (by omega)
     · cases hv
     · cases hv
-  | @mapMerge cl Γ f g kk kv tps m m' a a' b b' hS _ _ _ ihm iha ihb =>
+  | @mapMerge cl Γ f g kk kv tps m m' a a' b b' hS hl ht _ _ _ ihm iha ihb =>
     intro hw
     refine ⟨?_, fun _ hp => by simp [Inox.FMono.propForm] at hp⟩
     replace ihm := (ihm hw).1
     replace iha := (iha hw).1
     replace ihb := (ihb hw).1
     intro env env' hT hΓ fuel hfn v hv'
-    obtain ⟨A, B, x, y, z, q0, q1, q2, hxy, hxz, hyz, h01, h02, h12, hFP, hI⟩ :=
+    obtain ⟨A, B, x, y, z, q0, q1, q2, hAB, hxy, hxz, hyz, h01, h02, h12, hFP, hI⟩ :=
       hB.merge f g hS
+    have hI := hI _ (ht O hO T0 _ _ hT)
     simp only [fevalA] at hv'
     split at hv'
     · next sv hsv =>
@@ -5497,7 +5539,8 @@ theorem encodes_both {w : Bool} (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2)
                           e3 f' (by omega)]
                       simp only [fevalA, hargs]
                       rw [call_fun hFP (by omega) _ _ rfl]
-                      rw [uninterp_fun (hI _) rfl
+                      rw [uninterp_fun hI
+                        (by simp only [env_types, resolve_merge_tys hO hAB hl])
                         (vs := [.SetV t1' ks', .MapV kt1' vt1' xs' d1', .MapV kt' vt' ys' d2']) (by
                           simp only [feval_listA, fevalA, env_vars, lookup_var, hxy, hxz, hyz,
                             dite_true, dite_false, Ne.symm hxy, Ne.symm hxz, Ne.symm hyz])
@@ -5505,6 +5548,71 @@ theorem encodes_both {w : Bool} (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2)
                       simp only [fevalA, feval_setA, env_vars, lookup_var, h01, h02, h12, dite_true,
                         dite_false, Ne.symm h01, Ne.symm h02, Ne.symm h12, set_elems,
                         e4 (f' - 1 - 1) (by omega), e5 (f' - 1 - 1) (by omega)]
+                    · cases hv'
+                    · cases hv'
+                  · cases hv'
+                  · cases hv'
+                · cases hv'
+              · cases hv'
+            · cases hv'
+            · cases hv'
+          · cases hv'
+          · cases hv'
+        · cases hsv
+      · cases hsv
+      · cases hsv
+    · cases hv'
+    · cases hv'
+  | mapMergeOp _ _ _ ihm iha ihb =>
+    intro hw
+    refine ⟨?_, fun _ hp => by simp [Inox.FMono.propForm] at hp⟩
+    replace ihm := (ihm hw).1
+    replace iha := (iha hw).1
+    replace ihb := (ihb hw).1
+    intro env env' hT hΓ fuel hfn v hv'
+    simp only [fevalA] at hv'
+    split at hv'
+    · next sv hsv =>
+      simp only [feval_setA] at hsv
+      split at hsv
+      · next sv0 hsv0 =>
+        split at hsv
+        · next t0 ks =>
+          cases hsv
+          split at hv'
+          · next mv1 hm1 =>
+            split at hv'
+            · next mv2 hm2 =>
+              obtain ⟨sv', n1, _, hR1, e1⟩ := ihm env env' hT hΓ fuel hfn _ hsv0
+              obtain ⟨mv1', n2, _, hR2, e2⟩ := iha env env' hT hΓ fuel hfn _ hm1
+              obtain ⟨mv2', n3, _, hR3, e3⟩ := ihb env env' hT hΓ fuel hfn _ hm2
+              obtain ⟨t1, t1', ks, ks', hs1, rfl, hks, _⟩ := rel_set_inv hR1
+              cases hs1
+              split at hv'
+              · next kt1 vt1 xs d1 =>
+                obtain ⟨kt1, kt1', vt1, vt1', xs, xs', d1, d1', hs2, rfl, hxs, hd1, _⟩ :=
+                  rel_map_inv hR2
+                cases hs2
+                split at hv'
+                · next kt vt ys d2 =>
+                  obtain ⟨kt, kt', vt, vt', ys, ys', d2, d2', hs3, rfl, hys, hd2, hkt, hvt⟩ :=
+                    rel_map_inv hR3
+                  cases hs3
+                  split at hv'
+                  · next rest hrest =>
+                    split at hv'
+                    · next zs hzs =>
+                      cases hv'
+                      simp only [set_elems] at hrest hzs
+                      obtain ⟨rest', hr, n4, _, e4⟩ :=
+                        map_without_up hO (rel_value_eq hB.toBaseCore) hks hys hrest
+                      obtain ⟨zs', hz, n5, _, e5⟩ :=
+                        map_take_up hO (rel_value_eq hB.toBaseCore) hd1 hxs hks hr hzs
+                      refine ⟨_, max (max (max n1 n2) n3) (max (max n4 n5) 0),
+                        fun (hu : false = true) => absurd hu Bool.false_ne_true,
+                        rel_map hz hd2 hkt hvt, fun f' hf' => ?_⟩
+                      simp only [fevalA, feval_setA, e1 f' (by omega), e2 f' (by omega),
+                        e3 f' (by omega), set_elems, e4 f' (by omega), e5 f' (by omega)]
                     · cases hv'
                     · cases hv'
                   · cases hv'

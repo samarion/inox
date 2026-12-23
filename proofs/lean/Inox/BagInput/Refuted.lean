@@ -1,0 +1,146 @@
+/- Copyright 2009-2026 EPFL, Lausanne -/
+import Inox.BagInput.Assembled
+import Inox.BagInput.MergeFn
+import Inox.BagInput.Owned
+
+/-!
+# An input with bags has no solution where its encoding has none
+
+`no_solution_fns`: where the checks of the coverage hold, the input `R0`, whose quantifiers may range
+over functions next to bags, has no solution, if the encoded input `Re` has none under any oracle that
+answers as determined and admits the lambdas `es` of `Re`. This is what `linkedWhy_sound` shows of `Re`,
+with `es` those of `InputRead.lams`. The interpretations of the uninterpreted functions of `Re` that are
+merges of maps are typed under the oracle of the encoded input, which admits them
+(`mergeAdm_encoded`): merges are functions of the input that encode to themselves.
+-/
+
+namespace Inox.BagInput
+
+open Inox.Semantics Inox.Bags Inox.Typing Inox.Encoded Inox.Input Inox.Joined Inox.BagInput.MergeTyped
+
+section
+variable {O : Oracle} {L : BagLink} {C : Coverage} {R0 Re : InputRead}
+
+open Classical in
+/-- The oracle of the encoded input admits the merges of maps, which are functions of the input that
+encode to themselves. -/
+theorem mergeAdm_encoded (hO : O.Sound) (hTW0 : O.TypingWF R0.program) (hTWF : O.TypingWF Re.program)
+    (hok : C.Ok) (hel : elemsOk C.plain = true) (hfit : fitCheck C R0 = true)
+    (hfc : fnsForwardCheck C = true) {O1 : Oracle}
+    (ha : O1.admits Re.program = encAdmits O R0.program Re.program C.names (relAt O C R0 Re)
+      (fun _ => veq O R0.program) (elemsAt C) (fun _ => False) (sigOf C) C.fnKinds Re.program)
+    {K V : Ty} (hK : keyTy K = true) (hV : keyTy V = true) : MergeAdm O1 Re.program K V := by
+  intro m a b hma hmb hab
+  rw [ha]
+  unfold encAdmits
+  split
+  · next h =>
+    obtain ⟨-, T, k, hm, e⟩ := h
+    have hee : encTy C.names (mergeFnTy K V) = mergeFnTy K V := by
+      simp [mergeFnTy, encTy, encTys, encTy_key hK, encTy_key hV]
+    have hnb : noBag C.names (mergeFnTy K V) = true := by
+      simp [mergeFnTy, noBag, noBags, noBag_key hK, noBag_key hV]
+    have hG := hok.2.2.2.2.2
+    simp only [Inox.Input.fnsCheck, Bool.and_eq_true, List.all_eq_true] at hG
+    have hT : T = mergeFnTy K V := encTy_inj (N := C.names) (hG.2 _ hm).1.1 hnb (by rw [hee, e])
+    subst hT
+    refine decide_eq_true ⟨_, k, _, hm, e, hO.det (det_has_type_mergeFn hO hK hV hma hmb hab
+      fun _ _ _ _ _ _ => hTW0.admits _ _), ?_⟩
+    have hk : kindOf (K_of C) (mergeFnTy K V) = k := by
+      have hki := List.all_eq_true.1 hfc _ hm
+      simp only [Bool.and_eq_true, fnKindIn] at hki
+      obtain ⟨-, hki⟩ := hki
+      split at hki
+      · rename_i k' hk'
+        rw [← kindEq_eq hki]
+        exact pkind_kind C _ _ hk'
+      · cases hki
+    have hgt : instances_ok R0.program [] [] = true := by simp [instances_ok]
+    obtain ⟨Te, hTe, -, harg⟩ := closureFit_nil C.names hel hfit hgt hO
+    have hkp : kindsOf (K_of C) (erase_all (subst_types (env_subst O [])
+        (param_types (mergeParams K V m a b)))) =
+        [.set (kindOf (K_of C) K), .map (kindOf (K_of C) K) (kindOf (K_of C) V),
+          .map (kindOf (K_of C) K) (kindOf (K_of C) V)] := by
+      simp [mergeParams, param_types, env_subst, subst_types, subst_type, subst_type_key hK,
+        subst_type_key hV, erase_all, erase, erase_key hK, erase_key hV, kindsOf, Encoded.kindOf]
+    have harg := harg (mergeParams K V m a b)
+    rw [hkp] at harg
+    rw [← hk]
+    exact (rel_mergeFn hTe hK hV hma hmb hab rfl harg).toE
+  · exact hTWF.admits _ _
+
+end
+
+section
+variable {O : Oracle} {L : BagLink} {C : Coverage} {R0 Re : InputRead}
+
+/-- What `FnsEncoded` asks of the elements of bags holds where the checks of `Owned.lean` do: what
+remains is that evaluation keeps closures admissible in the encoded program (`Keeps`), at the encodings of
+the types that quantifiers range over. -/
+theorem fnsEncoded_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hok : C.Ok)
+    (h : coverCheck L C R0 Re = true) (hi : Re.interps = mergeInterps C.plain.sig Re)
+    (hc : sigOfCheck C = true) (hne : R0.program ≠ Re.program) {Ls : List LambdaEntry} {n : Nat}
+    (hbl : belowCheck C = true) (how : ownCheck C n = true) (hel : elemsCheck C n = true)
+    {plain : Ty → Prop} (hk : Keeps (fnOracle O C R0 Re Ls) Re.program plain)
+    (hp : ∀ Te tys tys', TysAt (fnOracle O C R0 Re Ls) C.names (TeOf Te) (elemsAt C) tys tys' → ∀ t k,
+      FnsTy (sigOf C) C.names (TeOf Te) (fun A => ∀ i, TeOf Te i A →
+        OwnedC (fnOracle O C R0 Re Ls) Re.program C.names (relAt (fnOracle O C R0 Re Ls) C R0 Re)
+          (elemsAt C) i)
+        (fun t k => (atTy (elemTy C.elems) Te t, k) ∈ C.fnKinds) t k → erase t = t →
+          plain (encTy C.names ((fnOracle O C R0 Re Ls).resolve tys t))) :
+    FnsEncoded (fnOracle O C R0 Re Ls) C R0 Re plain := by
+  obtain ⟨-, hB⟩ := coverCheck_sigOf (encOracle_sound hO hTW hR hne : (fnOracle O C R0 Re Ls).Sound)
+    (encOracle_answered hO hTW hR hne) hok h hi hc
+  exact ⟨hk, hp, elems_of_check hbl hB hel, own_of_check hbl hB how⟩
+
+/-- **The input has no solution where the encoded input has none** under the oracles that answer as
+determined and admit its lambdas. -/
+theorem no_solution_fns (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
+    (hE : O.ExtCoherent) (hTW0 : O.TypingWF R0.program) (hTWF : O.TypingWF Re.program) (hok : C.Ok)
+    (h : coverCheck L C R0 Re = true) (hi : Re.interps = mergeInterps C.plain.sig Re)
+    (hit : interpsTypedCheck Re Re.interps = true) (hfit : fitCheck C R0 = true)
+    (hc : sigOfCheck C = true) (hU : UnintsAt C R0.program Re.program (elemsAt C))
+    (hne : R0.program ≠ Re.program) (htot : R0.total = Re.total)
+    {Ls : List LambdaEntry} (hf : FnsForward O C R0 Re Ls) {n : Nat}
+    (hbl : belowCheck C = true) (how : ownCheck C n = true) (hel : elemsCheck C n = true)
+    {plain : Ty → Prop} (hk : Keeps (fnOracle O C R0 Re Ls) Re.program plain)
+    (hp : ∀ Te tys tys', TysAt (fnOracle O C R0 Re Ls) C.names (TeOf Te) (elemsAt C) tys tys' → ∀ t k,
+      FnsTy (sigOf C) C.names (TeOf Te) (fun A => ∀ i, TeOf Te i A →
+        OwnedC (fnOracle O C R0 Re Ls) Re.program C.names (relAt (fnOracle O C R0 Re Ls) C R0 Re)
+          (elemsAt C) i)
+        (fun t k => (atTy (elemTy C.elems) Te t, k) ∈ C.fnKinds) t k → erase t = t →
+          plain (encTy C.names ((fnOracle O C R0 Re Ls).resolve tys t)))
+    {g : List (Id × Kind) → Expr → Kind}
+    {lams : List (List Param × Expr)} {es : List LamEntry}
+    (hfc : fnsCheck R0.program C g lams es = true)
+    (hin : ∀ ps b ctx ps' b', (ps', b', ctx) ∈ es → (ps, b) ∈ lams → ∀ u, intOrBool u = true →
+      (.FunctionType (param_types ps) u, .fn ((param_types ps).map ibKind) (ibKind u)) ∈ C.fnKinds →
+      lamBodyTy R0.program ps b (capCtx C.names C.fnKinds (.Lambda ps b) ctx) = some (erase u) →
+      capsWf ps b (capCtx C.names C.fnKinds (.Lambda ps b) ctx) = true → ∀ vars,
+      (∀ x kx, (capKinds C.names C.fnKinds ctx).lookup x = some kx → occurs_free x (.Lambda ps b) = true →
+        ∃ v, lookup_var vars x = .Ok v ∧ CapQ O R0.program C.names C.fnKinds ctx x v) →
+      admitted O R0.program (.FunctionType (param_types ps) u) (.ClosureV ps b (.Env [] vars)) = true)
+    (hno : ∀ O1 : Oracle, O1.Sound → O1.Answered → O1.Respects → O1.ExtCoherent →
+      O1.AdmitsLams Re.program es → InputRead.InterpsTyped O1 Re → ∀ vs, ¬ InputSolution O1 Re vs) :
+    ∀ vs, ¬ InputSolution O R0 vs := by
+  intro vs hs
+  have hs' : Solves O R0 vs := by
+    simp only [coverCheck, Bool.and_eq_true, List.isEmpty_iff] at h
+    obtain ⟨hty, _, hq⟩ := hs
+    have e : R0.vars.map (fun p => R0.tyOf p.1 p.2) = R0.vars.map Prod.snd := by
+      simp [InputRead.tyOf, h.1.1.1.1.2]
+    rw [e] at hty
+    exact ⟨hty.imp fun _ _ h => h.elim (·.2.1) (·.1), hq⟩
+  have hel0 : elemsOk C.plain = true := by
+    simp only [coverCheck, Bool.and_eq_true] at h
+    exact h.1.1.1.1.1.1.1.1.1.2
+  obtain ⟨O1, h1, h2, h3, h4, h5, ha, vs', hs1⟩ :=
+    solution_admitsLams hO hTW hR hE hTWF hok h hi hc hU hne htot hf
+      (fnsEncoded_of hO hTW hR hok h hi hc hne hbl how hel hk hp) hfc hin hs'
+  exact hno O1 h1 h2 h3 h4 h5
+    (interpsTyped_of_check (R := Re) (is := Re.interps) h1
+      (fun K V => mergeAdm_encoded hO hTW0 hTWF hok hel0 hfit (fnsCheck_sound hfc).2.2.2.1 ha) hit) vs' hs1
+
+end
+
+end Inox.BagInput

@@ -159,6 +159,7 @@ theorem Encodes.move (hX : S.Extends ek fa ta) {cl : Bool} {Γ : Id → Option K
   case callPoly => apply Encodes.callPoly <;> mv
   case callAt => apply Encodes.callAt <;> mv
   case mapMerge => apply Encodes.mapMerge <;> mv
+  case mapMergeOp => apply Encodes.mapMergeOp <;> mv
   case lambda => apply Encodes.lambda <;> mv
   case app => apply Encodes.app <;> mv
   case forall_ => apply Encodes.forall_ <;> mv
@@ -219,6 +220,29 @@ theorem Funs.move (hX : S.Extends ek fa ta) {O : Oracle} {Ps P : Program} {T0 : 
     refine ⟨Tf, tparams, params, body, body', i1, i2, ?_, fun tys i T hT => ?_⟩
     · simp only [Sig.withElems, ht]; exact he.move hX
     · rw [hb tparams params body i1 tys]; exact hr tys i T hT
+
+end
+
+section
+variable {S S' : Sig} {N : Names} {Te : Nat → Ty → Prop}
+
+/-- `S'` is `S` with more elements and functions at more type arguments, which keeps `S`
+(`Sig.Extends`): what the checks give at the signature of a coverage holds at `S'`. -/
+def Sig.Grows (S S' : Sig) : Prop :=
+  ∃ ek fa ta, S' = S.withElems ek fa ta ∧ S.Extends ek fa ta
+
+theorem Sig.Grows.refl (S : Sig) : S.Grows S := ⟨_, _, _, rfl, .refl S⟩
+
+theorem Sig.Grows.cmpArgs (h : S.Grows S') : S'.cmpArgs = S.cmpArgs := by
+  obtain ⟨_, _, _, rfl, _⟩ := h; rfl
+
+theorem Encodes.grow (hS : S.Grows S') {cl : Bool} {Γ : Id → Option Kind} {e e' : Expr} {k : Kind}
+    {u : Bool} (h : Encodes N S Te cl Γ e e' k u) : Encodes N S' Te cl Γ e e' k u := by
+  obtain ⟨_, _, _, rfl, hX⟩ := hS; exact h.move hX
+
+theorem ArgTy.grow (hS : S.Grows S') {t : Ty} {k : Kind} (h : ArgTy S N Te t k) :
+    ArgTy S' N Te t k := by
+  obtain ⟨_, _, _, rfl, hX⟩ := hS; exact h.move hX
 
 end
 

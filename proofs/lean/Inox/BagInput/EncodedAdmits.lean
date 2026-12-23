@@ -84,7 +84,7 @@ theorem encOracle_admitsCtx (hO : O.Sound) (hT : O.Answered) (hR : O.Respects) (
         (fun vs vs' => Rel (encOracle O Ps P N R E T0 Ko S0 G L) P N R E T0 Ko S0 (.tuple ks) (.TupleV vs)
           (.TupleV vs'))
         (Rel (encOracle O Ps P N R E T0 Ko S0 G L) P N R E T0 Ko S0 k) f f')
-    {S : CSig} (hS : S.sig = S0) {Te : Types} {g : List (Id × Kind) → Expr → Kind}
+    {S : CSig} (hS : S.sig.Grows S0) {Te : Types} {g : List (Id × Kind) → Expr → Kind}
     {lams : List (List Param × Expr)} {es : List LamEntry} (hc : capLamsCheck Ps N S Te g lams G es = true)
     (hG : ∀ T k, (T, k) ∈ G → ∀ ts u, encTy N T = .FunctionType ts u → (∀ t ∈ ts, intOrBool t = true) →
       intOrBool u = true → T = .FunctionType ts u ∧ k = .fn (ts.map ibKind) (ibKind u))
@@ -102,14 +102,13 @@ theorem encOracle_admitsCtx (hO : O.Sound) (hT : O.Answered) (hR : O.Respects) (
     (hP : ∀ ps b ctx, (ps, b, ctx) ∈ es → ∀ t vs, (¬ ∃ T k, (T, k) ∈ G ∧ t = encTy N T) →
       O.admits P t (.ClosureV ps b (.Env [] vs)) = true) :
     AdmitsCtx (encOracle O Ps P N R E T0 Ko S0 G L) P es := by
-  subst hS
   have hO1 := encOracle_sound (Ps := Ps) (P := P) (N := N) (R := R) (E := E) (T0 := T0) (Ko := Ko)
-    (S := S.sig) (G := G) (L := L) hO hT hR hne
+    (S := S0) (G := G) (L := L) hO hT hR hne
   have hT1 := encOracle_answered (Ps := Ps) (P := P) (N := N) (R := R) (E := E) (T0 := T0) (Ko := Ko)
-    (S := S.sig) (G := G) (L := L) hO hT hR hne
+    (S := S0) (G := G) (L := L) hO hT hR hne
   have hrel := rel_oracle (encOracle_same (Ps := Ps) (P := P) (N := N) (R := R) (E := E) (T0 := T0)
-    (Ko := Ko) (S := S.sig) (G := G) (L := L) hO) (P := P) (N := N) (R := R) (E := E) (T0 := T0) (Ko := Ko)
-    (S := S.sig)
+    (Ko := Ko) (S := S0) (G := G) (L := L) hO) (P := P) (N := N) (R := R) (E := E) (T0 := T0) (Ko := Ko)
+    (S := S0)
   intro ps' b' ctx hmem vs Ts U hps hU hct herA hadmis h1 h2
   have hte : erase_all (param_types ps') = param_types ps' := erase_all_ib' hps
   have hTs : erase_all Ts = param_types ps' := herA.symm.trans hte
@@ -120,8 +119,8 @@ theorem encOracle_admitsCtx (hO : O.Sound) (hT : O.Answered) (hR : O.Respects) (
   · obtain ⟨T, k, hTk, heT⟩ := hGt
     obtain ⟨rfl, rfl⟩ := hG T k hTk _ _ (heT.symm.trans hfe) hps hU
     obtain ⟨ps, b, hl, hpt, hty, hwf, henc, hcap⟩ :=
-      capLamsCheck_sound (O := encOracle O Ps P N R E T0 Ko S.sig G L) (Ps := Ps) (P := P) (R := R) (E := E)
-        (T0 := T0) (Ko := Ko) hO1 hT1 hc hmem hps hU hTk
+      capLamsCheck_sound (O := encOracle O Ps P N R E T0 Ko S0 G L) (Ps := Ps) (P := P) (R := R) (E := E)
+        (T0 := T0) (Ko := Ko) hO1 hT1 hS hc hmem hps hU hTk
     have hcap := hcap hA vs hct
     have hef : erase (Ty.FunctionType Ts U) = erase (.FunctionType (param_types ps') (Inox.Joined.baseTy U)) := by
       rw [hfe]; simp only [erase, hte, erase_ib' hU]
@@ -160,7 +159,7 @@ theorem encOracle_admitsLams (hO : O.Sound) (hT : O.Answered) (hR : O.Respects) 
         (fun vs vs' => Rel (encOracle O Ps P N R E T0 Ko S0 G L) P N R E T0 Ko S0 (.tuple ks) (.TupleV vs)
           (.TupleV vs'))
         (Rel (encOracle O Ps P N R E T0 Ko S0 G L) P N R E T0 Ko S0 k) f f')
-    {S : CSig} (hS : S.sig = S0) {Te : Types} {g : List (Id × Kind) → Expr → Kind}
+    {S : CSig} (hS : S.sig.Grows S0) {Te : Types} {g : List (Id × Kind) → Expr → Kind}
     {lams : List (List Param × Expr)} {es : List LamEntry} (hc : capLamsCheck Ps N S Te g lams G es = true)
     (hG : ∀ T k, (T, k) ∈ G → ∀ ts u, encTy N T = .FunctionType ts u → (∀ t ∈ ts, intOrBool t = true) →
       intOrBool u = true → T = .FunctionType ts u ∧ k = .fn (ts.map ibKind) (ibKind u))

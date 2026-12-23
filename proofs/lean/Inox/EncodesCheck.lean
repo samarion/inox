@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.Encoded
 import Inox.ExprEq
+import Inox.ClosedTyping
 
 /-!
 # The check of the encoding of bags
@@ -43,6 +44,9 @@ structure CSig where
   position. -/
   pctors : List (Id × Id × List (Id × Kind)) := []
   merge : Option (Id × Id) := none
+  /-- The type arguments of the merges of maps, which have no type parameters: where the encoded
+  program interprets the uninterpreted function of merges as the merge. -/
+  mergeAt : List (List Ty) := []
   /-- The functions that the predicates of refined types of quantified parameters may call,
   with their parameters and their bodies, the same on both sides of the encoders. -/
   calls : List (Id × List Id × Expr) := []
@@ -107,6 +111,7 @@ def CSig.sig (S : CSig) : Sig where
   funsAt f tps := entryOf S.funsAt f tps
   pctors c := S.pctors.lookup c
   merge := S.merge
+  mergeTys _ tps := S.mergeAt.any (tysEq tps)
   calls f := S.calls.lookup f
   invs s := S.invs.lookup s
   totalFns := S.totalFns
@@ -1390,6 +1395,16 @@ def primClass : Kind → Inox.Prim.PrimC
   | .prim c => c
   | _ => .real
 
+/-- The type arguments of a merge of maps: two types without type parameters, of `S.mergeAt`. -/
+def mergeTysCheck (S : CSig) (tps : List Ty) : Bool :=
+  tps.length == 2 && Inox.Local.tysGround tps && S.mergeAt.any (tysEq (erase_all tps))
+
+theorem mergeTysCheck_sound {S : CSig} {tps : List Ty} (h : mergeTysCheck S tps = true) :
+    tps.length = 2 ∧ ∀ (O : Oracle), O.Sound → ∀ tys,
+      S.mergeAt.any (tysEq (erase_all (O.resolve_all tys tps))) = true := by
+  simp only [mergeTysCheck, Bool.and_eq_true, beq_iff_eq] at h
+  exact ⟨h.1.1, fun O hO tys => by rw [Inox.Local.resolve_all_ground hO tys h.1.2]; exact h.2⟩
+
 set_option maxHeartbeats 8000000 in
 /-- Whether `e'` is what the encoder of bags makes of `e`, an expression of the kind `k`.
 `g` gives the kinds of subexpressions where the check needs one: the check holds for any `g`,
@@ -1662,8 +1677,13 @@ def encodesCheck (N : Names) (S : CSig) (Te : Types) (g : List (Id × Kind) → 
     cmpCheck S k u && encodesCheck N S Te g cl Γ a a' (.set k) u && encodesCheck N S Te g cl Γ b b' (.set k) u
   | cl, Γ, .SetDifference a b, .SetDifference a' b', .set k, u =>
     cmpCheck S k u && encodesCheck N S Te g cl Γ a a' (.set k) u && encodesCheck N S Te g cl Γ b b' (.set k) u
-  | cl, Γ, .MapMerge m a b, .FunctionInvocation f _ [m', a', b'], .map kk kv, u =>
-    !u && (match S.merge with | some (f0, _) => f == f0 | none => false) && encodesCheck N S Te g cl Γ m m' (.set kk) false &&
+  | cl, Γ, .MapMerge m a b, .FunctionInvocation f tps [m', a', b'], .map kk kv, u =>
+    !u && (match S.merge with | some (f0, _) => f == f0 | none => false) &&
+      mergeTysCheck S tps && encodesCheck N S Te g cl Γ m m' (.set kk) false &&
+      encodesCheck N S Te g cl Γ a a' (.map kk kv) false &&
+      encodesCheck N S Te g cl Γ b b' (.map kk kv) false
+  | cl, Γ, .MapMerge m a b, .MapMerge m' a' b', .map kk kv, u =>
+    !u && encodesCheck N S Te g cl Γ m m' (.set kk) false &&
       encodesCheck N S Te g cl Γ a a' (.map kk kv) false &&
       encodesCheck N S Te g cl Γ b b' (.map kk kv) false
   | cl, Γ, .FiniteMap [] d kt vt, .FiniteMap [] d' kt' vt', .map _kk kv, u =>
@@ -2156,15 +2176,22 @@ theorem encodesCheck_sound {N : Names} {S : CSig} {Te : Types}
     exact .setDiff hu (iha h.1.2) (ihb h.2)
   · next ihm iha ihb =>
     simp only [Bool.and_eq_true] at h
-    obtain ⟨⟨⟨⟨hu, h0⟩, hm⟩, ha⟩, hb⟩ := h
+    obtain ⟨⟨⟨⟨⟨hu, h0⟩, ht⟩, hm⟩, ha⟩, hb⟩ := h
     simp only [Bool.not_eq_true'] at hu
     subst hu
+    obtain ⟨hl, ht⟩ := mergeTysCheck_sound ht
     split at h0
     · next f0 g hS =>
       simp only [beq_iff_eq] at h0
       subst h0
-      exact .mapMerge hS (ihm hm) (iha ha) (ihb hb)
+      exact .mapMerge hS hl (fun O hO _ _ tys' _ => ht O hO tys') (ihm hm) (iha ha) (ihb hb)
     · cases h0
+  · next ihm iha ihb =>
+    simp only [Bool.and_eq_true] at h
+    obtain ⟨⟨⟨hu, hm⟩, ha⟩, hb⟩ := h
+    simp only [Bool.not_eq_true'] at hu
+    subst hu
+    exact .mapMergeOp (ihm hm) (iha ha) (ihb hb)
   · next ihd =>
     simp only [Bool.and_eq_true] at h
     obtain ⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩ := h

@@ -46,7 +46,8 @@ section
 variable {O : Oracle} {L : BagLink} {C : Coverage} {R0 Re : InputRead}
 
 theorem fnsForward_of (hO : O.Sound) (hTW : O.TypingWF R0.program) (hok : C.Ok)
-    (h : coverCheck L C R0 Re = true) (hc : sigOfCheck C = true) (hfc : fnsForwardCheck C = true)
+    (h : coverCheck L C R0 Re = true) (hi : Re.interps = mergeInterps C.plain.sig Re)
+    (hc : sigOfCheck C = true) (hfc : fnsForwardCheck C = true)
     {Ls : List LambdaEntry}
     {QL : List Param → Expr → List Param → List TypeBinding → List Param → Expr → List TypeBinding → Prop}
     (hQ : ∀ gt, instances_ok R0.program gt gt = true → AdmHooks O C R0 Re Ls QL gt)
@@ -65,8 +66,7 @@ theorem fnsForward_of (hO : O.Sound) (hTW : O.TypingWF R0.program) (hok : C.Ok)
         (if R0.total then .TotalFunctions else .PartialFunctions) gt (O.lambdas R0.program)
         (AdmEnc O Re C.names Ls) QL T w) :
     FnsForward O C R0 Re Ls := by
-  obtain ⟨hp, hbl, hfs, hfa, -, -⟩ := sigOfCheck_sound hc
-  have hB := coverCheck_base_sigOf hO hTW.toAnswered hok h hp hbl hfs hfa
+  obtain ⟨-, hB⟩ := coverCheck_sigOf hO hTW.toAnswered hok h hi hc
   intro t k hm he f hf
   have hfk := List.all_eq_true.1 hfc _ hm
   simp only [Bool.and_eq_true] at hfk

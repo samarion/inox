@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 import Inox.ValueEncodes
 import Inox.EncodesCheck
+import Inox.EncodesMove
 
 /-!
 # The encodings of the lambdas of the input, from a check
@@ -94,14 +95,14 @@ theorem lookup_mem_of_eq {x : Id} {k : Kind} : ∀ {Γ : List (Id × Kind)}, Γ.
 /-- The check gives the encodings of the closures of the lambdas of `L` whose type bindings are
 an instantiation that the certificate lists for each entry of the lambda, with encoded entries in
 `Le`, given the relation of the type bindings to their encodings. -/
-theorem lamsCheck_sound {O : Oracle} {N : Names} {S : CSig} {Te : Types} {T0 : Nat → Ty}
+theorem lamsCheck_sound {O : Oracle} {N : Names} {S : CSig} {S0 : Sig} (hS : S.sig.Grows S0) {Te : Types} {T0 : Nat → Ty}
     {g : List (Id × Kind) → Expr → Kind} {K : EncCfg} {P : Program} {gt : List Instance}
     {Le L : List LambdaEntry} {C : List (LambdaEntry × LamCert)}
     (h : lamsCheck N S Te g K P gt Le C = true) {ps : List Param} {b : Expr} {tys : List TypeBinding}
     (hTy : TysAt O N (TeOf Te) T0 tys (encTBs N tys))
     (hin : ∀ ctx, mem_lambda ps b ctx L = true →
       ∃ c, (LambdaEntry.LambdaEntry ps b ctx, c) ∈ C ∧ c.sub = env_subst O tys) :
-    LamEnc O N S.sig T0 K P gt L (QLe N Le) ps b tys := by
+    LamEnc O N S0 T0 K P gt L (QLe N Le) ps b tys := by
   intro ctx ts u hm hpts hty
   obtain ⟨c, hcm, hcs⟩ := hin ctx hm
   simp only [lamsCheck, List.all_eq_true] at h
@@ -116,8 +117,8 @@ theorem lamsCheck_sound {O : Oracle} {N : Names} {S : CSig} {Te : Types} {T0 : N
     rw [hpts]; simp only [kindOf, kindsOf_erase, kindOf_erase]
   rw [hk] at henc
   refine ⟨TeOf Te, c.cl, c.u, fun x => c.ctx.lookup x, c.ps', c.body', encTBs N tys,
-    encodesCheck_sound henc, hTy, fun h => ?_, fun x kx hx _ => ?_, rfl, hle⟩
-  · rw [← kindsOf_erase K ts, ← hpts, kindsOf_erase] at h
+    (encodesCheck_sound henc).grow hS, hTy, fun h => ?_, fun x kx hx _ => ?_, rfl, hle⟩
+  · rw [hS.cmpArgs, ← kindsOf_erase K ts, ← hpts, kindsOf_erase] at h
     rw [kindsOf_erase] at hcmp
     rw [hcmp] at h; cases h
   · have hm' := List.all_eq_true.1 hctx _ (lookup_mem_of_eq hx)

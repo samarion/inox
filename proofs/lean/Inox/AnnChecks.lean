@@ -180,16 +180,10 @@ structure AnnHooks (O : Oracle) (P : Program) (N : Names) (R : Nat → Value →
   closure : ∀ ts u ps b tys vars, D (.FunctionType ts u) →
     value_checks O (Pin fs cs ss is' eqv ft) gt L (.FunctionType ts u)
       (.ClosureV ps b (.Env tys vars)) = true →
-    (pure_expr b = true → ∀ c, ctx_bound c vars = true →
-        captured_typed O (Pin fs cs ss is' eqv ft) gt L c [] vars = true →
-        gapFree N K (.Lambda ps b) = true ∧
-        bagsOk K (Pin fs cs ss is' eqv ft) gt (env_subst O tys) c (.Lambda ps b) = true ∧
-        ∃ Te : Nat → Ty → Prop, TysAt O N Te T0 tys (encTBs N tys) ∧ Fit N S Te K cs ss gt (env_subst O tys) ∧
-        (S.cmpArgs (kindsOf K (erase_all (subst_types (env_subst O tys) (param_types ps)))) = true →
-          ArgTy S N (fun i T => T = T0 i) (erase (O.resolve tys (.TupleType (param_types ps))))
-            (.tuple (kindsOf K (erase_all (subst_types (env_subst O tys) (param_types ps))))))) ∧
+    PureEnc O N S T0 K cs ss (Pin fs cs ss is' eqv ft) gt L u ps b tys vars ∧
       LamEnc O N S T0 K (Pin fs cs ss is' eqv ft) gt L QL ps b tys ∧
-      ∀ c x t, ctx_bound c vars = true → captured_typed O (Pin fs cs ss is' eqv ft) gt L c [] vars = true →
+      ∀ c x t, PureCtx O (Pin fs cs ss is' eqv ft) gt L u ps b tys vars c ∨
+            LamCtx O (Pin fs cs ss is' eqv ft) gt L u ps b tys vars c →
         occurs_free x (.Lambda ps b) = true → ctx_type c x = some t → D (erase t)
 
 private theorem lookup_size : ∀ {vars : List Binding} {x : Id} {a : Value},
@@ -301,8 +295,9 @@ theorem ann_of_checks {D : Ty → Prop}
     | ClosureV ps b env =>
       obtain ⟨tys, vars⟩ := env
       obtain ⟨hpure, hlam, hD'⟩ := hH.closure ts u ps b tys vars hD hc
-      refine .closure ts u ps b tys vars hpure hlam fun c x w t hb hct hf hl hty => ?_
-      refine hrec w ?_ _ (hD' c x t hb hct hf hty)
+      refine .closure ts u ps b tys vars hpure hlam fun c x w t hcc hf hl hty => ?_
+      have hct := hcc.elim (fun h => h.2.2.2.2.1) fun h => h.2.2.2.1
+      refine hrec w ?_ _ (hD' c x t hcc hf hty)
         (captured_typed_lookup hct x w t (by simp [mem_id]) hl hty)
       have := lookup_size hl
       simp only [Value.ClosureV.sizeOf_spec, Env.Env.sizeOf_spec]; omega
@@ -416,16 +411,10 @@ theorem annHooks_noBag
     (hclo : ∀ ts u ps b tys vars, NoBagProp N (.FunctionType ts u) →
       value_checks O (Pin fs cs ss is' eqv ft) gt L (.FunctionType ts u)
         (.ClosureV ps b (.Env tys vars)) = true →
-      (pure_expr b = true → ∀ c, ctx_bound c vars = true →
-          captured_typed O (Pin fs cs ss is' eqv ft) gt L c [] vars = true →
-          gapFree N K (.Lambda ps b) = true ∧
-          bagsOk K (Pin fs cs ss is' eqv ft) gt (env_subst O tys) c (.Lambda ps b) = true ∧
-          ∃ Te : Nat → Ty → Prop, TysAt O N Te T0 tys (encTBs N tys) ∧ Fit N S Te K cs ss gt (env_subst O tys) ∧
-          (S.cmpArgs (kindsOf K (erase_all (subst_types (env_subst O tys) (param_types ps)))) = true →
-            ArgTy S N (fun i T => T = T0 i) (erase (O.resolve tys (.TupleType (param_types ps))))
-              (.tuple (kindsOf K (erase_all (subst_types (env_subst O tys) (param_types ps))))))) ∧
+      PureEnc O N S T0 K cs ss (Pin fs cs ss is' eqv ft) gt L u ps b tys vars ∧
         LamEnc O N S T0 K (Pin fs cs ss is' eqv ft) gt L QL ps b tys ∧
-        ∀ c x t, ctx_bound c vars = true → captured_typed O (Pin fs cs ss is' eqv ft) gt L c [] vars = true →
+        ∀ c x t, PureCtx O (Pin fs cs ss is' eqv ft) gt L u ps b tys vars c ∨
+              LamCtx O (Pin fs cs ss is' eqv ft) gt L u ps b tys vars c →
           occurs_free x (.Lambda ps b) = true → ctx_type c x = some t → NoBagProp N (erase t)) :
     AnnHooks O P N R E T0 Ko S K fs cs ss is' eqv ft gt L Q QL (NoBagProp N) where
   tuple ts h t ht := by

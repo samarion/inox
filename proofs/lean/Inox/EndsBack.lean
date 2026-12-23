@@ -2055,7 +2055,7 @@ theorem stuck_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
           · simp [feval_intA, fevalA, lookup_bind_self] at h4 h2
             omega
         · exact absurd h3 (leaf_ns hB)
-  | @mapMerge cl Γ f g kk kv tps m m' a a' b b' hS hm ha hb ihm iha ihb =>
+  | @mapMerge cl Γ f g kk kv tps m m' a a' b b' hS hl ht hm ha hb ihm iha ihb =>
     intro hcl
     subst hcl
     refine ⟨?_, by intro _ _ _ h; cases h⟩
@@ -2082,7 +2082,7 @@ theorem stuck_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
     · simp only [e2]
     obtain ⟨kt, kt', vt, vt', ys, ys', d2, d2', rfl, rfl, hys, hd2, _⟩ := rel_map_inv hRb
     simp only [e1, e2] at hv' ⊢
-    obtain ⟨A0, B0, x, y, z, q0, q1, q2, hxy, hxz, hyz, h01, h02, h12, hFP, hI⟩ :=
+    obtain ⟨A0, B0, x, y, z, q0, q1, q2, hAB, hxy, hxz, hyz, h01, h02, h12, hFP, hI⟩ :=
       hB.toBaseCore.merge f g hS
     by_cases hpos : ¬ 0 < fuel
     · rw [fcallA, dite_eq_left_of_eq_true (eq_true (by omega))] at hv'
@@ -2100,7 +2100,8 @@ theorem stuck_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
     by_cases hpos2 : ¬ 0 < fuel - 1
     · simp only [fevalA, hargs, show fuel - 1 ≤ 0 by omega, dite_true, reduceCtorEq] at hv'
     replace hpos2 : 0 < fuel - 1 := by omega
-    rw [uninterp_fun (hI _) rfl hargs hpos2 rfl] at hv'
+    rw [uninterp_fun (hI _ (ht O hB.sound T0 _ _ hE.1))
+      (by simp only [env_types, resolve_merge_tys hB.sound hAB hl]) hargs hpos2 rfl] at hv'
     simp only [fevalA, feval_setA, env_vars, lookup_var, h01, h02, h12, dite_true,
       dite_false, Ne.symm h01, Ne.symm h02, Ne.symm h12, set_elems] at hv'
     simp only [set_elems]
@@ -2138,6 +2139,56 @@ theorem stuck_back (hB : Base O Ps P N R E T0 Ko S inv bi eq b1 b2) (hSo : S.Ok)
         · rw [at'] at h; cases h
         · rw [at'] at h; simp only [h]
 
+  | @mapMergeOp cl Γ kk kv m m' a a' b b' hm ha hb ihm iha ihb =>
+    intro hcl
+    subst hcl
+    refine ⟨?_, by intro _ _ _ h; cases h⟩
+    intro env env' hE fuel hfn hv'
+    have Bm := back_of hB hSo hF hasms hA hm hE ((ihm rfl).1 _ _ hE fuel hfn)
+    have Ba := back_of hB hSo hF hasms hA ha hE ((iha rfl).1 _ _ hE fuel hfn)
+    have Bb := back_of hB hSo hF hasms hA hb hE ((ihb rfl).1 _ _ hE fuel hfn)
+    simp only [fevalA, feval_setA] at hv' ⊢
+    rcases Back.cases Bm with ⟨e1, e2⟩ | e1 | ⟨_, e1, e2⟩ | ⟨sv, sv', e1, e2, hRm⟩
+    · simp only [e2]
+    · simp only [e1, reduceCtorEq] at hv'
+    · simp only [e2]
+    obtain ⟨t1, t1', ks, ks', rfl, rfl, hks, _⟩ := rel_set_inv hRm
+    simp only [e1, e2] at hv' ⊢
+    rcases Back.cases Ba with ⟨e1, e2⟩ | e1 | ⟨_, e1, e2⟩ | ⟨mv1, mv1', e1, e2, hRa⟩
+    · simp only [e2]
+    · simp only [e1, reduceCtorEq] at hv'
+    · simp only [e2]
+    obtain ⟨kt1, kt1', vt1, vt1', xs, xs', d1, d1', rfl, rfl, hxs, hd1, _⟩ := rel_map_inv hRa
+    simp only [e1, e2] at hv' ⊢
+    rcases Back.cases Bb with ⟨e1, e2⟩ | e1 | ⟨_, e1, e2⟩ | ⟨mv2, mv2', e1, e2, hRb⟩
+    · simp only [e2]
+    · simp only [e1, reduceCtorEq] at hv'
+    · simp only [e2]
+    obtain ⟨kt, kt', vt, vt', ys, ys', d2, d2', rfl, rfl, hys, hd2, _⟩ := rel_map_inv hRb
+    simp only [e1, e2] at hv' ⊢
+    simp only [set_elems] at hv' ⊢
+    have he := rel_value_eq_agree (T0 := T0) (fuel := fuel) (k := kk) hB.eqs
+    have aw := Inox.SetOps.map_without_agree hB.sound he
+      (R' := fun v' v => Rel O P N R E T0 Ko S kv v v') hks.symm (hys.symm.imp fun _ _ h => h.symm)
+    cases hw' : map_without O P fuel ys' ks' with
+    | OutOfFuel => simp only [hw', reduceCtorEq] at hv'
+    | Stuck =>
+      rw [hw'] at aw
+      rw [show map_without O Ps fuel ys ks = .Stuck from aw]
+    | Ok rest' =>
+      rw [hw'] at aw
+      obtain ⟨rest, hr, hrr⟩ := aw
+      simp only [hw'] at hv'
+      simp only [hr]
+      have at' := Inox.SetOps.map_take_agree hB.sound he
+        (R' := fun v' v => Rel O P N R E T0 Ko S kv v v') hd1 (hxs.symm.imp fun _ _ h => h.symm)
+        hks.symm hrr
+      cases hz' : map_take O P fuel rest' ks' xs' d1' with
+      | OutOfFuel => simp only [hz', reduceCtorEq] at hv'
+      | Ok zs' => simp only [hz', reduceCtorEq] at hv'
+      | Stuck =>
+        rw [hz'] at at'
+        rw [show map_take O Ps fuel rest ks xs d1 = .Stuck from at']
 end
 
 end StuckBack
