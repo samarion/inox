@@ -2,7 +2,7 @@
 import Inox.Joined.CodedValues
 import Inox.Joined.ExtFo
 import Inox.Joined.HasTypeTcv
-import Inox.Joined.TcvOfTyped
+import Inox.Joined.TypedTy
 
 /-!
 # The types that the lowering of a value decides

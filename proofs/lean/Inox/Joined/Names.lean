@@ -6,7 +6,7 @@ import Inox.Joined.Read
 import Inox.Joined.LamTR
 import Inox.Joined.LamInstances
 import Inox.Joined.ClassTypes
-import Inox.Joined.TcvOfTyped
+import Inox.Joined.TypedTy
 import Inox.Joined.DfltFns
 import Inox.Joined.DeepDefs
 import Inox.Lowered.KindLike

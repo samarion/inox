@@ -22,7 +22,7 @@ import Inox.Joined.ScopedTyping
 import Inox.Joined.BodySteps
 import Inox.Joined.PlainSorts
 import Inox.Joined.HasTypeTcv
-import Inox.Joined.TcvOfTyped
+import Inox.Joined.TypedTy
 import Inox.Lowered.PartsLow
 
 namespace Inox.Joined

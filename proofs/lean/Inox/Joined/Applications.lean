@@ -6379,17 +6379,6 @@ theorem codesTruth_link {O : Oracle} (hO : O.Sound) {R : InputRead}
       exact hrr ht vs (argOfs_plainTy hfn hpT (args_of_argT (args_of_has_fn hS
         (cloSorts_spec hψ (cloSorts_ok L R)) hgt hArgs hHas).2)) n r ha
 
-theorem lookup_map_snd {f : Id → Ty → Ty} :
-    ∀ (l : List (Id × Ty)) (x : Id),
-      (l.map fun p => (p.1, f p.1 p.2)).lookup x = (l.lookup x).map (f x)
-  | [], _ => rfl
-  | (y, T) :: l, x => by
-    by_cases h : x = y
-    · subst h; simp
-    · have hb : (x == y) = false := beq_false_of_ne h
-      simp only [List.map_cons, List.lookup, hb]
-      exact lookup_map_snd l x
-
 /-- The value that `bind_all` gives a variable of `ps`, of what holds of the values and the types
 that `f` gives the variables. -/
 theorem bind_lookup_typedF {Q : Value → Ty → Prop} (f : Id → Ty → Ty) (ps : List (Id × Ty))
@@ -13541,6 +13530,8 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
     have hfacts' : ∀ n : Int, ∀ f ∈ R.facts, f.Holds O R.program n (Env.Env [] bs) := by
       intro n f hf
       rcases List.mem_append.mp hf with hf | hf
+      · exact varFacts_hold hO hTW hvsO hbs n f hf
+      rcases List.mem_append.mp hf with hf | hf
       · obtain ⟨p, _, hpf⟩ := List.mem_filterMap.mp hf
         obtain ⟨T, hT, hpf⟩ := Option.bind_eq_some_iff.mp hpf
         split at hpf
@@ -13569,7 +13560,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
       intro e he
       obtain ⟨e0, he0, hfe⟩ := List.mem_map.mp he
       obtain ⟨n1, hn1⟩ := hsol e0 he0
-      have := finalOf_refines hO hTW R e0 _ _ _ (hfacts' n1) hn1
+      have := finalOf_refines hO R hTW e0 _ _ _ (hfacts' n1) hn1
       rwa [hfe] at this
     have hRCw : RefCtors R.funs R.ctors R.sorts (L.sig R).ctors (dataOf r) (L.refinements R)
         (invLowFn R r L0) L.μ := by
