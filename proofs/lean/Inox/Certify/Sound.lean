@@ -394,7 +394,7 @@ theorem certifyTotal_sound_noAsm (sound : LogosSound) (hty : Inox.Extend.LogosTy
     ∀ (is : List Interpretation), InputRead.InterpsTyped noAsmOracle { R with interps := is } →
       ∀ vs, ¬ InputSolution noAsmOracle { R with interps := is } vs :=
   certifyTotal_sound sound hty noAsmOracle_sound noAsmOracle_extCoherent noAsmOracle_respects
-    noAsmOracle_typingWF (fun P _ ht => noAsmOracle_typesDet (by
+    noAsmOracle_typingWF (fun P _ ht => noAsmOracle_typesDetR (by
       obtain ⟨_, _, _, _, _, ft⟩ := P
       cases ft <;> simp_all [Joined.totalFns, progPartial])) h hR
 

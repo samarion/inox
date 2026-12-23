@@ -147,45 +147,55 @@ end Lists
 abbrev ShB (P : Program) (fr : Bool) (bd : Id → Bool) (T : Ty) : Prop :=
   shTy (pSs P) (shSorts (pCs P) (pSs P)) fr bd T = true
 
-/-- Where keys may be free type parameters (`fr`), `σ` replaces no type parameter. -/
-abbrev FreeKeys (fr : Bool) (σ : Id → Option Ty) : Prop := fr = true → ∀ x, σ x = none
+/-- Where keys may be free type parameters (`fr`), `σ` replaces no type parameter and `tenv` binds
+none. -/
+abbrev FreeKeys (fr : Bool) (σ : Id → Option Ty) (tenv : List TypeBinding) : Prop :=
+  fr = true → ∀ x, σ x = none ∧ lookup_type tenv x = none
 
-theorem dsubst_key {fr : Bool} {σ : Id → Option Ty} (hf : FreeKeys fr σ) {T : Ty}
+theorem dsubst_key {fr : Bool} {σ : Id → Option Ty} {tenv : List TypeBinding} (hf : FreeKeys fr σ tenv) {T : Ty}
     (hT : keyTyF fr T = true) : dsubst σ T = T := by
   cases T <;> simp only [keyTyF, keyTy, Bool.false_eq_true, Bool.false_and, Bool.true_and] at hT
-  case TypeParameter x => simp only [dsubst, hf hT x]
+  case TypeParameter x => simp only [dsubst, (hf hT x).1]
   all_goals rfl
 
+/-- The types of keys are of `ShB`, for the type parameters where these may be keys. -/
 theorem keyTyF_true {T : Ty} (h : keyTy T = true) : keyTyF true T = true := by
   cases T <;> simp_all [keyTyF, keyTy]
 
-theorem shB_key {fr : Bool} {T : Ty} (hT : keyTyF fr T = true) : ShB P fr (fun _ => true) T := by
-  replace hT := keyTyF_key hT
-  cases T <;> simp only [keyTy, Bool.false_eq_true] at hT <;> simp [ShB, shTy, shPrim, hT]
+theorem shB_key {fr : Bool} (bd : Id → Bool) {T : Ty} (hT : keyTyF fr T = true) :
+    ShB P fr (fun x => fr || bd x) T := by
+  cases T <;>
+    simp only [keyTyF, keyTy, Bool.false_eq_true, Bool.false_and, Bool.true_and, Bool.and_true] at hT <;>
+    simp [ShB, shTy, shPrim, hT]
 
-/-- `σ` gives each type parameter that `tenv` binds its type, with the type parameters of the
-environment of that type replaced in turn (to depth `k`), which is of `shTy`, and leaves the others
-alone. -/
-def SEn (P : Program) : Nat → (Id → Option Ty) → List TypeBinding → Prop
-  | 0, _, _ => False
-  | k + 1, σ, tenv => (∀ x, lookup_type tenv x = none → σ x = none) ∧
-      ∀ x a t uenv, lookup_type tenv x = some (.TypeBinding a t uenv) →
-        ∃ σ', SEn P k σ' uenv ∧ σ x = some (dsubst σ' t) ∧ ∃ fr bd, FreeKeys fr σ' ∧ ShB P fr bd t
+/-- `σ` gives each type parameter of `bd` that `tenv` binds its type, with the type parameters of
+the environment of that type replaced in turn (to depth `k`), which is of `shTy`, and leaves the
+others of `bd` alone. -/
+def SEn (P : Program) : Nat → (Id → Option Ty) → List TypeBinding → (Id → Bool) → Prop
+  | 0, _, _, _ => False
+  | k + 1, σ, tenv, bd => (∀ x, bd x = true → lookup_type tenv x = none → σ x = none) ∧
+      ∀ x a t uenv, bd x = true → lookup_type tenv x = some (.TypeBinding a t uenv) →
+        ∃ σ' fr bd', SEn P k σ' uenv bd' ∧ σ x = some (dsubst σ' t) ∧ FreeKeys fr σ' uenv ∧ ShB P fr bd' t
 
-theorem sen_nil : SEn P 1 noS [] :=
-  ⟨fun _ _ => rfl, fun _ _ _ _ h => by simp [lookup_type] at h⟩
+theorem sen_nil (bd : Id → Bool) : SEn P 1 noS [] bd :=
+  ⟨fun _ _ _ => rfl, fun _ _ _ _ _ h => by simp [lookup_type] at h⟩
+
+/-- No type parameter of the environment is read. -/
+theorem sen_none (σ : Id → Option Ty) (tenv : List TypeBinding) : SEn P 1 σ tenv (fun _ => false) :=
+  ⟨fun _ h _ => by simp at h, fun _ _ _ _ h _ => by simp at h⟩
 
 /-- Types of `shTy` keep to it where their type parameters are replaced by such types. -/
-theorem sh_dsubst_any {fr : Bool} {bd : Id → Bool} {σ : Id → Option Ty} (hf : FreeKeys fr σ)
-    (hσ : ∀ x U, σ x = some U → ShB P true (fun _ => true) U) {T : Ty}
+theorem sh_dsubst_any {fr : Bool} {bd : Id → Bool} {σ : Id → Option Ty}
+    {tenv : List TypeBinding} (hf : FreeKeys fr σ tenv)
+    (hσ : ∀ x, bd x = true → ∀ U, σ x = some U → ShB P true (fun _ => true) U) {T : Ty}
     (h : ShB P fr bd T) : ShB P true (fun _ => true) (dsubst σ T) := by
   refine shTy_rec (motive := fun T => ShB P true (fun _ => true) (dsubst σ T))
     ?_ ?_ ?_ ?_ ?_ ?_ _ T (Nat.lt_succ_self _) h
   · intro T h; cases T <;> simp_all [shPrim, dsubst, shTy, ShB]
-  · intro x _
+  · intro x hb
     cases hx : σ x with
     | none => simp [dsubst, hx, shTy, ShB]
-    | some U => simpa only [dsubst, hx] using hσ x U hx
+    | some U => simpa only [dsubst, hx] using hσ x hb U hx
   · intro Ts h
     simp only [ShB, dsubst, shTy, shTys_iff]
     intro U hU
@@ -203,24 +213,26 @@ theorem sh_dsubst_any {fr : Bool} {bd : Id → Bool} {σ : Id → Option Ty} (hf
     obtain ⟨T, hT, rfl⟩ := mem_dsubsts hU
     exact h T hT
 
-theorem sen_sh : ∀ (k : Nat) (σ : Id → Option Ty) (tenv : List TypeBinding), SEn P k σ tenv →
-    ∀ x U, σ x = some U → ShB P true (fun _ => true) U
-  | 0, _, _, h => h.elim
-  | k + 1, σ, tenv, ⟨h0, h1⟩ => fun x U hx => by
+theorem sen_sh : ∀ (k : Nat) (σ : Id → Option Ty) (tenv : List TypeBinding) (bd : Id → Bool),
+    SEn P k σ tenv bd → ∀ x, bd x = true → ∀ U, σ x = some U → ShB P true (fun _ => true) U
+  | 0, _, _, _, h => h.elim
+  | k + 1, σ, tenv, _, ⟨h0, h1⟩ => fun x hb U hx => by
     cases hl : lookup_type tenv x with
-    | none => rw [h0 x hl] at hx; cases hx
+    | none => rw [h0 x hb hl] at hx; cases hx
     | some b =>
       obtain ⟨a, t, uenv⟩ := b
-      obtain ⟨σ', hs, he, fr, bd, hf, ht⟩ := h1 x a t uenv hl
+      obtain ⟨σ', fr, bd', hs, he, hf, ht⟩ := h1 x a t uenv hb hl
       rw [he] at hx; cases hx
-      exact sh_dsubst_any hf (sen_sh k σ' uenv hs) ht
+      exact sh_dsubst_any hf (sen_sh k σ' uenv bd' hs) ht
 
-theorem sen_bind {k : Nat} {σ : Id → Option Ty} {tenv : List TypeBinding} (hk : SEn P k σ tenv)
-    (ids : List Id) {Us : List Ty} (hU : ∀ U ∈ Us, ∃ fr bd, FreeKeys fr σ ∧ ShB P fr bd U) :
-    SEn P (k + 1) (bindS σ (bind_types ids Us tenv)) (bind_types ids Us tenv) := by
-  refine ⟨fun x hx => by simp [bindS, hx], fun x a t uenv hl => ?_⟩
+theorem sen_bind {k : Nat} {σ : Id → Option Ty} {tenv : List TypeBinding} {bd : Id → Bool}
+    (hk : SEn P k σ tenv bd) (ids : List Id) {Us : List Ty} {fr : Bool} (hf : FreeKeys fr σ tenv)
+    (hU : ∀ U ∈ Us, ShB P fr bd U)
+    (bd' : Id → Bool) :
+    SEn P (k + 1) (bindS σ (bind_types ids Us tenv)) (bind_types ids Us tenv) bd' := by
+  refine ⟨fun x _ hx => by simp [bindS, hx], fun x a t uenv _ hl => ?_⟩
   obtain ⟨rfl, ht⟩ := lookup_bind_types ids Us hl
-  exact ⟨σ, hk, by simp [bindS, hl], hU t ht⟩
+  exact ⟨σ, fr, bd, hk, by simp [bindS, hl], hf, hU t ht⟩
 
 /-- The substitution of the type parameters bound to types of an environment of `SEn` is that of
 the type parameters bound to the substituted types. -/
@@ -244,19 +256,22 @@ section Resolve
 variable (hO : O.Sound)
 include hO
 
-theorem resolve_key {k : Nat} {σ : Id → Option Ty} {tenv : List TypeBinding}
-    (hS : SEn P (k + 1) σ tenv) {fr : Bool} (hf : FreeKeys fr σ) {T : Ty}
+theorem resolve_key {σ : Id → Option Ty} {tenv : List TypeBinding} {fr : Bool}
+    (hf : FreeKeys fr σ tenv) {T : Ty}
     (hT : keyTyF fr T = true) : O.resolve tenv T = T := by
   cases T <;>
     simp only [keyTyF, keyTy, Bool.false_eq_true, Bool.false_and, Bool.true_and] at hT <;>
     rw [hO.resolve]
-  case TypeParameter x =>
-    cases hl : lookup_type tenv x with
-    | none => simp only [hl]
-    | some b =>
-      obtain ⟨a, t, uenv⟩ := b
-      obtain ⟨σ', -, he, -⟩ := hS.2 x a t uenv hl
-      rw [hf hT x] at he; cases he
+  case TypeParameter x => simp only [(hf hT x).2]
+
+/-- At types of keys, an environment of `SEn` is one for the type parameters where these may be keys. -/
+theorem sen_key {k : Nat} {σ : Id → Option Ty} {tenv : List TypeBinding} {bd : Id → Bool}
+    (hS : SEn P (k + 1) σ tenv bd) {fr : Bool} (hf : FreeKeys fr σ tenv) :
+    SEn P (k + 1) σ tenv (fun x => fr || bd x) := by
+  cases fr with
+  | false => simpa using hS
+  | true =>
+    exact ⟨fun x _ _ => (hf rfl x).1, fun x a t uenv _ hl => by rw [(hf rfl x).2] at hl; cases hl⟩
 
 theorem resolve_all_of {tenv : List TypeBinding} {σ : Id → Option Ty} : ∀ {Ts : List Ty},
     (∀ T ∈ Ts, O.resolve tenv T = dsubst σ T) → O.resolve_all tenv Ts = dsubsts σ Ts
@@ -267,32 +282,32 @@ theorem resolve_all_of {tenv : List TypeBinding} {σ : Id → Option Ty} : ∀ {
     rfl
 
 /-- Resolving a type of `shTy` in an environment of `SEn` substitutes its type parameters. -/
-theorem resolve_sen : ∀ (k : Nat) (σ : Id → Option Ty) (tenv : List TypeBinding), SEn P k σ tenv →
-    ∀ (fr : Bool) (bd : Id → Bool) (T : Ty), FreeKeys fr σ → ShB P fr bd T → O.resolve tenv T = dsubst σ T
-  | 0, _, _, h => h.elim
-  | k + 1, σ, tenv, hS@⟨h0, h1⟩ => fun fr bd T hf hT => by
+theorem resolve_sen : ∀ (k : Nat) (σ : Id → Option Ty) (tenv : List TypeBinding) (bd : Id → Bool),
+    SEn P k σ tenv bd → ∀ (fr : Bool) (T : Ty), FreeKeys fr σ tenv → ShB P fr bd T → O.resolve tenv T = dsubst σ T
+  | 0, _, _, _, h => h.elim
+  | k + 1, σ, tenv, bd, ⟨h0, h1⟩ => fun fr T hf hT => by
     refine shTy_rec (motive := fun T => O.resolve tenv T = dsubst σ T)
       ?_ ?_ ?_ ?_ ?_ ?_ _ T (Nat.lt_succ_self _) hT
     · intro T h
       cases T <;> simp only [shPrim, Bool.false_eq_true] at h <;> rw [hO.resolve] <;> rfl
-    · intro x _
+    · intro x hb
       rw [hO.resolve]
       cases hl : lookup_type tenv x with
-      | none => simp only [dsubst, h0 x hl, hl]
+      | none => simp only [dsubst, h0 x hb hl, hl]
       | some b =>
         obtain ⟨a, t, uenv⟩ := b
-        obtain ⟨σ', hs, he, fr', bd', hf', ht⟩ := h1 x a t uenv hl
+        obtain ⟨σ', fr', bd', hs, he, hf', ht⟩ := h1 x a t uenv hb hl
         simp only [dsubst, he, hl]
-        exact resolve_sen k σ' uenv hs fr' bd' t hf' ht
+        exact resolve_sen k σ' uenv bd' hs fr' t hf' ht
     · intro Ts h
       rw [hO.resolve]
       simp only [dsubst, resolve_all_of hO h]
     · intro T hk
       rw [hO.resolve]
-      simp only [dsubst, resolve_key hO hS hf hk, dsubst_key hf hk]
+      simp only [dsubst, resolve_key hO hf hk, dsubst_key hf hk]
     · intro K V hK hV
       rw [hO.resolve]
-      simp only [dsubst, resolve_key hO hS hf hK, dsubst_key hf hK, hV]
+      simp only [dsubst, resolve_key hO hf hK, dsubst_key hf hK, hV]
     · intro s Ts _ _ h
       rw [hO.resolve]
       simp only [dsubst, resolve_all_of hO h]
@@ -331,7 +346,7 @@ theorem prim_ok (S : Safe) {T : Ty} (hT : shPrim T = true) (env : Env) (v : Valu
 it holds the value is of the type with its type parameters replaced, and holds no closure. -/
 theorem foOk (hO : O.Sound) (S : Safe) : ∀ (n : Nat) (v : Value), sizeOf v < n →
     ∀ (k : Nat) (σ : Id → Option Ty) (tenv : List TypeBinding) (w : List Binding)
-      (fr : Bool) (bd : Id → Bool) (T : Ty), SEn P k σ tenv → FreeKeys fr σ → ShB P fr bd T →
+      (fr : Bool) (bd : Id → Bool) (T : Ty), SEn P k σ tenv bd → FreeKeys fr σ tenv → ShB P fr bd T →
       O.WF (.has_type P (.Env tenv w) v T) ∧
         (O.Det (.has_type P (.Env tenv w) v T) true →
           TCV O P (dsubst σ T) v ∧ noAsmV S v = true) := by
@@ -345,7 +360,7 @@ theorem foOk (hO : O.Sound) (S : Safe) : ∀ (n : Nat) (v : Value), sizeOf v < n
   | succ k ihk =>
   intro σ tenv w fr bd T hS hf hT
   revert σ tenv w hS hf
-  refine shTy_rec (motive := fun T => ShB P fr bd T → ∀ σ tenv w, SEn P (k + 1) σ tenv → FreeKeys fr σ →
+  refine shTy_rec (motive := fun T => ShB P fr bd T → ∀ σ tenv w, SEn P (k + 1) σ tenv bd → FreeKeys fr σ tenv →
       O.WF (.has_type P (.Env tenv w) v T) ∧
         (O.Det (.has_type P (.Env tenv w) v T) true →
           TCV O P (dsubst σ T) v ∧ noAsmV S v = true))
@@ -356,7 +371,7 @@ theorem foOk (hO : O.Sound) (S : Safe) : ∀ (n : Nat) (v : Value), sizeOf v < n
     rw [he]
     exact prim_ok S hp _ v
   · -- type parameters
-    intro x _hx _hT σ tenv w hS hf
+    intro x hx _hT σ tenv w hS hf
     obtain ⟨h0, h1⟩ := hS
     cases hl : lookup_type tenv x with
     | none =>
@@ -365,13 +380,13 @@ theorem foOk (hO : O.Sound) (S : Safe) : ∀ (n : Nat) (v : Value), sizeOf v < n
         rw [Oracle.rhsWith_tparam_none qa hl', Oracle.rhsWith_tparam_none qa' hl'], fun h => ?_⟩
       have := rhs_of_det h
       rw [Oracle.rhsWith_tparam_none _ hl'] at this
-      simp only [dsubst, h0 x hl]
+      simp only [dsubst, h0 x hx hl]
       cases v <;> simp only [Bool.false_eq_true, decide_eq_true_eq] at this
       subst this
       exact ⟨.base (by simp [baseV]), by simp [noAsmV]⟩
     | some b =>
       obtain ⟨a, t, uenv⟩ := b
-      obtain ⟨σ', hs', he, fr', bd', hf', ht⟩ := h1 x a t uenv hl
+      obtain ⟨σ', fr', bd', hs', he, hf', ht⟩ := h1 x a t uenv hx hl
       have hl' : lookup_type (env_types (.Env tenv w)) x = some (.TypeBinding a t uenv) := hl
       obtain ⟨w', i'⟩ := ihk σ' uenv [] fr' bd' t hs' hf' ht
       refine ⟨?_, fun h => ?_⟩
@@ -403,14 +418,14 @@ theorem foOk (hO : O.Sound) (S : Safe) : ∀ (n : Nat) (v : Value), sizeOf v < n
     all_goals exact ok_false fun _ => rfl
   · -- sets
     intro u hk _hT σ tenv w hS hf
-    have hu : ShB P fr (fun _ => true) u := shB_key hk
+    have hu : ShB P fr (fun x => fr || bd x) u := shB_key bd hk
     have hdu : dsubst σ u = u := dsubst_key hf hk
     cases v
     case SetV base xs =>
       simp only [Value.SetV.sizeOf_spec] at hv
       obtain ⟨wa, ia⟩ := all_ok (O := O) (P := P)
         (Q := fun T x => TCV O P (dsubst σ T) x ∧ noAsmV S x = true) (.Env tenv w) u xs
-        fun x hx => ihn x (by have := List.sizeOf_lt_of_mem hx; omega) (k + 1) σ tenv w fr _ u hS hf hu
+        fun x hx => ihn x (by have := List.sizeOf_lt_of_mem hx; omega) (k + 1) σ tenv w fr _ u (sen_key hS hf) hf hu
       refine ⟨Oracle.WF.intro fun qa hqa => by
         simp only [Oracle.rhsWith]; rw [wa.agree hqa Oracle.consistent_detAnswer], fun h => ?_⟩
       have := rhs_of_det h
@@ -418,7 +433,7 @@ theorem foOk (hO : O.Sound) (S : Safe) : ∀ (n : Nat) (v : Value), sizeOf v < n
       obtain ⟨hb, ha, m, hd⟩ := this
       have hx := ia (det_of_wf wa ha)
       simp only [hdu] at hx
-      rw [env_types, resolve_key hO hS hf hk] at hb
+      rw [env_types, resolve_key hO hf hk] at hb
       simp only [dsubst, hdu]
       refine ⟨.set (tcve_iff.2 fun x h => (hx x h).1) ?_, ?_⟩
       · simp only [storedOk, Bool.and_eq_true, decide_eq_true_eq]
@@ -429,7 +444,7 @@ theorem foOk (hO : O.Sound) (S : Safe) : ∀ (n : Nat) (v : Value), sizeOf v < n
   · -- maps
     intro K V hK _ih hT σ tenv w hS hf
     simp only [ShB, shTy, Bool.and_eq_true] at hT
-    have hKs : ShB P fr (fun _ => true) K := shB_key hK
+    have hKs : ShB P fr (fun x => fr || bd x) K := shB_key bd hK
     have hdK : dsubst σ K = K := dsubst_key hf hK
     cases v
     case MapV kt vt xs d =>
@@ -442,7 +457,7 @@ theorem foOk (hO : O.Sound) (S : Safe) : ∀ (n : Nat) (v : Value), sizeOf v < n
       obtain ⟨wd, id⟩ := ihn d (by omega) (k + 1) σ tenv w fr bd V hS hf hT.2
       obtain ⟨wm, im⟩ := map_ok (O := O) (P := P)
         (Q := fun T x => TCV O P (dsubst σ T) x ∧ noAsmV S x = true) (.Env tenv w) K V xs
-        fun a b hm => ⟨ihn a (hsz a b hm).1 (k + 1) σ tenv w fr _ K hS hf hKs,
+        fun a b hm => ⟨ihn a (hsz a b hm).1 (k + 1) σ tenv w fr _ K (sen_key hS hf) hf hKs,
           ihn b (hsz a b hm).2 (k + 1) σ tenv w fr bd V hS hf hT.2⟩
       refine ⟨Oracle.WF.intro fun qa hqa => by
         simp only [Oracle.rhsWith]
@@ -454,8 +469,8 @@ theorem foOk (hO : O.Sound) (S : Safe) : ∀ (n : Nat) (v : Value), sizeOf v < n
       have hdd := id (det_of_wf wd hd)
       have hx := im (det_of_wf wm hm)
       simp only [hdK] at hx
-      rw [env_types, resolve_key hO hS hf hT.1] at hk
-      rw [env_types, resolve_sen hO (k + 1) σ tenv hS fr bd V hf hT.2] at ht
+      rw [env_types, resolve_key hO hf hT.1] at hk
+      rw [env_types, resolve_sen hO (k + 1) σ tenv bd hS fr V hf hT.2] at ht
       simp only [dsubst, hdK]
       refine ⟨.map (tcvm_iff.2 fun a b h => ⟨(hx a b h).1.1, (hx a b h).2.1⟩) hdd.1 ⟨?_, ht⟩, ?_⟩
       · simp only [storedOk, Bool.and_eq_true, decide_eq_true_eq]
@@ -471,12 +486,12 @@ theorem foOk (hO : O.Sound) (S : Safe) : ∀ (n : Nat) (v : Value), sizeOf v < n
     have hTs : ∀ U ∈ Ts, ShB P fr bd U := by
       simp only [ShB, shTy, Bool.and_eq_true, shTys_iff] at hT; exact hT.2
     have hT' : ShB P true (fun _ => true) (dsubst σ (.ADTType s Ts)) :=
-      sh_dsubst_any hf (sen_sh _ _ _ hS) hT
+      sh_dsubst_any hf (sen_sh _ _ _ _ hS) hT
     have hE : erase_all (dsubsts σ Ts) = dsubsts σ Ts := by
       have := sh_erase hT'
       simpa only [dsubst, erase, Ty.ADTType.injEq, true_and] using this
     have hR : erase_all (O.resolve_all tenv Ts) = dsubsts σ Ts := by
-      rw [resolve_all_of hO fun U hU => resolve_sen hO (k + 1) σ tenv hS fr bd U hf (hTs U hU), hE]
+      rw [resolve_all_of hO fun U hU => resolve_sen hO (k + 1) σ tenv bd hS fr U hf (hTs U hU), hE]
     cases v
     case ADTV c tps vs =>
       simp only [Value.ADTV.sizeOf_spec] at hv
@@ -488,7 +503,7 @@ theorem foOk (hO : O.Sound) (S : Safe) : ∀ (n : Nat) (v : Value), sizeOf v < n
         · subst hss
           obtain ⟨s0, tparams, hl, hF, -⟩ := sh_ctor hT hc
           change lookup_sort ss s = _ at hl
-          have hSN := sen_bind hS tparams (Us := Ts) fun U hU => ⟨fr, bd, hf, hTs U hU⟩
+          have hSN := sen_bind hS tparams (Us := Ts) hf (fun U hU => hTs U hU) (tparams.contains ·)
           obtain ⟨wp, ip⟩ := params_ok (O := O) (P := .Program fs0 cs ss is eq ft)
             (Q := fun T x => TCV O (.Program fs0 cs ss is eq ft)
               (dsubst (bindS σ (bind_types tparams Ts tenv)) T) x ∧ noAsmV S x = true) vs fields
@@ -571,17 +586,28 @@ def SameOk (O : Oracle) (P : Program) (T : Ty) : Prop :=
     noAsmV (Sf P) a = true → noAsmV (Sf P) b = true →
     sameR (O.withAnswers qa) P n a b → sameR (O.withAnswers qa') P n a b
 
-theorem knOk_list {Ts : List Ty} (h : ∀ T ∈ Ts, KnOk O P T) (E : List Binding) (vs : List Value) :
-    O.WF (.have_types P (.Env [] E) vs Ts) ∧
-      (O.Det (.have_types P (.Env [] E) vs Ts) true →
+/-- `KnOk` in one environment. -/
+def KnOkAt (O : Oracle) (P : Program) (env : Env) (T : Ty) : Prop :=
+  ∀ v, O.WF (.has_type P env v T) ∧
+    (O.Det (.has_type P env v T) true → TCV O P T v ∧ noAsmV (Sf P) v = true)
+
+theorem knOk_listAt {env : Env} {Ts : List Ty} (h : ∀ T ∈ Ts, KnOkAt O P env T) (vs : List Value) :
+    O.WF (.have_types P env vs Ts) ∧
+      (O.Det (.have_types P env vs Ts) true →
         TCVL O P Ts vs ∧ noAsmVs (Sf P) vs = true) := by
   obtain ⟨w, i⟩ := have_types_ok (O := O) (P := P)
-    (Q := fun T x => TCV O P T x ∧ noAsmV (Sf P) x = true) (.Env [] E) vs Ts
-    fun x _ T hT => h T hT E x
+    (Q := fun T x => TCV O P T x ∧ noAsmV (Sf P) x = true) env vs Ts
+    fun x _ T hT => h T hT x
   refine ⟨w, fun hd => ?_⟩
   have hl := i hd
   exact ⟨tcvl_iff_forall₂.2 (hl.imp fun _ _ h => h.1),
     noAsmVs_iff.2 fun x hx => let ⟨_, _, h⟩ := forall₂_mem_left hl x hx; h.2⟩
+
+theorem knOk_list {Ts : List Ty} (h : ∀ T ∈ Ts, KnOk O P T) (E : List Binding) (vs : List Value) :
+    O.WF (.have_types P (.Env [] E) vs Ts) ∧
+      (O.Det (.have_types P (.Env [] E) vs Ts) true →
+        TCVL O P Ts vs ∧ noAsmVs (Sf P) vs = true) :=
+  knOk_listAt (fun T hT v => h T hT E v) vs
 
 /-- Answers that agree with determination answer a determined question alike. -/
 theorem det_of_consistent {r : Question} (h : O.WF r) {qa : Question → Bool} (hqa : O.Consistent qa)
@@ -642,27 +668,34 @@ theorem sames_transfer {Ts : List Ty} (hs : ∀ T ∈ Ts, SameOk O P T) {qa qa' 
     exact .cons (hs _ (.head _) qa qa' hqa hqa' n _ _ h h' hx.1 hy.1 r)
       (sames_transfer (fun T hT => hs T (.tail _ hT)) hqa hqa' t t' hx.2 hy.2 rs)
 
-/-- The questions of the type of a type-checked closure without assumptions are determined, at a
-type whose parameters and result have determined typings. -/
-theorem fnOk {Ts : List Ty} {U : Ty} (hEr : erase (.FunctionType Ts U) = .FunctionType Ts U)
-    (hTs : ∀ T ∈ Ts, KnOk O P T) (hU : KnOk O P U) (hsTs : ∀ T ∈ Ts, SameOk O P T)
+/-- `fnOk` in any environment where the types resolve to themselves. -/
+theorem fnOkAt {Ts : List Ty} {U : Ty} (hEr : erase (.FunctionType Ts U) = .FunctionType Ts U)
+    {tenv : List TypeBinding} {E : List Binding}
+    (hTs : ∀ T ∈ Ts, KnOk O P T) (hU : KnOk O P U)
+    (hTsE : ∀ T ∈ Ts, KnOkAt O P (.Env tenv E) T) (hUE : KnOkAt O P (.Env tenv E) U) (hR : O.resolve_all tenv Ts = Ts) (hRU : O.resolve tenv U = U)
+    (hsTs : ∀ T ∈ Ts, SameOk O P T)
     (hsU : SameOk O P U) {f : Value} (hft : TCV O P (.FunctionType Ts U) f)
-    (hfn : noAsmV (Sf P) f = true) (E : List Binding) :
-    O.WF (.function_has_type P (.Env [] E) f Ts U) ∧
-      O.WF (.function_terminates P (.Env [] E) f Ts) ∧ O.WF (.congruent P f) := by
+    (hfn : noAsmV (Sf P) f = true) :
+    O.WF (.function_has_type P (.Env tenv E) f Ts U) ∧
+      O.WF (.function_terminates P (.Env tenv E) f Ts) ∧ O.WF (.congruent P f) := by
   have hE := hEr
   simp only [erase, Ty.FunctionType.injEq] at hE
   refine ⟨?_, ?_, ?_⟩
   · refine Oracle.WF.intro fun qa hqa => ?_
     simp only [Oracle.rhsWith]
     rw [decide_eq_decide]
-    simp only [env_types, env_vars, resolve_all_empty hO, resolve_empty hO, hE.1, hE.2]
+    simp only [env_types, env_vars, hR, hRU, hE.1, hE.2]
     refine forall_congr' fun vs => forall_congr' fun fuel => forall_congr' fun r => ?_
     obtain ⟨wh, ih⟩ := knOk_list hTs E vs
-    rw [wh.agree hqa Oracle.consistent_detAnswer, (hU E r).1.agree hqa Oracle.consistent_detAnswer]
+    obtain ⟨whE, ihE⟩ := knOk_listAt hTsE vs
+    rw [wh.agree hqa Oracle.consistent_detAnswer, (hU E r).1.agree hqa Oracle.consistent_detAnswer,
+      whE.agree hqa Oracle.consistent_detAnswer, (hUE r).1.agree hqa Oracle.consistent_detAnswer]
     cases hd : O.detAnswer (.have_types P (.Env [] E) vs Ts) with
-    | false => simp
     | true => rw [apply_eq hO hfn (ih (det_of_wf wh hd)).2 qa O.detAnswer]
+    | false =>
+      cases hdE : O.detAnswer (.have_types P (.Env tenv E) vs Ts) with
+      | true => rw [apply_eq hO hfn (ihE (det_of_wf whE hdE)).2 qa O.detAnswer]
+      | false => simp
   · refine Oracle.WF.intro fun qa hqa => ?_
     obtain ⟨fs, cs, ss, is, eq, ft⟩ := P
     cases ft
@@ -670,9 +703,9 @@ theorem fnOk {Ts : List Ty} {U : Ty} (hEr : erase (.FunctionType Ts U) = .Functi
     · simp only [Oracle.rhsWith]
       rw [decide_eq_decide]
       refine forall_congr' fun vs => ?_
-      obtain ⟨wh, ih⟩ := knOk_list hTs E vs
+      obtain ⟨wh, ih⟩ := knOk_listAt hTsE vs
       rw [wh.agree hqa Oracle.consistent_detAnswer]
-      cases hd : O.detAnswer (.have_types (.Program fs cs ss is eq .TotalFunctions) (.Env [] E) vs Ts) with
+      cases hd : O.detAnswer (.have_types (.Program fs cs ss is eq .TotalFunctions) (.Env tenv E) vs Ts) with
       | false => simp
       | true =>
         simp only [Bool.not_true, Bool.false_or, decide_eq_true_eq,
@@ -721,10 +754,21 @@ theorem fnOk {Ts : List Ty} {U : Ty} (hEr : erase (.FunctionType Ts U) = .Functi
       (hsame m x y hx hy).1 h⟩, fun ⟨m, x, y, ⟨hx, hy⟩, h⟩ => ⟨m, x, y, ⟨hx, hy⟩,
       (hsame m x y hx hy).2 h⟩⟩)
 
+/-- The questions of the type of a type-checked closure without assumptions are determined, at a
+type whose parameters and result have determined typings. -/
+theorem fnOk {Ts : List Ty} {U : Ty} (hEr : erase (.FunctionType Ts U) = .FunctionType Ts U)
+    (hTs : ∀ T ∈ Ts, KnOk O P T) (hU : KnOk O P U) (hsTs : ∀ T ∈ Ts, SameOk O P T)
+    (hsU : SameOk O P U) {f : Value} (hft : TCV O P (.FunctionType Ts U) f)
+    (hfn : noAsmV (Sf P) f = true) (E : List Binding) :
+    O.WF (.function_has_type P (.Env [] E) f Ts U) ∧
+      O.WF (.function_terminates P (.Env [] E) f Ts) ∧ O.WF (.congruent P f) :=
+  fnOkAt hO hEr hTs hU (fun T hT v => hTs T hT E v) (fun v => hU E v) (resolve_all_empty hO Ts)
+    (resolve_empty hO U) hsTs hsU hft hfn
+
 theorem knOk_fo {T : Ty} (hT : ShB P true (fun _ => true) T) : KnOk O P T := by
   intro E v
-  obtain ⟨w, i⟩ := foOk hO (Sf P) _ v (Nat.lt_succ_self _) 1 noS [] E true _ T sen_nil
-    (fun _ _ => rfl) hT
+  obtain ⟨w, i⟩ := foOk hO (Sf P) _ v (Nat.lt_succ_self _) 1 noS [] E true _ T (sen_nil _)
+    (fun _ _ => ⟨rfl, rfl⟩) hT
   exact ⟨w, fun h => by have := i h; rwa [dsubst_noS] at this⟩
 
 omit hO in
@@ -741,25 +785,36 @@ theorem knOk_tuple {Ts : List Ty} (hTs : ∀ T ∈ Ts, KnOk O P T) : KnOk O P (.
     exact ⟨.tuple t, by simpa only [noAsmV] using n⟩
   all_goals exact ok_false fun _ => rfl
 
-theorem knOk_fn (hA : ∀ t v, O.admits P t v = noAsmV (Sf P) v) {Ts : List Ty} {U : Ty}
-    (hk : Kn P (.FunctionType Ts U)) (hTs : ∀ T ∈ Ts, KnOk O P T ∧ SameOk O P T)
-    (hU : KnOk O P U ∧ SameOk O P U) : KnOk O P (.FunctionType Ts U) := by
-  have hEr := knTy_erase _ hk
-  intro E v
+theorem knOk_fnAt (hA : ∀ t v, O.admits P t v = noAsmV (Sf P) v) {Ts : List Ty} {U : Ty}
+    (hEr : erase (.FunctionType Ts U) = .FunctionType Ts U) {tenv : List TypeBinding}
+    {E : List Binding} (hTs : ∀ T ∈ Ts, KnOk O P T ∧ SameOk O P T)
+    (hU : KnOk O P U ∧ SameOk O P U) (hTsE : ∀ T ∈ Ts, KnOkAt O P (.Env tenv E) T)
+    (hUE : KnOkAt O P (.Env tenv E) U) (hR : O.resolve_all tenv Ts = Ts)
+    (hRU : O.resolve tenv U = U)
+    (hRF : O.resolve tenv (.FunctionType Ts U) = .FunctionType Ts U) :
+    KnOkAt O P (.Env tenv E) (.FunctionType Ts U) := by
+  intro v
   cases v
   case ClosureV ps b e =>
     by_cases hadm : admitted O P (.FunctionType Ts U) (.ClosureV ps b e) = true
     · obtain ⟨ht, hn⟩ := admitted_ok hO hA hEr hadm
-      obtain ⟨w1, w2, w3⟩ := fnOk hO hEr (fun T h => (hTs T h).1) hU.1 (fun T h => (hTs T h).2)
-        hU.2 ht hn E
+      obtain ⟨w1, w2, w3⟩ := fnOkAt hO hEr (fun T h => (hTs T h).1) hU.1 hTsE hUE hR hRU
+        (fun T h => (hTs T h).2) hU.2 ht hn
       refine ⟨Oracle.WF.intro fun qa hqa => by
-        simp only [Oracle.rhsWith, env_types, resolve_empty hO]
+        simp only [Oracle.rhsWith, env_types, hRF]
         rw [w1.agree hqa Oracle.consistent_detAnswer, w2.agree hqa Oracle.consistent_detAnswer,
           w3.agree hqa Oracle.consistent_detAnswer], fun _ => ⟨ht, hn⟩⟩
     · exact ok_false fun qa => by
-        simp only [Oracle.rhsWith, env_types, resolve_empty hO]
+        simp only [Oracle.rhsWith, env_types, hRF]
         simp [hadm]
   all_goals exact ok_false fun _ => rfl
+
+theorem knOk_fn (hA : ∀ t v, O.admits P t v = noAsmV (Sf P) v) {Ts : List Ty} {U : Ty}
+    (hEr : erase (.FunctionType Ts U) = .FunctionType Ts U)
+    (hTs : ∀ T ∈ Ts, KnOk O P T ∧ SameOk O P T)
+    (hU : KnOk O P U ∧ SameOk O P U) : KnOk O P (.FunctionType Ts U) := fun E =>
+  knOk_fnAt hO hA hEr hTs hU (fun T h v => (hTs T h).1 E v) (fun v => hU.1 E v)
+    (resolve_all_empty hO Ts) (resolve_empty hO U) (resolve_empty hO _)
 
 theorem sameOk_fo {T : Ty} (hT : ShB P true (fun _ => true) T) : SameOk O P T := by
   intro qa qa' _ _ n a b ha hb _ _ h
@@ -835,7 +890,7 @@ theorem knOk_sameOk (hA : ∀ t v, O.admits P t v = noAsmV (Sf P) v) :
       have := List.sizeOf_lt_of_mem hT
       knOk_sameOk hA T (hk'.1 T hT)
     have hU := knOk_sameOk hA U hk'.2
-    exact ⟨knOk_fn hO hA hk hTs hU, sameOk_fn hO (fun T h => (hTs T h).1) hU.2⟩
+    exact ⟨knOk_fn hO hA (knTy_erase _ hk) hTs hU, sameOk_fn hO (fun T h => (hTs T h).1) hU.2⟩
   | .TupleType Ts, hk => by
     have hk' := hk
     simp only [Kn, knTy, knTys_iff] at hk'
