@@ -4380,9 +4380,12 @@ function values, that no function of `cg` applies, one for each type without ref
     else acc ++ [("comp$" ++ toString acc.length, T)]) []
 
 /-- The functions that apply the results of the function values of `ψr` and `wa` by their codes
-(`Link.wr`). -/
-def resCodes (R : InputRead) (L : Link) : List (Id × Id) :=
-  (L.ψr.map (·.2) ++ L.wa.map (·.1)).filterMap fun g => match L.appTy R g with
+(`Link.wr`), and those of the function values of the functions of `ψ` that the query calls, where
+`ψr` matches none with them, such as results that the query only applies through a function. -/
+def resCodes (R : InputRead) (r : TermSteps) (L : Link) : List (Id × Id) :=
+  let ψs := (L.ψ.filter fun (x, g) => (L.ψr.lookup x).isNone && (L.fnT.lookup g).isNone &&
+    (freeSigs r).any fun s => s.name == g && (s.ret matches .IntegerType)).map (·.2)
+  (ψs ++ L.ψr.map (·.2) ++ L.wa.map (·.1)).filterMap fun g => match L.appTy R g with
     | some (.FunctionType _ U) =>
       if isFnTy U && (fnRes L.fg U).isNone then (L.codeApp R U).map (g, ·) else none
     | _ => none
@@ -4794,7 +4797,7 @@ def Link.chooseWith (certificate : Sexp) (checked : Checked) (R : InputRead) (r 
       !(Inox.Lowered.paramsEq 1000 m.2.1 ps && exprEq 1000 m.2.2.1 b)) &&
     lrNamed L (y, ps, b)
   let L : Link := { L with lr := L.lr ++ lr }
-  let L : Link := { L with wr := resCodes R L }
+  let L : Link := { L with wr := resCodes R r L }
   -- the graphs that the query doesn't call, of types that the link doesn't lower
   let L : Link := { L with na :=
     ((L.ψ.filter fun (x, g) => !appCheckL R r L x g).map (·.2) ++

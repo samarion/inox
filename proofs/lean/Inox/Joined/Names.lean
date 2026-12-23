@@ -1507,11 +1507,11 @@ theorem sameApp_appTy {L : Link} {R : InputRead} {g x : Id} {T : Ty}
   · cases h
 
 /-- The function that the applications of the results of the applications that call `g`
-call: that which `ψr` matches with the first function value that `ψ` matches with `g`, or, where `ψ`
-has none, that which `wr` gives. -/
+call: that which `ψr` matches with the first function value that `ψ` matches with `g`, or, where
+`ψ` or `ψr` has none, that which `wr` gives. -/
 def Link.resCode (L : Link) (g : Id) : Option Id :=
   match L.ψ.find? (·.2 == g) with
-  | some (x, _) => L.ψr.lookup x
+  | some (x, _) => (L.ψr.lookup x).or (L.wr.lookup g)
   | none => if (L.gt.lookup g).isSome then none else L.wr.lookup g
 
 theorem appTy_cases {L : Link} {R : InputRead} {g : Id} {T : Ty} (h : L.appTy R g = some T) :
@@ -3345,9 +3345,7 @@ def appCheck (R : InputRead) (r : TermSteps) (L : Link) (x g : Id) : Bool :=
       Ts.all (fun T => L.argC R T || fnArg L.fg T || fnArg (L.cg R) T) &&
       SD.all (foData (dataOf r) SD) &&
       (((freeSigs r).any fun s => s.name == g &&
-        (match L.resCode g with
-          | some _ => (s.ret matches .IntegerType)
-          | none => resOk (dataOf r) L.μ L.τ L.τs (L.ds R) R.fo U s.ret) &&
+        L.resTo R r g U s.ret &&
         (match s.params.map Prod.snd with
           | .IntegerType :: Ts' => Ts'.all (qArg SD)
           | _ => false)) ||
