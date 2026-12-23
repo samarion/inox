@@ -19,6 +19,26 @@ that nothing fails (`assumeChecked`), so the statements of those take `truthChec
 Each section says which steps of the simplifier its theorems cover, and under which conditions
 on what Inox makes; the conditions that the simplifier doesn't ensure are the gaps of the
 inventory.
+
+## Gaps
+
+- `merge`: Inox doesn't ensure that the inner quantifier binds no name of the outer one; the
+  check refuses such a step (`merge_accepts` takes the names apart).
+- `unused`, `drop-variables`: Inox drops the parameters of types that `hasInstance` says have
+  values, the check those that `Drop.inhabTy` says have values, which nothing relates. Dropping
+  some parameters needs distinct names and types that don't read the dropped ones (`drop_some`).
+- `prenex`: the check lifts the first quantifier of a conjunction, so it refuses a step where a
+  quantifier that Inox keeps (its types aren't `certifiablyInhabited`) comes before one that it
+  lifts, or one that `Drop.inhab` takes and `certifiablyInhabited` doesn't. Inox freshens every
+  binder of a lifted body (`freshenLocals`); the theorems take bodies that the renaming of the
+  parameters alone makes (`Renamed`), which aren't propositions. Where the result is a connective
+  of Booleans, the check needs operands of Boolean shape (`boolShaped`) or variables with a fact
+  of a primitive type: calls, selections and other variables are refused. Where functions may be
+  partial, the check takes no result that stays a proposition (`Prenex.prenexPart`).
+- `lift-assumptions`: `LiftAsm.liftAsm` takes the assumptions that are a chain at the top of the
+  body of a quantifier that is the body of the assumption (`lift_assumptions`). Inox also lifts
+  them from under connectives, bindings and conditions, where `env.implies` puts the path in
+  front, from the predicate, from lambdas and from deeper quantifiers, and freshens their binders.
 -/
 
 namespace Inox.Steps.AcceptsQuant
@@ -684,6 +704,46 @@ theorem prenex_implies_prop (Fs : List Fact) (x : Id) (T : Ty) (xr : List Param)
     simp only [prenexGo, h1, h2]
     simp [prenexFinish, Accepts.exprEq_self]
   rw [truthCheck_prenex, hc]
+  simp
+
+/-! ## S1: `lift-assumptions`
+
+`FormulaSimplifier.lifted` makes of `assume(p, b)` the assumption of
+`andJoin(predAsms ++ (newPred +: bodyAsms))` on `newBody`, where `SymbolOps.liftAssumptions`
+collects the assumptions of `p` and `b` that read no variable bound inside them, each as
+`env.implies(q)` under the conditions of the path to it, and removes them. It records the step as
+`lift-assumptions` where an assumption comes out of a lambda or a quantifier. It goes into those
+only where Inox assumes that nothing fails and the types of their parameters are
+`certifiablyInhabited`.
+
+`LiftAsm.liftAsm` takes the step where the body is a quantifier whose body is a chain of
+assumptions `q1, ..., qn` on `b`, and `p` has none: the lifted conditions are `q1`,
+`q1 ==> q2`, `(q1 && q2) ==> q3`, ... (`LiftAsm.lifts`), which is what `env.implies` gives with
+the conditions `q1, ..., q(i-1)` of the path. -/
+
+open Inox.Steps.LiftAsm in
+theorem peel_chain (b : Expr) : ∀ qs : List Expr, peel qs.length (asmChain qs b) = some (qs, b)
+  | [] => rfl
+  | q :: qs => by simp [LiftAsm.peel, asmChain, peel_chain b qs]
+
+open Inox.Steps.LiftAsm in
+theorem lifts_length : ∀ (seen qs : List Expr), (lifts seen qs).length = qs.length
+  | _, [] => rfl
+  | seen, q :: qs => by simp [lifts, lifts_length (seen ++ [q]) qs]
+
+open Inox.Steps.LiftAsm in
+/-- S1: the assumptions at the top of the body of a quantifier come out of it, where they read
+none of its parameters, whose types have values, and nothing fails. -/
+theorem lift_assumptions (Fs : List Fact) (p : Expr) (ps : List Param) (qs : List Expr) (b : Expr)
+    (hoff : ∀ q ∈ qs, offX (param_ids ps) q = true) (hin : inhab ps = true) :
+    truthCheck true "lift-assumptions" Fs (.Assume p (.Forall ps (asmChain qs b)))
+      (.Assume (.And (p :: lifts [] qs)) (.Forall ps b)) = true := by
+  have hc : liftAsm Fs (.Assume p (.Forall ps (asmChain qs b)))
+      (.Assume (.And (p :: lifts [] qs)) (.Forall ps b)) = true := by
+    have hq : qs.all (fun q => avoids (param_ids ps) q || offX (param_ids ps) q) = true :=
+      List.all_eq_true.mpr fun q hm => by simp [hoff q hm]
+    simp only [liftAsm, lifts_length, peel_chain, Accepts.exprEq_self, hq, hin, Bool.and_self]
+  rw [truthCheck_liftAssumptions, hc]
   simp
 
 end Inox.Steps.AcceptsQuant
