@@ -332,6 +332,45 @@ theorem ovr_rev_lookup {z : Id} {k' : Kind} : ∀ {xs : List Id} {ks : List Kind
       rw [this] at h
       exact ovr_rev_lookup hl h
 
+/-- The kinds that a list of the distinct variables `qs` and their kinds gives them. -/
+theorem map_lookup_zip : ∀ {qs : List Id} {ks : List Kind}, qs.Nodup → ks.length = qs.length →
+    qs.map (fun x => (qs.zip ks).lookup x) = ks.map some
+  | [], [], _, _ => rfl
+  | q :: qs, k1 :: ks, hq, hks => by
+    simp only [List.length_cons, Nat.add_right_cancel_iff] at hks
+    have hn := List.nodup_cons.1 hq
+    simp only [List.map_cons, List.zip_cons_cons, List.lookup_cons, beq_self_eq_true, List.cons.injEq, true_and]
+    rw [← map_lookup_zip hn.2 hks]
+    refine List.map_congr_left fun z hz => ?_
+    have : (z == q) = false := by
+      rw [beq_eq_false_iff_ne]; rintro rfl; exact hn.1 hz
+    simp [this]
+  | [], _ :: _, _, h | _ :: _, [], _, h => by simp at h
+
+/-- **The encoding of a guarded body with another guard**: where the guard `p` encodes as `p''` in the
+context of the result `y` and of the variables `xs` that bind the parameters `qs`, of the kinds `ks`, the
+guarded body encodes as its encoding with `p''` in place of the encoding of `p`. -/
+theorem encodes_guardSwap {cl u : Bool} {Γ : Id → Option Kind} {ps qs xs : List Id} {ks : List Kind}
+    {y y0 : Id} {b b' p pe p'' : Expr} {k : Kind}
+    (hps : ps.length = qs.length) (hxs : xs.length = qs.length) (hk : qs.map Γ = ks.map some)
+    (hpq : ∀ x ∈ ps, x ∉ qs) (hxq : ∀ x ∈ xs, x ∉ qs) (hy0 : y0 ∉ qs) (hy0x : y0 ∉ xs)
+    (h : Encodes N S Te cl Γ (guardWrap ps qs xs y y0 b p) (guardWrap ps qs xs y y0 b' pe) k u)
+    (hp : Encodes N S Te true (fun x => ((y, k) :: xs.zip ks).lookup x) p p'' .bool false) :
+    Encodes N S Te cl Γ (guardWrap ps qs xs y y0 b p) (guardWrap ps qs xs y y0 b' p'') k false := by
+  obtain ⟨hb, -⟩ := encodes_guardWrap_inv hps hxs hk hpq hxq hy0 hy0x h
+  have hxk : xs.length = ks.length := by
+    rw [hxs]; have := congrArg List.length hk; simpa using this
+  have hp' : Encodes N S Te cl (bindKind (ovr xs.reverse ks.reverse (bindKind Γ y0 k)) y k) p p'' .bool false :=
+    (hp.mono_cl fun _ => rfl).mono_ctx fun z kz hz => by
+      simp only [List.lookup_cons] at hz
+      by_cases e : z = y
+      · subst e; simp at hz; simp [bindKind, hz]
+      · have : (z == y) = false := by simpa using e
+        rw [this] at hz
+        simp only [bindKind, e, ite_false]
+        exact ovr_rev_lookup hxk hz
+  exact encodes_guardWrap hps hxs hk hpq hxq hy0 hy0x hb.unflat hp'
+
 /-- **The encoding of the lambda of a guarded body with another guard**: where the guard `p` encodes as
 `p''` in the context of the result `y` and of the variables `xs` that bind the parameters, the lambda
 of the guarded body encodes as the lambda of its encoding with `p''` in place of the encoding of `p`. -/

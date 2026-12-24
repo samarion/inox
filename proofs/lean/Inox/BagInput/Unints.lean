@@ -142,12 +142,14 @@ variable {O : Oracle} {C : Coverage} {R0 : InputRead}
 
 /-- **What `Funs` assumes of the uninterpreted functions at `sigOf C`**, where the checks hold, the
 interpretations of the input are pure and typed (`InterpsEncodable`), and the encoded program `P`
-interprets the functions as `encInterp`. -/
-theorem unints_sigOf_fit (hFA : FitAll C R0)
+interprets the functions as bodies that the encoding `encInterp` of the body of the input encodes as. -/
+theorem unints_sigOf_fit' (hFA : FitAll C R0)
     (hc : unintsAtCheck C R0 = true)
     (hE : InterpsEncodable C R0) {P : Program}
     (hP : ∀ f ps pts r b', (∃ u ∈ C.sig.unint, u.1 = f) →
-      encInterp C R0 f = some (.Interpretation f [] ps pts r b') → InterpIn f [] ps b' P) :
+      encInterp C R0 f = some (.Interpretation f [] ps pts r b') → ∃ b'', InterpIn f [] ps b'' P ∧
+        ∀ b ks k, Encodes C.names (sigOf C) (teOf C) true (fun x => (ps.zip ks).lookup x) b b' k false →
+          Encodes C.names (sigOf C) (teOf C) true (fun x => (ps.zip ks).lookup x) b b'' k false) :
     UnintsAt C R0.program P (elemsAt C) := by
   intro f is ks k hu
   have hm : (f, is, ks, k) ∈ C.sig.unint := entryAt_mem hu
@@ -172,18 +174,30 @@ theorem unints_sigOf_fit (hFA : FitAll C R0)
         funext x
         rw [interpCtx, ctxKinds_zip, pkinds_kind C _ _ hks]
       rw [hΓ] at he
-      refine ⟨teOf C, ps, b,
-        encLamBody C.names (K_of C) R0.program (interpInsts C R0 T ps b) [] (interpCtx T ps) b, ⟨_, _, hl⟩,
-        hP f ps (encTys C.names (erase_all (paramTysOf T))) (encTy C.names (erase (resTyOf T))) _ ⟨_, hm, rfl⟩ (by simp only [encInterp, hl, hT]), ?_, ?_⟩
+      obtain ⟨b'', hin, htr⟩ := hP f ps (encTys C.names (erase_all (paramTysOf T))) (encTy C.names (erase (resTyOf T)))
+        _ ⟨_, hm, rfl⟩ (by simp only [encInterp, hl, hT])
+      refine ⟨teOf C, ps, b, b'', ⟨_, _, hl⟩, hin, ?_, ?_⟩
       · have hfl' : (sigOf C).flat f [] = false := by
           simpa [sigOf, CSig.sig] using hfl
         rw [hfl']
-        exact he.mono_cl fun _ => rfl
+        exact (htr b ks k he).mono_cl fun _ => rfl
       · intro O hO
         exact ⟨fun i T' h => by rw [Inox.Bridge.resolve_empty hO T']; exact h.1,
           fun i T' h hq => by rw [Inox.Bridge.resolve_empty hO T']; exact h.2 hq⟩
     · cases hck
   · cases hck
+
+
+/-- **What `Funs` assumes of the uninterpreted functions at `sigOf C`**, where the checks hold, the
+interpretations of the input are pure and typed (`InterpsEncodable`), and the encoded program `P`
+interprets the functions as `encInterp`. -/
+theorem unints_sigOf_fit (hFA : FitAll C R0)
+    (hc : unintsAtCheck C R0 = true)
+    (hE : InterpsEncodable C R0) {P : Program}
+    (hP : ∀ f ps pts r b', (∃ u ∈ C.sig.unint, u.1 = f) →
+      encInterp C R0 f = some (.Interpretation f [] ps pts r b') → InterpIn f [] ps b' P) :
+    UnintsAt C R0.program P (elemsAt C) :=
+  unints_sigOf_fit' hFA hc hE fun f ps pts r b' hu he => ⟨b', hP f ps pts r b' hu he, fun _ _ _ h => h⟩
 
 end
 

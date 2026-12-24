@@ -7,6 +7,7 @@ public import Inox.BagInput.ClosureHook
 public import Inox.BagInput.LamChecks
 public import Inox.BagInput.Unints
 public import Inox.BagInput.GuardCheck
+public import Inox.GuardedEncoder
 public import Inox.Joined.Read
 public import Inox.Joined.GtOf
 public import Inox.BagInput.GenericCopies
@@ -108,16 +109,23 @@ theorem lookup_encInterps {C : Coverage} {R0 : InputRead} {f : Id} {i : Interpre
         rw [lookup_interpretation, dite_eq_right fun e => hu e.1.symm]
         exact ih
 
+/-- The body of the interpretation of the uninterpreted function `f` in the input. -/
+noncomputable def inBody (R0 : InputRead) (f : Id) : Expr :=
+  match lookup_interpretation R0.interps f [] with
+  | .Ok (.Interpretation _ _ _ _ _ c) => c
+  | _ => .Error
+
 /-- The interpretation of the uninterpreted function `f` in the encoded input `Re`: the encoding of its
 interpretation in the input, which checks the refinement of the result that `Re` declares where it checks
 the one of the input (`guardedBody`). -/
 noncomputable def encInterpG (C : Coverage) (R0 Re : InputRead) (f : Id) : Option Interpretation :=
   (encInterp C R0 f).map fun
-    | .Interpretation g tps ps pts r b => .Interpretation g tps ps pts r (guardedBody C R0 Re f ps b)
+    | .Interpretation g tps ps pts r b => .Interpretation g tps ps pts r (guardedBody C R0 Re f ps (inBody R0 f) b)
 
 theorem encInterpG_spec {C : Coverage} {R0 Re : InputRead} {f : Id} {i : Interpretation}
     (h : encInterpG C R0 Re f = some i) : ∃ g tps ps pts r b, encInterp C R0 f =
-      some (.Interpretation g tps ps pts r b) ∧ i = .Interpretation g tps ps pts r (guardedBody C R0 Re f ps b) := by
+      some (.Interpretation g tps ps pts r b) ∧
+        i = .Interpretation g tps ps pts r (guardedBody C R0 Re f ps (inBody R0 f) b) := by
   unfold encInterpG at h
   obtain ⟨⟨g, tps, ps, pts, r, b⟩, h1, rfl⟩ := Option.map_eq_some_iff.1 h
   exact ⟨g, tps, ps, pts, r, b, h1, rfl⟩
@@ -415,14 +423,15 @@ theorem encInterp_of {O : Oracle} (hO : O.SoundRest) (hi : Re.interps = allInter
         (fun ctx e T hc he hT => type_of_declared' (declCheck_ctors hdc) hgtd
           (fun x u h => by simp [ctx_type] at h) hc he hT) _ _
         (ctxDeclared_zip hds) hp
-    have hlk : ∀ b'', guardedBody C R0 Re f ps (encLamBody C.names (K_of C) R0.program (interpInsts C R0 T0 ps b) []
+    have hin : inBody R0 f = b := by simp only [inBody, hl]
+    have hlk : ∀ b'', guardedBody C R0 Re f ps b (encLamBody C.names (K_of C) R0.program (interpInsts C R0 T0 ps b) []
         (zip_params ps (erase_all (paramTysOf T0))) b) = b'' →
         lookup_interpretation (progInterps Re.program) f (erase_all []) = .Ok (.Interpretation f [] ps
           (encTys C.names (erase_all (paramTysOf T0))) (encTy C.names (erase (resTyOf T0))) b'') := by
       intro b'' hb''
       show lookup_interpretation Re.interps f [] = _
       rw [hi, allInterps, lookup_interpretation_append]
-      · exact lookup_encInterpsG (by simp only [encInterpG, hen, Option.map_some, hb'']) ⟨_, hu, rfl⟩
+      · exact lookup_encInterpsG (by simp only [encInterpG, hen, Option.map_some, hin, hb'']) ⟨_, hu, rfl⟩
       · rintro g' us' ps' pts' r' b' hm rfl
         rcases List.mem_append.1 hm with hm | hm
         · have := hmc' _ (List.mem_append_left _ hm)
@@ -431,21 +440,27 @@ theorem encInterp_of {O : Oracle} (hO : O.SoundRest) (hi : Re.interps = allInter
           cases e
     have hu1 : encTy C.names (erase (resTyOf T0)) = erase (encTy C.names (erase (resTyOf T0))) := by
       rw [erase_enc, hu']
-    rcases guardedBody_cases C R0 Re f ps (encLamBody C.names (K_of C) R0.program (interpInsts C R0 T0 ps b) []
+    rcases guardedBody_cases C R0 Re f ps b (encLamBody C.names (K_of C) R0.program (interpInsts C R0 T0 ps b) []
         (zip_params ps (erase_all (paramTysOf T0))) b) with hg' | ⟨T', y, B', p', ps0, y0, b0, p0, hc, hT', hr', hs, hg'⟩
     · exact ⟨rfl, f, [], ps, _, _, _, hlk _ hg', ids_fit_enc _ (ids_fit_erase hids), rfl, rfl,
         .inr (.inl ⟨_, zip_params ps (erase_all (paramTysOf T0)), b, _, hgt, hty, hg, rfl, encParams_zip _ _ _,
           hu1, hpe⟩)⟩
-    · obtain ⟨-, T1, T1', y1, B1, B1', p1, p1', ks, k, hT1, hT1', -, hr1', -, -, -, hxs, -, -, -, -, -, hf', -, -, -,
-        -, -, hgt'⟩ := guardCheck_spec hc
+    · obtain ⟨-, T1, T1', y1, B1, B1', p1, p1', ks, k, hT1, hT1', hr1, hr1', -, -, -, hxs, -, -, -, hnb, -, hf', -, -,
+        -, -, -, hgt'⟩ := guardCheck_spec hc
       rw [hT] at hT1; cases hT1
       rw [hT'] at hT1'; cases hT1'
       rw [hr'] at hr1'; cases hr1'
       obtain ⟨-, -, hge2, hty2⟩ := guardTyped_spec hgt'
       obtain ⟨hsh, hq, hl0, hlx, hd0, hdx, hy0, hy0x⟩ := hs
+      have hlen : ps.length = (erase_all (paramTysOf T0)).length := ids_fit_exactly_length (ids_fit_erase hids)
+      obtain ⟨b0', p0', he'⟩ := encLamBody_guardWrap C.names (K_of C) R0.program (interpInsts C R0 T0 ps b) []
+        hl0 hlx (ctx_types_zip hq hlen) hd0 hdx hy0 hy0x (T := erase (resTyOf T0)) (by rw [← hsh]; exact hty) (by
+          rw [hr1]; simp only [erase]; exact hnb)
+      rw [← hsh] at he'
+      replace hg' := hg'.trans (by rw [he', setGuard_guardWrap _ hlx])
       refine ⟨rfl, f, [], ps, _, _, _, hlk _ hg', ids_fit_enc _ (ids_fit_erase hids), rfl, rfl,
         .inr (.inr ⟨_, zip_params ps (erase_all (paramTysOf T0)), b, _, hgt, hty, hg, encParams_zip _ _ _, hu1, hpe,
-          ps0, refParams T', y, y0, b0, p0, p', guardInsts Re p', hsh, rfl, hq, hl0, hlx, hd0, hdx, hy0, hy0x,
+          ps0, refParams T', y, y0, b0', p0', p', guardInsts Re p', he', rfl, hq, hl0, hlx, hd0, hdx, hy0, hy0x,
           fun z hz => ?_, hge2, fun c hc' => ?_⟩)⟩
       · rcases hf' z (fvE_sound _ hz) with e | e
         · exact .inl e

@@ -4,6 +4,7 @@ module
 -- SPDX-License-Identifier: Apache-2.0
 public import Inox.TypedEncoder
 public import Inox.Joined.GuardedBodies
+public import Inox.Joined.GuardedChecks
 import all Inox.Semantics
 
 @[expose] public section
@@ -81,5 +82,22 @@ theorem enc_guardWrap {ctx : List Param} {ps qs xs : List Id} {ts : List Ty} {y 
   simp only [guardBody]
   rw [enc, hU]
   simp only [enc]
+
+/-- **The encoding of a guarded body as the body of a closure** is a guarded body, where the body isn't of a type
+of bags. -/
+theorem encLamBody_guardWrap {ctx : List Param} {ps qs xs : List Id} {ts : List Ty} {y y0 : Id} {b p : Expr}
+    {T : Ty} (hps : ps.length = qs.length) (hxs : xs.length = qs.length)
+    (hk : qs.map (ctx_type ctx) = ts.map some)
+    (hpq : ∀ x ∈ ps, x ∉ qs) (hxq : ∀ x ∈ xs, x ∉ qs) (hy0 : y0 ∉ qs) (hy0x : y0 ∉ xs)
+    (hT : type_of P gt sub ctx (guardWrap ps qs xs y y0 b p) = some T) (hnb : ∀ t, T ≠ .BagType t) :
+    ∃ b' p', encLamBody N K P gt sub ctx (guardWrap ps qs xs y y0 b p) = guardWrap ps qs xs y y0 b' p' := by
+  have he : encLamBody N K P gt sub ctx (guardWrap ps qs xs y y0 b p) =
+      enc N K P gt sub ctx (guardWrap ps qs xs y y0 b p) := by
+    rcases encLamBody_cases N K P gt sub ctx (guardWrap ps qs xs y y0 b p) with h | ⟨t, -, ht, -⟩
+    · exact h
+    · rw [hT] at ht; cases ht; exact absurd rfl (hnb t)
+  obtain ⟨U, hb, -, -⟩ := Inox.Joined.type_of_guardWrap_inv hps hxs hk hpq hxq hy0 hy0x hT
+  rw [he, enc_guardWrap N K P gt sub hps hxs hk hpq hxq hy0 hy0x hb]
+  exact ⟨_, _, rfl⟩
 
 end Inox.Encoded
