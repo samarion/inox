@@ -11,6 +11,7 @@ public import Inox.QEquiv
 public import Inox.Joined.ValueParts
 public import Inox.Countless
 public import Inox.Joined.KeyCheck
+public import Inox.Joined.KeyTy
 import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
@@ -68,6 +69,11 @@ def baseV : Ty → Value → Bool
 /-- The constructors of the program. -/
 def pCs : Program → List Constructor
   | .Program _ cs _ _ _ _ => cs
+
+/-- The maps of the type `T` of the program `P` have keys of types that the program counts as
+infinite (`KeyTy`), so that the semantics compares them by their normal forms. The checkers check
+`foKeys`, which implies it (`keyTy_of_foKeys`). -/
+abbrev FoKeys (P : Program) (T : Ty) : Prop := KeyTy (pCs P) (pSs P) T
 
 /-- The sort `s` has a custom equality. -/
 def sortEq (ss : List ADTSort) (s : Id) : Bool :=
@@ -943,7 +949,7 @@ def CmpStep (cs : List Constructor) (ss : List ADTSort) (S : Ty → Prop) : Ty �
   | .BVType _ _ | .FPType _ _ | .RoundingModeType | .TypeParameter _ | .FunctionType _ _ => True
   | .TupleType Ts => ∀ T ∈ Ts, S T
   | .SetType T => S T
-  | .MapType K W => foTy ss (foSorts cs ss) K = true ∧ foKeys cs ss (.MapType K .UnitType) = true ∧ S W
+  | .MapType K W => foTy ss (foSorts cs ss) K = true ∧ KeyTy cs ss (.MapType K .UnitType) ∧ S W
   | .ADTType s tps => sortEq ss s = false ∧
     ∀ c Fs, ctorTys cs ss s tps c = some Fs → ∀ F ∈ erase_all Fs, S F
   | .RefinementType _ T _ => S T
@@ -952,7 +958,7 @@ def CmpStep (cs : List Constructor) (ss : List ADTSort) (S : Ty → Prop) : Ty �
 /-- Types whose values without closures the semantics always compares with any value of the type,
 by their normal forms: built of scalars and function types by tuples, sets, maps of first-order
 keys and sorts without equalities of their own. The keys of maps are of types that the program
-counts as infinite (`foKeys`), since the semantics compares the maps of finite types of keys key by
+counts as infinite (`KeyTy`), since the semantics compares the maps of finite types of keys key by
 key. The greatest such set of types. -/
 def CmpTy (cs : List Constructor) (ss : List ADTSort) (T : Ty) : Prop :=
   ∃ S : Ty → Prop, S T ∧ ∀ U, S U → CmpStep cs ss S U
@@ -1408,21 +1414,21 @@ inductive TRi (P : Program) :
       TRi P Ws l (.RefinementType x T p) a b
   /-- values of a first-order type with the same normal form up to order: sets and maps that list
   their elements in another order. The keys of its maps are of types that the program counts as
-  infinite (`foKeys`): the semantics compares maps of finite types of keys key by key, whatever
+  infinite (`FoKeys`): the semantics compares maps of finite types of keys key by key, whatever
   their normal forms -/
   | perm {Ws : Oracle → Prop} {l : Leaf} {T : Ty} {a b : Value} (hT : foTy (pSs P) (foSorts (pCs P) (pSs P)) T = true)
-      (hKc : foKeys (pCs P) (pSs P) T = true)
+      (hKc : FoKeys P T)
       (ha : valTy (pCs P) (pSs P) T a = true) (hb : valTy (pCs P) (pSs P) T b = true)
       (h : canonD a = canonD b) : TRi P Ws l T a b
   /-- maps of first-order keys whose entries of each class of keys are related, given their
   defaults: maps that list the entries of different classes in another order, or leave out entries
-  of the value of the default. The keys are compared by their normal forms (`foKeys`). Entries may
+  of the value of the default. The keys are compared by their normal forms (`FoKeys`). Entries may
   be left out only at types of keys that the program counts as infinite (`countless`): the
   semantics compares the maps of a finite type of keys that cover it key by key, whatever their
   defaults, so elsewhere the maps have the same classes of keys -/
   | mapS {Ws : Oracle → Prop} {l : Leaf} {K V k t k' t' : Ty} {xs ys : List MapEntry} {d d' : Value}
       (hK : foTy (pSs P) (foSorts (pCs P) (pSs P)) K = true)
-      (hKc : foKeys (pCs P) (pSs P) K = true)
+      (hKc : FoKeys P K)
       (hcov : countless K = true ∨ ∀ κ, clsE κ xs = [] ↔ clsE κ ys = [])
       (h : ∀ κ, TRCi P Ws l K V d d' (clsE κ xs) (clsE κ ys)) (hd : TRi P Ws l V d d')
       (hok : MapsOk K V k t k' t' xs ys) :
@@ -2087,15 +2093,6 @@ theorem trl_relL {Ts : List Ty} {xs ys : List Value} (h : TRL Ws P Ts xs ys) (j 
 
 /-! ## Types whose related values are the same -/
 
-theorem lookup_ctor_mem' : ∀ {cs : List Constructor} {c : Id} {k : Constructor},
-    lookup_ctor cs c = .Ok k → k ∈ cs
-  | [], _, _, h => by simp [lookup_ctor] at h
-  | .Constructor d s fs :: rest, c, k, h => by
-    simp only [lookup_ctor] at h
-    split at h
-    · cases h; exact .head _
-    · exact .tail _ (lookup_ctor_mem' h)
-
 mutual
 /-- `eqTy` is kept by substituting `eqTy` types for type parameters. -/
 theorem eqTy_tsubst {ss : List ADTSort} {E : List Id} {B : Bool} {σ : Id → Option Ty}
@@ -2178,17 +2175,6 @@ theorem eqTys_map_esubst {ss : List ADTSort} {E : List Id} {B : Bool} {σ : Id �
     simp only [List.all_cons, Bool.and_eq_true] at h
     simp only [List.map_cons, eqTys, Bool.and_eq_true, esubst]
     exact ⟨eqTy_tsubst hσ _ (eqTy_erase h.1), eqTys_map_esubst hσ Ts h.2⟩
-
-/-- The type arguments that a zip of type parameters gives are among `tps`. -/
-theorem lookup_zip_ty_mem : ∀ {tparams : List Id} {tps : List Ty} {x : Id} {u : Ty},
-    (tparams.zip tps).lookup x = some u → u ∈ tps
-  | [], _, _, _, h => by simp at h
-  | _ :: _, [], _, _, h => by simp at h
-  | y :: ys, t :: ts, x, u, h => by
-    simp only [List.zip_cons_cons, List.lookup] at h
-    split at h
-    · cases h; exact .head _
-    · exact .tail _ (lookup_zip_ty_mem h)
 
 theorem eqTys_mem {ss : List ADTSort} {E : List Id} {B : Bool} : ∀ {Ts : List Ty},
     eqTys ss E B Ts = true → ∀ {T}, T ∈ Ts → eqTy ss E B T = true
