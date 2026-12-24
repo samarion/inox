@@ -264,12 +264,348 @@ def withFlips (K : List (SmtTerm × Bool)) : List (SmtTerm × Bool) :=
     | (.eq x y, b) => some (.eq y x, b)
     | _ => none
 
-/-- `t` under the literals `K`, whose table is `m`, with the definitions `σ` in place, up to `n`
-times over. -/
-def redDefs (σ : List (SmtEval.native_String × SmtType × SmtTerm)) (m : LitO)
-    (K : List (SmtTerm × Bool)) : Nat → SmtTerm → SmtTerm
+/-! The definitions in a table: `substSmt` looks each constant of a term up in their list. -/
+
+set_option linter.internalConstructors false in
+/-- `substSmt`, where `f` gives what each constant is replaced by. -/
+@[nospecialize] def substBy (f : SmtEval.native_String → SmtType → SmtTerm) : SmtTerm → SmtTerm
+  | .None => .None
+  | .Boolean x1 => .Boolean x1
+  | .Numeral x1 => .Numeral x1
+  | .Rational x1 => .Rational x1
+  | .String x1 => .String x1
+  | .Binary x1 x2 => .Binary x1 x2
+  | .Apply x1 x2 => .Apply (substBy f x1) (substBy f x2)
+  | .Var x1 x2 => .Var x1 x2
+  | .DtCons x1 x2 x3 => .DtCons x1 x2 x3
+  | .DtSel x1 x2 x3 x4 => .DtSel x1 x2 x3 x4
+  | .DtTester x1 x2 x3 => .DtTester x1 x2 x3
+  | .UConst s T => f s T
+  | .ite x1 x2 x3 => .ite (substBy f x1) (substBy f x2) (substBy f x3)
+  | .not x1 => .not (substBy f x1)
+  | .or x1 x2 => .or (substBy f x1) (substBy f x2)
+  | .and x1 x2 => .and (substBy f x1) (substBy f x2)
+  | .imp x1 x2 => .imp (substBy f x1) (substBy f x2)
+  | .xor x1 x2 => .xor (substBy f x1) (substBy f x2)
+  | .eq x1 x2 => .eq (substBy f x1) (substBy f x2)
+  | ._at_purify x1 => ._at_purify (substBy f x1)
+  | .plus x1 x2 => .plus (substBy f x1) (substBy f x2)
+  | .neg x1 x2 => .neg (substBy f x1) (substBy f x2)
+  | .mult x1 x2 => .mult (substBy f x1) (substBy f x2)
+  | .lt x1 x2 => .lt (substBy f x1) (substBy f x2)
+  | .leq x1 x2 => .leq (substBy f x1) (substBy f x2)
+  | .gt x1 x2 => .gt (substBy f x1) (substBy f x2)
+  | .geq x1 x2 => .geq (substBy f x1) (substBy f x2)
+  | .to_real x1 => .to_real (substBy f x1)
+  | .to_int x1 => .to_int (substBy f x1)
+  | .is_int x1 => .is_int (substBy f x1)
+  | .abs x1 => .abs (substBy f x1)
+  | .uneg x1 => .uneg (substBy f x1)
+  | .div x1 x2 => .div (substBy f x1) (substBy f x2)
+  | .mod x1 x2 => .mod (substBy f x1) (substBy f x2)
+  | .divisible x1 x2 => .divisible (substBy f x1) (substBy f x2)
+  | .int_pow2 x1 => .int_pow2 (substBy f x1)
+  | .int_log2 x1 => .int_log2 (substBy f x1)
+  | .div_total x1 x2 => .div_total (substBy f x1) (substBy f x2)
+  | .mod_total x1 x2 => .mod_total (substBy f x1) (substBy f x2)
+  | .select x1 x2 => .select (substBy f x1) (substBy f x2)
+  | .store x1 x2 x3 => .store (substBy f x1) (substBy f x2) (substBy f x3)
+  | .map_diff x1 x2 => .map_diff (substBy f x1) (substBy f x2)
+  | .concat x1 x2 => .concat (substBy f x1) (substBy f x2)
+  | .extract x1 x2 x3 => .extract (substBy f x1) (substBy f x2) (substBy f x3)
+  | .repeat x1 x2 => .repeat (substBy f x1) (substBy f x2)
+  | .bvnot x1 => .bvnot (substBy f x1)
+  | .bvand x1 x2 => .bvand (substBy f x1) (substBy f x2)
+  | .bvor x1 x2 => .bvor (substBy f x1) (substBy f x2)
+  | .bvnand x1 x2 => .bvnand (substBy f x1) (substBy f x2)
+  | .bvnor x1 x2 => .bvnor (substBy f x1) (substBy f x2)
+  | .bvxor x1 x2 => .bvxor (substBy f x1) (substBy f x2)
+  | .bvxnor x1 x2 => .bvxnor (substBy f x1) (substBy f x2)
+  | .bvcomp x1 x2 => .bvcomp (substBy f x1) (substBy f x2)
+  | .bvneg x1 => .bvneg (substBy f x1)
+  | .bvadd x1 x2 => .bvadd (substBy f x1) (substBy f x2)
+  | .bvmul x1 x2 => .bvmul (substBy f x1) (substBy f x2)
+  | .bvudiv x1 x2 => .bvudiv (substBy f x1) (substBy f x2)
+  | .bvurem x1 x2 => .bvurem (substBy f x1) (substBy f x2)
+  | .bvsub x1 x2 => .bvsub (substBy f x1) (substBy f x2)
+  | .bvsdiv x1 x2 => .bvsdiv (substBy f x1) (substBy f x2)
+  | .bvsrem x1 x2 => .bvsrem (substBy f x1) (substBy f x2)
+  | .bvsmod x1 x2 => .bvsmod (substBy f x1) (substBy f x2)
+  | .bvult x1 x2 => .bvult (substBy f x1) (substBy f x2)
+  | .bvule x1 x2 => .bvule (substBy f x1) (substBy f x2)
+  | .bvugt x1 x2 => .bvugt (substBy f x1) (substBy f x2)
+  | .bvuge x1 x2 => .bvuge (substBy f x1) (substBy f x2)
+  | .bvslt x1 x2 => .bvslt (substBy f x1) (substBy f x2)
+  | .bvsle x1 x2 => .bvsle (substBy f x1) (substBy f x2)
+  | .bvsgt x1 x2 => .bvsgt (substBy f x1) (substBy f x2)
+  | .bvsge x1 x2 => .bvsge (substBy f x1) (substBy f x2)
+  | .bvshl x1 x2 => .bvshl (substBy f x1) (substBy f x2)
+  | .bvlshr x1 x2 => .bvlshr (substBy f x1) (substBy f x2)
+  | .bvashr x1 x2 => .bvashr (substBy f x1) (substBy f x2)
+  | .zero_extend x1 x2 => .zero_extend (substBy f x1) (substBy f x2)
+  | .sign_extend x1 x2 => .sign_extend (substBy f x1) (substBy f x2)
+  | .rotate_left x1 x2 => .rotate_left (substBy f x1) (substBy f x2)
+  | .rotate_right x1 x2 => .rotate_right (substBy f x1) (substBy f x2)
+  | .bvuaddo x1 x2 => .bvuaddo (substBy f x1) (substBy f x2)
+  | .bvnego x1 => .bvnego (substBy f x1)
+  | .bvsaddo x1 x2 => .bvsaddo (substBy f x1) (substBy f x2)
+  | .bvumulo x1 x2 => .bvumulo (substBy f x1) (substBy f x2)
+  | .bvsmulo x1 x2 => .bvsmulo (substBy f x1) (substBy f x2)
+  | .bvusubo x1 x2 => .bvusubo (substBy f x1) (substBy f x2)
+  | .bvssubo x1 x2 => .bvssubo (substBy f x1) (substBy f x2)
+  | .bvsdivo x1 x2 => .bvsdivo (substBy f x1) (substBy f x2)
+  | .seq_empty x1 => .seq_empty x1
+  | .str_len x1 => .str_len (substBy f x1)
+  | .str_concat x1 x2 => .str_concat (substBy f x1) (substBy f x2)
+  | .str_substr x1 x2 x3 => .str_substr (substBy f x1) (substBy f x2) (substBy f x3)
+  | .str_contains x1 x2 => .str_contains (substBy f x1) (substBy f x2)
+  | .str_replace x1 x2 x3 => .str_replace (substBy f x1) (substBy f x2) (substBy f x3)
+  | .str_indexof x1 x2 x3 => .str_indexof (substBy f x1) (substBy f x2) (substBy f x3)
+  | .str_at x1 x2 => .str_at (substBy f x1) (substBy f x2)
+  | .str_prefixof x1 x2 => .str_prefixof (substBy f x1) (substBy f x2)
+  | .str_suffixof x1 x2 => .str_suffixof (substBy f x1) (substBy f x2)
+  | .str_rev x1 => .str_rev (substBy f x1)
+  | .str_update x1 x2 x3 => .str_update (substBy f x1) (substBy f x2) (substBy f x3)
+  | .str_to_lower x1 => .str_to_lower (substBy f x1)
+  | .str_to_upper x1 => .str_to_upper (substBy f x1)
+  | .str_to_code x1 => .str_to_code (substBy f x1)
+  | .str_from_code x1 => .str_from_code (substBy f x1)
+  | .str_is_digit x1 => .str_is_digit (substBy f x1)
+  | .str_to_int x1 => .str_to_int (substBy f x1)
+  | .str_from_int x1 => .str_from_int (substBy f x1)
+  | .str_lt x1 x2 => .str_lt (substBy f x1) (substBy f x2)
+  | .str_leq x1 x2 => .str_leq (substBy f x1) (substBy f x2)
+  | .str_replace_all x1 x2 x3 => .str_replace_all (substBy f x1) (substBy f x2) (substBy f x3)
+  | .str_replace_re x1 x2 x3 => .str_replace_re (substBy f x1) (substBy f x2) (substBy f x3)
+  | .str_replace_re_all x1 x2 x3 =>
+    .str_replace_re_all (substBy f x1) (substBy f x2) (substBy f x3)
+  | .str_indexof_re x1 x2 x3 => .str_indexof_re (substBy f x1) (substBy f x2) (substBy f x3)
+  | .re_allchar => .re_allchar
+  | .re_none => .re_none
+  | .re_all => .re_all
+  | .str_to_re x1 => .str_to_re (substBy f x1)
+  | .re_mult x1 => .re_mult (substBy f x1)
+  | .re_plus x1 => .re_plus (substBy f x1)
+  | .re_exp x1 x2 => .re_exp (substBy f x1) (substBy f x2)
+  | .re_opt x1 => .re_opt (substBy f x1)
+  | .re_comp x1 => .re_comp (substBy f x1)
+  | .re_range x1 x2 => .re_range (substBy f x1) (substBy f x2)
+  | .re_concat x1 x2 => .re_concat (substBy f x1) (substBy f x2)
+  | .re_inter x1 x2 => .re_inter (substBy f x1) (substBy f x2)
+  | .re_union x1 x2 => .re_union (substBy f x1) (substBy f x2)
+  | .re_diff x1 x2 => .re_diff (substBy f x1) (substBy f x2)
+  | .re_loop x1 x2 x3 => .re_loop (substBy f x1) (substBy f x2) (substBy f x3)
+  | .str_in_re x1 x2 => .str_in_re (substBy f x1) (substBy f x2)
+  | .seq_unit x1 => .seq_unit (substBy f x1)
+  | .seq_nth x1 x2 => .seq_nth (substBy f x1) (substBy f x2)
+  | .str_indexof_re_split x1 x2 x3 =>
+    .str_indexof_re_split (substBy f x1) (substBy f x2) (substBy f x3)
+  | .seq_diff x1 x2 => .seq_diff (substBy f x1) (substBy f x2)
+  | ._at_strings_occur_index x1 x2 x3 =>
+    ._at_strings_occur_index (substBy f x1) (substBy f x2) (substBy f x3)
+  | ._at_strings_occur_index_re x1 x2 x3 =>
+    ._at_strings_occur_index_re (substBy f x1) (substBy f x2) (substBy f x3)
+  | .choice x1 x2 x3 => .choice x1 x2 (substBy f x3)
+  | .set_empty x1 => .set_empty x1
+  | .set_singleton x1 => .set_singleton (substBy f x1)
+  | .set_union x1 x2 => .set_union (substBy f x1) (substBy f x2)
+  | .set_inter x1 x2 => .set_inter (substBy f x1) (substBy f x2)
+  | .set_minus x1 x2 => .set_minus (substBy f x1) (substBy f x2)
+  | .set_member x1 x2 => .set_member (substBy f x1) (substBy f x2)
+  | .set_subset x1 x2 => .set_subset (substBy f x1) (substBy f x2)
+  | .qdiv x1 x2 => .qdiv (substBy f x1) (substBy f x2)
+  | .qdiv_total x1 x2 => .qdiv_total (substBy f x1) (substBy f x2)
+  | .«forall» x1 x2 x3 => .«forall» x1 x2 (substBy f x3)
+  | .«exists» x1 x2 x3 => .«exists» x1 x2 (substBy f x3)
+  | .bind x1 x2 x3 x4 => .bind x1 x2 (substBy f x3) (substBy f x4)
+  | .int_to_bv x1 x2 => .int_to_bv (substBy f x1) (substBy f x2)
+  | .ubv_to_int x1 => .ubv_to_int (substBy f x1)
+  | .sbv_to_int x1 => .sbv_to_int (substBy f x1)
+
+theorem substBy_eq (σ : List (SmtEval.native_String × SmtType × SmtTerm)) (t : SmtTerm) :
+    substBy (substConst σ) t = substSmt σ t := by
+  cases t <;> first | rfl | simp only [substBy, substSmt, substBy_eq σ]
+
+set_option linter.internalConstructors false in
+/-- Whether `p` is so of a constant of the term. -/
+@[nospecialize] def touched (p : SmtEval.native_String → SmtType → Bool) : SmtTerm → Bool
+  | .Apply x1 x2 => touched p x1 || touched p x2
+  | .UConst s T => p s T
+  | .ite x1 x2 x3 => touched p x1 || touched p x2 || touched p x3
+  | .not x1 => touched p x1
+  | .or x1 x2 => touched p x1 || touched p x2
+  | .and x1 x2 => touched p x1 || touched p x2
+  | .imp x1 x2 => touched p x1 || touched p x2
+  | .xor x1 x2 => touched p x1 || touched p x2
+  | .eq x1 x2 => touched p x1 || touched p x2
+  | ._at_purify x1 => touched p x1
+  | .plus x1 x2 => touched p x1 || touched p x2
+  | .neg x1 x2 => touched p x1 || touched p x2
+  | .mult x1 x2 => touched p x1 || touched p x2
+  | .lt x1 x2 => touched p x1 || touched p x2
+  | .leq x1 x2 => touched p x1 || touched p x2
+  | .gt x1 x2 => touched p x1 || touched p x2
+  | .geq x1 x2 => touched p x1 || touched p x2
+  | .to_real x1 => touched p x1
+  | .to_int x1 => touched p x1
+  | .is_int x1 => touched p x1
+  | .abs x1 => touched p x1
+  | .uneg x1 => touched p x1
+  | .div x1 x2 => touched p x1 || touched p x2
+  | .mod x1 x2 => touched p x1 || touched p x2
+  | .divisible x1 x2 => touched p x1 || touched p x2
+  | .div_total x1 x2 => touched p x1 || touched p x2
+  | .mod_total x1 x2 => touched p x1 || touched p x2
+  | .select x1 x2 => touched p x1 || touched p x2
+  | .store x1 x2 x3 => touched p x1 || touched p x2 || touched p x3
+  | .map_diff x1 x2 => touched p x1 || touched p x2
+  | .concat x1 x2 => touched p x1 || touched p x2
+  | .extract x1 x2 x3 => touched p x1 || touched p x2 || touched p x3
+  | .repeat x1 x2 => touched p x1 || touched p x2
+  | .bvnot x1 => touched p x1
+  | .bvand x1 x2 => touched p x1 || touched p x2
+  | .bvor x1 x2 => touched p x1 || touched p x2
+  | .bvnand x1 x2 => touched p x1 || touched p x2
+  | .bvnor x1 x2 => touched p x1 || touched p x2
+  | .bvxor x1 x2 => touched p x1 || touched p x2
+  | .bvxnor x1 x2 => touched p x1 || touched p x2
+  | .bvcomp x1 x2 => touched p x1 || touched p x2
+  | .bvneg x1 => touched p x1
+  | .bvadd x1 x2 => touched p x1 || touched p x2
+  | .bvmul x1 x2 => touched p x1 || touched p x2
+  | .bvudiv x1 x2 => touched p x1 || touched p x2
+  | .bvurem x1 x2 => touched p x1 || touched p x2
+  | .bvsub x1 x2 => touched p x1 || touched p x2
+  | .bvsdiv x1 x2 => touched p x1 || touched p x2
+  | .bvsrem x1 x2 => touched p x1 || touched p x2
+  | .bvsmod x1 x2 => touched p x1 || touched p x2
+  | .bvult x1 x2 => touched p x1 || touched p x2
+  | .bvule x1 x2 => touched p x1 || touched p x2
+  | .bvugt x1 x2 => touched p x1 || touched p x2
+  | .bvuge x1 x2 => touched p x1 || touched p x2
+  | .bvslt x1 x2 => touched p x1 || touched p x2
+  | .bvsle x1 x2 => touched p x1 || touched p x2
+  | .bvsgt x1 x2 => touched p x1 || touched p x2
+  | .bvsge x1 x2 => touched p x1 || touched p x2
+  | .bvshl x1 x2 => touched p x1 || touched p x2
+  | .bvlshr x1 x2 => touched p x1 || touched p x2
+  | .bvashr x1 x2 => touched p x1 || touched p x2
+  | .zero_extend x1 x2 => touched p x1 || touched p x2
+  | .sign_extend x1 x2 => touched p x1 || touched p x2
+  | .rotate_left x1 x2 => touched p x1 || touched p x2
+  | .rotate_right x1 x2 => touched p x1 || touched p x2
+  | .bvuaddo x1 x2 => touched p x1 || touched p x2
+  | .bvnego x1 => touched p x1
+  | .bvsaddo x1 x2 => touched p x1 || touched p x2
+  | .bvumulo x1 x2 => touched p x1 || touched p x2
+  | .bvsmulo x1 x2 => touched p x1 || touched p x2
+  | .bvusubo x1 x2 => touched p x1 || touched p x2
+  | .bvssubo x1 x2 => touched p x1 || touched p x2
+  | .bvsdivo x1 x2 => touched p x1 || touched p x2
+  | .str_len x1 => touched p x1
+  | .str_concat x1 x2 => touched p x1 || touched p x2
+  | .str_substr x1 x2 x3 => touched p x1 || touched p x2 || touched p x3
+  | .str_contains x1 x2 => touched p x1 || touched p x2
+  | .str_replace x1 x2 x3 => touched p x1 || touched p x2 || touched p x3
+  | .str_indexof x1 x2 x3 => touched p x1 || touched p x2 || touched p x3
+  | .str_at x1 x2 => touched p x1 || touched p x2
+  | .str_prefixof x1 x2 => touched p x1 || touched p x2
+  | .str_suffixof x1 x2 => touched p x1 || touched p x2
+  | .str_rev x1 => touched p x1
+  | .str_update x1 x2 x3 => touched p x1 || touched p x2 || touched p x3
+  | .str_to_lower x1 => touched p x1
+  | .str_to_upper x1 => touched p x1
+  | .str_to_code x1 => touched p x1
+  | .str_from_code x1 => touched p x1
+  | .str_is_digit x1 => touched p x1
+  | .str_to_int x1 => touched p x1
+  | .str_from_int x1 => touched p x1
+  | .str_lt x1 x2 => touched p x1 || touched p x2
+  | .str_leq x1 x2 => touched p x1 || touched p x2
+  | .str_replace_all x1 x2 x3 => touched p x1 || touched p x2 || touched p x3
+  | .str_replace_re x1 x2 x3 => touched p x1 || touched p x2 || touched p x3
+  | .str_indexof_re x1 x2 x3 => touched p x1 || touched p x2 || touched p x3
+  | .str_to_re x1 => touched p x1
+  | .re_mult x1 => touched p x1
+  | .re_plus x1 => touched p x1
+  | .re_exp x1 x2 => touched p x1 || touched p x2
+  | .re_opt x1 => touched p x1
+  | .re_comp x1 => touched p x1
+  | .re_range x1 x2 => touched p x1 || touched p x2
+  | .re_concat x1 x2 => touched p x1 || touched p x2
+  | .re_inter x1 x2 => touched p x1 || touched p x2
+  | .re_union x1 x2 => touched p x1 || touched p x2
+  | .re_diff x1 x2 => touched p x1 || touched p x2
+  | .re_loop x1 x2 x3 => touched p x1 || touched p x2 || touched p x3
+  | .str_in_re x1 x2 => touched p x1 || touched p x2
+  | .seq_unit x1 => touched p x1
+  | .seq_nth x1 x2 => touched p x1 || touched p x2
+  | .seq_diff x1 x2 => touched p x1 || touched p x2
+  | .choice _ _ x3 => touched p x3
+  | .set_singleton x1 => touched p x1
+  | .set_union x1 x2 => touched p x1 || touched p x2
+  | .set_inter x1 x2 => touched p x1 || touched p x2
+  | .set_minus x1 x2 => touched p x1 || touched p x2
+  | .set_member x1 x2 => touched p x1 || touched p x2
+  | .set_subset x1 x2 => touched p x1 || touched p x2
+  | .qdiv x1 x2 => touched p x1 || touched p x2
+  | .qdiv_total x1 x2 => touched p x1 || touched p x2
+  | .bind _ _ x3 x4 => touched p x3 || touched p x4
+  | .int_to_bv x1 x2 => touched p x1 || touched p x2
+  | .ubv_to_int x1 => touched p x1
+  | .sbv_to_int x1 => touched p x1
+  | _ => false
+
+/-- Definitions of constants, by their names. -/
+abbrev DefTab := Std.HashMap SmtEval.native_String (List (SmtEval.native_String × SmtType × SmtTerm))
+
+/-- The table of the definitions `σ`. -/
+def defTab (σ : List (SmtEval.native_String × SmtType × SmtTerm)) : DefTab :=
+  σ.foldr (fun e m => m.insert e.1 (e :: m.getD e.1 [])) ∅
+
+/-- The first definition of the constant `s` of sort `T` in the table. -/
+def DefTab.find (m : DefTab) (s : SmtEval.native_String) (T : SmtType) :
+    Option (SmtEval.native_String × SmtType × SmtTerm) :=
+  (m.getD s []).find? fun e => e.2.1 == T
+
+theorem defTab_getD (σ : List (SmtEval.native_String × SmtType × SmtTerm)) (s : SmtEval.native_String) :
+    (defTab σ).getD s [] = σ.filter fun e => e.1 == s := by
+  induction σ with
+  | nil => simp [defTab]
+  | cons e σ ih =>
+    rw [List.filter_cons, ← ih]
+    simp only [defTab, List.foldr_cons, Std.HashMap.getD_insert]
+    split
+    · next h => rw [eq_of_beq h]
+    · rfl
+
+theorem defTab_find (σ : List (SmtEval.native_String × SmtType × SmtTerm)) (s : SmtEval.native_String)
+    (T : SmtType) : (defTab σ).find s T = σ.find? fun e => e.1 == s && e.2.1 == T := by
+  rw [DefTab.find, defTab_getD, List.find?_filter]
+  simp only [Bool.decide_and, Bool.decide_eq_true]
+
+/-- What the constant `s` of sort `T` is replaced by: its definition in `m`, or that in `m0`. -/
+def constIn (m m0 : DefTab) (s : SmtEval.native_String) (T : SmtType) : SmtTerm :=
+  match (m.find s T).or (m0.find s T) with
+  | some e => e.2.2
+  | none => .UConst s T
+
+theorem constIn_eq (σ σ0 : List (SmtEval.native_String × SmtType × SmtTerm)) :
+    constIn (defTab σ) (defTab σ0) = substConst (σ ++ σ0) := by
+  funext s T
+  simp only [constIn, substConst, defTab_find, List.find?_append]
+  rfl
+
+/-- `t` under the literals `K`, whose table is `m`, with the definitions of the tables `d` and `d0` in place,
+up to `n` times over or until there is none of them in the term. -/
+def redTab (d d0 : DefTab) (m : LitO) (K : List (SmtTerm × Bool)) : Nat → SmtTerm → SmtTerm
   | 0, t => t
-  | n + 1, t => if noBinder t then redDefs σ m K n (redO m K (substSmt σ t)) else t
+  | n + 1, t =>
+    if noBinder t then
+      if touched (fun s T => (d.find s T).isSome || (d0.find s T).isSome) t then
+        redTab d d0 m K n (redO m K (substBy (constIn d d0) t))
+      else redO m K t
+    else t
 
 /-! ### Congruence
 
@@ -406,7 +742,10 @@ def addRoots (K : List (SmtTerm × Bool)) (q : RootTab × List SmtTerm) : RootTa
 /-- The equalities of the table `R` make the equality `p` have the other value, by symmetry and
 transitivity. -/
 def eqClash (R : RootTab) : SmtTerm × Bool → Bool
-  | (.eq x y, b) => decide (red [] (.eq (rootIn R 64 x) (rootIn R 64 y)) = .Boolean !b)
+  | (.eq x y, b) =>
+    let a := rootIn R 64 x
+    let a' := rootIn R 64 y
+    if smtBEq.beq a a' then !b else decide (red [] (.eq a a') = .Boolean !b)
   | _ => false
 
 /-- Literals, by terms. -/
@@ -430,29 +769,34 @@ structure LeafBase where
   K : List (SmtTerm × Bool)
   m : LitMap
   σ : List (SmtEval.native_String × SmtType × SmtTerm)
+  d : DefTab
   R : RootTab
   eqs : LitsOf
   clash : Bool
 
 /-- `LeafBase` of the values `V` of the nodes of `T`. -/
 def leafBase (T : Refute.Nodes) (V : Refute.Vals) : LeafBase :=
-  let K := withFlips (Refute.litsFrom T #[] V)
-  let R := (addRoots K (∅, [])).1
-  { V, K, m := litMap K, σ := eqBinds K, R, eqs := eqsByRoot R K, clash := K.any (eqClash R) }
+  let L := Refute.litsFrom T #[] V
+  let K := withFlips L
+  let R := (addRoots L (∅, [])).1
+  let σ := eqBinds K
+  { V, K, m := litMap K, σ, d := defTab σ, R, eqs := eqsByRoot R L, clash := L.any (eqClash R) }
 
 /-- The values that `V` gives the nodes of `T` can't all hold, where `B` is of values that hold with
 them: the equalities contradict one another (`eqClash`), or one of the atoms has the other value once
 the constants have in their place what the equalities make them, and the conditionals the branch
 that their conditions choose, or, if `cong`, by congruence (`congClash`), which reads all the values again. Only the literals that `B` doesn't have are read again, and the
 equalities of the terms that these make the same as others. -/
-def leafClash (T : Refute.Nodes) (B : LeafBase) (V : Refute.Vals) (cong : Bool := true) :
-    Bool :=
-  let K := withFlips (Refute.litsFrom T B.V V)
-  let q := addRoots K (B.R, [])
-  B.clash || K.any (eqClash q.1) || q.2.any (fun t => ((B.eqs[t]?).getD []).any (eqClash q.1)) ||
-    (let σ := eqBinds K ++ B.σ
-     !σ.isEmpty && (let m := (LitO.over B.m).ins K
-      (Refute.atomLits T V).any fun p => decide (redDefs σ m (K ++ B.K) 4 p.1 = .Boolean !p.2))) ||
+def leafClash (T : Refute.Nodes) (B : LeafBase) (V : Refute.Vals) (cong : Bool := true) : Bool :=
+  let L := Refute.litsFrom T B.V V
+  let q := addRoots L (B.R, [])
+  B.clash || L.any (eqClash q.1) || q.2.any (fun t => ((B.eqs[t]?).getD []).any (eqClash q.1)) ||
+    (let K := withFlips L
+     let σ := eqBinds K
+     !(σ.isEmpty && B.σ.isEmpty) && (let m := (LitO.over B.m).ins K
+      let d := defTab σ
+      let K := K ++ B.K
+      (Refute.atomLits T V).any fun p => decide (redTab d B.d m K 4 p.1 = .Boolean !p.2))) ||
     cong && congClash T 4 V
 
 /-- `φ` is true where the clauses and the literals of the cache `rc` hold, in the models of the
@@ -462,15 +806,13 @@ accepts `φ`, or that can't hold under any value of the conditions of conditiona
 congruence if `cong`. `Kb` are the literals of the nodes that have a value in `rc`, and `mb` their table. -/
 def refutedBy (eqs : List Equation) (rc : Refute.RCache) (Kb : List (SmtTerm × Bool))
     (mb : LitMap) (φ : SmtTerm) (cong : Bool := true) : Bool :=
-  rc.entails (leafD eqs rc Kb mb φ) leafBase (fun T B V => leafClash T B V cong) φ
+  rc.entails (leafD eqs rc Kb mb φ) leafBase (fun T B V => leafClash T B V false) leafClash cong φ
 
 /-- What `refutedBy` accepts without congruence, it accepts. -/
 theorem refutedBy_mono {eqs : List Equation} {rc : Refute.RCache} {Kb : List (SmtTerm × Bool)}
     {mb : LitMap} {φ : SmtTerm} (cong : Bool) (h : refutedBy eqs rc Kb mb φ false = true) :
     refutedBy eqs rc Kb mb φ cong = true :=
-  Refute.RCache.entails_mono (fun _ _ _ h => by
-    simp only [leafClash, Bool.false_and, Bool.or_false] at h
-    simp only [leafClash, h, Bool.true_or]) h
+  Refute.RCache.entails_mono cong h
 
 /-- The fact `φ` follows from the clauses `C`, in the models of the defining equations `eqs`
 where the literals `K` have their values: no model of the clauses without binders and of `K`
@@ -673,23 +1015,25 @@ theorem eqBinds_sound (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M)
     · exact key (eval_eq_flip (hK _ hp)) h
   · cases h
 
-theorem eval_redDefs (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M)
+theorem eval_redTab (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M)
     {K : List (SmtTerm × Bool)} (hK : KSound M K) {m : LitO} (hm : m.Of K)
-    {σ : List (SmtEval.native_String × SmtType × SmtTerm)}
-    (hσ : ∀ e ∈ σ, (Unreserved e.1 ∧ plainHead e.2.2 = true) ∧
+    {σ σ0 : List (SmtEval.native_String × SmtType × SmtTerm)}
+    (hσ : ∀ e ∈ σ ++ σ0, (Unreserved e.1 ∧ plainHead e.2.2 = true) ∧
       M.values (model_key e.1 e.2.1) = __smtx_model_eval M e.2.2) :
     ∀ (n : Nat) (t : SmtTerm),
-      __smtx_model_eval M (redDefs σ m K n t) = __smtx_model_eval M t
+      __smtx_model_eval M (redTab (defTab σ) (defTab σ0) m K n t) = __smtx_model_eval M t
   | 0, _ => rfl
   | n + 1, t => by
-    unfold redDefs
+    unfold redTab
     split
     · next hnb =>
-      rw [eval_redDefs hty hwf hK hm hσ n, redO_eq hm, eval_red hty hwf hK,
-        eval_subst (fun e he => (hσ e he).1) M _ hnb, setConsts_self]
-      intro e he
-      obtain ⟨e', he', rfl⟩ := List.mem_map.mp he
-      exact (hσ e' he').2
+      split
+      · rw [eval_redTab hty hwf hK hm hσ n, redO_eq hm, eval_red hty hwf hK, constIn_eq, substBy_eq,
+          eval_subst (fun e he => (hσ e he).1) M _ hnb, setConsts_self]
+        intro e he
+        obtain ⟨e', he', rfl⟩ := List.mem_map.mp he
+        exact (hσ e' he').2
+      · rw [redO_eq hm, eval_red hty hwf hK]
     · rfl
 
 /-! ### Congruence -/
@@ -907,6 +1251,13 @@ theorem eqClash_false (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) {R :
   unfold eqClash at he
   split at he
   · next x y b =>
+    dsimp only at he
+    split at he
+    · next hb =>
+      have h1 := congrArg (__smtx_model_eval M) ((smtBEq_iff _ _).mp hb)
+      rw [rootIn_eval hR, rootIn_eval hR] at h1
+      simp only [__smtx_model_eval, h1, Inox.Fresh.eval_eq_self] at hp
+      cases b <;> simp at he hp
     have h1 := eval_red hty hwf (K := []) (fun _ h => nomatch h) (.eq (rootIn R 64 x) (rootIn R 64 y))
     rw [of_decide_eq_true he] at h1
     simp only [__smtx_model_eval, rootIn_eval hR] at h1 hp
@@ -958,20 +1309,22 @@ theorem eqsByRoot_sound {M : SmtModel} (R : RootTab) {K : List (SmtTerm × Bool)
 theorem leafClash_false (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) {T : Refute.Nodes}
     (hT : Refute.Wf T) {V0 V : Refute.Vals} {cong : Bool} (hV0 : Refute.SoundV M T V0)
     (hV : Refute.SoundV M T V) (h : leafClash T (leafBase T V0) V cong = true) : False := by
-  have hK0 := withFlips_sound (Refute.litsFrom_sound hV0 #[])
-  have hK := withFlips_sound (Refute.litsFrom_sound hV V0)
-  have hR0 := addRoots_sound hty hwf _ (∅, []) hK0 (fun t u h => by simp at h)
-  have hR := addRoots_sound hty hwf _ ((leafBase T V0).R, []) hK hR0
+  have hL0 := Refute.litsFrom_sound hV0 #[]
+  have hL := Refute.litsFrom_sound hV V0
+  have hK0 := withFlips_sound hL0
+  have hK := withFlips_sound hL
+  have hR0 := addRoots_sound hty hwf _ (∅, []) hL0 (fun t u h => by simp at h)
+  have hR := addRoots_sound hty hwf _ ((leafBase T V0).R, []) hL hR0
   simp only [leafClash, Bool.or_eq_true, Bool.and_eq_true, List.any_eq_true, decide_eq_true_eq] at h
   rcases h with (((h | ⟨p, hp, h⟩) | ⟨t, -, p, hp, h⟩) | ⟨-, p, hp, he⟩) | h
   rotate_right
   · exact congClash_false hty hwf hT 4 hV h.2
   · obtain ⟨p, hp, h⟩ := List.any_eq_true.mp h
-    exact eqClash_false hty hwf hR0 (hK0 p hp) h
-  · exact eqClash_false hty hwf hR (hK p hp) h
-  · exact eqClash_false hty hwf hR (eqsByRoot_sound _ hK0 t p hp) h
+    exact eqClash_false hty hwf hR0 (hL0 p hp) h
+  · exact eqClash_false hty hwf hR (hL p hp) h
+  · exact eqClash_false hty hwf hR (eqsByRoot_sound _ hL0 t p hp) h
   have hσ := List.forall_mem_append.mpr ⟨eqBinds_sound hty hwf hK, eqBinds_sound hty hwf hK0⟩
-  have h1 := eval_redDefs hty hwf (kSound_append hK hK0) (LitO.ins_of (LitO.over_of _) _) hσ 4 p.1
+  have h1 := eval_redTab hty hwf (kSound_append hK hK0) (LitO.ins_of (LitO.over_of _) _) hσ 4 p.1
   simp only [leafBase] at he
   rw [he, Refute.atomLits_sound hV p hp] at h1
   simp [__smtx_model_eval] at h1
@@ -990,7 +1343,7 @@ theorem entailedBy_sound (hty : LogosTyping) {eqs : List Equation} {M : SmtModel
   · exact Refute.RCache.entails_sound hty hwf hrc (fun hok T V hV hl =>
       verifyD_sound hty hM hwf φ rfl (Refute.litsFrom_sound hV _)
         (Refute.litsFrom_sound (hrc hok).2.1.1 _) (by rwa [leafD_eq] at hl))
-      (fun _ _ _ hT => leafClash_false hty hwf hT) h
+      (fun _ _ _ hT => leafClash_false hty hwf hT) (fun _ _ _ hT => leafClash_false hty hwf hT) h
   · exact (clash_false hty hM hwf (Refute.atomLits_sound (hrc h.1).2.1.1) h.2).elim
 
 end Inox

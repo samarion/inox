@@ -151,8 +151,8 @@ def factEqs (F : List SmtTerm) : List (SmtTerm × SmtTerm) :=
 where they are: the entailment reads the calls of `C` as atoms, and so takes the equality of their
 arguments for one of the calls only from these clauses. -/
 def congrClauses (C F : List SmtTerm) : List SmtTerm :=
-  let apps := (C.flatMap appTerms).eraseDups
-  (factEqs F).flatMap fun (x, y) =>
+  let apps := (C.flatMap appTerms).uniqT
+  (factEqs F).uniqP.flatMap fun (x, y) =>
     if __smtx_typeof x = .Bool ∧ __smtx_typeof y = .Bool then
       apps.filterMap fun t =>
         let c := SmtTerm.imp (.eq x y) (.eq t (swapArg x y t))
