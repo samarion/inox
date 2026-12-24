@@ -328,6 +328,7 @@ theorem allInterps_typed (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
     (hfc : fnsForwardCheck C = true) {n : Nat} (hbl : belowCheck C = true) (how : ownCheck C R0 Re n = true) (hel : elemsCheck C R0 Re n = true)
     {Ls : List LambdaEntry} (hf : FnsForward O C R0 Re Ls) (hEx : ExactAdmits O C R0 Re Ls) {plain : Ty → Prop}
     (hk : VarKeeps (varOracle O C R0 Re Ls) C R0 Re plain)
+    (hY : SortsArg (varOracle O C R0 Re Ls) C R0 Re (argSorts C))
     (hD : SortsPos (varOracle O C R0 Re Ls) C R0 Re F)
     [KeepsAdmitted (varOracle O C R0 Re Ls) Re.program]
     (hck : unintInterpsCheck C F R0 Re = true) (hit : InputRead.InterpsTyped O R0) (hL : C.sig.unint ≠ [] → O.LamsPure R0)
@@ -360,7 +361,7 @@ theorem allInterps_typed (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
         · exact bagBaseCheck_sound (sigOf_extends hfa) hown T T' k hr
         · have he := tyEq_eq h1
           obtain ⟨-, hp, -⟩ := foPos_enc hO hTW hR (hTWF _) hok h hi' hc hU hne htot hsc hbl how hel hf hEx hk
-            htb hcov hD h3 he
+            htb hcov hY hD h3 he
           rw [r0] at hp
           exact .inr (.inr ⟨he, tyEq_eq h2, hp⟩))
       (contractsHold_congr (encOracle_sameAt hO hTW hR hne) hty1 hit.1) hcon
@@ -403,7 +404,7 @@ theorem allInterps_typed (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
         (by rw [param_ids_interpParams]; exact hty)
       rw [param_ids_interpParams, encParams_interpParams] at hr ha
       have hpos := (foPos_enc hO hTW hR (hTWF _) hok h hi' hc hU hne htot hsc hbl how hel hf hEx hk htb hcov
-        hD hfo (by simp only [erase, hts, hw])).2.1
+        hY hD hfo (by simp only [erase, hts, hw])).2.1
       rw [Inox.Bridge.resolve_empty hO1] at hpos
       have hht' := hpos.pair [] [] _ _ ⟨hr.toE, ha⟩ (by rw [hty1]; exact hht)
       simp only [List.zip_nil_right, Inox.Joined.tyAt_nil]

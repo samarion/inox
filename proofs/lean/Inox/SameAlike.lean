@@ -536,11 +536,13 @@ theorem foKinds_append {A : Id → Bool} : ∀ {xs ys : List Kind},
   | k :: xs, ys => by simp only [List.cons_append, foKinds, foKinds_append, Bool.and_assoc]
 
 mutual
-/-- Whether the kinds that a kind of `FnsTy` holds outside of the types of functions, and the kinds of
-the parameters and results of these, have no functions, given the sorts `A` that have none. -/
+/-- Whether the kinds that a kind of `FnsTy` holds outside of the types of functions and of sorts at type
+arguments, and the kinds of the parameters and results of these functions, have no functions, given the sorts
+`A` that have none. The sorts at type arguments are those of `FnsTy.sort`, which say themselves what they hold. -/
 def argFo (A : Id → Bool) : Kind → Bool
   | .fn ks k => argFos A ks && argFo A k
   | .tuple ks => argFos A ks
+  | .app _ _ => true
   | k => foKind A k
 def argFos (A : Id → Bool) : List Kind → Bool
   | [] => true
@@ -612,7 +614,7 @@ theorem argTy_fo {S : Sig} {N : Names} {Te : Nat → Ty → Prop} {A : Id → Bo
 
 /-- The values of a type of `FnsTy` without refinements and those of what the encoder makes of it
 correspond, where the encoded program admits the encodings of the functions of the types that it
-holds, and no others; and the values of the input are the same where their encodings are. The
+holds, and no others, and where those of its sorts do; and the values of the input are the same where their encodings are. The
 encodings of the functions of the input are then congruent (`congr_fwd`), where the kinds of the
 elements that quantifiers range over and of the type parameters of sorts have no functions. -/
 theorem fnTy_alike (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hR : O.Respects)
@@ -629,11 +631,14 @@ theorem fnTy_alike (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hR : O.Respect
     (ha : ∀ ks k f f', Rel O P N R E T0 S (.fn ks k) f f' →
       FnTyping.ApplyAlike O Ps P
         (fun vs vs' => Rel O P N R E T0 S (.tuple ks) (.TupleV vs) (.TupleV vs'))
-        (Rel O P N R E T0 S k) f f') {G : Ty → Kind → Prop} {t : Ty} {k : Kind}
-    (h : FnsTy S N Te (fun A => ∀ i, Te i A → OwnedC O P N R T0 i) G t k)
-    (hp : ∀ t k, FnsTy S N Te (fun A => ∀ i, Te i A → OwnedC O P N R T0 i) G t k → erase t = t →
+        (Rel O P N R E T0 S k) f f') {G : Ty → Kind → Prop} {D : Id → List Ty → Kind → Prop}
+    (hD : ∀ s args k, D s args k → (∀ tys, O.resolve tys (.ADTType s args) = .ADTType s args) ∧
+      EncAlike O Ps P N R E T0 S (.ADTType s args) k ∧ SameTy O Ps P N R E T0 S (.ADTType s args) k)
+    {t : Ty} {k : Kind}
+    (h : FnsTy S N Te (fun A => ∀ i, Te i A → OwnedC O P N R T0 i) G D t k)
+    (hp : ∀ t k, FnsTy S N Te (fun A => ∀ i, Te i A → OwnedC O P N R T0 i) G D t k → erase t = t →
       plain (encTy N (O.resolve tys t)))
-    (hadm : ∀ ts u ks k, FnsTy S N Te (fun A => ∀ i, Te i A → OwnedC O P N R T0 i) G
+    (hadm : ∀ ts u ks k, FnsTy S N Te (fun A => ∀ i, Te i A → OwnedC O P N R T0 i) G D
         (.FunctionType ts u) (.fn ks k) → G (.FunctionType ts u) (.fn ks k) →
       (S.cmpArgs ks = true → ArgTy S N Te (.TupleType ts) (.tuple ks)) →
       erase (.FunctionType ts u) = .FunctionType ts u →
@@ -673,6 +678,10 @@ theorem fnTy_alike (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hR : O.Respect
       exact ⟨v, h1, hr.toE, c _ _ hv⟩
   induction h with
   | base h ho => exact base h ho ht hkf
+  | sort h =>
+    obtain ⟨c, a, sm⟩ := hD _ _ _ h
+    rw [c]
+    exact ⟨ht, a, sm⟩
   | @fn ts u ks k hg hc hts hu iht ihu =>
     have ad := hadm _ _ _ _ (.fn hg hc hts hu) hg hc ht
     simp only [erase, Ty.FunctionType.injEq] at ht

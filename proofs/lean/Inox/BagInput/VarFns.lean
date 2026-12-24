@@ -41,31 +41,33 @@ theorem totalProg_sound {P0 : Program} (h : totalProg P0 = true) :
   cases ft <;> simp_all [totalProg, Inox.AsmConverse.ftOf]
 
 /-- Whether the type `t` of the kind `k` is of `PosTy`, with the types of functions of `G` and the sorts `F` at
-type arguments, where the functions that functions take are of the types `X`, and kinds are of `argFo` for the
-sorts `A`. -/
+type arguments, where the functions that functions take are of the types `X`, with the sorts `Y`, and kinds are of
+`argFo` for the sorts `A`. -/
 def posTyCheck (N : Names) (S : CSig) (T0 : Nat → Ty) (Te : Types) (own : List Nat) (A : Id → Bool)
-    (X G : List (Ty × Kind)) (F : List (Id × List Ty × Kind)) : Ty → Kind → Bool
+    (X : List (Ty × Kind)) (Y : List (Id × List Ty × Kind)) (G : List (Ty × Kind)) (F : List (Id × List Ty × Kind)) :
+    Ty → Kind → Bool
   | t, k =>
-    (fnTyCheck N S T0 Te own X t k && argFo A k) ||
+    (fnTyCheck N S T0 Te own X Y t k && argFo A k) ||
     match t, k with
     | .ADTType s args, k => F.any fun r => r.1 == s && tysEq r.2.1 args && kindEq r.2.2 k
     | .FunctionType ts u, .fn ks k =>
       (G.any fun p => tyEq p.1 (atTy T0 Te (.FunctionType ts u)) && kindEq p.2 (.fn ks k)) &&
-        fnTyCheck N S T0 Te own X (.TupleType ts) (.tuple ks) && argFo A (.tuple ks) &&
-        posTyCheck N S T0 Te own A X G F u k
+        fnTyCheck N S T0 Te own X Y (.TupleType ts) (.tuple ks) && argFo A (.tuple ks) &&
+        posTyCheck N S T0 Te own A X Y G F u k
     | .TupleType (t :: ts), .tuple (k :: ks) =>
-      posTyCheck N S T0 Te own A X G F t k && posTyCheck N S T0 Te own A X G F (.TupleType ts) (.tuple ks)
-    | .SetType t, .set k => noBag N t && posTyCheck N S T0 Te own A X G F t k
-    | .MapType t u, .map kk kv => noBag N t && noBag N u && posTyCheck N S T0 Te own A X G F t kk &&
-      posTyCheck N S T0 Te own A X G F u kv
+      posTyCheck N S T0 Te own A X Y G F t k && posTyCheck N S T0 Te own A X Y G F (.TupleType ts) (.tuple ks)
+    | .SetType t, .set k => noBag N t && posTyCheck N S T0 Te own A X Y G F t k
+    | .MapType t u, .map kk kv => noBag N t && noBag N u && posTyCheck N S T0 Te own A X Y G F t kk &&
+      posTyCheck N S T0 Te own A X Y G F u kv
     | _, _ => false
 termination_by t => sizeOf t
 
 theorem posTyCheck_sound {N : Names} {S : CSig} {T0 : Nat → Ty} {Te : Types} {own : List Nat} {A : Id → Bool}
-    {X G : List (Ty × Kind)} {F : List (Id × List Ty × Kind)} {ok : Nat → Prop} (h : ∀ i ∈ own, ok i) :
-    ∀ (n : Nat) {t : Ty} {k : Kind}, sizeOf t < n → posTyCheck N S T0 Te own A X G F t k = true →
+    {X G : List (Ty × Kind)} {Y F : List (Id × List Ty × Kind)} {ok : Nat → Prop} (h : ∀ i ∈ own, ok i) :
+    ∀ (n : Nat) {t : Ty} {k : Kind}, sizeOf t < n → posTyCheck N S T0 Te own A X Y G F t k = true →
       PosTy S.sig N (TeOf Te) (fun A => ∀ i, TeOf Te i A → ok i) (argFo A · = true)
-        (fun t k => (atTy T0 Te t, k) ∈ X) (fun t k => (atTy T0 Te t, k) ∈ G) (fun s args k => (s, args, k) ∈ F) t k
+        (fun t k => (atTy T0 Te t, k) ∈ X) (fun s args k => (s, args, k) ∈ Y) (fun t k => (atTy T0 Te t, k) ∈ G)
+        (fun s args k => (s, args, k) ∈ F) t k
   | 0, _, _, hn, _ => absurd hn (Nat.not_lt_zero _)
   | n + 1, t, k, hn, hc => by
     rw [posTyCheck.eq_def] at hc
@@ -101,9 +103,9 @@ theorem _root_.Inox.Encoded.PosTy.move {S : Sig} {ek : Nat → Kind}
     {fa : Id → List Ty → Option (List Kind × Kind)} {ta : Id → List Ty → Bool} {qt : Nat → Bool}
     {fu : Id → List Nat → Option (List Kind × Kind)} {fl tot : Id → List Nat → Bool}
     (hE : S.Extends ek fa ta qt fu fl tot) {N : Names} {Te : Nat → Ty → Prop}
-    {ok : Ty → Prop} {F : Kind → Prop} {X G : Ty → Kind → Prop} {D : Id → List Ty → Kind → Prop}
-    {t : Ty} {k : Kind} (h : PosTy S N Te ok F X G D t k) :
-    PosTy (S.withElems ek fa ta qt fu fl tot) N Te ok F X G D t k := by
+    {ok : Ty → Prop} {F : Kind → Prop} {X G : Ty → Kind → Prop} {Y D : Id → List Ty → Kind → Prop}
+    {t : Ty} {k : Kind} (h : PosTy S N Te ok F X Y G D t k) :
+    PosTy (S.withElems ek fa ta qt fu fl tot) N Te ok F X Y G D t k := by
   induction h with
   | base h hF => exact .base (h.move hE) hF
   | sort h => exact .sort h
@@ -117,14 +119,15 @@ theorem _root_.Inox.Encoded.PosTy.move {S : Sig} {ek : Nat → Kind}
 theorem atTy_pos {O : Oracle} {N : Names} {Q : Nat → Bool} {T0 : Nat → Ty} {Te : Types}
     {tys tys' : List TypeBinding}
     (hO : O.Sound) (hr : ∀ p ∈ Te, tyEq p.2 p.2 = true) (hT : TysAt O N Q (TeOf Te) T0 tys tys') {S : Sig}
-    {ok : Ty → Prop} {F : Kind → Prop} {X G : Ty → Kind → Prop} {D : Id → List Ty → Kind → Prop}
+    {ok : Ty → Prop} {F : Kind → Prop} {X G : Ty → Kind → Prop} {Y D : Id → List Ty → Kind → Prop}
+    (hY : ∀ s args k, Y s args k → O.resolve tys (.ADTType s args) = .ADTType s args)
     (hD : ∀ s args k, D s args k → O.resolve tys (.ADTType s args) = .ADTType s args) {t : Ty} {k : Kind}
-    (h : PosTy S N (TeOf Te) ok F X G D t k) (hx : erase (O.resolve tys t) = O.resolve tys t) :
+    (h : PosTy S N (TeOf Te) ok F X Y G D t k) (hx : erase (O.resolve tys t) = O.resolve tys t) :
     O.resolve tys t = atTy T0 Te t := by
   have e : ∀ ts, O.resolve tys (.TupleType ts) = .TupleType (O.resolve_all tys ts) := fun ts => by
     rw [hO.resolve]
   induction h with
-  | base h _ => exact atTy_eq hO hr hT h hx
+  | base h _ => exact atTy_eq hO hr hT hY h hx
   | sort h =>
     rw [atTy]
     case _ => exact getD_eq hO hT hx (hD _ _ _ h)
@@ -137,7 +140,7 @@ theorem atTy_pos {O : Oracle} {N : Names} {Q : Nat → Bool} {T0 : Nat → Ty} {
       rw [e]; simp only [erase, hx'.1]
     rw [atTy]
     refine getD_eq hO hT hx ?_
-    rw [← atTy_eq hO hr hT hts h1, ← ihu hx'.2]
+    rw [← atTy_eq hO hr hT hY hts h1, ← ihu hx'.2]
     rw [e, hO.resolve]
     rfl
   | @tupleCons t ts _ _ _ _ ih ihr =>
@@ -160,10 +163,20 @@ theorem atTy_pos {O : Oracle} {N : Names} {Q : Nat → Bool} {T0 : Nat → Ty} {
     simp only [erase, Ty.MapType.injEq] at hx1
     rw [atTy]; exact getD_eq hO hT hx (by rw [e, ih hx1.1, ihv hx1.2])
 
+/-- The sorts whose fields hold functions that functions of the types of `foPosTyCheck` may take: those of the
+coverage, where the encoded program admits only encodings at some types of functions (`exactFns`). -/
+def argSorts (C : Coverage) : List (Id × List Ty × Kind) := if (exactFns C).isEmpty then [] else C.fnSorts
+
+/-- Whether the type `t` of the kind `k` is a type of functions of the coverage, of `FnsTy` with the sorts
+`argSorts`, of a kind whose arguments have no functions but in types of functions. -/
+def argFnTyCheck (C : Coverage) (t : Ty) (k : Kind) : Bool :=
+  fnTyCheck C.names C.sig (elemTy C.elems) C.elems C.own (exactFns C) (argSorts C) t k && argFo (foOf C.sig) k
+
 /-- Whether the type `t` of the kind `k` is of `PosTy`, with the types of functions of the coverage, the
-sorts without functions of the coverage, and the sorts `F`, whose values hold functions. -/
+sorts without functions of the coverage, and the sorts `F`, whose values hold functions. The functions take
+values of the sorts `argSorts`. -/
 def foPosTyCheck (C : Coverage) (F : List (Id × List Ty × Kind)) (Te : Types) (t : Ty) (k : Kind) : Bool :=
-  posTyCheck C.names C.sig (elemTy C.elems) Te C.own (foOf C.sig) (exactFns C) C.fnKinds F t k
+  posTyCheck C.names C.sig (elemTy C.elems) Te C.own (foOf C.sig) (exactFns C) (argSorts C) C.fnKinds F t k
 
 /-- The sorts of the coverage whose fields hold functions in types of `foPosTyCheck` with these sorts, or in
 types that refine such types (`DataSortsInv`). -/
@@ -177,15 +190,15 @@ def typesBelow (C : Coverage) (Te : Types) : Bool :=
   Te.all fun p => tyEq p.2 p.2 && decide (p.1 < top C)
 
 /-- The types of functions at which the encoded program admits only encodings are types of functions of types that
-quantifiers may range over, without refinements, and, where bodies may assume propositions, of functions whose
-parameters have no functions. -/
+quantifiers may range over, without refinements, which may take values of the sorts `argSorts`, and, where bodies
+may assume propositions, of functions whose parameters have no functions. -/
 def exactFnsCheck (C : Coverage) : Bool :=
   C.elems.all (fun p => tyEq p.2 p.2) && (exactFns C).all fun p =>
     tyEq (erase p.1) p.1 && tyEq (atTy (elemTy C.elems) C.elems p.1) p.1 &&
       match p with
       | (.FunctionType ts u, .fn ks k) =>
-        foFnTyCheck C.names C.sig (elemTy C.elems) C.elems C.own (exactFns C) (foOf C.sig) (.FunctionType ts u)
-          (.fn ks k) && (!C.sig.asms || argTyCheck C.names C.sig C.elems (.TupleType ts) (.tuple ks))
+        argFnTyCheck C (.FunctionType ts u) (.fn ks k) &&
+          (!C.sig.asms || argTyCheck C.names C.sig C.elems (.TupleType ts) (.tuple ks))
       | _ => false
 
 mutual
@@ -388,12 +401,11 @@ def argsCheck (C : Coverage) (Te : Types) (I : List SortInst) (args : List (Id �
 
 /-- Whether quantifiers may range over the functions of a type of the parameters `As`, without refinements, and the
 result `u`, whose arguments are the tuples of `t`, and of `t'` in the encoding (`FnDet`): without refinements it is a
-type of functions that quantifiers may range over, the arguments are as `argsCheck` says, and every encoding is tidy at
-`u` (`tidyFree`). -/
-def fnDetCheck (C : Coverage) (J : List SortInst) (args : List (Id × Kind) → Ty → Ty → Kind → Bool) (Γ : List (Id × Kind)) (As : List Ty)
-    (t t' : Ty) (u : Ty) (ks : List Kind) (k : Kind) : Bool :=
-  foFnTyCheck C.names C.sig (elemTy C.elems) C.elems C.own (exactFns C) (foOf C.sig)
-      (.FunctionType As (erase u)) (.fn ks k) && argsCheck C C.elems J args Γ t t' ks && tidyFree u
+type of functions that quantifiers may range over, which may take values of the sorts `argSorts`, the arguments are
+as `argsCheck` says, and every encoding is tidy at `u` (`tidyFree`). -/
+def fnDetCheck (C : Coverage) (J : List SortInst) (args : List (Id × Kind) → Ty → Ty → Kind → Bool)
+    (Γ : List (Id × Kind)) (As : List Ty) (t t' : Ty) (u : Ty) (ks : List Kind) (k : Kind) : Bool :=
+  argFnTyCheck C (.FunctionType As (erase u)) (.fn ks k) && argsCheck C C.elems J args Γ t t' ks && tidyFree u
 
 /-- Whether quantifiers may range over the bags of elements `A`, encoded as the trees of elements `A'`, where `A` may
 refine a type that has no functions. -/
@@ -438,9 +450,9 @@ def fnEncCheck (C : Coverage) (F : List (Id × List Ty × Kind)) (I J : List Sor
     (t t' : Ty) (u : Ty) (ks : List Kind) (k : Kind) : Bool :=
   C.fnKinds.any (fun p => tyEq p.1 (atTy (elemTy C.elems) Te (.FunctionType As (erase u))) &&
       kindEq p.2 (.fn ks k)) &&
-    fnTyCheck C.names C.sig (elemTy C.elems) Te C.own (exactFns C) (.TupleType As) (.tuple ks) &&
-    argFo (foOf C.sig) (.tuple ks) && foPosTyCheck C F Te (erase u) k && argsCheck C Te I (refParamsCheck C J) Γ t t' ks &&
-    tidyFree u
+    fnTyCheck C.names C.sig (elemTy C.elems) Te C.own (exactFns C) (argSorts C) (.TupleType As) (.tuple ks) &&
+    argFo (foOf C.sig) (.tuple ks) && foPosTyCheck C F Te (erase u) k &&
+    argsCheck C Te I (refParamsCheck C J) Γ t t' ks && tidyFree u
 
 /-- Whether the functions of the dependent type `ps → u`, of parameters `ps'` in the encoding, are as `fnEncCheck` says,
 where the encoder keeps the names of the parameters. Where bodies may assume propositions and the encoded program
@@ -480,7 +492,7 @@ structure VarKeeps (O : Oracle) (C : Coverage) (R0 Re : InputRead) (plain : Ty �
   plain : ∀ Te tys tys', TysAt O C.names (sigOf C).quant (TeOf Te) (elemsAt C) tys tys' → ∀ t k,
     PosTy (sigOf C) C.names (TeOf Te) (fun A => ∀ i, TeOf Te i A →
       OwnedC O Re.program C.names (relAt O C R0 Re) (elemsAt C) i) (fun _ => True)
-      (fun t k => (atTy (elemTy C.elems) Te t, k) ∈ exactFns C)
+      (fun t k => (atTy (elemTy C.elems) Te t, k) ∈ exactFns C) (fun s args k => (s, args, k) ∈ argSorts C)
       (fun t k => (atTy (elemTy C.elems) Te t, k) ∈ C.fnKinds) (fun s args k => (s, args, k) ∈ C.fnSorts)
       t k → erase t = t → plain (encTy C.names (O.resolve tys t))
 
@@ -494,6 +506,23 @@ def SortsPos (O : Oracle) (C : Coverage) (R0 Re : InputRead) (F : List (Id × Li
     SameTy O R0.program Re.program C.names (relAt O C R0 Re) (fun _ => veq O R0.program) (elemsAt C)
       (sigOf C) (.ADTType s args) k
 
+/-- The sorts `Y`, whose values hold functions that functions take, are sorts at type arguments without type
+parameters, whose values and those of their encodings correspond in both directions, are the same where these
+are, with the same answers, and whose typing in the input is determined where bodies assume no propositions. -/
+def SortsArg (O : Oracle) (C : Coverage) (R0 Re : InputRead) (Y : List (Id × List Ty × Kind)) : Prop :=
+  ∀ s args k, (s, args, k) ∈ Y → (∀ tys, O.resolve tys (.ADTType s args) = .ADTType s args) ∧
+    EncAlike O R0.program Re.program C.names (relAt O C R0 Re) (fun _ => veq O R0.program) (elemsAt C)
+      (sigOf C) (.ADTType s args) k ∧
+    SameTy O R0.program Re.program C.names (relAt O C R0 Re) (fun _ => veq O R0.program) (elemsAt C)
+      (sigOf C) (.ADTType s args) k ∧
+    ((sigOf C).asms = false → TypeDet O R0.program (.ADTType s args)) ∧
+    SameAns O R0.program Re.program C.names (relAt O C R0 Re) (fun _ => veq O R0.program) (elemsAt C)
+      (sigOf C) (.ADTType s args) k ∧
+    (∀ r r', RelE O Re.program C.names (relAt O C R0 Re) (fun _ => veq O R0.program) (elemsAt C) (sigOf C) k r r' →
+      admissible O R0.program (O.lambdas R0.program) (.ADTType s args) r = true →
+      O.has_type Re.program (.Env [] []) r' (encTy C.names (.ADTType s args)) = true →
+      O.has_type R0.program (.Env [] []) r (.ADTType s args) = true)
+
 /-- The checks of the signature of a coverage that the functions of its variables take: functions of the
 signature are total, the kinds of the type parameters of sorts have no functions, and, where bodies may
 assume propositions, the input has total functions. -/
@@ -506,10 +535,11 @@ theorem admitsFwd_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF :
     (hok : C.Ok) (hne : R0.program ≠ Re.program) {Ls : List LambdaEntry} (hf : FnsForward O C R0 Re Ls) {Te : Types}
     {tys tys' : List TypeBinding} (hTe : typesBelow C Te = true)
     (hT : TysAt (varOracle O C R0 Re Ls) C.names (sigOf C).quant (TeOf Te) (elemsAt C) tys tys') {S : Sig} {ok : Ty → Prop}
-    {K : Kind → Prop} {X : Ty → Kind → Prop} {D : Id → List Ty → Kind → Prop} (hD : ∀ s args k, D s args k →
+    {K : Kind → Prop} {X : Ty → Kind → Prop} {Y D : Id → List Ty → Kind → Prop} (hY : ∀ s args k, Y s args k →
+      (varOracle O C R0 Re Ls).resolve tys (.ADTType s args) = .ADTType s args) (hD : ∀ s args k, D s args k →
       (varOracle O C R0 Re Ls).resolve tys (.ADTType s args) = .ADTType s args)
     {ts : List Ty} {u : Ty} {ks : List Kind} {k : Kind}
-    (hpt : PosTy S C.names (TeOf Te) ok K X (fun t k => (atTy (elemTy C.elems) Te t, k) ∈ C.fnKinds) D
+    (hpt : PosTy S C.names (TeOf Te) ok K X Y (fun t k => (atTy (elemTy C.elems) Te t, k) ∈ C.fnKinds) D
       (.FunctionType ts u) (.fn ks k))
     (hg : (atTy (elemTy C.elems) Te (.FunctionType ts u), .fn ks k) ∈ C.fnKinds)
     (ee : erase ((varOracle O C R0 Re Ls).resolve tys (.FunctionType ts u)) =
@@ -535,7 +565,7 @@ theorem admitsFwd_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF :
       fun i T h => elemsAt_lt (hTe (i, T) h).2 ▸ hT.2.1 i T h, hT.2.2.1,
       fun i T h hq => elemsAt_lt (hTe (i, T) h).2 ▸ hT.2.2.2 i T h hq⟩
   have er : (varOracle O C R0 Re Ls).resolve tys (.FunctionType ts u) = atTy (elemTy C.elems) Te (.FunctionType ts u) :=
-    atTy_pos hO1 (fun p hp => (hTe p hp).1) hT0 hD hpt ee
+    atTy_pos hO1 (fun p hp => (hTe p hp).1) hT0 hY hD hpt ee
   refine ⟨fun f f' ha1 hf1 hr hc => ?_, fun f hf1 => ?_⟩
   · rw [hO1.resolve] at er ee ha1 hf1 hc ⊢
     rw [← er] at hg
@@ -590,8 +620,10 @@ theorem admitsExact_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hok 
     (hc : sigOfCheck C = true) (hne : R0.program ≠ Re.program) {Ls : List LambdaEntry}
     (hEx : ExactAdmits O C R0 Re Ls) {Te : Types} {tys tys' : List TypeBinding} (hTe : typesBelow C Te = true)
     (hT : TysAt (varOracle O C R0 Re Ls) C.names (sigOf C).quant (TeOf Te) (elemsAt C) tys tys')
-    {ok : Ty → Prop} {X : Ty → Kind → Prop} {ts : List Ty} {u : Ty} {ks : List Kind} {k : Kind}
-    (hft : FnsTy (sigOf C) C.names (TeOf Te) ok X (.FunctionType ts u) (.fn ks k))
+    {ok : Ty → Prop} {X : Ty → Kind → Prop} {Y : Id → List Ty → Kind → Prop}
+    (hY : ∀ s args k, Y s args k → ∀ tys, (varOracle O C R0 Re Ls).resolve tys (.ADTType s args) = .ADTType s args)
+    {ts : List Ty} {u : Ty} {ks : List Kind} {k : Kind}
+    (hft : FnsTy (sigOf C) C.names (TeOf Te) ok X Y (.FunctionType ts u) (.fn ks k))
     (hg : (atTy (elemTy C.elems) Te (.FunctionType ts u), .fn ks k) ∈ exactFns C)
     (hcmp : (sigOf C).cmpArgs ks = true → ArgTy (sigOf C) C.names (TeOf Te) (.TupleType ts) (.tuple ks))
     (he : erase (.FunctionType ts u) = .FunctionType ts u) :
@@ -606,11 +638,11 @@ theorem admitsExact_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hok 
     ⟨fun i T h => elemsAt_lt (hTe (i, T) h).2 ▸ hT.1 i T h,
       fun i T h => elemsAt_lt (hTe (i, T) h).2 ▸ hT.2.1 i T h, hT.2.2.1,
       fun i T h hq => elemsAt_lt (hTe (i, T) h).2 ▸ hT.2.2.2 i T h hq⟩
-  have ee := fnTy_erase hB.toBaseCore hT hft he
+  have ee := fnTy_erase hB.toBaseCore hT (fun s args k h => hY s args k h tys) hft he
   have hx : exactFns C ≠ [] := fun e => by rw [e] at hg; cases hg
   have hfa : C.FnsAt (varOracle O C R0 Re Ls) (elemsAt C) (sigOf C)
       ((varOracle O C R0 Re Ls).resolve tys (.FunctionType ts u)) (.fn ks k) :=
-    ⟨by rw [atTy_eq hO1 (fun p hp => (hTe p hp).1) hT0 hft ee]; exact exactFns_sub _ hg, ee,
+    ⟨by rw [atTy_eq hO1 (fun p hp => (hTe p hp).1) hT0 (fun s args k h => hY s args k h tys) hft ee]; exact exactFns_sub _ hg, ee,
       Te, tys, tys', ts, u, ks, k, hT, rfl, rfl, hcmp⟩
   exact hEx hx _ _ hfa
 
@@ -626,6 +658,7 @@ theorem foPos_enc (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF : O.
     (hk : VarKeeps (varOracle O C R0 Re Ls) C R0 Re plain) {Te : Types} {tys tys' : List TypeBinding}
     (hTe : typesBelow C Te = true)
     (hT : TysAt (varOracle O C R0 Re Ls) C.names (sigOf C).quant (TeOf Te) (elemsAt C) tys tys')
+    (hY : SortsArg (varOracle O C R0 Re Ls) C R0 Re (argSorts C))
     {F : List (Id × List Ty × Kind)} (hD : SortsPos (varOracle O C R0 Re Ls) C R0 Re F) {t : Ty} {k : Kind}
     (hc' : foPosTyCheck C F Te t k = true) (ht : erase t = t) :
     erase ((varOracle O C R0 Re Ls).resolve tys t) = (varOracle O C R0 Re Ls).resolve tys t ∧
@@ -639,8 +672,9 @@ theorem foPos_enc (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF : O.
   have hT1 : (varOracle O C R0 Re Ls).Answered := encOracle_answered hO hTW hR hne
   have hR1 : (varOracle O C R0 Re Ls).Respects := encOracle_respects hO hTW hR hne
   have hcov := tysAt_cover hO1 hT1 hok h hi hc (Q := (sigOf C).quant)
-  have hadm := fun {S ok K X D} => @admitsFwd_of O C R0 Re hO hTW hR hTWF hok hne _ hf _ _ _ hTe hT S ok K X D
-  have hex := fun {ok X ts u ks k} => @admitsExact_of O L C R0 Re hO hTW hR hok h hi hc hne _ hEx _ _ _ hTe hT ok X ts u ks k
+  have hadm := fun {S ok K X Y D} => @admitsFwd_of O C R0 Re hO hTW hR hTWF hok hne _ hf _ _ _ hTe hT S ok K X Y D
+  have hex := fun {ok X Y} hY {ts u ks k} =>
+    @admitsExact_of O L C R0 Re hO hTW hR hok h hi hc hne _ hEx _ _ _ hTe hT ok X Y hY ts u ks k
   obtain ⟨-, -, hfa, -, -⟩ := sigOfCheck_sound hc
   obtain ⟨hF, hB, hfx⟩ := coverCheck_sigOf_fixed hO1 hT1 hok h hi hc
   have hFn := funs_sigOf hO1 hok hfa (sigOfCheck_plainFuns hc) (sigOfCheck_sound hc).2.1 hF hU
@@ -656,10 +690,12 @@ theorem foPos_enc (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF : O.
   have hpos := (posTyCheck_sound ownd _ (Nat.lt_succ_self _) hc').move (sigOf_extends hfa)
   exact posTy_enc hB hR1 hk.keeps hSo hFn ht0 (ftOf_same hs) hna
     (coverCheck_fo_sigOf h).1 (coverCheck_fo_sigOf h).2 hpk hFn.2.2.2 hs hT elems
-    (fun ks k f f' hr => apply_alike_base hB hSo hFn hR1 (ftOf_same hs) ht0 hr) hpos
+    (fun ks k f f' hr => apply_alike_base hB hSo hFn hR1 (ftOf_same hs) ht0 hr)
+    (fun s args k hs => ⟨(hY s args k hs).1, (hY s args k hs).2.1, (hY s args k hs).2.2.1⟩) hpos
     (fun t k h => hk.plain Te tys tys' hT t k (h.mono id id fun hs => (hD _ _ _ hs).1))
-    (fun _ _ _ _ h1 h2 h3 h4 => hex h1 h2 h3 h4)
-    (fun _ _ _ _ hpt hg ee => hadm (fun s args k hs => (hD s args k hs).2.1 tys) hpt hg ee)
+    (fun _ _ _ _ h1 h2 h3 h4 => hex (fun s args k hs => (hY s args k hs).1) h1 h2 h3 h4)
+    (fun _ _ _ _ hpt hg ee => hadm (fun s args k hs => (hY s args k hs).1 tys)
+      (fun s args k hs => (hD s args k hs).2.1 tys) hpt hg ee)
     (fun s args k hs => ⟨(hD s args k hs).2.1 tys, (hD s args k hs).2.2⟩) ht
 
 /-- The values of the sorts `dataSorts` have encodings under `varOracle`. -/
@@ -672,6 +708,7 @@ theorem dataSorts_sound (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTW
     (how : ownCheck C R0 Re n = true) (hel : elemsCheck C R0 Re n = true)
     {Ls : List LambdaEntry} (hf : FnsForward O C R0 Re Ls) (hEx : ExactAdmits O C R0 Re Ls) {plain : Ty → Prop}
     (hk : VarKeeps (varOracle O C R0 Re Ls) C R0 Re plain)
+    (hY : SortsArg (varOracle O C R0 Re Ls) C R0 Re (argSorts C))
     (hW : OneWay (varOracle O C R0 Re Ls) R0.program Re.program C.names (relAt (varOracle O C R0 Re Ls) C R0 Re)
       (fun _ => veq (varOracle O C R0 Re Ls) R0.program) (elemsAt C) (sigOf C)) :
     SortsPos (varOracle O C R0 Re Ls) C R0 Re (dataSorts C R0.program Re.program) := by
@@ -697,8 +734,9 @@ theorem dataSorts_sound (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTW
   have hna := hna.imp id totalProg_sound
   have ownd := own_of_check hbl hB hfx how
   have elems := elems_of_check hO1 hT1 hok h hi hc hbl hel
-  have hadm := fun {S ok K X D} => @admitsFwd_of O C R0 Re hO hTW hR hTWF hok hne _ hf _ _ _ hTe hcov S ok K X D
-  have hex := fun {ok X ts u ks k} => @admitsExact_of O L C R0 Re hO hTW hR hok h hi hc hne _ hEx _ _ _ hTe hcov ok X ts u ks k
+  have hadm := fun {S ok K X Y D} => @admitsFwd_of O C R0 Re hO hTW hR hTWF hok hne _ hf _ _ _ hTe hcov S ok K X Y D
+  have hex := fun {ok X Y} hY {ts u ks k} =>
+    @admitsExact_of O L C R0 Re hO hTW hR hok h hi hc hne _ hEx _ _ _ hTe hcov ok X Y hY ts u ks k
   generalize varOracle O C R0 Re Ls = O1 at *
   have sorts : DataSortsInv O1 R0.program Re.program (sigOf C) C.names _ _ _ := (sortInvCheck_sound hO1 (C := C) (refs := fnRefs C R0.program Re.program)
     (fun t k h => (posTyCheck_sound ownd _ (Nat.lt_succ_self _) h).move (sigOf_extends hfa))
@@ -709,12 +747,15 @@ theorem dataSorts_sound (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTW
   exact ⟨hsub hd, (sorts s args k hd).2.1, dataSorts_pos hB hR1 hk.keeps hSo hFn ht0 (ftOf_same hs) hna
     (coverCheck_fo_sigOf h).1 (coverCheck_fo_sigOf h).2 hpk hFn.2.2.2 hs hcov elems
     (fun ks k f f' hr => apply_alike_base hB hSo hFn hR1 (ftOf_same hs) ht0 hr)
+    (fun s args k hs => ⟨(hY s args k hs).1, (hY s args k hs).2.1, (hY s args k hs).2.2.1⟩)
     (fun t k h ht => by
       have := hk.plain C.elems [] [] hcov t k (h.mono id id hsub) ht
       rwa [r0] at this)
-    (fun ts u ks k h1 h2 h3 h4 => by have := hex h1 h2 h3 h4; rwa [r0] at this)
+    (fun ts u ks k h1 h2 h3 h4 => by
+      have := hex (fun s args k hs => (hY s args k hs).1) h1 h2 h3 h4; rwa [r0] at this)
     (fun ts u ks k hpt hg ht => by
-      have := hadm (fun s args k hs => (sorts s args k hs).2.1 []) hpt hg (by rw [r0]; exact ht)
+      have := hadm (fun s args k hs => (hY s args k hs).1 []) (fun s args k hs => (sorts s args k hs).2.1 []) hpt hg
+        (by rw [r0]; exact ht)
       rwa [r0] at this) sorts
     (fun s args k hs tps _ => predsFwd_of_check hB hok hfa hFn hW hpe hsk hR1 hT1 href (tysAt_cover hO1 hT1 hok h hi hc))
     (fun s args k hs => invsFwd_of_check hB hok hfa hFn hW hpe hsk hR1 hT1 hin hcov (hsub hs)) hd⟩

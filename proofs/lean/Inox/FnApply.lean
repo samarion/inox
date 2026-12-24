@@ -129,18 +129,44 @@ theorem has_type_ev (hT : O.Answered) {v w : Value} (h : equiv_value v w = true)
   hT.respecting _ _ (sq_ev h Q env t)
 
 /-- The type `t` of a parameter of a quantifier that may range over functions, and the kind of its
-values: a type of `ArgTy`, functions of such types and with such results, which may take and give
-functions themselves, or tuples of these. The types of functions in it are of `G`. -/
-inductive FnsTy (S : Sig) (N : Names) (Te : Nat → Ty → Prop) (ok : Ty → Prop) (G : Ty → Kind → Prop) :
-    Ty → Kind → Prop where
-  | base {t : Ty} {k : Kind} (h : ArgTy S N Te t k) (ho : BagsOf ok t) : FnsTy S N Te ok G t k
+values: a type of `ArgTy`, a sort of `D` at type arguments, functions of such types and with such results,
+which may take and give functions themselves, or tuples of these. The types of functions in it are of `G`. -/
+inductive FnsTy (S : Sig) (N : Names) (Te : Nat → Ty → Prop) (ok : Ty → Prop) (G : Ty → Kind → Prop)
+    (D : Id → List Ty → Kind → Prop) : Ty → Kind → Prop where
+  | base {t : Ty} {k : Kind} (h : ArgTy S N Te t k) (ho : BagsOf ok t) : FnsTy S N Te ok G D t k
+  | sort {s : Id} {args : List Ty} {k : Kind} (h : D s args k) : FnsTy S N Te ok G D (.ADTType s args) k
   | fn {ts : List Ty} {u : Ty} {ks : List Kind} {k : Kind} (hg : G (.FunctionType ts u) (.fn ks k))
       (hc : S.cmpArgs ks = true → ArgTy S N Te (.TupleType ts) (.tuple ks))
-      (hts : FnsTy S N Te ok G (.TupleType ts) (.tuple ks)) (hu : FnsTy S N Te ok G u k) :
-      FnsTy S N Te ok G (.FunctionType ts u) (.fn ks k)
-  | tupleCons {t : Ty} {ts : List Ty} {k : Kind} {ks : List Kind} (hk : FnsTy S N Te ok G t k)
-      (hr : FnsTy S N Te ok G (.TupleType ts) (.tuple ks)) :
-      FnsTy S N Te ok G (.TupleType (t :: ts)) (.tuple (k :: ks))
+      (hts : FnsTy S N Te ok G D (.TupleType ts) (.tuple ks)) (hu : FnsTy S N Te ok G D u k) :
+      FnsTy S N Te ok G D (.FunctionType ts u) (.fn ks k)
+  | tupleCons {t : Ty} {ts : List Ty} {k : Kind} {ks : List Kind} (hk : FnsTy S N Te ok G D t k)
+      (hr : FnsTy S N Te ok G D (.TupleType ts) (.tuple ks)) :
+      FnsTy S N Te ok G D (.TupleType (t :: ts)) (.tuple (k :: ks))
+
+theorem bagsOf_mono {ok ok' : Ty → Prop} (h : ∀ A, ok A → ok' A) : ∀ {t : Ty}, BagsOf ok t → BagsOf ok' t
+  | .BagType t, hb => by simp only [BagsOf] at hb ⊢; exact h _ hb
+  | .SetType t, hb | .RefinementType _ t _, hb => by
+    simp only [BagsOf] at hb ⊢; exact bagsOf_mono h hb
+  | .MapType k v, hb => by
+    simp only [BagsOf] at hb ⊢; exact ⟨bagsOf_mono h hb.1, bagsOf_mono h hb.2⟩
+  | .TupleType [], _ => by simp only [BagsOf]
+  | .TupleType (t :: ts), hb => by
+    simp only [BagsOf] at hb ⊢; exact ⟨bagsOf_mono h hb.1, bagsOf_mono h hb.2⟩
+  | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RealType, _ | .StringType, _
+  | .BVType _ _, _ | .FPType _ _, _ | .RoundingModeType, _ | .TypeParameter _, _ | .FunctionType _ _, _
+  | .ADTType _ _, _ | .PropType, _ | .PiType _ _, _ | .SigmaType _ _, _ => by simp only [BagsOf]
+
+theorem FnsTy.mono {S : Sig} {N : Names} {Te : Nat → Ty → Prop} {ok ok' : Ty → Prop} (h : ∀ A, ok A → ok' A)
+    {G G' : Ty → Kind → Prop} (hG : ∀ t k, G t k → G' t k) {D D' : Id → List Ty → Kind → Prop} (hD : ∀ s args k, D s args k → D' s args k)
+    {t : Ty} {k : Kind} (hf : FnsTy S N Te ok G D t k) : FnsTy S N Te ok' G' D' t k := by
+  induction hf with
+  | base h1 ho => exact .base h1 (bagsOf_mono h ho)
+  | sort h1 => exact .sort (hD _ _ _ h1)
+  | fn hg hc _ _ ih ihu => exact .fn (hG _ _ hg) hc ih ihu
+  | tupleCons _ _ ih ihr => exact .tupleCons ih ihr
+
+/-- No sorts, for the types of `FnsTy` that hold none at type arguments. -/
+abbrev NoSorts : Id → List Ty → Kind → Prop := fun _ _ _ => False
 
 /-- The values of the type `t` without refinements and those of what the encoder makes of it
 correspond, in any environments without type bindings, up to equivalence, where those of the encoded
@@ -313,16 +339,20 @@ theorem argTy_resolve (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2) {Te : Na
     rw [hO.resolve_all]
     simp only [erase_all, ih ht.1, h2]
 
-/-- What an environment makes of a type of `FnsTy` without refinements has none. -/
+/-- What an environment makes of a type of `FnsTy` without refinements has none, where it leaves the sorts of
+the type as they are. -/
 theorem fnTy_erase (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2) {Te : Nat → Ty → Prop}
     {tys tys' : List TypeBinding} (hT : TysAt O N S.quant Te T0 tys tys') {ok : Ty → Prop}
-    {G : Ty → Kind → Prop} {t : Ty} {k : Kind} (h : FnsTy S N Te ok G t k) (ht : erase t = t) :
+    {G : Ty → Kind → Prop} {D : Id → List Ty → Kind → Prop}
+    (hD : ∀ s args k, D s args k → O.resolve tys (.ADTType s args) = .ADTType s args) {t : Ty} {k : Kind}
+    (h : FnsTy S N Te ok G D t k) (ht : erase t = t) :
     erase (O.resolve tys t) = O.resolve tys t := by
   have hO := hB.sound
   have e : ∀ ts, O.resolve tys (.TupleType ts) = .TupleType (O.resolve_all tys ts) := fun ts => by
     rw [hO.resolve]
   induction h with
   | base h _ => exact argTy_resolve hB hT h ht
+  | sort h => rw [hD _ _ _ h]; exact ht
   | fn _ _ _ _ ih ihu =>
     simp only [erase, Ty.FunctionType.injEq] at ht
     have h1 := ih (by simp only [erase, ht.1])

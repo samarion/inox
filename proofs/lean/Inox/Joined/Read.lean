@@ -4819,16 +4819,6 @@ def parCallsOk (f : String) (ps : List Sexp) (decl : List (String × Sexp)) : Na
     else args.all (parCallsOk f ps decl n)
   | n + 1, .expr items => items.all (parCallsOk f ps decl n)
 
-/-- The declarations of the datatypes of a declaration of mutually recursive ones, one by one,
-which are the same sorts of the program. -/
-def splitDatatypes : Sexp → List Sexp
-  | .expr [.atom "declare-datatypes", .expr sorts, .expr decls] =>
-    if sorts.length == decls.length && sorts.length > 1 then
-      (sorts.zip decls).map fun (s, d) =>
-        .expr [.atom "declare-datatypes", .expr [s], .expr [d]]
-    else [.expr [.atom "declare-datatypes", .expr sorts, .expr decls]]
-  | d => [d]
-
 /-- The symbols, but those of the uninterpreted functions `us`, which are read as variables. -/
 def unintTable (us : List String) (symbols : List Sexp) : Table :=
   Table.of (symbols.filter fun | .expr (.atom a :: _) => !us.contains a | _ => true)
@@ -5530,7 +5520,7 @@ def readInputKinds (certificate : Sexp) :
   let us := unints.map (·.1)
   let decls := (definitions.filter fun | .expr (.atom "declare-fun" :: _) => true | _ => false).length
   let definitions0 := definitions
-  let definitions := (definitions.map (unintApps us 1000)).flatMap splitDatatypes
+  let definitions := (definitions.map (unintApps us 1000)).flatMap Inox.Input.splitDatatypes
   let constraints := input.filterMap fun
     | .expr (.atom "constraint" :: i :: _) => some (unintApps us 1000 i)
     | _ => none

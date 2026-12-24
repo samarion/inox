@@ -533,18 +533,19 @@ def atTy (T0 : Nat → Ty) (Te : Types) : Ty → Ty
 termination_by t => sizeOf t
 
 /-- Whether a quantifier may range over the values of the type `t`, of the kind `k`, that may hold
-functions, of the types and the kinds `G` (`FnsTy`). -/
+functions, of the types and the kinds `G`, and the sorts `F` at type arguments, of the kinds of `F` (`FnsTy`). -/
 def fnTyCheck (N : Names) (S : CSig) (T0 : Nat → Ty) (Te : Types) (own : List Nat)
-    (G : List (Ty × Kind)) : Ty → Kind → Bool
+    (G : List (Ty × Kind)) (F : List (Id × List Ty × Kind)) : Ty → Kind → Bool
   | t, k =>
     (argTyCheck N S Te t k && bagsOfCheck Te own t) ||
     match t, k with
+    | .ADTType s args, k => F.any fun r => r.1 == s && tysEq r.2.1 args && kindEq r.2.2 k
     | .FunctionType ts u, .fn ks k =>
       (G.any fun p => tyEq p.1 (atTy T0 Te (.FunctionType ts u)) && kindEq p.2 (.fn ks k)) &&
         (!S.sig.cmpArgs ks || argTyCheck N S Te (.TupleType ts) (.tuple ks)) &&
-        fnTyCheck N S T0 Te own G (.TupleType ts) (.tuple ks) && fnTyCheck N S T0 Te own G u k
+        fnTyCheck N S T0 Te own G F (.TupleType ts) (.tuple ks) && fnTyCheck N S T0 Te own G F u k
     | .TupleType (t :: ts), .tuple (k :: ks) =>
-      fnTyCheck N S T0 Te own G t k && fnTyCheck N S T0 Te own G (.TupleType ts) (.tuple ks)
+      fnTyCheck N S T0 Te own G F t k && fnTyCheck N S T0 Te own G F (.TupleType ts) (.tuple ks)
     | _, _ => false
 termination_by t => sizeOf t
 
@@ -565,7 +566,7 @@ functions in the fields of the sorts `F` at type arguments, of the kinds of `F`,
 types, besides those of `fnTyCheck`. -/
 def fnDataCheck (N : Names) (S : CSig) (T0 : Nat → Ty) (Te : Types) (own : List Nat)
     (G : List (Ty × Kind)) (F : List (Id × List Ty × Kind)) : Ty → Kind → Bool :=
-  dataCheck (fnTyCheck N S T0 Te own G) F
+  dataCheck (fnTyCheck N S T0 Te own G []) F
 
 /-- Whether the kind of the results `u` of functions is that of a literal, where `u` is the type of
 one. -/
@@ -860,12 +861,22 @@ def Table.unints (t : Table) (us : List String) : Table :=
   { t with rows := t.rows.map fun (a, k, ds) =>
       if k == "uninterpreted" && us.contains a then (a, k, [a]) else (a, k, ds) }
 
+/-- The declarations of the datatypes of a declaration of mutually recursive ones, one by one,
+which are the same sorts of the program. -/
+def splitDatatypes : Sexp → List Sexp
+  | .expr [.atom "declare-datatypes", .expr sorts, .expr decls] =>
+    if sorts.length == decls.length && sorts.length > 1 then
+      (sorts.zip decls).map fun (s, d) =>
+        .expr [.atom "declare-datatypes", .expr [s], .expr [d]]
+    else [.expr [.atom "declare-datatypes", .expr sorts, .expr decls]]
+  | d => [d]
+
 /-- The input of a certificate as it is read, with the names `names` of the encoder where they are
 given, and otherwise those that `namesOf` finds by the names Inox gives them. -/
 def readInput (certificate : Sexp) (names : Option Names := none) : Read :=
   let input := sectionOf certificate "input"
   let symbols := input.flatMap fun | .expr (.atom "symbols" :: rows) => rows | _ => []
-  let definitions := input.flatMap fun | .expr (.atom "definitions" :: ds) => ds | _ => []
+  let definitions := input.flatMap fun | .expr (.atom "definitions" :: ds) => ds.flatMap splitDatatypes | _ => []
   let us : List (String × List Sexp) := definitions.filterMap fun
     | .expr [.atom "declare-fun", .atom f, _, _] => some (f, [])
     | .expr [.atom "declare-fun", .expr [.atom "par", .expr tps, .expr (.atom f :: _)]] =>
@@ -946,7 +957,7 @@ def readInput (certificate : Sexp) (names : Option Names := none) : Read :=
       | .expr [.atom sort, .atom g] => some (sort, g)
       | _ => none
     | _ => []
-  let encoded := sectionOf certificate "source-definitions"
+  let encoded := (sectionOf certificate "source-definitions").flatMap splitDatatypes
   let invsOut : List (String × Fun) := invsOf cout encoded
   let funsOut : List Fun := funsOf cout encoded
   let invs : List (Id × Fun × Option Fun) := (invsOf cin definitions).map fun ((sort, f) : String × Fun) =>
@@ -1328,12 +1339,22 @@ def Read.mergeAt (R : Read) : List (List Ty) :=
 def assumesIn (e : Expr) : Bool :=
   !(allE (fun | .Assume _ _ | .PropAssume _ _ => [()] | _ => []) e).isEmpty
 
-/-- The sorts of `withFns` at type arguments among the parts of the types `ts`, once each. -/
+/-- Whether the type `t` holds functions: in types of functions or in sorts of `withFns`. -/
+def holdsFnsIn (withFns : List Id) (t : Ty) : Bool := mentionsFns t || (partsTy (erase t)).any fun
+  | .ADTType s _ => withFns.contains s
+  | _ => false
+
+/-- The sorts of `withFns` at type arguments among the parts of the types `ts`, and the other sorts at type
+arguments that hold functions among the parts of these types without refinements, once each. -/
 def fnSortsIn (withFns : List Id) (ts : List Ty) : List (Id × List Ty) :=
-  (ts.flatMap partsTy).foldl (fun l t => match t with
-    | .ADTType s args =>
-      if withFns.contains s && !l.any (fun q => q.1 == s && tysEq q.2 args) then l ++ [(s, args)] else l
+  let add (l : List (Id × List Ty)) (s : Id) (args : List Ty) : List (Id × List Ty) :=
+    if !l.any (fun q => q.1 == s && tysEq q.2 args) then l ++ [(s, args)] else l
+  let l := (ts.flatMap partsTy).foldl (fun l t => match t with
+    | .ADTType s args => if withFns.contains s then add l s args else l
     | _ => l) []
+  (ts.flatMap fun t => partsTy (erase t)).foldl (fun l t => match t with
+    | .ADTType s args => if !withFns.contains s && args.any (holdsFnsIn withFns) then add l s args else l
+    | _ => l) l
 
 /-- The types of the fields of the constructors of the sort `s` at the type arguments `args`, in the
 input, as `sorts` defines them. -/
@@ -1541,9 +1562,7 @@ def coversSkip (R : Read) (cmp : Bool) (top : Ty) (skip : List Id) : Coverage ×
   let own := (elems.zipIdx.filter fun e => ownTy e.1).map (·.2)
   -- the sorts at type arguments whose fields hold functions, in these types and in the fields of these
   -- sorts, and the types of functions in their fields
-  let holdsFns (t : Ty) : Bool := mentionsFns t || (partsTy (erase t)).any fun
-    | .ADTType s _ => withFns.contains s
-    | _ => false
+  let holdsFns := holdsFnsIn withFns
   let fnSorts := (sortsClosure R.sortsEnc withFns (R.datas.length + 1)
       (fnSortsIn withFns (R.vars.map (·.2) ++ quants.map (·.2.1)))).filterMap fun (s, args) =>
     (E.of closed (.ADTType s args)).map (s, args, ·)
