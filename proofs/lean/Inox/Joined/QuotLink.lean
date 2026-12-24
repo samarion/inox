@@ -695,6 +695,15 @@ theorem firstOrder_merges [ByResults] {xq : LK → Bool} (hchk : firstOrderCheck
     -⟩, -⟩, -⟩, ⟨-, -⟩⟩, ⟨-, -⟩, -⟩ := hlink
   exact hmgc
 
+omit [FunTyping] in
+/-- A link that `firstOrderCheck` accepts has no typing symbols. -/
+theorem firstOrder_tys [ByResults] (hchk : firstOrderCheck R r L = true) : L.tys = [] := by
+  simp only [firstOrderCheck, Bool.and_eq_true] at hchk
+  have h := hchk.1.1.1.1.1.1.2
+  simp only [Link.firstOrder, Bool.and_eq_true, List.isEmpty_iff] at h
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, htys⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩ := h
+  exact htys
+
 /-- What a link that `firstOrderCheck` accepts says of the functions and the constructors. -/
 theorem firstOrder_lowers [ByResults] (hO : O.Sound) {xq : LK → Bool} (hchk : firstOrderCheck R r L xq = true) {Gs G : Graph}
     (hquotF : ∀ c fs, CtorIn c fs R.program → (L.sig R).quots c = true →

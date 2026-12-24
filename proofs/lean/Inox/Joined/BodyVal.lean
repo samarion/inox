@@ -137,22 +137,31 @@ structure FnDef where
   sig : Sig
   refs : List (Id × Expr)
   body : Expr
+  /-- The calls of the function are answered by the graph, not unfolded. -/
+  answered : Bool := false
 
 /-- The function that the equation `e` defines. -/
-def eqDef (e : Equation) : FnDef := ⟨sigOf e, refsOf e, bodyOf e⟩
+def eqDef (e : Equation) : FnDef := ⟨sigOf e, refsOf e, bodyOf e, e.answered⟩
 
-/-- The program `P` gives the function `e` its body, which is of the type of its result. -/
-def DefOk (G : Graph) (P : Program) (D : List Data) (S : List Sig) (e : FnDef) : Prop :=
-  e.sig ∈ S ∧ HasBodyW G P e.sig e.refs e.body ∧ HasTy D S e.sig.params e.body e.sig.ret ∧
+/-- The program `P` gives the function `e` its body, which is of the type of its result: its calls
+are unfolded, or, where it is marked `answered`, answered by the graph with values of the body
+(`BodyOk`). -/
+def DefOk [FunTyping] (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List Sig) (e : FnDef) : Prop :=
+  e.sig ∈ S ∧ BodyOk G O P D e.answered e.sig e.refs e.body ∧ HasTy D S e.sig.params e.body e.sig.ret ∧
     e.sig.prop = false
 
-theorem defOk_eqDef {G : Graph} {P : Program} {D : List Data} {S : List Sig} {e : Equation}
-    (h : EqBody G P D S e) : DefOk G P D S (eqDef e) :=
+/-- The function of a definition that isn't marked `answered` is unfolded. -/
+theorem DefOk.hasBodyW [FunTyping] {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
+    {e : FnDef} (h : DefOk G O P D S e) (ha : e.answered = false) :
+    HasBodyW G P e.sig e.refs e.body := by
+  have hb := h.2.1
+  rw [ha] at hb
+  exact hb.hasBodyW
+
+theorem defOk_eqDef [FunTyping] {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
+    {e : Equation} (h : EqBody G O P D S e) : DefOk G O P D S (eqDef e) :=
   ⟨h.1, h.2.1, h.2.2.1, h.prop⟩
 
-/-- The conditions under which the call of the function `e` at the terms `us` may have no value:
-those of its body, and those under which a check of the refinements of its result may have none or
-fail. -/
 def defCondsOf (D : List Data) (S : List Sig) (J : List (SmtTerm × SmtTerm)) (e : FnDef)
     (us : List SmtTerm) : List SmtTerm :=
   let s := e.sig
@@ -932,15 +941,16 @@ theorem called_of_defCondsOf [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hF : 
   exact ev_mono hO (by omega) hm
 
 /-- `called_of_defCondsOf` for the function of an equation. -/
-theorem called_of_defConds (hO : O.Sound) (hty : LogosTyping) (hF : FoData D) (hS : SigOk D S)
+theorem called_of_defConds [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hF : FoData D) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {M : SmtModel} (hw : model_wf M) (hC : ∀ n, CallsOk G O P D S n M)
-    {J : List (SmtTerm × SmtTerm)} (hJ : Inv G O P D S M J) {e : Equation} (he : EqBody G P D S e)
+    {J : List (SmtTerm × SmtTerm)} (hJ : Inv G O P D S M J) {e : Equation} (he : EqBody G O P D S e)
+    (ha : e.answered = false)
     {us : List SmtTerm} (hpar : paramsB e.params us = true) {vs : List Value}
     (hvs : List.Forall₂ (HasV D) vs ((sigOf e).params.map Prod.snd))
     (hus : us.map (__smtx_model_eval M) = vs.map (trV D)) :
     Hit M (defConds D S J e us) ∨ Called G O P D S M
       (spine (.UConst (nm (sigOf e).name) ((sigOf e).toDef D).ty) us) :=
-  called_of_defCondsOf hO hty hF hS hP hw hC hJ (defOk_eqDef he) (he.2.2.2.1 ▸ hpar) hvs hus
+  called_of_defCondsOf hO hty hF hS hP hw hC hJ (defOk_eqDef he) ha (he.2.2.2.1 ▸ hpar) hvs hus
 
 end Sound
 
