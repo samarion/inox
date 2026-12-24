@@ -71,28 +71,6 @@ include hO hE
 
 /-! ## Sets -/
 
-theorem contains_ends {v : Value} (hv : K v) : ∀ {xs : List Value}, (∀ x ∈ xs, K x) →
-    Ends (fun fuel => O.set_contains P fuel xs v) (xs.any (E · v))
-  | [], _ => .const fun _ => by rw [hO.set_contains]; rfl
-  | x :: xs, h => by
-    refine (Ends.bind (hE.eq x v (h x (by simp)) hv) (g := fun a fuel =>
-      if _h : a = true then .Ok true else O.set_contains P fuel xs v) ?_).congr fun fuel => by
-        rw [hO.set_contains]; cases h : O.value_eq P fuel x v <;> simp [h]
-    cases c : E x v
-    · simpa [c] using contains_ends hv (xs := xs) fun y hy => h y (by simp [hy])
-    · exact .const fun _ => by simp [c]
-
-theorem subset_ends {ys : List Value} (hy : ∀ y ∈ ys, K y) : ∀ {xs : List Value}, (∀ x ∈ xs, K x) →
-    Ends (fun fuel => O.subset P fuel xs ys) (xs.all fun x => ys.any (E · x))
-  | [], _ => .const fun _ => by rw [hO.subset]; rfl
-  | x :: xs, h => by
-    refine (Ends.bind (contains_ends hO hE (h x (by simp)) hy) (g := fun a fuel =>
-      if _h : a = true then O.subset P fuel xs ys else .Ok false) ?_).congr fun fuel => by
-        rw [hO.subset]; cases h : O.set_contains P fuel ys x <;> simp [h]
-    cases c : ys.any (E · x)
-    · exact .const fun _ => by simp [c]
-    · simpa [c] using subset_ends hy (xs := xs) fun y hy => h y (by simp [hy])
-
 open Classical in
 /-- Two sets are equal when they have the same elements. -/
 theorem set_value_ends {xs ys : List Value} (hx : ∀ x ∈ xs, K x) (hy : ∀ y ∈ ys, K y) (t u : Ty) :

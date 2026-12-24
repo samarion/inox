@@ -342,8 +342,8 @@ theorem bag_back (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2) {i : Nat}
   have hO := hB.sound
   cases hr with
   | bag _ t xs c args hxs henc hc ht hto hfo =>
-  refine (bag_typed_iff hO hB.typing).2 ⟨_, _, rfl, ?_, fun x n hm => ?_, 0,
-    canon_distinct hO (hB.keyS i hfo) (fun v ⟨v', h⟩ => (hB.noClosure i hfo v v' h).1) 0 hxs⟩
+  obtain ⟨N, hN⟩ := canon_distinct hO (hB.keyS i hfo) (fun v ⟨v', h⟩ => (hB.noClosure i hfo v v' h).1) hxs
+  refine (bag_typed_iff hO hB.typing).2 ⟨_, _, rfl, ?_, fun x n hm => ?_, N, hN N (Int.le_refl _)⟩
   · rw [env_types, Inox.Bridge.resolve_empty hO]; exact ht
   · exact ⟨canon_pos hxs hm, hx _ _ rfl x n hm (canon_key hxs hm)⟩
 

@@ -1865,7 +1865,7 @@ theorem rel_value_eq_size (hB : EqBase O Ps P N R E S eq b1 b2) {B : Id → Bool
           · refine same ?_
             rw [← he]
             simp only [hB.sound.value_eq]
-      rw [(hB.keyS i hfo).eq _ _ _ ⟨_, hv⟩ ⟨_, hw⟩] at he
+      replace he := (congrArg Result.Ok (((hB.keyS i hfo).eq _ _ ⟨_, hv⟩ ⟨_, hw⟩).ok he)).symm
       by_cases hf : S.flatElem i = true
       · exact same (by rw [hB.flat i hfo hf _ _ _ _ hv hw, he])
       · obtain ⟨m, hm⟩ := (hB.key i hfo).eq _ _ _ _ hv hw
@@ -1888,8 +1888,7 @@ theorem rel_value_eq_size (hB : EqBase O Ps P N R E S eq b1 b2) {B : Id → Bool
   | bag i t xs c args hxs henc hc _ _ hfo =>
     cases hb with
     | bag _ u ys c2 args2 hys henc2 hc2 =>
-      rw [bag_value_eq hB.sound (hB.keyS i hfo) hxs hys] at he
-      cases he
+      obtain rfl := (bag_value_ends hB.sound (hB.keyS i hfo) hxs hys _ _).ok he
       obtain ⟨_, m, hm⟩ := enc_equal (A := asmC noGraph O P) hB.sound hB.names hB.bags hB.equals hB.h12 (hB.keyS i hfo)
         (hB.key i hfo) (tps := [encTy N (T0 i)]) hxs hys henc henc2
       refine ⟨m, fun hk => by simp [nbKind] at hk, fun f hf => ?_⟩
@@ -3108,18 +3107,19 @@ theorem rel_entries {i : Nat} (hE : KeyEq O Ps (Dom (R i)) (E i)) (hR : KeyRel O
   rw [he] at henc hto
   exact .bag i t xs c args hxs henc hc ht hto hfo
 
-/-- The entries of a canonical bag are distinct. -/
+/-- The entries of a canonical bag are distinct, with enough fuel. -/
 theorem canon_distinct (hO : O.Sound) {Q : Program} {K : Value → Prop} {E : Value → Value → Bool}
     (hE : KeyEq O Q K E)
-    (hnc : ∀ v, K v → contains_function v = false) (fuel : Int) :
-    ∀ {xs : List BagEntry}, Canon E K xs → distinct_values O Q fuel (bag_elems xs) = .Ok true
-  | [], _ => by simp [bag_elems, distinct_values]
+    (hnc : ∀ v, K v → contains_function v = false) :
+    ∀ {xs : List BagEntry}, Canon E K xs →
+      ∃ N : Int, ∀ fuel, N ≤ fuel → distinct_values O Q fuel (bag_elems xs) = .Ok true
+  | [], _ => ⟨0, fun _ _ => by simp [bag_elems, distinct_values]⟩
   | .BagEntry x n :: rest, ⟨hx, _, h0, hrest⟩ => by
     have key : ∀ {ys : List BagEntry}, Canon E K ys → mult E ys x = 0 →
-        O.set_contains Q fuel (bag_elems ys) x = .Ok false := by
+        ∃ N : Int, ∀ fuel, N ≤ fuel → O.set_contains Q fuel (bag_elems ys) x = .Ok false := by
       intro ys
       induction ys with
-      | nil => intro _ _; rw [hO.set_contains]; simp [bag_elems]
+      | nil => intro _ _; exact ⟨0, fun _ _ => by rw [hO.set_contains]; simp [bag_elems]⟩
       | cons e ys ih =>
         cases e with
         | BagEntry y m =>
@@ -3129,17 +3129,23 @@ theorem canon_distinct (hO : O.Sound) {Q : Program} {K : Value → Prop} {E : Va
           cases h' : E y x with
           | false => rfl
           | true => rw [h'] at h; simp at h; omega
-        rw [hO.set_contains]
-        simp only [bag_elems, hE.eq fuel y x hy hx, hyx]
         rw [hyx] at h
-        exact ih hys (by simpa using h)
+        obtain ⟨N1, h1⟩ := ih hys (by simpa using h)
+        obtain ⟨N2, h2⟩ := (hE.eq y x hy hx).ev
+        refine ⟨max N1 N2, fun fuel hf => ?_⟩
+        rw [hO.set_contains]
+        simp only [bag_elems, h2 fuel (by omega), hyx]
+        exact h1 fuel (by omega)
+    obtain ⟨N1, h1⟩ := key hrest h0
+    obtain ⟨N2, h2⟩ := canon_distinct hO hE hnc hrest
+    refine ⟨max N1 N2, fun fuel hf => ?_⟩
     simp only [bag_elems]
     rw [distinct_values]
     rw [Inox.without_functions_eq fun y hy =>
       let ⟨m, hm⟩ := Inox.mem_bag_elems hy
       hnc y (canon_key hrest hm)]
-    simp only [hnc x hx, Bool.false_eq_true, ↓reduceDIte, key hrest h0]
-    exact canon_distinct hO hE hnc fuel hrest
+    simp only [hnc x hx, Bool.false_eq_true, ↓reduceDIte, h1 fuel (by omega)]
+    exact h2 fuel (by omega)
 
 /-- The elements of a tree are smaller than it. -/
 theorem tree_size {K : Value → Prop} {t : Value} (h : Tree N K t) :
@@ -3259,8 +3265,9 @@ theorem bag_below (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2) {i : Nat} {A
         · cases e; exact hc.2.1
         · exact ih hc.2.2.2 x m h
     exact ⟨.BagV (T0 i) xs, bag_det hO (by simp only [env_types, eS', e0])
-      (fun x m h => ⟨pos hxs x m h, hk x m h⟩) ⟨1, canon_distinct hO (hB.keyS i hfo)
-        (fun v ⟨v', h⟩ => (hB.noClosure i hfo v v' h).1) 1 hxs⟩, .bag i (T0 i) xs c args hxs henc hc rfl hto hfo⟩
+      (fun x m h => ⟨pos hxs x m h, hk x m h⟩) (by
+        obtain ⟨N, hN⟩ := canon_distinct hO (hB.keyS i hfo) (fun v ⟨v', h⟩ => (hB.noClosure i hfo v v' h).1) hxs
+        exact ⟨N, hN N (Int.le_refl _)⟩), .bag i (T0 i) xs c args hxs henc hc rfl hto hfo⟩
 
 /-- `bag_below` for values of any size. -/
 theorem bag_alike (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2) {i : Nat} {A A' : Ty} {k : Kind}
@@ -5015,7 +5022,7 @@ theorem encodes_both {w : Bool} (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (_
         obtain ⟨ve', n2, bd2, hR2, e2⟩ := ihe env env' hT hΓ fuel hfn ve he
         have hr := rel_bagKind hB.toBaseCore hek hR2
         have hk : Dom (R i) ve := ⟨_, hr⟩
-        simp only [feval_intA, fevalA, bag_set_eq (hB.keyS i hfo) (xs := []) trivial hk,
+        simp only [feval_intA, fevalA, bag_set_nil (E := E i),
           Bags.set, Bags.remove, ite_eq_left hn, Result.Ok.injEq] at hxs
         subst hxs
         refine ⟨.ADTV N.wrap [encTy N (T0 i)]
@@ -5095,7 +5102,7 @@ theorem encodes_both {w : Bool} (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (_
           obtain ⟨vm'', n4, bd4, hR4, e4⟩ :=
             ihm2 env env' hT hΓ fuel hfn _ (Inox.Prim.intA_ok hn)
           cases hR4
-          simp only [bag_set_eq (hB.keyS i hfo) (xs := []) trivial hk, Bags.set, Bags.remove,
+          simp only [bag_set_nil (E := E i), Bags.set, Bags.remove,
             Result.Ok.injEq] at hxs
           subst hxs
           by_cases hpos : 0 < n
@@ -5172,7 +5179,7 @@ theorem encodes_both {w : Bool} (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (_
           obtain ⟨vm'', n4, bd4, hR4, e4⟩ :=
             ihm2 env _ hTx hΓx fuel hfn _ (Inox.Prim.intA_ok hn)
           cases hR4
-          simp only [bag_set_eq (hB.keyS i hfo) (xs := []) trivial hk, Bags.set, Bags.remove,
+          simp only [bag_set_nil (E := E i), Bags.set, Bags.remove,
             Result.Ok.injEq] at hxs
           subst hxs
           by_cases hpos : 0 < n
@@ -5246,7 +5253,7 @@ theorem encodes_both {w : Bool} (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (_
               (Inox.Prim.intA_ok hn)
             cases hR3
             obtain ⟨d, hd⟩ := henc.2 _ _ hr
-            simp only [bag_set_eq (hB.keyS i hfo) hcan hk] at hxs
+            ends_at (bag_set_ends (hB.keyS i hfo) hcan hk n) fuel at hxs
             cases hxs
             refine ⟨.ADTV N.wrap [encTy N (T0 i)] [.ADTV N.node [encTy N (T0 i)] [.IntV 0,
                 .ADTV N.node [encTy N (T0 i)] [.IntV 1, .ADTV c [encTy N (T0 i)] args,
@@ -5324,8 +5331,10 @@ theorem encodes_both {w : Bool} (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (_
         | bag _ t xs c args hxs henc hc _ hto =>
         have hr := rel_bagKind hB.toBaseCore hek hR2
         have hk : Dom (R i) ve := ⟨_, hr⟩
-        simp only [bag_entries, bag_get_eq hO (hB.keyS i hfo) hxs hk, bag_set_eq (hB.keyS i hfo) hxs hk,
-          bag_with] at hv
+        simp only [bag_entries] at hv
+        ends_at (bag_get_ends hO (hB.keyS i hfo) hxs hk) fuel at hv
+        ends_at (bag_set_ends (hB.keyS i hfo) hxs hk (mult (E i) xs ve + 1)) fuel at hv
+        simp only [bag_with] at hv
         cases hv
         refine ⟨.ADTV N.wrap [encTy N (T0 i)]
             [.ADTV N.node [encTy N (T0 i)] [.IntV 0, .ADTV c [encTy N (T0 i)] args, .ADTV N.elem [encTy N (T0 i)] [ve', .IntV 1]]],
@@ -5360,7 +5369,9 @@ theorem encodes_both {w : Bool} (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (_
         | bag _ t xs c args hxs hea hc _ hto hfo =>
         cases hR2 with
         | bag _ u ys c2 args2 hys heb hc2 _ hto2 =>
-        simp only [bag_entries, bag_add_all_eq hO (hB.keyS i hfo) hxs hys, bag_with] at hv
+        simp only [bag_entries] at hv
+        ends_at (bag_add_all_ends hO (hB.keyS i hfo) hxs hys) fuel at hv
+        simp only [bag_with] at hv
         cases hv
         refine ⟨.ADTV N.wrap [encTy N (T0 i)] [.ADTV N.node [encTy N (T0 i)] [.IntV 0, .ADTV c [encTy N (T0 i)] args, .ADTV c2 [encTy N (T0 i)] args2]],
           max (max n1 n2) 1, fun hu => by bnd hu, .bag i _ _ N.node _ (canon_addAll (hB.keyS i hfo) hxs hys)
@@ -5393,8 +5404,9 @@ theorem encodes_both {w : Bool} (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (_
         | bag _ t xs c args hxs hea hc _ hto hfo =>
         cases hR2 with
         | bag _ u ys c2 args2 hys heb hc2 _ hto2 =>
-        simp only [bag_entries,
-          bag_merge_eq hO (hB.keyS i hfo) .DifferenceOp hys (acc := []) trivial hxs, bag_with] at hv
+        simp only [bag_entries] at hv
+        ends_at (bag_merge_ends hO (hB.keyS i hfo) .DifferenceOp hys (acc := []) trivial hxs) fuel at hv
+        simp only [bag_with] at hv
         cases hv
         refine ⟨.ADTV N.wrap [encTy N (T0 i)] [.ADTV N.node [encTy N (T0 i)] [.IntV 1, .ADTV c [encTy N (T0 i)] args, .ADTV c2 [encTy N (T0 i)] args2]],
           max (max n1 n2) 1, fun hu => by bnd hu,
@@ -5429,8 +5441,9 @@ theorem encodes_both {w : Bool} (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (_
         | bag _ t xs c args hxs hea hc _ hto hfo =>
         cases hR2 with
         | bag _ u ys c2 args2 hys heb hc2 _ hto2 =>
-        simp only [bag_entries,
-          bag_merge_eq hO (hB.keyS i hfo) .IntersectionOp hys (acc := []) trivial hxs, bag_with] at hv
+        simp only [bag_entries] at hv
+        ends_at (bag_merge_ends hO (hB.keyS i hfo) .IntersectionOp hys (acc := []) trivial hxs) fuel at hv
+        simp only [bag_with] at hv
         cases hv
         refine ⟨.ADTV N.wrap [encTy N (T0 i)] [.ADTV N.node [encTy N (T0 i)] [.IntV 2, .ADTV c [encTy N (T0 i)] args, .ADTV c2 [encTy N (T0 i)] args2]],
           max (max n1 n2) 1, fun hu => by bnd hu,
@@ -5466,7 +5479,8 @@ theorem encodes_both {w : Bool} (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (_
         have hr := rel_bagKind hB.toBaseCore hek hR2
         have hk : Dom (R i) ve := ⟨_, hr⟩
         obtain ⟨d, hd⟩ := henc.2 _ _ hr
-        simp only [bag_entries, bag_get_eq hO (hB.keyS i hfo) hxs hk] at hv
+        simp only [bag_entries] at hv
+        ends_at (bag_get_ends hO (hB.keyS i hfo) hxs hk) fuel at hv
         cases hv
         refine ⟨_, max (max n1 n2) (d + 1), fun hu => by bnd hu, .int _, fun f hf => ?_⟩
         simp only [fevalA, feval_listA, operand_eval hB.wrap ob (e1 f (by omega)), e2 f (by omega)]

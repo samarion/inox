@@ -478,6 +478,12 @@ theorem Ends.bind {α β : Type} {f : Int → Result α} {r : α} {g : α → In
   · obtain ⟨N, hN⟩ := Inox.Quotient.Ev.and hf.ev hg.ev
     exact ⟨N, fun m hm => by simp only [(hN m hm).1, (hN m hm).2]⟩
 
+/-- Rewrites `h` with the result that the computation of `e : Ends f r` has at the fuel `n`, where
+`h` says that a computation that matches on it has a result: it doesn't run out of fuel there. -/
+macro "ends_at " e:term:max n:term:max " at " h:ident : tactic =>
+  `(tactic| (rcases ($e).le $n with e | e <;> (try dsimp only at e) <;> simp only [e] at $h:ident <;>
+    try (cases $h:ident; done)))
+
 /-- The equality of the program on the elements `K`: it decides the equivalence `E`. -/
 structure KeyEq (O : Oracle) (P : Program) (K : Value → Prop) (E : Value → Value → Bool) :
     Prop where
@@ -719,6 +725,9 @@ theorem bag_set_ends (hE : KeyEq O P K E) {xs : List BagEntry} (hxs : Canon E K 
       rw [bag_set]; cases h : bag_remove O P fuel xs v <;> simp [h]
   exact .const fun _ => by simp only [set]; split <;> rfl
 
+theorem bag_set_nil (v : Value) (n : Int) : bag_set O P fuel [] v n = .Ok (set E [] v n) := by
+  rw [bag_set, bag_remove]; simp only [set, remove]; split <;> rfl
+
 theorem bag_add_all_ends (hO : O.Sound) (hE : KeyEq O P K E) : ∀ {xs acc : List BagEntry},
     Canon E K acc → Canon E K xs → Ends (fun fuel => bag_add_all O P fuel acc xs) (addAll E acc xs)
   | [], _, _, _ => .const fun _ => by rw [bag_add_all]; rfl
@@ -867,6 +876,31 @@ theorem bag_value_ends (hO : O.Sound) (hE : KeyEq O P K E) {xs ys : List BagEntr
   cases h : sub E xs ys
   · exact .const fun _ => by simp
   · simpa using sub_bag_ends hO hE hxs hys
+
+/-! ### Sets -/
+
+theorem contains_ends (hO : O.Sound) (hE : KeyEq O P K E) {v : Value} (hv : K v) : ∀ {xs : List Value}, (∀ x ∈ xs, K x) →
+    Ends (fun fuel => O.set_contains P fuel xs v) (xs.any (E · v))
+  | [], _ => .const fun _ => by rw [hO.set_contains]; rfl
+  | x :: xs, h => by
+    refine (Ends.bind (hE.eq x v (h x (by simp)) hv) (g := fun a fuel =>
+      if _h : a = true then .Ok true else O.set_contains P fuel xs v) ?_).congr fun fuel => by
+        rw [hO.set_contains]; cases h : O.value_eq P fuel x v <;> simp [h]
+    cases c : E x v
+    · simpa [c] using contains_ends hO hE hv (xs := xs) fun y hy => h y (by simp [hy])
+    · exact .const fun _ => by simp [c]
+
+theorem subset_ends (hO : O.Sound) (hE : KeyEq O P K E) {ys : List Value} (hy : ∀ y ∈ ys, K y) : ∀ {xs : List Value}, (∀ x ∈ xs, K x) →
+    Ends (fun fuel => O.subset P fuel xs ys) (xs.all fun x => ys.any (E · x))
+  | [], _ => .const fun _ => by rw [hO.subset]; rfl
+  | x :: xs, h => by
+    refine (Ends.bind (contains_ends hO hE (h x (by simp)) hy) (g := fun a fuel =>
+      if _h : a = true then O.subset P fuel xs ys else .Ok false) ?_).congr fun fuel => by
+        rw [hO.subset]; cases h : O.set_contains P fuel ys x <;> simp [h]
+    cases c : ys.any (E · x)
+    · exact .const fun _ => by simp [c]
+    · simpa [c] using subset_ends hO hE hy (xs := xs) fun y hy => h y (by simp [hy])
+
 
 end Entries
 
