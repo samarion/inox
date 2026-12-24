@@ -173,7 +173,8 @@ def madeLam (lams inner : List (String × Sexp)) (pts : List (String × List Sex
 /-- The constraints `true ∨ λ = λ` of the lambdas `λ` that the query of `r` names in its clauses
 `true ∨ l = l`, as the reader of the input reads them. The certificate has the lambdas in its templates
 (`templateLams`), which may mention one another, or in the bodies of lambdas of the input
-(`innerTemplateLams`). Where they compare their parameters with lambdas, they do so
+(`innerTemplateLams`), and names each by its symbol or by the constant that a step defines the symbol as
+(`constDefs`). Where they compare their parameters with lambdas, they do so
 at the values without variables at which the certificate compares these lambdas (`comparePoints`): the solver
 takes such a value from a model where they differ. -/
 def madeLams (certificate : Sexp) (checked : Checked) (r : TermSteps) : List Expr :=
@@ -185,12 +186,19 @@ def madeLams (certificate : Sexp) (checked : Checked) (r : TermSteps) : List Exp
   let lams := templateLams certificate
   let inner := innerTemplateLams certificate
   let names := logosNames checked ((lams ++ inner).map (·.1))
+  let defs := (constDefs r.fresh).filterMap fun (l, c) =>
+    match queryOf r.tuples (appIds r) [l, c] with
+    | [.Variable l, .Variable c] => some (l, c)
+    | _ => none
   let vars := (Inox.Input.sectionOf certificate "source-symbols").filterMap fun
     | .expr (.atom x :: .atom "variable" :: _) => some x
     | _ => none
   let pts := ((Inox.Input.sectionOf certificate "templates").flatMap comparedAt).eraseDups.filter
     fun (_, xs) => !vars.any fun w => xs.any (Inox.Input.sexpMentions w)
-  named.flatMap fun v => match (lams ++ inner).find? fun (l, _) => names.lookup l == some v with
+  named.flatMap fun v => match (lams ++ inner).find? fun (l, _) => match names.lookup l with
+      | some l => l == v || defs.contains (l, v)
+      | none => false
+    with
   | none => []
   | some (_, e) =>
     let e := madeLam lams inner pts e
