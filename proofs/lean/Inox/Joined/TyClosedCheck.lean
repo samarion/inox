@@ -3,6 +3,8 @@ module
 
 public import Inox.Joined.TcvClosed
 public import Inox.ExprEq
+public import Inox.Joined.InstComplete
+public import Inox.Joined.TcvEquiv
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -113,5 +115,52 @@ theorem tyClosed_of_check {P : Program} {Ad : List (Id × List Ty)} (h : adtsOkB
         exact this F0 hF0
       · cases hc
     · cases hc
+
+/-- Whether the custom equality of the sort `s`, at `ts`, evaluates on the fields of the types
+`Fs` (`EqEv`), with an instance of the instances `G`. -/
+def eqEvB (P : Program) (G : List Inst) (s : Id) (ts Fs : List Ty) : Bool :=
+  eqTys (pSs P) (eqSorts (pCs P) (pSs P) true) true (erase_all Fs) && eqOk (pSs P) (instL G) s ts Fs
+
+theorem eqEv_of_eqEvB {P : Program} {G : List Inst} (hG : InstsHold P G) {s : Id} {ts Fs : List Ty}
+    (h : eqEvB P G s ts Fs = true) : EqEv P s ts Fs := by
+  simp only [eqEvB, Bool.and_eq_true] at h
+  obtain ⟨gt, hok, hA⟩ := hG
+  exact ⟨h.1, instL gt, gtOk_of_instances_ok hok, eqOk_mono hA h.2⟩
+
+/-- Whether the instances `Ad` of sorts with an equality of their own have one that evaluates on
+the fields of each of their constructors, with an instance of `G`. -/
+def adtsEqB (P : Program) (G : List Inst) (Ad : List (Id × List Ty)) : Bool :=
+  Ad.all fun a => !sortEq (pSs P) a.1 || (pCs P).all fun
+    | .Constructor _ s' fs => s' != a.1 || match lookup_sort (pSs P) a.1 with
+      | .Ok (.Sort _ tparams _ _) =>
+        eqEvB P G a.1 a.2 ((param_types fs).map (esubst fun x => (tparams.zip a.2).lookup x))
+      | _ => true
+
+theorem eqEv_of_check {P : Program} {G : List Inst} (hG : InstsHold P G)
+    {Ad : List (Id × List Ty)} (h : adtsEqB P G Ad = true) :
+    ∀ s ts, (s, ts) ∈ Ad → sortEq (pSs P) s = true → ∀ c Fs,
+      ctorTys (pCs P) (pSs P) s ts c = some Fs → EqEv P s ts Fs := by
+  intro s ts hm hse c Fs hc
+  simp only [adtsEqB, List.all_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at h
+  have h1 := (h _ hm).resolve_left (by simp [hse])
+  unfold ctorTys at hc
+  split at hc
+  · next fs0 c0 s0 tparams inv eq0 hl hs =>
+    split at hc
+    · next hst =>
+      cases hc
+      simp only [Bool.and_eq_true, beq_iff_eq] at hst
+      have := h1 _ (lookupCtor_mem hl)
+      simp only [hst.1, bne_self_eq_false, hs, false_or, Bool.false_eq_true] at this
+      exact eqEv_of_eqEvB hG this
+    · cases hc
+  · cases hc
+
+/-- `tyClosed_of_check`, where the equalities of the sorts of `Ad` with an equality of their own
+evaluate as `adtsEqB` checks, with instances of `G`. -/
+theorem tyClosed_of_checks {P : Program} {G : List Inst} (hG : InstsHold P G)
+    {Ad : List (Id × List Ty)} (h : adtsOkB P Ad = true) (he : adtsEqB P G Ad = true) :
+    TyClosed P (fun T => tyOkB (pSs P) Ad T = true) :=
+  tyClosed_of_check h (eqEv_of_check hG he)
 
 end Inox.Joined
