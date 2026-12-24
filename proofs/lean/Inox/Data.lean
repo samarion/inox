@@ -3315,6 +3315,67 @@ theorem trV_store_ok {D : List Data} (hD : DataOk D) {A B : Ty} {xs ys : List Ma
   · subst hx; simp
   · simp [hx, Ne.symm hx]
 
+/-- Every listed value of the sort of a type of keys of a listed finite sort is that of a value of
+the type. -/
+theorem key_of_keysOf {D : List Data} {A : Ty} (hA : FragTy D A) {x : SmtValue}
+    (hx : x ∈ keysOf (trT D A)) : ∃ u, HasV D u A ∧ trV D u = x := by
+  cases A with
+  | BooleanType =>
+    simp only [trT, keysOf, List.mem_cons, List.not_mem_nil, or_false] at hx
+    rcases hx with rfl | rfl
+    · exact ⟨.BoolV false, trivial, rfl⟩
+    · exact ⟨.BoolV true, trivial, rfl⟩
+  | BVType s w =>
+    simp only [FragTy] at hA
+    simp only [trT, keysOf, List.mem_map, List.mem_range] at hx
+    obtain ⟨i, hi, rfl⟩ := hx
+    refine ⟨.BVV s w i, hasV_bv_of hA (Int.natCast_nonneg i) (by exact_mod_cast hi), ?_⟩
+    have hw : native_nat_to_int w.toNat = w := Int.toNat_of_nonneg (by omega)
+    simp only [trV, hw]
+    rfl
+  | ADTType s args =>
+    cases args with
+    | nil => simp only [trT] at hx; split at hx <;> simp [keysOf] at hx
+    | cons _ _ => simp [trT, keysOf] at hx
+  | TupleType Ts => simp only [trT] at hx; split at hx <;> simp [keysOf] at hx
+  | _ => first | exact absurd hA id | simp [trT, keysOf] at hx
+
+/-- Maps of a type of the bridge with the same default and the same values at the keys of their
+entries are the same SMT value. -/
+theorem trV_map_eq_of {D : List Data} (hD : DataOk D) {A B : Ty} {xs ys : List MapEntry}
+    {d e : Value} (hA : FragTy D A) (hk : KeyOk D A B) (hd : HasV D d B) (he : HasV D e B)
+    (hxs : ∀ x ∈ xs, HasV D (entKey x) A ∧ HasV D (entVal x) B)
+    (hys : ∀ y ∈ ys, HasV D (entKey y) A ∧ HasV D (entVal y) B) (hde : trV D d = trV D e)
+    (hks : ∀ k ∈ xs ++ ys, trV D (getE D d (entKey k) xs) = trV D (getE D e (entKey k) ys)) :
+    trV D (.MapV A B xs d) = trV D (.MapV A B ys e) := by
+  rcases hk with hI | hF
+  · exact (trV_map_eq hD hA hI hd he hxs hys).mpr ⟨hde, hks⟩
+  · exact (trV_map_eq_fin hD hA hF hd he hxs hys).mpr ⟨.inl hde, hks⟩
+
+/-- Two maps of a type of the bridge are the same SMT value where they give every key of the type
+the same value, and, over keys of an infinite sort, have the same default. -/
+theorem trV_map_ext {D : List Data} (hD : DataOk D) {A B : Ty} {xs ys : List MapEntry}
+    {d e : Value} (hA : FragTy D A) (hk : KeyOk D A B) (hd : HasV D d B) (he : HasV D e B)
+    (hxs : ∀ x ∈ xs, HasV D (entKey x) A ∧ HasV D (entVal x) B)
+    (hys : ∀ y ∈ ys, HasV D (entKey y) A ∧ HasV D (entVal y) B)
+    (hdef : KeyInf D A → trV D d = trV D e)
+    (hl : ∀ u, HasV D u A → trV D (getE D d u xs) = trV D (getE D e u ys)) :
+    trV D (.MapV A B xs d) = trV D (.MapV A B ys e) := by
+  rcases hk with hI | hF
+  · refine (trV_map_eq hD hA hI hd he hxs hys).mpr ⟨hdef hI, fun k hk => hl _ ?_⟩
+    rcases List.mem_append.mp hk with hk | hk
+    · exact (hxs k hk).1
+    · exact (hys k hk).1
+  · simp only [trV, erase_frag hA]
+    rw [mapV_fin hF.1, mapV_fin hF.1, (agrees_trV hD default d B hd).1,
+      (agrees_trV hD default e B he).1]
+    congr 1
+    apply tableOf_ext
+    intro x hx
+    obtain ⟨u, hu, rfl⟩ := key_of_keysOf hA hx
+    rw [← trV_getE, ← trV_getE]
+    exact hl u hu
+
 end Equality
 
 /-! ## Fields -/

@@ -180,7 +180,7 @@ theorem mapIs_selects (hrp : C.Plain) (hD : DataOk D) {tenv : List TypeBinding} 
   · obtain ⟨e, he', rfl⟩ := List.mem_map.mp he
     exact ⟨hka _ (hes e he').1, h _ (hes e he').1⟩
   · rw [hz]
-    refine (trV_map_eq hD hA hki hd hd hes fun e he => ?_).mpr ⟨rfl, fun k hk => ?_⟩
+    refine trV_map_eq_of hD hA hki hd hd hes (fun e he => ?_) rfl fun k hk => ?_
     · obtain ⟨e, he', rfl⟩ := List.mem_map.mp he
       exact ⟨(hes e he').1, (getE_props hd hes A B).1⟩
     · refine (trV_getE_found _ xs ?_).symm
@@ -274,14 +274,14 @@ theorem KeyOkM.keeps {w : KeyWit} {s : native_String} {S : SmtType} (hf : w.free
 
 /-- The value of the selection of a typed key from a map of the type. -/
 theorem eval_select_getE (hD : DataOk D) {A B : Ty} {xs : List MapEntry} {d y : Value}
-    (hv : HasV D (.MapV A B xs d) (.MapType A B)) {z k : SmtTerm}
+    (hv : HasV D (.MapV A B xs d) (.MapType A B)) (hy : HasV D y A) {z k : SmtTerm}
     (hz : __smtx_model_eval M z = trV D (.MapV A B xs d)) (hk : __smtx_model_eval M k = trV D y) :
     __smtx_model_eval M (.select z k) = trV D (getE D d y xs) := by
   obtain ⟨_, _, _, _, h, -, -, hA, -, hki, hd, hes⟩ := hasV_map hv
   cases h
   rw [__smtx_model_eval.eq_def]
   simp only
-  rw [hz, hk, trV_select hD hA hki hd hes]
+  rw [hz, hk, trV_select_ok hD hA hki hd hes hy]
 
 /-- A map of the type of maps, with this type. -/
 theorem hasV_map_at {A B : Ty} {v : Value} (h : HasV D v (.MapType A B)) :
@@ -345,7 +345,7 @@ theorem choose_key (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hrp : C.
       rw [eval_setConst hsc M1 _ _ hzc, eval_setConst hsn M _ _ hzn, he]
     refine ⟨setConst w.c .Bool M1 (.Boolean true), hkc _ _ (hkn _ _ hg), wf_setConst_bool hw1 true,
       fun _ => .inr ⟨eval_setConst_self _ _, ⟨y, hy, hk⟩, ?_⟩⟩
-    rw [eval_select_getE hD hv hz hk]
+    rw [eval_select_getE hD hv hy hz hk]
     exact hno
   · refine ⟨M, hg, hw, fun ⟨v, hv, he⟩ => .inl ?_⟩
     obtain ⟨xs, d, h1, h2⟩ := hasV_map_at hv
@@ -408,7 +408,7 @@ theorem keyRefs_hold (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hrp : 
   obtain ⟨v, hv, hev⟩ := hat
   obtain ⟨y, hy, hey⟩ := hak
   obtain ⟨xs, d, e1, h2⟩ := hasV_map_at hv
-  have hsel := eval_select_getE hD h2 (hev.trans e1) hey
+  have hsel := eval_select_getE hD h2 hy (hev.trans e1) hey
   have hB : HasV c.data (getE c.data d y xs) w.B := by
     obtain ⟨_, _, _, _, h, -, -, -, -, -, hd, hes⟩ := hasV_map h2
     cases h
