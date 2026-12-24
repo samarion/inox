@@ -1615,8 +1615,18 @@ def coversSkip (R : Read) (cmp : Bool) (top : Ty) (skip : List Id) : Coverage ×
   (gate
     { names := N, sig := S, kinds := E, ranges := F, refs := refs, low := low, lowAt := lowAt
       bare := bare, bareAt := bareAt, own := own, fnKinds := fnKinds, fnSorts := fnSorts
-      varTypes := (R.varTys.filter fun v => holdsFns v.2.1 || !tyEq (erase v.2.1) v.2.1).filterMap fun (x, t, t') =>
-        (E.of closed t).map fun k => (closed.types, deps x t, k, t, t')
+      varTypes := (R.varTys.filter fun v => holdsFns v.2.1 || !tyEq (erase v.2.1) v.2.1).flatMap fun (x, t, t') =>
+        -- a type of functions whose result mentions other variables may also be read as that of dependent
+        -- functions, with parameters named after their positions, as `Inox.Joined.readPiSort` reads them
+        let dep (t : Ty) : Ty := match t with
+          | .FunctionType Ts U => .PiType (Ts.zipIdx.map fun (T, i) => .Param s!"$arg{i}" T) U
+          | _ => t
+        let forms := match t with
+          | .FunctionType _ _ => if (deps x t).isEmpty then [(t, t')] else [(t, t'), (dep t, dep t')]
+          | _ => [(t, t')]
+        match E.of closed t with
+        | some k => forms.map fun (t, t') => (closed.types, deps x t, k, t, t')
+        | none => []
       defs := es.map fun e => (e.fn.name, e.fn.tparams, e.fn.params, e.fn.body, e.fn.body')
       scopes := (es.filter (·.atElems)).map fun e => (e.fn.name, e.is, e.scope)
       scopesAt := (es.filter (!·.atElems)).map fun e => (e.fn.name, e.tps, e.scope)
