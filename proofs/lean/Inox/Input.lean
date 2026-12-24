@@ -2167,6 +2167,9 @@ def declsIn : Nat → Sexp →
       | [.atom "declare-fun", .expr [.atom "par", .expr tps, .expr [.atom f, .expr ps, ret]]] =>
         (ret :: ps, [], [(f, tps, ps, ret)], [])
       | [.atom "declare-fun", .atom f, .expr _, ret] => (items, [], [], [(f, ret)])
+      | [.atom k, .expr [.atom "par", .expr tps, .expr [.atom f, .expr ps, ret, _]]] =>
+        (items, [], if k == "define-fun" || k == "define-fun-rec" then
+          [(f, tps, ps.map (fun | .expr [_, p] => p | p => p), ret)] else [], [])
       | [.atom k, .atom f, .expr _, ret, _] =>
         (items, [], [], if k == "define-fun" || k == "define-fun-rec" then [(f, ret)] else [])
       | .atom "par" :: .expr tps :: _ =>
@@ -2198,9 +2201,15 @@ def matchSort (tps : List String) : Nat → Sexp → Sexp → List (String × Se
     else none
   | _ + 1, _, _, _ => none
 
+/-- The sort `s` where the type parameters are the sorts that `σ` binds them to, `n` deep. -/
+def instSort (σ : List (String × Sexp)) : Nat → Sexp → Sexp
+  | 0, s => s
+  | _ + 1, .atom a => (σ.lookup a).getD (.atom a)
+  | n + 1, .expr xs => .expr (xs.map (instSort σ n))
+
 /-- The operations whose result is of the sort of their first operand. -/
 def firstSorted : List String :=
-  ["+", "-", "*", "store", "map.merge", "union", "intersection", "setminus", "insert", "bag.union",
+  ["+", "-", "*", "store", "union", "intersection", "setminus", "insert", "bag.union",
     "bag.intersection", "bag.difference", "bag.insert", "str.++", "str.substr"]
 
 /-- The operations whose result is a Boolean. -/
@@ -2212,7 +2221,7 @@ def boolSorted : List String :=
 variable of an unknown sort), `fns` those of the results of the functions without type parameters,
 and `keyed` says which symbols the sort of their result picks, `(as k R)`: none where it isn't
 known. It is the sort that SMT-LIB gives the term where it gives one. -/
-def termSort (fns : List (String × Sexp)) (keyed : String → Bool) :
+def termSort (fns : List (String × Sexp)) (keyed : String → Sexp → Option Sexp) :
     List (String × Option Sexp) → Nat → Sexp → Option Sexp
   | _, 0, _ => none
   | vars, _ + 1, .atom x =>
@@ -2235,12 +2244,14 @@ def termSort (fns : List (String × Sexp)) (keyed : String → Bool) :
       .expr (.atom "Tuple" :: cs)], _] => cs[i.toNat!]?
   | _, _ + 1, .expr (.expr [.atom "as", .atom "@", .expr (.atom "->" :: ts)] :: _) => ts.getLast?
   | _, _ + 1, .expr (.expr [.atom "as", .atom "tuple", r] :: _) => some r
-  | _, _ + 1, .expr [.atom "as", .atom k, r] => if keyed k then some r else none
-  | _, _ + 1, .expr (.expr [.atom "as", .atom k, r] :: _) => if keyed k then some r else none
+  | _, _ + 1, .expr [.expr [.atom "as", .atom "const", r], _] => some r
+  | _, _ + 1, .expr [.atom "as", .atom k, r] => keyed k r
+  | _, _ + 1, .expr (.expr [.atom "as", .atom k, r] :: _) => keyed k r
   | vars, n + 1, .expr [.atom "select", m, _] => do
     match ← termSort fns keyed vars n m with
     | .expr [.atom "Array", _, v] => some v
     | _ => none
+  | vars, n + 1, .expr [.atom "map.merge", _, a, _] => termSort fns keyed vars n a
   | vars, n + 1, .expr (.atom h :: a :: _) =>
     if boolSorted.contains h then some (.atom "Bool")
     else if firstSorted.contains h then termSort fns keyed vars n a
@@ -2250,7 +2261,7 @@ def termSort (fns : List (String × Sexp)) (keyed : String → Bool) :
 /-- The calls `(as f R)` and `((as f R) args)` in `s`, `n` deep, with the sorts of their
 arguments (`termSort`), where `vars` gives the sorts of the variables around `s`. None where `s`
 is deeper than `n`. -/
-def keyedCalls (fns : List (String × Sexp)) (keyed : String → Bool) :
+def keyedCalls (fns : List (String × Sexp)) (keyed : String → Sexp → Option Sexp) :
     List (String × Option Sexp) → Nat → Sexp → Option (List (String × Sexp × List (Option Sexp)))
   | _, 0, _ => none
   | _, _ + 1, .atom _ => some []
@@ -3070,11 +3081,32 @@ def Table.oneInstance (cert : Sexp) (t : Table) : Table :=
   let vars : List (String × Option Sexp) := symbols.filterMap fun
     | .expr (.atom a :: .atom "variable" :: rest) => rest.getLast?.map (a, some ·)
     | _ => none
-  let keyed (k : String) : Bool := t.unkeyed.contains k || t.kind k == "constructor"
-  let ok : String → Bool := match declsIn 100000 cert with
+  -- the sections of the input and of the sources, without the scripts of the solver, whose
+  -- symbols are of other sorts
+  let world : Sexp := .expr (["source-definitions", "source-symbols", "simplifications",
+    "input"].map fun s => .expr (sectionOf cert s))
+  -- the uninterpreted functions without type arguments of all the symbols, as those that are
+  -- read as variables aren't in `t`
+  let unkeyed := (Table.of symbols).unkeyed
+  let ctors := symbols.filterMap fun
+    | .expr (.atom a :: .atom "constructor" :: _) => some a
+    | _ => none
+  let ok : String → Bool := match declsIn 100000 world with
     | none => fun _ => false
     | some (pars, decls, fns) =>
-      match keyedCalls fns keyed vars 100000 cert with
+      -- the sort of a call `(as k R)` of a constructor or of a declared function with type
+      -- parameters printed without type arguments is `R`, and that of a call of a function with
+      -- type parameters at the type arguments `R` is its result at them
+      let keyed (k : String) (r : Sexp) : Option Sexp :=
+        if ctors.contains k || (unkeyed.contains k && decls.any (·.1 == k)) then some r
+        else match decls.find? (·.1 == k), r with
+          | some (_, tps, _, ret), .expr rs =>
+            if tps.length == rs.length then
+              some (instSort ((tps.zip rs).filterMap fun | (.atom a, s) => some (a, s) | _ => none)
+                1000 ret)
+            else none
+          | _, _ => none
+      match keyedCalls fns keyed vars 100000 world with
       | none => fun _ => false
       | some calls => fun f =>
         let ds := decls.filter (·.1 == f)
