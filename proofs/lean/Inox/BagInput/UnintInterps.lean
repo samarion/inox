@@ -349,8 +349,10 @@ theorem interpEncodable_gen (hO : O.Sound) (h : coverCheck L C R0 Re = true)
     {tps : List Ty} {ps : List Id} {pts : List Ty} {r : Ty} {b : Expr} (hm : (f, tparams, T) ∈ R0.unintTys)
     (hA : isArrow T = true) (hd : declared_type R0.sorts (erase T) = true)
     (hds : declared_types R0.sorts tps = true) (hlen : tparams.length = tps.length)
-    (hl : lookup_interpretation R0.interps f tps = .Ok (.Interpretation f tps ps pts r b)) :
-    InterpEncodable C R0 (tyAt (tparams.zip tps) T) ps b (interpInsts C R0 (tyAt (tparams.zip tps) T) ps b) := by
+    (hmi : Interpretation.Interpretation f tps ps pts r b ∈ R0.interps) :
+    ids_fit_exactly ps (paramTysOf (tyAt (tparams.zip tps) T)) = true ∧
+      declared_types R0.sorts (erase_all (paramTysOf (tyAt (tparams.zip tps) T))) = true ∧
+      InterpEncodable C R0 (tyAt (tparams.zip tps) T) ps b (interpInsts C R0 (tyAt (tparams.zip tps) T) ps b) := by
   have hA' : isArrow (tyAt (tparams.zip tps) T) = true := isArrow_tyAt hA
   have hσ := zip_lookup_erase_all tparams tps
   have hd' : declared_type R0.sorts (erase (tyAt (tparams.zip tps) T)) = true := by
@@ -362,7 +364,7 @@ theorem interpEncodable_gen (hO : O.Sound) (h : coverCheck L C R0 Re = true)
     refine ⟨?_, ?_⟩
     · rw [← Inox.QEquiv.subst_erase_all]; exact declared_subst_types hs _ hd.1
     · rw [← Inox.QEquiv.subst_erase]; exact declared_subst hs _ hd.2
-  have ht := hit.2.2 f tparams T hm tps ps pts r b (lookup_interpretation_mem hl).1 hlen
+  have ht := hit.2.2 f tparams T hm tps ps pts r b hmi hlen
   have hc := ht.1.1
   rw [interpClosure_arrow hA'] at hc
   obtain ⟨gt, hgt, hq, hp, hty⟩ := QEquiv.closed_checks (P := R0.program) hO.toSoundRest hL (arrow_erase hA') hc
@@ -370,7 +372,10 @@ theorem interpEncodable_gen (hO : O.Sound) (h : coverCheck L C R0 Re = true)
   obtain ⟨hg, hbo⟩ := interp_enc_body hO h hfit hpl har hdc hUD hco hgt (by rw [← arrow_erase hA']; exact hd')
     (erase_all_erase_all _) (erase_erase _) hq hp (by rw [param_ids_interpParams]; exact hty)
   rw [param_ids_interpParams] at hbo
-  exact interpInsts_spec (gt := gt) ⟨hgt, hp, hty, hg, hbo⟩
+  refine ⟨ids_fit_of_erase (ids_fit_interpParams hq), ?_, interpInsts_spec (gt := gt) ⟨hgt, hp, hty, hg, hbo⟩⟩
+  rw [arrow_erase hA'] at hd'
+  simp only [declared_type, Bool.and_eq_true] at hd'
+  exact hd'.1
 
 /-- **The interpretations of the uninterpreted functions with type parameters are pure and typed**
 (`InterpsEncodableG`), where they are typed at declared type arguments. -/
@@ -379,17 +384,19 @@ theorem interpsEncodableG_of (hO : O.Sound) (h : coverCheck L C R0 Re = true)
     (hdc : declCheck R0 = true) (hUD : UnintDecl C R0) (hat : unintsAtCheck C R0 = true)
     (hid : InterpsDeclared R0) (hit : InputRead.InterpsTyped O R0) (hL : C.sig.unint ≠ [] → O.LamsPure R0)
     (hco : C.sig.unint ≠ [] → ∀ g ts, (K_of C).callOk g ts = true) : InterpsEncodableG C R0 := by
-  intro f xs T tps ps pts r b hx hT hk hl
+  intro f xs T tps ps pts r b hx hT hk hmi
   obtain ⟨e, he, rfl⟩ := unintTParams_mem hx
   have hne : C.sig.unint ≠ [] := List.ne_nil_of_mem he
   have hck := List.all_eq_true.1 hat _ he
   simp only [Bool.and_eq_true, hx, unintGenCheck, hT] at hck
   obtain ⟨-, ⟨-, ⟨⟨⟨⟨⟨-, hA⟩, hd⟩, -⟩, -⟩, -⟩⟩, -⟩ := hck
-  obtain ⟨tparams, T1, hm1, hlen1, -, -, hds⟩ := hid _ _ _ _ _ _ (lookup_interpretation_mem hl).1
+  obtain ⟨tparams, T1, hm1, hlen1, -, -, hds⟩ := hid _ _ _ _ _ _ hmi
   have hlen : xs.length = tps.length := by
     simp only [genKeep, hx, Option.isSome_some, Bool.true_and, hT, Bool.and_eq_true, beq_iff_eq] at hk
     exact hk.1.2
-  exact ⟨_, interpEncodable_gen hO h hfit hpl har hdc hUD (hco hne) hit (hL hne) (unintTyAt_mem hT) hA hd hds hlen hl⟩
+  obtain ⟨h1, h2, h3⟩ := interpEncodable_gen hO h hfit hpl har hdc hUD (hco hne) hit (hL hne) (unintTyAt_mem hT) hA hd hds
+    hlen hmi
+  exact ⟨h1, h2, _, h3⟩
 
 
 /-- What `unintInterpsCheck` says of each uninterpreted function of the coverage. -/

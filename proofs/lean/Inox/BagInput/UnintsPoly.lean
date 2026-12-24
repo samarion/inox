@@ -347,7 +347,7 @@ theorem unints_sigOf_gen (hFA : FitAll C R0) (hc : unintsAtCheck C R0 = true)
     rw [encTys_map, hus, List.map_map]; rfl
   rcases lookup_interpretation_cases R0.interps f us with ⟨i, hl⟩ | hl
   · obtain ⟨-, ps, pts, r, b, rfl⟩ := Inox.Joined.lookup_interpretation_mem hl
-    obtain ⟨gt, hEn⟩ := hEG f xs T us ps pts r b hx hT hk hl
+    obtain ⟨-, -, gt, hEn⟩ := hEG f xs T us ps pts r b hx hT hk (Inox.Joined.lookup_interpretation_mem hl).1
     obtain ⟨j, hj, hlj⟩ := (lookup_genInterps hk R0.interps).1 _ _ _ _ _ _ hl
     simp only [encGen, hT, Option.some.injEq] at hj
     subst hj

@@ -176,11 +176,14 @@ noncomputable def genKeep (C : Coverage) (R0 : InputRead) (f : Id) (tps : List T
 
 /-- **The interpretations of the uninterpreted functions with type parameters are pure and typed**: each
 interpretation of the input of such a function at type arguments that the encoder interprets it at
-(`genKeep`) is one that the encoder covers, at the type of the function at these, with some instances. -/
+(`genKeep`) is one that the encoder covers, at the type of the function at these, with some instances,
+its parameters fit the types of the parameters of the function there, and these are declared. -/
 def InterpsEncodableG (C : Coverage) (R0 : InputRead) : Prop :=
   ∀ f xs T tps ps pts r b, unintTParams C f = some xs → unintTyAt R0 f = some (xs, T) → genKeep C R0 f tps = true →
-    lookup_interpretation R0.interps f tps = .Ok (.Interpretation f tps ps pts r b) →
-      ∃ gt, InterpEncodable C R0 (tyAt (xs.zip tps) T) ps b gt
+    Interpretation.Interpretation f tps ps pts r b ∈ R0.interps →
+      ids_fit_exactly ps (paramTysOf (tyAt (xs.zip tps) T)) = true ∧
+        declared_types R0.sorts (erase_all (paramTysOf (tyAt (xs.zip tps) T))) = true ∧
+        ∃ gt, InterpEncodable C R0 (tyAt (xs.zip tps) T) ps b gt
 
 /-- What the encoder makes of an interpretation of the parameters `ps` and the body `b` of the
 uninterpreted function `f` with type parameters at the type arguments `tps`: an interpretation at
