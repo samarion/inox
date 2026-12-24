@@ -271,10 +271,21 @@ def symNames (S : List Sig) (L : Link) : List Id :=
   (S.filter fun s => !s.prop && (L.tys.find? (·.1 == s.name)).isSome &&
     decide (s.params.length = 1)).map (·.name)
 
+/-- The names of the functions of the query that the graph of the link answers at arguments with the same
+normal forms alike (`Link.graphed`), of parameters whose values with the same SMT values have the same
+normal forms. -/
+def graphNames (R : InputRead) (r : TermSteps) (L : Link) : List Id :=
+  let SD := foDatas (dataOf r)
+  if SD.all (foData (dataOf r) SD) then
+    ((sigsR r).filter fun s => !s.prop && !s.app && (s.params.map Prod.snd).all (qArg SD) &&
+      L.graphed R s.name).map (·.name)
+  else []
+
 /-- The functions of the query that have values at all values of the same SMT values, where they have one at
-some (`respFns`): the typing symbols, and those whose bodies show it. -/
+some (`respFns`): the typing symbols, those that the graph of the link answers (`graphNames`), and those
+whose bodies show it. -/
 def callResp (R : InputRead) (r : TermSteps) (L : Link) : List Id :=
-  respFns (dataOf r) (sigsR r) (symNames (sigsR r) L) (callDefs r (freeFns R r L))
+  respFns (dataOf r) (sigsR r) (symNames (sigsR r) L ++ graphNames R r L) (callDefs r (freeFns R r L))
 
 theorem callResp_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
     callResp { R with interps := is } r L = callResp R r L := rfl
@@ -553,17 +564,47 @@ theorem symNames_ok {opn : Id → Mng} {K : CMap} {CF : Ty → Codes}
     exact List.length_eq_one_iff.mp this
   exact ⟨_, .inl ⟨hpr, by rw [fcall_graph (hG s'.name g0 k T ht) (by decide)]; rfl⟩⟩
 
+/-- The functions of `graphNames` have values at all values of the same SMT values, where they have one at
+some. -/
+theorem graphNames_ok (hD : DataOk (dataOf r)) (hS : SigOk (dataOf r) (sigsR r))
+    (hG : ∀ g, L.graphed R g = true → ∃ f, G g = some f ∧ SameAt f) :
+    RespOk G O P (dataOf r) (sigsR r) (graphNames R r L) := by
+  intro s hs hn n vs vs' v hvs hvs' he hv
+  unfold graphNames at hn
+  dsimp only at hn
+  split at hn
+  case isFalse => cases hn
+  next hSD =>
+  obtain ⟨s', hs', hnm⟩ := List.mem_map.mp hn
+  obtain ⟨hs', hc⟩ := List.mem_filter.mp hs'
+  obtain rfl := sig_eq_of_name hS.nodup hs' hs hnm
+  simp only [Bool.and_eq_true, Bool.not_eq_true', List.all_eq_true] at hc
+  obtain ⟨⟨⟨hpr, ha⟩, hq⟩, hg⟩ := hc
+  obtain ⟨f, hf, hsame⟩ := hG _ hg
+  have hcan := trVs_canonDs hD hSD vs vs' _ hq (hasVs_iff.mpr hvs) (hasVs_iff.mpr hvs') he
+  rcases hv with ⟨-, hv⟩ | ⟨ha', -⟩
+  · have hn : ¬ n ≤ 0 := fun h => by
+      rw [fcall_zero h] at hv; cases hv
+    rw [fcall_graph hf hn] at hv
+    obtain ⟨v', hv'⟩ := hsame vs vs' v hcan hv
+    exact ⟨n, v', .inl ⟨hpr, by rw [fcall_graph hf hn]; exact hv'⟩⟩
+  · rw [ha] at ha'; cases ha'
+
 /-- The functions of `callResp` have values at all values of the same SMT values, where they have one at
 some. -/
-theorem callResp_ok (hO : O.Sound) (hty : LogosTyping) (hF : FoData (dataOf r))
+theorem callResp_ok (hO : O.Sound) (hty : LogosTyping) (hD : DataOk (dataOf r)) (hF : FoData (dataOf r))
     (hS : SigOk (dataOf r) (sigsR r)) (hP : ProgTy G O (dataOf r) (sigsR r) P)
     (hE : ∀ e ∈ funEqs r, EqBody G P (dataOf r) (sigsR r) e) (hFr : FreeOk G P (freeFns R r L))
     {opn : Id → Mng} {K : CMap} {CF : Ty → Codes}
     (hG : Inox.Rules.TysGraph opn G (dataOf r) O R.program K CF L.tys)
+    (hGs : ∀ g, L.graphed R g = true → ∃ f, G g = some f ∧ SameAt f)
     {M : SmtModel} (hw : model_wf M) (hC : ∀ n, CallsOk G O P (dataOf r) (sigsR r) n M) :
     RespOk G O P (dataOf r) (sigsR r) (callResp R r L) :=
   respFns_ok hO hty hF hS hP hw hC
-    (fun _ hs hn _ _ _ _ _ hvs' _ _ => ⟨1, symNames_ok hG hS hs hn hvs'⟩) (defOk_callDefs hF hS hE hFr)
+    (fun s hs hn n vs vs' v hvs hvs' he hv => (List.mem_append.mp hn).elim
+      (fun hn => ⟨1, symNames_ok hG hS hs hn hvs'⟩)
+      fun hn => graphNames_ok hD hS hGs s hs hn n vs vs' v hvs hvs' he hv)
+    (defOk_callDefs hF hS hE hFr)
 
 /-- The calls of `totalK` have values where their guards hold. -/
 theorem inv_totalK [ByResults] [PerLink O R L] (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program)
@@ -596,12 +637,13 @@ theorem inv_totalK [ByResults] [PerLink O R L] (hO : O.Sound) (hRsp : O.Respects
   have hFo := foData_of_source hsrc
   have hsrc' := hsrc
   simp only [sourceCheck, Bool.and_eq_true] at hsrc'
-  have hS := sigOk_of_check (dataOk_of_check hsrc'.1.1.1.1) hFo hsrc'.1.1.1.2
+  have hDo := dataOk_of_check hsrc'.1.1.1.1
+  have hS := sigOk_of_check hDo hFo hsrc'.1.1.1.2
   have hf : ∀ {K : List (SmtTerm × SmtTerm)} (p : _ → Bool),
       Inv G O (linkProgram R r L) (dataOf r) (sigsR r) M K →
         Inv G O (linkProgram R r L) (dataOf r) (sigsR r) M (K.filter p) :=
     fun p h q hq => h q (List.mem_filter.mp hq).1
-  have hR := callResp_ok hO hty hFo hS hP hE hFr hG hsat.1 hM.1
+  have hR := callResp_ok hO hty hDo hFo hS hP hE hFr hG hL.same hsat.1 hM.1
   have hT := structFns_ok hO hty hFo hS hP hsat.1 hM.1 (defOk_callDefs hFo hS hE hFr) hR
     ((callDefs r (freeFns R r L)).length + 1) (T := symNames (sigsR r) L)
     fun s hs hn vs hvs => ⟨vs, rfl, hvs, 1, symNames_ok hG hS hs hn hvs⟩

@@ -3,6 +3,7 @@ module
 
 public import Inox.Joined.Applications.Dispatchers
 public import Inox.Joined.Applications.Refined
+public import Inox.Joined.Applications.SameResults
 public import Inox.Truth
 public import Inox.ExprEqRefl
 public import Inox.Joined.DfltPer
@@ -290,6 +291,9 @@ structure LinkTruth (O : Oracle) (R : InputRead) (r : TermSteps) (L : Link) (G :
   interps : R.InterpsTyped O
   /-- the calls of the functions of constant maps are these -/
   consts : ∀ g K V, L.mapConsts R g = some (K, V) → G g = some (Inox.Lowered.constG K V)
+  /-- the functions that the tables of the link name have values at arguments with the same normal forms
+  as some at which they have one -/
+  same : ∀ g, L.graphed R g = true → ∃ f, G g = some f ∧ SameAt f
   /-- the arguments of the applications of function values are of the types that these give their
   parameters, without their refinements -/
   args : ∀ g ks k v vs, (L.sig R).apps g = some (ks, k) → CodeTy O R L g v →

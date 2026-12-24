@@ -3702,6 +3702,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
       have hSg : (L0.accepted R r).sig R = L.sig R := hLA
       exact ⟨by rw [hCT, hCd, hSg]; exact hTr0, hTy0, hAppsT, hFails, hCodesT, hGfsT, hit,
         fun g K V h => mapConsts_graph (by rcases hLL with rfl | rfl <;> exact h),
+        fun g h => appGraph_same (by rcases hLL with rfl | rfl <;> exact h),
         by
           have h := appArgs_link (R := R) hO.toSoundRest hψ hψr hgtc hwac
           rcases hLL with rfl | rfl <;> exact h,

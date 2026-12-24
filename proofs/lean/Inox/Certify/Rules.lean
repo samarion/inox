@@ -2002,7 +2002,9 @@ theorem no_input_solution_rules_at {O : Oracle} (sound : LogosSound) (hO : O.Sou
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) r M →
       Satisfies M (extend r.base r.fresh) →
       Inox.Rules.RespOk G O (linkProgram R r L) (dataOf r) (sigsR r) (callResp R r L) :=
-    fun _ hM hsat => callResp_ok hO hty (foData_of_source hsrc) hS_sig hP hEB hFr hTysG hsat.1 hM.1.1
+    fun _ hM hsat => callResp_ok hO hty (dataOk_of_check (by
+        simp only [sourceCheck, Bool.and_eq_true] at hsrc; exact hsrc.1.1.1.1)) (foData_of_source hsrc)
+      hS_sig hP hEB hFr hTysG hTr.same hsat.1 hM.1.1
   -- the calls of `valuesOf` have values in the intended models
   have hVal : ∀ M, Inox.Rules.Intended G O (linkProgram R r L) (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) r M →
