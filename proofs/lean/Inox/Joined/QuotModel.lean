@@ -571,6 +571,7 @@ theorem srcGraph_call_none (E : Bool → Id → Bool) (O : Oracle) (R : InputRea
   · next heq => simp [selFn, heq] at hf
   · rfl
 
+set_option maxHeartbeats 400000 in
 /-- **The solver's assumption of the quotients of a program turns a solution of an input into one of
 the query**: `hA` is that assumption, for the constraints of the input, and `hcon` that what the
 input constructs has the types of its sorts. The types `GT`, which those of the variables are of,
