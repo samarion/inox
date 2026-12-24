@@ -30,12 +30,14 @@ namespace Inox.Encoded
 open Inox.Semantics Inox.Bags Inox.Joined
 
 /-- The constructors `D` of the sorts of the encoded program, `cs'` and `ss'`, are ones of the input, `cs`
-and `ss`, whose fields the encoder makes theirs of, and none is of the encoder's bags. -/
+and `ss`, where the input declares the sorts. The encoder makes their fields of those of the input, which are of
+declared types, and none is of the encoder's bags. -/
 structure CtorsBack (N : Names) (cs cs' : List Constructor) (ss ss' : List ADTSort) (D : List (Id × Id)) :
     Prop where
   wbag : D.lookup N.wbag = none
-  fields : ∀ s c, D.lookup s = some c → ∀ Us Fs', ctorTys cs' ss' s (encTys N Us) c = some Fs' →
-    ∃ Fs, ctorTys cs ss s Us c = some Fs ∧ erase_all Fs' = encTys N (erase_all Fs)
+  fields : ∀ s c, D.lookup s = some c → ∀ Us Fs', declared_type ss (.ADTType s Us) = true →
+    ctorTys cs' ss' s (encTys N Us) c = some Fs' → ∃ Fs, ctorTys cs ss s Us c = some Fs ∧
+      erase_all Fs' = encTys N (erase_all Fs) ∧ declared_types ss (erase_all Fs) = true
 
 /-- The expressions of the encoded types come from ones of the types, one by one, where each does. -/
 theorem allSome_enc {f g : Ty → Option Expr} {R : Expr → Expr → Prop} {N : Names} :
@@ -60,6 +62,21 @@ theorem mem_erase_fix : ∀ {Ts : List Ty}, erase_all Ts = Ts → ∀ {T}, T ∈
     rcases List.mem_cons.mp hU with rfl | hU
     · exact h.1
     · exact mem_erase_fix h.2 hU
+
+theorem declared_types_mem {ss : List ADTSort} : ∀ {Ts : List Ty}, declared_types ss Ts = true →
+    ∀ {T}, T ∈ Ts → declared_type ss T = true
+  | T :: Ts, h, U, hU => by
+    simp only [declared_types, Bool.and_eq_true] at h
+    rcases List.mem_cons.mp hU with rfl | hU
+    · exact h.1
+    · exact declared_types_mem h.2 hU
+
+theorem declared_params_dflt {ss : List ADTSort} : ∀ {Ts : List Ty}, declared_types ss Ts = true →
+    declared_params ss (Ts.map (.Param "$x")) = true
+  | [], _ => rfl
+  | T :: Ts, h => by
+    simp only [declared_types, Bool.and_eq_true] at h
+    simp only [List.map_cons, declared_params, h.1, declared_params_dflt h.2, Bool.and_self]
 
 theorem encParams_dflt (N : Names) : ∀ Ts : List Ty,
     encParams N (Ts.map (.Param "$x")) = (encTys N Ts).map (.Param "$x")
@@ -154,21 +171,21 @@ theorem dfltE_noBag {cs : List Constructor} {ss : List ADTSort} {D : List (Id ×
 /-- A default expression of an encoded type is the encoding of one of the type. -/
 theorem dfltE_enc {cs cs' : List Constructor} {ss ss' : List ADTSort} {D : List (Id × Id)}
     (hD : CtorsBack N cs cs' ss ss' D) {L : List Id} :
-    ∀ (n : Nat) {seen : List Ty} {T : Ty} {e' : Expr}, erase T = T →
+    ∀ (n : Nat) {seen : List Ty} {T : Ty} {e' : Expr}, erase T = T → declared_type ss T = true →
       dfltE cs' ss' D L n (encTys N seen) (encTy N T) = some e' →
       ∃ e, dfltE cs ss D L n seen T = some e ∧
         ∀ ctx, DfltVars L ctx → e' = enc N K P gt sub ctx e := by
   intro n
   induction n with
-  | zero => intro _ _ _ _ h; cases h
+  | zero => intro _ _ _ _ _ h; cases h
   | succ n ih =>
-    intro seen T e' hE h
-    have hs : ∀ {seen Ts es'}, erase_all Ts = Ts →
+    intro seen T e' hE hdT h
+    have hs : ∀ {seen Ts es'}, erase_all Ts = Ts → declared_types ss Ts = true →
         allSome (dfltE cs' ss' D L n (encTys N seen)) (encTys N Ts) = some es' →
         ∃ es, allSome (dfltE cs ss D L n seen) Ts = some es ∧
           ∀ ctx, DfltVars L ctx → es' = encL N K P gt sub ctx es := by
-      intro seen Ts es' hEs h
-      obtain ⟨es, h1, h2⟩ := allSome_enc (fun T hT e' h => ih (mem_erase_fix hEs hT) h) h
+      intro seen Ts es' hEs hdTs h
+      obtain ⟨es, h1, h2⟩ := allSome_enc (fun T hT e' h => ih (mem_erase_fix hEs hT) (declared_types_mem hdTs hT) h) h
       exact ⟨es, h1, fun ctx hc => by rw [encL_map]; exact h2 _ fun e e' hr => hr ctx hc⟩
     cases T with
     | BagType T => simp only [encTy, dfltE, hD.wbag] at h; split at h <;> cases h
@@ -184,19 +201,22 @@ theorem dfltE_enc {cs cs' : List Constructor} {ss ss' : List ADTSort} {D : List 
       simp only [encTy, dfltE, Option.map_eq_some_iff] at h ⊢
       obtain ⟨d', hd, rfl⟩ := h
       simp only [erase, Ty.MapType.injEq] at hE
-      obtain ⟨d, h1, h2⟩ := ih hE.2 hd
+      simp only [declared_type, Bool.and_eq_true] at hdT
+      obtain ⟨d, h1, h2⟩ := ih hE.2 hdT.2 hd
       exact ⟨_, ⟨d, h1, rfl⟩, fun ctx hc => by simp only [enc, encPairs, ← h2 ctx hc]⟩
     | TupleType Ts =>
       simp only [encTy, dfltE, Option.map_eq_some_iff] at h ⊢
       obtain ⟨es', hes, rfl⟩ := h
       simp only [erase, Ty.TupleType.injEq] at hE
-      obtain ⟨es, h1, h2⟩ := hs hE hes
+      simp only [declared_type] at hdT
+      obtain ⟨es, h1, h2⟩ := hs hE hdT hes
       exact ⟨_, ⟨es, h1, rfl⟩, fun ctx hc => by simp only [enc, ← h2 ctx hc]⟩
     | FunctionType Ts U =>
       simp only [encTy, dfltE, Option.map_eq_some_iff] at h ⊢
       obtain ⟨b', hb, rfl⟩ := h
       simp only [erase, Ty.FunctionType.injEq] at hE
-      obtain ⟨b, h1, h2⟩ := ih hE.2 hb
+      simp only [declared_type, Bool.and_eq_true] at hdT
+      obtain ⟨b, h1, h2⟩ := ih hE.2 hdT.2 hb
       refine ⟨_, ⟨b, h1, rfl⟩, fun ctx hc => ?_⟩
       have hc' := hc.params Ts (erase_all (subst_types sub (param_types (Ts.map (.Param "$x")))))
       have hU : ∀ t, U ≠ .BagType t := by
@@ -224,11 +244,11 @@ theorem dfltE_enc {cs cs' : List Constructor} {ss ss' : List ADTSort} {D : List 
         · next c hc =>
           split at h
           · next Fs' hFs =>
-            obtain ⟨Fs, hF, heq⟩ := hD.fields s c hc Us Fs' hFs
+            obtain ⟨Fs, hF, heq, hdF⟩ := hD.fields s c hc Us Fs' hdT hFs
             simp only [Option.map_eq_some_iff] at h
             obtain ⟨es', hes, rfl⟩ := h
             rw [heq] at hes
-            obtain ⟨es, h1, h2⟩ := hs (seen := .ADTType s Us :: seen) (Inox.Semantics.erase_all_erase_all Fs) hes
+            obtain ⟨es, h1, h2⟩ := hs (seen := .ADTType s Us :: seen) (Inox.Semantics.erase_all_erase_all Fs) hdF hes
             simp only [hF, h1]
             exact ⟨_, rfl, fun ctx hc => by simp only [enc, ← h2 ctx hc]⟩
           · cases h
@@ -246,30 +266,14 @@ end
 /-! ## Their types -/
 
 /-- What the types of default expressions take of the input and of the encoded program, besides
-`CtorsBack`: the sorts of the constructors `D` have no invariant and no equality in the input, and the
-types whose values the encoded program compares, and that it declares, are of ones that the input does. -/
+`CtorsBack`: the sorts of the constructors `D` that the input declares have no invariant and no equality
+there, and the input compares the values of the declared types that the encoded program compares those of
+the encoding of. -/
 structure DfltBack (N : Names) (cs cs' : List Constructor) (ss ss' : List ADTSort) (D : List (Id × Id)) :
     Prop extends CtorsBack N cs cs' ss ss' D where
-  plain : ∀ s c, D.lookup s = some c → ∃ ps, lookup_sort ss s = .Ok (.Sort s ps none none)
-  cmp : ∀ t, erase t = t → comparable_type (comparable_sorts cs' ss') (encTy N t) = true →
-    comparable_type (comparable_sorts cs ss) t = true
-  decl : ∀ t, declared_type ss' (encTy N t) = true → declared_type ss t = true
-
-theorem DfltBack.decls {N : Names} {cs cs' : List Constructor} {ss ss' : List ADTSort} {D : List (Id × Id)}
-    (h : DfltBack N cs cs' ss ss' D) : ∀ ts, declared_types ss' (encTys N ts) = true → declared_types ss ts = true
-  | [], _ => rfl
-  | t :: ts, hd => by
-    simp only [encTys, declared_types, Bool.and_eq_true] at hd ⊢
-    exact ⟨h.decl t hd.1, h.decls ts hd.2⟩
-
-theorem DfltBack.params {N : Names} {cs cs' : List Constructor} {ss ss' : List ADTSort} {D : List (Id × Id)}
-    (h : DfltBack N cs cs' ss ss' D) : ∀ ts : List Ty,
-      declared_params ss' ((encTys N ts).map (.Param "$x")) = true →
-      declared_params ss (ts.map (.Param "$x")) = true
-  | [], _ => rfl
-  | t :: ts, hd => by
-    simp only [encTys, List.map_cons, declared_params, Bool.and_eq_true] at hd ⊢
-    exact ⟨h.decl t hd.1, h.params ts hd.2⟩
+  plain : ∀ s c, D.lookup s = some c → ∀ srt, lookup_sort ss s = .Ok srt → ∃ ps, srt = .Sort s ps none none
+  cmp : ∀ t, erase t = t → declared_type ss t = true →
+    comparable_type (comparable_sorts cs' ss') (encTy N t) = true → comparable_type (comparable_sorts cs ss) t = true
 
 theorem ctorTys_sort {cs : List Constructor} {ss : List ADTSort} {s c : Id} {Us Fs : List Ty}
     (h : ctorTys cs ss s Us c = some Fs) : ctor_sort cs c = some s := by
@@ -282,31 +286,32 @@ theorem ctorTys_sort {cs : List Constructor} {ss : List ADTSort} {s c : Id} {Us 
   · cases h
 
 /-- A default expression has the type that it is of, and is pure, in the input, where that of the
-encoded type has a type and is pure in the encoded program. -/
+encoded type has a type in the encoded program. -/
 theorem dfltE_typed {N : Names} {cs cs' : List Constructor} {ss ss' : List ADTSort} {D : List (Id × Id)}
     (hD : DfltBack N cs cs' ss ss' D) {L : List Id} {fs fs' : List FunDef} {is is' : List Interpretation}
     {eqs eqs' : FunctionEquality} {ft ft' : FunctionTypes} {gt gt' : List Inst} :
-    ∀ (n : Nat) {seen : List Ty} {T A' : Ty} {e e' : Expr} {ctx ctx' : List Param}, erase T = T →
+    ∀ (n : Nat) {seen : List Ty} {T A' : Ty} {e e' : Expr} {ctx ctx' : List Param}, erase T = T → declared_type ss T = true →
       dfltE cs ss D L n seen T = some e → dfltE cs' ss' D L n (encTys N seen) (encTy N T) = some e' →
       DfltVars L ctx → type_of (.Program fs' cs' ss' is' eqs' ft') gt' [] ctx' e' = some A' →
-      type_of (.Program fs cs ss is eqs ft) gt [] ctx e = some T ∧ (pure_expr ss' e' = true → pure_expr ss e = true) := by
+      type_of (.Program fs cs ss is eqs ft) gt [] ctx e = some T ∧ pure_expr ss e = true := by
   intro n
   induction n with
-  | zero => intro _ _ _ _ _ _ _ _ h; cases h
+  | zero => intro _ _ _ _ _ _ _ _ _ h; cases h
   | succ n ih =>
-    intro seen T A' e e' ctx ctx' hE h h' hL ht
-    have hs : ∀ {seen Ts As' es es'}, erase_all Ts = Ts →
+    intro seen T A' e e' ctx ctx' hE hdT h h' hL ht
+    have hs : ∀ {seen Ts As' es es'}, erase_all Ts = Ts → declared_types ss Ts = true →
         allSome (dfltE cs ss D L n seen) Ts = some es →
         allSome (dfltE cs' ss' D L n (encTys N seen)) (encTys N Ts) = some es' →
         type_of_list (.Program fs' cs' ss' is' eqs' ft') gt' [] ctx' es' = some As' →
         type_of_list (.Program fs cs ss is eqs ft) gt [] ctx es = some Ts ∧
-          (pure_exprs ss' es' = true → pure_exprs ss es = true) := by
+          pure_exprs ss es = true := by
       intro seen Ts
       induction Ts with
-      | nil => intro As' es es' _ h h' _; cases h; cases h'; exact ⟨by rw [type_of_list], fun _ => rfl⟩
+      | nil => intro As' es es' _ _ h h' _; cases h; cases h'; exact ⟨by rw [type_of_list], rfl⟩
       | cons T Ts ihT =>
-        intro As' es es' hEs h h' ht
+        intro As' es es' hEs hdTs h h' ht
         simp only [erase_all, List.cons.injEq] at hEs
+        simp only [declared_types, Bool.and_eq_true] at hdTs
         simp only [encTys, allSome] at h h'
         split at h
         · next e1 es1 h1 h2 =>
@@ -319,11 +324,9 @@ theorem dfltE_typed {N : Names} {cs cs' : List Constructor} {ss ss' : List ADTSo
             · next A1 hA1 =>
               split at ht
               · next As1 hAs1 =>
-                obtain ⟨t1, p1⟩ := ih hEs.1 h1 h3 hL hA1
-                obtain ⟨t2, p2⟩ := ihT hEs.2 h2 h4 hAs1
-                refine ⟨by rw [type_of_list, t1, t2], fun hp => ?_⟩
-                simp only [pure_exprs, Bool.and_eq_true] at hp ⊢
-                exact ⟨p1 hp.1, p2 hp.2⟩
+                obtain ⟨t1, p1⟩ := ih hEs.1 hdTs.1 h1 h3 hL hA1
+                obtain ⟨t2, p2⟩ := ihT hEs.2 hdTs.2 h2 h4 hAs1
+                exact ⟨by rw [type_of_list, t1, t2], by simp only [pure_exprs, p1, p2, Bool.and_self]⟩
               · cases ht
             · cases ht
           · cases h'
@@ -335,33 +338,33 @@ theorem dfltE_typed {N : Names} {cs cs' : List Constructor} {ss ss' : List ADTSo
       split at h
       · next ha =>
         cases h
-        exact ⟨by rw [type_of, hL a ha]; simp only [erase_type, erase], fun _ => by simp only [pure_expr]⟩
+        exact ⟨by rw [type_of, hL a ha]; simp only [erase_type, erase], by simp only [pure_expr]⟩
       · cases h
     | SetType T =>
       simp only [encTy, dfltE] at h h'; cases h; cases h'
       simp only [erase, Ty.SetType.injEq] at hE
-      refine ⟨by rw [type_of, type_of_list]; simp only [all_same_type, erase_subst_nil, hE, dite_true], fun hp => ?_⟩
-      simp only [pure_expr, pure_exprs, Bool.true_and] at hp ⊢
-      exact hD.decl T hp
+      refine ⟨by rw [type_of, type_of_list]; simp only [all_same_type, erase_subst_nil, hE, dite_true], ?_⟩
+      simp only [declared_type] at hdT
+      simp only [pure_expr, pure_exprs, hdT, Bool.and_self]
     | MapType k v =>
       simp only [encTy, dfltE, Option.map_eq_some_iff] at h h'
       obtain ⟨d, h1, rfl⟩ := h
       obtain ⟨d', h2, rfl⟩ := h'
       simp only [erase, Ty.MapType.injEq] at hE
+      simp only [declared_type, Bool.and_eq_true] at hdT
       rw [type_of] at ht
       split at ht
       · next v2 hv2 =>
-        obtain ⟨t1, p1⟩ := ih hE.2 h1 h2 hL hv2
+        obtain ⟨t1, p1⟩ := ih hE.2 hdT.2 h1 h2 hL hv2
         split at ht
         · simp only [comparing, erase_subst_nil] at ht
           split at ht
           · next hc =>
             rw [erase_enc, hE.1] at hc
-            refine ⟨?_, fun hp => ?_⟩
+            refine ⟨?_, ?_⟩
             · rw [type_of, t1]
-              simp only [type_of_pairs, erase_subst_nil, hE.1, hE.2, comparing, hD.cmp k hE.1 hc, and_self, dite_true]
-            · simp only [pure_expr, pure_entries, Bool.true_and, Bool.and_eq_true] at hp ⊢
-              exact ⟨p1 hp.1, hD.decl k hp.2.1, hD.decl v hp.2.2⟩
+              simp only [type_of_pairs, erase_subst_nil, hE.1, hE.2, comparing, hD.cmp k hE.1 hdT.1 hc, and_self, dite_true]
+            · simp only [pure_expr, pure_entries, p1, hdT, Bool.and_self]
           · cases ht
         · cases ht
       · cases ht
@@ -372,24 +375,24 @@ theorem dfltE_typed {N : Names} {cs cs' : List Constructor} {ss ss' : List ADTSo
       simp only [erase, Ty.TupleType.injEq] at hE
       rw [type_of, map_tuple_type_eq, Option.map_eq_some_iff] at ht
       obtain ⟨As', ht, -⟩ := ht
-      obtain ⟨t1, p1⟩ := hs hE h1 h2 ht
-      exact ⟨by rw [type_of, t1]; rfl, fun hp => by simp only [pure_expr] at hp ⊢; exact p1 hp⟩
+      obtain ⟨t1, p1⟩ := hs hE (by simpa only [declared_type] using hdT) h1 h2 ht
+      exact ⟨by rw [type_of, t1]; rfl, by simp only [pure_expr, p1]⟩
     | FunctionType Ts U =>
       simp only [encTy, dfltE, Option.map_eq_some_iff] at h h'
       obtain ⟨b, h1, rfl⟩ := h
       obtain ⟨b', h2, rfl⟩ := h'
       simp only [erase, Ty.FunctionType.injEq] at hE
+      simp only [declared_type, Bool.and_eq_true] at hdT
       rw [type_of] at ht
       split at ht
       · next u hu =>
-        obtain ⟨t1, p1⟩ := ih hE.2 h1 h2
+        obtain ⟨t1, p1⟩ := ih hE.2 hdT.2 h1 h2
           (hL.params Ts (erase_all (subst_types [] (param_types (Ts.map (.Param "$x")))))) hu
-        refine ⟨?_, fun hp => ?_⟩
+        refine ⟨?_, ?_⟩
         · rw [type_of]
           rw [t1]
           simp only [erase_substs_nil, param_types_dflt, hE.1]
-        · simp only [pure_expr, Bool.and_eq_true] at hp ⊢
-          exact ⟨hD.params Ts hp.1, p1 hp.2⟩
+        · simp only [pure_expr, declared_params_dflt hdT.1, p1, Bool.and_self]
       · cases ht
     | ADTType s Us =>
       simp only [encTy, dfltE] at h h'
@@ -406,7 +409,7 @@ theorem dfltE_typed {N : Names} {cs cs' : List Constructor} {ss ss' : List ADTSo
         · next Fs hFs =>
           split at h'
           · next Fs' hFs' =>
-            obtain ⟨Fs2, hF2, heq⟩ := hD.fields s c hc Us Fs' hFs'
+            obtain ⟨Fs2, hF2, heq, hdF⟩ := hD.fields s c hc Us Fs' hdT hFs'
             cases hFs.symm.trans hF2
             simp only [Option.map_eq_some_iff] at h h'
             obtain ⟨es, h1, rfl⟩ := h
@@ -417,15 +420,19 @@ theorem dfltE_typed {N : Names} {cs cs' : List Constructor} {ss ss' : List ADTSo
             split at ht <;> try cases ht
             split at ht <;> try cases ht
             next As' hAs =>
-            obtain ⟨t1, p1⟩ := hs (seen := .ADTType s Us :: seen) (Inox.Semantics.erase_all_erase_all Fs) h1 h2 hAs
-            obtain ⟨ps, hsort⟩ := hD.plain s c hc
-            refine ⟨?_, fun hp => ?_⟩
+            obtain ⟨t1, p1⟩ := hs (seen := .ADTType s Us :: seen) (Inox.Semantics.erase_all_erase_all Fs) hdF h1 h2 hAs
+            simp only [declared_type, Bool.and_eq_true] at hdT
+            obtain ⟨ps, hsort⟩ : ∃ ps, lookup_sort ss s = .Ok (.Sort s ps none none) := by
+              cases hl : lookup_sort ss s with
+              | Ok srt => obtain ⟨ps, rfl⟩ := hD.plain s c hc srt hl; exact ⟨ps, rfl⟩
+              | Stuck => simp [hl] at hdT
+              | OutOfFuel => simp [hl] at hdT
+            refine ⟨?_, ?_⟩
             · rw [type_of]
               simp only [ctorTys_sort hFs, erase_substs_nil, hE, field_types_eq, hFs, t1, invariant_ok, equality_ok,
                 hsort, sort_has_equality]
               simp
-            · simp only [pure_expr, Bool.and_eq_true] at hp ⊢
-              exact ⟨hD.decls Us hp.1, p1 hp.2⟩
+            · simp only [pure_expr, hdT.2, p1, Bool.and_self]
           · cases h'
         · cases h
       · cases h
@@ -437,7 +444,7 @@ theorem dfltE_typed {N : Names} {cs cs' : List Constructor} {ss ss' : List ADTSo
       simp only [encTy, dfltE] at h h'
       cases h; cases h'
       rw [type_of] at ht ⊢
-      refine ⟨?_, fun _ => by simp only [pure_expr]⟩
+      refine ⟨?_, by simp only [pure_expr]⟩
       first
         | rfl
         | (split at ht
@@ -534,25 +541,27 @@ theorem dfltE_free {cs : List Constructor} {ss : List ADTSort} {D : List (Id × 
 /-- A default expression has the free variables of that of the encoded type. -/
 theorem dfltE_occurs {N : Names} {cs cs' : List Constructor} {ss ss' : List ADTSort} {D : List (Id × Id)}
     (hD : CtorsBack N cs cs' ss ss' D) {L : List Id} {x : Id} :
-    ∀ (n : Nat) {seen : List Ty} {T : Ty} {e e' : Expr}, erase T = T →
+    ∀ (n : Nat) {seen : List Ty} {T : Ty} {e e' : Expr}, erase T = T → declared_type ss T = true →
       dfltE cs ss D L n seen T = some e → dfltE cs' ss' D L n (encTys N seen) (encTy N T) = some e' →
       occurs_free x e' = occurs_free x e := by
   have ft : ∀ {T}, erase T = T → occurs_free_type x T = false := fun h => h ▸ (Inox.Local.fv_erase x _)
   have fts : ∀ {Ts}, erase_all Ts = Ts → occurs_free_types x Ts = false := fun h => h ▸ (Inox.Local.fv_erase_all x _)
   intro n
   induction n with
-  | zero => intro _ _ _ _ _ h; cases h
+  | zero => intro _ _ _ _ _ _ h; cases h
   | succ n ih =>
-    intro seen T e e' hE h h'
-    have hs : ∀ {seen Ts es es'}, erase_all Ts = Ts → allSome (dfltE cs ss D L n seen) Ts = some es →
+    intro seen T e e' hE hdT h h'
+    have hs : ∀ {seen Ts es es'}, erase_all Ts = Ts → declared_types ss Ts = true →
+        allSome (dfltE cs ss D L n seen) Ts = some es →
         allSome (dfltE cs' ss' D L n (encTys N seen)) (encTys N Ts) = some es' →
         occurs_free_exprs x es' = occurs_free_exprs x es := by
       intro seen Ts
       induction Ts with
-      | nil => intro es es' _ h h'; cases h; cases h'; rfl
+      | nil => intro es es' _ _ h h'; cases h; cases h'; rfl
       | cons T Ts ihT =>
-        intro es es' hEs h h'
+        intro es es' hEs hdTs h h'
         simp only [erase_all, List.cons.injEq] at hEs
+        simp only [declared_types, Bool.and_eq_true] at hdTs
         simp only [encTys, allSome] at h h'
         split at h
         · next e1 es1 h1 h2 =>
@@ -560,7 +569,7 @@ theorem dfltE_occurs {N : Names} {cs cs' : List Constructor} {ss ss' : List ADTS
           split at h'
           · next e2 es2 h3 h4 =>
             cases h'
-            simp only [occurs_free_exprs, ih hEs.1 h1 h3, ihT hEs.2 h2 h4]
+            simp only [occurs_free_exprs, ih hEs.1 hdTs.1 h1 h3, ihT hEs.2 hdTs.2 h2 h4]
           · cases h'
         · cases h
     cases T with
@@ -579,13 +588,15 @@ theorem dfltE_occurs {N : Names} {cs cs' : List Constructor} {ss ss' : List ADTS
       obtain ⟨d, h1, rfl⟩ := h
       obtain ⟨d', h2, rfl⟩ := h'
       simp only [erase, Ty.MapType.injEq] at hE
-      simp only [occurs_free, occurs_free_entries, ih hE.2 h1 h2, fvT_enc]
+      simp only [declared_type, Bool.and_eq_true] at hdT
+      simp only [occurs_free, occurs_free_entries, ih hE.2 hdT.2 h1 h2, fvT_enc]
     | TupleType Ts =>
       simp only [encTy, dfltE, Option.map_eq_some_iff] at h h'
       obtain ⟨es, h1, rfl⟩ := h
       obtain ⟨es', h2, rfl⟩ := h'
       simp only [erase, Ty.TupleType.injEq] at hE
-      simp only [occurs_free, hs hE h1 h2]
+      simp only [declared_type] at hdT
+      simp only [occurs_free, hs hE hdT h1 h2]
     | FunctionType Ts U =>
       simp only [encTy, dfltE, Option.map_eq_some_iff] at h h'
       obtain ⟨b, h1, rfl⟩ := h
@@ -598,7 +609,8 @@ theorem dfltE_occurs {N : Names} {cs cs' : List Constructor} {ss ss' : List ADTS
         | nil => simp [param_ids, mem_id]
         | cons U Us ih => simp [param_ids, mem_id, ih]
       have hl : (encTys N Ts).isEmpty = Ts.isEmpty := by cases Ts <;> rfl
-      simp only [occurs_free, ih hE.2 h1 h2, fv_dflt_params (fts hE.1), fv_dflt_params h0, hp, hl]
+      simp only [declared_type, Bool.and_eq_true] at hdT
+      simp only [occurs_free, ih hE.2 hdT.2 h1 h2, fv_dflt_params (fts hE.1), fv_dflt_params h0, hp, hl]
     | ADTType s Us =>
       simp only [encTy, dfltE] at h h'
       simp only [erase, Ty.ADTType.injEq, true_and] at hE
@@ -614,14 +626,14 @@ theorem dfltE_occurs {N : Names} {cs cs' : List Constructor} {ss ss' : List ADTS
         · next Fs hFs =>
           split at h'
           · next Fs' hFs' =>
-            obtain ⟨Fs2, hF2, heq⟩ := hD.fields s c hc Us Fs' hFs'
+            obtain ⟨Fs2, hF2, heq, hdF⟩ := hD.fields s c hc Us Fs' hdT hFs'
             cases hFs.symm.trans hF2
             simp only [Option.map_eq_some_iff] at h h'
             obtain ⟨es, h1, rfl⟩ := h
             obtain ⟨es', h2, rfl⟩ := h'
             rw [heq] at h2
             simp only [occurs_free, fvTs_enc,
-              hs (seen := .ADTType s Us :: seen) (Inox.Semantics.erase_all_erase_all Fs) h1 h2]
+              hs (seen := .ADTType s Us :: seen) (Inox.Semantics.erase_all_erase_all Fs) hdF h1 h2]
           · cases h'
         · cases h
       · cases h
@@ -703,13 +715,14 @@ theorem dfltEnv_checks (O : Oracle) (P : Program) (gt : List Inst) (Ls : List La
 
 /-- **Default functions check in the input**: the function of the parameters `Ts` whose body is a default
 expression of `U`, with values for the type parameters `L`, is a value of its type in the input, where that
-of the encoded types has a type and is pure in the encoded program. -/
+of the encoded types has a type in the encoded program. -/
 theorem value_checks_dflt {O : Oracle} {N : Names} {cs cs' : List Constructor} {ss ss' : List ADTSort}
     {D : List (Id × Id)} (hD : DfltBack N cs cs' ss ss' D) {L : List Id} {fs fs' : List FunDef} {is is' : List Interpretation}
     {eqs eqs' : FunctionEquality} {ft ft' : FunctionTypes} {gt gt' : List Inst} {Ls : List LambdaEntry} {n : Nat} {Ts : List Ty}
     {U A' : Ty} {b b' : Expr} {ctx' : List Param} (hTs : erase_all Ts = Ts) (hU : erase U = U)
+    (hdU : declared_type ss U = true)
     (h : dfltE cs ss D L n [] U = some b) (h' : dfltE cs' ss' D L n [] (encTy N U) = some b')
-    (ht : type_of (.Program fs' cs' ss' is' eqs' ft') gt' [] ctx' b' = some A') (hp : pure_expr ss' b' = true)
+    (ht : type_of (.Program fs' cs' ss' is' eqs' ft') gt' [] ctx' b' = some A')
     (g : Id → Int) :
     value_checks O (.Program fs cs ss is eqs ft) gt Ls (.FunctionType Ts U)
       (.ClosureV (Ts.map (.Param "$x")) b (.Env [] (dfltEnv g L))) = true := by
@@ -722,10 +735,10 @@ theorem value_checks_dflt {O : Oracle} {N : Names} {cs cs' : List Constructor} {
     | nil => rfl
     | cons U Us ih => simp only [List.map_cons, reads_declared, hx, ih, Bool.not_false, Bool.true_or, Bool.and_self]
   obtain ⟨hsub, hcov, hdp, hcap⟩ := dfltEnv_checks O (.Program fs cs ss is eqs ft) gt Ls g L
-  obtain ⟨t1, p1⟩ := dfltE_typed hD (fs := fs) (is := is) (eqs := eqs) (ft := ft) (gt := gt) n (seen := []) hU h h'
+  obtain ⟨t1, p1⟩ := dfltE_typed hD (fs := fs) (is := is) (eqs := eqs) (ft := ft) (gt := gt) n (seen := []) hU hdU h h'
     ((dfltVars_params L).params Ts Ts) ht
   rw [value_checks]
-  simp only [env_subst, program_sorts, param_types_dflt, erase_substs_nil, hTs, p1 hp, hrd, no_type_bindings, hU]
+  simp only [env_subst, program_sorts, param_types_dflt, erase_substs_nil, hTs, p1, hrd, no_type_bindings, hU]
   simp only [decide_true, Bool.true_and, Bool.and_self, Bool.or_eq_true]
   refine .inl (@decide_eq_true _ (Classical.propDecidable _) ⟨dfltParams L, ?_⟩)
   simp only [hsub, hcov, hdp, hcap,

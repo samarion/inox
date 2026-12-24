@@ -33,9 +33,9 @@ theorem rel_dflt {O : Oracle} {P : Program} {N : Names} {R : Nat → Value → V
     {cs cs' : List Constructor} {ss ss' : List ADTSort} {D : List (Id × Id)} (hD : DfltBack N cs cs' ss ss' D)
     {L : List Id} {fs fs' : List FunDef} {is is' : List Interpretation} {eqs eqs' : FunctionEquality}
     {ft ft' : FunctionTypes} {gt gt' : List Inst} {Ls : List LambdaEntry} {n : Nat} {Ts : List Ty} {U A' : Ty}
-    {b' : Expr} {ctx' : List Param} (hTs : erase_all Ts = Ts) (hU : erase U = U)
+    {b' : Expr} {ctx' : List Param} (hTs : erase_all Ts = Ts) (hU : erase U = U) (hdU : declared_type ss U = true)
     (h' : dfltE cs' ss' D L n [] (encTy N U) = some b')
-    (ht : type_of (.Program fs' cs' ss' is' eqs' ft') gt' [] ctx' b' = some A') (hp : pure_expr ss' b' = true)
+    (ht : type_of (.Program fs' cs' ss' is' eqs' ft') gt' [] ctx' b' = some A')
     {vs' : List Binding} (hv : ∀ a, L.contains a = true → occurs_free (dfltN a) b' = true →
       ∃ m, lookup_var vs' (dfltN a) = .Ok (.GenericV a m))
     (htp : ∀ a n, Rel O P N R E T0 S (K.tparam a) (.GenericV a n) (.GenericV a n))
@@ -47,15 +47,15 @@ theorem rel_dflt {O : Oracle} {P : Program} {N : Names} {R : Nat → Value → V
         (.ClosureV ((encTys N Ts).map (.Param "$x")) b' (.Env [] vs')) := by
   classical
   obtain ⟨b, hb, he⟩ := dfltE_enc (K := K) (P := Pin fs cs ss is eqs ft) (gt := gt) (sub := []) hD.toCtorsBack n
-    (seen := []) hU h'
-  have hocc := fun x => dfltE_occurs (x := x) hD.toCtorsBack n (seen := []) hU hb h'
+    (seen := []) hU hdU h'
+  have hocc := fun x => dfltE_occurs (x := x) hD.toCtorsBack n (seen := []) hU hdU hb h'
   let g : Id → Int := fun a => if h : ∃ m, lookup_var vs' (dfltN a) = .Ok (.GenericV a m) then h.choose else 0
   have hck := value_checks_dflt (O := O) hD (fs := fs) (is := is) (eqs := eqs) (ft := ft) (gt := gt) (Ls := Ls)
-    hTs hU hb h' ht hp g
+    hTs hU hdU hb h' ht g
   refine ⟨_, hck, ?_⟩
   have hL : DfltVars L (append_params (zip_params (param_ids (Ts.map (.Param "$x"))) Ts) (dfltParams L)) :=
     (dfltVars_params L).params Ts Ts
-  obtain ⟨t1, p1⟩ := dfltE_typed hD (fs := fs) (is := is) (eqs := eqs) (ft := ft) (gt := gt) n (seen := []) hU hb h'
+  obtain ⟨t1, p1⟩ := dfltE_typed hD (fs := fs) (is := is) (eqs := eqs) (ft := ft) (gt := gt) n (seen := []) hU hdU hb h'
     hL ht
   obtain ⟨hbd, -, hdp, hcap⟩ := dfltEnv_checks O (Pin fs cs ss is eqs ft) gt Ls g L
   have hc : bodyCtx [] (dfltParams L) (Ts.map (.Param "$x")) =
@@ -64,7 +64,7 @@ theorem rel_dflt {O : Oracle} {P : Program} {N : Names} {R : Nat → Value → V
   have hbt : type_of (Pin fs cs ss is eqs ft) gt [] (bodyCtx [] (dfltParams L) (Ts.map (.Param "$x"))) b = some U := by
     rw [hc]; exact t1
   obtain ⟨hg, hbo, Te, hTy, hF, hArg⟩ := hpure _ b _ hck (dfltParams L)
-    ⟨p1 hp, rfl, hdp _, hbd, hcap, by rw [hU]; exact hbt⟩
+    ⟨p1, rfl, hdp _, hbd, hcap, by rw [hU]; exact hbt⟩
   have hT : type_of (Pin fs cs ss is eqs ft) gt [] (dfltParams L) (.Lambda (Ts.map (.Param "$x")) b) =
       some (.FunctionType Ts U) := by
     rw [type_of, show type_of (.Program fs cs ss is eqs ft) gt [] (append_params (zip_params
