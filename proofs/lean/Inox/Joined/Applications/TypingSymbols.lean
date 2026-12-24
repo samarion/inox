@@ -212,11 +212,16 @@ def dataKindTy (ds : Id → List Ty → Bool) (inst : Id → List Ty → Id) (k 
       | _ => false) && ds s (erase_all Us) && closedTys Us
   | _ => false
 
+/-- The kind that the values of the type `T` of the input are lowered at along the type: that of the types of
+elements (`ekOf`), and of the types with function values inside (`Link.gk`). -/
+def Link.elKind (L : Link) (R : InputRead) (T : Ty) : Option LK :=
+  (ekOf L.τ (L.witDs R) T).or (L.gk R T)
+
 /-- The values of the type `T` of the input, one of datatypes, sets, maps or tuples whose parts may have
 refined types and hold function values, are lowered along the type, to values of the kind `k` and of the
 type `A` of the query. -/
 def Link.lowEl (L : Link) (R : InputRead) (D : List Data) (T : Ty) (k : LK) (A : Ty) : Bool :=
-  ((L.wits R).ek T).any (·.eqB k) && ekTyOk D L.τ L.τs L.μ T && tyEq 100 (Inox.Joined.lowTy L.τs L.μ T) A
+  (L.elKind R T).any (·.eqB k) && ekTyOk D L.τ L.τs L.μ T && tyEq 100 (Inox.Joined.lowTy L.τs L.μ T) A
 
 /-- The values of the type `T` of the input have lowerings of the kind `k` and of the type `A` of the
 query: `A` is the sort of a type of scalars or of datatypes, or of tuples of such types and of types

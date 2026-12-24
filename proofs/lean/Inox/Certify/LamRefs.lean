@@ -174,7 +174,7 @@ def lamTk (R : InputRead) (kd : Id → LK) (as : List (Id × Id)) (ps : List Par
   | _, _ => false
 
 /-- The variables of the query that name lambdas whose applications have values, at the types of these
-lambdas. -/
+lambdas: under partial functions, those whose closures Inox doesn't type whatever their bodies are. -/
 def valLamRefs (R : InputRead) (r : TermSteps) (L : Link) : List TRef :=
   let W := contractVals R (callTys L)
   let V := contractTys R (callTys L)
@@ -185,7 +185,7 @@ def valLamRefs (R : InputRead) (r : TermSteps) (L : Link) : List TRef :=
       | some (.FunctionType Ts U) =>
         let as := (L.la.lookup c).getD []
         let kd := (L.sig R).lamKind c
-        if as.all (fun p =>
+        if (R.total || !L.clTyped R h) && as.all (fun p =>
             occurs_free p.1 (.Lambda ps b) && !L.ωg.any (·.2 == p.2) && L.capOk R c p) &&
             (lamTk R kd as ps b Ts U || lamValued R L W V c kd as ps b Ts U) then
           some ⟨[], [], .UConst (nm c) (trT (dataOf r) .IntegerType), .code h, .FunctionType Ts U,
@@ -297,7 +297,8 @@ theorem valLamRefs_interps (R : InputRead) (is : List Interpretation) (r : TermS
     refine capOk_congr ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ _ <;> intros <;> rfl
   have h4 : ∀ c, (L.sig { R with interps := is }).lamKind c = (L.sig R).lamKind c := fun _ => rfl
   have h5 := lamValued_interps (R := R) (is := is) (L := L)
-  simp only [h1, h2, h3, h4, h5, contractVals_interps, contractTys_interps]
+  have h6 : ∀ g, L.clTyped { R with interps := is } g = L.clTyped R g := fun _ => rfl
+  simp only [h1, h2, h3, h4, h5, h6, contractVals_interps, contractTys_interps]
 
 omit [ByResults] in
 theorem mapM_skOf : ∀ {Ts : List Ty} {ks : List SK}, Ts.mapM skOf = some ks →
@@ -582,7 +583,7 @@ theorem valLamRefs_hold [FunTyping] {O : Oracle} (hO : O.Sound) (hRsp : O.Respec
   next hc =>
   cases ht
   simp only [Bool.and_eq_true, List.all_eq_true, Bool.not_eq_true', Bool.or_eq_true] at hc
-  obtain ⟨hcap, hc⟩ := hc
+  obtain ⟨⟨-, hcap⟩, hc⟩ := hc
   obtain ⟨vs, ws, B, hcv, hj, hB, hcd, hcaps⟩ :=
     hLm c ps b h hlc fun p hp => by simpa only [and_assoc] using hcap p hp
   obtain ⟨T0, hT0, hplain, -⟩ := hcd

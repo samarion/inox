@@ -90,11 +90,10 @@ def clLamRefs (R : InputRead) (r : TermSteps) (L0 : Link) : List (TRef × (Ty �
     | none => none
 
 /-- The body of the lambda that the function `f` of the query lifts, of the parameters `ps` and the body
-`b`, whose closures the dispatcher `h` applies, has values of its type under total functions
-(`lamValued`). -/
+`b`, whose closures the dispatcher `h` applies, has values of its type (`lamValued`). -/
 def liftValuedB (R : InputRead) (L : Link) (W : List (Id × List Ty × List Ty))
     (V : List (Id × List Ty × List Ty × Ty)) (f : Id) (ps : List Param) (b : Expr) (h : Id) : Bool :=
-  R.total && ((L.sig R).lamDefs f).isEmpty &&
+  ((L.sig R).lamDefs f).isEmpty &&
     ((L.sig R).lamArgs f).all (fun p => occurs_free p.1 (.Lambda ps b)) &&
     match (L.appTy R h).map erase with
     | some (.FunctionType Ts U) => lamValued R L W V f ((L.sig R).lamKind f) ((L.sig R).lamArgs f) ps b Ts U
@@ -170,10 +169,10 @@ def liftLamRefs (R : InputRead) (r : TermSteps) (L0 : Link) : List (TRef × (Ty 
 
 /-- The variables of the query that name lambdas of the input, and the calls that lift lambdas of the
 bodies of its functions, at the types of their closures, with
-the types of parameters at which the applications of these have values. Under total functions Inox types a
-closure where its applications have values (`valLamRefs`). -/
+the types of parameters at which the applications of these have values. Inox also types a closure where its
+applications have values of its type (`valLamRefs`), which it needs under total functions. -/
 def lamRefsD (R : InputRead) (r : TermSteps) (L0 : Link) : List (TRef × (Ty → Bool)) :=
-  clLamRefs R r L0 ++ liftLamRefs R r L0 ++ if R.total then (valLamRefs R r L0).map (·, fun _ => false) else []
+  clLamRefs R r L0 ++ liftLamRefs R r L0 ++ (valLamRefs R r L0).map (·, fun _ => false)
 
 /-- The variables of the query that name lambdas of the input, at the types of their closures. -/
 def lamRefs (R : InputRead) (r : TermSteps) (L0 : Link) : List TRef :=
@@ -502,7 +501,7 @@ theorem liftLamRefs_hold [Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) (hR
     rcases Bool.or_eq_true _ _ ▸ hcl with hcl | hcl
     · exact hty'.1 hcl []
     · simp only [liftValuedB, Bool.and_eq_true, List.isEmpty_iff, List.all_eq_true] at hcl
-      obtain ⟨⟨⟨-, hds⟩, hfree⟩, hcl⟩ := hcl
+      obtain ⟨⟨hds, hfree⟩, hcl⟩ := hcl
       split at hcl
       swap
       · cases hcl
@@ -556,16 +555,14 @@ theorem lamRefsD_hold [Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) (hRsp 
   · rcases List.mem_append.mp hp with hp | hp
     · exact clLamRefs_hold hO hRsp hTW hit hcl0 hL hbs hEnv hV p hp
     · exact liftLamRefs_hold hO hRsp hTW hit hcl0 hL hty hS hD hP hbs hEnv hw hcalls hV p hp
-  · split at hp
-    · obtain ⟨t, ht, rfl⟩ := List.mem_map.mp hp
-      obtain ⟨h1, h2⟩ := valLamRefs_closed t ht
-      obtain ⟨bs', hc, f, f', hf⟩ :=
-        valLamRefs_hold hO hRsp hTW hit hcl0 (env := .Env [] bs) (lamVars_of_linked hL hbs) hV t ht
-      rw [h2] at hc
-      cases bs' with
-      | nil => exact ⟨h1, h2, f, f', h1 ▸ hf, fun _ h => by cases h⟩
-      | cons _ _ => exact hc.elim
-    · cases hp
+  · obtain ⟨t, ht, rfl⟩ := List.mem_map.mp hp
+    obtain ⟨h1, h2⟩ := valLamRefs_closed t ht
+    obtain ⟨bs', hc, f, f', hf⟩ :=
+      valLamRefs_hold hO hRsp hTW hit hcl0 (env := .Env [] bs) (lamVars_of_linked hL hbs) hV t ht
+    rw [h2] at hc
+    cases bs' with
+    | nil => exact ⟨h1, h2, f, f', h1 ▸ hf, fun _ h => by cases h⟩
+    | cons _ _ => exact hc.elim
 
 /-! ## The arguments where function values aren't of their types -/
 

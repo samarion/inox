@@ -1441,6 +1441,15 @@ theorem upTy_ok {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.
     obtain rfl := tyBeq_eq _ _ hA
     exact ⟨_, rfl, by simp [HasV], vk_any_of_vr (.code hB hb), vk_any_of_vr (.code hB hb)⟩
 
+/-- The values that Inox gives a type that `Link.elKind` gives a kind are of it for `OfTy`. -/
+theorem elKind_ofTy {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program) {L : Link}
+    {T : Ty} {k : LK} (hk : L.elKind R T = some k) {vars : List Binding} {v : Value}
+    (ht : O.has_type R.program (.Env [] vars) v T = true) : OfTy R.ctors R.sorts T v := by
+  rcases Option.or_eq_some_iff.mp hk with hk | ⟨-, hk⟩
+  · exact ek_ofTy (P := R.program) hO hTW linkInsts_wit.name_nil (fun _ _ _ he _ _ ht => linkInsts_wit.ofTy hO hTW
+      (fun _ hs => (witData_spec hs).2) he ht) hk ht
+  · exact ofTy_of_tcv (tcv_of_clTy hO hTW (gk_spec hk).1 ht)
+
 /-- The values of the types that `Link.lowEl` accepts have lowerings of the kind and the type. -/
 theorem lowEl_ok {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
     {cd : Ty → Value → Int} {r : TermSteps} {L : Link} {P : Program} (hF : FoData (dataOf r))
@@ -1453,14 +1462,14 @@ theorem lowEl_ok {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R
   intro T k A h E v ht
   simp only [Link.lowEl, Bool.and_eq_true] at h
   obtain ⟨⟨hk0, hok⟩, hA⟩ := h
-  obtain ⟨k', hk, he⟩ : ∃ k', (L.wits R).ek T = some k' ∧ k'.eqB k = true := by
-    cases hk' : (L.wits R).ek T with
+  obtain ⟨k', hk, he⟩ : ∃ k', L.elKind R T = some k' ∧ k'.eqB k = true := by
+    cases hk' : L.elKind R T with
     | none => simp [hk'] at hk0
     | some k' => exact ⟨k', rfl, by simpa [hk'] using hk0⟩
   obtain rfl := LK.eqB_eq _ _ he
   obtain rfl := tyEq_eq _ _ _ hA
-  have hv := witEl_ofTy hO hTW hk ht
-  rcases Link.wits_ek hk with he | ⟨-, hg⟩
+  have hv := elKind_ofTy hO hTW hk ht
+  rcases Option.or_eq_some_iff.mp hk with he | ⟨-, hg⟩
   · have hD : ∀ CT, DataHas cd (CodeTy O R L) (L.sig R).cmap (codesT O R.program cd) CT
         R.ctors R.sorts L.τ L.τs L.μ (L.witDs R) := fun _ _ _ _ he =>
       dataHas_link hC.ctorInj hdm _ _ _ (linkInsts_wit.ds he)

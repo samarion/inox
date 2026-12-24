@@ -1096,12 +1096,17 @@ theorem upTyped_sound (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program
 
 mutual
 /-- The values of the type are of its erasure too, where `tot` says that functions are total and `up` that
-those of a type of datatypes, sets or maps are. -/
+those of a type of datatypes, sets or maps are: those of a type of sets, bags or maps also are where the
+values of the types of their parts are of the erasures of these. -/
 def upErase (tot : Bool) (up : Ty → Bool) : Ty → Bool
   | .RefinementType _ U _ => upErase tot up U
   | .TupleType Ts => upErases tot up Ts
   | .FunctionType Ts U => !tot || totalFnTy (.FunctionType Ts U)
   | .PiType ps U => !tot || totalFnTy (.PiType ps U)
+  | .SetType T => sameClosed [] (.SetType T) (erase (.SetType T)) || up (.SetType T) || upErase tot up T
+  | .BagType T => sameClosed [] (.BagType T) (erase (.BagType T)) || up (.BagType T) || upErase tot up T
+  | .MapType K V => sameClosed [] (.MapType K V) (erase (.MapType K V)) || up (.MapType K V) ||
+      upErase tot up K && upErase tot up V
   | T => sameClosed [] T (erase T) || up T
 /-- `upErase` of each type. -/
 def upErases (tot : Bool) (up : Ty → Bool) : List Ty → Bool
@@ -1132,11 +1137,44 @@ theorem upErase_sound (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program
   | .PiType ps U, h, E, E', v, hv => by
     rw [upErase, Bool.or_eq_true, Bool.not_eq_true'] at h
     exact has_type_erase_isFn hO hTW rfl (fun ht => h.resolve_left (by simp [ht])) hv E'
+  | .SetType T, h, E, E', v, hv => by
+    rw [upErase, Bool.or_eq_true, Bool.or_eq_true] at h
+    rcases h with (h | h) | h
+    · exact (has_type_sameClosed hTW h E E' v).symm.trans hv
+    · exact upTyped_sound hO hTW h E' hv
+    · obtain ⟨b, xs, rfl, he, hx, hd⟩ := (has_type_set hO hTW).1 hv
+      rw [erase]
+      refine (has_type_set hO hTW).2 ⟨b, xs, rfl, ?_, fun x hm => upErase_sound hO hTW h E' (hx x hm), hd⟩
+      rw [env_types, resolve_empty hO] at he ⊢
+      rw [he, erase_erase]
+  | .BagType T, h, E, E', v, hv => by
+    rw [upErase, Bool.or_eq_true, Bool.or_eq_true] at h
+    rcases h with (h | h) | h
+    · exact (has_type_sameClosed hTW h E E' v).symm.trans hv
+    · exact upTyped_sound hO hTW h E' hv
+    · obtain ⟨b, xs, rfl, he, hx, hd⟩ := (has_type_bag hO hTW).1 hv
+      rw [erase]
+      refine (has_type_bag hO hTW).2 ⟨b, xs, rfl, ?_,
+        fun x n hm => ⟨(hx x n hm).1, upErase_sound hO hTW h E' (hx x n hm).2⟩, hd⟩
+      rw [env_types, resolve_empty hO] at he ⊢
+      rw [he, erase_erase]
+  | .MapType K V, h, E, E', v, hv => by
+    rw [upErase, Bool.or_eq_true, Bool.or_eq_true, Bool.and_eq_true] at h
+    rcases h with (h | h) | h
+    · exact (has_type_sameClosed hTW h E E' v).symm.trans hv
+    · exact upTyped_sound hO hTW h E' hv
+    · obtain ⟨a, b, es, d, rfl, ha, hb, hd, hes, hn⟩ := (has_type_map hO hTW).1 hv
+      rw [erase]
+      refine (has_type_map hO hTW).2 ⟨a, b, es, d, rfl, ?_, ?_, upErase_sound hO hTW h.2 E' hd,
+        fun k w hm => ⟨upErase_sound hO hTW h.1 E' (hes k w hm).1, upErase_sound hO hTW h.2 E' (hes k w hm).2⟩, hn⟩
+      · rw [env_types, resolve_empty hO] at ha ⊢
+        rw [ha, erase_erase]
+      · rw [env_types, resolve_empty hO] at hb ⊢
+        rw [hb, erase_erase]
   | .IntegerType, h, E, E', v, hv | .BooleanType, h, E, E', v, hv | .UnitType, h, E, E', v, hv
   | .CharType, h, E, E', v, hv | .RealType, h, E, E', v, hv | .StringType, h, E, E', v, hv
   | .BVType _ _, h, E, E', v, hv | .FPType _ _, h, E, E', v, hv | .RoundingModeType, h, E, E', v, hv
-  | .TypeParameter _, h, E, E', v, hv | .SetType _, h, E, E', v, hv | .BagType _, h, E, E', v, hv
-  | .MapType _ _, h, E, E', v, hv | .ADTType _ _, h, E, E', v, hv | .PropType, h, E, E', v, hv
+  | .TypeParameter _, h, E, E', v, hv | .ADTType _ _, h, E, E', v, hv | .PropType, h, E, E', v, hv
   | .SigmaType _ _, h, E, E', v, hv => by
     rw [upErase] at h
     · rcases Bool.or_eq_true _ _ ▸ h with h | h

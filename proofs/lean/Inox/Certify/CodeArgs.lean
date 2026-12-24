@@ -37,6 +37,30 @@ open Eo SmtEval Smtm Logos
 open Inox Inox.Bridge Inox.Joined Inox.Lowered Inox.Rules Inox.Model Inox.Semantics
 open Inox.Extend Inox.TypedTerms Inox.Fresh
 
+/-- The term `t` at the erasure of its type, where the values of the type are of it too (`upErase`): the
+functions of the link that apply codes take arguments of erased types. -/
+def erasedRef (R : InputRead) (t : TRef) : Option TRef :=
+  if t.tenv.isEmpty && upErase R.total (upTyped R) t.T then some { t with T := erase t.T } else none
+
+/-- A term is also one of the erasure of its type, where `erasedRef` gives it. -/
+theorem erasedRef_hold [FunTyping] {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
+    {D : List Data} {K : CMap} {C : Lowered.Codes} {CT : DCodes} {M : SmtModel} {t t' : TRef}
+    (ht : RefHold D O R.program K C CT M t) (h : erasedRef R t = some t') :
+    RefHold D O R.program K C CT M t' := by
+  unfold erasedRef at h
+  split at h
+  swap
+  · cases h
+  next hcond =>
+  cases h
+  simp only [Bool.and_eq_true, List.isEmpty_iff] at hcond
+  obtain ⟨hte, hT⟩ := hcond
+  obtain ⟨bs, hctx, v, w, hz, hw, ⟨hvT, hall⟩, hvk⟩ := ht
+  rw [hte] at hvT
+  refine ⟨bs, hctx, v, w, hz, hw, ⟨?_, hall⟩, hvk⟩
+  simp only [hte]
+  exact upErase_sound hO hTW hT bs hvT
+
 /-- The conditions under which one of the terms `us` may not hold the lowering of an argument of the
 function `h` of the link that applies codes, of the types `As` of the query, in several ways, given
 the terms `gs`, each of its type unless one of its conditions holds. -/
@@ -49,7 +73,7 @@ def codeArgsAt [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (V : ValSi
       fun G => Gs.map (G ++ ·)).take altCap) [[]]
     Gs.flatMap fun G =>
       let known := on.filterMap fun g => if g.1.all (G.contains ·) then some g.2 else none
-      (argAlts (appBuild R r L V gs []) R.total (linkKindTo R r L) (known ++ known.filterMap (eraseRef R)) [] []
+      (argAlts (appBuild R r L V gs []) R.total (linkKindTo R r L) (known ++ known.filterMap (erasedRef R)) [] []
         (Ts.map (.Param "")) As ks us).map fun a => G ++ a.1
   | _, _ => []
 
@@ -151,7 +175,7 @@ theorem codeArgsAt_ok [ByResults] [PerLink O R L] (hO : O.Sound) (hRsp : O.Respe
     (fun h => ⟨by simp only [h, ite_true], holdsEval_program hO hRsp hTW⟩) hb
     (linkKindTo_ok (r := r) codesT_plain hO hTW) (fun t ht => (List.mem_append.mp ht).elim (hkn t) fun ht => by
       obtain ⟨t0, h0, he⟩ := List.mem_filterMap.mp ht
-      exact eraseRef_hold hO hTW (hkn t0 h0) he) (show CtxOk _ _ _ _ _ _ _ [] [] [] from trivial) hws hus
+      exact erasedRef_hold hO hTW (hkn t0 h0) he) (show CtxOk _ _ _ _ _ _ _ [] [] [] from trivial) hws hus
     hG1 with ⟨x, hx, h⟩ | ⟨vs, ws', -, hws', hus', hvh, hvks, -⟩
   · exact .inl ⟨x, List.mem_append_right _ hx, h⟩
   · exact .inr ⟨ws', hws', hus', .inr ⟨ks, k, vs, hk, hvh, hvks⟩⟩

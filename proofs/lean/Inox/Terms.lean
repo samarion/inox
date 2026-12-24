@@ -3100,12 +3100,13 @@ def termStepsOfW (checked : Checked) (terms : List Term)
     -- be a step, and may be true otherwise; a then-branch of only `true` conjuncts is no such
     -- unrolling, and one with a conjunct `(ite g e false)`, the refinement of a call under its
     -- precondition, is the call's, which a fact unfolds rather than the definition, as is one
-    -- that is an implication `(=> w e)`, a refinement under a choice, as in the typing of a pi
+    -- that is an implication `(=> w e)`, a refinement under a choice, as in the typing of a pi, but not
+    -- where `w` says that an element is in a set, as in the typing of a field
     let defd (c : Term) : Bool := defs.any fun d => match d with
       | .Apply (.Apply (.UOp .eq) v) rhs@(.Apply (.Apply (.Apply (.UOp .ite) _) th) (.Boolean true)) =>
         v == c && (typingCall.mentions rhs ||
           (!(symbolsOnly th && hasConstConj th) && !guardedCallConj th &&
-            !(match th with | .Apply (.Apply (.UOp .imp) _) _ => true | _ => false)))
+            !(match th with | .Apply (.Apply (.UOp .imp) w) _ => symbolsOnly w | _ => false)))
       | .Apply (.Apply (.UOp .eq) v) _ => v == c
       | .Apply (.Apply (.UOp .imp) _) (.Apply (.Apply (.UOp .eq) v) _) => v == c
       | _ => false
