@@ -1795,10 +1795,11 @@ def coversSkip (R : Read) (cmp : Bool) (top : Ty) (skip : List Id) : Coverage ×
   let S := { S with preds := preds, fns := fns }
   let fnKinds := S.fns.flatMap (fun f => fnKindsIn (elemTy Te) f.1 (erase f.2.2.1) f.2.1) ++ fieldKinds
   -- where the input may hold closures, which may call functions with type parameters at any type, the
-  -- elements of the type parameters of the functions whose bodies have elements that mention them are
-  -- only passed around: no bag holds them, nothing compares them and no quantifier ranges over them
+  -- elements of the type parameters of the functions whose bodies have elements that mention them, but
+  -- no bags of them, are only passed around: no bag holds them, nothing compares them and no quantifier
+  -- ranges over them
   let passTPs := (entries.filter fun e => e.atElems && e.scope.types.any fun p => mentions e.fn.tparams p.2).flatMap
-    (·.fn.tparams)
+    fun e => e.fn.tparams.filter fun a => !e.fn.elems.any (mentions [a])
   let nonFo := if fnKinds.isEmpty && unints.isEmpty then [] else
     (elems.zipIdx.filter fun | (.TypeParameter a, _) => passTPs.contains a | _ => false).map (·.2)
   let S := { S with nonFo := nonFo, elems := S.elems.zipIdx.map fun ((e : Kind × Bool × Bool), i) =>
