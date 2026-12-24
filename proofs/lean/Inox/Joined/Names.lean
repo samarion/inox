@@ -4261,10 +4261,13 @@ def appCheckN (R : InputRead) (r : TermSteps) (L : Link) (x g : Id) : Bool :=
     (sigsOf r.equations).all (·.name != g) && L.φ.all (·.2 != g) && (L.resCode g).isNone
   | _, _ => false
 
-/-- `appCheckN` where `na` has `g`, `appCheckT` where `fnT` has it, or `appCheck`. -/
+/-- `appCheckN` where `na` has `g`, `appCheckT` where `fnT` has it, or `appCheck`. Next to quotients,
+`appCheckN` is enough: the graph of the query answers the dispatchers there (`QuotBase.disp`), at
+arguments of the kinds that `dispatchOk` checks, and not by the codes of `ArgsL`. -/
 def appCheckL (R : InputRead) (r : TermSteps) (L : Link) (x g : Id) : Bool :=
   if L.na.contains g then appCheckN R r L x g else
-  if (L.fnT.lookup g).isSome then appCheckT R r L x g else appCheck R r L x g
+  if (L.fnT.lookup g).isSome then appCheckT R r L x g else
+    appCheck R r L x g || L.quots.isSome && appCheckN R r L x g
 
 /-- The applications of the results of the applications of the curried function value `x` call
 the function `g` of Logos: the results are of the type of function values of `g`, and `g` is
