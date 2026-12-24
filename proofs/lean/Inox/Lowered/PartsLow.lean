@@ -154,7 +154,7 @@ theorem map_parts_low {A B : Option Ty} {kk kw : LK} (hk : clK E F (.mmap A B kk
       O.value_eq P n (.MapV U1 U2 as a0) (.MapV V1 V2 zs b0) = .Ok true := by
   have hk' := hk
   simp only [clK, Bool.and_eq_true] at hk'
-  obtain ⟨hkk, hkw⟩ := hk'
+  obtain ⟨⟨hkk, hkA⟩, hkw⟩ := hk'
   have hg' := hg
   simp only [codesIn, Bool.and_eq_true] at hg'
   have hab := h1
