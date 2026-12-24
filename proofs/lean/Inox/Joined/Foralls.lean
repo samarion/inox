@@ -6928,11 +6928,21 @@ lowered as Booleans, or as propositions of the same truth (`propK`), at both pol
 def pqLeaf (S : LSig) (γ : QCtx) (_ : Bool) (e e' : Expr) : Bool :=
   lowersCheck S 1000 γ.2 e e' (Inox.Lowered.propK e)
 
+/-- The functions of the input whose calls the lowering of propositions unfolds into their bodies:
+those that no predicate of the query is linked to (`Link.predPairs`). -/
+def Link.pqUfs (R : InputRead) (L : Link) : List Id :=
+  R.funs.filterMap fun d => match d with
+    | .FunDef f _ _ _ _ _ => if (L.predPairs R).any (·.1 == f) then none else some f
+
+/-- The calls of `Link.pqUfs` unfolded into their bodies, in the context of their arguments. -/
+def Link.pqU (R : InputRead) (L : Link) : QCtx → Expr → Option (QCtx × Expr) :=
+  unfoldQ (L.sig R) L.lamCode R.funs (L.pqUfs R)
+
 /-- The lowering of the propositions of the input to propositions of the query of the link, with
 the calls of the predicates of `Link.predPairs`, where no condition of an assumption of the query
 is said to hold of its own. -/
 def Link.pqLow0 (R : InputRead) (L : Link) : PolLow QCtx :=
-  qLowB (L.sig R) (L.predPairs R) (pqLeaf (L.sig R)) fun _ _ => false
+  qLowB (L.sig R) (L.predPairs R) (pqLeaf (L.sig R)) (fun _ _ => false) (L.pqU R)
 
 /-- A bound of the number of fields that a proposition selects one of another: that of its
 operands, through the connectives of propositions, `n` deep. -/
@@ -7010,25 +7020,29 @@ def Link.guardQ (R : InputRead) (L : Link) (γ : QCtx) (p' : Expr) : Bool :=
 the calls of the predicates of `Link.predPairs`, and the conditions of the assumptions of the query
 that hold at its top (`Link.guardQ`). -/
 def Link.pqLow (R : InputRead) (L : Link) : PolLow QCtx :=
-  qLowB (L.sig R) (L.predPairs R) (pqLeaf (L.sig R)) (L.guardQ R)
+  qLowB (L.sig R) (L.predPairs R) (pqLeaf (L.sig R)) (L.guardQ R) (L.pqU R)
 
-/-- `qLowB` reads its conditions only in the context it is given, which its lowerings of
-propositions and of bodies keep. -/
+/-- `qLowB` reads its conditions only in the contexts `P` it is given, which its lowerings of
+propositions and of bodies keep, unfolded calls included. -/
 theorem qLowB_low_blow_congr {S : LSig} {prs : List (Id × Id × List LK)}
-    {leaf : QCtx → Bool → Expr → Expr → Bool} {Gq Gq' : QCtx → Expr → Bool} {γ : QCtx}
-    (h : ∀ p', Gq γ p' = Gq' γ p') :
-    ∀ n, (∀ b e e', (qLowB S prs leaf Gq).low n γ b e e' = (qLowB S prs leaf Gq').low n γ b e e') ∧
-      (∀ b e e', (qLowB S prs leaf Gq).blow n γ b e e' =
-        (qLowB S prs leaf Gq').blow n γ b e e') := by
+    {leaf : QCtx → Bool → Expr → Expr → Bool} {Gq Gq' : QCtx → Expr → Bool}
+    {U : QCtx → Expr → Option (QCtx × Expr)} (P : QCtx → Prop)
+    (hU : ∀ γ e q, P γ → U γ e = some q → P q.1)
+    (h : ∀ γ p', P γ → Gq γ p' = Gq' γ p') :
+    ∀ n γ, P γ →
+      (∀ b e e', (qLowB S prs leaf Gq U).low n γ b e e' = (qLowB S prs leaf Gq' U).low n γ b e e') ∧
+      (∀ b e e', (qLowB S prs leaf Gq U).blow n γ b e e' =
+        (qLowB S prs leaf Gq' U).blow n γ b e e') := by
   intro n
   induction n with
   | zero =>
-    exact ⟨fun b e e' => by simp only [PolLow.low.eq_1],
+    exact fun _ _ => ⟨fun b e e' => by simp only [PolLow.low.eq_1],
       fun b e e' => by simp only [PolLow.blow.eq_1]⟩
   | succ n ih =>
-    obtain ⟨ih1, ih2⟩ := ih
-    have hl : ∀ b es es', (qLowB S prs leaf Gq).lows n γ b es es' =
-        (qLowB S prs leaf Gq').lows n γ b es es' := by
+    intro γ hγ
+    obtain ⟨ih1, ih2⟩ := ih γ hγ
+    have hl : ∀ b es es', (qLowB S prs leaf Gq U).lows n γ b es es' =
+        (qLowB S prs leaf Gq' U).lows n γ b es es' := by
       intro b es
       induction es with
       | nil => intro es'; cases es' <;> simp only [PolLow.lows]
@@ -7036,27 +7050,49 @@ theorem qLowB_low_blow_congr {S : LSig} {prs : List (Id × Id × List LK)}
     refine ⟨fun b e e' => ?_, fun b e e' => ?_⟩
     · rw [PolLow.low.eq_def, PolLow.low.eq_def]
       simp only [qLowB, qLow] at ih1 hl ⊢
-      simp only [ih1, hl, h]
+      rcases hq : U γ e with _ | q
+      · simp only [ih1, hl, h γ _ hγ]
+      · have := (ih q.1 (hU γ e q hγ hq)).2
+        simp only [qLowB, qLow] at this
+        simp only [ih1, hl, h γ _ hγ, this]
     · rw [PolLow.blow.eq_def, PolLow.blow.eq_def]
       simp only [qLowB, qLow] at ih1 ih2 ⊢
-      simp only [ih1, ih2, h]
+      rcases hq : U γ e with _ | q
+      · simp only [ih1, ih2, h γ _ hγ]
+      · have := (ih q.1 (hU γ e q hγ hq)).2
+        simp only [qLowB, qLow] at this
+        simp only [ih1, ih2, h γ _ hγ, this]
 
-/-- `qLowB` reads its conditions only in the context it is given, which its lowering keeps. -/
-theorem qLowB_low_congr {S : LSig} {prs : List (Id × Id × List LK)}
-    {leaf : QCtx → Bool → Expr → Expr → Bool} {Gq Gq' : QCtx → Expr → Bool} {γ : QCtx}
-    (h : ∀ p', Gq γ p' = Gq' γ p') :
-    ∀ n b e e', (qLowB S prs leaf Gq).low n γ b e e' = (qLowB S prs leaf Gq').low n γ b e e' :=
-  fun n => (qLowB_low_blow_congr h n).1
+/-- The unfolded calls of `Link.pqU` are read away from the top of the query. -/
+theorem pqU_inner (R : InputRead) (L : Link) :
+    ∀ (γ : QCtx) e q, L.pqU R γ e = some q → q.1.1 = false := by
+  intro γ e q hq
+  unfold Link.pqU unfoldQ at hq
+  split at hq
+  · split at hq
+    · split at hq
+      · split at hq
+        · cases hq; rfl
+        · cases hq
+      · cases hq
+    · cases hq
+  · cases hq
+
+theorem pqLow_blow_inner (R : InputRead) (L : Link) (Γ : Id → Option (Expr × LK)) (n : Nat) :
+    (∀ b e e', (L.pqLow R).low n (false, Γ) b e e' = (L.pqLow0 R).low n (false, Γ) b e e') ∧
+    (∀ b e e', (L.pqLow R).blow n (false, Γ) b e e' = (L.pqLow0 R).blow n (false, Γ) b e e') :=
+  qLowB_low_blow_congr (fun γ => γ.1 = false) (fun γ e q _ hq => pqU_inner R L γ e q hq)
+    (fun γ _ hγ => by simp only [Link.guardQ, hγ, Bool.false_and]) n (false, Γ) rfl
 
 /-- Away from the top of the query, `Link.pqLow` is `Link.pqLow0`. -/
 theorem pqLow_inner (R : InputRead) (L : Link) (Γ : Id → Option (Expr × LK)) :
     ∀ n b e e', (L.pqLow R).low n (false, Γ) b e e' = (L.pqLow0 R).low n (false, Γ) b e e' :=
-  qLowB_low_congr fun _ => by simp only [Link.guardQ, Bool.false_and]
+  fun n => (pqLow_blow_inner R L Γ n).1
 
 /-- Away from the top of the query, `Link.pqLow` lowers bodies as `Link.pqLow0` does. -/
 theorem pqBlow_inner (R : InputRead) (L : Link) (Γ : Id → Option (Expr × LK)) :
     ∀ n b e e', (L.pqLow R).blow n (false, Γ) b e e' = (L.pqLow0 R).blow n (false, Γ) b e e' :=
-  fun n => (qLowB_low_blow_congr (fun _ => by simp only [Link.guardQ, Bool.false_and]) n).2
+  fun n => (pqLow_blow_inner R L Γ n).2
 
 /-- The predicates that `Link.pqLow` links are those that `Link.pqLow0` does. -/
 theorem predPairOk_pqLow (R : InputRead) (L : Link) (Ps Pqs : List FunDef) (p : Id × Id × List LK) :

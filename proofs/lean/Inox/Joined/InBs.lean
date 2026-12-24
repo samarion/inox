@@ -204,7 +204,7 @@ theorem plowOk_inBs [ByResults] : plowOk R r (L.withInBs bs) = plowOk R r L := b
   simp only [plowTo_inBs]
 
 theorem pqLow0_inBs : (L.withInBs bs).pqLow0 R = L.pqLow0 R := by
-  unfold Link.pqLow0 Link.predPairs
+  unfold Link.pqLow0 Link.pqU Link.pqUfs Link.predPairs
   simp only [sig_inBs]
   rfl
 
@@ -226,7 +226,7 @@ theorem guardQ_inBs : (L.withInBs bs).guardQ R = L.guardQ R := by
 
 theorem pqOk_inBs [ByResults] : pqOk R r (L.withInBs bs) = pqOk R r L := by
   funext q'
-  unfold pqOk Link.pqLow Link.predPairs
+  unfold pqOk Link.pqLow Link.pqU Link.pqUfs Link.predPairs
   simp only [sig_inBs, ctx_inBs, freeBodies_inBs, guardQ_inBs]
   rfl
 

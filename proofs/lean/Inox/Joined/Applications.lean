@@ -17295,7 +17295,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
           _ env _ hEo fuel (Int.self_le_toNat fuel) _ hev
         exact ⟨hh, v', rv, max fuel B', hm⟩
       -- the lowering where no condition of an assumption of the query holds of its own
-      have hok0 := qLow_ok (Ps := R.funs)
+      have hok0 := qLow_okU (U := L.pqU R) (Ps := R.funs)
         (Pqs := r.equations.map funOf ++ freeDefs (freeSigs r) (freeBodies R r L0))
         (Itop := fun _ _ => True) (leaf := pqLeaf (L.sig R)) (Gq := fun _ _ => false) hO
         (fun p hp => by
@@ -17313,7 +17313,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
           rw [← hSat (L.sig R)] at hLw
           exact Inox.Lowered.lowers_truth hO hTW hF hC hGn hSrc hApp hUn hUnT hGF hLamC hInl hRef
             hMerge hBase hPS (Θ := (L.sig R).tenv) hLw hEo (tyOk_nil _ _) hf)
-        (fun _ _ _ _ _ h => by simp at h) hValP
+        (fun _ _ _ _ _ h => by simp at h) hValP (unfoldQ_ok (fun _ _ => rfl) hValP)
       -- the typings of the values of the variables of the input
       have hTG := tysGraph_appGraph (cd := cd) (D := dataOf r) (O := O) (C := codesT O R.program cd) htys
       have hTy : ∀ x T, R.vars.lookup x = some T → ∃ v, lookup_var bs x = .Ok v ∧
@@ -17335,7 +17335,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
       -- the conditions of the assumptions of the query at its top that `Link.guardQ` accepts
       -- hold: the typings of the variables of the input, whose invariants are lowered by
       -- `Link.pqLow0`
-      have hok := qLow_ok (Ps := R.funs)
+      have hok := qLow_okU (U := L.pqU R) (Ps := R.funs)
         (Pqs := r.equations.map funOf ++ freeDefs (freeSigs r) (freeBodies R r L0))
         (Itop := fun env env' => env = Env.Env [] bs ∧ env' = Env.Env [] bs')
         (leaf := pqLeaf (L.sig R)) (Gq := L.guardQ R) hO
@@ -17385,7 +17385,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
                 · cases hl
               · cases hl
           · cases hxg)
-        hValP
+        hValP (unfoldQ_ok (fun _ _ => rfl) hValP)
       have hl' := (low_inv_eq (L.pqLow R) (qInv (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O
         (linkProgram R r L0) (L.sig R).cmap (codesT O R.program cd) (L.sig R).kinds (CodeTy O R L)
         (linkCT O cd R L) fun env env' => env = Env.Env [] bs ∧ env' = Env.Env [] bs') 1000 (true, L.ctx R) true q q').trans hlq
@@ -18129,8 +18129,9 @@ theorem plowOk_interps (R : InputRead) (is : List Interpretation) (r : TermSteps
 
 theorem pqLow0_interps (R : InputRead) (is : List Interpretation) (L : Link) :
     L.pqLow0 { R with interps := is } = L.pqLow0 R := by
-  unfold Link.pqLow0 Link.predPairs
+  unfold Link.pqLow0 Link.pqU Link.pqUfs Link.predPairs
   simp only [sig_interps]
+  rfl
 
 theorem typingP_interps (R : InputRead) (is : List Interpretation) (L : Link)
     (Γ : Id → Option (Expr × LK)) :
@@ -18155,7 +18156,7 @@ theorem guardQ_interps (R : InputRead) (is : List Interpretation) (L : Link) :
 theorem pqOk_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
     pqOk { R with interps := is } r L = pqOk R r L := by
   funext q'
-  unfold pqOk Link.pqLow Link.predPairs
+  unfold pqOk Link.pqLow Link.pqU Link.pqUfs Link.predPairs
   simp only [sig_interps, ctx_interps, fb_interps, guardQ_interps]
   rfl
 
