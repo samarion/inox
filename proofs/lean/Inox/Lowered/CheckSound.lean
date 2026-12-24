@@ -778,12 +778,18 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
         · simp only [Bool.and_eq_true] at h
           exact .sbvOf (ih _ _ _ _ h.2)
         · cases h
-      rw [Bool.or_eq_true, Bool.or_eq_true, Bool.or_eq_true, Bool.or_eq_true, Bool.or_eq_true] at h
-      rcases h with ((((h | h) | h) | h) | h) | h
+      rw [Bool.or_eq_true, Bool.or_eq_true, Bool.or_eq_true, Bool.or_eq_true, Bool.or_eq_true,
+        Bool.or_eq_true] at h
+      rcases h with (((((h | h) | h) | h) | h) | h) | h
       rotate_left
       · exact quotArm_sound ih h
       · exact bvIntArm_sound ih h
       · exact lemmaArm_sound ih h
+      · split at h
+        · simp only [Bool.and_eq_true] at h
+          obtain ⟨⟨hs, hh⟩, ha⟩ := h
+          exact .weaken (.notNot hh (ih _ _ _ _ ha)) hs
+        · cases h
       rotate_right
       · split at h
         · simp only [Bool.and_eq_true, Bool.not_eq_true', List.any_eq_true, Bool.or_eq_true] at h

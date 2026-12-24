@@ -2514,6 +2514,17 @@ theorem lowers_halts [G.Reads] [G.Unfolds] (H : BackHyps G O Ps P S C Cd CT) {Al
         · cases hv
     · cases hv
     · cases hv
+  case notNot a a' hh ha iha =>
+    intro Bf env env' hΓ hTy fuel hfn v' hv
+    obtain ⟨N0, r0, hr0, hN0⟩ := halts_stable hO (iha Bf env env' hΓ hTy fuel hfn v' hv)
+    refine ⟨N0, ?_⟩
+    have hR0 := hN0 N0 (by omega)
+    clear hN0
+    simp only [fevalA, feval_boolA, hR0]
+    cases r0 with
+    | Ok w => cases w <;> simp
+    | Stuck => simp
+    | OutOfFuel => exact absurd rfl hr0
   case notTrue a a' ha iha =>
     intro Bf env env' hΓ hTy fuel hfn v' hv
     simp only [peelK, peel] at hv

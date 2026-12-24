@@ -102,10 +102,11 @@ theorem feval_or_bool {Am : Asm} {Q : Program} {fuel : Int} {env : Env} :
     · cases h
     · cases h
 
-/-- Expressions whose values are Booleans, by their heads: conjunctions, disjunctions, negations
-and Boolean literals. -/
+/-- Expressions whose values are Booleans, by their heads: conjunctions, disjunctions, negations,
+implications, Boolean literals, equalities and comparisons. -/
 def boolHead : Expr → Bool
-  | .And _ | .Or _ | .Not _ | .BooleanLiteral _ => true
+  | .And _ | .Or _ | .Not _ | .Implies _ _ | .BooleanLiteral _ | .Equals _ _ | .LessThan _ _
+  | .LessEquals _ _ | .GreaterThan _ _ | .GreaterEquals _ _ => true
   | _ => false
 
 theorem boolHead_bool {Am : Asm} {Q : Program} {fuel : Int} {env : Env} {e : Expr} {v : Value}
@@ -115,6 +116,10 @@ theorem boolHead_bool {Am : Asm} {Q : Program} {fuel : Int} {env : Env} {e : Exp
   | Or es => simp only [fevalA] at h; exact feval_or_bool _ h
   | Not a => obtain ⟨b, -, rfl⟩ := not_ok' h; exact ⟨_, rfl⟩
   | BooleanLiteral b => simp only [fevalA] at h; cases h; exact ⟨_, rfl⟩
+  | Implies a b | Equals a b | LessThan a b | LessEquals a b | GreaterThan a b | GreaterEquals a b =>
+    simp only [fevalA] at h
+    repeat' (split at h <;> try cases h)
+    all_goals exact ⟨_, rfl⟩
   | _ => simp [boolHead] at hh
 where
   not_ok' {e : Expr} {v : Value} (h : fevalA Am G O Q fuel env (.Not e) = .Ok v) :

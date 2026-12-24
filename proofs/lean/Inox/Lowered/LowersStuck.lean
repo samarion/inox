@@ -2158,6 +2158,10 @@ theorem lowers_stuck [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
         (fun h => st_of (iha Bf env env' hΓ hTy fuel hfn h)) hb0 (by simp)
       exact ⟨m0, fun f hf => by simp only [peelK, peel, fevalA, hm0 f hf]⟩
     | OutOfFuel => simp only [hb0] at hs; cases hs
+  case notNot a a' hh ha iha =>
+    intro Bf env env' hΓ hTy fuel hfn hs
+    have h1 := not_stuck_of hs (fun v hv => by obtain ⟨b, _, rfl⟩ := not_ok hv; exact ⟨_, rfl⟩)
+    exact iha Bf env env' hΓ hTy fuel hfn (not_stuck_of h1 (fun _ hv => boolHead_bool hh hv))
   case notTrue a a' ha iha =>
     intro Bf env env' hΓ hTy fuel hfn hs
     obtain ⟨m0, hm0⟩ := bool_same (okAny ha Bf env env' hΓ hTy fuel hfn)
