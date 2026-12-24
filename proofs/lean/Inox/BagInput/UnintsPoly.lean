@@ -213,10 +213,8 @@ theorem unints_sigOf_gen (hFA : FitAll C R0) (hc : unintsAtCheck C R0 = true)
         exact noBags_of_forall fun t ht => List.all_eq_true.1 hcond.1.1.2 t ht
       · cases hu
   have hlen' : xs.length = us.length := by rw [hus, List.length_map, hlen]
-  have hk : genKeep C R0 f us = true := by
-    simp only [genKeep, hx, Option.isSome_some, Bool.true_and, hT, Bool.and_eq_true, Bool.not_eq_true',
-      List.isEmpty_eq_false_iff, beq_iff_eq]
-    exact ⟨⟨unintTParams_ne_nil hx, hlen'⟩, hnb⟩
+  have hk : genKeep C R0 f us = true :=
+    genKeep_of (by rw [hx]; rfl) hT (unintTParams_ne_nil hx) hlen' hnb ⟨is, hus, by rw [hu]; rfl⟩
   have hσ := zip_lookup_erase (xs := xs) herase
   have hflat : (sigOf C).flat f is = false := by
     show C.sig.sig.flat f is = false

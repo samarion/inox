@@ -3,7 +3,8 @@
 The theorem of an UNSAT answer in [`semantics.md`](../../semantics.md) is
 `certify_sound` ([The verdict on a certificate](bridge-proved.md)): where
 `certify` holds of a certificate, its input has no solution. `certify` is
-computed, and the only hypotheses are on Logos and on the oracle (below).
+computed, and the hypotheses are on Logos, on the oracle, and on the
+interpretations of uninterpreted functions (below).
 `inox-solution` says of each certificate whether it holds, and otherwise which
 check fails. What is left are the reasons why it may not.
 [`measure.sh`](../measure.sh) counts them over the answers of the test suite, as
@@ -27,6 +28,16 @@ the `Lean checker on the regression suite` workflow does.
   `function body`, `assume holds`, `uninterpreted-call refinement`); instances
   of quantifiers (`forall body`); and rules about function values
   (`DispatchFailure`, `Witness`, `LambdaEquality`, `SameLambda`) and `Enables`.
+- **Interpretations with quantifiers.** The theorems take of a solution that
+  the bodies of the interpretations of its uninterpreted functions are pure,
+  without quantifiers (`InterpsPure`, in `InterpsFit` of
+  [`Inox/Certify/Sound.lean`](../Inox/Certify/Sound.lean)): the closures that
+  these bodies make are admitted as closures of pure lambdas
+  (`interp_lamsOk_pure`), and `Oracle.listing` doesn't list the lambdas of the
+  interpretations. A solution whose interpretations have quantifiers is not
+  covered yet. The plan is to read a call of an uninterpreted function by the
+  typing of its interpretation (`InterpsTyped`) instead of evaluating its body,
+  so that the rule can go.
 - **The inputs that the lowering doesn't relate to the query.** The input
   is read and the certificate is in the fragment, but `linkCheck` doesn't
   relate the input after its simplification to the query that Logos reads. The
