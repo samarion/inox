@@ -120,7 +120,8 @@ theorem ansGraph_some (hA : ∀ g, A g = true → G g = none) {g : Id}
   | false => rfl
   | true => rw [hA g e] at h; cases h
 
-theorem source_ansGraph (hA : ∀ g, A g = true → G g = none) (h : Source Gs G O Ps P S C Cd CT) :
+theorem source_ansGraph (hA : ∀ g, A g = true → G g = none) (h : Source Gs G O Ps P S C Cd CT)
+    (hc : S.invSep = true → InvSound Gs (ansGraph Gs G O Ps P S C Cd CT A) O Ps P S C Cd CT) :
     Source Gs (ansGraph Gs G O Ps P S C Cd CT A) O Ps P S C Cd CT where
   inl := h.inl
   inv := h.inv
@@ -129,6 +130,8 @@ theorem source_ansGraph (hA : ∀ g, A g = true → G g = none) (h : Source Gs G
     ⟨gg, ansGraph_some hA h1, h2⟩
   keeps := h.keeps
   good := h.good
+  pre := h.pre
+  call := hc
   own := h.own
   abs c tps g s k ha :=
     let ⟨h1, h2, gg, h3, h4⟩ := h.abs c tps g s k ha

@@ -666,31 +666,39 @@ theorem invLetChk_spec {S : LSig} {chk : (Id → Option (Expr × LK)) → Expr �
     · cases h
   · cases h
 
-/-- The check `chk` of the invariant of the constructor `c` at the type arguments `tps`, lowered to
+/-- The check of the invariant of the constructor `c` at the type arguments `tps`, lowered to
 `J`, as a call of the function of the invariant on the value, which is lowered to the construction
-of `c'` at `tps'` of the variables `xs`, of the kind `k` (`adtInvCall`). The variable of the value is
-named `c`. -/
-def invCallChk (S : LSig) (chk : (Id → Option (Expr × LK)) → Expr → Expr → LK → Bool) (c : Id)
+of `c'` at `tps'` of the variables `xs`, of the kind `k` (`adtInvCall`): with `chk`, or with `chkB`
+where the signature checks these calls apart (`LSig.invSep`, `adtInvCallB`). The variable of the
+value is named `c`. -/
+def invCallChk (S : LSig) (chk chkB : (Id → Option (Expr × LK)) → Expr → Expr → LK → Bool) (c : Id)
     (tps : List Ty) (c' : Id) (tps' : List Ty) (xs : List Id) (k : LK) (J : Expr) : Bool :=
   match S.invFn c with
-  | some f => chk (bindCtx (fun _ => none) c (some (.ADT c' tps' (xs.map .Variable), k)))
+  | some f => (if S.invSep then chkB else chk)
+      (bindCtx (fun _ => none) c (some (.ADT c' tps' (xs.map .Variable), k)))
       (.FunctionInvocation f tps [.Variable c]) J .prim
   | none => false
 
-theorem invCallChk_spec {S : LSig} {chk : (Id → Option (Expr × LK)) → Expr → Expr → LK → Bool}
+theorem invCallChk_spec {S : LSig} {chk chkB : (Id → Option (Expr × LK)) → Expr → Expr → LK → Bool}
     {c : Id} {tps : List Ty} {c' : Id} {tps' : List Ty} {xs : List Id} {k : LK} {J : Expr}
-    (h : invCallChk S chk c tps c' tps' xs k J = true) :
+    (h : invCallChk S chk chkB c tps c' tps' xs k J = true) :
     ∃ f, S.invFn c = some f ∧
-      chk (bindCtx (fun _ => none) c (some (.ADT c' tps' (xs.map .Variable), k)))
-        (.FunctionInvocation f tps [.Variable c]) J .prim = true := by
+      (S.invSep = false ∧ chk (bindCtx (fun _ => none) c (some (.ADT c' tps' (xs.map .Variable), k)))
+        (.FunctionInvocation f tps [.Variable c]) J .prim = true ∨
+      S.invSep = true ∧ chkB (bindCtx (fun _ => none) c (some (.ADT c' tps' (xs.map .Variable), k)))
+        (.FunctionInvocation f tps [.Variable c]) J .prim = true) := by
   unfold invCallChk at h
   split at h
-  · next f hf => exact ⟨f, hf, h⟩
+  · next f hf =>
+    refine ⟨f, hf, ?_⟩
+    cases hs : S.invSep
+    · simp only [hs] at h; exact .inl ⟨rfl, h⟩
+    · simp only [hs] at h; exact .inr ⟨rfl, h⟩
   · cases h
 
 /-- The check of a construction with an invariant that is lowered to lets of its arguments
 (`adtInvLet`, `adtInvCall`), with the checks `chk` of expressions and `args` of the arguments. -/
-def adtInvLetArm (S : LSig) (chk : (Id → Option (Expr × LK)) → Expr → Expr → LK → Bool)
+def adtInvLetArm (S : LSig) (chk chkB : (Id → Option (Expr × LK)) → Expr → Expr → LK → Bool)
     (args : List Expr → List Expr → List LK → Bool) (k : LK) (c : Id) (tps : List Ty)
     (es : List Expr) (e' : Expr) : Bool :=
   let u := unlets e'
@@ -700,10 +708,10 @@ def adtInvLetArm (S : LSig) (chk : (Id → Option (Expr × LK)) → Expr → Exp
     S.ctorAtB c tps c' && varsEq vs u.1 && letsOk u.1 u.2.1 &&
       ((match S.kindsAt c tps with
         | some (s, ks) => Sub (.data s) k && args es u.2.1 ks && u.1.length == ks.length &&
-          (chkI ks J || invCallChk S chk c tps c' tps' u.1 (.data s) J)
+          (chkI ks J || invCallChk S chk chkB c tps c' tps' u.1 (.data s) J)
         | none => false) ||
         (Sub .any k && args es u.2.1 (es.map fun _ => .any) && u.1.length == es.length &&
-          (chkI (es.map fun _ => .any) J || invCallChk S chk c tps c' tps' u.1 .any J)))
+          (chkI (es.map fun _ => .any) J || invCallChk S chk chkB c tps c' tps' u.1 .any J)))
   | _ => false
 
 /-- The check of a finite map that is lowered to lets of its keys, values and default
@@ -1259,7 +1267,7 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
         g0 == g && Sub (.bv true w) k && lowersArgs S n Γ es es' ks
       | _, _ => false)
     | .ADT c tps es, .Let x a b =>
-      adtInvLetArm S (lowersCheck S n) (lowersArgs S n Γ) k c tps es (.Let x a b)
+      adtInvLetArm S (lowersCheck S n) (lowersCheck S.invB n) (lowersArgs S n Γ) k c tps es (.Let x a b)
     | .FiniteSet es T, .Let x a b =>
       setLetArm S (lowersCheck S n) Γ (lowersArgs S n Γ) k (.FiniteSet es T) (.Let x a b)
     | .SetAdd t c, .Let x a b =>
@@ -2352,14 +2360,30 @@ inductive LowersAt (S : LSig) : List (Id × Ty) → (Id → Option (Expr × LK))
   the invariant is the lowering `J` of a call of the function `f` of the invariant on a variable `q`
   of the value, which is the lowered construction of the variables `xs`, of the kind of the value: the
   input calls `f` on the value that it constructs, which is of its kind before the invariant holds of
-  it (`Source.pre`). -/
+  it (`Source.pre`), where the signature doesn't check these calls apart. -/
   | adtInvCall {Γ : Id → Option (Expr × LK)} {c c' f q : Id} {J : Expr} {ks : List LK} {k : LK}
       {tps tps' : List Ty} {es es' : List Expr} {xs : List Id}
-      (hc : (S.at Θ).CtorAt c tps c') (hf : S.invFn c = some f)
+      (hc : (S.at Θ).CtorAt c tps c') (hf : S.invFn c = some f) (hsep : S.invSep = false)
       (hx : xs.Nodup) (hl : xs.length = es'.length) (hlk : xs.length = ks.length)
       (hfr : ∀ x ∈ xs, occurs_free_exprs x es' = false)
       (hi : LowersAt S Θ (bindCtx (fun _ => none) q (some (.ADT c' tps' (xs.map .Variable), k)))
         (.FunctionInvocation f tps [.Variable q]) J .prim)
+      (ha : LowersAt S Θ Γ (.Tuple es) (.Tuple es') (.tuple ks))
+      (hk : k = .any ∧ SubAny ks = true ∨ ∃ s, k = .data s ∧
+        S.kinds c (erase_all (tps.map (tyAt Θ))) = some (s, ks) ∧
+        boundTys Θ tps = true) :
+      LowersAt S Θ Γ (.ADT c tps es) (lets xs es' (.Assume J (.ADT c' tps' (xs.map .Variable)))) k
+  /-- `adtInvCall` where the signature checks the calls of the invariants apart (`LSig.invSep`):
+  the call is lowered by `LSig.invB`, where the value need not be of its kind before the invariant
+  holds of it (`Source.call`). -/
+  | adtInvCallB {Γ : Id → Option (Expr × LK)} {c c' f q : Id} {J : Expr} {ks : List LK} {k : LK}
+      {tps tps' : List Ty} {es es' : List Expr} {xs : List Id} {n : Nat}
+      (hc : (S.at Θ).CtorAt c tps c') (hf : S.invFn c = some f) (hsep : S.invSep = true)
+      (hx : xs.Nodup) (hl : xs.length = es'.length) (hlk : xs.length = ks.length)
+      (hfr : ∀ x ∈ xs, occurs_free_exprs x es' = false)
+      (hi : lowersCheck (S.at Θ).invB n
+        (bindCtx (fun _ => none) q (some (.ADT c' tps' (xs.map .Variable), k)))
+        (.FunctionInvocation f tps [.Variable q]) J .prim = true)
       (ha : LowersAt S Θ Γ (.Tuple es) (.Tuple es') (.tuple ks))
       (hk : k = .any ∧ SubAny ks = true ∨ ∃ s, k = .data s ∧
         S.kinds c (erase_all (tps.map (tyAt Θ))) = some (s, ks) ∧

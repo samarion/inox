@@ -142,6 +142,9 @@ def Link.withQuots (R : InputRead) (r : TermSteps) (L : Link) : Option (Link × 
   let kf := filterFix (fun S (p : Id × List Ty) => ({ L with kf := S } : Link).kfOkAt R p.1 p.2)
     (L.kd.length + 1) L.kd
   let L : Link := { L with kd := [], kf }
-  some ({ L with quots := some { Q with invs := invsOf R r L Q es } }, es)
+  let L : Link := { L with quots := some { Q with invs := invsOf R r L Q es } }
+  -- the functions that the calls of the invariants are checked with (`invFunsCheck`)
+  let L0 : Link := { L with ri := L.φ.map Prod.fst }
+  some ({ L0 with ri := Link.rinvOf R r (L.φ.length + 1) L0 }, es)
 
 end Inox.Joined

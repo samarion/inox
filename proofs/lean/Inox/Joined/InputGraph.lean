@@ -113,7 +113,7 @@ theorem inputOn_quotients [ByResults] {E : Bool → Id → Bool} {A : Id → Opt
       S.kinds c tps = some (s, [k]) → clK S.eqSorts S.clSorts k = true)
     (hP : ∀ {c f s : Id} {tps : List Ty} {ks : List LK}, sort_equality Ps c = some f →
       S.kinds c tps = some (s, ks) → (S.clSorts s = true ∨ Eb s = true) → ¬ Pr f)
-    (hEi : ∀ c f tps s ks, S.invFn c = some f → S.kinds c tps = some (s, ks) → Bt s = false)
+    (hsep : S.invSep = true)
     (hBb : BaseOk S.kinds Eb D) (hKb : KindTys Ps S.kinds Eb D σ)
     (hcmpb : ∀ s, Eb s = true → cmpT E false (.ADTType (σ s) (D s)) = true)
     (hrb : ∀ {c f s : Id} {tps : List Ty} {k : LK}, sort_equality Ps c = some f →
@@ -125,7 +125,9 @@ theorem inputOn_quotients [ByResults] {E : Bool → Id → Bool} {A : Id → Opt
     (hsig : QuotSig (srcGraph E O Ps A F) G Ps P S (linkCodes E O Ps cd)
       ⟨code, TypedData O Ps S.kinds Bt⟩ CT B (leastRep E O Ps) N)
     (hN : LowersTo S.cmap ⟨code, TypedData O Ps S.kinds Bt⟩ (linkCodes E O Ps cd) CT B N H)
-    (hG : ∀ s, B s = true → H (.data s)) :
+    (hG : ∀ s, B s = true → H (.data s))
+    (hcall : InvSound (srcGraph E O Ps A F) G O Ps P S (linkCodes E O Ps cd)
+      ⟨code, TypedData O Ps S.kinds Bt⟩ CT) :
     InputOn (srcGraph E O Ps A F) G O Ps P S (linkCodes E O Ps cd)
       ⟨code, TypedData O Ps S.kinds Bt⟩ CT cd where
   invs := invsOn_of_heldOk hh (heldOn_srcGraph hr)
@@ -136,8 +138,9 @@ theorem inputOn_quotients [ByResults] {E : Bool → Id → Bool} {A : Id → Opt
   truth := fun h he => value_held hh (heldOn_srcGraph hr)
     (by simpa [truthOk, hq, hB, hBs] using h) he
   src := by
-    rw [linkCodes_of_eq hE] at hsig hN ⊢
-    exact source_of_typed hO hT hC hQt hKt hQ hK hBE hP hBb hKb hcmpb hrb hEi hcl hS hcmp hA hcon hsig hN hG
+    rw [linkCodes_of_eq hE] at hsig hN hcall ⊢
+    exact source_of_typed hO hT hC hQt hKt hQ hK hBE hP hBb hKb hcmpb hrb hsep hcl hS hcmp hA hcon hsig hN hG
+      hcall
   plain h := by rw [hq] at h; cases h
 
 end

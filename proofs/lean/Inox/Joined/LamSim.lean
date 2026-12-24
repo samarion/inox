@@ -109,7 +109,9 @@ theorem Source.base {Gs G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} {C :
     {CT : DCodes} (h : Source Gs G O Ps P S C Cd CT)
     (hr : ∀ f o x, S.rfuns f o = some x → S.funs f o = some x) :
     Source Gs G O Ps P S.base C Cd CT :=
-  { h with ans := fun f o g ks k hs hf => h.ans f o g ks k hs (hr f o _ hf) }
+  { h with
+    ans := fun f o g ks k hs hf => h.ans f o g ks k hs (hr f o _ hf)
+    call := fun hs => Inox.Lowered.InvSound.base (h.call hs) }
 
 mutual
 theorem clK_mono {E F F' : Id → Bool} (hF : ∀ s, F s = true → F' s = true) :

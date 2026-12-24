@@ -86,6 +86,8 @@ structure BackHyps (G : Graph) (O : Oracle) (Ps P : Program) (S : LSig) (C : Cod
     ∀ (B : Int) (env env' : Env), EnvOk G O P S.cmap C S.kinds Cd B Γ env env' CT →
       TyOk O Θ env → ∀ r, asmC noGraph O Ps env ps b = some r → asmC G O P env' ps' b' = some r
   hSP : S.isPartial = true
+  /-- the signature doesn't check the calls of the invariants apart (`LSig.invSep`) -/
+  noSep : S.invSep = false
   hSrc : Source noGraph G O Ps P S C Cd CT
   /-- The comparisons of the values of the kinds of `LSig.eqSorts` return in the input, and those of
   the values without function values inside of the kinds of `LSig.clSorts`: that of the
@@ -166,6 +168,8 @@ structure BackExtra (G : Graph) (O : Oracle) (Ps P : Program) (S : LSig) (C : Co
   values of a quotient calls its equivalence, which can diverge where the lowered program compares
   representatives. -/
   own : EqHalts O Ps S.kinds Cd S.eqSorts S.clSorts
+  /-- The signature doesn't check the calls of the invariants apart (`LSig.invSep`). -/
+  noSep : S.invSep = false
   /-- The graph of the applications of function values of the code kind `g` answers only where
   the application halts (as `AppsTruth` of the link). -/
   app : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w →
@@ -256,6 +260,7 @@ theorem backHyps_of [G.Reads] [G.Unfolds] (hO : O.Sound) {PW : Program} (hTW : O
       (fun _ _ _ _ _ _ => hpS) (hPS hpS).1 (hPS hpS).2.1 (hPS hpS).2.2.1 (hPS hpS).2.2.2.1 (hPS hpS).2.2.2.2
       fuel.toNat h B env env' hΓ hTy fuel (Int.self_le_toNat fuel) hs
   hSP := (hPS hpS).1
+  noSep := hX.noSep
   hSrc := hSrc
   own := hX.own
   hF := hF
@@ -4489,7 +4494,10 @@ theorem lowers_halts [G.Reads] [G.Unfolds] (H : BackHyps G O Ps P S C Cd CT) {Al
         (by simp [env_vars, lookup_var]) ⟨fns, cs, ss, is, eqm, ft, c0, rfl, hcs⟩ (hvx _) rfl (fun _ _ _ => rfl) n0 B I
         hI, hR1]
       cases r1 <;> noOOF
-  case adtInvCall Θ Γ c c' f q J ks k0 tps tps' es es' xs hc hf0 hx hl hlk hfr hi ha hk0
+  case adtInvCallB Θ Γ c c' f q J ks k0 tps tps' es es' xs n1 hc hf0 hsep hx hl hlk hfr hi ha hk0
+      iha =>
+    exact absurd (H.noSep.symm.trans hsep) (by simp)
+  case adtInvCall Θ Γ c c' f q J ks k0 tps tps' es es' xs hc hf0 hsep hx hl hlk hfr hi ha hk0
       ihi iha =>
     intro Bf env env' hΓ hTy fuel hfn v' hv
     obtain ⟨fns, cs, ss, is, eqm, ft, c1, s, fs1, s0, tpsS, eq, hPs, hcs, hss⟩ :=
@@ -4522,7 +4530,7 @@ theorem lowers_halts [G.Reads] [G.Unfolds] (H : BackHyps G O Ps P S C Cd CT) {Al
       injection hu with hu
       subst hu
       have hln := vks_length hvks
-      obtain ⟨hk, hvk⟩ := invCall_val (tys' := tys') (tps' := tps') hO H.hC H.hSrc hTy hc hf0 hk0
+      obtain ⟨hk, hvk⟩ := invCall_val (tys' := tys') (tps' := tps') hO H.hC H.hSrc hTy hc hf0 hsep hk0
         hks hvks
       have hE := envOk_one (G := G) (O := O) (P := P) (B := Bf) (q := q)
         (tys := env_types env) hk hvk (fun n _ => eval_ctor_vars (l' := l') hP hx (by omega) n)

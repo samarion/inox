@@ -479,8 +479,6 @@ theorem ctors_link {R : InputRead} {r : TermSteps} {L L0 : Link}
     · cases hv
   · simp only [Link.sig] at hf
     split at hf
-    · cases hf
-    split at hf
     · next c0 s fs0 h1 =>
       split at hf
       · next s0 tps inv eq h2 =>

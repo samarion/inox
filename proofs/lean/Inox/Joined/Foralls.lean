@@ -7632,6 +7632,29 @@ def Link.rfreeOf (R : InputRead) (r : TermSteps) : Nat → Link → List Id
           (L.θs.lookup f) g ks k
       | none => false
     if rf.length == L.rf.length then rf else Link.rfreeOf R r n { L with rf }
+/-- The function `h` of `φ` is lowered by the checks of the calls of the invariants
+(`Inox.Lowered.LSig.invB`) to a function that the query doesn't answer with the representations of
+quotients (`Quots.ans`). -/
+def Link.invFunOk (L : Link) (R : InputRead) (r : TermSteps) (h : Id) : Bool :=
+  match (L.sig R).invFuns (L.fn h) (L.θs.lookup h) with
+  | some (g, ks, k) => funCheck (L.sig R).invB R
+      (r.equations.map funOf ++ freeDefs (freeSigs r) (freeBodies R r L)) (L.fn h)
+      (L.θs.lookup h) g ks k && !L.quots.any (·.ans.contains g)
+  | none => false
+
+/-- The functions of `φ` that the checks of the calls of the invariants lower, where those of `ri`
+are: those that remain where the others are left out, `n` times. -/
+def Link.rinvOf (R : InputRead) (r : TermSteps) : Nat → Link → List Id
+  | 0, L => L.ri
+  | n + 1, L =>
+    let ri := L.ri.filter (L.invFunOk R r)
+    if ri.length == L.ri.length then ri else Link.rinvOf R r n { L with ri }
+
+/-- Each function of `φ` that the checks of the calls of the invariants lower is lowered by them
+(`Link.invFunOk`). -/
+def invFunsCheck (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
+  L.φ.all fun (h, _) => ((L.sig R).invFuns (L.fn h) (L.θs.lookup h)).isNone || L.invFunOk R r h
+
 /-- `L` where the lowering assumes the refinements of the results of calls of the uninterpreted
 functions of `refsOf`. -/
 def Link.withRefs (L : Link) (R : InputRead) (r : TermSteps) : Link :=

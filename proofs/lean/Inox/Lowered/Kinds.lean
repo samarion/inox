@@ -981,6 +981,41 @@ def LK.plain : LK → Bool
   | .fn _ _ | .fp _ _ | .rm | .tupd _ _ => false
   | _ => true
 
+/-- `Cd` where every value counts as one of its datatype but those of the constructors of `Q`,
+which count where they are of their kinds in `Cd`. -/
+def Vals.upTo (T : Id → List Ty → Option (Id × List LK)) (Cd : Vals) (Q : Id → Bool) : Vals where
+  code := Cd.code
+  data v := ∀ c tps vs s ks, v = .ADTV c tps vs → Q c = true → T c tps = some (s, ks) →
+    Has T Cd (.data s) v
+
+/-- The values of a kind in `Cd` are of it in `Cd.upTo`. -/
+theorem has_upTo {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals} {Q : Id → Bool} {k : LK}
+    {v : Value} (h : Has T Cd k v) : Has T (Cd.upTo T Q) k v := by
+  induction h with
+  | int n => exact .int n
+  | prim h => exact .prim h
+  | any v => exact .any v
+  | tupleNil => exact .tupleNil
+  | tupleCons _ _ ih ihr => exact .tupleCons ih ihr
+  | data hc h hd ih =>
+    refine .data hc ih fun c' tps' vs' s' ks' he _ hk => ?_
+    cases he; rw [hc] at hk; cases hk; exact .data hc h hd
+  | code h => exact .code h
+  | wrap i => exact .wrap i
+  | bool b => exact .bool b
+  | mset _ hA hn ih => exact .mset ih hA hn
+  | mmap _ _ _ hA hB hn ihk ihw ihd => exact .mmap ihk ihw ihd hA hB hn
+  | bv h => exact .bv h
+  | char h => exact .char h
+  | unit => exact .unit
+  | real h => exact .real h
+  | sbv h => exact .sbv h
+  | fn hc => exact .fn hc
+  | fp h hc => exact .fp h hc
+  | rm m => exact .rm m
+  | str h => exact .str h
+  | tupd _ ih => exact .tupd ih
+
 /-- The kinds of primitive values, that `VK` takes as `VR`, whose values are lowered to
 themselves: the integers, the Booleans, the reals, the bit-vectors and the strings. -/
 def LK.primLike : LK → Bool
@@ -1125,6 +1160,11 @@ structure LSig where
   invs : Id → Option (Id × List Param × Expr) := fun _ => none
   /-- the function of the invariant of each constructor of a sort with an invariant -/
   invFn : Id → Option Id := fun _ => none
+  /-- whether the lowering checks the calls of the invariants of `invFn` at `LSig.invB`, where
+  every value counts, rather than at the signature itself (`adtInvCallB`) -/
+  invSep : Bool := false
+  /-- the functions that `LSig.invB` lowers calls of -/
+  invFuns : Id → Option (List Ty) → Option (Id × List LK × LK) := fun _ _ => none
   /-- the sorts, at type arguments without refinements, whose values the link relates to values of
   their datatypes as such, where they witness parameters of quantifiers -/
   dsorts : Id → List Ty → Bool := fun _ _ => false
@@ -1466,6 +1506,24 @@ def LSig.base (S : LSig) : LSig :=
 
 instance {S : LSig} {Gs : Graph} [h : S.Applies Gs] : S.base.Applies Gs := ⟨h.clo, h.beta⟩
 
+/-- `S` where the calls of the invariants of `invFn` are checked (`adtInvCallB`): with the functions
+of `invFuns`, no comparisons of datatypes kept, and no
+quotients, applications of function values, uninterpreted functions, functions of the graph,
+refinements of results, lambdas named by constants nor typings of values. -/
+def LSig.invB (S : LSig) : LSig :=
+  { S with
+    funs := S.invFuns,
+    eqSorts := fun _ => false, clSorts := fun _ => false,
+    absf := fun _ _ => none, reads := fun _ _ => none, selReads := fun _ _ => none,
+    apps := fun _ => none, unints := fun _ => none, unintsT := fun _ _ => none,
+    gfuns := fun _ => none, urefs := [], invFn := fun _ => none, invSep := false,
+    lams := fun _ => none, valKinds := fun _ => [], typs := fun _ => false,
+    merges := fun _ _ => false, consts := fun _ => false, fps := fun _ => none,
+    inl := fun _ => none, inlT := fun _ => none, abs := [], mergeOf := fun _ _ => none,
+    constOf := fun _ _ => none, fpOf := fun _ => none }
+
+instance {S : LSig} {Gs : Graph} [h : S.Applies Gs] : S.invB.Applies Gs := ⟨h.clo, h.beta⟩
+
 /-- The graph `Gs` of the input answers the selections of the fields of quotients only, which the
 lowering lowers as reads. -/
 class LSig.Selects (S : LSig) (Gs : Graph) : Prop where
@@ -1477,6 +1535,8 @@ instance {S : LSig} {Gs : Graph} [h : Gs.Reads] : S.Selects Gs :=
   ⟨fun f _ => h.sel f, fun f _ _ hg => by rw [h.sel] at hg; cases hg⟩
 
 instance {S : LSig} {Gs : Graph} [h : S.Selects Gs] : S.base.Selects Gs := ⟨h.none, h.fuel⟩
+
+instance {S : LSig} {Gs : Graph} [h : S.Selects Gs] : S.invB.Selects Gs := ⟨h.none, h.fuel⟩
 
 instance {S : LSig} {Θ : List (Id × Ty)} {Gs : Graph} [h : S.Selects Gs] : (S.at Θ).Selects Gs :=
   ⟨h.none, h.fuel⟩
