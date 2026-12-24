@@ -936,10 +936,11 @@ theorem map_typed (hO : O.Sound) (hTW : O.Answered) {P : Program}
           ∃ u, (LTyped O P K C E k U u a ∧ VK K C k u a CT) ∧
             ∀ rep cs ss, Part rep cs ss E (.MapType U W) v E U u) := by
   obtain ⟨kt, vt, xs, d0, rfl, -, -, hd, hxs, -⟩ := (has_type_map hO hTW).mp h.1
-  obtain ⟨_, hr0, -, hc⟩ := hc
+  obtain ⟨_, hr0, hc⟩ := hc
   cases hr0 with
   | leaf h => simp [isLeaf] at h
   | map hes hd0 =>
+  obtain ⟨-, hc⟩ := hc
   have hd' := vk_rep.mpr ⟨_, hd0, hc.1⟩
   refine ⟨⟨d0, ⟨⟨hd, vk_all hd'⟩, hd'⟩, fun _ _ _ => .default⟩, fun a ha => ?_⟩
   obtain ⟨u, -, hk, hv⟩ := hc.2.2.1 a ha
