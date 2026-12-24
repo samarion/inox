@@ -16,6 +16,7 @@ public import Inox.Certify.Rules
 public import Inox.Certify.Cover
 public import Inox.Rules.Arrange
 public import Inox.Joined.ExtraCalls
+public import Inox.Joined.Dispatchers
 public import Inox.Certify.QuotCheck
 public import Inox.QuotientRead
 import all Inox.Semantics
@@ -257,12 +258,20 @@ theorem choicesOf_same [ByResults] {R : InputRead} {r r' : TermSteps} {L : Link}
     obtain ⟨ha, ht, -⟩ := Inox.Rules.strictInsts_same h1
     exact ⟨ha.trans hr.1, ht.trans hr.2⟩
 
+/-- The arm `f` of the steps `r` and the link `L`, or else of these with the functions that apply codes
+that the bodies of the free functions call and that the certificate doesn't have (`Link.withDispatchers`). -/
+def withDispatchers (R : InputRead) (r : TermSteps) (L : Link) (f : TermSteps → Link → Option String) :
+    Option String :=
+  f r L <|> (L.withDispatchers R r).bind fun r => f r L
+
 /-- The arm `f` of the steps `r` and the link `L`, or else of these with the functions of the input that
 the certificate doesn't have (`Link.withCalls`), where its functions call some: the recursive ones, or all, as
-calls at arguments other than variables aren't inlined. -/
+calls at arguments other than variables aren't inlined; each with the functions that apply codes that
+the certificate doesn't have (`withDispatchers`). -/
 def withCalls (R : InputRead) (r : TermSteps) (L : Link) (f : TermSteps → Link → Option String) :
     Option String :=
-  f r L <|> [false, true].findSome? fun all => (L.withCalls R r all).bind fun p => f p.1 p.2
+  withDispatchers R r L f <|> [false, true].findSome? fun all =>
+    (L.withCalls R r all).bind fun p => withDispatchers R p.1 p.2 f
 
 /-- The number of the variables of `R` whose function values are of `InputRead.CallsTyped`: all of them
 where `own` says so, and none otherwise. -/
