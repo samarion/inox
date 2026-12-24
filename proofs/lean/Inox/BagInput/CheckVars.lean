@@ -162,6 +162,7 @@ def varsChecks (L : BagLink) (C : Coverage) (es : List LamEntry)
   [("the encoded input is the encoding of the input", coverCheck L C R0 Re),
     ("the elements of bags are those of the coverage", sigOfCheck C),
     ("the definitions fit the coverage", fitCheckQ C R0),
+    ("the type parameters that the coverage lists as compared are compared by the bodies", baggedCheck C R0),
     ("no values of functions next to generic functions whose bags mention their type parameters",
       valsPlainCheck C),
     ("the kinds of the types of functions are those of the coverage", fnsForwardCheck C),
@@ -225,7 +226,7 @@ theorem programs_of_checkVars (hO : O.Sound) (hi : Re.interps = allInterps C R0 
         InstsHold Re.program (G ++ sigInsts (encSigs C R0 Re)) := by
   simp only [checkVars, varsChecks, List.all_cons, List.all_nil, Bool.and_true, Bool.and_eq_true,
     beq_iff_eq, bne_iff_ne] at h
-  obtain ⟨h, hc, hfit, hvl, hfc, hfd, hpl, har, hdc, hb, hef, hpf, hud, hif, hli, hle, how, hel, hfw, has, htot, hlen, hm, hlp, -⟩ := h
+  obtain ⟨h, hc, hfit, hbg, hvl, hfc, hfd, hpl, har, hdc, hb, hef, hpf, hud, hif, hli, hle, how, hel, hfw, has, htot, hlen, hm, hlp, -⟩ := h
   have hne : R0.program ≠ Re.program := fun e => hlen (by
     simp only [InputRead.program, Program.Program.injEq] at e
     rw [e.2.1])
@@ -239,7 +240,7 @@ theorem programs_of_checkVars (hO : O.Sound) (hi : Re.interps = allInterps C R0 
   have hUD : UnintDecl C R0 := unintDecl_of hat hud hid
   have hfa : FitAll C R0 ∧ fitBase C R0 = true := ⟨fitAll_polyQ (by
     simp only [coverCheck, Bool.and_eq_true] at h
-    exact h.1.1.1.1.1.1.1.2) hfit hUD.gen, fitBase_of_Q hfit⟩
+    exact h.1.1.1.1.1.1.1.2) hfit hUD.gen (baggedOk_of_Q hfit hbg), fitBase_of_Q hfit⟩
   have hEn := interpsEncodable_of hO h hfa hpl har hdc hUD hm hit hP fun hne =>
     callOk_of_vals hvl (.inr hne)
   have hIF := instsFit_of hO.toSoundRest hi hb hpf hef hdc hUD hEn hud (within_of_rel (interped_in hud hid hEn) hli) hif
@@ -281,7 +282,7 @@ theorem no_solution_of_checkVars (hO : O.Sound) (hR : O.Respects) (hE : O.ExtCoh
     ∀ vs, ¬ InputSolution O R0 vs := by
   simp only [checkVars, varsChecks, List.all_cons, List.all_nil, Bool.and_true, Bool.and_eq_true,
     beq_iff_eq, bne_iff_ne] at h
-  obtain ⟨h, hc, hfit, hvl, hfc, hfd, hpl, har, hdc, hb, hef, hpf, hud, hif, hli, hle, how, hel, hfw, has, htot, hlen, hm, hlp, hsc,
+  obtain ⟨h, hc, hfit, hbg, hvl, hfc, hfd, hpl, har, hdc, hb, hef, hpf, hud, hif, hli, hle, how, hel, hfw, has, htot, hlen, hm, hlp, hsc,
     hvc, hvs, hls, hlq, hlt, hxl⟩ := h
   have hne : R0.program ≠ Re.program := fun e => hlen (by
     simp only [InputRead.program, Program.Program.injEq] at e
@@ -297,7 +298,7 @@ theorem no_solution_of_checkVars (hO : O.Sound) (hR : O.Respects) (hE : O.ExtCoh
   have hUD : UnintDecl C R0 := unintDecl_of hat hud hid
   have hfa : FitAll C R0 ∧ fitBase C R0 = true := ⟨fitAll_polyQ (by
     simp only [coverCheck, Bool.and_eq_true] at h
-    exact h.1.1.1.1.1.1.1.2) hfit hUD.gen, fitBase_of_Q hfit⟩
+    exact h.1.1.1.1.1.1.1.2) hfit hUD.gen (baggedOk_of_Q hfit hbg), fitBase_of_Q hfit⟩
   have hco : C.sig.unint ≠ [] → ∀ g ts, (K_of C).callOk g ts = true := fun hne =>
     callOk_of_vals hvl (.inr hne)
   have hEn := interpsEncodable_of hO h hfa hpl har hdc hUD hm hit hP hco
@@ -312,7 +313,7 @@ theorem no_solution_of_checkVars (hO : O.Sound) (hR : O.Respects) (hE : O.ExtCoh
     (within_of_rel (interped_in hud hid hEn) hli)
     (within_of_rel (interped_out hO.toSoundRest hi hb hpf hef hdc hUD hEn hud hmc hIF) hle) hli hle hlq hlt
   have hf : FnsForward O C R0 Re LC.entries := fnsForward_of_checksP hO (hTW _) hok h hi' hc hfc
-    hfd hfit hvl hpl har hdc hUD hIF (dropOnly_of_all hi (dropCheck_of_cover h)) rfl
+    hfd hfit (baggedOk_of_Q hfit hbg) hvl hpl har hdc hUD hIF (dropOnly_of_all hi (dropCheck_of_cover h)) rfl
     (fun _ _ _ => rfl) hb hpf hef
     fun _ hgt => lamsEnc_of_checks hO hTA hok h hi' hc (plainCheck_sort hpl) hb hpf hef hGi hGe hls hlq hLS hL hgt
   have hW1 : exactFns C = [] → ∀ Q, (varOracle O C R0 Re LC.entries).TypingWF Q := fun hx Q =>

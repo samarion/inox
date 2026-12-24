@@ -416,6 +416,10 @@ structure Coverage where
   varFns : List (Types × List (Id × Kind) × Kind × Ty × Ty) := []
   /-- These types as they are read, for `varFns`: a quantifier may not be able to range over them. -/
   varTypes : List (Types × List (Id × Kind) × Kind × Ty × Ty) := []
+  /-- The type parameters of functions with type parameters that the body of the function compares or
+  makes bags of (`bag_elem_type`), so that every typed instance of the function has arguments with an
+  equality there (`BagInput.baggedCheck`). -/
+  bagged : List (Id × List Id) := []
 
 /-- The types of the elements of bags of the coverage, by their number. -/
 def elemTy (elems : Types) (i : Nat) : Ty := (elems.lookup i).getD .IntegerType
@@ -1796,10 +1800,11 @@ def coversSkip (R : Read) (cmp : Bool) (top : Ty) (skip : List Id) : Coverage ×
   let S := { S with preds := preds, fns := fns }
   let fnKinds := S.fns.flatMap (fun f => fnKindsIn (elemTy Te) f.1 (erase f.2.2.1) f.2.1) ++ fieldKinds
   -- where the input may hold closures, which may call functions with type parameters at any type, the
-  -- elements of the type parameters of the functions whose bodies have elements that mention them are
-  -- only passed around: no bag holds them, nothing compares them and no quantifier ranges over them
+  -- elements of the type parameters of the functions whose bodies have elements that mention them, but
+  -- no bags of them, are only passed around: no bag holds them, nothing compares them and no quantifier
+  -- ranges over them
   let passTPs := (entries.filter fun e => e.atElems && e.scope.types.any fun p => mentions e.fn.tparams p.2).flatMap
-    (·.fn.tparams)
+    fun e => e.fn.tparams.filter fun a => !e.fn.elems.any (mentions [a])
   let nonFo := if fnKinds.isEmpty && unints.isEmpty then [] else
     (elems.zipIdx.filter fun | (.TypeParameter a, _) => passTPs.contains a | _ => false).map (·.2)
   let S := { S with nonFo := nonFo, elems := S.elems.zipIdx.map fun ((e : Kind × Bool × Bool), i) =>

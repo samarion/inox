@@ -345,7 +345,7 @@ theorem no_solution_of_admCheck {O : Oracle} (hO : O.Sound) (hR : O.Respects) (h
   have hud : unintDeclCheck C { R0 with interps := is } = true := by
     have h := hv
     simp only [checkVars, varsChecks, List.all_cons, List.all_nil, Bool.and_true, Bool.and_eq_true] at h
-    obtain ⟨-, -, -, -, -, -, -, -, -, -, -, -, hud, -⟩ := h
+    obtain ⟨-, -, -, -, -, -, -, -, -, -, -, -, -, hud, -⟩ := h
     exact hud
   have hui : unintInterpsCheck C (dataSorts C ({ R0 with interps := is } : InputRead).program
       (withInterps C { R0 with interps := is } Re).program) { R0 with interps := is }

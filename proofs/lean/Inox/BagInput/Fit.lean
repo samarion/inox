@@ -407,13 +407,38 @@ without the datatype of the encoder, and so do those of the functions that it ca
 def polyPassed (C : Coverage) (f : Id) : Bool :=
   localPassed C f && C.defs.all fun d => d.2.1.isEmpty || localPassed C d.1
 
+/-- Whether the coverage lists the type parameter `a` of `f` as one that the body of `f` compares
+(`Coverage.bagged`, checked by `baggedCheck`): every typed instance of `f` has an argument of `okTy` there. -/
+def baggedTP (C : Coverage) (f a : Id) : Bool := ((C.bagged.lookup f).getD []).contains a
+
+/-- Whether the type parameter `a` of the function `f` with type parameters is only passed around: no element
+of its body whose type mentions `a` is `foElem`. `localPassed` asks it of every type parameter. -/
+def passedTP (C : Coverage) (f a : Id) : Bool :=
+  match polyOf C f with
+  | some xs => match tparamElems C xs with
+    | some js => match entryAt C.scopes f js with
+      | some c => c.types.all fun p => !mentionsIn [a] p.2 || !C.sig.sig.foElem p.1
+      | none => true
+    | none => true
+  | none => true
+
+/-- **The uses of the type parameters of a function**: each type parameter of a function with type
+parameters is compared by its body (`baggedTP`), only passed around (`passedTP`), or neither. A function
+whose type parameters are all compared is called only at type arguments of `okTy`, up to refinements,
+wherever the call is typed. -/
+def polyBagged (C : Coverage) (f : Id) : Bool :=
+  match polyOf C f with
+  | some xs => xs.all (baggedTP C f)
+  | none => false
+
 /-- The calls that the encoder takes: those of functions without type parameters, or whose bodies have
 elements of types that don't mention them (`polyPlain`), and of the others at erased type arguments whose
-elements the encoder takes (`okTy`), and those of `polyPassed` at any type arguments: the elements of
-their bodies whose types mention their type parameters are then those that no quantifier ranges over
-(`passOf`). -/
+elements the encoder takes (`okTy`), which every typed call of a function of `polyBagged` has, and those of
+`polyPassed` at any type arguments: the elements of their bodies whose types mention their type parameters
+are then those that no quantifier ranges over (`passOf`). -/
 noncomputable def callOkOf (C : Coverage) (g : Id) (tps : List Ty) : Bool :=
-  (polyOf C g).isNone || polyPlain C g || tysEq (erase_all tps) tps && tps.all (okTy C) || polyPassed C g
+  (polyOf C g).isNone || polyPlain C g || tysEq (erase_all tps) tps && (tps.all (okTy C) || polyBagged C g) ||
+    polyPassed C g
 
 /-- The calls of uninterpreted functions that the encoder takes: those of functions without type parameters
 in the coverage, and of the others at type arguments without the datatype of the encoder. The signature has
@@ -1755,12 +1780,12 @@ def invIn (C : Coverage) (e : Id × Id) : Bool :=
   | _ => false
 
 /-- The invariant `e.2` of a sort `e.1` with type parameters is a function of as many type parameters, from
-the values of the sort at these to the Booleans. -/
+the values of the sort at these to the Booleans, and the invariant of the sort in the input. -/
 def invGenIn (R0 : InputRead) (e : Id × Id) : Bool :=
   match lookup_fun R0.funs e.2, lookup_sort R0.sorts e.1 with
-  | .Ok (.FunDef g tparams _ [.ADTType s us] .BooleanType _), .Ok (.Sort _ tps _ _) =>
+  | .Ok (.FunDef g tparams _ [.ADTType s us] .BooleanType _), .Ok (.Sort _ tps inv _) =>
     g == e.2 && s == e.1 && tysEq us (tparams.map .TypeParameter) && decide tparams.Nodup &&
-      tps.length == tparams.length
+      tps.length == tparams.length && inv == some e.2
   | _, _ => false
 
 /-- A function of the program has no type parameters, and is in the signature with the kinds of
@@ -2760,12 +2785,27 @@ def FnFit (C : Coverage) (R0 : InputRead) (g : Id) : Prop :=
 /-- **The calls of the functions of the input are in `sigOf C`** at any type arguments (`FnFit`). -/
 def FnsFit (C : Coverage) (R0 : InputRead) : Prop := ∀ g, FnFit C R0 g
 
-/-- The invariants of the sorts with type parameters are functions of `FnFit`: the input calls them
-at the type arguments of any construction of the sort. -/
-def InvFit (C : Coverage) (R0 : InputRead) : Prop :=
-  ∀ s g, C.sig.invs.lookup s = some g → genOf C s = true → FnFit C R0 g
+/-- **The calls of a function `g` of the input at its instances in `gt` are in `sigOf C`**: `FnFit` at the
+type arguments of the instances of `gt` where the encoder doesn't take the call (`callOkOf`), which `CallFit`
+covers. -/
+def FnFitIn (C : Coverage) (R0 : InputRead) (gt : List Inst) (g : Id) : Prop :=
+  ∀ tparams ids pts r body, lookup_fun R0.funs g = .Ok (.FunDef g tparams ids pts r body) →
+    ∀ tps itps : List Ty, itps.length = tparams.length → erase_all itps = erase_all tps →
+      (find_instance gt g (erase_all tps)).isSome = true → callOkOf C g tps = false →
+      (sigOf C).funsAt g tps = some (kindsOf (K_of C) (subst_types (zip_params tparams itps) pts),
+          kindOf (K_of C) (subst_type (zip_params tparams itps) r)) ∧
+        (sigOf C).totalAt g tps = true
 
-theorem FnsFit.inv (h : FnsFit C R0) : InvFit C R0 := fun _ g _ _ => h g
+theorem FnFit.fitIn {g : Id} (h : FnFit C R0 g) (gt : List Inst) : FnFitIn C R0 gt g :=
+  fun tparams ids pts r body hl tps itps hlen he _ _ => h tparams ids pts r body hl tps itps hlen he
+
+/-- The invariants of the sorts with type parameters are functions of `FnFitIn`: the input calls them
+at the type arguments of the typed constructions of the sort, which have an instance of the invariant
+in `gt` (`invariant_ok`). -/
+def InvFit (C : Coverage) (R0 : InputRead) (gt : List Inst) : Prop :=
+  ∀ s g, C.sig.invs.lookup s = some g → genOf C s = true → FnFitIn C R0 gt g
+
+theorem FnsFit.inv (h : FnsFit C R0) (gt : List Inst) : InvFit C R0 gt := fun _ g _ _ => (h g).fitIn gt
 
 /-- Where the coverage has kinds of functions or uninterpreted functions, `valsPlainCheck` makes every
 call one of `callOkOf`. -/
@@ -2814,7 +2854,7 @@ theorem callFit_of (hf : FnsFit C R0) {gt : List Inst} (hgt : instances_ok R0.pr
 /-- `Fit` holds of `K_of C` and `sigOf C` for the closures without type bindings, where the
 checks hold. -/
 theorem fit_of_with (hel : elemsOk C.plain = true) (hf : fitBase C R0 = true)
-    {gt : List Inst} (hif : InvFit C R0) (hcall : CallFit C gt) (hucall : UCallFit C gt) :
+    {gt : List Inst} (hif : InvFit C R0 gt) (hcall : CallFit C gt) (hucall : UCallFit C gt) :
     Fit C.names (sigOf C) (teOf C) (K_of C) R0.ctors R0.sorts gt [] := by
   simp only [fitBase, Bool.and_eq_true, List.all_eq_true] at hf
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨htot, hdr⟩, hcmp⟩, hcin⟩, hce⟩, hpe⟩, hinv⟩, hek⟩, -⟩, -⟩ := hf
@@ -2894,10 +2934,11 @@ theorem fit_of_with (hel : elemsOk C.plain = true) (hf : fitBase C R0 = true)
       · cases hfs
     · cases hcs
   · -- invariants
-    intro s g tps c fts hg hfs
+    intro s g tps c fts hg hfs hio
     refine ⟨fun hgn => ?_, fun hgn => ?_⟩
     swap
     · rw [subst_nils, erase_all_erase_all] at hfs ⊢
+      rw [subst_nils] at hio
       have hi := hinv _ (lookup_mem (show C.sig.invs.lookup s = some g from hg))
       simp only [show genOf C s = true from hgn, ite_true] at hi
       unfold invGenIn at hi
@@ -2905,7 +2946,7 @@ theorem fit_of_with (hel : elemsOk C.plain = true) (hf : fitBase C R0 = true)
       on_goal 2 => cases hi
       next g' tparams ids s' us body name tps' inv eq hl hs =>
       simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hi
-      obtain ⟨⟨⟨⟨rfl, rfl⟩, hus⟩, hnd⟩, hlen⟩ := hi
+      obtain ⟨⟨⟨⟨⟨rfl, rfl⟩, hus⟩, hnd⟩, hlen⟩, hiv⟩ := hi
       cases tysEq_eq hus
       have har : tps.length = tparams.length := by
         rw [← hlen]
@@ -2919,7 +2960,33 @@ theorem fit_of_with (hel : elemsOk C.plain = true) (hf : fitBase C R0 = true)
         next h =>
         rw [← length_erase_all]
         exact ((same_arity_iff _ _).1 h.2).symm
-      obtain ⟨h1, h2⟩ := hif _ _ hg hgn _ _ _ _ _ hl tps tps har rfl
+      have hfi : (find_instance gt g (erase_all tps)).isSome = true := by
+        unfold invariant_ok at hio
+        rw [hs] at hio
+        dsimp only at hio
+        rw [hiv] at hio
+        revert hio; cases find_instance gt g (erase_all tps) <;> simp
+      by_cases hco : callOkOf C g tps = true
+      · -- a call of the invariant that the encoder takes, at its instance
+        obtain ⟨i, hi'⟩ := Option.isSome_iff_exists.1 hfi
+        have hio' := hio
+        unfold invariant_ok at hio'
+        rw [hs] at hio'
+        dsimp only at hio'
+        rw [hiv, hi'] at hio'
+        obtain ⟨nm, itps, ts, u⟩ | ⟨_, _, _, _⟩ := i
+        · simp only [Bool.and_eq_true, decide_eq_true_eq] at hio'
+          obtain ⟨hu, hts⟩ := hio'
+          have hk : kindsOf (K_of C) ts = [.app s (argKinds (K_of C) s (erase_all tps))] := by
+            rw [← kindsOf_erase, hts]
+            simp only [kindsOf, Encoded.kindOf, show (K_of C).gen s = true from hgn, ite_true, argKinds]
+          have hk2 : kindOf (K_of C) u = .bool := by rw [← kindOf_erase, hu]; rfl
+          rcases hcall g tps nm itps ts u hco (by rw [subst_nils]; exact hi') with
+            ⟨is, h1, h2, h3⟩ | ⟨h1, h2⟩
+          · exact ⟨.bool, .inl rfl, .inl ⟨is, by rw [h1, hk, hk2], h2, fun h => by cases h, fun _ => h3⟩⟩
+          · exact ⟨.bool, .inl rfl, .inr ⟨by rw [h1, hk, hk2], rfl, fun _ => h2⟩⟩
+        · simp at hio'
+      obtain ⟨h1, h2⟩ := hif _ _ hg hgn _ _ _ _ _ hl tps tps har rfl hfi (by simpa using hco)
       refine ⟨.bool, .inl rfl, .inr ⟨?_, rfl, fun _ => h2⟩⟩
       rw [h1]
       simp only [subst_types, subst_type, subst_types_tparams hnd har.symm, kindsOf, Encoded.kindOf, hgn, ite_true]
