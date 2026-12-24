@@ -197,7 +197,7 @@ theorem tsim_PropIf {i i' a a' b b' : Expr} (h0 : TSimAt f Good As As' O P fuel 
 
 /-- An extensional equality is simulated by the Boolean equality of the translations of its
 operands where `value_eq` agrees with extensional equality on the operands' values. -/
-theorem tsim_ExtEquals (hN : NormResp f O) {a a' b b' : Expr} (ha : SimAt f Good As As' O P fuel a a')
+theorem tsim_ExtEquals (hN : NormResp f O P) {a a' b b' : Expr} (ha : SimAt f Good As As' O P fuel a a')
     (hb : SimAt f Good As As' O P fuel b b') (hag : ExtAgree As O P a b) :
     TSimAt f Good As As' O P fuel (.ExtEquals a b) (.Equals a' b') := by
   intro env r he hr
@@ -211,10 +211,10 @@ theorem tsim_ExtEquals (hN : NormResp f O) {a a' b b' : Expr} (ha : SimAt f Good
     rw [ftruth_leaf _ rfl]
     unfold leafTruth
     rw [fevalA, (ha env va he hva).2, (hb env vb he hvb).2]
-    simp only [hN.value_eq _ _ _ _ _ (hag fuel env va vb hva hvb)]
+    simp only [hN.value_eq _ _ _ _ (hag fuel env va vb hva hvb)]
   · cases hr
 
-theorem tsim_ExtElementOfSet (hN : NormResp f O) {e e' t t' : Expr}
+theorem tsim_ExtElementOfSet (hN : NormResp f O P) {e e' t t' : Expr}
     (he : SimAt f Good As As' O P fuel e e') (ht : SimAt f Good As As' O P fuel t t')
     (hag : ExtMemAgree As O P e t) :
     TSimAt f Good As As' O P fuel (.ExtElementOfSet e t) (.ElementOfSet e' t') := by
@@ -231,10 +231,10 @@ theorem tsim_ExtElementOfSet (hN : NormResp f O) {e e' t t' : Expr}
     rw [ftruth_leaf _ rfl]
     unfold leafTruth
     rw [fevalA, (he env v hE hv).2, feval_setA, (ht env _ hE hs).2]
-    simp only [normV, set_elems, hN.set_contains _ _ _ _ _ (hag fuel env v k xs hv hs)]
+    simp only [normV, set_elems, hN.set_contains _ _ _ _ (hag fuel env v k xs hv hs)]
   · cases hr
 
-theorem tsim_ExtSubsetOf (hN : NormResp f O) {a a' b b' : Expr}
+theorem tsim_ExtSubsetOf (hN : NormResp f O P) {a a' b b' : Expr}
     (ha : SimAt f Good As As' O P fuel a a') (hb : SimAt f Good As As' O P fuel b b')
     (hag : ExtSubAgree As O P a b) :
     TSimAt f Good As As' O P fuel (.ExtSubsetOf a b) (.SubsetOf a' b') := by
@@ -253,7 +253,7 @@ theorem tsim_ExtSubsetOf (hN : NormResp f O) {a a' b b' : Expr}
     rw [ftruth_leaf _ rfl]
     unfold leafTruth
     rw [fevalA, feval_setA, (ha env _ hE hva).2, feval_setA, (hb env _ hE hvb).2]
-    simp only [normV, set_elems, hN.subset _ _ _ _ _ (hag fuel env k1 xs k2 ys hva hvb)]
+    simp only [normV, set_elems, hN.subset _ _ _ _ (hag fuel env k1 xs k2 ys hva hvb)]
   · cases hr
 
 end
@@ -279,13 +279,13 @@ inductive TTr : Expr → Expr → Prop where
       TTr (.PropEquals a b) (.PropEquals a' b')
   | if_ {i i' a a' b b' : Expr} (h0 : TTr i i') (h1 : TTr a a') (h2 : TTr b b') :
       TTr (.PropIf i a b) (.PropIf i' a' b')
-  | extEquals (hN : NormResp f O) {a a' b b' : Expr} (ha : Tr f Good As As' O P a a')
+  | extEquals (hN : NormResp f O P) {a a' b b' : Expr} (ha : Tr f Good As As' O P a a')
       (hb : Tr f Good As As' O P b b') (hag : ExtAgree As O P a b) :
       TTr (.ExtEquals a b) (.Equals a' b')
-  | extMember (hN : NormResp f O) {e e' t t' : Expr} (he : Tr f Good As As' O P e e')
+  | extMember (hN : NormResp f O P) {e e' t t' : Expr} (he : Tr f Good As As' O P e e')
       (ht : Tr f Good As As' O P t t') (hag : ExtMemAgree As O P e t) :
       TTr (.ExtElementOfSet e t) (.ElementOfSet e' t')
-  | extSubset (hN : NormResp f O) {a a' b b' : Expr} (ha : Tr f Good As As' O P a a')
+  | extSubset (hN : NormResp f O P) {a a' b b' : Expr} (ha : Tr f Good As As' O P a a')
       (hb : Tr f Good As As' O P b b') (hag : ExtSubAgree As O P a b) :
       TTr (.ExtSubsetOf a b) (.SubsetOf a' b')
   /-- A refinement of the truth of the translation, in the rewritten program. -/

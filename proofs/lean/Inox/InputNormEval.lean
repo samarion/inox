@@ -209,7 +209,7 @@ theorem tcong_Tuple {es es' : List Expr} (h : Trs (Tr f Good As As' O P) es es')
     Tr f Good As As' O P (.Tuple es) (.Tuple es') :=
   tr_liftL (C := .Tuple) (C' := .Tuple) (fun _ {_ _} hs => scong_Tuple (sims_of_forall2 hs)) h
 
-theorem tcong_FiniteSet (hN : NormResp f O) {t : Ty} {es es' : List Expr}
+theorem tcong_FiniteSet (hN : NormResp f O P) {t : Ty} {es es' : List Expr}
     (h : Trs (Tr f Good As As' O P) es es') :
     Tr f Good As As' O P (.FiniteSet es t) (.FiniteSet es' t) :=
   tr_liftL (C := (.FiniteSet · t)) (C' := (.FiniteSet · t))
@@ -235,7 +235,7 @@ theorem tcong_Application {g g' : Expr} {es es' : List Expr} (hg : Tr f Good As 
     Tr f Good As As' O P (.Application g es) (.Application g' es') :=
   Tr.app hg (trs_length h) (trs_zip h)
 
-theorem tcong_FiniteBag (hN : NormResp f O) {t : Ty} {ps ps' : List ExprPair}
+theorem tcong_FiniteBag (hN : NormResp f O P) {t : Ty} {ps ps' : List ExprPair}
     (h : TrPairs (Tr f Good As As' O P) ps ps') :
     Tr f Good As As' O P (.FiniteBag ps t) (.FiniteBag ps' t) := by
   have := Tr.lift (as := flat ps) (as' := flat ps') (fun l => .FiniteBag (unflat l) t)
@@ -246,7 +246,7 @@ theorem tcong_FiniteBag (hN : NormResp f O) {t : Ty} {ps ps' : List ExprPair}
     (trs_length (trs_flat h)) (trs_zip (trs_flat h))
   simpa only [unflat_flat] using this
 
-theorem tcong_FiniteMap (hN : NormResp f O) {kt vt : Ty} {ps ps' : List ExprPair} {d d' : Expr}
+theorem tcong_FiniteMap (hN : NormResp f O P) {kt vt : Ty} {ps ps' : List ExprPair} {d d' : Expr}
     (h : TrPairs (Tr f Good As As' O P) ps ps') (hd : Tr f Good As As' O P d d') :
     Tr f Good As As' O P (.FiniteMap ps d kt vt) (.FiniteMap ps' d' kt vt) := by
   have := Tr.lift (as := d :: flat ps) (as' := d' :: flat ps')
@@ -586,77 +586,77 @@ theorem tcong_FPFMA {rm rm' : Expr} {e1 e1' : Expr} {e2 e2' : Expr} {e3 e3' : Ex
     Tr f Good As As' O P (.FPFMA rm e1 e2 e3) (.FPFMA rm' e1' e2' e3') :=
   tr_lift4 (fun _ => scong_FPFMA) h_rm h_e1 h_e2 h_e3
 
-theorem tcong_Equals (hN : NormResp f O) {lhs lhs' : Expr} {rhs rhs' : Expr}
+theorem tcong_Equals (hN : NormResp f O P) {lhs lhs' : Expr} {rhs rhs' : Expr}
     (h_lhs : Tr f Good As As' O P lhs lhs') (h_rhs : Tr f Good As As' O P rhs rhs') :
     Tr f Good As As' O P (.Equals lhs rhs) (.Equals lhs' rhs') :=
   tr_lift2 (fun _ => scong_Equals hN) h_lhs h_rhs
 
-theorem tcong_SetAdd (hN : NormResp f O) {set set' : Expr} {elem elem' : Expr}
+theorem tcong_SetAdd (hN : NormResp f O P) {set set' : Expr} {elem elem' : Expr}
     (h_set : Tr f Good As As' O P set set') (h_elem : Tr f Good As As' O P elem elem') :
     Tr f Good As As' O P (.SetAdd set elem) (.SetAdd set' elem') :=
   tr_lift2 (fun _ => scong_SetAdd hN) h_set h_elem
 
-theorem tcong_ElementOfSet (hN : NormResp f O) {elem elem' : Expr} {set set' : Expr}
+theorem tcong_ElementOfSet (hN : NormResp f O P) {elem elem' : Expr} {set set' : Expr}
     (h_elem : Tr f Good As As' O P elem elem') (h_set : Tr f Good As As' O P set set') :
     Tr f Good As As' O P (.ElementOfSet elem set) (.ElementOfSet elem' set') :=
   tr_lift2 (fun _ => scong_ElementOfSet hN) h_elem h_set
 
-theorem tcong_SubsetOf (hN : NormResp f O) {lhs lhs' : Expr} {rhs rhs' : Expr}
+theorem tcong_SubsetOf (hN : NormResp f O P) {lhs lhs' : Expr} {rhs rhs' : Expr}
     (h_lhs : Tr f Good As As' O P lhs lhs') (h_rhs : Tr f Good As As' O P rhs rhs') :
     Tr f Good As As' O P (.SubsetOf lhs rhs) (.SubsetOf lhs' rhs') :=
   tr_lift2 (fun _ => scong_SubsetOf hN) h_lhs h_rhs
 
-theorem tcong_SetIntersection (hN : NormResp f O) {lhs lhs' : Expr} {rhs rhs' : Expr}
+theorem tcong_SetIntersection (hN : NormResp f O P) {lhs lhs' : Expr} {rhs rhs' : Expr}
     (h_lhs : Tr f Good As As' O P lhs lhs') (h_rhs : Tr f Good As As' O P rhs rhs') :
     Tr f Good As As' O P (.SetIntersection lhs rhs) (.SetIntersection lhs' rhs') :=
   tr_lift2 (fun _ => scong_SetIntersection hN) h_lhs h_rhs
 
-theorem tcong_SetUnion (hN : NormResp f O) {lhs lhs' : Expr} {rhs rhs' : Expr}
+theorem tcong_SetUnion (hN : NormResp f O P) {lhs lhs' : Expr} {rhs rhs' : Expr}
     (h_lhs : Tr f Good As As' O P lhs lhs') (h_rhs : Tr f Good As As' O P rhs rhs') :
     Tr f Good As As' O P (.SetUnion lhs rhs) (.SetUnion lhs' rhs') :=
   tr_lift2 (fun _ => scong_SetUnion hN) h_lhs h_rhs
 
-theorem tcong_SetDifference (hN : NormResp f O) {lhs lhs' : Expr} {rhs rhs' : Expr}
+theorem tcong_SetDifference (hN : NormResp f O P) {lhs lhs' : Expr} {rhs rhs' : Expr}
     (h_lhs : Tr f Good As As' O P lhs lhs') (h_rhs : Tr f Good As As' O P rhs rhs') :
     Tr f Good As As' O P (.SetDifference lhs rhs) (.SetDifference lhs' rhs') :=
   tr_lift2 (fun _ => scong_SetDifference hN) h_lhs h_rhs
 
-theorem tcong_BagAdd (hN : NormResp f O) {bag bag' : Expr} {elem elem' : Expr}
+theorem tcong_BagAdd (hN : NormResp f O P) {bag bag' : Expr} {elem elem' : Expr}
     (h_bag : Tr f Good As As' O P bag bag') (h_elem : Tr f Good As As' O P elem elem') :
     Tr f Good As As' O P (.BagAdd bag elem) (.BagAdd bag' elem') :=
   tr_lift2 (fun _ => scong_BagAdd hN) h_bag h_elem
 
-theorem tcong_MultiplicityInBag (hN : NormResp f O) {elem elem' : Expr} {bag bag' : Expr}
+theorem tcong_MultiplicityInBag (hN : NormResp f O P) {elem elem' : Expr} {bag bag' : Expr}
     (h_elem : Tr f Good As As' O P elem elem') (h_bag : Tr f Good As As' O P bag bag') :
     Tr f Good As As' O P (.MultiplicityInBag elem bag) (.MultiplicityInBag elem' bag') :=
   tr_lift2 (fun _ => scong_MultiplicityInBag hN) h_elem h_bag
 
-theorem tcong_BagIntersection (hN : NormResp f O) {lhs lhs' : Expr} {rhs rhs' : Expr}
+theorem tcong_BagIntersection (hN : NormResp f O P) {lhs lhs' : Expr} {rhs rhs' : Expr}
     (h_lhs : Tr f Good As As' O P lhs lhs') (h_rhs : Tr f Good As As' O P rhs rhs') :
     Tr f Good As As' O P (.BagIntersection lhs rhs) (.BagIntersection lhs' rhs') :=
   tr_lift2 (fun _ => scong_BagIntersection hN) h_lhs h_rhs
 
-theorem tcong_BagUnion (hN : NormResp f O) {lhs lhs' : Expr} {rhs rhs' : Expr}
+theorem tcong_BagUnion (hN : NormResp f O P) {lhs lhs' : Expr} {rhs rhs' : Expr}
     (h_lhs : Tr f Good As As' O P lhs lhs') (h_rhs : Tr f Good As As' O P rhs rhs') :
     Tr f Good As As' O P (.BagUnion lhs rhs) (.BagUnion lhs' rhs') :=
   tr_lift2 (fun _ => scong_BagUnion hN) h_lhs h_rhs
 
-theorem tcong_BagDifference (hN : NormResp f O) {lhs lhs' : Expr} {rhs rhs' : Expr}
+theorem tcong_BagDifference (hN : NormResp f O P) {lhs lhs' : Expr} {rhs rhs' : Expr}
     (h_lhs : Tr f Good As As' O P lhs lhs') (h_rhs : Tr f Good As As' O P rhs rhs') :
     Tr f Good As As' O P (.BagDifference lhs rhs) (.BagDifference lhs' rhs') :=
   tr_lift2 (fun _ => scong_BagDifference hN) h_lhs h_rhs
 
-theorem tcong_MapUpdated (hN : NormResp f O) {map map' : Expr} {key key' : Expr} {value value' : Expr}
+theorem tcong_MapUpdated (hN : NormResp f O P) {map map' : Expr} {key key' : Expr} {value value' : Expr}
     (h_map : Tr f Good As As' O P map map') (h_key : Tr f Good As As' O P key key') (h_value : Tr f Good As As' O P value value') :
     Tr f Good As As' O P (.MapUpdated map key value) (.MapUpdated map' key' value') :=
   tr_lift3 (fun _ => scong_MapUpdated hN) h_map h_key h_value
 
-theorem tcong_MapApply (hN : NormResp f O) (hM : MapGetIn O) {map map' : Expr} {key key' : Expr}
+theorem tcong_MapApply (hN : NormResp f O P) (hM : MapGetIn O) {map map' : Expr} {key key' : Expr}
     (h_map : Tr f Good As As' O P map map') (h_key : Tr f Good As As' O P key key') :
     Tr f Good As As' O P (.MapApply map key) (.MapApply map' key') :=
   tr_lift2 (fun _ => scong_MapApply hN hM) h_map h_key
 
-theorem tcong_MapMerge (hN : NormResp f O) (hM : MapGetIn O) {mask mask' : Expr} {map1 map1' : Expr} {map2 map2' : Expr}
+theorem tcong_MapMerge (hN : NormResp f O P) (hM : MapGetIn O) {mask mask' : Expr} {map1 map1' : Expr} {map2 map2' : Expr}
     (h_mask : Tr f Good As As' O P mask mask') (h_map1 : Tr f Good As As' O P map1 map1') (h_map2 : Tr f Good As As' O P map2 map2') :
     Tr f Good As As' O P (.MapMerge mask map1 map2) (.MapMerge mask' map1' map2') :=
   tr_lift3 (fun _ => scong_MapMerge hN hM) h_mask h_map1 h_map2
@@ -1006,7 +1006,7 @@ variable {As As' : Asm} {O : Oracle} {P : Program}
 
 mutual
 /-- An expression that meets the conditions is translated into its read-back form. -/
-theorem tr_readBack (N : Names) (c : Inox.Input.Ctx) (hN : NormResp (readBack N c) O)
+theorem tr_readBack (N : Names) (c : Inox.Input.Ctx) (hN : NormResp (readBack N c) O P)
     (hM : MapGetIn O) :
     ∀ (e : Expr), EvalOk3 As As' O P N c e → TR N c As As' O P e (readBack N c e)
   | .Assume p b, h => by
@@ -1474,7 +1474,7 @@ theorem tr_readBack (N : Names) (c : Inox.Input.Ctx) (hN : NormResp (readBack N 
   | .ExtElementOfSet _ _, h => by simp only [EvalOk3] at h
   | .ExtSubsetOf _ _, h => by simp only [EvalOk3] at h
 
-theorem trs_readBacks (N : Names) (c : Inox.Input.Ctx) (hN : NormResp (readBack N c) O)
+theorem trs_readBacks (N : Names) (c : Inox.Input.Ctx) (hN : NormResp (readBack N c) O P)
     (hM : MapGetIn O) :
     ∀ (es : List Expr), EvalOks3 As As' O P N c es → Trs (TR N c As As' O P) es (readBacks N c es)
   | [], _ => by simp only [readBacks]; exact .nil
@@ -1483,7 +1483,7 @@ theorem trs_readBacks (N : Names) (c : Inox.Input.Ctx) (hN : NormResp (readBack 
     simp only [readBacks]
     exact .cons (tr_readBack N c hN hM e h.1) (trs_readBacks N c hN hM es h.2)
 
-theorem trPairs_readBackPairs (N : Names) (c : Inox.Input.Ctx) (hN : NormResp (readBack N c) O)
+theorem trPairs_readBackPairs (N : Names) (c : Inox.Input.Ctx) (hN : NormResp (readBack N c) O P)
     (hM : MapGetIn O) :
     ∀ (ps : List ExprPair), EvalOkPairs3 As As' O P N c ps →
       TrPairs (TR N c As As' O P) ps (readBackPairs N c ps)
@@ -1501,7 +1501,7 @@ program's functions and interpretations meet them, and the oracle answers about 
 the read-back program as about the values (`NormResp`), wherever the expression has a value in an
 environment whose values hold expressions that meet the conditions, its read-back form has the
 read-back value, in the read-back environment and program, with the same fuel. -/
-theorem readBack_sim (N : Names) (c : Inox.Input.Ctx) (hN : NormResp (readBack N c) O)
+theorem readBack_sim (N : Names) (c : Inox.Input.Ctx) (hN : NormResp (readBack N c) O P)
     (hM : MapGetIn O) (hP : GoodP (EvalOk3 As As' O P N c) P) {e : Expr}
     (h : EvalOk3 As As' O P N c e) {fuel : Int} {env : Env} {v : Value}
     (he : WFEnv (EvalOk3 As As' O P N c) env) (hv : fevalA As noGraph O P fuel env e = .Ok v) :
