@@ -100,7 +100,7 @@ theorem interpsPure_allInterps (hi : Re.interps = allInterps C R0 Re)
   rw [hi, allInterps] at hm
   rcases List.mem_append.1 hm with hm | hm
   · have hd : declared_types (pSs Re.program) us = true := by
-      have := List.all_eq_true.1 hmc _ hm
+      have := List.all_eq_true.1 (mergeSigs_all hmc) _ hm
       simp only [Bool.and_eq_true] at this
       exact this.1.1.2
     have h := pure_addedInterps hm hd (P := Re.program)
