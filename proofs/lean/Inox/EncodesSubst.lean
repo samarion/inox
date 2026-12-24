@@ -234,12 +234,29 @@ theorem TysAt.subst (hσ : σ.Fits N S Te Te') {O : Oracle} {Q : Nat → Bool} {
   ⟨fun i T hT => h.1 _ _ (hσ.te i T hT), fun i T hT => h.2.1 _ _ (hσ.te i T hT), h.2.2.1,
     fun i T hT hq => h.2.2.2 _ _ (hσ.te i T hT) hq⟩
 
+/-- `InstKind` at the kinds that a substitution makes of them, where it keeps the kind of the type
+parameters of sorts. -/
+theorem InstKind.ksub {σ : KSub} {S : Sig} (hpk : σ.kind S.paramKind = S.paramKind) {G : List (Id × Kind)}
+    {t : Ty} {k : Kind} (h : S.inst G t k) : S.inst (G.map fun p => (p.1, σ.kind p.2)) t (σ.kind k) := by
+  induction h with
+  | pure h => rw [KSub.kind_pureKind, hpk]; exact .pure h
+  | tparam h => exact .tparam (by rw [lookup_map_snd, h]; rfl)
+  | tupleNil => exact .tupleNil
+  | tupleCons _ _ ih ihr =>
+    simp only [KSub.kind_tuple, List.map_cons] at ihr ⊢
+    exact .tupleCons ih ihr
+  | app hs hl _ hp ih =>
+    rw [KSub.kind_tuple] at ih
+    rw [KSub.kind_app]
+    exact .app hs hl ih hp
+
 theorem ParamKind.subst (hσ : σ.Fits N S Te Te') (hQ : σ.FitsQ N S Te Te') {T T' : Ty} {k : Kind} (h : ParamKind S N Te T T' k) :
     ParamKind S N Te' T T' (σ.kind k) := by
   induction h with
   | elem h hq hk hT hn => exact .elem (hσ.te _ _ h) (hQ.quant _ _ h hq) (hσ.bag _ _ _ h hk) hT hn
   | pure h =>
     rw [KSub.kind_pureKind, hσ.paramKind]; exact .pure h
+  | inst h hPc hw => exact .inst (by simpa using h.ksub hσ.paramKind) hPc hw
   | bag _ hk hT hA hA' hq ih =>
     rw [KSub.kind_bag]; exact .bag ih (hσ.bag _ _ _ hT hk) (hσ.te _ _ hT) hA hA' (hQ.quant _ _ hT hq)
   | set _ hk hA hA' hn ih => rw [KSub.kind_set]; exact .set ih (hQ.fo _ hk) hA hA' hn
@@ -249,13 +266,6 @@ theorem ParamKind.subst (hσ : σ.Fits N S Te Te') (hQ : σ.FitsQ N S Te Te') {T
   | tupleCons _ _ ih ir =>
     simp only [KSub.kind_tuple, List.map_cons] at ir ⊢; exact .tupleCons ih ir
   | refine _ hp ih => exact .refine ih (hQ.refine _ _ _ _ hp)
-
-theorem lookup_map_snd (f : Kind → Kind) : ∀ (l : List (Id × Kind)) (x : Id),
-    (l.map fun p => (p.1, f p.2)).lookup x = (l.lookup x).map f
-  | [], _ => rfl
-  | (y, k) :: l, x => by
-    simp only [List.map_cons, List.lookup]
-    split <;> simp_all [lookup_map_snd f l x]
 
 theorem ParamsOk.subst (hσ : σ.Fits N S Te Te') (hQ : σ.FitsQ N S Te Te') {b : Bool} {Γ : Id → Option Kind}
     {ps ps' : List Param} {ks : List Kind} (h : ParamsOk S N Te b Γ ps ps' ks) :

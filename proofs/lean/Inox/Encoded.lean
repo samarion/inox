@@ -508,6 +508,48 @@ def BagKind (S : Sig) (i : Nat) (k : Kind) : Prop := (k = .elem i ∨ k = S.elem
 /-- The values of the kind have no functions in them, so that their equality is an equivalence. -/
 def Fo (S : Sig) (k : Kind) : Prop := ∃ A, S.fo A ∧ foKind A k = true ∧ elemsFo S.foElem k = true
 
+/-! ## Sorts at type arguments of other kinds -/
+
+/-- The type parameters `tps` at the kinds `.param n`, `.param (n + 1)`, and so on. -/
+def paramKindsAt : Nat → List Id → List (Id × Kind)
+  | _, [] => []
+  | n, a :: tps => (a, .param n) :: paramKindsAt (n + 1) tps
+
+/-- The kind `k` of the values of a type of `PureTy`, where the type parameters have the kinds of `G` and
+the sorts of `D` with type parameters may be at type arguments of any such kinds: a type of `PureTy`
+without type parameters, at `pureKind κ` (where `ok` is `Sig.ok`), a type parameter, a type of tuples of
+these, or a sort of `pc` at type arguments of these (`app`). -/
+inductive InstKind (D : Sorts) (pc : Id → Option (Id × List (Id × Kind))) (κ : Kind) (ok : Ty → Prop)
+    (Pr : Id → Expr → Prop) : List (Id × Kind) → Ty → Kind → Prop where
+  | pure {G : List (Id × Kind)} {t : Ty} (h : PureTy D ok Pr [] t) : InstKind D pc κ ok Pr G t (pureKind κ t)
+  | tparam {G : List (Id × Kind)} {a : Id} {k : Kind} (h : G.lookup a = some k) :
+      InstKind D pc κ ok Pr G (.TypeParameter a) k
+  | tupleNil {G : List (Id × Kind)} : InstKind D pc κ ok Pr G (.TupleType []) (.tuple [])
+  | tupleCons {G : List (Id × Kind)} {t : Ty} {ts : List Ty} {k : Kind} {ks : List Kind}
+      (h : InstKind D pc κ ok Pr G t k) (hr : InstKind D pc κ ok Pr G (.TupleType ts) (.tuple ks)) :
+      InstKind D pc κ ok Pr G (.TupleType (t :: ts)) (.tuple (k :: ks))
+  | app {G : List (Id × Kind)} {s : Id} {args : List Ty} {ks : List Kind} {tps : List Id}
+      {ctors : List (Id × List Param)} (hs : D s = some (tps, ctors)) (hl : args.length = tps.length)
+      (ha : InstKind D pc κ ok Pr G (.TupleType args) (.tuple ks)) (hp : ∃ c fs, pc c = some (s, fs)) :
+      InstKind D pc κ ok Pr G (.ADTType s args) (.app s ks)
+
+/-- `InstKind` at the sorts of the signature. -/
+abbrev Sig.inst (S : Sig) : List (Id × Kind) → Ty → Kind → Prop :=
+  InstKind S.sorts S.pctors S.paramKind S.ok (Inox.CallPred.Pred S.calls)
+
+/-- The fields `ps` of a constructor of a sort with the type parameters `tps` are of the kinds `ks` of `I`,
+where these are of the kinds `.param j`. -/
+def PFields (I : List (Id × Kind) → Ty → Kind → Prop) (tps : List Id) : List Param → List Kind → Prop
+  | [], [] => True
+  | p :: ps, k :: ks => I (paramKindsAt 0 tps) (paramTy p) k ∧ PFields I tps ps ks
+  | _, _ => False
+
+/-- The constructors of the sorts of `S.pctors` have fields of the kinds of their types, where the
+type parameters of their sorts have the kinds `.param j`. -/
+def Sig.PCtorsOk (S : Sig) : Prop :=
+  ∀ s tps ctors, S.sorts s = some (tps, ctors) → (∃ c fs, S.pctors c = some (s, fs)) →
+    ∀ c ps, (c, ps) ∈ ctors → ∃ fs, S.pctors c = some (s, fs) ∧ PFields S.inst tps ps (fs.map Prod.snd)
+
 /-- The type of a parameter of a quantifier, and what the encoder makes of it: a type of elements, such
 as a type parameter or a sort whose fields hold bags, a type of `PureTy`, whose refinements have predicates that call only the functions of `S.calls`, a
 type of bags, sets or maps whose elements, keys and values are of these types, or tuples of these. The
@@ -537,6 +579,10 @@ inductive ParamKind (S : Sig) (N : Names) (Te : Nat → Ty → Prop) : Ty → Ty
   | refine {t t' : Ty} {k : Kind} {x : Id} {p p' : Expr} (h : ParamKind S N Te t t' k)
       (hp : S.refine Te [] k x p p') :
       ParamKind S N Te (.RefinementType x t p) (.RefinementType x t' p') k
+  /-- A type of `PureTy` whose sorts may be at type arguments of other kinds than `S.paramKind`, where the sorts
+  have no datatype of the encoder. -/
+  | inst {t : Ty} {k : Kind} (h : S.inst [] t k) (hPc : S.PCtorsOk) (hw : ∀ d, S.sorts N.wbag ≠ some d) :
+      ParamKind S N Te t t k
 
 mutual
 /-- The kinds whose types have values in any program: those without values of sorts, whose
@@ -3839,6 +3885,405 @@ theorem pure_alike (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
       rw [← e vars vars' v] at hv
       exact ⟨v, hv, r vars v hv⟩⟩
 
+/-! ## Sorts at type arguments of other kinds
+
+A sort with type parameters at type arguments of other kinds than `S.paramKind` has values of the kind
+`.app s ks`, whose fields are of the kinds of `S.pctors` at the kinds `ks` of the type arguments. -/
+
+/-- The type parameters `G` are bound in `tenv` to types of their kinds, up to `n` bindings deep. -/
+def CondI (S : Sig) : Nat → List (Id × Kind) → List TypeBinding → Prop
+  | 0, G, _ => G = []
+  | n + 1, G, tenv => ∀ a k, G.lookup a = some k → ∃ u uenv G', lookup_type tenv a =
+      some (.TypeBinding a u uenv) ∧ S.inst G' u k ∧ CondI S n G' uenv
+
+theorem _root_.Inox.Typing.PureTy.mono {D : Sorts} {ok ok' : Ty → Prop} {Pr : Id → Expr → Prop} (hok : ∀ t, ok t → ok' t)
+    {B B' : List Id} (hB : ∀ a ∈ B, a ∈ B') {t : Ty} (h : PureTy D ok Pr B t) : PureTy D ok' Pr B' t := by
+  induction h with
+  | int => exact .int _
+  | bool => exact .bool _
+  | prim h => exact .prim _ h
+  | tuple _ ih => exact .tuple ih
+  | set _ hf ih => exact .set ih hf
+  | tparam h => exact .tparam (hB _ h)
+  | adt hs hl _ hok' ih => exact .adt hs hl ih (fun t ht => hok t (hok' t ht))
+  | refine _ hp hc ih => exact .refine ih hp hc
+  | sigma _ _ hs ihps ihu => exact .sigma ihps ihu hs
+  | map _ hkf _ hf ihk iht => exact .map ihk hkf iht hf
+
+theorem sortsWF_true {D : Sorts} {ok : Ty → Prop} {Pr : Id → Expr → Prop} (h : SortsWF D ok Pr) :
+    SortsWF D (fun _ => True) Pr :=
+  fun s tps ctors hs c ps hc p hp => (h s tps ctors hs c ps hc p hp).mono (fun _ _ => trivial) fun _ h => h
+
+theorem _root_.Inox.Typing.PureTy.tuple_inv {D : Sorts} {ok : Ty → Prop} {Pr : Id → Expr → Prop} {B : List Id} {ts : List Ty}
+    (h : PureTy D ok Pr B (.TupleType ts)) : ∀ t ∈ ts, PureTy D ok Pr B t := by
+  cases h with
+  | tuple ht => exact ht
+  | prim hp => cases hp
+
+theorem mem_fst_of_lookup {β : Type} : ∀ {G : List (Id × β)} {a : Id} {k : β}, G.lookup a = some k →
+    a ∈ G.map Prod.fst
+  | [], _, _, h => by simp at h
+  | (b, l) :: G, a, k, h => by
+    by_cases e : a = b
+    · simp [e]
+    · have e' : (a == b) = false := by simpa using e
+      simp only [List.lookup, e'] at h
+      exact List.mem_cons_of_mem _ (mem_fst_of_lookup h)
+
+theorem lookup_of_mem_fst {β : Type} : ∀ {G : List (Id × β)} {a : Id}, a ∈ G.map Prod.fst →
+    ∃ k, G.lookup a = some k
+  | [], _, h => by simp at h
+  | (b, l) :: G, a, h => by
+    by_cases e : a = b
+    · exact ⟨l, by simp [List.lookup, e]⟩
+    · have e' : (a == b) = false := by simpa using e
+      simp only [List.map_cons, List.mem_cons, e, false_or] at h
+      simpa [List.lookup, e'] using lookup_of_mem_fst h
+
+theorem inst_pure {G : List (Id × Kind)} {t : Ty} {k : Kind} (h : S.inst G t k) :
+    PureTy S.sorts (fun _ => True) (Inox.CallPred.Pred S.calls) (G.map Prod.fst) t := by
+  induction h with
+  | pure h => exact h.mono (fun _ _ => trivial) fun _ h => by simp at h
+  | tparam h => exact .tparam (mem_fst_of_lookup h)
+  | tupleNil => exact .tuple (by simp)
+  | tupleCons _ _ ih ihr =>
+    have := ihr.tuple_inv
+    exact .tuple fun t ht => by
+      rcases List.mem_cons.1 ht with rfl | ht
+      · exact ih
+      · exact this t ht
+  | app hs hl _ _ ih => exact .adt hs hl ih.tuple_inv fun _ _ => trivial
+
+theorem CondI.cond : ∀ (n : Nat) {G : List (Id × Kind)} {tenv : List TypeBinding}, CondI S n G tenv →
+    Cond S.sorts (fun _ => True) (Inox.CallPred.Pred S.calls) n (G.map Prod.fst) tenv tenv
+  | 0, G, _, h => by simp only [CondI] at h; subst h; simp [Cond]
+  | n + 1, G, tenv, h => fun a ha => by
+    obtain ⟨k, hk⟩ := lookup_of_mem_fst ha
+    obtain ⟨u, uenv, G', h1, h2, h3⟩ := h a k hk
+    exact ⟨a, u, uenv, uenv, G'.map Prod.fst, h1, h1, inst_pure h2, trivial, CondI.cond n h3⟩
+
+theorem pureKind_baseTy (κ : Kind) : ∀ t : Ty, pureKind κ (baseTy t) = pureKind κ t
+  | .RefinementType _ t _ => by simp [baseTy, pureKind]
+  | t => by cases t <;> simp [baseTy, pureKind]
+
+theorem substKinds_cat (ks : List Kind) : ∀ (as bs : List Kind),
+    substKinds ks (as ++ bs) = substKinds ks as ++ substKinds ks bs
+  | [], _ => rfl
+  | a :: as, bs => by simp only [List.cons_append, substKinds, substKinds_cat ks as bs]
+
+/-- The kinds of the values of a type of `PureTy` without type parameters have no kinds of type
+parameters in them. -/
+theorem substKind_pureKind (ks : List Kind) (κ : Kind) {D : Sorts} {ok : Ty → Prop}
+    {Pr : Id → Expr → Prop} {B : List Id} {t : Ty} (h : PureTy D ok Pr B t) :
+    B = [] → substKind ks (pureKind κ t) = pureKind κ t := by
+  intro hB
+  induction h with
+  | int | bool => simp [pureKind, substKind]
+  | prim h => cases h <;> simp [pureKind, substKind]
+  | @tuple ts ht ih =>
+    simp only [pureKind, substKind]
+    congr 1
+    clear ht
+    induction ts with
+    | nil => rfl
+    | cons t ts ihl =>
+      simp only [pureKinds, substKinds, ih t (by simp),
+        ihl (fun t ht => ih t (List.mem_cons_of_mem _ ht))]
+  | set _ _ ih => simp only [pureKind, substKind, ih]
+  | tparam h => subst hB; simp at h
+  | adt => simp [pureKind, substKind]
+  | refine _ _ _ ih => simp only [pureKind, ih]
+  | @sigma ps u _ _ _ ihps ihu =>
+    have hl : ∀ ps : List Param, (∀ p ∈ ps, substKind ks (pureKind κ (baseTy (paramTy p))) =
+        pureKind κ (baseTy (paramTy p))) → substKinds ks (pureKindsP κ ps) = pureKindsP κ ps := by
+      intro ps h
+      induction ps with
+      | nil => rfl
+      | cons p ps ihl =>
+        cases p with
+        | Param x t =>
+        have h1 := h (.Param x t) (by simp)
+        simp only [paramTy, pureKind_baseTy] at h1
+        simp only [pureKindsP, substKinds, h1, ihl (fun p hp => h p (List.mem_cons_of_mem _ hp))]
+    simp only [pureKind, substKind, substKinds_cat, substKinds, hl ps ihps]
+    rw [← pureKind_baseTy κ u, ihu]
+  | map _ _ _ _ ih1 ih2 => simp only [pureKind, substKind, ih1 , ih2]
+
+theorem lookup_map_snd (f : Kind → Kind) : ∀ (l : List (Id × Kind)) (x : Id),
+    (l.map fun p => (p.1, f p.2)).lookup x = (l.lookup x).map f
+  | [], _ => rfl
+  | (y, k) :: l, x => by
+    simp only [List.map_cons, List.lookup]
+    split <;> simp_all [lookup_map_snd f l x]
+
+/-- `InstKind` where the kinds of the type parameters are substituted. -/
+theorem InstKind.subst (ks : List Kind) {G : List (Id × Kind)} {t : Ty} {k : Kind} (h : S.inst G t k) :
+    S.inst (G.map fun p => (p.1, substKind ks p.2)) t (substKind ks k) := by
+  induction h with
+  | pure h => rw [substKind_pureKind ks _ h rfl]; exact .pure h
+  | tparam h => exact .tparam (by rw [lookup_map_snd, h]; rfl)
+  | tupleNil => exact .tupleNil
+  | tupleCons _ _ ih ihr =>
+    simp only [substKind, substKinds] at ihr ⊢
+    exact .tupleCons ih ihr
+  | app hs hl _ hp ih =>
+    simp only [substKind] at ih ⊢
+    exact .app hs hl ih hp
+
+theorem pureKinds_getElem? (κ : Kind) : ∀ (ts : List Ty) (i : Nat),
+    (pureKinds κ ts)[i]? = ts[i]?.map (pureKind κ)
+  | [], _ => rfl
+  | _ :: _, 0 => rfl
+  | _ :: ts, i + 1 => by simpa [pureKinds] using pureKinds_getElem? κ ts i
+
+/-- The components of a type of tuples of `InstKind`. -/
+theorem inst_tuple {G : List (Id × Kind)} : ∀ {args : List Ty} {ks : List Kind},
+    S.inst G (.TupleType args) (.tuple ks) → ∀ (i : Nat) t, args[i]? = some t → S.inst G t ((ks[i]?).getD .int)
+  | [], _, _, i, t, h => by simp at h
+  | a :: args, ks, h, i, t, ht => by
+    cases h with
+    | pure hp =>
+      rw [pureKinds_getElem?, ht]
+      exact .pure (hp.tuple_inv t (List.mem_of_getElem? ht))
+    | tupleCons h1 hr =>
+      cases i with
+      | zero => simp only [List.getElem?_cons_zero, Option.some.injEq] at ht; subst ht; exact h1
+      | succ i => simpa using inst_tuple hr i t (by simpa using ht)
+
+/-- The type parameters of a sort bound to type arguments of `InstKind`. -/
+theorem inst_bind {G : List (Id × Kind)} {ks : List Kind} {tenv : List TypeBinding} :
+    ∀ (tps : List Id) (args : List Ty) (n : Nat), args.length = tps.length →
+      (∀ i t, args[i]? = some t → S.inst G t ((ks[n + i]?).getD .int)) →
+      ∀ a k, ((paramKindsAt n tps).map fun p => (p.1, substKind ks p.2)).lookup a = some k →
+        ∃ u, lookup_type (bind_types tps args tenv) a = some (.TypeBinding a u tenv) ∧ S.inst G u k
+  | [], _, _, _, _, a, k, h => by simp [paramKindsAt] at h
+  | b :: tps, [], _, hl, _, _, _, _ => by simp at hl
+  | b :: tps, t :: args, n, hl, ha, a, k, h => by
+    by_cases e : a = b
+    · subst e
+      simp only [paramKindsAt, List.map_cons, List.lookup, beq_self_eq_true, Option.some.injEq,
+        substKind] at h
+      subst h
+      exact ⟨t, by simp [bind_types, lookup_type], by simpa using ha 0 t rfl⟩
+    · have e' : (a == b) = false := by simpa using e
+      simp only [paramKindsAt, List.map_cons, List.lookup, e'] at h
+      obtain ⟨u, h1, h2⟩ := inst_bind (tenv := tenv) tps args (n + 1) (by simpa using hl)
+        (fun i t ht => by simpa [Nat.add_assoc, Nat.add_comm 1 i] using ha (i + 1) t (by simpa using ht))
+        a k h
+      exact ⟨u, by simp [bind_types, lookup_type, e, h1], h2⟩
+
+/-- The types of `PureTy` don't use the datatype of the encoder, where the sorts have none of its name. -/
+theorem noBag_resolve_pure (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {Pr : Id → Expr → Prop}
+    (hW : ∀ d, D N.wbag ≠ some d) : ∀ (n : Nat) {B : List Id} {T : Ty} {tenv tenv' : List TypeBinding},
+      PureTy D ok Pr B T → Cond D ok Pr n B tenv tenv' → noBag N (erase (O.resolve tenv T)) = true := by
+  intro n
+  induction n using Nat.strongRecOn with
+  | _ n ihn =>
+  intro B T tenv tenv' h
+  have all : ∀ {ts : List Ty}, (∀ t ∈ ts, noBag N (erase (O.resolve tenv t)) = true) →
+      noBags N (erase_all (O.resolve_all tenv ts)) = true := by
+    intro ts
+    induction ts with
+    | nil => intro _; rw [hO.resolve_all]; simp only [erase_all, noBags]
+    | cons t ts ih =>
+      intro h
+      rw [hO.resolve_all]
+      simp only [erase_all, noBags, h t List.mem_cons_self, ih fun t ht => h t (List.mem_cons_of_mem _ ht),
+        Bool.and_true]
+  induction h with
+  | int | bool => intro _; rw [hO.resolve]; rfl
+  | prim h => intro _; cases h <;> (rw [hO.resolve]; rfl)
+  | @tparam a h =>
+    intro hC
+    cases n with
+    | zero => simp only [Cond] at hC; subst hC; simp at h
+    | succ m =>
+      obtain ⟨y, u, uenv, uenv', B', h1, h2, hu, hok, hC'⟩ := hC a h
+      rw [hO.resolve]
+      simp only [h1]
+      exact ihn m (Nat.lt_succ_self m) hu hC'
+  | tuple _ ih =>
+    intro hC
+    rw [hO.resolve]
+    simpa only [erase, noBag] using all fun t ht => ih t ht hC
+  | set _ _ ih => intro hC; rw [hO.resolve]; simpa only [erase, noBag] using ih hC
+  | map _ _ _ _ ih ih' =>
+    intro hC; rw [hO.resolve]; simp only [erase, noBag, ih hC, ih' hC, Bool.and_true]
+  | refine _ _ _ ih => intro hC; rw [hO.resolve]; simpa only [erase] using ih hC
+  | @adt s args tps ctors hs _ _ _ ih =>
+    intro hC
+    rw [hO.resolve]
+    simp only [erase, noBag, Bool.and_eq_true, bne_iff_ne]
+    exact ⟨fun e => hW _ (e ▸ hs), all fun t ht => ih t ht hC⟩
+  | @sigma ps u _ _ _ ih ihu =>
+    intro hC
+    have base : ∀ t, noBag N (erase (O.resolve tenv (baseTy t))) = true →
+        noBag N (erase (O.resolve tenv t)) = true := by
+      intro t h
+      cases t with
+      | RefinementType _ _ _ => rw [hO.resolve]; simpa only [baseTy, erase] using h
+      | _ => exact h
+    have params : ∀ ps, (∀ p ∈ ps, noBag N (erase (O.resolve tenv (paramTy p))) = true) →
+        noBags N (erase_params (O.resolve_params tenv ps)) = true := by
+      intro ps
+      induction ps with
+      | nil => intro _; rw [hO.resolve_params]; simp only [erase_params, noBags]
+      | cons p ps ih =>
+        intro h
+        cases p
+        rw [hO.resolve_params]
+        simp only [erase_params, noBags, Bool.and_eq_true]
+        exact ⟨h _ List.mem_cons_self, ih fun p hp => h p (List.mem_cons_of_mem _ hp)⟩
+    rw [hO.resolve]
+    simp only [erase, noBag]
+    exact noBags_append N (params ps fun p hp => base _ (ih p hp hC))
+      (by simp only [noBags, base _ (ihu hC), Bool.and_true])
+
+
+theorem noBags_resolve_pure (hO : O.Sound) {D : Sorts} {ok : Ty → Prop} {Pr : Id → Expr → Prop}
+    (hW : ∀ d, D N.wbag ≠ some d) {n : Nat} {B : List Id} {tenv tenv' : List TypeBinding}
+    (hC : Cond D ok Pr n B tenv tenv') : ∀ {ts : List Ty}, (∀ t ∈ ts, PureTy D ok Pr B t) →
+      noBags N (erase_all (O.resolve_all tenv ts)) = true
+  | [], _ => by rw [hO.resolve_all]; rfl
+  | t :: ts, h => by
+    rw [hO.resolve_all]
+    simp only [erase_all, noBags, noBag_resolve_pure hO hW n (h t List.mem_cons_self) hC,
+      noBags_resolve_pure hO hW hC fun t ht => h t (List.mem_cons_of_mem _ ht), Bool.and_self]
+
+/-- Values of types of `InstKind` relate to themselves, at their kinds. -/
+theorem rel_inst (hO : O.Sound) (hSo : S.Ok) (hPc : S.PCtorsOk) (hw : ∀ d, S.sorts N.wbag ≠ some d)
+    {Q : Program} (hQ : SortsIn S.sorts S.invs Q)
+    (hR : PredWF O S.sorts (Inox.CallPred.Pred S.calls) Q) :
+    ∀ (sz : Nat) (v : Value), sizeOf v ≤ sz → ∀ (n : Nat) {G : List (Id × Kind)} {T : Ty} {k : Kind}
+      {tenv : List TypeBinding} (vars : List Binding), S.inst G T k → CondI S n G tenv →
+        O.has_type Q (.Env tenv vars) v T = true → Rel O P N R E T0 S k v v := by
+  have hW := sortsWF_true hSo.1
+  intro sz
+  induction sz using Nat.strongRecOn with
+  | _ sz ihs =>
+  intro v hv n
+  induction n using Nat.strongRecOn with
+  | _ n ihn =>
+  intro G T k tenv vars hT hC hty
+  have wf : ∀ {T : Ty} {k : Kind} (vars : List Binding) (v : Value), S.inst G T k →
+      O.WF (.has_type Q (.Env tenv vars) v T) :=
+    fun vars v h => pure_wf hO hQ hW hR vars (inst_pure h) (hC.cond n) v
+  cases hT with
+  | pure h => exact rel_pure hO hSo hQ hR (sizeOf v) v (Nat.le_refl _) 0 vars h (by simp [Cond]) hty
+  | tparam h =>
+    rw [hO.has_type _ _ _ _ (wf vars v (.tparam h))] at hty
+    cases n with
+    | zero => simp only [CondI] at hC; subst hC; simp at h
+    | succ m =>
+      obtain ⟨u, uenv, G', h1, h2, hC'⟩ := hC _ _ h
+      simp only [env_types] at hty
+      rw [h1] at hty
+      exact ihn m (Nat.lt_succ_self m) [] h2 hC' hty
+  | tupleNil =>
+    rw [hO.has_type _ _ _ _ (wf vars v .tupleNil)] at hty
+    cases v <;> simp at hty
+    rename_i vs
+    cases vs with
+    | nil => exact .tupleNil
+    | cons => rw [hO.have_types _ _ _ _ (by wf_leaf)] at hty; simp at hty
+  | tupleCons h hr =>
+    cases v with
+    | TupleV vs =>
+      cases vs with
+      | nil =>
+        rw [hO.has_type _ _ _ _ (wf vars _ (.tupleCons h hr))] at hty
+        simp only at hty
+        rw [hO.have_types _ _ _ _ (by wf_leaf)] at hty
+        simp at hty
+      | cons w ws =>
+        rw [(tuple_typed hO (wf vars w h) (wf vars _ hr)).2] at hty
+        simp only [Bool.and_eq_true] at hty
+        have s1 : sizeOf w < sz := by simp at hv; omega
+        have s2 : sizeOf (Value.TupleV ws) < sz := by simp at hv ⊢; omega
+        exact .tupleCons (ihs _ s1 w (Nat.le_refl _) n vars h hC hty.1)
+          (ihs _ s2 _ (Nat.le_refl _) n vars hr hC hty.2)
+    | _ => rw [hO.has_type _ _ _ _ (wf vars _ (.tupleCons h hr))] at hty; simp at hty
+  | @app s args ks tps ctors hs hl ha hp =>
+    cases v with
+    | ADTV c vtps vs =>
+      obtain ⟨fs, hlc, hvt, hps, -⟩ :=
+        (has_type_adt hO hQ hs tenv vars c vtps vs args (wf vars _ (.app hs hl ha hp))).1 hty
+      have hCc := hC.cond n
+      have hpa := (inst_pure ha).tuple_inv
+      have hvt' : encTys N vtps = vtps := by rw [hvt]; exact encTys_resolve_pure hO N hCc hpa
+      have hnb : noBags N vtps = true := by rw [hvt]; exact noBags_resolve_pure hO hw hCc hpa
+      obtain ⟨pfs, hpc, hpf⟩ := hPc s tps ctors hs hp c fs (mem_of_lookup' hlc)
+      refine .app hpc ?_ hvt'.symm hnb
+      rw [substFields_snd]
+      have hC2 : CondI S (n + 1) ((paramKindsAt 0 tps).map fun p => (p.1, substKind ks p.2))
+          (bind_types tps args tenv) := fun a k hk => by
+        obtain ⟨u, h1, h2⟩ := inst_bind (tenv := tenv) tps args 0 hl
+          (fun i t ht => by simpa using inst_tuple ha i t ht) a k hk
+        exact ⟨u, tenv, G, h1, h2, hC⟩
+      have hCb := cond_bind (tenv := tenv) (tenv' := tenv) hpa (fun _ _ => trivial) hl hCc
+      have hfs := fun p hp => (hSo.1 s tps ctors hs c fs (mem_of_lookup' hlc) p hp).mono
+        (ok' := fun _ => True) (fun _ _ => trivial) (fun _ h => h)
+      have hsz : ∀ w ∈ vs, sizeOf w < sz := by
+        intro w hw
+        have := List.sizeOf_lt_of_mem hw
+        simp only [Value.ADTV.sizeOf_spec] at hv
+        omega
+      clear hlc hv ihn hty hpc hp
+      generalize ([] : List Binding) = vars0 at hps
+      generalize pfs.map Prod.snd = fks at hpf ⊢
+      revert hsz hpf hps hfs
+      induction vs generalizing fs fks vars0 with
+      | nil =>
+        intro _ _ hps hpf
+        cases fs with
+        | nil => cases fks with
+          | nil => exact .tupleNil
+          | cons => simp [PFields] at hpf
+        | cons => (rw [hO.params_have_types] at hps <;> try wf_leaf); simp at hps
+      | cons w rest ih =>
+        intro hfs hsz hps hpf
+        cases fs with
+        | nil => (rw [hO.params_have_types] at hps <;> try wf_leaf); simp at hps
+        | cons p fs =>
+          cases fks with
+          | nil => simp [PFields] at hpf
+          | cons fk fks =>
+          cases p with
+          | Param x t =>
+          simp only [PFields] at hpf
+          rw [hO.params_have_types _ _ _ _ (params_pure_wf hO hQ hW hR hCb _ _ _ hfs)] at hps
+          simp only [Bool.and_eq_true, env_bind] at hps
+          simp only [substKinds]
+          exact .tupleCons
+            (ihs _ (hsz w (by simp)) w (Nat.le_refl _) (n + 1) vars0 (hpf.1.subst ks) hC2 hps.1)
+            (ih fs _ fks (fun p hp => hfs p (by simp [hp])) (fun w hw => hsz w (by simp [hw])) hps.2
+              hpf.2)
+    | _ => rw [hO.has_type _ _ _ _ (wf vars _ (.app hs hl ha hp))] at hty; simp at hty
+
+
+/-- The values of a type of `InstKind` are typed alike, and relate to themselves. -/
+theorem inst_alike (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok) (hPc : S.PCtorsOk)
+    (hw : ∀ d, S.sorts N.wbag ≠ some d) (hC : Inox.CallPred.Same S.calls Ps P) {tys tys' : List TypeBinding}
+    {t : Ty} {k : Kind} (h : S.inst [] t k) :
+    TypedAlike O Ps P N R E T0 S tys tys' t t k := by
+  have hO := hB.sound
+  have hW := sortsWF_true hSo.1
+  have hp := inst_pure h
+  have pS := Inox.CallPred.pred_wf (O := O) hC.1 (invCalls hSo hB.sortsS)
+  have pP := Inox.CallPred.pred_wf (O := O) hC.2 (invCalls hSo hB.sortsP)
+  have e : ∀ vars vars' v, O.has_type Ps (.Env tys vars) v t = O.has_type P (.Env tys' vars') v t :=
+    fun vars vars' v => has_type_same hO hB.sortsS hB.sortsP hW pS pP
+      (Inox.CallPred.pred_same hO hC hB.sortsS hB.sortsP (invCalls hSo hB.sortsS)) (sizeOf v) v
+      (Nat.le_refl _) 0 vars vars' hp (by simp [Cond])
+  have r : ∀ vars v, O.has_type Ps (.Env tys vars) v t = true → Rel O P N R E T0 S k v v :=
+    fun vars v hv => rel_inst hO hSo hPc hw hB.sortsS pS (sizeOf v) v (Nat.le_refl _) 0 vars h rfl hv
+  exact ⟨fun vars v => pure_wf hO hB.sortsS hW pS (n := 0) (tenv' := tys) vars hp (by simp [Cond]) v,
+    fun vars v => pure_wf hO hB.sortsP hW pP (n := 0) (tenv' := tys') vars hp (by simp [Cond]) v,
+    fun vars vars' v hv => ⟨v, by rw [← e vars vars' v]; exact hv, r vars v hv⟩,
+    fun vars vars' v hv => by
+      rw [← e vars vars' v] at hv
+      exact ⟨v, hv, r vars v hv⟩⟩
+
 /-- The values of a parameter of a quantifier are typed alike in both programs. -/
 theorem param_alike (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
     (hC : Inox.CallPred.Same S.calls Ps P) {Te : Nat → Ty → Prop} {tys tys' : List TypeBinding}
@@ -3848,6 +4293,7 @@ theorem param_alike (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
   | @elem i T T' k h hq hk hT' hn =>
     exact elem_alike hB hq hk (hT.2.2.2 i _ h hq) (hT' ▸ hT.exactP hB.sound h hq)
   | pure h => exact pure_alike hB hSo hC h
+  | inst h hPc hw => exact inst_alike hB hSo hPc hw hC h
   | bag _ hk hi hA hA' _ ih =>
     exact bag_alike hB.toBaseCore ih hk (by rw [refines_erase hB.sound tys hA, hT.1 _ _ hi])
       (lit_types hB.toBaseCore hT hi hA')

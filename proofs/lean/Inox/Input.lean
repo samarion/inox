@@ -1968,9 +1968,11 @@ where
 
 /-- The coverage of the input that covers the most constraints among those where the bodies of functions
 have values where their encodings do, as they need where a solution may give any functions to the
-input. -/
+input. The type parameters of the sorts of quantifiers are first of the kind of the first type argument of
+these sorts, so that ties keep it rather than no type. -/
 def coversTotal (R : Read) : Coverage :=
-  bestAt R (coversAt R true (.TypeParameter "")) ((topsOf R).map (true, ·))
+  let tops := topsOf R
+  bestAt R (coversAt R true (tops.headD .IntegerType)) ((tops.drop 1).map (true, ·))
 
 theorem coversTotal_ok (R : Read) : (coversTotal R).Ok := bestAt_ok _ _ (coversAt_ok _ _ _)
 
