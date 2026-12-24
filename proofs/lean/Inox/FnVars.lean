@@ -248,6 +248,13 @@ theorem EncPos.below (hTP : O.Answered) {t : Ty} {k : Kind} (h : EncPos O Ps P N
   have hw : O.has_type Ps (.Env [] []) w t = true := by rw [← has_type_ev hTP q]; exact hv
   exact ⟨w, v', q, h.pair [] [] w v' ⟨hr.toE, hc⟩ hw, hr⟩
 
+/-- The values of the type of an argument of functions have encodings of the encoded type. -/
+theorem ArgAlike.below (hT : O.Answered) {t : Ty} {k : Kind} (h : ArgAlike O Ps P N R E T0 S t k) (n : Nat) :
+    FwdBelow O Ps P N R E T0 S t (encTy N t) k n := by
+  intro v _ hv
+  obtain ⟨w, _, q, ⟨⟨v', hr, hE⟩, -⟩, ht⟩ := (h [] []).fwd v hv
+  exact ⟨w, v', q, by rw [has_type_ev hT hE]; exact ht, hr⟩
+
 /-- A type has encodings where its values have them below each size, and what relates to its values and is
 admitted is typed. -/
 theorem EncPos.of_below (hO : O.Sound) (hT : O.Answered) {plain : Ty → Prop} (hK : Keeps O P plain) {t : Ty}
@@ -327,7 +334,7 @@ the values of types of `FnsTy` are of `F`. The encoded program may admit more fu
 those of the input at the types `G`, and no more than these at the types `X`: the functions that a function
 takes are to have counterparts in the input. -/
 inductive PosTy (S : Sig) (N : Names) (Te : Nat → Ty → Prop) (ok : Ty → Prop) (F : Kind → Prop)
-    (X : Ty → Kind → Prop) (Y : Id → List Ty → Kind → Prop) (G : Ty → Kind → Prop)
+    (X : Ty → Kind → Prop) (Y : Bool → Id → List Ty → Kind → Prop) (G : Ty → Kind → Prop)
     (D : Id → List Ty → Kind → Prop) : Ty → Kind → Prop where
   | base {t : Ty} {k : Kind} (h : FnsTy S N Te ok X Y t k) (hF : F k) : PosTy S N Te ok F X Y G D t k
   | sort {s : Id} {args : List Ty} {k : Kind} (h : D s args k) : PosTy S N Te ok F X Y G D (.ADTType s args) k
@@ -344,7 +351,7 @@ inductive PosTy (S : Sig) (N : Names) (Te : Nat → Ty → Prop) (ok : Ty → Pr
       PosTy S N Te ok F X Y G D (.MapType t u) (.map kk kv)
 
 theorem PosTy.mono {Te : Nat → Ty → Prop} {ok : Ty → Prop} {F F' : Kind → Prop} {X G G' : Ty → Kind → Prop}
-    {Y : Id → List Ty → Kind → Prop}
+    {Y : Bool → Id → List Ty → Kind → Prop}
     {D D' : Id → List Ty → Kind → Prop} (hF : ∀ {k}, F k → F' k) (hG : ∀ {t k}, G t k → G' t k)
     (hD : ∀ {s args k}, D s args k → D' s args k) {t : Ty} {k : Kind} (h : PosTy S N Te ok F X Y G D t k) :
     PosTy S N Te ok F' X Y G' D' t k := by
@@ -370,9 +377,9 @@ theorem posTy_enc (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hR : O.Respects
     (ha : ∀ ks k f f', Rel O P N R E T0 S (.fn ks k) f f' →
       FnTyping.ApplyAlike O Ps P
         (fun vs vs' => Rel O P N R E T0 S (.tuple ks) (.TupleV vs) (.TupleV vs'))
-        (Rel O P N R E T0 S k) f f') {Y D : Id → List Ty → Kind → Prop}
-    (hY : ∀ s args k, Y s args k → (∀ tys, O.resolve tys (.ADTType s args) = .ADTType s args) ∧
-      EncAlike O Ps P N R E T0 S (.ADTType s args) k ∧ SameTy O Ps P N R E T0 S (.ADTType s args) k)
+        (Rel O P N R E T0 S k) f f') {Y : Bool → Id → List Ty → Kind → Prop}
+    {D : Id → List Ty → Kind → Prop}
+    (hY : SortsAlike O Ps P N R E T0 S Y)
     {t : Ty} {k : Kind}
     (h : PosTy S N Te (PartsC O Ps P N R T0 S Te) (argFo A · = true) X Y G D t k)
     (hp : ∀ t k, PosTy S N Te (PartsC O Ps P N R T0 S Te) (fun _ => True) X Y G D t k →

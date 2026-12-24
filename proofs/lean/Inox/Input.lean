@@ -395,6 +395,9 @@ structure Coverage where
   /-- The elements of which every value that relates to a value of its type is of the encoded type, which the types
   of the results of functions need. -/
   pairs : List Nat := []
+  /-- The sorts of `fnSorts` of which every value that relates to a value of its type is of the encoded type. Functions may
+  give their values, and take those of the others. -/
+  fullSorts : List (Id × List Ty × Kind) := []
   /-- The types of functions that quantifiers range over, as the environments of these quantifiers
   make them, and the kinds of their values. -/
   fnKinds : List (Ty × Kind) := []
@@ -552,13 +555,14 @@ termination_by t => sizeOf t
 
 /-- Whether a quantifier may range over the values of the type `t`, of the kind `k`, that may hold
 functions, of the types and the kinds `G`, and the sorts `F` at type arguments, of the kinds of `F` (`FnsTyAt`):
-where `b`, the elements of the bags in it are of `own`, but in the arguments of functions. -/
+where `b`, the elements of the bags in it are of `own`, and its sorts are those that `F` tells by `true`, but in the
+arguments of functions. -/
 def fnTyCheck (N : Names) (S : CSig) (T0 : Nat → Ty) (Te : Types) (own prs : List Nat)
-    (G : List (Ty × Kind)) (F : List (Id × List Ty × Kind)) : Bool → Ty → Kind → Bool
+    (G : List (Ty × Kind)) (F : List (Bool × Id × List Ty × Kind)) : Bool → Ty → Kind → Bool
   | b, t, k =>
     (argTyCheck N S Te t k && (!b || partsCheck Te own prs t)) ||
     match t, k with
-    | .ADTType s args, k => F.any fun r => r.1 == s && tysEq r.2.1 args && kindEq r.2.2 k
+    | .ADTType s args, k => F.any fun r => r.2.1 == s && tysEq r.2.2.1 args && kindEq r.2.2.2 k && (!b || r.1)
     | .FunctionType ts u, .fn ks k =>
       (G.any fun p => tyEq p.1 (atTy T0 Te (.FunctionType ts u)) && kindEq p.2 (.fn ks k)) &&
         (!S.sig.cmpArgs ks || argTyCheck N S Te (.TupleType ts) (.tuple ks)) &&
@@ -601,7 +605,7 @@ def fnsCheck (N : Names) (S : CSig) (G : List (Ty × Kind)) : Bool :=
 types `t'` of, where the values of the elements `own` of bags are of their types: they are of `FnsTy`, with the
 types of functions `G` and the sorts `F`, but for those with refinements, which other checks decide. -/
 def quantFnsCheck (N : Names) (S : CSig) (elems : Types) (own : List Nat) (G : List (Ty × Kind))
-    (F : List (Id × List Ty × Kind)) : Bool :=
+    (F : List (Bool × Id × List Ty × Kind)) : Bool :=
   S.fns.all fun (Te, k, t, t') => !tyEq (erase t) t || S.totalFns && tyEq (encTy N t) t' &&
     fnTyCheck N S (elemTy elems) Te own (Te.map (·.1)) G F true t k
 
@@ -1597,7 +1601,7 @@ def coversSkip (R : Read) (cmp : Bool) (top : Ty) (skip : List Id) : Coverage ×
   let fns := (fnTypes ((varTys.filter fun q => holdsFns q.2.1) ++ quants.filter fun (c, t, t') =>
       holdsFns t || !tyEq (erase t) t && (paramKindCheck N SP c.types t t').isNone)).filter fun f =>
     let G := fnKindsIn (elemTy Te) f.1 (erase f.2.2.1) f.2.1 ++ fieldKinds
-    fnsCheck N S G && quantFnsCheck N { S with fns := [f] } Te own G fnSorts
+    fnsCheck N S G && quantFnsCheck N { S with fns := [f] } Te own G (fnSorts.map (true, ·))
   let S := { S with preds := preds, fns := fns }
   let fnKinds := S.fns.flatMap (fun f => fnKindsIn (elemTy Te) f.1 (erase f.2.2.1) f.2.1) ++ fieldKinds
   -- the signature of the functions `es`

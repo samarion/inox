@@ -229,17 +229,17 @@ theorem SortEnc.monoF {pred : Kind → Id → Expr → Expr → Prop} {field fie
 /-- The types of `G` that are of `FnsTy` with the sorts `Y`, without refinements, and of kinds whose arguments have no
 functions but in types of functions: those whose derivations the types of functions in a type of `FnsTy` carry. -/
 def Owns (S : Sig) (N : Names) (Te : Nat → Ty → Prop) (ok : Ty → Prop) (G : Ty → Kind → Prop)
-    (Y : Id → List Ty → Kind → Prop) (A : Id → Bool) (t : Ty) (k : Kind) : Prop :=
+    (Y : Bool → Id → List Ty → Kind → Prop) (A : Id → Bool) (t : Ty) (k : Kind) : Prop :=
   G t k ∧ FnsTy S N Te ok G Y t k ∧ erase t = t ∧ argFo A k = true
 
 /-- The types of functions in a type of `FnsTy` are of `Owns`. -/
 theorem FnsTyAt.owns {S : Sig} {N : Names} {Te : Nat → Ty → Prop} {ok : Ty → Prop} {G : Ty → Kind → Prop}
-    {Y : Id → List Ty → Kind → Prop} {A : Id → Bool} {b : Bool} {t : Ty} {k : Kind}
+    {Y : Bool → Id → List Ty → Kind → Prop} {A : Id → Bool} {b : Bool} {t : Ty} {k : Kind}
     (h : FnsTyAt S N Te ok G Y b t k)
     (ht : erase t = t) (hk : argFo A k = true) : FnsTyAt S N Te ok (Owns S N Te ok G Y A) Y b t k := by
   induction h with
   | base h ho => exact .base h ho
-  | sort h => exact .sort h
+  | sort h hb => exact .sort h hb
   | @fn b ts u ks k hg hc hts hu iht ihu =>
     have ht0 := ht
     have hk0 := hk
@@ -270,8 +270,9 @@ theorem DataSortsInv.mono_erased {O : Oracle} {Ps P : Program} {S : Sig} {N : Na
   exact ⟨h1, h3, tps, hE.monoF fun T k h => ⟨h.1.mono_erased hB h.2, h.2⟩⟩
 
 theorem PosTy.monoAll {S : Sig} {N : Names} {Te : Nat → Ty → Prop} {ok ok' : Ty → Prop} {F F' : Kind → Prop}
-    {X X' G G' : Ty → Kind → Prop} {Y Y' D D' : Id → List Ty → Kind → Prop} (hok : ∀ A, ok A → ok' A)
-    (hF : ∀ {k}, F k → F' k) (hX : ∀ t k, X t k → X' t k) (hY : ∀ s args k, Y s args k → Y' s args k)
+    {X X' G G' : Ty → Kind → Prop} {Y Y' : Bool → Id → List Ty → Kind → Prop}
+    {D D' : Id → List Ty → Kind → Prop} (hok : ∀ A, ok A → ok' A)
+    (hF : ∀ {k}, F k → F' k) (hX : ∀ t k, X t k → X' t k) (hY : ∀ b s args k, Y b s args k → Y' b s args k)
     (hG : ∀ {t k}, G t k → G' t k) (hD : ∀ {s args k}, D s args k → D' s args k) {t : Ty} {k : Kind}
     (h : PosTy S N Te ok F X Y G D t k) : PosTy S N Te ok' F' X' Y' G' D' t k := by
   induction h with

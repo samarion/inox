@@ -265,25 +265,31 @@ def detInsts (C : Coverage) (Ps P : Program) : Insts :=
 /-- A sort at type arguments of `SortInst`, with the kind of its values. -/
 def argInst (e : Bool × SortInst) : Id × List Ty × Kind := (e.2.1, e.2.2.1, e.2.2.2.2)
 
-/-- The sorts of the coverage whose fields hold functions, at type arguments without refinements, whose values and those
-of their encodings are as functions that take them need (`SortsArg`): each may have fields of the others and of itself,
-and functions that take the sorts that were found before. -/
-def argInsts (C : Coverage) (Ps P : Program) : List (Bool × SortInst) :=
+/-- The sorts at type arguments of `A` without refinements, whose values and those of their encodings are as functions
+need that take them, or also that give them, as `A` tells by `true` (`SortsArg`): each may have fields of the others and of
+itself, and functions that take the sorts that were found before. -/
+def argInsts (C : Coverage) (Ps P : Program) (A : List (Bool × Id × List Ty × Kind)) : List (Bool × SortInst) :=
   let J := refInsts C Ps P C.elems
   let L := InstRead.of Ps P
   let refs := fnRefs C Ps P
   instLayers (fun I D e =>
-    let Y := I.map argInst
-    !e.1 && tysEq (erase_all e.2.2.1) e.2.2.1 && tysEq (encTys C.names e.2.2.1) e.2.2.2.1 &&
-      ((argSorts C).any fun r => r.1 == e.2.1 && tysEq r.2.1 e.2.2.1 && kindEq r.2.2 e.2.2.2.2) &&
+    let Y := I.map fun e => (!e.1, argInst e)
+    tysEq (erase_all e.2.2.1) e.2.2.1 && tysEq (encTys C.names e.2.2.1) e.2.2.2.1 &&
+      (A.any fun r => r.1 == !e.1 && (r.2.1 == e.2.1 && tysEq r.2.2.1 e.2.2.1 && kindEq r.2.2.2 e.2.2.2.2)) &&
       detInstCheck C L { J with fns := [], args := Y } D e &&
-      sortInvCheck C refs (argFnTyCheck C true Y) Ps P (D.map argInst) (argInst e))
-    20 [] ((argSorts C).map fun (s, args, k) => (false, s, args, encTys C.names args, k))
+      sortInvCheck C refs (argFnTyCheck C false Y) Ps P (D.map argInst) (argInst e))
+    20 [] (A.map fun (b, s, args, k) => (!b, s, args, encTys C.names args, k))
 
 /-- Whether the sorts that functions may take are of `argInsts`. -/
 def argSortsCheck (C : Coverage) (Ps P : Program) : Bool :=
-  let A := argInsts C Ps P
-  (argSorts C).all fun (s, args, k) => A.any fun e => e.2.1 == s && tysEq e.2.2.1 args && kindEq e.2.2.2.2 k
+  let A := argInsts C Ps P (argSorts C)
+  (argSorts C).all fun (b, s, args, k) =>
+    A.any fun e => (!e.1) == b && (e.2.1 == s && tysEq e.2.2.1 args && kindEq e.2.2.2.2 k)
+
+/-- The sorts of `argSorts` whose values functions may give too (`Coverage.fullSorts`). -/
+def fullSortsOf (C : Coverage) (Ps P : Program) : List (Id × List Ty × Kind) :=
+  (argInsts C Ps P ((argSorts C).flatMap fun (_, e) => [(true, e), (false, e)])).filterMap fun e =>
+    if e.1 then none else some (argInst e)
 
 /-- `refInsts`, with the sorts that hold functions whose values have encodings, at the types of elements `Te`, and with
 those of `J` in parameters of functions. -/

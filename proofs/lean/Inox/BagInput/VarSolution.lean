@@ -71,15 +71,15 @@ theorem argFn_alike (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
   have hap := fun ks k f f' hr => apply_alike_base hB (fun _ _ _ => rfl) hSo hFn hR1 (ftOf_same hs) ht0 (ks := ks) (k := k)
     (f := f) (f' := f') hr
   exact posTy_base (X := fun t k => (atTy (elemTy C.elems) Te t, k) ∈ exactFns C) (G := fun t k => (atTy (elemTy C.elems) Te t, k) ∈ C.fnKinds)
-    (Y := fun s args k => (s, args, k) ∈ argSorts C)
+    (Y := fun b s args k => (b, s, args, k) ∈ argSorts C)
     hB hR1 hk.keeps hSo hFn ht0 (ftOf_same hs)
     (hna fun _ _ h => by exact h.elim (fun h => ⟨_, exactFns_sub _ h⟩) fun h => ⟨_, h⟩)
     (coverCheck_fo_sigOf h).1 (coverCheck_fo_sigOf h).2 (paramFo_of hpk) hFn.2.2.2 hs hT hap
-    (fun s args k hs => ⟨(hY s args k hs).1, (hY s args k hs).2.1, (hY s args k hs).2.2.1⟩)
+    hY.alike
     (fun t k h he => by
       have := hk.plainA Te [] [] hT t k h he
       rwa [r0] at this) (fun ts u ks k h1 h2 h3 h4 => by
-        have := hex (fun s args k hs => (hY s args k hs).1) h1 h2 h3 h4; rwa [r0] at this)
+        have := hex (fun b s args k hs => (hY b s args k hs).1) h1 h2 h3 h4; rwa [r0] at this)
     ((fnTyCheck_sound ownd elems _ (Nat.lt_succ_self _) hc1).move (sigOf_extends hfa)) he hc2
 
 /-- **The values of the types of `refTyCheck` have encodings** under `varOracle`, where those of the sorts that hold
@@ -195,10 +195,10 @@ theorem refTy_at (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF : ∀
     have ha0 := fnTyCheck_sound ownd elems _ (Nat.lt_succ_self _) h1
     have hut : erase (.TupleType As) = .TupleType As := by rw [← eA, erase_erase]
     have hal := hal0 h1 h3 hut
-    have ad := hadm (fun s args k hs => (hY s args k hs).1 []) (fun s args k hs => (hD s args k hs).2.1 [])
+    have ad := hadm (fun b s args k hs => (hY b s args k hs).1 []) (fun s args k hs => (hD s args k hs).2.1 [])
       (PosTy.fn hg ha0 h3 (posTyCheck_sound ownd elems _ (Nat.lt_succ_self _) h4)) hg (by
         rw [r0, ← ee, erase_erase])
-    have adS := hadmS (fun s args k hs => (hY s args k hs).1 []) (fun s args k hs => (hD s args k hs).2.1 [])
+    have adS := hadmS (fun b s args k hs => (hY b s args k hs).1 []) (fun s args k hs => (hD s args k hs).2.1 [])
       (PosTy.fn hg ha0 h3 (posTyCheck_sound ownd elems _ (Nat.lt_succ_self _) h4)) hg (by
         rw [r0, ← ee, erase_erase])
     rw [r0] at ad adS
@@ -237,7 +237,7 @@ theorem refTy_at (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF : ∀
       · obtain ⟨w, f', q, hr, hc, hs⟩ := adS f hf
         exact ⟨w, f', q, hr, hc, (hs hd).tidy T ee⟩
   exact refTy_encAt hB hR1 hk.keeps hSo hFn ht0 (ftOf_same hs) hs hap
-    (fun t k ht => ⟨ht.1, (pos t k ht.2 ht.1).1⟩) hpred
+    (fun _ t k ht => ⟨ht.1, fun _ => (pos t k ht.2 ht.1).1, (pos t k ht.2 ht.1).1.below hT1⟩) hpred
     (fun Γ ts ts' u ks k hc => hfnE Γ _ _ (.TupleType ts') _ _ u ks k _ _ hc (by simp only [erase])
       (by simp only [erase]) (by simp only [erase]) (teleQ_tuple hO1 hT1 ts) (teleQ_tuple hO1 hT1 ts')
       (fun _ he vars f f' hf _ _ => by
@@ -283,7 +283,7 @@ theorem refTy_at (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF : ∀
       exact ⟨(pos _ _ (by simpa using h3) (erase_erase _)).1, fun n vars vars' =>
         sameInsts_below hB hT1 hT hI hIs n _ _ _ _ (hasInst_mem (by simpa using h2)) vars vars'⟩)
     (fun t k h => (closedField_sound h.1).1) fieldSort_sound
-    (fun t k h => ⟨(closedField_sound h.1).2 hO1, (closedField_sound h.1).1.1, h.2⟩)
+    (fun _ t k h => ⟨(closedField_sound h.1).2 hO1, (closedField_sound h.1).1.1, h.2⟩)
     (refTyOf_sound _ (Nat.lt_succ_self _) hrt) m hm hm0
 
 /-- **The values of the sorts of `encInsts` that hold functions have encodings** under `varOracle`. -/

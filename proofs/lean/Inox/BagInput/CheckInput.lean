@@ -360,7 +360,8 @@ def varKinds (C : Coverage) : List (Ty × Kind) :=
 /-- The coverage `C` of the input `R0` with the types of its variables that hold functions and those of its
 uninterpreted functions, where its checks hold. Its quantifiers range over functions only with `quants`, and otherwise
 over types with refinements but no functions. The elements `own` of the types of functions are all those whose values
-in the encoded input `Re` are typed where they check, and `pairs` those that relate to typed values. -/
+in the encoded input `Re` are typed where they check, and `pairs` those that relate to typed values; `fullSorts` are the sorts with functions of which
+this holds. -/
 def varsCover (C : Coverage) (R0 Re : InputRead) (quants : Bool) : Coverage :=
   let fns := if quants then C.sig.fns else
     C.sig.fns.filter fun (_, k, t, _) => !tyEq (erase t) t && foKind (fun _ => true) k
@@ -369,7 +370,8 @@ def varsCover (C : Coverage) (R0 Re : InputRead) (quants : Bool) : Coverage :=
   let C := { C with
     own := (List.range C.sig.elems.length).filter (checkedAt C G ownFuel)
     pairs := (List.range C.sig.elems.length).filter (pairElem C R0 Re ownFuel) }
-  gate { C with fnKinds := C.fnKinds ++ varKinds C ++ unintKinds C R0 }
+  let C := { C with fnKinds := C.fnKinds ++ varKinds C ++ unintKinds C R0 }
+  gate { C with fullSorts := fullSortsOf C R0.program Re.program }
 
 theorem varsCover_ok (C : Coverage) (R0 Re : InputRead) (quants : Bool) :
     (varsCover C R0 Re quants).Ok := gate_ok _

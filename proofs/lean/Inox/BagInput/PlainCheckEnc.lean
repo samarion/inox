@@ -206,11 +206,11 @@ def cmpOkE (P : Program) (u : Ty) : Bool :=
   cmpS (pSs P) (TypeOfSubst.progCmp P) (eq_sorts (TypeOfSubst.progCs P) (pSs P) true)
     (eqSorts (pCs P) (pSs P) true) u
 
-/-- The instances of sorts of the datatypes of `argSorts` and of `fnSorts`, encoded, and those that
+/-- The instances of sorts of the datatypes of `fnSorts`, encoded, and those that
 these and the types of the elements of the coverage, encoded, unfold to in the program. -/
 def encAds (C : Coverage) (P : Program) : List (Id × List Ty) :=
   adsFor (pSs P) (pCs P) (encOkS C) [] (encEqS C) (fun u => cmpOkE P (erase u))
-    ((argSorts C ++ C.fnSorts).map fun a => (a.1, encTys C.names a.2.1))
+    (C.fnSorts.map fun a => (a.1, encTys C.names a.2.1))
     (C.elems.map fun p => encTy C.names (erase p.2))
 
 /-- The types of `tyOkS` in the encoded program, of `encOkS`, `encEqS` with type arguments of
@@ -237,7 +237,7 @@ def encCmpB (C : Coverage) (Re : InputRead) : Bool :=
 /-- Whether the types of `encOk` are closed under the unfolding of the semantics in the encoded
 program, with instances of `G` for the equalities of `encAds`, the sorts of the coverage have the
 arities of the coverage and no equality of their own there, the datatype of the bags of the encoder
-has one type parameter, the instances of `argSorts` and `fnSorts` are closed, and the types of the
+has one type parameter, the instances of `fnSorts` are closed, and the types of the
 elements of the coverage are of `encOk` once encoded. -/
 def encPlainB (C : Coverage) (Re : InputRead) (G : List Inst) : Bool :=
   let P := Re.program
@@ -246,7 +246,7 @@ def encPlainB (C : Coverage) (Re : InputRead) (G : List Inst) : Bool :=
     (C.sig.sorts.all fun e => sortArityEq (pSs P) e.1 (e.2.1.map .TypeParameter) &&
       !Inox.Joined.sortEq (pSs P) e.1) &&
     sortArityEq (pSs P) C.names.wbag [.TypeParameter C.names.T] &&
-    ((argSorts C ++ C.fnSorts).all fun a => Lowered.closedTys a.2.1) &&
+    (C.fnSorts.all fun a => Lowered.closedTys a.2.1) &&
     (C.elems.all fun p => encOk C Re (encTy C.names (erase p.2))) && encCmpB C Re
 
 section
@@ -473,7 +473,7 @@ theorem encOk_argTy {t : Ty} {k : Kind} (ha : ArgTy (sigOf C) C.names (TeOf Te) 
     exact ⟨ih1 he.1, this⟩
 
 omit hprim hT in
-theorem encOk_sort {s : Id} {args : List Ty} {k : Kind} (hm : (s, args, k) ∈ argSorts C ++ C.fnSorts) :
+theorem encOk_sort {s : Id} {args : List Ty} {k : Kind} (hm : (s, args, k) ∈ C.fnSorts) :
     encOk C Re (encTy C.names (O.resolve tys (.ADTType s args))) = true := by
   simp only [encPlainB, Bool.and_eq_true, List.all_eq_true] at h
   have hc := h.1.1.2 _ hm
@@ -486,13 +486,13 @@ theorem encOk_fn {ts : List Ty} {u : Ty} :
     encOk C Re (encTy C.names (O.resolve tys (.FunctionType ts u))) = true := by
   rw [resolve_fnT hO]; rfl
 
-theorem encOk_fnsTy {ok : Ty → Prop} {Gf : Ty → Kind → Prop} {D : Id → List Ty → Kind → Prop}
-    (hD : ∀ s args k, D s args k → (s, args, k) ∈ argSorts C) {b : Bool} {t : Ty} {k : Kind}
+theorem encOk_fnsTy {ok : Ty → Prop} {Gf : Ty → Kind → Prop} {D : Bool → Id → List Ty → Kind → Prop}
+    (hD : ∀ b s args k, D b s args k → (b, s, args, k) ∈ argSorts C) {b : Bool} {t : Ty} {k : Kind}
     (hf : FnsTyAt (sigOf C) C.names (TeOf Te) ok Gf D b t k) (he : erase t = t) :
     encOk C Re (encTy C.names (O.resolve tys t)) = true := by
   induction hf with
   | base ha _ => exact encOk_argTy hO hprim h hT ha he
-  | sort hs => exact encOk_sort hO h (List.mem_append_left _ (hD _ _ _ hs))
+  | sort hs _ => exact encOk_sort hO h (argSorts_fnSorts (hD _ _ _ _ hs))
   | fn => exact encOk_fn hO
   | tupleCons _ _ ih1 ih2 =>
     simp only [erase, erase_all, Ty.TupleType.injEq, List.cons.injEq] at he
@@ -505,14 +505,14 @@ theorem encOk_fnsTy {ok : Ty → Prop} {Gf : Ty → Kind → Prop} {D : Id → L
 /-- **The types of `PosTy` resolve to types of `encOk` once encoded**, where its datatypes are of
 `argSorts` and of `fnSorts`. -/
 theorem encOk_posTy {ok : Ty → Prop} {F : Kind → Prop} {X Gf : Ty → Kind → Prop}
-    {Y D : Id → List Ty → Kind → Prop}
-    (hY : ∀ s args k, Y s args k → (s, args, k) ∈ argSorts C)
+    {Y : Bool → Id → List Ty → Kind → Prop} {D : Id → List Ty → Kind → Prop}
+    (hY : ∀ b s args k, Y b s args k → (b, s, args, k) ∈ argSorts C)
     (hD : ∀ s args k, D s args k → (s, args, k) ∈ C.fnSorts) {t : Ty} {k : Kind}
     (hp : PosTy (sigOf C) C.names (TeOf Te) ok F X Y Gf D t k) (he : erase t = t) :
     encOk C Re (encTy C.names (O.resolve tys t)) = true := by
   induction hp with
   | base hf _ => exact encOk_fnsTy hO hprim h hT hY hf he
-  | sort hs => exact encOk_sort hO h (List.mem_append_right _ (hD _ _ _ hs))
+  | sort hs => exact encOk_sort hO h (hD _ _ _ hs)
   | fn => exact encOk_fn hO
   | tupleCons _ _ ih1 ih2 =>
     simp only [erase, erase_all, Ty.TupleType.injEq, List.cons.injEq] at he
@@ -567,8 +567,8 @@ theorem varKeeps_of_check {O : Oracle} {C : Coverage} {R0 Re : InputRead} {Ls : 
     VarKeeps (varOracle O C R0 Re Ls) C R0 Re (encPlain C Re) :=
   have hK := keeps_varOracle_cl (C := C) hO hTA hR hne hS hLs hGw hcl hIP (tyClosed_enc hG h hwb)
   ⟨⟨fun t he hp => hK.typed t he ⟨hp he, he⟩, hK.apply⟩,
-    fun _ _ _ hT _ _ hp he _ => encOk_fnsTy (varOracle_sound hO hTA hR hne) hprim h hT (fun _ _ _ hm => hm) hp he,
+    fun _ _ _ hT _ _ hp he _ => encOk_fnsTy (varOracle_sound hO hTA hR hne) hprim h hT (fun _ _ _ _ hm => hm) hp he,
     fun _ _ _ hT _ _ hp he _ => encOk_posTy (varOracle_sound hO hTA hR hne) hprim h hT
-      (fun _ _ _ hm => hm) (fun _ _ _ hm => hm) hp he⟩
+      (fun _ _ _ _ hm => hm) (fun _ _ _ hm => hm) hp he⟩
 
 end Inox.BagInput

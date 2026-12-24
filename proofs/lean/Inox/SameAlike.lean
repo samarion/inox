@@ -691,6 +691,14 @@ theorem AsmsFns.mono {S : Sig} {Ps : Program} {G G' : Ty → Kind → Prop} (h :
     (hG : ∀ t k, G' t k → G t k) : AsmsFns S Ps G' :=
   fun ⟨ts, u, k, hg⟩ => h ⟨ts, u, k, hG _ _ hg⟩
 
+/-- The values of the sorts `D` at type arguments and those of their encodings correspond, as `D` tells: as the arguments
+of functions do, or in any position; and they are the same where their encodings are. -/
+def SortsAlike (O : Oracle) (Ps P : Program) (N : Names) (R : Nat → Value → Value → Prop)
+    (E : Nat → Value → Value → Bool) (T0 : Nat → Ty) (S : Sig) (D : Bool → Id → List Ty → Kind → Prop) : Prop :=
+  ∀ b s args k, D b s args k → (∀ tys, O.resolve tys (.ADTType s args) = .ADTType s args) ∧
+    (b = true → EncAlike O Ps P N R E T0 S (.ADTType s args) k) ∧ ArgAlike O Ps P N R E T0 S (.ADTType s args) k ∧
+      SameTy O Ps P N R E T0 S (.ADTType s args) k
+
 /-- The values of a type of `FnsTyAt` without refinements and those of what the encoder makes of it
 correspond (`EncAlike`, where `b`, and `ArgAlike`), where the encoded program admits the encodings of the functions of the types that it
 holds, and no others, and where those of its sorts do; and the values of the input are the same where their encodings are. The
@@ -707,9 +715,8 @@ theorem fnTyAt_alike (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hR : O.Respe
     (ha : ∀ ks k f f', Rel O P N R E T0 S (.fn ks k) f f' →
       FnTyping.ApplyAlike O Ps P
         (fun vs vs' => Rel O P N R E T0 S (.tuple ks) (.TupleV vs) (.TupleV vs'))
-        (Rel O P N R E T0 S k) f f') {D : Id → List Ty → Kind → Prop}
-    (hD : ∀ s args k, D s args k → (∀ tys, O.resolve tys (.ADTType s args) = .ADTType s args) ∧
-      EncAlike O Ps P N R E T0 S (.ADTType s args) k ∧ SameTy O Ps P N R E T0 S (.ADTType s args) k)
+        (Rel O P N R E T0 S k) f f') {D : Bool → Id → List Ty → Kind → Prop}
+    (hD : SortsAlike O Ps P N R E T0 S D)
     {b : Bool} {t : Ty} {k : Kind}
     (h : FnsTyAt S N Te (PartsC O Ps P N R T0 S Te) G D b t k)
     (hp : ∀ t k, FnsTyAt S N Te (PartsC O Ps P N R T0 S Te) G D false t k → erase t = t →
@@ -761,10 +768,10 @@ theorem fnTyAt_alike (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hR : O.Respe
       exact ⟨v, h1, ⟨hr.toE, c _ _ hv⟩, hv⟩
   induction h with
   | base h ho => exact base h ho ht hkf
-  | sort h =>
-    obtain ⟨c, a, sm⟩ := hD _ _ _ h
+  | sort h hb =>
+    obtain ⟨c, e, a, sm⟩ := hD _ _ _ _ h
     rw [c]
-    exact ⟨ht, fun _ => a, a.arg hTP, sm⟩
+    exact ⟨ht, fun h => e (hb h), a, sm⟩
   | @fn b ts u ks k hg hc hts hu iht ihu =>
     have ad := hadm _ _ _ _ (.fn hg hc hts hu) hg hc ht
     simp only [erase, Ty.FunctionType.injEq] at ht
@@ -806,9 +813,8 @@ theorem fnTy_alike (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hR : O.Respect
     (ha : ∀ ks k f f', Rel O P N R E T0 S (.fn ks k) f f' →
       FnTyping.ApplyAlike O Ps P
         (fun vs vs' => Rel O P N R E T0 S (.tuple ks) (.TupleV vs) (.TupleV vs'))
-        (Rel O P N R E T0 S k) f f') {D : Id → List Ty → Kind → Prop}
-    (hD : ∀ s args k, D s args k → (∀ tys, O.resolve tys (.ADTType s args) = .ADTType s args) ∧
-      EncAlike O Ps P N R E T0 S (.ADTType s args) k ∧ SameTy O Ps P N R E T0 S (.ADTType s args) k)
+        (Rel O P N R E T0 S k) f f') {D : Bool → Id → List Ty → Kind → Prop}
+    (hD : SortsAlike O Ps P N R E T0 S D)
     {t : Ty} {k : Kind}
     (h : FnsTy S N Te (PartsC O Ps P N R T0 S Te) G D t k)
     (hp : ∀ t k, FnsTyAt S N Te (PartsC O Ps P N R T0 S Te) G D false t k → erase t = t →

@@ -153,20 +153,20 @@ theorem pi_terminates_at (hO : O.Sound) (hT : O.Answered)
   simpa using c
 
 /-- The type `T` of the input, what the encoder makes of it, and the kind of its values, where the variables
-`Γ` are in scope: a type of `pos`, or one that refines such types by predicates of `pred`, which may mention
+`Γ` are in scope: a type of `pos`, which `a` tells whether it is in an argument, or one that refines such types by predicates of `pred`, which may mention
 the variables of `Γ`, also in the results of functions, and in their arguments as `fn` says, and dependent types
 of functions as `pi` says, whose results may mention their parameters; tuples, sets and maps of these, and dependent
 tuples, whose components may mention those before them; and the bags of `bag`, whose elements may be refined, and,
 in the results of functions, for which `a` is `false`, are of types whose values are compared as they are; and sorts at such types, by their fields (`srt`) or as `inst`
 says, which `d` tells whether the sort is in the result of a function or a type argument, so that its values needn't be
 parts of the value of the whole type. -/
-inductive RefTy (N : Names) (pos : Ty → Kind → Prop)
+inductive RefTy (N : Names) (pos : Bool → Ty → Kind → Prop)
     (pred : List (Id × Kind) → Kind → Id → Expr → Expr → Prop)
     (fn : List (Id × Kind) → List Ty → List Ty → Ty → List Kind → Kind → Prop)
     (pi : List (Id × Kind) → List Param → List Param → Ty → List Kind → Kind → Prop) (bag : Ty → Ty → Nat → Prop)
     (srt : Id → List Id → Prop) (inst : Bool → Bool → Id → List Ty → List Ty → Kind → Prop) :
     Bool → Bool → List (Id × Kind) → Ty → Ty → Kind → Prop
-  | base {a d : Bool} {Γ : List (Id × Kind)} {t : Ty} {k : Kind} (h : pos t k) :
+  | base {a d : Bool} {Γ : List (Id × Kind)} {t : Ty} {k : Kind} (h : pos a t k) :
       RefTy N pos pred fn pi bag srt inst a d Γ t (encTy N t) k
   | bag {d : Bool} {Γ : List (Id × Kind)} {A A' : Ty} {i : Nat} (h : bag A A' i) :
       RefTy N pos pred fn pi bag srt inst true d Γ (.BagType A) (.ADTType N.wbag [A']) (.bag i)

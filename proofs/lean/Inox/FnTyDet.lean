@@ -354,9 +354,8 @@ variable (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hR : O.Respects)
   (ha : ∀ ks k f f', Rel O P N R E T0 S (.fn ks k) f f' →
     FnTyping.ApplyAlike O Ps P
       (fun vs vs' => Rel O P N R E T0 S (.tuple ks) (.TupleV vs) (.TupleV vs'))
-      (Rel O P N R E T0 S k) f f') {D : Id → List Ty → Kind → Prop}
-  (hD : ∀ s args k, D s args k → (∀ tys, O.resolve tys (.ADTType s args) = .ADTType s args) ∧
-    EncAlike O Ps P N R E T0 S (.ADTType s args) k ∧ SameTy O Ps P N R E T0 S (.ADTType s args) k)
+      (Rel O P N R E T0 S k) f f') {D : Bool → Id → List Ty → Kind → Prop}
+  (hD : SortsAlike O Ps P N R E T0 S D)
   (hp : ∀ t k, FnsTyAt S N Te (PartsC O Ps P N R T0 S Te) G D false t k → erase t = t →
     plain (encTy N (O.resolve tys t)))
   (hadm : ∀ ts u ks k, FnsTy S N Te (PartsC O Ps P N R T0 S Te) G D
@@ -378,7 +377,7 @@ include hB hR hK hSo hF htot hFt hA hfo hq hpk hC hs hT ha hD hp hadm hel hdt hf
 same, where the bodies of functions have no assumptions; where they may have some, that the values are the same
 is, for functions whose parameters have no functions. -/
 theorem fnTy_det
-    (hDd : ∀ s args k, D s args k → (S.asms = false → TypeDet O Ps (.ADTType s args)) ∧
+    (hDd : ∀ b s args k, D b s args k → (S.asms = false → TypeDet O Ps (.ADTType s args)) ∧
       SameAns O Ps P N R E T0 S (.ADTType s args) k) {t : Ty} {k : Kind}
     {b : Bool} (h : FnsTyAt S N Te (PartsC O Ps P N R T0 S Te) G D b t k)
     (ht : erase t = t) (hkf : argFo A k = true) :
@@ -387,9 +386,9 @@ theorem fnTy_det
   have hTP := hB.typing
   induction h with
   | base h ho => exact ⟨fun _ => argTy_det hB hSo hC hT h ht, fo_sameAns hB.toBaseCore hel hfo ⟨argTy_fo hq hpk h, argTy_elemsFo hB.quantFo hB.paramFo h⟩⟩
-  | sort h =>
-    rw [(hD _ _ _ h).1]
-    exact hDd _ _ _ h
+  | sort h _ =>
+    rw [(hD _ _ _ _ h).1]
+    exact hDd _ _ _ _ h
   | @fn b ts u ks k hg hc hts hu iht ihu =>
     have hfw := hfw _ _ _ _ (.fn hg hc hts hu) ht
     have htf := ht
@@ -428,7 +427,7 @@ omit hK in
 theorem fnTy_fn_back (hK : Keeps O P plain) {plainS : Ty → Prop} (hKS : Keeps O Ps plainS)
     (hAd : ∀ t ps b e, admissible O Ps (O.lambdas Ps) t (.ClosureV ps b e) = true →
       admitted O Ps t (.ClosureV ps b e) = true)
-    (hDd : ∀ s args k, D s args k → (S.asms = false → TypeDet O Ps (.ADTType s args)) ∧
+    (hDd : ∀ b s args k, D b s args k → (S.asms = false → TypeDet O Ps (.ADTType s args)) ∧
       SameAns O Ps P N R E T0 S (.ADTType s args) k)
     {ts : List Ty} {u : Ty} {ks : List Kind} {k : Kind}
     (hA0 : S.asms = false ∨ Inox.AsmConverse.ftOf Ps = .TotalFunctions)
@@ -467,9 +466,9 @@ theorem fnTy_fn_back (hK : Keeps O P plain) {plainS : Ty → Prop} (hKS : Keeps 
 /-- **A value of the input is of the type of a parameter of functions, or of functions, of any order, where its
 encoding is of what the encoder makes of the type**, where it checks: the input admits what checks. -/
 theorem fnTy_back {plainS : Ty → Prop} (hKS : Keeps O Ps plainS)
-    (hDd : ∀ s args k, D s args k → (S.asms = false → TypeDet O Ps (.ADTType s args)) ∧
+    (hDd : ∀ b s args k, D b s args k → (S.asms = false → TypeDet O Ps (.ADTType s args)) ∧
       SameAns O Ps P N R E T0 S (.ADTType s args) k)
-    (hDb : ∀ s args k, D s args k → ∀ r r', RelE O P N R E T0 S k r r' →
+    (hDb : ∀ s args k, D true s args k → ∀ r r', RelE O P N R E T0 S k r r' →
       admissible O Ps (O.lambdas Ps) (.ADTType s args) r = true →
       O.has_type P (.Env [] []) r' (encTy N (.ADTType s args)) = true →
       O.has_type Ps (.Env [] []) r (.ADTType s args) = true)
@@ -497,8 +496,9 @@ theorem fnTy_back {plainS : Ty → Prop} (hKS : Keeps O Ps plainS)
     rw [← e] at hv ⊢
     exact arg_back hB hSo hC hT hW h ((ho hb.symm).mono fun _ h => h.imp (fun _ h => h.2) fun _ h => h.2)
       hr hv hc
-  | sort h =>
-    rw [(hD _ _ _ h).1]
+  | sort h hs =>
+    cases hs hb.symm
+    rw [(hD _ _ _ _ h).1]
     exact hDb _ _ _ h
   | @fn b ts u ks k hg hc hts hu iht ihu =>
     have hf := ht
@@ -516,7 +516,7 @@ theorem fnTy_back {plainS : Ty → Prop} (hKS : Keeps O Ps plainS)
     obtain ⟨-, h1, cg, h2⟩ := typed_closure hO hTP hv'
     have low : ∀ {b t k}, FnsTyAt S N Te (OwnedBoth O Ps P N R T0 S Te) G D b t k →
         FnsTyAt S N Te (PartsC O Ps P N R T0 S Te) G D b t k :=
-      fun h => h.mono (fun _ h => h.imp (fun _ h => h.1) fun _ h => h.1) (fun _ _ h => h) fun _ _ _ h => h
+      fun h => h.mono (fun _ h => h.imp (fun _ h => h.1) fun _ h => h.1) (fun _ _ h => h) fun _ _ _ _ h => h
     exact fnTy_fn_back hB hR hSo hF htot hFt hA hfo hq hpk hC hs hT ha hD hp hadm hel hdt hfw hK hKS hAd hDd
       (hA ⟨_, _, _, hg⟩) (hdt.imp id fun h => h _ _ _ _ (low hft) hf)
       (hpS _ _ hts (by simp only [erase, ht.1])) (low hts) (low hu) hf hkf2 (ihu ht.2 hkf.2 rfl) hr hc h1 h2 cg
@@ -545,7 +545,7 @@ end
 /-- A type of `FnsTy` of a kind of functions is one of functions, where the elements that quantifiers range over
 have none. -/
 theorem FnsTyAt.fn_inv {S : Sig} {N : Names} {Te : Nat → Ty → Prop} {ok : Ty → Prop} {G : Ty → Kind → Prop}
-    {D : Id → List Ty → Kind → Prop} {A : Id → Bool} (hq : ∀ i, S.quant i = true → foKind A (S.elemKind i) = true)
+    {D : Bool → Id → List Ty → Kind → Prop} {A : Id → Bool} (hq : ∀ i, S.quant i = true → foKind A (S.elemKind i) = true)
     {ts : List Ty} {u : Ty} {ks : List Kind} {k : Kind}
     {b : Bool} (h : FnsTyAt S N Te ok G D b (.FunctionType ts u) (.fn ks k)) :
     G (.FunctionType ts u) (.fn ks k) ∧ (S.cmpArgs ks = true → ArgTy S N Te (.TupleType ts) (.tuple ks)) ∧
