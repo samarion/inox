@@ -708,7 +708,22 @@ theorem resultsRefined_ref (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
 
 /-- **The interpretations of the encoded input are of the types of its uninterpreted functions**, under
 the oracle `varOracle`, where those of the input are and evaluation of the encoded program keeps the values
-that the semantics admits (`KeepsAdmitted`). -/
+that the semantics admits (`KeepsAdmitted`).
+
+The interpretations of uninterpreted functions with type parameters (`genInterps`) are covered only
+vacuously, since `unintInterpsCheck` keeps the coverage to entries without elements. Typing them at the
+instance types `tyAt (xs.zip tps) T` the way the others are typed, from the input's typing through
+`refTy_at`, can't be done with one check of the declared type: `refTyCheck` goes through
+`foPosTyCheck` (`posTyCheck`), which looks up `atTy (elemTy C.elems) Te (.FunctionType ts u)` in
+`C.fnKinds`, and `refBagCheck` looks up the element `i` of a bag kind in `Te`. Those are tables of
+concrete types, which an instance doesn't inherit from the declaration, and `sigOf` has entries at
+elements past `top C`, which no table lists. The declared type would also have to be unrefined, since
+the encoded input declares it without refinements, and erasing the refinements of parameters makes a
+type of functions stronger. The options were (a) instances at elements below `top C` only, in `genKeep`
+and in `sigOf`, with a check that `C.fnKinds` lists their types of functions, which leaves the calls
+at the other elements without `UnintsAt`, and (b) typing the encoded closures from the typing of the
+encoded program, which the solution's interpretations don't have, as they are typed only semantically
+(`InterpsTyped`). -/
 theorem allInterps_typed (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
     (hTWF : ∀ Q, O.TypingWF Q) (hok : C.Ok) (h : coverCheck L C R0 Re = true)
     (hi : Re.interps = allInterps C R0 Re) (hc : sigOfCheck C = true)
