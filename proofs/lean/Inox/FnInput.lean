@@ -2,6 +2,7 @@
 module
 
 public import Inox.Input
+public import Inox.KeyTypes
 public import Inox.SameAlike
 public import Inox.FnsData
 public import Inox.FnAdmit
@@ -322,7 +323,7 @@ types of functions of a coverage does so, where each of these functions has an e
 checks. -/
 theorem Coverage.admits {C : Coverage} (hC : C.Ok) {O : Oracle} {Ps P : Program}
     {R : Nat → Value → Value → Prop} {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {S : Sig}
-    (hO : O.Sound) (hT : O.Answered) (hR : O.Respects) (hne : Ps ≠ P)
+    (hO : O.Sound) (hT : O.Answered) (hR : O.Respects) (hne : Ps ≠ P) (hky : KeysOk S)
     {L : List LambdaEntry} (hT0 : ∀ i, erase (T0 i) = T0 i)
     (hfwd : ∀ t k, (t, k) ∈ C.fnKinds → erase t = t → ∀ f, O.has_type Ps (.Env [] []) f t = true →
       ∃ w f', equiv_value f w = true ∧ Encoded.Rel O P C.names R E T0 S k w f' ∧
@@ -343,7 +344,7 @@ theorem Coverage.admits {C : Coverage} (hC : C.Ok) {O : Oracle} {Ps P : Program}
     (fun t k h => (C.fnKinds_sound hC h).1) hm he (fun hks => ?_)
     (fun b w k' hb hu => litKindAt_rel (fun i hi => hlit i ⟨_, _, _, hi ▸ hm⟩)
       (h3 _ _ _ _ rfl rfl) hb hu) (hfwd _ _ hm he)
-  have := argTy_resolved hO1 hT0 hTy (hc hks)
+  have := argTy_resolved hO1 hT0 (hky.at hO1 C.names T0) hTy (hc hks)
   rw [hO1.resolve] at this
   simp only [erase, Ty.FunctionType.injEq] at this he
   rwa [he.1] at this
