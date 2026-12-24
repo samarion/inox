@@ -513,13 +513,25 @@ def elemFnOf (S : TySig) (q : Id → Bool) (tp : Bool) (Γ : List (Id × Ty)) (e
 def keyFnOf (S : TySig) (q : Id → Bool) (tp : Bool) (Γ : List (Id × Ty)) (e : Expr) : Option Bool :=
   (keyTy (tyOfE S 1000 Γ e)).map (hasFn S.ctors true q tp 100 [])
 
+/-- Whether `e` is a constructor at fields whose values contain no functions, as `fn` says: its value
+is equal to that of the same constructor at equal fields only, and the values of the other
+constructors, whatever they contain, differ from it. -/
+def plainCtor (fn : Expr → Option Bool) (e : Expr) : Bool :=
+  match e with
+  | .ADT _ _ args => args.all fun a => fn a == some false
+  | _ => false
+
 /-- The comparisons of `e` that the semantics can't make as Inox does, which the reader refuses:
 the Boolean equalities, memberships and inclusions (those that `propify` doesn't make extensional)
 whose operands contain functions or values of the quotients of `q`, or whose types aren't known,
 and the operations on sets, bags and maps that compare elements or keys that may contain them,
 which the semantics compares with `value_eq`, stuck on them. `cmp` are the functions with type parameters that compare values
 of their type parameters, whose calls at types with functions are such comparisons too. With `tp`,
-type parameters are taken to contain functions, which tells whether `e` compares their values. -/
+type parameters are taken to contain functions, which tells whether `e` compares their values.
+Sets are built of elements with functions without comparing them (`set_insert`), so that
+insertions, unions and literals of sets are none of these comparisons unless their elements may be
+values of the quotients of `q`, and an equality with a constructor whose fields have no functions
+(`plainCtor`) compares the constructors first. -/
 def gaps (S : TySig) (q : Id → Bool) (cmp : List Id) (tp : Bool) : Nat → List (Id × Ty) → Expr → List Expr
   | 0, _, _ => []
   | n + 1, Γ, e =>
@@ -527,13 +539,19 @@ def gaps (S : TySig) (q : Id → Bool) (cmp : List Id) (tp : Bool) : Nat → Lis
     let fn := fnOf S q tp Γ
     let elem := elemFnOf S q tp Γ
     let key := keyFnOf S q tp Γ
+    -- the values of the quotients of `q`, which `set_insert` compares
+    let qOf := fun e => (tyOfE S 1000 Γ e).map (hasFn S.ctors false q tp 100 [])
+    let elemQ := fun e => (elemTy (tyOfE S 1000 Γ e)).map (hasFn S.ctors false q tp 100 [])
     let here : Bool := match e with
-      | .Equals a b => (fn a).isNone && (fn b).isNone || fn a == some true || fn b == some true
+      | .Equals a b => ((fn a).isNone && (fn b).isNone || fn a == some true || fn b == some true) &&
+        !plainCtor fn a && !plainCtor fn b
       | .ElementOfSet a s => bad (fn a <|> elem s)
-      | .SubsetOf a b | .SetUnion a b | .SetIntersection a b | .SetDifference a b
+      | .SubsetOf a b | .SetIntersection a b | .SetDifference a b
       | .BagUnion a b | .BagIntersection a b | .BagDifference a b => bad (elem a <|> elem b)
-      | .SetAdd s x | .BagAdd s x | .MultiplicityInBag x s => bad (elem s <|> fn x)
-      | .FiniteSet es T => es.length ≥ 2 && hasFn S.ctors true q tp 100 [] T
+      | .SetUnion a b => bad (elemQ a <|> elemQ b)
+      | .SetAdd s x => bad (elemQ s <|> qOf x)
+      | .BagAdd s x | .MultiplicityInBag x s => bad (elem s <|> fn x)
+      | .FiniteSet es T => es.length ≥ 2 && hasFn S.ctors false q tp 100 [] T
       | .FiniteBag ps T => ps.length ≥ 2 && hasFn S.ctors true q tp 100 [] T
       | .FiniteMap ps _ K _ => ps.length ≥ 2 && hasFn S.ctors true q tp 100 [] K
       | .MapApply m k | .MapUpdated m k _ => bad (key m <|> fn k)

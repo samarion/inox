@@ -118,6 +118,13 @@ asked is not proved.
   classes with their laws. An input without quotients satisfies it. Next to
   quotients, the theorem concludes about the function values that don't tell the
   members of a class apart (`InputRead.CongruentValues`).
+- **Comparisons of functions under intensional equality.** The semantics
+  compares functions extensionally, or not at all. An input that compares values
+  with functions where `function-equality` is `intensional`, that compares
+  elements or keys with functions in bags, maps, intersections or differences,
+  that compares values of quotients whose equivalences are propositions in
+  operations on sets, or that compares values whose types the reader can't infer,
+  is refused (`Inox.PropRead.gaps`).
 - **Cycles of `Enables` rules through a value.** Steps that depend on each other are
   introduced together, as the least model of their definitions
   ([`Inox/Rules/Blocks.lean`](../Inox/Rules/Blocks.lean)), where each of them defines a Boolean
