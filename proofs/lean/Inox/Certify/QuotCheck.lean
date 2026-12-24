@@ -342,7 +342,7 @@ theorem no_input_solution_quotients [ByResults] (off : ¬ByResults.on) (hful : B
     {V : OfCalls (SmtTerm × SmtTerm)}
     (hX : ClausesHold R r L (quotClasses R r L Q es) (nestClasses R r L Q es) (quotBuilts R r L Q es)
       (partVars R L es) X V) (h : quotCheck R r L Q es X V = true)
-    (hA : HasQuotients R.program → R.QuotientsOk O) (hRsp : O.Respects)
+    (hA : HasQuotients R.program → R.QuotientsOk O) (hD : Inox.BagInput.InterpsDeclared R) (hRsp : O.Respects)
     [KeepsAdmitted O R.program] :
     ∀ vs, (HasQuotients R.program → ∀ v ∈ vs, R.Congruent O v) → ¬ InputSolution O R vs := by
   intro vs hI hS
@@ -357,7 +357,7 @@ theorem no_input_solution_quotients [ByResults] (off : ¬ByResults.on) (hful : B
     simp only [Bool.and_eq_true] at hl
     simpa [hQ] using hl.1.2.1
   obtain ⟨vs', H, h1, h2, h3, h4⟩ := quot_model_checked off hful hO hRsp hty (hTW _) (hTW _) hsrc hQ hq hfo hEC (fun _ h => (Bool.or_eq_true _ _).mp h) hft hqt
-    rfl hA (fun _ => hRsp) hS hI ownClass_part
+    rfl hA hD (fun _ => hRsp) hS hI ownClass_part
     (ownClass_some hO (hTW _) (hTW _) hqt hh)
     (invsHold_of_check hO (hTW _) hQ hqt hh hinv)
     (quotPairs_up hO (hTW _) (hTW _) hsrc hqt (matchOk_of_firstOrder hfo))
@@ -598,7 +598,8 @@ theorem quotLamTab_interps : quotLamTab { R with interps := is } r L es = quotLa
       funext Γ xs
       simp only [quotDivLams, sig_interps]
       rfl
-    simp only [quotBodyOk, sig_interps, hd, clsDisp_interps]
+    have hdt : L.dTy { R with interps := is } = L.dTy R := rfl
+    simp only [quotBodyOk, sig_interps, hd, clsDisp_interps, hdt]
   have h2 : quotLamOk { R with interps := is } r L es = quotLamOk R r L es := by
     funext e
     simp only [quotLamOk, h1, ctx_interps]

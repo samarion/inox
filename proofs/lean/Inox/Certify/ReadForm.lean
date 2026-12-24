@@ -71,9 +71,9 @@ theorem quotientsAssumed_kinds {O : Oracle} {R : InputRead} {sigs reading}
   dsimp only at h ⊢
   intro hq
   have ⟨h, h'⟩ := h hq
-  refine ⟨⟨h.quots, h.decided, h.lams, h.lamReads, h.resCoded, h.builts⟩, fun hn => ?_⟩
+  refine ⟨⟨h.quots, h.decided, h.lams, h.lamReads, h.builts⟩, fun hn => ?_⟩
   have h := h' ((@negCheck_kinds ⟨false, []⟩ R sigs reading).symm.trans hn)
   rw [@negated_kinds ⟨false, []⟩]
-  exact ⟨h.quots, h.decided, h.lams, h.lamReads, h.resCoded, h.builts⟩
+  exact ⟨h.quots, h.decided, h.lams, h.lamReads, h.builts⟩
 
 end Inox.Joined
