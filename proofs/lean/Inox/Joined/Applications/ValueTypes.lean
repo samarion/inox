@@ -710,7 +710,7 @@ theorem awit_clo {O : Oracle} (hO : O.Sound) {Q : Program} (hTW : O.TypingWF Q) 
 theorem awit_fnTcv {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program]
     (hTW : O.TypingWF R.program) (hR : ByResults.on → ResultsOk O R.program) {ek : Ty → Option LK}
     {v : Value} {T : Ty} (hs : FnShape T)
-    (hT : ByResults.on → T = erase T ∧ toldTy true true R.ctors R.sorts (erase T) = true)
+    (hT : ByResults.on → T = erase T ∧ toldTy ByResults.looses true true R.ctors R.sorts (erase T) = true)
     (h : AWitV O R.program ek v T) : CVal O R.program (erase T) v := by
   have ha : isArrow T = true := by rcases hs with ⟨_, _, rfl⟩ | ⟨_, _, rfl⟩ <;> rfl
   have key : ∀ vars, O.has_type R.program (.Env [] vars) v T = true → CVal O R.program (erase T) v :=

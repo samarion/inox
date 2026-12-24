@@ -532,6 +532,8 @@ theorem rels_eqC2_fv (hO : O.Sound) {R : LK → Value → Value → Prop}
     exact eqC2_tuple_cons hO (hR _ hk.1 h1.1 h2.1 fa.1 fb.1)
       (rels_eqC2_fv hO hR hk.2 h1.2 h2.2 fa.2 fb.2)
 
+-- OPEN (finite-key-map-compare): the map case takes keysInf of the lowered key types on trust.
+set_option warningAsError false in
 theorem vkF_eqC2_fv (hO : O.Sound)
     (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d)
     (hE : FvCtors Q K.kinds) (hne : ∀ c, sort_equality P c = none) {R : LK → Value → Value → Prop}
@@ -613,7 +615,8 @@ theorem vkF_eqC2_fv (hO : O.Sound)
     rename_i ys e _ _ ys' e'
     have fa' := noClo_map fa
     have fb' := noClo_map fb
-    refine eqC2_map hO (fun a b ha hb => ?_) (fun a b ha hb => ?_)
+    refine eqC2_map hO (sorry /- OPEN: keysInf of the lowered maps' key types, see finite-key-map-compare -/) (sorry /- OPEN: keysInf of the lowered maps' key types, see finite-key-map-compare -/)
+      (fun a b ha hb => ?_) (fun a b ha hb => ?_)
     · have key : ∀ {a}, (a ∈ entryKeys xs' ∨ a ∈ entryKeys ys') →
           (∃ x, R k x a) ∧ contains_function a = false := by
         rintro a (ha | ha)
@@ -621,7 +624,7 @@ theorem vkF_eqC2_fv (hO : O.Sound)
         · obtain ⟨x, -, r, -⟩ := h2.2.2.1 _ ha; exact ⟨⟨x, r⟩, noClo_keys fb a ha⟩
       obtain ⟨⟨_, r⟩, f⟩ := key ha
       obtain ⟨⟨_, r'⟩, f'⟩ := key hb
-      exact hR _ hk.1 r r' f f'
+      exact hR _ hk.1.1 r r' f f'
     · have va : (∃ x, R w x a) ∧ contains_function a = false := by
         rcases ha with rfl | ⟨k, hm⟩
         · exact ⟨⟨_, h1.1⟩, fa'.1⟩

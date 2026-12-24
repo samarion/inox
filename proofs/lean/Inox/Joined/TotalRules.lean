@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
+public import Inox.CallTables
 public import Inox.Uniq
 public import Inox.Joined.FreeCalls
 public import Inox.Joined.Structural
@@ -43,7 +44,7 @@ open Inox.Semantics Inox.Bridge Inox.Lowered Logos
 open Eo SmtEval Smtm Inox.Fresh Inox.Extend
 open Inox.TypedTerms
 open Inox.Rules (FnDef DefOk eqDef defOk_eqDef guardOf guardOf_sound defConds called_of_defConds clauseCalls
-  RespOk respFns respFns_ok)
+  RespOk respFns respFns_ok callTab defCondsT defCondsT_eq)
 
 /-- `defEq`, among the equations `es`, where `D` are the datatypes of the query: read once for all
 calls. -/
@@ -98,24 +99,25 @@ def defCalls (r : TermSteps) (V : ValSig) (J : List (SmtTerm × SmtTerm)) (Rs : 
       else none
     | none => none
 
-/-- `defCalls`, which reads the signatures of the equations once for all calls. -/
+/-- `defCalls`, which reads the signatures of the equations and the calls of `J` once for all calls. -/
 def defCallsOnce (r : TermSteps) (V : ValSig) (J : List (SmtTerm × SmtTerm)) (Rs : List Id)
     (C : List SmtTerm) : List (SmtTerm × SmtTerm) :=
   let D := dataOf r
   let S := sigsR r
   let T := defTab (funEqs r) D
+  let Tb := callTab J
   C.filterMap fun c => match defEqT T c with
     | some e =>
       if !e.answered && decide (spine (smtHead c) (smtArgs c) = c) && paramsB e.params (smtArgs c) then
         (valArgs V.vals ((sigOf e).params.map Prod.snd) (smtArgs c)).bind fun A =>
-          let G := A ++ defConds D S J Rs e (smtArgs c)
+          let G := A ++ defCondsT D S Tb Rs e (smtArgs c)
           if G.contains (.Boolean true) then none else some (guardOf G, c)
       else none
     | none => none
 
 @[csimp] theorem defCalls_eq_once : @defCalls = @defCallsOnce := by
   funext r V J Rs C
-  simp only [defCalls, defCallsOnce, defEqT_eq]
+  simp only [defCalls, defCallsOnce, defEqT_eq, defCondsT_eq]
 
 /-- The applications in the body of the function of the equations `es` that `c` calls, with its
 assumptions, at the arguments of `c`, where `D` are the datatypes of the query. -/
@@ -254,18 +256,33 @@ theorem mem_weakestIn {q : SmtTerm × SmtTerm} : ∀ {A K : List (List SmtTerm �
       · obtain ⟨p', hp, he⟩ := mem_weakestIn h
         exact ⟨p', List.mem_cons_of_mem _ hp, he⟩
 
+/-- The nodes that are left of `n` after those of the term `t`, if there are that many. -/
+def roomAfter : SmtTerm → Nat → Option Nat
+  | _, 0 => none
+  | .and a b, n + 1 | .or a b, n + 1 | .imp a b, n + 1 | .eq a b, n + 1 | .Apply a b, n + 1
+  | .plus a b, n + 1 | .neg a b, n + 1 | .mult a b, n + 1 | .lt a b, n + 1 | .leq a b, n + 1
+  | .gt a b, n + 1 | .geq a b, n + 1 => (roomAfter a n).bind (roomAfter b)
+  | .not a, n + 1 => roomAfter a n
+  | .ite c a b, n + 1 => ((roomAfter c n).bind (roomAfter a)).bind (roomAfter b)
+  | _, n + 1 => some n
+
+/-- The nodes that the guard of a call may have (`weakest`). -/
+def guardRoom : Nat := 20000
+
 /-- The calls of `A` that have values under weaker guards than in `K` and than the others of `A`: a
 call that has a value under a guard has one under each guard with more conjuncts, so that these say
-nothing more. -/
+nothing more. Guards that are too large (`guardRoom`) are left out: with each further iteration of
+`totalIter`, that of a call has those of the calls of the function's body in it, at arguments with the
+bindings of the body in place. -/
 def weakest (K A : List (SmtTerm × SmtTerm)) : List (SmtTerm × SmtTerm) :=
   let lits := fun (q : SmtTerm × SmtTerm) => (Inox.Rules.conjuncts q.1, q)
-  weakestIn (K.map lits) ((A.map lits).mergeSort fun p q => p.1.length ≤ q.1.length)
+  weakestIn (K.map lits) (((A.filter fun q => (roomAfter q.1 guardRoom).isSome).map lits).mergeSort fun p q => p.1.length ≤ q.1.length)
 
 theorem mem_weakest {K A : List (SmtTerm × SmtTerm)} {q : SmtTerm × SmtTerm} (h : q ∈ weakest K A) :
     q ∈ A := by
   obtain ⟨p, hp, rfl⟩ := mem_weakestIn h
   obtain ⟨q, hq, rfl⟩ := List.mem_map.mp (List.mem_mergeSort.mp hp)
-  exact hq
+  exact List.mem_of_mem_filter hq
 
 /-- `totalCands`, which reads the equations of the query once for all calls. -/
 def totalCandsOnce (R : InputRead) (r : TermSteps) (L : Link) : List SmtTerm :=
@@ -358,7 +375,7 @@ def totalK [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (ls : List TRe
     (C.filter (appCallIn R L D S))
     (C.filter fun c => (defEqIn es D c).isSome) (C.filter fun c => (freeOf fs D c).isSome) ls J 8
     (modelCalls R r L (linkVals R r L J) C)
-  K ++ (builtRuns D S ds (defCallIn ds D) 16 (J ++ K)).filter fun q => !(J ++ K).contains q
+  K ++ (builtRuns D S ds (defCallIn ds D) 16 (J ++ K)).withoutP (J ++ K)
 
 /-- `totalK`, which reads the equations of the query once for all calls. -/
 def totalKOnce [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (ls : List TRef) (J : List (SmtTerm × SmtTerm)) :
@@ -374,7 +391,7 @@ def totalKOnce [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (ls : List
     (C.filter (appCallIn R L D S))
     (C.filter fun c => (defEqT T c).isSome) (C.filter fun c => (freeOf fs D c).isSome) ls J 8
     (modelCalls R r L (linkVals R r L J) C)
-  K ++ (builtRuns D S ds (defCallIn ds D) 16 (J ++ K)).filter fun q => !(J ++ K).contains q
+  K ++ (builtRuns D S ds (defCallIn ds D) 16 (J ++ K)).withoutP (J ++ K)
 
 @[csimp] theorem totalK_eq_once : @totalK = @totalKOnce := by
   funext _ R r L ls J
@@ -389,19 +406,37 @@ def defClauses (r : TermSteps) (J : List (SmtTerm × SmtTerm)) : List SmtTerm :=
   J.uniqP.filterMap fun (g, c) => (defBodyIn es D c).bind fun b =>
     if guardedEq0 qs J g c b then some (.imp g (.eq c b)) else none
 
+/-- What `guardedEq0` asks of a guard `g` and a call `lhs` of `J`, where `qs` has the equations with
+the functions that they are of, and `m` the sorts of the guards: only the equations of the function of
+the call are read. -/
+def eqOfCall (m : BoolTab) (qs : List (SmtTerm × Equation)) (g lhs rhs : SmtTerm) : Bool :=
+  m.isBool g &&
+    let h := smtHead lhs
+    qs.any fun q => decide (q.1 = h) && eqInstB q.2 (.eq lhs rhs) (smtArgs lhs)
+
+theorem eqOfCall_eq (qs : List Equation) {J : List (SmtTerm × SmtTerm)} {g lhs : SmtTerm}
+    (h : (g, lhs) ∈ J) (gs : List SmtTerm) (rhs : SmtTerm) :
+    eqOfCall (boolTab gs) (qs.map fun e => (smtHead (lhsOf e), e)) g lhs rhs = guardedEq0 qs J g lhs rhs := by
+  have hc : J.contains (g, lhs) = true := List.contains_iff_mem.mpr h
+  simp only [eqOfCall, boolTab_isBool, guardedEq0, hc, Bool.true_and, List.any_map, Function.comp_def, Bool.and_comm]
+
 /-- `defClauses`, which reads the datatypes and the equations of the query once for all calls. -/
 def defClausesOnce (r : TermSteps) (J : List (SmtTerm × SmtTerm)) : List SmtTerm :=
-  let qs := (Inox.Rules.pathsI r).eqs
+  let qs := (Inox.Rules.pathsI r).eqs.map fun e => (smtHead (lhsOf e), e)
   let T := defTab (funEqs r) (dataOf r)
+  let m := boolTab (J.map Prod.fst)
   J.uniqP.filterMap fun (g, c) =>
     ((defEqT T c).bind fun e => match __eo_to_smt e.term with
       | .eq _ rhs => some (substSmt (bindParams e.params (smtArgs c)) rhs)
       | _ => none).bind fun b =>
-      if guardedEq0 qs J g c b then some (.imp g (.eq c b)) else none
+      if eqOfCall m qs g c b then some (.imp g (.eq c b)) else none
 
 @[csimp] theorem defClauses_eq_once : @defClauses = @defClausesOnce := by
   funext r J
   simp only [defClauses, defClausesOnce, defEqT_eq, defBodyIn]
+  refine List.filterMap_congr fun q hq => ?_
+  have hq : (q.1, q.2) ∈ J := List.mem_eraseDups.mp hq
+  simp only [eqOfCall_eq _ hq _]
 
 /-- The clauses `C` that conclude an equation, `g ⇒ x = y`, for the other side of an equation of `B` of
 `y`, `z = y` or `y = z`: the name that the steps give to the body of a call. -/
@@ -671,7 +706,7 @@ theorem callResp_ok [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hD : DataOk (d
     (defOk_callDefs hF hS hE hFr)
 
 /-- The calls of `totalK` have values where their guards hold. -/
-theorem inv_totalK [G.Reads] [G.Unfolds] [ByResults] [PerLink O R L] (hO : O.Sound) (hRsp : O.Respects) [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program)
+theorem inv_totalK [G.Reads] [G.Unfolds] [ByResults] [PerLink O R L] (hO : O.Sound) (hRsp : O.Respects) [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program)
     (hty : LogosTyping) (hsrc : sourceCheck r = true)
     (hKi : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' →
       (L.sig R).cmap d tps' = some c' → c = d)

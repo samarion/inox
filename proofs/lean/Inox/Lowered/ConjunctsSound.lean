@@ -138,7 +138,7 @@ the query over the sorts of Logos that `M` pairs with them, whose body is lowere
 holds with enough fuel. -/
 def DataTruthSound (Gs : Graph) (S : LSig) (M : List (Id × List Ty × Id)) (Γ : Id → Option (Expr × LK))
     (O : Oracle) (Ps : Program) (env : Env) (G : Graph) (P : Program) (env' : Env) : Prop :=
-  ∀ qs b qs' ks b', DataPs S.wraps S.qfn M S.instOf qs qs' ks →
+  S.loose = false → ∀ qs b qs' ks b', S.quants = true → DataPs S.wraps S.qfn M S.instOf qs qs' ks →
     Lowers S (forallsCtx Γ (param_ids qs) (param_ids qs') ks) b b' (propK b) →
     ∀ fuel, ftruth Gs O Ps fuel env (.Forall qs b) = .Ok true →
       ∃ m : Int, ∀ f : Int, m ≤ f → ftruth G O P f env' (.Forall qs' b') = .Ok true
@@ -359,7 +359,10 @@ theorem lowerForall_lowers {n : Nat} {Γ : Id → Option (Expr × LK)} {ps : Lis
   split at h
   · next ks hks =>
     obtain ⟨b', hb', rfl⟩ := Option.map_eq_some_iff.mp h
-    exact .forallQ (primKs_spec hks) (atK_lowers (fun _ _ h => lower_lowers n h) hb')
+    split at hks
+    · cases hks
+    next hl =>
+    exact .forallQ (Bool.eq_false_iff.mpr hl) (quantKs_spec hks).1 (quantKs_spec hks).2 (atK_lowers (fun _ _ h => lower_lowers n h) hb')
   · cases h
 
 private theorem lowerBool_true {n : Nat} {Γ : Id → Option (Expr × LK)} {env env' : Env}
@@ -449,10 +452,12 @@ theorem lowerPropPos_true (hO : O.Sound) {n : Nat} {Γ : Id → Option (Expr × 
           (hCS.1 _ _ (lowerForall_lowers hq) (by simp [Inox.FMono.propForm]) fuel he)
       · unfold lowerForallD at hq
         split at hq
-        · split at hq
+        · next hbq =>
+          have hSL := (Bool.not_eq_true' _).mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp hbq).1).2
+          split at hq
           · next ps' ks hdp =>
             obtain ⟨b', hb', rfl⟩ := Option.map_eq_some_iff.mp hq
-            exact assumeQ_true hO (hDS qs b ps' ks b' (dataParams_spec hdp).1
+            exact assumeQ_true hO (hDS hSL qs b ps' ks b' ((Bool.and_eq_true _ _).mp hbq).2 (dataParams_spec hdp).1
               (atK_lowers (fun _ _ h => lower_lowers n h) hb') fuel he)
           · cases hq
         · cases hq
@@ -562,10 +567,12 @@ theorem lowerHolds_true (hO : O.Sound) {n : Nat} {Γ : Id → Option (Expr × LK
           (hCS.1 _ _ (lowerForall_lowers hq) (by simp [Inox.FMono.propForm]) fuel he)
       · unfold lowerForallD at hq
         split at hq
-        · split at hq
+        · next hbq =>
+          have hSL := (Bool.not_eq_true' _).mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp hbq).1).2
+          split at hq
           · next ps' ks hdp =>
             obtain ⟨b', hb', rfl⟩ := Option.map_eq_some_iff.mp hq
-            exact assumeQ_true hO (hDS qs b ps' ks b' (dataParams_spec hdp).1
+            exact assumeQ_true hO (hDS hSL qs b ps' ks b' ((Bool.and_eq_true _ _).mp hbq).2 (dataParams_spec hdp).1
               (atK_lowers (fun _ _ h => lower_lowers n h) hb') fuel he)
           · cases hq
         · cases hq
@@ -787,10 +794,12 @@ theorem lowerHoldsEx_true (hO : O.Sound) {n : Nat} {Γ : Id → Option (Expr × 
           (hCS.1 _ _ (lowerForall_lowers hq) (by simp [Inox.FMono.propForm]) fuel he)
       · unfold lowerForallD at hq
         split at hq
-        · split at hq
+        · next hbq =>
+          have hSL := (Bool.not_eq_true' _).mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp hbq).1).2
+          split at hq
           · next ps' ks hdp =>
             obtain ⟨b', hb', rfl⟩ := Option.map_eq_some_iff.mp hq
-            exact assumeQ_true hO (hDS qs b ps' ks b' (dataParams_spec hdp).1
+            exact assumeQ_true hO (hDS hSL qs b ps' ks b' ((Bool.and_eq_true _ _).mp hbq).2 (dataParams_spec hdp).1
               (atK_lowers (fun _ _ h => lower_lowers n h) hb') fuel he)
           · cases hq
         · cases hq

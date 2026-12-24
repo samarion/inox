@@ -619,7 +619,7 @@ equivalence, alike in both programs (`hqs`). The typing at the encodings of the 
 quantifiers may range over is then determined. -/
 theorem base_exists_fixed (hO : O.Sound) (hT : O.Answered) (hN : N.Distinct) (hP : HasBags N P)
     (hS : HasSort N inv bi P) (hW : HasWrap N eq P) (hot : OnlyTrees N P) (how : OnlyWrap N P)
-    (hQ : HasEquals N eq b1 b2 P) (h12 : b1 ≠ b2) (hSo : S.Ok)
+    (hQ : HasEquals N eq b1 b2 P) (h12 : b1 ≠ b2) (hCK : CountsKept N Ps P) (hSo : S.Ok)
     (hC : Inox.CallPred.Same S.calls Ps P) {κ : Nat → Kind}
     (hqF : ∀ s, S.eqs s ≠ none → Fo S (.adt s))
     (hqs : ∀ n, QuotEqs O Ps P S (Rel O P N (stage O Ps P N T0 S κ n) (fun _ => veq O Ps) T0 S))
@@ -636,6 +636,7 @@ theorem base_exists_fixed (hO : O.Sound) (hT : O.Answered) (hN : N.Distinct) (hP
     (hpf : elemsFo S.foElem S.paramKind = true)
     (hf : ∀ i, S.foElem i = true → S.flatElem i = true → Nb S (κ i))
     (hfe : (∃ ks, S.cmpArgs ks = true) → (ComparesFns Ps ↔ ComparesFns P))
+    (het : S.elemTys T0)
     (closed : ∀ i, O.resolve [] (T0 i) = T0 i)
     (erased : ∀ i, erase (T0 i) = T0 i) (noBag : ∀ i, noBag N (T0 i) = true)
     {oks : Id → Bool} (hoS : PlainSorts O Ps oks) (hoP : PlainSorts O P oks)
@@ -651,13 +652,18 @@ theorem base_exists_fixed (hO : O.Sound) (hT : O.Answered) (hN : N.Distinct) (hP
           (bind_types tps args []) (bind_types tps (encTys N args) []))
     (hq : ∀ i, S.quant i = true → ElemOf S N oks F T0 κ (T0 i) (κ i) ∧
       (S.elemKind i = .elem i → inhKind (κ i) = true))
-    (hr : ∀ Te Γ k x p p', ¬ S.refine Te Γ k x p p') :
+    (hr : ∀ Te Γ k x p p', ¬ S.refine Te Γ k x p p')
+    (hd : ∀ d, S.drop = some d → ∃ walk, ∀ T, S.dropTys T = true → HasDrop N walk d (innerOf N d S.dropTys T) T P ∧
+      closedTy T = true ∧ erase T = T)
+    (hdk : ∀ d, S.drop = some d → ∀ i, S.foElem i = true → ∀ A, innerOf N d S.dropTys (encTy N (T0 i)) = some (d, A) →
+      ∃ j, S.elemKind i = .bag j ∧ encTy N (T0 j) = A)
+    (hef : ∀ f, S.erased f = true → ErasedFn O Ps P (elems O Ps P N T0 S κ) (fun _ => veq O Ps) S f) :
     Base O Ps P N (elems O Ps P N T0 S κ) (fun _ => veq O Ps) T0 S inv bi eq b1 b2 ∧
       ∀ T k, ElemOf S N oks F T0 κ T k → erase T = T → Inox.Encoded.noBag N T = true →
         ∀ n, Fixed O P (encTy N T) n := by
   have wS := Inox.CallPred.pred_wf (O := O) hC.1 (invCalls hSo sS)
   have wP := Inox.CallPred.pred_wf (O := O) hC.2 (invCalls hSo sP)
-  have ok := stage_ok (T0 := T0) hO hN hP hW hQ h12 cS cP pS pP hqs hA hfo hpk hf
+  have ok := stage_ok (T0 := T0) hO hN hP hW hQ h12 hCK cS cP pS pP hqs hA hfo hpk hf
   have up : ∀ n m i v v', n ≤ m → stage O Ps P N T0 S κ n i v v' →
       stage O Ps P N T0 S κ m i v v' := by
     intro n m i v v' h
@@ -699,10 +705,10 @@ theorem base_exists_fixed (hO : O.Sound) (hT : O.Answered) (hN : N.Distinct) (hP
   have core : BaseCore O Ps P N (elems O Ps P N T0 S κ) (fun _ => veq O Ps) T0 S inv bi eq b1
       b2 := {
     sound := hO, typing := hT, names := hN, bags := hP, sort := hS, wrap := hW
-    onlyTrees := hot, onlyWrap := how, equals := hQ, h12 := h12
+    onlyTrees := hot, onlyWrap := how, equals := hQ, h12 := h12, counts := hCK
     ctorS := cS, ctor := cP, pctorS := pS, merge := hm, pctor := pP
     erased := erased, noBag := noBag
-    closed := closed, funEq := hfe
+    closed := closed, funEq := hfe, elemTys := het
     ext := fun i hi a a' b b' ha hb => let ⟨n, h1, h2⟩ := two ha hb; same n i hi a a' b b' h1 h2
     same := fun i hi a a' b b' ha hb => let ⟨n, h1, h2⟩ := two ha hb; (sst n i hi a a' b b' h1 h2).2
     sameS := fun i hi a b ⟨_, ha⟩ ⟨_, hb⟩ d hd =>
@@ -746,6 +752,9 @@ theorem base_exists_fixed (hO : O.Sound) (hT : O.Answered) (hN : N.Distinct) (hP
     (⟨m1.fixed hO fun v hv => (alike h he hn n).wfS [] v hv,
       m2.fixed hO fun v hv => (alike h he hn n).wfP [] v hv⟩ : Fixed O Ps T n ∧ Fixed O P (encTy N T) n)
   refine ⟨{ core with
+    drop := hd
+    erasedFns := hef
+    dropKey := hdk
     refined := fun _ _ _ _ _ _ h => (hr _ _ _ _ _ _ h).elim
     typed := fun i hi =>
       let h := fixed (hq i hi).1 (erased i) (noBag i)
@@ -767,7 +776,7 @@ the programs. The elements `i` are of the kind `κ i`, without functions, and th
 equality are as `base_exists_fixed` assumes them. -/
 theorem base_exists (hO : O.Sound) (hT : O.Answered) (hN : N.Distinct) (hP : HasBags N P)
     (hS : HasSort N inv bi P) (hW : HasWrap N eq P) (hot : OnlyTrees N P) (how : OnlyWrap N P)
-    (hQ : HasEquals N eq b1 b2 P) (h12 : b1 ≠ b2) (hSo : S.Ok)
+    (hQ : HasEquals N eq b1 b2 P) (h12 : b1 ≠ b2) (hCK : CountsKept N Ps P) (hSo : S.Ok)
     (hC : Inox.CallPred.Same S.calls Ps P) {κ : Nat → Kind}
     (hqF : ∀ s, S.eqs s ≠ none → Fo S (.adt s))
     (hqs : ∀ n, QuotEqs O Ps P S (Rel O P N (stage O Ps P N T0 S κ n) (fun _ => veq O Ps) T0 S))
@@ -784,6 +793,7 @@ theorem base_exists (hO : O.Sound) (hT : O.Answered) (hN : N.Distinct) (hP : Has
     (hpf : elemsFo S.foElem S.paramKind = true)
     (hf : ∀ i, S.foElem i = true → S.flatElem i = true → Nb S (κ i))
     (hfe : (∃ ks, S.cmpArgs ks = true) → (ComparesFns Ps ↔ ComparesFns P))
+    (het : S.elemTys T0)
     (closed : ∀ i, O.resolve [] (T0 i) = T0 i)
     (erased : ∀ i, erase (T0 i) = T0 i) (noBag : ∀ i, noBag N (T0 i) = true)
     {oks : Id → Bool} (hoS : PlainSorts O Ps oks) (hoP : PlainSorts O P oks)
@@ -799,9 +809,14 @@ theorem base_exists (hO : O.Sound) (hT : O.Answered) (hN : N.Distinct) (hP : Has
           (bind_types tps args []) (bind_types tps (encTys N args) []))
     (hq : ∀ i, S.quant i = true → ElemOf S N oks F T0 κ (T0 i) (κ i) ∧
       (S.elemKind i = .elem i → inhKind (κ i) = true))
-    (hr : ∀ Te Γ k x p p', ¬ S.refine Te Γ k x p p') :
+    (hr : ∀ Te Γ k x p p', ¬ S.refine Te Γ k x p p')
+    (hd : ∀ d, S.drop = some d → ∃ walk, ∀ T, S.dropTys T = true → HasDrop N walk d (innerOf N d S.dropTys T) T P ∧
+      closedTy T = true ∧ erase T = T)
+    (hdk : ∀ d, S.drop = some d → ∀ i, S.foElem i = true → ∀ A, innerOf N d S.dropTys (encTy N (T0 i)) = some (d, A) →
+      ∃ j, S.elemKind i = .bag j ∧ encTy N (T0 j) = A)
+    (hef : ∀ f, S.erased f = true → ErasedFn O Ps P (elems O Ps P N T0 S κ) (fun _ => veq O Ps) S f) :
     Base O Ps P N (elems O Ps P N T0 S κ) (fun _ => veq O Ps) T0 S inv bi eq b1 b2 :=
-  (base_exists_fixed hO hT hN hP hS hW hot how hQ h12 hSo hC hqF hqs cS cP pS pP hm sS sP hκ hA hfo hpk hqf hpf hf hfe closed erased noBag hoS hoP hF hm' hI hp hq hr).1
+  (base_exists_fixed hO hT hN hP hS hW hot how hQ h12 hCK hSo hC hqF hqs cS cP pS pP hm sS sP hκ hA hfo hpk hqf hpf hf hfe het closed erased noBag hoS hoP hF hm' hI hp hq hr hd hdk hef).1
 
 end
 

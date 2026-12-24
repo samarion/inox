@@ -210,7 +210,7 @@ theorem LamsCert.subst_of_check
   have hc := List.all_eq_true.1 hp _ hm
   have hpc := List.all_eq_true.1 hlq _ hm
   simp only [lamPolyCheck, Bool.and_eq_true, List.isEmpty_iff] at hpc
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hsub, -⟩, htc0⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩ := hpc
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hsub, -⟩, htc0⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩ := hpc
   have htc := htc0
   simp only [lamTypedCheck, List.all_cons, List.all_nil, Bool.and_true, Bool.and_eq_true, hsub] at htc
   obtain ⟨-, htc⟩ := htc

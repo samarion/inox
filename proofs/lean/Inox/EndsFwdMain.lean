@@ -130,6 +130,10 @@ theorem stuck_fwd (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
   | assume hp hb ihp ihb => intro hcl; subst hcl; exact ⟨C.assume hp hb (ihp rfl).1 (ihb rfl).1, by intro _ _ h; cases h⟩
   | mapMerge hS hl ht hm ha hb ihm iha ihb => intro hcl; subst hcl; exact ⟨C.mapMerge hS hl ht hm ha hb (ihm rfl).1 (iha rfl).1 (ihb rfl).1, by intro _ _ h; cases h⟩
   | mapMergeOp hm ha hb ihm iha ihb => intro hcl; subst hcl; exact ⟨C.mapMergeOp hm ha hb (ihm rfl).1 (iha rfl).1 (ihb rfl).1, by intro _ _ h; cases h⟩
+  | drop _ _ _ _ _ ih =>
+    intro hcl; subst hcl
+    exact ⟨fun env env' hE fuel hfn hst => ((ih rfl).1 env env' hE fuel hfn hst).mono fun f e => by
+      simp only [fevalA, feval_listA, e], fun _ _ _ h => by cases h⟩
   | andNil =>
     intro hcl; subst hcl; refine ⟨fun env env' hE fuel hfn hst => ?_, by intro _ _ h; cases h⟩
     simp only [fevalA, feval_andA, feval_orA] at hst; cases hst
@@ -347,7 +351,7 @@ theorem stuck_fwd (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
   | selApp sl he hk ihe => intro hcl; subst hcl; exact ⟨C.selApp sl he (ihe rfl).1, by intro _ _ h; cases h⟩
   | isCtor c he ihe => intro hcl; subst hcl; exact ⟨C.isCtor c he (ihe rfl).1, by intro _ _ h; cases h⟩
   | isCtorApp c he ihe => intro hcl; subst hcl; exact ⟨C.isCtorApp c he (ihe rfl).1, by intro _ _ h; cases h⟩
-  | callPoly hf hts hnb hu hcl ha iha => intro hc; subst hc; exact ⟨C.callPoly hf hts hnb (hcl rfl) ha (iha rfl).1, by intro _ _ h; cases h⟩
+  | callPoly hf hts hnb hu hcl ha iha => intro hc; subst hc; exact ⟨C.callPolyE hf hts hnb (hcl rfl) ha (iha rfl).1, by intro _ _ h; cases h⟩
   | callAt hf ha hnb hcl iha => intro hc; subst hc; exact ⟨C.callAt hf ha hnb (hcl rfl) (iha rfl).1, by intro _ _ h; cases h⟩
   | app hub hcl hf ha ihf iha => intro hc; subst hc; exact ⟨C.app (hcl rfl) hf ha (ihf rfl).1 (iha rfl).1, by intro _ _ h; cases h⟩
   | uninterp hf hts hnb hu hcl ha iha => intro hc; subst hc; exact ⟨C.uninterp hf hts (hcl rfl) ha (iha rfl).1, by intro _ _ h; cases h⟩

@@ -1411,19 +1411,31 @@ theorem stuck_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (h0 : ∀ s, S.
     intro hcl
     subst hcl
     refine ⟨?_, by intro _ _ _ h; cases h⟩
-    intro env env' hE fuel hfn hv'
     obtain ⟨Tf, tparams, params, body, body', hFS, hFP, hEnc, hTf⟩ := hF.1 _ _ _ _ hf
     rw [hcl1 rfl] at hEnc
-    have hr1 := (poly_tys hB.toBaseCore hE.1 hts).1
-    have Ba := Back.list (back_of hB h0 hSo hF hasms hA ha hE ((iha rfl).1 _ _ hE fuel hfn))
-    simp only [fevalA] at hv' ⊢
-    rcases Back.cases Ba with ⟨e1, e2⟩ | e1 | ⟨_, e1, e2⟩ | ⟨vs, vs', e1, e2, hR⟩
-    · simp only [e2]
-    · simp only [e1, reduceCtorEq] at hv'
-    · simp only [e2]
-    simp only [e1, e2] at hv' ⊢
-    exact (call_back hB h0 hSo hF hasms hA ihn hFS hFP hEnc
-      (.ofAnd hB.sound (hTf _ _ hr1) (hE.1.2.2.1.bind tparams hnb)) hR hfn).1 hv'
+    have key : ∀ tps : List Ty, ElemTys Te is tps → noBags N tps = true →
+        StuckAt O Ps P N R E T0 S A A' n Te Γ (.FunctionInvocation f tps es)
+          (.FunctionInvocation f (encTys N tps) es') := by
+      intro tps hts hnb env env' hE fuel hfn hv'
+      have hr1 := (poly_tys hB.toBaseCore hE.1 hts).1
+      have Ba := Back.list (back_of hB h0 hSo hF hasms hA ha hE ((iha rfl).1 _ _ hE fuel hfn))
+      simp only [fevalA] at hv' ⊢
+      rcases Back.cases Ba with ⟨e1, e2⟩ | e1 | ⟨_, e1, e2⟩ | ⟨vs, vs', e1, e2, hR⟩
+      · simp only [e2]
+      · simp only [e1, reduceCtorEq] at hv'
+      · simp only [e2]
+      simp only [e1, e2] at hv' ⊢
+      exact (call_back hB h0 hSo hF hasms hA ihn hFS hFP hEnc
+        (.ofAnd hB.sound (hTf _ _ hr1) (hE.1.2.2.1.bind tparams hnb)) hR hfn).1 hv'
+    rcases hts with hts | ⟨he, hts, -⟩
+    · exact key tps hts hnb
+    -- At type arguments whose erasures are of elements, the calls give equivalent values.
+    intro env env' hE fuel hfn hv'
+    obtain ⟨-, -, -, hC⟩ := hB.erasedFns f he
+    have hw' := ((hC A').2.eval fuel env' (encTys N tps) es').1.stuck hv'
+    rw [erase_all_enc] at hw'
+    exact ((hC A).1.eval fuel env tps es).2.stuck
+      (key (erase_all tps) hts (noBags_erase N tps hnb) env env' hE fuel hfn hw')
   | @callAt cl Γ f tps ks k es es' hf ha hnb hcl1 iha =>
     intro hcl
     subst hcl
@@ -1439,27 +1451,33 @@ theorem stuck_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (h0 : ∀ s, S.
     · simp only [e2]
     simp only [e1, e2] at hv' ⊢
     exact (call_back hB h0 hSo hF hasms hA ihn hFS hFP hEnc
-      (.exact hB.sound hB.erased (hTf _) (hE.1.2.2.1.bind tparams hnb)) hR hfn).1 hv'
+      (.ofAnd hB.sound (hTf _) (hE.1.2.2.1.bind tparams hnb)) hR hfn).1 hv'
   | @uninterp cl Γ u is f tps ks k es es' hf hts _ hu0 hcl1 ha iha =>
     intro hcl
     subst hcl
     refine ⟨?_, by intro _ _ _ h; cases h⟩
     intro env env' hE fuel hfn hv'
-    obtain ⟨Tu, params, body, body', hIS, hIP, hEnc, hTu⟩ := hF.2.1 _ _ _ _ hf
-    rw [hcl1 rfl] at hEnc
     obtain ⟨_, hrS, hrP⟩ := poly_tys hB.toBaseCore hE.1 hts
+    rw [erase_resolve_erase_all hB.sound] at hrS
+    rw [← erase_all_enc, erase_resolve_erase_all hB.sound] at hrP
     have Ba := Back.list (back_of hB h0 hSo hF hasms hA ha hE ((iha rfl).1 _ _ hE fuel hfn))
     rcases Back.cases Ba with ⟨e1, e2⟩ | e1 | ⟨_, e1, e2⟩ | ⟨vs, vs', e1, e2, hR⟩
     · simp only [fevalA, e2]
     · simp only [fevalA, e1, reduceCtorEq] at hv'
     · simp only [fevalA, e2]
+    obtain ⟨Tu, params, body, body', hIS, hIP, hEnc, hTu⟩ | ⟨hNS, hNP⟩ := hF.2.1 _ _ _ _ hf
+    case inr =>
+      by_cases hf0 : 0 < fuel
+      · rw [uninterp_none hNS hrS e2 hf0]
+      · rw [uninterp_oof e1 hf0] at hv'; cases hv'
+    rw [hcl1 rfl] at hEnc
     by_cases hf0 : 0 < fuel
     · rcases bind_all_ok_or_stuck params vs' with ⟨bs', hbs'⟩ | hbs'
       · obtain ⟨bs, hbs, hl⟩ := rel_bind_back hR hbs'
         rw [uninterp_fun hIP hrP e1 hf0 hbs'] at hv'
         rw [uninterp_fun hIS hrS e2 hf0 hbs]
         exact ihn (fuel - 1).toNat (by omega) hEnc (Env.Env [] bs) (Env.Env [] bs')
-          ⟨.exact hB.sound hB.erased hTu (TysRel.nil N), hl⟩ (fuel - 1) (by omega) hv'
+          ⟨.of hB.sound hTu.1 hTu.2 (TysRel.nil N), hl⟩ (fuel - 1) (by omega) hv'
       · exact uninterp_stuck hIS hrS e2 hf0 (bind_all_stuck (rel_tuple_len hR) hbs')
     · rw [uninterp_oof e1 hf0] at hv'; cases hv'
   | adt tps tps' hc htps hnb hi ha iha =>
@@ -2138,6 +2156,31 @@ theorem stuck_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (h0 : ∀ s, S.
         · rw [at'] at h; cases h
         · rw [at'] at h; simp only [h]
 
+  | @drop cl Γ d i T e e' hS hT0 ht hpf he ih =>
+    intro hcl
+    subst hcl
+    refine ⟨?_, by intro _ _ _ _ h; cases h⟩
+    intro env env' hE fuel hfn hv'
+    have Bm := back_of hB h0 hSo hF hasms hA he hE ((ih rfl).1 _ _ hE fuel hfn)
+    rcases Back.cases Bm with ⟨e1, e2⟩ | e1 | ⟨_, e1, e2⟩ | ⟨v, v', e1, e2, hR⟩
+    · exact e2
+    · simp [fevalA, feval_listA, e1] at hv'
+    · exact e2
+    exfalso
+    have eT := ht O hB.sound T0 _ _ hE.1.weak
+    obtain ⟨v'', F, -, hF⟩ := drop_rel hB hS (drop_ty hB hS hT0 eT) hR
+    have m1 := Inox.FMono.feval_mono_allA (G := noGraph) (P := P) hB.sound (Asm.Le.refl A')
+      (Int.le_max_left fuel F) e' env'
+    rw [e1] at m1
+    have e1' : fevalA A' noGraph O P (max fuel F) env' e' = .Ok v' := by
+      rcases m1 with h | h
+      · cases h
+      · exact h
+    have hmo := Inox.FMono.feval_mono_allA (G := noGraph) (P := P) hB.sound (Asm.Le.refl A')
+      (Int.le_max_left fuel F) (.UninterpretedCall d [T] [e']) env'
+    rw [hF _ (Int.le_max_right _ _) A' env' [T] [e'] eT (by simp only [feval_listA, e1'])] at hmo
+    rw [hv'] at hmo
+    rcases hmo with h | h <;> cases h
   | @mapMergeOp cl Γ kk kv m m' a a' b b' hm ha hb ihm iha ihb =>
     intro hcl
     subst hcl

@@ -36,9 +36,10 @@ def keyKindInf : LK → Bool
 mutual
 /-- The kinds of the representations of quotients, whose equality the lowering keeps: integers,
 Booleans, reals, strings, characters, bit-vectors (signed ones also where they are lowered to their
-unsigned bits), the values of the datatypes of `E`, and tuples, sets and maps of these. -/
+unsigned bits), the wrapped integers of type parameters, the values of the datatypes of `E`, and
+tuples, sets and maps of these. -/
 def repKind (E : Id → Bool) : LK → Bool
-  | .int | .bool | .real | .str | .char => true
+  | .int | .bool | .real | .str | .char | .wrap _ => true
   | .bv _ w | .sbv w => decide (0 < w)
   | .data s => E s
   | .tuple ks => repKinds E ks
@@ -50,6 +51,22 @@ def repKinds (E : Id → Bool) : List LK → Bool
   | [] => true
   | k :: ks => repKind E k && repKinds E ks
 end
+
+/-- The types whose values no program counts (`infKey`) are `countless`. -/
+theorem countless_of_infKey : ∀ (T : Ty), infKey T = true → countless T = true
+  | .IntegerType, _ | .RealType, _ | .StringType, _ => by simp [countless]
+  | .RefinementType _ T _, h => by
+    rw [countless]; exact countless_of_infKey T (by simpa only [infKey, erase] using h)
+  | .BooleanType, h | .UnitType, h | .CharType, h | .BVType _ _, h | .FPType _ _, h
+  | .RoundingModeType, h | .BagType _, h | .FunctionType _ _, h | .ADTType _ _, h
+  | .PropType, h | .PiType _ _, h | .SigmaType _ _, h | .TupleType _, h | .SetType _, h
+  | .MapType _ _, h | .TypeParameter _, h => by simp [infKey, erase] at h
+
+/-- `countless_of_infKey`, of the key type of a lowered kind of maps. -/
+theorem any_countless_of_infKey {A : Option Ty} (h : A.any infKey = true) : A.any countless = true := by
+  cases A with
+  | none => cases h
+  | some T => exact countless_of_infKey T h
 
 mutual
 /-- The keys of the maps in the values of the kind are of kinds of elements of `E` (`elK`): those of
@@ -70,7 +87,7 @@ theorem keysIn_of_elK {E : Id → Bool} : ∀ {k : LK}, elK E k = true → keysI
   | .tuple ks, h => keysIns_of_elKs (ks := ks) h
   | .mset _ e, h => keysIn_of_elK (k := e) h
   | .mmap _ _ k w, h => by
-    simp only [elK, keysIn, Bool.and_eq_true] at h ⊢; exact ⟨h.1, keysIn_of_elK h.2⟩
+    simp only [elK, keysIn, Bool.and_eq_true] at h ⊢; exact ⟨h.1.1, keysIn_of_elK h.2⟩
   | .int, _ | .bool, _ | .real, _ | .bv _ _, _ | .str, _ | .char, _ | .unit, _ | .wrap _, _
   | .sbv _, _ | .fp _ _, _ | .rm, _ | .data _, _ | .prim, _ | .any, _ | .code _, _ | .fn _ _, _
   | .tupd _ _, _ => rfl
@@ -130,6 +147,7 @@ def kShape (σ : Id → Id) (D : Id → List Ty) : LK → Shape
   | .bv s w => .base (.bv s w)
   | .char => .base .char
   | .sbv w => .base (.bv true w)
+  | .wrap w => .base (.generic w.1)
   | .data s => .adt (σ s) (D s)
   | .tuple ks => .tuple (kShapes σ D ks)
   | .mset _ e => .set (kShape σ D e)
@@ -175,7 +193,7 @@ theorem RepKinds.hasS (hS : RepKinds O Ps T Cd E D σ F Rep) {k : LK} {v : Value
     (hk : repKind E k = true) (h : Has T Cd k v) : HasS O Ps F Rep (kShape σ D k) v := by
   induction h with
   | data hc h hd => exact hS.shape hk (.data hc h hd)
-  | int | bool | real | str | bv | char | sbv => exact .base rfl
+  | int | bool | real | str | bv | char | sbv | wrap => exact .base rfl
   | tupleNil => exact .tuple rfl fun _ h => by cases h
   | tupleCons _ _ ih ihr =>
     simp only [repKind, repKinds, Bool.and_eq_true] at hk
@@ -322,7 +340,7 @@ theorem chosen_ends (hO : O.Sound) (hQ : QuotKinds Ps T E D σ)
           (Inox.Quotient.size_adt (c := c) (tps := tps) hv)
           (Nat.le_trans h4 (Nat.le_of_lt_succ hn))) hks h'
         exact ⟨_, .adt (by rw [h2]; exact hws)⟩
-    | int | bool | real | str | bv | char | sbv => exact ⟨_, .leaf rfl⟩
+    | int | bool | real | str | bv | char | sbv | wrap => exact ⟨_, .leaf rfl⟩
     | tupleNil => exact ⟨_, .tuple .nil⟩
     | @tupleCons _ _ v vs =>
       rw [repKind_tuple] at hk
@@ -404,7 +422,7 @@ theorem lows_of_repV (hO : O.Sound) (hQ : QuotKinds Ps T E D σ)
   | _, _, _, .leaf hl, hk, h => by
     cases h with
     | data | tupleNil | tupleCons | mset | mmap => simp [isLeaf] at hl
-    | int | bool | real | str | bv | char | sbv => exact .base rfl
+    | int | bool | real | str | bv | char | sbv | wrap => exact .base rfl
     | _ => simp [repKind] at hk
   | _, _, _, .tuple (vs := vs) hs, hk, h => by
     have hT : ∃ ks, repKind E (.tuple ks) = true ∧ Has T Cd (.tuple ks) (.TupleV vs) := by

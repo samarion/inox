@@ -120,6 +120,222 @@ def LowerEval (G : Graph) (O : Oracle) (P : Program) (R : InputRead) (L : Link) 
         Has (L.sig R).kinds Cd k v ∧ ∃ v', VK (L.sig R).cmap C k v v' CT ∧
           ∃ B' : Int, ∀ f', max fuel B' ≤ f' → feval G O P f' env' e' = .Ok v'
 
+/-! ## Values made of primitive values, tuples and constructions -/
+
+/-- A value made of primitive values, tuples and constructions alone. -/
+inductive StructV : Value → Prop where
+  | prim {v : Value} (h : IsPrim v = true) : StructV v
+  | adt {c : Id} {tps : List Ty} {vs : List Value} (h : ∀ x ∈ vs, StructV x) :
+      StructV (.ADTV c tps vs)
+  | tuple {vs : List Value} (h : ∀ x ∈ vs, StructV x) : StructV (.TupleV vs)
+
+theorem structV_adt {c : Id} {tps : List Ty} {vs : List Value} (h : StructV (.ADTV c tps vs)) :
+    ∀ x ∈ vs, StructV x := by
+  cases h with
+  | prim h => simp [IsPrim] at h
+  | adt h => exact h
+
+theorem structV_tuple {vs : List Value} (h : StructV (.TupleV vs)) : ∀ x ∈ vs, StructV x := by
+  cases h with
+  | prim h => simp [IsPrim] at h
+  | tuple h => exact h
+
+/-- The equality of a program whose sorts have no equality of their own finds a value of `StructV`
+equal to itself, at any fuel. -/
+theorem structV_refl {O : Oracle} (hO : O.Sound) {P : Program} (hne : ∀ c, sort_equality P c = none) :
+    ∀ {v : Value}, StructV v → ∀ m, O.value_eq P m v v = .Ok true := by
+  have hvs : ∀ {vs : List Value}, (∀ x ∈ vs, ∀ m, O.value_eq P m x x = .Ok true) →
+      ∀ m, O.values_eq P m vs vs = .Ok true := by
+    intro vs h m
+    induction vs with
+    | nil => rw [hO.values_eq]
+    | cons x xs ih =>
+      rw [hO.values_eq]
+      simp only [h x List.mem_cons_self m, dite_true]
+      exact ih fun y hy => h y (List.mem_cons_of_mem _ hy)
+  intro v hv
+  induction hv with
+  | @prim v h => intro m; rw [hO.value_eq]; cases v <;> simp_all [IsPrim]
+  | @adt c _ _ _ ih => intro m; rw [hO.value_eq]; simp only [hne c, dite_true]; exact hvs ih m
+  | tuple _ ih => intro m; rw [hO.value_eq]; exact hvs ih m
+
+theorem structTys_iff {S : List Id} {bd : Id → Bool} : ∀ {Ts : List Ty},
+    structTys S bd Ts = true ↔ ∀ T ∈ Ts, structTy S bd T = true
+  | [] => by simp [structTys]
+  | T :: Ts => by simp [structTys, structTys_iff (Ts := Ts)]
+
+mutual
+/-- The types of `structTy` where the type parameters are bound to closed types of `structTy`. -/
+theorem structTy_subst {S : List Id} {bd : Id → Bool} {σ : List (Id × Ty)}
+    (hσ : ∀ a, bd a = true → ∃ U, σ.lookup a = some U ∧ structTy S (fun _ => false) U = true) :
+    ∀ T, structTy S bd T = true → structTy S (fun _ => false) (substTy σ T) = true
+  | .TypeParameter a, h => by
+    obtain ⟨U, hU, hs⟩ := hσ a (by simpa only [structTy] using h)
+    simpa only [substTy, hU, Option.getD_some] using hs
+  | .RefinementType _ T _, h => by
+    simp only [structTy, substTy] at h ⊢; exact structTy_subst hσ T h
+  | .TupleType Ts, h => by
+    simp only [structTy, substTy] at h ⊢; exact structTys_subst hσ Ts h
+  | .ADTType s Ts, h => by
+    simp only [structTy, substTy, Bool.and_eq_true] at h ⊢; exact ⟨h.1, structTys_subst hσ Ts h.2⟩
+  | .IntegerType, _ | .BooleanType, _ | .RealType, _ | .StringType, _ | .CharType, _
+  | .UnitType, _ | .RoundingModeType, _ | .FPType _ _, _ | .BVType _ _, _ => by
+    simp only [substTy, structTy]
+  | .SetType _, h | .BagType _, h | .MapType _ _, h | .FunctionType _ _, h | .PiType _ _, h
+  | .SigmaType _ _, h | .PropType, h => by simp [structTy] at h
+/-- `structTy_subst` of each type. -/
+theorem structTys_subst {S : List Id} {bd : Id → Bool} {σ : List (Id × Ty)}
+    (hσ : ∀ a, bd a = true → ∃ U, σ.lookup a = some U ∧ structTy S (fun _ => false) U = true) :
+    ∀ Ts, structTys S bd Ts = true → structTys S (fun _ => false) (substTys σ Ts) = true
+  | [], _ => rfl
+  | T :: Ts, h => by
+    simp only [structTys, substTys, Bool.and_eq_true] at h ⊢
+    exact ⟨structTy_subst hσ T h.1, structTys_subst hσ Ts h.2⟩
+end
+
+theorem param_types_substParams (σ : List (Id × Ty)) :
+    ∀ fs : List Param, param_types (substParams σ fs) = substTys σ (param_types fs)
+  | [] => by simp [param_types, substParams, substTys]
+  | .Param f T :: fs => by
+    simp [param_types, substParams, substTys, param_types_substParams σ fs]
+
+theorem param_types_unnamed : ∀ Ts : List Ty, param_types (Ts.map (Param.Param "")) = Ts
+  | [] => by simp [param_types]
+  | T :: Ts => by simp [param_types, param_types_unnamed Ts]
+
+/-- Each of the parameters `as` is bound to one of the types `Ts`, as many as they are. -/
+theorem lookup_zip_of_mem : ∀ {as : List Id} {Ts : List Ty} {a : Id}, as.length = Ts.length →
+    a ∈ as → ∃ U ∈ Ts, (as.zip Ts).lookup a = some U
+  | [], _, _, _, h => by cases h
+  | _ :: _, [], _, hl, _ => by simp at hl
+  | b :: as, T :: Ts, a, hl, h => by
+    simp only [List.zip_cons_cons, List.lookup_cons]
+    by_cases hab : a = b
+    · subst hab; exact ⟨T, List.mem_cons_self, by simp⟩
+    · have hm : a ∈ as := by
+        rcases List.mem_cons.mp h with h | h
+        · exact absurd h hab
+        · exact h
+      obtain ⟨U, hU, hl'⟩ := lookup_zip_of_mem (by simpa using hl) hm
+      exact ⟨U, List.mem_cons_of_mem _ hU, by simp only [show (a == b) = false by simpa using hab, hl']⟩
+
+mutual
+/-- A value of a type of `structTy`, as `OfTy` types it, is of `StructV`, where the sorts of `S` are
+of `structSort`. -/
+theorem structV_of_ofTy {cs : List Constructor} {ss : List ADTSort} {S : List Id}
+    (hS : ∀ s ∈ S, structSort cs ss S s = true) :
+    ∀ {T : Ty} {v : Value}, OfTy cs ss T v → structTy S (fun _ => false) T = true → StructV v
+  | _, _, .int _, _ | _, _, .bool _, _ | _, _, .real _, _ | _, _, .bv _, _ | _, _, .char _, _
+  | _, _, .unit, _ | _, _, .fp _ _ _, _ | _, _, .rm _, _ | _, _, .str _, _
+  | _, _, .tparam _ _, _ => .prim rfl
+  | _, _, .refine h, hT => structV_of_ofTy hS h (by simpa only [structTy] using hT)
+  | _, _, .tuple h, hT =>
+    .tuple (structVs_of_ofTys hS h (by rw [param_types_unnamed]; simpa only [structTy] using hT))
+  | _, _, .adt hc hs hl hvs _, hT => by
+    simp only [structTy, Bool.and_eq_true, List.contains_iff_mem] at hT
+    have hsf := hS _ hT.1
+    simp only [structSort, hs] at hsf
+    have hf := List.all_eq_true.mp hsf _ (lookup_ctor_mem hc).1
+    simp only [bne_self_eq_false, Bool.false_or] at hf
+    refine .adt (structVs_of_ofTys hS hvs ?_)
+    rw [param_types_substParams]
+    refine structTys_subst (fun a ha => ?_) _ hf
+    obtain ⟨U, hU, hl'⟩ := lookup_zip_of_mem hl (List.contains_iff_mem.mp ha)
+    exact ⟨U, hl', structTys_iff.mp hT.2 U hU⟩
+  | _, _, .fn, hT | _, _, .pi, hT | _, _, .set _ _ _, hT | _, _, .map _ _ _ _ _ _, hT
+  | _, _, .sigma _, hT | _, _, .bag _, hT | _, _, .prop, hT => by simp [structTy] at hT
+/-- `structV_of_ofTy` of each field. -/
+theorem structVs_of_ofTys {cs : List Constructor} {ss : List ADTSort} {S : List Id}
+    (hS : ∀ s ∈ S, structSort cs ss S s = true) :
+    ∀ {fs : List Param} {vs : List Value}, OfTys cs ss fs vs →
+      structTys S (fun _ => false) (param_types fs) = true → ∀ x ∈ vs, StructV x
+  | _, _, .nil, _ => by simp
+  | _, _, .cons h hr, hT => by
+    simp only [param_types, structTys, Bool.and_eq_true] at hT
+    exact List.forall_mem_cons.mpr ⟨structV_of_ofTy hS h hT.1, structVs_of_ofTys hS hr hT.2⟩
+end
+
+theorem structV_rels {R : LK → Value → Value → Prop}
+    (hR : ∀ k v v', StructV v → R k v v' → StructV v') :
+    ∀ {ks : List LK} {vs vs' : List Value}, (∀ x ∈ vs, StructV x) → Own.Rels R ks vs vs' →
+      ∀ x ∈ vs', StructV x
+  | [], [], [], _, _ => by simp
+  | k :: ks, v :: vs, v' :: vs', hv, h => by
+    intro x hx
+    rcases List.mem_cons.mp hx with rfl | hx
+    · exact hR k v x (hv v List.mem_cons_self) h.1
+    · exact structV_rels hR (fun y hy => hv y (List.mem_cons_of_mem _ hy)) h.2 x hx
+  | [], [], _ :: _, _, h | [], _ :: _, _, _, h | _ :: _, [], _, _, h
+  | _ :: _, _ :: _, [], _, h => (h : False).elim
+
+mutual
+theorem structV_anyR {K : CMap} {C : Codes} {R : LK → Value → Value → Prop}
+    (hR : ∀ k v v', StructV v → R k v v' → StructV v') :
+    ∀ {v v' : Value}, StructV v → Own.AnyR K C R v v' → StructV v'
+  | _, _, hv, .prim _ => hv
+  | _, _, hv, .adt _ hs => .adt (structV_anyRs hR (structV_adt hv) hs)
+  | _, _, hv, .tuple hs => .tuple (structV_anyRs hR (structV_tuple hv) hs)
+  | _, _, _, .code _ _ => .prim rfl
+  | _, _, hv, .prop _ _ _ _ => by cases hv with | prim h => simp [IsPrim] at h
+  | _, _, hv, .kind _ h => hR _ _ _ hv h
+theorem structV_anyRs {K : CMap} {C : Codes} {R : LK → Value → Value → Prop}
+    (hR : ∀ k v v', StructV v → R k v v' → StructV v') :
+    ∀ {vs vs' : List Value}, (∀ x ∈ vs, StructV x) → Own.AnyRs K C R vs vs' → ∀ x ∈ vs', StructV x
+  | _, _, _, .nil => by simp
+  | _, _, hv, .cons h hs => by
+    intro x hx
+    rcases List.mem_cons.mp hx with rfl | hx
+    · exact structV_anyR hR (hv _ List.mem_cons_self) h
+    · exact structV_anyRs hR (fun y hy => hv y (List.mem_cons_of_mem _ hy)) hs x hx
+end
+
+theorem structV_vkn {K : CMap} {C : Codes} {CT : DCodes} :
+    ∀ (n : Nat) {k : LK} {v v' : Value}, StructV v → Own.VKn K C CT n k v v' → StructV v'
+  | 0, _, _, _, _, h => h.elim
+  | n + 1, k, v, v', hv, h => by
+    have ih : ∀ k v v', StructV v → Own.VKn K C CT n k v v' → StructV v' :=
+      fun _ _ _ hv h => structV_vkn n hv h
+    change Own.VKF K C CT (Own.VKn K C CT n) k v v' at h
+    cases k with
+    | any => exact structV_anyR ih hv h
+    | data s =>
+      cases h with
+      | mk _ _ hs => exact .adt (structV_rels ih (structV_adt hv) hs)
+    | tuple ks =>
+      cases v <;> cases v' <;> try exact (h : False).elim
+      exact .tuple (structV_rels ih (structV_tuple hv) h)
+    | tupd c ks =>
+      cases v <;> cases v' <;> try exact (h : False).elim
+      exact .adt (structV_rels ih (structV_tuple hv) h.2)
+    | mset A e =>
+      cases v <;> cases v' <;> try exact (h : False).elim
+      cases hv with | prim h => simp [IsPrim] at h
+    | mmap A B k w =>
+      cases v <;> cases v' <;> try exact (h : False).elim
+      cases hv with | prim h => simp [IsPrim] at h
+    | int | prim | bool | bv | real | str => exact h.2 ▸ hv
+    | wrap w =>
+      obtain ⟨i, tps, -, rfl⟩ := h
+      exact .adt fun x hx => by
+        rcases List.mem_singleton.mp hx with rfl
+        exact .prim rfl
+    | char => obtain ⟨c, -, rfl, -⟩ := h; exact .prim rfl
+    | unit => obtain ⟨-, rfl⟩ := h; exact .tuple (by simp)
+    | sbv w => obtain ⟨x, -, rfl, -⟩ := h; exact .prim rfl
+    | fp e s => obtain ⟨x, -, rfl, -⟩ := h; exact .prim rfl
+    | rm => obtain ⟨m, -, rfl⟩ := h; exact .prim rfl
+    | code g => cases (h : Own.CodeR _ _ _) with | mk _ _ => exact .prim rfl
+    | fn g n' =>
+      obtain ⟨j, ps, hc, -⟩ := h
+      cases hc
+      cases hv with | prim h => simp [IsPrim] at h
+
+/-- Where values are lowered as they are, a value of `StructV` is lowered to one. -/
+theorem structV_vk {K : CMap} {C : Codes} {CT : DCodes} (hC : C.Plain) {k : LK} {v v' : Value}
+    (hv : StructV v) (h : VK K C k v v' CT) : StructV v' := by
+  obtain ⟨n, h⟩ := Own.vk_iff_vkw.mp ((vk_own hC).mp h)
+  exact structV_vkn n hv h
+
 /-- The assumption `c` of `leafTypingOk` holds where `es` has a value of the type `T`. -/
 theorem leafTypingOk_holds (hO : O.Sound) (hTW : O.TypingWF R.program)
     {CF : Ty → Codes} (hCF : CodesAtTy O R.program (L.sig R).cmap C CT CF (L.fnKindOk R))
@@ -128,19 +344,41 @@ theorem leafTypingOk_holds (hO : O.Sound) (hTW : O.TypingWF R.program)
     {fn : Bool} (hRH : RefsOn noGraph O R.program (fun _ => true) fn) (hBI : InvsBool O R.program)
     (hIH : InvsOn noGraph O R.program)
     (hEnv : EnvOk G O P (L.sig R).cmap C (L.sig R).kinds Cd B0 Γ (Env.Env [] bs) env' CT)
-    (hLE : LowerEval G O P R L C Cd CT) {tv : Id → Bool}
+    (hLE : LowerEval G O P R L C Cd CT) (hCP : C.Plain) (hne : ∀ c, sort_equality P c = none)
+    {tv : Id → Bool}
     (htv : ∀ y, tv y = true → lookup_var (env_vars env') y = .Ok (.BoolV true)) {es : Expr} {T : Ty} {c : Expr}
     (h : leafTypingOk R L tv Γ es T c = true) {u : Value} {bsE : List Binding}
     (hu : ∀ (A : Asm) (n : Int), fevalA A noGraph O R.program n (Env.Env [] bs) es = .Ok u)
     (htu : O.has_type R.program (Env.Env [] bsE) u T = true) :
     ∃ N : Int, ∀ m, N ≤ m → feval_boolA (asmC G O P) G O P m env' c = .Ok true := by
   simp only [leafTypingOk, Bool.or_eq_true] at h
-  rcases h with (((h | h) | hrt) | h) | h
+  rcases h with ((((h | h) | hrt) | h) | h) | hq
   rotate_left 4
   · -- the inhabitation of a type parameter, a variable of the query that is true
     split at h
     · next y a => exact ⟨0, fun m _ => by simp [feval_boolA, fevalA, htv y h]⟩
     · cases h
+  · -- the equality of the lowering with itself, of a sort with an equality of its own: the value is
+    -- made of primitive values, tuples and constructions, and so is what it is lowered to, which the
+    -- equality of the query, whose sorts have no equality of their own, finds equal to itself
+    unfold ownEqTypingOk at hq
+    split at hq
+    · next a b s tps =>
+      simp only [Bool.and_eq_true] at hq
+      obtain ⟨⟨⟨⟨-, hcs⟩, hcl⟩, hst⟩, hl⟩ := hq
+      split at hl
+      · next e'' k hl' =>
+        simp only [Bool.and_eq_true] at hl
+        cases Inox.Lowered.exprEq_eq _ _ _ hl.1
+        cases Inox.Lowered.exprEq_eq _ _ _ hl.2
+        obtain ⟨-, u', hvku, B', hev⟩ :=
+          hLE (Inox.Lowered.lower_lowers 1000 hl') _ _ _ hEnv 0 _ (hu _ 0)
+        have hof := Inox.BagInput.ofTy_of_typed hO hTW.toAnswered hcs hcl htu
+        have hsu := structV_vk hCP (structV_of_ofTy (structSorts_spec _ _) hof hst) hvku
+        exact ⟨max 0 B', fun m hm => by
+          simp [feval_boolA, fevalA, hev m hm, structV_refl hO hne hsu m]⟩
+      · cases hl
+    · cases hq
   · -- the typing symbol, called at the lowering
     split at h
     · next g e' =>
@@ -523,7 +761,7 @@ theorem partEqs_holds (hO : O.Sound) (hOne : OneLow O P R L C CT)
     obtain ⟨hr, k0, v0, es, δ, rfl, hδ, hx⟩ := hb
     simp only [PartDef.ty, erase, foTy, Bool.and_eq_true] at hfo
     refine ⟨_, lowersB_eval hEnv hLE h.1 fun n =>
-      map_empty_eval (P := R.program) hO hfo.1 hfo.2 (hu _ n) hofv hδ, fun h0 => ?_⟩
+      map_empty_eval (P := R.program) hO hfo.1.1 hfo.1.2 hfo.2 (hu _ n) hofv hδ, fun h0 => ?_⟩
     have hne : es ≠ [] := by
       rintro rfl
       exact absurd (canonD_map_iff.mpr ⟨rfl, fun _ => rfl⟩) (@of_decide_eq_false _ (_) h0)
@@ -531,7 +769,7 @@ theorem partEqs_holds (hO : O.Sound) (hOne : OneLow O P R L C CT)
     obtain ⟨⟨a, b'⟩, es', rfl⟩ := List.exists_cons_of_ne_nil hne
     obtain ⟨ha, hb'⟩ := hx a b' es' rfl
     exact lowersB_eval hEnv hLE h.2 fun n =>
-      map_parts_eval (P := R.program) hO hfo.1 hfo.2 (hu _ n) hofv ha hb' hr
+      map_parts_eval (P := R.program) hO hfo.1.1 hfo.1.2 hfo.2 (hu _ n) hofv ha hb' hr
 
 /-- An assumption of `partGuard` holds where the path of the definition has a value of the type `T`
 and the variables of the definition its parts. -/
@@ -604,7 +842,8 @@ theorem unfTypingOk_holds (hO : O.Sound) (hTW : O.TypingWF R.program)
     {fn : Bool} (hRH : RefsOn noGraph O R.program (fun _ => true) fn) (hBI : InvsBool O R.program)
     (hIH : InvsOn noGraph O R.program)
     (hEnv : EnvOk G O P (L.sig R).cmap C (L.sig R).kinds Cd B0 Γ (Env.Env [] bs) env' CT)
-    (hLE : LowerEval G O P R L C Cd CT) {tv : Id → Bool}
+    (hLE : LowerEval G O P R L C Cd CT) (hCP : C.Plain) (hne : ∀ c, sort_equality P c = none)
+    {tv : Id → Bool}
     (htv : ∀ y, tv y = true → lookup_var (env_vars env') y = .Ok (.BoolV true)) {ps : List PartDef}
     (hPA : ∀ d ∈ ps, PartAt O R bs d ∧ OneLow O P R L C CT ∧
       OwnEnv G O P R L C Cd B0 Γ (Env.Env [] bs) env') :
@@ -631,7 +870,7 @@ theorem unfTypingOk_holds (hO : O.Sound) (hTW : O.TypingWF R.program)
       obtain rfl := Inox.Lowered.exprEq_eq _ _ _ h.1
       refine partGuard_holds hO hTW (hPA d hd).2.1 (hPA d hd).2.2 hEnv hLE (hPA d hd).1 h.2 (fun e U c hc w bsE' hw hwt => ?_) hu hty
       exact ih e U none c hc w bsE' hw hwt (fun _ _ h => by cases h)
-    · exact leafTypingOk_holds hO hTW hCF hop hTG hRH hBI hIH hEnv hLE htv h hu hty
+    · exact leafTypingOk_holds hO hTW hCF hop hTG hRH hBI hIH hEnv hLE hCP hne htv h hu hty
     · split at h
       · next b => subst h; exact ⟨0, fun m _ => by simp [feval_boolA, fevalA]⟩
       · next as =>
@@ -740,7 +979,7 @@ theorem typingP_holds (hO : O.Sound) (hTW : O.TypingWF R.program)
     {fn : Bool} (hRH : RefsOn noGraph O R.program (fun _ => true) fn) (hBI : InvsBool O R.program)
     (hIH : InvsOn noGraph O R.program)
     (hEnv : EnvOk G O P (L.sig R).cmap C (L.sig R).kinds Cd B0 Γ (Env.Env [] bs) env' CT)
-    (hLE : LowerEval G O P R L C Cd CT)
+    (hLE : LowerEval G O P R L C Cd CT) (hCP : C.Plain) (hne : ∀ c, sort_equality P c = none)
     (hinv : ∀ es T a, invLeafP R L Γ es T a = true → ∀ (v : Value) (bsE : List Binding),
       (∀ (A : Asm) (n : Int), fevalA A noGraph O R.program n (Env.Env [] bs) es = .Ok v) →
       O.has_type R.program (Env.Env [] bsE) v T = true →
@@ -762,7 +1001,7 @@ theorem typingP_holds (hO : O.Sound) (hTW : O.TypingWF R.program)
     simp only [Bool.or_eq_true] at h
     rcases h with ((h | h) | h) | h
     · -- an assumption of `unfTypingOk`, a Boolean expression
-      obtain ⟨N, hN⟩ := unfTypingOk_holds hO hTW hCF hop hTG hRH hBI hIH hEnv hLE
+      obtain ⟨N, hN⟩ := unfTypingOk_holds hO hTW hCF hop hTG hRH hBI hIH hEnv hLE hCP hne
         (fun y h => by cases h) (ps := []) (fun _ h => by cases h) 40 es T κ a (Bool.and_eq_true_iff.mp h).2 v bsE hu hty hκ
       exact ⟨N, fun m hm => ftruth_of_boolA (hN m hm)⟩
     · -- the lowering of the call of the invariant of the datatype
@@ -871,7 +1110,8 @@ theorem typGuards_ok (hO : O.Sound) (hTW : O.TypingWF R.program)
     {opn : Id → Inox.Joined.Mng} (hop : ∀ g, (opn g).ct = CT)
     (hTG : Inox.Rules.TysGraph opn G D O R.program (L.sig R).cmap CF L.tys)
     {fn : Bool} (hRH : RefsOn noGraph O R.program (fun _ => true) fn) (hBI : InvsBool O R.program)
-    (hIH : InvsOn noGraph O R.program) (hLE : LowerEval G O P R L C Cd CT)
+    (hIH : InvsOn noGraph O R.program) (hLE : LowerEval G O P R L C Cd CT) (hCP : C.Plain)
+    (hne : ∀ c, sort_equality P c = none)
     (hWA : ∀ g e, witTypedAsm R L g e = true → ∃ N : Int, ∀ m, N ≤ m →
       feval_boolA (asmC G O P) G O P m env' (.FunctionInvocation g [] [e]) = .Ok true) {r : TermSteps}
     (htv : ∀ y, trueVar R r L y = true → lookup_var (env_vars env') y = .Ok (.BoolV true)) :
@@ -882,7 +1122,7 @@ theorem typGuards_ok (hO : O.Sound) (hTW : O.TypingWF R.program)
   · split at h
     · exact hWA _ _ h
     · cases h
-  exact unfTypingOk_holds hO hTW hCF hop hTG hRH hBI hIH hEnv hLE htv (ps := []) (fun _ h => by cases h) 40 _ T none g h v bsE
+  exact unfTypingOk_holds hO hTW hCF hop hTG hRH hBI hIH hEnv hLE hCP hne htv (ps := []) (fun _ h => by cases h) 40 _ T none g h v bsE
     (fun A m => by simp only [fevalA, env_vars, hv]) ht (fun _ _ h => by cases h)
 
 end Unfolded
@@ -1050,7 +1290,7 @@ theorem ctxBound_erase {Γ : List (Id × Ty)} {vs : List Binding} {e : Expr} (h 
 /-- A value of a type-checked lambda with lets around it is a function value of its type, and it has
 the code of the value that the lambda has in any environment of values of the same codes, where the
 environment binds no type parameter or the lambda names none. -/
-theorem lamWf_val {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program)
+theorem lamWf_val {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program)
     {Γ : List (Id × Ty)} {e : Expr} {Ts : List Ty} {U : Ty}
     (hw : LamWf R Γ e (.FunctionType Ts U)) {vs1 vs2 : List Binding}
     (hb : ∀ p ∈ Γ, ∃ a, lookup_var vs1 p.1 = .Ok a)
@@ -1060,7 +1300,7 @@ theorem lamWf_val {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R
     (FunPlain O R (.FunctionType Ts U) v ∧
       (ByResults.on → PerS O R.program (erase (.FunctionType Ts U)) v v)) ∧ ∃ m v', eval O R.program true m (.Env [] vs2) e = .Ok v' ∧
       linkCd O R.program (.FunctionType Ts U) v = linkCd O R.program (.FunctionType Ts U) v' := by
-  obtain ⟨hc, gt, hgt, hT, hs, hp, hq⟩ := hw
+  obtain ⟨hc, gt, hgt, hT, hs, hp, hq⟩ := hw.ok (instsOf_ok hO hTW)
   have hbd := ctxBound_erase (ctxBound_captured hc hb)
   have H : ∃ σ, TyAgree σ tys ∧ tcE R.ctors R.sorts (instL gt) σ
       (ctxL (Γ.map fun p => .Param p.1 (erase p.2))) e = some (erase (.FunctionType Ts U)) ∧
@@ -1079,7 +1319,7 @@ theorem lamWf_val {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R
 
 /-- `lamWf_val`, for the expression of a function of type parameters, evaluated where these have the
 types of `Θ`, that is the type-checked one with these types in their place. -/
-theorem lamWf_val_inst {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program)
+theorem lamWf_val_inst {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program)
     {Γ Θ : List (Id × Ty)} {e : Expr} {Ts : List Ty} {U : Ty}
     (he : ∀ a u, Θ.lookup a = some u → erase u = u)
     (hX : Inox.TypeSubst.esubst (Inox.TypeSubst.outS (Inox.TypeSubst.domS Θ)) e = e)
@@ -1092,7 +1332,7 @@ theorem lamWf_val_inst {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitte
       (ByResults.on → PerS O R.program (erase (.FunctionType Ts U)) v v)) ∧ ∃ m v', eval O R.program true m (.Env [] vs2)
         (Inox.TypeSubst.esubst (Inox.TypeSubst.instS Θ) e) = .Ok v' ∧
       linkCd O R.program (.FunctionType Ts U) v = linkCd O R.program (.FunctionType Ts U) v' := by
-  obtain ⟨hc, gt, hgt, hT, hs, hp, hq⟩ := hw
+  obtain ⟨hc, gt, hgt, hT, hs, hp, hq⟩ := hw.ok (instsOf_ok hO hTW)
   obtain ⟨ht, m, v', hv', hco⟩ := let_val_inst (P := R.program) hO hTW (gtOk_of_instances_ok hgt)
     (fun a u hu => by
       rw [← Intended.soundRest_resolve_eq hO.toSoundRest]; exact hTy a u hu) he hX hT
@@ -1104,7 +1344,7 @@ theorem lamWf_val_inst {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitte
 
 /-- The function value of a type-checked lambda with lets around it (`letsFn`) is of its type, and
 has one code in environments of values of the same classes. -/
-theorem lamWf_letsFn {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program)
+theorem lamWf_letsFn {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program)
     {Γ : List (Id × Ty)} {ds : List (Id × Expr)} {ps : List Param} {b : Expr} {Ts : List Ty} {U : Ty}
     (hw : LamWf R Γ (Inox.Lowered.letsE ds (.Lambda ps b)) (.FunctionType Ts U))
     (hw' : LamWf R Γ (.Lambda ps (Inox.Lowered.letsE ds b)) (.FunctionType Ts U))
@@ -1115,8 +1355,8 @@ theorem lamWf_letsFn {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted 
         (letsFn O R.program ds ps b vs1))) ∧
       linkCd O R.program (.FunctionType Ts U) (letsFn O R.program ds ps b vs1) =
         linkCd O R.program (.FunctionType Ts U) (letsFn O R.program ds ps b vs2) := by
-  obtain ⟨hc, gt, hgt, hT, hs, hp, hq⟩ := hw
-  obtain ⟨hc', gt', hgt', hT', hs', hp', hq'⟩ := hw'
+  obtain ⟨hc, gt, hgt, hT, hs, hp, hq⟩ := hw.ok (instsOf_ok hO hTW)
+  obtain ⟨hc', gt', hgt', hT', hs', hp', hq'⟩ := hw'.ok (instsOf_ok hO hTW)
   obtain ⟨ht, he⟩ := letsFn_code (P := R.program) hO hTW (gtOk_of_instances_ok hgt)
     (gtOk_of_instances_ok hgt') hT hT' (KeepsAdmitted.lamsOk hO (gtOk_of_instances_ok hgt) hp)
     (KeepsAdmitted.lamsOk hO (gtOk_of_instances_ok hgt') hp') (evalSame_of_lamWf hO hTW hgt hT hs hq)

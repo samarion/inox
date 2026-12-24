@@ -3253,12 +3253,19 @@ object Semantics {
           }
       })
 
+    def unfold_count(ss: List[Sort]): BigInt =
+      ((ss) match {
+        case Nil() => BigInt(0)
+        case Cons(Sort(_, _, None(), None()), rest) => (BigInt(1) + unfold_count(rest))
+        case Cons(_, rest) => unfold_count(rest)
+      })
+
     def keys_cover(v_P: Program, fuel: BigInt, t: Type, xs: List[MapEntry], ys: List[MapEntry]): Result[Boolean] =
       ((v_P) match {
-        case Program(_, cs, ss, _, _, _) => ((count_upto(ss, cs, (sort_count(ss) + BigInt(1)), BigInt(1), erase(t))) match {
+        case Program(_, cs, ss, _, _, _) => ((count_upto(ss, cs, (unfold_count(ss) + BigInt(1)), BigInt(1), erase(t))) match {
             case None() => Ok(false)
             case Some(_) => distinct_keys(v_P, fuel, Nil(), append_entries(xs, ys)) match {
-                case Ok(n) => ((count_upto(ss, cs, (sort_count(ss) + BigInt(1)), (n + BigInt(1)), erase(t))) match {
+                case Ok(n) => ((count_upto(ss, cs, (unfold_count(ss) + BigInt(1)), (n + BigInt(1)), erase(t))) match {
                   case Some(c) => Ok((c <= n))
                   case None() => Ok(false)
                 })

@@ -115,10 +115,22 @@ def eqInsts (R : InputRead) (Ad : List (Id × List Ty)) : List Inst :=
     | .Ok (.Sort _ _ _ (some g)) => some (g, a.2)
     | _ => none)).filter isInstance
 
+/-- The types of the functions that drop the keys of multiplicity 0, which the checker adds to the encoded input
+without its declaring them: `walk` takes and gives the encoder's trees, and `drop` its bags, at any type of elements. -/
+def dropSigs (C : Coverage) : Inox.Joined.USig := fun f =>
+  let T := Ty.TypeParameter "T"
+  match C.plain.sig.drop with
+  | some (w, d) =>
+    if f == w then (["T"], [.ADTType C.names.bag [T], .ADTType C.names.bag [T], .ADTType C.names.bag [T]],
+      .ADTType C.names.bag [T])
+    else if f == d then (["T"], [.ADTType C.names.wbag [T]], .ADTType C.names.wbag [T])
+    else ([], [], .UnitType)
+  | none => ([], [], .UnitType)
+
 /-- The computed hypotheses of `no_solution_of_admCheck`, each with its name. -/
 def admChecks (L : BagLink) (C : Coverage) (R0 Re : InputRead) : List (String × Bool) :=
-  let G := eqInsts R0 (inAds C)
-  let G' := eqInsts Re (encAds C)
+  let G := eqInsts R0 (inAds C R0.program)
+  let G' := eqInsts Re (encAds C Re.program)
   [("no quantifiers range over functions, and no functions take functions", (exactFns C).isEmpty),
     ("the names of the encoder are those of the coverage", L.N.wbag == C.names.wbag),
     ("the bodies of the functions of the input type check generically", genericB R0),
@@ -126,7 +138,7 @@ def admChecks (L : BagLink) (C : Coverage) (R0 Re : InputRead) : List (String ×
     ("the lambdas of the input are read from its functions", bodiesGeneric R0),
     ("the lambdas of the encoded input are those of the certificate", lamsListedB Re (certLams C Re)),
     ("the uninterpreted functions of the encoded input are of the types that it declares",
-      sigsDeclB Re (encSigs C R0 Re)),
+      sigsDeclX Re (dropSigs C) (encSigs C R0 Re)),
     ("the instances of the equalities of the input are typed", relInstsOk R0.program (inSigs C R0) G),
     ("the instances of the equalities of the encoded input are typed",
       relInstsOk Re.program (encSigs C R0 Re) G'),
@@ -145,7 +157,8 @@ theorem admCheck_interps (L : BagLink) (C : Coverage) (R0 Re : InputRead) (is : 
     admCheck L C { R0 with interps := is } Re = admCheck L C R0 Re := by
   have h : ∀ U G, relInstsOk ({ R0 with interps := is } : InputRead).program U G = relInstsOk R0.program U G :=
     fun U G => relInstsOk_interps U G
-  simp only [admCheck, admChecks, h]
+  have ha : inAds C ({ R0 with interps := is } : InputRead).program = inAds C R0.program := rfl
+  simp only [admCheck, admChecks, h, ha]
   rfl
 
 /-- `admCheck` doesn't read the interpretations of the encoded input. -/
@@ -153,7 +166,8 @@ theorem admCheck_interps_enc (L : BagLink) (C : Coverage) (R0 Re : InputRead) (j
     admCheck L C R0 { Re with interps := js } = admCheck L C R0 Re := by
   have h : ∀ U G, relInstsOk ({ Re with interps := js } : InputRead).program U G = relInstsOk Re.program U G :=
     fun U G => relInstsOk_interps U G
-  simp only [admCheck, admChecks, h, bagEqB_interps]
+  have ha : encAds C ({ Re with interps := js } : InputRead).program = encAds C Re.program := rfl
+  simp only [admCheck, admChecks, h, ha, bagEqB_interps]
   rfl
 
 /-- The contracts of the encoded input `Re` that `unintInterpsCheck` accepts, at the coverage of `varsOf` whose
@@ -166,17 +180,16 @@ def varsContracts (certificate : Logos.Sexp) (R0 Re : InputRead) : List Contract
     Re.contracts.filter (keepContract C R0 Re (some (resultBaseCheck C (dataSorts C R0.program Re.program))))
   | none => Re.contracts
 
-/-- The encoded input where the interpretations of uninterpreted functions are those of merges. -/
-theorem interpsPure_encoded (certificate : Logos.Sexp) (R0 Re : InputRead) :
-    InterpsPure ({ Re with interps := encodedInterps certificate R0 Re } : InputRead).program := by
+/-- The interpretations of an input that are those of merges have pure bodies. -/
+theorem interpsPure_of_merges {wide : Ty → Bool} {R : InputRead} {is : List Interpretation}
+    (h : MergeTyped.mergesOnlyCheck wide R is = true) :
+    InterpsPure ({ R with interps := is } : InputRead).program := by
   intro f us qs pts r body hm
-  change _ ∈ encodedInterps certificate R0 Re at hm
-  unfold encodedInterps at hm
-  split at hm
-  · have h := pure_mergeInterps hm (ss := Re.sorts)
-      (P := ({ Re with interps := encodedInterps certificate R0 Re } : InputRead).program)
-    exact ⟨h.1, fun hl => absurd hl h.2⟩
-  · cases hm
+  simp only [MergeTyped.mergesOnlyCheck, MergeTyped.mergesTypedCheck, Bool.and_eq_true, List.all_eq_true] at h
+  obtain ⟨m, a, c, -, rfl, -⟩ := MergeTyped.mergeInterpOk_spec (h.2 _ hm).1
+  refine ⟨by simp [MergeTyped.mergeBody, pure_expr], fun ⟨_, _, _, _, _, _, hl⟩ => ?_⟩
+  have h := noLam_sound hl 3
+  cases h
 
 /-! ## The types of the uninterpreted functions -/
 
@@ -216,18 +229,89 @@ theorem sigAgree_of_declared {O : Oracle} {C : Coverage} {R0 : InputRead} (hud :
       | cons t ts ih => simp only [List.map_cons, erase_all, hE, ih]
     exact ⟨h1, (hEs _).trans (e1.symm.trans h2), (hE _).trans (e2.symm.trans h3)⟩
 
-/-- The interpretations of the encoded input are of the types of `encSigs`. -/
-theorem encSigs_of_mem {C : Coverage} {R0 Re : InputRead} (hud : unintDeclCheck C R0 = true) {f : Id}
+/-- The interpretations of the encoded input are of the types of `encSigs`, or, for those of
+uninterpreted functions with type parameters (`genInterps`), of the types that the encoded input declares,
+at their type arguments. -/
+theorem encSigs_of_mem {C : Coverage} {R0 Re : InputRead} {F : List (Id × List Ty × Kind)}
+    (hud : unintDeclCheck C R0 = true) {js : List Interpretation}
+    (hck : unintInterpsCheck C F R0 { Re with interps := js } = true) {f : Id}
     {us : List Ty} {qs : List Id} {pts : List Ty} {r : Ty} {b : Expr}
     (hm : Interpretation.Interpretation f us qs pts r b ∈ allInterps C R0 Re) :
-    ∃ ts u, (f, us, ts, u) ∈ encSigs C R0 Re ∧ erase_all pts = erase_all ts ∧ erase r = erase u := by
+    (∃ ts u, (f, us, ts, u) ∈ encSigs C R0 Re ∧ erase_all pts = erase_all ts ∧ erase r = erase u) ∨
+      (Re.unintTys.any (·.1 == f) = true ∧ (Re.declSig f).1.length = us.length ∧
+        erase_all pts = erase_all ((Re.declSig f).2.1.map (esubst fun x => ((Re.declSig f).1.zip us).lookup x)) ∧
+        erase r = erase (esubst (fun x => ((Re.declSig f).1.zip us).lookup x) (Re.declSig f).2.2)) := by
   rcases List.mem_append.1 hm with hm | hm
-  · exact ⟨_, _, List.mem_append_right _ (List.mem_map.2 ⟨_, hm, rfl⟩), (erase_all_erase_all _).symm,
+  · exact .inl ⟨_, _, List.mem_append_right _ (List.mem_map.2 ⟨_, hm, rfl⟩), (erase_all_erase_all _).symm,
       (erase_erase _).symm⟩
+  rcases List.mem_append.1 hm with hm | hm
   · obtain ⟨⟨f0, is, ks, k0⟩, hu, he⟩ := List.mem_filterMap.1 hm
-    obtain ⟨rfl, rfl, T, _, _, _, _, _, hT, -, rfl, rfl, -⟩ := encInterp_spec he
+    obtain ⟨_, _, _, _, _, _, hen, hei⟩ := guardedInterp_spec he
+    simp only [Interpretation.Interpretation.injEq] at hei
+    obtain ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩ := hei
+    obtain ⟨rfl, rfl, T, _, _, _, _, _, hT, -, rfl, rfl, -⟩ := encInterp_spec hen
     obtain ⟨-, ha, -⟩ := unintDeclCheck_spec hud (unintTyOf_mem hT)
-    exact ⟨_, _, List.mem_append_left _ (List.mem_map.2 ⟨_, mem_inSigs hu hT ha, rfl⟩), rfl, rfl⟩
+    exact .inl ⟨_, _, List.mem_append_left _ (List.mem_map.2 ⟨_, mem_inSigs hu hT ha, rfl⟩), rfl, rfl⟩
+  · right
+    obtain ⟨f0, tps, ps, pts0, r0, b0, xs, T, -, hk, hT, he⟩ := mem_genInterps_tys hm
+    simp only [Interpretation.Interpretation.injEq] at he
+    obtain ⟨rfl, rfl, rfl, rfl, rfl, -⟩ := he
+    obtain ⟨xs', T', hT', -, hlen, -, hA, hall, T1, hm1⟩ := genDecl_of hck hk
+    dsimp only at hall hm1
+    rw [hT] at hT'
+    obtain ⟨rfl, rfl⟩ := Option.some.inj hT' |> fun h => Prod.mk.inj h
+    have hD : Re.declSig f = (xs, encTys C.names (erase_all (paramTysOf T)), encTy C.names (erase (resTyOf T))) := by
+      unfold InputRead.declSig
+      obtain ⟨p, hp⟩ : ∃ p, Re.unintTys.find? (·.1 == f) = some p :=
+        Option.isSome_iff_exists.1 (List.find?_isSome.2 ⟨_, hm1, by simp⟩)
+      have hpf := List.find?_some hp
+      simp only [beq_iff_eq] at hpf
+      obtain ⟨g, tparams, T2⟩ := p
+      simp only at hpf
+      subst hpf
+      obtain ⟨rfl, rfl⟩ := hall _ _ (List.mem_of_find?_eq_some hp)
+      rw [hp, arrow_erase hA]
+      rfl
+    have hany : Re.unintTys.any (·.1 == f) = true := List.any_eq_true.2 ⟨_, hm1, by simp⟩
+    rw [hD]
+    obtain ⟨e1, e2⟩ := genSig_tys C.names (xs := xs) (tps := tps) hA
+    exact ⟨hany, by simp only [encTys_map, List.length_map]; exact hlen, e1, e2⟩
+
+/-- The input with interpretations `is` fits its declarations where `sigsDeclX` holds, and each interpretation is
+of the types of an instance of `U`, or of a function that the input declares, of the types that it declares at
+its type arguments. -/
+theorem sigsDeclX_ok_or {R : InputRead} {X : USig} {U : List (Id × List Ty × List Ty × Ty)}
+    (h : sigsDeclX R X U = true) {is : List Interpretation}
+    (hU : ∀ f us qs pts r b, Interpretation.Interpretation f us qs pts r b ∈ is →
+      (∃ ts u, (f, us, ts, u) ∈ U ∧ erase_all pts = erase_all ts ∧ erase r = erase u) ∨
+      (R.unintTys.any (·.1 == f) = true ∧ (R.declSig f).1.length = us.length ∧
+        erase_all pts = erase_all ((R.declSig f).2.1.map (esubst fun x => ((R.declSig f).1.zip us).lookup x)) ∧
+        erase r = erase (esubst (fun x => ((R.declSig f).1.zip us).lookup x) (R.declSig f).2.2))) :
+    InputRead.SigsFit { R with interps := is } := by
+  simp only [sigsDeclX, Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq] at h
+  have hu : ∀ f, tpClosed (R.sigWith X U f).1 (erase (R.sigWith X U f).2.2) = true ∧
+      declared_type R.sorts (erase (R.sigWith X U f).2.2) = true := fun f => by
+    by_cases hf : R.unintTys.any (·.1 == f) = true
+    · obtain ⟨u, hu, he⟩ := List.any_eq_true.1 hf
+      have := h.1 u hu
+      rw [eq_of_beq he] at this
+      simp only [InputRead.sigWith, hf, ite_true]
+      exact this
+    · by_cases hg : U.any (·.1 == f) = true
+      · obtain ⟨⟨g, us, ts, u⟩, hm, he⟩ := List.any_eq_true.1 hg
+        have := h.2 _ hm
+        rw [eq_of_beq he] at this
+        exact ⟨this.1.1.1.1, this.1.1.1.2⟩
+      · simp only [InputRead.sigWith, hf, hg, Bool.false_eq_true, ite_false]
+        simp [erase, tpClosed, declared_type]
+  refine ⟨R.sigWith X U, ⟨fun f => (hu f).1, fun f us qs pts r body hm => ?_⟩,
+    fun f hf => by show (if _ then _ else _) = _; exact ite_eq_left_of_eq_true _ _ (eq_true hf), fun f => (hu f).2⟩
+  rcases hU _ _ _ _ _ _ hm with ⟨ts, u, hm, e1, e2⟩ | ⟨hf, hd⟩
+  · have := h.2 _ hm
+    exact ⟨this.1.1.2, e1.trans (ebeqs_sound this.1.2), e2.trans (ebeq_sound this.2)⟩
+  · have hs : R.sigWith X U f = R.declSig f := by simp only [InputRead.sigWith, hf, ite_true]
+    rw [hs]
+    exact hd
 
 /-! ## The theorem -/
 
@@ -242,7 +326,7 @@ theorem no_solution_of_admCheck {O : Oracle} (hO : O.Sound) (hR : O.Respects) (h
     (hid : InterpsDeclared { R0 with interps := is })
     (hIP : InterpsPure ({ R0 with interps := is } : InputRead).program)
     (hfit : InputRead.SigsFit { R0 with interps := is })
-    (hit : InputRead.InterpsTyped O { R0 with interps := is })
+    (hit : InputRead.InterpsTyped O { R0 with interps := is }) (hGd : GuardsOk C { R0 with interps := is } Re)
     (hno : ∀ O1 : Oracle, O1.Sound → O1.Respects → O1.ExtCoherent → (∀ Q, O1.TypingWF Q) →
       KeepsAdmitted O1 (withInterps C { R0 with interps := is } Re).program →
       InputRead.InterpsTyped O1 (withInterps C { R0 with interps := is } Re) →
@@ -261,24 +345,33 @@ theorem no_solution_of_admCheck {O : Oracle} (hO : O.Sound) (hR : O.Respects) (h
   have hud : unintDeclCheck C { R0 with interps := is } = true := by
     have h := hv
     simp only [checkVars, varsChecks, List.all_cons, List.all_nil, Bool.and_true, Bool.and_eq_true] at h
-    obtain ⟨-, -, -, -, -, -, -, -, -, -, -, -, hud, -⟩ := h
+    obtain ⟨-, -, -, -, -, -, -, -, -, -, -, -, -, hud, -⟩ := h
     exact hud
+  have hui : unintInterpsCheck C (dataSorts C ({ R0 with interps := is } : InputRead).program
+      (withInterps C { R0 with interps := is } Re).program) { R0 with interps := is }
+      { Re with interps := allInterps C { R0 with interps := is } Re } = true := by
+    have h := hv
+    simp only [checkVars, varsChecks, List.all_cons, List.all_nil, Bool.and_true, Bool.and_eq_true] at h
+    obtain ⟨-, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, hui, -⟩ := h
+    exact hui
   have hAg := sigAgree_of_declared hud hid hit hGw0.1
   have hL : O.LamsIn ({ R0 with interps := is } : InputRead).program (certLams C R0) := fun ps b ctx hm => by
     obtain ⟨Δ, rfl, hl⟩ := (hLL _ ps b ctx).1 hm
     rw [← progLamsC_eq hAg hb0] at hl
     exact List.mem_append_left _ (List.mem_map.2 ⟨_, hl, rfl⟩)
-  obtain ⟨hne, hIPe, -, hH0, hHE⟩ := programs_of_checkVars hO rfl hv hid
+  obtain ⟨hne, hIPe, -, hH0, hHE⟩ := programs_of_checkVars hO (allInterps_interps_r _ _ _ _).symm hv hid
     (fun ps b ctx hm => lamsCertOf_lams C R0 (withMerges C Re) (hL ps b ctx hm)) hit
   have hfitE : InputRead.SigsFit (withInterps C { R0 with interps := is } Re) :=
-    sigsDeclB_ok hsd fun _ _ _ _ _ _ hm => encSigs_of_mem hud hm
+    sigsDeclX_ok_or hsd fun _ _ _ _ _ _ hm =>
+      encSigs_of_mem (Re := withInterps C { R0 with interps := is } Re) hud hui
+        (by rw [withInterps, allInterps_interps_r]; exact hm)
   obtain ⟨⟨S, hAgE, hGwE⟩, hclE⟩ := genericB_with hgE hfitE
-  refine no_solution_of_varsOf hO hR hE hTA hTW h is hid hL hit
-    (varKeeps_of_check hO hTA hR hne hx (hTW _).listed hAgE hLs hGwE hclE hIPe hasTyOk_prim (hHE _ hGE) hpE
+  refine no_solution_of_varsOf hO hR hE hTA hTW h is hid hL hit hGd
+    (varKeeps_of_check hO hTA hR hne hAgE hLs hGwE hclE hIPe hasTyOk_prim (hHE _ hGE) hpE
       (fun ts h1 _ h3 => by rw [← hN]; exact bagEq_of_check hbe ts h1 h3))
-    (inKeeps_of_check hO hTA hR hne (hTW _).listed (hLL _) hGw0 hcl0 hIP hasTyOk_prim (hH0 _ hG0) hp0)
-    (keepsAdmitted_varOracle hO hTA hR hne hx (hTW _).listed hAgE hLs hGwE hclE hIPe)
+    (inKeeps_of_check hO hTA hR hne (hLL _) hGw0 hcl0 hIP hasTyOk_prim (hH0 _ hG0) hp0)
+    (keepsAdmitted_varOracle hO hTA hR hne hx (hTW _).listed (noOpaque_of_admits (hTW _)) hAgE hLs hGwE hclE hIPe)
     (fun hx' => absurd hx hx')
-    fun O1 h1 _ h3 h4 h5 h6 _ h8 => hno O1 h1 h4 h5 (h3 hx) h6 h8 hfitE
+    fun O1 h1 _ h3 h4 h5 h6 _ _ h8 => hno O1 h1 h4 h5 (h3 hx) h6 h8 hfitE
 
 end Inox.BagInput

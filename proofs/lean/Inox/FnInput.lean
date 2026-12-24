@@ -32,30 +32,42 @@ namespace Inox.Input
 
 open Inox.Semantics Inox.Bags Inox.Encoded Inox.Typing
 
-theorem bagsOfCheck_sound {Te : Types} {own : List Nat} {ok : Nat → Prop} (h : ∀ i ∈ own, ok i) :
-    ∀ (n : Nat) {t : Ty}, sizeOf t < n → bagsOfCheck Te own t = true →
-      BagsOf (fun A => ∀ i, TeOf Te i A → ok i) t
+theorem partCheck_sound {Te : Types} {own prs : List Nat} {ok okp : Nat → Prop} (h : ∀ i ∈ own, ok i)
+    (hp : ∀ i ∈ prs, okp i) {t : Ty} (hc : partCheck Te own prs t = true) : PartOk (TeOf Te) ok okp t := by
+  simp only [partCheck, Bool.and_eq_true] at hc
+  have key : ∀ {l : List Nat} {q : Nat → Prop} {A : Ty}, (∀ i ∈ l, q i) →
+      (Te.all fun p => tyNe p.2 A || l.contains p.1) = true → ∀ i, TeOf Te i A → q i := fun hq hc i hi => by
+    have := List.all_eq_true.1 hc _ hi
+    simp only [Bool.or_eq_true, List.contains_iff_mem] at this
+    rcases this with h1 | h1
+    · rw [tyNe_self] at h1; cases h1
+    · exact hq _ h1
+  refine ⟨key hp hc.1, fun A e => ?_⟩
+  subst e
+  exact key h hc.2
+
+theorem partsCheck_sound {Te : Types} {own prs : List Nat} {ok okp : Nat → Prop} (h : ∀ i ∈ own, ok i)
+    (hp : ∀ i ∈ prs, okp i) :
+    ∀ (n : Nat) {t : Ty}, sizeOf t < n → partsCheck Te own prs t = true → PartsOf (PartOk (TeOf Te) ok okp) t
   | 0, _, hn, _ => absurd hn (Nat.not_lt_zero _)
   | n + 1, t, hn, hc => by
-    unfold bagsOfCheck at hc
-    unfold BagsOf
+    unfold partsCheck at hc
+    unfold PartsOf
     split at hc
-    · intro i hi
-      have := List.all_eq_true.1 hc _ hi
-      simp only [Bool.or_eq_true, List.contains_iff_mem] at this
-      rcases this with h1 | h1
-      · rw [tyNe_self] at h1; cases h1
-      · exact h _ h1
-    · exact bagsOfCheck_sound h n (by simp at hn; omega) hc
-    · exact bagsOfCheck_sound h n (by simp at hn; omega) hc
+    · exact partCheck_sound h hp hc
     · simp only [Bool.and_eq_true] at hc
-      exact ⟨bagsOfCheck_sound h n (by simp at hn; omega) hc.1,
-        bagsOfCheck_sound h n (by simp at hn; omega) hc.2⟩
-    · trivial
+      exact ⟨partCheck_sound h hp hc.1, partsCheck_sound h hp n (by simp at hn; omega) hc.2⟩
     · simp only [Bool.and_eq_true] at hc
-      exact ⟨bagsOfCheck_sound h n (by simp at hn; omega) hc.1,
-        bagsOfCheck_sound h n (by simp at hn ⊢; omega) hc.2⟩
-    · split <;> simp_all
+      exact ⟨partCheck_sound h hp hc.1, partsCheck_sound h hp n (by simp at hn; omega) hc.2⟩
+    · simp only [Bool.and_eq_true] at hc
+      exact ⟨partCheck_sound h hp hc.1, partsCheck_sound h hp n (by simp at hn; omega) hc.2.1,
+        partsCheck_sound h hp n (by simp at hn; omega) hc.2.2⟩
+    · exact partCheck_sound h hp hc
+    · simp only [Bool.and_eq_true] at hc
+      exact ⟨partCheck_sound h hp hc.1, partsCheck_sound h hp n (by simp at hn; omega) hc.2.1,
+        partsCheck_sound h hp n (by simp at hn ⊢; omega) hc.2.2⟩
+    · have := partCheck_sound h hp hc
+      split <;> simp_all
 
 section
 variable {O : Oracle} {N : Names} {Q : Nat → Bool} {T0 : Nat → Ty} {Te : Types} {tys tys' : List TypeBinding}
@@ -108,7 +120,7 @@ theorem atTy_arg (hO : O.Sound) (hr : ∀ p ∈ Te, tyEq p.2 p.2 = true) (hT : T
         exact ⟨_, h, hr _ h⟩
     obtain ⟨u, hu⟩ := this
     rw [elemAt_eq hO hT hu hx, atTy_of_elemAt hu]
-  | pure _ hc _ =>
+  | pure _ hc _ | inst _ hc _ _ _ =>
     rw [resolve_closed hO _ _ hc]
     exact (atTy_of_elemAt (by simp [elemAt, hc])).symm
   | refine _ _ =>
@@ -145,17 +157,17 @@ theorem atTy_arg (hO : O.Sound) (hr : ∀ p ∈ Te, tyEq p.2 p.2 = true) (hT : T
 makes of the types of elements, where it leaves the sorts of the type as they are. -/
 theorem atTy_eq (hO : O.Sound) (hr : ∀ p ∈ Te, tyEq p.2 p.2 = true) (hT : TysAt O N Q (TeOf Te) T0 tys tys')
     {S : Sig} {ok : Ty → Prop}
-    {G : Ty → Kind → Prop} {D : Id → List Ty → Kind → Prop}
-    (hD : ∀ s args k, D s args k → O.resolve tys (.ADTType s args) = .ADTType s args)
-    {t : Ty} {k : Kind} (h : FnsTy S N (TeOf Te) ok G D t k)
+    {G : Ty → Kind → Prop} {D : Bool → Id → List Ty → Kind → Prop}
+    (hD : ∀ b s args k, D b s args k → O.resolve tys (.ADTType s args) = .ADTType s args)
+    {b : Bool} {t : Ty} {k : Kind} (h : FnsTyAt S N (TeOf Te) ok G D b t k)
     (hx : erase (O.resolve tys t) = O.resolve tys t) :
     O.resolve tys t = atTy T0 Te t := by
   have e : ∀ ts, O.resolve tys (.TupleType ts) = .TupleType (O.resolve_all tys ts) := fun ts => by
     rw [hO.resolve]
   induction h with
   | base h _ => exact atTy_arg hO hr hT h hx
-  | sort h => rw [atTy] <;> first | exact getD_eq hO hT hx (hD _ _ _ h) | (intros; simp_all)
-  | @fn ts u _ _ _ _ _ _ ih ihu =>
+  | sort h _ => rw [atTy] <;> first | exact getD_eq hO hT hx (hD _ _ _ _ h) | (intros; simp_all)
+  | @fn _ ts u _ _ _ _ _ _ ih ihu =>
     have hx' := hx
     rw [hO.resolve] at hx'
     simp only [erase, Ty.FunctionType.injEq] at hx'
@@ -166,7 +178,7 @@ theorem atTy_eq (hO : O.Sound) (hr : ∀ p ∈ Te, tyEq p.2 p.2 = true) (hT : Ty
     rw [← ih h1, ← ihu hx'.2]
     rw [e, hO.resolve]
     rfl
-  | @tupleCons t ts _ _ _ _ ih ihr =>
+  | @tupleCons _ t ts _ _ _ _ ih ihr =>
     have hx' := hx
     rw [e, hO.resolve_all] at hx'
     simp only [erase, erase_all, Ty.TupleType.injEq, List.cons.injEq] at hx'
@@ -176,51 +188,53 @@ theorem atTy_eq (hO : O.Sound) (hr : ∀ p ∈ Te, tyEq p.2 p.2 = true) (hT : Ty
 
 end
 
-/-- `FnsTy` at a signature with more elements. -/
-theorem _root_.Inox.Encoded.FnsTy.move {S : Sig} {ek : Nat → Kind} {fa : Id → List Ty → Option (List Kind × Kind)}
+/-- `FnsTyAt` at a signature with more elements. -/
+theorem _root_.Inox.Encoded.FnsTyAt.move {S : Sig} {ek : Nat → Kind} {fa : Id → List Ty → Option (List Kind × Kind)}
     {ta : Id → List Ty → Bool} {qt : Nat → Bool}
-    {fu : Id → List Nat → Option (List Kind × Kind)} {fl tot : Id → List Nat → Bool} {fe : Nat → Bool}
-    (hX : S.Extends ek fa ta qt fu fl tot fe) {N : Names} {Te : Nat → Ty → Prop}
-    {ok : Ty → Prop} {G : Ty → Kind → Prop} {D : Id → List Ty → Kind → Prop} {t : Ty} {k : Kind}
-    (h : FnsTy S N Te ok G D t k) : FnsTy (S.withElems ek fa ta qt fu fl tot fe) N Te ok G D t k := by
+    {fu : Id → List Nat → Option (List Kind × Kind)} {fl tot : Id → List Nat → Bool} {fe : Nat → Bool} {un : Id → List Nat → Option (List Kind × Kind)}
+    {lt : (Nat → Ty → Prop) → List Ty → List Kind → Prop} {et : (Nat → Ty) → Prop}
+    (hX : S.Extends ek fa ta qt fu fl tot fe un lt et) {N : Names} {Te : Nat → Ty → Prop}
+    {ok : Ty → Prop} {G : Ty → Kind → Prop} {D : Bool → Id → List Ty → Kind → Prop} {b : Bool} {t : Ty}
+    {k : Kind} (h : FnsTyAt S N Te ok G D b t k) : FnsTyAt (S.withElems ek fa ta qt fu fl tot fe un lt et) N Te ok G D b t k := by
   induction h with
   | base h ho => exact .base (h.move hX) ho
-  | sort h => exact .sort h
+  | sort h hb => exact .sort h hb
   | fn hg hc _ _ ih ihu => exact .fn hg (fun h => (hc h).move hX) ih ihu
   | tupleCons _ _ ih ihr => exact .tupleCons ih ihr
 
-theorem fnTyCheck_sound {N : Names} {S : CSig} {T0 : Nat → Ty} {Te : Types} {own : List Nat}
-    {G : List (Ty × Kind)} {F : List (Id × List Ty × Kind)} {ok : Nat → Prop} (h : ∀ i ∈ own, ok i) :
-    ∀ (n : Nat) {t : Ty} {k : Kind}, sizeOf t < n → fnTyCheck N S T0 Te own G F t k = true →
-      FnsTy S.sig N (TeOf Te) (fun A => ∀ i, TeOf Te i A → ok i)
-        (fun t k => (atTy T0 Te t, k) ∈ G) (fun s args k => (s, args, k) ∈ F) t k
-  | 0, _, _, hn, _ => absurd hn (Nat.not_lt_zero _)
-  | n + 1, t, k, hn, hc => by
+theorem fnTyCheck_sound {N : Names} {S : CSig} {T0 : Nat → Ty} {Te : Types} {own prs : List Nat}
+    {G : List (Ty × Kind)} {F : List (Bool × Id × List Ty × Kind)} {ok okp : Nat → Prop} (h : ∀ i ∈ own, ok i)
+    (hp : ∀ i ∈ prs, okp i) :
+    ∀ (n : Nat) {b : Bool} {t : Ty} {k : Kind}, sizeOf t < n → fnTyCheck N S T0 Te own prs G F b t k = true →
+      FnsTyAt S.sig N (TeOf Te) (PartOk (TeOf Te) ok okp)
+        (fun t k => (atTy T0 Te t, k) ∈ G) (fun b s args k => (b, s, args, k) ∈ F) b t k
+  | 0, _, _, _, hn, _ => absurd hn (Nat.not_lt_zero _)
+  | n + 1, b, t, k, hn, hc => by
     rw [fnTyCheck.eq_def] at hc
     simp only [Bool.or_eq_true] at hc
     rcases hc with hc | hc
     · simp only [Bool.and_eq_true] at hc
       exact .base (argTyCheck_sound _ (Nat.lt_succ_self _) hc.1)
-        (bagsOfCheck_sound h _ (Nat.lt_succ_self _) hc.2)
+        (fun hb => partsCheck_sound h hp _ (Nat.lt_succ_self _) (by simpa only [hb, Bool.not_true, Bool.false_or] using hc.2))
     · split at hc
       · simp only [List.any_eq_true, Bool.and_eq_true, beq_iff_eq] at hc
-        obtain ⟨⟨s', args', k'⟩, hm, ⟨rfl, ha⟩, hk⟩ := hc
+        obtain ⟨⟨b', s', args', k'⟩, hm, ⟨⟨rfl, ha⟩, hk⟩, hb⟩ := hc
         cases tysEq_eq ha
         cases kindEq_eq hk
-        exact .sort hm
+        exact .sort hm fun h => by simpa only [h, Bool.not_true, Bool.false_or] using hb
       · next ts u ks k =>
         simp only [Bool.and_eq_true, List.any_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at hc
         obtain ⟨⟨⟨⟨⟨t', k'⟩, hm, ht, hk⟩, hcmp⟩, h1⟩, h2⟩ := hc
         cases tyEq_eq ht
         cases kindEq_eq hk
-        refine .fn hm (fun hks => ?_) (fnTyCheck_sound h n (by have := size_ty_pos u; simp at hn ⊢; omega) h1)
-          (fnTyCheck_sound h n (by have := size_pos ts; simp at hn; omega) h2)
+        refine .fn hm (fun hks => ?_) (fnTyCheck_sound h hp n (by have := size_ty_pos u; simp at hn ⊢; omega) h1)
+          (fnTyCheck_sound h hp n (by have := size_pos ts; simp at hn; omega) h2)
         rcases hcmp with hcmp | hcmp
         · rw [hks] at hcmp; cases hcmp
         · exact argTyCheck_sound _ (Nat.lt_succ_self _) hcmp
       · simp only [Bool.and_eq_true] at hc
-        exact .tupleCons (fnTyCheck_sound h n (by simp at hn; omega) hc.1)
-          (fnTyCheck_sound h n (by simp at hn ⊢; omega) hc.2)
+        exact .tupleCons (fnTyCheck_sound h hp n (by simp at hn; omega) hc.1)
+          (fnTyCheck_sound h hp n (by simp at hn ⊢; omega) hc.2)
       · cases hc
 
 theorem _root_.Inox.Encoded.FieldsEnc.mono_field {N : Names} {pred : Kind → Id → Expr → Expr → Prop}

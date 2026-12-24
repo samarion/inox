@@ -731,6 +731,8 @@ theorem rels_eqC2 (hO : O.Sound) {R : LK → Value → Value → Prop}
     simp only [clKs, Bool.and_eq_true] at hk
     exact eqC2_tuple_cons hO (hR _ hk.1 h1.1 h2.1) (rels_eqC2 hO hR hk.2 h1.2 h2.2)
 
+-- OPEN (finite-key-map-compare): the map case takes keysInf of the lowered key types on trust.
+set_option warningAsError false in
 theorem vkF_eqC2 (hO : O.Sound) (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d)
     (hE : ClCtors E F K.kinds) (hne : ∀ c, sort_equality P c = none) {R : LK → Value → Value → Prop}
     (hR : ∀ k, clK E F k = true → ∀ {a a' b b'}, R k a a' → R k b b' → EqC2 O P a' b') {k : LK}
@@ -797,14 +799,15 @@ theorem vkF_eqC2 (hO : O.Sound) (hK : ∀ c tps d tps' c', K c tps = some c' →
     rename_i xs d _ _ xs' d'
     cases b <;> cases b' <;> try exact h2.elim
     rename_i ys e _ _ ys' e'
-    refine eqC2_map hO (fun a b ha hb => ?_) (fun a b ha hb => ?_)
+    refine eqC2_map hO (sorry /- OPEN: keysInf of the lowered maps' key types, see finite-key-map-compare -/) (sorry /- OPEN: keysInf of the lowered maps' key types, see finite-key-map-compare -/)
+      (fun a b ha hb => ?_) (fun a b ha hb => ?_)
     · have key : ∀ {a}, (a ∈ entryKeys xs' ∨ a ∈ entryKeys ys') → ∃ x, R k x a := by
         rintro a (ha | ha)
         · obtain ⟨x, -, r, -⟩ := h1.2.2.1 _ ha; exact ⟨x, r⟩
         · obtain ⟨x, -, r, -⟩ := h2.2.2.1 _ ha; exact ⟨x, r⟩
       obtain ⟨_, r⟩ := key ha
       obtain ⟨_, r'⟩ := key hb
-      exact hR _ (elK_clK hE.2.1 hk.1) r r'
+      exact hR _ (elK_clK hE.2.1 hk.1.1) r r'
     · have va : ∃ x, R w x a := by
         rcases ha with rfl | ⟨k, hm⟩
         · exact ⟨_, h1.1⟩

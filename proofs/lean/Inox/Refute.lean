@@ -1499,6 +1499,10 @@ def nearFirst (T : Nodes) (P : Adj) (f : Nat) : List Nat := Id.run do
 /-- The splits that the search may make for a fact. -/
 def budgetOf (T : Nodes) : Nat := T.size + 1024
 
+/-- The splits, at most `n`, that the search may make where each of the values that they give is read
+with the terms of the nodes, which takes longer the larger the table is. -/
+def leafBudgetOf (T : Nodes) (n : Nat) : Nat := min n (20000 / (T.size + 1))
+
 /-- `s`, for a table with `k` more nodes from the position `n` on, whose rules are to be read. -/
 def extState (s : PState) (n k : Nat) : PState :=
   ⟨s.V ++ Array.replicate k none, List.range' n k, s.bad⟩
@@ -1602,6 +1606,80 @@ theorem splitL_sound (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) {T : 
             · exact splitL_sound hty hwf hT P fuel hlf dec
                 (propagate_sound hty hwf hT P fuel (assign_sound hs hv)) h
 
+theorem splitL_le (T : Nodes) (P : Adj) (fuel : Nat) (lf : Vals → Bool) :
+    ∀ (dec : List Nat) (s : PState) (bud : Nat), (splitL T P fuel lf dec s bud).2 ≤ bud
+  | [], _, _ => Nat.le_refl _
+  | a :: dec, s, bud => by
+    unfold splitL
+    split
+    · exact Nat.le_refl _
+    split
+    · exact splitL_le T P fuel lf dec s bud
+    split
+    · exact Nat.le_refl _
+    split
+    · exact Nat.zero_le _
+    have h1 := splitL_le T P fuel lf dec (propagate T P fuel (s.assign a false)) (bud - 1)
+    split
+    · next b h => rw [h] at h1; exact Nat.le_trans h1 (Nat.sub_le ..)
+    · next b h =>
+      rw [h] at h1
+      exact Nat.le_trans (splitL_le T P fuel lf dec _ b) (Nat.le_trans h1 (Nat.sub_le ..))
+
+/-- A search that accepts more values, with more splits, accepts what `splitL` does, and has as many
+splits left. -/
+theorem splitL_mono (T : Nodes) (P : Adj) (fuel : Nat) {lf lf' : Vals → Bool}
+    (hlf : ∀ V, lf V = true → lf' V = true) :
+    ∀ (dec : List Nat) (s : PState) {bud bud' : Nat}, bud ≤ bud' →
+      (splitL T P fuel lf dec s bud).1 = true → (splitL T P fuel lf' dec s bud').1 = true ∧
+        (splitL T P fuel lf dec s bud).2 ≤ (splitL T P fuel lf' dec s bud').2
+  | [], s, bud, bud', hb, h => by
+    simp only [splitL, Bool.or_eq_true] at h ⊢
+    exact ⟨h.imp_right (hlf _), hb⟩
+  | a :: dec, s, bud, bud', hb, h => by
+    by_cases hl : lf' s.V = true ∧ s.bad = false ∧
+        ((valAt s.V a).isSome || !boolAt T a) = false
+    · rw [show splitL T P fuel lf' (a :: dec) s bud' = (true, bud') by
+        simp only [splitL, hl.1, hl.2.1, hl.2.2, Bool.false_eq_true, ite_false, ite_true]]
+      exact ⟨rfl, Nat.le_trans (splitL_le ..) hb⟩
+    unfold splitL at h ⊢
+    split
+    · next hs => simpa only [hs, ite_true, true_and] using hb
+    next hs =>
+    simp only [hs, Bool.false_eq_true, ite_false] at h ⊢
+    split
+    · next hv =>
+      simp only [hv, ite_true] at h ⊢
+      exact splitL_mono T P fuel hlf dec s hb h
+    next hv =>
+    simp only [hv, Bool.false_eq_true, ite_false] at h ⊢
+    have hl' : lf' s.V = false := by
+      by_contra hc
+      exact hl ⟨by simpa using hc, by simpa using hs, by simpa using hv⟩
+    have hl0 : lf s.V = false := by
+      by_contra hc
+      rw [hlf _ (by simpa using hc)] at hl'
+      cases hl'
+    simp only [hl', hl0, Bool.false_eq_true, ite_false] at h ⊢
+    split at h
+    · cases h
+    next hz =>
+    simp only [hz, show bud' ≠ 0 by omega, ite_false]
+    have h1 := splitL_mono T P fuel hlf dec (propagate T P fuel (s.assign a false))
+      (Nat.sub_le_sub_right hb 1)
+    cases hr : splitL T P fuel lf dec (propagate T P fuel (s.assign a false)) (bud - 1) with
+    | mk x b =>
+      cases x with
+      | false => rw [hr] at h; cases h
+      | true =>
+        rw [hr] at h h1
+        have h1 := h1 rfl
+        cases hr' : splitL T P fuel lf' dec (propagate T P fuel (s.assign a false)) (bud' - 1) with
+        | mk x' b' =>
+          rw [hr'] at h1
+          obtain ⟨rfl, hb'⟩ := h1
+          exact splitL_mono T P fuel hlf dec _ hb' h
+
 /-- The conditions of the conditionals of the table, the last first: those of the fact are its last
 nodes. -/
 def conditions (T : Nodes) : List Nat :=
@@ -1627,8 +1705,15 @@ def entailsAt {β : Type} (T : Nodes) (P : Adj) (s0 : PState) (f : Nat) (lf : Va
      (match (search T P fuel (decisions T) s1 (budgetOf T)).1 with
       | some t => refutes T P fuel s f t
       | none => false) || lf s1.V ||
-     (splitL T P fuel (fun V => lc b.get V) (conditions T) s1 32).1 ||
-     (splitL T P fuel (fun V => lc b.get V) (nearFirst T P f) s1 64).1)
+     (splitL T P fuel (fun V => lc b.get V) (conditions T) s1 (leafBudgetOf T 32)).1 ||
+     (splitL T P fuel (fun V => lc b.get V) (nearFirst T P f) s1 (leafBudgetOf T 64)).1)
+
+theorem entailsAt_mono {β : Type} {T : Nodes} {P : Adj} {s0 : PState} {f : Nat} {lf : Vals → Bool}
+    {lb : Vals → β} {lc lc' : β → Vals → Bool} (hlc : ∀ b V, lc b V = true → lc' b V = true)
+    (h : entailsAt T P s0 f lf lb lc = true) : entailsAt T P s0 f lf lb lc' = true := by
+  simp only [entailsAt, Bool.and_eq_true, Bool.or_eq_true] at h ⊢
+  exact ⟨h.1, h.2.imp (Or.imp_right fun h => (splitL_mono T P _ (hlc _) _ _ (Nat.le_refl _) h).1)
+    fun h => (splitL_mono T P _ (hlc _) _ _ (Nat.le_refl _) h).1⟩
 
 theorem entailsAt_sound (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) {T : Nodes}
     (hT : Wf T) {P : Adj} {s0 : PState} (hs : SoundS M T s0) {f : Nat}
@@ -1672,6 +1757,13 @@ def RCache.entails {β : Type} (c : RCache) (lf : Nodes → Vals → Bool) (lb :
     decide (c.s.V.size = n) &&
     entailsAt (c.B.nodes ++ X) ⟨addParents (c.B.nodes ++ X) n c.P.P, r.1.excl⟩ (extState c.s n X.size) r.2
       (lf (c.B.nodes ++ X)) (lb (c.B.nodes ++ X)) (lc (c.B.nodes ++ X))
+
+/-- Accepting more of the values that propagation gives accepts more terms. -/
+theorem RCache.entails_mono {β : Type} {c : RCache} {lf : Nodes → Vals → Bool} {lb : Nodes → Vals → β}
+    {lc lc' : Nodes → β → Vals → Bool} (hlc : ∀ T b V, lc T b V = true → lc' T b V = true) {φ : SmtTerm}
+    (h : c.entails lf lb lc φ = true) : c.entails lf lb lc' φ = true := by
+  simp only [RCache.entails, Bool.and_eq_true] at h ⊢
+  exact ⟨h.1, entailsAt_mono (hlc _) h.2⟩
 
 theorem RCache.entails_sound (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) {c : RCache}
     (hc : c.Sound M) {φ : SmtTerm} {β : Type} {lf : Nodes → Vals → Bool} {lb : Nodes → Vals → β}

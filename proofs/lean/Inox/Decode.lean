@@ -16,6 +16,12 @@ theorem encTy_inj {N : Names} {t t' : Ty} (h : noBag N t = true) (h' : noBag N t
     (e : encTy N t = encTy N t') : t = t' := by
   rw [← dec_enc N t h, e, dec_enc N t' h']
 
+theorem encTys_inj {N : Names} {ts ts' : List Ty} (h : noBags N ts = true) (h' : noBags N ts' = true)
+    (e : encTys N ts = encTys N ts') : ts = ts' := by
+  have := encTy_inj (N := N) (t := .TupleType ts) (t' := .TupleType ts') (by simpa only [noBag] using h)
+    (by simpa only [noBag] using h') (by simp only [encTy, e])
+  simpa only [Ty.TupleType.injEq] using this
+
 mutual
 theorem encTys_self {N : Names} : ∀ {ts : List Ty}, (∀ t ∈ ts, encTy N t = t) → encTys N ts = ts
   | [], _ => by simp only [encTys]
@@ -72,6 +78,7 @@ theorem paramKind_enc (hw : S.sorts N.wbag = none) (hr : S.Unrefined) {t t' : Ty
   induction h with
   | elem _ _ _ hT hn => exact ⟨hn, hT.symm⟩
   | pure h => exact pureTy_enc hw h
+  | inst h => exact pureTy_enc hw (inst_pure h)
   | bag _ _ _ _ _ _ ih | set _ _ _ _ _ ih => simp only [noBag, encTy, ih, and_self]
   | map _ _ _ _ _ _ _ _ _ ih1 ih2 => simp only [noBag, encTy, ih1, ih2, Bool.and_self, and_self]
   | tupleNil => simp only [noBag, noBags, encTy, encTys, and_self]

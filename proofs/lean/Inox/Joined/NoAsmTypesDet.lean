@@ -654,7 +654,7 @@ theorem admitted_ok [KeepsAdmitted O P] (hA : ∀ t v, O.admits P t v = noAsmV (
     {f : Value} (h : admitted O P T f = true) : TCV O P T f ∧ noAsmV (Sf P) f = true := by
   have ha := h
   simp only [admitted, Bool.and_eq_true] at ha
-  refine ⟨hE ▸ (admissible_iff_tcad KeepsAdmitted.distinct hO.toSoundRest KeepsAdmitted.checked KeepsAdmitted.ev).mp ha.1, ?_⟩
+  refine ⟨hE ▸ AdmitsCaptured.tcv hO.toSoundRest h, ?_⟩
   obtain ⟨-, h2⟩ := ha
   cases f
   case ClosureV ps b e =>

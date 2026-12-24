@@ -131,8 +131,8 @@ theorem clo_self (hl : ByResults.on → LamSame O P σ Γ tys ps b U) {vs : List
   have hv : ∀ x T a, ibVarTy Γ x = some T → lookup_var vs x = .Ok a → TCV O P (erase T) a :=
     fun x T a hx ha => (h x T a hx ha).1
   have h0 := hL _ _ _ .lam _ hb _ _ htag hTys hbd hv
-  have : Asked _ := ⟨h0.2⟩
-  ⟨.clo GT hGT σ Γ hb hbd hv htag h0.1, fun on =>
+  have : Asked _ := ⟨h0⟩
+  ⟨.clo GT hGT σ Γ hb hbd hv htag, fun on =>
     (csame_self (hl on vs vs hbd hbd fun x T hx => by
       rcases Inox.Canon.lookup_cases vs x with ⟨a, ha⟩ | ha
       · exact .inl ⟨a, a, ha, ha, .step (cstep_self (h x T a hx ha))⟩
@@ -171,8 +171,8 @@ theorem clo_cstep (off : ¬ByResults.on) {vs1 vs2 : List Binding} (hbd1 : CtxBou
       .clo (hsd := ⟨fun L h => ⟨hl.1.syn L h, ⟨b1, b2⟩,
         ⟨fun x T a hx ha => hl.1.asks (t1 x T a hx ha), fun x T a hx ha => hl.1.asks (t2 x T a hx ha)⟩,
         ⟨hl.1.asks c1, hl.1.asks c2⟩,
-        hl.1.body hGT hb b1 b2 t1 t2 htag (hL _ _ _ .lam _ hb _ _ htag hTys b1 t1).2
-          (hL _ _ _ .lam _ hb _ _ htag hTys b2 t2).2,
+        hl.1.body hGT hb b1 b2 t1 t2 htag (hL _ _ _ .lam _ hb _ _ htag hTys b1 t1)
+          (hL _ _ _ .lam _ hb _ _ htag hTys b2 t2),
         hl.1.tysOk hTys⟩⟩) GT hGT σ Γ hb h.1 h.2.1 h.2.2 htag
   refine ⟨clo_self GT hGT σ Γ tys hb htag hTys hL (fun on => (off on).elim) hbd1 h1,
     clo_self GT hGT σ Γ tys hb htag hTys hL (fun on => (off on).elim) hbd2 h2, .inl ?_⟩

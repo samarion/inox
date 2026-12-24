@@ -6,6 +6,7 @@ public import Inox.EncodesMove
 public import Inox.LamCheck
 public import Inox.Joined.InstComplete
 public import Inox.Joined.AdmitsLams
+public import Inox.Joined.HeldTypes
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -81,6 +82,37 @@ def encLamsCheck (P0 P : Program) (Gi Ge : List Inst) (N : Inox.Bags.Names) (S :
           match lamBodyTy P Ge e with | some U => tyEq U (encTy N u) | none => true) ||
         Cc.any (encLamCheck P0 Gi N S Te g base ts u ks k e)
     | _ => false
+
+/-- Whether the values of each lambda of `es` whose type the encoder doesn't make of a type of `G` hold no functions. -/
+def otherLamsCheck (P : Program) (Ge : List Inst) (N : Inox.Bags.Names) (G : List (Ty × Kind)) (es : List LamEntry) :
+    Bool :=
+  let A := fnFree P
+  es.all fun e => match lamBodyTy P Ge e with
+    | some U => noFnTy A.contains U || G.any fun p => match p.1 with
+      | .FunctionType ts u => tysEq (erase_all (param_types e.1)) (encTys N ts) && tyEq U (encTy N u)
+      | _ => false
+    | none => false
+
+theorem otherLamsCheck_sound {P : Program} {Ge : List Inst} (hGe : InstsHold P Ge) {N : Inox.Bags.Names}
+    {G : List (Ty × Kind)} {es : List LamEntry} (h : otherLamsCheck P Ge N G es = true) {ps : List Param} {b : Expr}
+    {ctx : List Param} (he : (ps, b, ctx) ∈ es) {U : Ty} (hb : BodyTyped P ctx ps b U)
+    (hG : ¬∃ T k, (T, k) ∈ G ∧ .FunctionType (erase_all (param_types ps)) (erase U) = encTy N T) {ts : List Ty} {u : Ty} :
+    ¬Held P (.FunctionType ts u) (erase U) := fun hh => by
+  have h := List.all_eq_true.1 h _ he
+  dsimp only at h
+  split at h
+  · next U' hl =>
+    obtain ⟨_, g1, h1⟩ := lamBodyTy_sound hGe hl
+    obtain ⟨_, g2, h2⟩ := hb
+    cases tcE_unique_gt g1 g2 h1 h2
+    rw [not_held (fnFree_ok P) hh, Bool.false_or] at h
+    obtain ⟨⟨T, k⟩, hm, h⟩ := List.any_eq_true.1 h
+    dsimp only at h
+    split at h
+    · simp only [Bool.and_eq_true] at h
+      exact hG ⟨_, _, hm, by rw [encTy, tysEq_eq h.1, tyEq_eq h.2]⟩
+    · cases h
+  · cases h
 
 /-- **The soundness of `encLamsCheck`**: an entry of the encoded program whose type is the encoding of a type
 of functions of `G` is the encoding of a lambda of the input of this type, and captures variables whose types are

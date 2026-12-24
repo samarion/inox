@@ -364,6 +364,199 @@ def congClash (T : Refute.Nodes) : Nat → Refute.Vals → Bool
           let s := visitAll T (Refute.PState.assignAll ⟨V, [], false⟩ l)
           s.bad || congClash T n s.V
 
+/-! ### `redDefs`, once for each subterm
+
+The atoms of a search share most of their subterms: `redAnyT` reduces each of them once. -/
+
+/-- Whether one of the literals `ps` has the other value under the literals `K` and the definitions `σ`
+(`redDefs`). -/
+def redAny (σ : List (SmtEval.native_String × SmtType × SmtTerm)) (m : LitO)
+    (K ps : List (SmtTerm × Bool)) : Bool :=
+  ps.any fun p => decide (redDefs σ m K 4 p.1 = .Boolean !p.2)
+
+section Shared
+
+variable (σ : List (SmtEval.native_String × SmtType × SmtTerm)) (m : LitO) (K : List (SmtTerm × Bool))
+
+/-- What a step of `redDefs` makes of `t`: `t` with the definitions in place, that reduced, and whether
+`t` has no binder. -/
+structure Step1 (t : SmtTerm) where
+  sub : SmtTerm
+  red : SmtTerm
+  plain : Bool
+  sub_eq : sub = substSmt σ t
+  red_eq : red = redO m K (substSmt σ t)
+  plain_eq : plain = noBinder t
+
+/-- The steps of the terms that were read. -/
+abbrev StepTab := @Std.HashMap SmtTerm ((t : SmtTerm) × Step1 σ m K t) smtBEq _
+
+/-- `redO` of an application, given that of its function. -/
+def redApp (f rf x rx : SmtTerm) : SmtTerm :=
+  lookupOrO m (.Apply f x) fun _ => match f with
+    | .DtTester s d i => if otherTesterM K s d i x then .Boolean false else testerR s d i x
+    | .Apply _ _ => match rf with
+      | .Apply g' y' => .Apply (.Apply g' y') rx
+      | _ => .Apply f rx
+    | _ => .Apply f rx
+
+theorem redApp_eq (f x : SmtTerm) :
+    redApp m K f (redO m K f) x (redO m K x) = redO m K (.Apply f x) := by
+  unfold redApp
+  split
+  · rw [redO]
+  · rw [redO]
+  · next h1 h2 => rw [redO] <;> first | exact h1 | exact h2
+
+/-- `redO` of a conditional, given those of its parts. -/
+def redIte (c rc a ra b rb : SmtTerm) : SmtTerm :=
+  lookupOrO m (.ite c a b) fun _ => match rc with
+    | .Boolean true => ra
+    | .Boolean false => rb
+    | c' => if ra = rb && __smtx_typeof c = .Bool then ra else .ite c' ra rb
+
+variable {σ m K}
+
+/-- The step of a term that isn't read by its parts. -/
+def Step1.of (t : SmtTerm) : Step1 σ m K t :=
+  let s := substSmt σ t
+  ⟨s, redO m K s, noBinder t, rfl, rfl, rfl⟩
+
+/-- The step of a term `f x y`, whose parts have the steps `a` and `b`, reduced as `r` says. -/
+def Step1.bin {x y : SmtTerm} (f : SmtTerm → SmtTerm → SmtTerm) (a : Step1 σ m K x) (b : Step1 σ m K y)
+    (r : SmtTerm) (hs : substSmt σ (f x y) = f (substSmt σ x) (substSmt σ y))
+    (hr : r = redO m K (f (substSmt σ x) (substSmt σ y)))
+    (hp : noBinder (f x y) = (noBinder x && noBinder y)) : Step1 σ m K (f x y) :=
+  ⟨f a.sub b.sub, r, a.plain && b.plain, by rw [a.sub_eq, b.sub_eq, hs], by rw [hr, hs],
+    by rw [a.plain_eq, b.plain_eq, hp]⟩
+
+/-- The step of a term whose parts are two terms, which is reduced as a whole. -/
+def Step1.whole {x y : SmtTerm} (f : SmtTerm → SmtTerm → SmtTerm) (a : Step1 σ m K x)
+    (b : Step1 σ m K y) (hs : substSmt σ (f x y) = f (substSmt σ x) (substSmt σ y))
+    (hp : noBinder (f x y) = (noBinder x && noBinder y)) : Step1 σ m K (f x y) :=
+  .bin f a b (redO m K (f a.sub b.sub)) hs (by rw [a.sub_eq, b.sub_eq]) hp
+
+/-- The step of `t`, from the table `T` or by `r`, which reads its parts first. -/
+@[inline] def shared (T : StepTab σ m K) (t : SmtTerm)
+    (r : StepTab σ m K → Step1 σ m K t × StepTab σ m K) : Step1 σ m K t × StepTab σ m K :=
+  let new (_ : Unit) := let (q, T) := r T; (q, T.insert t ⟨t, q⟩)
+  match T[t]? with
+  | some ⟨u, q⟩ => if h : smtBEq.beq u t then ((smtBEq_iff _ _).mp h ▸ q, T) else new ()
+  | none => new ()
+
+/-- The step of `t`, each of whose subterms is read once. -/
+def stepT (T : StepTab σ m K) : (t : SmtTerm) → Step1 σ m K t × StepTab σ m K
+  | .Apply f x => shared T (.Apply f x) fun T =>
+    let (a, T) := stepT T f
+    let (b, T) := stepT T x
+    (.bin .Apply a b (redApp m K a.sub a.red b.sub b.red) rfl
+      (by rw [a.sub_eq, a.red_eq, b.sub_eq, b.red_eq, redApp_eq]) rfl, T)
+  | .ite c x y => shared T (.ite c x y) fun T =>
+    let (q, T) := stepT T c
+    let (a, T) := stepT T x
+    let (b, T) := stepT T y
+    (⟨.ite q.sub a.sub b.sub, redIte m q.sub q.red a.sub a.red b.sub b.red,
+      q.plain && a.plain && b.plain, by rw [q.sub_eq, a.sub_eq, b.sub_eq]; rfl,
+      by
+        rw [q.sub_eq, q.red_eq, a.sub_eq, a.red_eq, b.sub_eq, b.red_eq]
+        simp only [redIte, substSmt, redO],
+      by rw [q.plain_eq, a.plain_eq, b.plain_eq]; rfl⟩, T)
+  | .not x => shared T (.not x) fun T =>
+    let (a, T) := stepT T x
+    (⟨.not a.sub, lookupOrO m (.not a.sub) fun _ => match a.red with
+        | .Boolean b => .Boolean (SmtEval.native_not b)
+        | x' => .not x', a.plain, by rw [a.sub_eq]; rfl,
+      by rw [a.sub_eq, a.red_eq]; simp only [substSmt, redO], by rw [a.plain_eq]; rfl⟩, T)
+  | .or x y => shared T (.or x y) fun T =>
+    let (a, T) := stepT T x
+    let (b, T) := stepT T y
+    (.bin .or a b (lookupOrO m (.or a.sub b.sub) fun _ => orR a.red b.red) rfl
+      (by rw [a.sub_eq, a.red_eq, b.sub_eq, b.red_eq, redO]) rfl, T)
+  | .and x y => shared T (.and x y) fun T =>
+    let (a, T) := stepT T x
+    let (b, T) := stepT T y
+    (.bin .and a b (lookupOrO m (.and a.sub b.sub) fun _ => andR a.red b.red) rfl
+      (by rw [a.sub_eq, a.red_eq, b.sub_eq, b.red_eq, redO]) rfl, T)
+  | .imp x y => shared T (.imp x y) fun T =>
+    let (a, T) := stepT T x
+    let (b, T) := stepT T y
+    (.bin .imp a b (lookupOrO m (.imp a.sub b.sub) fun _ => impR a.red b.red) rfl
+      (by rw [a.sub_eq, a.red_eq, b.sub_eq, b.red_eq, redO]) rfl, T)
+  | .eq x y => shared T (.eq x y) fun T =>
+    let (a, T) := stepT T x
+    let (b, T) := stepT T y
+    (.bin .eq a b (lookupOrO m (.eq a.sub b.sub) fun _ => eqR a.red b.red) rfl
+      (by rw [a.sub_eq, a.red_eq, b.sub_eq, b.red_eq, redO]) rfl, T)
+  | .plus x y => shared T (.plus x y) fun T =>
+    let (a, T) := stepT T x
+    let (b, T) := stepT T y
+    (.whole .plus a b rfl rfl, T)
+  | .neg x y => shared T (.neg x y) fun T =>
+    let (a, T) := stepT T x
+    let (b, T) := stepT T y
+    (.whole .neg a b rfl rfl, T)
+  | .mult x y => shared T (.mult x y) fun T =>
+    let (a, T) := stepT T x
+    let (b, T) := stepT T y
+    (.whole .mult a b rfl rfl, T)
+  | .lt x y => shared T (.lt x y) fun T =>
+    let (a, T) := stepT T x
+    let (b, T) := stepT T y
+    (.whole .lt a b rfl rfl, T)
+  | .leq x y => shared T (.leq x y) fun T =>
+    let (a, T) := stepT T x
+    let (b, T) := stepT T y
+    (.whole .leq a b rfl rfl, T)
+  | .gt x y => shared T (.gt x y) fun T =>
+    let (a, T) := stepT T x
+    let (b, T) := stepT T y
+    (.whole .gt a b rfl rfl, T)
+  | .geq x y => shared T (.geq x y) fun T =>
+    let (a, T) := stepT T x
+    let (b, T) := stepT T y
+    (.whole .geq a b rfl rfl, T)
+  | t => shared T t fun T => (.of t, T)
+
+/-- `redDefs`, with the steps of the subterms in `T`. -/
+def redDefsT (T : StepTab σ m K) : Nat → SmtTerm → SmtTerm × StepTab σ m K
+  | 0, t => (t, T)
+  | n + 1, t =>
+    let (q, T) := stepT T t
+    if q.plain then redDefsT T n q.red else (t, T)
+
+theorem redDefsT_eq : ∀ (n : Nat) (T : StepTab σ m K) (t : SmtTerm), (redDefsT T n t).1 = redDefs σ m K n t
+  | 0, _, _ => rfl
+  | n + 1, T, t => by
+    simp only [redDefsT, redDefs, (stepT T t).1.plain_eq, (stepT T t).1.red_eq]
+    split
+    · exact redDefsT_eq n _ _
+    · rfl
+
+/-- `redAny`, with the steps of the subterms in `T`. -/
+def redAnyL (T : StepTab σ m K) : List (SmtTerm × Bool) → Bool
+  | [] => false
+  | p :: ps =>
+    let (u, T) := redDefsT T 4 p.1
+    decide (u = .Boolean !p.2) || redAnyL T ps
+
+theorem redAnyL_eq (ps : List (SmtTerm × Bool)) : ∀ T : StepTab σ m K, redAnyL T ps = redAny σ m K ps := by
+  induction ps with
+  | nil => exact fun _ => rfl
+  | cons p ps ih =>
+    intro T
+    simp only [redAnyL, redDefsT_eq, ih, redAny, List.any_cons]
+
+end Shared
+
+/-- `redAny`, which reads each subterm once. -/
+def redAnyT (σ : List (SmtEval.native_String × SmtType × SmtTerm)) (m : LitO)
+    (K ps : List (SmtTerm × Bool)) : Bool :=
+  redAnyL (∅ : StepTab σ m K) ps
+
+@[csimp] theorem redAny_eq_T : @redAny = @redAnyT := by
+  funext σ m K ps
+  exact (redAnyL_eq ps _).symm
+
 /-- What `t` is after up to `n` steps in the table `R`, which gives terms others that have their
 values. -/
 def rootIn (R : @Std.HashMap SmtTerm SmtTerm smtBEq _) : Nat → SmtTerm → SmtTerm
@@ -443,24 +636,34 @@ def leafBase (T : Refute.Nodes) (V : Refute.Vals) : LeafBase :=
 /-- The values that `V` gives the nodes of `T` can't all hold, where `B` is of values that hold with
 them: the equalities contradict one another (`eqClash`), or one of the atoms has the other value once
 the constants have in their place what the equalities make them, and the conditionals the branch
-that their conditions choose, or by congruence (`congClash`). Only the literals that `B` doesn't have are read again, and the
+that their conditions choose, or, if `cong`, by congruence (`congClash`), which reads all the values again. Only the literals that `B` doesn't have are read again, and the
 equalities of the terms that these make the same as others. -/
-def leafClash (T : Refute.Nodes) (B : LeafBase) (V : Refute.Vals) : Bool :=
+def leafClash (T : Refute.Nodes) (B : LeafBase) (V : Refute.Vals) (cong : Bool := true) :
+    Bool :=
   let K := withFlips (Refute.litsFrom T B.V V)
   let q := addRoots K (B.R, [])
   B.clash || K.any (eqClash q.1) || q.2.any (fun t => ((B.eqs[t]?).getD []).any (eqClash q.1)) ||
     (let σ := eqBinds K ++ B.σ
      !σ.isEmpty && (let m := (LitO.over B.m).ins K
-      (Refute.atomLits T V).any fun p => decide (redDefs σ m (K ++ B.K) 4 p.1 = .Boolean !p.2))) ||
-    congClash T 4 V
+      redAny σ m (K ++ B.K) (Refute.atomLits T V))) ||
+    cong && congClash T 4 V
 
 /-- `φ` is true where the clauses and the literals of the cache `rc` hold, in the models of the
 defining equations `eqs`: assuming it false gives a node of the table both values, under each
 value of the atoms that a search splits on, or it gives the nodes values from which `verifyD`
-accepts `φ`, or that can't hold under any value of the conditions of conditionals (`leafClash`). `Kb` are the literals of the nodes that have a value in `rc`, and `mb` their table. -/
+accepts `φ`, or that can't hold under any value of the conditions of conditionals (`leafClash`), also by
+congruence if `cong`. `Kb` are the literals of the nodes that have a value in `rc`, and `mb` their table. -/
 def refutedBy (eqs : List Equation) (rc : Refute.RCache) (Kb : List (SmtTerm × Bool))
-    (mb : LitMap) (φ : SmtTerm) : Bool :=
-  rc.entails (leafD eqs rc Kb mb φ) leafBase leafClash φ
+    (mb : LitMap) (φ : SmtTerm) (cong : Bool := true) : Bool :=
+  rc.entails (leafD eqs rc Kb mb φ) leafBase (fun T B V => leafClash T B V cong) φ
+
+/-- What `refutedBy` accepts without congruence, it accepts. -/
+theorem refutedBy_mono {eqs : List Equation} {rc : Refute.RCache} {Kb : List (SmtTerm × Bool)}
+    {mb : LitMap} {φ : SmtTerm} (cong : Bool) (h : refutedBy eqs rc Kb mb φ false = true) :
+    refutedBy eqs rc Kb mb φ cong = true :=
+  Refute.RCache.entails_mono (fun _ _ _ h => by
+    simp only [leafClash, Bool.false_and, Bool.or_false] at h
+    simp only [leafClash, h, Bool.true_or]) h
 
 /-- The fact `φ` follows from the clauses `C`, in the models of the defining equations `eqs`
 where the literals `K` have their values: no model of the clauses without binders and of `K`
@@ -487,6 +690,8 @@ structure EntailCache where
   baseK : Thunk (List (SmtTerm × Bool))
   baseM : Thunk LitMap
   baseClash : Thunk Bool
+  /-- whether congruence is asked too (`congClash`) -/
+  cong : Bool := true
 
 /-- The cache of `entailedBy eqs C K`. -/
 def entailCache (eqs : List Equation) (C : List SmtTerm) (K : List (SmtTerm × Bool)) :
@@ -500,7 +705,17 @@ def entailCache (eqs : List Equation) (C : List SmtTerm) (K : List (SmtTerm × B
 
 /-- `entailedBy`, given what it computes from the clauses alone. -/
 def EntailCache.entailedBy (c : EntailCache) (φ : SmtTerm) : Bool :=
-  refutedBy c.eqs c.nodes.get c.baseK.get c.baseM.get φ || c.baseClash.get
+  refutedBy c.eqs c.nodes.get c.baseK.get c.baseM.get φ c.cong || c.baseClash.get
+
+/-- The cache `c`, which doesn't ask congruence: it reads all the clauses again for each value of the
+conditions, so a check asks it last. -/
+def EntailCache.quick (c : EntailCache) : EntailCache := { c with cong := false }
+
+/-- What follows without congruence follows. -/
+theorem EntailCache.of_quick {c : EntailCache} {φ : SmtTerm} (h : c.quick.entailedBy φ = true) :
+    c.entailedBy φ = true := by
+  simp only [entailedBy, quick, Bool.or_eq_true] at h ⊢
+  exact h.imp_left (refutedBy_mono _)
 
 /-- The cache gives what `entailedBy` computes. -/
 theorem entailCache_entailedBy (eqs : List Equation) (C : List SmtTerm)
@@ -934,16 +1149,16 @@ theorem eqsByRoot_sound {M : SmtModel} (R : RootTab) {K : List (SmtTerm × Bool)
 
 /-- No model has the values that `leafClash` accepts, of which those of the base hold too. -/
 theorem leafClash_false (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) {T : Refute.Nodes}
-    (hT : Refute.Wf T) {V0 V : Refute.Vals} (hV0 : Refute.SoundV M T V0) (hV : Refute.SoundV M T V)
-    (h : leafClash T (leafBase T V0) V = true) : False := by
+    (hT : Refute.Wf T) {V0 V : Refute.Vals} {cong : Bool} (hV0 : Refute.SoundV M T V0)
+    (hV : Refute.SoundV M T V) (h : leafClash T (leafBase T V0) V cong = true) : False := by
   have hK0 := withFlips_sound (Refute.litsFrom_sound hV0 #[])
   have hK := withFlips_sound (Refute.litsFrom_sound hV V0)
   have hR0 := addRoots_sound hty hwf _ (∅, []) hK0 (fun t u h => by simp at h)
   have hR := addRoots_sound hty hwf _ ((leafBase T V0).R, []) hK hR0
-  simp only [leafClash, Bool.or_eq_true, Bool.and_eq_true, List.any_eq_true, decide_eq_true_eq] at h
+  simp only [leafClash, redAny, Bool.or_eq_true, Bool.and_eq_true, List.any_eq_true, decide_eq_true_eq] at h
   rcases h with (((h | ⟨p, hp, h⟩) | ⟨t, -, p, hp, h⟩) | ⟨-, p, hp, he⟩) | h
   rotate_right
-  · exact congClash_false hty hwf hT 4 hV h
+  · exact congClash_false hty hwf hT 4 hV h.2
   · obtain ⟨p, hp, h⟩ := List.any_eq_true.mp h
     exact eqClash_false hty hwf hR0 (hK0 p hp) h
   · exact eqClash_false hty hwf hR (hK p hp) h

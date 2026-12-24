@@ -112,7 +112,7 @@ theorem envK_bindK {Γ : List (Id × SK)} {E : List Binding} (h : EnvK Γ (.Env 
   · intro y k hy
     by_cases hyx : y = x
     · subst hyx; rw [lookup_filter_self] at hy; cases hy
-    · rw [lookup_filter_ne hyx] at hy
+    · rw [Inox.TypedTerms.lookup_filter_ne hyx] at hy
       obtain ⟨w, hw, hk⟩ := h y k hy
       exact ⟨w, by simpa [env_vars, lookup_var, hyx] using hw, hk⟩
 

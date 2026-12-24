@@ -956,11 +956,11 @@ theorem lower_accepts {S : LSig} {lc : List Param → Expr → Option Id}
     obtain ⟨a', ha⟩ := ha Γ hΓ m (by omega)
     obtain ⟨b', hb⟩ := hb _ (ctxAt_bind hΓ (e' := a') hka) m (by omega)
     have : ∃ e', lowerStep S lc (L m) Γ (.Let x a b) = some (e', k) := by
-      cases hp : (S.isPartial && !totalB 1000 Γ a .any)
+      cases hp : (S.strict && !totalB 1000 Γ a .any)
       · exact ⟨b', by simp only [lowerStep, hp, ha, hb, Bool.false_eq_true, ite_false,
           Option.bind_eq_bind, Option.bind_some, HOrElse.hOrElse, OrElse.orElse, Option.orElse]⟩
       · refine ⟨.Let (offVar b') a' b', ?_⟩
-        have hp' := (Bool.and_eq_true_iff.mp hp).1
+        have hp' := LSig.strict_partial (Bool.and_eq_true_iff.mp hp).1
         cases a
         case Lambda => exact absurd (Bool.and_eq_true_iff.mp hp).2 (by simp [totalB, Sub])
         all_goals

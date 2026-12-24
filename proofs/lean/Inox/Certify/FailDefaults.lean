@@ -197,7 +197,7 @@ theorem dfltV_of [G.Reads] [G.Unfolds] [ByResults] [PerLink O R L] (hO : O.Sound
     exact hvk'
 
 /-- The typings of `dfltRefs` hold in the models with the default values. -/
-theorem dfltRefs_ok [G.Reads] [G.Unfolds] [ByResults] [PerLink O R L] [KeepsAdmitted O R.program] (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program)
+theorem dfltRefs_ok [G.Reads] [G.Unfolds] [ByResults] [PerLink O R L] [KeepsAdmitted O R.program] [InterpsOk O R] (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program)
     (hty : LogosTyping) (hsrc : sourceCheck r = true) (hS : SigOk (dataOf r) (sigsR r))
     (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L)) {env : Env} {M : SmtModel}
     (hG : Inox.Rules.TysGraph (L.mngC O (linkCd O R.program) R) G (dataOf r) O R.program (L.sig R).cmap
@@ -283,7 +283,7 @@ theorem dfltRefs_ok [G.Reads] [G.Unfolds] [ByResults] [PerLink O R L] [KeepsAdmi
   · exact hk ▸ vk_all hvk
 
 /-- The clauses of `dfltClauses` hold in the models with the default values. -/
-theorem dfltClauses_ok [G.Reads] [G.Unfolds] [ByResults] [PerLink O R L] [KeepsAdmitted O R.program] (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program)
+theorem dfltClauses_ok [G.Reads] [G.Unfolds] [ByResults] [PerLink O R L] [KeepsAdmitted O R.program] [InterpsOk O R] (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program)
     (hty : LogosTyping) (hsrc : sourceCheck r = true) (hS : SigOk (dataOf r) (sigsR r))
     (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L)) {env : Env} {M : SmtModel}
     (hG : Inox.Rules.TysGraph (L.mngC O (linkCd O R.program) R) G (dataOf r) O R.program (L.sig R).cmap

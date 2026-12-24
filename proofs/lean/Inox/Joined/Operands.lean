@@ -101,7 +101,7 @@ def opCtx (R : InputRead) (L : Link) (Γ : Id → Option (Expr × LK)) (Δ : Id 
 /-- The variables of `a` are of first-order types, or of the types of their kinds where the relation of
 the classes speaks of them, and `a` has the same results in environments of values of one class (`sameB`), as where the classes go by
 results. -/
-def opSame (R : InputRead) (L : Link) (Γ : Id → Option (Expr × LK)) (Δ : Id → Option Ty) (a : Expr) :
+def opSame [ByResults] (R : InputRead) (L : Link) (Γ : Id → Option (Expr × LK)) (Δ : Id → Option Ty) (a : Expr) :
     Bool :=
   ((fvE a).all fun x => (ibVarTy (opCtx R L Γ Δ a) x).any fun T =>
     foTy R.sorts (foSorts R.ctors R.sorts) (erase T) ||
@@ -115,9 +115,9 @@ of, and the semantics admits the closures that `a` makes (`lamsPure`). -/
 def opTyped [ByResults] (R : InputRead) (L : Link) (Γ : Id → Option (Expr × LK)) (Δ : Id → Option Ty) (a : Expr)
     (U : Ty) : Bool :=
   ((fvE a).all fun x => (ibVarTy (opCtx R L Γ Δ a) x).isSome) && (!ByResults.on || opSame R L Γ Δ a) &&
-    match tcE R.ctors R.sorts (instL (lamGt R a)) [] (opCtx R L Γ Δ a) a with
+    match tcE R.ctors R.sorts (instL (lamGtU R a)) [] (opCtx R L Γ Δ a) a with
     | some T => ebeq T (erase U) &&
-      lamsPure R.ctors R.sorts (instL (lamGt R a)) [] (opCtx R L Γ Δ a) a
+      lamsPure R.ctors R.sorts (instL (lamGtU R a)) [] (opCtx R L Γ Δ a) a
     | none => false
 
 mutual
@@ -336,7 +336,7 @@ false. Where the classes go by results, the semantics tells the values of the ty
 def witCodeOk (R : InputRead) (L : Link) (y : Id) (T : Ty) : Bool :=
   L.ω.any (·.2 == y) && (dfltV R.ctors R.sorts (erase T)).isSome &&
     (L.fnKeys R).any fun p => p.1 == y && isArrow p.2 && tyEq 100 (erase p.2) (erase T) &&
-      (!L.qt || tyEq 100 p.2 (erase p.2) && toldTy true true R.ctors R.sorts (erase T) &&
+      (!L.qt || tyEq 100 p.2 (erase p.2) && toldTy R.loosePats true true R.ctors R.sorts (erase T) &&
         perTy R.program (erase T))
 
 /-- The values of the expression `e` of the query are codes of function values of the type `T`, also

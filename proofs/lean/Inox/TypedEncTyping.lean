@@ -455,6 +455,13 @@ def tysP : List ExprPair → List Ty
   | .ExprPair a b :: es => tysE a ++ tysE b ++ tysP es
 end
 
+/-- The type arguments of the encoding of the expression are those of the encoding of the body. -/
+theorem tys_encLamBody {N : Names} {K : EncCfg} {P : Program} {gt : List Inst} {sub ctx : List Param} {b : Expr}
+    {A : Ty} (h : A ∈ tysE (enc N K P gt sub ctx b)) : A ∈ tysE (encLamBody N K P gt sub ctx b) := by
+  rcases encLamBody_cases N K P gt sub ctx b with e | ⟨t, d, -, -, -, e⟩ <;> rw [e]
+  · exact h
+  · simp [tysE, tysL, argTys, h]
+
 /-! ## The hypotheses -/
 
 /-- What the typing of encodings needs of the constructors `cs` and sorts `ss` of the input, of
@@ -518,6 +525,11 @@ structure TypesFit (N : Names) (K : EncCfg) (cs : List Constructor) (ss : List A
       some (.Instance nm itps ts u) ∧
       erase_all ts = [.SetType (encTy N k), .MapType (encTy N k) (encTy N v),
         .MapType (encTy N k) (encTy N v)] ∧ erase u = .MapType (encTy N k) (encTy N v)
+  /-- The encoder's functions that drop the keys of multiplicity 0 from bags, at the encoded types of the
+  elements: they take and give the encodings of the bags. -/
+  drop : ∀ t d, K.drop = some d → K.dropTys (encTy N (K.elemTy t)) = true → erase t = t →
+    ∃ nm itps ts u, find_interp gt' d [encTy N (erase (subst_type sub (K.elemTy t)))] =
+      some (.Interp nm itps ts u) ∧ erase_all ts = [encTy N (.BagType t)] ∧ erase u = encTy N (.BagType t)
 
 theorem encSingle_of_not_lit {N : Names} {K : EncCfg} {A : Ty} {m e' m' : Expr}
     (h : ∀ n, m ≠ .IntegerLiteral n) :
@@ -1665,11 +1677,29 @@ theorem enc_typed_lt (hF : TypesFit N K cs ss cs' ss' gt gt' sub U)
           · rfl
           · rename_i hxi
             have hm : mem_id x (param_ids ps) = false := Bool.eq_false_iff.2 (fun h => hxi (mem_id_iff.1 h))
-            exact hag x (by simp [enc, occurs_free, param_ids_encParams, hm, hx]))
-        (fun A hA => hU A (by simp [enc, tysE, hA]))
+            exact hag x (by
+              rw [enc_lambda]
+              simp [occurs_free, param_ids_encParams, hm, fv_encLamBody_of _ _ _ _ _ _ _ x hx]))
+        (fun A hA => hU A (by rw [enc_lambda]; simp [tysE, argTys]; exact tys_encLamBody hA))
+      have eb' : type_of (.Program fs' cs' ss' is2 eqv2 ft2) gt' (encParams N sub)
+          (append_params (zip_params (param_ids ps) (encTys N (erase_all (subst_types sub (param_types ps))))) ctx')
+          (encLamBody N K (.Program fs cs ss is' eqv ft) gt sub (append_params (zip_params (param_ids ps)
+            (erase_all (subst_types sub (param_types ps)))) ctx) b) = some (encTy N u) := by
+        rcases encLamBody_cases N K (.Program fs cs ss is' eqv ft) gt sub (append_params (zip_params (param_ids ps)
+            (erase_all (subst_types sub (param_types ps)))) ctx) b with h | ⟨t, d, ht, hd, hdt, h⟩ <;> rw [h]
+        · exact eb
+        · rw [hb] at ht; cases ht
+          have g2 : erase t = t := by simp only [erase, Ty.BagType.injEq] at g1; exact g1
+          obtain ⟨nm, itps, ts, u, hfi, hts, hu⟩ := hF.drop t d hd hdt g2
+          rw [type_of]
+          have htps : erase_all (subst_types (encParams N sub) [encTy N (K.elemTy t)]) =
+              [encTy N (erase (subst_type sub (K.elemTy t)))] := by
+            have := eraseAll_subst_enc N sub [K.elemTy t]
+            simpa [encTys, erase_all, subst_types] using this
+          simp [htps, hfi, type_of_list, eb, hts, hu]
       refine ⟨by simp [erase, erase_all_erase_all, g1], ?_⟩
-      simp only [enc]; rw [type_of]
-      simp [param_ids_encParams, param_types_encParams, subst_encTys, erase_all_enc, eb, encTy]
+      rw [enc_lambda]; rw [type_of]
+      simp [param_ids_encParams, param_types_encParams, subst_encTys, erase_all_enc, eb', encTy]
   | BagUnion a b =>
     simp only [type_of] at hT
     obtain ⟨t, ha, hb, rfl, hqe⟩ := bag_op_type_eq hT
@@ -1846,6 +1876,17 @@ theorem enc_typed (hF : TypesFit N K cs ss cs' ss' gt gt' sub U)
       (enc N K (.Program fs cs ss is' eqv ft) gt sub ctx e) = some (encTy N T) :=
   (enc_typed_lt hF hP hS hW _ e (Nat.lt_succ_self _) ctx T _ hT (by simpa [gapFree] using hg)
     (fun _ _ => rfl) hU).2
+
+/-- The types that `enc_typed` takes have no refinements. -/
+theorem enc_typed_erase (hF : TypesFit N K cs ss cs' ss' gt gt' sub U)
+    (hP : HasBags N (.Program fs' cs' ss' is2 eqv2 ft2))
+    (hS : HasSort N inv bi (.Program fs' cs' ss' is2 eqv2 ft2))
+    (hW : HasWrap N eq (.Program fs' cs' ss' is2 eqv2 ft2)) {ctx : List Param} {e : Expr} {T : Ty}
+    (hT : type_of (.Program fs cs ss is' eqv ft) gt sub ctx e = some T) (hg : gapFree N K e = true)
+    (hU : ∀ A ∈ tysE (enc N K (.Program fs cs ss is' eqv ft) gt sub ctx e),
+      U (erase (subst_type (encParams N sub) A))) : erase T = T :=
+  (enc_typed_lt hF hP hS hW _ e (Nat.lt_succ_self _) ctx T _ hT (by simpa [gapFree] using hg)
+    (fun _ _ => rfl) hU).1
 
 end Main
 

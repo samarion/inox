@@ -440,9 +440,8 @@ theorem has_type_knR : ∀ (T : Ty), KnR P T →
     constructor
     · intro hv
       obtain ⟨ps, b, e, rfl, -, -, -, -, ha⟩ := (Inox.Lowered.has_type_fn hO hTW).mp hv
-      replace ha := admissible_of_admitted ha
       rw [env_types, resolve_empty hO] at ha
-      have := (admissible_iff_tcad KeepsAdmitted.distinct hO.toSoundRest KeepsAdmitted.checked KeepsAdmitted.ev).mp ha
+      have := AdmitsCaptured.tcv (A := .admitted O P) hO.toSoundRest ha
       rwa [hEr] at this
     · intro hv
       exact has_type_fn_of_tcv hO hTW hP hv

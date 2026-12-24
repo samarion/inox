@@ -259,7 +259,8 @@ theorem refined_of (hB : Base O Ps P N R E T0 (S.under S') inv bi eq b1 b2) (hSo
 /-- The signature with the functions of another, without quantifiers over the types of elements and without
 predicates of refined types. -/
 def Sig.bare (S S' : Sig) : Sig :=
-  { S.under S' with quant := fun _ => false, refine := fun _ _ _ _ _ _ => False }
+  { S.under S' with quant := fun _ => false, refine := fun _ _ _ _ _ _ => False, drop := none, dropTys := fun _ => false,
+    erased := fun _ => false }
 
 /-- What the theorems assume of the programs for a signature without quantifiers over the types of
 elements asks nothing of the typing of the values of these types. -/
@@ -270,6 +271,9 @@ theorem BaseCore.bare (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2)
     fun ⟨_, hA, hk, _⟩ => ⟨fun h => rel_ctors (S := S) (S' := S.bare S') rfl rfl rfl hA h hk,
       fun h => rel_ctors (S := S.bare S') (S' := S) rfl rfl rfl hA h hk⟩
   { hB with
+    drop := fun _ h => nomatch h
+    erasedFns := fun _ h => nomatch h
+    dropKey := fun _ h => nomatch h
     kindR := fun i hi v v' h => hB.kindR i hi v v' ((iff (hE i hi)).2 h)
     relK := fun i hi v v' h => (iff (hE i hi)).1 (hB.relK i hi v v' h)
     keyK := fun k hk => by

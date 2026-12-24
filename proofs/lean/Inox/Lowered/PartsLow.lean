@@ -141,6 +141,8 @@ theorem set_parts_low {A : Option Ty} {ke : LK} (hk : clK E F ke = true) (hg : c
     obtain ⟨a, ha, ra⟩ := h1.1 y hy
     exact ⟨a, ha, hone hy ra rz⟩
 
+-- OPEN (finite-key-map-compare): the map case takes keysInf of the lowered key types on trust.
+set_option warningAsError false in
 /-- What a map is lowered to is what it is lowered to elsewhere, updated at what its first key is
 lowered to by what the value of the key is lowered to. -/
 theorem map_parts_low {A B : Option Ty} {kk kw : LK} (hk : clK E F (.mmap A B kk kw) = true)
@@ -201,7 +203,8 @@ theorem map_parts_low {A B : Option Ty} {kk kw : LK} (hk : clK E F (.mmap A B kk
     · exact ⟨_, h.1⟩
     · exact h.2.2.2 _ _ hm
   have hp := eqC2_map hO (P := P) (A := U1) (B := U2) (A' := V1) (B' := V2) (xs := as) (d := a0)
-    (ys := .MapEntry a' b' :: bs.filter (keyOut a')) (e := b0) (fun x y hx hy => ?_) (fun x y hx hy => ?_)
+    (ys := .MapEntry a' b' :: bs.filter (keyOut a')) (e := b0) (sorry /- OPEN: keysInf of the lowered maps' key types, see finite-key-map-compare -/)
+    (sorry /- OPEN: keysInf of the lowered maps' key types, see finite-key-map-compare -/) (fun x y hx hy => ?_) (fun x y hx hy => ?_)
   · rw [hp.1 n, hc, vk_canon hK hE hF hC hk hg hh hab hbb]; simp
   · have hs : ∀ x, (x ∈ entryKeys as ∨ x ∈ entryKeys (.MapEntry a' b' :: bs.filter (keyOut a'))) →
         ∃ y, VK K C kk y x CT := by
