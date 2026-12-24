@@ -53,10 +53,10 @@ def IsFn : Ty → Prop
   | .FunctionType _ _ | .PiType _ _ => True
   | _ => False
 
-/-- What the functions that encodings encode are, at the type `t` without refinements: of a type of functions that
-refines it, and of it where bodies may assume propositions or functions are total. -/
+/-- What the functions that encodings encode are, at the type `t` without refinements: of it, where bodies may assume
+propositions, and otherwise maybe only of a type of functions that refines it. -/
 structure FnFits (O : Oracle) (Ps : Program) (S : Sig) (t : Ty) (f : Value) : Prop where
-  typed : S.asms = true ∨ S.skips = false → O.has_type Ps (.Env [] []) f t = true
+  typed : S.asms = true → O.has_type Ps (.Env [] []) f t = true
   results : ∃ vars T, IsFn T ∧ erase T = t ∧ O.has_type Ps (.Env [] vars) f T = true
 
 /-- The functions of a type are as `FnFits` says. -/
@@ -73,6 +73,16 @@ structure AdmitsFwd (O : Oracle) (Ps P : Program) (N : Names) (R : Nat → Value
     RelE O P N R E T0 S k f f' → admissible O P (O.lambdas P) (encTy N t) f' = true → admitted O P (encTy N t) f' = true
   fwd : ∀ f, admitted O Ps t f = true → ∃ w f', equiv_value f w = true ∧
     Rel O P N R E T0 S k w f' ∧ admissible O P (O.lambdas P) (encTy N t) f' = true ∧ Tidy O P N (keptAt N S) t f'
+
+/-- A function that one of parameters of the types `ts` relates to has parameters of the encoded types. -/
+theorem paramsAre_enc (hO : O.Sound) {ts : List Ty} {ks : List Kind} {k : Kind} {f f' : Value}
+    (hr : RelE O P N R E T0 S (.fn ks k) f f') (hp : FnTyping.ParamsAre O (.Env [] []) ts f) :
+    FnTyping.ParamsAre O (.Env [] []) (encTys N ts) f' := by
+  obtain ⟨g', hr, hE⟩ := hr
+  refine paramsAre_ev hO hE ?_
+  obtain ⟨ps, b, tys, vars, ps', b', tys', vars', rfl, rfl, het, -⟩ := rel_fn_inv hO hr
+  simp only [FnTyping.ParamsAre, env_types, Inox.Bridge.resolve_all_empty hO] at hp ⊢
+  rw [het, hp, erase_all_enc]
 
 /-- A function of the input and one that it relates to have parameters of corresponding types. -/
 theorem paramsAre_rel (hO : O.Sound) (hT : O.Answered) {ts : List Ty} {u : Ty} {ks : List Kind} {k : Kind}

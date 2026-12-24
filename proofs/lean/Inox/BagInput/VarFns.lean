@@ -461,12 +461,10 @@ def argsCheck (C : Coverage) (Te : Types) (I : Insts) (args : List (Id × Kind) 
 result `u`, whose arguments are the tuples of `t`, and of `t'` in the encoding (`FnDet`): without refinements it is a
 type of functions that quantifiers may range over, which may take values of the sorts of `J.args`, the arguments are
 as `argsCheck` says, and every encoding is tidy at `u`: `u` has no bags of refined elements (`tidyFree`), or it is a
-bag and the encoder drops the keys of multiplicity 0 from the bags that functions give (`dropsAt`). Where functions
-are total, `t` has no refinements, as in `fnEncCheck`. -/
+bag and the encoder drops the keys of multiplicity 0 from the bags that functions give (`dropsAt`). -/
 def fnDetCheck (C : Coverage) (J : Insts) (args : List (Id × Kind) → Ty → Ty → Kind → Bool)
     (Γ : List (Id × Kind)) (As : List Ty) (t t' : Ty) (u : Ty) (ks : List Kind) (k : Kind) : Bool :=
   argFnTyCheck C true J.args (.FunctionType As (erase u)) (.fn ks k) && argsCheck C C.elems J args Γ t t' ks &&
-    (C.sig.skips || tyEq (erase t) t) &&
     (tidyFree (keptAt C.names C.sig.sig) u || dropsAt C.names C.sig.sig (.FunctionType As (erase u)))
 
 /-- Whether quantifiers may range over the bags of elements `A`, encoded as the trees of elements `A'`, where `A` may
@@ -516,9 +514,7 @@ def refParamsCheck (C : Coverage) (J : Insts) (Γ : List (Id × Kind)) (t t' : T
 are the tuples of `t`, and of `t'` in the encoding, are those of a type of functions of the coverage once refinements
 are erased, their arguments are as `argsCheck` says, or functions as `refParamsCheck` does, and every encoding is
 tidy at `u` (`FnEnc`): `u` has no bags of refined elements (`tidyFree`), or it is a bag and the encoder drops the keys
-of multiplicity 0 of the results of the functions (`dropsAt`). Where functions are total and the encoded program admits
-only encodings, the parameters have no refinements: a function that terminates at the values that these allow may not at
-others, and then it isn't of the type without them. -/
+of multiplicity 0 of the results of the functions (`dropsAt`). -/
 def fnEncCheck (C : Coverage) (F : List (Id × List Ty × Kind)) (I J : Insts) (Te : Types) (Γ : List (Id × Kind)) (As : List Ty)
     (t t' : Ty) (u : Ty) (ks : List Kind) (k : Kind) : Bool :=
   C.fnKinds.any (fun p => tyEq p.1 (atTy (elemTy C.elems) Te (.FunctionType As (erase u))) &&
@@ -526,19 +522,15 @@ def fnEncCheck (C : Coverage) (F : List (Id × List Ty × Kind)) (I J : Insts) (
     fnTyCheck C.names C.sig (elemTy C.elems) Te C.own C.pairs (exactFns C) (argSorts C) false (.TupleType As) (.tuple ks) &&
     argFo (foOf C.sig) (.tuple ks) && foPosTyCheck C F Te (erase u) k &&
     argsCheck C Te I (refParamsCheck C J) Γ t t' ks &&
-    (C.sig.skips || (exactFns C).isEmpty || tyEq (erase t) t) &&
     (tidyFree (keptAt C.names C.sig.sig) u || dropsAt C.names C.sig.sig (.FunctionType As (erase u)))
 
 /-- Whether the functions of the dependent type `ps → u`, of parameters `ps'` in the encoding, are as `fnEncCheck` says,
-where the encoder keeps the names of the parameters. Where bodies may assume propositions or functions are total, and
-the encoded program admits only encodings, the typing of the parameters is determined. -/
+where the encoder keeps the names of the parameters. Where bodies may assume propositions and the encoded program
+admits only encodings, the parameters have no functions. -/
 def piEncCheck (C : Coverage) (F : List (Id × List Ty × Kind)) (I J : Insts) (Te : Types) (Γ : List (Id × Kind))
     (ps ps' : List Param) (u : Ty) (ks : List Kind) (k : Kind) : Bool :=
   param_ids ps' == param_ids ps && fnEncCheck C F I J Te Γ (erase_params ps) (argTuple ps) (argTuple ps') u ks k &&
-    (!C.sig.asms && C.sig.skips || (exactFns C).isEmpty ||
-      argTyCheck C.names C.sig Te (.TupleType (erase_params ps)) (.tuple ks) ||
-      !C.sig.asms && refParamsCheck C J [] (.TupleType (erase_params ps))
-        (encTy C.names (.TupleType (erase_params ps))) (.tuple ks))
+    (!C.sig.asms || (exactFns C).isEmpty || argTyCheck C.names C.sig Te (.TupleType (erase_params ps)) (.tuple ks))
 
 /-- Whether the type `t` of the kind `k` is encoded as `t'` and holds functions as `foPosTyCheck` says, with the
 sorts `F`, once refinements are erased, where the predicates of these, which may mention the variables `Γ`, are
@@ -645,11 +637,9 @@ def dropsTypedCheck (C : Coverage) : Bool := C.sig.sig.drop.isNone
 signature are total, the kinds of the type parameters of sorts have no functions, and, where there are values
 that are functions and bodies may assume propositions, the input has total functions. With partial functions, an
 assumption may be one that nothing determines, such as one of a function about itself. Two encodings of a bag may then
-have different answers, and a function that is congruent has an encoding that isn't. Quantifiers skip the instances
-that get stuck only where functions may be partial. -/
+have different answers, and a function that is congruent has an encoding that isn't. -/
 def varSigCheck (C : Coverage) (P0 : Program) : Bool :=
-  C.sig.sig.totalFns && paramFo C.sig && (C.fnKinds.isEmpty || !C.sig.asms || totalProg P0) &&
-    (dropsTypedCheck C && (!C.sig.skips || !totalProg P0))
+  C.sig.sig.totalFns && paramFo C.sig && (C.fnKinds.isEmpty || !C.sig.asms || totalProg P0) && dropsTypedCheck C
 
 /-- `varSigCheck` on types of functions with the kinds of the coverage. -/
 theorem varAsms {P0 : Program} {G : Ty → Kind → Prop}
@@ -892,7 +882,7 @@ theorem foPos_enc (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF : O.
   have hna := fun {G} => varAsms (G := G) hna
   have ownd := own_of_check hbl hB hfx how
   have elems := elems_of_check hO1 hT1 hok h hi hc hbl hel
-  have hdrop : DropsTyped (varOracle O C R0 Re Ls) C R0 Re Te := dropsTyped_of_check hdc.1
+  have hdrop : DropsTyped (varOracle O C R0 Re Ls) C R0 Re Te := dropsTyped_of_check hdc
   generalize varOracle O C R0 Re Ls = O1 at *
   have hpos := (posTyCheck_sound ownd elems _ (Nat.lt_succ_self _) hc').move (sigOf_extends hfa)
   exact posTy_enc hB hR1 hk.keeps hSo hFn ht0 (ftOf_same hs)
