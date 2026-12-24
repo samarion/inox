@@ -602,6 +602,54 @@ structure PlainIn (P P' : Program) (S : Ty → Prop) : Prop where
   noProp : ¬ S .PropType
   eqEv : ∀ s tps Fs, S (.ADTType s tps) → sortEq (pSs P) s = true → EqEv P s tps Fs → EqEv P' s tps Fs
 
+/-- Two tables that programs of the same functions accept give the instances of a function the
+same types, up to erasure. -/
+theorem findInst_sig_progs {P P' : Program} (hfs : progFuns P = progFuns P')
+    {GT GT' : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P GT) (hGT' : GTOk P' GT') {g : Id}
+    {tps Ts Ts' : List Ty} {U U' : Ty} (h : findInst GT g tps = some (Ts, U))
+    (h' : findInst GT' g tps = some (Ts', U')) : erase_all Ts = erase_all Ts' ∧ erase U = erase U' := by
+  obtain ⟨q, hq, hq1, e1, e2⟩ := findInst_some' h
+  obtain ⟨q', hq', e3, e1', e2'⟩ := findInst_some' h'
+  obtain ⟨nm, tparams, ids, pts, r, body, hl, -, ⟨ht, hu, -⟩, -⟩ := hGT.fn hq hq1
+  obtain ⟨nm', tparams', ids', pts', r', body', hl', -, ⟨ht', hu', -⟩, -⟩ := hGT'.fn hq' e3
+  rw [← hfs, hl] at hl'
+  cases hl'
+  rw [e2] at ht hu; rw [e2'] at ht' hu'
+  simp only at ht ht' hu hu'
+  have hr := erase_all_esubst_zip tparams q.2.1 [r]
+  have hr' := erase_all_esubst_zip tparams q'.2.1 [r]
+  simp only [List.map, erase_all, List.cons.injEq, and_true] at hr hr'
+  refine ⟨?_, ?_⟩
+  · rw [ht, ht', erase_all_esubst_zip, erase_all_esubst_zip tparams q'.2.1, e1, e1']
+  · rw [hu, hu', hr, hr', e1, e1']
+
+/-- The equality of a sort carries over to a program of the same data and functions that has a
+table with an instance of the equality. -/
+theorem eqEv_of_table {P P' : Program} (hfs : progFuns P = progFuns P') (hcs : pCs P = pCs P')
+    (hss : pSs P = pSs P') {s : Id} {tps Fs : List Ty}
+    (hT : ∀ nm tparams inv f, lookup_sort (pSs P) s = .Ok (.Sort nm tparams inv (some f)) →
+      ∃ GT', GTOk P' GT' ∧ (findInst GT' f tps).isSome)
+    (h : EqEv P s tps Fs) : EqEv P' s tps Fs := by
+  obtain ⟨h1, GT, hGT, h2⟩ := h
+  refine ⟨hcs ▸ hss ▸ h1, ?_⟩
+  unfold eqOk at h2
+  split at h2
+  · rename_i nm tparams inv hsr
+    exact ⟨[], gtOk_nil, by unfold eqOk; rw [← hss, hsr]⟩
+  · rename_i nm tparams inv f hsr
+    obtain ⟨GT', hGT', hi⟩ := hT nm tparams inv f hsr
+    obtain ⟨⟨Ts', B'⟩, hf'⟩ := Option.isSome_iff_exists.1 hi
+    split at h2
+    · rename_i Ts B hf
+      obtain ⟨e1, e2⟩ := findInst_sig_progs hfs hGT hGT' hf hf'
+      refine ⟨GT', hGT', ?_⟩
+      unfold eqOk
+      rw [← hss, hsr]
+      simp only [hf']
+      rw [← e1, ← e2]; exact h2
+    · cases h2
+  · cases h2
+
 section
 variable {A : Ask} {P P' : Program} {S : Ty → Prop}
 
