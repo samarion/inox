@@ -218,7 +218,7 @@ def srcPairs (R : InputRead) (L : Link) (D : List Data) (B : LamSrc → List Ty 
   | some (.FunctionType Ts U) =>
     if s1.clo == s2.clo && s1.h == s2.h && decide (s1.ps.length = s2.ps.length) &&
         !L.jfTy (erase (L.dTy R s1.h)) &&
-        foTy (pSs R.program) (foSorts (pCs R.program) (pSs R.program)) (erase U) &&
+        resOkB R Ts U &&
         s1.okB && s2.okB then
       let c2s := B s2 Ts
       (B s1 Ts).flatMap fun c1 => c2s.filterMap fun c2 =>
@@ -410,7 +410,8 @@ theorem srcPairs_ok {R : InputRead} {L : Link} {D : List Data} {s1 s2 : LamSrc}
   exact ⟨hc.1.2, hc.2⟩
 
 /-- **Lambdas whose terms of `srcPairs` are equal have one code.** -/
-theorem srcPairs_eq {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program) {L : Link}
+theorem srcPairs_eq {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) {R : InputRead} (hTW : O.TypingWF R.program)
+    (hR : ByResults.on → ResTold O R.program) {L : Link}
     {D : List Data} (hD : DataOk D) {bs : List Binding} {M : SmtModel} {s1 s2 : LamSrc} {u1 u2 : SmtTerm}
     (h1 : s1.Coded R L O D bs M u1) (h2 : s2.Coded R L O D bs M u2)
     {B : LamSrc → List Ty → List Expr} (hB : ∀ s Ts, ∀ c ∈ B s Ts, c ∈ s.bodies R L Ts)
@@ -505,7 +506,7 @@ theorem srcPairs_eq {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingW
     simp only [Link.dTy, hT, Option.getD_some, erase]
   have hcs : CSame O R.program (.FunctionType (erase_all Ts) (erase U)) (s1.closure w1)
       (s2.closure w') := by
-    refine csame_of_bodies hO hTW hU (hB _ _ _ hc1) (hB _ _ _ hc2) (hdT ▸ hs1) (hdT ▸ hh ▸ hs2)
+    refine csame_of_bodies hO hTW (resOkB_spec hO hEC hTW hR hU) (hB _ _ _ hc1) (hB _ _ _ hc2) (hdT ▸ hs1) (hdT ▸ hh ▸ hs2)
       (fun ys hys bx hbx => LamSrc.factsH ok1 (fun p hp => (hv1 p hp).1.1) hys hbx)
       (fun ys hys bx hbx => LamSrc.factsH ok2 (fun p hp => (hwv p hp).1.1) hys hbx)
       (clo_ev_pairs (pairsOf_eq hxs) fun x y hm => ?_)
