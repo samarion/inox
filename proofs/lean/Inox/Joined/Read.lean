@@ -5451,8 +5451,7 @@ def readInputKinds (certificate : Sexp) :
   let intVars : List Id := declared.filterMap fun (o, s) => match primTy s with
     | some .IntegerType => some o
     | _ => none
-  let extEqs := !(sectionOf certificate "simplifications").contains
-    (.expr [.atom "function-equality", .atom "none"])
+  let extEqs := Inox.PropRead.extensional (sectionOf certificate "simplifications")
   let varFunTys : List (Id × Ty) := declared.filterMap fun (x, s) =>
     -- of a refinement of a sort of function values, that sort, whose refinements `refinedVars`
     -- reads as constraints
@@ -5576,28 +5575,44 @@ def readInputKinds (certificate : Sexp) :
     pure (t.id f, tps, T)
   -- where the solver compares functions by their values, an equality of values of a type that
   -- contains functions is extensional, a proposition (`Inox.PropRead.propify`)
-  let extEq := !(sectionOf certificate "simplifications").contains
-    (.expr [.atom "function-equality", .atom "none"])
+  let extEq := Inox.PropRead.extensional (sectionOf certificate "simplifications")
   -- the values of function types are total where the certificate says so
   let total := (sectionOf certificate "simplifications").contains
     (.expr [.atom "function-types", .atom "total"])
   let ctors : List Constructor := sorts.flatMap fun (s, _, cs) => cs.map fun (c, ps) => .Constructor c s ps
-  let fnRets : List (Id × Ty) := fs.filterMap fun f =>
-    (Inox.Input.readSortTy f.ctx f.tparams 100 f.ret).map (f.name, ·)
+  -- the types of the expressions are inferred from those of the constructors, the functions and
+  -- the uninterpreted functions, at the type arguments of their uses
+  let tySig : Inox.PropRead.TySig := {
+    ctors
+    sorts := sorts.map fun (s, tps, _) => (s, tps)
+    fns := fs.filterMap (fun f =>
+        (Inox.Input.readSortTy f.ctx f.tparams 100 f.ret).map (f.name, f.tparams, ·)) ++
+      unintTys.filterMap fun (f, tps, T) => match T with
+        | .FunctionType _ U | .PiType _ U => some (f, tps, U)
+        | _ => none }
   -- the parameters of the functions, of their types
   let paramTys (ps : List Id) (f : Inox.Input.Fun) : List (Id × Ty) :=
     ps.zip f.sorts |>.filterMap fun (x, s) => (Inox.Input.readSortTy f.ctx f.tparams 100 s).map (x, ·)
   -- the functions whose bodies are propositions, whose calls are then propositions too
-  let props := Inox.PropRead.propFuns extEq ctors fnRets
+  let props := Inox.PropRead.propFuns extEq tySig
     ((read.zip fs).map fun (d, f) => match d with
       | .FunDef g _ ps _ _ b => (g, paramTys ps f, b)) (fs.length + 1) []
   -- every expression is read with the connectives over propositions as propositional ones, and
   -- with extensional equalities where `extEq`
   let prop (Γ : List (Id × Ty)) (e : Expr) : Expr :=
-    Inox.PropRead.propify extEq ctors fnRets props 1000 Γ e
+    Inox.PropRead.propify extEq tySig props 1000 Γ e
   let Γq := vars ++ funTys.map fun (f, T) => (f, plainTy T)
   let read := (read.zip fs).map fun (d, f) => match d with
     | .FunDef g tps ps pts r b => FunDef.FunDef g tps ps pts r (prop (paramTys ps f) b)
+  -- the comparisons that the semantics can't make as Inox does, of values with functions where
+  -- functions aren't compared by their values, or of values whose types aren't known, are refused
+  let bodies := (read.zip fs).map fun (d, f) => match d with
+    | .FunDef g tps ps _ _ b => (g, tps, paramTys ps f, b)
+  let cmp := Inox.PropRead.cmpFuns tySig bodies (fs.length + 1) []
+  let gaps := bodies.flatMap (fun (_, _, Γ, b) => Inox.PropRead.gaps tySig cmp false 1000 Γ b) ++
+    (query ++ refinedVars.map (·.2.2)).flatMap (fun q => Inox.PropRead.gaps tySig cmp false 1000 Γq (prop Γq q))
+  if !gaps.isEmpty then
+    throw "a comparison of the input is of values whose types aren't known, or that contain functions where functions aren't compared by their values"
   -- the functions whose results are of refined types, whose refinements are those that the bodies
   -- check, and under total functions all of them: their bodies have values where their preconditions
   -- hold
