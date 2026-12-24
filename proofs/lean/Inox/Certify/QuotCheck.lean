@@ -11,6 +11,7 @@ public import Inox.Certify.SetClauses
 public import Inox.Joined.QuotClasses
 public import Inox.Joined.QuotInvs
 public import Inox.Joined.QuotChoose
+public import Inox.Joined.PredTotal
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -46,7 +47,8 @@ def quotCheck [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (Q : Inox.L
     (es : List Semantics.Id) (X : OfCalls SmtTerm) (V : OfCalls (SmtTerm × SmtTerm)) : Bool :=
   sourceCheck r && predsCheck (linkQuants R r L) r && quotLinkCheck R r L Q es &&
     firstOrderCheck R r L (quotXq R.program es.contains L.srt) &&
-    invPartsCheck R r L Q es && R.funTysOk && quotTypesCheck R L es && queryRulesCheck R r L X V
+    invPartsCheck R r L Q es && R.funTysOk && quotTypesCheck R L es &&
+    queryRulesCheck R r L X V (predTot r Q.ans)
 
 /-- What the clauses `X` and the calls `V` of the quotients `qs` and of the functions `Bs` need of a
 query: they hold, and have values, in the intended models of the steps `r`, given calls that have
@@ -287,7 +289,7 @@ theorem no_input_solution_quotients [ByResults] (off : ¬ByResults.on) {O : Orac
       (fun q hq _ _ hy hv hT => quotClasses_vars H hq hbs hy hv hT)
       (fun q hq _ hy _ _ _ hv hT hw => quotClasses_parts H hq hbs hy hv hT hw)
       fun q hq hfull _ hy hyT _ _ hv hT => quotClasses_sets H hq hfull hbs hy hyT hv hT)
-    Inox.Rules.predTotal_none h4
+    (predTotal_link hO (hTW R.program).toTypingDet hsrc fun e he h => (h1 e he).2 h) h4
 
 /-! ## The interpretations of the uninterpreted functions -/
 
@@ -418,8 +420,9 @@ theorem flatInsts_interps : ∀ n es, flatInsts { R with interps := is } r L n e
     have h : flatInstB { R with interps := is } r L = flatInstB R r L := rfl
     simp only [flatInsts, h, flatInsts_interps n]
 
-theorem queryRulesCheck_interps [ByResults] (X : OfCalls SmtTerm) (V : OfCalls (SmtTerm × SmtTerm)) :
-    queryRulesCheck { R with interps := is } r L X V = queryRulesCheck R r L X V := by
+theorem queryRulesCheck_interps [ByResults] (X : OfCalls SmtTerm) (V : OfCalls (SmtTerm × SmtTerm))
+    (tot : Id → Bool) :
+    queryRulesCheck { R with interps := is } r L X V tot = queryRulesCheck R r L X V tot := by
   unfold queryRulesCheck queryTe
   rw [refinements_interps]
 
