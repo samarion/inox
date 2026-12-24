@@ -7655,7 +7655,7 @@ their normal forms, so it holds wherever the variable has a value of its type. -
 def reflGuard (P : Program) (Γs : List (Id × Ty)) : Expr → Bool
   | .Equals (.Variable x) (.Variable y) => x == y && match Γs.lookup x with
     | some T => foTy (pSs P) (foSorts (pCs P) (pSs P)) (erase T) &&
-        tcvTy (pSs P) (tcvSorts (pCs P) (pSs P)) (erase T)
+        foKeys (pCs P) (pSs P) (erase T) && tcvTy (pSs P) (tcvSorts (pCs P) (pSs P)) (erase T)
     | none => false
   | _ => false
 

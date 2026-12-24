@@ -46,8 +46,8 @@ open Classical in
 theorem mget_cons {a v d b : Value} {xs : List MapEntry} :
     mget (.MapEntry a v :: xs) d b = if canonD b = canonD a then v else mget xs d b := by
   by_cases h : canonD b = canonD a
-  · simp [mget, keyCls, entryKey, clsVal, entryVal, h]
-  · simp [mget, keyCls, entryKey, h, Ne.symm h]
+  · simp [mget, Lowered.keyCls, entryKey, clsVal, entryVal, h]
+  · simp [mget, Lowered.keyCls, entryKey, h, Ne.symm h]
 
 /-- Putting related keys and values in maps of related lookups, where the second keeps the entries
 that the new one shadows. -/
