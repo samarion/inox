@@ -1075,11 +1075,8 @@ section PolyOk
 variable (h : polyOk C = true)
 include h
 
-theorem polyOk_cmp : ∀ ks ∈ C.sig.cmpArgs, ∀ k ∈ ks, fixedAll C k = true := by
-  simp only [polyOk, Bool.and_eq_true, List.all_eq_true] at h; exact h.1.1.1.1.1.1.1.1.1.1.1
-
 theorem polyOk_fit : elemsFit C = true := by
-  simp only [polyOk, Bool.and_eq_true] at h; exact h.1.1.1.1.1.1.1.1.1.1.2
+  simp only [polyOk, Bool.and_eq_true] at h; exact h.1.1.1.1.1.1.1.1.1.1
 
 theorem polyOk_totalAt : ∀ e ∈ C.sig.totalAt, polyOf C e.1 = none := by
   simp only [polyOk, Bool.and_eq_true, List.all_eq_true, Option.isNone_iff_eq_none] at h
