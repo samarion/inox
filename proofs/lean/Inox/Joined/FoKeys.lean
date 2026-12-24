@@ -62,16 +62,16 @@ theorem FoKeys.keysInf {K V k : Ty} {ks : List Value} (h : FoKeys P (.MapType K 
 
 /-- The keys of a map of `FoKeys` are those of a map of `FoKeys` to values without maps, as the
 relations of keys of maps whose values need not have normal forms ask (`TRi.mapS`, `clsK`). -/
-theorem FoKeys.key {K V : Ty} (h : FoKeys P (.MapType K V)) : FoKeys P (.MapType K .UnitType) := by
-  simp only [FoKeys, foKeys, keyCTy, Bool.and_eq_true] at h ⊢
-  exact ⟨h.1, trivial⟩
+theorem FoKeys.key {K V : Ty} (h : FoKeys P (.MapType K V)) : FoKeys P (.MapType K .UnitType) :=
+  KeyTy.map h.countless h.mapK KeyTy.unit
 
 /-- A type that holds no map and no datatype is of `FoKeys`. -/
 theorem FoKeys.prim {T : Ty} (h : match T with
     | .TupleType _ | .SetType _ | .MapType _ _ | .ADTType _ _ | .RefinementType _ _ _
     | .SigmaType _ _ => False
     | _ => True) : FoKeys P T := by
-  cases T <;> simp_all [FoKeys, foKeys, keyCTy]
+  refine KeyTy.of_step ?_
+  cases T <;> first | exact trivial | exact h.elim
 
 end Parts
 

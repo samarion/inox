@@ -277,7 +277,7 @@ theorem KeysTyped.bound (hO : O.Sound) {fs is fe ft} (hS : ValueCount.SortsInhab
   | some m =>
     refine .inr (ValueCount.keyBound_typed hO hS (fun v ⟨_, hv⟩ => ?_) hc)
     rw [he] at hc ⊢
-    exact rel_typed hK hR hv ht he hc
+    exact rel_typed hK hR hv ht he (count_of_bounded hc).choose_spec
 end
 
 end Inox.Encoded

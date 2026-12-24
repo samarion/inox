@@ -107,8 +107,8 @@ theorem keyTyOk_maps (hO : O.Sound) (hS : KeysOk S) : KeyMaps O Ps P N R E T0 S 
     cases Ps with
     | Program fs cs ss is fe ft =>
     intro c
-    rw [count_upto_countless ss cs _ c t (keyInfTy_countless ht),
-      count_upto_countless ss cs _ c u (keyInfTy_countless hu)]
+    rw [bounded_count_none fun k => count_upto_countless ss cs k c t (keyInfTy_countless ht),
+      bounded_count_none fun k => count_upto_countless ss cs k c u (keyInfTy_countless hu)]
   | some w =>
     rw [hk] at ht hu
     have et := isBaseTy_eq ht

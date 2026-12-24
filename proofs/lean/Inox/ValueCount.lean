@@ -1340,7 +1340,7 @@ theorem good_of_count (hO : O.Sound) (hS : SortsInhabited ss cs) (k : Int) :
       cases h2 : count_upto ss cs k c0 w with
       | none => rw [h2] at h; cases h
       | some n2 =>
-        exact good_map hO (fun c => by rw [bounded_count_eq, boundedCount_eq hx (by omega)])
+        exact good_map hO (fun c => by rw [bounded_count_eq, boundedCount_eq hx (k := k) (by omega)])
           (good_of_count hO hS k u hx (by omega) c0 n1 h1) (good_of_count hO hS k w hy (by omega) c0 n2 h2)
   | .ADTType s tps, _, hd, hk, c0, m, h => by
     have hk0 : 0 < k := by
