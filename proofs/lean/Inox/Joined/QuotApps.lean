@@ -35,7 +35,8 @@ The dispatchers then answer with values of their types, and with the same one fo
 are the same SMT value (`graphTy_apps`).
 
 Limit: the arguments and the results are of types whose values the program compares, of the kinds of
-`repKind`, and the results hold no sets nor maps.
+`repKind`, and the results hold no sets nor maps, or are of
+a first-order type (`FoTy`), which has no quotient.
 -/
 
 namespace Inox.Joined
@@ -216,8 +217,9 @@ theorem appsAgree_congruent [ByResults] (off : ¬ByResults.on) (hO : O.Sound) (h
     (hk : ∀ g ks k, S.apps g = some (ks, k) → ks.all (repKind Eb) = true ∧ repKind Eb k = true)
     (hm : ∀ g ks k, S.apps g = some (ks, k) → ks.all (keysIn E') = true ∧ keysIn E' k = true)
     (hkt : ∀ g ks k, S.apps g = some (ks, k) → ks.all (setTags σ D) = true ∧ setTags σ D k = true)
-    (hPl : ∀ g ks k, S.apps g = some (ks, k) → ∀ v, HasE O Ps (Inox.Lowered.kindTy σ D k) v → Plain v)
     {N : Ty → Prop} (hN : FlatTys Ps N)
+    (hPl : ∀ g ks k, S.apps g = some (ks, k) → (∀ v, HasE O Ps (Inox.Lowered.kindTy σ D k) v → Plain v) ∨
+      FoTy Ps (Inox.Lowered.kindTy σ D k) ∧ N (Inox.Lowered.kindTy σ D k))
     (hNk : ∀ g ks k, S.apps g = some (ks, k) → ∀ i ∈ ks, N (Inox.Lowered.kindTy σ D i))
     (hCC : ClassCodes O Ps cd) {T : Id → Ty}
     (hw : ∀ g ks k, S.apps g = some (ks, k) → ∀ j w, TakesCode CT C Cd g j w →
@@ -280,8 +282,23 @@ theorem appsAgree_congruent [ByResults] (off : ¬ByResults.on) (hO : O.Sound) (h
   obtain ⟨m3, u1, h3, h4⟩ := (csame_apply_fun hO hTW hs hc).1 m2 u0
     (Inox.Truth.fapply_sound_guarded hO hTW h1)
   cases Inox.Bridge.apply_ok_unique hO h3 (Inox.Truth.fapply_sound_guarded hO hTW hu)
-  cases csame_plain h4 (.inr (hPl g ks k hg u tu0))
-  exact ⟨tu, h2.2.2⟩
+  refine ⟨tu, ?_⟩
+  rcases hPl g ks k hg with hp | hfo
+  · cases csame_plain h4 (.inr (hp u tu0))
+    exact h2.2.2
+  · -- results of a first-order type of one class have one normal form, as the equal ones have
+    have vr := tcv_valTy (tcv_of_hasE hO.toSoundRest hN tr hfo.2)
+    have vu1 := tcv_valTy (csame_val h4).1.1
+    have vu := tcv_valTy (tcv_of_hasE hO.toSoundRest hN tu0 hfo.2)
+    obtain ⟨m4, h5⟩ := h2.2.2
+    have h5 : O.value_eq Ps m4 r u0 = .Ok true := h5 m4 (Int.le_refl _)
+    rw [value_eq_canonD hO.toSoundRest hfo.1 vr vu1] at h5
+    have e : canonD r = canonD u := by
+      simpa only [Result.Ok.injEq, decide_eq_true_eq, csame_fo hfo.1 h4] using h5
+    exact ⟨0, fun m _ => by
+      show O.value_eq Ps m r u = _
+      rw [value_eq_canonD hO.toSoundRest hfo.1 vr vu, e]
+      simp⟩
 
 /-- A graph that answers the dispatchers with the results of the applications (`appBy`) answers them as
 the input and the semantics apply the function values, where the applications of one code agree and

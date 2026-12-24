@@ -541,8 +541,10 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) (hO : O.
     (hD : (∃ v, F v) → Decides O R.program) {N : Ty → Prop} (hN : FlatTys R.program N)
     (hNk : ∀ g ks k, (L.sig R).apps g = some (ks, k) → ∀ i ∈ ks,
       N (Inox.Lowered.kindTy L.srt (L.instTargs R) i))
-    (hPl : ∀ g ks k, (L.sig R).apps g = some (ks, k) → ∀ v,
-      HasE O R.program (Inox.Lowered.kindTy L.srt (L.instTargs R) k) v → Plain v)
+    (hPl : ∀ g ks k, (L.sig R).apps g = some (ks, k) →
+      (∀ v, HasE O R.program (Inox.Lowered.kindTy L.srt (L.instTargs R) k) v → Plain v) ∨
+        FoTy R.program (Inox.Lowered.kindTy L.srt (L.instTargs R) k) ∧
+          N (Inox.Lowered.kindTy L.srt (L.instTargs R) k))
     (hcon : ConstructsTyped (linkSrc E O R F) O R.program (L.ctorKinds R)
       (typedInsts R L es).contains)
     {vs : List Value} (hSol : InputSolution O R vs) (hI : ∀ v ∈ vs, Within I v)
@@ -907,7 +909,7 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) (hO : O.
       hIn.src.keeps
       (fun g ks k hg => hdkb hg)
       (fun g ks k hg => (hdk hg).2.2.2.2.2)
-      (fun g ks k hg => ⟨(hdk hg).2.2.1.1, (hdk hg).2.2.1.2.1⟩) hPl hN hNk (classCd_link hO.toSoundRest).1
+      (fun g ks k hg => ⟨(hdk hg).2.2.1.1, (hdk hg).2.2.1.2.1⟩) hN hPl hNk (classCd_link hO.toSoundRest).1
       fun g ks k hg j w hj => by
         have h5 := (hdk hg).2.2.2.2.1
         obtain ⟨h1, h2, h3⟩ := hj.1

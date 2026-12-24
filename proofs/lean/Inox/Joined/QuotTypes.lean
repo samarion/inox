@@ -395,11 +395,13 @@ codes (`InputRead.codedLams`). -/
 def InputRead.hasFns (R : InputRead) : Bool := R.hasFnVars || !R.codedLams.isEmpty
 
 /-- The dispatchers of the link are of function types whose arguments are of flat types of the instances
-`W`, and whose results hold no collection. -/
+`W`, and whose results hold no collection, or are of flat first-order types. -/
 def dispatchTys (R : InputRead) (L : Link) (W : List (Id × List Ty)) : Bool :=
   let W0 := plainInsts R.program (W.length + 1) W
   W0.all (plainInst R.program W0) && (L.ψ.map Prod.snd ++ L.wa.map Prod.fst).all fun g => match erase (L.dTy R g) with
-    | .FunctionType ts u => ts.all (fun t => detB (inList W) t && flatTyB (pSs R.program) t) && Inox.Quotient.simpleT u && plainTyB W0 u
+    | .FunctionType ts u => ts.all (fun t => detB (inList W) t && flatTyB (pSs R.program) t) && Inox.Quotient.simpleT u &&
+        (plainTyB W0 u || foTy (pSs R.program) (foSorts (pCs R.program) (pSs R.program)) u &&
+          (detB (inList W) u && flatTyB (pSs R.program) u))
     | _ => false
 
 /-- The check of the types of an input with quotients, for a link that keeps the equality of the
@@ -611,7 +613,7 @@ theorem quot_model_checked (off : ¬ByResults.on) (hful : ByResults.fulls = []) 
     simp only [List.cons.injEq, and_true] at h5
     simp only [h5, Bool.and_eq_true, List.all_eq_true] at h8
     exact h8.1.1 _ (List.mem_map_of_mem hi)
-  · intro g ks k hg v hv
+  · intro g ks k hg
     have hx := Link.apps_disp hFO hg
     have h8 := t8 _ hx
     simp only [quotLinkCheck, dispatchOk, Bool.and_eq_true, List.all_eq_true] at hq
@@ -619,8 +621,8 @@ theorem quot_model_checked (off : ¬ByResults.on) (hful : ByResults.fulls = []) 
     simp only [hg, Bool.and_eq_true] at h
     have h5 := tysEqB_eq h.2.1.2
     simp only [List.cons.injEq, and_true] at h5
-    simp only [h5, Bool.and_eq_true] at h8
-    exact plain_of_hasE t10 hv h8.2
+    simp only [h5, Bool.and_eq_true, Bool.or_eq_true] at h8
+    exact h8.2.imp (fun h v hv => plain_of_hasE t10 hv h) fun h => ⟨h.1, h.2.1, h.2.2⟩
   · intro c s θ ks h hs
     have h6 := t6 _ (hTab _ _ _ _ h)
     simp only [hs, Bool.not_true, Bool.false_or] at h6
