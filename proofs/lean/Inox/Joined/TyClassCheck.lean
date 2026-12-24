@@ -16,7 +16,7 @@ Boolean checks that the checker computes, and their soundness:
   (`AsmsOk (fun _ => False)`, `QLeaves`);
 * `tyClassCheck` and `paramsClassCheck`: a type, and the types of parameters, are of the class of
   `TyC` and `ParamsC` (`tyC_of_check`, `paramsC_of_check`), under the hypotheses of
-  `ftruth_interps_iff` (`InterpHyps`), in environments of no type bindings whose values have the
+  `ftruth_interps_iff` (`InterpHyps`), with values typed in a program `P0`, in environments of no type bindings whose values have the
   types of a context `Γ` that binds the free variables of the types.
 
 The refinements of the class have predicates that are leaves of `ftruth_interps_iff`: Booleans
@@ -106,19 +106,23 @@ theorem qNoAsm_sound (e : Expr) (h : qNoAsm e = true) : QLeaves (AsmsOk (fun _ =
 
 /-! ## Leaves -/
 
-/-- The hypotheses of `ftruth_interps_iff`, for the table `GT`. -/
-structure InterpHyps (A : Ask) (O : Oracle) (P P' : Program)
+/-- The hypotheses of `ftruth_interps_iff`, for the table `GT`, with values typed in `P0`, and the
+values of `TCVA A P` such values of `TCVA A P0`. -/
+structure InterpHyps (A : Ask) (O : Oracle) (P0 P P' : Program)
     (GT : List (Callee × List Ty × List Ty × Ty)) : Prop where
   sound : O.Sound
-  colls : ∀ qa, CollsOk A (O.withAnswers qa) P
-  mono : ∀ qa, CallMono (O.withAnswers qa) P
-  alike : AlikeBut P P'
-  ops : ∀ qa qa', OpsAgree A P (fun _ => False) (O.withAnswers qa) P (O.withAnswers qa') P'
-  ops' : ∀ qa qa', OpsAgree A P (fun _ => False) (O.withAnswers qa') P' (O.withAnswers qa) P
-  interps : ∀ qa qa', InterpsAgree A P (O.withAnswers qa) P (O.withAnswers qa') P'
-  interps' : ∀ qa qa', InterpsAgree A P (O.withAnswers qa') P' (O.withAnswers qa) P
-  asms : AsmsIn A P (fun _ => False)
-  gt : GTOk P GT
+  alike : AlikeBut P0 P
+  alike' : AlikeBut P0 P'
+  colls : ∀ qa, CollsIn A (O.withAnswers qa) P0 P
+  scalar : ∀ qa, ScalarStepIn A P0 P (O.withAnswers qa)
+  interpTy : ∀ qa n, InterpsTypedAt A P0 (O.withAnswers qa) P n
+  ops : ∀ qa qa', OpsAgree A P0 (fun _ => False) (O.withAnswers qa) P (O.withAnswers qa') P'
+  ops' : ∀ qa qa', OpsAgree A P0 (fun _ => False) (O.withAnswers qa') P' (O.withAnswers qa) P
+  interps : ∀ qa qa', InterpsAgree A P0 (O.withAnswers qa) P (O.withAnswers qa') P'
+  interps' : ∀ qa qa', InterpsAgree A P0 (O.withAnswers qa') P' (O.withAnswers qa) P
+  asms : AsmsIn A P0 (fun _ => False)
+  gt : GTOk P0 GT
+  tcva : ∀ T v, TCVA A P T v → TCVA A P0 T v
 
 /-- `e` is a Boolean without lambdas or assumptions, in the context `Γ`. -/
 def leafOk (cs : List Constructor) (ss : List ADTSort) (GT : List (Callee × List Ty × List Ty × Ty))
@@ -126,37 +130,42 @@ def leafOk (cs : List Constructor) (ss : List ADTSort) (GT : List (Callee × Lis
   isTy .BooleanType (tcE cs ss GT [] Γ e) && !hasLam 1000000 e && noAsm e
 
 section
-variable {A : Ask} {O : Oracle} {P P' : Program} {GT : List (Callee × List Ty × List Ty × Ty)}
+variable {A : Ask} {O : Oracle} {P0 P P' : Program} {GT : List (Callee × List Ty × List Ty × Ty)}
 
 /-- A leaf evaluates alike in `P` and `P'`, with any answers, to Booleans. -/
-theorem leaf_agree [EvalAdmits A P] [DataFree A] (H : InterpHyps A O P P' GT) {Γ : List (Id × Ty)}
-    {vars : List Binding} {e : Expr} (hk : leafOk (pCs P) (pSs P) GT Γ e = true)
-    (hE : CtxVA A P Γ vars) (hB : CtxBound Γ vars e) :
+theorem leaf_agree [EvalAdmits A P0] [DataFree A] (H : InterpHyps A O P0 P P' GT)
+    {Γ : List (Id × Ty)} {vars : List Binding} {e : Expr}
+    (hk : leafOk (pCs P) (pSs P) GT Γ e = true) (hE : CtxVA A P Γ vars) (hB : CtxBound Γ vars e) :
     EvAlike O P P' (.Env [] vars) e ∧
       ∀ qa n v, eval_with O qa P true n (.Env [] vars) e = .Ok v → ∃ b, v = .BoolV b := by
+  have hE0 : CtxVA A P0 Γ vars := fun x T a h1 h2 => H.tcva _ _ (hE x T a h1 h2)
+  have hcs : pCs P = pCs P0 ∧ pSs P = pSs P0 := by
+    obtain ⟨_, _, _, _, _, _, _, rfl, rfl⟩ := alikeBut_cases H.alike; exact ⟨rfl, rfl⟩
+  rw [hcs.1, hcs.2] at hk
   simp only [leafOk, Bool.and_eq_true, Bool.not_eq_true'] at hk
   obtain ⟨⟨h1, h2⟩, h3⟩ := hk
-  have hok : tcE (pCs P) (pSs P) GT [] Γ e = some .BooleanType := by
+  have hok : tcE (pCs P0) (pSs P0) GT [] Γ e = some .BooleanType := by
     revert h1
-    cases tcE (pCs P) (pSs P) GT [] Γ e with
+    cases tcE (pCs P0) (pSs P0) GT [] Γ e with
     | none => simp [isTy]
     | some T => intro h; simp only [isTy] at h; rw [ebeq_sound h]
-  have hL := lamsAt_of_hasLam (A := A) (P := P) (GT := GT) (σ := []) (Γ0 := []) (tys := [])
+  have hL := lamsAt_of_hasLam (A := A) (P := P0) (GT := GT) (σ := []) (Γ0 := []) (tys := [])
     (vs0 := vars) (Γ := Γ) h2
   have he := noAsm_sound _ e (Nat.lt_succ_self _) h3
   have hS := fun qa => Oracle.soundRest_withAnswers H.sound.toSoundRest qa
   refine ⟨fun qa qa' r hr => ?_, fun qa n v hv => ?_⟩
   · rw [Inox.QEquiv.eval_with_eq, Inox.QEquiv.eval_with_eq]
     have := H.colls qa
-    exact eval_interps_iff (hS qa) (hS qa') (H.mono qa) H.alike (H.ops qa qa') (H.ops' qa qa')
-      (H.interps qa qa') (H.interps' qa qa') H.asms H.gt hok hL rooted_self hE hB tyAgree_nil he r hr
+    exact eval_interps_iff_in (hS qa) (hS qa') H.alike H.alike' (H.scalar qa) (H.interpTy qa)
+      (H.ops qa qa') (H.ops' qa qa') (H.interps qa qa') (H.interps' qa qa') H.asms H.gt hok hL
+      rooted_self hE0 hB tyAgree_nil he r hr
   · rw [Inox.QEquiv.eval_with_eq] at hv
     have := H.colls qa
-    exact tcva_bool_shape (tcva_eval_at (hS qa) (H.mono qa) n GT H.gt [] Γ e .BooleanType [] vars
-      [] vars hok hL rooted_self hE hB tyAgree_nil v hv)
+    exact tcva_bool_shape (tcvIn_eval_at (hS qa) H.alike (H.scalar qa) n (H.interpTy qa n) GT H.gt
+      [] Γ e .BooleanType [] vars [] vars hok hL rooted_self hE0 hB tyAgree_nil v hv)
 
 /-- A leaf of the class holds alike. -/
-theorem holdC_of_leaf [EvalAdmits A P] [DataFree A] (H : InterpHyps A O P P' GT)
+theorem holdC_of_leaf [EvalAdmits A P0] [DataFree A] (H : InterpHyps A O P0 P P' GT)
     {Γ : List (Id × Ty)} {vars : List Binding} {e : Expr}
     (hk : leafOk (pCs P) (pSs P) GT Γ e = true) (hE : CtxVA A P Γ vars) (hB : CtxBound Γ vars e) :
     HoldC O P P' A (.Env [] vars) e := by
@@ -173,7 +182,7 @@ theorem eval_invocation_var {O : Oracle} {P : Program} {g : Bool} {n : Int} {x f
   simp [eval_list, eval, lookup_var, env_types, env_vars]
 
 /-- An invariant that is a leaf of the class, at a variable of the data type, holds alike. -/
-theorem invAlike_of_leaf [EvalAdmits A P] [DataFree A] (H : InterpHyps A O P P' GT) {x f : Id}
+theorem invAlike_of_leaf [EvalAdmits A P0] [DataFree A] (H : InterpHyps A O P0 P P' GT) {x f : Id}
     {T : Ty} {tps : List Ty} {v : Value}
     (hk : leafOk (pCs P) (pSs P) GT [(x, T)] (.FunctionInvocation f tps [.Variable x]) = true)
     (hv : TCVA A P (erase T) v) : InvAlike O P P' f tps [] v := by
@@ -296,10 +305,10 @@ theorem bound_cons {Γ : List (Id × Ty)} {vars : List Binding} {x y : Id} {T : 
   · simpa [ibVarTy, lookup_var, hyx] using h hyx
 
 section
-variable {A : Ask} {O : Oracle} {P P' : Program} {GT : List (Callee × List Ty × List Ty × Ty)}
+variable {A : Ask} {O : Oracle} {P0 P P' : Program} {GT : List (Callee × List Ty × List Ty × Ty)}
 
 mutual
-theorem erasedC_of_check [EvalAdmits A P] [DataFree A] (H : InterpHyps A O P P' GT) :
+theorem erasedC_of_check [EvalAdmits A P0] [DataFree A] (H : InterpHyps A O P0 P P' GT) :
     ∀ (T : Ty), erasedCheck (pCs P) (pSs P) GT T = true →
     ∀ vars, TyC O P P' A (.Env [] vars) (erase T)
   | .TypeParameter x, _, vars => by simp only [erase]; exact .tp_none (by simp [env_types, lookup_type])
@@ -352,7 +361,7 @@ theorem erasedC_of_check [EvalAdmits A P] [DataFree A] (H : InterpHyps A O P P' 
   | .IntegerType, _, _ | .BooleanType, _, _ | .UnitType, _, _ | .CharType, _, _ | .RealType, _, _
   | .StringType, _, _ | .BVType _ _, _, _ | .FPType _ _, _, _ | .RoundingModeType, _, _ => by
     simp only [erase]; exact .prim rfl
-theorem erasedCs_of_check [EvalAdmits A P] [DataFree A] (H : InterpHyps A O P P' GT) :
+theorem erasedCs_of_check [EvalAdmits A P0] [DataFree A] (H : InterpHyps A O P0 P P' GT) :
     ∀ (ts : List Ty), erasedChecks (pCs P) (pSs P) GT ts = true →
     ∀ vars, TyCs O P P' A (.Env [] vars) (erase_all ts)
   | [], _, _ => by simp only [erase_all]; exact .nil
@@ -360,7 +369,7 @@ theorem erasedCs_of_check [EvalAdmits A P] [DataFree A] (H : InterpHyps A O P P'
     simp only [erasedChecks, Bool.and_eq_true] at h
     simp only [erase_all]
     exact .cons (erasedC_of_check H t h.1 vars) (erasedCs_of_check H ts h.2 vars)
-theorem erasedCPs_of_check [EvalAdmits A P] [DataFree A] (H : InterpHyps A O P P' GT) :
+theorem erasedCPs_of_check [EvalAdmits A P0] [DataFree A] (H : InterpHyps A O P0 P P' GT) :
     ∀ (ps : List Param), erasedCheckPs (pCs P) (pSs P) GT ps = true →
     ∀ vars, TyCs O P P' A (.Env [] vars) (erase_params ps)
   | [], _, _ => by simp only [erase_params]; exact .nil
@@ -372,7 +381,7 @@ end
 
 mutual
 /-- **Soundness of `tyClassCheck`.** -/
-theorem tyC_of_check [EvalAdmits A P] [DataFree A] (H : InterpHyps A O P P' GT) :
+theorem tyC_of_check [EvalAdmits A P0] [DataFree A] (H : InterpHyps A O P0 P P' GT) :
     ∀ (T : Ty) (Γ : List (Id × Ty)) (vars : List Binding),
     tyClassCheck (pCs P) (pSs P) GT Γ T = true → CtxVA A P Γ vars → TyBound Γ vars T →
     TyC O P P' A (.Env [] vars) T
@@ -435,7 +444,7 @@ theorem tyC_of_check [EvalAdmits A P] [DataFree A] (H : InterpHyps A O P P' GT) 
   | .CharType, _, _, _, _, _ | .RealType, _, _, _, _, _ | .StringType, _, _, _, _, _
   | .BVType _ _, _, _, _, _, _ | .FPType _ _, _, _, _, _, _ | .RoundingModeType, _, _, _, _, _ =>
     .prim rfl
-theorem tyCs_of_check [EvalAdmits A P] [DataFree A] (H : InterpHyps A O P P' GT) :
+theorem tyCs_of_check [EvalAdmits A P0] [DataFree A] (H : InterpHyps A O P0 P P' GT) :
     ∀ (ts : List Ty) (Γ : List (Id × Ty)) (vars : List Binding),
     tyClassChecks (pCs P) (pSs P) GT Γ ts = true → CtxVA A P Γ vars →
     (∀ x, occurs_free_types x ts = true →
@@ -447,7 +456,7 @@ theorem tyCs_of_check [EvalAdmits A P] [DataFree A] (H : InterpHyps A O P P' GT)
     exact .cons (tyC_of_check H t Γ vars h.1 hE fun y hy => hB y (by simp [occurs_free_types, hy]))
       (tyCs_of_check H ts Γ vars h.2 hE fun y hy => hB y (by simp [occurs_free_types, hy]))
 /-- **Soundness of `paramsClassCheck`.** -/
-theorem paramsC_of_check [EvalAdmits A P] [DataFree A] (H : InterpHyps A O P P' GT) :
+theorem paramsC_of_check [EvalAdmits A P0] [DataFree A] (H : InterpHyps A O P0 P P' GT) :
     ∀ (ps : List Param) (Γ : List (Id × Ty)) (vars : List Binding),
     paramsClassCheck (pCs P) (pSs P) GT Γ ps = true → CtxVA A P Γ vars → PsBound Γ vars ps →
     ParamsC O P P' A (.Env [] vars) ps
