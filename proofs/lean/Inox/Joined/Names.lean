@@ -1181,8 +1181,10 @@ def Link.ofNames (R : InputRead) (r : TermSteps) (N : Names) : Link :=
   -- the names of their constructors
   let ofColls (e : Ty × Id) : Bool := among inColls e && μp.all fun p =>
     !sameInst p.1 e.1 || tyEq 100 p.1 e.1
+  -- the datatypes of `μq`, with those that the types of their fields hold
+  let μqs := tyClosure (dataPairs 100) R.ctors R.sorts D (R.ctors.length + 1) μq
   let μ := if anyRich then μp.map fun e =>
-      if among kfs e && (!among plain e || ofColls e || μq.any fun p => sameInst p.1 e.1) then
+      if among kfs e && (!among plain e || ofColls e || μqs.any fun p => sameInst p.1 e.1) then
         (richTy e.1, e.2)
       else e
     else μ1
