@@ -384,13 +384,14 @@ def ctorKeysOk (S : CSig) (cs : List Constructor) (ss : List ADTSort) (g : Nat �
       | _ => false
   | _ => true
 
-/-- Whether the constructors of the signature `S` have fields of the kinds of those of the program
-(`KeysTyped.ctors` and `KeysTyped.pctors`): those of `ctors` where the type parameters of their sorts
-are of the kind `S.paramKind`, and those of `pctors` where they are of the kinds of their positions. -/
-def ctorKeysCheck (S : CSig) (cs : List Constructor) (ss : List ADTSort) : Bool :=
+/-- Whether the constructors of the signature `S` of the sorts of `A` have fields of the kinds of those of
+the program (`KeysTyped.ctors` and `KeysTyped.pctors`): those of `ctors` where the type parameters of their
+sorts are of the kind `S.paramKind`, and those of `pctors` where they are of the kinds of their positions.
+The sorts with fields of functions, which have no `KTyF`, are left out with `A`, such as `foOf S`. -/
+def ctorKeysCheck (S : CSig) (cs : List Constructor) (ss : List ADTSort) (A : Id → Bool) : Bool :=
   noParam S.paramKind &&
-    S.ctors.all (fun (c, s, fs) => ctorKeysOk S cs ss (fun _ => S.paramKind) c s fs) &&
-    S.pctors.all (fun (c, s, fs) => ctorKeysOk S cs ss .param c s fs)
+    S.ctors.all (fun (c, s, fs) => !A s || ctorKeysOk S cs ss (fun _ => S.paramKind) c s fs) &&
+    S.pctors.all (fun (c, s, fs) => !A s || ctorKeysOk S cs ss .param c s fs)
 
 /-- What `ctorKeysOk` gives, at type arguments `ts` whose types the kinds `g j` substituted by `θ`
 are of. -/
@@ -422,20 +423,24 @@ theorem ctorKeysOk_sound {S : CSig} {cs : List Constructor} {ss : List ADTSort} 
   · cases hc
 
 section
-variable {S : CSig} {cs : List Constructor} {ss : List ADTSort} (hc : ctorKeysCheck S cs ss = true)
+variable {S : CSig} {cs : List Constructor} {ss : List ADTSort} {A : Id → Bool}
+  (hc : ctorKeysCheck S cs ss A = true)
   {TF : Nat → Ty} (hTF : ∀ i, erase (TF i) = TF i)
 include hc hTF
 
-/-- The constructors of `S.ctors` have fields of the kinds of those of the program (`KeysTyped.ctors`). -/
-theorem ctorKeysCheck_ctors : ∀ c s fs, S.sig.ctors c = some (s, fs) → ∀ (ts : List Ty) n tparams inv,
+/-- The constructors of `S.ctors` of the sorts of `A` have fields of the kinds of those of the program
+(`KeysTyped.ctors`). -/
+theorem ctorKeysCheck_ctors : ∀ c s fs, S.sig.ctors c = some (s, fs) → A s = true →
+    ∀ (ts : List Ty) n tparams inv,
     lookup_sort ss s = .Ok (.Sort n tparams inv none) → S.arity s = some ts.length →
     KTysF S.arity S.sig.paramKind TF (List.replicate ts.length S.sig.paramKind) ts →
     ∃ c' fs', lookup_ctor cs c = .Ok (.Constructor c' s fs') ∧
       KTysF S.arity S.sig.paramKind TF (fs.map Prod.snd)
         (erase_all (subst_types (zip_params tparams ts) (param_types fs'))) := by
-  intro c s fs hl ts n tparams inv hs ha hts
+  intro c s fs hl hA ts n tparams inv hs ha hts
   simp only [ctorKeysCheck, Bool.and_eq_true, List.all_eq_true] at hc
   have h := hc.1.2 _ (mem_of_lookup (show S.ctors.lookup c = some (s, fs) from hl))
+  simp only [hA, Bool.not_true, Bool.false_or] at h
   have := ctorKeysOk_sound h (KSub.id S.paramKind) hs ha (T := TF) (fun j hj => by
     obtain ⟨k, hk, h⟩ := hts.getElem j hj
     simp only [List.getElem?_replicate, hj, ↓reduceIte, Option.some.injEq] at hk
@@ -444,18 +449,19 @@ theorem ctorKeysCheck_ctors : ∀ c s fs, S.sig.ctors c = some (s, fs) → ∀ (
   simp only [List.map_map, Function.comp_def] at this
   exact this
 
-/-- The constructors of `S.pctors` have fields of the kinds of those of the program
+/-- The constructors of `S.pctors` of the sorts of `A` have fields of the kinds of those of the program
 (`KeysTyped.pctors`). -/
-theorem ctorKeysCheck_pctors : ∀ c s fs, S.sig.pctors c = some (s, fs) →
+theorem ctorKeysCheck_pctors : ∀ c s fs, S.sig.pctors c = some (s, fs) → A s = true →
     ∀ (ks : List Kind) (ts : List Ty) n tparams inv,
     lookup_sort ss s = .Ok (.Sort n tparams inv none) → S.arity s = some ts.length → foKs ks = true →
     KTysF S.arity S.sig.paramKind TF (ks.take ts.length) ts →
     ∃ c' fs', lookup_ctor cs c = .Ok (.Constructor c' s fs') ∧
       KTysF S.arity S.sig.paramKind TF ((substFields ks fs).map Prod.snd)
         (erase_all (subst_types (zip_params tparams ts) (param_types fs'))) := by
-  intro c s fs hl ks ts n tparams inv hs ha hks hts
+  intro c s fs hl hA ks ts n tparams inv hs ha hks hts
   simp only [ctorKeysCheck, Bool.and_eq_true, List.all_eq_true] at hc
   have h := hc.2 _ (mem_of_lookup (show S.pctors.lookup c = some (s, fs) from hl))
+  simp only [hA, Bool.not_true, Bool.false_or] at h
   have := ctorKeysOk_sound h (KSub.subst hks hc.1.1) hs ha (T := TF) (fun j hj => by
     obtain ⟨k, hk, h⟩ := hts.getElem j hj
     simp only [List.getElem?_take, hj, ↓reduceIte] at hk
