@@ -76,7 +76,7 @@ def sideSame [ByResults] (R : InputRead) (e : Expr) : Bool :=
   (fvE e).all (fun x => match (inTys R).lookup x with
     | some T => foTy R.sorts (foSorts R.ctors R.sorts) (erase T) || toldTy ByResults.looses true true R.ctors R.sorts T
     | none => false) &&
-  lamClosedIn (fvE (.Lambda [] e)) [] e && sameB (defsProg R.funs R.ctors R.sorts) (instL (lamGt R e)) (sideCtx R e) e
+  lamClosedIn (fvE (.Lambda [] e)) [] e && sameB (defsProg R.funs R.ctors R.sorts) (instL (lamGtU R e)) (unintSame R) (sideCtx R e) e
 
 /-- The expression `e` of the variables of the input has a value of the type `T`, that the classes
 of the codes speak of, where the condition `c` holds. -/
@@ -287,8 +287,9 @@ theorem side_value [ByResults] (hO : O.Sound) (hRsp : O.Respects) {R : InputRead
   next U hU₀ =>
   simp only [Bool.and_eq_true] at ht
   obtain ⟨ht, hp⟩ := ht
-  obtain ⟨gt, hgt, hA, hgo⟩ := lamGtU_ext (instsOf_ok hO hTW) e
+  obtain ⟨gt, hgt, hA, hin⟩ := lamGtU_ext (instsOf_ok hO hTW) e
   have hU := tcE_mono hA _ _ _ hU₀
+  have hL₀ := KeepsAdmitted.lamsOk_sub (O := O) hO hin.gt hp
   replace hp := lamsPure_mono (P := R.program) hA hU₀ hp
   rw [← Inox.Lowered.tyEq_eq _ _ _ ht]
   obtain ⟨hV, hB⟩ := sideCtx_ok hO hTW h hbs hv
@@ -309,10 +310,9 @@ theorem side_value [ByResults] (hO : O.Sound) (hRsp : O.Respects) {R : InputRead
   have hB' : CtxBound (sideCtx R e) bs (.Lambda [] e) := fun x hx =>
     hB x (by simpa [occurs_free, occurs_free_params, mem_id, param_ids] using hx)
   have hE := sideCtx_same hO hTW (hR on).told h hbs hv hs
-  cases hgo on
   simp only [sideSame, Bool.and_eq_true] at hs
-  replace hs := (⟨hs.1, (sameB_defs _ _).trans hs.2⟩ : _ ∧ sameB R.program _ _ _ = true)
-  obtain ⟨_, _, _, hc⟩ := (evalSame_of_check on hO hTW hGT hU (KeepsAdmitted.lamsOk hO hGT hp) hs.2).nil hGT hU
+  replace hs := (⟨hs.1, (sameB_defs _ _).trans hs.2⟩ : _ ∧ sameB R.program _ _ _ _ = true)
+  obtain ⟨_, _, _, hc⟩ := (evalSame_of_check on hO hTW hin (unintSame_ok hO hTW on (hR on)) hU₀ hL₀ hs.2).nil hGT hU
     hB' hB' hE hm
   exact (csame_val hc).1.2 on
 

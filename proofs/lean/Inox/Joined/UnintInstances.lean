@@ -189,7 +189,7 @@ theorem instsOf_ok {O : Oracle} (hO : O.Sound) {R : InputRead} [InterpsOk O R]
   have hd : ∀ i ∈ gt ++ g, InstDecl R.program i := fun i hi => (List.mem_append.1 hi).elim (hd1 i) (hdg i)
   have hA := instAgree_of_decl hd1 hd hs
   have hB := instAgree_of_decl hdg hd fun i hi => List.mem_append_right _ hi
-  refine ⟨gt ++ g, instances_ok_of_forall fun i hi => ?_, hA⟩
+  refine ⟨gt ++ g, instances_ok_of_forall fun i hi => ?_, hA, hs⟩
   rcases List.mem_append.mp hi with hi | hi
   · have hi' := h i hi
     cases i with
@@ -198,6 +198,50 @@ theorem instsOf_ok {O : Oracle} (hO : O.Sound) {R : InputRead} [InterpsOk O R]
       exact instances_ok_mono hB _ (instances_ok_mem hg _
         (hm _ (List.mem_map.mpr ⟨_, List.mem_filterMap.mpr ⟨_, hi', rfl⟩, rfl⟩)))
   · exact instances_ok_mono hB _ (instances_ok_mem hg i hi)
+
+/-- **The interpretations of the uninterpreted functions of `unintSame` are the same as themselves as
+functions**, where the classes go by results, in a model whose interpretations are of the types of their
+functions. -/
+theorem unintSame_ok [ByResults] {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] [hI : InterpsOk O R]
+    (hTW : O.TypingWF R.program) (on : ByResults.on) (hR : ResultsOk O R.program) :
+    UnintsSame O R.program (unintSame R) := by
+  intro f Ts U h
+  unfold unintSame at h
+  split at h
+  swap
+  · cases h
+  next g T hf =>
+  have hm := List.mem_of_find?_eq_some hf
+  obtain rfl : g = f := by simpa using List.find?_some hf
+  split at h
+  swap
+  · cases h
+  next Ts' U' hE =>
+  split at h
+  swap
+  · cases h
+  next hc =>
+  cases h
+  simp only [Bool.and_eq_true, Bool.or_eq_true] at hc
+  obtain ⟨⟨hT, hp⟩, hc⟩ := hc
+  have hp : perTy R.program (.FunctionType Ts U) = true := (perTy_defs _).trans hp
+  refine ⟨hp, ?_⟩
+  obtain ⟨-, hex, hty⟩ := hI.typed
+  obtain ⟨ps0, pts0, r0, b0, hm0⟩ := hex g T hm
+  obtain ⟨i, hl⟩ := lookup_interpretation_some hm0
+  obtain ⟨hi, ps, pts, r, b, rfl⟩ := lookup_interpretation_mem hl
+  obtain ⟨-, ht, -⟩ := hty g [] T hm [] ps pts r b hi rfl
+  simp only [List.zip_nil_left, tyAt_nil] at ht
+  refine ⟨interpClosure T ps b, ?_, fun n xs v => ?_⟩
+  · rcases hc with hc | hc
+    · have he : T = .FunctionType Ts U := (toldTy_erase (P := R.program) hc).symm.trans hE
+      exact he ▸ (((hR.told T hc) [] _).1 ht).2 on
+    · refine hR.loose _ _ hc hp ?_ (hE ▸ (funPlain_of_has_type hO hTW hT ht).2)
+      rw [← hE, erase_erase]
+  · have hl' : lookup_interpretation R.interps g (erase_all (O.resolve_all [] [])) =
+        .Ok (.Interpretation g [] ps pts r b) := by
+      simpa only [hO.toSoundRest.resolve_all, erase_all] using hl
+    exact ⟨callInterp_of_apply hl' (param_ids_interpParams _ _), apply_of_callInterp hl' (param_ids_interpParams _ _)⟩
 
 /-- The instances that the steps of simplifications read are among some that Inox accepts, in a model
 whose interpretations are of the types of their functions. -/

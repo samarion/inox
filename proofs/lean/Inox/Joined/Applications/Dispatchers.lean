@@ -938,7 +938,7 @@ theorem extS_link {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R
 
 /-- The value of an expression of `opTyped` is of the type, and its closures are type checked. -/
 theorem opTyped_tcv {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] [InterpsOk O R]
-    (hTW : O.TypingWF R.program)
+    (hTW : O.TypingWF R.program) (hR : ByResults.on → ResultsOk O R.program)
     {L : Link} {G : Graph} {P : Program} {C : Codes} {B : Int} {Γ : Id → Option (Expr × LK)}
     {vars : List Binding} {env' : Env} {CT : DCodes}
     (hE : EnvOk G O P (L.sig R).cmap C (L.sig R).kinds (CodeTy O R L) B Γ (.Env [] vars) env' CT)
@@ -952,7 +952,9 @@ theorem opTyped_tcv {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O
   · cases h
   next T hT =>
   obtain ⟨h, hp⟩ := Bool.and_eq_true_iff.mp h
-  obtain ⟨gt, hgt, hA, hgo⟩ := lamGtU_ext (instsOf_ok hO hTW) _
+  obtain ⟨gt, hgt, hA, hin⟩ := lamGtU_ext (instsOf_ok hO hTW) a
+  have hL₀ := KeepsAdmitted.lamsOk_sub (O := O) hO hin.gt hp
+  have hT₀ := hT
   replace hp := lamsPure_mono (P := R.program) hA hT hp
   replace hT := tcE_mono hA _ _ _ hT
   have he : T = erase U := (ebeq_iff_r (erase_erase _)).mp h
@@ -970,10 +972,9 @@ theorem opTyped_tcv {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O
   have hB : CtxBound (opCtx R L Γ Δ a) vars (.Lambda [] a) := fun x hx =>
     opCtx_bound hE hΔ hfv x (by simpa [occurs_free, occurs_free_params, mem_id, param_ids] using hx)
   have hE' := opCtx_same hE hΔ hs
-  cases hgo on
   simp only [opSame, Bool.and_eq_true] at hs
-  replace hs := (⟨hs.1, (sameB_defs _ _).trans hs.2⟩ : _ ∧ sameB R.program _ _ _ = true)
-  obtain ⟨_, _, _, hc⟩ := (evalSame_of_check on hO hTW hGT hT (KeepsAdmitted.lamsOk hO hGT hp) hs.2).nil hGT hT
+  replace hs := (⟨hs.1, (sameB_defs _ _).trans hs.2⟩ : _ ∧ sameB R.program _ _ _ _ = true)
+  obtain ⟨_, _, _, hc⟩ := (evalSame_of_check on hO hTW hin (unintSame_ok hO hTW on (hR on)) hT₀ hL₀ hs.2).nil hGT hT
     hB hB hE' h0
   rw [he, erase_erase] at hc
   exact (csame_val hc).1.2 on
@@ -1030,7 +1031,7 @@ theorem fkE_rel {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.p
     simp only [Bool.and_eq_true, fkE.fnTyOk] at hk
     obtain ⟨⟨-, hsh⟩, ⟨⟨harr, hext⟩, hqf⟩, hty⟩ := hk
     replace hext := extIn_of_ite hext
-    have hfp := opTyped_tcv hO hTW hE hΔ hty hv
+    have hfp := opTyped_tcv hO hTW hR hE hΔ hty hv
     refine hst rfl hqf ⟨?_, (relK_of_funPlain (L := L) (k := .fn g n) (q := noQ) hO hTW (fun on => (hR on).told)
       rfl hext ⟨harr, hfp.1⟩ hfp).2⟩
     obtain ⟨ps, b, e, rfl⟩ := funPlain_closure (O := O) (R := R) ⟨harr, hfp.1⟩
@@ -1045,11 +1046,11 @@ theorem fkE_rel {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.p
   · next g =>
     simp only [Bool.and_eq_true, fkE.fnTyOk] at hk
     exact hst rfl hk.1.2 (relK_of_vk hO hTW (extIn_of_ite hk.1.1.2) (fun on => (hR on).told) hk.1.1.1
-      (opTyped_tcv hO hTW hE hΔ hk.2 hv) hvk)
+      (opTyped_tcv hO hTW hR hE hΔ hk.2 hv) hvk)
   · next h1 h2 =>
     simp only [Bool.and_eq_true, Option.any_eq_true] at hk
     obtain ⟨-, U, hU, hx, hty⟩ := hk
-    refine .inr ⟨?_, U, hU, hx, opTyped_tcv hO hTW hE hΔ hty hv, hh, hvk⟩
+    refine .inr ⟨?_, U, hU, hx, opTyped_tcv hO hTW hR hE hΔ hty hv, hh, hvk⟩
     cases k <;> first | rfl | exact absurd rfl (h1 _ _) | exact absurd rfl (h2 _)
 
 /-- Where the function that the applications of the function values of a code call has a value of

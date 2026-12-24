@@ -1924,8 +1924,9 @@ invariants of these terms (`typedAppsX`, `typedAppsX_hold`).
   function values that the quantifiers of the semantics range over
   ([`UnintInstances.lean`](../Inox/Joined/UnintInstances.lean), `instsOf_ok`). Lambdas that call
   uninterpreted functions with type arguments are left out, as a model needn't have an
-  interpretation at each type argument, and so are all of them where the classes of function values
-  go by results (`ByResults`).
+  interpretation at each type argument. Where the classes of function values go by results
+  (`ByResults`), the interpretation of an uninterpreted function is itself a function value of its type,
+  which is the same as itself as a function (`unintSame_ok`), so its calls keep the classes and have values.
   The same holds of the predicates in the contracts of function types (`tyGtU`,
   [`ContractMono.lean`](../Inox/Joined/ContractMono.lean)).
 - **Calls in lambdas under total functions.** Inox types a closure where its applications have values and

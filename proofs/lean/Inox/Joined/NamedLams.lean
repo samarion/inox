@@ -206,7 +206,7 @@ theorem named_value (hO : O.Sound) (hRsp : O.Respects) {R : InputRead} [KeepsAdm
     · cases hs'
     next T hT =>
     simp only [Bool.and_eq_true] at hs'
-    rw [instL_lamGtU fun on => by cases on] at hT hs'
+    rw [instL_lamGtU] at hT hs'
     exact named_total_with hO hRsp hTW htot h hbs (sideTy_vars hs) h6 hT
       (Inox.Lowered.tyEq_eq _ _ _ hs'.1) hs'.2 (hv 0) hyt hqa
   · next hpart =>

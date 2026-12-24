@@ -25,7 +25,8 @@ section
 variable {Ws : Oracle → Prop} {O : Oracle} {P : Program} {l : Leaf} (hO : O.SoundRest) (hM : CallMono O P)
   {n : Int} {GT : List (Callee × List Ty × List Ty × Ty)} {σ : List (Id × Ty)}
   {Q : Parts} {I : List TypeBinding → List (Id × Ty) → List Binding → List Binding → Prop}
-  (hS : StepOk Ws O P l n GT σ Q I) (hC : EqResp O P n) (hGT : GTOk P GT)
+  (hS : StepOk Ws O P l n GT σ Q I) (hC : EqResp O P n)
+  (hGT : ∃ GT', GTOk P GT' ∧ InstAgree GT GT')
 include hO hM hS hC hGT
 
 set_option linter.unusedTactic false in
@@ -245,7 +246,8 @@ theorem stepAt_data {s : Nat} (ih : ∀ e, sizeOf e < s → StepAt Ws O P l n GT
                       EqEv (.Program fs cs ss is eqs x) s'
                         (erase_all (erase_all (tps.map (esubst fun x => σ.lookup x)))) Fs := fun hse => by
                     rw [erase_all_erase_all]
-                    refine ⟨hce.resolve_left (by simp [hse]), GT, hGT, heqOk⟩
+                    obtain ⟨GT', hGT', hA⟩ := hGT
+                    exact ⟨hce.resolve_left (by simp [hse]), GT', hGT', eqOk_mono hA heqOk⟩
                   dsimp only at hv
                   split at hv
                   · rename_i srt hsrt

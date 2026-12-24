@@ -4865,7 +4865,7 @@ def bindersIn (R : InputRead) : Nat → List (Id × Ty) → Expr → List (Id ×
     match e with
     | .Lambda ps b | .Forall ps b => params ps ++ bindersIn R n (params ps ++ Γ) b
     | .Let x a b =>
-      let xT := match tcE R.ctors R.sorts (instL (@lamGtU ⟨false, [], []⟩ R a)) [] Γ a with
+      let xT := match tcE R.ctors R.sorts (instL (lamGtU R a)) [] Γ a with
         | some T => [(x, erase T)]
         | none => []
       bindersIn R n Γ a ++ xT ++ bindersIn R n (xT ++ Γ) b

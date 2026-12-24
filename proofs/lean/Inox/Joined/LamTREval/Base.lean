@@ -1,5 +1,6 @@
 module
 
+public import Inox.Joined.GTMono
 public import Inox.Joined.LamTROracle
 public import Inox.Joined.ValueRange
 public import Inox.Joined.ValueParts

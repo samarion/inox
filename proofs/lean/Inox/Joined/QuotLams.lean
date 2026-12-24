@@ -207,7 +207,7 @@ by codes, one of `Link.lc` or of its other names (`Link.lr`), or a lambda that i
 type parameters in scope have their types, in an environment that binds the variables that it captures
 to primitive values. It is a function value of the type of the dispatcher, of the code of the closure of
 the lambda of `Link.lc` in the environment of the values `ws` that the query passes for these. -/
-theorem lamAt_code (_off : ¬ByResults.on) [KeepsAdmitted O R.program] [InterpsOk O R] (hO : O.Sound) (hTW : O.TypingWF R.program)
+theorem lamAt_code (off : ¬ByResults.on) [KeepsAdmitted O R.program] [InterpsOk O R] (hO : O.Sound) (hTW : O.TypingWF R.program)
     (h : lamsClosed R r L = true) (hQ : L.quots.isNone = false) {C : Codes} {Cd : Vals}
     (hC : C.code = (codesT O R.program (linkCd O R.program)).code)
     (hCd : ∀ g w, Cd.code g w → CodeTy O R L g w)
@@ -251,7 +251,7 @@ theorem lamAt_code (_off : ¬ByResults.on) [KeepsAdmitted O R.program] [InterpsO
     simp only [letsE, List.foldr_nil, fevalA, Result.Ok.injEq] at he
     obtain ⟨hb, hrel, -⟩ := lc_caps hO h hg hC hCd hws
     obtain ⟨Ts, U, hT, hf, hcd, hco, hwf⟩ :=
-      lamRen_code hO hTW h hg (.inl rfl) (tys := []) (.inl rfl) hb hrel
+      lamRen_code hO hTW (absurd · off) h hg (.inl rfl) (tys := []) (.inl rfl) hb hrel
     exact ⟨ps0, b0, g, ps0, b0, [], vs, Ts, U, hg, he.symm, hco, hprim hg hwf, hT, hf, hcd⟩
   obtain ⟨g, hg, rfl⟩ := lams_closed h hl
   obtain ⟨-, hld, -⟩ := lamsClosed_lam h hg
@@ -271,17 +271,17 @@ theorem lamAt_code (_off : ¬ByResults.on) [KeepsAdmitted O R.program] [InterpsO
   obtain ⟨hb, hrel, -⟩ := lc_caps hO h hg hC hCd hws
   rcases hq with ⟨hn, rfl⟩ | ⟨hi, hee, hX, hq⟩
   · simp only [fevalA, Result.Ok.injEq] at he
-    obtain ⟨Ts, U, hT, hf, hcd, hco, hwf⟩ := lamRen_code hO hTW h hg hr (tys := tys) (.inr hn) hb hrel
+    obtain ⟨Ts, U, hT, hf, hcd, hco, hwf⟩ := lamRen_code hO hTW (absurd · off) h hg hr (tys := tys) (.inr hn) hb hrel
     exact ⟨ps0, b0, g, ps, b, tys, vs, Ts, U, hg, he.symm, hco, hprim hg hwf, hT, hf, hcd⟩
   · change Inox.TypeSubst.esubst (Inox.TypeSubst.instS Θ) e = .Lambda ps b at hq
     obtain ⟨ps', b', rfl⟩ : ∃ ps' b', e = .Lambda ps' b' := by
       cases e <;> first | exact ⟨_, _, rfl⟩ | simp [Inox.TypeSubst.esubst] at hq
     obtain ⟨Ts, U, hT, -, hcd, -, hwf⟩ :=
-      lamRen_code hO hTW h hg hr (tys := []) (.inl rfl) hb hrel
+      lamRen_code hO hTW (absurd · off) h hg hr (tys := []) (.inl rfl) hb hrel
     obtain rfl : lamClo ps' b' tys vs = v := by simpa only [fevalA, Result.Ok.injEq] using he
     have hvE : eval O R.program true 0 (.Env tys vs) (.Lambda ps' b') = .Ok (lamClo ps' b' tys vs) := by
       simp only [eval]
-    obtain ⟨hf, m, v', hv', hc⟩ := lamWf_val_inst (Θ := Θ) hO hTW hee hX
+    obtain ⟨hf, m, v', hv', hc⟩ := lamWf_val_inst (Θ := Θ) hO hTW (absurd · off) hee hX
       (hq.symm ▸ hwf) hb (envSame_self hrel) hTy hvE
     rw [hq] at hv'
     obtain rfl : lamClo ps b [] vs = v' := by simpa only [eval, env_vars, Result.Ok.injEq] using hv'
