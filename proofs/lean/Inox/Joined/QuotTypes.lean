@@ -488,10 +488,13 @@ structure InputRead.QuotientsOk (O : Oracle) (R : InputRead) : Prop where
     LinkRep (cmpSorts R.program) O R.program f tps x → LinkRep (cmpSorts R.program) O R.program f tps y →
     PredDecided O R.program f tps x y
   /-- The closures of the lambdas of the input that the query may name by codes are congruent, in
-  environments where the variables that they capture have primitive values. -/
+  environments where the variables that they capture have primitive values or congruent function
+  values whose applications have results of their types. -/
   lams : ∀ ps b, R.codes (.Lambda ps b) = true → ∀ tys vs,
     (∀ y w, occurs_free y (.Lambda ps b) = true → lookup_var vs y = .Ok w →
-      Inox.Encoded.IsPrim w = true) →
+      Inox.Encoded.IsPrim w = true ∨ ∃ ts u,
+        Inox.Quotient.CongruentFn O R.program (LinkRep (cmpSorts R.program) O R.program) (Inox.Quotient.shapeA ts) (Inox.Quotient.shapeT u) w ∧
+          FnTyped O R.program ts u w) →
     CongruentAt (cmpSorts R.program) O R.program (LinkRep (cmpSorts R.program) O R.program)
       (.ClosureV ps b (capture (.Env tys vs) (.Lambda ps b)))
   /-- A function that is called on a value of a quotient reads any representation of its class with equal
@@ -693,10 +696,13 @@ theorem quot_model_checked (off : ¬ByResults.on) (hful : ByResults.fulls = []) 
       · cases h8
     exact ⟨hcd, ⟨.inl hnv, hHQ, ⟨_, _, _, rfl⟩, _, _, _, .refl _, (key ts u he).1⟩, key⟩
   · -- the closures of the lambdas that the link names by codes, whose captured values are primitive
+    -- or function values of the input
     intro c ps0 b0 g hl ps b hcodes tys vs hprim hcd
     obtain ⟨hlcS, -, -, -⟩ := lamsClosed_spec hlc
     obtain ⟨-, -, -, -, hclT, hdisp⟩ := hlcS _ (Inox.Lowered.mem_of_lookup hl)
-    have hc := hLams ps b hcodes tys vs hprim
+    have hc := hLams ps b hcodes tys vs fun y w hy hw => (hprim y w hy hw).imp id
+      fun ⟨_, Ts, U, hT, hf⟩ => ⟨erase_all Ts, erase U, hf.2.2 _ _ (by
+        simp only [Link.dTy, hT, Option.getD_some]; rfl)⟩
     have h8 := t8 _ hdisp
     obtain ⟨ts, u, he⟩ : ∃ ts u, erase (L.dTy R g) = .FunctionType ts u := by
       split at h8
