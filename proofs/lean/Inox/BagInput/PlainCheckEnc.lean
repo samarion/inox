@@ -360,7 +360,7 @@ theorem cmpOkE_argTy {t : Ty} {k : Kind} (ha : ArgTy (sigOf C) C.names (TeOf Te)
       generalize (if noBag C.names (erase (tyOfCode (i - top C))) = true then erase (tyOfCode (i - top C))
         else .IntegerType) = u
       intro hq
-      cases u <;> simp only [isTParam, Bool.false_eq_true] at hq
+      cases u <;> simp only [isTParam, Bool.false_and, Bool.false_eq_true] at hq
       rfl
   | refine => exact absurd he (erase_ne_refT _ _ _ _)
   | pure hp hc hen =>
@@ -432,7 +432,7 @@ theorem encOk_argTy {t : Ty} {k : Kind} (ha : ArgTy (sigOf C) C.names (TeOf Te) 
       generalize (if noBag C.names (erase (tyOfCode (i - top C))) = true then erase (tyOfCode (i - top C))
         else .IntegerType) = u
       intro hq
-      cases u <;> simp only [isTParam, Bool.false_eq_true] at hq
+      cases u <;> simp only [isTParam, Bool.false_and, Bool.false_eq_true] at hq
       rfl
   | refine => exact absurd he (erase_ne_refT _ _ _ _)
   | pure hp hc hen =>

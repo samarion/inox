@@ -1306,7 +1306,8 @@ theorem quantOf_bagOf (hel : elemsOk C.plain = true) {v : Ty} (he : erase v = v)
     simp only [qArg, hi, hb, quantOf, hlt, ↓reduceIte]
   | none =>
     have hge : ¬ bagOf C v < top C := by simp [bagOf, hi]
-    simp only [quantOf, hge, ↓reduceIte, qArg, hi, (elemsAt_bagOf hel v he hok).1]
+    simp only [quantOf, hge, ↓reduceIte, qArg, hi, (elemsAt_bagOf hel v he hok).1, bagOf_code hi, he, tyEq,
+      tyBeq_refl, Bool.and_true]
 
 /-- Where quantifiers range over the elements of the bags of an erased type, `qArg` holds of it. -/
 theorem qArg_of_quantOf (hel : elemsOk C.plain = true) {v : Ty} (he : erase v = v)
@@ -1317,7 +1318,7 @@ theorem qArg_of_quantOf (hel : elemsOk C.plain = true) {v : Ty} (he : erase v = 
     simpa only [qArg, hi, quantOf, hb, hlt, ↓reduceIte] using h
   | none =>
     have hge : ¬ bagOf C v < top C := by simp [bagOf, hi]
-    simp only [quantOf, hge, ↓reduceIte] at h
+    simp only [quantOf, hge, ↓reduceIte, bagOf_code hi, he, tyEq, tyBeq_refl, Bool.and_true] at h
     rcases elemsAt_bagOf_or hel v he with e | e <;> rw [e] at h
     · simp only [qArg, hi]; exact h
     · simp [isTParam] at h
@@ -1700,7 +1701,7 @@ theorem instSub_fits (hel : elemsOk C.plain = true) (hpo : polyOk C = true) (hfa
     · exact ⟨.inl rfl, hfi⟩
     · refine ⟨.inr ?_, hfi⟩
       show (instSub C xs us).kind k' = (sigOf C).elemKind (instBag C xs us i)
-      rw [hk, sigOf_elemKind_fit hfit _ (.inr (by exact hki)),
+      rw [hk, sigOf_elemKind_fit hfit _ (.inr hki),
         sigOf_elemKind_fit hfit _ (.inr hfi), hinst i T h, Encoded.kindOf_erase,
         kindOf_subst hel xs us _ (hty i T h).2.1]
   case funs =>

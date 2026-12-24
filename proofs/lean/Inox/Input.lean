@@ -1791,11 +1791,13 @@ def Coverage.FunsIn (C : Coverage) (O : Oracle) (Ps P : Program) (T0 : Nat → T
     ∃ Tu params body body', InterpIn f (is.map T0) params body Ps ∧
       InterpIn f (is.map fun i => encTy C.names (T0 i)) params body' P ∧
       Encodes C.names C.sig.sig Tu (C.sig.sig.total f is) (fun x => (params.zip ks).lookup x)
-        body body' k (C.sig.sig.flat f is) ∧ ∀ i T, Tu i T → O.resolve [] T = T0 i) ∧
+        body body' k (C.sig.sig.flat f is) ∧ (∀ i T, Tu i T → erase (O.resolve [] T) = T0 i) ∧
+          ∀ i T, Tu i T → C.sig.sig.quant i = true → O.resolve [] T = T0 i) ∧
   ∀ f tps ks k tparams params body body' c, C.sig.sig.funsAt f tps = some (ks, k) →
     C.defs.lookup f = some (tparams, params, body, body') → entryOf C.scopesAt f tps = some c →
       FunIn f tparams params body Ps ∧ FunIn f tparams params body' P ∧
-        ∀ tys i T, (i, T) ∈ c.types → O.resolve (bind_types tparams tps tys) T = T0 i
+        ∀ tys, (∀ i T, (i, T) ∈ c.types → erase (O.resolve (bind_types tparams tps tys) T) = T0 i) ∧
+          ∀ i T, (i, T) ∈ c.types → C.sig.sig.quant i = true → O.resolve (bind_types tparams tps tys) T = T0 i
 
 /-- `Coverage.FunsIn` without its uninterpreted functions. -/
 def Coverage.FunsDefs (C : Coverage) (O : Oracle) (Ps P : Program) (T0 : Nat → Ty) : Prop :=
@@ -1809,7 +1811,8 @@ def Coverage.FunsDefs (C : Coverage) (O : Oracle) (Ps P : Program) (T0 : Nat →
   ∀ f tps ks k tparams params body body' c, C.sig.sig.funsAt f tps = some (ks, k) →
     C.defs.lookup f = some (tparams, params, body, body') → entryOf C.scopesAt f tps = some c →
       FunIn f tparams params body Ps ∧ FunIn f tparams params body' P ∧
-        ∀ tys i T, (i, T) ∈ c.types → O.resolve (bind_types tparams tps tys) T = T0 i
+        ∀ tys, (∀ i T, (i, T) ∈ c.types → erase (O.resolve (bind_types tparams tps tys) T) = T0 i) ∧
+          ∀ i T, (i, T) ∈ c.types → C.sig.sig.quant i = true → O.resolve (bind_types tparams tps tys) T = T0 i
 
 theorem Coverage.FunsIn.defs {C : Coverage} {O : Oracle} {Ps P : Program} {T0 : Nat → Ty}
     (h : C.FunsIn O Ps P T0) : C.FunsDefs O Ps P T0 := ⟨h.1, h.2.2⟩
@@ -1831,7 +1834,8 @@ theorem Coverage.funs_parts {C : Coverage} (hC : C.Ok) {O : Oracle} {Ps P : Prog
         FunIn f tparams params body' P ∧
         Encodes C.names C.sig.sig Tf (C.sig.sig.totalAt f tps) (fun x => (params.zip ks).lookup x) body
           body' k false ∧
-        ∀ tys i T, Tf i T → O.resolve (bind_types tparams tps tys) T = T0 i) ∧
+        ∀ tys, (∀ i T, Tf i T → erase (O.resolve (bind_types tparams tps tys) T) = T0 i) ∧
+          ∀ i T, Tf i T → C.sig.sig.quant i = true → O.resolve (bind_types tparams tps tys) T = T0 i) ∧
     Inox.CallPred.Same C.sig.sig.calls Ps P := by
   obtain ⟨hdefs, hinsts⟩ := h
   have hD := hC.2.1

@@ -95,10 +95,10 @@ theorem mem_zip_subst {tparams : List Id} (hnd : tparams.Nodup) : ∀ {us : List
         exact e
 
 /-- The elements of the bags of types of `okTy` are of these types. -/
-theorem elemTys_bagOf : ∀ {tps : List Ty}, (∀ t ∈ tps, elemsAt C (bagOf C t) = t) →
+theorem elemTys_bagOf (hel : elemsOk C.plain = true) : ∀ {tps : List Ty}, (∀ t ∈ tps, elemsAt C (bagOf C t) = t) →
     ElemTys (teOf C) (tps.map (bagOf C)) tps
   | [], _ => .nil
-  | t :: _, h => .cons (h t (.head _)) (elemTys_bagOf fun t' ht' => h t' (.tail _ ht'))
+  | t :: _, h => .cons (teOf_eq hel (h t (.head _))) (elemTys_bagOf hel fun t' ht' => h t' (.tail _ ht'))
 
 /-- **The calls of the instances of the input** are in `sigOf C`, for the functions of `funFitsQ`, at
 the calls that the encoder takes. -/
@@ -161,7 +161,7 @@ theorem callFit_inst (hel : elemsOk C.plain = true)
     rw [List.length_map, ← htps, ← hkey, length_erase_all, hlen']
   have hsub : instSub C tparams ((tps.map (bagOf C)).map (elemsAt C)) = instSub C tparams itps := by
     rw [hmap, ← htps, ← hkey, instSub_erase]
-  refine ⟨tps.map (bagOf C), ?_, elemTys_bagOf hel', sigOf_total_gen_of hP hpf hpo hlis hoa hu hq
+  refine ⟨tps.map (bagOf C), ?_, elemTys_bagOf hel hel', sigOf_total_gen_of hP hpf hpo hlis hoa hu hq
     (by rw [← polyTotal_eq hP hpf]; exact hpt)⟩
   rw [sigOf_funs_gen_of hP hpf hpo hlis hoa hu hq, hsub]
   have h1 : kindsOf (K_of C) ts = ks.map (instSub C tparams itps).kind := by
