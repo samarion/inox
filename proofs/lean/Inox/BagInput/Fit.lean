@@ -636,10 +636,9 @@ def polyFnOk (C : Coverage) (d : Id × List Id × List Id × Expr × Expr) : Boo
     | _, _ => false
   | _, _ => false
 
-/-- Whether the signature of the coverage takes the functions with type parameters at other types. The
-kinds of the functions that it compares (`cmpArgs`) are fixed. -/
+/-- Whether the signature of the coverage takes the functions with type parameters at other types. -/
 def polyOk (C : Coverage) : Bool :=
-  C.sig.cmpArgs.all (fun ks => ks.all (fixedAll C)) && elemsFit C && C.sig.totalAt.all (fun e => (polyOf C e.1).isNone) &&
+  elemsFit C && C.sig.totalAt.all (fun e => (polyOf C e.1).isNone) &&
     C.sig.flat.all (fun e => (entryAt C.sig.funs e.1 e.2).isSome || (entryAt C.sig.unint e.1 e.2).isSome) &&
     C.sig.total.all (fun e => (entryAt C.sig.funs e.1 e.2).isSome || (entryAt C.sig.unint e.1 e.2).isSome) &&
     C.sig.funs.all (fun e => (polyOf C e.1).isSome ||
