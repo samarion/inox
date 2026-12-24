@@ -519,6 +519,35 @@ refinements, whose values and their encodings correspond in both directions. -/
 def refParamsCheck (C : Coverage) (J : Insts) (Γ : List (Id × Kind)) (t t' : Ty) (k : Kind) : Bool :=
   exactFnsCheck C && refDetCheck C J refFuel true Γ t t' k
 
+/-- Whether the results `u` of the functions with the parameters `As` are bags of elements that functions may take,
+where the encoder drops the keys of multiplicity 0 from them, as `PosTy.drop` says. -/
+def dropResCheck (C : Coverage) (Te : Types) (As : List Ty) (u : Ty) (k : Kind) : Bool :=
+  match u, k with
+  | .BagType B, .bag i =>
+    fnTyCheck C.names C.sig (elemTy C.elems) Te C.own C.pairs (exactFns C) (argSorts C) false (.BagType B) (.bag i) &&
+      argFo (foOf C.sig) (.bag i) && Te.any (fun p => p.1 == i && tyEq p.2 B) &&
+      dropsAt C.names C.sig.sig (.FunctionType As (.BagType B)) &&
+      (argTyCheck C.names C.sig Te B (.elem i) || argTyCheck C.names C.sig Te B (C.sig.sig.elemKind i)) &&
+      C.sig.sig.foElem i
+  | _, _ => false
+
+theorem dropResCheck_sound {C : Coverage} {Te : Types} {As : List Ty} {u : Ty} {k : Kind}
+    (h : dropResCheck C Te As u k = true) : ∃ B i k', u = .BagType B ∧ k = .bag i ∧
+      fnTyCheck C.names C.sig (elemTy C.elems) Te C.own C.pairs (exactFns C) (argSorts C) false (.BagType B) (.bag i) = true ∧
+      argFo (foOf C.sig) (.bag i) = true ∧ TeOf Te i B ∧
+      dropsAt C.names C.sig.sig (.FunctionType As (.BagType B)) = true ∧ ArgTy C.sig.sig C.names (TeOf Te) B k' ∧
+      BagKind C.sig.sig i k' := by
+  unfold dropResCheck at h
+  split at h
+  · next B i =>
+    simp only [Bool.and_eq_true, Bool.or_eq_true, List.any_eq_true, beq_iff_eq] at h
+    obtain ⟨⟨⟨⟨⟨h6, h7⟩, ⟨j, T⟩, hj, rfl, hT⟩, h8⟩, h9⟩, h10⟩ := h
+    cases tyEq_eq hT
+    rcases h9 with h9 | h9
+    · exact ⟨_, _, _, rfl, rfl, h6, h7, hj, h8, argTyCheck_sound _ (Nat.lt_succ_self _) h9, .inl rfl, h10⟩
+    · exact ⟨_, _, _, rfl, rfl, h6, h7, hj, h8, argTyCheck_sound _ (Nat.lt_succ_self _) h9, .inr rfl, h10⟩
+  · cases h
+
 /-- Whether the functions of a type of the parameters `As`, without refinements, and the result `u`, whose arguments
 are the tuples of `t`, and of `t'` in the encoding, are those of a type of functions of the coverage once refinements
 are erased, their arguments are as `argsCheck` says, or functions as `refParamsCheck` does, and every encoding is
@@ -529,7 +558,7 @@ def fnEncCheck (C : Coverage) (F : List (Id × List Ty × Kind)) (I J : Insts) (
   C.fnKinds.any (fun p => tyEq p.1 (atTy (elemTy C.elems) Te (.FunctionType As (erase u))) &&
       kindEq p.2 (.fn ks k)) &&
     fnTyCheck C.names C.sig (elemTy C.elems) Te C.own C.pairs (exactFns C) (argSorts C) false (.TupleType As) (.tuple ks) &&
-    argFo (foOf C.sig) (.tuple ks) && foPosTyCheck C F Te (erase u) k &&
+    argFo (foOf C.sig) (.tuple ks) && (foPosTyCheck C F Te (erase u) k || dropResCheck C Te As (erase u) k) &&
     argsCheck C Te I (refParamsCheck C J) Γ t t' ks &&
     (tidyFree (keptAt C.names C.sig.sig) u || dropsAt C.names C.sig.sig (.FunctionType As (erase u)))
 

@@ -199,13 +199,32 @@ theorem refTy_at (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF : ∀
         dropsAt C.names (sigOf C) (.FunctionType As (erase u)) = true := by
       simp only [Bool.or_eq_true] at htf
       exact htf.imp (tidyFree_erase _) id
-    have hpt := PosTy.fn hg ha0 h3 (posTyCheck_sound ownd elems _ (Nat.lt_succ_self _) h4) htd'
+    -- the results: of a type of `PosTy`, or bags from which the encoder drops the keys of multiplicity 0
+    obtain ⟨hpt, hpr, p2⟩ : PosTy C.sig.sig C.names (TeOf Te) _ _ _ _ _ _ (.FunctionType As (erase u)) (.fn ks k) ∧
+        (∀ vars vars' v v', RelA O1 Re.program C.names (relAt O1 C R0 Re) (fun _ => veq O1 R0.program) (elemsAt C)
+          (sigOf C) (erase u) k v v' → Tidy O1 Re.program C.names (keptAt C.names (sigOf C)) (erase u) v' →
+          O1.has_type R0.program (.Env [] vars) v (erase u) = true →
+            O1.has_type Re.program (.Env [] vars') v' (encTy C.names (erase u)) = true) ∧
+        SameTy O1 R0.program Re.program C.names (relAt O1 C R0 Re) (fun _ => veq O1 R0.program) (elemsAt C) (sigOf C)
+          (erase u) k := by
+      simp only [Bool.or_eq_true] at h4
+      rcases h4 with h4 | h4
+      · obtain ⟨p1, p2⟩ := pos _ _ h4 (erase_erase u)
+        exact ⟨PosTy.fn hg ha0 h3 (posTyCheck_sound ownd elems _ (Nat.lt_succ_self _) h4) htd', p1.pair, p2⟩
+      · obtain ⟨B, i, k', eu, rfl, g1, g2, hi, hd, ha, hbk⟩ := dropResCheck_sound h4
+        have eB : erase (.BagType B) = .BagType B := by rw [← eu, erase_erase]
+        have hE := sigOf_extends hfa
+        have hd' := hd
+        simp only [dropsAt, Bool.and_eq_true] at hd'
+        rw [eu] at hg ⊢
+        exact ⟨.drop hg ha0 h3 (fnTyCheck_sound ownd elems _ (Nat.lt_succ_self _) g1) g2 hi ha hbk hd,
+          dropTyped_of hB hSo hFn.2.2.2 (dropCheck_of_cover h) hT hd'.1 hd'.2 hi (ha.move hE) (hE.bag _ _ hbk)
+            (by simpa only [erase, Ty.BagType.injEq] using eB), (hal0 g1 g2 eB).2.2⟩
     have ad := hadm (fun b s args k hs => (hY b s args k hs).1 []) (fun s args k hs => (hD s args k hs).2.1 [])
       hpt hg (by rw [r0, ← ee, erase_erase]) (by rw [r0]; exact hpt.fn_tidy)
     have adS := hadmS (fun b s args k hs => (hY b s args k hs).1 []) (fun s args k hs => (hD s args k hs).2.1 [])
       hpt hg (by rw [r0, ← ee, erase_erase])
     rw [r0] at ad adS
-    obtain ⟨p1, p2⟩ := pos _ _ h4 (erase_erase u)
     have hAA : (erase t = t ∧ t' = encTy C.names t) ∨
         (sigOf C).asms = false ∧ (RefArg (sigOf C) C.names (TeOf Te) (InstOf I.all) [] t t' (.tuple ks) ∨
           refParamsCheck C J Γ t t' (.tuple ks) = true) := by
@@ -222,7 +241,7 @@ theorem refTy_at (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF : ∀
         obtain ⟨hE, hD⟩ := hRD h3.1 h3.2
         exact argsEnc_refDet tS tP eA eA' hE hD h0
     refine { args with
-      shape := ee, args0 := hal.2.1, sameA := hal.2.2, res0 := p1.pair, sameR := p2
+      shape := ee, args0 := hal.2.1, sameA := hal.2.2, res0 := hpr, sameR := p2
       adm := fun vars f f' hf1 hr hc => ?_, fwd := fun f hf => ?_ }
     · have ha1 := typed_admitted_fn hO1 hT1 hfn hf1
       rw [admitted_erase (u := erase T) (erase_erase _).symm] at ha1
