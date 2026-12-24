@@ -1931,7 +1931,7 @@ invariants of these terms (`typedAppsX`, `typedAppsX_hold`).
   uninterpreted functions with type arguments are left out, as a model needn't have an
   interpretation at each type argument. Where the classes of function values go by results
   (`ByResults`), the interpretation of an uninterpreted function is itself a function value of its type,
-  which is the same as itself as a function (`unintSame_ok`), so its calls keep the classes and have values.
+  which is the same as itself as a function (`keptFns_ok`), so its calls keep the classes and have values.
   The same holds of the predicates in the contracts of function types (`tyGtU`,
   [`ContractMono.lean`](../Inox/Joined/ContractMono.lean)).
 - **Calls in lambdas under total functions.** Inox types a closure where its applications have values and
@@ -1939,6 +1939,11 @@ invariants of these terms (`typedAppsX`, `typedAppsX_hold`).
   have values at arguments of the types of the parameters (`sideUnints`, `unintVals`), and come to no
   `PropAssume` either (`unint_safe`, [`SafeUnints.lean`](../Inox/Joined/SafeUnints.lean)). A lambda that
   calls them is then typed as one that calls functions of the input is.
+  Where the classes go by results, a function of the input, recursive or not, has a value by its contract at
+  arguments that are the same as themselves as functions, function values included, where its parameters are of
+  types that the semantics gives exactly to such values (`keepsCalls_ok`,
+  [`KeptCalls.lean`](../Inox/Joined/KeptCalls.lean)). Functions with refined parameters aren't covered so:
+  their contracts say nothing of the arguments outside of the refinements.
 - **Calls in refinements of sets and maps.** The predicate of a refinement of a type of sets or
   maps is type checked with the same instances (`collTy`, `InputRead.stepGt`), so that the typing
   symbol of the type decides it at the lowerings where the predicate calls uninterpreted functions

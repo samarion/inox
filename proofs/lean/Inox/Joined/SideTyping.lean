@@ -76,7 +76,7 @@ def sideSame [ByResults] (R : InputRead) (e : Expr) : Bool :=
   (fvE e).all (fun x => match (inTys R).lookup x with
     | some T => foTy R.sorts (foSorts R.ctors R.sorts) (erase T) || toldTy ByResults.looses true true R.ctors R.sorts T
     | none => false) &&
-  lamClosedIn (fvE (.Lambda [] e)) [] e && sameB (defsProg R.funs R.ctors R.sorts) (instL (lamGtU R e)) (unintSame R) (sideCtx R e) e
+  lamClosedIn (fvE (.Lambda [] e)) [] e && sameB (defsProg R.funs R.ctors R.sorts) (instL (lamGtU R e)) (keptFns R) (sideCtx R e) e
 
 /-- The expression `e` of the variables of the input has a value of the type `T`, that the classes
 of the codes speak of, where the condition `c` holds. -/
@@ -320,7 +320,7 @@ theorem side_value [ByResults] (hO : O.Sound) (hRsp : O.Respects) {R : InputRead
   have hE := sideCtx_same hO hTW (hR on).told h hbs hv hs
   simp only [sideSame, Bool.and_eq_true] at hs
   replace hs := (⟨hs.1, (sameB_defs _ _).trans hs.2⟩ : _ ∧ sameB R.program _ _ _ _ = true)
-  obtain ⟨_, _, _, hc⟩ := (evalSame_of_check on hO hTW hin (unintSame_ok hO hTW on (hR on)) hU₀ hL₀ hs.2).nil hGT hU
+  obtain ⟨_, _, _, hc⟩ := (evalSame_of_check on hO hTW hin (keptFns_ok hO hTW on (hR on)) hU₀ hL₀ hs.2).nil hGT hU
     hB' hB' hE hm
   exact (csame_val hc).1.2 on
 
@@ -442,7 +442,7 @@ theorem lamValuedB_ok (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program]
   have hGT := stepGt_sub hO hTW (.Lambda ps b)
   obtain ⟨a, ⟨k, hk⟩, -⟩ := valuedIn_sound (evalOk_of_sound hO)
     (sideUnints_ok InterpsOk.typed hO.toSoundRest fun htot h hsh hxs => typed_total hO hTW htot h hsh hxs) hGT
-    rich_none _ _ (.inr rfl) tyAgree_nil _ _ b (append_env cs (sort_bindings (trim_vars (.Lambda ps b) [] bs))) hk
+    rich_none _ _ ⟨.inr rfl, fun _ => rfl⟩ tyAgree_nil _ _ b (append_env cs (sort_bindings (trim_vars (.Lambda ps b) [] bs))) hk
     (lamsAt_body hO hGT hT hE hp hV hB) (Rooted.bind ⟨[], rfl, fun _ _ => rfl⟩ hl hcs)
     (ctxV_bind (ctxV_trim hV _) (by rw [hTs]; exact hyt) hcs)
     (CtxBound.bind hl hcs fun x h1 h2 => hB.trim x (by simp [occurs_free, h1, h2]))

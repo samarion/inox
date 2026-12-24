@@ -358,7 +358,7 @@ theorem lam_body_value {Ts : List Ty} {ps : List Param} {b : Expr} {vars : List 
       E ((param_ids ps).zip Ts ++ Γ) (append_env bs vars) := fun hq => by
     rw [Bool.and_eq_true, List.all_eq_true] at hq
     exact hA.bind _ _ _ _ _ _ (hE hq.1) (hE1.symm ▸ rich_fo hA hvs hq.2) hbs
-  obtain ⟨r, ⟨m, hm⟩, -⟩ := valuedIn_sound (evalOk_of_sound hO) hW hGT hA n _ (.inr rfl) hag _ _ b
+  obtain ⟨r, ⟨m, hm⟩, -⟩ := valuedIn_sound (evalOk_of_sound hO) hW hGT hA n _ ⟨.inr rfl, fun _ => rfl⟩ hag _ _ b
     (append_env bs vars) hb
     ((KeepsAdmitted.lamsOk_sub hO hGT hL).root (.inr tysOk_nil)) rooted_self h1 h2 h3 h4
   exact ⟨bs, m, r, hbs, h1, h2, h3, h4, hm⟩

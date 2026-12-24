@@ -1776,7 +1776,7 @@ structure Levels {O : Oracle} {P : Program} (S : FnSpec O P) (GT : List (Callee 
       S.adm (.FunctionType Ts U) v
   term : ∀ k σ Γ ps b U, S.tot (.FunctionType (lamTys σ ps) (erase U)) → (Q (k + 1) σ).lam Γ ps b = true →
     tcE (pCs P) (pSs P) GT σ ((param_ids ps).zip (lamTys σ ps) ++ Γ) b = some U →
-    ∀ tys vs vs', TyAgree σ tys → TEnvp S Γ vs vs' → CtxV O P Γ vs ∧ CtxV O P Γ vs' →
+    ∀ tys vs vs', (σ = [] → tys = []) → TyAgree σ tys → TEnvp S Γ vs vs' → CtxV O P Γ vs ∧ CtxV O P Γ vs' →
     TCV O P (.FunctionType (lamTys σ ps) (erase U)) (.ClosureV ps b (.Env tys vs)) →
     CtxBound Γ vs (.Lambda ps b) → ∀ xs ys, PerL S (lamTys σ ps) xs ys →
       ∃ n r, apply O P true n (.ClosureV ps b (.Env tys vs)) xs = .Ok r
@@ -1808,10 +1808,25 @@ def PerEval {O : Oracle} {P : Program} (S : FnSpec O P) (GT : List (Callee × Li
     (Q : List (Id × Ty) → Parts) (n : Int) : Prop :=
   ∀ σ Γ e T tys vs1 vs2, tcE (pCs P) (pSs P) GT σ Γ e = some T → TEnvp S Γ vs1 vs2 →
     CtxV O P Γ vs1 ∧ CtxV O P Γ vs2 → AdmitsAt S GT σ Γ tys vs1 vs2 e →
-    TyAgree σ tys → (CtxBound Γ vs1 e ∧ CtxBound Γ vs2 e) →
+    (σ = [] → tys = []) → TyAgree σ tys → (CtxBound Γ vs1 e ∧ CtxBound Γ vs2 e) →
     partsOk (Q σ) (tcE (pCs P) (pSs P) GT σ) Γ e = true →
     ER (TRp S (erase T)) (eval O P true n (.Env tys vs1) e)
       (fun m => eval O P true m (.Env tys vs2) e)
+
+/-- A function is called without type bindings where the types of its type parameters are none. -/
+theorem bind_types_none {tparams : List Id} {θ tps0 : List Ty} {tenv : List TypeBinding}
+    (h : tparams.zip θ = []) (hθ : erase_all θ = erase_all (Intended.resolveA tenv tps0)) :
+    bind_types tparams tps0 tenv = [] := by
+  cases tparams with
+  | nil => simp [bind_types]
+  | cons x tparams =>
+    cases θ with
+    | cons => simp at h
+    | nil =>
+      have hl := congrArg List.length hθ
+      cases tps0 with
+      | nil => simp [bind_types]
+      | cons T tps0 => simp [erase_all, Intended.resolveA] at hl
 
 /-- The closures of a lambda in related environments, applied to related arguments, have related
 results, given that the evaluation of its body keeps the relation. -/
@@ -1821,7 +1836,7 @@ theorem per_apply_clo [KeepsAdmitted O P] (hO : O.SoundRest) (hM : CallMono O P)
     (hU : tcE (pCs P) (pSs P) GT σ ((param_ids ps).zip (lamTys σ ps) ++ Γ) b = some U)
     (hU' : perTy P (erase U) = true)
     (hQ : partsOk (Q σ) (tcE (pCs P) (pSs P) GT σ) ((param_ids ps).zip (lamTys σ ps) ++ Γ) b = true)
-    {tys : List TypeBinding} (hag : TyAgree σ tys) {vs1 vs2 : List Binding}
+    {tys : List TypeBinding} (h0 : σ = [] → tys = []) (hag : TyAgree σ tys) {vs1 vs2 : List Binding}
     (hE : TEnvp S Γ vs1 vs2) (hV : CtxV O P Γ vs1 ∧ CtxV O P Γ vs2)
     (a1 : TCV O P (.FunctionType (lamTys σ ps) (erase U)) (.ClosureV ps b (.Env tys vs1)))
     (a2 : TCV O P (.FunctionType (lamTys σ ps) (erase U)) (.ClosureV ps b (.Env tys vs2)))
@@ -1849,7 +1864,7 @@ theorem per_apply_clo [KeepsAdmitted O P] (hO : O.SoundRest) (hM : CallMono O P)
         exact lamsAt_parts.1 ⟨(EvalAdmits.apply hGT.ok (tcE_mono hGT.agree _ _ _ hU) b1 hV.1 hag (tcva_fn_ask a1)).down hGT.agree,
           (EvalAdmits.apply hGT.ok (tcE_mono hGT.agree _ _ _ hU) b2 hV.2 hag (tcva_fn_ask a2)).down hGT.agree⟩⟩
     obtain ⟨N, r', hrr, hN⟩ := hB _ σ _ _ _ _ _ _ hU hE'
-      ⟨ctxV_bind hV.1 (by rw [eT]; exact hx) hbs, ctxV_bind hV.2 (by rw [eT]; exact hy) hbs'⟩ hAt hag
+      ⟨ctxV_bind hV.1 (by rw [eT]; exact hx) hbs, ctxV_bind hV.2 (by rw [eT]; exact hy) hbs'⟩ hAt h0 hag
       ⟨.bind hlen hbs fun x hx hxb => b1 x (by simp [occurs_free, hx, hxb]),
         .bind hlen hbs' fun x hx hxb => b2 x (by simp [occurs_free, hx, hxb])⟩ hQ r hr
     have hs : apply O P true (max (N + 1) 1) (.ClosureV ps b (.Env tys vs2)) ys = .Ok r' := by
@@ -1893,13 +1908,13 @@ theorem per_eval : ∀ (k : Nat) (n : Int), PerEval S GT (Q k) n := by
   have hLam : ∀ {σ Γ : List (Id × Ty)} {ps : List Param} {b : Expr} {U : Ty}
       {tys : List TypeBinding} {vs1 vs2 : List Binding}, (Q k σ).lam Γ ps b = true →
       tcE (pCs P) (pSs P) GT σ ((param_ids ps).zip (lamTys σ ps) ++ Γ) b = some U →
-      TEnvp S Γ vs1 vs2 → CtxV O P Γ vs1 ∧ CtxV O P Γ vs2 → TyAgree σ tys → CtxBound Γ vs1 (.Lambda ps b) →
+      TEnvp S Γ vs1 vs2 → CtxV O P Γ vs1 ∧ CtxV O P Γ vs2 → (σ = [] → tys = []) → TyAgree σ tys → CtxBound Γ vs1 (.Lambda ps b) →
       CtxBound Γ vs2 (.Lambda ps b) →
       TCV O P (.FunctionType (lamTys σ ps) (erase U)) (.ClosureV ps b (.Env tys vs1)) →
       TCV O P (.FunctionType (lamTys σ ps) (erase U)) (.ClosureV ps b (.Env tys vs2)) →
       TRp S (.FunctionType (lamTys σ ps) (erase U)) (.ClosureV ps b (.Env tys vs1))
         (.ClosureV ps b (.Env tys vs2)) := by
-    intro σ Γ ps b U tys vs1 vs2 hq hU hE hV hag b1 b2 t1 t2
+    intro σ Γ ps b U tys vs1 vs2 hq hU hE hV h0 hag b1 b2 t1 t2
     cases k with
     | zero => rw [hQ.lam0] at hq; cases hq
     | succ k =>
@@ -1912,15 +1927,15 @@ theorem per_eval : ∀ (k : Nat) (n : Int), PerEval S GT (Q k) n := by
       have a1 := hQ.adm hFT he t1
       have a2 := hQ.adm hFT he t2
       refine perT_fn_intro hFT a1 a2 fun xs ys hxy =>
-        ⟨fun ht => hQ.term k σ Γ ps b U ht hq hU tys vs1 vs2 hag hE hV t1 b1 xs ys hxy,
-          fun n r hr => per_apply_clo hO hM hGT (per_eval k) hU hU' hb hag hE hV (S.tcv a1) (S.tcv a2)
+        ⟨fun ht => hQ.term k σ Γ ps b U ht hq hU tys vs1 vs2 h0 hag hE hV t1 b1 xs ys hxy,
+          fun n r hr => per_apply_clo hO hM hGT (per_eval k) hU hU' hb h0 hag hE hV (S.tcv a1) (S.tcv a2)
             b1 b2 hxy hr,
           fun m s hs => ?_⟩
-      obtain ⟨n, r, hr, h⟩ := per_apply_clo hO hM hGT (per_eval k) hU hU' hb hag (tenvp_symm hE)
+      obtain ⟨n, r, hr, h⟩ := per_apply_clo hO hM hGT (per_eval k) hU hU' hb h0 hag (tenvp_symm hE)
         hV.symm (S.tcv a2) (S.tcv a1) b2 b1 (perL_symm hxy) hs
       exact ⟨n, r, hr, perT_symm _ _ _ h⟩
   have step : ∀ n : Int, (0 < n → PerEval S GT (Q k) (n - 1)) → PerEval S GT (Q k) n := by
-    intro n ih σ Γ e T tys vs1 vs2 hok hE hV hL hag hB hq
+    intro n ih σ Γ e T tys vs1 vs2 hok hE hV hL h0 hag hB hq
     obtain ⟨rt, hrt, hL⟩ := hL
     have keeps := perLeaf_keeps (S := S) hO hM
     -- the closures that are admitted are the same with the instances `GT'`
@@ -1945,7 +1960,7 @@ theorem per_eval : ∀ (k : Nat) (n : Int), PerEval S GT (Q k) n := by
             ih hn _ _ _ _ _ _ _ hok hE ⟨perLeaf_env.1 hG.1, perLeaf_env.1 hG.2⟩
               ⟨⟨[], _, _, _⟩, ⟨rfl, rooted_self, rooted_self⟩,
                 down (keeps.call hGT.ok q (hGT.sub q hm) he hl tps0 tenv ((hs.out _ rfl).trans h2.symm) _ rfl)⟩
-              hag (hB.out _ rfl) (hQ.call k σ _ (Bool.and_eq_true_iff.1 hg).1 q hm he hl)) hf hxy hx hy hag'
+              (fun h => bind_types_none h (h2.trans (hs.out _ rfl).symm)) hag (hB.out _ rfl) (hQ.call k σ _ (Bool.and_eq_true_iff.1 hg).1 q hm he hl)) hf hxy hx hy hag'
         interp := fun hg hf tps0 tenv _ _ hxy hx hy htps => by
           obtain ⟨h1, h⟩ := hQ.interp k σ _ (Bool.and_eq_true_iff.1 hg).1 hf
           have hxy := (trlq_iff_per h1 (perLeaf_asksL.1 hx) (perLeaf_asksL.1 hy)).1 hxy
@@ -1954,6 +1969,7 @@ theorem per_eval : ∀ (k : Nat) (n : Int), PerEval S GT (Q k) n := by
             ⟨N, s, trp_of_per hrs, hs⟩
         ctor := fun h h' => Bool.and_eq_true_iff.2 ⟨hQ.ctor k σ _ _ (Bool.and_eq_true_iff.1 h).1 h', rfl⟩
         lam := fun h ⟨_, _, ⟨ht, r1, r2⟩, hw⟩ hU hE h1 h2 hag _ hB => by
+          have h0 := hrt.1.symm.trans ht ▸ h0
           obtain ⟨hq, hl⟩ := Bool.and_eq_true_iff.1 h
           rw [leafParts_per] at hl
           obtain ⟨l1, l2⟩ := leafParts_lam.1 hl _ rfl
@@ -1965,7 +1981,7 @@ theorem per_eval : ∀ (k : Nat) (n : Int), PerEval S GT (Q k) n := by
           have a2 := l2.at .lam hU hag b2 h2 (r2.at fun x hx => (hw x hx).2)
           have : Asked _ := ⟨a1.2⟩
           have : Asked _ := ⟨a2.2⟩
-          exact hLam hq hU hE ⟨h1, h2⟩ hag b1 b2 (.clo GT' hGT.ok σ _ (tcE_mono hGT.agree _ _ _ hU) b1 h1 hag a1.1)
+          exact hLam hq hU hE ⟨h1, h2⟩ h0 hag b1 b2 (.clo GT' hGT.ok σ _ (tcE_mono hGT.agree _ _ _ hU) b1 h1 hag a1.1)
             (.clo GT' hGT.ok σ _ (tcE_mono hGT.agree _ _ _ hU) b2 h2 hag a2.1)
         prop := fun h => by simp only [Parts.and, hQ.prop, Bool.false_and, Bool.false_eq_true] at h
         keeps := fun _ h => by cases h; exact keeps
