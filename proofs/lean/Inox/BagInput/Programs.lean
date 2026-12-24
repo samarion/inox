@@ -650,7 +650,11 @@ def dropKeysCheck (C : Coverage) (T0 : Nat → Ty) (R : InputRead) : Bool :=
           | .bag j => tyEq (encTy C.names (T0 j)) A
           | _ => false
         | none => true) &&
-      (!C.sig.sig.quant i || !(isWbag C.names (encTy C.names (T0 i)) && C.sig.sig.dropTys (encTy C.names (T0 i))))
+      (!C.sig.sig.quant i || match Inox.Bags.innerOf C.names d C.sig.sig.dropTys (encTy C.names (T0 i)) with
+        | some _ => (match C.sig.sig.elemKind i with
+          | .bag j => C.sig.sig.quant j
+          | _ => false)
+        | none => true)
 
 /-- What the checker takes of the functions that the encoder adds to the encoded program: the encoder's function of
 merges (`mergeOnlyCheck`) and the functions that drop the keys of multiplicity 0 (`dropCheck`). -/
@@ -844,13 +848,14 @@ theorem dropKey_of {C : Coverage} {T0 : Nat → Ty} {R : InputRead} (hc : dropKe
   · next j hk => exact ⟨j, hk, tyEq_eq h⟩
   · cases h
 
-/-- Where `dropKeysCheck` holds, no quantifier ranges over elements of the types of the encoder's bags at which the
-signature drops keys. -/
-theorem quant_noDrop {C : Coverage} {T0 : Nat → Ty} {R : InputRead} (hc : dropKeysCheck C T0 R = true)
-    (hd : C.sig.sig.drop.isSome = true) {i : Nat} (hq : C.sig.sig.quant i = true) {Y : Ty}
-    (he : encTy C.names (T0 i) = .ADTType C.names.wbag [Y]) : C.sig.sig.dropTys (encTy C.names (T0 i)) = false := by
-  change (C.sig.drop.map Prod.snd).isSome = true at hd
-  obtain ⟨⟨w, d'⟩, hS⟩ := Option.isSome_iff_exists.1 (by simpa using hd)
+/-- Where `dropKeysCheck` holds, the quantifiers that range over elements whose encoded type `walk` drops the inner
+keys of also range over the elements of these bags. -/
+theorem quant_inner {C : Coverage} {T0 : Nat → Ty} {R : InputRead} (hc : dropKeysCheck C T0 R = true)
+    {d : Id} (hd : C.sig.sig.drop = some d) {i : Nat} (hq : C.sig.sig.quant i = true) {A : Ty}
+    (hA : Inox.Bags.innerOf C.names d C.sig.sig.dropTys (encTy C.names (T0 i)) = some (d, A)) :
+    ∃ j, C.sig.sig.elemKind i = .bag j ∧ C.sig.sig.quant j = true := by
+  change C.sig.drop.map Prod.snd = some d at hd
+  obtain ⟨⟨w, d'⟩, hS, rfl⟩ := Option.map_eq_some_iff.1 hd
   have hl : i < C.sig.elems.length := by
     by_contra hn
     have : C.sig.sig.quant i = false := by simp [CSig.sig, hn]
@@ -859,9 +864,12 @@ theorem quant_noDrop {C : Coverage} {T0 : Nat → Ty} {R : InputRead} (hc : drop
   rw [hS] at hc
   simp only [Bool.and_eq_true, List.all_eq_true, List.mem_range] at hc
   have h := (hc.2 i hl).2
-  rw [hq, he] at h
-  rw [he]
-  simpa [isWbag] using h
+  simp only at hA
+  rw [hq, hA] at h
+  simp only [Bool.not_true, Bool.false_or] at h
+  split at h
+  · next j hk => exact ⟨j, hk, h⟩
+  · cases h
 
 /-- Where `mergeCheck` holds, a program that has the interpretations that the checker adds interprets the
 functions that drop the keys of multiplicity 0 as `dropInterps` does, at the types of `CSig.dropTys`, which have

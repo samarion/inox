@@ -845,6 +845,59 @@ theorem exactW_wbag {N : Inox.Bags.Names} {P : Program} {n : Nat} {T : Ty} (h : 
     exact ⟨Y, by rw [h.1], h.2⟩
   · rw [hx] at h; cases h
 
+/-- The keys of the encodings of bags of the elements that quantifiers range over, whose keys of multiplicity 0 are
+dropped, are typed: their types are exact, or bags of elements that quantifiers range over (`dropKeysCheck`). -/
+theorem keysTyped_quant {O : Oracle} {C : Coverage} {R0 Re : InputRead} {R : Nat → Value → Value → Prop}
+    {E : Nat → Value → Value → Bool} {inv bi eq b1 b2 : Id}
+    (hB : Base O R0.program Re.program C.names R E (elemsAt C) (sigOf C) inv bi eq b1 b2)
+    (hdk : dropKeysCheck C.plain (elemTy C.elems) Re = true) {d : Id} (hd : (sigOf C).drop = some d) :
+    ∀ n j, sizeOf (encTy C.names (elemsAt C j)) < n → (sigOf C).quant j = true →
+      (sigOf C).dropTys (encTy C.names (elemsAt C j)) = true →
+      ∀ gt, KeysTyped O Re.program C.names gt (Cod (R j)) (encTy C.names (elemsAt C j)) := by
+  have hds : C.plain.sig.sig.drop.isSome = true := by
+    rw [show C.plain.sig.sig.drop = some d from hd]; rfl
+  intro n
+  induction n with
+  | zero => intro j h; exact absurd h (Nat.not_lt_zero _)
+  | succ n ih =>
+    intro j hs hq hdt gt
+    have hty := hB.typed j hq
+    cases hx : Inox.Encoded.exactTy Re.program (Re.sorts.length + 1) (encTy C.names (elemsAt C j))
+    · obtain ⟨Y, hY, -⟩ := exactW_wbag (exact_of_drop (C := C.plain) hdk hds hdt) hx
+      have hlt : j < top C := by
+        by_contra hlt
+        obtain ⟨a, ea, -⟩ := sigOf_quant_ge hlt hq
+        rw [ea] at hY; simp [encTy] at hY
+      have hYd : (sigOf C).dropTys Y = true :=
+        dropTys_inner (C := C.plain) hdk hds (Y := Y) (by rw [← hY]; exact hdt)
+      have hin : Inox.Bags.innerOf C.names d (sigOf C).dropTys (encTy C.names (elemsAt C j)) = some (d, Y) := by
+        rw [hY]; simp only [Inox.Bags.innerOf, hYd, and_true]; exact ite_eq_left rfl
+      have hfo := (hB.quantFo j hq).1
+      obtain ⟨j', hkj, eY⟩ := hB.dropKey d hd j hfo Y hin
+      have hq' : C.sig.sig.quant j = true := by rw [← sigOf_quant_lt hlt]; exact hq
+      rw [elemsAt_lt hlt] at hin
+      obtain ⟨j'', hkj', hq''⟩ := quant_inner (C := C.plain) hdk hd hq' hin
+      have e : Kind.bag j'' = .bag j' := hkj'.symm.trans ((sigOf_elemKind_lt hlt).symm.trans hkj)
+      cases e
+      have hlt' : j' < top C := by
+        by_contra h'
+        rw [show C.plain.sig.sig.quant j' = C.sig.sig.quant j' from rfl, sig_quant_ge h'] at hq''
+        cases hq''
+      have hq3 : (sigOf C).quant j' = true := by rw [sigOf_quant_lt hlt']; exact hq''
+      have hs' : sizeOf (encTy C.names (elemsAt C j')) < n := by
+        rw [eY]; rw [hY] at hs; simp only [Ty.ADTType.sizeOf_spec, List.cons.sizeOf_spec, List.nil.sizeOf_spec] at hs; omega
+      have hd' : (sigOf C).dropTys (encTy C.names (elemsAt C j')) = true := by rw [eY]; exact hYd
+      have hYe : erase Y = Y := by
+        have h1 : erase (encTy C.names (elemsAt C j)) = encTy C.names (elemsAt C j) := by
+          rw [erase_enc, hB.erased j]
+        rw [hY] at h1
+        simpa [erase] using h1
+      rw [hY]
+      have := ih j' hs' hq3 hd' gt
+      rw [eY] at this
+      exact keysTyped_bag hB.toBaseCore hfo hkj hYe this
+    · exact keysTyped_exact hB.toBaseCore hx (fun x => hty.tyP.wf [] [] _ x hty.tyP.nil) gt _
+
 /-- **The keys of the encodings of bags whose keys of multiplicity 0 are dropped are typed**: the elements of the bags
 are of exact types, or bags of elements whose keys are typed (`dropKeysCheck`), where quantifiers don't range over
 bags whose keys are dropped. -/
@@ -876,22 +929,22 @@ theorem keysTyped_of {O : Oracle} {C : Coverage} {R0 Re : InputRead} {R : Nat �
     let ⟨Y, hY, _⟩ := exactW_wbag (exact_of_drop (C := C.plain) hdk hd hdt) hx
     ⟨Y, hY⟩
   induction ha with
-  | @elem i' t k' h hq _ =>
-    intro i hi _ he hdt gt
+  | @elem i' t k' h hq hk' =>
+    intro i hi hbk he hdt gt
     cases hx : Inox.Encoded.exactTy Re.program (Re.sorts.length + 1) (encTy C.names t)
-    · obtain ⟨Y, hY⟩ := wb hdt hx
-      have e := hT.2.2.2 i' t h hq
+    · have e := hT.2.2.2 i' t h hq
       rw [Inox.Bridge.resolve_empty hO] at e
       subst e
-      by_cases hlt : i' < top C
-      · rw [sigOf_quant_lt hlt] at hq
-        rw [elemsAt_lt hlt] at hY hdt
-        have := quant_noDrop (C := C.plain) hdk hd hq hY
-        change (sigOf C).dropTys (encTy C.names (Input.elemTy C.elems i')) = false at this
-        rw [this] at hdt; cases hdt
-      · obtain ⟨a, ea, -⟩ := sigOf_quant_ge hlt hq
-        rw [ea] at hY; simp [encTy] at hY
-    · exact ex (.elem h hq ‹_›) he hx i gt
+      obtain ⟨d, hdd⟩ := Option.isSome_iff_exists.1 hd
+      have hK := keysTyped_quant hB hdk hdd _ i' (Nat.lt_succ_self _) hq hdt gt
+      have mv : ∀ {w y}, R i w y → R i' w y := fun {w y} hw => by
+        refine rel_bagKind hB.toBaseCore hk' ?_
+        rcases hbk with ⟨rfl | rfl, hfo⟩
+        · exact .elem _ _ _ hw
+        · exact hB.relK i hfo _ _ hw
+      intro fuel x y hx' hy he' hW ⟨w, hw⟩ ⟨w', hw'⟩
+      exact hK fuel x y hx' hy he' hW ⟨w, mv hw⟩ ⟨w', mv hw'⟩
+    · exact ex (.elem h hq hk') he hx i gt
   | @refine x t p k' h _ =>
     intro i hi _ he hdt gt
     cases hx : Inox.Encoded.exactTy Re.program (Re.sorts.length + 1) (encTy C.names (.RefinementType x t p))
