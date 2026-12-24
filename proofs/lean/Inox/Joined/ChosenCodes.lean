@@ -34,8 +34,9 @@ variable (E : Bool → Id → Bool) (O : Oracle) (P : Program)
 /-- The representations of the quotients of `P` that Stainless proves the laws for. -/
 abbrev LinkRep : Id → List Ty → Value → Prop := TypedRep (CmpArgs E) O P
 
-/-- The least member of the class of a value of a quotient of `P`. -/
-noncomputable def leastRep : Value → Value := least O P (fieldShapes P) (LinkRep E O P)
+/-- The least member of the class of a value of a quotient of `P`, under `XEq`, where the equivalences
+may be predicates. -/
+noncomputable def leastRep : Value → Value := leastX O P (fieldShapes P) (LinkRep E O P)
 
 /-- The graph that the program `P` is read with: it reads the least members of the classes and
 answers the functions `A` and the function values `F` with their results. -/

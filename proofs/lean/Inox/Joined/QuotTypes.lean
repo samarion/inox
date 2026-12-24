@@ -485,11 +485,18 @@ def InputRead.BuiltForm (O : Oracle) (R : InputRead) (B : Inox.Quotient.Built) :
 structure InputRead.QuotientsOk (O : Oracle) (R : InputRead) : Prop where
   /-- `QuotientAssumption`, of the representations that are compared (`cmpSorts`), for the program of `R`
   and the constraints on its variables that are lowered. Where the input has variables of functions,
-  these are congruent, and the solver answers their applications by the results. -/
+  these are congruent, and the solver answers their applications by the results. The equivalences that
+  the reader doesn't read as predicates (`R.props`) give Booleans. -/
   quots : QuotientAssumption (LinkRep (cmpSorts R.program) O R.program) O R.program (fieldShapes R.program)
     (fun _ => none) (R.vars.map fun p => (p.1, R.tyOf p.1 p.2)) R.final (R.Answers O)
     (fun f => R.hasFns = true →
       CongruentAt (cmpSorts R.program) O R.program (LinkRep (cmpSorts R.program) O R.program) f)
+    (fun f => R.props.contains f = true)
+  /-- The semantics decides the propositions that the equivalences that the reader reads as predicates
+  give on representations. -/
+  decided : ∀ c f tps x y, sort_equality R.program c = some f → R.props.contains f = true →
+    LinkRep (cmpSorts R.program) O R.program f tps x → LinkRep (cmpSorts R.program) O R.program f tps y →
+    PredDecided O R.program f tps x y
   /-- The closures of the lambdas of the input that the query may name by codes, and which have no free
   variables, are congruent. -/
   lams : ∀ ps b, R.codes (.Lambda ps b) = true → (∀ y, occurs_free y (.Lambda ps b) = false) → ∀ tys,
@@ -520,7 +527,8 @@ hold, under what the solver assumes of the quotients, if its function values are
 theorem quot_model_checked (off : ¬ByResults.on) (hO : O.Sound) (hRsp : O.Respects) (hL : Inox.Extend.LogosTyping) (hTW : O.TypingWF R.program)
     (hTQ : O.TypingWF (linkProgram R r L)) (hsrc : sourceCheck r = true) {Q : Quots} {es : List Id}
     (hQL : L.quots = some Q) (hq : quotLinkCheck R r L Q es = true)
-    (hchk : firstOrderCheck R r L = true) (hft : R.funTysOk = true)
+    {xq : LK → Bool} (hchk : firstOrderCheck R r L xq = true)
+    (hxq : ∀ k, xq k = true → quotXq R.program es.contains L.srt k = true) (hft : R.funTysOk = true)
     (hty : quotTypesCheck R L es = true)
     (hinst : ‹FunTyping› = mkTyping (linkHs R r L)) (hA : HasQuotients R.program → R.QuotientsOk O)
     (hR : R.hasFns = true → O.Respects) {vs : List Value} (hSol : InputSolution O R vs)
@@ -551,6 +559,7 @@ theorem quot_model_checked (off : ¬ByResults.on) (hO : O.Sound) (hRsp : O.Respe
   simp only [dispatchTys, Bool.and_eq_true, List.all_eq_true] at t8
   obtain ⟨t10, t8⟩ := t8
   have hLams := (hA hHQ).lams
+  have hdec := (hA hHQ).decided
   have hA := (hA hHQ).quots
   have hlc : lamsClosed R r L = true := by
     simp only [firstOrderCheck, Bool.and_eq_true] at hchk
@@ -577,10 +586,10 @@ theorem quot_model_checked (off : ¬ByResults.on) (hO : O.Sound) (hRsp : O.Respe
       exact this, rfl⟩
   have hD := detFields_flat t1 O
   have hDi := (invDet_flat hO.toSoundRest hTW hD (Bool.and_eq_true_iff.mp t1).2 : Inox.Quotient.InvDet O _ _)
-  refine quot_model off hO hRsp hL hTW hTQ hsrc hQL hq hchk hft hinst hHQ (sortsCmp_cmpSorts t2)
+  refine quot_model off hO hRsp hL hTW hTQ hsrc hQL hq hchk hxq hft hinst hHQ (sortsCmp_cmpSorts t2)
     (fun s hs => t3 s (List.contains_iff_mem.mp hs)) (varTys_closed tV) (fun p hp hf => by simpa [hf] using t4 p hp)
     (repsOfTy_chosen hO hTW hA.laws (fun h h' => hK.inj h h') hN (quotTys_var tV))
-    (repsTyped_chosen hO hTW hA.laws (fun h h' => hK.inj h h') hD hDi ?_) hA
+    (repsTyped_chosen hO hTW hA.laws (fun h h' => hK.inj h h') hD hDi ?_) hA hdec
     (fun v h => h.2.2.1) (fun ps b e hψ hc hv => by
       rcases hv.1 with h | ⟨ps', b', e', he, h⟩
       · simp [hψ, h] at t9

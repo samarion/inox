@@ -40,7 +40,7 @@ Limit: the arguments and the results are of types whose values the program compa
 
 namespace Inox.Joined
 open Inox.Semantics Inox.Bridge Inox.Lowered
-open Inox.Quotient (HasE Veq Shape Laws Alike CongruentFn SortsCmp TypedRep CmpArgs cmpT cmpA shapeT
+open Inox.Quotient (HasE Veq Shape Laws GLaws Alike CongruentFn SortsCmp TypedRep CmpArgs cmpT cmpA shapeT
   shapeA fieldShapes classGraph inList allCtors allCtors_ok fieldTysB)
 
 /-! ## Values of one class -/
@@ -202,15 +202,18 @@ results. -/
 theorem appsAgree_congruent [ByResults] (off : ¬ByResults.on) (hO : O.Sound) (hTW : O.TypingWF Ps) (hQ : QuotKinds Ps S.kinds E D σ)
     (hKT : KindTys Ps S.kinds E D σ) (hd : ∀ v, Cd.data v ↔ TypedData O Ps S.kinds E v)
     (hSC : SortsCmp EC Ps) (hcmp : ∀ s, E s = true → cmpT EC false (.ADTType (σ s) (D s)) = true)
-    (hL : Laws O Ps (TypedRep (CmpArgs EC) O Ps)) (hT : KindsFn S.kinds)
+    (hL : GLaws O Ps (TypedRep (CmpArgs EC) O Ps))
+    (hS : RepKinds O Ps S.kinds Cd E D σ (fieldShapes Ps) (TypedRep (CmpArgs EC) O Ps)) {Eb : Id → Bool}
+    (hB : BoolKinds O Ps S.kinds Cd E E'' Eb D σ (fieldShapes Ps) (TypedRep (CmpArgs EC) O Ps))
+    (hT : KindsFn S.kinds)
     (hK : ∀ c tps s ks, S.kinds c tps = some (s, ks) → E s = true → ∃ c', S.ctors c tps = some c')
     (hI : ∀ c tps d tps' c', S.ctors c tps = some c' → S.ctors d tps' = some c' → c = d)
     {M : LK → Value → Prop} {H : LK → Prop} (hM : LowersTo S.cmap Cd C CT E M H)
     (hH : ∀ g ks k, S.apps g = some (ks, k) → H k)
     (hrep : C.rep = chosenRep O Ps (fieldShapes Ps) (TypedRep (CmpArgs EC) O Ps))
-    (hR : Inox.Lowered.RepsOk O Ps P S.kinds Cd C.rep) (hE : ∀ s, E s = true → E'' s = true)
+    (hR : Inox.Lowered.RepsOk O Ps P S.kinds Cd C.rep)
     (hq : KeepsEq O Ps P S.kinds Cd S.cmap C CT E' E'')
-    (hk : ∀ g ks k, S.apps g = some (ks, k) → ks.all (repKind E) = true ∧ repKind E k = true)
+    (hk : ∀ g ks k, S.apps g = some (ks, k) → ks.all (repKind Eb) = true ∧ repKind Eb k = true)
     (hm : ∀ g ks k, S.apps g = some (ks, k) → ks.all (keysIn E') = true ∧ keysIn E' k = true)
     (hkt : ∀ g ks k, S.apps g = some (ks, k) → ks.all (setTags σ D) = true ∧ setTags σ D k = true)
     (hPl : ∀ g ks k, S.apps g = some (ks, k) → ∀ v, HasE O Ps (Inox.Lowered.kindTy σ D k) v → Plain v)
@@ -221,10 +224,12 @@ theorem appsAgree_congruent [ByResults] (off : ¬ByResults.on) (hO : O.Sound) (h
       FnAt O Ps (TypedRep (CmpArgs EC) O Ps) cd F (T g) (ks.map (Inox.Lowered.kindTy σ D))
         (Inox.Lowered.kindTy σ D k) j w) :
     AppsAgree (classGraph O Ps ch A F) O Ps S C Cd CT M := by
-  have hS := repKinds_typed (Cd := Cd) hTW hO hQ hKT hQ hKT hd hSC hcmp hL
-  refine appsAgree_of_equal hO hQ hS hL hT hK hI hM hH hrep hR hE hq hk hm
+  refine appsAgree_of_equal hO hQ hS hL hB hT hK hI hM hH hrep hR hq hk hm
     fun {g ks k} hg {j w w'} hj hj' {vs us} hvs hus hv {n r} hr => ?_
-  obtain ⟨k1, k2⟩ := hk g ks k hg
+  obtain ⟨k1b, k2b⟩ := hk g ks k hg
+  have k1 : ks.all (repKind E) = true :=
+    List.all_eq_true.mpr fun i hi => repKind_le hB.sub (List.all_eq_true.mp k1b i hi)
+  have k2 := repKind_le hB.sub k2b
   obtain ⟨g1, g2⟩ := hkt g ks k hg
   have hf := hw g ks k hg j w hj
   have hf' := hw g ks k hg j w' hj'
@@ -243,21 +248,23 @@ theorem appsAgree_congruent [ByResults] (off : ¬ByResults.on) (hO : O.Sound) (h
   obtain ⟨-, m1, hu⟩ := (Inox.Quotient.classGraph_applied hO hf'.ans).1 hu
   have tu0 := hf'.typed us l2 z2 m1 u hu
   have tu := hhas tu0
-  have good : ∀ {t v}, HasE O Ps t v → cmpT EC false t = true →
-      Inox.Quotient.Good O Ps (fieldShapes Ps) (TypedRep (CmpArgs EC) O Ps) (shapeT t) v := fun h hc =>
-    ⟨Inox.Quotient.hasS_of_hasE hSC hO hL (fun _ _ _ h => h) h hc,
-      Inox.Quotient.pos_of_hasE hSC h hc⟩
+  have good : ∀ {i : LK} {v}, i ∈ ks → HasE O Ps (Inox.Lowered.kindTy σ D i) v →
+      Inox.Quotient.Good O Ps (fieldShapes Ps) (TypedRep (CmpArgs EC) O Ps)
+        (shapeT (Inox.Lowered.kindTy σ D i)) v := fun hi h => by
+    have ki := List.all_eq_true.mp k1b _ hi
+    refine ⟨?_, Inox.Quotient.pos_of_hasE hSC h (cmpT_kindTy hcmp _ (repKind_le hB.sub ki))⟩
+    rw [Inox.Lowered.shapeT_kindTy (repKind_le hB.sub ki)]
+    exact Inox.Quotient.hasS_of_boolRep (hB.shape ki
+      (has_of_hasE hQ hKT (fun v => (hd v).2) h rfl (repKind_le hB.sub ki) (List.all_eq_true.mp g1 _ hi)))
   -- the function value has equal results on the arguments
   obtain ⟨m2, u0, h1, h2⟩ := hf.congr vs us (by rw [Inox.Quotient.shapeA_length, l1])
     (by rw [Inox.Quotient.shapeA_length, l2]) (fun i U a b e1 e2 e3 => by
       obtain ⟨t, e4, rfl⟩ := shapeA_get e1
-      have hc : cmpT EC false t = true := by
-        obtain ⟨i, hi, rfl⟩ := List.mem_map.mp (List.mem_of_getElem? e4)
-        exact cmpT_kindTy hcmp _ (List.all_eq_true.mp k1 _ hi)
+      obtain ⟨i0, hi0, rfl⟩ := List.mem_map.mp (List.mem_of_getElem? e4)
       have hz : ∀ {xs : List Value} {x}, xs[i]? = some x →
-          (x, t) ∈ xs.zip (ks.map (Inox.Lowered.kindTy σ D)) := fun h =>
+          (x, Inox.Lowered.kindTy σ D i0) ∈ xs.zip (ks.map (Inox.Lowered.kindTy σ D)) := fun h =>
         List.mem_of_getElem? (i := i) (by simp [List.getElem?_zip_eq_some, h, e4])
-      refine ⟨good (z1 _ (hz e2)) hc, good (z2 _ (hz e3)) hc, ?_⟩
+      refine ⟨good hi0 (z1 _ (hz e2)), good hi0 (z2 _ (hz e3)), ?_⟩
       have := List.forall₂_iff_get.mp hv
       obtain ⟨p1, rfl⟩ := List.getElem?_eq_some_iff.mp e2
       obtain ⟨p2, rfl⟩ := List.getElem?_eq_some_iff.mp e3
@@ -315,7 +322,8 @@ variable [FunTyping] {D : List Data} {Gs : Graph} {O : Oracle} {Ps P : Program} 
 values and the same SMT values, and each is what some list is lowered to. -/
 theorem ClassHyps.vks_move (H : ClassHyps O Ps P Cd K C CT E E' E'' T σ nm F Rep D S) :
     ∀ {ks : List LK} {xs ys zs xs' ys' : List Value} {Us : List Ty}, ks.all (keysIn E') = true →
-      ks.all (repKind E) = true → Has K.kinds Cd (.tuple ks) (.TupleV xs) → Has K.kinds Cd (.tuple ks) (.TupleV ys) →
+      ks.all (repKind (boolSorts E E'')) = true → Has K.kinds Cd (.tuple ks) (.TupleV xs) →
+        Has K.kinds Cd (.tuple ks) (.TupleV ys) →
         Has K.kinds Cd (.tuple ks) (.TupleV zs) → VKs K C ks xs xs' CT → VKs K C ks ys ys' CT →
           List.Forall₂ (HasV D) xs' Us → List.Forall₂ (HasV D) ys' Us → (∀ U ∈ Us, qArg S U = true) →
             xs'.map (trV D) = ys'.map (trV D) → VKs K C ks zs ys' CT → VKs K C ks zs xs' CT
@@ -331,16 +339,16 @@ theorem ClassHyps.vks_move (H : ClassHyps O Ps P Cd K C CT E E' E'' T σ nm F Re
       simp only [List.map_cons, List.cons.injEq] at he
       have h1 := (H.veq_iff hm.1 hk.1 a b hx.1 hy.1 (hU _ (.head _)) t1 t2).2 he.1
       have h2 := (H.veq_low hm.1 hk.1 b c hy.1).2 hz.1
-      have hs := fun {v} (h : Has K.kinds Cd k v) => H.reps.hasS hk.1 h
+      have hs := fun {v} (h : Has K.kinds Cd k v) => H.bools hk.1 h
       exact ⟨(H.veq_low hm.1 hk.1 a c hx.1).1
-          (Inox.Quotient.veq_trans H.sound H.laws (hs a) (hs b) (hs c) h1 h2),
+          (Inox.Quotient.veq_trans H.sound H.laws.bool (hs a) (hs b) (hs c) h1 h2),
         H.vks_move hm.2 hk.2 as bs cs hx.2 hy.2 ts1 ts2 (fun U h => hU U (.tail _ h)) he.2 hz.2⟩
 
 /-- A dispatcher of arguments of types without function values answers with values of its type, and with
 the same one for arguments that are the same SMT value. -/
 theorem graphTy_apps {G : Graph}
     (H : ClassHyps O Ps P Cd L.cmap C CT E E' E'' T σ nm F Rep D S) {g : Sig} {ks : List LK} {k : LK}
-    (hkm : ks.all (keysIn E') = true) (hks : ks.all (repKind E) = true)
+    (hkm : ks.all (keysIn E') = true) (hks : ks.all (repKind (boolSorts E E'')) = true)
     (hG : G g.name = some (appBy Gs O Ps L C Cd CT (LowTyped D nm) g.name ks k))
     (hret : g.ret = kindLowTy nm k) (hp : ∀ p ∈ g.params, qArg S p.2 = true) : GraphTy G D g := by
   refine ⟨_, hG, fun vs v hvs h => ?_⟩

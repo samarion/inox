@@ -65,6 +65,6 @@ theorem quotientsAssumed_kinds {O : Oracle} {R : InputRead} {sigs reading}
   unfold InputRead.QuotientsAssumed at h ⊢
   intro hq
   have h := h hq
-  exact ⟨h.quots, h.lams, h.builts⟩
+  exact ⟨h.quots, h.decided, h.lams, h.builts⟩
 
 end Inox.Joined

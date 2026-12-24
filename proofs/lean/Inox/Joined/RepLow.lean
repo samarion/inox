@@ -395,7 +395,7 @@ def QuotTys (P : Program) (G N : Ty → Prop) : Prop :=
 
 /-- The chosen members of the classes of the values of quotients are of the types of these. -/
 theorem repsOfTy_chosen [ByResults] (hO : O.Sound) (hT : O.TypingWF P)
-    (hL : Inox.Quotient.Laws O P (LinkRep E O P))
+    (hL : Inox.Quotient.GLaws O P (LinkRep E O P))
     (hinj : ∀ {c d f : Id}, sort_equality P c = some f → sort_equality P d = some f → c = d)
     (hN : FlatTys P N) (hq : QuotTys P G N) :
     RepsOfTy (pCs P) (pSs P) G
@@ -424,7 +424,7 @@ theorem repsOfTy_chosen [ByResults] (hO : O.Sound) (hT : O.TypingWF P)
 
 /-- They aren't larger. -/
 theorem repsSmaller_chosen (hO : O.Sound) {Rep : Id → List Ty → Value → Prop}
-    (hL : Inox.Quotient.Laws O P Rep)
+    (hL : Inox.Quotient.GLaws O P Rep)
     (hinj : ∀ {c d f : Id}, sort_equality P c = some f → sort_equality P d = some f → c = d)
     {F : Id → List Ty → Option (List Inox.Quotient.Shape)} :
     RepsSmaller (chosenRep O P F Rep) := by
@@ -448,7 +448,7 @@ def QuotTysClosed (P : Program) (W : Id → List Ty → Bool) (M : List (Ty × I
 
 /-- The chosen members of the classes of the values of quotients have the types of these. -/
 theorem repsTyped_chosen [ByResults] (hO : O.Sound) (hT : O.TypingWF P)
-    (hL : Inox.Quotient.Laws O P (LinkRep E O P))
+    (hL : Inox.Quotient.GLaws O P (LinkRep E O P))
     (hinj : ∀ {c d f : Id}, sort_equality P c = some f → sort_equality P d = some f → c = d)
     {W : Id → List Ty → Bool} (hW : Inox.Quotient.DetFields O P W) (hI : Inox.Quotient.InvDet O P W)
     {M : List (Ty × Id)} (hM : QuotTysClosed P W M) :
@@ -536,7 +536,7 @@ theorem repsOk_chosen [ByResults] {E : Bool → Id → Bool} {N : Ty → Prop} {
     (hrep : C.rep = chosenRep O (.Program fns cs ss is eqm ft)
       (Inox.Quotient.fieldShapes (.Program fns cs ss is eqm ft))
       (LinkRep E O (.Program fns cs ss is eqm ft)))
-    (hL : Inox.Quotient.Laws O (.Program fns cs ss is eqm ft)
+    (hL : Inox.Quotient.GLaws O (.Program fns cs ss is eqm ft)
       (LinkRep E O (.Program fns cs ss is eqm ft)))
     (hinj : ∀ {c d f : Id}, sort_equality (.Program fns cs ss is eqm ft) c = some f →
       sort_equality (.Program fns cs ss is eqm ft) d = some f → c = d)

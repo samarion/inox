@@ -11,6 +11,7 @@ public import Inox.Rules.CoverOnce
 public import Inox.Rules.RulesOnce
 public import Inox.Rules.CycleBlock
 public import Inox.Rules.StepCalls
+public import Inox.Rules.PredUnfold
 public import Inox.Rules.Silent
 public import Inox.Rules.EqLawsCheck
 public import Inox.Rules.FactRules
@@ -1559,8 +1560,10 @@ theorems have of the evaluation, and a model of the query that agrees with it: `
 that there is none. -/
 theorem with_solutionQ_model {O : Oracle} (hO : O.Sound) (hty : LogosTyping)
     {r : TermSteps} (hsrc : sourceCheck r = true) {R : InputRead} (L : Link)
-    (hplain : predsCheck (linkQuants R r L) r = true) [Inox.Bridge.FunTyping]
+    {ok : List Param → Bool} (hplain : predsCheck ok r = true) [Inox.Bridge.FunTyping]
     {G : Graph} [G.Reads] {vs' : List Value}
+    (hQA : SigOk (dataOf r) (sigsR r) →
+      QuantsAgree G O (linkProgram R r L) (dataOf r) (sigsR r) ok)
     (hG : ∀ e ∈ r.equations, AnswerOk G O (linkProgram R r L) (dataOf r) e)
     (hU : FreeOk G O (linkProgram R r L) (dataOf r) (sigsR r) (freeSigs r))
     (hGd : ∀ env, GuardsOk G O (linkProgram R r L) (dataOf r) (sigsR r) env r.guards)
@@ -1585,34 +1588,7 @@ theorem with_solutionQ_model {O : Oracle} (hO : O.Sound) (hty : LogosTyping)
       (∀ q ∈ queryEv r, (∃ q', QTy (dataOf r) (sigsR r)
         (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) q q') ∧
         ∃ n v, feval G O (linkProgram R r L) n (Env.Env [] bs) q = .Ok v) →
-      (∀ x A, (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup x = some A →
-        ∃ w, lookup_var (env_vars (Env.Env [] bs)) x = .Ok w) →
-      (L.fnT.isEmpty = true → Inox.AdtTypings.AdtOk O (linkProgram R r L)
-        (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs)) →
-    Inox.Rules.TysGraph (L.mngC O (linkCd O R.program) R) G (dataOf r) O R.program (L.sig R).cmap
-      (L.fnCodes O (linkCd O R.program) R (codesT O R.program (linkCd O R.program))) L.tys →
-    LinkTruth O R r L G →
-    Inox.TypedTerms.QueryTyped (dataOf r) O R.program (L.sig R).cmap
-      (codesT O R.program (linkCd O R.program)) (linkCT O (linkCd O R.program) R L)
-      (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs)
-      (Inox.TypedTerms.qVars R L (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query))
-      R.query (R.CallsTyped O L.outer)
-        (Inox.TypedTerms.witGroups R L (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query))
-        (DepGraph O R r L G) →
-    (∀ g, L.answers g = false → G g = none) →
-    (∀ M, Inox.Rules.Intended G O (linkProgram R r L) (dataOf r) (sigsR r)
-      (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) r M →
-      model_wf M →
-      (lamTab R r L).Means G O (linkProgram R r L) (dataOf r) (sigsR r) M ∧
-        (∀ all, ∀ q ∈ lamCodeFailsOf all R r L,
-          q.FailsIn (CodeArgs O R L all) G O (linkProgram R r L) (dataOf r) (sigsR r) M) ∧
-        Inox.Rules.LamsEq (lamNames R r L) (refPairs R r L) M) →
-    (∀ M, model_wf M → Agrees G O (linkProgram R r L) (dataOf r) (sigsR r)
-      (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) M →
-      FnRefsOk (dataOf r) O R.program (L.sig R).cmap
-        (codesT O R.program (linkCd O R.program)) (linkCT O (linkCd O R.program) R L) M
-        (lamRefsD R r L) ∧
-      Inox.Bridge.Inv G O (linkProgram R r L) (dataOf r) (sigsR r) M (liftCalls R r L)) →
+      Inox.Rules.PredEqsOk G O (linkProgram R r L) (dataOf r) (sigsR r) r.equations →
     ∀ M, Agrees G O (linkProgram R r L) (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) M →
       ¬ Satisfies M r.base) :
@@ -1715,12 +1691,24 @@ theorem with_solutionQ_model {O : Oracle} (hO : O.Sound) (hty : LogosTyping)
   have hw := wf_star (defs (dataOf r) (sigsR r))
     (interpP G O (linkProgram R r L) (dataOf r) (sigsR r)) M0 cd hM0 hN rfl
   have hcalls := fun m => callsOk_starP hO hty hS_sig hP cd hM0 hN rfl m
-  have hpcalls := fun m => pcalls_starP hO hty hS_sig hP hPB hplS cd hM0 hN rfl m
+  have hpcalls := fun m => pcallsOk_star_of hO hty hS_sig hP (hQA hS_sig) hPB hPQ cd hM0 hN rfl m
   have hvars := varsOk_starP (G := G) (O := O) (P := linkProgram R r L) hΓ M0 cd hbs []
+  have hPE : Inox.Rules.PredEqsOk G O (linkProgram R r L) (dataOf r) (sigsR r) r.equations := by
+    intro e he hp
+    have hc := List.all_eq_true.mp hE' e he
+    have hq := peqCheck_of_P hc hp
+    simp only [peqCheck, Bool.and_eq_true, decide_eq_true_eq] at hq
+    have hs : sigOf e ∈ sigsR r := List.mem_append_left _ (List.mem_map_of_mem he)
+    have hb : HasBody G (linkProgram R r L) (sigOf e) (bodyOf e) :=
+      hasBody_of_eqP (L.refinements R) hD hF (extra := freeDefs (freeSigs r) (freeBodies R r L))
+        (fe := .NoFunctionEquality) hS' he ((hG e he).ty.none_of_prop hp) hc hp
+    exact ⟨hs, hq.1.1.1, hq.1.1.2, fun M hw hc vs n b hvs ht =>
+      pcall_eval_of hO hty hS_sig hP (hQA hS_sig) hPB hPQ hw hc hs hp hb hvs ht⟩
   exact k hbs hS_sig hP hEnv hbase hE hEB
-    ⟨envBd_of_bind hbs, allBodies_ok hO hS_sig.data hP.data (hGd (Env.Env [] bs)) hsolP⟩ hsolP
+    ⟨envBd_of_bind hbs, allBodies_ok hO hS_sig.data hP.data (hGd (Env.Env [] bs)) hsolP⟩ hsolP hPE
     M ⟨hcalls, hvars, hpcalls⟩
-    ⟨hw, base_true_of_solutionQR hO hty hsrc hplain hG hU hvs hbs hsolQR hw ⟨hcalls, hvars⟩⟩
+    ⟨hw, base_true_of_plainBase hO hty hsrc (plainBase_of_predsCheck hplain) hG hU hvs hbs hsolQR hw
+      ⟨hcalls, hvars⟩⟩
 
 /-- The quantifiers of the counterexamples that the query assumes (`cxAllsCheck`) hold in the
 intended models, so that the counterexamples are ones. -/

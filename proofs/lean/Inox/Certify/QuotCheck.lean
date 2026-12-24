@@ -12,6 +12,7 @@ public import Inox.Certify.SetClauses
 public import Inox.Joined.QuotClasses
 public import Inox.Joined.QuotInvs
 public import Inox.Joined.QuotChoose
+public import Inox.Joined.PredTotal
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -45,8 +46,10 @@ instances `es`, and of the steps `r`, whose facts are ones of the clauses `X` or
 may have variables of functions. -/
 def quotCheck [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (Q : Inox.Lowered.Quots)
     (es : List Semantics.Id) (X : OfCalls SmtTerm) (V : OfCalls (SmtTerm × SmtTerm)) : Bool :=
-  sourceCheck r && plainCheck r && quotLinkCheck R r L Q es && firstOrderCheck R r L &&
-    invPartsCheck R r L Q es && R.funTysOk && quotTypesCheck R L es && queryRulesCheck R r L X V
+  sourceCheck r && predsCheck (linkQuants R r L) r && quotLinkCheck R r L Q es &&
+    firstOrderCheck R r L (quotXq R.program es.contains L.srt) &&
+    invPartsCheck R r L Q es && R.funTysOk && quotTypesCheck R L es &&
+    queryRulesCheck R r L X V (predTot r Q.ans)
 
 /-- What the clauses `X` and the calls `V` of the quotients `qs` and of the functions `Bs` need of a
 query: they hold, and have values, in the intended models of the steps `r`, given calls that have
@@ -314,7 +317,7 @@ theorem no_input_solution_quotients [ByResults] (off : ¬ByResults.on) {O : Orac
     unfold linkCheckOn at hl
     simp only [Bool.and_eq_true] at hl
     simpa [hQ] using hl.1.2.1
-  obtain ⟨vs', H, h1, h2, h3, h4⟩ := quot_model_checked off hO hRsp hty (hTW _) (hTW _) hsrc hQ hq hfo hft hqt
+  obtain ⟨vs', H, h1, h2, h3, h4⟩ := quot_model_checked off hO hRsp hty (hTW _) (hTW _) hsrc hQ hq hfo (fun _ h => h) hft hqt
     rfl hA (fun _ => hRsp) hS hI ownClass_part
     (ownClass_some hO (hTW _) (hTW _) hqt hh)
     (invsHold_of_check hO (hTW _) hQ hqt hh hinv)
@@ -328,7 +331,8 @@ theorem no_input_solution_quotients [ByResults] (off : ¬ByResults.on) {O : Orac
       (fun _ h => linkGraph_none hQ h) hbs
       (fun q hq _ _ hy hv hT => quotClasses_vars H hq hbs hy hv hT)
       (fun q hq _ hy _ _ _ hv hT hw => quotClasses_parts H hq hbs hy hv hT hw)
-      fun q hq hfull _ hy hyT _ _ hv hT => quotClasses_sets H hq hfull hbs hy hyT hv hT) h4
+      fun q hq hfull _ hy hyT _ _ hv hT => quotClasses_sets H hq hfull hbs hy hyT hv hT)
+    (predTotal_link hO (hTW R.program).toTypingDet hsrc fun e he h => (h1 e he).2 h) h4
 
 /-! ## The interpretations of the uninterpreted functions -/
 
@@ -373,9 +377,9 @@ theorem lamsClosed_interps [ByResults] : lamsClosed { R with interps := is } r L
   simp only [lcCheck_interps, lrCheck_interps]
   rfl
 
-theorem firstOrderCheck_interps [ByResults] :
-    firstOrderCheck { R with interps := is } r L = firstOrderCheck R r L := by
-  unfold firstOrderCheck firstOrderArm setElTy coreSets dropQ linkCheckOn matchedVar typedCheckW
+theorem firstOrderCheck_interps [ByResults] (xq : Inox.Lowered.LK → Bool) :
+    firstOrderCheck { R with interps := is } r L xq = firstOrderCheck R r L xq := by
+  unfold firstOrderCheck firstOrderArm quotPlow holdsQ setElTy coreSets dropQ linkCheckOn matchedVar typedCheckW
   simp only [sig_interps, ctx_interps, wkeys_interps, dlc_interps, linkProgram_interps, fb_interps,
     final_interps, refinements_interps, app_interps, instFields_interps, unints_interps, fieldKind_interps,
     rapp_interps, gt_interps, wa_interps, lamFree_interps, lamsClosed_interps]
@@ -459,22 +463,33 @@ theorem flatInsts_interps : ∀ n es, flatInsts { R with interps := is } r L n e
     have h : flatInstB { R with interps := is } r L = flatInstB R r L := rfl
     simp only [flatInsts, h, flatInsts_interps n]
 
-theorem queryRulesCheck_interps [ByResults] (X : OfCalls SmtTerm) (V : OfCalls (SmtTerm × SmtTerm)) :
-    queryRulesCheck { R with interps := is } r L X V = queryRulesCheck R r L X V := by
+theorem queryRulesCheck_interps [ByResults] (X : OfCalls SmtTerm) (V : OfCalls (SmtTerm × SmtTerm))
+    (tot : Id → Bool) :
+    queryRulesCheck { R with interps := is } r L X V tot = queryRulesCheck R r L X V tot := by
   unfold queryRulesCheck queryTe
   rw [refinements_interps]
+
+theorem linkQuants_interps [ByResults] : linkQuants { R with interps := is } r L = linkQuants R r L := by
+  unfold linkQuants; rw [refs_interps]
 
 theorem quotCheck_interps [ByResults] (X : OfCalls SmtTerm) (V : OfCalls (SmtTerm × SmtTerm)) :
     quotCheck { R with interps := is } r L Q es X V = quotCheck R r L Q es X V := by
   unfold quotCheck
-  rw [quotLinkCheck_interps, firstOrderCheck_interps, invPartsCheck_interps, quotTypesCheck_interps,
+  have hxq : quotXq ({ R with interps := is } : InputRead).program es.contains L.srt =
+      quotXq R.program es.contains L.srt := rfl
+  rw [hxq, linkQuants_interps, quotLinkCheck_interps, firstOrderCheck_interps, invPartsCheck_interps, quotTypesCheck_interps,
     queryRulesCheck_interps, funTysOk_interps]
+
+theorem predOkB_interps : predOkB { R with interps := is } r Q L = predOkB R r Q L := by
+  funext f g
+  unfold predOkB bodyHeldB
+  rfl
 
 theorem classAt_interps (W : List Id) :
     classAt { R with interps := is } r L Q es W = classAt R r L Q es W := by
   funext e
   unfold classAt funTargs
-  simp only [sig_interps, ctx_interps]
+  simp only [sig_interps, ctx_interps, predOkB_interps]
   rfl
 
 theorem quotClasses_interps :

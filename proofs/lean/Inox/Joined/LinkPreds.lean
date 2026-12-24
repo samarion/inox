@@ -186,18 +186,18 @@ end Agree
 
 /-- The bodies of the predicates of the equations that the check accepts have quantifiers of
 parameters that `ok` accepts. -/
-theorem predQuants_of_check {G : Graph} (R : List Refinement) {D : List Data}
+theorem predQuants_of_check {G : Graph} {O : Oracle} (R : List Refinement) {D : List Data}
     (hD : DataOk D) (hF : FoData D) {eqs : List Equation} {U : List Sig} {extra : List FunDef}
     (hS : sigCheck D (sigsOf eqs ++ U) = true)
     (h : eqs.all (eqCheckP D (sigsOf eqs ++ U)) = true) {fe : FunctionEquality}
-    (hG : ∀ e ∈ eqs, G (sigOf e).name = none)
+    (hG : ∀ e ∈ eqs, AnswerOk G O (programWithR D R eqs extra fe) D e)
     (hUp : ∀ s ∈ U, s.prop = false) {ok : List Param → Bool}
     (hq : eqs.all (fun e => !(sigOf e).prop || quantsB ok (bodyOf e)) = true) :
     PredQuants G (programWithR D R eqs extra fe) (sigsOf eqs ++ U) ok := by
   intro s hs hp body hb
   rcases List.mem_append.mp hs with hs | hs
   · obtain ⟨e, he, rfl⟩ := List.mem_map.mp hs
-    rw [hb.unique (hasBody_of_eqP R hD hF hS he (hG e he)
+    rw [hb.unique (hasBody_of_eqP R hD hF hS he ((hG e he).ty.none_of_prop hp)
       (List.all_eq_true.mp h e he) hp)]
     have := List.all_eq_true.mp hq e he
     rw [hp] at this
@@ -215,7 +215,8 @@ theorem base_true_of_plainBase {G : Graph} [G.Reads] {O : Oracle} (hO : O.Sound)
     (hbp : r.base.all (plainBaseB r.tuples (appIds r) (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r.query) = true)
     {extra : List FunDef}
-    (hG : ∀ e ∈ r.equations, G (sigOf e).name = none)
+    (hG : ∀ e ∈ r.equations,
+      AnswerOk G O (programWithR (dataOf r) Rf r.equations extra fe) (dataOf r) e)
     (hU : FreeOk G O (programWithR (dataOf r) Rf r.equations extra fe) (dataOf r) (sigsR r)
       (freeSigs r))
     {vs : List Value} {bs : List Binding}
@@ -236,7 +237,7 @@ theorem base_true_of_plainBase {G : Graph} [G.Reads] {O : Oracle} (hO : O.Sound)
   have hF := foData_of_check hD'
   have hD := dataOk_of_check hD'
   have hS := sigOk_of_check hD hF hS'
-  have hP := progTy_of_checkR (O := O) Rf hD hF hS' hE' (fun e he => .inl (hG e he)) hU (freeSigs_prop r)
+  have hP := progTy_of_checkR (O := O) Rf hD hF hS' hE' (fun e he => (hG e he).ty) hU (freeSigs_prop r)
   have hEnv : EnvTy (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) := by
     intro x T hx w hw'
     obtain ⟨u, hu, huT⟩ := bind_lookup _ vs bs hbs hvs x T hx

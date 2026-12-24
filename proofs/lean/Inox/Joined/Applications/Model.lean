@@ -3294,12 +3294,12 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
             simp only [Bool.and_eq_true] at hf
             have hE : IsExt R.program := by simp [IsExt, InputRead.program, hf.1]
             exact extP_kind (L := L) hO hTW hEC hE (extX_link hO hTW (fun on => (PerLink.res (L := L) on).told) hEC hE hC hKp)
-              (fkR_kind hf.2) hv hw h ha hb)
+              (fkR_kind hf.2) hv hw h.1 ha hb)
           (fun _ k k' v w v' w' a b a' b' m hf hf' hc hv hw h ha hb => by
             simp only [Bool.and_eq_true] at hf hf'
             have hE : IsExt R.program := by simp [IsExt, InputRead.program, hf.1]
             exact extN_kind hO hTW hEC hE (extX_link hO hTW (fun on => (PerLink.res (L := L) on).told) hEC hE hC hKp)
-              (fkR_kind hf.2) (fkR_kind hf'.2) hc hv hw h ha hb)
+              (fkR_kind hf.2) (fkR_kind hf'.2) hc hv hw h.1 ha hb)
           (fun _ e he v hv => boolExpr_eval hO he (Inox.Truth.feval_sound_guarded hO hTW hv))
           (fun c E ⟨vs, hE1, ⟨B1, hE2⟩, _⟩ e e' hq hh => by
             subst hE1
@@ -3379,12 +3379,12 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
           simp only [Bool.and_eq_true] at hf
           have hE : IsExt R.program := by simp [IsExt, InputRead.program, hf.1]
           exact extP_kind (L := L) hO hTW hEC hE (extX_link hO hTW (fun on => (PerLink.res (L := L) on).told) hEC hE hC hKp)
-            (fkR_kind hf.2) hv hw h ha hb)
+            (fkR_kind hf.2) hv hw h.1 ha hb)
         (fun _ k k' v w v' w' a b a' b' m hf hf' hc hv hw h ha hb => by
           simp only [Bool.and_eq_true] at hf hf'
           have hE : IsExt R.program := by simp [IsExt, InputRead.program, hf.1]
           exact extN_kind hO hTW hEC hE (extX_link hO hTW (fun on => (PerLink.res (L := L) on).told) hEC hE hC hKp)
-            (fkR_kind hf.2) (fkR_kind hf'.2) hc hv hw h ha hb)
+            (fkR_kind hf.2) (fkR_kind hf'.2) hc hv hw h.1 ha hb)
         (fun _ e he v hv => boolExpr_eval hO he (Inox.Truth.feval_sound_guarded hO hTW hv))
         (fun c E ⟨vs, hE1, ⟨B1, hE2⟩, _, ht⟩ e e' hq hh => by
           subst hE1

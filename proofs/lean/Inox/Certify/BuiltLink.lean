@@ -120,7 +120,7 @@ def readClass (g sd : Id) : Option (ClassSig × LK) :=
   | some sel => Q.abs.findSome? fun e =>
     match classAt R r L Q es W e, L.ctorKinds R e.1 e.2.1, lookup_ctor R.ctors e.1 with
     | some q, some (s, [k]), .Ok (.Constructor _ _ [.Param sel' _]) =>
-      if s == sd && sel' == sel then some (q, k) else none
+      if s == sd && sel' == sel && !q.prop then some (q, k) else none
     | _, _, _ => none
   | none => none
 
@@ -175,7 +175,7 @@ def builtAt (g : Id) : Option BuiltSig :=
             tparams.length == θ.length &&
             xs.length == ks.length && s.params.length == ks.length && decide (zs ++ ps).Nodup && decide xs.Nodup &&
             (ks.all (repKind (typedInsts R L es).contains) && ks.all (setTags L.srt (L.instTargs R))) &&
-            (repKind es.contains k && keysIn (L.sig R).eqSorts k || k.eqB .prim) &&
+            (repKind (boolSorts es.contains (L.sig R).clSorts) k && keysIn (L.sig R).eqSorts k || k.eqB .prim) &&
             tysEqB (pts.map (Inox.Lowered.tyAt Θ)) Ts && closedTys Ts && simpleA Ts &&
             Ts.all (fun U => detB (inList (quotInsts R L)) U && flatTyB (pSs P) U) &&
             closedTy (Inox.Lowered.tyAt Θ ret) && cmpT (cmpSorts P) false (Inox.Lowered.tyAt Θ ret) &&
@@ -231,8 +231,24 @@ theorem readClass_spec {R : InputRead} {r : TermSteps} {L : Link} {Q : Quots} {e
       · next h4 =>
         simp only [Bool.and_eq_true, beq_iff_eq] at h4
         cases h
-        obtain ⟨rfl, rfl⟩ := h4
+        obtain ⟨⟨rfl, rfl⟩, -⟩ := h4
         exact ⟨_, e, hs, he, h1, h2, _, _, _, h3⟩
+      · cases h
+    · cases h
+  · cases h
+
+/-- The quotients that a function reads the representations of have equivalences that give Booleans. -/
+theorem readClass_bool {R : InputRead} {r : TermSteps} {L : Link} {Q : Quots} {es W : List Id} {g sd : Id}
+    {q : ClassSig} {k : LK} (h : readClass R r L Q es W g sd = some (q, k)) : q.prop = false := by
+  unfold readClass at h
+  split at h
+  · obtain ⟨e, -, h⟩ := List.exists_of_findSome?_eq_some h
+    split at h
+    · split at h
+      · next h4 =>
+        simp only [Bool.and_eq_true, Bool.not_eq_true'] at h4
+        cases h
+        exact h4.2
       · cases h
     · cases h
   · cases h
@@ -269,7 +285,7 @@ theorem class_value (H : QuotBase (cmpSorts R.program) O R r L Q es F)
 /-- A member of the class that an argument is lowered to is the lowering of a representation of the
 class of the argument. -/
 theorem read_up (hO : O.Sound) (H : QuotBase (cmpSorts R.program) O R r L Q es F) {W : List Id} {e : Id × List Ty × Id}
-    {q : ClassSig} (he : classAt R r L Q es W e = some q) {s : Id} {k : LK}
+    {q : ClassSig} (he : classAt R r L Q es W e = some q) (hp : q.prop = false) {s : Id} {k : LK}
     (hk : L.ctorKinds R e.1 e.2.1 = some (s, [k])) {x a m' : Value}
     (hx : Has (L.sig R).kinds (quotVals (cmpSorts R.program) O R L es F) (.data s) (.ADTV e.1 e.2.1 [x]))
     (hxa : VK (L.sig R).cmap (linkCodes (cmpSorts R.program) O R.program (linkCd O R.program)) (.data s)
@@ -307,7 +323,8 @@ theorem read_up (hO : O.Sound) (H : QuotBase (cmpSorts R.program) O R r L Q es F
   cases he
   obtain ⟨y, e1, -⟩ := chosen_spec hO H.hyps.kinds H.hyps.reps H.hyps.laws (H.hyps.kinds.quot h3 h1') h3 hx
   exact ⟨f, y, m, h3, e1, rep_alike H.hyps h3 h1' h2 hx hxa a2 hd a3 habs
-    (by rw [h5] at h8; exact h8) (by rw [h5] at haT; exact haT) (by rw [h5] at ha1; exact ha1) hea.symm,
+    (by rw [h5] at h8; exact h8) (by rw [h5] at haT; exact haT) (by rw [h5] at ha1; exact ha1) hea.symm
+    fun y z hy hz => H.bools _ _ _ y z h3 (classAt_noProp he hp h3) hy hz,
     a2, a3⟩
 
 omit [FunTyping] [ByResults] in
@@ -393,7 +410,7 @@ theorem reads_up (hO : O.Sound) (hTW : O.TypingWF R.program) (hty : quotTypesChe
     obtain ⟨v, a', c1, c2, c3, c4⟩ := vks_get hv hvs _ _ hk
     cases c2.symm.trans ha
     obtain ⟨x, rfl⟩ := class_value H b2 b3 c3
-    obtain ⟨d0, f, y, m, d1, d2, d3, d4, d5⟩ := read_up hO H b2 b3 c3 c4 haT hm hcl
+    obtain ⟨d0, f, y, m, d1, d2, d3, d4, d5⟩ := read_up hO H b2 (readClass_bool hq) b3 c3 c4 haT hm hcl
     refine ⟨(y, m) :: ms, .cons ⟨e.1, e.2.1, x, f, sel, lookup_bind_get hn hbs _ _ _ hx c1, d1, b1, ?_, d3⟩ a1,
       .tupleCons d4 a2, ?_, .cons d0 a4⟩
     · rw [d2]; exact readRep_ctor d1 b4
