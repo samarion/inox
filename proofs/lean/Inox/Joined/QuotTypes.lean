@@ -487,11 +487,13 @@ structure InputRead.QuotientsOk (O : Oracle) (R : InputRead) : Prop where
   decided : ∀ c f tps x y, sort_equality R.program c = some f → R.props.contains f = true →
     LinkRep (cmpSorts R.program) O R.program f tps x → LinkRep (cmpSorts R.program) O R.program f tps y →
     PredDecided O R.program f tps x y
-  /-- The closures of the lambdas of the input that the query may name by codes, and which have no free
-  variables, are congruent. -/
-  lams : ∀ ps b, R.codes (.Lambda ps b) = true → (∀ y, occurs_free y (.Lambda ps b) = false) → ∀ tys,
+  /-- The closures of the lambdas of the input that the query may name by codes are congruent, in
+  environments where the variables that they capture have primitive values. -/
+  lams : ∀ ps b, R.codes (.Lambda ps b) = true → ∀ tys vs,
+    (∀ y w, occurs_free y (.Lambda ps b) = true → lookup_var vs y = .Ok w →
+      Inox.Encoded.IsPrim w = true) →
     CongruentAt (cmpSorts R.program) O R.program (LinkRep (cmpSorts R.program) O R.program)
-      (.ClosureV ps b (.Env tys []))
+      (.ClosureV ps b (capture (.Env tys vs) (.Lambda ps b)))
   /-- A function that is called on a value of a quotient reads any representation of its class with equal
   results: the solver reads the one that the value is built from. This is false of an input that reaches
   a function that tells the members of a class apart, as one that returns the representation does. -/
@@ -690,14 +692,11 @@ theorem quot_model_checked (off : ¬ByResults.on) (hful : ByResults.fulls = []) 
       · next h => exact ⟨_, _, h⟩
       · cases h8
     exact ⟨hcd, ⟨.inl hnv, hHQ, ⟨_, _, _, rfl⟩, _, _, _, .refl _, (key ts u he).1⟩, key⟩
-  · -- the closures of the lambdas that the link names by codes, which capture nothing
-    intro c ps0 b0 g hl ps b hcodes hclosed tys vs hcd
+  · -- the closures of the lambdas that the link names by codes, whose captured values are primitive
+    intro c ps0 b0 g hl ps b hcodes tys vs hprim hcd
     obtain ⟨hlcS, -, -, -⟩ := lamsClosed_spec hlc
     obtain ⟨-, -, -, -, hclT, hdisp⟩ := hlcS _ (Inox.Lowered.mem_of_lookup hl)
-    have hcap : capture (.Env tys vs) (.Lambda ps b) = .Env tys [] := by
-      simp only [capture, trim_vars_closed hclosed, sort_bindings]
-    simp only [lamClo, hcap] at hcd ⊢
-    have hc := hLams ps b hcodes hclosed tys
+    have hc := hLams ps b hcodes tys vs hprim
     have h8 := t8 _ hdisp
     obtain ⟨ts, u, he⟩ : ∃ ts u, erase (L.dTy R g) = .FunctionType ts u := by
       split at h8
@@ -705,12 +704,12 @@ theorem quot_model_checked (off : ¬ByResults.on) (hful : ByResults.fulls = []) 
       · cases h8
     -- Inox admits the closure at a type of its erasure, and its applications have results of their type
     have adm : ∃ T', erase T' = .FunctionType ts u ∧
-        admitted O R.program T' (.ClosureV ps b (.Env tys [])) = true ∧
-        FnTyped O R.program ts u (.ClosureV ps b (.Env tys [])) := by
+        admitted O R.program T' (lamClo ps b tys vs) = true ∧
+        FnTyped O R.program ts u (lamClo ps b tys vs) := by
       have h8' := h8
       simp only [he, Bool.and_eq_true, List.all_eq_true] at h8'
       rcases hclT with hclT | hlcT
-      · have ht : ∀ E, O.has_type R.program (.Env [] E) (.ClosureV ps b (.Env tys []))
+      · have ht : ∀ E, O.has_type R.program (.Env [] E) (lamClo ps b tys vs)
             (erase (L.dTy R g)) = true := by
           obtain ⟨T, hT, -, hty⟩ := hcd
           simp only [Link.dTy, hT, Option.getD_some]
@@ -749,8 +748,8 @@ theorem quot_model_checked (off : ¬ByResults.on) (hful : ByResults.fulls = []) 
           Bool.or_true, Bool.true_and]
     have key : ∀ ts u, erase (L.dTy R g) = .FunctionType ts u →
         Inox.Quotient.CongruentFn O R.program (LinkRep (cmpSorts R.program) O R.program)
-          (Inox.Quotient.shapeA ts) (Inox.Quotient.shapeT u) (.ClosureV ps b (.Env tys [])) ∧
-        FnTyped O R.program ts u (.ClosureV ps b (.Env tys [])) := by
+          (Inox.Quotient.shapeA ts) (Inox.Quotient.shapeT u) (lamClo ps b tys vs) ∧
+        FnTyped O R.program ts u (lamClo ps b tys vs) := by
       intro ts' u' he'
       rw [he] at he'
       simp only [Ty.FunctionType.injEq] at he'
