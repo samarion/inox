@@ -59,7 +59,7 @@ def topLams : Nat → Expr → List Expr
 /-- The terms of the variables that the lambda `l`, in the body of the lambda `s1`, and the lambda `s2`
 capture, where these match: their equalities make the values of the lambdas the same. -/
 def srcTerms (D : List Data) (s1 : LamSrc) (l : Expr) (s2 : LamSrc) : Option (List (SmtTerm × SmtTerm)) :=
-  match pairsOf l (.Lambda s2.ps s2.b) with
+  match lamPairsOf l (.Lambda s2.ps s2.b) with
   | some xs => if pairsFn xs && xs.all fun p => (capPair D s1 s2 p).isSome then
       some (xs.filterMap (capPair D s1 s2)) else none
   | none => none
@@ -109,7 +109,7 @@ def innerTerms (R : InputRead) (L : Link) (D : List Data) (s1 s2 : LamSrc) (Ts :
   let H2 := Hs.map fun h => (h.x, h.l2)
   let X := Hs.map InnerLam.x
   match cutBy H1 c1, cutBy H2 c2 with
-  | some t1, some t2 => match pairsOf (.Lambda s1.ps t1) (.Lambda s2.ps t2), Hs.mapM (InnerLam.terms R L D s1 s2) with
+  | some t1, some t2 => match lamPairsOf (.Lambda s1.ps t1) (.Lambda s2.ps t2), Hs.mapM (InnerLam.terms R L D s1 s2) with
     | some xs, some tss =>
       let ys := xs.filter fun | .IdPair x y => !(x == y && X.contains x)
       if decide X.Nodup && cutOkB s1.ps H1 && cutOkB s2.ps H2 && pairsFn ys &&
@@ -144,7 +144,7 @@ def innerPairs (R : InputRead) (L : Link) (D : List Data) (Ns : List NamedSrc) (
       (sameBodies R (s1.facts R L Ts) s1.ps s1.b).flatMap fun c1 => c2s.filterMap fun c2 =>
         let ls := ((topLams 1000 c1).zip (topLams 1000 c2)).foldl (fun acc (l1, l2) =>
           if acc.any fun q => exprEq 1000 q.1 l1 && exprEq 1000 q.2 l2 then acc else acc ++ [(l1, l2)]) []
-        let ls := ls.filter fun (l1, l2) => match pairsOf l1 l2 with
+        let ls := ls.filter fun (l1, l2) => match lamPairsOf l1 l2 with
           | some xs => !xs.all fun p => (capPair D s1 s2 p).isSome
           | none => true
         if ls.isEmpty then none else

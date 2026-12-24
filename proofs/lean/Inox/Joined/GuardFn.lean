@@ -84,7 +84,7 @@ theorem dataRight_kf {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingW
   have hCl := link_clKinds L R
   kind_right (E := (L.sig R).eqSorts) (Q := (L.sig R).clSorts) hO hTW hrp (kindsF_link hkf)
     (dataTyF_link hrm) hDk (dataOnto_kf hO hTW hrp hdat hK hrm hfn hkf hU) hfn hK hEl.fo foA_spec
-    (fun _ _ hd _ => (kfOk_spec hkf hd).choose_spec.choose_spec.2.2.2.2.1) hEl.1
+    (fun _ _ hd _ => (kfOk_spec hkf hd).choose_spec.choose_spec.choose_spec.2.2.2.2.1) hEl.1
     (fun _ _ _ _ hks hs => keysFos_of_cl hCl.2.1 (hCl.2.2 _ _ _ _ hks hs))
     (fun _ _ _ h => (rightKf_spec h).2.2) n
 

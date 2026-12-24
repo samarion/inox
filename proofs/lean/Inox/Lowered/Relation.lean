@@ -922,13 +922,13 @@ def inlineArm (S : LSig) (chk chkB : (Id → Option (Expr × LK)) → Expr → E
 /-- Whether every constructor of the instance `s` that has the field `g` also has the field `f`
 (`LSig.shapes`): where a value of `s` has no field `f`, it has no field `g` either. -/
 def LSig.sibB (S : LSig) (s f g : Id) : Bool :=
-  match S.shapes s with
+  !S.quotf f && !S.quotf g && match S.shapes s with
   | some cs => cs.all fun (_, fns) => !fns.contains g || fns.contains f
   | none => false
 
 /-- Whether the constructors `C` of the instance `s` have the field `f` (`LSig.shapes`). -/
 def LSig.ctorFieldB (S : LSig) (s C f : Id) : Bool :=
-  match S.shapes s with
+  !S.quotf f && match S.shapes s with
   | some cs => cs.all fun (c, fns) => c != C || fns.contains f
   | none => false
 

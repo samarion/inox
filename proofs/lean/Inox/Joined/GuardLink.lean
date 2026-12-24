@@ -276,7 +276,7 @@ theorem LinkInsts.dataRight {ds : Insts} (h : LinkInsts L R ds) (hO : O.Sound) {
     (kind_onto (E := (L.sig R).eqSorts) hO hTW hrp hdat (kindsA_link hk) (dataTyA_link hrm)
       hfn hK hE foA_spec
       (fun s Us _ h => ⟨(ontoKd_spec h).2.2.2, (ontoKd_spec h).2.2.1⟩) hwrap)
-    hfn hK hE foA_spec (fun s Us hd _ => (kdOk_spec hk hd).choose_spec.choose_spec.2.2.2.2.1) hEl.1
+    hfn hK hE foA_spec (fun s Us hd _ => (kdOk_spec hk hd).choose_spec.choose_spec.choose_spec.2.2.2.2.1) hEl.1
     (fun c s tps ks hks hs => keysFos_of_el (hEl.2 _ _ _ _ hks hs))
     (fun s Us _ h => (rightKd_spec h).2.2) n).data s Us (rightKd_spec hd).2.1 hd
 

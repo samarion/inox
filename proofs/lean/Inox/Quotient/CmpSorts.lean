@@ -48,14 +48,19 @@ def cmpSorts (P : Program) : Bool → Id → Bool := (cmpDecls P).E
 /-- `cmpSorts` depend only on the constructors and the sorts of the program. -/
 theorem cmpSorts_congr {P P' : Program} (hc : ctors P = ctors P') (hs : sorts P = sorts P') :
     cmpSorts P = cmpSorts P' := by
-  cases P; cases P'
-  simp only [ctors, sorts] at hc hs
-  subst hc hs
-  have h : ∀ E b n S, cmpRound (.Program _ _ _ _ _ _) E b n S = cmpRound (.Program _ _ _ _ _ _) E b n S := by
+  have h1 : allCtors P = allCtors P' := by
+    cases P; cases P'
+    simp only [ctors, sorts] at hc hs
+    subst hc hs; rfl
+  have h2 : sort_equality P = sort_equality P' := by
+    cases P; cases P'
+    simp only [ctors, sorts] at hc hs
+    subst hc hs; rfl
+  have h : ∀ E b n S, cmpRound P E b n S = cmpRound P' E b n S := by
     intro E b n
     induction n with
     | zero => intro S; rfl
-    | succ n ih => intro S; simp only [cmpRound]; rw [ih]; rfl
-  simp only [cmpSorts, cmpDecls, sortNames, sorts, h]
+    | succ n ih => intro S; simp only [cmpRound, h1, h2, hc, ih]
+  simp only [cmpSorts, cmpDecls, sortNames, hs, h]
 
 end Inox.Quotient

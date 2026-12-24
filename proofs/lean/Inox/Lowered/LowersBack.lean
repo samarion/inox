@@ -1340,7 +1340,7 @@ def AsBack (G : Graph) (O : Oracle) (Ps P : Program) (S : LSig) (C : Codes)
       TyOk O Θ env → Al.as env' p' = some true → (asmC noGraph O Ps).as env p = some true
 
 /-- Where the field `f` of `y` runs out of fuel, so does `y`, and so does any field of it. -/
-theorem feval_select_oof {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env : Env}
+theorem feval_select_oof {A : Asm} {G : Graph} [G.Reads] {O : Oracle} {P : Program} {fuel : Int} {env : Env}
     {y : Expr} {f g : Id} (h : fevalA A G O P fuel env (.ADTSelector y f) = .OutOfFuel) :
     fevalA A G O P fuel env (.ADTSelector y g) = .OutOfFuel := by
   cases hv : fevalA A G O P fuel env y with
@@ -1375,7 +1375,7 @@ theorem feval_or2_oof {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel : I
 
 /-- The disjunction of the test that `y` is not of `C` and of a let of the field `f` of `y` runs
 out of fuel only where the one with the let inlined does. -/
-theorem feval_orGuardLet_oof {A : Asm} {G : Graph} {O : Oracle} {P : Program}
+theorem feval_orGuardLet_oof {A : Asm} {G : Graph} [G.Reads] {O : Oracle} {P : Program}
     (hA : Inox.FLocal.ALocal A) {fuel : Int} {env : Env} {y b b' : Expr} {x C f : Id} {m : Nat}
     (hs : Inox.Simplified.substL x (.ADTSelector y f) m b = some b')
     (h : fevalA A G O P fuel env (.Or [.Not (.IsConstructor y C), .Let x (.ADTSelector y f) b]) =

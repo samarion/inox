@@ -254,12 +254,12 @@ theorem selfs_refl (hO : O.Sound) (hTW : O.TypingWF R.program) {E : Bool → Id 
   obtain ⟨-, -, -, hP⟩ := R.selfs_spec hx
   have hc := hsf x hx T hT
   have hv' := Inox.Quotient.hasE_of_type hTW hO _ v (Nat.lt_succ_self _) _ (.Env [] bs) _ (Nat.lt_succ_self _) hv
-  simp only [env_types, Inox.CheckEquiv.resolveT_nil] at hv'
+  simp only [env_types, Inox.QEquiv.resolveT_nil] at hv'
   obtain ⟨m, hm⟩ := Inox.Quotient.veq_refl hO hA.laws.bool (Inox.Quotient.hasS_of_hasE hS hO hA.laws.bool
     (fun f tps y hy => by
       obtain ⟨-, c, -, -, -, hc, -⟩ := id hy
-      exact hA.boolRep hc (by simp [hP c f hc]) hy) hv' hc)
-  have h1 := hm (max m n) (Int.le_max_left _ _)
+      exact hA.boolRep hc (by rw [hP c f hc]; decide) hy) hv' hc)
+  have h1 : O.value_eq R.program (max m n) v v = .Ok true := hm (max m n) (Int.le_max_left _ _)
   have h2 := (Inox.Bridge.value_eq_mono_all hO (Int.le_max_right m n) v v).ok hs
   rw [h1] at h2
   cases h2; rfl

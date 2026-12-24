@@ -100,6 +100,14 @@ asked is not proved.
   read gets no theorem; `inox-solution` says what is not read. So does a certificate outside the fragment of `sourceCheck`
   (functions of `Unit`, the constant arrays that Logos reads as declared
   symbols).
+- **The hypothesis on quotients.** Of an input with quotients, sorts whose
+  values are compared by an equivalence that the program gives, `certify_sound`
+  takes what the solver assumes of them (`InputRead.QuotientsAssumed`): that the
+  equivalences are ones and that no function or constraint tells the members of a
+  class apart. Inox doesn't check it, and Stainless proves it of its quotient
+  classes with their laws. An input without quotients satisfies it. Next to
+  quotients, the theorem concludes about the function values that don't tell the
+  members of a class apart (`InputRead.CongruentValues`).
 - **Comparisons of functions under intensional equality.** The semantics
   compares functions extensionally, or not at all. An input that compares values
   with functions where `function-equality` is `intensional`, that compares
