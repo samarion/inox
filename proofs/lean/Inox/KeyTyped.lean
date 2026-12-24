@@ -141,9 +141,9 @@ end
 (`KeysK`): the types of the elements are of their kinds, and the constructors of `S` have fields of the
 kinds of the fields of the program, at the types of the kinds of their sorts. -/
 structure KeysTyped (ss : List ADTSort) (cs : List Constructor) (T0 : Nat → Ty) (S : Sig)
-    (ar : Id → Option Nat) : Prop where
-  keys : KeysK S ar S.foElem
-  elems : ∀ i, S.foElem i = true → foK (S.elemKind i) = true →
+    (ar : Id → Option Nat) (kf : Nat → Bool) : Prop where
+  keys : KeysK S ar kf
+  elems : ∀ i, kf i = true → foK (S.elemKind i) = true →
     KTyF ar S.paramKind (fun i => erase (T0 i)) (S.elemKind i) (erase (T0 i))
   ctors : ∀ c s fs, S.ctors c = some (s, fs) → ∀ (ts : List Ty) n tparams inv,
     lookup_sort ss s = .Ok (.Sort n tparams inv none) → ar s = some ts.length →
@@ -161,7 +161,7 @@ structure KeysTyped (ss : List ADTSort) (cs : List Constructor) (T0 : Nat → Ty
 section
 variable {O : Oracle} {P : Program} {N : Names} {R : Nat → Value → Value → Prop}
   {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {S : Sig} {ar : Id → Option Nat}
-  {ss : List ADTSort} {cs : List Constructor} (hK : KeysTyped ss cs T0 S ar)
+  {ss : List ADTSort} {cs : List Constructor} {kf : Nat → Bool} (hK : KeysTyped ss cs T0 S ar kf)
   (hR : ∀ i v v', R i v v' → ∀ j m, count_upto ss cs j 1 (erase (T0 i)) = some m →
     ValueCount.Typed ss cs (erase (T0 i)) v)
 include hK hR
@@ -239,10 +239,10 @@ theorem rel_typed {k : Kind} {v v' : Value} (h : Rel O P N R E T0 S k v v') :
       rename_i kk kv t1 t2
       simp only [erase, Ty.MapType.injEq] at he
       obtain ⟨⟨_, h1m⟩, ⟨_, h2m⟩⟩ := count_map hm
-      have hE : ∀ i T, (T = T0 i ∧ S.foElem i = true) → foK (S.elemKind i) = true →
+      have hE : ∀ i T, (T = T0 i ∧ kf i = true) → foK (S.elemKind i) = true →
           KTyF ar S.paramKind (fun i => erase (T0 i)) (S.elemKind i) (erase T) :=
         fun i T ⟨h, hf⟩ hk => h ▸ hK.elems i hf hk
-      have hE' : ∀ i T, (T = T0 i ∧ S.foElem i = true) → erase T = erase (T0 i) :=
+      have hE' : ∀ i T, (T = T0 i ∧ kf i = true) → erase T = erase (T0 i) :=
         fun _ _ ⟨h, _⟩ => h ▸ rfl
       have hkt := KTy.fo hE hE' ((hK.keys _ _ _).1 hkk) (KTyF.foK h1)
       refine .map (fun c => ?_) (fun x y hx => ?_) (fun x y hx => ?_) (ihd h2 he.2 h2m)

@@ -623,7 +623,8 @@ quantifiers may range over is then determined. -/
 theorem base_exists_fixed (hO : O.Sound) (hT : O.Answered) (hN : N.Distinct) (hP : HasBags N P)
     (hS : HasSort N inv bi P) (hW : HasWrap N eq P) (hot : OnlyTrees N P) (how : OnlyWrap N P)
     (hQ : HasEquals N eq b1 b2 P) (h12 : b1 ≠ b2) (hCK : CountsKept N Ps P) (hSo : S.Ok)
-    (hC : Inox.CallPred.Same S.calls Ps P) {κ : Nat → Kind} {ar : Id → Option Nat} (hKB : KeysBase Ps T0 S κ ar)
+    (hC : Inox.CallPred.Same S.calls Ps P) {κ : Nat → Kind} {ar : Id → Option Nat} {kf : Nat → Bool}
+    (hKB : KeysBase Ps T0 S κ ar kf)
     (hqF : ∀ s, S.eqs s ≠ none → Fo S (.adt s))
     (hqs : ∀ n, QuotEqs O Ps P S (Rel O P N (stage O Ps P N T0 S κ n) (fun _ => veq O Ps) T0 S))
     (cS : ∀ c s fs, S.ctors c = some (s, fs) → CtorIn S.invs c s fs Ps S.eqs)
@@ -782,7 +783,8 @@ equality are as `base_exists_fixed` assumes them. -/
 theorem base_exists (hO : O.Sound) (hT : O.Answered) (hN : N.Distinct) (hP : HasBags N P)
     (hS : HasSort N inv bi P) (hW : HasWrap N eq P) (hot : OnlyTrees N P) (how : OnlyWrap N P)
     (hQ : HasEquals N eq b1 b2 P) (h12 : b1 ≠ b2) (hCK : CountsKept N Ps P) (hSo : S.Ok)
-    (hC : Inox.CallPred.Same S.calls Ps P) {κ : Nat → Kind} {ar : Id → Option Nat} (hKB : KeysBase Ps T0 S κ ar)
+    (hC : Inox.CallPred.Same S.calls Ps P) {κ : Nat → Kind} {ar : Id → Option Nat} {kf : Nat → Bool}
+    (hKB : KeysBase Ps T0 S κ ar kf)
     (hqF : ∀ s, S.eqs s ≠ none → Fo S (.adt s))
     (hqs : ∀ n, QuotEqs O Ps P S (Rel O P N (stage O Ps P N T0 S κ n) (fun _ => veq O Ps) T0 S))
     (cS : ∀ c s fs, S.ctors c = some (s, fs) → CtorIn S.invs c s fs Ps S.eqs)
