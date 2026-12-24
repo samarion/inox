@@ -1168,7 +1168,9 @@ structure Fit (N : Names) (S : Sig) (Te : Nat → Ty → Prop) (K : EncCfg) (cs 
   call : ∀ g tps nm itps ts u, K.callOk g tps = true → find_instance gt g (erase_all (subst_types sub tps)) =
       some (.Instance nm itps ts u) →
     (∃ is, S.funs g is = some (kindsOf K ts, kindOf K u) ∧ ElemTys Te is tps ∧ S.total g is = true) ∨
-    (S.funsAt g tps = some (kindsOf K ts, kindOf K u) ∧ S.totalAt g tps = true)
+    (S.funsAt g tps = some (kindsOf K ts, kindOf K u) ∧ S.totalAt g tps = true) ∨
+    (∃ is, S.funs g is = some (kindsOf K ts, kindOf K u) ∧ S.erased g = true ∧
+      ElemTys Te is (erase_all tps) ∧ NoFn S (kindOf K u) ∧ S.total g is = true)
   /-- The calls of uninterpreted functions that the encoder takes, as `call`. -/
   ucall : ∀ f tps nm itps ts u, K.ucallOk f tps = true → find_interp gt f (erase_all (subst_types sub tps)) =
       some (.Interp nm itps ts u) →

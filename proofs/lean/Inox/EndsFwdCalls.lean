@@ -583,6 +583,25 @@ theorem callPoly {u : Bool} {f : Id} {is : List Nat} {tps : List Ty} {ks : List 
     exact (sa.1 hvs).mono fun f' h' => by simp only [fevalA, h']
   · cases hst
 
+/-- `callPoly`, also at type arguments whose erasures are of elements, for a function of
+`Sig.erased`. -/
+theorem callPolyE {u : Bool} {f : Id} {is : List Nat} {tps : List Ty} {ks : List Kind} {k : Kind}
+    {es es' : List Expr} (hf : S.funs f is = some (ks, k))
+    (hts : ElemTys Te is tps ∨ S.erased f = true ∧ ElemTys Te is (erase_all tps) ∧ NoFn S k)
+    (hnb : noBags N tps = true) (hcl : S.total f is = true)
+    (ha : Encodes N S Te true Γ (.Tuple es) (.Tuple es') (.tuple ks) u)
+    (iha : StuckAt O Ps P N R E T0 S A A' n Te Γ (.Tuple es) (.Tuple es')) :
+    StuckAt O Ps P N R E T0 S A A' n Te Γ (.FunctionInvocation f tps es)
+      (.FunctionInvocation f (encTys N tps) es') := by
+  rcases hts with hts | ⟨he, hts, -⟩
+  · exact C.callPoly hf hts hnb hcl ha iha
+  intro env env' hE fuel hfn hst
+  obtain ⟨-, -, -, hC⟩ := C.base.erasedFns f he
+  have h1 := ((hC A).1.eval fuel env tps es).1.stuck hst
+  have h2 := C.callPoly hf hts (noBags_erase N tps hnb) hcl ha iha env env' hE fuel hfn h1
+  rw [← erase_all_enc] at h2
+  exact h2.mono fun f' h' => ((hC A').2.eval f' env' (encTys N tps) es').2.stuck h'
+
 theorem callAt {f : Id} {tps : List Ty} {ks : List Kind} {k : Kind} {es es' : List Expr}
     (hf : S.funsAt f tps = some (ks, k))
     (ha : Encodes N S Te true Γ (.Tuple es) (.Tuple es') (.tuple ks) false)
