@@ -897,11 +897,22 @@ theorem sorts_of_params : ∀ (xs : List Id) (ss : List Sexp),
   | _ :: _, [] => rfl
   | x :: xs, s :: ss => by simp [sorts_of_params xs ss]
 
+/-- The kind of a sort as `funsOf` reads it, where it leaves out the functions of sorts without a kind. -/
+def kindRead (c : Ctx) (s : Sexp) : Option Encoded.Kind :=
+  (kindOfSort c 100 s).toOption <|> match s with
+    | .expr [.atom "Bag", _] | .expr [.atom "Set", _] =>
+      if false = true then some Encoded.Kind.prim else none
+    | _ => none
+
+theorem kindRead_eq (c : Ctx) (s : Sexp) : kindRead c s = (kindOfSort c 100 s).toOption := by
+  unfold kindRead
+  split <;> simp
+
 theorem kinds_of_params (c : Ctx) : ∀ (xs : List Id) (ss : List Sexp) (ks : List Encoded.Kind),
     xs.length = ss.length → ss.mapM (fun s => (kindOfSort c 100 s).toOption) = some ks →
     ((xs.zip ss).map fun q => Sexp.expr [.atom q.1, q.2]).mapM
       (fun
-        | .expr [.atom p, sort] => (kindOfSort c 100 sort).toOption.map fun k => (p, k)
+        | .expr [.atom p, sort] => (kindRead c sort).map fun k => (p, k)
         | _ => none) = some (xs.zip ks) ∧ ks.length = ss.length
   | [], [], ks, _, h => by
     simp at h
@@ -917,7 +928,7 @@ theorem kinds_of_params (c : Ctx) : ∀ (xs : List Id) (ss : List Sexp) (ks : Li
     have ih := kinds_of_params c xs ss ks' (by simpa using hl) hks
     refine ⟨?_, by simp only [List.length_cons, ih.2]⟩
     rw [List.zip_cons_cons, List.map_cons, List.mapM_cons, ih.1]
-    simp [hk]
+    simp [kindRead_eq, hk]
 
 theorem zip_snd : ∀ (xs : List Id) (ks : List Encoded.Kind), xs.length = ks.length →
     (xs.zip ks).map (·.2) = ks ∧ (xs.zip ks).map (·.1) = xs
@@ -968,19 +979,21 @@ theorem funsOf_print (N : Names) (t : Table) (ints : Bool) (top : String) (sever
     exact this _ _ hl
   have hdef : (kw == "define-fun" || kw == "define-fun-rec") = true := by
     rcases hkw with rfl | rfl <;> rfl
+  replace hk : kindRead (defCtx t ints top tps ps sorts) rs = some k := by
+    rw [kindRead_eq, hk]; rfl
   match tps, htps, hks, hk, hkinds with
   | [], _, _, hk, hkinds =>
     refine ⟨_, by simp [printDefine, hsorted, hr, hb]; rfl, ?_⟩
     simp only [funsOf, List.filterMap_cons, List.filterMap_nil, hdef, ite_true]
-    simp only [defCtx, defElem] at hkinds hk ⊢
+    simp only [defCtx, defElem, kindRead] at hkinds hk ⊢
     erw [hss, hkinds, hk, hsorts]
-    simp [Except.toOption, hn, hz.1, hz.2]
+    simp [hn, hz.1, hz.2]
   | [a], _, _, hk, hkinds =>
     refine ⟨_, by simp [printDefine, hsorted, hr, hb]; rfl, ?_⟩
     simp only [funsOf, List.filterMap_cons, List.filterMap_nil, hdef, ite_true]
-    simp only [defCtx, defElem] at hkinds hk ⊢
+    simp only [defCtx, defElem, kindRead] at hkinds hk ⊢
     erw [hss, hkinds, hk, hsorts]
-    simp [Except.toOption, hn, hz.1, hz.2]
+    simp [hn, hz.1, hz.2]
   | a :: a' :: as, htps, _, hk, hkinds =>
     have hsev : several = true := by
       rcases htps with h | h
@@ -988,10 +1001,10 @@ theorem funsOf_print (N : Names) (t : Table) (ints : Bool) (top : String) (sever
       · exact h
     refine ⟨_, by simp [printDefine, hsorted, hr, hb]; rfl, ?_⟩
     simp only [funsOf, List.filterMap_cons, List.filterMap_nil, hdef, hsev, Bool.true_and, ite_true]
-    simp only [defCtx, defElem] at hkinds hk ⊢
+    simp only [defCtx, defElem, kindRead] at hkinds hk ⊢
     simp only [List.filterMap_map, Function.comp_def, Prod.eta, List.filterMap_some]
     erw [hkinds, hk, hsorts]
-    simp [Except.toOption, hn, hz.1, hz.2]
+    simp [hn, hz.1, hz.2]
 
 /-! ## The declarations of datatypes -/
 
