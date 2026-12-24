@@ -5336,7 +5336,8 @@ def encodedInput (certificate : Sexp) : Sexp :=
     let sdefs := sectionOf certificate "source-definitions"
     let ssyms := (sectionOf certificate "source-symbols").filter fun
       | .expr (_ :: .atom k :: _) =>
-        k == "sort" || k == "constructor" || k == "selector" || k == "function" || k == "tester"
+        k == "sort" || k == "constructor" || k == "selector" || k == "function" || k == "tester" ||
+          k == "uninterpreted"
       | _ => false
     -- the bodies of the functions as the encoders make them, before their simplifications
     let bodies : List (String × Sexp) := (sectionOf certificate "input").filterMap fun

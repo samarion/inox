@@ -551,22 +551,31 @@ or whose functions take functions (`exactFns`), where the oracle of the encoded 
 - types of functions with refinements that mention type parameters, in the functions of the input that have some;
 - sorts with an equality of their own that have type parameters or function fields;
 - merges of maps whose keys or values aren't primitive values, type parameters or plain first-order
-  types (`mergeKeyTy` in [`BagInput/MergeTyped.lean`](../Inox/BagInput/MergeTyped.lean): tuples, sets
-  and maps of these, and datatypes, with or without type parameters, of sorts without an invariant or
-  an equality of their own whose fields are of these, `PlainTy.plainTy` and `FoTy`). What merges ask of
-  keys is a typing that Inox decides and an equivalence that the equality of the semantics decides
-  (`KeyEq`), and of values a typing that Inox decides and an equality that holds of each value and
-  itself (`ValEq`); the instances are `keyEq_key`, `keyEq_plain`, `valEq_key` and `valEq_plain`. Keys
-  can't be bags or hold functions, as the type of a merge asks first-order keys (`fo_type`). Values
-  that hold functions aren't covered: the predicate of the type of the merge compares the values with
-  `==`, which is stuck at closures, and the typing of a function type consults that of its arguments
-  where it fails, which is determined only where it is structural (`fixed_plain`). Bags are values of
-  the encoder's sort in the encoded input, which has an invariant and an equality of its own, so maps
-  of bags aren't covered either, nor are datatypes with invariants, whose typing evaluates them;
-- in total programs, merges whose keys aren't integers, Booleans, reals, strings, bit vectors or type
-  parameters, or whose values aren't primitive values or type parameters (`mergeTcvOk`): closures check
-  their arguments as `TCV` types them, which keeps the keys of sets and maps distinct only where they
-  are such values (`eq_prim`);
+  types, which no certificate has (`mergeKeyTy` in
+  [`BagInput/MergeTyped.lean`](../Inox/BagInput/MergeTyped.lean): tuples, sets and maps of these,
+  and datatypes, with or without type parameters, of sorts without an invariant or an equality of
+  their own whose fields are of these, `PlainTy.plainTy` and `FoTy`). What merges ask of keys is a
+  typing that Inox decides and an equivalence that the equality of the semantics decides (`KeyEq`),
+  and of values a typing that Inox decides and an equality that holds of each value and itself
+  (`ValEq`); the instances are `keyEq_key`, `keyEq_plain`, `valEq_key` and `valEq_plain`. In total
+  programs, where the results of the merge are checked at the arguments that closures check (`TCV`),
+  Inox types those keys and values (`keyOk_of_tcv`, `plainOk_of_tcv`), and `TCV` keeps the keys of
+  sets and maps distinct as the semantics compares them (`setOkE_of_tcv`, `mapOkE_of_tcv`), so these
+  merges are covered there too (`mergeInterp_refined`). Keys can't be bags or hold functions, as the
+  type of a merge asks first-order keys (`fo_type`). The other keys and values can't reach a
+  certificate: the typing of a map whose keys or values have a typing of their own to check (values
+  that hold functions or bags, which are values of the encoder's sort with an invariant in the
+  encoded input, values of sorts with invariants, and sets) unrolls into a map whose default is a
+  fresh variable, which Inox's target for cvc5 can't encode (`Cannot encode map with non-constant
+  default value`), so cvc5 answers `unknown` on these inputs, with merges or without. The samples of
+  `bag-elements/map-merges` on the branch `scratch-bag-element-samples` show it, next to bags and in
+  total programs;
+- in total programs, merges whose keys aren't primitive values or type parameters: the type of the
+  function of merges at its type arguments (`tyAt`) leaves the bound variable of its predicate at the
+  type parameter of the declaration, which `mergeBinderTy` takes only where quantifiers skip stuck
+  instances, that is in partial programs. The encoded input of the total samples of
+  `bag-elements/map-merges` isn't read either (a definition of the input is not that of a function or
+  a datatype that is read);
 - in the check of the functions of the input (`interpsTypedCheck` with `mergeWide`), the types of keys
   and values of merges other than primitive types and type parameters are also their own encodings,
   mention no bag, and their sorts have the arities of the signature, so that the merge relates to itself
@@ -578,7 +587,8 @@ or whose functions take functions (`exactFns`), where the oracle of the encoded 
   arguments (`fit_of_poly`). Merges of the constraints at type parameters of the input are evaluated
   without type bindings, so they would be covered by a relation that knows the environment binds none of
   their type parameters; merges in bodies of functions with type parameters would need the type
-  arguments the functions are called at (`CSig.funsAt`, which the checks ask to be empty);
+  arguments the functions are called at (`CSig.funsAt`, which the checks ask to be empty). Both reach
+  certificates next to bags (`p_decl` and `p_fun` of `bag-elements/map-merges`);
 - contracts of functions whose parameters are of types with functions, and, where `bagsWhy` reads
   them (`contractsCheck`), whose results are of types with bags or functions (the encoded input drops
   these contracts; see below);
