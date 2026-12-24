@@ -715,7 +715,7 @@ theorem appCheckL_spec {R : InputRead} {r : TermSteps} {L : Link} {x g : Id}
       (∀ e ∈ r.equations, (sigOf e).name ≠ g) ∧
       (∀ p ∈ L.φ, p.2 ≠ g) ∧
       (∀ s ∈ freeSigs r, s.name = g → L.na.contains g = false) ∧
-      (L.na.contains g = false →
+      (L.na.contains g = false → L.quots = none →
         (L.plainSorts R).all (plainSort R.ctors R.sorts (L.plainSorts R) (L.ins R)) = true ∧
         ArgsL L R Ts ∧
         (foDatas (dataOf r)).all (foData (dataOf r) (foDatas (dataOf r))) = true ∧
@@ -731,9 +731,16 @@ theorem appCheckL_spec {R : InputRead} {r : TermSteps} {L : Link} {x g : Id}
   have hn : L.na.contains g = false := by simpa using hn
   split at h
   · obtain ⟨Ts, U, h1, h2, h3, h4, h5, h6, h7, -, -, -, hr⟩ := appCheckT_spec h
-    exact ⟨Ts, U, h1, h2, h5, h6, fun _ _ _ => hn, fun _ => ⟨h3, h4, h7, fun _ => hr⟩⟩
+    exact ⟨Ts, U, h1, h2, h5, h6, fun _ _ _ => hn, fun _ _ => ⟨h3, h4, h7, fun _ => hr⟩⟩
+  rcases Bool.or_eq_true_iff.mp h with h | h
+  swap
+  · simp only [Bool.and_eq_true, Option.isSome_iff_exists] at h
+    obtain ⟨⟨Q, hQ⟩, h⟩ := h
+    obtain ⟨Ts, U, h1, h2, h5, h6, hsR, -⟩ := appCheckN_spec h
+    exact ⟨Ts, U, h1, h2, h5, h6, fun s hs he => absurd he (hsR s (List.mem_append_right _ hs)),
+      fun _ h0 => by rw [hQ] at h0; cases h0⟩
   · obtain ⟨Ts, U, h1, h2, h3, h4, h5, h6, h7, hs⟩ := appCheck_spec h
-    refine ⟨Ts, U, h1, h2, h5, h6, fun _ _ _ => hn, fun _ => ⟨h3, h4, h7, fun h0 => ?_⟩⟩
+    refine ⟨Ts, U, h1, h2, h5, h6, fun _ _ _ => hn, fun _ _ => ⟨h3, h4, h7, fun h0 => ?_⟩⟩
     rcases hs with ⟨s, -, -, hr, -⟩ | ⟨-, -, hUU⟩
     · exact .inr ⟨_, hr h0⟩
     · exact .inr ⟨_, hUU⟩
@@ -749,7 +756,10 @@ theorem appCheckL_res {R : InputRead} {r : TermSteps} {L : Link} {x g g0 : Id}
   split at h
   · obtain ⟨-, -, -, -, -, -, -, -, -, -, hrc', -⟩ := appCheckT_spec h
     rw [hrc] at hrc'; cases hrc'
-  · exact h
+  · rcases Bool.or_eq_true_iff.mp h with h | h
+    · exact h
+    · obtain ⟨-, -, -, -, -, -, -, hrc'⟩ := appCheckN_spec (Bool.and_eq_true_iff.mp h).2
+      rw [hrc] at hrc'; cases hrc'
 
 /-- `appCheckL` of a function of the query is `appCheck`. -/
 theorem appCheckL_plain {R : InputRead} {r : TermSteps} {L : Link} {x g : Id}
@@ -762,7 +772,10 @@ theorem appCheckL_plain {R : InputRead} {r : TermSteps} {L : Link} {x g : Id}
   split at h
   · obtain ⟨-, -, -, -, -, -, -, -, -, hsR, -⟩ := appCheckT_spec h
     exact absurd hn (hsR s (List.mem_append_right _ hs))
-  · exact h
+  · rcases Bool.or_eq_true_iff.mp h with h | h
+    · exact h
+    · obtain ⟨-, -, -, -, -, -, hsR, -⟩ := appCheckN_spec (Bool.and_eq_true_iff.mp h).2
+      exact absurd hn (hsR s (List.mem_append_right _ hs))
 
 /-- `Link.na` has no function that `rappCheck` accepts. -/
 theorem rappCheck_na {R : InputRead} {r : TermSteps} {L : Link} {x g : Id}
@@ -1536,7 +1549,7 @@ theorem restyp_graph {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted 
     (hgt : ∀ p ∈ L.gt, gtCheck R r L p = true)
     (hψ : ∀ p ∈ L.ψ, appCheckL R r L p.1 p.2 = true)
     (hυ : unintsCheck R r L = true)
-    (htys : ∀ t ∈ L.tys, tysCheck R r L t = true) {f c g t : Id} (hu : L.υ.lookup f = some c)
+    (htys : ∀ t ∈ L.tys, tysCheck R r L t = true) (hnq : L.quots = none) {f c g t : Id} (hu : L.υ.lookup f = some c)
     (hg : L.ψ.lookup f = some g)
     (ht : L.restypOf R f t = true) {ks : List LK} {k : LK}
     (hk : (L.sig R).apps g = some (ks, k)) {vs : List Value}
@@ -1557,7 +1570,7 @@ theorem restyp_graph {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted 
       obtain ⟨hna, hk⟩ := sig_apps_inv hk
       obtain ⟨Ts0, U0, hxT, hgT, -, -, -, hL⟩ :=
         appCheckL_spec (hψ _ (Inox.Lowered.mem_of_lookup hg))
-      obtain ⟨hS, hArgs, -⟩ := hL hna
+      obtain ⟨hS, hArgs, -⟩ := hL hna hnq
       rw [unint_xTy hυ hu hfd] at hxT
       have hT0 : Ts0 = erase_all Ts := by
         cases T <;> simp only [unintSigTys, reduceCtorEq, Option.some.injEq, Prod.mk.injEq] at hst

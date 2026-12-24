@@ -37,7 +37,7 @@ variable {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals} {E : Id →
 theorem no_holds (hB : BaseOk T E D) {k : LK} {v : Value} (h : Has T Cd k v) :
     repKind E k = true → ∀ f, ¬ Inox.Quotient.Holds v f := by
   induction h with
-  | int | bool | real _ | str _ | bv _ | char _ | sbv _ => exact fun _ _ h => by cases h
+  | int | bool | real _ | str _ | bv _ | char _ | sbv _ | wrap _ => exact fun _ _ h => by cases h
   | tupleNil => exact fun _ f h => by cases h with | tuple h => cases h
   | tupleCons _ _ ih ihs =>
     intro hk f hf

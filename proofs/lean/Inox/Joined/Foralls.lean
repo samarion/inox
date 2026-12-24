@@ -3309,6 +3309,46 @@ bit-vector, whose context entry isn't a variable. -/
 def paramsFresh (ps' : List Id) (ks : List LK) (x' : Id) : Bool :=
   ks.all (fun k => !(k matches .sbv _)) && !ps'.contains x'
 
+/-- The expression `e`, a lowering, with the types `h` gives for those of the elements of its finite sets and of
+the keys and values of its finite maps, `n` deep: the lowering keeps the types of datatypes of the input. -/
+def retypeE (h : Ty → Ty) : Nat → Expr → Expr
+  | 0, e => e
+  | n + 1, e =>
+    let r := retypeE h n
+    match e with
+    | .FiniteSet es T => .FiniteSet (es.map r) (h T)
+    | .FiniteMap ps d K V => .FiniteMap (ps.map fun | .ExprPair a b => .ExprPair (r a) (r b)) (r d) (h K) (h V)
+    | .IsConstructor a c => .IsConstructor (r a) c
+    | .ADT c tps es => .ADT c tps (es.map r)
+    | .ADTSelector a f => .ADTSelector (r a) f
+    | .FunctionInvocation f tps es => .FunctionInvocation f tps (es.map r)
+    | .Tuple es => .Tuple (es.map r)
+    | .TupleSelect a i => .TupleSelect (r a) i
+    | .Assume a b => .Assume (r a) (r b)
+    | .IfExpr c a b => .IfExpr (r c) (r a) (r b)
+    | .Let x a b => .Let x (r a) (r b)
+    | .Not a => .Not (r a)
+    | .And es => .And (es.map r)
+    | .Or es => .Or (es.map r)
+    | .Implies a b => .Implies (r a) (r b)
+    | .Equals a b => .Equals (r a) (r b)
+    | .Plus a b => .Plus (r a) (r b)
+    | .Minus a b => .Minus (r a) (r b)
+    | .Times a b => .Times (r a) (r b)
+    | .LessThan a b => .LessThan (r a) (r b)
+    | .GreaterThan a b => .GreaterThan (r a) (r b)
+    | .LessEquals a b => .LessEquals (r a) (r b)
+    | .GreaterEquals a b => .GreaterEquals (r a) (r b)
+    | .SetAdd a b => .SetAdd (r a) (r b)
+    | .ElementOfSet a b => .ElementOfSet (r a) (r b)
+    | .SubsetOf a b => .SubsetOf (r a) (r b)
+    | .SetUnion a b => .SetUnion (r a) (r b)
+    | .SetIntersection a b => .SetIntersection (r a) (r b)
+    | .SetDifference a b => .SetDifference (r a) (r b)
+    | .MapApply a b => .MapApply (r a) (r b)
+    | .MapUpdated m a b => .MapUpdated (r m) (r a) (r b)
+    | e => e
+
 /-- The body of the function of the program of Logos that the function `s` of the query, which
 no equation defines, is: the body of `freeBodyRen` where the body of the function of the input is
 lowered to it, and otherwise the lowering of that body (`lower`), with its lets inlined and its
@@ -3350,8 +3390,9 @@ def freeBody (R : InputRead) (L : Link) (s : Sig) : Option Expr :=
               pure (.Let y' a' c')
             else none
           | _, _ => none
-        let low : Option Expr := lowLet <|> lowAt b <|>
-          (if S.isPartial then none else lowAt (peelResultRefs b))
+        let low : Option Expr := (lowLet <|> lowAt b <|>
+          (if S.isPartial then none else lowAt (peelResultRefs b))).map
+            (retypeE (lowTy L.τs L.μ) 1000)
         match freeBodyRen R L0 s with
         | some b' =>
           let ok := match k with
@@ -3658,15 +3699,17 @@ def funCheck (S : LSig) (R : InputRead) (P : List FunDef) (f : Id) (o : Option (
           b' k (paramsFresh ps' ks) ||
         -- next to quotients, the simplified body where it only rearranges the body, also with the
         -- calls of functions that the query has no function for as their bodies, but for those that
-        -- read representations (`selFn`), which the graph of the input answers
+        -- read representations (`selFn`), which the graph of the input answers, and without the
+        -- lets of the variables that these calls are given
         S.hasQuots && (
           let b1 := bodySimp R.funs R.ctors R.sorts S.isPartial ⟨S.kinds, S.dtargs⟩ R.simps ps ks b
-          SameBody.sameBody ps b b1 && (!Inox.FMono.propForm b || Inox.FMono.propForm b1) &&
-            (funBodyCheck (S.scope o tp) (paramsCtx ps ps' ks) b1 b' k (paramsFresh ps' ks) ||
-              !Inox.FMono.propForm b && funBodyCheck (S.scope o tp) (paramsCtx ps ps' ks)
-                (inlBody R.funs R.ctors R.sorts
-                  (fun h => (S.funs h none).isSome || (S.gfuns h).isSome || selFn R.funs h) ps b1)
-                b' k (paramsFresh ps' ks))))
+          SameBody.sameBody ps b b1 &&
+            (funBodyCheck (S.scope o tp) (paramsCtx ps ps' ks) b1 b' k (paramsFresh ps' ks) || (
+              let b2 := inlBody R.funs R.ctors R.sorts
+                (fun h => (S.funs h none).isSome || (S.gfuns h).isSome || selFn R.funs h) ps b1
+              funBodyCheck (S.scope o tp) (paramsCtx ps ps' ks) b2 b' k (paramsFresh ps' ks) ||
+                funBodyCheck (S.scope o tp) (paramsCtx ps ps' ks) (SameBody.norm 1000 ps b2) b' k
+                  (paramsFresh ps' ks)))))
   | _, _ => false
 
 theorem funCheck_sound {O : Oracle} {Gs : Graph} (hO : O.Sound) {S : LSig} {R : InputRead} {P : List FunDef}
@@ -3684,7 +3727,7 @@ theorem funCheck_sound {O : Oracle} {Gs : Graph} (hO : O.Sound) {S : LSig} {R : 
   · next f0 tp ps _ _ b g1 tp' ps' _ _ b' hb hb' =>
     simp only [Bool.and_eq_true, beq_iff_eq, List.isEmpty_iff, decide_eq_true_eq,
       Bool.or_eq_true] at h
-    obtain ⟨⟨⟨⟨⟨⟨rfl, rfl⟩, rfl⟩, hnd⟩, hl1⟩, hl2⟩, ((hl | ⟨hq, hl | hl⟩) | ⟨hq, hl⟩) | ⟨-, ⟨hs, -⟩, hl | ⟨-, hl⟩⟩⟩ := h
+    obtain ⟨⟨⟨⟨⟨⟨rfl, rfl⟩, rfl⟩, hnd⟩, hl1⟩, hl2⟩, ((hl | ⟨hq, hl | hl⟩) | ⟨hq, hl⟩) | ⟨-, hs, hl | hl | hl⟩⟩ := h
     · exact ⟨tp, ps, ps', b, b, b', ⟨_, _, hb⟩, ⟨_, _, hb'⟩, hnd, hl1, hl2, .refl,
         funBodyCheck_sound hl (paramsCtx_fresh _ _ _)⟩
     · cases hQ (by simpa using hq)
@@ -3705,6 +3748,11 @@ theorem funCheck_sound {O : Oracle} {Gs : Graph} (hO : O.Sound) {S : LSig} {R : 
         inlBody_to hO ⟨_, _, _, rfl⟩ _
           (fun f hf => hGc f (by simp only [Bool.or_eq_false_iff] at hf; exact hf.2))
           (sameBody_to hs),
+        funBodyCheck_sound hl (paramsCtx_fresh _ _ _)⟩
+    · exact ⟨tp, ps, ps', b, _, b', ⟨_, _, hb⟩, ⟨_, _, hb'⟩, hnd, hl1, hl2,
+        normBody_to (inlBody_to hO ⟨_, _, _, rfl⟩ _
+          (fun f hf => hGc f (by simp only [Bool.or_eq_false_iff] at hf; exact hf.2))
+          (sameBody_to hs)),
         funBodyCheck_sound hl (paramsCtx_fresh _ _ _)⟩
   · cases h
 
