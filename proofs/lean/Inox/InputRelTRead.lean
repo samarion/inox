@@ -45,6 +45,19 @@ theorem notTruth4_readBack (N : Names) (c : Inox.Input.Ctx) (e : Expr) (h : Eval
     | (simp only [EvalOk4] at h; simp only [readBack, h.1]; rfl)
     | (simp only [readBack]; rfl)
     | (simp only [readBack]; split <;> rfl)
+  case IfExpr i a b =>
+    simp only [EvalOk4] at h
+    have e : readBack N c (.IfExpr i a b) =
+        Inox.Input.mkIte (readBack N c i) (readBack N c a) (readBack N c b) :=
+      flatBag_of_noChain _ h.1
+    rw [e, h.2.1]
+    rfl
+  case BagUnion a b =>
+    simp only [EvalOk4] at h
+    have e : readBack N c (.BagUnion a b) = .BagUnion (readBack N c a) (readBack N c b) :=
+      flatBag_of_noChain _ h.1
+    rw [e]
+    rfl
   case Plus a b =>
     simp only [readBack]
     split
@@ -63,8 +76,8 @@ mutual
 form. -/
 theorem ttrR_readBack (N : Names) (c : Inox.Input.Ctx) (hN : RespR R O P P') (hP : ProgR R P P')
     (hRB : ∀ b, EvalOk4 As' O P P' N c b → R b (readBack N c b))
-    (hQa : ∀ p, TruthOk4 As' O P P' N c p → BagTysOk c p → AsHoldsR R As As' p (readBack N c p))
-    (hQ : ∀ ps b, BagTysOk c b → TruthOk4 As' O P P' N c b → FaR R As As' ps b (readBack N c b)) :
+    (hQa : ∀ p, TruthOk4 As' O P P' N c p → BagTysOk N c p → AsHoldsR R As As' p (readBack N c p))
+    (hQ : ∀ ps b, BagTysOk N c b → TruthOk4 As' O P P' N c b → FaR R As As' ps b (readBack N c b)) :
     ∀ (e : Expr), TruthOk4 As' O P P' N c e → TTrR R As As' O P P' e (readBack N c e)
   | .Forall ps b, h => by
     simp only [TruthOk4] at h
@@ -92,9 +105,12 @@ theorem ttrR_readBack (N : Names) (c : Inox.Input.Ctx) (hN : RespR R O P P') (hP
     exact TTrR.equals (ttrR_readBack N c hN hP hRB hQa hQ a h.2.1) (ttrR_readBack N c hN hP hRB hQa hQ b h.2.2)
   | .PropIf i a b, h => by
     simp only [TruthOk4] at h
-    simp only [readBack, h.1]
-    exact TTrR.if_ (ttrR_readBack N c hN hP hRB hQa hQ i h.2.1) (ttrR_readBack N c hN hP hRB hQa hQ a h.2.2.1)
-      (ttrR_readBack N c hN hP hRB hQa hQ b h.2.2.2)
+    have e : readBack N c (.PropIf i a b) =
+        Inox.Input.mkIte (readBack N c i) (readBack N c a) (readBack N c b) :=
+      flatBag_of_noChain _ h.1
+    rw [e, h.2.1]
+    exact TTrR.if_ (ttrR_readBack N c hN hP hRB hQa hQ i h.2.2.1) (ttrR_readBack N c hN hP hRB hQa hQ a h.2.2.2.1)
+      (ttrR_readBack N c hN hP hRB hQa hQ b h.2.2.2.2)
   | .ExtEquals a b, h => by
     simp only [TruthOk4] at h
     obtain ⟨hm, ha, hb, hag⟩ := h
@@ -321,8 +337,8 @@ theorem ttrR_readBack (N : Names) (c : Inox.Input.Ctx) (hN : RespR R O P P') (hP
 
 theorem ttrRs_readBacks (N : Names) (c : Inox.Input.Ctx) (hN : RespR R O P P') (hP : ProgR R P P')
     (hRB : ∀ b, EvalOk4 As' O P P' N c b → R b (readBack N c b))
-    (hQa : ∀ p, TruthOk4 As' O P P' N c p → BagTysOk c p → AsHoldsR R As As' p (readBack N c p))
-    (hQ : ∀ ps b, BagTysOk c b → TruthOk4 As' O P P' N c b → FaR R As As' ps b (readBack N c b)) :
+    (hQa : ∀ p, TruthOk4 As' O P P' N c p → BagTysOk N c p → AsHoldsR R As As' p (readBack N c p))
+    (hQ : ∀ ps b, BagTysOk N c b → TruthOk4 As' O P P' N c b → FaR R As As' ps b (readBack N c b)) :
     ∀ (es : List Expr), TruthOks4 As' O P P' N c es → Trs (TTrR R As As' O P P') es (readBacks N c es)
   | [], _ => by simp only [readBacks]; exact .nil
   | e :: es, h => by
@@ -336,8 +352,8 @@ end
 into which it is translated. -/
 theorem goodR_prop (N : Names) (c : Inox.Input.Ctx) (hN : RespR R O P P') (hP : ProgR R P P')
     (hRB : ∀ b, EvalOk4 As' O P P' N c b → R b (readBack N c b))
-    (hQa : ∀ p, TruthOk4 As' O P P' N c p → BagTysOk c p → AsHoldsR R As As' p (readBack N c p))
-    (hQ : ∀ ps b, BagTysOk c b → TruthOk4 As' O P P' N c b → FaR R As As' ps b (readBack N c b)) (t : Expr) (h : EvalOk4 As' O P P' N c t)
+    (hQa : ∀ p, TruthOk4 As' O P P' N c p → BagTysOk N c p → AsHoldsR R As As' p (readBack N c p))
+    (hQ : ∀ ps b, BagTysOk N c b → TruthOk4 As' O P P' N c b → FaR R As As' ps b (readBack N c b)) (t : Expr) (h : EvalOk4 As' O P P' N c t)
     (hp : Inox.FMono.propForm t = true) :
     Inox.FMono.propForm (readBack N c t) = true ∧ TTrR R As As' O P P' t (readBack N c t) := by
   cases t <;> simp only [Inox.FMono.propForm, Bool.false_eq_true] at hp
@@ -367,8 +383,15 @@ theorem goodR_prop (N : Names) (c : Inox.Input.Ctx) (hN : RespR R O P P') (hP : 
       ttrR_readBack N c hN hP hRB hQa hQ _ (by simp only [TruthOk4]; exact h.2)⟩
   case PropIf i a b =>
     simp only [EvalOk4] at h
-    exact ⟨by simp only [readBack, h.2.1, Inox.FMono.propForm],
-      ttrR_readBack N c hN hP hRB hQa hQ _ (by simp only [TruthOk4]; exact h.2)⟩
+    have hn : NoChain N (.PropIf i a b) := by
+      have h1 := h.1
+      simp only [BagTysOk] at h1
+      exact h1.1
+    have e : readBack N c (.PropIf i a b) =
+        Inox.Input.mkIte (readBack N c i) (readBack N c a) (readBack N c b) :=
+      flatBag_of_noChain _ hn
+    exact ⟨by simp only [e, h.2.1, Inox.FMono.propForm],
+      ttrR_readBack N c hN hP hRB hQa hQ _ (by simp only [TruthOk4]; exact ⟨hn, h.2⟩)⟩
   all_goals simp only [EvalOk4] at h
 
 end
