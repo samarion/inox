@@ -174,20 +174,20 @@ private theorem typed_tuple {ts : List Ty} {vs : List Value}
 
 omit hK hR in
 private theorem prim_typed {c : Inox.Prim.PrimC} {v : Value} (hc : primOk c = true) (h : c.has v = true)
-    {j m : Int} (hm : count_upto ss cs j 1 (primTy c) = some m) : ValueCount.Typed ss cs (primTy c) v := by
+    {j m : Int} (hm : count_upto ss cs j 1 (classTy c) = some m) : ValueCount.Typed ss cs (classTy c) v := by
   cases c with
-  | real => simp only [primTy, count_real] at hm; cases hm
-  | string => simp only [primTy, count_string] at hm; cases hm
+  | real => simp only [classTy, count_real] at hm; cases hm
+  | string => simp only [classTy, count_string] at hm; cases hm
   | unit | char | bv _ _ | rm =>
     refine .prim rfl ?_
-    cases v <;> simp_all [Inox.Prim.PrimC.has, prim_has_type, primTy]
+    cases v <;> simp_all [Inox.Prim.PrimC.has, prim_has_type, classTy]
   | fp e s =>
     refine .prim rfl ?_
     simp only [primOk, fp_format, Bool.and_eq_true, decide_eq_true_eq] at hc
     cases v <;> simp only [Inox.Prim.PrimC.has, decide_eq_true_eq, Bool.false_eq_true] at h
     obtain ⟨rfl, rfl, h⟩ := h
     obtain ⟨⟨h1, h2⟩, h3⟩ := h hc.1 hc.2
-    simp [prim_has_type, primTy, h1, h2, h3]
+    simp [prim_has_type, classTy, h1, h2, h3]
 
 /-- The values of a first-order kind that the encoding relates are values of each type of the kind
 that the program counts as finite, where those of the elements are. -/
