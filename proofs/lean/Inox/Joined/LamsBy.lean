@@ -4,6 +4,7 @@ module
 public import Inox.Joined.CheckedInv
 public import Inox.Joined.FreeVarsComplete
 public import Inox.Joined.EvalAdmitted
+public import Inox.Lams
 import all Inox.Semantics
 
 @[expose] public section
@@ -334,5 +335,63 @@ theorem collsOk_lamsBy {O' : Oracle} (hC : CollsOk (.admitted O P) O' P) : Colls
     lamsBy_admitted (hx x w hm).2⟩) ha.1 h, fun _ _ _ e => by cases e⟩
 
 end
+
+end Inox.Joined
+
+namespace Inox.Joined
+open Inox.Semantics Inox.Lams
+
+theorem mem_exprsLams {t : List Param → Expr → Option Ty} {ctx : List Param} {x : Entry} :
+    ∀ {es : List Expr} {a : Expr}, a ∈ es → x ∈ exprLams t ctx a → x ∈ exprsLams t ctx es
+  | _ :: _, _, .head _, h => by rw [exprsLams]; exact List.mem_append_left _ h
+  | _ :: _, _, .tail _ ha, h => by rw [exprsLams]; exact List.mem_append_right _ (mem_exprsLams ha h)
+
+theorem mem_pairsLams {t : List Param → Expr → Option Ty} {ctx : List Param} {x : Entry} :
+    ∀ {es : List ExprPair} {a : Expr}, a ∈ es.flatMap (fun | .ExprPair a b => [a, b]) →
+      x ∈ exprLams t ctx a → x ∈ pairsLams t ctx es
+  | [], _, h, _ => by simp at h
+  | .ExprPair p q :: es, a, ha, h => by
+    rw [pairsLams, pairLams]
+    simp only [List.flatMap_cons, List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at ha
+    rcases ha with (rfl | rfl) | ha
+    · exact List.mem_append_left _ (List.mem_append_left _ h)
+    · exact List.mem_append_left _ (List.mem_append_right _ h)
+    · exact List.mem_append_right _ (mem_pairsLams ha h)
+
+set_option linter.unusedTactic false in
+set_option linter.unreachableTactic false in
+/-- The lambdas of the children that evaluation comes to are lambdas of the expression. -/
+theorem exprLams_kid {t : List Param → Expr → Option Ty} {ctx : List Param} {x : Entry} {e a : Expr}
+    (ha : a ∈ valKids e) (h : x ∈ exprLams t ctx a) : x ∈ exprLams t ctx e := by
+  cases e <;> simp only [valKids, List.mem_cons, List.not_mem_nil, or_false] at ha <;>
+    first
+    | (rcases ha with rfl | rfl | rfl | rfl <;> simp [exprLams, h])
+    | (rcases ha with rfl | rfl | rfl <;> simp [exprLams, h])
+    | (rcases ha with rfl | rfl <;> simp [exprLams, h])
+    | (subst ha; simp [exprLams, h])
+    | (rcases ha with rfl | ha
+       · simp [exprLams, h]
+       · rw [exprLams]; exact List.mem_append_right _ (mem_exprsLams ha h))
+    | (rw [exprLams]; first
+        | exact List.mem_append_right _ (mem_exprsLams ha h)
+        | exact mem_exprsLams ha h
+        | exact List.mem_append_left _ (mem_exprsLams ha h)
+        | exact mem_pairsLams ha h
+        | exact List.mem_append_left _ (mem_pairsLams ha h))
+    | (rcases ha with rfl | ha
+       · rw [exprLams]; simp [h]
+       · rw [exprLams]; simp [mem_pairsLams ha h])
+
+/-- The lambdas that evaluating an expression comes to (`LamIn`) are lambdas of it (`exprLams`). -/
+theorem exprLams_of_lamIn {P : Program} {GT : List (Callee × List Ty × List Ty × Ty)} {σ : List (Id × Ty)}
+    {t : List Param → Expr → Option Ty} {Γ Δ : List (Id × Ty)} {e : Expr} {qs : List Param} {c : Expr}
+    (h : LamIn P GT σ Γ e Δ qs c) : ∀ ctx, ∃ ctx', (qs, c, ctx') ∈ exprLams t ctx e := by
+  induction h with
+  | lam => exact fun ctx => ⟨ctx, by rw [exprLams]; exact List.mem_cons_self⟩
+  | kid ha _ ih => exact fun ctx => let ⟨c', hc⟩ := ih ctx; ⟨c', exprLams_kid ha hc⟩
+  | @letV _ _ y a _ _ _ _ _ _ ih => exact fun ctx => let ⟨c', hc⟩ := ih (letCtx ctx y (t ctx a))
+      ⟨c', by rw [exprLams]; exact List.mem_append_right _ hc⟩
+  | letA _ ih => exact fun ctx => let ⟨c', hc⟩ := ih ctx
+      ⟨c', by rw [exprLams]; exact List.mem_append_left _ hc⟩
 
 end Inox.Joined
