@@ -7717,6 +7717,28 @@ def Link.withResultApps (L : Link) (R : InputRead) : Link :=
     | _ => none
   { L with ψr := L.ψr ++ ms, wa := L.wa.filter fun p => ms.all (·.2 != p.1) }
 
+/-- The link where the datatypes of the typing symbols that differ from those of `Link.kf` only in the names
+of the variables of the refinements of their type arguments are lowered as these are, along the types
+of their fields: the symbols that guard the parameters of quantifiers have names of their own there. -/
+def Link.withAlphaTys (L : Link) (R : InputRead) : Link :=
+  let new := (L.tys.filterMap fun (_, _, T) => match T with
+    | .ADTType s tps => if L.kf.any fun q => tyEq 100 (.ADTType q.1 q.2) T then none else
+        (L.kf.find? fun q => tyAlpha T (.ADTType q.1 q.2)).bind fun q =>
+          (L.μ.find? fun p => tyEq 100 p.1 (richTy (.ADTType q.1 q.2))).map fun p =>
+            (s, tps, p.2, L.kd.any fun q' => tyEq 100 (.ADTType q'.1 q'.2) (.ADTType q.1 q.2))
+    | _ => none).foldl (fun acc e =>
+      if acc.any fun e' => tyEq 100 (.ADTType e'.1 e'.2.1) (.ADTType e.1 e.2.1) then acc
+      else acc ++ [e]) []
+  if new.isEmpty then L else
+  let L' : Link := { L with
+    μ := L.μ ++ new.map fun (s, tps, s', _) => (richTy (.ADTType s tps), s')
+    kf := L.kf ++ new.map fun (s, tps, _) => (s, tps)
+    kd := L.kd ++ new.filterMap fun (s, tps, _, d) => if d then some (s, tps) else none }
+  { L' with tys := L.tys.map fun (g, k, T) =>
+      if new.any fun e => tyEq 100 (.ADTType e.1 e.2.1) T then
+        (g, ((ekOf L'.τ (L'.ds R) T).or ((L'.gk R T).or (L'.fk R T))).getD k, T)
+      else (g, k, T) }
+
 /-- The link of `Link.chooseWith`, with names of their own for the lambdas of
 the bodies of functions where the link with them links, and otherwise without them; and with types
 for the typing symbols whose names give none (`Link.withPathTys`), with the variables for the
@@ -7724,16 +7746,17 @@ truth of quantifiers (`Link.withTruths`), and with types of the query for the ty
 types of sets, maps and tuples that hold function values (`Link.withDeepTys`). The fields that no
 function applies, and the results of curried function values that it applies only where calls return
 them, have that of their type (`Link.withFieldApps`, `Link.withResultApps`) where the link links with
-it. -/
+it. The types of typing symbols may name the variables of refinements in their own way
+(`Link.withAlphaTys`). -/
 def Link.chooseAs [ByResults] (certificate : Sexp) (checked : Checked) (R : InputRead) (r : TermSteps)
     (rich : Bool) : Link :=
-  let L := (((Link.chooseWith certificate checked R r true rich).withPathTys checked R r).withTruths R
-    r).withDeepTys R r
+  let L := ((((Link.chooseWith certificate checked R r true rich).withPathTys checked R
+    r).withAlphaTys R).withTruths R r).withDeepTys R r
   let F := (L.withFieldApps R).withResultApps R
   if (F.ψ.length != L.ψ.length || F.ψr.length != L.ψr.length) && linkCheck R r F then F else
   if L.lf.any (fun p => "lamB$".isPrefixOf p.1) && !linkCheck R r L then
-    (((Link.chooseWith certificate checked R r false rich).withPathTys checked R r).withTruths R
-      r).withDeepTys R r
+    ((((Link.chooseWith certificate checked R r false rich).withPathTys checked R
+      r).withAlphaTys R).withTruths R r).withDeepTys R r
   else L
 
 /-- The link that the checks are of (`Link.chooseAs`): where it doesn't link and quantifiers range over
