@@ -198,7 +198,7 @@ theorem tcv_of_clTy {O : Oracle}
     (hT : R.clTy T = true) {E : List Binding} {v : Value}
     (h : O.has_type R.program (.Env [] E) v T = true) : TCV O R.program (erase T) v := by
   simp only [InputRead.clTy, Bool.and_eq_true] at hT
-  exact tcv_of_has_type_nil hO hTW (hasTyFieldsB_ok hT.1) hT.2 h
+  exact tcv_of_has_type_nil hO hTW (hasTyFieldsB_ok hT.1.1) hT.1.2 (eqCovB_ok hT.2) h
 
 /-- The codes of the dispatcher of the function values of a type are taken at its erasure. -/
 theorem cgFn_dTy {T : Ty} {g : Id} (h : L.cgFn R (erase T) = some g) :

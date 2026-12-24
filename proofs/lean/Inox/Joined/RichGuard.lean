@@ -43,7 +43,8 @@ theorem mapFree_ofTy {O : Oracle} (hO : O.Sound) {R : InputRead}
   · next hc =>
     simp only [Bool.and_eq_true, List.all_eq_true] at hc
     exact ofTy_of_tcv (P := R.program)
-      (tcv_of_has_type_nil hO hTW (hasTyFieldsB_ok hc.1) (hc.2 _ (kdom_mem hd)) hv)
+      (tcv_of_has_type_nil hO hTW (hasTyFieldsB_ok hc.1) (hc.2 _ (kdom_mem hd)).1
+        (by simpa only [erase] using eqCovB_ok (hc.2 _ (kdom_mem hd)).2) hv)
   · cases h
 
 theorem rich_guard [FunTyping] [FunCodes] {O : Oracle} (hO : O.Sound) {R : InputRead}

@@ -267,7 +267,7 @@ theorem params_of_syms {O : Oracle} (hO : O.Sound) {R : InputRead}
           have hty : (L.mngC O cd R t).ty = some A := by simp only [Link.mngC, Link.mng, hf, Option.bind_some, hsy]
           obtain ⟨hN, hqA, hFA, hrA⟩ := hE T List.mem_cons_self hdd t A h1 hty
           simp only [Link.decDeep, Bool.and_eq_true, Bool.not_eq_true'] at hdd
-          obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨-, hfn⟩, hpt⟩, hg⟩, hdo⟩, hTo⟩, hTf⟩, hdT⟩, hnd⟩, hke⟩ := hdd
+          obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, hfn⟩, hpt⟩, hg⟩, hdo⟩, hTo⟩, hTf⟩, hdT⟩, hnd⟩, hke⟩, hQe⟩ := hdd
           have hP : Inox.Typing.PartialFns R.program := by
             simp [Inox.Typing.PartialFns, InputRead.program, hpt]
           have tv : TCV O R.program (erase T) v := erase_erase T ▸ hv.1.2
@@ -276,7 +276,7 @@ theorem params_of_syms {O : Oracle} (hO : O.Sound) {R : InputRead}
           exact param_typed_deep hD (foData_of_plain hQ) hO hTW (opn := !R.extEq) (fun h => by
               intro hx; simp [IsExt, InputRead.program] at hx h; rw [h] at hx; cases hx)
             hC hK (plainSorts_ok L R) (lamGt_ok R _) hDk (totalFns_program R ▸ hdo)
-            (hasTyFieldsB_ok hTf) hTo hfn hg hN hnd hqA hFA hrA hty tv
+            (hasTyFieldsB_ok hTf) hTo (eqCovB_ok hQe) hfn hg hN hnd hqA hFA hrA hty tv
             (has_type_deep hO hTW hP [] _ hdT (erase_erase T) tv) hk hbv
     · cases hs
 

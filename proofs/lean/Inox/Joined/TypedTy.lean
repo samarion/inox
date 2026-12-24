@@ -3,6 +3,7 @@ module
 
 public import Inox.Joined.Read
 public import Inox.Joined.TcvOfTyped
+public import Inox.Joined.EqCov
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -136,15 +137,16 @@ end
 
 mutual
 /-- The type has, outside of function types, no type of propositions, bit-vectors of a positive
-width, floating-point numbers of a valid format, datatypes of the arity of their sorts, without an
-equality of their own, and bags of elements with an equality (`bagTy`). -/
+width, floating-point numbers of a valid format, datatypes of the arity of their sorts, and bags of
+elements with an equality (`bagTy`). The datatypes whose sorts have an equality of their own also
+need its typing at their type arguments, which `EqCov` asks of the resolved type. -/
 def HasTyOk (ss : List ADTSort) : Ty → Bool
   | .PropType => false
   | .TupleType ts => HasTysOk ss ts
   | .SetType u => HasTyOk ss u
   | .BagType u => HasTyOk ss u && bagTy ss u
   | .MapType u w => HasTyOk ss u && HasTyOk ss w
-  | .ADTType s ts => sortArityEq ss s ts && !sortEq ss s && HasTysOk ss ts
+  | .ADTType s ts => sortArityEq ss s ts && HasTysOk ss ts
   | .RefinementType _ u _ => HasTyOk ss u
   | .SigmaType ps u => HasPsOk ss ps && HasTyOk ss u
   | .BVType _ w => decide (0 < w)
@@ -167,7 +169,7 @@ def hasTyFieldsB (P : Program) : Bool :=
 /-- The values that Inox gives the type `T` of the input are of type-checked closures, those in sets,
 bags and maps included (`tcv_of_has_type`). -/
 def InputRead.clTy (R : InputRead) (T : Ty) : Bool :=
-  hasTyFieldsB R.program && HasTyOk R.sorts T
+  hasTyFieldsB R.program && HasTyOk R.sorts T && eqCovB R.program (erase T)
 
 mutual
 /-- `HasTyOk` goes by the type without its refinements. -/
@@ -199,6 +201,6 @@ theorem hasPsOk_erase {ss : List ADTSort} : ∀ (ps : List Param) (Us : List Ty)
 end
 
 theorem clTy_erase {R : InputRead} (T : Ty) : R.clTy (erase T) = R.clTy T := by
-  simp only [InputRead.clTy, hasTyOk_erase]
+  simp only [InputRead.clTy, hasTyOk_erase, erase_erase]
 
 end Inox.Joined

@@ -22,8 +22,8 @@ import all Inox.Semantics
 
 The representations of quotients have the erased types of their sorts (`HasE`), which say less of a
 value than `TCV` at the types that the link lowers: at types that hold no collection, are of the
-arities, widths and formats of `HasTyOk`, and whose constructors have fields of such types
-(`FlatTys`), both agree (`tcv_of_hasE`).
+arities, widths and formats of `HasTyOk`, whose data types have the typing of their equalities, and
+whose constructors have fields of such types (`FlatTys`), both agree (`tcv_of_hasE`).
 -/
 
 namespace Inox.Joined
@@ -44,9 +44,11 @@ structure ClosedTys (cs : List Constructor) (ss : List ADTSort) (N : Ty → Prop
   adt : ∀ {s c : Id} {tps Fs : List Ty}, N (.ADTType s tps) → ctorTys cs ss s tps c = some Fs →
     ∀ F ∈ erase_all Fs, N F
 
-/-- The types `N` hold no collection, and are those that `TCV` is about. -/
+/-- The types `N` hold no collection, and are those that `TCV` is about: their data types have the
+typing of their equalities. -/
 structure FlatTys (P : Program) (N : Ty → Prop) : Prop extends ClosedTys (pCs P) (pSs P) N where
   ok : ∀ {T : Ty}, N T → HasTyOk (pSs P) T = true
+  eqCov : ∀ {T : Ty}, N T → EqCov P T
   coll : ∀ {T : Ty}, N T → notColl T = true
 
 /-- The type arguments of a sort agree with the environment that binds its type parameters to
@@ -109,10 +111,10 @@ theorem tcv_of_hasE {O : Oracle} {P : Program} [KeepsAdmitted O P] {N : Ty → P
     intro hT
     have ha := hN.ok hT
     simp only [HasTyOk, Bool.and_eq_true] at ha
-    obtain ⟨Fs, h1, h2⟩ := ctorTys_of_fieldTys hc hf ha.1.1
+    obtain ⟨Fs, h1, h2⟩ := ctorTys_of_fieldTys hc hf ha.1
     subst h2
     exact .adt h1 (tcvl_of_zip hl fun p hp => ih p hp (hN.adt hT h1 _ (List.of_mem_zip hp).2))
-      (fun h => by simp [h] at ha) rfl
+      ((hN.eqCov hT).eqEv h1) rfl
   | clo he h =>
     intro _
     have h := AdmitsCaptured.tcv (A := .admitted O P) hO h

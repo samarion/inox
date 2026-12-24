@@ -45,10 +45,11 @@ def sideCtx (R : InputRead) (e : Expr) : List (Id × Ty) :=
   (fvE e).filterMap fun x => ((inTys R).lookup x).map fun T => (x, erase T)
 
 /-- The free variables of `e` are variables of the input whose values are those of type-checked
-closures: of types of functions, or of `HasTyOk`. -/
+closures: of types of functions, or of `HasTyOk` whose data types have the typing of their
+equalities (`eqCovB`). -/
 def sideVars (R : InputRead) (e : Expr) : Bool :=
   (fvE e).all fun x => match (inTys R).lookup x with
-    | some T => isArrow T || (hasTyFieldsB R.program && HasTyOk R.sorts T)
+    | some T => isArrow T || (hasTyFieldsB R.program && HasTyOk R.sorts T && eqCovB R.program (erase T))
     | none => false
 
 /-- `Sh`, as a check. -/
@@ -150,9 +151,9 @@ theorem sideVars_typed (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program
     obtain ⟨v, hl, ht⟩ := inTys_typed h hbs hT
     refine ⟨T, v, hT, hl, ?_⟩
     simp only [Bool.or_eq_true, Bool.and_eq_true] at h1
-    rcases h1 with ha | ⟨hf, hk⟩
+    rcases h1 with ha | ⟨⟨hf, hk⟩, hq⟩
     · exact (funPlain_of_has_type hO hTW ha ht).2
-    · exact tcv_of_has_type_nil hO hTW (hasTyFieldsB_ok hf) hk ht
+    · exact tcv_of_has_type_nil hO hTW (hasTyFieldsB_ok hf) hk (eqCovB_ok hq) ht
   · cases h1
 
 /-- The bindings of a solution are of the types of `sideCtx`, and bind the free variables that it

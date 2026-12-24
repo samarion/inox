@@ -205,9 +205,10 @@ theorem deepRefs_ok [FunTyping] {G : Graph} {O : Oracle} (hO : O.Sound) {R : Inp
   simp only [deepSort, Bool.and_eq_true] at hds
   obtain ⟨⟨⟨hNk, hqA⟩, hkd⟩, hrk⟩ := hds
   simp only [Link.decDeep, Bool.and_eq_true, Bool.not_eq_true'] at hdd
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨-, hfn⟩, -⟩, hg⟩, hdo⟩, hTo⟩, hTf⟩, -⟩, hnd⟩, hke⟩ := hdd
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, hfn⟩, -⟩, hg⟩, hdo⟩, hTo⟩, hTf⟩, -⟩, hnd⟩, hke⟩, hQe⟩ := hdd
   have tv : TCV O R.program (erase T) v :=
-    erase_erase T ▸ tcv_of_has_type_nil hO hTW (hasTyFieldsB_ok hTf) ((hasTyOk_erase T).trans hTo) hvT
+    erase_erase T ▸ tcv_of_has_type_nil hO hTW (hasTyFieldsB_ok hTf) ((hasTyOk_erase T).trans hTo)
+      (by rw [erase_erase]; exact eqCovB_ok hQe) hvT
   have hDk : RkData O R.program (dataOf r) (L.sig R).cmap (rkIn (L.rkInsts R (dataOf r))) :=
     rkFix_ok (P := R.program) (fun h => by
       obtain ⟨fs, hl, -, hθ, -⟩ := link_kinds_inv h
@@ -215,7 +216,7 @@ theorem deepRefs_ok [FunTyping] {G : Graph} {O : Oracle} (hO : O.Sound) {R : Inp
   have hT := param_typed_deep hS.data (foData_of_plain hSD) hO hTW (opn := !R.extEq) (fun h => by
       intro hx; simp [IsExt, InputRead.program] at hx h; rw [h] at hx; cases hx)
     classCodes_chain hK (plainSorts_ok L R) (lamGt_ok R _) hDk (totalFns_program R ▸ hdo)
-    (hasTyFieldsB_ok hTf) hTo hfn hg hNk hnd hqA (fragTy_of_kind hFo hkd) hrk hty tv hvT (LK.eqB_eq _ _ hke ▸ hvk) hb
+    (hasTyFieldsB_ok hTf) hTo (eqCovB_ok hQe) hfn hg hNk hnd hqA (fragTy_of_kind hFo hkd) hrk hty tv hvT (LK.eqB_eq _ _ hke ▸ hvk) hb
   exact .inr ⟨[], trivial, v, w, he, hwA, ⟨hT, vk_all hvk⟩, hvk⟩
 
 theorem deepRefs_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link)

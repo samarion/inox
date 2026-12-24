@@ -81,9 +81,11 @@ theorem extT_of_extTy : ∀ {T : Ty}, extTy P T = true → ExtT O P T
 /-! ## The types whose values of one class are extensionally equal -/
 
 /-- Types whose values, as Inox types them, are values of type-checked closures: those of `toldTy`, and
-types without refinements of `HasTyOk`, such as types of functions, where functions are total too. -/
+types without refinements of `HasTyOk`, such as types of functions, where functions are total too,
+whose data types have the typing of their equalities (`eqCovB`). -/
 def inTy (P : Program) (T : Ty) : Bool :=
-  toldTy (partFns P) (pCs P) (pSs P) T || hasTyFieldsB P && HasTyOk (pSs P) T && tyBeq (erase T) T
+  toldTy (partFns P) (pCs P) (pSs P) T ||
+    hasTyFieldsB P && HasTyOk (pSs P) T && eqCovB P T && tyBeq (erase T) T
 
 mutual
 /-- As `extTy`, of function types whose parameters are of `inTy`: values of one class at such a type are
@@ -141,7 +143,8 @@ theorem tcv_of_inTy {T : Ty} (hT : inTy P T = true) {E : List Binding} {v : Valu
   simp only [inTy, Bool.or_eq_true, Bool.and_eq_true] at hT
   rcases hT with hT | hT
   · exact (has_type_told hO hTW hT E v).1 h
-  · exact he ▸ tcv_of_has_type_nil hO hTW (hasTyFieldsB_ok hT.1.1) hT.1.2 h
+  · exact he ▸ tcv_of_has_type_nil hO hTW (hasTyFieldsB_ok hT.1.1.1) hT.1.1.2
+      (by rw [he]; exact eqCovB_ok hT.1.2) h
 
 theorem tcvl_of_inTy {Ts : List Ty} (hT : ∀ T ∈ Ts, inTy P T = true) {E : List Binding}
     {xs : List Value} (h : O.have_types P (.Env [] E) xs Ts = true) : TCVL O P Ts xs := by

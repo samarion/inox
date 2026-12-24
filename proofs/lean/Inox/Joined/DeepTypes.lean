@@ -164,14 +164,14 @@ include hO hTW hC hK hGT hF hX
 /-- `typed_of_low` for the types of `ctOk`, whose contracts say the same of all values of one class. -/
 theorem typed_of_low_class {E : List Binding} {T : Ty}
     (hT : ctOk (pCs P) (pSs P) GT (totalFns P) opn T = true)
-    (ht : HasTyOk (pSs P) T = true) {k : LK} {u v a b : Value}
+    (ht : HasTyOk (pSs P) T = true) (hQ : EqCov P (erase T)) {k : LK} {u v a b : Value}
     (hu : O.has_type P (.Env [] E) u T = true) (hv : O.has_type P (.Env [] E) v (erase T) = true)
     (ha : Own.VK K (codesT O P cd) k u a CT') (hb : Coded O P cd K CT dt (erase T) v b)
     (hn : ¬ DfltIn O P cd dt (erase T) v b) (hc : canonD a = canonD b) :
     O.has_type P (.Env [] E) v T = true := by
-  have tv := tcv_of_has_type_nil hO hTW hF ((hasTyOk_erase _).trans ht) hv
+  have tv := tcv_of_has_type_nil hO hTW hF ((hasTyOk_erase _).trans ht) (by rwa [erase_erase]) hv
   rw [erase_erase] at tv
-  have tu := tcv_of_has_type_nil hO hTW hF ht hu
+  have tu := tcv_of_has_type_nil hO hTW hF ht hQ hu
   exact has_type_of_csame hO hTW hX hGT (Γ := []) (fun _ => envV_nil _)
     (ctOk_sound hT) ((coded_csame hO hC hK (erase_erase T) tu tv ha hb hc).resolve_right hn)
     tv hu hv
@@ -181,21 +181,22 @@ mutual
 its contracts that is lowered to what a value `u` of `T` is lowered to is of `T`. -/
 theorem typed_of_low {E : List Binding} : ∀ {T : Ty},
     deepOk (pCs P) (pSs P) GT (totalFns P) opn T = true →
-    HasTyOk (pSs P) T = true → ∀ {k : LK} {u v a b : Value},
+    HasTyOk (pSs P) T = true → EqCov P (erase T) → ∀ {k : LK} {u v a b : Value},
       O.has_type P (.Env [] E) u T = true → O.has_type P (.Env [] E) v (erase T) = true →
       Own.VK K (codesT O P cd) k u a CT' → Coded O P cd K CT dt (erase T) v b → ¬ DfltIn O P cd dt (erase T) v b →
       canonD a = canonD b → O.has_type P (.Env [] E) v T = true := by
-  intro T hT ht k u v a b hu hv ha hb hn hc
+  intro T hT ht hQ k u v a b hu hv ha hb hn hc
   match T, hT with
   | .RefinementType x B p, hT =>
     simp only [deepOk, Bool.and_eq_true] at hT
     simp only [HasTyOk] at ht
     simp only [erase] at hv hb hn
     rw [has_type_ref hO hTW] at hu ⊢
-    refine ⟨typed_of_low hT.1 ht hu.1 hv ha hb hn hc, ?_⟩
-    have tv := tcv_of_has_type_nil hO hTW hF ((hasTyOk_erase _).trans ht) hv
+    simp only [erase] at hQ
+    refine ⟨typed_of_low hT.1 ht hQ hu.1 hv ha hb hn hc, ?_⟩
+    have tv := tcv_of_has_type_nil hO hTW hF ((hasTyOk_erase _).trans ht) (by rwa [erase_erase]) hv
     rw [erase_erase] at tv
-    have tu := tcv_of_has_type_nil hO hTW hF ht hu.1
+    have tu := tcv_of_has_type_nil hO hTW hF ht hQ hu.1
     have hs := (coded_csame hO hC hK (erase_erase B) tu tv ha hb hc).resolve_right hn
     have hE : CEnv (.admitted O P) O P [] E E := cenv_nil _ _
     have hE' := cenv_cons hE x (sameW_mono (fun _ hW => .inl hW) hs)
@@ -213,7 +214,9 @@ theorem typed_of_low {E : List Binding} : ∀ {T : Ty},
     obtain ⟨ys, rfl, hvs⟩ := (has_type_tuple hO hTW).mp hv
     obtain ⟨ks, as, haT, ha⟩ := low_tuple ha
     obtain ⟨bs, hbT, hb⟩ := coded_tuple hb hvs.length_eq
-    exact (has_type_tuple hO hTW).mpr ⟨ys, rfl, typeds_of_low hT ht hus hvs ha hb
+    simp only [erase] at hQ
+    exact (has_type_tuple hO hTW).mpr ⟨ys, rfl, typeds_of_low hT ht
+      (fun T hm => hQ.tuple _ (erase_mem_erase_all hm)) hus hvs ha hb
       (fun h => hn (.tuple hbT h)) (tupleOf_canonD haT hbT hc)⟩
   | .SetType A, hT =>
     simp only [deepOk] at hT
@@ -228,13 +231,14 @@ theorem typed_of_low {E : List Binding} : ∀ {T : Ty},
     · obtain ⟨b, hbm, r2⟩ := hbs.1 y hy
       obtain ⟨a, ham, he⟩ := (canonD_set_eq.mp hc).2 b hbm
       obtain ⟨x, hx, r1⟩ := has.2 a ham
-      exact typed_of_low hT ht (hus x hx) (hvs y hy) r1 r2 (fun h => hn (.set hy hbm h)) he
+      exact typed_of_low hT ht (by simp only [erase] at hQ; exact hQ.set) (hus x hx) (hvs y hy) r1 r2
+        (fun h => hn (.set hy hbm h)) he
   | .MapType A B, hT =>
     simp only [deepOk, Bool.and_eq_true] at hT
     obtain ⟨⟨hA, hFA⟩, hB⟩ := hT
     have hA := isErased_eq hA
     simp only [HasTyOk, Bool.and_eq_true] at ht
-    simp only [erase] at hv hb hn
+    simp only [erase] at hv hb hn hQ
     obtain ⟨_, _, xs, d, rfl, -, -, hud, hue, -⟩ := (has_type_map hO hTW).mp hu
     obtain ⟨_, _, ys, d', rfl, hkt, hvt, hvd, hve, hdist⟩ := (has_type_map hO hTW).mp hv
     obtain ⟨e, w, _, _, as, δ, rfl, h1⟩ := low_map ha
@@ -246,9 +250,9 @@ theorem typed_of_low {E : List Binding} : ∀ {T : Ty},
       h.elim (fun h => h ▸ hvd) fun ⟨_, h⟩ => (hve _ _ h).2
     have hAt : HasTyOk (pSs P) A = true := ht.1
     have keyU : ∀ {k w}, MapEntry.MapEntry k w ∈ xs → TCV O P A k := fun h => by
-      have := tcv_of_has_type_nil hO hTW hF hAt (hue _ _ h).1; rwa [hA] at this
+      have := tcv_of_has_type_nil hO hTW hF hAt hQ.mapK (hue _ _ h).1; rwa [hA] at this
     have keyV : ∀ {k w}, MapEntry.MapEntry k w ∈ ys → TCV O P A k := fun h => by
-      have := tcv_of_has_type_nil hO hTW hF hAt (hve _ _ h).1; rwa [hA] at this
+      have := tcv_of_has_type_nil hO hTW hF hAt hQ.mapK (hve _ _ h).1; rwa [hA] at this
     have H := look_match_eqv (E := fun x y => O.has_type P (.Env [] E) x B = true ↔
         O.has_type P (.Env [] E) y B = true) (fun h => h.symm) (fun h h' => h.trans h')
       (looks_of h1) h2 hc (Own.vk_leftD e) (Own.vk_leftD e')
@@ -257,9 +261,9 @@ theorem typed_of_low {E : List Binding} : ∀ {T : Ty},
         obtain ⟨_, hm'⟩ := entryKeys_mem hq
         exact low_canonD hK hFA hA (keyU hm) (keyV hm') r1 r2 h)
       (fun x hx he => ⟨hx, Own.vk_leftD w _ _ _ h1.1 he.symm⟩) hd2
-      fun x y c c' hx hy _ hc' r1 r2 h => ⟨fun _ => typed_of_low hB ht.2 (valU hx) (valV hy) r1.2
+      fun x y c c' hx hy _ hc' r1 r2 h => ⟨fun _ => typed_of_low hB ht.2 hQ.mapV (valU hx) (valV hy) r1.2
         (hR _ _ r2) (fun h => hn (.map hy hc' h)) h, fun _ => valU hx⟩
-    have hdt : O.has_type P (.Env [] E) d' B = true := typed_of_low hB ht.2 hud hvd h1.1 (hR _ _ h2.1)
+    have hdt : O.has_type P (.Env [] E) d' B = true := typed_of_low hB ht.2 hQ.mapV hud hvd h1.1 (hR _ _ h2.1)
       (fun h => hn (.map (.inl rfl) (.inl rfl) h)) (canonD_map_cls.mp hc).1
     obtain ⟨n, hdist⟩ := hdist
     have hpw := distinct_fo hO hFA (fun x hx => by
@@ -276,28 +280,29 @@ theorem typed_of_low {E : List Binding} : ∀ {T : Ty},
   | .StringType, hT | .BVType _ _, hT | .FPType _ _, hT | .RoundingModeType, hT | .TypeParameter _, hT
   | .BagType _, hT | .ADTType _ _, hT | .PropType, hT | .FunctionType _ _, hT | .PiType _ _, hT
   | .SigmaType _ _, hT =>
-    exact typed_of_low_class hO hTW hC hK hGT hF hX (by simpa only [deepOk] using hT) ht hu hv ha hb hn hc
+    exact typed_of_low_class hO hTW hC hK hGT hF hX (by simpa only [deepOk] using hT) ht hQ hu hv ha hb hn hc
 /-- `typed_of_low` position by position. -/
 theorem typeds_of_low {E : List Binding} : ∀ {Ts : List Ty},
     deepOks (pCs P) (pSs P) GT (totalFns P) opn Ts = true →
-    HasTysOk (pSs P) Ts = true →
+    HasTysOk (pSs P) Ts = true → (∀ T ∈ Ts, EqCov P (erase T)) →
     ∀ {ks : List LK} {us vs as bs : List Value},
       List.Forall₂ (fun v T => O.has_type P (.Env [] E) v T = true) us Ts →
       List.Forall₂ (fun v T => O.has_type P (.Env [] E) v T = true) vs (erase_all Ts) →
       Own.VKs K (codesT O P cd) ks us as CT' → CodedL O P cd K CT dt (erase_all Ts) vs bs →
       ¬ DfltInL O P cd dt (erase_all Ts) vs bs → canonDs as = canonDs bs →
       List.Forall₂ (fun v T => O.has_type P (.Env [] E) v T = true) vs Ts
-  | [], _, _, _, _, _, _, _, _, hv, _, _, _, _ => by
+  | [], _, _, _, _, _, _, _, _, _, hv, _, _, _, _ => by
     simp only [erase_all] at hv; cases hv; exact .nil
-  | T :: Ts, hT, ht, ks, _, _, as, _, hu, hv, ha, hb, hn, hc => by
+  | T :: Ts, hT, ht, hQ, ks, _, _, as, _, hu, hv, ha, hb, hn, hc => by
     simp only [deepOks, Bool.and_eq_true] at hT
     simp only [HasTysOk, Bool.and_eq_true] at ht
     simp only [erase_all] at hv hb hn
     cases hu with | cons hu hus => cases hv with | cons hv hvs => cases hb with | cons hb hbs =>
     cases ks <;> cases as <;> simp only [Own.VKs] at ha
     simp only [canonDs, List.cons.injEq] at hc
-    exact .cons (typed_of_low hT.1 ht.1 hu hv ha.1 hb (fun h => hn (.head h)) hc.1)
-      (typeds_of_low hT.2 ht.2 hus hvs ha.2 hbs (fun h => hn (.tail h)) hc.2)
+    exact .cons (typed_of_low hT.1 ht.1 (hQ T List.mem_cons_self) hu hv ha.1 hb (fun h => hn (.head h)) hc.1)
+      (typeds_of_low hT.2 ht.2 (fun U hU => hQ U (List.mem_cons_of_mem _ hU)) hus hvs ha.2 hbs
+        (fun h => hn (.tail h)) hc.2)
 end
 
 end Main

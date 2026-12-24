@@ -241,7 +241,7 @@ def contractOk (R : InputRead) (d : Contract) (θ : List Ty) : Bool :=
     | _ => false) &&
   decide (param_ids d.ps).Nodup && (tenvOk R.sorts 32 (bind_types d.tparams θ []) &&
       hasTyFieldsB R.program && postTy R (bind_types d.tparams θ [])
-        (paramsT R.sorts (bind_types d.tparams θ []) d.ps []) d.U) &&
+        (paramsT R.program (bind_types d.tparams θ []) d.ps []) d.U) &&
     decide (d.tparams.length = θ.length) && tysAtB [] θ θ && R.contractArgs θ
 
 /-- The typings of the calls among `C` of the functions of the input whose results are of refined
@@ -1335,7 +1335,7 @@ theorem contract_call (hO : O.Sound) [KeepsAdmitted O R.program] (hTW : O.Typing
     exact has_type_agree hTW fun z _ => by rw [← lookup_bindArgs (E := []) hnd hbs, append_env_nil]
   have hF := hasTyFieldsB_ok hF
   have hE := tenvOk_sound 32 hE
-  have hEs : EnvT O R.program (paramsT R.sorts (bind_types d.tparams θ []) d.ps []) bs := by
+  have hEs : EnvT O R.program (paramsT R.program (bind_types d.tparams θ []) d.ps []) bs := by
     intro x T hx
     obtain ⟨v, hv, ht⟩ := paramsT_ok hO hTW hF hE envT_nil hvs x T hx
     exact ⟨v, by rw [← hv, ← lookup_bindArgs (E := []) hnd hbs, append_env_nil], ht⟩
@@ -1595,6 +1595,7 @@ theorem contractOk_interps (R : InputRead) (is : List Interpretation) (d : Contr
     contractOk { R with interps := is } d θ = contractOk R d θ := by
   unfold contractOk
   rw [postTy_interps]
+  simp only [InputRead.program, paramsT_interps (is := is) (is' := R.interps)]
   rfl
 
 section

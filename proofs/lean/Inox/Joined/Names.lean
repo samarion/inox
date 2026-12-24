@@ -2736,7 +2736,8 @@ def Link.decDeep (L : Link) (R : InputRead) (T : Ty) : Bool :=
     deepOk R.ctors R.sorts (instL (lamGt R (.And (tyPreds T)))) R.total (!R.extEq) T &&
     HasTyOk R.sorts T && hasTyFieldsB R.program && deepTy R.ctors R.sorts (erase T) &&
     noDflt R.ctors R.sorts L.qfTy (erase T) &&
-    LK.eqB (argK L.τ (L.ds R) (L.cg R) (erase T)) (argK L.τ (L.ds R) (L.cg R) T)
+    LK.eqB (argK L.τ (L.ds R) (L.cg R) (erase T)) (argK L.τ (L.ds R) (L.cg R) T) &&
+    eqCovB R.program (erase T)
 
 /-- The typing symbol of the query that says of the lowered argument of a parameter of the type `T`
 that the argument is of `T`, for types of `Link.decTy`, `Link.decFn` or `Link.decDeep` that mention no variable: none

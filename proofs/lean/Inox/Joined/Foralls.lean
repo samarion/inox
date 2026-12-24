@@ -3935,7 +3935,8 @@ def wrapSymOk (R : InputRead) (r : TermSteps) (L : Link) (k : LK) (A : Ty) : Boo
 are lowered along the types of their fields are of `HasTyOk`: the values of these types are then of the
 types of the link. -/
 def Link.mapFree (L : Link) (R : InputRead) (r : TermSteps) : List Id :=
-  if hasTyFieldsB R.program && L.kd.all fun (s, tps) => HasTyOk R.sorts (.ADTType s tps) then
+  if hasTyFieldsB R.program && L.kd.all fun (s, tps) => HasTyOk R.sorts (.ADTType s tps) &&
+      eqCovB R.program (.ADTType s (erase_all tps)) then
     mapFreeNames (dataOf r)
   else []
 

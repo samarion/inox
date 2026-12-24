@@ -28,15 +28,6 @@ namespace Inox.Joined
 
 open Inox.Semantics
 
-theorem hasPsOk_mem {ss : List ADTSort} : ∀ {ps : List Param}, HasPsOk ss ps = true →
-    ∀ T ∈ param_types ps, HasTyOk ss T = true
-  | [], _, _, h => by cases h
-  | .Param _ _ :: ps, h, U, hu => by
-    simp only [HasPsOk, Bool.and_eq_true] at h
-    rcases List.mem_cons.mp hu with rfl | hu
-    · exact h.1
-    · exact hasPsOk_mem h.2 U hu
-
 section
 variable {A : Ask} {O : Oracle} {P : Program}
 
@@ -88,6 +79,7 @@ theorem open_hasTy {O : Oracle} (hO : O.Sound) {fs : List FunDef} {cs : List Con
     (hTW : O.Answered) (hF : HasTyFields (.Program fs cs ss is eqs ft)) (v : Value)
     (tenv : List TypeBinding) (T : Ty) (vars : List Binding) (hE : HasTyEnv ss tenv)
     (hT : HasTyOk ss T = true)
+    (hQ : EqCov (.Program fs cs ss is eqs ft) (erase (Intended.resolveT tenv T)))
     (h : O.rhsWith (openAns O) (.has_type (.Program fs cs ss is eqs ft) (.Env tenv vars) v T) = true) :
     TCV O (.Program fs cs ss is eqs ft) (erase (Intended.resolveT tenv T)) v := by
   have hR := Intended.soundRest_resolve_eq hO.toSoundRest
@@ -115,19 +107,20 @@ theorem open_hasTy {O : Oracle} (hO : O.Sound) {fs : List FunDef} {cs : List Con
     | some b =>
       obtain ⟨y, u, uenv⟩ := b
       have hsz := Intended.lookup_type_size hl
-      rw [resolveT_tp_some hl]
+      rw [resolveT_tp_some hl] at hQ ⊢
       obtain ⟨hu, hue⟩ := hasTyEnv_lookup hE hl
-      refine open_hasTy hO hTW hF v uenv u [] hue hu ?_
+      refine open_hasTy hO hTW hF v uenv u [] hue hu hQ ?_
       rwa [Oracle.rhsWith_tparam _ (by simpa only [env_types] using hl)] at h
   | TupleType Ts =>
     simp only [HasTyOk] at hT
-    simp only [Intended.resolveT, erase]
+    simp only [Intended.resolveT, erase] at hQ ⊢
     simp only [Oracle.rhsWith] at h
     cases v <;> simp at h
     rename_i xs
     exact .tuple (tcvl_of_types hTW (fun x hx T hm hs =>
       have := List.sizeOf_lt_of_mem hx
-      open_hasTy hO hTW hF x tenv T vars hE (hasTysOk_mem hT T hm) (open_type hTW hs)) h)
+      open_hasTy hO hTW hF x tenv T vars hE (hasTysOk_mem hT T hm)
+        (hQ.tuple _ (erase_resolve_mem hm)) (open_type hTW hs)) h)
   | ADTType s args =>
     have key : ∃ c xs c' s3 fs' tparams inv eqf, v = .ADTV c (erase_all
         (Intended.resolveA tenv args)) xs ∧ lookup_ctor cs c = .Ok (.Constructor c' s fs') ∧
@@ -147,26 +140,26 @@ theorem open_hasTy {O : Oracle} (hO : O.Sound) {fs : List FunDef} {cs : List Con
       exact ⟨_, _, _, _, _, _, _, _, rfl, by assumption, by assumption, h⟩
     obtain ⟨c, xs, c', s3, fs', tparams, inv, eqf, rfl, hc, hs, h⟩ := key
     simp only [HasTyOk, Bool.and_eq_true] at hT
-    obtain ⟨⟨har, hse⟩, hargs⟩ := hT
+    obtain ⟨har, hargs⟩ := hT
     simp only [sortArityEq, hs, beq_iff_eq] at har
     have hct : ctorTys cs ss s (erase_all (Intended.resolveA tenv args)) c =
         some ((param_types fs').map (esubst fun x =>
           (tparams.zip (erase_all (Intended.resolveA tenv args))).lookup x)) := by
       simp [ctorTys, hc, hs, erase_all_len, resolveA_length, har]
-    simp only [Intended.resolveT, erase]
-    refine .adt (P := .Program fs cs ss is eqs ft) hct ?_ (fun hq => ?_) rfl
-    swap
-    · simp [pSs] at hse hq
-      rw [hq] at hse; cases hse
-    rw [← tyAgree_map (tyAgree_bind_resolve tenv tparams args)]
+    simp only [Intended.resolveT, erase] at hQ ⊢
+    refine .adt (P := .Program fs cs ss is eqs ft) hct ?_ (fun hq => hQ.eqEv hct hq) rfl
+    have hag := tyAgree_bind_resolve tenv tparams args
+    rw [← tyAgree_map hag]
     exact tcvl_of_params hTW (fun x hx T hm vars' hs =>
       have := List.sizeOf_lt_of_mem hx
       open_hasTy hO hTW hF x _ T vars' (hasTyEnv_bind hE tparams args hargs)
-        (hasPsOk_mem (hF _ _ _ _ hc) T hm) (open_type hTW hs)) h
+        (hasPsOk_mem (hF _ _ _ _ hc) T hm)
+        (by rw [tyAgree_erase hag T]; exact hQ.fields hct _ (erase_mem_erase_all (List.mem_map_of_mem hm)))
+        (open_type hTW hs)) h
   | RefinementType y U p =>
     simp only [HasTyOk] at hT
-    simp only [Intended.resolveT, erase]
-    refine open_hasTy hO hTW hF v tenv U vars hE hT ?_
+    simp only [Intended.resolveT, erase] at hQ ⊢
+    refine open_hasTy hO hTW hF v tenv U vars hE hT hQ ?_
     simp only [Oracle.rhsWith] at h
     simp only [Bool.and_eq_true] at h; exact open_type hTW h.1
   | FunctionType As U =>
@@ -176,7 +169,7 @@ theorem open_hasTy {O : Oracle} (hO : O.Sound) {fs : List FunDef} {cs : List Con
   | PropType => simp [HasTyOk] at hT
   | SetType U =>
     simp only [HasTyOk] at hT
-    simp only [Intended.resolveT, erase]
+    simp only [Intended.resolveT, erase] at hQ ⊢
     simp only [Oracle.rhsWith] at h
     cases v <;> simp only [Bool.false_eq_true, Bool.and_eq_true, decide_eq_true_eq] at h
     rename_i t xs
@@ -184,11 +177,11 @@ theorem open_hasTy {O : Oracle} (hO : O.Sound) {fs : List FunDef} {cs : List Con
     rw [env_types, hR] at ht
     exact .set (hA := ⟨n, hd⟩) (tcve_of_all hTW (fun x hx hs =>
       have := List.sizeOf_lt_of_mem hx
-      open_hasTy hO hTW hF x tenv U vars hE hT (open_type hTW hs)) ha)
+      open_hasTy hO hTW hF x tenv U vars hE hT hQ.set (open_type hTW hs)) ha)
       (storedOk_iff.mpr ⟨by rw [erase_erase]; exact ht, prims_distinct_of_distinct_values hO hd⟩)
   | BagType U =>
     simp only [HasTyOk, Bool.and_eq_true] at hT
-    simp only [Intended.resolveT, erase]
+    simp only [Intended.resolveT, erase] at hQ ⊢
     have key : ∃ t xs, v = .BagV t xs ∧ erase t = erase (O.resolve tenv U) ∧
         openAns O (.bag_has_type (.Program fs cs ss is eqs ft) (.Env tenv vars) xs U) = true ∧
         ∃ n, distinct_values O (.Program fs cs ss is eqs ft) n (bag_elems xs) = .Ok true := by
@@ -199,12 +192,12 @@ theorem open_hasTy {O : Oracle} (hO : O.Sound) {fs : List FunDef} {cs : List Con
     rw [hR] at ht
     obtain ⟨hb, hk⟩ := tcvb_of_bag hTW (fun x k hx hs =>
       have : sizeOf x < sizeOf xs := by have := List.sizeOf_lt_of_mem hx; simp at this; omega
-      open_hasTy hO hTW hF x tenv U vars hE hT.1 (open_type hTW hs)) ha
+      open_hasTy hO hTW hF x tenv U vars hE hT.1 hQ.bag (open_type hTW hs)) ha
     refine .bag (hA := ⟨?_, hk, n, hd⟩) hb (by rw [erase_erase]; exact ht)
     rw [erase_erase]; exact eqTy_of_bagTy _ _ hT.2
   | MapType K V =>
     simp only [HasTyOk, Bool.and_eq_true] at hT
-    simp only [Intended.resolveT, erase]
+    simp only [Intended.resolveT, erase] at hQ ⊢
     have key : ∃ k t xs d, v = .MapV k t xs d ∧ (erase k = erase (O.resolve tenv K) ∧
         erase t = erase (O.resolve tenv V)) ∧
         openAns O (.has_type (.Program fs cs ss is eqs ft) (.Env tenv vars) d V) = true ∧
@@ -218,14 +211,14 @@ theorem open_hasTy {O : Oracle} (hO : O.Sound) {fs : List FunDef} {cs : List Con
     exact .map (hA := ⟨n, hn⟩) (tcvm_of_map hTW (fun x y hx =>
       have : sizeOf x < sizeOf xs ∧ sizeOf y < sizeOf xs := by
         have := List.sizeOf_lt_of_mem hx; simp at this; omega
-      ⟨fun hs => open_hasTy hO hTW hF x tenv K vars hE hT.1 (open_type hTW hs),
-        fun hs => open_hasTy hO hTW hF y tenv V vars hE hT.2 (open_type hTW hs)⟩) ha)
-      (open_hasTy hO hTW hF d tenv V vars hE hT.2 (open_type hTW hd))
+      ⟨fun hs => open_hasTy hO hTW hF x tenv K vars hE hT.1 hQ.mapK (open_type hTW hs),
+        fun hs => open_hasTy hO hTW hF y tenv V vars hE hT.2 hQ.mapV (open_type hTW hs)⟩) ha)
+      (open_hasTy hO hTW hF d tenv V vars hE hT.2 hQ.mapV (open_type hTW hd))
       ⟨storedOk_iff.mpr ⟨by rw [erase_erase]; exact hk, prims_distinct_of_distinct_values hO hn⟩,
         by rw [erase_erase]; exact ht⟩
   | SigmaType ps U =>
     simp only [HasTyOk, Bool.and_eq_true] at hT
-    simp only [Intended.resolveT, erase]
+    simp only [Intended.resolveT, erase] at hQ ⊢
     simp only [Oracle.rhsWith] at h
     cases v <;> simp only [Bool.false_eq_true] at h
     rename_i xs
@@ -234,7 +227,10 @@ theorem open_hasTy {O : Oracle} (hO : O.Sound) {fs : List FunDef} {cs : List Con
       open_hasTy hO hTW hF x tenv T vars' hE (by
         rcases hm with hm | rfl
         · exact hasPsOk_mem hT.1 T hm
-        · exact hT.2) (open_type hTW hs)) h)
+        · exact hT.2) (by
+        rcases hm with hm | rfl
+        · exact hQ.tuple _ (erase_resolve_mem_params hm)
+        · exact hQ.tuple _ (mem_append_types_right List.mem_cons_self _)) (open_type hTW hs)) h)
   | _ =>
     simp only [Oracle.rhsWith] at h
     cases v <;> simp only [Bool.false_eq_true, Bool.and_eq_true] at h

@@ -162,7 +162,8 @@ theorem param_typed_deep {s : Mng} {R : InputRead}
     {gt : List Inst} (hgt : instances_ok R.program gt gt = true)
     {Dk : Id → Option Ty → Id → Bool} (hDk : RkData O R.program D (L.sig R).cmap Dk) {E : List Binding}
     {T A : Ty} (hT : deepOk R.ctors R.sorts (instL gt) (totalFns R.program) opn T = true)
-    (hF : HasTyFields R.program) (hok : HasTyOk R.sorts T = true) (hfn : isFnTy T = false)
+    (hF : HasTyFields R.program) (hok : HasTyOk R.sorts T = true) (hQ : EqCov R.program (erase T))
+    (hfn : isFnTy T = false)
     (hg : (fnTyGraph (L.cg R) T).isNone = true) (hN : L.argN R T = true)
     (hnd : noDflt R.ctors R.sorts L.qfTy (erase T) = true)
     (hA : qArg S A = true) (hFA : FragTy D A)
@@ -181,7 +182,7 @@ theorem param_typed_deep {s : Mng} {R : InputRead}
   have hu' := hu' hw
   have hc := (trV_canonD hD hu' hw (foV_qArg hD hS _ _ hA hu') (foV_qArg hD hS _ _ hA hw)).mp he
   rw [canonD_retype] at hc
-  exact typed_of_low hO hTW hC hK (gtOk_of_instances_ok hgt) hF hX hT hok hu hv ((vk_own codesT_plain).mp huk)
+  exact typed_of_low hO hTW hC hK (gtOk_of_instances_ok hgt) hF hX hT hok hQ hu hv ((vk_own codesT_plain).mp huk)
     (CT := linkCT O cd R L) (dt := (L.qfTy · = true))
     (coded_of_argN hpl T hN tv ((vk_own codesT_plain).mp hvk)) (fun hd => noDflt_ok hd hnd) hc
 end
