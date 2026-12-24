@@ -569,7 +569,11 @@ theorem quotCapB_interps (Δ : List (SmtTerm × SmtTerm)) : ∀ (n : Nat) (k : I
 theorem quotLamTab_interps : quotLamTab { R with interps := is } r L es = quotLamTab R r L es := by
   have h1 : quotBodyOk { R with interps := is } r L es = quotBodyOk R r L es := by
     funext e h ps b Γ
-    simp only [quotBodyOk, sig_interps]
+    have hd : quotDivLams { R with interps := is } L = quotDivLams R L := by
+      funext Γ xs
+      simp only [quotDivLams, sig_interps]
+      rfl
+    simp only [quotBodyOk, sig_interps, hd]
   have h2 : quotLamOk { R with interps := is } r L es = quotLamOk R r L es := by
     funext e
     simp only [quotLamOk, h1, ctx_interps]
