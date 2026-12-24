@@ -1069,6 +1069,29 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Gs O Ps P S) (hC : Ctor
     rw [hk v v' hh r] at ev
     exact ⟨max fuel Ne, fun f hf => ev f (by omega)⟩
   induction h
+  case letSib x f g s y y' b b' e' k m n0 hs hy hfg hst hb ihy ihb =>
+    intro Bf env env' hΓ hTy fuel hfn hst'
+    have hya : ∀ v, fevalA A Gs O Ps fuel env y = .Ok v → Has S.kinds Cd (.data s) v :=
+      fun v hv => ((both n hy).1 Bf env env' hΓ hTy fuel hfn v hv).1
+    cases ha : fevalA A Gs O Ps fuel env (.ADTSelector y f) with
+    | Ok w =>
+      generalize Expr.ADTSelector y f = a at hs ha hst'
+      simp only [fevalA, ha] at hst'
+      rw [Inox.Simplified.substL_evalA hAl ha _ _ _ hs] at hst'
+      exact ihb Bf env env' hΓ hTy fuel hfn hst'
+    | Stuck =>
+      have hg : fevalA A Gs O Ps fuel env (.ADTSelector y g) = .Stuck := by
+        cases hv : fevalA A Gs O Ps fuel env y with
+        | Ok v =>
+          rw [feval_select hv] at ha ⊢
+          exact selectOf_sib (hC.dataSig []) (hya v hv) hfg ha
+        | Stuck => simp only [fevalA, hv]
+        | OutOfFuel => simp only [fevalA, hv] at ha; cases ha
+      exact ihb Bf env env' hΓ hTy fuel hfn
+        (strict_stuck hO (envOk_all hΓ).has (hC.noInv_nof hSP) hg n0 b' hst)
+    | OutOfFuel =>
+      generalize Expr.ADTSelector y f = a at hs ha hst'
+      simp [fevalA, ha] at hst'
   case letSubst x a b b' e' k m hs hb ht ihb =>
     intro Bf env env' hΓ hTy fuel hfn hst
     simp only [fevalA] at hst
@@ -2111,6 +2134,11 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Gs O Ps P S) (hC : Ctor
       obtain ⟨m0, hm0⟩ := bool_same (okAny ha Bf env env' hΓ hTy fuel hfn) (fun h => st_of (iha Bf env env' hΓ hTy fuel hfn h)) hb0 (by simp)
       exact ⟨m0, fun f hf => by simp only [peelK, peel, fevalA, feval_orA, hm0 f hf]⟩
     | OutOfFuel => simp only [hb0] at hs; cases hs
+  case orGuardLet x C f s y y' b b' e' k m hy hf hs h ihy ih =>
+    intro Bf env env' hΓ hTy fuel hfn hst
+    rw [feval_orGuardLet hAl (hC.dataSig [])
+      (fun v hv => ((both n hy).1 Bf env env' hΓ hTy fuel hfn v hv).1) hf hs] at hst
+    exact ih Bf env env' hΓ hTy fuel hfn hst
   case orGroup es e' k j h ih =>
     intro Bf env env' hΓ hTy fuel hfn hs
     exact ih Bf env env' hΓ hTy fuel hfn (by rw [feval_or_group]; exact hs)

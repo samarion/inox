@@ -939,6 +939,133 @@ theorem select_mem : ∀ {fs : List Param} {vs : List Value} {f : Id} {v : Value
     · simp only [select_field, hg, dite_false] at h
       exact .tail _ (select_mem h)
 
+theorem tupleHas_length {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals} :
+    ∀ {vs : List Value} {ks : List LK}, Has T Cd (.tuple ks) (.TupleV vs) → vs.length = ks.length
+  | _, _, .tupleNil => rfl
+  | _, _, .tupleCons _ h => by simp [tupleHas_length h]
+
+theorem select_ok : ∀ {fs : List Param} {vs : List Value} {f : Id},
+    vs.length = fs.length → f ∈ fieldNames fs → ∃ v, select_field fs vs f = .Ok v
+  | [], _, _, _, h => by simp [fieldNames] at h
+  | .Param _ _ :: _, [], _, hl, _ => by simp at hl
+  | .Param g _ :: fs, w :: vs, f, hl, h => by
+    by_cases hg : g = f
+    · subst hg; exact ⟨w, by simp [select_field]⟩
+    · simp only [select_field, hg, dite_false]
+      exact select_ok (by simpa using hl) (by simpa [fieldNames, Ne.symm hg] using h)
+
+theorem fieldKinds_length {F : Id → Option LK} : ∀ {fs : List Param} {ks : List LK},
+    FieldKinds F fs ks → fs.length = ks.length
+  | [], [], _ => rfl
+  | [], _ :: _, h => by simp [FieldKinds] at h
+  | .Param _ _ :: _, [], h => by simp [FieldKinds] at h
+  | .Param _ _ :: _, _ :: _, h => by simp [fieldKinds_length h.2]
+
+theorem selectOf_ne_oof (P : Program) (v : Value) (f : Id) : selectOf P v f ≠ .OutOfFuel := by
+  unfold selectOf
+  split
+  · split
+    · exact select_field_ne_oof _ _ _
+    · simp
+    · next h => exact absurd h (lookup_ctor_ne_oof _ _)
+  · simp
+
+/-- The field `f` of a value of an instance `s`, of a constructor `C` whose values have `f`
+(`LSig.ctorFieldB`). -/
+theorem selectOf_ctorField {S : LSig} {Cd : Vals} (hD : DataSig Ps S) {s C f : Id}
+    {tps : List Ty} {vs : List Value} (hv : Has S.kinds Cd (.data s) (.ADTV C tps vs))
+    (hf : S.ctorFieldB s C f = true) : ∃ w, selectOf Ps (.ADTV C tps vs) f = .Ok w := by
+  cases hv with
+  | data hk hks _ =>
+  obtain ⟨fs, hin, hfk⟩ := hD.kinds _ _ _ _ hk
+  unfold LSig.ctorFieldB at hf
+  split at hf
+  · next cs hcs =>
+    have hm := List.all_eq_true.mp hf _ (hD.shapes _ cs hcs _ _ _ hk fs hin)
+    cases Ps with
+    | Program _ ccs _ _ _ _ =>
+    obtain ⟨s', hl⟩ := hin
+    simp only [selectOf, hl]
+    exact select_ok ((tupleHas_length hks).trans (fieldKinds_length hfk).symm)
+      (by simpa using hm)
+  · cases hf
+
+/-- Where the field `f` of a value of an instance `s` is stuck, so is its field `g`, if the
+constructors of `s` with `g` have `f` (`LSig.sibB`). -/
+theorem selectOf_sib {S : LSig} {Cd : Vals} (hD : DataSig Ps S) {s f g : Id} {v : Value}
+    (hv : Has S.kinds Cd (.data s) v) (hfg : S.sibB s f g = true)
+    (h : selectOf Ps v f = .Stuck) : selectOf Ps v g = .Stuck := by
+  cases hv with
+  | data hk hks _ =>
+  obtain ⟨fs, hin, hfk⟩ := hD.kinds _ _ _ _ hk
+  unfold LSig.sibB at hfg
+  split at hfg
+  · next cs hcs =>
+    have hm := List.all_eq_true.mp hfg _ (hD.shapes _ cs hcs _ _ _ hk fs hin)
+    cases Ps with
+    | Program _ ccs _ _ _ _ =>
+    obtain ⟨s', hl⟩ := hin
+    simp only [selectOf, hl] at h ⊢
+    have hf : f ∉ fieldNames fs := fun hm => by
+      obtain ⟨w, hw⟩ := select_ok ((tupleHas_length hks).trans (fieldKinds_length hfk).symm) hm
+      rw [hw] at h; cases h
+    have hg : g ∉ fieldNames fs := fun hg => by simp_all
+    cases hs : select_field fs _ g with
+    | Ok w => exact absurd (select_mem hs) hg
+    | Stuck => rfl
+    | OutOfFuel => exact absurd hs (select_field_ne_oof _ _ _)
+  · cases hfg
+
+/-- A disjunction of two operands as the one with another second operand, which evaluates as the
+first where the first operand is false. -/
+theorem feval_or2 {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel : Int} {env : Env}
+    {a b b' : Expr}
+    (h : feval_boolA A G O P fuel env a = .Ok false →
+      fevalA A G O P fuel env b = fevalA A G O P fuel env b') :
+    fevalA A G O P fuel env (.Or [a, b]) = fevalA A G O P fuel env (.Or [a, b']) := by
+  simp only [fevalA, feval_orA]
+  split
+  · next c hc =>
+    cases c with
+    | true => rfl
+    | false =>
+      simp only [Bool.false_eq_true, dite_false, feval_boolA, h hc]
+  · rfl
+  · rfl
+
+/-- Where the test that `y` is not of `C` is false, `y` is of `C`. -/
+theorem feval_notIsC_false {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fuel : Int}
+    {env : Env} {y : Expr} {C : Id}
+    (h1 : feval_boolA A G O P fuel env (.Not (.IsConstructor y C)) = .Ok false) :
+    ∃ tps vs, fevalA A G O P fuel env y = .Ok (.ADTV C tps vs) := by
+  simp only [feval_boolA, fevalA] at h1
+  cases hv : fevalA A G O P fuel env y with
+  | Ok v =>
+    simp only [hv] at h1
+    cases v <;> simp at h1
+    next d tps vs => exact ⟨tps, vs, by simp_all⟩
+  | Stuck => simp [hv] at h1
+  | OutOfFuel => simp [hv] at h1
+
+/-- A disjunction of the test that `y` is not of `C` and of a let of the field `f` of `y`, whose
+values are of an instance whose constructors `C` have `f`, evaluates as the disjunction with the
+let inlined. -/
+theorem feval_orGuardLet {A : Asm} {G : Graph} {O : Oracle} {S : LSig} {Cd : Vals}
+    (hA : Inox.FLocal.ALocal A) (hD : DataSig Ps S) {fuel : Int} {env : Env}
+    {y b b' : Expr} {x C f s : Id} {m : Nat}
+    (hy : ∀ v, fevalA A G O Ps fuel env y = .Ok v → Has S.kinds Cd (.data s) v)
+    (hf : S.ctorFieldB s C f = true)
+    (hs : Inox.Simplified.substL x (.ADTSelector y f) m b = some b') :
+    fevalA A G O Ps fuel env (.Or [.Not (.IsConstructor y C), .Let x (.ADTSelector y f) b]) =
+      fevalA A G O Ps fuel env (.Or [.Not (.IsConstructor y C), b']) := by
+  refine feval_or2 fun h1 => ?_
+  obtain ⟨tps, vs, hv⟩ := feval_notIsC_false h1
+  obtain ⟨w, hw⟩ := selectOf_ctorField hD (hy _ hv) hf
+  have hw' : fevalA A G O Ps fuel env (.ADTSelector y f) = .Ok w := by rw [feval_select hv, hw]
+  generalize Expr.ADTSelector y f = a at hs hw' ⊢
+  simp only [fevalA, hw']
+  exact Inox.Simplified.substL_evalA hA hw' m b b' hs
+
 /-- A value with a field that isn't of quotients is lowered from its own fields. -/
 theorem own_of_select {S : LSig} {C : Codes} {c f : Id} {fs : List Param} {ws : List Value}
     {v : Value} (hown : ∀ c, S.quots c = false → ∀ tps vs, C.rep c tps vs = vs)
@@ -1138,6 +1265,18 @@ theorem lowers_bothN {A : Asm} {N : Nat} (hO : O.Sound) (hF : Funs Gs O Ps P S) 
     simp only [fevalA] at hv
     split at hv
     · exact ihb Bf _ env' (envOk_letDrop hΓ) (tyOk_types hTy (by cases env; rfl)) fuel hfn v hv
+    · cases hv
+    · cases hv
+  | letSib hs _ _ _ _ _ ihb =>
+    refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
+    replace ihb := ihb.1
+    intro Bf env env' hΓ hTy fuel hfn v hv
+    generalize Expr.ADTSelector _ _ = a at hs hv
+    simp only [fevalA] at hv
+    split at hv
+    · next w hw =>
+      rw [Inox.Simplified.substL_evalA hAl hw _ _ _ hs] at hv
+      exact ihb Bf env env' hΓ hTy fuel hfn v hv
     · cases hv
     · cases hv
   | letSubst hs _ _ ihb =>
@@ -3673,6 +3812,13 @@ theorem lowers_bothN {A : Asm} {N : Nat} (hO : O.Sound) (hF : Funs Gs O Ps P S) 
         simp [feval_boolA, e1 f (by omega)]
     · cases hv
     · cases hv
+  | orGuardLet hy hf hs _ ihy ih =>
+    refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
+    intro Bf env env' hΓ hTy fuel hfn v hv
+    refine ih.1 Bf env env' hΓ hTy fuel hfn v ?_
+    rw [← feval_orGuardLet hAl (hC.dataSig _) (fun w hw => (ihy.1 Bf env env' hΓ hTy fuel hfn w hw).1)
+      hf hs]
+    exact hv
   | orGroup j _ ih =>
     refine ⟨?_, fun hp => by simp [Inox.FMono.propForm] at hp⟩
     intro Bf env env' hΓ hTy fuel hfn v hv
