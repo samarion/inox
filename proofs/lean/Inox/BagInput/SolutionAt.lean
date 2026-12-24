@@ -258,14 +258,14 @@ theorem solution_at (hO : O.Sound) (hTW : O.Answered) {L : BagLink} {C : Coverag
   obtain ⟨hty, bs, hbind, hq⟩ := hs
   obtain ⟨ws, ws', vs', bs', hE, hw, hbw, hbind', hrel, htys⟩ := vars_enc hX hB (sigOk_sound hok.1) hC
     hT' hW hV hcs _ _ _ vs bs hvars
-    (by rw [typedVars_fst]; exact hbind) (by rw [typedVars_snd]; exact hty)
+    (by rw [typedVars_fst]; exact hbind) (by rw [typedVars_snd, ← bindsOf_eq hbind]; exact hty)
   rw [typedVars_fst] at hbw hbind'
   simp only [typedVars_snd] at htys
   have henc := Coverage.encoded_at hok hX hB hF hW hsk.1 hsk.2 (env := .Env [] ws') (env' := .Env [] bs') hT' hrel
     (fun p hp => let ⟨n, hn⟩ := hq p.1 (queries_fst _ _ _ hqs p hp); ⟨n, truth_evs hbind hbw hE hw hn⟩)
   refine ⟨vs', ?_, bs', hbind', ?_⟩
   · rw [bindsOf_eq hbind']
-    exact htys _
+    exact htys
   · intro q hq'
     obtain ⟨p, hp, rfl⟩ := queries_snd _ _ _ hqs q hq'
     exact henc p hp

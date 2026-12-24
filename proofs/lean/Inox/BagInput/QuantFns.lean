@@ -416,7 +416,7 @@ theorem oneWay_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF : �
     OneWay (varOracle O C R0 Re Ls) R0.program Re.program C.names (relAt (varOracle O C R0 Re Ls) C R0 Re)
       (fun _ => veq (varOracle O C R0 Re Ls) R0.program) (elemsAt C) (sigOf C) := by
   by_cases hfns : C.sig.fns = []
-  · exact fun _ _ _ _ ⟨_, h, _⟩ => by simp [hfns] at h
+  · exact fun _ _ _ _ _ ⟨_, h, _⟩ => by simp [hfns] at h
   simp only [fnsWayCheck, Bool.or_eq_true, List.isEmpty_iff, hfns, false_or, Bool.and_eq_true] at hfw
   obtain ⟨⟨hak, hfs⟩, hrw⟩ := hfw
   have hO1 : (varOracle O C R0 Re Ls).Sound := encOracle_sound hO hTW hR hne
@@ -444,7 +444,7 @@ theorem oneWay_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF : �
       obtain ⟨hE, hD⟩ := refDet_of hO hTW hR hTWF hok h hi hc hU hne htot hsc hbl how hel hpl hf hEx hk hkS hG _ hrt
       exact TypedFwd.of_refDet hO1 hT1 hR1 (tyEq_eq hct) (tyEq_eq hct') hE hD
   by_cases hun : ∀ L0 k t t', (L0, k, t, t') ∈ C.sig.fns → tyEq (erase t) t = false
-  · exact fun _ k t t' ⟨L0, hm, _⟩ tys tys' _ => ref L0 k t t' hm (hun L0 k t t' hm) tys tys'
+  · exact fun _ Γ k t t' ⟨L0, hm, _⟩ tys tys' _ => (ref L0 k t t' hm (hun L0 k t t' hm) tys tys').at Γ
   have ex : exactFns C = C.fnKinds := by
     simp only [not_forall, Bool.not_eq_false] at hun
     obtain ⟨_, _, _, _, hm, he⟩ := hun

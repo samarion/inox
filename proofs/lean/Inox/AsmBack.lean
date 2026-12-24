@@ -32,7 +32,7 @@ variable (O Ps N T0 S) in
 are determined. -/
 structure HypsB : Prop where
   params : ∀ {Te : Nat → Ty → Prop} {tys tys' : List TypeBinding} {ps ps' : List Param}
-    {ks : List Kind}, TysAt O N S.quant Te T0 tys tys' → ParamsOk S N Te true ps ps' ks →
+    {ks : List Kind} {Γp : Id → Option Kind}, TysAt O N S.quant Te T0 tys tys' → ParamsOk S N Te true Γp ps ps' ks →
     ∀ (vars : List Binding) (vs : List Value),
       ∃ β, O.DetC SQ (.params_have_types Ps (.Env tys vars) vs ps) β
   unused : ∀ {Te : Nat → Ty → Prop} {tys tys' : List TypeBinding} {ps : List Param},
@@ -73,7 +73,7 @@ theorem stepPropsB (hrhs : ∀ q q' qa, SQ q q' → Respecting SQ qa → O.rhsWi
     StepProps O Ps P N R E T0 S qa (stepAnswers O Ec β fa) (!β) fa := by
   have hs := stepAnswers_spec hrhs hE β fa
   refine ⟨⟨hs.1, fun r γ hx hd => ?_⟩, hqa.1, fun {r r'} hq => ?_, fun _ hd => hqa.2 _ _ hd,
-    fun {_ _ _ _ _ _} hT hk {vars vs} h => ?_, fun {_ _ _ _} hT hps {vars vs} h => ?_⟩
+    fun {_ _ _ _ _ _ _} hT hk {vars vs} h => ?_, fun {_ _ _ _} hT hps {vars vs} h => ?_⟩
   · by_cases hn : ∃ r0 γ0, SQ r0 r ∧ Ec r0 γ0
     · obtain ⟨r0, γ0, h0, he⟩ := hn
       rw [← hs.1 _ _ h0, hs.2.1 _ _ he]
@@ -341,7 +341,7 @@ theorem forallB_false (hFt : ftOf Ps = .PartialFunctions) (hFt' : ftOf P = .Part
   simp only [ite_true] at hk
   subst hk
   cases he
-  case forall_ hk hkb hcb hb hub hb2 =>
+  case forall_ hkb hcb hk hb hub hb2 =>
     obtain rfl := hcb (.inl rfl)
     obtain rfl := hb2 (.inr rfl)
     rename_i ps ps' body body' ks kb
@@ -401,7 +401,7 @@ theorem forallB_true (hFt : ftOf Ps = .PartialFunctions) (hFt' : ftOf P = .Parti
   simp only [ite_true] at hk
   subst hk
   cases he
-  case forall_ hk hkb hcb hb hub hb2 =>
+  case forall_ hkb hcb hk hb hub hb2 =>
     obtain rfl := hcb (.inl rfl)
     obtain rfl := hb2 (.inr rfl)
     rename_i ps ps' body body' ks kb

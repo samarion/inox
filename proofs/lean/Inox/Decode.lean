@@ -118,20 +118,21 @@ theorem paramKind_inj (hw : S.sorts N.wbag = none) (hr : S.Unrefined) {t t' : Ty
   encTy_inj n1 n2 (e1.trans e2.symm)
 
 /-- The parameters of a quantifier are determined by what the encoder makes of them. -/
-theorem paramsOk_inj (hw : S.sorts N.wbag = none) (hr : S.Unrefined) {ps ps' : List Param} {ks : List Kind}
-    (h : ParamsOk S N Te true ps ps' ks) :
-    ∀ {ps2 : List Param} {ks2 : List Kind}, ParamsOk S N Te true ps2 ps' ks2 → ps = ps2 := by
+theorem paramsOk_inj (hw : S.sorts N.wbag = none) (hr : S.Unrefined) {Γ : Id → Option Kind} {ps ps' : List Param}
+    {ks : List Kind} (h : ParamsOk S N Te true Γ ps ps' ks) :
+    ∀ {Γ2 : Id → Option Kind} {ps2 : List Param} {ks2 : List Kind}, ParamsOk S N Te true Γ2 ps2 ps' ks2 → ps = ps2 := by
   induction h with
-  | nil => intro _ _ h2; cases h2; rfl
+  | nil => intro _ _ _ h2; cases h2; rfl
   | cons hk _ ih =>
-    intro _ _ h2
+    intro _ _ _ h2
     cases h2 with
     | cons hk' hr' => rw [paramKind_inj hw hr hk hk', ih hr']
     | oneWay hb => cases hb
   | oneWay hb => cases hb
 
 /-- The encoder keeps parameters whose encoded types have values in any program. -/
-theorem paramsOk_inhab {ps ps' : List Param} {ks : List Kind} (h : ParamsOk S N Te true ps ps' ks) :
+theorem paramsOk_inhab {Γ : Id → Option Kind} {ps ps' : List Param} {ks : List Kind}
+    (h : ParamsOk S N Te true Γ ps ps' ks) :
     (∀ p ∈ ps', Inhab S Te (paramTy p)) → ps = ps' := by
   induction h with
   | nil => intro _; rfl
@@ -328,7 +329,7 @@ theorem encodes_inj (hw : S.sorts N.wbag = none) (hr : S.Unrefined) :
     cases h2 <;> (try (cases ‹Inox.Prim.PrimOp _ _ _ _ _ _›))
     all_goals have hub2 := ‹u2 = true → _› hu2
     case forall_ =>
-      have hk2 := ‹ParamsOk S N Te _ _ _ _›
+      have hk2 := ‹ParamsOk S N Te _ _ _ _ _›
       obtain rfl := ‹u2 = true ∨ _ → _› (.inl hu2)
       rw [paramsOk_inj hw hr hk hk2, ih (hub hu) _ _ _ _ ⟨_, _, ‹_›⟩ rfl hub2]
     case forallUnused =>
@@ -340,7 +341,7 @@ theorem encodes_inj (hw : S.sorts N.wbag = none) (hr : S.Unrefined) :
     cases h2 <;> (try (cases ‹Inox.Prim.PrimOp _ _ _ _ _ _›))
     all_goals have hub2 := ‹u2 = true → _› hu2
     case forall_ =>
-      have hk2 := ‹ParamsOk S N Te _ _ _ _›
+      have hk2 := ‹ParamsOk S N Te _ _ _ _ _›
       obtain rfl := ‹u2 = true ∨ _ → _› (.inl hu2)
       rw [paramsOk_inhab hk2 hps, ih (hub hu) _ _ _ _ ⟨_, _, ‹_›⟩ rfl hub2]
     case forallUnused => rw [ih (hub hu) _ _ _ _ ⟨_, _, ‹_›⟩ rfl hub2]
