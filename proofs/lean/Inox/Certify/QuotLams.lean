@@ -75,8 +75,10 @@ def quotBodyOk (R : InputRead) (r : TermSteps) (L : Link) (es : List Id) (e : Eq
     let ds := quotDivLams R L Γb (param_ids ps)
     decide ((sigOf e).name = h) && decide (xs.map Prod.fst).Nodup &&
       eqTyCheck (dataOf r) (sigOf e).ret &&
-      (if L.clsDisp R h then codeIn k && clsK k && !Inox.Quotient.fnFreeT (arrowRes (erase (L.dTy R h)))
-        else repKind (comparedSorts es.contains (L.sig R).clSorts) k && keysIn (L.sig R).eqSorts k) &&
+      (L.clsDisp R h && codeIn (L.clsSorts R) k && clsK (L.clsSorts R) k &&
+          !resFnFree R.program (arrowRes (erase (L.dTy R h))) ||
+        repKind (comparedSorts es.contains (L.sig R).clSorts) k && keysIn (L.sig R).eqSorts k &&
+          (!L.clsDisp R h || ks.all (clsArgB (L.fnTys R) (L.clsSorts R)))) &&
       (b :: if ds.isEmpty then [] else [divApps (ds.map Prod.fst) (ds.map Prod.snd) b]).any fun b =>
         lamLowersB (L.sig R) (lamBodyCtx Γb (param_ids ps) (xs.map Prod.fst) ks) b (Inox.Bridge.bodyOf e) k
   | _, _ => false
@@ -308,7 +310,10 @@ theorem quotCode_runs {E : Bool → Id → Bool} {Q : Quots} {es : List Id} {F :
   obtain ⟨us, u, hus, hvks, hu, hua, hlen, hbody⟩ := H.lamRuns c1 ps b0 h hl ks k hap (by
     cases hc : L.clsDisp R h
     · exact .inl rfl
-    · simp only [hc, ite_true, Bool.and_eq_true] at hkd; exact .inr hkd.1.1) vs hkd0 (hb0 ▸ hcap) i hj gg hgg ws a hans
+    · simp only [hc, Bool.true_and, Bool.not_true, Bool.false_or, Bool.or_eq_true, Bool.and_eq_true] at hkd
+      rcases hkd with hkd | hkd
+      · exact .inr (.inl hkd.1.1)
+      · exact .inr (.inr hkd.2)) vs hkd0 (hb0 ▸ hcap) i hj gg hgg ws a hans
   rw [← hb0] at hbody
   -- the body has a value there, which is lowered to that of the body of the equation
   obtain ⟨b1, hb1⟩ := bind_all_ok (ids := param_ids ps) (vs := us) (by rw [param_ids_length, hlen])
@@ -366,18 +371,14 @@ theorem quotCode_runs {E : Bool → Id → Bool} {Q : Quots} {es : List Id} {F :
     (ev hO hty hS hP.data (call_ty' hO hty hS hP B') hh.body _ v'
       (envTy_bounds hEnv hws hb2) (hB' _ (Int.le_refl _))).1
   refine ⟨ws, b2, B', v', ⟨hws, rfl, hb2⟩, hB' _ (Int.le_refl _), ?_⟩
-  cases hc : L.clsDisp R h with
-  | false =>
-    simp only [hc, Bool.false_eq_true, ite_false, Bool.and_eq_true] at hkd
-    obtain ⟨hrk, hkeys⟩ := hkd
-    rcases hveq with ⟨-, hveq⟩ | ⟨-, rfl⟩
+  simp only [Bool.or_eq_true, Bool.and_eq_true, Bool.not_eq_true'] at hkd
+  rcases hkd with hkd | ⟨⟨hrk, hkeys⟩, -⟩
+  · rcases hveq with ⟨hf, -⟩ | ⟨-, rfl⟩
+    · rw [hkd.2] at hf; cases hf
+    · rw [vk_cls_unique H.clsData H.codeOne hkd.1.2 hu hua hv' haT hvT]
+  · rcases hveq with ⟨-, hveq⟩ | ⟨-, rfl⟩
     · exact (lowered_same H.hyps hkeys hrk hu hu2 hua hv' hveq (eqTy_of_check hDk hret) haT hvT).symm
     · exact (lowered_unique H.hyps hkeys hrk hu hua hv' (eqTy_of_check hDk hret) haT hvT).symm
-  | true =>
-    simp only [hc, ite_true, Bool.and_eq_true, Bool.not_eq_true'] at hkd
-    rcases hveq with ⟨hf, -⟩ | ⟨-, rfl⟩
-    · rw [hkd.2] at hf; cases hf
-    · rw [vk_cls_unique H.codeOne hkd.1.2 hua hv']
 
 /-- **The applications of a lambda that `quotLamOk` accepts run its body**, in the graph of the query
 of an input with quotients. -/
