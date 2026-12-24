@@ -55,4 +55,40 @@ theorem keysInf_of_infKey {P : Program} {t : Ty} (h : infKey t = true) : keysInf
   intro h
   cases u <;> simp only [reduceCtorEq] at h <;> simp [count_upto]
 
+theorem mem_append_entries {e : MapEntry} : ∀ {xs ys : List MapEntry},
+    e ∈ append_entries xs ys ↔ e ∈ xs ∨ e ∈ ys
+  | [], ys => by simp [append_entries]
+  | x :: xs, ys => by
+    simp only [append_entries, List.mem_cons, mem_append_entries (xs := xs) (ys := ys)]
+    exact or_assoc.symm
+
+/-- A key of the entries of two maps is smaller than a bound of the sizes of the maps. -/
+theorem append_key_lt {xs ys : List MapEntry} {N : Nat} (hx : sizeOf xs < N) (hy : sizeOf ys < N)
+    {k w : Value} (hm : MapEntry.MapEntry k w ∈ append_entries xs ys) : sizeOf k < N := by
+  rcases mem_append_entries.mp hm with h | h <;>
+  · have := List.sizeOf_lt_of_mem h
+    simp only [MapEntry.MapEntry.sizeOf_spec] at this; omega
+
+/-- A key of the entries of two maps is smaller than one of the maps. -/
+theorem append_key_lt' {xs ys : List MapEntry} {k w : Value}
+    (hm : MapEntry.MapEntry k w ∈ append_entries xs ys) : sizeOf k < sizeOf xs ∨ sizeOf k < sizeOf ys := by
+  rcases mem_append_entries.mp hm with h | h <;>
+  · have := List.sizeOf_lt_of_mem h
+    simp only [MapEntry.MapEntry.sizeOf_spec] at this; omega
+
+/-- The keys `x` that the count of the keys of `es` past `acc` compares with the key `k`. -/
+theorem cmp_keys_step {es : List MapEntry} {acc : List Value} {k w : Value} {x : Value}
+    (hx : x ∈ k :: acc ∨ ∃ w', MapEntry.MapEntry x w' ∈ es) :
+    x ∈ acc ∨ ∃ w', MapEntry.MapEntry x w' ∈ MapEntry.MapEntry k w :: es := by
+  rcases hx with hx | ⟨w', hw⟩
+  · rcases List.mem_cons.mp hx with rfl | hx
+    · exact .inr ⟨w, List.mem_cons_self⟩
+    · exact .inl hx
+  · exact .inr ⟨w', List.mem_cons_of_mem _ hw⟩
+
+theorem cmp_keys_tail {es : List MapEntry} {acc : List Value} {k w : Value} {x : Value}
+    (hx : x ∈ acc ∨ ∃ w', MapEntry.MapEntry x w' ∈ es) :
+    x ∈ acc ∨ ∃ w', MapEntry.MapEntry x w' ∈ MapEntry.MapEntry k w :: es :=
+  hx.imp_right fun ⟨w', hw⟩ => ⟨w', List.mem_cons_of_mem _ hw⟩
+
 end Inox.Semantics

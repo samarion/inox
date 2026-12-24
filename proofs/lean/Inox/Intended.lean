@@ -3,6 +3,7 @@ module
 
 public import Inox.Equivalent
 public import Inox.Founded
+public import Inox.KeysInf
 import all Inox.Semantics
 
 @[expose] public section
@@ -436,19 +437,19 @@ def sameEntries (ks : List MapEntry) (xs : List MapEntry) (d : Value) (ys : List
       | Result.Stuck => Result.Stuck
       | Result.OutOfFuel => Result.OutOfFuel))
 
-def newKeys (ks : List Value) : List MapEntry → Result Int
+def distinctKeys (acc : List Value) : List MapEntry → Result Int
   | List.nil => (Result.Ok (0 : Int))
   | (List.cons (MapEntry.MapEntry k _) rest) =>
-    (match (contains eq ks k) with
+    (match (contains eq acc k) with
     | Result.Ok in_ =>
-      (match (newKeys ks rest) with
-      | Result.Ok m =>
-        (if _h : in_ = true then
-          (Result.Ok m)
-        else
-          (Result.Ok (m + (1 : Int))))
-      | Result.Stuck => Result.Stuck
-      | Result.OutOfFuel => Result.OutOfFuel)
+      (if _h : in_ = true then
+        (distinctKeys acc rest)
+      else
+        (match (distinctKeys (List.cons k acc) rest) with
+        | Result.Ok m =>
+          (Result.Ok (m + (1 : Int)))
+        | Result.Stuck => Result.Stuck
+        | Result.OutOfFuel => Result.OutOfFuel))
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel)
 
@@ -461,11 +462,11 @@ def keysCover (P : Program) (t : Ty) (xs ys : List MapEntry) : Result Bool :=
     | Option.none =>
       (Result.Ok false)
     | (Option.some _) =>
-      (match (newKeys eq (map_keys xs) ys) with
-      | Result.Ok m =>
-        (match (count_upto ss cs ((sort_count ss) + (1 : Int)) (((entry_count xs) + m) + (1 : Int)) (erase t)) with
+      (match (distinctKeys eq List.nil (append_entries xs ys)) with
+      | Result.Ok n =>
+        (match (count_upto ss cs ((sort_count ss) + (1 : Int)) (n + (1 : Int)) (erase t)) with
         | (Option.some c) =>
-          (Result.Ok (decide (c ≤ ((entry_count xs) + m))))
+          (Result.Ok (decide (c ≤ n)))
         | Option.none =>
           (Result.Ok false))
       | Result.Stuck => Result.Stuck
@@ -742,24 +743,33 @@ theorem sameEntries_congr (xs ys : List MapEntry) (d e : Value) (hx : sizeOf xs 
     · rfl
     · rfl
 
-omit h in
-theorem map_keys_size : ∀ (xs : List MapEntry), sizeOf (map_keys xs) ≤ sizeOf xs
-  | [] => by simp [map_keys]
-  | .MapEntry k v :: xs => by
-    have := map_keys_size xs
-    simp only [map_keys, List.cons.sizeOf_spec, MapEntry.MapEntry.sizeOf_spec]; omega
+theorem contains_congr' (v : Value) (hv : sizeOf v < M) : ∀ (xs : List Value),
+    (∀ x ∈ xs, sizeOf x < M) → contains eq xs v = contains eq' xs v
+  | [], _ => by simp only [contains]
+  | x :: xs, hx => by
+    simp only [contains, h x v (hx x List.mem_cons_self) hv,
+      contains_congr' v hv xs fun y hy => hx y (List.mem_cons_of_mem _ hy)]
 
-theorem newKeys_congr (ks : List Value) (hk : sizeOf ks < M) : ∀ (ys : List MapEntry),
-    sizeOf ys < M → newKeys eq ks ys = newKeys eq' ks ys
-  | [], _ => by simp only [newKeys]
-  | .MapEntry k w :: ys, hy => by
-    simp only [List.cons.sizeOf_spec, MapEntry.MapEntry.sizeOf_spec] at hy
-    simp only [newKeys, contains_congr h k (by omega) ks hk, newKeys_congr ks hk ys (by omega)]
+theorem distinctKeys_congr : ∀ (es : List MapEntry) (acc : List Value),
+    (∀ x ∈ acc, sizeOf x < M) → (∀ k w, MapEntry.MapEntry k w ∈ es → sizeOf k < M) →
+      distinctKeys eq acc es = distinctKeys eq' acc es
+  | [], _, _, _ => by simp only [distinctKeys]
+  | .MapEntry k w :: es, acc, ha, he => by
+    have hk : sizeOf k < M := he k w List.mem_cons_self
+    have he' : ∀ k w, MapEntry.MapEntry k w ∈ es → sizeOf k < M :=
+      fun k w hm => he k w (List.mem_cons_of_mem _ hm)
+    simp only [distinctKeys, contains_congr' h k hk acc ha, distinctKeys_congr es acc ha he',
+      distinctKeys_congr es (k :: acc) (fun x hx => (List.mem_cons.mp hx).elim (· ▸ hk) (ha x)) he']
+
+omit h in
+theorem append_keys_lt {xs ys : List MapEntry} (hx : sizeOf xs < M) (hy : sizeOf ys < M) :
+    ∀ k w, MapEntry.MapEntry k w ∈ append_entries xs ys → sizeOf k < M := fun _ _ hm =>
+  append_key_lt hx hy hm
 
 theorem keysCover_congr (P : Program) (t : Ty) (xs ys : List MapEntry) (hx : sizeOf xs < M)
     (hy : sizeOf ys < M) : keysCover eq P t xs ys = keysCover eq' P t xs ys := by
-  have := map_keys_size xs
-  simp only [keysCover, newKeys_congr h (map_keys xs) (by omega) ys hy]
+  simp only [keysCover, distinctKeys_congr h (append_entries xs ys) [] (by simp)
+    (append_keys_lt hx hy)]
 
 /-- A step of the equality compares only values smaller than the compared values. -/
 theorem step_congr (P : Program) (ce : Id → List Ty → List Value → Result Value) (a b : Value)
@@ -964,18 +974,19 @@ end Intended
 
 namespace Intended
 
-/-- The new keys of the semantics are those of an oracle's membership. -/
-theorem new_keys_eq {O : Oracle} {P : Program} {fuel : Int} {eq : Value → Value → Result Bool}
-    (h : ∀ xs v, O.set_contains P fuel xs v = contains eq xs v) (ks : List Value) :
-    ∀ ys, new_keys O P fuel ks ys = newKeys eq ks ys
-  | [] => by simp only [new_keys, newKeys]
-  | .MapEntry k v :: ys => by simp only [new_keys, newKeys, h, new_keys_eq h ks ys]; rfl
+/-- The keys of the semantics are counted as an oracle's membership says. -/
+theorem distinct_keys_eq {O : Oracle} {P : Program} {fuel : Int} {eq : Value → Value → Result Bool}
+    (h : ∀ xs v, O.set_contains P fuel xs v = contains eq xs v) :
+    ∀ es acc, distinct_keys O P fuel acc es = distinctKeys eq acc es
+  | [], _ => by simp only [distinct_keys, distinctKeys]
+  | .MapEntry k v :: es, acc => by
+    simp only [distinct_keys, distinctKeys, h, distinct_keys_eq h es]; rfl
 
 /-- Whether the keys cover their type, as the semantics says, is as an oracle's membership says. -/
 theorem keys_cover_eq {O : Oracle} {P : Program} {fuel : Int} {eq : Value → Value → Result Bool}
     (h : ∀ xs v, O.set_contains P fuel xs v = contains eq xs v) (t : Ty) (xs ys : List MapEntry) :
     keys_cover O P fuel t xs ys = keysCover eq P t xs ys := by
-  simp only [keys_cover, keysCover, new_keys_eq h]; rfl
+  simp only [keys_cover, keysCover, distinct_keys_eq h]; rfl
 
 end Intended
 
@@ -1131,38 +1142,47 @@ theorem sameEntries_resp {xs xs2 ys ys2 : List MapEntry} {d d2 e e2 : Value} (hx
   | [], _ :: _, h, _ | _ :: _, [], h, _ => by simp [EM] at h
 
 omit H in
-theorem map_keys_resp : ∀ {xs xs2 : List MapEntry}, EM xs xs2 → EVs (map_keys xs) (map_keys xs2)
-  | [], [], _ => by simp [map_keys, EVs]
-  | .MapEntry x v :: xr, .MapEntry x2 v2 :: xr2, hx => by
+theorem append_entries_resp : ∀ {xs xs2 ys ys2 : List MapEntry}, EM xs xs2 → EM ys ys2 →
+    EM (append_entries xs ys) (append_entries xs2 ys2)
+  | [], [], _, _, _, hy => by simpa [append_entries] using hy
+  | .MapEntry x v :: xr, .MapEntry x2 v2 :: xr2, _, _, hx, hy => by
     simp only [EM, map_cons, Bool.and_eq_true] at hx
-    simp only [map_keys, EVs, values_cons, Bool.and_eq_true]
-    exact ⟨hx.1.1, map_keys_resp hx.2⟩
-  | [], _ :: _, h | _ :: _, [], h => by simp [EM] at h
+    simp only [append_entries, EM, map_cons, Bool.and_eq_true]
+    exact ⟨hx.1, append_entries_resp hx.2 hy⟩
+  | [], _ :: _, _, _, h, _ | _ :: _, [], _, _, h, _ => by simp [EM] at h
 
-omit H in
-theorem entry_count_resp : ∀ {xs xs2 : List MapEntry}, EM xs xs2 → entry_count xs = entry_count xs2
-  | [], [], _ => rfl
-  | .MapEntry x v :: xr, .MapEntry x2 v2 :: xr2, hx => by
-    simp only [EM, map_cons, Bool.and_eq_true] at hx
-    simp only [entry_count, entry_count_resp hx.2]
-  | [], _ :: _, h | _ :: _, [], h => by simp [EM] at h
-
-theorem newKeys_resp {ks ks2 : List Value} (hk : EVs ks ks2) (sk : sizeOf ks < M) :
-    ∀ (ys ys2 : List MapEntry), EM ys ys2 → sizeOf ys < M → newKeys eq ks ys = newKeys eq ks2 ys2
+theorem contains_resp' {v v2 : Value} (hv : EV v v2) (sv : sizeOf v < M) :
+    ∀ (xs xs2 : List Value), EVs xs xs2 → (∀ x ∈ xs, sizeOf x < M) →
+      contains eq xs v = contains eq xs2 v2
   | [], [], _, _ => rfl
-  | .MapEntry y v :: yr, .MapEntry y2 v2 :: yr2, hy, sy => by
+  | x :: xr, x2 :: xr2, hx, sx => by
+    simp only [EVs, values_cons, Bool.and_eq_true] at hx
+    simp only [contains, H x v x2 v2 (sx x List.mem_cons_self) sv hx.1 hv,
+      contains_resp' hv sv xr xr2 hx.2 fun y hy => sx y (List.mem_cons_of_mem _ hy)]
+  | [], _ :: _, h, _ | _ :: _, [], h, _ => by simp [EVs] at h
+
+theorem distinctKeys_resp : ∀ (es es2 : List MapEntry) (acc acc2 : List Value), EM es es2 →
+    EVs acc acc2 → (∀ x ∈ acc, sizeOf x < M) → (∀ k w, MapEntry.MapEntry k w ∈ es → sizeOf k < M) →
+      distinctKeys eq acc es = distinctKeys eq acc2 es2
+  | [], [], _, _, _, _, _, _ => rfl
+  | .MapEntry y v :: yr, .MapEntry y2 v2 :: yr2, acc, acc2, hy, ha, sa, sy => by
     simp only [EM, map_cons, Bool.and_eq_true] at hy
-    simp only [List.cons.sizeOf_spec, MapEntry.MapEntry.sizeOf_spec] at sy
-    simp only [newKeys, contains_resp H hy.1.1 (by omega) ks ks2 hk sk,
-      newKeys_resp hk sk yr yr2 hy.2 (by omega)]
-  | [], _ :: _, h, _ | _ :: _, [], h, _ => by simp [EM] at h
+    have hk : sizeOf y < M := sy y v List.mem_cons_self
+    have sy' : ∀ k w, MapEntry.MapEntry k w ∈ yr → sizeOf k < M :=
+      fun k w hm => sy k w (List.mem_cons_of_mem _ hm)
+    have ha' : EVs (y :: acc) (y2 :: acc2) := by
+      simp only [EVs, values_cons, Bool.and_eq_true]; exact ⟨hy.1.1, ha⟩
+    simp only [distinctKeys, contains_resp' H hy.1.1 hk acc acc2 ha sa,
+      distinctKeys_resp yr yr2 acc acc2 hy.2 ha sa sy',
+      distinctKeys_resp yr yr2 (y :: acc) (y2 :: acc2) hy.2 ha'
+        (fun x hx => (List.mem_cons.mp hx).elim (· ▸ hk) (sa x)) sy']
+  | [], _ :: _, _, _, h, _, _, _ | _ :: _, [], _, _, h, _, _, _ => by simp [EM] at h
 
 theorem keysCover_resp (P : Program) {t t2 : Ty} (ht : erase t = erase t2)
     {xs xs2 ys ys2 : List MapEntry} (hx : EM xs xs2) (hy : EM ys ys2) (sx : sizeOf xs < M)
     (sy : sizeOf ys < M) : keysCover eq P t xs ys = keysCover eq P t2 xs2 ys2 := by
-  have := map_keys_size xs
-  simp only [keysCover, ht, newKeys_resp H (map_keys_resp hx) (by omega) ys ys2 hy sy,
-    entry_count_resp hx]
+  simp only [keysCover, ht, distinctKeys_resp H _ _ [] [] (append_entries_resp hx hy)
+    (by simp [EVs]) (by simp) (append_keys_lt sx sy)]
 
 /-- A step of the equality answers alike on equivalent values, where the equality of the values
 they hold does, and so do the custom equalities. -/

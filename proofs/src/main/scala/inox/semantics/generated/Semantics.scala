@@ -3229,25 +3229,25 @@ object Semantics {
         })
       })
 
-    def entry_count(xs: List[MapEntry]): BigInt =
+    def append_entries(xs: List[MapEntry], ys: List[MapEntry]): List[MapEntry] =
       ((xs) match {
-        case Nil() => BigInt(0)
-        case Cons(_, rest) => (BigInt(1) + entry_count(rest))
+        case Nil() => ys
+        case Cons(e, rest) => Cons(e, append_entries(rest, ys))
       })
 
-    def new_keys(v_P: Program, fuel: BigInt, ks: List[Value], ys: List[MapEntry]): Result[BigInt] =
-      ((ys) match {
+    def distinct_keys(v_P: Program, fuel: BigInt, acc: List[Value], es: List[MapEntry]): Result[BigInt] =
+      ((es) match {
         case Nil() => Ok(BigInt(0))
-        case Cons(MapEntry(k, _), rest) => set_contains(v_P, fuel, ks, k) match {
-            case Ok(in) => new_keys(v_P, fuel, ks, rest) match {
-              case Ok(m) => (if (in) {
-                Ok(m)
-              } else {
-                Ok((m + BigInt(1)))
-              })
-              case Stuck() => Stuck()
-              case OutOfFuel() => OutOfFuel()
-            }
+        case Cons(MapEntry(k, _), rest) => set_contains(v_P, fuel, acc, k) match {
+            case Ok(in) => (if (in) {
+              distinct_keys(v_P, fuel, acc, rest)
+            } else {
+              distinct_keys(v_P, fuel, Cons(k, acc), rest) match {
+                case Ok(m) => Ok((m + BigInt(1)))
+                case Stuck() => Stuck()
+                case OutOfFuel() => OutOfFuel()
+              }
+            })
             case Stuck() => Stuck()
             case OutOfFuel() => OutOfFuel()
           }
@@ -3257,9 +3257,9 @@ object Semantics {
       ((v_P) match {
         case Program(_, cs, ss, _, _, _) => ((count_upto(ss, cs, (sort_count(ss) + BigInt(1)), BigInt(1), erase(t))) match {
             case None() => Ok(false)
-            case Some(_) => new_keys(v_P, fuel, map_keys(xs), ys) match {
-                case Ok(m) => ((count_upto(ss, cs, (sort_count(ss) + BigInt(1)), ((entry_count(xs) + m) + BigInt(1)), erase(t))) match {
-                  case Some(c) => Ok((c <= (entry_count(xs) + m)))
+            case Some(_) => distinct_keys(v_P, fuel, Nil(), append_entries(xs, ys)) match {
+                case Ok(n) => ((count_upto(ss, cs, (sort_count(ss) + BigInt(1)), (n + BigInt(1)), erase(t))) match {
+                  case Some(c) => Ok((c <= n))
                   case None() => Ok(false)
                 })
                 case Stuck() => Stuck()

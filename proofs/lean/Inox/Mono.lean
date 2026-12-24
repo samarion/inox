@@ -3,6 +3,7 @@ module
 
 public import Inox.ContainsFunction
 public import Inox.Semantics
+public import Inox.KeysInf
 import all Inox.Semantics
 
 @[expose] public section
@@ -293,15 +294,20 @@ theorem le_same_entries (hO : O.SoundRest) {ks0 xs ys : List MapEntry} {d e : Va
 theorem sizeOf_mem_lt {α : Type} [SizeOf α] {x : α} {xs : List α} (h : x ∈ xs) :
     sizeOf x < sizeOf xs := List.sizeOf_lt_of_mem h
 
-theorem le_new_keys (hO : O.SoundRest) {ks : List Value} : ∀ {ys : List MapEntry},
-    (∀ y w, MapEntry.MapEntry y w ∈ ys → ∀ x ∈ ks, VeLe O P n m x y) →
-    Le (new_keys O P n ks ys) (new_keys O P m ks ys)
-  | [], _ => by simp only [new_keys]; exact Le.refl _
-  | .MapEntry y w :: rest, h => by
-    simp only [new_keys]
-    le_step (le_set_contains hO fun x hx => h y w List.mem_cons_self x hx)
-    le_step (le_new_keys hO fun a b ha => h a b (List.mem_cons_of_mem _ ha))
-    exact Le.refl _
+theorem le_distinct_keys (hO : O.SoundRest) : ∀ {es : List MapEntry} {acc : List Value},
+    (∀ k w, MapEntry.MapEntry k w ∈ es → ∀ x, (x ∈ acc ∨ ∃ w', MapEntry.MapEntry x w' ∈ es) →
+      VeLe O P n m x k) →
+    Le (distinct_keys O P n acc es) (distinct_keys O P m acc es)
+  | [], _, _ => by simp only [distinct_keys]; exact Le.refl _
+  | .MapEntry k w :: rest, acc, h => by
+    simp only [distinct_keys]
+    le_step (le_set_contains hO fun x hx => h k w List.mem_cons_self x (.inl hx))
+    split
+    · exact le_distinct_keys hO fun k' w' hk' x hx =>
+        h k' w' (List.mem_cons_of_mem _ hk') x (cmp_keys_tail hx)
+    · le_step (le_distinct_keys hO fun k' w' hk' x hx =>
+        h k' w' (List.mem_cons_of_mem _ hk') x (cmp_keys_step hx))
+      exact Le.refl _
 
 theorem mem_map_keys : ∀ {xs : List MapEntry} {x : Value}, x ∈ map_keys xs →
     ∃ v, MapEntry.MapEntry x v ∈ xs
@@ -316,14 +322,16 @@ theorem mem_map_keys : ∀ {xs : List MapEntry} {x : Value}, x ∈ map_keys xs �
 /-- Whether the keys of two maps cover their type is monotone in the fuel where the comparisons
 of their keys are. -/
 theorem le_keys_cover (hO : O.SoundRest) {t : Ty} {xs ys : List MapEntry}
-    (h : ∀ y w, MapEntry.MapEntry y w ∈ ys → ∀ x v, MapEntry.MapEntry x v ∈ xs → VeLe O P n m x y) :
+    (h : ∀ k w, MapEntry.MapEntry k w ∈ append_entries xs ys → ∀ x w',
+      MapEntry.MapEntry x w' ∈ append_entries xs ys → VeLe O P n m x k) :
     Le (keys_cover O P n t xs ys) (keys_cover O P m t xs ys) := by
   simp only [keys_cover]
   split
   · exact Le.refl _
-  · le_step (le_new_keys hO fun y w hy x hx => by
-      obtain ⟨v, hv⟩ := mem_map_keys hx
-      exact h y w hy x v hv)
+  · le_step (le_distinct_keys hO fun k w hk x hx => by
+      rcases hx with hx | ⟨w', hw⟩
+      · cases hx
+      · exact h k w hk x w' hw)
     exact Le.refl _
 
 /-- The equality of values is monotone in the fuel where calls are. -/
@@ -410,8 +418,9 @@ theorem le_value_eq (hO : O.SoundRest)
           split
           · exact le_same_entries hO (hk hys hxs) (hk hys hys) hv (ks := ys) fun _ _ h => h
           · exact Le.refl _
-        · le_step (le_keys_cover hO fun y w hy x v hx => ih x y (by have := hkey hx; omega)
-            (by have := hkey hy; omega))
+        · le_step (le_keys_cover hO fun y w hy x v hx =>
+            ih x y (append_key_lt (N := N) (by omega) (by omega) hx)
+              (append_key_lt (N := N) (by omega) (by omega) hy))
           split
           · have hv : ∀ a b, MapVal xs d a → MapVal ys e b → VeLe O P n m a b :=
               fun a b ha hb => ih a b (by have := hval ha; omega) (by have := hval hb; omega)
