@@ -10,6 +10,7 @@ public import Inox.Joined.InstComplete
 public import Inox.Joined.GuardedBodies
 public import Inox.EncodesCheck
 public import Inox.EncodesSubst
+public import Inox.Joined.HeldTypes
 import all Inox.Semantics
 
 @[expose] public section
@@ -97,7 +98,7 @@ the same variable `y`, on which and the parameters `xs` alone they depend, the e
 `p'` of `T'` of the one `p` of `T`, without quantifiers or lambdas, the bases of the results have no
 refinements or invariants, aren't bags, and both predicates type check as pure predicates with instances
 of defined functions. -/
-def guardCheckAt (C : Coverage) (R0 Re : InputRead) (T T' : Ty) : Bool :=
+def guardCheckCore (C : Coverage) (R0 Re : InputRead) (T T' : Ty) : Bool :=
   match resTyOf T, resTyOf T', pkind C [] (erase T) with
   | .RefinementType y B p, .RefinementType y' B' p', some (.fn ks k) =>
     isArrow T && isArrow T' && y == y' && refParams T' == refParams T &&
@@ -114,6 +115,29 @@ def guardCheckAt (C : Coverage) (R0 Re : InputRead) (T T' : Ty) : Bool :=
       guardTyped Re y (encTy C.names (erase (resTyOf T))) (refParams T)
         (erase_all (encTys C.names (erase_all (paramTysOf T)))) p'
   | _, _, _ => false
+
+/-- The sorts of `R` whose constructors hold no functions: all of them where none does, else none. -/
+def fnFreeOf (R : InputRead) : List Id :=
+  let A := R.sorts.map fun | .Sort s _ _ _ => s
+  if fnFreeSorts R.ctors A then A else []
+
+theorem fnFreeOf_sorts (R : InputRead) : fnFreeSorts R.ctors (fnFreeOf R) = true := by
+  unfold fnFreeOf
+  split
+  · assumption
+  · simp [fnFreeSorts]
+
+/-- The parameters and the base `B` of the result of the type `T` of the input hold no functions, so that the
+guard is evaluated in an environment without closures. -/
+def guardNoFn (R0 : InputRead) (T : Ty) : Bool :=
+  match resTyOf T with
+  | .RefinementType _ B _ => noFnTys (fnFreeOf R0).contains (paramTysOf T) && noFnTy (fnFreeOf R0).contains B
+  | _ => false
+
+/-- `guardCheckCore` of the types of an uninterpreted function, whose guard is evaluated in an environment
+without closures (`guardNoFn`). -/
+def guardCheckAt (C : Coverage) (R0 Re : InputRead) (T T' : Ty) : Bool :=
+  guardCheckCore C R0 Re T T' && guardNoFn R0 T
 
 /-- Whether the uninterpreted function `f` without type parameters has interpretations that check the
 refinements of their results: under total functions, `Re` declares it once, and `guardCheckAt` holds of
@@ -320,6 +344,8 @@ theorem guardCheckAt_spec {C : Coverage} {R0 Re : InputRead} {T T' : Ty} (h : gu
       guardTyped Re y (encTy C.names (erase (resTyOf T))) (refParams T)
         (erase_all (encTys C.names (erase_all (paramTysOf T)))) p' = true := by
   unfold guardCheckAt at h
+  replace h := (Bool.and_eq_true_iff.1 h).1
+  unfold guardCheckCore at h
   split at h
   on_goal 2 => cases h
   next y B p y' B' p' ks k hr hr' hk =>
@@ -335,6 +361,33 @@ theorem guardCheckAt_spec {C : Coverage} {R0 Re : InputRead} {T T' : Ty} (h : gu
   · rcases hf' z hz with e | e
     · exact .inl e
     · exact .inr e
+
+/-- Where `guardCheckAt` holds, the parameters and the base of the result of the type of the input hold no
+functions. -/
+theorem guardCheckAt_noFn {C : Coverage} {R0 Re : InputRead} {T T' : Ty} (h : guardCheckAt C R0 Re T T' = true) :
+    ∃ y B p, resTyOf T = .RefinementType y B p ∧ noFnTys (fnFreeOf R0).contains (paramTysOf T) = true ∧
+      noFnTy (fnFreeOf R0).contains B = true := by
+  unfold guardCheckAt guardNoFn at h
+  replace h := (Bool.and_eq_true_iff.1 h).2
+  split at h
+  · next y B p hr =>
+    simp only [Bool.and_eq_true] at h
+    exact ⟨y, B, p, hr, h.1, h.2⟩
+  · cases h
+
+/-- Where `guardCheck` holds of `f`, the parameters and the base of the result of its type in the input hold
+no functions. -/
+theorem guardCheck_noFn {C : Coverage} {R0 Re : InputRead} {f : Id} (h : guardCheck C R0 Re f = true) :
+    ∃ T y B p, unintTyOf R0 f = some T ∧ resTyOf T = .RefinementType y B p ∧
+      noFnTys (fnFreeOf R0).contains (paramTysOf T) = true ∧ noFnTy (fnFreeOf R0).contains B = true := by
+  unfold guardCheck at h
+  simp only [Bool.and_eq_true] at h
+  obtain ⟨-, h⟩ := h
+  split at h
+  on_goal 2 => cases h
+  next T T' hT hT' =>
+  obtain ⟨y, B, p, h⟩ := guardCheckAt_noFn h
+  exact ⟨T, y, B, p, hT, h⟩
 
 /-- What `guardCheck` says of an uninterpreted function. -/
 theorem guardCheck_spec {C : Coverage} {R0 Re : InputRead} {f : Id} (h : guardCheck C R0 Re f = true) :
