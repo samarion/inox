@@ -253,7 +253,7 @@ theorem quotPairs_up (hO : O.Sound) (hTW : O.TypingWF R.program) (hTQ : O.Typing
           (Nat.lt_succ_self _) (by simp only [fieldTyN, List.isEmpty_nil, Bool.true_and]; exact hn)
           (by simp only [FragTy]; exact hf) ht
       obtain ⟨v, a1, a2, a3⟩ := flat_up (k := .data ((L.sig R).instOf s (erase_all Ts))) hO hTW hty H hW
-        h1 rfl (by simpa only [kindLowTy, h4] using hV)
+        h1 rfl rfl (by simpa only [kindLowTy, h4] using hV)
       simp only [Inox.Lowered.kindTy, h2, h3] at a1
       refine ⟨v, fun E hE => ?_, a2, a3⟩
       simp only [quotTypesCheck, Bool.and_eq_true] at hty

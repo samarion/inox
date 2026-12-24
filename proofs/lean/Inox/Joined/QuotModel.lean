@@ -891,7 +891,7 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) (hO : O.
   have hFi : Funs Gs O R.program (linkProgram R r L) (L.sig R).invB := by
     intro f o g ks k hf
     exact fun _ => funCheck_sound hO (hIk f o g ks k hf).1
-      fun h => absurd (hRQ.hasQuots.symm.trans h) (by simp)
+      (fun h => absurd (hRQ.hasQuots.symm.trans h) (by simp)) (srcGraph_call_none E O R F)
   have hFO : L.firstOrder = true := by
     have h := hchk
     simp only [firstOrderCheck, Bool.and_eq_true] at h
@@ -1284,7 +1284,7 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) (hO : O.
     hvG hL hIn hGt hGf (hOwnS hBase) (hdflt hBase) (hInvS hBase hL hIn.src hAp) hvsT hbs hHas
     (fun x T g v hT hf hx hv => hfv x T g v hT hf hx (hbe ▸ hv)) hAp hGa hGm hGc hGsol (hUp hBase)
     (fun k v w v' w' m hk => (hxq k hk).elim (hBase.hyps.quotExt hTW.toTypingDet k v w v' w' m)
-      (fnXq_ext off hO hEC hTW hflat (fun _ _ h => h.1) k v w v' w' m))
+      (fnXq_ext (Cd := Cd) off hO hEC hTW hflat (fun _ _ h => h.1) k v w v' w' m))
   obtain ⟨-, hU0, -⟩ := model hL0 hIn hGt hGf hAp (fun g p h => by obtain ⟨_, h⟩ := hGa g p h; rw [h]; simp)
     (fun m hm => ⟨by rw [(hGmB m hm).2.1]; simp, by rw [(hGmB m hm).2.2]; simp⟩) hGcB
   simp only [sourceCheck, Bool.and_eq_true] at hsrc0

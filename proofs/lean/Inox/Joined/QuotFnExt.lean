@@ -35,6 +35,7 @@ def fnXq [ByResults] (R : InputRead) (L : Link) : LK → Bool
 
 variable [FunTyping] [ByResults]
 
+omit [FunTyping] in
 /-- **The query finds the codes of two function values of a kind of `fnXq` equal exactly where the input finds
 these values extensionally equal.** -/
 theorem fnXq_ext (off : ¬ByResults.on) {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) {R : InputRead}
@@ -53,7 +54,7 @@ theorem fnXq_ext (off : ¬ByResults.on) {O : Oracle} (hO : O.Sound) (hEC : O.Ext
       RelK O R.program (kindTy R L) (.code g) u u' := by
     intro u u' hu hvk
     obtain ⟨ps, b, env, j, B, rfl, rfl, hj, hB⟩ := vk_code_clo hvk
-    have hu : Cd g _ := by cases hu with | code h => exact h
+    have hu : Cd g (.ClosureV ps b env) := by cases hu with | code h => exact h
     obtain ⟨T, hT, hF, -⟩ := hCd _ _ hu
     have hT' : kindTy R L (.code g) = T := by simp only [kindTy, hT, Option.getD_some]
     refine relK_of_vk hO hTW hext hq (fun on => (off on).elim) harr ⟨by rw [hT']; exact hF.2, fun on => (off on).elim⟩ ?_
