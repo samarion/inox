@@ -32,14 +32,14 @@ def foOf (S : CSig) (s : Id) : Bool :=
   !S.allCtors.any (fun e => e.2.1 == s) || (foSorts S).contains s
 
 /-- The erased types of the first-order elements of the coverage, the elements that `ktyFB` knows. -/
-def tyAt (C : Coverage) (i : Nat) : Option Ty :=
+def keyElemTyAt (C : Coverage) (i : Nat) : Option Ty :=
   if C.sig.sig.foElem i then some (erase (elemTy C.elems i)) else none
 
 /-- Whether the element `i` of the coverage is of a first-order kind (`foOf`), and of `KTyF` at its kind,
 at its erased type. -/
 def keyElemOk (C : Coverage) (i : Nat) : Bool :=
   decide (i < C.sig.elems.length) && foKind (foOf C.sig) (elemKindAt C.sig i) &&
-    ktyFB C.sig.arity C.sig.paramKind (tyAt C) (elemKindAt C.sig i) (erase (elemTy C.elems i))
+    ktyFB C.sig.arity C.sig.paramKind (keyElemTyAt C) (elemKindAt C.sig i) (erase (elemTy C.elems i))
 
 /-- The erased types of the elements for the comparison of maps: those of `keyElemOk`, and a type
 parameter at the others. -/
@@ -61,9 +61,9 @@ theorem keyElemOk_fo {i : Nat} (hf : C.sig.sig.foElem i = true) : keyElemOk C i 
     simp only [CSig.sig, Bool.and_eq_true, decide_eq_true_eq] at hf; exact hf.1
   simpa [hf] using hk.1.1 i hi
 
-theorem tyAt_tfOf : ∀ i u, tyAt C i = some u → tfOf C i = u := by
+theorem keyElemTyAt_tfOf : ∀ i u, keyElemTyAt C i = some u → tfOf C i = u := by
   intro i u h
-  simp only [tyAt] at h
+  simp only [keyElemTyAt] at h
   split at h
   · next hf => cases h; simp only [tfOf, keyElemOk_fo hk hf, ↓reduceIte]
   · cases h
@@ -78,7 +78,7 @@ theorem keysBase_of (hA : C.sig.sig.fo (foOf C.sig))
     have h' := h
     simp only [keyElemOk, Bool.and_eq_true] at h'
     simp only [tfOf, h, ↓reduceIte]
-    exact ktyFB_sound (tyAt_tfOf hk) h'.2
+    exact ktyFB_sound (keyElemTyAt_tfOf hk) h'.2
   have hk' := hk
   simp only [keysCheck, Bool.and_eq_true] at hk'
   have hTF : ∀ i, erase (tfOf C i) = tfOf C i := fun i => by
