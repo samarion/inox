@@ -724,7 +724,6 @@ theorem base_of (hO : O.Sound) {L : BagLink} {C : Coverage} {R0 Re : InputRead}
     (hb : bagsCheck L.N L.inv L.bi L.eq L.b1 L.b2 Re.program = true)
     (hpr : programsCheck C (elemTy C.elems) R0 Re = true) (hi : Interprets Re.interps (addedInterps C.names C.sig Re))
     (hC : Inox.CallPred.Same C.sig.sig.calls R0.program Re.program) (hel : elemsOk C = true)
-    (hCK : CountsKept C.names R0.program Re.program)
     (hF : rangesCheck L.N C.sig C.refs (elemTy C.elems) C.ranges R0.program Re.program = true)
     (hcmp : (C.sig.cmpArgs.isEmpty || R0.extEq == Re.extEq) = true) (hp : C.sig.preds = [])
     (hI : ∀ {R E}, BaseCore O R0.program Re.program C.names R E (elemTy C.elems) C.sig.sig
@@ -739,10 +738,12 @@ theorem base_of (hO : O.Sound) {L : BagLink} {C : Coverage} {R0 Re : InputRead}
       (elems O R0.program Re.program C.names (elemTy C.elems) C.sig.sig (elemKindAt C.sig))
       (fun _ => veq O R0.program) (elemTy C.elems) C.sig.sig
       L.inv L.bi L.eq L.b1 L.b2 := by
+  simp only [programsCheck, Bool.and_eq_true] at hpr
+  obtain ⟨⟨⟨⟨⟨⟨⟨hm, hfo⟩, hnb⟩, hc0⟩, hce⟩, hs0⟩, hse, hcnt⟩, -⟩ := hpr
+  have hCK : CountsKept C.names R0.program Re.program := fun _ _ ht => by
+    unfold sameCount; exact Inox.Encoded.countsCheck_keys hcnt ht
   rw [hnames] at hI hR hQ hCK ⊢
   obtain ⟨hN, hP, hS, hE, h1, h2, h12, hW, hoT, hoW⟩ := bagsCheck_sound hb
-  simp only [programsCheck, Bool.and_eq_true] at hpr
-  obtain ⟨⟨⟨⟨⟨⟨⟨hm, hfo⟩, hnb⟩, hc0⟩, hce⟩, hs0⟩, hse⟩, -⟩ := hpr
   have ok := fun i => by
     have h := elemOk_all hel i
     simp only [elemOk, Bool.and_eq_true] at h

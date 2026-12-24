@@ -216,9 +216,9 @@ them: maps whose keys and values relate compare alike in the input and in the en
 where both count the type of their keys alike (`sameCount`, `Inox/MapKeys.lean`; `map_eq_count`,
 `Inox/MapKeysEq.lean`, and `map_eq_st`, `Inox/SetStuck.lean`), and the encoder keeps the count of
 every type (`CountsKept`, a field of `BaseCore` and `EqBase`): bags and the encoder's datatype of
-bags both count as infinite. `CountsKept` of the input and the encoded program is not proved yet:
-`base_of` and `base_bareOf` (`Inox/BagInput/`) take it as a hypothesis, until the bound of
-`keys_cover` on the depth of datatypes suffices for every type.
+bags both count as infinite. The check of the programs (`programsCheck`) asks it of the sorts and
+constructors of the input and the encoded program (`countsCheckP`, `Inox/CountsEnc.lean`), which
+gives `CountsKept` (`countsCheck_keys`).
 
 Bit-vector keys of 32 and 64 bits are finite, so Stainless's `Int`- and `Long`-keyed maps are
 refused in normal forms and next to quotients until these layers compare maps over finite keys
