@@ -143,9 +143,9 @@ theorem tcv_clo [KeepsAdmitted O P] (hO : O.Sound) {ps : List Param} {b : Expr} 
     TCV O P (.FunctionType (erase_all ((param_types ps).map (esubst fun x => ([] : List (Id × Ty)).lookup x)))
       (erase U)) (.ClosureV ps b (.Env [] vs)) :=
   have hc : CtxDecl (pSs P) Γ (.Lambda ps b) := ctxDecl_of_mem fun p hp _ => hd p hp
-  .clo (hA := ⟨.inl (KeepsAdmitted.pure _ _ _ _ hp
-    (admissible_of_clo KeepsAdmitted.distinct hO.toSoundRest gtOk_nil hb tyAgree_nil hp hr hbd hc hval))⟩)
-    [] gtOk_nil [] Γ hb hbd hval tyAgree_nil (.inr hc)
+  .clo (hA := ⟨(KeepsAdmitted.pure (O := O) (P := P)).cloAsk hp
+    (admissible_of_clo KeepsAdmitted.distinct hO.toSoundRest gtOk_nil hb tyAgree_nil hp hr hbd hc hval)⟩)
+    [] gtOk_nil [] Γ hb hbd hval tyAgree_nil
 
 /-- The function that always gives a value is one of type-checked closures, at a declared type. -/
 theorem tcv_constV [KeepsAdmitted O P] (hO : O.Sound) {Ts : List Ty} {U : Ty} {v : Value}
@@ -158,7 +158,8 @@ theorem tcv_constV [KeepsAdmitted O P] (hO : O.Sound) {Ts : List Ty} {U : Ty} {v
   have := tcad_captured (Ts := Ts) (U := U) (b := .Variable constVar) hO KeepsAdmitted.distinct
     (fun Γ h => by simp only [tcE]; rw [h]; rfl) (by simp [pure_expr])
     (fun x hx => by simpa only [occurs_free, decide_eq_true_eq] using hx)
-    (fun h => KeepsAdmitted.pure _ _ _ _ (by simp [pure_expr]) h) (by rw [e.2]; exact hU) (by rw [e.2]; exact h)
+    (fun h => by rw [e.1, e.2]; exact KeepsAdmitted.pure _ _ _ _ _ (by simp [pure_expr]) h)
+    (by rw [e.2]; exact hU) (by rw [e.2]; exact h)
   rwa [e.1, e.2] at this
 
 /-- The function that tells a value from the others of its type is one of type-checked closures, where

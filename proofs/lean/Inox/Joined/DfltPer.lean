@@ -157,9 +157,9 @@ theorem lamsOk_dflt [KeepsAdmitted O P] (hO : O.Sound) {Γ : List (Id × Ty)} {e
     intro U hb tys vs _ hT hbd hval
     cases hT.1 rfl
     simp only [pure_expr, Bool.and_eq_true] at hp
-    exact ⟨.inr hd, KeepsAdmitted.pure _ _ _ _ hp.2
+    exact (KeepsAdmitted.pure (O := O) (P := P)).cloAsk hp.2
       (admissible_of_clo KeepsAdmitted.distinct hO.toSoundRest gtOk_nil hb tyAgree_nil hp.2
-        (reads_declared_of_declared hp.1) hbd hd hval)⟩
+        (reads_declared_of_declared hp.1) hbd hd hval)
   | kid ha _ ih =>
     obtain ⟨h1, h2, h3⟩ := h.kid ha hp
     exact ih h1 h2 fun x T hT hx => hd x T hT (h3 x hx)
@@ -197,7 +197,7 @@ theorem ctxDecl_params {ss : List ADTSort} {Γ : List (Id × Ty)} {ps : List Par
 
 /-- Closures of one body in related environments are related, where the body has related values in
 related environments, and the semantics admits them. -/
-theorem per_clo [ByResults] [KeepsAdmitted O P] (hO : O.Sound) {Γ : List (Id × Ty)}
+theorem per_clo [ByResults] [KeepsAdmitted O P] (hO : O.Sound) (hN : O.NoOpaque P) {Γ : List (Id × Ty)}
     {Ts : List Ty} {U B : Ty} {b : Expr} {vs vs' : List Binding} (hEs : erase_all Ts = Ts)
     (hT : perTys P Ts = true) (hU : perTy P U = true)
     (hb : tcE (pCs P) (pSs P) [] [] ((param_ids (Ts.map (.Param "$x"))).zip Ts ++ Γ) b = some B)
@@ -225,13 +225,13 @@ theorem per_clo [ByResults] [KeepsAdmitted O P] (hO : O.Sound) {Γ : List (Id ×
     have he : erase (.FunctionType Ts (erase B)) = .FunctionType Ts (erase B) := by
       simp only [erase, hEs, erase_erase]
     have hA : admitted O P (.FunctionType Ts (erase B)) (.ClosureV (Ts.map (.Param "$x")) b (.Env [] ws)) = true := by
-      have := KeepsAdmitted.pure (O := O) (P := P) _ _ _ _ hpe
+      have := CloAsk.admitted hN ((KeepsAdmitted.pure (O := O) (P := P)).cloAsk hpe
         (admissible_of_clo KeepsAdmitted.distinct hO.toSoundRest gtOk_nil (σ := []) (ps := Ts.map (.Param "$x"))
-          (by rw [hl]; exact hb) tyAgree_nil hpe hrd hB hd hv)
+          (by rw [hl]; exact hb) tyAgree_nil hpe hrd hB hd hv))
       rwa [hl] at this
     have ht : TCV O P (.FunctionType Ts (erase B)) (.ClosureV (Ts.map (.Param "$x")) b (.Env [] ws)) := by
       have := TCVA.clo (A := .admitted O P) (P := P) (tys := []) (hA := ⟨.inl (by rw [hl]; exact hA)⟩) [] gtOk_nil [] Γ
-        (ps := Ts.map (.Param "$x")) (by rw [hl]; exact hb) hB hv tyAgree_nil (.inr hd)
+        (ps := Ts.map (.Param "$x")) (by rw [hl]; exact hb) hB hv tyAgree_nil
       rwa [hl] at this
     exact ⟨he, by simp only [perTy, hT, hU, Bool.and_self], hA, ht⟩
   refine perT_fn_intro (by simp only [perTy, hT, hU, Bool.and_self]) (hadm hV b1)
@@ -417,7 +417,7 @@ theorem dfltE_per [ByResults] [KeepsAdmitted O P] (hO : O.Sound) (hTW : O.Typing
       simp only [perTy, Bool.and_eq_true] at hp
       simp only [pure_expr, Bool.and_eq_true] at hpe
       refine ⟨0, _, _, by rw [eval]; rfl, by rw [eval]; rfl,
-        per_clo hO hE.1 hp.1 hp.2 hB hBU hpe.2 (reads_declared_of_declared hpe.1) hdc (tenv_trim hvs _)
+        per_clo hO (noOpaque_of_typingWF hTW) hE.1 hp.1 hp.2 hB hBU hpe.2 (reads_declared_of_declared hpe.1) hdc (tenv_trim hvs _)
           (ctxV_trim hV _) (ctxV_trim hV' _) b1.trim b2.trim fun ws ws' hw v1 v2 c1 c2 => ih (dfltCtxOk_params hΓ _ _) hb hE.2 hp.2 hB hpe.2 (by
             simpa only [param_types_dflt] using ctxDecl_params (reads_declared_of_declared hpe.1) hdc) ws ws' hw v1 v2 c1 c2⟩
     case ADTType s Us =>
@@ -527,7 +527,7 @@ theorem dfltPer_of [ByResults] [KeepsAdmitted O P] (hO : O.Sound) (hTW : O.Typin
       ctxDecl_of_mem fun p hp hx => (hdc p hp).resolve_left (by simp [hx])
     have hbE := (Option.filter_eq_some_iff.mp hb).1
     rw [hE.2] at hbE ht hbd hvs hdc hV ⊢
-    exact per_clo hO hE.1 hp.1 hp.2 ht hE.2 hpe hrd hdc hvs hV hV (hbd _) (hbd _) fun ws ws' hw v1 v2 c1 c2 =>
+    exact per_clo hO (noOpaque_of_typingWF hTW) hE.1 hp.1 hp.2 ht hE.2 hpe hrd hdc hvs hV hV (hbd _) (hbd _) fun ws ws' hw v1 v2 c1 c2 =>
       dfltE_per hO hTW 100 (dfltCtxOk_params (dfltCtx_ok _) _ _) hbE hE.2 hp.2 ht hpe (by
         simpa only [param_types_dflt] using ctxDecl_params hrd hdc) ws ws' hw v1 v2 c1 c2
   intro T v hp h

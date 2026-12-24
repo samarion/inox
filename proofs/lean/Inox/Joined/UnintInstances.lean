@@ -87,7 +87,7 @@ theorem body_of_tcv {O : Oracle} (hO : O.Sound) {A : Ask} {P : Program} {T : Ty}
       type_of P gt [] (zip_params (param_ids ps) Ts) b = some U := by
   cases h <;> try first | (cases hv; done) | (cases hT; done)
   case base h => subst hv hT; simp [baseV] at h
-  case clo GT hGT σ Γ U' hb hbd hval hag hdecl hA =>
+  case clo GT hGT σ Γ U' hb hbd hval hag hA =>
     cases hv
     cases hT
     obtain ⟨gt0, rfl⟩ : ∃ gt, instL gt = GT := ⟨_, instL_surj GT⟩

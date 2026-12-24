@@ -743,7 +743,7 @@ theorem ev_apply {Ts : List Ty} {U : Ty} {f : Value} (hf : TCVA A P (.FunctionTy
     EvIs (fun m => apply O₂ P₂ true m f xs) (apply O₁ P₁ true n f xs) := by
   cases hf with
   | base h => simp [baseV] at h
-  | clo GT' hGT' σ Γ hb hbd hval hag hdecl =>
+  | clo GT' hGT' σ Γ hb hbd hval hag =>
     rename_i ps b tys vs _ hA
     have hA' := hA.out
     have h0 : ¬n ≤ 0 := fun h0 => h (by rw [apply]; simp [h0])
