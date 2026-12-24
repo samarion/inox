@@ -550,9 +550,9 @@ theorem mem_pairs {es : List ExprPair} {k c a : Expr} (hm : ExprPair.ExprPair k 
 
 /-! ## The type bindings -/
 
-/-- `TysOk`, unless nothing is asked. -/
+/-- `TysOk`, unless nothing is asked of closures. -/
 def TysInv (A : Ask) (P : Program) (σ : List (Id × Ty)) (tys : List TypeBinding) : Prop :=
-  (∀ T v, A T v) ∨ TysOk P σ tys
+  (∀ Ts R f, A (.FunctionType Ts R) f) ∨ TysOk P σ tys
 
 /-- A call at the type arguments `ts`, resolved in `tenv` from `tps0`, keeps `TysOk`. -/
 theorem tysOk_bind {tparams : List Id} {ts tps0 : List Ty} {tenv : List TypeBinding}
@@ -623,11 +623,11 @@ theorem LamsOk.at {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ Δ : L
       (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) ++ Δ) b = some U)
     (hag : TyAgree σ tys) (hT : TysInv A P σ tys) (hB : CtxBound Δ vs (.Lambda ps b))
     (hV : CtxVA A P Δ vs) :
-    ((∀ T v, A T v) ∨ CtxDecl (pSs P) Δ (.Lambda ps b)) ∧
+    ((∀ Ts R f, A (.FunctionType Ts R) f) ∨ CtxDecl (pSs P) Δ (.Lambda ps b)) ∧
       A (.FunctionType (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) (erase U))
         (.ClosureV ps b (.Env tys vs)) := by
   rcases hT with hall | hT
-  · exact ⟨.inl hall, hall _ _⟩
+  · exact ⟨.inl hall, hall _ _ _⟩
   · exact h Δ ps b hm U hU tys vs hag hT hB hV
 
 /-- `LamsAt` at a lambda. -/
@@ -638,7 +638,7 @@ theorem LamsAt.at {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ0 Γ Δ
       (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) ++ Δ) b = some U)
     (hag : TyAgree σ tys) (hB : CtxBound Δ vs (.Lambda ps b))
     (hV : CtxVA A P Δ vs) (hR : RootAt Γ0 vs0 Δ vs (.Lambda ps b)) :
-    ((∀ T v, A T v) ∨ CtxDecl (pSs P) Δ (.Lambda ps b)) ∧
+    ((∀ Ts R f, A (.FunctionType Ts R) f) ∨ CtxDecl (pSs P) Δ (.Lambda ps b)) ∧
       A (.FunctionType (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) (erase U))
         (.ClosureV ps b (.Env tys vs)) :=
   h Δ ps b hm U hU hag vs hB hV hR
@@ -1595,7 +1595,7 @@ theorem lamsAt_parts {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ : L
   · exact (leafParts_lam.1 (partsOk_lam hm h) _ rfl).2 _ _ _ .lam
 
 theorem lamsOk_parts {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)} {e : Expr}
-    (h : LamsOk A P GT σ Γ e) (r : Root) (hT : (∀ T v, A T v) ∨ TysOk P σ r.tys) :
+    (h : LamsOk A P GT σ Γ e) (r : Root) (hT : (∀ Ts R f, A (.FunctionType Ts R) f) ∨ TysOk P σ r.tys) :
     partsOk (leafParts (some (askLeaf A P rel)) GT σ r) (tcE (pCs P) (pSs P) GT σ) Γ e = true :=
   lamsAt_parts.1 ⟨h.root hT, h.root hT⟩
 
@@ -1726,10 +1726,10 @@ theorem eval_with_tcva [EvalAdmits A P] (hO : O.Sound) (qa : Question → Bool)
 /-- Nothing is asked of the closures that evaluation makes. -/
 theorem lamsOk_none {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)} {e : Expr} :
     LamsOk (.none O) P GT σ Γ e := fun _ _ _ _ _ _ _ _ _ _ _ _ =>
-  ⟨.inl fun _ _ => trivial, trivial⟩
+  ⟨.inl fun _ _ _ => trivial, trivial⟩
 
 instance : EvalAdmits (.none O) P where
-  apply _ _ _ _ _ _ := lamsOk_none.root (.inl fun _ _ => trivial)
+  apply _ _ _ _ _ _ := lamsOk_none.root (.inl fun _ _ _ => trivial)
   call _ _ _ _ _ _ _ _ _ _ _ _ := lamsOk_none
   interp _ _ _ _ _ _ _ _ _ _ _ _ := lamsOk_none
 
@@ -1763,7 +1763,7 @@ theorem tcv_apply {n : Int} (hpred : 0 < n → TcvH O P (n - 1)) {Ts : List Ty} 
 /-- `tcva_eval`, of `TCW`. -/
 theorem tcv_eval (hO : O.SoundRest) (hM : CallMono O P) (n : Int) : TcvH O P n :=
   fun GT hGT σ Γ e T tys vs hT hE hB hag => tcva_eval hO hM n GT hGT σ Γ e T tys vs hT lamsOk_none
-    hE hB hag (.inl fun _ _ => trivial)
+    hE hB hag (.inl fun _ _ _ => trivial)
 
 /-- `eval_with_tcva`, of `TCW`. -/
 theorem eval_with_tcv (hO : O.Sound) (qa : Question → Bool)
@@ -1772,7 +1772,7 @@ theorem eval_with_tcv (hO : O.Sound) (qa : Question → Bool)
     {vs : List Binding} (hE : CtxW O P Γ vs) (hB : CtxBound Γ vs e)
     (hag : TyAgree σ tys) {n : Int} {v : Value}
     (hv : eval_with O qa P true n (.Env tys vs) e = .Ok v) : TCW O P (erase T) v :=
-  eval_with_tcva hO qa hGT hT lamsOk_none hE hB hag (.inl fun _ _ => trivial) hv
+  eval_with_tcva hO qa hGT hT lamsOk_none hE hB hag (.inl fun _ _ _ => trivial) hv
 
 /-- A function value of the type of function values from `Ts` to `U`, applied with any answers to
 values of `Ts`, has values of `U`. -/

@@ -1566,8 +1566,8 @@ theorem valuedS_sound (hO : EvalOk O P) {GT : List (Callee × List Ty × List Ty
       obtain ⟨hl, h⟩ := h
       obtain ⟨bs, hbs⟩ := Inox.Lowered.bind_all_ok' (hl.trans (tcvl_length hx))
       have hap : append_env bs [] = bs := by rw [append_env_list, List.append_nil]
-      obtain ⟨r, ⟨k, hk⟩, -⟩ := valuedS_sound (A := .none O) hO hGT n tyAgree_nil (.inl fun _ _ => trivial) [] [] (ids.zip As) b bs h
-        (lamsOk_none.root (.inl fun _ _ => trivial)) rooted_self (by
+      obtain ⟨r, ⟨k, hk⟩, -⟩ := valuedS_sound (A := .none O) hO hGT n tyAgree_nil (.inl fun _ _ _ => trivial) [] [] (ids.zip As) b bs h
+        (lamsOk_none.root (.inl fun _ _ _ => trivial)) rooted_self (by
           have := ctxV_bind (A := .none O) (P := P) (ctxV_nil (vs := [])) (ids := ids) (Ts := As)
             (by rw [tcL_erased' hAs]; exact hx.weak) hbs
           rwa [List.append_nil, hap] at this)
