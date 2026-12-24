@@ -8,6 +8,7 @@ public import Inox.AnswersAt
 public import Inox.RelOracle
 public import Inox.ResolvedTyping
 public import Inox.CoverageMove
+public import Inox.CountsEncBound
 public import Inox.FnsData
 import all Inox.Semantics
 import all Cpc.Logos
