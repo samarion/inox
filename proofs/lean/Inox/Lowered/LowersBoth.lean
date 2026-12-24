@@ -972,6 +972,17 @@ theorem feval_select {A : Asm} {G : Graph} [G.Reads] {O : Oracle} {P : Program} 
   simp only [selectOf]
   split <;> simp_all
 
+/-- The value of a selection of a field that isn't of quotients, which the graph doesn't answer. -/
+theorem feval_selectS {S : LSig} {A : Asm} {G : Graph} [S.Selects G] {O : Oracle} {P : Program} {fuel : Int}
+    {env : Env} {a : Expr} {f : Id} {v : Value} (hq : S.quotf f = false)
+    (h : fevalA A G O P fuel env a = .Ok v) :
+    fevalA A G O P fuel env (.ADTSelector a f) = selectOf P v f := by
+  simp only [fevalA, h, LSig.Selects.none (Gs := G) f hq]
+  cases v <;> try rfl
+  cases P
+  simp only [selectOf]
+  split <;> simp_all
+
 theorem select_mem : ∀ {fs : List Param} {vs : List Value} {f : Id} {v : Value},
     select_field fs vs f = .Ok v → f ∈ fieldNames fs
   | [], _, _, _, h => by simp [select_field] at h
@@ -1022,6 +1033,7 @@ theorem selectOf_ctorField {S : LSig} {Cd : Vals} (hD : DataSig Ps S) {s C f : I
   | data hk hks _ =>
   obtain ⟨fs, hin, hfk⟩ := hD.kinds _ _ _ _ hk
   unfold LSig.ctorFieldB at hf
+  replace hf := (Bool.and_eq_true_iff.mp hf).2
   split at hf
   · next cs hcs =>
     have hm := List.all_eq_true.mp hf _ (hD.shapes _ cs hcs _ _ _ hk fs hin)
@@ -1042,6 +1054,7 @@ theorem selectOf_sib {S : LSig} {Cd : Vals} (hD : DataSig Ps S) {s f g : Id} {v 
   | data hk hks _ =>
   obtain ⟨fs, hin, hfk⟩ := hD.kinds _ _ _ _ hk
   unfold LSig.sibB at hfg
+  replace hfg := (Bool.and_eq_true_iff.mp hfg).2
   split at hfg
   · next cs hcs =>
     have hm := List.all_eq_true.mp hfg _ (hD.shapes _ cs hcs _ _ _ hk fs hin)
@@ -1093,7 +1106,7 @@ theorem feval_notIsC_false {A : Asm} {G : Graph} {O : Oracle} {P : Program} {fue
 /-- A disjunction of the test that `y` is not of `C` and of a let of the field `f` of `y`, whose
 values are of an instance whose constructors `C` have `f`, evaluates as the disjunction with the
 let inlined. -/
-theorem feval_orGuardLet {A : Asm} {G : Graph} {O : Oracle} {S : LSig} {Cd : Vals}
+theorem feval_orGuardLet {A : Asm} {G : Graph} {O : Oracle} {S : LSig} [S.Selects G] {Cd : Vals}
     (hA : Inox.FLocal.ALocal A) (hD : DataSig Ps S) {fuel : Int} {env : Env}
     {y b b' : Expr} {x C f s : Id} {m : Nat}
     (hy : ∀ v, fevalA A G O Ps fuel env y = .Ok v → Has S.kinds Cd (.data s) v)
@@ -1104,7 +1117,8 @@ theorem feval_orGuardLet {A : Asm} {G : Graph} {O : Oracle} {S : LSig} {Cd : Val
   refine feval_or2 fun h1 => ?_
   obtain ⟨tps, vs, hv⟩ := feval_notIsC_false h1
   obtain ⟨w, hw⟩ := selectOf_ctorField hD (hy _ hv) hf
-  have hw' : fevalA A G O Ps fuel env (.ADTSelector y f) = .Ok w := by rw [feval_select hv, hw]
+  have hw' : fevalA A G O Ps fuel env (.ADTSelector y f) = .Ok w := by
+    rw [feval_selectS (S := S) (by simpa using (Bool.and_eq_true_iff.mp hf).1) hv, hw]
   generalize Expr.ADTSelector y f = a at hs hw' ⊢
   simp only [fevalA, hw']
   exact Inox.Simplified.substL_evalA hA hw' m b b' hs

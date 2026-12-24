@@ -1115,10 +1115,14 @@ theorem lowers_stuck [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
       have hg : fevalA A Gs O Ps fuel env (.ADTSelector y g) = .Stuck := by
         cases hv : fevalA A Gs O Ps fuel env y with
         | Ok v =>
-          rw [feval_select hv] at ha ⊢
+          have hq := (Bool.and_eq_true_iff.mp hfg).1
+          simp only [Bool.and_eq_true, Bool.not_eq_true'] at hq
+          rw [feval_selectS hq.1 hv] at ha
+          rw [feval_selectS hq.2 hv]
           exact selectOf_sib (hC.dataSig []) (hya v hv) hfg ha
         | Stuck => simp only [fevalA, hv]
         | OutOfFuel => simp only [fevalA, hv] at ha; cases ha
+      have : Gs.SelFuel := LSig.Selects.selFuel (S := S) inferInstance
       exact ihb Bf env env' hΓ hTy fuel hfn
         (strict_stuck hO (envOk_all hΓ).has (hC.noInv_nof hSP) hg n0 b' hst)
     | OutOfFuel =>
