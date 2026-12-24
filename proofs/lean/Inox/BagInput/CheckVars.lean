@@ -81,7 +81,16 @@ theorem pure_addedInterps {N : Inox.Bags.Names} {S : CSig} {f : Id} {us : List T
       obtain ⟨T, -, e | e⟩ := hm <;>
         simp only [Inox.Bags.walkInterp, Inox.Bags.dropInterp, Interpretation.Interpretation.injEq] at e <;>
         obtain ⟨-, rfl, -, -, -, rfl⟩ := e
-      · exact ⟨by simp [Inox.Bags.walkBody, pure_expr, pure_exprs, hd], key rfl⟩
+      · rename_i g _
+        cases hk : Inox.Bags.innerOf N g (Inox.Bags.tyIn S.dropTys) T with
+        | none => exact ⟨by simp [Inox.Bags.walkBody, Inox.Bags.keyOf, pure_expr, pure_exprs, hd], key rfl⟩
+        | some p =>
+          obtain ⟨d, A⟩ := p
+          obtain ⟨-, rfl, -⟩ := Inox.Encoded.innerOf_some hk
+          have hA : declared_types ss [A] = true := by
+            simp only [declared_types, declared_type, Bool.and_eq_true, Bool.and_true] at hd ⊢
+            exact hd.2
+          exact ⟨by simp [Inox.Bags.walkBody, Inox.Bags.keyOf, pure_expr, pure_exprs, hd, hA], key rfl⟩
       · exact ⟨by simp [Inox.Bags.dropBody, pure_expr, pure_exprs, hd], key rfl⟩
     · cases hm
 

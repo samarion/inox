@@ -551,8 +551,8 @@ def lamPolyCheck (C : Coverage) (g : List (Id × Kind) → Expr → Kind) (R0 Re
       | none => false) &&
     !anyE isQ (fun _ => false) (.Lambda ps b) &&
     (C.sig.cmpArgs.isEmpty || !mentionsInP xs ps || paramTysOk C.sig (param_types ps)) &&
-    (isDropCall C.sig.sig c.body' || match type_of R0.program Gi [] (lamBodyCtx [] ps ctx) b with
-      | some U0 => noDropPoly C.names C.sig.sig U0
+    (match type_of R0.program Gi [] (lamBodyCtx [] ps ctx) b with
+      | some U0 => dropPolyOk C.names C.sig.sig U0 c.body' || noDropPoly C.names C.sig.sig U0
       | none => false)
 
 /-- `lamPolyCheck` of each entry of a certificate of lambdas with type parameters. -/
@@ -680,11 +680,11 @@ theorem lamPolyEnc (hO : O.Sound) (hel : elemsOk C.plain = true) (hfa : AtsOk C)
     exact ⟨ge, hge, by rw [env_subst_encTBs hO]; exact hte⟩
   · -- the encoded body drops keys where the type of the closures asks
     intro gt0 U hok0 hU
+    rw [(hLS U0 (by simpa only [lamBodyCtx] using hU0) σ).1 gt0 U hok0 hU]
     simp only [dropBodyOk, Bool.or_eq_true] at hdp ⊢
     rcases hdp with h0 | h0
-    · exact .inl h0
+    · exact .inl (dropPolyOk_subst h0 σ)
     · right
-      rw [(hLS U0 (by simpa only [lamBodyCtx] using hU0) σ).1 gt0 U hok0 hU]
       show (!dropsAt C.names C.sig.sig _) = true
       rw [noDropPoly_subst h0]; rfl
 

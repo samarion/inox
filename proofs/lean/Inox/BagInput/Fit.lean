@@ -2183,21 +2183,21 @@ end
 coverage, encoded, that the encoding keeps (`noBag`): the encoder then gives the elements of their bags that
 type (`Fit.dropTy`). -/
 def dropElemsCheck (C : Coverage) : Bool :=
-  C.sig.dropTys.all fun T => noBag C.names T && tyEq (encTy C.names T) T &&
-    C.elems.any fun p => tyEq p.2 T && C.sig.sig.foElem p.1
+  C.sig.dropTys.all fun T =>
+    C.elems.any fun p => tyEq (encTy C.names p.2) T && noBag C.names p.2 && C.sig.sig.foElem p.1
 
 theorem dropTy_of (hel : elemsOk C.plain = true) (hd : dropElemsCheck C = true) {t : Ty}
-    (h : C.sig.sig.dropTys (encTy C.names (erase t)) = true) : elemsAt C (bagOf C (erase t)) = erase t := by
+    (h : C.sig.sig.dropTys (encTy C.names (erase t)) = true) (hn : noBag C.names (erase t) = true) :
+    elemsAt C (bagOf C (erase t)) = erase t := by
   change C.sig.dropTys.any (tyEq _) = true at h
   obtain ⟨T, hm, he⟩ := List.any_eq_true.1 h
   have he := tyEq_eq he
   have hT := List.all_eq_true.1 hd T hm
-  simp only [Bool.and_eq_true] at hT
-  obtain ⟨⟨hn, hs⟩, hc⟩ := hT
-  have hself := encTy_self_of_noBag C.names (erase t) (he ▸ hn)
-  rw [hself] at he
-  subst he
-  exact elemsAt_bagOf_in hel hc
+  obtain ⟨p, hp, hc⟩ := List.any_eq_true.1 hT
+  simp only [Bool.and_eq_true] at hc
+  obtain ⟨⟨he', hn'⟩, hf⟩ := hc
+  have e : p.2 = erase t := Inox.Encoded.encTy_inj hn' hn ((tyEq_eq he').trans he.symm)
+  exact elemsAt_bagOf_in hel (List.any_eq_true.2 ⟨p, hp, by rw [e]; simp only [Inox.Input.tyEq, Inox.tyBeq_refl, hf, Bool.and_self]⟩)
 
 /-! ## Compared functions -/
 
@@ -2920,7 +2920,7 @@ theorem fit_of_with (hel : elemsOk C.plain = true) (hf : fitBase C R0 = true)
       drop := fun _ h => h
       dropTys := fun _ h => h
       lam := fun _ _ => trivial
-      dropTy := fun t _ _ h => teOf_eq hel (dropTy_of hel hdr h) }
+      dropTy := fun t _ _ h hn => teOf_eq hel (dropTy_of hel hdr h hn) }
   · -- constructors
     intro c s tps fts hcs hfs
     unfold ctor_sort at hcs
