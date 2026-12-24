@@ -291,7 +291,7 @@ theorem coverCheck_sigOf_fixed (hO : O.Sound) (hTW : O.Answered) {L : BagLink} {
   obtain ⟨hbl, hsb, hfa, -, -⟩ := sigOfCheck_sound hc
   obtain ⟨hFs0, -⟩ := coverCheck_defs hO h
   have hFs := funsDefs_elemsAt hsb hFs0
-  exact ⟨hFs, coverCheck_base_sigOf hO hTW hok h hbl (sigOfCheck_keysCov hc) (sigOfCheck_eqs hc) hFs hi⟩
+  exact ⟨hFs, coverCheck_base_sigOf hO hTW hok h hbl (sigOfCheck_keysCov hc) hFs hi⟩
 
 /-- What `coverCheck` and `sigOfCheck` give at `sigOf C`: the functions of the coverage at the elements
 `elemsAt C`, and `Base`. -/

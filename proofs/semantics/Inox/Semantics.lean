@@ -269,6 +269,9 @@ inductive BagOp : Type where
   | UnionOp : BagOp
   | DifferenceOp : BagOp
 
+inductive SortDepth : Type where
+  | SortDepth (sort : Id) (depth : Int) : SortDepth
+
 inductive Inst : Type where
   | Instance (id : Id) (tps : List Ty) (params : List Ty) (result : Ty) : Inst
   | Interp (id : Id) (tps : List Ty) (params : List Ty) (result : Ty) : Inst
@@ -3634,25 +3637,171 @@ def distinct_keys (O : Oracle) (P : Program) (fuel : Int) (acc : List Value) (es
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel))
 
-def unfold_count (ss : List ADTSort) : Int :=
+def depth_max (a : Option Int) (b : Option Int) : Option Int :=
+  (match a with
+  | Option.none =>
+    Option.none
+  | (Option.some x) =>
+    (match b with
+    | Option.none =>
+      Option.none
+    | (Option.some y) =>
+      (if _h : x ≤ y then
+        (Option.some y)
+      else
+        (Option.some x))))
+
+def countless_field (t : Ty) : Bool :=
+  (match t with
+  | Ty.IntegerType =>
+    true
+  | Ty.RealType =>
+    true
+  | Ty.StringType =>
+    true
+  | (Ty.FunctionType _ _) =>
+    true
+  | _ =>
+    false)
+
+def any_countless_field (ts : List Ty) : Bool :=
+  (match ts with
+  | List.nil =>
+    false
+  | (List.cons t rest) =>
+    ((countless_field t) || (any_countless_field rest)))
+
+def ctors_countless (s : Id) (xs : List Constructor) : Bool :=
+  (match xs with
+  | List.nil =>
+    false
+  | (List.cons (Constructor.Constructor _ s2 fs) rest) =>
+    (((decide (s2 = s)) && (any_countless_field (param_types fs))) || (ctors_countless s rest)))
+
+def sort_uncounted (ss : List ADTSort) (cs : List Constructor) (s : Id) : Bool :=
+  (match (lookup_sort ss s) with
+  | (Result.Ok (ADTSort.Sort _ _ _ Option.none)) =>
+    (ctors_countless s cs)
+  | _ =>
+    true)
+
+def lookup_depth (ds : List SortDepth) (s : Id) : Option Int :=
+  (match ds with
+  | List.nil =>
+    Option.none
+  | (List.cons (SortDepth.SortDepth s2 d) rest) =>
+    (if _h : s2 = s then
+      (Option.some d)
+    else
+      (lookup_depth rest s)))
+
+mutual
+def key_depth (ss : List ADTSort) (cs : List Constructor) (ds : List SortDepth) (t : Ty) : Option Int :=
+  (match t with
+  | (Ty.TupleType ts) =>
+    (keys_depth ss cs ds ts)
+  | (Ty.SetType u) =>
+    (key_depth ss cs ds u)
+  | (Ty.MapType u w) =>
+    (depth_max (key_depth ss cs ds u) (key_depth ss cs ds w))
+  | (Ty.ADTType s ts) =>
+    (if _h : (sort_uncounted ss cs s) = true then
+      (Option.some (0 : Int))
+    else
+      (match (lookup_depth ds s) with
+      | Option.none =>
+        Option.none
+      | (Option.some d) =>
+        (match (keys_depth ss cs ds ts) with
+        | Option.none =>
+          Option.none
+        | (Option.some m) =>
+          (Option.some (d + m)))))
+  | (Ty.RefinementType _ u _) =>
+    (key_depth ss cs ds u)
+  | (Ty.SigmaType ps u) =>
+    (depth_max (params_key_depth ss cs ds ps) (key_depth ss cs ds u))
+  | _ =>
+    (Option.some (0 : Int)))
+
+def keys_depth (ss : List ADTSort) (cs : List Constructor) (ds : List SortDepth) (ts : List Ty) : Option Int :=
+  (match ts with
+  | List.nil =>
+    (Option.some (0 : Int))
+  | (List.cons t rest) =>
+    (depth_max (key_depth ss cs ds t) (keys_depth ss cs ds rest)))
+
+def params_key_depth (ss : List ADTSort) (cs : List Constructor) (ds : List SortDepth) (ps : List Param) : Option Int :=
+  (match ps with
+  | List.nil =>
+    (Option.some (0 : Int))
+  | (List.cons (Param.Param _ t) rest) =>
+    (depth_max (key_depth ss cs ds t) (params_key_depth ss cs ds rest)))
+end
+
+def ctors_depth (ss : List ADTSort) (cs : List Constructor) (ds : List SortDepth) (s : Id) (xs : List Constructor) : Option Int :=
+  (match xs with
+  | List.nil =>
+    (Option.some (0 : Int))
+  | (List.cons (Constructor.Constructor _ s2 fs) rest) =>
+    (if _h : s2 = s then
+      (depth_max (keys_depth ss cs ds (param_types fs)) (ctors_depth ss cs ds s rest))
+    else
+      (ctors_depth ss cs ds s rest)))
+
+def step_depths (ss : List ADTSort) (cs : List Constructor) (ds : List SortDepth) (ids : List Id) : List SortDepth :=
+  (match ids with
+  | List.nil =>
+    List.nil
+  | (List.cons s rest) =>
+    (match (ctors_depth ss cs ds s cs) with
+    | Option.none =>
+      (step_depths ss cs ds rest)
+    | (Option.some d) =>
+      (List.cons (SortDepth.SortDepth s (d + (1 : Int))) (step_depths ss cs ds rest))))
+
+def sort_ids (ss : List ADTSort) : List Id :=
+  (match ss with
+  | List.nil =>
+    List.nil
+  | (List.cons (ADTSort.Sort s _ _ _) rest) =>
+    (List.cons s (sort_ids rest)))
+
+def iter_depths (ss : List ADTSort) (cs : List Constructor) (k : Int) (ds : List SortDepth) : List SortDepth :=
+  (if _h : k ≤ (0 : Int) then
+    ds
+  else
+    (iter_depths ss cs (k - (1 : Int)) (step_depths ss cs ds (sort_ids ss))))
+termination_by k.toNat
+decreasing_by omega
+
+def sort_count (ss : List ADTSort) : Int :=
   (match ss with
   | List.nil =>
     (0 : Int)
-  | (List.cons (ADTSort.Sort _ _ Option.none Option.none) rest) =>
-    ((1 : Int) + (unfold_count rest))
   | (List.cons _ rest) =>
-    (unfold_count rest))
+    ((1 : Int) + (sort_count rest)))
+
+def sort_depths (ss : List ADTSort) (cs : List Constructor) : List SortDepth :=
+  (iter_depths ss cs ((sort_count ss) + (1 : Int)) List.nil)
+
+def bounded_count (ss : List ADTSort) (cs : List Constructor) (c : Int) (t : Ty) : Option Int :=
+  (match (key_depth ss cs (sort_depths ss cs) t) with
+  | Option.none =>
+    Option.none
+  | (Option.some d) =>
+    (count_upto ss cs d c t))
 
 def keys_cover (O : Oracle) (P : Program) (fuel : Int) (t : Ty) (xs : List MapEntry) (ys : List MapEntry) : Result Bool :=
   (match P with
   | (Program.Program _ cs ss _ _ _) =>
-    (match (count_upto ss cs ((unfold_count ss) + (1 : Int)) (1 : Int) (erase t)) with
+    (match (bounded_count ss cs (1 : Int) (erase t)) with
     | Option.none =>
       (Result.Ok false)
     | (Option.some _) =>
       (match (distinct_keys O P fuel List.nil (append_entries xs ys)) with
       | Result.Ok n =>
-        (match (count_upto ss cs ((unfold_count ss) + (1 : Int)) (n + (1 : Int)) (erase t)) with
+        (match (bounded_count ss cs (n + (1 : Int)) (erase t)) with
         | (Option.some c) =>
           (Result.Ok (decide (c ≤ n)))
         | Option.none =>
@@ -4308,20 +4457,6 @@ def eq_sorts_iter (cs : List Constructor) (ss : List ADTSort) (sets : Bool) (k :
     (eq_sorts_iter cs ss sets (k - (1 : Int)) (filter_fields_eq cs ss es sets es)))
 termination_by k.toNat
 decreasing_by omega
-
-def sort_ids (ss : List ADTSort) : List Id :=
-  (match ss with
-  | List.nil =>
-    List.nil
-  | (List.cons (ADTSort.Sort s _ _ _) rest) =>
-    (List.cons s (sort_ids rest)))
-
-def sort_count (ss : List ADTSort) : Int :=
-  (match ss with
-  | List.nil =>
-    (0 : Int)
-  | (List.cons _ rest) =>
-    ((1 : Int) + (sort_count rest)))
 
 def eq_sorts (cs : List Constructor) (ss : List ADTSort) (sets : Bool) : List Id :=
   (let es := (eq_sorts_iter cs ss sets ((sort_count ss) + (1 : Int)) (sort_ids ss))

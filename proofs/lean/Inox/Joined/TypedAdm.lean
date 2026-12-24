@@ -422,11 +422,11 @@ theorem adm_of_held {T : Ty} {v : Value} (hc : TCV O P T v) (h : ∀ Ts U ps b e
   | clo => rename_i hA; exact .fn (h _ _ _ _ _ (.fn rfl) (CloAsk.admissible hA.out))
 
 /-- The values of literals of functions that the semantics admits whatever the oracle. -/
-def litV : Value → Bool
+def litValV : Value → Bool
   | .IntV _ | .BoolV _ | .UnitV => true
   | _ => false
 
-theorem adm_lit {v : Value} (hv : litV v = true) {T : Ty} (h : TCV O P T v) : Adm O P T v := by
+theorem adm_lit {v : Value} (hv : litValV v = true) {T : Ty} (h : TCV O P T v) : Adm O P T v := by
   suffices ∀ n (T : Ty), sizeOf T < n → TCV O P T v → Adm O P T v from this _ T (Nat.lt_succ_self _) h
   intro n
   induction n with
@@ -436,7 +436,7 @@ theorem adm_lit {v : Value} (hv : litV v = true) {T : Ty} (h : TCV O P T v) : Ad
     cases h with
     | base h => exact .base h
     | refine h => exact .refine (ih _ (by simp at hn; omega) h)
-    | _ => simp [litV] at hv
+    | _ => simp [litValV] at hv
 
 /-- **The results of the functions that the semantics admits hold functions that it admits** (`ResAdm`), where each such
 function has a constant body, has typed results at typed arguments, or has a type whose results only hold functions of

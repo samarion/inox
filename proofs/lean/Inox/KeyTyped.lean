@@ -256,7 +256,7 @@ theorem rel_typed {A : Id → Bool} (hA : S.fo A) {k : Kind} {v v' : Value}
         fun _ _ ⟨h, hf⟩ => h ▸ (hK.tys _ hf).symm
       have hkt := KTy.fo hE hE' ((hK.keys _ _ _).1 hkk) (KTyF.foK h1)
       refine .map (fun c => ?_) (fun x y hx => ?_) (fun x y hx => ?_) (ihd hfo.2 h2 he.2 h2m)
-      · have := KTyF.count (ss := ss) (cs := cs) hkt h1 (unfold_count ss + 1) c
+      · have := KTyF.bounded (ss := ss) (cs := cs) hkt h1 c
         rwa [erase_erase, erase_erase, he.1] at this
       · obtain ⟨⟨x', y'⟩, hb⟩ := mem_zip_of hx hl
         exact ihk _ _ _ _ hb hfo.1 h1 he.1 h1m
@@ -280,12 +280,12 @@ theorem KindsTyped.bound (hO : O.Sound) {fs is fe ft} (hS : ValueCount.SortsInha
       keysInf (.Program fs cs ss is fe ft) t = true ∨
         KeyBound O (.Program fs cs ss is fe ft) (Dom (Rel O P N R E T0 S kk)) t := by
   intro kk ⟨A, hA, hk, _⟩ t ht he
-  cases hc : count_upto ss cs (unfold_count ss + 1) 1 (erase t) with
+  cases hc : bounded_count ss cs 1 (erase t) with
   | none => exact .inl (by simp [keysInf, hc])
   | some m =>
     refine .inr (ValueCount.keyBound_typed hO hS (fun v ⟨_, hv⟩ => ?_) hc)
     rw [he] at hc ⊢
-    exact rel_typed hK hR hA hv hk ht he hc
+    exact rel_typed hK hR hA hv hk ht he (count_of_bounded hc).choose_spec
 end
 
 end Inox.Encoded

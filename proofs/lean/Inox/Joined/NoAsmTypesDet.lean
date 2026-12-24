@@ -836,14 +836,14 @@ theorem knOk_fn (hA : ∀ t v, O.admits P t v = noAsmV (Sf P) v) {Ts : List Ty} 
     (resolve_all_empty hO Ts) (resolve_empty hO U) (resolve_empty hO _)
 
 omit [KeepsAdmitted O P] in
-theorem sameOk_fo {T : Ty} (hT : ShB P true (fun _ => true) T) : SameOk O P T := by
+theorem sameOk_fo {T : Ty} (hT : ShB P true (fun _ => true) T) (hTk : FoKeys P T) : SameOk O P T := by
   intro qa qa' _ _ n a b ha hb _ _ h
   by_cases hn : 0 < n
   · have hF : FoTy P T := sh_fo hT
     have h1 := same_fo (O := O.withAnswers qa) (P := P)
-      (Oracle.soundRest_withAnswers hO.toSoundRest qa) hn hF (tcv_valTy ha) (tcv_valTy hb)
+      (Oracle.soundRest_withAnswers hO.toSoundRest qa) hn hF hTk (tcv_valTy ha) (tcv_valTy hb)
     have h2 := same_fo (O := O.withAnswers qa') (P := P)
-      (Oracle.soundRest_withAnswers hO.toSoundRest qa') hn hF (tcv_valTy ha) (tcv_valTy hb)
+      (Oracle.soundRest_withAnswers hO.toSoundRest qa') hn hF hTk (tcv_valTy ha) (tcv_valTy hb)
     exact h2.2 (h1.1 h)
   · exact same_zero (by omega) _ _
 
@@ -925,7 +925,7 @@ theorem knOk_sameOk (hA : ∀ t v, O.admits P t v = noAsmV (Sf P) v) :
   | .TypeParameter _, hk | .SetType _, hk | .BagType _, hk | .MapType _ _, hk | .ADTType _ _, hk
   | .PropType, hk | .PiType _ _, hk | .SigmaType _ _, hk | .RefinementType _ _ _, hk => by
     simp only [Kn, knTy, Bool.and_eq_true] at hk
-    exact ⟨knOk_fo hO hk.1, sameOk_fo hO hk.1⟩
+    exact ⟨knOk_fo hO hk.1.1, sameOk_fo hO hk.1.1 (FoKeys.of_foKeys hk.2)⟩
 
 end
 

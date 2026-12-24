@@ -49,14 +49,14 @@ theorem distinct_keys_bnd (O : Oracle) (P : Program) (n : Int) (acc : List Value
 
 theorem keys_cover_bnd (O : Oracle) (fs cs ss is eq ft) (n : Int) (t : Ty) (xs ys : List MapEntry) :
     keys_cover O (.Program fs cs ss is eq ft) n t xs ys =
-      match count_upto ss cs (unfold_count ss + 1) 1 (erase t) with
+      match bounded_count ss cs 1 (erase t) with
       | none => .Ok false
       | some _ => bnd (distinct_keys O (.Program fs cs ss is eq ft) n [] (append_entries xs ys))
-          fun k => match count_upto ss cs (unfold_count ss + 1) (k + 1) (erase t) with
+          fun k => match bounded_count ss cs (k + 1) (erase t) with
             | some c => .Ok (decide (c ≤ k))
             | none => .Ok false := by
   rw [keys_cover]
-  rcases count_upto ss cs (unfold_count ss + 1) 1 (erase t) with _ | _
+  rcases bounded_count ss cs 1 (erase t) with _ | _
   · rfl
   · dsimp only
     rcases distinct_keys O (.Program fs cs ss is eq ft) n [] (append_entries xs ys) with _ | _ | _ <;>
@@ -209,7 +209,7 @@ theorem er2_keys_cover {t : Ty} {xs xs' ys ys' : List MapEntry} (hx : HM O P xs 
   cases P with
   | Program fs cs ss is eq ft =>
   simp only [keys_cover_bnd]
-  rcases count_upto ss cs (unfold_count ss + 1) 1 (erase t) with _ | _
+  rcases bounded_count ss cs 1 (erase t) with _ | _
   · exact er2_rfl _
   · refine er2_eq_bnd (er2_distinct_keys hS H (hm_append hx hy) .nil (by simp) fun x v h => ?_)
       fun _ => er2_rfl _

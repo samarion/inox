@@ -34,7 +34,7 @@ theorem hasS_reps {F : Id → List Ty → Option (List Shape)} {R R' : Reps} {S 
     (h : HasS O P F R S v) : (∀ f θ y, R f θ y → sizeOf y < sizeOf v → R' f θ y) →
       HasS O P F R' S v := by
   induction h with
-  | base h => exact fun _ => .base h
+  | base h hr_ => exact fun _ => .base h hr_
   | tuple hl _ ih =>
     exact fun hR => .tuple hl fun p hp => ih p hp fun f θ y h hs =>
       hR f θ y h (Nat.lt_trans hs (size_tuple (List.of_mem_zip (a := p.1) (b := p.2) hp).1))

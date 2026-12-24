@@ -166,9 +166,9 @@ theorem EqCov.sigmaU {P : Program} {ps : List Param} {U : Ty} (h : EqCov P (.Sig
 theorem eqCov_of_nil {P : Program} {T : Ty} (h : adtsOf T = []) : EqCov P T :=
   fun q hq => by rw [h] at hq; cases hq
 
-theorem mem_erase_all {T : Ty} : ∀ {Ts : List Ty}, T ∈ Ts → erase T ∈ erase_all Ts
+theorem mem_erase_all_eqcov {T : Ty} : ∀ {Ts : List Ty}, T ∈ Ts → erase T ∈ erase_all Ts
   | _ :: _, .head _ => by simp only [erase_all]; exact .head _
-  | _ :: _, .tail _ h => by simp only [erase_all]; exact .tail _ (mem_erase_all h)
+  | _ :: _, .tail _ h => by simp only [erase_all]; exact .tail _ (mem_erase_all_eqcov h)
 
 /-- The field types of a constructor of a data type with as many type arguments as parameters. -/
 theorem ctorTys_of {cs : List Constructor} {ss : List ADTSort} {c c' s s' : Id} {fs : List Param}
@@ -204,7 +204,7 @@ theorem hasTy_parts {P : Program} (hF : HasTyFields P) :
     refine ⟨h.1, fun T hm => ⟨hasTy_tsubst (fun x u hu => lookup_zip_hasTy h.2 hu) T
       (hasPsOk_mem (hF _ _ _ _ hc) T hm), ?_⟩⟩
     exact hq.fields (ctorTys_of hc hs h.1) _
-      (mem_erase_all (List.mem_map_of_mem hm))
+      (mem_erase_all_eqcov (List.mem_map_of_mem hm))
   adtEq h hF hq := h.2.eqEv hF hq
 
 /-! ## The check -/

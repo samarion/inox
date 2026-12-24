@@ -3,6 +3,7 @@ module
 
 public import Inox.Encoded
 public import Inox.CountSubst
+public import Inox.CountBridge
 public import Inox.KeysInf
 public import Inox.ExprEq
 
@@ -258,6 +259,45 @@ theorem KTysF.count : ∀ {ks : List Kind} {ts us : List Ty}, KTysF ar pk T ks t
   | _, _, _, .cons h hs, .cons h' hs' => by
     simp only [Pw]; exact ⟨KTyF.count h h', KTysF.count hs hs'⟩
 end
+
+mutual
+/-- The types of a first-order kind have the same depth. -/
+theorem KTyF.depth (D : Id → Option Nat) : ∀ {k : Kind} {t u : Ty}, KTyF ar pk T k t → KTyF ar pk T k u →
+    keyDepth ss cs D (erase t) = keyDepth ss cs D (erase u)
+  | _, _, _, .elem _, .elem _ => rfl
+  | _, _, _, .int, .int => rfl
+  | _, _, _, .bool, .bool => rfl
+  | _, _, _, .prim, .prim => rfl
+  | _, _, _, .tparam _, .tparam _ => rfl
+  | _, _, _, .tuple h, .tuple h' => by simp only [erase, keyDepth]; exact KTysF.depth D h h'
+  | _, _, _, .set h, .set h' => by simp only [erase, keyDepth]; exact KTyF.depth D h h'
+  | _, _, _, .map h1 h2, .map h1' h2' => by
+    simp only [erase, keyDepth]; rw [KTyF.depth D h1 h1', KTyF.depth D h2 h2']
+  | _, _, _, .adt (ts := ts) ha h, .adt (ts := us) ha' h' => by
+    have hl : ts.length = us.length := by rw [ha] at ha'; exact Option.some.inj ha'
+    rw [hl] at h
+    simp only [erase, keyDepth]; rw [KTysF.depth D h h']
+  | _, _, _, .app (ts := ts) ha _ h, .app (ts := us) ha' _ h' => by
+    have hl : ts.length = us.length := by rw [ha] at ha'; exact Option.some.inj ha'
+    rw [hl] at h
+    simp only [erase, keyDepth]; rw [KTysF.depth D h h']
+  | _, _, _, .bag, .bag => by simp only [erase, keyDepth]
+theorem KTysF.depth (D : Id → Option Nat) : ∀ {ks : List Kind} {ts us : List Ty}, KTysF ar pk T ks ts →
+    KTysF ar pk T ks us → keysDepth ss cs D (erase_all ts) = keysDepth ss cs D (erase_all us)
+  | _, _, _, .nil, .nil => rfl
+  | _, _, _, .cons h hs, .cons h' hs' => by
+    simp only [erase_all, keysDepth]; rw [KTyF.depth D h h', KTysF.depth D hs hs']
+end
+
+/-- `keys_cover` counts the types of a first-order kind alike. -/
+theorem KTyF.bounded {k : Kind} {t u : Ty} (h : KTyF ar pk T k t) (h' : KTyF ar pk T k u) (c : Int) :
+    bounded_count ss cs c (erase t) = bounded_count ss cs c (erase u) := by
+  rw [bounded_count_eq, bounded_count_eq]
+  unfold boundedCount
+  rw [KTyF.depth _ h h']
+  cases keyDepth ss cs (sortDepths ss cs) (erase u) with
+  | none => rfl
+  | some d => exact KTyF.count h h' d c
 end
 
 private theorem resolve_all_append {O : Oracle} (hO : O.Sound) (tys : List TypeBinding) :
@@ -441,7 +481,7 @@ theorem KeysK.maps {O : Oracle} {Ps P : Program} {N : Names} {R : Nat → Value 
   · cases Ps with
     | Program _ cs ss _ _ _ =>
       intro c
-      have := KTyF.count (ss := ss) (cs := cs) ht' hu' (unfold_count ss + 1) c
+      have := KTyF.bounded (ss := ss) (cs := cs) ht' hu' c
       rwa [erase_erase, erase_erase] at this
   · rcases hB kk hfo _ ht' (erase_erase t) with h | h
     · exact .inl (by rwa [keysInf_erase (erase_erase t)] at h)

@@ -8,6 +8,7 @@ public import Inox.AnswersAt
 public import Inox.RelOracle
 public import Inox.ResolvedTyping
 public import Inox.CoverageMove
+public import Inox.CountsEncBound
 public import Inox.FnsData
 import all Inox.Semantics
 import all Cpc.Logos
@@ -739,7 +740,7 @@ theorem base_of (hO : O.Sound) {L : BagLink} {C : Coverage} {R0 Re : InputRead}
       (fun _ => veq O R0.program) (elemTy C.elems) C.sig.sig
       L.inv L.bi L.eq L.b1 L.b2 := by
   simp only [programsCheck, Bool.and_eq_true] at hpr
-  obtain ⟨⟨⟨⟨⟨⟨⟨hm, hfo⟩, hnb⟩, hc0⟩, hce⟩, hs0⟩, hse, hcnt⟩, -, hdk, hkc⟩ := hpr
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨-, hm⟩, hfo⟩, hnb⟩, hc0⟩, hce⟩, hs0⟩, hse, hcnt⟩, -, hdk, hkc⟩ := hpr
   have hCK : CountsKept C.names R0.program Re.program := fun _ _ ht => by
     unfold sameCount; exact Inox.Encoded.countsCheck_keys hcnt ht
   rw [hnames] at hI hR hQ hCK ⊢
@@ -917,7 +918,7 @@ theorem solution_of (hO : O.Sound) (hTW : O.Answered) {L : BagLink} {C : Coverag
 /-- A solution of the input with bags gives one of the encoded input, where the check holds, with the
 interpretations `encodedInterps` of the uninterpreted function of merges of maps, and where the input
 gives what the sorts with an equality of the coverage of the certificate need (`hQ`, which
-`Coverage.QuotOk.ofEmpty` gives where the coverage names no such sort). -/
+`Coverage.QuotOk.ofCheck` gives). -/
 theorem solution_encoded (hO : O.Sound) {certificate : Logos.Sexp} {R0 Re : InputRead}
     (hTW : O.Answered)
     (h : check certificate R0 Re = true)

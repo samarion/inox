@@ -3,8 +3,8 @@ module
 
 public import Inox.ValueEq
 public import Inox.Quotient.MapCount
-public import Inox.CountStable
-public import Inox.KeyCount
+public import Inox.CountBridge
+public import Inox.KeyCountDepth
 import all Inox.Semantics
 
 @[expose] public section
@@ -26,12 +26,9 @@ This holds of the Booleans, the unit, the characters, the rounding modes, the bi
 floating-point numbers of every format (with their canonical NaN), and of the tuples, sets and maps
 of such types and of the datatypes whose sorts have no equality. `count_upto` counts no other type,
 and no datatype whose sort has an equality, nor a type that holds one. It holds in programs whose
-sorts have constructors (`SortsInhabited`, checked by `sortsInhabitedB`), at every depth up to that
-at which `keys_cover` counts the keys of maps (`unfold_count ss + 1`). `keyBound_typed` and
-`keysInf_or_keyBound` give it as `Encoded.KeyBound`. Above that depth it fails for maps:
-with one sort `Option[T] = None | Some(T)`, `Map[Option[Option[Option[Unit]]], Bool]` counts 16
-values at the depth 3, but `keys_cover` counts its keys at the depth 2, finds no count, and so
-compares the defaults of every two maps: 32 maps are pairwise distinct.
+sorts have constructors (`SortsInhabited`, checked by `sortsInhabitedB`), for the types of a depth
+(`keyDepth`) at every depth from that on, where `keys_cover` counts the keys of maps alike
+(`boundedCount_eq`). `keyBound_typed` and `keysInf_or_keyBound` give it as `Encoded.KeyBound`.
 
 The bound is proved by numbering the classes of values (`Coded`): a code for each value, equal
 exactly where the values are, among a list of codes no longer than the count.
@@ -52,7 +49,7 @@ mutual
 range of its primitive type, a tuple, set or map of such values, or a value of a constructor of
 a sort without equality, with fields of the types of the fields of the constructor. The stored
 types of sets and the type arguments of datatype values are free; the stored key type of a map is
-counted as the key type at the depth of `keys_cover`. -/
+counted as the key type by `keys_cover`. -/
 inductive Typed (ss : List ADTSort) (cs : List Constructor) : Ty → Value → Prop
   | prim {t : Ty} {v : Value} : primTy t = true → prim_has_type v t = true → Typed ss cs t v
   | tuple {ts : List Ty} {vs : List Value} : TypedL ss cs ts vs →
@@ -60,8 +57,8 @@ inductive Typed (ss : List ADTSort) (cs : List Constructor) : Ty → Value → P
   | set {u st : Ty} {xs : List Value} : (∀ x ∈ xs, Typed ss cs u x) →
       Typed ss cs (.SetType u) (.SetV st xs)
   | map {u w kt wt : Ty} {xs : List MapEntry} {d : Value} :
-      (∀ c, count_upto ss cs (unfold_count ss + 1) c (erase kt) =
-        count_upto ss cs (unfold_count ss + 1) c u) →
+      (∀ c, bounded_count ss cs c (erase kt) =
+        bounded_count ss cs c u) →
       (∀ x y, MapEntry.MapEntry x y ∈ xs → Typed ss cs u x) →
       (∀ x y, MapEntry.MapEntry x y ∈ xs → Typed ss cs w y) → Typed ss cs w d →
       Typed ss cs (.MapType u w) (.MapV kt wt xs d)
@@ -343,23 +340,23 @@ theorem prim_keyEq (hO : O.Sound) {t : Ty} (ht : primTy t = true) :
     fun a b ha hb => veq_of_ends (.const fun fuel => h fuel a b ha hb)⟩
 
 open Classical in
-theorem good_fin (hO : O.Sound) (k : Int) {t : Ty} (hf : KeyCount.finKey t = true) :
-    Good O PP ss cs k t := by
-  have hp : primTy t = true := by cases t <;> simp_all [KeyCount.finKey, primTy]
+theorem good_fin (hO : O.Sound) (k : Int) {t : Ty} (hf : KeyCount.finKey t = true)
+    (hp : primTy t = true) : Good O PP ss cs k t := by
   obtain ⟨hE, hveq⟩ := prim_keyEq (ss := ss) (cs := cs) (fs := fs) (is := is) (fe := fe) (ft := ft) hO hp
   have hpos := KeyCount.keyCard_pos hf
   refine ⟨KeyCount.keyCard t, hpos, fun c hc => KeyCount.count_upto_finKey hf hc, hE,
-    (List.range (KeyCount.keyCard t).toNat).map Code.leaf, fun v => .leaf (KeyCount.keyCode v).toNat,
+    (List.range (KeyCount.keyCard t).toNat).map Code.leaf, fun v => .leaf (KeyCount.keyCode t v).toNat,
     by simp; omega, fun x hx => ?_, fun x y hx hy => ?_⟩
-  · have := KeyCount.keyCode_lt (typed_prim hp hx) hf
+  · have := KeyCount.keyCode_lt (KeyCount.keyHas_of_prim (typed_prim hp hx)) hf
     simp only [List.mem_map, List.mem_range, Code.leaf.injEq]
     exact ⟨_, by omega, rfl⟩
-  · have c1 := KeyCount.keyCode_lt (typed_prim hp hx) hf
-    have c2 := KeyCount.keyCode_lt (typed_prim hp hy) hf
+  · have c1 := KeyCount.keyCode_lt (KeyCount.keyHas_of_prim (typed_prim hp hx)) hf
+    have c2 := KeyCount.keyCode_lt (KeyCount.keyHas_of_prim (typed_prim hp hy)) hf
     rw [hveq x y hx hy, decide_eq_true_iff, Code.leaf.injEq]
     constructor
     · intro e
-      exact KeyCount.keyCode_inj (typed_prim hp hx) (typed_prim hp hy) hf (by omega)
+      exact KeyCount.keyCode_inj (KeyCount.keyHas_of_prim (typed_prim hp hx))
+        (KeyCount.keyHas_of_prim (typed_prim hp hy)) hf (by omega)
     · rintro rfl; rfl
 
 /-! ## Floating-point numbers -/
@@ -787,8 +784,8 @@ theorem min_pow_min {m n c : Int} (hm : 1 ≤ m) (hn : 1 ≤ n) (hc : 0 < c) :
       rw [min_eq_right h1, min_eq_right (by omega)]
 
 theorem typed_map {u w : Ty} {v : Value} (h : Typed ss cs (.MapType u w) v) :
-    ∃ kt wt xs d, v = .MapV kt wt xs d ∧ (∀ c, count_upto ss cs (unfold_count ss + 1) c (erase kt) =
-        count_upto ss cs (unfold_count ss + 1) c u) ∧ EntriesOf (Typed ss cs u) (Typed ss cs w) xs ∧
+    ∃ kt wt xs d, v = .MapV kt wt xs d ∧ (∀ c, bounded_count ss cs c (erase kt) =
+        bounded_count ss cs c u) ∧ EntriesOf (Typed ss cs u) (Typed ss cs w) xs ∧
       Typed ss cs w d := by
   cases h with
   | map e hk hw hd => exact ⟨_, _, _, _, rfl, e, fun x y hm => ⟨hk x y hm, hw x y hm⟩, hd⟩
@@ -831,8 +828,9 @@ theorem exists_max {K : Value → Prop} {E : Value → Value → Bool} {n : Int}
   exact key (n.toNat) [] (fun _ h => by cases h) List.Pairwise.nil (by simp; omega)
 
 open Classical in
-/-- Maps whose keys are counted at a depth at which `keys_cover` counts them too. -/
-theorem good_map (hO : O.Sound) {k : Int} (hk : k ≤ unfold_count ss + 1) {u w : Ty}
+/-- Maps whose keys `keys_cover` counts as `count_upto` does at the depth. -/
+theorem good_map (hO : O.Sound) {k : Int} {u w : Ty}
+    (hk : ∀ c, bounded_count ss cs c u = count_upto ss cs k c u)
     (h1 : Good O PP ss cs k u) (h2 : Good O PP ss cs k w) :
     Good O PP ss cs k (.MapType u w) := by
   obtain ⟨n, p, cu, hE, RK, gK, lK, mK, iK⟩ := h1
@@ -842,12 +840,12 @@ theorem good_map (hO : O.Sound) {k : Int} (hk : k ≤ unfold_count ss + 1) {u w 
   have hB : Inox.Quotient.Bound (Typed ss cs u) (veq O PP) (some n) := fun n' e L hL hp => by
     cases e; exact Coded.length_le ⟨RK, gK, lK, mK, iK⟩ hL hp
   -- the keys of maps of type `u` cover it as `count_upto` counts them
-  have cov : ∀ {kt : Ty} {xs ys : List MapEntry}, (∀ c, count_upto ss cs (unfold_count ss + 1) c (erase kt) =
-        count_upto ss cs (unfold_count ss + 1) c u) →
+  have cov : ∀ {kt : Ty} {xs ys : List MapEntry}, (∀ c, bounded_count ss cs c (erase kt) =
+        bounded_count ss cs c u) →
       EntriesOf (Typed ss cs u) (Typed ss cs w) xs → EntriesOf (Typed ss cs u) (Typed ss cs w) ys →
       covers O PP kt xs ys = Inox.Quotient.coverB (veq O PP) (some n) xs ys := by
     intro kt xs ys e hx hy
-    have hc : CountN PP kt n := fun c hc => by rw [e]; exact count_upto_mono c hk u (cu c hc)
+    have hc : CountN PP kt n := fun c hc => by rw [e, hk]; exact cu c hc
     rw [covers_count hO hE hx hy hc]
     simp [Inox.Quotient.coverB]
   let r : Value → Value → Prop := fun
@@ -1099,13 +1097,15 @@ open Classical in
 by induction over the constructors: a value of the first one has the code of its fields after `0`,
 another one its code among the others after `1`. -/
 theorem adt_coded (hO : O.Sound) {k c0 : Int} {s n0 : Id} {tparams : List Id} {inv : Option Id}
-    {targs : List Param} (hs : lookup_sort ss s = .Ok (.Sort n0 tparams inv none))
-    (IH : ∀ ts c m, count_product ss cs (k - 1) c ts = some m → Good O PP ss cs (k - 1) (.TupleType ts)) :
-    ∀ {xs : List Constructor} {m : Int}, count_ctors ss cs k c0 s targs xs = some m →
+    {targs : List Param} (hs : lookup_sort ss s = .Ok (.Sort n0 tparams inv none)) :
+    ∀ {xs : List Constructor} {m : Int}, (∀ d ps, Constructor.Constructor d s ps ∈ xs → ∀ c m,
+        count_product ss cs (k - 1) c (erase_all (subst_types targs (param_types ps))) = some m →
+          Good O PP ss cs (k - 1) (.TupleType (erase_all (subst_types targs (param_types ps))))) →
+      count_ctors ss cs k c0 s targs xs = some m →
       ∃ n, 0 ≤ n ∧ ((∃ d ps, Constructor.Constructor d s ps ∈ xs) → 1 ≤ n) ∧
         (∀ c, 0 < c → count_ctors ss cs k c s targs xs = some (Semantics.min n c)) ∧
         Coded (AdtIn ss cs s targs xs) (veq O PP) n
-  | [], m, h => by
+  | [], m, _, h => by
     have hk := count_ctors_not_le h
     refine ⟨0, Int.le_refl 0, fun ⟨_, _, h⟩ => by simp at h, fun c hc => ?_, [], fun _ => .leaf 0,
       by simp, ?_, ?_⟩
@@ -1113,7 +1113,7 @@ theorem adt_coded (hO : O.Sound) {k c0 : Int} {s n0 : Id} {tparams : List Id} {i
       unfold Semantics.min; split <;> rfl
     · rintro v ⟨_, _, _, _, _, hl, _⟩; simp [lookup_ctor] at hl
     · rintro a b ⟨_, _, _, _, _, hl, _⟩; simp [lookup_ctor] at hl
-  | .Constructor d s2 ps :: rest, m, h => by
+  | .Constructor d s2 ps :: rest, m, IH, h => by
     have hk := count_ctors_not_le h
     rw [count_ctors.eq_def] at h
     simp only [hk, ↓reduceDIte] at h
@@ -1121,7 +1121,7 @@ theorem adt_coded (hO : O.Sound) {k c0 : Int} {s n0 : Id} {tparams : List Id} {i
     | none => simp [hr] at h
     | some m1 =>
     simp only [hr] at h
-    obtain ⟨n', p', inh', c', R', g', l', mem', iff'⟩ := adt_coded hO hs IH hr
+    obtain ⟨n', p', inh', c', R', g', l', mem', iff'⟩ := adt_coded hO hs (fun d ps hm => IH d ps (List.mem_cons_of_mem _ hm)) hr
     -- A value of a constructor of the list is of the first one or of the others.
     have split : ∀ v, AdtIn ss cs s targs (.Constructor d s2 ps :: rest) v →
         (∃ vt vs, v = .ADTV d vt vs ∧ s2 = s ∧ lookup_ctor cs d = .Ok (.Constructor d s ps) ∧
@@ -1141,7 +1141,7 @@ theorem adt_coded (hO : O.Sound) {k c0 : Int} {s n0 : Id} {tparams : List Id} {i
       cases hp : count_product ss cs (k - 1) c0 (erase_all (subst_types targs (param_types ps))) with
       | none => simp [hp] at h
       | some m2 =>
-      obtain ⟨n1, p1, c1, -, R1, g1, l1, mem1, iff1⟩ := IH _ _ _ hp
+      obtain ⟨n1, p1, c1, -, R1, g1, l1, mem1, iff1⟩ := IH _ _ List.mem_cons_self _ _ hp
       let g : Value → Code := fun v =>
         if adtCtor v = some d then .node [.leaf 0, g1 (.TupleV (adtArgs v))] else .node [.leaf 1, g' v]
       refine ⟨n1 + n', by omega, fun _ => by omega, fun c hc => ?_,
@@ -1189,7 +1189,10 @@ theorem adt_coded (hO : O.Sound) {k c0 : Int} {s n0 : Id} {tparams : List Id} {i
 their constructors at the depth below. -/
 theorem good_adt (hO : O.Sound) (hS : SortsInhabited ss cs) {k c0 m : Int} {s : Id} {tps : List Ty}
     (h : count_upto ss cs k c0 (.ADTType s tps) = some m)
-    (IH : ∀ ts c m, count_product ss cs (k - 1) c ts = some m → Good O PP ss cs (k - 1) (.TupleType ts)) :
+    (IH : ∀ n0 tparams inv, lookup_sort ss s = .Ok (.Sort n0 tparams inv none) →
+      ∀ d ps, Constructor.Constructor d s ps ∈ cs → ∀ c m,
+        count_product ss cs (k - 1) c (erase_all (subst_types (zip_params tparams tps) (param_types ps))) = some m →
+          Good O PP ss cs (k - 1) (.TupleType (erase_all (subst_types (zip_params tparams tps) (param_types ps))))) :
     Good O PP ss cs k (.ADTType s tps) := by
   obtain ⟨n0, tparams, inv, hs⟩ : ∃ n0 tparams inv,
       lookup_sort ss s = .Ok (.Sort n0 tparams inv none) := by
@@ -1201,6 +1204,7 @@ theorem good_adt (hO : O.Sound) (hS : SortsInhabited ss cs) {k c0 m : Int} {s : 
       count_ctors ss cs k c s (zip_params tparams tps) cs := fun c => by
     rw [count_upto]; simp only [hs]
   rw [hcu] at h
+  replace IH := IH _ _ _ hs
   obtain ⟨n, -, inh, cnt, R, g, l, mem, iff⟩ := adt_coded hO hs IH h
   have typed_iff : ∀ v, Typed ss cs (.ADTType s tps) v ↔ AdtIn ss cs s (zip_params tparams tps) cs v := by
     intro v
@@ -1225,7 +1229,7 @@ theorem good_adt (hO : O.Sound) (hS : SortsInhabited ss cs) {k c0 m : Int} {s : 
     intro a ha
     obtain ⟨c, vt, vs, ps, rfl, hl, -, ht⟩ := (typed_iff a).1 ha
     obtain ⟨m', hm'⟩ := count_ctors_fields h (lookup_ctor_name' hl).2
-    obtain ⟨-, -, -, hE, -⟩ := IH _ _ _ hm'
+    obtain ⟨-, -, -, hE, -⟩ := IH _ _ (lookup_ctor_name' hl).2 _ _ hm'
     exact ⟨c, vt, vs, ps, rfl, hl, .tuple ht, hE⟩
   let r : Value → Value → Prop := fun a b =>
     adtCtor a = adtCtor b ∧ veq O PP (.TupleV (adtArgs a)) (.TupleV (adtArgs b)) = true
@@ -1282,17 +1286,32 @@ theorem count_ctors_pos {k c : Int} {s : Id} {targs : List Param} {xs : List Con
   · cases h
   · omega
 
-/-- Each type that `count_upto` counts at a depth up to that of `keys_cover` meets `Good`. -/
-theorem good_of_count (hO : O.Sound) (hS : SortsInhabited ss cs) (k : Int) (hk : k ≤ unfold_count ss + 1) :
-    ∀ (t : Ty) (c0 m : Int), count_upto ss cs k c0 t = some m → Good O PP ss cs k t
-  | .BooleanType, _, _, _ => good_fin hO k rfl
-  | .UnitType, _, _, _ => good_fin hO k rfl
-  | .CharType, _, _, _ => good_fin hO k rfl
-  | .RoundingModeType, _, _, _ => good_fin hO k rfl
-  | .BVType _ _, _, _, _ => good_fin hO k rfl
-  | .FPType e s, _, _, _ => good_fp hO k e s
-  | .TupleType [], _, _, _ => good_tuple_nil hO k
-  | .TupleType (t :: ts), c0, m, h => by
+/-- The fields of the constructors of a sort of a known depth have depths below it. -/
+theorem fields_depth {s : Id} {tps : List Ty} {tparams : List Id} {x y : Nat}
+    (hx : sortDepths ss cs s = some x) (hy : keysDepth ss cs (sortDepths ss cs) tps = some y)
+    {d : Id} {ps : List Param} (hm : Constructor.Constructor d s ps ∈ cs) :
+    ∃ e, keysDepth ss cs (sortDepths ss cs)
+      (erase_all (subst_types (zip_params tparams tps) (param_types ps))) = some e ∧ e + 1 ≤ x + y := by
+  obtain ⟨m, hm', hml⟩ := sortDepths_ok ss cs s x hx
+  obtain ⟨e, he, hel⟩ := ctorsDepth_mem hm' hm rfl
+  obtain ⟨e', he', hel'⟩ := keysDepth_subst (zip_params_depth hy) _ he
+  obtain ⟨e'', he'', hel''⟩ := keysDepth_erase _ he'
+  exact ⟨e'', he'', by omega⟩
+
+/-- Each type of a known depth that `count_upto` counts at a depth from it on meets `Good`. -/
+theorem good_of_count (hO : O.Sound) (hS : SortsInhabited ss cs) (k : Int) :
+    ∀ (t : Ty) {d : Nat}, keyDepth ss cs (sortDepths ss cs) t = some d → (d : Int) ≤ k →
+      ∀ c0 m : Int, count_upto ss cs k c0 t = some m → Good O PP ss cs k t
+  | .BooleanType, _, _, _, _, _, _ => good_fin hO k rfl rfl
+  | .UnitType, _, _, _, _, _, _ => good_fin hO k rfl rfl
+  | .CharType, _, _, _, _, _, _ => good_fin hO k rfl rfl
+  | .RoundingModeType, _, _, _, _, _, _ => good_fin hO k rfl rfl
+  | .BVType _ _, _, _, _, _, _, _ => good_fin hO k rfl rfl
+  | .FPType e s, _, _, _, _, _, _ => good_fp hO k e s
+  | .TupleType [], _, _, _, _, _, _ => good_tuple_nil hO k
+  | .TupleType (t :: ts), _, hd, hk, c0, m, h => by
+    simp only [keyDepth, keysDepth] at hd
+    obtain ⟨x, y, hx, hy, rfl⟩ := omax_some hd
     rw [count_tuple, count_product] at h
     cases h1 : count_upto ss cs k c0 t with
     | none => rw [h1] at h; cases h
@@ -1301,14 +1320,18 @@ theorem good_of_count (hO : O.Sound) (hS : SortsInhabited ss cs) (k : Int) (hk :
       cases h2 : count_product ss cs k c0 ts with
       | none => rw [h2] at h; cases h
       | some n2 =>
-        exact good_tuple_cons hO (good_of_count hO hS k hk t c0 n1 h1)
-          (good_of_count hO hS k hk (.TupleType ts) c0 n2 (by rw [count_tuple]; exact h2))
-  | .SetType u, c0, m, h => by
+        exact good_tuple_cons hO (good_of_count hO hS k t hx (by omega) c0 n1 h1)
+          (good_of_count hO hS k (.TupleType ts) (d := y) (by simp only [keyDepth, hy]) (by omega) c0 n2
+            (by rw [count_tuple]; exact h2))
+  | .SetType u, _, hd, hk, c0, m, h => by
+    simp only [keyDepth] at hd
     rw [count_upto] at h
     cases h1 : count_upto ss cs k c0 u with
     | none => rw [h1] at h; cases h
-    | some n1 => exact good_set hO (good_of_count hO hS k hk u c0 n1 h1)
-  | .MapType u w, c0, m, h => by
+    | some n1 => exact good_set hO (good_of_count hO hS k u hd hk c0 n1 h1)
+  | .MapType u w, _, hd, hk, c0, m, h => by
+    simp only [keyDepth] at hd
+    obtain ⟨x, y, hx, hy, rfl⟩ := omax_some hd
     rw [count_upto] at h
     cases h1 : count_upto ss cs k c0 u with
     | none => rw [h1] at h; cases h
@@ -1317,18 +1340,33 @@ theorem good_of_count (hO : O.Sound) (hS : SortsInhabited ss cs) (k : Int) (hk :
       cases h2 : count_upto ss cs k c0 w with
       | none => rw [h2] at h; cases h
       | some n2 =>
-        exact good_map hO hk (good_of_count hO hS k hk u c0 n1 h1) (good_of_count hO hS k hk w c0 n2 h2)
-  | .ADTType s tps, c0, m, h => by
+        exact good_map hO (fun c => by rw [bounded_count_eq, boundedCount_eq hx (k := k) (by omega)])
+          (good_of_count hO hS k u hx (by omega) c0 n1 h1) (good_of_count hO hS k w hy (by omega) c0 n2 h2)
+  | .ADTType s tps, _, hd, hk, c0, m, h => by
     have hk0 : 0 < k := by
       rw [count_upto] at h
       split at h
       · exact count_ctors_pos h
       · cases h
-    exact good_adt hO hS h fun ts c m' h' =>
-      good_of_count hO hS (k - 1) (by omega) (.TupleType ts) c m' (by rw [count_tuple]; exact h')
-  | .IntegerType, _, _, h | .RealType, _, _, h | .StringType, _, _, h | .TypeParameter _, _, _, h
-  | .BagType _, _, _, h | .FunctionType _ _, _, _, h | .RefinementType _ _ _, _, _, h | .PropType, _, _, h
-  | .PiType _ _, _, _, h | .SigmaType _ _, _, _, h => by simp [count_upto] at h
+    have hn : ¬ noCount ss cs s = true := fun hn => by rw [count_noCount hn] at h; cases h
+    simp only [keyDepth, hn, ↓reduceIte, Bool.false_eq_true] at hd
+    cases hx : sortDepths ss cs s with
+    | none => rw [hx] at hd; cases hd
+    | some x =>
+    cases hy : keysDepth ss cs (sortDepths ss cs) tps with
+    | none => rw [hx, hy] at hd; cases hd
+    | some y =>
+    rw [hx, hy] at hd
+    simp only [Option.some.injEq] at hd
+    subst hd
+    refine good_adt hO hS h fun n0 tparams inv _ d ps hm c m' h' => ?_
+    obtain ⟨e, he, hel⟩ := fields_depth (tparams := tparams) hx hy hm
+    exact good_of_count hO hS (k - 1) (.TupleType _) (d := e) (by simp only [keyDepth, he]) (by omega) c m'
+      (by rw [count_tuple]; exact h')
+  | .IntegerType, _, _, _, _, _, h | .RealType, _, _, _, _, _, h | .StringType, _, _, _, _, _, h
+  | .TypeParameter _, _, _, _, _, _, h | .BagType _, _, _, _, _, _, h | .FunctionType _ _, _, _, _, _, _, h
+  | .RefinementType _ _ _, _, _, _, _, _, h | .PropType, _, _, _, _, _, h | .PiType _ _, _, _, _, _, _, h
+  | .SigmaType _ _, _, _, _, _, _, h => by simp [count_upto] at h
 termination_by t => (k.toNat, sizeOf t)
 decreasing_by
   all_goals simp_wf
@@ -1338,27 +1376,33 @@ decreasing_by
 
 open Classical in
 /-- **The values of a type that are pairwise not equal are no more than its count.** Where
-`count_upto` counts the type `t` at a depth up to that of `keys_cover`, in a program whose sorts
-have constructors, it counts `n` values capped at the bound it is asked for, the equality of the
-program is an equivalence on the values of `t`, and no list of pairwise distinct ones is longer
-than `n`. -/
-theorem typed_count (hO : O.Sound) (hS : SortsInhabited ss cs) {k c0 m : Int} {t : Ty}
-    (hk : k ≤ unfold_count ss + 1) (h : count_upto ss cs k c0 t = some m) :
-    ∃ n, 1 ≤ n ∧ (∀ c, 0 < c → count_upto ss cs k c t = some (Semantics.min n c)) ∧
+`keys_cover` counts the type `t` (`bounded_count`), in a program whose sorts have constructors, it
+counts `n` values capped at the bound it is asked for, the equality of the program is an
+equivalence on the values of `t`, and no list of pairwise distinct ones is longer than `n`. -/
+theorem typed_count (hO : O.Sound) (hS : SortsInhabited ss cs) {c0 m : Int} {t : Ty}
+    (h : bounded_count ss cs c0 t = some m) :
+    ∃ n, 1 ≤ n ∧ (∀ c, 0 < c → bounded_count ss cs c t = some (Semantics.min n c)) ∧
       KeyEq O PP (Typed ss cs t) (veq O PP) ∧
       ∀ L : List Value, (∀ x ∈ L, Typed ss cs t x) →
         L.Pairwise (fun a b => ¬ ∃ fuel, O.value_eq PP fuel a b = .Ok true) → (L.length : Int) ≤ n := by
-  obtain ⟨n, hn, hc, hE, hC⟩ := good_of_count hO hS k hk t c0 m h
-  exact ⟨n, hn, hc, hE, fun L hL hp => hC.length_le hL (hp.imp fun h => by simpa [veq] using h)⟩
+  cases hd : keyDepth ss cs (sortDepths ss cs) t with
+  | none => simp [bounded_count_eq, boundedCount, hd] at h
+  | some d =>
+    have hb : ∀ c, bounded_count ss cs c t = count_upto ss cs d c t := fun c => by
+      rw [bounded_count_eq, boundedCount_eq hd (Int.le_refl _)]
+    rw [hb] at h
+    obtain ⟨n, hn, hc, hE, hC⟩ := good_of_count hO hS d t hd (Int.le_refl _) c0 m h
+    exact ⟨n, hn, fun c h => by rw [hb]; exact hc c h, hE,
+      fun L hL hp => hC.length_le hL (hp.imp fun h => by simpa [veq] using h)⟩
 
 /-- The values of a type that are pairwise not equal are no more than its count, capped at the bound
 it is asked for. -/
-theorem typed_count_le (hO : O.Sound) (hS : SortsInhabited ss cs) {k c m : Int} {t : Ty}
-    (hk : k ≤ unfold_count ss + 1) (hc : 0 < c) (h : count_upto ss cs k c t = some m)
+theorem typed_count_le (hO : O.Sound) (hS : SortsInhabited ss cs) {c m : Int} {t : Ty}
+    (hc : 0 < c) (h : bounded_count ss cs c t = some m)
     {L : List Value} (hL : ∀ x ∈ L, Typed ss cs t x)
     (hp : L.Pairwise (fun a b => ¬ ∃ fuel, O.value_eq PP fuel a b = .Ok true)) :
     Semantics.min L.length c ≤ m := by
-  obtain ⟨n, -, hcn, -, hb⟩ := typed_count hO hS hk h
+  obtain ⟨n, -, hcn, -, hb⟩ := typed_count hO hS h
   have := hb L hL hp
   rw [hcn c hc] at h
   cases h
@@ -1369,15 +1413,15 @@ theorem typed_count_le (hO : O.Sound) (hS : SortsInhabited ss cs) {k c m : Int} 
 type of keys. -/
 theorem keyBound_typed (hO : O.Sound) (hS : SortsInhabited ss cs) {K : Value → Prop} {t : Ty}
     (hK : ∀ v, K v → Typed ss cs (erase t) v) {c0 m : Int}
-    (h : count_upto ss cs (unfold_count ss + 1) c0 (erase t) = some m) : Encoded.KeyBound O PP K t := by
-  obtain ⟨n, -, hc, -, hb⟩ := typed_count hO hS (Int.le_refl _) h
+    (h : bounded_count ss cs c0 (erase t) = some m) : Encoded.KeyBound O PP K t := by
+  obtain ⟨n, -, hc, -, hb⟩ := typed_count hO hS h
   exact ⟨n, hc, fun L hL hp => hb L (fun x hx => hK x (hL x hx)) hp⟩
 
 /-- The program counts a type of keys as infinite, or as no fewer values than those of a kind that
 are values of the erased type and pairwise not equal. -/
 theorem keysInf_or_keyBound (hO : O.Sound) (hS : SortsInhabited ss cs) {K : Value → Prop} {t : Ty}
     (hK : ∀ v, K v → Typed ss cs (erase t) v) : keysInf PP t = true ∨ Encoded.KeyBound O PP K t := by
-  cases h : count_upto ss cs (unfold_count ss + 1) 1 (erase t) with
+  cases h : bounded_count ss cs 1 (erase t) with
   | none => exact .inl (by simp [keysInf, h])
   | some m => exact .inr (keyBound_typed hO hS hK h)
 

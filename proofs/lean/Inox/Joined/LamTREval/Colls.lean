@@ -603,9 +603,21 @@ theorem stepAt_colls {s : Nat} (ih : ∀ e, sizeOf e < s → StepAt Ws O P l n G
                       dsimp only at *; rw [eval, h1]; dsimp only; rw [h2]; dsimp only; rw [h3]
                       dsimp only; rw [hw' m]; dsimp only; rw [ht' m]) hrel
                   cases hv
-                -- OPEN (doc/not-proved.md, "Maps with finite key sorts"): merges at keys that fail
-                -- the key check, whose maps relate entry by entry
-                sorry
+                split at hv
+                · rename_i kt2 vt2 ys d2
+                  split at hv
+                  · rename_i R hR
+                    split at hv
+                    · rename_i zs hz
+                      cases hv
+                      obtain ⟨xs', d1', ys', d2', rfl, rfl, N, R', zs', hN1, hN2, hrel⟩ :=
+                        merge_rel hO hM hC (n := n) (foTy_erase hK) hKk huu hmm1 hmm2 hR hz
+                      exact closeV N _ (fun m hm h3 h2 h1 => by
+                        dsimp only at *; rw [eval, h1]; dsimp only; rw [h2]; dsimp only; rw [h3]
+                        dsimp only; rw [hN1 m hm]; dsimp only; rw [hN2 m hm]) hrel
+                    all_goals cases hv
+                  all_goals cases hv
+                cases hv
               cases hv
             all_goals cases hv
           all_goals cases hv

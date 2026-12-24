@@ -22,6 +22,7 @@ public import Inox.Joined.ExtraCalls
 public import Inox.Joined.Dispatchers
 public import Inox.Certify.QuotCheck
 public import Inox.QuotientRead
+public import Inox.Certify.SelfsLaws
 public import Inox.Joined.GenericCheck
 public import Inox.BagInput.ContractsCheck
 public import Inox.BagInput.MergeTyped
@@ -185,7 +186,7 @@ def markRound (R : InputRead) (L : Link) : Nat → TermSteps → TermSteps
     let S := sigsR r
     let equations := r.equations.map fun e => { e with safe := e.safe && safeCheck D S e }
     let safe := (((freeSigs r).zip (freeBodies R r L)).filter fun (s, b) =>
-      s.safe && safeFree r L s b).map (·.1.name)
+      s.safe && safeFree r L s b L.absFn).map (·.1.name)
     if equations.map (·.safe) == r.equations.map (·.safe) && safe.length == r.safe.length then r
     else markRound R L n { r with equations, safe }
 
@@ -200,12 +201,13 @@ theorem markRound_fields (R : InputRead) (L : Link) : ∀ (n : Nat) (r : TermSte
     · exact markRound_fields R L n _
 
 /-- `r` with its functions that never get stuck marked: those that its equations define, and those
-that the link lowers from the input, where it has no quotients. The bodies of the functions read the calls of its predicates as
+that the link lowers from the input, or its class functions where it has quotients. The bodies of the functions read the calls of its predicates as
 propositions. -/
 def markSafe (R : InputRead) (r : TermSteps) (L : Link) : TermSteps :=
   let props := ((sigsOf r.equations).filter (·.prop)).map (·.name)
   let equations := r.equations.map fun e => { e with safe := true, props }
-  let safe := if L.quots.isSome then [] else (freeSigs r).map (·.name)
+  let fs := (freeSigs r).map (·.name)
+  let safe := if L.quots.isSome then fs.filter L.absFn else fs
   markRound R L (equations.length + safe.length + 1) { r with equations, safe }
 
 /-- The Boolean constants of the conjunctions and disjunctions of `t`. -/
@@ -411,11 +413,27 @@ def foResultsCheck (C : Inox.Input.Coverage) (Re : InputRead) : Bool :=
       | .Interpretation g tps _ _ _ _ => g != f || tparams.length != tps.length ||
         foResTy Re.ctors Re.sorts (tyAt (tparams.zip tps) T)
 
+/-- The check of the quotients of the encoded input `Re` (`selfsB`), at the names of the encoder of its
+coverage. -/
+def encodedSelfsB (certificate : Logos.Sexp) (R0 Re : InputRead) : Bool :=
+  match Inox.BagInput.coverageOf certificate R0 Re with
+  | some (L, _) => selfsB L.N L.inv L.bi L.eq L.b1 L.b2 Re
+  | none => false
+
+theorem encodedSelfsB_sound {O : Oracle} {certificate : Logos.Sexp} {R0 Re : InputRead}
+    (h : encodedSelfsB certificate R0 Re = true) (is : List Interpretation) : SelfsLaws O Re is := by
+  unfold encodedSelfsB at h
+  split at h
+  · exact selfsB_sound h is
+  · cases h
+
 /-- The arms of the input with bags: those of the encoded input `Re` (`linkedWhy`), where a solution
 of the input `R0` gives one of `Re` (`Inox.BagInput.check`), with typed interpretations of its
 uninterpreted functions (`Inox.BagInput.encodedInterps`): merges of maps, whose results hold no
 functions and are of their types at all arguments (`InputRead.CallsTyped`). `Re` assumes the contracts of its functions
-that encode those of `R0` (`Inox.BagInput.keepContract`), which hold where those of `R0` do. -/
+that encode those of `R0` (`Inox.BagInput.keepContract`), which hold where those of `R0` do. `Re` has no
+variables of `InputRead.selfs`, or quotients whose laws hold (`encodedSelfsB`): the encoder's bags and
+quotients of scalar records. -/
 def bagsWhy [ByResults] (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R0 : InputRead) :
     Option String :=
   let encoded := encodedInput certificate
@@ -425,7 +443,7 @@ def bagsWhy [ByResults] (certificate : Logos.Sexp) (checked : Checked) (r : Term
     if Inox.BagInput.check certificate R0 Re && Inox.BagInput.contractsCheck certificate R0 Re &&
         Inox.BagInput.MergeTyped.mergesOnlyCheck (fun _ => true) Re
           (Inox.BagInput.encodedInterps certificate R0 Re) &&
-        sigsFitB Re (Inox.BagInput.encodedInterps certificate R0 Re) then
+        sigsFitB Re (Inox.BagInput.encodedInterps certificate R0 Re) && encodedSelfsB certificate R0 Re then
       (linkedWhy 0 encoded checked r Re).map fun _ =>
         "the input has no solution, through the encoding of its bags"
     else none
@@ -435,7 +453,8 @@ def bagsWhy [ByResults] (certificate : Logos.Sexp) (checked : Checked) (r : Term
 functions: those of the encoded input `Re` (`linkedWhy`), where a solution of the input `R0` gives one of `Re`
 (`Inox.BagInput.varsOf`) and evaluation keeps closures admissible in both (`Inox.BagInput.admCheck`), with
 the encodings of the interpretations of the uninterpreted functions of `R0` (`Inox.BagInput.withInterps`),
-whose results are of first-order types under total functions (`foResultsCheck`). -/
+whose results are of first-order types under total functions (`foResultsCheck`), and without variables of
+`InputRead.selfs` or with quotients whose laws hold (`selfsB`). -/
 def varsWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R0 : InputRead) :
     Option String :=
   let encoded := encodedInput certificate
@@ -443,7 +462,8 @@ def varsWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R0 :
   | .ok Re =>
     let Re := { Re with contracts := Inox.BagInput.varsContracts certificate R0 Re }
     match Inox.BagInput.varsOf certificate R0 Re with
-    | some (L, C) => if Inox.BagInput.admCheck L C R0 Re && foResultsCheck C Re then
+    | some (L, C) => if Inox.BagInput.admCheck L C R0 Re && foResultsCheck C Re &&
+        selfsB L.N L.inv L.bi L.eq L.b1 L.b2 Re then
         (@linkedWhy ⟨false, [], []⟩ 0 encoded checked r Re).map fun _ =>
           "the input has no solution, through the encoding of its bags and of its functions"
       else none

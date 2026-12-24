@@ -52,7 +52,7 @@ def holdTys (cs : List Constructor) (ss : List ADTSort) : Ty → List Ty
 determination: those of `HasTyOk` whose data types reach no sort with an equality of its own
 (`eqFreeB`), and those of `knTy`. -/
 def opensTy (cs : List Constructor) (ss : List ADTSort) (T : Ty) : Bool :=
-  decide (erase T = T) && (HasTyOk ss T && eqFreeB cs ss T || knTy ss (shSorts cs ss) (tcvSorts cs ss) T)
+  decide (erase T = T) && (HasTyOk ss T && eqFreeB cs ss T || knTy cs ss (shSorts cs ss) (tcvSorts cs ss) T)
 
 /-- What `rankedOk` checks of a type: that values of type-checked closures have it (`typed`), that
 its values are told apart by what evaluation finds of them, as arguments (`arg`) or as results
@@ -71,34 +71,37 @@ the arguments and the results of its function values are told apart at the rank 
 def typedOk (cs : List Constructor) (ss : List ADTSort) (L : Ranks) (n : Nat) (T : Ty) : Bool :=
   (holdTys cs ss T).all (fun U => decide ((n, .typed, U) ∈ L)) && match T with
     | .FunctionType Ts U => L.any (fun (m, b, V) => decide (m < n) && decide (b = .typed) && decide (V = U)) &&
-        decide ((n, .res (foTys ss (foSorts cs ss) Ts), U) ∈ L) &&
+        decide ((n, .res (foTys ss (foSorts cs ss) Ts && Ts.all (foKeys cs ss)), U) ∈ L) &&
         Ts.all fun V => decide ((n, .arg, V) ∈ L) && opensTy cs ss V
     | _ => true
 
 /-- What `rankedOk` asks of a type `T` whose values must be told apart by what evaluation finds of
 them, at the rank `n`: that it is first-order, or that the parts of its values and the results of its
 function values are told apart, and the parameters of the latter have their types at a smaller
-rank; the keys of maps must be first-order. Results may be data of an equality of `eqs`. -/
+rank; the keys of maps must be first-order, and maps must have keys of infinite types (`foKeys`).
+Results may be data of an equality of `eqs`. -/
 def toldOk (cs : List Constructor) (ss : List ADTSort) (eqs : Id → Bool) (L : Ranks) (n : Nat) (b : Mark)
     (T : Ty) : Bool :=
-  foTy ss (foSorts cs ss) T || match T with
+  foTy ss (foSorts cs ss) T && foKeys cs ss T || match T with
     | .TupleType Ts => Ts.all fun U => decide ((n, b, U) ∈ L)
     | .ADTType s _ => if sortEq ss s = true then decide (b ≠ .arg) && eqs s else
         (holdTys cs ss T).all fun U => decide ((n, b, U) ∈ L)
-    | .MapType K V => foTy ss (foSorts cs ss) K && decide ((n, b, V) ∈ L) &&
+    | .MapType K V => foTy ss (foSorts cs ss) K && foKeys cs ss (.MapType K V) && decide ((n, b, V) ∈ L) &&
         (decide (b ≠ .arg) || decide ((n, .cmp, V) ∈ L))
-    | .SetType V => decide (b ≠ .res false) && decide ((n, b, V) ∈ L) && decide ((n, .cmp, V) ∈ L)
+    | .SetType V => foKeys cs ss (.SetType V) && decide (b ≠ .res false) && decide ((n, b, V) ∈ L) &&
+        decide ((n, .cmp, V) ∈ L)
     | .FunctionType Ts U => decide ((n, b, U) ∈ L) && Ts.all fun V => opensTy cs ss V &&
         L.any fun (m, b, W) => decide (m < n) && decide (b = .typed) && decide (W = V)
     | _ => false
 
 /-- What `rankedOk` asks of a type `T` of the mark `cmp`. -/
 def cmpOk (cs : List Constructor) (ss : List ADTSort) (L : Ranks) (n : Nat) (T : Ty) : Bool :=
-  foTy ss (foSorts cs ss) T || match T with
+  foTy ss (foSorts cs ss) T && foKeys cs ss T || match T with
     | .TupleType Ts => Ts.all fun U => decide ((n, .cmp, U) ∈ L)
     | .ADTType s _ => !sortEq ss s &&
         (holdTys cs ss T).all fun U => decide ((n, .cmp, U) ∈ L)
-    | .MapType K V => foTy ss (foSorts cs ss) K && decide ((n, .cmp, V) ∈ L)
+    | .MapType K V => foTy ss (foSorts cs ss) K && foKeys cs ss (.MapType K .UnitType) &&
+        decide ((n, .cmp, V) ∈ L)
     | .SetType V => decide ((n, .cmp, V) ∈ L)
     | .FunctionType _ _ => true
     | _ => false
@@ -114,7 +117,7 @@ def rankedOk (cs : List Constructor) (ss : List ADTSort) (eqs : Id → Bool) (L 
 /-- The types that `typedOk`, `toldOk` and `cmpOk` ask for. -/
 def rankNext (cs : List Constructor) (ss : List ADTSort) : Nat × Mark × Ty → Ranks
   | (n, .typed, .FunctionType Ts U) =>
-    (n - 1, .typed, U) :: (n, .res (foTys ss (foSorts cs ss) Ts), U) :: Ts.map fun V => (n, .arg, V)
+    (n - 1, .typed, U) :: (n, .res (foTys ss (foSorts cs ss) Ts && Ts.all (foKeys cs ss)), U) :: Ts.map fun V => (n, .arg, V)
   | (n, .typed, T) => (holdTys cs ss T).map fun U => (n, .typed, U)
   | (n, b, T) => if foTy ss (foSorts cs ss) T = true then [] else match T with
     | .FunctionType Ts U =>
