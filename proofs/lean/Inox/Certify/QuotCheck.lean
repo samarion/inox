@@ -407,10 +407,24 @@ theorem typedInsts_interps : typedInsts { R with interps := is } L es = typedIns
   have h : L.instTargs { R with interps := is } = L.instTargs R := rfl
   simp only [typedInsts, quotInsts_interps, h]
 
+theorem dispArgOk_interps : dispArgOk { R with interps := is } L es = dispArgOk R L es := by
+  let _ : ByResults := ⟨false, []⟩
+  funext i
+  unfold dispArgOk
+  rw [typedInsts_interps, sig_interps]
+  rfl
+
+theorem dispTyB_interps (g : Id) (ks : List Lowered.LK) (k : Lowered.LK) :
+    dispTyB { R with interps := is } L g ks k = dispTyB R L g ks k := by
+  have h1 : L.dTy { R with interps := is } = L.dTy R := rfl
+  have h2 : L.instTargs { R with interps := is } = L.instTargs R := rfl
+  have h3 : L.deadDisp { R with interps := is } = L.deadDisp R := rfl
+  simp only [dispTyB, Link.argTy, h1, h2, h3]
+
 theorem quotLinkCheck_interps :
     quotLinkCheck { R with interps := is } r L Q es = quotLinkCheck R r L Q es := by
   unfold quotLinkCheck ansOk ansEqOk dispatchOk constsApart mergesApart mergeFree
-  simp only [linkProgram_interps, sig_interps, typedInsts_interps]
+  simp only [linkProgram_interps, sig_interps, typedInsts_interps, dispArgOk_interps, dispTyB_interps]
   rfl
 
 theorem lamsClosed_interps [ByResults] : lamsClosed { R with interps := is } r L = lamsClosed R r L := by
