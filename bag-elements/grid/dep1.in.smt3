@@ -1,0 +1,6 @@
+(set-option :assume-checked true)
+(declare-const x Int)
+(declare-fun u ((n Int)) (! Int :var y :restrict (< n y)))
+(assert (<= (u x) x))
+(check-sat)
+(get-proof)

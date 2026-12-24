@@ -1,0 +1,5 @@
+(set-option :assume-checked true)
+(declare-const x Int)(declare-const c (Bag Int))(declare-fun u ((n (Bag Int))) (! Int :var y :restrict (< (bag.multiplicity 3 n) y)))(assert (<= (u c) (bag.multiplicity 3 c)))
+(declare-const g (-> (Bag Int) Int))(assert (= x (+ (@ g c) (- (bag.multiplicity 7 (as bag.empty Int)) (@ g c)))))
+(check-sat)
+(get-proof)
