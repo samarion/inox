@@ -3,6 +3,7 @@ module
 
 public import Inox.Joined.LamRen
 public import Inox.Joined.ClassKinds
+import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -11,7 +12,6 @@ import all Cpc.SmtValueOrder
 import all Logos.Parser.Core
 import all Logos.Parser.Datatypes
 import all Logos.Sexp
-import all Inox.Semantics
 
 @[expose] public section
 
@@ -30,7 +30,7 @@ set_option linter.unusedSectionVars false
 open Inox.Semantics Inox.Bridge
 
 variable [Inox.Bridge.FunTyping]
-variable {O : Oracle} {P : Program}
+variable {O : Oracle} {P : Program} {br : ByResults}
 
 /-- The type-checked closure of a lambda in an environment is related as the closure of its renaming in the
 same environment is, where the program compares functions by their values. -/
@@ -39,7 +39,7 @@ theorem relK_lamRen
     (hE : IsExt P) {ps ps' : List Param} {b b' : Expr}
     (h : lamRen ps b ps' b' = true) {tys : List TypeBinding} {vars : List Binding}
     {Tk : Inox.Lowered.LK → Ty} {q : Ty → Option Value} {k : Inox.Lowered.LK}
-    {v' : Value} (hf : TCV O P (erase (Tk k)) (.ClosureV ps b (capture (.Env tys vars) (.Lambda ps b))))
+    {v' : Value} (hf : CVal O P (erase (Tk k)) (.ClosureV ps b (capture (.Env tys vars) (.Lambda ps b))))
     (hr : RelK O P Tk q k (.ClosureV ps' b' (capture (.Env tys vars) (.Lambda ps' b'))) v') :
     RelK O P Tk q k (.ClosureV ps b (capture (.Env tys vars) (.Lambda ps b))) v' := by
   obtain ⟨-, hfr⟩ := lamRen_spec h

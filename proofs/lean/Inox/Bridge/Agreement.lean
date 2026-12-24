@@ -3,6 +3,8 @@ module
 
 public import Inox.Bridge.Binders
 public import Inox.FLocal
+import all Inox.FEval
+import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -12,8 +14,6 @@ import all Cpc.SmtValueOrder
 import all Logos.Parser.Core
 import all Logos.Parser.Datatypes
 import all Logos.Sexp
-import all Inox.Semantics
-import all Inox.FEval
 
 @[expose] public section
 
@@ -895,7 +895,7 @@ private theorem ev_isCons (hS : SigOk D S) {a : Expr} {c : Id} {d : Data} {i : N
     cases hc'; rfl
 
 /-- The agreement for the selection of a field of a constructor. -/
-private theorem ev_sel (hS : SigOk D S) (hPD : ProgData D P) {a : Expr} {x : Id} {d : Data}
+private theorem ev_sel [G.Reads] (hS : SigOk D S) (hPD : ProgData D P) {a : Expr} {x : Id} {d : Data}
     {i j : Nat} {T : Ty} (hx : findSel D x = some (d, i, j, T))
     (ih : Ev G O P D S n Γ a (.ADTType d.name [])) : Ev G O P D S n Γ (.ADTSelector a x) T := by
   intro env v hE he
@@ -912,7 +912,7 @@ private theorem ev_sel (hS : SigOk D S) (hPD : ProgData D P) {a : Expr} {x : Id}
     cases P with
     | Program fns cs ss is eq _ =>
     obtain ⟨⟨ps, hlc, hps⟩, _⟩ := hPD.1 c' d' i' fs' hc'
-    simp only [hlc] at he
+    simp only [hlc, Graph.Reads.sel] at he
     rw [← select_field_params hps]
     exact he
   obtain ⟨j', T', hj', hvj⟩ := select_field_spec fs' vs hsel
@@ -1303,7 +1303,7 @@ theorem letIn_model (hS : SigOk D S) {Γ : List (Id × Ty)} {x : Id} {a : Expr} 
 
 /-- The agreement: on the fragment, a value of an expression is of its type, and is the value of
 its term in every well-formed model where the calls and the variables agree. -/
-theorem ev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D P) {n : Int}
+theorem ev [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D P) {n : Int}
     (hct : CallTy G O P D S n)
     {Γ : List (Id × Ty)} {e : Expr} {T : Ty} (h : HasTy D S Γ e T) : Ev G O P D S n Γ e T := by
   induction h with
@@ -1552,7 +1552,7 @@ theorem ev (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hPD : ProgData D
     intro env v hE he
     obtain ⟨hv, hM⟩ := ihb env v hE (Inox.FMono.feval_propAssume_body he)
     exact ⟨hv, fun M hw hc hV => by simp only [tr]; exact hM M hw hc hV⟩
-  | assumeAlls _ _ _ _ _ _ _ ihb =>
+  | assumeAlls _ _ _ _ _ _ _ ihb | assumeP _ _ ihb =>
     intro env v hE he
     obtain ⟨hv, hM⟩ := ihb env v hE (Inox.FMono.feval_propAssume_body he)
     exact ⟨hv, fun M hw hc hV => by simp only [tr]; exact hM M hw hc hV⟩

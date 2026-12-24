@@ -3,6 +3,7 @@ module
 
 public import Inox.Joined.Mk
 public import Inox.Lowered.Kinds
+import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -11,7 +12,6 @@ import all Cpc.SmtValueOrder
 import all Logos.Parser.Core
 import all Logos.Parser.Datatypes
 import all Logos.Sexp
-import all Inox.Semantics
 
 @[expose] public section
 
@@ -52,12 +52,6 @@ theorem sameArgs_symm : ∀ {vs vs' : List Value}, List.Forall₂ SameArg vs vs'
     List.Forall₂ SameArg vs' vs
   | _, _, .nil => .nil
   | _, _, .cons h hs => .cons h.symm (sameArgs_symm hs)
-
-theorem not_vr_closure {K : CMap} {C : Codes} {v : Value} {ps : List Param} {b : Expr}
-    {E : Env} : ¬ VR K C v (.ClosureV ps b E) := by
-  intro h
-  cases h with
-  | prim hp => simp [Inox.Encoded.IsPrim] at hp
 
 /-- A value of the input that the lowering relates to a closure `mkClo h ps j`, of some kind, it
 relates to every closure of the same function and code with distinct parameters as many. -/

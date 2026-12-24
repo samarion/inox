@@ -1,10 +1,11 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
-public import Inox.Founded
 public import Inox.Joined.TypedEval
+public import Inox.Founded
 public import Inox.QEquiv
 public import Inox.ReadsDeclared
+import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -13,7 +14,6 @@ import all Cpc.SmtValueOrder
 import all Logos.Parser.Core
 import all Logos.Parser.Datatypes
 import all Logos.Sexp
-import all Inox.Semantics
 
 @[expose] public section
 
@@ -64,7 +64,7 @@ theorem admitted_iff_tcv (hO : O.SoundRest) (hAd : AskChecked (.admitted O P) O 
 checks. -/
 theorem admitsCaptured (hO : O.SoundRest) (hAd : AskChecked (.admitted O P) O P)
     (hE : AskEv (.admitted O P)) : AdmitsCaptured (.admitted O P) O P :=
-  ⟨fun _ _ _ h => tcad_of_admissible hO hAd hE (admissible_of_admitted h), fun _ _ _ _ _ => trivial⟩
+  ⟨fun _ _ _ h => tcad_of_admissible hO hAd hE (admissible_of_admitted h), fun _ h => h⟩
 
 /-- An admitted closure, applied with any answers to values of type-checked closures, has such
 values as results. -/

@@ -4,6 +4,9 @@ module
 public import Inox.Joined.FalseProps
 public import Inox.Joined.ClassKinds
 public import Inox.Joined.LamAlpha
+public import Inox.Joined.PathTy
+import all Inox.FEval
+import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -12,8 +15,6 @@ import all Cpc.SmtValueOrder
 import all Logos.Parser.Core
 import all Logos.Parser.Datatypes
 import all Logos.Sexp
-import all Inox.Semantics
-import all Inox.FEval
 
 @[expose] public section
 
@@ -38,13 +39,13 @@ variable {Gs : Graph}
 
 section Kinds
 
-variable {O : Oracle} {P : Program} {G : Graph} {Pq : Program} {D : List Data} {Sq : List Sig}
+variable {O : Oracle} {P : Program} {br : ByResults} {G : Graph} {Pq : Program} {D : List Data} {Sq : List Sig}
   {Γq : List (Id × Ty)} {env' : Env} {R : InputRead} {L : Link}
 
 /-- How the link relates the operands of extensional equalities to their values in the query: by
 the integers that stand for them at the kinds of function values (`RelK`, of the types and the values
 of `q`), and by `X` at the others. -/
-def RelO (O : Oracle) (P : Program) (Tk : LK → Ty) (q : Ty → Option Value) (X : LK → Value → Value → Prop) (k : LK)
+def RelO [ByResults] (O : Oracle) (P : Program) (Tk : LK → Ty) (q : Ty → Option Value) (X : LK → Value → Value → Prop) (k : LK)
     (v v' : Value) : Prop :=
   fnKind k = true ∧ RelK O P Tk q k v v' ∨ fnKind k = false ∧ X k v v'
 
@@ -152,7 +153,7 @@ end Kinds
 /-- The operands of `fkR` have the values that `RelO` relates, where those of `fkE` have: the
 closures of a lambda and of its renaming have one code, as the expressions of `opTyped` have
 type-checked values (`hTy`). -/
-theorem fkR_relK {Gs : Graph} {O : Oracle} {P : Program}
+theorem fkR_relK [ByResults] {Gs : Graph} {O : Oracle} {P : Program}
     [KeepsAdmitted O P] {S : LSig} {R : InputRead} {L : Link} {all neg : Bool}
     {D : List Data} {Sq : List Sig} {Γt : List (Id × Ty)} {Γ : Id → Option (Expr × LK)}
     {Δ : Id → Option Ty}
@@ -160,14 +161,14 @@ theorem fkR_relK {Gs : Graph} {O : Oracle} {P : Program}
     {q : Ty → Option Value} {X : LK → Value → Value → Prop} {Ev : Value → Prop} (hO : O.Sound) {P' : Program}
     (hTW : O.TypingWF P') (hE : IsExt P)
     (hTy : ∀ a v, opTyped R L Γ Δ a (kindTy R L k) = true →
-      fevalA A Gs O P f (.Env [] vars) a = .Ok v → TCV O P (erase (kindTy R L k)) v)
+      fevalA A Gs O P f (.Env [] vars) a = .Ok v → CVal O P (erase (kindTy R L k)) v)
     (hOp : ∀ a v, fkE S R L all neg D Sq Γt Γ Δ a a' k = true →
       fevalA A Gs O P f (.Env [] vars) a = .Ok v → ∃ v', RelO O P (kindTy R L) q X k v v' ∧ Ev v')
     {a : Expr} {v : Value} (hk : fkR S R L all neg D Sq Γt Γ Δ a a' k = true)
     (hv : fevalA A Gs O P f (.Env [] vars) a = .Ok v) : ∃ v', RelO O P (kindTy R L) q X k v v' ∧ Ev v' := by
   rcases fkR_spec hk with h | ⟨ps, b, ps', b', rfl, hkf, hren, hty, h⟩
   · exact hOp a v h hv
-  · have hf := hTy _ v hty hv
+  · have hf := hTy _ v hty (by simpa only [fevalA] using hv)
     simp only [fevalA] at hv
     cases hv
     obtain ⟨v', hr, he⟩ := hOp (.Lambda ps' b')
@@ -330,18 +331,6 @@ theorem nf_local {Pq : Program} {Sq : List Sig} {Γq : List (Id × Ty)} {m : Int
   ⟨qf_local h.1 hag, fun h1 h2 => by rw [← Inox.FLocal.feval_local hag]; exact h.2 h1 h2⟩
 
 end Local
-
-theorem lookup_app_ok {bs l : List Binding} {z : Id} {v : Value} (h : lookup_var bs z = .Ok v) :
-    lookup_var (bs ++ l) z = .Ok v := by
-  induction bs with
-  | nil => simp [lookup_var] at h
-  | cons b bs ih =>
-    obtain ⟨y, w⟩ := b
-    rw [List.cons_append, lookup_var]
-    rw [lookup_var] at h
-    split
-    · next hz => rw [dite_eq_left hz] at h; exact h
-    · next hz => rw [dite_eq_right hz] at h; exact ih h
 
 theorem lookup_app_stuck {bs l : List Binding} {z : Id} (h : lookup_var bs z = .Stuck) :
     lookup_var (bs ++ l) z = lookup_var l z := by
@@ -549,11 +538,12 @@ theorem nestB_truth {G : Graph} {O : Oracle} {P : Program} {n : Int} {env : Env}
 
 section Sound
 
-variable {G : Graph} {O : Oracle} {Ps Pq : Program} {S : LSig} {R : InputRead} {L : Link}
+variable [ByResults] {G : Graph} {O : Oracle} {Ps Pq : Program} {S : LSig} {R : InputRead} {L : Link}
   {D : List Data} {Sq : List Sig} {Γq : List (Id × Ty)} {cg : Wits} {ω : List (Id × Id)} {C : Codes}
   {Cd : Vals} {B : Int} {env' : Env} {τok : TypGuards}
   {Q : Ty → Option Value} {X : LK → Value → Value → Prop}
   (hO : O.Sound) (hEC : O.ExtCoherent) (hTW : O.TypingWF Ps)
+  (hRT : ByResults.on → ResTold O Ps)
   (hE : R.extEq = true → IsExt Ps)
   -- the codes of the function values that witness parameters are those of `cg`
   (hCg : WitsOk O Ps cg S.kinds Cd)
@@ -563,9 +553,9 @@ variable {G : Graph} {O : Oracle} {Ps Pq : Program} {S : LSig} {R : InputRead} {
   -- the typings of the parameters of quantifiers
   (hTk : TypGuardsOk G O Pq Ps S C Cd CT B env' τok)
   -- the lowering of Boolean expressions is sound
-  (hLow : ∀ B Γ env e e' fuel r, 0 ≤ fuel →
-    EnvOk G O Pq S.cmap C S.kinds Cd B Γ env env' CT →
-    lowersCheck S 1000 Γ e e' .prim = true → ftruth Gs O Ps fuel env e = .Ok r →
+  (hLow : ∀ B Γ vars e e' fuel r, 0 ≤ fuel →
+    EnvOk G O Pq S.cmap C S.kinds Cd B Γ (.Env [] vars) env' CT →
+    lowersCheck S 1000 Γ e e' .prim = true → ftruth Gs O Ps fuel (.Env [] vars) e = .Ok r →
     ∃ B' : Int, ∀ m, B' ≤ m → feval G O Pq m env' e' = .Ok (.BoolV r))
   -- and so is that of the values of bindings
   (hVal : ∀ B Γ vars e e' k fuel w,
@@ -585,7 +575,7 @@ variable {G : Graph} {O : Oracle} {Ps Pq : Program} {S : LSig} {R : InputRead} {
   (hTy : ∀ B Γ Δ vars a U f v,
     EnvOk G O Pq S.cmap C S.kinds Cd B Γ (.Env [] vars) env' CT → DeclV O Ps Δ vars →
     opTyped R L Γ Δ a U = true → feval Gs O Ps f (.Env [] vars) a = .Ok v →
-    TCV O Ps (erase U) v)
+    CVal O Ps (erase U) v)
   (hX : R.extEq = true → ExtX O Ps Pq X)
   (hXS : R.extEq = true → ∀ neg, ExtS O Ps Pq (RelO O Ps (kindTy R L) (relQ Q neg) X))
   -- the declared types are those of the input
@@ -597,7 +587,7 @@ variable {G : Graph} {O : Oracle} {Ps Pq : Program} {S : LSig} {R : InputRead} {
   (hGi : ∀ f ps b, S.inl f = some (ps, b) → Gs f = none)
   -- where the functions of the query that say so, the applications of function values fail
   (hNf : ∀ f g, S.nf f = some g → Inox.Lowered.Evaluated.FailsOf G f g)
-include hInl hGi hNf hP hO hEC hTW hE hCg hDK hTk hLow hVal hσ hOp hTy hX hXS
+include hInl hGi hNf hP hO hEC hTW hRT hE hCg hDK hTk hLow hVal hσ hOp hTy hX hXS
 
 /-- The lowering of negated quantifiers over propositions is sound. -/
 theorem falseQ_sound [KeepsAdmitted O Ps] :
@@ -605,7 +595,7 @@ theorem falseQ_sound [KeepsAdmitted O Ps] :
       (e b' : Expr) (fuel : Int), 0 ≤ fuel → EnvOk G O Pq S.cmap C S.kinds Cd B Γ (.Env [] vars) env' CT →
       DeclV O Ps Δ vars → falseQ S R L D Sq Γq τok cg ω n Γ Δ e b' = true →
       ftruth Gs O Ps fuel (.Env [] vars) e = .Ok false →
-      (∀ p ∈ wits Gs O Ps cg ω (.Env [] vars) e, WitL S.cmap C env' p cg ω CT (dataWitI S)) →
+      (∀ p ∈ wits Gs O Ps cg ω (.Env [] vars) e, WitL S.cmap C env' p cg ω CT (witInst S cg.dk)) →
       KeysIn CT cg (witKeys cg ω e) →
       ∃ N, ∀ m, N ≤ m → NF O G Pq D Sq Γq env' m b'
   | 0, _, _, _, _, _, _, _, _, _, h, _, _, _ => by cases h
@@ -669,16 +659,17 @@ theorem falseQ_sound [KeepsAdmitted O Ps] :
         have hb : Inox.Lowered.Evaluated.Evs (asmC G O Pq) G O Pq env' b'' (.BoolV false) :=
           ⟨N, fun m hm => (hN m hm).2 hf hs⟩
         obtain ⟨v, hev, -⟩ := Inox.Closures.ftruth_vt he
-        have hA := heldAssumes_ok hInl hGi hEo hev
+        have hA := heldAssumes_okT hInl hGi rfl hEo hev
         have hlowq : ∀ q, ((heldAssumes S Γ e).any fun (Γ', p) =>
             lowersCheck S 1000 Γ' p (lamSubW L true q) .prim) = true →
             Inox.Lowered.Evaluated.Evs (asmC G O Pq) G O Pq env' q (.BoolV true) := by
           intro q hq
           obtain ⟨⟨Γ', p⟩, hp, hl⟩ := List.any_eq_true.mp hq
-          obtain ⟨env0, f0, hE0, hf0⟩ := hA _ hp
+          obtain ⟨⟨tys0, vars0⟩, f0, hty0, hE0, hf0⟩ := hA _ hp
+          obtain rfl : tys0 = [] := hty0
           obtain ⟨B', hB'⟩ := hLow _ _ _ p (lamSubW L true q) (max f0 0) true (le_max_right _ _)
             hE0 hl (Inox.FMono.ftruth_of_bool
-              ((Inox.FMono.feval_mono_all hO (le_max_left f0 0) _ env0).ok hf0))
+              ((Inox.FMono.feval_mono_all hO (le_max_left f0 0) _ _).ok hf0))
           exact ⟨max B' 1, fun m hm =>
             hσ _ _ _ (by omega) (hB' m (le_trans (le_max_left _ _) hm))⟩
         split at hm
@@ -778,11 +769,11 @@ theorem falseQ_sound [KeepsAdmitted O Ps] :
         (fun _ k v w v' w' a b a' b' m hf _ hv hw h ha hb => by
           have hf := Bool.and_eq_true_iff.mp hf
           exact extP_kind (L := L) hO hTW hEC (hE hf.1) (hX hf.1) (fkR_kind hf.2)
-            (fun hk => extT_of_extTy hO hTW (hP ▸ fkR_extTy hf.2 hk)) hv hw h ha hb)
+            (fun hk => extT_of_extTy hO hTW hRT (hP ▸ fkR_extTy hf.2 hk)) hv hw h.1 ha hb)
         (fun _ k k' v w v' w' a b a' b' m hf hf' hc hv hw h ha hb => by
           have hf := Bool.and_eq_true_iff.mp hf
           exact extN_kind hO hTW hEC (hE hf.1) (hX hf.1) (fkR_kind hf.2)
-            (fkR_kind (Bool.and_eq_true_iff.mp hf').2) hc hv hw h ha hb)
+            (fkR_kind (Bool.and_eq_true_iff.mp hf').2) hc hv hw h.1 ha hb)
         (fun _ _ _ h => (relK_code_closure (relO_fn h rfl)).2)
         (fun _ _ h => by cases h)
         (fun c E ⟨vs, hE1, ⟨B1, hE2⟩, _, ht⟩ a a' ha hh => by

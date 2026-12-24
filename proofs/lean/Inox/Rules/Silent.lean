@@ -1,7 +1,9 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
+public import Inox.Uniq
 public import Inox.Rules.Kinds
+import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -11,7 +13,6 @@ import all Cpc.SmtValueOrder
 import all Logos.Parser.Core
 import all Logos.Parser.Datatypes
 import all Logos.Sexp
-import all Inox.Semantics
 
 @[expose] public section
 
@@ -20,10 +21,15 @@ import all Inox.Semantics
 # The symbols that the query doesn't constrain
 
 The solver also declares functions of its own that neither the query nor the program has, such as
-`fails`, that says where the application of a function value fails, in `(= fails!2 (fails!3 f x))`.
-Nothing that the model of a solution is to satisfy mentions them, so the intended model can give them
-any value. It reads each of those with a Boolean result as false everywhere (`Silent`), so that their
-applications are false in the clauses of the steps and in the facts (`silentClauses`).
+`fails`, that says where the application of a function value fails, in `(= fails!2 (fails!3 f x))`,
+and Boolean constants that no step defines, such as the failure literal of a call that the unrolling
+never reaches, in `(= fails!2 (and b!5 fails!3))`, where the call of `fails!3` is in the body of the
+last unfolding of a recursive function. Nothing that the model of a solution is to satisfy mentions
+them, so the intended model can give them any value. It reads each of those with a Boolean result as
+false everywhere (`Silent`), so that their applications, and the constants, are false in the clauses
+of the steps and in the facts (`silentClauses`). For the failure literal of a call this is its
+meaning where the call is reached: the start of the unfolding whose body has the call means that the
+unfolded call gives a value, and so does each call that its body reaches.
 -/
 
 namespace Inox.Rules
@@ -46,10 +52,14 @@ def silentOk (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (r : TermStep
   Γ.all (fun q => !decide (nm q.1 = p.1 ∧ trT D q.2 = p.2)) &&
   r.fresh.all fun st => !decide (__eo_to_smt st.const = .UConst p.1 p.2)
 
-/-- The applications of Boolean functions in the clauses of the steps and in the facts of `r`, each with
-the symbol that it applies. -/
+/-- The applications of `t` and its constants. -/
+def appsAndConsts (t : SmtTerm) : List SmtTerm :=
+  appTerms t ++ (subterms t).filter fun | .UConst _ _ => true | _ => false
+
+/-- The applications of Boolean functions and the Boolean constants in the clauses of the steps and in
+the facts of `r`, each with the symbol that it applies or is. -/
 def boolApps (r : TermSteps) : List ((native_String × SmtType) × SmtTerm) :=
-  (((extend r.base r.fresh ++ r.facts).map __eo_to_smt).flatMap appTerms).filterMap fun c =>
+  (((extend r.base r.fresh ++ r.facts).map __eo_to_smt).flatMap appsAndConsts).filterMap fun c =>
     match smtHead c with
     | .UConst s T => if boolFn T && decide (__smtx_typeof c = .Bool) then some ((s, T), c) else none
     | _ => none
@@ -63,7 +73,7 @@ def silents (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (r : TermSteps
 def silentClauses (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (r : TermSteps) :
     List SmtTerm :=
   let Q := silents D S Γ r
-  (((boolApps r).filter fun q => Q.contains q.1).map fun q => SmtTerm.not q.2).eraseDups
+  (((boolApps r).filter fun q => Q.contains q.1).map fun q => SmtTerm.not q.2).uniqT
 
 /-- The symbols of `Q` have the default values of their sorts: functions that are false everywhere. -/
 def Silent (Q : List (native_String × SmtType)) (M : SmtModel) : Prop :=
@@ -180,17 +190,18 @@ theorem agrees_setConst {Γ : List (Id × Ty)} {env : Env} {M : SmtModel} {s : n
 /-- A model of the base clauses where the calls and the variables agree gives one that also reads the
 symbols of `Q` as `Silent` says, where `silentOk` accepts them. -/
 theorem exists_silent {Γ : List (Id × Ty)} {env : Env} {r : TermSteps} {M : SmtModel}
-    (hA : Agrees G O P D S Γ env M) (hsat : Satisfies M r.base) :
+    (hA : Agrees G O P D S Γ env M) (hsat : Satisfies M r.base) {Kp : SmtModel → Prop}
+    (hKp : ∀ s T, (∀ s' ∈ S, ¬(nm s'.name = s ∧ (s'.toDef D).ty = T)) → Keeps Kp s T) (hK : Kp M) :
     ∀ {Q : List (native_String × SmtType)}, (∀ p ∈ Q, silentOk D S Γ r p = true) →
-      ∃ M', Agrees G O P D S Γ env M' ∧ Satisfies M' r.base ∧ Silent Q M'
-  | [], _ => ⟨M, hA, hsat, fun _ h => absurd h List.not_mem_nil⟩
+      ∃ M', Agrees G O P D S Γ env M' ∧ Satisfies M' r.base ∧ Silent Q M' ∧ Kp M'
+  | [], _ => ⟨M, hA, hsat, fun _ h => absurd h List.not_mem_nil, hK⟩
   | p :: Q, hQ => by
-    obtain ⟨M', hA', hsat', hq⟩ := exists_silent hA hsat fun q h => hQ q (List.mem_cons_of_mem _ h)
+    obtain ⟨M', hA', hsat', hq, hK'⟩ := exists_silent hA hsat hKp hK fun q h => hQ q (List.mem_cons_of_mem _ h)
     have hok := hQ p List.mem_cons_self
     simp only [silentOk, Bool.and_eq_true, List.all_eq_true, Bool.not_eq_true',
       decide_eq_false_iff_not, decide_eq_true_eq] at hok
     obtain ⟨⟨⟨⟨⟨hb, hun⟩, hbase⟩, hS⟩, hΓ⟩, -⟩ := hok
-    refine ⟨setConst p.1 p.2 M' (__smtx_type_default p.2), agrees_setConst hS hΓ _ hA', ?_, ?_⟩
+    refine ⟨setConst p.1 p.2 M' (__smtx_type_default p.2), agrees_setConst hS hΓ _ hA', ?_, ?_, hKp _ _ hS M' _ hK'⟩
     · simpa using satisfies_setConst hsat' hun hbase (typeof_default_boolFn hb)
         (canonical_default_boolFn _ hb) (new := []) (fun _ h => absurd h List.not_mem_nil)
     · intro q hmem

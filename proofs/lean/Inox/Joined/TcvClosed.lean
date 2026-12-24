@@ -81,7 +81,7 @@ theorem tcvl_of_sigmaTyped_cl {A : Ask} {tys : List TypeBinding} {B0 : Ty} :
     rw [Intended.resolveP] at hq ⊢
     simp only [erase_params, append_types, List.mem_cons, forall_eq_or_imp] at hq
     exact .cons (ih v List.mem_cons_self env t he hq.1 h.1)
-      (tcvl_of_sigmaTyped_cl (by rw [env_types_bind, he]) h.2 hq.2
+      (tcvl_of_sigmaTyped_cl (by cases env; simpa [env_bind, env_types] using he) h.2 hq.2
         fun a ha => ih a (List.mem_cons_of_mem _ ha))
   | _, [], [], _, h, _, _ | _, _ :: _ :: _, [], _, h, _, _
   | _, [], .Param _ _ :: _, _, h, _, _ => by simp [Lowered.SigmaTyped] at h
@@ -101,7 +101,7 @@ theorem tcvl_of_paramsTyped_cl {A : Ask} {tenv : List TypeBinding} {σ : List (I
     simp only [param_types, List.map_cons, erase_all]
     have := ih v List.mem_cons_self env t he (by rw [tyAgree_erase hag t]; exact hq.1) h.1
     rw [tyAgree_erase hag t] at this
-    exact .cons this (tcvl_of_paramsTyped_cl hag (by rw [env_types_bind, he]) h.2 hq.2
+    exact .cons this (tcvl_of_paramsTyped_cl hag (by cases env; simpa [env_bind, env_types] using he) h.2 hq.2
       fun a ha => ih a (List.mem_cons_of_mem _ ha))
   | _, [], _ :: _, _, h, _, _ | _, _ :: _, [], _, h, _, _ => by simp [Lowered.ParamsTyped] at h
 
@@ -173,7 +173,7 @@ theorem tcv_of_has_type_cl (hQ : TyClosed P Q) :
     have hu := hQ.set _ hT
     exact .set (hA := ⟨fuel, hd⟩) (tcve_iff.mpr fun x hx => IH x
       (by have := List.sizeOf_lt_of_mem hx; simp; omega) env u hu (hxs x hx))
-      (storedOk_iff.mpr ⟨by rw [erase_erase]; exact hb, prims_distinct_of_distinct_values hO hd⟩)
+      (storedOk_iff.mpr ⟨by rw [erase_erase]; exact hb, Inox.prims_distinct_of_values hO.toSoundRest hd⟩)
   | BagType u =>
     obtain ⟨b, xs, rfl, hb, hxs, fuel, hd⟩ := (has_type_bag hO hTW).mp h
     rw [hR] at hb
@@ -197,7 +197,7 @@ theorem tcv_of_has_type_cl (hQ : TyClosed P Q) :
       IH c (by have := List.sizeOf_lt_of_mem hx; simp at this ⊢; omega) env w hw
         (hxs a c hx).2⟩)
       (IH d (by simp) env w hw hd)
-      ⟨storedOk_iff.mpr ⟨by rw [erase_erase]; exact hk, prims_distinct_of_distinct_values hO hdv⟩,
+      ⟨storedOk_iff.mpr ⟨by rw [erase_erase]; exact hk, Inox.prims_distinct_of_values hO.toSoundRest hdv⟩,
         by rw [erase_erase]; exact hvt⟩
   | RefinementType y u p =>
     have h' := ((has_type_ref hO hTW).mp h).1

@@ -2,6 +2,8 @@
 module
 
 public import Inox.Bridge.Agreement
+import all Inox.FEval
+import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -10,8 +12,6 @@ import all Cpc.SmtValueOrder
 import all Logos.Parser.Core
 import all Logos.Parser.Datatypes
 import all Logos.Sexp
-import all Inox.Semantics
-import all Inox.FEval
 
 @[expose] public section
 
@@ -78,127 +78,9 @@ section
 variable {G : Graph} {O : Oracle} {P : Program}
 
 /-- The facts `Φ` hold: each of the expressions evaluates to the Boolean with it. -/
-def FactsHold (G : Graph) (O : Oracle) (P : Program) (n : Int) (env : Env) (Φ : List (Expr × Bool)) :
+abbrev FactsHold (G : Graph) (O : Oracle) (P : Program) (n : Int) (env : Env) (Φ : List (Expr × Bool)) :
     Prop :=
-  ∀ p ∈ Φ, feval G O P n env p.1 = .Ok (.BoolV p.2)
-
-theorem FactsHold.append {n : Int} {env : Env} {Φ Ψ : List (Expr × Bool)}
-    (h1 : FactsHold G O P n env Φ) (h2 : FactsHold G O P n env Ψ) : FactsHold G O P n env (Φ ++ Ψ) :=
-  fun p hp => (List.mem_append.mp hp).elim (h1 p) (h2 p)
-
-theorem bool_val {n : Int} {env : Env} {e : Expr} {b : Bool}
-    (h : feval_bool G O P n env e = .Ok b) : feval G O P n env e = .Ok (.BoolV b) := by
-  rw [Semantics.feval_boolA] at h
-  split at h
-  · rename_i v hv
-    split at h
-    · cases h; exact hv
-    · cases h
-  · cases h
-  · cases h
-
-theorem and_ops {n : Int} {env : Env} : ∀ {es : List Expr},
-    feval_and G O P n env es = .Ok (.BoolV true) → ∀ e ∈ es, feval G O P n env e = .Ok (.BoolV true)
-  | [], _, _, he => by cases he
-  | a :: es, h, e, he => by
-    rw [Semantics.feval_andA] at h
-    split at h
-    · rename_i b hb
-      split at h
-      · rename_i hbt
-        subst hbt
-        rcases List.mem_cons.mp he with rfl | he
-        · exact bool_val hb
-        · exact and_ops h e he
-      · simp at h
-    · cases h
-    · cases h
-
-theorem or_ops {n : Int} {env : Env} : ∀ {es : List Expr},
-    feval_or G O P n env es = .Ok (.BoolV false) → ∀ e ∈ es, feval G O P n env e = .Ok (.BoolV false)
-  | [], _, _, he => by cases he
-  | a :: es, h, e, he => by
-    rw [Semantics.feval_orA] at h
-    split at h
-    · rename_i b hb
-      split at h
-      · simp at h
-      · rename_i hbt
-        have hbf : b = false := by simpa using hbt
-        subst hbf
-        rcases List.mem_cons.mp he with rfl | he
-        · exact bool_val hb
-        · exact or_ops h e he
-    · cases h
-    · cases h
-
-theorem holds_one {n : Int} {env : Env} {e : Expr} {b : Bool}
-    (h : feval G O P n env e = .Ok (.BoolV b)) : FactsHold G O P n env [(e, b)] :=
-  fun p hp => by rw [List.mem_singleton.mp hp]; exact h
-
-mutual
-/-- What the value of a Boolean says holds. -/
-theorem facts_hold {n : Int} {env : Env} (e : Expr) (b : Bool)
-    (h : feval G O P n env e = .Ok (.BoolV b)) : FactsHold G O P n env (boolFacts e b) := by
-  cases e with
-  | Not a =>
-    rw [boolFacts]
-    refine (holds_one h).append (Ψ := boolFacts a !b) ?_
-    rw [fevalA] at h
-    split at h
-    · rename_i c hc
-      have hcb : (!c) = b := by simpa using h
-      have hbc : (!b) = c := by rw [← hcb, Bool.not_not]
-      exact facts_hold a (!b) (by rw [hbc]; exact bool_val hc)
-    · cases h
-    · cases h
-  | And es =>
-    cases b with
-    | false => rw [boolFacts]; exacts [holds_one h, nofun, nofun, nofun, nofun]
-    | true =>
-      rw [fevalA] at h
-      rw [boolFacts]
-      exact factsL_hold es true (and_ops h)
-  | Or es =>
-    cases b with
-    | true => rw [boolFacts]; exacts [holds_one h, nofun, nofun, nofun, nofun]
-    | false =>
-      rw [fevalA] at h
-      rw [boolFacts]
-      exact factsL_hold es false (or_ops h)
-  | Implies x y =>
-    cases b with
-    | true => rw [boolFacts]; exacts [holds_one h, nofun, nofun, nofun, nofun]
-    | false =>
-      rw [fevalA] at h
-      rw [boolFacts]
-      split at h
-      · rename_i c hc
-        split at h
-        · rename_i hct
-          subst hct
-          split at h
-          · rename_i d hd
-            have hdf : d = false := by simpa using h
-            subst hdf
-            exact (facts_hold x true (bool_val hc)).append (facts_hold y false (bool_val hd))
-          · cases h
-          · cases h
-        · simp at h
-      · cases h
-      · cases h
-  | _ => simp only [boolFacts]; exact holds_one h
-termination_by sizeOf e
-
-theorem factsL_hold {n : Int} {env : Env} (es : List Expr) (b : Bool)
-    (h : ∀ e ∈ es, feval G O P n env e = .Ok (.BoolV b)) : FactsHold G O P n env (boolFactsL es b) := by
-  cases es with
-  | nil => intro p hp; simp [boolFactsL] at hp
-  | cons e es =>
-    rw [boolFactsL]
-    exact (facts_hold e b (h e (.head _))).append (factsL_hold es b fun x hx => h x (.tail _ hx))
-termination_by sizeOf es
-end
+  FactsHoldA (asmC G O P) G O P n env Φ
 
 theorem list_ns {n : Int} {env : Env} :
     ∀ {es : List Expr}, (∀ e ∈ es, feval G O P n env e ≠ .Stuck) →
@@ -691,7 +573,7 @@ macro "ns_sets " hs0:ident hu:ident ihs:ident ihu:ident t:term : tactic => `(tac
   · cases hst))
 
 set_option maxHeartbeats 1000000 in
-theorem noStuckP {S : List Sig} (hO : O.Sound) (hty : Inox.Extend.LogosTyping) (hS : SigOk D S)
+theorem noStuckP [G.Reads] {S : List Sig} (hO : O.Sound) (hty : Inox.Extend.LogosTyping) (hS : SigOk D S)
     (hPD : ProgData D P) {n : Int} (hct : CallTy G O P D S n)
     {Γ : List (Id × Ty)} {e : Expr} {T : Ty} (h : HasTy D S Γ e T) :
     ∀ {E : Risks} {Φ}, safeE D S E Φ Γ e = true → NSP G O P D S n E Φ Γ e := by
@@ -1215,7 +1097,7 @@ theorem noStuckP {S : List Sig} (hO : O.Sound) (hty : Inox.Extend.LogosTyping) (
       | Program fns cs ss is eq _ =>
       obtain ⟨⟨ps, hlc, hps⟩, _⟩ := hPD.1 _ d' i' _ hc'
       obtain ⟨v, hv⟩ := select_field_at hj (by simpa using hvs.length_eq)
-      simp only [hlc] at hst
+      simp only [hlc, Graph.Reads.sel] at hst
       rw [select_field_params hps, hv] at hst
       cases hst
     · exact iha hs.1 env hE hB hK hΦ ‹_›
@@ -1223,7 +1105,7 @@ theorem noStuckP {S : List Sig} (hO : O.Sound) (hty : Inox.Extend.LogosTyping) (
   | _ => intro E Φ hs; simp [safeE] at hs
 
 /-- An expression that `safeB` accepts doesn't get stuck. -/
-theorem noStuck {S : List Sig} (hO : O.Sound) (hty : Inox.Extend.LogosTyping) (hS : SigOk D S)
+theorem noStuck [G.Reads] {S : List Sig} (hO : O.Sound) (hty : Inox.Extend.LogosTyping) (hS : SigOk D S)
     (hPD : ProgData D P) {n : Int} (hct : CallTy G O P D S n) {Γ : List (Id × Ty)} {e : Expr}
     {T : Ty} (h : HasTy D S Γ e T) (hs : safeB D S Γ e = true) : NS G O P D n Γ e :=
   fun env hE hB => noStuckP hO hty hS hPD hct h hs env hE hB risksOk_none fun _ hp => by cases hp

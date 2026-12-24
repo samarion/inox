@@ -567,7 +567,8 @@ theorem result_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hR : O.Respec
   obtain ⟨ws', hw, hwe⟩ := relE_tuple hr.1
   rw [← apply_with_answer'] at e
   obtain ⟨m, r, e1⟩ := apply_backE hB hSo hF htot hR hg hge hw hwe hT.consistentC (.inl hA) e
-  obtain ⟨m', x', x2, hx, hxe, e2⟩ := apply_fwdE hB hSo hF htot hR hFt hg hge hw hwe hT.consistentC e1
+  obtain ⟨m', x', x2, hx, hxe, e2⟩ := apply_fwdE hB hSo hF htot hR
+    (fun ha => by rw [hA] at ha; cases ha) hFt hg hge hw hwe hT.consistentC e1
   have e3 := e2 (max m' n) (Int.le_max_left _ _)
   have e4 := (Inox.BridgeWith.apply_mono_all hO (Int.le_max_right m' n) _ _).ok e
   rw [e3] at e4

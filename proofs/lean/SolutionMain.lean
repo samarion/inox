@@ -4,6 +4,7 @@ module
 public import Inox.Census
 public import Inox.Certify.Sound
 public import Inox.Certify.Once
+import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -12,7 +13,6 @@ import all Cpc.SmtValueOrder
 import all Logos.Parser.Core
 import all Logos.Parser.Datatypes
 import all Logos.Sexp
-import all Inox.Semantics
 
 @[expose] public section
 
@@ -29,6 +29,9 @@ model of its steps isn't shown to exist, or some of its facts aren't covered. It
 the readings of the script and of the input that `certify` makes, and reports the one that goes the
 furthest, or that leaves the fewest facts. With `--remaining` it prints the clauses of these facts,
 and with `--links` where the lowering of the input to the query stops (`census`).
+
+With `--total` it goes by `Inox.Certify.certifyTotal` (`Inox.Certify.certifyTotal_sound`), whose
+classes of function values are of those with the same results, in inputs where functions are total.
 
 It is an executable of the verification package, since these checks are defined over the
 semantics of Inox: `lake build inox-solution` in `proofs/lean/verification`.
@@ -75,7 +78,7 @@ def whySource (r : TermSteps) : String :=
   else
     let al := appIds r
     let qs := r.query.map fun s => back r.tuples al (__eo_to_smt s)
-    match qs.find? fun q => (inferQ D S Γ q).isNone with
+    match qs.find? fun q => (inferQ D S Γ q).isNone && !pinfer D S true Γ q with
     | some q => s!"an expression of its query is not typed: {ppE 12 q}"
     | none => "its base clauses are not the translations of expressions of the fragment"
 
@@ -101,14 +104,14 @@ def Report.best : List Report → Option Report
 def firstFailing (checks : List (String × (Unit → Bool))) : Option String :=
   (checks.find? fun (_, b) => !b ()).map (·.1)
 
-/-- The facts of `r` that `cov` doesn't cover and that don't follow from the clauses `X` and the facts
+/-- The facts of `r` that `cov` and `last` don't cover and that don't follow from the clauses `X` and the facts
 before them (`follows`), with their kinds, the tags of their clauses and these clauses. The facts
 after them may follow from them, so that these are the ones to cover. -/
-def factsLeft (r : TermSteps) (X : List Smtm.SmtTerm) (cov : Eo.Term → Bool) :
+def factsLeft (r : TermSteps) (X : List Smtm.SmtTerm) (cov last : Eo.Term → Bool) :
     List (String × Logos.Sexp) :=
   let tags := r.tags ++ List.replicate (r.facts.length - r.tags.length) none
   let (_, left) := (r.facts.zip (r.kinds.zip tags)).foldl (fun (c, left) (t, (k, clause), tag) =>
-      let ok := cov t || follows r true (Thunk.mk fun _ => c) t
+      let ok := cov t || follows r true (Thunk.mk fun _ => c) t || last t
       let kind := match tag with
         | some (x, role) => s!"{k} ({x} {role})"
         | none => k
@@ -117,7 +120,7 @@ def factsLeft (r : TermSteps) (X : List Smtm.SmtTerm) (cov : Eo.Term → Bool) :
   left.reverse
 
 /-- What fails of `rulesCheck R r L`, where the input `R` is linked with the query of `r`. -/
-def diagnoseRules (R : Inox.Joined.InputRead) (r : TermSteps) (L : Inox.Joined.Link)
+def diagnoseRules [Inox.Joined.ByResults] (R : Inox.Joined.InputRead) (r : TermSteps) (L : Inox.Joined.Link)
     (remaining : Bool) : Report :=
   let clash := r.fresh.filter fun st =>
     !apart (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
@@ -139,53 +142,68 @@ def diagnoseRules (R : Inox.Joined.InputRead) (r : TermSteps) (L : Inox.Joined.L
         (if remaining then "".intercalate (left.map fun (k, clause) => s!"\n  {k}: {text clause}") else "") }
 
 /-- What fails of the arm of the input `R` with the steps `r` (`linkedWhy`). -/
-def diagnoseLinked (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (remaining : Bool)
+def diagnoseLinked [Inox.Joined.ByResults] (n : Nat) (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (remaining : Bool)
     (R : Inox.Joined.InputRead) : Option Report :=
   let L0 := Inox.Joined.Link.choose certificate checked R r
   let ps := Inox.Joined.chooseParts R r L0
   let R := R.addParts ps
-  let L0 := L0.addParts ps
+  let L0 := { L0.addParts ps with outer := n }
   let ws := Inox.Joined.witDiffs R r L0
   let R := R.addVarsL ws
   let L := L0.addWits ws
+  let r0 := r
+  let r := markSafe R r L
+  if !sourceCheck r then some { stage := 1, why := s!"outside the fragment: {whySource r}" } else
   (match firstFailing [
       ("the bodies of functions with lambdas don't type check generically", fun _ =>
         Inox.Joined.genericB R),
       ("the types of its function variables are not read", fun _ => R.funTysOk),
-      ("the query has predicates", fun _ => plainCheck r),
+      ("a predicate quantifies over refined values, or a proposition of the query is not read",
+        fun _ => predsCheckP (Inox.Joined.linkQuants R r L) r),
       ("the input is not linked with the query", fun _ => Inox.Joined.linkCheck R r L),
       ("the refinements of the fields of Logos are not those of the input", fun _ =>
         Inox.Joined.typedCheck R r L),
       ("results of functions applied to function values have refinements", fun _ =>
-        Inox.Joined.fnTCheck R r L)] with
+        Inox.Joined.fnTCheck R r L),
+      ("the relation of results doesn't speak of the types of its function values", fun _ =>
+        Inox.Joined.perLinkOk R L)] with
     | some why => some { stage := 3, why, at? := some (certificate, checked, R, r) }
-    | none => Report.best ((choicesOf R r L).map fun r' => diagnoseRules R r' L remaining))
+    | none => Report.best ((choicesOf R r0 L).map fun r' => diagnoseRules R r' L remaining))
+
+/-- What fails of the arm of the input `R` where variables name some of its lambdas (`namedWhy`). -/
+def diagnoseNamed [Inox.Joined.ByResults] (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (remaining : Bool)
+    (R : Inox.Joined.InputRead) : Option Report :=
+  match Inox.Joined.chooseNamed R (Inox.Joined.Link.choose certificate checked R r) with
+  | [] => none
+  | ds => if Inox.Joined.namedsCheck R ds then
+      diagnoseLinked R.vars.length certificate checked r remaining (R.nameLams ds)
+    else none
 
 /-- What fails of the arms of the terms `t` that Logos reads from the certificate (`termsWhy`). -/
-def diagnoseTerms (certificate : Logos.Sexp) (checked : Checked) (remaining : Bool)
+def diagnoseTerms [Inox.Joined.ByResults] (certificate : Logos.Sexp) (checked : Checked) (remaining : Bool)
     (t : Except String TermSteps) : Report :=
   match t with
   | .error why => { stage := 0, why := s!"on terms: {why}" }
   | .ok r =>
-    if !sourceCheck r then { stage := 1, why := s!"outside the fragment: {whySource r}" } else
     match Inox.Joined.readInputKinds certificate with
     | .error why => { stage := 2, why := s!"the input isn't read: {why}" }
     | .ok (R0, sigsAt, plain) =>
       let encoded := Inox.Joined.encodedInput certificate
       let bags := match Inox.Joined.readInput encoded false false true with
         | .ok Re => if Inox.BagInput.check certificate R0 Re then
-            (diagnoseLinked encoded checked r remaining Re).toList
+            (diagnoseLinked 0 encoded checked r remaining Re).toList
           else []
         | .error _ => []
       let trusts := if r.trusted.isEmpty then "" else
         s!", trusting {r.trusted.length} steps of the proof"
-      match Report.best ((opReadings certificate (inputReadings R0 sigsAt plain)).filterMap
-          (diagnoseLinked certificate checked r remaining) ++ bags) with
+      let Rs := opReadings certificate (inputReadings R0 sigsAt plain)
+      match Report.best ((Rs.filterMap fun R => diagnoseLinked R.vars.length certificate checked r remaining R) ++
+          Rs.filterMap (diagnoseNamed certificate checked r remaining) ++ bags) with
       | some d => { d with why := d.why ++ trusts }
       | none => { stage := 2, why := "the input isn't read" }
 
 /-- What fails of `certify certificate`, of the reading that goes the furthest. -/
-def diagnose (certificate : Logos.Sexp) (acc : Except String (Checked × List Steps))
+def diagnose [Inox.Joined.ByResults] (certificate : Logos.Sexp) (acc : Except String (Checked × List Steps))
     (remaining : Bool) : Report :=
   let refused := match acc with
     | .ok _ => ""
@@ -212,9 +230,10 @@ def diagnose (certificate : Logos.Sexp) (acc : Except String (Checked × List St
 def main (args : List String) : IO UInt32 := do
   let remaining := args.contains "--remaining"
   let links := args.contains "--links"
-  let files := args.filter fun a => a != "--remaining" && a != "--links"
+  let byResults := args.contains "--total"
+  let files := args.filter fun a => a != "--remaining" && a != "--links" && a != "--total"
   if files.isEmpty then
-    IO.eprintln "usage: inox-solution [--remaining] [--links] <file>..."
+    IO.eprintln "usage: inox-solution [--remaining] [--links] [--total] <file>..."
     return 2
   let mut total := 0
   let mut proved := 0
@@ -226,11 +245,12 @@ def main (args : List String) : IO UInt32 := do
       match parsed with
       | .error e => IO.println s!"not shown {file} {n}: the certificate doesn't parse: {e}"
       | .ok certificate =>
-        -- `certifyWhy certificate` (`Inox.Certify.certifyWhy_eq_P`), whose readings of the script
-        -- the report is on
+        -- `certifyWhy certificate` (`Inox.Certify.certifyWhy_eq_P`), or `certifyWhyTotal certificate`
+        -- (`Inox.Certify.certifyWhyTotal_eq_P`), whose readings of the script the report is on
         let certificate := shareTuples certificate
         let acc := acceptTable certificate
-        match inputSolutionWhyW certificate acc with
+        let _ : Inox.Joined.ByResults := ⟨byResults, fullsOf byResults certificate⟩
+        match solutionWhyWithW byResults certificate acc with
         | some why =>
           proved := proved + 1
           IO.println s!"no solution {file} {n}: {why}"
@@ -243,5 +263,6 @@ def main (args : List String) : IO UInt32 := do
               for line in census c checked R r do IO.println s!"  census: {line}"
       (← IO.getStdout).flush
   IO.println (s!"certify holds of {proved} of {total} certificates " ++
-    "(Inox.Certify.certify_sound, certify_sound_sem, certify_sound_intended, certify_sound_intended_sem)")
+    (if byResults then "(Inox.Certify.certifyTotal_sound)" else
+      "(Inox.Certify.certify_sound, certify_sound_sem, certify_sound_intended, certify_sound_intended_sem)"))
   return if proved == total && total > 0 then 0 else 1

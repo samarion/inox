@@ -99,7 +99,7 @@ theorem quantPred_alike (hO : O.Sound) (hT : O.Answered) (hok : C.Ok) (h : cover
 `varOracle`, where the values of the parameters of functions do, and those of the sorts that hold functions; those
 below the size `m0` where those of the sorts of `D` do. -/
 theorem refDetOf_at (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
-    (hTWF : ∀ Q, O.TypingWF Q) (hok : C.Ok)
+    (hTWF : ∀ Q, O.AdmitsAll Q) (hok : C.Ok)
     (h : coverCheck L C R0 Re = true) (hi : Interprets Re.interps (mergeInterps C.plain.sig Re))
     (hc : sigOfCheck C = true) (hU : UnintsAt C R0.program Re.program (elemsAt C))
     (hne : R0.program ≠ Re.program) (htot : R0.total = Re.total) (hsc : varSigCheck C R0.program = true)
@@ -184,7 +184,7 @@ theorem refDetOf_at (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
     have h0 := h
     simp only [coverCheck, Bool.and_eq_true, decide_eq_true_eq] at h0
     exact h0.1.1.1.1.1.1.1.2
-  have same := elems_same hB.toBaseCore (coverCheck_fo_sigOf h).1 (fun i hi => ⟨κOf_fo hel0 i, elemsFo_κOf hel0 i hi⟩)
+  have same := elems_same hB.toBaseCore (coverCheck_fo_sigOf h).1 (fun i hi => ⟨κOf_fo hel0 (.inr hi), elemsFo_κOf hel0 i hi⟩)
   have hap := fun ks k f f' hr => apply_alike_base hB (fun _ _ _ => rfl) hSo hFn hR1 (ftOf_same hs) ht0 (ks := ks) (k := k)
     (f := f) (f' := f') hr
   -- the input admits the functions that check
@@ -194,7 +194,7 @@ theorem refDetOf_at (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
     rw [had1]
     rw [hlS, ← hae] at hv
     unfold admitted
-    simp only [hv, (hTWF R0.program).admits, Bool.or_true, Bool.and_self]
+    simp only [hv, hTWF R0.program _ _, Bool.or_true, Bool.and_self]
   -- the types of functions, with the derivations of their types
   obtain ⟨X, hX⟩ : ∃ X : Ty → Kind → Prop, X = Owns (sigOf C) C.names (TeOf C.elems) (OwnedBoth (varOracle O C R0 Re Ls)
       R0.program Re.program C.names (relAt (varOracle O C R0 Re Ls) C R0 Re) (elemsAt C) (TeOf C.elems))
@@ -457,7 +457,7 @@ theorem refDetOf_at (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
     (fun t k h => ⟨(closedField_sound h.1).2 hO1, (closedField_sound h.1).1.1, h.2⟩) h
   rw [refDetOf] at hrt
   have hrt := refTyOf_sound _ (Nat.lt_succ_self _) hrt
-  exact ⟨henc _ _ _ _ _ _ hrt m hm hm0, fun hDd => refTy_detAt hB hR1 hSo hFn ht0 (ftOf_same hs) hs hk' hkS.keeps hAd henc pos posD pred fnT piT
+  exact ⟨henc _ _ _ _ _ _ hrt m hm hm0, fun hDd => refTy_detAt hB hR1 (eqs_of_notBoth hna) hSo hFn ht0 (ftOf_same hs) hs hk' hkS.keeps hAd henc pos posD pred fnT piT
     (fun A A' i h => by
       obtain ⟨k, h1, h2, h3, h4, h5⟩ := bags A A' i h
       have hra : RefArg (sigOf C) C.names (TeOf C.elems) (InstOf J.all) [] (.BagType A) (.ADTType C.names.wbag [A']) (.bag i) :=
@@ -494,7 +494,7 @@ theorem refDetOf_at (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
 
 /-- **The values of the types of `refDetCheck` correspond in both directions** under `varOracle`. -/
 theorem refDet_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
-    (hTWF : ∀ Q, O.TypingWF Q) (hok : C.Ok)
+    (hTWF : ∀ Q, O.AdmitsAll Q) (hok : C.Ok)
     (h : coverCheck L C R0 Re = true) (hi : Interprets Re.interps (mergeInterps C.plain.sig Re))
     (hc : sigOfCheck C = true) (hU : UnintsAt C R0.program Re.program (elemsAt C))
     (hne : R0.program ≠ Re.program) (htot : R0.total = Re.total) (hsc : varSigCheck C R0.program = true)
@@ -522,7 +522,7 @@ theorem refDet_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
 /-- **The values of the sorts of `D` that `detInstCheck` accepts correspond to their encodings in both directions**
 under `varOracle`, where those of `J` do. -/
 theorem detInstCheck_sound (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
-    (hTWF : ∀ Q, O.TypingWF Q) (hok : C.Ok)
+    (hTWF : ∀ Q, O.AdmitsAll Q) (hok : C.Ok)
     (h : coverCheck L C R0 Re = true) (hi : Interprets Re.interps (mergeInterps C.plain.sig Re))
     (hc : sigOfCheck C = true) (hU : UnintsAt C R0.program Re.program (elemsAt C))
     (hne : R0.program ≠ Re.program) (htot : R0.total = Re.total) (hsc : varSigCheck C R0.program = true)
@@ -576,7 +576,7 @@ theorem detInstCheck_sound (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
 /-- **The values of the sorts of `detInsts` that hold functions correspond to their encodings in both directions**
 under `varOracle`. -/
 theorem detInsts_sound (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
-    (hTWF : ∀ Q, O.TypingWF Q) (hok : C.Ok)
+    (hTWF : ∀ Q, O.AdmitsAll Q) (hok : C.Ok)
     (h : coverCheck L C R0 Re = true) (hi : Interprets Re.interps (mergeInterps C.plain.sig Re))
     (hc : sigOfCheck C = true) (hU : UnintsAt C R0.program Re.program (elemsAt C))
     (hne : R0.program ≠ Re.program) (htot : R0.total = Re.total) (hsc : varSigCheck C R0.program = true)
@@ -597,7 +597,7 @@ theorem detInsts_sound (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
 
 /-- `refDet_of` with the sorts of `detInsts`. -/
 theorem refDetCheck_sound (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
-    (hTWF : ∀ Q, O.TypingWF Q) (hok : C.Ok)
+    (hTWF : ∀ Q, O.AdmitsAll Q) (hok : C.Ok)
     (h : coverCheck L C R0 Re = true) (hi : Interprets Re.interps (mergeInterps C.plain.sig Re))
     (hc : sigOfCheck C = true) (hU : UnintsAt C R0.program Re.program (elemsAt C))
     (hne : R0.program ≠ Re.program) (htot : R0.total = Re.total) (hsc : varSigCheck C R0.program = true)
@@ -633,7 +633,7 @@ theorem TypedFwd.of_refDet {O : Oracle} {Ps P : Program} {N : Names} {R : Nat �
     exact ⟨v, (eS vars v).trans ht, w', hr, q, .inr (Inox.Rules.fRespects_noGraph_answered hO hR hT)⟩
 
 /-- The functions that quantifiers range over correspond under `varOracle`. -/
-theorem oneWay_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF : ∀ Q, O.TypingWF Q) (hok : C.Ok)
+theorem oneWay_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF : ∀ Q, O.AdmitsAll Q) (hok : C.Ok)
     (h : coverCheck L C R0 Re = true) (hi : Interprets Re.interps (mergeInterps C.plain.sig Re))
     (hc : sigOfCheck C = true) (hU : UnintsAt C R0.program Re.program (elemsAt C)) (hne : R0.program ≠ Re.program)
     (htot : R0.total = Re.total) (hfw : fnsWayCheck C R0 Re = true) (hsc : varSigCheck C R0.program = true) {n : Nat}

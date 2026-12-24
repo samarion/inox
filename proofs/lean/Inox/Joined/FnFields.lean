@@ -4,6 +4,7 @@ module
 public import Inox.Joined.LowTyped
 public import Inox.Joined.InvLow
 public import Inox.Joined.HasTypeTcv
+import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -12,7 +13,6 @@ import all Cpc.SmtValueOrder
 import all Logos.Parser.Core
 import all Logos.Parser.Datatypes
 import all Logos.Sexp
-import all Inox.Semantics
 
 @[expose] public section
 

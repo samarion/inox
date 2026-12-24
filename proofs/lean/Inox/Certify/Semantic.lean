@@ -3,6 +3,7 @@ module
 
 public import Inox.Certify.Sound
 public import Inox.Bridge.Complete
+import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -11,10 +12,8 @@ import all Cpc.SmtValueOrder
 import all Logos.Parser.Core
 import all Logos.Parser.Datatypes
 import all Logos.Sexp
-import all Inox.Semantics
 
 @[expose] public section
-
 
 /-!
 # The certificate theorem, for the solutions of the semantics
@@ -68,31 +67,37 @@ theorem inputSolution_of_semantic {O : Oracle} (hT : O.Answered)
 program of its input, no values of its variables, of their types, make its constraints hold in
 the semantics, whatever the interpretations of its uninterpreted functions, of their types. -/
 theorem certify_sound_semantic {O : Oracle} (sound : LogosSound) (hty : Inox.Extend.LogosTyping)
-    (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.Respects) (hTW : ∀ P, O.TypingWF P)
-    (hLL : ∀ P, LamsListed O P (genSig P))
+    (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.Respects) (hTA : O.Answered)
+    (hAA : ∀ P, O.AdmitsAll P) (hLL : ∀ P, LamsListed O P (genSig P))
     {certificate : Logos.Sexp} (h : certify certificate = true) {R : InputRead}
     (hR : readInput certificate = .ok R) :
-    ∀ (is : List Interpretation), InputRead.InterpsTyped O { R with interps := is } →
+    ∀ (is : List Interpretation), InputRead.InterpsOfTypes O { R with interps := is } →
+      InputRead.QuotientsAssumed O { R with interps := is } →
       InterpsFit { R with interps := is } →
       HoldsComplete O { R with interps := is }.program →
-      ∀ vs, ¬ SemanticSolution O { R with interps := is } vs :=
-  fun is hit hfit hC vs hs =>
-    certify_sound sound hty hO hEC hRsp hTW hLL h hR is hit hfit vs
-      (inputSolution_of_semantic (hTW R.program).toAnswered hC hs)
+      ∀ vs, InputRead.CongruentValues O { R with interps := is } vs →
+        InputRead.CallsChecked O { R with interps := is } vs →
+        ¬ SemanticSolution O { R with interps := is } vs :=
+  fun is hit hA hfit hC vs hv hc hs =>
+    certify_sound sound hty hO hEC hRsp hTA hAA hLL h hR is hit hA hfit vs hv hc
+      (inputSolution_of_semantic hTA hC hs)
 
 /-- Where `certify` holds of a certificate, no values of the variables of its input, of their
 types, make its constraints hold in the semantics, whatever the interpretations of its
 uninterpreted functions, of their types: the evaluator of the proofs is complete for every
 program (`Complete.holdsComplete`). -/
 theorem certify_sound_semantic_all {O : Oracle} (sound : LogosSound) (hty : Inox.Extend.LogosTyping)
-    (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.Respects) (hTW : ∀ P, O.TypingWF P)
-    (hLL : ∀ P, LamsListed O P (genSig P))
+    (hO : O.Sound) (hEC : O.ExtCoherent) (hRsp : O.Respects) (hTA : O.Answered)
+    (hAA : ∀ P, O.AdmitsAll P) (hLL : ∀ P, LamsListed O P (genSig P))
     {certificate : Logos.Sexp} (h : certify certificate = true) {R : InputRead}
     (hR : readInput certificate = .ok R) :
-    ∀ (is : List Interpretation), InputRead.InterpsTyped O { R with interps := is } →
+    ∀ (is : List Interpretation), InputRead.InterpsOfTypes O { R with interps := is } →
+      InputRead.QuotientsAssumed O { R with interps := is } →
       InterpsFit { R with interps := is } →
-      ∀ vs, ¬ SemanticSolution O { R with interps := is } vs :=
-  fun is hit hfit => certify_sound_semantic sound hty hO hEC hRsp hTW hLL h hR is hit hfit
-    (holdsComplete hO hRsp (hTW R.program) _)
+      ∀ vs, InputRead.CongruentValues O { R with interps := is } vs →
+        InputRead.CallsChecked O { R with interps := is } vs →
+        ¬ SemanticSolution O { R with interps := is } vs :=
+  fun is hit hA hfit => certify_sound_semantic sound hty hO hEC hRsp hTA hAA hLL h hR is hit hA hfit
+    (holdsComplete hO hRsp ((hAA R.program).typingWF hTA) _)
 
 end Inox.Certify

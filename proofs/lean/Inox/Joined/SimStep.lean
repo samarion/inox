@@ -2,6 +2,7 @@
 module
 
 public import Inox.Joined.SimView
+import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -10,7 +11,6 @@ import all Cpc.SmtValueOrder
 import all Logos.Parser.Core
 import all Logos.Parser.Datatypes
 import all Logos.Sexp
-import all Inox.Semantics
 
 @[expose] public section
 
@@ -402,7 +402,7 @@ omit hO in
 theorem sim_lambda (W : Two O P S GT σ Γ tys vs vs') {ps : List Param} {b b' : Expr} {T : Ty}
     (ht : tcE (pCs P) (pSs P) GT σ Γ (.Lambda ps b') = some T) (hB : CtxBound Γ vs' (.Lambda ps b'))
     {Fs : List Fact}
-    (hX : b = b' ∨ Bnd Γ vs' ∧ PathH O P Fs (.Env tys vs') ∧
+    (hX : b = b' ∨ (σ = [] → tys = []) ∧ Bnd Γ vs' ∧ PathH O P Fs (.Env tys vs') ∧
       XR O P S GT σ ((param_ids ps).zip (lamTys σ ps) ++ Γ) (Fs.filterMap (dropPath (param_ids ps))) b b') :
     Run O P S n tys vs vs' (.Lambda ps b) (.Lambda ps b') := by
   unfold Run
@@ -542,7 +542,8 @@ theorem sim_refl : ∀ (k : Nat) {e : Expr}, sizeOf e < k → ∀ {Γ : List (Id
 
 /-- The term after a step at any position of it, run in an environment of related values, follows
 the term before the step. -/
-theorem sim_step {Γ : List (Id × Ty)} {Fs : List Fact} {e e' : Expr} (h : XR O P S GT σ Γ Fs e e') :
+theorem sim_step (h0 : σ = [] → tys = []) {Γ : List (Id × Ty)} {Fs : List Fact} {e e' : Expr}
+    (h : XR O P S GT σ Γ Fs e e') :
     ∀ {vs vs' : List Binding}, Two O P S GT σ Γ tys vs vs' → Bnd Γ vs' → PathH O P Fs (.Env tys vs') →
     (isError e' = true ∨ ∃ T, tcE (pCs P) (pSs P) GT σ Γ e' = some T) → Run O P S n tys vs vs' e e' := by
   have boolT : ∀ {Γ : List (Id × Ty)} {c : Expr}, isTy .BooleanType (tcE (pCs P) (pSs P) GT σ Γ c) = true →
@@ -586,7 +587,7 @@ theorem sim_step {Γ : List (Id × Ty)} {Fs : List Fact} {e e' : Expr} (h : XR O
     rename_i Γ Fs e e'
     intro vs vs' W hb hP _
     obtain ⟨⟨T, ht⟩, hr⟩ := h
-    obtain ⟨h1, h2⟩ := hr tys vs' W.tys hb W.val hP
+    obtain ⟨h1, h2⟩ := hr tys vs' W.tys h0 hb W.val hP
     have hs := self W hb (.inr ⟨T, ht⟩)
     constructor
     · intro x hx
@@ -633,7 +634,7 @@ theorem sim_step {Γ : List (Id × Ty)} {Fs : List Fact} {e e' : Expr} (h : XR O
     intro vs vs' W hb hP ht
     obtain he | ⟨T, ht⟩ := ht
     · simp [isError] at he
-    exact sim_lambda W ht (bnd_bound hb _) (.inr ⟨hb, hP, h⟩)
+    exact sim_lambda W ht (bnd_bound hb _) (.inr ⟨h0, hb, hP, h⟩)
   | ifC _ ih =>
     intro vs vs' W hb hP ht
     obtain he | ⟨T, ht⟩ := ht
@@ -725,9 +726,9 @@ omit hO in
 theorem simH_of (hO : EvalOk O P) : ∀ (k : Nat) (n : Int), n.toNat ≤ k → SimH O P S n := by
   have step : ∀ n : Int, (0 < n → SimH O P S (n - 1)) → SimH O P S n := by
     intro n H GT σ Γ tys vs vs' W e e' T ht hB hs
-    rcases hs with rfl | ⟨Fs, hb, hP, hx⟩
+    rcases hs with rfl | ⟨Fs, h0, hb, hP, hx⟩
     · exact sim_refl hO H _ (Nat.lt_succ_self _) W ht hB
-    · exact sim_step hO H hx W hb hP (.inr ⟨T, ht⟩)
+    · exact sim_step hO H h0 hx W hb hP (.inr ⟨T, ht⟩)
   intro k
   induction k with
   | zero => exact fun n hn => step n fun h => absurd h (by omega)
@@ -736,11 +737,11 @@ theorem simH_of (hO : EvalOk O P) : ∀ (k : Nat) (n : Int), n.toNat ≤ k → S
 /-- The term after a step has the values of the term before it up to closures whose bodies differ by
 steps, and, given `S`, it gets stuck where the term before does. -/
 theorem run_step {Γ : List (Id × Ty)} {Fs : List Fact} {e e' : Expr} (hx : XR O P S GT σ Γ Fs e e')
-    (hGT : GTOk P GT) (hσ : TyAgree σ tys) (hb : Bnd Γ vs) (hV : CtxW O P Γ vs)
+    (hGT : GTOk P GT) (hσ : TyAgree σ tys) (h0 : σ = [] → tys = []) (hb : Bnd Γ vs) (hV : CtxW O P Γ vs)
     (hP : PathH O P Fs (.Env tys vs)) {T : Ty} (ht : tcE (pCs P) (pSs P) GT σ Γ e' = some T) (n : Int) :
     Run O P S n tys vs vs e e' :=
   simH_of hO _ n (Nat.le_refl _) GT σ Γ tys vs vs ⟨hGT, hσ, hV, .refl vs⟩ e e' T ht (bnd_bound hb _)
-    (.inr ⟨Fs, hb, hP, hx⟩)
+    (.inr ⟨Fs, h0, hb, hP, hx⟩)
 
 omit hO in
 theorem split_at {es : List Expr} {i : Nat} {t : Expr} (h : es[i]? = some t) (a : Expr) :

@@ -2,6 +2,7 @@
 module
 
 public import Inox.Joined.OpenTyping
+import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -10,10 +11,8 @@ import all Cpc.SmtValueOrder
 import all Logos.Parser.Core
 import all Logos.Parser.Datatypes
 import all Logos.Sexp
-import all Inox.Semantics
 
 @[expose] public section
-
 
 /-!
 # Contracts in the parameters of functions only
@@ -81,7 +80,8 @@ variable (hO : O.Sound) (hTW : O.TypingWF P)
 include hO hTW
 
 theorem admittedFn_of_tcv {As : List Ty} {U : Ty} {v : Value}
-    (h : TCV O P (.FunctionType As U) v) (hcg : O.congruent P v = true) : AdmittedFn O P As U v := by
+    (h : TCV O P (.FunctionType As U) v) (hcg : O.congruent P v = true) (hN : O.AdmitNeed P v) :
+    AdmittedFn O P As U v := by
   have he : erase (.FunctionType As U) = .FunctionType As U := by
     cases h with
     | base h => simp [baseV] at h

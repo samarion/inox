@@ -54,6 +54,12 @@ the same operation. What this needs is that the lowering keeps the comparison of
 `eqLK`, `clK` and `elK` say of which kinds it does, and `KeepsEq`
 ([`KeepsEq.lean`](../Inox/Lowered/KeepsEq.lean)) what follows for the operations.
 
+Under partial functions the semantics gets stuck where it compares values with function values inside, and
+the query doesn't, as it compares their codes. So a membership, an inclusion, an intersection or a
+difference is only of sets whose elements have none (`LSig.clOk`). A union, an insertion or a literal is of
+sets of elements of any kind of `clK` (`LSig.insOk`): `set_insert` compares the elements without function
+values inside only, which gives an answer (`KeepsEq.nsFree`, `EqHalts.free`), and adds the others.
+
 ## The theorems
 
 - `lowers_eval` ([`LowersEval.lean`](../Inox/Lowered/LowersEval.lean)): where `e` has a value, `e'` has
@@ -113,7 +119,9 @@ side the quantifier is on.
   query's instance is at a value `w` of the sort, so the guard has to give a value of the type
   whose lowering is `w` (`GuardUp`). `lowerForallG` lowers a quantifier over any number of
   parameters, each guarded by the typing symbol of its type (`guardedParam`) or by nothing
-  (`underGuards`).
+  (`underGuards`). The query may state the body under assumptions of typings that the lowering
+  of the body alone doesn't give, so the rule takes the bodies of the query's own quantifiers
+  (`queryBodies`) and accepts one that the body is lowered to with these assumptions (`lowerBody`).
   `guardUp_link` proves `GuardUp` for all of them at once: the symbol holds of `w` where `w` has
   the SMT value of a lowering of a value of the type (`typingGS`), and a value of a plain sort
   (`plainQField`) is given by its SMT value (`trV_inj_plain`), so `w` is that lowering.
@@ -151,7 +159,12 @@ side the quantifier is on.
   unfolded to any depth. It is the check of the assumptions that the query makes of the
   variables of the input, in the context of the witnesses. A witness is related to what it is lowered to
   at the kind of its type: through its elements (`ekOf`), or along the type where it has function values
-  inside (`Link.gk`), in `Link.wits`.
+  inside (`Link.gk`), in `Link.wits`. One of a datatype is of the kind of the instance of its sort
+  (`Wits.dk`, `Link.witDK`), also with function values in its fields, except where the quantifier is the
+  body of a call with type arguments (`exDK`).
+- **The typing of a counterexample** may stay a local symbol of the certificate, which unrolls the typing of
+  a function value inside. The source expression is then read with the instance as the certificate means it,
+  with the call of the typing symbol for this guard (`termStepsOfW`).
 
 ## Function values
 
@@ -188,11 +201,14 @@ code through the graph `h` of their type (`mkClo`). Both cover every type of fun
   is one over the integers in the query (`dataParam`, `LSig.qfn`). It is lowered because every
   integer stands for a function value of the type: the one it is the code of, or else a default one
   (`CodeOf`, `codeOf_total`), so whatever the solver finds for an integer is so for a function value.
-  `Link.qf` lists these types: functions without refinements, of a result that has a closed literal
-  (`dfltV`), where the functions of the input are partial. Values of these types can't be compared
-  extensionally by their codes, as two integers may stand for the default one.
+  `Link.qf` lists these types: functions without refinements, of a result that has a value (`dfltV`),
+  where the functions of the input are partial. The body of the default function value is a literal of
+  the type (`dfltE`): one of a constructor whose fields have values for a datatype without an invariant,
+  and a captured variable for a type parameter. Values of these types can't be compared
+  extensionally by their codes, as two integers may stand for the default one, so a quantifier whose
+  body may hold by an equality of the parameter (`holdsByEq`) is guarded instead (`openTys`).
 - **Quantifiers guarded by the typing of a function value.** Over a dependent or refined type of
-  functions, the query guards the quantifier by the typing symbol of the type, which says what the
+  functions, or where the body compares the parameter, the query guards the quantifier by the typing symbol of the type, which says what the
   integer stands for, so nothing is asked of the other integers (`guardedFn`, `guardUp_link`). The
   symbol has to read codes at its type: a function value with no value at any argument is of several
   types of functions, with a code for each, and the dispatcher of one type doesn't apply its codes
@@ -236,6 +252,9 @@ What the simplifier, the printer and Logos's reader make of the constraints, bey
   prints a sum whose second operand is a sum as one sum, so `a + (b + c)` is `a + (b + (c + 0))`.
   Products end in `* 1` the same way. Bit-vector operations end in their neutral element, and
   string concatenations in the empty string.
+- **The integer of a signed bit-vector** is printed with SMT-LIB's `bv2nat`, which is the
+  integer of the unsigned bits, as `(ite (bvslt x #b0…0) (- (bv2nat x) 2^w) (bv2nat x))`
+  (`signedInt`, `Lowers.bv2intSigned`).
 - **Negations** of comparisons, conjunctions and implications are pushed in: `¬(a > b)` is
   `a ≤ b`, `¬(a ∧ b)` is `¬a ∨ ¬b`, `¬(a ⇒ b)` is `a ∧ ¬b`.
 - **Lets** are inlined. A Boolean let whose variable is unused is kept as the self-equality of
@@ -261,10 +280,8 @@ conjunct, and `lowerC_true` says that it holds, with enough fuel, where the typi
 constraints are Booleans that are true; what it takes of the lowering is `LowSound`, that an
 expression lowered at the kind `any` evaluates to the Boolean of the input, which `lowers_eval`
 gives (`lowSound_of_eval`). Constraints whose value is a proposition (quantified ones) are the
-quantifier stage. The other constraints that aren't Booleans, such as the quantifier
-`∀ y. y ∈ s ⟹ p y` that a variable `s` of a set of refined elements gives (`refinedVars`), are
-left out (`lowerInputs`): the query has the typing of the variable instead, and a conjunct with
-fewer assumptions still holds.
+quantifier stage. The other constraints that aren't Booleans are left out (`lowerInputs`): a
+conjunct with fewer assumptions still holds.
 
 Quantifiers, as the certificates show them: a call of a function whose body is a quantifier,
 which holds, is lowered to `(passume (forall ps' b') true)`, whose value is `true` where the
@@ -347,16 +364,123 @@ class, the least member (`Lowered/QuotientReps.lean`):
   and truths (`RefsOn`, `InvsOn`, `TruthOn`) is proved for the graph that answers nothing, and
   `Joined/HeldGraph.lean` proves it of the expressions that hold for any other.
 
-The representations are of primitive values and of datatypes of these. Those with function values,
-sets, maps or tuples inside aren't lowered yet, as the equality of datatypes with such fields isn't
-kept (`eqKind`). The link (`Joined/`) doesn't use these signatures and graphs yet, so it still
-rejects programs with quotients.
+The representations are of primitive values, and of datatypes, tuples and sets of these (`repKind`,
+`Lowered/QuotientReps.lean`), which may hold values of other quotients. The lowering of a set is unique only
+up to the order of its elements, so the class functions choose a lowering, and agree on values that are the
+same SMT value (`graphTy_abs`, `Joined/QuotFacts.lean`). The sets are of integers, Booleans, strings and
+unsigned bit-vectors where the input constructs them (`flatTyB`, `Joined/QuotTypes.lean`), and the results of
+the dispatchers hold none (`plainTyB`). Representations with function values or maps inside aren't lowered yet.
+Sets and maps of values of quotients are lowered with the representatives of their
+elements, keys and values (`Joined/ElemRep.lean`), which keeps their comparisons and their types.
+
+The link of an input with quotients is one whose only function values are those of the variables of the
+input (`Joined/QuotLink.lean`, `Joined/QuotModel.lean`), and whose functions of the query `Link.withQuots` finds
+(`Joined/QuotChoose.lean`) and whose checks are computed (`quotLinkCheck`, `quotTypesCheck`). A solution
+of the input then gives one of the query (`quot_model_checked`), and the class functions of the query
+give the values of a quotient as the solver's clauses say (`quotClasses_ok`,
+`Joined/QuotClasses.lean`). `quotientWhy` (`Certify/Check.lean`) is the arm of the verdict for these inputs
+(`no_input_solution_quotients`, `Certify/QuotCheck.lean`), and `certify_sound` assumes what the solver does
+of the quotients (`InputRead.QuotientsAssumed`) only of inputs that have some.
+
+A variable of a function type is applied by its dispatcher, whose graph gives the results of the function
+value in the input (`appsBy`, `Lowered/QuotientApps.lean`). The solver's dispatchers give equal results at
+equal codes, so a certificate says something only of the function values that are congruent: those that
+give results of one class at arguments of one class (`InputRead.Congruent`). `certify_sound` concludes that
+an input has no solution with such function values (`InputRead.CongruentValues`), which are all of them for an
+input without quotients or without variables of functions. The arguments and results of the dispatchers are
+scalars or of the datatypes whose equality is kept.
+
+A function of the input that reads the representations of its arguments may be unfolded by the solver at a
+value of a quotient that the input constructs, with the representation that it constructs it from. The graph
+of the query answers the calls of such a function by their results in the input (`Quots.ans`,
+`Lowered/Answered.lean`), and `builtX` (`Certify/BuiltClauses.lean`) gives the equations of these calls, which
+hold where the solver assumes that the function gives one result on the members of a class
+(`InputRead.QuotientsOk.builts`). The classes that such an equation gives as a result are arguments of further
+calls, whose equations `builtX` gives too, with the constants that the steps define for these classes in
+their place (`defUnits`, `Certify/DefClauses.lean`). The calls that evaluation goes through in the body of such a
+function have values (`inv_builtVals`, `Certify/BuiltCalls.lean`). Where the query defines such a function by an equation, the equation is
+marked `answered`: it holds from a call that has a value to the body, which has the same value
+(`QuotBase.answerOk`, `Joined/BuiltFacts.lean`), and the rules use it in no other way
+(`no_solutionQ_rules`). The assumption of the solver is false of a function that returns a representation, and a certificate
+that needs this assumption of one says nothing of the input.
+
+The result of a call of a function is read as the representation that the call builds, which the solver names
+by a function of its own. `quotientRead` (`QuotientRead.lean`) defines that function by the body of the
+function, with the representations that it builds in the place of their classes, so that its clauses are
+those of any other function. What the clauses say of two classes then holds of two calls that give them
+(`eqClauses`, `Certify/DefClauses.lean`), and where the bodies of these have branches, in each of them
+(`caseClauses`, `Certify/CaseClauses.lean`).
+
+The result of a call of a function of the query is its own class where the function builds quotients only by
+their class functions (`call_own`, `Certify/OwnResults.lean`), so that the clauses of the quotient hold of
+the call where it has a value, with the selection of its field as its representation (`callX`,
+`Certify/CallClauses.lean`). The graph of the link gives such values where it answers only the class
+functions and functions whose results hold no quotient (`graphOwn_link`, `Certify/CallLink.lean`).
+
+The clauses that the solver states of the classes of the terms of a query hold in its intended models
+(`quotX_holds`, `Certify/QuotientClauses.lean`), and the calls of the class functions and of the
+equivalences have values in them (`inv_quotCalls`), so that the unfoldings of these calls hold. A
+selection of the field of a value of a quotient is lowered as a call of a function that does only that
+(`Lowers.selRead`), as the graph of the input answers it with the field of the chosen representative
+(`Graph.sel`).
+
+The solver assumes the typing of the variables of the input. That of a set names an element of the set and
+the set of the others, by variables that the input doesn't have, and that of other types is a call of a
+function that nothing defines. The link leaves these out of the constraint (`dropTypings`,
+`Joined/SetUnfold.lean`): the element and the rest have the values that they have in what the set of the
+input is lowered to, and these functions hold of every value. The set may be a field of a variable, or a
+component of a tuple in one (`partV_spec`), under constructors that are the only ones of their datatypes. An
+element of a type of a quotient is then its own class (`ownClass_part`, `Joined/QuotClasses.lean`).
+The solver unfolds these typings further, and `setX` (`Certify/SetClauses.lean`) gives the clauses that
+these steps follow from. The quotients inside of the fields of a variable, at any depth, are their own
+classes too (`quotClasses_parts`, `Certify/PartLink.lean`), and `partX` (`Certify/PartClauses.lean`) gives the
+clauses of the terms that select them, under the tests of the constructors that they are fields of.
+
+The representation of a quotient may hold values of other quotients. Not every construction of such a
+quotient has a class then, but those of representations whose quotient parts are their own classes do
+(`nestClasses_ok`, `Certify/NestLink.lean`): such a value is what one of the input is lowered to (`up_own`,
+`Joined/NestFacts.lean`). `ownTm` finds the terms with such values, and `nestX`
+(`Certify/NestClauses.lean`) gives the clauses of the classes of constructions of them, and those of the
+fields of these classes, which are their own classes too (`nestClasses_parts`). A kind of maps of quotients in
+a representation is left out (`nestKind`).
+
+The sort of a representation may have an invariant with Boolean results that assumes nothing (`invsFlat`,
+`Joined/InvFlat.lean`), as the values of the input then have their types whatever the solver assumes. The query
+states it of the parts of its variables, and it holds of these as they are what values of the input are lowered
+to (`invsHold_of_check`, `Joined/QuotInvs.lean`). Not every value of the datatype of such a representation is
+one that a value of the input is lowered to, so that the clauses of the quotient are of its variables only
+(`ClassSig.full`).
+
+The checks take quotients with type parameters, quotients inside datatypes and representations,
+representations that are tuples or sets, function variables, and variables of sets, maps and tuples of
+quotients, and of datatypes with such fields: the constructions of these have no types to check
+(`typedInsts`, `Joined/QuotInsts.lean`), as the typing of a set asks for elements that the program finds
+different. They take the lambdas that capture no variables and that the query names by codes (`lamsClosed`,
+`Joined/QuotLink.lean`), whose applications the solver assumes to be congruent (`InputRead.QuotientsOk.lams`,
+which `lams_of_checked` derives from the laws of the quotients in `Joined/QuotLamsOk.lean`), and reject other
+lambdas next to quotients. The certificates of these are refused too:
+
+- those that unfold a function whose results are function values, and that the query defines
+  by an equation, at a value of a quotient that the input constructs (`ansEqOk`),
+- those with an invariant on the sort of a quotient itself, or that construct values of a quotient, or have sets of
+  values of one, whose representations have an invariant,
+- those with quotients in sets, maps or bags that a representation holds of datatypes with them, or of
+  maps of them,
+- those with bags of quotients: the input has to be the one with the bags encoded, which is related to
+  the input only for the elements that Inox compares by their parts,
+- those that simplify the comparison of a value of a quotient with itself, which is true by the assumption
+  of the solver and not by the semantics (`reflCheck`),
+- those whose constraints tell the members of a class apart, as in `(= (rep (upair p)) p)`: the assumption
+  of the solver is false of these.
+
+Inox gives no certificates for variables that are maps of quotients, whose typing it can't state to cvc5, nor
+for merges of maps with quotients as keys.
 
 ## What is not lowered
 
 - Bags and the extensional forms (`ExtEquals`, `ExtElementOfSet`, `ExtSubsetOf`): the encoders replace
   them before the lowering ([input.md](input.md)).
-- Quotients of function values, sets, maps and tuples, and quotients in the link (see
+- Quotients of function values and of maps, and the other cases of quotients that the link refuses (see
   [above](#quotients)).
 - The equality of closures. The semantics gets stuck on it, so there is nothing to relate. The equality of function
   values is what the extensional forms express.

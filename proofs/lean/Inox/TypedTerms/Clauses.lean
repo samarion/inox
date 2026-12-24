@@ -5,6 +5,7 @@ public import Inox.TypedTerms.PairTypes
 public import Inox.TypedTerms.Steps
 public import Inox.TypeSubst
 public import Inox.Lowered.KindLike
+import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -14,7 +15,6 @@ import all Cpc.SmtValueOrder
 import all Logos.Parser.Core
 import all Logos.Parser.Datatypes
 import all Logos.Sexp
-import all Inox.Semantics
 
 @[expose] public section
 
@@ -226,6 +226,19 @@ theorem has_type_sameClosed (hTW : O.Answered) {P : Program}
     (bs bs' : List Binding) (v : Value) :
     O.has_type P (.Env tenv bs) v T = O.has_type P (.Env [] bs') v T' :=
   hTW.respecting _ _ (sq_sameClosed h bs bs' v)
+
+/-- Values have a type, in an environment, exactly when they have the same type that reads no
+variable, in any other environment. -/
+theorem has_type_sameIn (hTW : O.Answered) {P : Program}
+    {tenv tenv' : List TypeBinding} {T T' : Ty} (h : sameIn tenv tenv' T T' = true)
+    (bs bs' : List Binding) (v : Value) :
+    O.has_type P (.Env tenv bs) v T = O.has_type P (.Env tenv' bs') v T' := by
+  refine hTW.respecting _ _ (.inr (Classes.Gen.step (QEquiv.QE.has_type (Equivalent.eqv_refl v)
+      ⟨tenv, tenv', bs, bs', [], rfl, rfl, [], sameIn_pairs h, ?_⟩)))
+  intro x y qs hq hm
+  simp only [pair_var, Option.some.injEq] at hq
+  subst hq
+  exact absurd (hm _ List.mem_cons_self) (by simp)
 
 theorem typingLeaf_ok (hTW : O.Answered) {G : Graph} {P : Program}
     {S : List Sig} {tys : List (Id × LK × Ty)} {CF : Ty → Codes} {ok : Ty → LK → Bool}

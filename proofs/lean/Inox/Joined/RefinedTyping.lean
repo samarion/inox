@@ -376,6 +376,21 @@ theorem evalTy_call {E E' : Env} {f : Id} {tps : List Ty} {es : List Expr} {T : 
 
 /-! ## Data -/
 
+/-- The invariants of the program give Booleans, none a proposition. -/
+def AllInvsBool (O : Oracle) (P : Program) : Prop :=
+  ∀ s s0 tps f eq, lookup_sort (pSs P) s = .Ok (.Sort s0 tps (some f) eq) → BoolFn O P f
+
+/-- `AllInvsBool`, as a check: all sorts of `ss` keep their invariants in `boolSorts`. -/
+def allInvsBool (fs : List FunDef) (ss : List ADTSort) : Bool := (invNames ss).all (boolInv fs)
+
+omit hT in
+theorem allInvsBool_sound (hO : O.Sound) {fs : List FunDef} {cs ss is eqs ft}
+    (h : allInvsBool fs ss = true) : AllInvsBool O (.Program fs cs ss is eqs ft) := by
+  intro s s0 tps f eq hs fuel tps' tenv vs r hc
+  have h := List.all_eq_true.1 h f (lookup_sort_inv hs)
+  simp only [boolInv, boolExpr, boolRes, Bool.and_eq_true] at h
+  exact call_boolRes hO h.2 fuel.toNat fuel (Nat.le_refl _) f h.1 _ _ _ _ hc
+
 /-- Data that evaluation constructs satisfies the invariant of its sort, whatever the answers that
 evaluation reads. -/
 def InvChecked (O : Oracle) (P : Program) (E : Env) (c : Id) (tps : List Ty) (vs : List Value) : Prop :=
@@ -387,7 +402,7 @@ def InvChecked (O : Oracle) (P : Program) (E : Env) (c : Id) (tps : List Ty) (vs
 omit hT in
 /-- The calls of the invariants of a program that read no answers give Booleans with any answers, if
 they do with those of the oracle. -/
-theorem inv_bool (hO : O.Sound) {F : Id → Bool} (hF : QaProg F P) (hB : InvsBool O P) {s k f : Id}
+theorem inv_bool (hO : O.Sound) {F : Id → Bool} (hF : QaProg F P) (hB : AllInvsBool O P) {s k f : Id}
     {tparams : List Id} {eqf : Option Id}
     (hs : lookup_sort (pSs P) s = .Ok (.Sort k tparams (some f) eqf)) {qa : Question → Bool} {n : Int}
     {tps : List Ty} {tenv : List TypeBinding} {vs : List Value} {r : Value}
@@ -401,7 +416,7 @@ theorem inv_bool (hO : O.Sound) {F : Id → Bool} (hF : QaProg F P) (hB : InvsBo
 
 /-- The construction of data checks its invariant, where the invariants of the program read no
 answers and give Booleans. -/
-theorem invChecked_of_construct (hO : O.Sound) {F : Id → Bool} (hP : QaProg F P) (hB : InvsBool O P)
+theorem invChecked_of_construct (hO : O.Sound) {F : Id → Bool} (hP : QaProg F P) (hB : AllInvsBool O P)
     {qa : Question → Bool} {n : Int} {E : Env} {c : Id} {tps : List Ty} {vs : List Value} {w : Value}
     (h : construct_with O qa P true n E c tps vs = .Ok w) : InvChecked O P E c tps vs := by
   intro c' s fs k tparams f eqf hc hs

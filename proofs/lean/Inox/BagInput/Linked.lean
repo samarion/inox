@@ -236,7 +236,7 @@ interpretations are where they are typed, of the declared types and pure, where 
 typed interpretations of its uninterpreted functions, of the types that it declares, under the oracles that admit
 every function that evaluation makes. -/
 theorem no_solution_of_admCheck {O : Oracle} (hO : O.Sound) (hR : O.Respects) (hE : O.ExtCoherent)
-    (hTW : ∀ Q, O.TypingWF Q) (hLL : ∀ P, LamsListed O P (genSig P))
+    (hTA : O.Answered) (hTW : ∀ Q, O.AdmitsAll Q) (hLL : ∀ P, LamsListed O P (genSig P))
     {certificate : Logos.Sexp} {R0 Re : InputRead} {L : BagLink} {C : Coverage}
     (h : varsOf certificate R0 Re = some (L, C)) (hK : admCheck L C R0 Re = true) (is : List Interpretation)
     (hid : InterpsDeclared { R0 with interps := is })
@@ -256,7 +256,6 @@ theorem no_solution_of_admCheck {O : Oracle} (hO : O.Sound) (hR : O.Respects) (h
   simp only [admCheck, admChecks, List.all_cons, List.all_nil, Bool.and_true, Bool.and_eq_true,
     List.isEmpty_iff, beq_iff_eq] at hK
   obtain ⟨hx, hN, hg0, hgE, hb0, hLs, hsd, hG0, hGE, hp0, hpE, hbe⟩ := hK
-  have hTA : O.Answered := (hTW R0.program).toAnswered
   obtain ⟨hGB, hcl0⟩ := genericB_ok hg0 hfit
   have hGw0 := genSig_spec hGB
   have hud : unintDeclCheck C { R0 with interps := is } = true := by
@@ -274,11 +273,11 @@ theorem no_solution_of_admCheck {O : Oracle} (hO : O.Sound) (hR : O.Respects) (h
   have hfitE : InputRead.SigsFit (withInterps C { R0 with interps := is } Re) :=
     sigsDeclB_ok hsd fun _ _ _ _ _ _ hm => encSigs_of_mem hud hm
   obtain ⟨⟨S, hAgE, hGwE⟩, hclE⟩ := genericB_with hgE hfitE
-  refine no_solution_of_varsOf hO hR hE hTW h is hid hL hit
-    (varKeeps_of_check hO hTA hR hne hx (hTW _) hAgE hLs hGwE hclE hIPe hasTyOk_prim (hHE _ hGE) hpE
+  refine no_solution_of_varsOf hO hR hE hTA hTW h is hid hL hit
+    (varKeeps_of_check hO hTA hR hne hx (hTW _).listed hAgE hLs hGwE hclE hIPe hasTyOk_prim (hHE _ hGE) hpE
       (fun ts h1 _ h3 => by rw [← hN]; exact bagEq_of_check hbe ts h1 h3))
-    (inKeeps_of_check hO hTA hR hne (hTW _) (hLL _) hGw0 hcl0 hIP hasTyOk_prim (hH0 _ hG0) hp0)
-    (keepsAdmitted_varOracle hO hTA hR hne hx (hTW _) hAgE hLs hGwE hclE hIPe)
+    (inKeeps_of_check hO hTA hR hne (hTW _).listed (hLL _) hGw0 hcl0 hIP hasTyOk_prim (hH0 _ hG0) hp0)
+    (keepsAdmitted_varOracle hO hTA hR hne hx (hTW _).listed hAgE hLs hGwE hclE hIPe)
     (fun hx' => absurd hx hx')
     fun O1 h1 _ h3 h4 h5 h6 _ h8 => hno O1 h1 h4 h5 (h3 hx) h6 h8 hfitE
 

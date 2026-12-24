@@ -112,7 +112,7 @@ theorem apply_bind_stuck {A : Asm} {O : Oracle} {Q : Program} {fuel : Int} {ps :
     {body : Expr} {tys : List TypeBinding} {vars : List Binding} {vs : List Value}
     (hf : ¬ fuel ≤ 0) (hb : bind_all (param_ids ps) vs = .Stuck) :
     fapplyA A noGraph O Q fuel (.ClosureV ps body (.Env tys vars)) vs = .Stuck := by
-  rw [fapplyA, dite_eq_right_of_eq_false (eq_false hf)]
+  rw [fapplyA_closure, dite_eq_right_of_eq_false (eq_false hf)]
   simp only [hb]
 
 theorem const_apply_stuck {A : Asm} {O : Oracle} {Q : Program} {b : Expr} {w : Value} {k : Kind}
@@ -120,7 +120,7 @@ theorem const_apply_stuck {A : Asm} {O : Oracle} {Q : Program} {b : Expr} {w : V
     {vs : List Value} {fuel : Int}
     (hv : fapplyA A noGraph O Q fuel (.ClosureV ps b (.Env tys vars)) vs = .Stuck) :
     ¬ fuel ≤ 0 ∧ bind_all (param_ids ps) vs = .Stuck := by
-  rw [fapplyA] at hv
+  rw [fapplyA_closure] at hv
   by_cases hf0 : fuel ≤ 0
   · rw [dite_eq_left_of_eq_true (eq_true hf0)] at hv; cases hv
   · rw [dite_eq_right_of_eq_false (eq_false hf0)] at hv
@@ -1513,7 +1513,7 @@ theorem stuck_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (h0 : ∀ s, S.
     cases hRf with
     | @closure Tc cb ub hub hcb Γ0 ps ps' body body' ks0 k0 tys tys' vars vars' cvs cvs' hp hTc hb
         hr hv1 hv2 =>
-      rw [fapplyA] at hv' ⊢
+      rw [fapplyA_closure] at hv' ⊢
       by_cases hf0 : fuel ≤ 0
       · rw [dite_eq_left_of_eq_true (eq_true hf0)] at hv'; cases hv'
       · rw [dite_eq_right_of_eq_false (eq_false hf0)] at hv' ⊢

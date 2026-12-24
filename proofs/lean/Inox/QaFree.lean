@@ -311,57 +311,7 @@ end
 section
 variable {O : Oracle} {qa : Question → Bool} {P : Program} {n : Int} {F : Id → Bool}
 
-/-- A value of guarded evaluation with any answers of an expression of `qaFree F` is the value of
-the evaluator of the proofs. -/
-theorem feval_of_qaFree (hO : O.Sound) (hP : QaProg F P) {env : Env} {e : Expr} {v : Value}
-    (he : qaFree F e = true) (h : eval_with O qa P true n env e = .Ok v) :
-    feval noGraph O P n env e = .Ok v := by
-  rw [Inox.FMono.feval_eq_asmC]
-  exact (eval_qaFree hO hP (Int.le_refl n) env he).ok h
-
-/-- A value of an application, with any answers, of a closure whose body is of `qaFree F` is the
-value of the evaluator of the proofs. -/
-theorem fapply_of_qaFree (hO : O.Sound) (hP : QaProg F P) {ps : List Param} {b : Expr} {cenv : Env}
-    {xs : List Value} {r : Value} (hb : qaFree F b = true)
-    (h : apply_with O qa P true n (.ClosureV ps b cenv) xs = .Ok r) :
-    fapply noGraph O P n (.ClosureV ps b cenv) xs = .Ok r := by
-  rw [Inox.FMono.feq_apply (fun _ env e => Inox.FMono.feval_eq_asmC O P (n - 1) env e)]
-  obtain ⟨tys, vars⟩ := cenv
-  unfold apply_with at h ⊢
-  split at h
-  · cases h
-  · rw [dite_eq_right_of_eq_false (eq_false (by assumption))]
-    split at h
-    · rename_i bs hbs
-      exact (eval_qaFree hO hP (Int.le_refl _) _ hb).ok h
-    · cases h
-    · cases h
-
 end
-
-/-- One step of the computation of the functions whose bodies are of `qaFree`: those of `F`
-whose bodies are of `qaFree` of `F`. -/
-def qfStep (fs : List FunDef) (F : List Id) : List Id :=
-  F.filter fun f => match lookup_fun fs f with
-    | .Ok (.FunDef _ _ _ _ _ b) => qaFree (F.contains ·) b
-    | _ => false
-
-def qfIter (fs : List FunDef) : Nat → List Id → List Id
-  | 0, F => F
-  | k + 1, F => qfIter fs k (qfStep fs F)
-
-/-- The functions of `fs` whose bodies, as far as `qfIter` sees, read no answers. -/
-def qfFuns (fs : List FunDef) : List Id :=
-  qfIter fs 100 (fs.map fun | .FunDef f _ _ _ _ _ => f)
-
-/-- The bodies of the functions of `F` are of `qaFree` of `F`, and the invariants of the sorts are
-functions of `F`. -/
-def qfOk (F : List Id) : Program → Bool
-  | .Program fs _ ss _ _ _ =>
-    (F.all fun f => match lookup_fun fs f with
-      | .Ok (.FunDef _ _ _ _ _ b) => qaFree (F.contains ·) b
-      | _ => false) &&
-    ss.all fun | .Sort _ _ (some i) _ => F.contains i | _ => true
 
 theorem lookup_sort_mem : ∀ {ss : List ADTSort} {s : Id} {srt : ADTSort},
     lookup_sort ss s = .Ok srt → srt ∈ ss
@@ -371,16 +321,5 @@ theorem lookup_sort_mem : ∀ {ss : List ADTSort} {s : Id} {srt : ADTSort},
     split at h
     · cases h; exact List.mem_cons_self
     · exact List.mem_cons_of_mem _ (lookup_sort_mem h)
-
-theorem qaProg_of_qfOk {F : List Id} {P : Program} (h : qfOk F P = true) :
-    QaProg (F.contains ·) P := by
-  cases P with
-  | Program fs cs ss is eq ft =>
-    simp only [qfOk, Bool.and_eq_true, List.all_eq_true] at h
-    refine ⟨fun f g tps ps pts r b hf hl => ?_, fun s s' tps i e hl => ?_⟩
-    · have := h.1 f (List.contains_iff_mem.mp hf)
-      simpa [hl] using this
-    · have := h.2 _ (lookup_sort_mem hl)
-      simpa using this
 
 end Inox.QaFree

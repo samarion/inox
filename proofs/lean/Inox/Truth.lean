@@ -8,6 +8,7 @@ public import Inox.TypingClass
 public import Inox.QEquiv
 public import Inox.FEq
 public import Inox.Bridge.AnswerMono
+import all Inox.FEval
 import all Inox.Semantics
 
 @[expose] public section

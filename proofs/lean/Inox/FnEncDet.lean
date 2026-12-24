@@ -412,7 +412,7 @@ theorem inp_values {ks : List Kind} {k : Kind} {f f' : Value} (hf : RelE O P N R
     (Inox.Equivalent.eqv_refl f) hvs n).ok e
   obtain ⟨x', m, -, e2⟩ := apply_fwd_asm hB hSo hF ht hg hr' (qa := qa1) (qa' := O.answer)
     (fun ha => by rw [hA] at ha; cases ha) e1
-  obtain ⟨y, ey⟩ := apply_back hB hSo hF ⟨ht, hA⟩ hg hr' qa2 O.answer e2
+  obtain ⟨y, m, ey, -⟩ := apply_back hB hSo hF ⟨ht, hA⟩ hg hr' qa2 O.answer e2
   obtain ⟨y1, e3, -⟩ := (Inox.QEquiv.apply_rr' hR h2.1 (P := Ps) (gd := true)
     (Inox.Equivalent.eqv_refl f) (Inox.Equivalent.values_symm' hvs) m).ok ey
   have f1 := (Inox.BridgeWith.apply_mono_all hO (Int.le_max_left n m) _ vs).ok (h1.apply_hopeful e)

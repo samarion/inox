@@ -8,6 +8,7 @@ public import Inox.RelOracle
 public import Inox.ResolvedTyping
 public import Inox.CoverageMove
 public import Inox.FnsData
+import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -16,7 +17,6 @@ import all Cpc.SmtValueOrder
 import all Logos.Parser.Core
 import all Logos.Parser.Datatypes
 import all Logos.Sexp
-import all Inox.Semantics
 
 @[expose] public section
 
@@ -647,8 +647,7 @@ theorem foElemsOk_sound {S : CSig} (h : foElemsOk S = true) :
     · have hm : i ∈ S.nonFo := by simpa [CSig.sig, hl] using hi
       have := h1 i hm
       simpa using this
-    · have hn : S.elems[i]? = none := List.getElem?_eq_none (by omega)
-      simp [elemKindAt, CSig.sig, hn, hl, Inox.Encoded.passedKind]
+    · simp [elemKindAt, CSig.sig, hl, Inox.Encoded.passedKind]
   · by_cases hl : i < S.elems.length
     · have := h2 i hl
       simpa [hi] using this

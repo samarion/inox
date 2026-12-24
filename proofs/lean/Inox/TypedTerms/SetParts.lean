@@ -6,6 +6,7 @@ public import Inox.Joined.PathTy
 public import Inox.Joined.SameTrV
 public import Inox.TypedTerms.PredKinds
 public import Inox.Joined.SetGuard
+import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -15,7 +16,6 @@ import all Cpc.SmtValueOrder
 import all Logos.Parser.Core
 import all Logos.Parser.Datatypes
 import all Logos.Sexp
-import all Inox.Semantics
 
 @[expose] public section
 

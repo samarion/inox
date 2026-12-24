@@ -2,8 +2,8 @@
 module
 
 public import Inox.Lowered.LowersStuck
-import all Inox.Semantics
 import all Inox.FEval
+import all Inox.Semantics
 
 @[expose] public section
 
@@ -22,8 +22,9 @@ variable {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig}
 /-- The truth of the quantifiers of the input at a depth is that of the lowered ones: the
 hypothesis of `lowers_both`, by induction on the depth, with `lowers_both` for the instances,
 which are read at the depths below. -/
-theorem lowers_asm (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)
-    (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none → G g = none)
+theorem lowers_asm [S.Selects Gs] [G.Reads] [G.Unfolds] [S.Applies Gs] (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)
+    (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none →
+      G g = none ∨ AnsCall Gs G O Ps S.kinds Cd S.cmap C CT f o g ks k)
     (hSrc : Source Gs G O Ps P S C Cd CT)
     (hApp : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w →
       ∀ j B, codesAt CT g C j = some B → B w →
@@ -33,9 +34,9 @@ theorem lowers_asm (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Fun
     (hUn : ∀ f c g, S.unints f = some (c, g) → ∀ fuel vs r, unintEval Gs O Ps fuel f vs = .Ok r →
       ∃ w j B, Cd g w ∧ codesAt CT g C j = some B ∧ B w ∧ fapply Gs O Ps fuel w vs = .Ok r ∧
         ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j) ∧
-        (∀ t, S.utyp f = some t →
+        (∀ t, S.utyp f [] = some t →
           ∃ gt, G t = some gt ∧ gt [.IntV j] = .Ok (.BoolV true)) ∧
-        ∀ t, S.restyp f t = true → ∀ ks k, S.apps g = some (ks, k) →
+        ∀ t, S.restyp f [] t = true → ∀ ks k, S.apps g = some (ks, k) →
           Has S.kinds Cd (.tuple ks) (.TupleV vs) →
           ∀ v', VK S.cmap C k r v' CT →
           ∃ gt, G t = some gt ∧ gt [v'] = .Ok (.BoolV true))
@@ -56,7 +57,7 @@ theorem lowers_asm (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Fun
     (hPS : PartialOk Gs G O Ps P S C Cd CT) :
     ∀ (d : Depth), (∀ {Θ : List (Id × Ty)} {Γ : Id → Option (Expr × LK)} {ps ps' : List Param}
       {ks : List LK} {b b' : Expr}, PrimPs Θ ps ps' ks →
-      S.urefs = [] → Lowers (S.at Θ) (forallsCtx Γ (param_ids ps) (param_ids ps') ks) b b'
+      Lowers (S.at Θ) (forallsCtx Γ (param_ids ps) (param_ids ps') ks) b b'
         (propK b) →
       ∀ (B : Int) (env env' : Env), EnvOk G O P S.cmap C S.kinds Cd B Γ env env' CT →
         TyOk O Θ env → ∀ r, asmD Gs O Ps d env ps b = some r →
@@ -69,7 +70,7 @@ theorem lowers_asm (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Fun
   intro d
   induction d with
   | zero =>
-    exact ⟨fun _ _ _ _ _ _ _ _ r hr => by simp [asmD] at hr,
+    exact ⟨fun _ _ _ _ _ _ _ r hr => by simp [asmD] at hr,
       fun _ _ _ _ _ _ r hr => by simp [asmD] at hr⟩
   | node g ih =>
     refine ⟨?fa, ?as⟩
@@ -84,7 +85,7 @@ theorem lowers_asm (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Fun
       obtain ⟨B', _, em⟩ := operand_truth (both.1 B _ _ hΓ hTy)
         (fun hp => both.2 hp B _ _ hΓ hTy) m (Int.self_le_toNat m) r hm
       exact (Inox.FMono.asmC_as_iff hO).2 ⟨_, em _ (Int.le_refl _)⟩
-    intro Θ Γ ps ps' ks b b' hT hnr hb B env env' hΓ hTy r hr
+    intro Θ Γ ps ps' ks b b' hT hb B env env' hΓ hTy r hr
     have hc := Inox.FMono.asmD_node_inv hr
     cases env with
     | Env tys vars =>
@@ -101,7 +102,7 @@ theorem lowers_asm (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Fun
       have both := lowers_both (A := asmD Gs O Ps (g (capture (.Env tys vars) (.Forall ps b)) ps b vs))
         hO hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase (Inox.FMono.asmD_le_asmC hO _)
         (Inox.FLocal.asmD_local _)
-        (fun hT' hnr' hb' B' e1 e2 hΓ' hTy' r' hr' => (ih _ _ _ vs).1 hT' hnr' hb' B' e1 e2 hΓ' hTy' r' hr')
+        (fun hT' hb' B' e1 e2 hΓ' hTy' r' hr' => (ih _ _ _ vs).1 hT' hb' B' e1 e2 hΓ' hTy' r' hr')
         (ih _ _ _ vs).2
         m.toNat hb
       have hΓ' := envOk_foralls hΓ hT hv hbs hbs'
@@ -121,8 +122,8 @@ theorem lowers_asm (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Fun
       obtain ⟨m', hm'⟩ := lowers_stuck (A := asmD Gs O Ps (g (capture (.Env tys vars) (.Forall ps b)) ps b vs))
         hO hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase (Inox.FMono.asmD_le_asmC hO _)
         (Inox.FLocal.asmD_local _)
-        (fun hT' hnr' hb' B' e1 e2 hΓ' hTy' r' hr' => (ih _ _ _ vs).1 hT' hnr' hb' B' e1 e2 hΓ' hTy' r' hr')
-        (ih _ _ _ vs).2 hSP hAppS hUnS hUnTS hGFS
+        (fun hT' hb' B' e1 e2 hΓ' hTy' r' hr' => (ih _ _ _ vs).1 hT' hb' B' e1 e2 hΓ' hTy' r' hr')
+        (ih _ _ _ vs).2 (fun _ _ _ _ _ _ => hpS) hSP hAppS hUnS hUnTS hGFS
         m.toNat hb B _ _ hΓ' hTy m (Int.self_le_toNat m) hm
       exact ⟨m', by simp only [finstanceA, hbs']; exact peelK_stuck (hm' m' (Int.le_refl _))⟩
     have hcT : TyOk O Θ (capture (.Env tys vars) (.Forall ps (.BooleanLiteral true))) := by
@@ -148,8 +149,9 @@ theorem lowers_asm (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Fun
 is lowered to evaluates to a value that relates to it with that fuel or more, when the variables
 have their values with the fuel `B` or more, and the value is of the kind of the relation. The
 fuel that the lowered expression needs does not depend on the values of the variables. -/
-theorem lowers_eval (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)
-    (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none → G g = none)
+theorem lowers_eval [S.Selects Gs] [G.Reads] [G.Unfolds] [S.Applies Gs] (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)
+    (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none →
+      G g = none ∨ AnsCall Gs G O Ps S.kinds Cd S.cmap C CT f o g ks k)
     (hSrc : Source Gs G O Ps P S C Cd CT)
     (hApp : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w →
       ∀ j B, codesAt CT g C j = some B → B w →
@@ -159,9 +161,9 @@ theorem lowers_eval (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Fu
     (hUn : ∀ f c g, S.unints f = some (c, g) → ∀ fuel vs r, unintEval Gs O Ps fuel f vs = .Ok r →
       ∃ w j B, Cd g w ∧ codesAt CT g C j = some B ∧ B w ∧ fapply Gs O Ps fuel w vs = .Ok r ∧
         ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j) ∧
-        (∀ t, S.utyp f = some t →
+        (∀ t, S.utyp f [] = some t →
           ∃ gt, G t = some gt ∧ gt [.IntV j] = .Ok (.BoolV true)) ∧
-        ∀ t, S.restyp f t = true → ∀ ks k, S.apps g = some (ks, k) →
+        ∀ t, S.restyp f [] t = true → ∀ ks k, S.apps g = some (ks, k) →
           Has S.kinds Cd (.tuple ks) (.TupleV vs) →
           ∀ v', VK S.cmap C k r v' CT →
           ∃ gt, G t = some gt ∧ gt [v'] = .Ok (.BoolV true))
@@ -195,8 +197,9 @@ theorem lowers_eval (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Fu
 
 /-- A lowered proposition, or expression of a primitive value, holds where the one of the input
 does, and fails where it does. -/
-theorem lowers_truth (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)
-    (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none → G g = none)
+theorem lowers_truth [S.Selects Gs] [G.Reads] [G.Unfolds] [S.Applies Gs] (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)
+    (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none →
+      G g = none ∨ AnsCall Gs G O Ps S.kinds Cd S.cmap C CT f o g ks k)
     (hSrc : Source Gs G O Ps P S C Cd CT)
     (hApp : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w →
       ∀ j B, codesAt CT g C j = some B → B w →
@@ -206,9 +209,9 @@ theorem lowers_truth (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : F
     (hUn : ∀ f c g, S.unints f = some (c, g) → ∀ fuel vs r, unintEval Gs O Ps fuel f vs = .Ok r →
       ∃ w j B, Cd g w ∧ codesAt CT g C j = some B ∧ B w ∧ fapply Gs O Ps fuel w vs = .Ok r ∧
         ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j) ∧
-        (∀ t, S.utyp f = some t →
+        (∀ t, S.utyp f [] = some t →
           ∃ gt, G t = some gt ∧ gt [.IntV j] = .Ok (.BoolV true)) ∧
-        ∀ t, S.restyp f t = true → ∀ ks k, S.apps g = some (ks, k) →
+        ∀ t, S.restyp f [] t = true → ∀ ks k, S.apps g = some (ks, k) →
           Has S.kinds Cd (.tuple ks) (.TupleV vs) →
           ∀ v', VK S.cmap C k r v' CT →
           ∃ gt, G t = some gt ∧ gt [v'] = .Ok (.BoolV true))
@@ -242,8 +245,9 @@ theorem lowers_truth (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : F
 
 /-- A lowered expression gets stuck where the expression does (`lowers_stuck`), with the
 assumptions of `feval`. -/
-theorem lowers_stuckC (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)
-    (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none → G g = none)
+theorem lowers_stuckC [G.Reads] [S.Selects Gs] [G.Unfolds] [S.Applies Gs] (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)
+    (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none →
+      G g = none ∨ AnsCall Gs G O Ps S.kinds Cd S.cmap C CT f o g ks k)
     (hSrc : Source Gs G O Ps P S C Cd CT)
     (hApp : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w →
       ∀ j B, codesAt CT g C j = some B → B w →
@@ -253,9 +257,9 @@ theorem lowers_stuckC (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : 
     (hUn : ∀ f c g, S.unints f = some (c, g) → ∀ fuel vs r, unintEval Gs O Ps fuel f vs = .Ok r →
       ∃ w j B, Cd g w ∧ codesAt CT g C j = some B ∧ B w ∧ fapply Gs O Ps fuel w vs = .Ok r ∧
         ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j) ∧
-        (∀ t, S.utyp f = some t →
+        (∀ t, S.utyp f [] = some t →
           ∃ gt, G t = some gt ∧ gt [.IntV j] = .Ok (.BoolV true)) ∧
-        ∀ t, S.restyp f t = true → ∀ ks k, S.apps g = some (ks, k) →
+        ∀ t, S.restyp f [] t = true → ∀ ks k, S.apps g = some (ks, k) →
           Has S.kinds Cd (.tuple ks) (.TupleV vs) →
           ∀ v', VK S.cmap C k r v' CT →
           ∃ gt, G t = some gt ∧ gt [v'] = .Ok (.BoolV true))
@@ -284,7 +288,7 @@ theorem lowers_stuckC (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : 
     (Asm.Le.refl _) Inox.FLocal.asmC_local
     (lowers_asm hO hTW hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS (dstar Gs O Ps)).1
     (lowers_asm hO hTW hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS (dstar Gs O Ps)).2
-    (hPS hpS).1 (hPS hpS).2.1 (hPS hpS).2.2.1 (hPS hpS).2.2.2.1
+    (fun _ _ _ _ _ _ => hpS) (hPS hpS).1 (hPS hpS).2.1 (hPS hpS).2.2.1 (hPS hpS).2.2.2.1
     (hPS hpS).2.2.2.2
     fuel.toNat h B env env' hΓ hTy fuel (Int.self_le_toNat fuel) hs
   exact ⟨m, peelK_stuck (hm m (Int.le_refl _))⟩
@@ -293,8 +297,9 @@ theorem lowers_stuckC (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : 
 /-- A call of a function of the input whose body is a proposition holds where its body, lowered
 in the environment of its arguments, holds in the query: the call evaluates to the body as a
 proposition, whose truth is that of the body in the environment of the call. -/
-theorem inline_truth (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)
-    (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none → G g = none)
+theorem inline_truth [S.Selects Gs] [G.Reads] [G.Unfolds] [S.Applies Gs] (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)
+    (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none →
+      G g = none ∨ AnsCall Gs G O Ps S.kinds Cd S.cmap C CT f o g ks k)
     (hSrc : Source Gs G O Ps P S C Cd CT)
     (hApp : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w →
       ∀ j B, codesAt CT g C j = some B → B w →
@@ -304,9 +309,9 @@ theorem inline_truth (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : F
     (hUn : ∀ f c g, S.unints f = some (c, g) → ∀ fuel vs r, unintEval Gs O Ps fuel f vs = .Ok r →
       ∃ w j B, Cd g w ∧ codesAt CT g C j = some B ∧ B w ∧ fapply Gs O Ps fuel w vs = .Ok r ∧
         ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j) ∧
-        (∀ t, S.utyp f = some t →
+        (∀ t, S.utyp f [] = some t →
           ∃ gt, G t = some gt ∧ gt [.IntV j] = .Ok (.BoolV true)) ∧
-        ∀ t, S.restyp f t = true → ∀ ks k, S.apps g = some (ks, k) →
+        ∀ t, S.restyp f [] t = true → ∀ ks k, S.apps g = some (ks, k) →
           Has S.kinds Cd (.tuple ks) (.TupleV vs) →
           ∀ v', VK S.cmap C k r v' CT →
           ∃ gt, G t = some gt ∧ gt [v'] = .Ok (.BoolV true))
@@ -328,7 +333,7 @@ theorem inline_truth (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : F
 {Θ : List (Id × Ty)} {Γ : Id → Option (Expr × LK)} {f : Id} {tps θ : List Ty} {es : List Expr}
     {ps tparams : List Id} {body p' : Expr} (hf : S.inl f = some (ps, body))
     (ht : S.inlT f = some tparams) (hθ : TysAt Θ tps θ) (hp : Inox.FMono.propForm body = true)
-    (h : Lowers (S.at (tparams.zip θ)) (inlineCtx Γ ps es) body p' .any)
+    (h : Lowers (S.scope (some θ) tparams) (inlineCtx Γ ps es) body p' .any)
     {B : Int} {env env' : Env} (hΓ : EnvOk G O P S.cmap C S.kinds Cd B Γ env env' CT)
     (hTy : TyOk O Θ env) {fuel : Int} {r : Bool}
     (hr : ftruth Gs O Ps fuel env (.FunctionInvocation f tps es) = .Ok r) :
@@ -350,8 +355,8 @@ theorem inline_truth (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : F
       rw [Inox.FLocal.ftruth_capture Inox.FLocal.asmC_local] at hr
       have hE := envOk_inline (tys := bind_types tparams tps (env_types env)) hΓ hvs hbs
       exact lowers_truth hO hTW hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS
-        (Θ := tparams.zip θ) (by simpa [propK, hp] using h) hE
-        (tyOk_bind hO (tysAt_resolve hO hTy hθ)) hr
+        (Θ := (S.scope (some θ) tparams).tenv) (by rw [propK, ite_eq_left hp]; exact h) hE
+        (tyOk_scope (S := S.at Θ) (o := some θ) hO hTy fun _ h => by cases h; exact hθ) hr
     | Stuck => rw [hc] at hr; simp [Inox.FMono.leafT] at hr
     | OutOfFuel => rw [hc] at hr; simp [Inox.FMono.leafT] at hr
   · simp [Inox.FMono.leafT] at hr
@@ -361,8 +366,9 @@ theorem inline_truth (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : F
 `body'` (in any environment) holds where `body'`, lowered in the environment of its arguments,
 holds in the query: the call evaluates to the body as a proposition, whose truth is that of the
 body in the environment of the call, where `body'` then holds. -/
-theorem inline_truth_imp (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)
-    (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none → G g = none)
+theorem inline_truth_imp [S.Selects Gs] [G.Reads] [G.Unfolds] [S.Applies Gs] (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)
+    (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none →
+      G g = none ∨ AnsCall Gs G O Ps S.kinds Cd S.cmap C CT f o g ks k)
     (hSrc : Source Gs G O Ps P S C Cd CT)
     (hApp : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w →
       ∀ j B, codesAt CT g C j = some B → B w →
@@ -372,9 +378,9 @@ theorem inline_truth_imp (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF
     (hUn : ∀ f c g, S.unints f = some (c, g) → ∀ fuel vs r, unintEval Gs O Ps fuel f vs = .Ok r →
       ∃ w j B, Cd g w ∧ codesAt CT g C j = some B ∧ B w ∧ fapply Gs O Ps fuel w vs = .Ok r ∧
         ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j) ∧
-        (∀ t, S.utyp f = some t →
+        (∀ t, S.utyp f [] = some t →
           ∃ gt, G t = some gt ∧ gt [.IntV j] = .Ok (.BoolV true)) ∧
-        ∀ t, S.restyp f t = true → ∀ ks k, S.apps g = some (ks, k) →
+        ∀ t, S.restyp f [] t = true → ∀ ks k, S.apps g = some (ks, k) →
           Has S.kinds Cd (.tuple ks) (.TupleV vs) →
           ∀ v', VK S.cmap C k r v' CT →
           ∃ gt, G t = some gt ∧ gt [v'] = .Ok (.BoolV true))
@@ -399,7 +405,7 @@ theorem inline_truth_imp (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF
     (hp' : Inox.FMono.propForm body' = true)
     (himp : ∀ fuel E, ftruth Gs O Ps fuel E body = .Ok true →
       ∃ m, ftruth Gs O Ps m E body' = .Ok true)
-    (h : Lowers (S.at (tparams.zip θ)) (inlineCtx Γ ps es) body' p' .any)
+    (h : Lowers (S.scope (some θ) tparams) (inlineCtx Γ ps es) body' p' .any)
     {B : Int} {env env' : Env} (hΓ : EnvOk G O P S.cmap C S.kinds Cd B Γ env env' CT)
     (hTy : TyOk O Θ env) {fuel : Int}
     (hr : ftruth Gs O Ps fuel env (.FunctionInvocation f tps es) = .Ok true) :
@@ -422,8 +428,8 @@ theorem inline_truth_imp (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF
       obtain ⟨m', hr⟩ := himp _ _ hr
       have hE := envOk_inline (tys := bind_types tparams tps (env_types env)) hΓ hvs hbs
       exact lowers_truth hO hTW hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS
-        (Θ := tparams.zip θ) (by simpa [propK, hp'] using h) hE
-        (tyOk_bind hO (tysAt_resolve hO hTy hθ)) hr
+        (Θ := (S.scope (some θ) tparams).tenv) (by rw [propK, ite_eq_left hp']; exact h) hE
+        (tyOk_scope (S := S.at Θ) (o := some θ) hO hTy fun _ h => by cases h; exact hθ) hr
     | Stuck => rw [hc] at hr; simp [Inox.FMono.leafT] at hr
     | OutOfFuel => rw [hc] at hr; simp [Inox.FMono.leafT] at hr
   · simp [Inox.FMono.leafT] at hr
@@ -445,7 +451,7 @@ theorem inline_env
     {fuel : Int} (hr : ftruth Gs O Ps fuel env (.FunctionInvocation f tps es) = .Ok true) :
     ∃ bs m, EnvOk G O P S.cmap C S.kinds Cd B (inlineCtx Γ ps es)
         (.Env (bind_types tparams tps (env_types env)) bs) env' CT ∧
-      TyOk O (tparams.zip θ) (.Env (bind_types tparams tps (env_types env)) bs) ∧
+      TyOk O (S.scope (some θ) tparams).tenv (.Env (bind_types tparams tps (env_types env)) bs) ∧
       ftruth Gs O Ps m (.Env (bind_types tparams tps (env_types env)) bs) body = .Ok true := by
   obtain ⟨tparams', hFS, htp⟩ := hInl f ps body hf
   have htp' : tparams = tparams' := htp tparams ht
@@ -463,7 +469,7 @@ theorem inline_env
       simp only [Inox.FMono.leafT, show ¬ fuel ≤ 0 by omega, ite_false, hp, ite_true] at hr
       rw [Inox.FLocal.ftruth_capture Inox.FLocal.asmC_local] at hr
       exact ⟨bs, _, envOk_inline hΓ hvs hbs,
-        (tyOk_bind hO (tysAt_resolve hO hTy hθ)), hr⟩
+        (tyOk_scope (S := S.at Θ) (o := some θ) hO hTy fun _ h => by cases h; exact hθ), hr⟩
     | Stuck => rw [hc] at hr; simp [Inox.FMono.leafT] at hr
     | OutOfFuel => rw [hc] at hr; simp [Inox.FMono.leafT] at hr
   · simp [Inox.FMono.leafT] at hr

@@ -7,6 +7,8 @@ public import Inox.Joined.FoEq
 public import Inox.Truth
 public import Inox.LocalTyping
 public import Inox.FLocal
+import all Inox.FEval
+import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -15,8 +17,6 @@ import all Cpc.SmtValueOrder
 import all Logos.Parser.Core
 import all Logos.Parser.Datatypes
 import all Logos.Sexp
-import all Inox.Semantics
-import all Inox.FEval
 
 @[expose] public section
 

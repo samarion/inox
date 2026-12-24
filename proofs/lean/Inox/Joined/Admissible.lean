@@ -1,11 +1,12 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
+public import Inox.Joined.TypeOfBridge
 public import Inox.DeclaredErase
 public import Inox.Joined.EqElems
-public import Inox.Joined.TypeOfBridge
 public import Inox.Joined.LamTREval
 public import Inox.Joined.TcvEquiv
+import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -14,7 +15,6 @@ import all Cpc.SmtValueOrder
 import all Logos.Parser.Core
 import all Logos.Parser.Datatypes
 import all Logos.Sexp
-import all Inox.Semantics
 
 @[expose] public section
 
@@ -543,6 +543,6 @@ theorem tcad_of_admissible {O : Oracle} (hO : O.SoundRest) {P : Program}
 /-- What the semantics admits is of type-checked closures. -/
 instance {O' O : Oracle} {P : Program} : AdmitsCaptured (.none O') O P :=
   ⟨fun hO _ _ h => (tcv_of_admissible hO (admissible_of_admitted h)).choose_spec.2,
-    fun _ _ _ _ _ => trivial⟩
+    fun _ _ => trivial⟩
 
 end Inox.Joined

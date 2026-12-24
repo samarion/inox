@@ -646,52 +646,7 @@ macro "sim_auto" : tactic => `(tactic| repeat' (first
   | contradiction
   | (exfalso; omega)))
 
-/-- `P'` evaluates a first-order expression at fuel `n` as `P` does, where `P` evaluates it to a
-value, given that it does so at `n - 1`. -/
-theorem eval_ext_step (hO : O.Sound) (hX : Ext fs cs ss is fs' cs' ss')
-    (hpred : 0 < n → SimAt O (prog fs cs ss is) (prog fs' cs' ss' is) (n - 1)) :
-    SimAt O (prog fs cs ss is) (prog fs' cs' ss' is) n := by
-  have hcall := sim_call (O := O) hX hpred
-  suffices h : ∀ s, ∀ e : Expr, sizeOf e < s → fo e = true → ∀ tys vs vs',
-      (∀ x, Sim (lookup_var vs x) (lookup_var vs' x)) →
-      Sim (eval O (prog fs cs ss is) true n (.Env tys vs) e)
-        (eval O (prog fs' cs' ss' is) true n (.Env tys vs') e) from
-    fun e => h _ e (Nat.lt_succ_self _)
-  intro s
-  induction s with
-  | zero => intro e hs; omega
-  | succ s ih =>
-    intro e hs hfo tys vs vs' hv
-    cases e <;> (simp at hs) <;>
-      (simp only [fo, Bool.and_eq_true, Bool.false_eq_true] at hfo) <;>
-      (try (casesm* _ ∧ _)) <;> rw [eval, eval] <;>
-      (try simp only [env_types, env_vars, env_bind]) <;> sim_auto
-
 end
-
-theorem eval_ext_k (hO : O.Sound) (hX : Ext fs cs ss is fs' cs' ss') :
-    ∀ k : Nat, ∀ n : Int, n.toNat ≤ k → SimAt O (prog fs cs ss is) (prog fs' cs' ss' is) n
-  | 0 => fun _ hn => eval_ext_step hO hX fun h => absurd h (by omega)
-  | k + 1 => fun _ hn => eval_ext_step hO hX fun _ => eval_ext_k hO hX k _ (by omega)
-
-/-- `P'` evaluates a first-order expression as `P` does, where `P` evaluates it to a value, in
-environments where the variables of the first have the same values in the second. -/
-theorem eval_ext (hO : O.Sound) (hX : Ext fs cs ss is fs' cs' ss') (n : Int) :
-    SimAt O (prog fs cs ss is) (prog fs' cs' ss' is) n :=
-  eval_ext_k hO hX _ n (Nat.le_refl _)
-
-/-- A ground closure of a first-order body has the result in `P'` that it has in `P`. -/
-theorem apply_ext (hO : O.Sound) (hX : Ext fs cs ss is fs' cs' ss') {ps : List Param}
-    {body : Expr} {tys : List TypeBinding} (hb : fo body = true) (n : Int) (vs : List Value) :
-    Sim (apply O (prog fs cs ss is) true n (.ClosureV ps body (.Env tys [])) vs)
-      (apply O (prog fs' cs' ss' is) true n (.ClosureV ps body (.Env tys [])) vs) := by
-  unfold apply
-  split
-  · exact Sim.refl _
-  · split
-    · exact eval_ext hO hX _ body hb _ _ _ fun _ => Sim.refl _
-    · exact Sim.refl _
-    · exact Sim.refl _
 
 end
 

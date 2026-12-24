@@ -1,13 +1,15 @@
+/- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
 public import Inox.Joined.RelOracle
 public import Inox.NormalForm
 public import Inox.BoundTyping
 public import Inox.Joined.FreeVars
-public import Inox.Joined.ValueParts
 public import Inox.Intended
 public import Inox.Canon
 public import Inox.QEquiv
+public import Inox.Joined.ValueParts
+import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -16,10 +18,8 @@ import all Cpc.SmtValueOrder
 import all Logos.Parser.Core
 import all Logos.Parser.Datatypes
 import all Logos.Sexp
-import all Inox.Semantics
 
 @[expose] public section
-
 
 /-!
 # A type check of bodies and a typed relation of values
@@ -381,20 +381,6 @@ theorem ebeqs_erase_params : ∀ ps : List Param,
   | .Param _ t :: ps => by
     simp only [erase_params, ebeqs, ebeq_erase t, ebeqs_erase_params ps, Bool.and_self]
 end
-
-theorem etyEq_iff {T U : Ty} : etyEq T U = true ↔ erase T = erase U := by
-  refine ⟨ebeq_sound, fun h => ?_⟩
-  simp only [etyEq, h, ebeq_erase]
-
-theorem etysEq_iff {Ts Us : List Ty} : etysEq Ts Us = true ↔ erase_all Ts = erase_all Us := by
-  refine ⟨ebeqs_sound, fun h => ?_⟩
-  simp only [etysEq, h, ebeqs_erase]
-
-theorem etyEq_eq {T U : Ty} (h : etyEq T U = true) : erase T = erase U := etyEq_iff.mp h
-
-theorem etysEq_eq {Ts Us : List Ty} (h : etysEq Ts Us = true) : erase_all Ts = erase_all Us :=
-  etysEq_iff.mp h
-
 
 /-- The type of an operator of a scalar type on operands of that type. -/
 def sc1 : Option Ty → Option Ty
@@ -1501,15 +1487,6 @@ abbrev TRCq (Ws : Oracle → Prop) (P : Program) := TRCi P Ws
 abbrev TR (Ws : Oracle → Prop) (P : Program) := TRq Ws P none
 /-- `TR` position by position. -/
 abbrev TRL (Ws : Oracle → Prop) (P : Program) := TRLq Ws P none
-/-- `TR` of the elements of sets. -/
-abbrev TRE (Ws : Oracle → Prop) (P : Program) := TREq Ws P none
-/-- `TR` of the entries of bags. -/
-abbrev TRB (Ws : Oracle → Prop) (P : Program) := TRBq Ws P none
-/-- `TR` of the entries of maps. -/
-abbrev TRM (Ws : Oracle → Prop) (P : Program) := TRMq Ws P none
-/-- `TRC` with no leaf relation. -/
-abbrev TRC (Ws : Oracle → Prop) (P : Program) := TRCq Ws P none
-
 /-! ## The relation is symmetric -/
 
 theorem Mem2.symm {as bs xs ys : List Value} (h : Mem2 as bs xs ys) : Mem2 bs as ys xs := by
@@ -2071,10 +2048,6 @@ theorem trc_trk_aux : ∀ {l : Leaf} {K V : Ty} {a b : Value} {xs ys : List MapE
     .right hV hk (by have := tr_trk_aux h hl d; rwa [trk_def] at this)
 end
 
-/-- The typed relation is in the logical relation at every level. -/
-theorem tr_trk {T : Ty} {a b : Value} (h : TR Ws P T a b) (d : Nat) : TRk Ws P d T a b :=
-  tr_trk_aux h rfl d
-
 /-- Related lists of values are related at every level. -/
 theorem trl_relL_aux : ∀ {l : Leaf} {Ts : List Ty} {xs ys : List Value}, TRLq Ws P l Ts xs ys → l = none → ∀ j,
     RelL (TRk Ws P j) Ts xs ys
@@ -2141,16 +2114,6 @@ theorem eqTys_tsubsts {ss : List ADTSort} {E : List Id} {B : Bool} {σ : Id → 
     simp only [Inox.Local.tsubsts, eqTys, Bool.and_eq_true]
     exact ⟨eqTy_tsubst hσ T h.1, eqTys_tsubsts hσ Ts h.2⟩
 end
-
-theorem eqTys_map_tsubst {ss : List ADTSort} {E : List Id} {B : Bool} {σ : Id → Option Ty}
-    (hσ : ∀ x u, σ x = some u → eqTy ss E B u = true) :
-    ∀ Ts : List Ty, Ts.all (eqTy ss E B) = true →
-      eqTys ss E B (Ts.map (Inox.Local.tsubst σ)) = true
-  | [], _ => rfl
-  | T :: Ts, h => by
-    simp only [List.all_cons, Bool.and_eq_true] at h
-    simp only [List.map_cons, eqTys, Bool.and_eq_true]
-    exact ⟨eqTy_tsubst hσ T h.1, eqTys_map_tsubst hσ Ts h.2⟩
 
 mutual
 theorem eqTy_erase {ss : List ADTSort} {E : List Id} {B : Bool} : ∀ {T : Ty}, eqTy ss E B T = true →
@@ -2564,14 +2527,6 @@ theorem trc_valMap_r : ∀ {l : Leaf} {K V : Ty} {d d' : Value} {xs ys : List Ma
   | _, _, _, _, _, _, _, .right _ hk h => by simp [valMap, hk, tr_valTy_r h]
 end
 
-
-/-- At the scalar types, related values are the same. -/
-theorem tr_base_eq {T : Ty} {a b : Value} (h : TRq Ws P l T a b)
-    (hT : T = .IntegerType ∨ T = .BooleanType ∨ T = .UnitType) : b = a :=
-  tr_eq h (by rcases hT with rfl | rfl | rfl <;> rfl)
-
-theorem ibv_baseV {T : Ty} {v : Value} (h : IBV T v) : baseV T v = true := by
-  cases T <;> cases v <;> simp_all [IBV, baseV]
 
 end
 

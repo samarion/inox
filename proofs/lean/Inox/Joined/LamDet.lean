@@ -2,12 +2,13 @@
 module
 
 public import Inox.Joined.LamSim
-public import Inox.Joined.Mk
 public import Inox.Joined.ChainLower
 public import Inox.Joined.LinkCodes
 public import Inox.Joined.LinkRich
 public import Inox.Joined.ParamTyping
 public import Inox.Joined.TypedEval
+public import Inox.Joined.Mk
+import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -16,7 +17,6 @@ import all Cpc.SmtValueOrder
 import all Logos.Parser.Core
 import all Logos.Parser.Datatypes
 import all Logos.Sexp
-import all Inox.Semantics
 
 @[expose] public section
 
@@ -249,7 +249,7 @@ end
 /-- The instances of datatypes of the input whose fields are of kinds of `detP`. -/
 def Link.detSorts (L : Link) (R : InputRead) : List Id :=
   filterFix (fun S s => L.κ.all fun ((c, i), _) => match (L.sig R).kinds c (L.instTargs R i) with
-      | some (s0, ks) => s0 != s || detPs (fun h => !L.qfTy (erase (L.dTy R h))) S.contains ks
+      | some (s0, ks) => s0 != s || detPs (fun h => !L.jfTy (erase (L.dTy R h))) S.contains ks
       | none => true)
     (L.κ.length + 1) (L.κ.map (·.1.2))
 
@@ -284,7 +284,7 @@ theorem kinds_ctorIn {L : Link} {R : InputRead} {c s : Id} {tps : List Ty} {ks :
 
 theorem detSorts_spec {L : Link} {R : InputRead} {c s : Id} {tps : List Ty} {ks : List LK}
     (hc : (L.sig R).kinds c tps = some (s, ks)) (hs : (L.detSorts R).contains s = true) :
-    detPs (fun h => !L.qfTy (erase (L.dTy R h))) (L.detSorts R).contains ks = true := by
+    detPs (fun h => !L.jfTy (erase (L.dTy R h))) (L.detSorts R).contains ks = true := by
   obtain ⟨ht, c', hm⟩ := kinds_targs hc
   have h := List.all_eq_true.mp (List.all_eq_true.mp (filterFix_all (by simp))
     s (List.contains_iff_mem.mp hs)) _ hm

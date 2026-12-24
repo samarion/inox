@@ -1,7 +1,9 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
-public import Inox.Joined.KnownTy
+public import Inox.Joined.ByResults
+public import Inox.Joined.KnownSorts
+import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -10,10 +12,8 @@ import all Cpc.SmtValueOrder
 import all Logos.Parser.Core
 import all Logos.Parser.Datatypes
 import all Logos.Sexp
-import all Inox.Semantics
 
 @[expose] public section
-
 
 /-!
 # The types of function values whose extensional equalities the link lowers
@@ -26,8 +26,9 @@ when they are of one class (`Inox/Joined/ExtFo.lean`): first-order types, tuples
 functions, curried ones included, whose parameters are of the types of `shTy`: the primitive types,
 type parameters, tuples, sets of elements and maps of keys that the semantics compares as values,
 and datatypes without invariants, custom equalities nor refined fields, whose fields are of such
-types. Where functions are partial, the parameters may also be functions between such types, of any
-order, and tuples of these (`knTy`).
+types. Where functions are partial, or the classes go by results, the parameters may also be functions
+between such types, of any order, tuples of these, and datatypes and maps that hold such functions
+(`knR`).
 -/
 
 namespace Inox.Joined
@@ -48,34 +49,57 @@ theorem partFns_program (R : InputRead) : partFns R.program = !R.total := by
   cases h : R.total <;> simp [InputRead.program, partFns, h]
 
 /-- Types that the semantics gives exactly the values of type-checked closures, given whether
-functions are partial (`part`), the constructors `cs` and the sorts `ss`: of `shTy`, and, where
-functions are partial, of `knTy`. -/
-def toldTy (part : Bool) (cs : List Constructor) (ss : List ADTSort) (T : Ty) : Bool :=
-  shTy ss (shSorts cs ss) (fun _ => true) T || part && knTy ss (shSorts cs ss) (tcvSorts cs ss) T
+functions are partial (`part`), whether the classes go by results (`on`), the constructors `cs` and
+the sorts `ss`: of `shTy`, and, where functions are partial or the classes go by results, of
+`knR`. -/
+def toldTy (part on : Bool) (cs : List Constructor) (ss : List ADTSort) (T : Ty) : Bool :=
+  shTy ss (shSorts cs ss) true (fun _ => true) T ||
+    (part || on) && knR cs ss T
+
+theorem toldTy_cases {part on : Bool} {cs : List Constructor} {ss : List ADTSort} {T : Ty}
+    (h : toldTy part on cs ss T = true) : shTy ss (shSorts cs ss) true (fun _ => true) T = true ∨
+      (part = true ∨ on = true) ∧ knR cs ss T = true := by
+  simpa only [toldTy, Bool.or_eq_true, Bool.and_eq_true] using h
+
+/-- The types of `toldTy` have no refinements. -/
+theorem toldTy_erase {part on : Bool} {P : Program} {T : Ty}
+    (h : toldTy part on (pCs P) (pSs P) T = true) : erase T = T := by
+  rcases toldTy_cases h with h | ⟨-, h⟩
+  · exact sh_erase h
+  · exact knR_erase T h
 
 mutual
 /-- First-order types, tuples, and types of functions whose parameters are of `toldTy`, curried ones
 included, given the constructors `cs` and the sorts `ss`. -/
-def extTyOf (part : Bool) (cs : List Constructor) (ss : List ADTSort) : Ty → Bool
-  | .FunctionType Ts U => Ts.all (toldTy part cs ss) && extTyOf part cs ss U
-  | .TupleType Ts => extTysOf part cs ss Ts
+def extTyOf (part on : Bool) (cs : List Constructor) (ss : List ADTSort) : Ty → Bool
+  | .FunctionType Ts U => Ts.all (toldTy part on cs ss) && extTyOf part on cs ss U
+  | .TupleType Ts => extTysOf part on cs ss Ts
   | T => foTy ss (foSorts cs ss) T
 /-- `extTyOf` of each type. -/
-def extTysOf (part : Bool) (cs : List Constructor) (ss : List ADTSort) : List Ty → Bool
+def extTysOf (part on : Bool) (cs : List Constructor) (ss : List ADTSort) : List Ty → Bool
   | [] => true
-  | T :: Ts => extTyOf part cs ss T && extTysOf part cs ss Ts
+  | T :: Ts => extTyOf part on cs ss T && extTysOf part on cs ss Ts
 end
 
-theorem extTysOf_iff {part : Bool} {cs : List Constructor} {ss : List ADTSort} : ∀ {Ts : List Ty},
-    extTysOf part cs ss Ts = true ↔ ∀ T ∈ Ts, extTyOf part cs ss T = true
+theorem extTysOf_iff {part on : Bool} {cs : List Constructor} {ss : List ADTSort} : ∀ {Ts : List Ty},
+    extTysOf part on cs ss Ts = true ↔ ∀ T ∈ Ts, extTyOf part on cs ss T = true
   | [] => by simp [extTysOf]
   | T :: Ts => by simp [extTysOf, extTysOf_iff (Ts := Ts)]
 
 /-- `extTyOf` of a program. -/
-def extTy (P : Program) : Ty → Bool := extTyOf (partFns P) (pCs P) (pSs P)
+def extTy [ByResults] (P : Program) : Ty → Bool := extTyOf (partFns P) ByResults.on (pCs P) (pSs P)
 
 /-- The types of `toldTy` in the program. -/
-abbrev Told (P : Program) (T : Ty) : Prop := toldTy (partFns P) (pCs P) (pSs P) T = true
+abbrev Told (P : Program) (T : Ty) : Prop := toldTy (partFns P) false (pCs P) (pSs P) T = true
+
+/-- The types of `toldTy` in the program, where the classes go by results too: those that the
+semantics gives exactly the values that the classes speak of. -/
+abbrev ToldR [ByResults] (P : Program) (T : Ty) : Prop :=
+  toldTy (partFns P) ByResults.on (pCs P) (pSs P) T = true
+
+/-- Where the input has extensional equalities of function values, those of the type `T` are
+compared by their codes: the type is of `extTy`. -/
+def InputRead.extOk [ByResults] (R : InputRead) (T : Ty) : Bool := !R.extEq || extTy R.program (erase T)
 
 /-! ## The kinds of tuples and datatypes with function values -/
 

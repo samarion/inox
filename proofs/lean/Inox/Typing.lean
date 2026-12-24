@@ -82,10 +82,10 @@ end
 /-- The closures admitted at a type, under a well-founded typing, are those that type check
 there. -/
 theorem Oracle.TypingWF.admitted {O : Oracle} {P : Program} (hT : O.TypingWF P) (t : Ty)
-    (ps : List Param) (b : Expr) (e : Env) :
+    (ps : List Param) (b : Expr) (e : Env) (hv : O.AdmitNeed P (.ClosureV ps b e)) :
     Inox.Semantics.admitted O P t (.ClosureV ps b e) =
       Inox.Semantics.admissible O P (O.lambdas P) t (.ClosureV ps b e) := by
-  simp [Inox.Semantics.admitted, hT.admits]
+  simp [Inox.Semantics.admitted, hT.admits _ _ hv]
 
 /-- An admitted value is admissible, whatever the oracle admits. -/
 theorem admissible_of_admitted {O : Oracle} {P : Program} {t : Ty} {v : Value}
@@ -1744,6 +1744,14 @@ theorem congruent_of_inert_det (hO : O.Sound) {P : Program} {ps : List Param} {b
 type has values whatever its result type. -/
 def PartialFns : Program → Prop
   | .Program _ _ _ _ _ ft => ft = .PartialFunctions
+
+/-- Where functions are partial, the typings take every closure as admitted. -/
+theorem admitNeed_of_partial {O : Oracle} {P : Program} (hP : PartialFns P) (v : Value) :
+    O.AdmitNeed P v := by
+  obtain ⟨_, _, _, _, _, ft⟩ := P
+  simp only [PartialFns] at hP
+  subst hP
+  exact .inr (.inl rfl)
 
 theorem function_terminates_of_partial_det {P : Program} (hP : PartialFns P)
     {env : Env} {f : Value} {Ts : List Ty} : O.Det (.function_terminates P env f Ts) true := by

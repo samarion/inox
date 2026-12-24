@@ -100,10 +100,12 @@ variable {O : Oracle} {P : Program} [KeepsAdmitted O P]
 theorem opensTy_open (hO : O.Sound) (hT : O.TypingWF P) (hF : HasTyFields P) {T : Ty}
     (h : opensTy (pCs P) (pSs P) T = true) : OpenTcv O P T := by
   simp only [opensTy, Bool.and_eq_true, decide_eq_true_eq, Bool.or_eq_true] at h
-  obtain ⟨hE, h | h⟩ := h
+  obtain ⟨hE, ⟨h, hq⟩ | h⟩ := h
   · intro E v hv
+    have hq := eqCov_of_eqFree (P := P) hq
     obtain ⟨fs, cs, ss, is, eqs, ft⟩ := P
-    have := open_hasTy hO hT hF v [] T E .nil h (open_type hT hv)
+    have := open_hasTy hO hT hF v [] T E .nil h (by rw [QEquiv.resolveT_nil, hE]; exact hq)
+      (open_type hT hv)
     rwa [QEquiv.resolveT_nil, hE] at this
   · exact kn_open hO hT T h
 

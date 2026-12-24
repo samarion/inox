@@ -3,6 +3,7 @@ module
 
 public import Inox.Joined.Up
 public import Inox.Bridge.Binders
+import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -12,7 +13,6 @@ import all Cpc.SmtValueOrder
 import all Logos.Parser.Core
 import all Logos.Parser.Datatypes
 import all Logos.Sexp
-import all Inox.Semantics
 
 @[expose] public section
 
@@ -120,37 +120,6 @@ theorem isPrim_ofV {p : PK} {v : Value} (h : p.ofV v) : IsPrim v = true := by
   | bv | str => obtain ⟨_, rfl, -⟩ := h; rfl
   | _ => obtain ⟨_, rfl⟩ := h; rfl
 
-/-- The values of kinds of `LK.primLike` are primitive. -/
-theorem isPrim_primLike {K : CMap} {C : Codes} {CT : DCodes} {k : LK} (hk : k.primLike = true)
-    {v v' : Value} (h : VK K C k v v' CT) : IsPrim v = true := by
-  cases k <;> simp only [LK.primLike, Bool.false_eq_true] at hk
-  case prim => exact h.1
-  case real => obtain ⟨⟨_, _, rfl, -⟩, -⟩ := h; rfl
-  case bv | str => obtain ⟨⟨_, rfl, -⟩, -⟩ := h; rfl
-  all_goals obtain ⟨⟨_, rfl⟩, -⟩ := h; rfl
-
-/-- The kinds of `LK.primLike` have no function values. -/
-theorem noFn_primLike {k : LK} (hk : k.primLike = true) : k.noFn = true := by
-  cases k <;> simp_all [LK.primLike, LK.noFn]
-
-/-- A lookup by SMT values finds the default, or what the lookup of an equal key of an entry finds,
-where the keys are primitive. -/
-theorem getE_mget_prim {D : List Data} {d k : Value} : ∀ {es : List MapEntry},
-    (∀ a ∈ entryKeys es, IsPrim a = true) →
-      getE D d k es = d ∨ ∃ a ∈ entryKeys es, trV D a = trV D k ∧ getE D d k es = mget es d a
-  | [], _ => .inl rfl
-  | .MapEntry a b :: es, h => by
-    by_cases hk : trV D a = trV D k
-    · refine .inr ⟨a, by simp [map_keys], hk, ?_⟩
-      simp [getE, entKey, entVal, hk, mget, keyCls, entryKey, clsVal, entryVal]
-    · simp only [getE, entKey, hk, ite_false]
-      refine (getE_mget_prim fun a h' => h a (by simp [map_keys, h'])).imp id ?_
-      rintro ⟨a0, ha, he, hg⟩
-      refine ⟨a0, by simp [map_keys, ha], he, hg.trans ?_⟩
-      have hne : canonD a ≠ canonD a0 := fun hc => hk (by
-        rw [← canonD_prim_eq (h a (by simp [map_keys])) hc]; exact he)
-      simp [mget, keyCls, entryKey, hne]
-
 /-- Distinct values are distinct as the lowering checks sets and keys. -/
 theorem prims_distinct_of_nodup {xs : List Value} (h : xs.Nodup) : prims_distinct xs = true :=
   (Inox.prims_distinct_iff xs).mpr
@@ -213,11 +182,6 @@ theorem collPrim_has_type {O : Oracle} (hO : O.Sound) {D : List Data} {P : Progr
       obtain ⟨rfl, rfl, h0, h1, h2⟩ := hv
       simp [h1, pow2_eq hw.le, h2]
   · cases h
-
-theorem collPrim_isPrim {D : List Data} {E : Ty} {p : PK} (h : collPrim E = some p) {v : Value}
-    (hv : HasV D v E) : IsPrim v = true := by
-  unfold collPrim at h
-  split at h <;> first | (cases h; done) | (cases v <;> simp_all [HasV, IsPrim])
 
 /-- The type `E` of `collPrim` is its own erasure, whatever types the type parameters have. -/
 theorem collPrim_resolve {O : Oracle} (hO : O.Sound) {tenv : List TypeBinding} {p : PK} :

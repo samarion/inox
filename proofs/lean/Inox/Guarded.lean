@@ -208,11 +208,6 @@ theorem apply_with_congr' {O : Oracle} {qa qa' : Question → Bool} {P : Program
     apply_with O qa P g n f vs = apply_with O qa' P g n f vs :=
   apply_with_congr (fun _ => eval_with_congr hg _) f vs
 
-/-- Unguarded evaluation reads no answer. -/
-theorem eval_with_unguarded {O : Oracle} (qa qa' : Question → Bool) (P : Program) (n : Int)
-    (env : Env) (e : Expr) : eval_with O qa P false n env e = eval_with O qa' P false n env e :=
-  eval_with_congr (O := O) (P := P) (g := false) (fun h => Bool.noConfusion h) n env e
-
 /-! ## More `true` answers keep every value -/
 
 /-- Every value that `r` finds, `r'` finds. -/

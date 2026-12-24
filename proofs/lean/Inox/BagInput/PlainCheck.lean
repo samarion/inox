@@ -80,7 +80,7 @@ def inPlainB (C : Coverage) (R0 : InputRead) (G : List Inst) : Bool :=
     (C.sig.sorts.all fun e => sortArityEq (pSs P) e.1 (e.2.1.map .TypeParameter) &&
       !Inox.Joined.sortEq (pSs P) e.1) &&
     C.elems.all fun p => tyOkS (pSs P) (inOkS C) [] [] (fun _ => true) (inAds C) (erase p.2) &&
-      (!C.sig.sig.foElem p.1 || bagTy (pSs P) (erase p.2))
+      decide (p.1 < top C) && (!C.sig.sig.foElem p.1 || bagTy (pSs P) (erase p.2))
 
 /-- **Pure types are of `tyOkS`**, in a program whose primitive types are of `HasTyOk` and whose
 sorts of the coverage are of `okS`, of the arity of the coverage, without an equality of their own
@@ -145,7 +145,7 @@ theorem tyOkS_argTy {t : Ty} {k : Kind} (ha : ArgTy (sigOf C) C.names (TeOf C.el
   obtain ⟨-, hel⟩ := h'
   induction ha with
   | elem hT =>
-    have := (hel _ hT).1
+    have := (hel _ hT).1.1
     rwa [he] at this
   | refine => exact absurd he (erase_ne_refT _ _ _ _)
   | pure hp =>
@@ -156,7 +156,7 @@ theorem tyOkS_argTy {t : Ty} {k : Kind} (ha : ArgTy (sigOf C) C.names (TeOf C.el
     simp only [tyOkS, Bool.and_eq_true]
     refine ⟨ih he, ?_⟩
     have := (hel _ hT).2
-    rw [show C.sig.sig.foElem _ = true from hk.2, Bool.not_true, Bool.false_or] at this
+    rw [← sigOf_foElem_lt (of_decide_eq_true (hel _ hT).1.2), hk.2, Bool.not_true, Bool.false_or] at this
     rwa [he] at this
   | set _ _ _ ih =>
     simp only [erase, Ty.SetType.injEq] at he
@@ -200,18 +200,18 @@ theorem tyClosed_in (hG : InstsHold R0.program G) :
 end
 
 /-- **`InKeeps` for the oracle of the encoded input, where `inPlainB` checks the types of the
-coverage**, `O` admits every closure and lists the lambdas of the input, and the primitive types
+coverage**, `O` admits the closures that check and lists the lambdas of the input, and the primitive types
 of pure types are of `HasTyOk`. -/
 theorem inKeeps_of_check {O : Oracle} {C : Coverage} {R0 Re : InputRead} {Ls : List LambdaEntry}
     {G : List Inst} {S : USig} (hO : O.Sound) (hTA : O.Answered) (hR : O.Respects)
-    (hne : R0.program ≠ Re.program) (hTW : O.TypingWF R0.program)
+    (hne : R0.program ≠ Re.program) (hAL : O.AdmitsListed R0.program)
     (hLL : LamsListed O R0.program S) (hGw : GenericWith R0.program S)
     (hcl : closedTC R0.program = true) (hIP : InterpsPure R0.program)
     (hprim : ∀ t, PrimTy t → HasTyOk (pSs R0.program) t = true)
     (hG : InstsHold R0.program G) (h : inPlainB C R0 G = true) :
     InKeeps (varOracle O C R0 Re Ls) C R0 Re (fun t =>
       tyOkS (pSs R0.program) (inOkS C) [] [] (fun _ => true) (inAds C) t = true ∧ erase t = t) :=
-  ⟨keeps_varOracle_in_cl hO hTA hR hne hTW hLL hGw hcl hIP (tyClosed_in h hG),
+  ⟨keeps_varOracle_in_cl hO hTA hR hne hAL hLL hGw hcl hIP (tyClosed_in h hG),
     fun _ _ hf he => ⟨tyOkS_fnsTy hprim h (fun _ _ _ hm => hm) hf he, he⟩⟩
 
 end Inox.BagInput

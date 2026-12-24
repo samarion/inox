@@ -3,8 +3,8 @@ module
 
 public import Inox.FMono
 public import Inox.Lowered.Kinds
-import all Inox.Semantics
 import all Inox.FEval
+import all Inox.Semantics
 
 @[expose] public section
 

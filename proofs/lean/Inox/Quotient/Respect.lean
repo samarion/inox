@@ -85,6 +85,9 @@ structure Rules.Stable (D : Rules) (P : Program) : Prop where
   /-- No template satisfies a law. Two variables that match the same one hold equivalent values, but
   have types on their own, and a template may need that they hold the same representation. -/
   exp : ∀ {t Ts U}, ¬ D.Exp t Ts U
+  /-- The function values that are related to themselves whatever their code are so as their
+  class. -/
+  fn : ∀ {Ts U v w}, D.Fn Ts U v → equiv_value v w = true → D.Fn Ts U w
 
 section
 variable {ta tb : List TypeBinding} {rho : List IdPair}
@@ -650,7 +653,7 @@ theorem r_ev (hO : O.Sound) (hL : Laws O P Rep) (hs : RespRep P Rep) (hr : ∀ t
       (j_pair hO.toSoundRest hS hj e2 (CtxP.binds hq hl ((ctxP_paired Γ _).mono fun q m =>
         List.mem_append_right _ m)))
       (hr _) .refl (env hk hc fun x T v w a b c => @ih x T v w a b c)
-  | opq h => exact .opq h
+  | opq h => exact .opq (h.imp id fun h => hS.fn h hw)
   | @prop e tys tys' vs vs' Γ τ hj _ hk _ _ _ _ ih =>
     obtain ⟨c, tys2, us, pairs, rfl, hp, hc⟩ := (Equivalent.eqv_iff _ _).1 hw
     exact r_prop (j_pair hO.toSoundRest hS hj hp (ctxP_paired Γ _))

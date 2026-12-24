@@ -4,8 +4,8 @@ module
 public import Inox.Bags
 public import Inox.FSound
 public import Inox.Quotient.Decide
-import all Inox.Semantics
 import all Inox.FEval
+import all Inox.Semantics
 
 @[expose] public section
 

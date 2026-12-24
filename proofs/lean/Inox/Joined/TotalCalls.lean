@@ -4,6 +4,8 @@ module
 public import Inox.Joined.AppResults
 public import Inox.Joined.DiffInput
 public import Inox.Joined.BodyVal
+import all Inox.FEval
+import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -13,8 +15,6 @@ import all Cpc.SmtValueOrder
 import all Logos.Parser.Core
 import all Logos.Parser.Datatypes
 import all Logos.Sexp
-import all Inox.Semantics
-import all Inox.FEval
 
 @[expose] public section
 
@@ -26,7 +26,8 @@ Where the functions of the input are total, a function value of a type of functi
 at arguments of the types of its parameters, refinements included (`has_of_parts`). Where a term of
 the query holds such a function value and other terms hold such arguments, the call of the query that
 applies one to the others has a value (`called_of_total`). The calls of the uninterpreted functions of
-the input are such applications, of the codes of their interpretations.
+the input are such applications, of the codes of their interpretations, and those of the lambdas whose
+typings are among some given ones.
 
 `totalApps` gives these calls among some candidates, each unless one of the conditions holds under
 which its arguments may not be of the types of the parameters.
@@ -59,7 +60,7 @@ variable {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link}
 
 /-- Where the application of a function value has a value in the input, the call of the function `g` of
 the link at its code and at the lowerings of the arguments has one in the query. -/
-theorem call_of_app (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program)
+theorem call_of_app [ByResults] (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program)
     (hL : LinkTruth O R r L G) {g : Id} {ks : List LK} {k : LK}
     (hk : (L.sig R).apps g = some (ks, k)) {v w : Value} (hcd : CodeTy O R L g v)
     (hvk : VK (L.sig R).cmap (codesT O R.program (linkCd O R.program)) (.code g) v w
@@ -156,7 +157,7 @@ theorem call_of_app (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.progr
 
 /-- `call_of_app` for the term of the query that applies the function value, by a function of the
 query or by a dispatcher: it has a value. -/
-theorem called_of_app (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program)
+theorem called_of_app [G.Unfolds] [ByResults] (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program)
     (hL : LinkTruth O R r L G) {M : SmtModel} {s : Sig} (hs : s ∈ sigsR r) (hpr : s.app = true ∨ s.prop = false)
     {z : SmtTerm} {us : List SmtTerm} {A0 : Ty} {As : List Ty}
     (hps : s.params.map Prod.snd = A0 :: As) {k0 : LK} {g : Id}
@@ -206,7 +207,7 @@ end Sound
 /-- The guards of the candidates `C` that apply the function value of the term `t`, of the type `T`
 unless one of the conditions `G` holds, where the terms `known` hold values of their types and `c` builds the
 conditions of the arguments. -/
-def totalAt (R : InputRead) (r : TermSteps) (L : Link) (V : ValSig) (c : BuildSig)
+def totalAt [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (V : ValSig) (c : BuildSig)
     (known : List TRef) (C : List SmtTerm) (G : List SmtTerm) (t : TRef) : List (SmtTerm × SmtTerm) :=
   match fnParts t.T with
   | none => []
@@ -232,20 +233,20 @@ def totalAt (R : InputRead) (r : TermSteps) (L : Link) (V : ValSig) (c : BuildSi
 
 /-- The calls among the terms `C` that apply function values, under total functions, each with a
 guard where the function value and the arguments are of their types, which it then has a value at,
-given that the calls of `J` have values where their guards hold. -/
-def totalApps (R : InputRead) (r : TermSteps) (L : Link) (C : List SmtTerm)
-    (J : List (SmtTerm × SmtTerm)) : List (SmtTerm × SmtTerm) :=
+given that the calls of `J` have values where their guards hold and that the typings `ls` hold. -/
+def totalApps [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (ls : List TRef)
+    (C : List SmtTerm) (J : List (SmtTerm × SmtTerm)) : List (SmtTerm × SmtTerm) :=
   if R.total && !C.isEmpty then
-    let ts := typedAll R r L J [] [] []
+    let ts := typedAll R r L J [] ls []
     let known := ts.filterMap fun (G, t) => if G.isEmpty then some t else none
     let V := linkVals R r L J
     let c := appBuild R r L V ts []
     (ts.flatMap fun (G, t) => totalAt R r L V c known C G t).eraseDups
   else []
 
-theorem totalApps_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link)
-    (C : List SmtTerm) (J : List (SmtTerm × SmtTerm)) :
-    totalApps { R with interps := is } r L C J = totalApps R r L C J := by
+theorem totalApps_interps [ByResults] (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link)
+    (ls : List TRef) (C : List SmtTerm) (J : List (SmtTerm × SmtTerm)) :
+    totalApps { R with interps := is } r L ls C J = totalApps R r L ls C J := by
   unfold totalApps totalAt
   simp only [typedAll_interps, appBuild_interps, linkKindTo_interps]
   rfl
@@ -255,7 +256,7 @@ variable [FunTyping]
 variable {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link}
 
 /-- The calls of `totalApps` have values where their guards hold. -/
-theorem inv_totalApps (hO : O.Sound) (hRsp : O.Respects) [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program)
+theorem inv_totalApps [G.Reads] [G.Unfolds] [ByResults] [PerLink O R L] (hO : O.Sound) (hRsp : O.Respects) [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program)
     (hty : LogosTyping) (hsrc : sourceCheck r = true)
     (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' →
       (L.sig R).cmap d tps' = some c' → c = d)
@@ -266,20 +267,23 @@ theorem inv_totalApps (hO : O.Sound) (hRsp : O.Respects) [KeepsAdmitted O R.prog
     (hV : QueryTyped (dataOf r) O R.program (L.sig R).cmap
       (codesT O R.program (linkCd O R.program)) (linkCT O (linkCd O R.program) R L)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) env
-      (qVars R L (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)) R.query
-        (witGroups R L (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)))
+      (qVars R L (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)) R.query (R.CallsTyped O L.outer)
+        (witGroups R L (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query))
+        (DepGraph O R r L G))
     (hM : Agrees G O (linkProgram R r L) (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) env M)
     (hsat : Inox.Satisfies M (Inox.Extend.extend r.base r.fresh))
     (hit : R.InterpsTyped O) (hVals : ValsHold G O R r L M) {J : List (SmtTerm × SmtTerm)}
-    (hJ : Inv G O (linkProgram R r L) (dataOf r) (sigsR r) M J) (C : List SmtTerm) :
-    Inv G O (linkProgram R r L) (dataOf r) (sigsR r) M (totalApps R r L C J) := by
-  have hall := typedAll_ok hO hRsp hTW hty hsrc hK hP hG hL hV hM hsat hit hVals hJ (B := []) (ls := []) (ws := [])
-    (fun _ h => absurd h List.not_mem_nil) (fun _ h => absurd h List.not_mem_nil)
+    (hJ : Inv G O (linkProgram R r L) (dataOf r) (sigsR r) M J) {ls : List TRef}
+    (hls : RefsHold (dataOf r) O R.program (L.sig R).cmap (codesT O R.program (linkCd O R.program))
+      (linkCT O (linkCd O R.program) R L) M ls) (C : List SmtTerm) :
+    Inv G O (linkProgram R r L) (dataOf r) (sigsR r) M (totalApps R r L ls C J) := by
+  have hall := typedAll_ok hO hRsp hTW hty hsrc hK hP hG hL hV hM hsat hit hVals hJ (B := []) (ws := [])
+    (fun _ h => absurd h List.not_mem_nil) hls
     (fun _ h => absurd h List.not_mem_nil) (es := []) (fun _ h => absurd h List.not_mem_nil)
-    (E := []) (fun _ h => absurd h List.not_mem_nil)
+    (E := []) (fun _ h => absurd h List.not_mem_nil) (F := []) (fun _ h => absurd h List.not_mem_nil)
   have hk : RefsHold (dataOf r) O R.program (L.sig R).cmap (codesT O R.program (linkCd O R.program))
-      (linkCT O (linkCd O R.program) R L) M ((typedAll R r L J [] [] []).filterMap fun (G, t) =>
+      (linkCT O (linkCd O R.program) R L) M ((typedAll R r L J [] ls []).filterMap fun (G, t) =>
         if G.isEmpty then some t else none) := by
     intro t ht
     obtain ⟨⟨G0, t0⟩, h0, he⟩ := List.mem_filterMap.mp ht
@@ -293,9 +297,9 @@ theorem inv_totalApps (hO : O.Sound) (hRsp : O.Respects) [KeepsAdmitted O R.prog
   have hD := dataOk_of_check hsrc.1.1.1.1
   have happs := linkApps_ok hO hRsp hTW hty hsrc' hP hL hM (A := []) fun _ h => absurd h List.not_mem_nil
   have hS := sigOk_of_check hD hFo hsrc.1.1.1.2
-  have hb : BuildXOk (appBuild R r L (linkVals R r L J) (typedAll R r L J [] [] []) []) O R.program (codesT O R.program (linkCd O R.program))
+  have hb : BuildXOk (appBuild R r L (linkVals R r L J) (typedAll R r L J [] ls []) []) O R.program (codesT O R.program (linkCd O R.program))
       (linkCT O (linkCd O R.program) R L) M :=
-    buildX_ok (c := appBuild R r L (linkVals R r L J) (typedAll R r L J [] [] []) []) hO hTW hty hsat.1 hD codesT_plain (fkOf_ok false _) hpr
+    buildX_ok (c := appBuild R r L (linkVals R r L J) (typedAll R r L J [] ls []) []) hO hTW hty hsat.1 hD codesT_plain (fkOf_ok false _) hpr
       (fun _ _ _ _ => boolT_ok hO hRsp hTW hit) (cmpTy_ok hO hTW)
       (linkBuild_key (r := r) (V := linkVals R r L J) hO hTW codesT_plain hL.typed.inj.1) hL.typed.syms (hVals J hJ) hG fnCodes_le (linkBuild_fnSym (r := r) (V := linkVals R r L J) hO hTW) hL.consts (hM.1 1) hall
   rintro ⟨gd, c⟩ hq hgd
@@ -349,7 +353,7 @@ theorem inv_totalApps (hO : O.Sound) (hRsp : O.Respects) [KeepsAdmitted O R.prog
   obtain ⟨hvh, hvk⟩ := linkKindTo_ok (r := r) codesT_plain hO hTW _ _ _ _ hkt bs v w hvT hvk
   rcases valArgs_ok (hVals J hJ) hN with ⟨x, hx, h⟩ | ⟨ws0, hws0, hus0⟩
   · exact absurd h (hno x (List.mem_append_right _ (List.mem_append_left _ hx)))
-  rcases argAlts_ok (c := appBuild R r L (linkVals R r L J) (typedAll R r L J [] [] []) []) hO hTW (fkOf_ok false _) hpr
+  rcases argAlts_ok (c := appBuild R r L (linkVals R r L J) (typedAll R r L J [] ls []) []) hO hTW (fkOf_ok false _) hpr
     (fun _ _ _ _ => boolT_ok hO hRsp hTW hit) happs
     (fun h => ⟨by simp only [h, ite_true], holdsEval_program hO hRsp hTW⟩) hb
     (linkKindTo_ok (r := r) codesT_plain hO hTW) hk hctx hws0 hus0

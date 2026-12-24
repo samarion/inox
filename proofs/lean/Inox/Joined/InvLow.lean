@@ -5,6 +5,8 @@ public import Inox.Truth
 public import Inox.Joined.Down
 public import Inox.Lowered.Check
 public import Inox.Reached.Total
+import all Inox.FEval
+import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -13,8 +15,6 @@ import all Cpc.SmtValueOrder
 import all Logos.Parser.Core
 import all Logos.Parser.Datatypes
 import all Logos.Sexp
-import all Inox.Semantics
-import all Inox.FEval
 
 @[expose] public section
 
@@ -108,13 +108,14 @@ theorem invLowFnW_ok {kd : Id → LK} {ok : Id → Ty → Bool} {R : InputRead} 
 
 /-- The functions of `invLowFnW` hold of what the values of their sorts are lowered to, values of the
 kind that `kd` gives them and of the types that `ok` accepts. -/
-theorem invLowW_sound {kd : Id → LK} {ok : Id → Ty → Bool} {G Gs : Graph} {O : Oracle} {R : InputRead}
-    {r : TermSteps} {L : Link} {Rf : List Refinement} {extra : List FunDef} {C : Codes}
+theorem invLowW_sound {kd : Id → LK} {ok : Id → Ty → Bool} {G Gs : Graph} [G.Reads] [G.Unfolds] {O : Oracle} {R : InputRead}
+    {r : TermSteps} {L : Link} [(L.sig R).Applies Gs] [(L.sig R).Selects Gs] {Rf : List Refinement} {extra : List FunDef} {C : Codes}
     {Cd : Vals} (hO : O.Sound) (hTW : O.TypingWF R.program)
     (hBI : InvsBool O R.program) (hIH : InvsOn Gs O R.program)
     (hF : Funs Gs O R.program (programWithR (dataOf r) Rf r.equations extra fe) (L.sig R))
     (hC : Ctors R.program (programWithR (dataOf r) Rf r.equations extra fe) (L.sig R))
-    (hG : ∀ f o g ks k, (L.sig R).funs f o = some (g, ks, k) → Gs f = none → G g = none)
+    (hG : ∀ f o g ks k, (L.sig R).funs f o = some (g, ks, k) → Gs f = none →
+      G g = none ∨ AnsCall Gs G O R.program (L.sig R).kinds Cd (L.sig R).cmap C CT f o g ks k)
     (hSrc : Source Gs G O R.program (programWithR (dataOf r) Rf r.equations extra fe) (L.sig R) C Cd CT)
     (hApp : ∀ g ks k, (L.sig R).apps g = some (ks, k) → ∀ w, Cd g w →
       ∀ j B, codesAt CT g C j = some B → B w →
@@ -126,9 +127,9 @@ theorem invLowW_sound {kd : Id → LK} {ok : Id → Ty → Bool} {G Gs : Graph} 
       unintEval Gs O R.program fuel f vs = .Ok r →
       ∃ w j B, Cd g w ∧ codesAt CT g C j = some B ∧ B w ∧ fapply Gs O R.program fuel w vs = .Ok r ∧
         ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j) ∧
-        (∀ t, (L.sig R).utyp f = some t →
+        (∀ t, (L.sig R).utyp f [] = some t →
           ∃ gt, G t = some gt ∧ gt [.IntV j] = .Ok (.BoolV true)) ∧
-        ∀ t, (L.sig R).restyp f t = true → ∀ ks k, (L.sig R).apps g = some (ks, k) →
+        ∀ t, (L.sig R).restyp f [] t = true → ∀ ks k, (L.sig R).apps g = some (ks, k) →
           Has (L.sig R).kinds Cd (.tuple ks) (.TupleV vs) →
           ∀ v', VK (L.sig R).cmap C k r v' CT →
           ∃ gt, G t = some gt ∧ gt [v'] = .Ok (.BoolV true))
@@ -148,9 +149,9 @@ theorem invLowW_sound {kd : Id → LK} {ok : Id → Ty → Bool} {G Gs : Graph} 
     (hBase : (L.sig R).urefs ≠ [] →
       BaseSound Gs G O R.program (programWithR (dataOf r) Rf r.equations extra fe) C Cd (L.sig R) CT)
     (hPS : PartialOk Gs G O R.program (programWithR (dataOf r) Rf r.equations extra fe) (L.sig R) C Cd CT)
-    (hS0 : (L.sig R).tenv = [])
+    (hS0 : TyOk0 O (L.sig R))
     (hS : SigOk (dataOf r) (sigsR r))
-    (hEq : ∀ e ∈ funEqs r, EqBody G (programWithR (dataOf r) Rf r.equations extra fe)
+    (hEq : ∀ e ∈ funEqs r, EqBody G O (programWithR (dataOf r) Rf r.equations extra fe)
       (dataOf r) (sigsR r) e) :
     ∀ s g, invLowFnW kd ok R r L s = some g → ∀ E2 w w', O.has_type R.program E2 w (.ADTType s []) = true →
       Has (L.sig R).kinds Cd (kd s) w → VK (L.sig R).cmap C (kd s) w w' CT →
@@ -200,7 +201,7 @@ theorem invLowW_sound {kd : Id → LK} {ok : Id → Ty → Bool} {G Gs : Graph} 
             · cases hz
           -- the call of the function the invariant is lowered to gives `true`
           obtain ⟨-, v', rv, B', -, hm⟩ := lowers_eval0 hO hTW hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef
-            hMerge hBase hPS hS0 N.toNat hlow 0 _ _ hEnv
+            hMerge hBase hPS hS0 N.toNat hlow 0 _ _ hEnv rfl
             N (Int.self_le_toNat N) _ (hN N (le_refl _))
           rw [vk_primLike_eq rfl rv] at hm
           have hf := hm (max N B') (le_refl _)
@@ -217,10 +218,10 @@ theorem invLowW_sound {kd : Id → LK} {ok : Id → Ty → Bool} {G Gs : Graph} 
             (Nat.lt_succ_self _) sg hsgS (hsgn ▸ hgT) B hps hvB (env_types (env_bind E1 y
               (w')))
           have hfree : ∀ f ∈ Inox.Bridge.totalFns (dataOf r) (funEqs r), G f = none := fun f hf => by
-            obtain ⟨e', he', hname', -⟩ := totalFns_spec hf
-            exact hname' ▸ (hEq e' he').2.1.1
-          have hrG := hr G hfree
-          have hrN := hr noGraph fun _ _ => rfl
+            obtain ⟨e', he', hname', ht'⟩ := totalFns_spec hf
+            exact hname' ▸ ((hEq e' he').hasBodyW (answered_of_unfolds (unfolds_of_totEq ht'))).1
+          have hrG := hr G hfree Graph.Reads.sel
+          have hrN := hr noGraph (fun _ _ => rfl) (fun _ => rfl)
           have hr0 : r0 = .BoolV true := by
             rw [Inox.Lowered.fcall_nil_tenv, hsgn] at hrG
             have h1 := (Inox.FMono.fcall_mono_all hO (le_max_left n (max N B')) g [] []
@@ -244,13 +245,14 @@ theorem invLowW_sound {kd : Id → LK} {ok : Id → Ty → Bool} {G Gs : Graph} 
   · cases hg
 
 /-- The functions of `invLowFn` hold of the lowerings of the values of their sorts. -/
-theorem invLow_sound {G Gs : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link}
+theorem invLow_sound {G Gs : Graph} [G.Reads] [G.Unfolds] {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link} [(L.sig R).Applies Gs] [(L.sig R).Selects Gs]
     {Rf : List Refinement} {extra : List FunDef} {C : Codes}
     {Cd : Vals} (hO : O.Sound) (hTW : O.TypingWF R.program)
     (hBI : InvsBool O R.program) (hIH : InvsOn Gs O R.program)
     (hF : Funs Gs O R.program (programWithR (dataOf r) Rf r.equations extra fe) (L.sig R))
     (hC : Ctors R.program (programWithR (dataOf r) Rf r.equations extra fe) (L.sig R))
-    (hG : ∀ f o g ks k, (L.sig R).funs f o = some (g, ks, k) → Gs f = none → G g = none)
+    (hG : ∀ f o g ks k, (L.sig R).funs f o = some (g, ks, k) → Gs f = none →
+      G g = none ∨ AnsCall Gs G O R.program (L.sig R).kinds Cd (L.sig R).cmap C CT f o g ks k)
     (hSrc : Source Gs G O R.program (programWithR (dataOf r) Rf r.equations extra fe) (L.sig R) C Cd CT)
     (hApp : ∀ g ks k, (L.sig R).apps g = some (ks, k) → ∀ w, Cd g w →
       ∀ j B, codesAt CT g C j = some B → B w →
@@ -262,9 +264,9 @@ theorem invLow_sound {G Gs : Graph} {O : Oracle} {R : InputRead} {r : TermSteps}
       unintEval Gs O R.program fuel f vs = .Ok r →
       ∃ w j B, Cd g w ∧ codesAt CT g C j = some B ∧ B w ∧ fapply Gs O R.program fuel w vs = .Ok r ∧
         ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j) ∧
-        (∀ t, (L.sig R).utyp f = some t →
+        (∀ t, (L.sig R).utyp f [] = some t →
           ∃ gt, G t = some gt ∧ gt [.IntV j] = .Ok (.BoolV true)) ∧
-        ∀ t, (L.sig R).restyp f t = true → ∀ ks k, (L.sig R).apps g = some (ks, k) →
+        ∀ t, (L.sig R).restyp f [] t = true → ∀ ks k, (L.sig R).apps g = some (ks, k) →
           Has (L.sig R).kinds Cd (.tuple ks) (.TupleV vs) →
           ∀ v', VK (L.sig R).cmap C k r v' CT →
           ∃ gt, G t = some gt ∧ gt [v'] = .Ok (.BoolV true))
@@ -284,9 +286,9 @@ theorem invLow_sound {G Gs : Graph} {O : Oracle} {R : InputRead} {r : TermSteps}
     (hBase : (L.sig R).urefs ≠ [] →
       BaseSound Gs G O R.program (programWithR (dataOf r) Rf r.equations extra fe) C Cd (L.sig R) CT)
     (hPS : PartialOk Gs G O R.program (programWithR (dataOf r) Rf r.equations extra fe) (L.sig R) C Cd CT)
-    (hS0 : (L.sig R).tenv = [])
+    (hS0 : TyOk0 O (L.sig R))
     (hS : SigOk (dataOf r) (sigsR r))
-    (hEq : ∀ e ∈ funEqs r, EqBody G (programWithR (dataOf r) Rf r.equations extra fe)
+    (hEq : ∀ e ∈ funEqs r, EqBody G O (programWithR (dataOf r) Rf r.equations extra fe)
       (dataOf r) (sigsR r) e)
     (hVR : ∀ {T B : Ty} {E : Env} {v u w' : Value}, O.has_type R.program E v T = true →
       fieldTyOk L.μ (O.resolve (env_types E) T) B = true → RepV C.rep v u →

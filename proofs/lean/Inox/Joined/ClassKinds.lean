@@ -2,8 +2,9 @@
 module
 
 public import Inox.Joined.PropCodes
-public import Inox.Joined.ExtFo
+public import Inox.Joined.ExtIn
 public import Inox.Joined.WitFns
+import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -12,10 +13,8 @@ import all Cpc.SmtValueOrder
 import all Logos.Parser.Core
 import all Logos.Parser.Datatypes
 import all Logos.Sexp
-import all Inox.Semantics
 
 @[expose] public section
-
 
 /-!
 # The kinds of function values compared by their classes
@@ -33,13 +32,13 @@ open Inox.Semantics Inox.Bridge Inox.Classes
 open Inox.Lowered (mkClo fnParams LK)
 
 variable [Inox.Bridge.FunTyping]
-variable {O : Oracle} {P : Program}
+variable {O : Oracle} {P : Program} [ByResults]
 
 /-- The integer `j` stands for the function value `v` at the erased type `T`: it is the code of its
 class there, or the code of no function value of the type, where `v` is of the class of the one of
 `q`: the query quantifies over the integers of the types that `q` has one for. -/
 def Stands (O : Oracle) (P : Program) (q : Ty → Option Value) (T : Ty) (v : Value) (j : Int) : Prop :=
-  chainCodeT O P T v = j ∨ (∀ w, TCV O P T w → chainCodeT O P T w ≠ j) ∧
+  chainCodeT O P T v = j ∨ (∀ w, CVal O P T w → chainCodeT O P T w ≠ j) ∧
     ∃ d, q T = some d ∧ chainCodeT O P T v = chainCodeT O P T d
 
 theorem Stands.of_none {q : Ty → Option Value} {T : Ty} {v : Value} {j : Int}
@@ -50,7 +49,7 @@ theorem Stands.of_none {q : Ty → Option Value} {T : Ty} {v : Value} {j : Int}
 
 /-- Values of a type that one integer stands for are of one class. -/
 theorem Stands.code_eq {q : Ty → Option Value} {T : Ty} {v w : Value} {j : Int}
-    (hv : Stands O P q T v j) (hw : Stands O P q T w j) (tv : TCV O P T v) (tw : TCV O P T w) :
+    (hv : Stands O P q T v j) (hw : Stands O P q T w j) (tv : CVal O P T v) (tw : CVal O P T w) :
     chainCodeT O P T v = chainCodeT O P T w := by
   rcases hv with hv | ⟨nv, d, hd, hv⟩ <;> rcases hw with hw | ⟨nw, d', hd', hw⟩
   · exact hv.trans hw.symm
@@ -61,12 +60,12 @@ theorem Stands.code_eq {q : Ty → Option Value} {T : Ty} {v w : Value} {j : Int
 /-- How the link relates the function values of the variables whose extensional equalities it
 lowers to their values in the query: the value of the kind of an integer that stands for them
 (`Stands`) at the erasure of the type `Tk k` of the kind, a type of functions at which those of one
-class are extensionally equal (`ExtIn`), and at which they are typed (`TCV`). At the types of `ExtT`,
+class are extensionally equal (`ExtIn`), and at which they are values that the classes speak of (`CVal`). At the types of `ExtT`,
 extensional equality is the equality of classes, and that of codes where `q` has no value (`noQ`). -/
 def RelK (O : Oracle) (P : Program) (Tk : LK → Ty) (q : Ty → Option Value) (k : LK) (v v' : Value) :
     Prop :=
   (∃ j, v' = kindVal k j ∧ Stands O P q (erase (Tk k)) v j) ∧ (∃ ps b e, v = .ClosureV ps b e) ∧
-    ExtIn O P (erase (Tk k)) ∧ TCV O P (erase (Tk k)) v
+    ExtIn O P (erase (Tk k)) ∧ CVal O P (erase (Tk k)) v
 
 /-- Only codes stand for function values. -/
 def noQ : Ty → Option Value := fun _ => none
@@ -95,15 +94,13 @@ theorem relK_eq [KeepsAdmitted O P] {Tk : LK → Ty} {q q' : Ty → Option Value
 /-- Function values related by `RelK` at kinds of one type to the values of one integer are
 extensionally equal. -/
 theorem relK_ext_of_code [KeepsAdmitted O P] {Tk : LK → Ty} {q : Ty → Option Value} {k k' : LK}
-    {v w : Value} {j : Int} (hT : ExtIn O P (erase (Tk k))) (tv : TCV O P (erase (Tk k)) v)
-    (tw : TCV O P (erase (Tk k')) w) (hk : Tk k = Tk k')
+    {v w : Value} {j : Int} (hT : ExtIn O P (erase (Tk k))) (tv : CVal O P (erase (Tk k)) v)
+    (tw : CVal O P (erase (Tk k')) w) (hk : Tk k = Tk k')
     (hv : Stands O P q (erase (Tk k)) v j) (hw : Stands O P q (erase (Tk k')) w j) :
     O.ext_equal P v w = true := by
   rw [← hk] at tw hw
-  refine ext_of_csame hO hTW hEC hE hT ?_
-  rcases (chainCodeT_inv (hv.code_eq hw tv tw)).2 with rfl | hc
-  · exact .step (cstep_self tv)
-  · exact hc
+  exact ext_of_csame hO hTW hEC hE hT (chainCodeT_inv hO.toSoundRest (erase_erase _) (erase_erase _)
+    (erase_erase _) (hv.code_eq hw tv tw) tv.selfT tw.selfT)
 
 /-- Function values related by `RelK` at a common code kind are extensionally equal exactly when
 their lowered integer codes are equal. -/
@@ -134,12 +131,13 @@ theorem relK_code_closure {Tk : LK → Ty} {q : Ty → Option Value} {g : Id} {v
 `RelK` to the value of the kind of its code. -/
 theorem relK_of_funPlain (hO : O.Sound) {R : Inox.Joined.InputRead}
     [KeepsAdmitted O R.program] {L : Link}
-    (hTW : O.TypingWF R.program) {k : LK} {T : Ty} {v : Value}
+    (hTW : O.TypingWF R.program) (hR : ByResults.on → ResTold O R.program) {k : LK} {T : Ty} {v : Value}
     (hk : kindTy R L k = T) (hT : extIn R.program (erase T) = true) (h : FunPlain O R T v)
+    (hv : CVal O R.program (erase T) v)
     {q : Ty → Option Value} : RelK O R.program (kindTy R L) q k v
       (kindVal k (chainCodeT O R.program (erase (kindTy R L k)) v)) := by
   subst hk
-  exact ⟨⟨_, rfl, .inl rfl⟩, funPlain_closure h, extIn_of hO hTW hT, h.2⟩
+  exact ⟨⟨_, rfl, .inl rfl⟩, funPlain_closure h, extIn_of hO hTW hR hT, hv⟩
 
 
 end Inox.Joined

@@ -81,7 +81,7 @@ variable (hO : O.Sound) (hT : O.Answered) (hR : O.Respects) (hne : Ps ≠ P)
 include hO hT hR hne
 
 theorem encOracle_answered : (encOracle O Ps P N R E T0 S G L).Answered :=
-  splice_answered hO.toSoundRest admitting_soundRest hT (admitting_answered (encAdmits_closed hR))
+  splice_answered hO.toSoundRest admitting_soundRest hT (admitting_typingDet (encAdmits_closed hR))
     ⟨funext fun t => funext fun v => by simp [admitting_admits, encAdmits, hne], by simp [hne]⟩
 
 theorem encOracle_sound : (encOracle O Ps P N R E T0 S G L).Sound :=
@@ -99,7 +99,7 @@ theorem encOracle_extCoherent (hE : O.ExtCoherent) :
 
 /-- The oracle of the encoded program is the oracle `O` on the input. -/
 theorem encOracle_sameAt : O.SameAt (encOracle O Ps P N R E T0 S G L) Ps :=
-  splice_same hO.toSoundRest admitting_soundRest hT (admitting_answered (encAdmits_closed hR))
+  splice_same hO.toSoundRest admitting_soundRest hT (admitting_typingDet (encAdmits_closed hR))
     ⟨funext fun t => funext fun v => by simp [admitting_admits, encAdmits, hne], by simp [hne]⟩
 
 end

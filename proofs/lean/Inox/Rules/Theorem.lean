@@ -8,6 +8,7 @@ public import Inox.Reached.Theorem
 public import Inox.Rules.EqualityCheck
 public import Inox.Rules.LamCheck
 public import Inox.Rules.Ctx
+import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -17,7 +18,6 @@ import all Cpc.SmtValueOrder
 import all Logos.Parser.Core
 import all Logos.Parser.Datatypes
 import all Logos.Sexp
-import all Inox.Semantics
 
 @[expose] public section
 
@@ -65,8 +65,8 @@ def enablesI (r : TermSteps) (t : Term) : Bool :=
 
 /-- What the intended model has that the clauses of the steps don't say (`SemOnly`), as clauses. A
 guarded definition `(=> g (= c rhs))` of a Boolean makes `c` true where `g` is false, and so `c`
-itself where `rhs` is `true`; and a target `c` that means its blockers holds only where one of them
-does, `(=> c (or b ...))`. -/
+itself where `rhs` is `true`; a target `c` that means its blockers holds only where one of them
+does, `(=> c (or b ...))`; and the literal `c` of a hypothesis is false, `(not c)`. -/
 def onlyClauses (r : TermSteps) : List SmtTerm :=
   let sem := semTargets r
   r.fresh.filterMap fun st => match st with
@@ -79,18 +79,8 @@ def onlyClauses (r : TermSteps) : List SmtTerm :=
       if __smtx_typeof (__eo_to_smt c) = .Bool ∧ __smtx_typeof (__eo_to_smt g) = .Bool then
         some (if rhs = .Boolean true then __eo_to_smt c else .or (__eo_to_smt g) (__eo_to_smt c))
       else none
+    | .hypothesis c _ _ => some (.not (__eo_to_smt c))
     | _ => none
-
-/-- The clauses of the closures of the lambdas of the query (`lamsOf`) that hold where their codes
-are the closures of their bodies (`LamCodes`): the values and the failures of the applications
-of their dispatchers to them, and the orders of their codes. -/
-def lamClausesI (r : TermSteps) : List SmtTerm :=
-  closValClauses r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
-      (lamsOf r) ++
-    closFailClauses r (dataOf r) (sigsR r)
-      (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (lamsOf r) ++
-    ordClauses r (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)
-      (lamsOf r)
 
 section Theorem
 variable [FunTyping] [FunCodes]
@@ -128,6 +118,11 @@ theorem onlyClauses_sound (hty : LogosTyping) {Γ : List (Id × Ty)} {env : Env}
         simp only [__smtx_model_eval, hba, hv, hv' ⟨_, List.mem_map_of_mem hb, hbM⟩]
         rfl
     · cases hc
+  case hypothesis a _ _ =>
+    cases hc
+    have hf : __smtx_model_eval M (__eo_to_smt a) = SmtValue.Boolean false := ho
+    simp only [__smtx_model_eval, hf]
+    rfl
   rename_i a g rhs
   split at hc
   · next hT =>
@@ -158,12 +153,12 @@ theorem onlyClauses_sound (hty : LogosTyping) {Γ : List (Id × Ty)} {env : Env}
 
 /-- **Enables, of a target after its step, in the intended model.** A fact `(=> b c)` that
 `enablesI` accepts holds in the intended models of the clauses of the steps. -/
-theorem holds_enablesI (hO : O.Sound) (hTW : O.Answered) (hty : LogosTyping) (hS : SigOk D S)
+theorem holds_enablesI [G.Reads] (hO : O.Sound) (hTW : O.Answered) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
     {r : TermSteps} (hnd : (targetsOf r.fresh).Nodup)
     (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
       ∃ n v, feval G O P n env q = .Ok v)
-    (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G P D S s e)
+    (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G O P D S s e)
     (halls : AllsOk G O P D S Γ env (pathsOf r).alls)
     {t : Term} (ht : enablesI r t = true) {assums : List Term}
     (hsub : extend r.base r.fresh ⊆ assums) :

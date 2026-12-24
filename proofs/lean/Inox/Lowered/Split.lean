@@ -46,12 +46,6 @@ def andJoin : List Expr → Expr
 def guarded (bs : List Expr) (c : Expr) : Expr :=
   if bs.isEmpty then c else .Implies (andJoin bs) c
 
-/-- The names of the parameters of the quantifier that an expression of the query assumes,
-`(passume (forall …) true)`. -/
-def assumedNames : Expr → Option (List Id)
-  | .PropAssume (.Forall ps _) _ => some (param_ids ps)
-  | _ => none
-
 /-- The conjuncts `cs` of a quantifier, guarded and lowered by `low`, matched by `mt` with the
 quantifiers `qs` of the query that Inox splits it into: each conjunct is guarded by the conjuncts
 `bs`, and also by the one before it, `last`, where that matches, or in any case where `all`. -/
@@ -68,11 +62,11 @@ def splitConjs (all : Bool) (low : Expr → Expr → Option Expr) (mt : Expr →
   | _, _, _, _ => none
 
 /-- A quantifier `∀ ps. g` of the input lowered as `lowerHolds` lowers one, under the names `xs`:
-over integers and Booleans (`lowerForall`), over datatypes (`lowerForallD`), or as `rf` does. -/
+as `rf` does, over integers and Booleans (`lowerForall`), or over datatypes (`lowerForallD`). -/
 def lowerQuant (S : LSig) (lc : List Param → Expr → Option Id) (M : List (Id × List Ty × Id))
     (rf : (Id → Option (Expr × LK)) → List Param → Expr → List Id → Option Expr) (n : Nat)
     (Γ : Id → Option (Expr × LK)) (ps : List Param) (g : Expr) (xs : List Id) : Option Expr :=
-  ((lowerForall S lc n Γ ps g xs).or (lowerForallD S lc M n Γ ps g xs)).or (rf Γ ps g xs)
+  (rf Γ ps g xs).or ((lowerForall S lc n Γ ps g xs).or (lowerForallD S lc M n Γ ps g xs))
 
 /-- The names of the parameters `ps` of a quantifier that its conjunct `g` doesn't read, of types
 that have values (`Drop.inhabTy`): those that Inox leaves out of the quantifier for the conjunct. -/
@@ -122,8 +116,8 @@ def splitRf (S : LSig) (lc : List Param → Expr → Option Id) (M : List (Id ×
   | _, _ => rf Γ ps b xs
 
 /-- The calls `e` of functions whose body is a quantifier `∀ ps. b`, lowered at the instance `S` and
-in the environment `Γ` of the call as `lowerHolds` lowers a quantifier: over datatypes
-(`lowerForallD`), or as `splitRf` does, with the quantifiers that `rfm S` lowers where no type
+in the environment `Γ` of the call as `lowerHolds` lowers a quantifier: as
+`splitRf` does, or over datatypes (`lowerForallD`), with the quantifiers that `rfm S` lowers where no type
 parameter is in scope, and those that the query splits at the conjuncts of `b`, with the operand
 `hint e` of the query at the call. -/
 def callRc (lc : List Param → Expr → Option Id) (M : List (Id × List Ty × Id))
@@ -131,8 +125,7 @@ def callRc (lc : List Param → Expr → Option Id) (M : List (Id × List Ty × 
     (bl : Expr → Bool) (n : Nat) (hint : Expr → Option Expr) (mt : Expr → Expr → Bool)
     (S : LSig) (Γ : Id → Option (Expr × LK)) (e : Expr) (ps : List Param) (b : Expr)
     (xs : List Id) : Option Expr :=
-  (lowerForallD S lc M n Γ ps b xs).or
-    (splitRf S lc M (fun Γ ps b xs => if S.tenv.isEmpty then rfm S Γ ps b xs else none) bl n
-      (fun _ => hint e) mt Γ ps b xs)
+  (splitRf S lc M (fun Γ ps b xs => if S.baseTy then rfm S Γ ps b xs else none) bl n
+    (fun _ => hint e) mt Γ ps b xs).or (lowerForallD S lc M n Γ ps b xs)
 
 end Inox.Lowered

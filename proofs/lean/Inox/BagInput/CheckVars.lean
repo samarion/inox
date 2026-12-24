@@ -200,7 +200,7 @@ uninterpreted functions (`InterpsDeclared`), evaluation keeps closures admissibl
 program (`VarKeeps`, `KeepsAdmitted`) and in the input (`InKeeps`), and, where quantifiers
 range over functions or functions take functions, the input admits its lambdas (`hin`). -/
 theorem no_solution_of_checkVars (hO : O.Sound) (hR : O.Respects) (hE : O.ExtCoherent)
-    (hTW : ∀ Q, O.TypingWF Q) (hok : C.Ok) (hi : Re.interps = allInterps C R0 Re)
+    (hTA : O.Answered) (hTW : ∀ Q, O.AdmitsAll Q) (hok : C.Ok) (hi : Re.interps = allInterps C R0 Re)
     {es : List LamEntry} {G0 : List Inst} {LC : LamsCert}
     (h : checkVars L C es G0 LC R0 Re = true)
     (hid : InterpsDeclared R0)
@@ -214,7 +214,6 @@ theorem no_solution_of_checkVars (hO : O.Sound) (hR : O.Respects) (hE : O.ExtCoh
       KeepsAdmitted O1 Re.program →
       InputRead.InterpsTyped O1 Re → ∀ vs, ¬ InputSolution O1 Re vs) :
     ∀ vs, ¬ InputSolution O R0 vs := by
-  have hTA : O.Answered := (hTW R0.program).toAnswered
   simp only [checkVars, varsChecks, List.all_cons, List.all_nil, Bool.and_true, Bool.and_eq_true,
     beq_iff_eq, bne_iff_ne] at h
   obtain ⟨h, hc, hfit, hvl, hfc, hfd, hpl, har, hdc, hb, hef, hpf, hud, hif, hli, hle, how, hel, hfw, has, htot, hlen, hm, hlp, hsc,
@@ -247,7 +246,7 @@ theorem no_solution_of_checkVars (hO : O.Sound) (hR : O.Respects) (hE : O.ExtCoh
   have hLS : LC.Subst C R0 Re := LC.subst_of_check hb hpf hef
     (within_of_rel (interped_in hud hid hEn) hli)
     (within_of_rel (interped_out hi hb hpf hef hdc hUD hEn hud hmc hIF) hle) hli hle hlq hlt
-  have hf : FnsForward O C R0 Re LC.entries := fnsForward_of_checksP hO (hTW _) hok h hi' hc hfc
+  have hf : FnsForward O C R0 Re LC.entries := fnsForward_of_checksP hO hTA hok h hi' hc hfc
     hfd hfit hvl hpl har hdc hUD hIF hb hpf hef
     fun _ hgt => lamsEnc_of_checks hO hTA hok h hi' hc (plainCheck_sort hpl) hb hpf hef hGi hGe hls hlq hLS hL hgt
   have hW1 : exactFns C = [] → ∀ Q, (varOracle O C R0 Re LC.entries).TypingWF Q := fun hx Q =>

@@ -3,6 +3,7 @@ module
 
 public import Inox.Joined.Read
 public import Inox.Steps.OpLams
+import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -11,7 +12,6 @@ import all Cpc.SmtValueOrder
 import all Logos.Parser.Core
 import all Logos.Parser.Datatypes
 import all Logos.Sexp
-import all Inox.Semantics
 
 @[expose] public section
 
@@ -61,8 +61,8 @@ def opLamsOf (certificate : Logos.Sexp) (sortTy : Logos.Sexp → Option Ty) : Li
 
 /-- The operation `t` as the application of the lambda `l`, if it is that operation, some of the
 operands that aren't the lambda's own are no variables, and its own ones are the literals of `l`
-where these are literals. -/
-def OpLam.apply (l : OpLam) (t : Expr) : Option Expr := do
+where these are literals and read none of the variables `bound`, the parameters of the quantifier. -/
+def OpLam.apply (l : OpLam) (bound : List Id) (t : Expr) : Option Expr := do
   let ok := match t, l.op with
     | .Application (.Lambda _ _) _, _ => false
     | .Application _ _, none | .Division _ _, some "div" | .Modulo _ _, some "mod"
@@ -79,6 +79,7 @@ def OpLam.apply (l : OpLam) (t : Expr) : Option Expr := do
       | .IntegerLiteral _, _ => (match s with | .expr [.atom "-", _] => true | _ => false)
       | _, .atom a => a.toInt?.isNone
       | _, _ => true) then failure
+  if zs.any fun (e, s) => !isParam s && bound.any (occurs_free · e) then failure
   -- the names of the parameters are those of no variable of the input
   let name (x : Id) : Id := x ++ "$op"
   let b ← withArgs t (zs.map fun (e, s) =>
@@ -106,7 +107,7 @@ of the lambdas `ls`, with what it makes of `e`. -/
 def opStep (R : InputRead) (ls : List OpLam) (e : Expr) : Option (Step × Expr) :=
   (bareForalls 1000 e).findSome? fun (pos, ps, b) => (opsIn 1000 b).findSome? fun (p, t) =>
     ls.findSome? fun l => do
-      let t' ← l.apply t
+      let t' ← l.apply (param_ids ps) t
       let b' ← exchange t t' p b
       let s : Step := ⟨"operation", pos, .Forall ps b'⟩
       let e' ← Inox.LamBodies.stepXL R.ctors R.sorts R.funs R.extEq R.facts e s
@@ -125,7 +126,7 @@ def queryOps (R : InputRead) (ls : List OpLam) : List (Expr × List Step) :=
     let ss := match R.simps.find? (fun p => exprEq 1000 p.1 q) with
       | some (_, ss) => ss
       | none => []
-    let (ss, e) := match Inox.LamBodies.stepsApplyXL R.ctors R.sorts R.funs R.extEq R.facts ss q with
+    let (ss, e) := match stepsApplyXC R.ctors R.sorts R.funs R.extEq R.total R.ctx R.facts ss q with
       | some e => (ss, e)
       | none => ([], q)
     match opSteps R ls 100 e with

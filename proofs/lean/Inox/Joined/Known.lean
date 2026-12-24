@@ -107,6 +107,15 @@ theorem lookup_filter_some {β : Type} {q : Id → Bool} : ∀ {F : List (Id × 
       · rw [List.lookup_cons, hb] at h; exact lookup_filter_some h
       · exact lookup_filter_some h
 
+/-- The function values of `F` but of the variables bound are those of the environment extended. -/
+theorem funsV_bind {F : List (Id × List Ty)} {vs bs : List Binding} (h : FunsV A O P F vs)
+    {ids : List Id} {xs : List Value} (hb : bind_all ids xs = .Ok bs) {q : Id → Bool}
+    (hq : ∀ f, q f = true → f ∉ ids) : FunsV A O P (F.filter fun p => q p.1) (append_env bs vs) := by
+  intro f Ts w hf hw
+  obtain ⟨h1, h2⟩ := lookup_filter_some hf
+  rw [Inox.Bridge.lookup_bind_not vs hb (hq f h1)] at hw
+  exact h f Ts w h2 hw
+
 /-- What is known of the variables that `q` keeps holds in environments that give them the same
 values. -/
 theorem knownV_keep {tys : List TypeBinding} {K : Known} {vs vs' : List Binding}

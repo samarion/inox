@@ -47,29 +47,29 @@ theorem admitted_apply [KeepsAdmitted O P] (hO : O.Sound) :
 /-- Evaluation keeps the values that the semantics admits, of the types that `has_type` checks as
 `TCV` does. -/
 theorem keeps_of_admitted [KeepsAdmitted O P] (hO : O.Sound) (hTW : O.Answered)
-    (hF : HasTyFields P) : Inox.Encoded.Keeps O P (fun t => HasTyOk (pSs P) t = true) := by
+    (hF : HasTyFields P) : Inox.Encoded.Keeps O P (fun t => HasTyOk (pSs P) t = true ∧ EqCov P (erase t)) := by
   have hD : DistinctEv O P := KeepsAdmitted.distinct
   have hAd : AskChecked (.admitted O P) O P := KeepsAdmitted.checked
   have hE : AskEv (.admitted O P) := KeepsAdmitted.ev
   have hI : ∀ {T : Ty} {v : Value}, admissible O P (O.lambdas P) T v = true ↔ TCV O P (erase T) v :=
     fun {_ _} => admissible_iff_tcad hD hO.toSoundRest hAd hE
-  exact ⟨fun t _ hp vars v h => hI.2 (tcv_of_has_type_nil hO hTW hF hp h),
+  exact ⟨fun t _ hp vars v h => hI.2 (tcv_of_has_type_nil hO hTW hF hp.1 hp.2 h),
     fun ts u f vs hf hv qa _ => admitted_apply hO ts u f vs hf hv qa⟩
 
-/-- `KeepsAdmitted` of a sound oracle that admits every closure and lists the lambdas of the
+/-- `KeepsAdmitted` of a sound oracle that admits the closures that check and lists the lambdas of the
 program, for a program whose bodies type check generically, whose type check is closed, and whose
 interpretations have pure bodies. -/
-theorem keepsAdmitted_lamsListed {S : USig} (hO : O.Sound) (hTW : O.TypingWF P) (hLL : LamsListed O P S)
+theorem keepsAdmitted_lamsListed {S : USig} (hO : O.Sound) (hTW : O.Answered) (hCh : O.AdmitsChecked P) (hLL : LamsListed O P S)
     (hG : GenericWith P S) (hcl : closedTC P = true) (hIP : InterpsPure P) : KeepsAdmitted O P :=
-  keepsAdmitted_of_typingWF hO hTW (collsOk_admitted hO)
+  keepsAdmitted_of_checked hO hTW hCh (collsOk_admitted hO)
     (evalAdmits_lamsListed hO.toSoundRest (distinctEv_of_respecting hO.toSoundRest hTW.respecting)
-      hTW hLL hG hcl hIP)
+      hCh hLL hG hcl hIP)
 
 /-- `keeps_of_admitted` for such an oracle. -/
-theorem keeps_lamsListed {S : USig} (hO : O.Sound) (hTW : O.TypingWF P) (hLL : LamsListed O P S)
+theorem keeps_lamsListed {S : USig} (hO : O.Sound) (hTW : O.Answered) (hCh : O.AdmitsChecked P) (hLL : LamsListed O P S)
     (hG : GenericWith P S) (hcl : closedTC P = true) (hIP : InterpsPure P) (hF : HasTyFields P) :
-    Inox.Encoded.Keeps O P (fun t => HasTyOk (pSs P) t = true) :=
-  have := keepsAdmitted_lamsListed hO hTW hLL hG hcl hIP
-  keeps_of_admitted hO hTW.toAnswered hF
+    Inox.Encoded.Keeps O P (fun t => HasTyOk (pSs P) t = true ∧ EqCov P (erase t)) :=
+  have := keepsAdmitted_lamsListed hO hTW hCh hLL hG hcl hIP
+  keeps_of_admitted hO hTW hF
 
 end Inox.Joined

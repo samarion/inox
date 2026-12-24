@@ -6,7 +6,10 @@ public import Inox.ExprEq
 public import Inox.Bits
 public import Inox.Relative
 public import Inox.FMono
+public import Inox.BoolFacts
 public import Cpc.Proofs.TypePreservation.Helpers
+import all Inox.FEval
+import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -16,8 +19,6 @@ import all Cpc.SmtValueOrder
 import all Logos.Parser.Core
 import all Logos.Parser.Datatypes
 import all Logos.Sexp
-import all Inox.Semantics
-import all Inox.FEval
 
 @[expose] public section
 
@@ -422,22 +423,6 @@ def tyEs (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : List Expr → L
   | e :: es => tyE D S Γ e :: tyEs D S Γ es
 end
 
-mutual
-/-- What the value `b` of the Boolean `e` says of `e` and of its operands: each of these expressions
-evaluates to the Boolean with it, with the fuel and in the environment of `e` (`facts_hold`). -/
-def boolFacts : Expr → Bool → List (Expr × Bool)
-  | .Not a, b => (.Not a, b) :: boolFacts a !b
-  | .And es, true => boolFactsL es true
-  | .Or es, false => boolFactsL es false
-  | .Implies a b, false => boolFacts a true ++ boolFacts b false
-  | e, b => [(e, b)]
-
-/-- What the same value of each of the expressions says. -/
-def boolFactsL : List Expr → Bool → List (Expr × Bool)
-  | [], _ => []
-  | e :: es, b => boolFacts e b ++ boolFactsL es b
-end
-
 /-- The number that a literal stands for in the comparisons of values of the type `T` with zero:
 one of the integers, or the zero of the reals. -/
 def litAt : Ty → Expr → Option Int
@@ -584,6 +569,18 @@ def safeP (D : List Data) (S : List Sig) : List (Expr × Bool) → List (Id × T
 variables have values of their types. -/
 def safeB (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (e : Expr) : Bool :=
   safeP D S [] Γ e
+
+/-- The variables and types of the parameters of a quantifier. -/
+def paramPairs : List Param → List (Id × Ty)
+  | [] => []
+  | .Param x T :: ps => (x, T) :: paramPairs ps
+
+/-- Whether the assumption `p` is a universal quantifier whose body is known not to get stuck
+(`safeB`): one that is an assumption of the fragment (`HasTy.assumeAll`, `HasTy.assumeAlls`), whose
+instances hold where evaluation goes through it. -/
+def trackB (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) : Expr → Bool
+  | .Forall ps q => safeB D S (paramPairs ps ++ Γ) q
+  | _ => false
 
 /-- `e` is an expression of type `T` of the fragment that the bridge covers, where the functions
 have the signatures `S` and the variables the types `Γ`. -/
@@ -811,6 +808,11 @@ inductive HasTy (D : List Data) (S : List Sig) : List (Id × Ty) → Expr → Ty
       (∀ p ∈ ps, QBinder D S p.1 p.2) → (ps.map Prod.fst).Nodup →
       HasTy D S (ps ++ Γ) q .BooleanType → safeB D S (ps ++ Γ) q = true → HasTy D S Γ b U →
       HasTy D S Γ (.PropAssume (.Forall (ps.map fun p => .Param p.1 p.2) q) b) U
+  /-- Any other assumption, such as the negation of a quantifier, or a quantifier whose body may
+  get stuck. Nothing is known of it: the term of the expression is that of its body, whose value it
+  has where it has one. -/
+  | assumeP {Γ : List (Id × Ty)} {p b : Expr} {U : Ty} : trackB D S Γ p = false →
+      HasTy D S Γ b U → HasTy D S Γ (.PropAssume p b) U
 
 theorem HasTy.fragTy {S : List Sig} (hS : SigOk D S) {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
     (h : HasTy D S Γ e T) : FragTy D T := by
@@ -823,6 +825,7 @@ theorem HasTy.fragTy {S : List Sig} (hS : SigOk D S) {Γ : List (Id × Ty)} {e :
   | letIn _ _ _ _ _ ihb => exact ihb
   | assumeAll _ _ _ _ _ ihb => exact ihb
   | assumeAlls _ _ _ _ _ _ _ ihb => exact ihb
+  | assumeP _ _ ihb => exact ihb
   | adt hc _ _ _ => exact fragTy_data hS.data (findCtor_spec hc).1
   | tupSel _ _ hT ih => exact (fragTy_tuple ih).1 _ (List.mem_of_getElem? hT)
   | sel hx _ _ =>
@@ -905,6 +908,47 @@ def HasBodyW (G : Graph) (P : Program) (s : Sig) (ws : List (Id × Expr)) (body 
 
 /-- The body of `s` in `P` is `body`, and the graph `G` doesn't answer its calls. -/
 def HasBody (G : Graph) (P : Program) (s : Sig) (body : Expr) : Prop := HasBodyW G P s [] body
+
+/-- Where a call of `s` to values of the types of its parameters has a value, the body of `s` with
+the checks `ws` of its result has one too, with some fuel, which is the same SMT value: one half of
+the equation of the body. -/
+def BodyUnfold (G : Graph) (O : Oracle) (P : Program) (D : List Data) (s : Sig)
+    (ws : List (Id × Expr)) (body : Expr) : Prop :=
+  ∀ vs, List.Forall₂ (HasV D) vs (s.params.map Prod.snd) → ∀ n v,
+    fcall G O P n s.name [] [] vs = .Ok v → ∀ bs, bind_all (s.params.map Prod.fst) vs = .Ok bs →
+      ∃ m w, feval G O P m (Env.Env (bind_types [] [] []) bs) (wrapRefs ws body) = .Ok w ∧
+        trV D w = trV D v
+
+/-- The calls of `s` are unfolded to `body` with the checks `ws` (`HasBodyW`), or, where `a` says
+that the graph `G` may answer them, it does, with values that the body has (`BodyUnfold`). The
+rules that only go from a call that has a value to its body hold of both; those that go from a body
+that has a value to the call ask that `a` is `false` (`BodyOk.hasBodyW`). -/
+def BodyOk (G : Graph) (O : Oracle) (P : Program) (D : List Data) (a : Bool) (s : Sig)
+    (ws : List (Id × Expr)) (body : Expr) : Prop :=
+  HasBodyW G P s ws body ∨ (a = true ∧ G s.name ≠ none ∧ BodyUnfold G O P D s ws body)
+
+theorem BodyOk.of_hasBodyW {G : Graph} {O : Oracle} {P : Program} {D : List Data} {a : Bool}
+    {s : Sig} {ws : List (Id × Expr)} {body : Expr} (h : HasBodyW G P s ws body) :
+    BodyOk G O P D a s ws body :=
+  .inl h
+
+/-- A function whose calls may not be answered is unfolded. -/
+theorem BodyOk.hasBodyW {G : Graph} {O : Oracle} {P : Program} {D : List Data} {s : Sig}
+    {ws : List (Id × Expr)} {body : Expr} (h : BodyOk G O P D false s ws body) :
+    HasBodyW G P s ws body :=
+  h.elim id fun h => absurd h.1 (by decide)
+
+/-- So is one that the graph doesn't answer. -/
+theorem BodyOk.hasBodyW_of_none {G : Graph} {O : Oracle} {P : Program} {D : List Data} {a : Bool}
+    {s : Sig} {ws : List (Id × Expr)} {body : Expr} (h : BodyOk G O P D a s ws body)
+    (hG : G s.name = none) : HasBodyW G P s ws body :=
+  h.elim id fun h => absurd hG h.2.1
+
+/-- `BodyOk` holds where the calls may be answered once it holds at all. -/
+theorem BodyOk.answerable {G : Graph} {O : Oracle} {P : Program} {D : List Data} {a : Bool}
+    {s : Sig} {ws : List (Id × Expr)} {body : Expr} (h : BodyOk G O P D a s ws body) :
+    BodyOk G O P D true s ws body :=
+  h.imp id fun h => ⟨rfl, h.2⟩
 
 /-- The graph `G` answers the calls of `s` to values of the types of its parameters by values of
 its type, the same SMT value for arguments with the same SMT values. -/
@@ -1122,10 +1166,10 @@ def liar (fl : Id) (T : Ty) : Value :=
     (.IfExpr (.FunctionInvocation fl [] [.Variable "h", .Variable "h"]) (.IntegerLiteral 0) .Error)
     (.Env [] [])
 
-theorem fapply_liar {fl : Id} {g : List Value → Result Value} (hg : G fl = some g) (T : Ty)
+theorem fapply_liar [G.Unfolds] {fl : Id} {g : List Value → Result Value} (hg : G fl = some g) (T : Ty)
     {b : Bool} (hb : g [liar fl T, liar fl T] = .Ok (.BoolV b)) (m : Int) (hm : 1 < m) :
     fapply G O P m (liar fl T) [liar fl T] = if b then .Ok (.IntV 0) else .Stuck := by
-  rw [liar, fapplyA, dite_eq_right_of_eq_false (eq_false (by omega))]
+  rw [liar, fapplyA_closure, dite_eq_right_of_eq_false (eq_false (by omega))]
   simp only [param_ids, bind_all, append_env]
   rw [fevalA]
   simp only [feval_boolA]
@@ -1138,7 +1182,7 @@ theorem fapply_liar {fl : Id} {g : List Value → Result Value} (hg : G fl = som
 evaluation with that graph: the closure `liar` applied to itself has a value exactly where the
 graph says that it has none. So the functions of failures are not functions of the graph that
 evaluation uses, whose functions the closures may call (`FailSig`). -/
-theorem no_failure_graph (fl : Id) : ¬ ∃ g, G fl = some g ∧ ∀ f vs, ∃ b,
+theorem no_failure_graph [G.Unfolds] (fl : Id) : ¬ ∃ g, G fl = some g ∧ ∀ f vs, ∃ b,
     g (f :: vs) = .Ok (.BoolV b) ∧ (b = true ↔ ∀ n a, fapply G O P n f vs ≠ .Ok a) := by
   rintro ⟨g, hg, h⟩
   obtain ⟨b, hb, hiff⟩ := h (liar fl .IntegerType) [liar fl .IntegerType]
@@ -1149,7 +1193,7 @@ theorem no_failure_graph (fl : Id) : ¬ ∃ g, G fl = some g ∧ ∀ f vs, ∃ b
     refine absurd (hiff.mpr fun m a ha => ?_) (by simp)
     by_cases hm : 1 < m
     · rw [hl m hm] at ha; cases ha
-    · rw [liar, fapplyA] at ha
+    · rw [liar, fapplyA_closure] at ha
       split at ha
       · cases ha
       · simp only [param_ids, bind_all, append_env] at ha
@@ -1185,6 +1229,16 @@ theorem fcall_body {s : Sig} {body : Expr} (h : HasBody G P s body) (hn : ¬n �
   dsimp only at hl
   rw [fcallA, dite_eq_right_of_eq_false (eq_false hn), hG]
   simp only [hl]; rfl
+
+/-- Where a call of a function that satisfies `BodyOk` has a value, its body has it. -/
+theorem BodyOk.unfold {D : List Data} {a : Bool} {s : Sig} {ws : List (Id × Expr)} {body : Expr}
+    (h : BodyOk G O P D a s ws body) : BodyUnfold G O P D s ws body := by
+  rcases h with h | ⟨-, -, h⟩
+  · intro vs _ n v hc bs hbs
+    by_cases hn : n ≤ 0
+    · rw [fcall_zero hn] at hc; cases hc
+    · rw [fcall_bodyW h hn, hbs] at hc; exact ⟨_, v, hc, rfl⟩
+  · exact h
 
 /-- What the applications of function values call is not called as a function. -/
 theorem AppSig.no_call {D : List Data} {s : Sig} (h : AppSig G O P D s) (tps tenv vs)
@@ -1298,6 +1352,7 @@ theorem mapTyE_eq {S : List Sig} {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
   | letIn _ _ hv _ _ ihb => intro _ _ h; simpa only [mapTyE, tyE_eq hv] using ihb h
   | assumeAll _ _ _ _ _ ihb => intro _ _ h; simpa only [mapTyE] using ihb h
   | assumeAlls _ _ _ _ _ _ _ ihb => intro _ _ h; simpa only [mapTyE] using ihb h
+  | assumeP _ _ ihb => intro _ _ h; simpa only [mapTyE] using ihb h
   | sel hx _ _ => intro _ _ _; simp only [mapTyE, hx]
   | tupSel he _ hT _ => intro _ _ _; simp only [mapTyE, tyE_eq he, Ty.comp, hT, Option.getD_some]
   | mapApply _ _ ihm _ => intro _ _ _; simp only [mapTyE, ihm rfl, Ty.valTy]
@@ -1349,6 +1404,7 @@ theorem isBv_eq {S : List Sig} {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
   | letIn _ _ hv _ _ ihb => simpa only [isBv, tyE_eq hv] using ihb
   | assumeAll _ _ _ _ _ ihb => simpa only [isBv] using ihb
   | assumeAlls _ _ _ _ _ _ _ ihb => simpa only [isBv] using ihb
+  | assumeP _ _ ihb => simpa only [isBv] using ihb
   | mapApply hm _ _ _ => simp only [isBv, mapTyE_eq hm rfl, Ty.valTy]
   | sel hx _ _ => simp only [isBv, hx]
   | tupSel he _ hT _ => simp only [isBv, tyE_eq he, Ty.comp, hT, Option.getD_some]
@@ -1407,6 +1463,7 @@ theorem isSigned_eq {S : List Sig} {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
   | letIn _ _ hv _ _ ihb => simpa only [isSigned, tyE_eq hv] using ihb
   | assumeAll _ _ _ _ _ ihb => simpa only [isSigned] using ihb
   | assumeAlls _ _ _ _ _ _ _ ihb => simpa only [isSigned] using ihb
+  | assumeP _ _ ihb => simpa only [isSigned] using ihb
   | mapApply hm _ _ _ => simp only [isSigned, mapTyE_eq hm rfl, Ty.valTy]
   | sel hx _ _ => simp only [isSigned, hx]
   | tupSel he _ hT _ => simp only [isSigned, tyE_eq he, Ty.comp, hT, Option.getD_some]
@@ -1469,6 +1526,7 @@ theorem width_eq {S : List Sig} {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
   | letIn _ _ hv _ _ ihb => simpa only [width, tyE_eq hv] using ihb
   | assumeAll _ _ _ _ _ ihb => simpa only [width] using ihb
   | assumeAlls _ _ _ _ _ _ _ ihb => simpa only [width] using ihb
+  | assumeP _ _ ihb => simpa only [width] using ihb
   | mapApply hm _ _ _ => simp only [width, mapTyE_eq hm rfl, Ty.valTy]
   | sel hx _ _ => simp only [width, hx]
   | tupSel he _ hT _ => simp only [width, tyE_eq he, Ty.comp, hT, Option.getD_some]
@@ -1525,6 +1583,7 @@ theorem isReal_eq {S : List Sig} {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
   | letIn _ _ hv _ _ ihb => simpa only [isReal, tyE_eq hv] using ihb
   | assumeAll _ _ _ _ _ ihb => simpa only [isReal] using ihb
   | assumeAlls _ _ _ _ _ _ _ ihb => simpa only [isReal] using ihb
+  | assumeP _ _ ihb => simpa only [isReal] using ihb
   | mapApply hm _ _ _ => simp only [isReal, mapTyE_eq hm rfl, Ty.valTy]
   | sel hx _ _ => simp only [isReal, hx]
   | tupSel he _ hT _ => simp only [isReal, tyE_eq he, Ty.comp, hT, Option.getD_some]
@@ -1545,11 +1604,6 @@ theorem lit_typeof (k : Int) : __smtx_typeof (lit k) = .Int := by
 
 theorem lit_eval (M : SmtModel) (k : Int) : __smtx_model_eval M (lit k) = .Numeral k := by
   unfold lit; split <;> simp [__smtx_model_eval, __smtx_model_eval_uneg, native_zneg]
-
-/-- The variables and types of the parameters of a quantifier. -/
-def paramPairs : List Param → List (Id × Ty)
-  | [] => []
-  | .Param x T :: ps => (x, T) :: paramPairs ps
 
 /-- The term `t` under an existential quantifier of each of the variables `ks`, the first
 outermost. -/
@@ -2070,6 +2124,7 @@ theorem plainHead_tr {S : List Sig} {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
   | assume _ _ _ ihb => simpa only [tr] using ihb
   | assumeAll _ _ _ _ _ ihb => simpa only [tr] using ihb
   | assumeAlls _ _ _ _ _ _ _ ihb => simpa only [tr] using ihb
+  | assumeP _ _ ihb => simpa only [tr] using ihb
   | and _ _ => simp only [tr]; cases trs D S _ _ <;> rfl
   | or _ _ => simp only [tr]; cases trs D S _ _ <;> rfl
   | _ =>
@@ -2288,6 +2343,7 @@ theorem tr_typeof {S : List Sig} (hS : SigOk D S) {Γ : List (Id × Ty)} {e : Ex
       exact ⟨plainHead_tr hv, by rw [ihv, typeof_uconst_wf (trT_wf hS.data (hv.fragTy hS))]⟩
   | assumeAll _ _ _ _ _ ihb => simpa only [tr] using ihb
   | assumeAlls _ _ _ _ _ _ _ ihb => simpa only [tr] using ihb
+  | assumeP _ _ ihb => simpa only [tr] using ihb
   | @adt Γ c d i fs args hc hl _ ih =>
     obtain ⟨hd, hi⟩ := findCtor_spec hc
     simp only [tr, hc, trs_eq]

@@ -2,6 +2,7 @@
 module
 
 public import Inox.Certify.Witnesses
+import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -11,7 +12,6 @@ import all Cpc.SmtValueOrder
 import all Logos.Parser.Core
 import all Logos.Parser.Datatypes
 import all Logos.Sexp
-import all Inox.Semantics
 
 @[expose] public section
 
@@ -33,6 +33,8 @@ open Inox.Extend Inox.TypedTerms Inox.Fresh
 
 set_option linter.unusedSectionVars false
 set_option linter.concreteInstances false
+
+variable [ByResults]
 
 /-- The types and the kinds of the keys of maps that the conclusions of typings read (`linkBuild`). -/
 def collKey (R : InputRead) (L : Link) : List TypeBinding → Ty → LK → Bool := fun tenv U k =>
@@ -81,19 +83,45 @@ theorem takeColls_spec {R : InputRead} {r : TermSteps} {L : Link} {names : Std.H
       · exact h1 w' hw'
     · exact ⟨h1, h2⟩
 
+/-- `takeColls`, of the datatypes `D` of the query. -/
+def takeCollsD (D : List Data) (R : InputRead) (r : TermSteps) (L : Link)
+    (names : Std.HashSet native_String) (ws : List ArgWit) : List CollWit → List CollWit
+  | [] => []
+  | w :: es =>
+    let es' := takeCollsD D R r L names ws es
+    if w.ok D (collKey R L) && collApart r names ws w &&
+        es'.all fun w' => (w.consts D).all fun p => w'.free p.1 p.2
+    then w :: es' else es'
+
+/-- `takeColls`, which reads the datatypes of the query once. -/
+def takeCollsOnce (R : InputRead) (r : TermSteps) (L : Link) (names : Std.HashSet native_String)
+    (ws : List ArgWit) (es : List CollWit) : List CollWit :=
+  takeCollsD (dataOf r) R r L names ws es
+
+omit [ByResults] in
+@[csimp] theorem takeColls_eq_once : @takeColls = @takeCollsOnce := by
+  funext R r L names ws es
+  induction es with
+  | nil => rfl
+  | cons w es ih =>
+    simp only [takeCollsOnce, takeCollsD] at ih ⊢
+    simp only [takeColls, ih]
+
 /-- The constants that the script says members of the sets, or keys of the maps, that the typing symbols of
 types of sets and of maps are called on, with the constants that may say that a map isn't of the type
 (`choiceConsts`). -/
 def collCands (r : TermSteps) (L : Link) : List CollWit :=
   let D := dataOf r
+  let Sg := sigsR r
+  let names := witNames r
   let ms := (scriptTerms r).filterMap fun
     | .set_member (.UConst n T) z => some (n, T, z, [])
-    | .select z (.UConst n T) => some (n, T, z, choiceConsts r (witNames r) (.select z (.UConst n T)))
+    | .select z (.UConst n T) => some (n, T, z, choiceConsts r names (.select z (.UConst n T)))
     | _ => none
   if ms.isEmpty then [] else
   (symCalls r).flatMap fun
     | .Apply h z => L.tys.flatMap fun (g, k, T) =>
-      match (sigsR r).find? (fun s => s.name == g) with
+      match Sg.find? (fun s => s.name == g) with
       | some s => if h = .UConst (nm s.name) (s.toDef D).ty then
           match T, s.params.map Prod.snd with
           | .SetType U, [.SetType A] => ms.filterMap fun (n, S, z', _) =>
@@ -148,25 +176,27 @@ theorem colls_model [Inox.Bridge.FunTyping] {G : Graph} {O : Oracle} (hO : O.Sou
     {M : SmtModel} (hM : Agrees G O P (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) env M)
     (hws : WitsOk O R r L ws M) (hsat : Satisfies M r.base)
+    {Kp : SmtModel → Prop}
+    (hKp : ∀ s T, (∀ s' ∈ sigsR r, ¬(nm s'.name = s ∧ (s'.toDef (dataOf r)).ty = T)) → Keeps Kp s T) (hKM : Kp M)
     (hQ : Silent (silents (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r) M) :
     ∃ M', Agrees G O P (dataOf r) (sigsR r)
-        (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) env M' ∧
+        (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) env M' ∧ Kp M' ∧
       WitsOk O R r L ws M' ∧ CollsOk O R r L (takeColls R r L (witNames r) ws es) M' ∧
       Satisfies M' r.base ∧ Silent (silents (dataOf r) (sigsR r)
         (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r) M' := by
   obtain ⟨h1, h2⟩ := takeColls_spec (R := R) (r := r) (L := L) (names := witNames r) (ws := ws) (es := es)
   have hkey : KeyOk O R.program (L.sig R).cmap (codesT O R.program (linkCd O R.program)) (collKey R L) :=
     linkBuild_key (r := r) (V := linkVals R r L []) hO hTW codesT_plain hK
-  obtain ⟨M', ⟨h3, h4, h7, h8⟩, h5, h6⟩ := choose_colls hO hTW codesT_plain hD hkey
+  obtain ⟨M', ⟨h3, h4, h7, h8, h9⟩, h5, h6⟩ := choose_colls hO hTW codesT_plain hD hkey
     (CT := linkCT O (linkCd O R.program) R L)
     (Good := fun M => Agrees G O P (dataOf r) (sigsR r)
         (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) env M ∧
       (∀ a ∈ r.base, __smtx_model_eval M (__eo_to_smt a) = SmtValue.Boolean true) ∧
       Silent (silents (dataOf r) (sigsR r)
-        (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r) M ∧ WitsOk O R r L ws M)
+        (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r) M ∧ WitsOk O R r L ws M ∧ Kp M)
     (fun w hw => (h1 w hw).1) h2
-    (fun w hw p hp M v ⟨hA, hb, hq, hwt⟩ => by
+    (fun w hw p hp M v ⟨hA, hb, hq, hwt, hkm⟩ => by
       obtain ⟨hok, ha⟩ := h1 w hw
       simp only [collApart, Bool.and_eq_true] at ha
       have hp' := List.all_eq_true.mp ha.1 p hp
@@ -177,7 +207,7 @@ theorem colls_model [Inox.Bridge.FunTyping] {G : Graph} {O : Oracle} (hO : O.Sou
       have hno : ¬ (witNames r).contains p.1 = true := by rw [hn]; decide
       rw [mem_witNames, not_or] at hno
       refine ⟨agrees_keeps hs hvr M v hA, fun a haB => ?_, fun q hq' => ?_, fun a haw =>
-        WitOk.keeps (hwf a haw) M v (hwt a haw)⟩
+        WitOk.keeps (hwf a haw) M v (hwt a haw), hKp _ _ hs M v hkm⟩
       swap
       · rw [eval_uconst_setConst M v fun ⟨h1, _⟩ => hno.2 ⟨q, hq', h1⟩]
         exact hq q hq'
@@ -187,7 +217,7 @@ theorem colls_model [Inox.Bridge.FunTyping] {G : Graph} {O : Oracle} (hO : O.Sou
         | true =>
           have := namesCover_base r.base a haB _ _ hm
           exact absurd this hno.1)]
-      exact hb a haB) hsat.1 ⟨hM, hsat.2, hQ, hws⟩
-  exact ⟨M', h3, h8, h6, ⟨h5, h4⟩, h7⟩
+      exact hb a haB) hsat.1 ⟨hM, hsat.2, hQ, hws, hKM⟩
+  exact ⟨M', h3, h9, h8, h6, ⟨h5, h4⟩, h7⟩
 
 end Inox.Certify

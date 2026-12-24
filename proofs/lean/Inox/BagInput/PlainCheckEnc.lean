@@ -348,13 +348,13 @@ theorem cmpOkE_argTy {t : Ty} {k : Kind} (ha : ArgTy (sigOf C) C.names (TeOf Te)
       | some u =>
         simp only [Option.getD_some]
         have := hel _ (mem_of_lookup_some hl)
-        rwa [show C.sig.sig.foElem i = true from hk.2, Bool.not_true, Bool.false_or] at this
+        rwa [← sigOf_foElem_lt hlt, hk.2, Bool.not_true, Bool.false_or] at this
     · rename_i hlt
       simp only [hlt, ↓reduceIte]
       revert hq
       unfold elemsAt
       simp only [hlt, ↓reduceIte]
-      generalize (if okTy C (erase (tyOfCode (i - top C))) = true then erase (tyOfCode (i - top C))
+      generalize (if noBag C.names (erase (tyOfCode (i - top C))) = true then erase (tyOfCode (i - top C))
         else .IntegerType) = u
       intro hq
       cases u <;> simp only [isTParam, Bool.false_eq_true] at hq
@@ -426,7 +426,7 @@ theorem encOk_argTy {t : Ty} {k : Kind} (ha : ArgTy (sigOf C) C.names (TeOf Te) 
       revert hq
       unfold elemsAt
       simp only [hlt, ↓reduceIte]
-      generalize (if okTy C (erase (tyOfCode (i - top C))) = true then erase (tyOfCode (i - top C))
+      generalize (if noBag C.names (erase (tyOfCode (i - top C))) = true then erase (tyOfCode (i - top C))
         else .IntegerType) = u
       intro hq
       cases u <;> simp only [isTParam, Bool.false_eq_true] at hq
@@ -546,12 +546,12 @@ theorem tyClosed_enc {C : Coverage} {Re : InputRead} {G : List Inst} (hG : Insts
   exact fun h => hwb ts ha h.1 h.2
 
 /-- **`VarKeeps` for the oracle of the encoded input, where `encPlainB` checks the types of the
-coverage**, `O` admits every closure and lists the lambdas of the encoded program, its primitive
+coverage**, `O` admits the closures that check and lists the lambdas of the encoded program, its primitive
 types are of `HasTyOk`, and the equality of the datatype of the bags of the encoder evaluates at
 the types of `encOk`. -/
 theorem varKeeps_of_check {O : Oracle} {C : Coverage} {R0 Re : InputRead} {Ls : List LambdaEntry}
     {G : List Inst} {S : USig} (hO : O.Sound) (hTA : O.Answered) (hR : O.Respects)
-    (hne : R0.program ≠ Re.program) (hx : exactFns C = []) (hTW : O.TypingWF Re.program)
+    (hne : R0.program ≠ Re.program) (hx : exactFns C = []) (hAL : O.AdmitsListed Re.program)
     (hS : Re.SigAgree S)
     (hLs : lamsListedB Re Ls = true) (hGw : GenericWith Re.program S)
     (hcl : closedTC Re.program = true) (hIP : InterpsPure Re.program)
@@ -562,7 +562,7 @@ theorem varKeeps_of_check {O : Oracle} {C : Coverage} {R0 Re : InputRead} {Ls : 
       erase_all ts = ts → ∀ c Fs, ctorTys (pCs Re.program) (pSs Re.program) C.names.wbag ts c = some Fs →
         EqEv Re.program C.names.wbag ts Fs) :
     VarKeeps (varOracle O C R0 Re Ls) C R0 Re (encPlain C Re) :=
-  have hK := keeps_varOracle_cl hO hTA hR hne hx hTW hS hLs hGw hcl hIP (tyClosed_enc hG h hwb)
+  have hK := keeps_varOracle_cl hO hTA hR hne hx hAL hS hLs hGw hcl hIP (tyClosed_enc hG h hwb)
   ⟨⟨fun t he hp => hK.typed t he ⟨hp he, he⟩, hK.apply⟩,
     fun _ _ _ hT _ _ hp he _ => encOk_posTy (varOracle_sound hO hTA hR hne) hprim h hT
       (fun _ _ _ hm => hm) (fun _ _ _ hm => hm) hp he⟩

@@ -7,6 +7,7 @@ public import Inox.Sets
 public import Inox.Maps
 public import Inox.Classes
 public import Cpc.Proofs.TypePreservation.Helpers
+import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -18,7 +19,6 @@ import all Cpc.SmtValueOrder
 import all Logos.Parser.Core
 import all Logos.Parser.Datatypes
 import all Logos.Sexp
-import all Inox.Semantics
 
 @[expose] public section
 
@@ -2273,11 +2273,6 @@ fields. -/
 def ProgPlain (D : List Data) : Program → Prop
   | .Program _ cs _ _ _ _ => ∀ c d i fs, findCtor D c = some (d, i, fs) →
       lookup_ctor cs c = .Ok (.Constructor c d.name (fs.map fun f => .Param f.1 f.2))
-
-theorem fieldParams_map : ∀ fs : List (Id × Ty),
-    List.Forall₂ FieldParam (fs.map fun f => .Param f.1 f.2) fs
-  | [] => .nil
-  | _f :: fs => .cons ⟨rfl, .inl rfl⟩ (fieldParams_map fs)
 
 /-- Selecting a field only depends on the names of the parameters. -/
 theorem select_field_params : ∀ {ps : List Param} {fs : List (Id × Ty)},

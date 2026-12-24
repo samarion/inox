@@ -503,7 +503,8 @@ theorem relBack_pureRel : PureRel S (fun t => encTy N t = t ∧ noBag N t = true
       cases h'
       rcases htps with ⟨rfl, _⟩ | ⟨e, hn⟩
       · exact ⟨_, rfl, hr⟩
-      · obtain rfl := encTys_inj ht.2 hn (ht.1.trans e)
+      · obtain rfl := (decs_encs _ _ ht.2).symm.trans
+          ((congrArg (decTys _) (ht.1.trans e)).trans (decs_encs _ _ hn))
         exact ⟨_, rfl, hr⟩
   set h ht := by
     obtain ⟨t', _, xs', _, rfl, e, he, ht'⟩ := rel_set_inv h

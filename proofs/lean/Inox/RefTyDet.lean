@@ -217,10 +217,11 @@ end
 
 section
 variable (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hR : O.Respects)
+  (h0 : S.asms = true → Inox.AsmConverse.ftOf Ps = .PartialFunctions → ∀ s, S.eqs s = none)
   (hSo : S.Ok) (hF : Funs O Ps P N T0 S)
   (htot : S.totalFns = true) (hFt : Inox.AsmConverse.ftOf P = Inox.AsmConverse.ftOf Ps)
   (hs : FnTyping.SameFns Ps P)
-include hB hR hSo hF htot hFt hs
+include hB hR h0 hSo hF htot hFt hs
 
 /-- **The values of the types of `RefTy` and those of what the encoder makes of these correspond**, where the
 variables in scope have values that relate; those below a size `m`, where this holds of the sorts of `inst`, as in
@@ -338,11 +339,11 @@ theorem refTy_detAt {plain plainS : Ty → Prop} (hK : Keeps O P plain) (hKS : K
       exact ⟨v, hr, (refine_iff hO hT _ _ _ _ _ _ _).2 ⟨t1, by rw [(hpE vars vars' v v' hΓ hr).2]; exact h2⟩⟩
   | fn hf h ih =>
     obtain ⟨h1, h2⟩ := hfn _ _ _ _ _ _ hf
-    exact fun m _ _ => (fn_refDet hB hR hSo hF htot hFt hs hKS hAd h1 h2 (henc _ _ _ _ _ _ h none (fun _ => rfl) (fun h => by cases h))
+    exact fun m _ _ => (fn_refDet hB hR h0 hSo hF htot hFt hs hKS hAd h1 h2 (henc _ _ _ _ _ _ h none (fun _ => rfl) (fun h => by cases h))
       (ih none (fun _ => rfl) (fun h => by cases h))).below m
   | pi hf h ih =>
     obtain ⟨h1, h2, h3⟩ := hpi _ _ _ _ _ _ hf
-    exact fun m _ _ => (pi_refDet hB hR hSo hF htot hFt hs hKS hAd h2 h1 h3 (henc _ _ _ _ _ _ h none (fun _ => rfl) (fun h => by cases h))
+    exact fun m _ _ => (pi_refDet hB hR h0 hSo hF htot hFt hs hKS hAd h2 h1 h3 (henc _ _ _ _ _ _ h none (fun _ => rfl) (fun h => by cases h))
       (ih none (fun _ => rfl) (fun h => by cases h))).below m
   | bag h =>
     obtain ⟨h, h1, h2⟩ := hbag _ _ _ h

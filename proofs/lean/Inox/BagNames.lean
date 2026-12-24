@@ -1,9 +1,9 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
+public import Inox.Lowered
 public import Inox.BagTyping
 public import Inox.Simplified
-public import Inox.Lowered
 import all Inox.Semantics
 
 @[expose] public section

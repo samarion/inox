@@ -66,8 +66,9 @@ answered (`Con`), the types of the uninterpreted functions at resolved type argu
 of the parameters of quantifiers (`Bnd`), the types whose extensional
 equality can be asked (`Ext`), those of the variables that closures and propositions capture
 (`Cap`), and the templates that satisfy a law, with the types of their holes and of their instances
-(`Exp`). Where `Opaque` holds, nothing is accepted that applies a function value, and these are only
-related to themselves, whatever code they hold. -/
+(`Exp`). Function values of which `Fn` holds, at the types of their arguments and of their results,
+are related to themselves, whatever code they hold. Where `Opaque` holds, so are all, and nothing is
+accepted that applies one. -/
 structure Rules where
   F : Id → List Ty → Option (List Shape)
   FT : Id → List Ty → Option (List ST)
@@ -82,6 +83,7 @@ structure Rules where
   Cap : ST → Prop
   Exp : Tm → List ST → ST → Prop
   Opaque : Prop := False
+  Fn : List ST → ST → Value → Prop := fun _ _ _ => False
 
 /-- The interpretations of the uninterpreted functions of a program. -/
 def interps : Program → List Interpretation
@@ -289,7 +291,7 @@ inductive R : ST → Value → Value → Prop where
       (∀ x T v w, look Γ x = some T → lookup_var vs x = .Ok v → lookup_var vs' x = .Ok w →
         R T v w) →
       R (.fn Ts U) (.ClosureV ps b (.Env tys vs)) (.ClosureV ps b (.Env tys' vs'))
-  | opq {Ts U v} : D.Opaque → R (.fn Ts U) v v
+  | opq {Ts U v} : D.Opaque ∨ D.Fn Ts U v → R (.fn Ts U) v v
   | prop {e tys tys' vs vs'} (Γ : List (Id × ST)) (τ : Nat → ST) :
       J D O P tys Γ e .prop → Te tys tys' →
       vs.map Canon.key = vs'.map Canon.key →

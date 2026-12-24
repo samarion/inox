@@ -171,7 +171,18 @@ theorem sort_sameAns (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2) {s : Id} 
     | adt h1 r1 _ =>
     cases hb with
     | adt h2 r2 _ =>
-    exact key (sort_equality_ctor (hB.ctorS _ _ _ h1)) (kinds rfl h1 r1) (kinds rfl h2 r2) hs hs' ta tb
+    have hc := sort_equality_ctorQ (hB.ctorS _ _ _ h1)
+    cases hq : S.eqs s with
+    | some f =>
+      -- a sort with an equality: `same_upto` compares its values as `Equals` does, whatever the answers
+      rw [hq] at hc
+      intro qa _
+      by_cases hd : 0 < d
+      · rw [same_upto_eq_adt hd hc, same_upto_eq_adt hd hc]
+      · rw [same_upto_nonpos (by omega), same_upto_nonpos (by omega)]
+    | none =>
+    rw [hq] at hc
+    exact key hc (kinds rfl h1 r1) (kinds rfl h2 r2) hs hs' ta tb
   · cases ha with
     | app h1 r1 _ _ =>
     cases hb with

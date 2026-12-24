@@ -2,8 +2,8 @@
 module
 
 public import Inox.FLocal
-import all Inox.Semantics
 import all Inox.FEval
+import all Inox.Semantics
 
 @[expose] public section
 
@@ -166,6 +166,48 @@ def substW (lam : Bool) (x : Id) (w : Expr) : Nat → Expr → Option Expr
       | some c', some a', some b' => some (.SubString c' a' b')
       | _, _, _ => none
     | .Tuple es => (es.mapM (substW lam x w n)).map .Tuple
+    | .FiniteSet es T => (es.mapM (substW lam x w n)).map (.FiniteSet · T)
+    | .FiniteMap [] d K V => (substW lam x w n d).map (.FiniteMap [] · K V)
+    | .SetUnion a b =>
+      match substW lam x w n a, substW lam x w n b with
+      | some a', some b' => some (.SetUnion a' b')
+      | _, _ => none
+    | .SetIntersection a b =>
+      match substW lam x w n a, substW lam x w n b with
+      | some a', some b' => some (.SetIntersection a' b')
+      | _, _ => none
+    | .SetDifference a b =>
+      match substW lam x w n a, substW lam x w n b with
+      | some a', some b' => some (.SetDifference a' b')
+      | _, _ => none
+    | .BagAdd a b =>
+      match substW lam x w n a, substW lam x w n b with
+      | some a', some b' => some (.BagAdd a' b')
+      | _, _ => none
+    | .MultiplicityInBag a b =>
+      match substW lam x w n a, substW lam x w n b with
+      | some a', some b' => some (.MultiplicityInBag a' b')
+      | _, _ => none
+    | .BagUnion a b =>
+      match substW lam x w n a, substW lam x w n b with
+      | some a', some b' => some (.BagUnion a' b')
+      | _, _ => none
+    | .BagIntersection a b =>
+      match substW lam x w n a, substW lam x w n b with
+      | some a', some b' => some (.BagIntersection a' b')
+      | _, _ => none
+    | .BagDifference a b =>
+      match substW lam x w n a, substW lam x w n b with
+      | some a', some b' => some (.BagDifference a' b')
+      | _, _ => none
+    | .MapUpdated c a b =>
+      match substW lam x w n c, substW lam x w n a, substW lam x w n b with
+      | some c', some a', some b' => some (.MapUpdated c' a' b')
+      | _, _, _ => none
+    | .MapMerge c a b =>
+      match substW lam x w n c, substW lam x w n a, substW lam x w n b with
+      | some c', some a', some b' => some (.MapMerge c' a' b')
+      | _, _, _ => none
     | .Let z a b =>
       if lam && !decide (z = x) && !occurs_free z w then
         match substW lam x w n a, substW lam x w n b with
@@ -250,7 +292,8 @@ theorem subst_eval_genA {lam : Bool} {x : Id} {w : Expr} {fuel : Int}
       | cases h
       | (obtain ⟨a', ha, rfl⟩ := Option.map_eq_some_iff.mp h
          first
-           | (simp only [fevalA, feval_boolA, feval_stringA, feval_intA, ih _ _ ha])
+           | (simp only [fevalA, feval_boolA, feval_stringA, feval_intA, ih _ _ ha]; done)
+           | (simp only [fevalA, feval_map_entriesA, htys, ih _ _ ha])
            | (obtain ⟨l1, l2, l3⟩ := subst_listA ih _ _ ha
               first
                 | (simp only [fevalA, l1, htys]; done)
@@ -261,14 +304,14 @@ theorem subst_eval_genA {lam : Bool} {x : Id} {w : Expr} {fuel : Int}
          · next a' b' ha hb =>
            cases h
            first
-             | (simp only [fevalA, feval_boolA, feval_stringA, feval_intA, feval_setA, ih _ _ ha,
-                  ih _ _ hb]; done)
+             | (simp only [fevalA, feval_boolA, feval_stringA, feval_intA, feval_setA, feval_bagA,
+                  ih _ _ ha, ih _ _ hb]; done)
              | (simp only [fevalA, ih _ _ ha, (subst_listA ih _ _ hb).1])
          · cases h)
       | (split at h
          · next c' a' b' hc ha hb =>
            cases h
-           simp only [fevalA, feval_boolA, feval_stringA, feval_intA, ih _ _ hc, ih _ _ ha,
+           simp only [fevalA, feval_boolA, feval_stringA, feval_intA, feval_setA, ih _ _ hc, ih _ _ ha,
              ih _ _ hb]
          · cases h)
     · next z a b =>

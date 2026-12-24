@@ -520,7 +520,7 @@ theorem apply_listing (hG : GenericBodies P) (hcl : closedTC P = true)
       (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) ++ Γ) b := by
   have hO := Oracle.listing_sound.toSoundRest
   have hD : DistinctEv Oracle.listing P := distinctEv_of_respects Oracle.listing_respects
-  have hAd := admitted_of_typingWF (Oracle.listing_typingWF P)
+  have hAd := admitted_of_checked (listing_checked P)
   have hAC := askChecked_of_admits hD hAd
   intro Δ ps2 b2 hin U2 hb2 _ ws hbd2 hval2 hroot
   have h0 := Inox.Semantics.admissible_of_admitted (show admitted _ _ _ _ = true from hadm)
@@ -619,7 +619,7 @@ theorem evalAdmits_listing (hG : GenericBodies P) (hcl : closedTC P = true) (hIP
     ⟨.inr hd, ha⟩
   interp hGT _ hq _ hf _ _ _ _ _ _ hl :=
     interp_lamsOk_pure Oracle.listing_sound.toSoundRest
-      (distinctEv_of_respects Oracle.listing_respects) (Oracle.listing_typingWF P) (genSig_spec hG)
+      (distinctEv_of_respects Oracle.listing_respects) (listing_checked P) (genSig_spec hG)
       hIP hGT hq hf hl
 
 end Listing

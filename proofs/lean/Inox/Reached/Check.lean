@@ -14,6 +14,7 @@ public import Inox.Failures
 public import Inox.FailTerm
 public import Inox.BodyInst
 public import Inox.SameUpTo
+import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -23,7 +24,6 @@ import all Cpc.SmtValueOrder
 import all Logos.Parser.Core
 import all Logos.Parser.Datatypes
 import all Logos.Sexp
-import all Inox.Semantics
 
 @[expose] public section
 
@@ -442,7 +442,7 @@ def pathsOfOnce (r : TermSteps) : Paths :=
   let D := dataOf r
   let S := sigsR r
   let Γ := varsOf r.tuples (fnVars r.tuples r.fns) S r.query
-  let al := appIds r
+  let al := appIdsW S r
   let qx := queryOf r.tuples al r.query
   let pq := plainQueryW D S Γ qx
   { eqs := funEqs r
@@ -547,7 +547,7 @@ def totR (D : List Data) (fs : List Id) (x : Id) (c : Option Id) : Expr → Bool
 functions `fs`. -/
 def totEq (D : List Data) (fs : List Id) (e : Equation) : Bool :=
   match (sigOf e).params with
-  | [(x, _)] => !(sigOf e).prop && (totR D fs x none (bodyOf e) && e.refs.isEmpty)
+  | [(x, _)] => !(sigOf e).prop && (totR D fs x none (bodyOf e) && e.unfolds)
   | _ => false
 
 /-- The functions of the equations `eqs` whose calls give values (`totR`): those of a fixpoint
@@ -607,7 +607,7 @@ def flatB (Γ : List (Id × Ty)) : Expr → Bool
 /-- The functions of the equations `eqs` whose bodies `flatB` accepts: their calls give values wherever
 their arguments have values. -/
 def flatFns (eqs : List Equation) : List Id :=
-  (eqs.filter fun e => flatB (sigOf e).params (bodyOf e) && e.refs.isEmpty).map fun e => (sigOf e).name
+  (eqs.filter fun e => flatB (sigOf e).params (bodyOf e) && e.unfolds).map fun e => (sigOf e).name
 
 /-- `(g, c)` is a call `c` of a function of `fs` of `flatFns`, at arguments of the types of its
 parameters. -/
@@ -638,7 +638,7 @@ on a body of `totalB` of the integers or the Booleans; the condition and the bod
 def condBody (e : Equation) : Option (Id × Ty × Expr) :=
   match (sigOf e).params, bodyOf e with
   | [(x, A)], .Assume q b =>
-    if condB q && totalB b && intBool (sigOf e).ret && e.refs.isEmpty then
+    if condB q && totalB b && intBool (sigOf e).ret && e.unfolds then
       some (x, A, q) else none
   | _, _ => none
 
@@ -661,7 +661,7 @@ def callsThrough (e e' : Equation) : Bool :=
   | [(x, A)], [(_, A')], .FunctionInvocation g [] [.Variable y] =>
     y == x && g == (sigOf e').name && (match A, A' with
       | .IntegerType, .IntegerType | .BooleanType, .BooleanType => true
-      | _, _ => false) && e.refs.isEmpty
+      | _, _ => false) && e.unfolds
   | _, _, _ => false
 
 /-- The activation literal `d` makes the call `c` give a value: `c` is a call of a function of
@@ -772,7 +772,7 @@ body is that call. -/
 def fwdOf (e : Equation) : Option Id :=
   match (sigOf e).params, bodyOf e with
   | [(x, _)], .FunctionInvocation g [] [.Variable y] =>
-    if y == x && e.refs.isEmpty then some g else none
+    if y == x && e.unfolds then some g else none
   | _, _ => none
 
 /-- The call `c` gives a value where the guard `d` holds: it is one of a function of `eqs` whose
@@ -807,6 +807,25 @@ def fwdIter (r : TermSteps) (p : Paths) (cands : List (SmtTerm × SmtTerm)) :
   | 0, J => J
   | n + 1, J => fwdIter r p cands n
     (J ++ cands.filter (p.fwdGuards (dataOf r) (sigsR r) (funEqs r) J))
+
+/-- `fwdIter`, of the datatypes `D`, the signatures `S` and the equations `eqs`. -/
+def fwdIterW (D : List Data) (S : List Sig) (eqs : List Equation) (p : Paths)
+    (cands : List (SmtTerm × SmtTerm)) :
+    Nat → List (SmtTerm × SmtTerm) → List (SmtTerm × SmtTerm)
+  | 0, J => J
+  | n + 1, J => fwdIterW D S eqs p cands n (J ++ cands.filter (p.fwdGuards D S eqs J))
+
+/-- `fwdIter`, reading the datatypes, the signatures and the equations once. -/
+def fwdIterOnce (r : TermSteps) (p : Paths) (cands : List (SmtTerm × SmtTerm)) (n : Nat)
+    (J : List (SmtTerm × SmtTerm)) : List (SmtTerm × SmtTerm) :=
+  fwdIterW (dataOf r) (sigsR r) (funEqs r) p cands n J
+
+omit [FunTyping] [FunCodes] in
+@[csimp] theorem fwdIter_eq_once : @fwdIter = @fwdIterOnce := by
+  funext r p cands n
+  induction n with
+  | zero => rfl
+  | succ n ih => funext J; exact congrFun ih _
 
 /-- The calls `J`, and those that the activation literals guard on the paths `p`, among those of
 the facts of `r` and of the clauses of its instances, those of functions whose calls give values,
@@ -1095,13 +1114,6 @@ inductive SelStep where
   | tup (j : Nat)
   | adt (s : Id) (i j : Nat)
 
-/-- The value `w'` is the one down the path `ps` of selections from `w`. -/
-def SelPathV (D : List Data) : List SelStep → Value → Value → Prop
-  | [], w, w' => w' = w
-  | .tup j :: ps, w, w' => ∃ ws w1, w = .TupleV ws ∧ ws[j]? = some w1 ∧ SelPathV D ps w1 w'
-  | .adt s i j :: ps, w, w' => ∃ c vs d fs w1, w = .ADTV c [] vs ∧
-      findCtor D c = some (d, i, fs) ∧ d.name = s ∧ vs[j]? = some w1 ∧ SelPathV D ps w1 w'
-
 /-- The term down the path `ps` of selections from the term `t` of type `A`, with its type: the
 selectors of the components of tuples, and of the fields of constructors of datatypes that have
 one only or whose tester the literals `K` make true. -/
@@ -1154,21 +1166,11 @@ structure AppRef where
   /-- The path of selections from the value of `z` to the base of the chain. -/
   zp : List SelStep := []
 
-/-- The value of a component of a parameter (`AppRef.sels`). -/
-def selV1 (ρx : List (Id × Value)) : Id × Id × Nat → Option (Id × Value)
-  | (n, x, j) => match ρx.lookup x with
-    | some (.TupleV ws) => ws[j]?.map (n, ·)
-    | _ => none
-
 /-- The term of a component of an argument (`AppRef.sels`). -/
 def selT1 (σx : List (Id × SmtTerm)) : Id × Id × Nat → Option (Id × SmtTerm)
   | (n, x, j) => (σx.lookup x).bind fun u => match __smtx_typeof u with
     | .Datatype s dd => some (n, .Apply (.DtSel s dd 0 j) u)
     | _ => none
-
-/-- The values of the components `sels` of the values `ρx` of the parameters (`AppRef.sels`). -/
-def selValsA (sels : List (Id × Id × Nat)) (ρx : List (Id × Value)) : List (Id × Value) :=
-  sels.filterMap (selV1 ρx)
 
 /-- The terms of the components `sels` of the terms `σx` of the arguments: their selectors, of
 the datatypes of the tuples of the arguments. -/
@@ -1183,45 +1185,12 @@ def selsOk (sels : List (Id × Id × Nat)) (σx : List (Id × SmtTerm)) (avoid :
     | some u => decide (__smtx_typeof u ≠ .None)
     | none => false
 
-/-- The values `ρo` are those of the variables of the query that `os` names. -/
-def OuterV (env : Env) (os : List (Id × Id)) (ρo : List (Id × Value)) : Prop :=
-  List.Forall₂ (fun o q => q.1 = o.1 ∧ lookup_var (env_vars env) o.2 = .Ok q.2) os ρo
-
 /-- The constants of the variables of the query that `os` names. -/
 def outerTerms (D : List Data) (Γ : List (Id × Ty)) (os : List (Id × Id)) :
     List (Id × SmtTerm) :=
   os.map fun o => (o.1, match Γ.lookup o.2 with
     | some T => SmtTerm.UConst (nm o.2) (trT D T)
     | none => .Boolean false)
-
-/-- The value `w` is that of the variable `z` of the query, or that of a call of the first
-function of the chain whose first argument is such a value of the rest of the chain, as the
-terms have them (`trV`). -/
-def ChainV (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List Sig) (env : Env)
-    (z : Id) (zp : List SelStep) : List Id → Value → Prop
-  | [], w => ∃ w0, lookup_var (env_vars env) z = .Ok w0 ∧ ∃ w1, SelPathV D zp w0 w1 ∧
-      trV D w = trV D w1
-  | h :: hs, w => ∃ sh ∈ S, sh.name = h ∧ ∃ m w0' ws w1,
-      List.Forall₂ (HasV D) (w0' :: ws) (sh.params.map Prod.snd) ∧
-      SRes G O P m sh (w0' :: ws) w1 ∧ trV D w = trV D w1 ∧
-      ChainV G O P D S env z zp hs w0'
-
-/-- The refinements `Ra` hold of the calls of the functions of `S` in the environment `env` of
-the variables of the query: the variable `z` of each has a value, and of the calls of `g` where
-the argument of `x` is a value of its chain from that variable (`ChainV`), `p` holds. -/
-def RaOk (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List Sig) (env : Env)
-    (Ra : List AppRef) : Prop :=
-  ∀ e ∈ Ra, (∃ w0, lookup_var (env_vars env) e.z = .Ok w0) ∧ ∃ ρo, OuterV env e.os ρo ∧
-    ∀ s ∈ S, s.name = e.g → ∀ n vs v,
-    List.Forall₂ (HasV D) vs (s.params.map Prod.snd) →
-    SRes G O P n s vs v → vs.length = e.xs.length →
-    ∀ w', (e.xs.zip vs).lookup e.x = some w' → ChainV G O P D S env e.z e.zp e.hs w' →
-      (∀ q, e.d = some q → ∃ b,
-        pevalE ((selValsA e.sels (e.xs.zip vs) ++ e.xs.zip vs) ++ ρo) q = some (.BoolV b)) ∧
-      ((∀ q, e.d = some q →
-          pevalE ((selValsA e.sels (e.xs.zip vs) ++ e.xs.zip vs) ++ ρo) q = some (.BoolV true)) →
-        pevalE ((selValsA e.sels (e.xs.zip vs) ++ e.xs.zip vs) ++ (e.y, v) :: ρo) e.p =
-          some (.BoolV true))
 
 /-- `ψ` is the refinement `t2` of the result of a call, or `t1` of the constant `c` that names
 it, or the equality with one of them of a constant that the literals `K` make true, as the
