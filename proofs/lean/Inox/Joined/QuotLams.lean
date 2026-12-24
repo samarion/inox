@@ -2,6 +2,7 @@
 module
 
 public import Inox.Joined.QuotLamRens
+public import Inox.Lowered.QuotientApps
 public import Inox.Lowered.QuotientLams
 import all Cpc.Logos
 import all Cpc.LogosTerm
@@ -426,6 +427,53 @@ theorem lamsAgree_link (off : ¬ByResults.on) [KeepsAdmitted O R.program] (hO : 
   one c ps b k hl ws v _ := by
     obtain ⟨g, hg, rfl⟩ := lams_closed h hl
     exact ⟨_, lamOne_link off hO hTW h hQ hC hCd hg ws⟩
+
+/-- **The constant of a lambda has the code of its closure in the environment of the input**: where the
+graph `lamsBy` answers the constant `c` of a lambda of `Link.lc` with `v` at what the query passes for the
+variables that the lambda captures, which the values of the environment `vs` are lowered to, `v` is a code
+that the dispatcher `g` of the lambda takes for its closure in `vs`. The captured values are primitive or
+function values of `Cd`. -/
+theorem lcVal_link (off : ¬ByResults.on) [KeepsAdmitted O R.program] (hO : O.Sound) (hTW : O.TypingWF R.program) (h : lamsClosed R r L = true)
+    (hQ : L.quots.isNone = false) {C : Codes} {Cd : Vals} {Gs : Graph}
+    (hC : C.code = (codesT O R.program (linkCd O R.program)).code)
+    (hCd : ∀ g w, Cd.code g w → CodeTy O R L g w)
+    (hfl : ∀ c ps0 b0 g, (L.lc.lookup c <|> L.lf.lookup c) = some (ps0, b0, g) →
+      ∀ ps b, R.codes (.Lambda ps b) = true →
+      ∀ tys vs, (∀ y w, occurs_free y (.Lambda ps b) = true → lookup_var vs y = .Ok w →
+        Inox.Encoded.IsPrim w = true ∨
+          ∃ g' Ts U, L.appTy R g' = some (.FunctionType Ts U) ∧ Cd.code g' w) →
+      CodeTy O R L g (lamClo ps b tys vs) → Cd.code g (lamClo ps b tys vs))
+    {c : Id} {ps : List Param} {b : Expr} {g : Id} (hg : L.lc.lookup c = some (ps, b, g)) {ws : List Value}
+    {vs : List Binding}
+    (hws : List.Forall₂ (fun p w' => ∃ w, lookup_var vs p.1 = .Ok w ∧
+      LamArgV (linkCT O (linkCd O R.program) R L) (L.sig R) C Cd c p.1 w w') ((L.la.lookup c).getD []) ws)
+    {v : Value} (hv : lamBy (linkCT O (linkCd O R.program) R L) (L.sig R) C Cd Gs O R.program c (.code g) ws =
+      .Ok v) :
+    R.codes (.Lambda ps b) = true ∧
+    (∀ y w, occurs_free y (.Lambda ps b) = true → lookup_var vs y = .Ok w →
+      Inox.Encoded.IsPrim w = true ∨ ∃ g' Ts U, L.appTy R g' = some (.FunctionType Ts U) ∧ Cd.code g' w) ∧
+    ∃ j, v = .IntV j ∧
+      TakesCode (linkCT O (linkCd O R.program) R L) C Cd g j (lamClo ps b [] vs) := by
+  replace hg : (L.lc.lookup c <|> L.lf.lookup c) = some (ps, b, g) := by rw [hg]; rfl
+  obtain ⟨-, hld, -⟩ := lamsClosed_lam h hg
+  obtain ⟨hb, hrel, hpr⟩ := lc_caps hO h hg hC hCd hws
+  obtain ⟨_, _, -, -, -, hco, hwf⟩ := lamRen_code hO hTW h hg (.inl rfl) (tys := []) (.inl rfl) hb hrel
+  have hat : LamAt (linkCT O (linkCd O R.program) R L) (L.sig R) C Cd Gs O R.program c ws
+      (lamClo ps b [] vs) := by
+    refine ⟨_, .code g, .Env [] vs, 1, .inr ⟨rfl, ps, b, lams_lc h hg, rfl⟩, hws, ?_⟩
+    have hds : (L.sig R).lamDefs c = [] := by simp only [Link.sig, hld, Option.getD_none]
+    rw [hds]
+    simp only [letsE, List.foldr_nil, fevalA]
+  refine ⟨hco, fun y w hy hw => ?_, ?_⟩
+  · obtain ⟨p, hp, rfl⟩ := List.mem_map.mp (lc_free hwf hy)
+    obtain ⟨w', hw', hpw⟩ := hpr p hp
+    rw [hw] at hw'
+    cases hw'
+    exact hpw
+  · have hH := (lamsAgree_link (Gs := Gs) off hO hTW h hQ hC hCd hfl).has c ps b _ (lams_lc h hg) ws _ hat
+    obtain ⟨_, _, _, j, B, he, hj, hB, hb⟩ := vk_code_clo ((lamBy_some hv).1 _ hat)
+    cases hH with
+    | code hH => exact ⟨j, hj, hH, B, hB, he ▸ hb⟩
 
 /-- **The graph that answers the constants of the lambdas by their closures' lowerings gives what the
 lowering asks** of the graph of the query, for a link that names lambdas by codes only. -/

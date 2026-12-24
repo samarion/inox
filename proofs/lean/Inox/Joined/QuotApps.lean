@@ -198,6 +198,66 @@ theorem classGraph_not_stuck {w : Value} (hF : F w) {X : Asm} {n : Int} {vs : Li
   · simp
   · split <;> simp
 
+/-- Arguments of the kinds of a dispatcher are of the types of these kinds, and good at their shapes. -/
+theorem goodArgs (hQ : QuotKinds Ps S.kinds E D σ)
+    (hKT : KindTys Ps S.kinds E D σ) (hd : ∀ v, Cd.data v ↔ TypedData O Ps S.kinds E v) (hcl : ∀ xs, Cd.coll xs)
+    (hSC : SortsCmp EC Ps) (hcmp : ∀ s, E s = true → cmpT EC false (.ADTType (σ s) (D s)) = true)
+    {Eb : Id → Bool}
+    (hB : BoolKinds O Ps S.kinds Cd E E'' Eb D σ (fieldShapes Ps) (TypedRep (CmpArgs EC) O Ps)) {ks : List LK}
+    (k1b : ks.all (repKind Eb) = true) (g1 : ks.all (setTags σ D) = true) {xs : List Value}
+    (h : Has S.kinds Cd (.tuple ks) (.TupleV xs)) :
+    xs.length = (ks.map (Inox.Lowered.kindTy σ D)).length ∧
+      (∀ p ∈ xs.zip (ks.map (Inox.Lowered.kindTy σ D)), HasE O Ps p.2 p.1) ∧
+      ∀ (i : Nat) T a, (shapeA (ks.map (Inox.Lowered.kindTy σ D)))[i]? = some T → xs[i]? = some a →
+        Inox.Quotient.Good O Ps (fieldShapes Ps) (TypedRep (CmpArgs EC) O Ps) T a := by
+  have k1 : ks.all (repKind E) = true :=
+    List.all_eq_true.mpr fun i hi => repKind_le hB.sub (List.all_eq_true.mp k1b i hi)
+  have z := hasE_of_hass hQ hKT (fun v => (hd v).1) k1 g1 h
+  refine ⟨by simpa using has_tuple_length h, z, fun i T a e1 e2 => ?_⟩
+  obtain ⟨t, e4, rfl⟩ := shapeA_get e1
+  obtain ⟨i0, hi, rfl⟩ := List.mem_map.mp (List.mem_of_getElem? e4)
+  have h := z (a, Inox.Lowered.kindTy σ D i0)
+    (List.mem_of_getElem? (i := i) (by simp [List.getElem?_zip_eq_some, e2, e4]))
+  have ki := List.all_eq_true.mp k1b _ hi
+  refine ⟨?_, Inox.Quotient.pos_of_hasE hSC h (cmpT_kindTy hcmp _ (repKind_le hB.sub ki))⟩
+  rw [Inox.Lowered.shapeT_kindTy (repKind_le hB.sub ki)]
+  exact Inox.Quotient.hasS_of_boolRep (hB.shape ki
+    (has_of_hasE hQ hKT (fun v => (hd v).2) hcl h rfl (repKind_le hB.sub ki) (List.all_eq_true.mp g1 _ hi)))
+
+/-- **Function values of one code have results on the same arguments**: where one of them has a result
+on arguments of the kinds of the dispatcher, so has the other, and the arguments are good at their shapes. -/
+theorem app_same_code [ByResults] (off : ¬ByResults.on) [KeepsAdmitted O Ps] (hO : O.Sound) (hTW : O.TypingWF Ps)
+    (hD : ∀ {n w vs r}, apply O Ps true n w vs = .Ok r → ∃ m, fapply noGraph O Ps m w vs = .Ok r)
+    (hQ : QuotKinds Ps S.kinds E D σ)
+    (hKT : KindTys Ps S.kinds E D σ) (hd : ∀ v, Cd.data v ↔ TypedData O Ps S.kinds E v) (hcl : ∀ xs, Cd.coll xs)
+    (hSC : SortsCmp EC Ps) (hcmp : ∀ s, E s = true → cmpT EC false (.ADTType (σ s) (D s)) = true)
+    {Eb : Id → Bool}
+    (hB : BoolKinds O Ps S.kinds Cd E E'' Eb D σ (fieldShapes Ps) (TypedRep (CmpArgs EC) O Ps)) {ks : List LK}
+    (k1b : ks.all (repKind Eb) = true) (g1 : ks.all (setTags σ D) = true)
+    {N : Ty → Prop} (hN : FlatTys Ps N) (hNk : ∀ i ∈ ks, N (Inox.Lowered.kindTy σ D i))
+    (hCC : ClassCodes O Ps cd) {T u : Ty} {j : Int} {w w' : Value}
+    (hf : FnAt O Ps (TypedRep (CmpArgs EC) O Ps) cd F T (ks.map (Inox.Lowered.kindTy σ D)) u j w)
+    (hf' : FnAt O Ps (TypedRep (CmpArgs EC) O Ps) cd F T (ks.map (Inox.Lowered.kindTy σ D)) u j w')
+    {us : List Value} (hus : Has S.kinds Cd (.tuple ks) (.TupleV us)) {n : Int} {r : Value}
+    (hr : fapply (classGraph O Ps ch A F) O Ps n w us = .Ok r) :
+    (∀ (i : Nat) T a, (shapeA (ks.map (Inox.Lowered.kindTy σ D)))[i]? = some T → us[i]? = some a →
+        Inox.Quotient.Good O Ps (fieldShapes Ps) (TypedRep (CmpArgs EC) O Ps) T a) ∧
+      us.length = (ks.map (Inox.Lowered.kindTy σ D)).length ∧
+      ∃ m v, fapply noGraph O Ps m w' us = .Ok v := by
+  obtain ⟨l, z, gd⟩ := goodArgs hQ hKT hd hcl hSC hcmp hB k1b g1 hus
+  refine ⟨gd, l, ?_⟩
+  obtain ⟨-, m, hm⟩ := (Inox.Quotient.classGraph_applied hO hf.ans).1 hr
+  have hs : SelfTs O Ps (ks.map (Inox.Lowered.kindTy σ D)) us := by
+    have : TCVL O Ps (ks.map (Inox.Lowered.kindTy σ D)) us := tcvl_of_zip l fun p hp => by
+      obtain ⟨i, hi, e⟩ := List.mem_map.mp (List.of_mem_zip (a := p.1) hp).2
+      exact tcv_of_hasE hO hN (z p hp) (e ▸ hNk i hi)
+    exact ⟨this, fun on => absurd on off⟩
+  have hc := hf.code.csame hCC hf'.code
+  rw [hf.ty] at hc
+  obtain ⟨m3, u1, h3, -⟩ := (csame_apply_fun hO hTW hs hc).1 m r (Inox.Truth.fapply_sound_guarded hO hTW hm)
+  obtain ⟨m4, h4⟩ := hD h3
+  exact ⟨m4, u1, h4⟩
+
 /-- **The applications of one code have results of one lowering**, where the codes are by classes,
 and each function value of a code is a congruent one that the graph of the input answers with its
 results. -/
@@ -245,44 +305,24 @@ theorem appsAgree_congruent [ByResults] (off : ¬ByResults.on) [KeepsAdmitted O 
     (fun {g ks k} hg {j w w'} hj hj' {vs us} hvs hus hv {n r} hr => ?_) hg0' hw0
   obtain ⟨hg, hdg⟩ := hS' hg
   obtain ⟨k1b, k2b⟩ := hk g ks k hg hdg
-  have k1 : ks.all (repKind E) = true :=
-    List.all_eq_true.mpr fun i hi => repKind_le hB.sub (List.all_eq_true.mp k1b i hi)
   have k2 := repKind_le hB.sub k2b
   obtain ⟨g1, g2⟩ := hkt g ks k hg hdg
   have hf := hw g ks k hg j w hj
   have hf' := hw g ks k hg j w' hj'
-  have hzip : ∀ {xs : List Value}, Has S.kinds Cd (.tuple ks) (.TupleV xs) →
-      xs.length = (ks.map (Inox.Lowered.kindTy σ D)).length ∧
-        ∀ p ∈ xs.zip (ks.map (Inox.Lowered.kindTy σ D)), HasE O Ps p.2 p.1 := fun h =>
-    ⟨by simpa using has_tuple_length h,
-      hasE_of_hass hQ hKT (fun v => (hd v).1) k1 g1 h⟩
   have hhas : ∀ {u}, HasE O Ps (Inox.Lowered.kindTy σ D k) u → Has S.kinds Cd k u := fun h =>
     has_of_hasE hQ hKT (fun v => (hd v).2) hcl h rfl k2 g2
-  obtain ⟨l1, z1⟩ := hzip hvs
-  obtain ⟨l2, z2⟩ := hzip hus
+  obtain ⟨l1, z1, gd1⟩ := goodArgs hQ hKT hd hcl hSC hcmp hB k1b g1 hvs
+  obtain ⟨l2, z2, gd2⟩ := goodArgs hQ hKT hd hcl hSC hcmp hB k1b g1 hus
   obtain ⟨-, m, hm⟩ := (Inox.Quotient.classGraph_applied hO hf.ans).1 hr
   have tr := hf.typed vs l1 z1 m r hm
   refine ⟨hhas tr, fun m' => ⟨classGraph_not_stuck hf'.ans, fun u hu => ?_⟩⟩
   obtain ⟨-, m1, hu⟩ := (Inox.Quotient.classGraph_applied hO hf'.ans).1 hu
   have tu0 := hf'.typed us l2 z2 m1 u hu
   have tu := hhas tu0
-  have good : ∀ {i : LK} {v}, i ∈ ks → HasE O Ps (Inox.Lowered.kindTy σ D i) v →
-      Inox.Quotient.Good O Ps (fieldShapes Ps) (TypedRep (CmpArgs EC) O Ps)
-        (shapeT (Inox.Lowered.kindTy σ D i)) v := fun hi h => by
-    have ki := List.all_eq_true.mp k1b _ hi
-    refine ⟨?_, Inox.Quotient.pos_of_hasE hSC h (cmpT_kindTy hcmp _ (repKind_le hB.sub ki))⟩
-    rw [Inox.Lowered.shapeT_kindTy (repKind_le hB.sub ki)]
-    exact Inox.Quotient.hasS_of_boolRep (hB.shape ki
-      (has_of_hasE hQ hKT (fun v => (hd v).2) hcl h rfl (repKind_le hB.sub ki) (List.all_eq_true.mp g1 _ hi)))
   -- the function value has equal results on the arguments
   obtain ⟨m2, u0, h1, h2⟩ := hf.congr vs us (by rw [Inox.Quotient.shapeA_length, l1])
     (by rw [Inox.Quotient.shapeA_length, l2]) (fun i U a b e1 e2 e3 => by
-      obtain ⟨t, e4, rfl⟩ := shapeA_get e1
-      obtain ⟨i0, hi0, rfl⟩ := List.mem_map.mp (List.mem_of_getElem? e4)
-      have hz : ∀ {xs : List Value} {x}, xs[i]? = some x →
-          (x, Inox.Lowered.kindTy σ D i0) ∈ xs.zip (ks.map (Inox.Lowered.kindTy σ D)) := fun h =>
-        List.mem_of_getElem? (i := i) (by simp [List.getElem?_zip_eq_some, h, e4])
-      refine ⟨good hi0 (z1 _ (hz e2)), good hi0 (z2 _ (hz e3)), ?_⟩
+      refine ⟨gd1 i U a e1 e2, gd2 i U b e1 e3, ?_⟩
       have := List.forall₂_iff_get.mp hv
       obtain ⟨p1, rfl⟩ := List.getElem?_eq_some_iff.mp e2
       obtain ⟨p2, rfl⟩ := List.getElem?_eq_some_iff.mp e3
