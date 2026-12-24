@@ -2744,8 +2744,8 @@ theorem argTyAt_of_kinds (hel : elemsOk C.plain = true)
     obtain ⟨ks, hm, he⟩ := List.any_eq_true.1 h
     rw [kindsEq_eq he]
     exact hcmp ks hm
-  intro O hO T0 he _ tys tys' hT
-  have := argTy_resolved hO he hT (argTys_of_kind hel ts hp hks).1
+  intro O hO T0 he _ hK tys tys' hT
+  have := argTy_resolved hO he hK hT (argTys_of_kind hel ts hp hks).1
   rwa [← refines_erase hO tys (refines_erase_all ts)] at this
 
 theorem paramTysOk_all {S : CSig} : ∀ {ts : List Ty}, ts.all (paramTyOk S) = true → paramTysOk S ts = true

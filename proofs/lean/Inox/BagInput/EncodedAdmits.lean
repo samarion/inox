@@ -58,7 +58,7 @@ theorem encOracle_admitsLams (hO : O.Sound) (hT : O.Answered) (hR : O.Respects) 
     {S : CSig} (hS : S.sig.Grows S0) {Te : Types} {g : List (Id × Kind) → Expr → Kind}
     {base : Ty → Kind → Bool} {Cc : List (LambdaEntry × LamCert)} {es : List LamEntry}
     (hc : encLamsCheck Ps P Gi Ge N S Te g base Cc G es = true)
-    (hT0 : ∀ i, erase (T0 i) = T0 i)
+    (hT0 : ∀ i, erase (T0 i) = T0 i) (hky : KeysOk S0)
     (hG : ∀ ts u ks k, (.FunctionType ts u, .fn ks k) ∈ G → erase (.FunctionType ts u) = .FunctionType ts u)
     (hTy : TysAt O N S0.quant (TeOf Te) T0 [] [])
     (hcap : ∀ T k, base T k = true → erase T = T → ∀ v',
@@ -115,7 +115,7 @@ theorem encOracle_admitsLams (hO : O.Sound) (hT : O.Answered) (hR : O.Respects) 
   rw [admitted_erase hef]
   have hpf : erase (.FunctionType (param_types ps) u) = erase (.FunctionType ts u) := by
     simp only [erase, hpt, he2.1]
-  refine encOracle_closure hO hT hR hne hTk hee henc hTy (fun h => argTy_resolved hO hT0 hTy (hcmp h))
+  refine encOracle_closure hO hT hR hne hTk hee henc hTy (fun h => argTy_resolved hO hT0 (hky.at hO N T0) hTy (hcmp h))
     (Q := fun x v => ∃ T, ctx_type ctx x = some T ∧ (∀ E, O.has_type Ps (.Env [] E) v (erase T) = true) ∧
       admissible O Ps (O.lambdas Ps) (erase T) v = true)
     (fun x kx hx hf => ?_) (fun vars hq hr => ?_) ?_

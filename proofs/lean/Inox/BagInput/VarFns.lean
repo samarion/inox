@@ -825,7 +825,7 @@ theorem admitsEnc_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hok : 
   obtain ⟨-, -, -, -, hki⟩ := sigOfCheck_sound hc
   obtain ⟨-, hB⟩ := coverCheck_sigOf hO1 hT1 hok h hi hc
   have ex := (exactFns_or C).resolve_left hx
-  have := C.admits hok hO hTW hR hne hB.erased (fun t k hm he f h => let ⟨w, f', q, h1, h2, _⟩ := hf t k hm he f (.inl h); ⟨w, f', q, h1, h2⟩)
+  have := C.admits hok hO hTW hR hne (fun _ _ _ => Iff.rfl) hB.erased (fun t k hm he f h => let ⟨w, f', q, h1, h2, _⟩ := hf t k hm he f (.inl h); ⟨w, f', q, h1, h2⟩)
     (fun i ⟨_, _, _, hm⟩ _ _ h => ⟨1, by
       simp only [stage]
       rw [κOf_lt (hki _ _ _ hm)]

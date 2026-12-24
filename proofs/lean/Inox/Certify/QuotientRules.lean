@@ -107,6 +107,59 @@ def stepIter (p : Inox.Bridge.Paths) (u : SmtTerm → List (SmtTerm × Bool)) (C
         Inox.Bridge.reachedBy p.eqs base alls N (u q.1) q.2)
     if B.isEmpty then J else stepIter p u C n false (J ++ B) B
 
+/-- `Inox.Bridge.reachedBy`, with the base clauses as terms already. -/
+def reachedByT (eqs : List Equation) (base : List SmtTerm) (alls : List (native_String × SmtType × SmtTerm))
+    (J : List (SmtTerm × SmtTerm)) (K : List (SmtTerm × Bool)) (c : SmtTerm) : Bool :=
+  let one := fun c => base.any (Inox.Bridge.reaches K c true) ||
+    alls.any (fun a => (smtArgs c).any fun u => Inox.Bridge.reachesAll K c a u) ||
+    J.any fun p => decide (known K p.1 = some true) && Inox.Bridge.reachesBody eqs K c p.2
+  one c || (Inox.Bridge.eqAlts K c).any one
+
+theorem reachedByT_eq (eqs : List Equation) (base : List Term) :
+    reachedByT eqs (base.map __eo_to_smt) = Inox.Bridge.reachedBy eqs base := by
+  funext alls J K c
+  simp only [reachedByT, Inox.Bridge.reachedBy, List.any_map]
+  rfl
+
+/-- `stepIter`, given the base clauses of `p` as terms, which it reads for each call. -/
+def stepIterT (p : Inox.Bridge.Paths) (bs : List SmtTerm) (u : SmtTerm → List (SmtTerm × Bool))
+    (C : List (SmtTerm × SmtTerm)) :
+    Nat → Bool → List (SmtTerm × SmtTerm) → List (SmtTerm × SmtTerm) → List (SmtTerm × SmtTerm)
+  | 0, _, J, _ => J
+  | n + 1, all, J, N =>
+    let base := bif all then bs else []
+    let alls := bif all then p.alls else []
+    let B := C.filter fun q => !(J.any fun j => smtBEq.beq j.2 q.2 && (smtBEq.beq j.1 q.1 || (j.1 matches .Boolean true))) &&
+      (let es := p.enab.filter fun e => smtBEq.beq e.1 q.1
+       let gs := (q.1 :: es.flatMap (·.2)).uniqT
+       let N := atGuards gs N
+       (es.any fun e => match e.2 with
+          | [] => false
+          | [b] => reachedByT p.eqs base alls N (u b) q.2
+          | bbs => bbs.all fun b => reachedByT p.eqs bs p.alls (atGuards gs J) (u b) q.2) ||
+        reachedByT p.eqs base alls N (u q.1) q.2)
+    if B.isEmpty then J else stepIterT p bs u C n false (J ++ B) B
+
+theorem stepIterT_eq (p : Inox.Bridge.Paths) (u : SmtTerm → List (SmtTerm × Bool)) (C : List (SmtTerm × SmtTerm)) :
+    ∀ (n : Nat) (all : Bool) (J N : List (SmtTerm × SmtTerm)),
+      stepIterT p (p.base.map __eo_to_smt) u C n all J N = stepIter p u C n all J N
+  | 0, _, _, _ => rfl
+  | n + 1, all, J, N => by
+    have hb : ∀ a b : SmtTerm, smtBEq.beq a b = decide (a = b) := fun a b =>
+      Bool.eq_iff_iff.mpr ((smtBEq_iff a b).trans decide_eq_true_iff.symm)
+    have hm : (bif all then p.base.map __eo_to_smt else []) = (bif all then p.base else []).map __eo_to_smt := by
+      cases all <;> rfl
+    simp only [stepIterT, stepIter, stepIterT_eq p u C n, hb, hm, reachedByT_eq, List.any_filter]
+
+/-- `stepIterT`, which reads the base clauses once. -/
+def stepIterOnce (p : Inox.Bridge.Paths) (u : SmtTerm → List (SmtTerm × Bool)) (C : List (SmtTerm × SmtTerm))
+    (n : Nat) (all : Bool) (J N : List (SmtTerm × SmtTerm)) : List (SmtTerm × SmtTerm) :=
+  stepIterT p (p.base.map __eo_to_smt) u C n all J N
+
+@[csimp] theorem stepIter_eq_once : @stepIter = @stepIterOnce := by
+  funext p u C n all J N
+  exact (stepIterT_eq p u C n all J N).symm
+
 /-- Clauses and calls of a query that a certificate reads, given the calls that have values where their
 guards hold. -/
 abbrev OfCalls (α : Type) := List (SmtTerm × SmtTerm) → List α
@@ -154,7 +207,7 @@ def queryTe (R : InputRead) (r : TermSteps) (L : Link) (J : List (SmtTerm × Smt
 
 /-- Whether the steps of `r` are those of the certificate (`closedCheck`), about symbols that the
 query doesn't have (`apart`), the intended model of these steps exists, its counterexamples are ones
-(`cxAllsCheck`), no typing symbols guard its quantifiers, and each fact is covered in that model
+(`cxAllsCheck`, `cxVacCheck`), no typing symbols guard its quantifiers, and each fact is covered in that model
 (`coveredITX`, or `coveredITExt`, which takes longer) or follows from the facts before it (`coverAll`), where the symbols that the query
 doesn't constrain are false (`silentX`) and the clauses `X` hold, and the codes of the lambdas `T` have
 their meaning. -/
@@ -162,7 +215,7 @@ def queryRulesCheck [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (X : 
     (V : OfCalls (SmtTerm × SmtTerm)) (T : Inox.Rules.LamTab) (tot : Id → Bool := fun _ => false) : Bool :=
   Inox.Rules.closedCheck r && Inox.Rules.intendedCheck r &&
     apart (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r &&
-    cxAllsCheck r && r.guards.isEmpty &&
+    (cxAllsCheck r || Inox.Justified.cxVacCheck r) && r.guards.isEmpty &&
     (coverAll r true (callsX r (callVals r V T.run) X ++ silentX r)
       (Inox.Rules.coveredITX r (L.refinements R) L.fnT.isEmpty (callsX r (callVals r V T.run) X)) ||
     coverAll r true (callsX r (callVals r V T.run) X ++ silentX r) fun t =>
@@ -187,7 +240,7 @@ def queryRulesCheckOnce [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (
     (V : OfCalls (SmtTerm × SmtTerm)) (T : Inox.Rules.LamTab) (tot : Id → Bool := fun _ => false) : Bool :=
   Inox.Rules.closedCheck r && Inox.Rules.intendedCheck r &&
     apart (dataOf r) (sigsR r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r &&
-    cxAllsCheck r && r.guards.isEmpty &&
+    (cxAllsCheck r || Inox.Justified.cxVacCheck r) && r.guards.isEmpty &&
     let Rf := L.refinements R
     let typed := L.fnT.isEmpty
     let J := callVals r V T.run
@@ -360,7 +413,13 @@ theorem no_solutionQ_rules [ByResults] {O : Oracle} (sound : LogosSound) (hO : O
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) :=
     Inox.AdtTypings.adtOk_of_forall₂
       (hT.imp fun _ _ h => hTQ.true_detC _ (by simp [Question.IsExt]) h) hbs
-  have hcx := cxOk_of_alls hO hty hTQ hS_sig hP hEnv halls hcxA
+  have hcx : ∀ M, Inox.Rules.Intended G O (linkProgram R r L) (dataOf r) (sigsR r)
+      (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) r M → model_wf M →
+      (∀ a ∈ r.base, __smtx_model_eval M (__eo_to_smt a) = SmtValue.Boolean true) →
+      Inox.Justified.CxOk r M := by
+    rcases (Bool.or_eq_true _ _).mp hcxA with h | h
+    · exact cxOk_of_alls hO hty hTQ hS_sig hP hEnv halls h
+    · exact fun M _ hw hB => Inox.Justified.cxOk_of_vac hty hw h hB
   have hC : Inox.Rules.RulesCtx G O (linkProgram R r L) (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) r
       (L.refinements R) :=
