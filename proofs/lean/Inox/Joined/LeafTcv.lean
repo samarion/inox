@@ -180,7 +180,7 @@ theorem tcva_of_noFn [∀ T v, Asked (A T v)] : ∀ (T : Ty) (v : Value), CmpTy 
     simp only [CmpStep] at hT
     cases v <;> simp only [valTy, baseV, Bool.false_eq_true, Bool.and_eq_true, decide_eq_true_eq] at h
     simp only [contains_function, Bool.or_eq_false_iff] at hc
-    refine .map (tcvm_iff.2 fun a b hm => ?_) (tcva_of_noFn V _ hT.2 h.1.1.2 hc.2) ⟨h.1.2, h.2⟩
+    refine .map (tcvm_iff.2 fun a b hm => ?_) (tcva_of_noFn V _ hT.2.2 h.1.1.2 hc.2) ⟨h.1.2, h.2⟩
     have hs := List.sizeOf_lt_of_mem hm
     have hv := valMap_iff.mp h.1.1.1 _ hm
     have hcb : contains_function b = false := by
@@ -188,7 +188,7 @@ theorem tcva_of_noFn [∀ T v, Asked (A T v)] : ∀ (T : Ty) (v : Value), CmpTy 
       intro hb
       rw [← Bool.not_eq_true, any_contains_function_map_iff] at hc
       exact hc.1 ⟨a, b, hm, .inr hb⟩
-    exact ⟨tcva_of_valTy _ _ _ (Nat.lt_succ_self _) hT.1 hv.1, tcva_of_noFn V b hT.2 hv.2 hcb⟩
+    exact ⟨tcva_of_valTy _ _ _ (Nat.lt_succ_self _) hT.1 hv.1, tcva_of_noFn V b hT.2.2 hv.2 hcb⟩
   | .FunctionType _ _, v, hT, h, hc => by
     cases v <;> simp_all [valTy, baseV, contains_function]
   | .IntegerType, v, _, h, _ | .BooleanType, v, _, h, _ | .UnitType, v, _, h, _ | .CharType, v, _, h, _
@@ -260,11 +260,11 @@ theorem trq_fn_asks {rel : List Ty → Ty → Value → Value → Prop}
     subst hl
     exact ⟨leafAsks_ask.1 h.1, leafAsks_ask.1 h.2⟩
   | _, _, _, _, .base h, _, _, _, hT => by subst hT; simp [baseV] at h
-  | _, _, _, _, .perm hF _ _ _, _, _, _, hT => by subst hT; simp [foTy] at hF
+  | _, _, _, _, .perm hF _ _ _ _, _, _, _, hT => by subst hT; simp [foTy] at hF
   | _, _, _, _, .tuple _, _, _, _, hT | _, _, _, _, .adt _ _ _ _, _, _, _, hT
   | _, _, _, _, .prop (hsd := _) .., _, _, _, hT | _, _, _, _, .set _ _, _, _, _, hT
   | _, _, _, _, .bag (hsd := _) _, _, _, _, hT | _, _, _, _, .map _ _ _, _, _, _, hT
-  | _, _, _, _, .refine _, _, _, _, hT | _, _, _, _, .mapS _ _ _ _, _, _, _, hT
+  | _, _, _, _, .refine _, _, _, _, hT | _, _, _, _, .mapS _ _ _ _ _, _, _, _, hT
   | _, _, _, _, .setS _ _ _ _ _ _, _, _, _, hT => by cases hT
 
 mutual
@@ -309,14 +309,14 @@ theorem trq_tcv : ∀ {l : Leaf} {T : Ty} {a b : Value}, TRq Ws P l T a b →
   | _, _, _, _, .map h hd hok, hL =>
     ⟨.map (trmq_tcv h hL).1 (trq_tcv hd hL).1 ⟨hok.1, hok.2.2⟩,
       .map (trmq_tcv h hL).2 (trq_tcv hd hL).2 ⟨hok.2.1, hok.2.2⟩⟩
-  | _, _, _, _, .mapS hK h hd hok, hL => by
+  | _, _, _, _, .mapS hK _ h hd hok, hL => by
     have hv := fun κ => trcq_tcv hK (h κ) hL
     refine ⟨.map (tcvm_iff.2 fun k w hm => ?_) (trq_tcv hd hL).1 ⟨hok.1.1, hok.2.1⟩,
       .map (tcvm_iff.2 fun k w hm => ?_) (trq_tcv hd hL).2 ⟨hok.1.2, hok.2.2⟩⟩
     · exact tcvm_iff.1 (hv _).1 k w (mem_clsE_self hm)
     · exact tcvm_iff.1 (hv _).2 k w (mem_clsE_self hm)
   | _, _, _, _, .refine h, hL => ⟨.refine (trq_tcv h hL).1, .refine (trq_tcv h hL).2⟩
-  | _, _, _, _, .perm hT ha hb _, _ =>
+  | _, _, _, _, .perm hT _ ha hb _, _ =>
     ⟨tcva_of_valTy _ _ _ (Nat.lt_succ_self _) hT ha, tcva_of_valTy _ _ _ (Nat.lt_succ_self _) hT hb⟩
   | _, _, _, _, .clo (hsd := _) GT hGT σ Γ hb hdom hval hstk hag, hL => by
     have hv := ctxV_both hdom hstk fun x T a a' h1 h2 h3 => trq_tcv (hval x T a a' h1 h2 h3) hL
