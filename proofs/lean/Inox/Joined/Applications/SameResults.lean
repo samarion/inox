@@ -98,6 +98,7 @@ theorem appGraph_same [Inox.Bridge.FunTyping] [ByResults] {cd : Ty → Value →
     {D : List Data} {g : Id} (h : L.graphed R g = true) :
     ∃ f, appGraph cd O R L C D g = some f ∧ SameAt f := by
   unfold appGraph
+  dsimp only
   split
   · exact ⟨_, rfl, fun vs vs' v hc hv =>
       ⟨v, by rw [← wrapF_congr (appFun_congr_canonD argsRel_argsW hc)]; exact hv⟩⟩
