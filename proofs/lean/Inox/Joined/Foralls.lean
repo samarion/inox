@@ -4932,8 +4932,8 @@ fields hold its codes. -/
 
 /-- The graphs that apply the function values of the fields of the sorts of the input, at the type
 arguments of the instances that are matched, of types without refinements that a graph may apply
-(`Link.graphTy`), that `ψ` doesn't apply: those of `cg` and `wg` of the type of the field
-(`fnTyGraph`). -/
+(`Link.graphTy`), or whose graph is no function of the query, that `ψ` doesn't apply: those of `cg` and
+`wg` of the type of the field (`fnTyGraph`). -/
 @[irreducible] def fieldCodeGraphs (R : InputRead) (r : TermSteps) (L : Link) : List (Id × Id) :=
   (L.instIds R).foldl (fun acc i => R.ctors.foldl (fun acc c => match c with
     | .Constructor _ s fs => if s != L.srt i then acc else fs.foldl (fun ψf p => match p with
@@ -4950,9 +4950,11 @@ arguments of the instances that are matched, of types without refinements that a
           let fnRes := (B matches .FunctionType _ _) &&
             As.all (fun A => L.argC R A || fnArg L.fg A || fnArg (L.cg R) A) &&
             (fnTyGraph L.fg B).isNone && (fnTyGraph codes B).isSome
-          if !same T || !(L.graphTy R r T || fnRes) || (fnTyGraph L.fg T).isSome then ψf else
+          if !same T || (fnTyGraph L.fg T).isSome then ψf else
           match fnTyGraph codes T with
           | some g =>
+            -- (a graph that is no function of the query may be of any type, `Link.na`)
+            if !(L.graphTy R r T || fnRes || (sigsR r).all (·.name != g)) then ψf else
             -- the link lowers no result of a function that the query doesn't call (`Link.na`)
             if !(L.appTy R g).any same || !fnRes &&
               !resOk (dataOf r) L.μ L.τ L.τs (L.ds R) R.fo B B &&
