@@ -113,7 +113,7 @@ theorem quotFo_of {S : CSig} (h : foCtors S = true) : ∀ s, S.sig.eqs s ≠ non
   | none => exact absurd hf hs
   | some f =>
     have h2 := List.all_eq_true.1 ((Bool.and_eq_true _ _).mp h).2 _ (mem_of_lookup hf)
-    exact ⟨foOf S, fo_of h, h2, elemsFo_true _⟩
+    exact ⟨foOf S, fo_of h, h2, by simp [elemsFo]⟩
 
 /-- The sorts without bags in them: those of no constructor of the signature, and those that
 `nbSorts` keeps. -/
