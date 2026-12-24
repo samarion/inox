@@ -458,7 +458,7 @@ theorem varOracle_admitsLams (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
     fun hc => (argFnTyCheck_sound ownd both hc).imp (·.move (sigOf_extends hfa)) id
   have hE : (fun _ => veq O R0.program : Nat → Value → Value → Bool) =
       fun _ => veq (varOracle O C R0 Re Ls) R0.program := by rw [hveq]
-  refine encOracle_admitsLams hO hTW hR hne hGi hGe hS hcl hB.erased (fun ts u ks k hm => ?_) hcov0
+  refine encOracle_admitsLams hO hTW hR hne hGi hGe hS hcl hB.erased (fun _ _ _ => Iff.rfl) (fun ts u ks k hm => ?_) hcov0
     (fun T k hbT he v' hv => ?_) hin (fun ts u ks k hm f f' hr hadf h1 h2 cg => ?_)
     (fun t v => hTWF Re.program t v) hfr
   · have := hG _ hm
