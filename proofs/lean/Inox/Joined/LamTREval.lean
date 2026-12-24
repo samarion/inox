@@ -62,7 +62,7 @@ end
 theorem tr_step {Ws : Oracle → Prop} {O : Oracle} {P : Program} {l : Leaf} (hW : Ws O) (hO : O.SoundRest) (hM : CallMono O P)
     (hl : LeafOk Ws P l) {n : Int} (hpred : 0 < n → TvHq Ws O P l (n - 1))
     (hU : 0 < n → TvHq (· = O.unguarded) O.unguarded P none (n - 1)) : TvHq Ws O P l n :=
-  fun GT hGT hGK σ Γ e T tys vs1 vs2 hok hmk hE hag htys hB => by
+  fun GT hGT σ Γ e T tys vs1 vs2 hok hE hag htys hB => by
     have hG : leafEnv l Γ vs1 ∧ leafEnv l Γ vs2 :=
       ⟨fun x T a hx hw L h => (hB.out L h).2.1.1 x T a hx hw L h,
         fun x T a hx hw L h => (hB.out L h).2.1.2 x T a hx hw L h⟩
@@ -80,10 +80,10 @@ theorem tr_step {Ws : Oracle → Prop} {O : Oracle} {P : Program} {l : Leaf} (hW
       { app := fun h h' => tr_apply_leaf hW hpred hl h h'
         call := fun _ hg tps0 tenv => fun hxy hx hy hag htd =>
           have := htd
-          tr_call hpred hl hGT hGK hg tps0 tenv hxy hx hy hag
-        interp := fun _ => tr_interp hpred hl hGT hGK
+          tr_call hpred hl hGT hg tps0 tenv hxy hx hy hag
+        interp := fun _ => tr_interp hpred hl hGT
         ctor := fun _ _ => rfl
-        lam := fun {Γ' ps b U tys' w1 w2} hQ' hmk' hw hU hE hG1 hG2 hag htys hB' => by
+        lam := fun {Γ' ps b U tys' w1 w2} hQ' hw hU hE hG1 hG2 hag htys hB' => by
           have : SideC l (CloSide P l GT σ Γ' ps b U tys' w1 w2) := ⟨fun L h => by
             subst h
             obtain ⟨ws1, ws2, hI, hx⟩ := hw
@@ -101,9 +101,8 @@ theorem tr_step {Ws : Oracle → Prop} {O : Oracle} {P : Program} {l : Leaf} (hW
                 exact (hl _ rfl).2.1.clo hGT hU hG2 (hB'.out _ rfl).2 hag (htys _ rfl) hL.2 r2⟩,
               (hl _ rfl).2.1.body hGT hU hG1 hG2 (hB'.out _ rfl).1 (hB'.out _ rfl).2 hag (htys _ rfl)
                 hL.1 r1 hL.2 r2, htys⟩⟩
-          exact .clo GT hGT _ _ hU hmk' hGK hE.1 hE.2.1 hE.2.2 hag
+          exact .clo GT hGT _ _ hU hE.1 hE.2.1 hE.2.2 hag
         prop := fun _ L h => (hl L h).1
-        gtKeys := hGK
         keeps := fun L h => (hl L h).2.1
         asks := fun hok hQ' hI hor hG hB' hag htys hv L h => by
           subst h
@@ -115,7 +114,7 @@ theorem tr_step {Ws : Oracle → Prop} {O : Oracle} {P : Program} {l : Leaf} (hW
           have ⟨hrt, h1, h2⟩ := hI.out L h
           ⟨hrt, h1.cons y U a, h2.cons y U a'⟩⟩ }
       (eqResp_of hO hU) hGT _ e (Nat.lt_succ_self _) Γ T tys vs1 vs2 hok hE hG.1 hG.2 hag htys
-      ⟨fun L h => (hB.out L h).1⟩ (Bool.and_eq_true_iff.mpr ⟨hQ, hmk⟩) hr
+      ⟨fun L h => (hB.out L h).1⟩ hQ hr
 
 /-- By induction on the fuel, for all oracles at once: the custom equalities evaluate unguarded,
 which is guarded evaluation with another oracle, one fuel lower. -/
