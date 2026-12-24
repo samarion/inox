@@ -50,9 +50,10 @@ def operandAt (i : Nat) (e : Expr) : Option Expr :=
     | i + 1, .FunctionInvocation _ _ es | i + 2, .Application _ es | i + 1, .Tuple es
     | i + 1, .PropAnd es | i + 1, .PropOr es => es[i]?
     | 1, .PropNot a | 1, .TupleSelect a _ | 1, .PropImplies a _ | 1, .PropEquals a _
-    | 1, .ExtEquals a _ | 1, .PropAssume a _ | 1, .PropIf a _ _ => some a
-    | 2, .PropImplies _ a | 2, .PropEquals _ a | 2, .ExtEquals _ a | 2, .PropAssume _ a
-    | 2, .PropIf _ a _ | 3, .PropIf _ _ a => some a
+    | 1, .ExtEquals a _ | 1, .ExtElementOfSet a _ | 1, .ExtSubsetOf a _ | 1, .PropAssume a _
+    | 1, .PropIf a _ _ => some a
+    | 2, .PropImplies _ a | 2, .PropEquals _ a | 2, .ExtEquals _ a | 2, .ExtElementOfSet _ a
+    | 2, .ExtSubsetOf _ a | 2, .PropAssume _ a | 2, .PropIf _ a _ | 3, .PropIf _ _ a => some a
     | _, _ => none
 
 /-- The position in `letsE ds b` that the position `p` of `e` is, if it is in the body `b` of a
