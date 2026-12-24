@@ -1725,7 +1725,7 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
     have hjf : L.jf = [] := by
       have h := hFO
       simp only [Link.firstOrder, Bool.and_eq_true, List.isEmpty_iff] at h
-      exact h.2.2
+      exact h.2.2.1
     have hcap : ∀ p ∈ (L.la.lookup c).getD [], lookup_var bs' p.2 = .Ok (laVal cd R r L bsR [] p) ∧
         ∃ w, lookup_var bs p.1 = .Ok w ∧ LamArgV (linkCT O (linkCd O R.program) R L) (L.sig R) C Cd
           c p.1 w (laVal cd R r L bsR [] p) := by
