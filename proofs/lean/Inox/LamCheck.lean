@@ -4,7 +4,6 @@ module
 public import Inox.ValueEncodes
 public import Inox.EncodesCheck
 public import Inox.EncodesMove
-public import Inox.KeyTypes
 import all Inox.Semantics
 
 @[expose] public section
@@ -116,7 +115,7 @@ theorem lamArgs_of {O : Oracle} (hO : O.Sound) {N : Names} {S : CSig} {S0 : Sig}
   rw [hpts, kindsOf_erase] at h
   rcases h with h | h
   · rw [hS.cmpArgs, h] at hc; cases hc
-  · exact (argTy_resolved hO he (KeysOk.at (S := S.sig) (fun _ _ _ => Iff.rfl) hO N T0) hTy (argTyCheck_sound _ (Nat.lt_succ_self _) h)).grow hS
+  · exact (argTy_resolved hO he (S.keysOk.at hO N T0) hTy (argTyCheck_sound _ (Nat.lt_succ_self _) h)).grow hS
 
 /-- The check gives the encodings of the closures of the lambdas of `L` whose type bindings are
 an instantiation that the certificate lists for each entry of the lambda, with encoded entries in

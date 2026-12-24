@@ -153,6 +153,9 @@ def CSig.sig (S : CSig) : Sig where
   oneWay Te _ k t t' := ∃ L, (L, k, t, t') ∈ S.fns ∧ Te = fun i T => (i, T) ∈ L
   eqs s := S.eqs.lookup s
 
+/-- The types of map keys of the signature of a `CSig` are those of `keyTyOk`. -/
+theorem CSig.keysOk (S : CSig) : KeysOk S.sig := fun _ _ _ => Iff.rfl
+
 /-- The types of the elements of bags in a context: each with the elements that it is the type of.
 Several types may be of the same elements, such as a type parameter of a function and the type that
 it stands for. -/
