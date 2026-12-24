@@ -218,9 +218,8 @@ omit [ByResults] in
 theorem contractVals_interps (R : InputRead) (is : List Interpretation) :
     contractVals { R with interps := is } = contractVals R := by
   funext insts
-  unfold contractVals
-  simp only [contractAtOk_interps]
-  rfl
+  unfold contractVals unintVals
+  simp only [contractAtOk_interps, unintTy_interps]
 
 omit [ByResults] in
 theorem contractTys_interps (R : InputRead) (is : List Interpretation) :
