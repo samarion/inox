@@ -286,10 +286,10 @@ theorem keys_cover_ends {xs ys : List MapEntry} (hx : EntriesOf K K' xs) (hy : E
   obtain ⟨r, hr⟩ := distinct_keys_ends hO hE (entriesOf_append hx hy) (acc := []) fun _ h => by cases h
   cases P with
   | Program fs cs ss is fe ft =>
-  cases hc : count_upto ss cs (unfold_count ss + 1) 1 (erase t) with
+  cases hc : bounded_count ss cs 1 (erase t) with
   | none => exact ⟨false, .const fun _ => by simp only [keys_cover, hc]⟩
   | some c =>
-    cases hc2 : count_upto ss cs (unfold_count ss + 1) (r + 1) (erase t) with
+    cases hc2 : bounded_count ss cs (r + 1) (erase t) with
     | none =>
       refine ⟨false, fun n => ?_, ?_⟩
       · rcases hr.le n with e | e <;> simp [keys_cover, hc, e, hc2]
@@ -419,7 +419,7 @@ theorem covers_inf {t : Ty} (h : keysInf P t = true) (xs ys : List MapEntry) : c
 /-- The program counts the values of `t` as `n`, capped at the bound it is asked for. -/
 def CountN (P : Program) (t : Ty) (n : Int) : Prop :=
   match P with
-  | .Program _ cs ss _ _ _ => ∀ c, 0 < c → count_upto ss cs (unfold_count ss + 1) c (erase t) = some (Semantics.min n c)
+  | .Program _ cs ss _ _ _ => ∀ c, 0 < c → bounded_count ss cs c (erase t) = some (Semantics.min n c)
 
 include hO hE in
 /-- The keys of two maps cover a type that the program counts as `n` values when they have at least
