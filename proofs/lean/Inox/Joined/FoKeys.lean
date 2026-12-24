@@ -75,4 +75,37 @@ theorem FoKeys.prim {T : Ty} (h : match T with
 
 end Parts
 
+/-! The check itself, `foKeys`, at the parts of a type: for the checks that are computed, such as
+the first-order leaves of `perTy` (`perFo`). -/
+section PartsB
+variable {P : Program}
+
+/-- `foKeys` of a type of the program `P`. -/
+abbrev FoKeysB (P : Program) (T : Ty) : Prop := foKeys (pCs P) (pSs P) T = true
+
+theorem FoKeysB.keys {T : Ty} (h : FoKeysB P T) : FoKeys P T := FoKeys.of_foKeys h
+
+theorem FoKeysB.ctorTys {s : Id} {tps : List Ty} {c : Id} {Fs : List Ty}
+    (hF : ctorTys (pCs P) (pSs P) s tps c = some Fs)
+    (h : FoKeysB P (.ADTType s tps)) : ∀ F ∈ erase_all Fs, FoKeysB P F :=
+  keyCTys_all.mp (ctorTys_keyC hF h)
+
+theorem FoKeysB.tuple {Ts : List Ty} (h : FoKeysB P (.TupleType Ts)) : ∀ T ∈ Ts, FoKeysB P T :=
+  keyCTys_all.mp (by simpa only [FoKeysB, foKeys, keyCTy] using h)
+
+theorem FoKeysB.mapK {K V : Ty} (h : FoKeysB P (.MapType K V)) : FoKeysB P K := by
+  simp only [FoKeysB, foKeys, keyCTy, Bool.and_eq_true] at h; exact h.1.2
+
+theorem FoKeysB.mapV {K V : Ty} (h : FoKeysB P (.MapType K V)) : FoKeysB P V := by
+  simp only [FoKeysB, foKeys, keyCTy, Bool.and_eq_true] at h; exact h.2
+
+theorem FoKeysB.set {T : Ty} (h : FoKeysB P (.SetType T)) : FoKeysB P T := by
+  simpa only [FoKeysB, foKeys, keyCTy] using h
+
+theorem FoKeysB.key {K V : Ty} (h : FoKeysB P (.MapType K V)) : FoKeysB P (.MapType K .UnitType) := by
+  simp only [FoKeysB, foKeys, keyCTy, Bool.and_eq_true] at h ⊢
+  exact ⟨h.1, trivial⟩
+
+end PartsB
+
 end Inox.Joined

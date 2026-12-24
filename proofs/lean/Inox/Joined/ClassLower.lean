@@ -345,7 +345,7 @@ theorem both_adt {A : Ask} {Ws : Oracle → Prop} {s : Id} {tps Fs : List Ty} {c
   cases h with
   | tr l hl h1 h2 => exact fromTr ⟨l, hl, h1, h2⟩
   | per on h =>
-    cases hf : perFo P (.ADTType s tps)
+    rcases (em (foI P (.ADTType s tps))).symm with hf | hf
     · refine .per on fun W w => ?_
       obtain ⟨-, _, _, _, _, e1, e2, hF', hl⟩ := (perT_adt hf).1 (h W w)
       simp only [Value.ADTV.injEq] at e1 e2
@@ -354,9 +354,9 @@ theorem both_adt {A : Ask} {Ws : Oracle → Prop} {s : Id} {tps Fs : List Ty} {c
       rw [hF] at hF'
       cases hF'
       exact hl
-    · obtain ⟨⟨ha, hb⟩, h⟩ := (perT_fo_iff hf (fun _ h => by cases h)).1 (h O hm)
-      exact fromTr ⟨none, leafOks_none, .perm (perFo_fo hf) (perFo_keys hf) (tcv_valTy ha) (tcv_valTy hb) h,
-        .perm (perFo_fo hf) (perFo_keys hf) (tcv_valTy hb) (tcv_valTy ha) h.symm⟩
+    · obtain ⟨⟨ha, hb⟩, h⟩ := perT_foI hf (fun _ h => by cases h) (h O hm)
+      exact fromTr ⟨none, leafOks_none, .perm hf.1 hf.2 (tcv_valTy ha) (tcv_valTy hb) h,
+        .perm hf.1 hf.2 (tcv_valTy hb) (tcv_valTy ha) h.symm⟩
 
 theorem boths_cons {Ws : Oracle → Prop} {T : Ty} {Ts : List Ty} {x y : Value} {xs ys : List Value}
     (h : Boths Ws A P (T :: Ts) (x :: xs) (y :: ys)) : Both Ws A P T x y ∧ Boths Ws A P Ts xs ys := by

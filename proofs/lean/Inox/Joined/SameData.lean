@@ -170,20 +170,20 @@ theorem sameG_of_sameTy {G : Ty → Prop} (hk : ∀ U, knD (pCs P) (pSs P) U = t
   | .ADTType s tps, h => by
     simp only [sameTy, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq, sameTys_iff] at h
     rcases h with ⟨h, hf⟩ | ⟨⟨⟨hs, -⟩, he⟩, h⟩
-    · exact .fo h hf
+    · exact .fo h (FoKeys.of_foKeys hf)
     · exact .adt hs he fun T hT =>
         have := List.sizeOf_lt_of_mem hT
         sameG_of_sameTy hk T (h T hT)
   | .MapType K V, h => by
     simp only [sameTy, Bool.or_eq_true, Bool.and_eq_true] at h
     rcases h with ⟨h, hf⟩ | ⟨⟨⟨hK, hf⟩, hc⟩, h⟩
-    · exact .fo h hf
-    · exact .map hK hf hc (sameG_of_sameTy hk V h)
+    · exact .fo h (FoKeys.of_foKeys hf)
+    · exact .map hK (FoKeys.of_foKeys hf) hc (sameG_of_sameTy hk V h)
   | .IntegerType, h | .BooleanType, h | .UnitType, h | .CharType, h | .RealType, h
   | .StringType, h | .BVType _ _, h | .FPType _ _, h | .RoundingModeType, h
   | .TypeParameter _, h | .SetType _, h | .BagType _, h
   | .PropType, h | .PiType _ _, h | .SigmaType _ _, h | .RefinementType _ _ _, h =>
-    by simp only [sameTy, Bool.and_eq_true] at h; exact .fo h.1 h.2
+    by simp only [sameTy, Bool.and_eq_true] at h; exact .fo h.1 (FoKeys.of_foKeys h.2)
 
 /-- The types of `knD` tell their values apart, where their parameters are of `G`: those smaller
 than the type. -/
@@ -213,7 +213,7 @@ theorem sameG_of_knD {G : Ty → Prop} : ∀ (T : Ty), (∀ U, sizeOf U < sizeOf
     simp only [Ty.MapType.sizeOf_spec] at hk
     rcases h with h | ⟨⟨⟨hK, hf⟩, hc⟩, h⟩
     · exact .kn h
-    · exact .map hK hf hc (sameG_of_knD V (fun W hW => hk W (by omega)) h)
+    · exact .map hK (FoKeys.of_foKeys hf) hc (sameG_of_knD V (fun W hW => hk W (by omega)) h)
   | .IntegerType, _, h | .BooleanType, _, h | .UnitType, _, h | .CharType, _, h | .RealType, _, h
   | .StringType, _, h | .BVType _ _, _, h | .FPType _ _, _, h | .RoundingModeType, _, h
   | .TypeParameter _, _, h | .SetType _, _, h | .BagType _, _, h

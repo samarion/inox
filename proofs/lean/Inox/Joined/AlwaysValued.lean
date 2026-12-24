@@ -772,7 +772,7 @@ theorem lamsAt_apply [EvalAdmits A P] {GT : List (Callee × List Ty × List Ty �
     (hb : tcE (pCs P) (pSs P) GT σ ((param_ids ps).zip
       (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) ++ Γ) b = some U)
     (hB : CtxBound Γ vs (.Lambda ps b)) (hV : CtxVA A P Γ vs) (hag : TyAgree σ tys)
-    (ha : A (.FunctionType (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) (erase U))
+    (ha : CloAsk A (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) (erase U)
       (.ClosureV ps b (.Env tys vs))) :
     LamsAt A P GT σ Γ tys vs ((param_ids ps).zip
       (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) ++ Γ) b := by
@@ -2032,10 +2032,23 @@ theorem valued_sound (hO : EvalOk O P) {GT : List (Callee × List Ty × List Ty 
   exact valuedS_sound hO hGT n hag hTI [] F Γ e vs h (hL.root (Γ0 := []) (vs0 := vs) hTI) rooted_self hV hB
     hF tysV_nil
 
-/-- The values of the expressions `es`, of the types `As`, are first-order or of `A`. -/
+/-- The types whose values are rich by their type alone: first-order, with maps whose keys are of
+infinite types (`foKeys`). -/
+def foArg (cs : List Constructor) (ss : List ADTSort) (T : Ty) : Bool :=
+  foTy ss (foSorts cs ss) T && foKeys cs ss T
+
+theorem foArg_fo {cs : List Constructor} {ss : List ADTSort} {T : Ty} (h : foArg cs ss T = true) :
+    foTy ss (foSorts cs ss) T = true := by
+  simp only [foArg, Bool.and_eq_true] at h; exact h.1
+
+theorem foArg_keys {cs : List Constructor} {ss : List ADTSort} {T : Ty} (h : foArg cs ss T = true) :
+    foKeys cs ss T = true := by
+  simp only [foArg, Bool.and_eq_true] at h; exact h.2
+
+/-- The values of the expressions `es`, of the types `As`, are first-order (`foArg`) or of `A`. -/
 def richArgs (cs : List Constructor) (ss : List ADTSort) (A : List (Id × Ty) → Expr → Bool)
     (Γ : List (Id × Ty)) (As : List Ty) (es : List Expr) : Bool :=
-  (As.zip es).all fun p => foTy ss (foSorts cs ss) p.1 || A Γ p.2
+  (As.zip es).all fun p => foArg cs ss p.1 || A Γ p.2
 
 /-- No expression. -/
 def noRich : List (Id × Ty) → List (Id × Ty) → Expr → Bool := fun _ _ _ => false
@@ -2145,7 +2158,7 @@ rich, and `E` of environments that their values of the types of the variables ar
 structure Rich (O : Oracle) (P : Program) (GT : List (Callee × List Ty × List Ty × Ty))
     (A : List (Id × Ty) → List (Id × Ty) → Expr → Bool) (R : Ty → Value → Prop)
     (E : List (Id × Ty) → List Binding → Prop) : Prop where
-  fo : ∀ T v, FoTy P T → TCV O P T v → R T v
+  fo : ∀ T v, FoTy P T → foKeys (pCs P) (pSs P) T = true → TCV O P T v → R T v
   nil : E [] []
   bind : ∀ Γ vs ids Ts xs bs, E Γ vs → List.Forall₂ R (erase_all Ts) xs → bind_all ids xs = .Ok bs →
     E (ids.zip Ts ++ Γ) (append_env bs vs)
@@ -2158,7 +2171,7 @@ structure Rich (O : Oracle) (P : Program) (GT : List (Callee × List Ty × List 
 /-- First-order values are rich, where no expression is of `A`. -/
 theorem rich_none {GT : List (Callee × List Ty × List Ty × Ty)} :
     Rich O P GT noRich (fun T v => FoTy P T ∧ TCV O P T v) fun _ _ => True where
-  fo _ _ h1 h2 := ⟨h1, h2⟩
+  fo _ _ h1 _ h2 := ⟨h1, h2⟩
   nil := trivial
   bind _ _ _ _ _ _ _ _ _ := trivial
   trim _ _ _ _ := trivial
@@ -2306,7 +2319,7 @@ theorem valuedIn_sound [EvalAdmits (.admitted O P) P] [CollsOk (.admitted O P) O
             split at hm
             · next vs' hvs =>
               cases hm
-              refine .cons (hr.1.elim (fun h => hA.fo _ _ h hx) fun h =>
+              refine .cons (hr.1.elim (fun h => hA.fo _ _ (foArg_fo h) (foArg_keys h) hx) fun h =>
                 hA.eval σ Γ a T tys vs m _ Γ0 vs0 h h1 (hLs a (.head _)) hRt hag hV (fun x hx => hB x (hs x ?_)) hEv hv)
                 (ih hr.2 h2 (fun x hx => hs x ?_) (fun a ha => hLs a (.tail _ ha)) hxs hvs hEv)
               · simp [occurs_free_exprs, hx]
@@ -3193,7 +3206,7 @@ theorem valuedIn_sound [EvalAdmits (.admitted O P) P] [CollsOk (.admitted O P) O
           subst he
           exact lamsAt_apply (tys := tys) hGT hb hB'.trim (ctxV_trim hV _) hag
             (hL.at (.kid (by simp [valKids]) .lam) hb hag hB'.trim (ctxV_trim hV _)
-              (hRt.at fun x hx => Inox.Canon.lookup_sort_trim hx vs)).2
+              (hRt.at fun x hx => Inox.Canon.lookup_sort_trim hx vs))
         obtain ⟨r, ⟨k, hk⟩, -⟩ := valuedIn_sound hO hW hGT hA n _ hwt hag _ _ b
           (append_env bs (sort_bindings (trim_vars (.Lambda ps b) [] vs))) h hLb
           (Rooted.bind ⟨[], rfl, fun _ _ => rfl⟩ hl hbs)

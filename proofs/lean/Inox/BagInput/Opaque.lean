@@ -20,7 +20,7 @@ checks or has it as opaque (`encOracle_opaqueOr`), and closures are opaque alike
 -/
 
 namespace Inox.Encoded
-open Inox.Semantics Inox.Bags Inox.Joined
+open Inox.Semantics Inox.Bags Inox.Joined Inox.Equivalent
 
 section
 variable {O : Oracle} {Ps P : Program} {N : Names}
@@ -53,7 +53,16 @@ theorem encOracle_opaqueOr (hG : ∀ T k, (T, k) ∈ G → ∃ ts u, T = .Functi
     exact hO _ _
   cases f with
   | ClosureV ps b e => unfold admitted; simp only [h, ha, Bool.or_true, Bool.and_self]
-  | _ => unfold admissible at h; simp [value_checks] at h
+  | _ =>
+    unfold admissible at h
+    simp only [decide_eq_true_eq, Bool.and_eq_true] at h
+    obtain ⟨w, _, he, _, hw⟩ := h
+    cases w with
+    | ClosureV ps b e =>
+      cases e
+      obtain ⟨_, _, _, _, _, e, -⟩ := (Inox.Equivalent.eqv_iff _ _).1 (Inox.Equivalent.eqv_symm he)
+      cases e
+    | _ => simp [erase, value_checks] at hw
 
 /-- Equivalent closures are opaque alike. -/
 theorem _root_.Inox.Semantics.Oracle.Respects.opaqueEv {O : Oracle} (hR : O.Respects) (P : Program) :

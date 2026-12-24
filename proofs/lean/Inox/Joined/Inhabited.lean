@@ -541,7 +541,7 @@ theorem inhabR_constV (hO : O.Sound) (hTW : O.Answered) (hC : O.AdmitsConsts P) 
           Bool.or_true, Bool.and_self]
       · simp [ha]
   have hadm : admitted O P (.FunctionType Ts U) (constV Ts v) = true :=
-    hC.const _ _ _ hac (admissible_of_tcv (by simp only [erase]) ht)
+    hC.const _ _ _ ha (admissible_of_tcv (by simp only [erase]) ht)
   exact hTW.step fun qa hqa => by
     have h3 := hqa.2 _ _ hf
     have h4 := hqa.2 _ _ (hTW.detC_of_det (constV_terminates (O := O) (P := P) Ts v (.Env [] E)))
@@ -648,7 +648,7 @@ theorem inhabitedR_typed (hO : O.Sound) (hTW : O.Answered) (hC : O.AdmitsConsts 
             · simp only [Oracle.rhsWith]
             · simp [partialFns] at hp
         have hadm : admitted O P (.FunctionType Ts U) (neverV Ts v) = true :=
-          hC.never _ _ _ hac (admissible_of_tcv (by simp only [erase]) ht)
+          hC.never _ _ _ a1 (admissible_of_tcv (by simp only [erase]) ht)
         exact hTW.step fun qa hqa => by
           have h3 := hqa.2 _ _ hf
           have h4 := hqa.2 _ _ h4'

@@ -268,9 +268,9 @@ def typedAs (W : List (Callee × List Ty × List Ty)) (V : List (Callee × List 
         (tcvTys ss (tcvSorts cs ss) Ts && congTys cs ss Ts && congTy cs ss R &&
           (param_ids ps).length == Ts.length &&
           lamsPure cs ss GT σ ((param_ids ps).zip Ts ++ Γ) b) &&
-        valuedIn W fs cs ss GT A 200 (q && Ts.all (foTy ss (foSorts cs ss))) σ (F.filter fun p => !mem_id p.1 (param_ids ps))
+        valuedIn W fs cs ss GT A 200 (q && Ts.all (foArg cs ss)) σ (F.filter fun p => !mem_id p.1 (param_ids ps))
           ((param_ids ps).zip Ts ++ Γ) b &&
-        typedAs W V fs cs ss GT A n (q && Ts.all (foTy ss (foSorts cs ss))) σ (F.filter fun p => !mem_id p.1 (param_ids ps))
+        typedAs W V fs cs ss GT A n (q && Ts.all (foArg cs ss)) σ (F.filter fun p => !mem_id p.1 (param_ids ps))
           ((param_ids ps).zip Ts ++ Γ) (D.filter fun p => !mem_id p.1 (param_ids ps)) b R
       | _ => false
     | _ => false
@@ -312,13 +312,14 @@ theorem tcvl_of_evals {O : Oracle} (hO : O.Sound) {P : Program} [KeepsAdmitted O
 theorem rich_fo {O : Oracle} {P : Program} {GT : List (Callee × List Ty × List Ty × Ty)}
     {A : List (Id × Ty) → List (Id × Ty) → Expr → Bool} {R : Ty → Value → Prop}
     {E : List (Id × Ty) → List Binding → Prop} (hA : Rich O P GT A R E) {Ts : List Ty} {vs : List Value}
-    (h : TCVL O P Ts vs) (hTs : ∀ T ∈ Ts, foTy (pSs P) (foSorts (pCs P) (pSs P)) T = true) :
+    (h : TCVL O P Ts vs) (hTs : ∀ T ∈ Ts, foArg (pCs P) (pSs P) T = true) :
     List.Forall₂ R Ts vs := by
   induction Ts generalizing vs with
   | nil => cases h; exact .nil
   | cons T Ts ih =>
     cases h with
-    | cons h hs => exact .cons (hA.fo _ _ (hTs _ (.head _)) h) (ih hs fun T hT => hTs T (.tail _ hT))
+    | cons h hs => exact .cons (hA.fo _ _ (foArg_fo (hTs _ (.head _))) (foArg_keys (hTs _ (.head _))) h)
+      (ih hs fun T hT => hTs T (.tail _ hT))
 
 section
 variable {O : Oracle} (hO : O.Sound) (hRsp : O.Respects) {P : Program} [KeepsAdmitted O P] (hTW : O.TypingWF P)
@@ -336,14 +337,14 @@ theorem lam_body_value {Ts : List Ty} {ps : List Param} {b : Expr} {vars : List 
     (hE1 : erase_all Ts = Ts) {n : Nat} {σ Γ : List (Id × Ty)}
     (hag : TyAgree σ []) (hΓ : CtxV O P Γ vars) (hB : CtxBound Γ vars (.Lambda ps b))
     {F : List (Id × List Ty)} (hF : FunsV (.admitted O P) O P F vars) {q : Bool} (hE : q = true → E Γ vars) (hps : (param_ids ps).length = Ts.length)
-    (hb : valuedIn W (pFs P) (pCs P) (pSs P) GT A n (q && Ts.all (foTy (pSs P) (foSorts (pCs P) (pSs P)))) σ (F.filter fun p => !mem_id p.1 (param_ids ps))
+    (hb : valuedIn W (pFs P) (pCs P) (pSs P) GT A n (q && Ts.all (foArg (pCs P) (pSs P))) σ (F.filter fun p => !mem_id p.1 (param_ids ps))
       ((param_ids ps).zip Ts ++ Γ) b = true)
     (hL : lamsPure (pCs P) (pSs P) GT σ ((param_ids ps).zip Ts ++ Γ) b = true) {vs : List Value} (hvs : TCVL O P Ts vs) :
     ∃ bs m r, bind_all (param_ids ps) vs = .Ok bs ∧
       CtxV O P ((param_ids ps).zip Ts ++ Γ) (append_env bs vars) ∧
       CtxBound ((param_ids ps).zip Ts ++ Γ) (append_env bs vars) b ∧
       FunsV (.admitted O P) O P (F.filter fun p => !mem_id p.1 (param_ids ps)) (append_env bs vars) ∧
-      ((q && Ts.all (foTy (pSs P) (foSorts (pCs P) (pSs P)))) = true →
+      ((q && Ts.all (foArg (pCs P) (pSs P))) = true →
         E ((param_ids ps).zip Ts ++ Γ) (append_env bs vars)) ∧
       eval O P true m (.Env [] (append_env bs vars)) b = .Ok r := by
   obtain ⟨bs, hbs⟩ := Inox.Lowered.bind_all_ok' (hps.trans (tcvl_length hvs))
@@ -354,7 +355,7 @@ theorem lam_body_value {Ts : List Ty} {ps : List Param} {b : Expr} {vars : List 
   have h3 : FunsV (.admitted O P) O P (F.filter fun p => !mem_id p.1 (param_ids ps)) (append_env bs vars) :=
     funsV_bind hF hbs (q := fun f => !mem_id f (param_ids ps)) fun f hf hm => by
       simp [Inox.Canon.mem_id_iff.mpr hm] at hf
-  have h4 : (q && Ts.all (foTy (pSs P) (foSorts (pCs P) (pSs P)))) = true →
+  have h4 : (q && Ts.all (foArg (pCs P) (pSs P))) = true →
       E ((param_ids ps).zip Ts ++ Γ) (append_env bs vars) := fun hq => by
     rw [Bool.and_eq_true, List.all_eq_true] at hq
     exact hA.bind _ _ _ _ _ _ (hE hq.1) (hE1.symm ▸ rich_fo hA hvs hq.2) hbs
@@ -370,7 +371,7 @@ theorem lam_applies {Ts : List Ty} {ps : List Param} {b : Expr} {vars : List Bin
     (hE1 : erase_all Ts = Ts) {n : Nat} {σ Γ : List (Id × Ty)}
     (hag : TyAgree σ []) (hΓ : CtxV O P Γ vars) (hB : CtxBound Γ vars (.Lambda ps b))
     {F : List (Id × List Ty)} (hF : FunsV (.admitted O P) O P F vars) {q : Bool} (hE : q = true → E Γ vars) (hps : (param_ids ps).length = Ts.length)
-    (hb : valuedIn W (pFs P) (pCs P) (pSs P) GT A n (q && Ts.all (foTy (pSs P) (foSorts (pCs P) (pSs P)))) σ (F.filter fun p => !mem_id p.1 (param_ids ps))
+    (hb : valuedIn W (pFs P) (pCs P) (pSs P) GT A n (q && Ts.all (foArg (pCs P) (pSs P))) σ (F.filter fun p => !mem_id p.1 (param_ids ps))
       ((param_ids ps).zip Ts ++ Γ) b = true)
     (hL : lamsPure (pCs P) (pSs P) GT σ ((param_ids ps).zip Ts ++ Γ) b = true) {vs : List Value} (hvs : TCVL O P Ts vs) :
     ∃ n r, apply O P true n (.ClosureV ps b (.Env [] vars)) vs = .Ok r := by
@@ -395,13 +396,13 @@ theorem typed_lam_in {Ts : List Ty} {U : Ty} {ps : List Param} {b : Expr}
     (hc2 : congTy (pCs P) (pSs P) U = true) {n : Nat} {σ Γ : List (Id × Ty)}
     (hag : TyAgree σ []) (hΓ : CtxV O P Γ vars) (hB : CtxBound Γ vars (.Lambda ps b))
     {F : List (Id × List Ty)} (hF : FunsV (.admitted O P) O P F vars) {q : Bool} (hE : q = true → E Γ vars) (hps : (param_ids ps).length = Ts.length)
-    (hb : valuedIn W (pFs P) (pCs P) (pSs P) GT A n (q && Ts.all (foTy (pSs P) (foSorts (pCs P) (pSs P)))) σ (F.filter fun p => !mem_id p.1 (param_ids ps))
+    (hb : valuedIn W (pFs P) (pCs P) (pSs P) GT A n (q && Ts.all (foArg (pCs P) (pSs P))) σ (F.filter fun p => !mem_id p.1 (param_ids ps))
       ((param_ids ps).zip Ts ++ Γ) b = true)
     (hL : lamsPure (pCs P) (pSs P) GT σ ((param_ids ps).zip Ts ++ Γ) b = true)
     (hres : ∀ vs bs, bind_all (param_ids ps) vs = .Ok bs → CtxV O P ((param_ids ps).zip Ts ++ Γ)
       (append_env bs vars) → CtxBound ((param_ids ps).zip Ts ++ Γ) (append_env bs vars) b →
       FunsV (.admitted O P) O P (F.filter fun p => !mem_id p.1 (param_ids ps)) (append_env bs vars) →
-      ((q && Ts.all (foTy (pSs P) (foSorts (pCs P) (pSs P)))) = true →
+      ((q && Ts.all (foArg (pCs P) (pSs P))) = true →
         E ((param_ids ps).zip Ts ++ Γ) (append_env bs vars)) →
       ∀ m r, eval O P true m (.Env [] (append_env bs vars)) b = .Ok r → TCV O P U r →
         O.AdmitNeed P r → TypedV O P U r) :
@@ -479,7 +480,7 @@ theorem typedAs_sound {V : List (Callee × List Ty × List Ty × Ty)} (hV : Call
             Bool.and_true, Bool.and_eq_true, Bool.or_eq_true] at hq
           have hRw : R (erase T) w := by
             rw [tcE_erased' hT] at hwt ⊢
-            exact hq.2.elim (fun h => hA.fo _ _ h hwt) fun h => hA.eval σ Γ v T [] vs m w _ _ h hT
+            exact hq.2.elim (fun h => hA.fo _ _ (foArg_fo h) (foArg_keys h) hwt) fun h => hA.eval σ Γ v T [] vs m w _ _ h hT
               ((KeepsAdmitted.lamsOk_sub hO hGT hp).root (.inr tysOk_nil)) rooted_self hag hΓ
               (fun x hx => hB x (by simp [occurs_free, hx])) (hE hq.1) hw
           have := hA.bind Γ vs [y] [T] [w] _ (hE hq.1) (by rw [erase_all_cons]; exact .cons hRw .nil) hb1

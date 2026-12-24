@@ -896,7 +896,7 @@ theorem fnVals_on [KeepsAdmitted O P] (hO : O.Sound) (hTW : O.TypingWF P) :
     simpa [erase, perTy] using h
   have hadm : ∀ {Ts U v}, erase (.FunctionType Ts U) = .FunctionType Ts U ∧ perTy P (.FunctionType Ts U) = true →
       TCV O P (.FunctionType Ts U) v → (fnSpec O P).adm (.FunctionType Ts U) v := fun h ht =>
-    ⟨h.1, h.2, tcva_fn_ask ht, ht⟩
+    ⟨h.1, h.2, ht⟩
   exact {
     value := fun {T} hT h => by
       obtain ⟨v, hv⟩ := selfVal_ok hO hTW T hT.1 hT.2 h
