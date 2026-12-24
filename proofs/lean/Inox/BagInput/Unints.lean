@@ -24,12 +24,15 @@ import all Inox.Semantics
 
 An uninterpreted function of the input has an interpretation, a body of its parameters. The
 encoded input interprets the function as what the encoder makes of that body (`encInterps`), and
-`unints_sigOf_fit` gives what `Funs` assumes of the uninterpreted functions at `sigOf C`: both programs
-interpret them, and the encoded body encodes the body (`enc_encodes`, at `cl = true`, which gives the
-encoding at the totality of the signature, `Encodes.mono_cl`; the functions aren't flat).
+`unints_sigOf_plain` gives what `Funs` assumes of the uninterpreted functions without type parameters
+at `sigOf C`: both programs interpret them, and the encoded body encodes the body (`enc_encodes`, at
+`cl = true`, which gives the encoding at the totality of the signature, `Encodes.mono_cl`; the
+functions aren't flat). It takes of the interpretations of the input that they are pure and typed
+(`InterpsEncodable`).
 
-This covers the uninterpreted functions without type parameters (`unintsAtCheck`), and takes of the
-interpretations of the input that they are pure and typed (`InterpsEncodable`).
+Those with type parameters are interpreted at the encodings of all the type arguments at which the
+input interprets them (`genInterps`, `lookup_genInterps`); `unints_sigOf_gen` (UnintsPoly.lean)
+covers them, under `unintGenCheck` and `InterpsEncodableG`.
 -/
 
 namespace Inox.BagInput
