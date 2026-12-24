@@ -1198,8 +1198,8 @@ structure LSig where
   propAsm : Bool := true
   /-- the lemmas of the input, functions whose bodies are propositions under assumptions, with the
   functions of the query that they are lowered to, whose bodies assume what the lemmas state and
-  give `true`, and the kinds of their parameters: their calls are of the kind `.truth`
-  (`Source.lem`) -/
+  give `true`, and the kinds of their parameters: an assumption of a call of a lemma is lowered
+  to the assumption of the call of the query (`Source.lem`) -/
   lemmas : Id → Option (Id × List LK) := fun _ => none
   /-- the typing symbols of the program of Logos of integers, with the types of the input whose
   typing at integers the graph answers them by (`hTI`) -/
