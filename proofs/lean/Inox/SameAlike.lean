@@ -704,9 +704,6 @@ theorem fnTyAt_alike (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hR : O.Respe
     (hpk : S.ParamFo A)
     (hC : Inox.CallPred.Same S.calls Ps P) (hs : FnTyping.SameFns Ps P)
     {Te : Nat → Ty → Prop} {tys tys' : List TypeBinding} (hT : TysAt O N S.quant Te T0 tys tys')
-    (he : ∀ i, S.quant i = true → ∀ gt v v', R i v v' → O.has_type Ps (.Env [] []) v (T0 i) = true →
-      ValChecks O P gt (encTy N (T0 i)) v' →
-      O.has_type P (.Env [] []) v' (encTy N (T0 i)) = true)
     (ha : ∀ ks k f f', Rel O P N R E T0 S (.fn ks k) f f' →
       FnTyping.ApplyAlike O Ps P
         (fun vs vs' => Rel O P N R E T0 S (.tuple ks) (.TupleV vs) (.TupleV vs'))
@@ -714,10 +711,10 @@ theorem fnTyAt_alike (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hR : O.Respe
     (hD : ∀ s args k, D s args k → (∀ tys, O.resolve tys (.ADTType s args) = .ADTType s args) ∧
       EncAlike O Ps P N R E T0 S (.ADTType s args) k ∧ SameTy O Ps P N R E T0 S (.ADTType s args) k)
     {b : Bool} {t : Ty} {k : Kind}
-    (h : FnsTyAt S N Te (fun A => ∀ i, Te i A → OwnedC O P N R T0 i) G D b t k)
-    (hp : ∀ t k, FnsTyAt S N Te (fun A => ∀ i, Te i A → OwnedC O P N R T0 i) G D false t k → erase t = t →
+    (h : FnsTyAt S N Te (PartsC O Ps P N R T0 S Te) G D b t k)
+    (hp : ∀ t k, FnsTyAt S N Te (PartsC O Ps P N R T0 S Te) G D false t k → erase t = t →
       plain (encTy N (O.resolve tys t)))
-    (hadm : ∀ ts u ks k, FnsTy S N Te (fun A => ∀ i, Te i A → OwnedC O P N R T0 i) G D
+    (hadm : ∀ ts u ks k, FnsTy S N Te (PartsC O Ps P N R T0 S Te) G D
         (.FunctionType ts u) (.fn ks k) → G (.FunctionType ts u) (.fn ks k) →
       (S.cmpArgs ks = true → ArgTy S N Te (.TupleType ts) (.tuple ks)) →
       erase (.FunctionType ts u) = .FunctionType ts u →
@@ -730,7 +727,7 @@ theorem fnTyAt_alike (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hR : O.Respe
   have hO := hB.sound
   have hTP := hB.typing
   have base : ∀ {b : Bool} {t : Ty} {k : Kind}, ArgTy S N Te t k →
-      (b = true → BagsOf (fun A => ∀ i, Te i A → OwnedC O P N R T0 i) t) → erase t = t → argFo A k = true →
+      (b = true → PartsOf (PartsC O Ps P N R T0 S Te) t) → erase t = t → argFo A k = true →
       erase (O.resolve tys t) = O.resolve tys t ∧
         (b = true → EncAlike O Ps P N R E T0 S (O.resolve tys t) k) ∧
           ArgAlike O Ps P N R E T0 S (O.resolve tys t) k ∧
@@ -742,7 +739,7 @@ theorem fnTyAt_alike (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hR : O.Respe
     have e := argTy_resolve hB.toBaseCore hT h ht
     have e' : erase (O.resolve tys' (encTy N t)) = encTy N (O.resolve tys t) := by
       rw [hT.2.2.1.1, resolve_enc hO, erase_enc, e]
-    have p := fun hb => arg_pairC hB hSo hC hT he h (ho hb)
+    have p := fun hb => arg_pairC hB hSo hC hT h (ho hb)
     rw [e, e'] at a p
     have c := hK.typed _ (by rw [erase_enc, e]) (hp _ _ (.base h (fun h => by cases h)) ht)
     refine ⟨e, fun hb vars vars' => ⟨fun v' => hTP.wfc (a.wfP vars' v'), ?_, fun v hv => ?_,
@@ -806,9 +803,6 @@ theorem fnTy_alike (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hR : O.Respect
     (hpk : S.ParamFo A)
     (hC : Inox.CallPred.Same S.calls Ps P) (hs : FnTyping.SameFns Ps P)
     {Te : Nat → Ty → Prop} {tys tys' : List TypeBinding} (hT : TysAt O N S.quant Te T0 tys tys')
-    (he : ∀ i, S.quant i = true → ∀ gt v v', R i v v' → O.has_type Ps (.Env [] []) v (T0 i) = true →
-      ValChecks O P gt (encTy N (T0 i)) v' →
-      O.has_type P (.Env [] []) v' (encTy N (T0 i)) = true)
     (ha : ∀ ks k f f', Rel O P N R E T0 S (.fn ks k) f f' →
       FnTyping.ApplyAlike O Ps P
         (fun vs vs' => Rel O P N R E T0 S (.tuple ks) (.TupleV vs) (.TupleV vs'))
@@ -816,10 +810,10 @@ theorem fnTy_alike (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hR : O.Respect
     (hD : ∀ s args k, D s args k → (∀ tys, O.resolve tys (.ADTType s args) = .ADTType s args) ∧
       EncAlike O Ps P N R E T0 S (.ADTType s args) k ∧ SameTy O Ps P N R E T0 S (.ADTType s args) k)
     {t : Ty} {k : Kind}
-    (h : FnsTy S N Te (fun A => ∀ i, Te i A → OwnedC O P N R T0 i) G D t k)
-    (hp : ∀ t k, FnsTyAt S N Te (fun A => ∀ i, Te i A → OwnedC O P N R T0 i) G D false t k → erase t = t →
+    (h : FnsTy S N Te (PartsC O Ps P N R T0 S Te) G D t k)
+    (hp : ∀ t k, FnsTyAt S N Te (PartsC O Ps P N R T0 S Te) G D false t k → erase t = t →
       plain (encTy N (O.resolve tys t)))
-    (hadm : ∀ ts u ks k, FnsTy S N Te (fun A => ∀ i, Te i A → OwnedC O P N R T0 i) G D
+    (hadm : ∀ ts u ks k, FnsTy S N Te (PartsC O Ps P N R T0 S Te) G D
         (.FunctionType ts u) (.fn ks k) → G (.FunctionType ts u) (.fn ks k) →
       (S.cmpArgs ks = true → ArgTy S N Te (.TupleType ts) (.tuple ks)) →
       erase (.FunctionType ts u) = .FunctionType ts u →
@@ -828,7 +822,7 @@ theorem fnTy_alike (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hR : O.Respect
     erase (O.resolve tys t) = O.resolve tys t ∧
       EncAlike O Ps P N R E T0 S (O.resolve tys t) k ∧
         SameTy O Ps P N R E T0 S (O.resolve tys t) k := by
-  obtain ⟨h1, h2, -, h4⟩ := fnTyAt_alike hB hR hK hSo hF htot hFt hA hfo hq hpk hC hs hT he ha hD h hp hadm ht hkf
+  obtain ⟨h1, h2, -, h4⟩ := fnTyAt_alike hB hR hK hSo hF htot hFt hA hfo hq hpk hC hs hT ha hD h hp hadm ht hkf
   exact ⟨h1, h2 rfl, h4⟩
 
 end

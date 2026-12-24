@@ -79,10 +79,6 @@ theorem fnTy_admits (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hR : O.Respec
     (hq : ∀ i, S.quant i = true → foKind A (S.elemKind i) = true) (hpk : S.ParamFo A)
     (hC : Inox.CallPred.Same S.calls Ps P) (hs : FnTyping.SameFns Ps P)
     {Te : Nat → Ty → Prop} {tys tys' : List TypeBinding} (hT : TysAt O N S.quant Te T0 tys tys')
-    (he : ∀ i, S.quant i = true → ∀ gt v v', R i v v' → O.has_type Ps (.Env [] []) v (T0 i) = true →
-      ValChecks O P gt (encTy N (T0 i)) v' → O.has_type P (.Env [] []) v' (encTy N (T0 i)) = true)
-    (heb : ∀ i, S.quant i = true → ∀ gt v v', R i v v' → O.has_type P (.Env [] []) v' (encTy N (T0 i)) = true →
-      ValChecks O Ps gt (T0 i) v → O.has_type Ps (.Env [] []) v (T0 i) = true)
     (ha : ∀ ks k f f', Rel O P N R E T0 S (.fn ks k) f f' →
       FnTyping.ApplyAlike O Ps P
         (fun vs vs' => Rel O P N R E T0 S (.tuple ks) (.TupleV vs) (.TupleV vs'))
@@ -95,9 +91,9 @@ theorem fnTy_admits (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hR : O.Respec
       admissible O Ps (O.lambdas Ps) (.ADTType s args) r = true →
       O.has_type P (.Env [] []) r' (encTy N (.ADTType s args)) = true →
       O.has_type Ps (.Env [] []) r (.ADTType s args) = true)
-    (hp : ∀ t k, FnsTyAt S N Te (fun A => ∀ i, Te i A → OwnedC O P N R T0 i) G D false t k → erase t = t →
+    (hp : ∀ t k, FnsTyAt S N Te (PartsC O Ps P N R T0 S Te) G D false t k → erase t = t →
       plain (encTy N (O.resolve tys t)))
-    (hpS : ∀ t k, FnsTyAt S N Te (OwnedBoth O Ps P N R T0 Te) G D false t k → erase t = t → plainS (O.resolve tys t))
+    (hpS : ∀ t k, FnsTyAt S N Te (OwnedBoth O Ps P N R T0 S Te) G D false t k → erase t = t → plainS (O.resolve tys t))
     (hel : ElemsSame O Ps S R E) (hW : ∀ d, S.sorts N.wbag ≠ some d)
     (hAd : ∀ t ps b e, admissible O Ps (O.lambdas Ps) t (.ClosureV ps b e) = true →
       admitted O Ps t (.ClosureV ps b e) = true)
@@ -111,7 +107,7 @@ theorem fnTy_admits (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hR : O.Respec
       erase (.FunctionType ts u) = .FunctionType ts u →
       AdmitsEnc O Ps P N R E T0 S (O.resolve tys (.FunctionType ts u)) (.fn ks k)) :
     ∀ (n : Nat) {ts : List Ty} {u : Ty} {ks : List Kind} {k : Kind}, sizeOf (Ty.FunctionType ts u) < n →
-      FnsTy S N Te (OwnedBoth O Ps P N R T0 Te) G D (.FunctionType ts u) (.fn ks k) →
+      FnsTy S N Te (OwnedBoth O Ps P N R T0 S Te) G D (.FunctionType ts u) (.fn ks k) →
       erase (.FunctionType ts u) = .FunctionType ts u → argFo A (.fn ks k) = true →
       Admits O Ps P N R E T0 S (O.resolve tys (.FunctionType ts u)) (.fn ks k)
   | 0, _, _, _, _, hn, _, _, _ => absurd hn (Nat.not_lt_zero _)
@@ -130,32 +126,32 @@ theorem fnTy_admits (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hR : O.Respec
     -- the types of functions in the parameters and the results are smaller
     have hts1 := hts.within hte hka (n := n) (by simp only [Ty.TupleType.sizeOf_spec]; have := ty_pos u; omega)
     have hu1 := hu.within ht.2 hkf.2 (n := n) (by omega)
-    have low : ∀ {G : Ty → Kind → Prop} {b t k}, FnsTyAt S N Te (OwnedBoth O Ps P N R T0 Te) G D b t k →
-        FnsTyAt S N Te (fun A => ∀ i, Te i A → OwnedC O P N R T0 i) G D b t k :=
-      fun h => h.mono (fun _ h i hi => (h i hi).1) (fun _ _ h => h) fun _ _ _ h => h
+    have low : ∀ {G : Ty → Kind → Prop} {b t k}, FnsTyAt S N Te (OwnedBoth O Ps P N R T0 S Te) G D b t k →
+        FnsTyAt S N Te (PartsC O Ps P N R T0 S Te) G D b t k :=
+      fun h => h.mono (fun _ h => h.imp (fun _ h => h.1) fun _ h => h.1) (fun _ _ h => h) fun _ _ _ h => h
     have down : ∀ {ok : Ty → Prop} {b t k},
-        FnsTyAt S N Te ok (Below S N Te (OwnedBoth O Ps P N R T0 Te) G D A n) D b t k →
+        FnsTyAt S N Te ok (Below S N Te (OwnedBoth O Ps P N R T0 S Te) G D A n) D b t k →
         FnsTyAt S N Te ok G D b t k := fun h => h.mono (fun _ h => h) (fun _ _ h => h.1) fun _ _ _ h => h
-    have dt1 := hdt.imp id fun h ts u ks k (hf : FnsTy S N Te (fun A => ∀ i, Te i A → OwnedC O P N R T0 i)
-      (Below S N Te (OwnedBoth O Ps P N R T0 Te) G D A n) D
+    have dt1 := hdt.imp id fun h ts u ks k (hf : FnsTy S N Te (PartsC O Ps P N R T0 S Te)
+      (Below S N Te (OwnedBoth O Ps P N R T0 S Te) G D A n) D
       (.FunctionType ts u) (.fn ks k)) he => h ts u ks k (hf.fn_inv hq).1.1 he
-    have adm1 : ∀ ts u ks k, FnsTy S N Te (fun A => ∀ i, Te i A → OwnedC O P N R T0 i)
-        (Below S N Te (OwnedBoth O Ps P N R T0 Te) G D A n) D (.FunctionType ts u) (.fn ks k) →
-        Below S N Te (OwnedBoth O Ps P N R T0 Te) G D A n (.FunctionType ts u) (.fn ks k) →
+    have adm1 : ∀ ts u ks k, FnsTy S N Te (PartsC O Ps P N R T0 S Te)
+        (Below S N Te (OwnedBoth O Ps P N R T0 S Te) G D A n) D (.FunctionType ts u) (.fn ks k) →
+        Below S N Te (OwnedBoth O Ps P N R T0 S Te) G D A n (.FunctionType ts u) (.fn ks k) →
         (S.cmpArgs ks = true → ArgTy S N Te (.TupleType ts) (.tuple ks)) →
         erase (.FunctionType ts u) = .FunctionType ts u →
         Admits O Ps P N R E T0 S (O.resolve tys (.FunctionType ts u)) (.fn ks k) :=
-      fun _ _ _ _ _ hg _ he1 => fnTy_admits hB hR hK hKS hSo hF htot hFt hA hfo hq hpk hC hs hT he heb ha hD hDd hDb hp hpS hel
+      fun _ _ _ _ _ hg _ he1 => fnTy_admits hB hR hK hKS hSo hF htot hFt hA hfo hq hpk hC hs hT ha hD hDd hDb hp hpS hel
         hW hAd hdt hfw henc n hg.2.1 hg.2.2.1 he1 hg.2.2.2.2
     have hp1 := fun t k h => hp t k (down h)
-    have fw1 := fun ts u ks k (hf : FnsTy S N Te (fun A => ∀ i, Te i A → OwnedC O P N R T0 i)
-      (Below S N Te (OwnedBoth O Ps P N R T0 Te) G D A n) D
+    have fw1 := fun ts u ks k (hf : FnsTy S N Te (PartsC O Ps P N R T0 S Te)
+      (Below S N Te (OwnedBoth O Ps P N R T0 S Te) G D A n) D
       (.FunctionType ts u) (.fn ks k)) he => hfw ts u ks k (hf.fn_inv hq).1.1 he
-    have hA1 : AsmsFns S Ps (Below S N Te (OwnedBoth O Ps P N R T0 Te) G D A n) := hA.mono fun _ _ h => h.1
-    have al := fnTyAt_alike hB hR hK hSo hF htot hFt hA1 hfo hq hpk hC hs hT he ha hD (low hts1) hp1 adm1 hte hka
-    have alu := fnTyAt_alike hB hR hK hSo hF htot hFt hA1 hfo hq hpk hC hs hT he ha hD (low hu1) hp1 adm1 ht.2 hkf.2
-    have hub := fnTy_back hB hR hK hSo hF htot hFt hA1 hfo hq hpk hC hs hT he ha hD hp1 adm1 hel dt1 fw1 hKS hDd hDb
-      (fun t k h => hpS t k (down h)) hAd hW heb hu1 ht.2 hkf.2
+    have hA1 : AsmsFns S Ps (Below S N Te (OwnedBoth O Ps P N R T0 S Te) G D A n) := hA.mono fun _ _ h => h.1
+    have al := fnTyAt_alike hB hR hK hSo hF htot hFt hA1 hfo hq hpk hC hs hT ha hD (low hts1) hp1 adm1 hte hka
+    have alu := fnTyAt_alike hB hR hK hSo hF htot hFt hA1 hfo hq hpk hC hs hT ha hD (low hu1) hp1 adm1 ht.2 hkf.2
+    have hub := fnTy_back hB hR hK hSo hF htot hFt hA1 hfo hq hpk hC hs hT ha hD hp1 adm1 hel dt1 fw1 hKS hDd hDb
+      (fun t k h => hpS t k (down h)) hAd hW hu1 ht.2 hkf.2
     have r1 : O.resolve tys (.FunctionType ts u) = .FunctionType (O.resolve_all tys ts) (O.resolve tys u) := by
       rw [hO.resolve]
     have r2 : O.resolve tys (.TupleType ts) = .TupleType (O.resolve_all tys ts) := by rw [hO.resolve]
@@ -176,7 +172,7 @@ theorem fnTy_admits (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hR : O.Respec
       rw [r1] at hv
       simp only [encTy] at hv
       obtain ⟨-, h2, cg, h3⟩ := typed_closure hO hTP hv
-      exact fnTy_fn_back hB hR hSo hF htot hFt hA1 hfo hq hpk hC hs hT he ha hD hp1 adm1 hel dt1 fw1 hK hKS hAd hDd
+      exact fnTy_fn_back hB hR hSo hF htot hFt hA1 hfo hq hpk hC hs hT ha hD hp1 adm1 hel dt1 fw1 hK hKS hAd hDd
         (hA ⟨_, _, _, hg⟩) (hdt.imp id fun h => h _ _ _ _ hg htf) (hpS _ _ hts hte) (low hts1) (low hu1) htf hkf0 hub hr
         (admissible_of_admitted h1) h2 h3 cg
     refine ⟨fun f f' hf hr hc => enc.adm f f' ?_ (fun _ => hf) hr hc, fun f' h => ?_, fun f' h => ?_, enc.fwd⟩

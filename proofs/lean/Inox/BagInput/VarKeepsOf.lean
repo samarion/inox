@@ -76,7 +76,7 @@ theorem inKeeps_of_plain {S : USig} (hTW : O.TypingWF R0.program)
     (hLL : LamsListed O R0.program S) (hG : GenericWith R0.program S) (hcl : closedTC R0.program = true)
     (hIP : InterpsPure R0.program) (hF : HasTyFields R0.program)
     (hP : ∀ t k, FnsTyAt (sigOf C) C.names (TeOf C.elems) (OwnedBoth (varOracle O C R0 Re Ls) R0.program
-      Re.program C.names (relAt (varOracle O C R0 Re Ls) C R0 Re) (elemsAt C) (TeOf C.elems))
+      Re.program C.names (relAt (varOracle O C R0 Re Ls) C R0 Re) (elemsAt C) (sigOf C) (TeOf C.elems))
       (fun t k => (atTy (elemTy C.elems) C.elems t, k) ∈ exactFns C)
       (fun s args k => (s, args, k) ∈ argSorts C) false t k → erase t = t → HasTyOk (pSs R0.program) t = true) :
     InKeeps (varOracle O C R0 Re Ls) C R0 Re (fun t => HasTyOk (pSs R0.program) t = true) :=
@@ -108,17 +108,15 @@ theorem varKeeps_of_plain {S : USig}
     (hIP : InterpsPure Re.program) (hF : HasTyFields Re.program)
     (hA : ∀ Te tys tys', TysAt (varOracle O C R0 Re Ls) C.names (sigOf C).quant (TeOf Te) (elemsAt C)
       tys tys' → ∀ t k,
-      FnsTyAt (sigOf C) C.names (TeOf Te) (fun A => ∀ i, TeOf Te i A →
-        OwnedC (varOracle O C R0 Re Ls) Re.program C.names (relAt (varOracle O C R0 Re Ls) C R0 Re)
-          (elemsAt C) i)
+      FnsTyAt (sigOf C) C.names (TeOf Te) (PartsC (varOracle O C R0 Re Ls) R0.program Re.program C.names (relAt (varOracle O C R0 Re Ls) C R0 Re) (elemsAt C)
+        (sigOf C) (TeOf Te))
         (fun t k => (atTy (elemTy C.elems) Te t, k) ∈ exactFns C)
         (fun s args k => (s, args, k) ∈ argSorts C) false t k → erase t = t →
       HasTyOk (pSs Re.program) (encTy C.names ((varOracle O C R0 Re Ls).resolve tys t)) = true)
     (hP : ∀ Te tys tys', TysAt (varOracle O C R0 Re Ls) C.names (sigOf C).quant (TeOf Te) (elemsAt C)
       tys tys' → ∀ t k,
-      PosTy (sigOf C) C.names (TeOf Te) (fun A => ∀ i, TeOf Te i A →
-        OwnedC (varOracle O C R0 Re Ls) Re.program C.names (relAt (varOracle O C R0 Re Ls) C R0 Re)
-          (elemsAt C) i) (fun _ => True)
+      PosTy (sigOf C) C.names (TeOf Te) (PartsC (varOracle O C R0 Re Ls) R0.program Re.program C.names (relAt (varOracle O C R0 Re Ls) C R0 Re) (elemsAt C)
+        (sigOf C) (TeOf Te)) (fun _ => True)
         (fun t k => (atTy (elemTy C.elems) Te t, k) ∈ exactFns C)
         (fun s args k => (s, args, k) ∈ argSorts C)
         (fun t k => (atTy (elemTy C.elems) Te t, k) ∈ C.fnKinds)

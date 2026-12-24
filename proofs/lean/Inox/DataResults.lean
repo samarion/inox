@@ -182,32 +182,29 @@ variable (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hR : O.Respects)
   (hpk : S.ParamFo A)
   (hC : Inox.CallPred.Same S.calls Ps P) (hs : FnTyping.SameFns Ps P)
   {Te : Nat → Ty → Prop} (hTe : TysAt O N S.quant Te T0 [] [])
-  (he : ∀ i, S.quant i = true → ∀ gt v v', R i v v' → O.has_type Ps (.Env [] []) v (T0 i) = true →
-    ValChecks O P gt (encTy N (T0 i)) v' →
-    O.has_type P (.Env [] []) v' (encTy N (T0 i)) = true)
   (ha : ∀ ks k f f', Rel O P N R E T0 S (.fn ks k) f f' →
     FnTyping.ApplyAlike O Ps P
       (fun vs vs' => Rel O P N R E T0 S (.tuple ks) (.TupleV vs) (.TupleV vs'))
       (Rel O P N R E T0 S k) f f') {Y D : Id → List Ty → Kind → Prop}
   (hY : ∀ s args k, Y s args k → (∀ tys, O.resolve tys (.ADTType s args) = .ADTType s args) ∧
     EncAlike O Ps P N R E T0 S (.ADTType s args) k ∧ SameTy O Ps P N R E T0 S (.ADTType s args) k)
-  (hp : ∀ t k, PosTy S N Te (fun A => ∀ i, Te i A → OwnedC O P N R T0 i) (fun _ => True) X Y G D t k →
+  (hp : ∀ t k, PosTy S N Te (PartsC O Ps P N R T0 S Te) (fun _ => True) X Y G D t k →
     erase t = t → plain (encTy N t))
-  (hpA : ∀ t k, FnsTyAt S N Te (fun A => ∀ i, Te i A → OwnedC O P N R T0 i) X Y false t k → erase t = t →
+  (hpA : ∀ t k, FnsTyAt S N Te (PartsC O Ps P N R T0 S Te) X Y false t k → erase t = t →
     plain (encTy N t))
-  (hX : ∀ ts u ks k, FnsTy S N Te (fun A => ∀ i, Te i A → OwnedC O P N R T0 i) X Y
+  (hX : ∀ ts u ks k, FnsTy S N Te (PartsC O Ps P N R T0 S Te) X Y
       (.FunctionType ts u) (.fn ks k) → X (.FunctionType ts u) (.fn ks k) →
     (S.cmpArgs ks = true → ArgTy S N Te (.TupleType ts) (.tuple ks)) →
     erase (.FunctionType ts u) = .FunctionType ts u →
     Admits O Ps P N R E T0 S (.FunctionType ts u) (.fn ks k))
   (hadm : ∀ ts u ks k,
-    PosTy S N Te (fun A => ∀ i, Te i A → OwnedC O P N R T0 i) (argFo A · = true) X Y G D
+    PosTy S N Te (PartsC O Ps P N R T0 S Te) (argFo A · = true) X Y G D
       (.FunctionType ts u) (.fn ks k) →
     G (.FunctionType ts u) (.fn ks k) → erase (.FunctionType ts u) = .FunctionType ts u →
     AdmitsFwd O Ps P N R E T0 S (.FunctionType ts u) (.fn ks k))
   {pred : Id → List Ty → List Id → Kind → Id → Expr → Expr → Prop}
   (hD : DataSortsInv O Ps P S N pred
-    (PosTy S N Te (fun A => ∀ i, Te i A → OwnedC O P N R T0 i) (argFo A · = true) X Y G D) D)
+    (PosTy S N Te (PartsC O Ps P N R T0 S Te) (argFo A · = true) X Y G D) D)
   (hpr : ∀ s args k, D s args k → ∀ tps, args.length = tps.length → PredsFwd O Ps P N R E T0 S
     (pred s args tps) (bind_types tps args []) (bind_types tps (encTys N args) []))
   (hI : ∀ s args k, D s args k → InvFwd O Ps P N R E T0 S s args k)
@@ -219,14 +216,14 @@ theorem DataTy.pos {ok : Ty → Prop} {F : Kind → Prop} {t : Ty} {k : Kind}
   | sort h => exact .sort h
   | tupleCons _ _ ih ihr => exact .tupleCons ih ihr
 
-include hB hR hK hSo hF htot hFt hA hfo hq hpk hC hs hTe he ha hY hpA hX
+include hB hR hK hSo hF htot hFt hA hfo hq hpk hC hs hTe ha hY hpA hX
 
 /-- The types of `FnsTyAt` correspond in both directions. -/
 theorem posTy_base {b : Bool} {t : Ty} {k : Kind}
-    (h : FnsTyAt S N Te (fun A => ∀ i, Te i A → OwnedC O P N R T0 i) X Y b t k) (ht : erase t = t)
+    (h : FnsTyAt S N Te (PartsC O Ps P N R T0 S Te) X Y b t k) (ht : erase t = t)
     (hkf : argFo A k = true) : (b = true → EncAlike O Ps P N R E T0 S t k) ∧ ArgAlike O Ps P N R E T0 S t k ∧
       SameTy O Ps P N R E T0 S t k := by
-  have := fnTyAt_alike hB hR hK hSo hF htot hFt (hA.mono fun _ _ h => .inl h) hfo hq hpk hC hs hTe he ha hY
+  have := fnTyAt_alike hB hR hK hSo hF htot hFt (hA.mono fun _ _ h => .inl h) hfo hq hpk hC hs hTe ha hY
     h (fun t k h' ht => by
       rw [Inox.Bridge.resolve_empty hB.sound]; exact hpA t k h' ht)
     (fun ts u ks k h1 h2 h3 h4 => by rw [Inox.Bridge.resolve_empty hB.sound]; exact hX ts u ks k h1 h2 h3 h4) ht hkf
@@ -237,17 +234,17 @@ include hD
 
 /-- The values of the types of `PosTy` are the same where their encodings are. -/
 theorem posTy_same {t : Ty} {k : Kind}
-    (h : PosTy S N Te (fun A => ∀ i, Te i A → OwnedC O P N R T0 i) (argFo A · = true) X Y G D t k)
+    (h : PosTy S N Te (PartsC O Ps P N R T0 S Te) (argFo A · = true) X Y G D t k)
     (ht : erase t = t) : SameTy O Ps P N R E T0 S t k := by
   have hO := hB.sound
   have hT := hB.typing
-  have base := @posTy_base _ _ _ _ _ _ _ _ _ _ _ _ _ hB hR _ hK hSo hF htot hFt _ _ hA _ hfo hq hpk hC hs _ hTe he ha
+  have base := @posTy_base _ _ _ _ _ _ _ _ _ _ _ _ _ hB hR _ hK hSo hF htot hFt _ _ hA _ hfo hq hpk hC hs _ hTe ha
     _ hY hpA hX
   -- at a depth, from the depth below and the sorts below a size
-  have step : ∀ d : Int, 0 < d → (∀ {t k}, PosTy S N Te (fun A => ∀ i, Te i A → OwnedC O P N R T0 i)
+  have step : ∀ d : Int, 0 < d → (∀ {t k}, PosTy S N Te (PartsC O Ps P N R T0 S Te)
         (argFo A · = true) X Y G D t k → erase t = t → SameTyAt O Ps P N R E T0 S (d - 1) t k) →
       ∀ n, (∀ s args k, D s args k → SameBelow O Ps P N R E T0 S d (.ADTType s args) k n) →
-      ∀ {t k}, PosTy S N Te (fun A => ∀ i, Te i A → OwnedC O P N R T0 i) (argFo A · = true) X Y G D t k →
+      ∀ {t k}, PosTy S N Te (PartsC O Ps P N R T0 S Te) (argFo A · = true) X Y G D t k →
         erase t = t → SameBelow O Ps P N R E T0 S d t k n := by
     intro d hd low n hsort t k h ht
     induction h with
@@ -286,7 +283,7 @@ theorem posTy_same {t : Ty} {k : Kind}
       exact fun a a' b b' hs hs' => map_sameBelow hO hT hd (ih ht.1) (ihv ht.2) a a' b b'
         (Nat.lt_succ_of_lt hs) (Nat.lt_succ_of_lt hs')
   have all : ∀ (m : Nat) (d : Int), d ≤ m → ∀ {t k},
-      PosTy S N Te (fun A => ∀ i, Te i A → OwnedC O P N R T0 i) (argFo A · = true) X Y G D t k →
+      PosTy S N Te (PartsC O Ps P N R T0 S Te) (argFo A · = true) X Y G D t k →
         erase t = t → SameTyAt O Ps P N R E T0 S d t k := by
     intro m
     induction m with
@@ -315,17 +312,17 @@ include hadm hpr hI
 
 /-- What relates to a value of a type of `PosTy` and is admissible at the encoded type is of this type. -/
 theorem posTy_pair {t : Ty} {k : Kind}
-    (h : PosTy S N Te (fun A => ∀ i, Te i A → OwnedC O P N R T0 i) (argFo A · = true) X Y G D t k)
+    (h : PosTy S N Te (PartsC O Ps P N R T0 S Te) (argFo A · = true) X Y G D t k)
     (ht : erase t = t) {v v' : Value} (hr : RelA O P N R E T0 S t k v v')
     (hv : O.has_type Ps (.Env [] []) v t = true) : O.has_type P (.Env [] []) v' (encTy N t) = true := by
   have hO := hB.sound
   have hT := hB.typing
-  have base := @posTy_base _ _ _ _ _ _ _ _ _ _ _ _ _ hB hR _ hK hSo hF htot hFt _ _ hA _ hfo hq hpk hC hs _ hTe he ha
+  have base := @posTy_base _ _ _ _ _ _ _ _ _ _ _ _ _ hB hR _ hK hSo hF htot hFt _ _ hA _ hfo hq hpk hC hs _ hTe ha
     _ hY hpA hX
-  have same := @posTy_same _ _ _ _ _ _ _ _ _ _ _ _ _ hB hR _ hK hSo hF htot hFt _ _ hA _ hfo hq hpk hC hs _ hTe he ha
+  have same := @posTy_same _ _ _ _ _ _ _ _ _ _ _ _ _ hB hR _ hK hSo hF htot hFt _ _ hA _ hfo hq hpk hC hs _ hTe ha
     _ _ hY hpA hX _ hD
   refine needs_induct hT (X := fun q => ∀ v t k, q = .has_type Ps (.Env [] []) v t →
-    PosTy S N Te (fun A => ∀ i, Te i A → OwnedC O P N R T0 i) (argFo A · = true) X Y G D t k → erase t = t →
+    PosTy S N Te (PartsC O Ps P N R T0 S Te) (argFo A · = true) X Y G D t k → erase t = t →
     ∀ v', RelA O P N R E T0 S t k v v' → O.has_type P (.Env [] []) v' (encTy N t) = true) ?_
     (hT.det hO (q := .has_type Ps (.Env [] []) v t) hv) v t k rfl h ht v' hr
   clear h ht hr hv v v' t k
@@ -333,7 +330,7 @@ theorem posTy_pair {t : Ty} {k : Kind}
   have hv : O.has_type Ps (.Env [] []) v t = true := hT.detC _ _ hd
   have hZ := NeedsClosed.all (O := O) (.has_type Ps (.Env [] []) v t)
   -- tuples of values whose typing the typing of `v` needs
-  have tuples : ∀ {T K}, PosTy S N Te (fun A => ∀ i, Te i A → OwnedC O P N R T0 i) (argFo A · = true) X Y G D T K →
+  have tuples : ∀ {T K}, PosTy S N Te (PartsC O Ps P N R T0 S Te) (argFo A · = true) X Y G D T K →
       erase T = T → ∀ ts ks vs vs', T = .TupleType ts → K = .tuple ks →
       NeedsAll O (.has_type Ps (.Env [] []) v t) (.have_types Ps (.Env [] []) vs ts) →
       Rel O P N R E T0 S (.tuple ks) (.TupleV vs) (.TupleV vs') →
@@ -414,9 +411,9 @@ theorem dataSorts_pos {s : Id} {args : List Ty} {k : Kind} (hd : D s args k) :
     EncPos O Ps P N R E T0 S (.ADTType s args) k ∧ SameTy O Ps P N R E T0 S (.ADTType s args) k := by
   have hO := hB.sound
   have hT := hB.typing
-  have base := @posTy_base _ _ _ _ _ _ _ _ _ _ _ _ _ hB hR _ hK hSo hF htot hFt _ _ hA _ hfo hq hpk hC hs _ hTe he ha
+  have base := @posTy_base _ _ _ _ _ _ _ _ _ _ _ _ _ hB hR _ hK hSo hF htot hFt _ _ hA _ hfo hq hpk hC hs _ hTe ha
     _ hY hpA hX
-  have pair := @posTy_pair _ _ _ _ _ _ _ _ _ _ _ _ _ hB hR _ hK hSo hF htot hFt _ _ hA _ hfo hq hpk hC hs _ hTe he ha
+  have pair := @posTy_pair _ _ _ _ _ _ _ _ _ _ _ _ _ hB hR _ hK hSo hF htot hFt _ _ hA _ hfo hq hpk hC hs _ hTe ha
     _ _ hY hpA hX hadm _ hD hpr hI
   have hee : erase (.ADTType s args) = .ADTType s args := by simp only [erase, (hD s args k hd).1]
   have fwd : ∀ n s args k, D s args k →
@@ -454,7 +451,7 @@ theorem dataSorts_pos {s : Id} {args : List Ty} {k : Kind} (hd : D s args k) :
           (Nat.lt_succ_of_lt hs) hv
   exact ⟨.of_below hO hT hK hee (hp _ _ (.sort hd) hee) (fun v v' hr hv => pair (.sort hd) hee hr hv)
       fun n => by rw [encTy]; exact fwd n s args k hd,
-    posTy_same hB hR hK hSo hF htot hFt hA hfo hq hpk hC hs hTe he ha hY hpA hX hD (.sort hd) hee⟩
+    posTy_same hB hR hK hSo hF htot hFt hA hfo hq hpk hC hs hTe ha hY hpA hX hD (.sort hd) hee⟩
 
 end
 

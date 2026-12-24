@@ -392,6 +392,9 @@ structure Coverage where
   /-- The elements of bags of which every value that the bags may hold is of its type, which types of
   functions need. -/
   own : List Nat := []
+  /-- The elements of which every value that relates to a value of its type is of the encoded type, which the types
+  of the results of functions need. -/
+  pairs : List Nat := []
   /-- The types of functions that quantifiers range over, as the environments of these quantifiers
   make them, and the kinds of their values. -/
   fnKinds : List (Ty × Kind) := []
@@ -498,15 +501,23 @@ theorem tysNe_self : ∀ ts : List Ty, tysNe ts ts = false
   | t :: ts => by simp [tysNe, tyNe_self t, tysNe_self ts]
 end
 
-/-- Whether the elements of the bags in the type `t` are of types of elements of `own` only
-(`BagsOf`). -/
-def bagsOfCheck (Te : Types) (own : List Nat) : Ty → Bool
-  | .BagType t => Te.all fun p => tyNe p.2 t || own.contains p.1
-  | .SetType t | .RefinementType _ t _ => bagsOfCheck Te own t
-  | .MapType k v => bagsOfCheck Te own k && bagsOfCheck Te own v
-  | .TupleType [] => true
-  | .TupleType (t :: ts) => bagsOfCheck Te own t && bagsOfCheck Te own (.TupleType ts)
-  | _ => true
+/-- Whether the elements of the type `t` are of `prs`, and those of a type of bags of `own` (`PartOk`). -/
+def partCheck (Te : Types) (own prs : List Nat) (t : Ty) : Bool :=
+  (Te.all fun p => tyNe p.2 t || prs.contains p.1) &&
+    match t with
+    | .BagType A => Te.all fun p => tyNe p.2 A || own.contains p.1
+    | _ => true
+
+/-- Whether the parts of the type `t` are of `partCheck` (`PartsOf`). -/
+def partsCheck (Te : Types) (own prs : List Nat) : Ty → Bool
+  | .BagType t => partCheck Te own prs (.BagType t)
+  | .SetType t => partCheck Te own prs (.SetType t) && partsCheck Te own prs t
+  | .RefinementType x t p => partCheck Te own prs (.RefinementType x t p) && partsCheck Te own prs t
+  | .MapType k v => partCheck Te own prs (.MapType k v) && (partsCheck Te own prs k && partsCheck Te own prs v)
+  | .TupleType [] => partCheck Te own prs (.TupleType [])
+  | .TupleType (t :: ts) =>
+    partCheck Te own prs (.TupleType (t :: ts)) && (partsCheck Te own prs t && partsCheck Te own prs (.TupleType ts))
+  | t => partCheck Te own prs t
 
 @[local simp] theorem size_ty_pos (t : Ty) : 0 < sizeOf t := by cases t <;> simp <;> omega
 
@@ -542,18 +553,18 @@ termination_by t => sizeOf t
 /-- Whether a quantifier may range over the values of the type `t`, of the kind `k`, that may hold
 functions, of the types and the kinds `G`, and the sorts `F` at type arguments, of the kinds of `F` (`FnsTyAt`):
 where `b`, the elements of the bags in it are of `own`, but in the arguments of functions. -/
-def fnTyCheck (N : Names) (S : CSig) (T0 : Nat → Ty) (Te : Types) (own : List Nat)
+def fnTyCheck (N : Names) (S : CSig) (T0 : Nat → Ty) (Te : Types) (own prs : List Nat)
     (G : List (Ty × Kind)) (F : List (Id × List Ty × Kind)) : Bool → Ty → Kind → Bool
   | b, t, k =>
-    (argTyCheck N S Te t k && (!b || bagsOfCheck Te own t)) ||
+    (argTyCheck N S Te t k && (!b || partsCheck Te own prs t)) ||
     match t, k with
     | .ADTType s args, k => F.any fun r => r.1 == s && tysEq r.2.1 args && kindEq r.2.2 k
     | .FunctionType ts u, .fn ks k =>
       (G.any fun p => tyEq p.1 (atTy T0 Te (.FunctionType ts u)) && kindEq p.2 (.fn ks k)) &&
         (!S.sig.cmpArgs ks || argTyCheck N S Te (.TupleType ts) (.tuple ks)) &&
-        fnTyCheck N S T0 Te own G F false (.TupleType ts) (.tuple ks) && fnTyCheck N S T0 Te own G F true u k
+        fnTyCheck N S T0 Te own prs G F false (.TupleType ts) (.tuple ks) && fnTyCheck N S T0 Te own prs G F true u k
     | .TupleType (t :: ts), .tuple (k :: ks) =>
-      fnTyCheck N S T0 Te own G F b t k && fnTyCheck N S T0 Te own G F b (.TupleType ts) (.tuple ks)
+      fnTyCheck N S T0 Te own prs G F b t k && fnTyCheck N S T0 Te own prs G F b (.TupleType ts) (.tuple ks)
     | _, _ => false
 termination_by _ t => sizeOf t
 
@@ -592,7 +603,7 @@ types of functions `G` and the sorts `F`, but for those with refinements, which 
 def quantFnsCheck (N : Names) (S : CSig) (elems : Types) (own : List Nat) (G : List (Ty × Kind))
     (F : List (Id × List Ty × Kind)) : Bool :=
   S.fns.all fun (Te, k, t, t') => !tyEq (erase t) t || S.totalFns && tyEq (encTy N t) t' &&
-    fnTyCheck N S (elemTy elems) Te own G F true t k
+    fnTyCheck N S (elemTy elems) Te own (Te.map (·.1)) G F true t k
 
 /-- The types of functions in the type `t` of the kind `k`, as `atTy` makes them. -/
 def fnKindsIn (T0 : Nat → Ty) (Te : Types) : Ty → Kind → List (Ty × Kind)

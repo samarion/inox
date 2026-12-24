@@ -139,7 +139,7 @@ the elements of bags of `ok`, where `b`: those of the arguments of functions nee
 encoding of the encoded type, whatever the trees that others are (`ArgAlike`). -/
 inductive FnsTyAt (S : Sig) (N : Names) (Te : Nat → Ty → Prop) (ok : Ty → Prop) (G : Ty → Kind → Prop)
     (D : Id → List Ty → Kind → Prop) : Bool → Ty → Kind → Prop where
-  | base {b : Bool} {t : Ty} {k : Kind} (h : ArgTy S N Te t k) (ho : b = true → BagsOf ok t) :
+  | base {b : Bool} {t : Ty} {k : Kind} (h : ArgTy S N Te t k) (ho : b = true → PartsOf ok t) :
       FnsTyAt S N Te ok G D b t k
   | sort {b : Bool} {s : Id} {args : List Ty} {k : Kind} (h : D s args k) :
       FnsTyAt S N Te ok G D b (.ADTType s args) k
@@ -165,24 +165,11 @@ theorem FnsTyAt.arg {S : Sig} {N : Names} {Te : Nat → Ty → Prop} {ok : Ty �
   | fn hg hc hts hu _ _ => exact .fn hg hc hts hu
   | tupleCons _ _ ih ihr => exact .tupleCons ih ihr
 
-theorem bagsOf_mono {ok ok' : Ty → Prop} (h : ∀ A, ok A → ok' A) : ∀ {t : Ty}, BagsOf ok t → BagsOf ok' t
-  | .BagType t, hb => by simp only [BagsOf] at hb ⊢; exact h _ hb
-  | .SetType t, hb | .RefinementType _ t _, hb => by
-    simp only [BagsOf] at hb ⊢; exact bagsOf_mono h hb
-  | .MapType k v, hb => by
-    simp only [BagsOf] at hb ⊢; exact ⟨bagsOf_mono h hb.1, bagsOf_mono h hb.2⟩
-  | .TupleType [], _ => by simp only [BagsOf]
-  | .TupleType (t :: ts), hb => by
-    simp only [BagsOf] at hb ⊢; exact ⟨bagsOf_mono h hb.1, bagsOf_mono h hb.2⟩
-  | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RealType, _ | .StringType, _
-  | .BVType _ _, _ | .FPType _ _, _ | .RoundingModeType, _ | .TypeParameter _, _ | .FunctionType _ _, _
-  | .ADTType _ _, _ | .PropType, _ | .PiType _ _, _ | .SigmaType _ _, _ => by simp only [BagsOf]
-
 theorem FnsTyAt.mono {S : Sig} {N : Names} {Te : Nat → Ty → Prop} {ok ok' : Ty → Prop} (h : ∀ A, ok A → ok' A)
     {G G' : Ty → Kind → Prop} (hG : ∀ t k, G t k → G' t k) {D D' : Id → List Ty → Kind → Prop} (hD : ∀ s args k, D s args k → D' s args k)
     {b : Bool} {t : Ty} {k : Kind} (hf : FnsTyAt S N Te ok G D b t k) : FnsTyAt S N Te ok' G' D' b t k := by
   induction hf with
-  | base h1 ho => exact .base h1 (fun e => bagsOf_mono h (ho e))
+  | base h1 ho => exact .base h1 (fun e => (ho e).mono h)
   | sort h1 => exact .sort (hD _ _ _ h1)
   | fn hg hc _ _ ih ihu => exact .fn (hG _ _ hg) hc ih ihu
   | tupleCons _ _ ih ihr => exact .tupleCons ih ihr

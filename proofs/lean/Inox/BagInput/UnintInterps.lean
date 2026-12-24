@@ -476,7 +476,10 @@ theorem resultsRefined_ref (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
         (relAt (varOracle O C R0 Re Ls) C R0 Re) (elemsAt C) i ∧
         OwnedBack (varOracle O C R0 Re Ls) R0.program (relAt (varOracle O C R0 Re Ls) C R0 Re) (elemsAt C) i)
       (fun i hi => ⟨own_of_check hbl hB hfx how i hi,
-        ownedBack_of_checkedAt hbl hfx hB.toBaseCore (List.all_eq_true.1 how i hi)⟩) hft
+        ownedBack_of_checkedAt hbl hfx hB.toBaseCore (List.all_eq_true.1 how i hi)⟩)
+      (fun i hm => And.intro (elems_of_check hO1 hT1 hok h hi hc hbl hel i hm)
+        (elemsBack_of_check hO1 hT1 hok h hi hc hbl hel
+          (fun d hd => hpl _ (hB.sortsS _ d.1 d.2 hd).1) i hm)) hft
     exact hkS.plain _ _ (h1.move (sigOf_extends hfa)) heT
   have enc := refTy_at hO hTW hR hTWF hok h hi hc hU hne htot hsc hbl how hel hf hEx hpl hk hkS hY hD hW hTe hcov
     (I := encInsts C F (detInsts C R0.program Re.program) R0.program Re.program C.elems) rfl rfl
@@ -580,12 +583,12 @@ theorem allInterps_typed (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
       (fun b hb => by
         cases hb
         have hown := own_of_check hbl hB hfx how
-        refine ⟨plain, ⟨hk.keeps, fun t k ha hb he => by
-          have := hk.plainA C.elems [] [] hcov t k (.base ha fun _ => hb) he
-          rwa [r0] at this, hown, elems_of_check hO1 hT1 hok h hi' hc hbl hel⟩, fun T T' k hr => ?_⟩
+        refine ⟨plain, ⟨hk.keeps, fun t k ha he => by
+          have := hk.plainA C.elems [] [] hcov t k (.base ha fun h => by cases h) he
+          rwa [r0] at this⟩, fun T T' k hr => ?_⟩
         simp only [resultBaseCheck, Bool.or_eq_true, Bool.and_eq_true] at hr
         rcases hr with hr | ⟨⟨h1, h2⟩, h3⟩
-        · exact bagBaseCheck_sound (sigOf_extends hfa) hown T T' k hr
+        · exact bagBaseCheck_sound (sigOf_extends hfa) hown (elems_of_check hO1 hT1 hok h hi' hc hbl hel) T T' k hr
         · have he := tyEq_eq h1
           obtain ⟨-, hp, -⟩ := foPos_enc hO hTW hR (hTWF _) hok h hi' hc hU hne htot hsc hbl how hel hf hEx hk
             htb hcov hY hD h3 he

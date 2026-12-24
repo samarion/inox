@@ -246,12 +246,18 @@ theorem argTy_det {t : Ty} {k : Kind} (h : ArgTy S N Te t k) (ht : erase t = t) 
   rw [argTy_resolve hB.toBaseCore hT h ht] at a
   exact fun v => hB.typing.wfc (a.wfS [] v)
 
+/-- The converse of `PairE`: the values of the input that relate to a typed value of an element `i` that quantifiers
+range over and check at the type of these elements are of that type. -/
+def BackE (O : Oracle) (Ps P : Program) (N : Names) (R : Nat → Value → Value → Prop) (T0 : Nat → Ty) (S : Sig)
+    (i : Nat) : Prop :=
+  S.quant i = true → ∀ gt v v', R i v v' → O.has_type P (.Env [] []) v' (encTy N (T0 i)) = true →
+    ValChecks O Ps gt (T0 i) v → O.has_type Ps (.Env [] []) v (T0 i) = true
+
 /-- **Values of the input of a type of parameters without functions are typed where their encodings are**, where
 they check and the elements in these types are. -/
 theorem arg_back (hW : ∀ d, S.sorts N.wbag ≠ some d) {gt : List Inst}
-    (he : ∀ i, S.quant i = true → ∀ v v', R i v v' → O.has_type P (.Env [] []) v' (encTy N (T0 i)) = true →
-      ValChecks O Ps gt (T0 i) v → O.has_type Ps (.Env [] []) v (T0 i) = true) {t : Ty} {k : Kind}
-    (h : ArgTy S N Te t k) (ho : BagsOf (fun A => ∀ i, Te i A → OwnedBack O Ps R T0 i) t) :
+    {t : Ty} {k : Kind}
+    (h : ArgTy S N Te t k) (ho : PartsOf (PartOk Te (OwnedBack O Ps R T0) (BackE O Ps P N R T0 S)) t) :
     ∀ {v v' : Value}, Rel O P N R E T0 S k v v' →
       O.has_type P (.Env [] []) v' (encTy N (erase (O.resolve tys t))) = true →
       ValChecks O Ps gt (erase (O.resolve tys t)) v →
@@ -263,13 +269,13 @@ theorem arg_back (hW : ∀ d, S.sorts N.wbag ≠ some d) {gt : List Inst}
   | @elem i t k h hq hk =>
     rw [hT.1 i _ h]
     intro v v' hr hv hc
-    exact he i hq _ _ (rel_bagKind hB.toBaseCore hk hr) hv hc
+    exact ho.self.1 i h hq _ _ _ (rel_bagKind hB.toBaseCore hk hr) hv hc
   | refine _ ih =>
     rw [hO.resolve]
-    simp only [BagsOf] at ho
+    simp only [PartsOf] at ho
     simp only [erase]
     intro v v' hr hv hc
-    exact ih ho hr hv hc
+    exact ih ho.2 hr hv hc
   | @pure t h hc he =>
     rw [resolve_closed hO _ _ hc]
     intro v v' hr hv _
@@ -277,15 +283,15 @@ theorem arg_back (hW : ∀ d, S.sorts N.wbag ≠ some d) {gt : List Inst}
     exact pure_back hB hSo hC hW h [] [] hr hv
   | @bag i t k _ hk hi ih =>
     rw [hO.resolve]
-    simp only [BagsOf] at ho
+    simp only [PartsOf] at ho
     simp only [erase, hT.1 i _ hi]
     intro v v' hr _ hc
     refine bag_back hB.toBaseCore hr fun b xs e x n hm ⟨x', hx'⟩ => ?_
     subst e
-    exact ho i hi gt x x' hx' (hc.bag x n hm)
+    exact ho.2 _ rfl i hi gt x x' hx' (hc.bag x n hm)
   | set h hk hn ih =>
     rw [hO.resolve]
-    simp only [BagsOf] at ho
+    simp only [PartsOf] at ho
     simp only [erase, encTy]
     intro v v' hr hv hc
     obtain ⟨t, t', xs, xs', rfl, rfl, hx, ht⟩ := rel_set_inv hr
@@ -296,23 +302,23 @@ theorem arg_back (hW : ∀ d, S.sorts N.wbag ≠ some d) {gt : List Inst}
     · simp only [env_types, res]
       exact hc.set_type
     · obtain ⟨x', hx1, hr⟩ := hx.left' x hx'
-      exact ih ho hr (ha x' hx1) (hc.set x hx')
+      exact ih ho.2 hr (ha x' hx1) (hc.set x hx')
   | map h h' hk hn hm ihk ihv =>
     rw [hO.resolve]
-    simp only [BagsOf] at ho
+    simp only [PartsOf] at ho
     simp only [erase, encTy]
     intro v v' hr hv hc
     obtain ⟨kt, kt', vt, vt', xs, xs', d, d', rfl, rfl, hx, hd, ht, ht'⟩ := rel_map_inv hr
     obtain ⟨_, _, _, _, e, -, -, hdt, ha, hn⟩ := (map_typed_iff hO hTP).1 hv
     cases e
-    refine (map_typed_iff hO hTP).2 ⟨_, _, _, _, rfl, ?_, ?_, ihv ho.2 hd hdt hc.map.1, fun k w hm => ?_,
+    refine (map_typed_iff hO hTP).2 ⟨_, _, _, _, rfl, ?_, ?_, ihv ho.2.2 hd hdt hc.map.1, fun k w hm => ?_,
       (distinct_alike hB.toBaseCore hk hx.keys).2 hn⟩
     · simp only [env_types, res]; exact hc.map_type.1
     · simp only [env_types, res]; exact hc.map_type.2
     · obtain ⟨⟨k', w'⟩, hm1, hr⟩ := hx.left' _ hm
       have h := ha k' w' hm1
       have c := hc.map.2 _ _ hm
-      exact ⟨ihk ho.1 hr.1 h.1 c.1, ihv ho.2 hr.2 h.2 c.2⟩
+      exact ⟨ihk ho.2.1 hr.1 h.1 c.1, ihv ho.2.2 hr.2 h.2 c.2⟩
   | tupleNil =>
     rw [hO.resolve]
     simp only [hO.resolve_all, erase, erase_all]
@@ -320,8 +326,8 @@ theorem arg_back (hW : ∀ d, S.sorts N.wbag ≠ some d) {gt : List Inst}
     cases hr
     exact (nil_typed hO _ _ _).2.2 rfl
   | tupleCons h h' iht ihr =>
-    simp only [BagsOf] at ho
-    replace ihr := fun v v' => ihr ho.2 (v := v) (v' := v')
+    simp only [PartsOf] at ho
+    replace ihr := fun v v' => ihr ho.2.2 (v := v) (v' := v')
     rw [hO.resolve] at ihr ⊢
     simp only [] at ihr ⊢
     rw [hO.resolve_all tys (_ :: _)]
@@ -332,7 +338,7 @@ theorem arg_back (hW : ∀ d, S.sorts N.wbag ≠ some d) {gt : List Inst}
       have hc := hc.tuple
       obtain ⟨_, _, e, t1, t2⟩ := (tuple_cons_iff hO hTP).1 hv
       cases e
-      exact (tuple_cons_iff hO hTP).2 ⟨_, _, rfl, iht ho.1 h1 t1 hc.1, ihr _ _ h2 t2 hc.2⟩
+      exact (tuple_cons_iff hO hTP).2 ⟨_, _, rfl, iht ho.2.1 h1 t1 hc.1, ihr _ _ h2 t2 hc.2⟩
 
 end
 
@@ -345,31 +351,28 @@ variable (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hR : O.Respects)
   (hpk : S.ParamFo A)
   (hC : Inox.CallPred.Same S.calls Ps P) (hs : FnTyping.SameFns Ps P)
   {Te : Nat → Ty → Prop} {tys tys' : List TypeBinding} (hT : TysAt O N S.quant Te T0 tys tys')
-  (he : ∀ i, S.quant i = true → ∀ gt v v', R i v v' → O.has_type Ps (.Env [] []) v (T0 i) = true →
-    ValChecks O P gt (encTy N (T0 i)) v' →
-    O.has_type P (.Env [] []) v' (encTy N (T0 i)) = true)
   (ha : ∀ ks k f f', Rel O P N R E T0 S (.fn ks k) f f' →
     FnTyping.ApplyAlike O Ps P
       (fun vs vs' => Rel O P N R E T0 S (.tuple ks) (.TupleV vs) (.TupleV vs'))
       (Rel O P N R E T0 S k) f f') {D : Id → List Ty → Kind → Prop}
   (hD : ∀ s args k, D s args k → (∀ tys, O.resolve tys (.ADTType s args) = .ADTType s args) ∧
     EncAlike O Ps P N R E T0 S (.ADTType s args) k ∧ SameTy O Ps P N R E T0 S (.ADTType s args) k)
-  (hp : ∀ t k, FnsTyAt S N Te (fun A => ∀ i, Te i A → OwnedC O P N R T0 i) G D false t k → erase t = t →
+  (hp : ∀ t k, FnsTyAt S N Te (PartsC O Ps P N R T0 S Te) G D false t k → erase t = t →
     plain (encTy N (O.resolve tys t)))
-  (hadm : ∀ ts u ks k, FnsTy S N Te (fun A => ∀ i, Te i A → OwnedC O P N R T0 i) G D
+  (hadm : ∀ ts u ks k, FnsTy S N Te (PartsC O Ps P N R T0 S Te) G D
       (.FunctionType ts u) (.fn ks k) → G (.FunctionType ts u) (.fn ks k) →
     (S.cmpArgs ks = true → ArgTy S N Te (.TupleType ts) (.tuple ks)) →
     erase (.FunctionType ts u) = .FunctionType ts u →
     Admits O Ps P N R E T0 S (O.resolve tys (.FunctionType ts u)) (.fn ks k))
   (hel : ElemsSame O Ps S R E)
   (hdt : S.asms = false ∨ ∀ ts u ks k,
-    FnsTy S N Te (fun A => ∀ i, Te i A → OwnedC O P N R T0 i) G D (.FunctionType ts u) (.fn ks k) →
+    FnsTy S N Te (PartsC O Ps P N R T0 S Te) G D (.FunctionType ts u) (.fn ks k) →
     erase (.FunctionType ts u) = .FunctionType ts u → ArgTy S N Te (.TupleType ts) (.tuple ks))
-  (hfw : ∀ ts u ks k, FnsTy S N Te (fun A => ∀ i, Te i A → OwnedC O P N R T0 i) G D (.FunctionType ts u) (.fn ks k) →
+  (hfw : ∀ ts u ks k, FnsTy S N Te (PartsC O Ps P N R T0 S Te) G D (.FunctionType ts u) (.fn ks k) →
     erase (.FunctionType ts u) = .FunctionType ts u →
     ∀ f, admitted O Ps (O.resolve tys (.FunctionType ts u)) f = true →
       ∃ w f', equiv_value f w = true ∧ Rel O P N R E T0 S (.fn ks k) w f')
-include hB hR hK hSo hF htot hFt hA hfo hq hpk hC hs hT he ha hD hp hadm hel hdt hfw
+include hB hR hK hSo hF htot hFt hA hfo hq hpk hC hs hT ha hD hp hadm hel hdt hfw
 
 /-- **The typing of the values of the input is determined at the types of functions**, and whether these are the
 same, where the bodies of functions have no assumptions; where they may have some, that the values are the same
@@ -377,7 +380,7 @@ is, for functions whose parameters have no functions. -/
 theorem fnTy_det
     (hDd : ∀ s args k, D s args k → (S.asms = false → TypeDet O Ps (.ADTType s args)) ∧
       SameAns O Ps P N R E T0 S (.ADTType s args) k) {t : Ty} {k : Kind}
-    {b : Bool} (h : FnsTyAt S N Te (fun A => ∀ i, Te i A → OwnedC O P N R T0 i) G D b t k)
+    {b : Bool} (h : FnsTyAt S N Te (PartsC O Ps P N R T0 S Te) G D b t k)
     (ht : erase t = t) (hkf : argFo A k = true) :
     (S.asms = false → TypeDet O Ps (O.resolve tys t)) ∧ SameAns O Ps P N R E T0 S (O.resolve tys t) k := by
   have hO := hB.sound
@@ -393,9 +396,9 @@ theorem fnTy_det
     simp only [erase, Ty.FunctionType.injEq] at ht
     simp only [argFo, Bool.and_eq_true] at hkf
     have hte : erase (.TupleType ts) = .TupleType ts := by simp only [erase, ht.1]
-    have al := fnTyAt_alike hB hR hK hSo hF htot hFt hA hfo hq hpk hC hs hT he ha hD hts hp hadm hte
+    have al := fnTyAt_alike hB hR hK hSo hF htot hFt hA hfo hq hpk hC hs hT ha hD hts hp hadm hte
       (by simp only [argFo]; exact hkf.1)
-    have alu := fnTyAt_alike hB hR hK hSo hF htot hFt hA hfo hq hpk hC hs hT he ha hD hu hp hadm ht.2 hkf.2
+    have alu := fnTyAt_alike hB hR hK hSo hF htot hFt hA hfo hq hpk hC hs hT ha hD hu hp hadm ht.2 hkf.2
     have ht1 := iht hte (by simp only [argFo]; exact hkf.1)
     have hu1 := ihu ht.2 hkf.2
     have det : TypeDet O Ps (O.resolve tys (.TupleType ts)) :=
@@ -414,10 +417,11 @@ theorem fnTy_det
     rw [hO.resolve_all]
     exact ⟨fun h => tuple_typeDet hTP (h1.1 h) (h2.1 h), tuple_sameAns hO hTP h1.2 h2.2⟩
 
-/-- The elements of bags in a type are typed where they relate and check, in both programs. -/
-abbrev OwnedBoth (O : Oracle) (Ps P : Program) (N : Names) (R : Nat → Value → Value → Prop) (T0 : Nat → Ty)
-    (Te : Nat → Ty → Prop) (A : Ty) : Prop :=
-  ∀ i, Te i A → OwnedC O P N R T0 i ∧ OwnedBack O Ps R T0 i
+/-- What a type whose values are typed where they relate and check, in both programs, asks of its parts. -/
+abbrev OwnedBoth (O : Oracle) (Ps P : Program) (N : Names) (R : Nat → Value → Value → Prop) (T0 : Nat → Ty) (S : Sig)
+    (Te : Nat → Ty → Prop) : Ty → Prop :=
+  PartOk Te (fun i => OwnedC O P N R T0 i ∧ OwnedBack O Ps R T0 i)
+    fun i => PairE O Ps P N R T0 S i ∧ BackE O Ps P N R T0 S i
 
 omit hK in
 /-- `fn_back` at the types of `FnsTy`, given that the results are typed where their encodings are. -/
@@ -430,8 +434,8 @@ theorem fnTy_fn_back (hK : Keeps O P plain) {plainS : Ty → Prop} (hKS : Keeps 
     (hA0 : S.asms = false ∨ Inox.AsmConverse.ftOf Ps = .TotalFunctions)
     (hf : S.asms = false ∨ ArgTy S N Te (.TupleType ts) (.tuple ks))
     (pl : plainS (O.resolve tys (.TupleType ts)))
-    (hts : FnsTyAt S N Te (fun A => ∀ i, Te i A → OwnedC O P N R T0 i) G D false (.TupleType ts) (.tuple ks))
-    (hu : FnsTy S N Te (fun A => ∀ i, Te i A → OwnedC O P N R T0 i) G D u k)
+    (hts : FnsTyAt S N Te (PartsC O Ps P N R T0 S Te) G D false (.TupleType ts) (.tuple ks))
+    (hu : FnsTy S N Te (PartsC O Ps P N R T0 S Te) G D u k)
     (ht : erase (.FunctionType ts u) = .FunctionType ts u) (hkf : argFo A (.fn ks k) = true)
     (hub : ∀ r r', RelE O P N R E T0 S k r r' → admissible O Ps (O.lambdas Ps) (O.resolve tys u) r = true →
       O.has_type P (.Env [] []) r' (encTy N (O.resolve tys u)) = true →
@@ -447,12 +451,12 @@ theorem fnTy_fn_back (hK : Keeps O P plain) {plainS : Ty → Prop} (hKS : Keeps 
   simp only [erase, Ty.FunctionType.injEq] at ht
   simp only [argFo, Bool.and_eq_true] at hkf
   have hte : erase (.TupleType ts) = .TupleType ts := by simp only [erase, ht.1]
-  have al := fnTyAt_alike hB hR hK hSo hF htot hFt hA hfo hq hpk hC hs hT he ha hD hts hp hadm hte
+  have al := fnTyAt_alike hB hR hK hSo hF htot hFt hA hfo hq hpk hC hs hT ha hD hts hp hadm hte
     (by simp only [argFo]; exact hkf.1)
-  have alu := fnTyAt_alike hB hR hK hSo hF htot hFt hA hfo hq hpk hC hs hT he ha hD hu hp hadm ht.2 hkf.2
-  have ht1 := fnTy_det hB hR hK hSo hF htot hFt hA hfo hq hpk hC hs hT he ha hD hp hadm hel hdt hfw hDd hts hte
+  have alu := fnTyAt_alike hB hR hK hSo hF htot hFt hA hfo hq hpk hC hs hT ha hD hu hp hadm ht.2 hkf.2
+  have ht1 := fnTy_det hB hR hK hSo hF htot hFt hA hfo hq hpk hC hs hT ha hD hp hadm hel hdt hfw hDd hts hte
     (by simp only [argFo]; exact hkf.1)
-  have hu1 := fnTy_det hB hR hK hSo hF htot hFt hA hfo hq hpk hC hs hT he ha hD hp hadm hel hdt hfw hDd hu ht.2 hkf.2
+  have hu1 := fnTy_det hB hR hK hSo hF htot hFt hA hfo hq hpk hC hs hT ha hD hp hadm hel hdt hfw hDd hu ht.2 hkf.2
   have det : TypeDet O Ps (O.resolve tys (.TupleType ts)) :=
     hf.elim ht1.1 fun h => argTy_det hB hSo hC hT h hte
   rw [hO.resolve] at al ht1 det pl hc ⊢
@@ -469,22 +473,20 @@ theorem fnTy_back {plainS : Ty → Prop} (hKS : Keeps O Ps plainS)
       admissible O Ps (O.lambdas Ps) (.ADTType s args) r = true →
       O.has_type P (.Env [] []) r' (encTy N (.ADTType s args)) = true →
       O.has_type Ps (.Env [] []) r (.ADTType s args) = true)
-    (hpS : ∀ t k, FnsTyAt S N Te (OwnedBoth O Ps P N R T0 Te) G D false t k → erase t = t →
+    (hpS : ∀ t k, FnsTyAt S N Te (OwnedBoth O Ps P N R T0 S Te) G D false t k → erase t = t →
       plainS (O.resolve tys t))
     (hAd : ∀ t ps b e, admissible O Ps (O.lambdas Ps) t (.ClosureV ps b e) = true →
       admitted O Ps t (.ClosureV ps b e) = true)
     (hW : ∀ d, S.sorts N.wbag ≠ some d)
-    (heb : ∀ i, S.quant i = true → ∀ gt v v', R i v v' → O.has_type P (.Env [] []) v' (encTy N (T0 i)) = true →
-      ValChecks O Ps gt (T0 i) v → O.has_type Ps (.Env [] []) v (T0 i) = true)
     {t : Ty} {k : Kind}
-    (h : FnsTy S N Te (OwnedBoth O Ps P N R T0 Te) G D t k)
+    (h : FnsTy S N Te (OwnedBoth O Ps P N R T0 S Te) G D t k)
     (ht : erase t = t) (hkf : argFo A k = true) :
     ∀ r r', RelE O P N R E T0 S k r r' → admissible O Ps (O.lambdas Ps) (O.resolve tys t) r = true →
       O.has_type P (.Env [] []) r' (encTy N (O.resolve tys t)) = true →
       O.has_type Ps (.Env [] []) r (O.resolve tys t) = true := by
   have hO := hB.sound
   have hTP := hB.typing
-  replace h : ∃ b, true = b ∧ FnsTyAt S N Te (OwnedBoth O Ps P N R T0 Te) G D b t k := ⟨_, rfl, h⟩
+  replace h : ∃ b, true = b ∧ FnsTyAt S N Te (OwnedBoth O Ps P N R T0 S Te) G D b t k := ⟨_, rfl, h⟩
   obtain ⟨b, hb, h⟩ := h
   induction h with
   | base h ho =>
@@ -493,7 +495,7 @@ theorem fnTy_back {plainS : Ty → Prop} (hKS : Keeps O Ps plainS)
     have e := argTy_resolve hB.toBaseCore hT h ht
     rw [← has_type_ev hTP hE] at hv
     rw [← e] at hv ⊢
-    exact arg_back hB hSo hC hT hW (fun i hi => heb i hi gt) h (bagsOf_mono (fun _ h i hi => (h i hi).2) (ho hb.symm))
+    exact arg_back hB hSo hC hT hW h ((ho hb.symm).mono fun _ h => h.imp (fun _ h => h.2) fun _ h => h.2)
       hr hv hc
   | sort h =>
     rw [(hD _ _ _ h).1]
@@ -512,10 +514,10 @@ theorem fnTy_back {plainS : Ty → Prop} (hKS : Keeps O Ps plainS)
     obtain ⟨_, _, _, _, ps', b', tys', vars', _, rfl, -, -⟩ := rel_fn_inv hO hr0
     obtain ⟨qs, c, tys2, vars2, pairs, rfl, -, -⟩ := (Inox.Equivalent.eqv_iff _ _).1 hE
     obtain ⟨-, h1, cg, h2⟩ := typed_closure hO hTP hv'
-    have low : ∀ {b t k}, FnsTyAt S N Te (OwnedBoth O Ps P N R T0 Te) G D b t k →
-        FnsTyAt S N Te (fun A => ∀ i, Te i A → OwnedC O P N R T0 i) G D b t k :=
-      fun h => h.mono (fun _ h i hi => (h i hi).1) (fun _ _ h => h) fun _ _ _ h => h
-    exact fnTy_fn_back hB hR hSo hF htot hFt hA hfo hq hpk hC hs hT he ha hD hp hadm hel hdt hfw hK hKS hAd hDd
+    have low : ∀ {b t k}, FnsTyAt S N Te (OwnedBoth O Ps P N R T0 S Te) G D b t k →
+        FnsTyAt S N Te (PartsC O Ps P N R T0 S Te) G D b t k :=
+      fun h => h.mono (fun _ h => h.imp (fun _ h => h.1) fun _ h => h.1) (fun _ _ h => h) fun _ _ _ h => h
+    exact fnTy_fn_back hB hR hSo hF htot hFt hA hfo hq hpk hC hs hT ha hD hp hadm hel hdt hfw hK hKS hAd hDd
       (hA ⟨_, _, _, hg⟩) (hdt.imp id fun h => h _ _ _ _ (low hft) hf)
       (hpS _ _ hts (by simp only [erase, ht.1])) (low hts) (low hu) hf hkf2 (ihu ht.2 hkf.2 rfl) hr hc h1 h2 cg
   | @tupleCons b t ts k ks hk hr ih ihr =>

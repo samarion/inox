@@ -42,7 +42,7 @@ theorem argFn_alike (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
     (hk : VarKeeps (varOracle O C R0 Re Ls) C R0 Re plain)
     (hY : SortsArg (varOracle O C R0 Re Ls) C R0 Re (argSorts C)) {Te : Types} (hTe : typesBelow C Te = true)
     (hT : TysAt (varOracle O C R0 Re Ls) C.names (sigOf C).quant (TeOf Te) (elemsAt C) [] []) {b : Bool} {t : Ty} {k : Kind}
-    (hc1 : fnTyCheck C.names C.sig (elemTy C.elems) Te C.own (exactFns C) (argSorts C) b t k = true)
+    (hc1 : fnTyCheck C.names C.sig (elemTy C.elems) Te C.own C.pairs (exactFns C) (argSorts C) b t k = true)
     (hc2 : argFo (foOf C.sig) k = true) (he : erase t = t) :
     (b = true → EncAlike (varOracle O C R0 Re Ls) R0.program Re.program C.names (relAt (varOracle O C R0 Re Ls) C R0 Re)
         (fun _ => veq (varOracle O C R0 Re Ls) R0.program) (elemsAt C) (sigOf C) t k) ∧
@@ -74,13 +74,13 @@ theorem argFn_alike (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
     (Y := fun s args k => (s, args, k) ∈ argSorts C)
     hB hR1 hk.keeps hSo hFn ht0 (ftOf_same hs)
     (hna fun _ _ h => by exact h.elim (fun h => ⟨_, exactFns_sub _ h⟩) fun h => ⟨_, h⟩)
-    (coverCheck_fo_sigOf h).1 (coverCheck_fo_sigOf h).2 (paramFo_of hpk) hFn.2.2.2 hs hT elems hap
+    (coverCheck_fo_sigOf h).1 (coverCheck_fo_sigOf h).2 (paramFo_of hpk) hFn.2.2.2 hs hT hap
     (fun s args k hs => ⟨(hY s args k hs).1, (hY s args k hs).2.1, (hY s args k hs).2.2.1⟩)
     (fun t k h he => by
       have := hk.plainA Te [] [] hT t k h he
       rwa [r0] at this) (fun ts u ks k h1 h2 h3 h4 => by
         have := hex (fun s args k hs => (hY s args k hs).1) h1 h2 h3 h4; rwa [r0] at this)
-    ((fnTyCheck_sound ownd _ (Nat.lt_succ_self _) hc1).move (sigOf_extends hfa)) he hc2
+    ((fnTyCheck_sound ownd elems _ (Nat.lt_succ_self _) hc1).move (sigOf_extends hfa)) he hc2
 
 /-- **The values of the types of `refTyCheck` have encodings** under `varOracle`, where those of the sorts that hold
 functions do; those below the size `m0` where those of the sorts of `D` do. -/
@@ -192,14 +192,14 @@ theorem refTy_at (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF : ∀
     obtain ⟨⟨⟨⟨⟨⟨⟨g, gk⟩, hg, hg1, hg2⟩, h1⟩, h3⟩, h4⟩, h5⟩, htf⟩ := hf
     cases tyEq_eq hg1
     cases kindEq_eq hg2
-    have ha0 := fnTyCheck_sound ownd _ (Nat.lt_succ_self _) h1
+    have ha0 := fnTyCheck_sound ownd elems _ (Nat.lt_succ_self _) h1
     have hut : erase (.TupleType As) = .TupleType As := by rw [← eA, erase_erase]
     have hal := hal0 h1 h3 hut
     have ad := hadm (fun s args k hs => (hY s args k hs).1 []) (fun s args k hs => (hD s args k hs).2.1 [])
-      (PosTy.fn hg ha0 h3 (posTyCheck_sound ownd _ (Nat.lt_succ_self _) h4)) hg (by
+      (PosTy.fn hg ha0 h3 (posTyCheck_sound ownd elems _ (Nat.lt_succ_self _) h4)) hg (by
         rw [r0, ← ee, erase_erase])
     have adS := hadmS (fun s args k hs => (hY s args k hs).1 []) (fun s args k hs => (hD s args k hs).2.1 [])
-      (PosTy.fn hg ha0 h3 (posTyCheck_sound ownd _ (Nat.lt_succ_self _) h4)) hg (by
+      (PosTy.fn hg ha0 h3 (posTyCheck_sound ownd elems _ (Nat.lt_succ_self _) h4)) hg (by
         rw [r0, ← ee, erase_erase])
     rw [r0] at ad adS
     obtain ⟨p1, p2⟩ := pos _ _ h4 (erase_erase u)
