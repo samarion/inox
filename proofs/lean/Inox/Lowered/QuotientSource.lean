@@ -658,7 +658,10 @@ theorem source_chosen {Gs G : Graph} {S : LSig} {code : Int → Option (Value �
         BoolOn O Ps f tps y z)
     (hQ : QuotKinds Ps S.kinds E D σ) (hK : RepKinds O Ps S.kinds Cd E D σ F Rep)
     (hcl : ∀ {g : Id} {v : Value}, Cd g v → ∃ ps b env, v = .ClosureV ps b env)
-    (hCd : ConstructsOk Gs O Ps S.kinds Cd) (hL : GLaws O Ps Rep)
+    (hCd : ConstructsOk Gs O Ps S.kinds Cd)
+    (hpre : ∀ {c f : Id} {tps : List Ty} {vs : List Value} {s : Id} {ks : List LK},
+      S.invFn c = some f → S.kinds c tps = some (s, ks) → Has S.kinds Cd (.tuple ks) (.TupleV vs) →
+        Cd.data (.ADTV c tps vs)) (hL : GLaws O Ps Rep)
     (hcongr : ∀ c f tps x y, sort_equality Ps c = some f → Rep f tps x → Rep f tps y →
       Veq O Ps x y true → EqvH O Ps f tps x y)
     {H : LK → Prop} (hN : LowersTo S.cmap Cd (repCodes code (chosenRep O Ps F Rep)) CT E N H)
@@ -669,7 +672,7 @@ theorem source_chosen {Gs G : Graph} {S : LSig} {code : Int → Option (Value �
   have hkeep : KeepsEq O Ps P S.kinds Cd S.cmap (repCodes code (chosenRep O Ps F Rep)) CT S.eqSorts
     S.clSorts := keepsEq_reps (K := S.cmap) hO hC.ctorInj hC.eqKinds hC.clKinds hC.noEq hR
     (hK.ownHalts hQ hL hB)
-  refine ⟨hS.inl, hS.inv, hS.ans, hkeep, hCd, fun c h tps vs => chosenRep_own (hS.quots c h) tps vs,
+  refine ⟨hS.inl, hS.inv, hS.ans, hkeep, hCd, hpre, fun c h tps vs => chosenRep_own (hS.quots c h) tps vs,
     fun c tps g s k h => ?_, fun f s f' k h => ?_, fun f s f' k h => ?_⟩
   · obtain ⟨⟨f, hf⟩, hc, hg⟩ := hS.abs c tps g s k h
     exact ⟨hS.ctors _ _ _ _ hc (hQ.quot hf hc), hc, _, hg, fun x x' hx hd hv =>
@@ -695,6 +698,9 @@ theorem source_of_assumption {G : Graph} {S : LSig} {code : Int → Option (Valu
     (hQ : QuotKinds Ps S.kinds E D σ) (hK : RepKinds O Ps S.kinds Cd E D σ F Rep)
     (hcl : ∀ {g : Id} {v : Value}, Cd g v → ∃ ps b env, v = .ClosureV ps b env)
     (hCd : ConstructsOk (Inox.Quotient.classGraph O Ps (leastX O Ps F Rep) A Ans) O Ps S.kinds Cd)
+    (hpre : ∀ {c f : Id} {tps : List Ty} {vs : List Value} {s : Id} {ks : List LK},
+      S.invFn c = some f → S.kinds c tps = some (s, ks) → Has S.kinds Cd (.tuple ks) (.TupleV vs) →
+        Cd.data (.ADTV c tps vs))
     (hA : QuotientAssumption Rep O Ps F A vars qs Ans I Pr)
     (hS : QuotSig (Inox.Quotient.classGraph O Ps (leastX O Ps F Rep) A Ans) G Ps P S
       (repCodes code (chosenRep O Ps F Rep)) Cd CT E (leastX O Ps F Rep) N)
@@ -703,7 +709,7 @@ theorem source_of_assumption {G : Graph} {S : LSig} {code : Int → Option (Valu
     Source (Inox.Quotient.classGraph O Ps (leastX O Ps F Rep) A Ans) G O Ps P S
       (repCodes code (chosenRep O Ps F Rep)) Cd CT :=
   source_chosen hO hC hE (fun hc hk hs y z hy hz => hA.bools _ _ _ y z hc (hP hc hk hs) hy hz) hQ hK
-    hcl hCd hA.laws hA.equal hN hG hS
+    hcl hCd hpre hA.laws hA.equal hN hG hS
 
 end
 

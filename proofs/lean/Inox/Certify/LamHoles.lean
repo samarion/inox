@@ -393,7 +393,7 @@ def ok (t : Template) (R : InputRead) (L : Link) (s : LamSrc) (Ts : List Ty) (U 
       occurs_free z (.Lambda s.ps t.body)) &&
   ((fvE (.Lambda s.ps t.body)).all fun z => (ibVarTy (t.ctx R L s) z).isSome &&
     (t.lift s).caps.any fun p => p.src == z) &&
-  (match pairsOf (.Lambda s.ps c) (.Lambda s.ps (cutE (cut1 t.cut) t.e0)) with
+  (match lamPairsOf (.Lambda s.ps c) (.Lambda s.ps (cutE (cut1 t.cut) t.e0)) with
     | some xs => t.pairsOk s xs
     | none => false) &&
   tysBeq (erase_all ((param_types s.ps).map (esubst fun x => ([] : List (Id × Ty)).lookup x))) (erase_all Ts) &&
@@ -584,7 +584,7 @@ theorem LamSrc.Coded.lift {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.T
   rw [Template.pairsOk, List.all_eq_true] at hxs
   have hcs : CSame O R.program (.FunctionType (erase_all Ts) (erase U)) (s.closure ws)
       ((t.lift s).closure w') := by
-    refine csame_of_evals hO hTW hU hc (pairsOf_eq hxs')
+    refine csame_of_evals hO hTW hU hc (lamPairsOf_eq hxs')
       (V1 := cpEnv (t.cps s) v ++ env_vars (capture (.Env [] (s.vars ws)) (.Lambda s.ps s.b)))
       (hdT ▸ hs1) (hdT ▸ hself)
       (fun ys hys bx hbx => LamSrc.factsH ok1 (fun p hp => (hws p hp).1.1) hys hbx)

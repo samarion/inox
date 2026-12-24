@@ -3448,6 +3448,11 @@ def Link.sig (L : Link) (R : InputRead) : LSig where
         | _ => none
       | _ => none
     | _ => none
+  invFn c := if !L.quots.isNone then none else match lookup_ctor R.ctors c with
+    | .Ok (.Constructor _ s _) => match lookup_sort R.sorts s with
+      | .Ok (.Sort _ _ (some inv) _) => some inv
+      | _ => none
+    | _ => none
   apps g := if L.na.contains g then none else
     (L.appTy R g).bind fun T => (funKinds L.τ (L.ds R) L.fg (L.cg R) (L.resData R) T).map fun (ks, k) =>
       (ks, ((L.resCode g).map LK.code).getD k)
