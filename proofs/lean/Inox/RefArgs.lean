@@ -82,9 +82,9 @@ theorem length_erase_all : ∀ ts : List Ty, (erase_all ts).length = ts.length
 theorem RefArg.move {S : Sig} {N : Names} {Te : Nat → Ty → Prop} {D : Id → List Ty → List Ty → Kind → Prop} {ek : Nat → Kind}
     {fa : Id → List Ty → Option (List Kind × Kind)} {ta : Id → List Ty → Bool} {qt : Nat → Bool}
     {fu : Id → List Nat → Option (List Kind × Kind)} {fl tot : Id → List Nat → Bool} {fe : Nat → Bool} {un : Id → List Nat → Option (List Kind × Kind)}
-    {lt : (Nat → Ty → Prop) → List Ty → List Kind → Prop} {et : (Nat → Ty) → Prop}
-    (hX : S.Extends ek fa ta qt fu fl tot fe un lt et) {Γ : List (Id × Kind)} {t t' : Ty} {k : Kind}
-    (h : RefArg S N Te D Γ t t' k) : RefArg (S.withElems ek fa ta qt fu fl tot fe un lt et) N Te D Γ t t' k := by
+    {lt : (Nat → Ty → Prop) → List Ty → List Kind → Prop} {et : (Nat → Ty) → Prop} {ky : (Nat → Ty → Prop) → Kind → Ty → Prop}
+    (hX : S.Extends ek fa ta qt fu fl tot fe un lt et ky) {Γ : List (Id × Kind)} {t t' : Ty} {k : Kind}
+    (h : RefArg S N Te D Γ t t' k) : RefArg (S.withElems ek fa ta qt fu fl tot fe un lt et ky) N Te D Γ t t' k := by
   induction h with
   | base he h => exact .base he (h.move hX)
   | refine _ hp ih => exact .refine ih hp
@@ -92,7 +92,7 @@ theorem RefArg.move {S : Sig} {N : Names} {Te : Nat → Ty → Prop} {D : Id →
   | tupleCons _ _ ih ihr => exact .tupleCons ih ihr
   | bag _ hk hT ih => exact .bag ih (hX.bag _ _ hk) hT
   | set _ hk hn ih => exact .set ih (hk.move hX) hn
-  | map _ _ hk hn hm hkk ih ih' => exact .map ih ih' (hk.move hX) hn hm hkk
+  | map _ _ hk hn hm hkk ih ih' => exact .map ih ih' (hk.move hX) hn hm (hX.keys _ _ _ hkk)
   | sigmaLast _ ih => exact .sigmaLast ih
   | sigmaCons _ _ ih ihr => exact .sigmaCons ih ihr
   | inst h he => exact .inst h he
@@ -311,7 +311,7 @@ theorem refArg_below (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
   | @map Γ A A' B B' kk kv h h' hk hn hm hkk ih ih' =>
     exact all ((map_below hB.toBaseCore (of ih) (of ih') hk (by rw [r0, r0]; exact ⟨h.erased, hn⟩)
       (by rw [r0, r0]; exact ⟨h'.erased, hm⟩)
-      (by have := hB.keyAt _ _ _ _ hkk _ _ hT; rwa [r0, erase_erase] at this; rwa [r0])).mono (Nat.le_succ n))
+      (by have := hB.keyAt _ _ _ _ hkk _ _ hT; simp only [r0, erase_erase] at this ⊢; exact this)).mono (Nat.le_succ n))
   | @sigmaLast Γ U U' k h ih =>
     intro vars vars' hΓ
     have a := ih vars vars' hΓ

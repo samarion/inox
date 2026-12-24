@@ -68,6 +68,7 @@ theorem fnsForward_of_fit (hO : O.Sound) (hTW : O.Answered) (hok : C.Ok)
     fun gt w T k hm he hgt hck => ?_
   have hd : declared_type R0.sorts T = true := List.all_eq_true.1 hfd _ hm
   refine ann_of_checks (annHooks_declared hel hgen hW (plainCheck_ctor hpl)
+    (fun k hk => keyTy_sigOf_at (keyOk_declared har k hk))
     (closureHook_of_fit hel hFA hO hgt har hgen hW
       (fun c s fl hm => ⟨(plainCheck_mem hpl c s fl hm).1, declared_noBagPs hW fl (plainCheck_mem hpl c s fl hm).2⟩)
       ((instances_declared hUD (declCheck_funs hdc) hgt).mono fun u h =>

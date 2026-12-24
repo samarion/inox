@@ -258,7 +258,7 @@ theorem refTy_at (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF : ∀
         exact ⟨w, f', q, hr, hc, .free (htd htf)⟩
       · obtain ⟨w, f', q, hr, hc, hs⟩ := adS f hf
         exact ⟨w, f', q, hr, hc, (hs hd).tidy T ee⟩
-  exact refTy_encAt hB hR1 hk.keeps hSo hFn ht0 (ftOf_same hs) hs hap
+  exact refTy_encAt hB hR1 hk.keeps hSo hFn ht0 (ftOf_same hs) hs hap (fun _ _ h => keyC_sound h)
     (fun _ t k ht => ⟨ht.1, fun _ => (pos t k ht.2 ht.1).1.toPair, (pos t k ht.2 ht.1).1.below hT1⟩) hpred
     (fun Γ ts ts' u ks k hc => hfnE Γ _ _ (.TupleType ts') _ _ u ks k _ _ hc (by simp only [erase])
       (by simp only [erase]) (by simp only [erase]) (teleQ_tuple hO1 hT1 ts) (teleQ_tuple hO1 hT1 ts')

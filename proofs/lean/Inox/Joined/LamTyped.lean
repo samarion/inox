@@ -203,8 +203,8 @@ theorem typed_lam {O : Oracle} (hO : O.Sound) {P : Program} [KeepsAdmitted O P] 
   refine typed_lam_of hO hTW h hN
     (tcvTys_all.mpr fun T hT => by rcases hprim T hT with rfl | rfl <;> simp [tcvTyC]) hE1
     (by rcases hU' with rfl | rfl <;> rfl)
-    (congTys_iff.2 fun T hT => by rcases hprim T hT with rfl | rfl <;> simp [congTy, foTy])
-    (by rcases hU' with rfl | rfl <;> simp [congTy, foTy])
+    (congTys_iff.2 fun T hT => by rcases hprim T hT with rfl | rfl <;> simp [congTy, foTy, foKeys, keyCTy])
+    (by rcases hU' with rfl | rfl <;> simp [congTy, foTy, foKeys, keyCTy])
     (.inr (by rcases hU' with rfl | rfl <;> simp [totalTy, noFun, flatTy, argTyOk0])) (fun qa hqa vs hvs => ?_) E
   have hks := hasL_of_types hTs (ofTys_of_tcvl hprim hvs)
   obtain ⟨bs, hbs, hE'⟩ := envK_bind_all (params := param_ids ps) hks hps
@@ -318,8 +318,9 @@ theorem rich_fo {O : Oracle} {P : Program} {GT : List (Callee × List Ty × List
   | nil => cases h; exact .nil
   | cons T Ts ih =>
     cases h with
-    | cons h hs => exact .cons (hA.fo _ _ (foArg_fo (hTs _ (.head _))) (foArg_keys (hTs _ (.head _))) h)
-      (ih hs fun T hT => hTs T (.tail _ hT))
+    | cons h hs =>
+      exact .cons (hA.fo _ _ (foArg_fo (hTs _ (.head _))) (foArg_keys (hTs _ (.head _))) h)
+        (ih hs fun T hT => hTs T (.tail _ hT))
 
 section
 variable {O : Oracle} (hO : O.Sound) (hRsp : O.Respects) {P : Program} [KeepsAdmitted O P] (hTW : O.TypingWF P)
