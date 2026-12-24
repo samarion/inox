@@ -270,23 +270,29 @@ def fnVarQ (R : InputRead) (L : Link) (p : Id × Ty) : Bool :=
   isFunArrow p.2 && (L.fk R p.2).isNone &&
     ((L.ψ.lookup p.1).isSome || (fnTyGraph (L.cg R) p.2).isNone)
 
-/-- The lambdas that the link names by codes are variables of the query, capture no variables, have no
-other names and are lambdas of the input that the query may name by codes (`InputRead.codes`), with
-dispatchers of the variables or that the certificate states, whose function values have their types.
-The link names no lambdas by closures or lifted functions. -/
+/-- The lambdas that the link names by codes are variables of the query, capture no variables and are
+lambdas of the input that the query may name by codes (`InputRead.codes`), with dispatchers of the
+variables or that the certificate states, whose function values have their types. Their other names
+(`Link.lr`) are such lambdas up to the names of the variables that they bind (`lrCheck`). The link
+names no lambdas by closures or lifted functions. -/
 def lamsClosed [ByResults] (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
   L.lc.all (fun p => lcCheck R r L p && ((L.la.lookup p.1).getD []).isEmpty &&
     (coreVars r).any (·.1 == p.1) && R.codes (.Lambda p.2.1 p.2.2.1) && L.clTyped R p.2.2.2 &&
     (L.ψ.map Prod.snd ++ L.wa.map Prod.fst).contains p.2.2.2) &&
-  L.lr.isEmpty && L.lm.isEmpty && L.lf.isEmpty
+  L.lr.all (fun p => lrCheck R L p && R.codes (.Lambda p.2.1 p.2.2) && (L.lc.lookup p.1).isSome) &&
+  L.lm.isEmpty && L.lf.isEmpty
 
 theorem lamsClosed_spec [ByResults] {R : InputRead} {r : TermSteps} {L : Link} (h : lamsClosed R r L = true) :
     (∀ p ∈ L.lc, lcCheck R r L p = true ∧ (L.la.lookup p.1).getD [] = [] ∧
       p.1 ∈ (coreVars r).map Prod.fst ∧ R.codes (.Lambda p.2.1 p.2.2.1) = true ∧
       L.clTyped R p.2.2.2 = true ∧ p.2.2.2 ∈ L.ψ.map Prod.snd ++ L.wa.map Prod.fst) ∧
-    L.lr = [] ∧ L.lm = [] ∧ L.lf = [] := by
+    (∀ p ∈ L.lr, lrCheck R L p = true ∧ R.codes (.Lambda p.2.1 p.2.2) = true ∧
+      (L.lc.lookup p.1).isSome = true) ∧ L.lm = [] ∧ L.lf = [] := by
   simp only [lamsClosed, Bool.and_eq_true, List.all_eq_true, List.isEmpty_iff] at h
-  refine ⟨fun p hp => ?_, h.1.1.2, h.1.2, h.2⟩
+  refine ⟨fun p hp => ?_, fun p hp => ?_, h.1.2, h.2⟩
+  swap
+  · obtain ⟨⟨h1, h2⟩, h3⟩ := h.1.1.2 p hp
+    exact ⟨h1, h2, h3⟩
   obtain ⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩ := h.1.1.1 p hp
   obtain ⟨q, hq, he⟩ := List.any_eq_true.mp h3
   exact ⟨h1, h2, List.mem_map.mpr ⟨q, hq, beq_iff_eq.mp he⟩, h4, h5, List.contains_iff_mem.mp h6⟩

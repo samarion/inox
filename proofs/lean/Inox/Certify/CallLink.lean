@@ -118,6 +118,7 @@ theorem lowInst_bag {B : Ty} {xs : List BagEntry} (h : LowInst O R L es F (.BagV
     unfold VK at hv
     obtain ⟨h1, rfl⟩ := hv
     simp at h1
+  | char | sbv => simp [VK] at hv
   | tuple => cases u <;> simp [VK] at hv
   | mset => cases u <;> simp [VK] at hv
   | mmap => cases u <;> simp [VK] at hv
