@@ -198,3 +198,12 @@ Bit-vector keys of 32 and 64 bits are finite, so Stainless's `Int`- and `Long`-k
 refused next to bags, in normal forms and next to quotients until these layers compare maps over
 finite keys key by key. Their maps over integer, real, string and type-parameter keys are not
 affected.
+
+In normal forms the check is syntactic, since `foTy` doesn't see the constructors: a map is of a
+first-order type (`foTy`, `Inox/Joined/LamTR.lean`), or of a first-order kind of the Lowered
+layer (`foK`, `elK`, `clK`, `eqLK`, `eqLKt`, `Inox/Lowered/Kinds.lean`), only where its key type
+is `countless` (`Inox/KeysInf.lean`): integers, reals, strings, type parameters, and tuples, sets
+and maps with a part of such a type, which `count_upto` doesn't count. So these layers also refuse
+maps over infinite datatypes such as lists, whose keys `keysInf` counts as infinite. Lifting this
+needs `keysInf` of the program in place of `countless`, which needs the constructors where `foTy`
+is checked.
