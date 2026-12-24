@@ -21,6 +21,8 @@ program too (`guard_true`). That move doesn't depend on the interpretations: the
 interpretations (`eval_interps_iff_nil`), whose tables have no instance of an uninterpreted function, in an
 environment of values that carry no environment (`tcva_plain`), so that `InterpsAgree` holds there with no hypothesis.
 The calls of the interpretations agree with themselves with any answers in the same way (`interps_self_step`).
+By induction on the fuel, over all answers at once, the guarded interpretations agree with the interpretations in both
+directions (`interpsAgree_guardInterps`).
 -/
 
 namespace Inox.BagInput
@@ -154,7 +156,7 @@ interpretations**: `eval_interps_iff_in` with no hypothesis on the interpretatio
 of values (`Rooted` in the empty one), without type parameters. -/
 theorem eval_interps_iff_nil {A : Ask} [EvalAdmits A P0] [DataFree A] {O O' : Oracle} {P P' : Program}
     [CollsIn A O P0 P] {Q : Expr → Prop} (hO : O.SoundRest)
-    (hO' : O'.SoundRest) (hP : AlikeBut P0 P) (hP' : AlikeBut P0 P') (hS : ScalarStepIn A P0 P O)
+    (hO' : O'.SoundRest) (hP : AlikeBut P0 P) (hP' : AlikeBut P0 P')
     (hops : OpsAgree A P0 Q O P O' P') (hops' : OpsAgree A P0 Q O' P' O P)
     (hQ : AsmsIn A P0 Q) {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P0 GT)
     {Γ : List (Id × Ty)} {e : Expr} {T : Ty} {vs : List Binding}
@@ -162,7 +164,7 @@ theorem eval_interps_iff_nil {A : Ask} [EvalAdmits A P0] [DataFree A] {O O' : Or
     (hE : CtxVA A P0 Γ vs) (hB : CtxBound Γ vs e)
     (he : AsmsOk Q e) (r : Result Value) (hr : r ≠ .OutOfFuel) :
     (∃ n, eval O P true n (.Env [] vs) e = r) ↔ ∃ n, eval O' P' true n (.Env [] vs) e = r :=
-  eval_interps_iff_in hO hO' hP hP' hS (fun n => interpsTypedAt_of_nil hnil _ O P n) hops hops'
+  eval_interps_iff_in hO hO' hP hP' (fun n => interpsTypedAt_of_nil hnil _ O P n) hops hops'
     (interpsAgree_of_nil hnil _ O P O' P') (interpsAgree_of_nil hnil _ O' P' O P) hQ hGT hok
     hL rooted_self hE hB tyAgree_nil he r hr
 
@@ -465,7 +467,6 @@ theorem guard_true (hO : O.Sound) (hTW : O.Answered) {T B : Ty} {y : Id} {p c : 
     (hxs : TCVLA (.admitted O R.program) R.program (erase_all (paramTys T)) xs) (hlq : qs.length = xs.length)
     (hc : ∃ m, eval (O.withAnswers O.answer) R.program true m (.Env [] (bindsOf qs xs)) c = .Ok v)
     (hnil : pIs P0 = []) (hP : AlikeBut P0 R.program) (hP' : AlikeBut P0 P')
-    (hS : ScalarStepIn A P0 R.program (O.withAnswers O.answer))
     (hops : OpsAgree A P0 Q (O.withAnswers O.answer) R.program (O.withAnswers qa') P')
     (hops' : OpsAgree A P0 Q (O.withAnswers qa') P' (O.withAnswers O.answer) R.program)
     (hQ : AsmsIn A P0 Q) {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P0 GT) {Γ : List (Id × Ty)}
@@ -495,7 +496,7 @@ theorem guard_true (hO : O.Sound) (hTW : O.Answered) {T B : Ty} {y : Id} {p c : 
   have hL : LamsAt A P0 GT [] [] [] (.Binding y v :: bindsOf (refParams T) xs) Γ p := lamsAt_of_noLam hlam
   -- a Boolean
   have hwt : TCVA A P0 (erase U) w :=
-    typedBy_in (O' := O.withAnswers O.answer) (P' := R.program) hO1 hP hS
+    typedBy_in (O' := O.withAnswers O.answer) (P' := R.program) hO1 hP
       (fun n => interpsTypedAt_of_nil hnil _ _ _ n) fuel GT hGT [] Γ p U [] _ [] _ hok hL rooted_self hE hB
       tyAgree_nil w hw' (evIs_of_eval hO hw' (by simp))
   rw [hU] at hwt
@@ -503,7 +504,7 @@ theorem guard_true (hO : O.Sound) (hTW : O.Answered) {T B : Ty} {y : Id} {p c : 
   have hb : b = true := by simpa [value_holds] using hwv
   subst hb
   -- in the other program
-  exact (eval_interps_iff_nil hnil hO1 hO2 hP hP' hS hops hops' hQ hGT hok hL hE hB he _ (by simp)).1
+  exact (eval_interps_iff_nil hnil hO1 hO2 hP hP' hops hops' hQ hGT hok hL hE hB he _ (by simp)).1
     ⟨fuel, hw'⟩
 
 end
@@ -599,6 +600,9 @@ def BodiesTyped (A : Ask) (R : InputRead) : Prop :=
 
 theorem pIs_standIn_nil (R0 : InputRead) : pIs (standInProgram { R0 with interps := [] }) = [] := rfl
 
+theorem alikeBut_standIn (R0 : InputRead) (is is' : List Interpretation) :
+    AlikeBut (standInProgram { R0 with interps := is }) ({ R0 with interps := is' } : InputRead).program := rfl
+
 theorem alikeBut_standIn_nil (R0 : InputRead) (is : List Interpretation) :
     AlikeBut (standInProgram { R0 with interps := [] }) ({ R0 with interps := is } : InputRead).program := rfl
 
@@ -625,8 +629,6 @@ theorem guardInterps_fwd [EvalAdmits A (standInProgram { R0 with interps := [] }
     (hIT : InterpsTypedAt A (standInProgram { R0 with interps := is }) (O.withAnswers qa)
       ({ R0 with interps := is } : InputRead).program n)
     (hG : GuardsAgree O F C R0 Re is)
-    (hS0 : ScalarStepIn A (standInProgram { R0 with interps := [] }) ({ R0 with interps := is } : InputRead).program
-      (O.withAnswers O.answer))
     (hops0 : OpsAgree A (standInProgram { R0 with interps := [] }) Q (O.withAnswers O.answer)
       ({ R0 with interps := is } : InputRead).program (O.withAnswers qa')
       ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program)
@@ -707,7 +709,7 @@ theorem guardInterps_fwd [EvalAdmits A (standInProgram { R0 with interps := [] }
     (resGuard R0 f)
   rw [hrp]
   obtain ⟨m, hm⟩ := guard_true (Q := Q) hO hTW hTa hres hRR hxP hlx hsE.exists (pIs_standIn_nil R0)
-    (alikeBut_standIn_nil R0 is) (alikeBut_standIn_nil R0 _) hS0 hops0 hops0' hQ0 hGTg htg rfl hlam hE0 hB0 (hasm Q)
+    (alikeBut_standIn_nil R0 is) (alikeBut_standIn_nil R0 _) hops0 hops0' hQ0 hGTg htg rfl hlam hE0 hB0 (hasm Q)
   exact evIs_of_eval hO hm (by simp)
 
 
@@ -729,8 +731,6 @@ theorem guardInterps_back [EvalAdmits A (standInProgram { R0 with interps := [] 
     (hIT : ∀ m, InterpsTypedAt A (standInProgram { R0 with interps := is }) (O.withAnswers qa)
       ({ R0 with interps := is } : InputRead).program m)
     (hG : GuardsAgree O F C R0 Re is)
-    (hS0 : ScalarStepIn A (standInProgram { R0 with interps := [] }) ({ R0 with interps := is } : InputRead).program
-      (O.withAnswers O.answer))
     (hops0 : OpsAgree A (standInProgram { R0 with interps := [] }) Q (O.withAnswers O.answer)
       ({ R0 with interps := is } : InputRead).program (O.withAnswers qa')
       ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program)
@@ -818,7 +818,7 @@ theorem guardInterps_back [EvalAdmits A (standInProgram { R0 with interps := [] 
       (resGuard R0 f)
     rw [hrp]
     obtain ⟨m, hm⟩ := guard_true (Q := Q) hO hTW hTa hres hRR hxP hlx hsE.exists (pIs_standIn_nil R0)
-      (alikeBut_standIn_nil R0 is) (alikeBut_standIn_nil R0 _) hS0 hops0 hops0' hQ0 hGTg htg rfl hlam hE0 hB0 (hasm Q)
+      (alikeBut_standIn_nil R0 is) (alikeBut_standIn_nil R0 _) hops0 hops0' hQ0 hGTg htg rfl hlam hE0 hB0 (hasm Q)
     exact evIs_of_eval hO hm (by simp)
   · intro v a b hab
     rw [← Inox.QEquiv.eval_with_eq]
@@ -844,6 +844,94 @@ theorem interps_self_step {P₀ : Program} {O₁ O₂ : Oracle} {n : Int} {R : I
   have hl₂ : lookup_interpretation (pIs R.program) f (erase_all (O₂.resolve_all tenv tps0)) =
       .Ok (.Interpretation f tps ps pts r c) := by rw [← hr, ht]; exact hl
   exact callInterp_agree_body hE hl₁ hl₂ hGT' hlen hok hLo hx (hQb _ _ _ _ _ _ hm) hne
+
+
+/-! ### The induction on the fuel -/
+
+/-- **The calls of the guarded interpretations agree with those of the interpretations**, at every fuel up to `k`,
+in both directions and with any answers, and so do the calls of the interpretations with themselves: by induction on
+the fuel, from the agreement of evaluation below it (`evAgree_upTo`) and the steps `guardInterps_fwd`,
+`guardInterps_back` and `interps_self_step`. -/
+theorem guardInterps_agree_k [EvalAdmits A (standInProgram { R0 with interps := is })] [EvalAdmits A (standInProgram { R0 with interps := [] })] [DataFree A]
+    [CollsIn A (O.withAnswers O.answer) (standInProgram { R0 with interps := [] }) ({ R0 with interps := is } : InputRead).program]
+    (hO : O.Sound) (hTW : O.Answered) (hB : BodiesTyped A { R0 with interps := is })
+    (hQb : ∀ f tps ps pts r body, Interpretation.Interpretation f tps ps pts r body ∈ is → AsmsOk Q body)
+    (hIT : ∀ qa n, InterpsTypedAt A (standInProgram { R0 with interps := is }) (O.withAnswers qa) ({ R0 with interps := is } : InputRead).program n)
+    (hG : GuardsAgree O F C R0 Re is)
+    (hops0 : ∀ qa', OpsAgree A (standInProgram { R0 with interps := [] }) Q (O.withAnswers O.answer) ({ R0 with interps := is } : InputRead).program (O.withAnswers qa') ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program)
+    (hops0' : ∀ qa', OpsAgree A (standInProgram { R0 with interps := [] }) Q (O.withAnswers qa') ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program (O.withAnswers O.answer) ({ R0 with interps := is } : InputRead).program)
+    (hQ0 : AsmsIn A (standInProgram { R0 with interps := [] }) Q)
+    (hA : ∀ T v, plainTy F T = true → A T v → Ask.admitted O ({ R0 with interps := is } : InputRead).program T v)
+    (hF : ∀ s, F s = true → Joined.sortEq R0.sorts s = false)
+    (hC : ∀ s tps c Fs, F s = true → plainTys F tps = true → ctorTys R0.ctors R0.sorts s tps c = some Fs →
+      plainTys F (erase_all Fs) = true)
+    (hopsF : ∀ qa qa', OpsAgree A (standInProgram { R0 with interps := is }) Q (O.withAnswers qa) ({ R0 with interps := is } : InputRead).program (O.withAnswers qa') ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program)
+    (hopsB : ∀ qa qa', OpsAgree A (standInProgram { R0 with interps := is }) Q (O.withAnswers qa') ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program (O.withAnswers qa) ({ R0 with interps := is } : InputRead).program)
+    (hopsS : ∀ qa qa', OpsAgree A (standInProgram { R0 with interps := is }) Q (O.withAnswers qa) ({ R0 with interps := is } : InputRead).program (O.withAnswers qa') ({ R0 with interps := is } : InputRead).program)
+    (hQ : AsmsIn A (standInProgram { R0 with interps := is }) Q)
+    (hTF : ∀ qa qa', TypedBy A (standInProgram { R0 with interps := is }) (O.withAnswers qa) ({ R0 with interps := is } : InputRead).program (O.withAnswers qa') ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program)
+    (hTB : ∀ qa qa', TypedBy A (standInProgram { R0 with interps := is }) (O.withAnswers qa') ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program (O.withAnswers qa) ({ R0 with interps := is } : InputRead).program)
+    (hTS : ∀ qa qa', TypedBy A (standInProgram { R0 with interps := is }) (O.withAnswers qa) ({ R0 with interps := is } : InputRead).program (O.withAnswers qa') ({ R0 with interps := is } : InputRead).program) :
+    ∀ (k : Nat) (n : Int), n.toNat ≤ k → ∀ qa qa',
+      InterpsAgreeAt A (standInProgram { R0 with interps := is }) (O.withAnswers qa) ({ R0 with interps := is } : InputRead).program (O.withAnswers qa') ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program n ∧
+      InterpsAgreeAt A (standInProgram { R0 with interps := is }) (O.withAnswers qa') ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program (O.withAnswers qa) ({ R0 with interps := is } : InputRead).program n ∧
+      InterpsAgreeAt A (standInProgram { R0 with interps := is }) (O.withAnswers qa) ({ R0 with interps := is } : InputRead).program (O.withAnswers qa') ({ R0 with interps := is } : InputRead).program n := by
+  intro k
+  induction k with
+  | zero =>
+    intro n hn qa qa'
+    exact ⟨guardInterps_fwd hO hTW (fun h => absurd h (by omega)) (fun h => absurd h (by omega)) hB hQb (hIT qa n) hG
+        (hops0 qa') (hops0' qa') hQ0 hA hF hC,
+      guardInterps_back hO hTW (fun h => absurd h (by omega)) (fun h => absurd h (by omega)) hB hQb (hIT qa) hG
+        (hops0 qa') (hops0' qa') hQ0 hA hF hC,
+      interps_self_step (fun h => absurd h (by omega)) hB hQb rfl rfl⟩
+  | succ k ih =>
+    intro n hn qa qa'
+    have hs := fun q => Oracle.soundRest_withAnswers hO.toSoundRest q
+    have evF : ∀ q q', 0 < n → EvAgree A (standInProgram { R0 with interps := is }) Q (O.withAnswers q) ({ R0 with interps := is } : InputRead).program (O.withAnswers q') ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program (n - 1) :=
+      fun q q' _ => evAgree_upTo (hs q) (alikeBut_standIn _ _ _) (alikeBut_standIn _ _ _) (hopsF q q') hQ (hTF q q') (n - 1)
+        fun m hm => (ih m (by omega) q q').1
+    have evB : ∀ q q', 0 < n → EvAgree A (standInProgram { R0 with interps := is }) Q (O.withAnswers q') ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program (O.withAnswers q) ({ R0 with interps := is } : InputRead).program (n - 1) :=
+      fun q q' _ => evAgree_upTo (hs q') (alikeBut_standIn _ _ _) (alikeBut_standIn _ _ _) (hopsB q q') hQ (hTB q q') (n - 1)
+        fun m hm => (ih m (by omega) q q').2.1
+    have evS : ∀ q q', 0 < n → EvAgree A (standInProgram { R0 with interps := is }) Q (O.withAnswers q) ({ R0 with interps := is } : InputRead).program (O.withAnswers q') ({ R0 with interps := is } : InputRead).program (n - 1) :=
+      fun q q' _ => evAgree_upTo (hs q) (alikeBut_standIn _ _ _) (alikeBut_standIn _ _ _) (hopsS q q') hQ (hTS q q') (n - 1)
+        fun m hm => (ih m (by omega) q q').2.2
+    exact ⟨guardInterps_fwd hO hTW (evF qa qa') (evS qa O.answer) hB hQb (hIT qa n) hG (hops0 qa') (hops0' qa') hQ0
+        hA hF hC,
+      guardInterps_back hO hTW (evB qa qa') (evB O.answer qa') hB hQb (hIT qa) hG (hops0 qa') (hops0' qa') hQ0
+        hA hF hC,
+      interps_self_step (evS qa qa') hB hQb rfl rfl⟩
+
+
+/-- **The guarded interpretations agree with the interpretations**, in both directions and with any answers, at the
+values of `TCVA A` in the program of the stand-ins: `InterpsAgree` of `guardInterps_agree_k` at every fuel. These are
+the hypotheses `hI` and `hI'` of `ftruth_interps_iff` for the guarded interpretations. -/
+theorem interpsAgree_guardInterps [EvalAdmits A (standInProgram { R0 with interps := is })] [EvalAdmits A (standInProgram { R0 with interps := [] })] [DataFree A]
+    [CollsIn A (O.withAnswers O.answer) (standInProgram { R0 with interps := [] }) ({ R0 with interps := is } : InputRead).program]
+    (hO : O.Sound) (hTW : O.Answered) (hB : BodiesTyped A { R0 with interps := is })
+    (hQb : ∀ f tps ps pts r body, Interpretation.Interpretation f tps ps pts r body ∈ is → AsmsOk Q body)
+    (hIT : ∀ qa n, InterpsTypedAt A (standInProgram { R0 with interps := is }) (O.withAnswers qa) ({ R0 with interps := is } : InputRead).program n)
+    (hG : GuardsAgree O F C R0 Re is)
+    (hops0 : ∀ qa', OpsAgree A (standInProgram { R0 with interps := [] }) Q (O.withAnswers O.answer) ({ R0 with interps := is } : InputRead).program (O.withAnswers qa') ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program)
+    (hops0' : ∀ qa', OpsAgree A (standInProgram { R0 with interps := [] }) Q (O.withAnswers qa') ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program (O.withAnswers O.answer) ({ R0 with interps := is } : InputRead).program)
+    (hQ0 : AsmsIn A (standInProgram { R0 with interps := [] }) Q)
+    (hA : ∀ T v, plainTy F T = true → A T v → Ask.admitted O ({ R0 with interps := is } : InputRead).program T v)
+    (hF : ∀ s, F s = true → Joined.sortEq R0.sorts s = false)
+    (hC : ∀ s tps c Fs, F s = true → plainTys F tps = true → ctorTys R0.ctors R0.sorts s tps c = some Fs →
+      plainTys F (erase_all Fs) = true)
+    (hopsF : ∀ qa qa', OpsAgree A (standInProgram { R0 with interps := is }) Q (O.withAnswers qa) ({ R0 with interps := is } : InputRead).program (O.withAnswers qa') ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program)
+    (hopsB : ∀ qa qa', OpsAgree A (standInProgram { R0 with interps := is }) Q (O.withAnswers qa') ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program (O.withAnswers qa) ({ R0 with interps := is } : InputRead).program)
+    (hopsS : ∀ qa qa', OpsAgree A (standInProgram { R0 with interps := is }) Q (O.withAnswers qa) ({ R0 with interps := is } : InputRead).program (O.withAnswers qa') ({ R0 with interps := is } : InputRead).program)
+    (hQ : AsmsIn A (standInProgram { R0 with interps := is }) Q)
+    (hTF : ∀ qa qa', TypedBy A (standInProgram { R0 with interps := is }) (O.withAnswers qa) ({ R0 with interps := is } : InputRead).program (O.withAnswers qa') ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program)
+    (hTB : ∀ qa qa', TypedBy A (standInProgram { R0 with interps := is }) (O.withAnswers qa') ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program (O.withAnswers qa) ({ R0 with interps := is } : InputRead).program)
+    (hTS : ∀ qa qa', TypedBy A (standInProgram { R0 with interps := is }) (O.withAnswers qa) ({ R0 with interps := is } : InputRead).program (O.withAnswers qa') ({ R0 with interps := is } : InputRead).program) : ∀ qa qa',
+      InterpsAgree A (standInProgram { R0 with interps := is }) (O.withAnswers qa) ({ R0 with interps := is } : InputRead).program (O.withAnswers qa') ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program ∧
+      InterpsAgree A (standInProgram { R0 with interps := is }) (O.withAnswers qa') ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program (O.withAnswers qa) ({ R0 with interps := is } : InputRead).program := by
+  have h := guardInterps_agree_k hO hTW hB hQb hIT hG hops0 hops0' hQ0 hA hF hC hopsF hopsB hopsS hQ hTF hTB hTS
+  exact fun qa qa' => ⟨interpsAgree_of_at fun n => (h _ n le_rfl qa qa').1,
+    interpsAgree_of_at fun n => (h _ n le_rfl qa qa').2.1⟩
 
 end
 
