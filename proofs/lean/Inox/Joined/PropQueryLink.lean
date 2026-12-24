@@ -3,6 +3,7 @@ module
 
 public import Inox.Joined.PolLink
 public import Inox.Lowered.Eval
+public import Inox.Lowered.Lower
 public import Inox.Lowered.Values
 public import Inox.Typing
 import all Inox.FEval
@@ -49,7 +50,8 @@ def predCallLow (S : LSig) (prs : List (Id × Id × List LK)) (γ : QCtx) (e e' 
 /-- The lowering of the propositions of the input with the leaves `leaf`, the conditions `Gq` and
 the calls of `predCallLow`, in the contexts that `Inv` relates environments by. -/
 def qLow (S : LSig) (prs : List (Id × Id × List LK)) (leaf : QCtx → Bool → Expr → Expr → Bool)
-    (Gq : QCtx → Expr → Bool) (Inv : QCtx → Env → Env → Prop) : PolLow QCtx where
+    (Gq : QCtx → Expr → Bool) (Inv : QCtx → Env → Env → Prop)
+    (U : QCtx → Expr → Option (QCtx × Expr) := fun _ _ => none) : PolLow QCtx where
   Inv := Inv
   L := leaf
   Lc := fun γ _ => predCallLow S prs γ
@@ -57,39 +59,56 @@ def qLow (S : LSig) (prs : List (Id × Id × List LK)) (leaf : QCtx → Bool →
   extI := fun _ _ _ => none
   extQ := fun _ _ _ => none
   extB := fun _ _ _ _ _ => none
+  U := U
 
 /-- `qLow` with no relation of environments, for the checks. -/
 abbrev qLowB (S : LSig) (prs : List (Id × Id × List LK)) (leaf : QCtx → Bool → Expr → Expr → Bool)
-    (Gq : QCtx → Expr → Bool) : PolLow QCtx :=
-  qLow S prs leaf Gq fun _ _ _ => True
+    (Gq : QCtx → Expr → Bool) (U : QCtx → Expr → Option (QCtx × Expr) := fun _ _ => none) :
+    PolLow QCtx :=
+  qLow S prs leaf Gq (fun _ _ _ => True) U
 
-/-- The lowering doesn't read the relation of environments. -/
-theorem low_inv_eq {C : Type} (K : PolLow C) (I : C → Env → Env → Prop) :
-    ∀ n γ b e e', ({ K with Inv := I } : PolLow C).low n γ b e e' = K.low n γ b e e' := by
+/-- The lowerings of propositions and of bodies don't read the relation of environments. -/
+theorem low_blow_inv_eq {C : Type} (K : PolLow C) (I : C → Env → Env → Prop) :
+    ∀ n, (∀ γ b e e', ({ K with Inv := I } : PolLow C).low n γ b e e' = K.low n γ b e e') ∧
+      (∀ γ b e e', ({ K with Inv := I } : PolLow C).blow n γ b e e' = K.blow n γ b e e') := by
   intro n
   induction n with
-  | zero => intro γ b e e'; simp only [PolLow.low.eq_1]
+  | zero =>
+    exact ⟨fun γ b e e' => by simp only [PolLow.low.eq_1],
+      fun γ b e e' => by simp only [PolLow.blow.eq_1]⟩
   | succ n ih =>
     have hl : ∀ γ b es es', ({ K with Inv := I } : PolLow C).lows n γ b es es' = K.lows n γ b es es' := by
       intro γ b es
       induction es with
       | nil => intro es'; cases es' <;> simp only [PolLow.lows]
-      | cons e es ihs => intro es'; cases es' <;> simp only [PolLow.lows, ih, ihs]
-    intro γ b e e'
-    rw [PolLow.low.eq_def, PolLow.low.eq_def]
-    simp only [ih, hl]
+      | cons e es ihs => intro es'; cases es' <;> simp only [PolLow.lows, ih.1, ihs]
+    refine ⟨fun γ b e e' => ?_, fun γ b e e' => ?_⟩
+    · rw [PolLow.low.eq_def, PolLow.low.eq_def]
+      simp only [ih.1, ih.2, hl]
+    · rw [PolLow.blow.eq_def, PolLow.blow.eq_def]
+      simp only [ih.1, ih.2]
+
+/-- The lowering doesn't read the relation of environments. -/
+theorem low_inv_eq {C : Type} (K : PolLow C) (I : C → Env → Env → Prop) :
+    ∀ n γ b e e', ({ K with Inv := I } : PolLow C).low n γ b e e' = K.low n γ b e e' :=
+  fun n => (low_blow_inv_eq K I n).1
+
+/-- The lowering of bodies doesn't read the relation of environments. -/
+theorem blow_inv_eq {C : Type} (K : PolLow C) (I : C → Env → Env → Prop) :
+    ∀ n γ b e e', ({ K with Inv := I } : PolLow C).blow n γ b e e' = K.blow n γ b e e' :=
+  fun n => (low_blow_inv_eq K I n).2
 
 /-- The predicate `p.1` of the input is linked to the predicate `p.2.1` of the query, of no type
 parameters, of distinct parameters and of as many parameters as kinds `p.2.2` as it: the body of
-the input is a proposition under assumptions (`pchain`), and is lowered by `K`, at both
-polarities, to that of the query, in the context of the parameters. -/
+the input is lowered by `K` as a body (`blow`: a proposition under assumptions, a conditional, a
+call...), at both polarities, to that of the query, in the context of the parameters. -/
 def predPairOk (K : PolLow QCtx) (Ps Pqs : List FunDef) (p : Id × Id × List LK) : Bool :=
   match lookup_fun Ps p.1, lookup_fun Pqs p.2.1 with
   | .Ok (.FunDef f0 _ ps _ _ b), .Ok (.FunDef g0 tp' ps' _ _ b') =>
     f0 == p.1 && g0 == p.2.1 && tp'.isEmpty && decide ps'.Nodup && ps.length == p.2.2.length &&
-      ps'.length == p.2.2.length && pchain b &&
-      K.low 1000 (false, paramsCtx ps ps' p.2.2) true b b' &&
-      K.low 1000 (false, paramsCtx ps ps' p.2.2) false b b'
+      ps'.length == p.2.2.length &&
+      K.blow 1001 (false, paramsCtx ps ps' p.2.2) true b b' &&
+      K.blow 1001 (false, paramsCtx ps ps' p.2.2) false b b'
   | _, _ => false
 
 theorem predPairOk_sound {K : PolLow QCtx} {Ps Pqs : List FunDef} {p : Id × Id × List LK}
@@ -97,18 +116,43 @@ theorem predPairOk_sound {K : PolLow QCtx} {Ps Pqs : List FunDef} {p : Id × Id 
     ∃ tparams ps pts rt b ps' pts' rt' b',
       lookup_fun Ps p.1 = .Ok (.FunDef p.1 tparams ps pts rt b) ∧
       lookup_fun Pqs p.2.1 = .Ok (.FunDef p.2.1 [] ps' pts' rt' b') ∧ ps'.Nodup ∧
-      ps.length = p.2.2.length ∧ ps'.length = p.2.2.length ∧ pchain b = true ∧
-      ∀ c : Bool, K.low 1000 (false, paramsCtx ps ps' p.2.2) c b b' = true := by
+      ps.length = p.2.2.length ∧ ps'.length = p.2.2.length ∧
+      ∀ c : Bool, K.blow 1001 (false, paramsCtx ps ps' p.2.2) c b b' = true := by
   unfold predPairOk at h
   split at h
   · next f0 tp ps pts rt b g0 tp' ps' pts' rt' b' hf hg =>
     simp only [Bool.and_eq_true, beq_iff_eq, List.isEmpty_iff, decide_eq_true_eq] at h
-    obtain ⟨⟨⟨⟨⟨⟨⟨⟨rfl, rfl⟩, rfl⟩, hnd⟩, hl1⟩, hl2⟩, hch⟩, hT⟩, hF⟩ := h
-    refine ⟨tp, ps, pts, rt, b, ps', pts', rt', b', hf, hg, hnd, hl1, hl2, hch, fun c => ?_⟩
+    obtain ⟨⟨⟨⟨⟨⟨⟨rfl, rfl⟩, rfl⟩, hnd⟩, hl1⟩, hl2⟩, hT⟩, hF⟩ := h
+    refine ⟨tp, ps, pts, rt, b, ps', pts', rt', b', hf, hg, hnd, hl1, hl2, fun c => ?_⟩
     cases c
     · exact hF
     · exact hT
   · cases h
+
+/-- The arguments of a call lowered (`lower`), each where `lowersCheck` accepts its lowering: the
+expressions of the query and their kinds. -/
+def lowArgs (S : LSig) (lc : List Param → Expr → Option Id) (Γ : Id → Option (Expr × LK)) :
+    List Expr → Option (List (Expr × LK))
+  | [] => some []
+  | a :: as => match lower S lc 1000 Γ a, lowArgs S lc Γ as with
+    | some (a', k), some ls => if lowersCheck S 1000 Γ a a' k then some ((a', k) :: ls) else none
+    | _, _ => none
+
+/-- The calls of the functions `ufs` of the input that the query unfolds into their bodies: the
+body of the function, in the context that lowers each of its parameters as the argument of the call
+is lowered (`lowArgs`). The body is then lowered as a body (`PolLow.blow`), with less fuel than the
+call. -/
+def unfoldQ (S : LSig) (lc : List Param → Expr → Option Id) (Ps : List FunDef) (ufs : List Id)
+    (γ : QCtx) : Expr → Option (QCtx × Expr)
+  | .FunctionInvocation f _ args =>
+    if f ∈ ufs then
+      match lookup_fun Ps f, lowArgs S lc γ.2 args with
+      | .Ok (.FunDef f0 _ ps _ _ b), some ls =>
+        if f0 = f ∧ ps.length = ls.length then some ((false, fun x => (ps.zip ls).lookup x), b)
+        else none
+      | _, _ => none
+    else none
+  | _ => none
 
 section Sound
 variable {Gs G : Graph} {O : Oracle} {Ps Pqs : List FunDef} {cs cs' : List Constructor}
@@ -128,7 +172,66 @@ def qInv (G : Graph) (O : Oracle) (Pq : Program) (K : CMap) (C : Codes)
 /-- The lowering of the propositions of the input is sound where its leaves and the conditions
 that it says hold are, and the expressions are lowered soundly (`lowersCheck`), with the
 predicates of the input and of the query that it links (`predPairOk`) answered by none of the
-graphs. -/
+graphs, and the calls that `U` unfolds (`hU`) are of functions of the input, whose bodies it gives,
+in contexts that relate the environments of the bodies to that of the call. -/
+theorem qLow_okU {U : QCtx → Expr → Option (QCtx × Expr)} (hO : O.Sound)
+    (hpairs : ∀ p ∈ prs, predPairOk (qLowB S prs leaf Gq U) Ps Pqs p = true)
+    (hGs : ∀ p ∈ prs, Gs p.1 = none) (hG : ∀ p ∈ prs, G p.2.1 = none)
+    (hleaf : ∀ γ env env', qInv G O (.Program Pqs cs' ss' is' eqm' ft') K C T Cd CT Itop γ env env' →
+      ∀ b e e', leaf γ b e e' = true → ∀ f,
+      ftruth Gs O (.Program Ps cs ss is eqm ft) f env e = .Ok b →
+      EvAt (fun m => ftruth G O (.Program Pqs cs' ss' is' eqm' ft') m env' e') b)
+    (hGq : ∀ γ env env', qInv G O (.Program Pqs cs' ss' is' eqm' ft') K C T Cd CT Itop γ env env' →
+      ∀ p', Gq γ p' = true → EvAt (fun m => ftruth G O (.Program Pqs cs' ss' is' eqm' ft') m env' p') true)
+    (hVal : ∀ (E' : Env) B (Γ : Id → Option (Expr × LK)) env e e' k fuel v,
+      EnvOk G O (.Program Pqs cs' ss' is' eqm' ft') K C T Cd B Γ env E' CT →
+      lowersCheck S 1000 Γ e e' k = true →
+      feval Gs O (.Program Ps cs ss is eqm ft) fuel env e = .Ok v →
+      Has T Cd k v ∧ ∃ v', VK K C k v v' CT ∧ ∃ B' : Int, ∀ m, B' ≤ m →
+        feval G O (.Program Pqs cs' ss' is' eqm' ft') m E' e' = .Ok v')
+    (hU : ∀ γ env env', qInv G O (.Program Pqs cs' ss' is' eqm' ft') K C T Cd CT Itop γ env env' →
+      ∀ e γb body, U γ e = some (γb, body) →
+      ∃ f tps args, e = .FunctionInvocation f tps args ∧ Gs f = none ∧
+        ∃ tparams params, FunIn f tparams params body (.Program Ps cs ss is eqm ft) ∧
+        ∀ fuel vs, feval_list Gs O (.Program Ps cs ss is eqm ft) fuel env args = .Ok vs →
+          ∀ tys bs, bind_all params vs = .Ok bs →
+            qInv G O (.Program Pqs cs' ss' is' eqm' ft') K C T Cd CT Itop γb (.Env tys bs) env') :
+    (qLow S prs leaf Gq (qInv G O (.Program Pqs cs' ss' is' eqm' ft') K C T Cd CT Itop) U).Ok Gs G O
+      (.Program Ps cs ss is eqm ft) (.Program Pqs cs' ss' is' eqm' ft') := by
+  have hblowEq : ∀ n γ c e e', (qLow S prs leaf Gq (qInv G O (.Program Pqs cs' ss' is' eqm' ft') K C T Cd CT Itop) U).blow n γ c e e' =
+      (qLowB S prs leaf Gq U).blow n γ c e e' := blow_inv_eq (qLowB S prs leaf Gq U) _
+  refine ⟨hleaf, hGq, fun _ _ _ _ _ _ _ h => (by cases h), fun _ _ _ _ _ _ _ h => (by cases h),
+    fun _ _ _ _ _ _ _ _ _ h => (by cases h), ?_, hU⟩
+  intro γ env env' hI b e e' hLc
+  simp only [qLow] at hLc
+  unfold predCallLow at hLc
+  split at hLc
+  swap
+  · cases hLc
+  next f tps args g args' =>
+  obtain ⟨p, hp, hpe⟩ := List.any_eq_true.mp hLc
+  simp only [Bool.and_eq_true, beq_iff_eq] at hpe
+  obtain ⟨⟨rfl, rfl⟩, hla⟩ := hpe
+  obtain ⟨tparams, ps, pts, rt, body, ps', pts', rt', body', hf, hg, hnd, hl1, hl2, hlow⟩ :=
+    predPairOk_sound (hpairs p hp)
+  refine ⟨p.1, tps, args, rfl, hGs p hp, tparams, ps, body, ⟨pts, rt, hf⟩, ?_⟩
+  intro fuel vs hvs
+  obtain ⟨B, hEo⟩ := hI.2
+  have htup : feval Gs O (.Program Ps cs ss is eqm ft) fuel env (.Tuple args) = .Ok (.TupleV vs) := by
+    simp only [fevalA, hvs]
+  obtain ⟨hHas, t', rt1, B', hB'⟩ := hVal env' B γ.2 env _ _ _ fuel _ hEo hla htup
+  obtain ⟨vs', rfl, hvrs⟩ := vk_tuple_inv rt1
+  obtain ⟨bs0, hbs0⟩ := Inox.Typing.bind_all_of_length ps vs (by rw [← (vks_length hvrs).2, hl1])
+  obtain ⟨bs', hbs', hl⟩ := bind_lowered hnd hl1 hl2 hHas hvrs hbs0
+  refine ⟨(false, paramsCtx ps ps' p.2.2), 1001, body', .Env (bind_types [] [] (env_types env')) bs',
+    fun tys bs hbs => ?_, by rw [hblowEq]; exact hlow b, fun h => ?_⟩
+  · rw [hbs0] at hbs
+    cases hbs
+    exact ⟨fun h => (by cases h), 0, envOk_params hl 0⟩
+  · exact call_of_body (tparams := []) (tps := []) hO (hG p hp) ⟨pts', rt', hg⟩
+      ⟨B', fun m hm => eval_tuple_inv (hB' m hm)⟩ hbs' h
+
+/-- `qLow_okU` with no calls unfolded. -/
 theorem qLow_ok (hO : O.Sound)
     (hpairs : ∀ p ∈ prs, predPairOk (qLowB S prs leaf Gq) Ps Pqs p = true)
     (hGs : ∀ p ∈ prs, Gs p.1 = none) (hG : ∀ p ∈ prs, G p.2.1 = none)
@@ -145,39 +248,116 @@ theorem qLow_ok (hO : O.Sound)
       Has T Cd k v ∧ ∃ v', VK K C k v v' CT ∧ ∃ B' : Int, ∀ m, B' ≤ m →
         feval G O (.Program Pqs cs' ss' is' eqm' ft') m E' e' = .Ok v') :
     (qLow S prs leaf Gq (qInv G O (.Program Pqs cs' ss' is' eqm' ft') K C T Cd CT Itop)).Ok Gs G O
-      (.Program Ps cs ss is eqm ft) (.Program Pqs cs' ss' is' eqm' ft') := by
-  have hlowEq : ∀ n γ c e e', (qLow S prs leaf Gq (qInv G O (.Program Pqs cs' ss' is' eqm' ft') K C T Cd CT Itop)).low n γ c e e' =
-      (qLowB S prs leaf Gq).low n γ c e e' := low_inv_eq (qLowB S prs leaf Gq) _
-  refine ⟨hleaf, hGq, fun _ _ _ _ _ _ _ h => (by cases h), fun _ _ _ _ _ _ _ h => (by cases h),
-    fun _ _ _ _ _ _ _ _ _ h => (by cases h), ?_⟩
-  intro γ env env' hI b e e' hLc
-  simp only [qLow] at hLc
-  unfold predCallLow at hLc
-  split at hLc
-  swap
-  · cases hLc
-  next f tps args g args' =>
-  obtain ⟨p, hp, hpe⟩ := List.any_eq_true.mp hLc
-  simp only [Bool.and_eq_true, beq_iff_eq] at hpe
-  obtain ⟨⟨rfl, rfl⟩, hla⟩ := hpe
-  obtain ⟨tparams, ps, pts, rt, body, ps', pts', rt', body', hf, hg, hnd, hl1, hl2, hch, hlow⟩ :=
-    predPairOk_sound (hpairs p hp)
-  refine ⟨p.1, tps, args, rfl, hGs p hp, tparams, ps, body, ⟨pts, rt, hf⟩, hch, ?_⟩
-  intro fuel vs hvs
-  obtain ⟨B, hEo⟩ := hI.2
-  have htup : feval Gs O (.Program Ps cs ss is eqm ft) fuel env (.Tuple args) = .Ok (.TupleV vs) := by
-    simp only [fevalA, hvs]
-  obtain ⟨hHas, t', rt1, B', hB'⟩ := hVal env' B γ.2 env _ _ _ fuel _ hEo hla htup
-  obtain ⟨vs', rfl, hvrs⟩ := vk_tuple_inv rt1
-  obtain ⟨bs0, hbs0⟩ := Inox.Typing.bind_all_of_length ps vs (by rw [← (vks_length hvrs).2, hl1])
-  obtain ⟨bs', hbs', hl⟩ := bind_lowered hnd hl1 hl2 hHas hvrs hbs0
-  refine ⟨(false, paramsCtx ps ps' p.2.2), 1000, body', .Env (bind_types [] [] (env_types env')) bs',
-    fun tys bs hbs => ?_, by rw [hlowEq]; exact hlow b, fun h => ?_⟩
-  · rw [hbs0] at hbs
-    cases hbs
-    exact ⟨fun h => (by cases h), 0, envOk_params hl 0⟩
-  · exact call_of_body (tparams := []) (tps := []) hO (hG p hp) ⟨pts', rt', hg⟩
-      ⟨B', fun m hm => eval_tuple_inv (hB' m hm)⟩ hbs' h
+      (.Program Ps cs ss is eqm ft) (.Program Pqs cs' ss' is' eqm' ft') :=
+  qLow_okU hO hpairs hGs hG hleaf hGq hVal (fun _ _ _ _ _ _ _ h => by cases h)
+
+/-- The parameters of a function bound to the values of the arguments of a call, whose lowerings
+`lowArgs` accepts, relate to the lowered arguments. -/
+theorem lowArgs_envOk
+    (hVal : ∀ (E' : Env) B (Γ : Id → Option (Expr × LK)) env e e' k fuel v,
+      EnvOk G O (.Program Pqs cs' ss' is' eqm' ft') K C T Cd B Γ env E' CT →
+      lowersCheck S 1000 Γ e e' k = true →
+      feval Gs O (.Program Ps cs ss is eqm ft) fuel env e = .Ok v →
+      Has T Cd k v ∧ ∃ v', VK K C k v v' CT ∧ ∃ B' : Int, ∀ m, B' ≤ m →
+        feval G O (.Program Pqs cs' ss' is' eqm' ft') m E' e' = .Ok v')
+    {lc : List Param → Expr → Option Id} {Γ : Id → Option (Expr × LK)} {B : Int} {env E' : Env}
+    (hE : EnvOk G O (.Program Pqs cs' ss' is' eqm' ft') K C T Cd B Γ env E' CT) {fuel : Int} :
+    ∀ (args : List Expr) (ls : List (Expr × LK)), lowArgs S lc Γ args = some ls →
+      ∀ (ps : List Id) (vs : List Value) (bs : List Binding) (tys : List TypeBinding),
+      feval_list Gs O (.Program Ps cs ss is eqm ft) fuel env args = .Ok vs →
+      bind_all ps vs = .Ok bs →
+      ∃ B', EnvOk G O (.Program Pqs cs' ss' is' eqm' ft') K C T Cd B'
+        (fun x => (ps.zip ls).lookup x) (.Env tys bs) E' CT
+  | [], ls, h, ps, vs, bs, tys, _, _ => by
+    simp only [lowArgs, Option.some.injEq] at h
+    subst h
+    exact ⟨0, fun x y k hx => by simp at hx⟩
+  | a :: as, ls, h, ps, vs, bs, tys, hvs, hbs => by
+    simp only [lowArgs] at h
+    split at h
+    · next a' k ls' ha hls =>
+      split at h
+      · next hck =>
+        simp only [Option.some.injEq] at h
+        subst h
+        rw [feval_listA] at hvs
+        split at hvs
+        · next v hv =>
+          split at hvs
+          · next vs' hvs' =>
+            simp only [Result.Ok.injEq] at hvs
+            subst hvs
+            cases ps with
+            | nil => simp [bind_all] at hbs
+            | cons p ps' =>
+              rw [bind_all] at hbs
+              split at hbs
+              · next bs' hbs' =>
+                simp only [Result.Ok.injEq] at hbs
+                subst hbs
+                obtain ⟨hHas, v', hvk, B1, hB1⟩ := hVal E' B Γ env a a' k fuel v hE hck hv
+                obtain ⟨B2, hB2⟩ := lowArgs_envOk hVal hE as ls' hls ps' vs' bs' tys hvs' hbs'
+                refine ⟨max B1 B2, fun x y k2 hx => ?_⟩
+                by_cases hxp : x = p
+                · subst hxp
+                  simp only [List.zip_cons_cons, List.lookup, beq_self_eq_true,
+                    Option.some.injEq, Prod.mk.injEq] at hx
+                  obtain ⟨rfl, rfl⟩ := hx
+                  exact ⟨v, by simp [env_vars, lookup_var], hHas, v', hvk,
+                    fun m hm => hB1 m (le_trans (le_max_left _ _) hm)⟩
+                · have hb : (x == p) = false := by simpa using hxp
+                  have hx' : (ps'.zip ls').lookup x = some (y, k2) := by
+                    simpa only [List.zip_cons_cons, List.lookup, hb] using hx
+                  obtain ⟨u, hu, hHu, u', hvu, hu'⟩ := hB2 x y k2 hx'
+                  refine ⟨u, ?_, hHu, u', hvu, fun m hm => hu' m (le_trans (le_max_right _ _) hm)⟩
+                  simp only [env_vars] at hu ⊢
+                  simp [lookup_var, hxp, hu]
+              · cases hbs
+              · cases hbs
+          · cases hvs
+          · cases hvs
+        · cases hvs
+        · cases hvs
+      · cases h
+    · cases h
+
+/-- The calls that `unfoldQ` unfolds are of functions of the input, answered by none of the graphs,
+whose bodies it gives, in contexts that relate the parameters to the lowered arguments. -/
+theorem unfoldQ_ok {lc : List Param → Expr → Option Id} {ufs : List Id}
+    (hGu : ∀ f ∈ ufs, Gs f = none)
+    (hVal : ∀ (E' : Env) B (Γ : Id → Option (Expr × LK)) env e e' k fuel v,
+      EnvOk G O (.Program Pqs cs' ss' is' eqm' ft') K C T Cd B Γ env E' CT →
+      lowersCheck S 1000 Γ e e' k = true →
+      feval Gs O (.Program Ps cs ss is eqm ft) fuel env e = .Ok v →
+      Has T Cd k v ∧ ∃ v', VK K C k v v' CT ∧ ∃ B' : Int, ∀ m, B' ≤ m →
+        feval G O (.Program Pqs cs' ss' is' eqm' ft') m E' e' = .Ok v') :
+    ∀ γ env env', qInv G O (.Program Pqs cs' ss' is' eqm' ft') K C T Cd CT Itop γ env env' →
+      ∀ e γb body, unfoldQ S lc Ps ufs γ e = some (γb, body) →
+      ∃ f tps args, e = .FunctionInvocation f tps args ∧ Gs f = none ∧
+        ∃ tparams params, FunIn f tparams params body (.Program Ps cs ss is eqm ft) ∧
+        ∀ fuel vs, feval_list Gs O (.Program Ps cs ss is eqm ft) fuel env args = .Ok vs →
+          ∀ tys bs, bind_all params vs = .Ok bs →
+            qInv G O (.Program Pqs cs' ss' is' eqm' ft') K C T Cd CT Itop γb (.Env tys bs) env' := by
+  intro γ env env' hI e γb body h
+  cases e
+  case FunctionInvocation f tps args =>
+    simp only [unfoldQ] at h
+    split at h
+    · next hf =>
+      split at h
+      · next f0 tp ps pts rt b ls hl hls =>
+        split at h
+        · next hc =>
+          simp only [Option.some.injEq, Prod.mk.injEq] at h
+          obtain ⟨rfl, rfl⟩ := h
+          obtain ⟨rfl, -⟩ := hc
+          refine ⟨f0, tps, args, rfl, hGu f0 hf, tp, ps, ⟨pts, rt, hl⟩, fun fuel vs hvs tys bs hbs => ?_⟩
+          obtain ⟨B, hE⟩ := hI.2
+          exact ⟨fun h => (by cases h), lowArgs_envOk hVal hE args ls hls ps vs bs tys hvs hbs⟩
+        · cases h
+      · cases h
+    · cases h
+  all_goals simp [unfoldQ] at h
 
 end Sound
 
