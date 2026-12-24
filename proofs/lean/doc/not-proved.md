@@ -316,3 +316,14 @@ constructor in the lowered program (`wrapKeysCheck`, part of `wrapLinkCheck`, `I
   `countless` stored key type, or anywhere inside a datatype, a constructor or a value of any kind,
   fields of datatypes included (`keysCT`, `keysCDatas`): the normal form of an argument (`nrm`) keeps
   no types of keys, and these kinds don't tell which they are.
+- the typing symbols whose meaning reads the argument with the stored types of the type of their
+  parameter (`Mng.ty`, `TyKept`, `Inox/Joined/TypingGraphTy.lean`), where that type has a map whose key
+  type is not of the kind of keys of the kind of the symbol (`tagsB`, `TagsAt`,
+  `Inox/Joined/Retype.lean`): a key type that is neither `countless` nor a wrapping datatype at a map
+  kind of a `countless` stored key type, or a map of a finite key type anywhere inside a datatype, a
+  constructor or a value of any kind of the symbol, fields of datatypes included (`keysCT`,
+  `keysCDatas`). A lowered map retyped to such a key type is no longer a lowering (`vk_retype`). The
+  guards of elements and of types lowered along them (`Link.guardElem`, `Inox/Joined/Foralls.lean`)
+  are then not used, and the symbols of the arguments that hold function values are refused
+  (`deepSortIn`, `Inox/Joined/DeepRefs.lean`; `deepParOk` with `Link.symTags`,
+  `Inox/Joined/Foralls.lean`).

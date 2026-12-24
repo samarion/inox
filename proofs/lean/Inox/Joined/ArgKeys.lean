@@ -24,6 +24,8 @@ namespace Inox.Joined
 
 open Inox.Semantics Inox.Lowered Inox.Bridge
 
+set_option linter.unusedSectionVars false
+
 variable [FunTyping]
 
 /-- The datatypes of `D` whose values hold maps of `countless` types of keys only. -/
