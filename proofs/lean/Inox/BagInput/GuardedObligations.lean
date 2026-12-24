@@ -277,7 +277,7 @@ constructors. This is `hnc` of `hq_of_parts`. -/
 theorem noCloV_input {O : Oracle} {R0 : InputRead} (h : varsPlain R0 = true) {P : Program} (hc : pCs P = R0.ctors)
     (is : List Interpretation) :
     ∀ p ∈ R0.vars, ∀ v, TCV O P (erase (({ R0 with interps := is } : InputRead).tyOf p.1 p.2)) v → noCloV v = true :=
-  fun p hp v hv => noCloV_of_tcva (by rw [hc]; exact fnFreeOf_sorts) hv
+  fun p hp v hv => noCloV_of_tcva (by rw [hc]; exact fnFreeOf_sorts _) hv
     (plainTy_erase (varsPlain_spec h (List.mem_map.2 ⟨p, hp, rfl⟩)))
 
 end Inox.BagInput
