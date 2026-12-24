@@ -207,6 +207,10 @@ structure Sig where
   lamTys : (Nat → Ty → Prop) → List Ty → List Kind → Prop := fun _ _ _ => True
   /-- What is known of the types of the elements. -/
   elemTys : (Nat → Ty) → Prop := fun _ => True
+  /-- The types of the keys of maps of each kind, given the types of the elements: the base counts the
+  key types of a kind alike, and as infinite or no fewer than the distinct keys of the kind
+  (`BaseCore.keyMaps`), so that the maps of each kind compare with an equivalence. -/
+  keyTy : (Nat → Ty → Prop) → Kind → Ty → Prop := fun _ _ _ => True
   /-- The functions that the predicates of refined types of quantified parameters may call,
   with their parameters and bodies, which are the same in both programs. -/
   calls : Inox.CallPred.Calls := fun _ => none
@@ -571,7 +575,7 @@ inductive ParamKind (S : Sig) (N : Names) (Te : Nat → Ty → Prop) : Ty → Ty
   | map {T U A A' B B' : Ty} {kk kv : Kind} (hk : ParamKind S N Te A A' kk)
       (hv : ParamKind S N Te B B' kv) (hf : Fo S kk) (hA : Refines T A)
       (hA' : Refines (encTy N T) A') (hn : noBag N T = true) (hB : Refines U B)
-      (hB' : Refines (encTy N U) B') (hm : noBag N U = true) :
+      (hB' : Refines (encTy N U) B') (hm : noBag N U = true) (hkk : S.keyTy Te kk A) :
       ParamKind S N Te (.MapType A B) (.MapType A' B') (.map kk kv)
   | tupleNil : ParamKind S N Te (.TupleType []) (.TupleType []) (.tuple [])
   | tupleCons {t t' : Ty} {ts ts' : List Ty} {k : Kind} {ks : List Kind}
@@ -633,7 +637,7 @@ inductive ArgTy (S : Sig) (N : Names) (Te : Nat → Ty → Prop) : Ty → Kind �
   | set {t : Ty} {k : Kind} (h : ArgTy S N Te t k) (hk : Fo S k) (hn : noBag N t = true) :
       ArgTy S N Te (.SetType t) (.set k)
   | map {t u : Ty} {kk kv : Kind} (h : ArgTy S N Te t kk) (hv : ArgTy S N Te u kv) (hk : Fo S kk)
-      (hn : noBag N t = true) (hm : noBag N u = true) :
+      (hn : noBag N t = true) (hm : noBag N u = true) (hkk : S.keyTy Te kk t) :
       ArgTy S N Te (.MapType t u) (.map kk kv)
   | tupleNil : ArgTy S N Te (.TupleType []) (.tuple [])
   | tupleCons {t : Ty} {ts : List Ty} {k : Kind} {ks : List Kind} (hk : ArgTy S N Te t k)
@@ -817,10 +821,17 @@ theorem closedSigma_erase : ∀ (ps : List Param) (t : Ty), closedPs ps = true �
 termination_by ps t => sizeOf ps + sizeOf t
 end
 
+/-- The types of the keys of maps of each kind (`Sig.keyTy`), given the types `Te` of the elements, are
+types of keys of the kind at the types `T0` of the elements, in the environments that give the elements
+these types. -/
+def KeyAt (O : Oracle) (N : Names) (S : Sig) (T0 : Nat → Ty) : Prop :=
+  ∀ Q Te kk t, S.keyTy Te kk t → ∀ tys tys', TysAt O N Q Te T0 tys tys' →
+    S.keyTy (fun i T => T = T0 i) kk (erase (O.resolve tys t))
+
 /-- What an environment makes of a type of `ArgTy`, without its refinements, is of `ArgTy` in an
 environment without type bindings. -/
 theorem argTy_resolved (hO : O.Sound) {S : Sig} {N : Names} {Q : Nat → Bool} {Te : Nat → Ty → Prop}
-    {T0 : Nat → Ty} (_he : ∀ i, erase (T0 i) = T0 i) {tys tys' : List TypeBinding}
+    {T0 : Nat → Ty} (_he : ∀ i, erase (T0 i) = T0 i) (hK : KeyAt O N S T0) {tys tys' : List TypeBinding}
     (hT : TysAt O N Q Te T0 tys tys')
     {t : Ty} {k : Kind} (h : ArgTy S N Te t k) :
     ArgTy S N (fun i T => T = T0 i) (erase (O.resolve tys t)) k := by
@@ -838,8 +849,8 @@ theorem argTy_resolved (hO : O.Sound) {S : Sig} {N : Names} {Q : Nat → Bool} {
     rw [hO.resolve]; simp only [erase]
     exact .bag ih hk (hT.1 _ _ hi)
   | set _ hk hn ih => rw [hO.resolve]; simp only [erase]; exact .set ih hk (nb hn)
-  | map _ _ hk hn hm ih ih' =>
-    rw [hO.resolve]; simp only [erase]; exact .map ih ih' hk (nb hn) (nb hm)
+  | map _ _ hk hn hm hkk ih ih' =>
+    rw [hO.resolve]; simp only [erase]; exact .map ih ih' hk (nb hn) (nb hm) (hK _ _ _ _ hkk _ _ hT)
   | tupleNil => simp only [hO.resolve, hO.resolve_all, erase, erase_all]; exact .tupleNil
   | tupleCons _ _ ih ihr =>
     rw [hO.resolve] at ihr ⊢
@@ -856,11 +867,12 @@ theorem argTy_resolved (hO : O.Sound) {S : Sig} {N : Names} {Q : Nat → Bool} {
 without its refinements, a type of `ArgTy`: what the comparison of functions takes of the types of
 their parameters. -/
 def ArgTyAt (S : Sig) (N : Names) (Te : Nat → Ty → Prop) (t : Ty) (k : Kind) : Prop :=
-  ∀ O : Oracle, O.Sound → ∀ T0 : Nat → Ty, (∀ i, erase (T0 i) = T0 i) → S.elemTys T0 → ∀ tys tys',
-    TysAt O N (fun _ => false) Te T0 tys tys' → ArgTy S N (fun i T => T = T0 i) (erase (O.resolve tys t)) k
+  ∀ O : Oracle, O.Sound → ∀ T0 : Nat → Ty, (∀ i, erase (T0 i) = T0 i) → S.elemTys T0 → KeyAt O N S T0 →
+    ∀ tys tys', TysAt O N (fun _ => false) Te T0 tys tys' →
+      ArgTy S N (fun i T => T = T0 i) (erase (O.resolve tys t)) k
 
 theorem ArgTy.at {S : Sig} {N : Names} {Te : Nat → Ty → Prop} {t : Ty} {k : Kind} (h : ArgTy S N Te t k) :
-    ArgTyAt S N Te t k := fun _ hO _ he _ _ _ hT => argTy_resolved hO he hT h
+    ArgTyAt S N Te t k := fun _ hO _ he _ hK _ _ hT => argTy_resolved hO he hK hT h
 
 end
 
@@ -1305,7 +1317,8 @@ inductive Encodes (N : Names) (S : Sig) (Te : Nat → Ty → Prop) :
       (ha : Encodes N S Te cl Γ (.Tuple es) (.Tuple es') (.tuple (ks.map primKind)) u)
       {kk : Kind} (hk : kk = primKind k) : Encodes N S Te cl Γ e e' kk u
   | mapEmpty {cl : Bool} {Γ : Id → Option Kind} {u : Bool} {kk kv : Kind} {d d' : Expr} {kt vt : Ty}
-      (hkt : noBag N kt = true) (hvt : noBag N vt = true) (hd : Encodes N S Te cl Γ d d' kv u) :
+      (hkt : noBag N kt = true) (hvt : noBag N vt = true) (hd : Encodes N S Te cl Γ d d' kv u)
+      (hkk : S.keyTy Te kk kt) :
       Encodes N S Te cl Γ (.FiniteMap [] d kt vt)
         (.FiniteMap [] d' (encTy N kt) (encTy N vt)) (.map kk kv) u
   /-- A literal of a map with the keys `ks` and the values `vs`, which are encoded at the kinds of
@@ -1315,7 +1328,7 @@ inductive Encodes (N : Names) (S : Sig) (Te : Nat → Ty → Prop) :
       (hvt : noBag N vt = true)
       (hks : Encodes N S Te cl Γ (.Tuple ks) (.Tuple ks') (.tuple (List.replicate ks.length kk)) u)
       (hvs : Encodes N S Te cl Γ (.Tuple vs) (.Tuple vs') (.tuple (List.replicate ks.length kv)) u)
-      (hd : Encodes N S Te cl Γ d d' kv u) :
+      (hd : Encodes N S Te cl Γ d d' kv u) (hkk : S.keyTy Te kk kt) :
       Encodes N S Te cl Γ (.FiniteMap (List.zipWith ExprPair.ExprPair ks vs) d kt vt)
         (.FiniteMap (List.zipWith ExprPair.ExprPair ks' vs') d' (encTy N kt) (encTy N vt)) (.map kk kv) u
   | mapApply {cl : Bool} {Γ : Id → Option Kind} {u : Bool} {kk kv : Kind} {m m' k k' : Expr}
@@ -1493,7 +1506,8 @@ inductive Rel (O : Oracle) (P : Program) (N : Names) (R : Nat → Value → Valu
         Rel O P N R E T0 S kk k k')
       (hws : ∀ k w k' w', (MapEntry.MapEntry k w, MapEntry.MapEntry k' w') ∈ xs.zip xs' →
         Rel O P N R E T0 S kv w w')
-      (hd : Rel O P N R E T0 S kv d d') (hkt : TyEnc N kt kt') (hvt : TyEnc N vt vt') :
+      (hd : Rel O P N R E T0 S kv d d') (hkt : TyEnc N kt kt') (hvt : TyEnc N vt vt')
+      (hkk : S.keyTy (fun i T => T = T0 i) kk (erase kt)) :
       Rel O P N R E T0 S (.map kk kv) (.MapV kt vt xs d) (.MapV kt' vt' xs' d')
   | set {k : Kind} (t t' : Ty) (xs xs' : List Value) (hl : xs.length = xs'.length)
       (h : ∀ x x', (x, x') ∈ xs.zip xs' → Rel O P N R E T0 S k x x') (ht : TyEnc N t t') :
@@ -1622,6 +1636,22 @@ def ExtAlike (O : Oracle) (Ps P : Program) (N : Names) (R : Nat → Value → Va
   ∀ {k : Kind}, CmpExt S k → ∀ {a a' b b' : Value}, Rel O P N R E T0 S k a a' →
     Rel O P N R E T0 S k b b' → SameExt O Ps P a a' b b'
 
+/-- No list of values of `K` that are pairwise not equal in `Ps` is longer than the count of the type
+`t` that `keys_cover` makes, capped above the length of the list. -/
+def KeyBound (O : Oracle) (Ps : Program) (K : Value → Prop) (t : Ty) : Prop :=
+  match Ps with
+  | .Program _ cs ss _ _ _ => ∀ L : List Value, (∀ x ∈ L, K x) →
+      L.Pairwise (fun a b => ¬ ∃ fuel, O.value_eq Ps fuel a b = .Ok true) → ∀ m,
+        count_upto ss cs (unfold_count ss + 1) (L.length + 1) (erase t) = some m → (L.length : Int) ≤ m
+
+/-- The input counts the types of the keys of each kind alike, and as infinite, or no fewer than the
+keys of the kind that are pairwise not equal: the comparison of the maps of the kind is then an
+equivalence. -/
+def KeyMaps (O : Oracle) (Ps P : Program) (N : Names) (R : Nat → Value → Value → Prop)
+    (E : Nat → Value → Value → Bool) (T0 : Nat → Ty) (S : Sig) : Prop :=
+  ∀ kk t u, S.keyTy (fun i T => T = T0 i) kk t → S.keyTy (fun i T => T = T0 i) kk u →
+    sameCount Ps Ps t u ∧ (keysInf Ps t = true ∨ KeyBound O Ps (Dom (Rel O P N R E T0 S kk)) t)
+
 open Classical in
 /-- What the theorems assume of the program `Ps` of the input and of the encoded program `P`,
 other than of their functions: `P` defines the datatype of the encoder as the encoder does,
@@ -1677,6 +1707,10 @@ structure BaseCore (O : Oracle) (Ps P : Program) (N : Names) (R : Nat → Value 
   sortsP : SortsIn S.sorts S.invs P
   /-- The sorts with an equality compare their values with an equivalence, alike in both programs. -/
   quot : QuotEqs O Ps P S (Rel O P N R E T0 S)
+  /-- The types of keys of each kind at the types of the elements (`KeyAt`). -/
+  keyAt : KeyAt O N S T0
+  /-- The maps of each kind compare with an equivalence (`KeyMaps`). -/
+  keyMaps : KeyMaps O Ps P N R E T0 S
   /-- The sorts with an equality have no functions in them. -/
   quotFo : ∀ s, S.eqs s ≠ none → Fo S (.adt s)
   /-- The types of the elements have no type parameters that an environment binds. -/
@@ -1781,6 +1815,8 @@ structure EqBase (O : Oracle) (Ps P : Program) (N : Names) (R : Nat → Value �
   pctorS : ∀ c s fs, S.pctors c = some (s, fs) → CtorIn S.invs c s fs Ps
   pctor : ∀ c s fs, S.pctors c = some (s, fs) → CtorIn S.invs c s fs P
   quot : QuotEqs O Ps P S (Rel O P N R E T0 S)
+  /-- The maps of each kind compare with an equivalence (`KeyMaps`). -/
+  keyMaps : KeyMaps O Ps P N R E T0 S
   /-- The encoded program counts the types as the input does (`map_eq_count`). -/
   counts : CountsKept N Ps P
 
@@ -1804,6 +1840,7 @@ theorem BaseCore.eqs {O : Oracle} {Ps P : Program} {N : Names} {R : Nat → Valu
   pctorS := h.pctorS
   pctor := h.pctor
   quot := h.quot
+  keyMaps := h.keyMaps
   counts := h.counts
 
 theorem simple_leaf_wf {O : Oracle} {P : Program} {T0 : Ty} (hs : ElemTy O P T0) (v : Value) :
@@ -1881,11 +1918,19 @@ theorem rel_set_inv {k : Kind} {v v' : Value} (h : Rel O P N R E T0 S (.set k) v
 /-- Maps whose entries and defaults relate are related. -/
 theorem rel_map {kk kv : Kind} {kt kt' vt vt' : Ty} {xs xs' : List MapEntry} {d d' : Value}
     (h : Each (EntryRel (Rel O P N R E T0 S kk) (Rel O P N R E T0 S kv)) xs xs')
-    (hd : Rel O P N R E T0 S kv d d') (hkt : TyEnc N kt kt') (hvt : TyEnc N vt vt') :
+    (hd : Rel O P N R E T0 S kv d d') (hkt : TyEnc N kt kt') (hvt : TyEnc N vt vt')
+    (hkk : S.keyTy (fun i T => T = T0 i) kk (erase kt)) :
     Rel O P N R E T0 S (.map kk kv) (.MapV kt vt xs d) (.MapV kt' vt' xs' d') :=
   let ⟨h1, h2⟩ := each_iff.1 h
   .map kt kt' vt vt' xs xs' d d' h1 (fun _ _ _ _ hm => (h2 _ _ hm).1)
-    (fun _ _ _ _ hm => (h2 _ _ hm).2) hd hkt hvt
+    (fun _ _ _ _ hm => (h2 _ _ hm).2) hd hkt hvt hkk
+
+/-- The type of the keys of related maps is one of the types of keys of their kind. -/
+theorem rel_map_key {kk kv : Kind} {kt kt' vt vt' : Ty} {xs xs' : List MapEntry} {d d' : Value}
+    (h : Rel O P N R E T0 S (.map kk kv) (.MapV kt vt xs d) (.MapV kt' vt' xs' d')) :
+    S.keyTy (fun i T => T = T0 i) kk (erase kt) := by
+  cases h with
+  | map _ _ _ _ _ _ _ _ _ _ _ _ _ _ hkk => exact hkk
 
 theorem rel_map_inv {kk kv : Kind} {v v' : Value} (h : Rel O P N R E T0 S (.map kk kv) v v') :
     ∃ kt kt' vt vt' xs xs' d d', v = .MapV kt vt xs d ∧ v' = .MapV kt' vt' xs' d' ∧
@@ -1949,7 +1994,7 @@ theorem rel_closure (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2) (k : Kind)
       | cons x' xs' =>
         simp only [any_contains_function]
         rw [ih x x' (by simp), ihx xs' (by simpa using hl) fun y y' hm => ih y y' (by simp [hm])]
-  | @map kk kv kt kt' vt vt' xs xs' d d' hl hK hW _ _ _ ihk ihw ihd =>
+  | @map kk kv kt kt' vt vt' xs xs' d d' hl hK hW _ _ _ _ ihk ihw ihd =>
     simp only [contains_function, ihd]
     congr 1
     clear hK hW
@@ -2923,9 +2968,16 @@ theorem encTys_resolve_pure (hO : O.Sound) (N : Names) {D : Sorts} {ok : Ty → 
     simp only [erase_all, encTys, encTy_resolve_pure hO N (h T List.mem_cons_self) hC,
       encTys_resolve_pure hO N hC fun T hT => h T (List.mem_cons_of_mem _ hT)]
 
+/-- The types of the keys of maps of types of `PureTy`, where the type parameters are bound as `Cond`
+says, are types of keys of their kinds (`Sig.keyTy`). -/
+def KeyPure (O : Oracle) (S : Sig) (T0 : Nat → Ty) : Prop :=
+  ∀ n B k tenv tenv', PureTy S.sorts S.ok (Inox.CallPred.Pred S.calls) B k →
+    Cond S.sorts S.ok (Inox.CallPred.Pred S.calls) n B tenv tenv' →
+      S.keyTy (fun i T => T = T0 i) (pureKind S.paramKind k) (erase (O.resolve tenv k))
+
 /-- Values of types of `PureTy` relate to themselves. -/
 theorem rel_pure (hO : O.Sound) (hSo : S.Ok) {Q : Program} (hQ : SortsIn S.sorts S.invs Q)
-    (hR : PredWF O S.sorts (Inox.CallPred.Pred S.calls) Q) :
+    (hR : PredWF O S.sorts (Inox.CallPred.Pred S.calls) Q) (hKP : KeyPure O S T0) :
     ∀ (sz : Nat) (v : Value), sizeOf v ≤ sz → ∀ (n : Nat) {B : List Id} {T : Ty}
       {tenv : List TypeBinding} (vars : List Binding),
         PureTy S.sorts S.ok (Inox.CallPred.Pred S.calls) B T →
@@ -3040,7 +3092,7 @@ theorem rel_pure (hO : O.Sound) (hSo : S.Ok) {Q : Program} (hQ : SortsIn S.sorts
               (hent k w hm).2⟩)
         (ihs (sizeOf d) hsz.1 d (Nat.le_refl _) n vars ht hC hdt)
         ⟨by rw [hkt, encTy_resolve_pure hO N hk0 hC], .inl rfl⟩
-        ⟨by rw [hvt, encTy_resolve_pure hO N ht hC], .inl rfl⟩
+        ⟨by rw [hvt, encTy_resolve_pure hO N ht hC], .inl rfl⟩ (by rw [hkt]; exact hKP n _ _ _ _ hk0 hC)
     all_goals (rw [hO.has_type] at hty <;> try (first | ewf)); simp at hty
   | refine ht hp _ ih =>
     intro hC hty
