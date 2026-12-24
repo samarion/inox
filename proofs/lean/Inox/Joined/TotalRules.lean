@@ -254,18 +254,33 @@ theorem mem_weakestIn {q : SmtTerm × SmtTerm} : ∀ {A K : List (List SmtTerm �
       · obtain ⟨p', hp, he⟩ := mem_weakestIn h
         exact ⟨p', List.mem_cons_of_mem _ hp, he⟩
 
+/-- The nodes that are left of `n` after those of the term `t`, if there are that many. -/
+def roomAfter : SmtTerm → Nat → Option Nat
+  | _, 0 => none
+  | .and a b, n + 1 | .or a b, n + 1 | .imp a b, n + 1 | .eq a b, n + 1 | .Apply a b, n + 1
+  | .plus a b, n + 1 | .neg a b, n + 1 | .mult a b, n + 1 | .lt a b, n + 1 | .leq a b, n + 1
+  | .gt a b, n + 1 | .geq a b, n + 1 => (roomAfter a n).bind (roomAfter b)
+  | .not a, n + 1 => roomAfter a n
+  | .ite c a b, n + 1 => ((roomAfter c n).bind (roomAfter a)).bind (roomAfter b)
+  | _, n + 1 => some n
+
+/-- The nodes that the guard of a call may have (`weakest`). -/
+def guardRoom : Nat := 20000
+
 /-- The calls of `A` that have values under weaker guards than in `K` and than the others of `A`: a
 call that has a value under a guard has one under each guard with more conjuncts, so that these say
-nothing more. -/
+nothing more. Guards that are too large (`guardRoom`) are left out: with each further iteration of
+`totalIter`, that of a call has those of the calls of the function's body in it, at arguments with the
+bindings of the body in place. -/
 def weakest (K A : List (SmtTerm × SmtTerm)) : List (SmtTerm × SmtTerm) :=
   let lits := fun (q : SmtTerm × SmtTerm) => (Inox.Rules.conjuncts q.1, q)
-  weakestIn (K.map lits) ((A.map lits).mergeSort fun p q => p.1.length ≤ q.1.length)
+  weakestIn (K.map lits) (((A.filter fun q => (roomAfter q.1 guardRoom).isSome).map lits).mergeSort fun p q => p.1.length ≤ q.1.length)
 
 theorem mem_weakest {K A : List (SmtTerm × SmtTerm)} {q : SmtTerm × SmtTerm} (h : q ∈ weakest K A) :
     q ∈ A := by
   obtain ⟨p, hp, rfl⟩ := mem_weakestIn h
   obtain ⟨q, hq, rfl⟩ := List.mem_map.mp (List.mem_mergeSort.mp hp)
-  exact hq
+  exact List.mem_of_mem_filter hq
 
 /-- `totalCands`, which reads the equations of the query once for all calls. -/
 def totalCandsOnce (R : InputRead) (r : TermSteps) (L : Link) : List SmtTerm :=
