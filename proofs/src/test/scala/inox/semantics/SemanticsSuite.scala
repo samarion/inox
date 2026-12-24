@@ -368,7 +368,7 @@ class SemanticsSuite extends AnyFunSuite {
       S.Instance(weq, list(Seq(sI)), list(Seq(S.BagType(sI), S.BagType(sI))), S.BooleanType())))
     def checksIn(e: S.Expr) = Sem.type_of(Q, gt, S.Nil(), S.Nil(), e) != S.None()
     // the equality may be a proposition, but nothing else
-    def equalityOk(r: S.Type) = Sem.equality_ok(S.program_sorts(Q), list(Seq(
+    def equalityOk(r: S.Type) = Sem.equality_ok(Q.sorts, list(Seq(
       S.Instance(weq, S.Nil(), list(Seq(treeSI, treeSI)), r))), wrap, S.Nil(), list(Seq(treeSI)))
     assert(equalityOk(S.BooleanType()) && equalityOk(S.PropType()) && !equalityOk(S.IntegerType()))
     // without an instance of its equality, a constructor of such a sort doesn't type check
