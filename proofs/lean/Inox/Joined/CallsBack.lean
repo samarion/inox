@@ -191,16 +191,17 @@ theorem link_backExtraL [ByResults] (hO : O.Sound) (hRsp : O.Respects)
 
 
 /-- The graph of the link answers the applications of function values and the calls of
-uninterpreted functions only where those of the input halt, and, under partial functions, the
-calls of the lemmas of the query only where those of the input hold (`LinkTruth.lems`). -/
+uninterpreted functions only where those of the input halt. Where no proposition of the input is
+assumed, the link has no lemmas. -/
 theorem link_backExtra [ByResults] (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program)
-    (hL : LinkTruth O R r L G) (hpS : partialFns R.program = true) (hAsQ : AssumesQD G O R r L)
+    (hL : LinkTruth O R r L G) (hp : R.propAsm = false) (hAsQ : AssumesQD G O R r L)
     (hAsQL : AssumesQDL G O R r L) :
     BackExtra G O R.program (linkProgram R r L) ((L.accepted R r).sig R)
       (codesT O R.program (linkCd O R.program)) (CodeTy O R L)
       (linkCT O (linkCd O R.program) R L) :=
   { link_backExtraL hO hRsp hTW hL hAsQL with
-    lem := hL.lems hpS (link_backExtraL hO hRsp hTW hL hAsQL)
+    lem := fun f _ _ h => by
+      rcases accepted_cases L R r with h' | h' <;> rw [h'] at h <;> simp [Link.sig, hp] at h
     assumeQ := hAsQ }
 
 /-- Where the lowering of the link lowers no assumption of a proposition, their quantifiers have a
@@ -231,8 +232,8 @@ theorem assumesQDL_of [ByResults] (htot : R.total = false) (hp : R.propAsm = fal
 has a value, at the lowerings of values bound to the names `ids`, the call of `f` has a value in
 the input, under partial functions, which it lowers to: the converse of `def_call`. -/
 theorem def_call_back [ByResults] [G.Unfolds] [G.Reads] (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program)
-    (hL : LinkTruth O R r L G) (htot : R.total = false) (hAsQ : AssumesQD G O R r L)
-    (hAsQL : AssumesQDL G O R r L)
+    (hL : LinkTruth O R r L G) (htot : R.total = false) (hp : R.propAsm = false)
+    (hAsQ : AssumesQD G O R r L) (hAsQL : AssumesQDL G O R r L)
     {f g : Id} {ks : List LK} {k : LK} {o : Option (List Ty)}
     (hf : (L.sig R).funs f o = some (g, ks, k)) {θ : List Ty}
     (hθ : ∀ θ', o = some θ' → TysAt [] θ θ') {ids : List Id} (hnd : ids.Nodup)
@@ -270,7 +271,7 @@ theorem def_call_back [ByResults] [G.Unfolds] [G.Reads] (hO : O.Sound) (hRsp : O
     exact ⟨v1, by simpa [env_vars] using h1, h3, w1, h4,
       fun _ _ => by rw [fevalA]; simpa [env_vars] using h2⟩
   have hpS : partialFns R.program = true := by simp [InputRead.program, partialFns, htot]
-  have H := hL.truth.back rfl hpS (link_backExtra hO hRsp hTW hL hpS hAsQ hAsQL)
+  have H := hL.truth.back rfl hpS (link_backExtra hO hRsp hTW hL hp hAsQ hAsQL)
   have hl := Inox.Lowered.feval_list_vars (G := G) (O := O) (P := linkProgram R r L) (n := m)
     (env := .Env [] bs') (forall2_imp_mem (bind_lookups hnd hbs') fun x _ _ h => by
       simpa [env_vars] using h)
