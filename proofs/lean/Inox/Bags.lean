@@ -2,6 +2,7 @@
 import Inox.Semantics
 import Inox.MonoAll
 import Inox.FMono
+import Inox.Quotient.Eventually
 
 /-!
 The encoder of bags (`inox.solvers.theories.BagEncoder`), in the semantics of Inox.
@@ -424,16 +425,83 @@ end Construct
 A bag of the semantics is a list of entries, which its operations build without two equal
 elements and with positive multiplicities. They compare elements with the equality of the
 program, which is given by an oracle: the lemmas below are about elements `K` on which it is an
-equivalence `E` that never gets stuck. Under it, each operation is a function of the entries,
-and the multiplicities of its result are those that the encoder's `get` computes. -/
+equivalence `E` that never gets stuck. It may run out of fuel, as the equality of a quotient
+does, which calls a function: each comparison has its result from some fuel on (`Ends`). Under it,
+each operation is a function of the entries, and the multiplicities of its result are those that
+the encoder's `get` computes, with any fuel that the operation doesn't run out of. -/
+
+/-- The computation `f` of its fuel has the result `r` from some fuel on, and runs out of fuel
+where it doesn't have it. -/
+structure Ends {α : Type} (f : Int → Result α) (r : α) : Prop where
+  le : ∀ n, f n = .OutOfFuel ∨ f n = .Ok r
+  ev : Inox.Quotient.Ev f r
+
+theorem Ends.const {α : Type} {f : Int → Result α} {r : α} (h : ∀ n, f n = .Ok r) : Ends f r :=
+  ⟨fun n => .inr (h n), Inox.Quotient.ev_const h⟩
+
+theorem Ends.congr {α : Type} {f g : Int → Result α} {r : α} (h : Ends f r) (e : ∀ n, g n = f n) :
+    Ends g r :=
+  ⟨fun n => e n ▸ h.le n, let ⟨N, hN⟩ := h.ev; ⟨N, fun m hm => (e m).trans (hN m hm)⟩⟩
+
+/-- A result that the computation has is `r`. -/
+theorem Ends.ok {α : Type} {f : Int → Result α} {r r' : α} (h : Ends f r) {n : Int}
+    (e : f n = .Ok r') : r' = r := by
+  rcases h.le n with h | h <;> rw [h] at e <;> cases e; rfl
+
+/-- The computation has the result `r` where it doesn't run out of fuel. -/
+theorem Ends.eq {α : Type} {f : Int → Result α} {r : α} (h : Ends f r) {n : Int}
+    (e : f n ≠ .OutOfFuel) : f n = .Ok r :=
+  (h.le n).resolve_left e
+
+/-- A computation monotone in its fuel that has a result from some fuel on runs out of fuel
+where it doesn't have it. -/
+theorem Ends.of_mono {α : Type} {f : Int → Result α} (hm : ∀ n m, n ≤ m → Inox.Bridge.Le (f n) (f m))
+    {r : α} (h : Inox.Quotient.Ev f r) : Ends f r := by
+  refine ⟨fun n => ?_, h⟩
+  obtain ⟨N, hN⟩ := h
+  have e := hN (max n N) (Int.le_max_right n N)
+  rcases hm n (max n N) (Int.le_max_left n N) with h | h
+  · exact .inl h
+  · exact .inr (h.symm.trans e)
+
+/-- A step that matches on a computation with a result and goes on with another. -/
+theorem Ends.bind {α β : Type} {f : Int → Result α} {r : α} {g : α → Int → Result β} {s : β}
+    (hf : Ends f r) (hg : Ends (g r) s) :
+    Ends (fun n => match f n with
+      | .Ok a => g a n
+      | .Stuck => .Stuck
+      | .OutOfFuel => .OutOfFuel) s := by
+  refine ⟨fun n => ?_, ?_⟩
+  · rcases hf.le n with h | h
+    · simp [h]
+    · simp only [h]; exact hg.le n
+  · obtain ⟨N, hN⟩ := Inox.Quotient.Ev.and hf.ev hg.ev
+    exact ⟨N, fun m hm => by simp only [(hN m hm).1, (hN m hm).2]⟩
 
 /-- The equality of the program on the elements `K`: it decides the equivalence `E`. -/
 structure KeyEq (O : Oracle) (P : Program) (K : Value → Prop) (E : Value → Value → Bool) :
     Prop where
-  eq : ∀ fuel a b, K a → K b → O.value_eq P fuel a b = .Ok (E a b)
+  eq : ∀ a b, K a → K b → Ends (fun fuel => O.value_eq P fuel a b) (E a b)
   refl : ∀ a, K a → E a a = true
   symm : ∀ a b, K a → K b → E a b = true → E b a = true
   trans : ∀ a b c, K a → K b → K c → E a b = true → E b c = true → E a c = true
+
+/-- An equality that never runs out of fuel. -/
+theorem KeyEq.ofAll {O : Oracle} {P : Program} {K : Value → Prop} {E : Value → Value → Bool}
+    (eq : ∀ fuel a b, K a → K b → O.value_eq P fuel a b = .Ok (E a b))
+    (refl : ∀ a, K a → E a a = true) (symm : ∀ a b, K a → K b → E a b = true → E b a = true)
+    (trans : ∀ a b c, K a → K b → K c → E a b = true → E b c = true → E a c = true) :
+    KeyEq O P K E :=
+  ⟨fun a b ha hb => .const fun fuel => eq fuel a b ha hb, refl, symm, trans⟩
+
+/-- An equality with its results from some fuel on, under a sound oracle. -/
+theorem KeyEq.ofEv {O : Oracle} {P : Program} {K : Value → Prop} {E : Value → Value → Bool}
+    (hO : O.Sound) (eq : ∀ a b, K a → K b → Inox.Quotient.Ev (fun fuel => O.value_eq P fuel a b) (E a b))
+    (refl : ∀ a, K a → E a a = true) (symm : ∀ a b, K a → K b → E a b = true → E b a = true)
+    (trans : ∀ a b c, K a → K b → K c → E a b = true → E b c = true → E a c = true) :
+    KeyEq O P K E :=
+  ⟨fun a b ha hb => .of_mono (fun _ _ h => Inox.Bridge.value_eq_mono_all hO h a b) (eq a b ha hb), refl, symm,
+    trans⟩
 
 /-- `R` relates the elements of bags in a program to what the encoder makes of them in the program
 `P`, whose equality decides that of the elements, `E`, with enough fuel: elements that hold bags are
@@ -452,7 +520,10 @@ def Cod (R : Value → Value → Prop) (v' : Value) : Prop := ∃ v, R v v'
 /-- Elements that the encoder keeps. -/
 theorem KeyEq.rel {O : Oracle} {P : Program} {K : Value → Prop} {E : Value → Value → Bool}
     (h : KeyEq O P K E) : KeyRel O P (fun v v' => v = v' ∧ K v) E :=
-  ⟨by rintro a _ b _ ⟨rfl, ha⟩ ⟨rfl, hb⟩; exact ⟨0, fun fuel _ => h.eq fuel a b ha hb⟩⟩
+  ⟨by
+    rintro a _ b _ ⟨rfl, ha⟩ ⟨rfl, hb⟩
+    obtain ⟨N, hN⟩ := (h.eq a b ha hb).ev
+    exact ⟨N.toNat, fun fuel hf => hN fuel (by omega)⟩⟩
 
 section Entries
 variable (E : Value → Value → Bool)
@@ -610,49 +681,76 @@ theorem mult_merge (hE : KeyEq O P K E) (op : BagOp) {ys : List BagEntry}
         mult_congr hE hys hx hw hxw]
     · simp only [mult, ite_eq_right hxw]
 
-/-- The operations of the semantics compute these functions of the entries. -/
-theorem bag_get_eq (hO : O.Sound) (hE : KeyEq O P K E) : ∀ {xs : List BagEntry},
-    Canon E K xs → ∀ {v : Value}, K v → O.bag_get P fuel xs v = .Ok (mult E xs v)
-  | [], _, _, _ => by rw [hO.bag_get]; rfl
+/-- The operations of the semantics compute these functions of the entries, with any fuel that they
+don't run out of. -/
+theorem bag_get_ends (hO : O.Sound) (hE : KeyEq O P K E) : ∀ {xs : List BagEntry},
+    Canon E K xs → ∀ {v : Value}, K v → Ends (fun fuel => O.bag_get P fuel xs v) (mult E xs v)
+  | [], _, _, _ => .const fun _ => by rw [hO.bag_get]; rfl
   | .BagEntry x n :: rest, ⟨hx, _, _, hrest⟩, v, hv => by
-    rw [hO.bag_get]
-    simp only [hE.eq _ x v hx hv, mult]
-    split
-    · rfl
-    · exact bag_get_eq hO hE hrest hv
+    refine (Ends.bind (hE.eq x v hx hv) (g := fun a fuel =>
+      if _h : a = true then .Ok n else O.bag_get P fuel rest v) ?_).congr fun fuel => by
+        rw [hO.bag_get]; cases h : O.value_eq P fuel x v <;> simp [h]
+    cases h : E x v
+    · simpa [mult, h] using bag_get_ends hO hE hrest hv
+    · exact .const fun _ => by simp [mult, h]
 
-theorem bag_remove_eq (hE : KeyEq O P K E) : ∀ {xs : List BagEntry},
-    Canon E K xs → ∀ {v : Value}, K v → bag_remove O P fuel xs v = .Ok (remove E xs v)
-  | [], _, _, _ => by rw [bag_remove]; rfl
+theorem bag_remove_ends (hE : KeyEq O P K E) : ∀ {xs : List BagEntry},
+    Canon E K xs → ∀ {v : Value}, K v → Ends (fun fuel => bag_remove O P fuel xs v) (remove E xs v)
+  | [], _, _, _ => .const fun _ => by rw [bag_remove]; rfl
   | .BagEntry x n :: rest, ⟨hx, _, _, hrest⟩, v, hv => by
-    rw [bag_remove]
-    simp only [hE.eq _ x v hx hv, remove]
-    split
-    · exact bag_remove_eq hE hrest hv
-    · rw [bag_remove_eq hE hrest hv]
+    refine (Ends.bind (hE.eq x v hx hv) (g := fun a fuel =>
+      if _h : a = true then bag_remove O P fuel rest v else
+        match bag_remove O P fuel rest v with
+        | .Ok ys => .Ok (.BagEntry x n :: ys)
+        | .Stuck => .Stuck
+        | .OutOfFuel => .OutOfFuel) ?_).congr fun fuel => by
+          rw [bag_remove]; cases h : O.value_eq P fuel x v <;> cases h' : bag_remove O P fuel rest v <;>
+            simp [h, h']
+    cases h : E x v
+    · simp only [Bool.false_eq_true, dite_false, remove, h, ite_false]
+      exact (Ends.bind (g := fun ys _ => .Ok (.BagEntry x n :: ys)) (bag_remove_ends hE hrest hv)
+        (.const fun _ => rfl)).congr fun fuel => by cases h : bag_remove O P fuel rest v <;> simp [h]
+    · simpa [remove, h] using bag_remove_ends hE hrest hv
 
-theorem bag_set_eq (hE : KeyEq O P K E) {xs : List BagEntry} (hxs : Canon E K xs) {v : Value}
-    (hv : K v) (n : Int) : bag_set O P fuel xs v n = .Ok (set E xs v n) := by
-  rw [bag_set, bag_remove_eq hE hxs hv]
-  simp only [set]
-  split <;> rfl
+theorem bag_set_ends (hE : KeyEq O P K E) {xs : List BagEntry} (hxs : Canon E K xs) {v : Value}
+    (hv : K v) (n : Int) : Ends (fun fuel => bag_set O P fuel xs v n) (set E xs v n) := by
+  refine (Ends.bind (bag_remove_ends hE hxs hv) (g := fun ys _ =>
+    if _h : (0 : Int) < n then .Ok (.BagEntry v n :: ys) else .Ok ys) ?_).congr fun fuel => by
+      rw [bag_set]; cases h : bag_remove O P fuel xs v <;> simp [h]
+  exact .const fun _ => by simp only [set]; split <;> rfl
 
-theorem bag_add_all_eq (hO : O.Sound) (hE : KeyEq O P K E) : ∀ {xs acc : List BagEntry},
-    Canon E K acc → Canon E K xs → bag_add_all O P fuel acc xs = .Ok (addAll E acc xs)
-  | [], _, _, _ => by rw [bag_add_all]; rfl
+theorem bag_add_all_ends (hO : O.Sound) (hE : KeyEq O P K E) : ∀ {xs acc : List BagEntry},
+    Canon E K acc → Canon E K xs → Ends (fun fuel => bag_add_all O P fuel acc xs) (addAll E acc xs)
+  | [], _, _, _ => .const fun _ => by rw [bag_add_all]; rfl
   | .BagEntry x n :: rest, acc, hacc, ⟨hx, _, _, hrest⟩ => by
-    rw [bag_add_all]
-    simp only [bag_get_eq hO hE hacc hx, bag_set_eq hE hacc hx, addAll]
-    exact bag_add_all_eq hO hE (canon_set hE hacc hx _) hrest
+    refine (Ends.bind (bag_get_ends hO hE hacc hx) (g := fun m fuel =>
+      match bag_set O P fuel acc x (m + n) with
+      | .Ok acc2 => bag_add_all O P fuel acc2 rest
+      | .Stuck => .Stuck
+      | .OutOfFuel => .OutOfFuel) ?_).congr fun fuel => by
+        rw [bag_add_all.eq_def]; simp only []
+        cases h : O.bag_get P fuel acc x <;> simp only [h]
+        rename_i m; cases h' : bag_set O P fuel acc x (m + n) <;> simp [h']
+    exact (Ends.bind (g := fun acc2 fuel => bag_add_all O P fuel acc2 rest) (bag_set_ends hE hacc hx _)
+      (bag_add_all_ends hO hE (canon_set hE hacc hx _) hrest)).congr fun fuel => by
+        cases h : bag_set O P fuel acc x (mult E acc x + n) <;> simp [h]
 
-theorem bag_merge_eq (hO : O.Sound) (hE : KeyEq O P K E) (op : BagOp) {ys : List BagEntry}
+theorem bag_merge_ends (hO : O.Sound) (hE : KeyEq O P K E) (op : BagOp) {ys : List BagEntry}
     (hys : Canon E K ys) : ∀ {xs acc : List BagEntry}, Canon E K acc → Canon E K xs →
-      bag_merge O P fuel op acc xs ys = .Ok (merge E op acc xs ys)
-  | [], _, _, _ => by rw [bag_merge]; rfl
+      Ends (fun fuel => bag_merge O P fuel op acc xs ys) (merge E op acc xs ys)
+  | [], _, _, _ => .const fun _ => by rw [bag_merge]; rfl
   | .BagEntry x n :: rest, acc, hacc, ⟨hx, _, _, hrest⟩ => by
-    rw [bag_merge]
-    simp only [bag_get_eq hO hE hys hx, bag_set_eq hE hacc hx, merge]
-    exact bag_merge_eq hO hE op hys (canon_set hE hacc hx _) hrest
+    refine (Ends.bind (bag_get_ends hO hE hys hx) (g := fun m fuel =>
+      match bag_set O P fuel acc x (bag_combine op n m) with
+      | .Ok acc2 => bag_merge O P fuel op acc2 rest ys
+      | .Stuck => .Stuck
+      | .OutOfFuel => .OutOfFuel) ?_).congr fun fuel => by
+        rw [bag_merge.eq_def]; simp only []
+        cases h : O.bag_get P fuel ys x <;> simp only [h]
+        rename_i m; cases h' : bag_set O P fuel acc x (bag_combine op n m) <;> simp [h']
+    exact (Ends.bind (g := fun acc2 fuel => bag_merge O P fuel op acc2 rest ys)
+      (bag_set_ends hE hacc hx _) (bag_merge_ends hO hE op hys (canon_set hE hacc hx _) hrest)).congr
+        fun fuel => by cases h : bag_set O P fuel acc x (bag_combine op n (mult E ys x)) <;> simp [h]
 
 /-! ### The equality of bags -/
 
@@ -661,16 +759,17 @@ def sub (E : Value → Value → Bool) : List BagEntry → List BagEntry → Boo
   | [], _ => true
   | .BagEntry x n :: rest, ys => decide (n = mult E ys x) && sub E rest ys
 
-theorem sub_bag_eq (hO : O.Sound) (hE : KeyEq O P K E) {ys : List BagEntry}
+theorem sub_bag_ends (hO : O.Sound) (hE : KeyEq O P K E) {ys : List BagEntry}
     (hys : Canon E K ys) : ∀ {xs : List BagEntry}, Canon E K xs →
-    O.sub_bag P fuel xs ys = .Ok (sub E xs ys)
-  | [], _ => by rw [hO.sub_bag]; rfl
+    Ends (fun fuel => O.sub_bag P fuel xs ys) (sub E xs ys)
+  | [], _ => .const fun _ => by rw [hO.sub_bag]; rfl
   | .BagEntry x n :: rest, ⟨hx, _, _, hrest⟩ => by
-    rw [hO.sub_bag]
-    simp only [bag_get_eq hO hE hys hx, sub]
+    refine (Ends.bind (bag_get_ends hO hE hys hx) (g := fun m fuel =>
+      if _h : n = m then O.sub_bag P fuel rest ys else .Ok false) ?_).congr fun fuel => by
+        rw [hO.sub_bag]; cases h : O.bag_get P fuel ys x <;> simp [h]
     by_cases h : n = mult E ys x
-    · simp [h, sub_bag_eq hO hE hys hrest]
-    · simp [h]
+    · simpa [h, sub] using sub_bag_ends hO hE hys hrest
+    · exact .const fun _ => by simp [h, sub]
 
 theorem sub_iff {ys : List BagEntry} : ∀ {xs : List BagEntry},
     sub E xs ys = true ↔ ∀ x n, BagEntry.BagEntry x n ∈ xs → n = mult E ys x
@@ -724,18 +823,15 @@ theorem mult_mem (hE : KeyEq O P K E) : ∀ {xs : List BagEntry}, Canon E K xs �
 
 open Classical in
 /-- Two bags are equal when every element has the same multiplicity in both. -/
-theorem bag_value_eq (hO : O.Sound) (hE : KeyEq O P K E) {xs ys : List BagEntry}
-    (hxs : Canon E K xs) (hys : Canon E K ys) (t u : Ty) :
-    O.value_eq P fuel (.BagV t xs) (.BagV u ys) =
-      .Ok (decide (∀ w, K w → mult E xs w = mult E ys w)) := by
+theorem bag_eq_sub (hE : KeyEq O P K E) {xs ys : List BagEntry} (hxs : Canon E K xs)
+    (hys : Canon E K ys) :
+    (sub E xs ys && sub E ys xs) = decide (∀ w, K w → mult E xs w = mult E ys w) := by
   have half : ∀ {xs ys : List BagEntry}, Canon E K xs → Canon E K ys →
       sub E xs ys = true → ∀ w, K w → mult E xs w ≠ 0 → mult E xs w = mult E ys w := by
     intro xs ys hxs hys hsub w hw hne
     obtain ⟨x, n, hmem, hx, hn⟩ := mult_entry hne
     rw [← hn, sub_iff.1 hsub x n hmem]
     exact mult_congr hE hys (canon_key hxs hmem) hw hx
-  rw [hO.value_eq]
-  simp only [sub_bag_eq hO hE hys hxs, sub_bag_eq hO hE hxs hys]
   by_cases h : ∀ w, K w → mult E xs w = mult E ys w
   · have h1 : sub E xs ys = true :=
       sub_iff.2 fun x n hmem => by
@@ -757,6 +853,20 @@ theorem bag_value_eq (hO : O.Sound) (hE : KeyEq O P K E) {xs ys : List BagEntry}
         · exact half hxs hys h1 w hw c1
       · simp [h1, h2]
     · simp [h1]
+
+open Classical in
+/-- Two bags are equal when every element has the same multiplicity in both. -/
+theorem bag_value_ends (hO : O.Sound) (hE : KeyEq O P K E) {xs ys : List BagEntry}
+    (hxs : Canon E K xs) (hys : Canon E K ys) (t u : Ty) :
+    Ends (fun fuel => O.value_eq P fuel (.BagV t xs) (.BagV u ys))
+      (decide (∀ w, K w → mult E xs w = mult E ys w)) := by
+  rw [← bag_eq_sub hE hxs hys]
+  refine (Ends.bind (sub_bag_ends hO hE hys hxs) (g := fun a fuel =>
+    if _h : a = true then O.sub_bag P fuel ys xs else .Ok false) ?_).congr fun fuel => by
+      rw [hO.value_eq]; cases h : O.sub_bag P fuel xs ys <;> simp [h]
+  cases h : sub E xs ys
+  · exact .const fun _ => by simp
+  · simpa using sub_bag_ends hO hE hxs hys
 
 end Entries
 
