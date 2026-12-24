@@ -121,12 +121,23 @@ theorem contractAt_call [FunTyping] (hO : O.Sound) (hTW : O.TypingWF R.program)
   rw [eval, eval_list_vars (bind_lookups hnd hbs)] at hev
   exact ⟨n, a, hev, hty⟩
 
+/-- `unintSem` is the call of `unintCall` without type arguments. -/
+theorem unintSem_eq {P : Program} {n : Int} {f : Id} {vs : List Value} :
+    unintSem O P n f vs = unintCall O P n f [] vs := by
+  obtain ⟨_, _, _, is, _, _⟩ := P
+  unfold unintSem unintCall
+  split
+  · rfl
+  dsimp only [progInterps]
+  cases lookup_interpretation is f [] with
+  | Ok i => obtain ⟨_, _, ps, _, _, _⟩ := i; dsimp only; cases bind_all ps vs <;> rfl
+  | _ => rfl
+
 /-- The uninterpreted functions of `unintVals` have values at arguments of its types. -/
 theorem unintVals_ok (hO : O.Sound) (hTW : O.TypingWF R.program) (hC : R.InterpsTyped O) :
     CallsV O R.program (unintVals R) := by
   intro q hq xs hxs
   obtain ⟨⟨f, tps, T⟩, -, hq⟩ := List.mem_filterMap.mp hq
-  dsimp only at hq
   split at hq
   swap
   · cases hq
@@ -145,7 +156,7 @@ theorem unintVals_ok (hO : O.Sound) (hTW : O.TypingWF R.program) (hC : R.Interps
   obtain ⟨n, v, hv, -⟩ := unint_tcv hO hTW hC hV hxs
   refine ⟨n, v, ?_⟩
   simp only [calleeCall, hO.resolve_all, erase_all]
-  simpa only [unintSem, unintCall, InputRead.program, progInterps] using hv
+  exact unintSem_eq ▸ hv
 
 /-- The functions of `contractVals` have values at arguments of its types. -/
 theorem contractVals_ok [FunTyping] (hO : O.Sound) (hTW : O.TypingWF R.program)
