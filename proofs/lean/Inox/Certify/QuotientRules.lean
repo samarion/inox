@@ -161,7 +161,20 @@ def queryRulesCheck [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (X : 
       coveredITExt r (L.refinements R) L.fnT.isEmpty (callsX r (callVals r V) X) noLams t
         (queryTe R r L (callVals r V)) || Inox.Rules.predUnfoldB r tot t)
 
-/-- `queryRulesCheck`, reading the certificate once rather than once for each fact. -/
+/-- `coveredITExtWith` and `b`, in the order that the check asks them. -/
+theorem coveredITExtFirst_or_or [ByResults] (c : Inox.Rules.CoverIT) (k : Inox.Rules.RuleCtx) (ids : List Id)
+    (r : TermSteps) (Rf : List Refinement) (typed : Bool)
+    (T : Inox.Rules.LamTab) (Jl : List (SmtTerm × SmtTerm)) (t : Term) (te : TagEnv) (b : Bool) :
+    (c.coversFirst r t || ((c.coversQuick r t ||
+        (coveredITExtRest k (Inox.Rules.stepTab k.B k.F) ids r Rf typed T Jl t te || b)) ||
+        coveredITExtLast c k (Inox.Rules.stepTab k.B k.F) r t)) =
+      (coveredITExtWith c k ids r Rf typed T Jl t te || b) := by
+  rw [← coveredITExtFirst_or, ← coversFirst_or_rest, ← coveredITExtLast_quick]
+  ac_rfl
+
+/-- `queryRulesCheck`, reading the certificate once rather than once for each fact, and asking what
+follows with congruence last (`coverAllLast`). The facts that `coveredITX` covers are among those that
+`coveredITExt` does, so that one pass over the facts is enough. -/
 def queryRulesCheckOnce [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (X : OfCalls SmtTerm)
     (V : OfCalls (SmtTerm × SmtTerm)) (tot : Id → Bool := fun _ => false) : Bool :=
   Inox.Rules.closedCheck r && Inox.Rules.intendedCheck r &&
@@ -173,17 +186,21 @@ def queryRulesCheckOnce [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (
     let X := callsX r J X
     let c := Inox.Rules.coverITX r Rf typed X
     let rc := Inox.Rules.ruleCtx r X
+    let Ts := Inox.Rules.stepTab rc.B rc.F
     let ids := eqIdsOf r
     let te := queryTe R r L J
     let Jl := Inox.Rules.lamCalls r (Inox.Rules.pathsI r) (dataOf r) (sigsR r) noLams.run te.vals
-    coverAll r true (X ++ silentX r) (c.covers r) ||
-      coverAll r true (X ++ silentX r) fun t =>
-        coveredITExtWith c rc ids r Rf typed noLams Jl t te || Inox.Rules.predUnfoldB r tot t
+    coverAllLast r true (X ++ silentX r) (c.coversFirst r)
+      (fun t => c.coversQuick r t || (coveredITExtRest rc Ts ids r Rf typed noLams Jl t te ||
+        Inox.Rules.predUnfoldB r tot t))
+      (coveredITExtLast c rc Ts r)
 
 @[csimp] theorem queryRulesCheck_eq_once : @queryRulesCheck = @queryRulesCheckOnce := by
   funext _ R r L X V tot
-  simp only [queryRulesCheck, queryRulesCheckOnce, coveredITExtWith_eq,
-    funext (Inox.Rules.coverITX_covers r _ _ _)]
+  simp only [queryRulesCheck, queryRulesCheckOnce, coverAllLast_eq, coveredITExtFirst_or_or,
+    coveredITExtWith_eq]
+  rw [coverAll_or fun t h => ?_]
+  simp only [coveredITExt, h, Bool.true_or]
 
 /-- The calls of `callsIter` have values where their guards hold, where those of `J` do. -/
 theorem inv_callsIter {G : Graph} [G.Reads] {O : Oracle} {P : Program} {r : TermSteps}
