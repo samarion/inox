@@ -54,7 +54,7 @@ end
 theorem keptAt_of_dropsAt {N : Names} {S : Sig} {ts : List Ty} {A : Ty}
     (h : dropsAt N S (.FunctionType ts (.BagType A)) = true) : keptAt N S A = false := by
   simp only [dropsAt, Bool.and_eq_true] at h
-  simp only [keptAt, h.2, Bool.not_true]
+  simp only [keptAt, h.1.2, Bool.not_true]
 
 /-- The encodings of the encoded program `P` at a type without refinements whose bags, at the
 positions that `Tidy` looks at, give each of their keys a positive multiplicity. -/

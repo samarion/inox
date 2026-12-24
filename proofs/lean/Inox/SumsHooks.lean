@@ -54,8 +54,13 @@ theorem dropsAt_fn {N : Names} {S : Sig} {ts : List Ty} {u : Ty}
   cases u <;> simp only [dropsAt, Bool.false_eq_true] at h
   rename_i A
   simp only [Bool.and_eq_true, Option.isSome_iff_exists] at h
-  obtain ⟨⟨d, hd⟩, ht⟩ := h
+  obtain ⟨⟨⟨d, hd⟩, ht⟩, -⟩ := h
   exact ⟨A, d, rfl, hd, ht⟩
+
+theorem dropsAt_noBag {N : Names} {S : Sig} {ts : List Ty} {A : Ty}
+    (h : dropsAt N S (.FunctionType ts (.BagType A)) = true) : noBag N A = true := by
+  simp only [dropsAt, Bool.and_eq_true] at h
+  exact h.2
 
 theorem dropsAt_fn_ts {N : Names} {S : Sig} {ts ts' : List Ty} {u : Ty} :
     dropsAt N S (.FunctionType ts u) = dropsAt N S (.FunctionType ts' u) := by
@@ -120,7 +125,7 @@ theorem noDropPoly_subst {N : Names} {S : Sig} {U0 : Ty} (h : noDropPoly N S U0 
       simp only [subst_type, erase, dropsAt]
     rename_i A
     simp only [Bool.and_eq_true, Bool.not_eq_true'] at h
-    rw [subst_type_noTP σ [] A h.1, h.2, Bool.and_false]
+    rw [subst_type_noTP σ [] A h.1, h.2, Bool.and_false, Bool.false_and]
 
 /-- Whether the encoded body `b'` of a lambda whose body has the type `U0` at the substitution `[]` calls the function that
 drops keys at the encoding of the type of the elements of the bags `U0`, where these mention no type parameters. -/
@@ -142,11 +147,11 @@ theorem dropPolyOk_subst {N : Names} {S : Sig} {U0 : Ty} {b' : Expr} (h : dropPo
 call of the function that drops keys. -/
 theorem encLamBody_drop {N : Names} {K : EncCfg} {P : Program} {gt : List Inst} {sub ctx : List Param}
     {b : Expr} {A : Ty} {d : Id} (ht : type_of P gt sub ctx b = some (.BagType A)) (hd : K.drop = some d)
-    (hT : K.dropTys (encTy N (K.elemTy A)) = true) :
+    (hT : K.dropTys (encTy N (K.elemTy A)) = true) (hn : noBag N (K.elemTy A) = true) :
     ∃ args, encLamBody N K P gt sub ctx b = .UninterpretedCall d [encTy N (K.elemTy A)] args := by
   unfold encLamBody
   rw [ht]
-  simp only [hd, hT, ite_true]
+  simp only [hd, hT, hn, Bool.and_self, ite_true]
   exact ⟨_, rfl⟩
 
 section
@@ -237,7 +242,7 @@ theorem qHooksS (hN : N.Distinct) (hD : ∀ d, S.drop = some d → ∃ w, DropOn
       rcases hcase with ⟨-, -, -, -, -, -, -, rfl⟩ | ⟨-, ctx, -, -, rfl, hq⟩
       · rw [hu] at htb
         obtain ⟨args, he⟩ := encLamBody_drop (N := N) htb (hKd.trans hdd)
-          (by rw [hKt d hdd, hKe, hA]; exact hdt)
+          (by rw [hKt d hdd, hKe, hA]; exact hdt) (by rw [hKe, hA]; exact dropsAt_noBag (hu ▸ hd))
         rw [hKe, hA] at he
         exact ⟨d, args, hdd, he⟩
       · obtain ⟨d', A', args, h1, h2, h3⟩ := hq gt (erase_all ts) (erase u) hgt htb hd

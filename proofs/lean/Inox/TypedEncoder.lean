@@ -341,7 +341,7 @@ noncomputable def enc (ctx : List Param) : Expr → Expr
     (match type_of P gt sub (append_params (zip_params (param_ids ps)
         (erase_all (subst_types sub (param_types ps)))) ctx) b with
       | some (.BagType t) => match K.drop with
-        | some d => if K.dropTys (encTy N (K.elemTy t)) then
+        | some d => if K.dropTys (encTy N (K.elemTy t)) && noBag N (K.elemTy t) then
             .UninterpretedCall d [encTy N (K.elemTy t)] [enc (append_params (zip_params (param_ids ps)
               (erase_all (subst_types sub (param_types ps)))) ctx) b]
           else enc (append_params (zip_params (param_ids ps)
@@ -493,7 +493,7 @@ function on its encoding. -/
 noncomputable def encLamBody (ctx : List Param) (b : Expr) : Expr :=
   match type_of P gt sub ctx b with
   | some (.BagType t) => match K.drop with
-    | some d => if K.dropTys (encTy N (K.elemTy t)) then
+    | some d => if K.dropTys (encTy N (K.elemTy t)) && noBag N (K.elemTy t) then
         .UninterpretedCall d [encTy N (K.elemTy t)] [enc N K P gt sub ctx b]
       else enc N K P gt sub ctx b
     | none => enc N K P gt sub ctx b
@@ -515,7 +515,26 @@ theorem encLamBody_cases (ctx : List Param) (b : Expr) :
     split
     · rename_i d hd
       split
-      · rename_i hT; exact .inr ⟨t, d, ht, hd, hT, rfl⟩
+      · rename_i hT; exact .inr ⟨t, d, ht, hd, (Bool.and_eq_true _ _ ▸ hT).1, rfl⟩
+      · exact .inl rfl
+    · exact .inl rfl
+  · exact .inl rfl
+
+/-- `encLamBody_cases`, where the encoder drops keys only at types of elements without the datatype of the encoder. -/
+theorem encLamBody_cases_nb (ctx : List Param) (b : Expr) :
+    encLamBody N K P gt sub ctx b = enc N K P gt sub ctx b ∨
+      ∃ t d, type_of P gt sub ctx b = some (.BagType t) ∧ K.drop = some d ∧
+        K.dropTys (encTy N (K.elemTy t)) = true ∧ noBag N (K.elemTy t) = true ∧
+        encLamBody N K P gt sub ctx b = .UninterpretedCall d [encTy N (K.elemTy t)] [enc N K P gt sub ctx b] := by
+  unfold encLamBody
+  split
+  · rename_i t ht
+    split
+    · rename_i d hd
+      split
+      · rename_i hT
+        rw [Bool.and_eq_true] at hT
+        exact .inr ⟨t, d, ht, hd, hT.1, hT.2, rfl⟩
       · exact .inl rfl
     · exact .inl rfl
   · exact .inl rfl
@@ -1194,7 +1213,8 @@ structure Fit (N : Names) (S : Sig) (Te : Nat → Ty → Prop) (K : EncCfg) (cs 
   dropTys : ∀ T, K.dropTys T = true → S.dropTys T = true
   /-- Where the encoder drops the keys of the bags of elements `t`, the encoder gives these elements the
   type of the elements of their bags. -/
-  dropTy : ∀ t d, K.drop = some d → K.dropTys (encTy N (K.elemTy t)) = true → Te (K.bag (erase t)) (K.elemTy t)
+  dropTy : ∀ t d, K.drop = some d → K.dropTys (encTy N (K.elemTy t)) = true → noBag N (K.elemTy t) = true →
+    Te (K.bag (erase t)) (K.elemTy t)
 
 /-- `Γ` gives the variables that are free in `e'` the kinds of their types in `ctx`. -/
 def Agree (K : EncCfg) (Γ : Id → Option Kind) (ctx : List Param) (e' : Expr) : Prop :=

@@ -196,9 +196,10 @@ namespace Inox.Bags
 open Inox.Semantics Inox.Encoded
 
 /-- The types of functions without refinements whose encodings drop the keys of multiplicity 0 from the bags they
-give: those whose results are bags of elements at whose encoded type the signature has a function that does. -/
+give: those whose results are bags of elements at whose encoded type the signature has a function that does, where
+the type of the elements doesn't mention the datatype of the encoder. -/
 def dropsAt (N : Names) (S : Sig) : Ty → Bool
-  | .FunctionType _ (.BagType A) => S.drop.isSome && S.dropTys (encTy N A)
+  | .FunctionType _ (.BagType A) => S.drop.isSome && S.dropTys (encTy N A) && noBag N A
   | _ => false
 
 end Inox.Bags
