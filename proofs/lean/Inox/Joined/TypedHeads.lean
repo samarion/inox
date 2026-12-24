@@ -401,7 +401,7 @@ def lamHead (R : InputRead) (W : List (Callee × List Ty × List Ty)) (V : List 
   | n + 1, σ, Γ, e => match e, tcE R.ctors R.sorts GT σ Γ e with
     | .Lambda _ b, some U => ebeq (erase U) U && noAsm R.safe b &&
         (fvE e).all (fun x => (ibVarTy Γ x).any (headCap R)) &&
-        typedAs W V R.funs R.ctors R.sorts GT (typedHeadB R V GT (lamHead R W V GT n)) 200 true σ [] Γ [] e U
+        typedAs W V R.funs R.ctors R.sorts GT (typedHeadB R V GT (lamHead R W V GT n)) 200 true σ {} Γ [] e U
     | _, _ => false
 
 /-- `typedHeadB`, with the lambdas of `lamHead`. -/
@@ -442,7 +442,7 @@ theorem lamHead_sound [InterpsOk O R] (hRsp : O.Respects) {W : List (Callee × L
     have ht := tcva_eval_sub hO.toSoundRest (evalOk_of_sound hO).call m hGT hT hL hRt hΓ hB hag v hv
     rw [tcE_erased' hT] at ht
     refine typedAs_sound hO hRsp hTW hW hGT (rich_head hO hTW hGT hV (lamHead_sound hRsp hW hV n))
-      (fun _ _ _ => HeadV.typed) hV 200 true hag [] Γ [] _ T vs h hU hΓ hB (fun _ _ _ h => by simp at h)
+      (fun _ _ _ => HeadV.typed) hV 200 true hag {} Γ [] _ T vs h hU hΓ hB knownV_nil
       (fun _ => hE) (fun _ _ _ h => by simp at h) m v hv ht ?_
     by_cases hN : O.AdmitsAll R.program ∨ progPartial R.program = true
     · exact hN.elim .inl fun h => .inr (.inl h)

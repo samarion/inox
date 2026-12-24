@@ -401,7 +401,7 @@ def lamValuedB (R : InputRead) (Γ : List (Id × Ty)) (F : List (Id × List Ty))
     (Ts : List Ty) : Bool :=
   (param_ids ps).length == Ts.length &&
     valuedIn (sideUnints R) R.funs R.ctors R.sorts (R.stepGt (.Lambda ps b)) noRich 1000 false []
-      (F.filter fun p => !mem_id p.1 (param_ids ps)) ((param_ids ps).zip Ts ++ Γ) b
+      { funs := F.filter fun p => !mem_id p.1 (param_ids ps) } ((param_ids ps).zip Ts ++ Γ) b
 
 /-- A function value that Inox types has a value at every argument of the types of its parameters, where
 functions are total. -/
@@ -443,9 +443,9 @@ theorem lamValuedB_ok (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program]
     (lamsAt_body hO hGT hT hE hp hV hB) (Rooted.bind ⟨[], rfl, fun _ _ => rfl⟩ hl hcs)
     (ctxV_bind (ctxV_trim hV _) (by rw [hTs]; exact hyt) hcs)
     (CtxBound.bind hl hcs fun x h1 h2 => hB.trim x (by simp [occurs_free, h1, h2]))
-    (funsV_bind (fun f As w hf hw xs hx => hF f As w hf (lookup_trim_ok hw).2 xs hx.weak) hcs
+    (knownV_funs (funsV_bind (fun f As w hf hw xs hx => hF f As w hf (lookup_trim_ok hw).2 xs hx.weak) hcs
       (q := fun f => !mem_id f (param_ids ps)) fun f hf hm => by
-        simp [Inox.Canon.mem_id_iff.mpr hm] at hf) (fun h => by cases h)
+        simp [Inox.Canon.mem_id_iff.mpr hm] at hf)) (fun h => by cases h)
   exact ⟨a, k, cs, hcs, hk⟩
 
 /-- The function value of `e`, of `sideTy` at `FunctionType Ts U`, has a value at every argument,

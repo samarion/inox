@@ -262,7 +262,7 @@ def sideCands (R : InputRead) : List Expr :=
 
 /-- An expression of the input that is lowered to the expression `a` of the query, one of the function
 values that `t` applies: that of `Link.sideE` or one of `cs`, if it has function values. The variables
-`ws` are not among those of the link, so that expressions of these are not checked here. -/
+`ws` are arguments of witnesses, which name themselves. -/
 def sideFrom [ByResults] (R : InputRead) (r : Inox.TermSteps) (L : Link) (ws : List Id) (cs : List Expr) (t : Sig)
     (a : Expr) : Option Expr :=
   let e := L.sideE ws 100 a
@@ -290,33 +290,6 @@ def DiffDef.apps (d : DiffDef) : List Expr :=
   let as := d.ws.map Expr.Variable
   [.Application d.f as, .Application d.g as]
 
-/-- The definitions of the witnesses `ps` that are steps, each in the input extended by those before
-it, and those that are none of them yet, whose function values may be arguments of later ones: in one
-pass. The variables `ws` are the arguments of those before them, and `cs` expressions of the input. -/
-def diffPass [ByResults] (r : Inox.TermSteps) (L : Link) :
-    InputRead → List Id → List Expr → List WitQ → List DiffDef × List WitQ
-  | _, _, _, [] => ([], [])
-  | R, ws, cs, w :: ps => match witDiff R r L ws cs w with
-    | some d => if diffStepCheckP R d then
-        let q := diffPass r L (R.addVars d.ws d.Ts) (d.ws ++ ws) (d.apps ++ cs) ps
-        (d :: q.1, q.2)
-      else
-        let q := diffPass r L R ws cs ps
-        (q.1, w :: q.2)
-    | none =>
-      let q := diffPass r L R ws cs ps
-      (q.1, w :: q.2)
-
-/-- The definitions of `n` passes over the witnesses `ps`, until one takes none. -/
-def diffPasses [ByResults] (r : Inox.TermSteps) (L : Link) :
-    Nat → InputRead → List Id → List Expr → List WitQ → List DiffDef
-  | 0, _, _, _, _ => []
-  | n + 1, R, ws, cs, ps =>
-    let q := diffPass r L R ws cs ps
-    if q.1.isEmpty then [] else
-      q.1 ++ diffPasses r L n (R.addVarsL q.1) (q.1.flatMap (·.ws) ++ ws)
-        (q.1.flatMap DiffDef.apps ++ cs) q.2
-
 /-- `L` where the arguments of the definitions `ds` are the variables of the query of the same
 names, and are where the function values of the definitions differ if they do. Those that are
 function values are applied through the graph of their type. -/
@@ -326,6 +299,34 @@ def Link.addWits (L : Link) (ds : List DiffDef) : Link :=
     ψ := L.ψ ++ ds.flatMap fun d => (d.ws.zip d.Ts).filterMap fun (w, T) =>
       if isFunArrow T then (fnTyGraph L.fg T).map (w, ·) else none
     dw := ds.map DiffDef.dw }
+
+/-- The definitions of the witnesses `ps` that are steps, each in the input extended by those before
+it, and those that are none of them yet, whose function values may be arguments of later ones: in one
+pass. The variables `ws` are the arguments of those before them, which the link `L` has
+(`Link.addWits`), and `cs` expressions of the input. -/
+def diffPass [ByResults] (r : Inox.TermSteps) :
+    Link → InputRead → List Id → List Expr → List WitQ → List DiffDef × List WitQ
+  | _, _, _, _, [] => ([], [])
+  | L, R, ws, cs, w :: ps => match witDiff R r L ws cs w with
+    | some d => if diffStepCheckP R d then
+        let q := diffPass r (L.addWits [d]) (R.addVars d.ws d.Ts) (d.ws ++ ws) (d.apps ++ cs) ps
+        (d :: q.1, q.2)
+      else
+        let q := diffPass r L R ws cs ps
+        (q.1, w :: q.2)
+    | none =>
+      let q := diffPass r L R ws cs ps
+      (q.1, w :: q.2)
+
+/-- The definitions of `n` passes over the witnesses `ps`, until one takes none. -/
+def diffPasses [ByResults] (r : Inox.TermSteps) :
+    Nat → Link → InputRead → List Id → List Expr → List WitQ → List DiffDef
+  | 0, _, _, _, _, _ => []
+  | n + 1, L, R, ws, cs, ps =>
+    let q := diffPass r L R ws cs ps
+    if q.1.isEmpty then [] else
+      q.1 ++ diffPasses r n (L.addWits q.1) (R.addVarsL q.1) (q.1.flatMap (·.ws) ++ ws)
+        (q.1.flatMap DiffDef.apps ++ cs) q.2
 
 /-- The types of the arguments of the function values of the type `T`, and of those that these take
 or return, to the depth `n`. -/
@@ -372,27 +373,49 @@ def anyDefs [ByResults] (Γs : List (Id × Ty)) (Ts : List Ty) :
     | some d => d :: anyDefs Γs Ts (R.addVars d.ws d.Ts) (L.addWits [d]) as
     | none => anyDefs Γs Ts R L as
 
+/-- The variables that are function values in the value `e` of the type `T`, `n` deep, with their types: of
+the components of tuples, the elements of sets, the keys and values of maps and the fields of
+constructors. -/
+def fnVarsIn (R : InputRead) (L : Link) : Nat → Ty → Expr → List (Id × Ty)
+  | 0, _, _ => []
+  | n + 1, T, e => match e, erase T with
+    | .Variable y, T => if isFnTy T then [(y, T)] else []
+    | .Tuple es, .TupleType Ts => (Ts.zip es).flatMap fun p => fnVarsIn R L n p.1 p.2
+    | .FiniteSet es _, .SetType T => es.flatMap (fnVarsIn R L n T)
+    | .FiniteMap es d _ _, .MapType K V => fnVarsIn R L n V d ++ es.flatMap fun
+      | .ExprPair a b => fnVarsIn R L n K a ++ fnVarsIn R L n V b
+    | .ADT c _ es, .ADTType s tps => match L.ctorOf R c with
+      | some (c, _) => ((fieldsAt R.ctors R.sorts s tps c).zip es).flatMap fun p => fnVarsIn R L n p.1 p.2
+      | none => []
+    | _, _ => []
+
 /-- The variables of the query of `r` that the link `L` of `R` names nothing of the input by, and that
-the script applies codes of function values to whose failures it says (`Link.nf`), at parameters that
-are function values, with the types of these: the solver names such an argument also where it neither
-compares function values there nor types it, as those of the bodies of two lambdas. -/
+the script applies codes of function values to, as parameters or in these (`fnVarsIn`), where they are
+function values, with their types: the solver names such an argument also where it neither compares
+function values there nor types it, as those of the bodies of two lambdas. These
+are the applications whose failures the script defines (`Link.nf`), and where functions are total, those of its
+facts, which say nothing of failures. -/
 def codeArgWits (R : InputRead) (r : Inox.TermSteps) (L : Link) (Γ : List (Id × Ty)) :
     List (Id × Ty) :=
-  if L.nf.isEmpty then [] else
+  let gs := (L.ψ ++ L.ψr ++ L.wa.map fun p => (p.1, p.1)).filter fun p => (L.appTy R p.2).any isFnTy
+  if L.nf.isEmpty && (!R.total || gs.isEmpty) then [] else
   let ys := Γ.filter fun (y, _) => !(R.vars.map Prod.fst).contains y && (L.pre y).isNone &&
     (L.sideOf y).isNone
-  if ys.isEmpty then [] else r.fresh.flatMap fun
-    | .define _ rhs =>
-      let t := __eo_to_smt rhs
-      match smtHead t with
-      | .UConst s _ => match (L.nf.find? fun p => nm p.1 == s).bind fun p => L.appTy R p.2 with
-        | some (.FunctionType Ts _) => ((smtArgs t).tail.zip Ts).filterMap fun
-          | (.UConst s' _, T) => if isFnTy (erase T) then
-              (ys.find? fun y => nm y.1 == s').map fun y => (y.1, erase T) else none
-          | _ => none
-        | _ => []
+  if ys.isEmpty then [] else
+  let args (t : Smtm.SmtTerm) (g : Id → Option Id) : List (Id × Ty) :=
+    match Inox.Bridge.back r.tuples (appIds r) t with
+    | .FunctionInvocation f _ es => match (g f).bind (L.appTy R ·) with
+      | some (.FunctionType Ts _) => ((Ts.zip es.tail).flatMap fun p => fnVarsIn R L 100 p.1 p.2).filter
+          fun p => ys.any (·.1 == p.1)
       | _ => []
     | _ => []
+  (r.fresh.flatMap fun
+    | .define _ rhs => args (__eo_to_smt rhs) (L.nf.lookup ·)
+    | _ => []) ++
+  if !R.total then [] else
+    ((r.facts.flatMap fun f => (appTerms (__eo_to_smt f)).filter fun t => match smtHead t with
+        | .UConst c _ => gs.any fun p => decide (nm p.2 = c)
+        | _ => false).eraseDups).flatMap (args · some)
 
 /-- The definitions `anyDef` of the variables `ps`, with their types, that are steps, each in the
 input extended by those before it. -/
@@ -435,22 +458,22 @@ def allPasses [ByResults] (R : InputRead) (r : Inox.TermSteps) (L : Link) (Γs :
   | 0, ds => ds
   | n + 1, ds =>
     let left := ps.filter fun p => !ds.any (·.ws == p.2.2.2)
-    let ds := ds ++ diffPasses r L left.length (R.addVarsL ds) (ds.flatMap (·.ws))
+    let ds := ds ++ diffPasses r left.length (L.addWits ds) (R.addVarsL ds) (ds.flatMap (·.ws))
       (ds.flatMap DiffDef.apps ++ cs) left
     match freeSide R r L Γs cs ds (ps.filter fun p => !ds.any (·.ws == p.2.2.2)) with
     | some d => allPasses R r L Γs cs ps n (ds ++ [d])
     | none => ds
 
-theorem diffPass_ok [ByResults] (r : Inox.TermSteps) (L : Link) : ∀ (ps : List WitQ) (R : InputRead)
+theorem diffPass_ok [ByResults] (r : Inox.TermSteps) : ∀ (ps : List WitQ) (L : Link) (R : InputRead)
     (ws : List Id) (cs : List Expr), diffsCheckP R (diffPass r L R ws cs ps).1 = true
-  | [], _, _, _ => rfl
-  | w :: ps, R, ws, cs => by
+  | [], _, _, _, _ => rfl
+  | w :: ps, L, R, ws, cs => by
     unfold diffPass
     split
     · split
-      · next h => simp only [diffsCheckP, h, diffPass_ok r L ps, Bool.and_self]
-      · exact diffPass_ok r L ps R ws cs
-    · exact diffPass_ok r L ps R ws cs
+      · next h => simp only [diffsCheckP, h, diffPass_ok r ps, Bool.and_self]
+      · exact diffPass_ok r ps L R ws cs
+    · exact diffPass_ok r ps L R ws cs
 
 theorem diffsCheckP_append [ByResults] : ∀ (ds es : List DiffDef) (R : InputRead),
     diffsCheckP R ds = true → diffsCheckP (R.addVarsL ds) es = true → diffsCheckP R (ds ++ es) = true
@@ -459,15 +482,15 @@ theorem diffsCheckP_append [ByResults] : ∀ (ds es : List DiffDef) (R : InputRe
     simp only [diffsCheckP, Bool.and_eq_true, List.cons_append] at h ⊢
     exact ⟨h.1, diffsCheckP_append ds es _ h.2 h'⟩
 
-theorem diffPasses_ok [ByResults] (r : Inox.TermSteps) (L : Link) : ∀ (n : Nat) (R : InputRead)
-    (ws : List Id) (cs : List Expr) (ps : List WitQ), diffsCheckP R (diffPasses r L n R ws cs ps) = true
-  | 0, _, _, _, _ => rfl
-  | n + 1, R, ws, cs, ps => by
+theorem diffPasses_ok [ByResults] (r : Inox.TermSteps) : ∀ (n : Nat) (L : Link) (R : InputRead)
+    (ws : List Id) (cs : List Expr) (ps : List WitQ), diffsCheckP R (diffPasses r n L R ws cs ps) = true
+  | 0, _, _, _, _, _ => rfl
+  | n + 1, L, R, ws, cs, ps => by
     unfold diffPasses
     dsimp only
     split
     · rfl
-    · exact diffsCheckP_append _ _ _ (diffPass_ok r L ps R ws cs) (diffPasses_ok r L n _ _ _ _)
+    · exact diffsCheckP_append _ _ _ (diffPass_ok r ps L R ws cs) (diffPasses_ok r n _ _ _ _ _)
 
 theorem anyDefOf_ok [ByResults] {Γs : List (Id × Ty)} {Ts : List Ty} {R : InputRead} {L : Link}
     {a : Expr} {d : DiffDef} (h : anyDefOf Γs Ts R L a = some d) : diffStepCheckP R d = true := by
@@ -507,8 +530,8 @@ theorem allPasses_ok [ByResults] (R : InputRead) (r : Inox.TermSteps) (L : Link)
   | n + 1, ds, h => by
     unfold allPasses
     dsimp only
-    have h' := diffsCheckP_append _ _ _ h (diffPasses_ok r L (ps.filter fun p =>
-      !ds.any (·.ws == p.2.2.2)).length (R.addVarsL ds) (ds.flatMap (·.ws))
+    have h' := diffsCheckP_append _ _ _ h (diffPasses_ok r (ps.filter fun p =>
+      !ds.any (·.ws == p.2.2.2)).length (L.addWits ds) (R.addVarsL ds) (ds.flatMap (·.ws))
       (ds.flatMap DiffDef.apps ++ cs) (ps.filter fun p => !ds.any (·.ws == p.2.2.2)))
     split
     · next d hd =>

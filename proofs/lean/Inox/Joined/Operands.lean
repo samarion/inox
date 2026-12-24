@@ -98,29 +98,6 @@ def opCtx (R : InputRead) (L : Link) (Γ : Id → Option (Expr × LK)) (Δ : Id 
   (fvE e).eraseDups.filterMap fun x =>
     (((Γ x).bind fun p => kindVTy R L p.2) <|> (Δ x).map erase).map (x, ·)
 
-/-- The variables of `a` are of first-order types, or of the types of their kinds where the relation of
-the classes speaks of them, and `a` has the same results in environments of values of one class (`sameB`), as where the classes go by
-results. -/
-def opSame [ByResults] (R : InputRead) (L : Link) (Γ : Id → Option (Expr × LK)) (Δ : Id → Option Ty) (a : Expr) :
-    Bool :=
-  ((fvE a).all fun x => (ibVarTy (opCtx R L Γ Δ a) x).any fun T =>
-    foTy R.sorts (foSorts R.ctors R.sorts) (erase T) ||
-      ((Γ x).bind fun p => kindVTy R L p.2).isSome && perTy (defsProg R.funs R.ctors R.sorts) (erase T)) &&
-  lamClosedIn (fvE (.Lambda [] a)) [] a &&
-    sameB (defsProg R.funs R.ctors R.sorts) (instL (lamGtU R a)) (keptFns R) (opCtx R L Γ Δ a) a
-
-/-- The expression `a` type checks at the erased type `U`, where its variables have the types of
-`opCtx`, which has them all: the semantics types the values that a closure captures, also those
-that only the types in its body mention. Its values are ones that the classes of the codes speak
-of, and the semantics admits the closures that `a` makes (`lamsPure`). -/
-def opTyped [ByResults] (R : InputRead) (L : Link) (Γ : Id → Option (Expr × LK)) (Δ : Id → Option Ty) (a : Expr)
-    (U : Ty) : Bool :=
-  ((fvE a).all fun x => (ibVarTy (opCtx R L Γ Δ a) x).isSome) && (!ByResults.on || opSame R L Γ Δ a) &&
-    match tcE R.ctors R.sorts (instL (lamGtU R a)) [] (opCtx R L Γ Δ a) a with
-    | some T => ebeq T (erase U) &&
-      lamsPure R.ctors R.sorts (instL (lamGtU R a)) [] (opCtx R L Γ Δ a) a
-    | none => false
-
 mutual
 /-- The type of the values of the kind `k` in which extensional equality compares function values:
 `kindVTyOf`, and the types of sets, of maps and of the wrappers of type parameters. -/
@@ -163,6 +140,30 @@ def xSorts [ByResults] (R : InputRead) (L : Link) : List Id :=
 values of the query that they are lowered to (`xk_ext`). -/
 def xOk [ByResults] (R : InputRead) (L : Link) (k : LK) (U : Ty) : Bool :=
   xk R.ctors R.sorts (L.sig R).eqSorts (xFn R L) (xDt R L (xSorts R L)) k U
+
+/-- The variables of `a` are of first-order types, or of the types of their kinds where the relation of
+the classes speaks of them, or are lowered at kinds of `xOk` at such types, and `a` has the same
+results in environments of values of one class (`sameB`), as where the classes go by results. -/
+def opSame [ByResults] (R : InputRead) (L : Link) (Γ : Id → Option (Expr × LK)) (Δ : Id → Option Ty)
+    (a : Expr) : Bool :=
+  ((fvE a).all fun x => (ibVarTy (opCtx R L Γ Δ a) x).any fun T =>
+    foTy R.sorts (foSorts R.ctors R.sorts) (erase T) ||
+      (Γ x).any (fun p => (kindVTy R L p.2).isSome || xOk R L p.2 (erase T)) &&
+        perTy (defsProg R.funs R.ctors R.sorts) (erase T)) &&
+  lamClosedIn (fvE (.Lambda [] a)) [] a &&
+    sameB (defsProg R.funs R.ctors R.sorts) (instL (lamGtU R a)) (keptFns R) (opCtx R L Γ Δ a) a
+
+/-- The expression `a` type checks at the erased type `U`, where its variables have the types of
+`opCtx`, which has them all: the semantics types the values that a closure captures, also those
+that only the types in its body mention. Its values are ones that the classes of the codes speak
+of, and the semantics admits the closures that `a` makes (`lamsPure`). -/
+def opTyped [ByResults] (R : InputRead) (L : Link) (Γ : Id → Option (Expr × LK)) (Δ : Id → Option Ty) (a : Expr)
+    (U : Ty) : Bool :=
+  ((fvE a).all fun x => (ibVarTy (opCtx R L Γ Δ a) x).isSome) && (!ByResults.on || opSame R L Γ Δ a) &&
+    match tcE R.ctors R.sorts (instL (lamGtU R a)) [] (opCtx R L Γ Δ a) a with
+    | some T => ebeq T (erase U) &&
+      lamsPure R.ctors R.sorts (instL (lamGtU R a)) [] (opCtx R L Γ Δ a) a
+    | none => false
 
 theorem xDt_ok [ByResults] {R : InputRead} {L : Link} {i s : Id} {tps : List Ty}
     (h : xDt R L (xSorts R L) i s tps = true) :

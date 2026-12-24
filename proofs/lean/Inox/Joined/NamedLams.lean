@@ -151,6 +151,7 @@ theorem named_total_with (hO : O.Sound) (hRsp : O.Respects) {R : InputRead} [Kee
   obtain ⟨a, k, cs, hcs, hk⟩ := lamValuedB_ok hO hTW he hT hE hp hV hB (sideFuns_ok hO hTW htot h hbs _) hyt
   simp only [fevalA, Result.Ok.injEq] at hev
   subst hev
+
   have hr := Inox.Truth.feval_sound_guarded_with hO hTW hqa
     (Inox.Complete.feval_of_eval hO hRsp hTW (eval_up (evalOk_of_sound hO) (le_max_left k 0) hk))
   refine ⟨max k 0 + 1, a, ?_⟩

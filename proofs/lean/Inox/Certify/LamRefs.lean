@@ -159,7 +159,7 @@ def lamValued (R : InputRead) (L : Link) (W : List (Callee × List Ty × List Ty
     (ebeqs (erase_all Ts) Ts && ebeq (erase U) U) &&
     (fvE (.Lambda ps b)).all (fun x => (ibVarTy Γ x).isSome) &&
     typedAs W V R.funs R.ctors R.sorts (R.stepGt (.Lambda ps b)) (typedHeads R W V (R.stepGt (.Lambda ps b)))
-      200 (capHeads R L c kd as) [] (capFuns R L kd as) Γ (capTyped R L kd as) (.Lambda ps b) (.FunctionType Ts U) &&
+      200 (capHeads R L c kd as) [] { funs := capFuns R L kd as } Γ (capTyped R L kd as) (.Lambda ps b) (.FunctionType Ts U) &&
     lamNeed R L c kd as ps b
 
 /-- The body `b` of a lambda of the parameters `ps`, which captures `as`, has values at arguments of the
@@ -174,7 +174,7 @@ def lamRuns (R : InputRead) (L : Link) (W : List (Callee × List Ty × List Ty))
     valuedIn W R.funs R.ctors R.sorts (R.stepGt (.Lambda ps b))
       (typedHeads R W V (R.stepGt (.Lambda ps b))) 200
       (capHeads R L c kd as && Ts.all (foTy R.sorts (foSorts R.ctors R.sorts))) []
-      ((capFuns R L kd as).filter fun p => !mem_id p.1 (param_ids ps)) ((param_ids ps).zip Ts ++ Γ) b &&
+      { funs := (capFuns R L kd as).filter fun p => !mem_id p.1 (param_ids ps) } ((param_ids ps).zip Ts ++ Γ) b &&
     lamsPure R.ctors R.sorts (R.stepGt (.Lambda ps b)) [] ((param_ids ps).zip Ts ++ Γ) b
 
 /-- The body `b` of a lambda of integers and Booleans has values, by `tk`. -/
@@ -521,7 +521,7 @@ theorem lamValued_typed [FunTyping] {O : Oracle} (hO : O.Sound) (hRsp : O.Respec
     (fun x hx => by
       have hs := List.all_eq_true.mp hfv x (fvE_sound _ hx)
       exact ⟨hbd x, fun _ => hs⟩)
-    (capFuns_vals hO hTW h) (capHeads_ok hTW h) (capTyped_ok hTW h) htcv
+    (knownV_funs (capFuns_vals hO hTW h)) (capHeads_ok hTW h) (capTyped_ok hTW h) htcv
     (lamNeed_ok hO hTW hcl hS h (fun x hx => by
       obtain ⟨T, hT⟩ := Option.isSome_iff_exists.mp (List.all_eq_true.mp hfv x (fvE_sound _ hx))
       obtain ⟨p, hp, he⟩ := List.mem_filterMap.mp (ibVarTy_pair hT)
@@ -547,7 +547,9 @@ theorem lamRuns_det [FunTyping] {O : Oracle} (hO : O.Sound) (hRsp : O.Respects) 
     hΓ (fun x hx => by
       have hs := List.all_eq_true.mp hfv x (fvE_sound _ hx)
       exact ⟨hbd x, fun _ => hs⟩)
-    (capFuns_vals hO hTW h) (capHeads_ok hTW h) hl hb hL (hE1 ▸ tcvl_of_open hO hTW (hE1.symm ▸ hTs) ho)
+    (fun _ _ hbs => knownV_funs (funsV_bind (capFuns_vals hO hTW h) hbs
+      (q := fun f => !mem_id f (param_ids ps)) fun f hf hm => by
+        simp [Inox.Canon.mem_id_iff.mpr hm] at hf)) (capHeads_ok hTW h) hl hb hL (hE1 ▸ tcvl_of_open hO hTW (hE1.symm ▸ hTs) ho)
   exact ⟨n, r, fapply_of_apply hO (decides hO hRsp hTW R.program) hr⟩
 
 omit [ByResults] in

@@ -5663,6 +5663,15 @@ def Link.chooseWith [ByResults] (certificate : Sexp) (checked : Checked) (R : In
     | some W => Link.pruneO O R r (Link.ofWitness R' r W F')
     | none => Link.ofNames R' r F'
   let L : Link := { L with ψ := L.ψ.filter fun (x, _) => apps.all (·.1 != x) }
+  -- a function value isn't applied by the function that the certificate states applies those of another
+  -- type, where it states which one applies those of its type: the matching pairs `(f 0)` with an
+  -- application of the lambda `g ↦ g(0)` to `f`, which the solver makes of it
+  let stated := readApps certificate checked R
+  let L : Link := { L with ψ := L.ψ.map fun (x, g) => match stated.lookup g, L.xTy R x with
+    | some T, some U =>
+      if tyEq 100 (erase T) (erase U) then (x, g) else
+        (x, ((stated.find? fun p => tyEq 100 (erase p.2) (erase U)).map (·.1)).getD g)
+    | _, _ => (x, g) }
   -- the instances of the functions with type parameters that the lowering lowers them at, also those
   -- that no call of the query is matched at, as only bodies call them
   let L : Link := { L with θs := L.θs ++ (funInsts R (R.funs.length + 1) []).filter fun ((f, _) : Id × List Ty) =>

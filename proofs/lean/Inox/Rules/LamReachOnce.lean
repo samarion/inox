@@ -2,6 +2,7 @@
 module
 
 public import Inox.Rules.LamReach
+public import Inox.Rules.EqTab
 public import Inox.Rules.ReachTab
 public import Inox.Rules.Coverage.Units
 
@@ -165,14 +166,29 @@ def knowPre (ds : List (SmtTerm × List SmtTerm)) (nm : SmtTerm → SmtTerm)
   let (m, K) := withDefinedM ds 8 (litSet K) K
   (K, (K ++ (K.map fun k => (nm k.1, k.2)).filter fun k => !m.has k) ++ eqs)
 
+/-- `fieldAlts`, where `same` gives the terms that the literals make the same. -/
+def fieldAltsBy (same : SmtTerm → List SmtTerm) : SmtTerm → List SmtTerm
+  | .Apply (.DtSel s d i j) a =>
+    ((same a ++ fieldAltsBy same a).filterMap (selArg s d i j)).flatMap fun t => t :: same t
+  | _ => []
+
+theorem fieldAltsBy_eq (K : List (SmtTerm × Bool)) (t : SmtTerm) : fieldAltsBy (sameAs K) t = fieldAlts K t := by
+  induction t using fieldAlts.induct with
+  | case1 s d i j a ih => simp only [fieldAltsBy, fieldAlts, ih]
+  | case2 t h => rw [fieldAltsBy, fieldAlts] <;> exact h
+
 /-- `altEqs`, which reads the equalities of `K` once. -/
 def altEqsM (K : List (SmtTerm × Bool)) (hs : List SmtTerm) : List (SmtTerm × Bool) :=
   let ps := eqPairs K
   let n := ps.length
-  let same := fun t => if valueSortB t then eqCloseLoop ps n [t] else []
-  hs.flatMap fun h => (same h ++ fieldAlts K h).map fun w => (.eq h w, true)
+  let T := eqTab ps
+  let same := fun t => if valueSortB t then T.same ps n t else []
+  hs.flatMap fun h => (same h ++ fieldAltsBy same h).map fun w => (.eq h w, true)
 
-theorem altEqsM_eq : altEqsM = altEqs := rfl
+theorem altEqsM_eq : altEqsM = altEqs := by
+  funext K hs
+  simp only [altEqsM, eqTab_same]
+  exact List.flatMap_congr fun h _ => congrArg _ (congrArg _ (fieldAltsBy_eq K h))
 
 /-- `Paths.knowEq`, after `knowPre`, where `T` is the table of the calls (`callIdx`). -/
 def knowPost (p : Paths) (T : CallIdx) (hs : List SmtTerm)
