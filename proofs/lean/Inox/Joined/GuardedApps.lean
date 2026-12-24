@@ -288,7 +288,7 @@ type of functions, the guard is a pure predicate on the result and the parameter
 checks with instances that the program accepts, and the oracle admits the closures of the program.
 The free variables of the body are among its parameters `ps`, and those of the guard among `y` and
 `xs`. -/
-theorem admitted_guardWrap (hO : O.SoundRest) (hTW : O.TypingWF P)
+theorem admitted_guardWrap (hO : O.SoundRest) (hTW : AdmitsChecked O P)
     (hL : ∀ ps b ctx, mem_lambda ps b ctx (O.lambdas P) = true → pure_expr (program_sorts P) b = true)
     {t : Ty} {ts : List Ty} {U : Ty} (ht : erase t = .FunctionType ts U)
     {cps0 cps : List Param} {ps qs xs : List Id} {y y0 : Id} {c p : Expr}
@@ -319,7 +319,7 @@ theorem admitted_guardWrap (hO : O.SoundRest) (hTW : O.TypingWF P)
       · rfl
       · exact absurd hx (hpq x (hfc x h)))
     (by rw [hts', hp]; simp [is_type]) hfv hpc hpp (by rw [hts]; exact hd)
-  refine hTW.admitsChecked _ _ _ _ ?_
+  refine hTW _ _ _ _ ?_
   unfold admissible
   refine tdec ⟨.ClosureV cps (guardWrap ps qs xs y y0 c p) (.Env [] []), g ++ g0, ?_⟩
   rw [ht]
@@ -350,14 +350,14 @@ variable {O : Oracle} {fs : List FunDef} {cs : List Constructor} {ss : List ADTS
 
 /-- The closure of a guard that type checks is admitted, where the oracle admits the closures of the
 program. -/
-theorem admitted_guard {P : Program} (hTW : O.TypingWF P) {t : Ty} {ts : List Ty} {U : Ty}
+theorem admitted_guard {P : Program} (hTW : AdmitsChecked O P) {t : Ty} {ts : List Ty} {U : Ty}
     (ht : erase t = .FunctionType ts U) {gps : List Param} {p : Expr}
     (hts : erase_all (param_types gps) = ts) (hpp : pure_expr (program_sorts P) p = true)
     (hd : ∀ t ∈ param_types gps, declared_type (program_sorts P) t = true) {g0 : List Inst}
     (hg0 : instances_ok P g0 g0 = true)
     (hp : type_of P g0 [] (zip_params (param_ids gps) ts) p = some (erase U)) :
     admitted O P t (.ClosureV gps p (.Env [] [])) = true := by
-  refine hTW.admitsChecked _ _ _ _ ?_
+  refine hTW _ _ _ _ ?_
   unfold admissible
   refine tdec ⟨.ClosureV gps p (.Env [] []), g0, ?_⟩
   rw [ht]
@@ -411,7 +411,7 @@ omit [AdmitsCaptured A O (.Program fs cs ss is eq ft)] in
 the interpretation that it guards is admissible in `P` at a type of functions, the guard is a pure
 predicate on the result and the parameters `xs` that type checks with instances that `P` accepts,
 and the oracle admits the closures of `P`, whose lambdas are pure. -/
-theorem admitted_guardWrap_interp (hTW : O.TypingWF (.Program fs cs ss is eq ft))
+theorem admitted_guardWrap_interp (hTW : AdmitsChecked O (.Program fs cs ss is eq ft))
     (hL : ∀ ps b ctx, mem_lambda ps b ctx (O.lambdas (.Program fs cs ss is eq ft)) = true →
       pure_expr ss b = true)
     {T t : Ty} {ts : List Ty} {U : Ty} (ht : erase t = .FunctionType ts U) {qs qs' xs : List Id}
