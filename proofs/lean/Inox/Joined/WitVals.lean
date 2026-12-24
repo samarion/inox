@@ -202,6 +202,20 @@ theorem qh_apps {D : List Data} {S : List Sig} {Γ : List (Id × Ty)} {n : Int} 
     · exact qf_apps ha p hp
     · exact qf_apps hb p hp
   | _, .bool h, p, hp => appsE_ok _ _ h p hp
+  | _, .refl ha, p, hp => by
+    exfalso
+    simp only [appsE, List.mem_append, or_self] at hp
+    revert hp ha
+    cases ‹Expr› with
+    | Equals _ _ => simp [selfEqOk]
+    | Application f es =>
+      cases f <;> simp only [appsE, List.not_mem_nil, false_imp_iff, imp_true_iff]
+      split
+      · next cs hcs =>
+        rw [boolLits_eq hcs]
+        simp [selfEqOk]
+      · simp
+    | _ => simp [appsE]
   | _, .not _, p, hp | _, .and _, p, hp | _, .or _ _, p, hp | _, .impL _, p, hp
   | _, .impR _, p, hp | _, .assume _ _, p, hp | _, .assumeP _ _, p, hp
   | _, .iteT _ _, p, hp | _, .iteF _ _, p, hp => by
