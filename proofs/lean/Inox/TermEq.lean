@@ -3,6 +3,7 @@ module
 
 public import Cpc.SmtSyntax
 public import Cpc.SmtEval
+public import Cpc.LogosTerm
 
 @[expose] public section
 
@@ -95,5 +96,40 @@ def termEq : (t u : SmtTerm) → Decidable (t = u)
 @[csimp] theorem decEq_eq_termEq : @instDecidableEqSmtTerm = @termEq := by
   funext t u
   exact Subsingleton.elim _ _
+
+/-! ## The terms of Logos -/
+
+/-- The equality of two terms of Logos, by their pointers first. -/
+@[inline] def ptrEo (a b : Eo.Term) (k : Unit → Decidable (a = b)) : Decidable (a = b) :=
+  withPtrEqDecEq withPtrEq (fun _ _ _ _ => rfl) a b k
+
+/-- `termEq`, of the terms of Logos. -/
+def eoEq : (t u : Eo.Term) → Decidable (t = u)
+  | .Apply f x, .Apply g y => eqBoth (by simp) (ptrEo f g fun _ => eoEq f g)
+      fun _ => ptrEo x y fun _ => eoEq x y
+  | .UConst n T, .UConst n' T' => eqBoth (by simp) (inferInstance : Decidable (n = n'))
+      fun _ => ptrEo T T' fun _ => eoEq T T'
+  | t, u => Eo.instDecidableEqTerm t u
+
+@[csimp] theorem eo_decEq_eq : @Eo.instDecidableEqTerm = @eoEq := by
+  funext t u
+  exact Subsingleton.elim _ _
+
+/-- A hash of a term of Logos, of its top `n` levels. -/
+def eoHashD : Nat → Eo.Term → UInt64
+  | n + 1, .Apply f a => mixHash (mixHash 4 (eoHashD n f)) (eoHashD n a)
+  | _ + 1, .UConst n _ => mixHash 5 (hash n)
+  | _ + 1, .Numeral n => mixHash 2 (hash n)
+  | _ + 1, .UOp o => mixHash 3 (hash o.ctorIdx)
+  | _, t => hash t.ctorIdx
+
+/-- The way to compare the terms of Logos of a table: by their pointers first. -/
+@[instance_reducible] def eoBEq : BEq Eo.Term := ⟨fun a b => @decide (a = b) (ptrEo a b fun _ => eoEq a b)⟩
+
+theorem eoBEq_iff (a b : Eo.Term) : (@BEq.beq _ eoBEq a b) = true ↔ a = b :=
+  @decide_eq_true_iff (a = b) (ptrEo a b fun _ => eoEq a b)
+
+/-- The hash of the terms of Logos of a table. -/
+@[instance_reducible] def eoHashable : Hashable Eo.Term := ⟨eoHashD 8⟩
 
 end Inox

@@ -415,27 +415,40 @@ partial def binderTypes : Sexp → List Sexp
       | _ => []) ++ es.flatMap binderTypes
   | _ => []
 
-/-- The types of the variables of the quantifiers that `e` states where it holds, or where it doesn't
-if `pos` is false: of the universal ones there, and of the existential ones of its negation. The
-symbols that `defs` defines stand for their definitions, `n` deep, and those of the other operands
-of Booleans, such as those of equalities, are stated both ways. The counterexample of a quantifier
-that is negated is a value of its type, so nothing has to say which values are. -/
-partial def statedTypes (defs : List (String × Sexp)) (n : Nat) (pos : Bool) : Sexp → List Sexp
-  | .atom a => match n, defs.lookup a with
-    | n + 1, some d => statedTypes defs n pos d
-    | _, _ => []
-  | .expr [.atom "not", e] => statedTypes defs n (!pos) e
-  | .expr [.atom "=>", a, b] => statedTypes defs n (!pos) a ++ statedTypes defs n pos b
-  | .expr [.atom "ite", c, a, b] => both c ++ statedTypes defs n pos a ++ statedTypes defs n pos b
-  | .expr (.atom "and" :: es) | .expr (.atom "or" :: es) => es.flatMap (statedTypes defs n pos)
-  | .expr [.atom "forall", .expr bs, e] => (if pos then types bs else []) ++ statedTypes defs n pos e
-  | .expr [.atom "exists", .expr bs, e] => (if pos then [] else types bs) ++ statedTypes defs n pos e
-  | .expr es => es.flatMap both
+/-- The types of the variables of the quantifiers that `e` states where it holds: of the universal
+ones there, and of the existential ones of its negation. The symbols that `defs` defines stand for
+their definitions, and those of the other operands of Booleans, such as those of equalities, are
+stated both ways. The counterexample of a quantifier that is negated is a value of its type, so
+nothing has to say which values are. Each symbol is read once for each way that it is stated: as
+the definitions share symbols, their paths may be exponentially many. -/
+partial def statedTypes (defs : List (String × Sexp)) (e : Sexp) : List Sexp :=
+  ((go (some true) e).run (∅, [])).2.2.reverse
 where
-  both (e : Sexp) : List Sexp := statedTypes defs n true e ++ statedTypes defs n false e
-  types (bs : List Sexp) : List Sexp := bs.filterMap fun b => match b with
-    | .expr [.atom _, T] => some T
-    | _ => none
+  /-- Adds the types of `e`, which holds, doesn't, or is stated both ways if `pos` is `none`, to
+  those found, and its symbols to those read. -/
+  go (pos : Option Bool) : Sexp → StateM (Std.HashSet (String × Option Bool) × List Sexp) Unit
+    | .atom a => do
+      let some d := defs.lookup a | return
+      let (seen, _) ← get
+      if seen.contains (a, pos) || seen.contains (a, none) then return
+      modify fun (seen, Ts) => (seen.insert (a, pos), Ts)
+      go pos d
+    | .expr [.atom "not", e] => go (pos.map (!·)) e
+    | .expr [.atom "=>", a, b] => do go (pos.map (!·)) a; go pos b
+    | .expr [.atom "ite", c, a, b] => do go none c; go pos a; go pos b
+    | .expr (.atom "and" :: es) | .expr (.atom "or" :: es) => es.forM (go pos)
+    | .expr [.atom "forall", .expr bs, e] => do
+      if pos != some false then add bs
+      go pos e
+    | .expr [.atom "exists", .expr bs, e] => do
+      if pos != some true then add bs
+      go pos e
+    | .expr es => es.forM (go none)
+  /-- Adds the types of the binders `bs`. -/
+  add (bs : List Sexp) : StateM (Std.HashSet (String × Option Bool) × List Sexp) Unit :=
+    modify fun (seen, Ts) => (seen, bs.foldl (fun Ts b => match b with
+      | .expr [.atom _, T] => T :: Ts
+      | _ => Ts) Ts)
 
 /-- The body of the typing function of the datatype type `T`, with refined type arguments or with
 values that have to satisfy invariants of `invs` (`invariantData`), at the

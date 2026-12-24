@@ -2509,6 +2509,35 @@ def replaceAll (σ : List (Term × Term)) (t : Term) : Term :=
     | .Apply f a => .Apply (replaceAll σ f) (replaceAll σ a)
     | t => t
 
+/-- For terms, what `replaceAll σ` makes of them. -/
+abbrev ReplTab (σ : List (Term × Term)) :=
+  @Std.HashMap Term ((t : Term) × { u : Term // u = replaceAll σ t }) eoBEq eoHashable
+
+/-- `replaceAll`, with what it makes of the subterms in the table `T`. -/
+def replaceT (σ : List (Term × Term)) (T : ReplTab σ) :
+    (t : Term) → { u : Term // u = replaceAll σ t } × ReplTab σ
+  | .Apply f a =>
+    let new (_ : Unit) : { u : Term // u = replaceAll σ (.Apply f a) } × ReplTab σ :=
+      match h : σ.lookup (.Apply f a) with
+      | some u => (⟨u, by rw [replaceAll, h]⟩, T)
+      | none =>
+        let (f', T) := replaceT σ T f
+        let (a', T) := replaceT σ T a
+        let q : { u : Term // u = replaceAll σ (.Apply f a) } :=
+          ⟨.Apply f'.1 a'.1, by rw [replaceAll, h, f'.2, a'.2]⟩
+        (q, T.insert (.Apply f a) ⟨_, q⟩)
+    match T[Term.Apply f a]? with
+    | some ⟨u, q⟩ => if h : @BEq.beq _ eoBEq u (.Apply f a) then ((eoBEq_iff _ _).mp h ▸ q, T) else new ()
+    | none => new ()
+  | t => (⟨replaceAll σ t, rfl⟩, T)
+
+/-- `replaceAll`, which reads each subterm once: definitions in place share them. -/
+def replaceAllT (σ : List (Term × Term)) (t : Term) : Term := (replaceT σ ∅ t).1.1
+
+@[csimp] theorem replaceAll_eq_T : @replaceAll = @replaceAllT := by
+  funext σ t
+  exact ((replaceT σ ∅ t).1.2).symm
+
 /-- The definitions `(c, u, g)` of the local symbols `c` of the counterexamples, each `u` with the
 definitions of the same guard `g` in place of the symbols that they define, as often as there are
 definitions: the instance of a quantifier over a refined type, `(=> (> lt 0) (> x 0))`, where the
