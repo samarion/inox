@@ -487,11 +487,16 @@ structure InputRead.QuotientsOk (O : Oracle) (R : InputRead) : Prop where
   decided : ∀ c f tps x y, sort_equality R.program c = some f → R.props.contains f = true →
     LinkRep (cmpSorts R.program) O R.program f tps x → LinkRep (cmpSorts R.program) O R.program f tps y →
     PredDecided O R.program f tps x y
-  /-- The closures of the lambdas of the input that the query may name by codes, and which have no free
-  variables, are congruent. -/
-  lams : ∀ ps b, R.codes (.Lambda ps b) = true → (∀ y, occurs_free y (.Lambda ps b) = false) → ∀ tys,
+  /-- The closures of the lambdas of the input that the query may name by codes are congruent, in
+  environments where the variables that they capture have primitive values or congruent function
+  values whose applications have results of their types. -/
+  lams : ∀ ps b, R.codes (.Lambda ps b) = true → ∀ tys vs,
+    (∀ y w, occurs_free y (.Lambda ps b) = true → lookup_var vs y = .Ok w →
+      Inox.Encoded.IsPrim w = true ∨ ∃ ts u,
+        Inox.Quotient.CongruentFn O R.program (LinkRep (cmpSorts R.program) O R.program) (Inox.Quotient.shapeA ts) (Inox.Quotient.shapeT u) w ∧
+          FnTyped O R.program ts u w) →
     CongruentAt (cmpSorts R.program) O R.program (LinkRep (cmpSorts R.program) O R.program)
-      (.ClosureV ps b (.Env tys []))
+      (.ClosureV ps b (capture (.Env tys vs) (.Lambda ps b)))
   /-- A function that is called on a value of a quotient reads any representation of its class with equal
   results: the solver reads the one that the value is built from. This is false of an input that reaches
   a function that tells the members of a class apart, as one that returns the representation does. -/
@@ -544,7 +549,8 @@ theorem quot_model_checked (off : ¬ByResults.on) (hful : ByResults.fulls = []) 
     (hTQ : O.TypingWF (linkProgram R r L)) (hsrc : sourceCheck r = true) {Q : Quots} {es : List Id}
     (hQL : L.quots = some Q) (hq : quotLinkCheck R r L Q es = true)
     {xq : LK → Bool} {M : List (Id × List Ty × Id)} (hchk : firstOrderCheck R r L xq M = true)
-    (hxq : ∀ k, xq k = true → quotXq R.program es.contains L.srt k = true) (hft : R.funTysOk = true)
+    (hEC : O.ExtCoherent)
+    (hxq : ∀ k, xq k = true → quotXq R.program es.contains L.srt k = true ∨ fnXq R L k = true) (hft : R.funTysOk = true)
     (hty : quotTypesCheck R L es = true)
     (hinst : ‹FunTyping› = mkTyping (linkHs R r L)) (hA : HasQuotients R.program → R.QuotientsOk O)
     (hR : R.hasFns = true → O.Respects) {vs : List Value} (hSol : InputSolution O R vs)
@@ -606,7 +612,7 @@ theorem quot_model_checked (off : ¬ByResults.on) (hful : ByResults.fulls = []) 
       exact this, rfl⟩
   have hD := detFields_flat t1 O
   have hDi := (invDet_flat hO.toSoundRest hTW hD (Bool.and_eq_true_iff.mp t1).2 : Inox.Quotient.InvDet O _ _)
-  refine quot_model off hful hO hRsp hL hTW hTQ hsrc hQL hq hchk hxq hft hinst hHQ (sortsCmp_cmpSorts t2)
+  refine quot_model off hful hO hRsp hL hTW hTQ hsrc hQL hq hchk hEC hxq hft hinst hHQ (sortsCmp_cmpSorts t2)
     (fun s hs => t3 s (List.contains_iff_mem.mp hs))
     (fun x hx T hT => by
       obtain ⟨T', hT', hc, -⟩ := R.selfs_spec hx
@@ -690,14 +696,14 @@ theorem quot_model_checked (off : ¬ByResults.on) (hful : ByResults.fulls = []) 
       · next h => exact ⟨_, _, h⟩
       · cases h8
     exact ⟨hcd, ⟨.inl hnv, hHQ, ⟨_, _, _, rfl⟩, _, _, _, .refl _, (key ts u he).1⟩, key⟩
-  · -- the closures of the lambdas that the link names by codes, which capture nothing
-    intro c ps0 b0 g hl ps b hcodes hclosed tys vs hcd
+  · -- the closures of the lambdas that the link names by codes, whose captured values are primitive
+    -- or function values of the input
+    intro c ps0 b0 g hl ps b hcodes tys vs hprim hcd
     obtain ⟨hlcS, -, -, -⟩ := lamsClosed_spec hlc
     obtain ⟨-, -, -, -, hclT, hdisp⟩ := hlcS _ (Inox.Lowered.mem_of_lookup hl)
-    have hcap : capture (.Env tys vs) (.Lambda ps b) = .Env tys [] := by
-      simp only [capture, trim_vars_closed hclosed, sort_bindings]
-    simp only [lamClo, hcap] at hcd ⊢
-    have hc := hLams ps b hcodes hclosed tys
+    have hc := hLams ps b hcodes tys vs fun y w hy hw => (hprim y w hy hw).imp id
+      fun ⟨_, Ts, U, hT, hf⟩ => ⟨erase_all Ts, erase U, hf.2.2 _ _ (by
+        simp only [Link.dTy, hT, Option.getD_some]; rfl)⟩
     have h8 := t8 _ hdisp
     obtain ⟨ts, u, he⟩ : ∃ ts u, erase (L.dTy R g) = .FunctionType ts u := by
       split at h8
@@ -705,12 +711,12 @@ theorem quot_model_checked (off : ¬ByResults.on) (hful : ByResults.fulls = []) 
       · cases h8
     -- Inox admits the closure at a type of its erasure, and its applications have results of their type
     have adm : ∃ T', erase T' = .FunctionType ts u ∧
-        admitted O R.program T' (.ClosureV ps b (.Env tys [])) = true ∧
-        FnTyped O R.program ts u (.ClosureV ps b (.Env tys [])) := by
+        admitted O R.program T' (lamClo ps b tys vs) = true ∧
+        FnTyped O R.program ts u (lamClo ps b tys vs) := by
       have h8' := h8
       simp only [he, Bool.and_eq_true, List.all_eq_true] at h8'
       rcases hclT with hclT | hlcT
-      · have ht : ∀ E, O.has_type R.program (.Env [] E) (.ClosureV ps b (.Env tys []))
+      · have ht : ∀ E, O.has_type R.program (.Env [] E) (lamClo ps b tys vs)
             (erase (L.dTy R g)) = true := by
           obtain ⟨T, hT, -, hty⟩ := hcd
           simp only [Link.dTy, hT, Option.getD_some]
@@ -749,8 +755,8 @@ theorem quot_model_checked (off : ¬ByResults.on) (hful : ByResults.fulls = []) 
           Bool.or_true, Bool.true_and]
     have key : ∀ ts u, erase (L.dTy R g) = .FunctionType ts u →
         Inox.Quotient.CongruentFn O R.program (LinkRep (cmpSorts R.program) O R.program)
-          (Inox.Quotient.shapeA ts) (Inox.Quotient.shapeT u) (.ClosureV ps b (.Env tys [])) ∧
-        FnTyped O R.program ts u (.ClosureV ps b (.Env tys [])) := by
+          (Inox.Quotient.shapeA ts) (Inox.Quotient.shapeT u) (lamClo ps b tys vs) ∧
+        FnTyped O R.program ts u (lamClo ps b tys vs) := by
       intro ts' u' he'
       rw [he] at he'
       simp only [Ty.FunctionType.injEq] at he'
