@@ -85,7 +85,8 @@ theorem clausesIT_unreachable_path {r : TermSteps} {Rf : List Inox.Bridge.Refine
     simpa only [eo_to_smt_mkEq] using h
   have hu := unitFact_unreachable (mem_clausesOfIT_X hX) hd hp hb hf
   have hnot : __eo_to_smt (Term.Apply (.UOp .not) fails) = .not (__eo_to_smt fails) := rfl
-  simp only [Inox.Rules.clausesIT, eo_to_smt_mkImp, hnot, hu, Bool.true_or, Bool.or_true]
+  refine Inox.Rules.clausesIT_of_base ?_
+  simp only [Inox.Rules.clausesBaseIT, eo_to_smt_mkImp, hnot, hu, Bool.true_or, Bool.or_true]
 
 /-- `clausesIT` covers `(=> b (not fails))` where `fails`, a constant, is defined as `a`, and `a` is
 refuted by cases where `b` holds: a disjunction or conjunction of terms that propagation derives
@@ -106,7 +107,8 @@ theorem clausesIT_unreachable_split {r : TermSteps} {Rf : List Inox.Bridge.Refin
   have hu := splitFact_of_def hd ha hb hf (by intro x y; rw [hcs]; simp)
     (by intro x y; rw [hcs]; simp) (by rw [hcs]; simp)
   have hnot : __eo_to_smt (Term.Apply (.UOp .not) fails) = .not (__eo_to_smt fails) := rfl
-  simp only [Inox.Rules.clausesIT, eo_to_smt_mkImp, hnot, hu, Bool.or_true]
+  refine Inox.Rules.clausesIT_of_base ?_
+  simp only [Inox.Rules.clausesBaseIT, eo_to_smt_mkImp, hnot, hu, Bool.or_true]
 
 /-- The case of `clausesIT_unreachable_split` where each part of the failure is a disjunct of the
 failure `ψ` of a query expression, whose clause `(not ψ)` is in `X`. -/

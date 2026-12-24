@@ -2551,7 +2551,7 @@ theorem no_input_solution_rules {O : Oracle} (sound : LogosSound) (hO : O.Sound)
   have e3 := funTysOk_interps R is
   have e4 : typedCheck { R with interps := is } r L = typedCheck R r L := by
     unfold typedCheck typedCheckW
-    simp only [sig_interps, refs_interps, invLowFn_interps, invLowFnA_interps]
+    simp only [sig_interps, refs_interps, invLowFn_interps, invLowFnA_interps, InputRead.selfs_interps]
   have e5 : linkQuants { R with interps := is } r L = linkQuants R r L := by
     unfold linkQuants; rw [refs_interps]
   exact no_input_solution_rules_at sound hO hEC hRsp hty hAccept hassums htrust hsrc L

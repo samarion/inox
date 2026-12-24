@@ -1254,6 +1254,10 @@ constraints are simplified without the laws of its quotients (`InputRead.selfs`)
 def typedCheck (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
   typedCheckW (invLowFn R r L) (invLowFnA R r L) R r L && R.selfs.isEmpty
 
+theorem typedCheck_W {R : InputRead} {r : TermSteps} {L : Link} (h : typedCheck R r L = true) :
+    typedCheckW (invLowFn R r L) (invLowFnA R r L) R r L = true :=
+  (Bool.and_eq_true_iff.mp h).1
+
 theorem forall₂_mapP {P : Value → Ty → Prop} (g : Id → Value) : ∀ {Γ : List (Id × Ty)},
     (∀ p ∈ Γ, P (g p.1) p.2) → List.Forall₂ P ((Γ.map Prod.fst).map g) (Γ.map Prod.snd)
   | [], _ => .nil
