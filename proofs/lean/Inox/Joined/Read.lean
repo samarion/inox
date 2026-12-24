@@ -5536,7 +5536,12 @@ def readInputKinds (certificate : Sexp) :
     | _ => none
   let unints := unints0 ++ parUnints
   let us := unints.map (·.1)
-  let decls := (definitions.filter fun | .expr (.atom "declare-fun" :: _) => true | _ => false).length
+  -- the declarations of functions and constants, which nothing of the program reads: the printer of
+  -- the sources declares the parameters of the simplifications of total programs, and the
+  -- uninterpreted functions at their instances, among them
+  let decls := (definitions.filter fun
+    | .expr (.atom "declare-fun" :: _) | .expr (.atom "declare-const" :: _) => true
+    | _ => false).length
   let definitions0 := definitions
   let definitions := (definitions.map (unintApps us 1000)).flatMap Inox.Input.splitDatatypes
   let constraints := input.filterMap fun
