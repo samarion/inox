@@ -7639,12 +7639,13 @@ def plowOk [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (q' : Expr) : 
   R.queryProps.any fun q => Inox.PropRead.isPropE q && plowTo R r L q q'
 
 /-- The predicates of the input, with the functions of the query that the link lowers them to and
-the kinds of their parameters. Their bodies are lowered as bodies (`PolLow.blow`: propositions
-under assumptions, conditionals, calls...). -/
+the kinds of their parameters: the functions of `φ` of Boolean results, and those of `tp`. Their
+bodies are lowered as bodies (`PolLow.blow`: propositions under assumptions, conditionals,
+calls...). -/
 def Link.predPairs (R : InputRead) (L : Link) : List (Id × Id × List LK) :=
   L.φ.filterMap (fun (f, _) => match (L.sig R).funs (L.fn f) (L.θs.lookup f) with
     | some (g, ks, _) => match lookup_fun R.funs (L.fn f) with
-      | .Ok (.FunDef _ _ _ _ _ _) => some (L.fn f, g, ks)
+      | .Ok (.FunDef _ _ _ _ ret _) => if erase ret matches .BooleanType then some (L.fn f, g, ks) else none
       | _ => none
     | none => none) ++
   L.tp.filterMap fun (h, g) => match R.sigs.lookup (L.fn h), lookup_fun R.funs (L.fn h) with
