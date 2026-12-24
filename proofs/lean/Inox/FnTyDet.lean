@@ -60,7 +60,7 @@ theorem fht_det {ts : List Ty} {u : Ty} {ks : List Kind} {k : Kind} (hets : eras
   | false => simp
   | true =>
     by_cases e : apply_with O qa2 Ps true n f vs = .Ok r
-    · obtain ⟨m, e1⟩ := value_answers hB hSo hF ht hR hFt hargs hf tv (.inl hA) h2 h1 e
+    · obtain ⟨m, e1⟩ := value_answers hB hSo hF ht hR (fun h _ => by simp [hA] at h) hFt hargs hf tv (.inl hA) h2 h1 e
       have := h m r
       rw [e1 m (Int.le_refl m), tv, wfc_answer hT h1 (hdu r)] at this
       rw [wfc_answer hT h2 (hdu r)]
@@ -74,7 +74,7 @@ theorem terminates_det {ts : List Ty} {ks : List Kind} {k : Kind}
     (hf : Rel O P N R E T0 S (.fn ks k) f f') : O.WFC (.function_terminates Ps (.Env [] []) f ts) := by
   have hT := hB.typing
   refine wfc_of hT fun qa1 qa2 h1 h2 h => ?_
-  have va := fun {vs} tv {n x} => value_answers hB hSo hF ht hR hFt hargs hf (vs := vs) tv (.inl hA) h1 h2 (n := n) (x := x)
+  have va := fun {vs} tv {n x} => value_answers hB hSo hF ht hR (fun h _ => by simp [hA] at h) hFt hargs hf (vs := vs) tv (.inl hA) h1 h2 (n := n) (x := x)
   have d1 := have_types_det hB hdet h1
   have d2 := have_types_det hB hdet h2
   clear hB hF hFt hargs hdet
@@ -148,15 +148,15 @@ theorem congruent_det {ts : List Ty} {u : Ty} {ks : List Kind} {k : Kind} (hets 
       decide_eq_true_eq, Bool.and_eq_true, Bool.not_eq_true', decide_eq_false_iff_not] at h ⊢
     rcases h with hn | ⟨n, x, y, ⟨e1, e2⟩, hs⟩
     · refine .inl fun n x => ⟨fun e => ?_, fun e => ?_⟩
-      · obtain ⟨m, e⟩ := value_answers hB hSo hF ht hR hFt hargs hf0 tv (.inl hA) h2 h1 e
+      · obtain ⟨m, e⟩ := value_answers hB hSo hF ht hR (fun h _ => by simp [hA] at h) hFt hargs hf0 tv (.inl hA) h2 h1 e
         exact (hn m x).1 (e m (Int.le_refl m))
-      · obtain ⟨m, e⟩ := value_answers hB hSo hF ht hR hFt hargs hf0 tw (.inl hA) h2 h1 e
+      · obtain ⟨m, e⟩ := value_answers hB hSo hF ht hR (fun h _ => by simp [hA] at h) hFt hargs hf0 tw (.inl hA) h2 h1 e
         exact (hn m x).2 (e m (Int.le_refl m))
-    · obtain ⟨m1, f1⟩ := value_answers hB hSo hF ht hR hFt hargs hf0 tv (.inl hA) h1 h2 e1
-      obtain ⟨m2, f2⟩ := value_answers hB hSo hF ht hR hFt hargs hf0 tw (.inl hA) h1 h2 e2
+    · obtain ⟨m1, f1⟩ := value_answers hB hSo hF ht hR (fun h _ => by simp [hA] at h) hFt hargs hf0 tv (.inl hA) h1 h2 e1
+      obtain ⟨m2, f2⟩ := value_answers hB hSo hF ht hR (fun h _ => by simp [hA] at h) hFt hargs hf0 tw (.inl hA) h1 h2 e2
       refine .inr ⟨max m1 m2, x, y, ⟨f1 _ (Int.le_max_left ..), f2 _ (Int.le_max_right ..)⟩, fun d => ?_⟩
-      obtain ⟨x1, x', hx, rx⟩ := value_results hB hSo hF ht hR hFt hargs tv hf0 h1 e1
-      obtain ⟨y1, y', hy, ry⟩ := value_results hB hSo hF ht hR hFt hargs tw hf0 h1 e2
+      obtain ⟨x1, x', hx, rx⟩ := value_results hB hSo hF ht hR (fun h _ => by simp [hA] at h) hFt hargs tv hf0 h1 e1
+      obtain ⟨y1, y', hy, ry⟩ := value_results hB hSo hF ht hR (fun h _ => by simp [hA] at h) hFt hargs tw hf0 h1 e2
       have t1 := (Inox.Joined.fht_with hO hT hty h1 e1).2 ((tupleV_iff hO hT).1 tv)
       have t2 := (Inox.Joined.fht_with hO hT hty h1 e2).2 ((tupleV_iff hO hT).1 tw)
       rw [has_type_ev hT hx] at t1
@@ -403,7 +403,7 @@ theorem fnTy_det
     rw [hO.resolve] at al ht1 det hfw ⊢
     simp only [erase, Ty.TupleType.injEq] at al
     exact ⟨fun hA0 => fn_typeDet hB hSo hF htot hR hFt hA0 al.1 alu.1 al.2.1 det (hu1.1 hA0) ht1.2 hu1.2 hfw,
-      fn_sameAns hB hSo hF htot hR hFt al.1 al.2.1 det hA hu1.2⟩
+      fn_sameAns hB hSo hF htot hR (eqs_of_notBoth hA) hFt al.1 al.2.1 det hA hu1.2⟩
   | @tupleCons t ts k ks hk hr ih ihr =>
     simp only [erase, erase_all, Ty.TupleType.injEq, List.cons.injEq] at ht
     simp only [argFo, argFos, Bool.and_eq_true] at hkf
@@ -456,7 +456,7 @@ theorem fnTy_fn_back (hK : Keeps O P plain) {plainS : Ty → Prop} (hKS : Keeps 
     hf.elim ht1.1 fun h => argTy_det hB hSo hC hT h hte
   rw [hO.resolve] at al ht1 det pl hc ⊢
   simp only [erase, Ty.TupleType.injEq] at al hc ⊢
-  exact fn_back hB hSo hF htot hR hFt hKS hAd hs (by simp only [erase, al.1, alu.1]) pl al.2.1 det al.2.2 ht1.2
+  exact fn_back hB hSo hF htot hR (eqs_of_notBoth hA) hFt hKS hAd hs (by simp only [erase, al.1, alu.1]) pl al.2.1 det al.2.2 ht1.2
     alu.2.2 hu1.2 hA hub hr hc h1 h2 cg
 
 /-- **A value of the input is of the type of a parameter of functions, or of functions, of any order, where its
@@ -596,7 +596,8 @@ theorem elems_same {κ : Nat → Kind}
     | zero => exact fun _ _ _ _ _ ⟨_, h⟩ => h.elim
     | succ n ih =>
       intro i hi a b ha hb d hd
-      exact fo_same_size hB.sound (key n) (.ofNone hB.noEqs) hB.ctorS hB.pctorS hA ih (sizeOf a + sizeOf b + 1) (hfo i hi)
+      exact fo_same_size hB.sound (key n) (hB.quot.mono fun _ _ _ _ h =>
+        rel_lift hB.sound hB.names hB.bags (fun _ _ _ h => ⟨n, h⟩) hB.keyS hB.key h) hB.ctorS hB.pctorS hA ih (sizeOf a + sizeOf b + 1) (hfo i hi)
         (by omega) (by omega) ha hb d hd
   intro i hi a b ⟨a', n, ha⟩ ⟨b', m, hb⟩ d hd
   obtain ⟨h1, h2⟩ := same n m i a b ⟨_, ha⟩ ⟨_, hb⟩

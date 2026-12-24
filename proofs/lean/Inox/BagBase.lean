@@ -613,19 +613,23 @@ theorem elemOf_inhab (hO : O.Sound) {oks : Id → Bool} {pred : Id → List Ty �
 
 open Inox.Local Classical in
 /-- The hypotheses of `Base` on the elements of bags can be met, given those on the definitions of
-the programs. The elements `i` are of the kind `κ i`, without functions. The typing at the encodings of
-the types of elements that quantifiers may range over is then determined. -/
+the programs. The elements `i` are of the kind `κ i`, without functions. The sorts with an equality,
+without functions, compare the values that relate where the elements of each stage do with an
+equivalence, alike in both programs (`hqs`). The typing at the encodings of the types of elements that
+quantifiers may range over is then determined. -/
 theorem base_exists_fixed (hO : O.Sound) (hT : O.Answered) (hN : N.Distinct) (hP : HasBags N P)
     (hS : HasSort N inv bi P) (hW : HasWrap N eq P) (hot : OnlyTrees N P) (how : OnlyWrap N P)
     (hQ : HasEquals N eq b1 b2 P) (h12 : b1 ≠ b2) (hSo : S.Ok)
-    (hC : Inox.CallPred.Same S.calls Ps P) (h0 : ∀ s, S.eqs s = none)
-    (cS : ∀ c s fs, S.ctors c = some (s, fs) → CtorIn S.invs c s fs Ps)
-    (cP : ∀ c s fs, S.ctors c = some (s, fs) → CtorIn S.invs c s fs P)
+    (hC : Inox.CallPred.Same S.calls Ps P) {κ : Nat → Kind}
+    (hqF : ∀ s, S.eqs s ≠ none → Fo S (.adt s))
+    (hqs : ∀ n, QuotEqs O Ps P S (Rel O P N (stage O Ps P N T0 S κ n) (fun _ => veq O Ps) T0 S))
+    (cS : ∀ c s fs, S.ctors c = some (s, fs) → CtorIn S.invs c s fs Ps S.eqs)
+    (cP : ∀ c s fs, S.ctors c = some (s, fs) → CtorIn S.invs c s fs P S.eqs)
     (pS : ∀ c s fs, S.pctors c = some (s, fs) → CtorIn S.invs c s fs Ps)
     (pP : ∀ c s fs, S.pctors c = some (s, fs) → CtorIn S.invs c s fs P)
     (hm : ∀ f g, S.merge = some (f, g) → MergeIn f g (S.mergeTys T0) P)
     (sS : SortsIn S.sorts S.invs Ps) (sP : SortsIn S.sorts S.invs P)
-    {κ : Nat → Kind} (hκ : ∀ i, S.elemKind i = .elem i ∨ S.elemKind i = κ i)
+    (hκ : ∀ i, S.elemKind i = .elem i ∨ S.elemKind i = κ i)
     {A : Id → Bool} (hA : S.fo A) (hfo : ∀ i, S.foElem i = true → FK S A (κ i))
     (hpk : ∀ i, S.foElem i = false → passedKind (κ i) = true)
     (hqf : ∀ i, S.quant i = true → S.foElem i = true ∧ elemsFo S.foElem (S.elemKind i) = true)
@@ -653,17 +657,15 @@ theorem base_exists_fixed (hO : O.Sound) (hT : O.Answered) (hN : N.Distinct) (hP
         ∀ n, Fixed O P (encTy N T) n := by
   have wS := Inox.CallPred.pred_wf (O := O) hC.1 (invCalls hSo sS)
   have wP := Inox.CallPred.pred_wf (O := O) hC.2 (invCalls hSo sP)
-  replace cS : ∀ c s fs, S.ctors c = some (s, fs) → CtorIn S.invs c s fs Ps S.eqs :=
-    fun c s fs h => (cS c s fs h).ofNoEq (h0 s)
-  replace cP : ∀ c s fs, S.ctors c = some (s, fs) → CtorIn S.invs c s fs P S.eqs :=
-    fun c s fs h => (cP c s fs h).ofNoEq (h0 s)
-  have ok := stage_ok (T0 := T0) hO hN hP hW hQ h12 cS cP pS pP (fun _ => .ofNone h0) hA hfo hpk hf
+  have ok := stage_ok (T0 := T0) hO hN hP hW hQ h12 cS cP pS pP hqs hA hfo hpk hf
   have up : ∀ n m i v v', n ≤ m → stage O Ps P N T0 S κ n i v v' →
       stage O Ps P N T0 S κ m i v v' := by
     intro n m i v v' h
     induction h with
     | refl => exact id
     | step _ ih => exact fun h => (ok _).2 i v v' (ih h)
+  have quot : QuotEqs O Ps P S (Rel O P N (elems O Ps P N T0 S κ) (fun _ => veq O Ps) T0 S) :=
+    quot_stages hO hN hP up (fun n => (ok n).1.keyS) (fun n => (ok n).1.key) hqF hqs
   have noClosure : ∀ n i, S.foElem i = true → ∀ v v', stage O Ps P N T0 S κ n i v v' →
       contains_function v = false ∧ contains_function v' = false := by
     intro n
@@ -709,8 +711,8 @@ theorem base_exists_fixed (hO : O.Sound) (hT : O.Answered) (hN : N.Distinct) (hP
     keyS := keyS, key := key
     keyT := fun h0 i hi fuel a b ⟨_, ha⟩ ⟨_, hb⟩ =>
       let ⟨n, h1, h2⟩ := two ha hb; (ok n).1.keyT h0 i hi fuel a b ⟨_, h1⟩ ⟨_, h2⟩
-    keyK := fun k ⟨_, hA', hk, hF⟩ => ⟨_, rel_keyEq hO keyS (.ofNone h0) cS pS hA' hk hF⟩
-    quot := .ofNone h0, noEqs := h0
+    keyK := fun k ⟨_, hA', hk, hF⟩ => ⟨_, rel_keyEq hO keyS quot cS pS hA' hk hF⟩
+    quot := quot, quotFo := hqF
     flat := fun i hfo' hi a a' b b' ha hb =>
       let ⟨n, h1, h2⟩ := two ha hb; (ok n).1.flat i hfo' hi a a' b b' h1 h2
     noClosure := fun i hi v v' ⟨n, h⟩ => noClosure n i hi v v' h
@@ -761,18 +763,21 @@ theorem base_exists_fixed (hO : O.Sound) (hT : O.Answered) (hN : N.Distinct) (hP
 
 open Inox.Local Classical in
 /-- The hypotheses of `Base` on the elements of bags can be met, given those on the definitions of
-the programs. The elements `i` are of the kind `κ i`, without functions. -/
+the programs. The elements `i` are of the kind `κ i`, without functions, and the sorts with an
+equality are as `base_exists_fixed` assumes them. -/
 theorem base_exists (hO : O.Sound) (hT : O.Answered) (hN : N.Distinct) (hP : HasBags N P)
     (hS : HasSort N inv bi P) (hW : HasWrap N eq P) (hot : OnlyTrees N P) (how : OnlyWrap N P)
     (hQ : HasEquals N eq b1 b2 P) (h12 : b1 ≠ b2) (hSo : S.Ok)
-    (hC : Inox.CallPred.Same S.calls Ps P) (h0 : ∀ s, S.eqs s = none)
-    (cS : ∀ c s fs, S.ctors c = some (s, fs) → CtorIn S.invs c s fs Ps)
-    (cP : ∀ c s fs, S.ctors c = some (s, fs) → CtorIn S.invs c s fs P)
+    (hC : Inox.CallPred.Same S.calls Ps P) {κ : Nat → Kind}
+    (hqF : ∀ s, S.eqs s ≠ none → Fo S (.adt s))
+    (hqs : ∀ n, QuotEqs O Ps P S (Rel O P N (stage O Ps P N T0 S κ n) (fun _ => veq O Ps) T0 S))
+    (cS : ∀ c s fs, S.ctors c = some (s, fs) → CtorIn S.invs c s fs Ps S.eqs)
+    (cP : ∀ c s fs, S.ctors c = some (s, fs) → CtorIn S.invs c s fs P S.eqs)
     (pS : ∀ c s fs, S.pctors c = some (s, fs) → CtorIn S.invs c s fs Ps)
     (pP : ∀ c s fs, S.pctors c = some (s, fs) → CtorIn S.invs c s fs P)
     (hm : ∀ f g, S.merge = some (f, g) → MergeIn f g (S.mergeTys T0) P)
     (sS : SortsIn S.sorts S.invs Ps) (sP : SortsIn S.sorts S.invs P)
-    {κ : Nat → Kind} (hκ : ∀ i, S.elemKind i = .elem i ∨ S.elemKind i = κ i)
+    (hκ : ∀ i, S.elemKind i = .elem i ∨ S.elemKind i = κ i)
     {A : Id → Bool} (hA : S.fo A) (hfo : ∀ i, S.foElem i = true → FK S A (κ i))
     (hpk : ∀ i, S.foElem i = false → passedKind (κ i) = true)
     (hqf : ∀ i, S.quant i = true → S.foElem i = true ∧ elemsFo S.foElem (S.elemKind i) = true)
@@ -796,7 +801,7 @@ theorem base_exists (hO : O.Sound) (hT : O.Answered) (hN : N.Distinct) (hP : Has
       (S.elemKind i = .elem i → inhKind (κ i) = true))
     (hr : ∀ Te Γ k x p p', ¬ S.refine Te Γ k x p p') :
     Base O Ps P N (elems O Ps P N T0 S κ) (fun _ => veq O Ps) T0 S inv bi eq b1 b2 :=
-  (base_exists_fixed hO hT hN hP hS hW hot how hQ h12 hSo hC h0 cS cP pS pP hm sS sP hκ hA hfo hpk hqf hpf hf hfe closed erased noBag hoS hoP hF hm' hI hp hq hr).1
+  (base_exists_fixed hO hT hN hP hS hW hot how hQ h12 hSo hC hqF hqs cS cP pS pP hm sS sP hκ hA hfo hpk hqf hpf hf hfe closed erased noBag hoS hoP hF hm' hI hp hq hr).1
 
 end
 

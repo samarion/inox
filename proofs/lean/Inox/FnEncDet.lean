@@ -388,7 +388,7 @@ theorem enc_values {ks : List Kind} {k : Kind} {f f' : Value} (hf : RelE O P N R
   obtain ⟨_, ws', e1, hr', hve⟩ := relE_of_tuple hv
   cases e1
   obtain ⟨m, y, e1⟩ := apply_backE hB hSo hF ht hR hg hfe hr' hve h1 (.inl hA) e
-  obtain ⟨m2, _, x2, -, -, e2⟩ := apply_fwdE hB hSo hF ht hR hFt hg hfe hr' hve h2 e1
+  obtain ⟨m2, _, x2, -, -, e2⟩ := apply_fwdE hB hSo hF ht hR (fun h _ => by simp [hA] at h) hFt hg hfe hr' hve h2 e1
   have f1 := (Inox.BridgeWith.apply_mono_all hO (Int.le_max_left n m2) _ vs').ok (h1.apply_hopeful e)
   have f2 := h2.apply_hopeful (e2 _ (Int.le_max_right n m2))
   rw [f1] at f2
