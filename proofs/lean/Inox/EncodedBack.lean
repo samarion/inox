@@ -1825,33 +1825,50 @@ theorem encodes_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (h0 : ∀ s, 
   | @callPoly cl Γ u f is tps ks k es es' hf hts hnb hu0 hcl ha iha =>
     intro hu
     refine ⟨?_, fun _ hp => by simp [Inox.FMono.propForm] at hp⟩
-    intro env env' hT hΓ fuel hfn v' hv'
     obtain ⟨Tf, tparams, params, body, body', hFS, hFP, hEnc, hTf⟩ := hF.1 _ _ _ _ hf
-    have hr1 := (poly_tys hB.toBaseCore hT hts).1
-    simp only [fevalA] at hv'
-    split at hv'
-    · next vs' hvs' =>
-      obtain ⟨hpos, bs', hbs', hbody'⟩ := call_inv hFP hv'
-      obtain ⟨t, et⟩ := (iha hu).1 env env' hT hΓ fuel hfn _ (tuple_of_list hvs')
-      have hR := fwd_rel hB hSo hF hA hle ha hu hT hΓ et (tuple_of_list hvs')
-      obtain ⟨vs, _, rfl, h1⟩ := rel_tuple_inv hR rfl
-      cases h1
-      obtain ⟨bs, hbs, hl⟩ := rel_bind_back hR hbs'
-      cases n with
-      | zero => omega
-      | succ m =>
-      obtain ⟨v, ev⟩ := (ihn m (Nat.lt_succ_self m) hEnc ⟨hu.1.imp hu0 hcl, fun h => hcl (hu.2 h)⟩).1
-        (Env.Env (bind_types tparams tps (env_types env)) bs)
-        (Env.Env (bind_types tparams (encTys N tps) (env_types env'))
-          bs')
-        (.ofAnd hO (hTf _ _ hr1) (hT.2.2.1.bind tparams hnb))
-        (fun x k hx => hl x k hx) (fuel - 1) (by omega) v' hbody'
-      refine ⟨v, ?_⟩
-      simp only [fevalA, eval_tuple_inv et]
-      rw [call_fun hFS hpos _ _ hbs]
-      exact ev
-    · cases hv'
-    · cases hv'
+    have key : ∀ tps : List Ty, ElemTys Te is tps → noBags N tps = true →
+        ∀ (env env' : Env), TysAt O N S.quant Te T0 (env_types env) (env_types env') →
+        (∀ x k, Γ x = some k → ∃ v v', lookup_var (env_vars env) x = .Ok v ∧
+          lookup_var (env_vars env') x = .Ok v' ∧ Rel O P N R E T0 S k v v') →
+        ∀ (fuel : Int), fuel ≤ n → ∀ (v' : Value),
+          fevalA A' noGraph O P fuel env' (.FunctionInvocation f (encTys N tps) es') = .Ok v' →
+          ∃ v, fevalA A noGraph O Ps fuel env (.FunctionInvocation f tps es) = .Ok v := by
+      intro tps hts hnb env env' hT hΓ fuel hfn v' hv'
+      have hr1 := (poly_tys hB.toBaseCore hT hts).1
+      simp only [fevalA] at hv'
+      split at hv'
+      · next vs' hvs' =>
+        obtain ⟨hpos, bs', hbs', hbody'⟩ := call_inv hFP hv'
+        obtain ⟨t, et⟩ := (iha hu).1 env env' hT hΓ fuel hfn _ (tuple_of_list hvs')
+        have hR := fwd_rel hB hSo hF hA hle ha hu hT hΓ et (tuple_of_list hvs')
+        obtain ⟨vs, _, rfl, h1⟩ := rel_tuple_inv hR rfl
+        cases h1
+        obtain ⟨bs, hbs, hl⟩ := rel_bind_back hR hbs'
+        cases n with
+        | zero => omega
+        | succ m =>
+        obtain ⟨v, ev⟩ := (ihn m (Nat.lt_succ_self m) hEnc ⟨hu.1.imp hu0 hcl, fun h => hcl (hu.2 h)⟩).1
+          (Env.Env (bind_types tparams tps (env_types env)) bs)
+          (Env.Env (bind_types tparams (encTys N tps) (env_types env'))
+            bs')
+          (.ofAnd hO (hTf _ _ hr1) (hT.2.2.1.bind tparams hnb))
+          (fun x k hx => hl x k hx) (fuel - 1) (by omega) v' hbody'
+        refine ⟨v, ?_⟩
+        simp only [fevalA, eval_tuple_inv et]
+        rw [call_fun hFS hpos _ _ hbs]
+        exact ev
+      · cases hv'
+      · cases hv'
+    rcases hts with hts | ⟨he, hts, -⟩
+    · exact key tps hts hnb
+    -- At type arguments whose erasures are of elements, the calls give equivalent values.
+    intro env env' hT hΓ fuel hfn v' hv'
+    obtain ⟨-, -, -, hC⟩ := hB.erasedFns f he
+    obtain ⟨w', hw', -⟩ := ((hC A').2.eval fuel env' (encTys N tps) es').1.ok hv'
+    rw [erase_all_enc] at hw'
+    obtain ⟨v, hv⟩ := key (erase_all tps) hts (noBags_erase N tps hnb) env env' hT hΓ fuel hfn w' hw'
+    obtain ⟨v1, hv1, -⟩ := ((hC A).1.eval fuel env tps es).2.ok hv
+    exact ⟨v1, hv1⟩
   | lambda =>
     intro _
     exact ⟨fun env env' hT hΓ fuel hfn v' hv' => ⟨_, by rw [fevalA]⟩,

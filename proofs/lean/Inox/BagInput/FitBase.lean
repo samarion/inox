@@ -280,6 +280,8 @@ theorem Base.congrFo {Ps : Program} {S : Sig} {R R' : Nat → Value → Value �
     quantFo := h.quantFo, paramFo := h.paramFo, erased := h.erased, noBag := h.noBag
     quot := h.quot.mono fun s hs _ _ hr => let ⟨_, hA', hk, he⟩ := h.quotFo s hs; mv' hA' hr hk he
     quotFo := h.quotFo, drop := h.drop
+    erasedFns := fun f hf => let ⟨h1, h2, h3, h4⟩ := h.erasedFns f hf
+      ⟨h1, fun i hi a b a' b' hr ha hb => by rw [hR i hi] at hr ⊢; exact h2 i hi a b a' b' hr ha hb, h3, h4⟩
     kindR := fun i hi v v' hr => by
       rw [hR i hi]; exact h.kindR i hi v v' (mv' hA hr (hEk i hi).1 (hEk i hi).2)
     relK := fun i hi v v' hr => by
@@ -946,7 +948,7 @@ theorem base_bareOf {O : Oracle} (hO : O.Sound) {L : BagLink} {C : Coverage} {R0
       have h := h.2
       rwa [show C.plain.sig.sig.elemKind i = _ from he, Bool.false_or] at h)
     (fun _ _ _ _ _ _ ⟨_, h, _⟩ => by cases h)
-    (hnames ▸ hd)
+    (hnames ▸ hd) (fun _ h => nomatch h)
 
 /-- The elements of bags relate alike whatever the predicates of refined types, as they hold no
 functions. -/
