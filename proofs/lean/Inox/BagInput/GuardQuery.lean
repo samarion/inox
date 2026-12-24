@@ -4,6 +4,8 @@ module
 -- SPDX-License-Identifier: Apache-2.0
 public import Inox.BagInput.GuardedLinked
 public import Inox.Joined.TyClassCheck
+public import Inox.Joined.TcvOfTyped
+public import Inox.Joined.GtOf
 import all Inox.Semantics
 
 @[expose] public section
@@ -29,22 +31,24 @@ open Inox.Semantics Inox.Bags Inox.Encoded Inox.Input Inox.Joined
 def queryCtx (R : InputRead) : List (Id × Ty) :=
   R.vars.map fun p => (p.1, R.tyOf p.1 p.2)
 
-/-- The instances of the functions that the queries of `R` call, and of those that their bodies call. -/
+/-- The instances of the functions that the queries of `R` call, and of those that their bodies call, whose bodies
+type check, with those of the uninterpreted functions of `R` at their declared types (`gtOfU`). -/
 def queryGT (R : InputRead) : List (Callee × List Ty × List Ty × Ty) :=
-  tcInstIter R.funs R.ctors R.sorts (R.funs.length * 4 + 8) [] (tcCallsE R.ctors R.sorts [] (.PropAnd R.query))
+  gtOfU R.unintTys R.funs R.ctors R.sorts (.PropAnd R.query)
 
 /-- The queries of `R` type check as propositions in the context of its variables, with the classes of the
 types of their quantifiers checked, and their leaves assume no propositions. -/
 def queryGuardOk (R : InputRead) : Bool :=
+  hasTyFieldsB R.program && (queryCtx R).all (fun p => HasTyOk R.sorts p.2) &&
   R.query.all fun q =>
     tcQ R.ctors R.sorts (queryGT R) (paramsClassCheck R.ctors R.sorts (queryGT R)) (queryCtx R) q && qNoAsm q
 
 theorem queryGuardOk_spec {R : InputRead} (h : queryGuardOk R = true) :
+    hasTyFieldsB R.program = true ∧ (∀ p ∈ queryCtx R, HasTyOk R.sorts p.2 = true) ∧
     ∀ q ∈ R.query, tcQ R.ctors R.sorts (queryGT R) (paramsClassCheck R.ctors R.sorts (queryGT R)) (queryCtx R) q =
-      true ∧ qNoAsm q = true := fun q hq => by
-  have h := List.all_eq_true.1 h q hq
-  simp only [Bool.and_eq_true] at h
-  exact h
+      true ∧ qNoAsm q = true := by
+  simp only [queryGuardOk, Bool.and_eq_true, List.all_eq_true] at h
+  exact ⟨h.1.1, h.1.2, h.2⟩
 
 /-- `guardCheck` holds of no uninterpreted function of the input. -/
 def guardsUnused (C : Coverage) (R0 Re : InputRead) : Bool :=
