@@ -163,8 +163,14 @@ theorem atTy_pos {O : Oracle} {N : Names} {Q : Nat → Bool} {T0 : Nat → Ty} {
     simp only [erase, Ty.MapType.injEq] at hx1
     rw [atTy]; exact getD_eq hO hT hx (by rw [e, ih hx1.1, ihv hx1.2])
 
-/-- The sorts whose fields hold functions that functions of the types of `foPosTyCheck` may take. -/
-def argSorts (_C : Coverage) : List (Id × List Ty × Kind) := []
+/-- The sorts whose fields hold functions that functions of the types of `foPosTyCheck` may take: those of the
+coverage, where the encoded program admits only encodings at some types of functions (`exactFns`). -/
+def argSorts (C : Coverage) : List (Id × List Ty × Kind) := if (exactFns C).isEmpty then [] else C.fnSorts
+
+/-- Whether the type `t` of the kind `k` is a type of functions of the coverage, of `FnsTy` with the sorts
+`argSorts`, of a kind whose arguments have no functions but in types of functions. -/
+def argFnTyCheck (C : Coverage) (t : Ty) (k : Kind) : Bool :=
+  fnTyCheck C.names C.sig (elemTy C.elems) C.elems C.own (exactFns C) (argSorts C) t k && argFo (foOf C.sig) k
 
 /-- Whether the type `t` of the kind `k` is of `PosTy`, with the types of functions of the coverage, the
 sorts without functions of the coverage, and the sorts `F`, whose values hold functions. The functions take
@@ -350,15 +356,15 @@ theorem refArgCheck_sound {N : Names} {S : CSig} {Te : Types} : ∀ (n : Nat) {�
     · cases h
 
 /-- The types of functions at which the encoded program admits only encodings are types of functions of types that
-quantifiers may range over, without refinements, and, where bodies may assume propositions, of functions whose
-parameters have no functions. -/
+quantifiers may range over, without refinements, which may take values of the sorts `argSorts`, and, where bodies
+may assume propositions, of functions whose parameters have no functions. -/
 def exactFnsCheck (C : Coverage) : Bool :=
   C.elems.all (fun p => tyEq p.2 p.2) && (exactFns C).all fun p =>
     tyEq (erase p.1) p.1 && tyEq (atTy (elemTy C.elems) C.elems p.1) p.1 &&
       match p with
       | (.FunctionType ts u, .fn ks k) =>
-        foFnTyCheck C.names C.sig (elemTy C.elems) C.elems C.own (exactFns C) (foOf C.sig) (.FunctionType ts u)
-          (.fn ks k) && (!C.sig.asms || argTyCheck C.names C.sig C.elems (.TupleType ts) (.tuple ks))
+        argFnTyCheck C (.FunctionType ts u) (.fn ks k) &&
+          (!C.sig.asms || argTyCheck C.names C.sig C.elems (.TupleType ts) (.tuple ks))
       | _ => false
 
 mutual
@@ -654,9 +660,6 @@ def SortsArg (O : Oracle) (C : Coverage) (R0 Re : InputRead) (Y : List (Id × Li
       admissible O R0.program (O.lambdas R0.program) (.ADTType s args) r = true →
       O.has_type Re.program (.Env [] []) r' (encTy C.names (.ADTType s args)) = true →
       O.has_type R0.program (.Env [] []) r (.ADTType s args) = true)
-
-theorem sortsArg_nil {O : Oracle} {C : Coverage} {R0 Re : InputRead} : SortsArg O C R0 Re (argSorts C) :=
-  fun _ _ _ h => by simp [argSorts] at h
 
 /-- The checks of the signature of a coverage that the functions of its variables take: functions of the
 signature are total, the kinds of the type parameters of sorts have no functions, and, where bodies may
