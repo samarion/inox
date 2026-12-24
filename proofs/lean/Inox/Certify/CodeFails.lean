@@ -892,7 +892,7 @@ theorem lamCodeFailsOf_ok [Inox.Bridge.FunTyping] (all : Bool) {O : Oracle} (hO 
 /-- The terms of the script `r`: of its base clauses, of the definitions of its fresh symbols and of its
 facts. -/
 def scriptTerms (r : TermSteps) : List SmtTerm :=
-  ((extend r.base r.fresh ++ r.facts).flatMap fun t => subterms (__eo_to_smt t)).eraseDups
+  distinctSubterms ((extend r.base r.fresh ++ r.facts).map __eo_to_smt)
 
 /-- The functions of the query that no equation defines and that the link lowers from the input, with
 their bodies, where the graph of the link model doesn't answer their calls (`Link.answers`) and the

@@ -2,7 +2,7 @@
 module
 
 public import Inox.Rules.Ctx
-public import Inox.Rules.LamReach
+public import Inox.Rules.LamReachOnce
 public import Inox.Reached.Total
 import all Inox.Semantics
 import all Cpc.Logos

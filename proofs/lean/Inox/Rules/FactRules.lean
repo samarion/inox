@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
+public import Inox.SubtermsOnce
 public import Inox.Rules.Typed
 public import Inox.Rules.CycleBlock
 public import Inox.Rules.Complete
@@ -72,6 +73,14 @@ section Helpers
 /-- The subterms of `t` that are not under a binder (deduplicated). -/
 def subtermsSmt (t : SmtTerm) : List SmtTerm := (subterms t).eraseDups
 
+/-- The different subterms of the terms `ts`. -/
+@[reducible] def subtermsAll (ts : List SmtTerm) : List SmtTerm := (ts.flatMap subtermsSmt).eraseDups
+
+@[csimp] theorem subtermsAll_eq : @subtermsAll = @Inox.Fresh.subtermsOf := by
+  funext ts
+  rw [← Inox.Fresh.distinctSubterms_eq]
+  exact Inox.Fresh.eraseDups_flatMap_subterms ts
+
 /-- Whether an `SmtTerm` is an application spine headed by a `UConst`. -/
 def isConstSpine (t : SmtTerm) : Bool :=
   match smtHead t with
@@ -85,6 +94,20 @@ def callsInTerms (ts : List SmtTerm) : List SmtTerm :=
 /-- All subterms occurring in the literal list `K`. -/
 def termsInK (K : List (SmtTerm × Bool)) : List SmtTerm :=
   (K.flatMap fun q => subtermsSmt q.1).eraseDups
+
+/-- `callsInTerms`, which goes through each subterm once. -/
+def callsInTermsOnce (ts : List SmtTerm) : List SmtTerm := (subtermsAll ts).filter isConstSpine
+
+@[csimp] theorem callsInTerms_eq_once : @callsInTerms = @callsInTermsOnce := by
+  funext ts
+  exact Inox.Fresh.eraseDups_filter _ _
+
+/-- `termsInK`, which goes through each subterm once. -/
+def termsInKOnce (K : List (SmtTerm × Bool)) : List SmtTerm := subtermsAll (K.map Prod.fst)
+
+@[csimp] theorem termsInK_eq_once : @termsInK = @termsInKOnce := by
+  funext K
+  simp only [termsInK, termsInKOnce, subtermsAll, List.flatMap_map]
 
 /-- Guard-closure matching `Paths.under` starting from an arbitrary literal list `K`. -/
 def closeUnder (p : Paths) (K : List (SmtTerm × Bool)) : List (SmtTerm × Bool) :=
@@ -2693,8 +2716,8 @@ def pathContextClauses (r : TermSteps) (Rf : List Refinement)
   let D := dataOf r
   let S := sigsR r
   let Γ := varsOf r.tuples (fnVars r.tuples r.fns) S r.query
-  let pool := ((seeds ++ [SmtTerm.Boolean false] ++ termsInK K ++ p.defs.map Prod.fst ++
-    p.defs.map Prod.snd ++ J.map Prod.snd ++ baseCtx r).flatMap subtermsSmt).eraseDups
+  let pool := subtermsAll (seeds ++ [SmtTerm.Boolean false] ++ termsInK K ++ p.defs.map Prod.fst ++
+    p.defs.map Prod.snd ++ J.map Prod.snd ++ baseCtx r)
   let rootClauses := (baseCtx r).filter noBinder
   let defClauses := (p.defs.map fun d => SmtTerm.eq d.1 d.2).filter noBinder
   let subClauses := ((substituted r).map (fun q => SmtTerm.eq (__eo_to_smt q.1) q.2) ++

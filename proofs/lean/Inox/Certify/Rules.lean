@@ -8,7 +8,7 @@ public import Inox.Rules.LamExtract
 public import Inox.Rules.Complete
 public import Inox.Rules.CompleteMemo
 public import Inox.Rules.CoverOnce
-public import Inox.Rules.RulesOnce
+public import Inox.Rules.RulesIndexed
 public import Inox.Rules.CycleBlock
 public import Inox.Rules.StepCalls
 public import Inox.Rules.Silent
