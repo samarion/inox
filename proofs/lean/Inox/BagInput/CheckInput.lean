@@ -240,6 +240,13 @@ theorem contractsCheck_interps (certificate : Logos.Sexp) (R0 Re : InputRead) (i
   rw [show Re = { Re with interps := Re.interps } from rfl, coverageOf_interps]
   rfl
 
+/-- The coverage of a certificate that `contractsCheck` accepts names no sort with an equality. -/
+theorem contractsCheck_eqs {certificate : Logos.Sexp} {R0 Re : InputRead} {L : BagLink} {C : Coverage}
+    (h : contractsCheck certificate R0 Re = true) (hC : coverageOf certificate R0 Re = some (L, C)) :
+    C.sig.eqs = [] := by
+  simp only [contractsCheck, hC, Bool.and_eq_true, List.isEmpty_iff] at h
+  exact h.1
+
 /-- **The contracts of the encoded input hold** where `check` and `contractsCheck` accept it and those
 of the input hold, with the interpretations `encodedInterps`. -/
 theorem contractsHold_encoded {O : Oracle} (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
@@ -249,6 +256,8 @@ theorem contractsHold_encoded {O : Oracle} (hO : O.Sound) (hTW : O.Answered) (hR
   unfold contractsCheck at hcc
   split at hcc
   · next L C hC =>
+    rw [Bool.and_eq_true, List.isEmpty_iff] at hcc
+    obtain ⟨hq0, hcc⟩ := hcc
     have hi : ({ Re with interps := encodedInterps certificate R0 Re } : InputRead).interps =
         mergeInterps C.plain.sig { Re with interps := encodedInterps certificate R0 Re } := by
       simp only [encodedInterps, hC]
@@ -257,7 +266,8 @@ theorem contractsHold_encoded {O : Oracle} (hO : O.Sound) (hTW : O.Answered) (hR
     rw [← checkAt_interps' L C R0 Re (encodedInterps certificate R0 Re)] at h
     simp only [checkAt, Bool.and_eq_true, List.isEmpty_iff] at h
     obtain ⟨⟨⟨-, -⟩, hun⟩, h⟩ := h
-    obtain ⟨hFs0, hT, hB⟩ := coverCheck_base hO hTW hok h (.of_eq hi)
+    obtain ⟨hFs0, hT, hB⟩ := coverCheck_base hO hTW hok h (.of_eq hi) (V := fun _ _ => True)
+      (.ofEmpty hq0)
     have hFs : C.FunsIn O R0.program ({ Re with interps := encodedInterps certificate R0 Re } : InputRead).program
         (elemTy C.elems) :=
       ⟨hFs0.1, fun f is _ _ hl => by simp [CSig.sig, hun, entryAt] at hl, hFs0.2⟩
@@ -281,7 +291,8 @@ theorem no_solution_of_encoded {O : Oracle} (hO : O.Sound) (hR : O.Respects) {ce
   intro vs hs
   rw [← check_interps _ _ _ is] at h
   rw [← contractsCheck_interps _ _ _ is] at hcc
-  obtain ⟨vs', hs'⟩ := solution_encoded hO hTW.toAnswered h hs
+  obtain ⟨vs', hs'⟩ := solution_encoded hO hTW.toAnswered h
+    (fun _ _ hC => ⟨fun _ _ => True, .ofEmpty (contractsCheck_eqs hcc hC)⟩) hs
   have hC := contractsHold_encoded hO hTW.toAnswered hR hcc hC0
   rw [encodedInterps_interps_input] at hs' hC
   exact hno (interpsTyped_of_merges hO (fun K V _ _ _ _ _ _ _ _ => hTW.admits _ _) ht hC) vs' hs'

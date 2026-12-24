@@ -354,7 +354,7 @@ theorem Coverage.oneWay {C : Coverage} (hC : C.Ok) {O : Oracle} {Ps P : Program}
     (fun s args k hd => ⟨(hD s args k hd).2.2.1 tys, (hD s args k hd).1⟩) hFD (tyEq_eq he1)
   refine below_fwd hB hRs hR hT e fun n => ?_
   have ha' := fun ks k f f' (hr : Rel O P C.names R E T0 (C.sig.sig.withElems ek fa ta qt fu fl tot) (.fn ks k) f f') =>
-    apply_alike_base hB (fun _ _ _ => rfl) hSo hFn hR.oracle (ftOf_same hs) htot hr
+    apply_alike_base hB (eqs_of_notBoth hna) hSo hFn hR.oracle (ftOf_same hs) htot hr
   by_cases hF : C.fnSorts = []
   · -- without such sorts, `FnsData` is `FnsTy`
     have hno : ∀ s args k, (s, args, k) ∈ C.fnSorts → False := fun s args k hd => by

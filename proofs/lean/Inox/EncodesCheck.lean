@@ -73,6 +73,9 @@ structure CSig where
   of functions: the types of the elements of bags where they are, the kind of the values, and the type
   in the input and after the encoder. -/
   fns : List (List (Nat × Ty) × Kind × Ty × Ty) := []
+  /-- The equalities of the sorts of `ctors`, such as those of quotients: the sort and the function
+that compares its values, the same in the input and after the encoder (`Inox.Encoded.Sig.eqs`). -/
+  eqs : List (Id × Id) := []
 
 /-- The entry of `f` at the elements `is`. -/
 def entryAt {β : Type} (l : List (Id × List Nat × β)) (f : Id) (is : List Nat) : Option β :=
@@ -125,6 +128,7 @@ def CSig.sig (S : CSig) : Sig where
   cmpArgs ks := S.cmpArgs.any (kindsEq ks)
   refine Te Γ k x p p' := ∃ L, (L, Γ, k, x, p, p') ∈ S.preds ∧ Te = fun i T => (i, T) ∈ L
   oneWay Te k t t' := ∃ L, (L, k, t, t') ∈ S.fns ∧ Te = fun i T => (i, T) ∈ L
+  eqs s := S.eqs.lookup s
 
 /-- The types of the elements of bags in a context: each with the elements that it is the type of.
 Several types may be of the same elements, such as a type parameter of a function and the type that

@@ -65,10 +65,10 @@ theorem cover_elems_lt (h : coverCheck L C R0 Re = true) (hc : sigOfCheck C = tr
   exact fun p hp => elems_lt (C := C.plain) hel p.1 p.2 hp
 
 /-- The types of the elements of the coverage are those of `elemsAt C`, where the checks hold. -/
-theorem tysAt_cover (hO : O.Sound) (hTW : O.Answered) (hok : C.Ok) (h : coverCheck L C R0 Re = true)
-    (hi : Interprets Re.interps (mergeInterps C.plain.sig Re)) (hc : sigOfCheck C = true) {Q : Nat → Bool} :
+theorem tysAt_cover (hO : O.Sound) (_hTW : O.Answered) (_hok : C.Ok) (h : coverCheck L C R0 Re = true)
+    (_hi : Interprets Re.interps (mergeInterps C.plain.sig Re)) (hc : sigOfCheck C = true) {Q : Nat → Bool} :
     TysAt O C.names Q (TeOf C.elems) (elemsAt C) [] [] := by
-  obtain ⟨-, hT, -⟩ := coverCheck_base hO hTW hok h hi
+  obtain ⟨-, hT⟩ := coverCheck_defs hO h
   exact tysAt_elemsAt (cover_elems_lt h hc) (hT Q)
 
 /-- The sorts of the coverage whose fields hold functions are as `FnSorts` takes them, at the types of
