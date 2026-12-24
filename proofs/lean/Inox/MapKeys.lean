@@ -33,18 +33,18 @@ namespace Inox.Semantics
 mutual
 /-- No program counts the values of `t` (`countless_none`). Type parameters count as such types
 where `tp`. -/
-def countless (tp : Bool) : Ty → Bool
+def countlessIn (tp : Bool) : Ty → Bool
   | .IntegerType | .RealType | .StringType | .PropType | .FunctionType _ _ | .PiType _ _ => true
   | .TypeParameter _ => tp
-  | .RefinementType _ u _ => countless tp u
-  | .TupleType ts => countlessAny tp ts
-  | .SetType u => countless tp u
-  | .MapType u w => countless tp u || countless tp w
+  | .RefinementType _ u _ => countlessIn tp u
+  | .TupleType ts => countlessAnyIn tp ts
+  | .SetType u => countlessIn tp u
+  | .MapType u w => countlessIn tp u || countlessIn tp w
   | _ => false
 /-- Some of the types `ts` has no count. -/
-def countlessAny (tp : Bool) : List Ty → Bool
+def countlessAnyIn (tp : Bool) : List Ty → Bool
   | [] => false
-  | t :: ts => countless tp t || countlessAny tp ts
+  | t :: ts => countlessIn tp t || countlessAnyIn tp ts
 end
 
 mutual
@@ -64,34 +64,34 @@ end
 
 /-- The encoder of bags takes maps whose keys are of the type `t`: every program counts its values
 alike, or none does. -/
-def mapKeyOk (tp : Bool) (t : Ty) : Bool := countless tp t || countFree t
+def mapKeyOk (tp : Bool) (t : Ty) : Bool := countlessIn tp t || countFree t
 
 /-! ## The counts -/
 
 mutual
 theorem countless_none {ss : List ADTSort} {cs : List Constructor} {k c : Int} :
-    ∀ {t : Ty}, countless true t = true → count_upto ss cs k c t = none
+    ∀ {t : Ty}, countlessIn true t = true → count_upto ss cs k c t = none
   | .IntegerType, _ | .RealType, _ | .StringType, _ | .PropType, _ | .FunctionType _ _, _
   | .TypeParameter _, _ | .PiType _ _, _ | .RefinementType _ _ _, _ => by rw [count_upto] <;> simp
   | .TupleType ts, h => by
-    rw [count_upto]; exact countlessAny_none (by simpa only [countless] using h)
+    rw [count_upto]; exact countlessAny_none (by simpa only [countlessIn] using h)
   | .SetType u, h => by
-    rw [count_upto]; simp only [countless] at h; simp only [countless_none h]
+    rw [count_upto]; simp only [countlessIn] at h; simp only [countless_none h]
   | .MapType u w, h => by
     rw [count_upto]
-    simp only [countless, Bool.or_eq_true] at h
+    simp only [countlessIn, Bool.or_eq_true] at h
     rcases h with h | h
     · simp only [countless_none h]
     · cases count_upto ss cs k c u <;> simp only [countless_none h]
   | .BooleanType, h | .UnitType, h | .CharType, h | .BVType _ _, h | .FPType _ _, h
   | .RoundingModeType, h | .BagType _, h | .ADTType _ _, h | .SigmaType _ _, h => by
-    simp [countless] at h
+    simp [countlessIn] at h
 theorem countlessAny_none {ss : List ADTSort} {cs : List Constructor} {k c : Int} :
-    ∀ {ts : List Ty}, countlessAny true ts = true → count_product ss cs k c ts = none
-  | [], h => by simp [countlessAny] at h
+    ∀ {ts : List Ty}, countlessAnyIn true ts = true → count_product ss cs k c ts = none
+  | [], h => by simp [countlessAnyIn] at h
   | t :: ts, h => by
     rw [count_product]
-    simp only [countlessAny, Bool.or_eq_true] at h
+    simp only [countlessAnyIn, Bool.or_eq_true] at h
     rcases h with h | h
     · simp only [countless_none h]
     · cases count_upto ss cs k c t <;> simp only [countlessAny_none h]
@@ -126,25 +126,25 @@ end
 /-! ## What the types of the program become -/
 
 mutual
-theorem countless_mono : ∀ {t : Ty}, countless false t = true → countless true t = true
-  | .TupleType ts, h => by simp only [countless] at h ⊢; exact countlessAny_mono h
-  | .SetType u, h => by simp only [countless] at h ⊢; exact countless_mono h
-  | .RefinementType _ u _, h => by simp only [countless] at h ⊢; exact countless_mono h
+theorem countless_mono : ∀ {t : Ty}, countlessIn false t = true → countlessIn true t = true
+  | .TupleType ts, h => by simp only [countlessIn] at h ⊢; exact countlessAny_mono h
+  | .SetType u, h => by simp only [countlessIn] at h ⊢; exact countless_mono h
+  | .RefinementType _ u _, h => by simp only [countlessIn] at h ⊢; exact countless_mono h
   | .MapType u w, h => by
-    simp only [countless, Bool.or_eq_true] at h ⊢
+    simp only [countlessIn, Bool.or_eq_true] at h ⊢
     exact h.imp countless_mono countless_mono
-  | .TypeParameter _, h => by simp [countless] at h
+  | .TypeParameter _, h => by simp [countlessIn] at h
   | .IntegerType, _ | .RealType, _ | .StringType, _ | .PropType, _ | .FunctionType _ _, _
   | .PiType _ _, _ => rfl
   | .BooleanType, h | .UnitType, h | .CharType, h | .BVType _ _, h | .FPType _ _, h
   | .RoundingModeType, h | .BagType _, h | .ADTType _ _, h | .SigmaType _ _, h => by
-    simp [countless] at h
+    simp [countlessIn] at h
 termination_by t => sizeOf t
-theorem countlessAny_mono : ∀ {ts : List Ty}, countlessAny false ts = true →
-    countlessAny true ts = true
-  | [], h => by simp [countlessAny] at h
+theorem countlessAny_mono : ∀ {ts : List Ty}, countlessAnyIn false ts = true →
+    countlessAnyIn true ts = true
+  | [], h => by simp [countlessAnyIn] at h
   | t :: ts, h => by
-    simp only [countlessAny, Bool.or_eq_true] at h ⊢
+    simp only [countlessAnyIn, Bool.or_eq_true] at h ⊢
     exact h.imp countless_mono countlessAny_mono
 termination_by ts => sizeOf ts
 end
@@ -154,30 +154,30 @@ theorem mapKeyOk_mono {t : Ty} (h : mapKeyOk false t = true) : mapKeyOk true t =
   exact h.imp_left countless_mono
 
 mutual
-theorem countless_erase {tp : Bool} : ∀ {t : Ty}, countless tp t = true →
-    countless tp (erase t) = true
+theorem countless_erase {tp : Bool} : ∀ {t : Ty}, countlessIn tp t = true →
+    countlessIn tp (erase t) = true
   | .IntegerType, _ | .RealType, _ | .StringType, _ | .PropType, _ | .FunctionType _ _, _
   | .PiType _ _, _ => rfl
   | .TypeParameter _, h => by simpa only [erase] using h
   | .RefinementType _ u _, h => by
-    simp only [countless] at h; simp only [erase]; exact countless_erase h
+    simp only [countlessIn] at h; simp only [erase]; exact countless_erase h
   | .TupleType ts, h => by
-    simp only [countless] at h; simp only [erase, countless]; exact countlessAny_erase h
+    simp only [countlessIn] at h; simp only [erase, countlessIn]; exact countlessAny_erase h
   | .SetType u, h => by
-    simp only [countless] at h; simp only [erase, countless]; exact countless_erase h
+    simp only [countlessIn] at h; simp only [erase, countlessIn]; exact countless_erase h
   | .MapType u w, h => by
-    simp only [countless, Bool.or_eq_true] at h
-    simp only [erase, countless, Bool.or_eq_true]
+    simp only [countlessIn, Bool.or_eq_true] at h
+    simp only [erase, countlessIn, Bool.or_eq_true]
     exact h.imp countless_erase countless_erase
   | .BooleanType, h | .UnitType, h | .CharType, h | .BVType _ _, h
   | .FPType _ _, h | .RoundingModeType, h | .BagType _, h | .ADTType _ _, h
-  | .SigmaType _ _, h => by simp [countless] at h
-theorem countlessAny_erase {tp : Bool} : ∀ {ts : List Ty}, countlessAny tp ts = true →
-    countlessAny tp (erase_all ts) = true
-  | [], h => by simp [countlessAny] at h
+  | .SigmaType _ _, h => by simp [countlessIn] at h
+theorem countlessAny_erase {tp : Bool} : ∀ {ts : List Ty}, countlessAnyIn tp ts = true →
+    countlessAnyIn tp (erase_all ts) = true
+  | [], h => by simp [countlessAnyIn] at h
   | t :: ts, h => by
-    simp only [countlessAny, Bool.or_eq_true] at h
-    simp only [erase_all, countlessAny, Bool.or_eq_true]
+    simp only [countlessAnyIn, Bool.or_eq_true] at h
+    simp only [erase_all, countlessAnyIn, Bool.or_eq_true]
     exact h.imp countless_erase countlessAny_erase
 end
 
@@ -218,28 +218,28 @@ variable {O : Oracle} (hO : O.Sound) (tys : List TypeBinding)
 include hO
 
 mutual
-theorem countless_resolve : ∀ {t : Ty}, countless false t = true →
-    countless false (O.resolve tys t) = true
+theorem countless_resolve : ∀ {t : Ty}, countlessIn false t = true →
+    countlessIn false (O.resolve tys t) = true
   | .IntegerType, _ | .RealType, _ | .StringType, _ | .PropType, _ => by rw [hO.resolve]; rfl
   | .FunctionType _ _, _ | .PiType _ _, _ => by rw [hO.resolve]; rfl
   | .RefinementType _ u _, h => by
-    rw [hO.resolve]; simp only [countless] at h ⊢; exact countless_resolve h
+    rw [hO.resolve]; simp only [countlessIn] at h ⊢; exact countless_resolve h
   | .TupleType ts, h => by
-    rw [hO.resolve]; simp only [countless] at h ⊢; exact countlessAny_resolve h
+    rw [hO.resolve]; simp only [countlessIn] at h ⊢; exact countlessAny_resolve h
   | .SetType u, h => by
-    rw [hO.resolve]; simp only [countless] at h ⊢; exact countless_resolve h
+    rw [hO.resolve]; simp only [countlessIn] at h ⊢; exact countless_resolve h
   | .MapType u w, h => by
-    rw [hO.resolve]; simp only [countless, Bool.or_eq_true] at h ⊢
+    rw [hO.resolve]; simp only [countlessIn, Bool.or_eq_true] at h ⊢
     exact h.imp countless_resolve countless_resolve
   | .TypeParameter _, h | .BooleanType, h | .UnitType, h | .CharType, h | .BVType _ _, h
   | .FPType _ _, h | .RoundingModeType, h | .BagType _, h | .ADTType _ _, h
-  | .SigmaType _ _, h => by simp [countless] at h
-theorem countlessAny_resolve : ∀ {ts : List Ty}, countlessAny false ts = true →
-    countlessAny false (O.resolve_all tys ts) = true
-  | [], h => by simp [countlessAny] at h
+  | .SigmaType _ _, h => by simp [countlessIn] at h
+theorem countlessAny_resolve : ∀ {ts : List Ty}, countlessAnyIn false ts = true →
+    countlessAnyIn false (O.resolve_all tys ts) = true
+  | [], h => by simp [countlessAnyIn] at h
   | t :: ts, h => by
     rw [hO.resolve_all]
-    simp only [countlessAny, Bool.or_eq_true] at h ⊢
+    simp only [countlessAnyIn, Bool.or_eq_true] at h ⊢
     exact h.imp countless_resolve countlessAny_resolve
 end
 
