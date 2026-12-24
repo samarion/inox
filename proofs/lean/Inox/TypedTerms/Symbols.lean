@@ -668,6 +668,26 @@ theorem sigmaTyped_length {O : Oracle} {P : Program} : ∀ {ps : List Param} {en
   | [], _, [], _, h | [], _, _ :: _ :: _, _, h | .Param _ _ :: _, _, [], _, h => by
     simp [Inox.Lowered.SigmaTyped] at h
 
+omit [FunTyping] in
+/-- A lookup of a map of Logos of entries at a key of the sort of its keys, where these are finite,
+or at any key otherwise, is that of its entries: it needs no canonical entries. -/
+theorem mapV_lookup_any {T : SmtType} (d : SmtValue) (es : List (SmtValue × SmtValue)) {x : SmtValue}
+    (hx : finKey T = true → x ∈ keysOf T) : __smtx_map_lookup (mapV T d es) x = lookupE d x es := by
+  cases hT : finKey T
+  · rw [mapV_inf hT, mapOf_lookup_any]
+  · rw [mapV_fin hT, tableOf, mapOf_lookup_any, lookupE_tableEs]
+    simp only [hx hT, ↓reduceIte]
+
+omit [FunTyping] in
+/-- Equal maps of Logos are of one sort of keys. -/
+theorem mapV_leaf_sort {T T' : SmtType} {d d' : SmtValue} {es es' : List (SmtValue × SmtValue)}
+    (h : mapV T d es = mapV T' d' es') : T = T' := by
+  obtain ⟨z, hz⟩ := mapV_leaf T d es
+  obtain ⟨z', hz'⟩ := mapV_leaf T' d' es'
+  have := congrArg Smtm.smt_map_default_leaf h
+  rw [hz, hz', Smtm.SmtMap.default.injEq] at this
+  exact this.1
+
 set_option maxHeartbeats 1600000 in
 mutual
 /-- A value of the type `T` of the input of a lowering `w'` has a lowering of the SMT value of `w'`
@@ -781,17 +801,19 @@ theorem hasV_of_vk {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P
     · rw [trV_map_retag (A := A) (B := B) es dw hA1 hB.1]
       have he' := he
       simp only [trV, Smtm.SmtValue.Map.injEq] at he'
-      have hl := congrArg Smtm.smt_map_default_leaf he'
-      rw [mapOf_leaf, mapOf_leaf, Smtm.SmtMap.default.injEq] at hl
-      have hget : ∀ a, trV D (getE D d' a ys) = trV D (getE D dw a es) := fun a => by
-        rw [trV_getE, trV_getE, ← mapOf_lookup_any, ← mapOf_lookup_any, he']
-      refine (trV_map_eq hD hB.1 hB.2.2.1 hdv.1 hdw hE hes).mpr
-        ⟨by rw [← hdd]; exact hl.2, fun e hm => ?_⟩
-      have hk : HasV D (entKey e) A := by
-        rcases List.mem_append.mp hm with h | h
-        · exact (hE e h).1
-        · exact (hes e h).1
-      rw [← hlk _ hk]; exact hget _
+      obtain ⟨_, _, _, _, -, -, -, -, -, hkO, -, -⟩ := hasV_map hw
+      have hTs := mapV_leaf_sort he'
+      rw [hTs, hA1] at he'
+      have hget : ∀ a, HasV D a A → trV D (getE D d' a ys) = trV D (getE D dw a es) := fun a ha => by
+        have hx : finKey (trT D A) = true → trV D a ∈ keysOf (trT D A) := fun hf =>
+          mem_keysOf hf (agrees_trV hD default a A ha).1
+        rw [trV_getE, trV_getE, ← mapV_lookup_any _ _ hx, ← mapV_lookup_any _ _ hx, he']
+      refine trV_map_ext hD hB.1 hkO hdv.1 hdw hE hes (fun hI => ?_) fun u hu => ?_
+      · have hl := congrArg Smtm.smt_map_default_leaf he'
+        rw [mapV_inf hI.finKey, mapV_inf hI.finKey, mapOf_leaf, mapOf_leaf,
+          Smtm.SmtMap.default.injEq] at hl
+        rw [← hdd]; exact hl.2
+      · rw [← hlk _ hu]; exact hget _ hu
   | .TupleType Ts, B, k, v, w', w, _, hc, hw, hB, h, hr, he => by
     obtain ⟨vs, rfl, hvs⟩ := (Inox.Lowered.has_type_tuple hO hTW).mp h
     unfold collTy at hc
