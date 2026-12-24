@@ -323,6 +323,17 @@ def fnVarQ (R : InputRead) (L : Link) (p : Id × Ty) : Bool :=
   isFunArrow p.2 && (L.fk R p.2).isNone &&
     ((L.ψ.lookup p.1).isSome || (fnTyGraph (L.cg R) p.2).isNone)
 
+/-- The function values of the type of the code `g` are of parameters whose values are of type-checked
+closures as Inox types them (`tcvTy`) and of results of `typedTy`, where functions are partial. The
+closures of type-checked lambdas of that type then have results of the type of the result on values
+of the types of the parameters, and Inox admits them, whether or not it gives them their type: next
+to quotients it does only where they are congruent, which the assumption of quotients says of the
+lambdas of the input (`InputRead.QuotientsOk.lams`). -/
+def Link.lcTyped (L : Link) (R : InputRead) (g : Id) : Bool :=
+  !R.total && (L.appTy R g).any fun T => match erase T with
+    | .FunctionType ts u => tcvTys R.sorts (tcvSorts R.ctors R.sorts) ts && typedTy R.ctors R.sorts u
+    | _ => false
+
 /-- The lambdas that the link names by codes are variables of the query, capture no variables and are
 lambdas of the input that the query may name by codes (`InputRead.codes`), with dispatchers of the
 variables or that the certificate states, whose function values have their types. Their other names
@@ -330,7 +341,8 @@ variables or that the certificate states, whose function values have their types
 names no lambdas by closures or lifted functions. -/
 def lamsClosed [ByResults] (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
   L.lc.all (fun p => lcCheck R r L p && ((L.la.lookup p.1).getD []).isEmpty &&
-    (coreVars r).any (·.1 == p.1) && R.codes (.Lambda p.2.1 p.2.2.1) && L.clTyped R p.2.2.2 &&
+    (coreVars r).any (·.1 == p.1) && R.codes (.Lambda p.2.1 p.2.2.1) &&
+    (L.clTyped R p.2.2.2 || L.lcTyped R p.2.2.2) &&
     (L.ψ.map Prod.snd ++ L.wa.map Prod.fst).contains p.2.2.2) &&
   L.lr.all (fun p => lrCheck R L p && R.codes (.Lambda p.2.1 p.2.2) && (L.lc.lookup p.1).isSome) &&
   L.lm.isEmpty && L.lf.isEmpty
@@ -338,7 +350,8 @@ def lamsClosed [ByResults] (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
 theorem lamsClosed_spec [ByResults] {R : InputRead} {r : TermSteps} {L : Link} (h : lamsClosed R r L = true) :
     (∀ p ∈ L.lc, lcCheck R r L p = true ∧ (L.la.lookup p.1).getD [] = [] ∧
       p.1 ∈ (coreVars r).map Prod.fst ∧ R.codes (.Lambda p.2.1 p.2.2.1) = true ∧
-      L.clTyped R p.2.2.2 = true ∧ p.2.2.2 ∈ L.ψ.map Prod.snd ++ L.wa.map Prod.fst) ∧
+      (L.clTyped R p.2.2.2 = true ∨ L.lcTyped R p.2.2.2 = true) ∧
+      p.2.2.2 ∈ L.ψ.map Prod.snd ++ L.wa.map Prod.fst) ∧
     (∀ p ∈ L.lr, lrCheck R L p = true ∧ R.codes (.Lambda p.2.1 p.2.2) = true ∧
       (L.lc.lookup p.1).isSome = true) ∧ L.lm = [] ∧ L.lf = [] := by
   simp only [lamsClosed, Bool.and_eq_true, List.all_eq_true, List.isEmpty_iff] at h
@@ -348,7 +361,8 @@ theorem lamsClosed_spec [ByResults] {R : InputRead} {r : TermSteps} {L : Link} (
     exact ⟨h1, h2, h3⟩
   obtain ⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩ := h.1.1.1 p hp
   obtain ⟨q, hq, he⟩ := List.any_eq_true.mp h3
-  exact ⟨h1, h2, List.mem_map.mpr ⟨q, hq, beq_iff_eq.mp he⟩, h4, h5, List.contains_iff_mem.mp h6⟩
+  exact ⟨h1, h2, List.mem_map.mpr ⟨q, hq, beq_iff_eq.mp he⟩, h4, Bool.or_eq_true_iff.mp h5,
+    List.contains_iff_mem.mp h6⟩
 
 /-- `linkCheckWith` for a link that lowers no function value but variables, of an input whose variables
 are scalars, datatypes, sets, maps and functions, and which the query reads by no witness. The values are
