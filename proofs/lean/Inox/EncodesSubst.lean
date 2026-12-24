@@ -191,6 +191,7 @@ structure Fits (N : Names) (S : Sig) (Te Te' : Nat → Ty → Prop) (σ : KSub) 
   /-- The calls of `Sig.erased` are at kinds without functions (`Encodes.callPoly`): the substitution
   keeps these where the signature has such calls. -/
   noFn : ∀ f, S.erased f = true → ∀ k, NoFn S k → NoFn S (σ.kind k)
+  keyTy : ∀ k t, S.keyTy Te k t → S.keyTy Te' (σ.kind k) t
 
 /-- What a signature has to keep of a substitution for the encodings of lambdas: what the kinds of their
 parameters are to the types (`Sig.lamTys`), and where it compares the functions of these kinds, the types of
@@ -263,8 +264,8 @@ theorem ParamKind.subst (hσ : σ.Fits N S Te Te') (hQ : σ.FitsQ N S Te Te') {T
   | bag _ hk hT hA hA' hq ih =>
     rw [KSub.kind_bag]; exact .bag ih (hσ.bag _ _ _ hT hk) (hσ.te _ _ hT) hA hA' (hQ.quant _ _ hT hq)
   | set _ hk hA hA' hn ih => rw [KSub.kind_set]; exact .set ih (hQ.fo _ hk) hA hA' hn
-  | map _ _ hf hA hA' hn hB hB' hm ih iv =>
-    rw [KSub.kind_map]; exact .map ih iv (hQ.fo _ hf) hA hA' hn hB hB' hm
+  | map _ _ hf hA hA' hn hB hB' hm hkk ih iv =>
+    rw [KSub.kind_map]; exact .map ih iv (hQ.fo _ hf) hA hA' hn hB hB' hm (hσ.keyTy _ _ hkk)
   | tupleNil => exact .tupleNil
   | tupleCons _ _ ih ir =>
     simp only [KSub.kind_tuple, List.map_cons] at ir ⊢; exact .tupleCons ih ir
@@ -702,9 +703,9 @@ theorem Encodes.subst (hσ : σ.Fits N S Te Te') (b : Bool) (hb : b = true → �
       simp only [List.map_map, Function.comp_def, KSub.kind_primKind]
     rw [KSub.kind_tuple, e1] at this
     exact .primOp hp this (σ.kind_primKind k)
-  case mapEmpty _ _ _ kk kv d d' kt vt hkt hvt _ ihd =>
-    rw [KSub.kind_map]; exact .mapEmpty hkt hvt (ihd (by qs) hΓ)
-  case mapLit _ _ _ kk kv ks ks' vs vs' d d' kt vt hu hkt hvt _ hvs _ ihks ihvs ihd =>
+  case mapEmpty _ _ _ kk kv d d' kt vt hkt hvt _ hkk ihd =>
+    rw [KSub.kind_map]; exact .mapEmpty hkt hvt (ihd (by qs) hΓ) (hσ.keyTy _ _ hkk)
+  case mapLit _ _ _ kk kv ks ks' vs vs' d d' kt vt hu hkt hvt _ hvs _ hkk ihks ihvs ihd =>
     have hl : ks.length = vs.length := by
       have := hvs.tuple_length rfl rfl
       simp only [List.length_replicate] at this; exact this.symm
@@ -724,7 +725,7 @@ theorem Encodes.subst (hσ : σ.Fits N S Te Te') (b : Bool) (hb : b = true → �
       hQ.2.imp_right fun h => by simp only [anyE, isLam, Bool.false_or]; exact (hzL h).2.1⟩ hΓ
     rw [KSub.kind_tuple, KSub.kind_replicate] at h1 h2
     rw [KSub.kind_map]
-    exact .mapLit (nbU hb hu) hkt hvt h1 h2 (ihd ⟨hQ.1.imp_right fun h => (hz h).2.2, hQ.2.imp_right fun h => (hzL h).2.2⟩ hΓ)
+    exact .mapLit (nbU hb hu) hkt hvt h1 h2 (ihd ⟨hQ.1.imp_right fun h => (hz h).2.2, hQ.2.imp_right fun h => (hzL h).2.2⟩ hΓ) (hσ.keyTy _ _ hkk)
   case mapApply _ _ _ kk kv m m' k k' hu _ _ ihm ihk =>
     have h1 := ihm (by qs) hΓ
     rw [KSub.kind_map] at h1

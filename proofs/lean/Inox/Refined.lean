@@ -154,7 +154,7 @@ theorem rel_ctors (h1 : S'.ctors = S.ctors) (h2 : S'.pctors = S.pctors) (h3 : S'
     refine .app (h2 ▸ h) (ih ?_) htps hnb
     simp only [foKind, substFields_snd]
     exact foKinds_subst hk.2 _ (hA.2 _ _ _ h hk.1).1
-  | map kt kt' vt vt' xs xs' d d' hl _ _ _ hkt hvt ihk ihw ihd =>
+  | map kt kt' vt vt' xs xs' d d' hl _ _ _ hkt hvt _ ihk ihw ihd =>
     intro hk
     simp only [foKind, Bool.and_eq_true] at hk
     exact .map kt kt' vt vt' xs xs' d d' hl (fun k w k' w' hm => ihk k w k' w' hm hk.1)

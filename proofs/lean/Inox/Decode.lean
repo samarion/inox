@@ -67,7 +67,7 @@ theorem pureTy_enc {D : Sorts} {ok : Ty → Prop} {R : Id → Expr → Prop} (hw
   | sigma _ _ _ ihps ihu =>
     simp only [noBag, encTy, enc_params fun p hp => enc_baseTy (ihps p hp), enc_baseTy ihu,
       Bool.and_self, and_self]
-  | map _ _ _ _ ih1 ih2 => simp only [noBag, encTy, ih1, ih2, Bool.and_self, and_self]
+  | map _ _ _ _ _ ih1 ih2 => simp only [noBag, encTy, ih1, ih2, Bool.and_self, and_self]
 
 /-- No predicate refines a type of parameters on values that hold bags. -/
 def _root_.Inox.Encoded.Sig.Unrefined (S : Sig) : Prop := ∀ Te Γ k x p p', ¬ S.refine Te Γ k x p p'
@@ -80,7 +80,7 @@ theorem paramKind_enc (hw : S.sorts N.wbag = none) (hr : S.Unrefined) {t t' : Ty
   | pure h => exact pureTy_enc hw h
   | inst h => exact pureTy_enc hw (inst_pure h)
   | bag _ _ _ _ _ _ ih | set _ _ _ _ _ ih => simp only [noBag, encTy, ih, and_self]
-  | map _ _ _ _ _ _ _ _ _ ih1 ih2 => simp only [noBag, encTy, ih1, ih2, Bool.and_self, and_self]
+  | map _ _ _ _ _ _ _ _ _ _ ih1 ih2 => simp only [noBag, encTy, ih1, ih2, Bool.and_self, and_self]
   | tupleNil => simp only [noBag, noBags, encTy, encTys, and_self]
   | tupleCons _ _ ih1 ih2 =>
     simp only [noBag, encTy, Ty.TupleType.injEq] at ih2

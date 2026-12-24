@@ -42,7 +42,7 @@ theorem KSub.idS_fits {N : Names} {S : Sig} {Te Te' : Nat → Ty → Prop} (h : 
   have hb : ∀ is : List Nat, is.map KSub.idS.bag = is := fun is => by simp [KSub.idS]
   refine ⟨⟨fun _ _ => rfl, fun _ _ => rfl⟩, h, fun i T k _ hk => ?_, fun f is _ ks k _ hf => ?_,
     fun f is _ _ ht => ?_, fun f is _ ks k _ hf => ?_, fun f tps ks k hf => ?_, fun c s fs _ p _ => ?_,
-    fun c s fs _ p _ => ?_, ?_, fun T0 tps ht => ?_, fun _ _ k hk => ?_⟩
+    fun c s fs _ p _ => ?_, ?_, fun T0 tps ht => ?_, fun _ _ k hk => ?_, fun k t hk => ?_⟩
   · rw [KSub.idS_kind]; exact hk
   · rw [hb, hm, KSub.idS_kind]; exact hf
   · rw [hb]; exact ht

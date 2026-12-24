@@ -1766,7 +1766,7 @@ theorem stuck_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (h0 : ∀ s, S.
     · cases hv'
     · next heq => rw [Inox.SetOps.insert_all_back hB.sound (rel_value_eq_agree hB.eqs h0) (rel_closure_back hB _) (rel_rep hR).symm .nil heq]
     · cases hv'
-  | mapEmpty hkt hvt hd ihd =>
+  | mapEmpty hkt hvt hd _ ihd =>
     intro hcl
     subst hcl
     refine ⟨?_, by intro _ _ _ h; cases h⟩
@@ -1832,7 +1832,7 @@ theorem stuck_back (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (h0 : ∀ s, S.
     · next heq => rw [Inox.SetOps.map_put_back (rel_value_eq_agree hB.eqs h0) (R' := fun v' v => Rel O P N R E T0 S _ v v') hRk hRw
       (hxs.symm.imp fun _ _ h => h.symm) heq]
     · cases hv'
-  | @mapLit cl Γ u kk kv ks ks' vs vs' d d' kt vt hn hkt hvt hks hvs hd ihks ihvs ihd =>
+  | @mapLit cl Γ u kk kv ks ks' vs vs' d d' kt vt hn hkt hvt hks hvs hd _ ihks ihvs ihd =>
     intro hcl
     subst hcl
     refine ⟨?_, by intro _ _ _ h; cases h⟩

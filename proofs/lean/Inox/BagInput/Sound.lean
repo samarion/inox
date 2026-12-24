@@ -74,7 +74,7 @@ theorem param_vars (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
     refine Bool.eq_iff_iff.2 ?_
     rw [Inox.SetOps.set_iff hO fun x _ => w vars x, Inox.SetOps.set_iff hO fun x _ => w vars' x]
     simp only [env_types, ih vars vars']
-  | map h h' hf hA hA' hn hV hV' hm ih ih' =>
+  | map h h' hf hA hA' hn hV hV' hm hkk ih ih' =>
     have w := (param_alike hB hSo hC hT h).wfP
     have w' := (param_alike hB hSo hC hT h').wfP
     intro vars vars' v

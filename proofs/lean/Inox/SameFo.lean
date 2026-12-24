@@ -544,7 +544,7 @@ theorem fo_same_size (hO : O.Sound) (hR : ∀ i, S.foElem i = true → KeyEq O P
       exact (veq_of_ends (set_value_ends_all hO hk0 dx dy t u)).symm
   | @map kk kv kt kt' vt vt' xs xs' d0 d0' hl hks hws hd0 hkt hvt =>
     cases hb with
-    | map ut ut' wt wt' ys ys' e0 e0' hl' hks' hws' he0 hut hwt =>
+    | map ut ut' wt wt' ys ys' e0 e0' hl' hks' hws' he0 hut hwt _ =>
       replace hk := hk.map
       have kK := key hk.1
       have kV := key hk.2
@@ -783,7 +783,7 @@ theorem fo_sameUp_size (hB : EqBase O Ps P N R E T0 S eq b1 b2)
         simp at hna; omega) r1 r2 qa hqa d]
   | @map kk kv kt kt' vt vt' xs xs' d0 d0' hl hks hws hd0 hkt hvt =>
     cases hb with
-    | map ut ut' wt wt' ys ys' e0 e0' hl' hks' hws' he0 hut hwt =>
+    | map ut ut' wt wt' ys ys' e0 e0' hl' hks' hws' he0 hut hwt _ =>
     replace hk := hk.map
     refine SameUp.nonpos fun qa hqa d hd => ?_
     let Kp : Value → Prop := fun x => sizeOf x < n

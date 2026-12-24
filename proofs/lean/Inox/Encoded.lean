@@ -2828,7 +2828,7 @@ theorem rel_ev (hO : O.Respects) {K : Kind → Prop} (hK : NoFnKinds S K)
     obtain ⟨ws, rfl, hws⟩ := ev_adt_inv ha
     obtain ⟨ws', rfl, hws'⟩ := ev_adt_inv hb
     exact .app h (ihr (hK.app _ _ _ _ h hk) (ev_tuple hws) (ev_tuple hws')) htps hnb
-  | map kt kt' vt vt' xs xs' d d' hl _ _ _ hkt hvt ihk ihw ihd =>
+  | map kt kt' vt vt' xs xs' d d' hl _ _ _ hkt hvt _ ihk ihw ihd =>
     intro hk a' b' ha hb
     obtain ⟨k2, t2, ys, e, rfl, hk2, ht2, hys, hd⟩ := ev_map_inv ha
     obtain ⟨k2', t2', ys', e', rfl, hk2', ht2', hys', hd'⟩ := ev_map_inv hb

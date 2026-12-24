@@ -2543,7 +2543,7 @@ theorem argTy_sig {S S' : Sig} {N : Names} {Te : Nat → Ty → Prop} (hb : ∀ 
     exact .inst h' hc he hPc' hw'
   | bag _ hk hT ih => exact .bag ih (hb _ _ hk) hT
   | set _ hk hn ih => exact .set ih (hf _ hk) hn
-  | map _ _ hk hn hm ih iv => exact .map ih iv (hf _ hk) hn hm
+  | map _ _ hk hn hm hkk ih iv => exact .map ih iv (hf _ hk) hn hm (hkt _ _ hkk)
   | tupleNil => exact .tupleNil
   | tupleCons _ _ ih ir => exact .tupleCons ih ir
 

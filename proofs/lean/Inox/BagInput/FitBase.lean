@@ -139,7 +139,7 @@ theorem rel_below {S S' : Sig} {R R' : Nat → Value → Value → Prop} {E E' :
       exact foKinds_subst hk.2 _ (hA.2 _ _ _ h hk.1).1
     · simp only [kindBelow]
       exact kindsBelow_map (substKind _) (hpc _ _ _ h) (kindBelow_subst hb)
-  | map kt kt' vt vt' xs xs' d d' hl _ _ _ hkt hvt ihk ihw ihd =>
+  | map kt kt' vt vt' xs xs' d d' hl _ _ _ hkt hvt _ ihk ihw ihd =>
     intro hk hb
     simp only [foKind, kindBelow, Bool.and_eq_true] at hk hb
     exact .map kt kt' vt vt' xs xs' d d' hl (fun k w k' w' hm => ihk k w k' w' hm hk.1 hb.1)
@@ -209,7 +209,7 @@ theorem rel_congr_fo {S S' : Sig} {R R' : Nat → Value → Value → Prop} {E E
       exact foKinds_subst hk.2 _ (hA.2 _ _ _ h hk.1).1
     · simp only [elemsFo, substFields_snd]
       exact elemsFos_subst hb _ (hA.2 _ _ _ h hk.1).2
-  | map kt kt' vt vt' xs xs' d d' hl _ _ _ hkt hvt ihk ihw ihd =>
+  | map kt kt' vt vt' xs xs' d d' hl _ _ _ hkt hvt _ ihk ihw ihd =>
     intro hk hb
     simp only [foKind, elemsFo, Bool.and_eq_true] at hk hb
     exact .map kt kt' vt vt' xs xs' d d' hl (fun k w k' w' hm => ihk k w k' w' hm hk.1 hb.1)
