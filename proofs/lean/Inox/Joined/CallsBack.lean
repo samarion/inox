@@ -165,8 +165,8 @@ theorem link_backExtra [ByResults] (hO : O.Sound) (hRsp : O.Respects) (hTW : O.T
     exact ⟨n, by rw [fcall_of_call hO (decides hO hRsp hTW _) hn]; simp⟩
   lem f _ _ h := by
     rcases accepted_cases L R r with h' | h' <;> rw [h'] at h <;> first | cases h | simp [Link.sig] at h
-  holds p h := by
-    rcases accepted_cases L R r with h' | h' <;> rw [h'] at h <;> first | cases h | simp [Link.sig] at h
+  holds p h env := by
+    rcases accepted_cases L R r with h' | h' <;> rw [h'] at h <;> exact closedTrue_holds h env
   assumeQ := hAsQ
 
 /-- Where the lowering of the link lowers no assumption of a proposition, their quantifiers have a

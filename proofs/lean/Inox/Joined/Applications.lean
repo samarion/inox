@@ -14289,7 +14289,8 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
   have hSrc : Source noGraph (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O R.program
       (linkProgram R r L0) (L.sig R) (codesT O R.program cd) (CodeTy O R L) (linkCT O cd R L) :=
     source_none hO hC hEqS codesT_plain codeTy_clo (fun _ => trivial)
-      (fun _ _ => rfl) (fun _ _ => rfl) (fun _ => rfl) fun _ h => by simp [Link.sig] at h
+      (fun _ _ => rfl) (fun _ _ => rfl) (fun _ => rfl)
+      fun _ h env => closedTrue_holds h env
   have hGe : ∀ e ∈ r.equations,
       appGraph cd O R L (codesT O R.program cd) (dataOf r) (sigOf e).name = none := by
     intro e he
