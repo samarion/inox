@@ -17,6 +17,8 @@ public import Inox.Lowered.UnboundTy
 public import Inox.Joined.CollPlain
 public import Inox.Lowered.KindLike
 public import Inox.ExprEqRefl
+public import Inox.Lowered.Quots
+public import Inox.Joined.CodedLams
 import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
@@ -197,6 +199,18 @@ def lamsIn : Nat → Expr → List (List Param × Expr)
 def lamCaptures (x : Id) (e : Expr) : Bool :=
   (lamsIn 1000 e).any fun (ps, b) => occurs_free x (.Lambda ps b)
 
+/-- The operands of the operations on sets and maps, with the index of the operation. -/
+def collKids : Expr → Option (Nat × List Expr)
+  | .ElementOfSet a b => some (0, [a, b])
+  | .SubsetOf a b => some (1, [a, b])
+  | .SetAdd a b => some (2, [a, b])
+  | .SetUnion a b => some (3, [a, b])
+  | .SetIntersection a b => some (4, [a, b])
+  | .SetDifference a b => some (5, [a, b])
+  | .MapApply a b => some (6, [a, b])
+  | .MapUpdated a b c => some (7, [a, b, c])
+  | _ => none
+
 /-- The expression `e'` of the query without its premise where that is variables, and the body `b` of
 the quantifier that it is matched with has no premise: the query has such a premise for whether the
 types of the parameters have values. -/
@@ -283,6 +297,9 @@ def pairsI (I : Id → Option (List Id × Expr)) : Nat → Expr → Expr → Nam
       (pairsI I n f f').app (all es es')
     | .ADT c tps es, .ADT c' _ es' | .ADT c tps es, .Assume _ (.ADT c' _ es') =>
       ({ ctors := [(c, c')], cinsts := [(c, tps, c')] } : Names).app (all es es')
+    -- the class of a value of a quotient that the input constructs
+    | .ADT c tps es, .FunctionInvocation _ _ [.ADT c' _ es'] =>
+      ({ ctors := [(c, c')], cinsts := [(c, tps, c')] } : Names).app (all es es')
     -- a tuple whose datatype the script doesn't read back as tuples
     | .Tuple es, .ADT _ _ es' | .Tuple es, .Assume _ (.ADT _ _ es') => all es es'
     | .BVUnsignedToSigned a, .BVUnsignedToSigned a' => pairsI I n a a'
@@ -334,7 +351,9 @@ def pairsI (I : Id → Option (List Id × Expr)) : Nat → Expr → Expr → Nam
         -- the term of a Boolean expression, or that it may fail
         | .Or (a' :: _) => pairsI I n e a'
         | _ => under e e'
-      | _, _ => under e e'
+      | _, _ => match collKids e, collKids e' with
+        | some (i, es), some (j, es') => if i == j then all es es' else {}
+        | _, _ => under e e'
 
 /-- `pairsI` without inlining. -/
 def pairs : Nat → Expr → Expr → Names := pairsI fun _ => none
@@ -586,6 +605,8 @@ captures, with the code of the closure in the environment of these values, as fo
   fields (`kA`), where some have fields that only these kinds are those of, such as sets and maps: `μ`
   has these with `richTy` -/
   kd : List (Id × List Ty) := []
+  /-- the functions that the quotients of the input are lowered to, where it has quotients -/
+  quots : Option Inox.Lowered.Quots := none
   /-- the datatypes of the input, at type arguments, whose values have the kinds of the types of their
   fields with the codes of the function values inside, at any depth: those of `kd`, and those with
   functions in their fields -/
@@ -1010,8 +1031,11 @@ def Link.ofNames (R : InputRead) (r : TermSteps) (N : Names) : Link :=
       if μ.any (fun p => sameInst p.1 (.ADTType s tps)) then μ else μ ++ [(.ADTType s tps, s')]
     | _, _ => μ) μ0
   -- and the instances of the sorts with type parameters of the constructions of the
-  -- constraints, of the sorts that nothing above gives an instance of
-  let μ0 := μ0 ++ ((R.query ++ R.final).flatMap (ctorInsts 1000)).filterMap fun (c, tps) =>
+  -- constraints and of the bodies of the functions without type parameters, such as the lists that
+  -- a function returns, of the sorts that nothing above gives an instance of
+  let bodyInsts := R.funs.flatMap fun
+    | .FunDef _ tparams _ _ _ b => if tparams.isEmpty then ctorInsts 1000 b else []
+  let μ0 := μ0 ++ ((R.query ++ R.final).flatMap (ctorInsts 1000) ++ bodyInsts).filterMap fun (c, tps) =>
     if tps.isEmpty then none else
     match lookup_ctor R.ctors c, κ1.lookup c with
     | .Ok (.Constructor _ s _), some c' =>
@@ -1034,6 +1058,23 @@ def Link.ofNames (R : InputRead) (r : TermSteps) (N : Names) : Link :=
           | some T' => fnPairs 100 (.FunctionType Ts U) T'
           | none => []
       | _ => []).filter fun (T, _) => !μ0.any fun p => sameInst p.1 T)
+  -- and those of the parameters and the results of the functions that the input calls, with those of
+  -- the functions of the query that these calls are matched with, of the instances that nothing above
+  -- gives: a function may build the only values of an instance
+  let μ0 := μ0 ++ ((N.funs.eraseDups.flatMap fun (f, g) =>
+    match lookup_fun R.funs f, (sigsR r).find? (·.name == g) with
+    | .Ok (.FunDef _ tparams _ Ts T _), some s =>
+      let θ := ((N.finsts.find? fun (f0, _, g0) => f0 == f && g0 == g).map (·.2.1)).getD []
+      if tparams.length == θ.length && (θ.isEmpty || argTys θ) then
+        let Ts := (Inox.Simplified.substParams (tparams.zip θ) ((Ts ++ [T]).map (Param.Param ""))).map paramTy
+        (Ts.zip (s.params.map Prod.snd ++ [s.ret])).flatMap fun (T, T') => match T, T' with
+          | .SetType A, .SetType A' => dataOfEl A A'
+          | .MapType A B, .MapType A' B' => dataOfEl A A' ++ dataOfEl B B'
+          | T, T' => (tupPairs 100 T T').filter fun p => match p.1 with
+            | .ADTType _ tps => !tps.isEmpty
+            | _ => false
+      else []
+    | _, _ => []).filter fun (T, _) => !μ0.any fun p => sameInst p.1 T)
   let μ0 := (μq ++ μq.map fun p => (erase p.1, p.2)).foldl (fun μ (T, s') =>
     if μ.any fun p => p.2 == s' && tyEq 100 p.1 T then μ else μ ++ [(T, s')]) μ0
   let μ1 := tyClosure (fun U U' => match U, U' with
@@ -1111,15 +1152,9 @@ def Link.ofNames (R : InputRead) (r : TermSteps) (N : Names) : Link :=
           else none
       | _ => none
     | _ => none
-  let ofSort (T : Ty) (ok : ADTSort → Bool) : Bool := match T with
-    | .ADTType s _ => match lookup_sort R.sorts s with
-      | .Ok d => ok d
-      | _ => false
-    | _ => false
   let plain := filterFix (fun S (T, s') => (fieldsOfInst T s').any (·.all fun (fs, fs') =>
     fieldsMatch S fs fs')) (μ2.length + 1) μ2
   let kdsOf (cg : Ty → Option Id) := filterFix (fun S (T, s') =>
-    ofSort T (fun | .Sort _ _ _ eq => eq.isNone) &&
     (μ2.find? (fun p => sameInst p.1 T)).any (·.2 == s') &&
     (fieldsOfInst T s').any (·.all fun (fs, fs') =>
       let Ts := fs.map paramTy
@@ -1198,6 +1233,24 @@ def Link.ofNames (R : InputRead) (r : TermSteps) (N : Names) : Link :=
     N.fields.filterMap fun (f, f') => match ctorOfField R.ctors f with
       | some (_, s) => if noInst s then some ((s, f), f') else none
       | none => none).eraseDups
+  -- the instances of the equivalences of quotients, which no expression of the input calls, and of the
+  -- functions that they call: those of the parameters of the type of the representation in the query
+  let eqvs := μp.filterMap fun (p : Ty × Id) => match p with
+    | (.ADTType s θ@(_ :: _), s') =>
+      (R.ctors.findSome? fun
+        | .Constructor c s0 _ => if s0 == s then sort_equality R.program c else none).bind fun f =>
+      ((findData D s').bind fun d => match d.ctors with
+        | [(_, [(_, T')])] => some T'
+        | _ => none).bind fun T' =>
+      (N.funs.find? fun (f0, g) => f0 == f && (sigsOf r.equations).any fun s =>
+        s.name == g && tysEqB (s.params.map Prod.snd) [T', T']).map fun (_, g) =>
+          (f, erase_all θ, g)
+    | _ => none
+  let E := if eqvs.isEmpty then {} else funPairs R (r.equations.map funOf) (R.funs.length + 1)
+    { funs := eqvs.map fun (f, _, g) => (f, g), finsts := eqvs }
+  let N := { N with
+    funs := N.funs ++ E.funs.filter fun p => !N.funs.contains p
+    finsts := N.finsts ++ E.finsts }
   -- the instances of the uninterpreted functions with type parameters, and of the functions
   -- with type parameters whose bodies call them with type arguments, of the types of the
   -- parameters of the functions of Logos that they are matched with
@@ -1339,7 +1392,7 @@ def readLowering (certificate : Sexp) (checked : Checked) : Option Names :=
   let symbols := input.flatMap fun | .expr (.atom "symbols" :: rows) => rows | _ => []
   let definitions := input.flatMap fun | .expr (.atom "definitions" :: ds) => ds | _ => []
   let us := (varUnints input definitions).map (·.1)
-  let t := unintTable us symbols
+  let t := unintTable certificate us symbols
   let pairsOf (name : String) : List (String × String) := rows.flatMap fun
     | .expr (.atom n :: ps) =>
       if n == name then ps.filterMap fun | .expr [.atom a, .atom b] => some (a, b) | _ => none
@@ -1379,25 +1432,37 @@ def readLowering (certificate : Sexp) (checked : Checked) : Option Names :=
   let session := (W.vars ++ W.funs ++ W.ctors ++ W.fields ++ W.apps ++ W.unints).map (·.2)
   some (W.rename (logosNames checked session.eraseDups))
 
-/-- The type of a sort of the session's table of symbols: the integers, the Booleans, or the
-function values of these. -/
-partial def symbolTy : Sexp → Option Ty
+/-- The type of a sort of the session's table of symbols: the integers, the Booleans, the
+datatypes without type parameters that `ds` names (the sorts of the table, by the names of the
+input), or the function values of these. -/
+partial def symbolTy (ds : List (String × Id)) : Sexp → Option Ty
   | .atom "Int" => some .IntegerType
   | .atom "Bool" => some .BooleanType
+  | .atom d => (ds.lookup d).map (.ADTType · [])
   | .expr (.atom "->" :: ts) => match ts.reverse with
-    | res :: args => match args.reverse.mapM symbolTy, symbolTy res with
+    | res :: args => match args.reverse.mapM (symbolTy ds), symbolTy ds res with
       | some As, some B => some (.FunctionType As B)
       | _, _ => none
     | [] => none
   | _ => none
+
+/-- The datatypes of the table of the solver's symbols, each sort with the name of the input that
+the table gives it, without its quotes. -/
+def symbolSorts (certificate : Sexp) : List (String × Id) :=
+  (sectionOf certificate "solver-symbols").filterMap fun
+    | .expr [.atom _, .atom "sort", .atom n, .atom d] =>
+      if d == "Int" || d == "Bool" then none
+      else some (d, n.replace "\"" "")
+    | _ => none
 
 /-- The functions that the certificate states apply function values (its `application`
 solver-symbols), with the types of these function values, as Logos reads their names
 (`logosNames`). A function whose type the table doesn't give as one of the input (`InputRead.sortTy`)
 or of `symbolTy` is left out. -/
 def readApps (certificate : Sexp) (checked : Checked) (R : InputRead) : List (Id × Ty) :=
+  let ds := symbolSorts certificate
   let apps := (sectionOf certificate "solver-symbols").filterMap fun
-    | .expr [.atom f, .atom "application", _, ty] => match (R.sortTy ty).orElse fun _ => symbolTy ty with
+    | .expr [.atom f, .atom "application", _, ty] => match (R.sortTy ty).orElse fun _ => symbolTy ds ty with
       | some T@(.FunctionType _ _) => some (f, T)
       | _ => none
     | _ => none
@@ -1988,7 +2053,7 @@ def Link.instKinds0 (L : Link) (R : InputRead) (f : Id) (ks : List LK) (k : LK) 
   match L.θs.lookup f, R.ptps.lookup (L.fn f), lookup_fun R.funs (L.fn f) with
   | some θ, some (pos, pk), .Ok (.FunDef _ tps _ _ _ _) =>
     let atK (k : LK) : Option Id → LK := fun
-      | some a => (((tps.zip θ).lookup a).map kindOfTy).getD k
+      | some a => (((tps.zip θ).lookup a).map (sigKindOfTy R.reading.1)).getD k
       | none => k
     ((ks.zip pos).map (fun (k, o) => atK k o), atK k pk)
   | _, _, _ => (ks, k)
@@ -2062,11 +2127,12 @@ def Link.fieldsAllOf (L : Link) (R : InputRead) (chk : LK → Bool) (l : Id → 
 
 /-- The largest set of datatypes of the input whose fields are of the kinds that `chk` says for
 that set, found by removing the others as many times as there are sorts, and none unless the result
-is such a set and no sort has an equality of its own. -/
+is such a set and no sort has an equality of its own, or the link lowers quotients. -/
 def Link.keptList (L : Link) (R : InputRead) (chk : (Id → Bool) → LK → Bool) : List Id :=
   let step := fun (l : List Id) => l.filter fun s => L.fieldsAll R (chk (l.contains ·)) (· == s)
   let l := Nat.iterate step (L.instIds R).length (L.instIds R)
-  if R.sorts.all (fun | .Sort _ _ _ eq => eq.isNone) && L.fieldsAll R (chk (l.contains ·)) (l.contains ·)
+  if (L.quots.isSome || R.sorts.all (fun | .Sort _ _ _ eq => eq.isNone)) &&
+    L.fieldsAll R (chk (l.contains ·)) (l.contains ·)
   then l else []
 
 /-- The datatypes of the input whose values the lowering keeps the equality of: those whose fields
@@ -2074,8 +2140,9 @@ are integers, primitive values, Booleans or values of these datatypes. -/
 def Link.eqList (L : Link) (R : InputRead) : List Id := L.keptList R elK
 
 /-- The datatypes of the input whose values that are lowered to the same value are equal: those of
-fields of the kinds of `eqKind`. -/
-def Link.injList (L : Link) (R : InputRead) : List Id := L.keptList R eqKind
+fields of the kinds of `eqKind`, and none where the link lowers quotients. -/
+def Link.injList (L : Link) (R : InputRead) : List Id :=
+  if L.quots.isSome then [] else L.keptList R eqKind
 
 /-- The datatypes of the elements of sets, whose fields may also hold function values. -/
 def Link.clList (L : Link) (R : InputRead) : List Id :=
@@ -2084,7 +2151,7 @@ def Link.clList (L : Link) (R : InputRead) : List Id :=
 
 theorem keptList_spec {L : Link} {R : InputRead} {chk : (Id → Bool) → LK → Bool} {s : Id}
     (h : (L.keptList R chk).contains s = true) :
-    R.sorts.all (fun | .Sort _ _ _ eq => eq.isNone) = true ∧
+    (L.quots.isSome || R.sorts.all (fun | .Sort _ _ _ eq => eq.isNone)) = true ∧
       L.fieldsAll R (chk ((L.keptList R chk).contains ·)) ((L.keptList R chk).contains ·) = true := by
   unfold Link.keptList at h ⊢
   dsimp only at h ⊢
@@ -2187,12 +2254,12 @@ def Link.kdom (L : Link) (s : Id) (tps : List Ty) : Bool :=
 /-- The name of the instance of the sort `s` at the type arguments `tps`. -/
 def Link.nmE (L : Link) (s : Id) (tps : List Ty) : Id := L.nm s (erase_all tps)
 
-/-- The values of the datatypes of `kd` have the kinds of the types of their fields: each has no
-equality of its own, the lowering keeps its equality (`eqList`), and all its constructors have the kinds of these types. -/
+/-- The values of the datatypes of `kd` have the kinds of the types of their fields: the lowering keeps
+the equality of each (`eqList`), and all its constructors have the kinds of these types. -/
 def Link.kdOk (L : Link) (R : InputRead) : Bool :=
   let E := L.eqList R
   L.kd.all fun (s, tps) => match lookup_sort R.sorts s with
-    | .Ok (.Sort s' tparams _ none) => s' == s && tparams.length == tps.length &&
+    | .Ok (.Sort s' tparams _ _) => s' == s && tparams.length == tps.length &&
       L.srt (L.nmE s tps) == s && E.contains (L.nmE s tps) &&
       Inox.Lowered.tysEqB (L.instTargs R (L.nmE s tps)) (erase_all tps) &&
       R.ctors.all fun
@@ -2303,10 +2370,12 @@ def Link.dataSortsOk (L : Link) (R : InputRead) (S : List Id) : Bool :=
     | .Constructor c s0 _ => s0 != L.srt i || (L.κ.lookup (c, i)).isSome
 
 /-- The instances of the sorts of the input whose values may hold function values, in their fields or in
-those of the instances that these are of, at any depth (`fnSortOk`): the largest such set. -/
+those of the instances that these are of, at any depth (`fnSortOk`): the largest such set. None are where
+the input has quotients, whose values are lowered to representatives (`Quots`), which the kinds of these
+sorts don't read. -/
 def Link.fnSorts (L : Link) (R : InputRead) : List Id :=
   let S := L.dataSorts R
-  if L.dataSortsOk R S then filterFix (L.fnSortOk R S) ((L.instIds R).length + 1) (L.instIds R) else []
+  if L.quots.isNone && L.dataSortsOk R S then filterFix (L.fnSortOk R S) ((L.instIds R).length + 1) (L.instIds R) else []
 
 /-- `fnSortOk` holds of the sorts of `fnSorts`. -/
 theorem fnSorts_ok (L : Link) (R : InputRead) :
@@ -2326,7 +2395,7 @@ theorem fnSort_dataSorts {L : Link} {R : InputRead} {i : Id} (h : L.fnSort R i =
   unfold Link.fnSort Link.fnSorts at h
   dsimp only at h
   split at h
-  · assumption
+  · next hS => exact (Bool.and_eq_true_iff.mp hS).2
   · simp at h
 
 /-- The instances of `fnSorts` that the values of the instance `i` hold values of: `i` alone, where its
@@ -2650,12 +2719,12 @@ def Link.kfdom (L : Link) (s : Id) (tps : List Ty) : Bool :=
 
 /-- The values of the datatype `s` at the type arguments `tps` have the kinds of the types of their
 fields, with the codes of the function values of the types that `Link.cg` gives a graph, where those
-of the datatypes of `kf` do: it has no equality of its own, it is one of `rich` where `μ` matches it, all its constructors have the kinds of
+of the datatypes of `kf` do: it is one of `rich` where `μ` matches it, all its constructors have the kinds of
 these types, the keys of the maps of its fields have no function values, and the function values inside
 are type-checked closures (`InputRead.clTy`). -/
 def Link.kfOkAt (L : Link) (R : InputRead) (s : Id) (tps : List Ty) : Bool :=
   match lookup_sort R.sorts s with
-  | .Ok (.Sort s' tparams _ none) => s' == s && tparams.length == tps.length &&
+  | .Ok (.Sort s' tparams _ _) => s' == s && tparams.length == tps.length &&
     L.srt (L.nmE s tps) == s && L.clS R (L.nmE s tps) &&
     Inox.Lowered.tysEqB (L.instTargs R (L.nmE s tps)) (erase_all tps) &&
     R.clTy (.ADTType s tps) &&
@@ -3392,7 +3461,7 @@ def Link.sig (L : Link) (R : InputRead) : LSig where
     | some g, some (_, Ts, U) => some (g, Ts.map primK, primK (baseTy U))
     | _, _ => none
   tysI t := tysKept (L.tys.find? (·.1 == t))
-  inl f := match lookup_fun R.funs f with
+  inl f := if L.quots.any (·.readFns.contains f) then none else match lookup_fun R.funs f with
     | .Ok (.FunDef f0 _ ps _ _ b) => if f0 = f then some (ps, b) else none
     | _ => none
   inlT f := match lookup_fun R.funs f with
@@ -3407,6 +3476,8 @@ def Link.sig (L : Link) (R : InputRead) : LSig where
       some (g, (L.fpKinds h (L.kindsAt R h ks k).1, (L.kindsAt R h ks k).2))
       | _, _, _ => none
     | none => none
+  held := heldSet R.funs R.ctors R.sorts
+  heldSel := nonRep R.ctors R.sorts
   typFns := L.typFns
   invSorts := L.invSorts
   shapes i := some (R.ctors.filterMap fun
@@ -3424,6 +3495,33 @@ def Link.sig (L : Link) (R : InputRead) : LSig where
       | some n => .fn g n
       | none => .code g
     | none => argK L.τ (L.ds R) (L.cg R) (L.ltTy c x)
+  -- next to quotients, the graph of the input answers the applications of the function values, and of the
+  -- closures of the lambdas that the query may name by codes
+  betas e := L.quots.isNone || L.ψ.isEmpty && !R.codes e
+  hasQuots := L.quots.isSome
+  quots c := L.quots.isSome && (sort_equality R.sorted c).isSome
+  quotf f := match L.quots with
+    | some Q => Q.sels.contains f
+    | none => false
+  absf c θ := match L.quots with
+    | some Q => Q.absf (L.ctorKinds R) c θ
+    | none => none
+  reads f s := match L.quots with
+    | some Q => Q.readAt f s
+    | none => none
+  selReads f s := match L.quots with
+    | some Q => Q.selReadAt f s
+    | none => none
+
+/-- A signature reads the quotients of `L.quots` as the lowering of quotients does. -/
+theorem sig_readsQuots {L : Link} {R : InputRead} {Q : Inox.Lowered.Quots} (h : L.quots = some Q) :
+    Inox.Lowered.ReadsQuots R.program (L.sig R) Q where
+  hasQuots := by simp [Link.sig, h]
+  quots c := by simp only [Link.sig, h, Option.isSome_some, Bool.true_and]; rfl
+  quotf f := by simp only [Link.sig, h]
+  absf c θ := by simp only [Link.sig, h]
+  reads f s := by simp only [Link.sig, h]
+  selReads f s := by simp only [Link.sig, h]
 
 /-- A lambda of `Link.lr` is that of its constant up to the names of the variables that they bind,
 and captures the variables of `Link.la`, as that of the constant does. -/

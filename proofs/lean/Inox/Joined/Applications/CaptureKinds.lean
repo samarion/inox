@@ -1102,7 +1102,8 @@ its refinements of results, at some values `inBs` of the input, the lowering of 
 the input by `L` is right in the graph `G` (`Inox.Lowered.LinkSim`), the variables of the query that
 stand for those of the input have the values that these are lowered to, and the variables of the query that name lambdas of `Link.lc`
 have the codes of closures of these (`Inox.Lowered.LamVar`), and those that name lambdas of
-`Link.lm` the closures that apply such codes, at the values `vs` of the variables of the query. -/
+`Link.lm` the closures that apply such codes, at the values `vs` of the variables of the query. The
+graph answers the calls of these variables with their values (`names`). -/
 structure LamsLinked (O : Oracle) (R : InputRead) (r : TermSteps) (L0 L : Link) (G : Graph)
     (vs : List Value) : Prop where
   link : ∃ Bs, L = Link.withInBs { L0 with ur := [] } Bs ∨ L = (L0.withRefs R r).withInBs Bs
@@ -1131,6 +1132,9 @@ structure LamsLinked (O : Oracle) (R : InputRead) (r : TermSteps) (L0 L : Link) 
         (mkClo h (Inox.Lowered.fnParams ps.length))
         (L.lcCode O (linkCd O R.program) R c ps b h (((L.la.lookup c).getD []).map Prod.fst)) bs c ps b h
         ((L.la.lookup c).getD [])
+  names : ∀ bs, bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst)
+      vs = .Ok bs →
+    Inox.Subst.ConstsOk G (L.lmArgsW false) bs
 
 /-- What a solution of the input gives of the query, without the facts that the check doesn't
 cover: the

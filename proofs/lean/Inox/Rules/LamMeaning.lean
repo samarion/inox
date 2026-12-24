@@ -385,7 +385,7 @@ theorem lam_model (hty : LogosTyping) (hS : SigOk D S) {q : LamCode} {c : Id} {C
 /-! ## The rules, from the meaning -/
 
 /-- A result of a function is of its type of results. -/
-theorem sres_hasV (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
+theorem sres_hasV [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
     {s : Sig} (hs : s ∈ S) {vs : List Value}
     (hvs : List.Forall₂ (HasV D) vs (s.params.map Prod.snd)) {n : Int} {a : Value}
     (h : SRes G O P n s vs a) : HasV D a s.ret := by
@@ -433,7 +433,7 @@ theorem called_lam (hS : SigOk D S) {q : LamCode} {c : Id} {C : Ty} {xs : List (
 /-- **Unfold, of the application of a lambda.** Where the application of the dispatcher of the
 lambda of `q` to its code and the terms `us` gives a value (`Called`), it has the value of the
 body with the terms of its constants in place (`LamCode.subst`). -/
-theorem lamCode_unfold (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+theorem lamCode_unfold [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {M : SmtModel} (hw : model_wf M) (hC : ∀ n, CallsOk G O P D S n M)
     {q : LamCode} {c : Id} {C : Ty} {xs : List (Id × Ty)} {s : Sig}
     (hh : LamHead D S q c C xs s) (hq : q.Runs G O P D S M)
@@ -464,7 +464,7 @@ of the lambda of `q` to its code and the terms `us` gives a value, each assumpti
 evaluation of the body goes through, with the terms of its constants in place and under literals
 `K` that have their values, holds: a precondition, an `Assume` of the body, or a divisor that
 isn't zero. -/
-theorem lamCode_assumed (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+theorem lamCode_assumed [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {M : SmtModel} (hw : model_wf M) (hC : ∀ n, CallsOk G O P D S n M)
     {q : LamCode} {c : Id} {C : Ty} {xs : List (Id × Ty)} {s : Sig}
     (hh : LamHead D S q c C xs s) (hq : q.Runs G O P D S M)
@@ -536,7 +536,7 @@ dispatcher of the lambda of `q`, at its code and at terms `us` whose values are 
 the parameters, is the term of the failure of the body with the terms of its constants in place:
 an application dispatched to the lambda evaluates its body, so it fails exactly where the body
 does. -/
-theorem lamCode_fails (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+theorem lamCode_fails [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {M : SmtModel} (hw : model_wf M) (hC : ∀ n, CallsOk G O P D S n M)
     {q : LamCode} {c : Id} {C : Ty} {xs : List (Id × Ty)} {s : Sig}
     (hh : LamHead D S q c C xs s) (hq : q.FailsAs G O P D S M)

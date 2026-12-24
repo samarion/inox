@@ -502,4 +502,22 @@ theorem hornFact_complete {C : List SmtTerm} {b c : SmtTerm} (h : Derives C b c)
   have hm := saturate_complete h
   simp [hornFact, hb, hc, hm]
 
+/-- `hornFact` accepts the equality of any Boolean term with itself. -/
+theorem hornFact_refl {C : List SmtTerm} {b x : SmtTerm} (hb : __smtx_typeof b = .Bool)
+    (hx : __smtx_typeof x = .Bool) (hxx : __smtx_typeof (.eq x x) = .Bool) :
+    hornFact C (.imp b (.eq x x)) = true := by
+  have ht : SmtTerm.Boolean true ∈ saturate C b := saturate_complete .tru
+  simp only [hornFact, hb, hxx, decide_true, Bool.true_and, Bool.or_eq_true]
+  right
+  split
+  · next c hc =>
+    simp only [SmtTerm.eq.injEq] at hc
+    obtain ⟨rfl, rfl⟩ := hc
+    simpa using ht
+  · next x' y' _ heq =>
+    simp only [SmtTerm.eq.injEq] at heq
+    obtain ⟨rfl, rfl⟩ := heq
+    simp [hx]
+  · next hn => exact absurd rfl (hn x x)
+
 end Inox.Rules.Coverage

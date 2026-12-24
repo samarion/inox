@@ -351,6 +351,9 @@ partial def lowerSortIn (ps : List String) (s : Sexp) : Lower Sexp :=
   | .expr (.atom "->" :: _) => pure intSort
   | .expr [.atom "Array", k, v] => do pure (app "Array" [← lowerSortIn ps k, ← lowerSortIn ps v])
   | .expr [.atom "Set", e] => do pure (app "Set" [← lowerSortIn ps e])
+  -- the session's name of a floating-point sort is `FloatingPoint`, without its sizes
+  | .expr [.atom "_", .atom "FloatingPoint", e, m] =>
+    pure (.expr [.atom "_", .atom "FloatingPoint", e, m])
   | other => fallback other
 where
   fallback (other : Sexp) : Lower Sexp :=
@@ -446,17 +449,20 @@ def keyed : Sexp → Option (Sexp × Sexp × List Sexp)
 sorts are refined somewhere, such as `(! Int :var y :restrict (> y 0))` or
 `(List (! Int :var y :restrict (> y 0)))`, or have tuples, sets or maps in them but no function
 values, such as `(Set Int)`, or of which the certificate has the typing function, as that of a
-datatype with an invariant, or whose datatypes hold function values with contracts (`contractData`):
+datatype with an invariant, or whose datatypes hold function values with contracts (`contractData`),
+or whose values have rounding modes or floating-point numbers in them (`codedData`):
 the quantifier is over the values of these types only, as Inox means it, and its body is guarded by
 them. Not every value of the sort of such a type is the lowering of
-one of the type, such as a set of elements of a refined type, so that the link reads the guard as
+one of the type, such as a set of elements of a refined type or the bits of a NaN other than Inox's,
+so that the link reads the guard as
 the typing of the type (`Inox.Joined.Link.tys`). The parameters of function types are left
 unguarded: the link reads them by the codes that the dispatcher of their type applies. -/
 def typingGuard (bs : List (String × Sexp)) : Option Sexp :=
   let guarded (s : Sexp) : Bool := (atomsS s).any (· == ":restrict") ||
     (!(atomsS s).any (· == "->") && (atomsS s).any fun a => a == "Tuple" || a == "Set" || a == "Array")
   match bs.filterMap fun (x, s) =>
-      if guarded s || contractData t.datatypes 100 s || t.typingFns.contains (typingFnName s) then
+      if guarded s || contractData t.datatypes 100 s ||
+          codedData t.datatypes 100 s || t.typingFns.contains (typingFnName s) then
         some (app (typingFnName s) [.atom x])
       else none with
   | [] => none
@@ -831,16 +837,18 @@ partial def unassume (e : Sexp) : Sexp :=
   | .expr items => .expr (items.map unassume)
   | other => other
 
+mutual
 /-- `e` without the conjuncts that have markers, of its conjunctions that hold where `e` does and
 of the conditions of its assumptions there, and without the assumptions whose conditions are
-then `true` or still have a marker, `(assume c b)` being `b`, there and inside its other
+then `true` or still have a marker (`stripBranches`), `(assume c b)` being `b`, there and inside its other
 subterms (`unassume`). The typings of values are the calls of their typing symbols first
 (`typingSymbolCalls`), which are kept. The other assumptions are kept, for the readings of
 `Inox/Terms.lean`. -/
 partial def strip (e : Sexp) : Sexp :=
   match e with
   | .expr [.atom "assume", c, b] =>
-    let c := strip (typingSymbolCalls c)
+    let c' := strip (typingSymbolCalls c)
+    let c := if t.hasMarker c' then stripBranches c else c'
     if t.hasMarker c || c == tt then strip b else .expr [.atom "assume", c, strip b]
   | .expr (.atom "and" :: cs) =>
     match (cs.map fun c => strip (typingSymbolCalls c)).filter (!t.hasMarker ·) with
@@ -848,6 +856,24 @@ partial def strip (e : Sexp) : Sexp :=
     | [c] => c
     | kept => .expr (.atom "and" :: kept)
   | other => t.unassume other
+
+/-- `strip` of the condition of an assumption that has markers left, such as the typing of a value of a
+datatype, which has those of the fields of each constructor in the branches of conditionals: without the
+conjuncts of these that have markers. -/
+partial def stripBranches (e : Sexp) : Sexp :=
+  match e with
+  | .expr [.atom "ite", c, a, b] =>
+    let (a, b) := (stripBranches a, stripBranches b)
+    if t.hasMarker c || (a == tt && b == tt) then tt else .expr [.atom "ite", c, a, b]
+  | .expr (.atom "and" :: cs) =>
+    match (cs.map stripBranches).filter (· != tt) with
+    | [] => tt
+    | [c] => c
+    | kept => .expr (.atom "and" :: kept)
+  | other =>
+    let c := strip (typingSymbolCalls other)
+    if t.hasMarker c then tt else c
+end
 
 /-- `e` mentions the atom `x`. -/
 partial def mentionsAtom (x : String) : Sexp → Bool

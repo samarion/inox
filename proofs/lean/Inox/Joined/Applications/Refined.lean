@@ -229,7 +229,7 @@ theorem unintSem_ne_of_stuck {O : Oracle} (hO : O.Sound) {Ps : Program} (hTW : O
       refine Inox.Truth.fapply_stuck_no_apply (P := .Program fs cs ss is eq fe)
         (f := .ClosureV [] b (.Env [] bs)) (vs := [])
         (n := n) hO hTW ?_ m v ?_
-      · rw [fapplyA]
+      · rw [fapplyA_closure]
         simpa [hn, param_ids, bind_all, append_env] using h
       · rw [apply]
         simpa [hm, param_ids, bind_all, append_env] using hv
@@ -287,7 +287,7 @@ theorem gf_graph {O : Oracle} {R : InputRead} {L : Link} {C : Codes} {f g u : Id
     (hfp : ∀ q ∈ L.fps, q.1 ≠ g) (hl : L.lm.lookup g = none) (hlc : L.lc.lookup g = none)
     (hlf : L.lf.lookup g = none) (hty : ∀ t ∈ L.tysAll, t.1 ≠ g) :
     appGraph cd O R L C D g = some (gfFn O R u U) := by
-  unfold appGraph
+  simp only [appGraph]
   rw [hT, List.find?_eq_none.mpr fun q hq he => hυ q hq (by simpa using he)]
   simp only [mergeGraph]
   have h1 : L.mg.any (·.h == g) = false :=
@@ -422,7 +422,7 @@ theorem nf_graph {O : Oracle} {R : InputRead} {L : Link} {C : Codes} {D : List D
     (by simpa using List.find?_some hq)
   subst hq1
   refine ⟨_, _, by simp only [appGraph, hTg], ?_, rfl, fun vs => ⟨_, rfl, decide_eq_true_iff⟩⟩
-  unfold appGraph
+  simp only [appGraph]
   rw [hT, List.find?_eq_none.mpr fun q hq he => hυ q hq (by simpa using he)]
   simp only [mergeGraph]
   rw [ite_eq_right (by simp only [h1]; decide), ite_eq_right (by simp only [h2]; decide),

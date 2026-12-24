@@ -253,13 +253,117 @@ Informational table computed from the top-level match arms of `def lowerStep` in
 
 | Omitted `Expr` | Note |
 | --- | --- |
+| `Assume` |  |
+| `Variable` |  |
+| `Let` |  |
+| `Application` |  |
+| `Lambda` |  |
+| `Forall` |  |
+| `UninterpretedCall` |  |
 | `Error` | Lowered to an unsatisfiable `Assume` in `Lowered/Relation.lean`, not in `Lower.lower`. |
+| `FunctionInvocation` |  |
+| `IfExpr` |  |
+| `CharLiteral` |  |
+| `BVLiteral` |  |
+| `IntegerLiteral` |  |
+| `FractionLiteral` |  |
+| `FPLiteral` |  |
+| `BooleanLiteral` |  |
+| `StringLiteral` |  |
+| `UnitLiteral` |  |
+| `RoundNearestTiesToEven` |  |
+| `RoundNearestTiesToAway` |  |
+| `RoundTowardPositive` |  |
+| `RoundTowardNegative` |  |
+| `RoundTowardZero` |  |
+| `ADT` |  |
+| `IsConstructor` |  |
+| `ADTSelector` |  |
+| `Equals` |  |
+| `And` |  |
+| `Or` |  |
+| `Implies` |  |
+| `Not` |  |
+| `StringConcat` |  |
+| `SubString` |  |
+| `StringLength` |  |
+| `Plus` |  |
+| `Minus` |  |
+| `UMinus` |  |
+| `Times` |  |
+| `Division` |  |
+| `Remainder` |  |
+| `Modulo` |  |
+| `LessThan` |  |
+| `GreaterThan` |  |
+| `LessEquals` |  |
+| `GreaterEquals` |  |
+| `BVNot` |  |
+| `BVAnd` |  |
+| `BVOr` |  |
+| `BVXor` |  |
+| `BVShiftLeft` |  |
+| `BVAShiftRight` |  |
+| `BVLShiftRight` |  |
+| `BVNarrowingCast` |  |
+| `BVWideningCast` |  |
+| `BVUnsignedToSigned` |  |
+| `BVSignedToUnsigned` |  |
+| `BVToInt` |  |
+| `IntToBV` |  |
+| `FPEquals` |  |
+| `FPAdd` |  |
+| `FPSub` |  |
+| `FPUMinus` |  |
+| `FPFMA` |  |
+| `FPMul` |  |
+| `FPDiv` |  |
+| `FPAbs` |  |
+| `FPMax` |  |
+| `FPMin` |  |
+| `FPRound` |  |
+| `Sqrt` |  |
+| `FPCast` |  |
+| `FPFromBinary` |  |
+| `FPToBV` |  |
+| `FPToReal` |  |
+| `FPLessThan` |  |
+| `FPGreaterThan` |  |
+| `FPLessEquals` |  |
+| `FPGreaterEquals` |  |
+| `FPIsZero` |  |
+| `FPIsInfinite` |  |
+| `FPIsNaN` |  |
+| `FPIsNegative` |  |
+| `FPIsPositive` |  |
+| `FPIsNormal` |  |
+| `FPIsSubnormal` |  |
+| `Tuple` |  |
+| `TupleSelect` |  |
+| `FiniteSet` |  |
+| `SetAdd` |  |
+| `ElementOfSet` |  |
+| `SubsetOf` |  |
+| `SetIntersection` |  |
+| `SetUnion` |  |
+| `SetDifference` |  |
 | `FiniteBag` | Handled through the datatype encoding in `BagInput/`. |
 | `BagAdd` | Handled through the datatype encoding in `BagInput/`. |
 | `MultiplicityInBag` | Handled through the datatype encoding in `BagInput/`. |
 | `BagIntersection` | Handled through the datatype encoding in `BagInput/`. |
 | `BagUnion` | Handled through the datatype encoding in `BagInput/`. |
 | `BagDifference` | Handled through the datatype encoding in `BagInput/`. |
+| `FiniteMap` |  |
+| `MapApply` |  |
+| `MapUpdated` |  |
+| `MapMerge` |  |
+| `PropAnd` | Lowered in `Joined/PropLink.lean`. |
+| `PropOr` | Lowered in `Joined/PropLink.lean`. |
+| `PropImplies` | Lowered in `Joined/PropLink.lean`. |
+| `PropNot` | Lowered in `Joined/PropLink.lean`. |
+| `PropEquals` | Lowered in `Joined/PropLink.lean`. |
+| `PropIf` | Lowered in `Joined/PropLink.lean`. |
+| `PropAssume` |  |
 | `ExtEquals` | Lowered in `Joined/PropLink.lean` and `Joined/FalseProps.lean`. |
 | `ExtElementOfSet` | Lowered in `Joined/PropLink.lean` and `Joined/FalseProps.lean`. |
 | `ExtSubsetOf` | Lowered in `Joined/PropLink.lean` and `Joined/FalseProps.lean`. |

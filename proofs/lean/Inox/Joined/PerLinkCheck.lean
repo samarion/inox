@@ -34,8 +34,7 @@ open Inox.Semantics Inox.Bridge
 theorem resultsOk_of_det [ByResults] {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P)
     (on : ByResults.on) (hD : TypesDetR O P) : ResultsOk O P where
   told T hT E v := by
-    have hT : Sh P T ∨ KnR P T := (toldTy_cases hT).imp_right fun h =>
-      h.elim (fun h => knR_of_kn _ h.2) And.right
+    have hT : Sh P T ∨ KnR P T := (toldTy_cases hT).imp_right And.right
     rcases hT with hT | hT
     · refine (has_type_told (T := T) hO hTW (by simp only [Told, toldTy, hT, Bool.true_or]) E v).trans ⟨val_fo (sh_fo hT), And.left⟩
     · exact (has_type_iff_perR hO hTW hD (applyMono_withAnswers hO O.answer) hT E v).trans

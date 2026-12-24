@@ -408,7 +408,7 @@ theorem keepsEq_reps (hO : O.Sound)
       EqTo O Ps P n fun v w => Has K.kinds Cd k v ∧ RepV C.rep v w := eqTo_rep hO hE hF hne hR
   have hH := eqHalts_of hO hE hF hown hR.clo
   refine ⟨fun {k} hk => ⟨?_, ?_, ?_, ?_⟩, ?_, ?_, ?_, fun hk ha hb => veq_ns hO (hH.el hk ha hb),
-    fun hk ca cb ha hb => veq_ns hO (hH.free hk ca cb ha hb)⟩
+    fun hk ca cb ha hb => veq_ns hO (hH.free hk ca cb ha hb), hne⟩
   · rintro n x x' y y' r ⟨hx, rx⟩ ⟨hy, ry⟩ h
     obtain ⟨u, ru, hu⟩ := vk_rep.mp rx
     obtain ⟨v, rv, hv⟩ := vk_rep.mp ry

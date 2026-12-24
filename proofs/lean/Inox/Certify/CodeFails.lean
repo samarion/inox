@@ -2,6 +2,7 @@
 module
 
 public import Inox.Certify.Lambdas
+public import Inox.Bridge.FailBody
 public import Inox.Joined.AppResults
 import all Inox.Semantics
 import all Cpc.Logos
@@ -422,7 +423,7 @@ variable {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
 
 /-- The term of the failure of the body of the lambda of `q`, with the terms of its constants in
 place, is false exactly where the application of the code has a value. -/
-theorem lamCode_failsIn (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+theorem lamCode_failsIn [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {M : SmtModel} (hw : model_wf M) (hC : ∀ n, CallsOk G O P D S n M)
     {q : LamCode} {c : Id} {C : Ty} {xs : List (Id × Ty)} {s : Sig}
     (hh : LamHead D S q c C xs s) (hp : s.prop = false) {Q : Id → List Value → Prop}
@@ -493,7 +494,7 @@ theorem lamAt_spec (hty : LogosTyping) (hD : dataCheck D = true) (hS : SigOk D S
   have hxs : xs = q.lamPars := by rw [LamCode.lamPars, hh.params]; rfl
   exact (notLam_ok hty hw hg hv hu).imp_right fun ⟨h1, h2⟩ => ⟨hpar, h1, h2, c, C, hxs ▸ hh⟩
 
-theorem lamClauses_ok (hO : O.Sound) (hty : LogosTyping) (hD : dataCheck D = true)
+theorem lamClauses_ok [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hD : dataCheck D = true)
     (hS : SigOk D S) (hP : ProgTy G O D S P) {M : SmtModel} (hw : model_wf M)
     (hC : ∀ m, CallsOk G O P D S m M) {V : ValSig} (hvals : ValsOk D M V.vals)
     {ps : List (Sig × Sig)} (hps : ∀ p ∈ ps, FailPair G S p)
@@ -591,17 +592,20 @@ def CodeArgs [Inox.Bridge.FunTyping] (O : Oracle) (R : InputRead) (L : Link) (al
 only where the body `b` of the lambda of the input, of the parameters `ps`, has one: the lambda captures
 the variables `as`, of the kinds `kd`, and has the parameters `xs` in the query. If `all` holds, this is at
 all values of the types of the parameters, and otherwise at those of `CodeArgs`. The conditions `cnd` hold
-in the closures of the lambda. -/
-def bodyReflB (all : Bool) (R : InputRead) (r : TermSteps) (L : Link) (cnd : List Expr) (e : Equation) (kd : Id → LK) (h : Id)
+in the closures of the lambda, and the constants `cs` of the lowered body may be read as calls
+(`lamBodies`). -/
+def bodyReflB (all : Bool) (R : InputRead) (r : TermSteps) (L : Link) (cs : List (Id × List Id))
+    (cnd : List Expr) (e : Equation) (kd : Id → LK) (h : Id)
     (ps : List Param) (b : Expr) (as : List (Id × Id)) (xs : List (Id × Ty)) : Bool :=
   match (L.sig R).apps h with
   | some (ks, _) =>
     (!all || lamArgsB (dataOf r) (L.sig R).ctors (L.sig R).kinds (ctorInsts R L) ks (xs.map Prod.snd)) &&
     decide (ps.length = xs.length) &&
-    (opBodies L (Inox.Bridge.bodyOf e) (b :: simpBodies R (condStep cnd (lamBodyStepRev R
+    (lamBodies cs xs (Inox.Bridge.bodyOf e)).any fun e' =>
+    (opBodies L e' (b :: simpBodies R (condStep cnd (lamBodyStepRev R
       (bodyTys R L (lamCapCtx kd as) (param_ids ps) (xs.map Prod.fst) ks b))) [] ps b)).any fun b =>
-      reflB R (L.sig R) (qryFun r) 1000
-        (lamBodyCtx (lamCapCtx kd as) (param_ids ps) (xs.map Prod.fst) ks) b (Inox.Bridge.bodyOf e)
+      reflB R (L.sig R) (qryFun R r L) 1000
+        (lamBodyCtx (lamCapCtx kd as) (param_ids ps) (xs.map Prod.fst) ks) b e'
   | none => false
 
 /-- Whether the applications of the lambda of the equation `e`, whose code is an integer, fail exactly
@@ -612,7 +616,8 @@ def lamCodeFailOkB (all : Bool) (R : InputRead) (r : TermSteps) (L : Link) (u : 
   let Γ := varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query
   match (sigOf e).params with
   | (c, _) :: xs => match lamInfo L c with
-    | some (false, ps, b, h) => bodyReflB all R r L (lamCond R L (dataOf r) (sigsR r) Γ
+    | some (false, ps, b, h) => bodyReflB all R r L (L.lmArgsW false) (lamCond R L (dataOf r)
+        (sigsR r) Γ
         ((L.sig R).lamKind c) (lamCaps L c) ps u) e ((L.sig R).lamKind c) h ps b (lamCaps L c) xs
     | _ => false
   | [] => false
@@ -621,7 +626,8 @@ def lamCodeFailOkB (all : Bool) (R : InputRead) (r : TermSteps) (L : Link) (u : 
 does (`bodyReflB`). -/
 def liftFailOkB (all : Bool) (R : InputRead) (r : TermSteps) (L : Link) (l : LiftLam) : Bool :=
   match (L.sig R).lams l.sig.name, (sigOf l.eq).params with
-  | some (ps, b, .code h), _ :: xs => bodyReflB all R r L (liftCond R L (dataOf r) (sigsR r) l ps) l.eq ((L.sig R).lamKind l.sig.name) h ps
+  | some (ps, b, .code h), _ :: xs => bodyReflB all R r L [] (liftCond R L (dataOf r) (sigsR r) l
+      ps) l.eq ((L.sig R).lamKind l.sig.name) h ps
       (letsE ((L.sig R).lamDefs l.sig.name) b) l.vars xs
   | _, _ => false
 
@@ -639,16 +645,16 @@ def lamCodeFailsOf (all : Bool) (R : InputRead) (r : TermSteps) (L0 : Link) : Li
 lowered body of the lambda does (`bodyReflB`). -/
 theorem failsIn_of_code [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound)
     {all : Bool} {R : InputRead} {r : TermSteps} {L0 L : Link}
-    {G : Graph} {vs0 : List Value} (hD : Decides O R.program)
+    {G : Graph} [G.Reads] [G.Unfolds] {vs0 : List Value} (hD : Decides O R.program)
     (hL : LamsLinked O R r L0 L G vs0)
-    (hEB : ∀ e ∈ funEqs r, EqBody G (linkProgram R r L0) (dataOf r) (sigsR r) e)
+    (hF : Defines G (linkProgram R r L0) (qryFun R r L))
     {M : SmtModel} {q : LamCode} {h c : Id} {ps : List Param} {b b' : Expr} {xs : List (Id × Ty)}
     {kd : Id → LK} {as : List (Id × Id)} {Ts : List Ty} {U : Ty} {ks : List LK} {k : LK} {x : Bool}
     {cnd : List Expr} (hbb : RunTo O R.program (BodyH O R.program
       (bodyTys R L (lamCapCtx kd as) (param_ids ps) (xs.map Prod.fst) ks b) cnd) x b b')
-    (hl : LamLow R L (dataOf r) q h ps b' (lamCapCtx kd as) xs Ts U ks k)
+    {cs : List (Id × List Id)} (hl : LamLow R L cs (dataOf r) q h ps b' (lamCapCtx kd as) xs Ts U ks k)
     (hpar : (sigOf q.eq).params = (c, .IntegerType) :: xs) (hname : (sigOf q.eq).name = h)
-    (hr : bodyReflB all R r L cnd q.eq kd h ps b as xs = true)
+    (hr : bodyReflB all R r L cs cnd q.eq kd h ps b as xs = true)
     {vs vars : List Binding}
     (hcnd : ∀ as bs, bind_all (param_ids ps) as = .Ok bs →
       CondsH O R.program cnd (.Env [] (append_env bs vs)))
@@ -664,6 +670,7 @@ theorem failsIn_of_code [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Soun
     (hE : EnvOk G O (linkProgram R r L0) (L.sig R).cmap
       (codesT O R.program (linkCd O R.program)) (L.sig R).kinds (CodeTy O R L) B0
       (lamCapCtx kd as) (.Env [] vs) (.Env tys vars) (linkCT O (linkCd O R.program) R L))
+    (hcs : Inox.Subst.ConstsOk G cs vars)
     (hcode : __smtx_model_eval M q.code = .Numeral j) :
     ∀ c C xs s, LamHead (dataOf r) (sigsR r) q c C xs s → s.prop = false →
       ∀ f ws, HasV (dataOf r) f C → trV (dataOf r) f = __smtx_model_eval M q.code →
@@ -672,6 +679,7 @@ theorem failsIn_of_code [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Soun
           Val G O (linkProgram R r L0) (.Env tys (append_env bs vars)) (bodyOf q.eq)) := by
   simp only [bodyReflB, hl.kinds, Bool.and_eq_true, decide_eq_true_eq] at hr
   obtain ⟨⟨hargs, hlen⟩, hr⟩ := hr
+  obtain ⟨e', he', hr⟩ := List.any_eq_true.mp hr
   obtain ⟨b2, hb2, hr⟩ := List.any_eq_true.mp hr
   have hb2 : RunTo O R.program (BodyH O R.program
       (bodyTys R L (lamCapCtx kd as) (param_ids ps) (xs.map Prod.fst) ks b) cnd) false b2 b := by
@@ -708,16 +716,15 @@ theorem failsIn_of_code [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Soun
     obtain ⟨m, ha⟩ := hap' ha
     exact ⟨m, v, ha, he⟩
   obtain ⟨gg, hgg, hiff⟩ := answer_iff hO hD hL.sim hL.apps
-    (defines_qryFun hEB) hl hr hlen hj hB hcd rfl (appsTo_of_body hO hbb hcnd hap) hback hE hH hVk hbs'
+    hF hl he' hr hlen hj hB hcd rfl (appsTo_of_body hO hbb hcnd hap) hback hE hcs
+        hH hVk hbs'
   refine Iff.trans ⟨fun ⟨n, a, hres⟩ => ⟨a, ?_⟩, fun ⟨a, ha⟩ => ⟨1, a, .inl ⟨hsp, ?_⟩⟩⟩ hiff
   · rcases hres with ⟨-, hres⟩ | ⟨-, f, xs', he, hres⟩
     · by_cases hn : n ≤ 0
       · rw [fcall_zero hn] at hres; cases hres
       · rwa [Inox.Bridge.fcall_graph (hsn ▸ hgg) hn] at hres
     · cases he
-      rw [fapplyA] at hres
-      · cases hres
-      · intros; simp_all
+      simp [fapplyA, Graph.Unfolds.app] at hres
   · rw [Inox.Bridge.fcall_graph (hsn ▸ hgg) (by decide)]
     exact ha
 
@@ -725,10 +732,10 @@ theorem failsIn_of_code [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Soun
 bodies do**, in the graph of the link, where `liftFailOkB` accepts them. -/
 theorem liftLam_failsIn [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) (hRsp : O.Respects)
     {all : Bool} {R : InputRead} {r : TermSteps} {L0 L : Link}
-    {G : Graph} {vs0 : List Value} (hD : Decides O R.program) (hTW : O.TypingWF R.program)
+    {G : Graph} [G.Reads] [G.Unfolds] {vs0 : List Value} (hD : Decides O R.program) (hTW : O.TypingWF R.program)
     (hL : LamsLinked O R r L0 L G vs0) (hty : LogosTyping) (hS : SigOk (dataOf r) (sigsR r))
     (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L0))
-    (hEB : ∀ e ∈ funEqs r, EqBody G (linkProgram R r L0) (dataOf r) (sigsR r) e)
+    (hF : Defines G (linkProgram R r L0) (qryFun R r L))
     {bs : List Binding}
     (hbs : bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs0 =
       .Ok bs)
@@ -745,19 +752,19 @@ theorem liftLam_failsIn [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Soun
   obtain ⟨ps, b, h, c, xs, Ts, U, ks, k, b', vsI, vars, w, j, B, hlk, hpar, hname, hbb, hcnd, hl, hj, hB, hcd,
     hap, hap', hE, hEv, hcode⟩ := liftLam_at hO hRsp hD hTW hL hty hS hP hbs hEnv hw hcalls hV h hg
   simp only [liftFailOkB, hlk, hpar] at hf
-  exact ⟨[], vars, hE, failsIn_of_code hO hD hL hEB
+  exact ⟨[], vars, hE, failsIn_of_code hO hD hL hF
     hbb hl hpar hname hf hcnd hj hB hcd hap
-    (fun ha => ⟨_, hap' ha⟩) hEv hcode⟩
+    (fun ha => ⟨_, hap' ha⟩) hEv (fun _ h => by cases h) hcode⟩
 
 /-- **The applications of the codes of the lambdas of the query fail exactly where their bodies do**,
 in the graph of the link, where `lamCodeFailOkB` accepts them, at the arguments of `CodeArgs`. -/
 theorem lamCode_failsIn_link [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) (hRsp : O.Respects)
     {all : Bool} {R : InputRead} {r : TermSteps} {L0 L : Link}
-    {G : Graph} {vs : List Value} (hD : Decides O R.program) (hTW : O.TypingWF R.program)
+    {G : Graph} [G.Reads] [G.Unfolds] {vs : List Value} (hD : Decides O R.program) (hTW : O.TypingWF R.program)
     (hL : LamsLinked O R r L0 L G vs)
     (hty : LogosTyping) (hS : SigOk (dataOf r) (sigsR r))
     (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L0))
-    (hEB : ∀ e ∈ funEqs r, EqBody G (linkProgram R r L0) (dataOf r) (sigsR r) e)
+    (hF : Defines G (linkProgram R r L0) (qryFun R r L))
     {bs : List Binding}
     (hbs : bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs =
       .Ok bs)
@@ -805,8 +812,9 @@ theorem lamCode_failsIn_link [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O
   obtain ⟨hCi, hname⟩ := hC
   obtain rfl : C = .IntegerType := by cases C <;> simp_all
   intro hg
-  refine ⟨[], bs, ⟨hEnv, fun z T hz => ?_⟩, failsIn_of_code hO hD hL hEB hbb hl hpar hname hfe
-    (lamCond_true hO hL hty hS hP hEnv hw hcalls hV (envOk_caps hcap) hg) hj hB hcd (fun h => ⟨_, h⟩) (fun h => ⟨_, h⟩) (envOk_caps hcap) hcode⟩
+  refine ⟨[], bs, ⟨hEnv, fun z T hz => ?_⟩, failsIn_of_code hO hD hL hF hbb hl hpar hname hfe
+    (lamCond_true hO hL hty hS hP hEnv hw hcalls hV (envOk_caps hcap) hg) hj hB hcd (fun h => ⟨_,
+        h⟩) (fun h => ⟨_, h⟩) (envOk_caps hcap) (hL.names bs hbs) hcode⟩
   obtain ⟨v, hv⟩ := bind_all_mem hbs (List.mem_map_of_mem (Inox.Lowered.mem_of_lookup hz))
   exact ⟨v, hv, by simpa only [LamCode.term, lamCodeOf, List.lookup_nil] using hV z T hz v hv⟩
 
@@ -839,11 +847,11 @@ theorem lamCodeFailsOf_interps (all : Bool) (R : InputRead) (is : List Interpret
 /-- The applications of the codes of `lamCodeFailsOf` fail exactly where the bodies do. -/
 theorem lamCodeFailsOf_ok [Inox.Bridge.FunTyping] (all : Bool) {O : Oracle} (hO : O.Sound) (hR : O.Respects)
     {R : InputRead} (hTW : O.TypingWF R.program) {r : TermSteps} {L0 L : Link}
-    {G : Graph} {vs : List Value}
+    {G : Graph} [G.Reads] [G.Unfolds] {vs : List Value}
     (hG : G = appGraph (linkCd O R.program) O R L (codesT O R.program (linkCd O R.program)) (dataOf r))
     (hL : LamsLinked O R r L0 L G vs) (hty : LogosTyping) (hS : SigOk (dataOf r) (sigsR r))
     (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L0))
-    (hEB : ∀ e ∈ funEqs r, EqBody G (linkProgram R r L0) (dataOf r) (sigsR r) e)
+    (hF : Defines G (linkProgram R r L0) (qryFun R r L0))
     {bs : List Binding}
     (hbs : bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs =
       .Ok bs)
@@ -859,12 +867,14 @@ theorem lamCodeFailsOf_ok [Inox.Bridge.FunTyping] (all : Bool) {O : Oracle} (hO 
   have hQ : CodeArgs O R L0 all = CodeArgs O R L all := by
     obtain ⟨_, rfl | rfl⟩ := hL.link <;> rfl
   rw [hQ]
+  have hF0 : Defines G (linkProgram R r L0) (qryFun R r L) := by
+    obtain ⟨_, rfl | rfl⟩ := hL.link <;> exact hF
   rcases List.mem_append.mp hq with hq | hq
   swap
   · obtain ⟨l, hl, rfl⟩ := List.mem_map.mp hq
     obtain ⟨hl', hl⟩ := List.mem_filter.mp hl
     simp only [Bool.and_eq_true] at hl
-    refine liftLam_failsIn hO hR hD hTW hL hty hS hP hEB hbs hEnv hw hcalls hV (liftsOf_ok hL hl') ?_
+    refine liftLam_failsIn hO hR hD hTW hL hty hS hP hF0 hbs hEnv hw hcalls hV (liftsOf_ok hL hl') ?_
     obtain ⟨_, rfl | rfl⟩ := hL.link
     · exact (congrFun (liftFailOkB_inBs all R r _ _) l).trans hl.1
     · exact (congrFun (liftFailOkB_inBs all R r _ _) l).trans hl.2
@@ -872,7 +882,7 @@ theorem lamCodeFailsOf_ok [Inox.Bridge.FunTyping] (all : Bool) {O : Oracle} (hO 
   obtain ⟨u, e, he, hqe⟩ := lamCodesOf_ok hL hq
   obtain ⟨rfl, rfl⟩ := lamCode_eq hqe
   simp only [Bool.and_eq_true] at hf
-  refine lamCode_failsIn_link hO hR hD hTW hL hty hS hP hEB hbs hEnv hw hcalls hV he ?_ hqe
+  refine lamCode_failsIn_link hO hR hD hTW hL hty hS hP hF0 hbs hEnv hw hcalls hV he ?_ hqe
   obtain ⟨_, rfl | rfl⟩ := hL.link
   · exact (congrFun (congrFun (lamCodeFailOkB_inBs all R r _ _) _) _).trans hf.1
   · exact (congrFun (congrFun (lamCodeFailOkB_inBs all R r _ _) _) _).trans hf.2
@@ -898,7 +908,7 @@ failures for the applications of codes (`failPairsOf`), none for the functions t
 equation of the query or by the link (`freeFailBodies`). -/
 @[macro_inline] def codeFailCall (R : InputRead) (r : TermSteps) (L : Link) :
     Id → List SmtTerm → Option SmtTerm :=
-  failKW (dataOf r) (sigsR r) (codeCall (dataOf r) (failPairsOf (sigsR r) L.nf)
+  failKWP (dataOf r) (sigsR r) (codeCall (dataOf r) (failPairsOf (sigsR r) L.nf)
       (totalCall (totalFns (sigsR r) L) fun _ _ => none))
     (failBodies r ++ freeFailBodies R r L) ((failBodies r ++ freeFailBodies R r L).length + 1)
 
@@ -909,16 +919,124 @@ def codeFailTerms (r : TermSteps) (L : Link) (V : ValSig) (zs : List SmtTerm) : 
   if ps.isEmpty then [] else
     failTerms (dataOf r) V ps zs (scriptTerms r)
 
+/-- The equalities of `ts` with a term of `zs` as a side, each as a clause that says that it implies the
+equality with its sides the other way around: `lamClauses` has the code of the lambda on the right, and
+the solver has the sides in the order in which it compares the two function values. -/
+def flipClauses (zs ts : List SmtTerm) : List SmtTerm :=
+  ts.filterMap fun
+    | .eq a b =>
+      if (zs.contains a ∨ zs.contains b) ∧ __smtx_typeof a ≠ .RegLan ∧ __smtx_typeof a ≠ .None then
+        some (.imp (.eq a b) (.eq b a)) else none
+    | _ => none
+
+theorem flipClauses_hold (hty : LogosTyping) {M : SmtModel} (hw : model_wf M) {zs ts : List SmtTerm} :
+    ∀ c ∈ flipClauses zs ts, __smtx_model_eval M c = SmtValue.Boolean true := by
+  intro c hc
+  obtain ⟨t, -, hc⟩ := List.mem_filterMap.mp hc
+  split at hc
+  swap
+  · cases hc
+  next a b =>
+  simp only [Option.ite_none_right_eq_some, Option.some.injEq] at hc
+  obtain ⟨⟨-, ha⟩, rfl⟩ := hc
+  rw [__smtx_model_eval, __smtx_model_eval, __smtx_model_eval]
+  obtain ⟨e, he⟩ := eval_eq_bool' (__smtx_model_eval M a) (__smtx_model_eval M b)
+  cases e with
+  | false =>
+    obtain ⟨e', he'⟩ := eval_eq_bool' (__smtx_model_eval M b) (__smtx_model_eval M a)
+    rw [he, he']
+    cases e' <;> rfl
+  | true =>
+    rw [he, Inox.TypedTerms.eval_eq_of_def hty hw ha.1 ha.2 he, Inox.Fresh.eval_eq_self]
+    rfl
+
+/-- The application `t` with `b` in the place of one of its arguments `a`, for each of these. -/
+def argsAt (a b : SmtTerm) : SmtTerm → List SmtTerm
+  | .Apply f x => if plainHead f then
+      (if smtBEq.beq x a then [.Apply f b] else []) ++ (argsAt a b f).map (.Apply · x) else []
+  | _ => []
+
+theorem argsAt_plain {a b : SmtTerm} : ∀ {t u : SmtTerm}, u ∈ argsAt a b t → plainHead u = true := by
+  intro t u hu
+  cases t <;> try cases hu
+  simp only [argsAt] at hu
+  split at hu
+  · rcases List.mem_append.mp hu with hu | hu
+    · split at hu
+      · rw [List.mem_singleton.mp hu]; rfl
+      · cases hu
+    · obtain ⟨g, -, rfl⟩ := List.mem_map.mp hu; rfl
+  · cases hu
+
+theorem argsAt_eval {M : SmtModel} {a b : SmtTerm}
+    (h : __smtx_model_eval M a = __smtx_model_eval M b) : ∀ {t u : SmtTerm}, u ∈ argsAt a b t →
+      __smtx_model_eval M t = __smtx_model_eval M u
+  | .Apply f x, u, hu => by
+    simp only [argsAt] at hu
+    split at hu
+    · next hf =>
+      rcases List.mem_append.mp hu with hu | hu
+      · split at hu
+        · next e =>
+          rw [List.mem_singleton.mp hu, eval_apply_plain M hf, eval_apply_plain M hf,
+            (smtBEq_iff _ _).mp e, h]
+        · cases hu
+      · obtain ⟨g, hg, rfl⟩ := List.mem_map.mp hu
+        rw [eval_apply_plain M hf, eval_apply_plain M (argsAt_plain hg), argsAt_eval h hg]
+    · cases hu
+
+/-- The applications in `ts` to two of the codes `zs` that an equality of `ts` compares are equal
+where it
+holds: the function values of two lambdas are then the same, as an argument and as what is applied. -/
+def argClauses (zs ts : List SmtTerm) : List SmtTerm :=
+  let as := ts.filter fun t => (t matches .Apply _ _) && !(__smtx_typeof t matches .FunType _ _)
+  ts.flatMap fun
+    | .eq a b =>
+      if zs.contains a ∧ zs.contains b ∧ __smtx_typeof a ≠ .RegLan ∧ __smtx_typeof a ≠ .None then
+        as.flatMap fun t => ((argsAt a b t).filter (as.contains ·)).map fun u =>
+          .imp (.eq a b) (.eq t u)
+      else []
+    | _ => []
+
+theorem argClauses_hold (hty : LogosTyping) {M : SmtModel} (hw : model_wf M) {zs ts : List SmtTerm} :
+    ∀ c ∈ argClauses zs ts, __smtx_model_eval M c = SmtValue.Boolean true := by
+  intro c hc
+  obtain ⟨t, -, hc⟩ := List.mem_flatMap.mp hc
+  split at hc
+  swap
+  · cases hc
+  next a b =>
+  split at hc
+  swap
+  · cases hc
+  next ha =>
+  obtain ⟨t, -, hc⟩ := List.mem_flatMap.mp hc
+  obtain ⟨u, hu, rfl⟩ := List.mem_map.mp hc
+  rw [__smtx_model_eval, __smtx_model_eval, __smtx_model_eval]
+  obtain ⟨e, he⟩ := eval_eq_bool' (__smtx_model_eval M a) (__smtx_model_eval M b)
+  cases e with
+  | false =>
+    obtain ⟨e', he'⟩ := eval_eq_bool' (__smtx_model_eval M t) (__smtx_model_eval M u)
+    rw [he, he']
+    cases e' <;> rfl
+  | true =>
+    rw [he, argsAt_eval (Inox.TypedTerms.eval_eq_of_def hty hw ha.2.2.1 ha.2.2.2 he)
+      (List.mem_of_mem_filter hu), Inox.Fresh.eval_eq_self]
+    rfl
+
 /-- The clauses of the failures of the applications of codes that the script `r` says, where `J` are
 calls that have values where their guards hold, and the applications of the lambdas `run` run their
-bodies: `calledClauses` and `lamClauses`. -/
+bodies: `calledClauses` and `lamClauses`, with the equalities of the codes of `run` either way around
+(`flipClauses`), and the applications to codes of `run` that are equal (`argClauses`). -/
 def codeFailClauses (R : InputRead) (r : TermSteps) (L : Link) (V : ValSig)
     (J : List (SmtTerm × SmtTerm)) (run : List LamCode) : List SmtTerm :=
   let ps := failPairsOf (sigsR r) L.nf
   if ps.isEmpty then [] else
     calledClauses (dataOf r) ps J ++
       lamClauses (dataOf r) (sigsR r) V ps
-        (codeFailCall R r L) (fun _ _ _ => [[]]) run (lamCodeFailsOf true R r L) (scriptTerms r)
+        (codeFailCall R r L) (fun _ _ _ => [[]]) run (lamCodeFailsOf true R r L) (scriptTerms r) ++
+      (flipClauses (run.map (·.code)) (scriptTerms r) ++
+        argClauses (run.map (·.code)) (scriptTerms r))
 
 theorem codeFailCall_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
     codeFailCall { R with interps := is } r L = codeFailCall R r L := rfl
@@ -931,7 +1049,7 @@ theorem codeFailClauses_interps (R : InputRead) (is : List Interpretation) (r : 
 section
 variable [FunTyping] {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link}
 
-theorem codeFailTerms_ok (hL : LinkTruth O R r L G) {M : SmtModel}
+theorem codeFailTerms_ok [G.Reads] (hL : LinkTruth O R r L G) {M : SmtModel}
     (hC : ∀ m, CallsOk G O (linkProgram R r L) (dataOf r) (sigsR r) m M) {V : ValSig}
     (hvals : ValsOk (dataOf r) M V.vals) {zs : List SmtTerm} :
     AppTermsOk G O (linkProgram R r L) (dataOf r) (sigsR r) M (codeFailTerms r L V zs) := by
@@ -941,31 +1059,15 @@ theorem codeFailTerms_ok (hL : LinkTruth O R r L G) {M : SmtModel}
   · intro a ha; cases ha
   · exact failTerms_ok hC hvals (failPairsOf_ok fun p hp => (hL.fails p hp).2)
 
-/-- A function of the query that no equation defines, whose calls the graph doesn't answer, has the body
-that the link gives it. -/
-theorem hasBody_free (hS : ((sigsR r).map Sig.name).Nodup) {s : Sig} {b : Expr}
-    (hp : (s, b) ∈ (freeSigs r).zip (freeBodies R r L)) (hA : (s.app || s.fail) = false)
-    (hG : G s.name = none) : HasBody G (linkProgram R r L) s b := by
-  refine ⟨hG, ?_⟩
-  unfold sigsR at hS
-  rw [List.map_append] at hS
-  obtain ⟨-, hnd2, hdis⟩ := List.nodup_append.mp hS
-  show lookup_fun (r.equations.map funOf ++ freeDefs (freeSigs r) (freeBodies R r L)) s.name = _
-  rw [lookup_fun_append_right _ (fun fd hfd heq => by
-    obtain ⟨e, he, rfl⟩ := List.mem_map.mp hfd
-    exact hdis _ (List.mem_map_of_mem (List.mem_map_of_mem he)) _
-      (List.mem_map_of_mem (List.of_mem_zip hp).1) heq)]
-  exact lookup_freeDefs hS.of_append_right (s, b) hp hA
-
-theorem codeFailCall_spec (hO : O.Sound) (hty : LogosTyping) (hsrc : sourceCheck r = true)
+theorem codeFailCall_spec [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hsrc : sourceCheck r = true)
     (hS : SigOk (dataOf r) (sigsR r))
     (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L)) (hL : LinkTruth O R r L G)
-    {Ps : Program} {K : CMap} {C : Ty → Inox.Lowered.Codes} {opn : Id → Inox.Joined.Mng}
+    (hTW : O.TypingWF (linkProgram R r L)) {Ps : Program} {K : CMap} {C : Ty → Inox.Lowered.Codes} {opn : Id → Inox.Joined.Mng}
     (hG : Inox.Rules.TysGraph opn G (dataOf r) O Ps K C L.tys)
-    (hEB : ∀ e ∈ funEqs r, EqBody G (linkProgram R r L) (dataOf r) (sigsR r) e)
+    (hEB : ∀ e ∈ funEqs r, EqBody G O (linkProgram R r L) (dataOf r) (sigsR r) e)
     (hAns : ∀ g, L.answers g = false → G g = none) :
     CallSpec G O (linkProgram R r L) (dataOf r) (sigsR r) (codeFailCall R r L) :=
-  failKW_spec hO hty hS hP
+  failKWP_spec hO hty hTW hS (foData_of_source hsrc) hP
     (codeCall_spec hS (failPairsOf_ok fun p hp => (hL.fails p hp).2)
       (totalCall_spec (totalFns_answer (fun p hp => (hL.fails p hp).2)
         (fun f c g hf hg => by
@@ -977,7 +1079,7 @@ theorem codeFailCall_spec (hO : O.Sound) (hty : LogosTyping) (hsrc : sourceCheck
       rcases List.mem_append.mp hp with hp | hp
       · obtain ⟨e, he, rfl⟩ := List.mem_map.mp hp
         obtain ⟨he, hr⟩ := List.mem_filter.mp he
-        exact ⟨(hEB e he).1, hasBody_of_refs (hEB e he).2.1 (refsOf_eq_nil (by simpa using hr)),
+        exact ⟨(hEB e he).1, hasBody_of_unfolds (hEB e he).2.1 hr,
           (hEB e he).2.2.1⟩
       · obtain ⟨hz, hc⟩ := List.mem_filter.mp hp
         simp only [Bool.and_eq_true, Bool.not_eq_true', beq_iff_eq] at hc
@@ -991,7 +1093,7 @@ theorem codeFailCall_spec (hO : O.Sound) (hty : LogosTyping) (hsrc : sourceCheck
           (hi.trans hk))
     _
 
-theorem codeFailClauses_ok (hO : O.Sound) (hty : LogosTyping) (hsrc : sourceCheck r = true)
+theorem codeFailClauses_ok [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hsrc : sourceCheck r = true)
     (hS : SigOk (dataOf r) (sigsR r)) (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L))
     (hL : LinkTruth O R r L G) {M : SmtModel} (hw : model_wf M)
     (hC : ∀ m, CallsOk G O (linkProgram R r L) (dataOf r) (sigsR r) m M)
@@ -1012,6 +1114,9 @@ theorem codeFailClauses_ok (hO : O.Sound) (hty : LogosTyping) (hsrc : sourceChec
   split at hc
   · cases hc
   · rcases List.mem_append.mp hc with hc | hc
+    swap
+    · exact (List.mem_append.mp hc).elim (flipClauses_hold hty hw c) (argClauses_hold hty hw c)
+    rcases List.mem_append.mp hc with hc | hc
     · exact calledClauses_ok hty hS hw hC hps hJ c hc
     · exact lamClauses_ok hO hty hsrc'.1.1.1.1 hS hP hw hC hvals hps hcall hrun hfail
         (fun _ _ _ ws _ _ hws hus => .inr ⟨ws, hws, hus, .inl rfl⟩) c hc

@@ -2151,6 +2151,52 @@ partial def sexpMentions (a : String) : Sexp → Bool
   | .atom b => b == a
   | .expr xs => xs.any (sexpMentions a)
 
+/-- What `s`, `n` deep, says of the sorts of the symbols: the sorts `R` under which it names each
+symbol `f`, `(as f R)`; the type parameters that a `par` binds in it, but those of the
+declarations of uninterpreted functions `(declare-fun (par (A …) (f (S …) R)))`; and these
+declarations, with their type parameters and the sort of their results. None where `s` is deeper
+than `n`. -/
+def sortsNamed : Nat → Sexp → Option (List (String × Sexp) × List String × List (String × List Sexp × Sexp))
+  | 0, _ => none
+  | _ + 1, .atom _ => some ([], [], [])
+  | n + 1, .expr items => do
+    -- the parts of `items` that are looked into, and what `items` itself says
+    let (parts, own) : List Sexp × (List (String × Sexp) × List String × List (String × List Sexp × Sexp)) :=
+      match items with
+      | [.atom "declare-fun", .expr [.atom "par", .expr tps, .expr [.atom f, .expr ps, ret]]] =>
+        (ret :: ps, [], [], [(f, tps, ret)])
+      | [.atom "as", .atom f, R] => (items, [(f, R)], [], [])
+      | .atom "par" :: .expr tps :: _ => (items, [], tps.filterMap (fun | .atom a => some a | _ => none), [])
+      | _ => (items, [], [], [])
+    let rs ← parts.mapM (sortsNamed n)
+    pure (own.1 ++ rs.flatMap (·.1), own.2.1 ++ rs.flatMap (·.2.1), own.2.2 ++ rs.flatMap (·.2.2))
+
+/-- The table where the uninterpreted functions without type arguments (`Table.unkeyed`) whose
+calls the certificate `cert` doesn't name at a single instance are of no kind that the reader
+reads, so that their calls are refused. A call of one of them reads as the call of the function
+`UninterpretedCall f []` whatever the sort `R` that it is under, `(as f R)`, which picks the
+instance of the function, and so must be the same for all its calls. The instance is single where
+every call is under the same sort `R`, where `R` mentions no type parameter that a `par` binds,
+whose instances may be several (those of the function of a `define-fun` of `par`, whose body calls
+it, at each type argument), and where every type parameter of the declaration of the function is
+in the sort of its result, so that `R` gives each (the sorts of the arguments, which the reader
+doesn't read, give no other). -/
+def Table.oneInstance (cert : Sexp) (t : Table) : Table :=
+  let ok : String → Bool := match sortsNamed 100000 cert with
+    | none => fun _ => false
+    | some (keys, pars, decls) => fun f =>
+      let at1 := match (keys.filter (·.1 == f)).map (·.2) with
+        | [] => true
+        | r :: rs => rs.all (sexpEq r) && !pars.any (sexpMentions · r)
+      at1 && (decls.filter (·.1 == f)).all fun (_, tps, ret) => tps.all fun
+        | .atom a => sexpMentions a ret
+        | _ => false
+  let bad := t.unkeyed.filter (!ok ·)
+  { t with
+    rows := t.rows.map fun (a, k, d) =>
+      if bad.contains a then (a, "uninterpreted at several instances", d) else (a, k, d)
+    unkeyed := t.unkeyed.filter ok }
+
 /-- The predicate of a refinement: one of `PureExpr`, or with equalities, connectives,
 assumptions, calls, constructions, applications and selections, as the refinements of parameters
 have, or of the literals and the operations of the scalar types, sets, bags and maps. `ty` reads the
@@ -3015,11 +3061,18 @@ def splitFuns : Sexp → List Sexp
     else []
   | d => [d]
 
+/-- The kind of a sort, where `collections` also reads the bags and the sets that have none, of
+a caller that reads the types of the sorts rather than these kinds (see `funsOf`). -/
+def kindAt (collections : Bool) (c : Ctx) (s : Sexp) : Option Kind :=
+  (kindOfSort c 100 s).toOption <|> match s with
+    | .expr [.atom "Bag", _] | .expr [.atom "Set", _] => if collections then some .prim else none
+    | _ => none
+
 /-- The functions that the definitions of the input give, where their sorts have kinds. Those of
 several type parameters, which have no type of elements, are read where `several`. The functions
 of a definition of mutually recursive functions are read one by one (`splitFuns`). -/
 def funsOf (t : Table) (ints : Bool) (top : String) (definitions : List Sexp)
-    (several : Bool := false) : List Fun :=
+    (several : Bool := false) (collections : Bool := false) : List Fun :=
   (definitions.flatMap splitFuns).filterMap fun d =>
     let read (tparams : List String) (elem : String) (f : String) (params : List Sexp)
         (ret body : Sexp) : Option Fun :=
@@ -3028,8 +3081,8 @@ def funsOf (t : Table) (ints : Bool) (top : String) (definitions : List Sexp)
       let c : Ctx := ⟨{ t with sorts := ss ++ t.sorts }, elem, ints,
         if tparams.length > 1 then tparams else []⟩
       match params.mapM fun
-        | .expr [.atom p, sort] => (kindOfSort c 100 sort).toOption.map fun k => (p, k)
-        | _ => none, (kindOfSort c 100 ret).toOption with
+        | .expr [.atom p, sort] => (kindAt collections c sort).map fun k => (p, k)
+        | _ => none, kindAt collections c ret with
       | some ps, some k =>
         some ⟨t.id f, tparams, elemTy t elem, ps.map (·.2), k, ps.map (·.1), body, c,
           params.map (fun | .expr [_, sort] => sort | p => p), ret⟩
@@ -3198,8 +3251,8 @@ def coversAt (certificate : Sexp) (top : String) (names : Option Names := none) 
   let constraints := input.filterMap fun
     | .expr (.atom "constraint" :: i :: .expr [.atom "encoded", e] :: _) => some (i, e)
     | _ => none
-  let tin := Table.of symbols
-  let tout := Table.of (sectionOf certificate "source-symbols")
+  let tin := (Table.of symbols).oneInstance certificate
+  let tout := (Table.of (sectionOf certificate "source-symbols")).oneInstance certificate
   let N := names.getD (namesOf tout)
   let ints := top == "Int"
   let ctors := ctorsOf tin ints definitions

@@ -33,7 +33,8 @@ So the discipline can't be derived from the laws and a check of the program
 (`undisciplined_values`), and it can't be dropped. It also doesn't follow from typing if this asks
 function values for equal results on equal arguments, as a constant function has these: the
 assumption on reads evaluates the bodies of the function values with the chosen members, and says
-nothing of the functions that they are.
+nothing of the functions that they are. The assumption holds of these closures where the graph
+answers their applications by their results (`answered` of `Congruent.lean`).
 -/
 
 namespace Inox.Quotient.Undisciplined
@@ -131,6 +132,9 @@ check. -/
 theorem checked {Rep : Id → List Ty → Value → Prop}
     (hS : ∀ {f θ v}, Rep f θ v → ∃ c, sort_equality prog c = some f) :
     Checked D O prog Rep (· = ·) fun _ => none where
+  fnAns _ h := h.elim
+  fnRes _ h := h.elim
+  fnClass _ _ _ _ := id
   ok := {
     total := False.elim
     rept := False.elim
@@ -140,7 +144,8 @@ theorem checked {Rep : Id → List Ty → Value → Prop}
     interp := False.elim
     bnd := False.elim
     ext := False.elim
-    exp := False.elim }
+    exp := False.elim
+    expSel := False.elim }
   refl _ := rfl
   eucl := by rintro _ _ _ rfl rfl; rfl
   lawRel _ h := h.elim
@@ -312,23 +317,29 @@ theorem det_closure {z : Int} (hA : ∀ t, O.admits prog t (closure z) = true) {
 /-! ## The constraint -/
 
 omit hO in
+/-- The application of the closure, where the representation that it reads is `k`. -/
+theorem apply_closure {G : Graph} [G.Unfolds] (hO : O.Sound) {z m k : Int} (hm : 2 < m) (hr : ∀ n, 1 < n →
+    fcall G O prog n "read" [] [] [member (z + 1)] = .Ok (.IntV k)) (v : Value) :
+    fapply G O prog m (closure z) [v] = .Ok (.IntV (if k = z then 0 else 1)) := by
+  have hr' := hr (m - 1) (by omega)
+  rw [closure, fapplyA_closure]
+  simp only [show ¬ m ≤ 0 by omega, dite_false, param_ids, bind_all, append_env]
+  simp only [body, fevalA, feval_boolA, feval_listA, env_vars, lookup_var, dite_true, env_types,
+    dite_false, show ¬ ("q" : Id) = "p" by decide]
+  rw [hr']
+  dsimp only
+  rw [ve_base hO.toSoundRest (k := .int) rfl rfl]
+  by_cases e : k = z <;> simp [e]
+
+omit hO in
 /-- What the constraint gives where `read` gives the integer `k` for `q`. -/
-theorem truth {G : Graph} (hO : O.Sound) {z m k : Int} (hm : 2 < m) (hr : ∀ n, 1 < n →
+theorem truth {G : Graph} [G.Unfolds] (hO : O.Sound) {z m k : Int} (hm : 2 < m) (hr : ∀ n, 1 < n →
     fcall G O prog n "read" [] [] [member (z + 1)] = .Ok (.IntV k)) :
     ftruth G O prog m (.Env [] [.Binding "f" (closure z), .Binding "q" (member (z + 1))])
       constraint = .Ok (decide (k ≠ z)) := by
   have hv : ∀ n (a b : Int), O.value_eq prog n (.IntV a) (.IntV b) = .Ok (decide (a = b)) := by
     intro n a b; rw [ve_base hO.toSoundRest (k := .int) rfl rfl]; simp
-  have hr' := hr (m - 1) (by omega)
-  have ha : fapply G O prog m (closure z) [member (z + 1)] = .Ok (.IntV (if k = z then 0 else 1)) := by
-    rw [closure, fapplyA]
-    simp only [show ¬ m ≤ 0 by omega, dite_false, param_ids, bind_all, append_env]
-    simp only [body, fevalA, feval_boolA, feval_listA, env_vars, lookup_var, dite_true, env_types,
-      dite_false, show ¬ ("q" : Id) = "p" by decide]
-    rw [hr']
-    dsimp only
-    rw [hv]
-    by_cases e : k = z <;> simp [e]
+  have ha := apply_closure hO hm hr (member (z + 1))
   rw [FMono.ftruthA_leaf _ _ _ _ _ _ rfl, constraint]
   simp [fevalA, feval_listA, env_vars, lookup_var, ha, hv, FMono.leafT]
 
@@ -383,7 +394,7 @@ theorem not_readsChosen {ch : Value → Value}
   intro h
   obtain ⟨m, hm⟩ := h [closure z, member (z + 1)]
     [.Binding "f" (closure z), .Binding "q" (member (z + 1))] rfl
-    (.cons (hT.detC _ _ (det_closure hO fun t => hT.admits t _ (closure_admitNeed z))) (.cons (typed _) .nil)) constraint
+    (.cons (hT.detC _ _ (det_closure hO fun t => hT.admits t _ (closure_admitNeed z))) (.cons (typed _) .nil)) (fun _ _ _ _ => trivial) constraint
     List.mem_cons_self 3 true (by
       rw [truth hO (by omega) (k := z + 1) fun n hn => call_readFn rfl read_isRead hn (reads _)]
       simp)

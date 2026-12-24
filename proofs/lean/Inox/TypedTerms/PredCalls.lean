@@ -2,7 +2,7 @@
 module
 
 public import Inox.TypedTerms.PredLinked
-public import Inox.Joined.Applications
+public import Inox.Joined.LinkModel
 import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
@@ -147,7 +147,7 @@ variable {c : PredSig} {Gs G : Graph} {O : Oracle} {Ps P : Program} {C : Codes} 
 
 /-- What `predCalls` gives of a predicate that holds has values, in the models where the calls of the
 functions and of the predicates agree with their evaluation. -/
-theorem predCalls_eval (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
+theorem predCalls_eval [G.Reads] (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
     (hS : SigOk c.data c.sigs) (hFo : FoData c.data) (hP : ProgTy G O c.data c.sigs P)
     (hct : ∀ m, CallTy G O P c.data c.sigs m)
     (hL : LowerTruth Gs G O Ps P C Cd c.low CT)
@@ -291,7 +291,7 @@ end Sound
 
 /-- What `linkPredCalls` gives of the predicates of the input that hold has values, in the models that
 agree with the evaluation. -/
-theorem linkPredCalls_ok [FunTyping] [ByResults] {G : Graph} {O : Oracle} (hO : O.Sound) (hRsp : O.Respects)
+theorem linkPredCalls_ok [FunTyping] [ByResults] {G : Graph} [G.Reads] {O : Oracle} (hO : O.Sound) (hRsp : O.Respects)
     {R : InputRead} {r : TermSteps} {L : Link}
     [PerLink O R L] (hTW : O.TypingWF R.program) (hty : LogosTyping) (hsrc : sourceCheck r = true)
     (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L))

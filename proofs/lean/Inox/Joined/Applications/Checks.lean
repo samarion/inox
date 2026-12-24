@@ -969,7 +969,7 @@ theorem merge_graphH {O : Oracle} {R : InputRead} {L : Link} {C : Codes}
     {m : MergeEntry} (hm : m ∈ L.mg) (hT : L.appTy R m.h = none)
     (hυ : ∀ p ∈ L.υ, p.2 ≠ m.h) :
     appGraph cd O R L C D m.h = some Inox.MergeFn.mergeG := by
-  unfold appGraph
+  simp only [appGraph]
   rw [hT, List.find?_eq_none.mpr fun q hq he => hυ q hq (by simpa using he)]
   simp only [mergeGraph]
   rw [ite_eq_left (List.any_eq_true.mpr ⟨m, hm, by simp⟩)]
@@ -979,7 +979,7 @@ theorem merge_graphC {O : Oracle} {R : InputRead} {L : Link} {C : Codes}
     {m : MergeEntry} (hm : m ∈ L.mg) (hT : L.appTy R m.c = none)
     (hυ : ∀ p ∈ L.υ, p.2 ≠ m.c) (hc : ∀ m' ∈ L.mg, m'.h ≠ m.c) :
     appGraph cd O R L C D m.c = some fun _ => .Ok (.IntV (mergeCode cd L m.c)) := by
-  unfold appGraph
+  simp only [appGraph]
   rw [hT, List.find?_eq_none.mpr fun q hq he => hυ q hq (by simpa using he)]
   simp only [mergeGraph]
   have hn : L.mg.any (·.h == m.c) = false := by
@@ -1022,7 +1022,7 @@ theorem const_graph {O : Oracle} {R : InputRead} {L : Link} {C : Codes} {g : Id}
     {c : Id × Ty × Ty} (hf : L.cs.find? (·.1 == g) = some c) (hT : L.appTy R g = none)
     (hυ : ∀ p ∈ L.υ, p.2 ≠ g) (hm : ∀ m ∈ L.mg, m.h ≠ g ∧ m.c ≠ g) :
     appGraph cd O R L C D g = some (Inox.Lowered.constG c.2.1 c.2.2) := by
-  unfold appGraph
+  simp only [appGraph]
   rw [hT, List.find?_eq_none.mpr fun q hq he => hυ q hq (by simpa using he)]
   simp only [mergeGraph]
   have h1 : L.mg.any (·.h == g) = false :=
@@ -1156,7 +1156,7 @@ theorem typing_graph_eq {O : Oracle} {R : InputRead} {L : Link} {C : Codes} {g :
     (hfp : ∀ q ∈ L.fps, q.1 ≠ g) (hl : L.lm.lookup g = none) (hlc : L.lc.lookup g = none)
     (hlf : L.lf.lookup g = none) :
     appGraph cd O R L C D g = some F := by
-  unfold appGraph
+  simp only [appGraph]
   rw [hT, List.find?_eq_none.mpr fun q hq he => hυ q hq (by simpa using he)]
   simp only [mergeGraph]
   have h1 : L.mg.any (·.h == g) = false :=
@@ -1794,6 +1794,30 @@ theorem fnTypedAsm_spec {R : InputRead} {L : Link} {g q : Id} (h : fnTypedAsm R 
     · cases hm
   · cases hx
 
+/-- What `refTypedAsm` says: `q` is the lowering of a variable of the input whose type, with
+refinements that the constraints of the input state, is the closed type of the typing symbol `g`. -/
+theorem refTypedAsm_spec {R : InputRead} {L : Link} {g q : Id} (h : refTypedAsm R L g q = true) :
+    ∃ x T T' T1 k k' g0, R.vars.lookup x = some T ∧ closedIn 100 [] (R.tyOf x T) = true ∧
+      L.ctx R x = some (.Variable q, k) ∧ symKind k' k = true ∧
+      L.tys.find? (·.1 == g) = some (g0, k', T') ∧
+      refinedTy (R.query.flatMap (conjs 1000)) x (R.tyOf x T) T' = some T1 ∧
+      closedIn 100 [] T1 = true ∧ L.fnKindOk R T' k = true := by
+  unfold refTypedAsm at h
+  obtain ⟨⟨x, T0⟩, -, hx⟩ := List.any_eq_true.mp h
+  simp only at hx
+  split at hx
+  · next T hT =>
+    simp only [Bool.and_eq_true] at hx
+    obtain ⟨hc, hm⟩ := hx
+    split at hm
+    · next q' k g0 k' T' hq hfd =>
+      simp only [Bool.and_eq_true, beq_iff_eq] at hm
+      obtain ⟨⟨⟨rfl, hk⟩, hkT⟩, hr⟩ := hm
+      obtain ⟨T1, hr, hc1⟩ := (Option.any_eq_true _ _).mp hr
+      exact ⟨x, T, T', T1, k, k', g0, hT, hc, hq, hk, hfd, hr, hc1, hkT⟩
+    · cases hm
+  · cases hx
+
 /-- The invariant of a datatype holds of a value of the datatype: its call at an expression of
 that value is `true`. -/
 theorem inv_call_holds {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
@@ -2045,7 +2069,7 @@ theorem typedAsmsOk_holds {G : Graph} {O : Oracle} {P : Program} {D : List Data}
 theorem typedAsm_spec {R : InputRead} {L : Link} {Γs : List (Id × Ty)} {a : Expr}
     (h : typedAsm R L Γs a = true) :
     (∃ g q, a = .FunctionInvocation g [] [.Variable q] ∧
-      ((q, g) ∈ L.typedVars R ∨ fnTypedAsm R L g q = true)) ∨
+      (((q, g) ∈ L.typedVars R ∨ fnTypedAsm R L g q = true) ∨ refTypedAsm R L g q = true)) ∨
     (∃ g e, a = .FunctionInvocation g [] [e] ∧
       (pathTypedAsm R L g e = true ∨ witTypedAsm R L g e = true ∨ depTypedAsm R L g e = true)) ∨
     (∃ x T, R.vars.lookup x = some T ∧ closedIn 100 [] (R.tyOf x T) = true ∧

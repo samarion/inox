@@ -99,9 +99,15 @@ theorem ev_ite {M : SmtModel} {k x y : SmtTerm} {c : Bool}
 /-- A term with its truth value. -/
 abbrev Lit := SmtTerm × Bool
 
-/-- `x` has the value `w`: it is that constant, or `S` says so. -/
+/-- `x` has the value `w`: it is that constant, `S` says so, it is the negation of a term known to
+have the other value, or a conjunction known true or a disjunction known false by its sides. -/
 def known (S : List Lit) (x : SmtTerm) (w : Bool) : Bool :=
-  decide (x = .Boolean w) || S.contains (x, w)
+  decide (x = .Boolean w) || S.contains (x, w) || match x, w with
+    | .not y, w => known S y (!w)
+    | .and a b, true => known S a true && known S b true
+    | .or a b, false => known S a false && known S b false
+    | .eq (.Numeral m) (.Numeral n), w => decide (m = n) == w
+    | _, _ => false
 
 /-- The literals that `φ` having the value `v` gives where those of `S` hold. -/
 def ugive (S : List Lit) : SmtTerm → Bool → List Lit
@@ -168,10 +174,35 @@ def LitsHold (M : SmtModel) (S : List Lit) : Prop :=
 
 theorem known_sound {M : SmtModel} {S : List Lit} (hS : LitsHold M S) {x : SmtTerm} {w : Bool}
     (h : known S x w = true) : __smtx_model_eval M x = .Boolean w := by
-  simp only [known, Bool.or_eq_true, decide_eq_true_eq, List.contains_iff_mem] at h
-  rcases h with rfl | h
+  unfold known at h
+  simp only [Bool.or_eq_true, decide_eq_true_eq, List.contains_iff_mem] at h
+  rcases h with (rfl | h) | h
   · simp [__smtx_model_eval]
   · exact hS _ h
+  · split at h
+    · next y w =>
+      have hy := known_sound hS h
+      simp only [__smtx_model_eval, hy, __smtx_model_eval_not, native_not, Bool.not_not]
+    · next a b =>
+      simp only [Bool.and_eq_true] at h
+      have ha := known_sound hS h.1
+      have hb := known_sound hS h.2
+      simp only [__smtx_model_eval, ha, hb]; rfl
+    · next a b =>
+      simp only [Bool.and_eq_true] at h
+      have ha := known_sound hS h.1
+      have hb := known_sound hS h.2
+      simp only [__smtx_model_eval, ha, hb]; rfl
+    · next m n =>
+      by_cases hmn : m = n
+      · subst hmn
+        cases w
+        · simp at h
+        · simp [__smtx_model_eval, __smtx_model_eval_eq, native_veq]
+      · cases w
+        · simp [__smtx_model_eval, __smtx_model_eval_eq, native_veq, hmn]
+        · simp [hmn] at h
+    · cases h
 
 theorem ugive_sound (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) {S : List Lit}
     (hS : LitsHold M S) (φ : SmtTerm) (v : Bool) (hφ : __smtx_model_eval M φ = .Boolean v) :
@@ -386,9 +417,16 @@ theorem propagate_sound (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) {C
 
 /-! ## Facts -/
 
-/-- Some term is both true and false among the literals `S`. -/
+/-- Some literal of `S` is known to have the other value. -/
 def clash (S : List Lit) : Bool :=
-  S.any fun l => l.2 && S.contains (l.1, false)
+  S.any fun l => known S l.1 (!l.2)
+
+theorem clash_of_mem {S : List Lit} {x : SmtTerm} (h1 : (x, true) ∈ S) (h2 : (x, false) ∈ S) :
+    clash S = true := by
+  simp only [clash, List.any_eq_true]
+  refine ⟨(x, true), h1, ?_⟩
+  unfold known
+  simp [h2]
 
 /-- The fact `(=> b φ)` holds in the models of `C`: where `b` is true and `φ` false, the
 propagation makes a term both true and false. -/
@@ -401,14 +439,12 @@ theorem clash_sound {M : SmtModel} {S : List Lit} (hS : LitsHold M S) : clash S 
   cases h : clash S with
   | false => rfl
   | true =>
-    simp only [clash, List.any_eq_true, Bool.and_eq_true, List.contains_iff_mem] at h
-    obtain ⟨⟨t, v⟩, hl, hv, hf⟩ := h
-    simp only at hv hf
-    subst hv
+    simp only [clash, List.any_eq_true] at h
+    obtain ⟨⟨t, v⟩, hl, hk⟩ := h
     have h1 := hS _ hl
-    have h2 := hS _ hf
+    have h2 := known_sound hS hk
     simp only at h1 h2
-    rw [h1] at h2; cases h2
+    rw [h1] at h2; cases v <;> cases h2
 
 theorem unitFact_sound (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M) {C : List SmtTerm}
     (hC : ∀ φ ∈ C, __smtx_model_eval M φ = .Boolean true) {t : SmtTerm}
@@ -682,10 +718,201 @@ theorem unitFact_enables {C : List SmtTerm} {b c : SmtTerm} (h : SmtTerm.imp b c
     hcl _ (List.mem_append_right _ h2) _ (by simp [ugive, mem_ugive_self])
   have hct : (c, true) ∈ R := by
     refine hcl (.imp b c, true) (List.mem_append_left _ (List.mem_map_of_mem h)) _ ?_
-    have hk : known R b true = true := by simp [known, hbt]
+    have hk : known R b true = true := by unfold known; simp [hbt]
     simp [ugive, hk, mem_ugive_self]
   simp only [unitFact, hb, hc, decide_true, Bool.true_and]
-  simp only [clash, List.any_eq_true, Bool.and_eq_true, List.contains_iff_mem]
-  exact ⟨(c, true), hct, rfl, hcf⟩
+  exact clash_of_mem hct hcf
+
+/-! ## The propagation, with the literals in tables
+
+`ugive` looks each subterm up in the list `S`, so that `propagate` compares each subterm of the clauses
+with every literal, and `uround` adds a literal as often as it is given. `unitFactM` keeps the literals
+in two tables, of the true terms and of the false ones, and adds each once. The compiler uses it for
+`unitFact` (`unitFact_eq_M`). -/
+
+/-- The terms that are true and those that are false. -/
+structure LitSet where
+  yes : LitMap := ∅
+  no : LitMap := ∅
+
+/-- The table of the terms of the value `v`. -/
+@[inline] def LitSet.side (m : LitSet) (v : Bool) : LitMap := if v then m.yes else m.no
+
+/-- `l` is one of the literals of `m`. -/
+@[inline] def LitSet.has (m : LitSet) (l : Lit) : Bool := (m.side l.2)[l.1]?.isSome
+
+/-- `m` with the literal `l`. -/
+@[inline] def LitSet.add (m : LitSet) (l : Lit) : LitSet :=
+  let ⟨yes, no⟩ := m
+  if l.2 then ⟨yes.insert l.1 true, no⟩ else ⟨yes, no.insert l.1 false⟩
+
+/-- `m` has the literals of the list `S`. -/
+def LitSet.Of (m : LitSet) (S : List Lit) : Prop := ∀ l, m.has l = true ↔ l ∈ S
+
+theorem LitSet.has_add (m : LitSet) (l l' : Lit) :
+    (m.add l).has l' = true ↔ l' = l ∨ m.has l' = true := by
+  obtain ⟨t, v⟩ := l
+  obtain ⟨u, w⟩ := l'
+  cases v <;> cases w <;> simp [LitSet.add, LitSet.has, LitSet.side, @eq_comm _ u t]
+
+/-- `ugive`, where `kn` says what is known. -/
+def ugiveBy (kn : SmtTerm → Bool → Bool) : SmtTerm → Bool → List Lit
+  | φ@(.not x), v => (φ, v) :: ugiveBy kn x (!v)
+  | φ@(.and x y), v => (φ, v) :: (if v then ugiveBy kn x true ++ ugiveBy kn y true else
+      (if kn x true then ugiveBy kn y false else []) ++
+        (if kn y true then ugiveBy kn x false else []))
+  | φ@(.or x y), v => (φ, v) :: (if v then
+      (if kn x false then ugiveBy kn y true else []) ++
+        (if kn y false then ugiveBy kn x true else [])
+      else ugiveBy kn x false ++ ugiveBy kn y false)
+  | φ@(.imp k ψ), v => (φ, v) :: (if v then
+      (if kn k true then ugiveBy kn ψ true else []) ++
+        (if kn ψ false then ugiveBy kn k false else [])
+      else ugiveBy kn k true ++ ugiveBy kn ψ false)
+  | φ@(.eq p ψ), v => (φ, v) :: (
+      (if kn p true then (if v then ugiveBy kn ψ true else
+        if decide (__smtx_typeof ψ = .Bool) then ugiveBy kn ψ false else []) else []) ++
+      (if kn p false then (if v then ugiveBy kn ψ false else
+        if decide (__smtx_typeof ψ = .Bool) then ugiveBy kn ψ true else []) else []) ++
+      (if kn ψ true then (if v then ugiveBy kn p true else
+        if decide (__smtx_typeof p = .Bool) then ugiveBy kn p false else []) else []) ++
+      (if kn ψ false then (if v then ugiveBy kn p false else
+        if decide (__smtx_typeof p = .Bool) then ugiveBy kn p true else []) else []))
+  | φ@(.ite k a b), v => (φ, v) :: ((if kn k true then ugiveBy kn a v else []) ++
+      (if kn k false then ugiveBy kn b v else []))
+  | φ, v => [(φ, v)]
+
+theorem ugiveBy_known (S : List Lit) (φ : SmtTerm) (v : Bool) :
+    ugiveBy (known S) φ v = ugive S φ v := by
+  fun_induction ugive S φ v <;> simp_all [ugiveBy]
+
+/-- `known`, in the literals of `m`. -/
+def LitSet.known (m : LitSet) (x : SmtTerm) (w : Bool) : Bool :=
+  decide (x = .Boolean w) || m.has (x, w) || match x, w with
+    | .not y, w => LitSet.known m y (!w)
+    | .and a b, true => LitSet.known m a true && LitSet.known m b true
+    | .or a b, false => LitSet.known m a false && LitSet.known m b false
+    | .eq (.Numeral m) (.Numeral n), w => decide (m = n) == w
+    | _, _ => false
+
+theorem LitSet.Of.known_eq {m : LitSet} {S : List Lit} (h : m.Of S) :
+    m.known = Coverage.known S := by
+  have hm : ∀ x w, m.has (x, w) = S.contains (x, w) := fun x w => by
+    rw [Bool.eq_iff_iff, h, List.contains_iff_mem]
+  funext x w
+  fun_induction Coverage.known S x w <;> unfold LitSet.known <;> simp_all
+
+/-- `m` with the literals of `ls`, and those that it did not have, before those of `N`. -/
+def LitSet.addNew : List Lit → LitSet → List Lit → LitSet × List Lit
+  | [], m, N => (m, N)
+  | l :: ls, m, N => if m.has l then addNew ls m N else addNew ls (m.add l) (l :: N)
+
+theorem LitSet.addNew_spec : ∀ (ls : List Lit) (m : LitSet) (N : List Lit),
+    (∀ l, (addNew ls m N).1.has l = true ↔ m.has l = true ∨ l ∈ ls) ∧
+      (∀ l, l ∈ (addNew ls m N).2 ↔ l ∈ N ∨ (l ∈ ls ∧ m.has l = false))
+  | [], m, N => by simp [addNew]
+  | a :: ls, m, N => by
+    unfold addNew
+    split
+    · next ha =>
+      obtain ⟨h1, h2⟩ := addNew_spec ls m N
+      refine ⟨fun l => ?_, fun l => ?_⟩
+      · rw [h1, List.mem_cons]
+        constructor
+        · rintro (h | h) <;> simp [h]
+        · rintro (h | rfl | h) <;> simp [*]
+      · rw [h2, List.mem_cons]
+        constructor
+        · rintro (h | ⟨h, h'⟩) <;> simp [*]
+        · rintro (h | ⟨rfl | h, h'⟩)
+          · simp [h]
+          · rw [ha] at h'; cases h'
+          · simp [*]
+    · next ha =>
+      obtain ⟨h1, h2⟩ := addNew_spec ls (m.add a) (a :: N)
+      have hf : ∀ l, (m.add a).has l = false ↔ l ≠ a ∧ m.has l = false := fun l => by
+        rw [Bool.eq_false_iff, ne_eq, LitSet.has_add, not_or, Bool.eq_false_iff]
+      refine ⟨fun l => ?_, fun l => ?_⟩
+      · rw [h1, LitSet.has_add, List.mem_cons]
+        tauto
+      · rw [h2, hf, List.mem_cons, List.mem_cons]
+        have ha' : m.has a = false := by simpa using ha
+        constructor
+        · rintro ((rfl | h) | ⟨h, -, h'⟩) <;> simp [*]
+        · rintro (h | ⟨rfl | h, h'⟩)
+          · simp [h]
+          · simp
+          · by_cases hl : l = a <;> simp [*]
+
+/-- `usat`, where `m` has the literals of `T`, in tables. -/
+def usatM (C : List SmtTerm) : Nat → LitSet → List Lit → LitSet × List Lit
+  | 0, m, T => (m, T)
+  | n + 1, m, T =>
+    let (m', N) := LitSet.addNew
+      (C.flatMap (ugiveBy m.known · true) ++ T.flatMap fun l => ugiveBy m.known l.1 l.2) m []
+    if N.isEmpty then (m, T) else usatM C n m' (N ++ T)
+
+theorem usatM_spec (C : List SmtTerm) : ∀ (n : Nat) {m : LitSet} {T S : List Lit},
+    m.Of S → (∀ l, l ∈ T ↔ l ∈ S) →
+      (usatM C n m T).1.Of (usat C n S) ∧ ∀ l, l ∈ (usatM C n m T).2 ↔ l ∈ usat C n S
+  | 0, _, _, _, hm, hT => ⟨hm, hT⟩
+  | n + 1, m, T, S, hm, hT => by
+    have hs := LitSet.addNew_spec
+      (C.flatMap (ugiveBy m.known · true) ++ T.flatMap fun l => ugiveBy m.known l.1 l.2) m []
+    simp only [usatM, usat]
+    generalize LitSet.addNew _ m [] = r at hs ⊢
+    obtain ⟨m', N⟩ := r
+    obtain ⟨h1, h2⟩ := hs
+    have hg : ∀ l, l ∈ C.flatMap (ugiveBy m.known · true) ++
+        (T.flatMap fun l => ugiveBy m.known l.1 l.2) ↔
+        l ∈ (C.map (·, true) ++ S).flatMap fun l => ugive S l.1 l.2 := by
+      intro l
+      simp only [hm.known_eq, ugiveBy_known, List.flatMap_append, List.flatMap_map, List.mem_append,
+        List.mem_flatMap, hT]
+    have hf : ∀ l, m.has l = false ↔ l ∉ S := fun l => by rw [Bool.eq_false_iff, ne_eq, hm]
+    have hN : ∀ l, l ∈ N ↔ l ∈ uround C S := fun l => by
+      have := h2 l
+      simp only at this
+      rw [this, hg, hf]
+      simp [uround, or_and_right]
+    have he : N.isEmpty = (uround C S).isEmpty := by
+      rw [Bool.eq_iff_iff, List.isEmpty_iff, List.isEmpty_iff, List.eq_nil_iff_forall_not_mem,
+        List.eq_nil_iff_forall_not_mem]
+      simp only [hN]
+    simp only [he]
+    split
+    · exact ⟨hm, hT⟩
+    · refine usatM_spec C n (fun l => ?_) (fun l => ?_)
+      · have := h1 l
+        simp only at this
+        rw [this, hm, hg, List.mem_append]
+        by_cases hl : l ∈ S <;> simp [hl, uround]
+      · rw [List.mem_append, List.mem_append, hN, hT, or_comm]
+
+/-- `unitFact`, with the literals in tables. -/
+def unitFactM (C : List SmtTerm) : SmtTerm → Bool
+  | .imp b φ => decide (__smtx_typeof b = .Bool) && decide (__smtx_typeof φ = .Bool) &&
+      (let S := [(b, true), (φ, false)]
+       let (m, T) := usatM C (ulits C S).length ((LitSet.add {} (b, true)).add (φ, false)) S
+       T.any fun l => m.known l.1 (!l.2))
+  | _ => false
+
+@[csimp] theorem unitFact_eq_M : @unitFact = @unitFactM := by
+  funext C t
+  cases t with
+  | imp b φ =>
+    simp only [unitFact, unitFactM, propagate]
+    congr 1
+    obtain ⟨h1, h2⟩ := usatM_spec C (ulits C [(b, true), (φ, false)]).length
+      (m := (LitSet.add {} (b, true)).add (φ, false)) (T := [(b, true), (φ, false)])
+      (S := [(b, true), (φ, false)]) (fun l => by
+        rw [LitSet.has_add, LitSet.has_add, List.mem_cons, List.mem_singleton]
+        have : LitSet.has {} l = false := by
+          obtain ⟨t, v⟩ := l
+          cases v <;> simp [LitSet.has, LitSet.side]
+        simp [this, or_comm]) (fun _ => .rfl)
+    rw [Bool.eq_iff_iff]
+    simp only [clash, List.any_eq_true, h1.known_eq, h2]
+  | _ => rfl
 
 end Inox.Rules.Coverage

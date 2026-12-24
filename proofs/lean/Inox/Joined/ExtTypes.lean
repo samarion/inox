@@ -27,8 +27,8 @@ functions, curried ones included, whose parameters are of the types of `shTy`: t
 type parameters, tuples, sets of elements and maps of keys that the semantics compares as values,
 and datatypes without invariants, custom equalities nor refined fields, whose fields are of such
 types. Where functions are partial, or the classes go by results, the parameters may also be functions
-between such types, of any order, and tuples of these (`knTy`), and, where the classes go by results,
-datatypes that hold such functions (`knR`).
+between such types, of any order, tuples of these, and datatypes and maps that hold such functions
+(`knR`).
 -/
 
 namespace Inox.Joined
@@ -50,24 +50,22 @@ theorem partFns_program (R : InputRead) : partFns R.program = !R.total := by
 
 /-- Types that the semantics gives exactly the values of type-checked closures, given whether
 functions are partial (`part`), whether the classes go by results (`on`), the constructors `cs` and
-the sorts `ss`: of `shTy`, where functions are partial, of `knTy`, and, where the classes go by
-results, of `knR`. -/
+the sorts `ss`: of `shTy`, and, where functions are partial or the classes go by results, of
+`knR`. -/
 def toldTy (part on : Bool) (cs : List Constructor) (ss : List ADTSort) (T : Ty) : Bool :=
   shTy ss (shSorts cs ss) true (fun _ => true) T ||
-    part && knTy ss (shSorts cs ss) (tcvSorts cs ss) T || on && knR cs ss T
+    (part || on) && knR cs ss T
 
 theorem toldTy_cases {part on : Bool} {cs : List Constructor} {ss : List ADTSort} {T : Ty}
     (h : toldTy part on cs ss T = true) : shTy ss (shSorts cs ss) true (fun _ => true) T = true ∨
-      part = true ∧ knTy ss (shSorts cs ss) (tcvSorts cs ss) T = true ∨
-        on = true ∧ knR cs ss T = true := by
-  simpa only [toldTy, Bool.or_eq_true, Bool.and_eq_true, or_assoc] using h
+      (part = true ∨ on = true) ∧ knR cs ss T = true := by
+  simpa only [toldTy, Bool.or_eq_true, Bool.and_eq_true] using h
 
 /-- The types of `toldTy` have no refinements. -/
 theorem toldTy_erase {part on : Bool} {P : Program} {T : Ty}
     (h : toldTy part on (pCs P) (pSs P) T = true) : erase T = T := by
-  rcases toldTy_cases h with h | ⟨-, h⟩ | ⟨-, h⟩
+  rcases toldTy_cases h with h | ⟨-, h⟩
   · exact sh_erase h
-  · exact knTy_erase T h
   · exact knR_erase T h
 
 mutual

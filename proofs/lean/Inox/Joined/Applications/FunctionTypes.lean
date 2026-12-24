@@ -188,7 +188,12 @@ theorem capInj_link {R : InputRead} {L : Link} {Ps P : Program} (hC : Ctors Ps P
   refine ⟨hC.ctorInj, fun c s tps ks hc hs => ?_, hC.targs⟩
   have e : (L.sig R).injSorts = (L.injList R).contains := rfl
   rw [e] at hs ⊢
-  exact kinds_all hc hs (keptList_spec (chk := eqKind) hs).2
+  unfold Link.injList at hs ⊢
+  split at hs
+  · cases hs
+  · next hq =>
+    rw [ite_eq_right hq]
+    exact kinds_all hc hs (keptList_spec (chk := eqKind) hs).2
 
 /-- The decoded values of the variables that a lambda of the link captures, with the values of
 the variables: values of one class, as one value of the query, or one code, stands for both. -/
@@ -284,7 +289,7 @@ theorem lf_graph {O : Oracle} {R : InputRead} {L : Link} {C : Codes} {c h : Id}
       .Ok (.IntV (cd (L.dTy R h) (letsFn O R.program ((L.ld.lookup c).getD []) ps b
         (zipB (((L.la.lookup c).getD []).map Prod.fst)
           (decArgs (L.decs O cd R c ((L.la.lookup c).getD [])) ws))))) := by
-  unfold appGraph
+  simp only [appGraph]
   rw [hT, List.find?_eq_none.mpr fun q hq he => hυ q hq (by simpa using he)]
   simp only [mergeGraph]
   have h1 : L.mg.any (·.h == c) = false :=

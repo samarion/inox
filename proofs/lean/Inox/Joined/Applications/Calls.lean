@@ -1098,8 +1098,8 @@ noncomputable def nfGraph (cd : Ty → Value → Int) (O : Oracle) (R : InputRea
 /-- The graph of the functions that applications of function values call, and of the functions
 of no parameters that give the codes of the interpretations of uninterpreted functions. -/
 noncomputable def appGraph (cd : Ty → Value → Int) (O : Oracle) (R : InputRead) (L : Link) (C : Codes)
-    (D : List Data) : Graph := fun g =>
-  match L.appTy R g with
+    (D : List Data) : Graph where
+  call g := match L.appTy R g with
   | some (.FunctionType Ts U) => some (wrapF (fnRes L.fg U)
       (appFun cd O R (L.sig R).cmap C (linkCT O cd R L) L.τ L.τs L.μ (L.ds R) L.fg (L.cg R) (L.argTyped R) (L.argsW cd O R C Ts) Ts U))
   | _ => match L.υ.find? (·.2 == g) with
@@ -1108,6 +1108,12 @@ noncomputable def appGraph (cd : Ty → Value → Int) (O : Oracle) (R : InputRe
         (interpAt R (L.fn f) ((L.θs.lookup f).getD []))))
     | none => (((mergeGraph O cd R L g).or (typingGraph cd O R L C D g)).or (gfGraph O R L g)).or
         (nfGraph cd O R L C g)
+
+instance {O : Oracle} {R : InputRead} {L : Link} {C : Codes} {D : List Data} :
+    (appGraph cd O R L C D).Unfolds := ⟨fun _ => rfl⟩
+
+instance {O : Oracle} {R : InputRead} {L : Link} {C : Codes} {D : List Data} :
+    (appGraph cd O R L C D).Reads := ⟨fun _ => rfl⟩
 
 /-- The graph of the applications whose results no graph applies. -/
 theorem appGraph_app {O : Oracle} {R : InputRead} {L : Link} {C : Codes} {D : List Data} {g : Id}

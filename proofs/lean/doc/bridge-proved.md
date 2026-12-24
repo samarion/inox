@@ -284,6 +284,22 @@ fuel monotonicity, and the same for the values with these translations, by
 `call_congr`). `callsOk_star` shows that it satisfies `CallsOk` at every fuel.
 `goodOn_star` then shows that it satisfies the defining equations (the equation
 of `s` relates the spine of its constant to `tr D S s.params body`, `EqFor`) on
+the arguments where the calls give values (`okCall`), and so:
+
+```lean
+theorem no_star_model (sound : LogosSound) (hO : O.Sound) (hty : LogosTyping)
+    (hS : SigOk D S) (hP : ProgTy G D S P) (hdis : Discrete D S)
+    (hAccept : accept certificate = .ok checked)
+    (hr : termSteps checked tups = .ok r)
+    (hcheck : r.check = true) (hkeeps : r.keeps = true)
+    (hE : ∀ e ∈ r.equations, ∃ s ∈ S, EqFor G O P D S s e)
+    (hfacts : FactsHoldBy (GoodOn (okCall G O P D S) r.equations)
+      (GuardedUnfold (okCall G O P D S) r.equations)
+      (extend r.base r.fresh) r.facts)
+    (cd : Codes) (hM0 : model_wf M0) (hN : model_wf N)
+    (hu : N.usortDom = M0.usortDom) :
+    ¬ Satisfies (Model.star (defs D S) (interpOf G O P D S) M0 cd N) r.base
+```
 the arguments where the calls give values (`okCall`), and so no such model satisfies the base
 clauses of an accepted certificate (`no_star_model`).
 
@@ -324,6 +340,28 @@ values `vs`, and the intended model over it satisfies each base clause that is
 the translation of an expression of the query that the solution makes true
 (`satisfies_star`, by `ev` and `varsOk_star`).
 
+```lean
+def Solution (G : Graph) (O : Oracle) (P : Program) (D : List Data)
+    (Γ : List (Id × Ty)) (qs : List Expr) (vs : List Value) : Prop :=
+  List.Forall₂ (HasV D) vs (Γ.map Prod.snd) ∧
+    ∃ bs, bind_all (Γ.map Prod.fst) vs = .Ok bs ∧
+      ∀ q ∈ qs, ∃ n, ftruth G O P n (Env.Env [] bs) q = .Ok true
+
+theorem no_solution (sound : LogosSound) (hO : O.Sound) (hty : LogosTyping)
+    (hS : SigOk D S) (hP : ProgTy G D S P) (htot : Total G O P D S)
+    (hAccept : accept certificate = .ok checked)
+    (hr : termSteps checked tups = .ok r)
+    (hcheck : r.check = true) (hkeeps : r.keeps = true)
+    (hE : ∀ e ∈ r.equations, ∃ s ∈ S, EqFor G O P D S s e)
+    (hΓ : VarsFresh D S Γ) (hbase : BaseFor D S Γ qs r.base)
+    (hqs : ∀ q ∈ qs, ∃ q', QTy D S Γ q q')
+    (hfacts : FactsHoldExcept (Good r.equations) r.covered
+      (extend r.base r.fresh) r.facts) :
+    ∀ vs, ¬ Solution G O P D Γ qs vs
+```
+
+A solution makes each expression of the query hold (`ftruth`); an expression of
+`QTy`, a Boolean, holds where it evaluates to `true` (`feval_of_truth_q`).
 A `Solution` of the query gives values of their types to its free variables, such that each
 expression of the query evaluates to true at some fuel. `no_solution` concludes that there is
 none.
@@ -417,7 +455,8 @@ given the value `false`, and it follows if a node then gets both values,
 maybe under each value of some atoms (`STree`, `closes`), or if the values
 make it true by the check of the facts that need no clause (`verifyD`). An
 atom is any other Boolean term: one that is decided on its own has its
-value (`decided`), the testers of two constructors of a term are not both
+value (`decided`), such as a comparison of two terms whose parts cancel out, `x + 1 <= x`
+(`cmpL` of [`Inox/LinArith.lean`](../Inox/LinArith.lean)), the testers of two constructors of a term are not both
 true and a comparison has the other value than its negation (`linkVal`),
 and an atom with an `ite` is the atom of the branch that the condition
 selects (`NKind.case`). The table and the splits are computed by functions
@@ -520,6 +559,11 @@ the typings of the query show to be the lowerings of values of a type of the
 input lowered to that type, where the clause has the conditions that they may
 not be as literals (`linkAlts`, `linkAlts_hold`): the fields of a datatype of
 Logos are refined as those of the input are (`linkTyped_link`).
+The reals of Inox are the rational numbers, so a quantifier over them has instances only at terms with
+rational values: `ratB`
+([`Inox/Certify/RealConsts.lean`](../Inox/Certify/RealConsts.lean)) accepts those of arithmetic over
+literals, the variables of the query, the elements of the `Outside` steps, whose values the model
+of the steps takes from `outsideValue` (`Step.Only`), and the constants defined as such terms.
 A quantifier skips the instances whose evaluation gets stuck, which that of a
 body without calls never does (`safeB`). For the others, the clause has the
 conditions under which the body may have no value (`valC`), given the calls that
@@ -533,6 +577,40 @@ values come from the typings of its terms (`typedAppsX` in
 [`Inox/Joined/AppResults.lean`](../Inox/Joined/AppResults.lean)): from the types of the variables,
 the lambdas and the calls of typing symbols of the query, through the fields of values and the
 applications of function values, for every type.
+The facts that the check doesn't cover are a hypothesis: that they hold, given the facts before
+them, in every model that agrees with the evaluation of a solution and in
+which the fresh symbols are only what they define (`TrustedFacts`), which
+holds where the check covers every fact (`trustedFacts_of_all`).
+
+Nothing is assumed of the calls of the program, and `r.keeps` is not needed.
+The checks hold of the two certificates above, and of the certificate of a
+function that doesn't terminate on negative integers, with a query that only
+calls it on 0 and 1, which `Total` leaves out. Like `sourceCheck`,
+`reachedCheckU` is defined over the semantics, so `inox-check` doesn't run it.
+
+**The verdict on a certificate.** `Inox.Certify.certify`
+([`Inox/Certify/Check.lean`](../Inox/Certify/Check.lean)) makes every choice of the readings of the
+script and of the input, of the link and of the theorem, and `Inox.Certify.certify_sound`
+([`Inox/Certify/Sound.lean`](../Inox/Certify/Sound.lean)) says that where it holds, the input that
+`readInput` reads has no solution, given the soundness of Logos and an oracle of the semantics only,
+and, for an input that has quotients (sorts with an equality of their own), what the solver assumes
+of these (`InputRead.QuotientsAssumed`, below), of function values that give results of one class at
+arguments of one class (`InputRead.CongruentValues`, which all are where the input has no quotients).
+`certify_sound_intended` says it for the oracle of the semantics, `Oracle.intended`, and
+`certify_sound_closed` ([`Inox/Closed.lean`](../Inox/Closed.lean)) without the hypotheses on Logos.
+`certify_sound_sem`, `certify_sound_intended_sem` and `certify_sound_closed_sem` conclude about
+`DecidedSolution`. Inputs that assume a proposition (`PropAssume`) are covered like the others, as
+the truth of the proofs guards `PropAssume` as the semantics does.
+
+An input with quotients has an arm of its own, `quotientWhy` (`no_input_solution_quotients`, in
+[`Inox/Certify/QuotCheck.lean`](../Inox/Certify/QuotCheck.lean)). The solver gives each value of a
+quotient a representation, so the query has a function that gives the class of one, and the link
+relates the constructions of the input to its calls ([Quotients](lowering.md#quotients)). Its
+hypothesis, `QuotientAssumption` ([`Inox/Quotient/Contract.lean`](../Inox/Quotient/Contract.lean)),
+says that the equivalences are equivalences and that the functions and the constraints can't tell
+the members of a class apart. It is about the input with the reads of representations by functions that
+do only that (`InputRead.readForm`). Inputs without quotients satisfy `QuotientsAssumed` as it is
+(`quotientsAssumed_of_none`).
 
 ## Assumptions, divisions and errors
 

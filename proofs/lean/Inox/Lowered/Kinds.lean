@@ -119,7 +119,7 @@ where
     · cases h
     · cases h
 
-theorem fapply_closure {Am : Asm} {Q : Program} {fuel : Int} {w : Value} {vs : List Value} {v : Value}
+theorem fapply_closure [G.Unfolds] {Am : Asm} {Q : Program} {fuel : Int} {w : Value} {vs : List Value} {v : Value}
     (h : fapplyA Am G O Q fuel w vs = .Ok v) :
     0 < fuel ∧ ∃ ps b e, w = .ClosureV ps b e := by
   cases w with
@@ -127,11 +127,11 @@ theorem fapply_closure {Am : Asm} {Q : Program} {fuel : Int} {w : Value} {vs : L
     cases e with
     | Env tys vars =>
     refine ⟨?_, ps, b, _, rfl⟩
-    rw [fapplyA] at h
+    rw [fapplyA_closure] at h
     split at h
     · cases h
     · omega
-  | _ => simp [fapplyA] at h
+  | _ => simp [fapplyA, Graph.Unfolds.app] at h
 
 theorem zip_lookup_eval {Am : Asm} {Q : Program} {fuel : Int} {env : Env} :
     ∀ (ps : List Id) (es : List Expr) {vs : List Value} {bs : List Binding},
@@ -1136,6 +1136,9 @@ structure LSig where
   /-- the functions of the input that read the representative of the class of a value of an instance
   of a quotient, with the field that reads it in the lowered program and its kind -/
   reads : Id → Id → Option (Id × LK) := fun _ _ => none
+  /-- the fields of quotients whose selections of a value of an instance of a quotient read its
+  representative, with the field that reads it in the lowered program and its kind -/
+  selReads : Id → Id → Option (Id × LK) := fun _ _ => none
   /-- the kinds of the arguments and of the result of each function that applications of
   function values are lowered to, whose first argument is the code of the function value -/
   apps : Id → Option (List LK × LK) := fun _ => none
@@ -1148,6 +1151,9 @@ structure LSig where
   /-- the type parameters of each function of the input that the lowering inlines at an
   instance -/
   inlT : Id → Option (List Id) := fun _ => none
+  /-- the lambdas of the input whose applications the lowering may replace by their bodies: none that
+  the graph of the input answers (`LSig.Applies`) -/
+  betas : Expr → Bool := fun _ => true
   /-- the constructor and the datatype that wrap the integers of each type parameter -/
   wraps : Id → Option (Id × Id) := fun _ => none
   /-- the types of the type parameters in scope: those of the instance of the function whose
@@ -1237,6 +1243,9 @@ structure LSig where
   of the refinements that the checks read are held with them, so that they have the same values
   in the semantics and in the evaluator of the proofs (`Inox.Joined.RefsHeld`) -/
   held : List Id := []
+  /-- the fields that held expressions may select: none of the representations of quotients
+  (`Inox.Joined.nonRep`) -/
+  heldSel : Id → Bool := fun _ => true
   /-- whether the input has quotients, whose representations a graph reads, so that a predicate has
   the same value on the graph as in the semantics only where it is held -/
   hasQuots : Bool := false
@@ -1371,6 +1380,52 @@ def absTys (as : List Id) : List (Id × Ty) := as.map fun a => (a, .TypeParamete
 /-- `S` where the types of the type parameters in scope are `Θ`. -/
 def LSig.at (S : LSig) (Θ : List (Id × Ty)) : LSig := { S with tenv := Θ }
 
+/-- The application of a closure evaluates its body, where the graph doesn't answer it. -/
+theorem fapplyA_unfold {A : Asm} {G : Graph} {O : Oracle}
+    {P : Program} {n : Int} {ps : List Param} {b : Expr} {tys : List TypeBinding}
+    {vars : List Binding} {vs : List Value} (h : G.app (.ClosureV ps b (.Env tys vars)) = none) :
+    fapplyA A G O P n (.ClosureV ps b (.Env tys vars)) vs =
+      if _h : n ≤ 0 then .OutOfFuel else
+        match bind_all (param_ids ps) vs with
+        | .Ok bs => fevalA A G O P (n - 1) (.Env tys (append_env bs vars)) b
+        | .Stuck => .Stuck
+        | .OutOfFuel => .OutOfFuel := by
+  unfold fapplyA
+  split
+  · next h' => rw [h] at h'; cases h'
+  · rfl
+
+/-- The graph `Gs` of the input answers the applications of closures only, and of none of the lambdas
+whose applications the lowering may replace by their bodies. -/
+class LSig.Applies (S : LSig) (Gs : Graph) : Prop where
+  clo : ∀ v, Gs.app v ≠ none → ∃ ps b e, v = .ClosureV ps b e
+  beta : ∀ ps b e, S.betas (.Lambda ps b) = true → Gs.app (.ClosureV ps b e) = none
+
+instance {S : LSig} {Gs : Graph} [h : Gs.Unfolds] : S.Applies Gs :=
+  ⟨fun v hv => absurd (h.app v) hv, fun _ _ _ _ => h.app _⟩
+
+/-- An application that has a value has fuel, and is of a closure. -/
+theorem fapply_applies (S : LSig) {Gs : Graph} [hS : S.Applies Gs] {O : Oracle} {Am : Asm}
+    {Q : Program} {fuel : Int} {w : Value} {vs : List Value} {v : Value}
+    (h : fapplyA Am Gs O Q fuel w vs = .Ok v) :
+    0 < fuel ∧ ∃ ps b e, w = .ClosureV ps b e := by
+  cases ha : Gs.app w with
+  | some g =>
+    refine ⟨?_, hS.clo w (by simp [ha])⟩
+    unfold fapplyA at h
+    simp only [ha] at h
+    split at h
+    · cases h
+    · omega
+  | none =>
+    unfold fapplyA at h
+    simp only [ha] at h
+    split at h
+    · split at h
+      · cases h
+      · exact ⟨by omega, _, _, _, rfl⟩
+    · cases h
+
 theorem LSig.at_at (S : LSig) (Θ Θ' : List (Id × Ty)) : (S.at Θ).at Θ' = S.at Θ' := rfl
 
 /-- `S` in the body of a function of the type parameters `tparams`: where these have the types of
@@ -1394,6 +1449,19 @@ def LSig.base (S : LSig) : LSig :=
     funs := S.rfuns, urefs := [], tenv := [], abs := [], merges := fun _ _ => false, consts := fun _ => false,
     fps := fun _ => none, mergeOf := fun _ _ => none, constOf := fun _ _ => none,
     fpOf := fun _ => none }
+
+instance {S : LSig} {Gs : Graph} [h : S.Applies Gs] : S.base.Applies Gs := ⟨h.clo, h.beta⟩
+
+/-- The graph `Gs` of the input answers the selections of the fields of quotients only, which the
+lowering lowers as reads. -/
+class LSig.Selects (S : LSig) (Gs : Graph) : Prop where
+  none : ∀ f, S.quotf f = false → Gs.sel f = none
+
+instance {S : LSig} {Gs : Graph} [h : Gs.Reads] : S.Selects Gs := ⟨fun f _ => h.sel f⟩
+
+instance {S : LSig} {Gs : Graph} [h : S.Selects Gs] : S.base.Selects Gs := ⟨h.none⟩
+
+instance {S : LSig} {Θ : List (Id × Ty)} {Gs : Graph} [h : S.Selects Gs] : (S.at Θ).Selects Gs := ⟨h.none⟩
 
 /-- The calls of the typing symbols `ts` of the parameters at the lowered arguments `es`. -/
 def guardCalls (ts : List (Option Id)) (es : List Expr) : List Expr :=
@@ -3109,6 +3177,21 @@ def pick : List Param → List Expr → Id → Option Expr
   | .Param f _ :: fs, a :: as, sel => if f = sel then some a else pick fs as sel
   | _, _, _ => none
 
+/-- The fields `fields` select no field of a quotient, which the input's graph may answer. -/
+def LSig.plainFields (S : LSig) (fields : List Param) : Bool :=
+  fields.all fun | .Param f _ => !S.quotf f
+
+theorem LSig.plainFields_pick {S : LSig} : ∀ {fields : List Param} {args : List Expr} {f : Id}
+    {a : Expr}, S.plainFields fields = true → pick fields args f = some a → S.quotf f = false
+  | .Param g _ :: fs, b :: bs, f, a, h, hp => by
+    simp only [LSig.plainFields, List.all_cons, Bool.and_eq_true, Bool.not_eq_true'] at h
+    simp only [pick] at hp
+    split at hp
+    · next he => subst he; exact h.1
+    · exact LSig.plainFields_pick (fields := fs) (args := bs) (by simpa [LSig.plainFields] using h.2) hp
+  | [], _, _, _, _, hp => by simp [pick] at hp
+  | .Param _ _ :: _, [], _, _, _, hp => by simp [pick] at hp
+
 /-- A comparison, whose value is a Boolean wherever it has one. -/
 def cmpShaped : Expr → Bool
   | .GreaterEquals _ _ | .GreaterThan _ _ | .LessEquals _ _ | .LessThan _ _ => true
@@ -3730,7 +3813,10 @@ def findVar (x : Id) : Nat → Expr → Expr → Option Expr
     | .FunctionInvocation _ _ es, .FunctionInvocation _ _ es' => all es es'
     | .Application f es, .FunctionInvocation _ _ es' | .Application f es, .UninterpretedCall _ _ es' =>
       all (f :: es) es'
-    | .UninterpretedCall _ _ es, .FunctionInvocation _ _ es' => all es es'
+    | .UninterpretedCall _ _ es, .FunctionInvocation _ _ es' =>
+      if es'.length = es.length + 1 then all es es'.tail else all es es'
+    | .UninterpretedCall _ _ es, .UninterpretedCall _ _ es' => all es es'
+    | .Application f es, .Application f' es' => all (f :: es) (f' :: es')
     | .ADT _ _ es, .ADT _ _ es' => all es es'
     | .IsConstructor a _, .IsConstructor a' _ => findVar x n a a'
     | .ADTSelector a _, .ADTSelector a' _ => findVar x n a a'
@@ -3880,13 +3966,19 @@ def kindOf (S : LSig) (Γ : Id → Option (Expr × LK)) : Expr → Option LK
   | .FPLiteral e s _ => some (.fp e s)
   | .RoundNearestTiesToEven | .RoundNearestTiesToAway | .RoundTowardPositive
   | .RoundTowardNegative | .RoundTowardZero => some .rm
-  | .FunctionInvocation f tps _ => (S.funAt f tps).map (·.2.2)
+  | .FunctionInvocation f tps es => match S.funAt f tps, es with
+    | some (_, _, k), _ => some k
+    -- a call of a function that reads the representation of a quotient
+    | none, [a] => match kindOf S Γ a with
+      | some (.data i) => (S.reads f i).map (·.2)
+      | _ => none
+    | none, _ => none
   | .Application f _ => match kindOf S Γ f with
     | some (.code g) | some (.fn g _) => (S.apps g).map (·.2)
     | _ => none
   | .ADT c tps _ => (S.kindsAt c tps).map fun p => .data p.1
   | .ADTSelector a f => match kindOf S Γ a with
-    | some (.data i) => S.fieldKinds i f
+    | some (.data i) => ((S.selReads f i).map (·.2)).orElse fun _ => S.fieldKinds i f
     | _ => (S.insts f).head?.bind (S.fieldKinds · f)
   | .Tuple _ => none
   | .TupleSelect a i => match kindOf S Γ a with
@@ -4007,7 +4099,7 @@ def eqLK (E F : Id → Bool) : LK → Bool
   | .data s => F s
   | .mset _ e => clK E F e
   | .mmap _ _ k w => elK E k && clK E F w
-  | .tuple ks => eqLKs E F ks
+  | .tuple ks | .tupd _ ks => eqLKs E F ks
   | _ => false
 /-- `eqLK` of each kind. -/
 def eqLKs (E F : Id → Bool) : List LK → Bool
@@ -4032,7 +4124,7 @@ mutual
 /-- The kinds of `eqLK` whose values the semantics always compares: those without function values. -/
 def eqLKt (E : Id → Bool) : LK → Bool
   | .prim => true
-  | .tuple ks => eqLKts E ks
+  | .tuple ks | .tupd _ ks => eqLKts E ks
   | .int | .bool | .real | .bv _ _ | .str | .char | .unit | .wrap _ | .sbv _ | .fp _ _ | .rm => true
   | .data s => E s
   | .mset _ e => elK E e

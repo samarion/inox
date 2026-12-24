@@ -899,11 +899,26 @@ theorem sorts_of_params : ∀ (xs : List Id) (ss : List Sexp),
   | _ :: _, [] => rfl
   | x :: xs, s :: ss => by simp [sorts_of_params xs ss]
 
-theorem kinds_of_params (c : Ctx) : ∀ (xs : List Id) (ss : List Sexp) (ks : List Encoded.Kind),
-    xs.length = ss.length → ss.mapM (fun s => (kindOfSort c 100 s).toOption) = some ks →
+theorem kindAt_of {col : Bool} {c : Ctx} {s : Sexp} {k : Encoded.Kind}
+    (h : (kindOfSort c 100 s).toOption = some k) : kindAt col c s = some k := by
+  simp [kindAt, h]
+
+theorem mapM_kindAt (col : Bool) (c : Ctx) : ∀ (ss : List Sexp) (ks : List Encoded.Kind),
+    ss.mapM (fun s => (kindOfSort c 100 s).toOption) = some ks → ss.mapM (kindAt col c) = some ks
+  | [], ks, h => h
+  | s :: ss, ks, h => by
+    rcases hk : (kindOfSort c 100 s).toOption with _ | k <;>
+      rcases hks : ss.mapM (fun s => (kindOfSort c 100 s).toOption) with _ | ks' <;>
+      simp [List.mapM_cons, hk, hks] at h
+    subst h
+    simp [List.mapM_cons, kindAt_of hk, mapM_kindAt col c ss ks' hks]
+
+theorem kinds_of_params (col : Bool) (c : Ctx) :
+    ∀ (xs : List Id) (ss : List Sexp) (ks : List Encoded.Kind),
+    xs.length = ss.length → ss.mapM (kindAt col c) = some ks →
     ((xs.zip ss).map fun q => Sexp.expr [.atom q.1, q.2]).mapM
       (fun
-        | .expr [.atom p, sort] => (kindOfSort c 100 sort).toOption.map fun k => (p, k)
+        | .expr [.atom p, sort] => (kindAt col c sort).map fun k => (p, k)
         | _ => none) = some (xs.zip ks) ∧ ks.length = ss.length
   | [], [], ks, _, h => by
     simp at h
@@ -912,11 +927,11 @@ theorem kinds_of_params (c : Ctx) : ∀ (xs : List Id) (ss : List Sexp) (ks : Li
   | [], _ :: _, _, h, _ => by simp at h
   | _ :: _, [], _, h, _ => by simp at h
   | x :: xs, s :: ss, ks, hl, h => by
-    rcases hk : (kindOfSort c 100 s).toOption with _ | k <;>
-      rcases hks : ss.mapM (fun s => (kindOfSort c 100 s).toOption) with _ | ks' <;>
+    rcases hk : kindAt col c s with _ | k <;>
+      rcases hks : ss.mapM (kindAt col c) with _ | ks' <;>
       simp [List.mapM_cons, hk, hks] at h
     subst h
-    have ih := kinds_of_params c xs ss ks' (by simpa using hl) hks
+    have ih := kinds_of_params col c xs ss ks' (by simpa using hl) hks
     refine ⟨?_, by simp only [List.length_cons, ih.2]⟩
     rw [List.zip_cons_cons, List.map_cons, List.mapM_cons, ih.1]
     simp [hk]
@@ -941,12 +956,12 @@ theorem splitFuns_one {kw : String} (hkw : kw ≠ "define-funs-rec") (rest : Lis
   · rfl
 
 /-- The functions of definitions are those of each. -/
-theorem funsOf_eq (t : Table) (ints : Bool) (top : String) (several : Bool) :
-    ∀ (defs : List Sexp),
-      funsOf t ints top defs several = defs.flatMap fun d => funsOf t ints top [d] several
+theorem funsOf_eq (t : Table) (ints : Bool) (top : String) (several collections : Bool) :
+    ∀ (defs : List Sexp), funsOf t ints top defs several collections =
+      defs.flatMap fun d => funsOf t ints top [d] several collections
   | [] => rfl
   | d :: ds => by
-    rw [List.flatMap_cons, ← funsOf_eq t ints top several ds]
+    rw [List.flatMap_cons, ← funsOf_eq t ints top several collections ds]
     simp only [funsOf, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.filterMap_append]
 
 theorem flatMap_self {α : Type} (f : α → List α) :
@@ -961,7 +976,7 @@ the sorts of its parameters and its result as printed, which read back as their 
 holds (`read_tys`, `read_printTy`, `tyOf_print`), and its body as printed, which reads back by the
 round trip of expressions. The kinds of the sorts must exist, or the function is left out. -/
 theorem funsOf_print (N : Names) (t : Table) (ints : Bool) (top : String) (several : Bool)
-    (kw : String) (hkw : kw = "define-fun" ∨ kw = "define-fun-rec") (f : Id) (tps : List String)
+    (collections : Bool) (kw : String) (hkw : kw = "define-fun" ∨ kw = "define-fun-rec") (f : Id) (tps : List String)
     (ps : List Param) (ret : Ty) (body : Expr) (sorts : List Sexp) (rs bs : Sexp)
     (ks : List Encoded.Kind) (k : Encoded.Kind)
     (hps : printTys N (ps.map paramTy) = some sorts) (hr : printTy N ret = some rs)
@@ -971,14 +986,16 @@ theorem funsOf_print (N : Names) (t : Table) (ints : Bool) (top : String) (sever
       some ks)
     (hk : kindOfSort (defCtx t ints top tps ps sorts) 100 rs = .ok k) :
     ∃ d, printDefine N kw f tps ps ret body = some d ∧
-      funsOf t ints top [d] several =
+      funsOf t ints top [d] several collections =
         [⟨f, tps, elemTy t (defElem top tps), ks, k, ps.map paramId, bs,
           defCtx t ints top tps ps sorts, sorts, rs⟩] := by
   obtain ⟨hsorted, hlen⟩ := printSorteds_eq N ps sorts hps
   have hl : (ps.map paramId).length = sorts.length := by simp [hlen]
   have hss := sorts_of_params (ps.map paramId) sorts
-  obtain ⟨hkinds, hklen⟩ := kinds_of_params (defCtx t ints top tps ps sorts) (ps.map paramId)
-    sorts ks hl hks
+  obtain ⟨hkinds, hklen⟩ := kinds_of_params collections (defCtx t ints top tps ps sorts)
+    (ps.map paramId) sorts ks hl (mapM_kindAt collections _ sorts ks hks)
+  have hk : kindAt collections (defCtx t ints top tps ps sorts) rs = some k :=
+    kindAt_of (by simp [hk, Except.toOption])
   have hz := zip_snd (ps.map paramId) ks (by rw [hklen, hl])
   have hsorts : (((ps.map paramId).zip sorts).map fun q => Sexp.expr [.atom q.1, q.2]).map
       (fun | .expr [_, sort] => sort | p => p) = sorts := by
@@ -1004,14 +1021,14 @@ theorem funsOf_print (N : Names) (t : Table) (ints : Bool) (top : String) (sever
       List.filterMap_cons, List.filterMap_nil, hdef, ite_true]
     simp only [defCtx, defElem] at hkinds hk ⊢
     erw [hss, hkinds, hk, hsorts]
-    simp [Except.toOption, hn, hz.1, hz.2]
+    simp [hn, hz.1, hz.2]
   | [a], _, _, hk, hkinds =>
     refine ⟨_, by simp [printDefine, hsorted, hr, hb]; rfl, ?_⟩
     simp only [funsOf, List.flatMap_cons, List.flatMap_nil, List.append_nil, splitFuns_one hne,
       List.filterMap_cons, List.filterMap_nil, hdef, ite_true]
     simp only [defCtx, defElem] at hkinds hk ⊢
     erw [hss, hkinds, hk, hsorts]
-    simp [Except.toOption, hn, hz.1, hz.2]
+    simp [hn, hz.1, hz.2]
   | a :: a' :: as, htps, _, hk, hkinds =>
     have hsev : several = true := by
       rcases htps with h | h
@@ -1023,7 +1040,7 @@ theorem funsOf_print (N : Names) (t : Table) (ints : Bool) (top : String) (sever
     simp only [defCtx, defElem] at hkinds hk ⊢
     simp only [List.filterMap_map, Function.comp_def, Prod.eta, List.filterMap_some]
     erw [hkinds, hk, hsorts]
-    simp [Except.toOption, hn, hz.1, hz.2]
+    simp [hn, hz.1, hz.2]
 
 /-! ## The definitions of mutually recursive functions -/
 
@@ -1155,14 +1172,16 @@ theorem splitFuns_print (N : Names) (fs : List (Id × List String × List Param 
 of their definitions one by one: each as `funsOf_print` reads it, where the symbol of each
 function without type parameters isn't `par`. -/
 theorem funsOf_printDefineFuns (N : Names) (t : Table) (ints : Bool) (top : String)
-    (several : Bool) (fs : List (Id × List String × List Param × Ty × Expr)) (d : Sexp)
-    (R : Id × List String × List Param × Ty × Expr → Fun)
+    (several collections : Bool) (fs : List (Id × List String × List Param × Ty × Expr))
+    (d : Sexp) (R : Id × List String × List Param × Ty × Expr → Fun)
     (hpar : ∀ f ∈ fs, f.2.1 = [] → N.fn f.1 ≠ "par")
-    (hf : ∀ f ∈ fs, ∀ x, printRec N f = some x → funsOf t ints top [x] several = [R f])
+    (hf : ∀ f ∈ fs, ∀ x, printRec N f = some x →
+      funsOf t ints top [x] several collections = [R f])
     (hp : printDefineFuns N fs = some d) :
-    funsOf t ints top [d] several = fs.map R := by
+    funsOf t ints top [d] several collections = fs.map R := by
   obtain ⟨ds, hds, hsplit⟩ := splitFuns_print N fs d hpar hp
-  have h1 : funsOf t ints top [d] several = funsOf t ints top ds several := by
+  have h1 : funsOf t ints top [d] several collections =
+      funsOf t ints top ds several collections := by
     have hone : ∀ x ∈ ds, splitFuns x = [x] := by
       intro x hx
       obtain ⟨f, -, hfx⟩ := mem_of_mapM _ _ _ hds x hx

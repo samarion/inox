@@ -1,7 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
-public import Inox.Joined.Applications
 public import Inox.Joined.DiffCheck
 public import Inox.Joined.DeepTypes
 public import Inox.Joined.DeepGuard
@@ -10,6 +9,7 @@ public import Inox.Joined.NamedLams
 public import Inox.Joined.PartsInput
 public import Inox.Joined.FnFields
 public import Inox.Joined.HasTypeTcv
+public import Inox.Joined.LinkModel
 import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
