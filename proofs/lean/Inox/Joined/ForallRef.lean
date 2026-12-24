@@ -323,6 +323,8 @@ theorem refTruthSound_of [G.Reads] [S.Applies Gs] [S.Selects Gs] [G.Unfolds] (hO
   split at hq
   · next hS0 =>
     obtain ⟨hS0, hqt⟩ := (Bool.and_eq_true _ _).mp hS0
+    obtain ⟨hS0, hSL⟩ := Bool.and_eq_true_iff.mp hS0
+    replace hSL := (Bool.not_eq_true' _).mp hSL
     replace hS0 := tyOk0_base hO hS0
     split at hq
     · next b0 rs hrs =>
@@ -401,7 +403,7 @@ theorem refTruthSound_of [G.Reads] [S.Applies Gs] [S.Selects Gs] [G.Unfolds] (hO
                 (.Env tys' (.Binding x' w :: vars')) CT :=
               envOk_forall hΓ (kept_has hw0) (primK_sub b0)
             obtain ⟨m', hm'⟩ := lowers_stuck0 hO hTW hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef
-              hMerge hBase hPS hpf (hC.part_of_quants hqt hpf) hS0 (lowerBody_lowers hb') hEx (by envty) hms
+              hMerge hBase hPS hpf (hC.part_of_quants hqt hpf) hSL hS0 (lowerBody_lowers hb') hEx (by envty) hms
             refine hns (hC.partialP hpf) ⟨_, rfl⟩ ⟨max N1 m', ?_⟩
             simp [finstanceA, param_ids, bind_all, append_env, fevalA, hg1 _ (le_max_left _ _),
               feval_boolA, (Inox.FMono.feval_mono_all hO (le_max_right _ _) _ _).stuck hm']

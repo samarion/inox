@@ -275,7 +275,7 @@ theorem tcad_captured (hO : O.Sound) (hR : DistinctEv O P) {Ts : List Ty} {U : T
       (.ClosureV (constParams Ts) b (.Env [] [.Binding constVar v])) = true := by
     unfold admissible at ha ⊢; rw [← he]; exact ha
   have ha := (admitted_erase he).trans (hC ha)
-  have := TCVA.clo (hA := ⟨ha⟩) [] gtOk_nil [] [(constVar, U)] hb' hbd hval tyAgree_nil
+  have := TCVA.clo (hA := ⟨.inl ha⟩) [] gtOk_nil [] [(constVar, U)] hb' hbd hval tyAgree_nil
     (.inr (ctxDecl_of_mem fun p hp _ => by simp at hp; subst hp; exact hU))
   rwa [hps, erase_erase] at this
 
@@ -534,7 +534,7 @@ theorem inhabR_constV (hO : O.Sound) (hTW : O.Answered) (hC : O.AdmitsConsts P) 
           Bool.or_true, Bool.and_self]
       · simp [ha]
   have hadm : admitted O P (.FunctionType Ts U) (constV Ts v) = true :=
-    admitted_of_tcv (by simp only [erase]) ht
+    admitted_of_tcv (noOpaque_of_typingWF hTW) (by simp only [erase]) ht
   exact hTW.step fun qa hqa => by
     have h3 := hqa.2 _ _ hf
     have h4 := hqa.2 _ _ (hTW.detC_of_det (constV_terminates (O := O) (P := P) Ts v (.Env [] E)))
@@ -641,7 +641,7 @@ theorem inhabitedR_typed (hO : O.Sound) (hTW : O.Answered) (hC : O.AdmitsConsts 
             · simp only [Oracle.rhsWith]
             · simp [partialFns] at hp
         have hadm : admitted O P (.FunctionType Ts U) (neverV Ts v) = true :=
-          admitted_of_tcv (by simp only [erase]) ht
+          admitted_of_tcv (noOpaque_of_typingWF hTW) (by simp only [erase]) ht
         exact hTW.step fun qa hqa => by
           have h3 := hqa.2 _ _ hf
           have h4 := hqa.2 _ _ h4'

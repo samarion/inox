@@ -5,6 +5,7 @@ public import Inox.Semantics
 public import Inox.MonoAll
 public import Inox.FMono
 public import Inox.Quotient.Eventually
+import all Inox.Semantics
 import all Inox.FEval
 import all Inox.Semantics
 

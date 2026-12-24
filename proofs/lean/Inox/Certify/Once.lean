@@ -108,8 +108,9 @@ def inputSolutionWhyW [_inst : ByResults] (certificate : Logos.Sexp) (acc : Thun
 def solutionWhyWithW (on : Bool) (certificate : Logos.Sexp) (acc : Thunk (Except String (Checked × List Steps))) :
     Option String :=
   let Ts := fullsOf on certificate
-  inputSolutionWhyW (_inst := ⟨on, Ts⟩) certificate acc <|>
-    if Ts.isEmpty then none else inputSolutionWhyW (_inst := ⟨on, []⟩) certificate acc
+  let Ls := loosesOf on certificate
+  inputSolutionWhyW (_inst := ⟨on, Ts, Ls⟩) certificate acc <|>
+    if Ts.isEmpty then none else inputSolutionWhyW (_inst := ⟨on, [], Ls⟩) certificate acc
 
 /-- What Logos accepts of the certificate, with the readings of its script with each of its
 hints. -/

@@ -110,6 +110,8 @@ def substW (lam : Bool) (x : Id) (w : Expr) : Nat → Expr → Option Expr
     | .And es => (es.mapM (substW lam x w n)).map .And
     | .Or es => (es.mapM (substW lam x w n)).map .Or
     | .FunctionInvocation f tps es => (es.mapM (substW lam x w n)).map (.FunctionInvocation f tps)
+    | .UninterpretedCall f tps es =>
+      (es.mapM (substW lam x w n)).map (.UninterpretedCall f tps)
     | .ADT c tps es => (es.mapM (substW lam x w n)).map (.ADT c tps)
     | .Application f es =>
       match substW lam x w n f, es.mapM (substW lam x w n) with

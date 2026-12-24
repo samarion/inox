@@ -577,7 +577,7 @@ omit br in
 include hO hTW in
 theorem has_tcv {Ts : List Ty} {U : Ty} {f : Value} (hf : TCV O P (.FunctionType Ts U) f)
     {xs : List Value} (hx : TCVL O P Ts xs) {a : Value} (ha : Has O P f xs a) : TCV O P U a :=
-  (has_val (br := ⟨false, []⟩) hO hTW ⟨hf, fun h => by cases h⟩ ⟨hx, fun h => by cases h⟩ ha).1
+  (has_val (br := ⟨false, [], []⟩) hO hTW ⟨hf, fun h => by cases h⟩ ⟨hx, fun h => by cases h⟩ ha).1
 
 omit br [KeepsAdmitted O P] in
 theorem relTs_trq {l : Leaf} : ∀ {Ts : List Ty} {xs ys : List Value}, TCVL O P Ts xs → TCVL O P Ts ys →

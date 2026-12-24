@@ -593,8 +593,7 @@ class EvalAdmits (A : Ask) (P : Program) : Prop where
     tcE (pCs P) (pSs P) GT σ ((param_ids ps).zip
       (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) ++ Γ) b = some U →
     CtxBound Γ vs (.Lambda ps b) → CtxVA A P Γ vs → TyAgree σ tys →
-    A (.FunctionType
-      (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) (erase U))
+    CloAsk A (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) (erase U)
       (.ClosureV ps b (.Env tys vs)) →
     LamsAt A P GT σ Γ tys vs ((param_ids ps).zip
       (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) ++ Γ) b
@@ -624,10 +623,10 @@ theorem LamsOk.at {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ Δ : L
     (hag : TyAgree σ tys) (hT : TysInv A P σ tys) (hB : CtxBound Δ vs (.Lambda ps b))
     (hV : CtxVA A P Δ vs) :
     ((∀ T v, A T v) ∨ CtxDecl (pSs P) Δ (.Lambda ps b)) ∧
-      A (.FunctionType (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) (erase U))
+      CloAsk A (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) (erase U)
         (.ClosureV ps b (.Env tys vs)) := by
   rcases hT with hall | hT
-  · exact ⟨.inl hall, hall _ _⟩
+  · exact ⟨.inl hall, .inl (hall _ _)⟩
   · exact h Δ ps b hm U hU tys vs hag hT hB hV
 
 /-- `LamsAt` at a lambda. -/
@@ -639,7 +638,7 @@ theorem LamsAt.at {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ0 Γ Δ
     (hag : TyAgree σ tys) (hB : CtxBound Δ vs (.Lambda ps b))
     (hV : CtxVA A P Δ vs) (hR : RootAt Γ0 vs0 Δ vs (.Lambda ps b)) :
     ((∀ T v, A T v) ∨ CtxDecl (pSs P) Δ (.Lambda ps b)) ∧
-      A (.FunctionType (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) (erase U))
+      CloAsk A (erase_all ((param_types ps).map (esubst fun x => σ.lookup x))) (erase U)
         (.ClosureV ps b (.Env tys vs)) :=
   h Δ ps b hm U hU hag vs hB hV hR
 
@@ -1683,8 +1682,8 @@ any others that agree with determination. -/
 class KeepsAdmitted (O : Oracle) (P : Program) : Prop extends AdmitsCaptured (.admitted O P) O P where
   /-- lists of equivalent values are of distinct elements alike -/
   distinct : DistinctEv O P
-  /-- the oracle admits each closure that type checks -/
-  checked : AskChecked (.admitted O P) O P
+  /-- the oracle admits each closure of a pure body that type checks -/
+  pure : AdmitsPure O P
   admits : EvalAdmits (.admitted O P) P
   /-- equivalent values are admitted alike -/
   ev : AskEv (.admitted O P)
@@ -1726,7 +1725,7 @@ theorem eval_with_tcva [EvalAdmits A P] (hO : O.Sound) (qa : Question → Bool)
 /-- Nothing is asked of the closures that evaluation makes. -/
 theorem lamsOk_none {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)} {e : Expr} :
     LamsOk (.none O) P GT σ Γ e := fun _ _ _ _ _ _ _ _ _ _ _ _ =>
-  ⟨.inl fun _ _ => trivial, trivial⟩
+  ⟨.inl fun _ _ => trivial, .inl trivial⟩
 
 instance : EvalAdmits (.none O) P where
   apply _ _ _ _ _ _ := lamsOk_none.root (.inl fun _ _ => trivial)

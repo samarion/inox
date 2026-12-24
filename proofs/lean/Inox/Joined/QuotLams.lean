@@ -136,7 +136,7 @@ theorem lc_caps (hO : O.Sound) (h : lamsClosed R r L = true) {c : Id} {ps0 : Lis
         (zipB (((L.la.lookup c).getD []).map Prod.fst)
           (decArgs (L.decs O (linkCd O R.program) R c ((L.la.lookup c).getD [])) ws)) ∧
       ∀ p ∈ (L.la.lookup c).getD [], ∃ w, lookup_var vs p.1 = .Ok w ∧
-        (Inox.Encoded.IsPrim w = true ∨
+        (primTup w = true ∨
           ∃ g' Ts U, L.appTy R g' = some (.FunctionType Ts U) ∧ Cd.code g' w) := by
   obtain ⟨⟨hlaO, hnd, -⟩, -, hcp, -⟩ := lamsClosed_lam h hg
   change List.Forall₂ _ ((L.la.lookup c).getD []) ws at hws
@@ -144,7 +144,7 @@ theorem lc_caps (hO : O.Sound) (h : lamsClosed R r L = true) {c : Id} {ps0 : Lis
       lookup_var (zipB (((L.la.lookup c).getD []).map Prod.fst)
         (decArgs (L.decs O (linkCd O R.program) R c ((L.la.lookup c).getD [])) ws)) p.1 = .Ok d ∧
       ∃ T, L.laTy R c p.1 = some T ∧ CSame O R.program (erase T) w d ∧
-      (Inox.Encoded.IsPrim w = true ∨
+      (primTup w = true ∨
           ∃ g' Ts U, L.appTy R g' = some (.FunctionType Ts U) ∧ Cd.code g' w) := by
     intro p hp
     obtain ⟨d, ⟨w', ⟨w, hw, hH, hV⟩, rfl⟩, hz⟩ := lookup_zipB (forall₂_decArgs hws) hnd p hp
@@ -163,8 +163,7 @@ theorem lc_caps (hO : O.Sound) (h : lamsClosed R r L = true) {c : Id} {ps0 : Lis
       obtain ⟨hb, hpr, -, -⟩ := has_plain hpl hH
       have hc : CVal O R.program (erase (L.ltTy c p.1)) w := by
         rw [capPlain_erase hpl]
-        exact val_fo (by rcases capPlain_cases hpl with he | he | he | he | ⟨sg, wd, he⟩ <;> rw [he] <;>
-          simp [FoTy, foTy]) (.base hb)
+        exact val_fo (foTy_plain hpl) (hb _ _)
       exact ⟨.step (cstep_self hc.selfT), .inl hpr⟩
     · -- a function value, passed as its code
       have hkk : (L.sig R).lamKind c p.1 = .code g' := by simp only [Link.sig, hgS, hfn]
@@ -207,7 +206,7 @@ by codes, one of `Link.lc` or of its other names (`Link.lr`), or a lambda that i
 type parameters in scope have their types, in an environment that binds the variables that it captures
 to primitive values. It is a function value of the type of the dispatcher, of the code of the closure of
 the lambda of `Link.lc` in the environment of the values `ws` that the query passes for these. -/
-theorem lamAt_code (_off : ¬ByResults.on) [KeepsAdmitted O R.program] (hO : O.Sound) (hTW : O.TypingWF R.program)
+theorem lamAt_code (_off : ¬ByResults.on) [KeepsAdmitted O R.program] [InterpsOk O R] (hO : O.Sound) (hTW : O.TypingWF R.program)
     (h : lamsClosed R r L = true) (hQ : L.quots.isNone = false) {C : Codes} {Cd : Vals}
     (hC : C.code = (codesT O R.program (linkCd O R.program)).code)
     (hCd : ∀ g w, Cd.code g w → CodeTy O R L g w)
@@ -217,7 +216,7 @@ theorem lamAt_code (_off : ¬ByResults.on) [KeepsAdmitted O R.program] (hO : O.S
       v = lamClo ps b tys vs ∧
       R.codes (.Lambda ps b) = true ∧
       (∀ y w, occurs_free y (.Lambda ps b) = true → lookup_var vs y = .Ok w →
-        Inox.Encoded.IsPrim w = true ∨
+        primTup w = true ∨
           ∃ g' Ts U, L.appTy R g' = some (.FunctionType Ts U) ∧ Cd.code g' w) ∧
       L.appTy R g = some (.FunctionType Ts U) ∧
       (FunPlain O R (.FunctionType Ts U) (lamClo ps b tys vs) ∧
@@ -232,7 +231,7 @@ theorem lamAt_code (_off : ¬ByResults.on) [KeepsAdmitted O R.program] (hO : O.S
   have hprim : ∀ {ps0 b0 g}, (L.lc.lookup c <|> L.lf.lookup c) = some (ps0, b0, g) → ∀ {ps b T},
       LamWf R (L.laCtx R c ((L.la.lookup c).getD [])) (.Lambda ps b) T →
       ∀ y w, occurs_free y (.Lambda ps b) = true → lookup_var vs y = .Ok w →
-        Inox.Encoded.IsPrim w = true ∨
+        primTup w = true ∨
           ∃ g' Ts U, L.appTy R g' = some (.FunctionType Ts U) ∧ Cd.code g' w := by
     intro ps0 b0 g hg ps b T hwf y w hy hw
     obtain ⟨p, hp, rfl⟩ := List.mem_map.mp (lc_free hwf hy)
@@ -292,7 +291,7 @@ theorem lamAt_code (_off : ¬ByResults.on) [KeepsAdmitted O R.program] (hO : O.S
 
 /-- **The closures of a lambda that the link names by a code have one lowering** at the values `ws` that
 the query passes for the variables that it captures, the code of its closure in the environment of these. -/
-theorem lamOne_link (off : ¬ByResults.on) [KeepsAdmitted O R.program] (hO : O.Sound) (hTW : O.TypingWF R.program) (h : lamsClosed R r L = true)
+theorem lamOne_link (off : ¬ByResults.on) [KeepsAdmitted O R.program] [InterpsOk O R] (hO : O.Sound) (hTW : O.TypingWF R.program) (h : lamsClosed R r L = true)
     (hQ : L.quots.isNone = false) {C : Codes} {Cd : Vals} {Gs : Graph}
     (hC : C.code = (codesT O R.program (linkCd O R.program)).code)
     (hCd : ∀ g w, Cd.code g w → CodeTy O R L g w)
@@ -334,7 +333,7 @@ theorem lams_lc (h : lamsClosed R r L = true) {c : Id} {ps : List Param} {b : Ex
 /-- **The graph `lamsBy` answers the constant of a lambda of such a link with the code of its closure in
 the environment of the values that the query passes for the variables that it captures**, where these
 are of their kinds. -/
-theorem lamBy_link (off : ¬ByResults.on) [KeepsAdmitted O R.program] (hO : O.Sound) (hTW : O.TypingWF R.program) (h : lamsClosed R r L = true)
+theorem lamBy_link (off : ¬ByResults.on) [KeepsAdmitted O R.program] [InterpsOk O R] (hO : O.Sound) (hTW : O.TypingWF R.program) (h : lamsClosed R r L = true)
     (hQ : L.quots.isNone = false) (hjf : L.jf = []) {C : Codes} {Cd : Vals} {Gs : Graph}
     (hC : C.code = (codesT O R.program (linkCd O R.program)).code)
     (hCd : ∀ g w, Cd.code g w → CodeTy O R L g w)
@@ -370,7 +369,7 @@ theorem lamBy_link (off : ¬ByResults.on) [KeepsAdmitted O R.program] (hO : O.So
 /-- **The graph answers a function of the query that a lambda is lifted to with values of its type**,
 the code of the closure of the lambda in the environment of its arguments decoded, so alike on
 arguments that are the same values of Logos. -/
-theorem lf_graphTy (off : ¬ByResults.on) [KeepsAdmitted O R.program] (hO : O.Sound) (hTW : O.TypingWF R.program)
+theorem lf_graphTy (off : ¬ByResults.on) [KeepsAdmitted O R.program] [InterpsOk O R] (hO : O.Sound) (hTW : O.TypingWF R.program)
     (h : lamsClosed R r L = true) (hQ : L.quots.isNone = false) (hjf : L.jf = []) {C : Codes} {Cd : Vals}
     {Gs G : Graph} (hC : C.code = (codesT O R.program (linkCd O R.program)).code)
     (hCd : ∀ g w, Cd.code g w → CodeTy O R L g w) (hD : DataOk (dataOf r)) {c : Id} {ps : List Param}
@@ -403,14 +402,14 @@ theorem lf_graphTy (off : ¬ByResults.on) [KeepsAdmitted O R.program] (hO : O.So
 dispatcher where `Cd` has the function values of the type of the dispatcher whose captured values are
 primitive (`hfl`), and those at the same values of the captured variables have the code of the closure
 in the environment of these, with any codes `C` of the classes of `codesT`. -/
-theorem lamsAgree_link (off : ¬ByResults.on) [KeepsAdmitted O R.program] (hO : O.Sound) (hTW : O.TypingWF R.program) (h : lamsClosed R r L = true)
+theorem lamsAgree_link (off : ¬ByResults.on) [KeepsAdmitted O R.program] [InterpsOk O R] (hO : O.Sound) (hTW : O.TypingWF R.program) (h : lamsClosed R r L = true)
     (hQ : L.quots.isNone = false) {C : Codes} {Cd : Vals} {Gs : Graph}
     (hC : C.code = (codesT O R.program (linkCd O R.program)).code)
     (hCd : ∀ g w, Cd.code g w → CodeTy O R L g w)
     (hfl : ∀ c ps0 b0 g, (L.lc.lookup c <|> L.lf.lookup c) = some (ps0, b0, g) →
       ∀ ps b, R.codes (.Lambda ps b) = true →
       ∀ tys vs, (∀ y w, occurs_free y (.Lambda ps b) = true → lookup_var vs y = .Ok w →
-        Inox.Encoded.IsPrim w = true ∨
+        primTup w = true ∨
           ∃ g' Ts U, L.appTy R g' = some (.FunctionType Ts U) ∧ Cd.code g' w) →
       CodeTy O R L g (lamClo ps b tys vs) → Cd.code g (lamClo ps b tys vs)) :
     LamsAgree (linkCT O (linkCd O R.program) R L) (L.sig R) C Cd Gs O R.program where
@@ -429,14 +428,14 @@ theorem lamsAgree_link (off : ¬ByResults.on) [KeepsAdmitted O R.program] (hO : 
 
 /-- **The graph that answers the constants of the lambdas by their closures' lowerings gives what the
 lowering asks** of the graph of the query, for a link that names lambdas by codes only. -/
-theorem lamOk_link (off : ¬ByResults.on) [KeepsAdmitted O R.program] (hO : O.Sound) (hTW : O.TypingWF R.program) (h : lamsClosed R r L = true)
+theorem lamOk_link (off : ¬ByResults.on) [KeepsAdmitted O R.program] [InterpsOk O R] (hO : O.Sound) (hTW : O.TypingWF R.program) (h : lamsClosed R r L = true)
     (hQ : L.quots.isNone = false) {C : Codes} {Cd : Vals} {Gs G : Graph}
     (hC : C.code = (codesT O R.program (linkCd O R.program)).code)
     (hCd : ∀ g w, Cd.code g w → CodeTy O R L g w)
     (hfl : ∀ c ps0 b0 g, (L.lc.lookup c <|> L.lf.lookup c) = some (ps0, b0, g) →
       ∀ ps b, R.codes (.Lambda ps b) = true →
       ∀ tys vs, (∀ y w, occurs_free y (.Lambda ps b) = true → lookup_var vs y = .Ok w →
-        Inox.Encoded.IsPrim w = true ∨
+        primTup w = true ∨
           ∃ g' Ts U, L.appTy R g' = some (.FunctionType Ts U) ∧ Cd.code g' w) →
       CodeTy O R L g (lamClo ps b tys vs) → Cd.code g (lamClo ps b tys vs))
     (hG : ∀ c ps b k, (L.sig R).lams c = some (ps, b, k) →

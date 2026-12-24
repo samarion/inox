@@ -56,7 +56,7 @@ theorem lowers_asm [S.Selects Gs] [G.Reads] [G.Unfolds] [S.Applies Gs] (hO : O.S
     (hBase : S.urefs ≠ [] → BaseSound Gs G O Ps P C Cd S CT)
     (hPS : PartialOk Gs G O Ps P S C Cd CT) :
     ∀ (d : Depth), (∀ {Θ : List (Id × Ty)} {Γ : Id → Option (Expr × LK)} {ps ps' : List Param}
-      {ks : List LK} {b b' : Expr}, PrimPs Θ ps ps' ks → S.quants = true →
+      {ks : List LK} {b b' : Expr}, S.loose = false → PrimPs Θ ps ps' ks → S.quants = true →
       Lowers (S.at Θ) (forallsCtx Γ (param_ids ps) (param_ids ps') ks) b b'
         (propK b) →
       ∀ (B : Int) (env env' : Env), EnvOk G O P S.cmap C S.kinds Cd B Γ env env' CT →
@@ -85,7 +85,7 @@ theorem lowers_asm [S.Selects Gs] [G.Reads] [G.Unfolds] [S.Applies Gs] (hO : O.S
       obtain ⟨B', _, em⟩ := operand_truth (both.1 B _ _ hΓ hTy)
         (fun hp => both.2 hp B _ _ hΓ hTy) m (Int.self_le_toNat m) r hm
       exact (Inox.FMono.asmC_as_iff hO).2 ⟨_, em _ (Int.le_refl _)⟩
-    intro Θ Γ ps ps' ks b b' hT hq hb B env env' hΓ hTy r hr
+    intro Θ Γ ps ps' ks b b' hSL hT hq hb B env env' hΓ hTy r hr
     have hc := Inox.FMono.asmD_node_inv hr
     cases env with
     | Env tys vars =>
@@ -102,7 +102,7 @@ theorem lowers_asm [S.Selects Gs] [G.Reads] [G.Unfolds] [S.Applies Gs] (hO : O.S
       have both := lowers_both (A := asmD Gs O Ps (g (capture (.Env tys vars) (.Forall ps b)) ps b vs))
         hO hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase (Inox.FMono.asmD_le_asmC hO _)
         (Inox.FLocal.asmD_local _)
-        (fun hT' hb' B' e1 e2 hΓ' hTy' r' hr' => (ih _ _ _ vs).1 hT' hb' B' e1 e2 hΓ' hTy' r' hr')
+        (fun hl' hT' hb' B' e1 e2 hΓ' hTy' r' hr' => (ih _ _ _ vs).1 hl' hT' hb' B' e1 e2 hΓ' hTy' r' hr')
         (ih _ _ _ vs).2
         m.toNat hb
       have hΓ' := envOk_foralls hΓ hT hv hbs hbs'
@@ -127,8 +127,8 @@ theorem lowers_asm [S.Selects Gs] [G.Reads] [G.Unfolds] [S.Applies Gs] (hO : O.S
       obtain ⟨m', hm'⟩ := lowers_stuck (A := asmD Gs O Ps (g (capture (.Env tys vars) (.Forall ps b)) ps b vs))
         hO hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase (Inox.FMono.asmD_le_asmC hO _)
         (Inox.FLocal.asmD_local _)
-        (fun hT' hb' B' e1 e2 hΓ' hTy' r' hr' => (ih _ _ _ vs).1 hT' hb' B' e1 e2 hΓ' hTy' r' hr')
-        (ih _ _ _ vs).2 (fun _ _ _ _ _ _ => hpS) hSP hAppS hUnS hUnTS hGFS
+        (fun hl' hT' hb' B' e1 e2 hΓ' hTy' r' hr' => (ih _ _ _ vs).1 hl' hT' hb' B' e1 e2 hΓ' hTy' r' hr')
+        (ih _ _ _ vs).2 (fun _ _ _ _ _ _ => hpS) hSP hSL hAppS hUnS hUnTS hGFS
         m.toNat hb B _ _ hΓ' hTy m (Int.self_le_toNat m) hm
       exact ⟨m', by simp only [finstanceA, hbs']; exact peelK_stuck (hm' m' (Int.le_refl _))⟩
     have hcT : TyOk O Θ (capture (.Env tys vars) (.Forall ps (.BooleanLiteral true))) := by
@@ -283,6 +283,7 @@ theorem lowers_stuckC [G.Reads] [S.Selects Gs] [G.Unfolds] [S.Applies Gs] (hO : 
     (hMerge : MapsOk G O P S)
     (hBase : S.urefs ≠ [] → BaseSound Gs G O Ps P C Cd S CT)
     (hPS : PartialOk Gs G O Ps P S C Cd CT) (hpS : partialFns Ps = true) (hSP : S.isPartial = true)
+    (hSL : S.loose = false)
     {Θ : List (Id × Ty)} {Γ : Id → Option (Expr × LK)} {e e' : Expr} {k : LK}
     (h : Lowers (S.at Θ) Γ e e' k) {B : Int} {env env' : Env}
     (hΓ : EnvOk G O P S.cmap C S.kinds Cd B Γ env env' CT) (hTy : TyOk O Θ env)
@@ -293,7 +294,7 @@ theorem lowers_stuckC [G.Reads] [S.Selects Gs] [G.Unfolds] [S.Applies Gs] (hO : 
     (Asm.Le.refl _) Inox.FLocal.asmC_local
     (lowers_asm hO hTW hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS (dstar Gs O Ps)).1
     (lowers_asm hO hTW hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS (dstar Gs O Ps)).2
-    (fun _ _ _ _ _ _ => hpS) hSP (hPS hpS hSP).1 (hPS hpS hSP).2.1 (hPS hpS hSP).2.2.1
+    (fun _ _ _ _ _ _ => hpS) hSP hSL (hPS hpS hSP).1 (hPS hpS hSP).2.1 (hPS hpS hSP).2.2.1
     (hPS hpS hSP).2.2.2
     fuel.toNat h B env env' hΓ hTy fuel (Int.self_le_toNat fuel) hs
   exact ⟨m, peelK_stuck (hm m (Int.le_refl _))⟩

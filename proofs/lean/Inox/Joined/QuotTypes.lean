@@ -542,7 +542,7 @@ structure InputRead.QuotientsOk (O : Oracle) (R : InputRead) : Prop where
   values whose applications have results of their types. -/
   lams : ∀ ps b, R.codes (.Lambda ps b) = true → ∀ tys vs,
     (∀ y w, occurs_free y (.Lambda ps b) = true → lookup_var vs y = .Ok w →
-      Inox.Encoded.IsPrim w = true ∨ ∃ ts u,
+      primTup w = true ∨ ∃ ts u,
         Inox.Quotient.CongruentFn O R.program (LinkRep (cmpSorts R.program) O R.program) (Inox.Quotient.shapeA ts) (Inox.Quotient.shapeT u) w ∧
           FnTyped O R.program ts u w) →
     CongruentAt (cmpSorts R.program) O R.program (LinkRep (cmpSorts R.program) O R.program)
@@ -595,7 +595,7 @@ theorem fnTyped_of_tcv {O : Oracle} {P : Program} [KeepsAdmitted O P] (hO : O.So
 
 /-- **A solution of an input with quotients gives one of the query**, where the checks of the link
 hold, under what the solver assumes of the quotients, if its function values are congruent. -/
-theorem quot_model_checked (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAdmitted O R.program] (hO : O.Sound) (hRsp : O.Respects) (hL : Inox.Extend.LogosTyping) (hTW : O.TypingWF R.program)
+theorem quot_model_checked (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAdmitted O R.program] [InterpsOk O R] (hO : O.Sound) (hRsp : O.Respects) (hL : Inox.Extend.LogosTyping) (hTW : O.TypingWF R.program)
     (hTQ : O.TypingWF (linkProgram R r L)) (hsrc : sourceCheck r = true) {Q : Quots} {es : List Id}
     (hQL : L.quots = some Q) (hq : quotLinkCheck R r L Q es = true)
     {xq : LK → Bool} {M : List (Id × List Ty × Id)} (hchk : firstOrderCheck R r L xq M = true)
@@ -799,7 +799,7 @@ theorem quot_model_checked (off : ¬ByResults.on) (hful : ByResults.fulls = []) 
         refine ⟨erase T, by rw [erase_erase, he], ?_, fnTyped_of_tcv hO hTW hPF hD hDi
           (detBs_of fun t h => (h8'.1.1 t h).1) (fun t h _ hv => stored_flat hO hv (h8'.1.1 t h).2)
           hts hE1.1 hu hE1.2 htcv⟩
-        exact admitted_of_tcv (T := erase T) (by rw [erase_erase, he]) htcv
+        exact admitted_of_tcv (noOpaque_of_typingWF hTW) (T := erase T) (by rw [erase_erase, he]) htcv
     have key : ∀ ts u, erase (L.dTy R g) = .FunctionType ts u →
         Inox.Quotient.CongruentFn O R.program (LinkRep (cmpSorts R.program) O R.program)
           (Inox.Quotient.shapeA ts) (Inox.Quotient.shapeT u) (lamClo ps b tys vs) ∧

@@ -817,6 +817,13 @@ theorem encodes_back_ev (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.O
         rfl⟩
     · cases hv'
     · cases hv'
+  | @drop cl Γ d i T e e' hS _ ht hpf _ ih =>
+    intro hu
+    refine ⟨?_, fun _ hp => by rw [hpf] at hp; cases hp⟩
+    intro env env' hT hΓ fuel hfn v' hv'
+    cases h1 : fevalA A' noGraph O P fuel env' e' with
+    | Ok w' => exact (ih hu).1 env env' hT hΓ fuel hfn w' h1
+    | _ => simp [fevalA, feval_listA, h1] at hv'
   | @callAt cl Γ f tps ks k es es' hf ha hnb hcl iha =>
     intro hu
     refine ⟨?_, fun _ hp => by simp [Inox.FMono.propForm] at hp⟩
@@ -838,7 +845,7 @@ theorem encodes_back_ev (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.O
         ⟨.inr (hcl (hu.1.resolve_left (by decide))), fun h => hcl (hu.2 h)⟩).1
         (Env.Env (bind_types tparams tps (env_types env)) bs)
         (Env.Env (bind_types tparams (encTys N tps) (env_types env')) bs')
-        (.exact hO hB.erased (hTf _) (hT.2.2.1.bind tparams hnb))
+        (.ofAnd hO (hTf _) (hT.2.2.1.bind tparams hnb))
         (fun x k hx => hl x k hx) (fuel - 1) (by omega) v' hbody'
       obtain ⟨M, h1, h2, h3⟩ : ∃ M : Int, mt ≤ M ∧ m0 ≤ M - 1 ∧ 0 < M :=
         ⟨max mt (max m0 0 + 1), by omega, by omega, by omega⟩
@@ -1253,8 +1260,11 @@ theorem encodes_back_ev (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.O
     intro hu
     refine ⟨?_, fun _ hp => by simp [Inox.FMono.propForm] at hp⟩
     intro env env' hT hΓ fuel hfn v' hv'
-    obtain ⟨Tu, params, body, body', hIS, hIP, hEnc, hTu⟩ := hF.2.1 _ _ _ _ hf
     obtain ⟨_, hrS, hrP⟩ := poly_tys hB.toBaseCore hT hts
+    rw [erase_resolve_erase_all hB.sound] at hrS
+    rw [← erase_all_enc, erase_resolve_erase_all hB.sound] at hrP
+    obtain ⟨Tu, params, body, body', hIS, hIP, hEnc, hTu⟩ | ⟨-, hNP⟩ := hF.2.1 _ _ _ _ hf
+    case inr => exact (uninterp_none_ok hNP hrP hv').elim
     obtain ⟨vs', hvs', hpos, bs', hbs', hbody'⟩ := uninterp_inv hIP hrP hv'
     obtain ⟨mt, t, et⟩ := (iha hu).1 env env' hT hΓ fuel hfn _ (tuple_of_list hvs')
     have hR := fwd_rel hB hSo hF hA hle ha hu hT hΓ et (tuple_of_list hvs')
@@ -1265,7 +1275,7 @@ theorem encodes_back_ev (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.O
     | zero => omega
     | succ m =>
     obtain ⟨m0, v, ev⟩ := (ihn m (Nat.lt_succ_self m) hEnc ⟨hu.1.imp hu0 hcl, fun h => hcl (hu.2 h)⟩).1
-      (Env.Env [] bs) (Env.Env [] bs') (.exact hO hB.erased hTu (TysRel.nil N))
+      (Env.Env [] bs) (Env.Env [] bs') (.of hO hTu.1 hTu.2 (TysRel.nil N))
       (fun x k hx => hl x k hx) (fuel - 1) (by omega) v' hbody'
     obtain ⟨M, h1, h2, h3⟩ : ∃ M : Int, mt ≤ M ∧ m0 ≤ M - 1 ∧ 0 < M :=
       ⟨max mt (max m0 0 + 1), by omega, by omega, by omega⟩

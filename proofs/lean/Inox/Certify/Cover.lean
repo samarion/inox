@@ -8,6 +8,7 @@ public import Inox.Rules.CxVacuous
 public import Inox.Rules.Typed
 public import Inox.Joined.LinkModel
 public import Inox.Certify.Comparisons
+public import Inox.Certify.Parts
 public import Inox.TypedTerms.Closed
 import all Inox.Semantics
 import all Cpc.Logos
@@ -174,13 +175,16 @@ theorem congrClauses_hold (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M)
          cases v <;> rfl)
 
 /-- The cache of the clauses of the steps of `r` and of the clauses `X`, as they are and with the
-literals of the values of their closed terms (`Inox.TypedTerms.closedClauses`), without binders, and of what
-linear arithmetic says of the comparisons of these and of the facts (`linearClauses`). -/
+literals of the values of their closed terms (`Inox.TypedTerms.closedClauses`), without binders, of what
+their equalities say of the parts of datatypes and sets (`partClauses`), and of what linear
+arithmetic says of the comparisons of these but those of sets, and of the facts (`linearClauses`). -/
 def clauseCache (r : TermSteps) (X : List SmtTerm) : Refute.RCache :=
   let C := (extend r.base r.fresh).map __eo_to_smt ++
     (X ++ Inox.TypedTerms.closedClauses X)
   let F := r.facts.map __eo_to_smt
-  Refute.refuteCache ((C ++ linearClauses (C ++ F) ++ congrClauses (C ++ F) F).filter noBinder) []
+  let P := partClauses (C ++ F)
+  Refute.refuteCache
+    ((C ++ P ++ linearClauses (C ++ P.filter ofField ++ F) ++ congrClauses (C ++ F) F).filter noBinder) []
 
 /-- The table of the clauses of the steps of `r` and of the clauses `X`, by which the clauses near a fact are
 found. -/
@@ -266,6 +270,9 @@ theorem coverAll_sound (hty : LogosTyping) {Good : SmtModel → Prop} {r : TermS
     rcases List.mem_append.mp hc with hc | hc
     swap
     · exact linearClauses_hold hty hsat.1 _ c hc
+    rcases List.mem_append.mp hc with hc | hc
+    swap
+    · exact partClauses_hold hty hsat.1 _ c hc
     rcases List.mem_append.mp hc with hc | hc
     · obtain ⟨a, ha, rfl⟩ := List.mem_map.mp hc
       exact hsat.2 a ha

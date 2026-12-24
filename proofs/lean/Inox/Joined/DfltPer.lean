@@ -157,7 +157,7 @@ theorem lamsOk_dflt [KeepsAdmitted O P] (hO : O.Sound) {Γ : List (Id × Ty)} {e
     intro U hb tys vs _ hT hbd hval
     cases hT.1 rfl
     simp only [pure_expr, Bool.and_eq_true] at hp
-    exact ⟨.inr hd, KeepsAdmitted.checked _ _ (by simp only [erase, erase_erase, erase_all_erase_all])
+    exact ⟨.inr hd, KeepsAdmitted.pure _ _ _ _ hp.2
       (admissible_of_clo KeepsAdmitted.distinct hO.toSoundRest gtOk_nil hb tyAgree_nil hp.2
         (reads_declared_of_declared hp.1) hbd hd hval)⟩
   | kid ha _ ih =>
@@ -197,7 +197,7 @@ theorem ctxDecl_params {ss : List ADTSort} {Γ : List (Id × Ty)} {ps : List Par
 
 /-- Closures of one body in related environments are related, where the body has related values in
 related environments, and the semantics admits them. -/
-theorem per_clo [KeepsAdmitted O P] (hO : O.Sound) {Γ : List (Id × Ty)}
+theorem per_clo [ByResults] [KeepsAdmitted O P] (hO : O.Sound) {Γ : List (Id × Ty)}
     {Ts : List Ty} {U B : Ty} {b : Expr} {vs vs' : List Binding} (hEs : erase_all Ts = Ts)
     (hT : perTys P Ts = true) (hU : perTy P U = true)
     (hb : tcE (pCs P) (pSs P) [] [] ((param_ids (Ts.map (.Param "$x"))).zip Ts ++ Γ) b = some B)
@@ -225,12 +225,12 @@ theorem per_clo [KeepsAdmitted O P] (hO : O.Sound) {Γ : List (Id × Ty)}
     have he : erase (.FunctionType Ts (erase B)) = .FunctionType Ts (erase B) := by
       simp only [erase, hEs, erase_erase]
     have hA : admitted O P (.FunctionType Ts (erase B)) (.ClosureV (Ts.map (.Param "$x")) b (.Env [] ws)) = true := by
-      have := KeepsAdmitted.checked (O := O) (P := P) _ _ (by simp only [erase, erase_erase, erase_all_erase_all])
+      have := KeepsAdmitted.pure (O := O) (P := P) _ _ _ _ hpe
         (admissible_of_clo KeepsAdmitted.distinct hO.toSoundRest gtOk_nil (σ := []) (ps := Ts.map (.Param "$x"))
           (by rw [hl]; exact hb) tyAgree_nil hpe hrd hB hd hv)
       rwa [hl] at this
     have ht : TCV O P (.FunctionType Ts (erase B)) (.ClosureV (Ts.map (.Param "$x")) b (.Env [] ws)) := by
-      have := TCVA.clo (A := .admitted O P) (P := P) (tys := []) (hA := ⟨by rw [hl]; exact hA⟩) [] gtOk_nil [] Γ
+      have := TCVA.clo (A := .admitted O P) (P := P) (tys := []) (hA := ⟨.inl (by rw [hl]; exact hA)⟩) [] gtOk_nil [] Γ
         (ps := Ts.map (.Param "$x")) (by rw [hl]; exact hb) hB hv tyAgree_nil (.inr hd)
       rwa [hl] at this
     exact ⟨he, by simp only [perTy, hT, hU, Bool.and_self], hA, ht⟩
@@ -260,7 +260,7 @@ theorem per_clo [KeepsAdmitted O P] (hO : O.Sound) {Γ : List (Id × Ty)}
     exact ⟨_, v, a1, hr⟩
 
 /-- The default expression of a type has related values in related environments. -/
-theorem dfltE_per [KeepsAdmitted O P] (hO : O.Sound) (hTW : O.TypingWF P) {S : List (Id × Id)}
+theorem dfltE_per [ByResults] [KeepsAdmitted O P] (hO : O.Sound) (hTW : O.TypingWF P) {S : List (Id × Id)}
     {L : List Id} : ∀ (n : Nat) {seen : List Ty} {T A : Ty} {e : Expr} {Γ : List (Id × Ty)},
       DfltCtxOk Γ L → dfltE (pCs P) (pSs P) S L n seen T = some e → erase T = T → perTy P T = true →
       tcE (pCs P) (pSs P) [] [] Γ e = some A → pure_expr (pSs P) e = true → CtxDecl (pSs P) Γ e → ∀ vs vs', TEnvp (fnSpec O P) Γ vs vs' →
