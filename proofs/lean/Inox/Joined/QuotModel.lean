@@ -887,7 +887,7 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) (hO : O.
   have hFi : Funs Gs O R.program (linkProgram R r L) (L.sig R).invB := by
     intro f o g ks k hf
     exact fun _ => funCheck_sound hO (hIk f o g ks k hf).1
-      fun h => absurd (hRQ.hasQuots.symm.trans h) (by simp)
+      (fun h => absurd (hRQ.hasQuots.symm.trans h) (by simp)) (srcGraph_call_none _ O R F)
   have hFO : L.firstOrder = true := by
     have h := hchk
     simp only [firstOrderCheck, Bool.and_eq_true] at h
