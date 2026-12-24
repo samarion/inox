@@ -48,7 +48,7 @@ theorem selfT_tuple {Ts : List Ty} {xs : List Value} (h : SelfT O P (.TupleType 
     cases e1; cases e2; exact h
 
 theorem perL_self_fo {S : FnSpec O P} : ∀ {Ts : List Ty} {xs : List Value}, (∀ T ∈ Ts, FoTy P T) →
-    (∀ T ∈ Ts, FoKeys P T) → TCVL O P Ts xs → PerL S Ts xs xs
+    (∀ T ∈ Ts, FoKeysB P T) → TCVL O P Ts xs → PerL S Ts xs xs
   | _, _, _, _, .nil => by simp only [PerL]
   | _, _, hT, hk, .cons h t => by
     simp only [PerL]
@@ -62,16 +62,16 @@ theorem selfT_adt {s : Id} {tps Fs : List Ty} {c : Id} {t : List Ty} {xs : List 
   cases h1; rw [hF] at hF'; cases hF'
   refine ⟨ht, fun on W hW => ?_⟩
   have h := h.2 on W hW
-  cases hf : perFo P (.ADTType s tps)
+  rcases (em (foI P (.ADTType s tps))).symm with hf | hf
   · obtain ⟨-, _, _, _, _, e, -, hF'', hl⟩ := (perT_adt hf).1 h
     simp only [Value.ADTV.injEq, true_and] at e
     obtain ⟨rfl, rfl⟩ := e
     rw [hF] at hF''
     cases hF''
     exact perL_left hl
-  · obtain rfl := world_on on hW
-    exact perL_self_fo (foTys_all.1 (ctorTys_foTys hF (perFo_fo hf)))
-      (FoKeys.ctorTys hF (perFo_keys hf)) ht
+  · have hp := perTy_fields (perT_perTy h) hf.1 hF
+    obtain rfl := world_on on hW
+    exact perL_self_foI (foTys_all.1 (ctorTys_foTys hF hf.1)) (FoKeys.ctorTys hF hf.2) hp ht
 
 theorem selfTs_cons {T : Ty} {Ts : List Ty} {x : Value} {xs : List Value}
     (h : SelfTs O P (T :: Ts) (x :: xs)) : SelfT O P T x ∧ SelfTs O P Ts xs :=
@@ -99,6 +99,15 @@ theorem foTy_unrefTy {ss : List ADTSort} {E : List Id} : ∀ {T : Ty}, foTy ss E
   | .MapType .., h | .FunctionType .., h | .PropType, h | .PiType .., h
   | .SigmaType .., h | .ADTType .., h => by simpa only [unrefTy] using h
 
+/-- The key check of a type is that of the type that its refinements refine. -/
+theorem unref_foKeysB {cs : List Constructor} {ss : List ADTSort} : ∀ (T : Ty),
+    foKeys cs ss (unrefTy T) = foKeys cs ss T
+  | .RefinementType _ T _ => by simp only [unrefTy]; rw [unref_foKeysB T]; simp [foKeys, keyCTy]
+  | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType
+  | .StringType | .BVType .. | .FPType .. | .RoundingModeType | .TypeParameter _
+  | .TupleType _ | .SetType _ | .BagType _ | .MapType .. | .FunctionType ..
+  | .PropType | .PiType .. | .SigmaType .. | .ADTType .. => rfl
+
 /-- A value of a class at a type is one at the type that its refinements refine. -/
 theorem selfT_unref {T : Ty} {v : Value} (h : SelfT O P T v) : SelfT O P (unrefTy T) v :=
   ⟨tcv_to_unref h.1, fun on W hW => by
@@ -108,7 +117,7 @@ theorem selfT_unref {T : Ty} {v : Value} (h : SelfT O P T v) : SelfT O P (unrefT
         (fun _ _ h => by cases h) (fun _ _ h => by cases h)).1 (h.2 on W hW)).2.1
       obtain rfl := world_on on hW
       exact perT_self_fo (foTy_unrefTy (perFo_fo hp))
-        (by rw [FoKeys, unref_foKeys]; exact perFo_keys hp) (tcv_to_unref h.1)
+        (by rw [FoKeysB, unref_foKeysB]; exact perFo_keysB hp) (tcv_to_unref h.1)
     · have : unrefTy T = T := by
         cases T <;> first | rfl | exact absurd ⟨_, _, _, rfl⟩ hr
       rw [this]; exact h.2 on W hW⟩

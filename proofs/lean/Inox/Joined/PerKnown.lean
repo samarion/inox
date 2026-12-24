@@ -56,7 +56,7 @@ theorem perTy_of_knR : ∀ (T : Ty), KnR P T → perTy P T = true
     · exact perTy_of_kn _ h
     · have hK : foTy (pSs P) (foSorts (pCs P) (pSs P)) K = true := by cases K <;> simp_all [keyTy, foTy]
       simp only [perTy, Bool.or_eq_true, Bool.and_eq_true]
-      exact .inr ⟨⟨hK, FoKeys.key hck⟩, perTy_of_knR V h⟩
+      exact .inr ⟨⟨hK, FoKeysB.key hck⟩, perTy_of_knR V h⟩
   | .IntegerType, h | .BooleanType, h | .UnitType, h | .CharType, h | .RealType, h
   | .StringType, h | .BVType _ _, h | .FPType _ _, h | .RoundingModeType, h
   | .TypeParameter _, h | .SetType _, h | .BagType _, h
@@ -305,19 +305,29 @@ theorem has_type_knS (hO : O.Sound) (hTW : O.TypingWF P) {s : Id} {tps : List Ty
 /-! ## Data values related at their datatypes -/
 
 theorem perL_of_fo {S : FnSpec O P} : ∀ {Ts : List Ty} {xs ys : List Value}, (∀ T ∈ Ts, FoTy P T) →
-    (∀ T ∈ Ts, FoKeys P T) → TCVL O P Ts xs → TCVL O P Ts ys → canonDs xs = canonDs ys → PerL S Ts xs ys
+    (∀ T ∈ Ts, FoKeysB P T) → TCVL O P Ts xs → TCVL O P Ts ys → canonDs xs = canonDs ys → PerL S Ts xs ys
   | _, _, _, _, _, .nil, .nil, _ => by simp only [PerL]
   | _, _, _, hT, hk, .cons hx tx, .cons hy ty, hc => by
     simp only [canonDs, List.cons.injEq] at hc
     exact ⟨perT_of_fo _ _ _ (hT _ (.head _)) (hk _ (.head _)) hx hy hc.1,
       perL_of_fo (fun T h => hT T (.tail _ h)) (fun T h => hk T (.tail _ h)) tx ty hc.2⟩
 
+theorem perL_of_foI {S : FnSpec O P} : ∀ {Ts : List Ty} {xs ys : List Value}, (∀ T ∈ Ts, FoTy P T) →
+    (∀ T ∈ Ts, FoKeys P T) → (∀ T ∈ Ts, perTy P T = true) → TCVL O P Ts xs → TCVL O P Ts ys →
+    canonDs xs = canonDs ys → PerL S Ts xs ys
+  | _, _, _, _, _, _, .nil, .nil, _ => by simp only [PerL]
+  | _, _, _, hT, hk, hp, .cons hx tx, .cons hy ty, hc => by
+    simp only [canonDs, List.cons.injEq] at hc
+    exact ⟨perT_of_foI _ _ _ (hT _ (.head _)) (hk _ (.head _)) (hp _ (.head _)) hx hy hc.1,
+      perL_of_foI (fun T h => hT T (.tail _ h)) (fun T h => hk T (.tail _ h)) (fun T h => hp T (.tail _ h))
+        tx ty hc.2⟩
+
 /-- Data values related at their datatype, first-order or not. -/
 theorem perT_adtV {s c d : Id} {tps t t' : List Ty} {xs ys : List Value} (heq : sortEq (pSs P) s = false) :
     PerT (fnSpecT O P) (.ADTType s tps) (.ADTV c t xs) (.ADTV d t' ys) ↔ perTy P (.ADTType s tps) = true ∧
       t = tps ∧ t' = tps ∧ d = c ∧ ∃ Fs, ctorTys (pCs P) (pSs P) s tps c = some Fs ∧
         PerL (fnSpecT O P) (erase_all Fs) xs ys := by
-  cases hf : perFo P (.ADTType s tps)
+  rcases (em (foI P (.ADTType s tps))).symm with hf | hf
   · rw [perT_adt hf]
     constructor
     · rintro ⟨hp, c', xs', ys', Fs, e1, e2, hF, h⟩
@@ -327,10 +337,10 @@ theorem perT_adtV {s c d : Id} {tps t t' : List Ty} {xs ys : List Value} (heq : 
       exact ⟨hp, rfl, rfl, rfl, Fs, hF, h⟩
     · rintro ⟨hp, rfl, rfl, rfl, Fs, hF, h⟩
       exact ⟨hp, _, _, _, Fs, rfl, rfl, hF, h⟩
-  · rw [perT_fo_iff hf (fun _ h => by cases h)]
-    have hp : perTy P (.ADTType s tps) = true := by simp [perTy, hf]
-    constructor
-    · rintro ⟨⟨ha, hb⟩, hc⟩
+  · constructor
+    · intro h
+      have hp := perT_perTy h
+      obtain ⟨⟨ha, hb⟩, hc⟩ := perT_foI hf (fun _ h => by cases h) h
       simp only [canonD, Value.ADTV.injEq] at hc
       obtain ⟨rfl, -, hc⟩ := hc
       obtain ⟨_, _, Fs, e, hF, tx⟩ := tcv_adt ha
@@ -340,14 +350,14 @@ theorem perT_adtV {s c d : Id} {tps t t' : List Ty} {xs ys : List Value} (heq : 
       simp only [Value.ADTV.injEq] at e
       obtain ⟨rfl, rfl, rfl⟩ := e
       cases hF.symm.trans hF'
-      exact ⟨hp, rfl, rfl, rfl, Fs, hF, perL_of_fo (foTys_all.1 (ctorTys_foTys hF (perFo_fo hf)))
-        (FoKeys.ctorTys hF (perFo_keys hf)) tx ty hc⟩
-    · rintro ⟨-, rfl, rfl, rfl, Fs, hF, h⟩
+      exact ⟨hp, rfl, rfl, rfl, Fs, hF, perL_of_foI (foTys_all.1 (ctorTys_foTys hF hf.1))
+        (FoKeys.ctorTys hF hf.2) (perTy_fields hp hf.1 hF) tx ty hc⟩
+    · rintro ⟨hp, rfl, rfl, rfl, Fs, hF, h⟩
       have tx := perL_tcvl h
       have ty := perL_tcvl (perL_symm h)
-      refine ⟨⟨.adt hF tx (by simp [heq]) rfl, .adt hF ty (by simp [heq]) rfl⟩, ?_⟩
-      simp only [canonD, perL_fo (foTys_all.1 (ctorTys_foTys hF (perFo_fo hf)))
-        (FoKeys.ctorTys hF (perFo_keys hf)) h]
+      refine (perT_foI_iff hf hp (fun _ h => by cases h)).2
+        ⟨⟨.adt hF tx (by simp [heq]) rfl, .adt hF ty (by simp [heq]) rfl⟩, ?_⟩
+      simp only [canonD, perL_foI (foTys_all.1 (ctorTys_foTys hF hf.1)) (FoKeys.ctorTys hF hf.2) h]
 
 theorem perT_adt_cases {s : Id} {tps : List Ty} {a b : Value} (h : PerT (fnSpecT O P) (.ADTType s tps) a b) :
     ∃ c xs d ys, a = .ADTV c tps xs ∧ b = .ADTV d tps ys := by
@@ -705,14 +715,14 @@ include hO hTW
 /-- Inox gives a type of maps of keys of `keyTy` to values that hold functions exactly to the maps
 that are the same as themselves as functions, and two of them are the same at every depth where they
 are as functions, where it does so at the type of the values. -/
-theorem perOk_map {K V : Ty} (hk : keyTy K = true) (hck : FoKeys P (.MapType K V))
+theorem perOk_map {K V : Ty} (hk : keyTy K = true) (hck : FoKeysB P (.MapType K V))
     (hnf : foTy (pSs P) (foSorts (pCs P) (pSs P)) V = false) (hC : CmpP P V)
     (hpV : perTy P V = true) (hV : PerOk O P V) : PerOk O P (.MapType K V) := by
   have hKfo : foTy (pSs P) (foSorts (pCs P) (pSs P)) K = true := by cases K <;> simp_all [keyTy, foTy]
-  have hf : perFo P (.MapType K V) = false := by simp [perFo, foTy, hnf]
-  have hKk : FoKeys P (.MapType K .UnitType) := FoKeys.key hck
+  have hf : ¬ foI P (.MapType K V) := fun h => by have h1 := h.1; simp [foTy, hnf] at h1
+  have hKk : FoKeysB P (.MapType K .UnitType) := FoKeysB.key hck
   have hKp : perFo P K = true := perFo_key hKfo hKk
-  have hp : perTy P (.MapType K V) = true := by simp only [FoKeys] at hKk; simp [perTy, hKfo, hKk, hpV]
+  have hp : perTy P (.MapType K V) = true := by simp only [FoKeysB] at hKk; simp [perTy, hKfo, hKk, hpV]
   have hsh : Sh P K := by cases K <;> simp_all [Sh, shTy, keyTy, shPrim]
   have hkey : ∀ E k, O.has_type P (.Env [] E) k K = true ↔ valTy (pCs P) (pSs P) K k = true :=
     fun E k => has_type_sh hO hTW hTW _ K k E (Nat.lt_succ_self _) hsh
@@ -782,7 +792,7 @@ theorem perOk_map {K V : Ty} (hk : keyTy K = true) (hck : FoKeys P (.MapType K V
     rcases lookupK_mem κ _ _ with h | ⟨⟨a, b⟩, hm, h⟩ <;> rw [h]
     · exact hd
     · exact (hz a b hm).2
-  have hki : keysInf P ka = true := by rw [keysInf_erase a1]; exact keysInf_countless (FoKeys.countless hck)
+  have hki : keysInf P ka = true := by rw [keysInf_erase a1]; exact keysInf_countless (FoKeysB.keys hck).countless
   have hl := fun κ => hV.2 _ _ (tl a3 a4 κ) (tl b3 b4 κ)
   have hl' := fun κ => hV.2 _ _ (tl b3 b4 κ) (tl a3 a4 κ)
   have hdd := hV.2 da db a3 b3
@@ -795,7 +805,7 @@ theorem perOk_map {K V : Ty} (hk : keyTy K = true) (hck : FoKeys P (.MapType K V
   rw [perT_map hf]
   constructor
   · intro hs
-    have hm := fun n (hn : 0 < n) => (same_map_cls hO.toSoundRest hn hKfo (FoKeys.mapK hck) hki vk).1 (hs n)
+    have hm := fun n (hn : 0 < n) => (same_map_cls hO.toSoundRest hn hKfo (FoKeysB.keys hck).mapK hki vk).1 (hs n)
     have hd' := hdd.1 (sz fun n hn => (hm n hn).1)
     have hlk : ∀ κ, PerT (fnSpecT O P) V (lookupK κ xs da) (lookupK κ ys db) := fun κ => by
       by_cases hx : ∃ x ∈ xs, eqKey (entryKey x) = κ
@@ -816,7 +826,7 @@ theorem perOk_map {K V : Ty} (hk : keyTy K = true) (hck : FoKeys P (.MapType K V
   · rintro ⟨-, -, -, _, _, _, _, _, _, _, _, e1, e2, hd, -, hc⟩
     cases e1
     cases e2
-    refine sz fun n hn => (same_map_cls hO.toSoundRest hn hKfo (FoKeys.mapK hck) hki vk).2 ⟨hdd.2 hd n,
+    refine sz fun n hn => (same_map_cls hO.toSoundRest hn hKfo (FoKeysB.keys hck).mapK hki vk).2 ⟨hdd.2 hd n,
       fun x _ => (hl _).2 (relC_head (hc _) hd) n,
       fun y _ => (hl' _).2 (perT_symm _ _ _ (relC_head (hc _) hd)) n⟩
 

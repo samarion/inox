@@ -111,15 +111,12 @@ theorem LamsOk.of_erased (hA : InstAgree GT GT') {σ Γ : List (Id × Ty)} {e : 
   intro Δ ps b hm U hU tys vs hag hty hB hV
   have hc := tcE_mono_of hA (substAgree_refl _) _ (ctxAgree_erase _) _ hU
   rw [List.map_append, zip_map_erase, erase_all_erase_all] at hc
-  obtain ⟨h1, h2⟩ := h _ ps b (hm.erased hA) U hc tys vs hag hty
+  exact h _ ps b (hm.erased hA) U hc tys vs hag hty
     (fun x hx => by rw [ibVarTy_map_erase, Option.isSome_map]; exact hB x hx)
     (fun x T a hT ha => by
       rw [ibVarTy_map_erase] at hT
       obtain ⟨T', hT', rfl⟩ := Option.map_eq_some_iff.mp hT
       rw [erase_erase]; exact hV x T' a hT' ha)
-  refine ⟨h1.imp id fun h x T hx hf => ?_, h2⟩
-  have := h x (erase T) (by rw [ibVarTy_map_erase, hx]; rfl) hf
-  rwa [erase_erase] at this
 
 /-- The instance without the refinements of the types of its parameters and result. -/
 def eraseInst (q : Callee × List Ty × List Ty × Ty) : Callee × List Ty × List Ty × Ty :=

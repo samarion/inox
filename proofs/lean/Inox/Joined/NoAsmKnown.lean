@@ -766,7 +766,7 @@ theorem knR_ok [KeepsAdmitted O P] (hO : O.Sound) (hA : ∀ t v, O.admits P t v 
     rcases hk with hk | ⟨⟨⟨⟨hK, hck⟩, -⟩, -⟩, hV⟩
     · exact knOk_sameOk hO hA _ hk
     · have hVo := knR_ok hO hA V hV
-      exact ⟨knOk_map hO hK hVo.1, sameOk_map hO hK hck hVo.2⟩
+      exact ⟨knOk_map hO hK hVo.1, sameOk_map hO hK (FoKeys.of_foKeys hck) hVo.2⟩
   | .IntegerType, hk | .BooleanType, hk | .UnitType, hk | .CharType, hk | .RealType, hk
   | .StringType, hk | .BVType _ _, hk | .FPType _ _, hk | .RoundingModeType, hk
   | .TypeParameter _, hk | .SetType _, hk | .BagType _, hk

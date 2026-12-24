@@ -460,7 +460,7 @@ theorem sameTy_of_kn {qa : Question → Bool} (hqa : O.ConsistentC qa) : ∀ (T 
   | .ADTType _ _, _, h | .PropType, _, h | .PiType _ _, _, h | .SigmaType _ _, _, h
   | .RefinementType _ _ _, _, h => by
     simp only [Kn, knTy, Bool.and_eq_true] at h
-    exact .of_step (.fo (sh_fo h.1.1) h.2)
+    exact .of_step (.fo (sh_fo h.1.1) (FoKeys.of_foKeys h.2))
 
 include hTW in
 /-- A type-checked closure whose parameters and results are of `SameTyW` is congruent, where the
@@ -509,7 +509,7 @@ theorem sameTy_of_congTy {qa : Question → Bool} (hqa : O.ConsistentC qa) : ∀
   | .TypeParameter _, h | .SetType _, h | .BagType _, h | .MapType _ _, h | .ADTType _ _, h
   | .PropType, h | .PiType _ _, h | .SigmaType _ _, h | .RefinementType _ _ _, h => by
     simp only [congTy, Bool.and_eq_true] at h
-    exact .of_step (.fo h.1 h.2)
+    exact .of_step (.fo h.1 (FoKeys.of_foKeys h.2))
 
 /-- A type-checked closure is congruent where its parameters and its results are of `congTy`,
 whether or not functions are total. -/
