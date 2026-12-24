@@ -512,6 +512,32 @@ theorem hasQuotients_of_check {R : InputRead} {L : Link} {es : List Id}
 section
 variable [FunTyping] [ByResults] {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link}
 
+omit [FunTyping] [ByResults] in
+/-- The closure of a type-checked lambda of parameters of `tcvTy` types and a result of a `typedTy`
+type, where functions are partial, has results of the type of the result on values of the erased
+types of its parameters, whether or not Inox gives the closure its type. -/
+theorem fnTyped_of_tcv {O : Oracle} {P : Program} (hO : O.Sound) (hTW : O.TypingWF P)
+    (hP : Inox.Typing.PartialFns P) {W : Id → List Ty → Bool} (hW : Inox.Quotient.DetFields O P W)
+    (hI : Inox.Quotient.InvDet O P W) {ts : List Ty} {u : Ty} (hts : Inox.Quotient.detBs W ts = true)
+    (hf : ∀ t ∈ ts, ∀ v, HasE O P t v → Stored O P t v)
+    (hT : tcvTys (pSs P) (tcvSorts (pCs P) (pSs P)) ts = true) (hE1 : erase_all ts = ts)
+    (hu : typedTy (pCs P) (pSs P) u = true) (hE2 : erase u = u) {w : Value}
+    (hw : TCV O P (.FunctionType ts u) w) : FnTyped O P ts u w := by
+  intro vs hl hvs n r hr
+  have ha : O.have_types P (.Env [] []) vs ts = true := hTW.detC _ _
+    (Inox.Quotient.det_types hTW hl fun p m => Inox.Quotient.hasE_closed hTW hO hW hI (hvs p m)
+      (Inox.Quotient.detBs_mem hts _ (List.of_mem_zip (a := p.1) m).2)
+      (hf _ (List.of_mem_zip (a := p.1) m).2 _ (hvs p m)))
+  have hx : TCVL O P ts vs := by
+    have := tcvl_of_open hO hTW (Ts := ts) (by rwa [hE1])
+      (openAns_true hTW (by simp [Question.IsExt]) (by simpa using ha))
+    rwa [hE1] at this
+  have hrt : TCV O P u r := apply_tcv hO hw hx (Inox.Truth.fapply_sound_guarded hO hTW hr)
+  have ht : O.has_type P (.Env [] []) r u = true :=
+    hTW.detC _ _ (typed_of_tcv hO hTW u (.inl hP) hu hE2 [] hrt)
+  have h := Inox.Quotient.hasE_of_type hTW hO _ _ (Nat.lt_succ_self _) _ _ _ (Nat.lt_succ_self _) ht
+  rwa [show env_types (.Env [] []) = [] from rfl, Inox.QEquiv.resolveT_nil, hE2] at h
+
 /-- **A solution of an input with quotients gives one of the query**, where the checks of the link
 hold, under what the solver assumes of the quotients, if its function values are congruent. -/
 theorem quot_model_checked (off : ¬ByResults.on) (hful : ByResults.fulls = []) (hO : O.Sound) (hRsp : O.Respects) (hL : Inox.Extend.LogosTyping) (hTW : O.TypingWF R.program)
@@ -672,32 +698,65 @@ theorem quot_model_checked (off : ¬ByResults.on) (hful : ByResults.fulls = []) 
       simp only [capture, trim_vars_closed hclosed, sort_bindings]
     simp only [lamClo, hcap] at hcd ⊢
     have hc := hLams ps b hcodes hclosed tys
-    have ht : ∀ E, O.has_type R.program (.Env [] E) (.ClosureV ps b (.Env tys [])) (erase (L.dTy R g)) =
-        true := by
-      obtain ⟨T, hT, -, hty⟩ := hcd
-      simp only [Link.dTy, hT, Option.getD_some]
-      exact hty.1 hclT
     have h8 := t8 _ hdisp
-    have key : ∀ ts u, erase (L.dTy R g) = .FunctionType ts u →
-        Inox.Quotient.CongruentFn O R.program (LinkRep (cmpSorts R.program) O R.program)
-          (Inox.Quotient.shapeA ts) (Inox.Quotient.shapeT u) (.ClosureV ps b (.Env tys [])) ∧
-        FnTyped O R.program ts u (.ClosureV ps b (.Env tys [])) := by
-      intro ts u he
-      simp only [he, Bool.and_eq_true, List.all_eq_true] at h8
-      have ht := ht []
-      rw [he] at ht
-      have hE := Inox.Quotient.hasE_of_type hTW hO _ _ (Nat.lt_succ_self _) _ _ _
-        (Nat.lt_succ_self _) ht
-      rw [show env_types (.Env [] []) = [] from rfl, resolveT_nil, ← he, erase_erase, he] at hE
-      refine ⟨?_, fnTyped_of_type hO hTW hTW hD hDi
-        (detBs_of fun t h => (h8.1.1 t h).1) (fun t h _ hv => stored_flat hO hv (h8.1.1 t h).2) h8.1.2 ht⟩
-      cases hE with
-      | prim h => simp at h
-      | clo h1 h2 => exact (hc _ _ _ h1 h2).2.2
     obtain ⟨ts, u, he⟩ : ∃ ts u, erase (L.dTy R g) = .FunctionType ts u := by
       split at h8
       · next h => exact ⟨_, _, h⟩
       · cases h8
+    -- Inox admits the closure at a type of its erasure, and its applications have results of their type
+    have adm : ∃ T', erase T' = .FunctionType ts u ∧
+        admitted O R.program T' (.ClosureV ps b (.Env tys [])) = true ∧
+        FnTyped O R.program ts u (.ClosureV ps b (.Env tys [])) := by
+      have h8' := h8
+      simp only [he, Bool.and_eq_true, List.all_eq_true] at h8'
+      rcases hclT with hclT | hlcT
+      · have ht : ∀ E, O.has_type R.program (.Env [] E) (.ClosureV ps b (.Env tys []))
+            (erase (L.dTy R g)) = true := by
+          obtain ⟨T, hT, -, hty⟩ := hcd
+          simp only [Link.dTy, hT, Option.getD_some]
+          exact hty.1 hclT
+        have ht := ht []
+        rw [he] at ht
+        have hE := Inox.Quotient.hasE_of_type hTW hO _ _ (Nat.lt_succ_self _) _ _ _
+          (Nat.lt_succ_self _) ht
+        rw [show env_types (.Env [] []) = [] from rfl, resolveT_nil, ← he, erase_erase, he] at hE
+        have hft := fnTyped_of_type hO hTW hTW hD hDi
+          (detBs_of fun t h => (h8'.1.1 t h).1) (fun t h _ hv => stored_flat hO hv (h8'.1.1 t h).2)
+          h8'.1.2 ht
+        cases hE with
+        | prim h => simp at h
+        | clo h1 h2 => exact ⟨_, h1, h2, hft⟩
+      · -- a lambda of parameters of `tcvTy` and of a result of `typedTy`, where functions are partial
+        obtain ⟨T, hT, ⟨-, htcv⟩, -⟩ := hcd
+        have hdT : L.dTy R g = T := by simp only [Link.dTy, hT, Option.getD_some]
+        rw [hdT] at he
+        simp only [Link.lcTyped, Bool.and_eq_true, Bool.not_eq_true', hT, Option.any_some, he] at hlcT
+        obtain ⟨hPt, hts, hu⟩ := hlcT
+        have hPF : Inox.Typing.PartialFns R.program := by
+          simp [InputRead.program, Inox.Typing.PartialFns, hPt]
+        rw [he] at htcv
+        have hE1 : erase_all ts = ts ∧ erase u = u := by
+          have h := congrArg erase he
+          rw [erase_erase, he] at h
+          simp only [erase, Ty.FunctionType.injEq] at h
+          exact ⟨h.1.symm, h.2.symm⟩
+        refine ⟨erase T, by rw [erase_erase, he], ?_, fnTyped_of_tcv hO hTW hPF hD hDi
+          (detBs_of fun t h => (h8'.1.1 t h).1) (fun t h _ hv => stored_flat hO hv (h8'.1.1 t h).2)
+          hts hE1.1 hu hE1.2 htcv⟩
+        have hadm := admissible_of_tcv (P := R.program) hO.toSoundRest (T := erase T)
+          (by rw [erase_erase, he]; exact htcv)
+        simp only [admitted, hadm, hTW.admits _ _ (Inox.Typing.admitNeed_of_partial hPF _),
+          Bool.or_true, Bool.true_and]
+    have key : ∀ ts u, erase (L.dTy R g) = .FunctionType ts u →
+        Inox.Quotient.CongruentFn O R.program (LinkRep (cmpSorts R.program) O R.program)
+          (Inox.Quotient.shapeA ts) (Inox.Quotient.shapeT u) (.ClosureV ps b (.Env tys [])) ∧
+        FnTyped O R.program ts u (.ClosureV ps b (.Env tys [])) := by
+      intro ts' u' he'
+      rw [he] at he'
+      simp only [Ty.FunctionType.injEq] at he'
+      obtain ⟨rfl, rfl⟩ := he'
+      obtain ⟨T', h1, h2, hft⟩ := adm
+      exact ⟨(hc _ _ _ h1 h2).2.2, hft⟩
     exact ⟨hcd, ⟨.inr ⟨ps, b, _, rfl, hcodes⟩, hHQ, ⟨_, _, _, rfl⟩, _, _, _, .refl _, (key ts u he).1⟩, key⟩
 
 end
