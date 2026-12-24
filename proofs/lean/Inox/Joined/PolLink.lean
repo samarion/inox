@@ -350,7 +350,7 @@ def blow (K : PolLow C) : Nat → C → Bool → Expr → Expr → Bool
         | .PropAssume p' c' => (low K n γ true p p' || K.Gq γ p') && blow K n γ b c c'
         | _ => false) || (K.Di γ p && blow K n γ b c e')
       | .IfExpr c a d => (match qIf e' with
-        | some q => !propForm c && low K n γ true c q.1 && low K n γ false c q.1 &&
+        | some q => !propForm c && K.L γ true c q.1 && low K n γ true c q.1 && low K n γ false c q.1 &&
             blow K n γ b a q.2.1 &&
             blow K n γ b d q.2.2
         | none => false)
@@ -878,7 +878,7 @@ theorem body_at (hO : O.Sound) (hK : K.Ok Gs G O P Pq) {A : Asm}
         · next q hq =>
           rcases q with ⟨c', a', d'⟩
           simp only [Bool.and_eq_true] at hm
-          obtain ⟨⟨⟨⟨-, hcT⟩, hcF⟩, ha⟩, hd⟩ := hm
+          obtain ⟨⟨⟨⟨⟨-, -⟩, hcT⟩, hcF⟩, ha⟩, hd⟩ := hm
           have hct' := ftruthA_of_bool hct
           cases t
           · exact qIf_sound hq (ih N γ env env' hI false c c' jb hcF hjb hct')

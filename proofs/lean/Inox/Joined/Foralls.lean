@@ -7032,11 +7032,32 @@ def _root_.Inox.Lowered.LSig.lemSig (S : Inox.Lowered.LSig) : Inox.Lowered.LSig 
 def Link.lemPairs (R : InputRead) (L : Link) : List (Id × Id × List LK) :=
   L.lem.filterMap fun (f, g) => (R.sigs.lookup f).map fun (ks, _) => (f, g, ks)
 
+/-- A call whose arguments are variables in scope (`Γ`). -/
+def varArgs (Γ : Id → Option (Expr × LK)) : Expr → Bool
+  | .FunctionInvocation _ _ args => args.all fun a => match a with
+    | .Variable x => (Γ x).isSome
+    | _ => false
+  | _ => false
+
+/-- The leaves of `pqLeaf` that aren't propositions: the truth of a leaf of the query then gives
+that of the leaf of the input (a quantifier of the query skips the instances that get stuck, see
+`Inox.Lowered.QD`). -/
+def npLeaf (S : LSig) (γ : QCtx) (b : Bool) (e e' : Expr) : Bool :=
+  pqLeaf S γ b e e' && !Inox.FMono.propForm e
+
+/-- The calls of `Link.pqUfs` that the lowering of the bodies of lemmas unfolds: those at
+variables, which have values, as the input evaluates the arguments that the query may not read. -/
+def Link.lemU (R : InputRead) (L : Link) (γ : QCtx) (e : Expr) : Option (QCtx × Expr) :=
+  if varArgs γ.2 e then unfoldQ (L.sig R).lemSig L.lamCode R.funs (L.pqUfs R) γ e else none
+
 /-- The lowering of the bodies of the lemmas of the input to the conditions of those of the query:
-that of the propositions of the input (`Link.pqLow0`), with the signature without lemmas. -/
+that of the propositions of the input (`Link.pqLow0`), with the signature without lemmas, at
+leaves that aren't propositions (`npLeaf`), unfolding calls at variables (`Link.lemU`) and dropping
+only assumptions of the input that hold in every environment (`LSig.holdsP`), so that it has a
+converse: where the condition of a lemma of the query holds, so does the body of the lemma. -/
 def Link.lemLow (R : InputRead) (L : Link) : PolLow QCtx :=
-  qLowB (L.sig R).lemSig (L.predPairs R) (pqLeaf (L.sig R).lemSig) (fun _ _ => false)
-    (unfoldQ (L.sig R).lemSig L.lamCode R.funs (L.pqUfs R))
+  qLowB (L.sig R).lemSig (L.predPairs R) (npLeaf (L.sig R).lemSig) (fun _ _ => false)
+    (L.lemU R) (fun _ p => (L.sig R).lemSig.holdsP p)
 
 /-- The lemmas of the link are lowered to those of the query (`lemmaPairOk`), which equations
 define, and so are the predicates that their bodies call, with `Link.lemLow`. -/
