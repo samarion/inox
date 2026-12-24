@@ -152,7 +152,7 @@ theorem ve_step (hO : O.SoundRest) {s : Nat}
           rw [dite_eq_left rfl]
           rw [hF] at hF'; cases hF'
           simp only [Bool.and_eq_true] at ha hb
-          rw [values_eq_c hO (forall2_of_valTys IH (ctorTys_foTys hF hT) (ctorTys_keyC hF hT hK)
+          rw [values_eq_c hO (forall2_of_valTys IH (ctorTys_foTys hF hT) (ctorTys_keyC hF hK)
             ha.2 hb.2
             (fun x hx => by have := List.sizeOf_lt_of_mem hx; omega)
             (fun y hy => by have := List.sizeOf_lt_of_mem hy; omega))]
@@ -755,8 +755,8 @@ theorem tr_fo : ∀ {l : Leaf} {T : Ty} {a b : Value}, TRq Ws P l T a b →
     simp only [foTy, Bool.and_eq_true] at hT
     simp only [canonD]; rw [trm_fo h hT.1 hT.2, tr_fo hd hT.2]
   | _, _, _, _, .refine h, hT => tr_fo h (by simpa only [foTy] using hT)
-  | _, _, _, _, .perm _ _ _ h, _ => h
-  | _, _, _, _, .mapS _ h hd _, hT => by
+  | _, _, _, _, .perm _ _ _ _ h, _ => h
+  | _, _, _, _, .mapS _ _ h hd _, hT => by
     simp only [foTy, Bool.and_eq_true] at hT
     exact canonD_map_iff.mpr ⟨tr_fo hd hT.2, fun κ => by
       unfold lookupK

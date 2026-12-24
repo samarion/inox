@@ -741,7 +741,7 @@ theorem partEqs_holds (hO : O.Sound) (hOne : OneLow O P R L C CT)
         ∃ N : Int, ∀ m, N ≤ m → feval_boolA (asmC G O P) G O P m env' g' = .Ok true) := by
   obtain ⟨hofv, hb⟩ := hd v hu
   simp only [partEqs, Bool.or_eq_true, Bool.and_eq_true] at h
-  rcases h with ⟨hfo, h⟩ | h
+  rcases h with ⟨⟨hfo, hkc⟩, h⟩ | h
   swap
   · exact partLow_holds hO hOne hOwn hEnv hLE h hb hu
   split at h
@@ -749,19 +749,20 @@ theorem partEqs_holds (hO : O.Sound) (hOne : OneLow O P R L C CT)
     simp only [Bool.and_eq_true] at h
     obtain ⟨hr, B, xs, rfl, hx⟩ := hb
     simp only [PartDef.ty, erase, foTy] at hfo
+    simp only [PartDef.ty, erase, keyCTy] at hkc
     refine ⟨_, lowersB_eval hEnv hLE h.1 fun n => set_empty_eval (P := R.program) hO (hu _ n),
       fun h0 => ?_⟩
     have hne : xs ≠ [] := by simpa using h0
     refine ⟨hne, ?_⟩
     obtain ⟨x, xs', rfl⟩ := List.exists_cons_of_ne_nil hne
-    exact lowersB_eval hEnv hLE h.2 fun n => set_parts_eval (P := R.program) hO hfo (hu _ n)
+    exact lowersB_eval hEnv hLE h.2 fun n => set_parts_eval (P := R.program) hO hfo hkc (hu _ n)
       hofv (.head _) (hx x xs' rfl) hr
   · next p k w dv rest K V =>
     simp only [Bool.and_eq_true] at h
     obtain ⟨hr, k0, v0, es, δ, rfl, hδ, hx⟩ := hb
     simp only [PartDef.ty, erase, foTy, Bool.and_eq_true] at hfo
     refine ⟨_, lowersB_eval hEnv hLE h.1 fun n =>
-      map_empty_eval (P := R.program) hO hfo.1.1 hfo.1.2 hfo.2 (hu _ n) hofv hδ, fun h0 => ?_⟩
+      map_empty_eval (P := R.program) hO hfo.1 (by simpa only [PartDef.ty] using hkc) hfo.2 (hu _ n) hofv hδ, fun h0 => ?_⟩
     have hne : es ≠ [] := by
       rintro rfl
       exact absurd (canonD_map_iff.mpr ⟨rfl, fun _ => rfl⟩) (@of_decide_eq_false _ (_) h0)
@@ -769,7 +770,7 @@ theorem partEqs_holds (hO : O.Sound) (hOne : OneLow O P R L C CT)
     obtain ⟨⟨a, b'⟩, es', rfl⟩ := List.exists_cons_of_ne_nil hne
     obtain ⟨ha, hb'⟩ := hx a b' es' rfl
     exact lowersB_eval hEnv hLE h.2 fun n =>
-      map_parts_eval (P := R.program) hO hfo.1.1 hfo.1.2 hfo.2 (hu _ n) hofv ha hb' hr
+      map_parts_eval (P := R.program) hO hfo.1 (by simpa only [PartDef.ty] using hkc) hfo.2 (hu _ n) hofv ha hb' hr
 
 /-- An assumption of `partGuard` holds where the path of the definition has a value of the type `T`
 and the variables of the definition its parts. -/
