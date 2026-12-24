@@ -1034,8 +1034,12 @@ literals, variables or selections of these, which are the same with any fuel
 (`plainTerm` in [`ParamFacts.lean`](../Inox/ParamFacts.lean)).
 
 A step that changes a function value inside of a term that doesn't type check
-(`tcE`) is left out: a term with a call of an uninterpreted function, or with a
-lambda whose body is a proposition.
+(`tcE`) is left out: a term with a call of an uninterpreted function with type
+arguments, or with a lambda whose body is a proposition. A call of an
+uninterpreted function without type parameters has the type that the input
+declares (`stepGt`), as in a model whose interpretations are of the types of
+their functions (`stepGt_sub` in
+[`UnintInstances.lean`](../Inox/Joined/UnintInstances.lean)).
 
 ### Steps in the bodies of the definitions ([`Joined/BodySteps.lean`](../Inox/Joined/BodySteps.lean))
 
@@ -1851,6 +1855,26 @@ invariants of these terms (`typedAppsX`, `typedAppsX_hold`).
   arguments (`Lowers.unintT`, `LSig.unintsT`), whose interpretations are of
   their types at their type arguments (`tyAt`). Boolean arguments of these
   applications are of the kind of the Booleans (`LK.bool`).
+- **Calls in lambdas.** The type check of the body of a lambda gives a call of an uninterpreted
+  function without type parameters the type that the input declares (`lamGtU`). In a model whose
+  interpretations are of the types of their functions, the bodies of the interpretations type check
+  too, with instances of the functions that they call, so the closure of the lambda is one of the
+  function values that the quantifiers of the semantics range over
+  ([`UnintInstances.lean`](../Inox/Joined/UnintInstances.lean), `instsOf_ok`). Lambdas that call
+  uninterpreted functions with type arguments are left out, as a model needn't have an
+  interpretation at each type argument, and so are all of them where the classes of function values
+  go by results (`ByResults`).
+  The same holds of the predicates in the contracts of function types (`tyGtU`,
+  [`ContractMono.lean`](../Inox/Joined/ContractMono.lean)).
+- **Calls in lambdas under total functions.** Inox types a closure where its applications have values and
+  come to no `PropAssume`. The interpretations are of the types of their functions, so their applications
+  have values at arguments of the types of the parameters (`sideUnints`, `unintVals`), and come to no
+  `PropAssume` either (`unint_safe`, [`SafeUnints.lean`](../Inox/Joined/SafeUnints.lean)). A lambda that
+  calls them is then typed as one that calls functions of the input is.
+- **Calls in refinements of sets and maps.** The predicate of a refinement of a type of sets or
+  maps is type checked with the same instances (`collTy`, `InputRead.stepGt`), so that the typing
+  symbol of the type decides it at the lowerings where the predicate calls uninterpreted functions
+  without type parameters.
 - **Calls lowered under their refinement.** A call of an uninterpreted function
   without type parameters whose result is refined, of a dependent type whose
   parameters are of primitive types (`basicTy`), may also be lowered under the

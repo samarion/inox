@@ -54,7 +54,7 @@ each is a closure of a lambda without free variables that the query may name by 
 of its other names (`Link.lr`), or a lambda that is one of these where the type parameters in scope have
 their types. It is a function value of the type of the dispatcher, of the code of the closure of the lambda
 of `Link.lc` in the empty environment. -/
-theorem lamAt_closed (_off : ¬ByResults.on) [KeepsAdmitted O R.program] (hO : O.Sound) (hTW : O.TypingWF R.program)
+theorem lamAt_closed (_off : ¬ByResults.on) [KeepsAdmitted O R.program] [InterpsOk O R] (hO : O.Sound) (hTW : O.TypingWF R.program)
     (h : lamsClosed R r L = true) (hQ : L.quots.isNone = false) {CT : DCodes} {C : Codes} {Cd : Vals}
     {Gs : Graph} {c : Id} {ws : List Value} {v : Value}
     (hv : LamAt CT (L.sig R) C Cd Gs O R.program c ws v) :
@@ -170,7 +170,7 @@ theorem codesAt_of_code {CT : DCodes} {C C' : Codes} (hC : C.code = C'.code) (g 
 
 /-- **The closures of a lambda that the link names by a code have one lowering**, the code of its closure
 in the empty environment. -/
-theorem lamOne_link (off : ¬ByResults.on) [KeepsAdmitted O R.program] (hO : O.Sound) (hTW : O.TypingWF R.program) (h : lamsClosed R r L = true)
+theorem lamOne_link (off : ¬ByResults.on) [KeepsAdmitted O R.program] [InterpsOk O R] (hO : O.Sound) (hTW : O.TypingWF R.program) (h : lamsClosed R r L = true)
     (hQ : L.quots.isNone = false) {C : Codes} {Cd : Vals} {Gs : Graph}
     (hC : C.code = (codesT O R.program (linkCd O R.program)).code)
     {c : Id} {ps : List Param} {b : Expr} {g : Id} (hg : L.lc.lookup c = some (ps, b, g)) (ws : List Value) :
@@ -218,7 +218,7 @@ theorem lams_lc (h : lamsClosed R r L = true) {c : Id} {ps : List Param} {b : Ex
 
 /-- **The graph `lamsBy` answers the constant of a lambda of such a link with the code of its closure in
 the empty environment.** -/
-theorem lamBy_link (off : ¬ByResults.on) [KeepsAdmitted O R.program] (hO : O.Sound) (hTW : O.TypingWF R.program) (h : lamsClosed R r L = true)
+theorem lamBy_link (off : ¬ByResults.on) [KeepsAdmitted O R.program] [InterpsOk O R] (hO : O.Sound) (hTW : O.TypingWF R.program) (h : lamsClosed R r L = true)
     (hQ : L.quots.isNone = false) (hjf : L.jf = []) {C : Codes} {Cd : Vals} {Gs : Graph}
     (hC : C.code = (codesT O R.program (linkCd O R.program)).code)
     {c : Id} {ps : List Param} {b : Expr} {g : Id} (hg : L.lc.lookup c = some (ps, b, g)) :
@@ -247,7 +247,7 @@ theorem lamBy_link (off : ¬ByResults.on) [KeepsAdmitted O R.program] (hO : O.So
 /-- **The closures of the lambdas that the link names by codes agree**: each is of the kind of its
 dispatcher where `Cd` has the function values of the type of the dispatcher (`hfl`), and all have the code
 of the closure in the empty environment, with any codes `C` of the classes of `codesT`. -/
-theorem lamsAgree_link (off : ¬ByResults.on) [KeepsAdmitted O R.program] (hO : O.Sound) (hTW : O.TypingWF R.program) (h : lamsClosed R r L = true)
+theorem lamsAgree_link (off : ¬ByResults.on) [KeepsAdmitted O R.program] [InterpsOk O R] (hO : O.Sound) (hTW : O.TypingWF R.program) (h : lamsClosed R r L = true)
     (hQ : L.quots.isNone = false) {C : Codes} {Cd : Vals} {Gs : Graph}
     (hC : C.code = (codesT O R.program (linkCd O R.program)).code)
     (hfl : ∀ c ps0 b0 g, L.lc.lookup c = some (ps0, b0, g) → ∀ ps b, R.codes (.Lambda ps b) = true →
@@ -269,7 +269,7 @@ theorem lamsAgree_link (off : ¬ByResults.on) [KeepsAdmitted O R.program] (hO : 
 
 /-- **The graph that answers the constants of the lambdas by their closures' lowerings gives what the
 lowering asks** of the graph of the query, for a link that names lambdas by codes only. -/
-theorem lamOk_link (off : ¬ByResults.on) [KeepsAdmitted O R.program] (hO : O.Sound) (hTW : O.TypingWF R.program) (h : lamsClosed R r L = true)
+theorem lamOk_link (off : ¬ByResults.on) [KeepsAdmitted O R.program] [InterpsOk O R] (hO : O.Sound) (hTW : O.TypingWF R.program) (h : lamsClosed R r L = true)
     (hQ : L.quots.isNone = false) {C : Codes} {Cd : Vals} {Gs G : Graph}
     (hC : C.code = (codesT O R.program (linkCd O R.program)).code)
     (hfl : ∀ c ps0 b0 g, L.lc.lookup c = some (ps0, b0, g) → ∀ ps b, R.codes (.Lambda ps b) = true →

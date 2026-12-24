@@ -1109,10 +1109,12 @@ the input by `L` is right in the graph `G` (`Inox.Lowered.LinkSim`), the variabl
 stand for those of the input have the values that these are lowered to, and the variables of the query that name lambdas of `Link.lc`
 have the codes of closures of these (`Inox.Lowered.LamVar`), and those that name lambdas of
 `Link.lm` the closures that apply such codes, at the values `vs` of the variables of the query. The
-graph answers the calls of these variables with their values (`names`). -/
+graph answers the calls of these variables with their values (`names`). The instances that the steps of
+the simplifications read are among some that Inox accepts (`steps`). -/
 structure LamsLinked (O : Oracle) (R : InputRead) (r : TermSteps) (L0 L : Link) (G : Graph)
     (vs : List Value) : Prop where
   link : ∃ Bs, L = Link.withInBs { L0 with ur := [] } Bs ∨ L = (L0.withRefs R r).withInBs Bs
+  steps : ∀ e, GTSub R.program (R.stepGt e)
   sim : LinkSim noGraph G O (linkProgram R r L0) R.program (L.sig R) (codesT O R.program (linkCd O R.program))
     (CodeTy O R L) (linkCT O (linkCd O R.program) R L)
   apps : ∀ h ks k, (L.sig R).apps h = some (ks, k) →

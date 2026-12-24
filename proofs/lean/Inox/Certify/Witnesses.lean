@@ -62,7 +62,7 @@ def lamRef (R : InputRead) (L : Link) (D : List Data) (c : Id) (C : Ty) : Option
 /-- The applications of the lambda `c` of the parameters `qs` and the body `b`, which captures `as` at the
 kinds `kd`, have values at arguments of the types `Ts`: these are integers and Booleans, and the body is
 of a kind (`kindE`), or these are of any types, and the body has values as `lamRuns` finds. -/
-def lamDet (R : InputRead) (L : Link) (W : List (Id × List Ty × List Ty)) (c : Id)
+def lamDet (R : InputRead) (L : Link) (W : List (Callee × List Ty × List Ty)) (c : Id)
     (kd : Id → LK) (as : List (Id × Id)) (qs : List Param) (b : Expr) (Ts : List Ty) : Bool :=
   (match kindsOf Ts with
     | some ks => decide ((param_ids qs).length = ks.length) &&
@@ -71,7 +71,7 @@ def lamDet (R : InputRead) (L : Link) (W : List (Id × List Ty × List Ty)) (c :
 
 /-- The applications of the lambda that the variable `c` of the query names have values, at arguments of
 the erasures of the types of the parameters of `T` (`lamDet`). -/
-def lamDetB (R : InputRead) (L : Link) (W : List (Id × List Ty × List Ty)) (c : Id) (T : Ty) : Bool :=
+def lamDetB (R : InputRead) (L : Link) (W : List (Callee × List Ty × List Ty)) (c : Id) (T : Ty) : Bool :=
   match lamInfo L c, fnParts T with
   | some (_, qs, b, _), some (ps, _, _) =>
     lamDet R L W c ((L.sig R).lamKind c) (lamCaps L c) qs b (erase_params ps)
@@ -93,7 +93,7 @@ def clLamRefs (R : InputRead) (r : TermSteps) (L0 : Link) : List (TRef × (Ty �
 /-- The body of the lambda that the function `f` of the query lifts, of the parameters `ps` and the body
 `b`, whose closures the dispatcher `h` applies, has values of its type under total functions
 (`lamValued`). -/
-def liftValuedB (R : InputRead) (L : Link) (W : List (Id × List Ty × List Ty))
+def liftValuedB (R : InputRead) (L : Link) (W : List (Callee × List Ty × List Ty))
     (V : List (Id × List Ty × List Ty × Ty)) (f : Id) (ps : List Param) (b : Expr) (h : Id) : Bool :=
   R.total && ((L.sig R).lamDefs f).isEmpty &&
     ((L.sig R).lamArgs f).all (fun p => occurs_free p.1 (.Lambda ps b)) &&
@@ -105,7 +105,7 @@ def liftValuedB (R : InputRead) (L : Link) (W : List (Id × List Ty × List Ty))
 is, at arguments that have values of the input, and the dispatcher of the code that the call gives,
 whose function values Inox types, whatever the bodies of the lambdas are or as the body of this one has
 values. -/
-def liftRefB (R : InputRead) (L : Link) (W : List (Id × List Ty × List Ty))
+def liftRefB (R : InputRead) (L : Link) (W : List (Callee × List Ty × List Ty))
     (V : List (Id × List Ty × List Ty × Ty)) (D : List Data) (S : List Sig) (Γ : List (Id × Ty))
     (u : SmtTerm) : Option (Id × Id) :=
   S.findSome? fun s =>
@@ -146,7 +146,7 @@ def liftCalls (R : InputRead) (r : TermSteps) (L0 : Link) : List (SmtTerm × Smt
 
 /-- The applications of the lambda that the function `f` of the query lifts have values, at
 arguments of the erasures of the types of the parameters of `T`, as for `lamDetB`. -/
-def liftDetB (R : InputRead) (L : Link) (W : List (Id × List Ty × List Ty)) (f : Id) (T : Ty) : Bool :=
+def liftDetB (R : InputRead) (L : Link) (W : List (Callee × List Ty × List Ty)) (f : Id) (T : Ty) : Bool :=
   match (L.sig R).lams f, fnParts T with
   | some (qs, b, _), some (ps, _, _) => ((L.sig R).lamDefs f).isEmpty &&
       ((L.sig R).lamArgs f).all (fun p => occurs_free p.1 (.Lambda qs b)) &&
@@ -249,8 +249,8 @@ theorem capKinds_ok {Tk : Id → List Ty → Option (Id × List LK)} {Cd : Vals}
       | (rw [hk] at h3; cases h3; exact key _ ⟨_, rfl⟩)
 
 theorem lamDet_ok [Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) (hRsp : O.Respects)
-    {R : InputRead} {L : Link} [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program) (hcl : L.CloSorts R (L.cloSorts R))
-    {W : List (Id × List Ty × List Ty)} (hW : CallsV O R.program W)
+    {R : InputRead} {L : Link} [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program) (hcl : L.CloSorts R (L.cloSorts R))
+    {W : List (Callee × List Ty × List Ty)} (hW : CallsV O R.program W)
     {c : Id} {kd : Id → LK} {vs : List Binding} {as : List (Id × Id)}
     (h : ∀ p ∈ as, ∃ w, lookup_var vs p.1 = .Ok w ∧ Has (L.sig R).kinds (CodeTy O R L) (kd p.1) w)
     {qs : List Param} {b : Expr} {Ts : List Ty} (hE1 : erase_all Ts = Ts)
@@ -303,7 +303,7 @@ theorem liftDetB_inBs (R : InputRead) (L : Link) (bs : List Binding) :
 /-- The variables of the query that name lambdas hold function values of the types of `clLamRefs`, whose
 applications have values where it says so. -/
 theorem clLamRefs_hold [Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) (hRsp : O.Respects)
-    {R : InputRead} [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program) (hit : R.InterpsTyped O)
+    {R : InputRead} [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program) (hit : R.InterpsTyped O)
     {r : TermSteps} {L0 L : Link} (hcl0 : L0.CloSorts R (L0.cloSorts R)) {G : Graph} {vs : List Value}
     (hL : LamsLinked O R r L0 L G vs)
     {bs : List Binding}
@@ -434,7 +434,7 @@ theorem inv_liftCalls [Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound)
 /-- The calls that lift lambdas hold function values of the types of `liftLamRefs`, whose applications
 have values where it says so. -/
 theorem liftLamRefs_hold [Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) (hRsp : O.Respects)
-    {R : InputRead} [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program) (hit : R.InterpsTyped O)
+    {R : InputRead} [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program) (hit : R.InterpsTyped O)
     {r : TermSteps} {L0 L : Link} (hcl0 : L0.CloSorts R (L0.cloSorts R)) {G : Graph} [G.Reads]
     [G.Unfolds] {vs : List Value} (hL : LamsLinked O R r L0 L G vs)
     (hty : LogosTyping) (hS : SigOk (dataOf r) (sigsR r)) (hD : dataCheck (dataOf r) = true)
@@ -540,7 +540,7 @@ theorem liftLamRefs_hold [Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) (hR
 values of the types of `lamRefs`,
 whose applications have values where `lamRefsD` says so. -/
 theorem lamRefsD_hold [Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) (hRsp : O.Respects)
-    {R : InputRead} {r : TermSteps} [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program) (hit : R.InterpsTyped O) {L0 L : Link}
+    {R : InputRead} {r : TermSteps} [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program) (hit : R.InterpsTyped O) {L0 L : Link}
     (hcl0 : L0.CloSorts R (L0.cloSorts R)) {G : Graph} [G.Reads] [G.Unfolds] {vs : List Value}
     (hL : LamsLinked O R r L0 L G vs) (hty : LogosTyping) (hS : SigOk (dataOf r) (sigsR r))
     (hD : dataCheck (dataOf r) = true)

@@ -2,6 +2,7 @@
 module
 
 public import Inox.Joined.SideTyping
+public import Inox.Joined.UnintInstances
 public import Inox.Joined.Inhabited
 public import Inox.Joined.WitVals
 public import Inox.Joined.Link
@@ -84,7 +85,7 @@ theorem hasValues_typed {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.Typin
 /-- The condition of `diffGuardCheck` has a value in every solution, and the parameters have values
 of their types where it doesn't hold. -/
 theorem diffGuard_of_check [ByResults] {O : Oracle} (hO : O.Sound) (hRsp : O.Respects) {R : InputRead}
-    [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program)
+    [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program)
     (hR : ByResults.on → ResultsOk O R.program) {d : DiffDef}
     (h : diffGuardCheck R d = true) {vs : List Value} (hsol : InputSolution O R vs) {bs : List Binding}
     (hbs : bind_all (R.vars.map Prod.fst) vs = .Ok bs) :
@@ -117,7 +118,7 @@ def diffStepCheckP [ByResults] (R : InputRead) (d : DiffDef) : Bool :=
 /-- What `diffTyCheck` gives of a definition in every solution of `R` where its condition holds: as `DiffStepP`, where the
 values of `f` and `g` aren't extensionally equal if the input says that they differ. -/
 theorem diffTy_of_check [ByResults] {O : Oracle} (hO : O.Sound) (hRsp : O.Respects) (hEC : O.ExtCoherent) {R : InputRead}
-    [KeepsAdmitted O R.program]
+    [KeepsAdmitted O R.program] [InterpsOk O R]
     (hTW : O.TypingWF R.program) (hR : ByResults.on → ResultsOk O R.program)
     (hE : IsExt R.program) {d : DiffDef}
     (h : diffTyCheck R d = true) :
@@ -246,7 +247,7 @@ def openSubs : Nat → Expr → List Expr
 
 /-- The type of the function values of the expression `e` of the input, erased, if it is one of these. -/
 def sideFnTy (R : InputRead) (e : Expr) : Option (List Ty × Ty) :=
-  match (tcE R.ctors R.sorts (instL (lamGt R e)) [] (sideCtx R e) e).map erase with
+  match (tcE R.ctors R.sorts (R.stepGt e) [] (sideCtx R e) e).map erase with
   | some (.FunctionType Ts U) => some (Ts, U)
   | _ => none
 
@@ -538,16 +539,17 @@ theorem witDiffs_ok [ByResults] (R : InputRead) (r : Inox.TermSteps) (L : Link) 
 
 theorem diffsOkP_of_check [ByResults] {O : Oracle} (hO : O.Sound) (hRsp : O.Respects)
     (hEC : O.ExtCoherent) :
-    ∀ (ds : List DiffDef) {R : InputRead} [KeepsAdmitted O R.program], O.TypingWF R.program →
+    ∀ (ds : List DiffDef) {R : InputRead} [KeepsAdmitted O R.program] [InterpsOk O R], O.TypingWF R.program →
       IsExt R.program → (ByResults.on → ResultsOk O R.program) → diffsCheckP R ds = true →
       DiffsOkP O R ds
-  | [], _, _, _, _, _, _ => trivial
-  | d :: ds, R, _, hTW, hE, hR, h => by
+  | [], _, _, _, _, _, _, _ => trivial
+  | d :: ds, R, _, _, hTW, hE, hR, h => by
     simp only [diffsCheckP, Bool.and_eq_true] at h
     have h1 := h.1
     simp only [diffStepCheckP, Bool.and_eq_true, Bool.or_eq_true, List.all_eq_true] at h1
     obtain ⟨hTs, hU, -, hlen, hfr, hfg⟩ := diffTy_of_check hO hRsp hEC hTW hR hE h1.1.2
     have : KeepsAdmitted O (R.addVars d.ws d.Ts).program := ‹KeepsAdmitted O R.program›
+    have : InterpsOk O (R.addVars d.ws d.Ts) := ⟨InterpsOk.typed (O := O) (R := R), InterpsOk.fit (O := O) (R := R)⟩
     refine ⟨⟨hTs, hU, hlen, hfr, fun vs hs bs hbs => ?_⟩,
       diffsOkP_of_check hO hRsp hEC ds (R := R.addVars d.ws d.Ts) hTW hE hR h.2⟩
     · obtain ⟨hg1, hin⟩ := h1
@@ -655,10 +657,11 @@ theorem addVarsL_take {n : Nat} : ∀ (ds : List DiffDef) (R : InputRead), n ≤
       simp only [InputRead.addVars, List.length_append]; omega)).trans (by
       simp only [InputRead.addVars]; exact List.take_append_of_le_length h)
 
-theorem interpsTyped_addVarsL {O : Oracle} : ∀ (ds : List DiffDef) {R : InputRead},
-    InputRead.InterpsTyped O R → InputRead.InterpsTyped O (R.addVarsL ds)
+/-- The input with the variables of definitions has the interpretations of the input. -/
+theorem interpsOk_addVarsL {O : Oracle} : ∀ (ds : List DiffDef) {R : InputRead},
+    InterpsOk O R → InterpsOk O (R.addVarsL ds)
   | [], _, h => h
-  | d :: ds, R, h => interpsTyped_addVarsL ds (R := R.addVars d.ws d.Ts) h
+  | d :: ds, R, h => interpsOk_addVarsL ds (R := R.addVars d.ws d.Ts) ⟨h.typed, h.fit⟩
 
 theorem diffStepCheckP_interps [ByResults] (R : InputRead) (is : List Interpretation) (d : DiffDef) :
     diffStepCheckP { R with interps := is } d = diffStepCheckP R d := by
@@ -684,15 +687,15 @@ other variables are bound, and its function values are of `CallsTyped`. -/
 theorem no_solution_withWits [ByResults] {O : Oracle} (hO : O.Sound) (hRsp : O.Respects) (hEC : O.ExtCoherent)
     {R : InputRead} {L : Link} {ds : List DiffDef} (hok : diffsCheckP R ds = true)
     (hE : ds = [] ∨ R.extEq = true) (hn : L.outer ≤ R.vars.length)
-    (hR : ByResults.on → ∀ (is : List Interpretation), InputRead.InterpsTyped O { R with interps := is } →
+    (hR : ByResults.on → ∀ (is : List Interpretation), InterpsOk O { R with interps := is } →
       O.TypingWF { R with interps := is }.program → KeepsAdmitted O { R with interps := is }.program →
         ResultsOk O { R with interps := is }.program)
-    (h : ∀ (is : List Interpretation), InputRead.InterpsTyped O { R.addVarsL ds with interps := is } →
+    (h : ∀ (is : List Interpretation), InterpsOk O { R.addVarsL ds with interps := is } →
       O.TypingWF { R.addVarsL ds with interps := is }.program →
       KeepsAdmitted O { R.addVarsL ds with interps := is }.program →
       ∀ vs, WitFIn O { R.addVarsL ds with interps := is } (L.addWits ds) vs →
         ¬ InputSolution O { R.addVarsL ds with interps := is } vs) :
-    ∀ (is : List Interpretation), InputRead.InterpsTyped O { R with interps := is } →
+    ∀ (is : List Interpretation), InterpsOk O { R with interps := is } →
       O.TypingWF { R with interps := is }.program →
       KeepsAdmitted O { R with interps := is }.program →
       ∀ vs, (∀ bs, bind_all (R.vars.map Prod.fst) vs = .Ok bs → ∀ cs, ∀ d ∈ L.parts,
@@ -701,7 +704,7 @@ theorem no_solution_withWits [ByResults] {O : Oracle} (hO : O.Sound) (hRsp : O.R
           (InputRead.bindsOf { R with interps := is } vs) →
         ¬ InputSolution O { R with interps := is } vs := by
   intro is hit hTW hKA vs hparts hcalls
-  have h' := h is (by rw [← addVarsL_interps]; exact interpsTyped_addVarsL ds hit)
+  have h' := h is (by rw [← addVarsL_interps]; exact interpsOk_addVarsL ds hit)
     (by rw [← addVarsL_interps, addVarsL_program]; exact hTW)
     (by rw [← addVarsL_interps, addVarsL_program]; exact hKA)
   rcases hE with rfl | hx

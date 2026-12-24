@@ -54,7 +54,7 @@ theorem lamWf_closed {c : Id} {ps : List Param} {b : Expr} {T : Ty}
 /-- The closures of a lambda that type checks in the context of a constant of no captured variables,
 where no type is bound or it names no type parameter, are function values of its type, of the code of its
 closure in the empty environment. -/
-theorem lamWf_code [KeepsAdmitted O R.program] (hO : O.Sound) (hTW : O.TypingWF R.program) {c : Id}
+theorem lamWf_code [KeepsAdmitted O R.program] [InterpsOk O R] (hO : O.Sound) (hTW : O.TypingWF R.program) {c : Id}
     {ps : List Param} {b : Expr} {Ts : List Ty} {U : Ty}
     (hwf : LamWf R (L.laCtx R c []) (.Lambda ps b) (.FunctionType Ts U))
     {tys : List TypeBinding} (hty : tys = [] ∨ NoTyParams (.Lambda ps b)) (vs : List Binding) :
@@ -81,7 +81,7 @@ constant `c` of `Link.lc`, or one of its other names of `Link.lr`, is a lambda o
 query may name by codes and that captures nothing, and its closures are function values of the type of
 the dispatcher of the constant, where no type is bound or it names no type parameter, of the code of the closure of the lambda of the constant in the empty
 environment. -/
-theorem lamRen_code [KeepsAdmitted O R.program] (hO : O.Sound) (hTW : O.TypingWF R.program)
+theorem lamRen_code [KeepsAdmitted O R.program] [InterpsOk O R] (hO : O.Sound) (hTW : O.TypingWF R.program)
     (h : lamsClosed R r L = true) {c : Id} {ps0 ps : List Param} {b0 b : Expr} {g : Id}
     (hg : L.lc.lookup c = some (ps0, b0, g)) (hr : (ps, b) = (ps0, b0) ∨ (c, ps, b) ∈ L.lr)
     {tys : List TypeBinding} (hty : tys = [] ∨ NoTyParams (.Lambda ps b)) (vs : List Binding) :

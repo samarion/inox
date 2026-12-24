@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
+public import Inox.Joined.UnintInstances
 public import Inox.Joined.Applications.Calls
 public import Inox.Truth
 public import Inox.ExprEqRefl
@@ -112,20 +113,6 @@ variable whose results the query has as values of `B` (`Link.fitsAt`). The typin
 link theorem picks (`mkTyping`) types the closures that call these graphs. -/
 def linkHs (R : InputRead) (r : TermSteps) (L : Link) (_As : List Ty) (B : Ty) (h : Id) : Prop :=
   ∃ Ts U, L.appTy R h = some (.FunctionType Ts U) ∧ L.fitsAt R r h B U = true
-
-theorem lookup_interpretation_some : ∀ {is : List Interpretation} {f : Id} {tps : List Ty}
-    {ps : List Id} {pts : List Ty} {r : Ty} {b : Expr},
-      Interpretation.Interpretation f tps ps pts r b ∈ is → ∃ i, lookup_interpretation is f tps = .Ok i
-  | [], _, _, _, _, _, _, h => by cases h
-  | .Interpretation g us ps' pts' r' b' :: is, f, tps, ps, pts, r, b, h => by
-    rw [lookup_interpretation]
-    split
-    · exact ⟨_, rfl⟩
-    · next hne =>
-      rcases List.mem_cons.mp h with h | h
-      · simp only [Interpretation.Interpretation.injEq] at h
-        exact absurd ⟨h.1, h.2.1⟩ hne
-      · exact lookup_interpretation_some h
 
 theorem lookup_append_none {l l' : List (Id × Value)} {x : Id}
     (h : l.lookup x = none) : (l ++ l').lookup x = l'.lookup x := by
@@ -854,7 +841,7 @@ theorem guardSortsOk_spec {R : InputRead} {r : TermSteps} {L : Link} (h : unints
     (hfd : L.unintTyOf R f = some (.PiType ps U)) :
     (plainDatas (dataOf r)).all (plainData (dataOf r) (plainDatas (dataOf r))) = true ∧
       ∀ T ∈ param_types ps, ((((L.freePar R T = true ∨ L.fnPar R T = true) ∨
-        collTy R.funs R.ctors R.sorts T = true) ∨ L.decDeep R T = true) ∨
+        collTy R.stepGt R.ctors R.sorts T = true) ∨ L.decDeep R T = true) ∨
           ∃ A, parSort (dataOf r) (plainDatas (dataOf r)) L.μ L.τ T = some A) ∧
         deepParOk R r L T = true := by
   unfold unintsCheck at h

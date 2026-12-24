@@ -288,7 +288,7 @@ theorem contract_result (hTW : O.TypingWF R.program) (hC : R.ContractsHold O)
 /-- The typings of `contractRuns` hold: the calls of the functions of the input that have a value
 where their guards hold, at arguments of the types of the parameters, hold the lowering of a value
 of their declared type. -/
-theorem contractRuns_ok [G.Reads] [G.Unfolds] (hO : O.Sound) (hRsp : O.Respects) [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program)
+theorem contractRuns_ok [G.Reads] [G.Unfolds] (hO : O.Sound) (hRsp : O.Respects) [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program)
     (hty : LogosTyping) (hsrc : sourceCheck r = true)
     (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L))
     {env : Env} {M : SmtModel}
