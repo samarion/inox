@@ -195,33 +195,34 @@ mutual
 def refTyOf (N : Names) (pos : Ty → Kind → Bool) (pred : List (Id × Kind) → Kind → Id → Expr → Expr → Bool)
     (fn : List (Id × Kind) → List Ty → List Ty → Ty → List Kind → Kind → Bool)
     (pi : List (Id × Kind) → List Param → List Param → Ty → List Kind → Kind → Bool) (bag : Ty → Ty → Nat → Bool)
-    (srt : Id → Option (List Id)) : Bool → List (Id × Kind) → Ty → Ty → Kind → Bool
+    (srt : Id → Option (List Id)) (inst : Bool → Id → List Ty → List Ty → Kind → Bool) : Bool → List (Id × Kind) → Ty → Ty → Kind → Bool
   | a, Γ, t, t', k =>
     (tyEq (erase t) t && tyEq (encTy N t) t' && pos t k) ||
     match t, t', k with
     | .RefinementType x t p, .RefinementType x' t' p', k =>
-      x == x' && refTyOf N pos pred fn pi bag srt a Γ t t' k && pred Γ k x p p'
+      x == x' && refTyOf N pos pred fn pi bag srt inst a Γ t t' k && pred Γ k x p p'
     | .FunctionType ts u, .FunctionType ts' u', .fn ks k =>
-      fn Γ ts ts' u ks k && refTyOf N pos pred fn pi bag srt false Γ u u' k
+      fn Γ ts ts' u ks k && refTyOf N pos pred fn pi bag srt inst false Γ u u' k
     | .PiType ps u, .PiType ps' u', .fn ks k =>
-      pi Γ ps ps' u ks k && refTyOf N pos pred fn pi bag srt false ((param_ids ps).zip ks ++ Γ) u u' k
+      pi Γ ps ps' u ks k && refTyOf N pos pred fn pi bag srt inst false ((param_ids ps).zip ks ++ Γ) u u' k
     | .TupleType (t :: ts), .TupleType (t' :: ts'), .tuple (k :: ks) =>
-      refTyOf N pos pred fn pi bag srt a Γ t t' k &&
-        refTyOf N pos pred fn pi bag srt a Γ (.TupleType ts) (.TupleType ts') (.tuple ks)
+      refTyOf N pos pred fn pi bag srt inst a Γ t t' k &&
+        refTyOf N pos pred fn pi bag srt inst a Γ (.TupleType ts) (.TupleType ts') (.tuple ks)
     | .BagType A, .ADTType s [A'], .bag i => s == N.wbag && bag A A' i && (a || !tyEq (erase A) A && baseRef A')
-    | .SetType A, .SetType A', .set k => refTyOf N pos pred fn pi bag srt a Γ A A' k && noBag N (erase A)
+    | .SetType A, .SetType A', .set k => refTyOf N pos pred fn pi bag srt inst a Γ A A' k && noBag N (erase A)
     | .MapType A B, .MapType A' B', .map kk kv =>
-      refTyOf N pos pred fn pi bag srt a Γ A A' kk && refTyOf N pos pred fn pi bag srt a Γ B B' kv &&
+      refTyOf N pos pred fn pi bag srt inst a Γ A A' kk && refTyOf N pos pred fn pi bag srt inst a Γ B B' kv &&
         noBag N (erase A) && noBag N (erase B)
-    | .SigmaType [] U, .SigmaType [] U', .tuple [k] => refTyOf N pos pred fn pi bag srt a Γ U U' k
+    | .SigmaType [] U, .SigmaType [] U', .tuple [k] => refTyOf N pos pred fn pi bag srt inst a Γ U U' k
     | .SigmaType (.Param x A :: ps) U, .SigmaType (.Param x' A' :: ps') U', .tuple (k :: ks) =>
-      x == x' && refTyOf N pos pred fn pi bag srt a Γ A A' k &&
-        refTyOf N pos pred fn pi bag srt a ((x, k) :: Γ) (.SigmaType ps U) (.SigmaType ps' U') (.tuple ks)
-    | .ADTType s args, .ADTType s' args', .app s'' ks =>
-      s' == s && s'' == s && args'.length == args.length && ks.length == args.length && noBags N (erase_all args) &&
-        refTysOf N pos pred fn pi bag srt a args args' ks && match srt s with
+      x == x' && refTyOf N pos pred fn pi bag srt inst a Γ A A' k &&
+        refTyOf N pos pred fn pi bag srt inst a ((x, k) :: Γ) (.SigmaType ps U) (.SigmaType ps' U') (.tuple ks)
+    | .ADTType s args, .ADTType s' args', k => s' == s && (inst a s args args' k || match k with
+      | .app s'' ks => s'' == s && args'.length == args.length && ks.length == args.length && noBags N (erase_all args) &&
+        refTysOf N pos pred fn pi bag srt inst a args args' ks && match srt s with
           | some tps => args.length == tps.length
           | none => false
+      | _ => false)
     | _, _, _ => false
 termination_by _ _ t => sizeOf t
 
@@ -229,9 +230,9 @@ termination_by _ _ t => sizeOf t
 def refTysOf (N : Names) (pos : Ty → Kind → Bool) (pred : List (Id × Kind) → Kind → Id → Expr → Expr → Bool)
     (fn : List (Id × Kind) → List Ty → List Ty → Ty → List Kind → Kind → Bool)
     (pi : List (Id × Kind) → List Param → List Param → Ty → List Kind → Kind → Bool) (bag : Ty → Ty → Nat → Bool)
-    (srt : Id → Option (List Id)) : Bool → List Ty → List Ty → List Kind → Bool
-  | a, A :: as, A' :: as', k :: ks => refTyOf N pos pred fn pi bag srt a [] A A' k &&
-      refTysOf N pos pred fn pi bag srt a as as' ks
+    (srt : Id → Option (List Id)) (inst : Bool → Id → List Ty → List Ty → Kind → Bool) : Bool → List Ty → List Ty → List Kind → Bool
+  | a, A :: as, A' :: as', k :: ks => refTyOf N pos pred fn pi bag srt inst a [] A A' k &&
+      refTysOf N pos pred fn pi bag srt inst a as as' ks
   | _, _, _, _ => true
 termination_by _ as => sizeOf as
 end
@@ -239,11 +240,12 @@ end
 theorem refTyOf_sound {N : Names} {pos : Ty → Kind → Bool} {pred : List (Id × Kind) → Kind → Id → Expr → Expr → Bool}
     {fn : List (Id × Kind) → List Ty → List Ty → Ty → List Kind → Kind → Bool}
     {pi : List (Id × Kind) → List Param → List Param → Ty → List Kind → Kind → Bool} {bag : Ty → Ty → Nat → Bool}
-    {srt : Id → Option (List Id)} : ∀ (n : Nat) {a : Bool} {Γ : List (Id × Kind)} {t t' : Ty} {k : Kind}, sizeOf t < n →
-      refTyOf N pos pred fn pi bag srt a Γ t t' k = true →
+    {srt : Id → Option (List Id)} {inst : Bool → Id → List Ty → List Ty → Kind → Bool} : ∀ (n : Nat) {a : Bool} {Γ : List (Id × Kind)} {t t' : Ty} {k : Kind}, sizeOf t < n →
+      refTyOf N pos pred fn pi bag srt inst a Γ t t' k = true →
       RefTy N (fun t k => erase t = t ∧ pos t k = true) (fun Γ k x p p' => pred Γ k x p p' = true)
         (fun Γ ts ts' u ks k => fn Γ ts ts' u ks k = true) (fun Γ ps ps' u ks k => pi Γ ps ps' u ks k = true)
-        (fun A A' i => bag A A' i = true) (fun s tps => srt s = some tps) a Γ t t' k
+        (fun A A' i => bag A A' i = true) (fun s tps => srt s = some tps)
+        (fun a s args args' k => inst a s args args' k = true) a Γ t t' k
   | 0, _, _, _, _, _, hn, _ => absurd hn (Nat.not_lt_zero _)
   | n + 1, a, Γ, t, t', k, hn, hc => by
     rw [refTyOf.eq_def] at hc
@@ -278,9 +280,16 @@ theorem refTyOf_sound {N : Names} {pos : Ty → Kind → Bool} {pred : List (Id 
       · simp only [Bool.and_eq_true, beq_iff_eq] at hc
         obtain ⟨⟨rfl, h1⟩, h2⟩ := hc
         exact .sigmaCons (refTyOf_sound n (by simp at hn; omega) h1) (refTyOf_sound n (by simp at hn ⊢; omega) h2)
-      · rename_i s args s' args' s'' ks
+      · rename_i k s args s' args'
+        simp only [Bool.and_eq_true, beq_iff_eq, Bool.or_eq_true] at hc
+        obtain ⟨rfl, hc | hc⟩ := hc
+        · exact .inst hc
+        split at hc
+        swap
+        · cases hc
+        rename_i s'' ks
         simp only [Bool.and_eq_true, beq_iff_eq] at hc
-        obtain ⟨⟨⟨⟨⟨⟨rfl, rfl⟩, hl'⟩, hk⟩, hnb⟩, ha⟩, hs⟩ := hc
+        obtain ⟨⟨⟨⟨⟨rfl, hl'⟩, hk⟩, hnb⟩, ha⟩, hs⟩ := hc
         split at hs
         swap
         · cases hs
@@ -336,6 +345,12 @@ theorem refBagCheck_sound {C : Coverage} {Te : Types} {I : List SortInst} {A A' 
   exact h1.elim (fun h => ⟨_, refArgCheck_sound _ (Nat.lt_succ_self _) h, .inl rfl, hm⟩)
     fun h => ⟨_, refArgCheck_sound _ (Nat.lt_succ_self _) h, .inr rfl, hm⟩
 
+/-- Whether the sort `s` at the type arguments `args`, encoded as `args'`, is one of `I`, as an argument (`a`): in
+the results of functions its trees would have to be tidy. -/
+def refInstCheck (C : Coverage) (Te : Types) (I : List SortInst) (a : Bool) (s : Id) (args args' : List Ty)
+    (k : Kind) : Bool :=
+  a && refArgCheck C.names C.sig Te I [] (.ADTType s args) (.ADTType s args') k
+
 /-- The type of the tuples of arguments of the parameters: a type of dependent tuples (`teleTy`), but for parameters
 without refinements. -/
 def argTuple (ps : List Param) : Ty :=
@@ -386,6 +401,12 @@ def quantBagCheck (C : Coverage) (J : List SortInst) (A A' : Ty) (i : Nat) : Boo
   refBagCheck C C.elems J A A' i &&
     foFnTyCheck C.names C.sig (elemTy C.elems) C.elems C.own (exactFns C) (foOf C.sig) (.BagType (erase A)) (.bag i)
 
+/-- Whether quantifiers may range over the values of the sort `s` at the type arguments `args`, encoded as `args'`, as
+`refInstCheck` says. -/
+def quantInstCheck (C : Coverage) (J : List SortInst) (a : Bool) (s : Id) (args args' : List Ty) (k : Kind) : Bool :=
+  refInstCheck C C.elems J a s args args' k &&
+    foFnTyCheck C.names C.sig (elemTy C.elems) C.elems C.own (exactFns C) (foOf C.sig) (erase (.ADTType s args)) k
+
 /-- Whether the values of the type `t` of the kind `k` and those of `t'` correspond in both directions, where the
 variables `Γ` are in scope: `t` may refine types that quantifiers may range over, the results and parameters of
 functions of these, dependent or not and of any order up to `n`, their components, and, where `a`, the elements of
@@ -399,7 +420,7 @@ def refDetCheck (C : Coverage) (J : List SortInst) : Nat → Bool → List (Id �
       (fun Γ ps ps' u ks k => param_ids ps' == param_ids ps &&
         fnDetCheck C J (refDetCheck C J n true) Γ (erase_params ps) (argTuple ps) (argTuple ps') u ks k)
       (quantBagCheck C J) (fieldSort C.sig C.names (foFnTyCheck C.names C.sig (elemTy C.elems) C.elems C.own (exactFns C)
-        (foOf C.sig))) a Γ t t' k
+        (foOf C.sig))) (quantInstCheck C J) a Γ t t' k
 
 /-- The order of the functions in types that `refDetCheck` goes to. -/
 def refFuel : Nat := 100
@@ -436,7 +457,7 @@ def refTyCheck (C : Coverage) (F : List (Id × List Ty × Kind)) (I J : List Sor
     List (Id × Kind) → Ty → Ty → Kind → Bool :=
   refTyOf C.names (foPosTyCheck C F Te) (fun Γ k x p p' => termsCheck C Te ((x, k) :: Γ) p p')
     (fun Γ ts ts' => fnEncCheck C F I J Te Γ (erase_all ts) (.TupleType ts) (.TupleType ts')) (piEncCheck C F I J Te)
-    (refBagCheck C Te I) (fieldSort C.sig C.names (foPosTyCheck C F Te)) true
+    (refBagCheck C Te I) (fieldSort C.sig C.names (foPosTyCheck C F Te)) (refInstCheck C Te I) true
 
 /-- Whether the types of the variables that hold functions are encoded, and hold functions as
 `refTyCheck` says, with the sorts `F`, and those of `I` at type arguments with refinements. -/

@@ -579,7 +579,7 @@ variables in scope have values that relate. -/
 theorem refTy_enc {pos : Ty → Kind → Prop} {pred : List (Id × Kind) → Kind → Id → Expr → Expr → Prop}
     {fn : List (Id × Kind) → List Ty → List Ty → Ty → List Kind → Kind → Prop}
     {pi : List (Id × Kind) → List Param → List Param → Ty → List Kind → Kind → Prop} {bag : Ty → Ty → Nat → Prop}
-    {srt : Id → List Id → Prop} (hpos : ∀ t k, pos t k → erase t = t ∧ EncPos O Ps P N R E T0 S t k)
+    {srt : Id → List Id → Prop} {inst : Bool → Id → List Ty → List Ty → Kind → Prop} (hpos : ∀ t k, pos t k → erase t = t ∧ EncPos O Ps P N R E T0 S t k)
     (hpred : ∀ Γ k x p p', pred Γ k x p p' → ∀ vars vars' v v', VarsRel O P N R E T0 S Γ vars vars' →
       Rel O P N R E T0 S k v v' → O.holds Ps (.Env [] (.Binding x v :: vars)) p = true →
         O.holds P (.Env [] (.Binding x v' :: vars')) p' = true)
@@ -590,8 +590,10 @@ theorem refTy_enc {pos : Ty → Kind → Prop} {pred : List (Id × Kind) → Kin
     (hbag : ∀ A A' i, bag A A' i → erase A' = encTy N (erase A) ∧
       (∀ x, O.WF (.has_type P (.Env [] []) x A')) ∧
         TypedAlike O Ps P N R E T0 S [] [] (.BagType A) (.ADTType N.wbag [A']) (.bag i))
+    (hinst : ∀ a s args args' k, inst a s args args' k → ∀ Γ,
+      RefEnc O Ps P N R E T0 S a Γ (.ADTType s args) (.ADTType s args') k)
     {fld : Ty → Kind → Prop} (hFB : FieldBase N fld) (hD : FieldSorts S N fld srt)
-    (hfld : ∀ t k, fld t k → ClosedTy O t ∧ pos t k) {a : Bool} {Γ : List (Id × Kind)} {T T' : Ty} {k : Kind} (h : RefTy N pos pred fn pi bag srt a Γ T T' k) :
+    (hfld : ∀ t k, fld t k → ClosedTy O t ∧ pos t k) {a : Bool} {Γ : List (Id × Kind)} {T T' : Ty} {k : Kind} (h : RefTy N pos pred fn pi bag srt inst a Γ T T' k) :
     RefEnc O Ps P N R E T0 S a Γ T T' k := by
   have hO := hB.sound
   have hT := hB.typing
@@ -675,6 +677,7 @@ theorem refTy_enc {pos : Ty → Kind → Prop} {pred : List (Id × Kind) → Kin
       exact ⟨.TupleV (w1 :: ws), _, Inox.Equivalent.ev_tuple
         (show equiv_values (a :: as) (w1 :: ws) = true by simp [q1, q2]), .tupleCons r1 r2,
         fun vars' hΓ => (tuple_cons_iff hO hT).2 ⟨_, _, rfl, t1 vars' hΓ, t2 vars' hΓ⟩⟩
+  | inst h => exact hinst _ _ _ _ _ h _
   | set _ hn ih => exact set_refEnc hB.toBaseCore hn ih
   | map _ _ hn hn' ih ih' => exact map_refEnc hB.toBaseCore hn hn' ih ih'
   | sigmaLast _ ih => exact sigmaLast_refEnc hB.toBaseCore ih

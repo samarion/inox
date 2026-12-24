@@ -1,4 +1,5 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
+import Inox.RefBack
 import Inox.RefArgs
 import Inox.PairBack
 
@@ -72,6 +73,50 @@ theorem resBag_back {A A' : Ty} {i : Nat} {k : Kind} (h : RefArg S N Te D [] A A
     · exact .elem i x x'' hx
     · exact hB.relK i x x'' hx
   exact h.back_base hB hT hT0 hb vars [] (.nil vars []) x x'' hx' (hel x n hm).2 t1
+
+end
+
+section
+variable (hB : Base O Ps P N R E T0 S inv bi eq b1 b2)
+include hB
+
+/-- The typing of values at a sort is the same in any variables. -/
+theorem sort_typed_vars {Q : Program} {s : Id} {args : List Ty} {v : Value}
+    (hw : ∀ vars, O.WF (.has_type Q (.Env [] vars) v (.ADTType s args))) (vars vars' : List Binding) :
+    O.has_type Q (.Env [] vars) v (.ADTType s args) = O.has_type Q (.Env [] vars') v (.ADTType s args) := by
+  have d := (hB.sound.det_answer (hw vars)).of_rhs (q' := .has_type Q (.Env [] vars') v (.ADTType s args)) fun qa => by
+    cases v <;> rfl
+  exact (hB.sound.det d).symm
+
+variable (hSo : S.Ok) (hC : Inox.CallPred.Same S.calls Ps P) (hT : O.Answered) {Te : Nat → Ty → Prop}
+  {D : Id → List Ty → List Ty → Kind → Prop} (hT0 : TysAt O N S.quant Te T0 [] [])
+  {pred : Id → List Ty → List Id → Kind → Id → Expr → Expr → Prop} {okS okP : Id → Bool}
+  (hI : RefSorts O Ps P N R E T0 S Te D pred okS okP)
+include hSo hC hT hT0 hI
+
+/-- **The values of a sort at type arguments with refinements have encodings**, as an argument. -/
+theorem inst_refEnc {s : Id} {args args' : List Ty} {k : Kind}
+    (h : RefArg S N Te D [] (.ADTType s args) (.ADTType s args') k) (Γ : List (Id × Kind)) :
+    RefEnc O Ps P N R E T0 S true Γ (.ADTType s args) (.ADTType s args') k := by
+  have al := (refArg_alike hB hSo hC hT hT0 hI h).1
+  refine ⟨h.erased, fun h => (by cases h), fun vars vars0 v _ hv => ?_⟩
+  obtain ⟨v', t1, hr⟩ := al.fwd vars vars0 v hv
+  exact ⟨v, v', Inox.Equivalent.eqv_refl v, hr, fun vars' _ =>
+    (sort_typed_vars hB (fun vars => al.wfP vars v') vars' vars0).trans t1⟩
+
+/-- **The values of a sort at type arguments with refinements and their encodings correspond in both directions**, as
+arguments. -/
+theorem inst_refDet {plain plainS : Ty → Prop} (hK : Keeps O P plain) (hKS : Keeps O Ps plainS) {s : Id}
+    {args args' : List Ty} {k : Kind} (h : RefArg S N Te D [] (.ADTType s args) (.ADTType s args') k)
+    (hpS : plainS (erase (.ADTType s args))) (hp : plain (encTy N (erase (.ADTType s args)))) (Γ : List (Id × Kind)) :
+    RefDet O Ps P N R E T0 S true Γ (.ADTType s args) (.ADTType s args') k := by
+  obtain ⟨al, -, hE⟩ := refArg_alike hB hSo hC hT hT0 hI h
+  refine ⟨fun vars vars' v' _ => hT.wfc (al.wfP vars' v'), fun _ vars vars' v _ => hT.wfc (al.wfS vars v),
+    fun h => (by cases h), fun vars vars' v' _ hv => ?_, fun vars v hv => ?_, fun vars' v' hv => ?_⟩
+  · obtain ⟨v, t1, hr⟩ := al.back vars vars' v' hv
+    exact ⟨v, hr.toE, t1⟩
+  · exact hKS.typed _ (erase_erase _) hpS _ _ (h.typed_erase hB hT hI vars v hv)
+  · exact hK.typed _ (by rw [erase_enc, erase_erase]) hp _ _ (hE vars' v' hv)
 
 end
 end Inox.Encoded

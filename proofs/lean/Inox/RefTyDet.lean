@@ -204,7 +204,7 @@ theorem refTy_det {plain plainS : Ty → Prop} (hK : Keeps O P plain) (hKS : Kee
     {pos : Ty → Kind → Prop} {pred : List (Id × Kind) → Kind → Id → Expr → Expr → Prop}
     {fn : List (Id × Kind) → List Ty → List Ty → Ty → List Kind → Kind → Prop}
     {pi : List (Id × Kind) → List Param → List Param → Ty → List Kind → Kind → Prop} {bag : Ty → Ty → Nat → Prop}
-    {srt : Id → List Id → Prop} (henc : ∀ a Γ T T' k, RefTy N pos pred fn pi bag srt a Γ T T' k → RefEnc O Ps P N R E T0 S a Γ T T' k)
+    {srt : Id → List Id → Prop} {inst : Bool → Id → List Ty → List Ty → Kind → Prop} (henc : ∀ a Γ T T' k, RefTy N pos pred fn pi bag srt inst a Γ T T' k → RefEnc O Ps P N R E T0 S a Γ T T' k)
     (hpos : ∀ t k, pos t k → erase t = t ∧ EncAlike O Ps P N R E T0 S t k ∧
       ∀ r r', RelE O P N R E T0 S k r r' → admissible O Ps (O.lambdas Ps) t r = true →
         O.has_type P (.Env [] []) r' (encTy N t) = true → O.has_type Ps (.Env [] []) r t = true)
@@ -227,8 +227,10 @@ theorem refTy_det {plain plainS : Ty → Prop} (hK : Keeps O P plain) (hKS : Kee
       ∀ vars vars' v v', RelE O P N R E T0 S (.bag i) v v' →
         admissible O Ps (O.lambdas Ps) (.BagType (erase A)) v = true →
         O.has_type P (.Env [] vars') v' (.ADTType N.wbag [A']) = true → O.has_type Ps (.Env [] vars) v (.BagType A) = true)
+    (hinst : ∀ a s args args' k, inst a s args args' k → ∀ Γ,
+      RefDet O Ps P N R E T0 S a Γ (.ADTType s args) (.ADTType s args') k)
     {fld : Ty → Kind → Prop} (hFB : FieldBase N fld) (hD : FieldSorts S N fld srt)
-    (hfld : ∀ t k, fld t k → ClosedTy O t ∧ pos t k) {a : Bool} {Γ : List (Id × Kind)} {T T' : Ty} {k : Kind} (h : RefTy N pos pred fn pi bag srt a Γ T T' k) :
+    (hfld : ∀ t k, fld t k → ClosedTy O t ∧ pos t k) {a : Bool} {Γ : List (Id × Kind)} {T T' : Ty} {k : Kind} (h : RefTy N pos pred fn pi bag srt inst a Γ T T' k) :
     RefDet O Ps P N R E T0 S a Γ T T' k := by
   have hO := hB.sound
   have hT := hB.typing
@@ -358,6 +360,7 @@ theorem refTy_det {plain plainS : Ty → Prop} (hK : Keeps O P plain) (hKS : Kee
       have a2 := ihr.admP vars' _ t2
       simp only [erase, erase_all, encTy, encTys] at a2 ⊢
       exact admissible_tuple (ih.admP vars' _ t1) a2
+  | inst h => exact hinst _ _ _ _ _ h _
   | set h hn ih => exact set_refDet hB.toBaseCore hR hn (henc _ _ _ _ _ h) ih
   | map h h' hn hn' ih ih' => exact map_refDet hB.toBaseCore hR hn hn' (henc _ _ _ _ _ h) (henc _ _ _ _ _ h') ih ih'
   | sigmaLast _ ih => exact sigmaLast_refDet hB.toBaseCore ih
