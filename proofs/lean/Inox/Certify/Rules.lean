@@ -1266,7 +1266,7 @@ def valuesIter (R : InputRead) (r : TermSteps) (L : Link) (qg qf ql : List Inox.
   | 0, J => J
   | n + 1, J =>
     let J' := J ++ totalK R r L (lamRefs R r L) J
-    let B := (callValues R r L qg qf ql C CA J').filter (fun q => !J'.contains q) ++ typedCalls R r L J'
+    let B := (callValues R r L qg qf ql C CA J').withoutP J' ++ typedCalls R r L J'
     if B.isEmpty then J' else valuesIter R r L qg qf ql C CA n (J' ++ B)
 
 /-- The calls that have values where their guards hold: those that the steps

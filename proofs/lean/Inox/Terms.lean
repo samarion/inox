@@ -3,6 +3,7 @@ module
 
 public import Inox.Accept
 public import Inox.InstArgs
+public import Inox.TermEq
 public import Inox.TypingFold
 public import Cpc.SmtTranslate
 import all Cpc.Logos
@@ -4001,6 +4002,102 @@ def cmpR (t : SmtTerm) : SmtTerm :=
     | some i, some j => .Boolean (decide (j ≤ i))
     | _, _ => t
   | _ => t
+
+/-! ### `cmpR`, compiled
+
+Most comparisons are not of integers: `cmpRL` gives up at the first operand that isn't one, and asks
+for the sorts of the fields of a construction only where the selected one is an integer. -/
+
+/-- `selR`, whatever the sorts of the fields. -/
+def selU : SmtTerm → SmtTerm
+  | .Apply (.DtSel s d i j) y => match (ctorSpine (selU y)).bind fun q => q.2[j]? with
+    | some t => t
+    | none => .Apply (.DtSel s d i j) y
+  | t => t
+
+theorem selU_eq (y : SmtTerm) : ((ctorSpine (selR y)).isSome ∨ ∃ k, selR y = .Numeral k) →
+    selU y = selR y := by
+  fun_induction selR y with
+  | case1 s d i j y t ht ih =>
+    intro _
+    unfold selArg at ht
+    split at ht
+    · next s' d' i' args hc =>
+      rw [selU, ih (.inl (by rw [hc]; rfl)), hc]
+      split at ht
+      · simp only [Option.bind_some, ht]
+      · cases ht
+    · cases ht
+  | case2 s d i j y ht ih =>
+    rintro (h | ⟨k, h⟩)
+    · simp [ctorSpine] at h
+    · cases h
+  | case3 t h => intro _; unfold selU; split <;> first | rfl | exact absurd rfl (h _ _ _ _ _)
+
+/-- `numR`, which gives up at the first operand that isn't an integer. -/
+def numRL : SmtTerm → Option Int
+  | .Numeral i => some i
+  | .Apply (.DtSel s d i j) x => match selU (.Apply (.DtSel s d i j) x) with
+    | .Numeral _ => match selR (.Apply (.DtSel s d i j) x) with
+      | .Numeral k => some k
+      | _ => none
+    | _ => none
+  | .plus x y => (numRL x).bind fun i => (numRL y).map fun j => i + j
+  | .neg x y => (numRL x).bind fun i => (numRL y).map fun j => i + -j
+  | _ => none
+
+@[csimp] theorem numR_eq_L : @numR = @numRL := by
+  funext t
+  fun_induction numR t with
+  | case1 => rfl
+  | case2 s d i j x k h =>
+    simp only [numRL]
+    rw [selU_eq _ (.inr ⟨k, h⟩), h]
+  | case3 s d i j x h =>
+    simp only [numRL]
+    split
+    · cases hk : selR (.Apply (.DtSel s d i j) x) <;> first | rfl | exact (h _ hk).elim
+    · rfl
+  | case4 x y i j hx hy ihx ihy | case6 x y i j hx hy ihx ihy =>
+    simp only [numRL, ← ihx, ← ihy, hx, hy, Option.bind_some, Option.map_some]
+  | case5 x y h ihx ihy | case7 x y h ihx ihy =>
+    simp only [numRL, ← ihx, ← ihy]
+    cases hx : numR x with
+    | none => rfl
+    | some i => cases hy : numR y with
+      | none => rfl
+      | some j => exact (h i j hx hy).elim
+  | case8 t h1 h2 h3 h4 =>
+    unfold numRL
+    split
+    · exact (h1 _ rfl).elim
+    · exact (h2 _ _ _ _ _ rfl).elim
+    · exact (h3 _ _ rfl).elim
+    · exact (h4 _ _ rfl).elim
+    · rfl
+
+/-- `cmpR`, with `numRL`. -/
+def cmpRL (t : SmtTerm) : SmtTerm :=
+  let cmp (x y : SmtTerm) (p : Int → Int → Bool) : SmtTerm := match numRL x with
+    | some i => match numRL y with
+      | some j => .Boolean (p i j)
+      | none => t
+    | none => t
+  match t with
+  | .lt x y => cmp x y fun i j => decide (i < j)
+  | .leq x y => cmp x y fun i j => decide (i ≤ j)
+  | .gt x y => cmp x y fun i j => decide (j < i)
+  | .geq x y => cmp x y fun i j => decide (j ≤ i)
+  | _ => t
+
+@[csimp] theorem cmpR_eq_L : @cmpR = @cmpRL := by
+  funext t
+  unfold cmpR cmpRL
+  rw [numR_eq_L]
+  split
+  all_goals first
+    | rfl
+    | (dsimp only; generalize numRL _ = a; generalize numRL _ = b; cases a <;> cases b <;> rfl)
 
 /-- `t` reduced under the literals `K`: the subterms that `K` gives a value are that value, an
 `ite` whose condition reduces to a literal is its branch, Boolean operators of literals are
