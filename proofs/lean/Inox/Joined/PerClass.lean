@@ -246,6 +246,22 @@ theorem perTy_fields {s c : Id} {tps Fs : List Ty} (hp : perTy P (.ADTType s tps
   · exact perTy_of_perFo F (perFo_iff.2 ⟨foTys_all.1 (ctorTys_foTys hF hfo) F hm,
       FoKeysB.ctorTys hF (perFo_keysB hf) F hm⟩)
 
+/-- The values of a map of `perTy` of a first-order type of values are of `perTy`. -/
+theorem perTy_mapV {K V : Ty} (hp : perTy P (.MapType K V) = true) (hfo : FoTy P V) :
+    perTy P V = true := by
+  cases hf : perFo P (.MapType K V)
+  · exact (perTy_rk_map hp hf).2.1
+  · exact perTy_of_perFo V (perFo_iff.2 ⟨hfo, FoKeysB.mapV (perFo_keysB hf)⟩)
+
+/-- The keys of a map of `perTy` are of `perFo`. -/
+theorem perFo_mapK {K V : Ty} (hp : perTy P (.MapType K V) = true) : perFo P K = true := by
+  cases hf : perFo P (.MapType K V)
+  · have h := perTy_rk_map hp hf
+    exact perFo_key h.1 h.2.2.2
+  · have h := perFo_fo hf
+    simp only [FoTy, foTy, Bool.and_eq_true] at h
+    exact perFo_key h.1 (FoKeysB.key (perFo_keysB hf))
+
 /-- Values related at a first-order type have one normal form. -/
 theorem perT_fo : ∀ (T : Ty) (a b : Value), FoTy P T → FoKeysB P T → PerT S T a b →
     valTy (pCs P) (pSs P) T a = true ∧ valTy (pCs P) (pSs P) T b = true ∧ canonD a = canonD b

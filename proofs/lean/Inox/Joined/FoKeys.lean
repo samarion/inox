@@ -96,6 +96,12 @@ theorem FoKeysB.tuple {Ts : List Ty} (h : FoKeysB P (.TupleType Ts)) : ∀ T ∈
 theorem FoKeysB.mapK {K V : Ty} (h : FoKeysB P (.MapType K V)) : FoKeysB P K := by
   simp only [FoKeysB, foKeys, keyCTy, Bool.and_eq_true] at h; exact h.1.2
 
+theorem FoKeysB.mapV {K V : Ty} (h : FoKeysB P (.MapType K V)) : FoKeysB P V := by
+  simp only [FoKeysB, foKeys, keyCTy, Bool.and_eq_true] at h; exact h.2
+
+theorem FoKeysB.set {T : Ty} (h : FoKeysB P (.SetType T)) : FoKeysB P T := by
+  simpa only [FoKeysB, foKeys, keyCTy] using h
+
 theorem FoKeysB.key {K V : Ty} (h : FoKeysB P (.MapType K V)) : FoKeysB P (.MapType K .UnitType) := by
   simp only [FoKeysB, foKeys, keyCTy, Bool.and_eq_true] at h ⊢
   exact ⟨h.1, trivial⟩

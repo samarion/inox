@@ -925,7 +925,7 @@ theorem knOk_sameOk (hA : ∀ t v, O.admits P t v = noAsmV (Sf P) v) :
   | .TypeParameter _, hk | .SetType _, hk | .BagType _, hk | .MapType _ _, hk | .ADTType _ _, hk
   | .PropType, hk | .PiType _ _, hk | .SigmaType _ _, hk | .RefinementType _ _ _, hk => by
     simp only [Kn, knTy, Bool.and_eq_true] at hk
-    exact ⟨knOk_fo hO hk.1.1, sameOk_fo hO hk.1.1 hk.2⟩
+    exact ⟨knOk_fo hO hk.1.1, sameOk_fo hO hk.1.1 (FoKeys.of_foKeys hk.2)⟩
 
 end
 
