@@ -584,6 +584,64 @@ end
 
 end
 
+/-! ## Values of types without closures in programs alike but for their tables -/
+
+/-- A class `S` of types without functions and propositions, closed under the types of the parts
+of their values in `P`, at whose sorts with an equality `P'` has the equality of `P`. -/
+structure PlainIn (P P' : Program) (S : Ty → Prop) : Prop where
+  cs : pCs P = pCs P'
+  ss : pSs P = pSs P'
+  tuple : ∀ Ts, S (.TupleType Ts) → ∀ T ∈ Ts, S T
+  set : ∀ T, S (.SetType T) → S T
+  bag : ∀ T, S (.BagType T) → S T
+  map : ∀ K V, S (.MapType K V) → S K ∧ S V
+  refine : ∀ x T p, S (.RefinementType x T p) → S T
+  adt : ∀ s tps c Fs, S (.ADTType s tps) → ctorTys (pCs P) (pSs P) s tps c = some Fs →
+    ∀ F ∈ erase_all Fs, S F
+  noFn : ∀ Ts U, ¬ S (.FunctionType Ts U)
+  noProp : ¬ S .PropType
+  eqEv : ∀ s tps Fs, S (.ADTType s tps) → sortEq (pSs P) s = true → EqEv P s tps Fs → EqEv P' s tps Fs
+
+section
+variable {A : Ask} {P P' : Program} {S : Ty → Prop}
+
+mutual
+/-- Values of the types of a class `PlainIn` stay values of type-checked closures, in `P'`. -/
+theorem tcva_plain (hS : PlainIn P P' S) : ∀ {T : Ty} {v : Value}, S T → TCVA A P T v → TCVA A P' T v
+  | _, _, _, .base h => .base h
+  | _, _, hT, .tuple h => .tuple (tcvla_plain hS (hS.tuple _ hT) h)
+  | _, _, hT, .adt (hA := h1) hF h heq hta =>
+    .adt (hA := h1) (hS.cs ▸ hS.ss ▸ hF) (tcvla_plain hS (hS.adt _ _ _ _ hT hF) h)
+      (fun he => hS.eqEv _ _ _ hT (hS.ss ▸ he) (heq (hS.ss ▸ he))) hta
+  | _, _, hT, .prop .. => absurd hT hS.noProp
+  | _, _, hT, .set (hA := h1) h hok => .set (hA := h1) (tcvea_plain hS (hS.set _ hT) h) hok
+  | _, _, hT, .bag (hA := h1) h ht => .bag (hA := h1) (tcvba_plain hS (hS.bag _ hT) h) ht
+  | _, _, hT, .map (hA := h1) h hd hok =>
+    .map (hA := h1) (tcvma_plain hS (hS.map _ _ hT).1 (hS.map _ _ hT).2 h)
+      (tcva_plain hS (hS.map _ _ hT).2 hd) hok
+  | _, _, hT, .refine h => .refine (tcva_plain hS (hS.refine _ _ _ hT) h)
+  | _, _, hT, .clo (hA := _) .. => absurd hT (hS.noFn _ _)
+theorem tcvla_plain (hS : PlainIn P P' S) :
+    ∀ {Ts : List Ty} {xs : List Value}, (∀ T ∈ Ts, S T) → TCVLA A P Ts xs → TCVLA A P' Ts xs
+  | _, _, _, .nil => .nil
+  | _, _, hT, .cons h t => .cons (tcva_plain hS (hT _ List.mem_cons_self) h)
+      (tcvla_plain hS (fun T hm => hT T (List.mem_cons_of_mem _ hm)) t)
+theorem tcvea_plain (hS : PlainIn P P' S) :
+    ∀ {T : Ty} {xs : List Value}, S T → TCVEA A P T xs → TCVEA A P' T xs
+  | _, _, _, .nil => .nil
+  | _, _, hT, .cons h t => .cons (tcva_plain hS hT h) (tcvea_plain hS hT t)
+theorem tcvba_plain (hS : PlainIn P P' S) :
+    ∀ {T : Ty} {xs : List BagEntry}, S T → TCVBA A P T xs → TCVBA A P' T xs
+  | _, _, _, .nil => .nil
+  | _, _, hT, .cons h t => .cons (tcva_plain hS hT h) (tcvba_plain hS hT t)
+theorem tcvma_plain (hS : PlainIn P P' S) :
+    ∀ {K V : Ty} {xs : List MapEntry}, S K → S V → TCVMA A P K V xs → TCVMA A P' K V xs
+  | _, _, _, _, _, .nil => .nil
+  | _, _, _, _, hV, .cons h hv t => .cons (tcva_plain hS ‹_› h) (tcva_plain hS hV hv) (tcvma_plain hS ‹_› hV t)
+end
+
+end
+
 /-! ## The questions on values agree from the unguarded agreement below -/
 
 section
@@ -601,6 +659,11 @@ def EqTyIn (A : Ask) (P Pu : Program) : Prop :=
 
 theorem EqTyIn.of_all {A : Ask} {P Pu : Program} (h : ∀ T v, TCVA A P T v → TCVA A Pu T v) :
     EqTyIn A P Pu := fun T v _ hv => h T v hv
+
+/-- `EqTyIn` from a class `PlainIn` that has the data types of the sorts with an equality. -/
+theorem eqTyIn_of_plain {A : Ask} {P P' : Program} {S : Ty → Prop} (hS : PlainIn P P' S)
+    (hEq : ∀ T s tps, unrefTy T = .ADTType s tps → sortEq (pSs P) s = true → S T) : EqTyIn A P P' :=
+  fun T _ ⟨s, tps, hT, hs⟩ hv => tcva_plain hS (hEq T s tps hT hs) hv
 
 /-- The equalities of sorts agree on values of their types, by the agreement of the unguarded
 evaluation below. -/
