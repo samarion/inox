@@ -135,7 +135,7 @@ theorem lamTab_means [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) 
 
 /-- **The lambdas that the query names are equal where the terms that they capture are**, in the models
 that agree with the graph of the link. -/
-theorem lamNames_eq [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound)
+theorem lamNames_eq [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent)
     {R : InputRead} (hTW : O.TypingWF R.program) (hR : ByResults.on → ResultsOk O R.program)
     {r : TermSteps} {L0 L : Link}
     {G : Graph} [G.Reads] {vs : List Value} (hL : LamsLinked O R r L0 L G vs)
@@ -200,8 +200,8 @@ theorem lamNames_eq [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound)
     have c1 := (hat n1 hn1 hg1 h1 s1 hs1 ok1).coded q1
     have c2 := (hat n2 hn2 hg2 h2 s2 hs2 ok2).coded q2
     rcases List.mem_append.mp hts with hts | hts
-    · exact srcPairs_eq hO hTW hS.data c1 c2 (fun _ _ _ h => h) hts ht
-    · exact liftPairs_eq hO hTW hS.data hty hw c1 c2 hts ht
+    · exact srcPairs_eq hO hEC hTW (fun on => (hR on).told) hS.data c1 c2 (fun _ _ _ h => h) hts ht
+    · exact liftPairs_eq hO hEC hTW (fun on => (hR on).told) hS.data hty hw c1 c2 hts ht
   unfold namePairs namePairsWith at hts
   dsimp only at hts
   split at hts
@@ -219,7 +219,7 @@ theorem lamNames_eq [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound)
     obtain ⟨_, rfl | rfl⟩ := hL.link <;>
       refine (innerPairs_congr ?_ ?_ ?_ ?_ ?_ ?_ ?_ _).symm <;> rfl
   rw [hh] at hts
-  refine innerPairs_eq hO hTW hR hS.data (hat n1 hn1 hg1 h1 s1 hs1) (hat n2 hn2 hg2 h2 s2 hs2)
+  refine innerPairs_eq hO hEC hTW hR hS.data (hat n1 hn1 hg1 h1 s1 hs1) (hat n2 hn2 hg2 h2 s2 hs2)
     (fun n hn => ?_) hts ht
   obtain ⟨n, hm, hn⟩ := List.mem_filterMap.mp hn
   rw [Option.ite_none_right_eq_some] at hn

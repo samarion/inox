@@ -1110,18 +1110,23 @@ theorem witsC_sub (O : Oracle) {fns : List FunDef} {cs : List Constructor} {ss :
 
 theorem witsC_ty {O : Oracle} {fns : List FunDef} {cs : List Constructor} {ss : List ADTSort}
     {is : List Interpretation} {eqs : FunctionEquality} {ft : FunctionTypes} (hO : O.Sound) (hTW : O.TypingWF (.Program fns cs ss is eqs ft))
-    (cg : Wits) (ω : List (Id × Id)) (env : Env) (e : Expr) (hE : env_types env = []) :
+    (cg : Wits) (ω : List (Id × Id)) (env : Env) (e : Expr) (hE : env_types env = [])
+    (hP : ∀ f tps es, e = .FunctionInvocation f tps es → tps ≠ [] → ∀ y s Us,
+      (y, .ADTType s Us) ∈ witKeysC fns cg ω e → closedTys Us = true → cg.ek (.ADTType s Us) = none) :
     ∀ p ∈ witsC Gs O (.Program fns cs ss is eqs ft) cg ω env e,
       ∃ T, (p.1, T) ∈ witKeysC fns cg ω e ∧
         AWitV O (.Program fns cs ss is eqs ft) cg.ek p.2 T (∀ f tps es, e = .FunctionInvocation f tps es → tps = []) := by
   cases e
   case FunctionInvocation f tps es =>
+    have hP := hP _ _ _ rfl
+    simp only [witKeysC] at hP
     simp only [witsC, witKeysC]
-    cases lookup_fun fns f with
+    cases hd : lookup_fun fns f with
     | Ok d =>
+      rw [hd] at hP
       cases d with
       | FunDef _ tparams ps _ _ body =>
-        simp only []
+        simp only [] at hP ⊢
         cases bind_all ps (argVals Gs O (.Program fns cs ss is eqs ft) env es) with
         | Ok bs =>
           by_cases ht : tps = []
@@ -1133,7 +1138,16 @@ theorem witsC_ty {O : Oracle} {fns : List FunDef} {cs : List Constructor} {ss : 
               obtain ⟨T, hT, hw⟩ := wits_ty hO hTW {} ω _ _
                 (ty0 := ∀ f' tps' es', Expr.FunctionInvocation f tps es = .FunctionInvocation f' tps' es' →
                   tps' = []) (fun h => absurd (h _ _ _ rfl) ht) (.inl rfl) p hp
-              exact ⟨T, hT, hw.imp id (.imp id (.imp id (.imp id fun h => by cases h.1)))⟩
+              refine ⟨T, hT, ?_⟩
+              rcases hw with h | ⟨s, Us, E, rfl, h1, h2, h3⟩ | h | h | ⟨h, -⟩
+              · exact .inl h
+              · refine .inr (.inl ⟨s, Us, E, rfl, h1, h2, fun h => h.elim (h3 ∘ .inl) fun he => ?_⟩)
+                rcases h1 with hcl | ⟨-, hE⟩
+                · rw [hP ht _ _ _ (by simpa only [ht, ite_false] using hT) hcl] at he; cases he
+                · exact hE
+              · exact .inr (.inr (.inl h))
+              · exact .inr (.inr (.inr (.inl h)))
+              · cases h
         | _ => simp
     | _ => simp
   all_goals exact wits_ty hO hTW cg ω env _ (fun _ => hE) (.inr hE)
@@ -1217,7 +1231,7 @@ theorem more_app {cg : Wits} {ω ωg : List (Id × Id)} {p : Id × Value} (ps : 
             rcases List.mem_cons.mp hy with rfl | hy
             · refine .inr (.inl ?_)
               have hl : ωg.lookup x = some y := by rw [← lookAll_head x ωg, hB]; rfl
-              simp [named, witVar, hl, hkT]
+              simp [named, witVar, hl, witKindW_eq (moreKind_adt hk), hkT]
             · exact .inr (.inr (by
                 simp only [more, hk, hB, List.tail_cons, List.mem_map]; exact ⟨y, hy, rfl⟩))
   · simp at h
@@ -1298,7 +1312,7 @@ theorem moreKeys_app {cg : Wits} {ω ωg : List (Id × Id)} {k : Id × Ty} (ps :
             rcases List.mem_cons.mp hy with rfl | hy
             · refine .inr (.inl ?_)
               have hl : ωg.lookup x = some y := by rw [← lookAll_head x ωg, hB]; rfl
-              simp [keysOf, witVar, hl, hkT, witKeyTy]
+              simp [keysOf, witVar, hl, witKindW_eq (moreKind_adt hk), hkT, witKeyTy]
             · exact .inr (.inr (by
                 simp only [moreKeys, hk, hB, List.tail_cons, List.mem_map]; exact ⟨y, hy, rfl⟩))
   · simp at h
