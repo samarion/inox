@@ -448,7 +448,7 @@ theorem typedAs_sound {V : List (Callee × List Ty × List Ty × Ty)} (hV : Call
         · exact ⟨_, _, rfl⟩
         · cases hf
       exact hR _ _ _ (hA.eval σ Γ e _ [] vs m r _ _ ha hT
-        ((KeepsAdmitted.lamsOk_sub hO hGT hp).root (.inr tysOk_nil)) rooted_self hag (.inr rfl) hΓ hB (hE hq) hr)
+        ((KeepsAdmitted.lamsOk_sub hO hGT hp).root (.inr tysOk_nil)) rooted_self (fun _ => rfl) hag (.inr rfl) hΓ hB (hE hq) hr)
     split at h
     · next x =>
       split at h
@@ -480,7 +480,7 @@ theorem typedAs_sound {V : List (Callee × List Ty × List Ty × Ty)} (hV : Call
           have hRw : R (erase T) w := by
             rw [tcE_erased' hT] at hwt ⊢
             exact hq.2.elim (fun h => hA.fo _ _ h hwt) fun h => hA.eval σ Γ v T [] vs m w _ _ h hT
-              ((KeepsAdmitted.lamsOk_sub hO hGT hp).root (.inr tysOk_nil)) rooted_self hag (.inr rfl) hΓ
+              ((KeepsAdmitted.lamsOk_sub hO hGT hp).root (.inr tysOk_nil)) rooted_self (fun _ => rfl) hag (.inr rfl) hΓ
               (fun x hx => hB x (by simp [occurs_free, hx])) (hE hq.1) hw
           have := hA.bind Γ vs [y] [T] [w] _ (hE hq.1) (by rw [erase_all_cons]; exact .cons hRw .nil) hb1
           simpa [append_env] using this
