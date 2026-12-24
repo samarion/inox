@@ -460,7 +460,8 @@ one, it admits none, as nothing would relate these functions. It answers all els
   type that the encoder makes of one of `exactFns` are encodings, and the values of the others hold no functions
   (`otherLamsCheck`).
 - Applying a function that `varOracle` admits gives only functions that it admits (`varOracle_resAdm`), as its values
-  encode those of a function of the input, which are typed. So evaluation of the encoded program makes no other
+  encode those of a function of the input, which are typed (`varOracle_typed`). The function itself may be of no type
+  without refinements: where functions are total, one that takes positive integers may not terminate at others. So evaluation of the encoded program makes no other
   functions than those of the lambdas.
 
 ### Variables that hold functions next to bags ([`BagInput/VarFns.lean`](../Inox/BagInput/VarFns.lean), [`BagInput/CheckInput.lean`](../Inox/BagInput/CheckInput.lean))
