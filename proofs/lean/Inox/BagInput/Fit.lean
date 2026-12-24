@@ -293,11 +293,48 @@ def polyPlain (C : Coverage) (f : Id) : Bool :=
     | none => false
   | none => false
 
+mutual
+/-- Whether a type has a type parameter, outside of the predicates of refinements. -/
+def freeTP : Ty → Bool
+  | .TypeParameter _ => true
+  | .TupleType ts | .ADTType _ ts => freeTPs ts
+  | .SetType t | .BagType t | .RefinementType _ t _ => freeTP t
+  | .MapType k v => freeTP k || freeTP v
+  | .FunctionType ts t => freeTPs ts || freeTP t
+  | .PiType ps t | .SigmaType ps t => freeTPP ps || freeTP t
+  | _ => false
+def freeTPs : List Ty → Bool
+  | [] => false
+  | t :: ts => freeTP t || freeTPs ts
+def freeTPP : List Param → Bool
+  | [] => false
+  | .Param _ t :: ps => freeTP t || freeTPP ps
+end
+
+/-- Whether the elements of the body of a function with type parameters whose types mention them are
+only passed around (not `foElem`), where it has a body at the elements of its type parameters. -/
+def localPassed (C : Coverage) (f : Id) : Bool :=
+  match polyOf C f with
+  | some xs => match tparamElems C xs with
+    | some js => match entryAt C.scopes f js with
+      | some c => c.types.all fun p => !mentionsIn xs p.2 || !C.sig.sig.foElem p.1
+      | none => true
+    | none => true
+  | none => true
+
+/-- Whether a function with type parameters only passes around the values of the types that mention them,
+as every function with type parameters does (`localPassed`): its instances then take any type arguments
+without the datatype of the encoder, and so do those of the functions that it calls. -/
+def polyPassed (C : Coverage) (f : Id) : Bool :=
+  localPassed C f && C.defs.all fun d => d.2.1.isEmpty || localPassed C d.1
+
 /-- The calls that the encoder takes: those of functions without type parameters, or whose bodies have
 elements of types that don't mention them (`polyPlain`), and of the others at erased type arguments whose
-elements the encoder takes (`okTy`). -/
+elements the encoder takes (`okTy`), or, for those of `polyPassed`, at closed erased type arguments
+without the datatype of the encoder. -/
 noncomputable def callOkOf (C : Coverage) (g : Id) (tps : List Ty) : Bool :=
-  (polyOf C g).isNone || polyPlain C g || tysEq (erase_all tps) tps && tps.all (okTy C)
+  (polyOf C g).isNone || polyPlain C g || tysEq (erase_all tps) tps && tps.all (okTy C) ||
+    polyPassed C g && !freeTPs tps && tysEq (erase_all tps) tps && tps.all (noBag C.names)
 
 /-- **Values of functions next to functions with type parameters whose bags mention them**: where the
 coverage has kinds of functions or uninterpreted functions, so that the input may hold closures, its functions with type parameters
@@ -331,23 +368,6 @@ def isTParam (C : Coverage) : Ty → Bool
   | .TypeParameter a => (indexOf C (.TypeParameter a)).isNone
   | _ => false
 
-mutual
-/-- Whether a type has a type parameter, outside of the predicates of refinements. -/
-def freeTP : Ty → Bool
-  | .TypeParameter _ => true
-  | .TupleType ts | .ADTType _ ts => freeTPs ts
-  | .SetType t | .BagType t | .RefinementType _ t _ => freeTP t
-  | .MapType k v => freeTP k || freeTP v
-  | .FunctionType ts t => freeTPs ts || freeTP t
-  | .PiType ps t | .SigmaType ps t => freeTPP ps || freeTP t
-  | _ => false
-def freeTPs : List Ty → Bool
-  | [] => false
-  | t :: ts => freeTP t || freeTPs ts
-def freeTPP : List Param → Bool
-  | [] => false
-  | .Param _ t :: ps => freeTP t || freeTPP ps
-end
 
 /-! ## Kinds of types, with the type parameters of a sort -/
 
@@ -682,8 +702,8 @@ noncomputable def polyQOk (C : Coverage) (f : Id) (is : List Nat) : Bool :=
 
 /-- The entry of a function with type parameters at the elements `is`, where the coverage has none. -/
 noncomputable def polyFuns (C : Coverage) (f : Id) (is : List Nat) : Option (List Kind × Kind) :=
-  if polyOk C && okArgs C (is.map (elemsAt C)) && (C.sig.sig.funs f is).isNone && (C.sig.sig.unint f is).isNone &&
-      polyQOk C f is
+  if polyOk C && (okArgs C (is.map (elemsAt C)) || polyPassed C f && (is.map (elemsAt C)).all (noBag C.names)) &&
+      (C.sig.sig.funs f is).isNone && (C.sig.sig.unint f is).isNone && polyQOk C f is
   then polyEntry C f (is.map (elemsAt C))
   else none
 
@@ -691,7 +711,8 @@ noncomputable def polyFuns (C : Coverage) (f : Id) (is : List Nat) : Option (Lis
 type arguments if the types of the elements of its body don't mention its type parameters
 (`polyPlain`), and at erased ones of `okTy` without type parameters otherwise. -/
 noncomputable def polyAt (C : Coverage) (f : Id) (tps : List Ty) : Option (List Kind × Kind) :=
-  if polyOk C && (polyPlain C f || (!freeTPs tps && okArgs C (erase_all tps) && tysEq (erase_all tps) tps)) then
+  if polyOk C && (polyPlain C f || (!freeTPs tps && okArgs C (erase_all tps) && tysEq (erase_all tps) tps) ||
+      polyPassed C f && !freeTPs tps && tysEq (erase_all tps) tps && tps.all (noBag C.names)) then
     polyEntry C f (erase_all tps)
   else none
 
@@ -2481,11 +2502,9 @@ theorem callOk_of_vals (h : valsPlainCheck C = true) (hne : C.fnKinds ≠ [] ∨
   have hne' : ¬(C.fnKinds = [] ∧ C.sig.unint = []) := fun ⟨a, b⟩ => hne.elim (· a) (· b)
   simp only [valsPlainCheck, Bool.or_eq_true, Bool.and_eq_true, List.isEmpty_iff, hne', false_or,
     List.all_eq_true] at h
-  simp only [callOkOf, Bool.or_eq_true]
   cases hp : polyOf C g with
-  | none => exact .inl (.inl rfl)
+  | none => simp [callOkOf, hp]
   | some xs =>
-    refine .inl (.inr ?_)
     unfold polyOf at hp
     split at hp
     · next xs' rest hl =>
@@ -2494,7 +2513,9 @@ theorem callOk_of_vals (h : valsPlainCheck C = true) (hne : C.fnKinds ≠ [] ∨
       · next hne' =>
         have := h _ (lookup_mem hl)
         simp only [List.isEmpty_iff] at this hne'
-        exact this.resolve_left hne'
+        unfold callOkOf
+        rw [this.resolve_left hne']
+        simp
     · cases hp
 
 /-- A call of an instance of the input of a function of `FnFit`. -/
