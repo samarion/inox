@@ -18,8 +18,8 @@ import all Logos.Sexp
 # Collections of one class
 
 Sets of one class have elements that are matched, each with one of the other of the same class
-(`csame_set_inv`), and maps of one class have defaults of one class (`csame_map_dflt`), whatever
-functions they hold: the converses of `csame_set` and `csame_map`. An element that the equality finds
+(`csame_set_inv`), and maps of one class have defaults of one class (`csame_map_dflt`) and give values
+of one class to each class of keys (`csame_map_lookup`), whatever functions they hold: the converses of `csame_set` and `csame_map`. An element that the equality finds
 the same as another holds no functions, and is of its class (`csame_of_ce`).
 -/
 
@@ -222,5 +222,71 @@ theorem csame_map_dflt {K V : Ty} {a b : Value} (h : CSame O P (.MapType K V) a 
     · obtain ⟨_, _, _, _, e, -, -, -, h⟩ := (Inox.Equivalent.eqv_iff _ _).1 h
       cases e
       exact .step ⟨hd.selfT, hd'.selfT, .inr h⟩
+
+omit [ByResults] in
+/-- What entries of one class of keys give, or the defaults where there are none, is related where the
+classes are. -/
+theorem lookupK_relC {R : Ty → Value → Value → Prop} {K V : Ty} {κ : Int} {xs ys : List MapEntry}
+    {d d' : Value} (h : RelC P R K V d d' (clsE κ xs) (clsE κ ys)) (hd : R V d d') :
+    R V (lookupK κ xs d) (lookupK κ ys d') := by
+  unfold lookupK
+  generalize clsE κ xs = l1 at h ⊢
+  generalize clsE κ ys = l2 at h ⊢
+  rcases h with h | ⟨-, _, _, rfl, rfl, -, h⟩ | ⟨-, _, _, rfl, rfl, -, h⟩
+  · match l1, l2, h with
+    | [], [], _ => exact hd
+    | .MapEntry _ _ :: _, .MapEntry _ _ :: _, h => exact h.2.1
+  · exact h
+  · exact h
+
+/-- Maps of one class give values of one class to each class of keys. -/
+theorem csame_map_lookup {K V : Ty} (hK : FoTy P K) {a b : Value} (h : CSame O P (.MapType K V) a b) :
+    ∃ k t xs d k' t' ys d', a = .MapV k t xs d ∧ b = .MapV k' t' ys d' ∧
+      ∀ κ, CSame O P V (lookupK κ xs d) (lookupK κ ys d') := by
+  induction h with
+  | symm _ ih =>
+    obtain ⟨_, _, _, _, _, _, _, _, rfl, rfl, h⟩ := ih
+    exact ⟨_, _, _, _, _, _, _, _, rfl, rfl, fun κ => .symm (h κ)⟩
+  | trans _ _ ih1 ih2 =>
+    obtain ⟨_, _, _, _, _, _, _, _, rfl, rfl, h⟩ := ih1
+    obtain ⟨_, _, _, _, _, _, _, _, e, rfl, h'⟩ := ih2
+    cases e
+    exact ⟨_, _, _, _, _, _, _, _, rfl, rfl, fun κ => .trans (h κ) (h' κ)⟩
+  | step h =>
+    have h0 := h
+    obtain ⟨ha, hb, h⟩ := h
+    obtain ⟨k, t, xs, d, rfl, hx, hd, -⟩ := val_map (SelfT.val ha)
+    obtain ⟨k', t', ys, d', rfl, hy, hd', -⟩ := val_map (SelfT.val hb)
+    refine ⟨k, t, xs, d, k', t', ys, d', rfl, rfl, fun κ => ?_⟩
+    have lk : ∀ {zs : List MapEntry} {δ : Value}, (∀ k w, MapEntry.MapEntry k w ∈ zs →
+        CVal O P K k ∧ CVal O P V w) → CVal O P V δ → SelfT O P V (lookupK κ zs δ) := fun hz hδ => by
+      rcases lookupK_mem κ _ _ with h | ⟨⟨k, w⟩, hm, h⟩
+      · rw [h]; exact hδ.selfT
+      · rw [h]; exact (hz _ _ hm).2.selfT
+    cases hf : foTy (pSs P) (foSorts (pCs P) (pSs P)) (.MapType K V)
+    swap
+    · exact csame_of_fo (by simp only [foTy, Bool.and_eq_true] at hf; exact hf.2) (lk hx hd) (lk hy hd')
+        ((canonD_map_iff.mp (csame_fo hf (.step h0))).2 κ)
+    rcases h with h | h
+    · cases h with
+      | tr l hl h1 h2 =>
+        have dr : ∀ {k t k' t' xs ys d d'}, TRq (World O P) P l (.MapType K V) (.MapV k t xs d) (.MapV k' t' ys d') →
+            TRq (World O P) P l V (lookupK κ xs d) (lookupK κ ys d') := fun h => by
+          cases h with
+          | base h => simp [baseV] at h
+          | perm hF => rw [hF] at hf; cases hf
+          | map h hd _ => exact lookupK_rel (.same (trm_cls hK h κ)) hd
+          | mapS _ h hd _ => exact lookupK_rel (h κ) hd
+        exact .step ⟨lk hx hd, lk hy hd', .inl (.tr l hl (dr h1) (dr h2))⟩
+      | per on h =>
+        obtain ⟨-, -, -, _, _, _, _, _, _, _, _, e1, e2, h, -, hc⟩ := (perT_map hf).1 (h O world_self)
+        cases e1; cases e2
+        exact .step ⟨lk hx hd, lk hy hd', .inl (.per on fun W hW => by
+          obtain rfl := world_on on hW; exact lookupK_relC (hc κ) h)⟩
+    · obtain ⟨_, _, _, _, e, -, -, hm, h⟩ := (Inox.Equivalent.eqv_iff _ _).1 h
+      cases e
+      exact .step ⟨lk hx hd, lk hy hd', .inr (lookupK_relC (.inl (relM_cls κ (em_rel hK
+        (fun k w hm => ⟨(hx k w hm).1.1, (hx k w hm).2.1⟩) (fun k w hm => ⟨(hy k w hm).1.1, (hy k w hm).2.1⟩) hm)))
+        ⟨hd.1, hd'.1, h⟩).2.2⟩
 
 end Inox.Joined
