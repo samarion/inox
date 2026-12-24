@@ -5,6 +5,7 @@ module
 public import Inox.BagInput.GuardedLinked
 public import Inox.BagInput.GuardedTransfer
 public import Inox.Joined.TyClassCheck
+public import Inox.Joined.ParamsAgreeOf
 public import Inox.Joined.TcvOfTyped
 public import Inox.Joined.GtOf
 import all Inox.Semantics
@@ -42,11 +43,11 @@ types of their quantifiers checked, and their leaves assume no propositions. -/
 def queryGuardOk (R : InputRead) : Bool :=
   hasTyFieldsB R.program && (queryCtx R).all (fun p => HasTyOk R.sorts p.2) &&
   R.query.all fun q =>
-    tcQ R.ctors R.sorts (queryGT R) (paramsClassCheck R.ctors R.sorts (queryGT R)) (queryCtx R) q && qNoAsm q
+    tcQ R.ctors R.sorts (queryGT R) (paramsPok R.ctors R.sorts (queryGT R)) (queryCtx R) q && qNoAsm q
 
 theorem queryGuardOk_spec {R : InputRead} (h : queryGuardOk R = true) :
     hasTyFieldsB R.program = true ∧ (∀ p ∈ queryCtx R, HasTyOk R.sorts p.2 = true) ∧
-    ∀ q ∈ R.query, tcQ R.ctors R.sorts (queryGT R) (paramsClassCheck R.ctors R.sorts (queryGT R)) (queryCtx R) q =
+    ∀ q ∈ R.query, tcQ R.ctors R.sorts (queryGT R) (paramsPok R.ctors R.sorts (queryGT R)) (queryCtx R) q =
       true ∧ qNoAsm q = true := by
   simp only [queryGuardOk, Bool.and_eq_true, List.all_eq_true] at h
   exact ⟨h.1.1, h.1.2, h.2⟩
