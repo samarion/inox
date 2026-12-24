@@ -212,14 +212,14 @@ theorem contractAtOk_interps (R : InputRead) (is : List Interpretation) :
     contractAtOk { R with interps := is } = contractAtOk R := by
   funext d θ
   unfold contractAtOk
-  simp only [contractOk_interps]
+  simp only [contractOk_interps, contractArgTys_interps]
 
 omit [ByResults] in
 theorem contractVals_interps (R : InputRead) (is : List Interpretation) :
     contractVals { R with interps := is } = contractVals R := by
   funext insts
   unfold contractVals unintVals
-  simp only [contractAtOk_interps, unintTy_interps]
+  simp only [contractAtOk_interps, unintAt_interps]
 
 omit [ByResults] in
 theorem contractTys_interps (R : InputRead) (is : List Interpretation) :
@@ -526,7 +526,7 @@ theorem lamNeed_ok [FunTyping] {O : Oracle} (hO : O.Sound) {R : InputRead} {L : 
 theorem lamValued_typed [FunTyping] {O : Oracle} (hO : O.Sound) (hRsp : O.Respects) {R : InputRead}
     {L : Link} [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program) (hcl : L.CloSorts R (L.cloSorts R))
     {W : List (Callee × List Ty × List Ty)}
-    (hW : CallsV O R.program W) {V : List (Callee × List Ty × List Ty × Ty)} (hV : CallsT O R.program V)
+    (hW : CallsV O R.program (HeadV O R) W) {V : List (Callee × List Ty × List Ty × Ty)} (hV : CallsT O R.program V)
     {c : Id} {kd : Id → LK} {vs : List Binding} {as : List (Id × Id)}
     (h : ∀ p ∈ as, ∃ w, lookup_var vs p.1 = .Ok w ∧ Has (L.sig R).kinds (CodeTy O R L) (kd p.1) w)
     {ps : List Param} {b : Expr} {Ts : List Ty} {U : Ty}
@@ -552,7 +552,7 @@ theorem lamValued_typed [FunTyping] {O : Oracle} (hO : O.Sound) (hRsp : O.Respec
 /-- The applications of the lambdas of `lamRuns` have values. -/
 theorem lamRuns_det [FunTyping] {O : Oracle} (hO : O.Sound) (hRsp : O.Respects) {R : InputRead}
     {L : Link} [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program) (hcl : L.CloSorts R (L.cloSorts R))
-    {W : List (Callee × List Ty × List Ty)} (hW : CallsV O R.program W)
+    {W : List (Callee × List Ty × List Ty)} (hW : CallsV O R.program (HeadV O R) W)
     {V : List (Callee × List Ty × List Ty × Ty)} (hV : CallsT O R.program V)
     {c : Id} {kd : Id → LK} {vs : List Binding} {as : List (Id × Id)}
     (h : ∀ p ∈ as, ∃ w, lookup_var vs p.1 = .Ok w ∧ Has (L.sig R).kinds (CodeTy O R L) (kd p.1) w)
@@ -623,7 +623,7 @@ theorem valLamRefs_hold [FunTyping] {O : Oracle} (hO : O.Sound) (hRsp : O.Respec
   have hvk := vk_code_of (K := (L.sig R).cmap) hj hB
   exact ⟨[], trivial, _, _, hM c _ hΓ _ hcv, by simp [HasV],
     ⟨hc.elim (fun hc => lamTk_typed hO hTW hE hc htcv [])
-      (fun hc => lamValued_typed hO hRsp hTW hcl (contractVals_ok hO hTW hit _)
+      (fun hc => lamValued_typed hO hRsp hTW hcl (contractVals_ok hO hTW hit headV_arrow _)
         (contractTys_ok hO hTW hit _) hE hc htcv []), vk_all hvk⟩,
     hvk⟩
 where

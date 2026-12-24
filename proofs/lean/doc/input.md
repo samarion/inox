@@ -2167,7 +2167,7 @@ terminate. Those of a lambda of integers and Booleans do where the checker finds
 any arguments (`typed_lam`, [`Joined/LamTyped.lean`](../Inox/Joined/LamTyped.lean)), so the variables
 of the query that name such lambdas have their types too (`valLamRefs`,
 [`Certify/LamRefs.lean`](../Inox/Certify/LamRefs.lean)). The bodies of lambdas may return the function
-values of calls and of captured function values, and apply them (`typedHead`,
+values of calls and of captured function values, apply them, and pass them to functions (`typedHead`,
 [`Joined/TypedHeads.lean`](../Inox/Joined/TypedHeads.lean)). The function values that other function values return have their type there where the ones
 that return them do, applied to arguments of their parameters' types (`apply_has_type_tw`): the
 graphs whose function values are typed are the largest set of graphs that this holds of

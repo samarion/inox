@@ -2040,8 +2040,18 @@ def richArgs (cs : List Constructor) (ss : List ADTSort) (A : List (Id × Ty) �
 /-- No expression. -/
 def noRich : List (Id × Ty) → List (Id × Ty) → Expr → Bool := fun _ _ _ => false
 
+/-- A type of function values. -/
+def arrowTy : Ty → Bool
+  | .FunctionType _ _ => true
+  | _ => false
+
+/-- The expressions `es`, of the types `As`, that are function values are of `A`. -/
+def arrowArgs (A : List (Id × Ty) → Expr → Bool) (Γ : List (Id × Ty)) (As : List Ty) (es : List Expr) : Bool :=
+  (As.zip es).all fun p => !arrowTy p.1 || A Γ p.2
+
 /-- The expression has a value, as found within `n` of its nested expressions and calls, where the
-functions of `W`, instantiated at the types that it gives, have values at arguments of its types. -/
+functions of `W`, instantiated at the types that it gives, have values at arguments of its types, of which the
+function values are of `A`. -/
 def valuedIn (W : List (Callee × List Ty × List Ty)) (fs : List FunDef) (cs : List Constructor) (ss : List ADTSort)
     (GT : List (Callee × List Ty × List Ty × Ty)) (A : List (Id × Ty) → List (Id × Ty) → Expr → Bool) :
     Nat → Bool → List (Id × Ty) → List (Id × List Ty) → List (Id × Ty) → Expr → Bool
@@ -2121,7 +2131,8 @@ def valuedIn (W : List (Callee × List Ty × List Ty)) (fs : List FunDef) (cs : 
           | _ => false
       | none => false
     | .FunctionInvocation f tps es => es.all V && match tcL cs ss GT σ Γ es with
-      | some As => W.any (fun w => w.1 == .DefinedFun f && ebeqs tps w.2.1 && ebeqs As w.2.2) ||
+      | some As => W.any (fun w => w.1 == .DefinedFun f && ebeqs tps w.2.1 && ebeqs As w.2.2) &&
+          (!As.any arrowTy || q && arrowArgs (A σ) Γ As es) ||
         match tps, lookup_fun fs f with
         | [], .Ok (.FunDef _ [] xs _ _ b) => (match findInst GT f [] with
           | some (Ts, _) => xs.length == As.length && ebeqs As (erase_all Ts) &&
@@ -2130,7 +2141,8 @@ def valuedIn (W : List (Callee × List Ty × List Ty)) (fs : List FunDef) (cs : 
         | _, _ => false
       | none => false
     | .UninterpretedCall f tps es => es.all V && match tcL cs ss GT σ Γ es with
-      | some As => W.any fun w => w.1 == .UninterpretedFun f && ebeqs tps w.2.1 && ebeqs As w.2.2
+      | some As => W.any (fun w => w.1 == .UninterpretedFun f && ebeqs tps w.2.1 && ebeqs As w.2.2) &&
+          (!As.any arrowTy || q && arrowArgs (A σ) Γ As es)
       | none => false
     | _ => false
 
@@ -2173,13 +2185,26 @@ noncomputable def calleeCall (O : Oracle) (P : Program) (n : Int) (g : Callee) (
   | .DefinedFun f => call O P true n f tps [] xs
   | .UninterpretedFun f => callInterp O P true n f tps [] xs
 
-/-- The functions of `W`, at the type arguments that it gives, have values at every argument of the types
-that it gives. -/
-def CallsV (O : Oracle) (P : Program) (W : List (Callee × List Ty × List Ty)) : Prop :=
-  ∀ q ∈ W, ∀ xs, TCVL O P q.2.2 xs → ∃ n r, calleeCall O P n q.1 q.2.1 xs = .Ok r
+/-- The function values among the values `xs`, of the types `Ts`, are of `R`. -/
+def ArrowArgs (R : Ty → Value → Prop) (Ts : List Ty) (xs : List Value) : Prop :=
+  List.Forall₂ (fun T x => arrowTy T = true → R T x) Ts xs
 
-theorem callsV_append {W W' : List (Callee × List Ty × List Ty)} (h : CallsV O P W)
-    (h' : CallsV O P W') : CallsV O P (W ++ W') := fun q hq =>
+/-- The functions of `W`, at the type arguments that it gives, have values at every argument of the types
+that it gives, of which the function values are of `R`. -/
+def CallsV (O : Oracle) (P : Program) (R : Ty → Value → Prop) (W : List (Callee × List Ty × List Ty)) : Prop :=
+  ∀ q ∈ W, ∀ xs, TCVL O P q.2.2 xs → ArrowArgs R q.2.2 xs → ∃ n r, calleeCall O P n q.1 q.2.1 xs = .Ok r
+
+theorem arrowArgs_none {R : Ty → Value → Prop} : ∀ {Ts : List Ty} {xs : List Value}, TCVL O P Ts xs →
+    Ts.any arrowTy = false → ArrowArgs R Ts xs
+  | [], _, h, _ => by cases h; exact .nil
+  | T :: Ts, _, h, hT => by
+    cases h with
+    | cons _ hs =>
+      rw [List.any_cons, Bool.or_eq_false_iff] at hT
+      exact .cons (fun h => by rw [hT.1] at h; cases h) (arrowArgs_none hs hT.2)
+
+theorem callsV_append {R : Ty → Value → Prop} {W W' : List (Callee × List Ty × List Ty)} (h : CallsV O P R W)
+    (h' : CallsV O P R W') : CallsV O P R (W ++ W') := fun q hq =>
   (List.mem_append.mp hq).elim (h q) (h' q)
 
 theorem callInterp_up (hO : EvalOk O P) {m k : Int} {f : Id} {tps : List Ty} {tenv : List TypeBinding}
@@ -2222,9 +2247,9 @@ theorem callInterp_of_apply {fs : List FunDef} {cs : List Constructor} {ss : Lis
 set_option maxHeartbeats 800000 in
 /-- An expression of `valuedR` has a value, where the type parameters of `σ` are bound as in `tys`. -/
 theorem valuedIn_sound [EvalAdmits (.admitted O P) P] [CollsOk (.admitted O P) O P] (hO : EvalOk O P)
-    {W : List (Callee × List Ty × List Ty)} (hW : CallsV O P W)
+    {W : List (Callee × List Ty × List Ty)} {R : Ty → Value → Prop} (hW : CallsV O P R W)
     {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTSub P GT)
-    {A : List (Id × Ty) → List (Id × Ty) → Expr → Bool} {R : Ty → Value → Prop}
+    {A : List (Id × Ty) → List (Id × Ty) → Expr → Bool}
     {E : List (Id × Ty) → List Binding → Prop} (hA : Rich O P GT A R E) :
     ∀ (n : Nat) (q : Bool) {σ : List (Id × Ty)} {tys : List TypeBinding} (_ : W = [] ∨ tys = [])
       (_ : TyAgree σ tys)
@@ -2309,6 +2334,41 @@ theorem valuedIn_sound [EvalAdmits (.admitted O P) P] [CollsOk (.admitted O P) O
               refine .cons (hr.1.elim (fun h => hA.fo _ _ h hx) fun h =>
                 hA.eval σ Γ a T tys vs m _ Γ0 vs0 h h1 (hLs a (.head _)) hRt hag hV (fun x hx => hB x (hs x ?_)) hEv hv)
                 (ih hr.2 h2 (fun x hx => hs x ?_) (fun a ha => hLs a (.tail _ ha)) hxs hvs hEv)
+              · simp [occurs_free_exprs, hx]
+              · simp [occurs_free_exprs, hx]
+            all_goals cases hm
+          all_goals cases hm
+        · cases hAs
+    -- the function values among the arguments are rich
+    have arrows : ∀ {As : List Ty} {es : List Expr} {xs : List Value} {m : Int},
+        (!As.any arrowTy || q && arrowArgs (A σ) Γ As es) = true → tcL (pCs P) (pSs P) GT σ Γ es = some As →
+        (∀ x, occurs_free_exprs x es = true → occurs_free x e = true) →
+        (∀ a ∈ es, LamsAt (.admitted O P) P GT σ Γ0 tys vs0 Γ a) → TCVL O P As xs →
+        eval_list O P true m (.Env tys vs) es = .Ok xs → ArrowArgs R As xs := by
+      intro As es xs m hr hAs hs hLs hx hm
+      rw [Bool.or_eq_true, Bool.not_eq_true', Bool.and_eq_true] at hr
+      rcases hr with hr | ⟨hq, hr⟩
+      · exact arrowArgs_none hx hr
+      induction es generalizing As xs with
+      | nil => cases hAs; cases hx; exact .nil
+      | cons a es ih =>
+        simp only [tcL] at hAs
+        split at hAs
+        · next T Ts h1 h2 =>
+          cases hAs
+          cases hx with
+          | cons hx hxs =>
+          simp only [arrowArgs, List.zip_cons_cons, List.all_cons, Bool.and_eq_true,
+            Bool.or_eq_true, Bool.not_eq_true'] at hr
+          rw [eval_list] at hm
+          split at hm
+          · next v hv =>
+            split at hm
+            · next vs' hvs =>
+              cases hm
+              refine .cons (fun hT => hr.1.elim (fun h => by rw [hT] at h; cases h) fun h =>
+                hA.eval σ Γ a T tys vs m _ Γ0 vs0 h h1 (hLs a (.head _)) hRt hag hV (fun x hx => hB x (hs x ?_)) (hE hq) hv)
+                (ih h2 (fun x hx => hs x ?_) (fun a ha => hLs a (.tail _ ha)) hxs hvs hr.2)
               · simp [occurs_free_exprs, hx]
               · simp [occurs_free_exprs, hx]
             all_goals cases hm
@@ -3222,12 +3282,15 @@ theorem valuedIn_sound [EvalAdmits (.admitted O P) P] [CollsOk (.admitted O P) O
       have hr := fun h hEv => rich (es := es) h hAs (fun x hx => by simp [occurs_free, hx])
         (fun a ha Δ ps b hm => hL Δ ps b (.kid (by simp [valKids, ha]) hm)) hx hm hEv
       rcases Bool.or_eq_true _ _ ▸ h with h | h
-      · obtain ⟨w, hq, h⟩ := List.any_eq_true.mp h
+      · obtain ⟨h, ha⟩ := Bool.and_eq_true_iff.mp h
+        replace ha := arrows ha hAs (fun x hx => by simp [occurs_free, hx])
+          (fun a ha Δ ps b hm => hL Δ ps b (.kid (by simp [valKids, ha]) hm)) hx hm
+        obtain ⟨w, hq, h⟩ := List.any_eq_true.mp h
         simp only [Bool.and_eq_true, beq_iff_eq] at h
         obtain ⟨⟨hf, hθ⟩, hAw⟩ := h
         obtain rfl := ebeqs_sound hθ
         obtain rfl := hwt.resolve_left (List.ne_nil_of_mem hq)
-        obtain ⟨k, r, hr⟩ := hW w hq xs (ebeqs_sound hAw ▸ hx)
+        obtain ⟨k, r, hr⟩ := hW w hq xs (ebeqs_sound hAw ▸ hx) (ebeqs_sound hAw ▸ ha)
         rw [hf] at hr
         simp only [calleeCall] at hr
         refine ⟨r, max m k, ?_⟩
@@ -3280,12 +3343,15 @@ theorem valuedIn_sound [EvalAdmits (.admitted O P) P] [CollsOk (.admitted O P) O
       · cases h
       next As hAs =>
       obtain ⟨xs, ⟨m, hm⟩, hx⟩ := valued_list hO (IHL h1 fun x hx => by simp [occurs_free, hx]) hAs
+      obtain ⟨h, ha⟩ := Bool.and_eq_true_iff.mp h
+      replace ha := arrows ha hAs (fun x hx => by simp [occurs_free, hx])
+        (fun a ha Δ ps b hm => hL Δ ps b (.kid (by simp [valKids, ha]) hm)) hx hm
       obtain ⟨w, hq, h⟩ := List.any_eq_true.mp h
       simp only [Bool.and_eq_true, beq_iff_eq] at h
       obtain ⟨⟨hf, hθ⟩, hAw⟩ := h
       obtain rfl := ebeqs_sound hθ
       obtain rfl := hwt.resolve_left (List.ne_nil_of_mem hq)
-      obtain ⟨k, r, hr⟩ := hW w hq xs (ebeqs_sound hAw ▸ hx)
+      obtain ⟨k, r, hr⟩ := hW w hq xs (ebeqs_sound hAw ▸ hx) (ebeqs_sound hAw ▸ ha)
       rw [hf] at hr
       simp only [calleeCall] at hr
       refine ⟨r, max m k, ?_⟩

@@ -22,7 +22,7 @@ parameters (`funs_of_typed`), and its results are of the type of its results. So
 apply such function values have values: those of variables, and those that calls and applications return,
 as those of an uninterpreted function `f` in `f(x)(y)`. `typedHead` finds the expressions whose values
 Inox types (`typedHead_sound`), from the calls whose results it does (`CallsT`), and `rich_head` gives
-them to `valuedIn` and `typedAs`.
+them to `valuedIn` and `typedAs`. The arguments may be such expressions too, as in `f(g(x))`.
 -/
 
 namespace Inox.Joined
@@ -32,7 +32,7 @@ open Inox.Semantics Inox.Bridge Inox.Lowered Inox.TypedTerms
 /-- A type of function values that have values at the arguments of the types of its parameters, where
 Inox types them. -/
 def appTy (R : InputRead) : Ty → Bool
-  | .FunctionType Ts _ => R.total && dataTys R Ts && Ts.all fun T => !(fvT T).contains ""
+  | .FunctionType Ts _ => R.total && contractArgTys R Ts && Ts.all fun T => !(fvT T).contains ""
   | _ => false
 
 /-- The value `v` of the type `T` is first-order, or a function value of `appTy` that Inox types. -/
@@ -54,7 +54,8 @@ def typedHead (R : InputRead) (V : List (Callee × List Ty × List Ty × Ty))
   | n + 1, Γ, e =>
     let ty := tcE R.ctors R.sorts GT σ Γ
     let called := fun g es => match tcL R.ctors R.sorts GT σ Γ es, ty e with
-      | some As, some U => V.any fun q => q.1 == g && q.2.1.isEmpty && ebeqs As q.2.2.1 && ebeq q.2.2.2 U
+      | some As, some U => arrowArgs (typedHead R V GT σ n) Γ As es &&
+          V.any fun q => q.1 == g && q.2.1.isEmpty && ebeqs As q.2.2.1 && ebeq q.2.2.2 U
       | _, _ => false
     match e with
     | .Variable x => (ibVarTy Γ x).any fun T => appTy R (erase T)
@@ -69,7 +70,8 @@ def typedHead (R : InputRead) (V : List (Callee × List Ty × List Ty × Ty))
     | .UninterpretedCall f [] es => called (.UninterpretedFun f) es
     | .Application f es => match ty f, tcL R.ctors R.sorts GT σ Γ es with
       | some (.FunctionType Ts U), some As =>
-        appTy R (.FunctionType Ts U) && ebeqs As Ts && sameClosed [] U U && typedHead R V GT σ n Γ f
+        appTy R (.FunctionType Ts U) && ebeqs As Ts && sameClosed [] U U && typedHead R V GT σ n Γ f &&
+          arrowArgs (typedHead R V GT σ n) Γ As es
       | _, _ => false
     | _ => false
 
@@ -102,6 +104,9 @@ theorem HeadV.typed {Ts : List Ty} {U : Ty} {v : Value} (h : HeadV O R (.Functio
 theorem headV_of_app {T : Ty} {v : Value} (hT : appTy R T = true) (h : HeadV O R T v) : TypedV O R.program T v := by
   cases T <;> simp only [appTy, Bool.false_eq_true] at hT
   exact h.typed
+
+theorem headV_arrow : ∀ T v, arrowTy T = true → HeadV O R T v → TypedV O R.program T v
+  | .FunctionType _ _, _, _, h => h.typed
 
 theorem headEnv_cons {Γ : List (Id × Ty)} {vs : List Binding} (h : HeadEnv O R Γ vs) (y : Id) {T : Ty}
     {a : Value} (ha : appTy R (erase T) = true → TypedV O R.program (erase T) a) : HeadEnv O R ((y, T) :: Γ) (.Binding y a :: vs) := by
@@ -162,6 +167,29 @@ theorem tcvl_at {σ Γ Γ0 : List (Id × Ty)} {tys : List TypeBinding} {vs vs0 :
         (tcvl_at hag hRt hΓ (fun a ha => hB a (.tail _ ha)) (fun a ha => hL a (.tail _ ha)) h2 hxs)
     · cases ht
 
+omit [KeepsAdmitted O R.program] hO hGT in
+/-- Operands of `arrowArgs` have function values of `Rv`, where the expressions of `A` do. -/
+theorem arrows_at {A : List (Id × Ty) → Expr → Bool} {Rv : Ty → Value → Prop} {σ Γ : List (Id × Ty)}
+    {env : Env} {m : Int} : ∀ {es : List Expr} {Ts : List Ty} {xs : List Value},
+      (∀ e ∈ es, ∀ T v, A Γ e = true → tcE R.ctors R.sorts GT σ Γ e = some T →
+        eval O R.program true m env e = .Ok v → Rv T v) →
+      arrowArgs A Γ Ts es = true → tcL R.ctors R.sorts GT σ Γ es = some Ts →
+      eval_list O R.program true m env es = .Ok xs → ArrowArgs Rv Ts xs
+  | [], Ts, xs, _, _, ht, h => by
+    rw [tcL] at ht; cases ht
+    rw [eval_list] at h; cases h; exact .nil
+  | e :: es, Ts, xs, hA, ha, ht, h => by
+    rw [tcL] at ht
+    split at ht
+    · next T Ts' h1 h2 =>
+      cases ht
+      obtain ⟨x, xs, hx, hxs, rfl⟩ := evals_cons.1 h
+      simp only [arrowArgs, List.zip_cons_cons, List.all_cons, Bool.and_eq_true, Bool.or_eq_true,
+        Bool.not_eq_true'] at ha
+      exact .cons (fun hT => hA e (.head _) T x (ha.1.resolve_left (by simp [hT])) h1 hx)
+        (arrows_at (fun a h => hA a (.tail _ h)) ha.2 h2 hxs)
+    · cases ht
+
 include hTW in
 /-- The values of the expressions of `typedHead` are of their types as Inox types them. -/
 theorem typedHead_sound {V : List (Callee × List Ty × List Ty × Ty)} (hV : CallsT O R.program V)
@@ -180,10 +208,17 @@ theorem typedHead_sound {V : List (Callee × List Ty × List Ty × Ty)} (hV : Ca
       have := tcva_eval_sub hO.toSoundRest (evalOk_of_sound hO).call m hGT h1 (hL.kid hk) hRt hΓ
         (fun x h => hB x (hx x h)) hag _ hw
       rwa [tcE_erased' h1] at this
+    have arrows : ∀ {es : List Expr} {As : List Ty} {xs : List Value}, (∀ a ∈ es, a ∈ valKids e) →
+        (∀ x, occurs_free_exprs x es = true → occurs_free x e = true) →
+        arrowArgs (typedHead R V GT σ n) Γ As es = true → tcL R.ctors R.sorts GT σ Γ es = some As →
+        eval_list O R.program true m (.Env tys vs) es = .Ok xs → ArrowArgs (TypedV O R.program) As xs :=
+      fun hk hx ha hAs hxs => arrows_at (fun a h T v ht hT hv => ih Γ a T vs m v ht hT (hL.kid (hk a h)) hRt hΓ
+        (fun x hf => hB x (hx x (occurs_free_exprs_of_mem hf h))) hE hv) ha hAs hxs
     have called : ∀ {g : Callee} {es : List Expr} {xs : List Value}, valKids e = es →
         (∀ x, occurs_free_exprs x es = true → occurs_free x e = true) →
         (match tcL R.ctors R.sorts GT σ Γ es, tcE R.ctors R.sorts GT σ Γ e with
-          | some As, some U => V.any fun q => q.1 == g && q.2.1.isEmpty && ebeqs As q.2.2.1 && ebeq q.2.2.2 U
+          | some As, some U => arrowArgs (typedHead R V GT σ n) Γ As es &&
+              V.any fun q => q.1 == g && q.2.1.isEmpty && ebeqs As q.2.2.1 && ebeq q.2.2.2 U
           | _, _ => false) = true →
         eval_list O R.program true m (.Env tys vs) es = .Ok xs → calleeCall O R.program m g [] xs = .Ok v →
           TypedV O R.program T v := by
@@ -194,11 +229,13 @@ theorem typedHead_sound {V : List (Callee × List Ty × List Ty × Ty)} (hV : Ca
       · cases h
       next As U hAs hU =>
       cases hU
+      obtain ⟨ha, h⟩ := Bool.and_eq_true_iff.mp h
       obtain ⟨q, hq, h⟩ := List.any_eq_true.mp h
       simp only [Bool.and_eq_true, beq_iff_eq, List.isEmpty_iff] at h
       obtain ⟨⟨⟨hg, hθ⟩, hA⟩, hU⟩ := h
       have := hV q hq xs (ebeqs_sound hA ▸ tcvl_at hO hGT hag hRt hΓ
-        (fun a ha x h => hB x (hx x (occurs_free_exprs_of_mem h ha))) (fun a ha => hL.kid (hk ▸ ha)) hAs hxs) m v
+        (fun a ha x h => hB x (hx x (occurs_free_exprs_of_mem h ha))) (fun a ha => hL.kid (hk ▸ ha)) hAs hxs)
+        (ebeqs_sound hA ▸ arrows (fun a ha => hk ▸ ha) hx ha hAs hxs) m v
         (by rw [hg, hθ]; exact hr)
       exact ebeq_sound hU ▸ this
     unfold typedHead at h
@@ -275,7 +312,7 @@ theorem typedHead_sound {V : List (Callee × List Ty × List Ty × Ty)} (hV : Ca
       · cases h
       next Ts U As hf hAs =>
       simp only [Bool.and_eq_true] at h
-      obtain ⟨⟨⟨ha, hA⟩, hU⟩, hh⟩ := h
+      obtain ⟨⟨⟨⟨ha, hA⟩, hU⟩, hh⟩, hf'⟩ := h
       obtain rfl := ebeqs_sound hA
       simp only [appTy, Bool.and_eq_true] at ha
       obtain ⟨⟨htot, hd⟩, hn⟩ := ha
@@ -293,14 +330,11 @@ theorem typedHead_sound {V : List (Callee × List Ty × List Ty × Ty)} (hV : Ca
             (fun x hx => hB x (by simp [occurs_free, hx])) hE hw
           have hx := tcvl_at hO hGT hag hRt hΓ (fun a ha x h => hB x (by
               simp [occurs_free, occurs_free_exprs_of_mem h ha])) (fun a ha => hL.kid (by simp [valKids, ha])) hAs hxs
-          have he : param_types (As.map (.Param "")) = As := by
-            clear * -
-            induction As with
-            | nil => rfl
-            | cons T Ts ih => simp only [List.map_cons, param_types, ih]
+          have he := param_types_unnamed As
+          have hfs := arrows (fun a ha => by simp [valKids, ha]) (fun x hx => by simp [occurs_free, hx]) hf' hAs hxs
           have ht := has_type_result hO hTW (ps := As.map (.Param "")) (U := U) (dep := false)
             (by simp only [fnParts, hn, ite_true]) (hTW.detC _ _ (hwt []))
-            (paramsTyped_of_dataTys hO hTW (by rwa [he]) (by rwa [he]) []) hv
+            (paramsTyped_of_contractArgs hO hTW (by rwa [he]) (by rwa [he]) (by rwa [he])) hv
           intro E
           simp only [Bool.false_eq_true, ite_false] at ht
           rw [has_type_sameClosed hTW hU _ E] at ht
@@ -327,14 +361,15 @@ theorem rich_head {V : List (Callee × List Ty × List Ty × Ty)} (hV : CallsT O
     rw [tcE_erased' hT] at this
     exact ⟨this, .inr ⟨h1, typedHead_sound hO hTW hGT hV hag 200 Γ e T vs m v h2 hT hL hRt hV' hB hE hv⟩⟩
   app Ts U w xs hw hx := by
+    have hfs : ArrowArgs (TypedV O R.program) Ts xs := hx.imp fun T v h ha => headV_arrow T v ha h
     have hx : TCVL O R.program Ts xs := by
-      clear hw
+      clear hw hfs
       induction hx with
       | nil => exact .nil
       | cons h _ ih => exact .cons h.1 ih
     obtain ⟨ha, ht⟩ := hw.2.resolve_left fun h => by simp [FoTy, foTy] at h
     simp only [appTy, Bool.and_eq_true] at ha
-    exact funs_of_typed hO hTW ha.1.1 ha.1.2 ha.2 (hTW.detC _ _ (ht [])) hx
+    exact funs_of_typed_args hO hTW ha.1.1 ha.1.2 ha.2 (hTW.detC _ _ (ht [])) hx hfs
 
 end
 

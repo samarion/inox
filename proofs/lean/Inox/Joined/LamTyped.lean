@@ -219,9 +219,9 @@ theorem typed_lam {O : Oracle} (hO : O.Sound) {P : Program} [KeepsAdmitted O P] 
   simpa using hr
 
 /-- The functions of `W`, at the type arguments that it gives, have only values of its type at every
-argument of the types that it gives, as Inox types them. -/
+argument of the types that it gives, of which Inox types the function values, as Inox types them. -/
 def CallsT (O : Oracle) (P : Program) (W : List (Callee × List Ty × List Ty × Ty)) : Prop :=
-  ∀ q ∈ W, ∀ xs, TCVL O P q.2.2.1 xs → ∀ n r, calleeCall O P n q.1 q.2.1 xs = .Ok r →
+  ∀ q ∈ W, ∀ xs, TCVL O P q.2.2.1 xs → ArrowArgs (TypedV O P) q.2.2.1 xs → ∀ n r, calleeCall O P n q.1 q.2.1 xs = .Ok r →
     TypedV O P q.2.2.2 r
 
 /-- The function values of `D` are of its types as Inox types them. -/
@@ -257,11 +257,11 @@ def typedAs (W : List (Callee × List Ty × List Ty)) (V : List (Callee × List 
     | .IfExpr _ t f => typedAs W V fs cs ss GT A n q σ F Γ D t U && typedAs W V fs cs ss GT A n q σ F Γ D f U
     | .FunctionInvocation f tps es => es.all (lamsPure cs ss GT σ Γ) && match tcL cs ss GT σ Γ es with
       | some As => V.any fun q => q.1 == .DefinedFun f &&
-          ebeqs tps q.2.1 && ebeqs As q.2.2.1 && ebeq q.2.2.2 U
+          ebeqs tps q.2.1 && ebeqs As q.2.2.1 && ebeq q.2.2.2 U && !As.any arrowTy
       | none => false
     | .UninterpretedCall f tps es => es.all (lamsPure cs ss GT σ Γ) && match tcL cs ss GT σ Γ es with
       | some As => V.any fun q => q.1 == .UninterpretedFun f &&
-          ebeqs tps q.2.1 && ebeqs As q.2.2.1 && ebeq q.2.2.2 U
+          ebeqs tps q.2.1 && ebeqs As q.2.2.1 && ebeq q.2.2.2 U && !As.any arrowTy
       | none => false
     | .Lambda ps b => match U with
       | .FunctionType Ts R =>
@@ -322,9 +322,9 @@ theorem rich_fo {O : Oracle} {P : Program} {GT : List (Callee × List Ty × List
 
 section
 variable {O : Oracle} (hO : O.Sound) (hRsp : O.Respects) {P : Program} [KeepsAdmitted O P] (hTW : O.TypingWF P)
-  {W : List (Callee × List Ty × List Ty)} (hW : CallsV O P W)
+  {W : List (Callee × List Ty × List Ty)} {R : Ty → Value → Prop} (hW : CallsV O P R W)
   {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTSub P GT)
-  {A : List (Id × Ty) → List (Id × Ty) → Expr → Bool} {R : Ty → Value → Prop}
+  {A : List (Id × Ty) → List (Id × Ty) → Expr → Bool}
   {E : List (Id × Ty) → List Binding → Prop} (hA : Rich O P GT A R E)
 include hO hRsp hTW hW hGT hA
 
@@ -504,15 +504,15 @@ theorem typedAs_sound {V : List (Callee × List Ty × List Ty × Ty)} (hV : Call
       · cases h
       next As hAs =>
       obtain ⟨q, hq, h⟩ := List.any_eq_true.mp h
-      simp only [Bool.and_eq_true, beq_iff_eq] at h
-      obtain ⟨⟨⟨hf, hθ⟩, hA⟩, hqU⟩ := h
+      simp only [Bool.and_eq_true, beq_iff_eq, Bool.not_eq_true'] at h
+      obtain ⟨⟨⟨⟨hf, hθ⟩, hA⟩, hqU⟩, hn⟩ := h
       rw [eval] at hr
       split at hr
       · next xs hxs =>
         have hx := tcvl_of_evals hO hGT hag hΓ (fun a ha x hx => hB x (by
           simp [occurs_free, occurs_free_exprs_of_mem hx ha])) hp hAs hxs
         obtain rfl := ebeqs_sound hθ
-        exact ebeq_sound hqU ▸ hV q hq xs (ebeqs_sound hA ▸ hx) m r (by
+        exact ebeq_sound hqU ▸ hV q hq xs (ebeqs_sound hA ▸ hx) (ebeqs_sound hA ▸ arrowArgs_none hx hn) m r (by
           simpa only [calleeCall, hf, env_types] using hr)
       · cases hr
       · cases hr
@@ -523,15 +523,15 @@ theorem typedAs_sound {V : List (Callee × List Ty × List Ty × Ty)} (hV : Call
       · cases h
       next As hAs =>
       obtain ⟨q, hq, h⟩ := List.any_eq_true.mp h
-      simp only [Bool.and_eq_true, beq_iff_eq] at h
-      obtain ⟨⟨⟨hf, hθ⟩, hA⟩, hqU⟩ := h
+      simp only [Bool.and_eq_true, beq_iff_eq, Bool.not_eq_true'] at h
+      obtain ⟨⟨⟨⟨hf, hθ⟩, hA⟩, hqU⟩, hn⟩ := h
       rw [eval_uninterpreted] at hr
       split at hr
       · next xs hxs =>
         have hx := tcvl_of_evals hO hGT hag hΓ (fun a ha x hx => hB x (by
           simp [occurs_free, occurs_free_exprs_of_mem hx ha])) hp hAs hxs
         obtain rfl := ebeqs_sound hθ
-        exact ebeq_sound hqU ▸ hV q hq xs (ebeqs_sound hA ▸ hx) m r (by
+        exact ebeq_sound hqU ▸ hV q hq xs (ebeqs_sound hA ▸ hx) (ebeqs_sound hA ▸ arrowArgs_none hx hn) m r (by
           simpa only [calleeCall, hf, env_types] using hr)
       · cases hr
       · cases hr
