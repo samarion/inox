@@ -1288,17 +1288,18 @@ def Link.ofNames (R : InputRead) (r : TermSteps) (N : Names) : Link :=
     l.foldl (fun acc (f, θ, a) =>
       if acc.any fun (_, f0, θ0, _) => f0 == f && tysEqB θ0 θ then acc
       else acc ++ [(if acc.any (·.2.1 == f) then f ++ "@" ++ tag a else f, f, θ, a)]) []
+  -- (a function may also be called at the abstract types of the input, which are the type parameters
+  -- that no function has, and at types of these)
+  let absOf (a : Id) : Bool := !R.funs.any fun | .FunDef _ tps _ _ _ _ => tps.contains a
+  let ofInput : Ty → Bool := fun
+    | .TypeParameter a => absOf a
+    | T => Inox.Lowered.boundTy (Inox.Lowered.absTys ((τ.map (·.1)).filter absOf)) T
   let fis : List (Id × Id × List Ty × Id) := named (N.funs.eraseDups.filterMap fun (f, g) =>
     let at? := (N.finsts.find? fun (f0, tps, g0) =>
-      f0 == f && g0 == g && !tps.isEmpty && closedTys tps).map (·.2.1)
+      f0 == f && g0 == g && !tps.isEmpty && tps.all ofInput).map (·.2.1)
     match at?, θf.find? fun (p : (Id × Id) × List Ty) => p.1 == (f, g) with
     | some θ, _ | none, some (_, θ) => some (f, θ, g)
     | none, none => none) id
-  -- (an uninterpreted function may also be called at type parameters of the input, which are those
-  -- that no function has)
-  let ofInput : Ty → Bool := fun
-    | .TypeParameter a => !R.funs.any fun | .FunDef _ tps _ _ _ _ => tps.contains a
-    | T => closedTy T
   let uis : List (Id × Id × List Ty × Id × Id) := named (N.unints.eraseDups.filterMap fun (f, c) =>
     match N.uinsts.find? fun (f0, tps, c0, _) =>
       f0 == f && c0 == c && !tps.isEmpty && tps.all ofInput with

@@ -39,6 +39,7 @@ public import Inox.Certify.Witnesses
 public import Inox.Certify.CodeArgs
 public import Inox.Certify.FailDefaults
 public import Inox.Certify.CollWits
+public import Inox.Rules.ExhaustOnce
 public import Inox.Rules.LamValues
 public import Inox.Rules.LamDerived
 public import Inox.Rules.FailOk

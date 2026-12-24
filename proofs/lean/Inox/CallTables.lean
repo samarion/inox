@@ -25,14 +25,15 @@ open Smtm
 /-- For terms, whether they are of the sort `Bool`. -/
 abbrev BoolTab := @Std.HashMap SmtTerm Bool smtBEq _
 
-/-- Whether `t` is of the sort `Bool`, from the table `m` where it has the parts of `t` that its
-connectives join. -/
-def BoolTab.isBool (m : BoolTab) : SmtTerm → Bool
-  | .and x y => BoolTab.isBool m x && BoolTab.isBool m y
-  | .not x => BoolTab.isBool m x
-  | t => match m[t]? with
-    | some b => b
-    | none => decide (__smtx_typeof t = .Bool)
+/-- Whether `t` is of the sort `Bool`, from the table `m` where it has `t`, or the parts of `t` that
+its connectives join. -/
+def BoolTab.isBool (m : BoolTab) (t : SmtTerm) : Bool :=
+  match m[t]? with
+  | some b => b
+  | none => match t with
+    | .and x y => BoolTab.isBool m x && BoolTab.isBool m y
+    | .not x => BoolTab.isBool m x
+    | t => decide (__smtx_typeof t = .Bool)
 
 /-- What the table `m` says is so. -/
 def BoolTab.Ok (m : BoolTab) : Prop := ∀ (t : SmtTerm) (b : Bool), m[t]? = some b → b = decide (__smtx_typeof t = .Bool)
@@ -51,9 +52,9 @@ theorem isBool_not (x : SmtTerm) : decide (__smtx_typeof (.not x) = .Bool) =
 theorem BoolTab.Ok.isBool {m : BoolTab} (h : m.Ok) (t : SmtTerm) :
     m.isBool t = decide (__smtx_typeof t = .Bool) := by
   fun_induction BoolTab.isBool m t with
-  | case1 x y ihx ihy => rw [ihx, ihy, isBool_and]
-  | case2 x ih => rw [ih, isBool_not]
-  | case3 t _ _ b hb => exact h t b hb
+  | case1 t b hb => exact h t b hb
+  | case2 x y _ ihx ihy => rw [ihx, ihy, isBool_and]
+  | case3 x _ ih => rw [ih, isBool_not]
   | case4 => rfl
 
 theorem BoolTab.Ok.insert {m : BoolTab} (h : m.Ok) {t : SmtTerm} {b : Bool}
@@ -68,17 +69,23 @@ theorem BoolTab.Ok.insert {m : BoolTab} (h : m.Ok) {t : SmtTerm} {b : Bool}
     rw [← (smtBEq_iff _ _).mp he, hb]
   · exact h u v hu
 
-/-- The table `m` with the parts that the connectives of the term `t` join. -/
-def BoolTab.add : SmtTerm → BoolTab → BoolTab
-  | .and x y, m => BoolTab.add y (BoolTab.add x m)
-  | .not x, m => BoolTab.add x m
-  | t, m => if m.contains t then m else m.insert t (decide (__smtx_typeof t = .Bool))
+/-- The table `m` with the term `t` and the parts that its connectives join. A conjunction that the
+table has isn't read again: the guards of the calls of a block are mostly longer by a conjunct than those
+of the blocks around it. -/
+def BoolTab.add (t : SmtTerm) (m : BoolTab) : BoolTab :=
+  if m.contains t then m else match t with
+    | .and x y =>
+      let m' := BoolTab.add y (BoolTab.add x m)
+      m'.insert (.and x y) (m'.isBool x && m'.isBool y)
+    | .not x => BoolTab.add x m
+    | t => m.insert t (decide (__smtx_typeof t = .Bool))
 
 theorem BoolTab.Ok.add (t : SmtTerm) (m : BoolTab) : m.Ok → (BoolTab.add t m).Ok := by
   fun_induction BoolTab.add t m with
-  | case1 x y m ihx ihy => exact fun h => ihy (ihx h)
-  | case2 x m ih => exact ih
-  | case3 => exact id
+  | case1 => exact id
+  | case2 m x y _ m' ihx ihy =>
+    exact fun h => (ihy (ihx h)).insert (by rw [(ihy (ihx h)).isBool, (ihy (ihx h)).isBool, isBool_and])
+  | case3 m x _ ih => exact ih
   | case4 => exact fun h => h.insert rfl
 
 /-- The table of the terms `ts`. -/

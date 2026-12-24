@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
+public import Inox.Rules.ExhaustOnce
 public import Inox.Rules.Typed
 import all Inox.Semantics
 import all Cpc.Logos
