@@ -562,7 +562,9 @@ def kind (D : List Data) : Ty → Option K
     | none => none
   | .MapType A B =>
     match kind D A, kind D B with
-    | some a, some b => if infSort (trT D A) ∧ a.isFoD (foNames D) = true ∧ b.isFoD (foNames D) = true then some (.map a b) else none
+    | some a, some b =>
+      if (infSort (trT D A) = true ∨ (finKey (trT D A) = true ∧ simpleSort (trT D B) = true)) ∧
+          a.isFoD (foNames D) = true ∧ b.isFoD (foNames D) = true then some (.map a b) else none
     | _, _ => none
   | .FunctionType As B =>
     match kinds D As, kind D B with
