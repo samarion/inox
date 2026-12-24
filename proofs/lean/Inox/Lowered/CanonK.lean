@@ -467,7 +467,7 @@ theorem vkF_keepsD (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = s
   case mmap A B k w =>
     cases x <;> cases a <;> try exact h1.elim
     cases y <;> cases b <;> try exact h2.elim
-    exact map_keepsD (hR k hk.1) (hR w hk.2) (hl w) fx fy h1 h2
+    exact map_keepsD (hR k hk.1.1) (hR w hk.2) (hl w) fx fy h1 h2
 
 theorem vkn_keepsD (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d)
     (hE : FoCtors E K.kinds) : ∀ (n : Nat) (k : LK), foK E k = true → KeepsD (VKn K C CT n k)
@@ -497,7 +497,7 @@ mutual
 theorem elK_foK : ∀ {k : LK}, elK E k = true → foK E k = true
   | .mset _ e, h => elK_foK (k := e) h
   | .mmap _ _ k w, h => by
-    simp only [elK, foK, Bool.and_eq_true] at h ⊢; exact ⟨elK_foK h.1, elK_foK h.2⟩
+    simp only [elK, foK, Bool.and_eq_true] at h ⊢; exact ⟨⟨elK_foK h.1.1, h.1.2⟩, elK_foK h.2⟩
   | .tuple ks, h => elKs_foKs (ks := ks) h
   | .data _, h => h
   | .int, _ | .bool, _ | .real, _ | .bv _ _, _ | .str, _ | .char, _ | .unit, _ | .wrap _, _
@@ -594,8 +594,10 @@ theorem eqC2_set (hO : O.Sound) {A B : Ty} {xs ys : List Value}
   ⟨fun n => value_eq_set_c hO.toSoundRest fun x hx y hy => ⟨(h x hx y hy).2 n, (h x hx y hy).1 n⟩,
     fun n => value_eq_set_c hO.toSoundRest fun y hy x hx => ⟨(h x hx y hy).1 n, (h x hx y hy).2 n⟩⟩
 
-/-- Maps whose keys, and whose values, the semantics compares by their normal forms. -/
+/-- Maps of types of keys that the program counts as infinite, whose keys, and whose values, the
+semantics compares by their normal forms. -/
 theorem eqC2_map (hO : O.Sound) {A B A' B' : Ty} {xs ys : List MapEntry} {d e : Value}
+    (hA : keysInf P A = true) (hA' : keysInf P A' = true)
     (hk : ∀ a b, a ∈ entryKeys xs ∨ a ∈ entryKeys ys → b ∈ entryKeys xs ∨ b ∈ entryKeys ys →
       EqC2 O P a b)
     (hv : ∀ a b, (a = d ∨ ∃ k, MapEntry.MapEntry k a ∈ xs) →
@@ -608,9 +610,9 @@ theorem eqC2_map (hO : O.Sound) {A B A' B' : Ty} {xs ys : List MapEntry} {d e : 
     rintro l a δ (h | ⟨⟨k, b⟩, hm, rfl⟩)
     · exact .inl h
     · exact .inr ⟨k, hm⟩
-  refine ⟨fun n => value_eq_map_c hO.toSoundRest (fun x hx y hy => ?_)
+  refine ⟨fun n => value_eq_map_c hO.toSoundRest hA (fun x hx y hy => ?_)
       (fun a b ha hb => (hv a b (ev ha) (ev hb)).1 n),
-    fun n => value_eq_map_c hO.toSoundRest (fun x hx y hy => ?_)
+    fun n => value_eq_map_c hO.toSoundRest hA' (fun x hx y hy => ?_)
       (fun a b ha hb => (hv b a (ev hb) (ev ha)).2 n)⟩
   · exact (hk _ _ ((List.mem_append.mp hx).imp ek ek) ((List.mem_append.mp hy).imp ek ek)).1 n
   · exact (hk _ _ ((List.mem_append.mp hx).symm.imp ek ek)
@@ -631,7 +633,7 @@ theorem has_foV {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals}
   | mset _ _ _ _ ih => exact .set fun x hx => ih x hx hk
   | mmap _ _ _ _ _ _ _ ihk ihw ihd =>
     simp only [foK, Bool.and_eq_true] at hk
-    exact .map (ihd hk.2) (fun a b hm => ihk a b hm hk.1) fun a b hm => ihw a b hm hk.2
+    exact .map (ihd hk.2) (fun a b hm => ihk a b hm hk.1.1) fun a b hm => ihw a b hm hk.2
   | tupd _ ih => exact .tuple (foV_tuple (ih hk))
   | any | code | fn => simp [foK] at hk
   | _ => exact .prim rfl
@@ -676,12 +678,14 @@ theorem eqC2_has_step (hO : O.Sound) {T : Id → List Ty → Option (Id × List 
         exact eqC2_set hO fun x hx y hy => by
           have := List.sizeOf_lt_of_mem hx; have := List.sizeOf_lt_of_mem hy
           exact ih (k := e) (by omega) (by omega) hk (h x hx) (h' y hy)
-    | @mmap k w _ _ _ _ xs d h1 h2 h3 _ _ _ =>
+    | @mmap k w _ _ _ _ xs d h1 h2 h3 hA _ _ _ =>
       simp only [elK, Bool.and_eq_true] at hk
       cases hb with
-      | @mmap _ _ _ _ _ _ ys e h1' h2' h3' _ _ _ =>
+      | @mmap _ _ _ _ _ _ ys e h1' h2' h3' hA' _ _ _ =>
         simp at na nb
-        refine eqC2_map hO (fun a b ha hb => ?_) (fun a b ha hb => ?_)
+        obtain ⟨T0, hT0, hc⟩ := (Option.any_eq_true _ _).mp hk.1.2
+        refine eqC2_map hO (keysInf_of_erase (hA T0 hT0) hc) (keysInf_of_erase (hA' T0 hT0) hc)
+          (fun a b ha hb => ?_) (fun a b ha hb => ?_)
         · have key : ∀ {a}, (a ∈ entryKeys xs ∨ a ∈ entryKeys ys) → sizeOf a < n ∧ Has T Cd k a := by
             rintro a (ha | ha)
             · obtain ⟨w, hm⟩ := entryKeys_mem ha
@@ -690,7 +694,7 @@ theorem eqC2_has_step (hO : O.Sound) {T : Id → List Ty → Option (Id × List 
             · obtain ⟨w, hm⟩ := entryKeys_mem ha
               have := List.sizeOf_lt_of_mem hm; simp at this
               exact ⟨by omega, h1' _ _ hm⟩
-          exact ih (key ha).1 (key hb).1 hk.1 (key ha).2 (key hb).2
+          exact ih (key ha).1 (key hb).1 hk.1.1 (key ha).2 (key hb).2
         · have va : sizeOf a < n ∧ Has T Cd w a := by
             rcases ha with rfl | ⟨k, hm⟩
             · exact ⟨by omega, h3⟩
@@ -872,7 +876,7 @@ theorem vkn_foV (hE : ClCtors E F K.kinds) : ∀ (n : Nat) (k : LK), clK E F k =
     case mmap A B k w =>
       cases a <;> cases a' <;> try exact h.elim
       exact .map (hR _ hk.2 h.1)
-        (fun k v hm => let ⟨_, _, r, _⟩ := h.2.2.1 k (by rw [entryKeys_eq_map]; exact List.mem_map.mpr ⟨_, hm, rfl⟩); hR _ (elK_clK hE.2.1 hk.1) r)
+        (fun k v hm => let ⟨_, _, r, _⟩ := h.2.2.1 k (by rw [entryKeys_eq_map]; exact List.mem_map.mpr ⟨_, hm, rfl⟩); hR _ (elK_clK hE.2.1 hk.1.1) r)
         (fun k v hm => let ⟨_, r⟩ := h.2.2.2 k v hm; hR _ hk.2 r)
 
 /-- What values of a kind of `clK` are lowered to is first-order. -/

@@ -9,6 +9,7 @@ public import Inox.Intended
 public import Inox.Canon
 public import Inox.QEquiv
 public import Inox.Joined.ValueParts
+public import Inox.Countless
 import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
@@ -123,13 +124,14 @@ mutual
 /-- First-order types, given the sorts `E` whose fields are of such types: their values hold no
 functions, propositions or data values of a sort with a custom equality, so the semantics compares
 them without getting stuck, and the order in which sets and maps list their elements doesn't
-matter. -/
+matter. The keys of their maps are of types that the program counts as infinite whatever its sorts (`countless`), so that
+the semantics compares the defaults of maps. -/
 def foTy (ss : List ADTSort) (E : List Id) : Ty → Bool
   | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType
   | .BVType _ _ | .FPType _ _ | .RoundingModeType | .TypeParameter _ => true
   | .TupleType Ts => foTys ss E Ts
   | .SetType T => foTy ss E T
-  | .MapType K W => foTy ss E K && foTy ss E W
+  | .MapType K W => foTy ss E K && countless K && foTy ss E W
   | .ADTType s tps => !sortEq ss s && decide (s ∈ E) && foTys ss E tps
   | .RefinementType _ T _ => foTy ss E T
   | _ => false

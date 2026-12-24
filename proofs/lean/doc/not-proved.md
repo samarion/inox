@@ -237,3 +237,12 @@ literals (`J.mapLit`, `Inox/Quotient/Check.lean`), and of the kinds of the keys 
 parameters or by sorts, quotients included, are therefore refused next to quotients even where
 their key type is infinite: proving `keysInf` of a sort needs the sorts of the program, at every
 instance of the type parameters.
+
+In normal forms the check is syntactic, since `foTy` doesn't see the constructors: a map is of a
+first-order type (`foTy`, `Inox/Joined/LamTR.lean`), or of a first-order kind of the Lowered
+layer (`foK`, `elK`, `clK`, `eqLK`, `eqLKt`, `Inox/Lowered/Kinds.lean`), only where its key type
+is `countless` (`Inox/Countless.lean`): integers, reals, strings, type parameters, and tuples, sets
+and maps with a part of such a type, which `count_upto` doesn't count. So these layers also refuse
+maps over infinite datatypes such as lists, whose keys `keysInf` counts as infinite. Lifting this
+needs `keysInf` of the program in place of `countless`, which needs the constructors where `foTy`
+is checked.

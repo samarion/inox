@@ -761,7 +761,7 @@ theorem partEqs_holds (hO : O.Sound) (hOne : OneLow O P R L C CT)
     obtain ⟨hr, k0, v0, es, δ, rfl, hδ, hx⟩ := hb
     simp only [PartDef.ty, erase, foTy, Bool.and_eq_true] at hfo
     refine ⟨_, lowersB_eval hEnv hLE h.1 fun n =>
-      map_empty_eval (P := R.program) hO hfo.1 hfo.2 (hu _ n) hofv hδ, fun h0 => ?_⟩
+      map_empty_eval (P := R.program) hO hfo.1.1 hfo.1.2 hfo.2 (hu _ n) hofv hδ, fun h0 => ?_⟩
     have hne : es ≠ [] := by
       rintro rfl
       exact absurd (canonD_map_iff.mpr ⟨rfl, fun _ => rfl⟩) (@of_decide_eq_false _ (_) h0)
@@ -769,7 +769,7 @@ theorem partEqs_holds (hO : O.Sound) (hOne : OneLow O P R L C CT)
     obtain ⟨⟨a, b'⟩, es', rfl⟩ := List.exists_cons_of_ne_nil hne
     obtain ⟨ha, hb'⟩ := hx a b' es' rfl
     exact lowersB_eval hEnv hLE h.2 fun n =>
-      map_parts_eval (P := R.program) hO hfo.1 hfo.2 (hu _ n) hofv ha hb' hr
+      map_parts_eval (P := R.program) hO hfo.1.1 hfo.1.2 hfo.2 (hu _ n) hofv ha hb' hr
 
 /-- An assumption of `partGuard` holds where the path of the definition has a value of the type `T`
 and the variables of the definition its parts. -/

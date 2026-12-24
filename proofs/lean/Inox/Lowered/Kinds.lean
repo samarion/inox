@@ -3,6 +3,7 @@ module
 
 public import Inox.FMono
 public import Inox.Lowered.Mk
+public import Inox.Countless
 public import Inox.ExprEq
 public import Inox.NormalForm
 public import Inox.InstSubst
@@ -4186,13 +4187,14 @@ end
 
 mutual
 /-- The kinds of first-order values, whose normal forms the lowering keeps: those without function
-values, of datatypes of `E`. -/
+values, of datatypes of `E`, with maps of a known type of keys that the program counts as infinite
+whatever its sorts (`countless`), so that the semantics compares their defaults. -/
 def foK (E : Id → Bool) : LK → Bool
   | .int | .bool | .real | .bv _ _ | .prim | .str | .char | .unit | .wrap _ | .sbv _ | .fp _ _
   | .rm => true
   | .data s => E s
   | .mset _ e => foK E e
-  | .mmap _ _ k w => foK E k && foK E w
+  | .mmap A _ k w => foK E k && A.any countless && foK E w
   | .tuple ks | .tupd _ ks => foKs E ks
   | _ => false
 /-- `foK` of each kind. -/
@@ -4203,12 +4205,13 @@ end
 
 mutual
 /-- The kinds of the elements of sets and of the keys of maps: those whose equality the lowering
-keeps and whose values the equality of the semantics always compares. -/
+keeps and whose values the equality of the semantics always compares, with maps of a known
+`countless` type of keys. -/
 def elK (E : Id → Bool) : LK → Bool
   | .int | .bool | .real | .bv _ _ | .str | .char | .unit | .wrap _ | .sbv _ | .fp _ _ | .rm => true
   | .data s => E s
   | .mset _ e => elK E e
-  | .mmap _ _ k w => elK E k && elK E w
+  | .mmap A _ k w => elK E k && A.any countless && elK E w
   | .tuple ks => elKs E ks
   | _ => false
 /-- `elK` of each kind. -/
@@ -4225,7 +4228,7 @@ def clK (E F : Id → Bool) : LK → Bool
   | .code _ => true
   | .data s => F s
   | .mset _ e => clK E F e
-  | .mmap _ _ k w => elK E k && clK E F w
+  | .mmap A _ k w => elK E k && A.any countless && clK E F w
   | .tuple ks => clKs E F ks
   | _ => false
 /-- `clK` of each kind. -/
@@ -4258,7 +4261,7 @@ def eqLK (E F : Id → Bool) : LK → Bool
   | .sbv _ | .fp _ _ | .rm | .code _ => true
   | .data s => F s
   | .mset _ e => clK E F e
-  | .mmap _ _ k w => elK E k && clK E F w
+  | .mmap A _ k w => elK E k && A.any countless && clK E F w
   | .tuple ks | .tupd _ ks => eqLKs E F ks
   | _ => false
 /-- `eqLK` of each kind. -/
@@ -4288,7 +4291,7 @@ def eqLKt (E : Id → Bool) : LK → Bool
   | .int | .bool | .real | .bv _ _ | .str | .char | .unit | .wrap _ | .sbv _ | .fp _ _ | .rm => true
   | .data s => E s
   | .mset _ e => elK E e
-  | .mmap _ _ k w => elK E k && elK E w
+  | .mmap A _ k w => elK E k && A.any countless && elK E w
   | _ => false
 /-- `eqLKt` of each kind. -/
 def eqLKts (E : Id → Bool) : List LK → Bool

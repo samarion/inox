@@ -494,8 +494,17 @@ theorem set_parts_eval {U : Ty} (hU : foTy (pSs P) (foSorts (pCs P) (pSs P)) (er
     simp [hk, this]
   · simp [hk, cls]
 
+/-- The program counts the type of keys of a map of the type `.MapType K V` as infinite where the
+erasure of `K` is `countless`. -/
+theorem ofTy_map_keysInf {K V k0 v0 : Ty} {es : List MapEntry} {d : Value}
+    (hv : OfTy (pCs P) (pSs P) (.MapType K V) (.MapV k0 v0 es d)) (hc : countless (erase K) = true) :
+    keysInf P k0 = true := by
+  cases hv with
+  | map _ _ _ hek _ _ => exact keysInf_of_erase hek hc
+
 /-- The map `p` is compared with the map without entries of its default. -/
 theorem map_empty_eval {K V : Ty} (hK : foTy (pSs P) (foSorts (pCs P) (pSs P)) (erase K) = true)
+    (hKc : countless (erase K) = true)
     (hV : foTy (pSs P) (foSorts (pCs P) (pSs P)) (erase V) = true)
     {p : Expr} {k0 v0 : Ty} {es : List MapEntry} {d : Value} {dv : Id}
     (hp : fevalA A G O P n (.Env [] bs) p = .Ok (.MapV k0 v0 es d))
@@ -511,9 +520,10 @@ theorem map_empty_eval {K V : Ty} (hK : foTy (pSs P) (foSorts (pCs P) (pSs P)) (
   have hval : ∀ {T : Ty}, foTy (pSs P) (foSorts (pCs P) (pSs P)) (erase T) = true →
       ∀ {y}, OfTy (pCs P) (pSs P) T y → valTy (pCs P) (pSs P) (erase T) y = true := fun hT _ hy =>
     valTy_of_ofTy _ _ _ (Nat.lt_succ_self _) hy hT
+  have hk0 := ofTy_map_keysInf hv hKc
   rw [fevalA, hp, hF]
   dsimp only
-  rw [value_eq_map_c hO.toSoundRest ?_ ?_]
+  rw [value_eq_map_c hO.toSoundRest hk0 ?_ ?_]
   · intro x hx y hy
     obtain ⟨a, b⟩ := x
     obtain ⟨a', b'⟩ := y
@@ -529,6 +539,7 @@ theorem map_empty_eval {K V : Ty} (hK : foTy (pSs P) (foSorts (pCs P) (pSs P)) (
 
 /-- A map with entries is its update at the first of its keys by the value of the key. -/
 theorem map_parts_eval {K V : Ty} (hK : foTy (pSs P) (foSorts (pCs P) (pSs P)) (erase K) = true)
+    (hKc : countless (erase K) = true)
     (hV : foTy (pSs P) (foSorts (pCs P) (pSs P)) (erase V) = true)
     {p : Expr} {k0 v0 : Ty} {a b : Value} {es : List MapEntry} {d : Value} {kv vv rest : Id}
     (hp : fevalA A G O P n (.Env [] bs) p = .Ok (.MapV k0 v0 (.MapEntry a b :: es) d))
@@ -538,6 +549,7 @@ theorem map_parts_eval {K V : Ty} (hK : foTy (pSs P) (foSorts (pCs P) (pSs P)) (
     fevalA A G O P n (.Env [] bs) (.Equals p
       (.MapUpdated (.Variable rest) (.Variable kv) (.Variable vv))) = .Ok (.BoolV true) := by
   have hR := hO.toSoundRest
+  have hk0 := ofTy_map_keysInf hv hKc
   obtain ⟨_, _, _, _, he, hdT, hkv⟩ := ofTy_entries hv
   cases he
   have hval : ∀ {T : Ty}, foTy (pSs P) (foSorts (pCs P) (pSs P)) (erase T) = true →
@@ -560,7 +572,7 @@ theorem map_parts_eval {K V : Ty} (hK : foTy (pSs P) (foSorts (pCs P) (pSs P)) (
   dsimp only
   have hmem : ∀ e ∈ (MapEntry.MapEntry a b :: r), e ∈ (MapEntry.MapEntry a b :: es) := fun e he =>
     (hr2.cons_cons (.MapEntry a b)).subset he
-  rw [value_eq_map_c hR ?_ ?_]
+  rw [value_eq_map_c hR hk0 ?_ ?_]
   · refine congrArg _ (congrArg _ (decide_eq_true (canonD_map_iff.mpr ⟨rfl, fun κ => ?_⟩)))
     rw [lookupK_cons, lookupK_cons]
     split

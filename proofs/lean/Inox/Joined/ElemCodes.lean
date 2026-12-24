@@ -52,7 +52,7 @@ theorem own_elK_codes (hE : ElCtors E K.kinds) {k : LK} (hk : elK E k = true) {v
     cases v <;> cases v' <;> try exact h.elim
     simp only [Own.VKF] at h
     simp only [Own.VK]
-    exact lookRel_mono (fun _ _ h => h.2 hk.1) (fun _ _ h => h.2 hk.2) h
+    exact lookRel_mono (fun _ _ h => h.2 hk.1.1) (fun _ _ h => h.2 hk.2) h
   all_goals exact h
 
 end Own
