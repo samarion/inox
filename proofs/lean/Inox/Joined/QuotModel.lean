@@ -1092,10 +1092,31 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) (hO : O.
       exact mergesBy_h hm
     · rw [base _ (.inr rfl) hq.1.2.1.1.1.1 hq.1.2.1.1.2 hq.1.2.1.2]
       exact mergesBy_c hm hmc
+  have hGt : ∀ g ∈ typingSyms r L, G g = none := by
+    intro g hg
+    obtain ⟨s, hs, rfl⟩ := List.mem_map.mp hg
+    have hsF := (List.mem_filter.mp hs).1
+    have hs := (List.mem_filter.mp hs).2
+    simp only [Bool.and_eq_true, hQL, Option.all_some, List.all_eq_true, bne_iff_ne] at hs
+    refine (((hno0 _ (by simpa using hs.2)).trans (appsBy_none ?_)).trans
+      (lamsBy_none (hlams _ fun p hp => Ne.symm ((hlcS p hp).2.2.1 s hsF)))).trans
+      ((Inox.Lowered.constsBy_none fun c hc h' => absurd (q17 c hc).1.1.2
+        (by rw [h', List.contains_iff_mem.mpr hg]; decide)).trans (mergesBy_none fun m hm =>
+        ⟨fun h' => absurd (q18 m hm).1.1.2 (by rw [h', List.contains_iff_mem.mpr hg]; decide),
+          fun h' => absurd (q18 m hm).1.2.2 (by rw [h', List.contains_iff_mem.mpr hg]; decide)⟩))
+    cases ha : (L.sig R).apps s.name with
+    | none => rfl
+    | some p =>
+      rcases List.mem_append.mp (hdisp _ _ ha).1 with hx | hx
+      · obtain ⟨q, hq, he⟩ := List.mem_map.mp hx
+        exact absurd he (hs.1.1.2 q hq)
+      · obtain ⟨q, hq, he⟩ := List.mem_map.mp hx
+        exact absurd he (hs.1.2 q hq)
   have hL0 : LinkLowers Gs G O R.program (linkProgram R r L) (L.sig R) C Cd CT :=
     firstOrder_lowers hO hchk (quotF_of hRQ q2) (fun h => by simp [Link.sig, hQL] at h)
       (fun f o g ks k h _ => (hfn f o g ks k h).2) (lamOk_link off hO hTW hlc (by rw [hQL]; rfl) hCc hfl hGl)
-      (fun g h => hGk g (by simpa only [Link.sig] using h)) (mergeOk_link hO hTW hC.noEq hmgc (firstOrder_tys hchk) hGmB)
+      (fun g h => hGk g (by simpa only [Link.sig] using h)) (mergeOk_link hO hTW hC.noEq hmgc (firstOrder_tys hchk)
+        (fun g hg _ _ v hn => typingSyms_true hsrc0 hg (hGt g hg) hn v) hGmB)
   have hans : ∀ g, Q.ans.contains g = true → G g = none ∧
       ∀ e ∈ r.equations, (sigOf e).name = g → ansEqOk R r L es e = true := by
     intro g hg
@@ -1130,26 +1151,6 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) (hO : O.
   have hGa : ∀ g p, (L.sig R).apps g = some p → ∃ gg, G g = some gg := fun g p hg => by
     obtain ⟨ks, k⟩ := p
     exact ⟨_, (hno0 g (hdk hg).2.2.2.1).trans (appsBy_app hg)⟩
-  have hGt : ∀ g ∈ typingSyms r L, G g = none := by
-    intro g hg
-    obtain ⟨s, hs, rfl⟩ := List.mem_map.mp hg
-    have hsF := (List.mem_filter.mp hs).1
-    have hs := (List.mem_filter.mp hs).2
-    simp only [Bool.and_eq_true, hQL, Option.all_some, List.all_eq_true, bne_iff_ne] at hs
-    refine (((hno0 _ (by simpa using hs.2)).trans (appsBy_none ?_)).trans
-      (lamsBy_none (hlams _ fun p hp => Ne.symm ((hlcS p hp).2.2.1 s hsF)))).trans
-      ((Inox.Lowered.constsBy_none fun c hc h' => absurd (q17 c hc).1.1.2
-        (by rw [h', List.contains_iff_mem.mpr hg]; decide)).trans (mergesBy_none fun m hm =>
-        ⟨fun h' => absurd (q18 m hm).1.1.2 (by rw [h', List.contains_iff_mem.mpr hg]; decide),
-          fun h' => absurd (q18 m hm).1.2.2 (by rw [h', List.contains_iff_mem.mpr hg]; decide)⟩))
-    cases ha : (L.sig R).apps s.name with
-    | none => rfl
-    | some p =>
-      rcases List.mem_append.mp (hdisp _ _ ha).1 with hx | hx
-      · obtain ⟨q, hq, he⟩ := List.mem_map.mp hx
-        exact absurd he (hs.1.1.2 q hq)
-      · obtain ⟨q, hq, he⟩ := List.mem_map.mp hx
-        exact absurd he (hs.1.2 q hq)
   have hSel : (L.sig R).Selects Gs := selects_classGraph hC hRQ.quots
   have hGmL : ∀ m ∈ L.mg, linkGraph E O R r L Q es F m.g = none ∧
       linkGraph E O R r L Q es F m.h = some Inox.MergeFn.mergeG ∧
@@ -1167,7 +1168,8 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) (hO : O.
     tys := hK
     typedKinds := hQt
     typedTys := hKt
-    lowers := hL0.answered hO hTW hIn.src hAp hGn hnone (mergeOk_link hO hTW hC.noEq hmgc (firstOrder_tys hchk) hGmL)
+    lowers := hL0.answered hO hTW hIn.src hAp hGn hnone (mergeOk_link hO hTW hC.noEq hmgc (firstOrder_tys hchk)
+      (fun g hg _ _ v hn => typingSyms_true hsrc0 hg ((ansGraph_none (hansT g hg)).trans (hGt g hg)) hn v) hGmL)
     source := source_ansGraph hnone hIn.src (fun _ => hIS fun _ h => ansGraph_none h)
     applies := hAps
     selects := hSel

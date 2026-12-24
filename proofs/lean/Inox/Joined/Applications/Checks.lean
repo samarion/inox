@@ -905,7 +905,8 @@ theorem mergeCheck_spec {R : InputRead} {r : TermSteps} {L : Link} {m : MergeEnt
     (hm : mergeCheck R r L m = true) :
     (∃ e ∈ r.equations, (sigOf e).name = m.g) ∧
     (∃ p1 p2 p3 b, FunIn m.g [] [p1, p2, p3] b (linkProgram R r L) ∧
-      Inox.MergeFn.mergeBodyOk (L.mergeTyped R m.c) m.h m.c m.keyTy
+      Inox.MergeFn.mergeBodyOk (fun t => L.mergeTyped R m.c t || L.quots.isSome && (typingSyms r L).contains t)
+        m.h m.c m.keyTy
         [(p1, .ks), (p2, .m1), (p3, .m2)] b = true ∧
       Inox.MergeFn.MergeKeyD (dataOf r) m.keyTy ∧
       (∀ k, m.keyTy = .ADTType k [] → ∀ c' c0 ps,

@@ -656,7 +656,7 @@ theorem merge_ok {G : Graph} {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O
     (hb : mergeBodyOk ts h c T [(p1, .ks), (p2, .m1), (p3, .m2)] b = true)
     (hGg : G g = none) (hGh : G h = some mergeG) {gc : List Value → Result Value}
     (hGc : G c = some gc) {cv : Value} (hcv : gc [] = .Ok cv)
-    (hts : ∀ t, ts t = true → ∃ gt, G t = some gt ∧ gt [cv] = .Ok (.BoolV true))
+    (hts : ∀ t, ts t = true → ∀ (n : Int) tys, 1 ≤ n → fcall G O P n t [] tys [cv] = .Ok (.BoolV true))
     (hT : ∀ env w, O.has_type P env w T = true → KeyV kk w)
     (hWT : ∀ env w, O.WF (.has_type P env w T)) :
     MergeOk G O P g kk := by
@@ -739,13 +739,11 @@ theorem merge_ok {G : Graph} {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O
       intro env hσ hok
       simp only [Bool.and_eq_true, beq_iff_eq] at hok
       obtain ⟨⟨ht, rfl⟩, hok⟩ := hok
-      obtain ⟨gt, hGt, hgt⟩ := hts t ht
       have ec : fcall G O P (fuel - 1) c' [] (env_types env) [] = .Ok cv := by
         rw [fcallA, dite_eq_right_of_eq_false (eq_false (by omega)), hGc]
         exact hcv
-      have et : fcall G O P (fuel - 1) t [] (env_types env) [cv] = .Ok (.BoolV true) := by
-        rw [fcallA, dite_eq_right_of_eq_false (eq_false (by omega)), hGt]
-        exact hgt
+      have et : fcall G O P (fuel - 1) t [] (env_types env) [cv] = .Ok (.BoolV true) :=
+        hts t ht _ _ (by omega)
       simp only [fevalA, feval_boolA, feval_listA, ec, et, dite_true]
       exact ih env hσ hok
     | case2 σ y e b s hs ih =>

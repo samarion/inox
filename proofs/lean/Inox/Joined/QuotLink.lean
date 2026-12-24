@@ -151,13 +151,6 @@ unfolds. -/
 def coreVars (r : TermSteps) : List (Id × Ty) :=
   (queryVars r).filter fun p => !(setPartsR r).any fun t => p.1 == t.2.1 || p.1 == t.2.2
 
-/-- The functions of the query of one parameter that hold of every value, as nothing defines them and
-the input has no function for them: the typing symbols. -/
-def typingSyms (r : TermSteps) (L : Link) : List Id :=
-  ((freeSigs r).filter fun s => !mergeFails r L s && !s.app && !s.fail && s.params.length == 1 && (s.ret matches .BooleanType) &&
-    L.φ.all (·.2 != s.name) && L.ψ.all (·.2 != s.name) && L.wa.all (·.1 != s.name) &&
-    L.quots.all fun Q => Q.abs.all (·.2.2 != s.name)).map (·.name)
-
 /-- The function `g` states an invariant of the parts of the type `T` of the variable `y` of the query. -/
 def quotInv (L : Link) (g y : Id) (T : Ty) : Bool :=
   L.quots.any fun Q => Q.invs.any fun (g', y', d) => g' == g && y' == y && tysEqB [T] [.ADTType d []]
@@ -776,8 +769,8 @@ theorem zip_map_mem {α β : Type} {f : α → β} : ∀ {l : List α} {a : α},
 omit [FunTyping] in
 /-- The typing symbols of the query hold of every value, where the graph doesn't answer them. -/
 theorem typingSyms_true (hsrc : sourceCheck r = true) {G : Graph} {g : Id}
-    (hg : g ∈ typingSyms r L) (hG : G g = none) {m : Int} (hm : 1 ≤ m) (v : Value) :
-    fcall G O (linkProgram R r L) m g [] [] [v] = .Ok (.BoolV true) := by
+    (hg : g ∈ typingSyms r L) (hG : G g = none) {m : Int} (hm : 1 ≤ m) (v : Value)
+    {tys : List TypeBinding} : fcall G O (linkProgram R r L) m g [] tys [v] = .Ok (.BoolV true) := by
   obtain ⟨s, hs, rfl⟩ := List.mem_map.mp hg
   obtain ⟨hs, h⟩ := List.mem_filter.mp hs
   simp only [Bool.and_eq_true, Bool.not_eq_true', beq_iff_eq, List.all_eq_true, bne_iff_ne] at h

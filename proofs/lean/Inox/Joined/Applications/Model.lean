@@ -1599,10 +1599,12 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
       exact Inox.MergeFn.merge_ok hO hTW hne hfun hbo (hen ▸ hGe e he)
         (merge_graphH hm hTh fun q hq => (hυm q hq).1)
         (merge_graphC hm hTc (fun q hq => (hυm q hq).2) hmc) rfl
-        (fun t ht => by
+        (fun t ht n tys hn => by
+          replace ht : L.mergeTyped R m.c t = true := by simpa [hnq] using ht
           obtain ⟨k, T, hf, htrue⟩ := typing_mergeCode (cd := cd) (D := dataOf r)
             (K := (L.sig R).cmap) (m := L.mngC O cd R t) hO hTW ht
-          exact ⟨_, tysGraph_appGraph htys _ _ _ _ hf, htrue⟩)
+          rw [fcallA, dite_eq_right_of_eq_false (eq_false (by omega)), tysGraph_appGraph htys _ _ _ _ hf]
+          exact htrue)
         (fun env w hw => by
           unfold linkProgram programWithR at hw
           exact Inox.MergeFn.keyV_of_has_type_mergeKey hO hmk

@@ -87,11 +87,13 @@ theorem mergesBy_c {m : MergeEntry} (hm : m ∈ mg) (hc : ∀ m' ∈ mg, m'.h �
 end
 
 /-- **The functions that merges of maps are lowered to calls of evaluate to the merges of their
-arguments**, on a graph that answers none of them, and the free functions that they call with the merge
+arguments**, on a graph that answers none of them, where the typing symbols hold of every value, and the free functions that they call with the merge
 and a code. -/
 theorem mergeOk_link [ByResults] {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {R : InputRead}
     {r : TermSteps} {L : Link} (hne : ∀ c, sort_equality (linkProgram R r L) c = none)
     (hmgc : ∀ m ∈ L.mg, mergeCheck R r L m = true) (htys : L.tys = []) {G : Graph}
+    (hts : ∀ t ∈ typingSyms r L, ∀ (n : Int) tys v, 1 ≤ n →
+      fcall G O (linkProgram R r L) n t [] tys [v] = .Ok (.BoolV true))
     (hG : ∀ m ∈ L.mg, G m.g = none ∧ G m.h = some Inox.MergeFn.mergeG ∧
       G m.c = some fun _ => .Ok (.IntV 0)) :
     ∀ g kk, (L.sig R).merges g kk = true → Inox.Lowered.MergeOk G O (linkProgram R r L) g kk := by
@@ -102,9 +104,12 @@ theorem mergeOk_link [ByResults] {O : Oracle} (hO : O.Sound) {PW : Program} (hTW
   obtain ⟨-, ⟨p1, p2, p3, b, hfun, hbo, -, hcs, -⟩, -⟩ := mergeCheck_spec (hmgc _ hm)
   have hmk := Inox.MergeFn.mergeKeyP_of_match hkm hcs
   obtain ⟨hGg, hGh, hGc⟩ := hG m hm
-  -- without typing symbols, the merge checks none of the code
+  -- the typing symbols hold of every value, the code included
   exact Inox.MergeFn.merge_ok hO hTW hne hfun hbo hGg hGh hGc rfl
-    (fun t ht => by simp [Link.mergeTyped, htys] at ht)
+    (fun t ht n tys hn => hts t (by
+      rcases Bool.or_eq_true_iff.mp ht with h | h
+      · simp [Link.mergeTyped, htys] at h
+      · exact List.contains_iff_mem.mp (Bool.and_eq_true_iff.mp h).2) n tys _ hn)
     (fun env w hw => by
       unfold linkProgram programWithR at hw
       exact Inox.MergeFn.keyV_of_has_type_mergeKey hO hmk

@@ -3990,8 +3990,16 @@ def mergeKeyCheck (D : List Data) (cs : List Constructor) : Ty → Bool
     cs.all (fun | .Constructor _ s ps => s != k || ps matches [.Param _ .IntegerType])
   | _ => false
 
+/-- The functions of the query of one parameter that hold of every value, as nothing defines them and
+the input has no function for them: the typing symbols. -/
+def typingSyms (r : TermSteps) (L : Link) : List Id :=
+  ((freeSigs r).filter fun s => !mergeFails r L s && !s.app && !s.fail && s.params.length == 1 && (s.ret matches .BooleanType) &&
+    L.φ.all (·.2 != s.name) && L.ψ.all (·.2 != s.name) && L.wa.all (·.1 != s.name) &&
+    L.quots.all fun Q => Q.abs.all (·.2.2 != s.name)).map (·.name)
+
 /-- The function `m.g` of the equations merges maps, with `m.h` and `m.c`: its body is of
-`Inox.MergeFn.mergeBodyOk` over key type `m.keyTy`, assuming only typings that hold of `m.c`, `m.keyTy` passes `mergeKeyCheck`, `m.h` is a
+`Inox.MergeFn.mergeBodyOk` over key type `m.keyTy`, assuming only typings that hold of `m.c` (next to
+quotients, the typing symbols hold of every value), `m.keyTy` passes `mergeKeyCheck`, `m.h` is a
 free function of a code, a set and two maps of keys `m.keyTy` and values `m.valTy` to a map of
 their types, `m.c` is a free function of no parameters of an integer, and nothing else gives them
 graphs or bodies. -/
@@ -4002,7 +4010,8 @@ def mergeCheck (R : InputRead) (r : TermSteps) (L : Link) (m : MergeEntry) : Boo
    | .Ok (.FunDef g0 tps ps _ _ b) => g0 == m.g && tps.isEmpty &&
      match ps with
      | [p1, p2, p3] =>
-       Inox.MergeFn.mergeBodyOk (L.mergeTyped R m.c) m.h m.c m.keyTy
+       Inox.MergeFn.mergeBodyOk (fun t => L.mergeTyped R m.c t || L.quots.isSome && (typingSyms r L).contains t)
+         m.h m.c m.keyTy
          [(p1, .ks), (p2, .m1), (p3, .m2)] b &&
        mergeKeyCheck D (D.flatMap (ctorsOfDataR (L.refinements R))) m.keyTy &&
        (freeSigs r).any (fun s => s.name == m.h && match s.params.map Prod.snd, s.ret with
