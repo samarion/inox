@@ -27,7 +27,7 @@ coverage of the input without quantifiers over functions (`varsCover`), the inst
 and the encodings of its lambdas (`lamsCertOf`). Where it accepts the certificate, the input has no
 solution where the encoded input has none (`no_solution_of_varsOf`), whatever the interpretations of the
 input. What is left is about the oracle and evaluation: the oracle lists the lambdas of the input
-(`inputLams`), and evaluation keeps closures admissible in the encoded program (`VarKeeps`,
+(`certLams`), and evaluation keeps closures admissible in the encoded program (`VarKeeps`,
 `KeepsAdmitted`).
 -/
 
@@ -384,7 +384,7 @@ theorem varsOf_sound {certificate : Logos.Sexp} {R0 Re : InputRead} {L : BagLink
   · cases h
 
 /-- The lambdas that `lamsCertOf` encodes are those of the input. -/
-theorem lamsCertOf_lams (C : Coverage) (R0 Re : InputRead) {e : LambdaEntry} (h : e ∈ inputLams R0) :
+theorem lamsCertOf_lams (C : Coverage) (R0 Re : InputRead) {e : LambdaEntry} (h : e ∈ certLams C R0) :
     e ∈ (lamsCertOf C R0 Re).lams := by
   obtain ⟨ps, b, ctx⟩ := e
   simp only [LamsCert.lams, lamsCertOf, List.map_map, List.mem_append, List.mem_map, List.mem_filter]
@@ -412,7 +412,7 @@ theorem no_solution_of_varsOf {O : Oracle} (hO : O.Sound) (hR : O.Respects) (hE 
     (hTW : ∀ Q, O.TypingWF Q) {certificate : Logos.Sexp} {R0 Re : InputRead} {L : BagLink} {C : Coverage}
     (h : varsOf certificate R0 Re = some (L, C)) (is : List Interpretation)
     (hid : InterpsDeclared { R0 with interps := is })
-    (hL : O.LamsIn ({ R0 with interps := is } : InputRead).program (inputLams R0))
+    (hL : O.LamsIn ({ R0 with interps := is } : InputRead).program (certLams C R0))
     (hit : InputRead.InterpsTyped O { R0 with interps := is }) {plain plainS : Ty → Prop}
     (hk : ∀ js, VarKeeps (varOracle O C { R0 with interps := is } { Re with interps := js }
       (lamsCertOf C R0 (withMerges C Re)).entries) C { R0 with interps := is } { Re with interps := js } plain)
@@ -420,7 +420,8 @@ theorem no_solution_of_varsOf {O : Oracle} (hO : O.Sound) (hR : O.Respects) (hE 
       (lamsCertOf C R0 (withMerges C Re)).entries) C { R0 with interps := is } { Re with interps := js } plainS)
     (hKA : ∀ js, KeepsAdmitted (varOracle O C { R0 with interps := is } { Re with interps := js }
       (lamsCertOf C R0 (withMerges C Re)).entries) ({ Re with interps := js } : InputRead).program)
-    (hin : O.AdmitsTyped ({ R0 with interps := is } : InputRead).program (lamEntries R0))
+    (hin : exactFns C ≠ [] → O.AdmitsTyped ({ R0 with interps := is } : InputRead).program
+      ((certLams C R0).map fun | .LambdaEntry ps b ctx => (ps, b, ctx)))
     (hno : ∀ O1 : Oracle, O1.Sound → O1.Answered → (exactFns C = [] → ∀ Q, O1.TypingWF Q) →
       O1.Respects → O1.ExtCoherent → ∀ js,
       (exactFns C ≠ [] → O1.AdmitsLams ({ Re with interps := js } : InputRead).program (lamEntries Re)) →
@@ -433,7 +434,7 @@ theorem no_solution_of_varsOf {O : Oracle} (hO : O.Sound) (hR : O.Respects) (hE 
   have := hKA (allInterps C { R0 with interps := is } Re)
   simp only [withMerges] at this
   refine no_solution_of_checkVars hO hR hE hTW hok rfl h hid ?_ hit (hk _) (hkS _)
-    (fun ps b ctx hl => hin ps b ctx ?_)
+    (fun hx ps b ctx hl => hin hx ps b ctx ?_)
     fun O1 h1 h2 h3 h4 h5 h6 => hno O1 h1 h2 h3 h5 h6 _ h4
   · exact fun ps b ctx hm => lamsCertOf_lams C R0 (withMerges C Re) (hL ps b ctx hm)
   · obtain ⟨⟨⟨_, _, _⟩, c⟩, hm, e⟩ := List.mem_map.1 hl

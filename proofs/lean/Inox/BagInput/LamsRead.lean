@@ -4,6 +4,7 @@ module
 public import Inox.BagInput.VarFns
 public import Inox.BagInput.UnintTypes
 public import Inox.Joined.LamInstances
+public import Inox.Joined.ProgLamsCheck
 public import Inox.Lams
 import all Cpc.Logos
 import all Cpc.LogosTerm
@@ -22,7 +23,7 @@ import all Inox.Semantics
 # The certificate of the lambdas of an input with bags
 
 `lamsCertOf` computes what `lamsEncCheck` checks: the lambdas of the input and of the encoded input with the
-types of the variables in scope (`inputLams`), for each lambda of the input the lambda of the encoded input
+types of the variables in scope (`certLams`), for each lambda of the input the lambda of the encoded input
 that encodes it, and the instances of functions under which their bodies type check. `funInsts` computes the
 instances of the functions of the encoded input that `progFitCheck` takes. Nothing is proved here: the
 checks decide whether the result is right.
@@ -98,11 +99,16 @@ its context and of its body. -/
 def entryTps (R0 : InputRead) (Gi : List Inst) (ps : List Param) (b : Expr) (ctx : List Param) : List Id :=
   (tpsOfP ps ++ tpsOfP ctx ++ ((type_of R0.program Gi [] (lamBodyCtx [] ps ctx) b).map tpsOf).getD []).eraseDups
 
+/-- The lambdas of `R` that its certificate lists: those that the oracle of the semantics lists (`progLamsC`)
+and, where quantifiers range over functions or functions take functions, those of `inputLams`. -/
+def certLams (C : Coverage) (R : InputRead) : List LambdaEntry :=
+  (progLamsC R).map lamEntry ++ if (exactFns C).isEmpty then [] else inputLams R
+
 /-- The certificate of the lambdas of the input. A lambda without an encoding gets one that no check
 accepts. -/
 def lamsCertOf (C : Coverage) (R0 Re : InputRead) : LamsCert :=
-  let L0 := inputLams R0
-  let Le := inputLams Re
+  let L0 := certLams C R0
+  let Le := certLams C Re
   -- with the functions with type parameters, whose instances `instsFitCheck` types (`genCopyCheck`)
   let Gi := instsOf R0 (lamCalls R0 L0 ++ (funCalls R0).filter (!·.2.isEmpty))
   let Gs := Gi ++ sigInsts (inSigs C R0)
