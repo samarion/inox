@@ -239,6 +239,13 @@ theorem bag_elem_type_eq {P : Program} (T : Ty) :
 def AdmittedEv (O : Oracle) (P : Program) : Prop := ∀ Ts U v w, EV v w →
   admitted O P (.FunctionType Ts U) w = true → admitted O P (.FunctionType Ts U) v = true
 
+/-- Closures equivalent to opaque ones are opaque alike. -/
+def OpaqueEv (O : Oracle) (P : Program) : Prop := ∀ Ts U v w, EV v w →
+  O.Opaque P Ts U w → O.Opaque P Ts U v
+
+theorem _root_.Inox.Semantics.Oracle.NoOpaque.ev {O : Oracle} {P : Program} (h : O.NoOpaque P) :
+    OpaqueEv O P := fun _ _ _ _ _ hw => absurd hw (h _ _ _)
+
 /-- An oracle that admits each admissible closure admits equivalent closures alike. -/
 theorem AdmitsChecked.ev {O : Oracle} {P : Program} (hAd : AdmitsChecked O P) : AdmittedEv O P := by
   intro Ts U v w hev hw
@@ -253,9 +260,10 @@ theorem AdmitsChecked.ev {O : Oracle} {P : Program} (hAd : AdmitsChecked O P) : 
 
 /-- What `Ask.admitted` asks holds of equivalent values alike, where the semantics admits equivalent
 closures alike. -/
-theorem askEv_admitted {O : Oracle} {P : Program} (hR : DistinctEv O P) (hAe : AdmittedEv O P) :
-    AskEv (.admitted O P) := by
-  intro T v w hev hw
+theorem askEv_admitted_at {O : Oracle} {P : Program} (hR : DistinctEv O P) (hAe : AdmittedEv O P)
+    (T : Ty) (hOe : (∃ ps U, T = .PiType ps U) → OpaqueEv O P) :
+    ∀ v w, EV v w → Ask.admitted O P T w → Ask.admitted O P T v := by
+  intro v w hev hw
   cases T with
   | FunctionType Ts U => exact hAe Ts U v w hev hw
   | SetType T =>
@@ -276,7 +284,15 @@ theorem askEv_admitted {O : Oracle} {P : Program} (hR : DistinctEv O P) (hAe : A
       obtain ⟨_, _, _, _, rfl, -, -, hv, -⟩ := (Inox.Equivalent.eqv_iff _ _).1 (eqv_symm hev)
       exact distinct_ev hR hw (Inox.QEquiv.map_keys_ev hv)
     | _ => cases v <;> first | trivial | (obtain ⟨_, _, _, _, h, _⟩ := (Inox.Equivalent.eqv_iff _ _).1 hev; cases h)
+  | «PiType» ps U => exact fun Ts e => ⟨(Inox.QEquiv.admissible_ev P _ _ hev).trans (hw Ts e).1,
+      hOe ⟨ps, U, rfl⟩ Ts U v w hev (hw Ts e).2⟩
   | _ => simp [Ask.admitted]
+
+/-- What `Ask.admitted` asks holds of equivalent values alike, where the semantics admits equivalent
+closures alike and they are opaque alike. -/
+theorem askEv_admitted {O : Oracle} {P : Program} (hR : DistinctEv O P) (hAe : AdmittedEv O P)
+    (hOe : OpaqueEv O P) : AskEv (.admitted O P) :=
+  fun T => askEv_admitted_at hR hAe T fun _ => hOe
 
 open Classical in
 /-- What `Ask.admitted` asks holds of the values that the semantics admits, if the oracle admits each
@@ -290,7 +306,7 @@ theorem askChecked_admitted {O : Oracle} {P : Program} (hR : DistinctEv O P) (hA
   simp only [Bool.and_eq_true] at hg
   obtain ⟨hev, -, hk⟩ := hg
   rw [he] at hk
-  refine askEv_admitted hR hAd.ev T v w hev ?_
+  refine askEv_admitted_at hR hAd.ev T (fun ⟨_, _, e⟩ => by subst e; simp [erase] at he) v w hev ?_
   have h1 := (Inox.QEquiv.admissible_ev P (O.lambdas P) T hev).symm.trans h0
   unfold value_checks at hk
   cases T with
@@ -319,11 +335,13 @@ theorem askChecked_admitted {O : Oracle} {P : Program} (hR : DistinctEv O P) (hA
       obtain ⟨n, hn⟩ := of_decide_eq_true hk.1.2.2
       exact ⟨n, of_decide_eq_true hn⟩
     | _ => simp at hk
+  | «PiType» => simp [erase] at he
   | _ => simp [Ask.admitted]
 
 /-- What `Ask.admissible` asks holds of equivalent values alike. -/
-theorem askEv_admissible {O : Oracle} {P : Program} (hR : DistinctEv O P) : AskEv (.admissible O P) := by
-  intro T v w hev hw
+theorem askEv_admissible_at {O : Oracle} {P : Program} (hR : DistinctEv O P) (T : Ty) :
+    ∀ v w, EV v w → Ask.admissible O P T w → Ask.admissible O P T v := by
+  intro v w hev hw
   cases T with
   | FunctionType Ts U => exact (Inox.QEquiv.admissible_ev P _ (.FunctionType Ts U) hev).trans hw
   | SetType T =>
@@ -344,7 +362,13 @@ theorem askEv_admissible {O : Oracle} {P : Program} (hR : DistinctEv O P) : AskE
       obtain ⟨_, _, _, _, rfl, -, -, hv, -⟩ := (Inox.Equivalent.eqv_iff _ _).1 (eqv_symm hev)
       exact distinct_ev hR hw (Inox.QEquiv.map_keys_ev hv)
     | _ => cases v <;> first | trivial | (obtain ⟨_, _, _, _, h, _⟩ := (Inox.Equivalent.eqv_iff _ _).1 hev; cases h)
+  | «PiType» ps U => exact fun Ts e => (Inox.QEquiv.admissible_ev P _ _ hev).trans (hw Ts e)
   | _ => simp [Ask.admissible]
+
+/-- What `Ask.admissible` asks holds of equivalent values alike. -/
+theorem askEv_admissible {O : Oracle} {P : Program} (hR : DistinctEv O P) :
+    AskEv (.admissible O P) :=
+  fun T => askEv_admissible_at hR T
 
 open Classical in
 /-- What `Ask.admissible` asks holds of the values that the semantics admits. -/
@@ -357,7 +381,7 @@ theorem askChecked_admissible {O : Oracle} {P : Program} (hR : DistinctEv O P) :
   simp only [Bool.and_eq_true] at hg
   obtain ⟨hev, -, hk⟩ := hg
   rw [he] at hk
-  refine askEv_admissible hR T v w hev ?_
+  refine askEv_admissible_at hR T v w hev ?_
   have h1 := (Inox.QEquiv.admissible_ev P (O.lambdas P) T hev).symm.trans h0
   unfold value_checks at hk
   cases T with
@@ -383,6 +407,7 @@ theorem askChecked_admissible {O : Oracle} {P : Program} (hR : DistinctEv O P) :
       obtain ⟨n, hn⟩ := of_decide_eq_true hk.1.2.2
       exact ⟨n, of_decide_eq_true hn⟩
     | _ => simp at hk
+  | «PiType» => simp [erase] at he
   | _ => simp [Ask.admissible]
 
 /-- What `A` asks of closures, sets, bags and maps includes what `Ask.admissible` asks. -/
@@ -395,7 +420,20 @@ instance {O : Oracle} {P : Program} : AsksAdmissible (.admitted O P) O P :=
   ⟨fun T v h => by
     cases T <;> first
       | exact Inox.Semantics.admissible_of_admitted h
+      | exact opaqueAdmAsk_of h
       | (cases v <;> exact h)⟩
+
+/-- What an ask of admissible values asks of a closure of a type-checked body. -/
+theorem CloAsk.admissible {A : Ask} {O : Oracle} {P : Program} [AsksAdmissible A O P] {Ts : List Ty}
+    {U : Ty} {f : Value} (h : CloAsk A Ts U f) :
+    Inox.Semantics.admissible O P (O.lambdas P) (.FunctionType Ts U) f = true :=
+  h.elim (AsksAdmissible.out (O := O) (P := P) _ _) fun h =>
+    opaqueAdmAsk_opaqueTy.mp (AsksAdmissible.out (O := O) (P := P) _ _ h)
+
+/-- `CloAsk` of an ask of admissible values is that of `Ask.admissible`. -/
+theorem CloAsk.toAdmissible {A : Ask} {O : Oracle} {P : Program} [AsksAdmissible A O P] {Ts : List Ty}
+    {U : Ty} {f : Value} (h : CloAsk A Ts U f) : CloAsk (.admissible O P) Ts U f :=
+  h.imp (AsksAdmissible.out _ _) (AsksAdmissible.out _ _)
 
 /-- What `A` asks of values other than closures is at most what `Ask.admitted` asks. -/
 class AsksData (A : Ask) (O : Oracle) (P : Program) : Prop where
@@ -407,13 +445,14 @@ instance {O : Oracle} {P : Program} : AsksData (.admissible O P) O P :=
   ⟨fun T v hT h => by
     cases T <;> first
       | exact absurd rfl (hT _ _)
+      | exact opaqueAdmAsk_of h
       | (cases v <;> exact h)⟩
 
 /-- `askEv_admitted`, of an oracle that admits each closure that type checks. -/
 theorem askEv_of_admits {O : Oracle} {P : Program} (hR : DistinctEv O P)
     (hAd : ∀ T ps b e, admissible O P (O.lambdas P) T (.ClosureV ps b e) = true →
-      admitted O P T (.ClosureV ps b e) = true) : AskEv (.admitted O P) :=
-  askEv_admitted hR (AdmitsChecked.ev hAd)
+      admitted O P T (.ClosureV ps b e) = true) (hOe : OpaqueEv O P) : AskEv (.admitted O P) :=
+  askEv_admitted hR (AdmitsChecked.ev hAd) hOe
 
 /-- `askChecked_admitted`, of an oracle that admits each closure that type checks. -/
 theorem askChecked_of_admits {O : Oracle} {P : Program} (hR : DistinctEv O P)
@@ -607,7 +646,7 @@ theorem tcva_of_checks {A : Ask} {O : Oracle} (hO : O.SoundRest) {P : Program} {
                 (erase_all ((param_types ps).map (esubst fun x => (ctxL (env_subst O tys)).lookup x)))
                 (erase U)) (.ClosureV ps b (.Env tys vars)) := by
               rw [hpt']; subst hUu; rw [erase_erase, hte, hue]; exact hA.out
-            have hc := TCVA.clo (A := A) (P := .Program fs cs ss is eqs x) (hA := ⟨hadm⟩) (tys := tys) (vs := vars)
+            have hc := TCVA.clo (A := A) (P := .Program fs cs ss is eqs x) (hA := ⟨.inl hadm⟩) (tys := tys) (vs := vars)
               (instL gt) hGT (ctxL (env_subst O tys)) (ctxL c) hU hbd (fun y T a hy ha =>
                 IHv a (by have := lookup_var_size ha; simp; omega) _ (erase_erase T)
                   (captured_vals hk y T a rfl hy ha)) (tyAgree_env_subst hO tys)

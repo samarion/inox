@@ -247,9 +247,9 @@ theorem ctorTys_resolve {s c c' n : Id} {tps Fs : List Ty} {fs : List Param} {tp
         Quotient.erase_simple _ (simple_resolved (bind_simple ht tparams) hp.1)]
   · cases hF
 
-/-- The function values of `TCVA` meet what it asks of them. -/
+/-- The function values of `TCVA` meet what it asks of them, or are opaque. -/
 theorem tcva_ask {A : Ask} {Ts : List Ty} {U : Ty} {v : Value}
-    (h : TCVA A P (.FunctionType Ts U) v) : A (.FunctionType Ts U) v := by
+    (h : TCVA A P (.FunctionType Ts U) v) : CloAsk A Ts U v := by
   cases h with
   | base h => simp [baseV] at h
   | clo => rename_i h; exact h.out
@@ -282,7 +282,9 @@ theorem descends_true : Descends P fun _ _ => True :=
 variable (hO : O.SoundRest) (hT : O.Answered) {A : Ask} {ok : Ty → Prop} (hP : PartsIn P ok)
   {D : Ty → Value → Prop} (hD : Descends P D)
   (hA : ∀ T v, ok T → TCVA A P T v → D T v → A T v → Ask.typed O P T v)
-include hO hT hP hD hA
+  (hopq : ∀ Ts U v, ok (.FunctionType Ts U) → TCVA A P (.FunctionType Ts U) v →
+    D (.FunctionType Ts U) v → A (opaqueTy Ts U) v → Ask.typed O P (.FunctionType Ts U) v)
+include hO hT hP hD hA hopq
 
 set_option linter.unusedSectionVars false in
 mutual
@@ -290,7 +292,7 @@ mutual
 asked of their parts, at the types `ok`, gives what Inox checks beyond the types. -/
 theorem typed_of_tcva : ∀ {T : Ty} {v : Value}, TCVA A P T v → D T v → ok T → erase T = T →
     O.DetC QEquiv.SQ (.has_type P (.Env [] []) v T) true
-  | .FunctionType _ _, _, h, hd, hk, _ => hA _ _ hk h hd (tcva_ask h)
+  | .FunctionType _ _, _, h, hd, hk, _ => (tcva_ask h).elim (hA _ _ hk h hd) (hopq _ _ _ hk h hd)
   | _, _, .base h, _, _, _ => base_typed hT h
   | _, _, .tuple h, hd, hk, he => by
     have h1 := types_of_tcvla h (hD.tuple hd) (hP.tuple hk) (by simpa only [erase, Ty.TupleType.injEq] using he)
@@ -420,7 +422,7 @@ theorem typed_of_tcva_env {tys : List TypeBinding} {vs : List Binding} {T : Ty} 
     (h : TCVA A P (Intended.resolveT tys T) v) (hd : D (Intended.resolveT tys T) v)
     (hk : ok (Intended.resolveT tys T)) :
     O.DetC QEquiv.SQ (.has_type P (.Env tys vs) v T) true :=
-  (typed_of_tcva hO hT hP hD hA h hd hk (Quotient.erase_simple _ hs)).inv hT.rhs_sq
+  (typed_of_tcva hO hT hP hD hA hopq h hd hk (Quotient.erase_simple _ hs)).inv hT.rhs_sq
     (QEquiv.sq_equivalence.symm (sq_resolved hs))
 
 end

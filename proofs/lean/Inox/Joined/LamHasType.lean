@@ -90,7 +90,7 @@ theorem typed_of_tcv_fun (hO : O.Sound) (hTW : O.TypingWF P) {Ts : List Ty} {U :
     (hcg : O.congruent P (.ClosureV ps b e) = true) :
     O.DetC QEquiv.SQ (.has_type P (.Env [] E) (.ClosureV ps b e) (.FunctionType Ts U)) true := by
   have hE : erase (.FunctionType Ts U) = .FunctionType Ts U := by simp only [erase, hE1, hE2]
-  have hadm : admitted O P (.FunctionType Ts U) (.ClosureV ps b e) = true := admitted_of_tcv hE h
+  have hadm : admitted O P (.FunctionType Ts U) (.ClosureV ps b e) = true := admitted_of_tcv (noOpaque_of_admits hTW.admits) hE h
   have hpe := tcv_params hO.toSoundRest h
   obtain ⟨fs, cs, ss, is, eqs, ft⟩ := P
   have hmem : ∀ T ∈ Ts, tcvTy ss (tcvSorts cs ss)

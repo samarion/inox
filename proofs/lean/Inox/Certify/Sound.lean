@@ -121,7 +121,8 @@ their lambdas. -/
 theorem keepsAdmitted_of_lists {O : Oracle} (hO : O.Sound) (hTW : ∀ P, O.TypingWF P)
     (hLL : ∀ P, LamsListed O P (genSig P)) {P : Program} (hG : GenericBodies P) (hcl : closedTC P = true)
     (hIP : InterpsPure P) : KeepsAdmitted O P :=
-  keepsAdmitted_lamsListed hO (hTW P).toAnswered (hTW P).admitsChecked (hLL P) (genSig_spec hG) hcl hIP
+  keepsAdmitted_lamsListed hO (hTW P).toAnswered (hTW P).admitsChecked
+    (noOpaque_of_admits (hTW P).admits).ev (hLL P) (genSig_spec hG) hcl hIP
 
 /-! ## The arms -/
 

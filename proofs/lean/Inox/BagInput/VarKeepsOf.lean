@@ -100,6 +100,7 @@ theorem keepsAdmitted_varOracle {S : USig} (hx : exactFns C = []) (hTW : O.Typin
     KeepsAdmitted (varOracle O C R0 Re Ls) Re.program :=
   keepsAdmitted_lamsListed (varOracle_sound hO hTA hR hne)
     (encOracle_answered hO hTA hR hne) (varOracle_typingWF hO hTA hR hne hx hTW).admitsChecked
+    (noOpaque_of_admits (varOracle_typingWF hO hTA hR hne hx hTW).admits).ev
     (lamsListed_varOracle hS hLs) hG hcl hIP
 
 /-- `VarKeeps`, where `Ls` has the lambdas of the encoded input, and the encodings of the types of

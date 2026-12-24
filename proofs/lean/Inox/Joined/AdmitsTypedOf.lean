@@ -44,7 +44,7 @@ theorem admitsTyped_of {O : Oracle} {P : Program} {S : USig} (hO : O.SoundRest) 
   have hD : DistinctEv O P := distinctEv_of_respecting hO hTW.respecting
   have hAdm := admitted_of_typingWF hTW
   have hAd := askChecked_of_admits hD hAdm
-  have hE := askEv_of_admits hD hAdm
+  have hE := askEv_of_admits hD hAdm (noOpaque_of_admits hTW.admits).ev
   let L : Expr := .Lambda ps b
   let Γ := ctxL (freeCtx L ctx)
   have hΓ : ∀ x, ibVarTy Γ x = if occurs_free x L then ctx_type ctx x else none := fun x => by

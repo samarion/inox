@@ -116,9 +116,9 @@ theorem typed_of_ranked [EvalAdmits A P] (hO : O.Sound) (hT : O.Answered)
   induction n using Nat.strongRecOn with
   | ind n ih =>
   intro T v hk h hd hE
-  refine typed_of_tcva hO.toSoundRest hT (hR.parts n) hD (fun T v hk h hd ha => ?_) h hd hk hE
-  by_cases hF : ∃ Ts U, T = .FunctionType Ts U
-  · obtain ⟨Ts, U, rfl⟩ := hF
+  have hF : ∀ Ts U f, ok n (.FunctionType Ts U) → TCVA A P (.FunctionType Ts U) f →
+      D (.FunctionType Ts U) f → Ask.typed O P (.FunctionType Ts U) f := by
+    intro Ts U f hk h hd
     obtain ⟨m, hm, hU⟩ := hR.fn hk
     simp only [Ask.typed]
     have hE : erase (.FunctionType Ts U) = .FunctionType Ts U := tcva_fn_erased h
@@ -128,6 +128,11 @@ theorem typed_of_ranked [EvalAdmits A P] (hO : O.Sound) (hT : O.Answered)
     simp only [erase, Ty.FunctionType.injEq] at hE
     have hr' := apply_with_tcv hO qa h (hargs n _ _ hk qa hq vs hv) hr
     exact ih m hm hU hr' (hres n _ _ _ hk h hd qa hq vs hv fuel r hr hr') hE.2
-  · exact hdata n T v hk h hd ha fun Ts U e => hF ⟨Ts, U, e⟩
+  refine typed_of_tcva hO.toSoundRest hT (hR.parts n) hD (fun T v hk h hd ha => ?_)
+    (fun Ts U f hk h hd _ => hF Ts U f hk h hd) h hd hk hE
+  by_cases hF' : ∃ Ts U, T = .FunctionType Ts U
+  · obtain ⟨Ts, U, rfl⟩ := hF'
+    exact hF Ts U v hk h hd
+  · exact hdata n T v hk h hd ha fun Ts U e => hF' ⟨Ts, U, e⟩
 
 end Inox.Joined
