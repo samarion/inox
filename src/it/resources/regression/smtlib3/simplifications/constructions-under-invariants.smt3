@@ -20,3 +20,10 @@
 (assert (not (= (bn (box (pos x) (+ x 1))) (+ x 1))))
 (check-sat)
 (pop 1)
+
+; The arguments decide the invariant
+(push 1)
+(assert (= b (box (pos 2) x)))
+(assert (not (= (pv (bv b)) 2)))
+(check-sat)
+(pop 1)
