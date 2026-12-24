@@ -453,7 +453,7 @@ theorem pureBase_pair (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
   have e := has_type_same hO hB.sortsS hB.sortsP hSo.1 pS pP
     (Inox.CallPred.pred_same hO hC hB.sortsS hB.sortsP (invCalls hSo hB.sortsS)) (sizeOf v) v
     (Nat.le_refl _) 0 (tenv := []) (tenv' := []) vars vars' hp (by simp [Cond])
-  rw [rel_pure_eq hO hSo hB.sortsS pS (sizeOf v) v (Nat.le_refl _) 0 vars hp (by simp [Cond]) hv v' hr, ← e]
+  rw [has_type_ev hB.typing (rel_pure_eq hO hSo hB.sortsS pS (sizeOf v) v (Nat.le_refl _) 0 vars hp (by simp [Cond]) hv v' hr), ← e]
   exact hv
 
 theorem pureBase_post {S : Sig} : ∀ T T' k, PureBase S T T' k → ∀ b, postBody T b = b ∧ postBody T' b = b := by

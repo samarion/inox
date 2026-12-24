@@ -1354,10 +1354,9 @@ theorem Encodes.prim4 (hp : Inox.Prim.PrimOp e e' [a, b, c, d] [a', b', c', d'] 
 end PrimOps
 
 /-- The type `t` that a value of the input has in it, and what the value has in the encoded program:
-its encoding, up to refinements, or itself. -/
+its encoding or itself, up to refinements. -/
 def TyEnc (N : Names) (t t' : Ty) : Prop :=
-  erase t' = encTy N (erase t) ∧ (t' = t ∨ noBag N (erase t) = true) ∧
-    (encTy N (erase t) = erase t → t' = t)
+  erase t' = encTy N (erase t) ∧ (erase t' = erase t ∨ noBag N (erase t) = true)
 
 /-- The value of a literal that functions may have as their body without being admitted
 (`inert_expr`), and its kind. -/
@@ -1839,24 +1838,18 @@ theorem rel_map_inv {kk kv : Kind} {v v' : Value} (h : Rel O P N R E T0 S (.map 
 theorem ty_enc (hO : O.Sound) {tys tys' : List TypeBinding} (hT : TysRel N tys tys') {t : Ty}
     (ht : noBag N t = true) : TyEnc N (O.resolve tys t) (O.resolve tys' (encTy N t)) := by
   rw [hT.1, resolve_enc hO]
-  exact ⟨erase_enc N _, .inr (noBag_erase N _ (noBag_resolve hO N tys t (hT.2 _ hO) ht)), enc_of_erase N _⟩
+  exact ⟨erase_enc N _, .inr (noBag_erase N _ (noBag_resolve hO N tys t (hT.2 _ hO) ht))⟩
 
 /-- A type that the encoder makes of `t` up to refinements. -/
 theorem tyEnc_right (t : Ty) (h : noBag N (erase t) = true) :
     ∃ t', erase t' = encTy N (erase t) ∧ TyEnc N t t' := by
-  by_cases h' : encTy N (erase t) = erase t
-  · exact ⟨t, h'.symm, h'.symm, .inl rfl, fun _ => rfl⟩
-  · have e : erase (encTy N (erase t)) = encTy N (erase t) := by rw [erase_enc, erase_erase]
-    exact ⟨_, e, e, .inr h, fun h => absurd h h'⟩
+  have e : erase (encTy N (erase t)) = encTy N (erase t) := by rw [erase_enc, erase_erase]
+  exact ⟨_, e, e, .inr h⟩
 
 /-- A type of which the encoder makes `t'` up to refinements. -/
 theorem tyEnc_left (t t' : Ty) (h : erase t' = encTy N (erase t)) (hn : noBag N (erase t) = true) :
     ∃ u, erase u = erase t ∧ TyEnc N u t' := by
-  by_cases h' : encTy N (erase t) = erase t
-  · have e : erase t' = erase t := h.trans h'
-    exact ⟨t', e, by rw [e, h'], .inl rfl, fun _ => rfl⟩
-  · exact ⟨erase t, erase_erase t, by rw [erase_erase, h], .inr (by rw [erase_erase, hn]),
-      fun g => absurd (by rwa [erase_erase] at g) h'⟩
+  exact ⟨erase t, erase_erase t, by rw [erase_erase, h], .inr (by rw [erase_erase, hn])⟩
 
 theorem shape_closure {K : Value → Prop} (hK : ∀ v, K v → contains_function v = false) {t : Value} {d : Nat}
     {ks : List Value} (h : Shape N K t d ks) : contains_function t = false := by
@@ -3022,8 +3015,8 @@ theorem rel_pure (hO : O.Sound) (hSo : S.Ok) {Q : Program} (hQ : SortsIn S.sorts
               (hent k w hm).1, ihs (sizeOf w) (hsz.2 k w hm).2 w (Nat.le_refl _) n vars ht hC
               (hent k w hm).2⟩)
         (ihs (sizeOf d) hsz.1 d (Nat.le_refl _) n vars ht hC hdt)
-        ⟨by rw [hkt, encTy_resolve_pure hO N hk0 hC], .inl rfl, fun _ => rfl⟩
-        ⟨by rw [hvt, encTy_resolve_pure hO N ht hC], .inl rfl, fun _ => rfl⟩
+        ⟨by rw [hkt, encTy_resolve_pure hO N hk0 hC], .inl rfl⟩
+        ⟨by rw [hvt, encTy_resolve_pure hO N ht hC], .inl rfl⟩
     all_goals (rw [hO.has_type] at hty <;> try (first | ewf)); simp at hty
   | refine ht hp _ ih =>
     intro hC hty
@@ -3123,7 +3116,7 @@ theorem rel_pure (hO : O.Sound) (hSo : S.Ok) {Q : Program} (hQ : SortsIn S.sorts
         omega
       simp only [pureKind]
       refine rel_set (.of_mem fun x hx => ?_)
-        ⟨by rw [hbt, encTy_resolve_pure hO N ht hC], .inl rfl, fun _ => rfl⟩
+        ⟨by rw [hbt, encTy_resolve_pure hO N ht hC], .inl rfl⟩
       have hx' : O.has_type Q (.Env tenv vars) x t = true := by
         clear ihn ih hv _h1 _h3
         induction xs with

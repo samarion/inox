@@ -27,12 +27,40 @@ of a bag may not be refined.
 namespace Inox.Encoded
 open Inox.Semantics Inox.Bags Inox.Typing Inox.SetOps
 
-theorem each_eq {α : Type} {R : α → α → Prop} {xs xs' : List α}
-    (h : ∀ x ∈ xs, ∀ x', R x x' → x' = x) (hr : Each R xs xs') : xs' = xs := by
+open Inox.Equivalent in
+theorem each_ev {R : Value → Value → Prop} {xs xs' : List Value}
+    (h : ∀ x ∈ xs, ∀ x', R x x' → equiv_value x' x = true) (hr : Each R xs xs') : equiv_values xs' xs = true := by
   induction hr with
-  | nil => rfl
+  | nil => exact values_nil
   | cons h1 _ ih =>
-    rw [h _ List.mem_cons_self _ h1, ih fun x hx => h x (List.mem_cons_of_mem _ hx)]
+    rw [values_cons, h _ List.mem_cons_self _ h1, ih fun x hx => h x (List.mem_cons_of_mem _ hx)]; rfl
+
+open Inox.Equivalent in
+theorem each_ev_map {R R' : Value → Value → Prop} {xs xs' : List MapEntry}
+    (h : ∀ k w, MapEntry.MapEntry k w ∈ xs → ∀ k' w', R k k' → R' w w' →
+      equiv_value k' k = true ∧ equiv_value w' w = true)
+    (hr : Each (EntryRel R R') xs xs') : equiv_map xs' xs = true := by
+  induction hr with
+  | nil => exact map_nil
+  | @cons e e' _ _ h1 _ ih =>
+    obtain ⟨k, w⟩ := e
+    obtain ⟨k', w'⟩ := e'
+    obtain ⟨g1, g2⟩ := h k w List.mem_cons_self k' w' h1.1 h1.2
+    rw [map_cons, g1, g2, ih fun k w hx => h k w (List.mem_cons_of_mem _ hx)]; rfl
+
+/-- Equivalent values have the same types. -/
+theorem sq_ev {v w : Value} (h : equiv_value v w = true) (Q : Program) (env : Env) (t : Ty) :
+    QEquiv.SQ (.has_type Q env v t) (.has_type Q env w t) := by
+  obtain ⟨tys, vars⟩ := env
+  obtain ⟨ps, hps, hd⟩ := Inox.Equivalent.refl_type (Inox.Equivalent.TEq.self tys)
+    Inox.Equivalent.Diag.nil t
+  exact .inr (.step (.has_type h ⟨tys, tys, vars, vars, [], rfl, rfl, ps, hps,
+    Inox.Equivalent.Rel.same hd fun x =>
+      Inox.Equivalent.lookup_refl vars x fun v _ => Inox.Equivalent.eqv_refl v⟩))
+
+theorem has_type_ev {O : Oracle} (hT : O.Answered) {v w : Value} (h : equiv_value v w = true) (Q : Program)
+    (env : Env) (t : Ty) : O.has_type Q env v t = O.has_type Q env w t :=
+  hT.respecting _ _ (sq_ev h Q env t)
 
 section
 variable {O : Oracle} {Ps P : Program} {N : Names} {R : Nat → Value → Value → Prop}
@@ -53,11 +81,14 @@ structure PureRel (S : Sig) (A : Ty → Prop) (V : Kind → Value → Value → 
   adt : ∀ {s c fs tps vs w}, V (.adt s) (.ADTV c tps vs) w → S.ctors c = some (s, fs) →
     A (.TupleType tps) →
       ∃ ws, w = .ADTV c tps ws ∧ V (.tuple (fs.map Prod.snd)) (.TupleV vs) (.TupleV ws)
-  set : ∀ {k t xs w}, V (.set k) (.SetV t xs) w → A (erase t) → ∃ ys, w = .SetV t ys ∧ Each (V k) xs ys
+  set : ∀ {k t xs w}, V (.set k) (.SetV t xs) w → A (erase t) →
+    ∃ t' ys, w = .SetV t' ys ∧ erase t' = erase t ∧ Each (V k) xs ys
   map : ∀ {kk kv t u xs d w}, V (.map kk kv) (.MapV t u xs d) w → A (erase t) → A (erase u) →
-    ∃ ys e, w = .MapV t u ys e ∧ Each (EntryRel (V kk) (V kv)) xs ys ∧ V kv d e
+    ∃ t' u' ys e, w = .MapV t' u' ys e ∧ erase t' = erase t ∧ erase u' = erase u ∧ Each (EntryRel (V kk) (V kv)) xs ys ∧ V kv d e
 
-/-- Values of types of `PureTy` relate only to themselves, by the relations of `PureRel`. -/
+open Inox.Equivalent in
+/-- Values of types of `PureTy` relate only to themselves, up to refinements in the types of sets and maps, by the
+relations of `PureRel`. -/
 theorem pureRel_eq (hO : O.Sound) (hSo : S.Ok) {A : Ty → Prop} {V : Kind → Value → Value → Prop}
     (hV : PureRel S A V) (hA : ∀ {n B T tenv}, PureTy S.sorts S.ok (Inox.CallPred.Pred S.calls) B T →
       Cond S.sorts S.ok (Inox.CallPred.Pred S.calls) n B tenv tenv → A (erase (O.resolve tenv T)))
@@ -67,7 +98,7 @@ theorem pureRel_eq (hO : O.Sound) (hSo : S.Ok) {A : Ty → Prop} {V : Kind → V
       {tenv : List TypeBinding} (vars : List Binding),
         PureTy S.sorts S.ok (Inox.CallPred.Pred S.calls) B T →
         Cond S.sorts S.ok (Inox.CallPred.Pred S.calls) n B tenv tenv → O.has_type Q (.Env tenv vars) v T = true →
-          ∀ v', V (pureKind S.paramKind T) v v' → v' = v := by
+          ∀ v', V (pureKind S.paramKind T) v v' → equiv_value v' v = true := by
   have hW := hSo.1
   intro sz
   induction sz using Nat.strongRecOn with
@@ -83,19 +114,19 @@ theorem pureRel_eq (hO : O.Sound) (hSo : S.Ok) {A : Ty → Prop} {V : Kind → V
     cases v <;> simp at h
     intro v' hr
     simp only [pureKind] at hr
-    exact hV.int hr
+    rw [hV.int hr]; exact eqv_refl _
   | bool =>
     intro _ h
     (rw [hO.has_type] at h <;> try (first | ewf))
     cases v <;> simp at h
     intro v' hr
     simp only [pureKind] at hr
-    exact hV.bool hr
+    rw [hV.bool hr]; exact eqv_refl _
   | prim hp =>
     intro _ h
     cases hp <;> (rw [hO.has_type] at h <;> try (first | ewf)) <;>
       (cases v <;> simp at h) <;>
-      (intro v' hr; simp only [pureKind] at hr; exact hV.prim hr)
+      (intro v' hr; simp only [pureKind] at hr; rw [hV.prim hr]; exact eqv_refl _)
   | @tparam a h =>
     intro hC hty
     cases n with
@@ -132,7 +163,7 @@ theorem pureRel_eq (hO : O.Sound) (hSo : S.Ok) {A : Ty → Prop} {V : Kind → V
       intro v' hr
       simp only [pureKind] at hr
       obtain ⟨vs', rfl, hr2⟩ := hV.adt hr hc hvt
-      suffices h : vs' = vs by rw [h]
+      refine ev_adt ?_
       clear hr
       rename V _ _ _ => hr
       simp only [List.map_map] at hr
@@ -144,7 +175,7 @@ theorem pureRel_eq (hO : O.Sound) (hSo : S.Ok) {A : Ty → Prop} {V : Kind → V
       | nil =>
         intro _ _ hps
         cases fs with
-        | nil => exact fun vs' hr => hV.nil hr
+        | nil => exact fun vs' hr => by rw [hV.nil hr]; exact values_refl' _
         | cons _ _ => (rw [hO.params_have_types] at hps <;> try (first | ewf)); simp at hps
       | cons w rest ih =>
         intro hfs hsz hps
@@ -158,10 +189,11 @@ theorem pureRel_eq (hO : O.Sound) (hSo : S.Ok) {A : Ty → Prop} {V : Kind → V
           intro vs' hr
           simp only [List.map_cons, Function.comp, paramTy] at hr
           obtain ⟨w', ws', rfl, h1, h2⟩ := hV.cons hr
-          rw [ihs (sizeOf w) (hsz w (by simp)) w (Nat.le_refl _) (n + 1) vars0
+          rw [EVs, values_cons, Bool.and_eq_true]
+          exact ⟨ihs (sizeOf w) (hsz w (by simp)) w (Nat.le_refl _) (n + 1) vars0
               (by simpa [paramTy] using hfs (.Param x t) (by simp)) hC2 hps.1 _ h1,
             ih fs _ (fun p hp => hfs p (by simp [hp])) (fun w hw => hsz w (by simp [hw]))
-              hps.2 _ h2]
+              hps.2 _ h2⟩
     all_goals (rw [hO.has_type] at hty <;> try (first | ewf)); simp at hty
   | @map kt0 t hk0 hkf ht hf ihk ih =>
     intro hC hty
@@ -182,12 +214,11 @@ theorem pureRel_eq (hO : O.Sound) (hSo : S.Ok) {A : Ty → Prop} {V : Kind → V
       have hent := map_has_type_mem hO (by pwf) hmt
       intro v' hr
       simp only [pureKind] at hr
-      obtain ⟨xs', d', rfl, he, hd⟩ := hV.map hr (by rw [hkt]; exact hA hk0 hC) (by rw [hvt]; exact hA ht hC)
-      rw [each_eq (fun e he' e' hr => by
-          cases e; cases e'
-          rw [ihs (sizeOf _) (hsz.2 _ _ he').1 _ (Nat.le_refl _) n vars hk0 hC (hent _ _ he').1 _ hr.1,
-            ihs (sizeOf _) (hsz.2 _ _ he').2 _ (Nat.le_refl _) n vars ht hC (hent _ _ he').2 _ hr.2])
-          he, ihs (sizeOf d) hsz.1 d (Nat.le_refl _) n vars ht hC hdt _ hd]
+      obtain ⟨kt', vt', xs', d', rfl, ek, ev, he, hd⟩ := hV.map hr (by rw [hkt]; exact hA hk0 hC) (by rw [hvt]; exact hA ht hC)
+      exact ev_map' ek ev (each_ev_map (fun k w he' k' w' h1 h2 =>
+          ⟨ihs (sizeOf _) (hsz.2 _ _ he').1 _ (Nat.le_refl _) n vars hk0 hC (hent _ _ he').1 _ h1,
+            ihs (sizeOf _) (hsz.2 _ _ he').2 _ (Nat.le_refl _) n vars ht hC (hent _ _ he').2 _ h2⟩) he)
+        (ihs (sizeOf d) hsz.1 d (Nat.le_refl _) n vars ht hC hdt _ hd)
     all_goals (rw [hO.has_type] at hty <;> try (first | ewf)); simp at hty
   | refine ht hp _ ih =>
     intro hC hty
@@ -207,7 +238,7 @@ theorem pureRel_eq (hO : O.Sound) (hSo : S.Ok) {A : Ty → Prop} {V : Kind → V
           PureTy S.sorts S.ok (Inox.CallPred.Pred S.calls) B (baseTy t) →
           SigPred (Inox.CallPred.Pred S.calls) (bindIds pre) t → NPL (DCtor S.sorts) pre →
             O.has_type Q (.Env tenv (pre ++ vars)) w t = true →
-              (∀ w', V (pureKind S.paramKind t) w w' → w' = w) ∧
+              (∀ w', V (pureKind S.paramKind t) w w' → equiv_value w' w = true) ∧
                 Inox.Typing.Good (DCtor S.sorts) w := by
         intro pre w t hw hb hsp hN h
         have hwf := comp_wf hQ hW hR n hC pre vars hN w hb hsp (pure_wf hO hQ hW hR _ hb hC w)
@@ -235,7 +266,7 @@ theorem pureRel_eq (hO : O.Sound) (hSo : S.Ok) {A : Ty → Prop} {V : Kind → V
             SigOk (Inox.CallPred.Pred S.calls) (bindIds pre) qs u → NPL (DCtor S.sorts) pre →
               O.sigma_has_type Q (.Env tenv (pre ++ vars)) ws qs u = true →
                 ∀ ws', V (.tuple (pureKindsP S.paramKind qs ++
-                  [pureKind S.paramKind u])) (.TupleV ws) (.TupleV ws') → ws' = ws := by
+                  [pureKind S.paramKind u])) (.TupleV ws) (.TupleV ws') → equiv_values ws' ws = true := by
         intro qs
         induction qs with
         | nil =>
@@ -247,7 +278,7 @@ theorem pureRel_eq (hO : O.Sound) (hSo : S.Ok) {A : Ty → Prop} {V : Kind → V
             intro ws' hr
             simp only [pureKindsP, List.nil_append] at hr
             obtain ⟨w', ws', rfl, h1, h2⟩ := hV.cons hr
-            rw [hV.nil h2, (comp pre w u (hw w (by simp)) hu hsg hN h).1 _ h1]
+            rw [hV.nil h2, values_cons, (comp pre w u (hw w (by simp)) hu hsg hN h).1 _ h1, values_nil]; rfl
           | [], _, h => simp at h
           | _ :: _ :: _, _, h => simp at h
         | cons q qs ih =>
@@ -273,12 +304,12 @@ theorem pureRel_eq (hO : O.Sound) (hSo : S.Ok) {A : Ty → Prop} {V : Kind → V
             intro ws' hr
             simp only [pureKindsP, List.cons_append] at hr
             obtain ⟨w', ws', rfl, g1, g2⟩ := hV.cons hr
-            rw [h1 _ g1, h2 _ g2]
+            rw [values_cons, h1 _ g1, h2 _ g2]; rfl
       (rw [hO.has_type] at hty <;> try (first | pwf))
       intro v' hr
       simp only [pureKind] at hr
       obtain ⟨vs', rfl⟩ := hV.tuple hr
-      rw [sig ps vs [] hps hsz hs (fun _ _ h => by cases h) (by simpa using hty) vs' hr]
+      exact ev_tuple (sig ps vs [] hps hsz hs (fun _ _ h => by cases h) (by simpa using hty) vs' hr)
     all_goals (rw [hO.has_type] at hty <;> try (first | ewf)); simp at hty
   | @set t ht hf ih =>
     intro hC hty
@@ -296,10 +327,9 @@ theorem pureRel_eq (hO : O.Sound) (hSo : S.Ok) {A : Ty → Prop} {V : Kind → V
         omega
       intro v' hr
       simp only [pureKind] at hr
-      obtain ⟨xs', rfl, he⟩ := hV.set hr (by rw [hbt]; exact hA ht hC)
+      obtain ⟨t', xs', rfl, et, he⟩ := hV.set hr (by rw [hbt]; exact hA ht hC)
       clear hr
-      suffices h : xs' = xs by rw [h]
-      refine each_eq (fun x hx x' hr => ?_) he
+      refine ev_set' et (each_ev (fun x hx x' hr => ?_) he)
       have hx' : O.has_type Q (.Env tenv vars) x t = true := by
         clear ihn ih hv _h1 _h3 hr he hbt
         induction xs with
@@ -326,7 +356,7 @@ theorem pureRel_eq (hO : O.Sound) (hSo : S.Ok) {A : Ty → Prop} {V : Kind → V
       intro v' hr
       simp only [pureKind] at hr
       obtain ⟨vs', rfl⟩ := hV.tuple hr
-      suffices h : vs' = vs by rw [h]
+      refine ev_tuple ?_
       revert vs'
       clear iht
       have hp : ∀ t ∈ ts, PureTy S.sorts S.ok (Inox.CallPred.Pred S.calls) B t := ht
@@ -336,7 +366,7 @@ theorem pureRel_eq (hO : O.Sound) (hSo : S.Ok) {A : Ty → Prop} {V : Kind → V
       | nil =>
         intro hty _ _
         cases ts with
-        | nil => exact fun vs' hr => hV.nil hr
+        | nil => exact fun vs' hr => by rw [hV.nil hr]; exact values_refl' _
         | cons _ _ =>
           (rw [hO.have_types] at hty <;> try (first | ewf)); simp at hty
       | cons w ws ih =>
@@ -349,9 +379,10 @@ theorem pureRel_eq (hO : O.Sound) (hSo : S.Ok) {A : Ty → Prop} {V : Kind → V
           intro vs' hr
           simp only [pureKinds] at hr
           obtain ⟨w', ws', rfl, h1, h2⟩ := hV.cons hr
-          rw [ihs (sizeOf w) (hsz w (by simp)) w (Nat.le_refl _) n vars (hp u (by simp)) hC hty.1
+          rw [EVs, values_cons, Bool.and_eq_true]
+          exact ⟨ihs (sizeOf w) (hsz w (by simp)) w (Nat.le_refl _) n vars (hp u (by simp)) hC hty.1
               _ h1,
-            ih hty.2 (fun w h => hsz w (by simp [h])) (fun t h => hp t (by simp [h])) _ h2]
+            ih hty.2 (fun w h => hsz w (by simp [h])) (fun t h => hp t (by simp [h])) _ h2⟩
     all_goals (rw [hO.has_type] at hty <;> try (first | ewf)); simp at hty
 
 theorem rel_pureRel : PureRel S (fun t => encTy N t = t) (fun k v w => Rel O P N R E T0 S k v w) where
@@ -372,13 +403,13 @@ theorem rel_pureRel : PureRel S (fun t => encTy N t = t) (fun k v w => Rel O P N
   set h ht := by
     obtain ⟨_, t', _, xs', e, rfl, he, ht'⟩ := rel_set_inv h
     cases e
-    exact ⟨_, by rw [ht'.2.2 ht], he⟩
+    exact ⟨_, _, rfl, ht'.1.trans ht, he⟩
   map h ht hu := by
     obtain ⟨_, kt', _, vt', _, xs', _, d', e, rfl, he, hd, hk', hv'⟩ := rel_map_inv h
     cases e
-    exact ⟨_, _, by rw [hk'.2.2 ht, hv'.2.2 hu], he, hd⟩
+    exact ⟨_, _, _, _, rfl, hk'.1.trans ht, hv'.1.trans hu, he, hd⟩
 
-/-- Values of types of `PureTy` relate only to themselves. -/
+/-- Values of types of `PureTy` relate only to themselves, up to refinements in the types of sets and maps. -/
 theorem rel_pure_eq (hO : O.Sound) (hSo : S.Ok) {Q : Program} (hQ : SortsIn S.sorts S.invs Q)
     (hR : PredWF O S.sorts (Inox.CallPred.Pred S.calls) Q)
     (sz : Nat) (v : Value) (hs : sizeOf v ≤ sz) (n : Nat) {B : List Id} {T : Ty}
@@ -386,7 +417,7 @@ theorem rel_pure_eq (hO : O.Sound) (hSo : S.Ok) {Q : Program} (hQ : SortsIn S.so
     (hT : PureTy S.sorts S.ok (Inox.CallPred.Pred S.calls) B T)
     (hC : Cond S.sorts S.ok (Inox.CallPred.Pred S.calls) n B tenv tenv)
     (hv : O.has_type Q (.Env tenv vars) v T = true) (v' : Value)
-    (hr : Rel O P N R E T0 S (pureKind S.paramKind T) v v') : v' = v :=
+    (hr : Rel O P N R E T0 S (pureKind S.paramKind T) v v') : equiv_value v' v = true :=
   pureRel_eq hO hSo rel_pureRel (fun h hC => encTy_resolve_pure hO N h hC) hQ hR sz v hs n vars hT hC hv v' hr
 
 /-- The values of `P` that relate to a value of the type `t` of `Ps`, at the kind `k`, are of the
@@ -422,8 +453,8 @@ theorem pure_pair (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
   have hO := hB.sound
   intro vars vars' v v' hr hv
   have pS := Inox.CallPred.pred_wf (O := O) hC.1 (invCalls hSo hB.sortsS)
-  rw [rel_pure_eq hO hSo hB.sortsS pS (sizeOf v) v (Nat.le_refl _) 0 vars h (by simp [Cond]) hv
-    v' hr]
+  rw [has_type_ev hB.typing (rel_pure_eq hO hSo hB.sortsS pS (sizeOf v) v (Nat.le_refl _) 0 vars h (by simp [Cond]) hv
+    v' hr)]
   have pP := Inox.CallPred.pred_wf (O := O) hC.2 (invCalls hSo hB.sortsP)
   rw [← has_type_same hO hB.sortsS hB.sortsP hSo.1 pS pP
     (Inox.CallPred.pred_same hO hC hB.sortsS hB.sortsP (invCalls hSo hB.sortsS)) (sizeOf v) v
