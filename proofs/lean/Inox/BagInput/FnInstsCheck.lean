@@ -200,11 +200,12 @@ def fnInstStep (C : Coverage) (L : InstRead) : SortInst → List SortInst
         instsIn C.names C.sig (fieldTyAt tps args (paramTy p)) (fieldTyAt tps args' (paramTy p')) k
     | none => []
 
-/-- The sorts at type arguments with refinements that the types of the coverage reach, as arguments and as results of
-functions. -/
-def fnInstCands (C : Coverage) (L : InstRead) : List (Bool × SortInst) :=
-  ((instClose (fnInstStep C L) 20 [] (typeInsts C)).filter fun i => !tysEq (erase_all i.2.1) i.2.1).flatMap fun i =>
-    [(true, i), (false, i)]
+/-- The sorts at type arguments with refinements that the types of the coverage reach, and those of the coverage whose
+fields hold functions but that aren't of `F`, as arguments and as results of functions. -/
+def fnInstCands (C : Coverage) (L : InstRead) (F : List (Id × List Ty × Kind)) : List (Bool × SortInst) :=
+  let refined := (instClose (fnInstStep C L) 20 [] (typeInsts C)).filter fun i => !tysEq (erase_all i.2.1) i.2.1
+  let plain := C.fnSorts.filter fun e => !F.any fun r => r.1 == e.1 && tysEq r.2.1 e.2.1 && kindEq r.2.2 e.2.2
+  (refined ++ plain.map fun e => (e.1, e.2.1, encTys C.names e.2.1, e.2.2)).flatMap fun i => [(true, i), (false, i)]
 
 /-- The sorts of `cands` that `check` accepts, which reads those that it accepted before and those of which the
 fields may be. -/
@@ -260,7 +261,7 @@ directions, at the types of elements of the coverage, where functions may take v
 def detInsts (C : Coverage) (Ps P : Program) : Insts :=
   let J := { refInsts C Ps P C.elems with args := argSorts C }
   let L := InstRead.of Ps P
-  { J with fns := instLayers (fun I => detInstCheck C L { J with fns := I }) 20 [] (fnInstCands C L) }
+  { J with fns := instLayers (fun I => detInstCheck C L { J with fns := I }) 20 [] (fnInstCands C L C.fnSorts) }
 
 /-- A sort at type arguments of `SortInst`, with the kind of its values. -/
 def argInst (e : Bool × SortInst) : Id × List Ty × Kind := (e.2.1, e.2.2.1, e.2.2.2.2)
@@ -301,7 +302,7 @@ def encInsts (C : Coverage) (F : List (Id × List Ty × Kind)) (J : Insts) (Ps P
       let I := { I0 with fns := I }
       fnInstCheck C L (fun G G' k => refTyCheck C F I J Te D a false [] G G' k && (a || tidyFree G))
         (fun k x p p' => termsCheck C Te [(x, k)] p p') i)
-      20 [] (fnInstCands C L) }
+      20 [] (fnInstCands C L F) }
 
 /-- `varFnsCheck` with the sorts whose fields hold functions, those of `dataSorts`, `encInsts` and `detInsts`. -/
 def varsEncCheck (C : Coverage) (Ps P : Program) : Bool :=
