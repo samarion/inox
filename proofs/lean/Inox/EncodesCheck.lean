@@ -2,6 +2,7 @@
 module
 
 public import Inox.Encoded
+public import Inox.KeyTy
 public import Inox.ExprEq
 public import Inox.ClosedTyping
 import all Inox.Semantics
@@ -137,6 +138,7 @@ def CSig.sig (S : CSig) : Sig where
   mergeTys _ tps := S.mergeAt.any (tysEq tps)
   drop := S.drop.map Prod.snd
   dropTys T := S.dropTys.any (tyEq T)
+  keyTy _ k t := keyTyOk k t = true
   calls f := S.calls.lookup f
   invs s := S.invs.lookup s
   totalFns := S.totalFns
@@ -232,7 +234,7 @@ theorem invCheck_sound {S : CSig} {Te : Types} {cl u : Bool} {s : Id} {tps : Lis
     simp only [Bool.and_eq_true] at h
     cases kindEq_eq h.1
     obtain ⟨is, he, hts, hu, hcl⟩ := S.entry_sound he
-    exact ⟨kb, truthOf_sound h.2, .inl ⟨is, he, hts, hu, hcl⟩⟩
+    exact ⟨kb, truthOf_sound h.2, .inl ⟨is, he, .inl hts, hu, hcl⟩⟩
   · cases h
   · simp only [Bool.and_eq_true, Bool.not_eq_true'] at h
     obtain ⟨hu, h⟩ := h
@@ -314,7 +316,7 @@ def pureCheck (S : CSig) (B : List Id) : Ty → Bool
       | none => false) && pureChecks S B args
   | .RefinementType x t p => pureCheck S B t &&
       Inox.CallPred.callCheck S.sig.calls (x :: predVars p) p p && (predVars p).all (· == x)
-  | .MapType k t => pureCheck S B k && flatCheck k && pureCheck S B t && flatCheck t
+  | .MapType k t => pureCheck S B k && flatCheck k && pureCheck S B t && flatCheck t && flatKey k
   | .TupleType ts => pureAll S B ts
   | .SetType t => pureCheck S B t && flatCheck t
   | .SigmaType ps u => pureParams S B ps && pureCheck S B (baseTy u) && sigCheck S [] ps u
@@ -374,8 +376,8 @@ theorem pureCheck_sound {S : CSig} {B : List Id} :
     simp [pureCheck] at h
   | .MapType k t, h => by
     simp only [pureCheck, Bool.and_eq_true] at h
-    exact .map (pureCheck_sound h.1.1.1) (flatCheck_sound h.1.1.2) (pureCheck_sound h.1.2)
-      (flatCheck_sound h.2)
+    exact .map (pureCheck_sound h.1.1.1.1) (flatCheck_sound h.1.1.1.2) (pureCheck_sound h.1.1.2)
+      (flatCheck_sound h.1.2) h.2
   | .TupleType ts, h => by
     simp only [pureCheck] at h
     exact .tuple (pureAll_sound h)
@@ -964,7 +966,7 @@ def paramKindCheck (N : Inox.Bags.Names) (S : CSig) (Te : Types) : Ty → Ty →
     if tyEq A A' && tyEq B B' && pureCheck S [] (.MapType A B) then
       some (pureKind S.paramKind (.MapType A B)) else
       (paramKindCheck N S Te A A').bind fun k => (paramKindCheck N S Te B B').bind fun k' =>
-        if foCheck S k && encOk N A A' && encOk N B B' then some (.map k k') else none
+        if foCheck S k && encOk N A A' && encOk N B B' && keyTyOk k A then some (.map k k') else none
   | .RefinementType x A p, .RefinementType y A' p' =>
     if paramTyEq S (.RefinementType x A p) (.RefinementType y A' p') &&
         pureCheck S [] (.RefinementType x A p) then
@@ -1041,10 +1043,10 @@ theorem paramKindCheck_sound {N : Inox.Bags.Names} {S : CSig} {Te : Types} : ∀
       · next hc =>
         simp only [Bool.and_eq_true] at hc
         cases h
-        obtain ⟨h1, h2, h3⟩ := encOk_sound hc.1.2
-        obtain ⟨g1, g2, g3⟩ := encOk_sound hc.2
-        exact .map (paramKindCheck_sound hk) (paramKindCheck_sound hk') (foCheck_sound hc.1.1)
-          h1 h2 h3 g1 g2 g3
+        obtain ⟨h1, h2, h3⟩ := encOk_sound hc.1.1.2
+        obtain ⟨g1, g2, g3⟩ := encOk_sound hc.1.2
+        exact .map (paramKindCheck_sound hk) (paramKindCheck_sound hk') (foCheck_sound hc.1.1.1)
+          h1 h2 h3 g1 g2 g3 hc.2
       · cases h
   · split at h
     · next hc =>
@@ -1317,7 +1319,7 @@ def argTyCheck (N : Inox.Bags.Names) (S : CSig) (Te : Types) : Ty → Kind → B
         (argTyCheck N S Te t (.elem i) || argTyCheck N S Te t (S.sig.elemKind i))
     | .SetType t, .set k => argTyCheck N S Te t k && foCheck S k && noBag N t
     | .MapType t u, .map k k' => argTyCheck N S Te t k && argTyCheck N S Te u k' && foCheck S k &&
-        noBag N t && noBag N u
+        noBag N t && noBag N u && keyTyOk k t
     | .TupleType [], .tuple [] => true
     | .TupleType (t :: ts), .tuple (k :: ks) =>
       argTyCheck N S Te t k && argTyCheck N S Te (.TupleType ts) (.tuple ks)
@@ -1357,8 +1359,9 @@ theorem argTyCheck_sound {N : Inox.Bags.Names} {S : CSig} {Te : Types} : ∀ (n 
       · simp only [Bool.and_eq_true] at h
         exact .set (argTyCheck_sound n (by simp at hn; omega) h.1.1) (foCheck_sound h.1.2) h.2
       · simp only [Bool.and_eq_true] at h
-        exact .map (argTyCheck_sound n (by simp at hn; omega) h.1.1.1.1)
-          (argTyCheck_sound n (by simp at hn; omega) h.1.1.1.2) (foCheck_sound h.1.1.2) h.1.2 h.2
+        exact .map (argTyCheck_sound n (by simp at hn; omega) h.1.1.1.1.1)
+          (argTyCheck_sound n (by simp at hn; omega) h.1.1.1.1.2) (foCheck_sound h.1.1.1.2) h.1.1.2
+          h.1.2 h.2
       · exact .tupleNil
       · simp only [Bool.and_eq_true] at h
         exact .tupleCons (argTyCheck_sound n (by simp at hn; omega) h.1)
@@ -1908,9 +1911,9 @@ def encodesCheck (N : Names) (S : CSig) (Te : Types) (g : List (Id × Kind) → 
     !u && encodesCheck N S Te g cl Γ m m' (.set kk) false &&
       encodesCheck N S Te g cl Γ a a' (.map kk kv) false &&
       encodesCheck N S Te g cl Γ b b' (.map kk kv) false
-  | cl, Γ, .FiniteMap [] d kt vt, .FiniteMap [] d' kt' vt', .map _kk kv, u =>
+  | cl, Γ, .FiniteMap [] d kt vt, .FiniteMap [] d' kt' vt', .map kk kv, u =>
     tyEq kt' (encTy N kt) && noBag N kt && tyEq vt' (encTy N vt) && noBag N vt &&
-      encodesCheck N S Te g cl Γ d d' kv u
+      encodesCheck N S Te g cl Γ d d' kv u && keyTyOk kk kt
   | cl, Γ, .MapApply m k, .MapApply m' k', kv, u =>
     cmpCheck S (g Γ k) u && encodesCheck N S Te g cl Γ m m' (.map (g Γ k) kv) u && encodesCheck N S Te g cl Γ k k' (g Γ k) u
   | cl, Γ, .MapUpdated m k w, .MapUpdated m' k' w', .map kk kv, u =>
@@ -2427,10 +2430,10 @@ theorem encodesCheck_sound {N : Names} {S : CSig} {Te : Types}
     exact .mapMergeOp (ihm hm) (iha ha) (ihb hb)
   · next ihd =>
     simp only [Bool.and_eq_true] at h
-    obtain ⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩ := h
+    obtain ⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩ := h
     cases tyEq_eq h1
     cases tyEq_eq h3
-    exact .mapEmpty h2 h4 (ihd h5)
+    exact .mapEmpty h2 h4 (ihd h5) h6
   · next ihm ihk =>
     simp only [Bool.and_eq_true] at h
     have hu := cmpCheck_sound h.1.1

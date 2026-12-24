@@ -2744,8 +2744,8 @@ theorem argTyAt_of_kinds (hel : elemsOk C.plain = true)
     obtain ⟨ks, hm, he⟩ := List.any_eq_true.1 h
     rw [kindsEq_eq he]
     exact hcmp ks hm
-  intro O hO T0 he _ tys tys' hT
-  have := argTy_resolved hO he hT (argTys_of_kind hel ts hp hks).1
+  intro O hO T0 he _ hK tys tys' hT
+  have := argTy_resolved hO he hK hT (argTys_of_kind hel ts hp hks).1
   rwa [← refines_erase hO tys (refines_erase_all ts)] at this
 
 theorem paramTysOk_all {S : CSig} : ∀ {ts : List Ty}, ts.all (paramTyOk S) = true → paramTysOk S ts = true
@@ -3025,7 +3025,7 @@ theorem fit_of_with (hel : elemsOk C.plain = true) (hf : fitBase C R0 = true)
           have hk2 : kindOf (K_of C) u = .bool := by rw [← kindOf_erase, hu]; rfl
           rcases hcall g tps nm itps ts u hco (by rw [subst_nils]; exact hi') with
             ⟨is, h1, h2, h3⟩ | ⟨h1, h2⟩
-          · exact ⟨.bool, .inl rfl, .inl ⟨is, by rw [h1, hk, hk2], h2, fun h => by cases h, fun _ => h3⟩⟩
+          · exact ⟨.bool, .inl rfl, .inl ⟨is, by rw [h1, hk, hk2], .inl h2, fun h => by cases h, fun _ => h3⟩⟩
           · exact ⟨.bool, .inl rfl, .inr ⟨by rw [h1, hk, hk2], rfl, fun _ => h2⟩⟩
         · simp at hio'
       obtain ⟨h1, h2⟩ := hif _ _ hg hgn _ _ _ _ _ hl tps tps har rfl hfi (by simpa using hco)

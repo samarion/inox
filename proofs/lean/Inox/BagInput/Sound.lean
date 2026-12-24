@@ -74,7 +74,7 @@ theorem param_vars (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hSo : S.Ok)
     refine Bool.eq_iff_iff.2 ?_
     rw [Inox.SetOps.set_iff hO fun x _ => w vars x, Inox.SetOps.set_iff hO fun x _ => w vars' x]
     simp only [env_types, ih vars vars']
-  | map h h' hf hA hA' hn hV hV' hm ih ih' =>
+  | map h h' hf hA hA' hn hV hV' hm hkk ih ih' =>
     have w := (param_alike hB hSo hC hT h).wfP
     have w' := (param_alike hB hSo hC hT h').wfP
     intro vars vars' v
@@ -776,7 +776,7 @@ theorem base_of (hO : O.Sound) {L : BagLink} {C : Coverage} {R0 Re : InputRead}
       rw [Bool.and_eq_true] at h
       exact ⟨hnames ▸ elemOfCheck_sound _ h.1, fun he => by simpa [he] using h.2⟩)
     (fun _ _ _ _ _ _ ⟨_, h, _⟩ => by simp [hp] at h)
-    (by rw [← hnames]; exact drop_of_added hm hi) (by rw [← hnames]; exact dropKey_of hdk)
+    (by rw [← hnames]; exact drop_of_added hm hi) (by rw [← hnames]; exact dropKey_of hdk) (fun _ h => nomatch h)
 
 /-- How the elements of bags of a coverage relate to those of the encoded input (`base_exists`). -/
 def relOf (O : Oracle) (C : Coverage) (R0 Re : InputRead) : Nat → Value → Value → Prop :=

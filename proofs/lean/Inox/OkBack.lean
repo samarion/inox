@@ -124,7 +124,7 @@ theorem rel_value_eq_ok_size (hB : EqBase O Ps P N R E T0 S eq b1 b2) : ∀ (n :
     refine const ?_ fun f => ?_ <;> simp only [hO.value_eq Ps, hO.value_eq P]
   | bag i t xs c args hxs henc hc _ _ hfo =>
     have hA : S.fo fun _ => false := ⟨fun _ _ _ _ h => (nomatch h), fun _ _ _ _ h => (nomatch h)⟩
-    obtain ⟨m, hm⟩ := ((rel_keyEq hO hB.keyS hB.quot hB.ctorS hB.pctorS hA (k := .bag i) (by simp [foKind])
+    obtain ⟨m, hm⟩ := ((rel_keyEq hO hB.keyS hB.quot hB.keyMaps hB.ctorS hB.pctorS hA (k := .bag i) (by simp [foKind])
       (by simpa [elemsFo] using hfo)).eq _ _ ⟨_, h'⟩ ⟨_, hb'⟩).ev
     exact ok_of_total hB h' hb' hm hr
   | tupleNil =>

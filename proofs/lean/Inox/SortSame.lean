@@ -79,7 +79,7 @@ theorem sameIn_fo (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2) (hel : Elems
   swap
   · exact .nonpos hd _ _ _
   intro qa hqa _ _ a a' b b' _ _ ha hb _ _
-  have key := fun qa => fo_same_size (P := P) (N := N) (T0 := T0) (qa := qa) hB.sound hB.keyS hB.quot hB.ctorS
+  have key := fun qa => fo_same_size (P := P) (N := N) (T0 := T0) (qa := qa) hB.sound hB.keyS hB.quot hB.keyMaps hB.ctorS
     hB.pctorS hA (hel qa) (sizeOf a + sizeOf b + 1) hk (a := a) (b := b) (by omega) (by omega) ⟨_, ha⟩ ⟨_, hb⟩ d hd
   exact ⟨fo_sameUp hB hA hk ha hb qa hqa d, (key qa).trans (key _).symm⟩
 

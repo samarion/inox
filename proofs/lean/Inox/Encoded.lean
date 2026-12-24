@@ -959,12 +959,19 @@ def setTree (N : Names) (A : Ty) (b x y : Id) : Expr :=
 
 /-- The invariant `g` of a sort at the type arguments `tps`, whose values are of the kind `k`, is a function
 of the signature, with a Boolean or a proposition as its result. The program calls it where it
-constructs a value of the sort. -/
+constructs a value of the sort. A function of `Sig.erased` may be called at type arguments whose erasures
+are of elements, as in `Encodes.callPoly`. -/
 def InvCall (S : Sig) (Te : Nat → Ty → Prop) (cl u : Bool) (g : Id) (tps : List Ty) (k : Kind) : Prop :=
   ∃ kb, (kb = .bool ∨ kb = .prop) ∧
-    ((∃ is, S.funs g is = some ([k], kb) ∧ ElemTys Te is tps ∧ (u = true → S.flat g is = true) ∧
-      (cl = true → S.total g is = true)) ∨
+    ((∃ is, S.funs g is = some ([k], kb) ∧
+      (ElemTys Te is tps ∨ S.erased g = true ∧ ElemTys Te is (erase_all tps)) ∧
+      (u = true → S.flat g is = true) ∧ (cl = true → S.total g is = true)) ∨
     (S.funsAt g tps = some ([k], kb) ∧ u = false ∧ (cl = true → S.totalAt g tps = true)))
+
+/-- The type arguments `tps0` at which the proofs read a call of the invariant `g` at `tps`: these, or their
+erasures where `g` is of `Sig.erased`. -/
+def InvAt (S : Sig) (g : Id) (tps tps0 : List Ty) : Prop :=
+  tps0 = tps ∨ S.erased g = true ∧ tps0 = erase_all tps
 
 /-- Whether the operand `a` of a proposition, of the kind `ka`, has a truth: it is a Boolean or a
 proposition. Such a proposition may be the value of another term, such as a call of a function whose body
@@ -1691,8 +1698,25 @@ keys of the kind that are pairwise not equal: the comparison of the maps of the 
 equivalence. -/
 def KeyMaps (O : Oracle) (Ps P : Program) (N : Names) (R : Nat → Value → Value → Prop)
     (E : Nat → Value → Value → Bool) (T0 : Nat → Ty) (S : Sig) : Prop :=
-  ∀ kk t u, S.keyTy (fun i T => T = T0 i) kk t → S.keyTy (fun i T => T = T0 i) kk u →
+  ∀ kk, Fo S kk → ∀ t u, S.keyTy (fun i T => T = T0 i) kk t → S.keyTy (fun i T => T = T0 i) kk u →
     sameCount Ps Ps t u ∧ (keysInf Ps t = true ∨ KeyBound O Ps (Dom (Rel O P N R E T0 S kk)) t)
+
+theorem KeyBound.mono {O : Oracle} {Ps : Program} {K K' : Value → Prop} {t : Ty} (hK : ∀ x, K' x → K x)
+    (h : KeyBound O Ps K t) : KeyBound O Ps K' t := by
+  cases Ps
+  obtain ⟨n, hc, hb⟩ := h
+  exact ⟨n, hc, fun L hL => hb L fun x hx => hK x (hL x hx)⟩
+
+/-- `KeyMaps` for fewer keys of the kinds without functions, and for another signature with the same types of
+keys. -/
+theorem KeyMaps.mono {O : Oracle} {Ps P P' : Program} {N : Names} {R R' : Nat → Value → Value → Prop}
+    {E E' : Nat → Value → Value → Bool} {T0 T0' : Nat → Ty} {S S' : Sig}
+    (h : KeyMaps O Ps P N R E T0 S) (hfo : ∀ k, Fo S' k → Fo S k)
+    (hk : ∀ k t, S'.keyTy (fun i T => T = T0' i) k t → S.keyTy (fun i T => T = T0 i) k t)
+    (hD : ∀ k, Fo S' k → ∀ v, Dom (Rel O P' N R' E' T0' S' k) v → Dom (Rel O P N R E T0 S k) v) :
+    KeyMaps O Ps P' N R' E' T0' S' := fun k hk' t u ht hu =>
+  let ⟨h1, h2⟩ := h k (hfo k hk') t u (hk _ _ ht) (hk _ _ hu)
+  ⟨h1, h2.imp_right (.mono (hD k hk'))⟩
 
 open Classical in
 /-- What the theorems assume of the program `Ps` of the input and of the encoded program `P`,
@@ -2556,6 +2580,17 @@ theorem ev_scalar {v w : Value} (h : EV v w) (hs : scalar v = true) : w = v := b
   · rfl
   · rw [hs] at h1; cases h1
 
+/-- The results that let a construction go through are kept by the equivalence of values. -/
+theorem inv_shape_ev {r r0 : Value} (h : EV r r0) (hr : r = .BoolV true ∨ ∃ t e, r = .PropV t e) :
+    r0 = .BoolV true ∨ ∃ t e, r0 = .PropV t e := by
+  rcases hr with rfl | ⟨t, e, rfl⟩
+  · exact .inl (ev_scalar h rfl)
+  · cases e
+    have := (eqv_iff _ _).1 h
+    simp only [Equivalent.Inv] at this
+    obtain ⟨u, tys2, vars2, _, rfl, _⟩ := this
+    exact .inr ⟨_, _, rfl⟩
+
 theorem ev_tuple_inv {vs : List Value} {w : Value} (h : EV (.TupleV vs) w) :
     ∃ ws, w = .TupleV ws ∧ EVs vs ws := by
   have := (eqv_iff _ _).1 h; simpa [Equivalent.Inv] using this
@@ -2810,7 +2845,7 @@ theorem rel_ev (hO : O.Respects) {K : Kind → Prop} (hK : NoFnKinds S K)
     obtain ⟨ws, rfl, hws⟩ := ev_adt_inv ha
     obtain ⟨ws', rfl, hws'⟩ := ev_adt_inv hb
     exact .app h (ihr (hK.app _ _ _ _ h hk) (ev_tuple hws) (ev_tuple hws')) htps hnb
-  | map kt kt' vt vt' xs xs' d d' hl _ _ _ hkt hvt ihk ihw ihd =>
+  | map kt kt' vt vt' xs xs' d d' hl _ _ _ hkt hvt hky ihk ihw ihd =>
     intro hk a' b' ha hb
     obtain ⟨k2, t2, ys, e, rfl, hk2, ht2, hys, hd⟩ := ev_map_inv ha
     obtain ⟨k2', t2', ys', e', rfl, hk2', ht2', hys', hd'⟩ := ev_map_inv hb
@@ -2820,7 +2855,7 @@ theorem rel_ev (hO : O.Respects) {K : Kind → Prop} (hK : NoFnKinds S K)
         fun k v k' v' hm' h1 _ h3 _ => ihk k v k' v' hm' hkk h1 h3)
       (fun l w l' w' hm => em_zip (F := fun _ w _ w' => Rel O P N R E T0 S _ w w') hys hys' hm
         fun k v k' v' hm' _ h2 _ h4 => ihw k v k' v' hm' hkv h2 h4)
-      (ihd hkv hd hd') (tyEnc_ev hkt hk2 hk2') (tyEnc_ev hvt ht2 ht2')
+      (ihd hkv hd hd') (tyEnc_ev hkt hk2 hk2') (tyEnc_ev hvt ht2 ht2') (by rw [← hk2]; exact hky)
   | set t t' xs xs' hl _ ht ih =>
     intro hk a' b' ha hb
     obtain ⟨u, ys, rfl, hu, hys⟩ := ev_set_inv ha
@@ -5541,18 +5576,64 @@ theorem inv_body (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hF : Funs O Ps P
     {Te : Nat → Ty → Prop} {cl u : Bool} {g : Id} {tps : List Ty} {k : Kind}
     (h : InvCall S Te cl u g tps k) (hnb : noBags N tps = true) {tys tys' : List TypeBinding}
     (hT : TysAt O N S.quant Te T0 tys tys') :
-    ∃ Tf tparams params body body' kb clb ub, (kb = .bool ∨ kb = .prop) ∧
+    ∃ tps0, InvAt S g tps tps0 ∧ ∃ Tf tparams params body body' kb clb ub, (kb = .bool ∨ kb = .prop) ∧
       FunIn g tparams params body Ps ∧ FunIn g tparams params body' P ∧
       Encodes N S Tf clb (fun x => (params.zip [k]).lookup x) body body' kb ub ∧
       (u = true → ub = true) ∧ (cl = true → clb = true) ∧
-      TysAt O N S.quant Tf T0 (bind_types tparams tps tys) (bind_types tparams (encTys N tps) tys') := by
+      TysAt O N S.quant Tf T0 (bind_types tparams tps0 tys) (bind_types tparams (encTys N tps0) tys') := by
   obtain ⟨kb, hkb, ⟨is, hf, hts, hu, hcl⟩ | ⟨hf, rfl, hcl⟩⟩ := h
   · obtain ⟨Tf, tparams, params, body, body', hFS, hFP, hEnc, hTf⟩ := hF.1 _ _ _ _ hf
-    exact ⟨Tf, tparams, params, body, body', kb, _, _, hkb, hFS, hFP, hEnc, hu, hcl,
-      .ofAnd hB.sound (hTf _ _ (poly_tys hB.toBaseCore hT hts).1) (hT.2.2.1.bind tparams hnb)⟩
+    rcases hts with hts | ⟨he, hts⟩
+    · exact ⟨tps, .inl rfl, Tf, tparams, params, body, body', kb, _, _, hkb, hFS, hFP, hEnc, hu, hcl,
+        .ofAnd hB.sound (hTf _ _ (poly_tys hB.toBaseCore hT hts).1) (hT.2.2.1.bind tparams hnb)⟩
+    · exact ⟨erase_all tps, .inr ⟨he, rfl⟩, Tf, tparams, params, body, body', kb, _, _, hkb, hFS, hFP,
+        hEnc, hu, hcl, .ofAnd hB.sound (hTf _ _ (poly_tys hB.toBaseCore hT hts).1)
+          (hT.2.2.1.bind tparams (noBags_erase N tps hnb))⟩
   · obtain ⟨Tf, tparams, params, body, body', hFS, hFP, hEnc, hTf⟩ := hF.2.2.1 _ _ _ _ hf
-    exact ⟨Tf, tparams, params, body, body', kb, _, _, hkb, hFS, hFP, hEnc, nofun, hcl,
+    exact ⟨tps, .inl rfl, Tf, tparams, params, body, body', kb, _, _, hkb, hFS, hFP, hEnc, nofun, hcl,
       .ofAnd hB.sound (hTf _) (hT.2.2.1.bind tparams hnb)⟩
+
+/-- The calls of an invariant at `tps0` of `InvAt` give the same results as at `tps` up to equivalence. -/
+theorem InvAt.calls (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) {g : Id} {tps tps0 : List Ty}
+    (h : InvAt S g tps tps0) (A : Asm) {Q : Program} (hQ : Q = Ps ∨ Q = P) (n : Int) (t : List TypeBinding)
+    (vs : List Value) :
+    Inox.FEquivalent.RL Inox.Equivalent.EV (fcallA A noGraph O Q n g tps t vs) (fcallA A noGraph O Q n g tps0 t vs) ∧
+      Inox.FEquivalent.RL Inox.Equivalent.EV (fcallA A noGraph O Q n g tps0 t vs) (fcallA A noGraph O Q n g tps t vs) := by
+  rcases h with rfl | ⟨he, rfl⟩
+  · exact ⟨Inox.FEquivalent.RL.refl_ev _, Inox.FEquivalent.RL.refl_ev _⟩
+  · obtain ⟨-, -, -, hC⟩ := hB.erasedFns g he
+    rcases hQ with rfl | rfl
+    · exact (hC A).1 n tps t vs
+    · exact (hC A).2 n tps t vs
+
+/-- The calls of an invariant at the encodings of `tps0` of `InvAt` give the same results as at those of
+`tps` up to equivalence. -/
+theorem InvAt.callsEnc (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) {g : Id} {tps tps0 : List Ty}
+    (h : InvAt S g tps tps0) (A : Asm) (n : Int) (t : List TypeBinding) (vs : List Value) :
+    Inox.FEquivalent.RL Inox.Equivalent.EV (fcallA A noGraph O P n g (encTys N tps) t vs)
+        (fcallA A noGraph O P n g (encTys N tps0) t vs) ∧
+      Inox.FEquivalent.RL Inox.Equivalent.EV (fcallA A noGraph O P n g (encTys N tps0) t vs)
+        (fcallA A noGraph O P n g (encTys N tps) t vs) := by
+  rcases h with rfl | ⟨he, rfl⟩
+  · exact ⟨Inox.FEquivalent.RL.refl_ev _, Inox.FEquivalent.RL.refl_ev _⟩
+  · obtain ⟨-, -, -, hC⟩ := hB.erasedFns g he
+    rw [← erase_all_enc]
+    exact (hC A).2 n (encTys N tps) t vs
+
+/-- The values of a sort at `tps0` of `InvAt` are those at `tps`. -/
+theorem InvAt.resolve (hO : O.Sound) {S : Sig} {g : Id} {tps tps0 : List Ty} (h : InvAt S g tps tps0)
+    (t : List TypeBinding) : erase_all (O.resolve_all t tps0) = erase_all (O.resolve_all t tps) := by
+  rcases h with rfl | ⟨-, rfl⟩
+  · rfl
+  · exact erase_resolve_erase_all hO t tps
+
+/-- `InvAt.resolve` at the encodings. -/
+theorem InvAt.resolveEnc (hO : O.Sound) {S : Sig} {g : Id} {tps tps0 : List Ty} (h : InvAt S g tps tps0)
+    (t : List TypeBinding) :
+    erase_all (O.resolve_all t (encTys N tps0)) = erase_all (O.resolve_all t (encTys N tps)) := by
+  rcases h with rfl | ⟨-, rfl⟩
+  · rfl
+  · rw [← erase_all_enc]; exact erase_resolve_erase_all hO t _
 
 /-- Where the input constructs a value, the encoded program constructs one that relates to it. -/
 theorem construct_fwd {w : Bool} (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hF : Funs O Ps P N T0 S)
@@ -5575,17 +5656,21 @@ theorem construct_fwd {w : Bool} (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (
   | none => exact ⟨0, fun _ => by omega, fun f _ => construct_ctor hc' hI f env' _ _⟩
   | some g =>
     obtain ⟨r, hr, hrt⟩ := hinv g hI
-    obtain ⟨Tf, tparams, params, body, body', kb, clb, ub, hkb, hFS, hFP, hEnc, hu, hcl, hTb⟩ :=
+    obtain ⟨tps0, hat, Tf, tparams, params, body, body', kb, clb, ub, hkb, hFS, hFP, hEnc, hu, hcl, hTb⟩ :=
       inv_body hB hF (hi g hI) hnb hT
-    obtain ⟨hpos, bs, hbs, hbody⟩ := call_inv hFS hr
+    obtain ⟨r0, hr0, hev0⟩ := (hat.calls hB A (.inl rfl) fuel _ _).1.ok hr
+    replace hrt := inv_shape_ev hev0 hrt
+    obtain ⟨hpos, bs, hbs, hbody⟩ := call_inv hFS hr0
     obtain ⟨bs', hbs', hl⟩ := rel_bind (.tupleCons hR .tupleNil) hbs
     obtain ⟨r', m, bd, hRr, e⟩ := hlt (fuel - 1).toNat (by omega) hEnc (fun h => hcl (hw h))
-      (Env.Env _ bs) (Env.Env _ bs') hTb hl (fuel - 1) (Int.self_le_toNat _) r hbody
+      (Env.Env _ bs) (Env.Env _ bs') hTb hl (fuel - 1) (Int.self_le_toNat _) r0 hbody
     refine ⟨max (m + 1) 1, fun h => by have := bd (hu h); omega, fun f hf => ?_⟩
     refine (construct_iff hc').2 ⟨rfl, fun g' hg' => ?_⟩
     rw [hI] at hg'
     cases hg'
-    refine ⟨r', by rw [call_fun hFP (by omega) _ _ hbs']; exact e (f - 1) (by omega), ?_⟩
+    obtain ⟨r'', e'', hev⟩ := (hat.callsEnc hB A' f _ _).2.ok
+      (by rw [call_fun hFP (by omega) _ _ hbs']; exact e (f - 1) (by omega))
+    refine ⟨r'', e'', inv_shape_ev hev ?_⟩
     rcases hrt with rfl | ⟨_, _, rfl⟩ <;> rcases hkb with rfl | rfl <;> cases hRr
     · exact .inl rfl
     · exact .inr ⟨_, _, rfl⟩

@@ -340,7 +340,7 @@ theorem argTy_resolve (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2) {Te : Na
     simp only [erase, Ty.BagType.injEq, Ty.SetType.injEq] at ht
     rw [hO.resolve]
     simp only [erase, ih ht]
-  | map _ _ _ _ _ ih ih' =>
+  | map _ _ _ _ _ _ ih ih' =>
     simp only [erase, Ty.MapType.injEq] at ht
     rw [hO.resolve]
     simp only [erase, ih ht.1, ih' ht.2]

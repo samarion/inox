@@ -191,6 +191,7 @@ structure Fits (N : Names) (S : Sig) (Te Te' : Nat → Ty → Prop) (σ : KSub) 
   /-- The calls of `Sig.erased` are at kinds without functions (`Encodes.callPoly`): the substitution
   keeps these where the signature has such calls. -/
   noFn : ∀ f, S.erased f = true → ∀ k, NoFn S k → NoFn S (σ.kind k)
+  keyTy : ∀ k t, S.keyTy Te k t → S.keyTy Te' (σ.kind k) t
 
 /-- What a signature has to keep of a substitution for the encodings of lambdas: what the kinds of their
 parameters are to the types (`Sig.lamTys`), and where it compares the functions of these kinds, the types of
@@ -263,8 +264,8 @@ theorem ParamKind.subst (hσ : σ.Fits N S Te Te') (hQ : σ.FitsQ N S Te Te') {T
   | bag _ hk hT hA hA' hq ih =>
     rw [KSub.kind_bag]; exact .bag ih (hσ.bag _ _ _ hT hk) (hσ.te _ _ hT) hA hA' (hQ.quant _ _ hT hq)
   | set _ hk hA hA' hn ih => rw [KSub.kind_set]; exact .set ih (hQ.fo _ hk) hA hA' hn
-  | map _ _ hf hA hA' hn hB hB' hm ih iv =>
-    rw [KSub.kind_map]; exact .map ih iv (hQ.fo _ hf) hA hA' hn hB hB' hm
+  | map _ _ hf hA hA' hn hB hB' hm hkk ih iv =>
+    rw [KSub.kind_map]; exact .map ih iv (hQ.fo _ hf) hA hA' hn hB hB' hm (hσ.keyTy _ _ hkk)
   | tupleNil => exact .tupleNil
   | tupleCons _ _ ih ir =>
     simp only [KSub.kind_tuple, List.map_cons] at ir ⊢; exact .tupleCons ih ir
@@ -291,7 +292,8 @@ theorem ParamsOk.subst (hσ : σ.Fits N S Te Te') (hQ : σ.FitsQ N S Te Te') {b 
 theorem ArgTy.subst {U U' : Nat → Ty → Prop} (hte : ∀ i T, U i T → U' (σ.bag i) T)
     (hbag : ∀ i T k, U i T → BagKind S i k → BagKind S (σ.bag i) (σ.kind k))
     (hq : ∀ i T, U i T → S.quant i = true → S.quant (σ.bag i) = true) (hpk : σ.kind S.paramKind = S.paramKind)
-    (hfo : ∀ k, Fo S k → Fo S (σ.kind k)) {t : Ty} {k : Kind} (h : ArgTy S N U t k) :
+    (hfo : ∀ k, Fo S k → Fo S (σ.kind k)) (hky : ∀ k t, S.keyTy U k t → S.keyTy U' (σ.kind k) t)
+    {t : Ty} {k : Kind} (h : ArgTy S N U t k) :
     ArgTy S N U' t (σ.kind k) := by
   induction h with
   | elem h hq' hk => exact .elem (hte _ _ h) (hq _ _ h hq') (hbag _ _ _ h hk)
@@ -300,7 +302,7 @@ theorem ArgTy.subst {U U' : Nat → Ty → Prop} (hte : ∀ i T, U i T → U' (�
   | inst h hc he hPc hw => exact .inst (by simpa using h.ksub hpk) hc he hPc hw
   | bag _ hk hT ih => rw [KSub.kind_bag]; exact .bag ih (hbag _ _ _ hT hk) (hte _ _ hT)
   | set _ hk hn ih => rw [KSub.kind_set]; exact .set ih (hfo _ hk) hn
-  | map _ _ hk hn hm ih iv => rw [KSub.kind_map]; exact .map ih iv (hfo _ hk) hn hm
+  | map _ _ hk hn hm hkk ih iv => rw [KSub.kind_map]; exact .map ih iv (hfo _ hk) hn hm (hky _ _ hkk)
   | tupleNil => exact .tupleNil
   | tupleCons _ _ ih ir => simp only [KSub.kind_tuple, List.map_cons] at ir ⊢; exact .tupleCons ih ir
 
@@ -310,14 +312,16 @@ theorem ArgTyAt.subst (hte : ∀ i T, Te i T → Te' (σ.bag i) T)
     (hbag : ∀ i k, BagKind S i k → BagKind S (σ.bag i) (σ.kind k))
     (hq : ∀ i, S.quant i = true → S.quant (σ.bag i) = true) (hpk : σ.kind S.paramKind = S.paramKind)
     (hfo : ∀ k, Fo S k → Fo S (σ.kind k)) (htt : ∀ T0, S.elemTys T0 → S.elemTys fun i => T0 (σ.bag i))
+    (hkt : ∀ (O : Oracle) T0, KeyAt O N S T0 → KeyAt O N S fun i => T0 (σ.bag i))
+    (hky : ∀ (T0 : Nat → Ty) k t, S.keyTy (fun i T => T = T0 (σ.bag i)) k t → S.keyTy (fun i T => T = T0 i) (σ.kind k) t)
     {t : Ty} {k : Kind} (h : ArgTyAt S N Te t k) :
     ArgTyAt S N Te' t (σ.kind k) := by
-  intro O hO T0 he hE tys tys' hT
-  exact (h O hO (fun i => T0 (σ.bag i)) (fun i => he _) (htt _ hE) tys tys'
+  intro O hO T0 he hE hK tys tys' hT
+  exact (h O hO (fun i => T0 (σ.bag i)) (fun i => he _) (htt _ hE) (hkt _ _ hK) tys tys'
     ⟨fun i T hT' => hT.1 _ _ (hte i T hT'), fun i T hT' => hT.2.1 _ _ (hte i T hT'), hT.2.2.1,
       fun _ _ _ h => nomatch h⟩).subst
     (U' := fun i T => T = T0 i) (fun _ _ h => h) (fun i _ k _ h => hbag i k h) (fun i _ _ h => hq i h)
-    hpk hfo
+    hpk hfo (hky T0)
 
 theorem Inhab.subst (hσ : σ.Fits N S Te Te') (hQ : σ.FitsQ N S Te Te') {t : Ty} (h : Inhab S Te t) :
     Inhab S Te' t := by
@@ -365,9 +369,11 @@ theorem InvCall.subst (hσ : σ.Fits N S Te Te') {b : Bool} (hb : b = true → �
   obtain ⟨kb, hkb, h | ⟨h1, h2, h3⟩⟩ := h
   · obtain ⟨is, h1, h2, h3, h4⟩ := h
     have e : σ.kind kb = kb := by rcases hkb with rfl | rfl <;> rfl
-    have hf := hσ.funs _ _ _ _ _ h2 h1
+    obtain ⟨tps0, h0⟩ : ∃ tps0, ElemTys Te is tps0 := h2.elim (⟨_, ·⟩) (⟨_, ·.2⟩)
+    have hf := hσ.funs _ _ _ _ _ h0 h1
     simp only [List.map_cons, List.map_nil, e] at hf
-    refine ⟨kb, hkb, .inl ⟨is.map σ.bag, hf, h2.subst hσ, fun hu' => ?_, fun hc => hσ.total _ _ _ h2 (h4 hc)⟩⟩
+    refine ⟨kb, hkb, .inl ⟨is.map σ.bag, hf, h2.imp (·.subst hσ) fun h => ⟨h.1, h.2.subst hσ⟩,
+      fun hu' => ?_, fun hc => hσ.total _ _ _ h0 (h4 hc)⟩⟩
     simp only [Bool.and_eq_true] at hu'
     exact (hb hu'.2).flat _ _ (h3 hu'.1)
   · have e : σ.kind kb = kb := by rcases hkb with rfl | rfl <;> rfl
@@ -700,9 +706,9 @@ theorem Encodes.subst (hσ : σ.Fits N S Te Te') (b : Bool) (hb : b = true → �
       simp only [List.map_map, Function.comp_def, KSub.kind_primKind]
     rw [KSub.kind_tuple, e1] at this
     exact .primOp hp this (σ.kind_primKind k)
-  case mapEmpty _ _ _ kk kv d d' kt vt hkt hvt _ ihd =>
-    rw [KSub.kind_map]; exact .mapEmpty hkt hvt (ihd (by qs) hΓ)
-  case mapLit _ _ _ kk kv ks ks' vs vs' d d' kt vt hu hkt hvt _ hvs _ ihks ihvs ihd =>
+  case mapEmpty _ _ _ kk kv d d' kt vt hkt hvt _ hkk ihd =>
+    rw [KSub.kind_map]; exact .mapEmpty hkt hvt (ihd (by qs) hΓ) (hσ.keyTy _ _ hkk)
+  case mapLit _ _ _ kk kv ks ks' vs vs' d d' kt vt hu hkt hvt _ hvs _ hkk ihks ihvs ihd =>
     have hl : ks.length = vs.length := by
       have := hvs.tuple_length rfl rfl
       simp only [List.length_replicate] at this; exact this.symm
@@ -722,7 +728,7 @@ theorem Encodes.subst (hσ : σ.Fits N S Te Te') (b : Bool) (hb : b = true → �
       hQ.2.imp_right fun h => by simp only [anyE, isLam, Bool.false_or]; exact (hzL h).2.1⟩ hΓ
     rw [KSub.kind_tuple, KSub.kind_replicate] at h1 h2
     rw [KSub.kind_map]
-    exact .mapLit (nbU hb hu) hkt hvt h1 h2 (ihd ⟨hQ.1.imp_right fun h => (hz h).2.2, hQ.2.imp_right fun h => (hzL h).2.2⟩ hΓ)
+    exact .mapLit (nbU hb hu) hkt hvt h1 h2 (ihd ⟨hQ.1.imp_right fun h => (hz h).2.2, hQ.2.imp_right fun h => (hzL h).2.2⟩ hΓ) (hσ.keyTy _ _ hkk)
   case mapApply _ _ _ kk kv m m' k k' hu _ _ ihm ihk =>
     have h1 := ihm (by qs) hΓ
     rw [KSub.kind_map] at h1

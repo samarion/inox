@@ -274,6 +274,7 @@ theorem set_fwdBelow (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2) {A : Ty} 
 /-- Maps have encodings where their keys and values do. -/
 theorem map_fwdBelow (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2) {A B : Ty} {kk kv : Kind} {n : Nat}
     (he : erase A = A) (he' : erase B = B) (hn : noBag N A = true) (hn' : noBag N B = true)
+    (hkk : S.keyTy (fun i T => T = T0 i) kk A)
     (hA : FwdBelow O Ps P N R E T0 S A (encTy N A) kk n) (hV : FwdBelow O Ps P N R E T0 S B (encTy N B) kv n) :
     FwdBelow O Ps P N R E T0 S (.MapType A B) (encTy N (.MapType A B)) (.map kk kv) (n + 1) := by
   have hO := hB.sound
@@ -288,7 +289,7 @@ theorem map_fwdBelow (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2) {A B : Ty
   obtain ⟨b', eb, ht⟩ := tyEnc_right (N := N) b (by rw [hb, he]; exact hn)
   obtain ⟨c', ec, ht'⟩ := tyEnc_right (N := N) c (by rw [hc, he']; exact hn')
   have q' : equiv_value (.MapV b c xs d) (.MapV b c ws d1) = true := Inox.Equivalent.ev_map q q1
-  have r := rel_map hr r1 ht ht'
+  have r := rel_map hr r1 ht ht' (by rw [hb, he]; exact hkk)
   refine ⟨_, _, q', map_rel_typed hB r (by rw [← has_type_ev hT q']; exact hv) ?_, r⟩
   rintro _ _ _ _ _ _ _ _ e1 e2
   cases e2

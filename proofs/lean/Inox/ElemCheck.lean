@@ -57,7 +57,8 @@ def elemOfCheck (N : Inox.Bags.Names) (S : CSig) (T0 : Nat → Ty)
       | .SetType A => foCheck S k && elemOfCheck N S T0 F n A k
       | _ => false
     | .map k k' => match T with
-      | .MapType A B => foCheck S k && elemOfCheck N S T0 F n A k && elemOfCheck N S T0 F n B k'
+      | .MapType A B => foCheck S k && elemOfCheck N S T0 F n A k && elemOfCheck N S T0 F n B k' &&
+          keyTyOk k A
       | _ => false
     | .tuple [] => match T with
       | .TupleType [] => true
@@ -238,7 +239,7 @@ theorem elemOfCheck_sound {N : Inox.Bags.Names} {S : CSig} {T0 : Nat → Ty}
       · cases h
     · split at h
       · simp only [Bool.and_eq_true] at h
-        exact .map (elemOfCheck_sound n h.1.2) (elemOfCheck_sound n h.2) (foCheck_sound h.1.1)
+        exact .map (elemOfCheck_sound n h.1.1.2) (elemOfCheck_sound n h.1.2) (foCheck_sound h.1.1.1) h.2
       · cases h
     · split at h
       · exact .tupleNil
