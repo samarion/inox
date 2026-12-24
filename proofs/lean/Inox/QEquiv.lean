@@ -354,6 +354,33 @@ theorem map_keys_ev : ∀ {xs ys : List MapEntry}, EM xs ys → EVs (map_keys xs
     simp only [map_keys, values_cons, Bool.and_eq_true]
     exact ⟨h.1.1, map_keys_ev h.2⟩
 
+theorem entry_count_ev : ∀ {xs ys : List MapEntry}, EM xs ys → entry_count xs = entry_count ys
+  | [], [], _ => rfl
+  | [], _ :: _, h => by change equiv_map _ _ = true at h; simp at h
+  | .MapEntry _ _ :: _, [], h => by change equiv_map _ _ = true at h; simp at h
+  | .MapEntry k v :: xs, .MapEntry l w :: ys, h => by
+    change equiv_map _ _ = true at h
+    simp only [map_cons, Bool.and_eq_true] at h
+    simp only [entry_count, entry_count_ev h.2]
+
+theorem new_keys_ev (hR : O.Respects) {P : Program} {n : Int} {ks ks' : List Value}
+    (hk : EVs ks ks') : ∀ {ys ys' : List MapEntry}, EM ys ys' →
+    new_keys O P n ks ys = new_keys O P n ks' ys'
+  | [], [], _ => rfl
+  | [], _ :: _, h => by change equiv_map _ _ = true at h; simp at h
+  | .MapEntry _ _ :: _, [], h => by change equiv_map _ _ = true at h; simp at h
+  | .MapEntry k v :: ys, .MapEntry l w :: ys', h => by
+    change equiv_map _ _ = true at h
+    simp only [map_cons, Bool.and_eq_true] at h
+    simp only [new_keys, set_contains_eq hR hk h.1.1, new_keys_ev hR hk h.2]
+
+/-- Whether the keys of two maps cover their type is alike on equivalent maps, whose types of
+keys are the same without their refinements. -/
+theorem keys_cover_ev (hR : O.Respects) {P : Program} {n : Int} {t t' : Ty}
+    (ht : erase t = erase t') {xs xs' ys ys' : List MapEntry} (hx : EM xs xs') (hy : EM ys ys') :
+    keys_cover O P n t xs ys = keys_cover O P n t' xs' ys' := by
+  simp only [keys_cover, ht, new_keys_ev hR (map_keys_ev hx) hy, entry_count_ev hx]
+
 /-- Empty environments give no variable a value. -/
 theorem rel_nil_any (rho ps : List IdPair) : Rel rho ps [] [] := by
   intro x y qs _ _
@@ -1732,7 +1759,7 @@ theorem same_upto_ev (hO : O.SoundRest) {P : Program} (n : Int) {a a' b b' : Val
         rw [same_counts_eq hs hzs [] [] xs ys (by simp [EB]) hxs (by size_omega),
           same_counts_eq hs hxs [] [] zs zs' (by simp [EB]) hzs (by size_omega)]
     all_goals (intros; rfl)
-  case map k t k2 t2 xs ys d e _ _ hxs hd =>
+  case map k t k2 t2 xs ys d e hkk _ hxs hd =>
     revert hs
     apply eqv_elim _ _ hb
     case scalar => intros; next v hsc _ => cases v <;> (simp [scalar] at hsc) <;> rfl
@@ -1742,6 +1769,11 @@ theorem same_upto_ev (hO : O.SoundRest) {P : Program} (n : Int) {a a' b b' : Val
         rw [hs d e d2 e2 (by size_omega) hd hd2,
           same_entries_of_eq hs hd2 hzs [] [] xs ys (by simp [EM]) hxs (by size_omega),
           same_entries_of_eq hs hd hxs [] [] zs zs' (by simp [EM]) hzs (by size_omega)]
+        classical
+        have hX : (∃ fuel, decide (keys_cover O P fuel k xs zs = .Ok true) = true) ↔
+            (∃ fuel, decide (keys_cover O P fuel k2 ys zs' = .Ok true) = true) :=
+          exists_congr fun fuel => by rw [keys_cover_ev hR hkk hxs hzs]
+        rw [decide_eq_decide.mpr hX]
     all_goals (intros; rfl)
   case prop t ta vars u tb vars2 pairs hp hc =>
     have hpa := ev_prop hp hc

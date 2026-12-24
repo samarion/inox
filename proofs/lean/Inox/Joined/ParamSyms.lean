@@ -9,6 +9,7 @@ public import Inox.Joined.Foralls
 public import Inox.Joined.LinkRich
 public import Inox.Joined.ParamGuards
 public import Inox.Joined.ParamTyping
+public import Inox.Joined.UnintInstances
 import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
@@ -151,7 +152,7 @@ the types of the parameters without their contracts, and where they are all `tru
 are of the types of the parameters: also function values, whose contracts the strict meaning of the
 symbols decides (`Link.opn`). -/
 theorem params_of_syms [NotByResults] {O : Oracle} (hO : O.Sound) {R : InputRead}
-    [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program)
+    [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program)
     {cd : Ty → Value → Int} (hC : ClassCodes O R.program cd)
     {L : Link} {G : Graph} {D : List Data} (hD : DataOk D) {Q : List Id}
     (hQ : Q.all (plainData D Q) = true)
@@ -162,7 +163,7 @@ theorem params_of_syms [NotByResults] {O : Oracle} (hO : O.Sound) {R : InputRead
     ∀ {ps : List Param} {vs vs' : List Value} {ts : List (Option Id)},
       L.paramSyms R (param_types ps) = some ts →
       (∀ T ∈ param_types ps, L.decTy R T = true → L.freePar R T = false →
-        collTy R.funs R.ctors R.sorts T = true ∨ ∃ A, parSort D Q L.μ L.τ T = some A) →
+        collTy R.stepGt R.ctors R.sorts T = true ∨ ∃ A, parSort D Q L.μ L.τ T = some A) →
       (∀ T ∈ param_types ps, L.decDeep R T = true → ∀ t A, L.paramSym R T = some (some t) →
         (L.mng R t).ty = some A → L.argN R T = true ∧ qArg Q A = true ∧ FragTy D A ∧
           rk D Dk (argK L.τ (L.ds R) (L.cg R) T) (some (erase T)) A = true) →
@@ -235,9 +236,10 @@ theorem params_of_syms [NotByResults] {O : Oracle} (hO : O.Sound) {R : InputRead
           have hop := hop (by
             obtain ⟨g1, hg1⟩ := Option.isSome_iff_exists.mp hg0
             rw [hfU]; exact isFnTy_of_graph hg1)
+          obtain ⟨gt, hgt, hct⟩ := ctOk_tyGtU (instsOf_ok hO hTW) hct
           exact param_typed_fn hO hTW (opn := !R.extEq) (fun h => by
               intro hx; simp [IsExt, InputRead.program] at hx h; rw [h] at hx; cases hx)
-            hC (lamGt_ok R _) hks (totalFns_program R ▸ hct) hg0 hkT (hfv hfp hat []) hk
+            hC hgt hks (totalFns_program R ▸ hct) hg0 hkT (hfv hfp hat []) hk
             (fun h => by rw [show (L.mngC O cd R t).opn = L.opn R t from rfl, hop] at h; cases h) hbv
         · have hcs := hA T List.mem_cons_self hdt hn
           simp only [Link.decTy, Bool.and_eq_true] at hdt
@@ -248,8 +250,8 @@ theorem params_of_syms [NotByResults] {O : Oracle} (hO : O.Sound) {R : InputRead
           rw [hkd] at hk hbv
           rw [fnCodes_none (fnTyGraph_noFn (argL_isFnTy hdt.1))] at hbv
           have hbv := typingGS_of_typingGB hbv
-          by_cases hcl : collTy R.funs R.ctors R.sorts T = true
-          · exact coll_param_typed hO hTW (dsIn_link L R) (richIn_link L R fun _ h => h)
+          by_cases hcl : collTy R.stepGt R.ctors R.sorts T = true
+          · exact coll_param_typed hO hTW (stepGt_sub hO hTW) (dsIn_link L R) (richIn_link L R fun _ h => h)
               (fun i h => Bool.or_eq_true_iff.mpr (.inl h)) (fun _ h => h) (plainSorts_ok L R) hD hdt.1 hcl hvT hk hbv
           · obtain ⟨B, hB⟩ := hcs.resolve_left hcl
             have hd2 := Bool.and_eq_true_iff.mp ((Bool.or_eq_true _ _ ▸ hdt.2.2).resolve_right hcl)
@@ -267,9 +269,10 @@ theorem params_of_syms [NotByResults] {O : Oracle} (hO : O.Sound) {R : InputRead
           have tv : TCV O R.program (erase T) v := erase_erase T ▸ hv.1.2
           rw [Link.parKind, paramKind_argK (by rw [isFnTy_erase_eq]; exact hfn),
             LK.eqB_eq _ _ hke] at hk
+          obtain ⟨gt, hgt, hdo⟩ := deepOk_tyGtU (instsOf_ok hO hTW) hdo
           exact param_typed_deep hD (foData_of_plain hQ) hO hTW (opn := !R.extEq) (fun h => by
               intro hx; simp [IsExt, InputRead.program] at hx h; rw [h] at hx; cases hx)
-            hC hK (plainSorts_ok L R) (lamGt_ok R _) hDk (totalFns_program R ▸ hdo)
+            hC hK (plainSorts_ok L R) hgt hDk (totalFns_program R ▸ hdo)
             (hasTyFieldsB_ok hTf) hTo (eqCovB_ok hQe) hfn hg hN hnd hqA hFA hrA hty tv
             (has_type_deep hO hTW hP [] _ hdT (erase_erase T) tv) hk hbv
     · cases hs

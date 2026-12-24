@@ -27,17 +27,24 @@ open Inox.Encoded (IsPrim)
 open Inox.Quotient (Ev Veq Shape HasS Laws ctorSort leastX leastX_spec choiceX_least hasX_adt_unique
   hasX_of_hasS_quot Lows LowQ GLaws XEq EqvH HasX BoolRep AgreeX)
 
+/-- The kinds of keys whose type the semantics counts as infinite in every program: the integers,
+the reals and the strings. -/
+def keyKindInf : LK → Bool
+  | .int | .real | .str => true
+  | _ => false
+
 mutual
 /-- The kinds of the representations of quotients, whose equality the lowering keeps: integers,
 Booleans, reals, strings, characters, bit-vectors (signed ones also where they are lowered to their
-unsigned bits), the values of the datatypes of `E`, and tuples, sets and maps of these. -/
+unsigned bits), the wrapped integers of type parameters, the values of the datatypes of `E`, and
+tuples, sets and maps of these. -/
 def repKind (E : Id → Bool) : LK → Bool
-  | .int | .bool | .real | .str | .char => true
+  | .int | .bool | .real | .str | .char | .wrap _ => true
   | .bv _ w | .sbv w => decide (0 < w)
   | .data s => E s
   | .tuple ks => repKinds E ks
   | .mset _ e => repKind E e
-  | .mmap _ _ k w => repKind E k && repKind E w
+  | .mmap A _ k w => repKind E k && repKind E w && (A.any infKey && keyKindInf k)
   | _ => false
 /-- `repKind` of each kind. -/
 def repKinds (E : Id → Bool) : List LK → Bool
@@ -79,6 +86,15 @@ theorem keysIns_all {E : Id → Bool} : ∀ ks : List LK, keysIns E ks = ks.all 
   | [] => rfl
   | k :: ks => by rw [keysIns, keysIns_all ks]; rfl
 
+/-- The keys of a map stored at a type of `infKey` have a type of `infKey`. -/
+theorem infKey_storedAt {A : Option Ty} {A' : Ty} (hA : StoredAt A A') (h : A.any infKey = true) :
+    infKey A' = true := by
+  cases A with
+  | none => simp at h
+  | some T =>
+    simp only [Option.any_some] at h
+    rw [infKey_congr (t' := T) (by rw [hA T rfl, ← hA T rfl, erase_erase])]; exact h
+
 theorem repKinds_all {E : Id → Bool} : ∀ ks : List LK, repKinds E ks = ks.all (repKind E)
   | [] => rfl
   | k :: ks => by rw [repKinds, repKinds_all ks]; rfl
@@ -115,6 +131,7 @@ def kShape (σ : Id → Id) (D : Id → List Ty) : LK → Shape
   | .bv s w => .base (.bv s w)
   | .char => .base .char
   | .sbv w => .base (.bv true w)
+  | .wrap w => .base (.generic w.1)
   | .data s => .adt (σ s) (D s)
   | .tuple ks => .tuple (kShapes σ D ks)
   | .mset _ e => .set (kShape σ D e)
@@ -153,7 +170,7 @@ theorem RepKinds.hasS (hS : RepKinds O Ps T Cd E D σ F Rep) {k : LK} {v : Value
     (hk : repKind E k = true) (h : Has T Cd k v) : HasS O Ps F Rep (kShape σ D k) v := by
   induction h with
   | data hc h hd => exact hS.shape hk (.data hc h hd)
-  | int | bool | real | str | bv | char | sbv => exact .base rfl
+  | int | bool | real | str | bv | char | sbv | wrap => exact .base rfl
   | tupleNil => exact .tuple rfl fun _ h => by cases h
   | tupleCons _ _ ih ihr =>
     simp only [repKind, repKinds, Bool.and_eq_true] at hk
@@ -164,9 +181,10 @@ theorem RepKinds.hasS (hS : RepKinds O Ps T Cd E D σ F Rep) {k : LK} {v : Value
       · exact ih hk.1
       · exact hs p hp
   | mset _ _ _ _ ih => exact .set fun x hx => ih x hx hk
-  | mmap _ _ _ _ _ _ _ ihk ihw ihd =>
+  | mmap _ _ _ hA _ _ _ ihk ihw ihd =>
     simp only [repKind, Bool.and_eq_true] at hk
-    exact .map (fun a b h => ihk a b h hk.1) (fun a b h => ihw a b h hk.2) (ihd hk.2)
+    exact .map (fun a b h => ihk a b h hk.1.1) (fun a b h => ihw a b h hk.1.2) (ihd hk.1.2)
+      (infKey_storedAt hA hk.2.1)
   | _ => simp [repKind] at hk
 
 theorem has_tuple_length : ∀ {vs : List Value} {ks : List LK},
@@ -299,7 +317,7 @@ theorem chosen_ends (hO : O.Sound) (hQ : QuotKinds Ps T E D σ)
           (Inox.Quotient.size_adt (c := c) (tps := tps) hv)
           (Nat.le_trans h4 (Nat.le_of_lt_succ hn))) hks h'
         exact ⟨_, .adt (by rw [h2]; exact hws)⟩
-    | int | bool | real | str | bv | char | sbv => exact ⟨_, .leaf rfl⟩
+    | int | bool | real | str | bv | char | sbv | wrap => exact ⟨_, .leaf rfl⟩
     | tupleNil => exact ⟨_, .tuple .nil⟩
     | @tupleCons _ _ v vs =>
       rw [repKind_tuple] at hk
@@ -332,14 +350,14 @@ theorem chosen_ends (hO : O.Sound) (hQ : QuotKinds Ps T E D σ)
           obtain ⟨a, b⟩ := e
           have hm := hv _ (.head _)
           obtain ⟨a', ha⟩ := ih (k := k') (Nat.lt_of_lt_of_le (Inox.Quotient.size_map_key hm)
-            (Nat.le_of_lt_succ hn)) hk.1 (hk' a b hm)
+            (Nat.le_of_lt_succ hn)) hk.1.1 (hk' a b hm)
           obtain ⟨b', hb⟩ := ih (k := w') (Nat.lt_of_lt_of_le (Inox.Quotient.size_map_val hm)
-            (Nat.le_of_lt_succ hn)) hk.2 (hw' a b hm)
+            (Nat.le_of_lt_succ hn)) hk.1.2 (hw' a b hm)
           obtain ⟨zs, hzs⟩ := ihv fun x hx => hv x (.tail _ hx)
           exact ⟨_, .cons ha hb hzs⟩
       obtain ⟨zs, hzs⟩ := hex fun _ h => h
       obtain ⟨e, he⟩ := ih (k := w') (Nat.lt_of_lt_of_le Inox.Quotient.size_map_default
-        (Nat.le_of_lt_succ hn)) hk.2 hd
+        (Nat.le_of_lt_succ hn)) hk.1.2 hd
       exact ⟨_, .map hzs he⟩
     | _ => simp [repKind] at hk
 
@@ -381,7 +399,7 @@ theorem lows_of_repV (hO : O.Sound) (hQ : QuotKinds Ps T E D σ)
   | _, _, _, .leaf hl, hk, h => by
     cases h with
     | data | tupleNil | tupleCons | mset | mmap => simp [isLeaf] at hl
-    | int | bool | real | str | bv | char | sbv => exact .base rfl
+    | int | bool | real | str | bv | char | sbv | wrap => exact .base rfl
     | _ => simp [repKind] at hk
   | _, _, _, .tuple (vs := vs) hs, hk, h => by
     have hT : ∃ ks, repKind E (.tuple ks) = true ∧ Has T Cd (.tuple ks) (.TupleV vs) := by
@@ -403,8 +421,8 @@ theorem lows_of_repV (hO : O.Sound) (hQ : QuotKinds Ps T E D σ)
     cases h with
     | mmap hh hw hdh hA hB hn =>
       simp only [repKind, Bool.and_eq_true] at hk
-      obtain ⟨ps, rfl, rfl, h3, h4⟩ := lows_of_repVE hO hQ hS hL hs hk.1 hk.2 hh hw
-      exact .map h3 h4 (lows_of_repV hO hQ hS hL hd hk.2 hdh)
+      obtain ⟨ps, rfl, rfl, h3, h4⟩ := lows_of_repVE hO hQ hS hL hs hk.1.1 hk.1.2 hh hw
+      exact .map h3 h4 (lows_of_repV hO hQ hS hL hd hk.1.2 hdh) (infKey_storedAt hA hk.2.1)
     | _ => simp [repKind] at hk
   | _, _, _, .adt (c := c) (tps := tps) hs, hk, h => by
     have hH := h

@@ -62,7 +62,7 @@ theorem Encodes.to_false {cl : Bool} {Γ : Id → Option Kind} {e e' : Expr} {k 
       (fun g hg => invCall_mono (‹∀ g0, S.invs _ = some g0 → InvCall _ _ _ _ g0 _ _› g hg) (fun h => by cases h))
   case lambda =>
     exact Encodes.lambda ‹_› (fun h => ‹_ ∨ _ → _› (h.imp id (fun h => by cases h))) _ ‹_› ‹_› ‹_›
-      ‹_› ‹_› ‹_› ‹_› ‹_›
+      ‹_› ‹_› ‹_› ‹_› ‹_› ‹_›
   case forall_ =>
     exact Encodes.forall_ ‹_› (fun h => ‹_ ∨ S.skips = true → _› (h.imp (fun h => by cases h) id))
       (fun h => ‹_ ∨ _ → _› (h.imp id (fun h => by cases h))) ‹_› ‹_› ‹_›
@@ -113,6 +113,7 @@ theorem Encodes.to_false {cl : Bool} {Γ : Id → Option Kind} {e e' : Expr} {k 
     | (apply Encodes.callAt <;> cl_close)
     | (apply Encodes.mapMerge <;> cl_close)
     | (apply Encodes.mapMergeOp <;> cl_close)
+    | (apply Encodes.drop <;> cl_close)
     | (apply Encodes.app <;> cl_close)
     | (apply Encodes.forallUnused <;> cl_close)
     | (apply Encodes.propNot <;> cl_close)
@@ -192,9 +193,9 @@ theorem Encodes.unflat {cl : Bool} {Γ : Id → Option Kind} {e e' : Expr} {k : 
     exact Encodes.adtApp _ _ ‹_› ‹_› ‹_› ‹_›
       (fun g hg => invCall_unflat (‹∀ g0, S.invs _ = some g0 → InvCall _ _ _ _ g0 _ _› g hg))
   case lambda =>
-    rename_i hub hcb _ _ _ _ _ _ _ hΓ hfree hfree' hp hb hps hnb hty _
+    rename_i hub hcb _ _ _ _ _ _ _ hΓ hfree hfree' hp hb hps hnb hty hlt _
     exact Encodes.lambda (fun h => hub (h.imp id (fun h => by cases h))) hcb _ hΓ hfree hfree'
-      hp hb hps hnb hty
+      hp hb hps hnb hty hlt
   case forall_ =>
     rename_i hub hcb _ _ _ _ _ _ _ h2 hk hkb hb _
     exact Encodes.forall_ (fun h => by cases h) hcb (fun h => h2 (h.imp (fun h => by cases h) id)) hk hkb hb
@@ -248,6 +249,7 @@ theorem Encodes.unflat {cl : Bool} {Γ : Id → Option Kind} {e e' : Expr} {k : 
     | (apply Encodes.callAt <;> u_close)
     | (apply Encodes.mapMerge <;> u_close)
     | (apply Encodes.mapMergeOp <;> u_close)
+    | (apply Encodes.drop <;> u_close)
     | (apply Encodes.app <;> u_close)
     | (apply Encodes.propNot <;> u_close)
     | (apply Encodes.propImplies <;> u_close)

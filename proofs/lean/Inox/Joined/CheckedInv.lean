@@ -112,9 +112,10 @@ theorem checked_admitted {T : Ty} {v : Value} (h : TCVA (.checked O P) P T v) : 
 theorem checkedL_admitted {Ts : List Ty} {vs : List Value} (h : TCVLA (.checked O P) P Ts vs) :
     TCVL O P Ts vs := tcvla_mono (fun _ _ h => h.1) h
 
-/-- The semantics doesn't admit every value: it admits closures only. -/
+/-- The semantics doesn't admit every value: bags have positive counts. -/
 theorem admitted_not_all : ¬∀ T v, Ask.admitted O P T v := fun h => by
-  simpa [Ask.admitted, Inox.Semantics.admitted] using h (.FunctionType [] .UnitType) (.IntV 0)
+  have := (h (.BagType .IntegerType) (.BagV .IntegerType [.BagEntry (.IntV 0) 0])).2.1 _ _ (.head _)
+  omega
 
 /-- The closures that evaluation makes are as `Ask.checked` asks where they are admitted. -/
 theorem lamsOk_checked {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)} {e : Expr}
@@ -122,7 +123,8 @@ theorem lamsOk_checked {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ :
   fun Δ ps b hm U hb tys vs hag hTI hbd hv =>
     let ⟨hd, hA⟩ := h Δ ps b hm U hb tys vs hag hTI hbd fun x T a hx ha =>
       checked_admitted (hv x T a hx ha)
-    ⟨.inr (hd.resolve_left admitted_not_all), hA, fun _ _ e => by cases e⟩
+    ⟨.inr (hd.resolve_left admitted_not_all),
+      hA.imp (⟨·, fun _ _ e => by cases e⟩) (⟨·, fun _ _ e => by cases e⟩)⟩
 
 /-- `lamsOk_checked`, at a root. -/
 theorem lamsAt_checked {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ0 Γ : List (Id × Ty)}
@@ -131,11 +133,12 @@ theorem lamsAt_checked {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ0 
   fun Δ ps b hm U hb hag vs hbd hv hR =>
     let ⟨hd, hA⟩ := h Δ ps b hm U hb hag vs hbd (fun x T a hx ha =>
       checked_admitted (hv x T a hx ha)) hR
-    ⟨.inr (hd.resolve_left admitted_not_all), hA, fun _ _ e => by cases e⟩
+    ⟨.inr (hd.resolve_left admitted_not_all),
+      hA.imp (⟨·, fun _ _ e => by cases e⟩) (⟨·, fun _ _ e => by cases e⟩)⟩
 
 instance [EvalAdmits (.admitted O P) P] : EvalAdmits (.checked O P) P where
   apply hGT hb hbd hv hag hA := lamsAt_checked (EvalAdmits.apply hGT hb hbd
-    (fun x T a hx ha => checked_admitted (hv x T a hx ha)) hag hA.1)
+    (fun x T a hx ha => checked_admitted (hv x T a hx ha)) hag (hA.imp And.left And.left))
   call hGT q hq g hg _ _ _ _ _ _ hf := lamsOk_checked (EvalAdmits.call hGT q hq g hg _ _ _ _ _ _ hf)
   interp hGT q hq f hf _ _ _ _ _ _ hl :=
     lamsOk_checked (EvalAdmits.interp hGT q hq f hf _ _ _ _ _ _ hl)
@@ -502,8 +505,9 @@ theorem typed_of_checked [EvalAdmits (.admitted O P) P] (hT : O.Answered) {F : I
   refine typed_of_ranked (A := .checked O P) (ok := fun n T => ok n T ∧ erase T = T) hO hT
     (fun qa hq => collsOk_checked hO hF hB hq)
     ⟨fun n => ⟨fun hk T hm => ?_, fun hk => ?_, fun hk => ?_, fun hk => ?_, fun hk hF T hm => ?_⟩,
-      fun hk => ?_⟩ (fun Ts U f h => tcva_ask (checked_admitted h)) (fun n T v hk h ha hN => ?_)
-    (fun n Ts U hk qa hq vs hv => ?_) (fun n Ts U f hk h => hfn n Ts U f hk.1 h) n ⟨hk, hE⟩ h hE
+      fun hk => ?_⟩ descends_true (fun Ts U f h _ => admitted_of_tcv_checked hAC (checked_admitted h))
+    (fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ => trivial) (fun n T v hk h _ ha hN => ?_)
+    (fun n Ts U hk qa hq vs hv => ?_) (fun n Ts U f hk h => hfn n Ts U f hk.1 h) n ⟨hk, hE⟩ h trivial hE
   · have := hk.2
     simp only [erase, Ty.TupleType.injEq] at this
     exact ⟨(hR.parts n).tuple hk.1 T hm, erase_mem this hm⟩

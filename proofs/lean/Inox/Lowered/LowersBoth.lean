@@ -1323,7 +1323,7 @@ theorem lowers_bothN [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
     (hBase : S.urefs ≠ [] → BaseSound Gs G O Ps P C Cd S CT)
     (hAle : A.Le (asmC Gs O Ps)) (hAl : Inox.FLocal.ALocal A)
     (hA : ∀ {Θ : List (Id × Ty)} {Γ : Id → Option (Expr × LK)} {ps ps' : List Param}
-      {ks : List LK} {b b' : Expr}, PrimPs Θ ps ps' ks →
+      {ks : List LK} {b b' : Expr}, S.loose = false → PrimPs Θ ps ps' ks →
       Lowers (S.at Θ) (forallsCtx Γ (param_ids ps) (param_ids ps') ks) b b'
         (propK b) →
       ∀ (B : Int) (env env' : Env), EnvOk G O P S.cmap C S.kinds Cd B Γ env env' CT →
@@ -4108,7 +4108,7 @@ theorem lowers_bothN [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
     replace iha := iha.1
     intro Bf env env' hΓ hTy fuel hfn v hv
     exact iha Bf env env' hΓ hTy fuel hfn v (Inox.FMono.feval_propAssume_body hv)
-  | @forallQ Θ Γ ps ps' ks b b' hT hb ihb =>
+  | @forallQ Θ Γ ps ps' ks b b' hl hT hb ihb =>
     refine ⟨?_, fun _ => ?_⟩
     · intro Bf env env' hΓ hTy fuel hfn v hv
       simp only [fevalA] at hv
@@ -4121,7 +4121,7 @@ theorem lowers_bothN [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
       | some c =>
         rw [hq] at hr
         cases hr
-        have := hA hT hb Bf env env' hΓ hTy r hq
+        have := hA hl hT hb Bf env env' hΓ hTy r hq
         exact ⟨Bf, fun _ => by omega, fun f _ => by rw [ftruthA, this]⟩
   | @propNot Θ Γ a a' _ iha =>
     refine ⟨?_, fun _ => ?_⟩
@@ -6025,7 +6025,7 @@ theorem lowers_both [G.Reads] [S.Selects Gs] [G.Unfolds] [S.Applies Gs] {A : Asm
     (hBase : S.urefs ≠ [] → BaseSound Gs G O Ps P C Cd S CT)
     (hAle : A.Le (asmC Gs O Ps)) (hAl : Inox.FLocal.ALocal A)
     (hA : ∀ {Θ : List (Id × Ty)} {Γ : Id → Option (Expr × LK)} {ps ps' : List Param}
-      {ks : List LK} {b b' : Expr}, PrimPs Θ ps ps' ks →
+      {ks : List LK} {b b' : Expr}, S.loose = false → PrimPs Θ ps ps' ks →
       Lowers (S.at Θ) (forallsCtx Γ (param_ids ps) (param_ids ps') ks) b b'
         (propK b) →
       ∀ (B : Int) (env env' : Env), EnvOk G O P S.cmap C S.kinds Cd B Γ env env' CT →

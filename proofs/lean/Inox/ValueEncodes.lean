@@ -393,7 +393,7 @@ structure QHooks (O : Oracle) (P : Program) (N : Names) (R : Nat → Value → V
     ((pure_expr ss b = true ∧ tys = [] ∧ declared_params ss c = true ∧ gapFree N K (.Lambda ps b) = true ∧
         bagsOk K (Pin fs cs ss is' eqv ft) gt (env_subst O tys) c (.Lambda ps b) = true ∧
         ps' = encParams N ps ∧ tys' = encTBs N tys ∧
-        b' = enc N K (Pin fs cs ss is' eqv ft) gt (env_subst O tys) (bodyCtx (env_subst O tys) c ps) b) ∨
+        b' = encLamBody N K (Pin fs cs ss is' eqv ft) gt (env_subst O tys) (bodyCtx (env_subst O tys) c ps) b) ∨
       (declared_params ss (env_subst O tys) = true ∧
         ∃ ctx, mem_lambda ps b ctx L = true ∧ declared_params ss ctx = true ∧
           c = entryCtx O tys ctx ∧ QL ps b ctx tys ps' b' tys')) →

@@ -26,7 +26,7 @@ def checkForallG (S : LSig) (lc : List Param → Expr → Option Id) (tys0 : Lis
     (ge fe : Ty → Option (Ty × LK)) (γ : List (Id × Id)) (Δ : Id → Option Ty) (ps : List Param)
     (b : Expr) (xs : List Id) : WTM (List Param × List LK × List (Option Id)) := do
   let e := Expr.Forall ps b
-  req S.baseTy .quantifier e
+  req (S.baseTy && !S.loose) .quantifier e
   let (ps', ks, gs) ← orFail (guardedParams S M tys ge fe γ ps xs) .quantifier e
   req (decide (param_ids ps').Nodup) .quantifier e
   req (decide ((param_ids ps').length = ps.length)) .quantifier e
@@ -47,7 +47,8 @@ theorem checkForallG_accepts {S : LSig} {lc : List Param → Expr → Option Id}
   simp only [checkForallG, bind_ok, orFail_ok, pure, Except.pure, Except.ok.injEq] at h
   obtain ⟨_, h1, ⟨ps1, ks1, gs1⟩, h2, _, h3, _, h4, _, h5, _, h6, h7⟩ := h
   cases h7
-  exact lowerForallG_accepts (req_ok.mp h1) h2 (of_decide_eq_true (req_ok.mp h3))
+  obtain ⟨h1, hSL⟩ := Bool.and_eq_true_iff.mp (req_ok.mp h1)
+  exact lowerForallG_accepts h1 ((Bool.not_eq_true' _).mp hSL) h2 (of_decide_eq_true (req_ok.mp h3))
     (of_decide_eq_true (req_ok.mp h4)) (paramKindsB_spec (req_ok.mp h5)) (checkWT_sound hInv h6)
 
 end Inox.Joined

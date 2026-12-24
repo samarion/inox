@@ -196,6 +196,47 @@ theorem n_same_entries (hO : O.SoundRest) {ks0 xs ys : List MapEntry} {d e : Val
       cases h
     rw [n_same_entries hO hx hy hv (fun k' w' h' => hk k' w' (List.mem_cons_of_mem _ h')) t ho]
 
+theorem n_new_keys (hO : O.SoundRest) {ks : List Value} : ∀ {ys : List MapEntry},
+    (∀ y w, MapEntry.MapEntry y w ∈ ys → ∀ x ∈ ks, VeNorm f O P n x y) →
+    Keeps (new_keys O P n ks ys) (new_keys O (normP f P) n (normVs f ks) (normMap f ys))
+  | [], _ => by intro r h; simp only [new_keys, normMap] at h ⊢; exact h
+  | .MapEntry y w :: rest, h0 => by
+    intro r h
+    simp only [new_keys, normMap] at h ⊢
+    rcases h1 : O.set_contains P n ks y with s | _ | _ <;> simp only [h1] at h <;> try cases h
+    rw [n_set_contains hO (fun x hx => h0 y w List.mem_cons_self x hx) s h1]
+    rcases h2 : new_keys O P n ks rest with m | _ | _ <;> simp only [h2] at h <;> try cases h
+    rw [n_new_keys hO (fun a b ha => h0 a b (List.mem_cons_of_mem _ ha)) m h2]
+    exact h
+
+theorem map_keys_normMap : ∀ xs : List MapEntry, map_keys (normMap f xs) = normVs f (map_keys xs)
+  | [] => rfl
+  | .MapEntry _ _ :: rest => by simp only [normMap, map_keys, normVs, map_keys_normMap rest]
+
+theorem entry_count_normMap : ∀ xs : List MapEntry, entry_count (normMap f xs) = entry_count xs
+  | [] => rfl
+  | .MapEntry _ _ :: rest => by simp only [normMap, entry_count, entry_count_normMap rest]
+
+/-- Whether the keys of two maps cover their type is kept by the rewriting. -/
+theorem n_keys_cover (hO : O.SoundRest) {t : Ty} {xs ys : List MapEntry}
+    (h0 : ∀ y w, MapEntry.MapEntry y w ∈ ys → ∀ x v, MapEntry.MapEntry x v ∈ xs →
+      VeNorm f O P n x y) :
+    Keeps (keys_cover O P n t xs ys) (keys_cover O (normP f P) n t (normMap f xs) (normMap f ys)) := by
+  intro r h
+  cases P with
+  | Program fs cs ss is eq ft =>
+  simp only [keys_cover, normP] at h ⊢
+  split at h
+  · simp_all
+  · rcases h1 : new_keys O (.Program fs cs ss is eq ft) n (map_keys xs) ys with m | _ | _ <;>
+      simp only [h1] at h <;> try cases h
+    have := n_new_keys (f := f) hO (fun y w hy x hx => by
+      obtain ⟨v, hv⟩ := mem_map_keys hx
+      exact h0 y w hy x v hv) m h1
+    simp only [normP] at this
+    rw [map_keys_normMap, this, entry_count_normMap]
+    exact h
+
 /-- The equality of values answers the same up to the rewriting, where the calls of the
 equalities of sorts do. -/
 theorem n_value_eq (hO : O.SoundRest) (hcall : EqCallsNorm f O P n) :
@@ -304,7 +345,26 @@ theorem n_value_eq (hO : O.SoundRest) (hcall : EqCallsNorm f O P n) :
             exact h
         · rename_i hb
           simp only [hb]
-          exact h
+          rcases h2 : keys_cover O P n A xs ys with c | _ | _ <;> simp only [h2] at h <;> try cases h
+          rw [n_keys_cover hO (hk hys hxs) c h2]
+          dsimp only
+          split at h
+          · rename_i hc
+            simp only [hc]
+            rcases h1 : O.same_entries P n xs xs d ys e with t | _ | _ <;> simp only [h1] at h <;>
+              try cases h
+            rw [n_same_entries hO (hk hxs hxs) (hk hxs hys) hv (ks := xs) (fun _ _ h => h) t h1]
+            dsimp only
+            split at h
+            · rename_i ht
+              simp only [ht]
+              exact n_same_entries hO (hk hys hxs) (hk hys hys) hv (ks := ys) (fun _ _ h => h) r h
+            · rename_i ht
+              simp only [ht]
+              exact h
+          · rename_i hc
+            simp only [hc]
+            exact h
       | _ => cases h
     | ADTV c tps xs =>
       cases b with

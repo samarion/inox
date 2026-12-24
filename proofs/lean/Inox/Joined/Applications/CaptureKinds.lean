@@ -1109,10 +1109,12 @@ the input by `L` is right in the graph `G` (`Inox.Lowered.LinkSim`), the variabl
 stand for those of the input have the values that these are lowered to, and the variables of the query that name lambdas of `Link.lc`
 have the codes of closures of these (`Inox.Lowered.LamVar`), and those that name lambdas of
 `Link.lm` the closures that apply such codes, at the values `vs` of the variables of the query. The
-graph answers the calls of these variables with their values (`names`). -/
+graph answers the calls of these variables with their values (`names`). The instances that the steps of
+the simplifications read are among some that Inox accepts (`steps`). -/
 structure LamsLinked (O : Oracle) (R : InputRead) (r : TermSteps) (L0 L : Link) (G : Graph)
     (vs : List Value) : Prop where
   link : ∃ Bs, L = Link.withInBs { L0 with ur := [] } Bs ∨ L = (L0.withRefs R r).withInBs Bs
+  steps : ∀ e, GTSub R.program (R.stepGt e)
   sim : LinkSim noGraph G O (linkProgram R r L0) R.program (L.sig R) (codesT O R.program (linkCd O R.program))
     (CodeTy O R L) (linkCT O (linkCd O R.program) R L)
   apps : ∀ h ks k, (L.sig R).apps h = some (ks, k) →
@@ -1190,7 +1192,7 @@ theorem appsBoth_link {O : Oracle} (hO : O.Sound) {R : InputRead}
     (hdm : dataMapOk R.ctors R.sorts (L.sig R).ctors (dataOf r) L.μ = true)
     (hψ : ∀ p ∈ L.ψ, appCheckL R r L p.1 p.2 = true)
     (hψr : ∀ p ∈ L.ψr, rappCheck R r L p.1 p.2 = true)
-    (hgt : ∀ p ∈ L.gt, gtCheck R r L p = true) (hwa : ∀ p ∈ L.wa, waCheck R r L p = true)
+    (hgt : ∀ p ∈ L.gt, gtCheck R r L p = true) (hwa : ∀ p ∈ L.wa, waCheck R r L p = true) (hnq : L.quots = none)
     (hK : ∀ c tps d tps' c', (L.sig R).ctors c tps = some c' →
       (L.sig R).ctors d tps' = some c' → c = d)
     (hDE : DataFo L.τ (L.ds R) (L.sig R).kinds)
@@ -1198,10 +1200,10 @@ theorem appsBoth_link {O : Oracle} (hO : O.Sound) {R : InputRead}
     AppsBoth (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O R.program (L.sig R).cmap (L.sig R).kinds
       (codesT O R.program cd) (CodeTy O R L) (linkCT O cd R L) h ks k := by
   intro w hw j B hj hb xs xs' hxs hvr
-  obtain ⟨gg, hgg, -, hex⟩ := app_link_ex hO hCC hTW hψ hψr hgt hwa hK hk hw hj hb hxs hvr
+  obtain ⟨gg, hgg, -, hex⟩ := app_link_ex hO hCC hTW hψ hψr hgt hwa hnq hK hk hw hj hb hxs hvr
   refine ⟨gg, hgg, hex.1, fun n v hv => ?_⟩
   obtain ⟨hv1, v', hv', gg', hgg', hq'⟩ :=
-    app_link_sem hO hTW hCC rfl hdm hψ hψr hgt hwa hK hDE h ks k hk w hw j B hj hb xs xs' hxs hvr n v hv
+    app_link_sem hO hTW hCC rfl hdm hψ hψr hgt hwa hnq hK hDE h ks k hk w hw j B hj hb xs xs' hxs hvr n v hv
   rw [hgg] at hgg'
   cases hgg'
   exact ⟨hv1, v', hv', hq'⟩

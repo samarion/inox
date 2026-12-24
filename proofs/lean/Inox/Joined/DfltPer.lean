@@ -157,7 +157,7 @@ theorem lamsOk_dflt [KeepsAdmitted O P] (hO : O.Sound) {Γ : List (Id × Ty)} {e
     intro U hb tys vs _ hT hbd hval
     cases hT.1 rfl
     simp only [pure_expr, Bool.and_eq_true] at hp
-    exact ⟨.inr hd, KeepsAdmitted.checked _ _ (by simp only [erase, erase_erase, erase_all_erase_all])
+    exact ⟨.inr hd, KeepsAdmitted.pure _ _ _ _ hp.2
       (admissible_of_clo KeepsAdmitted.distinct hO.toSoundRest gtOk_nil hb tyAgree_nil hp.2
         (reads_declared_of_declared hp.1) hbd hd hval)⟩
   | kid ha _ ih =>
@@ -225,12 +225,12 @@ theorem per_clo [KeepsAdmitted O P] (hO : O.Sound) {Γ : List (Id × Ty)}
     have he : erase (.FunctionType Ts (erase B)) = .FunctionType Ts (erase B) := by
       simp only [erase, hEs, erase_erase]
     have hA : admitted O P (.FunctionType Ts (erase B)) (.ClosureV (Ts.map (.Param "$x")) b (.Env [] ws)) = true := by
-      have := KeepsAdmitted.checked (O := O) (P := P) _ _ (by simp only [erase, erase_erase, erase_all_erase_all])
+      have := KeepsAdmitted.pure (O := O) (P := P) _ _ _ _ hpe
         (admissible_of_clo KeepsAdmitted.distinct hO.toSoundRest gtOk_nil (σ := []) (ps := Ts.map (.Param "$x"))
           (by rw [hl]; exact hb) tyAgree_nil hpe hrd hB hd hv)
       rwa [hl] at this
     have ht : TCV O P (.FunctionType Ts (erase B)) (.ClosureV (Ts.map (.Param "$x")) b (.Env [] ws)) := by
-      have := TCVA.clo (A := .admitted O P) (P := P) (tys := []) (hA := ⟨by rw [hl]; exact hA⟩) [] gtOk_nil [] Γ
+      have := TCVA.clo (A := .admitted O P) (P := P) (tys := []) (hA := ⟨.inl (by rw [hl]; exact hA)⟩) [] gtOk_nil [] Γ
         (ps := Ts.map (.Param "$x")) (by rw [hl]; exact hb) hB hv tyAgree_nil (.inr hd)
       rwa [hl] at this
     exact ⟨he, by simp only [perTy, hT, hU, Bool.and_self], hA, ht⟩

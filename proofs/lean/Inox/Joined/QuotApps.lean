@@ -35,7 +35,8 @@ The dispatchers then answer with values of their types, and with the same one fo
 are the same SMT value (`graphTy_apps`).
 
 Limit: the arguments and the results are of types whose values the program compares, of the kinds of
-`repKind`, and the results hold no sets nor maps.
+`repKind`, and the results hold no sets nor maps, or are of
+a first-order type (`FoTy`), which has no quotient.
 -/
 
 namespace Inox.Joined
@@ -102,17 +103,17 @@ def FnTyped (O : Oracle) (P : Program) (ts : List Ty) (u : Ty) (w : Value) : Pro
     ∀ n r, fapply noGraph O P n w vs = .Ok r → HasE O P u r
 
 /-- A function value of a function type has results of its type on values of the erased types of the
-arguments, where these are types of data. -/
+arguments, where these are types of data whose collections carry their types (`Stored`). -/
 theorem fnTyped_of_type {O : Oracle} {P P0 : Program} (hO : O.Sound) (hTW : O.TypingWF P)
     (hT : O.TypingWF P0) {W : Id → List Ty → Bool} (hW : Inox.Quotient.DetFields O P W)
     (hI : Inox.Quotient.InvDet O P W) {ts : List Ty} {u : Ty} (hts : Inox.Quotient.detBs W ts = true)
-    (hf : ts.all Inox.Quotient.flatB = true) (hu : Inox.Quotient.simpleT u = true) {w : Value}
+    (hf : ∀ t ∈ ts, ∀ v, HasE O P t v → Inox.Quotient.Stored O P t v) (hu : Inox.Quotient.simpleT u = true) {w : Value}
     (hw : O.has_type P (.Env [] []) w (.FunctionType ts u) = true) : FnTyped O P ts u w := by
   intro vs hl hvs n r hr
   have ha : O.have_types P (.Env [] []) vs ts = true := hT.detC _ _
     (Inox.Quotient.det_types hT hl fun p m => Inox.Quotient.hasE_closed hT hO hW hI (hvs p m)
       (Inox.Quotient.detBs_mem hts _ (List.of_mem_zip (a := p.1) m).2)
-      (.flat (List.all_eq_true.mp hf _ (List.of_mem_zip (a := p.1) m).2)))
+      (hf _ (List.of_mem_zip (a := p.1) m).2 _ (hvs p m)))
   have hA := hTW.toAnswered
   have ht : O.has_type P (.Env [] []) r u = true := by
     have h := Inox.Truth.fapply_sound_guarded hO hTW hr
@@ -168,7 +169,7 @@ theorem cmpT_kindTy (hcmp : ∀ s, E s = true → cmpT EC false (.ADTType (σ s)
   | mmap A B k w =>
     simp only [repKind, Bool.and_eq_true] at hk
     simp only [Inox.Lowered.kindTy, cmpT, Bool.and_eq_true]
-    exact ⟨cmpT_kindTy hcmp k hk.1, cmpT_kindTy hcmp w hk.2⟩
+    exact ⟨⟨cmpT_kindTy hcmp k hk.1.1, cmpT_kindTy hcmp w hk.1.2⟩, infKey_kindTy hk.2.2⟩
   | data s => exact hcmp _ hk
   | tuple ks => exact cmpA_kindTys hcmp ks hk
   | _ => simp [Inox.Lowered.kindTy, cmpT]
@@ -214,24 +215,40 @@ theorem appsAgree_congruent [ByResults] (off : ¬ByResults.on) [KeepsAdmitted O 
     (hrep : C.rep = chosenRep O Ps (fieldShapes Ps) (TypedRep (CmpArgs EC) O Ps))
     (hR : Inox.Lowered.RepsOk O Ps P S.kinds Cd C.rep)
     (hq : KeepsEq O Ps P S.kinds Cd S.cmap C CT E' E'')
-    (hk : ∀ g ks k, S.apps g = some (ks, k) → ks.all (repKind Eb) = true ∧ repKind Eb k = true)
-    (hm : ∀ g ks k, S.apps g = some (ks, k) → ks.all (keysIn E') = true ∧ keysIn E' k = true)
-    (hkt : ∀ g ks k, S.apps g = some (ks, k) → ks.all (setTags σ D) = true ∧ setTags σ D k = true)
-    (hPl : ∀ g ks k, S.apps g = some (ks, k) → ∀ v, HasE O Ps (Inox.Lowered.kindTy σ D k) v → Plain v)
+    {Dead : Id → Prop} (hDead : ∀ g j w, Dead g → ¬ TakesCode CT C Cd g j w)
+    (hk : ∀ g ks k, S.apps g = some (ks, k) → ¬ Dead g → ks.all (repKind Eb) = true ∧ repKind Eb k = true)
+    (hm : ∀ g ks k, S.apps g = some (ks, k) → ¬ Dead g → ks.all (keysIn E') = true ∧ keysIn E' k = true)
+    (hkt : ∀ g ks k, S.apps g = some (ks, k) → ¬ Dead g → ks.all (setTags σ D) = true ∧ setTags σ D k = true)
     {N : Ty → Prop} (hN : FlatTys Ps N)
-    (hNk : ∀ g ks k, S.apps g = some (ks, k) → ∀ i ∈ ks, N (Inox.Lowered.kindTy σ D i))
+    (hPl : ∀ g ks k, S.apps g = some (ks, k) → (∀ v, HasE O Ps (Inox.Lowered.kindTy σ D k) v → Plain v) ∨
+      FoTy Ps (Inox.Lowered.kindTy σ D k) ∧ N (Inox.Lowered.kindTy σ D k))
+    (hNk : ∀ g ks k, S.apps g = some (ks, k) → ¬ Dead g → ∀ i ∈ ks, N (Inox.Lowered.kindTy σ D i))
     (hCC : ClassCodes O Ps cd) {T : Id → Ty}
     (hw : ∀ g ks k, S.apps g = some (ks, k) → ∀ j w, TakesCode CT C Cd g j w →
       FnAt O Ps (TypedRep (CmpArgs EC) O Ps) cd F (T g) (ks.map (Inox.Lowered.kindTy σ D))
         (Inox.Lowered.kindTy σ D k) j w) :
     AppsAgree (classGraph O Ps ch A F) O Ps S C Cd CT M := by
-  refine appsAgree_of_equal hO hQ hS hL hB hT hK hI hM hH hrep hR hq hk hm
-    fun {g ks k} hg {j w w'} hj hj' {vs us} hvs hus hv {n r} hr => ?_
-  obtain ⟨k1b, k2b⟩ := hk g ks k hg
+  classical
+  -- the dispatchers that take no codes agree trivially: the others are those of a signature without them
+  intro g0 ks0 k0 hg0 j0 w0 w0' hw0
+  by_cases hd0 : Dead g0
+  · exact (hDead g0 j0 w0 hd0 hw0).elim
+  let S' : LSig := { S with apps := fun g => if Dead g then none else S.apps g }
+  have hS' : ∀ {g ks k}, S'.apps g = some (ks, k) → S.apps g = some (ks, k) ∧ ¬ Dead g := fun {g ks k} h => by
+    by_cases hd : Dead g
+    · simp [S', hd] at h
+    · simp only [S', hd, ite_false] at h
+      exact ⟨h, hd⟩
+  have hg0' : S'.apps g0 = some (ks0, k0) := by simp only [S', hd0, ite_false]; exact hg0
+  refine appsAgree_of_equal (S := S') hO hQ hS hL hB hT hK hI hM (fun g ks k hg => hH g ks k (hS' hg).1) hrep hR hq
+    (fun g ks k hg => hk g ks k (hS' hg).1 (hS' hg).2) (fun g ks k hg => hm g ks k (hS' hg).1 (hS' hg).2)
+    (fun {g ks k} hg {j w w'} hj hj' {vs us} hvs hus hv {n r} hr => ?_) hg0' hw0
+  obtain ⟨hg, hdg⟩ := hS' hg
+  obtain ⟨k1b, k2b⟩ := hk g ks k hg hdg
   have k1 : ks.all (repKind E) = true :=
     List.all_eq_true.mpr fun i hi => repKind_le hB.sub (List.all_eq_true.mp k1b i hi)
   have k2 := repKind_le hB.sub k2b
-  obtain ⟨g1, g2⟩ := hkt g ks k hg
+  obtain ⟨g1, g2⟩ := hkt g ks k hg hdg
   have hf := hw g ks k hg j w hj
   have hf' := hw g ks k hg j w' hj'
   have hzip : ∀ {xs : List Value}, Has S.kinds Cd (.tuple ks) (.TupleV xs) →
@@ -274,15 +291,30 @@ theorem appsAgree_congruent [ByResults] (off : ¬ByResults.on) [KeepsAdmitted O 
   have hs : SelfTs O Ps (ks.map (Inox.Lowered.kindTy σ D)) us := by
     have : TCVL O Ps (ks.map (Inox.Lowered.kindTy σ D)) us := tcvl_of_zip l2 fun p hp => by
       obtain ⟨i, hi, e⟩ := List.mem_map.mp (List.of_mem_zip (a := p.1) hp).2
-      exact tcv_of_hasE hO hN (z2 p hp) (e ▸ hNk g ks k hg i hi)
+      exact tcv_of_hasE hO hN (z2 p hp) (e ▸ hNk g ks k hg hdg i hi)
     exact ⟨this, fun on => absurd on off⟩
   have hc := hf.code.csame hCC hf'.code
   rw [hf.ty] at hc
   obtain ⟨m3, u1, h3, h4⟩ := (csame_apply_fun hO hTW hs hc).1 m2 u0
     (Inox.Truth.fapply_sound_guarded hO hTW h1)
   cases Inox.Bridge.apply_ok_unique hO h3 (Inox.Truth.fapply_sound_guarded hO hTW hu)
-  cases csame_plain h4 (.inr (hPl g ks k hg u tu0))
-  exact ⟨tu, h2.2.2⟩
+  refine ⟨tu, ?_⟩
+  rcases hPl g ks k hg with hp | hfo
+  · cases csame_plain h4 (.inr (hp u tu0))
+    exact h2.2.2
+  · -- results of a first-order type of one class have one normal form, as the equal ones have
+    have vr := tcv_valTy (tcv_of_hasE hO hN tr hfo.2)
+    have vu1 := tcv_valTy (csame_val h4).1.1
+    have vu := tcv_valTy (tcv_of_hasE hO hN tu0 hfo.2)
+    obtain ⟨m4, h5⟩ := h2.2.2
+    have h5 : O.value_eq Ps m4 r u0 = .Ok true := h5 m4 (Int.le_refl _)
+    rw [value_eq_canonD hO.toSoundRest hfo.1 vr vu1] at h5
+    have e : canonD r = canonD u := by
+      simpa only [Result.Ok.injEq, decide_eq_true_eq, csame_fo hfo.1 h4] using h5
+    exact ⟨0, fun m _ => by
+      show O.value_eq Ps m r u = _
+      rw [value_eq_canonD hO.toSoundRest hfo.1 vr vu, e]
+      simp⟩
 
 /-- A graph that answers the dispatchers with the results of the applications (`appBy`) answers them as
 the input and the semantics apply the function values, where the applications of one code agree and
@@ -344,6 +376,14 @@ theorem ClassHyps.vks_move (H : ClassHyps O Ps P Cd K C CT E E' E'' T σ nm F Re
       exact ⟨(H.veq_low hm.1 hk.1 a c hx.1).1
           (Inox.Quotient.veq_trans H.sound H.laws.bool (hs a) (hs b) (hs c) h1 h2),
         H.vks_move hm.2 hk.2 as bs cs hx.2 hy.2 ts1 ts2 (fun U h => hU U (.tail _ h)) he.2 hz.2⟩
+
+/-- A dispatcher that takes no codes answers nothing, so with values of its type. -/
+theorem graphTy_dead {G : Graph} {g : Sig} {ks : List LK} {k : LK} {N : LK → Value → Prop}
+    (hd : ∀ j w, ¬ TakesCode CT C Cd g.name j w)
+    (hG : G g.name = some (appBy Gs O Ps L C Cd CT N g.name ks k)) : GraphTy G D g := by
+  refine ⟨_, hG, fun vs v _ h => ?_⟩
+  obtain ⟨-, j, -, -, -, ⟨w, -, -, hw, -⟩, -⟩ := appBy_some h
+  exact (hd j w hw).elim
 
 /-- A dispatcher of arguments of types without function values answers with values of its type, and with
 the same one for arguments that are the same SMT value. -/

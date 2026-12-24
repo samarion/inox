@@ -14,7 +14,7 @@ import all Inox.Semantics
 The program has the unordered pairs of integers, a quotient of ordered pairs, with two members: the
 sum of a pair, and a choice of one of two values of any type by whether the pair holds the same
 integer twice. A function outside the quotient calls the sum, and the constraints call these
-functions on a variable, on a pair that is built and on a key of a map. All that
+functions on a variable and on a pair that is built, and read a map at the sum of a pair. All that
 `quotientAssumption_of` asks holds of it (`assumption`), so what it asks doesn't conflict: the
 laws of the members, the check of the bodies and the constraints, and the discipline of the
 function values. The oracle admits no other closures than those of literals in this program.
@@ -55,19 +55,20 @@ def prog : Program := .Program
     .Constructor "pair" "R" [.Param "a" .IntegerType, .Param "b" .IntegerType]]
   [.Sort "Q" [] none (some "eqv"), .Sort "R" [] none none] [] .NoFunctionEquality .TotalFunctions
 
-/-- The variables of the constraints: a pair, and a map with pairs as keys. -/
-def vars : List (Id × Ty) := [("q", Q), ("m", .MapType Q .IntegerType)]
+/-- The variables of the constraints: a pair, and a map of integers. -/
+def vars : List (Id × Ty) := [("q", Q), ("m", .MapType .IntegerType .IntegerType)]
 
 def repQ : Expr := .FunctionInvocation "rep" [] [.Variable "q"]
 
-/-- The constraints `inc(q) == sum(q) + 1`, `pick(q, 1, 2) == 1`, `m(q) == sum(q)` and
+/-- The constraints `inc(q) == sum(q) + 1`, `pick(q, 1, 2) == 1`, `m(sum(q)) == sum(q)` and
 `sum({1, 2}) == 3`. -/
 def constraints : List Expr := [
   .Equals (.FunctionInvocation "inc" [] [.Variable "q"])
     (.Plus (.FunctionInvocation "sum" [] [repQ]) (.IntegerLiteral 1)),
   .Equals (.FunctionInvocation "pick" [.IntegerType] [repQ, .IntegerLiteral 1, .IntegerLiteral 2])
     (.IntegerLiteral 1),
-  .Equals (.MapApply (.Variable "m") (.Variable "q")) (.FunctionInvocation "sum" [] [repQ]),
+  .Equals (.MapApply (.Variable "m") (.FunctionInvocation "sum" [] [repQ]))
+    (.FunctionInvocation "sum" [] [repQ]),
   .Equals (.FunctionInvocation "sum" [] [.FunctionInvocation "rep" []
     [.ADT "abs" [] [.ADT "pair" [] [.IntegerLiteral 1, .IntegerLiteral 2]]]]) (.IntegerLiteral 3)]
 
@@ -563,10 +564,10 @@ theorem checks : ∀ q ∈ constraints, ∃ T : ST, T.Truthy ∧ J (D O) O prog 
     ((vars.map Prod.fst).zip ((vars.map Prod.snd).map fun t => stT E (erase (resolveT [] t))))
       q T := by
   have e : ((vars.map Prod.fst).zip ((vars.map Prod.snd).map fun t => stT E (erase (resolveT [] t))))
-      = [("q", shQ), ("m", .sh (.map (.adt "Q" []) (.base .int)))] := by
+      = [("q", shQ), ("m", .sh (.map (.base .int) (.base .int)))] := by
     simp [vars, resolveT, resolveA, erase, erase_all, stT, E, cmpT, cmpA, shapeT]
   rw [e]
-  have hq : J (D O) O prog [] [("q", shQ), ("m", .sh (.map (.adt "Q" []) (.base .int)))] repQ rep :=
+  have hq : J (D O) O prog [] [("q", shQ), ("m", .sh (.map (.base .int) (.base .int)))] repQ rep :=
     j_rep (.var rfl .refl)
   intro q h
   refine ⟨.bool, .inl rfl, ?_⟩
@@ -582,11 +583,11 @@ theorem checks : ∀ q ∈ constraints, ∃ T : ST, T.Truthy ∧ J (D O) O prog 
     · exact hq
     · exact .lit rfl
     · exact .lit rfl
-  · exact .eq (.mapGet (.mapU (.var rfl .refl)) (.var rfl .refl)) (j_sum hq)
+  · exact .eq (.mapGet (.mapU (.var rfl .refl)) (j_sum hq)) (j_sum hq)
   · refine .eq (j_sum (j_rep ?_)) (.lit rfl)
     have t : tag O [] [] = [] := by simp [tag, hO.resolve_all]
     have h1 := J.ctorR (D := D O) (O := O) (P := prog) (tys := []) (c := "pair") (tps := [])
-      (Γ := [("q", shQ), ("m", .sh (.map (.adt "Q" []) (.base .int)))])
+      (Γ := [("q", shQ), ("m", .sh (.map (.base .int) (.base .int)))])
       (es := [.IntegerLiteral 1, .IntegerLiteral 2]) (g := "eqv") (Ts := [.int, .int])
       ⟨rfl, t, rfl, rfl⟩ rfl (fun p hp => by
         simp only [List.zip_cons_cons, List.zip_nil_right, List.mem_cons, List.not_mem_nil,
@@ -636,7 +637,7 @@ theorem assumption_of (hT : O.TypingWF P0) (ha : ∀ t v, O.admits prog t v = fa
   · intro t ht
     simp only [vars, List.map_cons, List.map_nil, List.mem_cons, List.not_mem_nil, or_false] at ht
     rcases ht with rfl | rfl <;>
-      simp [resolveT, resolveA, erase, erase_all, okT, cmpT, cmpA, E]
+      simp [resolveT, resolveA, erase, erase_all, okT, cmpT, cmpA, E, infKey]
 
 end
 

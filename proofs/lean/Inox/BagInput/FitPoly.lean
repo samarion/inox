@@ -1,7 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
-public import Inox.BagInput.PolyFns
+public import Inox.BagInput.UnintCalls
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -66,7 +66,7 @@ def funFitsP (C : Coverage) (d : FunDef) : Bool :=
   funFits C d || match d with
   | .FunDef g tparams _ pts r _ =>
     polyOk C && polyOf C g == some tparams && polyPlain C g && polyTotal C g &&
-      C.sig.funsAt.all (fun e => e.1 != g) && bagsInL C tparams pts && bagsIn C tparams r &&
+      C.sig.funsAt.all (fun e => e.1 != g || atOk C e) && bagsInL C tparams pts && bagsIn C tparams r &&
       match tparamElems C tparams with
       | some js => match C.sig.sig.funs g js, pkinds C [] pts, pkind C [] r with
         | some (ks, k), some ks', some k' => kindsEq ks ks' && kindEq k k'
@@ -132,12 +132,13 @@ theorem fnFit_poly {g : Id}
           | some x =>
             obtain ⟨hl0, -⟩ := hP.others [] x.1 x.2 h0
             exact absurd (List.length_eq_zero_iff.1 hl0.symm) (polyOf_some hpf).1
-        have hna : C.sig.sig.funsAt g tps = none := by
-          simp only [CSig.sig, entryOf, Option.map_eq_none_iff, List.find?_eq_none, Bool.and_eq_true,
-            beq_iff_eq, not_and]
-          intro e he hef
-          have := List.all_eq_true.1 hfa e he
-          simp [hef] at this
+        have hna : (C.sig.sig.funsAt g tps).or (polyAt C g tps) = polyAt C g tps := by
+          cases hna : C.sig.sig.funsAt g tps with
+          | none => rfl
+          | some x =>
+            have := List.all_eq_true.1 hfa _ (entryOf_mem hna)
+            simp only [bne_self_eq_false, Bool.false_or] at this
+            rw [(atOk_sound hpo this).2.1]; rfl
         refine ⟨?_, ?_⟩
         · have h1 : kindsOf (K_of C) (subst_types (zip_params tparams itps) pts) =
               ks.map (instSub C tparams itps).kind := by
@@ -147,7 +148,7 @@ theorem fnFit_poly {g : Id}
             rw [kindOf_subst hel _ _ _ (bagsIn_sound hel _ _ hbr),
               pkind_kind C _ _ hk, ← e2]
           show ((C.sig.sig.funs g []).or (C.sig.sig.funsAt g tps)).or (polyAt C g tps) = _
-          rw [h0, hna, hpa, h1, h2]; rfl
+          rw [h0, Option.none_or, hna, hpa, h1, h2]
         · show (C.sig.sig.total g [] || C.sig.sig.totalAt g tps ||
             ((polyAt C g tps).isSome && polyTotal C g)) = true
           rw [hpa, hpt]; simp
@@ -159,10 +160,10 @@ theorem fnsFit_poly (hf : R0.funs.all (funFitsP C) = true) : FnsFit C R0 := fun 
 
 /-- **`Fit` with functions with type parameters.** -/
 theorem fit_of_poly (hel : elemsOk C.plain = true) (hf : fitCheckP C R0 = true)
-    {gt : List Inst} (hgt : instances_ok R0.program gt gt = true) (hU : UnintDecl C R0) :
+    {gt : List Inst} (hgt : instances_ok R0.program gt gt = true) (hU : UnintDeclGen C R0) :
     Fit C.names (sigOf C) (teOf C) (K_of C) R0.ctors R0.sorts gt [] := by
   simp only [fitCheckP, Bool.and_eq_true] at hf
-  exact fit_of_with hel hf.1 (fnsFit_poly hf.2).inv (callFit_of (fnsFit_poly hf.2) hgt) (ucallFit_of hU (instDecl_of_all hgt))
+  exact fit_of_with hel hf.1 (fnsFit_poly hf.2).inv (callFit_of (fnsFit_poly hf.2) hgt) (ucallFit_of hel hU (instDecl_of_all hgt))
 
 /-- `Fit` at every well typed list of instances of the input, without type bindings: what the
 consumers of `fit_of_poly` take. -/
@@ -171,7 +172,7 @@ def FitAll (C : Coverage) (R0 : InputRead) : Prop :=
     Fit C.names (sigOf C) (teOf C) (K_of C) R0.ctors R0.sorts gt []
 
 /-- **`FitAll` with functions with type parameters.** -/
-theorem fitAll_poly (hel : elemsOk C.plain = true) (hf : fitCheckP C R0 = true) (hU : UnintDecl C R0) :
+theorem fitAll_poly (hel : elemsOk C.plain = true) (hf : fitCheckP C R0 = true) (hU : UnintDeclGen C R0) :
     FitAll C R0 :=
   fun _ hgt => fit_of_poly hel hf hgt hU
 

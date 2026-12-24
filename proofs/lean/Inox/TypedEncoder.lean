@@ -46,6 +46,10 @@ structure EncCfg where
   gen : Id → Bool
   fresh : Expr → Id
   merge : Option Id := none
+  /-- The uninterpreted function that drops the keys of multiplicity 0 from the encodings of bags, which the
+  encoder calls on the bodies of the lambdas that give bags whose encoded types of elements are of `dropTys`. -/
+  drop : Option Id := none
+  dropTys : Ty → Bool := fun _ => false
   /-- The types of elements whose bags the encoder takes: those with an equality. -/
   elemOk : Ty → Bool := fun _ => true
   /-- The types that the encoder takes as those of the parameters of lambdas. -/
@@ -54,6 +58,9 @@ structure EncCfg where
   inner : Id → List Ty → List Kind := fun _ _ => []
   /-- The calls that the encoder takes, by function and type arguments as written. -/
   callOk : Id → List Ty → Bool := fun _ _ => true
+  /-- The calls of uninterpreted functions that the encoder takes, by function and type arguments as
+  written. -/
+  ucallOk : Id → List Ty → Bool := fun _ _ => true
 
 mutual
 /-- The kind of the values of a type. -/
@@ -245,10 +252,12 @@ def anyPairs (p : Expr → Bool) (q : Ty → Bool) : List ExprPair → Bool
 end
 
 /-- The expressions that `enc_encodes` doesn't cover: the propositions, lambdas over parameters that
-the encoder doesn't take, and calls that it doesn't take (`EncCfg.callOk`). -/
+the encoder doesn't take, and calls of functions and of uninterpreted functions that it doesn't take
+(`EncCfg.callOk`, `EncCfg.ucallOk`). -/
 def gapE (K : EncCfg) : Expr → Bool
   | .Lambda ps _ => !(param_types ps).all K.paramOk
   | .FunctionInvocation g tps _ => !K.callOk g tps
+  | .UninterpretedCall f tps _ => !K.ucallOk f tps
   | .Forall _ _ | .PropAnd _ | .PropOr _ | .PropImplies _ _ | .PropNot _ | .PropEquals _ _
   | .PropIf _ _ _ | .PropAssume _ _ | .ExtEquals _ _ | .ExtElementOfSet _ _ | .ExtSubsetOf _ _ => true
   | _ => false
@@ -256,6 +265,14 @@ def gapE (K : EncCfg) : Expr → Bool
 /-- The expression has none of the constructs that `enc_encodes` doesn't cover, and its types
 don't mention the datatype of the encoder. -/
 def gapFree (N : Names) (K : EncCfg) (e : Expr) : Bool := !anyE (gapE K) (fun t => !noBag N t) e
+
+/-- The expression has no subexpression of `p` where it has none at all. -/
+theorem gapE_of_anyE {p : Expr → Bool} {q : Ty → Bool} {e : Expr} (h : anyE p q e = false) : p e = false := by
+  cases e <;> simp_all [anyE]
+
+/-- The expressions that `gapE` leaves are no propositions. -/
+theorem propForm_of_gapE {K : EncCfg} {e : Expr} (h : gapE K e = false) : Inox.FMono.propForm e = false := by
+  cases e <;> simp_all [gapE, Inox.FMono.propForm]
 
 /-- The tree of a bag, as the encoder reads the operand of an operation: its field `tree`, which
 keeps the free variables of the operand. -/
@@ -320,8 +337,19 @@ noncomputable def enc (ctx : List Param) : Expr → Expr
   | .Let y v b => .Let y (enc ctx v) (enc (match type_of P gt sub ctx v with
       | some t => .Param y t :: ctx
       | none => ctx) b)
-  | .Lambda ps b => .Lambda (encParams N ps) (enc (append_params (zip_params (param_ids ps)
-      (erase_all (subst_types sub (param_types ps)))) ctx) b)
+  | .Lambda ps b => .Lambda (encParams N ps)
+    (match type_of P gt sub (append_params (zip_params (param_ids ps)
+        (erase_all (subst_types sub (param_types ps)))) ctx) b with
+      | some (.BagType t) => match K.drop with
+        | some d => if K.dropTys (encTy N (K.elemTy t)) then
+            .UninterpretedCall d [encTy N (K.elemTy t)] [enc (append_params (zip_params (param_ids ps)
+              (erase_all (subst_types sub (param_types ps)))) ctx) b]
+          else enc (append_params (zip_params (param_ids ps)
+            (erase_all (subst_types sub (param_types ps)))) ctx) b
+        | none => enc (append_params (zip_params (param_ids ps)
+            (erase_all (subst_types sub (param_types ps)))) ctx) b
+      | _ => enc (append_params (zip_params (param_ids ps)
+          (erase_all (subst_types sub (param_types ps)))) ctx) b)
   | .FiniteBag [] base => .ADT N.wrap [encTy N (K.elemTy base)] [.ADT N.leaf [encTy N (K.elemTy base)] []]
   | .FiniteBag [.ExprPair e m] base =>
     encSingle N K (encTy N (K.elemTy base)) m (enc ctx e) (enc ctx m)
@@ -458,6 +486,46 @@ noncomputable def encPairs (ctx : List Param) : List ExprPair → List ExprPair
   | [] => []
   | .ExprPair a b :: es => .ExprPair (enc ctx a) (enc ctx b) :: encPairs ctx es
 end
+
+/-- What the encoder makes of the body `b` of a lambda, in the context `ctx` of the body: where the
+body gives bags whose encodings drop their keys of multiplicity 0 (`EncCfg.drop`, at the types of `EncCfg.dropTys`), the call of that
+function on its encoding. -/
+noncomputable def encLamBody (ctx : List Param) (b : Expr) : Expr :=
+  match type_of P gt sub ctx b with
+  | some (.BagType t) => match K.drop with
+    | some d => if K.dropTys (encTy N (K.elemTy t)) then
+        .UninterpretedCall d [encTy N (K.elemTy t)] [enc N K P gt sub ctx b]
+      else enc N K P gt sub ctx b
+    | none => enc N K P gt sub ctx b
+  | _ => enc N K P gt sub ctx b
+
+theorem enc_lambda (ctx : List Param) (ps : List Param) (b : Expr) :
+    enc N K P gt sub ctx (.Lambda ps b) = .Lambda (encParams N ps) (encLamBody N K P gt sub (append_params (zip_params (param_ids ps) (erase_all (subst_types sub (param_types ps)))) ctx) b) := by
+  simp only [enc, encLamBody]
+
+/-- The encoding of a body is that of the body, or a call of the function that drops keys on it. -/
+theorem encLamBody_cases (ctx : List Param) (b : Expr) :
+    encLamBody N K P gt sub ctx b = enc N K P gt sub ctx b ∨
+      ∃ t d, type_of P gt sub ctx b = some (.BagType t) ∧ K.drop = some d ∧
+        K.dropTys (encTy N (K.elemTy t)) = true ∧
+        encLamBody N K P gt sub ctx b = .UninterpretedCall d [encTy N (K.elemTy t)] [enc N K P gt sub ctx b] := by
+  unfold encLamBody
+  split
+  · rename_i t ht
+    split
+    · rename_i d hd
+      split
+      · rename_i hT; exact .inr ⟨t, d, ht, hd, hT, rfl⟩
+      · exact .inl rfl
+    · exact .inl rfl
+  · exact .inl rfl
+
+/-- Without functions that drop keys, the encoding of a body is that of the expression. -/
+theorem encLamBody_of_none (hK : K.drop = none) (ctx : List Param) (b : Expr) :
+    encLamBody N K P gt sub ctx b = enc N K P gt sub ctx b := by
+  rcases encLamBody_cases N K P gt sub ctx b with h | ⟨t, d, -, hd, -, -⟩
+  · exact h
+  · simp [hK] at hd
 
 /-- The elements of the operand `b` of an operation on bags pass `K.elemOk`. -/
 noncomputable def bagOkAt (ctx : List Param) (b : Expr) : Bool :=
@@ -679,6 +747,19 @@ theorem fv_bagElemTy (hK : ∀ x t, occurs_free_type x (K.elemTy t) = false) (ct
   · exact hK _ _
   · rfl
 
+/-- The variables free in the encoding of a body are those free in the encoding of the expression. -/
+theorem fv_encLamBody (hK : ∀ x t, occurs_free_type x (K.elemTy t) = false) (ctx : List Param) (b : Expr)
+    (x : Id) : occurs_free x (encLamBody N K P gt sub ctx b) = occurs_free x (enc N K P gt sub ctx b) := by
+  rcases encLamBody_cases N K P gt sub ctx b with h | ⟨t, d, -, -, -, h⟩ <;> rw [h]
+  simp [occurs_free, occurs_free_types, occurs_free_exprs, fvT_enc, hK]
+
+/-- The variables free in the encoding of the expression are free in the encoding of the body. -/
+theorem fv_encLamBody_of (ctx : List Param) (b : Expr) (x : Id)
+    (h : occurs_free x (enc N K P gt sub ctx b) = true) : occurs_free x (encLamBody N K P gt sub ctx b) = true := by
+  rcases encLamBody_cases N K P gt sub ctx b with e | ⟨t, d, -, -, -, e⟩ <;> rw [e]
+  · exact h
+  · simp [occurs_free, occurs_free_exprs, h]
+
 variable {N K P gt sub} in
 mutual
 theorem fv_enc (hK : ∀ x t, occurs_free_type x (K.elemTy t) = false) :
@@ -691,8 +772,9 @@ theorem fv_enc (hK : ∀ x t, occurs_free_type x (K.elemTy t) = false) :
       | none => ctx) x
     fv_tac
   | .Lambda ps b, ctx, x => by
-    have h1 := fv_enc hK b (append_params (zip_params (param_ids ps)
-      (erase_all (subst_types sub (param_types ps)))) ctx) x
+    have h1 := fv_enc hK b (append_params (zip_params (param_ids ps) (erase_all (subst_types sub (param_types ps)))) ctx) x
+    rw [enc_lambda]
+    have h2 := fv_encLamBody N K P gt sub hK (append_params (zip_params (param_ids ps) (erase_all (subst_types sub (param_types ps)))) ctx) b x
     fv_tac
   | .FiniteBag [] base, ctx, x => by
     intro h; simp [enc, occurs_free, occurs_free_exprs, occurs_free_types, fvT_enc, hK] at h
@@ -1086,10 +1168,10 @@ structure Fit (N : Names) (S : Sig) (Te : Nat → Ty → Prop) (K : EncCfg) (cs 
       some (.Instance nm itps ts u) →
     (∃ is, S.funs g is = some (kindsOf K ts, kindOf K u) ∧ ElemTys Te is tps ∧ S.total g is = true) ∨
     (S.funsAt g tps = some (kindsOf K ts, kindOf K u) ∧ S.totalAt g tps = true)
-  /-- The calls of uninterpreted functions, as `call`. -/
-  ucall : ∀ f tps nm itps ts u, find_interp gt f (erase_all (subst_types sub tps)) =
+  /-- The calls of uninterpreted functions that the encoder takes, as `call`. -/
+  ucall : ∀ f tps nm itps ts u, K.ucallOk f tps = true → find_interp gt f (erase_all (subst_types sub tps)) =
       some (.Interp nm itps ts u) →
-    ∃ is, S.unint f is = some (kindsOf K ts, kindOf K u) ∧ ElemTys Te is tps ∧ S.total f is = true
+    ∃ is, S.unint f is = some (kindsOf K ts, kindOf K u) ∧ ElemTys Te is (erase_all tps) ∧ S.total f is = true
   bagOp : ∀ t, K.elemOk t = true → Te (K.bag (erase t)) (K.elemTy t)
   bagLit : ∀ base, K.elemOk (erase (subst_type sub base)) = true →
     Te (K.bag (erase (subst_type sub base))) (K.elemTy base) ∧ Refines (K.elemTy base) base
@@ -1097,6 +1179,8 @@ structure Fit (N : Names) (S : Sig) (Te : Nat → Ty → Prop) (K : EncCfg) (cs 
   cmp : ∀ ps, (param_types ps).all K.paramOk = true →
     S.cmpArgs (kindsOf K (erase_all (subst_types sub (param_types ps)))) = true →
     ArgTyAt S N Te (.TupleType (param_types ps)) (.tuple (kindsOf K (erase_all (subst_types sub (param_types ps)))))
+  lam : ∀ ps, (param_types ps).all K.paramOk = true →
+    S.lamTys Te (param_types ps) (kindsOf K (erase_all (subst_types sub (param_types ps))))
   closed : ∀ x t, occurs_free_type x (K.elemTy t) = false
   fresh : ∀ x e, K.fresh e = x → occurs_free x e = false
   /-- The function of merges of the encoder is that of the signature. -/
@@ -1105,6 +1189,12 @@ structure Fit (N : Names) (S : Sig) (Te : Nat → Ty → Prop) (K : EncCfg) (cs 
   arguments that the encodings of the types of keys and values resolve to. -/
   mergeTys : K.merge.isSome = true → ∀ k v (O : Oracle), O.Sound → ∀ T0 tys tys',
     TysAt O N (fun _ => false) Te T0 tys tys' → S.mergeTys T0 (erase_all (O.resolve_all tys' [encTy N k, encTy N v]))
+  /-- The functions of the encoder that drop the keys of multiplicity 0 are those of the signature. -/
+  drop : ∀ d, K.drop = some d → S.drop = some d
+  dropTys : ∀ T, K.dropTys T = true → S.dropTys T = true
+  /-- Where the encoder drops the keys of the bags of elements `t`, the encoder gives these elements the
+  type of the elements of their bags. -/
+  dropTy : ∀ t d, K.drop = some d → K.dropTys (encTy N (K.elemTy t)) = true → Te (K.bag (erase t)) (K.elemTy t)
 
 /-- `Γ` gives the variables that are free in `e'` the kinds of their types in `ctx`. -/
 def Agree (K : EncCfg) (Γ : Id → Option Kind) (ctx : List Param) (e' : Expr) : Prop :=

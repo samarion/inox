@@ -167,10 +167,10 @@ theorem repKind_le {E E' : Id → Bool} (h : ∀ s, E s = true → E' s = true) 
   | .tuple ks, hk => repKinds_le h (ks := ks) hk
   | .mset _ e, hk => repKind_le h (k := e) hk
   | .mmap _ _ k w, hk => by
-    simp only [repKind, Bool.and_eq_true] at hk ⊢; exact ⟨repKind_le h hk.1, repKind_le h hk.2⟩
-  | .int, _ | .bool, _ | .real, _ | .str, _ | .char, _ => rfl
+    simp only [repKind, Bool.and_eq_true] at hk ⊢; exact ⟨⟨repKind_le h hk.1.1, repKind_le h hk.1.2⟩, hk.2⟩
+  | .int, _ | .bool, _ | .real, _ | .str, _ | .char, _ | .wrap _, _ => rfl
   | .bv _ _, hk | .sbv _, hk => hk
-  | .any, hk | .prim, hk | .code _, hk | .wrap _, hk | .unit, hk
+  | .any, hk | .prim, hk | .code _, hk | .unit, hk
   | .fn _ _, hk | .fp _ _, hk | .rm, hk | .tupd _ _, hk => by simp [repKind] at hk
 theorem repKinds_le {E E' : Id → Bool} (h : ∀ s, E s = true → E' s = true) :
     ∀ {ks : List LK}, repKinds E ks = true → repKinds E' ks = true

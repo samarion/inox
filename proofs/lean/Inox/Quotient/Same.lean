@@ -82,7 +82,7 @@ theorem hasS_mono (h : SameData O O') {S : Shape} {v : Value} (hs : HasS O P F R
   | tuple h1 _ ih => exact .tuple h1 ih
   | set _ ih => exact .set ih
   | bag _ h2 ih => exact .bag ih (by rw [← h.value_eq]; exact h2)
-  | map _ _ _ i1 i2 i3 => exact .map i1 i2 i3
+  | map _ _ _ ik i1 i2 i3 => exact .map i1 i2 i3 ik
   | adt h1 h2 h3 h4 _ ih => exact .adt h1 h2 h3 h4 ih
   | quot h1 h2 h3 => exact .quot h1 h2 h3
 
@@ -165,7 +165,7 @@ theorem j_tys {tys tys' : List TypeBinding} (ht : tag O tys = tag O' tys')
   | bagInter _ _ i1 i2 => exact .bagInter i1 i2
   | bagUnion _ _ i1 i2 => exact .bagUnion i1 i2
   | bagDiff _ _ i1 i2 => exact .bagDiff i1 i2
-  | mapLit _ _ _ i1 i2 i3 => exact .mapLit i1 i2 i3
+  | mapLit _ _ _ ik i1 i2 i3 => exact .mapLit i1 i2 i3 ik
   | mapGet _ _ i1 i2 => exact .mapGet i1 i2
   | mapPut _ _ _ i1 i2 i3 => exact .mapPut i1 i2 i3
   | mapMerge _ _ _ i1 i2 i3 => exact .mapMerge i1 i2 i3
@@ -214,7 +214,7 @@ theorem r_symm (hO : O.Sound) (hL : Laws O P Rep) (hs : RespRep P Rep) (ht : ∀
     exact .adt h1 h2 h3 h5 h4 (fun i T a b e1 e2 e3 => ih i T b a e1 e3 e2) h7 h6
   | raw h1 h2 h3 h4 h5 _ ih =>
     exact .raw h1 h2 h3 h5 h4 fun i T a b e1 e2 e3 => ih i T b a e1 e3 e2
-  | map l r h1 h2 _ _ _ _ i1 i2 i3 i4 => exact .map r l h2 h1 i2 i1 i3 i4
+  | map l r h1 h2 _ _ _ _ k1 k2 i1 i2 i3 i4 => exact .map r l h2 h1 i2 i1 i3 i4 k2 k1
   | clo Γ τ h1 h2 h3 h4 h5 _ _ i1 i2 =>
     exact .clo Γ τ h1 (hj h3 h2) (ht h3) h4.symm (fun i x y v w e1 e2 e3 => h5 i y x w v e2 e1 (Ne.symm e3))
       (fun i x y v w e1 e2 e3 => i1 i y x w v e2 e1 (Ne.symm e3))
@@ -351,7 +351,7 @@ theorem good_mono (h : SameData O O')
     cases hp with
     | base hk => cases hk
     | bag hp h2 => exact .bag (fun x n hx => ih x n hx (hp x n hx)) h2
-  | map _ _ _ i1 i2 i3 =>
+  | map _ _ _ ik i1 i2 i3 =>
     cases hp with
     | base hk => cases hk
     | map p1 p2 p3 =>
@@ -383,9 +383,9 @@ theorem r_mono (h : SameData O O')
     have := hV (.raw h1 h2 h3 h4 h5 h0) (.raw h1 h2 h3 h4 h5 ih)
     exact .adt h1 h2 h3 h4 h5 ih (this.1 h6) (this.2 h7)
   | raw h1 h2 h3 h4 h5 _ ih => exact .raw h1 h2 h3 h4 h5 ih
-  | map l r h1 h2 _ _ _ _ i1 i2 i3 i4 =>
+  | map l r h1 h2 _ _ _ _ k1 k2 i1 i2 i3 i4 =>
     exact .map l r (hg ▸ h1) (hg ▸ h2) i1 i2 i3
-      (by rw [← hasS_same h, ← eqB_same h]; exact i4)
+      (by rw [← hasS_same h, ← eqB_same h]; exact i4) k1 k2
   | clo Γ τ h1 h2 h3 h4 h5 _ _ i1 i2 =>
     exact .clo Γ τ h1 (j_mono h.resolve_all h2) h3 h4 h5 i1 i2
   | opq h => exact .opq h

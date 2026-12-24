@@ -73,7 +73,7 @@ theorem adm_of_admitted [KeepsAdmitted O P] (hO : O.Sound) {T : Ty} {v : Value} 
     (hT : perTy P T = true) (h : admitted O P T v = true) : (fnSpec O P).adm T v := by
   have ha := h
   simp only [admitted, Bool.and_eq_true] at ha
-  exact ⟨hE, hT, h, hE ▸ (admissible_iff_tcad KeepsAdmitted.distinct hO.toSoundRest KeepsAdmitted.checked KeepsAdmitted.ev).mp ha.1⟩
+  exact ⟨hE, hT, h, hE ▸ AdmitsCaptured.tcv hO.toSoundRest h⟩
 
 theorem fnHasType_iff (hO : O.Sound) {Ts : List Ty} {U : Ty} {f : Value} {E : List Binding}
     (hTs : erase_all Ts = Ts) (hU : erase U = U)

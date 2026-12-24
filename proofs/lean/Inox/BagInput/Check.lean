@@ -214,9 +214,10 @@ def coverCheck (L : BagLink) (C : Coverage) (R0 Re : InputRead) : Bool :=
     queriesOk R0.query Re.query C.covered
 
 /-- The checks of `check` for the names `L` of the encoder and the coverage `C`: those of `coverCheck`,
-where the coverage has no types of functions and no uninterpreted functions. -/
+where the coverage has no types of functions and no uninterpreted functions, and checks the bodies of its functions
+at their type arguments. -/
 def checkAt (L : BagLink) (C : Coverage) (R0 Re : InputRead) : Bool :=
-  C.sig.fns.isEmpty && C.varFns.isEmpty && C.sig.unint.isEmpty && coverCheck L C R0 Re
+  C.sig.fns.isEmpty && C.varFns.isEmpty && C.sig.unint.isEmpty && C.scoped && coverCheck L C R0 Re
 
 /-- The names of the encoder of bags in the encoded input `Re` of the certificate, and a coverage of its
 input that `checkAt` accepts: that of `coversRead`, or that where the bodies of functions have values
@@ -252,10 +253,10 @@ input `Re` (`Inox.BagInput.solution_encoded`). -/
 def check (certificate : Logos.Sexp) (R0 Re : InputRead) : Bool :=
   (coverageOf certificate R0 Re).isSome
 
-/-- The interpretations of the encoded input that the solution of `check` is of (`mergeInterps`). -/
+/-- The interpretations of the encoded input that the solution of `check` is of (`addedInterps`). -/
 def encodedInterps (certificate : Logos.Sexp) (R0 Re : InputRead) : List Interpretation :=
   match coverageOf certificate R0 Re with
-  | some (_, C) => mergeInterps C.plain.sig Re
+  | some (_, C) => addedInterps C.names C.plain.sig Re
   | none => []
 
 /-- `checkAt` doesn't read the interpretations of the encoded input. -/

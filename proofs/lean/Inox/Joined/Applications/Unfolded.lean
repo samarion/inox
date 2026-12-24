@@ -1290,7 +1290,7 @@ theorem ctxBound_erase {Γ : List (Id × Ty)} {vs : List Binding} {e : Expr} (h 
 /-- A value of a type-checked lambda with lets around it is a function value of its type, and it has
 the code of the value that the lambda has in any environment of values of the same codes, where the
 environment binds no type parameter or the lambda names none. -/
-theorem lamWf_val {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program)
+theorem lamWf_val {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program)
     {Γ : List (Id × Ty)} {e : Expr} {Ts : List Ty} {U : Ty}
     (hw : LamWf R Γ e (.FunctionType Ts U)) {vs1 vs2 : List Binding}
     (hb : ∀ p ∈ Γ, ∃ a, lookup_var vs1 p.1 = .Ok a)
@@ -1300,7 +1300,7 @@ theorem lamWf_val {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R
     (FunPlain O R (.FunctionType Ts U) v ∧
       (ByResults.on → PerS O R.program (erase (.FunctionType Ts U)) v v)) ∧ ∃ m v', eval O R.program true m (.Env [] vs2) e = .Ok v' ∧
       linkCd O R.program (.FunctionType Ts U) v = linkCd O R.program (.FunctionType Ts U) v' := by
-  obtain ⟨hc, gt, hgt, hT, hs, hp, hq⟩ := hw
+  obtain ⟨hc, gt, hgt, hT, hs, hp, hq⟩ := hw.ok (instsOf_ok hO hTW)
   have hbd := ctxBound_erase (ctxBound_captured hc hb)
   have H : ∃ σ, TyAgree σ tys ∧ tcE R.ctors R.sorts (instL gt) σ
       (ctxL (Γ.map fun p => .Param p.1 (erase p.2))) e = some (erase (.FunctionType Ts U)) ∧
@@ -1319,7 +1319,7 @@ theorem lamWf_val {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R
 
 /-- `lamWf_val`, for the expression of a function of type parameters, evaluated where these have the
 types of `Θ`, that is the type-checked one with these types in their place. -/
-theorem lamWf_val_inst {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program)
+theorem lamWf_val_inst {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program)
     {Γ Θ : List (Id × Ty)} {e : Expr} {Ts : List Ty} {U : Ty}
     (he : ∀ a u, Θ.lookup a = some u → erase u = u)
     (hX : Inox.TypeSubst.esubst (Inox.TypeSubst.outS (Inox.TypeSubst.domS Θ)) e = e)
@@ -1332,7 +1332,7 @@ theorem lamWf_val_inst {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitte
       (ByResults.on → PerS O R.program (erase (.FunctionType Ts U)) v v)) ∧ ∃ m v', eval O R.program true m (.Env [] vs2)
         (Inox.TypeSubst.esubst (Inox.TypeSubst.instS Θ) e) = .Ok v' ∧
       linkCd O R.program (.FunctionType Ts U) v = linkCd O R.program (.FunctionType Ts U) v' := by
-  obtain ⟨hc, gt, hgt, hT, hs, hp, hq⟩ := hw
+  obtain ⟨hc, gt, hgt, hT, hs, hp, hq⟩ := hw.ok (instsOf_ok hO hTW)
   obtain ⟨ht, m, v', hv', hco⟩ := let_val_inst (P := R.program) hO hTW (gtOk_of_instances_ok hgt)
     (fun a u hu => by
       rw [← Intended.soundRest_resolve_eq hO.toSoundRest]; exact hTy a u hu) he hX hT
@@ -1344,7 +1344,7 @@ theorem lamWf_val_inst {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitte
 
 /-- The function value of a type-checked lambda with lets around it (`letsFn`) is of its type, and
 has one code in environments of values of the same classes. -/
-theorem lamWf_letsFn {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program)
+theorem lamWf_letsFn {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program)
     {Γ : List (Id × Ty)} {ds : List (Id × Expr)} {ps : List Param} {b : Expr} {Ts : List Ty} {U : Ty}
     (hw : LamWf R Γ (Inox.Lowered.letsE ds (.Lambda ps b)) (.FunctionType Ts U))
     (hw' : LamWf R Γ (.Lambda ps (Inox.Lowered.letsE ds b)) (.FunctionType Ts U))
@@ -1355,8 +1355,8 @@ theorem lamWf_letsFn {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted 
         (letsFn O R.program ds ps b vs1))) ∧
       linkCd O R.program (.FunctionType Ts U) (letsFn O R.program ds ps b vs1) =
         linkCd O R.program (.FunctionType Ts U) (letsFn O R.program ds ps b vs2) := by
-  obtain ⟨hc, gt, hgt, hT, hs, hp, hq⟩ := hw
-  obtain ⟨hc', gt', hgt', hT', hs', hp', hq'⟩ := hw'
+  obtain ⟨hc, gt, hgt, hT, hs, hp, hq⟩ := hw.ok (instsOf_ok hO hTW)
+  obtain ⟨hc', gt', hgt', hT', hs', hp', hq'⟩ := hw'.ok (instsOf_ok hO hTW)
   obtain ⟨ht, he⟩ := letsFn_code (P := R.program) hO hTW (gtOk_of_instances_ok hgt)
     (gtOk_of_instances_ok hgt') hT hT' (KeepsAdmitted.lamsOk hO (gtOk_of_instances_ok hgt) hp)
     (KeepsAdmitted.lamsOk hO (gtOk_of_instances_ok hgt') hp') (evalSame_of_lamWf hO hTW hgt hT hs hq)

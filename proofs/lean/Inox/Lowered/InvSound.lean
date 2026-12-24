@@ -167,7 +167,7 @@ theorem inv_sound [S.Selects Gs] [G.Reads] [G.Unfolds] [S.Applies Gs] (hO : O.So
       (lowers_asm hO hTW hF hC' hG' hSrc' hApp (fun _ _ _ h => by simp [LSig.invB] at h)
         (fun _ _ _ _ h => by simp [LSig.invB] at h) (fun _ _ _ _ h => by simp [LSig.invB] at h)
         hLam hInl hRef hMerge (fun h => (h rfl).elim) hPS (dstar Gs O Ps)).2
-      (fun _ _ _ _ _ _ => hpS) (hPS hpS).1 (hPS hpS).2.1 (hPS hpS).2.2.1 (hPS hpS).2.2.2.1
+      (fun _ _ _ _ _ _ => hpS) (hPS hpS).1 rfl (hPS hpS).2.1 (hPS hpS).2.2.1 (hPS hpS).2.2.2.1
       (hPS hpS).2.2.2.2
       fuel.toNat h B env env' hE hTy fuel (Int.self_le_toNat fuel) hs
     exact ⟨m, fun f hf => peelK_stuck (hm f hf)⟩

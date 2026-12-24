@@ -62,7 +62,7 @@ def lamRef (R : InputRead) (L : Link) (D : List Data) (c : Id) (C : Ty) : Option
 /-- The applications of the lambda `c` of the parameters `qs` and the body `b`, which captures `as` at the
 kinds `kd`, have values at arguments of the types `Ts`: these are integers and Booleans, and the body is
 of a kind (`kindE`), or these are of any types, and the body has values as `lamRuns` finds. -/
-def lamDet (R : InputRead) (L : Link) (W : List (Id × List Ty × List Ty)) (c : Id)
+def lamDet (R : InputRead) (L : Link) (W : List (Callee × List Ty × List Ty)) (c : Id)
     (kd : Id → LK) (as : List (Id × Id)) (qs : List Param) (b : Expr) (Ts : List Ty) : Bool :=
   (match kindsOf Ts with
     | some ks => decide ((param_ids qs).length = ks.length) &&
@@ -71,7 +71,7 @@ def lamDet (R : InputRead) (L : Link) (W : List (Id × List Ty × List Ty)) (c :
 
 /-- The applications of the lambda that the variable `c` of the query names have values, at arguments of
 the erasures of the types of the parameters of `T` (`lamDet`). -/
-def lamDetB (R : InputRead) (L : Link) (W : List (Id × List Ty × List Ty)) (c : Id) (T : Ty) : Bool :=
+def lamDetB (R : InputRead) (L : Link) (W : List (Callee × List Ty × List Ty)) (c : Id) (T : Ty) : Bool :=
   match lamInfo L c, fnParts T with
   | some (_, qs, b, _), some (ps, _, _) =>
     lamDet R L W c ((L.sig R).lamKind c) (lamCaps L c) qs b (erase_params ps)
@@ -91,11 +91,10 @@ def clLamRefs (R : InputRead) (r : TermSteps) (L0 : Link) : List (TRef × (Ty �
     | none => none
 
 /-- The body of the lambda that the function `f` of the query lifts, of the parameters `ps` and the body
-`b`, whose closures the dispatcher `h` applies, has values of its type under total functions
-(`lamValued`). -/
-def liftValuedB (R : InputRead) (L : Link) (W : List (Id × List Ty × List Ty))
+`b`, whose closures the dispatcher `h` applies, has values of its type (`lamValued`). -/
+def liftValuedB (R : InputRead) (L : Link) (W : List (Callee × List Ty × List Ty))
     (V : List (Id × List Ty × List Ty × Ty)) (f : Id) (ps : List Param) (b : Expr) (h : Id) : Bool :=
-  R.total && ((L.sig R).lamDefs f).isEmpty &&
+  ((L.sig R).lamDefs f).isEmpty &&
     ((L.sig R).lamArgs f).all (fun p => occurs_free p.1 (.Lambda ps b)) &&
     match (L.appTy R h).map erase with
     | some (.FunctionType Ts U) => lamValued R L W V f ((L.sig R).lamKind f) ((L.sig R).lamArgs f) ps b Ts U
@@ -105,7 +104,7 @@ def liftValuedB (R : InputRead) (L : Link) (W : List (Id × List Ty × List Ty))
 is, at arguments that have values of the input, and the dispatcher of the code that the call gives,
 whose function values Inox types, whatever the bodies of the lambdas are or as the body of this one has
 values. -/
-def liftRefB (R : InputRead) (L : Link) (W : List (Id × List Ty × List Ty))
+def liftRefB (R : InputRead) (L : Link) (W : List (Callee × List Ty × List Ty))
     (V : List (Id × List Ty × List Ty × Ty)) (D : List Data) (S : List Sig) (Γ : List (Id × Ty))
     (u : SmtTerm) : Option (Id × Id) :=
   S.findSome? fun s =>
@@ -146,7 +145,7 @@ def liftCalls (R : InputRead) (r : TermSteps) (L0 : Link) : List (SmtTerm × Smt
 
 /-- The applications of the lambda that the function `f` of the query lifts have values, at
 arguments of the erasures of the types of the parameters of `T`, as for `lamDetB`. -/
-def liftDetB (R : InputRead) (L : Link) (W : List (Id × List Ty × List Ty)) (f : Id) (T : Ty) : Bool :=
+def liftDetB (R : InputRead) (L : Link) (W : List (Callee × List Ty × List Ty)) (f : Id) (T : Ty) : Bool :=
   match (L.sig R).lams f, fnParts T with
   | some (qs, b, _), some (ps, _, _) => ((L.sig R).lamDefs f).isEmpty &&
       ((L.sig R).lamArgs f).all (fun p => occurs_free p.1 (.Lambda qs b)) &&
@@ -171,10 +170,10 @@ def liftLamRefs (R : InputRead) (r : TermSteps) (L0 : Link) : List (TRef × (Ty 
 
 /-- The variables of the query that name lambdas of the input, and the calls that lift lambdas of the
 bodies of its functions, at the types of their closures, with
-the types of parameters at which the applications of these have values. Under total functions Inox types a
-closure where its applications have values (`valLamRefs`). -/
+the types of parameters at which the applications of these have values. Inox also types a closure where its
+applications have values of its type (`valLamRefs`), which it needs under total functions. -/
 def lamRefsD (R : InputRead) (r : TermSteps) (L0 : Link) : List (TRef × (Ty → Bool)) :=
-  clLamRefs R r L0 ++ liftLamRefs R r L0 ++ if R.total then (valLamRefs R r L0).map (·, fun _ => false) else []
+  clLamRefs R r L0 ++ liftLamRefs R r L0 ++ (valLamRefs R r L0).map (·, fun _ => false)
 
 /-- The variables of the query that name lambdas of the input, at the types of their closures. -/
 def lamRefs (R : InputRead) (r : TermSteps) (L0 : Link) : List TRef :=
@@ -249,8 +248,8 @@ theorem capKinds_ok {Tk : Id → List Ty → Option (Id × List LK)} {Cd : Vals}
       | (rw [hk] at h3; cases h3; exact key _ ⟨_, rfl⟩)
 
 theorem lamDet_ok [Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) (hRsp : O.Respects)
-    {R : InputRead} {L : Link} [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program) (hcl : L.CloSorts R (L.cloSorts R))
-    {W : List (Id × List Ty × List Ty)} (hW : CallsV O R.program W)
+    {R : InputRead} {L : Link} [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program) (hcl : L.CloSorts R (L.cloSorts R))
+    {W : List (Callee × List Ty × List Ty)} (hW : CallsV O R.program W)
     {c : Id} {kd : Id → LK} {vs : List Binding} {as : List (Id × Id)}
     (h : ∀ p ∈ as, ∃ w, lookup_var vs p.1 = .Ok w ∧ Has (L.sig R).kinds (CodeTy O R L) (kd p.1) w)
     {qs : List Param} {b : Expr} {Ts : List Ty} (hE1 : erase_all Ts = Ts)
@@ -303,7 +302,7 @@ theorem liftDetB_inBs (R : InputRead) (L : Link) (bs : List Binding) :
 /-- The variables of the query that name lambdas hold function values of the types of `clLamRefs`, whose
 applications have values where it says so. -/
 theorem clLamRefs_hold [Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) (hRsp : O.Respects)
-    {R : InputRead} [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program) (hit : R.InterpsTyped O)
+    {R : InputRead} [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program) (hit : R.InterpsTyped O)
     {r : TermSteps} {L0 L : Link} (hcl0 : L0.CloSorts R (L0.cloSorts R)) {G : Graph} {vs : List Value}
     (hL : LamsLinked O R r L0 L G vs)
     {bs : List Binding}
@@ -434,7 +433,7 @@ theorem inv_liftCalls [Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound)
 /-- The calls that lift lambdas hold function values of the types of `liftLamRefs`, whose applications
 have values where it says so. -/
 theorem liftLamRefs_hold [Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) (hRsp : O.Respects)
-    {R : InputRead} [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program) (hit : R.InterpsTyped O)
+    {R : InputRead} [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program) (hit : R.InterpsTyped O)
     {r : TermSteps} {L0 L : Link} (hcl0 : L0.CloSorts R (L0.cloSorts R)) {G : Graph} [G.Reads]
     [G.Unfolds] {vs : List Value} (hL : LamsLinked O R r L0 L G vs)
     (hty : LogosTyping) (hS : SigOk (dataOf r) (sigsR r)) (hD : dataCheck (dataOf r) = true)
@@ -505,7 +504,7 @@ theorem liftLamRefs_hold [Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) (hR
     rcases Bool.or_eq_true _ _ ▸ hcl with hcl | hcl
     · exact hty'.1 hcl []
     · simp only [liftValuedB, Bool.and_eq_true, List.isEmpty_iff, List.all_eq_true] at hcl
-      obtain ⟨⟨⟨-, hds⟩, hfree⟩, hcl⟩ := hcl
+      obtain ⟨⟨hds, hfree⟩, hcl⟩ := hcl
       split at hcl
       swap
       · cases hcl
@@ -540,7 +539,7 @@ theorem liftLamRefs_hold [Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) (hR
 values of the types of `lamRefs`,
 whose applications have values where `lamRefsD` says so. -/
 theorem lamRefsD_hold [Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) (hRsp : O.Respects)
-    {R : InputRead} {r : TermSteps} [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program) (hit : R.InterpsTyped O) {L0 L : Link}
+    {R : InputRead} {r : TermSteps} [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program) (hit : R.InterpsTyped O) {L0 L : Link}
     (hcl0 : L0.CloSorts R (L0.cloSorts R)) {G : Graph} [G.Reads] [G.Unfolds] {vs : List Value}
     (hL : LamsLinked O R r L0 L G vs) (hty : LogosTyping) (hS : SigOk (dataOf r) (sigsR r))
     (hD : dataCheck (dataOf r) = true)
@@ -559,16 +558,14 @@ theorem lamRefsD_hold [Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) (hRsp 
   · rcases List.mem_append.mp hp with hp | hp
     · exact clLamRefs_hold hO hRsp hTW hit hcl0 hL hbs hEnv hV p hp
     · exact liftLamRefs_hold hO hRsp hTW hit hcl0 hL hty hS hD hP hbs hEnv hw hcalls hV p hp
-  · split at hp
-    · obtain ⟨t, ht, rfl⟩ := List.mem_map.mp hp
-      obtain ⟨h1, h2⟩ := valLamRefs_closed t ht
-      obtain ⟨bs', hc, f, f', hf⟩ :=
-        valLamRefs_hold hO hRsp hTW hit hcl0 (env := .Env [] bs) (lamVars_of_linked hL hbs) hV t ht
-      rw [h2] at hc
-      cases bs' with
-      | nil => exact ⟨h1, h2, f, f', h1 ▸ hf, fun _ h => by cases h⟩
-      | cons _ _ => exact hc.elim
-    · cases hp
+  · obtain ⟨t, ht, rfl⟩ := List.mem_map.mp hp
+    obtain ⟨h1, h2⟩ := valLamRefs_closed t ht
+    obtain ⟨bs', hc, f, f', hf⟩ :=
+      valLamRefs_hold hO hRsp hTW hit hcl0 (env := .Env [] bs) (lamVars_of_linked hL hbs) hV t ht
+    rw [h2] at hc
+    cases bs' with
+    | nil => exact ⟨h1, h2, f, f', h1 ▸ hf, fun _ h => by cases h⟩
+    | cons _ _ => exact hc.elim
 
 /-! ## The arguments where function values aren't of their types -/
 
@@ -671,11 +668,20 @@ def fnTysIn (R : InputRead) : Nat → Ty → List Ty
           else [])
     | _ => []
 
-/-- The types that the steps of `r` may say that a function value isn't of: those of the typing symbols,
+/-- The types of the parameters of the functions of the input whose results are of refined types, at the
+type arguments of their calls, that mention no variables: a call is of the type of its result where its
+arguments are of these. -/
+def contractArgTys (R : InputRead) (L : Link) : List Ty :=
+  R.contracts.flatMap fun (d : Contract) => (L.callInsts d.f).flatMap fun o =>
+    ((param_types d.ps).map (Inox.Joined.tyAt (d.tparams.zip (o.getD [])))).filter fun T =>
+      sameClosed [] T T
+
+/-- The types that the steps of `r` may say that a function value isn't of: those of the typing symbols
+and of the parameters of functions (`contractArgTys`),
 and those in the types of the terms `ts` and in these, such as the types of the parameters of a
 function value that the query applies; each with the context of its variables, if it has some. -/
 def witTys (R : InputRead) (L : Link) (ts : List TRef) : List (List CVar × Ty) :=
-  let all := (L.tys.map fun q => ([], q.2.2)) ++
+  let all := ((L.tys.map (·.2.2) ++ contractArgTys R L).map fun T => ([], T)) ++
     (ts.filter fun t => t.tenv.isEmpty).map fun t => (t.ctx, t.T)
   let tys := (all.flatMap fun (ctx, T) => (fnTysIn R 8 T).map fun T =>
       (if sameClosed [] T T then [] else ctx, T)).filter
