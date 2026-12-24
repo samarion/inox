@@ -4,7 +4,6 @@ module
 public import Inox.ValueEncodes
 public import Inox.EncodesCheck
 public import Inox.EncodesMove
-public import Inox.KeyTypes
 import all Inox.Semantics
 
 @[expose] public section
