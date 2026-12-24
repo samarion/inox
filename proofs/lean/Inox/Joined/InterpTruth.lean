@@ -2,6 +2,7 @@
 module
 
 public import Inox.Joined.InterpAgree
+public import Inox.Joined.TypedEvalIn
 public import Inox.Joined.GenericCheck
 public import Inox.FEq
 public import Inox.QEquiv
@@ -37,17 +38,17 @@ mutual
 /-- The proposition `e` is typed in the context `Γ` through its propositions: its leaves are
 Booleans without lambdas, and its quantifiers have parameters that `pok` takes and typed bodies. -/
 def tcQ (cs : List Constructor) (ss : List ADTSort) (GT : List (Callee × List Ty × List Ty × Ty))
-    (pok : List Param → Bool) (Γ : List (Id × Ty)) : Expr → Bool
+    (pok : List (Id × Ty) → List Param → Bool) (Γ : List (Id × Ty)) : Expr → Bool
   | .PropAnd es | .PropOr es => tcQs cs ss GT pok Γ es
   | .PropImplies a b | .PropEquals a b => tcQ cs ss GT pok Γ a && tcQ cs ss GT pok Γ b
   | .PropNot a => tcQ cs ss GT pok Γ a
   | .PropIf c t f => tcQ cs ss GT pok Γ c && tcQ cs ss GT pok Γ t && tcQ cs ss GT pok Γ f
-  | .Forall ps b => pok ps && tcQ cs ss GT pok (forallCtx ps Γ) b
+  | .Forall ps b => pok Γ ps && tcQ cs ss GT pok (forallCtx ps Γ) b
   | .ExtEquals _ _ | .ExtElementOfSet _ _ | .ExtSubsetOf _ _ => false
   | e => isTy .BooleanType (tcE cs ss GT [] Γ e) && !hasLam 1000000 e
 
 def tcQs (cs : List Constructor) (ss : List ADTSort) (GT : List (Callee × List Ty × List Ty × Ty))
-    (pok : List Param → Bool) (Γ : List (Id × Ty)) : List Expr → Bool
+    (pok : List (Id × Ty) → List Param → Bool) (Γ : List (Id × Ty)) : List Expr → Bool
   | [] => true
   | e :: es => tcQ cs ss GT pok Γ e && tcQs cs ss GT pok Γ es
 end
@@ -68,23 +69,30 @@ decreasing_by
     | (simp_wf; omega)
     | simp_wf
 
+/-- `Γ` has the types of the free variables of the parameters `ps` that `vars` binds, and of no
+other free variable of them. -/
+def PsBound (Γ : List (Id × Ty)) (vars : List Binding) (ps : List Param) : Prop :=
+  ∀ x, occurs_free_params x ps = true → ((ibVarTy Γ x).isSome = true ↔ ∃ a, lookup_var vars x = .Ok a)
+
 /-- The oracle determines alike in `P` and `P'` whether values have the types of parameters that
-`pok` takes, in environments of no type bindings; and the values that it doesn't determine to be of
-other types in `P` are values of `TCVA A P` at their types. -/
-structure ParamsAgree (A : Ask) (O : Oracle) (P P' : Program) (pok : List Param → Bool) : Prop where
-  det : ∀ vars vs ps β, pok ps = true →
+`pok` takes in `Γ`, in environments of no type bindings and of values of `TCVA A P0` of the types
+of `Γ` that bind the free variables of the parameters; and the values that it doesn't determine to
+be of other types in `P` are values of `TCVA A P0` at their types. -/
+structure ParamsAgree (A : Ask) (O : Oracle) (P0 P P' : Program)
+    (pok : List (Id × Ty) → List Param → Bool) : Prop where
+  det : ∀ Γ vars vs ps β, pok Γ ps = true → CtxVA A P0 Γ vars → PsBound Γ vars ps →
     (O.DetC QEquiv.SQ (.params_have_types P (.Env [] vars) vs ps) β ↔
       O.DetC QEquiv.SQ (.params_have_types P' (.Env [] vars) vs ps) β)
-  typed : ∀ vars vs ps, pok ps = true →
+  typed : ∀ Γ vars vs ps, pok Γ ps = true → CtxVA A P0 Γ vars → PsBound Γ vars ps →
     (O.WFC (.params_have_types P (.Env [] vars) vs ps) →
       O.params_have_types P (.Env [] vars) vs ps = true) →
-    TCVLA A P (erase_all ((param_types ps).map (esubst fun x => ([] : List (Id × Ty)).lookup x))) vs
+    TCVLA A P0 (erase_all ((param_types ps).map (esubst fun x => ([] : List (Id × Ty)).lookup x))) vs
 
 
 /-! ## Leaves and forms -/
 
 theorem tcQ_leaf {cs : List Constructor} {ss : List ADTSort} {GT : List (Callee × List Ty × List Ty × Ty)}
-    {pok : List Param → Bool} {Γ : List (Id × Ty)} {e : Expr} (h : Inox.FMono.propForm e = false) :
+    {pok : List (Id × Ty) → List Param → Bool} {Γ : List (Id × Ty)} {e : Expr} (h : Inox.FMono.propForm e = false) :
     tcQ cs ss GT pok Γ e = (isTy .BooleanType (tcE cs ss GT [] Γ e) && !hasLam 1000000 e) := by
   cases e <;> simp [Inox.FMono.propForm] at h <;> simp only [tcQ]
 
@@ -114,16 +122,16 @@ theorem feval_as_eval {A : Inox.Semantics.Asm} {O : Oracle} {P : Program}
 /-! ## The truth in one program, and in the other -/
 
 /-- The hypotheses of one direction, from `P₁` to `P₂`, with values typed in `P`. -/
-structure TruthDir (A : Ask) (O : Oracle) (P P₁ P₂ : Program) (pok : List Param → Bool) : Prop where
+structure TruthDir (A : Ask) (O : Oracle) (P P₁ P₂ : Program) (pok : List (Id × Ty) → List Param → Bool) : Prop where
   h₁ : AlikeBut P P₁
   h₂ : AlikeBut P P₂
   ops : ∀ qa qa', OpsAgree A P (fun _ => False) (O.withAnswers qa) P₁ (O.withAnswers qa') P₂
   interps : ∀ qa qa', InterpsAgree A P (O.withAnswers qa) P₁ (O.withAnswers qa') P₂
   typed : ∀ qa qa', TypedBy A P (O.withAnswers qa) P₁ (O.withAnswers qa') P₂
-  det : ∀ vars vs ps β, pok ps = true →
+  det : ∀ Γ vars vs ps β, pok Γ ps = true → CtxVA A P Γ vars → PsBound Γ vars ps →
     (O.DetC QEquiv.SQ (.params_have_types P₁ (.Env [] vars) vs ps) β ↔
       O.DetC QEquiv.SQ (.params_have_types P₂ (.Env [] vars) vs ps) β)
-  ty : ∀ vars vs ps, pok ps = true →
+  ty : ∀ Γ vars vs ps, pok Γ ps = true → CtxVA A P Γ vars → PsBound Γ vars ps →
     (O.WFC (.params_have_types P₁ (.Env [] vars) vs ps) →
       O.params_have_types P₁ (.Env [] vars) vs ps = true) →
     TCVLA A P (erase_all ((param_types ps).map (esubst fun x => ([] : List (Id × Ty)).lookup x))) vs
@@ -181,7 +189,7 @@ theorem ev_anyA : ∀ {es : List Expr}, (∀ a ∈ es, TrAt O A₁ P₁ A₂ P�
 end
 
 section
-variable {A : Ask} {O : Oracle} {P P₁ P₂ : Program} {pok : List Param → Bool}
+variable {A : Ask} {O : Oracle} {P P₁ P₂ : Program} {pok : List (Id × Ty) → List Param → Bool}
   {GT : List (Callee × List Ty × List Ty × Ty)} {A₁ A₂ : Inox.Semantics.Asm}
 
 /-- A leaf of a typed query has eventually in `P₂` the truth that it has in `P₁`. -/
@@ -231,7 +239,7 @@ theorem truth_leaf [EvalAdmits A P] [DataFree A] (D : TruthDir A O P P₁ P₂ p
 
 
 theorem tcQs_mem {cs : List Constructor} {ss : List ADTSort} {GT : List (Callee × List Ty × List Ty × Ty)}
-    {pok : List Param → Bool} {Γ : List (Id × Ty)} {a : Expr} :
+    {pok : List (Id × Ty) → List Param → Bool} {Γ : List (Id × Ty)} {a : Expr} :
     ∀ {es : List Expr}, tcQs cs ss GT pok Γ es = true → a ∈ es → tcQ cs ss GT pok Γ a = true
   | _ :: _, h, .head _ => by simp only [tcQs, Bool.and_eq_true] at h; exact h.1
   | _ :: _, h, .tail _ hm => by simp only [tcQs, Bool.and_eq_true] at h; exact tcQs_mem h.2 hm
@@ -239,7 +247,7 @@ theorem tcQs_mem {cs : List Constructor} {ss : List ADTSort} {GT : List (Callee 
 /-- `A₂` gives the quantifiers of typed queries, in environments of values of their types, the
 truth that `A₁` gives them. -/
 def FaAgree (A : Ask) (P : Program) (GT : List (Callee × List Ty × List Ty × Ty))
-    (pok : List Param → Bool) (A₁ A₂ : Inox.Semantics.Asm) : Prop :=
+    (pok : List (Id × Ty) → List Param → Bool) (A₁ A₂ : Inox.Semantics.Asm) : Prop :=
   ∀ Γ vs ps b, tcQ (pCs P) (pSs P) GT pok Γ (.Forall ps b) = true →
     QLeaves (AsmsOk (fun _ => False)) (.Forall ps b) → CtxVA A P Γ vs → CtxBound Γ vs (.Forall ps b) →
     ∀ r, A₁.fa (.Env [] vs) ps b = some r → A₂.fa (.Env [] vs) ps b = some r
@@ -360,7 +368,7 @@ theorem truth_step [EvalAdmits A P] [DataFree A] (D : TruthDir A O P P₁ P₂ p
 /-! ## The instances of quantifiers -/
 
 theorem leaf_facts {cs : List Constructor} {ss : List ADTSort}
-    {GT : List (Callee × List Ty × List Ty × Ty)} {pok : List Param → Bool} {Γ : List (Id × Ty)}
+    {GT : List (Callee × List Ty × List Ty × Ty)} {pok : List (Id × Ty) → List Param → Bool} {Γ : List (Id × Ty)}
     {e : Expr} (hpf : Inox.FMono.propForm e = false) (hq : tcQ cs ss GT pok Γ e = true) :
     tcE cs ss GT [] Γ e = some .BooleanType ∧ hasLam 1000000 e = false := by
   rw [tcQ_leaf hpf, Bool.and_eq_true, Bool.not_eq_true'] at hq
@@ -451,8 +459,9 @@ theorem params_answer {O : Oracle} (hTW : O.Answered) {P : Program} {env : Env} 
     O.params_have_types P env vs ps = β :=
   hTW.detC _ _ h
 
-theorem TruthDir.holds (D : TruthDir A O P P₁ P₂ pok) (hTW : O.Answered) {vars : List Binding}
-    {vs : List Value} {ps : List Param} (hp : pok ps = true)
+theorem TruthDir.holds (D : TruthDir A O P P₁ P₂ pok) (hTW : O.Answered) {Γ : List (Id × Ty)}
+    {vars : List Binding} {vs : List Value} {ps : List Param} (hp : pok Γ ps = true)
+    (hE : CtxVA A P Γ vars) (hPB : PsBound Γ vars ps)
     (h : O.WFC (.params_have_types P₁ (.Env [] vars) vs ps) ∧
       O.params_have_types P₁ (.Env [] vars) vs ps = true) :
     O.WFC (.params_have_types P₂ (.Env [] vars) vs ps) ∧
@@ -460,17 +469,18 @@ theorem TruthDir.holds (D : TruthDir A O P P₁ P₂ pok) (hTW : O.Answered) {va
   obtain ⟨⟨β, hβ⟩, ha⟩ := h
   rw [params_answer hTW hβ] at ha
   subst ha
-  have h2 := (D.det _ _ _ _ hp).1 hβ
+  have h2 := (D.det _ _ _ _ _ hp hE hPB).1 hβ
   exact ⟨⟨_, h2⟩, params_answer hTW h2⟩
 
-theorem TruthDir.back (D : TruthDir A O P P₁ P₂ pok) (hTW : O.Answered) {vars : List Binding}
-    {vs : List Value} {ps : List Param} (hp : pok ps = true)
+theorem TruthDir.back (D : TruthDir A O P P₁ P₂ pok) (hTW : O.Answered) {Γ : List (Id × Ty)}
+    {vars : List Binding} {vs : List Value} {ps : List Param} (hp : pok Γ ps = true)
+    (hE : CtxVA A P Γ vars) (hPB : PsBound Γ vars ps)
     (h : O.WFC (.params_have_types P₂ (.Env [] vars) vs ps) →
       O.params_have_types P₂ (.Env [] vars) vs ps = true) :
     O.WFC (.params_have_types P₁ (.Env [] vars) vs ps) →
       O.params_have_types P₁ (.Env [] vars) vs ps = true := by
   rintro ⟨β, hβ⟩
-  have h2 := (D.det _ _ _ _ hp).1 hβ
+  have h2 := (D.det _ _ _ _ _ hp hE hPB).1 hβ
   have e2 := h ⟨_, h2⟩
   rw [params_answer hTW h2] at e2
   rw [params_answer hTW hβ, e2]
@@ -490,7 +500,12 @@ theorem fa_step [EvalAdmits A P] [DataFree A] (D : TruthDir A O P P₁ P₂ pok)
       FaAgree A P GT pok (asmD noGraph O P₂ (g env ps b vs)) (asmD noGraph O P₁ (g env ps b vs))) :
     FaAgree A P GT pok (asmD noGraph O P₁ (.node g)) (asmD noGraph O P₂ (.node g)) := by
   intro Γ us ps b hq hl hE hB r h1
-  have hp : pok ps = true := by simp only [tcQ, Bool.and_eq_true] at hq; exact hq.1
+  have hp : pok Γ ps = true := by simp only [tcQ, Bool.and_eq_true] at hq; exact hq.1
+  have hEc := ctxV_trim hE (.Forall ps (.BooleanLiteral true))
+  have hBt : CtxBound Γ us (.Forall ps (.BooleanLiteral true)) := fun y hy =>
+    hB y (by simp only [occurs_free, Bool.or_eq_true, Bool.and_eq_true] at hy ⊢; simp at hy; simp [hy])
+  have hPc : PsBound Γ (sort_bindings (trim_vars (.Forall ps (.BooleanLiteral true)) [] us)) ps :=
+    fun x hx => hBt.trim x (by simp [occurs_free, hx])
   have hpf : partialFns P₁ = partialFns P₂ := by
     rw [partialFns_alike D.h₁, partialFns_alike D.h₂]
   have hca := fun d => Inox.FMono.asmD_as_capture (G := noGraph) (O := O) (P := P₁) d
@@ -499,28 +514,28 @@ theorem fa_step [EvalAdmits A P] [DataFree A] (D : TruthDir A O P P₁ P₂ pok)
   split_ifs at h1 with c1 c2
   · cases h1
     obtain ⟨vs, hw, ha, m, hm⟩ := c1
-    have hv := D.ty _ vs ps hp (fun _ => ha)
+    have hv := D.ty _ _ vs ps hp hEc hPc (fun _ => ha)
     obtain ⟨m', hm'⟩ := (truth_inst D hO hQ hGT (hca _) (hcb _) (IH _ ps b vs).1 hq hl hE hB hv m
       (by rw [hm]; simp)).exists
     rw [hm] at hm'
-    have h2 := D.holds hTW hp ⟨hw, ha⟩
+    have h2 := D.holds hTW hp hEc hPc ⟨hw, ha⟩
     split_ifs with d1 <;> first | rfl | exact absurd ⟨vs, h2.1, h2.2, m', hm'⟩ d1
   · cases h1
     split_ifs with d1 d2
     · exfalso
       obtain ⟨vs, hw, ha, m, hm⟩ := d1
-      have hv := D'.ty _ vs ps hp (fun _ => ha)
+      have hv := D'.ty _ _ vs ps hp hEc hPc (fun _ => ha)
       obtain ⟨m', hm'⟩ := (truth_inst D' hO hQ hGT (hcb _) (hca _) (IH _ ps b vs).2 hq hl hE hB hv m
         (by rw [hm]; simp)).exists
       rw [hm] at hm'
-      have h2 := D'.holds hTW hp ⟨hw, ha⟩
+      have h2 := D'.holds hTW hp hEc hPc ⟨hw, ha⟩
       exact c1 ⟨vs, h2.1, h2.2, m', hm'⟩
     · rfl
     · exfalso
       apply d2
       intro vs hc2 hs2
-      have hc1 := D.back hTW hp hc2
-      have hv := D.ty _ vs ps hp hc1
+      have hc1 := D.back hTW hp hEc hPc hc2
+      have hv := D.ty _ _ vs ps hp hEc hPc hc1
       obtain ⟨m, hm⟩ := c2 vs hc1 fun hpart hbs ⟨k, hk⟩ =>
         hs2 (hpf ▸ hpart) hbs (stuck_inst D hO hQ hGT (hca _) (hcb _) hq hl hE hB hv k hk)
       obtain ⟨m', hm'⟩ := (truth_inst D hO hQ hGT (hca _) (hcb _) (IH _ ps b vs).1 hq hl hE hB hv m
@@ -553,45 +568,42 @@ theorem asmC_agree [EvalAdmits A P] [DataFree A] (D : TruthDir A O P P₁ P₂ p
 end
 
 section
-variable {A : Ask} {O : Oracle} {P P' : Program} {pok : List Param → Bool}
+variable {A : Ask} {O : Oracle} {P0 P P' : Program} {pok : List (Id × Ty) → List Param → Bool}
 
-/-- **The truth of queries agrees across interpretations.** Where `P'` differs from `P` only in
-its interpretations, which have the same results as those of `P` at arguments of their types,
-the oracles with any answers compare values of `TCVA A P` alike in both, nothing is assumed, and
-the oracle determines the types of the parameters of quantifiers alike, a query that `tcQ`
-types, in an environment of such values, has the same truth in both programs, maybe with
-different fuels: it holds in one where it holds in the other, fails where it fails, and gets
-stuck where it gets stuck. -/
-theorem ftruth_interps_iff [EvalAdmits A P] [DataFree A] (hO : O.Sound) (hTW : O.Answered)
-    (hP : AlikeBut P P') (hC : ∀ qa, CollsOk A (O.withAnswers qa) P)
-    (hM : ∀ qa, CallMono (O.withAnswers qa) P)
-    (hops : ∀ qa qa', OpsAgree A P (fun _ => False) (O.withAnswers qa) P (O.withAnswers qa') P')
-    (hops' : ∀ qa qa', OpsAgree A P (fun _ => False) (O.withAnswers qa') P' (O.withAnswers qa) P)
-    (hI : ∀ qa qa', InterpsAgree A P (O.withAnswers qa) P (O.withAnswers qa') P')
-    (hI' : ∀ qa qa', InterpsAgree A P (O.withAnswers qa') P' (O.withAnswers qa) P)
-    (hQ : AsmsIn A P (fun _ => False)) (hpa : ParamsAgree A O P P' pok)
-    {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P GT) {Γ : List (Id × Ty)}
-    {q : Expr} (hq : tcQ (pCs P) (pSs P) GT pok Γ q = true)
-    (hl : QLeaves (AsmsOk (fun _ => False)) q) {bs : List Binding} (hE : CtxVA A P Γ bs)
+/-- **The truth of queries agrees across interpretations.** Where `P` and `P'` differ from `P0`
+only in their interpretations, the results of those of `P` at arguments of the types of the
+instances are values of `TCVA A P0` (`InterpsTypedAt`), those of `P'` are the same as those of `P`
+at arguments of their types, the oracles with any answers compare values of `TCVA A P0` alike in
+both, nothing is assumed, and the oracle determines the types of the parameters of quantifiers
+alike, a query that `tcQ` types in `P0`, in an environment of such values, has the same truth in
+both programs, maybe with different fuels: it holds in one where it holds in the other, fails
+where it fails, and gets stuck where it gets stuck. -/
+theorem ftruth_interps_iff [EvalAdmits A P0] [DataFree A] (hO : O.Sound) (hTW : O.Answered)
+    (hP : AlikeBut P0 P) (hP' : AlikeBut P0 P') (hC : ∀ qa, CollsIn A (O.withAnswers qa) P0 P)
+    (hS : ∀ qa, ScalarStepIn A P0 P (O.withAnswers qa))
+    (hIT : ∀ qa n, InterpsTypedAt A P0 (O.withAnswers qa) P n)
+    (hops : ∀ qa qa', OpsAgree A P0 (fun _ => False) (O.withAnswers qa) P (O.withAnswers qa') P')
+    (hops' : ∀ qa qa', OpsAgree A P0 (fun _ => False) (O.withAnswers qa') P' (O.withAnswers qa) P)
+    (hI : ∀ qa qa', InterpsAgree A P0 (O.withAnswers qa) P (O.withAnswers qa') P')
+    (hI' : ∀ qa qa', InterpsAgree A P0 (O.withAnswers qa') P' (O.withAnswers qa) P)
+    (hQ : AsmsIn A P0 (fun _ => False)) (hpa : ParamsAgree A O P0 P P' pok)
+    {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P0 GT) {Γ : List (Id × Ty)}
+    {q : Expr} (hq : tcQ (pCs P0) (pSs P0) GT pok Γ q = true)
+    (hl : QLeaves (AsmsOk (fun _ => False)) q) {bs : List Binding} (hE : CtxVA A P0 Γ bs)
     (hB : CtxBound Γ bs q) (r : Result Bool) (hr : r ≠ .OutOfFuel) :
     (∃ n, ftruth noGraph O P n (.Env [] bs) q = r) ↔ ∃ n, ftruth noGraph O P' n (.Env [] bs) q = r := by
-  have hT : ∀ qa qa', TypedBy A P (O.withAnswers qa) P (O.withAnswers qa') P' :=
-    fun qa _ n GT hGT σ Γ e T tys vs Γ0 vs0 hok hL hR hE hB hag v hv _ =>
-      haveI := hC qa
-      tcva_eval_at (Oracle.soundRest_withAnswers hO.toSoundRest qa) (hM qa) n GT hGT σ Γ e T tys
-        vs Γ0 vs0 hok hL hR hE hB hag v hv
-  have hT' : ∀ qa qa', TypedBy A P (O.withAnswers qa) P' (O.withAnswers qa') P :=
-    fun _ qa' _ GT hGT σ Γ e T tys vs Γ0 vs0 hok hL hR hE hB hag v _ hv =>
-      haveI := hC qa'
-      let ⟨N, hN⟩ := hv
-      tcva_eval_at (Oracle.soundRest_withAnswers hO.toSoundRest qa') (hM qa') N GT hGT σ Γ e T tys
-        vs Γ0 vs0 hok hL hR hE hB hag v (hN N (Int.le_refl _))
-  have D : TruthDir A O P P P' pok :=
-    ⟨AlikeBut.refl P, hP, hops, hI, hT, hpa.det, hpa.typed⟩
-  have D' : TruthDir A O P P' P pok :=
-    ⟨hP, AlikeBut.refl P, fun qa qa' => hops' qa' qa, fun qa qa' => hI' qa' qa, hT',
-      fun vars vs ps β hp => (hpa.det vars vs ps β hp).symm,
-      fun vars vs ps hp h => hpa.typed vars vs ps hp (D.back hTW hp h)⟩
+  have hS' := fun qa => Oracle.soundRest_withAnswers hO.toSoundRest qa
+  have hT : ∀ qa qa', TypedBy A P0 (O.withAnswers qa) P (O.withAnswers qa') P' := fun qa _ =>
+    have := hC qa
+    typedBy_in (hS' qa) hP (hS qa) (hIT qa)
+  have hT' : ∀ qa qa', TypedBy A P0 (O.withAnswers qa) P' (O.withAnswers qa') P := fun _ qa' =>
+    have := hC qa'
+    typedBy_back (hS' qa') hP (hS qa') (hIT qa')
+  have D : TruthDir A O P0 P P' pok := ⟨hP, hP', hops, hI, hT, hpa.det, hpa.typed⟩
+  have D' : TruthDir A O P0 P' P pok :=
+    ⟨hP', hP, fun qa qa' => hops' qa' qa, fun qa qa' => hI' qa' qa, hT',
+      fun Γ vars vs ps β hp hE hPB => (hpa.det Γ vars vs ps β hp hE hPB).symm,
+      fun Γ vars vs ps hp hE hPB h => hpa.typed Γ vars vs ps hp hE hPB (D.back hTW hp hE hPB h)⟩
   have hc := fun (Q : Program) => Inox.FMono.asmD_as_capture (G := noGraph) (O := O) (P := Q)
     (dstar noGraph O Q)
   constructor
