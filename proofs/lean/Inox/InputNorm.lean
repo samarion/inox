@@ -220,31 +220,31 @@ end
 /-! ## The simulation at a fuel -/
 
 section
-variable (f : Expr → Expr) (Good : Expr → Prop) (As : Asm) (O : Oracle) (P : Program)
+variable (f : Expr → Expr) (Good : Expr → Prop) (As As' : Asm) (O : Oracle) (P : Program)
 
-/-- At the fuel `fuel`, wherever `a` has a value in a good environment, the value is good, and `a'`
-has its rewriting in the rewritten environment and program. -/
+/-- At the fuel `fuel`, wherever `a` has a value (with the assumptions `As`) in a good environment, the value is good, and `a'`
+has its rewriting in the rewritten environment and program (with the assumptions `As'`). -/
 def SimAt (fuel : Int) (a a' : Expr) : Prop :=
   ∀ env v, WFEnv Good env → fevalA As noGraph O P fuel env a = .Ok v →
-    WFV Good v ∧ fevalA As noGraph O (normP f P) fuel (normEnv f env) a' = .Ok (normV f v)
+    WFV Good v ∧ fevalA As' noGraph O (normP f P) fuel (normEnv f env) a' = .Ok (normV f v)
 
 /-- The same of lists of expressions, element by element. -/
 def SimsAt (fuel : Int) (as as' : List Expr) : Prop :=
   ∀ env vs, WFEnv Good env → feval_listA As noGraph O P fuel env as = .Ok vs →
-    WFVs Good vs ∧ feval_listA As noGraph O (normP f P) fuel (normEnv f env) as' = .Ok (normVs f vs)
+    WFVs Good vs ∧ feval_listA As' noGraph O (normP f P) fuel (normEnv f env) as' = .Ok (normVs f vs)
 
 /-- At the fuel `fuel`, the application of a good value to good arguments is simulated. -/
 def AppAt (fuel : Int) : Prop :=
   ∀ g vs r, WFV Good g → WFVs Good vs → fapplyA As noGraph O P fuel g vs = .Ok r →
-    WFV Good r ∧ fapplyA As noGraph O (normP f P) fuel (normV f g) (normVs f vs) = .Ok (normV f r)
+    WFV Good r ∧ fapplyA As' noGraph O (normP f P) fuel (normV f g) (normVs f vs) = .Ok (normV f r)
 
-variable {f Good As O P} {fuel : Int}
+variable {f Good As As' O P} {fuel : Int}
 
-theorem sims_nil : SimsAt f Good As O P fuel [] [] := fun _ _ _ h => by
+theorem sims_nil : SimsAt f Good As As' O P fuel [] [] := fun _ _ _ h => by
   simp only [feval_listA] at h ⊢; cases h; exact ⟨trivial, rfl⟩
 
-theorem sims_cons {a a' : Expr} {as as' : List Expr} (ha : SimAt f Good As O P fuel a a')
-    (hs : SimsAt f Good As O P fuel as as') : SimsAt f Good As O P fuel (a :: as) (a' :: as') := by
+theorem sims_cons {a a' : Expr} {as as' : List Expr} (ha : SimAt f Good As As' O P fuel a a')
+    (hs : SimsAt f Good As As' O P fuel as as') : SimsAt f Good As As' O P fuel (a :: as) (a' :: as') := by
   intro env vs he h
   rw [feval_listA] at h ⊢
   rcases hv : fevalA As noGraph O P fuel env a with v | _ | _ <;> simp only [hv] at h <;>
@@ -256,7 +256,7 @@ theorem sims_cons {a a' : Expr} {as as' : List Expr} (ha : SimAt f Good As O P f
   refine ⟨⟨w1, w2⟩, ?_⟩
   simp only [e1, e2, normVs]
 
-theorem scong_Variable (x : Id) : SimAt f Good As O P fuel (.Variable x) (.Variable x) := by
+theorem scong_Variable (x : Id) : SimAt f Good As As' O P fuel (.Variable x) (.Variable x) := by
   intro env v he h
   cases env with
   | Env tys bs =>
@@ -265,9 +265,9 @@ theorem scong_Variable (x : Id) : SimAt f Good As O P fuel (.Variable x) (.Varia
     refine ⟨wf_lookup Good he h, ?_⟩
     simp only [normEnv, fevalA, env_vars, lookup_normBinds, h]
 
-theorem scong_Let (x : Id) {a a' b b' : Expr} (ha : SimAt f Good As O P fuel a a')
-    (hb : SimAt f Good As O P fuel b b') :
-    SimAt f Good As O P fuel (.Let x a b) (.Let x a' b') := by
+theorem scong_Let (x : Id) {a a' b b' : Expr} (ha : SimAt f Good As As' O P fuel a a')
+    (hb : SimAt f Good As As' O P fuel b b') :
+    SimAt f Good As As' O P fuel (.Let x a b) (.Let x a' b') := by
   intro env v he h
   rw [fevalA] at h
   rcases hv : fevalA As noGraph O P fuel env a with w | _ | _ <;> simp only [hv] at h <;>
@@ -284,16 +284,16 @@ theorem scong_Let (x : Id) {a a' b b' : Expr} (ha : SimAt f Good As O P fuel a a
 
 theorem scong_Lambda (ps : List Param) {b : Expr} (hb : Good b)
     (hfv : ∀ x, occurs_free x (.Lambda ps (f b)) = occurs_free x (.Lambda ps b)) :
-    SimAt f Good As O P fuel (.Lambda ps b) (.Lambda ps (f b)) := by
+    SimAt f Good As As' O P fuel (.Lambda ps b) (.Lambda ps (f b)) := by
   intro env v he h
   simp only [fevalA, Result.Ok.injEq] at h
   subst h
   refine ⟨⟨hb, wf_capture Good _ he⟩, ?_⟩
   simp only [fevalA, normV, capture_norm f hfv]
 
-theorem scong_Application {g g' : Expr} {as as' : List Expr} (hg : SimAt f Good As O P fuel g g')
-    (hs : SimsAt f Good As O P fuel as as') (happ : AppAt f Good As O P fuel) :
-    SimAt f Good As O P fuel (.Application g as) (.Application g' as') := by
+theorem scong_Application {g g' : Expr} {as as' : List Expr} (hg : SimAt f Good As As' O P fuel g g')
+    (hs : SimsAt f Good As As' O P fuel as as') (happ : AppAt f Good As As' O P fuel) :
+    SimAt f Good As As' O P fuel (.Application g as) (.Application g' as') := by
   intro env v he h
   rw [fevalA] at h
   rcases hv : fevalA As noGraph O P fuel env g with w | _ | _ <;> simp only [hv] at h <;>
@@ -308,5 +308,25 @@ theorem scong_Application {g g' : Expr} {as as' : List Expr} (hg : SimAt f Good 
   simp only [e2, e3]
 
 end
+
+/-- The oracle answers the questions about rewritten values, in the rewritten program, as it
+answers them about the values in the program: where it gives an answer about the latter, it gives
+the same answer, or the rewritten value, about the former. Where `f` rewrites each expression into
+one of the same meaning, a sound oracle, whose answers follow the meaning of the values, does. -/
+structure NormResp (f : Expr → Expr) (O : Oracle) : Prop where
+  value_eq : ∀ P fuel a b r, O.value_eq P fuel a b = .Ok r →
+    O.value_eq (normP f P) fuel (normV f a) (normV f b) = .Ok r
+  set_contains : ∀ P fuel xs a r, O.set_contains P fuel xs a = .Ok r →
+    O.set_contains (normP f P) fuel (normVs f xs) (normV f a) = .Ok r
+  subset : ∀ P fuel xs ys r, O.subset P fuel xs ys = .Ok r →
+    O.subset (normP f P) fuel (normVs f xs) (normVs f ys) = .Ok r
+  bag_get : ∀ P fuel es a r, O.bag_get P fuel es a = .Ok r →
+    O.bag_get (normP f P) fuel (normBag f es) (normV f a) = .Ok r
+  map_get : ∀ P fuel es k d r, O.map_get P fuel es k d = .Ok r →
+    O.map_get (normP f P) fuel (normMap f es) (normV f k) (normV f d) = .Ok (normV f r)
+  ext_equal : ∀ P a b, O.ext_equal (normP f P) (normV f a) (normV f b) = O.ext_equal P a b
+  ext_det : ∀ P a b β, O.Det (.ext_equal P a b) β →
+    O.Det (.ext_equal (normP f P) (normV f a) (normV f b)) β
+  ext_wfc : ∀ P a b, O.WFC (.ext_equal P a b) → O.WFC (.ext_equal (normP f P) (normV f a) (normV f b))
 
 end Inox.InputNorm
