@@ -69,15 +69,61 @@ def inSigs (C : Coverage) (R0 : InputRead) : InterpSigs :=
 /-- The context of the parameters `ps` of an interpretation of a function of type `T`. -/
 def interpCtx (T : Ty) (ps : List Id) : List Param := zip_params ps (erase_all (paramTysOf T))
 
-/-- The uninterpreted functions of the coverage have no type parameters, aren't flat, and have the
-kinds of the types of their parameters and of their results in the input. -/
+/-- The type parameters and the type of the uninterpreted function `f` of the input. -/
+def unintTyAt (R0 : InputRead) (f : Id) : Option (List Id × Ty) :=
+  (R0.unintTys.find? fun u => u.1 == f).map (·.2)
+
+theorem unintTParams_ne_nil {C : Coverage} {f : Id} {xs : List Id} (h : unintTParams C f = some xs) : xs ≠ [] := by
+  obtain ⟨e, -, hs⟩ := List.exists_of_findSome?_eq_some h
+  split at hs
+  · split at hs
+    · split at hs
+      · cases hs
+      · next hne => cases hs; simpa using hne
+    · cases hs
+  · cases hs
+
+theorem unintTyAt_mem {R0 : InputRead} {f : Id} {xs : List Id} {T : Ty} (h : unintTyAt R0 f = some (xs, T)) :
+    (f, xs, T) ∈ R0.unintTys := by
+  simp only [unintTyAt, Option.map_eq_some_iff] at h
+  obtain ⟨⟨g, xs', T'⟩, hf, he⟩ := h
+  cases he
+  have := List.find?_some hf
+  simp only [beq_iff_eq] at this
+  subst this
+  exact List.mem_of_find?_eq_some hf
+
+/-- An uninterpreted function `f` with the type parameters `xs` in the coverage: the input declares
+it first with these type parameters, at a type of functions whose bags are of elements of the
+coverage where they mention them (`bagsIn`), and the entry of the coverage at the elements of `xs`
+has the kinds of the types of its parameters and of its result. The functions that the checker adds
+to the encoded input (merges, `walk` and `drop`) are others, and the signature is as `polyOk` asks. -/
+def unintGenCheck (C : Coverage) (R0 : InputRead) (f : Id) (xs : List Id) : Bool :=
+  polyOk C && (C.plain.sig.merge.all fun m => m.2 != f) && (C.plain.sig.drop.all fun d => d.1 != f && d.2 != f) &&
+  match unintTyAt R0 f with
+  | some (xs', T) => decide (xs' = xs) && isArrow T && bagsInL C xs (erase_all (paramTysOf T)) &&
+      bagsIn C xs (erase (resTyOf T)) &&
+      match tparamElems C xs with
+      | some js => match C.sig.sig.unint f js, pkinds C [] (erase_all (paramTysOf T)), pkind C [] (erase (resTyOf T)) with
+        | some (ks, k), some ks', some k' => kindsEq ks ks' && kindEq k k'
+        | _, _, _ => false
+      | none => false
+  | none => false
+
+/-- The uninterpreted functions of the coverage aren't flat. Those without type parameters are at
+no elements, and have the kinds of the types of their parameters and of their results in the input;
+those with type parameters are as `unintGenCheck` asks, at elements of types without the
+datatypes of the encoder. -/
 def unintsAtCheck (C : Coverage) (R0 : InputRead) : Bool :=
-  C.sig.unint.all fun (f, is, ks, k) => is.isEmpty && !C.sig.flat.contains (f, is) &&
-    match unintTyOf R0 f with
-    | some T => match pkinds C [] (erase_all (paramTysOf T)), pkind C [] (erase (resTyOf T)) with
-      | some ks', some k' => kindsEq ks ks' && kindEq k k'
-      | _, _ => false
-    | none => false
+  C.sig.unint.all fun (f, is, ks, k) => !C.sig.flat.contains (f, is) &&
+    match unintTParams C f with
+    | some xs => unintGenCheck C R0 f xs && noBags C.names (is.map (elemTy C.elems))
+    | none => is.isEmpty &&
+      match unintTyOf R0 f with
+      | some T => match pkinds C [] (erase_all (paramTysOf T)), pkind C [] (erase (resTyOf T)) with
+        | some ks', some k' => kindsEq ks ks' && kindEq k k'
+        | _, _ => false
+      | none => false
 
 /-- The interpretation of an uninterpreted function of the type `T`, of the parameters `ps` and the
 body `b`, is one that the encoder covers with the instances `gt`: the body is pure (`pure_expr`), type
@@ -118,10 +164,6 @@ noncomputable def encInterp (C : Coverage) (R0 : InputRead) (f : Id) : Option In
       (encLamBody C.names (K_of C) R0.program (interpInsts C R0 T ps b) [] (interpCtx T ps) b))
   | _, _ => none
 
-/-- The type parameters and the type of the uninterpreted function `f` of the input. -/
-def unintTyAt (R0 : InputRead) (f : Id) : Option (List Id × Ty) :=
-  (R0.unintTys.find? fun u => u.1 == f).map (·.2)
-
 /-- Whether the encoded input interprets the uninterpreted function `f` with type parameters at the
 encodings of the type arguments `tps`: `f` is one of the coverage with type parameters
 (`unintTParams`), `tps` are as many as its type parameters in the input, and have no types of the
@@ -130,6 +172,14 @@ noncomputable def genKeep (C : Coverage) (R0 : InputRead) (f : Id) (tps : List T
   (unintTParams C f).isSome && match unintTyAt R0 f with
     | some (xs, _) => !xs.isEmpty && xs.length == tps.length && noBags C.names tps
     | none => false
+
+/-- **The interpretations of the uninterpreted functions with type parameters are pure and typed**: each
+interpretation of the input of such a function at type arguments that the encoder interprets it at
+(`genKeep`) is one that the encoder covers, at the type of the function at these, with some instances. -/
+def InterpsEncodableG (C : Coverage) (R0 : InputRead) : Prop :=
+  ∀ f xs T tps ps pts r b, unintTParams C f = some xs → unintTyAt R0 f = some (xs, T) → genKeep C R0 f tps = true →
+    lookup_interpretation R0.interps f tps = .Ok (.Interpretation f tps ps pts r b) →
+      ∃ gt, InterpEncodable C R0 (tyAt (xs.zip tps) T) ps b gt
 
 /-- What the encoder makes of an interpretation of the parameters `ps` and the body `b` of the
 uninterpreted function `f` with type parameters at the type arguments `tps`: an interpretation at
@@ -304,25 +354,24 @@ theorem unintTParams_nil {C : Coverage} (h : ∀ e ∈ C.sig.unint, e.2.1 = []) 
 section
 variable {O : Oracle} {C : Coverage} {R0 : InputRead}
 
-/-- **What `Funs` assumes of the uninterpreted functions at `sigOf C`**, where the checks hold, the
-interpretations of the input are pure and typed (`InterpsEncodable`), and the encoded program `P`
-interprets the functions as `encInterp`. -/
-theorem unints_sigOf_fit (hFA : FitAll C R0)
+/-- **What `Funs` assumes of the uninterpreted functions without type parameters at `sigOf C`**, where
+the checks hold, the interpretations of the input are pure and typed (`InterpsEncodable`), and the
+encoded program `P` interprets the functions as `encInterp`. -/
+theorem unints_sigOf_plain (hFA : FitAll C R0)
     (hc : unintsAtCheck C R0 = true)
     (hE : InterpsEncodable C R0) {P : Program}
     (hP : ∀ f ps pts r b', (∃ u ∈ C.sig.unint, u.1 = f) →
-      encInterp C R0 f = some (.Interpretation f [] ps pts r b') → InterpIn f [] ps b' P) :
-    UnintsAt C R0.program P (elemsAt C) := by
-  intro f is ks k hu
-  have hnil : ∀ e ∈ C.sig.unint, e.2.1 = [] := fun e he => by
-    have := List.all_eq_true.1 hc e he
-    simp only [Bool.and_eq_true, List.isEmpty_iff] at this
-    exact this.1.1
-  rw [sigOf_unint_plain (unintTParams_nil hnil f)] at hu
+      encInterp C R0 f = some (.Interpretation f [] ps pts r b') → InterpIn f [] ps b' P)
+    {f : Id} {is : List Nat} {ks : List Kind} {k : Kind} (hn : unintTParams C f = none)
+    (hu : (sigOf C).unint f is = some (ks, k)) : UnintAt C R0.program P (elemsAt C) f is ks k := by
+  rw [sigOf_unint_plain hn] at hu
   have hm : (f, is, ks, k) ∈ C.sig.unint := entryAt_mem hu
   have hck := List.all_eq_true.1 hc _ hm
-  simp only [Bool.and_eq_true, List.isEmpty_iff, Bool.not_eq_true'] at hck
-  obtain ⟨⟨rfl, hfl⟩, hck⟩ := hck
+  simp only [Bool.and_eq_true, Bool.not_eq_true'] at hck
+  obtain ⟨hfl, hck⟩ := hck
+  rw [hn] at hck
+  simp only [Bool.and_eq_true, List.isEmpty_iff] at hck
+  obtain ⟨rfl, hck⟩ := hck
   split at hck
   · next T hT =>
     split at hck

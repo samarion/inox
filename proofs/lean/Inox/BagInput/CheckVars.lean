@@ -209,7 +209,7 @@ theorem programs_of_checkVars (hO : O.Sound) (hi : Re.interps = allInterps C R0 
   have hat : unintsAtCheck C R0 = true := by
     have h := hm
     simp only [unintInterpsCheck, Bool.and_eq_true] at h
-    exact h.1.1.1.1.2
+    exact h.1.1.1.1.2.1
   have hUD : UnintDecl C R0 := unintDecl_of hat hud hid
   have hfa : FitAll C R0 ∧ fitBase C R0 = true := ⟨fitAll_polyQ (by
     simp only [coverCheck, Bool.and_eq_true] at h
@@ -263,7 +263,7 @@ theorem no_solution_of_checkVars (hO : O.Sound) (hR : O.Respects) (hE : O.ExtCoh
   have hat : unintsAtCheck C R0 = true := by
     have h := hm
     simp only [unintInterpsCheck, Bool.and_eq_true] at h
-    exact h.1.1.1.1.2
+    exact h.1.1.1.1.2.1
   have hUD : UnintDecl C R0 := unintDecl_of hat hud hid
   have hfa : FitAll C R0 ∧ fitBase C R0 = true := ⟨fitAll_polyQ (by
     simp only [coverCheck, Bool.and_eq_true] at h

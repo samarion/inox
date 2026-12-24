@@ -181,6 +181,23 @@ theorem unintDecl_of {C : Coverage} {R0 : InputRead} (hat : unintsAtCheck C R0 =
   refine ⟨rfl, T, _, _, hu, he, e1.trans e3, e2.trans e4, hd, ?_, htot⟩
   obtain ⟨⟨ks, k⟩, hk⟩ := Option.isSome_iff_exists.1 hen
   have hck := List.all_eq_true.1 hat _ (entryAt_mem hk)
+  simp only [Bool.and_eq_true] at hck
+  replace hck := hck.2
+  have hx : unintTParams C f = none := by
+    cases hx : unintTParams C f with
+    | none => rfl
+    | some xs =>
+      exfalso
+      rw [hx] at hck
+      simp only [unintGenCheck, Bool.and_eq_true] at hck
+      obtain ⟨⟨-, hg⟩, -⟩ := hck
+      split at hg
+      · next xs' T' hT' =>
+        simp only [Bool.and_eq_true, decide_eq_true_eq] at hg
+        have h0 := (unintDeclCheck_spec h (unintTyAt_mem hT')).1
+        exact unintTParams_ne_nil hx (hg.1.1.1.1 ▸ h0)
+      · cases hg
+  rw [hx] at hck
   simp only [hu, Bool.and_eq_true] at hck
   replace hck := hck.2
   split at hck
