@@ -131,10 +131,10 @@ theorem tcv_of_hasE {O : Oracle} {P : Program} [KeepsAdmitted O P] {N : Ty → P
   | map _ _ _ hk hw hd i1 i2 i3 =>
     intro hT
     obtain ⟨n1, n2⟩ := hN.map hT
-    have hks := tcve_of_mem fun x hx => let ⟨w, h⟩ := mem_map_keys_iff hx; i1 x w h n1
+    have hm := tcvm_of_mem fun a b h => ⟨i1 a b h n1, i2 a b h n2⟩
     have : Asked (Ask.admitted O P (.MapType _ _) (.MapV _ _ _ _)) :=
-      ⟨0, distinct_of_prims hO (hN.mapKey hT) P 0 hks hd⟩
-    refine .map (tcvm_of_mem fun a b h => ⟨i1 a b h n1, i2 a b h n2⟩) (i3 n2) ?_
+      ⟨0, distinct_of_prims hO (hN.mapKey hT) P 0 (tcve_keys hm) hd⟩
+    refine .map hm (i3 n2) ?_
     simp only [storedOk, hd, Bool.and_true, decide_eq_true_eq]
     exact ⟨by rw [← hk, erase_erase], by rw [← hw, erase_erase]⟩
   | adt hc hf hl _ _ ih =>
