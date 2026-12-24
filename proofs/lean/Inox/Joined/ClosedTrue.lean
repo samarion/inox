@@ -129,11 +129,11 @@ theorem reps_length : ∀ {as : List AV} {vs : List Value}, AV.Reps as vs → as
   | [], _ :: _, h => by simp [AV.Reps] at h
   | _ :: _, [], h => by simp [AV.Reps] at h
 
-theorem bind_all_ok : ∀ {ps : List Id} {vs : List Value}, ps.length = vs.length →
+theorem bind_all_ok_of_length : ∀ {ps : List Id} {vs : List Value}, ps.length = vs.length →
     ∃ bs, bind_all ps vs = .Ok bs
   | [], [], _ => ⟨[], rfl⟩
   | p :: ps, v :: vs, h => by
-    obtain ⟨bs, hb⟩ := bind_all_ok (ps := ps) (vs := vs) (by simpa using h)
+    obtain ⟨bs, hb⟩ := bind_all_ok_of_length (ps := ps) (vs := vs) (by simpa using h)
     exact ⟨Binding.Binding p v :: bs, by simp [bind_all, hb]⟩
   | [], _ :: _, h => by simp at h
   | _ :: _, [], h => by simp at h
@@ -178,7 +178,7 @@ theorem cev_sound : ∀ (n : Nat) (σ : Id → Option AV) (env : Env) (e : Expr)
       · next f0 tparams ps ptys res body hf =>
         split at h
         · next hl =>
-          obtain ⟨bs, hbs⟩ := bind_all_ok (ps := ps) (vs := vs) (by rw [hl, reps_length hr])
+          obtain ⟨bs, hbs⟩ := bind_all_ok_of_length (ps := ps) (vs := vs) (by rw [hl, reps_length hr])
           obtain ⟨v, rv, ev⟩ := ih (avLookup ps avs) (Env.Env (bind_types tparams tps (env_types env)) bs)
             body b (F - 1) (fun x a hx => avLookup_bind hr hbs x a hx) h (by omega)
           refine ⟨v, rv, ?_⟩

@@ -137,7 +137,7 @@ theorem is_ofKind {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals} :
   | .unit, _, .unit => rfl
   | .wrap _, _, .wrap _ => ⟨_, _, rfl⟩
   | .prim, _, _ | .any, _, _ | .data _, _, _ | .code _, _, _ | .fn _ _, _, _ | .fp _ _, _, _
-  | .rm, _, _ => trivial
+  | .rm, _, _ | .truth, _, _ => trivial
 theorem are_ofKinds {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals} :
     ∀ {ks : List LK} {vs : List Value}, Has T Cd (.tuple ks) (.TupleV vs) → AreAll (ofKinds ks) vs
   | [], _, .tupleNil => trivial
