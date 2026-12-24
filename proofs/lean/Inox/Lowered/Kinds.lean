@@ -1962,40 +1962,11 @@ structure CMap where
   kinds : Id → List Ty → Option (Id × List LK)
   /-- the constructors of the lowered program whose fields are of kinds in that of any value -/
   anyF : Id → Bool := fun _ => true
-  /-- what the lowering makes of the types of keys: the type `A'` of the keys of a lowered map
-  whose keys are stored at the type `T` of the input. By default, a type that the lowered program
-  counts as infinite (`countless`) where the input does, which is all that the comparisons of the
-  maps need while maps over finite types of keys are refused there. A type of keys that the two
-  programs count alike would serve these comparisons too, also over finite keys. -/
-  keyTy : Ty → Ty → Prop := fun T A' => countless T = true → countless A' = true
-  /-- the lowered program counts the lowered keys of a `countless` type of keys as infinite -/
-  keyTy_countless : ∀ T A', keyTy T A' → countless T = true → countless A' = true := by
-    intro _ _ h; exact h
 
 instance : CoeFun CMap fun _ => Id → List Ty → Option Id := ⟨CMap.name⟩
 
-/-- The lowered map of keys of the type `A'` has keys of the type that `K` lowers the stored type
-`A` of the keys of its kind to, where that is known. -/
-def CMap.KeyTag (K : CMap) (A : Option Ty) (A' : Ty) : Prop := ∀ T, A = some T → K.keyTy T A'
-
-theorem CMap.keyTag_none (K : CMap) (A' : Ty) : K.KeyTag none A' := fun _ h => by cases h
-
-/-- The kind of keys of a known stored type is in that of the same or of an unknown one. -/
-theorem CMap.keyTag_sub {K : CMap} {A A' : Option Ty} {X : Ty}
-    (hs : optTyEq A A' = true ∨ A' = none) (h : K.KeyTag A X) : K.KeyTag A' X := by
-  rcases hs with hs | rfl
-  · rw [← optTyEq_eq hs]; exact h
-  · exact K.keyTag_none X
-
-/-- The lowered program counts the keys of a lowered map as infinite where the input counts those of
-its kind as `countless`. -/
-theorem CMap.keyTag_keysInf {K : CMap} {A : Option Ty} {A' : Ty} (h : K.KeyTag A A')
-    (hA : A.any countless = true) (P : Program) : keysInf P A' = true := by
-  obtain ⟨T, hT, hc⟩ := (Option.any_eq_true _ _).mp hA
-  exact keysInf_countless (K.keyTy_countless T A' (h T hT) hc)
-
 /-- The constructors of `S`. -/
-abbrev LSig.cmap (S : LSig) : CMap := { name := S.ctors, kinds := S.kinds, anyF := S.anyCtors }
+abbrev LSig.cmap (S : LSig) : CMap := ⟨S.ctors, S.kinds, S.anyCtors⟩
 
 mutual
 /-- The value `v` of the input is the value `v'` of the lowered program up to the names of
@@ -2306,7 +2277,7 @@ def VKF (K : CMap) (C : Codes) (CT : DCodes) (R : LK → Value → Value → Pro
   | .tupd _ _, _, _ => False
   | .mset _ e, .SetV _ xs, .SetV _ xs' => Pm (R e) xs xs'
   | .mset _ _, _, _ => False
-  | .mmap A _ k w, .MapV _ _ xs d, .MapV A' _ xs' d' => K.KeyTag A A' ∧ LookRel (R k) (R w) xs d xs' d'
+  | .mmap _ _ k w, .MapV _ _ xs d, .MapV _ _ xs' d' => LookRel (R k) (R w) xs d xs' d'
   | .mmap _ _ _ _, _, _ => False
   | k, v, v' => AtomR C CT k v v'
 
@@ -2343,8 +2314,8 @@ def VK (K : CMap) (C : Codes) (k : LK) (v v' : Value) (CT : DCodes := DCodes.all
   | .tupd _ _, _, _ => False
   | .mset _ e, .SetV _ xs, .SetV _ xs' => Pm (fun x x' => VK K C e x x' CT) xs xs'
   | .mset _ _, _, _ => False
-  | .mmap A _ k w, .MapV _ _ xs d, .MapV A' _ xs' d' =>
-    K.KeyTag A A' ∧ LookRel (fun x x' => VK K C k x x' CT) (fun x x' => VK K C w x x' CT) xs d xs' d'
+  | .mmap _ _ k w, .MapV _ _ xs d, .MapV _ _ xs' d' =>
+    LookRel (fun x x' => VK K C k x x' CT) (fun x x' => VK K C w x x' CT) xs d xs' d'
   | .mmap _ _ _ _, _, _ => False
   | .char, v, v' => ∃ c, v = .CharV c ∧ v' = .BVV false 16 c ∧ BvOk 16 c
   | .unit, v, v' => v = .UnitV ∧ v' = .TupleV []
@@ -2411,7 +2382,7 @@ theorem vkF_mono (hC : CodesLe C C')
   case tuple => cases v <;> cases v' <;> first | exact hv.elim | exact rels_mono h hv
   case tupd => cases v <;> cases v' <;> first | exact hv.elim | exact ⟨hv.1, rels_mono h hv.2⟩
   case mset => cases v <;> cases v' <;> first | exact hv.elim | exact pm_mono (h _) hv
-  case mmap => cases v <;> cases v' <;> first | exact hv.elim | exact ⟨hv.1, lookRel_mono (h _) (h _) hv.2⟩
+  case mmap => cases v <;> cases v' <;> first | exact hv.elim | exact lookRel_mono (h _) (h _) hv
   case code g => exact codeR_mono (hA g) hv
   case fn g n =>
     obtain ⟨j, ps, h1, h2⟩ := hv
@@ -2547,10 +2518,7 @@ theorem vkw_iff {k : LK} {v v' : Value} : VKw K C CT k v v' ↔ VKF K C CT (VKw 
         | exact h.elim
         | (obtain ⟨n, hn⟩ := rels_cont h.2; exact ⟨n, h.1, hn⟩)
     case mset => cases v <;> cases v' <;> first | exact h.elim | exact pm_cont h
-    case mmap =>
-      cases v <;> cases v' <;> first
-        | exact h.elim
-        | (obtain ⟨n, hn⟩ := lookRel_cont h.2; exact ⟨n, h.1, hn⟩)
+    case mmap => cases v <;> cases v' <;> first | exact h.elim | exact lookRel_cont h
     all_goals exact ⟨0, h⟩
 
 mutual
@@ -2570,7 +2538,7 @@ theorem vk_iff_vkw : ∀ {k : LK} {v v' : Value}, VK K C k v v' CT ↔ VKw K C C
     rw [vkw_iff]
     cases v <;> cases v' <;> try exact Iff.rfl
     simp only [VK, VKF]
-    exact and_congr Iff.rfl ⟨lookRel_mono (fun _ _ => vk_iff_vkw.mp) fun _ _ => vk_iff_vkw.mp,
+    exact ⟨lookRel_mono (fun _ _ => vk_iff_vkw.mp) fun _ _ => vk_iff_vkw.mp,
       lookRel_mono (fun _ _ => vk_iff_vkw.mpr) fun _ _ => vk_iff_vkw.mpr⟩
   | .int, _, _ | .prim, _, _ | .any, _, _ | .wrap _, _, _ | .bool, _, _ | .bv _ _, _, _
   | .real, _, _ | .char, _, _ | .unit, _, _ | .sbv _, _, _ | .fp _ _, _, _ | .rm, _, _
@@ -2819,7 +2787,7 @@ theorem vk_sub : ∀ {k k' : LK}, Sub k k' = true →
     · exact .kind (k := .mmap A B k w) rfl (vk_iff_vkw.mp h)
     · cases v <;> cases v' <;> try exact (h : False).elim
       simp only [VK] at h ⊢
-      exact ⟨CMap.keyTag_sub hs.1.1.1 h.1, lookRel_mono (fun _ _ => vk_sub hs.1.2) (fun _ _ => vk_sub hs.2) h.2⟩
+      exact lookRel_mono (fun _ _ => vk_sub hs.1.2) (fun _ _ => vk_sub hs.2) h
   | .data s, k', hs, v, v', h => by
     cases k' <;> simp [Sub] at hs
     · exact .kind (k := .data s) rfl (vk_iff_vkw.mp h)
