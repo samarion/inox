@@ -169,7 +169,7 @@ theorem refDetOf_at (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
   have hs : FnTyping.SameFns R0.program Re.program := by
     simp only [FnTyping.SameFns, InputRead.program, htot]
   simp only [varSigCheck, Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at hsc
-  obtain ⟨⟨⟨ht0, hpk⟩, hna⟩, -⟩ := hsc
+  obtain ⟨⟨ht0, hpk⟩, hna⟩ := hsc
   have hna := fun {G} => varAsms (G := G) hna
   have hW : ∀ d, (sigOf C).sorts C.names.wbag ≠ some d := fun d hd =>
     hpl _ (hB.sortsS _ d.1 d.2 hd).1
@@ -700,7 +700,7 @@ theorem oneWay_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF : �
     simp only [FnTyping.SameFns, InputRead.program, htot]
   have hsc' := hsc
   simp only [varSigCheck, Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at hsc'
-  obtain ⟨⟨⟨ht0, hpk⟩, hna⟩, -⟩ := hsc'
+  obtain ⟨⟨ht0, hpk⟩, hna⟩ := hsc'
   have hna := fun {G} => varAsms (G := G) hna
   have ownd := own_of_check hbl hB hfx how
   have elems := elems_of_check hO1 hT1 hok h hi hc hbl hel
