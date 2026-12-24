@@ -904,7 +904,7 @@ def lamCodeFailOkB (all : Bool) (R : InputRead) (r : TermSteps) (L : Link) (u : 
 does (`bodyReflB`). -/
 def liftFailOkB (all : Bool) (R : InputRead) (r : TermSteps) (L : Link) (l : LiftLam) : Bool :=
   match (L.sig R).lams l.sig.name, (sigOf l.eq).params with
-  | some (ps, b, .code h), _ :: xs => bodyReflB all R r L [] (liftCond R L (dataOf r) (sigsR r) l
+  | some (ps, b, .code h), _ :: xs => bodyReflB all R r L (L.lmArgsW false) (liftCond R L (dataOf r) (sigsR r) l
       ps) l.eq ((L.sig R).lamKind l.sig.name) h ps
       (letsE ((L.sig R).lamDefs l.sig.name) b) l.vars xs
   | _, _ => false
@@ -917,7 +917,8 @@ def lamCodeFailsOf (all : Bool) (R : InputRead) (r : TermSteps) (L0 : Link) : Li
   ((lamCodesOf R r L0).filter fun q => lamCodeFailOkB all R r L1 q.guard q.eq &&
       lamCodeFailOkB all R r L2 q.guard q.eq) ++
     ((liftsOf R r L0).filter fun l =>
-      liftFailOkB all R r L1 l && liftFailOkB all R r L2 l).map (·.code (dataOf r))
+      liftFailOkB all R r L1 l && liftFailOkB all R r L2 l).map (·.code (dataOf r)
+        (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query))
 
 /-- The applications of the code `j` of the function value `w` of a lambda fail exactly where the
 lowered body of the lambda does (`bodyReflB`). -/
@@ -1027,14 +1028,14 @@ theorem liftLam_failsIn [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Soun
     (h : liftOkB R L (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) l = true)
     (hf : liftFailOkB all R r L l = true) :
-    (l.code (dataOf r)).FailsIn (CodeArgs O R L all) G O (linkProgram R r L0) (dataOf r) (sigsR r) M := by
+    (l.code (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query)).FailsIn (CodeArgs O R L all) G O (linkProgram R r L0) (dataOf r) (sigsR r) M := by
   intro hg
   obtain ⟨ps, b, h, c, xs, Ts, U, ks, k, b', vsI, vars, w, j, B, hlk, hpar, hname, hbb, hcnd, hl, hj, hB, hcd,
-    hap, hap', hE, hEv, hcode⟩ := liftLam_at hO hRsp hD hTW hL hty hS hP hbs hEnv hw hcalls hV h hg
+    hap, hap', hE, hcs, hEv, hcode⟩ := liftLam_at hO hRsp hD hTW hL hty hS hP hbs hEnv hw hcalls hV h hg
   simp only [liftFailOkB, hlk, hpar] at hf
   exact ⟨vars, hE, failsIn_of_code hO hD hL hF
     hbb hl hpar hname hf hcnd hj hB hcd hap
-    (fun ha => ⟨_, hap' ha⟩) hEv (fun _ h => by cases h) hcode⟩
+    (fun ha => ⟨_, hap' ha⟩) hEv hcs hcode⟩
 
 /-- **The applications of the codes of the lambdas of the query fail exactly where their bodies do**,
 in the graph of the link, where `lamCodeFailOkB` accepts them, at the arguments of `CodeArgs`. -/
