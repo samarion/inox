@@ -169,7 +169,7 @@ theorem refDetOf_at (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
   have hs : FnTyping.SameFns R0.program Re.program := by
     simp only [FnTyping.SameFns, InputRead.program, htot]
   simp only [varSigCheck, Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at hsc
-  obtain ⟨⟨ht0, hpk⟩, hna⟩ := hsc
+  obtain ⟨⟨⟨ht0, hpk⟩, hna⟩, -⟩ := hsc
   have hna := fun {G} => varAsms (G := G) hna
   have hW : ∀ d, (sigOf C).sorts C.names.wbag ≠ some d := fun d hd =>
     hpl _ (hB.sortsS _ d.1 d.2 hd).1
@@ -338,7 +338,7 @@ theorem refDetOf_at (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
         TypeDet O1 R0.program (.TupleType As) →
           O1.has_type R0.program (.Env [] []) f (.FunctionType As (erase u)) = true) →
       IsFn T →
-      (tidyFree u = true → tidyFree T = true) →
+      (tidyFree (keptAt C.names (sigOf C)) u = true → tidyFree (keptAt C.names (sigOf C)) T = true) →
       FnDet O1 R0.program Re.program C.names (relAt O1 C R0 Re) (fun _ => veq O1 R0.program) (elemsAt C) (sigOf C)
         Γ T As As' qS qP u ks k ∧ plainS (.TupleType As) := by
     intro Γ T t t' As As' u ks k qS qP hc ee eA eA' tS tP hty hfn htd
@@ -386,7 +386,7 @@ theorem refDetOf_at (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
           argsDet_refArg hT1 tS tP eA hB hSo hkS.keeps hFn.2.2.2 hcov hI h3 hplS Γ⟩
       · exact ⟨argsEnc_refDet tS tP eA eA' h3 h4 h0, argsDet_refDet tS tP eA h0 h3 h4⟩
     refine ⟨⟨{ args.1 with
-      shape := ee, args0 := a1, sameA := a2, res0 := u1.pos, sameR := u2
+      shape := ee, args0 := a1, sameA := a2, res0 := fun vars vars' v v' hr _ => (u1 vars vars').pair v v' hr, sameR := u2
       adm := fun vars f f' hf1 hr hc => ?_, fwd := fun f hf => ?_ }, args.2, u1, det, dR, d2, d3,
       hbk hu (erase_erase u) hkf2.2, by
         rw [ee]
@@ -463,7 +463,7 @@ theorem refDetOf_at (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
     (fun a t k ht => by
       obtain ⟨b, hb, ht⟩ := posA a t k ht
       have := (posAt b t k ht).2
-      exact ⟨ht.1, fun ha => (this.1 (hb ha)).pos, fun n => this.2.1.below hT1 n⟩)
+      exact ⟨ht.1, fun ha => (this.1 (hb ha)).toPair, fun n => this.2.1.below hT1 n⟩)
     (fun Γ k x p p' h vars vars' v v' hΓ hr hp => by rw [← (pred Γ k x p p' h vars vars' v v' hΓ hr).2.2]; exact hp)
     (fun Γ ts ts' u ks k h => (fnT Γ ts ts' u ks k h).1.fn)
     (fun Γ ps ps' u ks k h => ⟨(piT Γ ps ps' u ks k h).1, (piT Γ ps ps' u ks k h).2.1.fn⟩)
@@ -474,7 +474,7 @@ theorem refDetOf_at (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects)
       rcases Bool.or_eq_true _ _ ▸ h with h | h
       · obtain ⟨h1, -, -, h3, h4⟩ := insts _ _ _ _ _ h
         exact (inst_refEnc hB hSo hFn.2.2.2 hT1 hcov hI h1
-          (fun ha => ⟨(pos _ _ ⟨erase_erase _, h3⟩).2.1.pos, h4 ha⟩) Γ).below m
+          (fun ha => ⟨(pos _ _ ⟨erase_erase _, h3⟩).2.1.toPair, h4 ha⟩) Γ).below m
       · obtain ⟨b, hb, h | ⟨hd, h⟩⟩ := fnsAt _ _ _ _ _ _ h
         · exact ((RefEnc.below (hJf _ _ _ _ _ h Γ).1 m)).arg hb
         · exact hm0 hd ▸ (hD _ _ _ _ _ h Γ).arg hb)
@@ -700,7 +700,7 @@ theorem oneWay_of (hO : O.Sound) (hTW : O.Answered) (hR : O.Respects) (hTWF : �
     simp only [FnTyping.SameFns, InputRead.program, htot]
   have hsc' := hsc
   simp only [varSigCheck, Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at hsc'
-  obtain ⟨⟨ht0, hpk⟩, hna⟩ := hsc'
+  obtain ⟨⟨⟨ht0, hpk⟩, hna⟩, -⟩ := hsc'
   have hna := fun {G} => varAsms (G := G) hna
   have ownd := own_of_check hbl hB hfx how
   have elems := elems_of_check hO1 hT1 hok h hi hc hbl hel

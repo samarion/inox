@@ -617,7 +617,7 @@ theorem refTy_encAt {pos : Bool → Ty → Kind → Prop} {pred : List (Id × Ki
     {fn : List (Id × Kind) → List Ty → List Ty → Ty → List Kind → Kind → Prop}
     {pi : List (Id × Kind) → List Param → List Param → Ty → List Kind → Kind → Prop} {bag : Ty → Ty → Nat → Prop}
     {srt : Id → List Id → Prop} {inst : Bool → Bool → Id → List Ty → List Ty → Kind → Prop} (hpos : ∀ a t k, pos a t k → erase t = t ∧
-      (a = false → EncPos O Ps P N R E T0 S t k) ∧ ∀ n, FwdBelow O Ps P N R E T0 S t (encTy N t) k n)
+      (a = false → PosPair O Ps P N R E T0 S t k) ∧ ∀ n, FwdBelow O Ps P N R E T0 S t (encTy N t) k n)
     (hpred : ∀ Γ k x p p', pred Γ k x p p' → ∀ vars vars' v v', VarsRel O P N R E T0 S Γ vars vars' →
       Rel O P N R E T0 S k v v' → O.holds Ps (.Env [] (.Binding x v :: vars)) p = true →
         O.holds P (.Env [] (.Binding x v' :: vars')) p' = true)
@@ -640,7 +640,7 @@ theorem refTy_encAt {pos : Bool → Ty → Kind → Prop} {pred : List (Id × Ki
       RefEnc O Ps P N R E T0 S a Γ t (encTy N t) k := by
     intro a Γ t k h
     obtain ⟨e, h, hf⟩ := hpos a t k h
-    refine .of (by rw [erase_enc]) (fun ha vars vars' v v' _ hr _ hv => (h ha).pair vars vars' v v' (by rwa [e] at hr) hv)
+    refine .of (by rw [erase_enc]) (fun ha vars vars' v v' _ hr htv hv => h ha vars vars' v v' (by rwa [e] at hr) htv hv)
       fun vars vars0 v hΓ0 hv => ?_
     rw [has_type_vars hO hT e Ps vars []] at hv
     obtain ⟨w, v', q, t1, hr⟩ := hf _ v (Nat.lt_succ_self _) hv
