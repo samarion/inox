@@ -1,0 +1,2 @@
+[[34m  Info  [0m] k_set.smt3 => UNKNOWN
+; cvc5 refuses the query: Error: {* -> mapDefault$4}@?:? (of class inox.ast.Expressions$FiniteMap) is unsupported by solver smt-cvc5: Cannot encode map with non-constant default value. Trace: 
