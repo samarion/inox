@@ -1,8 +1,22 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.FnBack
-import Inox.ExtCoherent
-import Inox.FnVars
-import Inox.PiTyping
+module
+
+public import Inox.FnBack
+public import Inox.ExtCoherent
+public import Inox.FnVars
+public import Inox.PiTyping
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Whether a function that encodes one of the input is of a type of functions is determined

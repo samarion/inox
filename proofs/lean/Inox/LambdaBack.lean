@@ -1,7 +1,13 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.ClosureEncodes
-import Inox.ValueEncodes
-import Inox.FnApply
+module
+
+public import Inox.ClosureEncodes
+public import Inox.ValueEncodes
+public import Inox.FnApply
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The closures of encoded lambdas relate to closures of the input

@@ -1,7 +1,21 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.CmpChecked
-import Inox.TypesFitCheck
-import Inox.ExprEq
+module
+
+public import Inox.CmpChecked
+public import Inox.TypesFitCheck
+public import Inox.ExprEq
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The instances of the encoded program for the instances of functions with type parameters

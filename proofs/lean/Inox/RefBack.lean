@@ -1,8 +1,22 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.FnTyAdmits
-import Inox.PiTypedBack
-import Inox.RefArgs
-import Inox.RefParams
+module
+
+public import Inox.FnTyAdmits
+public import Inox.PiTypedBack
+public import Inox.RefArgs
+public import Inox.RefParams
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Quantifiers over types with refinements that hold functions

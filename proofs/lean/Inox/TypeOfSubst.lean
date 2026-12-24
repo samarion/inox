@@ -1,8 +1,22 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.TypeParams
-import Inox.BagInput.PolyFns
-import Inox.EncPure
-import Inox.Joined.InstComplete
+module
+
+public import Inox.TypeParams
+public import Inox.BagInput.PolyFns
+public import Inox.EncPure
+public import Inox.Joined.InstComplete
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Typing under a substitution of the type parameters

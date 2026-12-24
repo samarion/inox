@@ -1,12 +1,25 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.Admissible
-import Inox.Joined.GtOf
-import Inox.Joined.LamsPure
-import Inox.Joined.Read
-import Inox.Joined.ScopedTyping
-import Inox.Joined.TcvEquiv
-import Inox.Joined.TypeOfBridge
-import Inox.TypeCheck
+module
+
+public import Inox.Joined.Admissible
+public import Inox.Joined.GtOf
+public import Inox.Joined.LamsPure
+public import Inox.Joined.Read
+public import Inox.Joined.ScopedTyping
+public import Inox.Joined.TcvEquiv
+public import Inox.Joined.TypeOfBridge
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The instances of the functions that a lambda calls
@@ -19,11 +32,11 @@ as Inox checks them (`lamGt_ok`).
 namespace Inox.Joined
 
 open Inox.Semantics
-open Inox.TypeCheck (lookupInterpC lookupInterpC_eq)
 
-/-- `instances-ok`, with the type check of `tcE` and the comparisons of types of `ebeq`. -/
+/-- `instances-ok` of instances of functions of the program, with the type check of `tcE` and the
+comparisons of types of `ebeq`. -/
 def gtOkB : Program → List Inst → List Inst → Bool
-  | .Program fs cs ss is _ _, gt, insts => insts.all fun
+  | .Program fs cs ss _ _ _, gt, insts => insts.all fun
     | .Instance g tps ts u => match lookup_fun fs g with
       | .Ok (.FunDef _ tparams ids pts r body) =>
         ids_fit_exactly ids ts && ids_fit_exactly tparams tps && declared_types ss tps &&
@@ -34,13 +47,7 @@ def gtOkB : Program → List Inst → List Inst → Bool
         | some T => ebeq T (erase u)
         | none => false
       | _ => false
-    | .Interp f tps ts u => declared_types ss tps && match lookupInterpC is f (erase_all tps) with
-      | .Ok (.Interpretation _ _ params pts r body) =>
-        ids_fit_exactly params ts && ebeqs (erase_all ts) (erase_all pts) && ebeq (erase u) (erase r) &&
-        match tcE cs ss (instL gt) [] (ctxL (zip_params params ts)) body with
-        | some T => ebeq T (erase u)
-        | none => false
-      | _ => false
+    | .Interp _ _ _ _ => false
 
 theorem instances_ok_of_gtOkB {P : Program} {gt : List Inst} :
     ∀ {insts : List Inst}, gtOkB P gt insts = true → instances_ok P gt insts = true
@@ -64,26 +71,9 @@ theorem instances_ok_of_gtOkB {P : Program} {gt : List Inst} :
         simp [hf, hf', hd, program_sorts, is_type]
       · cases ht
     · cases h1
-  | .Interp g tps ts u :: rest, h => by
-    obtain ⟨fs, cs, ss, is, eqs, x⟩ := P
-    simp only [gtOkB, List.all_cons, Bool.and_eq_true] at h
-    obtain ⟨⟨hd, h1⟩, h2⟩ := h
-    rw [lookupInterpC_eq] at h1
-    have ih := instances_ok_of_gtOkB (P := .Program fs cs ss is eqs x) (gt := gt)
-      (insts := rest) (by simpa [gtOkB] using h2)
-    simp only [instances_ok, ih, Bool.and_true]
-    split at h1
-    · rename_i f' us params pts r body hl
-      simp only [hl]
-      simp only [Bool.and_eq_true] at h1
-      obtain ⟨⟨⟨hf, he⟩, hr⟩, ht⟩ := h1
-      rw [type_of_eq _ _ _ _ _ _ gt _ body (Nat.lt_succ_self _)]
-      split at ht
-      · rename_i T hT
-        rw [show ctxL [] = [] from rfl, hT, ebeq_sound ht, ebeqs_sound he, ebeq_sound hr]
-        simp [hf, hd, program_sorts, is_type]
-      · cases ht
-    · cases h1
+  | .Interp _ _ _ _ :: _, h => by
+    obtain ⟨fs, cs, ss, is, eqs, x⟩ := ‹Program›
+    simp [gtOkB] at h
 
 /-- The instances of the functions that the body `b` of a lambda calls, if `gtOkB` accepts them. -/
 def lamGt (R : InputRead) (b : Expr) : List Inst :=

@@ -1,6 +1,12 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Equivalent
-import Inox.Founded
+module
+
+public import Inox.Equivalent
+public import Inox.Founded
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The oracle of the semantics

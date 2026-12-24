@@ -1,4 +1,10 @@
-import Inox.Encoded
+module
+
+public import Inox.Encoded
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-! # Encodings at a signature with more elements
 

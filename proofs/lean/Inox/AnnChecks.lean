@@ -1,5 +1,11 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.ValueEncodes
+module
+
+public import Inox.ValueEncodes
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The annotations of values that check

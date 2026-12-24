@@ -1,14 +1,28 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.BagInput.Functions
-import Inox.BagInput.LamsEncOf
-import Inox.BagInput.MergeAdm
-import Inox.BagInput.LamsSubstOf
-import Inox.BagInput.InvFwd
-import Inox.BagInput.FieldSorts
-import Inox.BagInput.RefInsts
-import Inox.RefParams
-import Inox.FnEncDet
-import Inox.DataResults
+module
+
+public import Inox.BagInput.Functions
+public import Inox.BagInput.LamsEncOf
+public import Inox.BagInput.MergeAdm
+public import Inox.BagInput.LamsSubstOf
+public import Inox.BagInput.InvFwd
+public import Inox.BagInput.FieldSorts
+public import Inox.BagInput.RefInsts
+public import Inox.RefParams
+public import Inox.FnEncDet
+public import Inox.DataResults
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Inputs with bags whose variables are functions

@@ -1,9 +1,23 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.FnApplyBack
-import Inox.FnTypedBack
-import Inox.SameAlike
-import Inox.ConstFns
-import Inox.AsmApply
+module
+
+public import Inox.FnApplyBack
+public import Inox.FnTypedBack
+public import Inox.SameAlike
+public import Inox.ConstFns
+public import Inox.AsmApply
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Functions of the input are of a type of functions where their encodings are

@@ -1,5 +1,11 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Lowered.CanonK
+module
+
+public import Inox.Lowered.CanonK
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The values that one value is lowered to

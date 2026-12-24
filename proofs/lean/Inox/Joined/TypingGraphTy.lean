@@ -1,8 +1,22 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Lowered.KindLike
-import Inox.Lowered.TypingClauses
-import Inox.Bridge.Translation
-import Inox.Joined.Retype
+module
+
+public import Inox.Lowered.KindLike
+public import Inox.Lowered.TypingClauses
+public import Inox.Bridge.Translation
+public import Inox.Joined.Retype
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Typing symbols as functions of the SMT values

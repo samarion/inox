@@ -1,7 +1,13 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.ElemTyping
-import Inox.ArgTyping
-import Inox.Mathlib.Forall2
+module
+
+public import Inox.ElemTyping
+public import Inox.ArgTyping
+public import Inox.Mathlib.Forall2
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The values of sorts whose fields hold bags

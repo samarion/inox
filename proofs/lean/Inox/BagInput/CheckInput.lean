@@ -1,9 +1,23 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.BagInput.CheckVars
-import Inox.BagInput.LamsRead
-import Inox.BagInput.UnintVars
-import Inox.TypeCheck
-import Inox.Intended
+module
+
+public import Inox.BagInput.CheckVars
+public import Inox.BagInput.LamsRead
+public import Inox.BagInput.UnintVars
+public import Inox.TypeCheck
+public import Inox.Intended
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The check of the inputs of certificates whose variables hold functions next to bags

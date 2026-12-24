@@ -1,6 +1,12 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.TypedEncodes
-import Inox.EncTypeLaws
+module
+
+public import Inox.TypedEncodes
+public import Inox.EncTypeLaws
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # What the encoder of typed expressions makes of them has the encoded type

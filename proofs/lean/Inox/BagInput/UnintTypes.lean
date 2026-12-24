@@ -1,12 +1,26 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
+module
+
 -- SPDX-License-Identifier: Apache-2.0
-import Inox.BagInput.AdmHooksOf
-import Inox.BagInput.ClosureHook
-import Inox.BagInput.LamChecks
-import Inox.BagInput.Unints
-import Inox.Joined.Read
-import Inox.Joined.GtOf
-import Inox.BagInput.GenericCopies
+public import Inox.BagInput.AdmHooksOf
+public import Inox.BagInput.ClosureHook
+public import Inox.BagInput.LamChecks
+public import Inox.BagInput.Unints
+public import Inox.Joined.Read
+public import Inox.Joined.GtOf
+public import Inox.BagInput.GenericCopies
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The typed calls of the uninterpreted functions of an input with bags

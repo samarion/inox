@@ -1,10 +1,26 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Data
-import Inox.ExprEq
-import Inox.Bits
-import Inox.Relative
-import Inox.FMono
-import Cpc.Proofs.TypePreservation.Helpers
+module
+
+public import Inox.Data
+public import Inox.ExprEq
+public import Inox.Bits
+public import Inox.Relative
+public import Inox.FMono
+public import Cpc.Proofs.TypePreservation.Helpers
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtModelDefs
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+import all Inox.FEval
+
+@[expose] public section
+
 
 namespace Inox.Bridge
 

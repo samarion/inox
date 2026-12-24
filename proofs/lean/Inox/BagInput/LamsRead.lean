@@ -1,8 +1,22 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.BagInput.VarFns
-import Inox.BagInput.UnintTypes
-import Inox.Joined.LamInstances
-import Inox.Lams
+module
+
+public import Inox.BagInput.VarFns
+public import Inox.BagInput.UnintTypes
+public import Inox.Joined.LamInstances
+public import Inox.Lams
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The certificate of the lambdas of an input with bags

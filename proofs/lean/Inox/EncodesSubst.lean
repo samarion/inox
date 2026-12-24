@@ -1,6 +1,12 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.EncodesMove
-import Inox.TypedEncoder
+module
+
+public import Inox.EncodesMove
+public import Inox.TypedEncoder
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-! # Encodings at other elements
 

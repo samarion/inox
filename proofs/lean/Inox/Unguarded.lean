@@ -1,5 +1,11 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Guarded
+module
+
+public import Inox.Guarded
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Unguarded evaluation is guarded evaluation where every assumption holds

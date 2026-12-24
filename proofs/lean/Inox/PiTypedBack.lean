@@ -1,6 +1,12 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.FnTypedBack
-import Inox.PiTyping
+module
+
+public import Inox.FnTypedBack
+public import Inox.PiTyping
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Functions of dependent types of the input are typed where their encodings are

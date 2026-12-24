@@ -1,14 +1,28 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Extensional
-import Inox.Joined.AdmissibleIff
-import Inox.Joined.ChainCodes
-import Inox.Joined.ClosedEnv
-import Inox.Joined.SameUpto
-import Inox.Joined.ScopedTyping
-import Inox.MonoAll
-import Inox.Steps.Drop
-import Inox.TypeSubst
-import Inox.TypingClass
+module
+
+public import Inox.Extensional
+public import Inox.Joined.AdmissibleIff
+public import Inox.Joined.ChainCodes
+public import Inox.Joined.ClosedEnv
+public import Inox.Joined.SameUpto
+public import Inox.Joined.ScopedTyping
+public import Inox.MonoAll
+public import Inox.Steps.Drop
+public import Inox.TypeSubst
+public import Inox.TypingClass
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Types that have values
@@ -222,11 +236,18 @@ theorem tcad_constV (hO : O.Sound) (hR : DistinctEv O P)
       List.lookup x []))) (erase (erase U))) = erase (.FunctionType Ts U) := by
     simp only [erase, hps, erase_erase, erase_all_erase_all]
   have ha := admissible_of_clo hR hO.toSoundRest gtOk_nil hb tyAgree_nil
-    (by simp [pure_expr]) hbd (fun p hp _ => by simp at hp; subst hp; exact hU) hval
+    (by simp [pure_expr]) (reads_declared_iff.mpr fun x t hm hx => by
+      simp only [occurs_free, decide_eq_true_eq] at hx; subst hx
+      obtain ⟨T, -, he⟩ := List.mem_map.mp hm
+      exact absurd (Param.Param.inj he).1 (by decide)) hbd (fun x T hT _ => by
+      simp only [ibVarTy] at hT
+      split at hT <;> cases hT
+      exact hU) hval
   have ha : admissible O P (O.lambdas P) (.FunctionType Ts U) (constV Ts v) = true := by
     unfold admissible at ha ⊢; rw [← he]; exact ha
   have ha := (admitted_erase he).trans (hC _ _ _ ha)
   have := TCVA.clo (hA := ⟨ha⟩) [] gtOk_nil [] [(constVar, U)] hb hbd hval tyAgree_nil
+    (.inr (ctxDecl_of_mem fun p hp _ => by simp at hp; subst hp; exact hU))
   rwa [hps, erase_erase] at this
 
 /-- `v` is a value that the semantics admits at the type `T`, and Inox gives it the type in every

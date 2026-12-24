@@ -1,10 +1,17 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Reading
-import Inox.VarRefs
-import Inox.ElemCheck
-import Inox.Refined
-import Inox.PropRead
-import Inox.EncodesTruth
+module
+
+public import Inox.Reading
+public import Inox.VarRefs
+public import Inox.ElemCheck
+public import Inox.Refined
+public import Inox.PropRead
+public import Inox.EncodesTruth
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The input of a certificate in the semantics
@@ -389,7 +396,7 @@ structure Coverage where
   make them, and the kinds of their values. -/
   fnKinds : List (Ty × Kind) := []
   /-- The sorts at type arguments whose fields hold functions, in the values of the types that
-  quantifiers range over, with the kinds of their values (`Inox.Encoded.FnSorts`). -/
+  quantifiers range over, with the kinds of their values (`Inox.Encoded.DataSortsInv`). -/
   fnSorts : List (Id × List Ty × Kind) := []
   /-- The predicates that refine the types of the fields of the sorts of `ranges`. -/
   refs : List SortRefs := []
@@ -561,13 +568,6 @@ def dataCheck (base : Ty → Kind → Bool) (F : List (Id × List Ty × Kind)) :
     | _, _ => false
 termination_by t => sizeOf t
 
-/-- Whether a quantifier may range over the values of the type `t`, of the kind `k`, that may hold
-functions in the fields of the sorts `F` at type arguments, of the kinds of `F`, and in tuples of such
-types, besides those of `fnTyCheck`. -/
-def fnDataCheck (N : Names) (S : CSig) (T0 : Nat → Ty) (Te : Types) (own : List Nat)
-    (G : List (Ty × Kind)) (F : List (Id × List Ty × Kind)) : Ty → Kind → Bool :=
-  dataCheck (fnTyCheck N S T0 Te own G []) F
-
 /-- Whether the kind of the results `u` of functions is that of a literal, where `u` is the type of
 one. -/
 def litKind : Ty → Kind → Bool
@@ -579,17 +579,19 @@ def litKind : Ty → Kind → Bool
 def litKindAt (S : CSig) (u : Ty) (k : Kind) : Bool :=
   litKind u k || match k with | .elem i => litKind u (elemKindAt S i) | _ => false
 
-/-- Whether the types of quantified parameters that may hold functions, whose typing need not be
-determined in the input, are of `FnsTy` and encoded, but for those with refinements (`refWayCheck`), where the values of the
-elements `own` of bags are of their types, and the types of functions `G` that they hold are of one
-kind each, whose results are of the kinds of literals where they are of their types (`litKindAt`). Functions then have values in the input where their encodings do. -/
-def fnsCheck (N : Names) (S : CSig) (elems : Types) (own : List Nat) (G : List (Ty × Kind))
-    (F : List (Id × List Ty × Kind)) : Bool :=
-  (S.fns.all fun (Te, k, t, t') =>
-    !tyEq (erase t) t || S.totalFns && tyEq (encTy N t) t' && (Te.all fun p => tyEq p.2 p.2) &&
-      (F.isEmpty || elems.all fun p => tyEq p.2 p.2) && fnDataCheck N S (elemTy elems) Te own G F t k) &&
+/-- Whether the types of functions `G`, which mention no bags of the encoder, are of one kind each, and their
+results are of the kinds of literals where they are of their types (`litKindAt`). -/
+def fnsCheck (N : Names) (S : CSig) (G : List (Ty × Kind)) : Bool :=
   G.all fun p => noBag N p.1 && (match p with | (.FunctionType _ u, .fn _ k) => litKindAt S u k | _ => true) &&
     G.all fun q => tyNe p.1 q.1 || kindEq p.2 q.2
+
+/-- Whether quantifiers may range over the types `S.fns`, that may hold functions, which the encoder makes the
+types `t'` of, where the values of the elements `own` of bags are of their types: they are of `FnsTy`, with the
+types of functions `G` and the sorts `F`, but for those with refinements, which other checks decide. -/
+def quantFnsCheck (N : Names) (S : CSig) (elems : Types) (own : List Nat) (G : List (Ty × Kind))
+    (F : List (Id × List Ty × Kind)) : Bool :=
+  S.fns.all fun (Te, k, t, t') => !tyEq (erase t) t || S.totalFns && tyEq (encTy N t) t' &&
+    fnTyCheck N S (elemTy elems) Te own G F t k
 
 /-- The types of functions in the type `t` of the kind `k`, as `atTy` makes them. -/
 def fnKindsIn (T0 : Nat → Ty) (Te : Types) : Ty → Kind → List (Ty × Kind)
@@ -646,7 +648,7 @@ def Coverage.Ok (C : Coverage) : Prop :=
     predsCheck C.names C.sig (C.sig.low C.low C.lowAt) C.kinds C.defs C.scopes C.scopesAt = true ∧
     invsCheck C.names C.sig (C.sig.bare C.bare C.bareAt) C.elems C.kinds C.defs C.scopes C.scopesAt
       C.ranges C.refs = true ∧
-    fnsCheck C.names C.sig C.elems C.own C.fnKinds C.fnSorts = true
+    fnsCheck C.names C.sig C.fnKinds = true
 
 /-- The coverage `C` with the constraints among `C.covered` that the check accepts, where the
 functions are checked. -/
@@ -655,7 +657,7 @@ def gate (C : Coverage) : Coverage :=
       predsCheck C.names C.sig (C.sig.low C.low C.lowAt) C.kinds C.defs C.scopes C.scopesAt &&
       invsCheck C.names C.sig (C.sig.bare C.bare C.bareAt) C.elems C.kinds C.defs C.scopes C.scopesAt
         C.ranges C.refs &&
-      fnsCheck C.names C.sig C.elems C.own C.fnKinds C.fnSorts then
+      fnsCheck C.names C.sig C.fnKinds then
     let covered := C.covered.filter fun p =>
       encodesCheck C.names C.sig C.elems (kindOf C.kinds C.sig ⟨C.elems, []⟩) C.sig.asms C.vars p.1 p.2
         (truthKind (kindOf C.kinds C.sig ⟨C.elems, []⟩ C.vars p.1) p.1 false C.sig.asms) false
@@ -1344,17 +1346,14 @@ def holdsFnsIn (withFns : List Id) (t : Ty) : Bool := mentionsFns t || (partsTy 
   | .ADTType s _ => withFns.contains s
   | _ => false
 
-/-- The sorts of `withFns` at type arguments among the parts of the types `ts`, and the other sorts at type
-arguments that hold functions among the parts of these types without refinements, once each. -/
+/-- The sorts at type arguments that hold functions among the parts of the types `ts` without refinements,
+once each. -/
 def fnSortsIn (withFns : List Id) (ts : List Ty) : List (Id × List Ty) :=
-  let add (l : List (Id × List Ty)) (s : Id) (args : List Ty) : List (Id × List Ty) :=
-    if !l.any (fun q => q.1 == s && tysEq q.2 args) then l ++ [(s, args)] else l
-  let l := (ts.flatMap partsTy).foldl (fun l t => match t with
-    | .ADTType s args => if withFns.contains s then add l s args else l
-    | _ => l) []
   (ts.flatMap fun t => partsTy (erase t)).foldl (fun l t => match t with
-    | .ADTType s args => if !withFns.contains s && args.any (holdsFnsIn withFns) then add l s args else l
-    | _ => l) l
+    | .ADTType s args =>
+      if (withFns.contains s || args.any (holdsFnsIn withFns)) && !l.any (fun q => q.1 == s && tysEq q.2 args)
+      then l ++ [(s, args)] else l
+    | _ => l) []
 
 /-- The types of the fields of the constructors of the sort `s` at the type arguments `args`, in the
 input, as `sorts` defines them. -/
@@ -1569,7 +1568,7 @@ def coversSkip (R : Read) (cmp : Bool) (top : Ty) (skip : List Id) : Coverage ×
   let fieldKinds := fnSorts.flatMap fun (s, args, k) => match R.sortsEnc.lookup s with
     | some (tps, ctors) => ctors.flatMap fun (c, ps, _) => match ctorKinds S c s args k with
       | some ks => (ps.zip ks).flatMap fun
-        | (.Param _ T, kf) => fnKindsIn (elemTy Te) closed.types (Inox.Local.tsubst (Inox.Local.argS tps args) T) kf
+        | (.Param _ T, kf) => fnKindsIn (elemTy Te) closed.types (erase (Inox.Local.tsubst (Inox.Local.argS tps args) T)) kf
       | none => []
     | none => []
   -- the variables of the input with their kinds, which the types of the others may mention
@@ -1585,7 +1584,8 @@ def coversSkip (R : Read) (cmp : Bool) (top : Ty) (skip : List Id) : Coverage ×
   let SP := { S with preds := preds }
   let fns := (fnTypes ((varTys.filter fun q => holdsFns q.2.1) ++ quants.filter fun (c, t, t') =>
       holdsFns t || !tyEq (erase t) t && (paramKindCheck N SP c.types t t').isNone)).filter fun f =>
-    fnsCheck N { S with fns := [f] } Te own (fnKindsIn (elemTy Te) f.1 (erase f.2.2.1) f.2.1 ++ fieldKinds) fnSorts
+    let G := fnKindsIn (elemTy Te) f.1 (erase f.2.2.1) f.2.1 ++ fieldKinds
+    fnsCheck N S G && quantFnsCheck N { S with fns := [f] } Te own G fnSorts
   let S := { S with preds := preds, fns := fns }
   let fnKinds := S.fns.flatMap (fun f => fnKindsIn (elemTy Te) f.1 (erase f.2.2.1) f.2.1) ++ fieldKinds
   -- the signature of the functions `es`

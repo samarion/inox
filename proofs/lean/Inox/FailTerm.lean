@@ -1,7 +1,23 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Quant
-import Inox.Unfold
-import Inox.Bridge.Total
+module
+
+public import Inox.Quant
+public import Inox.Unfold
+public import Inox.Bridge.Total
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtModelDefs
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+import all Inox.FEval
+
+@[expose] public section
+
 
 /-!
 # Where an expression has no value

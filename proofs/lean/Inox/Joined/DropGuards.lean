@@ -1,6 +1,13 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.FLocal
-import Inox.Lowered.Lower
+module
+
+public import Inox.FLocal
+public import Inox.Lowered.Lower
+import all Inox.Semantics
+import all Inox.FEval
+
+@[expose] public section
+
 
 /-!
 # Expressions without the assumptions that hold

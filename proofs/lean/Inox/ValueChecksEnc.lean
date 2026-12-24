@@ -1,8 +1,15 @@
-import Inox.ValueEncodes
-import Inox.EncPure
-import Inox.EncTypeLaws
-import Inox.CheckEquiv
-import Inox.PrimsDistinct
+module
+
+public import Inox.ValueEncodes
+public import Inox.EncPure
+public import Inox.EncTypeLaws
+public import Inox.CheckEquiv
+public import Inox.PrimsDistinct
+public import Inox.ReadsDeclared
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The encodings of values that the input checks are checked in the encoded program
@@ -121,6 +128,7 @@ result in a context of the captured values, is checked at the encoded type. -/
 theorem closure_check {P' : Program} {gt' : List Inst} {L' : List LambdaEntry}
     {ts : List Ty} {u : Ty} {ps : List Param} {b' : Expr} {vars' : List Binding} {c' : List Param}
     (hpts : erase_all (param_types ps) = erase_all ts) (hpure : pure_expr (program_sorts P') b' = true)
+    (hread : reads_declared (program_sorts P') (encParams N ps) b' = true)
     (hbound : ctx_bound c' vars' = true) (hcov : ctx_covers c' vars' (.Lambda (encParams N ps) b') = true)
     (hdecl : declared_params (program_sorts P') c' = true)
     (hcap : captured_typed O P' gt' L' c' [] vars' = true)
@@ -135,7 +143,7 @@ theorem closure_check {P' : Program} {gt' : List Inst} {L' : List LambdaEntry}
   rw [value_checks]
   simp only [Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq]
   simp only [env_subst, hp, param_ids_encParams]
-  refine ⟨by rw [hpts, erase_all_enc, erase_all_erase_all], .inl ⟨⟨hpure, by simp [no_type_bindings]⟩, c', ?_⟩⟩
+  refine ⟨by rw [hpts, erase_all_enc, erase_all_erase_all], .inl ⟨⟨⟨hpure, hread⟩, by simp [no_type_bindings]⟩, c', ?_⟩⟩
   simp only [hbound, hcov, hdecl, hcap, hty, is_type, erase_enc, erase_erase, decide_true, and_self]
 
 theorem rel_tuple_length : ∀ {ks : List Kind} {xs xs' : List Value},
@@ -444,7 +452,8 @@ theorem closure_enc_check (hO : O.SoundRest) {P' : Program} {gt' : List Inst}
     rw [encTys_len, eraseAll_length, ids_types_length]
   have hbc := bodyCtx_declared hps hdc
   refine closure_check (c' := keepCtx f (encParams N c)) hpts
-    (pure_enc hD hKd (fun x u h => by simp [ctx_type] at h) hTy _ _ hbc hpure) ?_ ?_
+    (pure_enc hD hKd (fun x u h => by simp [ctx_type] at h) hTy _ _ hbc hpure)
+    (reads_declared_of_declared (encParams_decl hD _ hps)) ?_ ?_
     (declared_keep f _ (encParams_decl hD _ hdc)) ?_ ?_
   · refine ctx_bound_of fun x t' hm => ?_
     obtain ⟨hm, hf⟩ := mem_keep hm

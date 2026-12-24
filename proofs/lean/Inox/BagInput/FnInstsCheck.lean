@@ -1,7 +1,21 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.BagInput.VarFns
-import Inox.FnInsts
-import Inox.TypedTerms.PairTypes
+module
+
+public import Inox.BagInput.VarFns
+public import Inox.FnInsts
+public import Inox.TypedTerms.PairTypes
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The check of the datatypes that hold functions, at type arguments with refinements

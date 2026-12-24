@@ -1,6 +1,12 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.BagStages
-import Inox.Admitting
+module
+
+public import Inox.BagStages
+public import Inox.Admitting
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The relation of the encoder doesn't read the answers of the oracle

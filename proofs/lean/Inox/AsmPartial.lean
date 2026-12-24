@@ -1,5 +1,11 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.AsmConverse
+module
+
+public import Inox.AsmConverse
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Encoded questions are determined as those of the input, with partial functions

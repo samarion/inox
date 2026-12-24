@@ -1,5 +1,11 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.CollPos
+module
+
+public import Inox.CollPos
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The encodings of the function values of the variables of the input

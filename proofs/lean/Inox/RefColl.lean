@@ -1,10 +1,24 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.CollPos
-import Inox.FnEncDet
-import Inox.Joined.GTCombine
-import Inox.RefTypes
-import Inox.SortClos
-import Inox.ValueChecksEnc
+module
+
+public import Inox.CollPos
+public import Inox.FnEncDet
+public import Inox.Joined.GTCombine
+public import Inox.RefTypes
+public import Inox.SortClos
+public import Inox.ValueChecksEnc
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Sets, maps and dependent tuples of values of types with refinements

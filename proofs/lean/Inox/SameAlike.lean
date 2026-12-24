@@ -1,7 +1,13 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.FnApply
-import Inox.AsmApply
-import Inox.SameFo
+module
+
+public import Inox.FnApply
+public import Inox.AsmApply
+public import Inox.SameFo
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The encodings of the functions of the input are congruent

@@ -1,5 +1,11 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Lowered.Distinct
+module
+
+public import Inox.Lowered.Distinct
+import all Inox.Semantics
+
+@[expose] public section
+
 /-!
 # What holds of the sets and maps that a value consists of
 `HasColls C v` holds when `C` holds of the elements of every set and of the keys of every map that

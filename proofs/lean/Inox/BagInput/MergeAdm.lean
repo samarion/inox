@@ -1,8 +1,22 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.BagInput.EncodedAdmits
-import Inox.BagInput.FnsForward
-import Inox.BagInput.MergeFn
-import Inox.BagInput.Owned
+module
+
+public import Inox.BagInput.EncodedAdmits
+public import Inox.BagInput.FnsForward
+public import Inox.BagInput.MergeFn
+public import Inox.BagInput.Owned
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The oracle of the encoded input admits the merges of maps
@@ -81,7 +95,7 @@ theorem mergeAdm_encoded (hO : O.Sound) (hTW0 : O.TypingWF R0.program) (hTWF : O
       simp [mergeFnTy, noBag, noBags, hK.noBag, hV.noBag]
     have hG := hok.2.2.2.2.2
     simp only [Inox.Input.fnsCheck, Bool.and_eq_true, List.all_eq_true] at hG
-    have hT : T = mergeFnTy K V := encTy_inj (N := C.names) (hG.2 _ hm).1.1 hnb (by rw [hee, e])
+    have hT : T = mergeFnTy K V := encTy_inj (N := C.names) (hG _ hm).1.1 hnb (by rw [hee, e])
     subst hT
     obtain ⟨_, _, _, hK'⟩ := hK.key
     obtain ⟨_, hV'⟩ := hV.val

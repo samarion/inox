@@ -1,5 +1,11 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.MonoAll
+module
+
+public import Inox.MonoAll
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Applicative bisimilarity of values

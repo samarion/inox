@@ -1,8 +1,22 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.FnLink
-import Inox.Joined.GuardElem
-import Inox.Joined.GuardLink
-import Inox.Joined.ParamSyms
+module
+
+public import Inox.Joined.FnLink
+public import Inox.Joined.GuardElem
+public import Inox.Joined.GuardLink
+public import Inox.Joined.ParamSyms
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Typing symbols guard the parameters of types whose values have function values inside
@@ -39,7 +53,7 @@ lowered to by those of their fields (`kind_onto`). -/
 theorem dataOnto_kf {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
     {r : TermSteps} {Rf : List Refinement} {eqs : List Equation} {extra : List FunDef}
     {fe : FunctionEquality} {G : Graph} {C : Codes} {CT : DCodes} {Cd : Vals} {up : Value → Value}
-    (hrp : C.Plain) (hdat : ∀ v, Cd.data v) (hcoll : CollOfHas (L.sig R).kinds Cd)
+    (hrp : C.Plain) (hdat : ∀ v, Cd.data v) (hcoll : CollOfHas O (programWithR (dataOf r) Rf eqs extra fe) (L.sig R).cmap C CT Cd (L.sig R).clSorts)
     (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' → (L.sig R).cmap d tps' = some c' → c = d)
     (hrm : richMapOk R.ctors R.sorts (L.sig R).ctors (dataOf r) L.τ L.τs L.μ L.kf = true)
     (hfn : FnOnto (L.sig R).cmap C Cd CT (L.cgFn R) (L.ontoFn R)) (hkf : L.kfOk R = true)
@@ -51,7 +65,8 @@ theorem dataOnto_kf {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF
     (ElCtors.fo (link_elKinds L R)) foA_spec
     (fun _ _ _ h => ⟨(ontoKf_spec h).2.2.2, (ontoKf_spec h).2.2.1⟩) (fun a c s h1 h2 E w hw => by
       obtain ⟨i, rfl⟩ := hU.wrap w a c s E (by simp only [Link.sig, h1, h2]) hw
-      exact ⟨i, [], rfl⟩) hcoll n
+      exact ⟨i, [], rfl⟩) ⟨_, fun s Us hd _ => by
+        obtain ⟨_, _, _, _, _, _, hE, -⟩ := kfOk_spec hkf hd; exact hE, hcoll⟩ n
 
 /-- `GuardUp` of a parameter of a type `T` lowered along it (`Link.gk`), where the graph answers its
 typing symbol by `typingGB` at the kind of the type along it, with the meaning that the value it finds is

@@ -1,9 +1,23 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.BagInput.AdmHooksOf
-import Inox.BagInput.ClosureHook
-import Inox.Joined.FreeVars
-import Inox.LamCheck
-import Inox.BagInput.LamEncOf
+module
+
+public import Inox.BagInput.AdmHooksOf
+public import Inox.BagInput.ClosureHook
+public import Inox.Joined.FreeVars
+public import Inox.LamCheck
+public import Inox.BagInput.LamEncOf
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The encoded closures of the lambdas of the input pass value checks
@@ -150,7 +164,7 @@ theorem mem_param_ids_of : ∀ {ctx : List Param} {x : Id} {T : Ty}, Param.Param
 
 /-- The types of an entry's context are as many as its variables. -/
 theorem entryTys_length (s : List Param) : ∀ ctx : List Param,
-    (param_ids ctx).length = (subst_params s ctx).length
+    (param_ids ctx).length = (erase_all (subst_params s ctx)).length
   | [] => rfl
   | .Param _ _ :: ctx => by simp [param_ids, subst_params, entryTys_length s ctx]
 
@@ -187,13 +201,13 @@ theorem qLt_qLD (hO : O.Sound)
         obtain ⟨v', hv', hq⟩ := hQv x v t h2 h3
         obtain ⟨T, hT, rfl⟩ := ctx_type_entry _ h3
         obtain ⟨g, hok, hfo, hcg⟩ := hq (by
-          rw [erase_erase]
+          rw [erase_erase, erase_erase]
           exact declared_erase _ _ (declared_subst (fun y w hy => ctxDeclared_params hds y w hy) _
             (declared_mem hLd hT)))
         refine ⟨g, hok, hfo, fun v1 t1 h2' h3' => ?_⟩
         rw [h2] at h2'; cases h2'
         rw [h3] at h3'; cases h3'
-        exact ⟨v', hv', by rw [erase_erase] at hcg; exact hcg⟩
+        exact ⟨v', hv', by simpa only [erase_erase] using hcg⟩
       · exact ⟨[], by simp [instances_ok], fun _ _ _ _ h => by simp at h,
           fun v t h2 h3 => absurd ⟨v, t, h2, h3⟩ hx⟩)
   refine ⟨ge ++ gc, instances_ok_append hge hokc (funsOk_of_ok hge),
@@ -209,7 +223,7 @@ theorem qLt_qLD (hO : O.Sound)
   have hctx : entryCtxS (env_subst O (encTBs N tys)) (encParams N ctx) =
       encParams N (entryCtx O tys ctx) := by
     rw [hsub, entryCtx_eq]
-    simp only [entryCtxS, param_ids_encParams, subst_encParams, encParams_zip]
+    simp only [entryCtxS, param_ids_encParams, subst_encParams, erase_all_enc, encParams_zip]
   simp only [erase, encTy]
   rw [value_checks]
   simp only [Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq]
@@ -228,7 +242,7 @@ theorem qLt_qLD (hO : O.Sound)
     exact ⟨v', hv'⟩
   · -- the variables that the encoded lambda reads have types
     refine Encoded.ctx_covers_of fun x v' _ hf => ?_
-    exact ctx_type_zip_some (tys := subst_params (env_subst O (encTBs N tys)) (encParams N ctx))
+    exact ctx_type_zip_some (tys := erase_all (subst_params (env_subst O (encTBs N tys)) (encParams N ctx)))
       (entryTys_length _ _) (by rw [param_ids_encParams]; exact hfv x hf)
   · -- the captured values check
     show captured_typed O _ _ Le (entryCtxS (env_subst O (encTBs N tys)) (encParams N ctx)) [] vars' = true

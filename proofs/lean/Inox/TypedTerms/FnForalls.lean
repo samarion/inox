@@ -1,7 +1,23 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.TypedTerms.FnRefined
-import Inox.TypedTerms.AppNegs
-import Inox.Joined.LamTyped
+module
+
+public import Inox.TypedTerms.FnRefined
+public import Inox.TypedTerms.AppNegs
+public import Inox.Joined.LamTyped
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+import all Inox.FEval
+import all Inox.Joined.LamTyped
+
+@[expose] public section
+
 
 /-!
 # The negations of the types of function values with refinements

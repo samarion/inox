@@ -1,8 +1,23 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Truth
-import Inox.Joined.Down
-import Inox.Lowered.Check
-import Inox.Reached.Total
+module
+
+public import Inox.Truth
+public import Inox.Joined.Down
+public import Inox.Lowered.Check
+public import Inox.Reached.Total
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+import all Inox.FEval
+
+@[expose] public section
+
 
 /-!
 # The invariants of the sorts of the input, lowered
@@ -201,7 +216,7 @@ theorem invLowW_sound {kd : Id → LK} {ok : Id → Ty → Bool} {G Gs : Graph} 
             (sizeOf (w') + 1) (w')
             (Nat.lt_succ_self _) sg hsgS (hsgn ▸ hgT) B hps hvB (env_types (env_bind E1 y
               (w')))
-          have hfree : ∀ f ∈ totalFns (dataOf r) (funEqs r), G f = none := fun f hf => by
+          have hfree : ∀ f ∈ Inox.Bridge.totalFns (dataOf r) (funEqs r), G f = none := fun f hf => by
             obtain ⟨e', he', hname', -⟩ := totalFns_spec hf
             exact hname' ▸ (hEq e' he').2.1.1
           have hrG := hr G hfree

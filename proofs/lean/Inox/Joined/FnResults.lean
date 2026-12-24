@@ -1,8 +1,22 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.ClassLow
-import Inox.Joined.CollLow
-import Inox.Joined.FnLink
-import Inox.Joined.TypedOfTy
+module
+
+public import Inox.Joined.ClassLow
+public import Inox.Joined.CollLow
+public import Inox.Joined.FnLink
+public import Inox.Joined.TypedOfTy
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Results of function values that are lowered along their types

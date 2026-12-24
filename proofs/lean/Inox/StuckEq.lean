@@ -1,5 +1,11 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.EncodedBack
+module
+
+public import Inox.EncodedBack
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Equalities that get stuck in encodings

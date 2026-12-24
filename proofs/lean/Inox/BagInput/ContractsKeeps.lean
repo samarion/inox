@@ -1,6 +1,20 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
+module
+
 -- SPDX-License-Identifier: Apache-2.0
-import Inox.BagInput.ContractsBags
+public import Inox.BagInput.ContractsBags
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The contracts of encoded functions whose results have bags
@@ -20,12 +34,13 @@ this type. -/
 theorem value_checks_closed {O : Oracle} {P : Program} {gt : List Inst} {L : List LambdaEntry}
     {ts : List Ty} {u : Ty} {qs : List Param} {b : Expr} (hts : erase_all ts = ts) (hu : erase u = u)
     (hq : erase_all (param_types qs) = ts) (hp : pure_expr (program_sorts P) b = true)
+    (hrd : reads_declared (program_sorts P) qs b = true)
     (hT : type_of P gt [] (zip_params (param_ids qs) ts) b = some u) :
     value_checks O P gt L (.FunctionType ts u) (.ClosureV qs b (.Env [] [])) = true := by
   rw [value_checks]
   classical
   simp only [Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq, env_subst, subst_nils, hq, hts, true_and]
-  refine .inl ⟨⟨hp, by simp [no_type_bindings]⟩, ⟨[], ?_⟩⟩
+  refine .inl ⟨⟨⟨hp, hrd⟩, by simp [no_type_bindings]⟩, ⟨[], ?_⟩⟩
   simp [ctx_bound, ctx_covers, declared_params, captured_typed, QEquiv.append_params_nil', hT,
     is_type, hu]
 
@@ -99,6 +114,7 @@ theorem keeps_result {plain : Ty → Prop} (hO : O.Sound) (hTW : O.Answered)
     (hq : erase_all (param_types (encParams N c.ps)) = erase_all (param_types c'.ps))
     (hpl : plain (.TupleType (erase_all (param_types c'.ps))))
     (hp : pure_expr (program_sorts P) c'.body = true)
+    (hrd : reads_declared (program_sorts P) (encParams N c.ps) c'.body = true)
     (hty : type_of P [] [] (zip_params (param_ids c.ps) (erase_all (param_types c'.ps))) c'.body =
       some (erase c'.U)) :
     ∀ vs' n r', Inox.Lowered.ParamsTyped O P (.Env [] []) vs' c'.ps →
@@ -111,7 +127,7 @@ theorem keeps_result {plain : Ty → Prop} (hO : O.Sound) (hTW : O.Answered)
     classical
     unfold admissible
     refine decide_eq_true ⟨.ClosureV (encParams N c.ps) c'.body (.Env [] []), [], ?_⟩
-    have := value_checks_closed (O := O) (gt := []) (L := O.lambdas P) hts (erase_erase _) hq hp
+    have := value_checks_closed (O := O) (gt := []) (L := O.lambdas P) hts (erase_erase _) hq hp hrd
       (by rw [param_ids_encParams]; exact hty)
     simp only [erase, hts, erase_erase, Inox.Equivalent.eqv_refl, instances_ok, Bool.true_and]
     exact this
@@ -253,7 +269,7 @@ theorem keepContract_holds {C : Coverage} {R0 Re : InputRead} {R : Nat → Value
       obtain ⟨plain, hRK, hrb⟩ := hK _ rfl
       have hO := hB.sound
       simp only [keepsCheck, Bool.and_eq_true] at hkc
-      obtain ⟨⟨⟨⟨⟨hq1, hq2⟩, hat⟩, hbo⟩, hpu⟩, hty⟩ := hkc
+      obtain ⟨⟨⟨⟨⟨⟨hq1, hq2⟩, hat⟩, hbo⟩, hpu⟩, hrd⟩, hty⟩ := hkc
       have hty' : type_of Re.program [] [] (zip_params (param_ids ps) (erase_all (param_types ps'))) b' =
           some (erase U') := by
         split at hty
@@ -276,7 +292,7 @@ theorem keepContract_holds {C : Coverage} {R0 Re : InputRead} {R : Nat → Value
         (A := fun T w => admissible O Re.program (O.lambdas Re.program) T w = true)
         (fun y T q w h => by rwa [admissible_erase (u := T) (erase_refinement y T q)] at h)
         (keeps_result hO hTW hRK.keeps (c := ⟨f, [], ps, U, b⟩) (c' := ⟨f, [], ps', U', b'⟩)
-          (fun T T' k ⟨_, he, e⟩ => by rw [e, erase_enc, he]) hpo hq hpl hpu hty')
+          (fun T T' k ⟨_, he, e⟩ => by rw [e, erase_enc, he]) hpo hq hpl hpu hrd hty')
         (resBase_pair hB hSo hF hTW hTe hRK.elems) (fun h => by simpa [h] using htot)
         (hR0 _ hc [] rfl harg)
   · cases hm

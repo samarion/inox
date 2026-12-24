@@ -1,7 +1,13 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.BagTyping
-import Inox.Simplified
-import Inox.Lowered
+module
+
+public import Inox.BagTyping
+public import Inox.Simplified
+public import Inox.Lowered
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The names of the encoder of bags in a program

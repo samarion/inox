@@ -1,16 +1,23 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.InProgram
-import Inox.EncTypes
-import Inox.TypingClass
-import Inox.Typing
-import Inox.BagTyping
-import Inox.SetOps
-import Inox.SetTyping
-import Inox.FSound
-import Inox.FLocal
-import Inox.FEquivalent
-import Inox.CallPred
-import Inox.PrimOp
+module
+
+public import Inox.InProgram
+public import Inox.EncTypes
+public import Inox.TypingClass
+public import Inox.Typing
+public import Inox.BagTyping
+public import Inox.SetOps
+public import Inox.SetTyping
+public import Inox.FSound
+public import Inox.FLocal
+public import Inox.FEquivalent
+public import Inox.CallPred
+public import Inox.PrimOp
+import all Inox.Semantics
+import all Inox.FEval
+
+@[expose] public section
+
 
 /-!
 # What the encoder of bags makes of a program

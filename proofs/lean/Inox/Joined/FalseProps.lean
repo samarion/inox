@@ -1,7 +1,21 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.Witnesses
-import Inox.Joined.Operands
-import Inox.Joined.FailQ
+module
+
+public import Inox.Joined.Witnesses
+public import Inox.Joined.Operands
+public import Inox.Joined.FailQ
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Negated quantifiers over propositions
@@ -109,7 +123,7 @@ def falseQ (S : LSig) (R : InputRead) (L : Link) (D : List Data) (Sq : List Sig)
       (fun c e' b'' => falseB S L c.Γ e' b'' ||
         c.top && (wpath e).any (exprEq 1000 e') && falseQ S R L D Sq Γt τok cg ω n Γ Δ e' b'')
       (fun _ => false) (fun _ => false)
-      (fun c a a' k => R.extEq && fkR S R L true D Sq Γt c.Γ c.Δ a a' k)
-      (fun c a a' k => R.extEq && fkR S R L true D Sq Γt c.Γ c.Δ a a' k) 1000 ⟨Γ, Δ, true⟩ e b'
+      (fun c a a' k => R.extEq && fkR S R L true false D Sq Γt c.Γ c.Δ a a' k)
+      (fun c a a' k => R.extEq && fkR S R L true true D Sq Γt c.Γ c.Δ a a' k) 1000 ⟨Γ, Δ, true⟩ e b'
 
 end Inox.Joined

@@ -1,7 +1,13 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Encoded
-import Inox.ExprEq
-import Inox.ClosedTyping
+module
+
+public import Inox.Encoded
+public import Inox.ExprEq
+public import Inox.ClosedTyping
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The check of the encoding of bags

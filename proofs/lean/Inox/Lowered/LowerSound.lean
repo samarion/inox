@@ -1,6 +1,12 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Lowered.Lower
-import Inox.Lowered.Relation
+module
+
+public import Inox.Lowered.Lower
+public import Inox.Lowered.Relation
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The lowering function is a lowering
@@ -333,11 +339,7 @@ theorem lowerIte_lowers {Γ : Id → Option (Expr × LK)} {c : Expr}
         exact .ite hc (.weaken ha0 h1) (.weaken hb0 h2)
       · have ha1 := sbvProm_lowers ha0
         have hb1 := sbvProm_lowers hb0
-        generalize (match ka0 with | .sbv w => (Expr.BVUnsignedToSigned a', LK.bv true w) | _ => (a', ka0)) = p1 at hm ha1
-        generalize (match kb0 with | .sbv w => (Expr.BVUnsignedToSigned b', LK.bv true w) | _ => (b', kb0)) = p2 at hm hb1
-        rcases p1 with ⟨a1, ka1⟩
-        rcases p2 with ⟨b1, kb1⟩
-        exact hjoin ha1 hb1 hm
+        cases ka0 <;> cases kb0 <;> simp only at hm ha1 hb1 <;> exact hjoin ha1 hb1 hm
     split at h
     · next a0 w b0 w' has hbs =>
       by_cases hw : w = w'

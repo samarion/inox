@@ -1,7 +1,21 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
+module
+
 -- SPDX-License-Identifier: Apache-2.0
-import Inox.BagInput.ContractsKeeps
-import Inox.BagInput.UnintTypes
+public import Inox.BagInput.ContractsKeeps
+public import Inox.BagInput.UnintTypes
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The interpretations of the uninterpreted functions that definitions call
@@ -61,7 +75,9 @@ theorem interp_enc (hO : O.Sound) (h : coverCheck L C R0 Re = true)
     exact h.1.1.1.1.1.1.1.2
   have hW := plainCheck_sort hpl
   have hck : value_checks O R0.program gt (O.lambdas R0.program) (.FunctionType ts u) (.ClosureV qs b (.Env [] [])) = true :=
-    value_checks_closed hts hu hq hp hT
+    value_checks_closed hts hu hq hp (reads_declared_iff.mpr fun x t hm _ => by
+      simp only [declared_type, Bool.and_eq_true, ← hq] at hd
+      exact declared_types_mem _ (declared_of_erase_all _ hd.1) _ (mem_param_types hm)) hT
   have hbody : bodyCtx [] [] qs = zip_params (param_ids qs) ts := by
     simp only [bodyCtx, subst_nils, hq, hts, QEquiv.append_params_nil']
   exact pureEnc_of_fit hel hfit.1 hO hgt har (fitBase_eqSorts hfit.2) hW
@@ -121,7 +137,9 @@ theorem interp_rel (hO : O.Sound) (hTW : O.Answered) (hok : C.Ok) (h : coverChec
         (.ClosureV (encParams C.names qs) b' (.Env [] [])) = true := by
   intro b'
   have hck : value_checks O R0.program gt (O.lambdas R0.program) (.FunctionType ts u) (.ClosureV qs b (.Env [] [])) = true :=
-    value_checks_closed hts hu hq hp hT
+    value_checks_closed hts hu hq hp (reads_declared_iff.mpr fun x t hm _ => by
+      simp only [declared_type, Bool.and_eq_true, ← hq] at hd
+      exact declared_types_mem _ (declared_of_erase_all _ hd.1) _ (mem_param_types hm)) hT
   have hbody : bodyCtx [] [] qs = zip_params (param_ids qs) ts := by
     simp only [bodyCtx, subst_nils, hq, hts, QEquiv.append_params_nil']
   obtain ⟨hg, hbo, Te, hTe, hF, hA⟩ := interp_enc hO h hfit hpl har hdc hUD hco hgt hd hts hu hq hp hT []

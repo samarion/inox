@@ -1,8 +1,14 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Admitting
-import Inox.CheckEquiv
-import Inox.Typing
-import Inox.Quotient.Reflexive
+module
+
+public import Inox.Admitting
+public import Inox.CheckEquiv
+public import Inox.Typing
+public import Inox.Quotient.Reflexive
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Oracles that admit fewer closures

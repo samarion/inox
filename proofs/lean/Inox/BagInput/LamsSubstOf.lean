@@ -1,7 +1,21 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.BagInput.LamsPoly
-import Inox.BagInput.UnintTypes
-import Inox.BagInput.GenericCopies
+module
+
+public import Inox.BagInput.LamsPoly
+public import Inox.BagInput.UnintTypes
+public import Inox.BagInput.GenericCopies
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The bodies of lambdas with type parameters under substitutions

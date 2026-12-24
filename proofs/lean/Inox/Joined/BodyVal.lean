@@ -1,8 +1,25 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Rules.RefCall
-import Inox.Joined.Applications
-import Inox.Rules.Kinds
-import Inox.Bridge.NoStuck
+module
+
+public import Inox.Rules.RefCall
+public import Inox.Joined.Applications
+public import Inox.Rules.Kinds
+public import Inox.Bridge.NoStuck
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtModelDefs
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+import all Inox.FEval
+import all Inox.Reached.Total
+
+@[expose] public section
+
 
 /-!
 # The calls of definitions have values where the calls of their bodies do
@@ -375,6 +392,7 @@ macro "val_bin " ha:ident hb:ident iha:ident ihb:ident hO:ident hty:ident hS:ide
   simp [ev_mono $hO (le_max_left n m) hx, ev_mono $hO (le_max_right n m) hy, arith_plus,
     arith_minus, arith_times, arith_lt, arith_le, bv_binary, same_bv, real, Rat.den_nz]))
 
+set_option maxHeartbeats 1000000 in
 /-- An expression has a value unless one of the conditions of `valC` holds. -/
 theorem valC_ok (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
     {M : SmtModel} (hw : model_wf M) {J : List (SmtTerm × SmtTerm)} (hJ : Inv G O P D S M J)

@@ -1,7 +1,21 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.BagInput.SolutionAt
-import Inox.FnInput
-import Inox.Rules.FRespectsGraph
+module
+
+public import Inox.BagInput.SolutionAt
+public import Inox.FnInput
+public import Inox.Rules.FRespectsGraph
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Inputs with bags whose quantifiers range over functions
@@ -11,7 +25,7 @@ quantifiers over functions, or with functions that take functions, gives one of 
 oracle, the one that admits in the encoded program the encodings of the functions of the input only
 (`varOracle`, at the types `exactFns`). It answers the questions about the input as the given oracle does, so the
 solution of the input is one for it too (`Solves.sameAt`), and the functions that quantifiers range over
-correspond (`Coverage.oneWay`).
+correspond (`oneWay_of`).
 -/
 
 namespace Inox.BagInput
@@ -72,19 +86,6 @@ theorem tysAt_cover (hO : O.Sound) (hTW : O.Answered) (hok : C.Ok) (h : coverChe
     TysAt O C.names Q (TeOf C.elems) (elemsAt C) [] [] := by
   obtain ⟨-, hT, -⟩ := coverCheck_base hO hTW hok h hi
   exact tysAt_elemsAt (cover_elems_lt h hc) (hT Q)
-
-/-- The sorts of the coverage whose fields hold functions are as `FnSorts` takes them, at the types of
-the elements, the types of functions and the sorts without functions of the coverage
-(`Inox.Input.fnSortsCheck`). -/
-def fnSortsOk (C : Coverage) (R0 Re : InputRead) : Bool :=
-  fnSortsCheck C.names C.sig (elemTy C.elems) C.elems C.own C.fnKinds C.fnSorts (foOf C.sig) R0.program
-    Re.program
-
-/-- Whether the types that quantifiers range over and that may hold functions hold them as `FnsData`
-says, given the sorts without functions of the coverage. -/
-def fnsFoCheck (C : Coverage) : Bool :=
-  C.sig.fns.all fun (Te, k, t, _) => !tyEq (erase t) t ||
-    dataCheck (foFnTyCheck C.names C.sig (elemTy C.elems) Te C.own C.fnKinds (foOf C.sig)) C.fnSorts t k
 
 /-- The oracle of the encoded input that lists the lambdas `Ls` for it. It admits only the encodings of the
 functions of the input at the types `exactFns C`, and what `O` does elsewhere. -/

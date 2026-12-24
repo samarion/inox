@@ -1,7 +1,21 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Census
-import Inox.Certify.Sound
-import Inox.Certify.Once
+module
+
+public import Inox.Census
+public import Inox.Certify.Sound
+public import Inox.Certify.Once
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 `inox-solution <file>...` says, for each certificate of each file, whether its input has no
@@ -135,6 +149,8 @@ def diagnoseLinked (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps
   let R := R.addVarsL ws
   let L := L0.addWits ws
   (match firstFailing [
+      ("the bodies of functions with lambdas don't type check generically", fun _ =>
+        Inox.Joined.genericB R),
       ("the types of its function variables are not read", fun _ => R.funTysOk),
       ("the query has predicates", fun _ => plainCheck r),
       ("the input is not linked with the query", fun _ => Inox.Joined.linkCheck R r L),

@@ -1,9 +1,24 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.ElemLow
-import Inox.Joined.PlainSorts
-import Inox.Joined.SetGuard
-import Inox.ClosedTyping
-import Inox.MapOrder
+module
+
+public import Inox.Joined.ElemLow
+public import Inox.Joined.PlainSorts
+public import Inox.Joined.SetGuard
+public import Inox.ClosedTyping
+public import Inox.MapOrder
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtModelDefs
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Typing symbols of sets, maps and tuples of any elements

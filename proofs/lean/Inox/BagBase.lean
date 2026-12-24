@@ -1,9 +1,15 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.BagStages
-import Inox.Compare
-import Inox.SameFo
-import Inox.ArgTyping
-import Inox.SortTyping
+module
+
+public import Inox.BagStages
+public import Inox.Compare
+public import Inox.SameFo
+public import Inox.ArgTyping
+public import Inox.SortTyping
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The hypotheses on the elements of bags can be met

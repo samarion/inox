@@ -1,8 +1,22 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.TypeFree
-import Inox.PairBack
-import Inox.RefColl
-import Inox.SortArgs
+module
+
+public import Inox.TypeFree
+public import Inox.PairBack
+public import Inox.RefColl
+public import Inox.SortArgs
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Datatypes at wider type arguments

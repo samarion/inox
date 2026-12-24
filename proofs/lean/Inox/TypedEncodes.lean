@@ -1,6 +1,12 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Lowered.FpRange
-import Inox.TypedEncoder
+module
+
+public import Inox.Lowered.FpRange
+public import Inox.TypedEncoder
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # What the encoder of typed expressions makes of them is an encoding

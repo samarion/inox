@@ -1,8 +1,22 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.ClassParts
-import Inox.Joined.ExtCanon
-import Inox.Joined.SameTcv
-import Inox.Lowered.TypingOf
+module
+
+public import Inox.Joined.ClassParts
+public import Inox.Joined.ExtCanon
+public import Inox.Joined.SameTcv
+public import Inox.Lowered.TypingOf
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Extensional equality and classes, at types of functions of any order
@@ -13,9 +27,10 @@ These are the first-order types, tuples of types of `ExtT`, and the types of fun
 types, curried ones included, whose parameters, which may be functions themselves, are of types
 that the semantics gives exactly the values of type-checked closures (`ArgsTold`).
 
-Extensional equality is taken as the leaf relation of the typed relation (`extLeaf`): applications
-keep it (`extLeaf_ok`), as extensionally equal functions give extensionally equal results at the
-arguments that a closure passes them, which are of type-checked closures.
+The class of a function is that of its results (`csame_iff_sameRes`), whatever its parameters are, at
+the types of `ResultTy`. Having the same results is taken as the leaf relation of the typed relation
+(`resLeaf`): applications keep it (`resLeaf_ok`), as functions with the same results give such results at
+the arguments that a closure passes them, which are of type-checked closures.
 -/
 
 namespace Inox.Joined
@@ -176,17 +191,86 @@ inductive ExtT (O : Oracle) (P : Program) : Ty → Prop where
   | fn {Ts : List Ty} {U : Ty} (hTs : ArgsTold (.admitted O P) O P Ts) (hU : ExtT O P U) :
       ExtT O P (.FunctionType Ts U)
 
-/-- Function values of type-checked closures that are extensionally equal, as a leaf relation. -/
-def extLeaf (O : Oracle) (P : Program) : LeafRel :=
-  askLeaf (.admitted O P) P fun Ts U b c => O.ext_equal P b c = true ∧ TCV O P (.FunctionType Ts U) b ∧
-    TCV O P (.FunctionType Ts U) c ∧ ExtT O P (.FunctionType Ts U)
+/-- Every value of the types `Ts` is one of type-checked closures. Where functions are total, the types
+of functions are such: the values that the semantics gives them always have results, which not all
+type-checked closures do. -/
+def ArgsIn (O : Oracle) (P : Program) (Ts : List Ty) : Prop :=
+  ∀ xs, O.have_types P (.Env [] []) xs Ts = true → TCVL O P Ts xs
 
-instance [KeepsAdmitted O P] : Takes (.admitted O P) P (some (extLeaf O P)) :=
+/-- As `ExtT`, of function types whose parameters are of types of `ArgsIn`: values of one class at such a
+type are extensionally equal (`ext_of_csame`), but extensionally equal ones may differ at arguments that
+the semantics doesn't type. -/
+inductive ExtIn (O : Oracle) (P : Program) : Ty → Prop where
+  | fo {T : Ty} (h : FoTy P T) : ExtIn O P T
+  | tuple {Ts : List Ty} (h : ∀ T ∈ Ts, ExtIn O P T) : ExtIn O P (.TupleType Ts)
+  | fn {Ts : List Ty} {U : Ty} (hTs : ArgsIn O P Ts) (hU : ExtIn O P U) :
+      ExtIn O P (.FunctionType Ts U)
+
+theorem ExtT.extIn {T : Ty} (h : ExtT O P T) : ExtIn O P T := by
+  induction h with
+  | fo h => exact .fo h
+  | tuple _ ih => exact .tuple ih
+  | fn hTs _ ih => exact .fn (fun xs h => (hTs xs).1 h) ih
+
+/-- The types at which the class of a value is that of its results (`csame_iff_sameRes`): the
+first-order types, tuples of such types, and types of functions of any arguments to such types. -/
+inductive ResultTy (P : Program) : Ty → Prop where
+  | fo {T : Ty} (h : FoTy P T) : ResultTy P T
+  | tuple {Ts : List Ty} (h : ∀ T ∈ Ts, ResultTy P T) : ResultTy P (.TupleType Ts)
+  | fn {Ts : List Ty} {U : Ty} (hU : ResultTy P U) : ResultTy P (.FunctionType Ts U)
+
+theorem ExtIn.resultTy {T : Ty} (h : ExtIn O P T) : ResultTy P T := by
+  induction h with
+  | fo h => exact .fo h
+  | tuple _ ih => exact .tuple ih
+  | fn _ _ ih => exact .fn ih
+
+/-- Values of type-checked closures with the same results: of one normal form at a first-order
+type, position by position at a tuple type, and at a type of functions, with the same results at
+every arguments of type-checked closures, or none. -/
+inductive SameRes (O : Oracle) (P : Program) : Ty → Value → Value → Prop where
+  | fo {T : Ty} {a b : Value} (hT : FoTy P T) (ha : TCV O P T a) (hb : TCV O P T b)
+      (h : canonD a = canonD b) : SameRes O P T a b
+  | nil : SameRes O P (.TupleType []) (.TupleV []) (.TupleV [])
+  | cons {T : Ty} {Ts : List Ty} {a b : Value} {as bs : List Value} (h : SameRes O P T a b)
+      (t : SameRes O P (.TupleType Ts) (.TupleV as) (.TupleV bs)) :
+      SameRes O P (.TupleType (T :: Ts)) (.TupleV (a :: as)) (.TupleV (b :: bs))
+  | fn {Ts : List Ty} {U : Ty} {f g : Value} (hU : ResultTy P U) (hf : TCV O P (.FunctionType Ts U) f)
+      (hg : TCV O P (.FunctionType Ts U) g)
+      (h1 : ∀ xs a, TCVL O P Ts xs → Has O P f xs a → ∃ b, Has O P g xs b)
+      (h2 : ∀ xs b, TCVL O P Ts xs → Has O P g xs b → ∃ a, Has O P f xs a)
+      (h : ∀ xs a b, TCVL O P Ts xs → Has O P f xs a → Has O P g xs b → SameRes O P U a b) :
+      SameRes O P (.FunctionType Ts U) f g
+
+theorem SameRes.symm {T : Ty} {a b : Value} (h : SameRes O P T a b) : SameRes O P T b a := by
+  induction h with
+  | fo hT ha hb h => exact .fo hT hb ha h.symm
+  | nil => exact .nil
+  | cons _ _ h t => exact .cons h t
+  | fn hU hf hg h1 h2 _ ih => exact .fn hU hg hf h2 h1 fun xs a b hx ha hb => ih xs b a hx hb ha
+
+theorem SameRes.tcv {T : Ty} {a b : Value} (h : SameRes O P T a b) : TCV O P T a ∧ TCV O P T b := by
+  induction h with
+  | fo hT ha hb h => exact ⟨ha, hb⟩
+  | nil => exact ⟨.tuple .nil, .tuple .nil⟩
+  | cons _ _ h t =>
+    obtain ⟨_, e, h1⟩ := tcv_tuple t.1
+    cases e
+    obtain ⟨_, e, h2⟩ := tcv_tuple t.2
+    cases e
+    exact ⟨.tuple (.cons h.1 h1), .tuple (.cons h.2 h2)⟩
+  | fn _ hf hg => exact ⟨hf, hg⟩
+
+/-- Function values with the same results, as a leaf relation. -/
+def resLeaf (O : Oracle) (P : Program) : LeafRel :=
+  askLeaf (.admitted O P) P fun Ts U b c => SameRes O P (.FunctionType Ts U) b c
+
+instance [KeepsAdmitted O P] : Takes (.admitted O P) P (some (resLeaf O P)) :=
   inferInstanceAs (Takes _ P (some (askLeaf (.admitted O P) P _)))
 
-theorem trq_extLeaf {T : Ty} {a b : Value} (h : TRq (· = O) P (some (extLeaf O P)) T a b) :
+theorem trq_resLeaf {T : Ty} {a b : Value} (h : TRq (· = O) P (some (resLeaf O P)) T a b) :
     TCW O P T a ∧ TCW O P T b :=
-  trq_tcv h ⟨_, rfl, fun _ _ _ _ h => ⟨h.2.1.weak, h.2.2.1.weak⟩⟩
+  trq_tcv h ⟨_, rfl, fun _ _ _ _ h => ⟨h.tcv.1.weak, h.tcv.2.weak⟩⟩
 
 theorem tcvl_cons {T : Ty} {Ts : List Ty} {v : Value} {vs : List Value}
     (h : TCVL O P (T :: Ts) (v :: vs)) : TCV O P T v ∧ TCVL O P Ts vs := by
@@ -207,88 +291,208 @@ theorem all_ext_cons {x y : Value} {xs ys : List Value} :
       O.ext_equal P x y = true ∧ all_ext_equal O P xs ys = true := by
   simp only [all_ext_equal, Bool.and_eq_true]
 
+theorem has_tcv (hO : O.Sound) {P' : Program} (hTW : O.TypingWF P') [KeepsAdmitted O P] {Ts : List Ty} {U : Ty} {f : Value} (hf : TCV O P (.FunctionType Ts U) f)
+    {xs : List Value} (hx : TCVL O P Ts xs) {a : Value} (ha : Has O P f xs a) : TCV O P U a := by
+  obtain ⟨n, ha⟩ := ha
+  exact results_self (worlds_world hO hTW) hf hx ha
+
+
+/-! ## Classes are the values with the same results -/
+
+section
+variable (hO : O.Sound) {P' : Program} (hTW : O.TypingWF P')
+
+/-- A value related to one with the results of another is related to that one. -/
+theorem trq_sameRes {T : Ty} {b c : Value} (h : SameRes O P T b c) : ∀ {a : Value},
+    TRq (· = O) P (some (resLeaf O P)) T a b → TRq (· = O) P (some (resLeaf O P)) T a c := by
+  induction h with
+  | fo hT hb hc he =>
+    intro a h
+    exact .perm hT (tr_valTy h) (tcv_valTy hc) ((tr_fo h hT).trans he)
+  | nil => exact fun h => h
+  | cons _ _ ih ihs =>
+    intro a h
+    obtain ⟨_, _, rfl, e, hl⟩ := tr_tuple_cases h
+    cases e
+    cases hl with | cons h t =>
+    obtain ⟨_, _, e1, e2, t⟩ := tr_tuple_cases (ihs (.tuple t))
+    cases e1; cases e2
+    exact .tuple (.cons (ih h) t)
+  | fn hU hf hg h1 h2 h3 _ =>
+    intro a h
+    exact .comp (hs := trivial) h (.fn hU hf hg h1 h2 h3) (tcv_closure (trq_resLeaf h).1) (tcv_closure hg)
+
+variable [KeepsAdmitted O P]
+
+include hO in
+/-- Function values with the same results give related results at related arguments. -/
+theorem resLeaf_ok : LeafOk (· = O) P (some (resLeaf O P)) := by
+  rintro L hL
+  cases hL
+  refine ⟨trivial, askLeaf_keeps (Ws := (· = O)) (by
+    rintro _ rfl; exact ⟨hO.toSoundRest, callMono_of_sound hO, inferInstance⟩), ?_⟩
+  rintro Ts U b c hbc xs ys hxy hy W hW n r hr
+  cases hW
+  have hy := leafAsksL_ask.1 hy
+  cases hbc with
+  | fo h => simp [FoTy, foTy] at h
+  | fn _ hb hc h1 h2 h3 =>
+    obtain ⟨r', hr'⟩ := h1 ys r hy ⟨n, hr⟩
+    have hrr := h3 ys r r' hy ⟨n, hr⟩ hr'
+    obtain ⟨N, hN⟩ := hr'
+    exact ⟨N, r', fun m hm => (apply_mono_all hO hm c ys).ok hN, fun a ha => trq_sameRes hrr ha⟩
+
+include hO hTW in
+/-- Values related both ways with the leaf relation of the same results have the same results. -/
+theorem sameRes_of_trq {T : Ty} (hT : ResultTy P T) : ∀ {a b : Value}, TCV O P T a → TCV O P T b →
+    TRq (· = O) P (some (resLeaf O P)) T a b → TRq (· = O) P (some (resLeaf O P)) T b a →
+      SameRes O P T a b := by
+  have hR := runs_of_sound (P := P) hO hTW
+  have hl := resLeaf_ok (P := P) hO
+  induction hT with
+  | fo hT => exact fun ha hb h _ => .fo hT ha hb (tr_fo h hT)
+  | @tuple Ts hTs ih =>
+    intro a b ha hb h0 h0'
+    obtain ⟨xs, ys, rfl, rfl, h⟩ := tr_tuple_cases h0
+    obtain ⟨_, _, e1, e2, h'⟩ := tr_tuple_cases h0'
+    cases e1; cases e2
+    obtain ⟨_, e1, hx⟩ := tcv_tuple ha
+    obtain ⟨_, e2, hy⟩ := tcv_tuple hb
+    cases e1; cases e2
+    clear hTs h0 h0' ha hb
+    induction Ts generalizing xs ys with
+    | nil => cases h; exact .nil
+    | cons T Ts ihl =>
+      cases h with | cons h t =>
+      cases h' with | cons h' t' =>
+      cases hx with | cons hx tx =>
+      cases hy with | cons hy ty =>
+      exact .cons (ih _ (.head _) hx hy h h') (ihl (fun T hT => @ih T (.tail _ hT)) _ _ t t' tx ty)
+  | @fn Ts U hU ih =>
+    intro f g hf hg h h'
+    refine .fn hU hf hg (fun xs a hx ⟨n, ha⟩ => ?_) (fun xs b hx ⟨n, hb⟩ => ?_) fun xs a b hx ha hb => ?_
+    · have hxl := leafAsksL_ask (rel := (resLeaf O P).rel) |>.2 hx
+      obtain ⟨m, r, hr, -⟩ := tr_apply_allR (Ws := (· = O)) rfl hR hl h (tcvl_tr hx) hxl hxl ha
+      exact ⟨r, m, hr⟩
+    · have hxl := leafAsksL_ask (rel := (resLeaf O P).rel) |>.2 hx
+      obtain ⟨m, r, hr, -⟩ := tr_apply_allR (Ws := (· = O)) rfl hR hl h' (tcvl_tr hx) hxl hxl hb
+      exact ⟨r, m, hr⟩
+    · have hxl := leafAsksL_ask (rel := (resLeaf O P).rel) |>.2 hx
+      have hta := has_tcv hO hTW hf hx ha
+      have htb := has_tcv hO hTW hg hx hb
+      obtain ⟨n, ha⟩ := ha
+      obtain ⟨m, hb⟩ := hb
+      obtain ⟨_, r, hr, hab⟩ := tr_apply_allR (Ws := (· = O)) rfl hR hl h (tcvl_tr hx) hxl hxl ha
+      obtain ⟨_, a', ha', hba⟩ := tr_apply_allR (Ws := (· = O)) rfl hR hl h' (tcvl_tr hx) hxl hxl hb
+      cases hR.uniq ha ha'
+      cases hR.uniq hb hr
+      exact ih hta htb hab hba
+
+include hO hTW in
+/-- Values of one class have the same results. -/
+theorem sameRes_of_csame {T : Ty} (hT : ResultTy P T) : ∀ {a b : Value}, CSame O P T a b →
+    SameRes O P T a b := by
+  induction hT with
+  | fo hT =>
+    intro a b hc
+    exact .fo hT (csame_self hc).1 (csame_self hc).2 (csame_fo hT hc)
+  | @tuple Ts hTs ih =>
+    intro a b hc
+    obtain ⟨xs, ys, rfl, rfl, h⟩ := csame_tuple_inv hc
+    clear hc hTs
+    induction Ts generalizing xs ys with
+    | nil => cases xs <;> cases ys <;> first | exact .nil | exact h.elim
+    | cons T Ts ihl =>
+      cases xs <;> cases ys <;> try exact h.elim
+      exact .cons (ih _ (.head _) h.1) (ihl (fun T hT => ih T (.tail _ hT)) _ _ h.2)
+  | @fn Ts U hU ih =>
+    intro f g hc
+    refine .fn hU (csame_self hc).1 (csame_self hc).2 (fun xs a hx ⟨n, ha⟩ => ?_)
+      (fun xs b hx ⟨n, hb⟩ => ?_) fun xs a b hx ⟨n, ha⟩ ⟨m, hb⟩ => ?_
+    · obtain ⟨m, r, hr, -⟩ := (csame_apply_fun hO hTW hx hc).1 n a ha
+      exact ⟨r, m, hr⟩
+    · obtain ⟨m, r, hr, -⟩ := (csame_apply_fun hO hTW hx hc).2 n b hb
+      exact ⟨r, m, hr⟩
+    · obtain ⟨m', r, hr, hab⟩ := (csame_apply_fun hO hTW hx hc).1 n a ha
+      cases (runs_of_sound (P := P) hO hTW).uniq hb hr
+      exact ih hab
+
+include hO hTW in
+/-- The leaf relation of the same results relates values both ways. -/
+theorem resLeaf_symm : LeafSymm (· = O) P (some (resLeaf O P)) := fun _ _ _ h =>
+  trq_symm_of h (fun L hL => by
+    cases hL
+    refine ⟨fun Ts U a b c hab hba hbc => ?_, fun hs => absurd trivial hs⟩
+    have hT : ResultTy P (.FunctionType Ts U) := by
+      cases hbc with
+      | fo h => simp [FoTy, foTy] at h
+      | fn hU => exact .fn hU
+    have ha := (trq_fn_asks (fun h => h.tcv) hab rfl rfl).1
+    exact trq_sameRes (sameRes_of_trq hO hTW hT hbc.tcv.1 ha hba hab)
+      (trq_sameRes hbc.symm (tcv_tr hbc.tcv.2)))
+
+include hO hTW in
+/-- Where the program compares functions by their values, values of type-checked closures are of
+one class exactly when they have the same results. -/
+theorem csame_iff_sameRes (hE : IsExt P) {T : Ty} (hT : ResultTy P T) {a b : Value} :
+    CSame O P T a b ↔ SameRes O P T a b :=
+  ⟨sameRes_of_csame hO hTW hT, fun h => .step (cstep_ext hE h.tcv.1 h.tcv.2
+    ⟨_, leafOks_one (resLeaf_ok hO) (resLeaf_symm hO hTW), trq_sameRes h (tcv_tr h.tcv.1),
+      trq_sameRes h.symm (tcv_tr h.tcv.2)⟩)⟩
+
+include hO hTW in
+/-- A type-checked function value with the results of another at every argument is of its class. -/
+theorem csame_of_results (hE : IsExt P) {T : Ty} (hT : ResultTy P T) {f g : Value} (hf : TCV O P T f)
+    (hg : TCV O P T g) (hfc : ∃ ps b e, f = .ClosureV ps b e)
+    (h : ∀ xs a, Has O P g xs a ↔ Has O P f xs a) : CSame O P T g f := by
+  rw [csame_iff_sameRes hO hTW hE hT]
+  cases hT with
+  | fo hT =>
+    obtain ⟨ps, b, e, rfl⟩ := hfc
+    exact absurd (fo_no_closure hT (tcv_valTy hf)) (by simp [contains_function])
+  | tuple _ =>
+    obtain ⟨ps, b, e, rfl⟩ := hfc
+    obtain ⟨_, h, -⟩ := tcv_tuple hf
+    cases h
+  | fn hU =>
+    refine .fn hU hg hf (fun xs a _ ha => ⟨a, (h xs a).1 ha⟩) (fun xs a _ ha => ⟨a, (h xs a).2 ha⟩) ?_
+    rintro xs a b hx ha ⟨m, hb⟩
+    obtain ⟨n, ha'⟩ := (h xs a).1 ha
+    cases (runs_of_sound (P := P) hO hTW).uniq ha' hb
+    exact sameRes_of_csame hO hTW hU (.step (cstep_self (has_tcv hO hTW hf hx ⟨n, ha'⟩)))
+
+end
+
 section
 variable (hO : O.Sound) {P' : Program} (hTW : O.TypingWF P') (hEC : O.ExtCoherent) (hE : IsExt P)
 include hO hE hEC
 
-/-- Extensional equality of function values of type-checked closures, whose parameters are of types
-that the semantics gives exactly such values. -/
-theorem ext_fn {Ts : List Ty} {U : Ty} (hTs : ArgsTold (.admitted O P) O P Ts) {f g : Value}
+/-- Extensional equality of function values of type-checked closures compares their results at the
+arguments that the semantics types. -/
+theorem ext_fn_typed {Ts : List Ty} {U : Ty} {f g : Value}
     (hf : TCV O P (.FunctionType Ts U) f) (hg : TCV O P (.FunctionType Ts U) g) :
-    O.ext_equal P f g = true ↔ ∀ xs, TCVL O P Ts xs →
+    O.ext_equal P f g = true ↔ ∀ xs, O.have_types P (.Env [] []) xs Ts = true →
       ((∀ a, ¬Has O P f xs a) ∧ ∀ a, ¬Has O P g xs a) ∨
       ∃ a c, Has O P f xs a ∧ Has O P g xs c ∧ O.ext_equal P a c = true := by
   obtain ⟨ps, b, e, rfl⟩ := tcv_closure hf
   obtain ⟨qs, c, e', rfl⟩ := tcv_closure hg
   rw [ext_equal_closure hO hE (hEC P _ _), tcv_params hO.toSoundRest hf]
+
+/-- `ext_fn_typed`, where the parameters are of types that the semantics gives exactly the values of
+type-checked closures. -/
+theorem ext_fn {Ts : List Ty} {U : Ty} (hTs : ArgsTold (.admitted O P) O P Ts) {f g : Value}
+    (hf : TCV O P (.FunctionType Ts U) f) (hg : TCV O P (.FunctionType Ts U) g) :
+    O.ext_equal P f g = true ↔ ∀ xs, TCVL O P Ts xs →
+      ((∀ a, ¬Has O P f xs a) ∧ ∀ a, ¬Has O P g xs a) ∨
+      ∃ a c, Has O P f xs a ∧ Has O P g xs c ∧ O.ext_equal P a c = true := by
+  rw [ext_fn_typed hO hEC hE hf hg]
   exact forall_congr' fun xs => imp_congr_left (hTs xs)
-
-omit hEC hE in
-include hTW in
-theorem has_tcv [KeepsAdmitted O P] {Ts : List Ty} {U : Ty} {f : Value} (hf : TCV O P (.FunctionType Ts U) f)
-    {xs : List Value} (hx : TCVL O P Ts xs) {a : Value} (ha : Has O P f xs a) : TCV O P U a := by
-  obtain ⟨n, ha⟩ := ha
-  exact results_self (worlds_world hO hTW) hf hx ha
-
-omit hE in
-/-- A value related to one that is extensionally equal to another is related to that one. -/
-theorem trq_ext {T : Ty} (hT : ExtT O P T) : ∀ {a b c : Value},
-    TRq (· = O) P (some (extLeaf O P)) T a b → O.ext_equal P b c = true → TCV O P T b →
-      TCV O P T c → TRq (· = O) P (some (extLeaf O P)) T a c := by
-  induction hT with
-  | fo hT =>
-    intro a b c h he hb hc
-    exact .perm hT (tr_valTy h) (tcv_valTy hc)
-      ((tr_fo h hT).trans ((ext_fo hO hEC hT hb hc).1 he))
-  | @tuple Ts hTs ih =>
-    intro a b c h he hb hc
-    obtain ⟨xs, ys, rfl, rfl, hl⟩ := tr_tuple_cases h
-    obtain ⟨_, h1, hy⟩ := tcv_tuple hb
-    cases h1
-    obtain ⟨zs, rfl, hz⟩ := tcv_tuple hc
-    rw [ext_tuple hEC] at he
-    refine .tuple ?_
-    clear h hb hc hTs
-    induction Ts generalizing xs ys zs with
-    | nil => cases hl; cases hz; exact .nil
-    | cons T Ts ihl =>
-      cases hl with | cons h t =>
-      cases hy with | cons hb tb =>
-      cases hz with | cons hc tc =>
-      rw [all_ext_cons] at he
-      exact .cons (ih _ (.head _) h he.1 hb hc) (ihl (fun T hT => ih T (.tail _ hT)) _ _ t tb _ tc he.2)
-  | @fn Ts U hTs hU _ =>
-    intro f g k h he hb hc
-    exact .comp (hs := trivial) h ⟨he, hb, hc, .fn hTs hU⟩ (tcv_closure (trq_extLeaf h).1) (tcv_closure hc)
 
 variable [KeepsAdmitted O P]
 
 include hTW in
-/-- Extensionally equal function values give related results at related arguments. -/
-theorem extLeaf_ok : LeafOk (· = O) P (some (extLeaf O P)) := by
-  rintro L hL
-  cases hL
-  refine ⟨trivial, askLeaf_keeps (Ws := (· = O)) rfl (by
-    rintro _ rfl; exact ⟨hO.toSoundRest, callMono_of_sound hO, inferInstance⟩), ?_⟩
-  rintro Ts U b c hbc xs ys hxy hy W hW n r hr
-  cases hW
-  obtain ⟨he, hb, hc, hT⟩ := hbc
-  cases hT with
-  | fo h => simp [FoTy, foTy] at h
-  | fn hTs hU =>
-  have hy := leafAsksL_ask.1 hy
-  rcases (ext_fn hO hEC hE hTs hb hc).1 he ys hy with h | ⟨a, r', ⟨m, ha⟩, hr', hrr⟩
-  · exact absurd ⟨n, hr⟩ (h.1 r)
-  · cases apply_ok_unique hO hr ha
-    have ht := has_tcv hO hTW hc hy hr'
-    have hr2 := has_tcv hO hTW hb hy ⟨n, hr⟩
-    obtain ⟨N, hN⟩ := hr'
-    exact ⟨N, r', fun m hm => (apply_mono_all hO hm c ys).ok hN,
-      fun a ha => trq_ext hO hEC hU ha hrr hr2 ht⟩
-
-include hTW in
 /-- Extensional equality is symmetric. -/
-theorem ext_symm {T : Ty} (hT : ExtT O P T) : ∀ {a b : Value}, TCV O P T a → TCV O P T b →
+theorem ext_symm {T : Ty} (hT : ExtIn O P T) : ∀ {a b : Value}, TCV O P T a → TCV O P T b →
     O.ext_equal P a b = true → O.ext_equal P b a = true := by
   induction hT with
   | fo hT =>
@@ -309,72 +513,17 @@ theorem ext_symm {T : Ty} (hT : ExtT O P T) : ∀ {a b : Value}, TCV O P T a →
       exact ⟨ih _ (.head _) hx hy he.1, ihl (fun T hT => ih T (.tail _ hT)) _ tx _ ty he.2⟩
   | @fn Ts U hTs _ ih =>
     intro f g hf hg he
-    rw [ext_fn hO hEC hE hTs hf hg] at he
-    rw [ext_fn hO hEC hE hTs hg hf]
-    intro xs hx
-    rcases he xs hx with h | ⟨a, c, ha, hc, h⟩
+    rw [ext_fn_typed hO hEC hE hf hg] at he
+    rw [ext_fn_typed hO hEC hE hg hf]
+    intro xs hxt
+    have hx := hTs xs hxt
+    rcases he xs hxt with h | ⟨a, c, ha, hc, h⟩
     · exact .inl h.symm
     · exact .inr ⟨c, a, hc, ha, ih (has_tcv hO hTW hf hx ha) (has_tcv hO hTW hg hx hc) h⟩
 
 include hTW in
-/-- Values related both ways with the leaf relation of extensional equality are extensionally
-equal. -/
-theorem ext_of_trq {T : Ty} (hT : ExtT O P T) : ∀ {a b : Value}, TCV O P T a → TCV O P T b →
-    TRq (· = O) P (some (extLeaf O P)) T a b → TRq (· = O) P (some (extLeaf O P)) T b a →
-      O.ext_equal P a b = true := by
-  have hR := runs_of_sound (P := P) hO hTW
-  have hl := extLeaf_ok hO hTW hEC hE
-  induction hT with
-  | fo hT =>
-    intro a b ha hb h _
-    exact (ext_fo hO hEC hT ha hb).2 (tr_fo h hT)
-  | @tuple Ts hTs ih =>
-    intro a b ha hb h0 h0'
-    obtain ⟨xs, ys, rfl, rfl, h⟩ := tr_tuple_cases h0
-    obtain ⟨_, _, e1, e2, h'⟩ := tr_tuple_cases h0'
-    cases e1; cases e2
-    obtain ⟨_, e1, hx⟩ := tcv_tuple ha
-    obtain ⟨_, e2, hy⟩ := tcv_tuple hb
-    cases e1; cases e2
-    rw [ext_tuple hEC]
-    clear hTs h0 h0' ha hb
-    induction Ts generalizing xs ys with
-    | nil => cases h; simp only [all_ext_equal]
-    | cons T Ts ihl =>
-      cases h with | cons h t =>
-      cases h' with | cons h' t' =>
-      cases hx with | cons hx tx =>
-      cases hy with | cons hy ty =>
-      rw [all_ext_cons]
-      exact ⟨ih _ (.head _) hx hy h h', ihl (fun T hT => @ih T (.tail _ hT)) _ _ t t' tx ty⟩
-  | @fn Ts U hTs _ ih =>
-    intro f g hf hg h h'
-    rw [ext_fn hO hEC hE hTs hf hg]
-    intro xs hx
-    have hxl := leafAsksL_ask (rel := (extLeaf O P).rel) |>.2 hx
-    by_cases hx' : ∃ a, Has O P f xs a
-    · obtain ⟨a, n, ha⟩ := hx'
-      obtain ⟨m, r, hr, hab⟩ := tr_apply_allR (Ws := (· = O)) rfl hR hl h (tcvl_tr hx) hxl hxl ha
-      obtain ⟨m', a', ha', hba⟩ := tr_apply_allR (Ws := (· = O)) rfl hR hl h' (tcvl_tr hx) hxl hxl hr
-      cases hR.uniq ha ha'
-      exact .inr ⟨a, r, ⟨n, ha⟩, ⟨m, hr⟩, ih (has_tcv hO hTW hf hx ⟨n, ha⟩) (has_tcv hO hTW hg hx ⟨m, hr⟩) hab hba⟩
-    · exact .inl ⟨fun a ha => hx' ⟨a, ha⟩, fun r ⟨n, hr⟩ =>
-        let ⟨m, a, ha, _⟩ := tr_apply_allR (Ws := (· = O)) rfl hR hl h' (tcvl_tr hx) hxl hxl hr; hx' ⟨a, m, ha⟩⟩
-
-include hTW in
-/-- The leaf relation of extensional equality relates values both ways. -/
-theorem extLeaf_symm : LeafSymm (· = O) P (some (extLeaf O P)) := fun _ _ _ h =>
-  trq_symm_of h (fun L hL => by
-    cases hL
-    refine ⟨fun Ts U a b c hab hba hbc => ?_, fun hs => absurd trivial hs⟩
-    obtain ⟨he, hb, hc, hT⟩ := hbc
-    have ha := (trq_fn_asks (fun h => ⟨h.2.1, h.2.2.1⟩) hab rfl rfl).1
-    exact trq_ext hO hEC hT (trq_ext hO hEC hT (tcv_tr hc) (ext_symm hO hTW hEC hE hT hb hc he) hc hb)
-      (ext_of_trq hO hTW hEC hE hT hb ha hba hab) hb ha)
-
-include hTW in
 /-- Values of one class are extensionally equal. -/
-theorem ext_of_csame {T : Ty} (hT : ExtT O P T) : ∀ {a b : Value}, CSame O P T a b →
+theorem ext_of_csame {T : Ty} (hT : ExtIn O P T) : ∀ {a b : Value}, CSame O P T a b →
     O.ext_equal P a b = true := by
   induction hT with
   | fo hT =>
@@ -393,8 +542,9 @@ theorem ext_of_csame {T : Ty} (hT : ExtT O P T) : ∀ {a b : Value}, CSame O P T
       exact ⟨ih _ (.head _) h.1, ihl (fun T hT => ih T (.tail _ hT)) _ _ h.2⟩
   | @fn Ts U hTs _ ih =>
     intro f g hc
-    rw [ext_fn hO hEC hE hTs (csame_self hc).1 (csame_self hc).2]
-    intro xs hx
+    rw [ext_fn_typed hO hEC hE (csame_self hc).1 (csame_self hc).2]
+    intro xs hxt
+    have hx := hTs xs hxt
     obtain ⟨h1, h2⟩ := csame_apply_fun hO hTW hx hc
     by_cases hx : ∃ a, Has O P f xs a
     · obtain ⟨a, n, ha⟩ := hx
@@ -404,37 +554,50 @@ theorem ext_of_csame {T : Ty} (hT : ExtT O P T) : ∀ {a b : Value}, CSame O P T
         let ⟨m, a, ha, _⟩ := h2 n r hr; hx ⟨a, m, ha⟩⟩
 
 include hTW in
+/-- Values of type-checked closures that are extensionally equal have the same results, where the
+semantics types only values of type-checked closures at the types of the arguments. -/
+theorem sameRes_of_ext {T : Ty} (hT : ExtT O P T) : ∀ {a b : Value}, TCV O P T a → TCV O P T b →
+    O.ext_equal P a b = true → SameRes O P T a b := by
+  induction hT with
+  | fo hT => exact fun ha hb he => .fo hT ha hb ((ext_fo hO hEC hT ha hb).1 he)
+  | @tuple Ts hTs ih =>
+    intro a b ha hb he
+    obtain ⟨xs, rfl, hx⟩ := tcv_tuple ha
+    obtain ⟨ys, rfl, hy⟩ := tcv_tuple hb
+    rw [ext_tuple hEC] at he
+    clear ha hb hTs
+    induction Ts generalizing xs ys with
+    | nil => cases hx; cases hy; exact .nil
+    | cons T Ts ihl =>
+      cases hx with | cons hx tx =>
+      cases hy with | cons hy ty =>
+      rw [all_ext_cons] at he
+      exact .cons (ih _ (.head _) hx hy he.1) (ihl (fun T hT => ih T (.tail _ hT)) _ tx _ ty he.2)
+  | @fn Ts U hTs hU ih =>
+    intro f g hf hg he
+    rw [ext_fn hO hEC hE hTs hf hg] at he
+    refine .fn hU.extIn.resultTy hf hg (fun xs a hx ha => ?_) (fun xs b hx hb => ?_) fun xs a b hx ha hb => ?_
+    all_goals rcases he xs hx with h | ⟨a', b', ha', hb', h⟩
+    · exact absurd ha (h.1 a)
+    · exact ⟨b', hb'⟩
+    · exact absurd hb (h.2 b)
+    · exact ⟨a', ha'⟩
+    · exact absurd ha (h.1 a)
+    · obtain ⟨n, ha⟩ := ha
+      obtain ⟨m, hb⟩ := hb
+      obtain ⟨n', ha'⟩ := ha'
+      obtain ⟨m', hb'⟩ := hb'
+      cases (runs_of_sound (P := P) hO hTW).uniq ha ha'
+      cases (runs_of_sound (P := P) hO hTW).uniq hb hb'
+      exact ih (has_tcv hO hTW hf hx ⟨n, ha⟩) (has_tcv hO hTW hg hx ⟨m, hb⟩) h
+
+include hTW in
 /-- Where the program compares functions by their values, values of type-checked closures are
 extensionally equal exactly when they are of one class. -/
 theorem ext_iff_csame {T : Ty} (hT : ExtT O P T) {a b : Value} (ha : TCV O P T a)
     (hb : TCV O P T b) : O.ext_equal P a b = true ↔ CSame O P T a b :=
-  ⟨fun h => .step (cstep_ext hE ha hb ⟨_, leafOks_one (extLeaf_ok hO hTW hEC hE) (extLeaf_symm hO hTW hEC hE),
-    trq_ext hO hEC hT (tcv_tr ha) h ha hb,
-    trq_ext hO hEC hT (tcv_tr hb) (ext_symm hO hTW hEC hE hT ha hb h) hb ha⟩),
-    ext_of_csame hO hTW hEC hE hT⟩
-
-include hTW in
-/-- A type-checked function value with the results of another at every argument is of its class. -/
-theorem csame_of_results {T : Ty} (hT : ExtT O P T) {f g : Value} (hf : TCV O P T f)
-    (hg : TCV O P T g) (hfc : ∃ ps b e, f = .ClosureV ps b e)
-    (h : ∀ xs a, Has O P g xs a ↔ Has O P f xs a) : CSame O P T g f := by
-  rw [← ext_iff_csame hO hTW hEC hE hT hg hf]
-  cases hT with
-  | fo hT =>
-    obtain ⟨ps, b, e, rfl⟩ := hfc
-    exact absurd (fo_no_closure hT (tcv_valTy hf)) (by simp [contains_function])
-  | tuple _ =>
-    obtain ⟨ps, b, e, rfl⟩ := hfc
-    obtain ⟨_, h, -⟩ := tcv_tuple hf
-    cases h
-  | fn hTs hU =>
-    rw [ext_fn hO hEC hE hTs hg hf]
-    intro xs hx
-    by_cases hx' : ∃ a, Has O P f xs a
-    · obtain ⟨a, ha⟩ := hx'
-      exact .inr ⟨a, a, (h xs a).2 ha, ha, ext_of_csame hO hTW hEC hE hU
-        (.step (cstep_self (has_tcv hO hTW hf hx ha)))⟩
-    · exact .inl ⟨fun a ha => hx' ⟨a, (h xs a).1 ha⟩, fun a ha => hx' ⟨a, ha⟩⟩
+  ⟨fun h => (csame_iff_sameRes hO hTW hE hT.extIn.resultTy).2 (sameRes_of_ext hO hTW hEC hE hT ha hb h),
+    ext_of_csame hO hTW hEC hE hT.extIn⟩
 
 end
 

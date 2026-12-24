@@ -1,7 +1,21 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.Foralls
-import Inox.Joined.KindOnto
-import Inox.Joined.LinkRich
+module
+
+public import Inox.Joined.Foralls
+public import Inox.Joined.KindOnto
+public import Inox.Joined.LinkRich
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The datatypes of a link in the types of the parameters of quantifiers
@@ -163,7 +177,8 @@ theorem LinkInsts.dataOnto {ds : Insts} (h : LinkInsts L R ds) (hO : O.Sound) {P
     (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' → (L.sig R).cmap d tps' = some c' → c = d)
     (hrm : richMapOk R.ctors R.sorts (L.sig R).ctors (dataOf r) L.τ L.τs L.μ L.kd = true)
     (hU : UpOk G O R.program (programWithR (dataOf r) Rf eqs extra fe) (L.sig R) C Cd up (lowM R r L) CT)
-    (hrp : C.Plain) (hdat : ∀ v, Cd.data v) (hcoll : CollOfHas (L.sig R).kinds Cd) (n : Nat) :
+    (hrp : C.Plain) (hdat : ∀ v, Cd.data v) (hcoll : CollOfHas O (programWithR (dataOf r) Rf eqs extra fe) (L.sig R).cmap C CT Cd (L.sig R).clSorts)
+    (n : Nat) :
     DataOnto O (programWithR (dataOf r) Rf eqs extra fe) (L.sig R).cmap C Cd CT L.τ L.τs ds.dom ds.nm
       (L.sig R).eqSorts (L.ontoData R r) L.μ n := by
   have hwrap : ∀ a c s, L.τ.lookup a = some c → L.τs.lookup a = some s → ∀ E w,
@@ -172,7 +187,23 @@ theorem LinkInsts.dataOnto {ds : Insts} (h : LinkInsts L R ds) (hO : O.Sound) {P
     obtain ⟨i, rfl⟩ := hU.wrap w a c s E (by simp only [Link.sig, h1, h2]) hw
     exact ⟨i, [], rfl⟩
   have hnm : ∀ s Us, ds.nm s Us = L.nmE s Us := fun s Us => by simp only [Insts.nm, h.name, Link.nmE]
-  refine ⟨fun s Us _ hd => ?_, hwrap, hcoll⟩
+  have hle : ∀ i, (L.sig R).eqSorts i = true → (L.sig R).clSorts i = true := fun i h => by
+    change (L.eqList R).contains i = true at h
+    change ((L.eqList R).contains i || (L.clList R).contains i) = true
+    rw [h, Bool.true_or]
+  have hkd : ∀ s Us, L.kdom s Us = true → L.ontoKd R r s Us = true → (L.sig R).clSorts (L.nmE s Us) = true :=
+    fun s Us hd h => by
+      obtain ⟨_, _, _, _, _, _, hE, -⟩ := kdOk_spec (ontoKd_spec h).1 hd; exact hle _ hE
+  refine ⟨fun s Us _ hd => ?_, hwrap, ⟨(L.sig R).clSorts, fun s Us _ hd => ?_, hcoll⟩⟩
+  rotate_left
+  · simp only [Link.ontoData, Bool.or_eq_true, Bool.and_eq_true, List.any_eq_true, List.isEmpty_iff,
+      beq_iff_eq] at hd
+    rw [hnm]
+    rcases hd with hd | ⟨⟨rfl, hs⟩, ⟨s0, Ts, s'⟩, hm, ⟨hs0, hTs⟩, hs'⟩
+    · exact hkd s Us (ontoKd_spec hd).2.1 hd
+    · obtain ⟨hn, hel, -⟩ := elemData_spec hs
+      have hn0 : L.nmE s [] = s := by simpa only [Link.nmE, erase_all] using hn.2.2.1
+      rw [hn0]; exact hle _ hel
   simp only [Link.ontoData, Bool.or_eq_true, Bool.and_eq_true, List.any_eq_true, List.isEmpty_iff,
     beq_iff_eq] at hd
   rw [hnm]
@@ -180,7 +211,7 @@ theorem LinkInsts.dataOnto {ds : Insts} (h : LinkInsts L R ds) (hO : O.Sound) {P
   · have hk := (ontoKd_spec hd).1
     exact (kind_onto (E := (L.sig R).eqSorts) hO hTW hrp hdat (kindsA_link hk) (dataTyA_link hrm)
       (fun _ _ _ h => by cases h) hK (ElCtors.fo (link_elKinds L R)) foA_spec
-      (fun s Us _ h => ⟨(ontoKd_spec h).2.2.2, (ontoKd_spec h).2.2.1⟩) hwrap hcoll n).data s Us
+      (fun s Us _ h => ⟨(ontoKd_spec h).2.2.2, (ontoKd_spec h).2.2.1⟩) hwrap ⟨_, hkd, hcoll⟩ n).data s Us
       (ontoKd_spec hd).2.1 hd
   · obtain rfl : s0 = s := hs0
     obtain rfl : Ts = [] := hTs

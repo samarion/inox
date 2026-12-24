@@ -1,6 +1,13 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.FMono
-import Inox.Lowered.Kinds
+module
+
+public import Inox.FMono
+public import Inox.Lowered.Kinds
+import all Inox.Semantics
+import all Inox.FEval
+
+@[expose] public section
+
 
 /-!
 # What an expression evaluates

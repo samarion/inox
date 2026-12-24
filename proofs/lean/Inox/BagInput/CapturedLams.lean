@@ -1,9 +1,23 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.EncodesCheck
-import Inox.EncodesMove
-import Inox.LamCheck
-import Inox.Joined.InstComplete
-import Inox.Joined.AdmitsLams
+module
+
+public import Inox.EncodesCheck
+public import Inox.EncodesMove
+public import Inox.LamCheck
+public import Inox.Joined.InstComplete
+public import Inox.Joined.AdmitsLams
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The lambdas of the encoded program encode those of the input: the check

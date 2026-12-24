@@ -1,6 +1,20 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.BagInput.LamsEncOf
-import Inox.BagInput.PolyFns
+module
+
+public import Inox.BagInput.LamsEncOf
+public import Inox.BagInput.PolyFns
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The encodings of the closures of lambdas with type parameters
@@ -206,10 +220,10 @@ end
 /-! ## Contexts -/
 
 theorem ctx_type_entryCtxS (s : List Param) (x : Id) :
-    ∀ ctx : List Param, ctx_type (entryCtxS s ctx) x = (ctx_type ctx x).map (subst_type s)
+    ∀ ctx : List Param, ctx_type (entryCtxS s ctx) x = (ctx_type ctx x).map (fun t => erase (subst_type s t))
   | [] => rfl
   | .Param y t :: ctx => by
-    simp only [entryCtxS, param_ids, subst_params, zip_params, ctx_type] at *
+    simp only [entryCtxS, param_ids, subst_params, erase_all, zip_params, ctx_type] at *
     by_cases hxy : x = y
     · simp [hxy]
     · simp only [hxy, ↓reduceDIte]; exact ctx_type_entryCtxS s x ctx
@@ -373,10 +387,10 @@ theorem lamPolyEnc (hO : O.Sound) (hel : elemsOk C.plain = true) (hfa : C.sig.fu
     · rename_i t1 ht1
       rw [ctx_type_entryCtxS] at ht1
       obtain ⟨tx, htx, rfl⟩ := Option.map_eq_some_iff.1 ht1
-      refine ⟨subst_type σ tx, by rw [entryCtx_eq, ctx_type_entryCtxS, htx]; rfl, ?_⟩
+      refine ⟨erase (subst_type σ tx), by rw [entryCtx_eq, ctx_type_entryCtxS, htx]; rfl, ?_⟩
       have e1 := kindEq_eq hm'
       simp only at e1
-      rw [← e1, subst_nil, kindOf_erase]
+      rw [← e1, subst_nil, kindOf_erase, kindOf_erase, kindOf_erase]
       exact kindOf_lam hel σ (bagsAt_of_ctx hbc htx) (tpsIn_of_ctx hcx htx)
     · cases hm'
   · -- the type of the encoded body

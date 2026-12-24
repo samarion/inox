@@ -1,6 +1,12 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.EncTypes
-import Inox.Typing
+module
+
+public import Inox.EncTypes
+public import Inox.Typing
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # How the encoding of types meets the typing of expressions

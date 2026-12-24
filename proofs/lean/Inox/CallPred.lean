@@ -1,5 +1,11 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Typing
+module
+
+public import Inox.Typing
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Predicates that call functions defined alike in two programs

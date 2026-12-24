@@ -1,5 +1,11 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.FreeVars
+module
+
+public import Inox.Joined.FreeVars
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The free variables of an expression, exactly

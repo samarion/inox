@@ -1,5 +1,11 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.EndsFwdMain
+module
+
+public import Inox.EndsFwdMain
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Encoded propositions are true where those of the input are

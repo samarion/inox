@@ -1,9 +1,23 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.ContractDefs
-import Inox.Joined.ExtTypes
-import Inox.Joined.RankTy
-import Inox.Joined.TypedTy
-import Inox.Joined.TypeOfBridge
+module
+
+public import Inox.Joined.ContractDefs
+public import Inox.Joined.ExtTypes
+public import Inox.Joined.RankTy
+public import Inox.Joined.TypedTy
+public import Inox.Joined.TypeOfBridge
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Checks of the types of arguments that hold function values

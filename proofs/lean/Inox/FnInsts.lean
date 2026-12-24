@@ -1,7 +1,21 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.RefSame
-import Inox.RefTyDet
-import Inox.TypeSubst
+module
+
+public import Inox.RefSame
+public import Inox.RefTyDet
+public import Inox.TypeSubst
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Datatypes that hold functions, at type arguments with refinements
@@ -346,11 +360,6 @@ theorem FnInst.mono {rel rel' : Ty → Ty → Kind → Prop} (h : ∀ {G G' k}, 
   ⟨hi.len, hi.noBag, hi.erased, hi.sortS, hi.sortP, fun c ps hc =>
     let ⟨ps', ks, h1, h2, h3⟩ := hi.ctorS c ps hc
     ⟨ps', ks, h1, h2, h3.mono fun h' => h'.mono h⟩, hi.ctorP⟩
-
-/-- The constructors of values that relate at the kind of a sort are the same. -/
-theorem rel_ctor_eq {c c' s : Id} {args tys tys' : List Ty} {vs vs' : List Value} {k : Kind} {ks : List Kind}
-    (hk : CtorKind S c s args k ks) (hr : Rel O P N R E T0 S k (.ADTV c tys vs) (.ADTV c' tys' vs')) : c = c' := by
-  rcases hk with ⟨-, rfl, -⟩ | ⟨_, _, rfl, -⟩ <;> cases hr <;> rfl
 
 /-- What relates to a value of a constructor is a value of one. -/
 theorem rel_ctor_inv {c s : Id} {args tys : List Ty} {vs : List Value} {v' : Value} {k : Kind} {ks : List Kind}

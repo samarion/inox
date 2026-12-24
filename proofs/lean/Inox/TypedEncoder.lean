@@ -1,6 +1,12 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Encoded
-import Inox.LocalTyping
+module
+
+public import Inox.Encoded
+public import Inox.LocalTyping
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # An encoding of every expression that type checks

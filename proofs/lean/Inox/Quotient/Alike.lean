@@ -1,6 +1,12 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Joined.BehFund
-import Inox.Joined.BehOracle
+module
+
+public import Inox.Joined.BehFund
+public import Inox.Joined.BehOracle
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Values that evaluation can't tell apart

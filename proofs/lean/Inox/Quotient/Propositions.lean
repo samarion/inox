@@ -1,5 +1,11 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Quotient.HigherOrder
+module
+
+public import Inox.Quotient.HigherOrder
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Propositions that hold alike for all oracles

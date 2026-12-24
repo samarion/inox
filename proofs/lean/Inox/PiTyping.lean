@@ -1,7 +1,13 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.FnTyping
-import Inox.ClosedTyping
-import Inox.Typing
+module
+
+public import Inox.FnTyping
+public import Inox.ClosedTyping
+public import Inox.Typing
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The typing of dependent functions that relate

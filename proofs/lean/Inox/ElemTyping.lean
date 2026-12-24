@@ -1,6 +1,12 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Encoded
-import Inox.ClosedTyping
+module
+
+public import Inox.Encoded
+public import Inox.ClosedTyping
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The typing of values depends only on what their type resolves to

@@ -1,8 +1,22 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.RefTypes
-import Inox.PairTyping
-import Inox.EncodesMove
-import Inox.RefMono
+module
+
+public import Inox.RefTypes
+public import Inox.PairTyping
+public import Inox.EncodesMove
+public import Inox.RefMono
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The arguments of functions whose parameters have refinements

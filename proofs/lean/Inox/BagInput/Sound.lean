@@ -1,11 +1,25 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.BagInput.Check
-import Inox.BagBase
-import Inox.AnswersAt
-import Inox.RelOracle
-import Inox.ResolvedTyping
-import Inox.CoverageMove
-import Inox.FnsData
+module
+
+public import Inox.BagInput.Check
+public import Inox.BagBase
+public import Inox.AnswersAt
+public import Inox.RelOracle
+public import Inox.ResolvedTyping
+public import Inox.CoverageMove
+public import Inox.FnsData
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The input with bags and its encoding: soundness

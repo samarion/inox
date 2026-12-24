@@ -1400,6 +1400,15 @@ refinements of the types may mention.
   where the interpretations are function values of the types of the functions,
   at their type arguments, as the variables of function values are
   (`InterpsTyped`).
+- Every uninterpreted function has one declaration, that of the input where it
+  is read, whose types its interpretations have at their type arguments
+  (`SigsFit`).
+- The semantics admits the closures of the lambdas of a program with the types
+  that these have where the bodies of functions are typed with their type
+  parameters for themselves. `genericB` checks that the bodies with lambdas are
+  typed so, with the declared types of the functions that they call: a generic
+  body may call an uninterpreted function at type arguments that no
+  interpretation is at, or a function at ever larger ones.
 - It assumes that the contracts of the functions of the input hold
   (`ContractsHold`), which the front-end checks on its own: for the functions
   whose result type is refined, at arguments of the types of the parameters, a
@@ -2373,7 +2382,9 @@ A typing of an element of a domain under a binder, such as the guard
 formula: it is the call of its typing symbol too, for every `T`. The lowering
 guards the body of a quantifier whose variables have refined sorts by the calls
 of their typing symbols (`typingGuard`), but not those that such a typing
-already guards (`guardedVars`). The typings of the captures of lambdas and the
+already guards (`guardedVars`). Where functions are total, it guards the
+variables of function types too, as a code may be one of a function without a
+value at some arguments, which isn't of the type. The typings of the captures of lambdas and the
 inhabitedness of types are still `true`.
 
 The query also assumes each of its variables of its type, `(assume (typing.T x) q)`.

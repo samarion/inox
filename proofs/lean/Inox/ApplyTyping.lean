@@ -1,6 +1,12 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.TypingClass
-import Inox.Guarded
+module
+
+public import Inox.TypingClass
+public import Inox.Guarded
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The typing of the values of functions

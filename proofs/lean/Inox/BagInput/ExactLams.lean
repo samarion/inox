@@ -1,8 +1,22 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.BagInput.VarFns
-import Inox.BagInput.ClosureHook
-import Inox.FnTyAdmits
-import Inox.FnSortsArg
+module
+
+public import Inox.BagInput.VarFns
+public import Inox.BagInput.ClosureHook
+public import Inox.FnTyAdmits
+public import Inox.FnSortsArg
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The oracle of the encoded input admits the closures of its lambdas

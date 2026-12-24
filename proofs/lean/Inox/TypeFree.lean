@@ -1,5 +1,11 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.SortTyping
+module
+
+public import Inox.SortTyping
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Evaluation that depends on type parameters only by what they resolve to

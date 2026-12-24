@@ -1,5 +1,12 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.EndsFwd
+module
+
+public import Inox.EndsFwd
+import all Inox.Semantics
+import all Inox.FEval
+
+@[expose] public section
+
 
 /-!
 # Encodings end where the input ends: bags, sets and maps

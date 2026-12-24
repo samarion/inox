@@ -1,6 +1,12 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Input
-import Inox.Refined
+module
+
+public import Inox.Input
+public import Inox.Refined
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The predicates of refined types of an input

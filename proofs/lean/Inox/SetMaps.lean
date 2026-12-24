@@ -1,6 +1,16 @@
-import Cpc.Proofs.TypePreservation.Helpers
-import Cpc.Proofs.Canonical.Ops
-import Cpc.Proofs.Canonical.Fresh
+module
+
+public import Cpc.Proofs.TypePreservation.Helpers
+public import Cpc.Proofs.Canonical.Ops
+public import Cpc.Proofs.Canonical.Fresh
+import all Cpc.Proofs.Canonical.Maps
+import all Cpc.Proofs.TypePreservation.Predicates
+import all Cpc.SmtEval
+import all Cpc.SmtModelDefs
+import all Cpc.SmtValueOrder
+
+@[expose] public section
+
 
 /-!
 # Lookups in the sets of Logos

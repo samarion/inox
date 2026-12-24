@@ -1,6 +1,23 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Lowered.CollOps
-import Inox.TypedTerms.SetParts
+module
+
+public import Inox.Lowered.CollOps
+public import Inox.TypedTerms.SetParts
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.Proofs.Canonical.Maps
+import all Cpc.Proofs.TypePreservation.Predicates
+import all Cpc.SmtEval
+import all Cpc.SmtModelDefs
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The typing of a map from its parts

@@ -1,8 +1,14 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.EncodesCheck
-import Inox.ArgTyping
-import Inox.BagBase
-import Inox.TypeFree
+module
+
+public import Inox.EncodesCheck
+public import Inox.ArgTyping
+public import Inox.BagBase
+public import Inox.TypeFree
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # The types of elements that quantifiers may range over: the check

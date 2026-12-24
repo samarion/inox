@@ -1,14 +1,28 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.BagInput.ExactLams
-import Inox.RefTyDet
-import Inox.ResBag
-import Inox.BagInput.FnInstsCheck
+module
+
+public import Inox.BagInput.ExactLams
+public import Inox.RefTyDet
+public import Inox.ResBag
+public import Inox.BagInput.FnInstsCheck
+import all Cpc.Logos
+import all Cpc.LogosTerm
+import all Cpc.Parser
+import all Cpc.SmtEval
+import all Cpc.SmtValueOrder
+import all Logos.Parser.Core
+import all Logos.Parser.Datatypes
+import all Logos.Sexp
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Quantifiers that range over functions
 
 The values of the types of functions that quantifiers range over and their encodings correspond under `varOracle`
-(`oneWay_of`): of the types without refinements by `Coverage.oneWay`, and of those with refinements, such as
+(`oneWay_of`): of the types without refinements by `fnTy_alike`, and of those with refinements, such as
 `{x : Int | 0 ≤ x} → {r : Int | 0 ≤ r}`, by `refTy_det`, where these mention no type parameter (`refDet_of`).
 -/
 

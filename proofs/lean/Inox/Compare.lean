@@ -1,8 +1,14 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.ClosedTyping
-import Inox.EncodedBack
-import Inox.WithAsm
-import Inox.MonoWith
+module
+
+public import Inox.ClosedTyping
+public import Inox.EncodedBack
+public import Inox.WithAsm
+public import Inox.MonoWith
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Extensional equality of values and of what the encoder makes of them

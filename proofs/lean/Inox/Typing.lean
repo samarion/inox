@@ -1,6 +1,12 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
-import Inox.Semantics
-import Inox.MonoAll
+module
+
+public import Inox.Semantics
+public import Inox.MonoAll
+import all Inox.Semantics
+
+@[expose] public section
+
 
 /-!
 # Types whose values are the same in two programs
