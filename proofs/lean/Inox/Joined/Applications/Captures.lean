@@ -239,6 +239,72 @@ noncomputable def decodeK (K : CMap) (C : Codes) (Cd : Vals) (CT : DCodes) (k : 
   if h : ∃ u v', Has K.kinds Cd k u ∧ VK K C k u v' CT ∧ canonD v' = canonD v then h.choose
   else .UnitV
 
+/-- The value that a value `v` of the kind `tdK d k` is lowered to at the kind `k`: the components of
+the construction of a datatype of tuples, as a tuple. -/
+def untdK : Option Id → LK → Value → Value
+  | some _, .tuple _, .ADTV _ _ vs => .TupleV vs
+  | _, _, v => v
+
+/-- The values of a tuple that Logos passes as a construction of its components are those of its kind. -/
+theorem has_tdK {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals} {d : Option Id} {k : LK}
+    {w : Value} : Has T Cd (tdK d k) w ↔ Has T Cd k w := by
+  cases d with
+  | none => rw [tdK_none]
+  | some c =>
+    cases k
+    case tuple ks =>
+      show Has T Cd (.tupd c ks) w ↔ Has T Cd (.tuple ks) w
+      exact ⟨fun h => by cases h; assumption, fun h => by cases w <;> first | exact .tupd h | cases h⟩
+    all_goals exact Iff.rfl
+
+/-- A value of the kind `tdK d k` is lowered at the kind `k` to `untdK` of what it is lowered to. -/
+theorem vk_tdK {K : CMap} {C : Codes} {CT : DCodes} {d : Option Id} {k : LK} {w v : Value}
+    (h : VK K C (tdK d k) w v CT) : VK K C k w (untdK d k v) CT := by
+  cases d with
+  | none => rw [tdK_none] at h; exact h
+  | some c =>
+    cases k
+    case tuple ks =>
+      change VK K C (.tupd c ks) w v CT at h
+      cases w <;> cases v <;> simp only [VK] at h
+      exact h.2
+    all_goals exact h
+
+/-- What a value of the kind `tdK d k` is lowered to is lowered to in another way where it is so at `k`. -/
+theorem vk_tdK_mono {K K' : CMap} {C C' : Codes} {CT CT' : DCodes} {d : Option Id} {k : LK} {w v : Value}
+    (hk : ∀ v, VK K C k w v CT → VK K' C' k w v CT') (h : VK K C (tdK d k) w v CT) :
+    VK K' C' (tdK d k) w v CT' := by
+  cases d with
+  | none => rw [tdK_none] at h ⊢; exact hk _ h
+  | some c =>
+    cases k
+    case tuple ks =>
+      change VK K C (.tupd c ks) w v CT at h
+      change VK K' C' (.tupd c ks) w v CT'
+      cases w <;> cases v <;> simp only [VK] at h ⊢
+      rename_i vs _ _ vs'
+      exact ⟨h.1, hk (.TupleV vs') h.2⟩
+    all_goals exact hk _ h
+
+/-- Values of the kind `tdK d k` that are lowered to values of the same normal form are lowered at the kind
+`k` to values of the same normal form. -/
+theorem canon_untdK {K K' : CMap} {C C' : Codes} {CT CT' : DCodes} {d : Option Id} {k : LK}
+    {w u v v' : Value} (hv : VK K C (tdK d k) w v CT) (hu : VK K' C' (tdK d k) u v' CT')
+    (hc : canonD v' = canonD v) :
+    canonD (untdK d k v') = canonD (untdK d k v) := by
+  cases d with
+  | none => exact hc
+  | some c =>
+    cases k
+    case tuple ks =>
+      change VK K C (.tupd c ks) w v CT at hv
+      change VK K' C' (.tupd c ks) u v' CT' at hu
+      cases w <;> cases v <;> simp only [VK] at hv
+      cases u <;> cases v' <;> simp only [VK] at hu
+      simp only [canonD, Value.ADTV.injEq] at hc
+      simp only [untdK, canonD, hc.2.2]
+    all_goals exact hc
+
 /-- The value of the variable `x` that the lambda `c` captures, from the one that the query passes: a
 function value of its code, where `capG` reads `x` as one, and otherwise a value of the type of
 `Link.lt` that is lowered to it. -/
@@ -251,7 +317,7 @@ noncomputable def Link.dec (L : Link) (O : Oracle) (cd : Ty → Value → Int) (
       decodeT O R.program cd (L.dTy R g) j
     | _ => .UnitV
   | none => decodeK (L.sig R).cmap (codesT O R.program cd) (CodeTy O R L) (linkCT O cd R L)
-      (argK L.τ (L.ds R) (L.cg R) (L.ltTy c x))
+      (tdK (L.ltd.lookup x) (argK L.τ (L.ds R) (L.cg R) (L.ltTy c x)))
 
 /-- `Link.dec` of each variable that the lambda `c` captures. -/
 noncomputable def Link.decs (L : Link) (O : Oracle) (cd : Ty → Value → Int) (R : InputRead)
