@@ -137,16 +137,13 @@ theorem KTysF.foKs {ar : Id → Option Nat} {pk : Kind} {T : Nat → Ty} :
 end
 
 /-- What the bound on the keys of maps asks of a signature `S` whose types of keys are those of `KTy`
-(`KeysK`): the types of the elements are of their kinds, the values of elements that the encoding
-relates are of their types where the program counts these as finite, and the constructors of `S` have
-fields of the kinds of the fields of the program, at the types of the kinds of their sorts. -/
-structure KeysTyped (ss : List ADTSort) (cs : List Constructor) (R : Nat → Value → Value → Prop)
-    (T0 : Nat → Ty) (S : Sig) (ar : Id → Option Nat) : Prop where
+(`KeysK`): the types of the elements are of their kinds, and the constructors of `S` have fields of the
+kinds of the fields of the program, at the types of the kinds of their sorts. -/
+structure KeysTyped (ss : List ADTSort) (cs : List Constructor) (T0 : Nat → Ty) (S : Sig)
+    (ar : Id → Option Nat) : Prop where
   keys : KeysK S ar S.foElem
   elems : ∀ i, S.foElem i = true → foK (S.elemKind i) = true →
     KTyF ar S.paramKind (fun i => erase (T0 i)) (S.elemKind i) (erase (T0 i))
-  elemTyped : ∀ i v v', R i v v' → ∀ j m, count_upto ss cs j 1 (erase (T0 i)) = some m →
-    ValueCount.Typed ss cs (erase (T0 i)) v
   ctors : ∀ c s fs, S.ctors c = some (s, fs) → ∀ (ts : List Ty) n tparams inv,
     lookup_sort ss s = .Ok (.Sort n tparams inv none) → ar s = some ts.length →
     KTysF ar S.paramKind (fun i => erase (T0 i)) (List.replicate ts.length S.paramKind) ts →
@@ -163,17 +160,19 @@ structure KeysTyped (ss : List ADTSort) (cs : List Constructor) (R : Nat → Val
 section
 variable {O : Oracle} {P : Program} {N : Names} {R : Nat → Value → Value → Prop}
   {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {S : Sig} {ar : Id → Option Nat}
-  {ss : List ADTSort} {cs : List Constructor} (hK : KeysTyped ss cs R T0 S ar)
-include hK
+  {ss : List ADTSort} {cs : List Constructor} (hK : KeysTyped ss cs T0 S ar)
+  (hR : ∀ i v v', R i v v' → ∀ j m, count_upto ss cs j 1 (erase (T0 i)) = some m →
+    ValueCount.Typed ss cs (erase (T0 i)) v)
+include hK hR
 
-omit hK in
+omit hK hR in
 private theorem typed_tuple {ts : List Ty} {vs : List Value}
     (h : ValueCount.Typed ss cs (.TupleType ts) (.TupleV vs)) : ValueCount.TypedL ss cs ts vs := by
   cases h with
   | tuple h => exact h
   | prim h _ => simp [ValueCount.primTy] at h
 
-omit hK in
+omit hK hR in
 private theorem prim_typed {c : Inox.Prim.PrimC} {v : Value} (hc : primOk c = true) (h : c.has v = true)
     {j m : Int} (hm : count_upto ss cs j 1 (primTy c) = some m) : ValueCount.Typed ss cs (primTy c) v := by
   cases c with
@@ -191,12 +190,12 @@ private theorem prim_typed {c : Inox.Prim.PrimC} {v : Value} (hc : primOk c = tr
     simp [prim_has_type, primTy, h1, h2, h3]
 
 /-- The values of a first-order kind that the encoding relates are values of each type of the kind
-that the program counts as finite. -/
+that the program counts as finite, where those of the elements are. -/
 theorem rel_typed {k : Kind} {v v' : Value} (h : Rel O P N R E T0 S k v v') :
     ∀ {t : Ty}, KTyF ar S.paramKind (fun i => erase (T0 i)) k t → erase t = t →
       ∀ {j m : Int}, count_upto ss cs j 1 t = some m → ValueCount.Typed ss cs t v := by
   induction h with
-  | elem i v v' h => intro t ht _ j m hm; cases ht; exact hK.elemTyped i v v' h j m hm
+  | elem i v v' h => intro t ht _ j m hm; cases ht; exact hR i v v' h j m hm
   | int n => intro t ht _ j m hm; cases ht; rw [count_int] at hm; cases hm
   | bool b => intro t ht _ j m hm; cases ht; exact .prim rfl rfl
   | bag => intro t ht _ j m hm; cases ht; rw [count_bag] at hm; cases hm
@@ -277,7 +276,7 @@ theorem KeysTyped.bound (hO : O.Sound) {fs is fe ft} (hS : ValueCount.SortsInhab
   | some m =>
     refine .inr (ValueCount.keyBound_typed hO hS (fun v ⟨_, hv⟩ => ?_) hc)
     rw [he] at hc ⊢
-    exact rel_typed hK hv ht he hc
+    exact rel_typed hK hR hv ht he hc
 end
 
 end Inox.Encoded
