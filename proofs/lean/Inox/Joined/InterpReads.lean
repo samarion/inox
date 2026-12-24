@@ -65,6 +65,35 @@ structure InterpsHyps (O : Oracle) (fs : List FunDef) (cs : List Constructor) (s
     ParamsC O (.Program fs cs ss is eq ft) (.Program fs cs ss is' eq ft) A
       (.Env (bind_types tparams args tenv) []) fps
 
+/-- The hypotheses on typings determined `false`, from the typings of values of type-checked closures
+(`bothFalse_have_types`), where the values of type-checked closures of the second program are such
+values of the first. -/
+theorem InterpsHyps.ofTyped {A' : Ask} [AdmitsCaptured A O (.Program fs cs ss is eq ft)]
+    [AdmitsCaptured A' O (.Program fs cs ss is' eq ft)] (hO : O.Sound) (hTW : O.Answered)
+    (hGT' : ∀ GT, GTOk (.Program fs cs ss is' eq ft) GT → GTOk (.Program fs cs ss is eq ft) GT)
+    (hA' : ∀ T v, A' T v → A T v)
+    (hadm : ∀ t v, Inox.Semantics.admitted O (.Program fs cs ss is eq ft) t v = Inox.Semantics.admitted O (.Program fs cs ss is' eq ft) t v)
+    (hap : ∀ (qa qa' : Question → Bool) Ts U f vs r, TCVA A (.Program fs cs ss is eq ft) (.FunctionType Ts U) f →
+      TCVLA A (.Program fs cs ss is eq ft) Ts vs →
+      ((∃ n, apply_with O qa (.Program fs cs ss is eq ft) true n f vs = .Ok r) ↔
+        ∃ n, apply_with O qa' (.Program fs cs ss is' eq ft) true n f vs = .Ok r))
+    (hapt : ∀ (qa : Question → Bool) Ts U f vs n r, TCVA A (.Program fs cs ss is eq ft) (.FunctionType Ts U) f →
+      TCVLA A (.Program fs cs ss is eq ft) Ts vs →
+      apply_with O qa (.Program fs cs ss is eq ft) true n f vs = .Ok r → TCVA A (.Program fs cs ss is eq ft) U r)
+    (hfields : ∀ c c' s fps s3 tparams inv eqf args tenv, lookup_ctor cs c = .Ok (.Constructor c' s fps) →
+      lookup_sort ss s = .Ok (.Sort s3 tparams inv eqf) →
+      TyCs O (.Program fs cs ss is eq ft) (.Program fs cs ss is' eq ft) A (.Env tenv []) args →
+      ParamsC O (.Program fs cs ss is eq ft) (.Program fs cs ss is' eq ft) A
+        (.Env (bind_types tparams args tenv) []) fps) :
+    InterpsHyps O fs cs ss is is' eq ft A where
+  sound := hO
+  admitted := hadm
+  types_false _ _ _ _ hT h := bothFalse_have_types hO hTW hGT' hA' hT h
+  params_false _ _ _ _ hT h := bothFalse_params_have_types hO hTW hGT' hA' hT h
+  apply := hap
+  apply_typed := hapt
+  fields := hfields
+
 variable (hH : InterpsHyps O fs cs ss is is' eq ft A) {qa qa' : Question → Bool}
   (hag : AgreeVia O QEquiv.SQ (Question.setProgram (.Program fs cs ss is' eq ft))
     (SClosure QEquiv.SQ (Asks O (.Program fs cs ss is eq ft) (.Program fs cs ss is' eq ft) A)) qa qa')
