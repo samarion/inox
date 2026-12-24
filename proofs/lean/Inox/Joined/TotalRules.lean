@@ -41,7 +41,8 @@ namespace Inox.Joined
 open Inox.Semantics Inox.Bridge Inox.Lowered Logos
 open Eo SmtEval Smtm Inox.Fresh Inox.Extend
 open Inox.TypedTerms
-open Inox.Rules (FnDef DefOk eqDef defOk_eqDef guardOf guardOf_sound defConds called_of_defConds clauseCalls)
+open Inox.Rules (FnDef DefOk eqDef defOk_eqDef guardOf guardOf_sound defConds called_of_defConds clauseCalls
+  RespOk respFns respFns_ok)
 
 /-- `defEq`, among the equations `es`, where `D` are the datatypes of the query: read once for all
 calls. -/
@@ -78,8 +79,8 @@ theorem defEqT_eq (es : List Equation) (D : List Data) : defEqT (defTab es D) = 
 function's body have values, given that those of `J` have some where their guards hold, where the
 arguments have values of Inox, which `V` tells, and where the assumptions of the body and the checks of
 the refinements of its result hold (`defConds`). -/
-def defCalls (r : TermSteps) (V : ValSig) (J : List (SmtTerm × SmtTerm)) (C : List SmtTerm) :
-    List (SmtTerm × SmtTerm) :=
+def defCalls (r : TermSteps) (V : ValSig) (J : List (SmtTerm × SmtTerm)) (Rs : List Id)
+    (C : List SmtTerm) : List (SmtTerm × SmtTerm) :=
   let D := dataOf r
   let S := sigsR r
   let es := funEqs r
@@ -87,14 +88,14 @@ def defCalls (r : TermSteps) (V : ValSig) (J : List (SmtTerm × SmtTerm)) (C : L
     | some e =>
       if decide (spine (smtHead c) (smtArgs c) = c) && paramsB e.params (smtArgs c) then
         (valArgs V.vals ((sigOf e).params.map Prod.snd) (smtArgs c)).bind fun A =>
-          let G := A ++ defConds D S J e (smtArgs c)
+          let G := A ++ defConds D S J Rs e (smtArgs c)
           if G.contains (.Boolean true) then none else some (guardOf G, c)
       else none
     | none => none
 
 /-- `defCalls`, which reads the signatures of the equations once for all calls. -/
-def defCallsOnce (r : TermSteps) (V : ValSig) (J : List (SmtTerm × SmtTerm)) (C : List SmtTerm) :
-    List (SmtTerm × SmtTerm) :=
+def defCallsOnce (r : TermSteps) (V : ValSig) (J : List (SmtTerm × SmtTerm)) (Rs : List Id)
+    (C : List SmtTerm) : List (SmtTerm × SmtTerm) :=
   let D := dataOf r
   let S := sigsR r
   let T := defTab (funEqs r) D
@@ -102,13 +103,13 @@ def defCallsOnce (r : TermSteps) (V : ValSig) (J : List (SmtTerm × SmtTerm)) (C
     | some e =>
       if decide (spine (smtHead c) (smtArgs c) = c) && paramsB e.params (smtArgs c) then
         (valArgs V.vals ((sigOf e).params.map Prod.snd) (smtArgs c)).bind fun A =>
-          let G := A ++ defConds D S J e (smtArgs c)
+          let G := A ++ defConds D S J Rs e (smtArgs c)
           if G.contains (.Boolean true) then none else some (guardOf G, c)
       else none
     | none => none
 
 @[csimp] theorem defCalls_eq_once : @defCalls = @defCallsOnce := by
-  funext r V J C
+  funext r V J Rs C
   simp only [defCalls, defCallsOnce, defEqT_eq]
 
 /-- The applications in the body of the function of the equations `es` that `c` calls, with its
@@ -243,7 +244,7 @@ some, after `K`: the applications of function values under total functions, the 
 functions `T`, which recurse on a part of an argument, and those of the
 functions whose bodies have values with them, also of those of `fs`, which no equation defines, `n`
 times over. -/
-def totalIter [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (fs : List (Sig × Expr)) (T : List Id)
+def totalIter [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (fs : List (Sig × Expr)) (T Rs : List Id)
     (Ca Cd Cf : List SmtTerm) (ls : List TRef)
     (J : List (SmtTerm × SmtTerm)) :
     Nat → List (SmtTerm × SmtTerm) → List (SmtTerm × SmtTerm)
@@ -251,9 +252,9 @@ def totalIter [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (fs : List 
   | n + 1, K =>
     let K1 := K ++ (totalApps R r L ls Ca (J ++ K)).filter fun q => !(J ++ K).contains q
     let V := linkVals R r L (J ++ K1)
-    let B := (structCalls (dataOf r) (sigsR r) T V (Cd ++ Cf) ++ defCalls r V (J ++ K1) Cd ++ freeCalls fs (dataOf r) (sigsR r) V (J ++ K1) Cf).filter
-      fun q => !(J ++ K1).contains q
-    if B.isEmpty then K1 else totalIter R r L fs T Ca Cd Cf ls J n (K1 ++ B)
+    let B := (structCalls (dataOf r) (sigsR r) T V (Cd ++ Cf) ++ defCalls r V (J ++ K1) Rs Cd ++
+      freeCalls fs (dataOf r) (sigsR r) V (J ++ K1) Rs Cf).filter fun q => !(J ++ K1).contains q
+    if B.isEmpty then K1 else totalIter R r L fs T Rs Ca Cd Cf ls J n (K1 ++ B)
 
 /-- The functions of the query with their bodies: those of its equations, and those of `fs`, which no
 equation defines, with the checks of the refinements of their results apart (`splitRefs`), where the
@@ -263,6 +264,20 @@ def callDefs (r : TermSteps) (fs : List (Sig × Expr)) : List FnDef :=
     match infer (dataOf r) (sigsR r) s.params (splitRefs b).2 with
     | some k => if tyBeq k.ty s.ret then some ⟨s, (splitRefs b).1, (splitRefs b).2⟩ else none
     | none => none
+
+/-- The names of the typing symbols of the link among the functions `S`: the graph answers them at
+every value. -/
+def symNames (S : List Sig) (L : Link) : List Id :=
+  (S.filter fun s => !s.prop && (L.tys.find? (·.1 == s.name)).isSome &&
+    decide (s.params.length = 1)).map (·.name)
+
+/-- The functions of the query that have values at all values of the same SMT values, where they have one at
+some (`respFns`): the typing symbols, and those whose bodies show it. -/
+def callResp (R : InputRead) (r : TermSteps) (L : Link) : List Id :=
+  respFns (dataOf r) (sigsR r) (symNames (sigsR r) L) (callDefs r (freeFns R r L))
+
+theorem callResp_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
+    callResp { R with interps := is } r L = callResp R r L := rfl
 
 /-- The functions that `callDefs` gives, called at constructions of datatype values: whether `builtRuns`
 follows the call `c`. -/
@@ -281,7 +296,9 @@ def totalK [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (ls : List TRe
   let es := funEqs r
   let fs := freeFns R r L
   let ds := callDefs r fs
-  let K := totalIter R r L fs (structFns D S ds (ds.length + 1) []) (C.filter (appCallIn R L D S))
+  let Rs := callResp R r L
+  let K := totalIter R r L fs (structFns D S ds Rs (ds.length + 1) (symNames S L)) Rs
+    (C.filter (appCallIn R L D S))
     (C.filter fun c => (defEqIn es D c).isSome) (C.filter fun c => (freeOf fs D c).isSome) ls J 3
     (modelCalls R r L (linkVals R r L J) C)
   K ++ (builtRuns D S ds (defCallIn ds D) 16 (J ++ K)).filter fun q => !(J ++ K).contains q
@@ -295,7 +312,9 @@ def totalKOnce [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (ls : List
   let T := defTab (funEqs r) D
   let fs := freeFns R r L
   let ds := callDefs r fs
-  let K := totalIter R r L fs (structFns D S ds (ds.length + 1) []) (C.filter (appCallIn R L D S))
+  let Rs := callResp R r L
+  let K := totalIter R r L fs (structFns D S ds Rs (ds.length + 1) (symNames S L)) Rs
+    (C.filter (appCallIn R L D S))
     (C.filter fun c => (defEqT T c).isSome) (C.filter fun c => (freeOf fs D c).isSome) ls J 3
     (modelCalls R r L (linkVals R r L J) C)
   K ++ (builtRuns D S ds (defCallIn ds D) 16 (J ++ K)).filter fun q => !(J ++ K).contains q
@@ -377,13 +396,13 @@ theorem viaClauses_hold (hty : LogosTyping) {M : SmtModel} (hw : model_wf M) {B 
     · cases hc
 
 theorem totalIter_interps [ByResults] (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link)
-    (fs : List (Sig × Expr)) (T : List Id) (Ca Cd Cf : List SmtTerm) (ls : List TRef) (J : List (SmtTerm × SmtTerm)) :
+    (fs : List (Sig × Expr)) (T Rs : List Id) (Ca Cd Cf : List SmtTerm) (ls : List TRef) (J : List (SmtTerm × SmtTerm)) :
     ∀ (n : Nat) (K : _),
-    totalIter { R with interps := is } r L fs T Ca Cd Cf ls J n K = totalIter R r L fs T Ca Cd Cf ls J n K
+    totalIter { R with interps := is } r L fs T Rs Ca Cd Cf ls J n K = totalIter R r L fs T Rs Ca Cd Cf ls J n K
   | 0, _ => rfl
   | n + 1, K => by
     simp only [totalIter, totalApps_interps, linkVals_interps,
-      totalIter_interps R is r L fs T Ca Cd Cf ls J n]
+      totalIter_interps R is r L fs T Rs Ca Cd Cf ls J n]
 
 theorem totalK_interps [ByResults] (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link)
     (ls : List TRef) (J : List (SmtTerm × SmtTerm)) :
@@ -401,8 +420,9 @@ theorem inv_defCalls (hO : O.Sound) (hty : LogosTyping) (hF : FoData (dataOf r))
     (hE : ∀ e ∈ funEqs r, EqBody G P (dataOf r) (sigsR r) e) {M : SmtModel} (hw : model_wf M)
     (hC : ∀ n, CallsOk G O P (dataOf r) (sigsR r) n M) {V : ValSig}
     (hvals : ValsOk (dataOf r) M V.vals) {J : List (SmtTerm × SmtTerm)}
-    (hJ : Inv G O P (dataOf r) (sigsR r) M J) (C : List SmtTerm) :
-    Inv G O P (dataOf r) (sigsR r) M (defCalls r V J C) := by
+    (hJ : Inv G O P (dataOf r) (sigsR r) M J)
+    {Rs : List Id} (hR : RespOk G O P (dataOf r) (sigsR r) Rs) (C : List SmtTerm) :
+    Inv G O P (dataOf r) (sigsR r) M (defCalls r V J Rs C) := by
   rintro ⟨g, c⟩ hq hg
   unfold defCalls at hq
   dsimp only at hq
@@ -426,7 +446,7 @@ theorem inv_defCalls (hO : O.Sound) (hty : LogosTyping) (hF : FoData (dataOf r))
   have heb := hE e (List.mem_of_find?_eq_some he)
   rcases valArgs_ok hvals hA with ⟨x, hx, h⟩ | ⟨vs, hvs, hus⟩
   · exact absurd h (guardOf_sound hg x (List.mem_append_left _ hx))
-  rcases called_of_defConds hO hty hF hS hP hw hC hJ heb hpar hvs hus with ⟨x, hx, h⟩ | h
+  rcases called_of_defConds hO hty hF hS hP hw hC hJ hR heb hpar hvs hus with ⟨x, hx, h⟩ | h
   · exact absurd h (guardOf_sound hg x (List.mem_append_right _ hx))
   · rwa [← hh.1, hsp] at h
 
@@ -515,6 +535,36 @@ theorem defOk_callDefs {P : Program} (hF : FoData (dataOf r)) (hS : SigOk (dataO
   rw [wrapRefs_splitRefs]
   exact h
 
+/-- The typing symbols of the link have a value at every value. -/
+theorem symNames_ok {opn : Id → Mng} {K : CMap} {CF : Ty → Codes}
+    (hG : Inox.Rules.TysGraph opn G (dataOf r) O R.program K CF L.tys)
+    (hS : SigOk (dataOf r) (sigsR r)) {s : Sig} (hs : s ∈ sigsR r) (h : s.name ∈ symNames (sigsR r) L)
+    {vs : List Value} (hvs : List.Forall₂ (HasV (dataOf r)) vs (s.params.map Prod.snd)) :
+    ∃ v, SRes G O P 1 s vs v := by
+  obtain ⟨s', hs', he⟩ := List.mem_map.mp h
+  obtain ⟨hs', hc⟩ := List.mem_filter.mp hs'
+  obtain rfl := sig_eq_of_name hS.nodup hs' hs he
+  simp only [Bool.and_eq_true, Bool.not_eq_true', decide_eq_true_eq] at hc
+  obtain ⟨⟨hpr, ht⟩, hl⟩ := hc
+  obtain ⟨⟨g0, k, T⟩, ht⟩ := Option.isSome_iff_exists.mp ht
+  obtain ⟨w, rfl⟩ : ∃ w, vs = [w] := by
+    have := hvs.length_eq
+    rw [List.length_map, hl] at this
+    exact List.length_eq_one_iff.mp this
+  exact ⟨_, .inl ⟨hpr, by rw [fcall_graph (hG s'.name g0 k T ht) (by decide)]; rfl⟩⟩
+
+/-- The functions of `callResp` have values at all values of the same SMT values, where they have one at
+some. -/
+theorem callResp_ok (hO : O.Sound) (hty : LogosTyping) (hF : FoData (dataOf r))
+    (hS : SigOk (dataOf r) (sigsR r)) (hP : ProgTy G O (dataOf r) (sigsR r) P)
+    (hE : ∀ e ∈ funEqs r, EqBody G P (dataOf r) (sigsR r) e) (hFr : FreeOk G P (freeFns R r L))
+    {opn : Id → Mng} {K : CMap} {CF : Ty → Codes}
+    (hG : Inox.Rules.TysGraph opn G (dataOf r) O R.program K CF L.tys)
+    {M : SmtModel} (hw : model_wf M) (hC : ∀ n, CallsOk G O P (dataOf r) (sigsR r) n M) :
+    RespOk G O P (dataOf r) (sigsR r) (callResp R r L) :=
+  respFns_ok hO hty hF hS hP hw hC
+    (fun _ hs hn _ _ _ _ _ hvs' _ _ => ⟨1, symNames_ok hG hS hs hn hvs'⟩) (defOk_callDefs hF hS hE hFr)
+
 /-- The calls of `totalK` have values where their guards hold. -/
 theorem inv_totalK [ByResults] [PerLink O R L] (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program)
     (hty : LogosTyping) (hsrc : sourceCheck r = true)
@@ -551,14 +601,16 @@ theorem inv_totalK [ByResults] [PerLink O R L] (hO : O.Sound) (hRsp : O.Respects
       Inv G O (linkProgram R r L) (dataOf r) (sigsR r) M K →
         Inv G O (linkProgram R r L) (dataOf r) (sigsR r) M (K.filter p) :=
     fun p h q hq => h q (List.mem_filter.mp hq).1
-  have hT := structFns_ok hO hty hFo hS hP hsat.1 hM.1 (defOk_callDefs hFo hS hE hFr)
-    ((callDefs r (freeFns R r L)).length + 1) (T := [])
-    fun _ _ h => absurd h List.not_mem_nil
+  have hR := callResp_ok hO hty hFo hS hP hE hFr hG hsat.1 hM.1
+  have hT := structFns_ok hO hty hFo hS hP hsat.1 hM.1 (defOk_callDefs hFo hS hE hFr) hR
+    ((callDefs r (freeFns R r L)).length + 1) (T := symNames (sigsR r) L)
+    fun s hs hn vs hvs => ⟨vs, rfl, hvs, 1, symNames_ok hG hS hs hn hvs⟩
   have hiter : ∀ (Ca Cd Cf : List SmtTerm) (n : Nat) (K : List (SmtTerm × SmtTerm)),
       Inv G O (linkProgram R r L) (dataOf r) (sigsR r) M (J ++ K) →
         Inv G O (linkProgram R r L) (dataOf r) (sigsR r) M (J ++ totalIter R r L (freeFns R r L)
-          (structFns (dataOf r) (sigsR r) (callDefs r (freeFns R r L))
-            ((callDefs r (freeFns R r L)).length + 1) []) Ca Cd Cf ls J n K) := by
+          (structFns (dataOf r) (sigsR r) (callDefs r (freeFns R r L)) (callResp R r L)
+            ((callDefs r (freeFns R r L)).length + 1) (symNames (sigsR r) L)) (callResp R r L)
+          Ca Cd Cf ls J n K) := by
     intro Ca Cd Cf n
     induction n with
     | zero => exact fun _ h => h
@@ -575,8 +627,8 @@ theorem inv_totalK [ByResults] [PerLink O R L] (hO : O.Sound) (hRsp : O.Respects
       rw [← List.append_assoc]
       exact inv_append hA (hf _ (inv_append
         (inv_append (inv_structCalls hT (hVals _ hA) (Cd ++ Cf))
-          (inv_defCalls hO hty hFo hS hP hE hsat.1 hM.1 (hVals _ hA) hA Cd))
-        (inv_freeCalls hO hty hFo hS hP hFr hsat.1 hM.1 (hVals _ hA) hA Cf)))
+          (inv_defCalls hO hty hFo hS hP hE hsat.1 hM.1 (hVals _ hA) hA hR Cd))
+        (inv_freeCalls hO hty hFo hS hP hFr hsat.1 hM.1 (hVals _ hA) hA hR Cf)))
   have hK := hiter ((totalCands R r L).filter (appCallIn R L (dataOf r) (sigsR r)))
     ((totalCands R r L).filter fun c => (defEqIn (funEqs r) (dataOf r) c).isSome)
     ((totalCands R r L).filter fun c => (freeOf (freeFns R r L) (dataOf r) c).isSome) 3 _
