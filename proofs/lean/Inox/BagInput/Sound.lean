@@ -802,6 +802,13 @@ theorem coverCheck_skips {L : BagLink} {C : Coverage} {R0 Re : InputRead}
   rw [h] at hp
   cases hp
 
+/-- The types of the elements of a coverage of `elemsOk` are erased. -/
+theorem elemTy_erase {C : Coverage} (h : elemsOk C = true) (i : Nat) :
+    erase (elemTy C.elems i) = elemTy C.elems i := by
+  have := elemOk_all h i
+  simp only [elemOk, Bool.and_eq_true] at this
+  exact tyEq_eq this.1.1.1.1.2
+
 /-- What `coverCheck` gives of the programs of the two inputs. -/
 theorem coverCheck_base (hO : O.Sound) (hTW : O.Answered) {L : BagLink} {C : Coverage} (hok : C.Ok)
     {R0 Re : InputRead} (h : coverCheck L C R0 Re = true) (hi : Interprets Re.interps (addedInterps C.names C.plain.sig Re)) :
@@ -814,7 +821,7 @@ theorem coverCheck_base (hO : O.Sound) (hTW : O.Answered) {L : BagLink} {C : Cov
   have hf : funsCheck C.plain (elemTy C.elems) R0 Re = true := by
     simp only [programsCheck, Bool.and_eq_true] at hsig
     exact hsig.2
-  have hFs : C.FunsDefs O R0.program Re.program (elemTy C.elems) := funsDefs_of (C := C.plain) hO hf
+  have hFs : C.FunsDefs O R0.program Re.program (elemTy C.elems) := funsDefs_of (C := C.plain) hO (elemTy_erase (C := C.plain) hel) hf
   have hT := elems_res (C := C.plain) hO hel
   have hB := base_of (O := O) (C := C.plain) hO hTW (sigOk_sound (S := C.sig) hok.1) hnames hb hsig hi
     (Coverage.funs_parts hok hFs).2.2 hel hF hcmp rfl

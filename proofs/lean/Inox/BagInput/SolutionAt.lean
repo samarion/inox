@@ -119,6 +119,15 @@ theorem funsDefs_elemsAt {O : Oracle} {Ps P : Program} (hsb : scopesBelow C = tr
   exact ⟨fun i T hiT => by rw [elemsAt_lt (hbt _ hiT)]; exact e1 i T hiT,
     fun i T hiT hq => by rw [elemsAt_lt (hbt _ hiT)]; exact e2 i T hiT hq⟩
 
+/-- Types of elements that resolve exactly to erased ones resolve to them up to erasure, and exactly
+where quantifiers range over the elements. -/
+theorem resolve_exact_of {O : Oracle} {tparams : List Id} {tps : List Ty} {Tf : Nat → Ty → Prop}
+    {T0 : Nat → Ty} (he : ∀ i, erase (T0 i) = T0 i) {Q : Nat → Bool}
+    (h : ∀ tys i T, Tf i T → O.resolve (bind_types tparams tps tys) T = T0 i) :
+    ∀ tys, (∀ i T, Tf i T → erase (O.resolve (bind_types tparams tps tys) T) = T0 i) ∧
+      ∀ i T, Tf i T → Q i = true → O.resolve (bind_types tparams tps tys) T = T0 i :=
+  fun tys => ⟨fun i T hT => by rw [h tys i T hT, he], fun i T hT _ => h tys i T hT⟩
+
 /-- What `Funs` assumes of the uninterpreted functions at `sigOf C`, for any sound oracle: both
 programs interpret them, the interpretation of the encoded program `P` encodes that of `Ps`, and
 the types of elements of the encoding resolve to those of `T0`. -/
@@ -128,7 +137,8 @@ def UnintsAt (C : Coverage) (Ps P : Program) (T0 : Nat → Ty) : Prop :=
       InterpIn f (is.map fun i => encTy C.names (T0 i)) params body' P ∧
       Encodes C.names (sigOf C) Tu ((sigOf C).total f is) (fun x => (params.zip ks).lookup x)
         body body' k ((sigOf C).flat f is) ∧
-      ∀ (O : Oracle), O.Sound → ∀ i T, Tu i T → O.resolve [] T = T0 i
+      ∀ (O : Oracle), O.Sound → (∀ i T, Tu i T → erase (O.resolve [] T) = T0 i) ∧
+        ∀ i T, Tu i T → (sigOf C).quant i = true → O.resolve [] T = T0 i
 
 /-- `UnintsAt` where the coverage has no uninterpreted functions. -/
 theorem unintsAt_nil (hu : C.sig.unint = []) {Ps P : Program} {T0 : Nat → Ty} : UnintsAt C Ps P T0 :=
@@ -178,7 +188,13 @@ theorem funs_sigOf {O : Oracle} (hO : O.Sound) (hok : C.Ok) (hfa : C.sig.funsAt 
     cases hf : C.sig.sig.funs f [] with
     | none =>
       rw [hf, Option.none_or] at h
-      exact polyAt_funs hO hok hfa hFs h
+      have hel : elemsOk C.plain = true := by
+        unfold polyAt at h
+        split at h
+        · next hc => simp only [Bool.and_eq_true] at hc; exact polyOk_elems hc.1
+        · cases h
+      obtain ⟨Tf, tparams, params, body, body', i1, i2, he, hr⟩ := polyAt_funs hO hok hfa hFs h
+      exact ⟨Tf, tparams, params, body, body', i1, i2, he, resolve_exact_of (elemsAt_erase hel) hr⟩
     | some x =>
       rw [hf, Option.some_or] at h
       cases h
@@ -191,12 +207,13 @@ theorem funs_sigOf {O : Oracle} (hO : O.Sound) (hok : C.Ok) (hfa : C.sig.funsAt 
       · next tparams params body body' c hd hc =>
         obtain ⟨i1, i2, hr⟩ := hFs.1 f [] ks k _ _ _ _ c hf hd hc
         obtain rfl : tparams = [] := htp _ hd
-        refine ⟨TeOf c.types, [], params, body, body', i1, i2, ?_, fun tys i T hT => ?_⟩
+        refine ⟨TeOf c.types, [], params, body, body', i1, i2, ?_, fun tys => ?_⟩
         · rw [hta]
           exact (Encodes.move hX (encodesCheck_sound hall)).unflat
         · have h0 : ∀ tps, bind_types [] tps tys = [] := fun tps => by cases tps <;> simp [bind_types]
           rw [h0, ← h0 []]
-          exact (hr C.sig.sig.quant tys [] (by rw [hO.resolve_all]; exact .nil)).2 i T hT (.inr rfl)
+          have hr' := hr C.sig.sig.quant tys [] (by rw [hO.resolve_all]; exact .nil)
+          exact ⟨hr'.1, fun i T hT _ => hr'.2 i T hT (.inr rfl)⟩
       · cases hall
 
 /-- The elements of the coverage are among those below `top C`. -/
