@@ -30,9 +30,10 @@ parameters `encTys N Ts` whose body `b'` is a default expression of `encTy N U`,
 values of the type parameters, relates to a function of the input that checks at the type. -/
 theorem rel_dflt {O : Oracle} {P : Program} {N : Names} {R : Nat → Value → Value → Prop}
     {E : Nat → Value → Value → Bool} {T0 : Nat → Ty} {S : Sig} {K : EncCfg}
-    {cs cs' : List Constructor} {ss ss' : List ADTSort} {D : List (Id × Id)} (hD : DfltBack N cs cs' ss ss' D)
+    {cs cs' : List Constructor} {ss ss' : List ADTSort} {D : List (Id × Id)} {gt gt' : List Inst}
+    (hD : DfltBack N cs cs' ss ss' gt gt' D)
     {L : List Id} {fs fs' : List FunDef} {is is' : List Interpretation} {eqs eqs' : FunctionEquality}
-    {ft ft' : FunctionTypes} {gt gt' : List Inst} {Ls : List LambdaEntry} {n : Nat} {Ts : List Ty} {U A' : Ty}
+    {ft ft' : FunctionTypes} {Ls : List LambdaEntry} {n : Nat} {Ts : List Ty} {U A' : Ty}
     {b' : Expr} {ctx' : List Param} (hTs : erase_all Ts = Ts) (hU : erase U = U) (hdU : declared_type ss U = true)
     (h' : dfltE cs' ss' D L n [] (encTy N U) = some b')
     (ht : type_of (.Program fs' cs' ss' is' eqs' ft') gt' [] ctx' b' = some A')

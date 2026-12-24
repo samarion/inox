@@ -266,12 +266,15 @@ end
 /-! ## Their types -/
 
 /-- What the types of default expressions take of the input and of the encoded program, besides
-`CtorsBack`: the sorts of the constructors `D` that the input declares have no invariant and no equality
-there, and the input compares the values of the declared types that the encoded program compares those of
-the encoding of. -/
-structure DfltBack (N : Names) (cs cs' : List Constructor) (ss ss' : List ADTSort) (D : List (Id × Id)) :
-    Prop extends CtorsBack N cs cs' ss ss' D where
-  plain : ∀ s c, D.lookup s = some c → ∀ srt, lookup_sort ss s = .Ok srt → ∃ ps, srt = .Sort s ps none none
+`CtorsBack`: the sorts of the constructors `D` that the input declares have no invariant there, their
+equalities have instances in the input where they have ones in the encoded program, and the input compares
+the values of the declared types that the encoded program compares those of the encoding of. -/
+structure DfltBack (N : Names) (cs cs' : List Constructor) (ss ss' : List ADTSort) (gt gt' : List Inst)
+    (D : List (Id × Id)) : Prop extends CtorsBack N cs cs' ss ss' D where
+  inv : ∀ s c, D.lookup s = some c → ∀ srt, lookup_sort ss s = .Ok srt → ∃ ps q, srt = .Sort s ps none q
+  eq : ∀ s c, D.lookup s = some c → ∀ Us Fs Fs', ctorTys cs ss s Us c = some Fs →
+    equality_ok ss' gt' s (encTys N Us) Fs' = true → equality_ok ss gt s Us Fs = true ∧
+      (¬ sort_has_equality ss s = true ∨ eq_types ss (eq_sorts cs ss true) true (erase_all Fs) = true)
   cmp : ∀ t, erase t = t → declared_type ss t = true →
     comparable_type (comparable_sorts cs' ss') (encTy N t) = true → comparable_type (comparable_sorts cs ss) t = true
 
@@ -288,8 +291,8 @@ theorem ctorTys_sort {cs : List Constructor} {ss : List ADTSort} {s c : Id} {Us 
 /-- A default expression has the type that it is of, and is pure, in the input, where that of the
 encoded type has a type in the encoded program. -/
 theorem dfltE_typed {N : Names} {cs cs' : List Constructor} {ss ss' : List ADTSort} {D : List (Id × Id)}
-    (hD : DfltBack N cs cs' ss ss' D) {L : List Id} {fs fs' : List FunDef} {is is' : List Interpretation}
-    {eqs eqs' : FunctionEquality} {ft ft' : FunctionTypes} {gt gt' : List Inst} :
+    {gt gt' : List Inst} (hD : DfltBack N cs cs' ss ss' gt gt' D) {L : List Id} {fs fs' : List FunDef}
+    {is is' : List Interpretation} {eqs eqs' : FunctionEquality} {ft ft' : FunctionTypes} :
     ∀ (n : Nat) {seen : List Ty} {T A' : Ty} {e e' : Expr} {ctx ctx' : List Param}, erase T = T → declared_type ss T = true →
       dfltE cs ss D L n seen T = some e → dfltE cs' ss' D L n (encTys N seen) (encTy N T) = some e' →
       DfltVars L ctx → type_of (.Program fs' cs' ss' is' eqs' ft') gt' [] ctx' e' = some A' →
@@ -417,20 +420,27 @@ theorem dfltE_typed {N : Names} {cs cs' : List Constructor} {ss ss' : List ADTSo
             rw [heq] at h2
             rw [type_of] at ht
             split at ht <;> try cases ht
+            next hso =>
             split at ht <;> try cases ht
             split at ht <;> try cases ht
             next As' hAs =>
+            split at ht <;> cases ht
+            next hok =>
             obtain ⟨t1, p1⟩ := hs (seen := .ADTType s Us :: seen) (Inox.Semantics.erase_all_erase_all Fs) hdF h1 h2 hAs
             simp only [declared_type, Bool.and_eq_true] at hdT
-            obtain ⟨ps, hsort⟩ : ∃ ps, lookup_sort ss s = .Ok (.Sort s ps none none) := by
+            obtain ⟨ps, q, hsort⟩ : ∃ ps q, lookup_sort ss s = .Ok (.Sort s ps none q) := by
               cases hl : lookup_sort ss s with
-              | Ok srt => obtain ⟨ps, rfl⟩ := hD.plain s c hc srt hl; exact ⟨ps, rfl⟩
+              | Ok srt => obtain ⟨ps, q, rfl⟩ := hD.inv s c hc srt hl; exact ⟨ps, q, rfl⟩
               | Stuck => simp [hl] at hdT
               | OutOfFuel => simp [hl] at hdT
+            have hEu : erase_all (encTys N Us) = encTys N Us := by rw [erase_all_enc, hE]
+            have hs' := ctorTys_sort hFs'
+            have hq := hok.1.1.2
+            rw [erase_substs_nil, hEu] at hq
+            obtain ⟨q1, q2⟩ := hD.eq s c hc Us Fs _ hFs (by cases hs'.symm.trans hso; exact hq)
             refine ⟨?_, ?_⟩
             · rw [type_of]
-              simp only [ctorTys_sort hFs, erase_substs_nil, hE, field_types_eq, hFs, t1, invariant_ok, equality_ok,
-                hsort, sort_has_equality]
+              simp only [ctorTys_sort hFs, erase_substs_nil, hE, field_types_eq, hFs, t1, q1, q2, invariant_ok, hsort]
               simp
             · simp only [pure_expr, hdT.2, p1, Bool.and_self]
           · cases h'
@@ -717,9 +727,9 @@ theorem dfltEnv_checks (O : Oracle) (P : Program) (gt : List Inst) (Ls : List La
 expression of `U`, with values for the type parameters `L`, is a value of its type in the input, where that
 of the encoded types has a type in the encoded program. -/
 theorem value_checks_dflt {O : Oracle} {N : Names} {cs cs' : List Constructor} {ss ss' : List ADTSort}
-    {D : List (Id × Id)} (hD : DfltBack N cs cs' ss ss' D) {L : List Id} {fs fs' : List FunDef} {is is' : List Interpretation}
-    {eqs eqs' : FunctionEquality} {ft ft' : FunctionTypes} {gt gt' : List Inst} {Ls : List LambdaEntry} {n : Nat} {Ts : List Ty}
-    {U A' : Ty} {b b' : Expr} {ctx' : List Param} (hTs : erase_all Ts = Ts) (hU : erase U = U)
+    {D : List (Id × Id)} {gt gt' : List Inst} (hD : DfltBack N cs cs' ss ss' gt gt' D) {L : List Id}
+    {fs fs' : List FunDef} {is is' : List Interpretation} {eqs eqs' : FunctionEquality} {ft ft' : FunctionTypes}
+    {Ls : List LambdaEntry} {n : Nat} {Ts : List Ty} {U A' : Ty} {b b' : Expr} {ctx' : List Param} (hTs : erase_all Ts = Ts) (hU : erase U = U)
     (hdU : declared_type ss U = true)
     (h : dfltE cs ss D L n [] U = some b) (h' : dfltE cs' ss' D L n [] (encTy N U) = some b')
     (ht : type_of (.Program fs' cs' ss' is' eqs' ft') gt' [] ctx' b' = some A')
