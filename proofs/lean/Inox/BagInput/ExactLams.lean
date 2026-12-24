@@ -54,7 +54,7 @@ theorem ownedBack_of_checkedAt (hbl : belowCheck C = true) (hfx : ElemsFixed O C
     (fun _ _ hd => hd)
     (checkedCheck_sound n h.2) (hb i hi)
   rw [← elemsAt_lt hi, show elemKindAt C.sig.noPreds i = κOf C i from (κOf_lt hi).symm] at hc
-  exact elems_ownedBack hB (sortsChecked_of hbl hfx m) hc
+  exact elems_ownedBack hB (distinctAlike_of hB.sound hB.typing) (sortsChecked_of hbl hfx m) hc
 
 /-- The elements that quantifiers range over are typed in the input where they relate to a typed value and
 check, where `elemsCheck` holds. -/
@@ -73,7 +73,7 @@ theorem elemsBack_of_check (hO : O.Sound) (hTW : O.Answered) (hok : C.Ok)
   · obtain ⟨a, he, hk⟩ := sigOf_quant_ge hl hq
     have hc' : Encoded.Checked (sigOf C) (elemsAt C) (κOf C) (fun j => (sigOf C).quant j = true)
         (fun _ _ _ => False) (elemsAt C i) (κOf C i) := by rw [he, hk]; exact .tparam a
-    exact elems_ownedBack hB.toBaseCore (P := Re.program) (fun _ _ _ hg => hg.elim) hc' gt v v' hr hv'
+    exact elems_ownedBack hB.toBaseCore (distinctAlike_of hB.sound hB.typing) (P := Re.program) (fun _ _ _ hg => hg.elim) hc' gt v v' hr hv'
   rw [sigOf_quant_lt hl] at hq
   have he := List.all_eq_true.1 he i (List.mem_range.2 hl)
   simp only [hq, Bool.not_true, Bool.false_or, Bool.or_eq_true] at he

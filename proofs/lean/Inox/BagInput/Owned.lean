@@ -4,6 +4,7 @@ module
 public import Inox.BagOwned
 public import Inox.BagInput.SolutionAt
 public import Inox.PairTy
+public import Inox.Joined.ChainCodes
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -209,6 +210,10 @@ theorem checked_move {S S' : Sig} {T0 T0' : Nat → Ty} {κ κ' : Nat → Kind} 
     simp only [kindBelow, kindsBelow, Bool.and_eq_true] at hk
     exact .tupleCons (ih hk.1) (ihr (by simpa only [kindBelow] using hk.2))
 
+/-- Lists of equivalent values are of distinct elements alike for an oracle that answers as determined. -/
+theorem distinctAlike_of {O : Oracle} (hO : O.Sound) (hT : O.Answered) {P : Program} : DistinctAlike O P :=
+  fun _ _ _ h => distinctEv_of_respecting hO.toSoundRest hT.respecting h
+
 section
 variable {O : Oracle} {C : Coverage} {R0 Re : InputRead} {R : Nat → Value → Value → Prop}
   {E : Nat → Value → Value → Bool} {inv bi eq b1 b2 : Id}
@@ -255,7 +260,7 @@ theorem ownedC_of_checkedAt (hbl : belowCheck C = true) (hfx : ElemsFixed O C Re
     (fun _ _ hd => hd)
     (checkedCheck_sound n h.2) (hb i hi)
   rw [← elemsAt_lt hi, show elemKindAt C.sig.noPreds i = κOf C i from (κOf_lt hi).symm] at hc
-  exact elems_ownedC hB.toBaseCore (fun j hj => (hB.typed j (by rwa [sigOf_quant_lt (low j hj)])).tyP) (sortsChecked_of hbl hfx m)
+  exact elems_ownedC hB.toBaseCore (distinctAlike_of hB.sound hB.typing) (fun j hj => (hB.typed j (by rwa [sigOf_quant_lt (low j hj)])).tyP) (sortsChecked_of hbl hfx m)
     hc h.1
 
 /-- The elements `C.own` of a coverage whose check holds are typed where they relate and check. -/
@@ -395,7 +400,7 @@ theorem elems_of_check (hO : O.Sound) (hTW : O.Answered) {L : BagLink} (hok : C.
   · obtain ⟨a, he, hk⟩ := sigOf_quant_ge hl hq
     have hc' : Encoded.Checked (sigOf C) (elemsAt C) (κOf C) (fun j => (sigOf C).quant j = true)
         (fun _ _ _ => False) (elemsAt C i) (κOf C i) := by rw [he, hk]; exact .tparam a
-    exact (elems_ownedC hB.toBaseCore (fun j hj => (hB.typed j hj).tyP) (fun _ _ _ hg => hg.elim)
+    exact (elems_ownedC hB.toBaseCore (distinctAlike_of hB.sound hB.typing) (fun j hj => (hB.typed j hj).tyP) (fun _ _ _ hg => hg.elim)
       hc' hq).2 gt v v' hr hv'
   rw [sigOf_quant_lt hl] at hq
   have he := List.all_eq_true.1 he i (List.mem_range.2 hl)

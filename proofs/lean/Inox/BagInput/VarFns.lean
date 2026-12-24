@@ -556,7 +556,9 @@ theorem paramFo_of {C : Coverage} (h : paramFo C.sig = true) : (sigOf C).ParamFo
 
 /-- The checks of the signature of a coverage that the functions of its variables take: functions of the
 signature are total, the kinds of the type parameters of sorts have no functions, and, where there are values
-that are functions and bodies may assume propositions, the input has total functions. -/
+that are functions and bodies may assume propositions, the input has total functions. With partial functions, an
+assumption may be one that nothing determines, such as one of a function about itself. Two encodings of a bag may then
+have different answers, and a function that is congruent has an encoding that isn't. -/
 def varSigCheck (C : Coverage) (P0 : Program) : Bool :=
   C.sig.sig.totalFns && paramFo C.sig && (C.fnKinds.isEmpty || !C.sig.asms || totalProg P0)
 
