@@ -789,6 +789,79 @@ theorem ctxL_zip_params : ∀ (xs : List Id) (ts : List Ty), ctxL (zip_params xs
     simp only [ctxL] at this ⊢
     simp [zip_params, this]
 
+theorem param_types_interpParams_length : ∀ (ps : List Id) (Ts : List Ty),
+    (param_types (interpParams ps Ts)).length = ps.length
+  | [], _ => by simp [interpParams, param_types]
+  | _ :: ps, [] => by
+    simp only [interpParams, param_types, List.length_cons, param_types_interpParams_length ps []]
+  | _ :: ps, _ :: Ts => by
+    simp only [interpParams, param_types, List.length_cons, param_types_interpParams_length ps Ts]
+
+theorem resolveP_length (tys : List TypeBinding) : ∀ ps : List Param, (Intended.resolveP tys ps).length = ps.length
+  | [] => by rw [Intended.resolveP]
+  | .Param _ _ :: ps => by rw [Intended.resolveP, List.length_cons, resolveP_length tys ps]; rfl
+
+/-- The interpretation of a function type has as many parameters as the type. -/
+theorem interp_params_len {O : Oracle} (hO : O.SoundRest) {R : InputRead} {ps : List Id} {b : Expr} :
+    ∀ {T : Ty}, FunTyped O R T (interpClosure T ps b) → ps.length = (paramTysOf T).length
+  | .FunctionType Ts U, h => by
+    unfold FunTyped FunTypedE at h
+    obtain ⟨-, ⟨ps', b', e', hv, he⟩, -⟩ := h
+    simp only [interpClosure, Value.ClosureV.injEq] at hv
+    obtain ⟨rfl, -, rfl⟩ := hv
+    have := congrArg List.length he
+    rw [Intended.soundRest_resolve_all_eq hO] at this
+    simp only [erase_all_len, resolveA_length, param_types_interpParams_length] at this
+    simpa [paramTysOf] using this
+  | .PiType qs U, h => by
+    unfold FunTyped FunTypedE at h
+    obtain ⟨-, ⟨ps', b', e', hv, he⟩, -⟩ := h
+    simp only [interpClosure, Value.ClosureV.injEq] at hv
+    obtain ⟨rfl, -, rfl⟩ := hv
+    have := congrArg List.length he
+    rw [Intended.soundRest_resolve_all_eq hO, Intended.soundRest_resolve_params_eq hO] at this
+    simp only [erase_all_len, resolveA_length, param_types_interpParams_length, erase_params_length,
+      resolveP_length] at this
+    simpa [paramTysOf, Inox.QEquiv.param_types_length] using this
+  | .IntegerType, h | .BooleanType, h | .UnitType, h | .CharType, h | .RealType, h | .StringType, h
+  | .BVType _ _, h | .FPType _ _, h | .RoundingModeType, h | .TypeParameter _, h | .TupleType _, h
+  | .SetType _, h | .BagType _, h | .MapType _ _, h | .ADTType _ _, h | .RefinementType _ _ _, h
+  | .PropType, h | .SigmaType _ _, h => by unfold FunTyped FunTypedE at h; exact h.2.elim
+
+/-- **The instances of the uninterpreted functions are ok in the program of the stand-ins**: an instance of a
+function that the input declares without type parameters, at the erased declared types, where the table finds such
+an instance for its calls, is ok (`InstOk`), since the input has an interpretation of the function, of as many
+parameters as the type (`interp_params_len`), whose stand-in calls the function. -/
+theorem instOk_unint_standIn {O : Oracle} (hO : O.SoundRest) {R : InputRead} (hid : InterpsDeclared R)
+    (hit : InputRead.InterpsTyped O R) (hU : ∀ f T, (f, [], T) ∈ R.unintTys → unintTyOf R f = some T)
+    {GT : List (Callee × List Ty × List Ty × Ty)} {f : Id} {T : Ty} {Ts : List Ty} {U : Ty}
+    (hT : (f, [], T) ∈ R.unintTys) (hTs : erase_all Ts = erase_all (paramTysOf T))
+    (hUe : erase U = erase (resTyOf T)) {Ts₁ : List Ty} {U₁ : Ty} (hf : findInterp GT f [] = some (Ts₁, U₁))
+    (hTs₁ : erase_all Ts₁ = erase_all Ts) (hU₁ : erase U₁ = erase U) :
+    InstOk (standInProgram R) GT (.UninterpretedFun f, [], Ts, U) := by
+  obtain ⟨ps0, pts0, r0, b0, hm⟩ := hit.2.1 f T hT
+  obtain ⟨ps, pts, r, b, hl⟩ := lookup_interpretation_of_mem hm
+  obtain ⟨-, -, hi⟩ := lookup_interpretation_spec hl
+  obtain ⟨tparams, T0, hT0, htl, hpts, hr⟩ := hid _ _ _ _ _ _ hi
+  have htp : tparams = [] := List.eq_nil_of_length_eq_zero htl
+  subst htp
+  have hTT : T0 = T := by
+    have h1 := hU f T0 hT0; rw [hU f T hT] at h1; exact (Option.some.inj h1).symm
+  subst hTT
+  rw [List.zip_nil_left, tyAt_nil] at hpts hr
+  obtain ⟨hF, -, -⟩ := hit.2.2 f [] T0 hT0 [] ps pts r b hi rfl
+  rw [List.zip_nil_left, tyAt_nil] at hF
+  have hlen := interp_params_len hO hF
+  have hlT : Ts.length = (paramTysOf T0).length := by
+    have := congrArg List.length hTs; simpa [erase_all_len] using this
+  have hl' := lookup_interpretation_map_of interpKey_standIn hl
+  refine ⟨by simp [declared_types], f, [], freshNames [] ps.length, pts, r, _, hl', ?_, ⟨hTs.trans hpts.symm,
+    hUe.trans hr.symm⟩, ?_⟩
+  · rw [freshNames_length, hlen, hlT]
+  · have hv := tcL_vars (cs := pCs (standInProgram R)) (ss := pSs (standInProgram R)) (GT := GT) (σ := [])
+      (forall₂_ibVarTy_zip (freshNames_nodup [] ps.length) (by rw [freshNames_length, hlen, hlT]))
+    simp only [tcE, List.map_nil, erase_all, hf, hv, tysSame, hTs₁, ebeqs_erase, ite_true, hU₁]
+
 /-- **The bodies of the interpretations type check in the program of the stand-ins**, at the instances of a table that
 it accepts: the body of the interpretation that the lookup finds has, in the context of its parameters at the erased
 types of the instance, the erased type of its result, under a table that the program of the stand-ins accepts. This
@@ -860,6 +933,79 @@ theorem standInProgram_guardInterps (C : Coverage) (R0 Re : InputRead) (is : Lis
   exact List.map_congr_left fun i _ => standIn_guardInterp C R0 Re i
 
 /-! ### The transfer to the guarded interpretations -/
+
+theorem ibVarTy_mem : ∀ {Γ : List (Id × Ty)} {x : Id} {T : Ty}, ibVarTy Γ x = some T → (x, T) ∈ Γ
+  | [], _, _, h => by cases h
+  | (y, U) :: Γ, x, T, h => by
+    simp only [ibVarTy] at h
+    split at h
+    · cases h; subst x; exact List.mem_cons_self
+    · exact List.mem_cons_of_mem _ (ibVarTy_mem h)
+
+theorem ibVarTy_eq_lookup : ∀ (Γ : List (Id × Ty)) (x : Id), ibVarTy Γ x = Γ.lookup x
+  | [], _ => rfl
+  | (y, U) :: Γ, x => by
+    simp only [ibVarTy, List.lookup_cons]
+    by_cases h : x = y
+    · subst h; simp
+    · have : (x == y) = false := by simpa using h
+      simp [h, this, ibVarTy_eq_lookup Γ x]
+
+theorem ibVarTy_isSome_of_mem : ∀ {Γ : List (Id × Ty)} {x : Id}, x ∈ Γ.map Prod.fst → (ibVarTy Γ x).isSome = true
+  | [], _, h => by cases h
+  | (y, U) :: Γ, x, h => by
+    simp only [ibVarTy]
+    split
+    · rfl
+    · rename_i hne
+      simp only [List.map_cons, List.mem_cons] at h
+      exact ibVarTy_isSome_of_mem (h.resolve_left hne)
+
+theorem lookup_of_bind_all : ∀ {ids : List Id} {vs : List Value} {bs : List Binding},
+    bind_all ids vs = .Ok bs → ∀ z ∈ ids, ∃ v, lookup_var bs z = .Ok v
+  | [], _, _, _, z, hz => by cases hz
+  | _ :: _, [], _, h, _, _ => by simp [bind_all] at h
+  | x :: ids, v :: vs, bs, h, z, hz => by
+    rw [bind_all] at h
+    split at h
+    · rename_i bs' hbs'
+      cases h
+      by_cases hzx : z = x
+      · subst hzx; exact ⟨v, by simp [lookup_var]⟩
+      · obtain ⟨w, hw⟩ := lookup_of_bind_all hbs' z ((List.mem_cons.1 hz).resolve_left hzx)
+        exact ⟨w, by simp [lookup_var, hzx, hw]⟩
+    · cases h
+    · cases h
+
+/-- **The bindings of a solution fit the context of the declared types of the variables**, where the declared types
+are restricted (`declV_input`), at values of `A` in `P0` that values of `TCV` are. -/
+theorem ctxVA_input {A : Ask} {P0 : Program} {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program]
+    (hTW : O.TypingWF R.program)
+    (hok : ∀ p ∈ R.vars, (hasTyFieldsB R.program && HasTyOk (pSs R.program) (R.tyOf p.1 p.2)) = true)
+    (hA : ∀ T v, TCV O R.program T v → TCVA A P0 T v) {vs : List Value} (h : InputSolution O R vs)
+    {bs : List Binding} (hbs : bind_all (R.vars.map Prod.fst) vs = .Ok bs) :
+    CtxVA A P0 (R.vars.map fun p => (p.1, R.tyOf p.1 p.2)) bs ∧
+      ∀ e, CtxBound (R.vars.map fun p => (p.1, R.tyOf p.1 p.2)) bs e := by
+  refine ⟨fun x T a hx ha => ?_, fun e x _ => ⟨fun _ => ?_, fun ⟨a, ha⟩ => ?_⟩⟩
+  · obtain ⟨p, hp, hpe⟩ := List.mem_map.1 (ibVarTy_mem hx)
+    simp only [Prod.mk.injEq] at hpe
+    obtain ⟨rfl, rfl⟩ := hpe
+    have hd : declTy R.program (R.vars.map fun p => (p.1, R.tyOf p.1 p.2)) (fun _ => none) p.1 =
+        some (R.tyOf p.1 p.2) := by
+      unfold declTy
+      rw [← ibVarTy_eq_lookup, hx]
+      simp only [hok p hp, ite_true]
+    obtain ⟨w, hw, hT⟩ := declV_input hO hTW h hbs _ _ hd
+    rw [hw] at ha; cases ha
+    exact hA _ _ hT
+  · refine lookup_of_bind_all hbs x ?_
+    have hx := ‹(ibVarTy _ x).isSome = true›
+    obtain ⟨T, hT⟩ := Option.isSome_iff_exists.1 hx
+    obtain ⟨p, hp, hpe⟩ := List.mem_map.1 (ibVarTy_mem hT)
+    simp only [Prod.mk.injEq] at hpe
+    exact List.mem_map.2 ⟨p, hp, hpe.1⟩
+  · obtain ⟨-, hx, -⟩ := bind_all_lookup hbs ha
+    exact ibVarTy_isSome_of_mem (by simpa [List.map_map] using hx)
 
 /-- **The queries of a solution stay true at the guarded interpretations** where the hypotheses of the agreement of
 truth hold (`ftruth_true_of_hyps`): the queries pass the checks of `ftruth_interps_iff` in the context `Γ`, which the
