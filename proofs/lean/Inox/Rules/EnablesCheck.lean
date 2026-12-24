@@ -263,6 +263,38 @@ def condReached (s : CondSrc) (eqs : List Equation) (J : List (SmtTerm × SmtTer
   s.qs.any (assumesCall s.D s.S s.Γ (fun t => t) K c) ||
     J.any fun j => decide (known K j.1 = some true) && bodyCondCalls s eqs K c j.2
 
+/-- The first disjunction that `K` makes true, neither side of which it makes true. -/
+def openOr (K : List (SmtTerm × Bool)) : Option (SmtTerm × SmtTerm) :=
+  K.findSome? fun
+    | (.or x y, true) =>
+      if known K x = some true ∨ known K y = some true then none else some (x, y)
+    | _ => none
+
+/-- The cases of the disjunctions that the literals `K` make true, `n` of them deep: `K` with the
+literals that one of the sides makes known, where `nm` puts the definitions of `p` in place. -/
+def orCases (p : Paths) (nm : SmtTerm → SmtTerm) : Nat → List (SmtTerm × Bool) → List (List (SmtTerm × Bool))
+  | 0, K => [K]
+  | n + 1, K => match openOr K with
+    | none => [K]
+    | some (x, y) => [x, y].flatMap fun t =>
+      let K' := p.under t
+      orCases p nm n (K ++ (K' ++ K'.map fun k => (nm k.1, k.2)))
+
+/-- The call `c` with its arguments reduced under the literals `K` once `nm` puts definitions in place. -/
+def redCall (nm : SmtTerm → SmtTerm) (K : List (SmtTerm × Bool)) (c : SmtTerm) : SmtTerm :=
+  spine (smtHead c) ((smtArgs c).map fun t => red K (nm t))
+
+/-- In each case of the disjunctions of `K` (`orCases`), evaluation goes through the call `c`, with
+the arguments that it has there: such as a call that several branches of the program share, whose
+arguments the query defines by which of the branches is taken. -/
+def reachedInCases (s : CondSrc) (p : Paths) (nm : SmtTerm → SmtTerm) (J : List (SmtTerm × SmtTerm))
+    (K : List (SmtTerm × Bool)) (c : SmtTerm) : Bool :=
+  (orCases p nm 4 K).all fun K =>
+    let c := redCall nm K c
+    let J := J.map fun j => (j.1, redCall nm K j.2)
+    (J.any fun j => decide (j.2 = c) && decide (known K j.1 = some true)) ||
+      (reachedBy p.eqs p.base p.alls J K c || condReached s p.eqs J K c)
+
 /-- `enablesSemBP`, from the paths `p` and the calls `J` of the steps before the target, which
 the check of the facts reads once. -/
 def enablesSemBQ (s : CondSrc) (p : Paths) (J cands : List (SmtTerm × SmtTerm)) (c : Term) (bs : List Term) :
@@ -275,7 +307,8 @@ def enablesSemBQ (s : CondSrc) (p : Paths) (J cands : List (SmtTerm × SmtTerm))
       (J.any fun j => decide (j.2 = c) && decide (known K j.1 = some true)) ||
         ((reachedBy p.eqs p.base p.alls J' K c ||
             reachedBy p.eqs p.base p.alls J' K (p.normCall c)) ||
-          (condReached s p.eqs J' K c || condReached s p.eqs J' K (p.normCall c)))
+          (condReached s p.eqs J' K c || condReached s p.eqs J' K (p.normCall c))) ||
+        reachedInCases s p p.norm J K c
 
 /-- `enablesSemBQ`, where `nm` puts the definitions of `p` in place, and `J'` are the calls `J`, also
 with them in place. -/
@@ -290,7 +323,8 @@ def enablesSemWith (s : CondSrc) (p : Paths) (nm : SmtTerm → SmtTerm)
       (J.any fun j => decide (j.2 = c.1) && decide (known K j.1 = some true)) ||
         ((reachedBy p.eqs p.base p.alls J' K c.1 ||
             reachedBy p.eqs p.base p.alls J' K c.2) ||
-          (condReached s p.eqs J' K c.1 || condReached s p.eqs J' K c.2))
+          (condReached s p.eqs J' K c.1 || condReached s p.eqs J' K c.2)) ||
+        reachedInCases s p nm J K c.1
 
 theorem enablesSemWith_eq (s : CondSrc) (p : Paths) (J cands : List (SmtTerm × SmtTerm)) (c : Term)
     (bs : List Term) :
@@ -319,7 +353,8 @@ def enablesSemBP (s : CondSrc) (p0 : Paths) (cands : List (SmtTerm × SmtTerm)) 
 /-- Under each blocker of `bs`, evaluation goes through each call that `c` guards, with the
 definitions and the targets of `done`, and the calls that the targets of `cyc` among them guard, or
 the blocker makes one of these targets known that guards the call. The calls are compared with the
-definitions of constants in place too (`Paths.normCall`). This may be `c` itself, as for the failure
+definitions of constants in place too (`Paths.normCall`), and in each case of the disjunctions that the
+blocker makes true (`reachedInCases`). This may be `c` itself, as for the failure
 of the postcondition of the call: it is defined to hold only where `c` does. -/
 def enablesSemB (r : TermSteps) (cands : List (SmtTerm × SmtTerm)) (cyc : List SmtTerm)
     (done : List Step) (c : Term) (bs : List Term) : Bool :=
