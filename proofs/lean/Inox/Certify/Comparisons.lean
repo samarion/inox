@@ -447,11 +447,30 @@ def conflicts : Nat → List Literal → List (List Literal) → List (List Lite
     if refuted acc then [acc] else
       (g.flatMap fun l => conflicts n (l :: acc) gs) ++ conflicts (n + 1) acc gs
 
-/-- The clauses that linear arithmetic gives of the comparisons in the clauses `C`: of up to two of
-them, and of up to three where there are few. -/
+/-- The equalities of integers in the Boolean term `t`, such as that of a constant that names the
+result of a call, `(= uc (f x))`. -/
+def eqsIn : SmtTerm → List SmtTerm
+  | .or a b | .and a b | .imp a b => eqsIn a ++ eqsIn b
+  | .not a => eqsIn a
+  | t@(.eq a b) => if (linear a).isSome && (linear b).isSome then [t] else eqsIn a ++ eqsIn b
+  | _ => []
+
+/-- What an equality of integers in the clauses `C` says of the comparisons of its sides: where it
+holds, each side is at least the other, so that linear arithmetic reads the comparisons of a
+constant that names a value as those of the value. -/
+def eqClauses (C : List SmtTerm) : List SmtTerm :=
+  (C.flatMap eqsIn).eraseDups.flatMap fun t => match t with
+    | .eq a b => [.or (.not t) (.geq a b), .or (.not t) (.leq a b)]
+    | _ => []
+
+/-- The clauses that linear arithmetic gives of the comparisons in the clauses `C`, with those that
+the equalities of integers give (`eqClauses`): of up to two of them, and of up to three where there
+are few. -/
 def linearClauses (C : List SmtTerm) : List SmtTerm :=
-  let ls := (C.flatMap comparisonsIn).eraseDups.map literals
-  ((conflicts (if ls.length ≤ 24 then 3 else 2) [] (ls.take 128)).map noneOf).eraseDups
+  let E := eqClauses C
+  let n := (C.flatMap comparisonsIn).eraseDups.length
+  let ls := ((C ++ E).flatMap comparisonsIn).eraseDups.map literals
+  E ++ ((conflicts (if n ≤ 24 then 3 else 2) [] (ls.take 128)).map noneOf).eraseDups
 
 theorem conflicts_ok {M : SmtModel} : ∀ {n : Nat} {acc : List Literal} {gs : List (List Literal)},
     (∀ l ∈ acc, l.Ok M) → (∀ g ∈ gs, ∀ l ∈ g, l.Ok M) →
@@ -476,9 +495,44 @@ theorem conflicts_ok {M : SmtModel} : ∀ {n : Nat} {acc : List Literal} {gs : L
     · exact ih2 ha (fun g' h' => hg g' (.tail _ h')) ls hl
 
 /-- The clauses of `linearClauses` hold in every model. -/
+theorem eqsIn_spec (u : SmtTerm) : ∀ {t : SmtTerm}, t ∈ eqsIn u →
+    ∃ a b p q, t = .eq a b ∧ linear a = some p ∧ linear b = some q := by
+  fun_induction eqsIn u with
+  | case1 a b iha ihb | case2 a b iha ihb | case3 a b iha ihb =>
+    intro t ht
+    exact (List.mem_append.mp ht).elim iha ihb
+  | case4 a iha => intro t ht; exact iha ht
+  | case5 a b hs =>
+    intro t ht
+    obtain rfl := List.mem_singleton.mp ht
+    simp only [Bool.and_eq_true, Option.isSome_iff_exists] at hs
+    obtain ⟨⟨p, hp⟩, q, hq⟩ := hs
+    exact ⟨a, b, p, q, rfl, hp, hq⟩
+  | case6 a b _ iha ihb =>
+    intro t ht
+    exact (List.mem_append.mp ht).elim iha ihb
+  | case7 => intro t ht; simp at ht
+
+/-- The clauses of `eqClauses` hold in every model. -/
+theorem eqClauses_hold (hty : LogosTyping) {M : SmtModel} (hw : model_wf M) (C : List SmtTerm) :
+    ∀ c ∈ eqClauses C, __smtx_model_eval M c = SmtValue.Boolean true := by
+  intro c hc
+  obtain ⟨t, ht, hc⟩ := List.mem_flatMap.mp hc
+  obtain ⟨u, -, ht⟩ := List.mem_flatMap.mp (List.mem_eraseDups.mp ht)
+  obtain ⟨a, b, p, q, rfl, hp, hq⟩ := eqsIn_spec u ht
+  have ha := linear_eval hty hw a hp
+  have hb := linear_eval hty hw b hq
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at hc
+  rcases hc with rfl | rfl <;>
+    by_cases he : p.value M = q.value M <;>
+    simp [__smtx_model_eval, ha, hb, __smtx_model_eval_eq, __smtx_model_eval_not, __smtx_model_eval_or,
+      __smtx_model_eval_geq, __smtx_model_eval_leq, native_veq, native_not, native_or, zleq_eq, he]
+
 theorem linearClauses_hold (hty : LogosTyping) {M : SmtModel} (hw : model_wf M) (C : List SmtTerm) :
     ∀ c ∈ linearClauses C, __smtx_model_eval M c = SmtValue.Boolean true := by
   intro c hc
+  rcases List.mem_append.mp hc with hc | hc
+  · exact eqClauses_hold hty hw C c hc
   obtain ⟨ls, hls, rfl⟩ := List.mem_map.mp (List.mem_eraseDups.mp hc)
   obtain ⟨hr, hok⟩ := conflicts_ok (M := M) (fun _ h => absurd h List.not_mem_nil) (fun g hg l hl => by
     obtain ⟨t, -, rfl⟩ := List.mem_map.mp (List.mem_of_mem_take hg)

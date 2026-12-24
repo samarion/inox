@@ -1069,8 +1069,8 @@ def Link.ofNames (R : InputRead) (r : TermSteps) (N : Names) : Link :=
       | none => []
     | _ => []
   -- and of the parameters of the quantifiers of the constraints, with those of the same names of
-  -- the quantifiers of the query
-  let τq := ps.flatMap fun (x, T) => match qs.lookup x with
+  -- the quantifiers of the query, or with the variables of the query that witness them
+  let τq := ps.flatMap fun (x, T) => match (qs.lookup x).or ((N.vars.lookup x).bind (Γt.lookup ·)) with
     | some T' => wrapPairs D 100 T T'
     | none => []
   -- and of the fields of the datatypes, such as `get` of `(Box T)`, once the type parameters of

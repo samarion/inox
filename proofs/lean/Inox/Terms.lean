@@ -2396,6 +2396,35 @@ def replaceAll (σ : List (Term × Term)) (t : Term) : Term :=
     | .Apply f a => .Apply (replaceAll σ f) (replaceAll σ a)
     | t => t
 
+/-- The typing `T` that the term `t` calls on the rest of the set `s` without one of its elements:
+the one that Logos chooses of it, `(T (set.minus s (set.singleton (set.choose s))))`, or the
+rest `r` of a split `(s, r)` of `rs` that the facts state (`splitsOf`), if it calls one. -/
+def restTyping (rs : List (Term × Term)) (s : Term) : Term → Option Term
+  | .Apply T@(.UConst _ _) a =>
+    let isRest : Bool := rs.contains (s, a) || match a with
+      | .Apply (.Apply (.UOp .set_minus) s') (.Apply (.UOp .set_singleton) (.Apply (.UOp .set_choose) s'')) =>
+        s' == s && s'' == s
+      | _ => false
+    if isRest then some T else restTyping rs s a
+  | .Apply f a => restTyping rs s f <|> restTyping rs s a
+  | _ => none
+
+/-- `t` with each typing of a set `s` that is unfolded at the element that Logos chooses of it and
+at the others, `(ite (= s empty) true b)` where `b` calls a typing `T` on the rest
+(`restTyping`, with the splits `rs`), folded back into the call `(T s)`: the source has no expression for the choice of
+an element, and the typing of a set holds of it where it holds of its rest. Nothing relies on the
+folded typing being that of the set: the base clauses are whatever the link with the input reads
+(`Joined.linkCheck`), and the facts hold of the steps that define the element and the rest
+(`setSplit`), where the checks cover them. -/
+def foldSetTypings (rs : List (Term × Term)) : Term → Term
+  | .Apply f a =>
+    let folded : Option Term := match f with
+      | .Apply (.Apply (.UOp .ite) (.Apply (.Apply (.UOp .eq) s) _)) (.Boolean true) =>
+        (restTyping rs s a).map (.Apply · s)
+      | _ => none
+    folded.getD (.Apply (foldSetTypings rs f) (foldSetTypings rs a))
+  | t => t
+
 /-- The definitions `(c, u, g)` of the local symbols `c` of the counterexamples, each `u` with the
 definitions of the same guard `g` in place of the symbols that they define, as often as there are
 definitions: the instance of a quantifier over a refined type, `(=> (> lt 0) (> x 0))`, where the
@@ -2803,7 +2832,9 @@ def termStepsOfW (checked : Checked) (terms : List Term)
     -- a source expression that the definitions of the counterexamples leave with a local symbol
     -- of another guard, such as the typing of the counterexample, has the definitions of the
     -- symbols that name values in place too (`closeDefs`)
-    let cxD := cx.map fun (c, u) => (c, closeDefs defs 8 u)
+    -- the typings of sets unfolded at their element and their rest, folded (`foldSetTypings`)
+    let foldSetTypingsR := foldSetTypings ((splitsOf facts).map fun (s, _, r, _) => (s, r))
+    let cxD := cx.map fun (c, u) => (c, foldSetTypingsR (closeDefs defs 8 u))
     -- a typing that the solver unrolls, such as that of a function with a refined codomain, has
     -- its definitions through the unrolling in place (`TypingFold.closeTyping`), where those of the
     -- symbols that name values leave a local symbol
@@ -2820,7 +2851,7 @@ def termStepsOfW (checked : Checked) (terms : List Term)
         if failLits.any (·.1 == f) then .Apply (.Apply (.UOp .imp) tp) b else u
       | _ => u
     let cxN := if failLits.isEmpty then [] else cxOpen.map fun (c, u) => (c, noFail u)
-    let cxND := cxN.map fun (c, u) => (c, closeDefs defs 8 u)
+    let cxND := cxN.map fun (c, u) => (c, foldSetTypingsR (closeDefs defs 8 u))
     let cxNT := if !fns.fold then [] else cxND.map fun (c, u) => (c, TypingFold.closeTyping
       (TypingFold.typingSubst defs (ruleTerms ++ facts) (TypingFold.enablesClauses counts ruleTerms)
         given0) 16 u)
@@ -2831,7 +2862,7 @@ def termStepsOfW (checked : Checked) (terms : List Term)
       | .Apply (.Apply (.UOp .eq) v) m => if v == c then some (c, m) else none
       | _ => none
     let meantAs (m : Term) : List Term := (if failLits.isEmpty then [m] else [replaceAll failDefs m, noFail m]).map
-      (closeDefs defs 8)
+      fun m => foldSetTypingsR (closeDefs defs 8 m)
     let cxM := meant.filter fun e => !truthLits.contains e.1
     let readings := (if fns.fold then [cx, cxD, cxT] else [cx, cxD]) ++
       (if cxN.isEmpty then [] else if fns.fold then [cxN, cxND, cxNT] else [cxN, cxND]) ++
@@ -2846,10 +2877,10 @@ def termStepsOfW (checked : Checked) (terms : List Term)
     -- source expression, with the instance read as those in the place of the other literals
     let falseLits := truthLits.filterMap fun c => (closed.lookup c).map fun u =>
       let v := replaceAll failDefs u
-      let us := [v, closeDefs defs 8 v] ++
+      let us := [v, foldSetTypingsR (closeDefs defs 8 v)] ++
         (if fns.fold then [TypingFold.closeTyping (TypingFold.typingSubst defs (ruleTerms ++ facts)
           (TypingFold.enablesClauses counts ruleTerms) given0) 16 (closeDefs defs 8 v)] else []) ++
-        [noFail u, closeDefs defs 8 (noFail u)] ++ ((meant.lookup c).map meantAs).getD []
+        [noFail u, foldSetTypingsR (closeDefs defs 8 (noFail u))] ++ ((meant.lookup c).map meantAs).getD []
       Extend.mkImp (.Apply (.UOp .not) c)
         (.Apply (.UOp .not) ((firstOrLast (mentionsNone fresh) (us.map fun u _ => read u)).getD u))
     let exprTerms := (rest.drop (nrules + nc + ndefs.sum)).map read ++ falseLits
