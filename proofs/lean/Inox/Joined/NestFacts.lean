@@ -184,7 +184,7 @@ theorem ClassHyps.up_class {G : Graph} {q : Inox.Certify.ClassSig} {c s f : Id} 
     | data h1 h2 _ => rw [hc] at h1; cases h1; cases h2 with | tupleCons h2 _ => exact h2
   suffices e : Inox.Quotient.Veq O Ps x y true from vk_adt_iff.mpr ⟨q.c, [], tps0, [k], [x'], rfl, hc', hc, by
     rw [H.rep, e2]; exact ⟨(H.veq_low (H.keysOf hf hc) hk hx hy hvx).1 e, trivial⟩⟩
-  obtain ⟨-, d1, i1, fs, h1, hdn, h3⟩ := H.data _ _ _ _ _ hc hs hc'
+  obtain ⟨-, ⟨d1, i1, fs, h1, hdn, h3⟩, -⟩ := H.data _ _ _ _ _ hc hs hc'
   have h1' := h1
   simp only [LowTyped, kindLowTy, HasV, h1, Option.some.injEq, Prod.mk.injEq] at hv hwT
   obtain ⟨-, _, _, _, ⟨rfl, rfl, rfl⟩, -, a1⟩ := hv
