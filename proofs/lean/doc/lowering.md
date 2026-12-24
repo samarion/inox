@@ -468,7 +468,10 @@ quotients, and of datatypes with such fields: the constructions of these have no
 (`typedInsts`, `Joined/QuotInsts.lean`), as the typing of a set asks for elements that the program finds
 different. They take the lambdas that the query names by codes, by constants or by functions of the variables that
 they capture, where these are integers, Booleans, reals, strings, unsigned bit-vectors or function values
-(`lamsClosed`, `Joined/QuotLink.lean`), also where Inox doesn't give their closures the type of the lambda since it
+(`lamsClosed`, `Joined/QuotLink.lean`), those lifted to functions also with lets around them that compute
+scalars from the scalars that they capture (`letsPk`), which have the code of the function value of the lambda
+with the lets around it (`letsFn`, `lamAt_code`), and whose bodies the query states with the lets moved in
+(`quotLiftOk`, `bodyReads_lets`), also where Inox doesn't give their closures the type of the lambda since it
 can't tell that they are congruent (`Link.lcTyped`), whose applications the solver assumes to be congruent
 (`InputRead.QuotientsOk.lams`, which `lams_of_checked` derives from the laws of the quotients in
 `Joined/QuotLamsOk.lean`), and reject other lambdas next to quotients. They take the comparison of function
