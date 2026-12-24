@@ -487,7 +487,7 @@ theorem exact_eq_of {fns : List FunDef} {cs : List Constructor} {ss : List ADTSo
           rw [fieldTys_of_field_types hO hF, Option.some.injEq] at hf
           subst hf
           rw [← Inox.Semantics.erase_all_erase_all fs] at hz
-          rw [← hP] at he hws hx
+          rw [← hP] at he hws
           rw [exact_eqs hP hE' (erase_all fs) hx hz hE hws he]
         · simp [e] at he
       · cases hw

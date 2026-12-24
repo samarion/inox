@@ -131,7 +131,7 @@ theorem repKind_clK (hE : ∀ s, E s = true → E'' s = true) : ∀ {k : LK}, ke
   | .mset _ e, hm, h => repKind_clK hE (k := e) hm h
   | .mmap _ _ k w, hm, h => by
     simp only [keysIn, repKind, clK, Bool.and_eq_true] at hm h ⊢
-    exact ⟨hm.1, repKind_clK hE hm.2 h.1.2⟩
+    exact ⟨⟨hm.1, h.2⟩, repKind_clK hE hm.2 h.1.2⟩
   | .prim, _, h | .any, _, h | .code _, _, h | .unit, _, h | .fn _ _, _, h
   | .fp _ _, _, h | .rm, _, h | .tupd _ _, _, h => by
     simp [repKind] at h
@@ -224,7 +224,7 @@ theorem repKind_foK : ∀ {k : LK}, repKind E k = true → foK E k = true
   | .data _, h => h
   | .mset _ e, h => repKind_foK (k := e) h
   | .mmap _ _ k w, h => by
-    simp only [repKind, foK, Bool.and_eq_true] at h ⊢; exact ⟨repKind_foK h.1.1, repKind_foK h.1.2⟩
+    simp only [repKind, foK, Bool.and_eq_true] at h ⊢; exact ⟨⟨repKind_foK h.1.1, h.2⟩, repKind_foK h.1.2⟩
   | .prim, h | .any, h | .code _, h | .unit, h | .fn _ _, h | .fp _ _, h | .rm, h
   | .tupd _ _, h => by
     simp [repKind] at h

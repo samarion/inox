@@ -71,7 +71,7 @@ theorem keysIn_of_elK {E : Id → Bool} : ∀ {k : LK}, elK E k = true → keysI
   | .tuple ks, h => keysIns_of_elKs (ks := ks) h
   | .mset _ e, h => keysIn_of_elK (k := e) h
   | .mmap _ _ k w, h => by
-    simp only [elK, keysIn, Bool.and_eq_true] at h ⊢; exact ⟨h.1, keysIn_of_elK h.2⟩
+    simp only [elK, keysIn, Bool.and_eq_true] at h ⊢; exact ⟨h.1.1, keysIn_of_elK h.2⟩
   | .int, _ | .bool, _ | .real, _ | .bv _ _, _ | .str, _ | .char, _ | .unit, _ | .wrap _, _
   | .sbv _, _ | .fp _ _, _ | .rm, _ | .data _, _ | .prim, _ | .any, _ | .code _, _ | .fn _ _, _
   | .tupd _ _, _ => rfl
