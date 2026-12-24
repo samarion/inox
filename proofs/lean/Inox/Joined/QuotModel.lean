@@ -971,7 +971,7 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) (hO : O.
   have hL0 : LinkLowers Gs G O R.program (linkProgram R r L) (L.sig R) C Cd CT :=
     firstOrder_lowers hO hchk (quotF_of hRQ q2) (fun h => by simp [Link.sig, hQL] at h)
       (fun f o g ks k h _ => (hfn f o g ks k h).2) (lamOk_link off hO hTW hlc hCc hfl hGl)
-      (fun g h => hGk g (by simpa only [Link.sig] using h)) (mergeOk_link hO hTW hC.noEq hmgc hGmB)
+      (fun g h => hGk g (by simpa only [Link.sig] using h)) (mergeOk_link hO hTW hC.noEq hmgc (firstOrder_tys hchk) hGmB)
   have hans : ∀ g, Q.ans.contains g = true → G g = none ∧
       ∀ e ∈ r.equations, (sigOf e).name = g → ansEqOk R r L es e = true := by
     intro g hg
@@ -1043,7 +1043,7 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) (hO : O.
     tys := hK
     typedKinds := hQt
     typedTys := hKt
-    lowers := hL0.answered hO hTW hIn.src hAp hGn hnone (mergeOk_link hO hTW hC.noEq hmgc hGmL)
+    lowers := hL0.answered hO hTW hIn.src hAp hGn hnone (mergeOk_link hO hTW hC.noEq hmgc (firstOrder_tys hchk) hGmL)
     source := source_ansGraph hnone hIn.src
     applies := hAps
     selects := hSel

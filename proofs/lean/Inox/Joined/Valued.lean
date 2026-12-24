@@ -684,7 +684,7 @@ theorem call_of_class (hO : O.Sound) {F : Id → Option (List Id × Expr)} (hF :
 
 /-- An expression that `classOf` accepts has a value of its class wherever its variables have ones
 of theirs. -/
-theorem classOf_val (hO : O.Sound) {F : Id → Option (List Id × Expr)} (hF : DefinesAny G P F)
+theorem classOf_val [G.Reads] (hO : O.Sound) {F : Id → Option (List Id × Expr)} (hF : DefinesAny G P F)
     {K : Id → Option (List Id)} (hK : HasCtors P K) :
     ∀ {n : Nat} {Γ : List (Id × ValClass)} {e : Expr} {c : ValClass}, classOf F K n Γ e = some c →
       ∀ {env : Env}, ClassEnv Γ env → HasClass G O P env e c
@@ -965,7 +965,7 @@ theorem classOf_val (hO : O.Sound) {F : Id → Option (List Id × Expr)} (hF : D
       | Program =>
       obtain ⟨_, _, _, _, _, _, h1, -, rfl⟩ := hK _ _ hf
       obtain ⟨v, hs, hcv⟩ := ValClass.field_is hcs h
-      exact ⟨m, v, by rw [fevalA, hv]; simp only [h1]; exact hs, hcv⟩
+      exact ⟨m, v, by rw [fevalA, hv]; simp only [Graph.Reads.sel, h1]; exact hs, hcv⟩
     · next f tps es =>
       split at h
       swap

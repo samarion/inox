@@ -91,7 +91,7 @@ arguments**, on a graph that answers none of them, and the free functions that t
 and a code. -/
 theorem mergeOk_link [ByResults] {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {R : InputRead}
     {r : TermSteps} {L : Link} (hne : ∀ c, sort_equality (linkProgram R r L) c = none)
-    (hmgc : ∀ m ∈ L.mg, mergeCheck R r L m = true) {G : Graph}
+    (hmgc : ∀ m ∈ L.mg, mergeCheck R r L m = true) (htys : L.tys = []) {G : Graph}
     (hG : ∀ m ∈ L.mg, G m.g = none ∧ G m.h = some Inox.MergeFn.mergeG ∧
       G m.c = some fun _ => .Ok (.IntV 0)) :
     ∀ g kk, (L.sig R).merges g kk = true → Inox.Lowered.MergeOk G O (linkProgram R r L) g kk := by
@@ -99,10 +99,12 @@ theorem mergeOk_link [ByResults] {O : Oracle} (hO : O.Sound) {PW : Program} (hTW
   simp only [Link.sig, List.any_eq_true, Bool.and_eq_true, beq_iff_eq] at h
   obtain ⟨m, hm, hg, hkm⟩ := h
   subst hg
-  obtain ⟨-, ⟨p1, p2, p3, x, hfun, hx1, hx2, hx3, h12, h13, h23, -, hcs, -⟩, -⟩ := mergeCheck_spec (hmgc _ hm)
+  obtain ⟨-, ⟨p1, p2, p3, b, hfun, hbo, -, hcs, -⟩, -⟩ := mergeCheck_spec (hmgc _ hm)
   have hmk := Inox.MergeFn.mergeKeyP_of_match hkm hcs
   obtain ⟨hGg, hGh, hGc⟩ := hG m hm
-  exact Inox.MergeFn.merge_ok hO hTW hne hfun hGg hGh hGc rfl hx1 hx2 hx3 h12 h13 h23
+  -- without typing symbols, the merge checks none of the code
+  exact Inox.MergeFn.merge_ok hO hTW hne hfun hbo hGg hGh hGc rfl
+    (fun t ht => by simp [Link.mergeTyped, htys] at ht)
     (fun env w hw => by
       unfold linkProgram programWithR at hw
       exact Inox.MergeFn.keyV_of_has_type_mergeKey hO hmk
