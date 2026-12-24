@@ -37,7 +37,11 @@ On the interpretations and the values:
 - `InterpsFit`. Every uninterpreted function has one declaration, that of the input where it is read,
   whose types its interpretations have at their type arguments (`SigsFit`), and these are the types
   that the input declares (`InterpsDeclared`). Their bodies are pure, without quantifiers
-  (`InterpsPure`).
+  (`InterpsPure`): the closures that these bodies make are admitted as closures of pure lambdas
+  (`interp_lamsOk_pure`), and `Oracle.listing` doesn't list the lambdas of the interpretations. A
+  solution whose interpretations have quantifiers is not covered yet. The plan is to read a call of an
+  uninterpreted function by the typing of its interpretation (`InputRead.InterpsTyped`) instead of
+  evaluating its body, so that the rule can go.
 - `InputRead.CallsChecked`. It asks something only of an input with total functions
   (`--assume-checked`): that function values give results of their result types, also outside the
   domains of their contracts (`ResultsTyped`).
