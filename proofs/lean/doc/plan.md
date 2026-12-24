@@ -3,7 +3,7 @@
 The state of the work on the Lean proofs. This page changes with every merge into this branch; the last
 section lists the changes. [What is not proved](not-proved.md) says in detail what the theorems leave out.
 
-Last update: December 24, 2026, 21:05 (Zurich).
+Last update: December 24, 2026, 21:30 (Zurich).
 
 ## The goal
 
@@ -64,9 +64,10 @@ It passes at `82a8bcbb8` and `1f0d6f607`; the run of `3faa6377c` hasn't finished
 
 ## Next steps
 
-1. Repair the batch that was just merged, and build and measure it: sets and maps of any elements as arguments of
-   witnesses, function values that need not terminate at types of any order, lambdas that call uninterpreted or
-   recursive functions, and faster proofs of the lowering.
+1. Finish the full build of the batch that was just merged, and measure it: sets and maps of any elements as
+   arguments of witnesses, function values that need not terminate at types of any order, lambdas that call
+   uninterpreted or recursive functions, and faster proofs of the lowering.
+   Then take the rest of `merged-function-values`: datatypes that hold functions as arguments of witnesses.
 2. Accept quantifiers over any type in the bodies of functions (in progress in its own branch).
 3. Merge `proof-lines-encoder` once its last case is closed, then `quotient-bags-certify`, which builds on it.
 4. Settle what is left for the quotients pull request, and prepare it.
@@ -75,6 +76,8 @@ It passes at `82a8bcbb8` and `1f0d6f607`; the run of `3faa6377c` hasn't finished
 
 ## Changes
 
+- **December 24, 21:30.** The files that the new batch touches check one by one up to the rules; the full build is
+  running.
 - **December 24, 21:05.** The full build of `823e319e7` passes: `proof-lines-merged` moves to it. Three more
   certificates are proved, none is lost, and measuring all of them takes less than half the time. The next batch is merged and under
   repair.
