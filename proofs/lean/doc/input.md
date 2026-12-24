@@ -2316,6 +2316,15 @@ conclusion is.
   function values may be one of those before the last where both of its sides are codes
   in the query, so that it is true there exactly where it is true in the input (`eqReads`),
   and so may one of the conjuncts of a conjunction that doesn't hold.
+- **Nested disjunctions and conjunctions.** The query may nest the operands of a disjunction or of a
+  conjunction another way than the input does, such as `(a or b) or c` for `not (a and b and c)`:
+  the operands are compared in their order, whatever their nesting, and those of the input under a
+  negation or in an implication are negated as these say (`propParts`, `queryParts`).
+- **Equalities of a parameter that is a function.** A quantifier over function values whose body
+  holds by such an equality, as `p = h or q = h or u h = 0` may, has to be guarded by the typing
+  symbol of the type. Without the guard it also speaks of the integers that stand for no function
+  value, which `p` and `q` differ from, so it can be false where the one of the input is true. The
+  reading of certificates adds no guard where functions are partial, so it doesn't link these.
 - **Witnesses that nothing applies.** A variable of the query that witnesses a parameter
   of function values is the code of its witness, or of the default function value of the
   type where the quantifier has no counterexample (`dfltCode`), so that its equalities
