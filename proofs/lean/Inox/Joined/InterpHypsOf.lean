@@ -28,7 +28,7 @@ theorem interpHyps_of [EvalAdmits A Pu] (hO : O.Sound) (hP : AlikeBut P0 P) (hP'
     (hCU : ∀ qa, CollsIn A (O.withAnswers qa).unguarded Pu P)
     (hIT : ∀ qa n, InterpsTypedAt A P0 (O.withAnswers qa) P n)
     (hITU : ∀ qa n, InterpsTypedAt A Pu (O.withAnswers qa).unguarded P n)
-    (hPu : ∀ T v, TCVA A P0 T v → TCVA A Pu T v)
+    (hPu : EqTyIn A P0 Pu)
     (hI : ∀ qa qa' n, EvAgreeBelow A P0 Pu (fun _ => False) (O.withAnswers qa) P (O.withAnswers qa') P' n →
       InterpsAgreeAt A P0 (O.withAnswers qa) P (O.withAnswers qa') P' n)
     (hIU : ∀ qa qa' n,
@@ -51,8 +51,8 @@ theorem interpHyps_of [EvalAdmits A Pu] (hO : O.Sound) (hP : AlikeBut P0 P) (hP'
   collsU := hCU
   interpTy := hIT
   interpTyU := hITU
-  steps qa qa' := agreeSteps_withAnswers hO.toSoundRest qa qa' hu hu' hPu (hI qa qa') (hIU qa qa')
-  steps' qa qa' := agreeSteps_withAnswers hO.toSoundRest qa' qa hu' hu hPu (hI' qa qa') (hIU' qa qa')
+  steps qa qa' := agreeSteps_withAnswers hO.toSoundRest qa qa' hP hu hu' hPu (hI qa qa') (hIU qa qa')
+  steps' qa qa' := agreeSteps_withAnswers hO.toSoundRest qa' qa hP' hu' hu hPu (hI' qa qa') (hIU' qa qa')
   asms := hQ
   gt := hGT
   tcva := htcva

@@ -532,6 +532,164 @@ theorem cmpClosed_sameTyV {P₁ : Program} : CmpClosed P₁ (SameTyV A P) where
 
 end
 
+/-! ## Values of type-checked closures in programs alike but for their tables -/
+
+/-- `P'` has the data of `P`, and its tables accept those that `P` does. -/
+def SameData (P P' : Program) : Prop :=
+  pCs P = pCs P' ∧ pSs P = pSs P' ∧ ∀ GT, GTOk P GT → GTOk P' GT
+
+section
+variable {A : Ask} {P P' : Program}
+
+theorem eqEv_prog (hpp : SameData P P') {s : Id} {tps Fs : List Ty} (h : EqEv P s tps Fs) :
+    EqEv P' s tps Fs := by
+  obtain ⟨hcs, hss, hgt⟩ := hpp
+  obtain ⟨h1, GT, hGT, h2⟩ := h
+  exact ⟨hcs ▸ hss ▸ h1, GT, hgt GT hGT, hss ▸ h2⟩
+
+mutual
+/-- Values of type-checked closures stay such values in a program of the same data, whose tables
+accept those that the program does. -/
+theorem tcva_prog (hpp : SameData P P') : ∀ {T : Ty} {v : Value}, TCVA A P T v → TCVA A P' T v
+  | _, _, .base h => .base h
+  | _, _, .tuple h => .tuple (tcvla_prog hpp h)
+  | _, _, .adt (hA := h1) hF h heq hta =>
+    .adt (hA := h1) (hpp.1 ▸ hpp.2.1 ▸ hF) (tcvla_prog hpp h)
+      (fun he => eqEv_prog hpp (heq (hpp.2.1 ▸ he))) hta
+  | _, _, .prop Γ hfv hbd hval => .prop Γ hfv hbd fun x T a hx ha => tcva_prog hpp (hval x T a hx ha)
+  | _, _, .set (hA := h1) h hok => .set (hA := h1) (tcvea_prog hpp h) hok
+  | _, _, .bag (hA := h1) h ht => .bag (hA := h1) (tcvba_prog hpp h) ht
+  | _, _, .map (hA := h1) h hd hok => .map (hA := h1) (tcvma_prog hpp h) (tcva_prog hpp hd) hok
+  | _, _, .refine h => .refine (tcva_prog hpp h)
+  | _, _, .clo (hA := _) GT hGT σ Γ hb' hbd hval hag hdecl =>
+    .clo (hA := ⟨(‹Asked (A _ _)›).out⟩) GT (hpp.2.2 GT hGT) σ Γ (hpp.1 ▸ hpp.2.1 ▸ hb') hbd
+      (fun x T a hx ha => tcva_prog hpp (hval x T a hx ha)) hag (hpp.2.1 ▸ hdecl)
+theorem tcvla_prog (hpp : SameData P P') :
+    ∀ {Ts : List Ty} {xs : List Value}, TCVLA A P Ts xs → TCVLA A P' Ts xs
+  | _, _, .nil => .nil
+  | _, _, .cons h t => .cons (tcva_prog hpp h) (tcvla_prog hpp t)
+theorem tcvea_prog (hpp : SameData P P') :
+    ∀ {T : Ty} {xs : List Value}, TCVEA A P T xs → TCVEA A P' T xs
+  | _, _, .nil => .nil
+  | _, _, .cons h t => .cons (tcva_prog hpp h) (tcvea_prog hpp t)
+theorem tcvba_prog (hpp : SameData P P') :
+    ∀ {T : Ty} {xs : List BagEntry}, TCVBA A P T xs → TCVBA A P' T xs
+  | _, _, .nil => .nil
+  | _, _, .cons h t => .cons (tcva_prog hpp h) (tcvba_prog hpp t)
+theorem tcvma_prog (hpp : SameData P P') :
+    ∀ {K V : Ty} {xs : List MapEntry}, TCVMA A P K V xs → TCVMA A P' K V xs
+  | _, _, _, .nil => .nil
+  | _, _, _, .cons h hv t => .cons (tcva_prog hpp h) (tcva_prog hpp hv) (tcvma_prog hpp t)
+end
+
+end
+
+/-! ## Values of types without closures in programs alike but for their tables -/
+
+/-- A class `S` of types without functions and propositions, closed under the types of the parts
+of their values in `P`, at whose sorts with an equality `P'` has the equality of `P`. -/
+structure PlainIn (P P' : Program) (S : Ty → Prop) : Prop where
+  cs : pCs P = pCs P'
+  ss : pSs P = pSs P'
+  tuple : ∀ Ts, S (.TupleType Ts) → ∀ T ∈ Ts, S T
+  set : ∀ T, S (.SetType T) → S T
+  bag : ∀ T, S (.BagType T) → S T
+  map : ∀ K V, S (.MapType K V) → S K ∧ S V
+  refine : ∀ x T p, S (.RefinementType x T p) → S T
+  adt : ∀ s tps c Fs, S (.ADTType s tps) → ctorTys (pCs P) (pSs P) s tps c = some Fs →
+    ∀ F ∈ erase_all Fs, S F
+  noFn : ∀ Ts U, ¬ S (.FunctionType Ts U)
+  noProp : ¬ S .PropType
+  eqEv : ∀ s tps Fs, S (.ADTType s tps) → sortEq (pSs P) s = true → EqEv P s tps Fs → EqEv P' s tps Fs
+
+/-- Two tables that programs of the same functions accept give the instances of a function the
+same types, up to erasure. -/
+theorem findInst_sig_progs {P P' : Program} (hfs : progFuns P = progFuns P')
+    {GT GT' : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk P GT) (hGT' : GTOk P' GT') {g : Id}
+    {tps Ts Ts' : List Ty} {U U' : Ty} (h : findInst GT g tps = some (Ts, U))
+    (h' : findInst GT' g tps = some (Ts', U')) : erase_all Ts = erase_all Ts' ∧ erase U = erase U' := by
+  obtain ⟨q, hq, hq1, e1, e2⟩ := findInst_some' h
+  obtain ⟨q', hq', e3, e1', e2'⟩ := findInst_some' h'
+  obtain ⟨nm, tparams, ids, pts, r, body, hl, -, ⟨ht, hu, -⟩, -⟩ := hGT.fn hq hq1
+  obtain ⟨nm', tparams', ids', pts', r', body', hl', -, ⟨ht', hu', -⟩, -⟩ := hGT'.fn hq' e3
+  rw [← hfs, hl] at hl'
+  cases hl'
+  rw [e2] at ht hu; rw [e2'] at ht' hu'
+  simp only at ht ht' hu hu'
+  have hr := erase_all_esubst_zip tparams q.2.1 [r]
+  have hr' := erase_all_esubst_zip tparams q'.2.1 [r]
+  simp only [List.map, erase_all, List.cons.injEq, and_true] at hr hr'
+  refine ⟨?_, ?_⟩
+  · rw [ht, ht', erase_all_esubst_zip, erase_all_esubst_zip tparams q'.2.1, e1, e1']
+  · rw [hu, hu', hr, hr', e1, e1']
+
+/-- The equality of a sort carries over to a program of the same data and functions that has a
+table with an instance of the equality. -/
+theorem eqEv_of_table {P P' : Program} (hfs : progFuns P = progFuns P') (hcs : pCs P = pCs P')
+    (hss : pSs P = pSs P') {s : Id} {tps Fs : List Ty}
+    (hT : ∀ nm tparams inv f, lookup_sort (pSs P) s = .Ok (.Sort nm tparams inv (some f)) →
+      ∃ GT', GTOk P' GT' ∧ (findInst GT' f tps).isSome)
+    (h : EqEv P s tps Fs) : EqEv P' s tps Fs := by
+  obtain ⟨h1, GT, hGT, h2⟩ := h
+  refine ⟨hcs ▸ hss ▸ h1, ?_⟩
+  unfold eqOk at h2
+  split at h2
+  · rename_i nm tparams inv hsr
+    exact ⟨[], gtOk_nil, by unfold eqOk; rw [← hss, hsr]⟩
+  · rename_i nm tparams inv f hsr
+    obtain ⟨GT', hGT', hi⟩ := hT nm tparams inv f hsr
+    obtain ⟨⟨Ts', B'⟩, hf'⟩ := Option.isSome_iff_exists.1 hi
+    split at h2
+    · rename_i Ts B hf
+      obtain ⟨e1, e2⟩ := findInst_sig_progs hfs hGT hGT' hf hf'
+      refine ⟨GT', hGT', ?_⟩
+      unfold eqOk
+      rw [← hss, hsr]
+      simp only [hf']
+      rw [← e1, ← e2]; exact h2
+    · cases h2
+  · cases h2
+
+section
+variable {A : Ask} {P P' : Program} {S : Ty → Prop}
+
+mutual
+/-- Values of the types of a class `PlainIn` stay values of type-checked closures, in `P'`. -/
+theorem tcva_plainIn (hS : PlainIn P P' S) : ∀ {T : Ty} {v : Value}, S T → TCVA A P T v → TCVA A P' T v
+  | _, _, _, .base h => .base h
+  | _, _, hT, .tuple h => .tuple (tcvla_plainIn hS (hS.tuple _ hT) h)
+  | _, _, hT, .adt (hA := h1) hF h heq hta =>
+    .adt (hA := h1) (hS.cs ▸ hS.ss ▸ hF) (tcvla_plainIn hS (hS.adt _ _ _ _ hT hF) h)
+      (fun he => hS.eqEv _ _ _ hT (hS.ss ▸ he) (heq (hS.ss ▸ he))) hta
+  | _, _, hT, .prop .. => absurd hT hS.noProp
+  | _, _, hT, .set (hA := h1) h hok => .set (hA := h1) (tcvea_plainIn hS (hS.set _ hT) h) hok
+  | _, _, hT, .bag (hA := h1) h ht => .bag (hA := h1) (tcvba_plainIn hS (hS.bag _ hT) h) ht
+  | _, _, hT, .map (hA := h1) h hd hok =>
+    .map (hA := h1) (tcvma_plainIn hS (hS.map _ _ hT).1 (hS.map _ _ hT).2 h)
+      (tcva_plainIn hS (hS.map _ _ hT).2 hd) hok
+  | _, _, hT, .refine h => .refine (tcva_plainIn hS (hS.refine _ _ _ hT) h)
+  | _, _, hT, .clo (hA := _) .. => absurd hT (hS.noFn _ _)
+theorem tcvla_plainIn (hS : PlainIn P P' S) :
+    ∀ {Ts : List Ty} {xs : List Value}, (∀ T ∈ Ts, S T) → TCVLA A P Ts xs → TCVLA A P' Ts xs
+  | _, _, _, .nil => .nil
+  | _, _, hT, .cons h t => .cons (tcva_plainIn hS (hT _ List.mem_cons_self) h)
+      (tcvla_plainIn hS (fun T hm => hT T (List.mem_cons_of_mem _ hm)) t)
+theorem tcvea_plainIn (hS : PlainIn P P' S) :
+    ∀ {T : Ty} {xs : List Value}, S T → TCVEA A P T xs → TCVEA A P' T xs
+  | _, _, _, .nil => .nil
+  | _, _, hT, .cons h t => .cons (tcva_plainIn hS hT h) (tcvea_plainIn hS hT t)
+theorem tcvba_plainIn (hS : PlainIn P P' S) :
+    ∀ {T : Ty} {xs : List BagEntry}, S T → TCVBA A P T xs → TCVBA A P' T xs
+  | _, _, _, .nil => .nil
+  | _, _, hT, .cons h t => .cons (tcva_plainIn hS hT h) (tcvba_plainIn hS hT t)
+theorem tcvma_plainIn (hS : PlainIn P P' S) :
+    ∀ {K V : Ty} {xs : List MapEntry}, S K → S V → TCVMA A P K V xs → TCVMA A P' K V xs
+  | _, _, _, _, _, .nil => .nil
+  | _, _, _, _, hV, .cons h hv t => .cons (tcva_plainIn hS ‹_› h) (tcva_plainIn hS hV hv) (tcvma_plainIn hS ‹_› hV t)
+end
+
+end
+
 /-! ## The questions on values agree from the unguarded agreement below -/
 
 section
@@ -541,6 +699,19 @@ theorem sort_equality_alike {P Q : Program} (h : AlikeBut P Q) (c : Id) :
     sort_equality P c = sort_equality Q c := by
   obtain ⟨fs, cs, ss, is, is', eq, ft, rfl, rfl⟩ := alikeBut_cases h
   rfl
+
+/-- Values of `P` at the data types of sorts with an equality are values of `Pu`: what
+`opsAgreeAt_of_evAgree` asks of `Pu`, where the sorts' equalities are evaluated. -/
+def EqTyIn (A : Ask) (P Pu : Program) : Prop :=
+  ∀ T v, (∃ s tps, unrefTy T = .ADTType s tps ∧ sortEq (pSs P) s = true) → TCVA A P T v → TCVA A Pu T v
+
+theorem EqTyIn.of_all {A : Ask} {P Pu : Program} (h : ∀ T v, TCVA A P T v → TCVA A Pu T v) :
+    EqTyIn A P Pu := fun T v _ hv => h T v hv
+
+/-- `EqTyIn` from a class `PlainIn` that has the data types of the sorts with an equality. -/
+theorem eqTyIn_of_plain {A : Ask} {P P' : Program} {S : Ty → Prop} (hS : PlainIn P P' S)
+    (hEq : ∀ T s tps, unrefTy T = .ADTType s tps → sortEq (pSs P) s = true → S T) : EqTyIn A P P' :=
+  fun T _ ⟨s, tps, hT, hs⟩ hv => tcva_plainIn hS (hEq T s tps hT hs) hv
 
 /-- The equalities of sorts agree on values of their types, by the agreement of the unguarded
 evaluation below. -/
@@ -586,7 +757,7 @@ theorem ag_sortEq_call (hu₁ : AlikeBut Pu P₁) (hu₂ : AlikeBut Pu P₂)
 it, at values typed in `Pu`; the assumptions agree by `hah` and `haf`. -/
 theorem opsAgreeAt_of_evAgree {Q : Expr → Prop} (h₁ : O₁.SoundRest) (h₂ : O₂.SoundRest)
     (hr : O₁.resolve = O₂.resolve) (hra : O₁.resolve_all = O₂.resolve_all)
-    (hu₁ : AlikeBut Pu P₁) (hu₂ : AlikeBut Pu P₂) (hPu : ∀ T v, TCVA A P T v → TCVA A Pu T v)
+    (hP₁ : AlikeBut P P₁) (hu₁ : AlikeBut Pu P₁) (hu₂ : AlikeBut Pu P₂) (hPu : EqTyIn A P Pu)
     (hpred : 0 < n → EvAgree A Pu (fun _ => True) O₁.unguarded P₁ O₂.unguarded P₂ (n - 1))
     (hah : ∀ e env, Q e → TCVA A P .PropType (.PropV e env) →
       O₁.assumption_holds P₁ env e = true → O₂.assumption_holds P₂ env e = true)
@@ -597,8 +768,14 @@ theorem opsAgreeAt_of_evAgree {Q : Expr → Prop} (h₁ : O₁.SoundRest) (h₂ 
   have hse : ∀ c, sort_equality P₁ c = sort_equality P₂ c := fun c =>
     (sort_equality_alike hu₁ c).symm.trans (sort_equality_alike hu₂ c)
   have VE : ∀ T a b, TCVA A P T a → TCVA A P T b → VeAg O₁ P₁ n O₂ P₂ a b := fun T a b ha hb =>
-    ag_value_eq h₁ h₂ cmpClosed_sameTyV hse (ag_sortEq_call hu₁ hu₂ hpred) (sizeOf a + sizeOf b + 1)
-      a b (by omega) (by omega) ⟨T, hPu T a ha, hPu T b hb⟩
+    ag_value_eq h₁ h₂ cmpClosed_sameTyV hse (fun c f tps x d tps' y hf ⟨T, ha, hb⟩ => by
+        obtain ⟨s, us, Fc, hT, hFc, -, -, -⟩ := tcva_adt_inv ha
+        have hf' : sort_equality P c = some f := by rwa [sort_equality_alike hP₁]
+        have hs : ∃ s tps, unrefTy T = .ADTType s tps ∧ sortEq (pSs P) s = true :=
+          ⟨s, us, hT, sortEq_of_ctorTys hFc hf'⟩
+        exact ag_sortEq_call hu₁ hu₂ hpred c f tps x d tps' y hf
+          ⟨T, hPu T _ hs ha, hPu T _ hs hb⟩) (sizeOf a + sizeOf b + 1)
+      a b (by omega) (by omega) ⟨T, ha, hb⟩
   exact {
     resolve := hr
     resolve_all := hra
@@ -613,35 +790,35 @@ theorem opsAgreeAt_of_evAgree {Q : Expr → Prop} (h₁ : O₁.SoundRest) (h₂ 
 /-- `opsAgreeAt_of_evAgree` where no assumption is asked, as `AgreeSteps.opsU` asks. -/
 theorem opsAgreeAt_false (h₁ : O₁.SoundRest) (h₂ : O₂.SoundRest)
     (hr : O₁.resolve = O₂.resolve) (hra : O₁.resolve_all = O₂.resolve_all)
-    (hu₁ : AlikeBut Pu P₁) (hu₂ : AlikeBut Pu P₂) (hPu : ∀ T v, TCVA A P T v → TCVA A Pu T v)
+    (hP₁ : AlikeBut P P₁) (hu₁ : AlikeBut Pu P₁) (hu₂ : AlikeBut Pu P₂) (hPu : EqTyIn A P Pu)
     (hpred : 0 < n → EvAgree A Pu (fun _ => True) O₁.unguarded P₁ O₂.unguarded P₂ (n - 1)) :
     OpsAgreeAt A P (fun _ => False) O₁ P₁ O₂ P₂ n :=
-  opsAgreeAt_of_evAgree h₁ h₂ hr hra hu₁ hu₂ hPu hpred (fun _ _ h => h.elim) (fun _ _ h => h.elim)
+  opsAgreeAt_of_evAgree h₁ h₂ hr hra hP₁ hu₁ hu₂ hPu hpred (fun _ _ h => h.elim) (fun _ _ h => h.elim)
 
 /-- **The steps of the agreement where no assumption is asked**: the questions agree by
 `opsAgreeAt_false`, so only the interpretations are left to agree. -/
 theorem agreeSteps_of (h₁ : O₁.SoundRest) (h₂ : O₂.SoundRest)
     (hr : O₁.resolve = O₂.resolve) (hra : O₁.resolve_all = O₂.resolve_all)
-    (hu₁ : AlikeBut Pu P₁) (hu₂ : AlikeBut Pu P₂) (hPu : ∀ T v, TCVA A P T v → TCVA A Pu T v)
+    (hP₁ : AlikeBut P P₁) (hu₁ : AlikeBut Pu P₁) (hu₂ : AlikeBut Pu P₂) (hPu : EqTyIn A P Pu)
     (hI : ∀ n, EvAgreeBelow A P Pu (fun _ => False) O₁ P₁ O₂ P₂ n → InterpsAgreeAt A P O₁ P₁ O₂ P₂ n)
     (hIU : ∀ n, EvAgreeBelow A P Pu (fun _ => False) O₁ P₁ O₂ P₂ n →
       InterpsAgreeAt A Pu O₁.unguarded P₁ O₂.unguarded P₂ n) :
     AgreeSteps A P Pu (fun _ => False) O₁ P₁ O₂ P₂ where
-  ops _ hpred := opsAgreeAt_false h₁ h₂ hr hra hu₁ hu₂ hPu hpred
-  opsU _ hpred := opsAgreeAt_false h₁ h₂ hr hra hu₁ hu₂ (fun _ _ h => h) hpred
+  ops _ hpred := opsAgreeAt_false h₁ h₂ hr hra hP₁ hu₁ hu₂ hPu hpred
+  opsU _ hpred := opsAgreeAt_false h₁ h₂ hr hra hu₁ hu₁ hu₂ (EqTyIn.of_all fun _ _ h => h) hpred
   interps := hI
   interpsU := hIU
 
 /-- `agreeSteps_of` between two sets of answers of one oracle. -/
 theorem agreeSteps_withAnswers {O : Oracle} (hO : O.SoundRest) (qa qa' : Question → Bool)
-    (hu₁ : AlikeBut Pu P₁) (hu₂ : AlikeBut Pu P₂) (hPu : ∀ T v, TCVA A P T v → TCVA A Pu T v)
+    (hP₁ : AlikeBut P P₁) (hu₁ : AlikeBut Pu P₁) (hu₂ : AlikeBut Pu P₂) (hPu : EqTyIn A P Pu)
     (hI : ∀ n, EvAgreeBelow A P Pu (fun _ => False) (O.withAnswers qa) P₁ (O.withAnswers qa') P₂ n →
       InterpsAgreeAt A P (O.withAnswers qa) P₁ (O.withAnswers qa') P₂ n)
     (hIU : ∀ n, EvAgreeBelow A P Pu (fun _ => False) (O.withAnswers qa) P₁ (O.withAnswers qa') P₂ n →
       InterpsAgreeAt A Pu (O.withAnswers qa).unguarded P₁ (O.withAnswers qa').unguarded P₂ n) :
     AgreeSteps A P Pu (fun _ => False) (O.withAnswers qa) P₁ (O.withAnswers qa') P₂ :=
   agreeSteps_of (Oracle.soundRest_withAnswers hO qa) (Oracle.soundRest_withAnswers hO qa') rfl rfl
-    hu₁ hu₂ hPu hI hIU
+    hP₁ hu₁ hu₂ hPu hI hIU
 
 end
 

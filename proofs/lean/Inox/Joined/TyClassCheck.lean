@@ -133,13 +133,18 @@ def leafOk (cs : List Constructor) (ss : List ADTSort) (GT : List (Callee × Lis
 section
 variable {A : Ask} {O : Oracle} {P0 Pu P P' : Program} {GT : List (Callee × List Ty × List Ty × Ty)}
 
+/-- Lists of values of `TCVA` in `P` are of `TCVA` in `P0`, where each value is. -/
+theorem tcvla_of_tcva {A : Ask} {P P0 : Program} (h : ∀ T v, TCVA A P T v → TCVA A P0 T v) :
+    ∀ {Ts : List Ty} {vs : List Value}, TCVLA A P Ts vs → TCVLA A P0 Ts vs
+  | _, _, .nil => .nil
+  | _, _, .cons ha hs => .cons (h _ _ ha) (tcvla_of_tcva h hs)
+
 /-- A leaf evaluates alike in `P` and `P'`, with any answers, to Booleans. -/
 theorem leaf_agree [EvalAdmits A P0] [EvalAdmits A Pu] [DataFree A] (H : InterpHyps A O P0 Pu P P' GT)
     {Γ : List (Id × Ty)} {vars : List Binding} {e : Expr}
-    (hk : leafOk (pCs P) (pSs P) GT Γ e = true) (hE : CtxVA A P Γ vars) (hB : CtxBound Γ vars e) :
+    (hk : leafOk (pCs P) (pSs P) GT Γ e = true) (hE : CtxVA A P0 Γ vars) (hB : CtxBound Γ vars e) :
     EvAlike O P P' (.Env [] vars) e ∧
       ∀ qa n v, eval_with O qa P true n (.Env [] vars) e = .Ok v → ∃ b, v = .BoolV b := by
-  have hE0 : CtxVA A P0 Γ vars := fun x T a h1 h2 => H.tcva _ _ (hE x T a h1 h2)
   have hcs : pCs P = pCs P0 ∧ pSs P = pSs P0 := by
     obtain ⟨_, _, _, _, _, _, _, rfl, rfl⟩ := alikeBut_cases H.alike; exact ⟨rfl, rfl⟩
   rw [hcs.1, hcs.2] at hk
@@ -160,16 +165,16 @@ theorem leaf_agree [EvalAdmits A P0] [EvalAdmits A Pu] [DataFree A] (H : InterpH
     have := H.collsU qa
     exact eval_interps_iff_steps (hS qa) (hS qa') H.alike H.alike' H.alikeU H.alikeU'
       (H.interpTy qa) (H.interpTyU qa) (H.steps qa qa') (H.steps' qa qa') H.asms H.gt
-      hok hL rooted_self hE0 hB tyAgree_nil he r hr
+      hok hL rooted_self hE hB tyAgree_nil he r hr
   · rw [Inox.QEquiv.eval_with_eq] at hv
     have := H.colls qa
     exact tcva_bool_shape (tcvIn_eval_at (hS qa) H.alike n (H.interpTy qa n) GT H.gt
-      [] Γ e .BooleanType [] vars [] vars hok hL rooted_self hE0 hB tyAgree_nil v hv)
+      [] Γ e .BooleanType [] vars [] vars hok hL rooted_self hE hB tyAgree_nil v hv)
 
 /-- A leaf of the class holds alike. -/
 theorem holdC_of_leaf [EvalAdmits A P0] [EvalAdmits A Pu] [DataFree A] (H : InterpHyps A O P0 Pu P P' GT)
     {Γ : List (Id × Ty)} {vars : List Binding} {e : Expr}
-    (hk : leafOk (pCs P) (pSs P) GT Γ e = true) (hE : CtxVA A P Γ vars) (hB : CtxBound Γ vars e) :
+    (hk : leafOk (pCs P) (pSs P) GT Γ e = true) (hE : CtxVA A P0 Γ vars) (hB : CtxBound Γ vars e) :
     HoldC O P P' A (.Env [] vars) e := by
   obtain ⟨hA, hR⟩ := leaf_agree H hk hE hB
   refine .mk hA fun qa n w hw => ?_
@@ -190,7 +195,7 @@ theorem invAlike_of_leaf [EvalAdmits A P0] [EvalAdmits A Pu] [DataFree A] (H : I
     (hv : TCVA A P (erase T) v) : InvAlike O P P' f tps [] v := by
   have hB : CtxBound [(x, T)] [.Binding x v] (.FunctionInvocation f tps [.Variable x]) :=
     fun y _ => by by_cases hy : y = x <;> simp [ibVarTy, lookup_var, hy]
-  obtain ⟨hA, hR⟩ := leaf_agree H hk (ctxV_cons ctxV_nil x hv) hB
+  obtain ⟨hA, hR⟩ := leaf_agree H hk (ctxV_cons ctxV_nil x (H.tcva _ _ hv)) hB
   have hc : ∀ (Q : Program) qa n, eval_with O qa Q true n (.Env [] [.Binding x v])
       (.FunctionInvocation f tps [.Variable x]) = call_with O qa Q true n f tps [] [v] := by
     intro Q qa n
@@ -385,7 +390,7 @@ mutual
 /-- **Soundness of `tyClassCheck`.** -/
 theorem tyC_of_check [EvalAdmits A P0] [EvalAdmits A Pu] [DataFree A] (H : InterpHyps A O P0 Pu P P' GT) :
     ∀ (T : Ty) (Γ : List (Id × Ty)) (vars : List Binding),
-    tyClassCheck (pCs P) (pSs P) GT Γ T = true → CtxVA A P Γ vars → TyBound Γ vars T →
+    tyClassCheck (pCs P) (pSs P) GT Γ T = true → CtxVA A P0 Γ vars → TyBound Γ vars T →
     TyC O P P' A (.Env [] vars) T
   | .TypeParameter x, _, _, _, _, _ => .tp_none (by simp [env_types, lookup_type])
   | .PropType, _, _, _, _, _ => .prop
@@ -397,7 +402,7 @@ theorem tyC_of_check [EvalAdmits A P0] [EvalAdmits A Pu] [DataFree A] (H : Inter
     refine .refine (tyC_of_check H u Γ vars h.1 hE fun y hy => hB y (by simp [occurs_free_type, hy]))
       fun v hv => ?_
     simp only [env_types, Inox.QEquiv.resolveT_nil] at hv
-    exact holdC_of_leaf H h.2 (ctxV_cons hE x hv) fun y hy => bound_cons fun hyx =>
+    exact holdC_of_leaf H h.2 (ctxV_cons hE x (H.tcva _ _ hv)) fun y hy => bound_cons fun hyx =>
       hB y (by simp [occurs_free_type, hy, hyx])
   | .FunctionType ts t, Γ, vars, h, hE, hB => by
     simp only [tyClassCheck, fnTys, Bool.and_eq_true] at h
@@ -421,7 +426,7 @@ theorem tyC_of_check [EvalAdmits A P0] [EvalAdmits A Pu] [DataFree A] (H : Inter
     refine .pi (.mk (paramsC_of_check H ps Γ vars h1 hE fun y hy =>
         hB y (by simp [occurs_free_type, hy])) (fun vs bs hvs hbs => ?_) ?_ ?_ ?_) ?_ ?_
     · simp only [env_types, Inox.QEquiv.resolveP_nil, erase_params_eq] at hvs
-      exact tyC_of_check H t _ _ h2 (ctxV_bind hE hvs hbs)
+      exact tyC_of_check H t _ _ h2 (ctxV_bind hE (tcvla_of_tcva H.tcva hvs) hbs)
         (tyBound_bind (by simp [Inox.Typing.param_ids_length', Inox.QEquiv.param_types_length]) hbs
           fun y hm hy => hB y (by simp [occurs_free_type, hy, hm]))
     all_goals simp only [env_types, env_vars, Inox.QEquiv.resolveP_nil, Inox.QEquiv.resolveT_nil,
@@ -448,7 +453,7 @@ theorem tyC_of_check [EvalAdmits A P0] [EvalAdmits A Pu] [DataFree A] (H : Inter
     .prim rfl
 theorem tyCs_of_check [EvalAdmits A P0] [EvalAdmits A Pu] [DataFree A] (H : InterpHyps A O P0 Pu P P' GT) :
     ∀ (ts : List Ty) (Γ : List (Id × Ty)) (vars : List Binding),
-    tyClassChecks (pCs P) (pSs P) GT Γ ts = true → CtxVA A P Γ vars →
+    tyClassChecks (pCs P) (pSs P) GT Γ ts = true → CtxVA A P0 Γ vars →
     (∀ x, occurs_free_types x ts = true →
       ((ibVarTy Γ x).isSome = true ↔ ∃ a, lookup_var vars x = .Ok a)) →
     TyCs O P P' A (.Env [] vars) ts
@@ -460,7 +465,7 @@ theorem tyCs_of_check [EvalAdmits A P0] [EvalAdmits A Pu] [DataFree A] (H : Inte
 /-- **Soundness of `paramsClassCheck`.** -/
 theorem paramsC_of_check [EvalAdmits A P0] [EvalAdmits A Pu] [DataFree A] (H : InterpHyps A O P0 Pu P P' GT) :
     ∀ (ps : List Param) (Γ : List (Id × Ty)) (vars : List Binding),
-    paramsClassCheck (pCs P) (pSs P) GT Γ ps = true → CtxVA A P Γ vars → PsBound Γ vars ps →
+    paramsClassCheck (pCs P) (pSs P) GT Γ ps = true → CtxVA A P0 Γ vars → PsBound Γ vars ps →
     ParamsC O P P' A (.Env [] vars) ps
   | [], _, _, _, _, _ => .nil
   | .Param x t :: ps, Γ, vars, h, hE, hB => by
@@ -468,7 +473,7 @@ theorem paramsC_of_check [EvalAdmits A P0] [EvalAdmits A Pu] [DataFree A] (H : I
     refine .cons (tyC_of_check H t Γ vars h.1 hE fun y hy => hB y (by simp [occurs_free_params, hy]))
       fun v hv => ?_
     simp only [env_types, Inox.QEquiv.resolveT_nil] at hv
-    exact paramsC_of_check H ps ((x, t) :: Γ) (.Binding x v :: vars) h.2 (ctxV_cons hE x hv)
+    exact paramsC_of_check H ps ((x, t) :: Γ) (.Binding x v :: vars) h.2 (ctxV_cons hE x (H.tcva _ _ hv))
       fun y hy => bound_cons fun hyx => hB y (by simp [occurs_free_params, hy, hyx])
 end
 
