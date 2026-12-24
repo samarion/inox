@@ -328,14 +328,16 @@ def fnVarQ (R : InputRead) (L : Link) (p : Id × Ty) : Bool :=
     ((L.ψ.lookup p.1).isSome || (fnTyGraph (L.cg R) p.2).isNone)
 
 /-- The function values of the type of the code `g` are of parameters whose values are of type-checked
-closures as Inox types them (`tcvTy`) and of results of `typedTy`, where functions are partial. The
+closures as Inox types them (`tcvTy`, or types whose data types have the typing of their equalities), and of results of `typedTy`, where functions are partial. The
 closures of type-checked lambdas of that type then have results of the type of the result on values
 of the types of the parameters, and Inox admits them, whether or not it gives them their type: next
 to quotients it does only where they are congruent, which the assumption of quotients says of the
 lambdas of the input (`InputRead.QuotientsOk.lams`). -/
 def Link.lcTyped (L : Link) (R : InputRead) (g : Id) : Bool :=
   !R.total && (L.appTy R g).any fun T => match erase T with
-    | .FunctionType ts u => tcvTys R.sorts (tcvSorts R.ctors R.sorts) ts && typedTy R.ctors R.sorts u
+    | .FunctionType ts u => typedTy R.ctors R.sorts u && ts.all fun t =>
+        tcvTy R.sorts (tcvSorts R.ctors R.sorts) t ||
+          hasTyFieldsB R.program && (HasTyOk R.sorts t && eqCovB R.program t)
     | _ => false
 
 mutual
