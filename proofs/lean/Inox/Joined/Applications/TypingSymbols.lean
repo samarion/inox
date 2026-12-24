@@ -184,7 +184,7 @@ theorem linkCheckAt_accepted {R : InputRead} {r : TermSteps} {L : Link}
 /-- The lemmas of the link that the check accepts are lowered to those of the query. -/
 theorem lemsCheck_accepted {R : InputRead} {r : TermSteps} {L : Link}
     (h : linkCheck R r L = true) : lemsCheck R r (L.accepted R r) = true := by
-  unfold linkCheck at h
+  replace h := (Bool.and_eq_true_iff.mp h).2
   unfold Link.accepted
   simp only [Bool.or_eq_true, Bool.and_eq_true, Bool.not_eq_true'] at h
   split

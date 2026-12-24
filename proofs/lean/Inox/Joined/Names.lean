@@ -3413,7 +3413,7 @@ def Link.sig (L : Link) (R : InputRead) : LSig where
   total := R.total
   isPartial := !R.total
   propAsm := R.propAsm
-  holdsP := closedTrue R.funs R.ctors R.sorts
+  holdsP p := L.quots.isNone && closedTrue R.funs R.ctors R.sorts p
   lemmas f := (L.lem.lookup f).bind fun g => (R.sigs.lookup f).map fun (ks, _) => (g, ks)
   eqSorts s := (L.eqList R).contains s
   clSorts s := (L.eqList R).contains s || (L.clList R).contains s

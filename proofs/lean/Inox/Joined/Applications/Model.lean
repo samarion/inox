@@ -476,7 +476,7 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
     source_none hO hC.lemSig hEqS codesT_plain codeTy_clo (fun _ => trivial)
       (fun _ _ => by simp [Link.sig, LSig.lemSig, hnq]) (fun _ _ => by simp [Link.sig, LSig.lemSig, hnq])
       (fun _ _ => by simp [Link.sig, LSig.lemSig, hnq]) (by simp [Link.sig, LSig.lemSig, hnq])
-      (.inr fun _ => Iff.rfl) (fun _ => rfl) fun _ h env => closedTrue_holds h env
+      (.inr fun _ => Iff.rfl) (fun _ => rfl) fun _ h env => closedTrue_holds (Bool.and_eq_true_iff.mp h).2 env
   have hGe : ∀ e ∈ r.equations,
       appGraph cd O R L (codesT O R.program cd) (dataOf r) (sigOf e).name = none := by
     intro e he
@@ -1680,7 +1680,7 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
                   m E' e' = .Ok v' := by
         intro E' B Γ env e e' k fuel v hEo hlc hev
         obtain ⟨hh, v', rv, B', hm⟩ := Inox.Lowered.lowers_eval0_lemSig hO hTW hC hApp hUn hUnT
-          hGF hLamC hInl hMerge hPS hSrcL rfl fuel.toNat
+          hGF hLamC hInl hUnTy hMerge hPS hSrcL fuel.toNat
           ((Inox.Lowered.lowers_sound _ 1000).1 _ _ _ _ hlc) _ env _ hEo fuel
           (Int.self_le_toNat fuel) _ hev
         exact ⟨hh, v', rv, max fuel B', hm⟩
@@ -1712,8 +1712,8 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
           have hLw := (Inox.Lowered.lowers_sound _ 1000).1 _ _ _ _ (npLeaf_pqLeaf hl)
           have hSat : ∀ S : Inox.Lowered.LSig, S.at S.tenv = S := fun S => by cases S; rfl
           rw [← hSat (L.sig R).lemSig] at hLw
-          exact Inox.Lowered.lowers_truth_lemSig hO hTW hC hApp hUn hUnT hGF hLamC hInl hMerge hPS
-            hSrcL (Θ := (L.sig R).tenv) hLw hEo (tyOk_nil _ _) hf)
+          exact Inox.Lowered.lowers_truth_lemSig hO hTW hC hApp hUn hUnT hGF hLamC hInl hUnTy hMerge
+            hPS hSrcL (Θ := []) hLw hEo (tyOk_nil _ _) hf)
         (fun _ _ _ _ _ h => by simp at h) hValL
         (fun γ env env' hI e γb body h => unfoldQ_ok (fun _ _ => rfl) hValL γ env env' hI e γb body
           (lemU_unfoldQ h))
@@ -1750,7 +1750,7 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
                   m E' e' = .Ok v' := by
         intro E' B Γ env e e' k fuel v hEo hlc hev
         obtain ⟨hh, v', rv, B', hm⟩ := Inox.Lowered.lowers_eval0_lemSig hO hTW hC hApp hUn hUnT
-          hGF hLamC hInl hMerge hPS hSrcL rfl fuel.toNat
+          hGF hLamC hInl hUnTy hMerge hPS hSrcL fuel.toNat
           ((Inox.Lowered.lowers_sound _ 1000).1 _ _ _ _ hlc) _ env _ hEo fuel
           (Int.self_le_toNat fuel) _ hev
         exact ⟨hh, v', rv, max fuel B', hm⟩
@@ -1780,12 +1780,13 @@ theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoher
           have hLw := (Inox.Lowered.lowers_sound _ 1000).1 _ _ _ _ (npLeaf_pqLeaf hl)
           have hSat : ∀ S : Inox.Lowered.LSig, S.at S.tenv = S := fun S => by cases S; rfl
           rw [← hSat (L.sig R).lemSig] at hLw
-          exact Inox.Lowered.lowers_truth_lemSig hO hTW hC hApp hUn hUnT hGF hLamC hInl hMerge hPS
-            hSrcL (Θ := (L.sig R).tenv) hLw hEo (tyOk_nil _ _) hf)
+          exact Inox.Lowered.lowers_truth_lemSig hO hTW hC hApp hUn hUnT hGF hLamC hInl hUnTy hMerge
+            hPS hSrcL (Θ := []) hLw hEo (tyOk_nil _ _) hf)
         (fun _ _ _ _ _ h => by simp at h) hValL
         (fun γ env env' hI e γb body h => unfoldQ_ok (fun _ _ => rfl) hValL γ env env' hI e γb body
           (lemU_unfoldQ h))
-      have H := backHyps_lemSig hO hTW hC hApp hUn hUnT hGF hLamC hInl hMerge hPS hpS hSrcL hX
+      have H := backHyps_lemSig hO hTW hC hApp hUn hUnT hGF hLamC hInl hUnTy hMerge hPS hpS hSrcL
+        hX
       exact lemLow_lem_back hO H hok (fun p hp => (hpp p hp).1)
         (fun p hp => by
           obtain ⟨e, he, hen⟩ := (hpp p hp).2

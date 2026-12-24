@@ -44,7 +44,7 @@ variable {G : Graph} {O : Oracle} {Ps Pqs : List FunDef} {cs cs' : List Construc
 /-- `backHyps_of` at `S.lemSig`, from what it needs at `S` but `Source` and `BackExtra`, which it
 needs at `S.lemSig`: the functions, lemmas and refinements of results that `S.lemSig` drops need
 nothing. -/
-theorem backHyps_lemSig {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} {C : Codes}
+theorem backHyps_lemSig {G : Graph} [G.Reads] [G.Unfolds] {O : Oracle} {Ps P : Program} {S : LSig} {C : Codes}
     {Cd : Vals} {CT : DCodes} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
     (hC : Ctors Ps P S)
     (hApp : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w →
@@ -56,9 +56,9 @@ theorem backHyps_lemSig {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} {C 
       unintEval noGraph O Ps fuel f vs = .Ok r →
       ∃ w j B, Cd g w ∧ codesAt CT g C j = some B ∧ B w ∧ fapply noGraph O Ps fuel w vs = .Ok r ∧
         ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j) ∧
-        (∀ t, S.utyp f = some t →
+        (∀ t, S.utyp f [] = some t →
           ∃ gt, G t = some gt ∧ gt [.IntV j] = .Ok (.BoolV true)) ∧
-        ∀ t, S.restyp f t = true → ∀ ks k, S.apps g = some (ks, k) →
+        ∀ t, S.restyp f [] t = true → ∀ ks k, S.apps g = some (ks, k) →
           Has S.kinds Cd (.tuple ks) (.TupleV vs) →
           ∀ v', VK S.cmap C k r v' CT →
           ∃ gt, G t = some gt ∧ gt [v'] = .Ok (.BoolV true))
@@ -73,13 +73,14 @@ theorem backHyps_lemSig {G : Graph} {O : Oracle} {Ps P : Program} {S : LSig} {C 
     (hLamC : ValuesOk CT S C Cd noGraph G O Ps)
     (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧
       ∀ ts, S.inlT f = some ts → ts = tparams)
+    (hUnG : TypsOkT noGraph G O Ps C Cd S CT)
     (hMerge : MapsOk G O P S)
     (hPS : PartialOk noGraph G O Ps P S C Cd CT) (hpS : partialFns Ps = true)
     (hSrc : Source noGraph G O Ps P S.lemSig C Cd CT) (hX : BackExtra G O Ps P S.lemSig C Cd CT) :
     BackHyps G O Ps P S.lemSig C Cd CT :=
   backHyps_of (S := S.lemSig) hO hTW (fun _ _ _ _ _ h => by cases h) hC.lemSig
     (fun _ _ _ _ _ h => by cases h) hSrc hApp hUn hUnT hGF { hLamC with } hInl
-    (fun _ _ _ _ h => by cases h) hMerge (fun h => absurd rfl h) hPS hpS hX
+    ⟨fun _ _ _ _ _ h => by simp [LSig.uref, LSig.lemSig] at h, hUnG⟩ hMerge (fun h => absurd rfl h) hPS hpS hX
 
 /-- Variables in scope have values. -/
 theorem vars_eval {K : CMap} {T : Id → List Ty → Option (Id × List LK)} {P' : Program} {B : Int}
@@ -118,7 +119,7 @@ assumptions that hold in every environment (`hDi`), the predicates of the input 
 that it links are lowered so (`hpairs`), those of the query answered by no graph (`hG`), and the
 calls that `U` unfolds are at variables in scope, at as many arguments as the parameters of the
 function (`hUb`). -/
-theorem qLow_okBack
+theorem qLow_okBack [G.Reads] [G.Unfolds]
     (H : BackHyps G O (.Program Ps cs ss is eqm ft) (.Program Pqs cs' ss' is' eqm' ft') S C Cd CT)
     (hS0 : S.at [] = S)
     (hleaf : ∀ γ b e e', leaf γ b e e' = true →

@@ -538,6 +538,7 @@ theorem has_noClo_code {T : Id → List Ty → Option (Id × List LK)} {Cd0 Cd :
   | code h => exact fun h' => by rw [hc _ _ h] at h'; cases h'
   | wrap i => exact fun _ => .wrap i
   | bool b => exact fun _ => .bool b
+  | truth p env => exact fun _ => .truth p env
   | mset _ hA hn hc' ih =>
     intro h
     simp only [contains_function] at h

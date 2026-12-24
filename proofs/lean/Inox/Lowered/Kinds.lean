@@ -1031,6 +1031,7 @@ theorem has_upTo {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals} {Q 
   | rm m => exact .rm m
   | str h => exact .str h
   | tupd _ ih => exact .tupd ih
+  | truth p env => exact .truth p env
 
 /-- The kinds of primitive values, that `VK` takes as `VR`, whose values are lowered to
 themselves: the integers, the Booleans, the reals, the bit-vectors and the strings. -/
@@ -1546,7 +1547,8 @@ def LSig.invB (S : LSig) : LSig :=
     lams := fun _ => none, valKinds := fun _ => [], typs := fun _ => false,
     merges := fun _ _ => false, consts := fun _ => false, fps := fun _ => none,
     inl := fun _ => none, inlT := fun _ => none, abs := [], mergeOf := fun _ _ => none,
-    constOf := fun _ _ => none, fpOf := fun _ => none }
+    constOf := fun _ _ => none, fpOf := fun _ => none, lemmas := fun _ => none,
+    holdsP := fun _ => false }
 
 instance {S : LSig} {Gs : Graph} [h : S.Applies Gs] : S.invB.Applies Gs := ⟨h.clo, h.beta⟩
 

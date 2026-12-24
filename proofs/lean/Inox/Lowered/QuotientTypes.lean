@@ -315,6 +315,7 @@ theorem has_typed {Cd0 : Vals} (hc : ∀ g v, Cd0.code g v → Cd.code g v)
   | code h => exact fun _ => .code (hc _ _ h)
   | wrap i => exact fun _ => .wrap i
   | bool b => exact fun _ => .bool b
+  | truth p env => exact fun _ => .truth p env
   | mset h hA hn hc' ih =>
     rintro (⟨A, hv⟩ | ⟨_, h, -⟩)
     swap

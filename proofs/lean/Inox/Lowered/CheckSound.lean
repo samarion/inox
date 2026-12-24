@@ -669,6 +669,8 @@ theorem bvIntArm_sound {S : LSig} {rec : (Id → Option (Expr × LK)) → Expr �
       rw [signedIntOf_spec hw]
       exact .weaken (.bv2intSigned (ih _ _ _ _ ha)) hs
     · cases ha
+  · cases h
+
 theorem lemmaArm_sound {S : LSig} {chk : (Id → Option (Expr × LK)) → Expr → Expr → LK → Bool}
     {Γ : Id → Option (Expr × LK)} {e e' : Expr} {k : LK}
     (hchk : ∀ Γ e e' k, chk Γ e e' k = true → Lowers S Γ e e' k)

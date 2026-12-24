@@ -107,7 +107,7 @@ theorem lemU_back {R : InputRead} {L : Link} {cs : List Constructor} {ss : List 
 lemmas are linked (`predPairOk`, `lemmaPairOk`) to functions of the query that no graph answers, a
 call of a lemma of the query that returns gives a call of the lemma of the input that holds, from
 some fuel on. -/
-theorem lemLow_lem_back {G : Graph} {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
+theorem lemLow_lem_back {G : Graph} [G.Reads] [G.Unfolds] {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
     {cs cs' : List Constructor} {ss ss' : List ADTSort} {is is' : List Interpretation}
     {eqm eqm' : FunctionEquality} {ft ft' : FunctionTypes} {Pqs : List FunDef} {C : Codes}
     {Cd : Vals} {CT : DCodes} {Itop : Env → Env → Prop}

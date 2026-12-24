@@ -115,7 +115,7 @@ theorem link_backExtraL [ByResults] (hO : O.Sound) (hRsp : O.Respects)
       (codesT O R.program (linkCd O R.program)) (CodeTy O R L)
       (linkCT O (linkCd O R.program) R L) where
   noSep := by
-    rcases accepted_cases L R r with h | h <;> rw [h] <;> simp [Link.sig, Link.withRefs, hL.noQuots]
+    rcases accepted_cases L R r with h | h <;> rw [h] <;> simp [Link.sig, Link.withRefs, LSig.lemSig, hL.noQuots]
   own := eqHalts_of hO (link_elKinds (L.accepted R r) R) (link_clKinds (L.accepted R r) R)
     (ownHalts_of_noOwn (link_noOwnEq (L.accepted R r) R
       (by rcases accepted_cases L R r with h | h <;> rw [h] <;> exact hL.noQuots))) codeTy_clo
@@ -186,7 +186,7 @@ theorem link_backExtraL [ByResults] (hO : O.Sound) (hRsp : O.Respects)
   lem _ _ _ h := by simp [LSig.lemSig] at h
   holds p h env := by
     simp only [LSig.lemSig] at *
-    rcases accepted_cases L R r with h' | h' <;> rw [h'] at h <;> exact closedTrue_holds h env
+    rcases accepted_cases L R r with h' | h' <;> rw [h'] at h <;> exact closedTrue_holds (Bool.and_eq_true_iff.mp h).2 env
   assumeQ := hAsQL
 
 

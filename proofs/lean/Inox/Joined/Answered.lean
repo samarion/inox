@@ -236,9 +236,10 @@ omit [G.Unfolds] [S.Applies Gs] in
 /-- What the link needs of the graphs holds of the one that answers `A`. -/
 theorem InputOn.answered [ByResults] {cd : Ty → Value → Int} (h : InputOn Gs G O Ps P S C Cd CT cd)
     (hA : ∀ g, A g = true → G g = none)
-    (hc : S.invSep = true → InvSound Gs (ansGraph Gs G O Ps P S C Cd CT A) O Ps P S C Cd CT) :
+    (hc : S.invSep = true → InvSound Gs (ansGraph Gs G O Ps P S C Cd CT A) O Ps P S C Cd CT)
+    (hl : ∀ f, S.lemmas f = none) :
     InputOn Gs (ansGraph Gs G O Ps P S C Cd CT A) O Ps P S C Cd CT cd :=
-  { h with src := source_ansGraph hA h.src hc }
+  { h with src := source_ansGraph hA h.src hl hc }
 
 omit [G.Unfolds] [S.Applies Gs] in
 /-- The graph answers the functions of `A` by values of their types, the same SMT values for arguments

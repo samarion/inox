@@ -89,6 +89,8 @@ theorem source_invB (hO : O.Sound) (hC : Ctors Ps P S)
   ans f o g ks k hs h h' := by
     have := hIF f o _ h
     rw [this] at h'; cases h'
+  lem _ _ _ h := by simp [LSig.invB] at h
+  holds _ h := by simp [LSig.invB] at h
   keeps := keepsEq_reps (K := S.cmap) hO hC.ctorInj ⟨hC.kindsFn, fun _ _ _ _ _ h => by simp [LSig.invB] at h⟩
     ⟨hC.kindsFn, fun _ h => by simp [LSig.invB] at h, fun _ _ _ _ _ h => by simp [LSig.invB] at h⟩ hC.noEq
     (repsOk_upTo hR hq) (fun _ hs _ _ => by simp [LSig.invB] at hs) hcoll
