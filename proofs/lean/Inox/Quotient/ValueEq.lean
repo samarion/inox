@@ -3,7 +3,7 @@ module
 
 public import Inox.Quotient.MapCount
 public import Inox.KeysInf
-public import Inox.KeyCount
+public import Inox.KeyCountDepth
 public import Inox.CountBridge
 import all Inox.Semantics
 
@@ -206,8 +206,7 @@ theorem countIs_of_keysOk {P : Program} {k : Shape} {kt : Ty}
     intro c hc _ _ _ _ _ _ _
     have hfk := finShape_finKey hf
     rw [hu]
-    refine bounded_count_all ?_ (fun _ => KeyCount.count_upto_finKey hfk hc)
-    cases u <;> simp only [KeyCount.finKey, Bool.false_eq_true] at hfk <;> simp [keyDepth]
+    exact KeyCount.bounded_count_finKey hfk hc
 
 section
 variable (O : Oracle) (P : Program) (F : Id → List Ty → Option (List Shape))
