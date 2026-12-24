@@ -1151,7 +1151,7 @@ theorem enc_encodes_lt (hF : Fit N S Te K cs ss gt sub) : ∀ n (e : Expr),
         obtain ⟨hps, rfl⟩ := h
         have ed := ihc d hd
         have hg' := hg
-        simp only [anyE, gapE, Bool.or_eq_false_iff, Bool.false_or, nbq, Bool.not_eq_false'] at hg'
+        simp only [anyE, gapE, Bool.or_eq_false_iff, nbq, Bool.not_eq_false'] at hg'
         have hsn : sizeOf es < n := by simp at hs; omega
         have elk : ∀ e ∈ pkeys es, Encodes N S Te true Γ e (enc N K (.Program fs cs ss is' eqv ft) gt sub ctx e)
             (kindOf K (erase (subst_type sub kt))) false := by

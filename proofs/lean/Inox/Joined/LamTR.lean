@@ -10,6 +10,7 @@ public import Inox.Canon
 public import Inox.QEquiv
 public import Inox.Joined.ValueParts
 public import Inox.Countless
+public import Inox.Joined.KeyCheck
 import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
@@ -942,7 +943,7 @@ def CmpStep (cs : List Constructor) (ss : List ADTSort) (S : Ty → Prop) : Ty �
   | .BVType _ _ | .FPType _ _ | .RoundingModeType | .TypeParameter _ | .FunctionType _ _ => True
   | .TupleType Ts => ∀ T ∈ Ts, S T
   | .SetType T => S T
-  | .MapType K W => foTy ss (foSorts cs ss) K = true ∧ S W
+  | .MapType K W => foTy ss (foSorts cs ss) K = true ∧ foKeys cs ss (.MapType K .UnitType) = true ∧ S W
   | .ADTType s tps => sortEq ss s = false ∧
     ∀ c Fs, ctorTys cs ss s tps c = some Fs → ∀ F ∈ erase_all Fs, S F
   | .RefinementType _ T _ => S T
@@ -950,7 +951,9 @@ def CmpStep (cs : List Constructor) (ss : List ADTSort) (S : Ty → Prop) : Ty �
 
 /-- Types whose values without closures the semantics always compares with any value of the type,
 by their normal forms: built of scalars and function types by tuples, sets, maps of first-order
-keys and sorts without equalities of their own. The greatest such set of types. -/
+keys and sorts without equalities of their own. The keys of maps are of types that the program
+counts as infinite (`foKeys`), since the semantics compares the maps of finite types of keys key by
+key. The greatest such set of types. -/
 def CmpTy (cs : List Constructor) (ss : List ADTSort) (T : Ty) : Prop :=
   ∃ S : Ty → Prop, S T ∧ ∀ U, S U → CmpStep cs ss S U
 
@@ -1393,15 +1396,20 @@ inductive TRi (P : Program) :
   | refine {Ws : Oracle → Prop} {l : Leaf} {x : Id} {T : Ty} {p : Expr} {a b : Value} (h : TRi P Ws l T a b) :
       TRi P Ws l (.RefinementType x T p) a b
   /-- values of a first-order type with the same normal form up to order: sets and maps that list
-  their elements in another order -/
+  their elements in another order. The keys of its maps are of types that the program counts as
+  infinite (`foKeys`): the semantics compares maps of finite types of keys key by key, whatever
+  their normal forms -/
   | perm {Ws : Oracle → Prop} {l : Leaf} {T : Ty} {a b : Value} (hT : foTy (pSs P) (foSorts (pCs P) (pSs P)) T = true)
+      (hKc : foKeys (pCs P) (pSs P) T = true)
       (ha : valTy (pCs P) (pSs P) T a = true) (hb : valTy (pCs P) (pSs P) T b = true)
       (h : canonD a = canonD b) : TRi P Ws l T a b
   /-- maps of first-order keys whose entries of each class of keys are related, given their
   defaults: maps that list the entries of different classes in another order, or leave out entries
-  of the value of the default -/
+  of the value of the default. The keys are of a type that the program counts as infinite
+  (`foKeys`), where leaving out an entry doesn't change which maps cover their type of keys -/
   | mapS {Ws : Oracle → Prop} {l : Leaf} {K V k t k' t' : Ty} {xs ys : List MapEntry} {d d' : Value}
       (hK : foTy (pSs P) (foSorts (pCs P) (pSs P)) K = true)
+      (hKc : foKeys (pCs P) (pSs P) (.MapType K .UnitType) = true)
       (h : ∀ κ, TRCi P Ws l K V d d' (clsE κ xs) (clsE κ ys)) (hd : TRi P Ws l V d d')
       (hok : MapsOk K V k t k' t' xs ys) :
       TRi P Ws l (.MapType K V) (.MapV k t xs d) (.MapV k' t' ys d')
@@ -1652,8 +1660,8 @@ theorem trq_symm_of : ∀ {Ws : Oracle → Prop} {l : Leaf} {T : Ty} {a b : Valu
   | _, _, _, _, _, .bag (hsd := _) h, hl => .bag (trbq_symm h hl)
   | _, _, _, _, _, .map h hd hok, hl => .map (trmq_symm h hl) (trq_symm_of hd hl) hok.symm
   | _, _, _, _, _, .refine h, hl => .refine (trq_symm_of h hl)
-  | _, _, _, _, _, .perm hT ha hb h, _ => .perm hT hb ha h.symm
-  | _, _, _, _, _, .mapS hK h hd hok, hl => .mapS hK (fun κ => trcq_symm (h κ) hl) (trq_symm_of hd hl) hok.symm
+  | _, _, _, _, _, .perm hT hKc ha hb h, _ => .perm hT hKc hb ha h.symm
+  | _, _, _, _, _, .mapS hK hKc h hd hok, hl => .mapS hK hKc (fun κ => trcq_symm (h κ) hl) (trq_symm_of hd hl) hok.symm
   | _, _, _, _, _, .setS hT hx hy h hm hok, hl => .setS hT hy hx (treq_symm h hl) hm.symm hok.symm
   | Ws, _, _, _, _, .clo (hsd := _) GT hGT σ Γ hb hdom hval hstk hag, hl => by
     have hv := fun x T a a' h1 h2 h3 => trq_symm_of (hval x T a a' h1 h2 h3) hl
@@ -1713,8 +1721,8 @@ theorem trq_mono {Vs Ws : Oracle → Prop} (hs : ∀ W, Vs W → Ws W) : ∀ {l 
   | _, _, _, _, .bag (hsd := _) h => .bag (trbq_mono hs h)
   | _, _, _, _, .map h hd hok => .map (trmq_mono hs h) (trq_mono hs hd) hok
   | _, _, _, _, .refine h => .refine (trq_mono hs h)
-  | _, _, _, _, .perm hT ha hb h => .perm hT ha hb h
-  | _, _, _, _, .mapS hK h hd hok => .mapS hK (fun κ => trcq_mono hs (h κ)) (trq_mono hs hd) hok
+  | _, _, _, _, .perm hT hKc ha hb h => .perm hT hKc ha hb h
+  | _, _, _, _, .mapS hK hKc h hd hok => .mapS hK hKc (fun κ => trcq_mono hs (h κ)) (trq_mono hs hd) hok
   | _, _, _, _, .setS hT hx hy h hm hok => .setS hT hx hy (treq_mono hs h) hm hok
   | _, _, _, _, .clo (hsd := _) GT hGT σ Γ hb hdom hval hstk hag =>
     .clo GT hGT σ Γ hb hdom (fun x T a a' h1 h2 h3 => trq_mono hs (hval x T a a' h1 h2 h3)) hstk hag
@@ -1995,7 +2003,7 @@ theorem tr_trk_aux : ∀ {l : Leaf} {T : Ty} {a b : Value}, TRq Ws P l T a b →
   | _, _, _, _, .tuple h, hl, d => by rw [trk_def]; exact .tuple (trl_trk_aux h hl d)
   | _, _, _, _, .adt hF h heq hta, hl, d => by rw [trk_def]; exact .adt hF (trl_trk_aux h hl d) heq hta
   | _, _, _, _, .fo hlev _ _ _ _ _ _ _ _ hf hg, _, d => by rw [trk_def]; exact .fo (hlev d) hf hg
-  | _, _, _, _, .perm hT ha hb h, _, d => by rw [trk_def]; exact .perm hT ha hb h
+  | _, _, _, _, .perm hT _ ha hb h, _, d => by rw [trk_def]; exact .perm hT ha hb h
   | _, _, _, _, .prop (hsd := _) Γ hfv hdom hval hstk, hl, d => by
     rw [trk_def]
     exact .prop Γ hfv hdom (fun x T a a' h1 h2 h3 => by
@@ -2009,7 +2017,7 @@ theorem tr_trk_aux : ∀ {l : Leaf} {T : Ty} {a b : Value}, TRq Ws P l T a b →
     have := tr_trk_aux h hl d; rw [trk_def] at this; exact .refine this
   | _, _, _, _, .map h hd hok, hl, d => by
     rw [trk_def]; exact .map (trm_trk_aux h hl d) (by have := tr_trk_aux hd hl d; rwa [trk_def] at this) hok
-  | _, _, _, _, .mapS hK h hd hok, hl, d => by
+  | _, _, _, _, .mapS hK _ h hd hok, hl, d => by
     rw [trk_def]
     exact .mapS hK (fun κ => trc_trk_aux (h κ) hl d) (by have := tr_trk_aux hd hl d; rwa [trk_def] at this) hok
   | _, _, _, _, .clo (hsd := _) GT hGT σ Γ hb hdom hval hstk hag, hl, d => by
@@ -2391,7 +2399,7 @@ theorem tr_eq : ∀ {l : Leaf} {T : Ty} {a b : Value}, TRq Ws P l T a b → eqTy
   | _, _, _, _, .prop (hsd := _) .., hT => by simp [eqTy] at hT
   | _, _, _, _, .refine _, hT => by simp [eqTy] at hT
   | _, _, _, _, .comp .., hT | _, _, _, _, .sem .., hT => by simp [eqTy] at hT
-  | _, _, _, _, .perm hF ha hb h, hT => by
+  | _, _, _, _, .perm hF _ ha hb h, hT => by
     exact (eq_of_canonD _ _ _ _ (Nat.lt_succ_self _) hT hF ha hb h).symm
 
 theorem trl_eq : ∀ {l : Leaf} {Ts : List Ty} {xs ys : List Value}, TRLq Ws P l Ts xs ys →
@@ -2442,8 +2450,8 @@ theorem tr_valTy : ∀ {l : Leaf} {T : Ty} {a b : Value}, TRq Ws P l T a b → v
   | _, _, _, _, .comp h _ _ _ => tr_valTy h
   | _, _, _, _, .sem _ ha _ => by obtain ⟨_, _, _, rfl⟩ := ha; simp [valTy]
   | _, _, _, _, .refine h => by simp only [valTy]; exact tr_valTy h
-  | _, _, _, _, .perm _ ha _ _ => ha
-  | _, _, _, _, .mapS _ h hd hok => by
+  | _, _, _, _, .perm _ _ ha _ _ => ha
+  | _, _, _, _, .mapS _ _ h hd hok => by
     simp only [valTy, Bool.and_eq_true, decide_eq_true_eq]
     exact ⟨⟨⟨valMap_cls fun κ => trc_valMap (h κ), tr_valTy hd⟩, hok.1.1⟩, hok.2.1⟩
 
@@ -2495,8 +2503,8 @@ theorem tr_valTy_r : ∀ {l : Leaf} {T : Ty} {a b : Value}, TRq Ws P l T a b →
   | _, _, _, _, .comp _ _ _ hc | _, _, _, _, .sem _ _ hc => by
     obtain ⟨_, _, _, rfl⟩ := hc; simp [valTy]
   | _, _, _, _, .refine h => by simp only [valTy]; exact tr_valTy_r h
-  | _, _, _, _, .perm _ _ hb _ => hb
-  | _, _, _, _, .mapS _ h hd hok => by
+  | _, _, _, _, .perm _ _ _ hb _ => hb
+  | _, _, _, _, .mapS _ _ h hd hok => by
     simp only [valTy, Bool.and_eq_true, decide_eq_true_eq]
     exact ⟨⟨⟨valMap_cls fun κ => trc_valMap_r (h κ), tr_valTy_r hd⟩, hok.1.2⟩, hok.2.2⟩
 
@@ -2643,12 +2651,12 @@ theorem tr_apply_leaf_aux (hl : LeafOk Ws P l) : ∀ {l' : Leaf} {T : Ty} {f g :
       · cases hr
       · cases hr
   | _, _, _, _, .base h, _, _, _, hT, _, _, _, _, _ => by subst hT; simp [baseV] at h
-  | _, _, _, _, .perm hF _ _ _, _, _, _, hT, _, _, _, _, _ => by subst hT; simp [foTy] at hF
+  | _, _, _, _, .perm hF _ _ _ _, _, _, _, hT, _, _, _, _, _ => by subst hT; simp [foTy] at hF
   | _, _, _, _, .tuple _, _, _, _, hT, _, _, _, _, _ | _, _, _, _, .adt _ _ _ _, _, _, _, hT, _, _, _, _, _
   | _, _, _, _, .prop (hsd := _) .., _, _, _, hT, _, _, _, _, _ | _, _, _, _, .set _ _, _, _, _, hT, _, _, _, _, _
   | _, _, _, _, .bag (hsd := _) _, _, _, _, hT, _, _, _, _, _ | _, _, _, _, .map _ _ _, _, _, _, hT, _, _, _, _, _
   | _, _, _, _, .refine _, _, _, _, hT, _, _, _, _, _
-  | _, _, _, _, .mapS _ _ _ _, _, _, _, hT, _, _, _, _, _ => by cases hT
+  | _, _, _, _, .mapS _ _ _ _ _, _, _, _, hT, _, _, _, _, _ => by cases hT
 
 /-- Related function values applied to related arguments. -/
 theorem tr_apply_leaf (hl : LeafOk Ws P l) {Ts : List Ty} {U : Ty} {f g : Value}
