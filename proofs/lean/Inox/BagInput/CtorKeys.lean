@@ -497,6 +497,19 @@ theorem foKinds_mono {A B : Id → Bool} (hAB : ∀ s, A s = true → B s = true
     simp only [foKinds, Bool.and_eq_true] at h ⊢; exact ⟨foKind_mono hAB h.1, foKinds_mono hAB h.2⟩
 end
 
+/-- The sorts `A` have no functions in the fields of their constructors: `Sig.fo` without the elements. -/
+def CtorsFo (S : Sig) (A : Id → Bool) : Prop :=
+  (∀ c s fs, S.ctors c = some (s, fs) → A s = true → foKinds A (fs.map Prod.snd) = true) ∧
+  ∀ c s fs, S.pctors c = some (s, fs) → A s = true → foKinds A (fs.map Prod.snd) = true
+
+theorem Sig.fo.ctorsFo {S : Sig} {A : Id → Bool} (h : S.fo A) : CtorsFo S A :=
+  ⟨fun c s fs hc hs => (h.1 c s fs hc hs).1, fun c s fs hc hs => (h.2 c s fs hc hs).1⟩
+
+/-- `CtorsFo` depends only on the constructors. -/
+theorem CtorsFo.congr {S S' : Sig} {A : Id → Bool} (hct : S'.ctors = S.ctors) (hpct : S'.pctors = S.pctors)
+    (h : CtorsFo S' A) : CtorsFo S A :=
+  ⟨fun c s fs hc => h.1 c s fs (hct ▸ hc), fun c s fs hc => h.2 c s fs (hpct ▸ hc)⟩
+
 /-- The sort of a constructor, if its fields have functions in them, given the sorts `bad` that
 may have some. -/
 def badOf (bad : List Id) : Option (Id × List (Id × Kind)) → List Id
@@ -536,7 +549,7 @@ theorem badOf_fo {A : Id → Bool} {bad : List Id} (hbad : ∀ t ∈ bad, A t = 
         | false => rfl
         | true => rw [hbad t (by simpa using hb)] at ht; cases ht
 
-theorem badSorts_fo {S : CSig} {A : Id → Bool} (hA : S.sig.fo A) :
+theorem badSorts_fo {S : CSig} {A : Id → Bool} (hA : CtorsFo S.sig A) :
     ∀ n, ∀ t ∈ badSorts S n, A t = false
   | 0, _, h => by simp [badSorts] at h
   | n + 1, t, h => by
@@ -544,11 +557,11 @@ theorem badSorts_fo {S : CSig} {A : Id → Bool} (hA : S.sig.fo A) :
     rcases h with h | ⟨⟨c, _, _⟩, _, h⟩
     · exact badSorts_fo hA n t h
     · rcases h with h | h
-      · exact badOf_fo (badSorts_fo hA n) (fun s fs ho hs => (hA.1 c s fs ho hs).1) t h
-      · exact badOf_fo (badSorts_fo hA n) (fun s fs ho hs => (hA.2 c s fs ho hs).1) t h
+      · exact badOf_fo (badSorts_fo hA n) (fun s fs ho hs => hA.1 c s fs ho hs) t h
+      · exact badOf_fo (badSorts_fo hA n) (fun s fs ho hs => hA.2 c s fs ho hs) t h
 
-/-- `foMax S` holds every set of sorts without functions. -/
-theorem foMax_sup {S : CSig} {A : Id → Bool} (hA : S.sig.fo A) {s : Id} (hs : A s = true) :
+/-- `foMax S` holds every set of sorts without functions in the fields of their constructors. -/
+theorem foMax_sup {S : CSig} {A : Id → Bool} (hA : CtorsFo S.sig A) {s : Id} (hs : A s = true) :
     foMax S s = true := by
   cases hb : (badSorts S (S.allCtors.length + 1)).contains s with
   | false => simp only [foMax, hb, Bool.not_false]
@@ -556,12 +569,14 @@ theorem foMax_sup {S : CSig} {A : Id → Bool} (hA : S.sig.fo A) {s : Id} (hs : 
 
 section
 variable {S : CSig} {cs : List Constructor} {ss : List ADTSort} (hc : ctorKeysCheck S cs ss (foMax S) = true)
-  {TF : Nat → Ty} (hTF : ∀ i, erase (TF i) = TF i)
-include hc hTF
+  {TF : Nat → Ty} (hTF : ∀ i, erase (TF i) = TF i) {S' : Sig} (hct : S'.ctors = S.sig.ctors)
+  (hpct : S'.pctors = S.sig.pctors)
+include hc hTF hct hpct
 
-/-- `KeysTyped.ctors`, from the check at the sorts `foMax S`. -/
+/-- `KeysTyped.ctors`, from the check at the sorts `foMax S`, for the constructors whose fields have no
+functions in a signature `S'` with the constructors of `S`. -/
 theorem ctorKeysCheck_ctors_fo : ∀ c s fs, S.sig.ctors c = some (s, fs) →
-    (∃ A, S.sig.fo A ∧ foKinds A (fs.map Prod.snd) = true) →
+    (∃ A, S'.fo A ∧ foKinds A (fs.map Prod.snd) = true) →
     ∀ (ts : List Ty) n tparams inv,
     lookup_sort ss s = .Ok (.Sort n tparams inv none) → S.arity s = some ts.length →
     KTysF S.arity S.sig.paramKind TF (List.replicate ts.length S.sig.paramKind) ts →
@@ -569,11 +584,12 @@ theorem ctorKeysCheck_ctors_fo : ∀ c s fs, S.sig.ctors c = some (s, fs) →
       KTysF S.arity S.sig.paramKind TF (fs.map Prod.snd)
         (erase_all (subst_types (zip_params tparams ts) (param_types fs'))) :=
   fun c s fs hl ⟨_, hA, hf⟩ => ctorKeysCheck_ctors hc hTF c s fs hl
-    (foKinds_mono (fun _ => foMax_sup hA) hf)
+    (foKinds_mono (fun _ => foMax_sup (hA.ctorsFo.congr hct hpct)) hf)
 
-/-- `KeysTyped.pctors`, from the check at the sorts `foMax S`. -/
+/-- `KeysTyped.pctors`, from the check at the sorts `foMax S`, for the constructors whose fields have no
+functions in a signature `S'` with the constructors of `S`. -/
 theorem ctorKeysCheck_pctors_fo : ∀ c s fs, S.sig.pctors c = some (s, fs) →
-    (∃ A, S.sig.fo A ∧ foKinds A (fs.map Prod.snd) = true) →
+    (∃ A, S'.fo A ∧ foKinds A (fs.map Prod.snd) = true) →
     ∀ (ks : List Kind) (ts : List Ty) n tparams inv,
     lookup_sort ss s = .Ok (.Sort n tparams inv none) → S.arity s = some ts.length → foKs ks = true →
     KTysF S.arity S.sig.paramKind TF (ks.take ts.length) ts →
@@ -581,7 +597,7 @@ theorem ctorKeysCheck_pctors_fo : ∀ c s fs, S.sig.pctors c = some (s, fs) →
       KTysF S.arity S.sig.paramKind TF ((substFields ks fs).map Prod.snd)
         (erase_all (subst_types (zip_params tparams ts) (param_types fs'))) :=
   fun c s fs hl ⟨_, hA, hf⟩ => ctorKeysCheck_pctors hc hTF c s fs hl
-    (foKinds_mono (fun _ => foMax_sup hA) hf)
+    (foKinds_mono (fun _ => foMax_sup (hA.ctorsFo.congr hct hpct)) hf)
 end
 
 end Inox.Encoded
