@@ -405,9 +405,16 @@ theorem lamEqCalls_hold {r : TermSteps} {ns X : List SmtTerm} {M : SmtModel} (ht
 /-- A fact that follows from the clauses of the steps and of the base, and from the calls whose
 instances start where they give values not failing (`callNoFailClauses`): such as the fact of the
 rule `Unreachable` that the failure literal of the instance of a call that a start reaches is
-false. -/
+false. The arguments of the call can be constants that the steps define, as the representatives of
+quotient values are: the second test puts their definitions in place. -/
 def callNoFailCheck (r : TermSteps) (_ : TagEnv) (t : Term) : Bool :=
-  entailedBy [] (ctxI r ++ callNoFailClauses r) [] (__eo_to_smt t)
+  entailedBy [] (ctxI r ++ callNoFailClauses r) [] (__eo_to_smt t) ||
+    (match __eo_to_smt t with
+      | .imp _ (.not _) =>
+        let C := callNoFailClauses r
+        !C.isEmpty && entailedBy [] ((ctxI r ++ C).map (Inox.Rules.pathsI r).norm) []
+          ((Inox.Rules.pathsI r).norm (__eo_to_smt t))
+      | _ => false)
 
 /-- A clause of `callNoFail` holds where its start means that its call gives a value. -/
 theorem eval_callNoFail {G : Graph} [G.Reads] {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
@@ -541,8 +548,19 @@ theorem holds_callNoFailCheck : TagSound callNoFailCheck := by
   intro G _ O hO hty R r L bs hTQ _ hS_sig hP hEnv hnd hbase hE hEB halls _ _ _ _ te _ _ _ _ t ht assums hsub M hM
     hsat
   have hC := Inox.Rules.ctx_intended hty hM hnd hsub hsat hbase hE halls
-  refine entailedBy_sound hty (eqs := []) (fun _ h => absurd h List.not_mem_nil) hsat.1 ?_
-    (fun _ h => absurd h List.not_mem_nil) ht
+  simp only [callNoFailCheck, Bool.or_eq_true] at ht
+  refine have key := ?_
+    ht.elim (fun ht => entailedBy_sound hty (eqs := []) (fun _ h => absurd h List.not_mem_nil) hsat.1 key
+      (fun _ h => absurd h List.not_mem_nil) ht) fun ht => by
+    split at ht
+    swap
+    · cases ht
+    rw [Bool.and_eq_true] at ht
+    rw [← Inox.Rules.eval_norm hC hty]
+    refine entailedBy_sound hty (eqs := []) (fun _ h => absurd h List.not_mem_nil) hsat.1 (fun u hu => ?_)
+      (fun _ h => absurd h List.not_mem_nil) ht.2
+    obtain ⟨v, hv, rfl⟩ := List.mem_map.mp hu
+    exact (Inox.Rules.eval_norm hC hty v).trans (key v hv)
   intro u hu
   rcases List.mem_append.mp hu with hu | hu
   · exact eval_ctxI hty hC hsat hsub u hu

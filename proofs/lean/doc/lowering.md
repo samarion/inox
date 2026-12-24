@@ -457,13 +457,21 @@ value of that datatype is one that a value of the sort is lowered to (`quotPairs
 `Joined/QuotClasses.lean`). This fails for a quotient: its datatype also has constructions of its class
 that are no value of the class function, and the query's quantifier says something of these too.
 
+A constraint that negates a quantifier says that its body fails for some values. The input that has these
+values among its variables (`InputRead.negated`, `Joined/NegInput.lean`) has a solution if the input has one
+(`inputSolution_negated`), so that its variables may be quotients, and the certificate is checked for it. The
+types of the variables hold no functions (`fnFreeB`).
+
 The checks take quotients with type parameters, quotients inside datatypes and representations,
 representations that are tuples or sets, function variables, and variables of sets, maps and tuples of
 quotients, and of datatypes with such fields: the constructions of these have no types to check
 (`typedInsts`, `Joined/QuotInsts.lean`), as the typing of a set asks for elements that the program finds
 different. They take the lambdas that the query names by codes, by constants or by functions of the variables that
 they capture, where these are integers, Booleans, reals, strings, unsigned bit-vectors or function values
-(`lamsClosed`, `Joined/QuotLink.lean`), also where Inox doesn't give their closures the type of the lambda since it
+(`lamsClosed`, `Joined/QuotLink.lean`), those lifted to functions also with lets around them that compute
+scalars from the scalars that they capture (`letsPk`), which have the code of the function value of the lambda
+with the lets around it (`letsFn`, `lamAt_code`), and whose bodies the query states with the lets moved in
+(`quotLiftOk`, `bodyReads_lets`), also where Inox doesn't give their closures the type of the lambda since it
 can't tell that they are congruent (`Link.lcTyped`), whose applications the solver assumes to be congruent
 (`InputRead.QuotientsOk.lams`, which `lams_of_checked` derives from the laws of the quotients in
 `Joined/QuotLamsOk.lean`), and reject other lambdas next to quotients. They take the comparison of function
