@@ -4,7 +4,8 @@ module
 public import Inox.FEval
 public import Inox.InputPrint
 public import Inox.InputSums
-public import Inox.Steps.Assoc
+public import Inox.Steps.ArithValues
+public import Inox.Quotient.ExtEqual
 import all Inox.InputPrint
 import all Inox.Input
 public import Inox.Equivalent
@@ -2208,6 +2209,65 @@ theorem tcong_PropIf {i i' a a' b b' : Expr} (h0 : TRef As O P i i') (h1 : TRef 
   · cases hr
 end
 
+/-- Wherever the operands `a` and `b` have values, `value_eq` compares them as their extensional
+equality does (`Quotient.value_eq_ext_equal`: values of a shape, without functions, where no sort
+has an equality of its own). -/
+def ExtAgree (As : Asm) (O : Oracle) (P : Program) (a b : Expr) : Prop :=
+  ∀ fuel env va vb, fevalA As noGraph O P fuel env a = .Ok va →
+    fevalA As noGraph O P fuel env b = .Ok vb → O.value_eq P fuel va vb = .Ok (O.ext_equal P va vb)
+
+/-- Wherever the element `e` and the set `t` have values, membership by `value_eq` is extensional
+membership (`Quotient.set_contains_ext`). -/
+def ExtMemAgree (As : Asm) (O : Oracle) (P : Program) (e t : Expr) : Prop :=
+  ∀ fuel env v b xs, fevalA As noGraph O P fuel env e = .Ok v →
+    fevalA As noGraph O P fuel env t = .Ok (.SetV b xs) →
+      O.set_contains P fuel xs v = .Ok (ext_member O P xs v)
+
+/-- Wherever the sets `a` and `b` have values, inclusion by `value_eq` is extensional inclusion
+(`Quotient.subset_ext`). -/
+def ExtSubAgree (As : Asm) (O : Oracle) (P : Program) (a b : Expr) : Prop :=
+  ∀ fuel env b1 xs b2 ys, fevalA As noGraph O P fuel env a = .Ok (.SetV b1 xs) →
+    fevalA As noGraph O P fuel env b = .Ok (.SetV b2 ys) →
+      O.subset P fuel xs ys = .Ok (ext_subset O P xs ys)
+
+/-- Operands whose values are of one shape, where no sort has an equality of its own, agree. -/
+theorem extAgree_of_shapes {As : Asm} {O : Oracle} {P : Program}
+    {F : Id → List Ty → Option (List Inox.Quotient.Shape)} {Rep : Id → List Ty → Value → Prop}
+    (hO : O.Sound) (hL : Inox.Quotient.Laws O P Rep) (hEq : ∀ c, sort_equality P c = none)
+    {a b : Expr} (hs : ∀ fuel env va vb, fevalA As noGraph O P fuel env a = .Ok va →
+      fevalA As noGraph O P fuel env b = .Ok vb →
+        ∃ T, Inox.Quotient.HasS O P F Rep T va ∧ Inox.Quotient.HasS O P F Rep T vb) :
+    ExtAgree As O P a b := fun fuel env va vb ha hb => by
+  obtain ⟨T, h1, h2⟩ := hs fuel env va vb ha hb
+  exact Inox.Quotient.value_eq_ext_equal hO hL hEq h1 h2 fuel
+
+/-- An element and a set whose elements are of one shape, where no sort has an equality of its
+own, agree. -/
+theorem extMemAgree_of_shapes {As : Asm} {O : Oracle} {P : Program}
+    {F : Id → List Ty → Option (List Inox.Quotient.Shape)} {Rep : Id → List Ty → Value → Prop}
+    (hO : O.Sound) (hL : Inox.Quotient.Laws O P Rep) (hEq : ∀ c, sort_equality P c = none)
+    {e t : Expr} (hs : ∀ fuel env v b xs, fevalA As noGraph O P fuel env e = .Ok v →
+      fevalA As noGraph O P fuel env t = .Ok (.SetV b xs) →
+        ∃ T, Inox.Quotient.HasS O P F Rep T v ∧ ∀ x ∈ xs, Inox.Quotient.HasS O P F Rep T x) :
+    ExtMemAgree As O P e t := fun fuel env v b xs he ht => by
+  obtain ⟨T, hv, hx⟩ := hs fuel env v b xs he ht
+  refine Inox.Quotient.set_contains_ext hO.toSoundRest xs fun x hx' => ?_
+  rw [Inox.Quotient.value_eq_ext_equal hO hL hEq (hx x hx') hv fuel,
+    Inox.Quotient.ext_equal_symm hO hL (hx x hx') hv]
+
+/-- Sets whose elements are of one shape, where no sort has an equality of its own, agree. -/
+theorem extSubAgree_of_shapes {As : Asm} {O : Oracle} {P : Program}
+    {F : Id → List Ty → Option (List Inox.Quotient.Shape)} {Rep : Id → List Ty → Value → Prop}
+    (hO : O.Sound) (hL : Inox.Quotient.Laws O P Rep) (hEq : ∀ c, sort_equality P c = none)
+    {a b : Expr} (hs : ∀ fuel env b1 xs b2 ys, fevalA As noGraph O P fuel env a = .Ok (.SetV b1 xs) →
+      fevalA As noGraph O P fuel env b = .Ok (.SetV b2 ys) →
+        ∃ T, (∀ x ∈ xs, Inox.Quotient.HasS O P F Rep T x) ∧ ∀ y ∈ ys, Inox.Quotient.HasS O P F Rep T y) :
+    ExtSubAgree As O P a b := fun fuel env b1 xs b2 ys ha hb => by
+  obtain ⟨T, hx, hy⟩ := hs fuel env b1 xs b2 ys ha hb
+  refine Inox.Quotient.subset_ext hO.toSoundRest xs fun x hx' y hy' => ?_
+  rw [Inox.Quotient.value_eq_ext_equal hO hL hEq (hy y hy') (hx x hx') fuel,
+    Inox.Quotient.ext_equal_symm hO hL (hy y hy') (hx x hx')]
+
 section
 variable (As : Asm) (O : Oracle) (P : Program)
 open Inox.InputPrint
@@ -2228,8 +2288,13 @@ def TruthOk (N : Names) (c : Inox.Input.Ctx) : Expr → Prop
   | .PropIf i a b => Inox.Input.mkIte (readBack N c i) (readBack N c a) (readBack N c b) =
       .PropIf (readBack N c i) (readBack N c a) (readBack N c b) ∧
       TruthOk N c i ∧ TruthOk N c a ∧ TruthOk N c b
-  -- the reader reads an extensional relation as a Boolean one
-  | .ExtEquals _ _ | .ExtElementOfSet _ _ | .ExtSubsetOf _ _ => False
+  -- the reader reads an extensional equality as a Boolean one, which is the same where
+  -- `value_eq` agrees with it (`ExtAgree`)
+  | .ExtEquals a b => Inox.Input.mkEquals (readBack N c a) (readBack N c b) =
+      .Equals (readBack N c a) (readBack N c b) ∧ EvalOk As O P N c a ∧ EvalOk As O P N c b ∧
+      ExtAgree As O P a b
+  | .ExtElementOfSet e t => EvalOk As O P N c e ∧ EvalOk As O P N c t ∧ ExtMemAgree As O P e t
+  | .ExtSubsetOf a b => EvalOk As O P N c a ∧ EvalOk As O P N c b ∧ ExtSubAgree As O P a b
   | e => EvalOk As O P N c e
 
 def TruthOks (N : Names) (c : Inox.Input.Ctx) : List Expr → Prop
@@ -2291,11 +2356,6 @@ theorem notTruth_readBack (N : Names) (c : Inox.Input.Ctx) (e : Expr) (h : EvalO
     · rfl
   case FiniteSet es t => simp only [readBack]; exact foldl_setAdd_truth _ _ rfl
   case FiniteMap ps d k v => simp only [readBack]; exact foldl_mapUpdated_truth _ _ rfl
-  case FiniteBag ps t =>
-    rcases hq : readBackPairs N c ps with _ | ⟨p, _ | ⟨p2, qs⟩⟩
-    · simp only [readBack, hq]; rfl
-    · simp only [readBack, hq]; rfl
-    · simp only [readBack, hq]; rfl
 
 mutual
 /-- Wherever a proposition holds or fails, its read-back form does the same. -/
@@ -2330,8 +2390,65 @@ theorem tref_readBack (N : Names) (c : Inox.Input.Ctx) :
     simp only [readBack, h.1]
     exact tcong_PropIf (tref_readBack N c i h.2.1) (tref_readBack N c a h.2.2.1)
       (tref_readBack N c b h.2.2.2)
-  | .ExtEquals _ _, h | .ExtElementOfSet _ _, h | .ExtSubsetOf _ _, h => by
+  | .ExtEquals a b, h => by
     simp only [TruthOk] at h
+    obtain ⟨hm, ha, hb, hag⟩ := h
+    simp only [readBack, hm]
+    intro fuel env r hr
+    rw [ftruthA] at hr
+    rcases hva : fevalA As noGraph O P fuel env a with va | _ | _ <;> simp only [hva] at hr <;>
+      try cases hr
+    rcases hvb : fevalA As noGraph O P fuel env b with vb | _ | _ <;> simp only [hvb] at hr <;>
+      try cases hr
+    split at hr
+    · cases hr
+      rw [ftruth_leaf _ rfl]
+      unfold leafTruth
+      rw [fevalA, ref_readBack N c a ha fuel env va hva, ref_readBack N c b hb fuel env vb hvb]
+      simp only [hag fuel env va vb hva hvb]
+    · cases hr
+  | .ExtElementOfSet e t, h => by
+    simp only [TruthOk] at h
+    obtain ⟨he, ht, hag⟩ := h
+    simp only [readBack]
+    intro fuel env r hr
+    rw [ftruthA] at hr
+    rcases hv : fevalA As noGraph O P fuel env e with v | _ | _ <;> simp only [hv] at hr <;>
+      try cases hr
+    rcases hs : fevalA As noGraph O P fuel env t with u | _ | _ <;> simp only [hs] at hr <;>
+      try cases hr
+    cases u <;> simp only at hr <;> try cases hr
+    rename_i b xs
+    split at hr
+    · cases hr
+      rw [ftruth_leaf _ rfl]
+      unfold leafTruth
+      rw [fevalA, ref_readBack N c e he fuel env v hv, feval_setA,
+        ref_readBack N c t ht fuel env _ hs]
+      simp only [set_elems, hag fuel env v b xs hv hs]
+    · cases hr
+  | .ExtSubsetOf a b, h => by
+    simp only [TruthOk] at h
+    obtain ⟨ha, hb, hag⟩ := h
+    simp only [readBack]
+    intro fuel env r hr
+    rw [ftruthA] at hr
+    rcases hva : fevalA As noGraph O P fuel env a with u | _ | _ <;> simp only [hva] at hr <;>
+      try cases hr
+    cases u <;> simp only at hr <;> try cases hr
+    rename_i b1 xs
+    rcases hvb : fevalA As noGraph O P fuel env b with w | _ | _ <;> simp only [hvb] at hr <;>
+      try cases hr
+    cases w <;> simp only at hr <;> try cases hr
+    rename_i b2 ys
+    split at hr
+    · cases hr
+      rw [ftruth_leaf _ rfl]
+      unfold leafTruth
+      rw [fevalA, feval_setA, ref_readBack N c a ha fuel env _ hva, feval_setA,
+        ref_readBack N c b hb fuel env _ hvb]
+      simp only [set_elems, hag fuel env b1 xs b2 ys hva hvb]
+    · cases hr
   | .Assume _ _, h => tref_leaf rfl (notTruth_readBack N c _ h rfl) (ref_readBack N c _ h)
   | .Variable _, h => tref_leaf rfl (notTruth_readBack N c _ h rfl) (ref_readBack N c _ h)
   | .Let _ _ _, h => tref_leaf rfl (notTruth_readBack N c _ h rfl) (ref_readBack N c _ h)

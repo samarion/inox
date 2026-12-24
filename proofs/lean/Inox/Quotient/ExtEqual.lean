@@ -2,6 +2,7 @@
 module
 
 public import Inox.Quotient.ValueEq
+public import Inox.Mono
 import all Inox.Semantics
 import all Inox.Founded
 
@@ -293,6 +294,49 @@ theorem veq_ext_equal {T : Shape} {a b : Value} (ha : HasS O P F Rep T a) (hb : 
     Veq O P a b (O.ext_equal P a b) := by
   rw [ext_equal_eqB hO hL ha hb]
   exact veq_eqB (veq_total hO hL ha hb)
+
+/-- On two values of a shape, extensional equality is symmetric. -/
+theorem ext_equal_symm {T : Shape} {a b : Value} (ha : HasS O P F Rep T a) (hb : HasS O P F Rep T b) :
+    O.ext_equal P b a = O.ext_equal P a b :=
+  Ev.unique (veq_ext_equal hO hL hb ha) (veq_symm hO hL ha hb (veq_ext_equal hO hL ha hb))
+
+/-- Where no sort has an equality of its own, `value_eq` gives the extensional equality of two
+values of a shape at every fuel. -/
+theorem value_eq_ext_equal (hEq : ∀ c, sort_equality P c = none) {T : Shape} {a b : Value}
+    (ha : HasS O P F Rep T a) (hb : HasS O P F Rep T b) (fuel : Int) :
+    O.value_eq P fuel a b = .Ok (O.ext_equal P a b) := by
+  obtain ⟨N, hN⟩ := veq_ext_equal hO hL ha hb
+  rw [value_eq_fuel hO hEq fuel (max N fuel) a b]
+  exact hN _ (Int.le_max_left _ _)
+end
+
+section
+variable {O : Oracle} {P : Program}
+
+/-- Membership in a set by `value_eq` is extensional membership, where `value_eq` compares each
+element with the value as their extensional equality does. -/
+theorem set_contains_ext (hO : O.SoundRest) {fuel : Int} {v : Value} : ∀ (xs : List Value),
+    (∀ x ∈ xs, O.value_eq P fuel x v = .Ok (O.ext_equal P v x)) →
+    O.set_contains P fuel xs v = .Ok (ext_member O P xs v)
+  | [], _ => by rw [hO.set_contains]; rfl
+  | x :: xs, h => by
+    rw [hO.set_contains]
+    simp only [h x List.mem_cons_self, ext_member]
+    by_cases e : O.ext_equal P v x = true
+    · simp [e]
+    · simp [e, set_contains_ext hO xs (fun y hy => h y (List.mem_cons_of_mem _ hy))]
+
+/-- Inclusion of sets by `value_eq` is extensional inclusion, likewise. -/
+theorem subset_ext (hO : O.SoundRest) {fuel : Int} {ys : List Value} : ∀ (xs : List Value),
+    (∀ x ∈ xs, ∀ y ∈ ys, O.value_eq P fuel y x = .Ok (O.ext_equal P x y)) →
+    O.subset P fuel xs ys = .Ok (ext_subset O P xs ys)
+  | [], _ => by rw [hO.subset]; rfl
+  | x :: xs, h => by
+    rw [hO.subset]
+    simp only [set_contains_ext hO ys (fun y hy => h x List.mem_cons_self y hy), ext_subset]
+    by_cases e : ext_member O P ys x = true
+    · simp [e, subset_ext hO xs (fun x' hx' y hy => h x' (List.mem_cons_of_mem _ hx') y hy)]
+    · simp [e]
 end
 
 end Inox.Quotient
