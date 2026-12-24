@@ -265,6 +265,11 @@ environment. -/
 def AsHoldsAll (f : Expr → Expr) (As As' : Asm) (p p' : Expr) : Prop :=
   ∀ env, As.as env p = some true → As'.as (normEnv f env) p' = some true
 
+/-- Where the source's assumptions give a quantifier a truth, the target's give its translation the
+same truth in the rewritten environment. -/
+def AsFaAll (f : Expr → Expr) (As As' : Asm) (ps : List Param) (b b' : Expr) : Prop :=
+  ∀ env r, As env ps b = some r → As' (normEnv f env) ps b' = some r
+
 theorem tcong_PropAssume {p p' a a' : Expr} (hp : AsHoldsAll f As As' p p')
     (h : Tr f Good As As' O P a a') :
     Tr f Good As As' O P (.PropAssume p a) (.PropAssume p' a') :=
@@ -683,8 +688,9 @@ def EvalOk3 (N : Inox.InputPrint.Names) (c : Inox.Input.Ctx) : Expr → Prop
   | .Application f as => EvalOk3 N c f ∧ EvalOks3 N c as
   -- the body of a lambda, which its value holds, has bags of one pair of the context's type
   | .Lambda _ b => EvalOk3 N c b ∧ BagTysOk c b
-  -- the body of a forall, which its value holds, has bags of one pair of the context's type
-  | .Forall _ b => BagTysOk c b
+  -- a quantifier in value position, which a value holds: its body has bags of one pair of the
+  -- context's type, and its truth is the same on the read-back side
+  | .Forall ps b => BagTysOk c b ∧ AsFaAll (readBack N c) As As' ps b (readBack N c b)
   | .UninterpretedCall _ _ as => EvalOks3 N c as
   | .Error => True
   | .FunctionInvocation _ _ as => EvalOks3 N c as
@@ -796,18 +802,28 @@ def EvalOk3 (N : Inox.InputPrint.Names) (c : Inox.Input.Ctx) : Expr → Prop
   | .MapApply map key => EvalOk3 N c map ∧ EvalOk3 N c key
   | .MapUpdated map key value => EvalOk3 N c map ∧ EvalOk3 N c key ∧ EvalOk3 N c value
   | .MapMerge mask map1 map2 => EvalOk3 N c mask ∧ EvalOk3 N c map1 ∧ EvalOk3 N c map2
-  -- a proposition, which its value holds, reads back as itself
-  | .PropAnd es => PropForm (readBack N c (.PropAnd es)) ∧ BagTysOk c (.PropAnd es)
-  -- a proposition, which its value holds, reads back as itself
-  | .PropOr es => PropForm (readBack N c (.PropOr es)) ∧ BagTysOk c (.PropOr es)
-  -- a proposition, which its value holds, reads back as itself
-  | .PropImplies a b => PropForm (readBack N c (.PropImplies a b)) ∧ BagTysOk c (.PropImplies a b)
-  -- a proposition, which its value holds, reads back as itself
-  | .PropNot a => PropForm (readBack N c (.PropNot a)) ∧ BagTysOk c (.PropNot a)
-  -- a proposition, which its value holds, reads back as itself
-  | .PropEquals a b => PropForm (readBack N c (.PropEquals a b)) ∧ BagTysOk c (.PropEquals a b)
-  -- a proposition, which its value holds, reads back as itself
-  | .PropIf i a b => PropForm (readBack N c (.PropIf i a b)) ∧ BagTysOk c (.PropIf i a b)
+  -- a proposition in value position: read back as a proposition, with the conditions of its
+  -- truth, since a value holds it
+  | .PropAnd es => BagTysOk c (.PropAnd es) ∧ Inox.Input.mkAnd (readBacks N c es) = .PropAnd (readBacks N c es) ∧ TruthOks3 N c es
+  -- a proposition in value position: read back as a proposition, with the conditions of its
+  -- truth, since a value holds it
+  | .PropOr es => BagTysOk c (.PropOr es) ∧ Inox.Input.mkOr (readBacks N c es) = .PropOr (readBacks N c es) ∧ TruthOks3 N c es
+  -- a proposition in value position: read back as a proposition, with the conditions of its
+  -- truth, since a value holds it
+  | .PropImplies a b => BagTysOk c (.PropImplies a b) ∧ Inox.Input.mkImplies (readBack N c a) (readBack N c b) =
+      .PropImplies (readBack N c a) (readBack N c b) ∧ TruthOk3 N c a ∧ TruthOk3 N c b
+  -- a proposition in value position: read back as a proposition, with the conditions of its
+  -- truth, since a value holds it
+  | .PropNot a => BagTysOk c (.PropNot a) ∧ Inox.Input.mkNot (readBack N c a) = .PropNot (readBack N c a) ∧ TruthOk3 N c a
+  -- a proposition in value position: read back as a proposition, with the conditions of its
+  -- truth, since a value holds it
+  | .PropEquals a b => BagTysOk c (.PropEquals a b) ∧ Inox.Input.mkEquals (readBack N c a) (readBack N c b) =
+      .PropEquals (readBack N c a) (readBack N c b) ∧ TruthOk3 N c a ∧ TruthOk3 N c b
+  -- a proposition in value position: read back as a proposition, with the conditions of its
+  -- truth, since a value holds it
+  | .PropIf i a b => BagTysOk c (.PropIf i a b) ∧ Inox.Input.mkIte (readBack N c i) (readBack N c a) (readBack N c b) =
+      .PropIf (readBack N c i) (readBack N c a) (readBack N c b) ∧
+      TruthOk3 N c i ∧ TruthOk3 N c a ∧ TruthOk3 N c b
   -- the reader reads the condition as a proposition, which is the one that it is
   | .PropAssume p b => Inox.Input.mkAssume (readBack N c p) (readBack N c b) =
       .PropAssume (readBack N c p) (readBack N c b) ∧ AsHoldsAll (readBack N c) As As' p (readBack N c p) ∧
@@ -819,6 +835,153 @@ def EvalOk3 (N : Inox.InputPrint.Names) (c : Inox.Input.Ctx) : Expr → Prop
   -- the reader reads an extensional relation as a Boolean one
   | .ExtSubsetOf _ _ => False
 
+/-- The conditions under which the read-back form of a proposition is simulated by it, as a
+proposition; those of `EvalOk3` where it isn't a proposition of its own. -/
+def TruthOk3 (N : Inox.InputPrint.Names) (c : Inox.Input.Ctx) : Expr → Prop
+  -- the reader reads the condition as a Boolean, not as a proposition
+  | .Assume p b => Inox.Input.mkAssume (readBack N c p) (readBack N c b) =
+      .Assume (readBack N c p) (readBack N c b) ∧ EvalOk3 N c p ∧ EvalOk3 N c b
+  | .Variable _ => True
+  | .Let _ value body => EvalOk3 N c value ∧ EvalOk3 N c body
+  | .Application f as => EvalOk3 N c f ∧ EvalOks3 N c as
+  -- the body of a lambda, which its value holds, has bags of one pair of the context's type
+  | .Lambda _ b => EvalOk3 N c b ∧ BagTysOk c b
+  -- the truth of a quantifier, which the assumptions give, is the same on the read-back side
+  | .Forall ps b => AsFaAll (readBack N c) As As' ps b (readBack N c b)
+  | .UninterpretedCall _ _ as => EvalOks3 N c as
+  | .Error => True
+  | .FunctionInvocation _ _ as => EvalOks3 N c as
+  -- the reader reads the condition as a Boolean, not as a proposition
+  | .IfExpr i a b => Inox.Input.mkIte (readBack N c i) (readBack N c a) (readBack N c b) =
+      .IfExpr (readBack N c i) (readBack N c a) (readBack N c b) ∧
+      EvalOk3 N c i ∧ EvalOk3 N c a ∧ EvalOk3 N c b
+  | .CharLiteral _ => True
+  | .BVLiteral _ _ _ => True
+  | .IntegerLiteral _ => True
+  | .FractionLiteral _ _ => True
+  | .FPLiteral _ _ _ => True
+  | .BooleanLiteral _ => True
+  | .StringLiteral _ => True
+  | .UnitLiteral => True
+  | .RoundNearestTiesToEven => True
+  | .RoundNearestTiesToAway => True
+  | .RoundTowardPositive => True
+  | .RoundTowardNegative => True
+  | .RoundTowardZero => True
+  | .ADT _ _ as => EvalOks3 N c as
+  | .IsConstructor expr _ => EvalOk3 N c expr
+  | .ADTSelector adt _ => EvalOk3 N c adt
+  -- the reader reads the operands as Booleans or other values, not as propositions
+  | .Equals a b => Inox.Input.mkEquals (readBack N c a) (readBack N c b) =
+      .Equals (readBack N c a) (readBack N c b) ∧ EvalOk3 N c a ∧ EvalOk3 N c b
+  | .And es => Inox.Input.mkAnd (readBacks N c es) = .And (readBacks N c es) ∧ EvalOks3 N c es
+  | .Or es => Inox.Input.mkOr (readBacks N c es) = .Or (readBacks N c es) ∧ EvalOks3 N c es
+  | .Implies a b => Inox.Input.mkImplies (readBack N c a) (readBack N c b) =
+      .Implies (readBack N c a) (readBack N c b) ∧ EvalOk3 N c a ∧ EvalOk3 N c b
+  | .Not a => Inox.Input.mkNot (readBack N c a) = .Not (readBack N c a) ∧ EvalOk3 N c a
+  | .StringConcat lhs rhs => EvalOk3 N c lhs ∧ EvalOk3 N c rhs
+  | .SubString expr start end_ => EvalOk3 N c expr ∧ EvalOk3 N c start ∧ EvalOk3 N c end_
+  | .StringLength expr => EvalOk3 N c expr
+  | .Plus a b => EvalOk3 N c a ∧ EvalOk3 N c b
+  | .Minus lhs rhs => EvalOk3 N c lhs ∧ EvalOk3 N c rhs
+  | .UMinus expr => EvalOk3 N c expr
+  | .Times a b => EvalOk3 N c a ∧ EvalOk3 N c b
+  | .Division lhs rhs => EvalOk3 N c lhs ∧ EvalOk3 N c rhs
+  -- the remainder of integers, which the reader reads as their modulo, is their modulo
+  | .Remainder a b => EvalOk3 N c a ∧ EvalOk3 N c b ∧
+      (N.ty a = .IntegerType → RemIsMod As' O (normP (readBack N c) P) (readBack N c a) (readBack N c b))
+  -- the modulo of unsigned bit-vectors, which the reader reads as their remainder, is their
+  -- remainder
+  | .Modulo a b => EvalOk3 N c a ∧ EvalOk3 N c b ∧
+      (∀ w, N.ty a = .BVType false w → RemIsMod As' O (normP (readBack N c) P) (readBack N c a) (readBack N c b))
+  | .LessThan lhs rhs => EvalOk3 N c lhs ∧ EvalOk3 N c rhs
+  | .GreaterThan lhs rhs => EvalOk3 N c lhs ∧ EvalOk3 N c rhs
+  | .LessEquals lhs rhs => EvalOk3 N c lhs ∧ EvalOk3 N c rhs
+  | .GreaterEquals lhs rhs => EvalOk3 N c lhs ∧ EvalOk3 N c rhs
+  | .BVNot expr => EvalOk3 N c expr
+  | .BVAnd lhs rhs => EvalOk3 N c lhs ∧ EvalOk3 N c rhs
+  | .BVOr lhs rhs => EvalOk3 N c lhs ∧ EvalOk3 N c rhs
+  | .BVXor lhs rhs => EvalOk3 N c lhs ∧ EvalOk3 N c rhs
+  | .BVShiftLeft lhs rhs => EvalOk3 N c lhs ∧ EvalOk3 N c rhs
+  | .BVAShiftRight lhs rhs => EvalOk3 N c lhs ∧ EvalOk3 N c rhs
+  | .BVLShiftRight lhs rhs => EvalOk3 N c lhs ∧ EvalOk3 N c rhs
+  | .BVNarrowingCast expr _ => EvalOk3 N c expr
+  | .BVWideningCast expr _ => EvalOk3 N c expr
+  | .BVUnsignedToSigned expr => EvalOk3 N c expr
+  | .BVSignedToUnsigned expr => EvalOk3 N c expr
+  | .BVToInt expr => EvalOk3 N c expr
+  | .IntToBV _ _ a => EvalOk3 N c a
+  | .FPEquals lhs rhs => EvalOk3 N c lhs ∧ EvalOk3 N c rhs
+  | .FPAdd rm lhs rhs => EvalOk3 N c rm ∧ EvalOk3 N c lhs ∧ EvalOk3 N c rhs
+  | .FPSub rm lhs rhs => EvalOk3 N c rm ∧ EvalOk3 N c lhs ∧ EvalOk3 N c rhs
+  | .FPUMinus expr => EvalOk3 N c expr
+  | .FPFMA rm e1 e2 e3 => EvalOk3 N c rm ∧ EvalOk3 N c e1 ∧ EvalOk3 N c e2 ∧ EvalOk3 N c e3
+  | .FPMul rm lhs rhs => EvalOk3 N c rm ∧ EvalOk3 N c lhs ∧ EvalOk3 N c rhs
+  | .FPDiv rm lhs rhs => EvalOk3 N c rm ∧ EvalOk3 N c lhs ∧ EvalOk3 N c rhs
+  | .FPAbs expr => EvalOk3 N c expr
+  | .FPMax lhs rhs => EvalOk3 N c lhs ∧ EvalOk3 N c rhs
+  | .FPMin lhs rhs => EvalOk3 N c lhs ∧ EvalOk3 N c rhs
+  | .FPRound rm expr => EvalOk3 N c rm ∧ EvalOk3 N c expr
+  | .Sqrt rm expr => EvalOk3 N c rm ∧ EvalOk3 N c expr
+  | .FPCast _ _ rm expr => EvalOk3 N c rm ∧ EvalOk3 N c expr
+  | .FPFromBinary _ _ expr => EvalOk3 N c expr
+  | .FPToBV _ _ rm expr => EvalOk3 N c rm ∧ EvalOk3 N c expr
+  | .FPToReal expr => EvalOk3 N c expr
+  | .FPLessThan lhs rhs => EvalOk3 N c lhs ∧ EvalOk3 N c rhs
+  | .FPGreaterThan lhs rhs => EvalOk3 N c lhs ∧ EvalOk3 N c rhs
+  | .FPLessEquals lhs rhs => EvalOk3 N c lhs ∧ EvalOk3 N c rhs
+  | .FPGreaterEquals lhs rhs => EvalOk3 N c lhs ∧ EvalOk3 N c rhs
+  | .FPIsZero expr => EvalOk3 N c expr
+  | .FPIsInfinite expr => EvalOk3 N c expr
+  | .FPIsNaN expr => EvalOk3 N c expr
+  | .FPIsNegative expr => EvalOk3 N c expr
+  | .FPIsPositive expr => EvalOk3 N c expr
+  | .FPIsNormal expr => EvalOk3 N c expr
+  | .FPIsSubnormal expr => EvalOk3 N c expr
+  | .Tuple es => EvalOks3 N c es
+  | .TupleSelect tuple _ => EvalOk3 N c tuple
+  | .FiniteSet es _ => EvalOks3 N c es
+  | .SetAdd set elem => EvalOk3 N c set ∧ EvalOk3 N c elem
+  | .ElementOfSet elem set => EvalOk3 N c elem ∧ EvalOk3 N c set
+  | .SubsetOf lhs rhs => EvalOk3 N c lhs ∧ EvalOk3 N c rhs
+  | .SetIntersection lhs rhs => EvalOk3 N c lhs ∧ EvalOk3 N c rhs
+  | .SetUnion lhs rhs => EvalOk3 N c lhs ∧ EvalOk3 N c rhs
+  | .SetDifference lhs rhs => EvalOk3 N c lhs ∧ EvalOk3 N c rhs
+  -- a bag of one element, which the reader reads of the type of the elements that the context
+  -- gives (`bagElemTy`), is of that type
+  | .FiniteBag ps t => EvalOkPairs3 N c ps ∧ (ps.length = 1 → bagElemTy c = t)
+  | .BagAdd bag elem => EvalOk3 N c bag ∧ EvalOk3 N c elem
+  | .MultiplicityInBag elem bag => EvalOk3 N c elem ∧ EvalOk3 N c bag
+  | .BagIntersection lhs rhs => EvalOk3 N c lhs ∧ EvalOk3 N c rhs
+  | .BagUnion lhs rhs => EvalOk3 N c lhs ∧ EvalOk3 N c rhs
+  | .BagDifference lhs rhs => EvalOk3 N c lhs ∧ EvalOk3 N c rhs
+  | .FiniteMap ps d _ _ => EvalOkPairs3 N c ps ∧ EvalOk3 N c d
+  | .MapApply map key => EvalOk3 N c map ∧ EvalOk3 N c key
+  | .MapUpdated map key value => EvalOk3 N c map ∧ EvalOk3 N c key ∧ EvalOk3 N c value
+  | .MapMerge mask map1 map2 => EvalOk3 N c mask ∧ EvalOk3 N c map1 ∧ EvalOk3 N c map2
+  -- the reader reads a connective of propositions as one of propositions
+  | .PropAnd es => Inox.Input.mkAnd (readBacks N c es) = .PropAnd (readBacks N c es) ∧ TruthOks3 N c es
+  | .PropOr es => Inox.Input.mkOr (readBacks N c es) = .PropOr (readBacks N c es) ∧ TruthOks3 N c es
+  | .PropImplies a b => Inox.Input.mkImplies (readBack N c a) (readBack N c b) =
+      .PropImplies (readBack N c a) (readBack N c b) ∧ TruthOk3 N c a ∧ TruthOk3 N c b
+  | .PropNot a => Inox.Input.mkNot (readBack N c a) = .PropNot (readBack N c a) ∧ TruthOk3 N c a
+  | .PropEquals a b => Inox.Input.mkEquals (readBack N c a) (readBack N c b) =
+      .PropEquals (readBack N c a) (readBack N c b) ∧ TruthOk3 N c a ∧ TruthOk3 N c b
+  | .PropIf i a b => Inox.Input.mkIte (readBack N c i) (readBack N c a) (readBack N c b) =
+      .PropIf (readBack N c i) (readBack N c a) (readBack N c b) ∧
+      TruthOk3 N c i ∧ TruthOk3 N c a ∧ TruthOk3 N c b
+  -- the reader reads the condition as a proposition, which is the one that it is
+  | .PropAssume p b => Inox.Input.mkAssume (readBack N c p) (readBack N c b) =
+      .PropAssume (readBack N c p) (readBack N c b) ∧ AsHoldsAll (readBack N c) As As' p (readBack N c p) ∧
+      EvalOk3 N c b
+  -- the reader reads an extensional equality as a Boolean one, which is the same where
+  -- `value_eq` agrees with it (`ExtAgree`)
+  | .ExtEquals a b => Inox.Input.mkEquals (readBack N c a) (readBack N c b) =
+      .Equals (readBack N c a) (readBack N c b) ∧ EvalOk3 N c a ∧ EvalOk3 N c b ∧
+      ExtAgree As O P a b
+  | .ExtElementOfSet e t => EvalOk3 N c e ∧ EvalOk3 N c t ∧ ExtMemAgree As O P e t
+  | .ExtSubsetOf a b => EvalOk3 N c a ∧ EvalOk3 N c b ∧ ExtSubAgree As O P a b
+
 def EvalOks3 (N : Inox.InputPrint.Names) (c : Inox.Input.Ctx) : List Expr → Prop
   | [] => True
   | e :: es => EvalOk3 N c e ∧ EvalOks3 N c es
@@ -826,6 +989,9 @@ def EvalOks3 (N : Inox.InputPrint.Names) (c : Inox.Input.Ctx) : List Expr → Pr
 def EvalOkPairs3 (N : Inox.InputPrint.Names) (c : Inox.Input.Ctx) : List ExprPair → Prop
   | [] => True
   | .ExprPair a b :: ps => EvalOk3 N c a ∧ EvalOk3 N c b ∧ EvalOkPairs3 N c ps
+def TruthOks3 (N : Inox.InputPrint.Names) (c : Inox.Input.Ctx) : List Expr → Prop
+  | [] => True
+  | e :: es => TruthOk3 N c e ∧ TruthOks3 N c es
 end
 end
 
@@ -865,7 +1031,7 @@ theorem tr_readBack (N : Names) (c : Inox.Input.Ctx) (hN : NormResp (readBack N 
     have h0 := h
     simp only [EvalOk3] at h
     exact tr_of_sim fun _ => scong_propForm trivial (by simp only [readBack, PropForm]) h0
-      (fun x => fv_readBack N c x _ (by simpa only [BagTysOk] using h))
+      (fun x => fv_readBack N c x _ (by simpa only [BagTysOk] using h.1))
   | .UninterpretedCall f tps as, h => by
     simp only [EvalOk3] at h
     simp only [readBack]
@@ -1273,27 +1439,33 @@ theorem tr_readBack (N : Names) (c : Inox.Input.Ctx) (hN : NormResp (readBack N 
   | .PropAnd es, h => by
     have h0 := h
     simp only [EvalOk3] at h
-    exact tr_of_sim fun _ => scong_propForm trivial h.1 h0 (fun x => fv_readBack N c x _ h.2)
+    exact tr_of_sim fun _ => scong_propForm trivial (by simp only [readBack, h.2.1, PropForm]) h0
+      (fun x => fv_readBack N c x _ h.1)
   | .PropOr es, h => by
     have h0 := h
     simp only [EvalOk3] at h
-    exact tr_of_sim fun _ => scong_propForm trivial h.1 h0 (fun x => fv_readBack N c x _ h.2)
+    exact tr_of_sim fun _ => scong_propForm trivial (by simp only [readBack, h.2.1, PropForm]) h0
+      (fun x => fv_readBack N c x _ h.1)
   | .PropImplies a b, h => by
     have h0 := h
     simp only [EvalOk3] at h
-    exact tr_of_sim fun _ => scong_propForm trivial h.1 h0 (fun x => fv_readBack N c x _ h.2)
+    exact tr_of_sim fun _ => scong_propForm trivial (by simp only [readBack, h.2.1, PropForm]) h0
+      (fun x => fv_readBack N c x _ h.1)
   | .PropNot a, h => by
     have h0 := h
     simp only [EvalOk3] at h
-    exact tr_of_sim fun _ => scong_propForm trivial h.1 h0 (fun x => fv_readBack N c x _ h.2)
+    exact tr_of_sim fun _ => scong_propForm trivial (by simp only [readBack, h.2.1, PropForm]) h0
+      (fun x => fv_readBack N c x _ h.1)
   | .PropEquals a b, h => by
     have h0 := h
     simp only [EvalOk3] at h
-    exact tr_of_sim fun _ => scong_propForm trivial h.1 h0 (fun x => fv_readBack N c x _ h.2)
+    exact tr_of_sim fun _ => scong_propForm trivial (by simp only [readBack, h.2.1, PropForm]) h0
+      (fun x => fv_readBack N c x _ h.1)
   | .PropIf i a b, h => by
     have h0 := h
     simp only [EvalOk3] at h
-    exact tr_of_sim fun _ => scong_propForm trivial h.1 h0 (fun x => fv_readBack N c x _ h.2)
+    exact tr_of_sim fun _ => scong_propForm trivial (by simp only [readBack, h.2.1, PropForm]) h0
+      (fun x => fv_readBack N c x _ h.1)
   | .PropAssume p b, h => by
     simp only [EvalOk3] at h
     simp only [readBack, h.1]
