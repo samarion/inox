@@ -234,4 +234,39 @@ theorem encodes_guardWrap {cl u : Bool} {Γ : Id → Option Kind} {ps qs xs : Li
   rw [ovr_not_mem (fun h => hy0x (List.mem_reverse.1 h))]
   simp
 
+theorem encodes_let_inv {cl u : Bool} {Γ : Id → Option Kind} {x : Id} {a a' b b' : Expr} {k : Kind}
+    (h : Encodes N S Te cl Γ (.Let x a b) (.Let x a' b') k u) :
+    ∃ kx, Encodes N S Te cl Γ a a' kx u ∧ Encodes N S Te cl (bindKind Γ x kx) b b' k u := by
+  cases h with
+  | let_ _ ha hb => exact ⟨_, ha, hb⟩
+  | primOp hp => cases hp
+
+/-- An encoding of bindings of variables to others is one of the body. -/
+theorem encodes_letVars_inv {cl u : Bool} {e e' : Expr} {k : Kind} :
+    ∀ {xs zs : List Id} {ks : List Kind} {Γ : Id → Option Kind}, xs.length = zs.length →
+      zs.map Γ = ks.map some → (∀ x ∈ xs, x ∉ zs) →
+      Encodes N S Te cl Γ (letVars xs zs e) (letVars xs zs e') k u →
+      Encodes N S Te cl (ovr xs ks Γ) e e' k u
+  | [], [], _, _, _, _, _, h => by simpa [letVars, ovr] using h
+  | x :: xs, z :: zs, [], _, _, hk, _, _ => by simp at hk
+  | x :: xs, z :: zs, kz :: ks, Γ, hl, hk, hd, h => by
+    simp only [List.map_cons, List.cons.injEq] at hk
+    simp only [List.length_cons, Nat.add_right_cancel_iff] at hl
+    have hd' : ∀ x' ∈ xs, x' ∉ zs := fun x' hx hm =>
+      hd x' (List.mem_cons_of_mem _ hx) (List.mem_cons_of_mem _ hm)
+    have hk' : zs.map (bindKind Γ x kz) = ks.map some := by
+      rw [← hk.2]
+      refine List.map_congr_left fun z' hm => ?_
+      have : z' ≠ x := fun e => hd x List.mem_cons_self (e ▸ List.mem_cons_of_mem _ hm)
+      simp [bindKind, this]
+    obtain ⟨kx, ha, hb⟩ := encodes_let_inv h
+    cases ha with
+    | var _ _ hz =>
+      rw [hk.1] at hz
+      cases hz
+      simp only [ovr]
+      exact encodes_letVars_inv (xs := xs) (zs := zs) hl hk' hd' hb
+    | primOp hp => cases hp
+  | [], _ :: _, _, _, hl, _, _, _ | _ :: _, [], _, _, hl, _, _, _ => by simp at hl
+
 end Inox.Encoded
