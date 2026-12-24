@@ -47,17 +47,16 @@ def HeadEnv (O : Oracle) (R : InputRead) (Γ : List (Id × Ty)) (vs : List Bindi
     appTy R (erase T) = true → TypedV O R.program (erase T) w
 
 /-- The value of the expression `e`, if it has one, is of its type as Inox types it, where the variables are of
-`HeadEnv` and the calls of `V` have values of their types: it is a variable, a call of `V`, without type
-arguments, an application of such an expression, a lambda of `Λ`, or an expression that gives one of these. -/
+`HeadEnv` and the calls of `V` have values of their types: it is a variable, a call of `V`, an application of such an expression, a lambda of `Λ`, or an expression that gives one of these. -/
 def typedHead (R : InputRead) (V : List (Callee × List Ty × List Ty × Ty))
     (GT : List (Callee × List Ty × List Ty × Ty)) (Λ : List (Id × Ty) → List (Id × Ty) → Expr → Bool)
     (σ : List (Id × Ty)) : Nat → List (Id × Ty) → Expr → Bool
   | 0, _, _ => false
   | n + 1, Γ, e =>
     let ty := tcE R.ctors R.sorts GT σ Γ
-    let called := fun g es => match tcL R.ctors R.sorts GT σ Γ es, ty e with
+    let called := fun g tps es => match tcL R.ctors R.sorts GT σ Γ es, ty e with
       | some As, some U => arrowArgs (typedHead R V GT Λ σ n) Γ As es &&
-          V.any fun q => q.1 == g && q.2.1.isEmpty && ebeqs As q.2.2.1 && ebeq q.2.2.2 U
+          V.any fun q => q.1 == g && ebeqs tps q.2.1 && ebeqs As q.2.2.1 && ebeq q.2.2.2 U
       | _, _ => false
     match e with
     | .Variable x => (ibVarTy Γ x).any fun T => appTy R (erase T)
@@ -68,8 +67,8 @@ def typedHead (R : InputRead) (V : List (Callee × List Ty × List Ty × Ty))
     | .IfExpr _ t f => match ty e, ty t, ty f with
       | some U, some T, some T' => ebeq T U && ebeq T' U && typedHead R V GT Λ σ n Γ t && typedHead R V GT Λ σ n Γ f
       | _, _, _ => false
-    | .FunctionInvocation f [] es => called (.DefinedFun f) es
-    | .UninterpretedCall f [] es => called (.UninterpretedFun f) es
+    | .FunctionInvocation f tps es => called (.DefinedFun f) tps es
+    | .UninterpretedCall f tps es => called (.UninterpretedFun f) tps es
     | .Application f es => match ty f, tcL R.ctors R.sorts GT σ Γ es with
       | some (.FunctionType Ts U), some As =>
         appTy R (.FunctionType Ts U) && ebeqs As Ts && sameClosed [] U U && typedHead R V GT Λ σ n Γ f &&
@@ -230,15 +229,15 @@ theorem typedHead_sound {V : List (Callee × List Ty × List Ty × Ty)} (hV : Ca
         eval_list O R.program true m (.Env [] vs) es = .Ok xs → ArrowArgs (TypedV O R.program) As xs :=
       fun hk hx ha hAs hxs => arrows_at (fun a h T v ht hT hv => ih Γ a T vs m v ht hT (hL.kid (hk a h)) hRt hΓ
         (fun x hf => hB x (hx x (occurs_free_exprs_of_mem hf h))) hE hv) ha hAs hxs
-    have called : ∀ {g : Callee} {es : List Expr} {xs : List Value}, valKids e = es →
+    have called : ∀ {g : Callee} {tps : List Ty} {es : List Expr} {xs : List Value}, valKids e = es →
         (∀ x, occurs_free_exprs x es = true → occurs_free x e = true) →
         (match tcL R.ctors R.sorts GT σ Γ es, tcE R.ctors R.sorts GT σ Γ e with
           | some As, some U => arrowArgs (typedHead R V GT Λ σ n) Γ As es &&
-              V.any fun q => q.1 == g && q.2.1.isEmpty && ebeqs As q.2.2.1 && ebeq q.2.2.2 U
+              V.any fun q => q.1 == g && ebeqs tps q.2.1 && ebeqs As q.2.2.1 && ebeq q.2.2.2 U
           | _, _ => false) = true →
-        eval_list O R.program true m (.Env [] vs) es = .Ok xs → calleeCall O R.program m g [] xs = .Ok v →
+        eval_list O R.program true m (.Env [] vs) es = .Ok xs → calleeCall O R.program m g tps xs = .Ok v →
           TypedV O R.program T v := by
-      intro g es xs hk hx h hxs hr
+      intro g tps es xs hk hx h hxs hr
       rw [hT] at h
       split at h
       swap
@@ -247,12 +246,12 @@ theorem typedHead_sound {V : List (Callee × List Ty × List Ty × Ty)} (hV : Ca
       cases hU
       obtain ⟨ha, h⟩ := Bool.and_eq_true_iff.mp h
       obtain ⟨q, hq, h⟩ := List.any_eq_true.mp h
-      simp only [Bool.and_eq_true, beq_iff_eq, List.isEmpty_iff] at h
+      simp only [Bool.and_eq_true, beq_iff_eq] at h
       obtain ⟨⟨⟨hg, hθ⟩, hA⟩, hU⟩ := h
       have := hV q hq xs (ebeqs_sound hA ▸ tcvl_at hO hGT hag hRt hΓ
         (fun a ha x h => hB x (hx x (occurs_free_exprs_of_mem h ha))) (fun a ha => hL.kid (hk ▸ ha)) hAs hxs)
         (ebeqs_sound hA ▸ arrows (fun a ha => hk ▸ ha) hx ha hAs hxs) m v
-        (by rw [hg, hθ]; exact hr)
+        (by rw [hg, ← ebeqs_sound hθ]; exact hr)
       exact ebeq_sound hU ▸ this
     unfold typedHead at h
     simp only at h
@@ -303,24 +302,19 @@ theorem typedHead_sound {V : List (Callee × List Ty × List Ty × Ty)} (hV : Ca
         · exact ih Γ b _ vs m v hb h2 (hL.kid (by simp [valKids])) hRt hΓ
             (fun x hx => hB x (by simp [occurs_free, hx])) hE hv
       all_goals cases hv
-    · next f es =>
+    · next f tps es =>
       rw [eval] at hv
       split at hv
       · next xs hxs =>
-        refine called (g := .DefinedFun f) (by simp [valKids]) (fun x hx => by simp [occurs_free, hx]) h hxs ?_
-        simp only [calleeCall]
-        have hb : ∀ l E, bind_types l [] E = [] := fun l _ => by cases l <;> simp [bind_types]
-        rw [call] at hv ⊢
-        simpa only [hb] using hv
+        exact called (g := .DefinedFun f) (by simp [valKids]) (fun x hx => by simp [occurs_free, hx]) h hxs (by
+          simpa only [calleeCall, env_types] using hv)
       all_goals cases hv
-    · next f es =>
+    · next f tps es =>
       rw [eval_uninterpreted] at hv
       split at hv
       · next xs hxs =>
-        refine called (g := .UninterpretedFun f) (by simp [valKids]) (fun x hx => by simp [occurs_free, hx]) h hxs ?_
-        simp only [calleeCall]
-        unfold callInterp at hv ⊢
-        simpa only [hO.resolve_all, erase_all, List.map_nil] using hv
+        exact called (g := .UninterpretedFun f) (by simp [valKids]) (fun x hx => by simp [occurs_free, hx]) h hxs (by
+          simpa only [calleeCall, env_types] using hv)
       all_goals cases hv
     · next f es =>
       split at h
