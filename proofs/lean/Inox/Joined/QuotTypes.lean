@@ -765,7 +765,7 @@ theorem quot_model_checked (off : ¬ByResults.on) (hful : ByResults.fulls = []) 
       ∀ ts u, erase (L.dTy R g) = .FunctionType ts u → ∃ T', erase T' = .FunctionType ts u ∧
         admitted O R.program T' (lamClo ps b tys vs) = true ∧ FnTyped O R.program ts u (lamClo ps b tys vs) := by
     intro c ps0 b0 g hl ps b hcodes tys vs hcd ts u he
-    obtain ⟨-, -, -, -, hclT, hdisp⟩ := lamsClosed_lam hlc hl
+    obtain ⟨-, -, -, -, -, hclT, hdisp⟩ := lamsClosed_lam hlc hl
     have h8 := t8 _ hdisp
     have h8' := h8
     have hdd : L.deadDisp R g = false := deadDisp_false (.inr ⟨ps, b, _, hcd, hcodes⟩)
@@ -1028,7 +1028,7 @@ theorem quot_model_checked (off : ¬ByResults.on) (hful : ByResults.fulls = []) 
   · -- the closures of the lambdas that the link names by codes, whose captured values are primitive
     -- or function values of the input
     intro c ps0 b0 g hl ps b hcodes tys vs hprim hcd
-    obtain ⟨-, -, -, -, -, hdisp⟩ := lamsClosed_lam hlc hl
+    obtain ⟨-, -, -, -, -, -, hdisp⟩ := lamsClosed_lam hlc hl
     have hc := hLams ps b hcodes tys vs fun y w hy hw => (hprim y w hy hw).imp id
       fun ⟨_, Ts, U, hT, hf⟩ => ⟨erase_all Ts, erase U, hf.2.2 _ _ (by
         simp only [Link.dTy, hT, Option.getD_some]; rfl)⟩
@@ -1062,7 +1062,7 @@ theorem quot_model_checked (off : ¬ByResults.on) (hful : ByResults.fulls = []) 
     exact ⟨hcd, ⟨hA, hHQ, ⟨_, _, _, rfl⟩, _, .refl _, .inr ⟨ts, u, (key ts u he).1⟩⟩, key⟩
   · -- the bodies of these lambdas read the chosen members
     intro c ps b g hl vs hprim ts u he hfn us hus hgd n v hv
-    obtain ⟨-, -, -, hcodes, -⟩ := lamsClosed_lam hlc hl
+    obtain ⟨-, -, -, -, hcodes, -⟩ := lamsClosed_lam hlc hl
     obtain ⟨T, h1, h2, -⟩ := adm c ps b g hl ps b hcodes [] vs hfn.1 ts u he
     exact hReads ps b hcodes [] vs (fun y w hy hw => (hprim y w hy hw).imp id
       fun ⟨_, Ts, U, hT, hf⟩ => ⟨erase_all Ts, erase U, hf.2.2 _ _ (by

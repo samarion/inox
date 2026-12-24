@@ -794,8 +794,24 @@ theorem dec_plain [ByResults] {O : Oracle} {cd : Ty → Value → Int} {L : Link
   rw [← (has_plain hp hH0).2.2.1, ← h1, hc', h2]
   exact (has_plain hp hw0).2.2.1
 
+/-- The kinds of the values of the variables of scalar types that the lambda of the constant `c` captures
+(`valKOf`). -/
+def Link.capKd (L : Link) (R : InputRead) (c x : Id) : Option ValK :=
+  if ((L.la.lookup c).getD []).any (·.1 == x) && (L.capG R c x).isNone && capScalar (L.ltTy c x) then
+    some (valKOf (L.ltTy c x))
+  else none
+
+/-- The lets of `ds` compute primitive values from those of the variables of the kinds `kd`, each of a
+kind (`pkind`) other than `.other`, which the following lets read. -/
+def letsPk : (Id → Option ValK) → List (Id × Expr) → Bool
+  | _, [] => true
+  | kd, (x, e) :: ds => match pkind kd e with
+    | some κ => decide (κ ≠ .other) && letsPk (fun y => if y = x then some κ else kd y) ds
+    | none => false
+
 /-- The lambdas that the link names by codes are variables of the query (`Link.lc`), or functions of
-the query that the certificate lifts them to (`Link.lf`), without lets around them. Those of `Link.lc`
+the query that the certificate lifts them to (`Link.lf`), those of `Link.lc` without lets around them,
+those of `Link.lf` with lets of scalars computed from the scalars that they capture (`letsPk`). Those of `Link.lc`
 capture variables of `capPlain` types and function values of the input only (`Link.capsPlain`), those of
 `Link.lf` variables of `Link.capQ`. Both are lambdas of the input that the query may name by codes
 (`InputRead.codes`), with dispatchers of the variables or that the certificate states, whose function
@@ -806,7 +822,8 @@ def lamsClosed [ByResults] (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
     (coreVars r).any (·.1 == p.1) && R.codes (.Lambda p.2.1 p.2.2.1) &&
     (L.clTyped R p.2.2.2 || L.lcTyped R p.2.2.2) &&
     (L.ψ.map Prod.snd ++ L.wa.map Prod.fst).contains p.2.2.2) &&
-  L.lf.all (fun p => lfCheck R r L p && (L.ld.lookup p.1).isNone && L.capsQ R p.1 &&
+  L.lf.all (fun p => lfCheck R r L p && letsPk (L.capKd R p.1) ((L.ld.lookup p.1).getD []) &&
+    L.capsQ R p.1 &&
     R.codes (.Lambda p.2.1 p.2.2.1) && (L.clTyped R p.2.2.2 || L.lcTyped R p.2.2.2) &&
     (L.ψ.map Prod.snd ++ L.wa.map Prod.fst).contains p.2.2.2) &&
   L.lr.all (fun p => lrCheck R L p && R.codes (.Lambda p.2.1 p.2.2) && (L.lc.lookup p.1).isSome) &&
@@ -817,7 +834,8 @@ theorem lamsClosed_spec [ByResults] {R : InputRead} {r : TermSteps} {L : Link} (
       p.1 ∈ (coreVars r).map Prod.fst ∧ R.codes (.Lambda p.2.1 p.2.2.1) = true ∧
       (L.clTyped R p.2.2.2 = true ∨ L.lcTyped R p.2.2.2 = true) ∧
       p.2.2.2 ∈ L.ψ.map Prod.snd ++ L.wa.map Prod.fst) ∧
-    (∀ p ∈ L.lf, lfCheck R r L p = true ∧ L.ld.lookup p.1 = none ∧ L.capsQ R p.1 = true ∧
+    (∀ p ∈ L.lf, lfCheck R r L p = true ∧ letsPk (L.capKd R p.1) ((L.ld.lookup p.1).getD []) = true ∧
+      L.capsQ R p.1 = true ∧
       R.codes (.Lambda p.2.1 p.2.2.1) = true ∧
       (L.clTyped R p.2.2.2 = true ∨ L.lcTyped R p.2.2.2 = true) ∧
       p.2.2.2 ∈ L.ψ.map Prod.snd ++ L.wa.map Prod.fst) ∧
@@ -830,15 +848,15 @@ theorem lamsClosed_spec [ByResults] {R : InputRead} {r : TermSteps} {L : Link} (
     exact ⟨h1, h2, List.mem_map.mpr ⟨q, hq, beq_iff_eq.mp he⟩, h4, Bool.or_eq_true_iff.mp h5,
       List.contains_iff_mem.mp h6⟩
   · obtain ⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩ := h.1.1.2 p hp
-    exact ⟨h1, Option.isNone_iff_eq_none.mp h2, h3, h4, Bool.or_eq_true_iff.mp h5,
-      List.contains_iff_mem.mp h6⟩
+    exact ⟨h1, h2, h3, h4, Bool.or_eq_true_iff.mp h5, List.contains_iff_mem.mp h6⟩
   · obtain ⟨⟨h1, h2⟩, h3⟩ := h.1.2 p hp
     exact ⟨h1, h2, h3⟩
 
 /-- **What `lamsClosed` says of a lambda that the link names by a code**, of `Link.lc` or of `Link.lf`. -/
 theorem lamsClosed_lam [ByResults] {R : InputRead} {r : TermSteps} {L : Link} (h : lamsClosed R r L = true)
     {c : Id} {ps : List Param} {b : Expr} {g : Id} (hg : (L.lc.lookup c <|> L.lf.lookup c) = some (ps, b, g)) :
-    LamTOk R L c ps b g ∧ L.ld.lookup c = none ∧ L.capsQ R c = true ∧ R.codes (.Lambda ps b) = true ∧
+    LamTOk R L c ps b g ∧ letsPk (L.capKd R c) ((L.ld.lookup c).getD []) = true ∧
+      (L.lc.lookup c ≠ none → L.ld.lookup c = none) ∧ L.capsQ R c = true ∧ R.codes (.Lambda ps b) = true ∧
       (L.clTyped R g = true ∨ L.lcTyped R g = true) ∧ g ∈ L.ψ.map Prod.snd ++ L.wa.map Prod.fst := by
   obtain ⟨hlc, hlf, -, -⟩ := lamsClosed_spec h
   cases hc : L.lc.lookup c with
@@ -847,12 +865,12 @@ theorem lamsClosed_lam [ByResults] {R : InputRead} {r : TermSteps} {L : Link} (h
     cases hg
     obtain ⟨h1, h2, -, h4, h5, h6⟩ := hlc _ (Inox.Lowered.mem_of_lookup hc)
     obtain ⟨-, -, -, -, -, -, -, -, -, -, -, -, -, -, hld, -⟩ := lcCheck_spec h1
-    exact ⟨lamTOk_of_lc h1, hld, capsQ_of_capsPlain h2, h4, h5, h6⟩
+    exact ⟨lamTOk_of_lc h1, by rw [hld]; rfl, fun _ => hld, capsQ_of_capsPlain h2, h4, h5, h6⟩
   | none =>
     rw [hc] at hg
     replace hg : L.lf.lookup c = some (ps, b, g) := hg
     obtain ⟨h1, h2, h3, h4, h5, h6⟩ := hlf _ (Inox.Lowered.mem_of_lookup hg)
-    exact ⟨lamTOk_of_lf h1, h2, h3, h4, h5, h6⟩
+    exact ⟨lamTOk_of_lf h1, h2, fun h => absurd rfl h, h3, h4, h5, h6⟩
 
 /-- `linkCheckWith` for a link that lowers no function value but variables, of an input whose variables
 are scalars, datatypes, sets, maps and functions, and which the query reads by no witness. The values are

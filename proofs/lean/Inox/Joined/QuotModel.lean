@@ -674,6 +674,77 @@ def CapturesOk (E : Bool → Id → Bool) (O : Oracle) (R : InputRead) (L : Link
   ∀ y w, occurs_free y (.Lambda ps b) = true → lookup_var vs y = .Ok w →
     primTup w = true ∨ ∃ g' Ts U, L.appTy R g' = some (.FunctionType Ts U) ∧ FnVal E O R L F g' w
 
+omit [FunTyping] [ByResults] in
+theorem lookup_append_ok : ∀ {bs : List Binding} {x : Id} {w : Value}, lookup_var bs x = .Ok w →
+    ∀ X, lookup_var (bs ++ X) x = .Ok w
+  | [], _, _, h, _ => by simp [lookup_var] at h
+  | .Binding y v :: bs, x, w, h, X => by
+    by_cases hx : x = y
+    · subst hx
+      simpa [lookup_var] using h
+    · simp only [lookup_var, hx, dite_false, List.cons_append] at h ⊢
+      exact lookup_append_ok h X
+
+omit [FunTyping] [ByResults] in
+/-- **The body of a lambda with the lets of `ds` moved into it reads what the body reads in the environment
+of the lets** (`letsPk_run`): where the body has a value in the environment `ls ++ vs` of the values `ls` of
+the lets in front of `vs`, the lets around it have it in `vs`. -/
+theorem bodyReads_lets {Gs : Graph} {O : Oracle} {P : Program} {U : Ty} {ps : List Param} {b : Expr}
+    {ds : List (Id × Expr)} {vs ls : List Binding} {us : List Value} {v : Value}
+    (hin : letsIn ps ds = true)
+    (hls : ∀ z w, Binding.Binding z w ∈ ls → z ∈ ds.map Prod.fst)
+    (h5 : ∀ (bs : List Binding), (∀ z v, Binding.Binding z v ∈ bs → z ∈ param_ids ps) →
+      ∀ m w, feval Gs O P m (.Env [] (ls ++ (bs ++ vs))) b = .Ok w →
+        feval Gs O P m (.Env [] (bs ++ vs)) (letsE ds b) = .Ok w)
+    (h : BodyReads Gs O P U ps b (capture (.Env [] (ls ++ vs)) (.Lambda ps b)) us v) :
+    BodyReads Gs O P U ps (letsE ds b) (capture (.Env [] vs) (.Lambda ps (letsE ds b))) us v := by
+  intro bs tys vsC hb hc
+  simp only [capture, Env.Env.injEq] at hc
+  obtain ⟨rfl, rfl⟩ := hc
+  obtain ⟨m, w, hw, hv⟩ := h bs [] _ hb rfl
+  have hbn : ∀ z v, Binding.Binding z v ∈ bs → z ∈ param_ids ps := fun _ _ hz => bind_all_names hb hz
+  -- the names of the lets are not parameters
+  have hnp : ∀ z, z ∈ ds.map Prod.fst → z ∉ param_ids ps := by
+    intro z hz hzp
+    obtain ⟨d, hd, rfl⟩ := List.mem_map.mp hz
+    simp only [letsIn, List.all_eq_true, Bool.and_eq_true, Bool.not_eq_true'] at hin
+    have h1 := (hin d hd).1
+    rw [mem_id_iff.mpr hzp] at h1
+    cases h1
+  have hpar : ∀ z, z ∈ param_ids ps → ∀ X Y, lookup_var (bs ++ X) z = lookup_var (bs ++ Y) z := by
+    intro z hz X Y
+    obtain ⟨u, hu⟩ := bind_all_mem hb hz
+    rw [lookup_append_ok hu X, lookup_append_ok hu Y]
+  refine ⟨m, w, ?_, hv⟩
+  rw [Inox.FLocal.append_env_eq] at hw ⊢
+  have hw' : feval Gs O P m (.Env [] (ls ++ (bs ++ vs))) b = .Ok w := by
+    rw [← hw]
+    refine Inox.FLocal.feval_local (fun z hz => ?_) _
+    by_cases hzp : z ∈ param_ids ps
+    · rw [lookup_append_not_mem (bs := ls) fun u hu => hnp z (hls z u hu) hzp]
+      exact hpar z hzp _ _
+    · have hfz : occurs_free z (.Lambda ps b) = true := by
+        simp only [occurs_free, Bool.or_eq_true, Bool.and_eq_true, Bool.not_eq_true']
+        exact .inr ⟨by
+          cases hm : mem_id z (param_ids ps)
+          · rfl
+          · exact absurd (mem_id_iff.mp hm) hzp, hz⟩
+      rw [lookup_append_not_mem (bs := bs) fun u hu => hzp (hbn z u hu),
+        Inox.Canon.lookup_sort_trim hfz]
+      exact lookup_append_congr ls (lookup_append_not_mem fun u hu => hzp (hbn z u hu))
+  rw [← h5 bs hbn m w hw']
+  refine Inox.FLocal.feval_local (fun z hz => ?_) _
+  by_cases hzp : z ∈ param_ids ps
+  · exact hpar z hzp _ _
+  · have hfz : occurs_free z (.Lambda ps (letsE ds b)) = true := by
+      simp only [occurs_free, Bool.or_eq_true, Bool.and_eq_true, Bool.not_eq_true']
+      exact .inr ⟨by
+        cases hm : mem_id z (param_ids ps)
+        · rfl
+        · exact absurd (mem_id_iff.mp hm) hzp, hz⟩
+    rw [lookup_append_not_mem (bs := bs) fun u hu => hzp (hbn z u hu),
+      lookup_append_not_mem (bs := bs) fun u hu => hzp (hbn z u hu), Inox.Canon.lookup_sort_trim hfz]
+
 /-- What the query of a link with the functions `Q` of the quotients of its input has of the quotients:
 the lowering of the quotients (`ClassHyps`) and of the functions of the input. -/
 structure QuotBase (E : Bool → Id → Bool) (O : Oracle) (R : InputRead) (r : TermSteps) (L : Link)
@@ -716,21 +787,24 @@ structure QuotBase (E : Bool → Id → Bool) (O : Oracle) (R : InputRead) (r : 
   answers : ∀ g p, (L.sig R).apps g = some p → ∃ gg, linkGraph E O R r L Q es F g = some gg
   /-- The graph answers the function of the query that a lambda is lifted to (`Link.lf`), at what the values of
   the variables that the lambda captures are lowered to, with a code that the dispatcher of the lambda takes for
-  its closure at these values. -/
+  its function value with the lets of the link around it at these values (`letsFn`). -/
   lifts : ∀ c ps b g, L.lf.lookup c = some (ps, b, g) → ∃ gg, linkGraph E O R r L Q es F c = some gg ∧
     ∀ ws vs, List.Forall₂ (fun p w' => ∃ w, lookup_var vs p.1 = .Ok w ∧
       LamArgV (linkCT O (linkCd O R.program) R L) (L.sig R) (linkCodes E O R.program (linkCd O R.program))
         (quotVals E O R L es F) c p.1 w w') ((L.la.lookup c).getD []) ws →
-    CapturesOk E O R L F ps b vs ∧ ∃ j, gg ws = .Ok (.IntV j) ∧
+    CapKinds R L c vs ∧ CapturesOk E O R L F ps (letsE ((L.ld.lookup c).getD []) b) vs ∧
+      ∃ j, gg ws = .Ok (.IntV j) ∧
       TakesCode (linkCT O (linkCd O R.program) R L) (linkCodes E O R.program (linkCd O R.program))
-        (quotVals E O R L es F) g j (lamClo ps b [] vs)
+        (quotVals E O R L es F) g j (letsFn O R.program ((L.ld.lookup c).getD []) ps b vs)
   /-- Where the graph answers a dispatcher at the code of the closure of a lambda of `Link.lc` or `Link.lf`, the answer is
   what a value of the application of the closure is lowered to, on arguments that are lowered to those of the
-  call, and the body of the lambda has there a value that the program finds equal to it, reading the chosen
-  members of the classes. -/
+  call, and the body of the lambda with the lets of the link moved into it has there a value that the program
+  finds equal to it, reading the chosen members of the classes. -/
   lamRuns : ∀ c ps b g, (L.lc.lookup c <|> L.lf.lookup c) = some (ps, b, g) → ∀ ks k, (L.sig R).apps g = some (ks, k) →
-    (L.clsDisp R g = false ∨ codeIn k = true) → ∀ vs, CapturesOk E O R L F ps b vs → ∀ j, TakesCode (linkCT O (linkCd O R.program) R L)
-      (linkCodes E O R.program (linkCd O R.program)) (quotVals E O R L es F) g j (lamClo ps b [] vs) →
+    (L.clsDisp R g = false ∨ codeIn k = true) → ∀ vs, CapKinds R L c vs →
+    CapturesOk E O R L F ps (letsE ((L.ld.lookup c).getD []) b) vs → ∀ j, TakesCode (linkCT O (linkCd O R.program) R L)
+      (linkCodes E O R.program (linkCd O R.program)) (quotVals E O R L es F) g j
+        (letsFn O R.program ((L.ld.lookup c).getD []) ps b vs) →
     ∀ gg, linkGraph E O R r L Q es F g = some gg → ∀ us' a, gg (.IntV j :: us') = .Ok a →
       ∃ us u, Has (L.sig R).kinds (quotVals E O R L es F) (.tuple ks) (.TupleV us) ∧
         VKs (L.sig R).cmap (linkCodes E O R.program (linkCd O R.program)) ks us us'
@@ -739,8 +813,9 @@ structure QuotBase (E : Bool → Id → Bool) (O : Oracle) (R : InputRead) (r : 
         VK (L.sig R).cmap (linkCodes E O R.program (linkCd O R.program)) k u a
           (linkCT O (linkCd O R.program) R L) ∧
         us.length = ps.length ∧
-        BodyReads (linkSrc E O R F) O R.program (arrowRes (erase (L.dTy R g))) ps b
-          (capture (.Env [] vs) (.Lambda ps b)) us u
+        BodyReads (linkSrc E O R F) O R.program (arrowRes (erase (L.dTy R g))) ps
+          (letsE ((L.ld.lookup c).getD []) b)
+          (capture (.Env [] vs) (.Lambda ps (letsE ((L.ld.lookup c).getD []) b))) us u
   /-- a function value of the kind of a dispatcher has one code -/
   codeOne : ∀ g v v' w', VK (L.sig R).cmap (linkCodes E O R.program (linkCd O R.program)) (.code g) v v'
       (linkCT O (linkCd O R.program) R L) →
@@ -814,7 +889,8 @@ structure QuotCtx (E : Bool → Id → Bool) (O : Oracle) (R : InputRead) (r : T
       (∀ p ∈ queryVars r, p ∉ coreVars r → ∀ v, lookup_var bs' p.1 = .Ok v →
         GoodV O (linkProgram R r L) (dataOf r) (setElTy R r L) Own v p.2) ∧
       -- the variables that stand for the closures of the lambdas of `Link.lc` have codes of these
-      ∀ c ps b g, L.lc.lookup c = some (ps, b, g) → R.codes (.Lambda ps b) = true ∧
+      ∀ c ps b g, L.lc.lookup c = some (ps, b, g) → R.codes (.Lambda ps b) = true ∧ L.ld.lookup c = none ∧
+        CapKinds R L c bs ∧
         CapturesOk E O R L F ps b bs ∧ ∃ j, lookup_var bs' c = .Ok (.IntV j) ∧
           TakesCode (linkCT O (linkCd O R.program) R L) (linkCodes E O R.program (linkCd O R.program))
             (quotVals E O R L es F) g j (lamClo ps b [] bs)
@@ -1652,8 +1728,11 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
       gc ws = .Ok (.IntV (linkCd O R.program (L.dTy R h) (.ClosureV ps b
         (capture (.Env [] (zipB (((L.la.lookup c).getD []).map Prod.fst)
           (decArgs (L.decs O (linkCd O R.program) R c ((L.la.lookup c).getD [])) ws))) (.Lambda ps b))))) :=
-    fun c ps b h hl => ⟨_, hGl c ps b _ (lams_lc hlc (by rw [hl]; rfl)), fun _ _ hws =>
-      lamBy_link off hO hTW hlc (by rw [hQL]; rfl) hjf hCc hCd (by rw [hl]; rfl) hws⟩
+    fun c ps b h hl => ⟨_, hGl c ps b _ (lams_lc hlc (by rw [hl]; rfl)), fun _ _ hws => by
+      have e := lamBy_link (Gs := Gs) off hO hTW hlc (by rw [hQL]; rfl) hjf hCc hCd (by rw [hl]; rfl) hws
+      obtain ⟨-, -, hlcl, -⟩ := lamsClosed_lam hlc (show (L.lc.lookup c <|> L.lf.lookup c) = some (ps, b, h) by
+        rw [hl]; rfl)
+      rwa [hlcl (by rw [hl]; simp), Option.getD_none, letsFn_nil hO] at e⟩
   -- the graph answers the functions that constant maps are lowered to with these maps
   have hGk : ∀ g, L.cs.any (·.1 == g) = true → ∃ K V, G g = some (Inox.Lowered.constG K V) := by
     intro g h
@@ -1815,9 +1894,40 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
       refine ⟨_, (ansGraph_none (q16 _ (List.mem_append_right _ hm)).2).trans (hGl c ps b _ (lams_lc hlc hl')),
         fun ws vs hws => ?_⟩
       have e := lamBy_link (Gs := Gs) off hO hTW hlc (by rw [hQL]; rfl) hjf hCc hCd hl' hws
-      obtain ⟨-, a2, j, hj, a3⟩ := lcVal_link off hO hTW hlc (by rw [hQL]; rfl) hCc hCd hfl hl' hws e
-      exact ⟨a2, j, e.trans (congrArg _ hj), a3⟩
-    lamRuns := fun c ps b g hlk ks k hg hcg vs hcap j hj gg hgg us' a ha => by
+      obtain ⟨-, a1, a2, j, hj, a3⟩ := lcVal_link off hO hTW hlc (by rw [hQL]; rfl) hCc hCd hfl hl' hws e
+      exact ⟨a1, a2, j, e.trans (congrArg _ hj), a3⟩
+    lamRuns := fun c ps b g hlk ks k hg hcg vs hkd hcap j hj gg hgg us' a ha => by
+      -- the lets of the link around the lambda bind values `ls` in front of `vs`
+      obtain ⟨⟨-, -, hin, -⟩, hpk, -⟩ := lamsClosed_lam hlc hlk
+      obtain ⟨ls, h1, h3, h4, h6, h5⟩ := letsPk_run (P := R.program) (ps := ps) (b := b) hO hpk hin hkd
+      rw [letsFn_eq hO (h1 0)] at hj
+      have hcap1 : CapturesOk E O R L F ps b (ls ++ vs) := fun y w hy hw => by
+        by_cases hm : y ∈ ((L.ld.lookup c).getD []).map Prod.fst
+        · obtain ⟨w', hw', hp⟩ := h4 y hm
+          rw [hw] at hw'
+          cases hw'
+          exact .inl (primTup_of_prim hp)
+        · rw [h3 y hm] at hw
+          refine hcap y w ?_ hw
+          simp only [occurs_free, Bool.or_eq_true, Bool.and_eq_true] at hy ⊢
+          rcases hy with h1 | ⟨h1, h2⟩
+          · exact .inl h1
+          · exact .inr ⟨h1, free_letsE h2 hm⟩
+      suffices H : ∃ us u, Has (L.sig R).kinds (quotVals E O R L es F) (.tuple ks) (.TupleV us) ∧
+          VKs (L.sig R).cmap (linkCodes E O R.program (linkCd O R.program)) ks us us'
+            (linkCT O (linkCd O R.program) R L) ∧
+          Has (L.sig R).kinds (quotVals E O R L es F) k u ∧
+          VK (L.sig R).cmap (linkCodes E O R.program (linkCd O R.program)) k u a
+            (linkCT O (linkCd O R.program) R L) ∧
+          us.length = ps.length ∧
+          BodyReads (linkSrc E O R F) O R.program (arrowRes (erase (L.dTy R g))) ps b
+            (capture (.Env [] (ls ++ vs)) (.Lambda ps b)) us u by
+        obtain ⟨us, u, a1, a2, a3, a4, a5, a6⟩ := H
+        exact ⟨us, u, a1, a2, a3, a4, a5, bodyReads_lets hin h6 (h5 (linkSrc E O R F)) a6⟩
+      clear hcap h1 h3 h4 h5 h6
+      revert hj hcap1
+      generalize ls ++ vs = vs
+      intro hj hcap
       have hA : Q.ans.contains g = false := by
         cases h' : Q.ans.contains g with
         | false => rfl
@@ -2023,14 +2133,21 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
       have hA := (q16 _ (List.mem_append_left _ (Inox.Lowered.mem_of_lookup hl))).2
       exact ⟨gc, (ansGraph_none hA).trans h1, h2⟩
   have h8 : ∀ c ps b g, L.lc.lookup c = some (ps, b, g) → R.codes (.Lambda ps b) = true ∧
+      L.ld.lookup c = none ∧ CapKinds R L c bs ∧
       CapturesOk E O R L F ps b bs ∧ ∃ j, lookup_var bs' c = .Ok (.IntV j) ∧
         TakesCode CT C Cd g j (lamClo ps b [] bs) := fun c ps b g hl => by
     obtain ⟨gc, ws, v, e1, e2, e3, e4⟩ := h7.2 c ps b g hl
     have hA := (q16 _ (List.mem_append_left _ (Inox.Lowered.mem_of_lookup hl))).2
     rw [ansGraph_none hA, hGl c ps b _ (lams_lc hlc (by rw [hl]; rfl))] at e1
     cases e1
-    obtain ⟨a1, a2, j, rfl, a3⟩ := lcVal_link off hO hTW hlc (by rw [hQL]; rfl) hCc hCd hfl (by rw [hl]; rfl) e2 e3
-    exact ⟨a1, a2, j, e4, a3⟩
+    obtain ⟨a1, ak, a2, j, rfl, a3⟩ :=
+      lcVal_link off hO hTW hlc (by rw [hQL]; rfl) hCc hCd hfl (by rw [hl]; rfl) e2 e3
+    obtain ⟨-, -, hlcl, -⟩ := lamsClosed_lam hlc (show (L.lc.lookup c <|> L.lf.lookup c) = some (ps, b, g) by
+      rw [hl]; rfl)
+    have hld : L.ld.lookup c = none := hlcl (by rw [hl]; simp)
+    rw [hld] at a2 a3
+    simp only [Option.getD_none, letsE, List.foldr_nil, letsFn_nil hO] at a2 a3
+    exact ⟨a1, hld, ak, a2, j, e4, a3⟩
   exact ⟨vs', { toQuotBase := hBase, vars := ⟨bs, bs', h5, h6, h7.1, h8⟩ },
     fun e he => by
       cases h : Q.ans.contains (sigOf e).name with
