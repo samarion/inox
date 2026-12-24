@@ -2,11 +2,13 @@
 module
 
 public import Inox.InputNormCalls
+public import Inox.InputNormData
 import all Inox.FEval
 import all Inox.Semantics
 import all Inox.InputNorm
 import all Inox.InputNormCtrl
 import all Inox.InputNormCalls
+import all Inox.InputNormData
 
 @[expose] public section
 
@@ -16,7 +18,8 @@ import all Inox.InputNormCalls
 `Tr` relates an expression to a translation of it that is built by steps each of which is
 simulated: a construct whose simulation, at every fuel, follows from that of its operands
 (`lift`, which covers the scalar operations, the control constructs, the data, the lambdas and the
-propositions); applications, calls and uninterpreted calls, which run good bodies with less fuel;
+propositions); applications, calls, constructions of datatypes (which call the invariants of their
+sorts) and uninterpreted calls, which run good bodies with less fuel;
 and refinements of the translation in the rewritten program (`ref`). Where every good body is
 translated into its rewriting (`hG`), the translation is simulated at every fuel (`tr_sim`).
 -/
@@ -38,6 +41,8 @@ inductive Tr : Expr → Expr → Prop where
   | call (g : Id) (tps : List Ty) {as as' : List Expr} (hs : as.length = as'.length)
       (ht : ∀ p ∈ as.zip as', Tr p.1 p.2) :
       Tr (.FunctionInvocation g tps as) (.FunctionInvocation g tps as')
+  | adt (k : Id) (tps : List Ty) {as as' : List Expr} (hs : as.length = as'.length)
+      (ht : ∀ p ∈ as.zip as', Tr p.1 p.2) : Tr (.ADT k tps as) (.ADT k tps as')
   | ucall (g : Id) (tps : List Ty) {as as' : List Expr} (hs : as.length = as'.length)
       (ht : ∀ p ∈ as.zip as', Tr p.1 p.2) :
       Tr (.UninterpretedCall g tps as) (.UninterpretedCall g tps as')
@@ -79,6 +84,8 @@ theorem tr_sim_at {n : Int} (hP : GoodP Good P) (hb : 0 < n → BodiesAt f Good 
   | call g tps hs _ ih =>
     exact scong_FunctionInvocation (sims_of_forall2 (forall2_of_zip hs ih (fun _ _ h => h)))
       (call_at hP hb)
+  | adt k tps hs _ ih =>
+    exact scong_ADT (call_at hP hb) k tps (sims_of_forall2 (forall2_of_zip hs ih (fun _ _ h => h)))
   | ucall g tps hs _ ih =>
     exact scong_UninterpretedCall hP hb (sims_of_forall2 (forall2_of_zip hs ih (fun _ _ h => h)))
   | ref _ hr ih =>
