@@ -157,18 +157,18 @@ end
 
 /-- The instances of a type that calls uninterpreted functions, at the types that the input declares,
 whichever the classes go by. -/
-def tyGtU (R : InputRead) (T : Ty) : List Inst := @lamGtU ⟨false, []⟩ R (.And (tyPreds T))
+def tyGtU (R : InputRead) (T : Ty) : List Inst := @lamGtU ⟨false, [], []⟩ R (.And (tyPreds T))
 
 theorem ctOk_tyGtU {R : InputRead} (hX : InstsExt R) {T0 T : Ty} {total opn : Bool}
     (h : ctOk cs ss (instL (tyGtU R T0)) total opn T = true) :
     ∃ gt, instances_ok R.program gt gt = true ∧ ctOk cs ss (instL gt) total opn T = true := by
-  obtain ⟨gt, h1, h2⟩ := hX _ (@lamGtU_ok ⟨false, []⟩ R _)
+  obtain ⟨gt, h1, h2⟩ := hX _ (@lamGtU_ok ⟨false, [], []⟩ R _)
   exact ⟨gt, h1, ctOk_mono h2 h⟩
 
 theorem deepOk_tyGtU {R : InputRead} (hX : InstsExt R) {T0 T : Ty} {total opn : Bool}
     (h : deepOk cs ss (instL (tyGtU R T0)) total opn T = true) :
     ∃ gt, instances_ok R.program gt gt = true ∧ deepOk cs ss (instL gt) total opn T = true := by
-  obtain ⟨gt, h1, h2⟩ := hX _ (@lamGtU_ok ⟨false, []⟩ R _)
+  obtain ⟨gt, h1, h2⟩ := hX _ (@lamGtU_ok ⟨false, [], []⟩ R _)
   exact ⟨gt, h1, deepOk_mono h2 _ h⟩
 
 end Inox.Joined

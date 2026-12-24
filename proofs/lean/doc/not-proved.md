@@ -116,6 +116,11 @@ asked is not proved.
   `MergeTyped.callsTyped_merges`). Where a result may hold a function, as a merge of maps of
   functions does with the keys of its arguments, nothing tells that this function has results of its
   types at all arguments.
+- **Functions that take function values that needn't terminate.** Where functions are total and the classes go
+  by results (`certifyTotal`), the link takes function values with refined parameters only at first-order
+  parameters and results (`looseFo`). It refuses an input that also has functions that take functions of the
+  same type without the refinements, such as `(-> (-> Int Int) Int)` next to
+  `(-> (! Int :var m :restrict (> m 0)) Int)`.
 - **Comparisons of functions under intensional equality.** The semantics
   compares functions extensionally, or not at all. An input that compares values
   with functions where `function-equality` is `intensional`, that compares
