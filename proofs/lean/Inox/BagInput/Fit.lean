@@ -1108,6 +1108,8 @@ mutual
 of the functions that the input compares, since the lambdas of a value may have any parameters of
 these kinds. -/
 def argKindOk (C : Coverage) : Kind → Bool
+  | .prim (.bv _ w) => decide (0 < w)
+  | .prim (.fp e s) => fp_format e s
   | .int | .bool | .prim _ => true
   | .elem i => decide (i < top C) && C.sig.sig.quant i
   | .other a => match indexOf C (.TypeParameter a) with
@@ -1677,8 +1679,8 @@ theorem argTy_of_kind (hel : elemsOk C.plain = true) : ∀ t : Ty, paramTyOk C.s
   | .CharType, _, _ => ⟨.pure (.prim _ .char) rfl rfl, rfl⟩
   | .RealType, _, _ => ⟨.pure (.prim _ .real) rfl rfl, rfl⟩
   | .StringType, _, _ => ⟨.pure (.prim _ .string) rfl rfl, rfl⟩
-  | .BVType _ _, _, _ => ⟨.pure (.prim _ (.bv _ _)) rfl rfl, rfl⟩
-  | .FPType _ _, _, _ => ⟨.pure (.prim _ (.fp _ _)) rfl rfl, rfl⟩
+  | .BVType _ _, _, h => ⟨.pure (.prim _ (.bv (by simpa [Encoded.kindOf, argKindOk] using h))) rfl rfl, rfl⟩
+  | .FPType _ _, _, h => ⟨.pure (.prim _ (.fp (by simpa [Encoded.kindOf, argKindOk] using h))) rfl rfl, rfl⟩
   | .RoundingModeType, _, _ => ⟨.pure (.prim _ .rm) rfl rfl, rfl⟩
   | .TypeParameter a, _, h => by
     refine ⟨?_, rfl⟩

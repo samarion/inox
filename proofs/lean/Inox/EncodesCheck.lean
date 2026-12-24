@@ -232,7 +232,9 @@ theorem invCheck_sound {S : CSig} {Te : Types} {cl u : Bool} {s : Id} {tps : Lis
 /-- Whether a type is of `FlatTy`. -/
 def flatCheck : Ty → Bool
   | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType
-  | .BVType _ _ | .FPType _ _ | .RoundingModeType => true
+  | .RoundingModeType => true
+  | .BVType _ w => decide (0 < w)
+  | .FPType e s => fp_format e s
   | .RefinementType _ t _ => flatCheck t
   | _ => false
 
@@ -243,8 +245,8 @@ theorem flatCheck_sound : ∀ {t : Ty}, flatCheck t = true → FlatTy t
   | .CharType, _ => .prim .char
   | .RealType, _ => .prim .real
   | .StringType, _ => .prim .string
-  | .BVType _ _, _ => .prim (.bv _ _)
-  | .FPType _ _, _ => .prim (.fp _ _)
+  | .BVType _ _, h => .prim (.bv (by simpa [flatCheck] using h))
+  | .FPType _ _, h => .prim (.fp (by simpa [flatCheck] using h))
   | .RoundingModeType, _ => .prim .rm
   | .RefinementType _ t _, h => .refine (flatCheck_sound (by simpa [flatCheck] using h))
 
@@ -288,7 +290,9 @@ mutual
 /-- Whether a type is of `PureTy`, with the type parameters `B`. -/
 def pureCheck (S : CSig) (B : List Id) : Ty → Bool
   | .IntegerType | .BooleanType | .UnitType | .CharType | .RealType | .StringType
-  | .BVType _ _ | .FPType _ _ | .RoundingModeType => true
+  | .RoundingModeType => true
+  | .BVType _ w => decide (0 < w)
+  | .FPType e s => fp_format e s
   | .TypeParameter a => B.contains a
   | .ADTType s args =>
     (match S.sorts.lookup s with
@@ -334,8 +338,8 @@ theorem pureCheck_sound {S : CSig} {B : List Id} :
   | .CharType, _ => .prim B .char
   | .RealType, _ => .prim B .real
   | .StringType, _ => .prim B .string
-  | .BVType _ _, _ => .prim B (.bv _ _)
-  | .FPType _ _, _ => .prim B (.fp _ _)
+  | .BVType _ _, h => .prim B (.bv (by simpa [pureCheck] using h))
+  | .FPType _ _, h => .prim B (.fp (by simpa [pureCheck] using h))
   | .RoundingModeType, _ => .prim B .rm
   | .TypeParameter a, h => .tparam (by simpa [pureCheck] using h)
   | .ADTType s args, h => by

@@ -421,40 +421,45 @@ theorem lamsIn_of_nil {O : Oracle} {P : Program} (h : O.lambdas P = []) (Ls : Li
 theorem lamsIn_intended (P : Program) (Ls : List LambdaEntry) : Oracle.intended.extVariant.LamsIn P Ls :=
   lamsIn_of_nil rfl Ls
 
+/-- The encoded input `Re` with the interpretations of the solution: those of merges and the encodings of those of
+`R0`. -/
+noncomputable def withInterps (C : Coverage) (R0 Re : InputRead) : InputRead :=
+  { Re with interps := allInterps C R0 Re }
+
 /-- **The input of a certificate that `varsOf` accepts has no solution, whatever its interpretations are
 where they are typed, where the encoded input has none** under the oracles that admit every function or, where
 quantifiers range over functions or functions take functions, those that admit its lambdas, for all typed
 interpretations, given that these are of the types of its uninterpreted functions
-(`InterpsDeclared`), that the oracle lists for the input its lambdas and admits them (`hin`), and that evaluation keeps closures
-admissible in the encoded program. -/
+(`InterpsDeclared`), that the oracle lists for the input its lambdas and admits them (`hin`), and that evaluation keeps
+closures admissible in the encoded program. -/
 theorem no_solution_of_varsOf {O : Oracle} (hO : O.Sound) (hR : O.Respects) (hE : O.ExtCoherent)
     (hTW : ∀ Q, O.TypingWF Q) {certificate : Logos.Sexp} {R0 Re : InputRead} {L : BagLink} {C : Coverage}
     (h : varsOf certificate R0 Re = some (L, C)) (is : List Interpretation)
     (hid : InterpsDeclared { R0 with interps := is })
     (hL : O.LamsIn ({ R0 with interps := is } : InputRead).program (certLams C R0))
     (hit : InputRead.InterpsTyped O { R0 with interps := is }) {plain plainS : Ty → Prop}
-    (hk : ∀ js, VarKeeps (varOracle O C { R0 with interps := is } { Re with interps := js }
-      (lamsCertOf C R0 (withMerges C Re)).entries) C { R0 with interps := is } { Re with interps := js } plain)
-    (hkS : ∀ js, InKeeps (varOracle O C { R0 with interps := is } { Re with interps := js }
-      (lamsCertOf C R0 (withMerges C Re)).entries) C { R0 with interps := is } { Re with interps := js } plainS)
-    (hKA : ∀ js, KeepsAdmitted (varOracle O C { R0 with interps := is } { Re with interps := js }
-      (lamsCertOf C R0 (withMerges C Re)).entries) ({ Re with interps := js } : InputRead).program)
+    (hk : VarKeeps (varOracle O C { R0 with interps := is } (withInterps C { R0 with interps := is } Re)
+      (lamsCertOf C R0 (withMerges C Re)).entries) C { R0 with interps := is }
+      (withInterps C { R0 with interps := is } Re) plain)
+    (hkS : InKeeps (varOracle O C { R0 with interps := is } (withInterps C { R0 with interps := is } Re)
+      (lamsCertOf C R0 (withMerges C Re)).entries) C { R0 with interps := is }
+      (withInterps C { R0 with interps := is } Re) plainS)
+    (hKA : KeepsAdmitted (varOracle O C { R0 with interps := is } (withInterps C { R0 with interps := is } Re)
+      (lamsCertOf C R0 (withMerges C Re)).entries) (withInterps C { R0 with interps := is } Re).program)
     (hin : exactFns C ≠ [] → O.AdmitsTyped ({ R0 with interps := is } : InputRead).program
       ((certLams C R0).map fun | .LambdaEntry ps b ctx => (ps, b, ctx)))
     (hno : ∀ O1 : Oracle, O1.Sound → O1.Answered → (exactFns C = [] → ∀ Q, O1.TypingWF Q) →
-      O1.Respects → O1.ExtCoherent → ∀ js,
-      (exactFns C ≠ [] → O1.AdmitsLams ({ Re with interps := js } : InputRead).program (lamEntries Re)) →
-      InputRead.InterpsTyped O1 { Re with interps := js } →
-        ∀ vs, ¬ InputSolution O1 { Re with interps := js } vs) :
+      O1.Respects → O1.ExtCoherent → KeepsAdmitted O1 (withInterps C { R0 with interps := is } Re).program →
+      (exactFns C ≠ [] → O1.AdmitsLams (withInterps C { R0 with interps := is } Re).program (lamEntries Re)) →
+      InputRead.InterpsTyped O1 (withInterps C { R0 with interps := is } Re) →
+        ∀ vs, ¬ InputSolution O1 (withInterps C { R0 with interps := is } Re) vs) :
     ∀ vs, ¬ InputSolution O { R0 with interps := is } vs := by
   obtain ⟨hok, h⟩ := varsOf_sound h
   rw [← checkVars_interps _ _ _ _ _ _ _ is, withMerges, checkVars_interps_enc,
     ← checkVars_interps_enc _ _ _ _ _ _ _ (allInterps C { R0 with interps := is } Re)] at h
-  have := hKA (allInterps C { R0 with interps := is } Re)
-  simp only [withMerges] at this
-  refine no_solution_of_checkVars hO hR hE hTW hok rfl h hid ?_ hit (hk _) (hkS _)
+  refine no_solution_of_checkVars hO hR hE hTW hok rfl h hid ?_ hit hk hkS
     (fun hx ps b ctx hl => hin hx ps b ctx ?_)
-    fun O1 h1 h2 h3 h4 h5 h6 => hno O1 h1 h2 h3 h5 h6 _ h4
+    fun O1 h1 h2 h3 h4 h5 h6 h7 => hno O1 h1 h2 h3 h5 h6 h7 h4
   · exact fun ps b ctx hm => lamsCertOf_lams C R0 (withMerges C Re) (hL ps b ctx hm)
   · obtain ⟨⟨⟨_, _, _⟩, c⟩, hm, e⟩ := List.mem_map.1 hl
     cases e

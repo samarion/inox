@@ -110,6 +110,7 @@ theorem no_solution_of_checkVars (hO : O.Sound) (hR : O.Respects) (hE : O.ExtCoh
     (hin : exactFns C ≠ [] → O.AdmitsTyped R0.program (LC.certs.map fun | (.LambdaEntry ps b ctx, _) => (ps, b, ctx)))
     (hno : ∀ O1 : Oracle, O1.Sound → O1.Answered → (exactFns C = [] → ∀ Q, O1.TypingWF Q) →
       (exactFns C ≠ [] → O1.AdmitsLams Re.program es) → O1.Respects → O1.ExtCoherent →
+      KeepsAdmitted O1 Re.program →
       InputRead.InterpsTyped O1 Re → ∀ vs, ¬ InputSolution O1 Re vs) :
     ∀ vs, ¬ InputSolution O R0 vs := by
   have hTA : O.Answered := (hTW R0.program).toAnswered
@@ -170,6 +171,7 @@ theorem no_solution_of_checkVars (hO : O.Sound) (hR : O.Respects) (hE : O.ExtCoh
   exact hno _ h1 (encOracle_answered hO hTA hR hne) hW1
     (fun hx => varOracle_admitsLams hO hTA hR hTW hok h hi' hc hU hne htot hsc (sigOfCheck_sound hc).1 how hel
       (plainCheck_sort hpl) hf hEx hY hk hkS hGi hGe hx hxl (hin hx)) (encOracle_respects hO hTA hR hne) (encOracle_extCoherent hO hR hne hE)
+    ‹_›
     (allInterps_typed hO hTA hR hTW hok h hi hc hfa hpl har hdc hUD hIF hb hpf hef hne htot hsc hfc
       (sigOfCheck_sound hc).1 how hel hf hEx hk hkS hY
       (dataSorts_sound hO hTA hR (hTW _) hok h hi' hc hU hne htot hsc hvs (sigOfCheck_sound hc).1

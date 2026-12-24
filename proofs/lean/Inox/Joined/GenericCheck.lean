@@ -280,15 +280,17 @@ theorem genLams_declared {R : InputRead} {S : USig}
     cases he
   · exact (genericAt_ok hS h).2 t ht
 
-/-- The bodies of the functions of an input that `genericB` accepts type check generically. -/
-theorem genericB_ok {R : InputRead} (h : genericB R = true) (hS : R.SigsFit) :
-    GenericBodies R.program ∧ closedTC R.program = true := by
+/-- The bodies of the functions of an input that `genericB` accepts type check generically, with the types of
+uninterpreted functions that the input declares. -/
+theorem genericB_with {R : InputRead} (h : genericB R = true) (hS : R.SigsFit) :
+    (∃ S, (∀ f, R.unintTys.any (·.1 == f) = true → S f = R.declSig f) ∧ GenericWith R.program S) ∧
+      closedTC R.program = true := by
   obtain ⟨S, h1, h2, h3, h4⟩ := hS
   rw [genericB, Bool.and_eq_true, Bool.and_eq_true] at h
   obtain ⟨⟨hc, h⟩, hd⟩ := h
   refine ⟨?_, hc⟩
   simp only [declsB, Bool.and_eq_true, List.all_eq_true] at hd
-  refine ⟨S, h1, fun g nm tparams ids pts r body hl hx => ?_, fun t ht => ?_,
+  refine ⟨S, h2, h1, fun g nm tparams ids pts r body hl hx => ?_, fun t ht => ?_,
     fun c s fl hm => hd.1 _ hm, fun nm tparams ids pts r body hm => hd.2 _ hm, h4⟩
   · obtain ⟨GT, σ, Γ, Δ, ps, b, hlam⟩ := hx
     have := List.all_eq_true.1 h _ (Inox.Bridge.lookup_fun_mem hl)
@@ -300,6 +302,12 @@ theorem genericB_ok {R : InputRead} (h : genericB R = true) (hS : R.SigsFit) :
       exact genLams_declared h2 this t hm
     · obtain ⟨f, us, qs, pts, r, body⟩ := d
       exact h3 f us qs pts r body hd t hm
+
+/-- The bodies of the functions of an input that `genericB` accepts type check generically. -/
+theorem genericB_ok {R : InputRead} (h : genericB R = true) (hS : R.SigsFit) :
+    GenericBodies R.program ∧ closedTC R.program = true :=
+  have ⟨⟨S, _, hG⟩, hc⟩ := genericB_with h hS
+  ⟨⟨S, hG⟩, hc⟩
 
 theorem genericB_interps (R : InputRead) (is : List Interpretation) :
     genericB { R with interps := is } = genericB R := rfl
