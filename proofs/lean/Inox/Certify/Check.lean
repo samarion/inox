@@ -198,13 +198,13 @@ theorem markRound_fields (R : InputRead) (L : Link) : ∀ (n : Nat) (r : TermSte
     · exact markRound_fields R L n _
 
 /-- `r` with its functions that never get stuck marked: those that its equations define, and those
-that the link lowers from the input, or its class functions where it has quotients. The bodies of the functions read the calls of its predicates as
+that the link lowers from the input, and its class functions where it has quotients. The bodies of the functions read the calls of its predicates as
 propositions. -/
 def markSafe (R : InputRead) (r : TermSteps) (L : Link) : TermSteps :=
   let props := ((sigsOf r.equations).filter (·.prop)).map (·.name)
   let equations := r.equations.map fun e => { e with safe := true, props }
   let fs := (freeSigs r).map (·.name)
-  let safe := if L.quots.isSome then fs.filter L.absFn else fs
+  let safe := if L.quots.isSome then fs.filter fun g => L.absFn g || !L.answers g else fs
   markRound R L (equations.length + safe.length + 1) { r with equations, safe }
 
 /-- The Boolean constants of the conjunctions and disjunctions of `t`. -/
@@ -561,7 +561,8 @@ def quotLinkedWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps)
   -- function values compare by their own classes, not by their results
   let _ : ByResults := ⟨false, []⟩
   (withFactEqvs certificate checked r).findSome? fun r =>
-  withCalls R r ((Link.choose certificate checked R r).withQueryInsts R) fun r L => match L.withQuots R r with
+  withCalls R r (((Link.choose certificate checked R r).withSourceFns certificate checked r).withQueryInsts R)
+      fun r L => match L.withQuots R r with
   | some (L, es) => match L.quots with
     | some Q => let r := r.answering Q.ans
       -- (every construction of the other quotients has a class, which `builtX` reads without these)

@@ -5889,7 +5889,10 @@ def readInputKinds (certificate : Sexp) :
   let prop (Γ : List (Id × Ty)) (e : Expr) : Expr :=
     Inox.PropRead.propify extEq eqs tySig props 1000 Γ e
   let read := (read.zip fs).map fun (d, f) => match d with
-    | .FunDef g tps ps pts r b => FunDef.FunDef g tps ps pts r (prop (paramTys ps f) b)
+    | .FunDef g tps ps pts r b =>
+      -- the equality of a sort that is declared Boolean and whose body is a proposition gives propositions
+      let r := if eqs.any (·.2 == g) && props.contains g && r matches .BooleanType then .PropType else r
+      FunDef.FunDef g tps ps pts r (prop (paramTys ps f) b)
   -- the comparisons that the semantics can't make as Inox does, of values with functions where
   -- functions aren't compared by their values, or of values whose types aren't known, are refused
   let bodies := (read.zip fs).map fun (d, f) => match d with
@@ -5909,8 +5912,9 @@ def readInputKinds (certificate : Sexp) :
     | FunDef.FunDef g tps xs _ _ b => do
       let (base, refs) := peelRefs 100 f.ret
       let (b, qs) ← peelPost refs.length b
+      -- a predicate gives propositions, which aren't of the type of the Booleans
       let U := qs.foldl (fun T (y, q) => Ty.RefinementType y T q)
-        (← Inox.Input.readSortTy f.ctx f.tparams 100 base)
+        (← if props.contains g then some .PropType else Inox.Input.readSortTy f.ctx f.tparams 100 base)
       if tyEq 100 (erase U) U && !total then none
       let ps ← (xs.zip f.sorts).mapM fun (x, s) =>
         (Inox.Input.readSortTy f.ctx f.tparams 100 s).map (Param.Param x)

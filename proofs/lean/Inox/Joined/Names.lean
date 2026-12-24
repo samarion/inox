@@ -2836,7 +2836,8 @@ def Link.kindsAt (L : Link) (R : InputRead) (f : Id) (ks : List LK) (k : LK) : L
       if knownK k || !(fnInside T || atData T || L.quots.isSome) then k else
       let k' := argK L.τ (L.ds R) (L.cg R) (esubst σ T)
       if knownK k' then k' else k
-    ((ks.zip pts).map fun (k, T) => atTy k T, atTy k ret)
+    -- the propositions that a predicate gives are of the kind of any value
+    ((ks.zip pts).map fun (k, T) => atTy k T, if R.props.contains (L.fn f) then k else atTy k ret)
   | _ => (ks, k)
 
 theorem lowK_coll {L : Link} {R : InputRead} {T : Ty} {k : LK} (h : (L.ds R).lowOf T = some k) :

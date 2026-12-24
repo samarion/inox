@@ -857,7 +857,8 @@ theorem lamsClosed_lam [ByResults] {R : InputRead} {r : TermSteps} {L : Link} (h
 /-- `linkCheckWith` for a link that lowers no function value but variables, of an input whose variables
 are scalars, datatypes, sets, maps and functions, and which the query reads by no witness. The values are
 typed whatever the invariants of their sorts. Of the functions that no equation defines, only the class
-functions of quotients may be marked to never get stuck (`Link.absFn`). Its
+functions of quotients (`Link.absFn`) and those that the link lowers from the input by their bodies
+(`safeFree`) may be marked to never get stuck. Its
 extensional equalities of values of the kinds of `xq` are lowered to equalities (`quotPlow`). -/
 def firstOrderCheck [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (xq : LK → Bool := fun _ => false)
     (M : List (Id × List Ty × Id) := []) : Bool :=
@@ -867,7 +868,7 @@ def firstOrderCheck [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (xq :
   (noFnFields R.ctors && (L.fnSorts R).isEmpty) &&
   (typedCheckW (ownInvFn R r L) (fun _ => none) R r L &&
     L.quots.all fun Q => Q.invs.all fun (_, y, _) => matchedVar R L y) &&
-  (noAdtWits R L && (r.safe.all L.absFn && matchOk R r L M)) &&
+  (noAdtWits R L && (r.safe.all (fun g => L.absFn g || !L.answers g) && matchOk R r L M)) &&
   ((freeSigs r).all (fun s => !s.app && !s.fail && !s.ord) && lamsClosed R r L)
 
 /-- An environment that is lowered as the one with the representatives of its values. -/
@@ -1512,7 +1513,8 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
     (hGt : ∀ g ∈ typingSyms r L, G g = none)
     (hGf : ∀ s ∈ freeSigs r, G s.name = none ∨ GraphTy G (dataOf r) s)
     (hGlf : ∀ q ∈ L.lf, G q.1 ≠ none)
-    (hNS : ∀ s ∈ freeSigs r, s.safe = true → AnswersNS G (dataOf r) s)
+    (hNS : ∀ s ∈ freeSigs r, s.safe = true → AnswersNS G (dataOf r) s ∨
+      G s.name = none ∧ L.absFn s.name = false ∧ L.answers s.name = false)
     {Own : Value → Ty → Prop}
     (hOwnS : ∀ x y k v v' T0 p w A, x ∈ R.vars.map Prod.fst → L.ctx R x = some (.Variable y, k) →
       SetPart r y v' T0 p w A → Has (L.sig R).kinds Cd k v →
@@ -2176,9 +2178,28 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
     · rw [hl' _ hcore]
       simp only [g, queryVal, hpre, List.lookup_nil, hwk, hv, hlk, List.append_nil]
       rfl
+  -- the functions that are marked so are answered, or are lowered from the input, with bodies that never get stuck
+  have hSafe : ∀ p ∈ (freeSigs r).zip (freeBodies R r L), p.1.safe = true →
+      (p.1.app = false ∧ p.1.fail = false ∧ G p.1.name = none ∧ (splitRefs p.2).1 = [] ∧
+        HasTy (dataOf r) (sigsR r) p.1.params (splitRefs p.2).2 p.1.ret ∧
+        safeB (dataOf r) (sigsR r) p.1.params (splitRefs p.2).2 = true) ∨ AnswersNS G (dataOf r) p.1 := by
+    intro p hp hs
+    refine (hNS _ (List.of_mem_zip hp).1 hs).symm.imp_left fun ⟨hG0, hab, han⟩ => ?_
+    have hto : L.total p.1.name = false := by
+      simp only [Link.answers, Bool.or_eq_false_iff] at han
+      simp only [Link.total, Bool.or_eq_false_iff]
+      exact ⟨han.1.1.1.1.1.2, han.1.2⟩
+    have h := (hfree p hp).1
+    simp only [hs, Bool.not_true, Bool.false_or, safeFree, hab, hto, han, Bool.not_false,
+      Bool.and_true, Bool.and_eq_true, Bool.not_eq_true', List.isEmpty_iff, beq_iff_eq] at h
+    obtain ⟨⟨⟨⟨⟨hA, hFl⟩, hr⟩, hk⟩, hi⟩, hsb⟩ := h
+    obtain ⟨k, hk⟩ := Option.isSome_iff_exists.mp hk
+    refine ⟨hA, hFl, hG0, hr, ?_, hsb⟩
+    rw [kind_spec hk]
+    exact infer_sound hDo hFd _ _ _ k (hi.trans hk)
   refine ⟨_, freeOk_of_bodiesApp _ hDo hFd hsrc'.1.1.1.2 ⟨by simp [freeBodies], fun p hp hA hFl => ?_⟩
       (fun s hs h => by have := hfs s hs; simp [h] at this)
-      (fun s hs h => by have := hfs s hs; simp [h] at this) (fun s hs => (hfs s hs).2) (fun p hp hs => .inr (hNS _ (List.of_mem_zip hp).1 hs)),
+      (fun s hs h => by have := hfs s hs; simp [h] at this) (fun s hs => (hfs s hs).2) fun p hp hs => hSafe p hp hs,
     hTy, ⟨hHV, bs', hbs', fun q' hq' => ?_⟩, bs', hbs', hEnv, fun p hp hn v hv => by
       cases (hl1 _ (List.mem_map_of_mem hp)).symm.trans hv
       exact hGood p hp hn, fun c ps b h hlk =>

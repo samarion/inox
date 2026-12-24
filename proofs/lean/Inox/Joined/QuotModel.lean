@@ -50,6 +50,24 @@ theorem findCtor_mem {D : List Data} {c : Id} {d : Data} {i : Nat} {fs : List (I
   have h := findCtor_spec h
   ⟨h.1, _, List.mem_of_getElem? h.2, rfl⟩
 
+/-- The functions that apply function values are named by the tables of the link. -/
+theorem appTy_answers [ByResults] {R : InputRead} {L : Link} {g : Id} {T : Ty} (h : L.appTy R g = some T) :
+    L.answers g = true := by
+  unfold Link.appTy at h
+  split at h
+  · next x _ hf => exact Link.answers_of (.inl ⟨x, by
+      have := List.find?_some hf; simp only [beq_iff_eq] at this
+      exact this ▸ List.mem_of_find?_eq_some hf⟩)
+  · split at h
+    · next x _ hf => exact Link.answers_of (.inr (.inl ⟨x, by
+        have := List.find?_some hf; simp only [beq_iff_eq] at this
+        exact this ▸ List.mem_of_find?_eq_some hf⟩))
+    · have hm : ∃ p ∈ L.gt ++ L.wa, p.1 = g := by
+        split at h
+        · next T' hl => exact ⟨_, List.mem_append_left _ (Inox.Lowered.mem_of_lookup hl), rfl⟩
+        · exact ⟨_, List.mem_append_right _ (Inox.Lowered.mem_of_lookup h), rfl⟩
+      exact Link.answers_of (.inr (.inr (.inr (.inr (.inr (.inr (.inl hm)))))))
+
 /-- The function `s` of the query, where it is a class function of `Q`, takes the constructions
 of the datatype of its quotient to values of it. -/
 def absSigOk (R : InputRead) (r : TermSteps) (L : Link) (Q : Quots) (es : List Id) (s : Sig) : Bool :=
@@ -1567,10 +1585,37 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
         have hk' : (L.sig R).kinds c θ = some (i, [k]) := hk
         exact .inr (graphTy_abs hHyps hq0 hk' (by simp only [G, quotGraph, hf, hk']; rfl) hret hps hpl)
       · cases h10
-  -- the class functions, which are the only ones that are marked so, never get stuck
-  have hNS : ∀ s ∈ freeSigs r, s.safe = true → AnswersNS G (dataOf r) s := by
+  -- the graph answers no function that no table of the link names
+  have hAnsN : ∀ g, L.absFn g = false → L.answers g = false → G g = none := by
+    intro g hab h
+    have hn : ∀ {P : Prop}, (P → L.answers g = true) → ¬ P := fun hP hp => by rw [hP hp] at h; cases h
+    refine hno g (by simpa only [Link.absFn, hQL] using hab) ?_ (fun p hp he => ?_) (fun c hc he => ?_)
+      fun m hm => ⟨fun he => ?_, fun he => ?_⟩
+    · cases hap : (L.sig R).apps g with
+      | none => rfl
+      | some p =>
+        have hT := (sig_apps_inv hap).2
+        cases hT' : L.appTy R g with
+        | none => rw [hT'] at hT; cases hT
+        | some T => exact (hn id (appTy_answers hT')).elim
+    · exact hn (fun h => Link.answers_of (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl h)))))))))
+        ⟨p, by rw [List.append_assoc]; exact List.mem_append_right _ hp, he⟩
+    · exact hn (fun h => Link.answers_of (.inr (.inr (.inr (.inr (.inl h)))))) ⟨c, hc, he⟩
+    · exact hn (fun h => Link.answers_of (.inr (.inr (.inr (.inl h))))) ⟨m, hm, .inl he⟩
+    · exact hn (fun h => Link.answers_of (.inr (.inr (.inr (.inl h))))) ⟨m, hm, .inr he⟩
+  -- the functions that are marked so are the class functions, which never get stuck, and those that the
+  -- link lowers from the input
+  have hNS : ∀ s ∈ freeSigs r, s.safe = true → AnswersNS G (dataOf r) s ∨
+      G s.name = none ∧ L.absFn s.name = false ∧ L.answers s.name = false := by
     intro s hs h
     have h := hsafe _ (freeSigs_safe hs h)
+    cases hab : L.absFn s.name with
+    | false =>
+      have h : L.answers s.name = false := by simpa [hab] using h
+      exact .inr ⟨hAnsN _ hab h, rfl, h⟩
+    | true =>
+    left
+    have h := hab
     simp only [Link.absFn, hQL] at h
     have h10 := q10 s hs
     unfold absSigOk at h10
@@ -1961,8 +2006,13 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
       rw [ansGraph_none (q16 _ (List.mem_append_right _ hq)).2]
       exact hGlf q hq)
     (fun s hs h => by
-      obtain ⟨gg, h1, h2⟩ := hNS s hs h
-      exact ⟨gg, ansGraph_some hnone h1, h2⟩)
+      cases hA : Q.ans.contains s.name with
+      | true => exact .inl (answersNS_answered hO hty (sigOk_of_check hDk hDf hsrc.1.1.1.2) hP0
+          (List.mem_append_right _ hs) hA h)
+      | false =>
+        rcases hNS s hs h with ⟨gg, h1, h2⟩ | ⟨h1, h2⟩
+        · exact .inl ⟨gg, ansGraph_some hnone h1, h2⟩
+        · exact .inr ⟨(ansGraph_none hA).trans h1, h2⟩)
     hBase.apps
     (fun g p h => by
       obtain ⟨gg, h⟩ := hGa g p h
