@@ -1839,7 +1839,7 @@ theorem with_solutionQ_model {O : Oracle} (hO : O.Sound) (hty : LogosTyping)
   exact k hbs hS_sig hP hEnv hbase hE hEB
     ⟨envBd_of_bind hbs, allBodies_ok hO hS_sig.data hP.data (hGd (Env.Env [] bs)) hsolP⟩ hsolP hPE
     M ⟨hcalls, hvars, hpcalls⟩
-    ⟨hw, base_true_of_plainBase hO hty hsrc (plainBase_of_predsCheck hplain) hGa hU hvs hbs hsolQR hw
+    ⟨hw, base_true_of_plainBase hO hty hsrc (plainBase_of_predsCheck hplain) hG hU hvs hbs hsolQR hw
       ⟨hcalls, hvars⟩⟩
 
 /-- The quantifiers of the counterexamples that the query assumes (`cxAllsCheck`) hold in the

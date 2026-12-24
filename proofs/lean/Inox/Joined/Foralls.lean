@@ -3420,7 +3420,7 @@ the function that the invariant of the sort is lowered to, of a parameter of a k
 values of the sort are of (`kd`) and a result of a primitive kind, where it is total in the
 equations of the certificate (`totalFns`) and of a parameter of a type that `ok` accepts for the sort. -/
 def invLowFnW (kd : Id → LK) (ok : Id → Ty → Bool) (R : InputRead) (r : TermSteps) (L : Link) (s : Id) : Option Id :=
-  match lookup_sort R.sorts s with
+  match lookup_sort (boolSorts R.funs R.sorts) s with
   | .Ok (.Sort _ [] (some i) _) => match (L.sig R).funs i none with
     | some (g, [k1], k0) =>
       if Sub (kd s) k1 && Sub k0 .prim && (totalFns (dataOf r) (funEqs r)).contains g &&
@@ -5651,6 +5651,13 @@ def Link.chooseWith [ByResults] (certificate : Sexp) (checked : Checked) (R : In
     | _ => none }
   -- the typing symbols of the query, with the types of the input that they are the typings of,
   -- which the graph answers by the typing of these types (`typingGraph`)
+  let kindAt (g : Id) (T : Ty) : LK := match wrapTy L.τ T with
+    | some c => .wrap c
+    | none => match (freeSigs r).find? (·.name == g) with
+      -- the function values of the reading with the hints for them, at any graph (`LK.like`)
+      | some { params := [(_, .FunctionType As _)], .. } => .fn "" As.length
+      | _ => if (L.decTy R T || L.decDeep R T) && R.guardTys.any (tyEq 100 · T) then L.parKind R T
+        else ((ekOf L.τ (L.ds R) T).or ((L.gk R T).or (L.fk R T))).getD (symTyKind L.τ (L.ds R) T)
   let tys := (typingSymbolNames checked).filterMap fun (g, n) => do
     let txt ← Inox.typingSymbolType n
     let .ok s := Logos.Sexp.Parser.sexp.run txt | none
@@ -5663,15 +5670,16 @@ def Link.chooseWith [ByResults] (certificate : Sexp) (checked : Checked) (R : In
         | .Constructor _ _ fs => fs.map fun (p : Param) => match p with | .Param _ U => U) ++
       R.final.flatMap (quantTys 20)).flatMap subTys
     let T := (cands.find? fun U => (alphaTy 100 0 U).any (tyEq 100 · T)).getD T
-    let k := match wrapTy L.τ T with
-      | some c => .wrap c
-      | none => match (freeSigs r).find? (·.name == g) with
-        -- the function values of the reading with the hints for them, at any graph (`LK.like`)
-        | some { params := [(_, .FunctionType As _)], .. } => .fn "" As.length
-        | _ => if (L.decTy R T || L.decDeep R T) && R.guardTys.any (tyEq 100 · T) then L.parKind R T
-          else ((ekOf L.τ (L.ds R) T).or ((L.gk R T).or (L.fk R T))).getD (symTyKind L.τ (L.ds R) T)
-    pure (g, k, T)
-  let L := { L with tys := tys.filter (tysCheck R r L) }
+    pure (g, kindAt g T, T)
+  -- the invariants that may be propositions, such as quantifiers, where the query has no equations
+  -- for their functions: these are typing symbols of the sorts, whose values have the invariants
+  let invs := L.φ.filterMap fun (h, g) => do
+    let .Sort s _ _ _ ← R.sorts.find? fun | .Sort _ _ inv _ => inv == some (L.fn h)
+    if boolInv R.funs (L.fn h) || r.equations.any (fun e => (sigOf e).name == g) then none
+    let T : Ty := .ADTType s ((L.θs.lookup h).getD [])
+    pure (g, kindAt g T, T)
+  let L := { L with φ := L.φ.filter fun (_, g) => !invs.any (·.1 == g) }
+  let L := { L with tys := (tys ++ invs).filter (tysCheck R r L) }
   -- the element and the rest of the unfolded typings of the sets of the input in the query
   let sd := ((queryOf r.tuples (appIds r) r.query).flatMap (sdOf 8)).filterMap fun (q, e, rest) =>
     (R.vars.find? fun (x, _) => match L.ctx R x with
@@ -6783,7 +6791,7 @@ def leafTypingOk (R : InputRead) (L : Link) (tv : Id → Bool) (Γ : Id → Opti
   | _ => false) ||
   refTypingOk R L Γ es T c ||
   (match T with
-  | .ADTType s' tps' => match lookup_sort R.sorts s' with
+  | .ADTType s' tps' => match lookup_sort (boolSorts R.funs R.sorts) s' with
     | .Ok (.Sort _ _ (some f) _) =>
       (Inox.Lowered.atK (Inox.Lowered.lower (L.sig R) L.lamCode 1000 Γ
         (.FunctionInvocation f tps' [es])) .any).any (Inox.Lowered.exprEq 1000 · c)
@@ -7762,8 +7770,8 @@ def linkCheckOn (Γq : List (Id × Ty)) (qOk : Expr → Bool) (R : InputRead) (r
           (L.θs.lookup f) g ks k
       | none => true) &&
     L.mg.all (mergeCheck R r L) &&
-    (L.cs.all (constCheck R r L) && L.fps.all (fpCheck R r L)) &&
-    invsBool R.funs R.sorts &&
+    L.cs.all (constCheck R r L) &&
+    L.fps.all (fpCheck R r L) &&
     L.lm.all (fun p => lamFree R r L p.1) &&
     L.gt.all (gtCheck R r L) &&
     L.wa.all (waCheck R r L) &&

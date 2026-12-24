@@ -1751,10 +1751,10 @@ def InputRead.program (R : InputRead) : Program :=
     (if R.extEq then .ExtensionalEquality else .NoFunctionEquality)
     (if R.total then .TotalFunctions else .PartialFunctions)
 
-/-- A program with the datatypes of the input only, which is all that the checks of the link
-read of it: unlike `InputRead.program`, it doesn't depend on the interpretations. -/
+/-- A program with the functions and the datatypes of the input only, which is all that the checks of
+the link read of it: unlike `InputRead.program`, it doesn't depend on the interpretations. -/
 def InputRead.sorted (R : InputRead) : Program :=
-  .Program [] R.ctors R.sorts [] .NoFunctionEquality .PartialFunctions
+  .Program R.funs R.ctors R.sorts [] .NoFunctionEquality .PartialFunctions
 
 /-- The facts of the types of the variables of the input: they have values of these types, those of
 primitive types primitive values, and no type argument binds a type parameter; and which functions
@@ -1885,17 +1885,18 @@ def invVarTyping (x f : Id) (tps : List Ty := []) : Expr :=
 
 /-- The invariants of the variables of the input of datatypes, at the type arguments of their
 sorts, and those of the fields of the variables of datatypes without type parameters and with one
-constructor, which hold of the values of their types. -/
+constructor, which hold of the values of their types: the invariants that are Boolean
+(`boolSorts`). -/
 def typings (R : InputRead) : List Expr :=
   R.vars.flatMap fun p => (match R.vars.lookup p.1 with
-    | some (.ADTType s tps) => match lookup_sort R.sorts s with
+    | some (.ADTType s tps) => match lookup_sort (boolSorts R.funs R.sorts) s with
       | .Ok (.Sort _ _ (some f) _) => [invVarTyping p.1 f tps]
       | _ => []
     | _ => []) ++ match R.vars.lookup p.1 with
     | some (.ADTType s []) => match lookup_sort R.sorts s, onlyCtor R.ctors s with
       | .Ok (.Sort _ [] _ _), some (.Constructor _ _ fs) =>
         (fieldNames fs).filterMap fun sel => match fieldTy fs sel with
-          | some (.ADTType s' []) => match lookup_sort R.sorts s' with
+          | some (.ADTType s' []) => match lookup_sort (boolSorts R.funs R.sorts) s' with
             | .Ok (.Sort _ _ (some f) _) => some (invTyping p.1 sel f)
             | _ => none
           | _ => none
@@ -1949,9 +1950,11 @@ theorem typing_holds {Gs : Graph} [Gs.Reads] {O : Oracle} (hO : O.Sound) {R : In
     (hs : lookup_sort R.sorts s = .Ok (.Sort s0 [] inv eq))
     (hc : onlyCtor R.ctors s = some (.Constructor c0 s1 fs))
     (hU : fieldTy fs sel = some (.ADTType s' []))
-    (hs' : lookup_sort R.sorts s' = .Ok (.Sort s'0 tp' (some f) eq')) :
+    (hs' : lookup_sort (boolSorts R.funs R.sorts) s' = .Ok (.Sort s'0 tp' (some f) eq')) :
     ∃ N : Int, ∀ m, N ≤ m →
       feval Gs O R.program m (.Env [] bs) (invTyping x sel f) = .Ok (.BoolV true) := by
+  have hsb := hs'
+  replace hs' := (lookup_boolSorts_inv hs').1
   simp only [InputRead.program] at hv ⊢
   (rw [(hTW.so hO).has_type] at hv <;> try twf)
   cases v with
@@ -1980,7 +1983,7 @@ theorem typing_holds {Gs : Graph} [Gs.Reads] {O : Oracle} (hO : O.Sound) {R : In
           simp (disch := exact hwi) only [Bool.and_eq_true, (hTW.so hO).invariant_holds,
             decide_eq_true_eq] at hwt
           obtain ⟨_, _, N, r, hN, hr⟩ := hwt
-          obtain rfl := holds_bool (hBI _ _ _ _ _ hs' _ _ _ _ _ hN) hr
+          obtain rfl := holds_bool (hBI _ _ _ _ _ hsb _ _ _ _ _ hN) hr
           rw [hwe] at hN
           simp only [env_types, bind_types] at hN
           obtain ⟨N, hN⟩ := hIH _ _ _ _ _ hs' _ _ _ _ _ hN
@@ -2003,9 +2006,11 @@ theorem var_typing_holds {Gs : Graph} {O : Oracle} (hO : O.Sound) {R : InputRead
     {x s f s0 : Id} {tps : List Ty} {tparams : List Id} {eq : Option Id} {v : Value}
     (hx : lookup_var bs x = .Ok v)
     (hv : O.has_type R.program (.Env [] []) v (.ADTType s tps) = true)
-    (hs : lookup_sort R.sorts s = .Ok (.Sort s0 tparams (some f) eq)) :
+    (hs : lookup_sort (boolSorts R.funs R.sorts) s = .Ok (.Sort s0 tparams (some f) eq)) :
     ∃ N : Int, ∀ m, N ≤ m →
       feval Gs O R.program m (.Env [] bs) (invVarTyping x f tps) = .Ok (.BoolV true) := by
+  have hsb := hs
+  replace hs := (lookup_boolSorts_inv hs).1
   simp only [InputRead.program] at hv ⊢
   have hv0 := hv
   (rw [(hTW.so hO).has_type] at hv <;> try twf)
@@ -2019,7 +2024,7 @@ theorem var_typing_holds {Gs : Graph} {O : Oracle} (hO : O.Sound) {R : InputRead
       simp (disch := exact hwi) only [Bool.and_eq_true, (hTW.so hO).invariant_holds,
         decide_eq_true_eq] at hv
       obtain ⟨_, _, N, r, hN, hr⟩ := hv
-      obtain rfl := holds_bool (hBI _ _ _ _ _ hs _ _ _ _ _ hN) hr
+      obtain rfl := holds_bool (hBI _ _ _ _ _ hsb _ _ _ _ _ hN) hr
       simp only [env_types] at hN
       obtain ⟨N, hN⟩ := hIH _ _ _ _ _ hs _ _ _ _ _ hN
       refine ⟨N, fun m hm => ?_⟩

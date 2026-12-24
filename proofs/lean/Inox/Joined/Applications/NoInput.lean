@@ -1241,7 +1241,7 @@ theorem noInput_bodies {O : Oracle} {R : InputRead} {r : TermSteps} {qOk : Expr 
   rw [← hLp0, ← hFb0] at hlink
   simp only [Bool.and_eq_true, List.all_eq_true] at hlink
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, hfree⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, hdm⟩, ⟨hrm, hrmF⟩⟩, hψ⟩, hψr⟩,
-    hυ⟩, -⟩, -⟩, -⟩, -⟩, hmgc⟩, ⟨hcsc, hfpc⟩⟩, -⟩, hlmc⟩, hgtc⟩, hwac⟩, htypc⟩, -⟩ := hlink
+    hυ⟩, -⟩, -⟩, -⟩, -⟩, hmgc⟩, hcsc⟩, hfpc⟩, hlmc⟩, hgtc⟩, hwac⟩, htypc⟩, -⟩ := hlink
   have htysA : ∀ t ∈ L.tysAll, tysCheck R r L t = true := by
     have h := htypc
     unfold typFnsCheck at h

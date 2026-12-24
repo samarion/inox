@@ -1825,10 +1825,12 @@ theorem inv_call_holds {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typi
     {s f s0 : Id} {tps : List Ty} {tparams : List Id} {eq : Option Id} {v : Value}
     (he : ∀ m, feval noGraph O R.program m (.Env [] bs) e = .Ok v)
     {w : List Binding} (hv : O.has_type R.program (.Env [] w) v (.ADTType s tps) = true)
-    (hs : lookup_sort R.sorts s = .Ok (.Sort s0 tparams (some f) eq)) :
+    (hs : lookup_sort (boolSorts R.funs R.sorts) s = .Ok (.Sort s0 tparams (some f) eq)) :
     ∃ N : Int, ∀ m, N ≤ m →
       feval noGraph O R.program m (.Env [] bs) (.FunctionInvocation f tps [e]) =
         .Ok (.BoolV true) := by
+  have hsb := hs
+  replace hs := (lookup_boolSorts_inv hs).1
   simp only [InputRead.program] at hv he ⊢
   have hv0 := hv
   (rw [(hTW.so hO).has_type] at hv <;> try twf)
@@ -1842,7 +1844,7 @@ theorem inv_call_holds {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typi
       simp (disch := exact hwi) only [Bool.and_eq_true, (hTW.so hO).invariant_holds,
         decide_eq_true_eq] at hv
       obtain ⟨_, _, N, r, hN, hr⟩ := hv
-      obtain rfl := holds_bool (hBI _ _ _ _ _ hs _ _ _ _ _ hN) hr
+      obtain rfl := holds_bool (hBI _ _ _ _ _ hsb _ _ _ _ _ hN) hr
       simp only [env_types] at hN
       obtain ⟨N, hN⟩ := hIH _ _ _ _ _ hs _ _ _ _ _ hN
       refine ⟨N, fun m hm => ?_⟩

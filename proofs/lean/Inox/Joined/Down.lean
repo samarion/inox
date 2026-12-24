@@ -2114,7 +2114,7 @@ theorem holds_sound {G : Graph} [G.Reads] [G.Unfolds] {O : Oracle} {Ps P Pc : Pr
     (hBase : S.urefs ≠ [] → BaseSound Gs G O Ps P C Cd S CT)
     (hPS : PartialOk Gs G O Ps P S C Cd CT)
     (hS0 : TyOk0 O S) (hPc : Inox.Simplified.ctorsOf Pc = Inox.Simplified.ctorsOf Ps ∧
-      Inox.Simplified.sortsOf Pc = Inox.Simplified.sortsOf Ps)
+      Inox.Simplified.sortsOf Pc = Inox.Simplified.sortsOf Ps ∧ progBoolSorts Pc = progBoolSorts Ps)
     (hDK : ∀ s tps E v, S.dsorts s (erase_all tps) = true → closedTys tps = true →
       O.has_type Ps E v (.ADTType s tps) = true →
       Has S.kinds Cd (.data (S.instOf s (erase_all tps))) v ∧ contains_function v = false)
@@ -2246,7 +2246,7 @@ theorem holds_sound {G : Graph} [G.Reads] [G.Unfolds] {O : Oracle} {Ps P Pc : Pr
       exact ⟨max fuel B', hm⟩
     · obtain ⟨a, ha, hh⟩ := List.any_eq_true.mp h
       obtain ⟨m, hm0, hm⟩ := closedQ_holds hO hTW
-        (by cases Pc; cases Ps; exact hPc.1) (by cases Pc; cases Ps; exact hPc.2)
+        (by cases Pc; cases Ps; exact hPc.1) (by cases Pc; cases Ps; exact hPc.2.1)
         (fun ht => hC.totalP ht) hty hNx ha hq
       exact holds_sound hO hTW hTP hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS hS0 hPc hDK hBI hIH hTr hRH hGFs hTI hU hty hNx hCg hE hW hKW hQW hTk hBx
         n a q' m hm0 hT hh hm

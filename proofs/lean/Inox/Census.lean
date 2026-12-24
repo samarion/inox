@@ -367,7 +367,6 @@ def linkParts [ByResults] (R : InputRead) (r : TermSteps) (L : Link) : List (Str
    ("the functions of the constant arrays are free functions to maps", L.cs.all (constCheck R r L)),
    ("the reversed applications are linked", L.ψr.all (fun (x, g) => rappCheck R r L x g)),
    ("the floating-point functions are linked", L.fps.all (fpCheck R r L)),
-   ("the functions of Booleans are invariant", invsBool R.funs R.sorts),
    ("the variables of lambdas are fresh", L.lm.all (fun p => lamFree R r L p.1)),
    ("the graphs of the types of function values are checked", L.gt.all (gtCheck R r L)),
    ("the functions that apply function values are linked", L.wa.all (waCheck R r L)),

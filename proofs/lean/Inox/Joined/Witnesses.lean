@@ -761,7 +761,7 @@ def falseCheck (S : LSig) (Pi : Program) (τok : TypGuards) (cg : Wits) (ω : Li
     (match e, b' with
     | .Forall [.Param x (.ADTType s tps)] body, .Implies τ b'' =>
       (match typIn (S.ctors · (erase_all tps)) (S.fields (S.instOf s (erase_all tps)))
-          (Inox.Simplified.ctorsOf Pi) (Inox.Simplified.sortsOf Pi) x s tps 100 τ with
+          (Inox.Simplified.ctorsOf Pi) (progBoolSorts Pi) x s tps 100 τ with
         | some τi => quotFreeSort S (Inox.Simplified.ctorsOf Pi) s &&
           (lowersCheck S 1000 (wctx Γ cg ω [.Param x (.ADTType s tps)]) τi τ .prim ||
           (dataWit S s tps && lowersCheck S 1000 (dataCtx Γ ω x (S.instOf s (erase_all tps))) τi τ .prim))
@@ -2208,9 +2208,11 @@ theorem inv_true {O : Oracle} (hO : O.Sound) {fns cs ss is eqs ft} (hTW : O.Typi
     {u : Value} {s f s0 : Id} {eq : Option Id}
     (he : ∀ fuel, feval Gs O (.Program fns cs ss is eqs ft) fuel env e = .Ok u)
     (hu : O.has_type (.Program fns cs ss is eqs ft) E u (.ADTType s []) = true)
-    (hs : lookup_sort ss s = .Ok (.Sort s0 [] (some f) eq)) :
+    (hs : lookup_sort (boolSorts fns ss) s = .Ok (.Sort s0 [] (some f) eq)) :
     ∃ N : Int, ∀ m, N ≤ m → feval Gs O (.Program fns cs ss is eqs ft) m env
       (.FunctionInvocation f [] [e]) = .Ok (.BoolV true) := by
+  have hsb := hs
+  replace hs := (lookup_boolSorts_inv hs).1
   have hu0 := hu
   (rw [(hTW.so hO).has_type] at hu <;> try twf)
   cases u with
@@ -2223,7 +2225,7 @@ theorem inv_true {O : Oracle} (hO : O.Sound) {fns cs ss is eqs ft} (hTW : O.Typi
       simp (disch := exact hwi) only [Bool.and_eq_true, (hTW.so hO).invariant_holds,
         decide_eq_true_eq] at hu
       obtain ⟨_, _, N, r, hN, hr⟩ := hu
-      obtain rfl := holds_bool (hBI _ _ _ _ _ hs _ _ _ _ _ hN) hr
+      obtain rfl := holds_bool (hBI _ _ _ _ _ hsb _ _ _ _ _ hN) hr
       obtain ⟨N, hN⟩ := hIH _ _ _ _ _ hs _ _ _ _ _ hN
       refine ⟨N, fun m hm => ?_⟩
       have hcall := (Inox.FMono.fcall_mono_all hO (G := Gs) (O := O)
@@ -2255,7 +2257,7 @@ theorem fieldIn_true {O : Oracle} (hO : O.Sound) {fns cs ss is eqs ft} (hTW : O.
     (henv : env_types E' = bind_types tparams tps tenv)
     (hp : O.params_have_types (.Program fns cs ss is eqs ft) E' vs fs = true)
     (hfs : ∀ p ∈ fs, Gs.sel (paramName p) = none)
-    {f : Id} {a e : Expr} (h : fieldIn Fd ss x (tparams.zip tps) fs f a = some e) :
+    {f : Id} {a e : Expr} (h : fieldIn Fd (boolSorts fns ss) x (tparams.zip tps) fs f a = some e) :
     ∃ N : Int, ∀ fuel, N ≤ fuel →
       feval Gs O (.Program fns cs ss is eqs ft) fuel env e = .Ok (.BoolV true) := by
   unfold fieldIn at h
@@ -2287,7 +2289,7 @@ theorem bodyIn_true {O : Oracle} (hO : O.Sound) {fns cs ss is eqs ft} (hTW : O.T
     (henv : env_types E' = bind_types tparams tps tenv)
     (hp : O.params_have_types (.Program fns cs ss is eqs ft) E' vs fs = true)
     (hfs : ∀ p ∈ fs, Gs.sel (paramName p) = none)
-    {a e : Expr} (h : bodyIn Fd ss x (tparams.zip tps) fs a = some e) :
+    {a e : Expr} (h : bodyIn Fd (boolSorts fns ss) x (tparams.zip tps) fs a = some e) :
     ∃ N : Int, ∀ fuel, N ≤ fuel →
       feval Gs O (.Program fns cs ss is eqs ft) fuel env e = .Ok (.BoolV true) := by
   unfold bodyIn at h
@@ -2306,17 +2308,28 @@ theorem bodyIn_true {O : Oracle} (hO : O.Sound) {fns cs ss is eqs ft} (hTW : O.T
     · exact fieldIn_true hO hTW hBI hIH hx hc henv hp hfs h
     · cases h
 
+theorem sortSub_boolSorts (fs : List FunDef) (ss : List ADTSort) (s : Id) (tps : List Ty) :
+    sortSub (boolSorts fs ss) s tps = sortSub ss s tps := by
+  unfold sortSub
+  cases h : lookup_sort ss s with
+  | Ok srt => cases srt; rw [lookup_boolSorts_of h]
+  | _ =>
+    cases h' : lookup_sort (boolSorts fs ss) s with
+    | Ok srt => cases srt; obtain ⟨_, h1, _⟩ := lookup_boolSorts h'; rw [h] at h1; cases h1
+    | _ => rfl
+
 theorem typIn_true {O : Oracle} (hO : O.Sound) {fns cs ss is eqs ft} (hTW : O.TypingWF (.Program fns cs ss is eqs ft))
     (hBI : InvsBool O (.Program fns cs ss is eqs ft)) (hIH : InvsOn Gs O (.Program fns cs ss is eqs ft)) {K Fd : Id → Option Id}
     {env : Env} {x s : Id} {tps : List Ty} {v : Value} (hx : lookup_var (env_vars env) x = .Ok v)
     {E : Env} (hv : O.has_type (.Program fns cs ss is eqs ft) E v (.ADTType s tps) = true)
     (hS : ∀ c fs, (c, fs) ∈ sortCtors cs s → ∀ p ∈ fs, Gs.sel (paramName p) = none) :
-    ∀ (n : Nat) (τ τi : Expr), typIn K Fd cs ss x s tps n τ = some τi → ∃ N : Int, ∀ fuel,
+    ∀ (n : Nat) (τ τi : Expr), typIn K Fd cs (boolSorts fns ss) x s tps n τ = some τi → ∃ N : Int, ∀ fuel,
       N ≤ fuel → feval Gs O (.Program fns cs ss is eqs ft) fuel env τi = .Ok (.BoolV true) := by
   have hv0 := hv
   obtain ⟨c0, vtps, vs, fs0, tparams, rfl, hc0, hσ, hp⟩ := has_type_adt hO hTW hv
+  rw [← sortSub_boolSorts fns] at hσ
   have hone : ∀ a τi, (match sortCtors cs s with
-      | [(_, fs)] => (bodyIn Fd ss x (sortSub ss s tps) fs a).map fun a' =>
+      | [(_, fs)] => (bodyIn Fd (boolSorts fns ss) x (sortSub (boolSorts fns ss) s tps) fs a).map fun a' =>
         Expr.IfExpr (.BooleanLiteral true) a' (.BooleanLiteral true)
       | _ => none) = some τi → ∃ N : Int, ∀ fuel, N ≤ fuel →
       feval Gs O (.Program fns cs ss is eqs ft) fuel env τi = .Ok (.BoolV true) := by
@@ -2335,7 +2348,7 @@ theorem typIn_true {O : Oracle} (hO : O.Sound) {fns cs ss is eqs ft} (hTW : O.Ty
       simp only [feval_boolA, fevalA, dite_true]
       exact hN fuel hf
     · cases h
-  have hinvc : ∀ τi, (match lookup_sort ss s, tps with
+  have hinvc : ∀ τi, (match lookup_sort (boolSorts fns ss) s, tps with
       | .Ok (.Sort _ [] (some f) _), [] => some (Expr.FunctionInvocation f [] [.Variable x])
       | _, _ => none) = some τi → ∃ N : Int, ∀ fuel, N ≤ fuel →
       feval Gs O (.Program fns cs ss is eqs ft) fuel env τi = .Ok (.BoolV true) := by
@@ -3046,7 +3059,7 @@ theorem false_sound {G : Graph} [G.Reads] [G.Unfolds] {O : Oracle} {Ps P Pc : Pr
     (hBase : S.urefs ≠ [] → BaseSound Gs G O Ps P C Cd S CT)
     (hPS : PartialOk Gs G O Ps P S C Cd CT)
     (hS0 : TyOk0 O S) (hPc : Inox.Simplified.ctorsOf Pc = Inox.Simplified.ctorsOf Ps ∧
-      Inox.Simplified.sortsOf Pc = Inox.Simplified.sortsOf Ps)
+      Inox.Simplified.sortsOf Pc = Inox.Simplified.sortsOf Ps ∧ progBoolSorts Pc = progBoolSorts Ps)
     (hDK : ∀ s tps E v, S.dsorts s (erase_all tps) = true → closedTys tps = true →
       O.has_type Ps E v (.ADTType s tps) = true →
       Has S.kinds Cd (.data (S.instOf s (erase_all tps))) v ∧ contains_function v = false)
@@ -3367,7 +3380,7 @@ theorem false_sound {G : Graph} [G.Reads] [G.Unfolds] {O : Oracle} {Ps P Pc : Pr
           obtain ⟨N, hτi⟩ : ∃ N : Int, ∀ f, N ≤ f →
               feval Gs O Ps f (.Env tys (append_env [.Binding x v] vars)) τi =
                 .Ok (.BoolV true) := by
-            rw [hPc.1, hPc.2] at hti
+            rw [hPc.1, hPc.2.2] at hti
             cases Ps with
             | Program fns cs ss is eqs ft =>
               rw [hPc.1] at hpl

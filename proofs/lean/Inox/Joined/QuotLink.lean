@@ -701,7 +701,7 @@ theorem firstOrder_merges [ByResults] {xq : LK → Bool} (hchk : firstOrderCheck
   unfold linkCheckOn at hlink
   simp only [Bool.and_eq_true, List.all_eq_true] at hlink
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩,
-    -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, hmgc⟩, ⟨-, -⟩⟩, -⟩,
+    -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, hmgc⟩, -⟩, -⟩,
     -⟩, -⟩, -⟩, ⟨-, -⟩⟩, ⟨-, -⟩, -⟩ := hlink
   exact hmgc
 
@@ -990,13 +990,13 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} (off : ¬ByResults.on) (
   unfold linkCheckOn at hlink
   simp only [Bool.and_eq_true, List.all_eq_true] at hlink
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hdl, hfree⟩, hprim⟩, hq⟩, hfuns⟩, hvars⟩, hρ⟩, hctors⟩, hκ⟩, hσ⟩,
-    hfk⟩, hdm⟩, hrm⟩, hψ⟩, hψr⟩, hυ⟩, hnd⟩, hwk'⟩, hwl⟩, hrfuns⟩, hmgc⟩, ⟨hcsc, hfpc⟩⟩, hinvb⟩,
+    hfk⟩, hdm⟩, hrm⟩, hψ⟩, hψr⟩, hυ⟩, hnd⟩, hwk'⟩, hwl⟩, hrfuns⟩, hmgc⟩, hcsc⟩, hfpc⟩,
     hlmc⟩, hgtc⟩, hwac⟩, ⟨hheld, htyp⟩⟩, ⟨hgnd, hgk⟩, htdc⟩ := hlink
   have hsrc' := hsrc
   simp only [sourceCheck, Bool.and_eq_true] at hsrc'
   have hFd := foData_of_check hsrc'.1.1.1.1
   have hDo := dataOk_of_check hsrc'.1.1.1.1
-  have hBI : InvsBool O R.program := invsBool_sound hO hinvb
+  have hBI : InvsBool O R.program := invsBool_sound hO
   -- the values of the variables of the input, and those with their representatives
   have hvC : ∀ x T, R.vars.lookup x = some T → dataVarTy R L T = true ∨ fnVarQ R L (x, T) = true :=
     fun x T hx => (Bool.or_eq_true_iff.mp (hvT _ (Inox.Lowered.mem_of_lookup hx))).imp_right fun h =>
@@ -1526,7 +1526,7 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} (off : ¬ByResults.on) (
         rfl
       obtain ⟨n, hn⟩ := hsol q hqm
       obtain ⟨B, hB⟩ := holds_applyLams (Pc := R.sorted) hO hTW hTQ hS hLam hKo hMo hAp hF hC hGn hIn
-        hInl hpt ⟨rfl, rfl⟩
+        hInl hpt ⟨rfl, rfl, rfl⟩
         (fun s tps E v hd hcl ht => ⟨hHas _ v _ E ht (dsorts_noCloT hO hTW hd hcl ht)
           (dsorts_has hO hTW (fun _ _ _ _ _ _ _ => trivial) hd hcl ht), dsorts_noCloT hO hTW hd hcl ht⟩)
         (fun v' a c s' E' hw h => by
@@ -1557,7 +1557,7 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} (off : ¬ByResults.on) (
           ftruth Gs O R.program fuel (.Env [] bs) e = .Ok true →
           ∃ B : Int, ∀ f, B ≤ f → feval G O (linkProgram R r L) f (.Env [] bs') e' = .Ok (.BoolV true) :=
         fun fuel e e' hc hn => holds_applyLams (Pc := R.sorted) hO hTW hTQ hS hLam hKo hMo hAp hF hC hGn hIn
-          hInl hpt ⟨rfl, rfl⟩
+          hInl hpt ⟨rfl, rfl, rfl⟩
           (fun s tps E v hd hcl ht => ⟨hHas _ v _ E ht (dsorts_noCloT hO hTW hd hcl ht)
             (dsorts_has hO hTW (fun _ _ _ _ _ _ _ => trivial) hd hcl ht), dsorts_noCloT hO hTW hd hcl ht⟩)
           (fun v' a c s' E' hw h => by

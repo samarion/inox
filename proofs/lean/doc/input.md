@@ -922,6 +922,10 @@ none is, and the input is first checked without assuming any (`linkCheck`).
   types (`var_typing_holds`, `typing_holds`), with enough fuel. The parameter of
   an invariant is of the kind of the values of its datatype, so that its body
   reads their fields.
+- An invariant that is a proposition, such as one with a quantifier, may have no
+  equation in the query. Its free predicate is then read as the typing of its
+  datatype (`Link.tys`), which is true of the values of the datatype. Only the
+  invariants with Boolean results are evaluated (`boolSorts`).
 - The query may assume what a constraint of the input, after its steps, is
   lowered to, as that holds where the constraints do.
 
