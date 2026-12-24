@@ -195,4 +195,100 @@ theorem base_sound (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Fun
     ((lowers_sound _ n).1 _ _ _ _ h) B env env' hE fuel (Int.self_le_toNat fuel) v hv
   exact ⟨hk, v', rv, max fuel B', fun f hf => e2 f hf⟩
 
+
+/-! ## The signature of the bodies of lemmas -/
+
+/-- The signature that the bodies of lemmas are lowered with: without lemmas, functions and
+refinements of results of uninterpreted functions, so that what it lowers is sound whatever the
+lemmas state. -/
+def LSig.lemSig (S : LSig) : LSig :=
+  { S with lemmas := fun _ => none, funs := fun _ _ => none, urefs := [] }
+
+/-- What `S` keeps of `Ctors` at `S.lemSig`. -/
+theorem Ctors.lemSig {Ps P : Program} {S : LSig} (hC : Ctors Ps P S) : Ctors Ps P S.lemSig :=
+  { hC with }
+
+/-- `lowers_eval0` at `S.lemSig`, from what `lowers_eval0` needs at `S` but `Source`, which it
+needs at `S.lemSig`, and what the functions, lemmas and refinements of results that `S.lemSig`
+drops need. -/
+theorem lowers_eval0_lemSig (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hC : Ctors Ps P S)
+    (hApp : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w →
+      ∀ j B, codesAt CT g C j = some B → B w →
+      ∀ vs vs', Has S.kinds Cd (.tuple ks) (.TupleV vs) → VKs S.cmap C ks vs vs' CT →
+        ∀ fuel r, fapply Gs O Ps fuel w vs = .Ok r → Has S.kinds Cd k r ∧
+          ∃ r', VK S.cmap C k r r' CT ∧ ∃ gg, G g = some gg ∧ gg (.IntV j :: vs') = .Ok r')
+    (hUn : ∀ f c g, S.unints f = some (c, g) → ∀ fuel vs r, unintEval Gs O Ps fuel f vs = .Ok r →
+      ∃ w j B, Cd g w ∧ codesAt CT g C j = some B ∧ B w ∧ fapply Gs O Ps fuel w vs = .Ok r ∧
+        ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j) ∧
+        (∀ t, S.utyp f = some t →
+          ∃ gt, G t = some gt ∧ gt [.IntV j] = .Ok (.BoolV true)) ∧
+        ∀ t, S.restyp f t = true → ∀ ks k, S.apps g = some (ks, k) →
+          Has S.kinds Cd (.tuple ks) (.TupleV vs) →
+          ∀ v', VK S.cmap C k r v' CT →
+          ∃ gt, G t = some gt ∧ gt [v'] = .Ok (.BoolV true))
+    (hUnT : ∀ f θ c g, S.unintsT f θ = some (c, g) → ∀ fuel vs r,
+      unintEvalAt Gs O Ps fuel f θ vs = .Ok r →
+      ∃ w j B, Cd g w ∧ codesAt CT g C j = some B ∧ B w ∧ fapply Gs O Ps fuel w vs = .Ok r ∧
+        ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j))
+    (hGF : ∀ f g ks k, S.gfuns f = some (g, ks, k) → ∀ fuel tps tenv vs v,
+      Has S.kinds (Cd) (.tuple ks) (.TupleV vs) →
+      fcall Gs O Ps fuel f tps tenv vs = .Ok v →
+      Has S.kinds (Cd) k v ∧ ∃ gg, G g = some gg ∧ gg vs = .Ok v)
+    (hLamC : ValuesOk CT S C Cd Gs G O Ps)
+    (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧
+      ∀ ts, S.inlT f = some ts → ts = tparams)
+    (hMerge : MapsOk G O P S)
+    (hPS : PartialOk Gs G O Ps P S C Cd CT)
+    (hSrc : Source Gs G O Ps P S.lemSig C Cd CT)
+    (hS0 : S.tenv = []) (n : Nat) {Γ : Id → Option (Expr × LK)} {e e' : Expr} {k : LK}
+    (h : Lowers S.lemSig Γ e e' k) (B : Int) (env env' : Env)
+    (hE : EnvOk G O P S.cmap C S.kinds Cd B Γ env env' CT) (fuel : Int)
+    (hf : fuel ≤ n)
+    (v : Value) (hv : feval Gs O Ps fuel env e = .Ok v) :
+    Has S.kinds Cd k v ∧ ∃ v' : Value, VK S.cmap C k v v' CT ∧ ∃ B' : Int,
+      ∀ fuel' : Int, max fuel B' ≤ fuel' → feval G O P fuel' env' e' = .Ok v' := by
+  obtain ⟨h1, v', h2, B', -, h3⟩ := lowers_eval0 (S := S.lemSig) hO hTW (fun _ _ _ _ _ h => by cases h) ({ hC with } : Ctors Ps P S.lemSig) (fun _ _ _ _ _ h => by cases h) hSrc hApp hUn hUnT hGF
+    { hLamC with } hInl (fun _ _ _ _ h => by cases h) hMerge (fun h => absurd rfl h) hPS hS0 n h B env env' hE fuel hf v hv
+  exact ⟨h1, v', h2, B', h3⟩
+
+/-- `lowers_truth` at `S.lemSig`, from what `lowers_truth` needs at `S` but `Source`, which it
+needs at `S.lemSig`, and what the functions, lemmas and refinements of results that `S.lemSig`
+drops need. -/
+theorem lowers_truth_lemSig (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hC : Ctors Ps P S)
+    (hApp : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w →
+      ∀ j B, codesAt CT g C j = some B → B w →
+      ∀ vs vs', Has S.kinds Cd (.tuple ks) (.TupleV vs) → VKs S.cmap C ks vs vs' CT →
+        ∀ fuel r, fapply Gs O Ps fuel w vs = .Ok r → Has S.kinds Cd k r ∧
+          ∃ r', VK S.cmap C k r r' CT ∧ ∃ gg, G g = some gg ∧ gg (.IntV j :: vs') = .Ok r')
+    (hUn : ∀ f c g, S.unints f = some (c, g) → ∀ fuel vs r, unintEval Gs O Ps fuel f vs = .Ok r →
+      ∃ w j B, Cd g w ∧ codesAt CT g C j = some B ∧ B w ∧ fapply Gs O Ps fuel w vs = .Ok r ∧
+        ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j) ∧
+        (∀ t, S.utyp f = some t →
+          ∃ gt, G t = some gt ∧ gt [.IntV j] = .Ok (.BoolV true)) ∧
+        ∀ t, S.restyp f t = true → ∀ ks k, S.apps g = some (ks, k) →
+          Has S.kinds Cd (.tuple ks) (.TupleV vs) →
+          ∀ v', VK S.cmap C k r v' CT →
+          ∃ gt, G t = some gt ∧ gt [v'] = .Ok (.BoolV true))
+    (hUnT : ∀ f θ c g, S.unintsT f θ = some (c, g) → ∀ fuel vs r,
+      unintEvalAt Gs O Ps fuel f θ vs = .Ok r →
+      ∃ w j B, Cd g w ∧ codesAt CT g C j = some B ∧ B w ∧ fapply Gs O Ps fuel w vs = .Ok r ∧
+        ∃ gc, G c = some gc ∧ gc [] = .Ok (.IntV j))
+    (hGF : ∀ f g ks k, S.gfuns f = some (g, ks, k) → ∀ fuel tps tenv vs v,
+      Has S.kinds (Cd) (.tuple ks) (.TupleV vs) →
+      fcall Gs O Ps fuel f tps tenv vs = .Ok v →
+      Has S.kinds (Cd) k v ∧ ∃ gg, G g = some gg ∧ gg vs = .Ok v)
+    (hLamC : ValuesOk CT S C Cd Gs G O Ps)
+    (hInl : ∀ f ps b, S.inl f = some (ps, b) → ∃ tparams, FunIn f tparams ps b Ps ∧
+      ∀ ts, S.inlT f = some ts → ts = tparams)
+    (hMerge : MapsOk G O P S)
+    (hPS : PartialOk Gs G O Ps P S C Cd CT)
+    (hSrc : Source Gs G O Ps P S.lemSig C Cd CT)
+    {Θ : List (Id × Ty)} {Γ : Id → Option (Expr × LK)} {e e' : Expr}
+    (h : Lowers (S.lemSig.at Θ) Γ e e' (propK e)) {B : Int} {env env' : Env}
+    (hΓ : EnvOk G O P S.cmap C S.kinds Cd B Γ env env' CT) (hTy : TyOk O Θ env)
+    {fuel : Int} {r : Bool} (hr : ftruth Gs O Ps fuel env e = .Ok r) :
+    ∃ m : Int, ∀ f : Int, m ≤ f → ftruth G O P f env' e' = .Ok r :=
+  lowers_truth (S := S.lemSig) hO hTW (fun _ _ _ _ _ h => by cases h) ({ hC with } : Ctors Ps P S.lemSig) (fun _ _ _ _ _ h => by cases h) hSrc hApp hUn hUnT hGF
+    { hLamC with } hInl (fun _ _ _ _ h => by cases h) hMerge (fun h => absurd rfl h) hPS h hΓ hTy hr
+
 end Inox.Lowered

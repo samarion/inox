@@ -690,6 +690,7 @@ theorem vk_comps {k : LK} {vs vs' : List Value} (h : VK K C k (.TupleV vs) (.Tup
   | sbv _ => obtain ⟨_, h, -⟩ := h; cases h
   | fp _ _ => obtain ⟨_, h, -⟩ := h; cases h
   | rm => obtain ⟨_, h, -⟩ := h; cases h
+  | truth => obtain ⟨⟨_, _, h⟩, -⟩ := h; cases h
   | fn _ _ => obtain ⟨_, _, h, -⟩ := h; cases h
   | data _ => cases vk_data.mp h
   | code _ => cases h

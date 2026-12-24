@@ -284,6 +284,7 @@ theorem low_scalar {v a : Value} (hp : IsPrim v = true) (h : Own.VK K C k v a CT
   | sbv => simp only [Own.VK] at h; obtain ⟨i, rfl, rfl, -⟩ := h; exact .inr ⟨rfl, rfl⟩
   | fp => simp only [Own.VK] at h; obtain ⟨i, rfl, rfl, -⟩ := h; exact .inr rfl
   | rm => simp only [Own.VK] at h; obtain ⟨i, rfl, rfl⟩ := h; exact .inr rfl
+  | truth => simp only [Own.VK] at h; obtain ⟨⟨_, _, rfl⟩, -⟩ := h; simp [IsPrim] at hp
   | tuple | tupd | mset | mmap => cases v <;> simp [IsPrim] at hp <;> simp [Own.VK] at h
 
 /-- A closure of the input is lowered to an integer that stands for it, or to a closure that

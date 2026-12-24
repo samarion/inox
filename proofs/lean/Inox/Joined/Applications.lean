@@ -9324,6 +9324,9 @@ theorem lemsCheck_accepted {R : InputRead} {r : TermSteps} {L : Link}
     · exact absurd h hc.2
     · exact h.2.1
 
+theorem lemsCheck_inBs (R : InputRead) (r : TermSteps) (L : Link) (bs : List Binding) :
+    lemsCheck R r (L.withInBs bs) = lemsCheck R r L := rfl
+
 open Eo SmtEval Smtm in
 /-- What a predicate that evaluates to true gives of the terms that its variables have: its
 translation at them. The lowering is that of the link that the check accepts, which the code finds once
@@ -14017,7 +14020,7 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
   -- the link that the check holds of: `L0`, or it with refinements of
   -- results of calls assumed, which differ in nothing else
   obtain ⟨L, hlink, hLrefs, hLc, hLμ, hLτ, hLur, hLp0, hFb0, hLcx, hLρ, hLfnT, hLap, hLlm,
-      hLla, hLlc, hLtys, hLL, hLA, hLτs, hLed, hLfg, hLna⟩ : ∃ L,
+      hLla, hLlc, hLtys, hLL, hLA, hLτs, hLed, hLfg, hLna, hLlem⟩ : ∃ L,
       linkCheckAt R r L = true ∧
       L0.refinements R = L.refinements R ∧
       (L0.sig R).ctors = (L.sig R).ctors ∧ L0.μ = L.μ ∧
@@ -14030,20 +14033,21 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
       (L = Link.withInBs { L0 with ur := [] } (bs ++ L0.witBs O R bs) ∨
         L = (L0.withRefs R r).withInBs (bs ++ L0.witBs O R bs)) ∧
       (L0.accepted R r).sig R = L.sig R ∧
-      L0.τs = L.τs ∧ L0.ds R = L.ds R ∧ L0.fg = L.fg ∧ L0.na = L.na := by
+      L0.τs = L.τs ∧ L0.ds R = L.ds R ∧ L0.fg = L.fg ∧ L0.na = L.na ∧ lemsCheck R r L = true := by
     have h := linkCheckAt_accepted hlink
-    rcases accepted_cases L0 R r with hA | hA <;> rw [hA] at h
+    have hl := lemsCheck_accepted hlink
+    rcases accepted_cases L0 R r with hA | hA <;> rw [hA] at h hl
     · exact ⟨Link.withInBs { L0 with ur := [] } (bs ++ L0.witBs O R bs), (linkCheckAt_inBs R r _ _).trans h, rfl, rfl,
         rfl, rfl, .inl rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, .inl rfl,
         (congrArg (fun l => Link.sig l R) hA).trans (sig_inBs R _ _).symm, rfl,
-        ((ds_inBs R _ _).trans (ds_refs ..)).symm, rfl, rfl⟩
+        ((ds_inBs R _ _).trans (ds_refs ..)).symm, rfl, rfl, (lemsCheck_inBs R r _ _).trans hl⟩
     · exact ⟨(L0.withRefs R r).withInBs (bs ++ L0.witBs O R bs), (linkCheckAt_inBs R r _ _).trans h,
         (withRefs_refinements (R := R) (r := r) L0).symm,
         (withRefs_ctors (R := R) (r := r) L0).symm, rfl, rfl,
         .inr ((withRefs_ur (R := R) (r := r) L0).trans (refsOf_inBs R _ _).symm),
         rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
         rfl, .inr rfl, (congrArg (fun l => Link.sig l R) hA).trans (sig_inBs R _ _).symm, rfl,
-        ((ds_inBs R _ _).trans (ds_withRefs ..)).symm, rfl, rfl⟩
+        ((ds_inBs R _ _).trans (ds_withRefs ..)).symm, rfl, rfl, (lemsCheck_inBs R r _ _).trans hl⟩
   -- the solution that the graph reads the types of the typing symbols at (`Link.tysD`)
   have hinBs : L.inBs = bs ++ L.witBs O R bs := by rcases hLL with rfl | rfl <;> rfl
   have : PerLink O R L := by
@@ -14310,9 +14314,10 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
   have hGn : ∀ f o g' ks k, (L.sig R).funs f o = some (g', ks, k) → noGraph f = none →
       appGraph cd O R L (codesT O R.program cd) (dataOf r) g' = none :=
     fun f o g' ks k h _ => hGf f o g' ks k h
-  have hSrc : Source noGraph (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O R.program
-      (linkProgram R r L0) (L.sig R) (codesT O R.program cd) (CodeTy O R L) (linkCT O cd R L) :=
-    source_none hO hC hEqS codesT_plain codeTy_clo (fun _ => trivial)
+  -- the signature that the bodies of lemmas are lowered with
+  have hSrcL : Source noGraph (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O R.program
+      (linkProgram R r L0) (L.sig R).lemSig (codesT O R.program cd) (CodeTy O R L) (linkCT O cd R L) :=
+    source_none hO hC.lemSig hEqS codesT_plain codeTy_clo (fun _ => trivial)
       (fun _ _ => rfl) (fun _ _ => rfl) (fun _ => rfl)
       fun _ h env => closedTrue_holds h env
   have hGe : ∀ e ∈ r.equations,
@@ -15351,6 +15356,62 @@ private theorem input_link_model_base_core {O : Oracle} (hO : O.Sound) (hEC : O.
           exact ⟨_, gf_graph hgfnd.1 hm hi hT hυc hmc hcs0 hfp0 hlm0 hlc0 hlf0 hty0,
             gfFn_stuck hO hTW hi (has_primKs (gfInfo_spec hi).2.2.1 hHas) hs⟩
         · cases h
+    -- the lemmas of the input, whose bodies are lowered to those of the query
+    have hSrc : Source noGraph (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O R.program
+        (linkProgram R r L0) (L.sig R) (codesT O R.program cd) (CodeTy O R L) (linkCT O cd R L) := by
+      have hValL : ∀ (E' : Env) B (Γ : Id → Option (Expr × LK)) env e e' k fuel v,
+          EnvOk (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O (linkProgram R r L0)
+            (L.sig R).cmap (codesT O R.program cd) (L.sig R).kinds (CodeTy O R L) B Γ env E'
+            (linkCT O cd R L) →
+          Inox.Lowered.lowersCheck (L.sig R).lemSig 1000 Γ e e' k = true →
+          feval noGraph O R.program fuel env e = .Ok v →
+          Has (L.sig R).kinds (CodeTy O R L) k v ∧
+            ∃ v', VK (L.sig R).cmap (codesT O R.program cd) k v v' (linkCT O cd R L) ∧
+              ∃ B' : Int, ∀ m, B' ≤ m →
+                feval (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O (linkProgram R r L0)
+                  m E' e' = .Ok v' := by
+        intro E' B Γ env e e' k fuel v hEo hlc hev
+        obtain ⟨hh, v', rv, B', hm⟩ := Inox.Lowered.lowers_eval0_lemSig hO hTW hC hApp hUn hUnT
+          hGF hLamC hInl hMerge hPS hSrcL rfl fuel.toNat
+          ((Inox.Lowered.lowers_sound _ 1000).1 _ _ _ _ hlc) _ env _ hEo fuel
+          (Int.self_le_toNat fuel) _ hev
+        exact ⟨hh, v', rv, max fuel B', hm⟩
+      refine { hSrcL with ans := fun _ _ _ _ _ _ h => by cases h, lem := ?_ }
+      intro f g ks hfl vs vs' hHas hvrs tps tps' tenv tenv' n rr h m hm
+      have hmem : (f, g, ks) ∈ L.lemPairs R := by
+        simp only [Link.sig, Option.bind_eq_some_iff, Option.map_eq_some_iff] at hfl
+        obtain ⟨g0, hg0, ⟨ks0, U0⟩, hks, he⟩ := hfl
+        cases he
+        exact List.mem_filterMap.mpr ⟨(f, g0), Inox.Lowered.mem_of_lookup hg0, by simp [hks]⟩
+      have hlc := hLlem
+      unfold lemsCheck at hlc
+      rw [← hFb0] at hlc
+      simp only [Bool.or_eq_true, Bool.and_eq_true, List.all_eq_true, List.any_eq_true,
+        List.isEmpty_iff] at hlc
+      rcases hlc with hlc | ⟨⟨hlp, -⟩, hpp⟩
+      · simp [Link.lemPairs, hlc] at hmem
+      have hok := qLow_okU (S := (L.sig R).lemSig) (prs := L.predPairs R)
+        (U := unfoldQ (L.sig R).lemSig L.lamCode R.funs (L.pqUfs R)) (Ps := R.funs)
+        (Pqs := r.equations.map funOf ++ freeDefs (freeSigs r) (freeBodies R r L0))
+        (Itop := fun _ _ => True) (leaf := pqLeaf (L.sig R).lemSig) (Gq := fun _ _ => false) hO
+        (fun p hp => (hpp p hp).1) (fun _ _ => rfl)
+        (fun p hp => by
+          obtain ⟨e, he, hen⟩ := (hpp p hp).2
+          rw [← beq_iff_eq.mp hen]
+          exact hGe e he)
+        (fun γ env env' hI b e e' hl f hf => by
+          obtain ⟨B, hEo⟩ := hI.2
+          have hLw := (Inox.Lowered.lowers_sound _ 1000).1 _ _ _ _ hl
+          have hSat : ∀ S : Inox.Lowered.LSig, S.at S.tenv = S := fun S => by cases S; rfl
+          rw [← hSat (L.sig R).lemSig] at hLw
+          exact Inox.Lowered.lowers_truth_lemSig hO hTW hC hApp hUn hUnT hGF hLamC hInl hMerge hPS
+            hSrcL (Θ := (L.sig R).tenv) hLw hEo (tyOk_nil _ _) hf)
+        (fun _ _ _ _ _ h => by simp at h) hValL (unfoldQ_ok (fun _ _ => rfl) hValL)
+      exact lemmaPairs_sound hO hok (fun p hp => (hlp p hp).1) (fun _ _ => rfl)
+        (fun p hp => by
+          obtain ⟨e, he, hen⟩ := (hlp p hp).2
+          rw [← beq_iff_eq.mp hen]
+          exact hGe e he) hmem hHas hvrs tps tps' tenv tenv' h hm
     have hBase : (L.sig R).urefs ≠ [] →
         BaseSound noGraph (appGraph cd O R L (codesT O R.program cd) (dataOf r)) O R.program (linkProgram R r L0)
           (codesT O R.program cd) (CodeTy O R L)

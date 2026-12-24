@@ -7022,12 +7022,6 @@ that hold at its top (`Link.guardQ`). -/
 def Link.pqLow (R : InputRead) (L : Link) : PolLow QCtx :=
   qLowB (L.sig R) (L.predPairs R) (pqLeaf (L.sig R)) (L.guardQ R) (L.pqU R)
 
-/-- The signature that the bodies of lemmas are lowered with: without lemmas, functions and
-refinements of results of uninterpreted functions, so that what it lowers is sound whatever the
-lemmas state. -/
-def _root_.Inox.Lowered.LSig.lemSig (S : Inox.Lowered.LSig) : Inox.Lowered.LSig :=
-  { S with lemmas := fun _ => none, funs := fun _ _ => none, urefs := [] }
-
 /-- The lemmas of the link, with the kinds of their parameters. -/
 def Link.lemPairs (R : InputRead) (L : Link) : List (Id × Id × List LK) :=
   L.lem.filterMap fun (f, g) => (R.sigs.lookup f).map fun (ks, _) => (f, g, ks)
@@ -7045,7 +7039,8 @@ def lemsCheck (R : InputRead) (r : TermSteps) (L : Link) : Bool :=
   L.lem.isEmpty || (L.lemPairs R).all (fun p => lemmaPairOk (L.lemLow R) R.funs Pqs p &&
     r.equations.any fun e => (sigOf e).name == p.2.1) &&
   (L.lemPairs R).all (fun p => (R.sigs.lookup p.1).isSome && L.plainFn p.1) &&
-  (L.predPairs R).all (fun p => predPairOk (L.lemLow R) R.funs Pqs p)
+  (L.predPairs R).all (fun p => predPairOk (L.lemLow R) R.funs Pqs p &&
+    r.equations.any fun e => (sigOf e).name == p.2.1)
 
 /-- The link with the functions of `φ` that are lemmas (`lemmaPairOk`) as lemmas (`Link.lem`). -/
 def Link.withLemmas (R : InputRead) (r : TermSteps) (L : Link) : Link :=
