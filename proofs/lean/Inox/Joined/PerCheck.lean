@@ -68,7 +68,7 @@ def mkParts (S : List Id) (below : Option (List (Id × Ty) → Parts)) (σ : Lis
       match tcE (pCs P) (pSs P) GT σ Γ' b with
       | some U => perTys P (lamTys σ ps) && perTy P (erase U) &&
           partsOk (Q σ) (tcE (pCs P) (pSs P) GT σ) Γ' b &&
-          valuedR (pFs P) (pCs P) (pSs P) GT (keepsIn P GT Q) 1000 true σ [] Γ' b
+          valuedR (pFs P) (pCs P) (pSs P) GT (keepsIn P GT Q) 1000 true σ {} Γ' b
       | none => false
   prop := false
   unint := false
@@ -331,7 +331,7 @@ include hO hGT
 /-- The closures of a lambda whose body always has a value have values at arguments that are related. -/
 theorem clo_valued (hM : CallMono O P) {Q : List (Id × Ty) → Parts} (htot : (fnSpec O P).tot)
     (hQ : ∀ n, PerEval (fnSpec O P) GT Q n) {σ Γ : List (Id × Ty)} {ps : List Param} {b : Expr}
-    (hv : valuedR (pFs P) (pCs P) (pSs P) GT (keepsIn P GT Q) 1000 true σ []
+    (hv : valuedR (pFs P) (pCs P) (pSs P) GT (keepsIn P GT Q) 1000 true σ {}
       ((param_ids ps).zip (lamTys σ ps) ++ Γ) b = true)
     {tys : List TypeBinding} (hag : TyAgree σ tys) {vs vs' : List Binding}
     (hE : TEnvp (fnSpec O P) Γ vs vs') (hV : CtxV O P Γ vs) (hB : CtxBound Γ vs (.Lambda ps b))
@@ -351,7 +351,7 @@ theorem clo_valued (hM : CallMono O P) {Q : List (Id × Ty) → Parts} (htot : (
     (EvalAdmits.apply hGT hU hB hV hag (tcva_fn_ask hC)) (Rooted.bind ⟨[], rfl, fun _ _ => rfl⟩ hlen hbs)
     (ctxV_bind hV hx hbs)
     (.bind hlen hbs fun x hx hxb => hB x (by simp [occurs_free, hx, hxb]))
-    (fun _ _ _ hf => by simp at hf) fun _ => tenvp_left hE'
+    knownV_nil fun _ => tenvp_left hE'
   refine ⟨max m 0 + 1, v, ?_⟩
   rw [apply, dite_eq_right (by omega), hbs]
   exact eval_up (evalOk_of_sound hO) (by omega) hm
@@ -370,7 +370,7 @@ theorem levels_cut (hM : CallMono O P) {N : Nat}
       ((perTys P (lamTys σ ps) = true ∧ perTy P (erase U) = true) ∧
         partsOk (levelParts P GT k σ) (tcE (pCs P) (pSs P) GT σ)
           ((param_ids ps).zip (lamTys σ ps) ++ Γ) b = true) ∧
-        valuedR (pFs P) (pCs P) (pSs P) GT (keepsIn P GT (levelParts P GT k)) 1000 true σ []
+        valuedR (pFs P) (pCs P) (pSs P) GT (keepsIn P GT (levelParts P GT k)) 1000 true σ {}
           ((param_ids ps).zip (lamTys σ ps) ++ Γ) b = true := by
     intro k σ Γ ps b U h hU
     rw [levelParts_succ] at h
