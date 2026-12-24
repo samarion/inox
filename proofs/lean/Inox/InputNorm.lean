@@ -60,11 +60,17 @@ def normBinds : List Binding → List Binding
   | .Binding x v :: bs => .Binding x (normV v) :: normBinds bs
 end
 
+/-- The function `fd`, with its body rewritten by `f`. -/
+def normFD : FunDef → FunDef
+  | .FunDef g tps xs ts r b => .FunDef g tps xs ts r (f b)
+
+/-- The interpretation `i`, with its body rewritten by `f`. -/
+def normI : Interpretation → Interpretation
+  | .Interpretation u tps xs b => .Interpretation u tps xs (f b)
+
 /-- The program `P`, with the bodies of its functions and interpretations rewritten by `f`. -/
 def normP : Program → Program
-  | .Program fs cs ss is eq ft =>
-    .Program (fs.map fun | .FunDef g tps xs ts r b => .FunDef g tps xs ts r (f b)) cs ss
-      (is.map fun | .Interpretation u tps xs b => .Interpretation u tps xs (f b)) eq ft
+  | .Program fs cs ss is eq ft => .Program (fs.map (normFD f)) cs ss (is.map (normI f)) eq ft
 
 theorem normVs_eq : ∀ (vs : List Value), normVs f vs = vs.map (normV f)
   | [] => rfl
