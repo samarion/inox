@@ -28,7 +28,7 @@ namespace Inox.Joined
 open Inox.Semantics Inox.Bridge Inox.Classes Inox.Lowered Inox.Encoded
 open Inox.Simplified (OfTy)
 
-variable {O : Oracle} {P : Program}
+variable [ByResults] {O : Oracle} {P : Program}
 
 /-- Values related with themselves position by position. -/
 theorem perL_self : ∀ {Ts : List Ty} {xs : List Value}, TCVL O P Ts xs →
@@ -111,6 +111,50 @@ theorem perS_foV : ∀ (n : Nat) (x : Value) (T : Ty), sizeOf x < n → FoV x �
       simp only [MapEntry.MapEntry.sizeOf_spec] at this
       omega
     | _ => simp only [perTy, hf, Bool.false_eq_true] at hp
+
+/-- First-order values of one normal form are of one class, position by position. -/
+theorem relTs_canon : ∀ {Ts : List Ty} {xs ys : List Value}, (∀ T ∈ Ts, FoTy P T) → TCVL O P Ts xs →
+    TCVL O P Ts ys → canonDs xs = canonDs ys → RelTs (CSame O P) Ts xs ys
+  | [], _, _, _, hx, hy, _ => by cases hx; cases hy; trivial
+  | T :: Ts, _, _, hT, hx, hy, h => by
+    cases hx with | cons hx hxs =>
+    cases hy with | cons hy hys =>
+    simp only [canonDs, List.cons.injEq] at h
+    exact ⟨.step ⟨(val_fo (hT _ (.head _)) hx).selfT, (val_fo (hT _ (.head _)) hy).selfT,
+      .inl (both_fo (hT _ (.head _)) (tcv_valTy hx) (tcv_valTy hy) h.1)⟩,
+      relTs_canon (fun T h => hT T (.tail _ h)) hxs hys h.2⟩
+
+/-- **Function values that needn't terminate are the same as themselves as functions**, at a type of
+first-order parameters and results: evaluation gives them one result at most, the same one at arguments
+of one normal form. -/
+theorem perS_looseFo [KeepsAdmitted O P] (hO : O.Sound) {P' : Program} (hTW : O.TypingWF P') {T : Ty} {f : Value}
+    (hT : looseFo ByResults.looses (pCs P) (pSs P) T = true) (hp : perTy P T = true)
+    (hE : erase T = T) (hf : TCV O P T f) : PerS O P T f f := by
+  cases T <;> simp only [looseFo, Bool.false_eq_true, Bool.and_eq_true] at hT
+  rename_i Ts U
+  obtain ⟨⟨hl, hTs⟩, hU⟩ := hT
+  replace hTs := foTys_all.1 hTs
+  have hadm : (fnSpec O P).adm (.FunctionType Ts U) f := ⟨hE, hp, tcva_fn_ask hf, hf⟩
+  refine perT_fn_intro hp hadm hadm fun xs ys hxy => ?_
+  have hc := perL_fo hTs hxy
+  have hx := perL_tcvl hxy
+  have hy := perL_tcvl_right hxy
+  -- without the classes by results, arguments of one normal form are of one class
+  have key : ∀ {xs ys : List Value}, TCVL O P Ts xs → TCVL O P Ts ys → canonDs xs = canonDs ys →
+      ∀ n r, apply O P true n f xs = .Ok r → ∃ m s, apply O P true m f ys = .Ok s ∧ PerS O P U r s := by
+    intro xs ys hx hy hc n r hr
+    obtain ⟨m, s, hs, hrs⟩ : ∃ m s, apply O P true m f ys = .Ok s ∧ canonD r = canonD s := by
+      let _ : ByResults := ⟨false, [], []⟩
+      have off : ¬ByResults.on := fun h => by cases h
+      have hff : SelfT O P (.FunctionType Ts U) f := selfT_of_tcv hf fun on => (off on).elim
+      obtain ⟨m, s, hs, h⟩ := csame_apply hO hTW (.step (cstep_self hff)) (relTs_canon hTs hx hy hc) hr
+      exact ⟨m, s, hs, sameW_fo world_self hU h⟩
+    have hr' := tcva_apply (fun _ => tcva_eval_at hO.toSoundRest (runs_of_sound hO hTW).mono _) hf hx hr
+    have hs' := tcva_apply (fun _ => tcva_eval_at hO.toSoundRest (runs_of_sound hO hTW).mono _) hf hy hs
+    exact ⟨m, s, hs, perT_of_fo U r s hU hr' hs' hrs⟩
+  exact ⟨fun ht => absurd (hl.symm.trans ht.2) (by simp), fun n r hr => key hx hy hc n r hr, fun m s hs =>
+    let ⟨n, r, hr, h⟩ := key hy hx hc.symm m s hs
+    ⟨n, r, hr, perT_symm _ _ _ h⟩⟩
 
 section
 variable {τ : List (Id × Id)} {dom : Id → List Ty → Bool} {nm : Id → List Ty → Id} {cg : Ty → Option Id}

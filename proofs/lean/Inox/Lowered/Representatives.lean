@@ -329,7 +329,7 @@ theorem value_eq_rep (hO : O.Sound) (hE : ElCtors E T) (hF : ClCtors E F T)
         | true => exact subset_to hO hR hx hy (by simpa using h)
         | false => exact h
       | Stuck | OutOfFuel => rw [e1] at h; cases h
-    | @mmap kk w A B A' B' xs d h1 h2 h3 _ _ _ =>
+    | @mmap kk w A B A' B' xs d h1 h2 h3 hA _ _ _ =>
       cases hb with
       | @mmap _ _ _ _ _ _ ys e g1 g2 g3 _ _ _ =>
       cases ra with
@@ -340,8 +340,11 @@ theorem value_eq_rep (hO : O.Sound) (hE : ElCtors E T) (hF : ClCtors E F T)
       | map rb re =>
       simp only [clK, Bool.and_eq_true] at hk
       simp only [Value.MapV.sizeOf_spec] at sa sb
-      have hR := ih.eqTo (k := kk) (elK_clK hF.2.1 hk.1)
+      have hR := ih.eqTo (k := kk) (elK_clK hF.2.1 hk.1.1)
       have hW := ih.eqTo (k := w) hk.2
+      obtain ⟨T0, hT0, hc0⟩ := (Option.any_eq_true _ _).mp hk.1.2
+      have k1 := keysInf_of_erase (P := Ps) (hA T0 hT0) hc0
+      have k2 := keysInf_of_erase (P := P) (hA T0 hT0) hc0
       have hx := pwe_of_repVE ra (Dk := fun v => sizeOf v < N ∧ Has T Cd kk v)
         (Dw := fun v => sizeOf v < N ∧ Has T Cd w v) fun a b hm => by
           have := size_entry hm
@@ -360,7 +363,10 @@ theorem value_eq_rep (hO : O.Sound) (hE : ElCtors E T) (hF : ClCtors E F T)
       rw [e1] at h
       rw [hW _ _ _ _ _ hd he e1]
       cases s with
-      | false => exact h
+      | false =>
+        simp only [Bool.false_eq_true, dite_false, keys_cover_keysInf k1,
+          keys_cover_keysInf k2] at h ⊢
+        exact h
       | true =>
       simp only [dite_true] at h ⊢
       cases e2 : O.same_entries Ps n xs xs d ys e with

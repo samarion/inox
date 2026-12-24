@@ -2785,7 +2785,7 @@ theorem eval_unint_sem {O : Oracle} (hO : O.Sound) {Ps : Program} {fuel : Int} {
     | Program _ _ _ is _ _ =>
       simp only [erase_all]
       rcases lookup_interpretation is f [] with i | _ | _ <;> simp only
-      obtain ⟨_, _, ps, b⟩ := i
+      obtain ⟨_, _, ps, _, _, b⟩ := i
       simp only
       rcases bind_all ps vs with _ | _ | _ <;> rfl
 

@@ -191,7 +191,7 @@ bound it is asked for. -/
 def CountIs (P : Program) (kt : Ty) : Option Int → Prop
   | none => keysInf P kt = true
   | some n => ∀ c, 0 < c → ∀ {fs cs ss is fe ft}, P = .Program fs cs ss is fe ft →
-      count_upto ss cs (sort_count ss + 1) c (erase kt) = some (Semantics.min n c)
+      count_upto ss cs (unfold_count ss + 1) c (erase kt) = some (Semantics.min n c)
 
 theorem countIs_of_keysOk {P : Program} {k : Shape} {kt : Ty}
     (h : KeysOk k kt) : CountIs P kt (keyN k) := by
@@ -428,11 +428,11 @@ theorem ev_keys_cover (e : Value → Value → Bool) {t : Ty} {xs ys : List MapE
     ∃ r, Ev (fun n => keys_cover O P n t xs ys) r := by
   cases P with
   | Program fs cs ss is fe ft =>
-  rcases hc : count_upto ss cs (sort_count ss + 1) 1 (erase t) with _ | c
+  rcases hc : count_upto ss cs (unfold_count ss + 1) 1 (erase t) with _ | c
   · exact ⟨false, ev_const fun n => by simp only [keys_cover, hc]⟩
   · have hd := ev_distinct_keys hO e (P := .Program fs cs ss is fe ft) (acc := [])
       (es := append_entries xs ys) (keys_veq h)
-    rcases hc2 : count_upto ss cs (sort_count ss + 1)
+    rcases hc2 : count_upto ss cs (unfold_count ss + 1)
         (((reps e [] (map_keys (append_entries xs ys))).length : Int) + 1) (erase t) with _ | c2
     · exact ⟨false, Ev.step1 hd fun m e1 => by simp only [keys_cover, hc, e1, hc2]⟩
     · exact ⟨decide (c2 ≤ ((reps e [] (map_keys (append_entries xs ys))).length : Int)),

@@ -156,6 +156,29 @@ def gtOf (fs : List FunDef) (cs : List Constructor)
   let GT := tcInstIter fs cs ss (fs.length * 4 + 8) [] (tcCallsE cs ss [] b)
   tcGtKeep fs cs ss (GT.length + 1) GT
 
+/-- The instances of the uninterpreted functions without type parameters that `us` declares, at the types that
+it declares, without refinements: the first declaration of each function counts. -/
+def unintInsts (us : List (Id × List Id × Ty)) : List (Callee × List Ty × List Ty × Ty) :=
+  us.filterMap fun (f, _, _) => match us.find? (·.1 == f) with
+    | some (_, [], .FunctionType Ts U) => some (.UninterpretedFun f, [], erase_all Ts, erase U)
+    | some (_, [], .PiType ps U) => some (.UninterpretedFun f, [], erase_all (param_types ps), erase U)
+    | _ => none
+
+/-- `tcGtKeep`, where the bodies call the uninterpreted functions of the instances `D` too, which are
+added to those that are kept. -/
+def tcGtKeepU (fs : List FunDef) (cs : List Constructor) (ss : List ADTSort)
+    (D : List (Callee × List Ty × List Ty × Ty)) :
+    Nat → List (Callee × List Ty × List Ty × Ty) → List (Callee × List Ty × List Ty × Ty)
+  | 0, _ => D
+  | n + 1, GT => if GT.all (tcGtOne fs cs ss (GT ++ D)) then GT ++ D
+    else tcGtKeepU fs cs ss D n (GT.filter (tcGtOne fs cs ss (GT ++ D)))
+
+/-- `gtOf`, with the instances of the uninterpreted functions that `us` declares. -/
+def gtOfU (us : List (Id × List Id × Ty)) (fs : List FunDef) (cs : List Constructor)
+    (ss : List ADTSort) (b : Expr) : List (Callee × List Ty × List Ty × Ty) :=
+  let GT := tcInstIter fs cs ss (fs.length * 4 + 8) [] (tcCallsE cs ss [] b)
+  tcGtKeepU fs cs ss (unintInsts us) (GT.length + 1) GT
+
 theorem tcGtKeep_ok {P : Program} : ∀ (n : Nat) (GT : List (Callee × List Ty × List Ty × Ty)),
     GTOk P (tcGtKeep (progFuns P) (pCs P) (pSs P) n GT)
   | 0, _ => gtOk_nil

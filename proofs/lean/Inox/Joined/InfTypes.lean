@@ -143,9 +143,9 @@ theorem tcv_clo [KeepsAdmitted O P] (hO : O.Sound) {ps : List Param} {b : Expr} 
     TCV O P (.FunctionType (erase_all ((param_types ps).map (esubst fun x => ([] : List (Id × Ty)).lookup x)))
       (erase U)) (.ClosureV ps b (.Env [] vs)) :=
   have hc : CtxDecl (pSs P) Γ (.Lambda ps b) := ctxDecl_of_mem fun p hp _ => hd p hp
-  .clo (hA := ⟨KeepsAdmitted.checked _ _ (by simp only [erase, erase_erase, erase_all_erase_all])
+  .clo (hA := ⟨(KeepsAdmitted.pure (O := O) (P := P)).cloAsk hp
     (admissible_of_clo KeepsAdmitted.distinct hO.toSoundRest gtOk_nil hb tyAgree_nil hp hr hbd hc hval)⟩)
-    [] gtOk_nil [] Γ hb hbd hval tyAgree_nil (.inr hc)
+    [] gtOk_nil [] Γ hb hbd hval tyAgree_nil
 
 /-- The function that always gives a value is one of type-checked closures, at a declared type. -/
 theorem tcv_constV [KeepsAdmitted O P] (hO : O.Sound) {Ts : List Ty} {U : Ty} {v : Value}
@@ -158,7 +158,8 @@ theorem tcv_constV [KeepsAdmitted O P] (hO : O.Sound) {Ts : List Ty} {U : Ty} {v
   have := tcad_captured (Ts := Ts) (U := U) (b := .Variable constVar) hO KeepsAdmitted.distinct
     (fun Γ h => by simp only [tcE]; rw [h]; rfl) (by simp [pure_expr])
     (fun x hx => by simpa only [occurs_free, decide_eq_true_eq] using hx)
-    (fun h => KeepsAdmitted.checked _ _ hE h) (by rw [e.2]; exact hU) (by rw [e.2]; exact h)
+    (fun h => by rw [e.1, e.2]; exact KeepsAdmitted.pure _ _ _ _ _ (by simp [pure_expr]) h)
+    (by rw [e.2]; exact hU) (by rw [e.2]; exact h)
   rwa [e.1, e.2] at this
 
 /-- The function that tells a value from the others of its type is one of type-checked closures, where
@@ -806,7 +807,6 @@ theorem perTy_field {s c : Id} {tps Fs : List Ty} (hp : perTy P (.ADTType s tps)
   · exact (perTy_rk_adt hp hf hF F hm).1
   · exact perTy_of_fo F (foTys_mem (ctorTys_foTys hF hf) F hm)
 
-omit [ByResults] in
 theorem perL_values {Ts : List Ty} (h : ∀ T ∈ Ts, ∃ v, PerS O P T v v) :
     ∃ xs, PerL (fnSpec O P) Ts xs xs := by
   induction Ts with
@@ -875,7 +875,6 @@ theorem perL_around {S : FnSpec O P} {A : Ty} {Us : List Ty} : ∀ {Ts : List Ty
     exact ⟨x :: x1, v, x2, y :: y1, w, y2, rfl, rfl, by simp [h1], by simp [h2], h3, h4, h5⟩
   | [], [], _, h | [], _ :: _, [], h | _ :: _, [], _, h | _ :: _, _ :: _, [], h => by simp [PerL] at h
 
-omit [ByResults] in
 /-- An environment of values that are related to themselves is related to itself. -/
 theorem tenvp_self {Γ : List (Id × Ty)} {vs : List Binding} (h : ∀ x T a, ibVarTy Γ x = some T →
     lookup_var vs x = .Ok a → erase T = T ∧ perTy P T = true ∧ PerS O P T a a) :

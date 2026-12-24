@@ -80,14 +80,18 @@ theorem quotClasses_parts {vs' : List Value} {Own : Value → Ty → Prop}
       (∀ c ks, k = .tupd c ks → w' = v → U = T → False) →
       LowInst O R L es F w' ∧ HasV (dataOf r) w' U := by
     intro w' U hw hne
-    by_cases hkr : repKind es.contains k = true
-    · exact lowOf_part H.toQuotBase ⟨k, u, hkr, hu, hv'⟩ hT hw
-    cases k <;> try exact absurd hk hkr
-    next ct ks =>
-    simp only [partKind, Bool.and_eq_true] at hk
-    obtain ⟨h1, h2⟩ | h := lowOf_tupdPart H.toQuotBase hk.1 hu hv' hT hw
-    · exact (hne _ _ rfl h1 h2).elim
-    · exact h
+    by_cases ht : ∃ c ks, k = .tupd c ks
+    · obtain ⟨ct, ks, rfl⟩ := ht
+      simp only [partKind, Bool.and_eq_true] at hk
+      obtain ⟨h1, h2⟩ | h := lowOf_tupdPart H.toQuotBase hk.1 hu hv' hT hw
+      · exact (hne _ _ rfl h1 h2).elim
+      · exact h
+    · have hk' : repKind es.contains k = true ∧ (wrapsIn k).all (tauWrap L) = true := by
+        unfold partKind at hk
+        split at hk
+        · exact absurd ⟨_, _, rfl⟩ ht
+        · simpa only [Bool.and_eq_true] using hk
+      exact lowOf_part H.toQuotBase ⟨k, u, hk'.1, hu, hv', hk'.2⟩ hT hw
   obtain ⟨hl, hwT⟩ : LowInst O R L es F w ∧ HasV (dataOf r) w (.ADTType q.d []) := by
     rcases hw with hw | ⟨B, xs, hw, hx⟩
     · refine hpart hw ?_

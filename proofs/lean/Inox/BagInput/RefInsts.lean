@@ -477,7 +477,7 @@ structure Insts where
   only, or also as results of functions. -/
   fns : List (Bool × SortInst)
   /-- The sorts that hold functions whose values functions may take (`SortsArg`). -/
-  args : List (Id × List Ty × Kind)
+  args : List (Bool × Id × List Ty × Kind)
 
 /-- Whether the sort at type arguments `i` is one of `I`, or, but in the result of a function (`d`), of `D`, as an
 argument (`a`), or also as the result of a function. -/

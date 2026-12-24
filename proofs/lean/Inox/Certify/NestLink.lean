@@ -108,7 +108,7 @@ theorem nestClasses_parts (H : QuotBase (cmpSorts R.program) O R r L Q es F) {q 
   have h0 : ¬ n ≤ 0 := fun h0 => by rw [fcall_zero h0] at hn; cases hn
   rw [fcall_graph (linkGraph_abs H.base h6 h1) h0] at hn
   obtain ⟨-, _, _, x, _, -, -, hx, hdx, -, hvw⟩ := absBy_some hn
-  obtain ⟨a1, a2⟩ := lowOf_part H ⟨.data s, _, h7, .data h1' (.tupleCons hx .tupleNil) hdx, hvw⟩ hw hp
+  obtain ⟨a1, a2⟩ := lowOf_part H ⟨.data s, _, h7, .data h1' (.tupleCons hx .tupleNil) hdx, hvw, by simp [wrapsIn]⟩ hw hp
   exact lowInst_own H hq' hap a1 a2
 
 omit [FunTyping] [ByResults] in
@@ -171,6 +171,7 @@ theorem nestClasses_ok (hO : O.Sound) (hTW : O.TypingWF R.program) (hty : quotTy
         ∃ c ks, (L.sig R).cmap.kinds c (L.instTargs R s) = some (s, ks) ∧
           (L.sig R).cmap c (L.instTargs R s) = some c' ∧ ks.all (nestKind W.contains U.contains) = true ∧
           ks.all (setTags L.srt (L.instTargs R)) = true ∧
+          (∀ k ∈ ks, (wrapsIn k).all (tauWrap L) = true) ∧
           HasVs (dataOf r) vs' (ks.map (kindLowTy (quotData (dataOf r) L))) ∧
           (∀ v ∈ vs', Own (linkGraph (cmpSorts R.program) O R r L Q es F) O (linkProgram R r L) (dataOf r)
             (quotClasses R r L Q es) v) ∧
@@ -196,7 +197,7 @@ theorem nestClasses_ok (hO : O.Sound) (hTW : O.TypingWF R.program) (hty : quotTy
       | adt ho _ =>
       have ho := ho q' hq' hcq.symm
       have g1' : (L.sig R).cmap.kinds c0 θ0 = some (s0, [k0]) := g1
-      obtain ⟨-, d2, i2, fs2, a1, -, a3⟩ := H.hyps.data _ _ _ _ _ g1' g7 g2
+      obtain ⟨-, ⟨d2, i2, fs2, a1, -, a3⟩, -⟩ := H.hyps.data _ _ _ _ _ g1' g7 g2
       rw [← hcq, hc] at a1
       cases a1
       rw [a3] at hus
@@ -224,8 +225,9 @@ theorem nestClasses_ok (hO : O.Sound) (hTW : O.TypingWF R.program) (hty : quotTy
       have hks' : (L.sig R).cmap.kinds c0 (L.instTargs R s0) = some (s0, ks) := hks
       have hso := H.hyps.kinds.sort hks'
       have hg := H.typedTys.tags hks hes
-      refine .inr ⟨c0, ks, hks, h4, hnk, hg, ?_, ?_, fun vs => H.hyps.ok.own hnq _ vs, fun vs hvs => ?_⟩
-      · obtain ⟨-, d2, i2, fs2, a1, -, a3⟩ := H.hyps.data _ _ _ _ _ hks' (typedInsts_sub hes) h4
+      refine .inr ⟨c0, ks, hks, h4, hnk, hg, H.wraps.tab _ _ _ _ hks' (typedInsts_sub hes), ?_, ?_,
+        fun vs => H.hyps.ok.own hnq _ vs, fun vs hvs => ?_⟩
+      · obtain ⟨-, ⟨d2, i2, fs2, a1, -, a3⟩, -⟩ := H.hyps.data _ _ _ _ _ hks' (typedInsts_sub hes) h4
         rw [hc] at a1
         cases a1
         rw [a3] at hus
@@ -249,20 +251,21 @@ theorem nestClasses_ok (hO : O.Sound) (hTW : O.TypingWF R.program) (hty : quotTy
   have hs := H.typedKinds.quot h3 h1'
   have hg : setTags L.srt (L.instTargs R) k = true := by simpa using H.tys.tags h1 h7
   have hx' : HasV (dataOf r) x' (kindLowTy (quotData (dataOf r) L) k) := by
-    obtain ⟨-, d2, i2, fs2, a1, -, a3⟩ := H.hyps.data _ _ _ _ _ h1' h7 h2
+    obtain ⟨-, ⟨d2, i2, fs2, a1, -, a3⟩, -⟩ := H.hyps.data _ _ _ _ _ h1' h7 h2
     obtain ⟨c1, us, d, i, fs, e, hc, hd, hus⟩ := hasV_data hx
     cases e
     rw [hc] at a1
     cases a1
     rw [a3] at hus
     cases hus with | cons h _ => exact h
-  obtain ⟨x, a1, a2⟩ := (up_own (P := Own (linkGraph (cmpSorts R.program) O R r L Q es F) O (linkProgram R r L)
+  obtain ⟨x, a1, a2⟩ := (up_own (Wk := fun k => (wrapsIn k).all (tauWrap L) = true)
+    (fun _ => trivial) (fun _ h => tauWraps_tuple h) (fun _ _ h => tauWraps_set h) (P := Own (linkGraph (cmpSorts R.program) O R r L Q es F) O (linkProgram R r L)
       (dataOf r) (quotClasses R r L Q es)) (T := L.instTargs R) (σ := L.srt)
-    (fun _ => trivial) (fun k v' hk hg h => by
-      obtain ⟨v, -, b1, b2⟩ := flat_up hO hTW hty H hW hk hg h
+    (fun k v' hk hg hwk h => by
+      obtain ⟨v, -, b1, b2⟩ := flat_up hO hTW hty H hW hk hg hwk h
       exact ⟨v, b1, b2⟩)
     (fun vs h => by cases h with | tuple h => exact h) (fun B xs h => by cases h with | set h => exact h) hUp
-    (sizeOf x' + 1)).1 k x' (Nat.lt_succ_self _) hk hg hx' hown
+    (sizeOf x' + 1)).1 k x' (Nat.lt_succ_self _) hk hg (H.wraps.tab _ _ _ _ h1' h7 k (.head _)) hx' hown
   refine H.hyps.class_of_up h3 h1' h2 (h5 ▸ h8) h5 (linkGraph_abs H.base h6 h1) a1 ?_ a2
   obtain ⟨b0, b1⟩ := hE (ks := [k]) (vs := [x]) (H.typedKinds.eqOk _ _ _ _ h1' hs).1 (by simpa using hg)
     (.tupleCons a1 .tupleNil)

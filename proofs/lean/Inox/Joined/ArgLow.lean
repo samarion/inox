@@ -275,12 +275,20 @@ theorem valTys_plain {cs : List Constructor} {ss : List ADTSort} {S : List Id}
       exact valTy_plain hS h hp.1
 end
 
+/-- The equalities of the instances that `A.eqTyped` holds of have the types of the fields. -/
+class EqsTyped (P : Program) (A : Insts) : Prop where
+  cov : ∀ s, A.eqTyped s = true → EqCov P (.ADTType (A.sort s) (A.targs s))
+
+instance {P : Program} : EqsTyped P {} := ⟨fun _ h => by cases h⟩
+
+instance {L : Link} {R : InputRead} : EqsTyped R.program (L.ins R) := ⟨fun _ h => eqCovB_ok h⟩
+
 mutual
 /-- A value of a type of `plainField S A` is one of type-checked closures of its erased type,
 of what is asked of its parts if this holds of any data value. -/
 theorem tcva_plain {K : Ask} [∀ s tps c t xs, Asked (K (.ADTType s tps) (.ADTV c t xs))]
     {P : Program} {S : List Id} {A : Insts}
-    (hS : S.all (plainSort (pCs P) (pSs P) S A) = true) :
+    [EqsTyped P A] (hS : S.all (plainSort (pCs P) (pSs P) S A) = true) :
     ∀ {T : Ty} {v : Value}, OfTy (pCs P) (pSs P) T v → plainField S A T = true → TCVA K P (erase T) v
   | _, _, .int _, _ => by simp only [erase]; exact .base (by simp [baseV])
   | _, _, .bool _, _ => by simp only [erase]; exact .base (by simp [baseV])
@@ -297,7 +305,8 @@ theorem tcva_plain {K : Ask} [∀ s tps c t xs, Asked (K (.ADTType s tps) (.ADTV
     exact .adt (Fs := (param_types fs).map (esubst fun x => (tparams.zip (A.targs i)).lookup x))
       (by simp [ctorTys, hc, hs, hlen])
       (tcvla_plain hS hvs (hcs c _ fs hcm rfl) fs rfl fun f T hf => plainSort_erase hps hs hcm hf)
-      (fun h => by simp [plainSort_noEq hps] at h) rfl
+      (fun h => (EqsTyped.cov i (plainSort_eqTyped hps h)).eqEv (c := c)
+        (by simp [ctorTys, hc, hs, hlen]) h) rfl
   | _, _, .real _, hp | _, _, .bv _, hp | _, _, .tparam _ _, hp
   | _, _, .fn, hp | _, _, .pi, hp | _, _, .sigma _, hp | _, _, .set _ _ _, hp | _, _, .map _ _ _ _ _ _, hp
   | _, _, .char _, hp | _, _, .unit, hp | _, _, .fp _ _ _, hp | _, _, .rm _, hp
@@ -305,7 +314,7 @@ theorem tcva_plain {K : Ask} [∀ s tps c t xs, Asked (K (.ADTType s tps) (.ADTV
 /-- `tcva_plain` of the fields of a constructor. -/
 theorem tcvla_plain {K : Ask} [∀ s tps c t xs, Asked (K (.ADTType s tps) (.ADTV c t xs))]
     {P : Program} {S : List Id} {A : Insts}
-    (hS : S.all (plainSort (pCs P) (pSs P) S A) = true) {σ : List (Id × Ty)} :
+    [EqsTyped P A] (hS : S.all (plainSort (pCs P) (pSs P) S A) = true) {σ : List (Id × Ty)} :
     ∀ {gs : List Param} {vs : List Value}, OfTys (pCs P) (pSs P) gs vs →
       (gs.all fun | .Param _ T => plainField S A T) = true →
       ∀ fs : List Param, Inox.Simplified.substParams σ fs = gs →
@@ -332,7 +341,7 @@ end
 
 /-- A value of a type of `plainField S A` is a value of its erased type (`TCV`). -/
 theorem tcv_plain {O : Oracle} {P : Program} {S : List Id} {A : Insts}
-    (hS : S.all (plainSort (pCs P) (pSs P) S A) = true) {T : Ty} {v : Value}
+    [EqsTyped P A] (hS : S.all (plainSort (pCs P) (pSs P) S A) = true) {T : Ty} {v : Value}
     (h : OfTy (pCs P) (pSs P) T v) (hp : plainField S A T = true) : TCV O P (erase T) v :=
   tcva_plain hS h hp
 
@@ -810,7 +819,7 @@ sets and the maps that it consists of are as `A'` asks. -/
 theorem argL_tcva {A' : Ask} {C : List Value → Prop} [AskColl A' C] {P : Program}
     {A : Insts}
     {Tk : Id → List Ty → Option (Id × List LK)} (hR : RichIn ds (pCs P) (pSs P) Tk E fo)
-    (hS : S.all (plainSort (pCs P) (pSs P) S A) = true)
+    [EqsTyped P A] (hS : S.all (plainSort (pCs P) (pSs P) S A) = true)
     (hfo : ∀ T, fo T = true → FoTy P (erase T)) : ∀ (T : Ty), argL S A τ ds fo T = true →
     ∀ {x : Value}, OfTy (pCs P) (pSs P) T x → HasColls C x → TCVA A' P (erase T) x ∧ FoV x
   | .RefinementType _ T _, h, x, hx, hC => by
@@ -855,7 +864,7 @@ decreasing_by all_goals sigma_dec
 theorem argLs_tcvla {A' : Ask} {C : List Value → Prop} [AskColl A' C] {P : Program}
     {A : Insts}
     {Tk : Id → List Ty → Option (Id × List LK)} (hR : RichIn ds (pCs P) (pSs P) Tk E fo)
-    (hS : S.all (plainSort (pCs P) (pSs P) S A) = true)
+    [EqsTyped P A] (hS : S.all (plainSort (pCs P) (pSs P) S A) = true)
     (hfo : ∀ T, fo T = true → FoTy P (erase T)) : ∀ (Ts : List Ty), argLs S A τ ds fo Ts = true →
     ∀ {xs : List Value}, List.Forall₂ (fun x T => OfTy (pCs P) (pSs P) T x) xs Ts →
       (∀ x ∈ xs, HasColls C x) → TCVLA A' P (erase_all Ts) xs ∧ ∀ x ∈ xs, FoV x
@@ -875,7 +884,7 @@ end
 /-- `argL_tcva`, where nothing more is asked. -/
 theorem argL_tcv {O : Oracle} {P : Program} {A : Insts}
     {Tk : Id → List Ty → Option (Id × List LK)} (hR : RichIn ds (pCs P) (pSs P) Tk E fo)
-    (hS : S.all (plainSort (pCs P) (pSs P) S A) = true)
+    [EqsTyped P A] (hS : S.all (plainSort (pCs P) (pSs P) S A) = true)
     (hfo : ∀ T, fo T = true → FoTy P (erase T)) (T : Ty) (h : argL S A τ ds fo T = true)
     {x : Value} (hx : OfTy (pCs P) (pSs P) T x) : TCW O P (erase T) x ∧ FoV x :=
   have := askColl_of_asked (A := .none O)
@@ -885,7 +894,7 @@ mutual
 /-- Values of a type of `argL` of the same normal form are related at the erased type. -/
 theorem argL_tr {Ws : Oracle → Prop} {O : Oracle} {P : Program} {A : Insts}
     {Tk : Id → List Ty → Option (Id × List LK)} (hR : RichIn ds (pCs P) (pSs P) Tk E fo)
-    (hS : S.all (plainSort (pCs P) (pSs P) S A) = true)
+    [EqsTyped P A] (hS : S.all (plainSort (pCs P) (pSs P) S A) = true)
     (hfo : ∀ T, fo T = true → FoTy P (erase T)) : ∀ (T : Ty), argL S A τ ds fo T = true →
     ∀ {x y : Value}, OfTy (pCs P) (pSs P) T x → OfTy (pCs P) (pSs P) T y → canonD x = canonD y →
       TR Ws P (erase T) x y
@@ -932,7 +941,7 @@ decreasing_by all_goals sigma_dec
 /-- `argL_tr` position by position. -/
 theorem argLs_trl {Ws : Oracle → Prop} {O : Oracle} {P : Program} {A : Insts}
     {Tk : Id → List Ty → Option (Id × List LK)} (hR : RichIn ds (pCs P) (pSs P) Tk E fo)
-    (hS : S.all (plainSort (pCs P) (pSs P) S A) = true)
+    [EqsTyped P A] (hS : S.all (plainSort (pCs P) (pSs P) S A) = true)
     (hfo : ∀ T, fo T = true → FoTy P (erase T)) : ∀ (Ts : List Ty), argLs S A τ ds fo Ts = true →
     ∀ {xs ys : List Value}, List.Forall₂ (fun x T => OfTy (pCs P) (pSs P) T x) xs Ts →
       List.Forall₂ (fun x T => OfTy (pCs P) (pSs P) T x) ys Ts → canonDs xs = canonDs ys →
@@ -990,7 +999,7 @@ theorem hasColls_of_tcv {O : Oracle} {P : Program} : ∀ {T : Ty} {v : Value},
   | _, _, .map (hA := hA) h hd _ => .map hA.out (fun a b hm => (hasColls_of_tcvm h a b hm).1)
       (fun a b hm => (hasColls_of_tcvm h a b hm).2) (hasColls_of_tcv hd)
   | _, _, .refine h => hasColls_of_tcv h
-  | _, _, .clo (hA := _) _ _ _ _ _ _ _ _ _ => .other (by simp) (by simp) (by simp) (by simp)
+  | _, _, .clo (hA := _) _ _ _ _ _ _ _ _ => .other (by simp) (by simp) (by simp) (by simp)
 /-- `hasColls_of_tcv` position by position. -/
 theorem hasColls_of_tcvl {O : Oracle} {P : Program} : ∀ {Ts : List Ty} {xs : List Value},
     TCVLA (.admitted O P) P Ts xs → ∀ x ∈ xs, HasColls (Dist O P) x
@@ -1017,7 +1026,7 @@ same value up to the order of sets and maps, are of one class. -/
 theorem argL_csame [ByResults] {O : Oracle} {P : Program} {A : Insts} (hds : DsIn ds A) {K : CMap} {C : Codes}
     {CT CT' : DCodes} (hrp : C.Plain) (hR : RichIn ds (pCs P) (pSs P) K.kinds E fo)
     (hSE : ∀ i, S.contains i = true → E i = true) (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d)
-    (hE : FoCtors E K.kinds) (hS : S.all (plainSort (pCs P) (pSs P) S A) = true)
+    (hE : FoCtors E K.kinds) [EqsTyped P A] (hS : S.all (plainSort (pCs P) (pSs P) S A) = true)
     (hfo : ∀ T, fo T = true → FoTy P (erase T)) {T : Ty} (h : argL S A τ ds fo T = true)
     {x y a b : Value} (hx : OfTy (pCs P) (pSs P) T x) (hy : OfTy (pCs P) (pSs P) T y)
     (hCx : HasColls (Dist O P) x) (hCy : HasColls (Dist O P) y)

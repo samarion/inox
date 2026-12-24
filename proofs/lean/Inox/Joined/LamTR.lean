@@ -9,6 +9,7 @@ public import Inox.Intended
 public import Inox.Canon
 public import Inox.QEquiv
 public import Inox.Joined.ValueParts
+public import Inox.Countless
 import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm

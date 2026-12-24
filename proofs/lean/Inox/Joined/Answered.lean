@@ -170,10 +170,10 @@ theorem LinkLowers.calls [S.Selects Gs] [G.Reads] (H : LinkLowers Gs G O Ps P S 
       ⟨H.merges, H.constOk,
         fun g _ h => (by rw [hS.fps] at h; cases h)⟩
       (fun h => absurd hS.urefs h)
-      (fun hp => ⟨H.part hp, hAp.stuck,
+      (fun _ _ => ⟨hAp.stuck,
         fun f _ _ h => (by rw [hS.unints] at h; cases h),
         fun f _ _ _ h => (by rw [hS.unintsT] at h; cases h),
-        fun f _ _ _ h => (by rw [hS.gfuns] at h; cases h)⟩) hp hL hE hT' (e1.trans hc)
+        fun f _ _ _ h => (by rw [hS.gfuns] at h; cases h)⟩) hp (H.part hp) hS.noLoose hL hE hT' (e1.trans hc)
     exact ⟨m, (e2 m).symm.trans hm⟩
 
 /-- **What a call of a function of the input is lowered to satisfies the equation of the function of the
@@ -259,5 +259,20 @@ theorem graphTy_answered [G.Reads] [FunTyping] {D : List Data} {U : List Sig} (h
   have h2 := (Inox.FMono.fcall_mono_all hO (Int.le_max_right m m') _ _ _ _).ok hm'
   exact call_congr hO hty hS hP cd hM0 hM0 rfl _ _ rfl s hs vs vs' v v' hvs hvs' he
     (.inl ⟨hprop, h1⟩) (.inl ⟨hprop, h2⟩)
+
+omit [G.Unfolds] [S.Applies Gs] in
+/-- The answers of the graph don't get stuck at the calls of a function that is marked so. -/
+theorem answersNS_answered [G.Reads] [FunTyping] {D : List Data} {U : List Sig} (hO : O.Sound)
+    (hty : Inox.Extend.LogosTyping) (hS : SigOk D U) (hP : ProgTy G O D U P) {s : Sig} (hs : s ∈ U)
+    (hA : A s.name = true) (hsafe : s.safe = true) :
+    AnswersNS (ansGraph Gs G O Ps P S C Cd CT A) D s := by
+  refine ⟨_, by simp only [ansGraph, hA, ite_true]; rfl, fun vs hvs h => ?_⟩
+  split at h
+  · cases h
+  · split at h
+    · next hst =>
+      obtain ⟨m, hm⟩ := hst
+      exact (call_ty' hO hty hS hP m).2.2.2 s hs hsafe [] vs hvs hm
+    · cases h
 
 end Inox.Joined

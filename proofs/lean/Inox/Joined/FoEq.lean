@@ -174,9 +174,13 @@ theorem ve_step (hO : O.SoundRest) {s : Nat}
     rename_i k t xs d
     cases b <;> simp only [valTy, baseV, Bool.false_eq_true, Bool.and_eq_true] at hb
     rename_i k' t' ys e
+    have hkK : erase k = erase K := by
+      have h := ha.1.2; simp only [storedOk, Bool.and_eq_true, decide_eq_true_eq] at h; exact h.1
     replace ha := ha.1.1
     replace hb := hb.1.1
     simp only [foTy, Bool.and_eq_true] at hT
+    have hk : keysInf P k = true := by
+      rw [keysInf_erase hkK]; exact keysInf_countless hT.1.2
     simp only [Value.MapV.sizeOf_spec, max_lt_iff] at hs
     rw [valMap_iff] at ha hb
     have hks : ∀ x ∈ xs ++ ys, ∀ y ∈ xs ++ ys, O.value_eq P n (entryKey x) (entryKey y) =
@@ -192,7 +196,7 @@ theorem ve_step (hO : O.SoundRest) {s : Nat}
           obtain ⟨z1, z2⟩ := z
           simp only [entryKey, MapEntry.MapEntry.sizeOf_spec] at this ⊢
           exact ⟨by omega, (hb.1 _ hz).1⟩
-      exact IH K _ _ (max_lt (sz x hx).1 (sz y hy).1) hT.1 (sz x hx).2 (sz y hy).2
+      exact IH K _ _ (max_lt (sz x hx).1 (sz y hy).1) hT.1.1 (sz x hx).2 (sz y hy).2
     have hvs : ∀ a b, (a = d ∨ ∃ x ∈ xs, a = entryVal x) → (b = e ∨ ∃ y ∈ ys, b = entryVal y) →
         O.value_eq P n a b = .Ok (decide (canonD a = canonD b)) := fun a b ha' hb' => by
       have sa : sizeOf a < s ∧ valTy (pCs P) (pSs P) V a = true := by
@@ -210,7 +214,7 @@ theorem ve_step (hO : O.SoundRest) {s : Nat}
           simp only [entryVal, MapEntry.MapEntry.sizeOf_spec] at this ⊢
           exact ⟨by omega, (hb.1 _ hz).2⟩
       exact IH V a b (max_lt sa.1 sb.1) hT.2 sa.2 sb.2
-    exact value_eq_map_c hO hks hvs
+    exact value_eq_map_c hO hk hks hvs
   | .BagType _, _, _, _, hT, _, _ | .FunctionType _ _, _, _, _, hT, _, _
   | .PropType, _, _, _, hT, _, _ | .PiType _ _, _, _, _, hT, _, _
   | .SigmaType _ _, _, _, _, hT, _, _ => by simp [foTy] at hT

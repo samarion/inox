@@ -91,11 +91,11 @@ theorem tcva_uniq (hO : O.SoundRest) : ∀ n (v : Value), sizeOf v < n → ∀ T
     | map h' hd' hok' =>
       rw [← hT, ← hT']
       simp only [erase, ← (storedOk_iff.mp hok.1).1, ← (storedOk_iff.mp hok'.1).1, ← hok.2, ← hok'.2]
-  | @clo ps b tys vs GT hGT σ Γ U hb hbd hval hag hdecl =>
+  | @clo ps b tys vs GT hGT σ Γ U hb hbd hval hag =>
     cases h' with
     | base hb => cases T' <;> simp [baseV] at hb
     | refine _ => exact absurd hT' (by simp only [erase]; exact erase_ne_refinement _)
-    | @clo _ _ _ _ GT' hGT' σ' Γ' U' hb' hbd' hval' hag' hdecl' =>
+    | @clo _ _ _ _ GT' hGT' σ' Γ' U' hb' hbd' hval' hag' =>
     obtain ⟨gt1, rfl⟩ : ∃ gt, instL gt = GT := ⟨_, instL_surj GT⟩
     obtain ⟨gt2, rfl⟩ : ∃ gt, instL gt = GT' := ⟨_, instL_surj GT'⟩
     obtain ⟨gt, -, hA1, hA2⟩ := GoodInsts.merge (instances_ok_of_gtOk hGT) (instances_ok_of_gtOk hGT')

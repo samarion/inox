@@ -127,6 +127,14 @@ theorem lowers_eval0 {G : Graph} [G.Reads] [G.Unfolds] {S : LSig} [S.Applies Gs]
   lowers_eval0T hO hTW hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS n h B env env' hE
     (hS0 _ hty) fuel hf v hv
 
+/-- Where the lowering can read quantifiers and the input has partial functions, it is one under partial
+functions. -/
+theorem Ctors.part_of_quants {Ps P : Program} {S : LSig} (h : Ctors Ps P S) (hq : S.quants = true)
+    (hp : partialFns Ps = true) : S.isPartial = true := by
+  cases ht : S.total
+  · simpa only [LSig.quants, ht, Bool.false_or] using hq
+  · rw [h.totalP ht] at hp; cases hp
+
 /-- `lowers_stuckC` where the type parameters in scope are those of the input. -/
 theorem lowers_stuck0 {G : Graph} [G.Reads] [G.Unfolds] {S : LSig} [S.Applies Gs] [S.Selects Gs] (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hF : Funs Gs O Ps P S) (hC : Ctors Ps P S)
     (hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → Gs f = none →
@@ -160,13 +168,14 @@ theorem lowers_stuck0 {G : Graph} [G.Reads] [G.Unfolds] {S : LSig} [S.Applies Gs
     (hRef : RefsOk Gs G O Ps C Cd S CT)
     (hMerge : MapsOk G O P S)
     (hBase : S.urefs ≠ [] → BaseSound Gs G O Ps P C Cd S CT)
-    (hPS : PartialOk Gs G O Ps P S C Cd CT) (hpS : partialFns Ps = true)
+    (hPS : PartialOk Gs G O Ps P S C Cd CT) (hpS : partialFns Ps = true) (hSP : S.isPartial = true)
+    (hSL : S.loose = false)
     (hS0 : TyOk0 O S) {Γ : Id → Option (Expr × LK)} {e e' : Expr} {k : LK}
     (h : Lowers S Γ e e' k) {B : Int} {env env' : Env}
     (hE : EnvOk G O P S.cmap C S.kinds Cd B Γ env env' CT) (hty : env_types env = []) {fuel : Int}
     (hs : feval Gs O Ps fuel env e = .Stuck) :
     ∃ m : Int, feval G O P m env' e' = .Stuck :=
-  lowers_stuckC hO hTW hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS hpS (Θ := S.tenv)
+  lowers_stuckC hO hTW hF hC hG hSrc hApp hUn hUnT hGF hLamC hInl hRef hMerge hBase hPS hpS hSP hSL (Θ := S.tenv)
     (by rw [LSig.at_tenv S]; exact h) hE (hS0 _ hty) hs
 
 /-- `lowers_eval0` with some bound of the fuel, refinements of results assumed or not. -/

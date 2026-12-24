@@ -952,7 +952,7 @@ theorem unintSem_of_eval {O : Oracle} (hO : O.Sound) {Ps : Program} (hTW : O.Typ
   simp only at h ⊢
   rcases hl : lookup_interpretation is u [] with i | _ | _ <;> simp only [hl] at h <;>
     try cases h
-  obtain ⟨_, _, ps, b⟩ := i
+  obtain ⟨_, _, ps, _, _, b⟩ := i
   simp only at h ⊢
   rcases hb : bind_all ps vs with bs | _ | _ <;> simp only [hb] at h <;> try cases h
   exact Inox.Truth.feval_sound_guarded hO hTW h
@@ -1182,18 +1182,39 @@ end
 /-- `lamWfB`, where the semantics also admits the closures of the lambdas inside of the expression
 (`lamsPure`). -/
 def lamWfC (R : InputRead) (Γ : List (Id × Ty)) (e : Expr) (T : Ty) : Bool :=
-  lamWfB R Γ e T && lamsPure R.ctors R.sorts (instL (lamGt R e)) []
+  lamWfB R Γ e T && lamsPure R.ctors R.sorts (instL (lamGtU R e)) []
     (ctxL (Γ.map fun p => .Param p.1 (erase p.2))) e
 
 /-- What `lamWfC` checks. -/
 def LamWf (R : InputRead) (Γ : List (Id × Ty)) (e : Expr) (T : Ty) : Prop :=
   lamClosedIn (Γ.map Prod.fst) [] e = true ∧
-    ∃ gt, instances_ok R.program gt gt = true ∧ tcE R.ctors R.sorts (instL gt) []
+    ∃ gt, InstsOf R gt gt ∧ tcE R.ctors R.sorts (instL gt) []
       (ctxL (Γ.map fun p => .Param p.1 (erase p.2))) e = some (erase T) ∧
-      (ByResults.on → sameB R.program (instL gt) (ctxL (Γ.map fun p => .Param p.1 (erase p.2))) e = true) ∧
+      (ByResults.on → instances_ok R.program gt gt = true ∧
+        sameB R.program (instL gt) (ctxL (Γ.map fun p => .Param p.1 (erase p.2))) e = true) ∧
       lamsPure R.ctors R.sorts (instL gt) []
         (ctxL (Γ.map fun p => .Param p.1 (erase p.2))) (.Lambda [] e) = true ∧
       lamsPure R.ctors R.sorts (instL gt) [] (ctxL (Γ.map fun p => .Param p.1 (erase p.2))) e = true
+
+/-- The instances of `LamWf` are among some that Inox accepts, with which it holds too. -/
+theorem LamWf.ok {R : InputRead} (hX : InstsExt R) {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
+    (h : LamWf R Γ e T) : lamClosedIn (Γ.map Prod.fst) [] e = true ∧
+      ∃ gt, instances_ok R.program gt gt = true ∧ tcE R.ctors R.sorts (instL gt) []
+        (ctxL (Γ.map fun p => .Param p.1 (erase p.2))) e = some (erase T) ∧
+        (ByResults.on → sameB R.program (instL gt) (ctxL (Γ.map fun p => .Param p.1 (erase p.2))) e = true) ∧
+        lamsPure R.ctors R.sorts (instL gt) []
+          (ctxL (Γ.map fun p => .Param p.1 (erase p.2))) (.Lambda [] e) = true ∧
+        lamsPure R.ctors R.sorts (instL gt) [] (ctxL (Γ.map fun p => .Param p.1 (erase p.2))) e = true := by
+  obtain ⟨hc, gt, hgt, hT, hs, hp, hq⟩ := h
+  refine ⟨hc, ?_⟩
+  by_cases on : ByResults.on
+  · exact ⟨gt, (hs on).1, hT, fun _ => (hs on).2, hp, hq⟩
+  · obtain ⟨gt', hgt', hA⟩ := hX _ hgt
+    have hT0 : tcE R.ctors R.sorts (instL gt) [] (ctxL (Γ.map fun p => .Param p.1 (erase p.2)))
+        (.Lambda [] e) = some (.FunctionType [] (erase T)) := by
+      simp [tcE, param_ids, param_types, hT]
+    exact ⟨gt', hgt', tcE_mono hA _ _ _ hT, fun h => absurd h on, lamsPure_mono (P := R.program) hA hT0 hp,
+      lamsPure_mono (P := R.program) hA hT hq⟩
 
 /-- Where the classes go by results, an expression of `LamWf` has the same results in environments of
 values of one class. -/
@@ -1213,7 +1234,8 @@ theorem lamWfC_spec {R : InputRead} {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
     (h : lamWfC R Γ e T = true) : LamWf R Γ e T := by
   simp only [lamWfC, lamWfB, Bool.and_eq_true] at h
   obtain ⟨⟨⟨⟨hc, hs⟩, h⟩, hp⟩, hq⟩ := h
-  refine ⟨hc, _, lamGt_ok R e, ?_, fun on => (sameB_defs _ _).trans (by simpa [on] using hs), hp, hq⟩
+  refine ⟨hc, _, lamGtU_ok R e, ?_, fun on => ⟨by rw [lamGtU_of_on on]; exact lamGt_ok R e,
+    (sameB_defs _ _).trans (by simpa [on] using hs)⟩, hp, hq⟩
   split at h
   · next U hU => rw [hU, (ebeq_iff_r (erase_erase T)).mp h]
   · cases h

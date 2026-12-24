@@ -2873,14 +2873,17 @@ def callHead : SmtTerm → Option (native_String × SmtType)
   | _ => none
 
 /-- The functions that lift the lambdas of the query: those of the calls that define the constants
-of the lambdas (`TermSteps.lambdas`). That of a lambda which only the body of another lambda creates
-is in no other equation of `r`. A constant of the query that defines another is no function: the
-lambda that it names may capture constants of the input, which a function takes as arguments. -/
+of the lambdas (`TermSteps.lambdas`), but not the constants of other lambdas, which are variables of
+the query: the bodies of two lambdas are compared as those of constants that the lambdas define. That
+of a lambda which only the body of another lambda creates is in no other equation of `r`. A constant of
+the query that defines another is no function: the lambda that it names may capture constants of the
+input, which a function takes as arguments. -/
 def liftHeads (r : TermSteps) : List (native_String × SmtType) :=
   (r.lambdas.filterMap fun e => do
     let c ← e.args.head?
     r.fresh.findSome? fun
-      | .define k rhs => if k == c then match __eo_to_smt rhs with
+      | .define k rhs => if k == c && !r.lambdas.any (·.args.head? == some rhs) then
+          match __eo_to_smt rhs with
           | .UConst s T =>
             if r.query.any fun q => (consts (__eo_to_smt q)).any (·.1 == s) then none else some (s, T)
           | u => callHead u
@@ -3463,18 +3466,18 @@ theorem lookup_freeDefs_app : ∀ {U : List Sig} {bodies : List Expr}, (U.map Si
 variable {G : Graph} {O : Oracle} {D : List Data}
 
 /-- The calls of the function of `e` are unfolded: the graph `G` doesn't answer them; or `e` is
-marked `answered` (`Equation.answered`), its function is neither a predicate nor marked safe, and
-the graph answers its calls with values of its type (`GraphTy`) that its body has where they have
-one (`BodyUnfold`). -/
+marked `answered` (`Equation.answered`), its function is no predicate, the graph answers its calls with
+values of its type (`GraphTy`) that its body has where they have one (`BodyUnfold`), and, where the
+function is marked safe, never gets stuck (`AnswersNS`). -/
 def AnswerOk (G : Graph) (O : Oracle) (P : Program) (D : List Data) (e : Equation) : Prop :=
-  G (sigOf e).name = none ∨ (e.answered = true ∧ (sigOf e).prop = false ∧ (sigOf e).safe = false ∧
-    GraphTy G D (sigOf e) ∧ BodyUnfold G O P D (sigOf e) (refsOf e) (bodyOf e))
+  G (sigOf e).name = none ∨ (e.answered = true ∧ (sigOf e).prop = false ∧
+    ((sigOf e).safe = true → AnswersNS G D (sigOf e)) ∧ GraphTy G D (sigOf e) ∧ BodyUnfold G O P D (sigOf e) (refsOf e) (bodyOf e))
 
 /-- What the typing of the program of the equations needs of `AnswerOk`: the values that the graph answers
 have the type of the function. -/
 def AnswerTy (G : Graph) (D : List Data) (e : Equation) : Prop :=
-  G (sigOf e).name = none ∨ (e.answered = true ∧ (sigOf e).prop = false ∧ (sigOf e).safe = false ∧
-    GraphTy G D (sigOf e))
+  G (sigOf e).name = none ∨ (e.answered = true ∧ (sigOf e).prop = false ∧
+    ((sigOf e).safe = true → AnswersNS G D (sigOf e)) ∧ GraphTy G D (sigOf e))
 
 theorem AnswerOk.ty {P : Program} {e : Equation} (h : AnswerOk G O P D e) : AnswerTy G D e :=
   h.imp id fun h => ⟨h.1, h.2.1, h.2.2.1, h.2.2.2.1⟩
@@ -3490,10 +3493,10 @@ theorem AnswerTy.none_of_prop {e : Equation} (h : AnswerTy G D e)
     (hp : (sigOf e).prop = true) : G (sigOf e).name = none :=
   h.elim id fun h => by rw [h.2.1] at hp; cases hp
 
-/-- Nor those of a function that is marked safe. -/
-theorem AnswerTy.none_of_safe {e : Equation} (h : AnswerTy G D e)
-    (hs : (sigOf e).safe = true) : G (sigOf e).name = none :=
-  h.elim id fun h => by rw [h.2.2.1] at hs; cases hs
+/-- Nor those of a function that is marked safe, or it answers them without getting stuck. -/
+theorem AnswerTy.of_safe {e : Equation} (h : AnswerTy G D e)
+    (hs : (sigOf e).safe = true) : G (sigOf e).name = none ∨ AnswersNS G D (sigOf e) :=
+  h.imp id fun h => h.2.2.1 hs
 
 /-- The equation of a function that the program defines satisfies `BodyOk`. -/
 theorem AnswerOk.bodyOk {P : Program} {e : Equation} (h : AnswerOk G O P D e)
@@ -3639,7 +3642,10 @@ theorem progTy_of_checkR (R : List Refinement) (hD : DataOk D) (hF : FoData D) {
     · obtain ⟨e, he, rfl⟩ := List.mem_map.mp hs
       have hc := List.all_eq_true.mp h e he
       obtain ⟨hp, hr, hsb⟩ := safe_of_P hc hsf
-      have hb := hasBody_of_eq R hD hF hS he ((hG e he).none_of_safe hsf) (extra := extra) (fe := fe)
+      rcases (hG e he).of_safe hsf with hGn | hns
+      swap
+      · exact .inr hns
+      have hb := hasBody_of_eq R hD hF hS he hGn (extra := extra) (fe := fe)
       rw [refsOf_eq_nil hr] at hb
       have hq := eqCheck_of_P hc hp
       simp only [eqCheck, Bool.and_eq_true, decide_eq_true_eq] at hq

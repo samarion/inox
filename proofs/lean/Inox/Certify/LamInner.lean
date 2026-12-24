@@ -333,7 +333,7 @@ theorem srcTerms_eq {O : Oracle} {R : InputRead} {L : Link} {D : List Data} (hD 
   obtain ⟨B, hj, hb, hc⟩ := hB w v hv hs
   refine ⟨w, j, B, hu, hj, hb, hc, ?_⟩
   obtain ⟨ps, b, rfl⟩ := hl
-  have hpe := lamPairsOf_eq (tys := []) (tys' := []) hxs
+  have hpe := lamPairsOf_eq hxs
   refine clo_ev_pairs hpe fun x y hm => ?_
   obtain ⟨p1, m1, p2, m2, rfl, rfl, he⟩ := hx x y hm
   have l1 := LamSrc.lookup_captured ok1 w1 p1 m1
@@ -385,7 +385,7 @@ theorem self_of_kind {O : Oracle} {R : InputRead} {L : Link} {k : LK} {T : Ty}
 
 /-- **Lambdas whose terms of `innerTerms` are equal have one code.** -/
 theorem innerTerms_eq {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) {R : InputRead}
-    [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program) (hR : ByResults.on → ResultsOk O R.program) {L : Link} {D : List Data} (hD : DataOk D)
+    [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program) (hR : ByResults.on → ResultsOk O R.program) {L : Link} {D : List Data} (hD : DataOk D)
     {bs : List Binding} {M : SmtModel} {s1 s2 : LamSrc}
     {u1 u2 : SmtTerm} (h1 : s1.At R L O D bs M u1) (h2 : s2.At R L O D bs M u2) {Ts : List Ty} {U : Ty}
     (hT : L.appTy R s1.h = some (.FunctionType Ts U)) (hclo : s1.clo = s2.clo) (hh : s1.h = s2.h)
@@ -554,7 +554,7 @@ theorem innerTerms_eq {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) {R : Inp
           cutBy_apply hcut2 hk2 (φ := innerVal Hs fun h => lamVal E2 h.l2) (fun p hp => ?_) w, hX]
         obtain ⟨h, hm, rfl⟩ := List.mem_map.mp hp
         exact innerVal_eq hnd _ hm
-      · have hpe := lamPairsOf_eq (tys := []) (tys' := []) hxs
+      · have hpe := lamPairsOf_eq hxs
         refine clo_ev_pairs hpe fun x y hm => ?_
         obtain ⟨f1, -⟩ := Inox.Equivalent.fr_expr hpe hm
         rw [Inox.Canon.lookup_sort_trim f1]
@@ -577,7 +577,7 @@ theorem innerTerms_eq {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) {R : Inp
 
 /-- **Lambdas whose terms of `innerPairs` are equal have one code.** -/
 theorem innerPairs_eq {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) {R : InputRead}
-    [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program) (hR : ByResults.on → ResultsOk O R.program) {L : Link} {D : List Data} (hD : DataOk D)
+    [KeepsAdmitted O R.program] [InterpsOk O R] (hTW : O.TypingWF R.program) (hR : ByResults.on → ResultsOk O R.program) {L : Link} {D : List Data} (hD : DataOk D)
     {bs : List Binding} {M : SmtModel} {s1 s2 : LamSrc}
     {u1 u2 : SmtTerm} (h1 : s1.okB = true → s1.At R L O D bs M u1)
     (h2 : s2.okB = true → s2.At R L O D bs M u2) {Ns : List NamedSrc}
