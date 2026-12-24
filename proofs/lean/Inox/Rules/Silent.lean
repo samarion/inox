@@ -30,6 +30,8 @@ false everywhere (`Silent`), so that their applications, and the constants, are 
 of the steps and in the facts (`silentClauses`). For the failure literal of a call this is its
 meaning where the call is reached: the start of the unfolding whose body has the call means that the
 unfolded call gives a value, and so does each call that its body reaches.
+The Booleans that say whether a value is of a type are not among them (`choiceNames`): the model
+chooses what they are.
 -/
 
 namespace Inox.Rules
@@ -64,10 +66,30 @@ def boolApps (r : TermSteps) : List ((native_String × SmtType) × SmtTerm) :=
     | .UConst s T => if boolFn T && decide (__smtx_typeof c = .Bool) then some ((s, T), c) else none
     | _ => none
 
-/-- The symbols that `silentOk` accepts among those of `boolApps`. -/
+/-- The Boolean constants that an instance makes with a constant of another sort that nothing defines
+either, neither a step nor the base clauses: such a Boolean says whether a function value or a
+collection isn't of a type, at that constant, its argument or its element. The model chooses both
+(`Inox.Certify.witsOf`, `Inox.Certify.collsOf`), so that such a Boolean isn't false everywhere. -/
+def choiceNames (r : TermSteps) : Std.HashSet native_String :=
+  let steps := addClauseNames {} (r.fresh.map (·.const))
+  let base := addClauseNames {} r.base
+  let free (n : native_String) : Bool := !steps.contains n && !base.contains n
+  r.instances.foldl (fun names (ds, cs) =>
+    let us := (ds ++ cs).flatMap fun c => subterms (__eo_to_smt c)
+    if us.any fun | .UConst _ .Bool | .UConst _ (.FunType _ _) => false
+                  | .UConst n _ => free n
+                  | _ => false
+    then us.foldl (fun names u => match u with
+      | .UConst n .Bool => if free n then names.insert n else names
+      | _ => names) names
+    else names) {}
+
+/-- The symbols that `silentOk` accepts among those of `boolApps`, but those of `choiceNames`. -/
 def silents (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (r : TermSteps) :
     List (native_String × SmtType) :=
-  ((boolApps r).map Prod.fst).eraseDups.filter (silentOk D S Γ r)
+  let choices := choiceNames r
+  (((boolApps r).map Prod.fst).eraseDups.filter fun p => !choices.contains p.1).filter
+    (silentOk D S Γ r)
 
 /-- The applications of the symbols of `silents` are false. -/
 def silentClauses (D : List Data) (S : List Sig) (Γ : List (Id × Ty)) (r : TermSteps) :

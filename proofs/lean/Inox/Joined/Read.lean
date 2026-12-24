@@ -5794,11 +5794,14 @@ def readInputKinds (certificate : Sexp) :
         | _ => match uninterpTy t s with
           | some T => pure (x, T)
           | none => throw s!"the variable {x} is of a sort that isn't read"
-  -- the variables of dependent tuples, of their types, which `vars` reads as tuples (`sigComp`)
+  -- the variables of dependent tuples, of their types, which `vars` reads as tuples (`sigComp`), also
+  -- where `refinedVars` reads their refinements as constraints: the query may assume their typings
   let sigVarTys : List (Id × Ty) := (declared ++ unintVars).filterMap fun (x, s) =>
-    match primTy s, refinedVars.lookup x, Inox.Input.readSortTy c [] 100 s with
-    | none, none, some (.SigmaType ps U) => some (x, .SigmaType ps U)
-    | _, _, _ => none
+    match primTy s, Inox.Input.readSortTy c [] 100 s with
+    | none, some (.SigmaType ps U) =>
+      if (refinedVars.lookup x).all fun (T, _) => tyEq 100 (sigComp (.SigmaType ps U)) T then
+        some (x, .SigmaType ps U) else none
+    | _, _ => none
   -- the variables of sets of refined elements, of their types, which `vars` reads as sets of the
   -- base sort (`setPlain`)
   let setVarTys : List (Id × Ty) := declared.filterMap fun (x, s) =>
