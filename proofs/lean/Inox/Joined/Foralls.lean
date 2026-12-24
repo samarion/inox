@@ -5003,6 +5003,19 @@ def appliedInsts (certificate : Sexp) (checked : Checked) (R : InputRead) (r : T
           | _ => []
     | _, _ => []
 
+/-- `e` is what Inox lowers an error to: an assumption that never holds, of some value of the sort that
+the type of the error is lowered to. -/
+def isFail : Expr → Bool
+  | .Assume (.BooleanLiteral false) _ => true
+  | _ => false
+
+/-- The conditional whose branches are `a` and `b`, where a branch that only fails (`isFail`) is an
+error, which has the type of the other branch: the value that it assumes may have none of the types of
+the input that are lowered to its sort. -/
+def iteFails (c a b : Expr) : Expr :=
+  if isFail a && !isFail b then .IfExpr c .Error b
+  else if isFail b && !isFail a then .IfExpr c a .Error else .IfExpr c a b
+
 /-- The expression of the input that the expression `e` of the query may be the lowering of: its
 variables are those that the link matches with those of `e`, and the functions that it calls are
 those that the link lowers to the functions that `e` calls, at the type arguments of the instance,
@@ -5039,7 +5052,7 @@ def unlink (sg : Bool) (pre : Id → Option Id) (ctx : Id → Option (Expr × LK
     | .Not a => .Not (re a)
     | .And es => .And (es.map re)
     | .Or es => .Or (es.map re)
-    | .IfExpr c a b => .IfExpr (re c) (re a) (re b)
+    | .IfExpr c a b => iteFails (re c) (re a) (re b)
     | .BVLiteral s w x => .BVLiteral (s || sg) w x
     | .StringConcat a b => .StringConcat (re a) (re b)
     | .StringLength a => .StringLength (re a)

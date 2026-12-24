@@ -2639,6 +2639,19 @@ def withSkolems (base : List Term) (cs : List (Term × Term × Term × Term)) (f
       names := addClauseNames names sk.clauses
   return out.toList
 
+/-- The variables of lambdas of the equations `lams` that the bodies of the lambdas of the variables
+`cs` mention, other than `cs`, with those that the bodies of these mention, `n` deep. -/
+def innerNamed (lams : List Equation) : Nat → List Term → List Term
+  | 0, _ => []
+  | n + 1, cs =>
+    let more := (lams.flatMap fun e => match e.args.head?, e.term with
+      | some c, .Apply (.Apply (.UOp .eq) _) rhs =>
+        if cs.contains c then (constTerms [] rhs).filter fun d =>
+          !cs.contains d && lams.any (·.args.head? == some d)
+        else []
+      | _, _ => []).eraseDups
+    if more.isEmpty then [] else more ++ innerNamed lams n (cs ++ more)
+
 /-- The definitions `(= c l)` of the variables `c` of the lambdas of the equations `lams` that the
 base clauses don't mention, as the variable `l` of another lambda that they mention and whose
 equation is that of `c` with `l` for `c`: a comparison of two function values goes through fresh
@@ -3023,6 +3036,12 @@ def termStepsOfW (checked : Checked) (terms : List Term)
             !lambdas0.any (·.args.head? == some w)
           | none => false
       | _ => []).eraseDups
+    -- the lambdas that the bodies of these name, such as those that a function that the solver builds
+    -- returns, are constants of the certificate too, which the clauses of the query don't mention
+    let witArgs := witArgs ++ (innerNamed lambdas0 lambdas0.length witArgs).filter fun w =>
+      match asConst (__eo_to_smt w) with
+      | some (n, _) => !keptNames.contains n && mentionsNone fresh w
+      | none => false
     -- an argument that is a function value of a type that no function of the script applies, which
     -- the bridge doesn't compare, stays one with its typing, which the source expression assumes and
     -- which the query assumes of `true` (`assumeTyping`)
