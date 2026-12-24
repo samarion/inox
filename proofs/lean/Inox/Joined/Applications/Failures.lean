@@ -209,7 +209,7 @@ theorem witFOk_sound {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) {R : Inpu
     (hrf : richMapOk R.ctors R.sorts (L.sig R).ctors (dataOf r) L.τ L.τs L.μ L.kf = true)
     (hψ : ∀ p ∈ L.ψ, appCheckL R r L p.1 p.2 = true)
     (hψr : ∀ p ∈ L.ψr, rappCheck R r L p.1 p.2 = true)
-    (hgt : ∀ p ∈ L.gt, gtCheck R r L p = true) (hwa : ∀ p ∈ L.wa, waCheck R r L p = true)
+    (hgt : ∀ p ∈ L.gt, gtCheck R r L p = true) (hwa : ∀ p ∈ L.wa, waCheck R r L p = true) (hnq : L.quots = none)
     (hC : Ctors R.program Pq (L.sig R))
     (hKp : KeepsEq O R.program Pq (L.sig R).kinds (CodeTy O R L) (L.sig R).cmap
       (codesT O R.program cd) (linkCT O cd R L) (L.sig R).eqSorts (L.sig R).clSorts)
@@ -274,7 +274,7 @@ theorem witFOk_sound {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) {R : Inpu
       rw [Link.dTy, hT, Option.getD_some, ← Inox.Lowered.tyEq_eq _ _ _ hTw]
       exact hc
     rw [vk_fn_code hCC hfc hfv hfq (hS.2.1 hy1 hfl'), vk_fn_code hCC hgc hgv hgq (hS.2.1 hy2 hgl'), he]
-  have hA := appsBoth_link hO hTW hCC hdm hψ hψr hgt hwa hC.ctorInj (dataFo_link L R) ha
+  have hA := appsBoth_link hO hTW hCC hdm hψ hψr hgt hwa hnq hC.ctorInj (dataFo_link L R) ha
   have hinj' := injTy_resInj hO hEC hTW hCC.1 hD hPD hC.ctorInj hKp hinj
   exact witF_apps hA hA hinj' hret hret rfl rfl hfc hgc hfk hgk hfv hgv
       hlen hxk hxv hd
@@ -291,7 +291,7 @@ theorem witCOk_sound {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) {R : Inpu
     (hrf : richMapOk R.ctors R.sorts (L.sig R).ctors (dataOf r) L.τ L.τs L.μ L.kf = true)
     (hψ : ∀ p ∈ L.ψ, appCheckL R r L p.1 p.2 = true)
     (hψr : ∀ p ∈ L.ψr, rappCheck R r L p.1 p.2 = true)
-    (hgt : ∀ p ∈ L.gt, gtCheck R r L p = true) (hwa : ∀ p ∈ L.wa, waCheck R r L p = true)
+    (hgt : ∀ p ∈ L.gt, gtCheck R r L p = true) (hwa : ∀ p ∈ L.wa, waCheck R r L p = true) (hnq : L.quots = none)
     (hC : Ctors R.program Pq (L.sig R))
     (hKp : KeepsEq O R.program Pq (L.sig R).kinds (CodeTy O R L) (L.sig R).cmap
       (codesT O R.program cd) (linkCT O cd R L) (L.sig R).eqSorts (L.sig R).clSorts)
@@ -343,7 +343,7 @@ theorem witCOk_sound {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) {R : Inpu
   have hret := appGraph_ans hF hdm hrm hrf (C := codesT O R.program cd) (cd := cd) (O := O) hT hr
   have hinj' := injTy_resInj hO hEC hTW hCC.1 hD hPD hC.ctorInj hKp hinj
   exact witC_apps
-    (appsBoth_link hO hTW hCC hdm hψ hψr hgt hwa hC.ctorInj (dataFo_link L R) ha)
+    (appsBoth_link hO hTW hCC hdm hψ hψr hgt hwa hnq hC.ctorInj (dataFo_link L R) ha)
     hinj' hret hfk hgk hfv hgv hxk hxv hd
 
 /-- A function that the graph answers is called with its answer. -/
