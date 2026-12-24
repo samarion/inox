@@ -6654,10 +6654,11 @@ def Link.typedKf (L : Link) (R : InputRead) : Id → List Ty → Bool :=
   instFix L.kf (typedDt R.ctors R.sorts)
 
 /-- Inox types the values of type-checked closures of the type `T`, which is without refinements: where
-functions are partial, or the type has no function values. -/
+functions are partial, or the type has no function values; or, where functions are total, those that
+the classes by results speak of (`toldTy`). -/
 def Link.typesTcv (L : Link) (R : InputRead) (T : Ty) : Bool :=
   Inox.Lowered.tyEq 100 (erase T) T && (!R.total && typedIn R.ctors R.sorts (L.typedKf R) T ||
-    noFun T && typedTy R.ctors R.sorts T)
+    noFun T && typedTy R.ctors R.sorts T || L.qt && toldTy true true R.ctors R.sorts T)
 
 /-- The sort of a parameter of a type `T` that needs no guard, and the kind of its values: those of the
 type that `T` is lowered to are all what a value of the input is lowered to (`ontoTy`), one that Inox
@@ -8079,11 +8080,23 @@ def Link.withAlphaTys (L : Link) (R : InputRead) : Link :=
         (g, ((ekOf L'.τ (L'.ds R) T).or ((L'.gk R T).or (L'.fk R T))).getD k, T)
       else (g, k, T) }
 
+/-- The link where the typing symbols of the types of the uninterpreted functions without their
+refinements are those of the types with them, where the functions needn't terminate outside of the refinements
+of their parameters (`totalFnTy`): Inox names the typing of such a function without the refinements, also
+where functions are total, and the interpretation is of the type with them only (`Link.utypOf`). -/
+def Link.withUnintTys (L : Link) (R : InputRead) : Link :=
+  if !R.total then L else
+  let Ts := L.ψ.filterMap fun (f, _) => (L.unintTyOf R f).filter fun T => isFnTy T && !totalFnTy T
+  { L with tys := L.tys.map fun (g, k, T) =>
+      (g, k, if k matches .any then (Ts.find? fun U => tyEq 100 (erase U) T).getD T else T) }
+
 /-- The link of `Link.chooseWith`, with names of their own for the lambdas of
 the bodies of functions where the link with them links, and otherwise without them; and with types
 for the typing symbols whose names give none (`Link.withPathTys`), with the variables for the
 truth of quantifiers (`Link.withTruths`), and with types of the query for the typing symbols of the
-types of sets, maps and tuples that hold function values (`Link.withDeepTys`). The fields that no
+types of sets, maps and tuples that hold function values (`Link.withDeepTys`). The typing symbols of
+uninterpreted functions have the types with refinements (`Link.withUnintTys`) where the link links with
+them. The fields that no
 function applies, and the results of curried function values that it applies only where calls return
 them, have that of their type (`Link.withFieldApps`, `Link.withResultApps`) where the link links with
 it. The types of typing symbols may name the variables of refinements in their own way
@@ -8092,6 +8105,8 @@ def Link.chooseAs [ByResults] (certificate : Sexp) (checked : Checked) (R : Inpu
     (rich : Bool) : Link :=
   let L := ((((Link.chooseWith certificate checked R r true rich).withPathTys checked R
     r).withAlphaTys R).withTruths R r).withDeepTys R r
+  let U := L.withUnintTys R
+  let L := if (U.tys.zip L.tys).any (fun (t, t') => !tyEq 100 t.2.2 t'.2.2) && linkCheck R r U then U else L
   let F := (L.withFieldApps R).withResultApps R
   if (F.ψ.length != L.ψ.length || F.ψr.length != L.ψr.length) && linkCheck R r F then F else
   if L.lf.any (fun p => "lamB$".isPrefixOf p.1) && !linkCheck R r L then
