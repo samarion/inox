@@ -9,6 +9,9 @@ public import Inox.Joined.TypeOfBridge
 public import Inox.Joined.HasTypeTcv
 public import Inox.Joined.PerCheck
 public import Inox.Lowered.Check
+public import Inox.Joined.LamsPure
+public import Inox.Joined.Witnesses
+public import Inox.Joined.ExtIn
 import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
@@ -108,12 +111,13 @@ def opSame (R : InputRead) (L : Link) (Γ : Id → Option (Expr × LK)) (Δ : Id
 /-- The expression `a` type checks at the erased type `U`, where its variables have the types of
 `opCtx`, which has them all: the semantics types the values that a closure captures, also those
 that only the types in its body mention. Its values are ones that the classes of the codes speak
-of. -/
+of, and the semantics admits the closures that `a` makes (`lamsPure`). -/
 def opTyped [ByResults] (R : InputRead) (L : Link) (Γ : Id → Option (Expr × LK)) (Δ : Id → Option Ty) (a : Expr)
     (U : Ty) : Bool :=
   ((fvE a).all fun x => (ibVarTy (opCtx R L Γ Δ a) x).isSome) && (!ByResults.on || opSame R L Γ Δ a) &&
     match tcE R.ctors R.sorts (instL (lamGt R a)) [] (opCtx R L Γ Δ a) a with
-    | some T => ebeq T (erase U)
+    | some T => ebeq T (erase U) &&
+      lamsPure R.ctors R.sorts (instL (lamGt R a)) [] (opCtx R L Γ Δ a) a
     | none => false
 
 mutual
@@ -166,25 +170,207 @@ theorem xDt_ok [ByResults] {R : InputRead} {L : Link} {i s : Id} {tps : List Ty}
   rw [Inox.Lowered.tysEqB_eq h.2, h.1.2]
   exact List.all_eq_true.mp (filterFix_all (by simp)) i h.1.1
 
-/-- The variable `y` of the query (of `Γt`) names the closure of a lambda, or stands for a variable of
-function values of the input: the closures that are its values have the parameters `fnParams`. -/
+/-- The variable `y` of the query (of `Γt`) names the closure of a lambda or its code, or stands for a
+variable of function values of the input: the closures that are its values have the parameters
+`fnParams`. -/
 def fnVarOk (R : InputRead) (L : Link) (Γt : List (Id × Ty)) (y : Id) : Bool :=
   (Γt.lookup y).isSome && match L.pre y with
   | some x => (R.vars.lookup x).any isFunArrow
-  | none => (L.lm.lookup y).isSome
+  | none => (L.lm.lookup y).isSome || (L.lc.lookup y).isSome
+
+/-- An expression whose values are those of expressions of `ok`: one of these, or the branches of
+conditionals and what assumptions guard. -/
+def leafShape (ok : Expr → Bool) : Expr → Bool
+  | .IfExpr c a b => ok (.IfExpr c a b) || leafShape ok a && leafShape ok b
+  | .Assume p a => ok (.Assume p a) || leafShape ok a
+  | e => ok e
 
 /-- An expression of the query whose values that are closures are those of the variables of
 `ok`. -/
-def closShape (ok : Id → Bool) : Expr → Bool
-  | .Variable y => ok y
-  | .IfExpr _ a b => closShape ok a && closShape ok b
-  | .Assume _ a => closShape ok a
+def closShape (ok : Id → Bool) : Expr → Bool :=
+  leafShape fun e => match e with
+    | .Variable y => ok y
+    | _ => false
+
+/-- The declared types of the variables of the input. -/
+def InputRead.declTys (R : InputRead) : Id → Option Ty :=
+  declTy R.program (R.vars.map fun p => (p.1, R.tyOf p.1 p.2)) fun _ => none
+
+/-- The names of the witnesses of function values, with their types: those of `Link.wkeys` where the
+values of elements have no kinds. -/
+def Link.fnKeys (L : Link) (R : InputRead) : List (Id × Ty) :=
+  (Link.exs R).flatMap (witKeysC R.funs { fns := L.wg R } L.ω)
+
+/-- A type of function values has no kind of `witKindT`, nor one of the elements. -/
+theorem arrow_kinds {U : Ty} (hT : isArrow (witKeyTy U) = true) :
+    witKindT U = none ∧ isArrow U = true ∧ ∀ cg : Wits, cg.ek U = none := by
+  have hk : witKindT U = none := by
+    unfold witKeyTy at hT
+    split at hT
+    · next hs =>
+      exfalso
+      unfold witTy at hT
+      split at hT <;> first
+        | (simp [isArrow] at hT; done)
+        | (cases U <;> simp [isArrow, witKindT, ewitKind, witKind, keptTy] at hT hs)
+    · next hs => simpa using hs
+  have hw : witKeyTy U = U := by simp [witKeyTy, hk]
+  rw [hw] at hT
+  exact ⟨hk, hT, fun cg => by cases U <;> simp [isArrow] at hT <;> first | exact cg.ek_fn _ _ | exact cg.ek_pi _ _⟩
+
+theorem witVar_fns {cg : Wits} {ω : List (Id × Id)} {x : Id} {T : Ty} {p : Id × LK}
+    (h : witVar { fns := cg.fns } ω x T = some p) (hT : isArrow (witKeyTy (baseTy T)) = true) :
+    witVar cg ω x T = some p := by
+  have hf : witFnKind { fns := cg.fns } (baseTy T) = witFnKind cg (baseTy T) := by
+    cases baseTy T <;> rfl
+  obtain ⟨hk, -, he⟩ := arrow_kinds hT
+  unfold witVar at h ⊢
+  rw [witKindW_none (he _), hk] at h ⊢
+  rw [hf, he] at h
+  rw [he]
+  split at h
+  · next hc => cases hc
+  · simp only [Option.or_none, Bool.false_and, Bool.false_eq_true, ↓reduceIte] at h ⊢
+    obtain ⟨k, hk', he⟩ := Option.map_eq_some_iff.mp h
+    rw [hk']; simpa using he
+  · cases h
+
+/-- A witness of a parameter of a type of function values is one that `witFnKind` gives a kind. -/
+theorem witVar_arrow {cg : Wits} {ω : List (Id × Id)} {x : Id} {T : Ty} {p : Id × LK}
+    (h : witVar cg ω x T = some p) (hT : isArrow (witKeyTy (baseTy T)) = true) :
+    (witFnKind cg (witKeyTy (baseTy T))).isSome = true := by
+  obtain ⟨y, k⟩ := p
+  generalize hU : baseTy T = U at hT
+  obtain ⟨hk, hA, he⟩ := arrow_kinds hT
+  have hw : witKeyTy U = U := by simp [witKeyTy, hk]
+  rw [hw]
+  obtain ⟨-, h | ⟨-, h | ⟨-, h | h⟩⟩⟩ := witVar_cases h <;> rw [hU] at h
+  · rw [hk] at h; cases h.1
+  · rw [h]; rfl
+  · rw [he] at h; cases h
+  · have h := h.2.2.1
+    exfalso
+    cases U <;> simp [isArrow, freeAdt] at hA h
+
+theorem keysOf_fns {cg : Wits} {ω : List (Id × Id)} {k : Id × Ty} : ∀ {ps : List Param},
+    k ∈ keysOf { fns := cg.fns } ω ps → isArrow k.2 = true →
+      k ∈ keysOf cg ω ps ∧ (witFnKind cg k.2).isSome = true
+  | [], h, _ => by simp [keysOf] at h
+  | .Param x T :: ps, h, hk => by
+    simp only [keysOf, List.mem_append] at h ⊢
+    rcases h with h | h
+    · cases hw : witVar { fns := cg.fns } ω x T with
+      | none => rw [hw] at h; simp at h
+      | some q =>
+        rw [hw] at h
+        simp only [Option.map_some, Option.toList_some, List.mem_singleton] at h
+        subst h
+        exact ⟨.inl (by rw [witVar_fns hw hk]; simp), witVar_arrow (witVar_fns hw hk) hk⟩
+    · exact ⟨.inr (keysOf_fns h hk).1, (keysOf_fns h hk).2⟩
+
+theorem moreKeys_fns {cg : Wits} {ω : List (Id × Id)} {ps : List Param} {k : Id × Ty}
+    (h : k ∈ moreKeys { fns := cg.fns } ω ps) (ha : isArrow k.2 = true) :
+    k ∈ moreKeys cg ω ps ∧ (witFnKind cg k.2).isSome = true := by
+  unfold moreKeys at h ⊢
+  split at h
+  · next x T =>
+    obtain ⟨y, hy, hk⟩ := List.mem_flatMap.mp h
+    have := keysOf_fns hk ha
+    exact ⟨List.mem_flatMap.mpr ⟨y, hy, this.1⟩, this.2⟩
+  · cases h
+
+theorem witKeys_fns {cg : Wits} {ω : List (Id × Id)} (e : Expr) :
+    ∀ k ∈ witKeys { fns := cg.fns } ω e, isArrow k.2 = true →
+      k ∈ witKeys cg ω e ∧ (witFnKind cg k.2).isSome = true := by
+  fun_induction witKeys { fns := cg.fns } ω e
+  next ps body ih =>
+    intro k hk ha
+    simp only [witKeys, List.mem_append] at hk ⊢
+    rcases hk with hk | hk | hk
+    · exact ⟨.inl (keysOf_fns hk ha).1, (keysOf_fns hk ha).2⟩
+    · exact ⟨.inr (.inl (moreKeys_fns hk ha).1), (moreKeys_fns hk ha).2⟩
+    · exact ⟨.inr (.inr (ih k hk ha).1), (ih k hk ha).2⟩
+  next e ih => intro k hk ha; simpa only [witKeys] using ih k hk ha
+  next _ r ih => intro k hk ha; simpa only [witKeys] using ih k hk ha
+  next ps ih =>
+    intro k hk ha
+    simp only [List.mem_flatMap, List.mem_attach, true_and, Subtype.exists] at hk
+    obtain ⟨q, hq, hk⟩ := hk
+    simp only [witKeys, List.mem_flatMap, List.mem_attach, true_and, Subtype.exists]
+    exact ⟨⟨q, hq, (ih q hq k hk ha).1⟩, (ih q hq k hk ha).2⟩
+  next ps ih =>
+    intro k hk ha
+    simp only [List.mem_flatMap, List.mem_attach, true_and, Subtype.exists] at hk
+    obtain ⟨q, hq, hk⟩ := hk
+    simp only [witKeys, List.mem_flatMap, List.mem_attach, true_and, Subtype.exists]
+    exact ⟨⟨q, hq, (ih q hq k hk ha).1⟩, (ih q hq k hk ha).2⟩
+  next => intro k hk; simp at hk
+
+/-- The witnesses of function values are those that the functions of the link that apply them give,
+whatever the kinds of the other elements. -/
+theorem witKeysC_fns {fns : List FunDef} {cg : Wits} {ω : List (Id × Id)} (e : Expr) :
+    ∀ k ∈ witKeysC fns { fns := cg.fns } ω e, isArrow k.2 = true →
+      k ∈ witKeysC fns cg ω e ∧ (witFnKind cg k.2).isSome = true := by
+  cases e
+  case FunctionInvocation f tps es =>
+    simp only [witKeysC]
+    intro k hk ha
+    split at hk
+    · split at hk
+      · next h => rw [ite_eq_left h]; exact witKeys_fns _ k hk ha
+      · have := (witKeys_fns (cg := {}) _ k hk ha).2
+        rw [witFnKind_nil] at this; cases this
+    · cases hk
+  all_goals exact witKeys_fns _
+
+/-- The type at which the code of the function value of the variable `x` of the input is taken:
+that of its dispatcher, or its own where the query applies no dispatcher to it. -/
+def Link.xCodeTy (L : Link) (R : InputRead) (x : Id) : Ty :=
+  match L.ψ.lookup x with
+  | some g => L.dTy R g
+  | none => (R.vars.lookup x).getD .UnitType
+
+/-- The variable `y` of the query witnesses a parameter of the type `T` of function values, which has a
+default one, so that its value is the code of a function value also where nothing makes the quantifier
+false. Where the classes go by results, the semantics tells the values of the type (`toldTy`). -/
+def witCodeOk (R : InputRead) (L : Link) (y : Id) (T : Ty) : Bool :=
+  L.ω.any (·.2 == y) && (dfltV R.ctors R.sorts (erase T)).isSome &&
+    (L.fnKeys R).any fun p => p.1 == y && isArrow p.2 && tyEq 100 (erase p.2) (erase T) &&
+      (!L.qt || tyEq 100 p.2 (erase p.2) && toldTy true true R.ctors R.sorts (erase T) &&
+        perTy R.program (erase T))
+
+/-- The values of the expression `e` of the query are codes of function values of the type `T`, also
+where the query quantifies over function values of this type, as every integer stands for one then: a
+variable for one of the input, a witness of a quantifier (`witCodeOk`), the constant of a lambda that type checks at `T`, or an application
+with results of the type `T`. -/
+def codeLeaf [ByResults] (R : InputRead) (L : Link) (Γt : List (Id × Ty)) (T : Ty) (e : Expr) : Bool :=
+  match e with
+  | .Variable y => (Γt.lookup y).isSome && match L.pre y with
+    | some x => (R.vars.lookup x).any (fun T0 => isFunArrow T0 && tyEq 100 (erase T0) (erase T) &&
+        (!L.qt || (L.fk R T0).isSome)) && tyEq 100 (erase (L.xCodeTy R x)) (erase T)
+    | none => witCodeOk R L y T || match lamSub L (.Variable y) with
+      | .FunctionInvocation c [] args => match (L.sig R).lams c with
+        | some (ps, b, k) => fnKind k && tyEq 100 (erase (kindTy R L k)) (erase T) &&
+            ((L.sig R).lamDefs c).isEmpty &&
+            capsEq (L.sig R) c (L.ctx R) args ((L.sig R).lamArgs c) &&
+            opTyped R L (L.ctx R) R.declTys (.Lambda ps b) T
+        | none => false
+      | _ => false
+  | .FunctionInvocation g [] _ => match L.appTy R g with
+    | some (.FunctionType _ U) => isFunArrow U && tyEq 100 (erase U) (erase T)
+    | _ => false
   | _ => false
+
+/-- The values of an expression of the query of the type `T` of function values are codes of these: no
+integer stands for a default function value of this type, or the expression says so (`codeLeaf`). -/
+def codeShape [ByResults] (R : InputRead) (L : Link) (Γt : List (Id × Ty)) (T : Ty) (e : Expr) : Bool :=
+  !L.jfTy (erase T) || leafShape (codeLeaf R L Γt T) e
 
 /-- The operand `a` of an extensional equality is lowered to `a'` at the kind `k`, where `Γ` lowers
 its variables: at a kind of function values of a type of `extTy`, or at another kind, of tuples or
-of datatypes with function values, of `xOk`. -/
-def fkE [ByResults] (S : LSig) (R : InputRead) (L : Link) (all : Bool) (D : List Data) (Sq : List Sig)
+of datatypes with function values, of `xOk`. The extensional equality of the operand is one that doesn't
+hold where `neg`. -/
+def fkE [ByResults] (S : LSig) (R : InputRead) (L : Link) (all neg : Bool) (D : List Data) (Sq : List Sig)
     (Γt : List (Id × Ty)) (Γ : Id → Option (Expr × LK)) (Δ : Id → Option Ty) (a a' : Expr) (k : LK) :
     Bool :=
   (match k with
@@ -194,31 +380,34 @@ def fkE [ByResults] (S : LSig) (R : InputRead) (L : Link) (all : Bool) (D : List
       xOk R L k (erase U) && opTyped R L Γ Δ a U) &&
   lowersCheck S 1000 Γ a (lamSubW L all a') k
 where
-  /-- The operand is of the type `T` of function values of `extTy`, over which no quantifier of the
-  query quantifies: the codes of these are those of one class each. -/
+  /-- The operand is of the type `T` of function values, of `extTy`, and its values in the query are
+  codes (`codeShape`), which are those of one class each. For an equality that doesn't hold (`neg`),
+  those of `extIn` do too, whatever integers stand for them: the functions that one integer stands
+  for are extensionally equal. -/
   fnTyOk (T : Ty) : Bool :=
-    isArrow T && extTy R.program (erase T) && !L.jfTy (erase T) && opTyped R L Γ Δ a T
+    isArrow T && (if neg then extIn R.program (erase T) else extTy R.program (erase T)) &&
+      (neg || codeShape R L Γt T a') && opTyped R L Γ Δ a T
 
 /-- `fkE`, or `fkE` of the renaming of the parameters of a lambda that the link names, where the
 lambda type checks at the type of the kind. -/
-def fkR [ByResults] (S : LSig) (R : InputRead) (L : Link) (all : Bool) (D : List Data) (Sq : List Sig)
+def fkR [ByResults] (S : LSig) (R : InputRead) (L : Link) (all neg : Bool) (D : List Data) (Sq : List Sig)
     (Γt : List (Id × Ty)) (Γ : Id → Option (Expr × LK)) (Δ : Id → Option Ty) (a a' : Expr) (k : LK) :
     Bool :=
-  fkE S R L all D Sq Γt Γ Δ a a' k ||
+  fkE S R L all neg D Sq Γt Γ Δ a a' k ||
   match a, a' with
   | .Lambda ps b, .Variable c => match L.lm.lookup c <|> L.lc.lookup c with
     | some (ps', b', _) => fnKind k && lamRen ps b ps' b' &&
-        opTyped R L Γ Δ (.Lambda ps b) (kindTy R L k) && fkE S R L all D Sq Γt Γ Δ (.Lambda ps' b') a' k
+        opTyped R L Γ Δ (.Lambda ps b) (kindTy R L k) && fkE S R L all neg D Sq Γt Γ Δ (.Lambda ps' b') a' k
     | none => false
   | _, _ => false
 
-theorem fkR_spec [ByResults] {S : LSig} {R : InputRead} {L : Link} {all : Bool} {D : List Data}
+theorem fkR_spec [ByResults] {S : LSig} {R : InputRead} {L : Link} {all neg : Bool} {D : List Data}
     {Sq : List Sig} {Γt : List (Id × Ty)} {Γ : Id → Option (Expr × LK)}
     {Δ : Id → Option Ty} {a a' : Expr} {k : LK}
-    (h : fkR S R L all D Sq Γt Γ Δ a a' k = true) :
-    fkE S R L all D Sq Γt Γ Δ a a' k = true ∨ ∃ ps b ps' b', a = .Lambda ps b ∧ fnKind k = true ∧
+    (h : fkR S R L all neg D Sq Γt Γ Δ a a' k = true) :
+    fkE S R L all neg D Sq Γt Γ Δ a a' k = true ∨ ∃ ps b ps' b', a = .Lambda ps b ∧ fnKind k = true ∧
       lamRen ps b ps' b' = true ∧ opTyped R L Γ Δ (.Lambda ps b) (kindTy R L k) = true ∧
-      fkE S R L all D Sq Γt Γ Δ (.Lambda ps' b') a' k = true := by
+      fkE S R L all neg D Sq Γt Γ Δ (.Lambda ps' b') a' k = true := by
   simp only [fkR, Bool.or_eq_true] at h
   rcases h with h | h
   · exact .inl h
@@ -238,10 +427,10 @@ def OpKind (D : List Data) (Sq : List Sig) (Γt : List (Id × Ty)) (a' : Expr) (
 
 /-- The operands of `fkE` are at a kind `.fn` of a type of function values of the query, at a kind
 `.code`, or at a kind of other values. -/
-theorem fkE_kind [ByResults] {S : LSig} {R : InputRead} {L : Link} {all : Bool} {D : List Data}
+theorem fkE_kind [ByResults] {S : LSig} {R : InputRead} {L : Link} {all neg : Bool} {D : List Data}
     {Sq : List Sig} {Γt : List (Id × Ty)} {Γ : Id → Option (Expr × LK)}
     {Δ : Id → Option Ty} {a a' : Expr} {k : LK}
-    (h : fkE S R L all D Sq Γt Γ Δ a a' k = true) :
+    (h : fkE S R L all neg D Sq Γt Γ Δ a a' k = true) :
     OpKind D Sq Γt a' k := by
   simp only [fkE, Bool.and_eq_true] at h
   obtain ⟨h, -⟩ := h
@@ -255,21 +444,81 @@ theorem fkE_kind [ByResults] {S : LSig} {R : InputRead} {L : Link} {all : Bool} 
     cases k <;> first | rfl | exact absurd rfl (h1 _ _) | exact absurd rfl (h2 _)
 
 /-- `fkE_kind` for `fkR`. -/
-theorem fkR_kind [ByResults] {S : LSig} {R : InputRead} {L : Link} {all : Bool} {D : List Data}
+theorem fkR_kind [ByResults] {S : LSig} {R : InputRead} {L : Link} {all neg : Bool} {D : List Data}
     {Sq : List Sig} {Γt : List (Id × Ty)} {Γ : Id → Option (Expr × LK)}
     {Δ : Id → Option Ty} {a a' : Expr} {k : LK}
-    (h : fkR S R L all D Sq Γt Γ Δ a a' k = true) :
+    (h : fkR S R L all neg D Sq Γt Γ Δ a a' k = true) :
     OpKind D Sq Γt a' k := by
   rcases fkR_spec h with h | ⟨_, _, _, _, _, _, _, _, h⟩ <;> exact fkE_kind h
 
-/-- The declared types of the variables of the input. -/
-def InputRead.declTys (R : InputRead) : Id → Option Ty :=
-  declTy R.program (R.vars.map fun p => (p.1, R.tyOf p.1 p.2)) fun _ => none
+/-- The types of the operands of `fkE` are of `extIn`. -/
+theorem extIn_of_ite [ByResults] {neg : Bool} {P : Program} {T : Ty}
+    (h : (if neg then extIn P T else extTy P T) = true) : extIn P T = true := by
+  cases neg
+  · exact extIn_of_extTy (by simpa using h)
+  · simpa using h
 
-/-- The operands of extensional propositions outside quantifiers, where the input has extensional
-equalities of function values: where it hasn't, there are none to lower. -/
-def fkX [ByResults] (R : InputRead) (L : Link) (D : List Data) (Sq : List Sig) (Γt : List (Id × Ty))
-    (a a' : Expr) (k : LK) : Bool :=
-  R.extEq && fkR (L.sig R) R L false D Sq Γt (L.ctx R) R.declTys a a' k
+/-- The function values of the operands of the extensional equalities that hold are of a type of
+`extTy`. -/
+theorem fkE_extTy [ByResults] {S : LSig} {R : InputRead} {L : Link} {all : Bool} {D : List Data}
+    {Sq : List Sig} {Γt : List (Id × Ty)} {Γ : Id → Option (Expr × LK)}
+    {Δ : Id → Option Ty} {a a' : Expr} {k : LK}
+    (h : fkE S R L all false D Sq Γt Γ Δ a a' k = true) (hk : fnKind k = true) :
+    extTy R.program (erase (kindTy R L k)) = true := by
+  simp only [fkE, Bool.and_eq_true] at h
+  obtain ⟨h, -⟩ := h
+  split at h
+  · simp only [fkE.fnTyOk, Bool.and_eq_true] at h
+    simpa using h.2.1.1.2
+  · simp only [fkE.fnTyOk, Bool.and_eq_true] at h
+    simpa using h.1.1.2
+  · next h1 h2 =>
+    cases k <;> first | (cases hk; done) | exact absurd rfl (h1 _ _) | exact absurd rfl (h2 _)
+
+/-- `fkE_extTy` for `fkR`. -/
+theorem fkR_extTy [ByResults] {S : LSig} {R : InputRead} {L : Link} {all : Bool} {D : List Data}
+    {Sq : List Sig} {Γt : List (Id × Ty)} {Γ : Id → Option (Expr × LK)}
+    {Δ : Id → Option Ty} {a a' : Expr} {k : LK}
+    (h : fkR S R L all false D Sq Γt Γ Δ a a' k = true) (hk : fnKind k = true) :
+    extTy R.program (erase (kindTy R L k)) = true := by
+  rcases fkR_spec h with h | ⟨_, _, _, _, _, _, _, _, h⟩ <;> exact fkE_extTy h hk
+
+/-- `fkR` doesn't depend on the interpretations of the input. -/
+theorem fkR_interps [ByResults] {S : LSig} {R : InputRead} {is : List Interpretation} {L : Link} {all neg : Bool}
+    {D : List Data} {Sq : List Sig} {Γt : List (Id × Ty)} {Γ : Id → Option (Expr × LK)}
+    {Δ : Id → Option Ty} {a a' : Expr} {k : LK} :
+    fkR S { R with interps := is } L all neg D Sq Γt Γ Δ a a' k = fkR S R L all neg D Sq Γt Γ Δ a a' k := by
+  have h : ∀ T, extIn ({ R with interps := is } : InputRead).program T = extIn R.program T :=
+    fun T => extIn_interps T
+  have h' : ∀ T, extTy ({ R with interps := is } : InputRead).program T = extTy R.program T := fun _ => rfl
+  have hk : kindTy { R with interps := is } L k = kindTy R L k := rfl
+  have hs : ∀ T, codeShape { R with interps := is } L Γt T a' = codeShape R L Γt T a' := fun T => by
+    have hf : L.fnKeys { R with interps := is } = L.fnKeys R := rfl
+    have hS : L.sig { R with interps := is } = L.sig R := rfl
+    have hc : L.ctx { R with interps := is } = L.ctx R := rfl
+    have hd : InputRead.declTys { R with interps := is } = R.declTys := rfl
+    have hx : ∀ x, L.xCodeTy { R with interps := is } x = L.xCodeTy R x := fun _ => rfl
+    have hp : ∀ T, perTy ({ R with interps := is } : InputRead).program T = perTy R.program T := fun T => by
+      rw [perTy_eq, perTy_eq]; rfl
+    have hkt : ∀ k, kindTy { R with interps := is } L k = kindTy R L k := fun _ => rfl
+    have hfk : ∀ T, L.fk { R with interps := is } T = L.fk R T := fun _ => rfl
+    have ha : ∀ g, L.appTy { R with interps := is } g = L.appTy R g := fun _ => rfl
+    have ho : ∀ Γ Δ a T, opTyped { R with interps := is } L Γ Δ a T = opTyped R L Γ Δ a T := fun _ _ _ _ => rfl
+    have hl : codeLeaf { R with interps := is } L Γt T = codeLeaf R L Γt T := by
+      funext e
+      unfold codeLeaf witCodeOk
+      simp only [hf, hS, hc, hd, hx, hp, hkt, hfk, ha, ho]
+    unfold codeShape
+    rw [hl]
+  have ho : ∀ a T, opTyped { R with interps := is } L Γ Δ a T = opTyped R L Γ Δ a T := fun _ _ => rfl
+  have hE : ∀ a, fkE S { R with interps := is } L all neg D Sq Γt Γ Δ a a' k =
+      fkE S R L all neg D Sq Γt Γ Δ a a' k := by
+    intro a
+    unfold fkE fkE.fnTyOk
+    simp only [h, h', hk, hs, ho]
+    rfl
+  unfold fkR
+  simp only [hE]
+  rfl
 
 end Inox.Joined

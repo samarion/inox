@@ -21,6 +21,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # The coverage of the facts of a certificate, once
 
@@ -91,13 +92,93 @@ def coverFrom (r : TermSteps) (cx : Bool) (cov : Term → Bool) :
   | c, t :: ts =>
     (cov t || follows r cx c t) && coverFrom r cx cov (Thunk.mk fun _ => addFact c.get t) ts
 
+/-! ## The equal Booleans that the arguments of calls are -/
+
+/-- The application `t` with `y` for each argument `x`. -/
+def swapArg (x y : SmtTerm) : SmtTerm → SmtTerm
+  | .Apply f a =>
+    if plainHead f then .Apply (swapArg x y f) (if a = x then y else swapArg x y a) else .Apply f a
+  | t => t
+
+theorem plainHead_swapArg (x y f : SmtTerm) : plainHead (swapArg x y f) = plainHead f := by
+  cases f <;> simp only [swapArg]
+  split <;> rfl
+
+theorem eval_swapArg {M : SmtModel} {x y : SmtTerm}
+    (h : __smtx_model_eval M x = __smtx_model_eval M y) (t : SmtTerm) :
+    __smtx_model_eval M (swapArg x y t) = __smtx_model_eval M t := by
+  unfold swapArg
+  split
+  · next f a =>
+    split
+    · next hf =>
+      rw [eval_apply_plain M (by rwa [plainHead_swapArg]), eval_apply_plain M hf,
+        eval_swapArg h f]
+      congr 1
+      split
+      · next hax => rw [hax, h]
+      · exact eval_swapArg h a
+    · rfl
+  · rfl
+termination_by sizeOf t
+
+/-- The pairs of constants that the facts `F` say equal, both ways around. -/
+def factEqs (F : List SmtTerm) : List (SmtTerm × SmtTerm) :=
+  F.flatMap fun
+    | .imp _ (.eq (.UConst a A) (.UConst b B)) =>
+      [(.UConst a A, .UConst b B), (.UConst b B, .UConst a A)]
+    | _ => []
+
+/-- That an application has the same value at either of two Booleans that the facts `F` say equal,
+where they are: the entailment reads the calls of `C` as atoms, and so takes the equality of their
+arguments for one of the calls only from these clauses. -/
+def congrClauses (C F : List SmtTerm) : List SmtTerm :=
+  let apps := (C.flatMap appTerms).eraseDups
+  (factEqs F).flatMap fun (x, y) =>
+    if __smtx_typeof x = .Bool ∧ __smtx_typeof y = .Bool then
+      apps.filterMap fun t =>
+        let c := SmtTerm.imp (.eq x y) (.eq t (swapArg x y t))
+        if swapArg x y t ≠ t ∧ __smtx_typeof c = .Bool then some c else none
+    else []
+
+theorem congrClauses_hold (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M)
+    (C F : List SmtTerm) : ∀ c ∈ congrClauses C F,
+      __smtx_model_eval M c = SmtValue.Boolean true := by
+  intro c hc
+  obtain ⟨⟨x, y⟩, -, hc⟩ := List.mem_flatMap.mp hc
+  simp only at hc
+  split at hc
+  swap
+  · cases hc
+  next hxy =>
+  obtain ⟨t, -, hc⟩ := List.mem_filterMap.mp hc
+  simp only [Option.ite_none_right_eq_some, Option.some.injEq] at hc
+  obtain ⟨⟨-, htc⟩, rfl⟩ := hc
+  obtain ⟨b1, h1⟩ := eval_bool hty hwf hxy.1
+  obtain ⟨b2, h2⟩ := eval_bool hty hwf hxy.2
+  obtain ⟨b, hb⟩ := eval_bool hty hwf htc
+  show __smtx_model_eval_imp (__smtx_model_eval_eq (__smtx_model_eval M x)
+    (__smtx_model_eval M y)) (__smtx_model_eval_eq (__smtx_model_eval M t)
+    (__smtx_model_eval M (swapArg x y t))) = _
+  by_cases he : b1 = b2
+  · rw [eval_swapArg (by rw [h1, h2, he]), Inox.Fresh.eval_eq_self, h1, h2, he, Inox.Fresh.eval_eq_self]
+    rfl
+  · rw [h1, h2]
+    cases b1 <;> cases b2 <;> first
+      | exact absurd rfl he
+      | (obtain ⟨v, hv⟩ := eval_eq_bool' (__smtx_model_eval M t)
+            (__smtx_model_eval M (swapArg x y t))
+         rw [hv]
+         cases v <;> rfl)
+
 /-- The cache of the clauses of the steps of `r` and of the clauses `X`, as they are and with the
 literals of the values of their closed terms (`Inox.TypedTerms.closedClauses`), without binders, and of what
 linear arithmetic says of the comparisons of these and of the facts (`linearClauses`). -/
 def clauseCache (r : TermSteps) (X : List SmtTerm) : Refute.RCache :=
   let C := (extend r.base r.fresh).map __eo_to_smt ++
     (X ++ Inox.TypedTerms.closedClauses X)
-  Refute.refuteCache ((C ++ linearClauses (C ++ r.facts.map __eo_to_smt)).filter noBinder) []
+  let F := r.facts.map __eo_to_smt
+  Refute.refuteCache ((C ++ linearClauses (C ++ F) ++ congrClauses (C ++ F) F).filter noBinder) []
 
 /-- Whether `cov` covers each fact of `r`, or it follows from the clauses of the steps, the clauses
 `X` and the facts before it (`follows`). -/
@@ -166,6 +247,9 @@ theorem coverAll_sound (hty : LogosTyping) {Good : SmtModel → Prop} {r : TermS
     rw [List.append_nil] at hsat
     refine Refute.refuteCache_sound hty hsat.1 (fun c hc => ?_) (fun _ hp => absurd hp List.not_mem_nil)
     rcases List.mem_append.mp (List.mem_of_mem_filter hc) with hc | hc
+    swap
+    · exact congrClauses_hold hty hsat.1 _ _ c hc
+    rcases List.mem_append.mp hc with hc | hc
     swap
     · exact linearClauses_hold hty hsat.1 _ c hc
     rcases List.mem_append.mp hc with hc | hc

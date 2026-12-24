@@ -19,6 +19,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # Facts of the checks of the results of calls
 
@@ -294,7 +295,7 @@ theorem exists_bool_not_exists (M : SmtModel) (x : native_String) (T : SmtType) 
 /-- The clauses of `refFactClauses` hold in the models of the steps where the calls agree: a call
 that the query reaches gives a value, so its checks hold, and the counterexample of a quantifier
 that implies the quantifier of a check makes the call true where its instance holds. -/
-theorem eval_refClausesK [G.Reads] (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
+theorem eval_refClausesK [G.Reads] (hO : O.Sound) (hTW : O.Answered)
     (hty : LogosTyping) {r : TermSteps} (hS : SigOk (dataOf r) (sigsR r))
     (hP : ProgTy G O (dataOf r) (sigsR r) P) (hpl : ProgPlain (dataOf r) P)
     (hDc : dataCheck (dataOf r) = true) {cs : ResultChecks} (hcs : ChecksOk G P (sigsR r) cs)
@@ -422,7 +423,7 @@ theorem eval_refClausesK [G.Reads] (hO : O.Sound) {PW : Program} (hTW : O.Typing
 
 /-- The clauses of `refFactClauses` hold in the models of the steps where the calls agree: those
 under a premise because, where it holds, its literals do (`kSound_under`). -/
-theorem eval_refFactClauses [G.Reads] (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
+theorem eval_refFactClauses [G.Reads] (hO : O.Sound) (hTW : O.Answered)
     (hty : LogosTyping) {r : TermSteps} (hS : SigOk (dataOf r) (sigsR r))
     (hP : ProgTy G O (dataOf r) (sigsR r) P) (hpl : ProgPlain (dataOf r) P)
     (hDc : dataCheck (dataOf r) = true) {cs : ResultChecks} (hcs : ChecksOk G P (sigsR r) cs)

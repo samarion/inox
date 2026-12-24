@@ -10,6 +10,7 @@ import all Inox.Semantics
 
 @[expose] public section
 
+
 /-!
 # The quantifiers split at their conjuncts hold
 
@@ -459,7 +460,7 @@ theorem forall_nil_true (hO : O.Sound) (hpf : partialFns Ps = false) {fuel : Int
 
 /-- What `lowerConj` lowers a conjunct of a quantifier to is `true` where the guarded conjunct
 holds at each instance of the quantifier. -/
-theorem lowerConj_true (hO : O.Sound) (hpf : S.isPartial = false → partialFns Ps = false) {PW : Program} (hTW : O.TypingWF PW) {n : Nat}
+theorem lowerConj_true (hO : O.Sound) (hpf : S.isPartial = false → partialFns Ps = false) (hTW : O.Answered) {n : Nat}
     {Γ : Id → Option (Expr × LK)} {env env' : Env}
     (hCS : TruthSound Gs S Γ O Ps env G P env') (hDS : S.baseTy = true → DataTruthSound Gs S M Γ O Ps env G P env')
     (hRS : RefTruthSound Gs rf Γ O Ps env G P env') (hL : LowSound Gs S Γ O Ps env G P env')
@@ -506,7 +507,7 @@ theorem splitRf_sound (hO : O.Sound) (hpf : S.isPartial = false → partialFns P
     {hint : Expr → Option Expr} {mt : Expr → Expr → Bool}
     (hCS : TruthSound Gs S Γ O Ps env G P env') (hDS : S.baseTy = true → DataTruthSound Gs S M Γ O Ps env G P env')
     (hRS : RefTruthSound Gs rf Γ O Ps env G P env') (hL : LowSound Gs S Γ O Ps env G P env')
-    {PW : Program} (hTW : O.TypingWF PW) {bl : Expr → Bool}
+    (hTW : O.Answered) {bl : Expr → Bool}
     (hbl : ∀ e, bl e = true → ∀ (fuel : Int) (E : Env) v,
       feval Gs O Ps fuel E e = .Ok v → ∃ b, v = .BoolV b) :
     RefTruthSound Gs (splitRf S lc M rf bl n hint mt) Γ O Ps env G P env' := by
@@ -559,7 +560,7 @@ theorem tenvRf_sound {rfm : LSig → (Id → Option (Expr × LK)) → List Param
 /-- `CallRefSound` of `callRc`, given that, where such a call holds, its body holds in an
 environment where the lowerings of the body are sound (`hIn`), as in the environment of the call
 (`inline_env`). -/
-theorem callRc_sound (hO : O.Sound) (hpf : S.isPartial = false → partialFns Ps = false) {PW : Program} (hTW : O.TypingWF PW) {n : Nat}
+theorem callRc_sound (hO : O.Sound) (hpf : S.isPartial = false → partialFns Ps = false) (hTW : O.Answered) {n : Nat}
     {Γ : Id → Option (Expr × LK)} {env env' : Env} {hint : Expr → Option Expr}
     {mt : Expr → Expr → Bool} {bl : Expr → Bool}
     {rfm : LSig → (Id → Option (Expr × LK)) → List Param → Expr → List Id → Option Expr}

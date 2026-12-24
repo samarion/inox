@@ -7,6 +7,8 @@ public import Inox.Joined.PerCheck
 public import Inox.Joined.Read
 public import Inox.Joined.ScopedTyping
 public import Inox.Joined.TypeOfBridge
+public import Inox.Joined.LamsPure
+public import Inox.Joined.TcvEquiv
 import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
@@ -31,12 +33,13 @@ namespace Inox.Joined
 
 open Inox.Semantics
 
-/-- `instances-ok`, with the type check of `tcE` and the comparisons of types of `ebeq`. -/
-def gtOkB : Program → List Instance → List Instance → Bool
+/-- `instances-ok` of instances of functions of the program, with the type check of `tcE` and the
+comparisons of types of `ebeq`. -/
+def gtOkB : Program → List Inst → List Inst → Bool
   | .Program fs cs ss _ _ _, gt, insts => insts.all fun
     | .Instance g tps ts u => match lookup_fun fs g with
       | .Ok (.FunDef _ tparams ids pts r body) =>
-        ids_fit_exactly ids ts &&
+        ids_fit_exactly ids ts && ids_fit_exactly tparams tps && declared_types ss tps &&
         ebeqs (erase_all ts) (erase_all (subst_types (zip_params tparams tps) pts)) &&
         ebeq (erase u) (erase (subst_type (zip_params tparams tps) r)) &&
         match tcE cs ss (instL gt) (ctxL (zip_params tparams tps)) (ctxL (zip_params ids ts))
@@ -44,9 +47,10 @@ def gtOkB : Program → List Instance → List Instance → Bool
         | some T => ebeq T (erase u)
         | none => false
       | _ => false
+    | .Interp _ _ _ _ => false
 
-theorem instances_ok_of_gtOkB {P : Program} {gt : List Instance} :
-    ∀ {insts : List Instance}, gtOkB P gt insts = true → instances_ok P gt insts = true
+theorem instances_ok_of_gtOkB {P : Program} {gt : List Inst} :
+    ∀ {insts : List Inst}, gtOkB P gt insts = true → instances_ok P gt insts = true
   | [], _ => by simp [instances_ok]
   | .Instance g tps ts u :: rest, h => by
     obtain ⟨fs, cs, ss, is, eqs, x⟩ := P
@@ -59,18 +63,21 @@ theorem instances_ok_of_gtOkB {P : Program} {gt : List Instance} :
     · rename_i nm tparams ids pts r body hl
       simp only [hl]
       simp only [Bool.and_eq_true] at h1
-      obtain ⟨⟨⟨hf, he⟩, hr⟩, ht⟩ := h1
+      obtain ⟨⟨⟨⟨⟨hf, hf'⟩, hd⟩, he⟩, hr⟩, ht⟩ := h1
       rw [type_of_eq _ _ _ _ _ _ gt _ body (Nat.lt_succ_self _)]
       split at ht
       · rename_i T hT
         rw [hT, ebeq_sound ht, ebeqs_sound he, ebeq_sound hr]
-        simp [hf, is_type]
+        simp [hf, hf', hd, program_sorts, is_type]
       · cases ht
     · cases h1
+  | .Interp _ _ _ _ :: _, h => by
+    obtain ⟨fs, cs, ss, is, eqs, x⟩ := ‹Program›
+    simp [gtOkB] at h
 
 /-- The instances of the functions that the body `b` of a lambda calls, if `gtOkB` accepts them. -/
-def lamGt (R : InputRead) (b : Expr) : List Instance :=
-  let gt := (gtOf R.funs R.ctors R.sorts b).map fun (g, tps, ts, u) => Instance.Instance g tps ts u
+def lamGt (R : InputRead) (b : Expr) : List Inst :=
+  let gt := (gtOf R.funs R.ctors R.sorts b).map tupInst
   if gtOkB R.program gt gt then gt else []
 
 theorem lamGt_ok (R : InputRead) (b : Expr) : instances_ok R.program (lamGt R b) (lamGt R b) = true := by
@@ -82,16 +89,19 @@ theorem lamGt_ok (R : InputRead) (b : Expr) : instances_ok R.program (lamGt R b)
 
 /-- The expression `e`, a lambda or lets around one, names only variables of `Γ`, and it type
 checks at `T` without refinements, with the instances of the functions that it
-calls (`lamGt`), where the variables of `Γ` have their types, erased: its values in environments
+calls (`lamGt`), where the variables of `Γ` have their types, erased, and its lambdas are of
+`lamsPure`: its values in environments
 of values of the same codes are then function values of `T` of the same code (`let_val`). Where the
 classes go by results, it has the same results in environments of values of one class (`sameB`). -/
 def lamWfB [ByResults] (R : InputRead) (Γ : List (Id × Ty)) (e : Expr) (T : Ty) : Bool :=
   lamClosedIn (Γ.map Prod.fst) [] e &&
     (!ByResults.on ||
       sameB (defsProg R.funs R.ctors R.sorts) (instL (lamGt R e)) (ctxL (Γ.map fun p => .Param p.1 (erase p.2))) e) &&
-    match tcE R.ctors R.sorts (instL (lamGt R e)) []
+    (match tcE R.ctors R.sorts (instL (lamGt R e)) []
         (ctxL (Γ.map fun p => .Param p.1 (erase p.2))) e with
     | some U => ebeq U (erase T)
-    | none => false
+    | none => false) &&
+    lamsPure R.ctors R.sorts (instL (lamGt R e)) []
+      (ctxL (Γ.map fun p => .Param p.1 (erase p.2))) (.Lambda [] e)
 
 end Inox.Joined

@@ -19,6 +19,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # Parameters whose typing the query decides
 
@@ -348,7 +349,7 @@ theorem ofTy_of_typed {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingW
     intro hf
     cases hTW.detC_functional hd hf
   obtain ⟨fs, cs, ss, is, eqs, ft⟩ := P
-  have := tcv_of_typed hO hTW v [] T vars (by rw [QEquiv.resolveT_nil]; exact hT)
+  have := tcv_of_typed (A := .none O) hO hTW v [] T vars (by rw [QEquiv.resolveT_nil]; exact hT)
     (open_type hTW ho)
   rw [QEquiv.resolveT_nil] at this
   exact ofTy_of_tcv this

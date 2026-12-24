@@ -8,6 +8,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 The s-expressions of a certificate, whose clauses are compared as text. An atom keeps its text.
 -/
@@ -404,6 +405,20 @@ def contractData (decls : List (String × List String × List (String × List (S
   (reachedTypes decls n T).any fun U =>
     let as := atomsS U
     as.contains "->" && as.contains ":restrict"
+
+/-- Whether the type `T` has sets, maps, tuples or datatypes whose type arguments have refinements. -/
+partial def refinedArgs : Sexp → Bool
+  | .expr es => (match es with
+      | .atom c :: ps => c != "!" && c != "->" && (ps.flatMap atomsS).contains ":restrict"
+      | _ => false) || es.any refinedArgs
+  | _ => false
+
+/-- Whether the values of the type `T` of a datatype of `decls` hold collections, tuples or datatypes of
+values with refinements: the type of a field, `n` deep, is of such (`refinedArgs`). The sorts of the
+fields of the session only have the refinements of the value of a field itself. -/
+def collData (decls : List (String × List String × List (String × List (String × Sexp))))
+    (n : Nat) (T : Sexp) : Bool :=
+  (reachedTypes decls n T).any refinedArgs
 
 /-- Whether the values of the type `T` of a datatype of `decls` have rounding modes or floating-point
 numbers in them, those of a field, `n` deep, included, but not those that function values take or

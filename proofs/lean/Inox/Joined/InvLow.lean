@@ -18,6 +18,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # The invariants of the sorts of the input, lowered
 
@@ -216,7 +217,7 @@ theorem invLowW_sound {kd : Id → LK} {ok : Id → Ty → Bool} {G Gs : Graph} 
             (sizeOf (w') + 1) (w')
             (Nat.lt_succ_self _) sg hsgS (hsgn ▸ hgT) B hps hvB (env_types (env_bind E1 y
               (w')))
-          have hfree : ∀ f ∈ totalFns (dataOf r) (funEqs r), G f = none := fun f hf => by
+          have hfree : ∀ f ∈ Inox.Bridge.totalFns (dataOf r) (funEqs r), G f = none := fun f hf => by
             obtain ⟨e', he', hname', ht'⟩ := totalFns_spec hf
             exact hname' ▸ ((hEq e' he').hasBodyW (answered_of_unfolds (unfolds_of_totEq ht'))).1
           have hrG := hr G hfree Graph.Reads.sel

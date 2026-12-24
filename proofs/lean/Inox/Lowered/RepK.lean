@@ -8,6 +8,7 @@ import all Inox.Semantics
 
 @[expose] public section
 
+
 /-!
 # Normal forms and the representatives of values
 

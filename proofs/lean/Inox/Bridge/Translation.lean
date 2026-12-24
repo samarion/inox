@@ -22,6 +22,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 namespace Inox.Bridge
 
 open Eo

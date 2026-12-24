@@ -14,6 +14,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # The types of which every value of the query is one of the input
 

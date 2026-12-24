@@ -720,7 +720,142 @@ theorem unfTypingOk_holds (hO : O.Sound) (hTW : O.TypingWF R.program)
           obtain ⟨u, E'', hsel, hE'', ht⟩ := select_field_ty hO hTW hp0 hU
           rw [hσ] at hT'
           obtain ⟨⟨ts, bs'⟩, hE', ht'⟩ :=
-            fieldTyAt_typed hO hTW (plainOk_plain R) (by rw [hE'']; rfl) hT' ht
+            fieldTyAt_typed hO hTW (plainOk_plain O R) (by rw [hE'']; rfl) hT' ht
+          simp only [env_types] at hE'
+          subst hE'
+          refine ih _ U none a hp u bs' (fun A m => ?_) ht' (fun _ _ h => by cases h)
+          have := hu A m
+          simp only [InputRead.program] at this ⊢
+          simp only [fevalA, this, hc, hsel]
+        · cases hp
+      · cases h
+
+/-- A proposition of `typingP` holds where `es` has a value of the type `T`, of the constructor of
+`κ` where there is one, where the propositions that the calls of the invariants of datatypes are
+lowered to (`invLeafP`) hold where those of the input do (`hinv`). -/
+theorem typingP_holds (hO : O.Sound) (hTW : O.TypingWF R.program)
+    {CF : Ty → Codes} (hCF : CodesAtTy O R.program (L.sig R).cmap C CT CF (L.fnKindOk R))
+    {opn : Id → Inox.Joined.Mng} (hop : ∀ g, (opn g).ct = CT)
+    (hTG : Inox.Rules.TysGraph opn G D O R.program (L.sig R).cmap CF L.tys)
+    {fn : Bool} (hRH : RefsOn noGraph O R.program (fun _ => true) fn) (hBI : InvsBool O R.program)
+    (hIH : InvsOn noGraph O R.program)
+    (hEnv : EnvOk G O P (L.sig R).cmap C (L.sig R).kinds Cd B0 Γ (Env.Env [] bs) env' CT)
+    (hLE : LowerEval G O P R L C Cd CT)
+    (hinv : ∀ es T a, invLeafP R L Γ es T a = true → ∀ (v : Value) (bsE : List Binding),
+      (∀ (A : Asm) (n : Int), fevalA A noGraph O R.program n (Env.Env [] bs) es = .Ok v) →
+      O.has_type R.program (Env.Env [] bsE) v T = true →
+      EvAt (fun m => ftruth G O P m env' a) true) :
+    ∀ (n : Nat) (es : Expr) (T : Ty) (κ : Option (Id × List Param)) (a : Expr),
+      typingP R L Γ n es T κ a = true →
+      ∀ (v : Value) (bsE : List Binding),
+      (∀ (A : Asm) (n : Int), fevalA A noGraph O R.program n (Env.Env [] bs) es = .Ok v) →
+      O.has_type R.program (Env.Env [] bsE) v T = true →
+      (∀ cI fs, κ = some (cI, fs) → ∃ vtps vs s, v = .ADTV cI vtps vs ∧
+        lookup_ctor R.ctors cI = .Ok (.Constructor cI s fs)) →
+      EvAt (fun m => ftruth G O P m env' a) true := by
+  intro n
+  induction n with
+  | zero => intro es T κ a h; cases h
+  | succ n ih =>
+    intro es T κ a h v bsE hu hty hκ
+    unfold typingP at h
+    simp only [Bool.or_eq_true] at h
+    rcases h with ((h | h) | h) | h
+    · -- an assumption of `unfTypingOk`, a Boolean expression
+      obtain ⟨N, hN⟩ := unfTypingOk_holds hO hTW hCF hop hTG hRH hBI hIH hEnv hLE
+        (fun y h => by cases h) (ps := []) (fun _ h => by cases h) 40 es T κ a (Bool.and_eq_true_iff.mp h).2 v bsE hu hty hκ
+      exact ⟨N, fun m hm => ftruth_of_boolA (hN m hm)⟩
+    · -- the lowering of the call of the invariant of the datatype
+      exact hinv es T a h v bsE hu hty
+    · split at h
+      · next as =>
+        obtain ⟨N, hN⟩ := fuel_all (Q := fun m c => ftruth G O P m env' c = .Ok true) as
+          fun c hc => ih es T κ c (List.all_eq_true.mp h c hc) v bsE hu hty hκ
+        refine ⟨N, fun m hm => ?_⟩
+        beta_reduce
+        rw [ftruthA]
+        exact ftruth_allA_of fun c hc => hN c hc m hm
+      · next g a1 a2 =>
+        split at h
+        · next cI fs s0 tps0 =>
+          split at h
+          · next b hb =>
+            obtain ⟨vtps, vs, s, rfl, -⟩ := hκ cI fs rfl
+            obtain ⟨_, _, _, _, _, _, _, _, _, he, _, _, rfl, _⟩ :=
+              (Inox.Lowered.has_type_adt hO hTW).mp hty
+            cases he
+            have hte : erase_all (O.resolve_all (env_types (Env.Env [] bsE)) tps0) = erase_all tps0 := by
+              simp only [env_types, resolve_all_empty hO]
+            rw [hte] at hu hκ hty
+            obtain ⟨N1, h1⟩ := testAt_eval hEnv hLE hb hu
+            obtain ⟨N2, h2⟩ := ih es _ _ _ h _ bsE hu hty hκ
+            refine ⟨max N1 N2, fun m hm => ?_⟩
+            have h1' := ftruth_of_boolA (h1 m (by omega))
+            have h2' := h2 m (by omega)
+            beta_reduce at h2' ⊢
+            rw [ftruthA, h1']
+            cases b <;> simpa using h2'
+          · cases h
+        · cases h
+      · cases h
+    · split at h
+      · next z B p =>
+        refine ih es B κ a h v bsE hu ?_ hκ
+        (rw [(hTW.so hO).has_type] at hty <;> try twf)
+        simp only [Bool.and_eq_true] at hty
+        exact hty.1
+      · next Ts =>
+        obtain ⟨i, -, hi⟩ := List.any_eq_true.mp h
+        split at hi
+        · next U hU =>
+          (rw [(hTW.so hO).has_type] at hty <;> try twf)
+          cases v <;> simp only [Bool.false_eq_true] at hty
+          next vs =>
+          obtain ⟨u, hn, ht⟩ := nth_have_types hO hTW hty hU
+          exact ih _ U none a hi u bsE (fun A m => by
+            simp only [fevalA, hu A m, hn]) ht (fun _ _ h => by cases h)
+        · cases hi
+      · next Ps U =>
+        obtain ⟨i, -, hi⟩ := List.any_eq_true.mp h
+        split at hi
+        · next V hV =>
+          obtain ⟨vs, rfl, hvs⟩ := (has_type_sigma hO hTW).mp hty
+          obtain ⟨u, hn, ht⟩ := sigma_comp (a := es) (k := 1) (f := fun
+              | .TupleSelect _ j => match nth vs j with
+                | .Ok w => w
+                | _ => .UnitV
+              | _ => .UnitV) hvs
+            (fun m w hw => by simp only [nth_succ_of_getElem? vs m w hw]) hV
+          exact ih _ V none a hi u _ (fun A m => by
+            simp only [fevalA, hu A m, nth_succ_of_getElem? vs i u hn]) ht (fun _ _ h => by cases h)
+        · cases hi
+      · next s tps =>
+        obtain ⟨cI, vtps, vs, fs, tparams, rfl, hc, -, -⟩ :=
+          Inox.Joined.has_type_adt hO hTW hty
+        have hm := (lookup_ctor_mem hc).1
+        have h1 := List.all_eq_true.mp h _ hm
+        simp only [bne_self_eq_false, Bool.false_or] at h1
+        exact ih es _ _ a h1 _ bsE hu hty fun cI' fs' he => by
+          cases he; exact ⟨_, _, _, rfl, hc⟩
+      · next s tps cI fs =>
+        obtain ⟨vtps, vs, s1, rfl, hc⟩ := hκ cI fs rfl
+        obtain ⟨cI', vtps', vs', fs', tparams, he, hc', hσ, hp0⟩ :=
+          Inox.Joined.has_type_adt hO hTW hty
+        cases he
+        rw [hc] at hc'
+        cases hc'
+        obtain ⟨⟨sel, T0⟩, -, hp⟩ := List.any_eq_true.mp (Bool.and_eq_true_iff.mp h).2
+        simp only at hp
+        split at hp
+        · next U hT' =>
+          cases hU : fieldTy fs sel with
+          | none => simp [hU] at hT'
+          | some U0 =>
+          simp only [hU, Option.bind_some] at hT'
+          obtain ⟨u, E'', hsel, hE'', ht⟩ := select_field_ty hO hTW hp0 hU
+          rw [hσ] at hT'
+          obtain ⟨⟨ts, bs'⟩, hE', ht'⟩ :=
+            fieldTyAt_typed hO hTW (plainOk_plain O R) (by rw [hE'']; rfl) hT' ht
           simp only [env_types] at hE'
           subst hE'
           refine ih _ U none a hp u bs' (fun A m => ?_) ht' (fun _ _ h => by cases h)
@@ -915,8 +1050,7 @@ theorem ctxBound_erase {Γ : List (Id × Ty)} {vs : List Binding} {e : Expr} (h 
 /-- A value of a type-checked lambda with lets around it is a function value of its type, and it has
 the code of the value that the lambda has in any environment of values of the same codes, where the
 environment binds no type parameter or the lambda names none. -/
-theorem lamWf_val {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
-    (hR : ByResults.on → ResultsOk O R.program)
+theorem lamWf_val {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program)
     {Γ : List (Id × Ty)} {e : Expr} {Ts : List Ty} {U : Ty}
     (hw : LamWf R Γ e (.FunctionType Ts U)) {vs1 vs2 : List Binding}
     (hb : ∀ p ∈ Γ, ∃ a, lookup_var vs1 p.1 = .Ok a)
@@ -926,7 +1060,7 @@ theorem lamWf_val {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF 
     (FunPlain O R (.FunctionType Ts U) v ∧
       (ByResults.on → PerS O R.program (erase (.FunctionType Ts U)) v v)) ∧ ∃ m v', eval O R.program true m (.Env [] vs2) e = .Ok v' ∧
       linkCd O R.program (.FunctionType Ts U) v = linkCd O R.program (.FunctionType Ts U) v' := by
-  obtain ⟨hc, gt, hgt, hT, hs⟩ := hw
+  obtain ⟨hc, gt, hgt, hT, hs, hp, hq⟩ := hw
   have hbd := ctxBound_erase (ctxBound_captured hc hb)
   have H : ∃ σ, TyAgree σ tys ∧ tcE R.ctors R.sorts (instL gt) σ
       (ctxL (Γ.map fun p => .Param p.1 (erase p.2))) e = some (erase (.FunctionType Ts U)) ∧
@@ -937,15 +1071,15 @@ theorem lamWf_val {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF 
         Inox.TypeSubst.ev_tyfree_clo rfl hty tys [] vs1⟩
   obtain ⟨σ, hag, hT1, hev⟩ := H
   obtain ⟨ht, m, v', hv', he⟩ := (let_val (P := R.program) hO hTW (gtOk_of_instances_ok hgt) hag
-    hT1 hT (evalSame_of_lamWf hO hTW hR hgt hT hs) hev hbd hbd
+    hT1 hT (KeepsAdmitted.lamsOk hO (gtOk_of_instances_ok hgt) hp) (evalSame_of_lamWf hO hTW hgt hT hs hq) hev
+    (fun _ h => h) hbd
     (ctxBound_erase (ctxBound_captured hc (envRel_bound hv hb))) (envRel_erase hv)).1 h
   rw [erase_erase] at ht he
   exact ⟨⟨⟨rfl, ht.tcv⟩, ht.per⟩, m, v', hv', he⟩
 
 /-- `lamWf_val`, for the expression of a function of type parameters, evaluated where these have the
 types of `Θ`, that is the type-checked one with these types in their place. -/
-theorem lamWf_val_inst {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
-    (hR : ByResults.on → ResultsOk O R.program)
+theorem lamWf_val_inst {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program)
     {Γ Θ : List (Id × Ty)} {e : Expr} {Ts : List Ty} {U : Ty}
     (he : ∀ a u, Θ.lookup a = some u → erase u = u)
     (hX : Inox.TypeSubst.esubst (Inox.TypeSubst.outS (Inox.TypeSubst.domS Θ)) e = e)
@@ -958,11 +1092,11 @@ theorem lamWf_val_inst {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typi
       (ByResults.on → PerS O R.program (erase (.FunctionType Ts U)) v v)) ∧ ∃ m v', eval O R.program true m (.Env [] vs2)
         (Inox.TypeSubst.esubst (Inox.TypeSubst.instS Θ) e) = .Ok v' ∧
       linkCd O R.program (.FunctionType Ts U) v = linkCd O R.program (.FunctionType Ts U) v' := by
-  obtain ⟨hc, gt, hgt, hT, hs⟩ := hw
+  obtain ⟨hc, gt, hgt, hT, hs, hp, hq⟩ := hw
   obtain ⟨ht, m, v', hv', hco⟩ := let_val_inst (P := R.program) hO hTW (gtOk_of_instances_ok hgt)
     (fun a u hu => by
       rw [← Intended.soundRest_resolve_eq hO.toSoundRest]; exact hTy a u hu) he hX hT
-    (evalSame_of_lamWf hO hTW hR hgt hT hs)
+    (KeepsAdmitted.lamsOk hO (gtOk_of_instances_ok hgt) hp) (evalSame_of_lamWf hO hTW hgt hT hs hq)
     (ctxBound_erase (ctxBound_captured hc hb))
     (ctxBound_erase (ctxBound_captured hc (envRel_bound hv hb))) (envRel_erase hv) h
   rw [erase_erase] at ht hco
@@ -970,8 +1104,7 @@ theorem lamWf_val_inst {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typi
 
 /-- The function value of a type-checked lambda with lets around it (`letsFn`) is of its type, and
 has one code in environments of values of the same classes. -/
-theorem lamWf_letsFn {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
-    (hR : ByResults.on → ResultsOk O R.program)
+theorem lamWf_letsFn {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program)
     {Γ : List (Id × Ty)} {ds : List (Id × Expr)} {ps : List Param} {b : Expr} {Ts : List Ty} {U : Ty}
     (hw : LamWf R Γ (Inox.Lowered.letsE ds (.Lambda ps b)) (.FunctionType Ts U))
     (hw' : LamWf R Γ (.Lambda ps (Inox.Lowered.letsE ds b)) (.FunctionType Ts U))
@@ -982,11 +1115,12 @@ theorem lamWf_letsFn {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typing
         (letsFn O R.program ds ps b vs1))) ∧
       linkCd O R.program (.FunctionType Ts U) (letsFn O R.program ds ps b vs1) =
         linkCd O R.program (.FunctionType Ts U) (letsFn O R.program ds ps b vs2) := by
-  obtain ⟨hc, gt, hgt, hT, hs⟩ := hw
-  obtain ⟨hc', gt', hgt', hT', hs'⟩ := hw'
+  obtain ⟨hc, gt, hgt, hT, hs, hp, hq⟩ := hw
+  obtain ⟨hc', gt', hgt', hT', hs', hp', hq'⟩ := hw'
   obtain ⟨ht, he⟩ := letsFn_code (P := R.program) hO hTW (gtOk_of_instances_ok hgt)
-    (gtOk_of_instances_ok hgt') hT hT' (evalSame_of_lamWf hO hTW hR hgt hT hs)
-    (evalSame_of_lamWf hO hTW hR hgt' hT' hs') (ctxBound_erase (ctxBound_captured hc hb))
+    (gtOk_of_instances_ok hgt') hT hT' (KeepsAdmitted.lamsOk hO (gtOk_of_instances_ok hgt) hp)
+    (KeepsAdmitted.lamsOk hO (gtOk_of_instances_ok hgt') hp') (evalSame_of_lamWf hO hTW hgt hT hs hq)
+    (evalSame_of_lamWf hO hTW hgt' hT' hs' hq') (ctxBound_erase (ctxBound_captured hc hb))
     (ctxBound_erase (ctxBound_captured hc' hb))
     (ctxBound_erase (ctxBound_captured hc (envRel_bound hv hb)))
     (ctxBound_erase (ctxBound_captured hc' (envRel_bound hv hb))) (envRel_erase hv)
@@ -994,7 +1128,7 @@ theorem lamWf_letsFn {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.Typing
   exact ⟨⟨⟨rfl, ht.tcv⟩, ht.per⟩, he⟩
 
 /-- `CodeTy` of a closure of a lambda of the link. -/
-theorem codeTy_lam {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
+theorem codeTy_lam {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program)
     {L : Link} {c h : Id} {ps : List Param} {b : Expr} {T : Ty} {w : Value}
     (hT : L.appTy R h = some T)
     (hv : FunPlain O R T w ∧ (ByResults.on → PerS O R.program (erase T) w w))
@@ -1011,6 +1145,7 @@ function values of this type needn't terminate (`InputRead.loose`). -/
 def CodeTyE (O : Oracle) (R : InputRead) (L : Link) : Vals where
   code g w := ∃ T, L.appTy R g = some T ∧ FunPlain O R T w ∧
     (R.loose T = false → ∀ E, O.has_type R.program (.Env [] E) w (erase T) = true)
+  coll := Dist O R.program
 
 theorem CodeTyE.codeTy {O : Oracle} {R : InputRead} {L : Link} [PerLink O R L] (g : Id) (w : Value) :
     CodeTyE O R L g w → CodeTy O R L g w :=
@@ -1020,32 +1155,10 @@ theorem CodeTyE.codeTy {O : Oracle} {R : InputRead} {L : Link} [PerLink O R L] (
 theorem has_cd_mono
     {Tk : Id → List Ty → Option (Id × List LK)}
     {Cd1 Cd2 : Vals}
-    (h : ∀ g w, Cd1 g w → Cd2 g w) (hd : ∀ v, Cd1.data v → Cd2.data v) :
-    ∀ {k v}, Inox.Lowered.Has Tk Cd1 k v → Inox.Lowered.Has Tk Cd2 k v := by
-  intro k v hv
-  induction hv with
-  | int n => exact .int n
-  | prim hp => exact .prim hp
-  | any x => exact .any x
-  | tupleNil => exact .tupleNil
-  | tupleCons _ _ ih1 ih2 => exact .tupleCons ih1 ih2
-  | data hc _ hv ih => exact .data hc ih (hd _ hv)
-  | code hc => exact .code (h _ _ hc)
-  | wrap i => exact .wrap i
-  | tupd _ ih => exact .tupd ih
-  | bool b => exact .bool b
-  | mset _ hA hn ih => exact .mset (fun x hx => ih x hx) hA hn
-  | mmap _ _ _ hA hB hn ih1 ih2 ih3 =>
-    exact .mmap (fun a b hab => ih1 a b hab) (fun a b hab => ih2 a b hab) ih3 hA hB hn
-  | bv hb => exact .bv hb
-  | char hc => exact .char hc
-  | unit => exact .unit
-  | real hr => exact .real hr
-  | sbv hs => exact .sbv hs
-  | fn hc => exact .fn (h _ _ hc)
-  | fp hf hc => exact .fp hf hc
-  | rm m => exact .rm m
-  | str hs => exact .str hs
+    (h : ∀ g w, Cd1 g w → Cd2 g w) (hd : ∀ v, Cd1.data v → Cd2.data v)
+    (hc : ∀ xs, Cd1.coll xs → Cd2.coll xs) :
+    ∀ {k v}, Inox.Lowered.Has Tk Cd1 k v → Inox.Lowered.Has Tk Cd2 k v :=
+  has_vals_mono h hd hc
 
 /-- The function values of `CodeTy` are of the type of the dispatcher. -/
 theorem codeTy_tcv {O : Oracle} {R : InputRead} {L : Link} {g : Id} {w : Value}

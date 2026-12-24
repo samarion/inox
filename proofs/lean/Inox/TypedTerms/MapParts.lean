@@ -18,6 +18,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # The typing of a map from its parts
 
@@ -53,7 +54,7 @@ that the new one shadows. -/
 theorem lookRel_cons {Rk Rw : Value → Value → Prop} (hk : KeepsD Rk) (hl : LeftD Rk)
     {xs xs' : List MapEntry} {d d' a a' v v' : Value} (fk : ∀ a ∈ entryKeys xs, FoV a)
     (h : LookRel Rk Rw xs d xs' d') (fa : FoV a) (ha : Rk a a') (hv : Rw v v') :
-    LookRel Rk Rw (.MapEntry a v :: xs.eraseP (keyIs a)) d (.MapEntry a' v' :: xs') d' := by
+    LookRel Rk Rw (.MapEntry a v :: xs.filter (keyOut a)) d (.MapEntry a' v' :: xs') d' := by
   refine ⟨h.1, fun b hb hn => ?_, fun b' hb => ?_, fun x y hm => ?_⟩
   · rw [mget_put] at hn ⊢
     by_cases hc : canonD b = canonD a
@@ -80,13 +81,13 @@ theorem lookRel_cons {Rk Rw : Value → Value → Prop} (hk : KeepsD Rk) (hl : L
 
 /-- Where the keys of a map are of distinct normal forms, those of the map that a put gives are too. -/
 theorem nodup_put {a v : Value} : ∀ {xs : List MapEntry}, ((entryKeys xs).map canonD).Nodup →
-    ((entryKeys (.MapEntry a v :: xs.eraseP (keyIs a))).map canonD).Nodup := by
+    ((entryKeys (.MapEntry a v :: xs.filter (keyOut a))).map canonD).Nodup := by
   classical
   suffices h : ∀ {xs : List MapEntry}, ((entryKeys xs).map canonD).Nodup →
-      canonD a ∉ (entryKeys (xs.eraseP (keyIs a))).map canonD by
+      canonD a ∉ (entryKeys (xs.filter (keyOut a))).map canonD by
     intro xs hn
     simp only [map_keys, List.map_cons, List.nodup_cons]
-    exact ⟨h hn, hn.sublist ((keys_sublist List.eraseP_sublist).map _)⟩
+    exact ⟨h hn, hn.sublist ((keys_sublist List.filter_sublist).map _)⟩
   intro xs
   induction xs with
   | nil => simp [map_keys]
@@ -95,9 +96,9 @@ theorem nodup_put {a v : Value} : ∀ {xs : List MapEntry}, ((entryKeys xs).map 
     intro hn
     simp only [map_keys, List.map_cons, List.nodup_cons] at hn
     by_cases hk : canonD k = canonD a
-    · rw [List.eraseP_cons_of_pos (by simp [keyIs, entryKey, hk])]
-      exact hk ▸ hn.1
-    · rw [List.eraseP_cons_of_neg (by simp [keyIs, entryKey, hk])]
+    · rw [List.filter_cons_of_neg (by simp [keyOut, keyIs, entryKey, hk])]
+      exact ih hn.2
+    · rw [List.filter_cons_of_pos (by simp [keyOut, keyIs, entryKey, hk])]
       simp only [map_keys, List.map_cons, List.mem_cons, not_or]
       exact ⟨Ne.symm hk, ih hn.2⟩
 
@@ -183,7 +184,7 @@ theorem mapIs_store (hrp : C.Plain) {tenv : List TypeBinding} {bs : List Binding
   obtain ⟨hfo, -, hks⟩ := hkey tenv U a hU
   have fk : ∀ c ∈ entryKeys xs, FoV c := fun c hc =>
     let ⟨_, h⟩ := entryKeys_mem hc; hfo bs c (hx _ _ h).1
-  refine ⟨.MapEntry x y :: xs.eraseP (keyIs x), d, .MapEntry x' y' :: ys, e, ?_, fun p q h => ?_, hd,
+  refine ⟨.MapEntry x y :: xs.filter (keyOut x), d, .MapEntry x' y' :: ys, e, ?_, fun p q h => ?_, hd,
     nodup_put hn, lookRel_cons (hks _) (vk_leftD hrp a) fk hr (hfo bs x htx) hrx hry, fun h => ⟨?_,
       lookRel_cons (hks _) (vk_leftD hrp a) fk (hf h).2 (hfo bs x htx) (hfx h).2 (hfy h).2⟩⟩
   · rw [__smtx_model_eval.eq_def]
@@ -191,7 +192,7 @@ theorem mapIs_store (hrp : C.Plain) {tenv : List TypeBinding} {bs : List Binding
     rw [he, ← hx', ← hy', trV, store_eq, trV, trEs]
   · rcases List.mem_cons.mp h with h | h
     · cases h; exact ⟨htx, hty⟩
-    · exact hx p q (List.mem_of_mem_eraseP h)
+    · exact hx p q (List.mem_of_mem_filter h)
   · have hF := hasV_fragTy (hf h).1
     obtain ⟨_, _, _, _, hv, -, -, -, -, -, hde, hes⟩ := hasV_map (hf h).1
     cases hv
@@ -202,7 +203,7 @@ theorem mapIs_store (hrp : C.Plain) {tenv : List TypeBinding} {bs : List Binding
     · exact hes p hp
 
 section
-variable (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
+variable (hO : O.Sound) (hTW : O.Answered)
 include hO hTW
 
 /-- The map of a term that has the value of a lowering of a typed map. -/

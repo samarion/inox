@@ -18,6 +18,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # Steps of the rule `logic`: how sums and products are grouped
 

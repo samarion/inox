@@ -36,16 +36,16 @@ variable {O : Oracle}
 private theorem tcv_of_open' (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) {T : Ty}
     {E : List Binding} {v : Value}
     (hT : tcvTy (pSs P) (tcvSorts (pCs P) (pSs P)) (erase T) = true)
-    (h : openAns O (.has_type P (.Env [] E) v T) = true) : TCV O P (erase T) v := by
+    (h : openAns O (.has_type P (.Env [] E) v T) = true) : TCW O P (erase T) v := by
   have h := open_type hTW h
   obtain ⟨fs, cs, ss, is, eqs, ft⟩ := P
-  have := tcv_of_typed hO hTW v [] T E (by rw [QEquiv.resolveT_nil]; exact hT) h
+  have := tcv_of_typed (A := .none O) (fs := fs) (is := is) (eqs := eqs) (ft := ft) hO hTW.toAnswered v [] T E (by rw [QEquiv.resolveT_nil]; exact hT) h
   rwa [QEquiv.resolveT_nil] at this
 
 private theorem tcvl_of_openP' (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) :
     ∀ {ps : List Param} {E : List Binding} {vs : List Value},
     tcvTys (pSs P) (tcvSorts (pCs P) (pSs P)) (erase_params ps) = true →
-      openAns O (.params_have_types P (.Env [] E) vs ps) = true → TCVL O P (erase_params ps) vs
+      openAns O (.params_have_types P (.Env [] E) vs ps) = true → TCWL O P (erase_params ps) vs
   | [], E, vs, _, h => by
     have h := open_params hTW h
     cases vs <;> simp only [Oracle.rhsWith, Bool.false_eq_true] at h
@@ -69,7 +69,7 @@ types whose values Inox types so. -/
 theorem tcvl_of_params_true (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) {ps : List Param}
     {E : List Binding} {vs : List Value}
     (hT : tcvTys (pSs P) (tcvSorts (pCs P) (pSs P)) (erase_params ps) = true)
-    (h : O.params_have_types P (.Env [] E) vs ps = true) : TCVL O P (erase_params ps) vs := by
+    (h : O.params_have_types P (.Env [] E) vs ps = true) : TCWL O P (erase_params ps) vs := by
   have hd := hTW.true_detC (.params_have_types P (.Env [] E) vs ps) (by simp [Question.IsExt]) h
   have ho : openAns O (.params_have_types P (.Env [] E) vs ps) = true := by
     simp only [openAns, decide_eq_true_eq]
@@ -79,7 +79,8 @@ theorem tcvl_of_params_true (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) {p
 
 /-- The instances of a quantifier of `nsQ` never get stuck, wherever the variables of the input
 have the values of a solution. -/
-theorem nsQ_ok (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program) {vs : List Value}
+theorem nsQ_ok (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program]
+    (hTW : O.TypingWF R.program) {vs : List Value}
     (h : InputSolution O R vs) {bs : List Binding}
     (hbs : bind_all (R.vars.map Prod.fst) vs = .Ok bs) :
     NoStuckAt (nsQ R) noGraph O R.program (.Env [] bs) := by
@@ -87,7 +88,7 @@ theorem nsQ_ok (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program) {vs :
   simp only [nsQ, Bool.and_eq_true] at hq
   obtain ⟨⟨⟨hsv, htc⟩, hns⟩, hbod⟩ := hq
   obtain ⟨hCV, hCB⟩ := sideCtx_ok hO hTW h hbs hsv
-  have hx : TCVL O R.program (erase_params ps) ws := by
+  have hx : TCWL O R.program (erase_params ps) ws := by
     simp only [capture] at hp
     exact tcvl_of_params_true hO hTW htc hp
   have hlen : (param_ids ps).length = ws.length := by
@@ -96,9 +97,9 @@ theorem nsQ_ok (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program) {vs :
   simp only [finstanceA, hbs'] at hm
   rw [Inox.FMono.feval_eq_asmC, Inox.QEquiv.eval_with_eq] at hm
   let qa := Inox.FMono.qaOf (asmC noGraph O R.program)
-  have hV : CtxV (O.withAnswers qa) R.program (nsCtx R ps b) (append_env bs' bs) := by
-    have hCV' : CtxV (O.withAnswers qa) R.program (sideCtx R (.Forall ps b)) bs :=
-      fun x T a hx ha => tcv_oracle (hCV x T a hx ha)
+  have hV : CtxW (O.withAnswers qa) R.program (nsCtx R ps b) (append_env bs' bs) := by
+    have hCV' : CtxW (O.withAnswers qa) R.program (sideCtx R (.Forall ps b)) bs :=
+      fun x T a hx ha => (hCV x T a hx ha).weak
     have := ctxV_bind hCV' (ids := param_ids ps) (Ts := erase_params ps)
       (by rw [erase_params_types, erase_all_erase_all, ← erase_params_types]; exact tcvl_oracle hx)
       hbs'
@@ -116,7 +117,7 @@ theorem nsQ_ok (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program) {vs :
 theorem tcv_of_typedP (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) {T : Ty}
     {E : List Binding} {v : Value}
     (hT : tcvTy (pSs P) (tcvSorts (pCs P) (pSs P)) (erase T) = true)
-    (h : O.has_type P (.Env [] E) v T = true) : TCV O P (erase T) v := by
+    (h : O.has_type P (.Env [] E) v T = true) : TCW O P (erase T) v := by
   have hd := hTW.true_detC (.has_type P (.Env [] E) v T) (by simp [Question.IsExt]) h
   have ho : openAns O (.has_type P (.Env [] E) v T) = true := by
     simp only [openAns, decide_eq_true_eq]

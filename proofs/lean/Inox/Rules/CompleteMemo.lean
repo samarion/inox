@@ -14,6 +14,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # The search of `openJunctionB`, with a table of what it has found
 

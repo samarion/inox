@@ -186,13 +186,6 @@ theorem oneCode_own {O : Oracle} {cd : Ty → Value → Int} {R : InputRead} {L 
 
 theorem classCd_link {O : Oracle} (hO : O.SoundRest) {P : Program} : ClassCd O P (linkCd O P) := classCd_chain hO
 
-/-- The type at which the code of the function value of the variable `x` of the input is taken:
-that of its dispatcher, or its own where the query applies no dispatcher to it. -/
-def Link.xCodeTy (L : Link) (R : InputRead) (x : Id) : Ty :=
-  match L.ψ.lookup x with
-  | some g => L.dTy R g
-  | none => (R.vars.lookup x).getD .UnitType
-
 /-- The type of the uninterpreted function `f` that definitions call. -/
 def InputRead.unintTy (R : InputRead) (f : Id) : Ty :=
   ((R.unintTys.find? (·.1 == f)).map (·.2.2)).getD .UnitType
@@ -235,6 +228,7 @@ def CodeTy (O : Oracle) (R : InputRead) (L : Link) : Vals where
   code g w := ∃ T, L.appTy R g = some T ∧ FunPlain O R T w ∧
     (L.clTyped R g = true → ∀ E, O.has_type R.program (.Env [] E) w (erase T) = true) ∧
     (ByResults.on → PerS O R.program (erase T) w w)
+  coll := Dist O R.program
 
 open Classical in
 /-- A value of the kind `k`, with codes of `Cd` that `CT` accepts, that is lowered to `v` up to the
@@ -339,6 +333,12 @@ def dfltW (b : Bool) : Ty → Value
 theorem dfltW_witV0 {b : Bool} {T : Ty} (hk : keptTy T = true) : WitV.WitV0 (dfltW b T) T := by
   cases T <;> first | exact ⟨rfl, rfl⟩ | exact dflt_witV0 hk
 
+/-- The code of the default function value of the type `T`, where it has one. -/
+def dfltCode (cd : Ty → Value → Int) (R : InputRead) (T : Ty) : Int :=
+  match dfltV R.ctors R.sorts (erase T) with
+  | some w => cd T w
+  | none => 0
+
 /-- The value that the query gives to the variable `p.2` that stands for the variable `p.1` that a
 lambda of the link captures, as `queryVal` gives it: the function value of the input, as its code or
 as the closure that applies it, for a variable of a function, the value of the variable of the input that `p.2` stands for, and
@@ -360,7 +360,7 @@ noncomputable def laVal (cd : Ty → Value → Int) (R : InputRead) (r : TermSte
       | none => match (L.wkeys R).lookup p.2 with
         | some .IntegerType => .IntV 0
         | some (.TupleType Ts) => dfltT (.TupleType Ts)
-        | some T => if (witFnKind (L.wits R) T).isSome then .IntV 0
+        | some T => if (witFnKind (L.wits R) T).isSome then .IntV (dfltCode cd R T)
           else dfltW (!negated (queryOf r.tuples (appIds r) r.query) p.2) T
         | none => .IntV 0
 
@@ -393,7 +393,7 @@ theorem sdInts_nodup (bs : List Binding) (x : Id) : (sdInts bs x).Nodup := by
   · exact List.nodup_nil
 
 /-- A set of distinct integers is of the type of sets of integers. -/
-theorem has_type_intSet {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
+theorem has_type_intSet {O : Oracle} (hO : O.Sound) (hTW : O.Answered)
     {P : Program} (env : Env) {is : List Int} (hn : is.Nodup) :
     O.has_type P env (.SetV .IntegerType (is.map .IntV)) (.SetType .IntegerType) = true := by
   refine (Inox.Lowered.has_type_set hO hTW).mpr ⟨_, _, rfl, ?_, fun x hx => ?_, 0, ?_⟩
@@ -641,7 +641,7 @@ noncomputable def queryVal (O : Oracle) (cd : Ty → Value → Int) (R : InputRe
     | none => match (L.wkeys R).lookup y with
       | some .IntegerType => .IntV 0
       | some (.TupleType Ts) => dfltT (.TupleType Ts)
-      | some T => if (witFnKind (L.wits R) T).isSome then .IntV 0
+      | some T => if (witFnKind (L.wits R) T).isSome then .IntV (dfltCode cd R T)
         else dfltW (!negated (queryOf r.tuples (appIds r) r.query) y) T
       | none => match (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup y with
         | some .IntegerType => match L.lc.lookup y with

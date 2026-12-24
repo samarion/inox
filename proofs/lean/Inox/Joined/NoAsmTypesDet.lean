@@ -2,6 +2,7 @@
 module
 
 public import Inox.Joined.PerType
+public import Inox.Joined.CollDistinct
 public import Inox.Joined.NoAsmEval
 import all Inox.Semantics
 import all Cpc.Logos
@@ -450,6 +451,7 @@ theorem foOk (hO : O.Sound) (S : Safe) : ∀ (n : Nat) (v : Value), sizeOf v < n
       simp only [hdu] at hx
       rw [env_types, resolve_key hO hf hk] at hb
       simp only [dsubst, hdu]
+      have : Asked (Ask.admitted O P (.SetType u) (.SetV base xs)) := ⟨_, hd⟩
       refine ⟨.set (tcve_iff.2 fun x h => (hx x h).1) ?_, ?_⟩
       · simp only [storedOk, Bool.and_eq_true, decide_eq_true_eq]
         exact ⟨hb, prims_distinct_of_values hO.toSoundRest hd⟩
@@ -487,6 +489,7 @@ theorem foOk (hO : O.Sound) (S : Safe) : ∀ (n : Nat) (v : Value), sizeOf v < n
       rw [env_types, resolve_key hO hf hT.1] at hk
       rw [env_types, resolve_sen hO (k + 1) σ tenv bd hS fr V hf hT.2] at ht
       simp only [dsubst, hdK]
+      have : Asked (Ask.admitted O P (.MapType K (dsubst σ V)) (.MapV kt vt xs d)) := ⟨_, hn⟩
       refine ⟨.map (tcvm_iff.2 fun a b h => ⟨(hx a b h).1.1, (hx a b h).2.1⟩) hdd.1 ⟨?_, ht⟩, ?_⟩
       · simp only [storedOk, Bool.and_eq_true, decide_eq_true_eq]
         exact ⟨hk, prims_distinct_of_values hO.toSoundRest hn⟩
@@ -541,7 +544,7 @@ theorem foOk (hO : O.Sound) (S : Safe) : ∀ (n : Nat) (v : Value), sizeOf v < n
           have hpl := ip (det_of_wf wp hp)
           refine ⟨?_, ?_⟩
           · simp only [dsubst]
-            refine .adt hcF ?_ (htps.trans hR)
+            refine .adt hcF ?_ (fun he => by simp [sortEq, pSs, hl] at he) (htps.trans hR)
             rw [hFs]
             refine tcvl_iff_forall₂.2 (List.forall₂_map_right_iff.2 (hpl.imp fun x F h => ?_))
             have : dsubst (bindS noS (bind_types tparams (dsubsts σ Ts) [])) F =
@@ -647,11 +650,11 @@ theorem apply_eq {f : Value} (hf : noAsmV (Sf P) f = true) {xs : List Value}
     · exact h2
   · exact h1.symm
 
-theorem admitted_ok (hA : ∀ t v, O.admits P t v = noAsmV (Sf P) v) {T : Ty} (hE : erase T = T)
+theorem admitted_ok [KeepsAdmitted O P] (hA : ∀ t v, O.admits P t v = noAsmV (Sf P) v) {T : Ty} (hE : erase T = T)
     {f : Value} (h : admitted O P T f = true) : TCV O P T f ∧ noAsmV (Sf P) f = true := by
   have ha := h
   simp only [admitted, Bool.and_eq_true] at ha
-  refine ⟨hE ▸ (admissible_iff_tcv hO.toSoundRest).mp ha.1, ?_⟩
+  refine ⟨hE ▸ (admissible_iff_tcad KeepsAdmitted.distinct hO.toSoundRest KeepsAdmitted.checked KeepsAdmitted.ev).mp ha.1, ?_⟩
   obtain ⟨-, h2⟩ := ha
   cases f
   case ClosureV ps b e =>
@@ -665,10 +668,11 @@ theorem admitted_ok (hA : ∀ t v, O.admits P t v = noAsmV (Sf P) v) {T : Ty} (h
 end
 
 section
-variable (hO : O.Sound)
+variable [KeepsAdmitted O P] (hO : O.Sound)
 include hO
 
 omit hO in
+omit [KeepsAdmitted O P] in
 theorem sames_transfer {Ts : List Ty} (hs : ∀ T ∈ Ts, SameOk O P T) {qa qa' : Question → Bool}
     (hqa : O.Consistent qa) (hqa' : O.Consistent qa') {n : Int} :
     ∀ {xs ys : List Value}, TCVL O P Ts xs → TCVL O P Ts ys → noAsmVs (Sf P) xs = true →
@@ -752,6 +756,7 @@ theorem fnOkAt {Ts : List Ty} {U : Ty} (hEr : erase (.FunctionType Ts U) = .Func
         ((∀ n, same_upto_with O qa P n x y = true) ↔
           (∀ n, same_upto_with O O.detAnswer P n x y = true)) := by
       intro m x y hx hy
+      have := collsOk_admitted (P := P) hO (Oracle.soundRest_withAnswers hO.toSoundRest O.detAnswer)
       have tx := apply_with_tcv hO _ hft tv hx
       have ty := apply_with_tcv hO _ hft tw hy
       have nx := apply_with_noAsmV hO.toSoundRest (safeIn_safeAll P) hfn nv hx
@@ -777,6 +782,7 @@ theorem fnOk {Ts : List Ty} {U : Ty} (hEr : erase (.FunctionType Ts U) = .Functi
   fnOkAt hO hEr hTs hU (fun T hT v => hTs T hT E v) (fun v => hU E v) (resolve_all_empty hO Ts)
     (resolve_empty hO U) hsTs hsU hft hfn
 
+omit [KeepsAdmitted O P] in
 theorem knOk_fo {T : Ty} (hT : ShB P true (fun _ => true) T) : KnOk O P T := by
   intro E v
   obtain ⟨w, i⟩ := foOk hO (Sf P) _ v (Nat.lt_succ_self _) 1 noS [] E true _ T (sen_nil _)
@@ -784,6 +790,7 @@ theorem knOk_fo {T : Ty} (hT : ShB P true (fun _ => true) T) : KnOk O P T := by
   exact ⟨w, fun h => by have := i h; rwa [dsubst_noS] at this⟩
 
 omit hO in
+omit [KeepsAdmitted O P] in
 theorem knOk_tuple {Ts : List Ty} (hTs : ∀ T ∈ Ts, KnOk O P T) : KnOk O P (.TupleType Ts) := by
   intro E v
   cases v
@@ -828,6 +835,7 @@ theorem knOk_fn (hA : ∀ t v, O.admits P t v = noAsmV (Sf P) v) {Ts : List Ty} 
   knOk_fnAt hO hA hEr hTs hU (fun T h v => (hTs T h).1 E v) (fun v => hU.1 E v)
     (resolve_all_empty hO Ts) (resolve_empty hO U) (resolve_empty hO _)
 
+omit [KeepsAdmitted O P] in
 theorem sameOk_fo {T : Ty} (hT : ShB P true (fun _ => true) T) : SameOk O P T := by
   intro qa qa' _ _ n a b ha hb _ _ h
   by_cases hn : 0 < n
@@ -840,6 +848,7 @@ theorem sameOk_fo {T : Ty} (hT : ShB P true (fun _ => true) T) : SameOk O P T :=
   · exact same_zero (by omega) _ _
 
 omit hO in
+omit [KeepsAdmitted O P] in
 theorem sameOk_tuple {Ts : List Ty} (hs : ∀ T ∈ Ts, SameOk O P T) : SameOk O P (.TupleType Ts) := by
   intro qa qa' hqa hqa' n a b ha hb na nb h
   by_cases hn : 0 < n
@@ -879,6 +888,7 @@ theorem sameOk_fn {Ts : List Ty} {U : Ty} (hTs : ∀ T ∈ Ts, KnOk O P T) (hU :
       intro m g hg
       rw [← Inox.QEquiv.apply_with_eq, ← Inox.QEquiv.apply_with_eq]
       exact apply_eq hO hg nv qa qa' true m
+    have := collsOk_admitted (P := P) hO (Oracle.soundRest_withAnswers hO.toSoundRest qa)
     rcases h.2 vs hv1 with hdiv | ⟨m, x, y, hx, hy, hs⟩
     · left; intro m x; rw [← e1 m _ na, ← e1 m _ nb]; exact hdiv m x
     · right
@@ -921,7 +931,7 @@ end
 
 /-- An oracle that admits exactly the closures without reachable assumptions determines the
 questions of the types of the closures that it admits, in every program. -/
-theorem typesDet_noAsm (hO : O.Sound)
+theorem typesDet_noAsm [KeepsAdmitted O P] (hO : O.Sound)
     (hA : ∀ t v, O.admits P t v = noAsmV (safeAll P) v) : TypesDet O P where
   fn {Ts U f E} hk hf := by
     have hk' := hk

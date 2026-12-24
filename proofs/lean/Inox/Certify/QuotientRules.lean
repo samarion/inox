@@ -332,7 +332,7 @@ theorem no_solutionQ_rules [ByResults] {O : Oracle} (sound : LogosSound) (hO : O
   have hC : Inox.Rules.RulesCtx G O (linkProgram R r L) (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) r
       (L.refinements R) :=
-    { sound, hO, hTW := ⟨_, hTQ⟩, hty, hS := hS_sig, hP, hEnv
+    { sound, hO, hTW := hTQ.toAnswered, hty, hS := hS_sig, hP, hEnv
       hAccept := ⟨certificate, checked, hAccept, hassums⟩
       hcheck, htrust, hapart, hin, hDr := rfl, hSr := rfl, hbase, hE, hEB, halls, hcx, hΓr := rfl
       hpw := ⟨_, _, _, rfl⟩, hqs }
@@ -427,8 +427,9 @@ theorem no_solutionQ_rules [ByResults] {O : Oracle} (sound : LogosSound) (hO : O
         · exact .inr fun assums hsub M hM hsat => hhold assums hsub M hM hsat)
       [] r.facts rfl (by rw [List.append_nil]; exact hfacts')
     simpa using this
-  obtain ⟨M', hA', hsat', hQ⟩ :=
-    Inox.Rules.exists_silent hA hsat fun p hp => (List.mem_filter.mp hp).2
+  obtain ⟨M', hA', hsat', hQ, -⟩ :=
+    Inox.Rules.exists_silent hA hsat (Kp := fun _ => True) (fun _ _ _ _ _ _ => trivial) trivial
+      fun p hp => (List.mem_filter.mp hp).2
   exact Inox.Rules.no_agreeing_model_of_rulesITK_nf sound hO hTQ hty hS_sig hP hEnv
     hAccept hassums hcheck htrust hapart hin rfl rfl hbase hE hEB halls hcx rfl rfl hqs
     (fun _ => rfl) (fun _ x A _ hx => htot x A hx)

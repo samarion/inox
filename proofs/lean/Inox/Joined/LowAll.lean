@@ -15,6 +15,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # One lowering along types
 

@@ -17,6 +17,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # Results of function values that are lowered along their types
 

@@ -249,7 +249,7 @@ theorem capKinds_ok {Tk : Id → List Ty → Option (Id × List LK)} {Cd : Vals}
       | (rw [hk] at h3; cases h3; exact key _ ⟨_, rfl⟩)
 
 theorem lamDet_ok [Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) (hRsp : O.Respects)
-    {R : InputRead} {L : Link} (hTW : O.TypingWF R.program) (hcl : L.CloSorts R (L.cloSorts R))
+    {R : InputRead} {L : Link} [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program) (hcl : L.CloSorts R (L.cloSorts R))
     {W : List (Id × List Ty × List Ty)} (hW : CallsV O R.program W)
     {c : Id} {kd : Id → LK} {vs : List Binding} {as : List (Id × Id)}
     (h : ∀ p ∈ as, ∃ w, lookup_var vs p.1 = .Ok w ∧ Has (L.sig R).kinds (CodeTy O R L) (kd p.1) w)
@@ -303,8 +303,9 @@ theorem liftDetB_inBs (R : InputRead) (L : Link) (bs : List Binding) :
 /-- The variables of the query that name lambdas hold function values of the types of `clLamRefs`, whose
 applications have values where it says so. -/
 theorem clLamRefs_hold [Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) (hRsp : O.Respects)
-    {R : InputRead} (hTW : O.TypingWF R.program) (hit : R.InterpsTyped O) {r : TermSteps}
-    {L0 L : Link} (hcl0 : L0.CloSorts R (L0.cloSorts R)) {G : Graph} {vs : List Value} (hL : LamsLinked O R r L0 L G vs)
+    {R : InputRead} [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program) (hit : R.InterpsTyped O)
+    {r : TermSteps} {L0 L : Link} (hcl0 : L0.CloSorts R (L0.cloSorts R)) {G : Graph} {vs : List Value}
+    (hL : LamsLinked O R r L0 L G vs)
     {bs : List Binding}
     (hbs : bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs =
       .Ok bs)
@@ -433,8 +434,9 @@ theorem inv_liftCalls [Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound)
 /-- The calls that lift lambdas hold function values of the types of `liftLamRefs`, whose applications
 have values where it says so. -/
 theorem liftLamRefs_hold [Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) (hRsp : O.Respects)
-    {R : InputRead} (hTW : O.TypingWF R.program) (hit : R.InterpsTyped O) {r : TermSteps}
-    {L0 L : Link} (hcl0 : L0.CloSorts R (L0.cloSorts R)) {G : Graph} [G.Reads] [G.Unfolds] {vs : List Value} (hL : LamsLinked O R r L0 L G vs)
+    {R : InputRead} [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program) (hit : R.InterpsTyped O)
+    {r : TermSteps} {L0 L : Link} (hcl0 : L0.CloSorts R (L0.cloSorts R)) {G : Graph} [G.Reads]
+    [G.Unfolds] {vs : List Value} (hL : LamsLinked O R r L0 L G vs)
     (hty : LogosTyping) (hS : SigOk (dataOf r) (sigsR r)) (hD : dataCheck (dataOf r) = true)
     (hP : ProgTy G O (dataOf r) (sigsR r) (linkProgram R r L0)) {bs : List Binding}
     (hbs : bind_all ((varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).map Prod.fst) vs =
@@ -538,7 +540,7 @@ theorem liftLamRefs_hold [Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) (hR
 values of the types of `lamRefs`,
 whose applications have values where `lamRefsD` says so. -/
 theorem lamRefsD_hold [Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) (hRsp : O.Respects)
-    {R : InputRead} {r : TermSteps} (hTW : O.TypingWF R.program) (hit : R.InterpsTyped O) {L0 L : Link}
+    {R : InputRead} {r : TermSteps} [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program) (hit : R.InterpsTyped O) {L0 L : Link}
     (hcl0 : L0.CloSorts R (L0.cloSorts R)) {G : Graph} [G.Reads] [G.Unfolds] {vs : List Value}
     (hL : LamsLinked O R r L0 L G vs) (hty : LogosTyping) (hS : SigOk (dataOf r) (sigsR r))
     (hD : dataCheck (dataOf r) = true)
@@ -1000,24 +1002,25 @@ theorem wits_model [Inox.Bridge.FunTyping] {G : Graph} {O : Oracle} (hO : O.Soun
         (linkCT O (linkCd O R.program) R L) M w)
     {M : SmtModel} (hM : Agrees G O P (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) env M)
-    (hsat : Satisfies M r.base)
+    (hsat : Satisfies M r.base) {Kp : SmtModel → Prop}
+    (hKp : ∀ s T, (∀ s' ∈ sigsR r, ¬(nm s'.name = s ∧ (s'.toDef (dataOf r)).ty = T)) → Keeps Kp s T) (hKM : Kp M)
     (hQ : Silent (silents (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r) M) :
     ∃ M', Agrees G O P (dataOf r) (sigsR r)
-        (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) env M' ∧
+        (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) env M' ∧ Kp M' ∧
       WitsOk O R r L (takeWits R r L (witNames r) ws) M' ∧ Satisfies M' r.base ∧
       Silent (silents (dataOf r) (sigsR r)
         (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r) M' := by
   obtain ⟨h1, h2⟩ := takeWits_spec (R := R) (r := r) (L := L) (names := witNames r)
     (ws := ws)
-  obtain ⟨M', ⟨h3, h4, h7⟩, h5, h6⟩ := choose_witnesses hO hTW hD hT.low
+  obtain ⟨M', ⟨h3, h4, h7, h8⟩, h5, h6⟩ := choose_witnesses hO hTW hD hT.low
     (Good := fun M => Agrees G O P (dataOf r) (sigsR r)
         (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) env M ∧
       (∀ a ∈ r.base, __smtx_model_eval M (__eo_to_smt a) = SmtValue.Boolean true) ∧
       Silent (silents (dataOf r) (sigsR r)
-        (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r) M)
+        (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) r) M ∧ Kp M)
     (fun w hw => (h1 w hw).2.1) h2
-    (fun w hw p hp M v ⟨hA, hb, hq⟩ => by
+    (fun w hw p hp M v ⟨hA, hb, hq, hkm⟩ => by
       obtain ⟨-, hok, ha⟩ := h1 w hw
       simp only [witApart, Bool.and_eq_true] at ha
       have hp' := List.all_eq_true.mp ha.1 p hp
@@ -1029,7 +1032,7 @@ theorem wits_model [Inox.Bridge.FunTyping] {G : Graph} {O : Oracle} (hO : O.Soun
         exact (hok.1.2 p hp).1
       have hno : ¬ (witNames r).contains p.1 = true := by rw [hp'.1.1]; decide
       rw [mem_witNames, not_or] at hno
-      refine ⟨agrees_keeps hp'.1.2 hp'.2 M v hA, fun a haB => ?_, fun q hq' => ?_⟩
+      refine ⟨agrees_keeps hp'.1.2 hp'.2 M v hA, fun a haB => ?_, fun q hq' => ?_, hKp _ _ hp'.1.2 M v hkm⟩
       swap
       · rw [eval_uconst_setConst M v fun ⟨h1, _⟩ => hno.2 ⟨q, hq', h1⟩]
         exact hq q hq'
@@ -1040,8 +1043,8 @@ theorem wits_model [Inox.Bridge.FunTyping] {G : Graph} {O : Oracle} (hO : O.Soun
           have := namesCover_base r.base a haB _ _ hm
           exact absurd this hno.1)]
       exact hb a haB)
-    (fun w hw M hg hwf => hts w (h1 w hw).1 M hg.1 hwf (h1 w hw).2.1) hsat.1 ⟨hM, hsat.2, hQ⟩
-  exact ⟨M', h3, h6, ⟨h5, h4⟩, h7⟩
+    (fun w hw M hg hwf => hts w (h1 w hw).1 M hg.1 hwf (h1 w hw).2.1) hsat.1 ⟨hM, hsat.2, hQ, hKM⟩
+  exact ⟨M', h3, h8, h6, ⟨h5, h4⟩, h7⟩
 
 theorem lamRefsD_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
     lamRefsD { R with interps := is } r L = lamRefsD R r L := by

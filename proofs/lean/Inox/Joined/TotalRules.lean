@@ -232,6 +232,41 @@ def totalCands (R : InputRead) (r : TermSteps) (L : Link) : List SmtTerm :=
   let C := ((clauseCalls r keep).map Prod.snd).uniqT
   bodyCands (fun c => srcCalls es D c ++ freeSrc fs D S c) keep 2 (C ++ instCalls r keep C).uniqT
 
+/-- The calls of `A`, each with the conjuncts of its guard, that `K` doesn't have under a guard of some
+of these conjuncts, nor those of `A` before them. -/
+def weakestIn : List (List SmtTerm × SmtTerm × SmtTerm) → List (List SmtTerm × SmtTerm × SmtTerm) →
+    List (SmtTerm × SmtTerm)
+  | _, [] => []
+  | K, p :: A =>
+    if K.any fun q => decide (q.2.2 = p.2.2) && q.1.all p.1.contains then weakestIn K A
+    else p.2 :: weakestIn (p :: K) A
+
+theorem mem_weakestIn {q : SmtTerm × SmtTerm} : ∀ {A K : List (List SmtTerm × SmtTerm × SmtTerm)},
+    q ∈ weakestIn K A → ∃ p ∈ A, p.2 = q
+  | [], _, h => by simp [weakestIn] at h
+  | p :: A, K, h => by
+    unfold weakestIn at h
+    split at h
+    · obtain ⟨p', hp, he⟩ := mem_weakestIn h
+      exact ⟨p', List.mem_cons_of_mem _ hp, he⟩
+    · rcases List.mem_cons.mp h with rfl | h
+      · exact ⟨p, List.mem_cons_self, rfl⟩
+      · obtain ⟨p', hp, he⟩ := mem_weakestIn h
+        exact ⟨p', List.mem_cons_of_mem _ hp, he⟩
+
+/-- The calls of `A` that have values under weaker guards than in `K` and than the others of `A`: a
+call that has a value under a guard has one under each guard with more conjuncts, so that these say
+nothing more. -/
+def weakest (K A : List (SmtTerm × SmtTerm)) : List (SmtTerm × SmtTerm) :=
+  let lits := fun (q : SmtTerm × SmtTerm) => (Inox.Rules.conjuncts q.1, q)
+  weakestIn (K.map lits) ((A.map lits).mergeSort fun p q => p.1.length ≤ q.1.length)
+
+theorem mem_weakest {K A : List (SmtTerm × SmtTerm)} {q : SmtTerm × SmtTerm} (h : q ∈ weakest K A) :
+    q ∈ A := by
+  obtain ⟨p, hp, rfl⟩ := mem_weakestIn h
+  obtain ⟨q, hq, rfl⟩ := List.mem_map.mp (List.mem_mergeSort.mp hp)
+  exact hq
+
 /-- `totalCands`, which reads the equations of the query once for all calls. -/
 def totalCandsOnce (R : InputRead) (r : TermSteps) (L : Link) : List SmtTerm :=
   let D := dataOf r
@@ -252,19 +287,20 @@ def totalCandsOnce (R : InputRead) (r : TermSteps) (L : Link) : List SmtTerm :=
 /-- The calls among `C` that have values, given that those of `J` and `K` have
 some, after `K`: the applications of function values under total functions, the calls of the
 functions `T`, which recurse on a part of an argument, and those of the
-functions whose bodies have values with them, also of those of `fs`, which no equation defines, `n`
-times over. -/
+functions whose bodies have values with them, also of those of `fs`, which no equation defines,
+under the weakest guards (`weakest`), `n` times over. -/
 def totalIter [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (fs : List (Sig × Expr)) (T Rs : List Id)
     (Ca Cd Cf : List SmtTerm) (ls : List TRef)
     (J : List (SmtTerm × SmtTerm)) :
     Nat → List (SmtTerm × SmtTerm) → List (SmtTerm × SmtTerm)
   | 0, K => K
   | n + 1, K =>
-    let K1 := K ++ (totalApps R r L ls Ca (J ++ K)).filter fun q => !(J ++ K).contains q
+    let A := weakest (J ++ K) (totalApps R r L ls Ca (J ++ K))
+    let K1 := K ++ A
     let V := linkVals R r L (J ++ K1)
-    let B := (structCalls (dataOf r) (sigsR r) T V (Cd ++ Cf) ++ defCalls r V (J ++ K1) Rs Cd ++
-      freeCalls fs (dataOf r) (sigsR r) V (J ++ K1) Rs Cf).filter fun q => !(J ++ K1).contains q
-    if B.isEmpty then K1 else totalIter R r L fs T Rs Ca Cd Cf ls J n (K1 ++ B)
+    let B := weakest (J ++ K1) (structCalls (dataOf r) (sigsR r) T V (Cd ++ Cf) ++ defCalls r V (J ++ K1) Rs Cd ++
+      freeCalls fs (dataOf r) (sigsR r) V (J ++ K1) Rs Cf)
+    if A.isEmpty && B.isEmpty then K1 else totalIter R r L fs T Rs Ca Cd Cf ls J n (K1 ++ B)
 
 /-- The functions of the query with their bodies: those of its equations, and those of `fs`, which no
 equation defines, with the checks of the refinements of their results apart (`splitRefs`), where the
@@ -320,7 +356,7 @@ def totalK [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (ls : List TRe
   let Rs := callResp R r L
   let K := totalIter R r L fs (structFns D S ds Rs (ds.length + 1) (symNames S L)) Rs
     (C.filter (appCallIn R L D S))
-    (C.filter fun c => (defEqIn es D c).isSome) (C.filter fun c => (freeOf fs D c).isSome) ls J 3
+    (C.filter fun c => (defEqIn es D c).isSome) (C.filter fun c => (freeOf fs D c).isSome) ls J 8
     (modelCalls R r L (linkVals R r L J) C)
   K ++ (builtRuns D S ds (defCallIn ds D) 16 (J ++ K)).filter fun q => !(J ++ K).contains q
 
@@ -336,7 +372,7 @@ def totalKOnce [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (ls : List
   let Rs := callResp R r L
   let K := totalIter R r L fs (structFns D S ds Rs (ds.length + 1) (symNames S L)) Rs
     (C.filter (appCallIn R L D S))
-    (C.filter fun c => (defEqT T c).isSome) (C.filter fun c => (freeOf fs D c).isSome) ls J 3
+    (C.filter fun c => (defEqT T c).isSome) (C.filter fun c => (freeOf fs D c).isSome) ls J 8
     (modelCalls R r L (linkVals R r L J) C)
   K ++ (builtRuns D S ds (defCallIn ds D) 16 (J ++ K)).filter fun q => !(J ++ K).contains q
 
@@ -635,7 +671,7 @@ theorem callResp_ok [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hD : DataOk (d
     (defOk_callDefs hF hS hE hFr)
 
 /-- The calls of `totalK` have values where their guards hold. -/
-theorem inv_totalK [G.Reads] [G.Unfolds] [ByResults] [PerLink O R L] (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program)
+theorem inv_totalK [G.Reads] [G.Unfolds] [ByResults] [PerLink O R L] (hO : O.Sound) (hRsp : O.Respects) [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program)
     (hty : LogosTyping) (hsrc : sourceCheck r = true)
     (hKi : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' →
       (L.sig R).cmap d tps' = some c' → c = d)
@@ -667,10 +703,10 @@ theorem inv_totalK [G.Reads] [G.Unfolds] [ByResults] [PerLink O R L] (hO : O.Sou
   simp only [sourceCheck, Bool.and_eq_true] at hsrc'
   have hDo := dataOk_of_check hsrc'.1.1.1.1
   have hS := sigOk_of_check hDo hFo hsrc'.1.1.1.2
-  have hf : ∀ {K : List (SmtTerm × SmtTerm)} (p : _ → Bool),
+  have hf : ∀ {K : List (SmtTerm × SmtTerm)} (K' : _),
       Inv G O (linkProgram R r L) (dataOf r) (sigsR r) M K →
-        Inv G O (linkProgram R r L) (dataOf r) (sigsR r) M (K.filter p) :=
-    fun p h q hq => h q (List.mem_filter.mp hq).1
+        Inv G O (linkProgram R r L) (dataOf r) (sigsR r) M (weakest K' K) :=
+    fun _ h q hq => h q (mem_weakest hq)
   have hA : SymsAns G L := by obtain ⟨⟨E, -, -, -, hD⟩, -⟩ := hV; exact symsAns_of hG hD
   have hR := callResp_ok hO hty hDo hFo hS hP hE hFr hA hL.same hsat.1 hM.1
   have hT := structFns_ok hO hty hFo hS hP hsat.1 hM.1 (defOk_callDefs hFo hS hE hFr) hR
@@ -689,7 +725,7 @@ theorem inv_totalK [G.Reads] [G.Unfolds] [ByResults] [PerLink O R L] (hO : O.Sou
       intro K hK
       simp only [totalIter]
       have hA := inv_append hK
-        (hf (fun q => !(J ++ K).contains q)
+        (hf (J ++ K)
           (inv_totalApps hO hRsp hTW hty hsrc hKi hP hG hL hV hM hsat hit hVals hK hls Ca))
       rw [List.append_assoc] at hA
       split
@@ -702,12 +738,12 @@ theorem inv_totalK [G.Reads] [G.Unfolds] [ByResults] [PerLink O R L] (hO : O.Sou
         (inv_freeCalls hO hty hFo hS hP hFr hsat.1 hM.1 (hVals _ hA) hA hR Cf)))
   have hK := hiter ((totalCands R r L).filter (appCallIn R L (dataOf r) (sigsR r)))
     ((totalCands R r L).filter fun c => (defEqIn (funEqs r) (dataOf r) c).isSome)
-    ((totalCands R r L).filter fun c => (freeOf (freeFns R r L) (dataOf r) c).isSome) 3 _
+    ((totalCands R r L).filter fun c => (freeOf (freeFns R r L) (dataOf r) c).isSome) 8 _
     (inv_append hJ (inv_modelCalls (hVals _ hJ) hA hL (totalCands R r L)))
   simp only [totalK]
   rw [← List.append_assoc]
-  exact inv_append hK (hf _ (inv_builtRuns hO hty hS hP (defOk_callDefs hFo hS hE hFr) hsat.1 hM.1 _ _
-    hK))
+  have hB := inv_builtRuns hO hty hS hP (defOk_callDefs hFo hS hE hFr) hsat.1 hM.1 (defCallIn (callDefs r (freeFns R r L)) (dataOf r)) 16 hK
+  exact inv_append hK fun q hq => hB q (List.mem_of_mem_filter hq)
 
 end Sound
 

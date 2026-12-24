@@ -12,6 +12,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # The hints of a certificate
 

@@ -85,8 +85,8 @@ theorem ProgR.flip {P P' : Program} (hP : ProgR R P P') : ProgR (fun b b' => R b
       exact ⟨e1.symm, e2.symm, e3.symm, e4.symm, e5.symm, e6⟩
     · refine List.Forall₂.flip (List.Forall₂.imp (fun a b h => ?_) h4)
       cases a; cases b
-      obtain ⟨e1, e2, e3, e4⟩ := h
-      exact ⟨e1.symm, e2.symm, e3.symm, e4⟩
+      obtain ⟨e1, e2, e3, e4, e5, e6⟩ := h
+      exact ⟨e1.symm, e2.symm, e3.symm, e4.symm, e5.symm, e6⟩
 end
 
 /-! ## The relation of equality -/
@@ -128,7 +128,7 @@ theorem progR_eq (P : Program) : ProgR (fun b b' => b' = b) P P := by
     refine ⟨List.forall₂_same.2 fun fd _ => ?_, rfl, rfl, List.forall₂_same.2 fun i _ => ?_,
       rfl, rfl⟩
     · cases fd; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
-    · cases i; exact ⟨rfl, rfl, rfl, rfl⟩
+    · cases i; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 /-! ## Programs whose extensional comparisons run no code -/
 

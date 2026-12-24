@@ -46,7 +46,7 @@ variable {Gs G : Graph} [G.Unfolds] {O : Oracle} {Ps P : Program} {S : LSig} [S.
 /-- A predicate `f` of the input, of the body `body` over `params`, is lowered to the predicate `g` of
 the query, of the body `body'` over `params'`, at the parameters of the kinds `ks`: both bodies are
 propositions, and `body'` is the lowering of `body` in the environment of the parameters. -/
-structure PredLow (Gs G : Graph) (Ps P : Program) (S : LSig) (f g : Id) (o : Option (List Ty))
+structure PredLowers (Gs G : Graph) (Ps P : Program) (S : LSig) (f g : Id) (o : Option (List Ty))
     (ks : List LK) : Prop where
   low : ∃ tparams params params' body body', FunIn f tparams params body Ps ∧
     FunIn g [] params' body' P ∧ params'.Nodup ∧ params.length = ks.length ∧
@@ -71,7 +71,7 @@ theorem predCall_truth [G.Reads] [S.Selects Gs] (hO : O.Sound) (hTW : O.TypingWF
       ∀ ts, S.inlT f = some ts → ts = tparams)
     (hpt : partialFns Ps = true → S.isPartial = true)
     {f g : Id} {ks : List LK} {tps : List Ty} {o : Option (List Ty)}
-    (hL : PredLow Gs G Ps P S f g o ks)
+    (hL : PredLowers Gs G Ps P S f g o ks)
     (ho : ∀ θ, o = some θ → θ = tps) (hcl : boundTys S.tenv tps = true)
     {vs vs' : List Value} (hHas : Has S.kinds Cd (.tuple ks) (.TupleV vs))
     (hvrs : VKs S.cmap C ks vs vs' CT)
@@ -138,7 +138,7 @@ theorem eqvP_lowered [G.Reads] [S.Selects Gs] (hO : O.Sound) (hTW : O.TypingWF P
     (hheld : ∀ fs cs ss is eqs ft, Ps = .Program fs cs ss is eqs ft →
       heldOk fs cs ss = true ∧ HeldOn Gs fs cs ss)
     {f g : Id} {k : LK} {tps : List Ty} {o : Option (List Ty)}
-    (hL : PredLow Gs G Ps P S f g o [k, k])
+    (hL : PredLowers Gs G Ps P S f g o [k, k])
     (ho : ∀ θ, o = some θ → θ = tps)
     (hh : ∀ fs cs ss is eqs ft, Ps = .Program fs cs ss is eqs ft → (heldSet fs cs ss).contains f = true)
     (hcl : boundTys S.tenv tps = true)
@@ -378,7 +378,7 @@ theorem eqvP_lowered_of [G.Reads] [S.Selects Gs] (hO : O.Sound) (hTW : O.TypingW
     (hheld : ∀ fs cs ss is eqs ft, Ps = .Program fs cs ss is eqs ft →
       heldOk fs cs ss = true ∧ HeldOn Gs fs cs ss)
     {f g : Id} {k : LK} {tps : List Ty} {o : Option (List Ty)}
-    (hL : PredLow Gs G Ps P S f g o [k, k])
+    (hL : PredLowers Gs G Ps P S f g o [k, k])
     (hb : ∀ fs cs ss is eqs ft, Ps = .Program fs cs ss is eqs ft → ∀ tparams params body,
       FunIn f tparams params body Ps → heldTP (nonRep cs ss) (heldSet fs cs ss) body = true)
     (ho : ∀ θ, o = some θ → θ = tps)
@@ -416,13 +416,13 @@ def predFormsB (S : LSig) (fs P : List FunDef) (f : Id) (o : Option (List Ty)) (
 
 /-- A predicate that the link lowers (`funCheck`), whose body and that of its lowering are propositions,
 where the second is the lowering of the first as it is (`predFormsB`), is lowered to a predicate of the
-query (`PredLow`). -/
+query (`PredLowers`). -/
 theorem predLow_of_funCheck {Gs G : Graph} {S : LSig} {R : InputRead} {P : List FunDef}
     {cs : List Constructor} {ss : List ADTSort} {is : List Interpretation} {eqm : FunctionEquality}
     {ft : FunctionTypes} {f g : Id} {o : Option (List Ty)} {ks : List LK}
     (h : funCheck S R P f o g ks .any = true)
     (hp : predFormsB S R.funs P f o g ks = true) (hGs : Gs f = none) (hG : G g = none) :
-    PredLow Gs G R.program (.Program P cs ss is eqm ft) S f g o ks := by
+    PredLowers Gs G R.program (.Program P cs ss is eqm ft) S f g o ks := by
   refine ⟨?_, hGs, hG⟩
   unfold funCheck at h
   split at h

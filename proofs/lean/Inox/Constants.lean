@@ -96,7 +96,7 @@ def cgetBy (eq : Value → Value → Option Bool) : List MapEntry → Value → 
 def cremBy (eq : Value → Value → Option Bool) : List MapEntry → Value → Option (List MapEntry)
   | [], _ => some []
   | .MapEntry x v :: xs, k => match eq x k with
-    | some true => some xs
+    | some true => cremBy eq xs k
     | some false => (cremBy eq xs k).map (.MapEntry x v :: ·)
     | none => none
 
@@ -346,8 +346,7 @@ theorem cremBy_ok {eq : Value → Value → Option Bool} (h : EqOk O P eq) {fuel
     split at h1
     · next he =>
       cases h he hs
-      cases h1
-      simpa using h2.symm
+      exact cremBy_ok h h1 (by simpa using h2)
     · next he =>
       cases h he hs
       obtain ⟨ys, hy, rfl⟩ := Option.map_eq_some_iff.mp h1

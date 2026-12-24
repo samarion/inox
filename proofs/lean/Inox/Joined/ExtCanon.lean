@@ -16,6 +16,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # Extensional equality at first-order types
 

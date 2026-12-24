@@ -19,6 +19,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # N-ary, arbitrary-term, and refined-program function-body quantifier instantiation
 
@@ -853,8 +854,8 @@ private theorem kSound_paths_under {G : Graph} {O : Oracle} {P : Program} {D : L
   refine kSound_under hty hC.wf (Inox.kSound_append ?_ hC.known)
   exact kSound_closeK hC.close _ (fun _ hp => Inox.lits_sound g true hg _ hp)
 
-private theorem called_of_callOk {G : Graph} [G.Reads] {O : Oracle} {P PW : Program} {D : List Data}
-    {S : List Sig} {Γ : List (Id × Ty)} {env : Env} (hO : O.Sound) (hTW : O.TypingWF PW)
+private theorem called_of_callOk {G : Graph} [G.Reads] {O : Oracle} {P : Program} {D : List Data}
+    {S : List Sig} {Γ : List (Id × Ty)} {env : Env} (hO : O.Sound) (hTW : O.Answered)
     (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P) (hEnv : EnvTy D Γ env)
     {p : Paths} {M : SmtModel} (hC : Ctx G O P D S Γ env p M)
     {J : List (SmtTerm × SmtTerm)} (hJ : Inox.Bridge.Inv G O P D S M J)
@@ -1064,8 +1065,8 @@ theorem letInstNB_sound {G : Graph} [G.Reads] {O : Oracle} {P : Program} {D : Li
   exact hQ
 
 /-- Soundness of `Paths.bodyInstN` for plain programs (`ProgPlain D P`). -/
-theorem bodyInstN_sound {G : Graph} [G.Reads] {O : Oracle} {P PW : Program} {D : List Data}
-    {S : List Sig} (hO : O.Sound) (hTW : O.TypingWF PW) (hty : LogosTyping)
+theorem bodyInstN_sound {G : Graph} [G.Reads] {O : Oracle} {P : Program} {D : List Data}
+    {S : List Sig} (hO : O.Sound) (hTW : O.Answered) (hty : LogosTyping)
     (hS : SigOk D S) (hP : ProgTy G O D S P) (hpl : ProgPlain D P)
     {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env) {p : Paths} {M : SmtModel}
     (hM : Ctx G O P D S Γ env p M) (hE : ∀ e ∈ p.eqs, EqBody G O P D S e)
@@ -1416,8 +1417,8 @@ private theorem substSmt_exs (σ : List (native_String × SmtType × SmtTerm)) :
     rw [← substSmt_exs σ ks t]
     rfl
 
-private theorem params_have_types_of {O : Oracle} {P PW : Program}
-    (hTW : O.TypingWF PW) (hO : O.Sound) :
+private theorem params_have_types_of {O : Oracle} {P : Program}
+    (hTW : O.Answered) (hO : O.Sound) :
     ∀ (ps : List (Id × Ty)) (vs : List Value) (envQ : Env),
       env_types envQ = [] →
       List.Forall₂ (fun p v => ∀ eQ, env_types eQ = [] → O.has_type P eQ v p.2 = true) ps vs →
@@ -1432,8 +1433,8 @@ private theorem params_have_types_of {O : Oracle} {P PW : Program}
     exact params_have_types_of hTW hO ps vs (env_bind envQ x v)
       (by cases envQ; simpa [env_bind, env_types] using hQtys) hrest
 
-private theorem argOkR_spec {G : Graph} {O : Oracle} {P PW : Program} {D : List Data} {S : List Sig}
-    (hO : O.Sound) (hTW : O.TypingWF PW) (hty : LogosTyping) (hS : SigOk D S) (_hP : ProgTy G O D S P)
+private theorem argOkR_spec {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
+    (hO : O.Sound) (hTW : O.Answered) (hty : LogosTyping) (hS : SigOk D S) (_hP : ProgTy G O D S P)
     {R : List Refinement} {eqs : List Equation} {extra : List FunDef} {fe : FunctionEquality}
     (hpw : P = programWithR D R eqs extra fe)
     {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
@@ -1700,8 +1701,8 @@ private theorem inst_args_of_argOkR {D : List Data} {R : List Refinement} {Γ : 
       · exact ⟨hnb, hph, huTy⟩
       · exact ih.2 p hp
 
-private theorem argOkR_list_spec {G : Graph} {O : Oracle} {P PW : Program} {D : List Data}
-    {S : List Sig} (hO : O.Sound) (hTW : O.TypingWF PW) (hty : LogosTyping)
+private theorem argOkR_list_spec {G : Graph} {O : Oracle} {P : Program} {D : List Data}
+    {S : List Sig} (hO : O.Sound) (hTW : O.Answered) (hty : LogosTyping)
     (hS : SigOk D S) (hP : ProgTy G O D S P)
     {R : List Refinement} {eqs : List Equation} {extra : List FunDef} {fe : FunctionEquality}
     (hpw : P = programWithR D R eqs extra fe)
@@ -1765,8 +1766,8 @@ private theorem hasV_boolean_iff {D : List Data} {v : Value} (h : HasV D v .Bool
   | ADTV _ _ _ => simp [HasV] at h
   | _ => cases h
 
-private theorem bodyInstNRB_asmC_sound {G : Graph} [G.Reads] {O : Oracle} {P PW : Program} {D : List Data}
-    {S : List Sig} (hO : O.Sound) (hTW : O.TypingWF PW) (hty : LogosTyping)
+private theorem bodyInstNRB_asmC_sound {G : Graph} [G.Reads] {O : Oracle} {P : Program} {D : List Data}
+    {S : List Sig} (hO : O.Sound) (hTW : O.Answered) (hty : LogosTyping)
     (hS : SigOk D S) (hP : ProgTy G O D S P)
     {R : List Refinement} {eqs : List Equation} {extra : List FunDef} {fe : FunctionEquality}
     (hpw : P = programWithR D R eqs extra fe)
@@ -1907,8 +1908,8 @@ private theorem bodyInstNRB_asmC_sound {G : Graph} [G.Reads] {O : Oracle} {P PW 
     simpa [ks, wsQ, hks, hEvalQ] using hSubPush
 
 /-- Soundness of refined N-ary function-body quantifier instantiation `bodyInstNRB`. -/
-theorem bodyInstNRB_sound {G : Graph} [G.Reads] {O : Oracle} {P PW : Program} {D : List Data} {S : List Sig}
-    (hO : O.Sound) (hTW : O.TypingWF PW) (hty : LogosTyping)
+theorem bodyInstNRB_sound {G : Graph} [G.Reads] {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
+    (hO : O.Sound) (hTW : O.Answered) (hty : LogosTyping)
     (hS : SigOk D S) (hP : ProgTy G O D S P)
     {R : List Refinement} {eqsP : List Equation} {extra : List FunDef} {fe : FunctionEquality}
     (hpw : P = programWithR D R eqsP extra fe)
@@ -2008,8 +2009,8 @@ theorem bodyInstNRB_sound {G : Graph} [G.Reads] {O : Oracle} {P PW : Program} {D
   | _ => simp at hasm
 
 /-- Soundness of `letInstNRB`. -/
-theorem letInstNRB_sound {G : Graph} [G.Reads] {O : Oracle} {P PW : Program} {D : List Data} {S : List Sig}
-    (hO : O.Sound) (hTW : O.TypingWF PW) (hty : LogosTyping)
+theorem letInstNRB_sound {G : Graph} [G.Reads] {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
+    (hO : O.Sound) (hTW : O.Answered) (hty : LogosTyping)
     (hS : SigOk D S) (hP : ProgTy G O D S P)
     {R : List Refinement} {eqsP : List Equation} {extra : List FunDef} {fe : FunctionEquality}
     (hpw : P = programWithR D R eqsP extra fe)
@@ -2039,8 +2040,8 @@ theorem letInstNRB_sound {G : Graph} [G.Reads] {O : Oracle} {P PW : Program} {D 
     hB hn hq hsq hC.bound hφShape hargsOk hψEq (by rw [hps]) (hps ▸ hF)
 
 /-- Soundness of `Paths.bodyInstNR` for refined programs. -/
-theorem bodyInstNR_sound {G : Graph} [G.Reads] {O : Oracle} {P PW : Program} {D : List Data}
-    {S : List Sig} (hO : O.Sound) (hTW : O.TypingWF PW) (hty : LogosTyping)
+theorem bodyInstNR_sound {G : Graph} [G.Reads] {O : Oracle} {P : Program} {D : List Data}
+    {S : List Sig} (hO : O.Sound) (hTW : O.Answered) (hty : LogosTyping)
     (hS : SigOk D S) (hP : ProgTy G O D S P)
     {R : List Refinement} {eqsP : List Equation} {extra : List FunDef} {fe : FunctionEquality}
     (hpw : P = programWithR D R eqsP extra fe)
@@ -2118,8 +2119,8 @@ def bodyInstNI (r : TermSteps) (Rf : List Refinement) (typed : Bool) (t : Term) 
 variable [FunTyping] [FunCodes]
 
 /-- Raw soundness of `bodyInstNIRaw` at `pathsI r` and `callsI r`. -/
-theorem holds_bodyInstNIRaw {G : Graph} [G.Reads] {O : Oracle} {P PW : Program} {D : List Data}
-    {S : List Sig} (hO : O.Sound) (hTW : O.TypingWF PW) (hty : LogosTyping)
+theorem holds_bodyInstNIRaw {G : Graph} [G.Reads] {O : Oracle} {P : Program} {D : List Data}
+    {S : List Sig} (hO : O.Sound) (hTW : O.Answered) (hty : LogosTyping)
     (hS : SigOk D S) (hP : ProgTy G O D S P)
     {Rf : List Refinement} {eqs : List Equation} {extra : List FunDef} {fe : FunctionEquality}
     (hpw : P = programWithR D Rf eqs extra fe)
@@ -2148,8 +2149,8 @@ theorem holds_bodyInstNIRaw {G : Graph} [G.Reads] {O : Oracle} {P PW : Program} 
     exact bodyInstNR_sound hO hTW hty hS hP hpw hEnv hbound hAdt hC hEB hJ h
 
 /-- Any fact accepted by `bodyInstNI` holds in the intended models of `r` satisfying `extend r.base r.fresh`. -/
-theorem holds_bodyInstNI {G : Graph} [G.Reads] {O : Oracle} {P PW : Program} {D : List Data}
-    {S : List Sig} (hO : O.Sound) (hTW : O.TypingWF PW) (hty : LogosTyping)
+theorem holds_bodyInstNI {G : Graph} [G.Reads] {O : Oracle} {P : Program} {D : List Data}
+    {S : List Sig} (hO : O.Sound) (hTW : O.Answered) (hty : LogosTyping)
     (hS : SigOk D S) (hP : ProgTy G O D S P)
     {Rf : List Refinement} {eqs : List Equation} {extra : List FunDef} {fe : FunctionEquality}
     (hpw : P = programWithR D Rf eqs extra fe)

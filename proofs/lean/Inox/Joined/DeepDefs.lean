@@ -5,6 +5,7 @@ public import Inox.Joined.ContractDefs
 public import Inox.Joined.ExtTypes
 public import Inox.Joined.TypedTy
 public import Inox.Joined.TypeOfBridge
+public import Inox.Joined.RankTy
 import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
@@ -16,6 +17,7 @@ import all Logos.Parser.Datatypes
 import all Logos.Sexp
 
 @[expose] public section
+
 
 /-!
 # Checks of the types of arguments that hold function values
@@ -46,7 +48,7 @@ def noDflts (cs : List Constructor) (ss : List ADTSort) (qf : Ty → Bool) : Lis
 end
 
 section
-variable (cs : List Constructor) (ss : List ADTSort) (GT : List (Id × List Ty × List Ty × Ty))
+variable (cs : List Constructor) (ss : List ADTSort) (GT : List (Callee × List Ty × List Ty × Ty))
   (total opn : Bool)
 
 mutual

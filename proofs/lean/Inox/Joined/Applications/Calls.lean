@@ -238,7 +238,8 @@ theorem clo_of_has (hS : L.CloSorts R S) {k : LK} {v : Value}
     obtain ⟨ws, hws, hofs, htc⟩ := ih.2.1 _ _ _ rfl hri (hcs _ _ hmem)
     cases hws
     refine ⟨.adt hl hls hlen hofs herase, .adt (Fs := (param_types fs).map
-      (esubst fun x => (tparams.zip (L.instTargs R i)).lookup x)) ?_ htc rfl⟩
+      (esubst fun x => (tparams.zip (L.instTargs R i)).lookup x)) ?_ htc (fun h => by
+      simp [sortEq, pSs, InputRead.program, hls] at h) rfl⟩
     show ctorTys R.ctors R.sorts (L.srt i) _ c = _
     simp [ctorTys, hl, hls, hlen]
   | _ => exact ⟨by simp, by simp, by simp, by simp⟩
@@ -307,7 +308,7 @@ theorem clo_per (on : ByResults.on) (hS : L.CloSorts R S) {k : LK} {v : Value}
     obtain ⟨ws, hws, hpl⟩ := ih.2 _ _ _ rfl hri (hcs _ _ hmem)
       (perTys_iff.2 fun F hF' => (perTy_rk_adt hp hf hF F hF').1)
     cases hws
-    exact perT_adt_intro hp hF ht ht hpl
+    exact perT_adt_intro hp hF ht hpl
   | _ => exact ⟨by simp, by simp⟩
 
 end
@@ -323,7 +324,11 @@ theorem argP_of_has
     OfTy R.ctors R.sorts T x ∧ TCV O R.program (erase T) x := by
   rw [argL_argK ha] at h
   have h0 := argL_ofTy (dsIn_link L R) (richIn_link L R fun _ h => h) hS ha h
-  exact ⟨h0, (argL_tcv (P := R.program) (richIn_link L R fun _ h => h) hS (fun _ h => h) T ha h0).1⟩
+  have hC : HasColls (Dist O R.program) x := hasColls_of_has (fun _ h => h) (foCtors_link hS) h
+    (argL_foK (E := L.foE R) (dsIn_link L R) (fun i h => Bool.or_eq_true_iff.mpr (.inl h))
+      (richIn_link L R (fo := R.fo) fun _ h => h).el (plainSorts_erased hS) ha)
+  exact ⟨h0, (argL_tcva (A' := .admitted O R.program) (P := R.program)
+    (richIn_link L R fun _ h => h) hS (fun _ h => h) T ha h0 hC).1⟩
 
 /-- The values of the kind of a dispatcher of codes are of the type of its function values. -/
 theorem cg_of_has {T : Ty} {g : Id} (hg : fnTyGraph (L.cg R) T = some g) {x : Value}
@@ -375,9 +380,10 @@ theorem argN_of_has
     · exact argP_of_has hS ha h
     simp only [argK, he, Option.getD_none] at h
     cases h with
-    | mset hx hA hn =>
+    | @mset _ _ t xs hx hA hn hc =>
     have hp := fun x hm => argN_of_has hS hcl ha (hx x hm)
     simp only [erase]
+    have hcoll : Asked (Ask.admitted O R.program (.SetType (erase E)) (.SetV t xs)) := ⟨hc⟩
     exact ⟨.set (fun x hm => (hp x hm).1) (hA _ rfl) (nodup_of_distinct hn),
       .set (tcve_iff.2 fun x hm => (hp x hm).2)
         (storedOk_iff.mpr ⟨(hA _ rfl).trans (erase_erase E).symm, hn⟩)⟩
@@ -387,14 +393,16 @@ theorem argN_of_has
     · exact argP_of_has hS ha h
     simp only [argK, he, Option.getD_none] at h
     cases h with
-    | mmap hk hw hd hA hB hn =>
+    | @mmap _ _ _ _ tA tB es d hk hw hd hA hB hn hc =>
     have hn' := hn
     rw [show entryKeys _ = map_keys _ from
-      (entryKeys_eq_map _).trans (map_keys_eq _).symm] at hn'
+      (entryKeys_eq_map _).trans (map_keys_eq _).symm] at hn' hc
     have hpk := fun a b hm => argP_of_has hS ha (hk a b hm)
     have hpw := fun a b hm => argN_of_has hS hcl hb (hw a b hm)
     have hpd := argN_of_has hS hcl hb hd
     simp only [erase]
+    have hcoll : Asked (Ask.admitted O R.program (.MapType (erase A) (erase B)) (.MapV tA tB es d)) :=
+      ⟨hc⟩
     exact ⟨.map (fun a b hm => (hpk a b hm).1) (fun a b hm => (hpw a b hm).1) hpd.1 (hA _ rfl)
         (hB _ rfl) (nodup_of_distinct hn'),
       .map (tcvm_iff.2 fun a b hm => ⟨(hpk a b hm).2, (hpw a b hm).2⟩) hpd.2
@@ -414,9 +422,10 @@ theorem argN_of_has
           (∃ ps b e, v = .ClosureV ps b e) ∧ TCV O R.program (erase T) v := fun hg hc =>
         cg_of_has (Option.filter_eq_some_iff.mp hg).1 (.code hc)
       have ho := kA_ofTy hA (fun _ _ _ hg hc => (hcg hg hc).1) _ x _ (Nat.lt_succ_self _) hk h
-      exact ⟨ho, kA_tcv (P := R.program) hA (fun _ _ _ hg hc => by
+      exact ⟨ho, kA_tcv (P := R.program) hA (kfdom_eqEv hkf)
+        (fun _ _ _ hg hc => by
         have := (hcg hg hc).2
-        rwa [erase_erase] at this) _ x _ (Nat.lt_succ_self _) hk h ho⟩
+        rwa [erase_erase] at this) (fun _ h => h) _ x _ (Nat.lt_succ_self _) hk h ho⟩
     obtain ⟨i, he, hs, hU, hn⟩ := cloArg_spec hcl ha
     cases he
     simp only [erase, hU]
@@ -509,15 +518,18 @@ theorem fnK_has_val {O : Oracle} {R : InputRead} {L : Link} {T : Ty} {k : LK} (h
     {Cd : Vals}
     (hC : ∀ F g ps b e, L.cgFn R (erase F) = some g →
       CVal O R.program (erase F) (.ClosureV ps b e) → Cd g (.ClosureV ps b e))
-    (hCd : HasData R.ctors R.sorts Cd) {x : Value} (hx : OfTy R.ctors R.sorts T x) (ht : CVal O R.program (erase T) x) :
+    (hCd : HasData R.ctors R.sorts Cd)
+    (hcl : ∀ A x, OfTy R.ctors R.sorts A x → TCV O R.program (erase A) x → Cd.CollOf x)
+    {x : Value} (hx : OfTy R.ctors R.sorts T x) (ht : CVal O R.program (erase T) x) :
     Has (L.sig R).kinds Cd k x := by
   obtain ⟨hk, h1, -⟩ := fnK_spec h
   have hA := kindsF_link hk
-  exact kA_hasH (H := fun A v => CVal O R.program (erase A) v) (partsH_val (P := R.program) hA) hA hC hCd _ x _
+  exact kA_hasH (H := fun A v => CVal O R.program (erase A) v) (partsH_val (P := R.program) hA) hA hC hCd
+    (fun A x h hv => hcl A x h hv.1) _ x _
     (Nat.lt_succ_self _) hx ht h1
 
 /-- The function values of a type with a graph that the classes speak of are of `CodeTy`. -/
-theorem codeTy_cgFn {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program) {L : Link}
+theorem codeTy_cgFn {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program) {L : Link}
     {T : Ty} {g : Id} (hk : L.kfIn R = false) (h : L.cgFn R T = some g) {v : Value}
     (hv : CVal O R.program (erase T) v) : CodeTy O R L g v := by
   obtain ⟨T', hT', hp, ht⟩ := cgFn_code hO hTW hk h hv.1
@@ -537,10 +549,11 @@ theorem argP_per
     {T : Ty} (ha : L.argP R T = true) {x : Value}
     (h : Has (L.sig R).kinds (CodeTy O R L) (argK L.τ (L.ds R) (L.cg R) T) x)
     (hp : perTy R.program (erase T) = true) : PerS O R.program (erase T) x x := by
+  have ht := (argP_of_has hS ha h).2
   rw [argL_argK ha] at h
   have h0 := argL_tcv (O := O) (P := R.program) (richIn_link L R fun _ h => h) hS (fun _ h => h) T ha
     (argL_ofTy (dsIn_link L R) (richIn_link L R fun _ h => h) hS ha h)
-  exact perS_foV _ _ _ (Nat.lt_succ_self _) h0.2 hp h0.1
+  exact perS_foV _ _ _ (Nat.lt_succ_self _) h0.2 hp ht
 
 mutual
 /-- A value of the kind of a type of `argN` is one that the classes speak of, where the relation of
@@ -590,9 +603,9 @@ theorem argN_val
     · -- a datatype whose values are lowered along the types of its fields
       have hk : kA L.τ L.kfdom L.nmE (L.cgFn R) (.ADTType s Us) = some (.data (L.nmE s Us)) := by
         simp only [kA, hd, ite_true]
-      exact kA_per (P := R.program) (kindsF_link hkf) (fun F g v hg hc => by
+      exact kA_per (P := R.program) (kindsF_link hkf) (kfdom_eqEv hkf) (fun F g v hg hc => by
         have := cg_per (Option.filter_eq_some_iff.mp hg).1 (.code hc) on
-        rwa [erase_erase] at this) _ x _ (Nat.lt_succ_self _) hk h ho.1 (hp on)
+        rwa [erase_erase] at this) (fun _ h => h) _ x _ (Nat.lt_succ_self _) hk h ho.1 (hp on)
   | .MapType A B, ha, hp, x, h => by
     have ho := argN_of_has hS hcl ha h
     refine ⟨ho.2, fun on => ?_⟩
@@ -874,14 +887,14 @@ theorem appFun_congr_canonD {O : Oracle} {R : InputRead} {K : CMap} {C : Codes}
 arguments, if it has one, and otherwise a function value whose applications get stuck. -/
 noncomputable def interpOf (R : InputRead) (f : Id) : Value :=
   match lookup_interpretation R.interps f [] with
-  | .Ok (.Interpretation _ _ ps b) => interpClosure (R.unintTy f) ps b
+  | .Ok (.Interpretation _ _ ps _ _ b) => interpClosure (R.unintTy f) ps b
   | _ => stuckV R.ctors R.sorts (erase (R.unintTy f))
 
 /-- The closure of the interpretation of the uninterpreted function `f` at the type arguments
 `θ`, if it has one, and a function value without results otherwise. -/
 noncomputable def interpAt (R : InputRead) (f : Id) (θ : List Ty) : Value :=
   match lookup_interpretation R.interps f θ with
-  | .Ok (.Interpretation _ _ ps b) =>
+  | .Ok (.Interpretation _ _ ps _ _ b) =>
     interpClosure (tyAt ((R.unintTparams f).zip θ) (R.unintTy f)) ps b
   | _ => stuckV R.ctors R.sorts (erase (tyAt ((R.unintTparams f).zip θ) (R.unintTy f)))
 
@@ -959,7 +972,7 @@ theorem unintSem_det {O : Oracle} (hO : O.Sound) {Ps : Program} {n m : Int} {u :
   simp only at h1 h2
   rcases hl : lookup_interpretation is u [] with i | _ | _ <;> simp only [hl] at h1 h2 <;>
     try cases h1
-  obtain ⟨_, _, ps, b⟩ := i
+  obtain ⟨_, _, ps, _, _, b⟩ := i
   simp only at h1 h2
   rcases hb : bind_all ps vs with bs | _ | _ <;> simp only [hb] at h1 h2 <;> try cases h1
   have := Inox.Bridge.eval_det hO (by rw [h1]; simp) (by rw [h2]; simp) (n := n - 1) (m := m - 1)
@@ -1166,30 +1179,41 @@ def substIs (σ : List (Id × Expr)) : List Expr → List Expr
   | e :: es => substI σ e :: substIs σ es
 end
 
-/-- What `lamWfB` checks. -/
+/-- `lamWfB`, where the semantics also admits the closures of the lambdas inside of the expression
+(`lamsPure`). -/
+def lamWfC (R : InputRead) (Γ : List (Id × Ty)) (e : Expr) (T : Ty) : Bool :=
+  lamWfB R Γ e T && lamsPure R.ctors R.sorts (instL (lamGt R e)) []
+    (ctxL (Γ.map fun p => .Param p.1 (erase p.2))) e
+
+/-- What `lamWfC` checks. -/
 def LamWf (R : InputRead) (Γ : List (Id × Ty)) (e : Expr) (T : Ty) : Prop :=
   lamClosedIn (Γ.map Prod.fst) [] e = true ∧
     ∃ gt, instances_ok R.program gt gt = true ∧ tcE R.ctors R.sorts (instL gt) []
       (ctxL (Γ.map fun p => .Param p.1 (erase p.2))) e = some (erase T) ∧
-      (ByResults.on → sameB R.program (instL gt) (ctxL (Γ.map fun p => .Param p.1 (erase p.2))) e = true)
+      (ByResults.on → sameB R.program (instL gt) (ctxL (Γ.map fun p => .Param p.1 (erase p.2))) e = true) ∧
+      lamsPure R.ctors R.sorts (instL gt) []
+        (ctxL (Γ.map fun p => .Param p.1 (erase p.2))) (.Lambda [] e) = true ∧
+      lamsPure R.ctors R.sorts (instL gt) [] (ctxL (Γ.map fun p => .Param p.1 (erase p.2))) e = true
 
 /-- Where the classes go by results, an expression of `LamWf` has the same results in environments of
 values of one class. -/
-theorem evalSame_of_lamWf {O : Oracle} (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
-    (hR : ByResults.on → ResultsOk O R.program) {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
-    {gt : List Instance} (hgt : instances_ok R.program gt gt = true)
+theorem evalSame_of_lamWf {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program]
+    (hTW : O.TypingWF R.program) {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
+    {gt : List Inst} (hgt : instances_ok R.program gt gt = true)
     (hT : tcE R.ctors R.sorts (instL gt) [] (ctxL (Γ.map fun p => .Param p.1 (erase p.2))) e =
       some (erase T))
     (hs : ByResults.on → sameB R.program (instL gt) (ctxL (Γ.map fun p => .Param p.1 (erase p.2))) e = true)
+    (hp : lamsPure R.ctors R.sorts (instL gt) [] (ctxL (Γ.map fun p => .Param p.1 (erase p.2))) e = true)
     (on : ByResults.on) :
     EvalSame O R.program (ctxL (Γ.map fun p => .Param p.1 (erase p.2))) e (erase T) :=
-  evalSame_of_check on hO hTW ((hR on).adm _) (gtOk_of_instances_ok hgt) hT (hs on)
+  evalSame_of_check on hO hTW (gtOk_of_instances_ok hgt) hT
+    (KeepsAdmitted.lamsOk hO (gtOk_of_instances_ok hgt) hp) (hs on)
 
-theorem lamWfB_spec {R : InputRead} {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
-    (h : lamWfB R Γ e T = true) : LamWf R Γ e T := by
-  simp only [lamWfB, Bool.and_eq_true] at h
-  obtain ⟨⟨hc, hs⟩, h⟩ := h
-  refine ⟨hc, _, lamGt_ok R e, ?_, fun on => (sameB_defs _ _).trans (by simpa [on] using hs)⟩
+theorem lamWfC_spec {R : InputRead} {Γ : List (Id × Ty)} {e : Expr} {T : Ty}
+    (h : lamWfC R Γ e T = true) : LamWf R Γ e T := by
+  simp only [lamWfC, lamWfB, Bool.and_eq_true] at h
+  obtain ⟨⟨⟨⟨hc, hs⟩, h⟩, hp⟩, hq⟩ := h
+  refine ⟨hc, _, lamGt_ok R e, ?_, fun on => (sameB_defs _ _).trans (by simpa [on] using hs), hp, hq⟩
   split at h
   · next U hU => rw [hU, (ebeq_iff_r (erase_erase T)).mp h]
   · cases h
@@ -1212,7 +1236,7 @@ theorem laVal_none {cd : Ty → Value → Int} {R : InputRead} {r : TermSteps} {
 /-- A lambda that the link names by a constant (`Link.lm`): it captures only the variables
 of `Link.la`, of the types of `Link.laTy`, and has no lets around it, and it is
 applied through a function `h` of `fnT` of as many arguments, whose type is its own
-(`lamWfB`). -/
+(`lamWfC`). -/
 def lamCheck (R : InputRead) (L : Link) : Id × List Param × Expr × Id → Bool
   | (c, ps, b, h) =>
     (L.ld.lookup c).isNone &&
@@ -1220,8 +1244,7 @@ def lamCheck (R : InputRead) (L : Link) : Id × List Param × Expr × Id → Boo
     match L.appTy R h with
     | some (.FunctionType Ts U) =>
       Inox.Lowered.tysEqB (erase_all (param_types ps)) (erase_all Ts) &&
-      R.extOk (.FunctionType Ts U) &&
-      lamWfB R (L.laCtx R c ((L.la.lookup c).getD [])) (.Lambda ps b) (.FunctionType Ts U)
+      lamWfC R (L.laCtx R c ((L.la.lookup c).getD [])) (.Lambda ps b) (.FunctionType Ts U)
     | _ => false
 
 /-- A lambda whose closures' codes the link names by a constant (`Link.lc`): the constant is an
@@ -1244,8 +1267,7 @@ def lcCheck (R : InputRead) (r : TermSteps) (L : Link) : Id × List Param × Exp
     match L.appTy R h with
     | some (.FunctionType Ts U) =>
       Inox.Lowered.tysEqB (erase_all (param_types ps)) (erase_all Ts) &&
-      R.extOk (.FunctionType Ts U) &&
-      lamWfB R (L.laCtx R c as) (.Lambda ps b) (.FunctionType Ts U)
+      lamWfC R (L.laCtx R c as) (.Lambda ps b) (.FunctionType Ts U)
     | _ => false
 
 theorem lcCheck_spec {R : InputRead} {r : TermSteps} {L : Link} {c : Id} {ps : List Param}
@@ -1260,7 +1282,6 @@ theorem lcCheck_spec {R : InputRead} {r : TermSteps} {L : Link} {c : Id} {ps : L
     L.ld.lookup c = none ∧
     L.fnT.lookup h = none ∧ ∃ Ts U, L.appTy R h = some (.FunctionType Ts U) ∧
       Inox.Lowered.tysEqB (erase_all (param_types ps)) (erase_all Ts) = true ∧
-      R.extOk (.FunctionType Ts U) = true ∧
       LamWf R (L.laCtx R c ((L.la.lookup c).getD [])) (.Lambda ps b) (.FunctionType Ts U) := by
   simp only [lcCheck, Bool.and_eq_true, List.all_eq_true, bne_iff_ne, ne_eq,
     Option.isNone_iff_eq_none, decide_eq_true_eq] at hc
@@ -1275,8 +1296,8 @@ theorem lcCheck_spec {R : InputRead} {r : TermSteps} {L : Link} {c : Id} {ps : L
   · split at hty
     · next Ts U hT =>
       simp only [Bool.and_eq_true] at hty
-      obtain ⟨⟨hpe, hexc⟩, hib⟩ := hty
-      exact ⟨Ts, U, hT, hpe, hexc, lamWfB_spec hib⟩
+      obtain ⟨hpe, hib⟩ := hty
+      exact ⟨Ts, U, hT, hpe, lamWfC_spec hib⟩
     · cases hty
 
 /-- A lambda that the certificate lifts to a function `c` of the query (`Link.lf`): every
@@ -1302,9 +1323,8 @@ def lfCheck (R : InputRead) (r : TermSteps) (L : Link) : Id × List Param × Exp
     match L.appTy R h with
     | some (.FunctionType Ts U) =>
       Inox.Lowered.tysEqB (erase_all (param_types ps)) (erase_all Ts) &&
-      R.extOk (.FunctionType Ts U) &&
-      lamWfB R (L.laCtx R c as) (Inox.Lowered.letsE ds (.Lambda ps b)) (.FunctionType Ts U) &&
-      lamWfB R (L.laCtx R c as) (.Lambda ps (Inox.Lowered.letsE ds b)) (.FunctionType Ts U)
+      lamWfC R (L.laCtx R c as) (Inox.Lowered.letsE ds (.Lambda ps b)) (.FunctionType Ts U) &&
+      lamWfC R (L.laCtx R c as) (.Lambda ps (Inox.Lowered.letsE ds b)) (.FunctionType Ts U)
     | _ => false
 
 /-- A variable that the lambda `c` of the link captures: one that `capG` doesn't read as a function
@@ -1357,12 +1377,12 @@ theorem lamTOk_of_lm {R : InputRead} {r : TermSteps} {L : Link} {c : Id} {ps : L
     simp only [Bool.and_eq_true] at hty
     obtain ⟨-, hib⟩ := hty
     exact ⟨hld, fun p hp => laW_of_laOk (hla p hp), hnd, by rw [hld]; rfl, Ts, U, hT,
-      by rw [hld]; exact lamWfB_spec hib, by rw [hld]; exact lamWfB_spec hib⟩
+      by rw [hld]; exact lamWfC_spec hib, by rw [hld]; exact lamWfC_spec hib⟩
   · cases hty
 
 theorem lamTOk_of_lc {R : InputRead} {r : TermSteps} {L : Link} {c : Id} {ps : List Param}
     {b : Expr} {h : Id} (hc : lcCheck R r L (c, ps, b, h) = true) : LamTOk R L c ps b h := by
-  obtain ⟨-, -, -, -, -, -, -, -, -, -, -, -, hwit, hnd, hld, -, Ts, U, hT, -, -, hwf⟩ :=
+  obtain ⟨-, -, -, -, -, -, -, -, -, -, -, -, hwit, hnd, hld, -, Ts, U, hT, -, hwf⟩ :=
     lcCheck_spec hc
   exact ⟨fun p hp => laW_of_laOk (hwit p hp), hnd, by rw [hld]; rfl, Ts, U, hT,
     by rw [hld]; exact hwf, by rw [hld]; exact hwf⟩
@@ -1381,7 +1401,6 @@ theorem lfCheck_spec {R : InputRead} {r : TermSteps} {L : Link} {c : Id} {ps : L
     letsIn ps ((L.ld.lookup c).getD []) = true ∧
     L.fnT.lookup h = none ∧ ∃ Ts U, L.appTy R h = some (.FunctionType Ts U) ∧
       Inox.Lowered.tysEqB (erase_all (param_types ps)) (erase_all Ts) = true ∧
-      R.extOk (.FunctionType Ts U) = true ∧
       LamWf R (L.laCtx R c ((L.la.lookup c).getD []))
         (Inox.Lowered.letsE ((L.ld.lookup c).getD []) (.Lambda ps b)) (.FunctionType Ts U) ∧
       LamWf R (L.laCtx R c ((L.la.lookup c).getD []))
@@ -1400,13 +1419,13 @@ theorem lfCheck_spec {R : InputRead} {r : TermSteps} {L : Link} {c : Id} {ps : L
   · split at hty
     · next Ts U hT =>
       simp only [Bool.and_eq_true] at hty
-      obtain ⟨⟨⟨hpe, hexc⟩, hib⟩, hib'⟩ := hty
-      exact ⟨Ts, U, hT, hpe, hexc, lamWfB_spec hib, lamWfB_spec hib'⟩
+      obtain ⟨⟨hpe, hib⟩, hib'⟩ := hty
+      exact ⟨Ts, U, hT, hpe, lamWfC_spec hib, lamWfC_spec hib'⟩
     · cases hty
 
 theorem lamTOk_of_lf {R : InputRead} {r : TermSteps} {L : Link} {c : Id} {ps : List Param}
     {b : Expr} {h : Id} (hc : lfCheck R r L (c, ps, b, h) = true) : LamTOk R L c ps b h := by
-  obtain ⟨-, -, -, -, -, -, -, -, -, -, hψ, hnd, hds, -, Ts, U, hT, -, -, hwf⟩ :=
+  obtain ⟨-, -, -, -, -, -, -, -, -, -, hψ, hnd, hds, -, Ts, U, hT, -, hwf⟩ :=
     lfCheck_spec hc
   exact ⟨fun p hp => laW_of_laTy (hψ p hp), hnd, hds, Ts, U, hT, hwf⟩
 
@@ -1417,7 +1436,7 @@ def lrCheck (R : InputRead) (L : Link) : Id × List Param × Expr → Bool
     let as := (L.la.lookup c).getD []
     lrNamed L (c, ps, b) && (L.ld.lookup c).isNone &&
     match (L.lm.lookup c <|> (L.lc.lookup c <|> L.lf.lookup c)).bind fun q => L.appTy R q.2.2 with
-    | some (.FunctionType Ts U) => lamWfB R (L.laCtx R c as) (.Lambda ps b) (.FunctionType Ts U)
+    | some (.FunctionType Ts U) => lamWfC R (L.laCtx R c as) (.Lambda ps b) (.FunctionType Ts U)
     | _ => false
 
 theorem lrCheck_spec {R : InputRead} {L : Link} {c h : Id} {ps ps0 : List Param} {b b0 : Expr}
@@ -1430,7 +1449,7 @@ theorem lrCheck_spec {R : InputRead} {L : Link} {c h : Id} {ps ps0 : List Param}
     Option.isNone_iff_eq_none] at hc
   obtain ⟨⟨⟨ha, -⟩, hld⟩, hty⟩ := hc
   split at hty
-  · next Ts U hT => exact ⟨hld, ha, Ts, U, hT, lamWfB_spec hty⟩
+  · next Ts U hT => exact ⟨hld, ha, Ts, U, hT, lamWfC_spec hty⟩
   · cases hty
 
 /-- The lambdas that the link names by constants (`Link.lm`, `Link.lc`), those that the certificate

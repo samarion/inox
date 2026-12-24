@@ -16,11 +16,12 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # Where the applications of a lambda fail
 
 An application of a closure that applies the code of a lambda has no value exactly where the
-lowered body of the lambda has none (`LamCode.FailsAs`), for a body whose lowering has a value only
+lowered body of the lambda has none (`LamCode.FailsOn`), for a body whose lowering has a value only
 where it has one (`reflB`), at arguments that values of the input are lowered to.
 
 Neither premise can go. The lambda `y => let x = 1 / 0 in y` has the lowered body `y`, which always
@@ -71,7 +72,7 @@ theorem answer_iff [ByResults] {O : Oracle} (hO : O.Sound) {R : InputRead} {L : 
     {vs : List Binding} {i : Int} {w : Value}
     {B : Value → Prop} (hj : codesAt (linkCT O cd R L) h (codesT O R.program cd) i = some B)
     (hB : B w) (hcd : CodeTy O R L h w)
-    {x : Bool} {e0 : Expr} {A : List Value → Prop} (hA : A = ArgsIn (CtxH O R.program
+    {x : Bool} {e0 : Expr} {A : List Value → Prop} (hA : A = BodyArgs (CtxH O R.program
       (bodyTys R L Γ (param_ids ps) (xs0.map Prod.fst) ks e0)) ps (.Env [] vs))
     (hb1 : AppsTo O R.program A x w (.ClosureV ps b (.Env [] vs)))
     (hb2 : AppsTo O R.program A false (.ClosureV ps b' (.Env [] vs)) w)
@@ -127,8 +128,9 @@ section
 variable {cd : Ty → Value → Int}
 
 /-- **The applications of a closure that applies the code of a lambda fail exactly where its lowered
-body does.** -/
-theorem failsAs_of_clo [ByResults] {Hs : List Ty → Ty → Id → Prop} [inst : FunTyping] (hinst : inst = mkTyping Hs)
+body does**, at arguments that values of the input are lowered to: all those of the types of the
+parameters are such where `lamArgsB` holds, and otherwise those of which `Q` holds. -/
+theorem failsOn_of_clo [ByResults] {Hs : List Ty → Ty → Id → Prop} [inst : FunTyping] (hinst : inst = mkTyping Hs)
     {O : Oracle} (hO : O.Sound) {R : InputRead} {L : Link}
     (hD : Decides O R.program) {D : List Data} {S : List Sig} {G : Graph} [G.Unfolds] {P : Program}
     (hsim : LinkSim noGraph G O P R.program (L.sig R) (codesT O R.program cd) (CodeTy O R L) (linkCT O cd R L))
@@ -141,15 +143,17 @@ theorem failsAs_of_clo [ByResults] {Hs : List Ty → Ty → Id → Prop} [inst :
         : Ty}
     {e' : Expr} (he' : e' ∈ lamBodies csN xs0 (Inox.Bridge.bodyOf q.eq))
     (hpar : (sigOf q.eq).params = (c, .FunctionType As B') :: xs0) (hAs : xs0.map Prod.snd = As)
-    {cs : List (Id × List Ty)}
-    (hargs : lamArgsB D (L.sig R).ctors (L.sig R).kinds cs ks (xs0.map Prod.snd) = true)
+    {Q : List Value → Prop}
+    (hargs : ∀ ws, List.Forall₂ (HasV D) ws (xs0.map Prod.snd) → Q ws →
+      ∃ us, Has (L.sig R).kinds (CodeTy O R L) (.tuple ks) (.TupleV us) ∧
+        VKs (L.sig R).cmap (codesT O R.program cd) ks us ws (linkCT O cd R L))
     (hr : reflB R (L.sig R) F' 1000
       (lamBodyCtx Γ (param_ids ps) (xs0.map Prod.fst) ks) b' e' = true)
     (hlen : ps.length = xs0.length)
     {vs : List Binding} {j : Int}
     {B : Value → Prop} (hj : codesAt (linkCT O cd R L) h (codesT O R.program cd) j = some B)
     (hB : B (.ClosureV ps b0 (.Env [] vs))) (hcd : CodeTy O R L h (.ClosureV ps b0 (.Env [] vs)))
-    {x : Bool} {e0 : Expr} {A : List Value → Prop} (hA : A = ArgsIn (CtxH O R.program
+    {x : Bool} {e0 : Expr} {A : List Value → Prop} (hA : A = BodyArgs (CtxH O R.program
       (bodyTys R L Γ (param_ids ps) (xs0.map Prod.fst) ks e0)) ps (.Env [] vs))
     (hb1 : AppsTo O R.program A x (.ClosureV ps b0 (.Env [] vs)) (.ClosureV ps b (.Env [] vs)))
     (hb2 : AppsTo O R.program A false (.ClosureV ps b' (.Env [] vs)) (.ClosureV ps b0 (.Env [] vs)))
@@ -160,21 +164,18 @@ theorem failsAs_of_clo [ByResults] {Hs : List Ty → Ty → Id → Prop} [inst :
     (hEt : q.EnvOk D M [] vars)
     (hval : ∃ f, HasV D f (.FunctionType As B') ∧ trV D f = __smtx_model_eval M q.code)
     {ps0 : List Param} (hcode : __smtx_model_eval M q.code = trV D (mkClo h ps0 j)) :
-    q.FailsAs G O P D S M := by
+    LamCode.FailsOn Q G O P D S q M := by
   intro _
   refine ⟨vars, hEt, fun c0 C0 xs s hh => ?_⟩
   have hpe := hh.params.symm.trans hpar
   simp only [List.cons.injEq, Prod.mk.injEq] at hpe
   obtain ⟨⟨rfl, rfl⟩, rfl⟩ := hpe
   obtain ⟨f, hf, hfc⟩ := hval
-  refine ⟨f, hf, hfc, fun ws hws => ?_⟩
+  refine ⟨f, hf, hfc, fun ws hws hQ => ?_⟩
   obtain ⟨bs, hbs⟩ := bind_all_ok' (ids := xs.map Prod.fst) (vs := ws)
     (by simpa using hws.length_eq.symm)
   refine ⟨ws, bs, ⟨hws, rfl, hbs⟩, ?_⟩
-  obtain ⟨us, hH, hV⟩ := lamArgs_back (K := (L.sig R).cmap) (Cd := CodeTy O R L) (C := codesT O R.program cd)
-    (CT := linkCT O cd R L) hargs
-    (fun _ _ _ _ _ _ _ => ⟨rfl, trivial⟩)
-    (List.forall₂_map_right_iff.mpr hws)
+  obtain ⟨us, hH, hV⟩ := hargs ws (List.forall₂_map_right_iff.mpr hws) hQ
   obtain ⟨gg, hgg, hiff⟩ := answer_iff hO hD hsim hAB hF' hl he' hr hlen hj hB hcd
     hA hb1 hb2 hE hcs hH hV hbs
   subst hinst

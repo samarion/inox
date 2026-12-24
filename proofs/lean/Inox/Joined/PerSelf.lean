@@ -60,7 +60,7 @@ theorem perS_map {K V k t : Ty} {es : List MapEntry} {d : Value}
       have hab := hm _ (.head _)
       have hv := tcv_valTy (hes a b hab).1
       exact ⟨⟨hK, hv, hv, rfl⟩, he a b hab, ih fun e h => hm e (.tail _ h)⟩
-  exact perT_map_intro hf hp hd ⟨⟨hk, hk⟩, ht, ht⟩ fun κ =>
+  exact perT_map_intro hf ⟨h, h⟩ hp hd ⟨⟨hk, hk⟩, ht, ht⟩ fun κ =>
     .inl (key _ fun e h => (List.mem_filter.mp h).1)
 
 /-- Values without function values are related with themselves at the types of `perTy`. -/
@@ -93,7 +93,7 @@ theorem perS_foV : ∀ (n : Nat) (x : Value) (T : Ty), sizeOf x < n → FoV x �
       cases hx with
       | prim hx => simp [IsPrim] at hx
       | adt hx =>
-      refine perT_adt_intro hp hF h h (perL_self hvs fun y hy T hT ht =>
+      refine perT_adt_intro hp hF h (perL_self hvs fun y hy T hT ht =>
         perS_foV n y T ?_ (hx y hy) (perTy_rk_adt hp hf hF T hT).1 ht)
       have := List.sizeOf_lt_of_mem hy
       simp only [Value.ADTV.sizeOf_spec] at hn
@@ -119,13 +119,16 @@ variable {τ : List (Id × Id)} {dom : Id → List Ty → Bool} {nm : Id → Lis
 /-- The values of the kind of a type of `perTy` are related with themselves, where the function
 values of the code kinds are. -/
 theorem kA_per (hT : KindsA (pCs P) (pSs P) T τ dom nm cg)
-    (hC : ∀ F g v, cg (erase F) = some g → Cd g v → PerS O P (erase F) v v) :
+    (hq : ∀ s tps, dom s tps = true → sortEq (pSs P) s = true → ∀ c Fs,
+      ctorTys (pCs P) (pSs P) s (erase_all tps) c = some Fs → EqEv P s (erase_all tps) Fs)
+    (hC : ∀ F g v, cg (erase F) = some g → Cd g v → PerS O P (erase F) v v)
+    (hcl : ∀ xs, Cd.coll xs → Dist O P xs) :
     ∀ (n : Nat) (x : Value) (A : Ty), sizeOf x < n → ∀ {k : LK}, kA τ dom nm cg A = some k →
       Lowered.Has T Cd k x → OfTy (pCs P) (pSs P) A x → perTy P (erase A) = true →
         PerS O P (erase A) x x
   | 0, _, _, h, _, _, _, _, _ => absurd h (Nat.not_lt_zero _)
   | n + 1, x, A, hsz, k, hk, hx, ho, hp => by
-    have ht := kA_tcv (O := O) hT (fun F g v h1 h2 => perT_tcv _ _ _ (hC F g v h1 h2)) _ x A
+    have ht := kA_tcv (O := O) hT hq (fun F g v h1 h2 => perT_tcv _ _ _ (hC F g v h1 h2)) hcl _ x A
       (Nat.lt_succ_self _) hk hx ho
     have hl : ∀ (ks : List LK) (ys : List Value) (Ts : List Ty), (∀ y ∈ ys, sizeOf y < n) →
         List.Forall₂ (Lowered.Has T Cd) ks ys → List.Forall₂ (OfTy (pCs P) (pSs P)) Ts ys →
@@ -143,7 +146,7 @@ theorem kA_per (hT : KindsA (pCs P) (pSs P) T τ dom nm cg)
         | cons h hr =>
         simp only [erase_all, perTys, Bool.and_eq_true] at hp
         simp only [erase_all, PerL]
-        exact ⟨kA_per hT hC n y A (hs _ (.head _)) hk1 h ho hp.1,
+        exact ⟨kA_per hT hq hC hcl n y A (hs _ (.head _)) hk1 h ho hp.1,
           ih _ (fun z hz => hs z (.tail _ hz)) hr hks hp.2⟩
     rw [← erase_bareTy] at hp ht ⊢
     replace ho := ofTy_bareTy.mpr ho
@@ -180,8 +183,8 @@ theorem kA_per (hT : KindsA (pCs P) (pSs P) T τ dom nm cg)
       simp only [Value.MapV.sizeOf_spec] at hsz
       simp only [erase] at hp hf ht ⊢
       have hV := (perTy_rk_map hp hf).2.1
-      refine perS_map hp ht (kA_per hT hC n d B (by omega) hk2 hxd hd hV) fun a b hm =>
-        kA_per hT hC n b B ?_ hk2 (hx2 a b hm) (h2 a b hm) hV
+      refine perS_map hp ht (kA_per hT hq hC hcl n d B (by omega) hk2 hxd hd hV) fun a b hm =>
+        kA_per hT hq hC hcl n b B ?_ hk2 (hx2 a b hm) (h2 a b hm) hV
       have := List.sizeOf_lt_of_mem hm
       simp only [MapEntry.MapEntry.sizeOf_spec] at this
       omega
@@ -202,7 +205,7 @@ theorem kA_per (hT : KindsA (pCs P) (pSs P) T τ dom nm cg)
         simp [ctorTys, hc, hs, hlen, erase_all_len]
       subst he
       simp only [erase] at hp hf ht ⊢
-      refine perT_adt_intro hp hF' ht ht ?_
+      refine perT_adt_intro hp hF' ht ?_
       rw [← hF]
       refine hl _ _ _ (fun y hy => ?_) hvs' (by simpa only [fieldsAt, hc, hs] using forall_ofTys hvs) hks
         (perTys_iff.2 fun F hm => (perTy_rk_adt hp hf hF' F (hF ▸ hm)).1)

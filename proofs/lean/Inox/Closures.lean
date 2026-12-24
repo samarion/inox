@@ -1,3 +1,4 @@
+/- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
 public import Inox.BoolEqvs
@@ -5854,6 +5855,262 @@ def propLogicCheck (cs : List Constructor) (Fs : List Fact) (t t' : Expr) : Bool
     | some _ => true
     | none => false
 
+/-! `propLogicCheck` tries `7 ^ k` assignments of `k` atoms, each of which reads the propositions and
+compares the atoms again. `propLogicSearch` reads them once (`Formula`), and gives the atoms their
+results one by one: it stops where those given so far settle the propositions. -/
+
+/-- A proposition as `teval` reads it, over the places of its atoms: a result, the result of the
+atom at a place, as an operand of Boolean shape or of a proposition (`prop`), a negation, or one of
+two formulas, as a first one holds or fails, and the result of that one where it does neither. -/
+inductive Formula where
+  | lit (r : Option Res4)
+  | atom (i : Option Nat) (prop : Bool)
+  | not (a : Formula)
+  | cond (c a b : Formula)
+
+/-- The formula of an expression of Boolean shape, where `ix` gives the places of the atoms
+(`reval`). -/
+def Formula.ofBool (ix : Expr → Option Nat) : Nat → Expr → Formula
+  | 0, _ => .lit none
+  | n + 1, e =>
+    match e with
+    | .BooleanLiteral b => .lit (some (.val b))
+    | .Not a => .not (ofBool ix n a)
+    | .And [] => .lit (some (.val true))
+    | .And (a :: es) => .cond (ofBool ix n a) (ofBool ix n (.And es)) (.lit (some (.val false)))
+    | .Or [] => .lit (some (.val false))
+    | .Or (a :: es) => .cond (ofBool ix n a) (.lit (some (.val true))) (ofBool ix n (.Or es))
+    | .Implies a b => .cond (ofBool ix n a) (ofBool ix n b) (.lit (some (.val true)))
+    | .IfExpr c a b => .cond (ofBool ix n c) (ofBool ix n a) (ofBool ix n b)
+    | .Assume p a => .cond (ofBool ix n p) (ofBool ix n a) (.lit (some .stuck))
+    | .LessThan a b => .not (.atom (ix (.GreaterEquals a b)) false)
+    | .LessEquals a b => .not (.atom (ix (.GreaterThan a b)) false)
+    | e => .atom (ix e) false
+
+/-- The formula of a proposition, where `ix` gives the places of the atoms (`teval`). -/
+def Formula.ofProp (ix : Expr → Option Nat) : Nat → Expr → Formula
+  | 0, _ => .lit none
+  | n + 1, e =>
+    match e with
+    | .PropNot a => .not (ofProp ix n a)
+    | .PropAnd [] => .lit (some (.val true))
+    | .PropAnd (a :: es) => .cond (ofProp ix n a) (ofProp ix n (.PropAnd es)) (.lit (some (.val false)))
+    | .PropOr [] => .lit (some (.val false))
+    | .PropOr (a :: es) => .cond (ofProp ix n a) (.lit (some (.val true))) (ofProp ix n (.PropOr es))
+    | .PropImplies a b => .cond (ofProp ix n a) (ofProp ix n b) (.lit (some (.val true)))
+    | e => if boolShaped 1000 e then ofBool ix 1000 e else .atom (ix e) true
+
+/-- The result of a formula where the first atoms have the results `vs`, or `none` where it depends
+on that of another atom. -/
+def Formula.eval (vs : Array (Res4 × Res4)) : Formula → Option (Option Res4)
+  | .lit r => some r
+  | .atom i prop => (i.bind (vs[·]?)).map fun p => some (if prop then p.2 else p.1)
+  | .not a => (a.eval vs).map (·.map Res4.not)
+  | .cond c a b =>
+    match c.eval vs with
+    | some (some (.val true)) => a.eval vs
+    | some (some (.val false)) => b.eval vs
+    | r => r
+
+/-- The formula `F` has the result `r` where the results `vs` settle it. -/
+def Formula.Gives (vs : Array (Res4 × Res4)) (F : Formula) (r : Option Res4) : Prop :=
+  ∀ r', F.eval vs = some r' → r = r'
+
+theorem Formula.gives_lit {vs : Array (Res4 × Res4)} {r : Option Res4} :
+    (Formula.lit r).Gives vs r := fun r' h => by simpa [Formula.eval] using h
+
+theorem Formula.gives_not {vs : Array (Res4 × Res4)} {F : Formula} {r : Option Res4}
+    (h : F.Gives vs r) : (Formula.not F).Gives vs (r.map Res4.not) := fun r' hr => by
+  simp only [Formula.eval, Option.map_eq_some_iff] at hr
+  obtain ⟨a, ha, rfl⟩ := hr
+  rw [h a ha]
+
+theorem Formula.gives_cond {vs : Array (Res4 × Res4)} {C A B : Formula} {c a b r : Option Res4}
+    (hr : r = match c with
+      | some (.val true) => a
+      | some (.val false) => b
+      | r => r) (hC : C.Gives vs c) (hA : A.Gives vs a) (hB : B.Gives vs b) : (Formula.cond C A B).Gives vs r := fun r' h => by
+  subst hr
+  simp only [Formula.eval] at h
+  split at h
+  · next hc => rw [hC _ hc]; exact hA _ h
+  · next hc => rw [hC _ hc]; exact hB _ h
+  · next h1 h2 =>
+    rw [hC _ h]
+    split
+    · exact absurd h h1
+    · exact absurd h h2
+    · rfl
+
+theorem Formula.gives_ofBool {vs : Array (Res4 × Res4)} {ix : Expr → Option Nat} {ρ : Expr → Res4}
+    (hρ : ∀ a, (Formula.atom (ix a) false).Gives vs (some (ρ a))) :
+    ∀ n e, (Formula.ofBool ix n e).Gives vs (reval ρ n e)
+  | 0, _ => gives_lit
+  | n + 1, e => by
+    have ih := gives_ofBool hρ n
+    unfold Formula.ofBool reval
+    split
+    · exact gives_lit
+    · exact gives_not (ih _)
+    · exact gives_lit
+    · exact gives_cond (by split <;> simp_all; split <;> simp_all) (ih _) (ih _) gives_lit
+    · exact gives_lit
+    · exact gives_cond (by split <;> simp_all; split <;> simp_all) (ih _) gives_lit (ih _)
+    · exact gives_cond (by split <;> simp_all; split <;> simp_all) (ih _) (ih _) gives_lit
+    · exact gives_cond (by split <;> simp_all; split <;> simp_all) (ih _) (ih _) (ih _)
+    · exact gives_cond (by split <;> simp_all; split <;> simp_all) (ih _) (ih _) gives_lit
+    · exact gives_not (hρ _)
+    · exact gives_not (hρ _)
+    · simp_all
+
+theorem Formula.gives_ofProp {vs : Array (Res4 × Res4)} {ix : Expr → Option Nat} {ρb ρt : Expr → Res4}
+    (hb : ∀ a, (Formula.atom (ix a) false).Gives vs (some (ρb a)))
+    (ht : ∀ a, (Formula.atom (ix a) true).Gives vs (some (ρt a))) :
+    ∀ n e, (Formula.ofProp ix n e).Gives vs (teval ρb ρt n e)
+  | 0, _ => gives_lit
+  | n + 1, e => by
+    have ih := gives_ofProp hb ht n
+    unfold Formula.ofProp teval
+    split
+    · exact gives_not (ih _)
+    · exact gives_lit
+    · exact gives_cond (by split <;> simp_all) (ih _) (ih _) gives_lit
+    · exact gives_lit
+    · exact gives_cond (by split <;> simp_all) (ih _) gives_lit (ih _)
+    · exact gives_cond (by split <;> simp_all) (ih _) (ih _) gives_lit
+    · have := gives_ofBool hb 1000
+      split <;> simp_all
+
+/-- The pairs of results that `PairOk` allows. -/
+def pairsP : List (Res4 × Res4) :=
+  [(.val true, .val true), (.val false, .val false), (.oof, .oof), (.stuck, .stuck), (.stuck, .oof),
+    (.stuck, .val true), (.stuck, .val false)]
+
+/-- Whether `ok` accepts the results `vs` followed by those of `k` more atoms, whatever they are:
+nothing more is asked where `sure` says so of the first ones. -/
+def searchP (sure : Array (Res4 × Res4) → Bool) (ok : List (Res4 × Res4) → Bool) :
+    Nat → Array (Res4 × Res4) → Bool
+  | 0, vs => sure vs || ok vs.toList
+  | k + 1, vs => sure vs || pairsP.all fun v => searchP sure ok k (vs.push v)
+
+theorem all_assignsP_cons : ∀ (k : Nat) (f : List (Res4 × Res4) → Bool),
+    (assignsP (k + 1)).all f = pairsP.all fun v => (assignsP k).all fun l => f (v :: l)
+  | k, f => by
+    rw [Bool.eq_iff_iff]
+    simp only [assignsP, pairsP, List.all_flatMap, List.all_eq_true, List.all_cons, List.all_nil,
+      Bool.and_true, Bool.and_eq_true]
+    constructor
+    · intro h; refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;> intro l hl <;> have := h l hl <;> simp_all
+    · intro h l hl; simp_all
+
+theorem searchP_eq {sure : Array (Res4 × Res4) → Bool} {ok : List (Res4 × Res4) → Bool}
+    (h : ∀ vs, sure vs = true → ∀ us, ok (vs.toList ++ us) = true) :
+    ∀ k vs, searchP sure ok k vs = (assignsP k).all fun us => ok (vs.toList ++ us)
+  | 0, vs => by
+    simp only [searchP, assignsP, List.all_cons, List.all_nil, Bool.and_true, List.append_nil]
+    cases hs : sure vs with
+    | false => rfl
+    | true => simpa using (h vs hs []).symm
+  | k + 1, vs => by
+    simp only [searchP, searchP_eq h k, all_assignsP_cons, Array.toList_push, List.append_assoc,
+      List.singleton_append]
+    cases hs : sure vs with
+    | false => rfl
+    | true => simp [h vs hs]
+
+/-- What `propLogicCheck` asks of the results `vals` of the atoms `A`, of which `B` says which have
+Boolean values. -/
+def logicOk (A : List Expr) (B : List Bool) (t t' : Expr) (vals : List (Res4 × Res4)) : Bool :=
+  let ρ := fun a => lookupP (A.zip vals) (anorm a)
+  (B.zip vals).any (fun (b, p) => b && decide (p.1 ≠ p.2)) ||
+  match teval (fun a => (ρ a).1) (fun a => (ρ a).2) 1000 t with
+  | some (.val b) =>
+    decide (teval (fun a => (ρ a).1) (fun a => (ρ a).2) 1000 t' = some (.val b))
+  | some _ => true
+  | none => false
+
+/-- The results `vs` of the first atoms settle that `logicOk` holds, where `F` and `F'` are the
+formulas of the propositions. -/
+def logicSure (B : List Bool) (F F' : Formula) (vs : Array (Res4 × Res4)) : Bool :=
+  (B.zip vs.toList).any (fun (b, p) => b && decide (p.1 ≠ p.2)) ||
+  match F.eval vs with
+  | some (some (.val b)) => decide (F'.eval vs = some (some (.val b)))
+  | some (some _) => true
+  | _ => false
+
+/-- `propLogicCheck`, where the propositions are read once, and the results of the atoms given one
+by one. -/
+def propLogicSearch (cs : List Constructor) (Fs : List Fact) (t t' : Expr) : Bool :=
+  let all := (tatoms 1000 t ++ tatoms 1000 t').map anorm
+  let A := dedup all
+  let B := A.map (Inox.Steps.Exact.boolVal cs Fs 1000)
+  let ix := fun a => let a' := anorm a; A.findIdx? fun b => Inox.Lowered.exprEq 1000 b a'
+  decide (A.length ≤ 6) &&
+  all.all (fun a => A.any fun b => Inox.Lowered.exprEq 1000 b a) &&
+  searchP (logicSure B (.ofProp ix 1000 t) (.ofProp ix 1000 t')) (logicOk A B t t') A.length #[]
+
+theorem lookupP_findIdx {a : Expr} {us : List (Res4 × Res4)} :
+    ∀ {A : List Expr} {vs : List (Res4 × Res4)} {i : Nat} {p : Res4 × Res4},
+      (A.findIdx? fun b => Inox.Lowered.exprEq 1000 b a) = some i → vs[i]? = some p →
+      lookupP (A.zip (vs ++ us)) a = p
+  | [], _, _, _, h, _ => by simp at h
+  | _ :: _, [], _, _, _, hp => by simp at hp
+  | b :: A, v :: vs, i, p, h, hp => by
+    rw [List.findIdx?_cons] at h
+    cases hb : Inox.Lowered.exprEq 1000 b a with
+    | true =>
+      simp only [hb, ite_true, Option.some.injEq] at h
+      subst h
+      simp only [List.getElem?_cons_zero, Option.some.injEq] at hp
+      simp [lookupP, hb, hp]
+    | false =>
+      simp only [hb, Bool.false_eq_true, ite_false, Option.map_eq_some_iff] at h
+      obtain ⟨j, hj, rfl⟩ := h
+      rw [List.getElem?_cons_succ] at hp
+      have ih := lookupP_findIdx (us := us) hj hp
+      simp only [lookupP, List.cons_append, List.zip_cons_cons, List.find?_cons, hb] at ih ⊢
+      exact ih
+
+theorem logicSure_ok {A : List Expr} {B : List Bool} {t t' : Expr} {vs : Array (Res4 × Res4)}
+    (h : logicSure B
+      (.ofProp (fun a => A.findIdx? fun b => Inox.Lowered.exprEq 1000 b (anorm a)) 1000 t)
+      (.ofProp (fun a => A.findIdx? fun b => Inox.Lowered.exprEq 1000 b (anorm a)) 1000 t') vs = true)
+    (us : List (Res4 × Res4)) : logicOk A B t t' (vs.toList ++ us) = true := by
+  have hat : ∀ (a : Expr) (q : Bool), (Formula.atom
+      (A.findIdx? fun b => Inox.Lowered.exprEq 1000 b (anorm a)) q).Gives vs
+      (some (if q then (lookupP (A.zip (vs.toList ++ us)) (anorm a)).2
+        else (lookupP (A.zip (vs.toList ++ us)) (anorm a)).1)) := fun a q r hr => by
+    simp only [Formula.eval, Option.map_eq_some_iff, Option.bind_eq_some_iff] at hr
+    obtain ⟨p, ⟨i, hi, hp⟩, rfl⟩ := hr
+    rw [lookupP_findIdx hi (by simpa using hp)]
+  have hg := fun e => Formula.gives_ofProp (fun a => hat a false) (fun a => hat a true) 1000 e
+  simp only [Bool.false_eq_true, ite_false, ite_true] at hg
+  unfold logicSure at h
+  unfold logicOk
+  rw [Bool.or_eq_true] at h ⊢
+  rcases h with h | h
+  · refine .inl ?_
+    obtain ⟨x, hx, hb⟩ := List.any_eq_true.mp h
+    refine List.any_eq_true.mpr ⟨x, ?_, hb⟩
+    obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp hx
+    refine List.mem_iff_getElem?.mpr ⟨i, ?_⟩
+    rw [List.getElem?_zip_eq_some] at hi ⊢
+    exact ⟨hi.1, List.getElem?_append_left (List.getElem?_eq_some_iff.mp hi.2).1 ▸ hi.2⟩
+  · refine .inr ?_
+    split at h
+    · next b hb =>
+      simp only [hg t _ hb, hg t' _ (of_decide_eq_true h), decide_true]
+    · next r hn hr =>
+      simp only [hg t _ hr]
+    · cases h
+
+@[csimp] theorem propLogicCheck_eq_search : @propLogicCheck = @propLogicSearch := by
+  funext cs Fs t t'
+  unfold propLogicCheck propLogicSearch
+  simp only
+  rw [searchP_eq fun vs h us => logicSure_ok h us]
+  rfl
+
 section
 variable {O : Oracle} {P : Program} {S : Bool}
 
@@ -6796,7 +7053,7 @@ theorem noExt_of_funEq {P : Program} (h : funEq P = false) : Inox.Rules.NoExt P 
 
 theorem ruleV0_sound {fns : List FunDef}
     {cs : List Constructor} {ss : List ADTSort} {is : List Interpretation}
-    {eqm : FunctionEquality} (hO : O.Sound) (hR : O.Respects) (hTW : O.TypingWF P)
+    {eqm : FunctionEquality} (hO : O.Sound) (hR : O.Respects) (hTW : O.Answered)
     (hP : P = .Program fns cs ss is eqm ft) {fe : Bool} (hfe : fe = false → funEq P = false)
     (s : Step) :
     ∀ sp Fs B G t t', ruleV0 cs ss fns fe s sp Fs B G t = some t' →
@@ -6862,7 +7119,7 @@ theorem ruleV0_sound {fns : List FunDef}
 
 theorem ruleV_sound {fns : List FunDef}
     {cs : List Constructor} {ss : List ADTSort} {is : List Interpretation}
-    {eqm : FunctionEquality} (hO : O.Sound) (hR : O.Respects) (hTW : O.TypingWF P)
+    {eqm : FunctionEquality} (hO : O.Sound) (hR : O.Respects) (hTW : O.Answered)
     (hP : P = .Program fns cs ss is eqm ft) {fe : Bool} (hfe : fe = false → funEq P = false)
     (s : Step) :
     ∀ sp Fs B G t t', ruleV cs ss fns fe s sp Fs B G t = some t' →
@@ -6881,7 +7138,7 @@ theorem ruleV_sound {fns : List FunDef}
 
 /-- `bodyFacts_hold` of a program of the constructors `cs` and the sorts `ss`. -/
 theorem bodyFacts_program {fns : List FunDef} {cs : List Constructor} {ss : List ADTSort}
-    {is : List Interpretation} {eqm : FunctionEquality} (hO : O.Sound) (hTW : O.TypingWF P)
+    {is : List Interpretation} {eqm : FunctionEquality} (hO : O.Sound) (hTW : O.Answered)
     (hP : P = .Program fns cs ss is eqm ft) (Fs : List Fact) (ps : List Param) :
     BodyFacts O P Fs (bodyFacts cs ss Fs ps) ps := by
   subst hP; exact bodyFacts_hold hO hTW Fs ps
@@ -6890,7 +7147,7 @@ theorem bodyFacts_program {fns : List FunDef} {cs : List Constructor} {ss : List
 closures. -/
 theorem stepV_refines {fns : List FunDef}
     {cs : List Constructor} {ss : List ADTSort} {is : List Interpretation}
-    {eqm : FunctionEquality} (hO : O.Sound) (hR : O.Respects) (hTW : O.TypingWF P)
+    {eqm : FunctionEquality} (hO : O.Sound) (hR : O.Respects) (hTW : O.Answered)
     (hP : P = .Program fns cs ss is eqm ft) {fe : Bool}
     (hfe : fe = false → funEq P = false) (s : Step) (Fs : List Fact) (p : List Nat) (e e1 : Expr)
     (h : stepV cs ss fns fe s Fs p e = some e1) :
@@ -6929,7 +7186,7 @@ theorem stepV_refines {fns : List FunDef}
 stuckness. -/
 theorem stepQ_sound {fns : List FunDef}
     {cs : List Constructor} {ss : List ADTSort} {is : List Interpretation}
-    {eqm : FunctionEquality} (hO : O.Sound) (hR : O.Respects) (hTW : O.TypingWF P) (hP : P = .Program fns cs ss is eqm ft) {fe : Bool}
+    {eqm : FunctionEquality} (hO : O.Sound) (hR : O.Respects) (hTW : O.Answered) (hP : P = .Program fns cs ss is eqm ft) {fe : Bool}
     (hfe : fe = false → funEq P = false) (s : Step) (Fs : List Fact) (B : List Id) (p : List Nat) (e e1 : Expr)
     (h : stepQ cs ss fns fe s Fs B p e = some e1) :
     RefinesG (O := O) (P := P) (S := true) Fs [] e e1 ∧ StuckG (O := O) (P := P) Fs B [] e e1 := by
@@ -6942,7 +7199,7 @@ end
 /-- A step that holds refines the expression that it starts from as a proposition. -/
 theorem stepX_refines {O : Oracle} {P : Program} {fns : List FunDef}
     {cs : List Constructor} {ss : List ADTSort} {is : List Interpretation}
-    {eqm : FunctionEquality} (hO : O.Sound) (hR : O.Respects) (hTW : O.TypingWF P) (hP : P = .Program fns cs ss is eqm ft) {fe : Bool}
+    {eqm : FunctionEquality} (hO : O.Sound) (hR : O.Respects) (hTW : O.Answered) (hP : P = .Program fns cs ss is eqm ft) {fe : Bool}
     (hfe : fe = false → funEq P = false) (Fs : List Fact) (s0 : Step) (e e1 : Expr)
     (h : stepX cs ss fns fe Fs e s0 = some e1) : RefinesT O P Fs e e1 := by
   simp only [stepX] at h
@@ -6965,7 +7222,7 @@ theorem stepX_refines {O : Oracle} {P : Program} {fns : List FunDef}
 /-- The steps that hold refine the expression that they start from as a proposition. -/
 theorem stepsApplyX_refines {O : Oracle} {P : Program} {fns : List FunDef}
     {cs : List Constructor} {ss : List ADTSort} {is : List Interpretation}
-    {eqm : FunctionEquality} (hO : O.Sound) (hR : O.Respects) (hTW : O.TypingWF P) (hP : P = .Program fns cs ss is eqm ft) {fe : Bool}
+    {eqm : FunctionEquality} (hO : O.Sound) (hR : O.Respects) (hTW : O.Answered) (hP : P = .Program fns cs ss is eqm ft) {fe : Bool}
     (hfe : fe = false → funEq P = false) (Fs : List Fact) :
     ∀ (steps : List Step) (e e' : Expr), stepsApplyX cs ss fns fe Fs steps e = some e' →
       RefinesT O P Fs e e'

@@ -167,8 +167,8 @@ theorem bag_remove_r (hN : RespR R O P P') {v v' : Value} (hv : RV R v v') :
     rw [hN.value_eq _ _ _ _ _ _ hx hv hs]
     simp only
     by_cases hb : b = true
-    · simp only [hb, ↓reduceDIte, Result.Ok.injEq] at h ⊢
-      subst h; exact ⟨_, rfl, hxs⟩
+    · simp only [hb, ↓reduceDIte] at h ⊢
+      exact bag_remove_r hN hv hxs h
     · simp only [hb, Bool.false_eq_true, ↓reduceDIte] at h ⊢
       rcases hr : bag_remove O P fuel xs v with ws | _ | _ <;> simp only [hr, reduceCtorEq] at h
       simp only [Result.Ok.injEq] at h
@@ -235,8 +235,8 @@ theorem map_remove_r (hN : RespR R O P P') {k k' : Value} (hk : RV R k k') :
     rw [hN.value_eq _ _ _ _ _ _ hx hk hs]
     simp only
     by_cases hb : b = true
-    · simp only [hb, ↓reduceDIte, Result.Ok.injEq] at h ⊢
-      subst h; exact ⟨_, rfl, hxs⟩
+    · simp only [hb, ↓reduceDIte] at h ⊢
+      exact map_remove_r hN hk hxs h
     · simp only [hb, Bool.false_eq_true, ↓reduceDIte] at h ⊢
       rcases hr : map_remove O P fuel xs k with ws | _ | _ <;> simp only [hr, reduceCtorEq] at h
       simp only [Result.Ok.injEq] at h

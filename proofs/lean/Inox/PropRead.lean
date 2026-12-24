@@ -1,10 +1,11 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
-public import Inox.Input
+public import Inox.Reading
 import all Inox.Semantics
 
 @[expose] public section
+
 
 /-!
 # Propositions of the input

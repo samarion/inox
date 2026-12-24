@@ -205,7 +205,8 @@ theorem flat_up (hO : O.Sound) (hTW : O.TypingWF R.program) (hty : quotTypesChec
   obtain ⟨v, a1, a2, a3, a4⟩ := (up_ex (O := O) (Ps := R.program) (K := (L.sig R).cmap)
     (Cd := quotVals (cmpSorts R.program) O R L es F) (C := linkCodes (cmpSorts R.program) O R.program (linkCd O R.program))
     (CT := linkCT O (linkCd O R.program) R L) (D := dataOf r) (E := (typedInsts R L es).contains) (W := W.contains)
-    (T := L.instTargs R) (σ := L.srt) (nm := quotData (dataOf r) L) H.typedTys
+    (T := L.instTargs R) (σ := L.srt) (nm := quotData (dataOf r) L)
+    (fun _ => trivial) H.typedTys
     (fun _ _ _ _ _ h hs hc => ⟨(H.typedKinds.eqOk _ _ _ _ h hs).1,
       (H.hyps.data _ _ _ _ _ h (typedInsts_sub hs) hc).2⟩) H.hyps.kindsFn H.hyps.inj
     H.hyps.kinds.sort hUp (fun s hs => (hW s (hW' hs)).1) (fun c θ s ks h hs => (hq c θ s ks h hs).2.1)
@@ -652,7 +653,7 @@ theorem ownClass_some (hO : O.Sound) (hTW : O.TypingWF R.program) (hTQ : O.Typin
   simp only [setElTy, Bool.and_eq_true] at hA
   obtain ⟨⟨⟨⟨p1, p2⟩, p3⟩, p4⟩, p5⟩ := hA
   obtain ⟨hfo, hin⟩ := foInB_spec p2
-  obtain ⟨v, hv⟩ := inhabited_typed hO hTQ (fun h => by cases h) _ _ p5
+  obtain ⟨v, hv⟩ := inhabited_typed hO hTQ.toAnswered hTQ.admitsConsts (pt := false) (fun h => by cases h) _ _ p5
   have hv := hTQ.detC _ _ (hv.2 [])
   have hV : HasV (dataOf r) v A := QBindTy.hasV_C hO hTQ hD hPD (qTyB_spec p3) hF hv
   by_cases hq : ∃ q ∈ quotClasses R r L Q es, q.full = true ∧ A = .ADTType q.d []

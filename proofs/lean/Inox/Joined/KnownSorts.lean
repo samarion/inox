@@ -2,6 +2,7 @@
 module
 
 public import Inox.Joined.KnownTy
+public import Inox.Joined.RankTy
 public import Inox.Joined.PerSorts
 import all Inox.Semantics
 import all Cpc.Logos

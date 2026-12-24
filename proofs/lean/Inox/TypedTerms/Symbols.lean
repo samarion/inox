@@ -18,6 +18,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # What a typing symbol says of its term where it holds
 

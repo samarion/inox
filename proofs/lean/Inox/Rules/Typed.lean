@@ -9,6 +9,7 @@ public import Inox.Rules.Coverage.Subst
 public import Inox.Rules.Coverage.Units
 public import Inox.Rules.Coverage.Split
 public import Inox.Rules.Coverage.Refute
+public import Inox.Rules.Coverage.QueryFailures
 import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
@@ -21,6 +22,7 @@ import all Logos.Parser.Datatypes
 import all Logos.Sexp
 
 @[expose] public section
+
 
 /-!
 # The rules theorem, generalized to typed queries, refinements, body quantifiers, and nested sets
@@ -134,7 +136,10 @@ def clausesOfIT (r : TermSteps) (Rf : List Refinement) (typed : Bool)
 `typedFn` over `(pathsI r).defs`, `plainSubst`, and the chains of clauses that make a literal true
 under a blocker (`Coverage.hornFact`), also with the definitions of the steps in place
 (`Coverage.hornSubst`), and unit propagation over true and false literals (`Coverage.unitFact`),
-also by cases on the disjunctions of a failure (`Coverage.splitFact`). -/
+also by cases on the disjunctions of a failure (`Coverage.splitFact`), and by the parts of a
+negated disjunction or implication once the definitions whose guards hold under the blocker are in
+place (`Coverage.reachedSubst`), such as the root of the template of a query that negates a
+quantifier, whose instance at the counterexample may fail. -/
 def clausesBaseIT (r : TermSteps) (Rf : List Refinement) (typed : Bool)
     (X : List SmtTerm) (t : Term) : Bool :=
   let C := clausesOfIT r Rf typed X
@@ -143,7 +148,8 @@ def clausesBaseIT (r : TermSteps) (Rf : List Refinement) (typed : Bool)
       (typedFn r.fresh (pathsI r).defs r.baseLits (guardedSubst r.fresh C r.baseLits) t ||
         (plainSubst r.fresh C r.baseLits t ||
           (Coverage.hornFact C (__eo_to_smt t) || (Coverage.hornSubst r.fresh C t ||
-            (Coverage.unitFact C (__eo_to_smt t) || Coverage.splitFact C (__eo_to_smt t)))))))
+            (Coverage.unitFact C (__eo_to_smt t) || (Coverage.splitFact C (__eo_to_smt t) ||
+              Coverage.reachedSubst r.fresh (fun φ => Inox.entailedBy [] C r.baseLits φ) 8 t)))))))
 
 /-- The facts that `clausesBaseIT` covers, and the guarded equations and conjunctions of Booleans
 `(=> g (= a b))` and `(=> g (and a b))` whose parts `(=> g a)` and `(=> g b)` it covers, two levels
@@ -227,7 +233,7 @@ private theorem eval_of_foldedE_intended [G.Reads] {r : TermSteps} (hO : O.Sound
         simp only [List.mem_filter, Std.HashSet.contains_ofList, List.contains_iff_mem] at hd
         exact defBinding_sound hty hsat.1 hb (hsat.2 d (hsub hd.2))
 
-private theorem holds_reachedIT0 [G.Reads] (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
+private theorem holds_reachedIT0 [G.Reads] (hO : O.Sound) (hTW : O.Answered)
     (hty : LogosTyping) (hS : SigOk D S) (hP : ProgTy G O D S P)
     {Rf : List Refinement} {eqs : List Equation} {extra : List FunDef} {fe : FunctionEquality}
     (hpw : P = programWithR D Rf eqs extra fe)
@@ -250,7 +256,7 @@ private theorem holds_reachedIT0 [G.Reads] (hO : O.Sound) {PW : Program} (hTW : 
     exact bodyInst2_sound hO hty hS hP (progPlain_programWithR_nil hpw h.1) hC hEB hJ h.2
 
 /-- A fact that `reachedIT` accepts holds in the intended models of the clauses before it. -/
-theorem holds_reachedIT [G.Reads] (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
+theorem holds_reachedIT [G.Reads] (hO : O.Sound) (hTW : O.Answered) (hty : LogosTyping)
     (hS : SigOk D S) (hP : ProgTy G O D S P)
     {Rf : List Refinement} {eqs : List Equation} {extra : List FunDef} {fe : FunctionEquality}
     (hpw : P = programWithR D Rf eqs extra fe)
@@ -312,7 +318,7 @@ theorem asmClauses_sound [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigO
   · cases hc
 
 /-- A fact that `queryIT` accepts holds in the intended models of the clauses before it. -/
-theorem holds_queryIT_nf [G.Reads] (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
+theorem holds_queryIT_nf [G.Reads] (hO : O.Sound) (hTW : O.Answered) (hty : LogosTyping)
     (hS : SigOk D S) (hP : ProgTy G O D S P)
     {Rf : List Refinement} {eqs : List Equation} {extra : List FunDef} {fe : FunctionEquality}
     (hpw : P = programWithR D Rf eqs extra fe)
@@ -393,7 +399,7 @@ theorem holds_clausesBaseIT (hty : LogosTyping) {Good : SmtModel → Prop} {r : 
   intro M hM hsat
   have hK := kSound_baseLits hty hsat.1 fun u hu => hsat.2 u (hsub hu)
   simp only [clausesBaseIT, Bool.or_eq_true] at ht
-  rcases ht with ht | ht | ht | ht | ht | ht | ht | ht
+  rcases ht with ht | ht | ht | ht | ht | ht | ht | ht | ht
   · exact Inox.entailedBy_sound hty (eqs := []) (by intro e he; simp at he) hsat.1 (hC M hM hsat)
       hK ht
   · exact guardedSubst_sound hty hsub hsat (hC M hM hsat) hK ht
@@ -406,6 +412,9 @@ theorem holds_clausesBaseIT (hty : LogosTyping) {Good : SmtModel → Prop} {r : 
   · exact Coverage.hornSubst_sound hty hsub hsat (hC M hM hsat) ht
   · exact Coverage.unitFact_sound hty hsat.1 (hC M hM hsat) ht
   · exact Coverage.splitFact_sound hty hsat.1 (hC M hM hsat) ht
+  · exact Coverage.reachedSubst_sound hty hsub hsat
+      (fun ψ h => Inox.entailedBy_sound hty (eqs := []) (by intro e he; simp at he) hsat.1
+        (hC M hM hsat) hK h) ht
 
 /-- A fact that `clausesIT` accepts holds in the intended models of the clauses of the steps
 where `clausesOfIT` holds. -/
@@ -439,7 +448,7 @@ def ruleIT [G.Reads] {Γ : List (Id × Ty)} {env : Env} {r : TermSteps} {Rf : Li
   keeps := hK
   covers := coveredITX r Rf typed X
   sound := fun C t ht assums hsub => by
-    obtain ⟨PW, hTW⟩ := C.hTW
+    have hTW := C.hTW
     have hnd := C.nodup
     obtain ⟨_, hO, _, hty, hS, hP, hEnv, _, _, _, _, _, hDr, hSr, hbase, hE, hEB, halls, hcx, hΓr,
       ⟨eqs, extra, fe, hpw⟩, hqs⟩ := C
@@ -531,8 +540,7 @@ def ruleIT [G.Reads] {Γ : List (Id × Ty)} {env : Env} {r : TermSteps} {Rf : Li
 /-- The rules theorem in the intended model, generalized to arbitrary refinements `Rf`,
 typed queries (`typed`, `AdtOkNF`),
 invariant `K`, and extra clauses `X`. -/
-theorem no_agreeing_model_of_rulesITK_nf [G.Reads] (sound : LogosSound) (hO : O.Sound) {PW : Program}
-    (hTW : O.TypingWF PW) (hty : LogosTyping)
+theorem no_agreeing_model_of_rulesITK_nf [G.Reads] (sound : LogosSound) (hO : O.Sound) (hTW : O.Answered) (hty : LogosTyping)
     (hS : SigOk D S) (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env}
     (hEnv : EnvTy D Γ env) {certificate : Logos.Sexp} {checked : Checked} {r : TermSteps}
     (hAccept : accept certificate = .ok checked)
@@ -563,7 +571,7 @@ theorem no_agreeing_model_of_rulesITK_nf [G.Reads] (sound : LogosSound) (hO : O.
       (coveredITX r Rf typed X) (extend r.base r.fresh) r.facts) :
     ∀ M, Agrees G O P D S Γ env M → K M → ¬ Satisfies M r.base :=
   no_agreeing_model_of_rules
-    ⟨sound, hO, ⟨PW, hTW⟩, hty, hS, hP, hEnv, ⟨certificate, checked, hAccept, hassums⟩, hcheck,
+    ⟨sound, hO, hTW, hty, hS, hP, hEnv, ⟨certificate, checked, hAccept, hassums⟩, hcheck,
       htrust, hapart, hin, hDr, hSr, hbase, hE, hEB, halls, hcx, hΓr, ⟨eqs, extra, fe, hpw⟩, hqs⟩
     (ruleIT htys hbound hAdt K hK X hX) hfacts
 

@@ -29,7 +29,7 @@ namespace Inox.Joined
 
 open Inox.Semantics Inox.Bridge
 
-variable {O : Oracle} {P : Program}
+variable {O : Oracle} {P : Program} [KeepsAdmitted O P]
 
 /-- Types built of datatypes of `knSorts` and tuples from types of `B` without refinements. -/
 inductive BuiltB (P : Program) (B : Ty → Prop) : Ty → Prop where
@@ -98,7 +98,7 @@ theorem builtB_fields {B : Ty → Prop} (hK : ∀ T, Kn P T → erasedB T = true
     · rename_i hcond
       simp only [Bool.and_eq_true, beq_iff_eq] at hcond
       obtain ⟨rfl, har⟩ := hcond
-      obtain ⟨s1, tparams1, eq1, hl1, hkf⟩ := knS_ctor hs hc
+      obtain ⟨s1, tparams1, hl1, hkf⟩ := knS_ctor hs hc
       rw [hl] at hl1
       cases hl1
       obtain ⟨Fs', hFs', -, heq⟩ := knS_fields hs he hc hl har
@@ -155,26 +155,6 @@ theorem sameG_of_builtB {G : Ty → Prop} {T : Ty} (hB : BuiltB P (SameG P G) T)
   | base h _ => exact h
   | tuple _ ih => exact .tuple ih
   | adt hs _ hB ih => exact .adt hs (erasedBs_iff.2 fun T hT => builtB_erasedB (hB T hT)) ih
-
-theorem sameStep_mono {O' : Oracle} {E E' : Ty → Prop} (hE : ∀ T, E T → E' T) {T : Ty}
-    (h : SameStep O' P E T) : SameStep O' P E' T := by
-  cases h with
-  | fo h1 => exact .fo h1
-  | tuple h1 => exact .tuple fun T hT => hE T (h1 T hT)
-  | adt heq h1 => exact .adt heq fun c Fs hF T hT => hE T (h1 c Fs hF T hT)
-  | fn hG h1 => exact .fn hG (hE _ h1)
-  | map hK hf hC hu h1 => exact .map hK hf hC hu (hE _ h1)
-
-/-- The keys of a map that is the value of a type-checked closure are of distinct classes. -/
-theorem tcv_map_cls {O' : Oracle} {K V : Ty} (hk : keyTy K = true) {k t : Ty} {xs : List MapEntry}
-    {d : Value} (h : TCV O' P (.MapType K V) (.MapV k t xs d)) (κ : Int) : (clsE κ xs).length ≤ 1 := by
-  cases h with
-  | base h => simp [baseV] at h
-  | map hm _ hok =>
-    obtain ⟨-, hpd⟩ := storedOk_iff.1 hok.1
-    refine knCls_of_prims (fun e he => ?_) hpd κ
-    obtain ⟨a, b⟩ := e
-    exact (keyTy_val hk (tcv_valTy (tcvm_iff.1 hm a b he).1)).2
 
 theorem sameG_of_sameTy {G : Ty → Prop} (hk : ∀ U, knD (pCs P) (pSs P) U = true → G U) :
     ∀ (T : Ty), sameTy (pCs P) (pSs P) T = true → SameG P G T
@@ -243,30 +223,18 @@ section
 variable (hO : O.Sound) (hTW : O.TypingWF P)
 include hO hTW
 
-theorem argsTold_open {qa : Question → Bool} (hqa : O.ConsistentC qa) {Ts : List Ty}
-    (h : ∀ T ∈ Ts, ToldTcv O P T) : ArgsTold (O.withAnswers qa) P Ts := fun xs => by
-  have hq : (O.withAnswers qa).have_types P (.Env [] []) xs Ts =
-      qa (.have_types P (.Env [] []) xs Ts) :=
-    congrFun (Oracle.answer_withAnswers (O := O) qa) (.have_types P (.Env [] []) xs Ts)
-  rw [hq]
-  refine ⟨fun hx => tcvl_oracle (tcvl_of_openTcv hTW (fun T hT => (h T hT).2)
-    (fun _ h => h) (openAns_of hqa hx)), fun hx => ?_⟩
-  exact hqa.2 _ _ (hTW.true_detC (.have_types P (.Env [] []) xs Ts) (by simp [Question.IsExt])
-    ((argsTold_of hO hTW (fun T hT => (h T hT).1) xs).2 (tcvl_oracle hx)))
-
 /-- The types of `SameG` are of `SameTy` with any answers that agree with determination, where
 their parameters are of `ToldTcv`, and so are the types of `knTy`. -/
 theorem sameTy_of_sameG {qa : Question → Bool} (hqa : O.ConsistentC qa)
     (hkn : ∀ U, Kn P U → ∀ v, O.has_type P (.Env [] []) v U = true ↔ TCV O P U v) {T : Ty}
-    (h : SameG P (ToldTcv O P) T) : SameTy (O.withAnswers qa) P T := by
-  refine ⟨fun T => SameG P (ToldTcv O P) T ∨ SameTy (O.withAnswers qa) P T, .inl h, fun T h => ?_⟩
+    (h : SameG P (ToldTcv O P) T) : SameTy (.admitted O P) (O.withAnswers qa) P T := by
+  refine ⟨fun T => SameG P (ToldTcv O P) T ∨ SameTy (.admitted O P) (O.withAnswers qa) P T, .inl h, fun T h => ?_⟩
   rcases h with h | h
   · cases h with
     | fo h => exact .fo h
     | kn h =>
-      exact sameStep_mono (fun _ h => Or.inr h)
-        (sameTy_of_kn hO hTW hqa T (fun U _ hU => hkn U hU) h).step
-    | fn hT hU => exact .fn (argsTold_open hO hTW hqa hT) (.inl hU)
+      exact (sameTy_of_kn hO hTW hqa T (fun U _ hU => hkn U hU) h).step.mono id id fun _ h => Or.inr h
+    | fn hT hU => exact .fn (argsTold_with hO hTW hqa (fun T h => (hT T h).2) fun T h => (hT T h).1) (.inl hU)
     | tuple h => exact .tuple fun T hT => .inl (h T hT)
     | @adt s tps hs he h =>
       refine .adt (perSorts_noEq (knSorts_per hs)) fun c Fs hF F hm => .inl ?_
@@ -275,15 +243,16 @@ theorem sameTy_of_sameG {qa : Question → Bool} (hqa : O.ConsistentC qa)
     | @map K V hk hc h =>
       by_cases hf : foTy (pSs P) (foSorts (pCs P) (pSs P)) (.MapType K V) = true
       · exact .fo hf
-      · refine .map (by cases K <;> simp_all [keyTy, FoTy, foTy]) (by simpa using hf)
-          (cmpTy_of_cmpK hc) (fun h κ => tcv_map_cls hk h κ) (.inl h)
-  · exact sameStep_mono (fun _ h => Or.inr h) h.step
+      · have hF : FoTy P K := by cases K <;> simp_all [keyTy, FoTy, foTy]
+        exact .map hF (.inr (cmpTy_of_cmpK hc)) hf
+          (fun _ _ _ _ hA hx κ => cls_of_distinct hO hF hx hA.choose_spec κ) (.inl h)
+  · exact h.step.mono id id fun _ h => Or.inr h
 
 /-- Types of `sameTy` are of `SameTy` with any answers that agree with determination, where the
 types of `knD` are of `ToldTcv`. -/
 theorem sameTy_of {qa : Question → Bool} (hqa : O.ConsistentC qa)
     (hk : ∀ U, knD (pCs P) (pSs P) U = true → ToldTcv O P U) {T : Ty}
-    (h : sameTy (pCs P) (pSs P) T = true) : SameTy (O.withAnswers qa) P T :=
+    (h : sameTy (pCs P) (pSs P) T = true) : SameTy (.admitted O P) (O.withAnswers qa) P T :=
   sameTy_of_sameG hO hTW hqa (fun U hU => (hk U (knD_of_kn U hU)).1) (sameG_of_sameTy hk T h)
 
 /-! ## Typing the values -/
@@ -345,10 +314,12 @@ theorem openTcv_map {K V : Ty} (hK : keyTy K = true) (hV : OpenTcv O P V) :
   replace h := open_type hTW h
   simp only [Oracle.rhsWith] at h
   cases v <;> simp only [Bool.false_eq_true, Bool.and_eq_true, decide_eq_true_eq] at h
+  rename_i kt vt xs d
   obtain ⟨⟨hk, ht⟩, hd, hm, n, hn⟩ := h
   rw [env_types, resolve_empty hO] at hk ht
   have hKo : OpenTcv O P K := openTcv_tcvTy hO hTW (by cases K <;> simp_all [keyTy, tcvTyC])
     (by cases K <;> simp_all [keyTy, erase])
+  have : Asked (Ask.admitted O P (.MapType K V) (.MapV kt vt xs d)) := ⟨n, hn⟩
   exact .map (tcvm_of_map hTW (fun _ _ _ =>
       ⟨fun h => hKo E _ h, fun h => hV E _ h⟩) hm) (hV E _ hd)
     ⟨storedOk_iff.2 ⟨hk, Inox.prims_distinct_of_values hO.toSoundRest hn⟩, ht⟩
@@ -420,7 +391,8 @@ theorem told_builtB (hP : Inox.Typing.PartialFns P) :
       rw [has_type_knS hO hTW hs' har he E v]
       constructor
       · rintro ⟨c, xs, Fs, rfl, hF, hx⟩
-        refine .adt hF ((hl _ xs [] (fun x hx => ?_) (builtB_fields hK hs' hB hF)).1 hx) rfl
+        refine .adt hF ((hl _ xs [] (fun x hx => ?_) (builtB_fields hK hs' hB hF)).1 hx)
+          (fun he => by rw [perSorts_noEq (knSorts_per hs')] at he; cases he) rfl
         have := List.sizeOf_lt_of_mem hx
         simp only [Value.ADTV.sizeOf_spec] at hs
         omega
@@ -447,7 +419,7 @@ theorem has_type_knD (hP : Inox.Typing.PartialFns P) : ∀ (T : Ty), knD (pCs P)
       obtain ⟨ps, b, e, rfl, -, -, -, -, ha⟩ := (Inox.Lowered.has_type_fn hO hTW).mp hv
       replace ha := admissible_of_admitted ha
       rw [env_types, resolve_empty hO] at ha
-      have := (admissible_iff_tcv hO.toSoundRest).mp ha
+      have := (admissible_iff_tcad KeepsAdmitted.distinct hO.toSoundRest KeepsAdmitted.checked KeepsAdmitted.ev).mp ha
       rwa [hEr] at this
     · intro hv
       exact has_type_fn_of_tcv hO hTW hP hv
@@ -490,7 +462,7 @@ theorem has_type_knD (hP : Inox.Typing.PartialFns P) : ∀ (T : Ty), knD (pCs P)
     have hsh : Sh P K := by cases K <;> simp_all [Sh, shTy, keyTy, shPrim]
     have hkey : ∀ E k, O.has_type P (.Env [] E) k K = true ↔ TCV O P K k := fun E k =>
       (has_type_sh hO hTW hTW _ K k E (Nat.lt_succ_self _) hsh).trans
-        ⟨tcv_of_valTy _ _ _ (Nat.lt_succ_self _) (sh_fo hsh), tcv_valTy⟩
+        ⟨tcv_of_sh hO _ _ _ (Nat.lt_succ_self _) hsh, tcv_valTy⟩
     have hel : elemTy K = true := by cases K <;> simp_all [keyTy, elemTy]
     rw [Inox.Lowered.has_type_map hO hTW]
     simp only [env_types, resolve_empty hO]
@@ -498,6 +470,7 @@ theorem has_type_knD (hP : Inox.Typing.PartialFns P) : ∀ (T : Ty), knD (pCs P)
     · rintro ⟨kt, vt, xs, d, rfl, h1, h2, h3, h4, n, h5⟩
       have hx : ∀ a b, MapEntry.MapEntry a b ∈ xs → TCV O P K a ∧ TCV O P V b := fun a b hm =>
         ⟨(hkey E a).1 (h4 a b hm).1, (hV E b).1 (h4 a b hm).2⟩
+      have : Asked (Ask.admitted O P (.MapType K V) (.MapV kt vt xs d)) := ⟨n, h5⟩
       exact .map (tcvm_iff.2 hx) ((hV E d).1 h3)
         ⟨storedOk_iff.2 ⟨h1, Inox.prims_distinct_of_values hO.toSoundRest h5⟩, h2⟩
     · intro hv

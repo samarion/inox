@@ -9,6 +9,7 @@ import all Inox.Semantics
 
 @[expose] public section
 
+
 /-!
 # Constants of the query read as calls
 

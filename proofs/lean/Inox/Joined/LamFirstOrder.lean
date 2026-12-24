@@ -178,13 +178,13 @@ theorem holds_applyLams [ByResults] [G.Reads] [G.Unfolds] [S.Applies Gs] [S.Sele
       ∀ ts, S.inlT f = some ts → ts = tparams)
     (hpt : partialFns Ps = true → S.isPartial = true)
     (hPc : Inox.Simplified.ctorsOf Pc = Inox.Simplified.ctorsOf Ps ∧
-      Inox.Simplified.sortsOf Pc = Inox.Simplified.sortsOf Ps)
+      Inox.Simplified.sortsOf Pc = Inox.Simplified.sortsOf Ps ∧ progBoolSorts Pc = progBoolSorts Ps)
     (hDK : ∀ s tps E v, S.dsorts s (erase_all tps) = true → closedTys tps = true →
       O.has_type Ps E v (.ADTType s tps) = true →
       Has S.kinds Cd (.data (S.instOf s (erase_all tps))) v ∧ contains_function v = false)
     (hW : ∀ v' a c s' E', S.wraps a = some (c, s') → O.has_type P E' v' (.ADTType s' []) = true →
       ∃ i, v' = .ADTV c [] [.IntV i])
-    (hBI : InvsBool O Ps) {up : Value → Value} {M : List (Id × List Ty × Id)}
+    (hBI : InvsBool O Ps) (hcl : Cd.DistColl O Ps) {up : Value → Value} {M : List (Id × List Ty × Id)}
     (hU : UpPairs O Ps P S C Cd CT up M) {qd : Id → Bool}
     (hQW : ∀ s, qd s = true → ∀ env v, O.WF (.has_type P env v (.ADTType s []))) {Γ : Id → Option (Expr × LK)} {B : Int} {env env' : Env}
     (hty : env_types env = []) (hE : EnvOk G O P S.cmap C S.kinds Cd B Γ env env' CT)
@@ -222,7 +222,7 @@ theorem holds_applyLams [ByResults] [G.Reads] [G.Unfolds] [S.Applies Gs] [S.Sele
       inv := fun _ _ _ _ _ _ _ h => by rw [hS.invSorts] at h; cases h
       shapes := hC.shapes
       code := fun T _ h => by rw [hS.qfn] at h; cases h }
-    hty noStuckAt_none witsOk_nil
+    hty noStuckAt_none (witsOk_nil hcl)
     hE (fun _ h => by cases h) (fun _ h => by cases h) hQW
     (fun _ _ _ _ h => by cases h) (fun _ h => by cases h) n q q' (max fuel 0) (le_max_right _ _)
     (fun _ h => by cases h) h

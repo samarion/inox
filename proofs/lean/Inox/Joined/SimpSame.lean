@@ -198,14 +198,15 @@ def resOkB (R : InputRead) (Ts : List Ty) (U : Ty) : Bool :=
   foTy (pSs R.program) (foSorts (pCs R.program) (pSs R.program)) (erase U) ||
     R.extEq && extTy R.program (.FunctionType (erase_all Ts) (erase U))
 
-theorem resOkB_spec (hO : O.Sound) (hEC : O.ExtCoherent) {R : InputRead} (hTW : O.TypingWF R.program)
+theorem resOkB_spec (hO : O.Sound) (hEC : O.ExtCoherent) {R : InputRead}
+    [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program)
     (hR : ByResults.on → ResTold O R.program) {Ts : List Ty} {U : Ty} (h : resOkB R Ts U = true) :
     ResOk O R.program (erase_all Ts) (erase U) := by
   simp only [resOkB, Bool.or_eq_true, Bool.and_eq_true] at h
   refine h.imp id fun h => ⟨hEC, by simp [IsExt, InputRead.program, h.1], extT_of_extTy hO hTW hR h.2⟩
 
 /-- **Function values with equivalent results are of one class** (`ResOk`). -/
-theorem csame_of_ev_results (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) {Ts : List Ty} {U : Ty}
+theorem csame_of_ev_results (hO : O.Sound) {P : Program} [KeepsAdmitted O P] (hTW : O.TypingWF P) {Ts : List Ty} {U : Ty}
     (hU : ResOk O P Ts U) {f g : Value} (hf : SelfT O P (.FunctionType Ts U) f)
     (hg : SelfT O P (.FunctionType Ts U) g)
     (h1 : ∀ {W : Oracle}, World O P W → ∀ {n : Int} {xs : List Value} {r : Value}, TCVL O P Ts xs →
@@ -219,7 +220,8 @@ theorem csame_of_ev_results (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) {T
         TCVL O P Ts xs → apply W P true n f xs = .Ok r → FoVal r := by
       intro W w f hf n xs r hx hr
       have hrun := runs_world hO hTW w
-      exact foVal_of_tcv (tcv_apply (fun _ => tcv_eval hrun.rest hrun.mono _) (hf W w).1 (tcvl_oracle hx) hr) hU
+      have := KeepsAdmitted.world (O := O) w
+      exact foVal_of_tcv (tcva_apply (fun _ => tcva_eval_at hrun.rest hrun.mono _) hf.1 hx hr) hU
     refine csame_of_same hO hTW hU hf hg (fun W w xs hx n r hr => ?_) fun W w xs hx n r hr => ?_
     · obtain ⟨r', h, he⟩ := h1 w hx hr
       exact ⟨n, r', h, canonD_ev (fo w hf hx hr) he⟩
@@ -241,7 +243,7 @@ theorem csame_of_ev_results (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) {T
       by_cases hx' : ∃ a, Has O P f xs a
       · obtain ⟨a, n, ha⟩ := hx'
         obtain ⟨c, hc, he⟩ := h1 world_self hx.1 ha
-        exact .inr ⟨a, c, ⟨n, ha⟩, ⟨n, hc⟩, ext_of_csame hO hTW hEC hE hU
+        exact .inr ⟨a, c, ⟨n, ha⟩, ⟨n, hc⟩, ext_of_csame hO hTW hEC hE hU.extIn
           (.step ⟨(has_val hO hTW vf hx ⟨n, ha⟩).selfT, (has_val hO hTW vg hx ⟨n, hc⟩).selfT, .inr he⟩)⟩
       · refine .inl ⟨fun a ha => hx' ⟨a, ha⟩, fun a ⟨n, ha⟩ => ?_⟩
         obtain ⟨c, hc, -⟩ := h2 world_self hx.1 ha
@@ -261,7 +263,8 @@ theorem apply_equiv (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) {W : Oracl
 /-- **The function values of two lambdas whose bodies are the same once simplified**, up to the names
 of the variables, are of one class, where the results are of a first-order type and the variables that
 the match pairs have equivalent values. -/
-theorem csame_of_bodies (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
+theorem csame_of_bodies (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program]
+    (hTW : O.TypingWF R.program)
     {Ts : List Ty} {U : Ty} (hU : ResOk O R.program Ts U) {F1 F2 : List Fact} {ps1 ps2 : List Param}
     {b1 b2 c1 c2 : Expr} (h1 : c1 ∈ sameBodies R F1 ps1 b1) (h2 : c2 ∈ sameBodies R F2 ps2 b2)
     {vs1 vs2 : List Binding}

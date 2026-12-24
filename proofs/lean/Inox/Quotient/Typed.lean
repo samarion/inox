@@ -10,6 +10,7 @@ import all Inox.Semantics
 
 @[expose] public section
 
+
 /-!
 # The values of a type have its shape
 

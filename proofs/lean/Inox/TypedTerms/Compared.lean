@@ -17,6 +17,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # The types whose values without functions the semantics compares
 

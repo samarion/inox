@@ -1,7 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
-public import Inox.Source
 
+public import Inox.Source
 import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
@@ -14,6 +14,7 @@ import all Logos.Parser.Datatypes
 import all Logos.Sexp
 
 @[expose] public section
+
 
 /-!
 # Functions that are answered with values of their bodies

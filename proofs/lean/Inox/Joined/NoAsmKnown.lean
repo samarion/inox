@@ -126,9 +126,10 @@ theorem tpFrees_iff : ∀ {Ts : List Ty},
   | T :: Ts => by simp [Inox.Local.tpFrees, tpFrees_iff (Ts := Ts)]
 
 section Free
-variable (hO : O.Sound)
+variable [KeepsAdmitted O P] (hO : O.Sound)
 include hO
 
+omit [KeepsAdmitted O P] in
 /-- The typing at a first-order type without type parameters is determined in any type
 environment. -/
 theorem knOkAt_fo {T : Ty} (hT : ShB P true (fun _ => true) T) (hf : Inox.Local.tpFree T = true)
@@ -139,6 +140,7 @@ theorem knOkAt_fo {T : Ty} (hT : ShB P true (fun _ => true) T) (hf : Inox.Local.
   exact ⟨w, fun h => by have := i h; rwa [dsubst_noS] at this⟩
 
 omit hO in
+omit [KeepsAdmitted O P] in
 theorem knOkAt_tuple {env : Env} {Ts : List Ty} (hTs : ∀ T ∈ Ts, KnOkAt O P env T) :
     KnOkAt O P env (.TupleType Ts) := by
   intro v
@@ -355,7 +357,7 @@ theorem adt_step {s : Id} {tps Us : List Ty} {tenv : List TypeBinding} (w : List
     obtain ⟨c1, s2, fields⟩ := ctor
     by_cases hss : s = s2
     · subst hss
-      obtain ⟨s0, tparams, eq0, hl, hkf⟩ := knS_ctor hs hc
+      obtain ⟨s0, tparams, hl, hkf⟩ := knS_ctor hs hc
       change lookup_sort ss s = _ at hl
       have harl : tparams.length = tps.length := by
         simpa [sortAr, pSs, hl] using har
@@ -379,7 +381,7 @@ theorem adt_step {s : Id} {tps Us : List Ty} {tenv : List TypeBinding} (w : List
         (@decide_eq_true_iff _ (_)).1 htps
       obtain ⟨Fs, hcF, -, hFs⟩ := knS_fields hs hUs hc hl (harl.trans hlen.symm)
       have hpl := ip (det_of_wf wp hp)
-      refine ⟨.adt hcF ?_ (htps.trans hR), ?_⟩
+      refine ⟨.adt hcF ?_ (fun he => by simp [sortEq, pSs, hl] at he) (htps.trans hR), ?_⟩
       · rw [hFs]
         exact tcvl_iff_forall₂.2 (List.forall₂_map_right_iff.2 (hpl.imp fun _ _ h => h.1))
       · simp only [noAsmV]
@@ -390,7 +392,7 @@ theorem adt_step {s : Id} {tps Us : List Ty} {tenv : List TypeBinding} (w : List
   | Stuck => exact ok_false fun qa => by simp only [Oracle.rhsWith, hc]
   | OutOfFuel => exact ok_false fun qa => by simp only [Oracle.rhsWith, hc]
 
-variable (hA : ∀ t v, O.admits P t v = noAsmV (Sf P) v)
+variable [KeepsAdmitted O P] (hA : ∀ t v, O.admits P t v = noAsmV (Sf P) v)
 include hA
 
 /-- The typing of a value at a type of the fields of a sort of `knSorts`, in an environment of
@@ -489,7 +491,7 @@ inductive KB (O : Oracle) (P : Program) : Ty → Prop where
       (h : ∀ T ∈ tps, KB O P T) : KB O P (.ADTType s tps)
 
 mutual
-theorem kb_dsubst (hO : O.Sound) (hA : ∀ t v, O.admits P t v = noAsmV (Sf P) v)
+theorem kb_dsubst [KeepsAdmitted O P] (hO : O.Sound) (hA : ∀ t v, O.admits P t v = noAsmV (Sf P) v)
     {σ : Id → Option Ty} {X : List Id}
     (hσ : ∀ x ∈ X, ∃ U, σ x = some U ∧ KB O P U) (hσe : ∀ x U, σ x = some U → erasedB U = true) :
     ∀ (F : Ty), KF P X F → KB O P (dsubst σ F)
@@ -514,7 +516,7 @@ theorem kb_dsubst (hO : O.Sound) (hA : ∀ t v, O.admits P t v = noAsmV (Sf P) v
     simp only [KF, knF, Bool.and_eq_true] at h
     rw [dsubst_tpFree _ h.1.1 h.1.2]
     exact .base (knOk_sameOk hO hA _ h.2).2
-theorem kbs_dsubst (hO : O.Sound) (hA : ∀ t v, O.admits P t v = noAsmV (Sf P) v)
+theorem kbs_dsubst [KeepsAdmitted O P] (hO : O.Sound) (hA : ∀ t v, O.admits P t v = noAsmV (Sf P) v)
     {σ : Id → Option Ty} {X : List Id}
     (hσ : ∀ x ∈ X, ∃ U, σ x = some U ∧ KB O P U) (hσe : ∀ x U, σ x = some U → erasedB U = true) :
     ∀ (Ts : List Ty),
@@ -531,7 +533,7 @@ theorem kbs_dsubst (hO : O.Sound) (hA : ∀ t v, O.admits P t v = noAsmV (Sf P) 
 end
 
 section Built
-variable (hO : O.Sound) (hA : ∀ t v, O.admits P t v = noAsmV (Sf P) v)
+variable [KeepsAdmitted O P] (hO : O.Sound) (hA : ∀ t v, O.admits P t v = noAsmV (Sf P) v)
 include hO hA
 
 /-- The fields of a datatype built of datatypes of `knSorts` are built of them too. -/
@@ -546,7 +548,7 @@ theorem kb_fields {s c : Id} {tps Fs : List Ty} (hs : s ∈ knSorts (pCs P) (pSs
     · rename_i hcond
       simp only [Bool.and_eq_true, beq_iff_eq] at hcond
       obtain ⟨rfl, har⟩ := hcond
-      obtain ⟨s1, tparams1, eq1, hl1, hkf⟩ := knS_ctor hs hc
+      obtain ⟨s1, tparams1, hl1, hkf⟩ := knS_ctor hs hc
       rw [hl] at hl1
       cases hl1
       obtain ⟨Fs', hFs', -, heq⟩ := knS_fields hs he hc hl har
@@ -571,6 +573,7 @@ def SameN (O : Oracle) (P : Program) (n : Nat) (T : Ty) : Prop :=
     sameR (O.withAnswers qa) P m a b → sameR (O.withAnswers qa') P m a b
 
 omit hO hA in
+omit [KeepsAdmitted O P] in
 theorem samesN_transfer {n : Nat} {Ts : List Ty} (hs : ∀ T ∈ Ts, SameN O P n T)
     {qa qa' : Question → Bool} (hqa : O.Consistent qa) (hqa' : O.Consistent qa') {m : Int} :
     ∀ {xs ys : List Value}, (∀ x ∈ xs, sizeOf x < n) → TCVL O P Ts xs → TCVL O P Ts ys →
@@ -610,10 +613,10 @@ theorem kb_same : ∀ (n : Nat) {T : Ty}, KB O P T → SameN O P n T := by
     by_cases hm : 0 < m
     · cases ha with
       | base h0 => simp [baseV] at h0
-      | adt hF hl hta =>
+      | adt hF hl _ hta =>
         cases hb with
         | base h0 => simp [baseV] at h0
-        | adt hF' hl' hta' =>
+        | adt hF' hl' _ hta' =>
           subst hta hta'
           have hse := sort_equality_none_of_cmp hF (perSorts_noEq (knSorts_per hs))
           obtain ⟨rfl, hfs⟩ := (same_adt hm hse).1 h
@@ -666,6 +669,7 @@ theorem knOk_map {K V : Ty} (hK : keyTy K = true) (hV : KnOk O P V) :
     have hdd := id (det_of_wf wd hd)
     have hx := im (det_of_wf wm hm)
     rw [env_types, resolve_empty hO] at hk ht
+    have : Asked (Ask.admitted O P (.MapType K V) (.MapV kt vt xs d)) := ⟨_, hn⟩
     refine ⟨.map (tcvm_iff.2 fun a b h => ⟨(hx a b h).1.1, (hx a b h).2.1⟩) hdd.1 ⟨?_, ht⟩, ?_⟩
     · simp only [storedOk, Bool.and_eq_true, decide_eq_true_eq]
       exact ⟨hk, prims_distinct_of_values hO.toSoundRest hn⟩
@@ -725,7 +729,7 @@ end Maps
 /-- The typing of values at a type of `knR` is determined, and values of type-checked closures
 without assumptions of the type are the same alike with any answers that agree with
 determination. -/
-theorem knR_ok (hO : O.Sound) (hA : ∀ t v, O.admits P t v = noAsmV (Sf P) v) :
+theorem knR_ok [KeepsAdmitted O P] (hO : O.Sound) (hA : ∀ t v, O.admits P t v = noAsmV (Sf P) v) :
     ∀ T, KnR P T → KnOk O P T ∧ SameOk O P T
   | .FunctionType Ts U, hk => by
     have hk' := hk
@@ -772,7 +776,7 @@ termination_by T => sizeOf T
 /-- An oracle that admits exactly the closures without reachable assumptions determines the
 questions of the types of the closures that it admits at the types of functions of `knR`, in every
 program. -/
-theorem typesDetR_noAsm (hO : O.Sound)
+theorem typesDetR_noAsm [KeepsAdmitted O P] (hO : O.Sound)
     (hA : ∀ t v, O.admits P t v = noAsmV (safeAll P) v) : TypesDetR O P where
   fn {Ts U f E} hk hf := by
     have hk' := hk

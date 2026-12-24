@@ -9,6 +9,7 @@ import all Inox.Semantics
 
 @[expose] public section
 
+
 /-!
 # The values of quotients, lowered as the chosen members of their classes
 

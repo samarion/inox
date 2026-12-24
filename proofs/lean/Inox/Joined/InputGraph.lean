@@ -123,13 +123,13 @@ theorem inputOn_quotients [ByResults] {E : Bool → Id → Bool} {A : Id → Opt
     (hA : QuotientAssumption (LinkRep E O Ps) O Ps (fieldShapes Ps) A vars qs F I Pr)
     (hcon : ConstructsTyped (srcGraph E O Ps A F) O Ps S.kinds Bt)
     (hsig : QuotSig (srcGraph E O Ps A F) G Ps P S (linkCodes E O Ps cd)
-      ⟨code, TypedData O Ps S.kinds Bt⟩ CT B (leastRep E O Ps) N)
-    (hN : LowersTo S.cmap ⟨code, TypedData O Ps S.kinds Bt⟩ (linkCodes E O Ps cd) CT B N H)
+      ⟨code, TypedData O Ps S.kinds Bt, fun _ => True⟩ CT B (leastRep E O Ps) N)
+    (hN : LowersTo S.cmap ⟨code, TypedData O Ps S.kinds Bt, fun _ => True⟩ (linkCodes E O Ps cd) CT B N H)
     (hG : ∀ s, B s = true → H (.data s))
     (hcall : InvSound (srcGraph E O Ps A F) G O Ps P S (linkCodes E O Ps cd)
-      ⟨code, TypedData O Ps S.kinds Bt⟩ CT) :
+      ⟨code, TypedData O Ps S.kinds Bt, fun _ => True⟩ CT) :
     InputOn (srcGraph E O Ps A F) G O Ps P S (linkCodes E O Ps cd)
-      ⟨code, TypedData O Ps S.kinds Bt⟩ CT cd where
+      ⟨code, TypedData O Ps S.kinds Bt, fun _ => True⟩ CT cd where
   invs := invsOn_of_heldOk hh (heldOn_srcGraph hr)
   refs := {
     value := fun E p h fuel w hw => ⟨fuel, refsOn_value hh (heldOn_srcGraph hr)

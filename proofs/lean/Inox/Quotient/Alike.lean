@@ -7,6 +7,7 @@ import all Inox.Semantics
 
 @[expose] public section
 
+
 /-!
 # Values that evaluation can't tell apart
 
@@ -481,7 +482,7 @@ theorem rr_bag_remove (hv : VR H v v') : ∀ {xs xs' : List BagEntry}, RBs (VR H
   | _, _, .nil => by rw [bag_remove_bnd, bag_remove_bnd]; exact .nil
   | _, _, .cons h t => by
     rw [bag_remove_bnd, bag_remove_bnd]
-    exact rr_eq (vr_value_eq hO hO' hC h hv) fun _ => rr_dite (fun _ => t) fun _ =>
+    exact rr_eq (vr_value_eq hO hO' hC h hv) fun _ => rr_dite (fun _ => rr_bag_remove hv t) fun _ =>
       rr_bnd (rr_bag_remove hv t) fun _ _ h' => .cons h h'
 
 theorem rr_bag_set {k : Int} (hv : VR H v v') (hx : RBs (VR H) bs bs') :
@@ -511,7 +512,7 @@ theorem rr_map_remove (hv : VR H v v') : ∀ {xs xs' : List MapEntry}, RMs (VR H
   | _, _, .nil => by rw [map_remove_bnd, map_remove_bnd]; exact .nil
   | _, _, .cons h h1 t => by
     rw [map_remove_bnd, map_remove_bnd]
-    exact rr_eq (vr_value_eq hO hO' hC h hv) fun _ => rr_dite (fun _ => t) fun _ =>
+    exact rr_eq (vr_value_eq hO hO' hC h hv) fun _ => rr_dite (fun _ => rr_map_remove hv t) fun _ =>
       rr_bnd (rr_map_remove hv t) fun _ _ h' => .cons h h1 h'
 
 theorem rr_map_put {w w' : Value} (hv : VR H v v') (hw : VR H w w') (hx : RMs (VR H) ms ms') :

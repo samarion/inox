@@ -23,6 +23,7 @@ import all Logos.Sexp
 
 set_option maxHeartbeats 1000000
 
+
 /-!
 # Guarded ADT invariant, unreachable path, assumption, root, and uninterpreted-call fact rules
 
@@ -446,7 +447,7 @@ private theorem map_eval_eq_of_callEqAlts (hty : LogosTyping) {M : SmtModel} (hw
       exact ⟨huEq.trans h.1, map_eval_eq_of_callEqAlts hty hwf hK hxs h.2⟩
 
 theorem called_of_reachedByEq {G : Graph} [G.Reads] {O : Oracle} {P : Program} {D : List Data}
-    {S : List Sig} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
+    {S : List Sig} (hO : O.Sound) (hTW : O.Answered) (hty : LogosTyping)
     (hS : SigOk D S) (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env}
     (hEnv : EnvTy D Γ env) {p : Paths} {M : SmtModel} (hM : Ctx G O P D S Γ env p M)
     {J : List (SmtTerm × SmtTerm)} (hJ : Inv G O P D S M J) {K : List (SmtTerm × Bool)}
@@ -518,6 +519,7 @@ end Helpers
 
 section AdtAndFieldRules
 
+set_option maxHeartbeats 1000000 in
 /-- Pure fragment of `Expr` expressions whose `Semantics.eval` and `FEval.fevalA` agree and
 never produce a `PropV` value. -/
 def pureRefPredB (eqSyms : List Id) : List Id → Expr → Bool
@@ -877,7 +879,7 @@ theorem hTy_of_adtOk {O : Oracle} {P : Program} {Γ : List (Id × Ty)} {env : En
   obtain ⟨w, hw⟩ := hbound ht x A hflat hx
   exact ⟨w, hw, hAdt ht x A w hx hw⟩
 
-theorem has_type_refinement {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
+theorem has_type_refinement {O : Oracle} (hO : O.Sound) (hTW : O.Answered)
     {P : Program} {E : Env} {v : Value} {y : Id} {A : Ty} {pred : Expr}
     (h : O.DetC QEquiv.SQ (.has_type P E v (.RefinementType y A pred)) true) :
     ∃ fuel w, eval O P true fuel (env_bind E y v) pred = .Ok w ∧ value_holds O P w = true := by
@@ -937,6 +939,7 @@ private theorem eval_call_eq_fcall {A : Asm} {G : Graph} {O : Oracle} {P : Progr
       | Stuck => rfl
       | OutOfFuel => rfl
 
+set_option maxHeartbeats 1000000 in
 private theorem eval_eq_feval_pure_step {A : Asm} {G : Graph} [G.Reads] {O : Oracle} {P : Program}
     {eqSyms : List Id} {fuel : Int}
     (hCall : ∀ f tenv vs, f ∈ eqSyms →
@@ -1257,7 +1260,7 @@ private theorem eval_pure_bool_value {G : Graph} [G.Reads] {O : Oracle} {P : Pro
   | true => exact ⟨rfl, hfev⟩
 
 theorem refinement_eval_true {G : Graph} [G.Reads] {O : Oracle} {P : Program} {D : List Data}
-    {S : List Sig} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
+    {S : List Sig} (hO : O.Sound) (hTW : O.Answered) (hty : LogosTyping)
     (hS : SigOk D S) (hP : ProgTy G O D S P) (hF : FoData D)
     {eqs : List Equation} {eqSyms : List Id}
     (hEq : ∀ f ∈ eqSyms, ∃ e ∈ eqs, (sigOf e).name = f ∧ EqBodyP G O P D S e ∧
@@ -1399,6 +1402,7 @@ private theorem env_bind_eq_vars {env1 env2 : Env} {y : Id} {v : Value}
       · have hw := hvars w
         simpa [hwy, env_vars] using hw
 
+set_option maxHeartbeats 1000000 in
 private theorem fevalA_env_equiv {A : Asm} {G : Graph} {O : Oracle} {P : Program} {x0 : Id} :
     ∀ (sz : Nat) (e : Expr) (fuel : Int) (env1 env2 : Env),
       sizeOf e ≤ sz → substSafeExpr x0 e = true →
@@ -1602,6 +1606,7 @@ private theorem fevalA_env_equiv {A : Asm} {G : Graph} {O : Oracle} {P : Program
       | OutOfFuel => rfl
     | _ => simp [substSafeExpr] at hsafe
 
+set_option maxHeartbeats 1000000 in
 private theorem feval_substExpr_safe {A : Asm} {G : Graph} {O : Oracle} {P : Program}
     {x0 z : Id} {s : Expr} {v vs : Value}
     (hs : ∀ (fuel' : Int) (env' : Env),
@@ -1865,7 +1870,7 @@ private theorem nodup_map_fst_of_sels {D : List Data} (hD : DataOk D) {d : Data}
   exact ((List.nodup_flatMap.mp hnd).1 (c, fs) hmem)
 
 private theorem adtInv_sound_aux {G : Graph} [G.Reads] {O : Oracle} {P : Program} {D : List Data}
-    {S : List Sig} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
+    {S : List Sig} (hO : O.Sound) (hTW : O.Answered) (hty : LogosTyping)
     (hS : SigOk D S) (hP : ProgTy G O D S P)
     {Rf : List Refinement} {eqsP : List Equation} {extra : List FunDef} {fe : FunctionEquality}
     (hpw : P = programWithR D Rf eqsP extra fe) {eqs : List Equation}
@@ -2224,7 +2229,7 @@ private theorem mem_dedupInfos : ∀ {xs : List TypedInfo} {x : TypedInfo},
       · exact .tail _ (mem_dedupInfos h')
 
 theorem adtInv_sound {G : Graph} [G.Reads] {O : Oracle} {P : Program} {D : List Data}
-    {S : List Sig} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
+    {S : List Sig} (hO : O.Sound) (hTW : O.Answered) (hty : LogosTyping)
     (hS : SigOk D S) (hP : ProgTy G O D S P)
     {Rf : List Refinement} {eqsP : List Equation} {extra : List FunDef} {fe : FunctionEquality}
     (hpw : P = programWithR D Rf eqsP extra fe) {eqs : List Equation}
@@ -2287,8 +2292,7 @@ def TypedInfoOk (O : Oracle) (P : Program) (D : List Data) (Rf : List Refinement
     ∀ c f, info.srcCtorField = some (c, f) →
       O.DetC QEquiv.SQ (.has_type P E v (refineTy Rf c f info.ty)) true
 
-private theorem collectTypedStep_sound {O : Oracle} (hO : O.Sound) {PW : Program}
-    (hTW : O.TypingWF PW) (hty : LogosTyping) {P : Program} {D : List Data} (hD : DataOk D)
+private theorem collectTypedStep_sound {O : Oracle} (hO : O.Sound) (hTW : O.Answered) (hty : LogosTyping) {P : Program} {D : List Data} (hD : DataOk D)
     {Rf : List Refinement} {eqs : List Equation} {extra : List FunDef} {fe : FunctionEquality}
     (hpw : P = programWithR D Rf eqs extra fe) {M : SmtModel} (hwf : model_wf M)
     {K : List (SmtTerm × Bool)} (hK : KSound M K) (pool : List SmtTerm)
@@ -2382,8 +2386,7 @@ private theorem collectTypedStep_sound {O : Oracle} (hO : O.Sound) {PW : Program
       | cons _ _ => simp [htySrc] at hsels
     | _ => simp [htySrc] at hsels
 
-private theorem collectTypedTerms_sound {O : Oracle} (hO : O.Sound) {PW : Program}
-    (hTW : O.TypingWF PW) (hty : LogosTyping) {P : Program} {D : List Data} (hD : DataOk D)
+private theorem collectTypedTerms_sound {O : Oracle} (hO : O.Sound) (hTW : O.Answered) (hty : LogosTyping) {P : Program} {D : List Data} (hD : DataOk D)
     {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
     {Rf : List Refinement} {eqs : List Equation} {extra : List FunDef} {fe : FunctionEquality}
     (hpw : P = programWithR D Rf eqs extra fe) {M : SmtModel} (hwf : model_wf M)
@@ -2433,7 +2436,7 @@ private theorem collectTypedTerms_sound {O : Oracle} (hO : O.Sound) {PW : Progra
     · exact ih _ (collectTypedStep_sound hO hTW hty hD hpw hwf hK pool hacc) info hi
 
 theorem adtFactsUnder_sound {G : Graph} [G.Reads] {O : Oracle} {P : Program} {D : List Data}
-    {S : List Sig} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
+    {S : List Sig} (hO : O.Sound) (hTW : O.Answered) (hty : LogosTyping)
     (hS : SigOk D S) (hP : ProgTy G O D S P)
     {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
     {Rf : List Refinement} {eqsP : List Equation} {extra : List FunDef} {fe : FunctionEquality}
@@ -2846,7 +2849,7 @@ theorem assumeBodyFactsUnder_sound {G : Graph} [G.Reads] {O : Oracle} {P : Progr
   exact assumesBody_sound hO hty hS hP hE hwf hcalls hK hPar hass
 
 theorem failsAtTermsIn_sound {G : Graph} [G.Reads] {O : Oracle} {P : Program} {D : List Data}
-    {S : List Sig} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
+    {S : List Sig} (hO : O.Sound) (hTW : O.Answered) (hty : LogosTyping)
     (hS : SigOk D S) (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env}
     (hEnv : EnvTy D Γ env) {p : Paths} {M : SmtModel} (hC : Ctx G O P D S Γ env p M)
     {J : List (SmtTerm × SmtTerm)} (hJ : Inv G O P D S M J) {K : List (SmtTerm × Bool)}
@@ -2890,7 +2893,7 @@ private theorem eval_of_foldedE_intended {G : Graph} [G.Reads] {O : Oracle} {P :
         exact defBinding_sound hty hsat.1 hb (hsat.2 d (hsub hd.2))
 
 theorem pathContextClauses_sound {G : Graph} [G.Reads] {O : Oracle} {P : Program} {D : List Data}
-    {S : List Sig} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
+    {S : List Sig} (hO : O.Sound) (hTW : O.Answered) (hty : LogosTyping)
     (hS : SigOk D S) (hP : ProgTy G O D S P)
     {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
     {r : TermSteps} (hDr : D = dataOf r) (hSr : S = sigsR r)
@@ -3008,7 +3011,7 @@ theorem goalWithCtxB_sound (hty : LogosTyping) {M : SmtModel} (hwf : model_wf M)
     · cases heq
 
 theorem factTermWithFuelB_sound {G : Graph} [G.Reads] {O : Oracle} {P : Program} {D : List Data}
-    {S : List Sig} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
+    {S : List Sig} (hO : O.Sound) (hTW : O.Answered) (hty : LogosTyping)
     (hS : SigOk D S) (hP : ProgTy G O D S P)
     {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
     {r : TermSteps} (hDr : D = dataOf r) (hSr : S = sigsR r)
@@ -3116,7 +3119,7 @@ theorem factTermWithFuelB_sound {G : Graph} [G.Reads] {O : Oracle} {P : Program}
     · exact hLeaf gs _ hgs hrest
 
 theorem factTermB_sound {G : Graph} [G.Reads] {O : Oracle} {P : Program} {D : List Data}
-    {S : List Sig} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
+    {S : List Sig} (hO : O.Sound) (hTW : O.Answered) (hty : LogosTyping)
     (hS : SigOk D S) (hP : ProgTy G O D S P)
     {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
     {r : TermSteps} (hDr : D = dataOf r) (hSr : S = sigsR r)
@@ -3166,7 +3169,7 @@ variable [FunTyping] [FunCodes]
 
 /-- Soundness of `factRulesWithB` in `Intended G O P D S Γ env r`. -/
 theorem holds_factRulesWithB {G : Graph} [G.Reads] {O : Oracle} {P : Program} {D : List Data}
-    {S : List Sig} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
+    {S : List Sig} (hO : O.Sound) (hTW : O.Answered) (hty : LogosTyping)
     (hS : SigOk D S) (hP : ProgTy G O D S P)
     {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
     {r : TermSteps} (hin : intendedCheck r = true)
@@ -3199,7 +3202,7 @@ theorem holds_factRulesWithB {G : Graph} [G.Reads] {O : Oracle} {P : Program} {D
 
 /-- Soundness of `factRulesB` in `Intended G O P D S Γ env r`. -/
 theorem holds_factRulesB {G : Graph} [G.Reads] {O : Oracle} {P : Program} {D : List Data}
-    {S : List Sig} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
+    {S : List Sig} (hO : O.Sound) (hTW : O.Answered) (hty : LogosTyping)
     (hS : SigOk D S) (hP : ProgTy G O D S P)
     {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
     {r : TermSteps} (hin : intendedCheck r = true)
@@ -3233,7 +3236,7 @@ def ruleFacts {G : Graph} [G.Reads] {O : Oracle} {P : Program} {D : List Data} {
     {invs : List (Id × Id)} (hInvs : AdtInvsOk G O P D S invs) :
     FactRule G O P D S Γ env r Rf :=
   .ofHolds (factRulesWithB r Rf typed invs) fun C _ ht _ hsub => by
-    obtain ⟨PW, hTW⟩ := C.hTW
+    have hTW := C.hTW
     obtain ⟨_, _, _, hpw⟩ := C.hpw
     exact holds_factRulesWithB C.hO hTW C.hty C.hS C.hP C.hEnv C.hin C.hDr C.hSr C.hΓr C.hbase
       C.hE C.hEB C.halls hpw C.hqs hbound hAdt hInvs ht hsub

@@ -9,6 +9,7 @@ import all Inox.Semantics
 
 @[expose] public section
 
+
 /-!
 # How the graphs read and construct the values of quotients
 
@@ -264,7 +265,7 @@ theorem lowering_own (hE : BaseOk K.kinds E D) (hT : KindsFn K.kinds)
     cases h2 with
     | tuple h2 => exact ⟨.TupleV (v' :: _), .tuple (.cons h1 h2)⟩
     | scalar hs _ => simp [scalarK] at hs
-  | @mset e A A' xs _ _ _ ih =>
+  | @mset e A A' xs _ _ _ _ ih =>
     intro hk
     obtain ⟨xs', h⟩ := pm_ex fun x hx => ih x hx hk
     classical
@@ -275,7 +276,7 @@ theorem lowering_own (hE : BaseOk K.kinds E D) (hT : KindsFn K.kinds)
       exact h'.choose_spec
     exact ⟨.SetV A' xs', .set (pm_mono (fun _ _ h => h.vk) h) f (fun x' hx' => (hf x' hx').1)
       fun x' hx' => (hf x' hx').2⟩
-  | @mmap k w A B A' B' xs d hk hw hd _ _ _ ihk ihw ihd =>
+  | @mmap k w A B A' B' xs d hk hw hd _ _ _ _ ihk ihw ihd =>
     intro hr
     simp only [repKind, Bool.and_eq_true] at hr
     obtain ⟨d', hd'⟩ := ihd hr.2
@@ -324,7 +325,7 @@ theorem lowering_ex (hO : O.Sound) (hQ : QuotKinds Ps K.kinds E D σ)
 representatives: the query has values that they are lowered to. -/
 def LowersTo (K : CMap) (Cd : Vals) (C : Codes) (CT : DCodes) (E : Id → Bool)
     (N : LK → Value → Prop) (G : LK → Prop) : Prop :=
-  ∀ ⦃k : LK⦄ ⦃v : Value⦄, G k → repKind E k = true → Has K.kinds ⟨Cd.code, fun _ => True⟩ k v →
+  ∀ ⦃k : LK⦄ ⦃v : Value⦄, G k → repKind E k = true → Has K.kinds ⟨Cd.code, fun _ => True, fun _ => True⟩ k v →
     ∃ v', N k v' ∧ TOwn K C CT k v v'
 
 /-- `v'` is a tight lowering of the representatives of `v`. -/
@@ -668,12 +669,13 @@ theorem source_chosen {Gs G : Graph} {S : LSig} {code : Int → Option (Value �
       Veq O Ps x y true → EqvH O Ps f tps x y)
     {H : LK → Prop} (hN : LowersTo S.cmap Cd (repCodes code (chosenRep O Ps F Rep)) CT E N H)
     (hG : ∀ s, E s = true → H (.data s))
-    (hS : QuotSig Gs G Ps P S (repCodes code (chosenRep O Ps F Rep)) Cd CT E (leastX O Ps F Rep) N) :
+    (hS : QuotSig Gs G Ps P S (repCodes code (chosenRep O Ps F Rep)) Cd CT E (leastX O Ps F Rep) N)
+    (hcoll : ∀ xs, Cd.coll xs) :
     Source Gs G O Ps P S (repCodes code (chosenRep O Ps F Rep)) Cd CT := by
   have hR := repsOk_chosen (P := P) hO hQ hK hL hcongr hC.noEq hcl
   have hkeep : KeepsEq O Ps P S.kinds Cd S.cmap (repCodes code (chosenRep O Ps F Rep)) CT S.eqSorts
     S.clSorts := keepsEq_reps (K := S.cmap) hO hC.ctorInj hC.eqKinds hC.clKinds hC.noEq hR
-    (hK.ownHalts hQ hL hB)
+    (hK.ownHalts hQ hL hB) hcoll
   refine ⟨hS.inl, hS.inv, hS.ans, hkeep, fun _ => hCd, hpre, hcall, fun c h tps vs => chosenRep_own (hS.quots c h) tps vs,
     fun c tps g s k h => ?_, fun f s f' k h => ?_, fun f s f' k h => ?_⟩
   · obtain ⟨⟨f, hf⟩, hc, hg⟩ := hS.abs c tps g s k h
@@ -708,11 +710,11 @@ theorem source_of_assumption {G : Graph} {S : LSig} {code : Int → Option (Valu
     (hS : QuotSig (Inox.Quotient.classGraph O Ps (leastX O Ps F Rep) A Ans) G Ps P S
       (repCodes code (chosenRep O Ps F Rep)) Cd CT E (leastX O Ps F Rep) N)
     {H : LK → Prop} (hN : LowersTo S.cmap Cd (repCodes code (chosenRep O Ps F Rep)) CT E N H)
-    (hG : ∀ s, E s = true → H (.data s)) :
+    (hG : ∀ s, E s = true → H (.data s)) (hcoll : ∀ xs, Cd.coll xs) :
     Source (Inox.Quotient.classGraph O Ps (leastX O Ps F Rep) A Ans) G O Ps P S
       (repCodes code (chosenRep O Ps F Rep)) Cd CT :=
   source_chosen hO hC hE (fun hc hk hs y z hy hz => hA.bools _ _ _ y z hc (hP hc hk hs) hy hz) hQ hK
-    hcl hCd hpre hcall hA.laws hA.equal hN hG hS
+    hcl hCd hpre hcall hA.laws hA.equal hN hG hS hcoll
 
 end
 

@@ -15,6 +15,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # Entailment by refutation, on numbered subterms
 
@@ -1677,7 +1678,7 @@ theorem RCache.entails_sound (hty : LogosTyping) {M : SmtModel} (hwf : model_wf 
     {lc : Nodes → β → Vals → Bool}
     (hlf : c.ok = true → ∀ T V, SoundV M T V → lf T V = true →
       __smtx_model_eval M φ = SmtValue.Boolean true)
-    (hlc : ∀ T V0 V, SoundV M T V0 → SoundV M T V → lc T (lb T V0) V = true → False)
+    (hlc : ∀ T V0 V, Wf T → SoundV M T V0 → SoundV M T V → lc T (lb T V0) V = true → False)
     (h : c.entails lf lb lc φ = true) :
     __smtx_model_eval M φ = SmtValue.Boolean true := by
   unfold RCache.entails at h
@@ -1686,7 +1687,7 @@ theorem RCache.entails_sound (hty : LogosTyping) {M : SmtModel} (hwf : model_wf 
   obtain ⟨hT, hs, _⟩ := hc hok
   have hφ' := (smtBEq_iff _ _).mp hφ
   have := entailsAt_sound hty hwf (wf_append hT hX) (extState_sound hs hsz _ _)
-    (fun V hV hl => by rw [hφ']; exact hlf hok _ V hV hl) (hlc _) hm
+    (fun V hV hl => by rw [hφ']; exact hlf hok _ V hV hl) (fun V0 V => hlc _ V0 V (wf_append hT hX)) hm
   rwa [hφ'] at this
 
 end Inox.Refute

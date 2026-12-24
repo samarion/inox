@@ -16,6 +16,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # Operations of the bodies of quantifiers as applications of lambdas
 

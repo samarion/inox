@@ -114,6 +114,7 @@ theorem fnTyped_of_type {O : Oracle} {P P0 : Program} (hO : O.Sound) (hTW : O.Ty
     (Inox.Quotient.det_types hT hl fun p m => Inox.Quotient.hasE_closed hT hO hW hI (hvs p m)
       (Inox.Quotient.detBs_mem hts _ (List.of_mem_zip (a := p.1) m).2)
       (hf _ (List.of_mem_zip (a := p.1) m).2 _ (hvs p m)))
+  have hA := hTW.toAnswered
   have ht : O.has_type P (.Env [] []) r u = true := by
     have h := Inox.Truth.fapply_sound_guarded hO hTW hr
     rw [(hTW.so hO).has_type _ _ _ _ (by twf)] at hw
@@ -200,8 +201,8 @@ theorem classGraph_not_stuck {w : Value} (hF : F w) {X : Asm} {n : Int} {vs : Li
 /-- **The applications of one code have results of one lowering**, where the codes are by classes,
 and each function value of a code is a congruent one that the graph of the input answers with its
 results. -/
-theorem appsAgree_congruent [ByResults] (off : ¬ByResults.on) (hO : O.Sound) (hTW : O.TypingWF Ps) (hQ : QuotKinds Ps S.kinds E D σ)
-    (hKT : KindTys Ps S.kinds E D σ) (hd : ∀ v, Cd.data v ↔ TypedData O Ps S.kinds E v)
+theorem appsAgree_congruent [ByResults] (off : ¬ByResults.on) [KeepsAdmitted O Ps] (hO : O.Sound) (hTW : O.TypingWF Ps) (hQ : QuotKinds Ps S.kinds E D σ)
+    (hKT : KindTys Ps S.kinds E D σ) (hd : ∀ v, Cd.data v ↔ TypedData O Ps S.kinds E v) (hcl : ∀ xs, Cd.coll xs)
     (hSC : SortsCmp EC Ps) (hcmp : ∀ s, E s = true → cmpT EC false (.ADTType (σ s) (D s)) = true)
     (hL : GLaws O Ps (TypedRep (CmpArgs EC) O Ps))
     (hS : RepKinds O Ps S.kinds Cd E D σ (fieldShapes Ps) (TypedRep (CmpArgs EC) O Ps)) {Eb : Id → Bool}
@@ -241,7 +242,7 @@ theorem appsAgree_congruent [ByResults] (off : ¬ByResults.on) (hO : O.Sound) (h
     ⟨by simpa using has_tuple_length h,
       hasE_of_hass hQ hKT (fun v => (hd v).1) k1 g1 h⟩
   have hhas : ∀ {u}, HasE O Ps (Inox.Lowered.kindTy σ D k) u → Has S.kinds Cd k u := fun h =>
-    has_of_hasE hQ hKT (fun v => (hd v).2) h rfl k2 g2
+    has_of_hasE hQ hKT (fun v => (hd v).2) hcl h rfl k2 g2
   obtain ⟨l1, z1⟩ := hzip hvs
   obtain ⟨l2, z2⟩ := hzip hus
   obtain ⟨-, m, hm⟩ := (Inox.Quotient.classGraph_applied hO hf.ans).1 hr
@@ -257,7 +258,7 @@ theorem appsAgree_congruent [ByResults] (off : ¬ByResults.on) (hO : O.Sound) (h
     refine ⟨?_, Inox.Quotient.pos_of_hasE hSC h (cmpT_kindTy hcmp _ (repKind_le hB.sub ki))⟩
     rw [Inox.Lowered.shapeT_kindTy (repKind_le hB.sub ki)]
     exact Inox.Quotient.hasS_of_boolRep (hB.shape ki
-      (has_of_hasE hQ hKT (fun v => (hd v).2) h rfl (repKind_le hB.sub ki) (List.all_eq_true.mp g1 _ hi)))
+      (has_of_hasE hQ hKT (fun v => (hd v).2) hcl h rfl (repKind_le hB.sub ki) (List.all_eq_true.mp g1 _ hi)))
   -- the function value has equal results on the arguments
   obtain ⟨m2, u0, h1, h2⟩ := hf.congr vs us (by rw [Inox.Quotient.shapeA_length, l1])
     (by rw [Inox.Quotient.shapeA_length, l2]) (fun i U a b e1 e2 e3 => by
@@ -275,8 +276,8 @@ theorem appsAgree_congruent [ByResults] (off : ¬ByResults.on) (hO : O.Sound) (h
   have hs : SelfTs O Ps (ks.map (Inox.Lowered.kindTy σ D)) us := by
     have : TCVL O Ps (ks.map (Inox.Lowered.kindTy σ D)) us := tcvl_of_zip l2 fun p hp => by
       obtain ⟨i, hi, e⟩ := List.mem_map.mp (List.of_mem_zip (a := p.1) hp).2
-      exact tcv_of_hasE hO.toSoundRest hN (z2 p hp) (e ▸ hNk g ks k hg i hi)
-    exact fun W _ => ⟨tcvl_oracle this, fun on => absurd on off⟩
+      exact tcv_of_hasE hO hN (z2 p hp) (e ▸ hNk g ks k hg i hi)
+    exact ⟨this, fun on => absurd on off⟩
   have hc := hf.code.csame hCC hf'.code
   rw [hf.ty] at hc
   obtain ⟨m3, u1, h3, h4⟩ := (csame_apply_fun hO hTW hs hc).1 m2 u0

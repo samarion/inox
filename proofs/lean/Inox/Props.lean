@@ -16,6 +16,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # Propositions and predicates
 
@@ -58,7 +59,7 @@ def propFacts : Expr → Bool → List (Expr × Bool)
   | .PropOr es, false => propFactsL es false
   | .PropImplies a b, false => propFacts a true ++ propFacts b false
   | .PropAnd _, false | .PropOr _, true | .PropImplies _ _, true | .PropEquals _ _, _
-  | .PropIf _ _ _, _ | .Forall _ _, _ | .FunctionInvocation _ _ _, _ => []
+  | .PropIf _ _ _, _ | .Forall _ _, _ | .FunctionInvocation _ _ _, _ | .PropAssume _ _, _ => []
   | e, b => boolFacts e b
 
 /-- What the same truth of each of the propositions says. -/
@@ -102,6 +103,10 @@ inductive PTyF (D : List Data) (S : List Sig) (pc : Bool) :
       s.prop = true → s.ret = .BooleanType → args.length = s.params.length →
       (∀ p ∈ args.zip (s.params.map Prod.snd), HasTy D S Γ p.1 p.2) →
       PTyF D S pc Φ Γ (.FunctionInvocation s.name [] args)
+  /-- A proposition under the assumption of any proposition: its truth, where it has one, is that
+  of the proposition (`ftruth_propAssume`), and its term that of the proposition. -/
+  | assume {Φ : List (Expr × Bool)} {Γ : List (Id × Ty)} {p b : Expr} : PTyF D S pc Φ Γ b →
+      PTyF D S pc Φ Γ (.PropAssume p b)
 
 /-- `e` is a proposition of the fragment (`PTyF`), of which nothing more is known. -/
 abbrev PTy (D : List Data) (S : List Sig) (pc : Bool) (Γ : List (Id × Ty)) (e : Expr) : Prop :=
@@ -212,6 +217,7 @@ theorem ptr_bool (hty : LogosTyping) {S : List Sig} (hS : SigOk D S) {Γ : List 
         (R := fun a T => __smtx_typeof (tr D S Γ a) = trT D T)
         (by simpa using hl) (fun p hp => tr_typeof hS (hargs p hp)) (hS.params s hmem)
     rw [h2, hret]; rfl
+  | assume _ ih => simpa only [tr] using ih
 
 /-! ## The agreement of propositions -/
 
@@ -242,6 +248,51 @@ theorem ftruth_call (n : Int) (env : Env) (f : Id) (args : List Expr) :
   rw [ftruthA_leaf _ _ _ _ _ _ rfl, fevalA]
   cases h : feval_list G O P n env args <;> rfl
 
+omit [FunTyping] [FunCodes] in
+/-- A proposition under the assumption of a proposition holds or fails, where it does, as the
+proposition does: the assumption only decides whether it has a truth. -/
+theorem ftruth_propAssume (hO : O.Sound) {n : Int} {env : Env} {p b : Expr} {r : Bool}
+    (h : ftruth G O P n env (.PropAssume p b) = .Ok r) :
+    (∃ m, ftruth G O P m env p = .Ok true) ∧ ftruth G O P n env b = .Ok r := by
+  rw [ftruthA_leaf _ _ _ _ _ _ rfl] at h
+  cases hv : feval G O P n env (.PropAssume p b) with
+  | Stuck => rw [hv] at h; cases h
+  | OutOfFuel => rw [hv] at h; cases h
+  | Ok v =>
+    rw [hv] at h
+    refine ⟨(feval_propAssume_inv hO hv).1, ?_⟩
+    have hb := feval_propAssume_body hv
+    cases hf : propForm b
+    · rw [ftruthA_leaf _ _ _ _ _ _ hf, hb]; exact h
+    · rw [feval_propForm hf] at hb
+      cases hb
+      simp only [leafT] at h
+      by_cases hn : n ≤ 0
+      · simp only [hn, ↓reduceIte] at h; cases h
+      simp only [hn, hf, ↓reduceIte] at h
+      rw [Inox.FLocal.ftruth_capture Inox.FLocal.asmC_local] at h
+      exact (ftruth_mono_allA hO (Asm.Le.refl _) (by omega : n - 1 ≤ n) b _).ok h
+
+/-- The propositions that the proposition `e` assumes around it, which hold, with some fuel, where
+`e` holds or fails (`pcondsE_hold`). -/
+def pcondsE : Expr → List Expr
+  | .PropAssume p b => p :: pcondsE b
+  | _ => []
+
+omit [FunTyping] [FunCodes] in
+/-- Where a proposition holds or fails, the propositions that it assumes around it hold. -/
+theorem pcondsE_hold (hO : O.Sound) {env : Env} :
+    ∀ {e : Expr} {n : Int} {r : Bool}, ftruth G O P n env e = .Ok r →
+      ∀ p ∈ pcondsE e, ∃ m, ftruth G O P m env p = .Ok true
+  | e, n, r, h, p, hp => by
+    cases e
+    case PropAssume a b =>
+      obtain ⟨ha, hb⟩ := ftruth_propAssume hO h
+      rcases List.mem_cons.mp hp with rfl | hp
+      · exact ha
+      · exact pcondsE_hold hO hb p hp
+    all_goals simp [pcondsE] at hp
+
 mutual
 /-- `ok` holds of the parameters of the quantifiers of the proposition `e`. -/
 def quantsB (ok : List Param → Bool) : Expr → Bool
@@ -250,6 +301,7 @@ def quantsB (ok : List Param → Bool) : Expr → Bool
   | .PropNot a => quantsB ok a
   | .PropImplies a b | .PropEquals a b => quantsB ok a && quantsB ok b
   | .PropIf c a b => quantsB ok c && quantsB ok a && quantsB ok b
+  | .PropAssume _ b => quantsB ok b
   | _ => true
 /-- `quantsB` of each of the propositions `es`. -/
 def quantsAllB (ok : List Param → Bool) : List Expr → Bool
@@ -272,6 +324,7 @@ theorem quantsB_true : ∀ e : Expr, quantsB (fun _ => true) e = true
   | .PropNot a => by simpa only [quantsB] using quantsB_true a
   | .PropImplies a b | .PropEquals a b => by simp [quantsB, quantsB_true a, quantsB_true b]
   | .PropIf c a b => by simp [quantsB, quantsB_true c, quantsB_true a, quantsB_true b]
+  | .PropAssume _ b => by simpa only [quantsB] using quantsB_true b
   | e => by cases e <;> first | rfl | (simp [quantsB, quantsB_true, quantsAllB_true])
 theorem quantsAllB_true : ∀ es : List Expr, quantsAllB (fun _ => true) es = true
   | [] => rfl
@@ -291,7 +344,7 @@ theorem propFacts_hold [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk 
       | (cases he; done)
       | (simp only [propFacts]; exact hb)
       | exact fun _ h => by simp [propFacts] at h
-  | all | equals | ite | call => exact fun _ _ h => by simp [propFacts] at h
+  | all | equals | ite | call | assume => exact fun _ _ h => by simp [propFacts] at h
   | andNil | orNil => exact fun {b} _ _ h => by cases b <;> simp [propFacts, propFactsL] at h
   | andCons _ _ ih ihl =>
     intro b ht
@@ -519,6 +572,10 @@ theorem pev_of [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S) (hP
       exact hpc hpc' n s hmem hp _ vs b hvsT ht
     · cases ht
     · cases ht
+  | assume _ ih =>
+    replace ih := ih (by simpa only [quantsB] using hk)
+    intro n env b hE hBd hΦ ht M hw hc hpc hV
+    simpa only [tr] using ih n env b hE hBd hΦ (ftruth_propAssume hO ht).2 M hw hc hpc hV
 
 /-- Where a proposition of the fragment holds or fails with `n` fuel, its term is true or false
 in the models where the calls of the functions and of the predicates and the variables agree, in a

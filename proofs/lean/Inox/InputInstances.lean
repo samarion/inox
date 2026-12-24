@@ -2,6 +2,7 @@
 module
 
 import all Inox.Input
+import all Inox.Reading
 import all Logos.Sexp
 
 /-!
@@ -38,7 +39,7 @@ def sortless (text f : String) : Bool :=
 /-- What the expression `s` reads as with the table of the certificate `text`. -/
 def readWith (text s : String) : Except String Expr :=
   match Sexp.Parser.sexp!.run s with
-  | .ok s => readExpr ⟨tableOf text, "Int", true, []⟩ 100 s
+  | .ok s => readExpr { table := tableOf text } 100 s
   | .error e => .error e
 
 /-- The function `u!1 : () → T` without type arguments, called at `Int` and at `Bool`. -/

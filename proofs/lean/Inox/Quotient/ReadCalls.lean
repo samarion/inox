@@ -258,9 +258,9 @@ def rwFun (N : ReadNames) : FunDef → FunDef
 def rwCtor (N : ReadNames) : Constructor → Constructor
   | .Constructor c s fs => .Constructor c s (rwPs N fs)
 
-/-- The interpretation with `rwE` in its body. -/
+/-- The interpretation with `rwTy` in its types and `rwE` in its body. -/
 def rwInterp (N : ReadNames) : Interpretation → Interpretation
-  | .Interpretation f tps ps b => .Interpretation f tps ps (rwE N b)
+  | .Interpretation f tps ps pts r b => .Interpretation f tps ps (rwTys N pts) (rwTy N r) (rwE N b)
 
 /-- The sort and the type of the field `sel`, where it is the one field of a constructor of `cs`. -/
 def repField (cs : List Constructor) (sel : Id) : Option (Id × Ty) :=

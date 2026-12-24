@@ -1,7 +1,6 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
-public import Inox.Joined.AdmitsSameOf
 public import Inox.Joined.Applications
 public import Inox.Joined.InfTypes
 public import Inox.Joined.PerKnown
@@ -31,7 +30,7 @@ namespace Inox.Joined
 open Inox.Semantics Inox.Bridge
 
 /-- The semantics gives the types of `toldTy` exactly to the values of the classes by results. -/
-theorem resultsOk_of_det [ByResults] {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P)
+theorem resultsOk_of_det [ByResults] {O : Oracle} (hO : O.Sound) {P : Program} [KeepsAdmitted O P] (hTW : O.TypingWF P)
     (on : ByResults.on) (hD : TypesDetR O P) : ResultsOk O P where
   told T hT E v := by
     have hT : Sh P T ∨ KnR P T := (toldTy_cases hT).imp_right And.right
@@ -39,7 +38,6 @@ theorem resultsOk_of_det [ByResults] {O : Oracle} (hO : O.Sound) {P : Program} (
     · refine (has_type_told (T := T) hO hTW (by simp only [Told, toldTy, hT, Bool.true_or]) E v).trans ⟨val_fo (sh_fo hT), And.left⟩
     · exact (has_type_iff_perR hO hTW hD (applyMono_withAnswers hO O.answer) hT E v).trans
         ⟨fun h => ⟨perT_tcv _ _ _ h, fun _ => h⟩, fun h => h.2 on⟩
-  adm _ := admitsSame_of_typingWF hTW
 
 /-- The types of the function values that the link reads are ones whose values the semantics tells,
 and that the relation of the classes speaks of, as the types of the variables that lambdas capture,
@@ -89,7 +87,7 @@ def perLinkOk [ByResults] (R : InputRead) (L : Link) : Bool :=
 theorem perLinkOk_interps [ByResults] (R : InputRead) (is : List Interpretation) (L : Link) :
     perLinkOk { R with interps := is } L = perLinkOk R L := rfl
 
-theorem perLink_of_check [ByResults] {O : Oracle} (hO : O.Sound) {R : InputRead}
+theorem perLink_of_check [ByResults] {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program]
     (hTW : O.TypingWF R.program) {L : Link}
     (hR : ByResults.on → ResultsOk O R.program) (hL : perLinkOk R L = true) :
     PerLink O R L := by

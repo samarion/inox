@@ -8,6 +8,7 @@ import all Inox.Semantics
 
 @[expose] public section
 
+
 /-!
 # The evaluation of the proofs reads only the free variables of an expression
 

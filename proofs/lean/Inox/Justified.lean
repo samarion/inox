@@ -26,6 +26,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # Facts justified by the tags of their clauses
 

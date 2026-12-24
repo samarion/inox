@@ -14,6 +14,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # The match of two types, computed
 
@@ -173,6 +174,21 @@ def sameClosed (tenv : List TypeBinding) (T T' : Ty) : Bool :=
 theorem sameClosed_pairs {tenv : List TypeBinding} {T T' : Ty} (h : sameClosed tenv T T' = true) :
     pair_type tenv [] [] T T' = some [] := by
   unfold sameClosed at h
+  split at h
+  · next heq => exact pairTy_eq heq
+  · cases h
+
+/-- `T`, in the type environment `tenv`, and `T'`, in the type environment `tenv'`, are the same type,
+up to the names of bound variables, that reads no variable. -/
+def sameIn (tenv tenv' : List TypeBinding) (T T' : Ty) : Bool :=
+  match pairTy (Inox.tyDepth T + tenvDepth tenv + Inox.tyDepth T' + tenvDepth tenv' + 1) tenv tenv' []
+      T T' with
+  | some (some []) => true
+  | _ => false
+
+theorem sameIn_pairs {tenv tenv' : List TypeBinding} {T T' : Ty} (h : sameIn tenv tenv' T T' = true) :
+    pair_type tenv tenv' [] T T' = some [] := by
+  unfold sameIn at h
   split at h
   · next heq => exact pairTy_eq heq
   · cases h

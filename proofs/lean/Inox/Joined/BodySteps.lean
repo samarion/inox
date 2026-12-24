@@ -19,6 +19,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # The steps of the simplifications of the definitions
 

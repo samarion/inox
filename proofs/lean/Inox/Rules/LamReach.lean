@@ -18,6 +18,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # The calls that evaluation goes through, also in the bodies of lambdas
 
@@ -557,7 +558,7 @@ theorem kSound_withDefined : ∀ {n : Nat} {K : List (SmtTerm × Bool)}, KSound 
 
 theorem kSound_knowEq [G.Reads] {K : List (SmtTerm × Bool)} (hK : KSound M K) (hs : List SmtTerm) :
     KSound M (p.knowEq J hs K) := by
-  obtain ⟨PW, hTW⟩ := C.hTW
+  have hTW := C.hTW
   unfold Paths.knowEq
   dsimp only
   replace hK := kSound_withDefined C hctx hJ (n := 8) hK
@@ -649,7 +650,7 @@ theorem called_of_reachedLam [G.Reads] (hD : dataCheck D = true) {qs : List LamC
     (hqs : ∀ q ∈ qs, lamCodeB D S q = true ∧ q.Runs G O P D S M) {K : List (SmtTerm × Bool)}
     (hK : KSound M K) {c : SmtTerm} (h : p.reachedLam D S qs J K c = true) :
     Called G O P D S M c := by
-  obtain ⟨PW, hTW⟩ := C.hTW
+  have hTW := C.hTW
   simp only [Paths.reachedLam, Bool.or_eq_true, List.any_eq_true] at h
   rcases h with h | ⟨c', hc', h⟩
   · exact called_of_reachedBy C.hO hTW C.hty C.hS C.hP C.hEnv hctx hJ hK h

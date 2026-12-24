@@ -8,6 +8,7 @@ import all Inox.Semantics
 
 @[expose] public section
 
+
 /-!
 # A program with sets of reals satisfies the solver's assumption
 
@@ -91,7 +92,7 @@ def prog : Program := .Program (realFuns ++ setFuns)
     .Constructor "One" "SetTree" [.Param "svalue" BagProgram.T], .Constructor "Empty" "SetTree" []]
   [.Sort "Real" [] none (some "fraction_eq"), .Sort "Fraction" [] (some "fraction_inv") none,
     .Sort "Set" ["T"] none (some "sameElements"), .Sort "SetTree" ["T"] none none]
-  [.Interpretation "div_by_zero" [] ["x"]
+  [.Interpretation "div_by_zero" [] ["x"] [.ADTType "Real" []] (.ADTType "Real" [])
     (.IfExpr (.Equals (v "x") (lit 1 2)) (lit 2 3) (v "x"))] .NoFunctionEquality .TotalFunctions
 
 abbrev SR : Ty := S Re

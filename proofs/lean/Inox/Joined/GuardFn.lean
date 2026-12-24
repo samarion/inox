@@ -55,6 +55,7 @@ theorem dataOnto_kf {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF
     {r : TermSteps} {Rf : List Refinement} {eqs : List Equation} {extra : List FunDef}
     {fe : FunctionEquality} {G : Graph} {C : Codes} {CT : DCodes} {Cd : Vals} {up : Value → Value}
     (hrp : C.Plain) (hdat : ∀ v, Cd.data v)
+    (hcoll : CollOfHas O (programWithR (dataOf r) Rf eqs extra fe) (L.sig R).cmap C CT Cd (L.sig R).clSorts)
     (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' → (L.sig R).cmap d tps' = some c' → c = d)
     (hrm : richMapOk R.ctors R.sorts (L.sig R).ctors (dataOf r) L.τ L.τs L.μ L.kf = true)
     (hfn : FnOnto (L.sig R).cmap C Cd CT (L.cgFn R) (L.ontoFn R)) (hkf : L.kfOk R = true)
@@ -66,13 +67,15 @@ theorem dataOnto_kf {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF
     (ElCtors.fo (link_elKinds L R)) foA_spec
     (fun _ _ _ h => ⟨(ontoKf_spec h).2.2.2, (ontoKf_spec h).2.2.1⟩) (fun a c s h1 h2 E w hw => by
       obtain ⟨i, rfl⟩ := hU.wrap w a c s E (by simp only [Link.sig, h1, h2]) hw
-      exact ⟨i, [], rfl⟩) n
+      exact ⟨i, [], rfl⟩) ⟨_, fun s Us hd _ => by
+        obtain ⟨_, _, _, _, _, _, _, hE, -⟩ := kfOk_spec hkf hd; exact hE, hcoll⟩ n
 
 /-- `DataRight` of the datatypes of `kf`, for those of `rightKf` (`kind_right`). -/
 theorem dataRight_kf {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
     {r : TermSteps} {Rf : List Refinement} {eqs : List Equation} {extra : List FunDef}
     {fe : FunctionEquality} {G : Graph} {C : Codes} {CT : DCodes} {Cd : Vals} {up : Value → Value}
     (hDk : DataOk (dataOf r)) (hrp : C.Plain) (hdat : ∀ v, Cd.data v)
+    (hcoll : CollOfHas O (programWithR (dataOf r) Rf eqs extra fe) (L.sig R).cmap C CT Cd (L.sig R).clSorts)
     (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' → (L.sig R).cmap d tps' = some c' → c = d)
     (hrm : richMapOk R.ctors R.sorts (L.sig R).ctors (dataOf r) L.τ L.τs L.μ L.kf = true)
     (hfn : FnOnto (L.sig R).cmap C Cd CT (L.cgFn R) (L.ontoFn R)) (hkf : L.kfOk R = true)
@@ -83,7 +86,7 @@ theorem dataRight_kf {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingW
   have hEl := link_elKinds L R
   have hCl := link_clKinds L R
   kind_right (E := (L.sig R).eqSorts) (Q := (L.sig R).clSorts) hO hTW hrp (kindsF_link hkf)
-    (dataTyF_link hrm) hDk (dataOnto_kf hO hTW hrp hdat hK hrm hfn hkf hU) hfn hK hEl.fo foA_spec
+    (dataTyF_link hrm) hDk (dataOnto_kf hO hTW hrp hdat hcoll hK hrm hfn hkf hU) hfn hK hEl.fo foA_spec
     (fun _ _ hd _ => (kfOk_spec hkf hd).choose_spec.choose_spec.choose_spec.2.2.2.2.1) hEl.1
     (fun _ _ _ _ hks hs => keysFos_of_cl hCl.2.1 (hCl.2.2 _ _ _ _ hks hs))
     (fun _ _ _ h => (rightKf_spec h).2.2) n
@@ -91,7 +94,8 @@ theorem dataRight_kf {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingW
 /-- `GuardUp` of a parameter of a type `T` lowered along it (`Link.gk`), where the graph answers its
 typing symbol by `typingGB` at the kind of the type along it, with the meaning that the value it finds is
 of the type of the parameter, and that its codes are those of the dispatchers. -/
-theorem guardUp_fn {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF R.program)
+theorem guardUp_fn {G : Graph} {O : Oracle}
+    [KeepsAdmitted O R.program] (hO : O.Sound) {P : Program} (hTW : O.TypingWF R.program)
     (hTP : O.TypingWF P) {D : List Data} (hD : DataOk D) (hF : FoData D) (hPD : ProgData D P)
     {Cd : Vals} {cd : Ty → Value → Int} {dk : Id → List Ty → Bool} {ns : List Id}
     (hfn : FnOnto (L.sig R).cmap (codesT O R.program cd) Cd (linkCT O cd R L) (L.cgFn R) (L.ontoFn R))
@@ -146,7 +150,8 @@ theorem guardUp_fn {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program} (hTW : 
 omit [FunTyping] [FunCodes] in
 /-- The values of the types of `Link.typesTcv`, of type-checked closures that the classes speak of, are of
 them as Inox types them. -/
-theorem typesTcv_has {O : Oracle} (hO : O.Sound) (hTW : O.TypingWF R.program)
+theorem typesTcv_has {O : Oracle}
+    [KeepsAdmitted O R.program] (hO : O.Sound) (hTW : O.TypingWF R.program)
     (hR : ByResults.on → ResTold O R.program) (hq : L.qt = true → ByResults.on) {T : Ty}
     (h : L.typesTcv R T = true) : erase T = T ∧ ∀ (E : List Binding) (v : Value),
       TCV O R.program T v → (ByResults.on → perTy R.program T = true → PerS O R.program T v v) →
@@ -155,10 +160,10 @@ theorem typesTcv_has {O : Oracle} (hO : O.Sound) (hTW : O.TypingWF R.program)
   obtain ⟨hE, h⟩ := h
   replace hE := Inox.Lowered.tyEq_eq _ _ _ hE
   refine ⟨hE, fun E v hv hs => ?_⟩
-  rcases h with (⟨hP, h⟩ | ⟨hN, h⟩) | ⟨hQ, h⟩
+  rcases h with (⟨hP, h⟩ | h) | ⟨hQ, h⟩
   · exact typed_of_tcvIn hO hTW (by simp [InputRead.program, Inox.Typing.PartialFns, hP])
       (dt := L.typedKf R) (fun s Us h => (instFix_spec h).2) _ v T (Nat.lt_succ_self _) h hE hv E
-  · exact hTW.detC _ _ (typed_of_tcv hO hTW T (.inr hN) h hE E hv)
+  · exact hTW.detC _ _ (typed_of_tcv hO hTW T (.inr h) hE E hv)
   · refine (hR (hq hQ) T h E v).2 ⟨hv, fun on => hs on ?_⟩
     rcases toldTy_cases h with h | ⟨-, h⟩
     · exact perTy_of_fo _ (sh_fo h)
@@ -168,7 +173,8 @@ omit [FunTyping] [FunCodes] in
 /-- `GuardUp` of a parameter of a type `T` that needs no guard (`Link.freeElem`): every value of the
 sort that `T` is lowered to is what a value of the kind along `T` is lowered to (`kA_onto`), one that
 Inox types (`typesTcv_has`). -/
-theorem guardUp_free {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF R.program)
+theorem guardUp_free {G : Graph} {O : Oracle}
+    [KeepsAdmitted O R.program] (hO : O.Sound) {P : Program} (hTW : O.TypingWF R.program)
     (hR : ByResults.on → ResTold O R.program) (hq : L.qt = true → ByResults.on)
     (hTP : O.TypingWF P) {Cd : Vals} {C : Codes} (hrp : C.Plain) {CT : DCodes} {r : TermSteps}
     (hfn : FnOnto (L.sig R).cmap C Cd CT (L.cgFn R) (L.ontoFn R))
@@ -177,6 +183,7 @@ theorem guardUp_free {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program} (hTW 
     (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' → (L.sig R).cmap d tps' = some c' → c = d)
     (hCl : ∀ g v, Cd g v → ∃ ps b e, v = .ClosureV ps b e)
     (hCd : ∀ F g v, L.cgFn R (erase F) = some g → Cd g v → CVal O R.program (erase F) v)
+    (hcl : ∀ xs, Cd.coll xs → Dist O R.program xs)
     {T T' : Ty} {k : LK} (h : L.freeElem R r T = some (T', k))
     (hwf : ∀ E w, O.WF (.has_type P E w (lowTy L.τs L.μ T))) :
     GuardUp G O R.program P (L.sig R) C Cd CT none T T' k := by
@@ -194,12 +201,12 @@ theorem guardUp_free {G : Graph} {O : Oracle} (hO : O.Sound) {P : Program} (hTW 
   obtain ⟨x, -, hx, hv⟩ := kA_onto (E := (L.sig R).eqSorts) hO hTP hrp (hU _) hfn hK
     (ElCtors.fo (link_elKinds L R)) foA_spec hkA hon (Nat.lt_succ_self _) hwt
   have ho := kA_ofTy hA (fun _ g v _ => hCl g v) _ x T (Nat.lt_succ_self _) hkA hx
-  have ht := kA_tcv (P := R.program) hA (fun F g v h1 h2 => (hCd F g v h1 h2).1) _ x T
-    (Nat.lt_succ_self _) hkA hx ho
+  have ht := kA_tcv (P := R.program) hA (kfdom_eqEv hkf)
+    (fun F g v h1 h2 => (hCd F g v h1 h2).1) hcl _ x T (Nat.lt_succ_self _) hkA hx ho
   obtain ⟨tys0, vars⟩ := E0
   cases hE0
   have h := hht vars x (hE ▸ ht) fun on hp => by
-    have := kA_per (P := R.program) hA (fun F g v h1 h2 => (hCd F g v h1 h2).2 on) _ x T
+    have := kA_per (P := R.program) hA (kfdom_eqEv hkf) (fun F g v h1 h2 => (hCd F g v h1 h2).2 on) hcl _ x T
       (Nat.lt_succ_self _) hkA hx ho (by rwa [hE])
     rwa [hE] at this
   exact ⟨x, hTW.not_false (q := .has_type R.program (.Env [] vars) x T) h, hx, hv, fun _ => h⟩

@@ -7,6 +7,7 @@ import all Inox.Semantics
 
 @[expose] public section
 
+
 /-!
 # The solver's assumption on reads, from the laws of the functions and a check of the program
 

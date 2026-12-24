@@ -35,7 +35,7 @@ values in it, which a value of a type of `stepResTy` doesn't have (`ext_stepResT
 A step may be at any position of the body, also inside of arguments of calls and of lambdas
 (`lamStepAt`), where the body type checks and its values hold no functions. The variables of the
 body have values of the types that their kinds in the query tell (`CtxH`), so both hold in the
-environments of the applications (`ArgsIn`).
+environments of the applications (`BodyArgs`).
 -/
 
 namespace Inox.Joined
@@ -244,14 +244,14 @@ variable {O : Oracle} {P : Program} {S : Prop}
 /-- Values of a type of `sameValTy` that are the same up to the bodies of function values are the
 same. -/
 theorem sameValTy_same {T : Ty} (hT : sameValTy (pCs P) (pSs P) T = true) {v w : Value}
-    (h : Follow.VR O P S v w) (hw : TCV O P (erase T) w) : v = w := by
+    (h : Follow.VR O P S v w) (hw : TCW O P (erase T) w) : v = w := by
   simp only [sameValTy, ctxTy, Bool.and_eq_true, Bool.or_eq_true] at hT
   obtain ⟨hT, hc⟩ := hT
-  rcases hT with hT | ⟨hF, hT⟩
-  · exact vr_same (tcvTy_parts _ _).comp (fun _ _ h => by simp [compTy] at h)
+  rcases hT with hT | ⟨⟨hF, hT⟩, hQ⟩
+  · exact vr_same (tcvTy_parts _).comp (fun _ _ h => by simp [compTy] at h)
       (fun _ _ _ h => by simp [compTy] at h) hw ⟨hT, hc⟩ h
   · exact vr_same (hasTy_parts (hasTyFieldsB_ok hF)).comp (fun _ _ h => by simp [compTy] at h)
-      (fun _ _ _ h => by simp [compTy] at h) hw ⟨by rw [hasTyOk_erase]; exact hT, hc⟩ h
+      (fun _ _ _ h => by simp [compTy] at h) hw ⟨⟨by rw [hasTyOk_erase]; exact hT, eqCov_of_eqFree hQ⟩, hc⟩ h
 
 end
 
@@ -507,7 +507,7 @@ def AppsTo (O : Oracle) (P : Program) (A : List Value → Prop) (x : Bool) (w w'
 
 /-- The arguments `as` that the parameters `ps` take in an environment of `E`, with the variables
 `vs` around the lambda. -/
-def ArgsIn (E : Env → Prop) (ps : List Param) (env : Env) (as : List Value) : Prop :=
+def BodyArgs (E : Env → Prop) (ps : List Param) (env : Env) (as : List Value) : Prop :=
   ∀ bs, bind_all (param_ids ps) as = .Ok bs → E (.Env (env_types env) (append_env bs (env_vars env)))
 
 /-- The applications of the closure of the simplified body have the values of those of the
@@ -515,7 +515,7 @@ closure of the body. -/
 theorem appsTo_of_runTo (hO : O.Sound) {x : Bool} {b b' : Expr} (h : RunTo O P E x b b') {ps : List Param}
     {env : Env} {w : Value} (hw : ∀ {n as r}, fapply noGraph O P n w as = .Ok r →
       ∃ m, fapply noGraph O P m (.ClosureV ps b env) as = .Ok r) :
-    AppsTo O P (ArgsIn E ps env) x w (.ClosureV ps b' env) := by
+    AppsTo O P (BodyArgs E ps env) x w (.ClosureV ps b' env) := by
   intro n as r hA hr
   obtain ⟨m, hr⟩ := hw hr
   obtain ⟨tys, vs⟩ := env
@@ -539,7 +539,7 @@ theorem appsTo_of_body (hO : O.Sound) {Γ : List (Id × Ty)} {c : List Expr} {x 
     (hc : ∀ as bs, bind_all (param_ids ps) as = .Ok bs → CondsH O P c (.Env tys (append_env bs vs)))
     {w : Value} (hw : ∀ {n as r}, fapply noGraph O P n w as = .Ok r →
       ∃ m, fapply noGraph O P m (.ClosureV ps b (.Env tys vs)) as = .Ok r) :
-    AppsTo O P (ArgsIn (CtxH O P Γ) ps (.Env tys vs)) x w (.ClosureV ps b' (.Env tys vs)) :=
+    AppsTo O P (BodyArgs (CtxH O P Γ) ps (.Env tys vs)) x w (.ClosureV ps b' (.Env tys vs)) :=
   fun hA hr => appsTo_of_runTo hO h hw (fun bs hb => ⟨hA bs hb, hc _ bs hb⟩) hr
 
 mutual

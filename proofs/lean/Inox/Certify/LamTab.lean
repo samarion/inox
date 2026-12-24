@@ -37,12 +37,12 @@ variable [ByResults]
 
 /-- The lambdas that the rules know of the query. -/
 def lamTab (R : InputRead) (r : TermSteps) (L : Link) : LamTab :=
-  ⟨lamCodesOf R r L ++ liftCodesOf R r L, lamFailsOf R r L,
+  ⟨lamCodesOf R r L ++ liftCodesOf R r L, lamFailsOf true R r L,
     fun q1 q2 => lamPairB L q1 q2 || liftPairB q1 q2⟩
 
 theorem lamTab_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
     lamTab { R with interps := is } r L = lamTab R r L := by
-  have h2 : ∀ L', lamFailOkB { R with interps := is } r L' = lamFailOkB R r L' := fun L' => by
+  have h2 : ∀ L', lamFailOkB true { R with interps := is } r L' = lamFailOkB true R r L' := fun L' => by
     funext u e
     simp only [lamFailOkB, lamCond_interps, sig_interps, simpBodiesRev_interps, reflB_interps]
     rfl
@@ -64,7 +64,7 @@ theorem lamEqX_interps (R : InputRead) (is : List Interpretation) (r : TermSteps
 /-- **The codes of the lambdas of the query have their meaning** in the models that agree with the
 graph of the link. -/
 theorem lamTab_means [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) (hR : O.Respects)
-    {R : InputRead} (hTW : O.TypingWF R.program) {r : TermSteps} {L0 L : Link}
+    {R : InputRead} [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program) {r : TermSteps} {L0 L : Link}
     {G : Graph} [G.Reads] [G.Unfolds] {vs : List Value}
     (hG : G = appGraph (linkCd O R.program) O R L (codesT O R.program (linkCd O R.program)) (dataOf r))
     (hL : LamsLinked O R r L0 L G vs) {Hs : List Ty → Ty → Id → Prop} (hinst : inst = mkTyping Hs)
@@ -111,15 +111,9 @@ theorem lamTab_means [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) 
     · obtain ⟨u, e, he, hqe⟩ := hok q hq
       exact lamCode_runs hO hR hD hTW hG hL hinst hty hS hP hbs hEnv hw hcalls hV he hqe
     · obtain ⟨l, hl, rfl⟩ := hlift q hq
-      exact liftLam_runs hO hR hD hTW hG hL hty hS hP hbs hEnv hw hcalls hV hl
-  · obtain ⟨hq, hf⟩ := List.mem_filter.mp hq
-    obtain ⟨u, e, he, hqe⟩ := hok q hq
-    obtain ⟨rfl, rfl⟩ := lamCode_eq hqe
-    simp only [Bool.and_eq_true] at hf
-    refine lamCode_failsAs hO hR hD hTW hL hinst hty hS hP hF0 hbs hEnv hw hcalls hV he ?_ hqe
-    obtain ⟨_, rfl | rfl⟩ := hL.link
-    · exact (congrFun (congrFun (lamFailOkB_inBs R r _ _) _) _).trans hf.1
-    · exact (congrFun (congrFun (lamFailOkB_inBs R r _ _) _) _).trans hf.2
+      exact liftLam_runs (hinst ▸ mkTyping_params Hs) hO hR hD hTW hG hL hty hS hP hbs hEnv hw hcalls hV hl
+  · exact (lamFailsOf_ok hO hR hTW hL hinst hty hS hP hF0 hbs hEnv hw hcalls hV q hq).mono
+      fun _ _ => .inl rfl
   · intro q1 hq1 q2 hq2 hE hg1 hg2 xs hT hC
     rcases Bool.or_eq_true_iff.mp hE with hE | hE
     · rw [hpair] at hE
@@ -136,7 +130,7 @@ theorem lamTab_means [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) 
 /-- **The lambdas that the query names are equal where the terms that they capture are**, in the models
 that agree with the graph of the link. -/
 theorem lamNames_eq [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent)
-    {R : InputRead} (hTW : O.TypingWF R.program) (hR : ByResults.on → ResultsOk O R.program)
+    {R : InputRead} [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program) (hR : ByResults.on → ResultsOk O R.program)
     {r : TermSteps} {L0 L : Link}
     {G : Graph} [G.Reads] [G.Unfolds] {vs : List Value} (hL : LamsLinked O R r L0 L G vs)
     (hty : LogosTyping) (hS : SigOk (dataOf r) (sigsR r))

@@ -4,7 +4,7 @@ module
 public import Inox.InputRoundTrip
 import all Inox.InputRoundTrip
 import all Inox.InputPrint
-import all Inox.Input
+import all Inox.Reading
 import all Logos.Sexp
 
 @[expose] public section

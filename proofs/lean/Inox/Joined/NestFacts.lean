@@ -47,7 +47,7 @@ variable [FunTyping] {K : CMap} {Cd : Vals} {C : Codes} {CT : DCodes}
 
 /-- **A value of a kind of `nestKind`, whose parts of the instances `U` are lowerings where `P` holds of
 them, is a lowering.** -/
-theorem up_own {Wk : LK → Prop} (hWt : ∀ ks, Wk (.tuple ks) → ∀ k ∈ ks, Wk k)
+theorem up_own (hcl : ∀ xs, Cd.coll xs) {Wk : LK → Prop} (hWt : ∀ ks, Wk (.tuple ks) → ∀ k ∈ ks, Wk k)
     (hWs : ∀ A e, Wk (.mset A e) → Wk e)
     (hW : ∀ (k : LK) (v' : Value), repKind W k = true → setTags σ T k = true → Wk k →
       HasV D v' (kindLowTy nm k) → ∃ v, Has K.kinds Cd k v ∧ VK K C k v v' CT)
@@ -124,7 +124,7 @@ theorem up_own {Wk : LK → Prop} (hWt : ∀ ks, Wk (.tuple ks) → ∀ k ∈ ks
             (Nat.le_of_lt_succ hn)) hk hg.2 (hWs A e hwk) (hasVall_iff.mp h.2.2 x' hx') (hPs _ _ hP x' hx')
       have h2 : ∀ x ∈ dedupPrims xs, ∃ x' ∈ xs', _ := fun x hx => h2 x (mem_dedupPrims.mp hx)
       refine ⟨.SetV (Inox.Lowered.kindTy σ T e) (dedupPrims xs),
-        .mset (fun x hx => ?_) (fun V hV => ?_) (dedupPrims_distinct xs), ?_⟩
+        .mset (fun x hx => ?_) (fun V hV => ?_) (dedupPrims_distinct xs) (hcl _), ?_⟩
       · obtain ⟨_, -, h, -⟩ := h2 x hx; exact h
       · rw [optTyEq_eq hg.1.1] at hV; cases hV; exact he
       · simp only [VK]

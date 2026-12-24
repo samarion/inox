@@ -6,6 +6,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # The meanings of the symbols of a template
 

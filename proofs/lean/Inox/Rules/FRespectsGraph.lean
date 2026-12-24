@@ -8,20 +8,6 @@ import all Inox.Semantics
 
 @[expose] public section
 
-/-!
-# Bridges from oracle laws to `FRespects`
-
-Constructs `ExtRespects`, `TypesRespect`, `GraphRespects` and `FRespects`:
-
-- `extRespects_of_noExt`, `extRespects_of_oracle`, `extRespects_of_sq`, `typesRespect_of_oracle`,
-  and `typesRespect_of_sq` derive `ExtRespects` and `TypesRespect` from oracle laws (`O.Sound`,
-  `O.Respects`, `O.TypingWF`) together with the extensional/type well-foundedness transfer or
-  `NoFunctionEquality`;
-- `graphRespects_noGraph`, `fRespects_noGraph`, and general `graphRespects_of_equiv` /
-  `graphRespects_of_eq`;
-- `fRespects_of_graph` packages `GraphRespects G` and oracle laws into `FRespects G O P`.
--/
-
 set_option linter.unusedVariables false
 set_option linter.unusedSectionVars false
 
@@ -558,35 +544,19 @@ private theorem noExt_ext_equal_ev_aux {O : Oracle} (hO : O.Sound) (hR : O.Respe
 /-- Derives `ExtRespects O P` unconditionally from `O.Sound`, `O.Respects`, and `NoExt P`. -/
 theorem extRespects_of_noExt {O : Oracle} (hO : O.Sound) (hR : O.Respects) {P : Program}
     (hNE : NoExt P) (hPW : EqvPropsWF O P) : ExtRespects O P where
-  ext_equal a a' b b' ha hb _ :=
-    ⟨hO.det_answer (noExt_ext_wf O hNE hPW a' b'),
-     noExt_ext_equal_ev_aux hO hR hNE hPW (sizeOf a + sizeOf b) a a' b b' (Nat.le_refl _) ha hb⟩
+  det_wfc _ _ h := ⟨_, h.detC QEquiv.sq_equivalence (Inox.QEquiv.rhs_sq hO.toSoundRest hR)⟩
   ext_wfc a a' b b' ha hb hw :=
     ⟨hw.elim fun β hβ =>
       ⟨β, hβ.inv (Inox.QEquiv.rhs_sq hO.toSoundRest hR) (.inr (.step (.ext_equal ha hb)))⟩,
      noExt_ext_equal_ev_aux hO hR hNE hPW (sizeOf a + sizeOf b) a a' b b' (Nat.le_refl _) ha hb⟩
 
-/-- Derives `ExtRespects O P` from `O.Sound`, `O.TypingWF PW`, and well-foundedness preservation
-on `EV`-related `.ext_equal` questions. -/
-theorem extRespects_of_oracle {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
-    {P : Program}
-    (hWF : ∀ a a' b b', EV a a' → EV b b' →
-      O.Det (.ext_equal P a b) (O.ext_equal P a b) → O.WF (.ext_equal P a' b')) :
-    ExtRespects O P where
-  ext_equal a a' b b' ha hb hdet :=
-    ⟨hO.det_answer (hWF a a' b b' ha hb hdet),
-     (qe_eq hTW.respecting (.ext_equal ha hb)).symm⟩
+/-- Derives `ExtRespects O P` from `O.Answered`. -/
+theorem extRespects_of_answered {O : Oracle} (hTW : O.Answered) {P : Program} : ExtRespects O P where
+  det_wfc _ _ h := ⟨_, h.detC QEquiv.sq_equivalence hTW.rhs_sq⟩
   ext_wfc a a' b b' ha hb hw :=
     ⟨hw.elim fun β hβ => ⟨β, hβ.inv hTW.rhs_sq (.inr (.step (.ext_equal ha hb)))⟩,
      (qe_eq hTW.respecting (.ext_equal ha hb)).symm⟩
 
-/-- Derives `ExtRespects O P` from `O.Sound`, `O.TypingWF PW`, and `QEquiv.SQ`-invariance of
-`O.WF`. -/
-theorem extRespects_of_sq {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
-    {P : Program} (hSQ : ∀ q q', SQ q q' → O.WF q → O.WF q') :
-    ExtRespects O P :=
-  extRespects_of_oracle hO hTW fun a a' b b' ha hb hdet =>
-    hSQ _ _ (.inr (.step (.ext_equal ha hb))) ⟨_, hdet⟩
 
 theorem forall_true_env_raw {ps qs : List Param} {e1 e2 : Env}
     (h : EV (.PropV (.Forall ps (.BooleanLiteral true)) e1)
@@ -601,24 +571,9 @@ theorem forall_true_env_raw {ps qs : List Param} {e1 e2 : Env}
   cases hy
   exact ⟨tys, tys2, _, _, [], rfl, rfl, xs, hx, Rel.of_captures (by simpa using hc)⟩
 
-/-- Derives `TypesRespect O P` from `O.TypingWF PW` and well-foundedness preservation across
-`EV`-related universal parameter binders. -/
-theorem typesRespect_of_oracle {O : Oracle} {PW : Program} (hTW : O.TypingWF PW) {P : Program}
-    (hWF : ∀ (penv1 penv2 : Env) (ps qs : List Param) (vs : List Value),
-      EV (.PropV (.Forall ps (.BooleanLiteral true)) penv1)
-         (.PropV (.Forall qs (.BooleanLiteral true)) penv2) →
-      O.WF (.params_have_types P penv1 vs ps) → O.WF (.params_have_types P penv2 vs qs)) :
-    TypesRespect O P := by
-  intro penv1 penv2 ps qs vs h
-  refine ⟨fun hw => hWF penv1 penv2 ps qs vs h hw, ?_⟩
-  exact qe_eq hTW.respecting (.params_have_types (values_refl' vs) (forall_true_env_raw h))
-
-/-- Derives `TypesRespect O P` from `O.TypingWF PW` and `QEquiv.SQ`-invariance of `O.WF`. -/
-theorem typesRespect_of_sq {O : Oracle} {PW : Program} (hTW : O.TypingWF PW) {P : Program}
-    (hSQ : ∀ q q', SQ q q' → O.WF q → O.WF q') :
-    TypesRespect O P :=
-  typesRespect_of_oracle hTW fun _ _ _ _ vs h =>
-    hSQ _ _ (.inr (.step (.params_have_types (values_refl' vs) (forall_true_env_raw h))))
+/-- Derives `TypesRespect O P` from `O.Answered`. -/
+theorem typesRespect_of_answered {O : Oracle} (hTW : O.Answered) {P : Program} : TypesRespect O P :=
+  fun _ _ _ _ vs h => qe_eq hTW.respecting (.params_have_types (values_refl' vs) (forall_true_env_raw h))
 
 end OracleBridges
 
@@ -636,42 +591,15 @@ theorem fRespects_of_graph {Gr : Graph} {O : Oracle} {P : Program}
     FRespects Gr O P :=
   { sound := hO, oracle := hR, graph := hG, ext := hExt, types := hTy }
 
-/-- Packages `GraphRespects Gr` with `NoExt P`, `EqvPropsWF O P`, `O.TypingWF PW`, and `WF`-transfer on
-`params_have_types` into `FRespects Gr O P`. -/
-theorem fRespects_of_graph_noExt {Gr : Graph} {O : Oracle} {PW P : Program}
-    (hO : O.Sound) (hR : O.Respects) (hTW : O.TypingWF PW) (hNE : NoExt P)
-    (hPW : EqvPropsWF O P) (hG : GraphRespects Gr)
-    (hWF : ∀ (penv1 penv2 : Env) (ps qs : List Param) (vs : List Value),
-      EV (.PropV (.Forall ps (.BooleanLiteral true)) penv1)
-         (.PropV (.Forall qs (.BooleanLiteral true)) penv2) →
-      O.WF (.params_have_types P penv1 vs ps) → O.WF (.params_have_types P penv2 vs qs)) :
-    FRespects Gr O P :=
-  fRespects_of_graph hO hR hG (extRespects_of_noExt hO hR hNE hPW) (typesRespect_of_oracle hTW hWF)
+/-- Packages `GraphRespects Gr` with `O.Answered` into `FRespects Gr O P`. -/
+theorem fRespects_of_answered {Gr : Graph} {O : Oracle} {P : Program}
+    (hO : O.Sound) (hR : O.Respects) (hTW : O.Answered) (hG : GraphRespects Gr) : FRespects Gr O P :=
+  fRespects_of_graph hO hR hG (extRespects_of_answered hTW) (typesRespect_of_answered hTW)
 
-/-- Packages `GraphRespects Gr` with `O.TypingWF PW` and `QEquiv.SQ`-invariance of `O.WF` into
-`FRespects Gr O P`. -/
-theorem fRespects_of_graph_sq {Gr : Graph} {O : Oracle} {PW P : Program}
-    (hO : O.Sound) (hR : O.Respects) (hTW : O.TypingWF PW)
-    (hSQ : ∀ q q', SQ q q' → O.WF q → O.WF q') (hG : GraphRespects Gr) :
-    FRespects Gr O P :=
-  fRespects_of_graph hO hR hG (extRespects_of_sq hO hTW hSQ) (typesRespect_of_sq hTW hSQ)
-
-/-- `FRespects noGraph O P` from `NoExt P`, `EqvPropsWF O P`, `O.TypingWF PW`, and parameter `WF` transfer. -/
-theorem fRespects_noGraph_noExt {O : Oracle} {PW P : Program}
-    (hO : O.Sound) (hR : O.Respects) (hTW : O.TypingWF PW) (hNE : NoExt P) (hPW : EqvPropsWF O P)
-    (hWF : ∀ (penv1 penv2 : Env) (ps qs : List Param) (vs : List Value),
-      EV (.PropV (.Forall ps (.BooleanLiteral true)) penv1)
-         (.PropV (.Forall qs (.BooleanLiteral true)) penv2) →
-      O.WF (.params_have_types P penv1 vs ps) → O.WF (.params_have_types P penv2 vs qs)) :
-    FRespects noGraph O P :=
-  fRespects_of_graph_noExt hO hR hTW hNE hPW graphRespects_noGraph hWF
-
-/-- `FRespects noGraph O P` from `O.TypingWF PW` and `QEquiv.SQ`-invariance of `O.WF`. -/
-theorem fRespects_noGraph_sq {O : Oracle} {PW P : Program}
-    (hO : O.Sound) (hR : O.Respects) (hTW : O.TypingWF PW)
-    (hSQ : ∀ q q', SQ q q' → O.WF q → O.WF q') :
-    FRespects noGraph O P :=
-  fRespects_of_graph_sq hO hR hTW hSQ graphRespects_noGraph
+/-- `FRespects noGraph O P` from `O.Answered`. -/
+theorem fRespects_noGraph_answered {O : Oracle} {P : Program} (hO : O.Sound) (hR : O.Respects)
+    (hTW : O.Answered) : FRespects noGraph O P :=
+  fRespects_of_answered hO hR hTW graphRespects_noGraph
 
 end GraphRespectsBuilders
 

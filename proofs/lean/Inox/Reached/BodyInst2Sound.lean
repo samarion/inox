@@ -18,6 +18,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # Instances of quantifiers of two variables that bodies assume hold
 

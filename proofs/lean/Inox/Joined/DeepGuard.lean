@@ -64,7 +64,8 @@ theorem mem_map_keys_iff {k : Value} : ∀ {es : List MapEntry}, k ∈ map_keys 
 
 mutual
 /-- Values of type-checked closures of a type of `deepTy` are of the type, as Inox types them. -/
-theorem has_type_deep (hO : O.Sound) (hTW : O.TypingWF P) (hP : Inox.Typing.PartialFns P)
+theorem has_type_deep
+    [KeepsAdmitted O P] (hO : O.Sound) (hTW : O.TypingWF P) (hP : Inox.Typing.PartialFns P)
     (E : List Binding) : ∀ (T : Ty), deepTy (pCs P) (pSs P) T = true → erase T = T → ∀ {v : Value},
       TCV O P T v → O.has_type P (.Env [] E) v T = true
   | .TupleType Ts, hT, hE, v, h => by
@@ -102,7 +103,8 @@ theorem has_type_deep (hO : O.Sound) (hTW : O.TypingWF P) (hP : Inox.Typing.Part
   | .PiType _ _, hT, hE, v, h | .SigmaType _ _, hT, hE, v, h => by
     simp only [deepTy] at hT
     exact typed_of_typedPart hO hTW hP hT hE E h
-theorem has_types_deep (hO : O.Sound) (hTW : O.TypingWF P) (hP : Inox.Typing.PartialFns P)
+theorem has_types_deep
+    [KeepsAdmitted O P] (hO : O.Sound) (hTW : O.TypingWF P) (hP : Inox.Typing.PartialFns P)
     (E : List Binding) : ∀ (Ts : List Ty), deepTys (pCs P) (pSs P) Ts = true → erase_all Ts = Ts →
       ∀ {vs : List Value}, TCVL O P Ts vs →
         List.Forall₂ (fun v T => O.has_type P (.Env [] E) v T = true) vs Ts
@@ -127,15 +129,17 @@ variable {O : Oracle} {cd : Ty → Value → Int} {br : ByResults} [NotByResults
 sets, maps and tuples whose contracts are of `deepOk`, at whose lowering the typing symbol of the type
 is `true`, is of the type. The symbol names the type `A` of the query (`Mng.ty`), whose values the
 argument is lowered to with the stored types of `A` (`rk`). -/
-theorem param_typed_deep {s : Mng} {R : InputRead} {L : Link} {D : List Data} (hD : DataOk D) {S : List Id}
+theorem param_typed_deep {s : Mng} {R : InputRead}
+    [KeepsAdmitted O R.program] {L : Link} {D : List Data} (hD : DataOk D) {S : List Id}
     (hS : S.all (foData D S) = true) (hO : O.Sound) (hTW : O.TypingWF R.program) {opn : Bool}
     (hX : opn = true → ¬IsExt R.program) (hC : ClassCodes O R.program cd)
     (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' → (L.sig R).cmap d tps' = some c' → c = d)
     (hpl : (L.plainSorts R).all (plainSort R.ctors R.sorts (L.plainSorts R) (L.ins R)) = true)
-    {gt : List Instance} (hgt : instances_ok R.program gt gt = true)
+    {gt : List Inst} (hgt : instances_ok R.program gt gt = true)
     {Dk : Id → Option Ty → Id → Bool} (hDk : RkData O R.program D (L.sig R).cmap Dk) {E : List Binding}
     {T A : Ty} (hT : deepOk R.ctors R.sorts (instL gt) (totalFns R.program) opn T = true)
-    (hF : HasTyFields R.program) (hok : HasTyOk R.sorts T = true) (hfn : isFnTy T = false)
+    (hF : HasTyFields R.program) (hok : HasTyOk R.sorts T = true) (hQ : EqCov R.program (erase T))
+    (hfn : isFnTy T = false)
     (hg : (fnTyGraph (L.cg R) T).isNone = true) (hN : L.argN R T = true)
     (hnd : noDflt R.ctors R.sorts L.jfTy (erase T) = true)
     (hA : qArg S A = true) (hFA : FragTy D A)
@@ -154,7 +158,7 @@ theorem param_typed_deep {s : Mng} {R : InputRead} {L : Link} {D : List Data} (h
   have hu' := hu' hw
   have hc := (trV_canonD hD hu' hw (foV_qArg hD hS _ _ hA hu') (foV_qArg hD hS _ _ hA hw)).mp he
   rw [canonD_retype] at hc
-  exact typed_of_low hO hTW hC hK (gtOk_of_instances_ok hgt) hF hX hT hok hu hv ((vk_own codesT_plain).mp huk)
+  exact typed_of_low hO hTW hC hK (gtOk_of_instances_ok hgt) hF hX hT hok hQ hu hv ((vk_own codesT_plain).mp huk)
     (CT := linkCT O cd R L) (dt := (L.jfTy · = true))
     (coded_of_argN hpl T hN tv ((vk_own codesT_plain).mp hvk)) (fun hd => noDflt_ok hd hnd) hc
 end

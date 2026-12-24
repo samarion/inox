@@ -3,7 +3,7 @@ public import Inox.InputRoundTrip
 public import Inox.InputSums
 import all Inox.InputRoundTrip
 import all Inox.InputPrint
-import all Inox.Input
+import all Inox.Reading
 import all Logos.Sexp
 @[expose] public section
 
@@ -510,10 +510,13 @@ theorem read_last (c : Ctx) {b k v : Sexp} {r : Expr} {K : Nat}
   · -- read as a union with the singleton
     have read_at : ∀ n, K ≤ n → ∃ rb rk rv, readExpr c n k = .ok rk ∧ readExpr c n v = .ok rv ∧
         r = .BagUnion rb (.FiniteBag [.ExprPair rk rv]
-          (if c.ints then .IntegerType else elemTy c.table c.elem)) := by
+          (bagElemTy c)) := by
       intro n hn
       have h0 := hr (n + 1) (by omega)
       rw [read_BagUnion c (n + 1) _ _ hch, read_singleton] at h0
+      rcases hel : c.elem with _ | T0 <;> simp only [hel] at h0
+      · rcases e0 : readExpr c (n + 1) b with _ | _ <;> rw [e0] at h0 <;> cases h0
+      simp only [bagElemTy, hel, Option.getD_some]
       rcases e0 : readExpr c (n + 1) b with _ | rb <;> rw [e0] at h0
       · cases h0
       rcases e1 : readExpr c n k with _ | rk <;> rw [e1] at h0
@@ -621,10 +624,13 @@ theorem read_steps_d (c : Ctx) : ∀ (d : Nat) (s : Sexp) {st : Sexp}
         have read_at : ∀ n, K ≤ n → ∃ rb rk rv, readExpr c (n + 1) b = .ok rb ∧
             readExpr c n k = .ok rk ∧ readExpr c n v = .ok rv ∧
             r = .BagUnion rb (.FiniteBag [.ExprPair rk rv]
-              (if c.ints then .IntegerType else elemTy c.table c.elem)) := by
+              (bagElemTy c)) := by
           intro n hn
           have h0 := hr (n + 1) (by omega)
           rw [read_BagUnion c (n + 1) _ _ hch, read_singleton] at h0
+          rcases hel : c.elem with _ | T0 <;> simp only [hel] at h0
+          · rcases e0 : readExpr c (n + 1) b with _ | _ <;> rw [e0] at h0 <;> cases h0
+          simp only [bagElemTy, hel, Option.getD_some]
           rcases e0 : readExpr c (n + 1) b with _ | rb <;> rw [e0] at h0
           · cases h0
           rcases e1 : readExpr c n k with _ | rk <;> rw [e1] at h0
@@ -1099,10 +1105,13 @@ theorem read_print (N : Names) (c : Ctx) : ∀ (e : Expr) (s : Sexp) (n : Nat), 
         fun n _ => read_print N c a sa (n + 1) hok.1 hsa (by omega)
       have hkv : ∀ n, sizeOf b ≤ n → ∃ rk rv, readExpr c n k = .ok rk ∧ readExpr c n v = .ok rv ∧
           readBack N c b = .FiniteBag [.ExprPair rk rv]
-            (if c.ints then .IntegerType else elemTy c.table c.elem) := by
+            (bagElemTy c) := by
         intro n hn'
         have h0 := read_print N c b _ (n + 1) hok.2 hsb (by omega)
         rw [read_singleton] at h0
+        rcases hel : c.elem with _ | T0 <;> simp only [hel] at h0
+        · cases h0
+        simp only [bagElemTy, hel, Option.getD_some]
         rcases e1 : readExpr c n k with _ | rk <;> rw [e1] at h0
         · cases h0
         rcases e2 : readExpr c n v with _ | rv <;> rw [e2] at h0
@@ -1615,7 +1624,7 @@ theorem read_print (N : Names) (c : Ctx) : ∀ (e : Expr) (s : Sexp) (n : Nat), 
     subst hp
     simp only [ExprOk] at hok
     simp only [Expr.Lambda.sizeOf_spec] at hn
-    rw [read_lambda, read_params N c m ps ss hok.1 hss, read_print N c b sb m hok.2 hsb (by omega)]
+    rw [read_lambda, (read_params N c ps ss hok.1 hss).1, read_print N c b sb m hok.2 hsb (by omega)]
     rfl
   | .Forall ps b, s, n, hok, hp, hn => by
     obtain ⟨m, rfl⟩ := fuel_succ hn
@@ -1624,7 +1633,8 @@ theorem read_print (N : Names) (c : Ctx) : ∀ (e : Expr) (s : Sexp) (n : Nat), 
     subst hp
     simp only [ExprOk] at hok
     simp only [Expr.Forall.sizeOf_spec] at hn
-    rw [read_forall, read_params N c m ps ss hok.1 hss, read_print N c b sb m hok.2 hsb (by omega)]
+    rw [read_forall, (read_params N c ps ss hok.1 hss).2 m,
+      read_print N c b sb m hok.2 hsb (by omega)]
     rfl
   | .FunctionInvocation f tps args, s, n, hok, hp, hn => by
     obtain ⟨m, rfl⟩ := fuel_succ hn
@@ -1953,25 +1963,27 @@ theorem read_print (N : Names) (c : Ctx) : ∀ (e : Expr) (s : Sexp) (n : Nat), 
     obtain ⟨m, rfl⟩ := fuel_succ hn
     rcases hpp : printPairs N ps with _ | qs <;> simp [printExpr, hpp] at hp
     simp only [ExprOk] at hok
-    obtain ⟨hps, hemp⟩ := hok
+    obtain ⟨hps, hemp, hone⟩ := hok
     simp only [Expr.FiniteBag.sizeOf_spec] at hn
-    match ps, qs, hpp, hps, hemp, hn, hp with
-    | [], qs, hpp, _, hemp, _, hp =>
+    match ps, qs, hpp, hps, hemp, hone, hn, hp with
+    | [], qs, hpp, _, hemp, _, _, hp =>
       simp [printPairs] at hpp; subst hpp
       obtain ⟨st, hst, hty⟩ := hemp (by simp)
       simp [hst] at hp; subst hp
       rw [read_bagempty, tyRead_of hty]; rfl
-    | [.ExprPair a b], qs, hpp, hps, _, hn, hp =>
+    | [.ExprPair a b], qs, hpp, hps, _, hone, hn, hp =>
       rcases ha : printExpr N a with _ | sa <;> rcases hb : printExpr N b with _ | sb <;>
         simp [printPairs, ha, hb] at hpp
       subst hpp
       simp at hp; subst hp
       simp only [PairsOk] at hps
       simp only [List.cons.sizeOf_spec, ExprPair.ExprPair.sizeOf_spec] at hn
-      rw [read_singleton, read_print N c a sa m hps.1 ha (by omega),
+      obtain ⟨T0, hel⟩ := Option.ne_none_iff_exists'.mp (hone rfl)
+      simp only [read_singleton, hel, readBack, readBackPairs, bagElemTy, Option.getD_some]
+      rw [ read_print N c a sa m hps.1 ha (by omega),
         read_print N c b sb m hps.2.1 hb (by omega)]
       rfl
-    | p1 :: p2 :: ps', qs, hpp, hps, hemp, hn, hp =>
+    | p1 :: p2 :: ps', qs, hpp, hps, hemp, _, hn, hp =>
       obtain ⟨st, hst, hty⟩ := hemp (by simp)
       have hl := printPairs_length hpp
       obtain ⟨q1, q2, qs', rfl⟩ : ∃ q1 q2 qs', qs = q1 :: q2 :: qs' := by

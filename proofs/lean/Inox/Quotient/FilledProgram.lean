@@ -7,6 +7,7 @@ import all Inox.Semantics
 
 @[expose] public section
 
+
 /-!
 # A sort whose invariant asks for a non-empty set, and isn't answered
 

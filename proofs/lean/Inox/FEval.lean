@@ -6,6 +6,7 @@ import all Inox.Semantics
 
 @[expose] public section
 
+
 /-!
 # The evaluator with a graph for the functions that no equation defines, and with a truth for
 the quantifiers that are assumed
@@ -228,7 +229,7 @@ def fevalA (A : Asm) (G : Graph) (O : Oracle) (P : Program) (fuel : Int) (env : 
           (match (lookup_interpretation is f (erase_all (O.resolve_all (env_types env) tps))) with
           | Result.Ok i =>
             (match i with
-            | (Interpretation.Interpretation _ _ params body) =>
+            | (Interpretation.Interpretation _ _ params _ _ body) =>
               (match (bind_all params vs) with
               | Result.Ok bs =>
                 (fevalA A G O P (fuel - (1 : Int)) (Env.Env List.nil bs) body)

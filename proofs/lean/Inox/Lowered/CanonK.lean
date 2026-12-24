@@ -7,6 +7,7 @@ import all Inox.Semantics
 
 @[expose] public section
 
+
 /-!
 # The lowering keeps the equality of first-order values
 
@@ -627,8 +628,8 @@ theorem has_foV {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals}
     · exact ih hk.1
     · exact foV_tuple (ihr hk.2) x hx
   | data hc _ _ ih => exact .adt (foV_tuple (ih (hE.2 _ _ _ _ hc hk)))
-  | mset _ _ _ ih => exact .set fun x hx => ih x hx hk
-  | mmap _ _ _ _ _ _ ihk ihw ihd =>
+  | mset _ _ _ _ ih => exact .set fun x hx => ih x hx hk
+  | mmap _ _ _ _ _ _ _ ihk ihw ihd =>
     simp only [foK, Bool.and_eq_true] at hk
     exact .map (ihd hk.2) (fun a b hm => ihk a b hm hk.1) fun a b hm => ihw a b hm hk.2
   | tupd _ ih => exact .tuple (foV_tuple (ih hk))

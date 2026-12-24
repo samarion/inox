@@ -52,7 +52,7 @@ theorem no_holds (hB : BaseOk T E D) {k : LK} {v : Value} (h : Has T Cd k v) :
     cases hf with
     | adt hw hf => exact ih (repKind_tuple.trans (hB _ _ _ _ hc h).1) _ (.tuple hw hf)
   | mset => intro _ f hf; cases hf
-  | mmap _ _ _ _ _ _ _ ihw ihd =>
+  | mmap _ _ _ _ _ _ _ _ ihw ihd =>
     intro h f hf
     simp only [repKind, Bool.and_eq_true] at h
     cases hf with

@@ -2,6 +2,7 @@
 module
 
 public import Inox.Certify.Lambdas
+public import Inox.Joined.EvalAdmitted
 public import Inox.Joined.SimpSame
 import all Inox.FEval
 import all Inox.Rules.LamCheck
@@ -350,13 +351,13 @@ theorem LamSrc.ctxH {s : LamSrc} {O : Oracle} {R : InputRead} {L : Link} (hs : s
     ⟨T', v, h1, h2, h3⟩ | ⟨h1, h2⟩
   · rw [h1] at hx
     cases hx
-    exact ⟨v, h2, h3⟩
+    exact ⟨v, h2, h3.weak⟩
   · rw [h1, Option.none_or] at hx
     have hT := ibVarTy_pair hx
     obtain ⟨c', hc', he'⟩ := List.mem_filterMap.mp hT
     obtain ⟨V', hV', he'⟩ := Option.map_eq_some_iff.mp he'
     cases he'
-    refine ⟨w c', ?_, (tcv_of_has (plainSorts_ok L R) (hw c' hc')).1 _ hV'⟩
+    refine ⟨w c', ?_, ((tcv_of_has (plainSorts_ok L R) (hw c' hc')).1 _ hV').weak⟩
     rw [lookup_bind_not _ hb h2]
     exact LamSrc.lookup_captured hs w c' hc'
 
@@ -410,7 +411,7 @@ theorem srcPairs_ok {R : InputRead} {L : Link} {D : List Data} {s1 s2 : LamSrc}
   exact ⟨hc.1.2, hc.2⟩
 
 /-- **Lambdas whose terms of `srcPairs` are equal have one code.** -/
-theorem srcPairs_eq {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) {R : InputRead} (hTW : O.TypingWF R.program)
+theorem srcPairs_eq {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) {R : InputRead} [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program)
     (hR : ByResults.on → ResTold O R.program) {L : Link}
     {D : List Data} (hD : DataOk D) {bs : List Binding} {M : SmtModel} {s1 s2 : LamSrc} {u1 u2 : SmtTerm}
     (h1 : s1.Coded R L O D bs M u1) (h2 : s2.Coded R L O D bs M u2)

@@ -116,7 +116,7 @@ def innerTerms (R : InputRead) (L : Link) (D : List Data) (s1 s2 : LamSrc) (Ts :
           ys.all (fun p => (capPair D s1 s2 p).isSome && match p with
             | .IdPair x y => !X.contains x && !X.contains y) &&
           s1.caps.all (fun p => !X.contains p.src) &&
-          lamWfB R (innerCtx R L s1 Hs) (.Lambda s1.ps t1) (.FunctionType Ts U) then
+          lamWfC R (innerCtx R L s1 Hs) (.Lambda s1.ps t1) (.FunctionType Ts U) then
         some (tss.flatten ++ ys.filterMap (capPair D s1 s2)) else none
     | _, _ => none
   | _, _ => none
@@ -385,7 +385,7 @@ theorem self_of_kind {O : Oracle} {R : InputRead} {L : Link} {k : LK} {T : Ty}
 
 /-- **Lambdas whose terms of `innerTerms` are equal have one code.** -/
 theorem innerTerms_eq {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) {R : InputRead}
-    (hTW : O.TypingWF R.program) (hR : ByResults.on → ResultsOk O R.program) {L : Link} {D : List Data} (hD : DataOk D)
+    [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program) (hR : ByResults.on → ResultsOk O R.program) {L : Link} {D : List Data} (hD : DataOk D)
     {bs : List Binding} {M : SmtModel} {s1 s2 : LamSrc}
     {u1 u2 : SmtTerm} (h1 : s1.At R L O D bs M u1) (h2 : s2.At R L O D bs M u2) {Ts : List Ty} {U : Ty}
     (hT : L.appTy R s1.h = some (.FunctionType Ts U)) (hclo : s1.clo = s2.clo) (hh : s1.h = s2.h)
@@ -492,7 +492,7 @@ theorem innerTerms_eq {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) {R : Inp
   have hcap : ∀ p ∈ s1.caps, p.src ∉ Hs.map InnerLam.x := fun p hp => by
     simpa using List.all_eq_true.mp hcx p hp
   -- the first lambda with the values of the holes captured has one code for both of these
-  have hwf := lamWfB_spec hwf
+  have hwf := lamWfC_spec hwf
   have hself : ∀ p ∈ s1.caps, ∀ T, capKTy R L (s1.kd p.src) = some T → SelfT O R.program (erase T) (w1 p) :=
     fun p hp T hk => self_of_kind hk (hv1 p hp).1.1
   have hlook : ∀ a, ∀ p ∈ s1.caps, lookup_var (V a E1) p.src = .Ok (w1 p) := fun a p hp => by
@@ -515,8 +515,8 @@ theorem innerTerms_eq {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) {R : Inp
     · obtain ⟨h, hm, hp⟩ := List.mem_map.mp hp
       cases hp
       exact .inl ⟨_, _, hVh _ _ h hm, hVh _ _ h hm, ha h hm⟩
-  obtain ⟨⟨g1p, g1s⟩, hcode⟩ := lamWf_letsFn (ds := []) hO hTW hR hwf hwf hbd hsame
-  obtain ⟨⟨g2p, g2s⟩, -⟩ := lamWf_letsFn (ds := []) hO hTW hR hwf hwf
+  obtain ⟨⟨g1p, g1s⟩, hcode⟩ := lamWf_letsFn (ds := []) hO hTW hwf hwf hbd hsame
+  obtain ⟨⟨g2p, g2s⟩, -⟩ := lamWf_letsFn (ds := []) hO hTW hwf hwf
     (envRel_bound hsame hbd) (vs2 := V a2 E1) (fun x T hx => (hsame x T hx).imp
       (fun ⟨a, a', _, h2, h3⟩ => ⟨a', a', h2, h2, .trans (.symm h3) h3⟩) fun h => ⟨h.2, h.2⟩)
   rw [letsFn_nil hO, letsFn_nil hO] at hcode
@@ -577,7 +577,7 @@ theorem innerTerms_eq {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) {R : Inp
 
 /-- **Lambdas whose terms of `innerPairs` are equal have one code.** -/
 theorem innerPairs_eq {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) {R : InputRead}
-    (hTW : O.TypingWF R.program) (hR : ByResults.on → ResultsOk O R.program) {L : Link} {D : List Data} (hD : DataOk D)
+    [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program) (hR : ByResults.on → ResultsOk O R.program) {L : Link} {D : List Data} (hD : DataOk D)
     {bs : List Binding} {M : SmtModel} {s1 s2 : LamSrc}
     {u1 u2 : SmtTerm} (h1 : s1.okB = true → s1.At R L O D bs M u1)
     (h2 : s2.okB = true → s2.At R L O D bs M u2) {Ns : List NamedSrc}

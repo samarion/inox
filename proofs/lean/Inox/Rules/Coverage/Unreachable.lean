@@ -108,7 +108,7 @@ theorem clausesIT_unreachable_split {r : TermSteps} {Rf : List Inox.Bridge.Refin
     (by intro x y; rw [hcs]; simp) (by rw [hcs]; simp)
   have hnot : __eo_to_smt (Term.Apply (.UOp .not) fails) = .not (__eo_to_smt fails) := rfl
   refine Inox.Rules.clausesIT_of_base ?_
-  simp only [Inox.Rules.clausesBaseIT, eo_to_smt_mkImp, hnot, hu, Bool.or_true]
+  simp only [Inox.Rules.clausesBaseIT, eo_to_smt_mkImp, hnot, hu, Bool.or_true, Bool.true_or]
 
 /-- The case of `clausesIT_unreachable_split` where each part of the failure is a disjunct of the
 failure `ψ` of a query expression, whose clause `(not ψ)` is in `X`. -/

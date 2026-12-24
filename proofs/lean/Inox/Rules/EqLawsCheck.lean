@@ -17,6 +17,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # Computable equality-laws checker (`eqLawsCheck`) and `trV` injectivity
 

@@ -289,7 +289,7 @@ invariant, a function of one argument, if it has one, and its equality, a
 function of two arguments, if it has one: the sort is then a quotient (Inox's `IsQuotient`),
 whose values are compared by their representations (see Equality). It also
 gives the uninterpreted functions of a model, one function of the arguments for
-each instantiation, and how functions are compared, which is a proposition:
+each instantiation, with the types of its parameters and of its result there, and how functions are compared, which is a proposition:
 under `NoFunctionEquality` (Inox's default) no two functions are equal, and
 under `ExtensionalEquality` they are equal when they agree on every input. Last, it
 says whether the values of function types are partial or total (see Types
@@ -309,7 +309,7 @@ terminate on their domains) it has a value on each of them.
   (Sort (id Id) (tparams (List Id)) (invariant (Option Id)) (equality (Option Id))))
 
 (datatype Interpretation
-  (Interpretation (id Id) (tps (List Type)) (params (List Id)) (body Expr)))
+  (Interpretation (id Id) (tps (List Type)) (params (List Id)) (ptypes (List Type)) (result Type) (body Expr)))
 
 (datatype FunctionEquality
   (NoFunctionEquality)
@@ -1942,7 +1942,8 @@ operand. Equality doesn't look at them.
 
 A bag maps each element to its multiplicity, and leaves out the elements of
 multiplicity zero or less. Building a bag keeps the last multiplicity given
-for an element. The union adds multiplicities, the intersection takes the
+for an element: setting the multiplicity of an element drops every entry equal
+to it, as Inox does, so that the entries stay distinct whatever the equality. The union adds multiplicities, the intersection takes the
 smaller one, and the difference subtracts them.
 
 ```inox-sem
@@ -1959,7 +1960,7 @@ smaller one, and the difference subtracts them.
     ((Cons (BagEntry x n) rest)
       (let! ((same (value-eq P fuel x v)))
         (if same
-          (Ok rest)
+          (bag-remove P fuel rest v)
           (let! ((ys (bag-remove P fuel rest v)))
             (Ok (Cons (BagEntry x n) ys))))))))
 
@@ -2066,7 +2067,8 @@ smaller one, and the difference subtracts them.
 ```
 
 A map gives each key its value, or the default value. Building a map keeps
-the last value given for a key, and evaluates the pairs before the default.
+the last value given for a key: setting the value of a key drops every entry
+of a key equal to it, as Inox does. Building a map evaluates the pairs before the default.
 `MapMerge` takes the keys of the set `mask` from the first map, and the
 others, and the default, from the second. Two maps are equal when their
 defaults are, and they give each key of either the same value. That
@@ -2087,7 +2089,7 @@ order in which a map lists its entries doesn't change the result.
     ((Cons (MapEntry x v) rest)
       (let! ((same (value-eq P fuel x k)))
         (if same
-          (Ok rest)
+          (map-remove P fuel rest k)
           (let! ((ys (map-remove P fuel rest k)))
             (Ok (Cons (MapEntry x v) ys))))))))
 
@@ -2257,7 +2259,7 @@ model rather than by the program.
     ((Nil) (Stuck))
     ((Cons i rest)
       (match i
-        ((Interpretation g us _ _)
+        ((Interpretation g us _ _ _ _)
           (if (and (= f g) (= tps us)) (Ok i) (lookup-interpretation rest f tps)))))))
 
 (case eval (UninterpretedCall f tps args)
@@ -2268,7 +2270,7 @@ model rather than by the program.
         ((Program _ _ _ is _ _)
           (let! ((i (lookup-interpretation is f (erase-all (resolve-all (env-types env) tps)))))
             (match i
-              ((Interpretation _ _ params body)
+              ((Interpretation _ _ params _ _ body)
                 (let! ((bs (bind-all params vs)))
                   (eval P guarded (- fuel 1) (Env (Nil) bs) body))))))))))
 ```
@@ -2830,35 +2832,87 @@ of its result. A call type checks at an instance whose parameter types are
 those of the arguments, and the instances are consistent when their types are
 the declared types of the function's parameters and result, with its type
 parameters standing for the instance's type arguments, and the body of each
-type checks at its result type, in the context of its parameter types
-(`instances-ok`). An instance is thus determined by the function and its type
-arguments, so that consistent instances of different values agree. A type parameter of the closure's environment stands for the
+type checks at its result type, in the context of its parameter types, and
+the type arguments of each are as many as the function's type parameters and are types of
+the program's sorts (`instances-ok`). An instance is thus determined by the function and its type
+arguments, so that consistent instances of different values agree.
+The check takes the uninterpreted functions likewise, as instances of another
+kind (`Interp`): an uninterpreted function at type arguments, with the types of
+its parameters and of its result. A call of an uninterpreted function type
+checks at such an instance as a call of a function does, and the instance is
+consistent when the program has an interpretation at these type arguments,
+the one that evaluation calls, whose types are those of the instance, and its
+body type checks at the result type, in the context of its parameter types and
+of no type parameters, as evaluation binds only its parameters. An instance of
+an uninterpreted function is thus determined by it and its type arguments too. A type parameter of the closure's environment stands for the
 type it is bound to (`subst-type`, which also erases the type, as the check never
 looks inside refinements and dependent types: a type parameter in the base of a
 refinement stands for its type as well).
 
 Some forms are checked more strictly than their values need, as the proofs
 relate the values of a type by their parts. A constructor of a sort with an
-equality of its own has fields of types whose related values are the same
-(`eq-type`), as is a proposition's assumption: the custom equality and the
-assumption can then tell apart only values that are the same anyway. Sets and
-maps are not of such types, as related sets and maps may list their elements in
-another order. An operation that compares values has values to compare of a type
-whose values hold no functions (`comparable-type`): equality, the operations of
-bags and maps, and those of sets but for literals, insertions and unions. Two
-related sets of functions may list them in another order, or one of them a
-different number of times, and comparing such sets gets stuck, or not,
-depending on that. A merge of maps has keys that its mask, a set, may list in
-another order, so they hold no bags, propositions or data of a sort with an
-equality of its own either (`fo-type`). A proposition is checked only for its
-free variables being in the context.
+equality of its own has fields of types with an equality (`eq-type`), the types
+that bags hold: not functions nor propositions, which the custom equality could
+tell apart where they are related, and its equality has an instance that
+compares two such lists of fields to Booleans (`equality-ok`), as `value-eq`
+calls it on the fields of the values it compares. A proposition's assumption has free
+variables of types whose related values are the same, without sets and maps,
+which related values may list in another order, so that the assumption tells
+apart only values that are the same anyway. An operation that compares values
+other than the elements of bags has values to compare of a type whose values
+hold no functions (`comparable-type`): equality, the operations of maps, and
+those of sets but for literals, insertions and unions. Two related sets of
+functions may list them in another order, or one of them a different number of
+times, and comparing such sets gets stuck, or not, depending on that. A merge of
+maps has keys that its mask, a set, may list in another order, so they hold no
+bags, propositions or data of a sort with an equality of its own either
+(`fo-type`). A proposition is checked only for its free variables being in the
+context.
 
 `value-checks` says that a value is of a type as far as the check goes: a
-scalar of the type, data of the type arguments of the type, as evaluation
-records them in the value, tuples and collections whose parts check at the
-types of their parts, propositions whose captured values check, and closures
-whose bodies type check, at the type that `type-of` gives them, with the values
-they capture and read checked at the types that `value-type` gives them.
+scalar of the type within its range (`value-in-range`), a value of its own at a
+type parameter (which the substitution of the check leaves only where the
+environment doesn't bind it), data of the type arguments of the type, as evaluation records them in
+the value, tuples and collections whose parts check at the types of their
+parts, propositions whose captured values check, and closures whose bodies type
+check at the type, in some context of types of the variables that their
+environment binds, at which their captured values check, and whose bodies are
+pure: without propositions nor assumptions of propositions (`pure-expr`), which
+have no type of their own that a function could return. Such a closure has no
+type bindings, as one with its types substituted is equivalent, and its context,
+the types of the parameters that its body reads (`reads-declared`) and those that
+annotate its body are of the sorts of the program (`declared-type`) and without
+propositions: a value that names other sorts, such as an empty set of elements
+of an unknown sort, is left out, as is a type parameter bound inside it. The
+closures of a list of lambdas `L` check whatever their bodies, in the context of their entry, with
+type bindings of the sorts of the program: those
+of the program and of what is asked of it (`lambdas`), which evaluation makes,
+each with the types of the variables of its scope, resolved in the type
+bindings of the closure and without their refinements (a lambda of a generic function has type parameters in
+its scope); a lambda fixes the types of its free variables, as an empty set
+checks at any element type. Either context gives a type to each captured
+variable that the lambda reads (`ctx-covers`), and binds no variable that the
+closure doesn't capture (`ctx-bound`), as type annotations of a body may read
+variables that its type doesn't depend on. The context is not
+inferred from the values: a value doesn't tell the type it is used at (an
+empty set checks at any element type). Collections are annotated with the
+erasure of their type, and the elements of sets and the keys of maps that
+equality compares as values are distinct (`prims-distinct`), as the operations
+keep them, and multiplicities are positive; the elements of sets and bags
+and the keys of maps are distinct by the equality of the program
+(`distinct-values`), as `has-type` asks of them and the operations keep them
+(a bag's multiplicity reads its first entry where equality compares them all); bags hold elements of types with an
+equality (`bag-elem-type`), as `type-of` asks of their operations; data of a
+sort with a custom equality has an instance of it at its type arguments
+(`equality-ok`) and fields of types with an equality (`eq-types`), as
+`type-of` asks of its constructor.
+
+A value is admissible at a type where an equivalent value (`equiv-value`)
+checks at it, under instances whose bodies type check. Two closures that read
+one captured value through two variables, such as `() => (x1, x2)` with both
+`3`, may type it at an integer and a type parameter, which one variable can't:
+so that equivalent values are admissible alike, the closure that reads it
+through one variable is admissible where the other is.
 
 ```inox-sem
 (define (scalar-type (t Type)) Bool
@@ -3024,13 +3078,16 @@ they capture and read checked at the types that `value-type` gives them.
     ((Nil) true)
     ((Cons u rest) (and (= u t) (all-same-type t rest)))))
 
-;; the type of the field `sel` of the sort `s` at `tps`: the same in every constructor that has it
+;; the type of the field `sel` of the sort `s` at `tps`, as many as the parameters of `s`: the same in
+;; every constructor that has it
 (define (selector-type (cs (List Constructor)) (ss (List Sort)) (s Id) (tps (List Type)) (sel Id)) (Option Type)
   (match (lookup-sort ss s)
     ((Ok (Sort _ tparams _ _))
-      (match (selector-types cs s (zip-params tparams tps) sel)
-        ((Cons t rest) (if (all-same-type t rest) (Some t) (None)))
-        ((Nil) (None))))
+      (if (same-arity tparams tps)
+        (match (selector-types cs s (zip-params tparams tps) sel)
+          ((Cons t rest) (if (all-same-type t rest) (Some t) (None)))
+          ((Nil) (None)))
+        (None)))
     (_ (None))))
 
 (define (sort-has-equality (ss (List Sort)) (s Id)) Bool
@@ -3054,10 +3111,71 @@ they capture and read checked at the types that `value-type` gives them.
     ((Ok (Sort _ tparams _ _)) (ids-fit tparams tps))
     (_ false)))
 
-;; types whose related values are the same, given the sorts `es` whose fields are of such types and
-;; the type parameters `vs` taken to be such types; not sets and maps, whose related values may list
-;; their elements in another order
-(define (eq-type (ss (List Sort)) (es (List Id)) (vs (List Id)) (t Type)) Bool
+;; each data type in the type, at any depth, is of one of the sorts `ss`, at as many type
+;; arguments as the sort has type parameters, and the type has no propositions
+(define (declared-type (ss (List Sort)) (t Type)) Bool
+  :cases t)
+
+(case declared-type (TupleType ts) (declared-types ss ts))
+
+(case declared-type (SetType u) (declared-type ss u))
+
+(case declared-type (BagType u) (declared-type ss u))
+
+(case declared-type (MapType u w) (and (declared-type ss u) (declared-type ss w)))
+
+(case declared-type (FunctionType ts u) (and (declared-types ss ts) (declared-type ss u)))
+
+(case declared-type (ADTType srt ts)
+  (and (match (lookup-sort ss srt) ((Ok (Sort _ tparams _ _)) (same-arity tparams ts)) (_ false))
+    (declared-types ss ts)))
+
+(case declared-type (RefinementType _ u _) (declared-type ss u))
+
+(case declared-type (PiType ps u) (and (declared-params ss ps) (declared-type ss u)))
+
+(case declared-type (SigmaType ps u) (and (declared-params ss ps) (declared-type ss u)))
+
+(case declared-type (TypeParameter _) true)
+
+(case declared-type (IntegerType) true)
+
+(case declared-type (BooleanType) true)
+
+(case declared-type (UnitType) true)
+
+(case declared-type (CharType) true)
+
+(case declared-type (RealType) true)
+
+(case declared-type (StringType) true)
+
+(case declared-type (BVType _ _) true)
+
+(case declared-type (FPType _ _) true)
+
+(case declared-type (RoundingModeType) true)
+
+(case declared-type (PropType) false)
+
+(define (declared-types (ss (List Sort)) (ts (List Type))) Bool
+  (match ts
+    ((Nil) true)
+    ((Cons t rest) (and (declared-type ss t) (declared-types ss rest)))))
+
+(define (declared-params (ss (List Sort)) (ps (List Param))) Bool
+  (match ps
+    ((Nil) true)
+    ((Cons (Param _ t) rest) (and (declared-type ss t) (declared-params ss rest)))))
+
+;; the types with an equality: those whose values `value-eq` compares, given the sorts `es` whose
+;; fields are of such types: scalars, type parameters, which the substitution of the check leaves
+;; only where they are unbound, of integers, tuples, sets, bags and maps of such types, and data of
+;; a sort with a custom equality or of a sort of `es` at such type arguments; not functions nor
+;; propositions. Without `sets`, not sets and maps either, nor data of a sort with a custom
+;; equality unless its fields are of such types: the types whose related values are the same, as
+;; related sets and maps may list their elements in another order
+(define (eq-type (ss (List Sort)) (es (List Id)) (sets Bool) (t Type)) Bool
   (match t
     ((IntegerType) true)
     ((BooleanType) true)
@@ -3068,51 +3186,54 @@ they capture and read checked at the types that `value-type` gives them.
     ((BVType _ _) true)
     ((FPType _ _) true)
     ((RoundingModeType) true)
-    ((TypeParameter x) (mem-id x vs))
-    ((TupleType ts) (eq-types ss es vs ts))
-    ((BagType u) (eq-type ss es vs u))
+    ((TypeParameter _) true)
+    ((TupleType ts) (eq-types ss es sets ts))
+    ((SetType u) (and sets (eq-type ss es sets u)))
+    ((BagType u) (eq-type ss es sets u))
+    ((MapType k w) (and sets (and (eq-type ss es sets k) (eq-type ss es sets w))))
     ((ADTType s tps)
-      (or (sort-has-equality ss s)
-        (and (and (mem-id s es) (sort-arity-fits ss s tps)) (eq-types ss es vs tps))))
+      (or (and sets (sort-has-equality ss s))
+        (and (and (mem-id s es) (sort-arity-fits ss s tps)) (eq-types ss es sets tps))))
     (_ false)))
 
-(define (eq-types (ss (List Sort)) (es (List Id)) (vs (List Id)) (ts (List Type))) Bool
+(define (eq-types (ss (List Sort)) (es (List Id)) (sets Bool) (ts (List Type))) Bool
   (match ts
     ((Nil) true)
-    ((Cons t rest) (and (eq-type ss es vs t) (eq-types ss es vs rest)))))
+    ((Cons t rest) (and (eq-type ss es sets t) (eq-types ss es sets rest)))))
 
-(define (all-eq-types (ss (List Sort)) (es (List Id)) (vs (List Id)) (ts (List Type))) Bool
-  (eq-types ss es vs ts))
+(define (all-eq-types (ss (List Sort)) (es (List Id)) (sets Bool) (ts (List Type))) Bool
+  (eq-types ss es sets ts))
 
-;; the fields of every constructor of the sort `s` are of `eq-type` types, given the sorts `es`
-(define (ctors-fields-eq (cs (List Constructor)) (ss (List Sort)) (es (List Id)) (s Id) (tparams (List Id))) Bool
+;; the fields of every constructor of the sort `s` are, without refinements, of `eq-type` types, given
+;; the sorts `es`
+(define (ctors-fields-eq (cs (List Constructor)) (ss (List Sort)) (es (List Id)) (sets Bool) (s Id)) Bool
   (match cs
     ((Nil) true)
     ((Cons (Constructor _ s2 fs) rest)
-      (and (or (not (= s2 s)) (all-eq-types ss es tparams (param-types fs)))
-        (ctors-fields-eq rest ss es s tparams)))))
+      (and (or (not (= s2 s)) (all-eq-types ss es sets (erase-all (param-types fs))))
+        (ctors-fields-eq rest ss es sets s)))))
 
-(define (sort-fields-eq (cs (List Constructor)) (ss (List Sort)) (es (List Id)) (s Id)) Bool
+(define (sort-fields-eq (cs (List Constructor)) (ss (List Sort)) (es (List Id)) (sets Bool) (s Id)) Bool
   (match (lookup-sort ss s)
-    ((Ok (Sort _ tparams _ _)) (ctors-fields-eq cs ss es s tparams))
+    ((Ok _) (ctors-fields-eq cs ss es sets s))
     (_ false)))
 
-(define (filter-fields-eq (cs (List Constructor)) (ss (List Sort)) (es (List Id)) (xs (List Id))) (List Id)
+(define (filter-fields-eq (cs (List Constructor)) (ss (List Sort)) (es (List Id)) (sets Bool) (xs (List Id))) (List Id)
   (match xs
     ((Nil) (Nil))
     ((Cons x rest)
-      (if (sort-fields-eq cs ss es x)
-        (Cons x (filter-fields-eq cs ss es rest))
-        (filter-fields-eq cs ss es rest)))))
+      (if (sort-fields-eq cs ss es sets x)
+        (Cons x (filter-fields-eq cs ss es sets rest))
+        (filter-fields-eq cs ss es sets rest)))))
 
-(define (all-fields-eq (cs (List Constructor)) (ss (List Sort)) (es (List Id)) (xs (List Id))) Bool
+(define (all-fields-eq (cs (List Constructor)) (ss (List Sort)) (es (List Id)) (sets Bool) (xs (List Id))) Bool
   (match xs
     ((Nil) true)
-    ((Cons x rest) (and (sort-fields-eq cs ss es x) (all-fields-eq cs ss es rest)))))
+    ((Cons x rest) (and (sort-fields-eq cs ss es sets x) (all-fields-eq cs ss es sets rest)))))
 
 ;; removes, `k` times, the sorts of `es` whose fields are not of `eq-type` types given `es`
-(define (eq-sorts-iter (cs (List Constructor)) (ss (List Sort)) (k Int) (es (List Id))) (List Id)
-  (if (<= k 0) es (eq-sorts-iter cs ss (- k 1) (filter-fields-eq cs ss es es))))
+(define (eq-sorts-iter (cs (List Constructor)) (ss (List Sort)) (sets Bool) (k Int) (es (List Id))) (List Id)
+  (if (<= k 0) es (eq-sorts-iter cs ss sets (- k 1) (filter-fields-eq cs ss es sets es))))
 
 (define (sort-ids (ss (List Sort))) (List Id)
   (match ss
@@ -3126,9 +3247,9 @@ they capture and read checked at the types that `value-type` gives them.
 
 ;; the sorts whose fields are of `eq-type` types given these sorts: the greatest such set,
 ;; computed from all sorts, and checked
-(define (eq-sorts (cs (List Constructor)) (ss (List Sort))) (List Id)
-  (let ((es (eq-sorts-iter cs ss (+ (sort-count ss) 1) (sort-ids ss))))
-    (if (all-fields-eq cs ss es es) es (Nil))))
+(define (eq-sorts (cs (List Constructor)) (ss (List Sort)) (sets Bool)) (List Id)
+  (let ((es (eq-sorts-iter cs ss sets (+ (sort-count ss) 1) (sort-ids ss))))
+    (if (all-fields-eq cs ss es sets es) es (Nil))))
 
 ;; types whose values hold no functions, propositions, bags or data of a sort with an equality of
 ;; its own, given the sorts `es` whose fields are of such types
@@ -3248,18 +3369,28 @@ they capture and read checked at the types that `value-type` gives them.
 (define (comparing (cs (List Constructor)) (ss (List Sort)) (k Type) (t Type)) (Option Type)
   (if (comparable-type (comparable-sorts cs ss) k) (Some t) (None)))
 
-(datatype Instance
-  (Instance (id Id) (tps (List Type)) (params (List Type)) (result Type)))
+(datatype Inst
+  (Instance (id Id) (tps (List Type)) (params (List Type)) (result Type))
+  (Interp (id Id) (tps (List Type)) (params (List Type)) (result Type)))
 
-(define (find-instance (gt (List Instance)) (g Id) (tps (List Type))) (Option Instance)
+(define (find-instance (gt (List Inst)) (g Id) (tps (List Type))) (Option Inst)
   (match gt
     ((Nil) (None))
     ((Cons i rest)
       (match i
-        ((Instance h us _ _) (if (and (= h g) (= (erase-all us) tps)) (Some i) (find-instance rest g tps)))))))
+        ((Instance h us _ _) (if (and (= h g) (= (erase-all us) tps)) (Some i) (find-instance rest g tps)))
+        ((Interp _ _ _ _) (find-instance rest g tps))))))
+
+(define (find-interp (gt (List Inst)) (f Id) (tps (List Type))) (Option Inst)
+  (match gt
+    ((Nil) (None))
+    ((Cons i rest)
+      (match i
+        ((Instance _ _ _ _) (find-interp rest f tps))
+        ((Interp h us _ _) (if (and (= h f) (= (erase-all us) tps)) (Some i) (find-interp rest f tps)))))))
 
 ;; the sort `s` has no invariant, or one with an instance at `tps` from the sort to Booleans
-(define (invariant-ok (ss (List Sort)) (gt (List Instance)) (s Id) (tps (List Type))) Bool
+(define (invariant-ok (ss (List Sort)) (gt (List Inst)) (s Id) (tps (List Type))) Bool
   (match (lookup-sort ss s)
     ((Ok (Sort _ _ inv _))
       (match inv
@@ -3268,7 +3399,22 @@ they capture and read checked at the types that `value-type` gives them.
           (match (find-instance gt f tps)
             ((Some (Instance _ _ ts r))
               (and (= (erase r) (BooleanType)) (= (erase-all ts) (Cons (ADTType s tps) (Nil)))))
-            ((None) false)))))
+            (_ false)))))
+    (_ false)))
+
+;; the custom equality of the sort `s`, if any, has an instance at `tps` that compares two
+;; lists of fields of the types `fs`: value-eq calls it on the fields of the values it compares
+(define (equality-ok (ss (List Sort)) (gt (List Inst)) (s Id) (tps (List Type)) (fs (List Type))) Bool
+  (match (lookup-sort ss s)
+    ((Ok (Sort _ _ _ eq))
+      (match eq
+        ((None) true)
+        ((Some f)
+          (match (find-instance gt f tps)
+            ((Some (Instance _ _ ts r))
+              (and (= (erase r) (BooleanType))
+                (= (erase-all ts) (append-types (erase-all fs) (erase-all fs)))))
+            (_ false)))))
     (_ false)))
 
 (define (is-error (e Expr)) Bool
@@ -3286,7 +3432,7 @@ they capture and read checked at the types that `value-type` gives them.
   (forall ((z Id))
     (or (not (occurs-free z e))
       (match (ctx-type ctx z)
-        ((Some t) (eq-type ss (eq-sorts cs ss) (Nil) t))
+        ((Some t) (eq-type ss (eq-sorts cs ss false) false t))
         ((None) false)))))
 
 (define (all-boolean (ts (List Type))) Bool
@@ -3309,7 +3455,11 @@ they capture and read checked at the types that `value-type` gives them.
     ((Some _) (Some (BooleanType)))
     ((None) (None))))
 
-(define (type-of (P Program) (gt (List Instance)) (sub (List Param)) (ctx (List Param)) (e Expr)) (Option Type)
+;; the types of the elements of bags: the types with an equality
+(define (bag-elem-type (P Program) (t Type)) Bool
+  (match P ((Program _ cs ss _ _ _) (eq-type ss (eq-sorts cs ss true) true t))))
+
+(define (type-of (P Program) (gt (List Inst)) (sub (List Param)) (ctx (List Param)) (e Expr)) (Option Type)
   (match P
     ((Program _ cs ss _ _ _)
       (match e
@@ -3478,8 +3628,9 @@ they capture and read checked at the types that `value-type` gives them.
                   ((Some fs)
                     (match (type-of-list P gt sub ctx args)
                       ((Some ats)
-                        (if (and (and (invariant-ok ss gt s tps2) (= ats (erase-all fs)))
-                              (or (not (sort-has-equality ss s)) (eq-types ss (eq-sorts cs ss) (Nil) fs)))
+                        (if (and (and (and (invariant-ok ss gt s tps2) (equality-ok ss gt s tps2 fs))
+                                (= ats (erase-all fs)))
+                              (or (not (sort-has-equality ss s)) (eq-types ss (eq-sorts cs ss true) true (erase-all fs))))
                           (Some (ADTType s tps2)) (None)))
                       ((None) (None))))
                   ((None) (None))))
@@ -3506,7 +3657,14 @@ they capture and read checked at the types that `value-type` gives them.
               (match (type-of-list P gt sub ctx args)
                 ((Some ats) (if (= ats (erase-all ts)) (Some (erase u)) (None)))
                 ((None) (None))))
-            ((None) (None))))
+            (_ (None))))
+        ((UninterpretedCall f tps args)
+          (match (find-interp gt f (erase-all (subst-types sub tps)))
+            ((Some (Interp _ _ ts u))
+              (match (type-of-list P gt sub ctx args)
+                ((Some ats) (if (= ats (erase-all ts)) (Some (erase u)) (None)))
+                ((None) (None))))
+            (_ (None))))
         ((FiniteSet es base)
           (let ((t (erase (subst-type sub base))))
             (match (type-of-list P gt sub ctx es)
@@ -3538,24 +3696,24 @@ they capture and read checked at the types that `value-type` gives them.
         ((SetDifference a b) (comparing-set cs ss (set-op-type (type-of P gt sub ctx a) (type-of P gt sub ctx b))))
         ((FiniteBag es base)
           (let ((t (erase (subst-type sub base))))
-            (if (type-of-pairs P gt sub ctx t (IntegerType) es) (comparing cs ss t (BagType t)) (None))))
+            (if (and (bag-elem-type P t) (type-of-pairs P gt sub ctx t (IntegerType) es)) (Some (BagType t)) (None))))
         ((BagAdd a b)
           (match (type-of P gt sub ctx a)
             ((Some (BagType t))
               (match (type-of P gt sub ctx b)
-                ((Some u) (if (= u t) (comparing cs ss t (BagType t)) (None)))
+                ((Some u) (if (and (= u t) (bag-elem-type P t)) (Some (BagType t)) (None)))
                 ((None) (None))))
             (_ (None))))
         ((MultiplicityInBag a b)
           (match (type-of P gt sub ctx a)
             ((Some u)
               (match (type-of P gt sub ctx b)
-                ((Some (BagType t)) (if (= u t) (comparing cs ss t (IntegerType)) (None)))
+                ((Some (BagType t)) (if (and (= u t) (bag-elem-type P t)) (Some (IntegerType)) (None)))
                 (_ (None))))
             ((None) (None))))
-        ((BagIntersection a b) (bag-op-type cs ss (type-of P gt sub ctx a) (type-of P gt sub ctx b)))
-        ((BagUnion a b) (bag-op-type cs ss (type-of P gt sub ctx a) (type-of P gt sub ctx b)))
-        ((BagDifference a b) (bag-op-type cs ss (type-of P gt sub ctx a) (type-of P gt sub ctx b)))
+        ((BagIntersection a b) (bag-op-type P (type-of P gt sub ctx a) (type-of P gt sub ctx b)))
+        ((BagUnion a b) (bag-op-type P (type-of P gt sub ctx a) (type-of P gt sub ctx b)))
+        ((BagDifference a b) (bag-op-type P (type-of P gt sub ctx a) (type-of P gt sub ctx b)))
         ((FiniteMap es d kt vt)
           (let ((k (erase (subst-type sub kt))) (v (erase (subst-type sub vt))))
             (match (type-of P gt sub ctx d)
@@ -3618,15 +3776,15 @@ they capture and read checked at the types that `value-type` gives them.
     ((Some (SetType t)) (comparing cs ss t (SetType t)))
     (_ (None))))
 
-(define (bag-op-type (cs (List Constructor)) (ss (List Sort)) (a (Option Type)) (b (Option Type))) (Option Type)
+(define (bag-op-type (P Program) (a (Option Type)) (b (Option Type))) (Option Type)
   (match a
     ((Some (BagType t))
       (match b
-        ((Some (BagType u)) (if (= u t) (comparing cs ss t (BagType t)) (None)))
+        ((Some (BagType u)) (if (and (= u t) (bag-elem-type P t)) (Some (BagType t)) (None)))
         (_ (None))))
     (_ (None))))
 
-(define (type-of-list (P Program) (gt (List Instance)) (sub (List Param)) (ctx (List Param)) (es (List Expr))) (Option (List Type))
+(define (type-of-list (P Program) (gt (List Inst)) (sub (List Param)) (ctx (List Param)) (es (List Expr))) (Option (List Type))
   (match es
     ((Nil) (Some (Nil)))
     ((Cons e rest)
@@ -3638,7 +3796,7 @@ they capture and read checked at the types that `value-type` gives them.
         ((None) (None))))))
 
 ;; the pairs `es` have keys of the type `k` and values of the type `v`
-(define (type-of-pairs (P Program) (gt (List Instance)) (sub (List Param)) (ctx (List Param)) (k Type) (v Type) (es (List ExprPair))) Bool
+(define (type-of-pairs (P Program) (gt (List Inst)) (sub (List Param)) (ctx (List Param)) (k Type) (v Type) (es (List ExprPair))) Bool
   (match es
     ((Nil) true)
     ((Cons (ExprPair a b) rest)
@@ -3646,8 +3804,9 @@ they capture and read checked at the types that `value-type` gives them.
         (type-of-pairs P gt sub ctx k v rest)))))
 
 ;; the instances of `gt` are of functions of the program, at their declared types, and their
-;; bodies type check at their result types
-(define (instances-ok (P Program) (gt (List Instance)) (insts (List Instance))) Bool
+;; bodies type check at their result types; those of uninterpreted functions are at the types of
+;; their interpretations, whose bodies type check at their result types
+(define (instances-ok (P Program) (gt (List Inst)) (insts (List Inst))) Bool
   (match insts
     ((Nil) true)
     ((Cons (Instance g tps ts u) rest)
@@ -3658,11 +3817,25 @@ they capture and read checked at the types that `value-type` gives them.
               ((Ok (FunDef _ tparams ids pts r body))
                 (let ((sub (zip-params tparams tps)))
                   (and
-                    (and (ids-fit-exactly ids ts)
+                    (and (and (and (ids-fit-exactly ids ts) (ids-fit-exactly tparams tps))
+                        (declared-types (program-sorts P) tps))
                       (and (= (erase-all ts) (erase-all (subst-types sub pts)))
                         (= (erase u) (erase (subst-type sub r)))))
                     (is-type (erase u) (type-of P gt sub (zip-params ids ts) body)))))
               (_ false))))
+        (instances-ok P gt rest)))
+    ((Cons (Interp f tps ts u) rest)
+      (and
+        (and (declared-types (program-sorts P) tps)
+          (match P
+            ((Program _ _ _ is _ _)
+              (match (lookup-interpretation is f (erase-all tps))
+                ((Ok (Interpretation _ _ params pts r body))
+                  (and
+                    (and (ids-fit-exactly params ts)
+                      (and (= (erase-all ts) (erase-all pts)) (= (erase u) (erase r))))
+                    (is-type (erase u) (type-of P gt (Nil) (zip-params params ts) body))))
+                (_ false)))))
         (instances-ok P gt rest)))))
 
 (define (ids-fit-exactly (xs (List Id)) (ts (List Type))) Bool
@@ -3681,85 +3854,263 @@ they capture and read checked at the types that `value-type` gives them.
     ((Nil) (Nil))
     ((Cons (TypeBinding x u uenv) rest) (Cons (Param x (resolve uenv u)) (env-subst rest)))))
 
-;; the type of a value as far as the check goes, without refinements: of a closure, its parameter
-;; types and the type of its body, in the context of the types of the captured values that it reads
-(define (value-type (P Program) (gt (List Instance)) (v Value)) (Option Type)
-  :cases v)
+;; the expression has no propositions nor assumptions of propositions, at any depth: the
+;; bodies of the lambdas in it included, and the types that annotate it are of the sorts `ss`
+(define (pure-expr (ss (List Sort)) (e Expr)) Bool
+  :cases e)
 
-(case value-type (IntV _) (Some (IntegerType)))
+(case pure-expr (Assume x0 x1) (and (pure-expr ss x0) (pure-expr ss x1)))
 
-(case value-type (BoolV _) (Some (BooleanType)))
+(case pure-expr (Variable _) true)
 
-(case value-type (UnitV) (Some (UnitType)))
+(case pure-expr (Let _ x1 x2) (and (pure-expr ss x1) (pure-expr ss x2)))
 
-(case value-type (CharV _) (Some (CharType)))
+(case pure-expr (Application x0 x1) (and (pure-expr ss x0) (pure-exprs ss x1)))
 
-(case value-type (RealV _ _) (Some (RealType)))
+(case pure-expr (Lambda x0 x1) (and (declared-params ss x0) (pure-expr ss x1)))
 
-(case value-type (StringV _) (Some (StringType)))
+(case pure-expr (Forall _ x1) false)
 
-(case value-type (BVV sg w _) (Some (BVType sg w)))
+(case pure-expr (UninterpretedCall _ x1 x2) (and (declared-types ss x1) (pure-exprs ss x2)))
 
-(case value-type (FPV ex m _) (Some (FPType ex m)))
+(case pure-expr (Error) true)
 
-(case value-type (RoundingModeV _) (Some (RoundingModeType)))
+(case pure-expr (FunctionInvocation _ x1 x2) (and (declared-types ss x1) (pure-exprs ss x2)))
 
-(case value-type (GenericV x _) (Some (TypeParameter x)))
+(case pure-expr (IfExpr x0 x1 x2) (and (and (pure-expr ss x0) (pure-expr ss x1)) (pure-expr ss x2)))
 
-(case value-type (TupleV xs) (map-tuple-type (value-types P gt xs)))
+(case pure-expr (CharLiteral _) true)
 
-(case value-type (ClosureV ps b env)
-  (match env
-    ((Env tys vars)
-      (let ((sub (env-subst tys)))
-        (let ((ts (subst-types sub (param-types ps))))
-          (match (captured-ctx P gt (Lambda ps b) (Nil) vars)
-            ((Some ctx)
-              (match (type-of P gt sub (append-params (zip-params (param-ids ps) (erase-all ts)) ctx) b)
-                ((Some u) (Some (FunctionType (erase-all ts) u)))
-                ((None) (None))))
-            ((None) (None))))))))
+(case pure-expr (BVLiteral _ _ _) true)
 
-(case value-type (SetV t _) (Some (SetType (erase t))))
+(case pure-expr (IntegerLiteral _) true)
 
-(case value-type (BagV t _) (Some (BagType (erase t))))
+(case pure-expr (FractionLiteral _ _) true)
 
-(case value-type (MapV k t _ _) (Some (MapType (erase k) (erase t))))
+(case pure-expr (FPLiteral _ _ _) true)
 
-(case value-type (ADTV c tps _)
-  (match P
-    ((Program _ cs _ _ _ _)
-      (match (ctor-sort cs c)
-        ((Some s) (Some (ADTType s tps)))
-        ((None) (None))))))
+(case pure-expr (BooleanLiteral _) true)
 
-(case value-type (PropV _ _) (Some (PropType)))
+(case pure-expr (StringLiteral _) true)
 
-(define (value-types (P Program) (gt (List Instance)) (vs (List Value))) (Option (List Type))
-  (match vs
-    ((Nil) (Some (Nil)))
-    ((Cons v rest)
-      (match (value-type P gt v)
-        ((Some t)
-          (match (value-types P gt rest)
-            ((Some ts) (Some (Cons t ts)))
-            ((None) (None))))
-        ((None) (None))))))
+(case pure-expr (UnitLiteral) true)
 
-;; the context of the types of the captured values that `e` reads, when each has one: those that
-;; `trim-vars e seen` keeps
-(define (captured-ctx (P Program) (gt (List Instance)) (e Expr) (seen (List Id)) (bs (List Binding))) (Option (List Param))
+(case pure-expr (RoundNearestTiesToEven) true)
+
+(case pure-expr (RoundNearestTiesToAway) true)
+
+(case pure-expr (RoundTowardPositive) true)
+
+(case pure-expr (RoundTowardNegative) true)
+
+(case pure-expr (RoundTowardZero) true)
+
+(case pure-expr (ADT _ x1 x2) (and (declared-types ss x1) (pure-exprs ss x2)))
+
+(case pure-expr (IsConstructor x0 _) (pure-expr ss x0))
+
+(case pure-expr (ADTSelector x0 _) (pure-expr ss x0))
+
+(case pure-expr (Equals x0 x1) (and (pure-expr ss x0) (pure-expr ss x1)))
+
+(case pure-expr (And x0) (pure-exprs ss x0))
+
+(case pure-expr (Or x0) (pure-exprs ss x0))
+
+(case pure-expr (Implies x0 x1) (and (pure-expr ss x0) (pure-expr ss x1)))
+
+(case pure-expr (Not x0) (pure-expr ss x0))
+
+(case pure-expr (StringConcat x0 x1) (and (pure-expr ss x0) (pure-expr ss x1)))
+
+(case pure-expr (SubString x0 x1 x2) (and (and (pure-expr ss x0) (pure-expr ss x1)) (pure-expr ss x2)))
+
+(case pure-expr (StringLength x0) (pure-expr ss x0))
+
+(case pure-expr (Plus x0 x1) (and (pure-expr ss x0) (pure-expr ss x1)))
+
+(case pure-expr (Minus x0 x1) (and (pure-expr ss x0) (pure-expr ss x1)))
+
+(case pure-expr (UMinus x0) (pure-expr ss x0))
+
+(case pure-expr (Times x0 x1) (and (pure-expr ss x0) (pure-expr ss x1)))
+
+(case pure-expr (Division x0 x1) (and (pure-expr ss x0) (pure-expr ss x1)))
+
+(case pure-expr (Remainder x0 x1) (and (pure-expr ss x0) (pure-expr ss x1)))
+
+(case pure-expr (Modulo x0 x1) (and (pure-expr ss x0) (pure-expr ss x1)))
+
+(case pure-expr (LessThan x0 x1) (and (pure-expr ss x0) (pure-expr ss x1)))
+
+(case pure-expr (GreaterThan x0 x1) (and (pure-expr ss x0) (pure-expr ss x1)))
+
+(case pure-expr (LessEquals x0 x1) (and (pure-expr ss x0) (pure-expr ss x1)))
+
+(case pure-expr (GreaterEquals x0 x1) (and (pure-expr ss x0) (pure-expr ss x1)))
+
+(case pure-expr (BVNot x0) (pure-expr ss x0))
+
+(case pure-expr (BVAnd x0 x1) (and (pure-expr ss x0) (pure-expr ss x1)))
+
+(case pure-expr (BVOr x0 x1) (and (pure-expr ss x0) (pure-expr ss x1)))
+
+(case pure-expr (BVXor x0 x1) (and (pure-expr ss x0) (pure-expr ss x1)))
+
+(case pure-expr (BVShiftLeft x0 x1) (and (pure-expr ss x0) (pure-expr ss x1)))
+
+(case pure-expr (BVAShiftRight x0 x1) (and (pure-expr ss x0) (pure-expr ss x1)))
+
+(case pure-expr (BVLShiftRight x0 x1) (and (pure-expr ss x0) (pure-expr ss x1)))
+
+(case pure-expr (BVNarrowingCast x0 _) (pure-expr ss x0))
+
+(case pure-expr (BVWideningCast x0 _) (pure-expr ss x0))
+
+(case pure-expr (BVUnsignedToSigned x0) (pure-expr ss x0))
+
+(case pure-expr (BVSignedToUnsigned x0) (pure-expr ss x0))
+
+(case pure-expr (BVToInt x0) (pure-expr ss x0))
+
+(case pure-expr (IntToBV _ _ x2) (pure-expr ss x2))
+
+(case pure-expr (FPEquals x0 x1) (and (pure-expr ss x0) (pure-expr ss x1)))
+
+(case pure-expr (FPAdd x0 x1 x2) (and (and (pure-expr ss x0) (pure-expr ss x1)) (pure-expr ss x2)))
+
+(case pure-expr (FPSub x0 x1 x2) (and (and (pure-expr ss x0) (pure-expr ss x1)) (pure-expr ss x2)))
+
+(case pure-expr (FPUMinus x0) (pure-expr ss x0))
+
+(case pure-expr (FPFMA x0 x1 x2 x3) (and (and (and (pure-expr ss x0) (pure-expr ss x1)) (pure-expr ss x2)) (pure-expr ss x3)))
+
+(case pure-expr (FPMul x0 x1 x2) (and (and (pure-expr ss x0) (pure-expr ss x1)) (pure-expr ss x2)))
+
+(case pure-expr (FPDiv x0 x1 x2) (and (and (pure-expr ss x0) (pure-expr ss x1)) (pure-expr ss x2)))
+
+(case pure-expr (FPAbs x0) (pure-expr ss x0))
+
+(case pure-expr (FPMax x0 x1) (and (pure-expr ss x0) (pure-expr ss x1)))
+
+(case pure-expr (FPMin x0 x1) (and (pure-expr ss x0) (pure-expr ss x1)))
+
+(case pure-expr (FPRound x0 x1) (and (pure-expr ss x0) (pure-expr ss x1)))
+
+(case pure-expr (Sqrt x0 x1) (and (pure-expr ss x0) (pure-expr ss x1)))
+
+(case pure-expr (FPCast _ _ x2 x3) (and (pure-expr ss x2) (pure-expr ss x3)))
+
+(case pure-expr (FPFromBinary _ _ x2) (pure-expr ss x2))
+
+(case pure-expr (FPToBV _ _ x2 x3) (and (pure-expr ss x2) (pure-expr ss x3)))
+
+(case pure-expr (FPToReal x0) (pure-expr ss x0))
+
+(case pure-expr (FPLessThan x0 x1) (and (pure-expr ss x0) (pure-expr ss x1)))
+
+(case pure-expr (FPGreaterThan x0 x1) (and (pure-expr ss x0) (pure-expr ss x1)))
+
+(case pure-expr (FPLessEquals x0 x1) (and (pure-expr ss x0) (pure-expr ss x1)))
+
+(case pure-expr (FPGreaterEquals x0 x1) (and (pure-expr ss x0) (pure-expr ss x1)))
+
+(case pure-expr (FPIsZero x0) (pure-expr ss x0))
+
+(case pure-expr (FPIsInfinite x0) (pure-expr ss x0))
+
+(case pure-expr (FPIsNaN x0) (pure-expr ss x0))
+
+(case pure-expr (FPIsNegative x0) (pure-expr ss x0))
+
+(case pure-expr (FPIsPositive x0) (pure-expr ss x0))
+
+(case pure-expr (FPIsNormal x0) (pure-expr ss x0))
+
+(case pure-expr (FPIsSubnormal x0) (pure-expr ss x0))
+
+(case pure-expr (Tuple x0) (pure-exprs ss x0))
+
+(case pure-expr (TupleSelect x0 _) (pure-expr ss x0))
+
+(case pure-expr (FiniteSet x0 x1) (and (pure-exprs ss x0) (declared-type ss x1)))
+
+(case pure-expr (SetAdd x0 x1) (and (pure-expr ss x0) (pure-expr ss x1)))
+
+(case pure-expr (ElementOfSet x0 x1) (and (pure-expr ss x0) (pure-expr ss x1)))
+
+(case pure-expr (SubsetOf x0 x1) (and (pure-expr ss x0) (pure-expr ss x1)))
+
+(case pure-expr (SetIntersection x0 x1) (and (pure-expr ss x0) (pure-expr ss x1)))
+
+(case pure-expr (SetUnion x0 x1) (and (pure-expr ss x0) (pure-expr ss x1)))
+
+(case pure-expr (SetDifference x0 x1) (and (pure-expr ss x0) (pure-expr ss x1)))
+
+(case pure-expr (FiniteBag x0 x1) (and (pure-entries ss x0) (declared-type ss x1)))
+
+(case pure-expr (BagAdd x0 x1) (and (pure-expr ss x0) (pure-expr ss x1)))
+
+(case pure-expr (MultiplicityInBag x0 x1) (and (pure-expr ss x0) (pure-expr ss x1)))
+
+(case pure-expr (BagIntersection x0 x1) (and (pure-expr ss x0) (pure-expr ss x1)))
+
+(case pure-expr (BagUnion x0 x1) (and (pure-expr ss x0) (pure-expr ss x1)))
+
+(case pure-expr (BagDifference x0 x1) (and (pure-expr ss x0) (pure-expr ss x1)))
+
+(case pure-expr (FiniteMap x0 x1 x2 x3) (and (and (pure-entries ss x0) (pure-expr ss x1)) (and (declared-type ss x2) (declared-type ss x3))))
+
+(case pure-expr (MapApply x0 x1) (and (pure-expr ss x0) (pure-expr ss x1)))
+
+(case pure-expr (MapUpdated x0 x1 x2) (and (and (pure-expr ss x0) (pure-expr ss x1)) (pure-expr ss x2)))
+
+(case pure-expr (MapMerge x0 x1 x2) (and (and (pure-expr ss x0) (pure-expr ss x1)) (pure-expr ss x2)))
+
+(case pure-expr (PropAnd x0) false)
+
+(case pure-expr (PropOr x0) false)
+
+(case pure-expr (PropImplies x0 x1) false)
+
+(case pure-expr (PropNot x0) false)
+
+(case pure-expr (PropEquals x0 x1) false)
+
+(case pure-expr (PropIf x0 x1 x2) false)
+
+(case pure-expr (PropAssume x0 x1) false)
+
+(case pure-expr (ExtEquals x0 x1) false)
+
+(case pure-expr (ExtElementOfSet x0 x1) false)
+
+(case pure-expr (ExtSubsetOf x0 x1) false)
+
+
+(define (pure-exprs (ss (List Sort)) (es (List Expr))) Bool
+  (match es
+    ((Nil) true)
+    ((Cons e rest) (and (pure-expr ss e) (pure-exprs ss rest)))))
+
+(define (pure-entries (ss (List Sort)) (es (List ExprPair))) Bool
+  (match es
+    ((Nil) true)
+    ((Cons (ExprPair a b) rest) (and (and (pure-expr ss a) (pure-expr ss b)) (pure-entries ss rest)))))
+
+;; each variable of the context has a value in the environment
+(define (ctx-bound (ctx (List Param)) (bs (List Binding))) Bool
+  (match ctx
+    ((Nil) true)
+    ((Cons (Param x _) rest)
+      (and (match (lookup-var bs x) ((Ok _) true) (_ false)) (ctx-bound rest bs)))))
+
+;; the variables that `bs` binds and that are free in `e` are variables of `ctx`
+(define (ctx-covers (ctx (List Param)) (bs (List Binding)) (e Expr)) Bool
   (match bs
-    ((Nil) (Some (Nil)))
-    ((Cons (Binding x v) rest)
-      (if (and (occurs-free x e) (not (mem-id x seen)))
-        (match (value-type P gt v)
-          ((Some t)
-            (match (captured-ctx P gt e (Cons x seen) rest)
-              ((Some ctx) (Some (Cons (Param x t) ctx)))
-              ((None) (None))))
-          ((None) (None)))
-        (captured-ctx P gt e (Cons x seen) rest)))))
+    ((Nil) true)
+    ((Cons (Binding y _) rest)
+      (and (or (not (occurs-free y e)) (is-some-type (ctx-type ctx y))) (ctx-covers ctx rest e)))))
 
 ;; the values of the scalar types and of the type parameters
 (define (base-value (t Type) (v Value)) Bool
@@ -3776,90 +4127,147 @@ they capture and read checked at the types that `value-type` gives them.
     ((FPType ex m) (match v ((FPV ex2 m2 _) (and (= ex ex2) (= m m2))) (_ false)))
     (_ false)))
 
-(define (value-checks (P Program) (gt (List Instance)) (t Type) (v Value)) Bool
+;; a lambda of the program or of what is asked of it, with the types of the variables of its
+;; scope; a lambda that occurs in several scopes has several entries
+(datatype LambdaEntry
+  (LambdaEntry (params (List Param)) (body Expr) (ctx (List Param))))
+
+;; `L` has an entry for the lambda of parameters `ps` and body `b` in the scope `ctx`
+(define (mem-lambda (ps (List Param)) (b Expr) (ctx (List Param)) (L (List LambdaEntry))) Bool
+  (match L
+    ((Nil) false)
+    ((Cons (LambdaEntry qs c d) rest)
+      (or (and (and (= ps qs) (= b c)) (= ctx d)) (mem-lambda ps b ctx rest)))))
+
+(define (program-sorts (P Program)) (List Sort)
+  (match P ((Program _ _ ss _ _ _) ss)))
+
+;; the types of the parameters `ps` that `e` reads are of the sorts `ss`
+(define (reads-declared (ss (List Sort)) (ps (List Param)) (e Expr)) Bool
+  (match ps
+    ((Nil) true)
+    ((Cons (Param x t) rest)
+      (and (or (not (occurs-free x e)) (declared-type ss t)) (reads-declared ss rest e)))))
+
+(define (no-type-bindings (tys (List TypeBinding))) Bool
+  (match tys ((Nil) true) (_ false)))
+
+(define (value-checks (P Program) (gt (List Inst)) (L (List LambdaEntry)) (t Type) (v Value)) Bool
   (match t
-    ((TupleType ts) (match v ((TupleV xs) (values-check P gt ts xs)) (_ false)))
+    ((TupleType ts) (match v ((TupleV xs) (values-check P gt L ts xs)) (_ false)))
     ((ADTType s tps)
       (match v
         ((ADTV c vtps xs)
           (match P
             ((Program _ cs ss _ _ _)
               (match (field-types cs ss s tps c)
-                ((Some fs) (and (= vtps (erase-all tps)) (values-check P gt (erase-all fs) xs)))
+                ((Some fs)
+                  (and (and (= vtps (erase-all tps))
+                      (and (equality-ok ss gt s tps fs)
+                        (or (not (sort-has-equality ss s)) (eq-types ss (eq-sorts cs ss true) true (erase-all fs)))))
+                    (values-check P gt L (erase-all fs) xs)))
                 ((None) false)))))
         (_ false)))
     ((PropType)
       (match v
         ((PropV e (Env _ vars))
-          (match (captured-ctx P gt e (Nil) vars)
-            ((Some ctx) (and (ctx-vars ctx e) (captured-check P gt e (Nil) vars)))
-            ((None) false)))
+          (exists ((ctx (List Param)))
+            (and (and (ctx-vars ctx e) (ctx-bound ctx vars)) (captured-typed P gt L ctx (Nil) vars))))
         (_ false)))
     ((SetType u)
       (match v
-        ((SetV st xs) (and (and (= (erase st) (erase u)) (prims-distinct xs)) (all-check P gt u xs)))
+        ((SetV st xs)
+          (and (and (= (erase st) (erase u))
+              (and (prims-distinct xs) (exists ((fuel Int)) (= (distinct-values P fuel xs) (Ok true)))))
+            (all-check P gt L u xs)))
         (_ false)))
     ((BagType u)
       (match v
-        ((BagV bt xs) (and (= (erase bt) (erase u)) (bag-check P gt u xs)))
+        ((BagV bt xs)
+          (and (and (and (= (erase bt) (erase u)) (bag-elem-type P (erase u))) (bag-check P gt L u xs))
+            (exists ((fuel Int)) (= (distinct-values P fuel (bag-elems xs)) (Ok true)))))
         (_ false)))
     ((MapType k w)
       (match v
         ((MapV kt wt xs d)
-          (and (and (and (= (erase kt) (erase k)) (= (erase wt) (erase w))) (prims-distinct (map-keys xs)))
-            (and (map-check P gt k w xs) (value-checks P gt w d))))
+          (and (and (and (= (erase kt) (erase k)) (= (erase wt) (erase w)))
+              (and (prims-distinct (map-keys xs))
+                (exists ((fuel Int)) (= (distinct-values P fuel (map-keys xs)) (Ok true)))))
+            (and (map-check P gt L k w xs) (value-checks P gt L w d))))
         (_ false)))
-    ((RefinementType _ u _) (value-checks P gt u v))
+    ((RefinementType _ u _) (value-checks P gt L u v))
     ((FunctionType ts u)
       (match v
         ((ClosureV ps b (Env tys vars))
-          (match (value-type P gt v)
-            ((Some ft) (and (= (erase ft) (erase t)) (captured-check P gt (Lambda ps b) (Nil) vars)))
-            ((None) false)))
+          (let ((sub (env-subst tys)))
+            (let ((pts (erase-all (subst-types sub (param-types ps)))))
+              (and (= pts (erase-all ts))
+                (or
+                  ;; a pure body, without type bindings, in some context of declared types
+                  (and (and (and (pure-expr (program-sorts P) b) (reads-declared (program-sorts P) ps b))
+                      (no-type-bindings tys))
+                    (exists ((ctx (List Param)))
+                      (and (and (and (and (ctx-bound ctx vars) (ctx-covers ctx vars (Lambda ps b)))
+                            (declared-params (program-sorts P) ctx))
+                          (captured-typed P gt L ctx (Nil) vars))
+                        (is-type (erase u)
+                          (type-of P gt sub (append-params (zip-params (param-ids ps) pts) ctx) b)))))
+                  ;; a lambda of `L`, in the context of its entry, of declared types, resolved in the closure's type
+                  ;; bindings, without refinements
+                  (exists ((ctx (List Param)))
+                    (let ((c (zip-params (param-ids ctx) (erase-all (subst-params sub ctx)))))
+                      (and (and (and (and (mem-lambda ps b ctx L) (declared-params (program-sorts P) ctx))
+                            (declared-params (program-sorts P) sub))
+                          (and (and (ctx-bound c vars) (ctx-covers c vars (Lambda ps b)))
+                            (captured-typed P gt L c (Nil) vars)))
+                        (is-type (erase u)
+                          (type-of P gt sub (append-params (zip-params (param-ids ps) pts) c) b))))))))))
         (_ false)))
     (_ (and (base-value t v) (value-in-range v)))))
 
-(define (values-check (P Program) (gt (List Instance)) (ts (List Type)) (vs (List Value))) Bool
+(define (values-check (P Program) (gt (List Inst)) (L (List LambdaEntry)) (ts (List Type)) (vs (List Value))) Bool
   (match ts
     ((Nil) (match vs ((Nil) true) (_ false)))
     ((Cons t rest)
       (match vs
         ((Nil) false)
-        ((Cons v more) (and (value-checks P gt t v) (values-check P gt rest more)))))))
+        ((Cons v more) (and (value-checks P gt L t v) (values-check P gt L rest more)))))))
 
-(define (all-check (P Program) (gt (List Instance)) (t Type) (vs (List Value))) Bool
+(define (all-check (P Program) (gt (List Inst)) (L (List LambdaEntry)) (t Type) (vs (List Value))) Bool
   (match vs
     ((Nil) true)
-    ((Cons v rest) (and (value-checks P gt t v) (all-check P gt t rest)))))
+    ((Cons v rest) (and (value-checks P gt L t v) (all-check P gt L t rest)))))
 
-(define (bag-check (P Program) (gt (List Instance)) (t Type) (xs (List BagEntry))) Bool
+(define (bag-check (P Program) (gt (List Inst)) (L (List LambdaEntry)) (t Type) (xs (List BagEntry))) Bool
   (match xs
     ((Nil) true)
-    ((Cons (BagEntry v _) rest) (and (value-checks P gt t v) (bag-check P gt t rest)))))
+    ((Cons (BagEntry v n) rest) (and (and (< 0 n) (value-checks P gt L t v)) (bag-check P gt L t rest)))))
 
-(define (map-check (P Program) (gt (List Instance)) (k Type) (w Type) (xs (List MapEntry))) Bool
+(define (map-check (P Program) (gt (List Inst)) (L (List LambdaEntry)) (k Type) (w Type) (xs (List MapEntry))) Bool
   (match xs
     ((Nil) true)
     ((Cons (MapEntry a b) rest)
-      (and (and (value-checks P gt k a) (value-checks P gt w b)) (map-check P gt k w rest)))))
+      (and (and (value-checks P gt L k a) (value-checks P gt L w b)) (map-check P gt L k w rest)))))
 
-;; each captured value that `e` reads checks at the erasure of its type
-(define (captured-check (P Program) (gt (List Instance)) (e Expr) (seen (List Id)) (bs (List Binding))) Bool
+;; each captured value that `ctx` gives a type checks at the erasure of that type: the values
+;; that `lookup-var` finds, those of the variables not in `seen`
+(define (captured-typed (P Program) (gt (List Inst)) (L (List LambdaEntry)) (ctx (List Param)) (seen (List Id)) (bs (List Binding))) Bool
   (match bs
     ((Nil) true)
     ((Cons (Binding x v) rest)
-      (if (and (occurs-free x e) (not (mem-id x seen)))
+      (if (mem-id x seen)
+        (captured-typed P gt L ctx seen rest)
         (and
-          (match (value-type P gt v)
-            ((Some t) (value-checks P gt (erase t) v))
-            ((None) false))
-          (captured-check P gt e (Cons x seen) rest))
-        (captured-check P gt e (Cons x seen) rest)))))
+          (match (ctx-type ctx x)
+            ((Some t) (value-checks P gt L (erase t) v))
+            ((None) true))
+          (captured-typed P gt L ctx (Cons x seen) rest))))))
 
-;; `v` checks at the erasure of `t`, under instances whose bodies type check
-(define (admissible (P Program) (t Type) (v Value)) Bool
-  (exists ((gt (List Instance)))
-    (and (instances-ok P gt gt) (value-checks P gt (erase t) v))))
+;; a value equivalent to `v` checks at the erasure of `t`, under instances whose bodies type check,
+;; with the closures of the lambdas `L` whatever their bodies
+(define (admissible (P Program) (L (List LambdaEntry)) (t Type) (v Value)) Bool
+  (exists ((w Value) (gt (List Inst)))
+    (and (equiv-value v w) (and (instances-ok P gt gt) (value-checks P gt L (erase t) w)))))
 ```
 
 ### Propositions
@@ -5484,7 +5892,7 @@ truth of the constraints not to depend on the representations that are read.
 ;; at the erasure of `t`, unless its body is a literal or an error, which reads
 ;; no assumption, whatever its program
 (define (admitted (P Program) (t Type) (v Value)) Bool
-  (and (admissible P t v)
+  (and (admissible P (lambdas P) t v)
     (match v
       ((ClosureV _ body _) (or (inert-expr body) (admits P (erase t) v)))
       (_ false))))
@@ -5500,6 +5908,10 @@ truth of the constraints not to depend on the representations that are read.
 ;; the closures of the programs that, merged with `P`, are admissible, at the
 ;; erased type `t`
 (declare (admits (P Program) (t Type) (v Value)) Bool)
+
+;; the lambdas whose closures may be values of function types in `P` whatever their bodies:
+;; those of the program and of what is asked of it, and the lambdas in them
+(declare (lambdas (P Program)) (List LambdaEntry))
 ```
 
 ## The language of the blocks
@@ -5528,7 +5940,7 @@ path relative to it, and may then use two more forms:
 
 - `(extend-datatype Name (Ctor (field Type) ...) ...)` adds constructors to a
   datatype of an imported file; a function defined by `:cases` on it then
-  needs a case for each of them too. `eval` on expressions, `value-eq` and `value-type` on
+  needs a case for each of them too. `eval` on expressions, `value-eq` on
   values and `has-type`, `resolve`, `erase`, `subst-type` and `pair-type` on types
   are defined by `:cases`, so that an extension can add expressions, values and types.
 - Extending `Result` adds outcomes of evaluation, which `let!` propagates as it

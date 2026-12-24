@@ -229,7 +229,7 @@ def safeOk (S : Safe) : Program → Bool
     fs.all (fun | .FunDef f _ _ _ _ _ => !S.fn f || match lookup_fun fs f with
       | .Ok (.FunDef _ _ _ _ _ b) => noAsm S b
       | _ => true) &&
-      is.all (fun | .Interpretation f _ _ b => !S.it f || noAsm S b) &&
+      is.all (fun | .Interpretation f _ _ _ _ b => !S.it f || noAsm S b) &&
       cs.all (fun | .Constructor c _ _ => !S.ct c || match lookup_ctor cs c with
         | .Ok (.Constructor _ s _) => invOk S ss s
         | _ => true)
@@ -251,7 +251,7 @@ def SafeL.toSafe (L : SafeL) : Safe := ⟨(L.fn.contains ·), (L.it.contains ·)
 /-- The names of the functions, of the interpretations and of the constructors of the program. -/
 def progNames : Program → SafeL
   | .Program fs cs _ is _ _ =>
-    ⟨fs.map (fun | .FunDef f _ _ _ _ _ => f), is.map (fun | .Interpretation f _ _ _ => f),
+    ⟨fs.map (fun | .FunDef f _ _ _ _ _ => f), is.map (fun | .Interpretation f _ _ _ _ _ => f),
       cs.map (fun | .Constructor c _ _ => c)⟩
 
 /-- The names of `L` whose functions and interpretations have bodies of `noAsm` given `L`, and
@@ -262,7 +262,7 @@ def safeStep (P : Program) (L : SafeL) : SafeL :=
     ⟨L.fn.filter fun g => match lookup_fun fs g with
         | .Ok (.FunDef _ _ _ _ _ b) => noAsm L.toSafe b
         | _ => true,
-      L.it.filter fun g => is.all (fun | .Interpretation f _ _ b => f != g || noAsm L.toSafe b),
+      L.it.filter fun g => is.all (fun | .Interpretation f _ _ _ _ b => f != g || noAsm L.toSafe b),
       L.ct.filter fun g => match lookup_ctor cs g with
         | .Ok (.Constructor _ s _) => invOk L.toSafe ss s
         | _ => true⟩
@@ -464,7 +464,7 @@ theorem safeIn_safeAll : ∀ P : Program, SafeIn (safeAll P) P
         split at this
         · exact noAsm_mono (le_safeAll hS) this
         · rfl
-    · obtain ⟨f, _, _, b⟩ := i
+    · obtain ⟨f, _, _, _, _, b⟩ := i
       simp only [Bool.or_eq_true, Bool.not_eq_true']
       cases hf : (safeAll (.Program fs cs ss is eqs ft)).it f
       · exact .inl rfl

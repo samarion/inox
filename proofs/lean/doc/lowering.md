@@ -205,9 +205,10 @@ code through the graph `h` of their type (`mkClo`). Both cover every type of fun
   where the functions of the input are partial. The body of the default function value is a literal of
   the type (`dfltE`): one of a constructor whose fields have values for a datatype without an invariant,
   and a captured variable for a type parameter. Values of these types can't be compared
-  extensionally by their codes, as two integers may stand for the default one.
+  extensionally by their codes, as two integers may stand for the default one, so a quantifier whose
+  body may hold by an equality of the parameter (`holdsByEq`) is guarded instead (`openTys`).
 - **Quantifiers guarded by the typing of a function value.** Over a dependent or refined type of
-  functions, the query guards the quantifier by the typing symbol of the type, which says what the
+  functions, or where the body compares the parameter, the query guards the quantifier by the typing symbol of the type, which says what the
   integer stands for, so nothing is asked of the other integers (`guardedFn`, `guardUp_link`). The
   symbol has to read codes at its type: a function value with no value at any argument is of several
   types of functions, with a code for each, and the dispatcher of one type doesn't apply its codes

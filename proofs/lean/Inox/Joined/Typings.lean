@@ -16,6 +16,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # The typing functions of the instances of datatypes with refined type arguments
 
@@ -486,18 +487,6 @@ theorem feval_andA_all {As : Asm} {G : Graph} {O : Oracle} {Q : Program} {fuel :
   | e :: es, h => by
     simp only [feval_andA, feval_boolA, h e (List.Mem.head _), dite_true]
     exact feval_andA_all fun e' he => h e' (List.mem_cons_of_mem _ he)
-
-/-- The only conjunct of a conjunction that has a Boolean value has it. -/
-theorem feval_and_one {As : Asm} {G : Graph} {O : Oracle} {Q : Program} {fuel : Int} {env : Env}
-    {e : Expr} {b : Bool} (h : feval_andA As G O Q fuel env [e] = .Ok (.BoolV b)) :
-    fevalA As G O Q fuel env e = .Ok (.BoolV b) := by
-  simp only [feval_andA, feval_boolA] at h
-  cases hv : fevalA As G O Q fuel env e with
-  | Ok v =>
-    rw [hv] at h
-    cases v <;> simp only [reduceCtorEq] at h
-    split at h <;> simp_all
-  | _ => rw [hv] at h; simp at h
 
 theorem conjs_total {As : Asm} {G : Graph} {O : Oracle} {Q : Program} {env : Env} {g : Expr}
     (h : TotL As G O Q env (conjsOf g)) : Tot As G O Q env g := by

@@ -79,7 +79,7 @@ theorem rhs_ext_quot (hO : O.Sound) {c f : Id} {tps : List Ty} {x y : Value}
 
 /-- The oracle answers what the semantics does of a question that it determines or that is
 well-founded. -/
-theorem answer_rhs (hO : O.Sound) (hT : O.TypingDet) {q : Question}
+theorem answer_rhs (hO : O.Sound) (hT : O.Answered) {q : Question}
     (h : O.Det q (O.answer q) ∨ O.WFC q) : O.answer q = O.rhsWith O.answer q := by
   rcases h with h | h
   · exact (h.rhs hO.consistent).symm
@@ -98,7 +98,7 @@ omit [FunTyping] in
 lowerings of two values of a quotient equal, whatever the fuel, exactly where the input finds the
 values extensionally equal, where the oracle determines that equality or it is well-founded. -/
 theorem ClassHyps.quotExt (H : ClassHyps O Ps P Cd L0.cmap C CT E E' E'' T σ nm F Rep D S)
-    (hT : O.TypingDet) : QuotExt O Ps P L0 C Cd CT (quotXq Ps E σ) := by
+    (hT : O.Answered) : QuotExt O Ps P L0 C Cd CT (quotXq Ps E σ) := by
   intro k v w v' w' m hk hv hw hv' hw' hd
   cases k <;> simp only [quotXq, Bool.false_eq_true] at hk
   rename_i s

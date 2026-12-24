@@ -712,8 +712,13 @@ def quantifiedLambdas (qs : List (List String × Sexp)) (params : List Sexp) (t 
     let as := params.drop (params.length - xs.length)
     let b := substitute (Std.HashMap.ofList (xs.zip as)) [] b
     if as.length != xs.length then none else
-    match (lambdasFor ms 1000 t b).or (match t with
-      | .expr [.atom "=>", _, t] => lambdasFor ms 1000 t b
+    -- the body of the instance may be under the guard of the typings of the variables, and in a
+    -- disjunction with the symbol of its failure, where its evaluation may fail
+    let body (t : Sexp) : Option (List (String × Sexp)) := (lambdasFor ms 1000 t b).or (match t with
+      | .expr [.atom "or", t, .atom _] => lambdasFor ms 1000 t b
+      | _ => none)
+    match (body t).or (match t with
+      | .expr [.atom "=>", _, t] => body t
       | _ => none) with
     | some (v :: vs) => some ((v :: vs).map fun (v, l) => (v, l, xs.zip as))
     | _ => none).getD [] |>.map fun (v, l, xs) =>
@@ -725,6 +730,11 @@ def quantifiedLambdas (qs : List (List String × Sexp)) (params : List Sexp) (t 
 body of that lambda, as the source of its template has it, at the arguments of the call, where the
 symbol that this is the meaning of is in the place of the lambda. -/
 def nestedIn : String := "inox.nested"
+
+/-- `e` with the term that `ps` gives in the place of each of its subterms that `ps` has. -/
+def replaceTerms (ps : List (Sexp × Sexp)) : Sexp → Sexp
+  | .atom a => (ps.lookup (.atom a)).getD (.atom a)
+  | .expr es => (ps.lookup (.expr es)).getD (.expr (es.attach.map fun ⟨e, _⟩ => replaceTerms ps e))
 
 /-- Checks that the asserts that the rule `line` names are its clauses. -/
 def checkRule (clauses : Array Sexp) (templates : Array Template)
@@ -1043,6 +1053,8 @@ def check (certificate : Sexp) : Check Checked := do
 
     let tables ← Lowering.Tables.make (script ++ templateScript) solverSymbols sourceDefinitions sourceSymbols
       lowering
+    let tables := { tables with
+      totalFunctions := simplifications.contains (.expr [.atom "function-types", .atom "total"]) }
     -- the datatype types with refined type arguments of a datatype that has several of them, whose
     -- typings are read as the calls of their typing functions (`typingFnName`): the fields of
     -- the datatype of the session can't have the refinements of all of them
@@ -1459,7 +1471,19 @@ def check (certificate : Sexp) : Check Checked := do
       lambdaSources := lambdaSources.map (callsTrue undeclared)
       resultChecks := resultChecks.map fun (f, S, cs) =>
         (f, S, cs.map fun (y, p) => (y, callsTrue undeclared p))
-    let queryExpressions := state.expressions.toList.map (callsTrue undeclared)
+    -- the closed lambdas of the bodies of quantifiers that the templates of their instances name
+    -- by symbols of the script, which the statements have in their place, as they have those of
+    -- the lambdas outside of quantifiers
+    let declared : Std.HashSet String := Std.HashSet.ofList (script.filterMap fun
+      | .expr (.atom "declare-fun" :: .atom x :: _) | .expr (.atom "declare-const" :: .atom x :: _) => some x
+      | _ => none)
+    let closedNamed : List (Sexp × Sexp) := lambdas.toList.flatMap (·.filterMap fun
+      | (v, .expr [.atom h, l, .expr xs]) =>
+        if h == lambdaIn && declared.contains v && !(xs.any fun
+            | .expr (.atom x :: _) => (atomsS l).contains x
+            | _ => false) then some (testers l, .atom v) else none
+      | _ => none)
+    let queryExpressions := state.expressions.toList.map (callsTrue undeclared ∘ replaceTerms closedNamed)
     -- the datatypes that the lowered sources leave as they write them, as the session has no
     -- sort of them (`Lowering.Tables.written`), which Logos reads these sources with
     let absent := tables.absentDecls sourceDefinitions

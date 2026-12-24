@@ -17,6 +17,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # Typed terms that hold function values inside
 
@@ -240,7 +241,7 @@ theorem freeRefs_ok [ByResults] [FunTyping] {G : Graph} {O : Oracle} (hO : O.Sou
 
 /-- The typings of `deepRefs` hold. -/
 theorem deepRefs_ok [ByResults] [FunTyping] {G : Graph} {O : Oracle} (hO : O.Sound) {R : InputRead}
-    {r : TermSteps} {L : Link} (hTW : O.TypingWF R.program) (hS : SigOk (dataOf r) (sigsR r))
+    {r : TermSteps} {L : Link} [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program) (hS : SigOk (dataOf r) (sigsR r))
     (hFo : FoData (dataOf r))
     (hK : ∀ c tps d tps' c', (L.sig R).cmap c tps = some c' →
       (L.sig R).cmap d tps' = some c' → c = d) {M : SmtModel}
@@ -312,9 +313,10 @@ theorem deepRefs_ok [ByResults] [FunTyping] {G : Graph} {O : Oracle} (hO : O.Sou
   simp only [deepSortIn, Bool.and_eq_true] at hds
   obtain ⟨⟨⟨hNk, hqA⟩, hkd⟩, hrk⟩ := hds
   simp only [Link.decDeep, Bool.and_eq_true, Bool.not_eq_true'] at hdd
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨-, hfn⟩, -⟩, hg⟩, hdo⟩, hTo⟩, hTf⟩, -⟩, hnd⟩, hke⟩ := hdd
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, hfn⟩, -⟩, hg⟩, hdo⟩, hTo⟩, hTf⟩, -⟩, hnd⟩, hke⟩, hQe⟩ := hdd
   have tv : TCV O R.program (erase T) v :=
-    erase_erase T ▸ tcv_of_has_type_nil hO hTW (hasTyFieldsB_ok hTf) ((hasTyOk_erase T).trans hTo) hvT
+    erase_erase T ▸ tcv_of_has_type_nil hO hTW (hasTyFieldsB_ok hTf) ((hasTyOk_erase T).trans hTo)
+      (by rw [erase_erase]; exact eqCovB_ok hQe) hvT
   have hDk : RkData O R.program (dataOf r) (L.sig R).cmap (rkIn (L.rkInsts R (dataOf r))) :=
     rkFix_ok (P := R.program) (fun h => by
       obtain ⟨fs, hl, -, hθ, -⟩ := link_kinds_inv h
@@ -322,12 +324,12 @@ theorem deepRefs_ok [ByResults] [FunTyping] {G : Graph} {O : Oracle} (hO : O.Sou
   have hT := param_typed_deep (s := L.mngC O (linkCd O R.program) R s.name) hS.data (foData_of_plain hSD) hO hTW (opn := !R.extEq) (fun h => by
       intro hx; simp [IsExt, InputRead.program] at hx h; rw [h] at hx; cases hx)
     (classCodes_chain hO.toSoundRest) hK (plainSorts_ok L R) (lamGt_ok R _) hDk (totalFns_program R ▸ hdo)
-    (hasTyFieldsB_ok hTf) hTo hfn hg hNk hnd hqA (fragTy_of_kind hFo hkd) hrk hty tv hvT (LK.eqB_eq _ _ hke ▸ hvk) hb
+    (hasTyFieldsB_ok hTf) hTo (eqCovB_ok hQe) hfn hg hNk hnd hqA (fragTy_of_kind hFo hkd) hrk hty tv hvT (LK.eqB_eq _ _ hke ▸ hvk) hb
   exact .inr ⟨[], trivial, v, w, he, hwA, ⟨hT, vk_all hvk⟩, hvk⟩
 
 /-- The typings of `symFnRefs` hold. -/
 theorem symFnRefs_ok [FunTyping] [ByResults] {G : Graph} {O : Oracle} (hO : O.Sound) {R : InputRead}
-    {r : TermSteps} {L : Link} (hTW : O.TypingWF R.program) {M : SmtModel}
+    {r : TermSteps} {L : Link} [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program) {M : SmtModel}
     (hG : Inox.Rules.TysGraph (L.mngC O (linkCd O R.program) R) G (dataOf r) O R.program (L.sig R).cmap
       (L.fnCodes O (linkCd O R.program) R (codesT O R.program (linkCd O R.program))) L.tys)
     {Pq : Program} (hcalls : CallsOk G O Pq (dataOf r) (sigsR r) 1 M)

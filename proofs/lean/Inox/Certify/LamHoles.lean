@@ -2,7 +2,9 @@
 module
 
 public import Inox.Certify.LamPairs
-public import Inox.Joined.LamCutLeaf
+public import Inox.Joined.LamCut
+public import Inox.Joined.ClassClo
+public import Inox.Joined.OneType
 public import Inox.Joined.PureTerms
 public import Inox.QuantSubst
 public import Inox.Rules.EqLawsCheck
@@ -37,6 +39,20 @@ open Eo SmtEval Smtm Logos
 open Inox Inox.Bridge Inox.Joined Inox.Lowered Inox.Rules Inox.Model Inox.Semantics
 open Inox.Extend Inox.Fresh
 
+/-! ## Evaluation with the oracle's answers -/
+
+/-- `cut_eval_all`, with the oracle's answers. -/
+theorem cut_eval {W : Oracle} {P : Program} {σ : List (Id × Expr × Expr)} {e : Expr} {n : Int} {tys : List TypeBinding} {v1 v2 : List Binding}
+    (hnb : noBind (fun x => decide (x ∈ cutKeys σ)) e = true)
+    (hag : ∀ z, occurs_free z e = true → z ∉ cutHs σ → lookup_var v1 z = lookup_var v2 z)
+    (hH : ∀ x ∈ cutHs σ, occurs_free x (cutE (cut1 σ) e) = false)
+    (hfill : ∀ p ∈ σ, eval W P true n (.Env tys v1) p.2.1 = eval W P true n (.Env tys v2) p.2.2) :
+    eval W P true n (.Env tys v1) (cutE (cut1 σ) e) =
+      eval W P true n (.Env tys v2) (cutE (cut2 σ) e) := by
+  rw [← eval_with_answer, ← eval_with_answer]
+  exact cut_eval_all _ e (Nat.lt_succ_self _) n tys v1 v2 hnb hag hH
+    (fun p hp => by rw [eval_with_answer, eval_with_answer]; exact hfill p hp)
+
 set_option linter.unusedSectionVars false
 set_option linter.concreteInstances false
 
@@ -45,7 +61,7 @@ variable [ByResults] {O : Oracle}
 
 /-- **The function values of two lambdas, one of whose bodies the steps make another that matches a term**
 (`m1`) that evaluates in `V1` as the body of the other in `V2`, are of one class (`ResOk`). -/
-theorem csame_of_evals (hO : O.Sound) {R : InputRead} (hTW : O.TypingWF R.program)
+theorem csame_of_evals (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program)
     {Ts : List Ty} {U : Ty} (hU : ResOk O R.program Ts U) {F : List Inox.Simplified.Fact} {ps : List Param}
     {b c m1 m2 : Expr} (hc : c ∈ sameBodies R F ps b) {xs : List IdPair}
     (hp : pair_expr [] [] [] (.Lambda ps c) (.Lambda ps m1) = some xs) {vs V1 V2 : List Binding}
@@ -378,6 +394,7 @@ def ok (t : Template) (R : InputRead) (L : Link) (s : LamSrc) (Ts : List Ty) (U 
     | some xs => t.pairsOk s xs
     | none => false) &&
   tysBeq (erase_all ((param_types s.ps).map (esubst fun x => ([] : List (Id × Ty)).lookup x))) (erase_all Ts) &&
+  lamsPure (pCs R.program) (pSs R.program) (instL (lamGt R t.body)) [] (t.ctx R L s) (.Lambda s.ps t.body) &&
   match tcE (pCs R.program) (pSs R.program) (instL (lamGt R t.body)) [] ((param_ids s.ps).zip
       (erase_all ((param_types s.ps).map (esubst fun x => ([] : List (Id × Ty)).lookup x))) ++ t.ctx R L s)
       t.body with
@@ -403,7 +420,7 @@ variable [inst : Inox.Bridge.FunTyping]
 
 /-- **The lambda that captures the values of the terms of a template has the code of the lambda whose body
 the template is of.** -/
-theorem LamSrc.Coded.lift {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) {R : InputRead} (hTW : O.TypingWF R.program)
+theorem LamSrc.Coded.lift {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) {R : InputRead} [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program)
     (hR : ByResults.on → ResTold O R.program) {L : Link}
     {D : List Data} (hD : DataOk D) (hty : LogosTyping) {bs : List Binding} {M : SmtModel} (hw : model_wf M)
     {s : LamSrc} {u : SmtTerm} (h : s.Coded R L O D bs M u) {Ts : List Ty} {U : Ty}
@@ -412,7 +429,7 @@ theorem LamSrc.Coded.lift {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) {R :
     {c : Expr} (hc : c ∈ sameBodies R (s.facts R L Ts) s.ps s.b) {t : Template}
     (ht : t.ok R L s Ts U c = true) : (t.lift s).Coded R L O D bs M u := by
   simp only [Template.ok, Bool.and_eq_true, Bool.not_eq_true'] at ht
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨off, ok1⟩, ok2⟩, hcp⟩, hts⟩, hsk⟩, hnb⟩, hpar⟩, hho⟩, hfv⟩, hfb⟩, hxs⟩, hTs⟩, htc⟩ := ht
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨off, ok1⟩, ok2⟩, hcp⟩, hts⟩, hsk⟩, hnb⟩, hpar⟩, hho⟩, hfv⟩, hfb⟩, hxs⟩, hTs⟩, hpu⟩, htc⟩ := ht
   obtain ⟨w, v, j, hv, he, hB⟩ := h
   rw [List.all_eq_true] at hts hsk hpar hho hfv hfb
   have hcpm : ∀ q ∈ t.cps s, q.2 ∈ s.caps := fun q hq => by
@@ -535,21 +552,21 @@ theorem LamSrc.Coded.lift {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) {R :
   have hE1 := LamSrc.lookup_captured ok1 ws
   have hE2 := LamSrc.lookup_captured ok2 w'
   have hself : SelfT O R.program (erase (L.dTy R s.h)) ((t.lift s).closure w') := by
-    refine selfT_of_tcv (O' := O) ?_ fun on => by rw [off] at on; cases on
+    refine selfT_of_tcv ?_ fun on => by rw [off] at on; cases on
     split at htc
     swap
     · cases htc
     next U' hU' =>
-    have := TCV.clo (O := O) _ (gtOk_of_instances_ok (lamGt_ok R t.body)) [] (t.ctx R L s) hU'
-      (vs := env_vars (capture (.Env [] ((t.lift s).vars w')) (.Lambda s.ps t.body)))
-      (fun x hx => ?_) (fun x T a hx ha => ?_) tyAgree_nil
-    · rw [tysBeq_eq _ _ hTs, tyBeq_eq _ _ htc, ← hdT] at this
-      exact this
-    · have h := hfb x (fvE_sound _ hx)
+    have hGT := gtOk_of_instances_ok (lamGt_ok R t.body)
+    have hB : CtxBound (t.ctx R L s) (env_vars (capture (.Env [] ((t.lift s).vars w')) (.Lambda s.ps t.body)))
+        (.Lambda s.ps t.body) := fun x hx => by
+      have h := hfb x (fvE_sound _ hx)
       simp only [Bool.and_eq_true, List.any_eq_true, beq_iff_eq] at h
       obtain ⟨h1, p, hp, rfl⟩ := h
       exact ⟨fun _ => ⟨_, hE2 p hp⟩, fun _ => h1⟩
-    · obtain ⟨p, hp, he'⟩ := List.mem_filterMap.mp (ibVarTy_pair hx)
+    have hV : CtxVA (.admitted O R.program) R.program (t.ctx R L s)
+        (env_vars (capture (.Env [] ((t.lift s).vars w')) (.Lambda s.ps t.body))) := fun x T a hx ha => by
+      obtain ⟨p, hp, he'⟩ := List.mem_filterMap.mp (ibVarTy_pair hx)
       obtain ⟨T', hT', he'⟩ := Option.map_eq_some_iff.mp he'
       cases he'
       have ha' := hE2 p hp
@@ -557,6 +574,10 @@ theorem LamSrc.Coded.lift {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) {R :
       rw [ha'] at ha
       cases ha
       exact (tcv_of_has (plainSorts_ok L R) (hw' p hp).1.1).1 _ hT'
+    obtain ⟨hd, hA⟩ := KeepsAdmitted.lamsOk hO hGT hpu _ _ _ .lam _ hU' [] _ tyAgree_nil tysOk_nil hB hV
+    have := TCVA.clo (hA := ⟨hA⟩) _ hGT [] (t.ctx R L s) hU' hB hV tyAgree_nil hd
+    rw [tysBeq_eq _ _ hTs, tyBeq_eq _ _ htc, ← hdT] at this
+    exact this
   refine ⟨hself, ?_⟩
   rw [← hj]
   split at hxs
@@ -811,7 +832,7 @@ def liftPairs (R : InputRead) (L : Link) (D : List Data) (s1 s2 : LamSrc) :
     else []
 
 theorem LamSrc.lifts_coded [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) {R : InputRead}
-    (hTW : O.TypingWF R.program) (hR : ByResults.on → ResTold O R.program)
+    [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program) (hR : ByResults.on → ResTold O R.program)
     {L : Link} {D : List Data} (hD : DataOk D) (hty : LogosTyping)
     {bs : List Binding} {M : SmtModel} (hw : model_wf M) {s : LamSrc} {u : SmtTerm}
     (h : s.Coded R L O D bs M u) {q : Bool × LamSrc} (hq : q ∈ s.lifts R L) : q.2.Coded R L O D bs M u := by
@@ -835,7 +856,7 @@ theorem LamSrc.lifts_coded [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.S
 
 /-- **Lambdas whose terms of `liftPairs` are equal have one code.** -/
 theorem liftPairs_eq [inst : Inox.Bridge.FunTyping] {O : Oracle} (hO : O.Sound) (hEC : O.ExtCoherent) {R : InputRead}
-    (hTW : O.TypingWF R.program) (hR : ByResults.on → ResTold O R.program)
+    [KeepsAdmitted O R.program] (hTW : O.TypingWF R.program) (hR : ByResults.on → ResTold O R.program)
     {L : Link} {D : List Data} (hD : DataOk D) (hty : LogosTyping)
     {bs : List Binding} {M : SmtModel} (hw : model_wf M) {s1 s2 : LamSrc} {u1 u2 : SmtTerm}
     (h1 : s1.Coded R L O D bs M u1) (h2 : s2.Coded R L O D bs M u2)

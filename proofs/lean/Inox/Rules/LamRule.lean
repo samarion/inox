@@ -18,6 +18,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # The rules about lambdas, as a fact rule
 
@@ -401,7 +402,7 @@ theorem called_of_reachedIn [G.Reads] (C : RulesCtx G O P D S Γ env r Rf) {p : 
     (hq : __smtx_model_eval M prem = SmtValue.Boolean true) (h : reachedIn p J prem call = true) :
     Called G O P D S M call := by
   simp only [reachedIn, Bool.or_eq_true, List.any_eq_true, Bool.and_eq_true, decide_eq_true_eq] at h
-  obtain ⟨PW, hTW⟩ := C.hTW
+  have hTW := C.hTW
   rcases h with h | ⟨j, hj, rfl, h⟩
   · exact called_of_callReached C.hO hTW C.hty C.hS C.hP C.hEnv hctx hJ hq h
   · exact hJ j hj (eval_of_conjunctsTrueIn C.hty hctx.wf (kSound_under_prem C.hty hctx hq) hq h)
@@ -610,7 +611,7 @@ theorem lamFailAt_sound [G.Reads] (C : RulesCtx G O P D S Γ env r Rf) (hD : dat
   obtain ⟨vars, hE, -⟩ := hq hg
   obtain ⟨ws, hws, hus⟩ := argVals_sound C hD hctx hJ hE hp hlen hargs
   obtain ⟨b, h1, h2⟩ := lamCode_fails C.hO C.hty C.hS C.hP hctx.wf hctx.calls hh hq hg hpar hsF
-    hfail (by rw [tysEqB_eq htys, hh.params]; rfl) hws hus (failCall_spec C) hftm hnb
+    hfail (by rw [tysEqB_eq htys, hh.params]; rfl) hws trivial hus (failCall_spec C) hftm hnb
   refine eval_eq_of_eq ?_
   rw [hrhs, h2, ← h1, hlhs, eval_spine _ _ _ rfl, eval_spine _ _ _ rfl]
   simp only [List.map_cons, hu]
@@ -933,7 +934,7 @@ def lamCallRule [G.Reads] (qs : List LamCode) (J : List (SmtTerm × SmtTerm)) (G
     intro C t h assums hsub M ⟨hI, hG⟩ hsat
     have hctx := lamCtx C hsub hI hsat
     have hJ := inv_lamCalls C hctx (vals M hI (lamSat hsub hsat)) (runs C M hI hG hctx.wf)
-    obtain ⟨_, hTW⟩ := C.hTW
+    have hTW := C.hTW
     simp only [callFactsB, Bool.or_eq_true] at h
     rcases h with ((h | h) | h) | h
     · exact guardedEq_sound C.hO C.hty C.hS C.hP hctx hJ h

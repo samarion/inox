@@ -16,6 +16,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 `inox-solution <file>...` says, for each certificate of each file, whether its input has no
 solution: where `Inox.Certify.certify` holds of it, the input that `Inox.Joined.readInput` reads has
@@ -77,7 +78,7 @@ def whySource (r : TermSteps) : String :=
   else
     let al := appIds r
     let qs := r.query.map fun s => back r.tuples al (__eo_to_smt s)
-    match qs.find? fun q => (inferQ D S Γ q).isNone with
+    match qs.find? fun q => (inferQ D S Γ q).isNone && !pinfer D S true Γ q with
     | some q => s!"an expression of its query is not typed: {ppE 12 q}"
     | none => "its base clauses are not the translations of expressions of the fragment"
 
@@ -154,9 +155,11 @@ def diagnoseLinked [Inox.Joined.ByResults] (n : Nat) (certificate : Logos.Sexp) 
   let r := markSafe R r L
   if !sourceCheck r then some { stage := 1, why := s!"outside the fragment: {whySource r}" } else
   (match firstFailing [
+      ("the bodies of functions with lambdas don't type check generically", fun _ =>
+        Inox.Joined.genericB R),
       ("the types of its function variables are not read", fun _ => R.funTysOk),
-      ("a predicate quantifies over refined values, or the query has propositions",
-        fun _ => predsCheck (Inox.Joined.linkQuants R r L) r),
+      ("a predicate quantifies over refined values, or a proposition of the query is not read",
+        fun _ => predsCheckP (Inox.Joined.linkQuants R r L) r),
       ("the input is not linked with the query", fun _ => Inox.Joined.linkCheck R r L),
       ("the refinements of the fields of Logos are not those of the input", fun _ =>
         Inox.Joined.typedCheck R r L),

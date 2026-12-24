@@ -6,6 +6,7 @@ import all Inox.Semantics
 
 @[expose] public section
 
+
 /-! # The oracle's functions on values, as chains of `bnd` (generated from `Semantics.lean`) -/
 
 namespace Inox.Joined

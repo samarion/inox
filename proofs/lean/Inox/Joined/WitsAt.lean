@@ -18,7 +18,7 @@ import all Logos.Sexp
 # The witnesses that the check takes
 
 A witness that two function values differ is an argument of theirs that the solver names. The check
-takes each on its own (`witOkF`, `witOkT`): the solution of the query gives the variables of those that it takes the
+takes each on its own (`witOkF`, `witTOk`): the solution of the query gives the variables of those that it takes the
 values of arguments where the functions differ (`WitsW`), and any value to the others, such as
 those of function values that are themselves witnesses.
 -/
@@ -27,57 +27,41 @@ namespace Inox.Joined
 
 open Inox.Semantics Inox.Bridge Inox.Lowered Logos Smtm
 
-/-- The check takes the witness with failures `w` at the link `L`. -/
-def witOkAt (R : InputRead) (r : TermSteps) (L : Link) (w : WitF) : Bool :=
-  if w.2.1.app then witFOk R r L w else
-    L.nf.contains (w.1.name, w.2.1.name) && witCOk R r L w
-
-/-- The check takes the witness without failures `w` at the link `L`. -/
-def witOkTAt (R : InputRead) (r : TermSteps) (L : Link) (w : WitF) : Bool :=
-  R.total && if w.2.1.app then witFOk R r L w else witCOk R r L w
+/-- The check takes the witness with failures `w` at the link `L`: where the applications are of codes, the
+functions of the witness are ones that the link says tell where these fail. -/
+def witOkAt [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (w : WitF) : Bool :=
+  (w.2.1.app || L.nf.contains (w.1.name, w.2.1.name)) && witFOk R r L w
 
 /-- The check takes the witness with failures `w`, at the link and at the link with the refinements
 of results, which `linkCheck` may hold of instead. -/
-def witOkF (R : InputRead) (r : TermSteps) (L : Link) (w : WitF) : Bool :=
+def witOkF [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (w : WitF) : Bool :=
   witOkAt R r { L with ur := [] } w && witOkAt R r (L.withRefs R r) w
 
-/-- The check takes the witness without failures `w`, as `witOkF`. -/
-def witOkT (R : InputRead) (r : TermSteps) (L : Link) (w : WitF) : Bool :=
-  witOkTAt R r { L with ur := [] } w && witOkTAt R r (L.withRefs R r) w
-
-theorem witOkAt_inBs (R : InputRead) (r : TermSteps) (L : Link) (bs : List Binding) :
+theorem witOkAt_inBs [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (bs : List Binding) :
     witOkAt R r (L.withInBs bs) = witOkAt R r L := by
   funext w
   unfold witOkAt
-  simp only [witFOk_inBs, witCOk_inBs]
+  simp only [witFOk_inBs]
   rfl
 
-theorem witOkTAt_inBs (R : InputRead) (r : TermSteps) (L : Link) (bs : List Binding) :
-    witOkTAt R r (L.withInBs bs) = witOkTAt R r L := by
-  funext w
-  unfold witOkTAt
-  simp only [witFOk_inBs, witCOk_inBs]
-
 /-- The values of the variables of the witnesses that the check takes are witnesses, and the
-applications that the constraints of the query need have values (`WitsV`). -/
-def WitsW (G : Graph) (O : Oracle) (R : InputRead) (r : TermSteps) (L : Link) (env : Env) : Prop :=
+applications that the constraints of the query need have values (`AppOkV`, `WitVF`, `WitVT`). -/
+def WitsW [ByResults] (G : Graph) (O : Oracle) (R : InputRead) (r : TermSteps) (L : Link) (env : Env) : Prop :=
   let Γ := varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query
   AppOkV G O (linkProgram R r L) env (appOksOf r (dataOf r) (sigsR r) Γ) ∧
     WitVF G O (linkProgram R r L) (dataOf r) env
       ((witFsC r (dataOf r) (sigsR r) Γ).filter (witOkF R r L)) ∧
-    WitVT G O (linkProgram R r L) (dataOf r) env
-      ((witTsOf r (dataOf r) (sigsR r) Γ).filter (witOkT R r L))
+    ∀ w, witTOk R r L w = true → WitVT G O (linkProgram R r L) (dataOf r) env R.total w
 
-/-- The clauses of the witnesses that the check takes. -/
-def witClausesW (R : InputRead) (r : TermSteps) (L : Link) : List SmtTerm :=
+/-- The clauses of the witnesses with failures that the check takes. -/
+def witClausesW [ByResults] (R : InputRead) (r : TermSteps) (L : Link) : List SmtTerm :=
   let Γ := varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query
   (appOksOf r (dataOf r) (sigsR r) Γ).map (appOkClause (dataOf r)) ++
-    ((witFsC r (dataOf r) (sigsR r) Γ).filter (witOkF R r L)).map (witClauseF (dataOf r)) ++
-    ((witTsOf r (dataOf r) (sigsR r) Γ).filter (witOkT R r L)).map (witClauseT (dataOf r))
+    ((witFsC r (dataOf r) (sigsR r) Γ).filter (witOkF R r L)).map (witClauseF (dataOf r))
 
 /-- The clauses of the witnesses that the check takes hold where the values of their variables are
 witnesses. -/
-theorem witClausesW_sound [FunTyping] {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link}
+theorem witClausesW_sound [ByResults] [FunTyping] {G : Graph} {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link}
     {env : Env}
     (hE : EnvTy (dataOf r) (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) env)
     {M : SmtModel}
@@ -87,11 +71,6 @@ theorem witClausesW_sound [FunTyping] {G : Graph} {O : Oracle} {R : InputRead} {
     ∀ c ∈ witClausesW R r L, __smtx_model_eval M c = SmtValue.Boolean true := by
   intro c hc
   unfold witClausesW at hc
-  rcases List.mem_append.mp hc with hc | hc
-  swap
-  · obtain ⟨w, hw', rfl⟩ := List.mem_map.mp hc
-    obtain ⟨φ, _, hφ⟩ := List.mem_filterMap.mp (List.mem_filter.mp hw').1
-    exact witClauseT_sound hE hA (witTOf_spec hφ) (hW.2.2 w hw')
   rcases List.mem_append.mp hc with hc | hc
   swap
   · obtain ⟨w, hw', rfl⟩ := List.mem_map.mp hc

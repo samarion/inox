@@ -7,6 +7,7 @@ import all Inox.Semantics
 
 @[expose] public section
 
+
 /-!
 # The representatives that the lowering of quotients chooses
 
@@ -164,8 +165,8 @@ theorem RepKinds.hasS (hS : RepKinds O Ps T Cd E D σ F Rep) {k : LK} {v : Value
       rcases List.mem_cons.mp hp with rfl | hp
       · exact ih hk.1
       · exact hs p hp
-  | mset _ _ _ ih => exact .set fun x hx => ih x hx hk
-  | mmap _ _ _ _ _ _ ihk ihw ihd =>
+  | mset _ _ _ _ ih => exact .set fun x hx => ih x hx hk
+  | mmap _ _ _ _ _ _ _ ihk ihw ihd =>
     simp only [repKind, Bool.and_eq_true] at hk
     exact .map (fun a b h => ihk a b h hk.1) (fun a b h => ihw a b h hk.2) (ihd hk.2)
   | _ => simp [repKind] at hk

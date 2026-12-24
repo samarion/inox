@@ -15,6 +15,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # The solutions of the input, in the semantics
 
@@ -55,7 +56,7 @@ def DecidedSolution (O : Oracle) (R : InputRead) (vs : List Value) : Prop :=
 omit [FunTyping] in
 /-- The solutions of the input are the solutions of the semantics whose constraints the
 evaluator of the proofs decides. -/
-theorem inputSolution_iff {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {R : InputRead} {vs : List Value} :
+theorem inputSolution_iff {O : Oracle} (hO : O.Sound) (hTW : O.Answered) {R : InputRead} {vs : List Value} :
     InputSolution O R vs ↔ DecidedSolution O R vs := by
   constructor
   · rintro ⟨h1, bs, hbs, hq⟩
@@ -71,7 +72,7 @@ theorem inputSolution_iff {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.Ty
 omit [FunTyping] in
 /-- An input without solutions has no solution of the semantics whose constraints the evaluator
 of the proofs decides. -/
-theorem no_decided_solution {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {R : InputRead}
+theorem no_decided_solution {O : Oracle} (hO : O.Sound) (hTW : O.Answered) {R : InputRead}
     (h : ∀ vs, ¬ InputSolution O R vs) : ∀ vs, ¬ DecidedSolution O R vs :=
   fun vs hs => h vs ((inputSolution_iff hO hTW).2 hs)
 

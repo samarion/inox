@@ -22,6 +22,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # The types and the values of the bridge: integers, Booleans, reals, bit-vectors, datatypes, sets
 
@@ -2609,10 +2610,10 @@ theorem map_remove_hasV {D : List Data} (hD : DataOk D) (hO : O.Sound) (P : Prog
     dsimp only at h
     by_cases hak : trV D a = trV D k
     · rw [dite_eq_left_of_eq_true (by simp [hak])] at h
-      cases h
-      refine ⟨fun e he => hxs e (.tail _ he), fun dd x hx => ?_⟩
+      obtain ⟨h1, h2⟩ := map_remove_hasV hD hO P hPD hE hk (fun e he => hxs e (.tail _ he)) h
+      refine ⟨h1, fun dd x hx => ?_⟩
       simp only [trEs, lookupE]
-      rw [ite_eq_right (by rw [hak]; exact Ne.symm hx)]
+      rw [ite_eq_right (by rw [hak]; exact Ne.symm hx), h2 dd x hx]
     · rw [dite_eq_right_of_eq_false (by simp [hak])] at h
       cases hr : map_remove O P fuel xs k with
       | Ok zs =>

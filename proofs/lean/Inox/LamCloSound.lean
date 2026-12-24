@@ -16,6 +16,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # Soundness of the check of comparisons of functions that fields of constructions are
 

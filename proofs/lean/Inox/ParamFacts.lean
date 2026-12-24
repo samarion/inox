@@ -19,6 +19,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # The facts of the parameters of a quantifier
 
@@ -107,7 +108,7 @@ theorem bodyFacts_nil {O : Oracle} {P : Program} {Fs : List Fact} {ps : List Par
 section
 variable {O : Oracle} {P : Program}
 
-theorem tyFacts_hold (hO : O.Sound) (hTW : O.TypingWF P) {nt : Bool} {x : Id} {T : Ty}
+theorem tyFacts_hold (hO : O.Sound) (hTW : O.Answered) {nt : Bool} {x : Id} {T : Ty}
     {tys : List TypeBinding} {vars E : List Binding} {v : Value} {m : Int}
     (hnt : nt = true → tys = []) (hv : openAns O (.has_type P (.Env tys vars) v T) = true)
     (hx : lookup_var E x = .Ok v) :
@@ -125,7 +126,7 @@ theorem tyFacts_hold (hO : O.Sound) (hTW : O.TypingWF P) {nt : Bool} {x : Id} {T
     · rw [← Intended.soundRest_resolve_eq hO.toSoundRest]; exact Lowered.resolve_closed hO tys h
   have ho : OfTy (pCs P) (pSs P) T v := by
     obtain ⟨fs, cs, ss, is, eqs, ft⟩ := P
-    have := tcv_of_typed hO hTW v tys T vars (by rw [hr]; exact hc.2) (open_type hTW hv)
+    have := tcv_of_typed (A := Joined.Ask.none O) hO hTW v tys T vars (by rw [hr]; exact hc.2) (open_type hTW hv)
     rw [hr] at this
     exact ofTy_of_tcv this
   rcases List.mem_cons.mp hf with rfl | hf
@@ -166,7 +167,7 @@ theorem keepFact_hold {xs : List Id} {f : Fact} (h : keepFact xs f = true)
   · obtain ⟨w, hw, hp⟩ := hf
     exact ⟨w, (hE _ h).trans hw, hp⟩
 
-theorem parFacts_hold (hO : O.Sound) (hTW : O.TypingWF P) {nt : Bool} {tys : List TypeBinding}
+theorem parFacts_hold (hO : O.Sound) (hTW : O.Answered) {nt : Bool} {tys : List TypeBinding}
     (hnt : nt = true → tys = []) {m : Int} {vars : List Binding} :
     ∀ {ps : List Param} {vs : List Value} {vars' bs : List Binding},
       openAns O (.params_have_types P (.Env tys vars') vs ps) = true →
@@ -191,7 +192,7 @@ theorem parFacts_hold (hO : O.Sound) (hTW : O.TypingWF P) {nt : Bool} {tys : Lis
     · cases hb
     · cases hb
 
-theorem bodyFacts_hold (hO : O.Sound) (hTW : O.TypingWF P) (Fs : List Fact) (ps : List Param) :
+theorem bodyFacts_hold (hO : O.Sound) (hTW : O.Answered) (Fs : List Fact) (ps : List Param) :
     BodyFacts O P Fs (bodyFacts (pCs P) (pSs P) Fs ps) ps := by
   intro fuel tys vars vars' vs bs m hF hvs hb f hf
   rcases List.mem_append.mp hf with hf | hf

@@ -16,6 +16,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # Sets and maps of primitive values as witnesses
 
@@ -245,7 +246,7 @@ theorem entKeys_hasV {D : List Data} {E F : Ty} {es : List MapEntry}
   exact (h e he).1
 
 /-- A value of a type of `collWit` is one of its witness. -/
-theorem collWit_v {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.TypingWF P) {E : Env}
+theorem collWit_v {O : Oracle} (hO : O.Sound) {P : Program} (hTW : O.Answered) {E : Env}
     {T T' : Ty} {k : LK} (h : collWit T = some (T', k)) {v : Value}
     (hv : O.has_type P E v T = true) : CollV v T' k := by
   unfold collWit at h
@@ -289,18 +290,22 @@ theorem collV_cases {v : Value} {T : Ty} {k : LK} (h : CollV v T k) :
     exact .inr ⟨_, _, _, _, _, _, _, _, rfl, rfl, rfl, h⟩
   · exact h.elim
 
-/-- The witness is of its kind. -/
-theorem collV_has {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals} {v : Value}
-    {U : Ty} {k : LK} (h : CollV v U k) : Has T Cd k v := by
+/-- The witness is of its kind, where `Cd.coll` holds of what the semantics finds distinct. -/
+theorem collV_has {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals} {O : Oracle} (hO : O.Sound)
+    {P : Program} (hc : Cd.DistColl O P) {v : Value} {U : Ty} {k : LK} (h : CollV v U k) :
+    Has T Cd k v := by
   rcases collV_cases h with ⟨A, xs, E, p, rfl, rfl, rfl, hE, hA, hx, hn⟩ |
     ⟨A, B, es, d, E, F, p, q, rfl, rfl, rfl, hE, hF, hA, hB, hd, hes, hn⟩
   · refine .mset (fun x hm => (collPrim_has hE (hx x hm)).1) ?_ (prims_distinct_of_nodup hn)
+      (hc _ ⟨0, distinct_of_nodup_pk hO (fun x hm => (collPrim_has (T := T) (Cd := Cd) hE (hx x hm)).2) hn⟩)
     rintro _ ⟨⟩
     exact hA
   · have hE' := collKey_prim hE
     refine .mmap (fun a b hab => (collPrim_has hE' (hes _ hab).1).1)
       (fun a b hab => (collPrim_has hF (hes _ hab).2).1) (collPrim_has hF hd).1 ?_ ?_
       (prims_distinct_of_nodup (hn))
+      (hc _ ⟨0, distinct_of_nodup_pk hO (fun x hm => let ⟨b, hb⟩ := mem_map_keys_iff.mp hm
+        (collPrim_has (T := T) (Cd := Cd) hE' (hes _ hb).1).2) hn⟩)
     · rintro _ ⟨⟩
       exact hA
     · rintro _ ⟨⟩

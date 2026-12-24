@@ -15,6 +15,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # What the code of a lambda means
 
@@ -244,16 +245,28 @@ def LamCode.Runs (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : Lis
     ∃ tys vars, q.EnvOk D M tys vars ∧ q.RunsIn G O P D S M tys vars
 
 /-- **The failures of the applications of a lambda.** Under the guard of `q`, a function value
-with its code gives no value at arguments of the types of the parameters exactly where the body
-gives none, in an environment of the lambda. -/
-def LamCode.FailsAs (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List Sig)
+with its code gives no value at arguments of the types of the parameters of which `Q` holds exactly
+where the body gives none, in an environment of the lambda. -/
+def LamCode.FailsOn (Q : List Value → Prop) (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List Sig)
     (q : LamCode) (M : SmtModel) : Prop :=
   __smtx_model_eval M q.guard = SmtValue.Boolean true →
     ∃ vars, q.EnvOk D M [] vars ∧ ∀ c C xs s, LamHead D S q c C xs s →
       ∃ f, HasV D f C ∧ trV D f = __smtx_model_eval M q.code ∧ ∀ ws,
-        List.Forall₂ (fun u p => HasV D u p.2) ws xs → ∃ ws' bs, ArgsAs D xs ws ws' bs ∧
+        List.Forall₂ (fun u p => HasV D u p.2) ws xs → Q ws → ∃ ws' bs, ArgsAs D xs ws ws' bs ∧
         (Fails G O P f ws ↔
           ∀ k v, feval G O P k (.Env [] (append_env bs vars)) (bodyOf q.eq) ≠ .Ok v)
+
+/-- `LamCode.FailsOn` at all arguments of the types of the parameters. -/
+abbrev LamCode.FailsAs : Graph → Oracle → Program → List Data → List Sig → LamCode → SmtModel → Prop :=
+  LamCode.FailsOn fun _ => True
+
+theorem LamCode.FailsOn.mono {G : Graph} {O : Oracle} {P : Program} {D : List Data} {S : List Sig}
+    {q : LamCode} {M : SmtModel} {Q Q' : List Value → Prop} (h : LamCode.FailsOn Q G O P D S q M)
+    (hQ : ∀ ws, Q' ws → Q ws) : LamCode.FailsOn Q' G O P D S q M := fun hg =>
+  let ⟨vars, hE, h⟩ := h hg
+  ⟨vars, hE, fun c C xs s hh =>
+    let ⟨f, hf, hc, h⟩ := h c C xs s hh
+    ⟨f, hf, hc, fun ws hws hq => h ws hws (hQ ws hq)⟩⟩
 
 /-- The values of the variables of `caps`, in an environment of the lambda. -/
 theorem LamCode.EnvOk.caps {q : LamCode} {M : SmtModel} {tys : List TypeBinding}
@@ -539,11 +552,11 @@ does. -/
 theorem lamCode_fails [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {M : SmtModel} (hw : model_wf M) (hC : ∀ n, CallsOk G O P D S n M)
     {q : LamCode} {c : Id} {C : Ty} {xs : List (Id × Ty)} {s : Sig}
-    (hh : LamHead D S q c C xs s) (hq : q.FailsAs G O P D S M)
+    (hh : LamHead D S q c C xs s) {Q : List Value → Prop} (hq : LamCode.FailsOn Q G O P D S q M)
     (hg : __smtx_model_eval M q.guard = SmtValue.Boolean true) {us : List SmtTerm}
     (hpar : paramsB q.eq.params (q.code :: us) = true) {sF : Sig} (hsF : sF ∈ S)
     (hfail : sF.fail = true) (htys : sF.params.map Prod.snd = C :: xs.map Prod.snd)
-    {ws : List Value} (hxs : List.Forall₂ (fun u p => HasV D u p.2) ws xs)
+    {ws : List Value} (hxs : List.Forall₂ (fun u p => HasV D u p.2) ws xs) (hQ : Q ws)
     (hus : us.map (__smtx_model_eval M) = ws.map (trV D))
     {call : Id → List SmtTerm → Option SmtTerm} (hcall : CallSpec G O P D S call) {ft : SmtTerm}
     (hft : failT D S call (failApp D S (xs ++ q.ctx)) (xs ++ q.ctx) (bodyOf q.eq) = some ft)
@@ -552,7 +565,7 @@ theorem lamCode_fails [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D
         .Boolean b ∧ __smtx_model_eval M (substSmt (q.subst D us) ft) = .Boolean b := by
   obtain ⟨vars, hE, hf0⟩ := hq hg
   obtain ⟨f, hf, hfc, hiff⟩ := hf0 c C xs s hh
-  obtain ⟨ws', bs, hw', hiff⟩ := hiff ws hxs
+  obtain ⟨ws', bs, hw', hiff⟩ := hiff ws hxs hQ
   obtain ⟨M', hwf', hC', hV', hsub⟩ :=
     lam_model (G := G) (O := O) (P := P) hty hS hh hw hE hf hfc hw'.ty (hus.trans hw'.same.symm) hpar
   have hEb := envTy_bounds hE.ty hw'.ty hw'.bind

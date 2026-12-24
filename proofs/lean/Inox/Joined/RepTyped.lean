@@ -16,20 +16,21 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # Values of erased types are values of `TCV`
 
 The representations of quotients have the erased types of their sorts (`HasE`), which say less of a
-value than `TCV` at the types that the link lowers: at types that hold no bag nor map, are of the
-arities, widths and formats of `HasTyOk`, and whose constructors have fields of such types
-(`FlatTys`), both agree (`tcv_of_hasE`).
+value than `TCV` at the types that the link lowers: at types that hold no bag, are of the
+arities, widths and formats of `HasTyOk`, whose data types have the typing of their equalities, and
+whose constructors have fields of such types (`FlatTys`), both agree (`tcv_of_hasE`).
 -/
 
 namespace Inox.Joined
 open Inox.Semantics
 open Inox.Quotient (HasE fieldTys ctorSort)
 
-/-- Not a type of bags nor maps. -/
+/-- Not a type of bags. -/
 def notBag : Ty → Bool
   | .BagType _ => false
   | _ => true
@@ -43,10 +44,14 @@ structure ClosedUnder (cs : List Constructor) (ss : List ADTSort) (N : Ty → Pr
   adt : ∀ {s c : Id} {tps Fs : List Ty}, N (.ADTType s tps) → ctorTys cs ss s tps c = some Fs →
     ∀ F ∈ erase_all Fs, N F
 
-/-- The types `N` hold no bag, and are those that `TCV` is about. -/
+/-- The types `N` hold no bag, and sets and maps only of elements and keys that equality compares as
+values. They are those that `TCV` is about: their data types have the typing of their equalities. -/
 structure FlatTys (P : Program) (N : Ty → Prop) : Prop extends ClosedUnder (pCs P) (pSs P) N where
   ok : ∀ {T : Ty}, N T → HasTyOk (pSs P) T = true
+  eqCov : ∀ {T : Ty}, N T → EqCov P T
   noBag : ∀ {T : Ty}, N T → notBag T = true
+  setElem : ∀ {T : Ty}, N (.SetType T) → elemTy T = true
+  mapKey : ∀ {K V : Ty}, N (.MapType K V) → elemTy K = true
 
 /-- The type arguments of a sort agree with the environment that binds its type parameters to
 them. -/
@@ -106,7 +111,7 @@ theorem tcvm_of_mem {O : Oracle} {P : Program} {K V : Ty} : ∀ {xs : List MapEn
       (tcvm_of_mem fun x y hy => h x y (.tail _ hy))
 
 /-- A value of an erased type of `N` is one of `TCV`. -/
-theorem tcv_of_hasE {O : Oracle} {P : Program} {N : Ty → Prop} (hO : O.SoundRest)
+theorem tcv_of_hasE {O : Oracle} {P : Program} [KeepsAdmitted O P] {N : Ty → Prop} (hO : O.Sound)
     (hN : FlatTys P N) {T : Ty} {v : Value} (h : HasE O P T v) : N T → TCV O P T v := by
   induction h with
   | prim h => exact fun hT => .base (baseV_of_hasTy (hN.ok hT) h)
@@ -114,15 +119,21 @@ theorem tcv_of_hasE {O : Oracle} {P : Program} {N : Ty → Prop} (hO : O.SoundRe
   | tuple hl _ ih =>
     exact fun hT => .tuple (tcvl_of_zip hl fun p hp =>
       ih p hp (hN.tuple hT _ (List.of_mem_zip hp).2))
-  | set hb hd _ ih =>
+  | @set u b xs hb hd _ ih =>
     intro hT
-    refine .set (tcve_of_mem fun x hx => ih x hx (hN.set hT)) ?_
+    have hxs := tcve_of_mem fun x hx => ih x hx (hN.set hT)
+    have : Asked (Ask.admitted O P (.SetType u) (.SetV b xs)) :=
+      ⟨0, distinct_of_prims hO (hN.setElem hT) P 0 hxs hd⟩
+    refine .set hxs ?_
     simp only [storedOk, hd, Bool.and_true, decide_eq_true_eq]
     rw [← hb, erase_erase]
   | bag => exact fun hT => by have := hN.noBag hT; simp [notBag] at this
   | map _ _ _ hk hw hd i1 i2 i3 =>
     intro hT
     obtain ⟨n1, n2⟩ := hN.map hT
+    have hks := tcve_of_mem fun x hx => let ⟨w, h⟩ := mem_map_keys_iff hx; i1 x w h n1
+    have : Asked (Ask.admitted O P (.MapType _ _) (.MapV _ _ _ _)) :=
+      ⟨0, distinct_of_prims hO (hN.mapKey hT) P 0 hks hd⟩
     refine .map (tcvm_of_mem fun a b h => ⟨i1 a b h n1, i2 a b h n2⟩) (i3 n2) ?_
     simp only [storedOk, hd, Bool.and_true, decide_eq_true_eq]
     exact ⟨by rw [← hk, erase_erase], by rw [← hw, erase_erase]⟩
@@ -132,11 +143,11 @@ theorem tcv_of_hasE {O : Oracle} {P : Program} {N : Ty → Prop} (hO : O.SoundRe
     simp only [HasTyOk, Bool.and_eq_true] at ha
     obtain ⟨Fs, h1, h2⟩ := ctorTys_of_fieldTys hc hf ha.1
     subst h2
-    exact .adt h1 (tcvl_of_zip hl fun p hp => ih p hp (hN.adt hT h1 _ (List.of_mem_zip hp).2)) rfl
+    exact .adt h1 (tcvl_of_zip hl fun p hp => ih p hp (hN.adt hT h1 _ (List.of_mem_zip hp).2))
+      ((hN.eqCov hT).eqEv h1) rfl
   | clo he h =>
     intro _
-    simp only [admitted, Bool.and_eq_true] at h
-    obtain ⟨GT, -, h⟩ := tcv_of_admissible hO h.1
+    have h := AdmitsCaptured.tcv (A := .admitted O P) hO.toSoundRest h
     rwa [he] at h
   | prop => exact fun hT => by have := hN.ok hT; simp [HasTyOk] at this
 

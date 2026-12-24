@@ -183,7 +183,7 @@ theorem lowersTo_typed (hD : KindData D K E nm) (hDO : DataOk D) (hKF : KindsFn 
   have hF : FoCtors E K.kinds := ⟨hKF, fun c s tps ks hc hs =>
     let ⟨_, hc'⟩ := hK _ _ _ _ hc hs
     repKinds_foKs (by rw [repKinds_all]; exact (hD _ _ _ _ _ hc hs hc').1)⟩
-  suffices H : ∀ {k : LK} {v : Value}, Has K.kinds ⟨Cd.code, fun _ => True⟩ k v →
+  suffices H : ∀ {k : LK} {v : Value}, Has K.kinds ⟨Cd.code, fun _ => True, fun _ => True⟩ k v →
       (PartsOk D nm k → repKind E k = true → ∃ w, HasV D w (kindLowTy nm k) ∧ TOwn K C CT k v w) ∧
         ∀ ks vs, k = .tuple ks → v = .TupleV vs → ks.all (repKind E) = true →
           FragTys D (ks.map (kindLowTy nm)) → (∀ k ∈ ks, WrapsOk D nm k) →
@@ -231,7 +231,7 @@ theorem lowersTo_typed (hD : KindData D K E nm) (hDO : DataOk D) (hKF : KindsFn 
       rw [kindLowTys_map] at hF
       obtain ⟨ws, h1, h2⟩ := h _ _ rfl rfl (repKind_tuple.symm.trans hk) (fragTys_iff.mpr hF) hW
       exact ⟨.TupleV ws, by rw [kindLowTy, kindLowTys_map] at hT ⊢; exact ⟨hT, h1⟩, .tuple h2⟩
-  | @mset e A A' xs _ _ _ ih =>
+  | @mset e A A' xs _ _ _ _ ih =>
     refine ⟨fun hT hk => ?_, fun _ _ h => by cases h⟩
     have hW := wrapsOk_set hT.2
     have hT : FragTy D (.SetType (kindLowTy nm e)) := hT.1
@@ -247,7 +247,7 @@ theorem lowersTo_typed (hD : KindData D K E nm) (hDO : DataOk D) (hKF : KindsFn 
       .set (pm_mono (fun _ _ h => h.2.vk) h) f (fun x' hx' => (hf x' hx').1) fun x' hx' => (hf x' hx').2⟩
     obtain ⟨_, -, h, -⟩ := h.2 w hw
     exact h
-  | @mmap k w A B A' B' xs d hk' _ _ _ _ _ ihk ihw ihd =>
+  | @mmap k w A B A' B' xs d hk' _ _ _ _ _ _ ihk ihw ihd =>
     refine ⟨fun hT hk => ?_, fun _ _ h => by cases h⟩
     have hW := wrapsOk_map hT.2
     have hT : FragTy D (.MapType (kindLowTy nm k) (kindLowTy nm w)) := hT.1

@@ -254,9 +254,9 @@ theorem EqHalts.eqLKt (hO : O.Sound) (h : EqHalts O P T Cd E F) : ∀ {k : LK} {
       · simp
       · exact fun _ => e1 ‹_›
   | @data s _ _ _ _ hc hv hd => exact fun hb => key (k := .data s) hk (.data hc hv hd) hb
-  | @mset e A _ _ hv hA hn => exact fun hb => key (k := .mset A e) hk (.mset hv hA hn) hb
-  | @mmap k w A B _ _ _ _ h1 h2 h3 hA hB hn =>
-    exact fun hb => key (k := .mmap A B k w) hk (.mmap h1 h2 h3 hA hB hn) hb
+  | @mset e A _ _ hv hA hn hl => exact fun hb => key (k := .mset A e) hk (.mset hv hA hn hl) hb
+  | @mmap k w A B _ _ _ _ h1 h2 h3 hA hB hn hl =>
+    exact fun hb => key (k := .mmap A B k w) hk (.mmap h1 h2 h3 hA hB hn hl) hb
   | tupd _ ih =>
     intro hb
     cases hb with

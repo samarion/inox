@@ -18,6 +18,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # The values with function values inside of a link, lowered along their types
 
@@ -132,6 +133,16 @@ theorem kindsF_link (h : L.kfOk R = true) :
     rw [hs'] at hs; cases hs
     exact (hk c fs hc).1
 
+/-- The equality of the sort of a datatype of `kf`, if it has one of its own, evaluates on the fields. -/
+theorem kfdom_eqEv (h : L.kfOk R = true) : ∀ s tps, L.kfdom s tps = true →
+    sortEq (pSs R.program) s = true → ∀ c Fs,
+      ctorTys (pCs R.program) (pSs R.program) s (erase_all tps) c = some Fs →
+        EqEv R.program s (erase_all tps) Fs := by
+  intro s tps hd hs c Fs hF
+  obtain ⟨_, _, _, -, -, -, -, -, htc, -⟩ := kfOk_spec h hd
+  simp only [InputRead.clTy, Bool.and_eq_true, erase] at htc
+  exact (eqCovB_ok htc.2).eqEv hF hs
+
 /-- The fields of the datatypes of `kf` have kinds of their types. -/
 theorem kFs_link (h : L.kfOk R = true) (s : Id) (tps : List Ty) (hd : L.kfdom s tps = true)
     (c : Id) (fs : List Param) (hc : lookup_ctor R.ctors c = .Ok (.Constructor c s fs)) :
@@ -166,7 +177,8 @@ theorem fnK_spec {T : Ty} {k : LK} (h : L.fnK R T = some k) :
 
 /-- The function values of a type with a graph are those of the type of the graph, where they and what
 they capture type check, and Inox types them where it types those of the graph. -/
-theorem cgFn_code {O : Oracle} (hO : O.Sound) (hTW : O.TypingWF R.program) {T : Ty} {g : Id}
+theorem cgFn_code {O : Oracle}
+    [KeepsAdmitted O R.program] (hO : O.Sound) (hTW : O.TypingWF R.program) {T : Ty} {g : Id}
     (hk : L.kfIn R = false) (h : L.cgFn R T = some g) {v : Value} (hv : TCV O R.program (erase T) v) :
     ∃ T', L.appTy R g = some T' ∧ FunPlain O R T' v ∧
       (L.clTyped R g = true → ∀ E, O.has_type R.program (.Env [] E) v (erase T') = true) := by
@@ -185,11 +197,12 @@ theorem fnK_kfdom (h : L.kfOk R = true) {s : Id} {Us : List Ty} (hd : L.kfdom s 
   simp only [Link.fnK, h, ite_true, kA, hd, Option.filter, keysFo, hE]
 
 /-- The values that Inox gives a type of `InputRead.clTy` are of type-checked closures. -/
-theorem tcv_of_clTy {O : Oracle} (hO : O.Sound) (hTW : O.TypingWF R.program) {T : Ty}
+theorem tcv_of_clTy {O : Oracle}
+    [KeepsAdmitted O R.program] (hO : O.Sound) (hTW : O.TypingWF R.program) {T : Ty}
     (hT : R.clTy T = true) {E : List Binding} {v : Value}
     (h : O.has_type R.program (.Env [] E) v T = true) : TCV O R.program (erase T) v := by
   simp only [InputRead.clTy, Bool.and_eq_true] at hT
-  exact tcv_of_has_type_nil hO hTW (hasTyFieldsB_ok hT.1) hT.2 h
+  exact tcv_of_has_type_nil hO hTW (hasTyFieldsB_ok hT.1.1) hT.1.2 (eqCovB_ok hT.2) h
 
 /-- The codes of the dispatcher of the function values of a type are taken at its erasure. -/
 theorem cgFn_dTy {T : Ty} {g : Id} (h : L.cgFn R (erase T) = some g) :
@@ -204,11 +217,13 @@ theorem fnK_has {O : Oracle} {T : Ty} {k : LK} (h : L.fnK R T = some k)
     {Cd : Vals}
     (hC : ∀ F g ps b e, L.cgFn R (erase F) = some g →
       TCV O R.program (erase F) (.ClosureV ps b e) → Cd g (.ClosureV ps b e))
-    (hCd : HasData R.ctors R.sorts Cd) {x : Value} (hx : OfTy R.ctors R.sorts T x) (ht : TCV O R.program (erase T) x) :
+    (hCd : HasData R.ctors R.sorts Cd)
+    (hcl : ∀ A x, OfTy R.ctors R.sorts A x → TCV O R.program (erase A) x → Cd.CollOf x)
+    {x : Value} (hx : OfTy R.ctors R.sorts T x) (ht : TCV O R.program (erase T) x) :
     Has (L.sig R).kinds Cd k x := by
   obtain ⟨hk, h1, -⟩ := fnK_spec h
   have hA := kindsF_link hk
-  exact kA_hasH (H := fun A v => TCV O R.program (erase A) v) (partsH_tcv (P := R.program) hA) hA hC hCd _ x _
+  exact kA_hasH (H := fun A v => TCV O R.program (erase A) v) (partsH_tcv (P := R.program) hA) hA hC hCd hcl _ x _
     (Nat.lt_succ_self _) hx ht h1
 
 theorem clKs_eq_all (E F : Id → Bool) : ∀ ks : List LK, clKs E F ks = ks.all (clK E F)

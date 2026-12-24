@@ -210,6 +210,8 @@ structure Tables where
   (`invariantForm`) -/
   datatypes : List (String × List String × List (String × List (String × Sexp))) := []
   invariants : List (String × List String × String × Sexp) := []
+  /-- whether the values of function types are total, as the certificate says -/
+  totalFunctions : Bool := false
 
 def atomOf (what : String) : Sexp → Lower String
   | .atom a => pure a
@@ -445,23 +447,51 @@ def keyed : Sexp → Option (Sexp × Sexp × List Sexp)
   | .expr (.expr [.atom "as", x, k] :: args) => some (x, k, args)
   | _ => none
 
+/-- The value of `e` may be that of the variable `x`: it is `x`, or a conditional with such a branch. -/
+partial def mayBeVar (x : String) : Sexp → Bool
+  | .atom a => a == x
+  | .expr [.atom "ite", _, a, b] => mayBeVar x a || mayBeVar x b
+  | _ => false
+
+/-- An equality of the variable `x` may make `e` hold, or not hold (`!pos`). -/
+partial def holdsByEq (x : String) (pos : Bool) : Sexp → Bool
+  | .expr [.atom "=", a, b] => pos && (mayBeVar x a || mayBeVar x b) ||
+      (holdsByEq x true a || holdsByEq x false a || holdsByEq x true b || holdsByEq x false b)
+  | .expr (.atom "distinct" :: es) => !pos && es.any (mayBeVar x)
+  | .expr [.atom "not", a] => holdsByEq x (!pos) a
+  | .expr (.atom "=>" :: es) =>
+    es.dropLast.any (holdsByEq x (!pos)) || es.getLast?.any (holdsByEq x pos)
+  | .expr [.atom "ite", c, a, b] =>
+    holdsByEq x true c || holdsByEq x false c || holdsByEq x pos a || holdsByEq x pos b
+  | .expr [.atom "assume", g, b] => holdsByEq x (!pos) g || holdsByEq x pos b
+  | .expr [.atom "let", _, b] | .expr [.atom "forall", _, b] | .expr [.atom "exists", _, b] =>
+    holdsByEq x pos b
+  | .expr (.atom "and" :: es) | .expr (.atom "or" :: es) => es.any (holdsByEq x pos)
+  | _ => false
+
 /-- The calls of the typing symbols (`typingFnName`) of the variables `bs` of a quantifier whose
 sorts are refined somewhere, such as `(! Int :var y :restrict (> y 0))` or
 `(List (! Int :var y :restrict (> y 0)))`, or have tuples, sets or maps in them but no function
 values, such as `(Set Int)`, or of which the certificate has the typing function, as that of a
-datatype with an invariant, or whose datatypes hold function values with contracts (`contractData`),
+datatype with an invariant, or whose datatypes hold function values with contracts (`contractData`)
+or collections, tuples or datatypes of values with refinements (`collData`),
 or whose values have rounding modes or floating-point numbers in them (`codedData`):
 the quantifier is over the values of these types only, as Inox means it, and its body is guarded by
 them. Not every value of the sort of such a type is the lowering of
 one of the type, such as a set of elements of a refined type or the bits of a NaN other than Inox's,
 so that the link reads the guard as
 the typing of the type (`Inox.Joined.Link.tys`). The parameters of function types are left
-unguarded: the link reads them by the codes that the dispatcher of their type applies. -/
-def typingGuard (bs : List (String × Sexp)) : Option Sexp :=
-  let guarded (s : Sexp) : Bool := (atomsS s).any (· == ":restrict") ||
-    (!(atomsS s).any (· == "->") && (atomsS s).any fun a => a == "Tuple" || a == "Set" || a == "Array")
+unguarded where functions may be partial: every code that the dispatcher of their type applies is one
+of a function of the type, and the other integers are read as a default one. That isn't so of an
+equality of the parameter that makes the body hold, which the code of the default function may
+satisfy and the other integers don't: the parameters `eqs` that have one are guarded. Where functions
+are total, a code may be one of a function without a value at some arguments, which isn't of the type,
+so that the body is guarded by the typing. -/
+def typingGuard (bs : List (String × Sexp)) (eqs : String → Bool := fun _ => false) : Option Sexp :=
+  let guarded (x : String) (s : Sexp) : Bool := (atomsS s).any (· == ":restrict") ||
+    (atomsS s).any (· == "->") && (t.totalFunctions || eqs x) || (!(atomsS s).any (· == "->") && (atomsS s).any fun a => a == "Tuple" || a == "Set" || a == "Array")
   match bs.filterMap fun (x, s) =>
-      if guarded s || contractData t.datatypes 100 s ||
+      if guarded x s || contractData t.datatypes 100 s || collData t.datatypes 100 s ||
           codedData t.datatypes 100 s || t.typingFns.contains (typingFnName s) then
         some (app (typingFnName s) [.atom x])
       else none with
@@ -620,7 +650,7 @@ where
       -- the variables whose typings already guard the body are guarded by them, which are
       -- read as their predicates (`Terms.typingsTrue`)
       let unguarded := bs.filter fun (x, _) => !(guardedVars body).contains x
-      let body := match t.typingGuard unguarded with
+      let body := match t.typingGuard unguarded (holdsByEq · true body) with
         | some g => mkImplies g body
         | none => body
       let body ← lower (bound.insertMany (bs.map (·.1))) body

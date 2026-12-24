@@ -10,6 +10,7 @@ import all Inox.Semantics
 
 @[expose] public section
 
+
 /-!
 # Equivalent values are of the same shapes
 

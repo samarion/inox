@@ -21,6 +21,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # Where a lowered expression has a value only if the input has one
 
@@ -544,6 +545,7 @@ def reflIn (T : FunInsts) (R : Inox.Joined.InputRead) (S : LSig) (F' : Id → Op
       | _ => false) ||
     match e, e' with
     | .Variable x, _ => (Γ x).isSome
+    | .Lambda _ _, _ => true
     | .Let x a b, e' =>
       (match findVar x 1000 b e' with
         | some a' => (totalB 1000 Γ a .any ||
@@ -1132,6 +1134,8 @@ theorem reflIn_sound {T : FunInsts} [G.Unfolds] (hT : ∀ p ∈ T, funReflB T R 
       obtain ⟨⟨y, k⟩, hx⟩ := Option.isSome_iff_exists.mp h
       obtain ⟨v, hv, -⟩ := hE x y k hx
       exact ⟨0, v, by rw [fevalA]; exact hv⟩
+    · -- a lambda, whose value is a closure
+      exact ⟨0, _, by rw [fevalA]⟩
     · -- a let
       next x a b =>
       have fin : ∀ {va : Value} {m : Int}, feval noGraph O R.program m env a = .Ok va →

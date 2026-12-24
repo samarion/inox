@@ -13,7 +13,8 @@ facts of the script are checked, [input.md](input.md) the link with the input, a
 script and of the input and of the link, and `Inox.Certify.certify_sound`
 ([`Inox/Certify/Sound.lean`](../Inox/Certify/Sound.lean)) says that where it holds, the input that
 `readInput` reads has no solution, under the hypotheses of [not-proved.md](not-proved.md).
-`certify_sound_intended` says it for the oracle of the semantics, `Oracle.intended`, and
+`certify_sound_intended` says it for the oracle of the semantics that admits the closures of the lambdas that a
+program comes to, `Oracle.listing`, and
 `certify_sound_closed` ([`Inox/Closed.lean`](../Inox/Closed.lean)) without the hypotheses on Logos.
 `certify_sound_sem`, `certify_sound_intended_sem` and `certify_sound_closed_sem` conclude about
 `DecidedSolution`. Inputs that assume a proposition (`PropAssume`) are covered like the others, as

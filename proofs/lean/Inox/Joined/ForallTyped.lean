@@ -586,4 +586,56 @@ theorem refTruthSoundG_of [G.Reads] [S.Applies Gs] [S.Selects Gs] [G.Unfolds] (h
       rw [guardedParamD_nil] at h
       exact (hUp x T p k g h).imp fun _ ⟨h1, h2⟩ => ⟨h1, .inl h2⟩) hE rfl hΓ
 
+/-- A quantifier of the query over the sorts that the types of the parameters of a quantifier of the
+input over a proposition are lowered to, guarded by the calls of the typing symbols of these types,
+holds where that quantifier does and its body is lowered to one that holds (`refTruthSoundG_of`, for
+the propositions that `lower` doesn't lower). -/
+theorem guardProp_sound (hO : O.Sound) (hTW : O.TypingWF Ps)
+    {M : List (Id × List Ty × Id)} {tys : List (Id × LK × Ty)}
+    {ge fe : Ty → Option (Ty × LK)} {γ : List (Id × Id)}
+    (hUp : ∀ x T p k g, guardedParam S M tys ge fe γ x T = some (p, k, g) →
+      ∃ T', p = .Param x T' ∧ GuardUp G O Ps P S C Cd CT g T T' k)
+    {Γ : Id → Option (Expr × LK)} {B : Int} {vars vars' : List Binding}
+    (hΓ : EnvOk G O P S.cmap C S.kinds Cd B Γ (.Env [] vars) (.Env [] vars') CT)
+    {qs qs' : List Param} {ks : List LK} {gs : List (Option Id)} {b b' : Expr}
+    (hps : guardedParams S M tys ge fe γ qs (param_ids qs') = some (qs', ks, gs))
+    (hnd : (param_ids qs').Nodup) (hp : Inox.FMono.propForm b = true)
+    (hb : ∀ us us' bs bs', bind_all (param_ids qs) us = .Ok bs → bind_all (param_ids qs') us' = .Ok bs' →
+      EnvOk G O P S.cmap C S.kinds Cd B (forallsCtx Γ (param_ids qs) (param_ids qs') ks)
+        (.Env [] (append_env bs vars)) (.Env [] (append_env bs' vars')) CT →
+      ∀ fuel, ftruth Gs O Ps fuel (.Env [] (append_env bs vars)) b = .Ok true →
+        ∃ N : Int, ∀ f, N ≤ f → feval G O P f (.Env [] (append_env bs' vars')) b' = .Ok (.BoolV true))
+    {fuel : Int} (ht : ftruth Gs O Ps fuel (.Env [] vars) (.Forall qs b) = .Ok true) (f : Int) :
+    ftruth G O P f (.Env [] vars')
+      (.Forall qs' (underGuards (guardsE (param_ids qs') gs) b')) = .Ok true := by
+  have hup := guarded_up hO hTW (guardPs_of hUp hps)
+    (capture (.Env [] vars') (.Forall qs' (.BooleanLiteral true)))
+  refine forall_of_live hO (fun vs' => hTW.wfc (hup.1 vs')) (fun vs' hvs' _ => ?_) f
+  obtain ⟨bbs, hbbs, hus⟩ := hup.2 vs' hvs'
+  obtain ⟨bs', hbs'⟩ := bind_all_len (param_ids qs') vs' (guardPs_len (guardPs_of hUp hps) hbbs)
+  have hlk := lookup_bind_all vars' hnd hbs'
+  have hge : ∀ m : Int, 0 < m → feval_andA (asmC G O P) G O P m
+      (.Env [] (append_env bs' vars')) (guardsE (param_ids qs') gs) =
+        .Ok (.BoolV (bbs.all id)) := fun m hm =>
+    guardsE_eval (env := .Env [] (append_env bs' vars')) hm hlk hbbs
+  cases hall : bbs.all id with
+  | false =>
+    refine ⟨1, ?_⟩
+    simp only [ftinstanceA, hbs']
+    exact Inox.FMono.ftruth_of_bool (underGuards_false (hall ▸ hge 1 (by omega)))
+  | true =>
+    obtain ⟨us, hPs, hDV⟩ := hus hall
+      (capture (.Env [] vars) (.Forall qs (.BooleanLiteral true))) (by simp [capture, env_types])
+    obtain ⟨m, hm⟩ := forall_true_open hO hTW ht _ hPs fun _ => instSafe_ns hp
+    simp only [ftinstanceA] at hm
+    split at hm
+    · next bs hbs =>
+      obtain ⟨N, hN⟩ := hb _ _ _ _ hbs hbs' (envOk_forallsV hΓ hDV.1 hbs hbs') m hm
+      refine ⟨max N 1, ?_⟩
+      simp only [ftinstanceA, hbs']
+      exact Inox.FMono.ftruth_of_bool (underGuards_true (hall ▸ hge _ (by omega))
+        (hN _ (by omega)))
+    · cases hm
+    · cases hm
+
 end Inox.Joined

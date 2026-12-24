@@ -341,7 +341,8 @@ theorem no_input_solution_quotients [ByResults] (off : ¬ByResults.on) (hful : B
     {V : OfCalls (SmtTerm × SmtTerm)}
     (hX : ClausesHold R r L (quotClasses R r L Q es) (nestClasses R r L Q es) (quotBuilts R r L Q es)
       (partVars R L es) X V) (h : quotCheck R r L Q es X V = true)
-    (hA : HasQuotients R.program → R.QuotientsOk O) (hRsp : O.Respects) :
+    (hA : HasQuotients R.program → R.QuotientsOk O) (hRsp : O.Respects)
+    [KeepsAdmitted O R.program] :
     ∀ vs, (HasQuotients R.program → ∀ v ∈ vs, R.Congruent O v) → ¬ InputSolution O R vs := by
   intro vs hI hS
   let _ : FunTyping := mkTyping (linkHs R r L)
@@ -370,7 +371,7 @@ theorem no_input_solution_quotients [ByResults] (off : ¬ByResults.on) (hful : B
       (fun q hq _ _ hy hv hT => quotClasses_vars H hq hbs hy hv hT)
       (fun q hq _ hy _ _ _ hv hT hw => quotClasses_parts H hq hbs hy hv hT hw)
       fun q hq hfull _ hy hyT _ _ hv hT => quotClasses_sets H hq hfull hbs hy hyT hv hT)
-    (predTotal_link hO (hTW R.program).toTypingDet hsrc fun e he h => (h1 e he).2 h) h4
+    (predTotal_link hO (hTW R.program).toAnswered hsrc fun e he h => (h1 e he).2 h) h4
 
 /-! ## The interpretations of the uninterpreted functions -/
 
@@ -418,7 +419,7 @@ theorem lamsClosed_interps [ByResults] : lamsClosed { R with interps := is } r L
 theorem firstOrderCheck_interps [ByResults] (xq : Inox.Lowered.LK → Bool)
     (M : List (Id × List Ty × Id)) :
     firstOrderCheck { R with interps := is } r L xq M = firstOrderCheck R r L xq M := by
-  unfold firstOrderCheck firstOrderArm quotPlow holdsQ setElTy coreSets dropQ linkCheckOn matchedVar typedCheckW
+  unfold firstOrderCheck firstOrderArm quotPlow holdsQ setElTy coreSets dropTyp linkCheckOn matchedVar typedCheckW
   simp only [sig_interps, ctx_interps, wkeys_interps, dlc_interps, linkProgram_interps, fb_interps,
     final_interps, refinements_interps, app_interps, instFields_interps, unints_interps, fieldKind_interps,
     rapp_interps, gt_interps, wa_interps, lamFree_interps, lamsClosed_interps]
@@ -443,8 +444,10 @@ theorem flatInst_interps : Joined.flatInst ({ R with interps := is } : InputRead
   have h2 : fieldTysB ({ R with interps := is } : InputRead).program = fieldTysB R.program := rfl
   have h3 : ctors ({ R with interps := is } : InputRead).program = ctors R.program := rfl
   have h6 : pSs ({ R with interps := is } : InputRead).program = pSs R.program := rfl
+  have h7 : eqCovB ({ R with interps := is } : InputRead).program = eqCovB R.program :=
+    funext fun T => eqCovB_interps T
   funext W p
-  simp only [Joined.flatInst, h1, h2, h3, h6]
+  simp only [Joined.flatInst, h1, h2, h3, h6, h7]
 
 theorem invsFlat_interps : invsFlat ({ R with interps := is } : InputRead).program = invsFlat R.program := by
   have h1 : Inox.Quotient.funs ({ R with interps := is } : InputRead).program = Inox.Quotient.funs R.program := rfl

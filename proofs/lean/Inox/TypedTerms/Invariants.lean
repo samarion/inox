@@ -885,7 +885,7 @@ theorem paramsTyped_nil {O : Oracle} {P : Program} {vs : List Value} {E1 E2 : En
   | nil => trivial
   | cons _ _ => simp [ParamsTyped] at h
 
-theorem paramsAt_typed {O : Oracle} {PW P : Program} (hTW : O.TypingWF PW) {t1 t2 : List TypeBinding} :
+theorem paramsAt_typed {O : Oracle} {P : Program} (hTW : O.Answered) {t1 t2 : List TypeBinding} :
     ∀ {ps ps' : List Param} {vs : List Value} {bs : List Binding}, paramsAt t1 t2 ps = some ps' →
       ParamsTyped O P (.Env t1 bs) vs ps → ParamsTyped O P (.Env t2 bs) vs ps'
   | [], _, vs, _, h, hp => by cases h; exact paramsTyped_nil hp
@@ -986,7 +986,7 @@ theorem ctxOk_fields [Bridge.FunTyping] [Bridge.FunCodes] {D : List Bridge.Data}
   | _ :: _, _ :: _, [], _, _, _, _ :: _, _ :: _, _, _, _, _, h, _ => by cases h
 
 /-- The invariant of a value holds where the predicate on its fields does. -/
-theorem invariant_of_fields (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {fs : List FunDef}
+theorem invariant_of_fields (hO : O.Sound) (hTW : O.Answered) {fs : List FunDef}
     {cs : List Constructor} {ss : List ADTSort} {is : List Interpretation} {fe : FunctionEquality}
     {ft : FunctionTypes} {f cn c1 s1 : Id} {ps : List Param} {tparams : List Id}
     {p : Expr} (hp : invExpr fs f cn ps = some (tparams, p))

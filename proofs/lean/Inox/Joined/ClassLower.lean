@@ -315,8 +315,8 @@ theorem noColl_csame {T : Ty} {a b : Value} (h : CSame O P T a b) : NoColl a ↔
   | symm _ ih => exact ih.symm
   | trans _ _ ih1 ih2 => exact ih1.trans ih2
 
-theorem both_tuple {Ws : Oracle → Prop} {Ts : List Ty} {xs ys : List Value}
-    (h : Both Ws P (.TupleType Ts) (.TupleV xs) (.TupleV ys)) : Boths Ws P Ts xs ys := by
+theorem both_tuple {A : Ask} {Ws : Oracle → Prop} {Ts : List Ty} {xs ys : List Value}
+    (h : Both Ws A P (.TupleType Ts) (.TupleV xs) (.TupleV ys)) : Boths Ws A P Ts xs ys := by
   cases h with
   | per on h =>
     refine .per on fun W w => ?_
@@ -329,13 +329,13 @@ theorem both_tuple {Ws : Oracle → Prop} {Ts : List Ty} {xs ys : List Value}
     cases e1; cases e2; cases e3; cases e4
     exact .tr l hl h1 h2
 
-theorem both_adt {Ws : Oracle → Prop} {s : Id} {tps Fs : List Ty} {c c' : Id} {t t' : List Ty}
+theorem both_adt {A : Ask} {Ws : Oracle → Prop} {s : Id} {tps Fs : List Ty} {c c' : Id} {t t' : List Ty}
     {xs ys : List Value} (hF : ctorTys (pCs P) (pSs P) s tps c = some Fs)
-    (hm : Ws O) (h : Both Ws P (.ADTType s tps) (.ADTV c t xs) (.ADTV c' t' ys)) :
-    Boths Ws P (erase_all Fs) xs ys := by
-  have fromTr : (∃ l, LeafOks Ws P l ∧ TRq Ws P l (.ADTType s tps) (.ADTV c t xs) (.ADTV c' t' ys) ∧
+    (hm : Ws O) (h : Both Ws A P (.ADTType s tps) (.ADTV c t xs) (.ADTV c' t' ys)) :
+    Boths Ws A P (erase_all Fs) xs ys := by
+  have fromTr : (∃ l, LeafOks Ws A P l ∧ TRq Ws P l (.ADTType s tps) (.ADTV c t xs) (.ADTV c' t' ys) ∧
       TRq Ws P l (.ADTType s tps) (.ADTV c' t' ys) (.ADTV c t xs)) →
-      Boths Ws P (erase_all Fs) xs ys := by
+      Boths Ws A P (erase_all Fs) xs ys := by
     rintro ⟨l, hl, h1, h2⟩
     obtain ⟨_, _, _, _, F1, e1, e2, hF1, h1, -⟩ := tr_adt_cases h1
     obtain ⟨_, _, _, _, F2, e3, e4, hF2, h2, -⟩ := tr_adt_cases h2
@@ -354,11 +354,12 @@ theorem both_adt {Ws : Oracle → Prop} {s : Id} {tps Fs : List Ty} {c c' : Id} 
       rw [hF] at hF'
       cases hF'
       exact hl
-    · obtain ⟨ha, hb, h⟩ := (perT_fo_iff hf (fun _ h => by cases h)).1 (h O hm)
-      exact fromTr ⟨none, leafOks_none, .perm hf ha hb h, .perm hf hb ha h.symm⟩
+    · obtain ⟨⟨ha, hb⟩, h⟩ := (perT_fo_iff hf (fun _ h => by cases h)).1 (h O hm)
+      exact fromTr ⟨none, leafOks_none, .perm hf (tcv_valTy ha) (tcv_valTy hb) h,
+        .perm hf (tcv_valTy hb) (tcv_valTy ha) h.symm⟩
 
 theorem boths_cons {Ws : Oracle → Prop} {T : Ty} {Ts : List Ty} {x y : Value} {xs ys : List Value}
-    (h : Boths Ws P (T :: Ts) (x :: xs) (y :: ys)) : Both Ws P T x y ∧ Boths Ws P Ts xs ys := by
+    (h : Boths Ws A P (T :: Ts) (x :: xs) (y :: ys)) : Both Ws A P T x y ∧ Boths Ws A P Ts xs ys := by
   cases h with
   | per on h =>
     simp only [PerL] at h
@@ -382,7 +383,7 @@ theorem lowerT_cstepN
     (hF : ∀ Ts U a b, erase (.FunctionType Ts U) = .FunctionType Ts U →
       CStep O P (.FunctionType Ts U) a b → c (.FunctionType Ts U) a = c (.FunctionType Ts U) b) :
     ∀ {l : Leaf} {T : Ty} {a b : Value}, erase T = T → TRq Ws P l T a b →
-    Both (World O P) P T a b → SelfT O P T a → SelfT O P T b → NoColl a →
+    Both (World O P) (.admitted O P) P T a b → SelfT O P T a → SelfT O P T b → NoColl a →
     lowerT (pCs P) (pSs P) (fun T => c (erase T)) K T a =
       lowerT (pCs P) (pSs P) (fun T => c (erase T)) K T b
   | _, _, _, _, hT, .tuple h1, h, h3, h4, hN => by
@@ -422,7 +423,7 @@ theorem lowerTs_cstepN
     (hF : ∀ Ts U a b, erase (.FunctionType Ts U) = .FunctionType Ts U →
       CStep O P (.FunctionType Ts U) a b → c (.FunctionType Ts U) a = c (.FunctionType Ts U) b) :
     ∀ {l : Leaf} {Ts : List Ty} {xs ys : List Value}, erase_all Ts = Ts →
-    TRLq Ws P l Ts xs ys → Boths (World O P) P Ts xs ys →
+    TRLq Ws P l Ts xs ys → Boths (World O P) (.admitted O P) P Ts xs ys →
     SelfTs O P Ts xs → SelfTs O P Ts ys → NoColls xs →
     lowerTs (pCs P) (pSs P) (fun T => c (erase T)) K Ts xs =
       lowerTs (pCs P) (pSs P) (fun T => c (erase T)) K Ts ys

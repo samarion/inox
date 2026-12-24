@@ -51,6 +51,34 @@ section
 variable [FunTyping] {O : Oracle} {Ps : Program} {K : CMap} {Cd : Vals} {C : Codes} {CT : DCodes}
   {D : List Data} {E W : Id → Bool} {T : Id → List Ty} {σ nm : Id → Id}
 
+/-- The elements `xs`, with one of the occurrences of each that equality compares as values. -/
+noncomputable def dedupPrims : List Value → List Value
+  | [] => []
+  | x :: xs => if eq_prim x && mem_value x xs then dedupPrims xs else x :: dedupPrims xs
+
+omit [FunTyping] in
+theorem mem_dedupPrims {a : Value} : ∀ {xs : List Value}, a ∈ dedupPrims xs ↔ a ∈ xs
+  | [] => Iff.rfl
+  | x :: xs => by
+    rw [dedupPrims]
+    split
+    · next h =>
+      simp only [Bool.and_eq_true, mem_value_iff] at h
+      rw [mem_dedupPrims, List.mem_cons]
+      exact ⟨.inr, fun hm => hm.elim (fun e => e ▸ h.2) id⟩
+    · rw [List.mem_cons, List.mem_cons, mem_dedupPrims]
+
+omit [FunTyping] in
+theorem dedupPrims_distinct : ∀ xs : List Value, prims_distinct (dedupPrims xs) = true
+  | [] => by simp [dedupPrims, prims_distinct]
+  | x :: xs => by
+    rw [dedupPrims]
+    split
+    · exact dedupPrims_distinct xs
+    · next h =>
+      simp only [Bool.and_eq_true, mem_value_iff, not_and] at h
+      exact prims_distinct_cons (fun hp hm => h hp (mem_dedupPrims.mp hm)) (dedupPrims_distinct xs)
+
 omit [FunTyping] in
 theorem repVs_of_mem {rep : Id → List Ty → List Value → List Value} : ∀ {vs : List Value},
     (∀ v ∈ vs, RepV rep v v) → RepVs rep vs vs
@@ -59,7 +87,7 @@ theorem repVs_of_mem {rep : Id → List Ty → List Value → List Value} : ∀ 
 
 /-- A value of a type of the query whose datatypes are of `W`, which have no quotient, is the lowering
 of a value of the kind of that type. -/
-theorem up_ex (hK : KindTys Ps K.kinds E T σ) (hD : KindData D K E nm) (hKF : KindsFn K.kinds)
+theorem up_ex (hcl : ∀ xs, Cd.coll xs) (hK : KindTys Ps K.kinds E T σ) (hD : KindData D K E nm) (hKF : KindsFn K.kinds)
     (hI : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d)
     (hsort : ∀ {c s : Id} {tps : List Ty} {ks : List LK}, K.kinds c tps = some (s, ks) →
       ctorSort Ps c = some (σ s))
@@ -178,7 +206,7 @@ theorem up_ex (hK : KindTys Ps K.kinds E T σ) (hD : KindData D K E nm) (hKF : K
       have h2 : ∀ x ∈ dedupPrims xs, ∃ x' ∈ xs', _ := fun x hx => h2 x (mem_dedupPrims.mp hx)
       refine ⟨.SetV (Inox.Lowered.kindTy σ T e) (dedupPrims xs),
         .set he (dedupPrims_distinct xs) fun x hx => ?_,
-        .mset (fun x hx => ?_) (fun U hU => ?_) (dedupPrims_distinct xs),
+        .mset (fun x hx => ?_) (fun U hU => ?_) (dedupPrims_distinct xs) (hcl _),
         ⟨fun x hx => ?_, fun x' hx' => ?_⟩, .set (repVs_of_mem fun x hx => ?_)⟩
       · obtain ⟨_, -, h, -⟩ := h2 x hx; exact h
       · obtain ⟨_, -, -, h, -⟩ := h2 x hx; exact h
@@ -242,7 +270,7 @@ theorem up_ex (hK : KindTys Ps K.kinds E T σ) (hD : KindData D K E nm) (hKF : K
         .map (fun x v m => ?_) (fun x v m => ?_) hdb.1 ek ew (prims_distinct_dedupE _),
         .mmap (fun x v m => ?_) (fun x v m => ?_) hdb.2.1
           (fun U hU => by rw [optTyEq_eq gA] at hU; cases hU; exact ek)
-          (fun U hU => by rw [optTyEq_eq gB] at hU; cases hU; exact ew) (prims_distinct_dedupE _),
+          (fun U hU => by rw [optTyEq_eq gB] at hU; cases hU; exact ew) (prims_distinct_dedupE _) (hcl _),
         hrel, .map (hrv _ fun x v m => ?_) hdb.2.2.2⟩
       all_goals obtain ⟨a', b', m', rfl, rfl⟩ := hmem _ _ m
       · exact (hent a' b' m').1.1

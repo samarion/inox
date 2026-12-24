@@ -63,7 +63,7 @@ def callSig (fs : List FunDef) (ok : Id → Bool) (f : Id) (As : List Ty) : Bool
 
 /-- The expression never gets stuck, as found within `n` of its nested expressions. -/
 def noStuck (fs : List FunDef) (cs : List Constructor) (ss : List ADTSort)
-    (GT : List (Id × List Ty × List Ty × Ty)) (ok : Id → Bool) (lf : List (Id × Ty) → Expr → Bool) :
+    (GT : List (Callee × List Ty × List Ty × Ty)) (ok : Id → Bool) (lf : List (Id × Ty) → Expr → Bool) :
     Nat → List (Id × Id) → List (Id × Ty) → Expr → Bool
   | 0, _, _, _ => false
   | n + 1, K, Γ, e =>
@@ -91,7 +91,7 @@ def noStuck (fs : List FunDef) (cs : List Constructor) (ss : List ADTSort)
       bothTy ordTy (ty a) (ty b) && N a && N b
     | .IsConstructor a _ => (ty e).isSome && N a
     | .ADTSelector a f => N a && match ty a with
-      | some (.ADTType s _) => everyField cs s f || match a with
+      | some (.ADTType s _) => everyField cs s f (fun _ => false) || match a with
         | .Variable x => match K.lookup x with
           | some c => ctorField cs c f
           | none => false
@@ -110,14 +110,14 @@ def KOk (K : List (Id × Id)) (vs : List Binding) : Prop :=
 
 /-- The expressions of `lf` never get stuck. -/
 def NsLeafOk (O : Oracle) (P : Program) (lf : List (Id × Ty) → Expr → Bool) : Prop :=
-  ∀ n Γ e vs, lf Γ e = true → CtxV O P Γ vs → CtxBound Γ vs e →
+  ∀ n Γ e vs, lf Γ e = true → CtxW O P Γ vs → CtxBound Γ vs e →
     eval O P true n (.Env [] vs) e ≠ .Stuck
 
 theorem nsLeafOk_false : NsLeafOk O P fun _ _ => false := fun _ _ _ _ h => by cases h
 
 /-- The bodies of the functions of `ok` without type parameters never get stuck, in the context
 of the types of their parameters. -/
-def OkBodies (P : Program) (GT : List (Id × List Ty × List Ty × Ty)) (ok : Id → Bool)
+def OkBodies (P : Program) (GT : List (Callee × List Ty × List Ty × Ty)) (ok : Id → Bool)
     (lf : List (Id × Ty) → Expr → Bool) : Prop :=
   ∀ f nm ids pts r b, ok f = true → lookup_fun (pFs P) f = .Ok (.FunDef nm [] ids pts r b) →
     ∃ D, noStuck (pFs P) (pCs P) (pSs P) GT ok lf D [] (ids.zip (erase_all pts)) b = true
@@ -142,7 +142,7 @@ theorem ne_stuck_of_ok {α : Type} {r : Result α} {v : α} (h : r = .Ok v) : r 
 theorem oof_ne_stuck {α : Type} : (Result.OutOfFuel : Result α) ≠ .Stuck := nofun
 
 section
-variable {GT : List (Id × List Ty × List Ty × Ty)} {ok : Id → Bool}
+variable {GT : List (Callee × List Ty × List Ty × Ty)} {ok : Id → Bool}
   {lf : List (Id × Ty) → Expr → Bool}
 
 /-- A fact of `ctorFact` holds where its expression is true. -/
@@ -174,7 +174,7 @@ theorem kOk_fact {n : Int} {K : List (Id × Id)} {vs : List Binding} {a : Expr} 
       exact hK z d hz
   · simpa using hK
 
-theorem bool_of_tcv {T : Ty} {v : Value} (hT : T = .BooleanType) (h : TCV O P (erase T) v) :
+theorem bool_of_tcv {T : Ty} {v : Value} (hT : T = .BooleanType) (h : TCW O P (erase T) v) :
     ∃ b, v = .BoolV b := by
   subst hT
   cases h with
@@ -182,10 +182,10 @@ theorem bool_of_tcv {T : Ty} {v : Value} (hT : T = .BooleanType) (h : TCV O P (e
 
 end
 
-theorem bool_of_tcv' {T : Ty} {v : Value} (hT : T = .BooleanType) (h : TCV O P (erase T) v) :
+theorem bool_of_tcv' {T : Ty} {v : Value} (hT : T = .BooleanType) (h : TCW O P (erase T) v) :
     ∃ b, v = .BoolV b := bool_of_tcv hT h
 
-theorem int_of_tcv {T : Ty} {v : Value} (hT : T = .IntegerType) (h : TCV O P (erase T) v) :
+theorem int_of_tcv {T : Ty} {v : Value} (hT : T = .IntegerType) (h : TCW O P (erase T) v) :
     ∃ i, v = .IntV i := by
   subst hT
   cases h with
@@ -208,11 +208,11 @@ theorem list_ns {n : Int} {env : Env} : ∀ {es : List Expr},
     | OutOfFuel => exact nofun
 
 /-- The values of a list of typed expressions are of their types. -/
-theorem list_tcv {cs : List Constructor} {ss : List ADTSort} {GT : List (Id × List Ty × List Ty × Ty)}
+theorem list_tcv {cs : List Constructor} {ss : List ADTSort} {GT : List (Callee × List Ty × List Ty × Ty)}
     {Γ : List (Id × Ty)} {n : Int} {env : Env} : ∀ {es : List Expr} {As : List Ty} {xs : List Value},
     (∀ a ∈ es, ∀ T v, tcE cs ss GT [] Γ a = some T → eval O P true n env a = .Ok v →
-      TCV O P (erase T) v) →
-    tcL cs ss GT [] Γ es = some As → eval_list O P true n env es = .Ok xs → TCVL O P As xs
+      TCW O P (erase T) v) →
+    tcL cs ss GT [] Γ es = some As → eval_list O P true n env es = .Ok xs → TCWL O P As xs
   | [], As, xs, _, hA, hx => by
     simp only [tcL, Option.some.injEq] at hA
     rw [eval_list] at hx
@@ -241,14 +241,14 @@ theorem list_tcv {cs : List Constructor} {ss : List ADTSort} {GT : List (Id × L
     · cases hA
 
 section
-variable {GT : List (Id × List Ty × List Ty × Ty)} {ok : Id → Bool}
+variable {GT : List (Callee × List Ty × List Ty × Ty)} {ok : Id → Bool}
   {lf : List (Id × Ty) → Expr → Bool}
 
 /-- `noStuck` at fuel at most `k`. -/
-def NSAt (O : Oracle) (P : Program) (GT : List (Id × List Ty × List Ty × Ty)) (ok : Id → Bool)
+def NSAt (O : Oracle) (P : Program) (GT : List (Callee × List Ty × List Ty × Ty)) (ok : Id → Bool)
     (lf : List (Id × Ty) → Expr → Bool) (k : Nat) : Prop :=
   ∀ (d : Nat) (n : Int) (K : List (Id × Id)) (Γ : List (Id × Ty)) (e : Expr) (vs : List Binding),
-    n.toNat ≤ k → noStuck (pFs P) (pCs P) (pSs P) GT ok lf d K Γ e = true → CtxV O P Γ vs →
+    n.toNat ≤ k → noStuck (pFs P) (pCs P) (pSs P) GT ok lf d K Γ e = true → CtxW O P Γ vs →
     CtxBound Γ vs e → KOk K vs → eval O P true n (.Env [] vs) e ≠ .Stuck
 
 theorem noStuck_step (hO : O.SoundRest) (hM : CallMono O P) (hGT : GTOk P GT)
@@ -261,7 +261,7 @@ theorem noStuck_step (hO : O.SoundRest) (hM : CallMono O P) (hGT : GTOk P GT)
   intro n K Γ e vs hn h hV hB hK
   have ty : ∀ {a : Expr} {T : Ty} {v : Value}, tcE (pCs P) (pSs P) GT [] Γ a = some T →
       (∀ x, occurs_free x a = true → occurs_free x e = true) →
-      eval O P true n (.Env [] vs) a = .Ok v → TCV O P (erase T) v :=
+      eval O P true n (.Env [] vs) a = .Ok v → TCW O P (erase T) v :=
     fun hT hs hv => tcv_eval hO hM n GT hGT [] Γ _ _ [] vs hT hV (fun x hx => hB x (hs x hx))
       tyAgree_nil _ hv
   have IH' : ∀ {K' : List (Id × Id)} {a : Expr},
@@ -287,7 +287,7 @@ theorem noStuck_step (hO : O.SoundRest) (hM : CallMono O P) (hGT : GTOk P GT)
       bothTy f (tcE (pCs P) (pSs P) GT [] Γ a) (tcE (pCs P) (pSs P) GT [] Γ b) = true →
       (∀ x, occurs_free x a = true ∨ occurs_free x b = true → occurs_free x e = true) →
       eval O P true n (.Env [] vs) a = .Ok v → eval O P true n (.Env [] vs) b = .Ok w →
-      ∃ T, f T = true ∧ TCV O P T v ∧ TCV O P T w := by
+      ∃ T, f T = true ∧ TCW O P T v ∧ TCW O P T w := by
     intro f a b v w hT hs hv hw
     unfold bothTy at hT
     split at hT
@@ -305,7 +305,7 @@ theorem noStuck_step (hO : O.SoundRest) (hM : CallMono O P) (hGT : GTOk P GT)
       (∀ x, occurs_free x a = true ∨ occurs_free x b = true → occurs_free x e = true) →
       noStuck (pFs P) (pCs P) (pSs P) GT ok lf d K Γ a = true →
       noStuck (pFs P) (pCs P) (pSs P) GT ok lf d K Γ b = true →
-      (∀ T v w, f T = true → TCV O P T v → TCV O P T w → op v w ≠ .Stuck) →
+      (∀ T v w, f T = true → TCW O P T v → TCW O P T w → op v w ≠ .Stuck) →
       (match eval O P true n (.Env [] vs) a with
         | .Ok v => match eval O P true n (.Env [] vs) b with
           | .Ok w => op v w
@@ -613,7 +613,7 @@ theorem noStuck_step (hO : O.SoundRest) (hM : CallMono O P) (hGT : GTOk P GT)
     cases hxs : eval_list O P true n (.Env [] vs) es with
     | Ok xs =>
       dsimp only
-      have hx : TCVL O P As xs := list_tcv (fun a ha T v hT hv => ty hT (hs a ha) hv) hAs hxs
+      have hx : TCWL O P As xs := list_tcv (fun a ha T v hT hv => ty hT (hs a ha) hv) hAs hxs
       simp only [callSig, Bool.and_eq_true] at h
       obtain ⟨hok, h⟩ := h
       split at h
@@ -630,8 +630,8 @@ theorem noStuck_step (hO : O.SoundRest) (hM : CallMono O P) (hGT : GTOk P GT)
       split
       · exact nofun
       next hn0 =>
-      have hV' : CtxV O P (ids.zip (erase_all pts)) bs := by
-        have := ctxV_bind (O := O) (P := P) (ctxV_nil (vs := [])) (ids := ids) (Ts := erase_all pts)
+      have hV' : CtxW O P (ids.zip (erase_all pts)) bs := by
+        have := ctxV_bind (A := .none O) (P := P) (ctxV_nil (vs := [])) (ids := ids) (Ts := erase_all pts)
           (by rw [erase_all_erase_all]; exact hx) hbs
         rwa [List.append_nil, hap] at this
       have hB' : CtxBound (ids.zip (erase_all pts)) bs b := by
@@ -651,7 +651,7 @@ theorem noStuck_step (hO : O.SoundRest) (hM : CallMono O P) (hGT : GTOk P GT)
 theorem noStuck_sound (hO : O.SoundRest) (hM : CallMono O P) (hGT : GTOk P GT)
     (hL : NsLeafOk O P lf) (hOk : OkBodies P GT ok lf) {d : Nat} {K : List (Id × Id)}
     {Γ : List (Id × Ty)} {e : Expr} {vs : List Binding}
-    (h : noStuck (pFs P) (pCs P) (pSs P) GT ok lf d K Γ e = true) (hV : CtxV O P Γ vs)
+    (h : noStuck (pFs P) (pCs P) (pSs P) GT ok lf d K Γ e = true) (hV : CtxW O P Γ vs)
     (hB : CtxBound Γ vs e) (hK : KOk K vs) (n : Int) :
     eval O P true n (.Env [] vs) e ≠ .Stuck := by
   have : ∀ k, NSAt O P GT ok lf k := by
@@ -671,14 +671,15 @@ def nsCtx (R : InputRead) (ps : List Param) (b : Expr) : List (Id × Ty) :=
   (param_ids ps).zip (erase_params ps) ++ sideCtx R (.Forall ps b)
 
 /-- The functions that `GT` has an instance of. -/
-def gtFns (GT : List (Id × List Ty × List Ty × Ty)) (f : Id) : Bool := GT.any (·.1 == f)
+def gtFns (GT : List (Callee × List Ty × List Ty × Ty)) (f : Id) : Bool := GT.any (·.1 == .DefinedFun f)
 
-/-- The body of the function `f`, if it has no type parameters, never gets stuck. -/
-def okBody (P : Program) (GT : List (Id × List Ty × List Ty × Ty)) (f : Id) : Bool :=
-  match lookup_fun (pFs P) f with
-  | .Ok (.FunDef _ [] ids pts _ b) =>
-    noStuck (pFs P) (pCs P) (pSs P) GT (gtFns GT) (fun _ _ => false) 1000 [] (ids.zip (erase_all pts)) b
-  | _ => true
+/-- The body of the defined function, if it has no type parameters, never gets stuck. -/
+def okBody (P : Program) (GT : List (Callee × List Ty × List Ty × Ty)) : Callee → Bool
+  | .DefinedFun f => match lookup_fun (pFs P) f with
+    | .Ok (.FunDef _ [] ids pts _ b) =>
+      noStuck (pFs P) (pCs P) (pSs P) GT (gtFns GT) (fun _ _ => false) 1000 [] (ids.zip (erase_all pts)) b
+    | _ => true
+  | .UninterpretedFun _ => true
 
 /-- The body `b` of a quantifier over `ps` of the input never gets stuck, at values of the types of
 its parameters, wherever the variables of the input have those of a solution: it reads variables
@@ -693,13 +694,13 @@ def nsQ (R : InputRead) (ps : List Param) (b : Expr) : Bool :=
       [] (nsCtx R ps b) b &&
     GT.all fun q => okBody R.program GT q.1
 
-theorem okBodies_of {P : Program} {GT : List (Id × List Ty × List Ty × Ty)}
+theorem okBodies_of {P : Program} {GT : List (Callee × List Ty × List Ty × Ty)}
     (h : (GT.all fun q => okBody P GT q.1) = true) : OkBodies P GT (gtFns GT) (fun _ _ => false) := by
   intro f nm ids pts r b hf hl
   obtain ⟨q, hq, hqf⟩ := List.any_eq_true.mp hf
   have := List.all_eq_true.mp h q hq
   simp only [beq_iff_eq] at hqf
-  subst hqf
+  rw [hqf] at this
   simp only [okBody, hl] at this
   exact ⟨_, this⟩
 

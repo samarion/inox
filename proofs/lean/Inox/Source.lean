@@ -14,6 +14,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # The program and the query of a certificate, on a first-order fragment
 
@@ -2536,13 +2537,25 @@ def bodyOf (e : Equation) : Expr :=
       ((globalsOf e).map Prod.fst) rhs
   | _ => .Error
 
+/-- The type of the results of the function values of a type. -/
+def fnRet : Ty → Option Ty
+  | .FunctionType _ B => some B
+  | _ => none
+
+/-- The type of the results of the function that the equation `e` of the head `f` defines: that of the
+function values that `f` applies, where the hints name it as a dispatcher (the equation of a
+lambda), whose results may be function values too, and that of its sort elsewhere. -/
+def retOf (e : Equation) (lhs : SmtTerm) : Ty :=
+  (((fnApps e.tuples e.fns).find? fun p => idOf p.1 == backHead lhs).bind (fnRet ·.2)).getD
+    (tyOf e.tuples (resultTy e.params.length (headTy lhs)))
+
 /-- The signature of the function that the equation `e` defines. -/
 def sigOf (e : Equation) : Sig :=
   match __eo_to_smt e.term with
   | .eq lhs _ =>
     { name := backHead lhs
       params := e.params.map fun p => (idOf p.1, ((fnVars e.tuples e.fns).lookup p.1).getD (tyOf e.tuples p.2)),
-      ret := tyOf e.tuples (resultTy e.params.length (headTy lhs))
+      ret := retOf e lhs
       prop := ({} : BackHints).propE (bodyOf e)
       safe := e.safe }
   | _ => { name := "", params := [], ret := .UnitType }
@@ -2681,7 +2694,7 @@ def sigOfFast (e : Equation) : Sig :=
         | [] => []
         | ps => let vs := fnVars e.tuples e.fns
           ps.map fun p => (idOf p.1, (vs.lookup p.1).getD (tyOf e.tuples p.2))
-      ret := tyOf e.tuples (resultTy e.params.length (headTy lhs))
+      ret := retOf e lhs
       prop := if e.props.isEmpty then
           match e.source with
           | none => isProp rhs
@@ -2940,11 +2953,14 @@ def boolRes : SmtType → SmtType
   | _ => .Bool
 
 /-- The functions that the hints name as those that apply codes of function values, and as those of
-the failures of these applications, where only the facts call them: the instances of a quantifier
-may apply function values of types that the query applies none of. -/
+the failures of these applications, where only the facts and the definitions of the steps call them: the
+instances of a quantifier may apply function values of types that the query applies none of, and so
+may the definition of whether two function values differ at an argument. -/
 def codeHeads (r : TermSteps) : List (native_String × SmtType) :=
   if r.fns.codeFails.isEmpty then [] else
-    ((r.base ++ r.facts).flatMap fun t => heads (__eo_to_smt t)).filter fun p =>
+    ((r.base ++ r.facts ++ r.fresh.filterMap fun st => match st with
+      | .define _ rhs | .defineGuarded _ _ rhs | .defineGuardedR _ _ rhs => some rhs
+      | _ => none).flatMap fun t => heads (__eo_to_smt t)).filter fun p =>
       r.fns.codeFails.any fun q => q.1 == p.1 || q.2 == p.1
 
 /-- The functions that the hints name as those of the failures of the applications of codes of
@@ -3216,6 +3232,7 @@ def pinferF (D : List Data) (S : List Sig) (pc : Bool) (Φ : List (Expr × Bool)
       tps.isEmpty && pc && match findSig S f with
         | some s => s.prop && isBoolTy s.ret && inferArgs D S Γ args (s.params.map Prod.snd)
         | none => false
+  | .PropAssume p b => decide (infer D S Γ (.PropAssume p b) = some .bool) || pinferF D S pc Φ Γ b
   | e => decide (infer D S Γ e = some .bool)
 
 /-- The expressions `es` are propositions of the fragment, each where those before it have the truth
@@ -3279,11 +3296,14 @@ def plainBaseB (tl : List native_String) (al : BackHints) (D : List Data) (S : L
         decide (infer D S Γ p = some .bool) && decide (__eo_to_smt t = tr D S Γ p))
 
 /-- The base clause `t` is the translation of an expression of the query that is a proposition
-of the fragment (`PTy`). -/
+of the fragment (`PTy`), or of a proposition of the fragment that one assumes around it
+(`pcondsE`), which holds where it does. -/
 def propBaseB (tl : List native_String) (al : BackHints) (D : List Data) (S : List Sig)
     (Γ : List (Id × Ty)) (query : List Term) (t : Term) : Bool :=
   query.any fun s => pinfer D S true Γ (back tl al (__eo_to_smt s)) &&
-    decide (__eo_to_smt t = tr D S Γ (back tl al (__eo_to_smt s)))
+    (decide (__eo_to_smt t = tr D S Γ (back tl al (__eo_to_smt s))) ||
+      (pcondsE (back tl al (__eo_to_smt s))).any fun p =>
+        pinfer D S true Γ p && decide (__eo_to_smt t = tr D S Γ p))
 
 /-- Each expression of the query is of `QTy` or a proposition of the fragment, and each base
 clause is a translation of one (`plainBaseB`, `propBaseB`). -/
@@ -3902,6 +3922,11 @@ theorem pinferF_sound_lt (hD : DataOk D) (hF : FoData D) (S : List Sig) (pc : Bo
         obtain ⟨hlen, hall⟩ := inferArgs_sound hD hF S Γ _ _ ha
         exact .call hpc hs hp (isBoolTy_eq hr) (by simpa using hlen) hall
       · cases h
+    case PropAssume p b =>
+      simp only [pinferF, Bool.or_eq_true, decide_eq_true_eq] at h
+      rcases h with h | h
+      · exact .bool (infer_sound hD hF S Γ _ .bool h)
+      · exact .assume (ih b (by simp at hk; omega) h)
     all_goals exact .bool (infer_sound hD hF S Γ _ .bool (by simpa [pinferF] using h))
 
 theorem pinfer_sound (hD : DataOk D) (hF : FoData D) (S : List Sig) (pc : Bool)

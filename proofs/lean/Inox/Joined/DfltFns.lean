@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
+public import Inox.Joined.LamsPure
 public import Inox.Joined.LamTR
 import all Inox.Semantics
 import all Cpc.Logos
@@ -112,13 +113,16 @@ def dfltVars (L : List Id) : List Binding := L.map fun a => .Binding (dfltN a) (
 
 /-- The body of the default function value of the type of functions of the parameters `Ts` and of the
 result `U`: `dfltE`, where it is of the type (`tcE`), which leaves out those with bags or maps of
-elements that evaluation doesn't compare, and bit-vectors and floating-point numbers of no width. -/
+elements that evaluation doesn't compare, and bit-vectors and floating-point numbers of no width, and
+where the semantics admits its closures (`lamsPure`), which leaves out those that name types that the
+program doesn't declare. -/
 def dfltB (cs : List Constructor) (ss : List ADTSort) (Ts : List Ty) (U : Ty) : Option Expr :=
   (dfltE cs ss (dfltCtors cs ss (ss.length + 1)) (tyPars (erase U)) 100 [] (erase U)).filter fun b =>
     match tcE cs ss [] [] ((param_ids (Ts.map (.Param "$x"))).zip
       (erase_all ((param_types (Ts.map (.Param "$x"))).map (esubst fun x => ([] : List (Id × Ty)).lookup x))) ++
         dfltCtx (tyPars (erase U))) b with
-    | some T => ebeq T (erase U)
+    | some T => ebeq T (erase U) &&
+        lamsPure cs ss [] [] (dfltCtx (tyPars (erase U))) (.Lambda (Ts.map (.Param "$x")) b)
     | none => false
 
 /-- The default function value of a type of functions: one of any arguments whose body is `dfltB`. -/

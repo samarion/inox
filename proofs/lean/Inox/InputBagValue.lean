@@ -155,21 +155,16 @@ theorem canon_keys : ∀ {xs : List BagEntry}, Canon E K xs → ∀ z ∈ xs, K 
     · exact hy
     · exact canon_keys hrest z hz
 
-theorem remove_filter (hE : KeyEq O P K E) : ∀ {xs : List BagEntry}, Canon E K xs → ∀ {x : Value},
+theorem remove_filter : ∀ {xs : List BagEntry}, Canon E K xs → ∀ {x : Value},
     K x → remove E xs x = xs.filter fun z => !E (ekey z) x
   | [], _, _, _ => rfl
-  | .BagEntry y n :: rest, ⟨hy, _, hfresh, hrest⟩, x, hx => by
+  | .BagEntry y n :: rest, ⟨_, _, _, hrest⟩, x, hx => by
     simp only [remove, List.filter_cons, ekey_mk]
     by_cases hyx : E y x = true
     · simp only [hyx, ite_true, Bool.not_true, Bool.false_eq_true, ite_false]
-      have ha := absent_of_mult hrest hfresh
-      refine (List.filter_eq_self.mpr fun z hz => ?_).symm
-      have hz' := canon_keys hrest z hz
-      cases h : E (ekey z) x
-      · rfl
-      · exact absurd (hE.trans _ _ _ hz' hx hy h (hE.symm _ _ hy hx hyx)) (by simp [ha z hz])
+      exact remove_filter hrest hx
     · simp only [hyx, Bool.false_eq_true, ite_false, Bool.not_false, ite_true]
-      rw [remove_filter hE hrest hx]
+      rw [remove_filter hrest hx]
 
 theorem canon_filter : ∀ {xs : List BagEntry}, Canon E K xs → ∀ (p : BagEntry → Bool),
     Canon E K (xs.filter p)
@@ -189,7 +184,7 @@ theorem without_set (hE : KeyEq O P K E) {acc : List BagEntry} (hacc : Canon E K
       (if 0 < n ∧ (R.any fun y => E y x) = false then [.BagEntry x n] else []) ++
         without E (x :: R) acc := by
   have hrem : without E R (remove E acc x) = without E (x :: R) acc := by
-    rw [remove_filter hE hacc hx, without, without, List.filter_filter]
+    rw [remove_filter hacc hx, without, without, List.filter_filter]
     refine List.filter_congr fun z hz => ?_
     have hz' := canon_keys hacc z hz
     have hs : E (ekey z) x = E x (ekey z) := by
@@ -237,7 +232,7 @@ def StepEval (s : List Expr × Expr × Expr) (r : List Value × Value × Int) : 
   Rel2 (KeyEval A G O P fuel env K) s.1 r.1 ∧ KeyEval A G O P fuel env K s.2.1 r.2.1 ∧
     fevalA A G O P fuel env s.2.2 = .Ok (.IntV r.2.2)
 
-theorem eval_equals (hE : KeyEq O P K E) {a k : Expr} {y x : Value}
+theorem eval_equals (hA : KeyAll O P K E) {a k : Expr} {y x : Value}
     (ha : KeyEval A G O P fuel env K a y) (hk : KeyEval A G O P fuel env K k x) :
     fevalA A G O P fuel env ((readOps c).eq a k) = .Ok (.BoolV (E y x)) := by
   simp only [readOps, Inox.Input.mkEquals, ha.2.2, hk.2.2, Bool.or_false, Bool.false_eq_true,
@@ -246,9 +241,9 @@ theorem eval_equals (hE : KeyEq O P K E) {a k : Expr} {y x : Value}
   simp only
   rw [hk.1]
   simp only
-  rw [hE.eq _ _ _ ha.2.1 hk.2.1]
+  rw [hA _ _ _ ha.2.1 hk.2.1]
 
-theorem eval_or (hE : KeyEq O P K E) {k : Expr} {x : Value}
+theorem eval_or (hE : KeyEq O P K E) (hA : KeyAll O P K E) {k : Expr} {x : Value}
     (hk : KeyEval A G O P fuel env K k x) : ∀ {cs : List Expr} {ys : List Value},
     Rel2 (KeyEval A G O P fuel env K) cs ys →
     feval_orA A G O P fuel env (cs.map ((readOps c).eq · k)) = .Ok (.BoolV (ys.any (E · x)))
@@ -256,11 +251,11 @@ theorem eval_or (hE : KeyEq O P K E) {k : Expr} {x : Value}
   | _, _, .cons ha hs => by
     rw [List.map_cons, feval_orA.eq_def]
     simp only
-    rw [feval_boolA, eval_equals hE ha hk]
+    rw [feval_boolA, eval_equals hA ha hk]
     simp only [List.any_cons]
     cases E _ x
     · simp only [Bool.false_eq_true, dite_false, Bool.false_or]
-      exact eval_or hE hk hs
+      exact eval_or hE hA hk hs
     · rfl
 
 theorem isProp_eq {a k : Expr} (ha : Inox.Input.isProp a = false)
@@ -278,7 +273,7 @@ theorem not_prop_eqs {k : Expr} (hk : Inox.Input.isProp k = false) :
 
 /-- The step of the unions has the value of the bag where none of the keys that its condition
 compares its key with equals it, and that of the union otherwise. -/
-theorem eval_step (hE : KeyEq O P K E) {b k v : Expr} {x : Value} {vb va : Value}
+theorem eval_step (hE : KeyEq O P K E) (hA : KeyAll O P K E) {b k v : Expr} {x : Value} {vb va : Value}
     (hk : KeyEval A G O P fuel env K k x) {cs : List Expr} {ys : List Value}
     (hs : Rel2 (KeyEval A G O P fuel env K) cs ys)
     (hb : fevalA A G O P fuel env b = .Ok vb)
@@ -304,7 +299,7 @@ theorem eval_step (hE : KeyEq O P K E) {b k v : Expr} {x : Value} {vb va : Value
   rcases hs with _ | ⟨h2, hs⟩
   · simp only [List.map_cons, List.map_nil]
     refine hite _ (isProp_eq h1.2.2 hk.2.2) ?_
-    rw [eval_equals hE h1 hk]
+    rw [eval_equals hA h1 hk]
     simp
   · have hn := not_prop_eqs (c := c) hk.2.2 (.cons h1 (.cons h2 hs))
     have hor : ∀ L : List Expr, (L.any fun e => Inox.Input.isProp e) = false →
@@ -317,10 +312,10 @@ theorem eval_step (hE : KeyEq O P K E) {b k v : Expr} {x : Value} {vb va : Value
     rw [hor _ hn]
     refine hite _ rfl ?_
     rw [fevalA]
-    exact eval_or (c := c) hE hk (.cons h1 (.cons h2 hs))
+    exact eval_or (c := c) hE hA hk (.cons h1 (.cons h2 hs))
 
 /-- A singleton bag evaluates to the entries that its pair sets in the empty bag. -/
-theorem eval_single (hE : KeyEq O P K E) {k v : Expr} {x : Value} {n : Int}
+theorem eval_single (hE : KeyEq O P K E) (hA : KeyAll O P K E) {k v : Expr} {x : Value} {n : Int}
     (hk : KeyEval A G O P fuel env K k x) (hv : fevalA A G O P fuel env v = .Ok (.IntV n))
     (T : Ty) : fevalA A G O P fuel env (.FiniteBag [.ExprPair k v] T) =
       .Ok (.BagV (O.resolve (env_types env) T) (Bags.set E [] x n)) := by
@@ -330,12 +325,12 @@ theorem eval_single (hE : KeyEq O P K E) {k v : Expr} {x : Value} {n : Int}
   simp only
   rw [feval_intA, hv]
   simp only
-  rw [bag_set_eq hE (xs := []) (K := K) trivial hk.2.1]
+  rw [bag_set_eq hE hA (xs := []) (K := K) trivial hk.2.1]
   simp only
   rw [feval_bag_entriesA.eq_def]
 
 /-- A union with a singleton bag evaluates to the sum of their entries. -/
-theorem eval_union (hO : O.Sound) (hE : KeyEq O P K E) {b k v : Expr} {x : Value} {n : Int}
+theorem eval_union (hO : O.Sound) (hE : KeyEq O P K E) (hA : KeyAll O P K E) {b k v : Expr} {x : Value} {n : Int}
     {T : Ty} {acc : List BagEntry} (hacc : Canon E K acc)
     (hb : fevalA A G O P fuel env b = .Ok (.BagV T acc))
     (hk : KeyEval A G O P fuel env K k x) (hv : fevalA A G O P fuel env v = .Ok (.IntV n)) :
@@ -344,9 +339,9 @@ theorem eval_union (hO : O.Sound) (hE : KeyEq O P K E) {b k v : Expr} {x : Value
   show fevalA A G O P fuel env (.BagUnion b (.FiniteBag [.ExprPair k v] (bagElemTy c))) = _
   rw [fevalA, feval_bagA, hb]
   simp only
-  rw [feval_bagA, eval_single hE hk hv]
+  rw [feval_bagA, eval_single hE hA hk hv]
   simp only [bag_entries]
-  rw [bag_add_all_eq hO hE hacc (canon_set hE (xs := []) (K := K) trivial hk.2.1 n)]
+  rw [bag_add_all_eq hO hE hA hacc (canon_set hE (xs := []) (K := K) trivial hk.2.1 n)]
   rfl
 
 theorem keys_of : ∀ {steps : List (List Expr × Expr × Expr)} {vals : List (List Value × Value × Int)},
@@ -359,7 +354,7 @@ theorem keys_of : ∀ {steps : List (List Expr × Expr × Expr)} {vals : List (L
 
 /-- The unions of the steps, from a bag of the entries of `acc` but those of the keys of the steps,
 evaluate to the entries that the pairs of the steps set in `acc`. -/
-theorem eval_chain (hO : O.Sound) (hE : KeyEq O P K E) (T : Ty) :
+theorem eval_chain (hO : O.Sound) (hE : KeyEq O P K E) (hA : KeyAll O P K E) (T : Ty) :
     ∀ {steps : List (List Expr × Expr × Expr)} {vals : List (List Value × Value × Int)},
       Rel2 (StepEval A G O P fuel env K) steps vals → ChainOk E vals →
       ∀ {b : Expr} {acc : List BagEntry}, Canon E K acc →
@@ -371,10 +366,10 @@ theorem eval_chain (hO : O.Sound) (hE : KeyEq O P K E) (T : Ty) :
       hb => by
     simp only at hcs hk hv hc
     simp only [chainFrom, setAll]
-    refine eval_chain hO hE T hs hok (canon_set hE hacc hk.2.1 n) ?_
+    refine eval_chain hO hE hA T hs hok (canon_set hE hacc hk.2.1 n) ?_
     simp only [List.map_cons] at hb
     have hcan : Canon E K (without E (x :: vals.map (·.2.1)) acc) := canon_filter hacc _
-    rw [eval_step hE hk hcs hb (eval_union hO hE hcan hb hk hv), hc,
+    rw [eval_step hE hA hk hcs hb (eval_union hO hE hA hcan hb hk hv), hc,
       without_set hE hacc hk.2.1 _ n]
     by_cases hl : ((vals.map (·.2.1)).any fun y => E y x) = true
     · simp [hl]
@@ -387,7 +382,7 @@ theorem eval_chain (hO : O.Sound) (hE : KeyEq O P K E) (T : Ty) :
       · simp only [hn, ite_false, addAll, List.nil_append]
 
 /-- The entries of a bag of the pairs of the steps. -/
-theorem eval_entries (hE : KeyEq O P K E) :
+theorem eval_entries (hE : KeyEq O P K E) (hA : KeyAll O P K E) :
     ∀ {steps : List (List Expr × Expr × Expr)} {vals : List (List Value × Value × Int)},
       Rel2 (StepEval A G O P fuel env K) steps vals → ∀ {acc : List BagEntry}, Canon E K acc →
       feval_bag_entriesA A G O P fuel env acc (steps.map fun s => .ExprPair s.2.1 s.2.2) =
@@ -400,16 +395,16 @@ theorem eval_entries (hE : KeyEq O P K E) :
     simp only
     rw [feval_intA, hv]
     simp only
-    rw [bag_set_eq hE hacc hk.2.1]
+    rw [bag_set_eq hE hA hacc hk.2.1]
     simp only
-    exact eval_entries hE hs (canon_set hE hacc hk.2.1 n)
+    exact eval_entries hE hA hs (canon_set hE hacc hk.2.1 n)
 
 /-- **The unions of the steps have the value of the bag of their pairs**: where the keys of the
 steps, and those that their conditions compare them with, evaluate to elements on which the
-equality of the program is an equivalence `E`, and aren't propositions as the reader tells them,
+equality of the program is an equivalence `E` with any fuel (`KeyAll`), and aren't propositions as the reader tells them,
 where their values evaluate to integers, and where the condition of each step finds a key equal to
 its own exactly when one of the later keys is (`ChainOk`). -/
-theorem chain_value (hO : O.Sound) (hE : KeyEq O P K E) (T : Ty)
+theorem chain_value (hO : O.Sound) (hE : KeyEq O P K E) (hA : KeyAll O P K E) (T : Ty)
     {steps : List (List Expr × Expr × Expr)} {vals : List (List Value × Value × Int)}
     (hs : Rel2 (StepEval A G O P fuel env K) steps vals) (hok : ChainOk E vals) :
     fevalA A G O P fuel env (chainFrom (readOps c) (.FiniteBag [] T) steps) =
@@ -417,9 +412,9 @@ theorem chain_value (hO : O.Sound) (hE : KeyEq O P K E) (T : Ty)
   have hb : fevalA A G O P fuel env (.FiniteBag [] T) =
       .Ok (.BagV (O.resolve (env_types env) T) (without E (vals.map (·.2.1)) [])) := by
     rw [fevalA, feval_bag_entriesA.eq_def]; rfl
-  rw [eval_chain hO hE _ hs hok (show Canon E K [] from trivial) hb]
+  rw [eval_chain hO hE hA _ hs hok (show Canon E K [] from trivial) hb]
   symm
-  rw [fevalA, eval_entries hE hs (show Canon E K [] from trivial)]
+  rw [fevalA, eval_entries hE hA hs (show Canon E K [] from trivial)]
 
 theorem chainSteps_map {α β : Type} (g : α → α → β) : ∀ (xs : List (List Bool × α × α)),
     (chainSteps xs).map (fun s => g s.2.1 s.2.2) = xs.map fun x => g x.2.1 x.2.2
@@ -428,12 +423,12 @@ theorem chainSteps_map {α β : Type} (g : α → α → β) : ∀ (xs : List (L
 
 /-- The unions of `unionsFrom` have the value of the bag of their pairs (`chain_value`), the keys
 that each condition compares with being the later keys of its mask (`chainSteps`). -/
-theorem unions_value (hO : O.Sound) (hE : KeyEq O P K E) (T : Ty)
+theorem unions_value (hO : O.Sound) (hE : KeyEq O P K E) (hA : KeyAll O P K E) (T : Ty)
     {xs : List (List Bool × Expr × Expr)} {vals : List (List Value × Value × Int)}
     (hs : Rel2 (StepEval A G O P fuel env K) (chainSteps xs) vals) (hok : ChainOk E vals) :
     fevalA A G O P fuel env (unionsFrom (readOps c) (.FiniteBag [] T) xs) =
       fevalA A G O P fuel env (.FiniteBag (xs.map fun x => .ExprPair x.2.1 x.2.2) T) := by
-  rw [unionsFrom_eq_chainFrom, ← chainSteps_map ExprPair.ExprPair, chain_value hO hE T hs hok]
+  rw [unionsFrom_eq_chainFrom, ← chainSteps_map ExprPair.ExprPair, chain_value hO hE hA T hs hok]
 
 end Eval
 

@@ -17,6 +17,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # Typing symbols guard the parameters of every type of elements
 
@@ -64,6 +65,7 @@ theorem guardUp_ek {G : Graph} {O : Oracle} (hO : O.Sound) {Ps P : Program} (hTW
     (hK : ∀ c tps d tps' c', S.cmap c tps = some c' → S.cmap d tps' = some c' → c = d)
     (hDt : DataHas cd Cd S.cmap C CT (pCs Ps) (pSs Ps) τ τs M ds)
     (hns : fieldDataN ns D = true) {g : Id} {T : Ty} {k : LK} (hk : ekOf τ ds T = some k)
+    (hDc : ∀ vars v, O.has_type Ps (.Env [] vars) v T = true → HasColls Cd.coll v)
     (hok : ekTyOk D τ τs M T = true)
     (hm : rightTy (ontoTy τs dk (fun _ => false) ky) ky dr T = true)
     (hn : fieldTyN ns (lowTy τs M T) = true)
@@ -89,7 +91,7 @@ theorem guardUp_ek {G : Graph} {O : Oracle} (hO : O.Sound) {Ps P : Program} (hTW
     (fun c s tps ks hks hs => keysFos_of_el (hE.2 _ _ _ _ hks hs)) (ekOf_kA hnm hk) hm
     (Nat.lt_succ_self _) hwt hw hvk hc
   suffices h : O.has_type Ps E0 v T = true from
-    ⟨v, hTW.not_false (q := .has_type Ps E0 v T) h, ek_has hDt hk hof, hvw, fun _ => h⟩
+    ⟨v, hTW.not_false (q := .has_type Ps E0 v T) h, ek_has hDt hk hof (hDc _ _ ht), hvw, fun _ => h⟩
   obtain ⟨tys0, vars⟩ := E0
   simp only [env_types] at hE0
   subst hE0

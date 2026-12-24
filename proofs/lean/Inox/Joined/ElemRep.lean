@@ -3,6 +3,7 @@ module
 
 public import Inox.Joined.Applications
 public import Inox.Lowered.Flat
+public import Inox.Joined.HasTypeColls
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -132,13 +133,14 @@ variable {cd : Ty → Value → Int} {O : Oracle} (hO : O.Sound) {D : List Data}
     ElRel O P (programWithR D Rf eqs extra fe) fun a b => VH K.kinds Cd K C e a b CT)
   (hNC : ∀ {e : LK}, elK E e = true → Inox.Lowered.NoClo fun a b => VH K.kinds Cd K C e a b CT)
   (hdE : ∀ s Us e, ekOf τ ds (.ADTType s Us) = some e → elK E e = true)
-include hO hTW hTQ hM hRC hR hD hE hK hDt hH hQ hNC hdE
+  (hCl : Cd0.DistColl O P)
+include hO hTW hTQ hM hRC hR hD hE hK hDt hH hQ hNC hdE hCl
 
 /-- An element of the input and the lowering of the value with its representatives are related. -/
 theorem ek_vhR {A : Ty} {e : LK} (he : ekOf τ ds A = some e) {u v : Value} (hr : RepV C.rep u v)
     (hu : OfTy cs ss A u) (hv : OfTy cs ss A v) (ht : O.has_type P (.Env [] []) u A = true) :
     VH K.kinds Cd K C e u (lowC cs ss cd K τ τs M A v) CT :=
-  ⟨hH _ _ _ ht (ekOf_elK hdE he) (ek_has hD he hu),
+  ⟨hH _ _ _ ht (ekOf_elK hdE he) (ek_has hD he hu ((hasColls_of_has_type hO hTW.toAnswered ht).mono hCl)),
     vk_flat.mpr ⟨v, hr, ek_vk Codes.flat_plain hD hE hK he (rep_self hv)⟩⟩
 
 mutual
@@ -255,7 +257,7 @@ theorem ek_has_typeR : ∀ {A : Ty} {e : LK}, ekTyOk D τ τs M A = true → ekO
       simp only [decide_eq_true_eq] at h2 ⊢
       obtain ⟨f, hf⟩ := h2
       exact ⟨f, distinct_related hO (hQ (ekOf_elK hdE he')) (hNC (ekOf_elK hdE he'))
-        (repVs_map hr fun u h v h' r => ek_vhR hO hTW hTQ hM hRC hR hD hE hK hDt hH hQ hNC hdE he' r
+        (repVs_map hr fun u h v h' r => ek_vhR hO hTW hTQ hM hRC hR hD hE hK hDt hH hQ hNC hdE hCl he' r
           (hu u h) (hx v h') (htm u h)) hf⟩
   | .MapType A B, _, hok, he, hf, _, _, hr, hu, hx, ht => by
     simp only [ekTyOk, Bool.and_eq_true] at hok
@@ -290,7 +292,7 @@ theorem ek_has_typeR : ∀ {A : Ty} {e : LK}, ekTyOk D τ τs M A = true → ekO
     · simp only [decide_eq_true_eq] at htk ⊢
       obtain ⟨f, hf⟩ := htk
       exact ⟨f, distinct_related hO (hQ (ekOf_elK hdE hka)) (hNC (ekOf_elK hdE hka))
-        (repVE_keys hr fun a b a' b' h h' r => ek_vhR hO hTW hTQ hM hRC hR hD hE hK hDt hH hQ hNC hdE hka r
+        (repVE_keys hr fun a b a' b' h h' r => ek_vhR hO hTW hTQ hM hRC hR hD hE hK hDt hH hQ hNC hdE hCl hka r
           (u1 a b h) (h1 a' b' h') (htm a b h).1) hf⟩
   | .BagType _, _, _, he, _, _, _, _, _, _, _
   | .FunctionType _ _, _, _, he, _, _, _, _, _, _, _ | .PropType, _, _, he, _, _, _, _, _, _, _
@@ -330,7 +332,7 @@ theorem sm_has_typeR {fk : Ty → Option LK} {T' T : Ty} (hT : smTyOk D τ τs d
       true := by
   obtain ⟨k, hk, rfl, hok⟩ := smTyOk_spec hT
   simp only [lowerQ, hk, Option.isSome_some, ite_true]
-  exact ek_has_typeR hO hTW hTQ hM hRC hR hD hE hK hDt hH hQ hNC hdE hok (smKind_ek hk) hf hr hu hv ht
+  exact ek_has_typeR hO hTW hTQ hM hRC hR hD hE hK hDt hH hQ hNC hdE hCl hok (smKind_ek hk) hf hr hu hv ht
 
 end
 

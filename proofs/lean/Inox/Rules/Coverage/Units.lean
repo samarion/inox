@@ -801,11 +801,10 @@ theorem LitSet.Of.known_eq {m : LitSet} {S : List Lit} (h : m.Of S) :
     rw [Bool.eq_iff_iff, h, List.contains_iff_mem]
   funext x w
   fun_induction Coverage.known S x w
-  rename_i ih
-  unfold LitSet.known
-  rw [hm]
-  congr 1
-  split <;> simp_all
+  next ih =>
+    unfold LitSet.known
+    simp only [hm]
+    split <;> simp_all
 
 /-- `m` with the literals of `ls`, and those that it did not have, before those of `N`. -/
 def LitSet.addNew : List Lit → LitSet → List Lit → LitSet × List Lit

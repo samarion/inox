@@ -24,6 +24,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # The predicates of the input in typing clauses
 
@@ -272,7 +273,7 @@ theorem atQuery_holds {D : List Data} {K : CMap} {C : Codes} {CT : DCodes} {M : 
   · exact ⟨w, he, hT, hVK⟩
 
 /-- The bridge from the typed terms of a context to values of fresh variables of the query. -/
-theorem ctxVals_of (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
+theorem ctxVals_of (hO : O.Sound) (hTW : O.Answered)
     (hA : AtomsOk O Ps c.low.cmap C c.low.kinds Cd CT c.atomH c.atomR)
     {tenv : List TypeBinding} : ∀ {ctx : List CVar} {qs : List Id} {bs : List Binding},
       qs.Nodup → qs.length = ctx.length → CtxOk c.data O Ps c.low.cmap C CT M tenv ctx bs →
@@ -504,7 +505,7 @@ theorem lowerTruth_of [G.Reads] [G.Unfolds] {S : LSig} [S.Applies Gs] [S.Selects
 
 /-- What `predTr` gives of a predicate that evaluates to true is true, in the models where the calls
 of the functions and of the predicates agree with their evaluation. -/
-theorem predTr_eval [G.Reads] (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hty : LogosTyping)
+theorem predTr_eval [G.Reads] (hO : O.Sound) (hTW : O.Answered) (hty : LogosTyping)
     (hS : SigOk c.data c.sigs) (hFo : FoData c.data) (hPD : ProgData c.data P)
     (hpl : c.plain = true → ProgPlain c.data P) (hpn : PlainOn c.plainNs c.data P)
     (hct : ∀ m, CallTy G O P c.data c.sigs m)

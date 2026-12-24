@@ -83,7 +83,7 @@ theorem dfltCtxOk_params {Γ : List (Id × Ty)} {L : List Id} (h : DfltCtxOk Γ 
 /-- The expressions of `dfltE` are of no other types, in any context whose types of the variables of
 `dfltN` are the type parameters. -/
 theorem dfltE_ty {cs : List Constructor} {ss : List ADTSort} {S : List (Id × Id)} {L : List Id}
-    {GT : List (Id × List Ty × List Ty × Ty)} {σ : List (Id × Ty)}
+    {GT : List (Callee × List Ty × List Ty × Ty)} {σ : List (Id × Ty)}
     (hσ : ∀ T : Ty, erase (esubst (fun y => σ.lookup y) T) = erase T) :
     ∀ (n : Nat) {seen : List Ty} {T A : Ty} {e : Expr} {Γ : List (Id × Ty)}, DfltCtxOk Γ L →
       dfltE cs ss S L n seen T = some e → tcE cs ss GT σ Γ e = some A → A = erase T := by
@@ -861,7 +861,7 @@ in the components of tuples, in the fields of data, in sets and as the values of
 lowered to their codes at any type. The integers of the second one stand for its function values at
 the types of their places; one of them may do so as the code of no function value of its type, for
 the default one. The kinds that the values are lowered at don't matter. -/
-theorem coded_csame (hC : ClassCodes O P cd) {K : CMap}
+theorem coded_csame [KeepsAdmitted O P] (hO : O.Sound) (hC : ClassCodes O P cd) {K : CMap}
     (hK : ∀ c tps d tps' c', K c tps = some c' → K d tps' = some c' → c = d) {CT CT' : DCodes} {dt : Ty → Prop}
     {T : Ty} {k : LK}
     {u v a b : Value} (hE : erase T = T) (tu : CVal O P T u) (tv : CVal O P T v)
@@ -917,15 +917,19 @@ theorem coded_csame (hC : ClassCodes O P cd) {K : CMap}
         h1 (codedL_rel (erase_all_erase_all _) ty h fun h => hn (.adt hF h)) hc)
     | @set T _ _ ys bs R hT hR h2 =>
       simp only [erase, Ty.SetType.injEq] at hE
+      have dx := tu.1
+      have dy := tv.1
       obtain ⟨t, xs, rfl, tx, ox, hfo⟩ := val_set tu
       obtain ⟨t', _, e, ty, oy, -⟩ := val_set tv; cases e
+      replace dx := set_dist dx
+      replace dy := set_dist dy
       obtain ⟨e, _, as, rfl, h1⟩ := low_set hu
       obtain ⟨c1, c2⟩ := canonD_set_eq.mp hc
       simp only [Value.SetV.sizeOf_spec] at hs
       have H := fun x hx y hy a b (r1 : Own.VK K (codesT O P cd) e x a CT) hb (r2 : R y b) h =>
         ih (by have := List.sizeOf_lt_of_mem hx; omega) (tx x hx) r1
           ⟨⟨hE, ty y hy⟩, hR _ _ r2, fun h => hn (.set hy hb h)⟩ h
-      refine csame_set hT hfo (fun x hx => ?_) (fun y hy => ?_) ox oy
+      refine csame_set hO hT hfo (fun x hx => ?_) (fun y hy => ?_) ox oy dx dy
       · obtain ⟨a, ha, r1⟩ := h1.1 x hx
         obtain ⟨b, hb, he⟩ := c1 a ha
         obtain ⟨y, hy, r2⟩ := h2.2 b hb
@@ -957,11 +961,10 @@ theorem coded_csame (hC : ClassCodes O P cd) {K : CMap}
         fun h ⟨k, w⟩ hm => (h k w hm).1.1
       have ho := fun {T t : Ty} {l : List Value} (h : storedOk T t l = true) =>
         show prims_distinct l = true by simp only [storedOk, Bool.and_eq_true] at h; exact h.2
-      refine csame_map hKT hB hfo
+      refine csame_map hO hKT hB hfo
         (cls_of_prims (fun e he => keyTy_prim hA (kf tx e he)) (ho ox.1))
         (cls_of_prims (fun e he => keyTy_prim hA (kf ty e he)) (ho oy.1))
-        (fun e he => tcv_valTy (kf tx e he)) (fun e he => tcv_valTy (kf ty e he))
-        (fun κ => ?_) hdd ⟨⟨ox.1, oy.1⟩, ox.2, oy.2⟩
+        (kf tx) (kf ty) (fun κ => ?_) hdd ⟨⟨ox.1, oy.1⟩, ox.2, oy.2⟩
       by_cases h : ∃ e, (e ∈ xs ∨ e ∈ ys) ∧ eqKey (entryKey e) = κ
       · obtain ⟨e, -, rfl⟩ := h
         rw [lookupK_eq_mget, lookupK_eq_mget]

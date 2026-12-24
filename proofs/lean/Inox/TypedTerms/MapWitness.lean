@@ -16,6 +16,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # The keys where a map is not of its type
 
@@ -144,7 +145,7 @@ theorem mapIs_entries {tenv : List TypeBinding} {bs : List Binding} {a b : LK} {
       simp only [M1]
       rw [eval_uconst_setConst _ _ (by simp), eval_setConst_self]
     have hm := mapIs_entries hrp hkey hU hT hdB hd l (fun e he => h e (List.mem_cons_of_mem _ he)) M1 _ e1
-    have hs := mapIs_store (k := .UConst c .Int) (v := .UConst c .Real) hrp hkey hU hm
+    have hs := mapIs_store hrp (k := .UConst c .Int) (v := .UConst c .Real) hkey hU hm
       (e2.symm ▸ hx) (e3.symm ▸ hy)
     have e4 : __smtx_model_eval M1 (.store (.UConst c .Bool) (.UConst c .Int)
         (.UConst c .Real)) = __smtx_model_eval M z := by
@@ -155,8 +156,8 @@ theorem mapIs_entries {tenv : List TypeBinding} {bs : List Binding} {a b : LK} {
     rwa [e4] at hs
 
 /-- A map whose values at all keys are typed is of a type of maps, where its keys all are. -/
-theorem mapIs_selects (hD : DataOk D) {tenv : List TypeBinding} {bs : List Binding} {a b : LK}
-    {U W A B : Ty} {key : List TypeBinding → Ty → LK → Bool} (hrp : C.Plain) (hkey : KeyOk O P K C key)
+theorem mapIs_selects (hrp : C.Plain) (hD : DataOk D) {tenv : List TypeBinding} {bs : List Binding} {a b : LK}
+    {U W A B : Ty} {key : List TypeBinding → Ty → LK → Bool} (hkey : KeyOk O P K C key)
     (hU : key tenv U a = true) {f : Nat → Value} (hf : keyVal D U A = some f) {xs : List MapEntry}
     {d : Value} (hw : HasV D (.MapV A B xs d) (.MapType A B))
     (hka : ∀ y, HasV D y A → ElemTyped D O P K C CT full (.Env tenv bs) a U A (trV D y))
@@ -293,8 +294,9 @@ theorem hasV_map_at {A B : Ty} {v : Value} (h : HasV D v (.MapType A B)) :
 
 /-- A model takes a key of the map of `w` whose value isn't of the type of the values, where there is
 one, and what its other constants say (`Good`) stays. -/
-theorem choose_key (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hD : DataOk D)
-    {key : List TypeBinding → Ty → LK → Bool} (hrp : C.Plain) (hkey : KeyOk O Ps K C key) {w : KeyWit}
+theorem choose_key (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hrp : C.Plain)
+    (hD : DataOk D)
+    {key : List TypeBinding → Ty → LK → Bool} (hkey : KeyOk O Ps K C key) {w : KeyWit}
     (hok : w.ok D key = true) {Good : SmtModel → Prop}
     (hkeep : ∀ p ∈ w.consts D, Keeps Good p.1 p.2) (hw : model_wf M) (hg : Good M) :
     ∃ M', Good M' ∧ model_wf M' ∧ KeyOkM D O Ps K C CT M' w := by
@@ -347,13 +349,14 @@ theorem choose_key (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hD : Dat
     exact hno
   · refine ⟨M, hg, hw, fun ⟨v, hv, he⟩ => .inl ?_⟩
     obtain ⟨xs, d, h1, h2⟩ := hasV_map_at hv
-    refine mapIs_selects hD hrp hkey hU hf h2 hka (fun y hy => ?_) (he.trans h1)
+    refine mapIs_selects hrp hD hkey hU hf h2 hka (fun y hy => ?_) (he.trans h1)
     by_contra hno
     exact hbad ⟨xs, d, he.trans h1, h2, y, hy, hno⟩
 
 /-- A model takes such a key for each of `ws`, and what `Good` says stays. -/
-theorem choose_keys (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hD : DataOk D)
-    {key : List TypeBinding → Ty → LK → Bool} (hrp : C.Plain) (hkey : KeyOk O Ps K C key) {Good : SmtModel → Prop} :
+theorem choose_keys (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hrp : C.Plain)
+    (hD : DataOk D)
+    {key : List TypeBinding → Ty → LK → Bool} (hkey : KeyOk O Ps K C key) {Good : SmtModel → Prop} :
     ∀ {ws : List KeyWit}, (∀ w ∈ ws, w.ok D key = true) →
       ws.Pairwise (fun w w' => (w.consts D).all (fun p => w'.free p.1 p.2) = true) →
       (∀ w ∈ ws, ∀ p ∈ w.consts D, Keeps Good p.1 p.2) → ∀ {M : SmtModel}, model_wf M → Good M →
@@ -361,19 +364,19 @@ theorem choose_keys (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hD : Da
   | [], _, _, _, M, hw, hg => ⟨M, hg, hw, fun _ h => absurd h List.not_mem_nil⟩
   | w :: ws, hok, hp, hk, M, hw, hg => by
     obtain ⟨hp1, hp2⟩ := List.pairwise_cons.mp hp
-    obtain ⟨M1, h1, h2, h3⟩ := choose_keys hO hTW hD hrp hkey (Good := Good)
+    obtain ⟨M1, h1, h2, h3⟩ := choose_keys hO hTW hrp hD hkey (Good := Good)
       (fun w h => hok w (List.mem_cons_of_mem _ h)) hp2
       (fun w h => hk w (List.mem_cons_of_mem _ h)) hw hg
-    obtain ⟨M2, ⟨h4, h5⟩, h6, h7⟩ := choose_key hO hTW hD hrp hkey (hok w List.mem_cons_self)
+    obtain ⟨M2, ⟨h4, h5⟩, h6, h7⟩ := choose_key hO hTW hrp hD hkey (hok w List.mem_cons_self)
       (Good := fun M => Good M ∧ ∀ w ∈ ws, KeyOkM D O Ps K C CT M w)
       (fun p hpm M v ⟨h1, h2⟩ => ⟨hk w List.mem_cons_self p hpm M v h1, fun w' hw' =>
         KeyOkM.keeps (List.all_eq_true.mp (hp1 w' hw') p hpm) M v (h2 w' hw')⟩) h2 ⟨h1, h3⟩
     exact ⟨M2, h4, h6, fun w' hw' => (List.mem_cons.mp hw').elim (fun h => h ▸ h7) (h5 w')⟩
 
 /-- The typings that the constants of `w` give of its map hold in the models that take them. -/
-theorem keyRefs_hold (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {c : BuildSig}
-    (hD : DataOk c.data) (hvals : ValsOk c.data M c.vals)
-    {key : List TypeBinding → Ty → LK → Bool} (hrp : C.Plain) (hkey : KeyOk O Ps K C key)
+theorem keyRefs_hold (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) (hrp : C.Plain)
+    {c : BuildSig} (hD : DataOk c.data) (hvals : ValsOk c.data M c.vals)
+    {key : List TypeBinding → Ty → LK → Bool} (hkey : KeyOk O Ps K C key)
     (hb : RecOk c.data O Ps K C CT M (build c 12)) {w : KeyWit} (hok : w.ok c.data key = true)
     (h : KeyOkM c.data O Ps K C CT M w) : GHold c.data O Ps K C CT M (keyRefs c w) := by
   intro G r hr

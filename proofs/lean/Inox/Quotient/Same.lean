@@ -7,6 +7,7 @@ import all Inox.Semantics
 
 @[expose] public section
 
+
 /-!
 # The discipline doesn't hang on the closures that the oracle admits
 
@@ -281,7 +282,7 @@ theorem fcall_noGraph (n : Int) (f : Id) (tps : List Ty) (tys : List TypeBinding
   feq_call (fun _ env e => feval_eq_asmC O P _ env e) f tps tys vs
 
 /-- The invariant that is known of a value with an oracle is known with another. -/
-theorem valid_mono (h : SameData O O') {PW : Program} (hT : O.TypingWF PW) (hO : O.Sound)
+theorem valid_mono (h : SameData O O') (hT : O.Answered) (hO : O.Sound)
     (X : Id → List Ty → List Value → Prop)
     (hX : ∀ {c θ xs ys}, X c θ xs → equiv_values xs ys = true → X c θ ys)
     (hC : ∀ {c k s fs n ys f eq θ xs}, lookup_ctor (ctors P) c = .Ok (.Constructor k s fs) →

@@ -14,6 +14,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # The kinds and types of values with function values that the query tells apart by their classes
 

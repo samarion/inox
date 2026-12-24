@@ -851,12 +851,12 @@ theorem source_none {G : Graph} {O : Oracle} (hO : O.Sound) {Ps P : Program} {S 
     (hs : NoOwnEq S.clSorts S.kinds Ps) (hr : C.Plain)
     (hcl : ∀ {g : Id} {v : Value}, Cd g v → ∃ ps b env, v = .ClosureV ps b env)
     (hcd : ∀ v, Cd.data v) (ha : ∀ c tps, S.absf c tps = none) (hd : ∀ f s, S.reads f s = none)
-    (hsd : ∀ f s, S.selReads f s = none) (hsep : S.invSep = false) :
+    (hsd : ∀ f s, S.selReads f s = none) (hsep : S.invSep = false) (hcoll : Cd.CollOk O Ps) :
     Source noGraph G O Ps P S C Cd CT where
   inl _ _ _ _ := rfl
   inv _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ := rfl
   ans _ _ _ _ _ _ _ h := by cases h
-  keeps := keepsEq_plain (K := S.cmap) hO hC.ctorInj hC.eqKinds hC.clKinds hs hC.noEq hr hcl
+  keeps := keepsEq_plain (K := S.cmap) hO hC.ctorInj hC.eqKinds hC.clKinds hs hC.noEq hr hcl hcoll
   good _ _ _ _ _ := hcd _
   pre _ _ _ _ := hcd _
   call h := absurd h (by rw [hsep]; simp)
@@ -886,10 +886,11 @@ def BothAt (Gs G : Graph) (O : Oracle) (Ps P : Program) (S : LSig) (A : Asm) (C 
 /-- A set that is built of elements (`flat`) has the stored type of the finite
 set it starts from, and its elements are distinct where they are primitive. -/
 theorem flat_eval_ok {Am : Asm} {G : Graph} {O : Oracle} (hO : O.Sound) {Q : Program}
-    {fuel : Int} {env : Env} :
+    {Cd : Vals} (hc : Cd.CollOk O Q) {fuel : Int} {env : Env} :
     ∀ (t : Expr) {es : List Expr} {B : Ty} {v : Value},
       flat t = some es → flatTy t = some B → fevalA Am G O Q fuel env t = .Ok v →
-      ∃ A xs, v = .SetV A xs ∧ A = O.resolve (env_types env) B ∧ prims_distinct xs = true
+      ∃ A xs, v = .SetV A xs ∧ A = O.resolve (env_types env) B ∧ prims_distinct xs = true ∧
+        Cd.coll xs
   | .FiniteSet es0 B0, es, B, v, hf, hB, hv => by
     simp only [flat, Option.some.injEq] at hf
     simp only [flatTy, Option.some.injEq] at hB
@@ -900,7 +901,7 @@ theorem flat_eval_ok {Am : Asm} {G : Graph} {O : Oracle} (hO : O.Sound) {Q : Pro
       split at hv
       · next xs hxs =>
         cases hv
-        exact ⟨_, xs, rfl, rfl, set_insert_all_pd hO.toSoundRest rfl hxs⟩
+        exact ⟨_, xs, rfl, rfl, set_insert_all_pd hO.toSoundRest rfl hxs, hc.insert_all hO hxs hc.nil⟩
       all_goals cases hv
     all_goals cases hv
   | .SetAdd t a, es0, B, v, hf, hB, hv => by
@@ -921,10 +922,10 @@ theorem flat_eval_ok {Am : Asm} {G : Graph} {O : Oracle} (hO : O.Sound) {Q : Pro
             split at hsv
             · next A xs =>
               cases hsv
-              obtain ⟨A2, xs2, h2, hA, hn⟩ := flat_eval_ok hO t hes hB hw
+              obtain ⟨A2, xs2, h2, hA, hn, hcx⟩ := flat_eval_ok hO hc t hes hB hw
               cases h2
               simp only [set_elems] at hys
-              exact ⟨_, ys, rfl, hA, set_insert_pd hO.toSoundRest hn hys⟩
+              exact ⟨_, ys, rfl, hA, set_insert_pd hO.toSoundRest hn hys, hc.insert hO hys hcx⟩
             · cases hsv
           all_goals cases hsv
         all_goals cases hv
@@ -2846,9 +2847,9 @@ theorem lowers_bothN [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
     obtain ⟨A', zs, hzs, hev⟩ := flat_low hO hC.noEq (G := G) (env := env') t' hf'
       ((hR hok).eqOk (fuel := fuel) hpw.2)
     have hr := (hR hok).setOf hpw hxs hzs
-    obtain ⟨A2, xs2, h2, hA2, hn2⟩ := flat_eval_ok hO t hf hB hv
+    obtain ⟨A2, xs2, h2, hA2, hn2, hc2⟩ := flat_eval_ok hO hSrc.keeps.coll t hf hB hv
     cases h2
-    refine ⟨.mset (fun x hx => hvs x (hxs.1 x hx)) (hA2 ▸ storedAt_resolve hO hTy hBo) hn2,
+    refine ⟨.mset (fun x hx => hvs x (hxs.1 x hx)) (hA2 ▸ storedAt_resolve hO hTy hBo) hn2 hc2,
       .SetV A' zs, ?_, Ne1, Ue1,
       fun f hf => hev f (hw2 f (eval_tuple_inv (e1 f hf)))⟩
     simp only [VK]
@@ -2876,12 +2877,13 @@ theorem lowers_bothN [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
               obtain ⟨hsw, w', rs, Ne2, Ue2, e2⟩ := iht Bf env env' hΓ hTy fuel hfn _ hw
               cases w' <;> simp only [VK] at rs
               next A' xs' =>
-              obtain ⟨hxs, hA, hn⟩ := has_set_inv hsw
+              obtain ⟨hxs, hA, hn, hcx⟩ := has_set_inv hsw
               simp only [set_elems] at hys
               obtain ⟨ys', hys', hy⟩ :=
                 (hR hok).insert (fuel := fuel) hO (set_vh hsw rs) ⟨hka, ra⟩ hys
               simp only [set_with]
-              refine ⟨.mset (pm_has hy) hA (set_insert_pd hO.toSoundRest hn hys), .SetV A' ys', by
+              refine ⟨.mset (pm_has hy) hA (set_insert_pd hO.toSoundRest hn hys)
+                  (hSrc.keeps.coll.insert hO hys hcx), .SetV A' ys', by
                   simp only [VK]; exact pm_vk hy,
                 (max Bf (max Ne1 Ne2)),
                 fun hu => by have := Ue1 hu; have := Ue2 hu; omega, fun f hf => ?_⟩
@@ -2922,12 +2924,13 @@ theorem lowers_bothN [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
                   next A' xs' =>
                   cases wb' <;> simp only [VK] at rb
                   next B' ys' =>
-                  obtain ⟨hxa, hA, hn⟩ := has_set_inv hsa'
+                  obtain ⟨hxa, hA, hn, hcx⟩ := has_set_inv hsa'
                   simp only [set_elems] at hzs
                   obtain ⟨zs', hzs', hz⟩ :=
                     (hR hok).insert_all hO (set_vh hsa' ra) (set_vh hsb' rb) hzs
                   simp only [set_with]
-                  refine ⟨.mset (pm_has hz) hA (set_insert_all_pd hO.toSoundRest hn hzs), .SetV A' zs', by
+                  refine ⟨.mset (pm_has hz) hA (set_insert_all_pd hO.toSoundRest hn hzs)
+                      (hSrc.keeps.coll.insert_all hO hzs hcx), .SetV A' zs', by
                       simp only [VK]; exact pm_vk hz,
                     (max Bf (max Ne1 Ne2)),
                     fun hu => by have := Ue1 hu; have := Ue2 hu; omega, fun f hf => ?_⟩
@@ -2970,12 +2973,13 @@ theorem lowers_bothN [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
                   next A' xs' =>
                   cases wb' <;> simp only [VK] at rb
                   next B' ys' =>
-                  obtain ⟨hxa, hA, hn⟩ := has_set_inv hsa'
+                  obtain ⟨hxa, hA, hn, hcx⟩ := has_set_inv hsa'
                   simp only [set_elems] at hzs
                   obtain ⟨zs', hzs', hz⟩ :=
                     (hR (LSig.clOk_cl hok)).filter (fuel := fuel) hO (set_vh hsa' ra) (set_vh hsb' rb) hzs
                   simp only [set_with]
-                  refine ⟨.mset (pm_has hz) hA (set_filter_pd hn hzs), .SetV A' zs', by
+                  refine ⟨.mset (pm_has hz) hA (set_filter_pd hn hzs)
+                      (hSrc.keeps.coll.filter hO hzs hcx), .SetV A' zs', by
                       simp only [VK]; exact pm_vk hz,
                     (max Bf (max Ne1 Ne2)),
                     fun hu => by have := Ue1 hu; have := Ue2 hu; omega, fun f hf => ?_⟩
@@ -3018,12 +3022,13 @@ theorem lowers_bothN [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
                   next A' xs' =>
                   cases wb' <;> simp only [VK] at rb
                   next B' ys' =>
-                  obtain ⟨hxa, hA, hn⟩ := has_set_inv hsa'
+                  obtain ⟨hxa, hA, hn, hcx⟩ := has_set_inv hsa'
                   simp only [set_elems] at hzs
                   obtain ⟨zs', hzs', hz⟩ :=
                     (hR (LSig.clOk_cl hok)).filter (fuel := fuel) hO (set_vh hsa' ra) (set_vh hsb' rb) hzs
                   simp only [set_with]
-                  refine ⟨.mset (pm_has hz) hA (set_filter_pd hn hzs), .SetV A' zs', by
+                  refine ⟨.mset (pm_has hz) hA (set_filter_pd hn hzs)
+                      (hSrc.keeps.coll.filter hO hzs hcx), .SetV A' zs', by
                       simp only [VK]; exact pm_vk hz,
                     (max Bf (max Ne1 Ne2)),
                     fun hu => by have := Ue1 hu; have := Ue2 hu; omega, fun f hf => ?_⟩
@@ -3172,7 +3177,7 @@ theorem lowers_bothN [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
       obtain ⟨hkd, dv', rd, Ne1, Ue1, e1⟩ := ihd Bf env env' hΓ hTy fuel hfn dv hd
       obtain ⟨A', B', hc⟩ := hMerge.2.1 g hg dv' tps (env_types env')
       refine ⟨.mmap (fun a b h => by simp at h) (fun a b h => by simp at h) hkd
-          (storedAt_resolve hO hTy hK) (storedAt_resolve hO hTy hV) rfl,
+          (storedAt_resolve hO hTy hK) (storedAt_resolve hO hTy hV) rfl hSrc.keeps.coll.nil,
         .MapV A' B' [] dv', vk_nil_map rd, max (max Bf Ne1) 2,
         fun hu => by have := Ue1 hu; omega, fun f hf => ?_⟩
       simp only [fevalA, feval_listA, e1 f (by omega)]

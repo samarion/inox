@@ -46,7 +46,7 @@ theorem bind_all_ok {ids : List Id} {vs : List Value} {bs : List Binding}
 def GoodP (Good : Expr → Prop) : Program → Prop
   | .Program fs _ _ is _ _ =>
     (∀ fd ∈ fs, match fd with | .FunDef _ _ _ _ _ b => Good b) ∧
-    (∀ i ∈ is, match i with | .Interpretation _ _ _ b => Good b)
+    (∀ i ∈ is, match i with | .Interpretation _ _ _ _ _ b => Good b)
 
 theorem lookup_fun_norm {g : Id} : ∀ {fs : List FunDef} {fd : FunDef}, lookup_fun fs g = .Ok fd →
     lookup_fun (fs.map (normFD f)) g = .Ok (normFD f fd) ∧ fd ∈ fs
@@ -63,7 +63,7 @@ theorem lookup_interpretation_norm {g : Id} {tps : List Ty} : ∀ {is : List Int
     {i : Interpretation}, lookup_interpretation is g tps = .Ok i →
     lookup_interpretation (is.map (normI f)) g tps = .Ok (normI f i) ∧ i ∈ is
   | [], _, h => by simp only [lookup_interpretation] at h; cases h
-  | .Interpretation g' us _ _ :: is, i, h => by
+  | .Interpretation g' us _ _ _ _ :: is, i, h => by
     simp only [lookup_interpretation, List.map_cons, normI] at h ⊢
     by_cases e : g = g' ∧ tps = us
     · simp only [e, and_self, ↓reduceDIte] at h ⊢; cases h; exact ⟨rfl, List.mem_cons_self⟩
@@ -141,7 +141,7 @@ theorem scong_UninterpretedCall {g : Id} {tps : List Ty} {as as' : List Expr} (h
     obtain ⟨e2, hm⟩ := lookup_interpretation_norm (f := f) e1
     simp only [normP, e2]
     cases i with
-    | Interpretation _ _ params body =>
+    | Interpretation _ _ params _ _ body =>
       simp only [normI] at h ⊢
       rcases e3 : bind_all params ws with bs | _ | _ <;> simp only [e3] at h <;> try cases h
       have gb : Good body := hP.2 _ hm

@@ -6,6 +6,7 @@ import all Inox.Semantics
 
 @[expose] public section
 
+
 /-!
 # The typing of data doesn't hang on the function values that the oracle admits
 

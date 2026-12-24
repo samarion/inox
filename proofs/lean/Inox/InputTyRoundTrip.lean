@@ -6,7 +6,7 @@ public import Std.Data.String.ToNat
 import all Init.Data.String.Search
 import all Init.Data.String.Slice
 import all Inox.InputPrint
-import all Inox.Input
+import all Inox.Reading
 import all Logos.Sexp
 
 @[expose] public section
@@ -22,14 +22,14 @@ parameters and of the type arguments (`paramTyOk_of`, `tyArgOk_of`).
 `printDefine` and `printDatatype` model the commands that define the functions and the datatypes:
 `tip.Printer.declareFunction` and `smtlib3.Printer.declareDatatypes`, whose commands scala-smtlib
 and `Commands.DeclareDatatypesWithPars` (`smtlib3/Extensions.scala`) print, and which
-`SourcePrinter` keeps (`CVC5Certificates.declarations`). `funsOf`, `sortsOf` and `ctorsOf` read
-them back (`funsOf_print`, `sortsOf_print`, `ctorsOf_print`).
+`SourcePrinter` keeps (`CVC5Certificates.declarations`). `funsOf` and `sortsOf` read them
+back (`funsOf_print`, `sortsOf_print`).
 
 Mutually recursive functions, which Inox defines by one `define-funs-rec` (`printDefineFuns`),
 read back as their definitions one by one (`funsOf_printDefineFuns`), as `funsOf` reads the
 definition of each (`splitFuns`). Datatypes declared together, by one `declare-datatypes` of
 several sorts, read back as themselves (`sortsOf_prints`), as `sortsOf` reads each
-(`splitSorts`), and `ctorsOf` reads their constructors (`ctorsOf_print`).
+(`splitSorts`).
 -/
 
 namespace Inox.InputPrint
@@ -67,10 +67,19 @@ def isRefinement : Ty → Bool
   | .RefinementType .. => true
   | _ => false
 
-/-- The predicate of a refinement is one that `readPure` reads back, with the types that it mentions
-read `n` deep. `readPure` reads fewer expressions than `readExpr`, `100` deep. -/
+/-- The predicate of a refinement is one that `readPred` reads back, with the types that it mentions
+read `n` deep. -/
 def PredOk (N : Names) (c : Ctx) (B : List String) (n : Nat) (p : Expr) : Prop :=
-  ∀ s, printExpr N p = some s → readPure c (readSortTy c B n) 100 s = some p
+  ∀ s, printExpr N p = some s → readPred c (readSortTy c B n) s = some p
+
+/-- The sorts of the bags of the encoder and of their trees, whose arguments are read as the elements of
+bags (`readElemTy`). -/
+def bagSort (s : Id) : Bool := ["Bag", "BagTree"].contains (s.takeWhile (· != '$')).toString
+
+/-- The sort of the elements of bags that `t` is printed as reads back as `t`. A dependent tuple reads
+there as one of refined types where no component depends on another (`ownRefinements`). -/
+def ElemOk (N : Names) (c : Ctx) (B : List String) (n : Nat) (t : Ty) : Prop :=
+  ∀ s, printTy N t = some s → readElemTy c B n s = some t
 
 /-- A component of a tuple sort, or a parameter of a dependent function sort: the reader reads a
 refinement there with its base and predicate as deep as a sort that isn't refined, one level more
@@ -104,11 +113,12 @@ def TyOk (N : Names) (c : Ctx) (B : List String) : Nat → Ty → Prop
     | .FPType e s => 0 ≤ e ∧ 0 ≤ s
     -- a type parameter that the reader knows as one
     | .TypeParameter a => NameOk a ∧ c.table.kind a ≠ "sort" ∧
-      (a ∈ B ∨ a ∈ c.params ∨ (a = c.elem ∧ c.ints = false) ∨ (a ≠ c.elem ∧ c.table.kind a = "usort"))
+      (a ∈ B ∨ a ∈ c.params ∨ c.table.kind a = "usort")
     -- the components before the last aren't refinements, which would read as a `SigmaType`
     | .TupleType ts => (∀ u ∈ ts, CompOk N c B n (TyOk N c B n) u) ∧
       ∀ u ∈ ts.dropLast, isRefinement u = false
-    | .SetType u | .BagType u => TyOk N c B n u
+    | .SetType u => TyOk N c B n u
+    | .BagType u => TyOk N c B n u ∧ ElemOk N c B n u
     | .MapType k v => TyOk N c B n k ∧ TyOk N c B n v
     -- the variable of a refined parameter isn't mentioned later, which would read as a `PiType`
     | .FunctionType ts u => (∀ u ∈ ts, TyOk N c B n u) ∧ TyOk N c B n u ∧
@@ -116,7 +126,8 @@ def TyOk (N : Names) (c : Ctx) (B : List String) : Nat → Ty → Prop
         printTy N u = some su → ((ss ++ [su]).drop (i + 1)).any (sexpMentions y) = false
     | .ADTType s ts => NameOk (N.sort s) ∧ c.table.kind (N.sort s) = "sort" ∧
       c.table.id (N.sort s) = s ∧ (∀ u ∈ ts, TyOk N c B n u) ∧
-      (ts = [] → N.sort s ∉ B ∧ N.sort s ∉ c.params ∧ N.sort s ≠ c.elem)
+      (ts = [] → N.sort s ∉ B ∧ N.sort s ∉ c.params) ∧
+      (bagSort s = true → ∀ u ∈ ts, ElemOk N c B n u)
     | .RefinementType _ b p => TyOk N c B n b ∧ PredOk N c B n p
     -- it prints as `Bool`
     | .PropType => False
@@ -129,34 +140,33 @@ def TyOk (N : Names) (c : Ctx) (B : List String) : Nat → Ty → Prop
 
 /-! ## Reading the sorts -/
 
-theorem ne_of_not_isSym {a : String} (h : NameOk a) (k : String) (hk : isSym k = false) : a ≠ k := by
+theorem isSym_ne {a : String} (h : NameOk a) (k : String) (hk : isSym k = false) : a ≠ k := by
   intro e
   subst e
   rw [NameOk, hk] at h
   cases h
 
 theorem fpSortTy_sym {a : String} (h : NameOk a) : fpSortTy (.atom a) = none := by
-  have h1 := ne_of_not_isSym h "Float16" (by decide)
-  have h2 := ne_of_not_isSym h "Float32" (by decide)
-  have h3 := ne_of_not_isSym h "Float64" (by decide)
-  have h4 := ne_of_not_isSym h "Float128" (by decide)
-  have h5 := ne_of_not_isSym h "RoundingMode" (by decide)
+  have h1 := isSym_ne h "Float16" (by decide)
+  have h2 := isSym_ne h "Float32" (by decide)
+  have h3 := isSym_ne h "Float64" (by decide)
+  have h4 := isSym_ne h "Float128" (by decide)
+  have h5 := isSym_ne h "RoundingMode" (by decide)
   unfold fpSortTy
   split <;> simp_all
 
 theorem readSortTy_sym (c : Ctx) (B : List String) (n : Nat) {a : String} (h : NameOk a) :
     readSortTy c B (n + 1) (.atom a) =
       (if B.contains a || c.params.contains a then some (.TypeParameter a)
-       else if a == c.elem then some (if c.ints then .IntegerType else .TypeParameter a)
        else if c.table.kind a == "sort" then some (.ADTType (c.table.id a) [])
        else if c.table.kind a == "usort" then some (.TypeParameter a)
        else none) := by
-  have hInt := ne_of_not_isSym h "Int" (by decide)
-  have hBool := ne_of_not_isSym h "Bool" (by decide)
-  have hReal := ne_of_not_isSym h "Real" (by decide)
-  have hString := ne_of_not_isSym h "String" (by decide)
-  have hChar := ne_of_not_isSym h "Char" (by decide)
-  have hUnit := ne_of_not_isSym h "UnitTuple" (by decide)
+  have hInt := isSym_ne h "Int" (by decide)
+  have hBool := isSym_ne h "Bool" (by decide)
+  have hReal := isSym_ne h "Real" (by decide)
+  have hString := isSym_ne h "String" (by decide)
+  have hChar := isSym_ne h "Char" (by decide)
+  have hUnit := isSym_ne h "UnitTuple" (by decide)
   have hfp := fpSortTy_sym h
   rw [readSortTy.eq_def]
   simp only []
@@ -168,20 +178,20 @@ theorem readSortTy_sym (c : Ctx) (B : List String) (n : Nat) {a : String} (h : N
 theorem readSortTy_refined (c : Ctx) (B : List String) (n : Nat) (base p : Sexp) (y : String) :
     readSortTy c B (n + 1) (.expr [.atom "!", base, .atom ":var", .atom y, .atom ":restrict", p]) =
       (do pure (.RefinementType y (← readSortTy c B n base)
-        (← readPure c (readSortTy c B n) 100 p))) := by
+        (← readPred c (readSortTy c B n) p))) := by
   simp only [readSortTy]
 
 theorem readSortTy_set (c : Ctx) (B : List String) (n : Nat) (a : Sexp) :
     readSortTy c B (n + 1) (.expr [.atom "Set", a]) =
-      (do pure (.SetType (← readSortTy c B n a))) := rfl
+      (do pure (.SetType (← readSortTy c B n a))) := by simp only [readSortTy]
 
 theorem readSortTy_bag (c : Ctx) (B : List String) (n : Nat) (a : Sexp) :
     readSortTy c B (n + 1) (.expr [.atom "Bag", a]) =
-      (do pure (.BagType (← readSortTy c B n a))) := rfl
+      (do pure (.BagType (← readElemTy c B n a))) := by simp only [readSortTy]
 
 theorem readSortTy_map (c : Ctx) (B : List String) (n : Nat) (k v : Sexp) :
     readSortTy c B (n + 1) (.expr [.atom "Array", k, v]) =
-      (do pure (.MapType (← readSortTy c B n k) (← readSortTy c B n v))) := rfl
+      (do pure (.MapType (← readSortTy c B n k) (← readSortTy c B n v))) := by simp only [readSortTy]
 
 /-- A component of a tuple sort, with its name. -/
 def readComp (c : Ctx) (B : List String) (n : Nat) : Sexp → Option (Option String × Ty)
@@ -189,7 +199,7 @@ def readComp (c : Ctx) (B : List String) (n : Nat) : Sexp → Option (Option Str
     pure (some y, ← readSortTy c B n base)
   | .expr [.atom "!", base, .atom ":var", .atom y, .atom ":restrict", p] => do
     pure (some y, .RefinementType y (← readSortTy c B n base)
-      (← readPure c (readSortTy c B n) 100 p))
+      (← readPred c (readSortTy c B n) p))
   | s => do pure (none, ← readSortTy c B n s)
 
 /-- What the components of a tuple sort make. -/
@@ -216,7 +226,7 @@ def readDom (c : Ctx) (B : List String) (n : Nat) : Sexp → Option Param
     pure (Param.Param y (← readSortTy c B n base))
   | .expr [.atom "!", base, .atom ":var", .atom y, .atom ":restrict", p] => do
     pure (Param.Param y (.RefinementType y (← readSortTy c B n base)
-      (← readPure c (readSortTy c B n) 100 p)))
+      (← readPred c (readSortTy c B n) p)))
   | _ => none
 
 /-- Whether the sort at `i` of the arrow sort `xs` names its parameter. -/
@@ -242,16 +252,19 @@ theorem readSortTy_arrow (c : Ctx) (B : List String) (n : Nat) (xs : List Sexp) 
 theorem readSortTy_app (c : Ctx) (B : List String) (n : Nat) {a : String} (h : NameOk a)
     (args : List Sexp) (hk : c.table.kind a = "sort") :
     readSortTy c B (n + 1) (.expr (.atom a :: args)) =
-      (do pure (.ADTType (c.table.id a) (← args.mapM (readSortTy c B n)))) := by
-  have h1 := ne_of_not_isSym h "_" (by decide)
-  have h2 := ne_of_not_isSym h "!" (by decide)
-  have h3 := ne_of_not_isSym h "Array" (by decide)
-  have h4 := ne_of_not_isSym h "Set" (by decide)
-  have h5 := ne_of_not_isSym h "Bag" (by decide)
+      (do pure (.ADTType (c.table.id a) (← args.mapM
+        (if bagSort (c.table.id a) then readElemTy c B n else readSortTy c B n)))) := by
+  have h1 := isSym_ne h "_" (by decide)
+  have h2 := isSym_ne h "!" (by decide)
+  have h3 := isSym_ne h "Array" (by decide)
+  have h4 := isSym_ne h "Set" (by decide)
+  have h5 := isSym_ne h "Bag" (by decide)
   rw [readSortTy.eq_def]
   simp only []
   split <;> simp_all
-  all_goals exact absurd h (by unfold NameOk; decide)
+  all_goals first
+    | exact absurd h (by unfold NameOk; decide)
+    | simp [bagSort]
 
 /-! ## The round trip of the types -/
 
@@ -259,9 +272,9 @@ theorem readSortTy_app (c : Ctx) (B : List String) (n : Nat) {a : String} (h : N
 def Reads (N : Names) (c : Ctx) (B : List String) (n : Nat) (t : Ty) : Prop :=
   ∀ s, printTy N t = some s → readSortTy c B n s = some t
 
-theorem read_tys (N : Names) (c : Ctx) (B : List String) (n : Nat) :
-    ∀ (ts : List Ty) (ss : List Sexp), (∀ t ∈ ts, Reads N c B n t) → printTys N ts = some ss →
-      ss.mapM (readSortTy c B n) = some ts
+theorem read_tysWith (N : Names) (read : Sexp → Option Ty) :
+    ∀ (ts : List Ty) (ss : List Sexp), (∀ t ∈ ts, ∀ s, printTy N t = some s → read s = some t) →
+      printTys N ts = some ss → ss.mapM read = some ts
   | [], ss, _, hp => by
     simp [printTys] at hp
     subst hp
@@ -271,7 +284,12 @@ theorem read_tys (N : Names) (c : Ctx) (B : List String) (n : Nat) :
       simp [printTys, hs, hss] at hp
     subst hp
     simp [List.mapM_cons, h t (by simp) s hs,
-      read_tys N c B n ts ss' (fun u hu => h u (by simp [hu])) hss]
+      read_tysWith N read ts ss' (fun u hu => h u (by simp [hu])) hss]
+
+theorem read_tys (N : Names) (c : Ctx) (B : List String) (n : Nat) (ts : List Ty) (ss : List Sexp)
+    (h : ∀ t ∈ ts, Reads N c B n t) (hp : printTys N ts = some ss) :
+    ss.mapM (readSortTy c B n) = some ts :=
+  read_tysWith N _ ts ss h hp
 
 /-- A sort that isn't a named one. -/
 def Plain (s : Sexp) : Prop :=
@@ -288,7 +306,7 @@ theorem plain_print (N : Names) (c : Ctx) (B : List String) (n : Nat) (t : Ty) (
     | PropType => exact hok.elim
     | ADTType a ts =>
       simp only [TyOk] at hok
-      have h := ne_of_not_isSym hok.1 "!" (by decide)
+      have h := isSym_ne hok.1 "!" (by decide)
       rcases hss : printTys N ts with _ | ss <;> simp [printTy, hss] at hp
       subst hp
       cases ss <;> simp [Plain, appOrAtom, h]
@@ -468,6 +486,47 @@ theorem mapM_named (f : Option String × Ty → Option Param)
     have ih := mapM_named f hf qs
     simp [List.mapM_cons, hf, ih]
 
+/-- The sort of the elements of bags reads back wherever the sort does, for a type that isn't a tuple, a
+dependent tuple or a refinement (`elemOk_tuple`, `elemOk_refinement`). -/
+theorem elemOk_of {N : Names} {c : Ctx} {B : List String} {n : Nat} {t : Ty}
+    (hs : ∀ xs, printTy N t ≠ some (.expr (.atom "Tuple" :: xs)))
+    (hr : isRefinement t = false) (hok : TyOk N c B n t) (h : Reads N c B n t) :
+    ElemOk N c B (n + 1) t := by
+  intro s hp
+  have hpl := (plain_print N c B n t s hok hr hp).2
+  rw [← h s hp]
+  unfold readElemTy
+  split
+  · exact absurd hp (hs _)
+  · exact absurd rfl (hpl _ _ _)
+  · rfl
+
+/-- `elemOk_of` for a tuple, by its components. -/
+theorem elemOk_tuple {N : Names} {c : Ctx} {B : List String} {n : Nat} {ts : List Ty}
+    (hts : ∀ t ∈ ts, ElemOk N c B n t) (h : Reads N c B n (.TupleType ts)) :
+    ElemOk N c B (n + 1) (.TupleType ts) := by
+  intro s hp
+  have hr := h s hp
+  rcases hss : printTys N ts with _ | ss <;> simp [printTy, hss] at hp
+  subst hp
+  simp only [readElemTy, hr, read_tysWith N _ ts ss hts hss]
+  split <;> rfl
+
+/-- `elemOk_of` for a refinement, by its base. -/
+theorem elemOk_refinement {N : Names} {c : Ctx} {B : List String} {n : Nat} {x : Id} {t : Ty}
+    {p : Expr} (ht : ElemOk N c B n t) (h : Reads N c B (n + 1) (.RefinementType x t p)) :
+    ElemOk N c B (n + 1) (.RefinementType x t p) := by
+  intro s hp
+  have hr := h s hp
+  rcases hs : printTy N t with _ | st <;> rcases hq : printExpr N p with _ | sq <;>
+    simp [printTy, hs, hq] at hp
+  subst hp
+  rw [readSortTy_refined] at hr
+  simp only [readElemTy, ht st hs]
+  rcases hb : readSortTy c B n st with _ | b <;>
+    rcases hpr : readPred c (readSortTy c B n) sq with _ | q <;> simp [hb, hpr] at hr ⊢
+  exact hr.2
+
 theorem read_printTy_aux (N : Names) (c : Ctx) (B : List String) :
     ∀ (n : Nat) (t : Ty), TyOk N c B n t → Reads N c B n t := by
   intro n
@@ -520,25 +579,28 @@ theorem read_printTy_aux (N : Names) (c : Ctx) (B : List String) :
       by_cases hb : (B.contains a || c.params.contains a) = true
       · simp only [hb, ite_true]
       · simp only [Bool.or_eq_true, List.contains_iff_mem, not_or] at hb
-        rcases h with h | h | ⟨h, hi⟩ | ⟨h, hu⟩
+        rcases h with h | h | hu
         · exact absurd h hb.1
         · exact absurd h hb.2
-        · subst h
-          simp [hb.1, hb.2, hi]
-        · simp [hb.1, hb.2, h, hu]
+        · simp [hb.1, hb.2, hu]
     | ADTType a ts =>
       simp only [TyOk] at hok
-      obtain ⟨hn, hk, hid, hts, h0⟩ := hok
+      obtain ⟨hn, hk, hid, hts, h0, hel⟩ := hok
       rcases hss : printTys N ts with _ | ss <;> simp [printTy, hss] at hp
       subst hp
-      have hr := read_tys N c B n ts ss (fun u hu => ih u (hts u hu)) hss
+      have hr : ss.mapM (if bagSort (c.table.id (N.sort a)) then readElemTy c B n
+          else readSortTy c B n) = some ts := by
+        rw [hid]
+        cases hb : bagSort a with
+        | true => exact read_tysWith N (readElemTy c B n) ts ss (hel hb) hss
+        | false => exact read_tysWith N (readSortTy c B n) ts ss (fun u hu => ih u (hts u hu)) hss
       cases ss with
       | nil =>
         have : ts = [] := by simpa using hr.symm
         subst this
         have h0 := h0 rfl
         rw [appOrAtom, readSortTy_sym c B n hn]
-        simp [h0.1, h0.2.1, h0.2.2, hk, hid]
+        simp [h0.1, h0.2, hk, hid]
       | cons x xs =>
         rw [appOrAtom, readSortTy_app c B n hn _ hk, hr, hid]
         · rfl
@@ -553,7 +615,7 @@ theorem read_printTy_aux (N : Names) (c : Ctx) (B : List String) :
       simp only [TyOk] at hok
       rcases hs : printTy N u with _ | su <;> simp [printTy, hs] at hp
       subst hp
-      rw [readSortTy_bag, ih u hok su hs]
+      rw [readSortTy_bag, hok.2 su hs]
       rfl
     | MapType k v =>
       simp only [TyOk] at hok
@@ -713,136 +775,24 @@ theorem read_printTy {N : Names} {c : Ctx} {B : List String} {n : Nat} {t : Ty} 
 /-- A type of a parameter of a lambda or a quantifier reads back where `TyOk` holds, as the round
 trip of expressions asks (`ExprOk`). -/
 theorem paramTyOk_of {N : Names} {c : Ctx} {t : Ty} {s : Sexp} (hok : TyOk N c [] 100 t)
+    (hq : ∀ n, TyOk N { c with pred := fun p => (readExpr c n p).toOption } [] 100 t)
     (hp : printTy N t = some s) : ParamTyOk N c t :=
-  ⟨s, hp, read_printTy hok hp⟩
-
-/-- The names of the built-in sorts are neither symbols of sorts nor the type of the elements,
-but for `Int` and `Bool`, as where the symbols and the elements are those of Inox. -/
-def CtxOk (c : Ctx) : Prop :=
-  ∀ a ∈ ["Int", "Bool", "Real", "String", "Char", "UnitTuple", "RoundingMode"],
-    c.table.kind a ≠ "sort" ∧ (a = c.elem → a = "Int" ∨ a = "Bool")
-
-theorem tyOf_atom (c : Ctx) (a : String) :
-    tyOf c (.atom a) = some (if a != c.elem && c.table.kind a == "sort" then
-      Ty.ADTType (c.table.id a) []
-      else if a != c.elem then (readSortTy c [] 100 (.atom a)).getD (readTy (.atom a))
-      else readTy (.atom a)) := by
-  simp only [tyOf]; split <;> (try split) <;> rfl
-
-theorem tyOf_print_aux {N : Names} {c : Ctx} {t : Ty} {s : Sexp} (hc : CtxOk c) (n : Nat)
-    (hok : TyOk N c [] (n + 1) t)
-    (hr : readSortTy c [] 100 s = some t) (hp : printTy N t = some s) : tyOf c s = some t := by
-  cases s with
-  | expr xs => exact hr
-  | atom a =>
-    rw [tyOf_atom, Option.some.injEq]
-    show (if a != c.elem && c.table.kind a == "sort" then Ty.ADTType (c.table.id a) []
-      else if a != c.elem then (readSortTy c [] 100 (.atom a)).getD (readTy (.atom a))
-      else readTy (.atom a)) = t
-    simp only [TyOk] at hok
-    -- the atoms that a type prints as
-    have builtin : ∀ b ∈ ["Int", "Bool", "Real", "String", "Char", "UnitTuple", "RoundingMode"],
-        a = b → (a = c.elem → readTy (.atom a) = t) →
-        (if a != c.elem && c.table.kind a == "sort" then Ty.ADTType (c.table.id a) []
-          else if a != c.elem then (readSortTy c [] 100 (.atom a)).getD (readTy (.atom a))
-          else readTy (.atom a)) = t := by
-      intro b hb e helem
-      subst e
-      by_cases he : a = c.elem
-      · simp [← he, helem he]
-      · simp [he, (hc a hb).1, hr]
-    cases t with
-    | IntegerType =>
-      simp [printTy] at hp
-      subst hp
-      exact builtin "Int" (by simp) rfl fun _ => rfl
-    | BooleanType =>
-      simp [printTy] at hp
-      subst hp
-      exact builtin "Bool" (by simp) rfl fun _ => rfl
-    | UnitType =>
-      simp [printTy] at hp
-      subst hp
-      exact builtin _ (by simp) rfl fun he => by simpa using (hc "UnitTuple" (by simp)).2 he
-    | CharType =>
-      simp [printTy] at hp
-      subst hp
-      exact builtin _ (by simp) rfl fun he => by simpa using (hc "Char" (by simp)).2 he
-    | RealType =>
-      simp [printTy] at hp
-      subst hp
-      exact builtin _ (by simp) rfl fun he => by simpa using (hc "Real" (by simp)).2 he
-    | StringType =>
-      simp [printTy] at hp
-      subst hp
-      exact builtin _ (by simp) rfl fun he => by simpa using (hc "String" (by simp)).2 he
-    | RoundingModeType =>
-      simp [printTy] at hp
-      subst hp
-      exact builtin _ (by simp) rfl fun he => by simpa using (hc "RoundingMode" (by simp)).2 he
-    | PropType => exact hok.elim
-    | TypeParameter b =>
-      simp [printTy] at hp
-      subst hp
-      obtain ⟨hn, hk, _⟩ := hok
-      by_cases he : b = c.elem
-      · have h1 := ne_of_not_isSym hn "Int" (by decide)
-        have h2 := ne_of_not_isSym hn "Bool" (by decide)
-        have : readTy (.atom b) = .TypeParameter b := by
-          unfold readTy
-          split <;> simp_all
-        simp [← he, this]
-      · simp [he, hk, hr]
-    | ADTType b ts =>
-      obtain ⟨_, hk, hid, _, h0⟩ := hok
-      cases ts with
-      | nil =>
-        rcases hss : printTys N [] with _ | ss <;> simp [printTys] at hss
-        subst hss
-        simp [printTy, printTys, appOrAtom] at hp
-        subst hp
-        simp [(h0 rfl).2.2, hk, hid]
-      | cons u us =>
-        rcases hss : printTys N (u :: us) with _ | ss <;> simp [printTy, hss] at hp
-        have : ss ≠ [] := by
-          intro h
-          subst h
-          rcases hu : printTy N u with _ | su <;> rcases hus : printTys N us with _ | sus <;>
-            simp [printTys, hu, hus] at hss
-        cases ss with
-        | nil => exact absurd rfl this
-        | cons => simp [appOrAtom] at hp
-    | BVType sg w => cases sg <;> simp [printTy] at hp
-    | FPType => simp [printTy] at hp
-    | TupleType ts => rcases h : printTys N ts with _ | ss <;> simp [printTy, h] at hp
-    | SetType u => rcases h : printTy N u with _ | su <;> simp [printTy, h] at hp
-    | BagType u => rcases h : printTy N u with _ | su <;> simp [printTy, h] at hp
-    | MapType k v =>
-      rcases hk : printTy N k with _ | sk <;> rcases hv : printTy N v with _ | sv <;>
-        simp [printTy, hk, hv] at hp
-    | FunctionType ts u =>
-      rcases h : printTys N ts with _ | ss <;> rcases hu : printTy N u with _ | su <;>
-        simp [printTy, h, hu] at hp
-    | RefinementType y b q =>
-      rcases hb : printTy N b with _ | sb <;> rcases hq : printExpr N q with _ | sq <;>
-        simp [printTy, hb, hq] at hp
-    | PiType ps u =>
-      rcases h : printBinders N ps with _ | ss <;> rcases hu : printTy N u with _ | su <;>
-        simp [printTy, h, hu] at hp
-    | SigmaType ps u =>
-      rcases h : printBinders N ps with _ | ss <;> rcases hu : printTy N u with _ | su <;>
-        simp [printTy, h, hu] at hp
+  ⟨s, hp, by simp [paramTyOf, read_printTy hok hp],
+    fun n => by simp [paramTyOf, read_printTy (hq n) hp]⟩
 
 /-- **The type that a type argument is printed as reads back as the type**, where `TyOk` holds. -/
-theorem tyOf_print {N : Names} {c : Ctx} {t : Ty} {s : Sexp} (hc : CtxOk c)
-    (hok : TyOk N c [] 100 t) (hp : printTy N t = some s) : tyOf c s = some t :=
-  tyOf_print_aux hc 99 hok (read_printTy hok hp) hp
+theorem tyOf_print {N : Names} {c : Ctx} {t : Ty} {s : Sexp}
+    (hok : TyOk N c [] 100 t) (hp : printTy N t = some s) : tyOf c s = some t := by
+  have hr := read_printTy hok hp
+  cases s with
+  | atom a => simp [tyOf, hr]
+  | expr xs => simpa [tyOf] using hr
 
 /-- A type argument of a call reads back where `TyOk` holds, as the round trip of expressions asks
 (`ExprOk`). -/
-theorem tyArgOk_of {N : Names} {c : Ctx} {t : Ty} {s : Sexp} (hc : CtxOk c)
+theorem tyArgOk_of {N : Names} {c : Ctx} {t : Ty} {s : Sexp}
     (hok : TyOk N c [] 100 t) (hp : printTy N t = some s) : TyArgOk N c t :=
-  ⟨s, hp, tyOf_print hc hok hp⟩
+  ⟨s, hp, tyOf_print hok hp⟩
 
 /-! ## The definitions of functions -/
 
@@ -866,16 +816,15 @@ def printDefine (N : Names) (kw : String) (f : Id) (tps : List String) (ps : Lis
       .expr [.atom (N.fn f), .expr ps, ret, body]]])
 
 /-- The type of the elements in the body of a function with the type parameters `tps`. -/
-def defElem (top : String) : List String → String
-  | [] => top
-  | [a] => a
-  | _ => ""
+def defElem (elem : Option Ty) : List String → Option Ty
+  | [] => elem
+  | [a] => some (.TypeParameter a)
+  | _ => none
 
 /-- What `funsOf` reads a function with. -/
-def defCtx (t : Table) (ints : Bool) (top : String) (tps : List String) (ps : List Param)
-    (sorts : List Sexp) : Ctx :=
-  ⟨{ t with sorts := (ps.map paramId).zip sorts ++ t.sorts }, defElem top tps, ints,
-    if tps.length > 1 then tps else []⟩
+def defCtx (c : Ctx) (tps : List String) (ps : List Param) (sorts : List Sexp) : Ctx :=
+  { c with table := { c.table with sorts := (ps.map paramId).zip sorts ++ c.table.sorts },
+           params := tps ++ c.params, elem := defElem c.elem tps }
 
 theorem printSorteds_eq (N : Names) : ∀ (ps : List Param) (ss : List Sexp),
     printTys N (ps.map paramTy) = some ss →
@@ -892,58 +841,16 @@ theorem printSorteds_eq (N : Names) : ∀ (ps : List Param) (ss : List Sexp),
     have ih := printSorteds_eq N ps ss' hss
     simp [printSorteds, printSorted, hs, ih.1, ih.2, paramId]
 
-theorem sorts_of_params : ∀ (xs : List Id) (ss : List Sexp),
-    ((xs.zip ss).map fun q => Sexp.expr [.atom q.1, q.2]).filterMap
-      (fun | .expr [.atom p, sort] => some (p, sort) | _ => none) = xs.zip ss
-  | [], _ => rfl
-  | _ :: _, [] => rfl
-  | x :: xs, s :: ss => by simp [sorts_of_params xs ss]
-
-theorem kindAt_of {col : Bool} {c : Ctx} {s : Sexp} {k : Encoded.Kind}
-    (h : (kindOfSort c 100 s).toOption = some k) : kindAt col c s = some k := by
-  simp [kindAt, h]
-
-theorem mapM_kindAt (col : Bool) (c : Ctx) : ∀ (ss : List Sexp) (ks : List Encoded.Kind),
-    ss.mapM (fun s => (kindOfSort c 100 s).toOption) = some ks → ss.mapM (kindAt col c) = some ks
-  | [], ks, h => h
-  | s :: ss, ks, h => by
-    rcases hk : (kindOfSort c 100 s).toOption with _ | k <;>
-      rcases hks : ss.mapM (fun s => (kindOfSort c 100 s).toOption) with _ | ks' <;>
-      simp [List.mapM_cons, hk, hks] at h
-    subst h
-    simp [List.mapM_cons, kindAt_of hk, mapM_kindAt col c ss ks' hks]
-
-theorem kinds_of_params (col : Bool) (c : Ctx) :
-    ∀ (xs : List Id) (ss : List Sexp) (ks : List Encoded.Kind),
-    xs.length = ss.length → ss.mapM (kindAt col c) = some ks →
+theorem sorts_of_params : ∀ (xs : List Id) (ss : List Sexp), xs.length = ss.length →
     ((xs.zip ss).map fun q => Sexp.expr [.atom q.1, q.2]).mapM
-      (fun
-        | .expr [.atom p, sort] => (kindAt col c sort).map fun k => (p, k)
-        | _ => none) = some (xs.zip ks) ∧ ks.length = ss.length
-  | [], [], ks, _, h => by
-    simp at h
-    subst h
-    exact ⟨rfl, rfl⟩
-  | [], _ :: _, _, h, _ => by simp at h
-  | _ :: _, [], _, h, _ => by simp at h
-  | x :: xs, s :: ss, ks, hl, h => by
-    rcases hk : kindAt col c s with _ | k <;>
-      rcases hks : ss.mapM (kindAt col c) with _ | ks' <;>
-      simp [List.mapM_cons, hk, hks] at h
-    subst h
-    have ih := kinds_of_params col c xs ss ks' (by simpa using hl) hks
-    refine ⟨?_, by simp only [List.length_cons, ih.2]⟩
-    rw [List.zip_cons_cons, List.map_cons, List.mapM_cons, ih.1]
-    simp [hk]
-
-theorem zip_snd : ∀ (xs : List Id) (ks : List Encoded.Kind), xs.length = ks.length →
-    (xs.zip ks).map (·.2) = ks ∧ (xs.zip ks).map (·.1) = xs
-  | [], [], _ => ⟨rfl, rfl⟩
+      (fun | .expr [.atom p, sort] => some (p, sort) | _ => none) = some (xs.zip ss) ∧
+    (xs.zip ss).map (·.1) = xs ∧ (xs.zip ss).map (·.2) = ss
+  | [], [], _ => ⟨rfl, rfl, rfl⟩
   | [], _ :: _, h => by simp at h
   | _ :: _, [], h => by simp at h
-  | x :: xs, k :: ks, h => by
-    have ih := zip_snd xs ks (by simpa using h)
-    simp [ih.1, ih.2]
+  | x :: xs, s :: ss, h => by
+    have ih := sorts_of_params xs ss (by simpa using h)
+    simp [List.mapM_cons, ih.1, ih.2.1, ih.2.2]
 
 /-- A command other than `define-funs-rec` is left as it is by `splitFuns`. -/
 theorem splitFuns_one {kw : String} (hkw : kw ≠ "define-funs-rec") (rest : List Sexp) :
@@ -956,12 +863,11 @@ theorem splitFuns_one {kw : String} (hkw : kw ≠ "define-funs-rec") (rest : Lis
   · rfl
 
 /-- The functions of definitions are those of each. -/
-theorem funsOf_eq (t : Table) (ints : Bool) (top : String) (several collections : Bool) :
-    ∀ (defs : List Sexp), funsOf t ints top defs several collections =
-      defs.flatMap fun d => funsOf t ints top [d] several collections
+theorem funsOf_eq (c : Ctx) : ∀ (defs : List Sexp),
+    funsOf c defs = defs.flatMap fun d => funsOf c [d]
   | [] => rfl
   | d :: ds => by
-    rw [List.flatMap_cons, ← funsOf_eq t ints top several collections ds]
+    rw [List.flatMap_cons, ← funsOf_eq c ds]
     simp only [funsOf, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.filterMap_append]
 
 theorem flatMap_self {α : Type} (f : α → List α) :
@@ -974,73 +880,42 @@ theorem flatMap_self {α : Type} (f : α → List α) :
 /-- **A printed definition of a function reads back**: its name, type parameters and parameters,
 the sorts of its parameters and its result as printed, which read back as their types where `TyOk`
 holds (`read_tys`, `read_printTy`, `tyOf_print`), and its body as printed, which reads back by the
-round trip of expressions. The kinds of the sorts must exist, or the function is left out. -/
-theorem funsOf_print (N : Names) (t : Table) (ints : Bool) (top : String) (several : Bool)
-    (collections : Bool) (kw : String) (hkw : kw = "define-fun" ∨ kw = "define-fun-rec") (f : Id) (tps : List String)
+round trip of expressions. -/
+theorem funsOf_print (N : Names) (c : Ctx) (kw : String)
+    (hkw : kw = "define-fun" ∨ kw = "define-fun-rec") (f : Id) (tps : List String)
     (ps : List Param) (ret : Ty) (body : Expr) (sorts : List Sexp) (rs bs : Sexp)
-    (ks : List Encoded.Kind) (k : Encoded.Kind)
     (hps : printTys N (ps.map paramTy) = some sorts) (hr : printTy N ret = some rs)
-    (hb : printExpr N body = some bs) (hn : t.id (N.fn f) = f)
-    (htps : tps.length ≤ 1 ∨ several = true)
-    (hks : sorts.mapM (fun s => (kindOfSort (defCtx t ints top tps ps sorts) 100 s).toOption) =
-      some ks)
-    (hk : kindOfSort (defCtx t ints top tps ps sorts) 100 rs = .ok k) :
+    (hb : printExpr N body = some bs) (hn : c.table.id (N.fn f) = f) :
     ∃ d, printDefine N kw f tps ps ret body = some d ∧
-      funsOf t ints top [d] several collections =
-        [⟨f, tps, elemTy t (defElem top tps), ks, k, ps.map paramId, bs,
-          defCtx t ints top tps ps sorts, sorts, rs⟩] := by
+      funsOf c [d] = [⟨f, tps, ps.map paramId, bs, defCtx c tps ps sorts, sorts, rs⟩] := by
   obtain ⟨hsorted, hlen⟩ := printSorteds_eq N ps sorts hps
-  have hl : (ps.map paramId).length = sorts.length := by simp [hlen]
-  have hss := sorts_of_params (ps.map paramId) sorts
-  obtain ⟨hkinds, hklen⟩ := kinds_of_params collections (defCtx t ints top tps ps sorts)
-    (ps.map paramId) sorts ks hl (mapM_kindAt collections _ sorts ks hks)
-  have hk : kindAt collections (defCtx t ints top tps ps sorts) rs = some k :=
-    kindAt_of (by simp [hk, Except.toOption])
-  have hz := zip_snd (ps.map paramId) ks (by rw [hklen, hl])
-  have hsorts : (((ps.map paramId).zip sorts).map fun q => Sexp.expr [.atom q.1, q.2]).map
-      (fun | .expr [_, sort] => sort | p => p) = sorts := by
-    have : ∀ (xs : List Id) (ss : List Sexp), xs.length = ss.length →
-        ((xs.zip ss).map fun q => Sexp.expr [.atom q.1, q.2]).map
-          (fun | .expr [_, sort] => sort | p => p) = ss := by
-      intro xs
-      induction xs with
-      | nil => intro ss h; cases ss <;> simp at h ⊢
-      | cons x xs ih =>
-        intro ss h
-        cases ss with
-        | nil => simp at h
-        | cons s ss => simp [ih ss (by simpa using h)]
-    exact this _ _ hl
+  obtain ⟨h1, h2, h3⟩ := sorts_of_params (ps.map paramId) sorts (by simp [hlen])
   have hdef : (kw == "define-fun" || kw == "define-fun-rec") = true := by
     rcases hkw with rfl | rfl <;> rfl
   have hne : kw ≠ "define-funs-rec" := by rcases hkw with rfl | rfl <;> decide
-  match tps, htps, hks, hk, hkinds with
-  | [], _, _, hk, hkinds =>
+  cases tps with
+  | nil =>
     refine ⟨_, by simp [printDefine, hsorted, hr, hb]; rfl, ?_⟩
     simp only [funsOf, List.flatMap_cons, List.flatMap_nil, List.append_nil, splitFuns_one hne,
       List.filterMap_cons, List.filterMap_nil, hdef, ite_true]
-    simp only [defCtx, defElem] at hkinds hk ⊢
-    erw [hss, hkinds, hk, hsorts]
-    simp [hn, hz.1, hz.2]
-  | [a], _, _, hk, hkinds =>
+    erw [h1]
+    simp [defCtx, defElem, hn, h2, h3]
+  | cons a tps =>
     refine ⟨_, by simp [printDefine, hsorted, hr, hb]; rfl, ?_⟩
+    have ht : ∀ l : List String,
+        (l.map Sexp.atom).filterMap (fun | .atom a => some a | _ => none) = l := by
+      intro l
+      induction l with
+      | nil => rfl
+      | cons b l ih => simp [ih]
+    have ha := ht (a :: tps)
+    simp only [List.map_cons] at ha
     simp only [funsOf, List.flatMap_cons, List.flatMap_nil, List.append_nil, splitFuns_one hne,
       List.filterMap_cons, List.filterMap_nil, hdef, ite_true]
-    simp only [defCtx, defElem] at hkinds hk ⊢
-    erw [hss, hkinds, hk, hsorts]
-    simp [hn, hz.1, hz.2]
-  | a :: a' :: as, htps, _, hk, hkinds =>
-    have hsev : several = true := by
-      rcases htps with h | h
-      · simp at h
-      · exact h
-    refine ⟨_, by simp [printDefine, hsorted, hr, hb]; rfl, ?_⟩
-    simp only [funsOf, List.flatMap_cons, List.flatMap_nil, List.append_nil, splitFuns_one hne,
-      List.filterMap_cons, List.filterMap_nil, hdef, hsev, Bool.true_and, ite_true]
-    simp only [defCtx, defElem] at hkinds hk ⊢
-    simp only [List.filterMap_map, Function.comp_def, Prod.eta, List.filterMap_some]
-    erw [hkinds, hk, hsorts]
-    simp [hn, hz.1, hz.2]
+    erw [h1]
+    simp only [List.filterMap_cons] at ha
+    cases tps <;> simp_all [defCtx, defElem]
+    exact ht _
 
 /-! ## The definitions of mutually recursive functions -/
 
@@ -1171,17 +1046,16 @@ theorem splitFuns_print (N : Names) (fs : List (Id × List String × List Param 
 /-- **The functions of a printed definition of mutually recursive functions read back** as those
 of their definitions one by one: each as `funsOf_print` reads it, where the symbol of each
 function without type parameters isn't `par`. -/
-theorem funsOf_printDefineFuns (N : Names) (t : Table) (ints : Bool) (top : String)
-    (several collections : Bool) (fs : List (Id × List String × List Param × Ty × Expr))
+theorem funsOf_printDefineFuns (N : Names) (c : Ctx) (fs : List (Id × List String × List Param × Ty × Expr))
     (d : Sexp) (R : Id × List String × List Param × Ty × Expr → Fun)
     (hpar : ∀ f ∈ fs, f.2.1 = [] → N.fn f.1 ≠ "par")
     (hf : ∀ f ∈ fs, ∀ x, printRec N f = some x →
-      funsOf t ints top [x] several collections = [R f])
+      funsOf c [x] = [R f])
     (hp : printDefineFuns N fs = some d) :
-    funsOf t ints top [d] several collections = fs.map R := by
+    funsOf c [d] = fs.map R := by
   obtain ⟨ds, hds, hsplit⟩ := splitFuns_print N fs d hpar hp
-  have h1 : funsOf t ints top [d] several collections =
-      funsOf t ints top ds several collections := by
+  have h1 : funsOf c [d] =
+      funsOf c ds := by
     have hone : ∀ x ∈ ds, splitFuns x = [x] := by
       intro x hx
       obtain ⟨f, -, hfx⟩ := mem_of_mapM _ _ _ hds x hx
@@ -1249,6 +1123,11 @@ theorem mapM_back {α β : Type} (f : α → Option β) (g : β → Option α) :
     simp [List.mapM_cons, hfg x (by simp) y hx,
       mapM_back f g xs ys' (fun a ha => hfg a (by simp [ha])) hxs]
 
+/-- What `sortsOf` reads the fields of a datatype with the type parameters `tps` with. -/
+def declCtx (c : Ctx) (tps : List String) : Ctx :=
+  { c with params := tps ++ c.params,
+           pred := fun p => (readExpr { c with params := tps ++ c.params } 1000 p).toOption }
+
 /-- A field of a constructor as `sortsOf` reads it. -/
 def readField (c : Ctx) (tps : List String) : Sexp → Option Param
   | .expr [.atom f, s] => (readSortTy c tps 100 s).map (Param.Param (c.table.field f))
@@ -1268,11 +1147,10 @@ def declParts : Sexp → List String × List Sexp
   | .expr ctors => ([], ctors)
   | _ => ([], [])
 
-theorem sortsOf_single (t : Table) (ints : Bool) (top sort : String) (x decl : Sexp) :
-    sortsOf t ints top [.expr [.atom "declare-datatypes", .expr [.expr [.atom sort, x]],
-      .expr [decl]]] =
-    (((declParts decl).2.mapM (readCtor ⟨t, top, ints, []⟩ (declParts decl).1)).map
-      fun ctors => (t.id sort, (declParts decl).1, ctors)).toList := by
+theorem sortsOf_single (c : Ctx) (sort : String) (x decl : Sexp) :
+    sortsOf c [.expr [.atom "declare-datatypes", .expr [.expr [.atom sort, x]], .expr [decl]]] =
+    (((declParts decl).2.mapM (readCtor (declCtx c (declParts decl).1) (declParts decl).1)).map
+      fun ctors => (c.table.id sort, (declParts decl).1, ctors)).toList := by
   simp only [sortsOf, List.flatMap_cons, List.flatMap_nil, List.append_nil]
   rfl
 
@@ -1346,27 +1224,27 @@ theorem declParts_print (N : Names) (tps : List String) (ctors : List (Id × Lis
 
 /-- **A printed datatype reads back as itself**: its type parameters, its constructors and their
 fields with their types. -/
-theorem sortsOf_print (N : Names) (t : Table) (ints : Bool) (top : String) (s : Id)
+theorem sortsOf_print (N : Names) (c : Ctx) (s : Id)
     (tps : List String) (ctors : List (Id × List Param)) (d : Sexp)
-    (hs : t.id (N.sort s) = s) (hsyms : ∀ c ∈ ctors, CtorSyms N t c)
-    (hty : ∀ c ∈ ctors, ∀ q ∈ c.2, TyOk N ⟨t, top, ints, []⟩ tps 100 (paramTy q))
+    (hs : c.table.id (N.sort s) = s) (hsyms : ∀ k ∈ ctors, CtorSyms N c.table k)
+    (hty : ∀ k ∈ ctors, ∀ q ∈ k.2, TyOk N (declCtx c tps) tps 100 (paramTy q))
     (hp : printDatatypes N [(s, tps, ctors)] = some d) :
-    sortsOf t ints top [d] = [(s, tps, ctors)] := by
+    sortsOf c [d] = [(s, tps, ctors)] := by
   rcases hd : printDecl N tps ctors with _ | decl <;>
     simp [printDatatypes, List.mapM_cons, hd] at hp
   subst hp
   obtain ⟨cs, hcs, hparts⟩ := declParts_print N tps ctors decl hd
-  have := mapM_back (printCtor N) (readCtor ⟨t, top, ints, []⟩ tps) ctors cs
-    (fun k hk y hy => read_ctor N ⟨t, top, ints, []⟩ tps k y (hsyms k hk) (hty k hk) hy) hcs
+  have := mapM_back (printCtor N) (readCtor (declCtx c tps) tps) ctors cs
+    (fun k hk y hy => read_ctor N (declCtx c tps) tps k y (hsyms k hk) (hty k hk) hy) hcs
   rw [sortsOf_single, hparts, this]
   simp [hs]
 
 /-- The sorts of declarations are those of each. -/
-theorem sortsOf_eq (t : Table) (ints : Bool) (top : String) :
-    ∀ (defs : List Sexp), sortsOf t ints top defs = defs.flatMap fun d => sortsOf t ints top [d]
+theorem sortsOf_eq (c : Ctx) : ∀ (defs : List Sexp),
+    sortsOf c defs = defs.flatMap fun d => sortsOf c [d]
   | [] => rfl
   | d :: ds => by
-    rw [List.flatMap_cons, ← sortsOf_eq t ints top ds]
+    rw [List.flatMap_cons, ← sortsOf_eq c ds]
     simp only [sortsOf, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.filterMap_append]
 
 /-- `splitSorts` makes of a printed declaration of datatypes the declarations of each. -/
@@ -1400,14 +1278,15 @@ theorem splitSorts_print (N : Names) (ds : List (Id × List String × List (Id �
 
 /-- **Printed datatypes read back as themselves**, those of a declaration of several datatypes as
 those of each (`sortsOf_print`). -/
-theorem sortsOf_prints (N : Names) (t : Table) (ints : Bool) (top : String)
+theorem sortsOf_prints (N : Names) (c : Ctx)
     (ds : List (Id × List String × List (Id × List Param))) (d : Sexp)
-    (hs : ∀ x ∈ ds, t.id (N.sort x.1) = x.1) (hsyms : ∀ x ∈ ds, ∀ c ∈ x.2.2, CtorSyms N t c)
-    (hty : ∀ x ∈ ds, ∀ c ∈ x.2.2, ∀ q ∈ c.2, TyOk N ⟨t, top, ints, []⟩ x.2.1 100 (paramTy q))
+    (hs : ∀ x ∈ ds, c.table.id (N.sort x.1) = x.1)
+    (hsyms : ∀ x ∈ ds, ∀ k ∈ x.2.2, CtorSyms N c.table k)
+    (hty : ∀ x ∈ ds, ∀ k ∈ x.2.2, ∀ q ∈ k.2, TyOk N (declCtx c x.2.1) x.2.1 100 (paramTy q))
     (hp : printDatatypes N ds = some d) :
-    sortsOf t ints top [d] = ds := by
+    sortsOf c [d] = ds := by
   obtain ⟨xs, hxs, hsplit⟩ := splitSorts_print N ds d hp
-  have h1 : sortsOf t ints top [d] = sortsOf t ints top xs := by
+  have h1 : sortsOf c [d] = sortsOf c xs := by
     have hone : ∀ x ∈ xs, splitSorts x = [x] := by
       intro x hx
       obtain ⟨y, -, hy⟩ := mem_of_mapM _ _ _ hxs x hx
@@ -1426,195 +1305,10 @@ theorem sortsOf_prints (N : Names) (t : Table) (ints : Bool) (top : String)
       rcases hxs' : ds.mapM (fun x => printDatatypes N [x]) with _ | xs' <;>
       simp [List.mapM_cons, hx, hxs'] at hxs
     subst hxs
-    rw [List.flatMap_cons, sortsOf_print N t ints top y.1 y.2.1 y.2.2 x (hs y (by simp))
+    rw [List.flatMap_cons, sortsOf_print N c y.1 y.2.1 y.2.2 x (hs y (by simp))
       (hsyms y (by simp)) (hty y (by simp)) hx,
       ih (fun z hz => hs z (by simp [hz])) (fun z hz => hsyms z (by simp [hz]))
         (fun z hz => hty z (by simp [hz])) xs' hxs']
     rfl
-
-/-- The type of the elements and the type parameters that `ctorsOf` reads the fields with. -/
-def declElem (ints poly : Bool) : Sexp → String × List String × List Sexp
-  | .expr [.atom "par", .expr [.atom a], .expr ctors] =>
-    if poly then ("", [a], ctors) else (a, [], ctors)
-  | .expr [.atom "par", .expr tps, .expr ctors] =>
-    ("", tps.filterMap (fun | .atom a => some a | _ => none), ctors)
-  | .expr ctors => (if ints then "Int" else "", [], if poly then [] else ctors)
-  | _ => ("", [], [])
-
-/-- A field of a constructor as `ctorsOf` reads it. -/
-def readFieldKind (c : Ctx) : Sexp → Option (Id × Encoded.Kind)
-  | .expr [.atom f, sort] =>
-    match kindOfSort c 100 sort with
-    | .ok kind => some (c.table.field f, kind)
-    | .error _ => none
-  | _ => none
-
-/-- A constructor of the sort `sort` as `ctorsOf` reads it. -/
-def readCtorKinds (c : Ctx) (sort : String) : Sexp → Option (Id × Id × List (Id × Encoded.Kind))
-  | .expr (.atom k :: fields) =>
-    (fields.mapM (readFieldKind c)).map fun fs => (c.table.id k, c.table.id sort, fs)
-  | _ => none
-
-/-- The constructors that `ctorsOf` reads from a sort and its declaration. -/
-def readDeclKinds (t : Table) (ints poly : Bool) : Sexp × Sexp →
-    List (Id × Id × List (Id × Encoded.Kind))
-  | (.expr [.atom sort, _], decl) =>
-    (declElem ints poly decl).2.2.filterMap (readCtorKinds
-      ⟨t, (declElem ints poly decl).1, ints, (declElem ints poly decl).2.1⟩ sort)
-  | _ => []
-
-theorem ctorsOf_single (t : Table) (ints poly : Bool) (sorts decls : List Sexp) :
-    ctorsOf t ints [.expr [.atom "declare-datatypes", .expr sorts, .expr decls]] poly =
-      (sorts.zip decls).flatMap (readDeclKinds t ints poly) := by
-  simp only [ctorsOf, List.flatMap_cons, List.flatMap_nil, List.append_nil]
-  rfl
-
-/-- What `ctorsOf` reads the fields of a datatype with the type parameters `tps` with. -/
-def fieldCtx (t : Table) (ints poly : Bool) : List String → Ctx
-  | [] => ⟨t, if ints then "Int" else "", ints, []⟩
-  | [a] => if poly then ⟨t, "", ints, [a]⟩ else ⟨t, a, ints, []⟩
-  | tps => ⟨t, "", ints, tps⟩
-
-theorem declElem_print (N : Names) (t : Table) (ints poly : Bool) (tps : List String)
-    (ctors : List (Id × List Param)) (d : Sexp) (hp : printDecl N tps ctors = some d) :
-    ∃ cs, ctors.mapM (printCtor N) = some cs ∧
-      (⟨t, (declElem ints poly d).1, ints, (declElem ints poly d).2.1⟩ : Ctx) =
-        fieldCtx t ints poly tps ∧
-      (declElem ints poly d).2.2 = if tps = [] ∧ poly = true then [] else cs := by
-  rcases hcs : ctors.mapM (printCtor N) with _ | cs <;> simp [printDecl, hcs] at hp
-  refine ⟨cs, rfl, ?_⟩
-  match tps, hp with
-  | [], hp =>
-    simp at hp
-    subst hp
-    have hx := ctors_exprs N ctors cs hcs
-    have : declElem ints poly (.expr cs) =
-        (if ints then "Int" else "", [], if poly then [] else cs) := by
-      unfold declElem
-      split
-      · rename_i h
-        injection h with h
-        obtain ⟨_, e⟩ := hx (.atom "par") (by rw [h]; simp)
-        cases e
-      · rename_i h
-        injection h with h
-        obtain ⟨_, e⟩ := hx (.atom "par") (by rw [h]; simp)
-        cases e
-      · rename_i h
-        injection h with h
-        rw [h]
-      · rename_i h
-        exact absurd rfl (h _)
-    rw [this]
-    exact ⟨rfl, by simp⟩
-  | [a], hp =>
-    simp at hp
-    subst hp
-    cases poly <;> exact ⟨rfl, by simp [declElem]⟩
-  | a :: a' :: as, hp =>
-    simp at hp
-    subst hp
-    have : ∀ (l : List String),
-        (l.map Sexp.atom).filterMap (fun | .atom a => some a | _ => none) = l := by
-      intro l
-      induction l with
-      | nil => rfl
-      | cons b l ih => simp [ih]
-    refine ⟨?_, by simp [declElem]⟩
-    exact congrArg (fun l => (⟨t, "", ints, l⟩ : Ctx)) (this (a :: a' :: as))
-
-/-- The fields of a constructor read back with their kinds, `kf` of their types, where the sorts
-of the fields have kinds. -/
-theorem read_fieldKinds (N : Names) (c : Ctx) (kf : Ty → Encoded.Kind) :
-    ∀ (ps : List Param) (fs : List Sexp),
-      (∀ q ∈ ps, c.table.field (N.sel (paramId q)) = paramId q) →
-      (∀ q ∈ ps, ∀ st, printTy N (paramTy q) = some st →
-        kindOfSort c 100 st = .ok (kf (paramTy q))) →
-      ps.mapM (printField N) = some fs →
-      fs.mapM (readFieldKind c) = some (ps.map fun q => (paramId q, kf (paramTy q)))
-  | [], fs, _, _, h => by
-    simp at h
-    subst h
-    rfl
-  | .Param x T :: ps, fs, hf, hk, h => by
-    rcases hs : printTy N T with _ | st <;> rcases hps : ps.mapM (printField N) with _ | fs' <;>
-      simp [List.mapM_cons, printField, hs, hps] at h
-    subst h
-    have h1 := hf (.Param x T) (by simp)
-    have h2 := hk (.Param x T) (by simp) st hs
-    simp only [paramId, paramTy] at h1 h2
-    have ih := read_fieldKinds N c kf ps fs' (fun q hq => hf q (by simp [hq]))
-      (fun q hq => hk q (by simp [hq])) hps
-    simp [List.mapM_cons, readFieldKind, h1, h2, ih, paramId, paramTy]
-
-theorem read_ctorKinds (N : Names) (c : Ctx) (kf : Ty → Encoded.Kind) (s : Id) (sort : String)
-    (hs : c.table.id sort = s) :
-    ∀ (ctors : List (Id × List Param)) (cs : List Sexp),
-      (∀ k ∈ ctors, CtorSyms N c.table k) →
-      (∀ k ∈ ctors, ∀ q ∈ k.2, ∀ st, printTy N (paramTy q) = some st →
-        kindOfSort c 100 st = .ok (kf (paramTy q))) →
-      ctors.mapM (printCtor N) = some cs →
-      cs.filterMap (readCtorKinds c sort) =
-        ctors.map fun k => (k.1, s, k.2.map fun q => (paramId q, kf (paramTy q)))
-  | [], cs, _, _, h => by
-    simp at h
-    subst h
-    rfl
-  | k :: ctors, cs, hsyms, hk, h => by
-    rcases hc : printCtor N k with _ | x <;> rcases hcs : ctors.mapM (printCtor N) with _ | cs' <;>
-      simp [List.mapM_cons, hc, hcs] at h
-    subst h
-    have ih := read_ctorKinds N c kf s sort hs ctors cs' (fun q hq => hsyms q (by simp [hq]))
-      (fun q hq => hk q (by simp [hq])) hcs
-    rcases hfs : k.2.mapM (printField N) with _ | fs <;> simp [printCtor, hfs] at hc
-    subst hc
-    have hf := read_fieldKinds N c kf k.2 fs (hsyms k (by simp)).2 (hk k (by simp)) hfs
-    simp [readCtorKinds, hf, ih, (hsyms k (by simp)).1, hs]
-
-/-- **The constructors of printed datatypes read back**, with the kinds of their fields, `kf` of the
-sort and the type of each, where the sorts of the fields have kinds (a constructor with a field of a
-sort without one is left out). Those of the datatypes without type parameters are left out where
-`poly`. -/
-theorem ctorsOf_print (N : Names) (t : Table) (ints poly : Bool)
-    (kf : Id → Ty → Encoded.Kind) (ds : List (Id × List String × List (Id × List Param)))
-    (d : Sexp) (hs : ∀ x ∈ ds, t.id (N.sort x.1) = x.1)
-    (hsyms : ∀ x ∈ ds, ∀ c ∈ x.2.2, CtorSyms N t c)
-    (hk : ∀ x ∈ ds, ∀ c ∈ x.2.2, ∀ q ∈ c.2, ∀ st, printTy N (paramTy q) = some st →
-      kindOfSort (fieldCtx t ints poly x.2.1) 100 st = .ok (kf x.1 (paramTy q)))
-    (hp : printDatatypes N ds = some d) :
-    ctorsOf t ints [d] poly = ds.flatMap fun x =>
-      if x.2.1 = [] ∧ poly = true then []
-      else x.2.2.map fun c => (c.1, x.1, c.2.map fun q => (paramId q, kf x.1 (paramTy q))) := by
-  rcases hd : ds.mapM (fun d => printDecl N d.2.1 d.2.2) with _ | decls <;>
-    simp [printDatatypes, hd] at hp
-  subst hp
-  rw [ctorsOf_single]
-  induction ds generalizing decls with
-  | nil =>
-    simp at hd
-    subst hd
-    rfl
-  | cons x ds ih =>
-    rcases hx : printDecl N x.2.1 x.2.2 with _ | decl <;>
-      rcases hds : ds.mapM (fun d => printDecl N d.2.1 d.2.2) with _ | decls' <;>
-      simp [List.mapM_cons, hx, hds] at hd
-    subst hd
-    rw [List.map_cons, List.zip_cons_cons, List.flatMap_cons, List.flatMap_cons,
-      ih (fun y hy => hs y (by simp [hy])) (fun y hy => hsyms y (by simp [hy]))
-        (fun y hy => hk y (by simp [hy])) decls' hds]
-    congr 1
-    obtain ⟨cs, hcs, hctx, hlist⟩ := declElem_print N t ints poly x.2.1 x.2.2 decl hx
-    show (declElem ints poly decl).2.2.filterMap (readCtorKinds _ (N.sort x.1)) = _
-    rw [hctx, hlist]
-    split
-    · rfl
-    · have htab : (fieldCtx t ints poly x.2.1).table = t := by
-        unfold fieldCtx
-        split
-        · rfl
-        · split <;> rfl
-        · rfl
-      exact read_ctorKinds N _ (kf x.1) x.1 (N.sort x.1) (by rw [htab]; exact hs x (by simp))
-        x.2.2 cs (by rw [htab]; exact hsyms x (by simp)) (hk x (by simp)) hcs
 
 end Inox.InputPrint

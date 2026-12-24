@@ -309,7 +309,7 @@ theorem qTot_ok [FunTyping] [G.Reads] (hO : O.Sound) (hD : DataOk D) (hPD : Prog
 
 /-- **A quantifier of `predTotB` holds or fails**, with any fuel, where the parameters of the predicate
 have values of their types. -/
-theorem ftruth_predTot [FunTyping] [G.Reads] (hO : O.Sound) (hT : O.TypingDet) (hD : DataOk D)
+theorem ftruth_predTot [FunTyping] [G.Reads] (hO : O.Sound) (hT : O.Answered) (hD : DataOk D)
     (hPD : ProgData D P) {ps : List (Id × Ty)} {body : Expr}
     (hb : predTotB D ps body = true) {env : Env} (hE : EnvTy D ps env) (hB : EnvBd ps env) (n : Int) :
     ∃ c, ftruth G O P n env body = .Ok c := by
@@ -361,7 +361,7 @@ theorem ftruth_predTot [FunTyping] [G.Reads] (hO : O.Sound) (hT : O.TypingDet) (
 
 /-- **A predicate whose body is of `predTotB` holds or fails** at arguments of the types of its
 parameters, where the graph doesn't answer it. -/
-theorem ptruth_total [FunTyping] [G.Reads] (hO : O.Sound) (hT : O.TypingDet) (hD : DataOk D)
+theorem ptruth_total [FunTyping] [G.Reads] (hO : O.Sound) (hT : O.Answered) (hD : DataOk D)
     (hPD : ProgData D P) {g : Id} {ps : List (Id × Ty)} {body : Expr}
     (hG : G g = none) (hF : FunIn g [] (ps.map Prod.fst) body P) (hb : predTotB D ps body = true)
     {vs : List Value} (hvs : List.Forall₂ (HasV D) vs (ps.map Prod.snd)) :
@@ -387,7 +387,7 @@ theorem ptruth_total [FunTyping] [G.Reads] (hO : O.Sound) (hT : O.TypingDet) (hD
 
 /-- The predicates of `S` that `tot` marks hold or fail at arguments of their types, where the graph
 doesn't answer them and their bodies are of `predTotB`. -/
-theorem predTotal_of [FunTyping] [G.Reads] (hO : O.Sound) (hT : O.TypingDet) (hD : DataOk D)
+theorem predTotal_of [FunTyping] [G.Reads] (hO : O.Sound) (hT : O.Answered) (hD : DataOk D)
     (hPD : ProgData D P) {S : List Sig} {tot : Id → Bool}
     (h : ∀ s ∈ S, s.prop = true → tot s.name = true → G s.name = none ∧
       ∃ body, FunIn s.name [] (s.params.map Prod.fst) body P ∧ predTotB D s.params body = true) :
@@ -407,7 +407,7 @@ def predTot (r : TermSteps) (ans : List Id) (g : Id) : Bool :=
 /-- **The predicates of `predTot` of the query hold or fail** at arguments of their types, where the
 graph answers no function of an equation but those of `ans`. -/
 theorem predTotal_link [FunTyping] {O : Oracle} {R : InputRead} {r : TermSteps} {L : Link}
-    (hO : O.Sound) (hT : O.TypingDet) (hsrc : sourceCheck r = true) {G : Graph} [G.Reads]
+    (hO : O.Sound) (hT : O.Answered) (hsrc : sourceCheck r = true) {G : Graph} [G.Reads]
     {ans : List Id}
     (hG : ∀ e ∈ r.equations, ans.contains (sigOf e).name = false → G (sigOf e).name = none) :
     Inox.Rules.PredTotal G O (linkProgram R r L) (dataOf r) (sigsR r) (predTot r ans) := by

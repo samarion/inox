@@ -7,6 +7,7 @@ import all Inox.Semantics
 
 @[expose] public section
 
+
 /-!
 # Types whose values are the same in two programs
 
@@ -82,14 +83,16 @@ end
 there. -/
 theorem Oracle.TypingWF.admitted {O : Oracle} {P : Program} (hT : O.TypingWF P) (t : Ty)
     (ps : List Param) (b : Expr) (e : Env) (hv : O.AdmitNeed P (.ClosureV ps b e)) :
-    Inox.Semantics.admitted O P t (.ClosureV ps b e) = Inox.Semantics.admissible O P t (.ClosureV ps b e) := by
+    Inox.Semantics.admitted O P t (.ClosureV ps b e) =
+      Inox.Semantics.admissible O P (O.lambdas P) t (.ClosureV ps b e) := by
   simp [Inox.Semantics.admitted, hT.admits _ _ hv]
 
-/-- An admitted closure is admissible, whatever the oracle admits. -/
+/-- An admitted value is admissible, whatever the oracle admits. -/
 theorem admissible_of_admitted {O : Oracle} {P : Program} {t : Ty} {v : Value}
-    (h : Inox.Semantics.admitted O P t v = true) : Inox.Semantics.admissible O P t v = true := by
-  simp only [Inox.Semantics.admitted, Bool.and_eq_true] at h
-  exact h.1
+    (h : Inox.Semantics.admitted O P t v = true) : Inox.Semantics.admissible O P (O.lambdas P) t v = true := by
+  simp only [Inox.Semantics.admitted, Bool.and_eq_true] at h; exact h.1
+
+
 
 /-- The substitution of the check, of the types of type parameters, gives them the types that
 `resolve` gives them. -/
@@ -288,14 +291,14 @@ def paramTy : Param → Ty
   | .Param _ t => t
 
 /-- The types of primitive values other than integers and booleans, whose values are typed
-alike in any program. -/
+alike in any program: bit-vectors of a positive width, and floating-point numbers of a valid format. -/
 inductive PrimTy : Ty → Prop where
   | unit : PrimTy .UnitType
   | char : PrimTy .CharType
   | real : PrimTy .RealType
   | string : PrimTy .StringType
-  | bv (s : Bool) (w : Int) : PrimTy (.BVType s w)
-  | fp (e s : Int) : PrimTy (.FPType e s)
+  | bv {s : Bool} {w : Int} (hw : 0 < w) : PrimTy (.BVType s w)
+  | fp {e s : Int} (hf : fp_format e s = true) : PrimTy (.FPType e s)
   | rm : PrimTy .RoundingModeType
 
 /-- The types of integers, booleans, other primitive values and refinements of these. -/

@@ -374,7 +374,7 @@ theorem map_remove_mem {k : Value} : ∀ {xs ys : List MapEntry}, map_remove O P
     rw [map_remove] at h
     split at h
     · split at h
-      · cases h; exact List.mem_cons_of_mem _ he
+      · exact List.mem_cons_of_mem _ (map_remove_mem h e he)
       · split at h
         · rename_i zs hz
           cases h

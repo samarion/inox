@@ -5,6 +5,7 @@ public import Inox.Joined.Read
 public import Inox.Joined.LamTR
 public import Inox.Joined.KnownTy
 public import Inox.Joined.TypedTy
+public import Inox.Joined.LamsPure
 import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
@@ -16,6 +17,7 @@ import all Logos.Parser.Datatypes
 import all Logos.Sexp
 
 @[expose] public section
+
 
 /-!
 # The checks of the contracts inside a type
@@ -108,13 +110,14 @@ def rawFns (cs : List Constructor) (ss : List ADTSort) : List Ty → Bool
 end
 
 section
-variable (cs : List Constructor) (ss : List ADTSort) (GT : List (Id × List Ty × List Ty × Ty))
+variable (cs : List Constructor) (ss : List ADTSort) (GT : List (Callee × List Ty × List Ty × Ty))
 
-/-- The predicate type checks at the Booleans in `Γ`. -/
+/-- The predicate type checks at the Booleans in `Γ`, and the semantics admits the closures that it
+makes (`lamsPure`). -/
 def predCheck (Γ : List (Id × Ty)) (p : Expr) : Bool :=
-  match tcE cs ss GT [] Γ p with
+  (match tcE cs ss GT [] Γ p with
   | some .BooleanType => true
-  | _ => false
+  | _ => false) && lamsPure cs ss GT [] Γ p
 
 mutual
 /-- The check of `PredEnvOk`. -/

@@ -15,6 +15,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # Soundness of the check of the membership of a lambda in a set of lambdas
 

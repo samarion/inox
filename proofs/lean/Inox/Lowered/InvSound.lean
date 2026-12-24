@@ -82,7 +82,7 @@ theorem source_invB (hO : O.Sound) (hC : Ctors Ps P S)
     (hq : ∀ {c d : Id} {tps tps' : List Ty} {s : Id} {ks ks' : List LK},
       S.kinds c tps = some (s, ks) → sort_equality Ps c ≠ none → S.kinds d tps' = some (s, ks') →
         S.quots d = true)
-    (hIF : ∀ f o x, S.invFuns f o = some x → Gs f = none) :
+    (hIF : ∀ f o x, S.invFuns f o = some x → Gs f = none) (hcoll : ∀ xs, Cd.coll xs) :
     Source Gs G O Ps P S.invB C (Cd.upTo S.kinds S.quots) CT where
   inl _ _ _ h := by simp [LSig.invB] at h
   inv := hSV
@@ -91,7 +91,7 @@ theorem source_invB (hO : O.Sound) (hC : Ctors Ps P S)
     rw [this] at h'; cases h'
   keeps := keepsEq_reps (K := S.cmap) hO hC.ctorInj ⟨hC.kindsFn, fun _ _ _ _ _ h => by simp [LSig.invB] at h⟩
     ⟨hC.kindsFn, fun _ h => by simp [LSig.invB] at h, fun _ _ _ _ _ h => by simp [LSig.invB] at h⟩ hC.noEq
-    (repsOk_upTo hR hq) (fun _ hs _ _ => by simp [LSig.invB] at hs)
+    (repsOk_upTo hR hq) (fun _ hs _ _ => by simp [LSig.invB] at hs) hcoll
   good {A fuel env c tps vs w s ks} hab _ hw _ _ := by
     intro c2 tps2 vs2 s2 ks2 he hqc _
     cases fconstruct_ok hw
@@ -122,10 +122,10 @@ theorem inv_sound [S.Selects Gs] [G.Reads] [G.Unfolds] [S.Applies Gs] (hO : O.So
     (hIF : ∀ f o x, S.invFuns f o = some x → Gs f = none)
     (hG : ∀ f o g ks k, S.invFuns f o = some (g, ks, k) → G g = none)
     (hP1 : partialFns Ps = true → S.isPartial = true)
-    (hP2 : S.isPartial = true → partialFns Ps = true) :
+    (hP2 : S.isPartial = true → partialFns Ps = true) (hcoll : ∀ xs, Cd.coll xs) :
     InvSound Gs G O Ps P S C Cd CT := by
   have hC' := ctors_invB hC
-  have hSrc' : Source Gs G O Ps P S.invB C (Cd.upTo S.kinds S.quots) CT := source_invB hO hC hSV hSO hR hq hIF
+  have hSrc' : Source Gs G O Ps P S.invB C (Cd.upTo S.kinds S.quots) CT := source_invB hO hC hSV hSO hR hq hIF hcoll
   have hG' : ∀ f o g ks k, S.invB.funs f o = some (g, ks, k) → Gs f = none →
       G g = none ∨ AnsCall Gs G O Ps S.invB.kinds (Cd.upTo S.kinds S.quots) S.invB.cmap C CT f o g ks k :=
     fun f o g ks k h _ => .inl (hG f o g ks k h)

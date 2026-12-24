@@ -16,6 +16,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # Fresh-symbol rules on the assumptions of a proof
 

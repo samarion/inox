@@ -17,6 +17,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 /-!
 # Applications to arguments whose typing isn't refuted
 
@@ -49,13 +50,14 @@ def ParamsOpen (O : Oracle) (P : Program) : Env → List Value → List Param �
   | _, _, _ => False
 
 section Semantics
-variable {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW) {P : Program}
+variable {O : Oracle} (hO : O.Sound) (hTW : O.Answered) {P : Program}
 
 include hTW
 
 theorem unrefuted_of_typed {env : Env} {v : Value} {T : Ty} (h : O.has_type P env v T = true) :
     Unrefuted O P env v T :=
-  hTW.not_false (q := .has_type P env v T) h
+  fun hf => Bool.noConfusion (hTW.detC_functional
+    (hTW.true_detC (.has_type P env v T) (by simp [Question.IsExt]) h) hf)
 
 theorem unrefuted_agree {tys : List TypeBinding} {v1 v2 : List Binding} {v : Value} {T : Ty}
     (h : ∀ z ∈ fvT T, lookup_var v1 z = lookup_var v2 z) (hv : Unrefuted O P (.Env tys v1) v T) :

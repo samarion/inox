@@ -446,7 +446,7 @@ def QuotTys (P : Program) (G N : Ty → Prop) : Prop :=
     G (.ADTType s tps) → N (.ADTType s tps)
 
 /-- The chosen members of the classes of the values of quotients are of the types of these. -/
-theorem repsOfTy_chosen [ByResults] (hO : O.Sound) (hT : O.TypingWF P)
+theorem repsOfTy_chosen [ByResults] [KeepsAdmitted O P] (hO : O.Sound) (hT : O.TypingWF P)
     (hL : Inox.Quotient.GLaws O P (LinkRep E O P))
     (hinj : ∀ {c d f : Id}, sort_equality P c = some f → sort_equality P d = some f → c = d)
     (hN : FlatTys P N) (hq : QuotTys P G N) :
@@ -460,10 +460,10 @@ theorem repsOfTy_chosen [ByResults] (hO : O.Sound) (hT : O.TypingWF P)
     obtain ⟨-, c', env, s', args, hf', ht⟩ := hy
     cases hinj hf' hf
     obtain ⟨s, fs, he, hc⟩ := ofTy_adt_erase hv
-    refine ofTy_of_tcv (O := O) ?_
+    refine ofTy_of_tcv (A := .admitted O P) ?_
     rw [he] at hG ⊢
     have := hasE_of_type hT hO _ _ (Nat.lt_succ_self _) _ env _ (Nat.lt_succ_self _) ht
-    refine tcv_of_hasE hO.toSoundRest hN ?_ (hq c s fs tps hc (by simp [hf]) hG)
+    refine tcv_of_hasE hO hN ?_ (hq c s fs tps hc (by simp [hf]) hG)
     rw [Intended.resolveT] at this
     simp only [erase] at this ⊢
     cases this with
@@ -582,7 +582,8 @@ variable {O : Oracle} {fns : List FunDef} {is : List Interpretation} {eqm : Func
 
 /-- Values are lowered as the values with the chosen members of the classes of the quotients in
 them. -/
-theorem repsOk_chosen [ByResults] {E : Bool → Id → Bool} {N : Ty → Prop} {W : Id → List Ty → Bool} (hO : O.Sound)
+theorem repsOk_chosen [ByResults] {E : Bool → Id → Bool} {N : Ty → Prop} {W : Id → List Ty → Bool}
+    [KeepsAdmitted O (.Program fns cs ss is eqm ft)] (hO : O.Sound)
     (hTW : O.TypingWF (.Program fns cs ss is eqm ft)) (hM : dataMapOk cs ss K D M = true)
     (hA : AritiesOk ss M) (hC : ∀ T v, ∃ B, C (cd T v) = some B ∧ B v) (hG : ClosedUnder cs ss G)
     (hrep : C.rep = chosenRep O (.Program fns cs ss is eqm ft)

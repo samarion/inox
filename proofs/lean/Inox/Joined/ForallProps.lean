@@ -40,7 +40,7 @@ theorem propForm_not_stuck {A : Asm} {G : Graph} {O : Oracle} {P : Program} {m :
 
 /-- Under the parameters of a quantifier, the variables in scope are values of their declared types
 (`LetCtx.under`). -/
-theorem declV_under (hO : O.Sound) (hTW : O.TypingWF Ps) {Δ : Id → Option Ty} {vars : List Binding}
+theorem declV_under [KeepsAdmitted O Ps] (hO : O.Sound) (hTW : O.TypingWF Ps) {Δ : Id → Option Ty} {vars : List Binding}
     (h : DeclV O Ps Δ vars) : ∀ {ps : List Param} {us : List Value} {bs : List Binding},
       DataTyped O Ps ps us → bind_all (param_ids ps) us = .Ok bs →
       DeclV O Ps (fun x => (declTy Ps (declParams ps) Δ x).filter fun T =>
@@ -72,7 +72,7 @@ theorem declV_under (hO : O.Sound) (hTW : O.TypingWF Ps) {Δ : Id → Option Ty}
           simp only [declParams, List.map_cons, List.lookup_cons_self, Option.isNone_some, Bool.false_or,
             Bool.not_eq_true'] at hn
           obtain ⟨E, hE⟩ := ht.1 hn
-          exact tcv_of_has_type_nil hO hTW (hasTyFieldsB_ok hok.1) hok.2 hE
+          exact tcv_of_has_type_nil hO hTW (hasTyFieldsB_ok hok.1.1) hok.1.2 (eqCovB_ok hok.2) hE
         · cases hx
       · simp only [hxy, dite_false]
         refine declV_under hO hTW h ht.2 hb0 x T ?_
@@ -101,7 +101,7 @@ quantifiers that hold where they do, given that `plow` lowers the bodies to what
 for the quantifiers in them that `lowerForallP` lowers. `Good` are the environments of the query, which
 the parameters extend. At the top level, where the environment of the input is `E0`, the guards of
 `tysD`, of types that mention the variables `vs`, are of `GuardUpD` in `E0`. -/
-theorem lowerForallP_sound (hO : O.Sound) (hTW : O.TypingWF Ps) {M : List (Id × List Ty × Id)}
+theorem lowerForallP_sound [KeepsAdmitted O Ps] (hO : O.Sound) (hTW : O.TypingWF Ps) {M : List (Id × List Ty × Id)}
     {tys : List (Id × LK × Ty)} {tysD : List (Id × LK × Ty × List (Id × Expr))} {vs : List Id}
     {E0 : List Binding} {ge fe : Ty → Option (Ty × LK)} {D : List Data} {Sq : List Sig}
     {Γt : List (Id × Ty)} {plow : (LetCtx → Expr → Expr → Bool) → LetCtx → Expr → Expr → Bool}

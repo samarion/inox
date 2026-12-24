@@ -7,6 +7,7 @@ import all Inox.Semantics
 
 @[expose] public section
 
+
 /-!
 # The typing of lowered values, for every type
 
@@ -22,7 +23,7 @@ type and its predicate, which holds of `v`; a tuple or a dependent tuple is its 
 its type and kind; a set, a map or a bag is its elements, keys and values; a value of a datatype is
 its fields, of the types of its constructor at the type arguments, and its invariant; a type
 parameter is the type that it stands for; a function or a dependent function is the typing of its
-applications. Its premises are those of `Oracle.TypingWF`, as the checkers that read the input
+applications. Its premises are those of `Oracle.Answered`, as the checkers that read the input
 take them.
 
 The unfolding of the semantics (`has_type_ref`, `has_type_tuple`, ...) holds both ways, the
@@ -34,7 +35,10 @@ namespace Inox.Lowered
 open Inox.Semantics
 open Inox.Encoded (IsPrim)
 
-variable {O : Oracle} (hO : O.Sound) {PW : Program} (hTW : O.TypingWF PW)
+/-- An oracle that admits every closure in a program is one of `Answered`. -/
+instance {O : Oracle} {P : Program} : CoeOut (O.TypingWF P) O.Answered := ⟨(·.toAnswered)⟩
+
+variable {O : Oracle} (hO : O.Sound) (hTW : O.Answered)
 
 /-! ## The unfolding of typing in the semantics -/
 
@@ -53,6 +57,9 @@ def SigmaTyped (O : Oracle) (P : Program) : Env → List Value → List Param �
   | env, v :: vs, .Param x t :: ps, tb =>
     O.has_type P env v t = true ∧ SigmaTyped O P (env_bind env x v) vs ps tb
   | _, _, _, _ => False
+
+/-- `twf` with the determined answers of an oracle that answers as determined. -/
+macro_rules | `(tactic| twf) => `(tactic| (apply Oracle.Answered.wf (by assumption); assumption))
 
 section Semantic
 include hO hTW

@@ -1414,7 +1414,7 @@ the reader reads as the bag of the pairs (`Input.bagChain`), where the unions ha
 bag (`InputBagValue.chain_value`): the keys and the values of the pairs have the values of their
 read-back forms, and wherever the unions have a value, the keys of the steps, and those that their
 conditions compare them with, evaluate to elements on which the equality of the program is an
-equivalence `E` (`Bags.KeyEq`), and aren't propositions as the reader tells them, the values
+equivalence `E` with any fuel (`Bags.KeyEq`, `Bags.KeyAll`), and aren't propositions as the reader tells them, the values
 evaluate to integers (`StepEval`), and the condition of each step finds a key equal to its own
 exactly when one of the later keys is (`ChainOk`). -/
 def ChainEval (N : Names) (c : Inox.Input.Ctx) (e : Expr) : Prop :=
@@ -1424,18 +1424,18 @@ def ChainEval (N : Names) (c : Inox.Input.Ctx) (e : Expr) : Prop :=
     RefPairs As O P (steps.map fun s => .ExprPair s.2.1 s.2.2)
       (steps.map (InputBagValue.rbPair N c)) ∧
     O.Sound ∧ ∃ (K : Value → Prop) (E : Value → Value → Bool), Bags.KeyEq O P K E ∧
-      ∀ fuel env v, fevalA As noGraph O P fuel env e = .Ok v →
+      Bags.KeyAll O P K E ∧ ∀ fuel env v, fevalA As noGraph O P fuel env e = .Ok v →
         ∃ vals, InputBagValue.Rel2 (InputBagValue.StepEval As noGraph O P fuel env K) steps vals ∧
           InputBagValue.ChainOk E vals
 
 /-- **The unions of a bag have the value of the bag that they read back as** (`ChainEval`). -/
 theorem ref_chain {N : Names} {c : Inox.Input.Ctx} {e : Expr} (h : ChainEval As O P N c e) :
     Ref As O P e (readBack N c e) := by
-  obtain ⟨T, steps, rfl, ⟨s, x, hp, hch⟩, hr, hO, K, E, hE, hv⟩ := h
+  obtain ⟨T, steps, rfl, ⟨s, x, hp, hch⟩, hr, hO, K, E, hE, hA, hv⟩ := h
   rw [InputBagValue.readBack_chain N c hp hch]
   intro fuel env v he
   obtain ⟨vals, hs, hok⟩ := hv fuel env v he
-  rw [InputBagValue.chain_value hO hE T hs hok] at he
+  rw [InputBagValue.chain_value hO hE hA T hs hok] at he
   exact cong_FiniteBag hr fuel env v he
 
 mutual

@@ -9,6 +9,7 @@ import all Inox.Semantics
 
 @[expose] public section
 
+
 namespace Inox.Lowered
 
 open Inox.Semantics
@@ -26,7 +27,7 @@ noncomputable def unintEval (Gs : Graph) (O : Oracle) (Ps : Program) (fuel : Int
   if fuel ≤ 0 then .OutOfFuel else
   match Ps with
   | .Program _ _ _ is _ _ => match lookup_interpretation is f [] with
-    | .Ok (.Interpretation _ _ params body) => match bind_all params vs with
+    | .Ok (.Interpretation _ _ params _ _ body) => match bind_all params vs with
       | .Ok bs => feval Gs O Ps (fuel - 1) (.Env [] bs) body
       | .Stuck => .Stuck
       | .OutOfFuel => .OutOfFuel
@@ -58,7 +59,7 @@ noncomputable def unintEvalAt (Gs : Graph) (O : Oracle) (Ps : Program) (fuel : I
   if fuel ≤ 0 then .OutOfFuel else
   match Ps with
   | .Program _ _ _ is _ _ => match lookup_interpretation is f θ with
-    | .Ok (.Interpretation _ _ params body) => match bind_all params vs with
+    | .Ok (.Interpretation _ _ params _ _ body) => match bind_all params vs with
       | .Ok bs => feval Gs O Ps (fuel - 1) (.Env [] bs) body
       | .Stuck => .Stuck
       | .OutOfFuel => .OutOfFuel

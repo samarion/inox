@@ -69,11 +69,11 @@ theorem perTys_of_kn : ∀ (Ts : List Ty), knTys (pSs P) (shSorts (pCs P) (pSs P
 end
 
 /-- An admitted value of an erased type is one that `fnSpec` admits. -/
-theorem adm_of_admitted (hO : O.Sound) {T : Ty} {v : Value} (hE : erase T = T)
+theorem adm_of_admitted [KeepsAdmitted O P] (hO : O.Sound) {T : Ty} {v : Value} (hE : erase T = T)
     (hT : perTy P T = true) (h : admitted O P T v = true) : (fnSpec O P).adm T v := by
   have ha := h
   simp only [admitted, Bool.and_eq_true] at ha
-  exact ⟨hE, hT, h, hE ▸ (admissible_iff_tcv hO.toSoundRest).mp ha.1⟩
+  exact ⟨hE, hT, h, hE ▸ (admissible_iff_tcad KeepsAdmitted.distinct hO.toSoundRest KeepsAdmitted.checked KeepsAdmitted.ev).mp ha.1⟩
 
 theorem fnHasType_iff (hO : O.Sound) {Ts : List Ty} {U : Ty} {f : Value} {E : List Binding}
     (hTs : erase_all Ts = Ts) (hU : erase U = U)
@@ -166,7 +166,7 @@ theorem perL_same_iff {Ts : List Ty} (h : ∀ T ∈ Ts, PerOk O P T) :
 include hTW hA in
 /-- `PerOk` of a type of functions between types of `PerOk` without refinements, whose questions
 about the types of the admitted closures are determined. -/
-theorem perOk_fn {Ts : List Ty} {U : Ty} (hEr : erase (.FunctionType Ts U) = .FunctionType Ts U)
+theorem perOk_fn [KeepsAdmitted O P] {Ts : List Ty} {U : Ty} (hEr : erase (.FunctionType Ts U) = .FunctionType Ts U)
     (hTp : perTy P (.FunctionType Ts U) = true)
     (hDf : ∀ {f : Value} {E : List Binding}, admitted O P (.FunctionType Ts U) f = true →
       O.WF (.function_has_type P (.Env [] E) f Ts U) ∧
@@ -360,8 +360,11 @@ theorem perOk_tuple {Ts : List Ty} (h : ∀ T ∈ Ts, PerOk O P T) : PerOk O P (
 
 include hTW in
 theorem perOk_sh {T : Ty} (h : Sh P T)
-    (hT : ∀ a b, PerT (fnSpec O P) T a b ↔ valTy (pCs P) (pSs P) T a = true ∧
-      valTy (pCs P) (pSs P) T b = true ∧ canonD a = canonD b) : PerOk O P T := by
+    (hT : ∀ a b, PerT (fnSpec O P) T a b ↔ TcvB O P T a b ∧ canonD a = canonD b) : PerOk O P T := by
+  replace hT : ∀ a b, PerT (fnSpec O P) T a b ↔ valTy (pCs P) (pSs P) T a = true ∧
+      valTy (pCs P) (pSs P) T b = true ∧ canonD a = canonD b := fun a b => (hT a b).trans
+    ⟨fun h => ⟨tcv_valTy h.1.1, tcv_valTy h.1.2, h.2⟩, fun ⟨ha, hb, hc⟩ =>
+      ⟨⟨tcv_of_sh hO _ T a (Nat.lt_succ_self _) h ha, tcv_of_sh hO _ T b (Nat.lt_succ_self _) h hb⟩, hc⟩⟩
   have hv := fun E v => has_type_sh hO hTW hTW _ T v E (Nat.lt_succ_self _) h
   refine ⟨fun E v => by simp [hv, hT], fun a b ha hb => ?_⟩
   rw [hv] at ha hb
@@ -372,7 +375,7 @@ theorem perOk_sh {T : Ty} (h : Sh P T)
   · exact same_zero (by omega) _ _
 
 include hTW hD hA in
-theorem perOk : ∀ (T : Ty), Kn P T → PerOk O P T
+theorem perOk [KeepsAdmitted O P] : ∀ (T : Ty), Kn P T → PerOk O P T
   | .FunctionType Ts U, h => by
     have h' := h
     simp only [Kn, knTy, Bool.and_eq_true, knTys_iff] at h'
@@ -393,14 +396,14 @@ include hTW hD hA in
 /-- Inox gives a type of `knTy` exactly to the values that are the same as themselves as functions:
 admitted closures that keep the type, that are total where functions are, and that take the same
 arguments to the same results. -/
-theorem has_type_iff_per {T : Ty} (hT : Kn P T) (E : List Binding) (v : Value) :
+theorem has_type_iff_per [KeepsAdmitted O P] {T : Ty} (hT : Kn P T) (E : List Binding) (v : Value) :
     O.has_type P (.Env [] E) v T = true ↔ PerT (fnSpec O P) T v v :=
   (perOk hO hTW hD hA T hT).1 E v
 
 include hTW hD hA in
 /-- Two values of a type of `knTy` are the same at every depth exactly where they are the same as
 functions. -/
-theorem same_iff_per {T : Ty} (hT : Kn P T) {a b : Value}
+theorem same_iff_per [KeepsAdmitted O P] {T : Ty} (hT : Kn P T) {a b : Value}
     (ha : O.has_type P (.Env [] []) a T = true) (hb : O.has_type P (.Env [] []) b T = true) :
     (∀ n, sameR O P n a b) ↔ PerT (fnSpec O P) T a b :=
   (perOk hO hTW hD hA T hT).2 a b ha hb

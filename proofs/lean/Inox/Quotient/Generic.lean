@@ -8,6 +8,7 @@ import all Inox.Semantics
 
 @[expose] public section
 
+
 /-!
 # Unordered pairs of any type satisfy the solver's assumption
 

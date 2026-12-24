@@ -7,6 +7,7 @@ import all Inox.Semantics
 
 @[expose] public section
 
+
 /-! The kinds whose equality the lowering keeps: values of these kinds compare as their lowerings do,
 so an equality of two of them is lowered to the equality of their lowerings. -/
 

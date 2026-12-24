@@ -23,6 +23,9 @@ function values:
 - `O.ExtCoherent`: its answers on extensional equalities are those of their definitions.
 - `O.Respects`: it answers alike on equivalent function values.
 - `O.TypingWF`, for every program: it answers `true` only to well-founded questions of typing.
+- `LamsListed`, for every program: the closures that it admits in a program include those of the
+  lambdas of the bodies of its functions, with the types that these have where the bodies are typed
+  with their type parameters for themselves.
 
 On the interpretations and the values:
 
@@ -31,6 +34,10 @@ On the interpretations and the values:
   has values of the type of its result, which the front-end checks for each function. Each
   uninterpreted function without type parameters has an interpretation, and every interpretation
   is a function value of its type.
+- `InterpsFit`. Every uninterpreted function has one declaration, that of the input where it is read,
+  whose types its interpretations have at their type arguments (`SigsFit`), and these are the types
+  that the input declares (`InterpsDeclared`). Their bodies are pure, without quantifiers
+  (`InterpsPure`).
 - `InputRead.CallsChecked`. It asks something only of an input with total functions
   (`--assume-checked`): that function values give results of their result types, also outside the
   domains of their contracts (`ResultsTyped`).
@@ -49,7 +56,7 @@ The other forms of the theorem differ in these hypotheses:
 | Theorem | Hypotheses on Logos and the oracle | What differs |
 |---|---|---|
 | `certify_sound` | all the above | |
-| `certify_sound_intended` | `LogosSound`, `LogosTyping` | the oracle is `Oracle.intended.extVariant`, which the semantics means and which has the four properties |
+| `certify_sound_intended` | `LogosSound`, `LogosTyping` | the oracle is `Oracle.listing`, which answers as the semantics means and has the five properties |
 | `certify_sound_closed` ([`Inox/Closed.lean`](../Inox/Closed.lean)) | none | that oracle, with the proofs of Logos (the `InoxClosed` target) |
 | `certifyTotal_sound` | all the above, and `TypesDetR` of the programs of the input whose functions are total | about `certifyTotal` |
 
@@ -100,14 +107,10 @@ asked is not proved.
   read gets no theorem; `inox-solution` says what is not read. So does a certificate outside the fragment of `sourceCheck`
   (functions of `Unit`, the constant arrays that Logos reads as declared
   symbols).
-- **The hypothesis on quotients.** Of an input with quotients, sorts whose
-  values are compared by an equivalence that the program gives, `certify_sound`
-  takes what the solver assumes of them (`InputRead.QuotientsAssumed`): that the
-  equivalences are ones and that no function or constraint tells the members of a
-  class apart. Inox doesn't check it, and Stainless proves it of its quotient
-  classes with their laws. An input without quotients satisfies it. Next to
-  quotients, the theorem concludes about the function values that don't tell the
-  members of a class apart (`InputRead.CongruentValues`).
+- **Merges of bags in inputs with total functions.** The checker takes the encoding of the bags of an
+  input with total functions (`--assume-checked`) only where it has no uninterpreted functions
+  (`untold`): nothing proves yet that the merges give results of their types at all arguments, as
+  `InputRead.CallsChecked` asks.
 - **Comparisons of functions under intensional equality.** The semantics
   compares functions extensionally, or not at all. An input that compares values
   with functions where `function-equality` is `intensional`, that compares
@@ -147,7 +150,7 @@ asked is not proved.
   the input as it is, with its propositions and merges of maps, and about the
   encoded input only for bags, where a solution of the input gives one of it
   (`BagInput.solution_encoded`). What is left: bags in inputs with functions or
-  datatypes of their own, or of other elements than integers; nothing relates
+  datatypes of their own; nothing relates
   the encoded constraints to the sources of the templates; and the constructs
   that the lowering doesn't relate.
 - **The link between the proof and the script.** Nothing is left to prove

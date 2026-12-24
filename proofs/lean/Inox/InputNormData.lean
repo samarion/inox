@@ -210,8 +210,8 @@ theorem bag_remove_norm (hN : NormResp f O P) {v : Value} : ∀ {xs ys : List Ba
     rw [hN.value_eq _ _ _ _ hs]
     simp only
     by_cases hb : b = true
-    · simp only [hb, ↓reduceDIte, Result.Ok.injEq] at h ⊢
-      subst h; rfl
+    · simp only [hb, ↓reduceDIte] at h ⊢
+      exact bag_remove_norm hN h
     · simp only [hb, Bool.false_eq_true, ↓reduceDIte] at h ⊢
       rcases hr : bag_remove O P fuel xs v with ws | _ | _ <;> simp only [hr, reduceCtorEq] at h
       simp only [Result.Ok.injEq] at h
@@ -227,7 +227,7 @@ theorem bag_remove_mem {v : Value} : ∀ {xs ys : List BagEntry},
     rcases hs : O.value_eq P fuel x v with b | _ | _ <;> simp only [hs, reduceCtorEq] at h
     intro e he
     split at h
-    · cases h; exact List.mem_cons_of_mem _ he
+    · exact List.mem_cons_of_mem _ (bag_remove_mem h e he)
     · rcases hr : bag_remove O P fuel xs v with ws | _ | _ <;> simp only [hr, reduceCtorEq] at h
       simp only [Result.Ok.injEq] at h
       subst h
@@ -336,8 +336,8 @@ theorem map_remove_norm (hN : NormResp f O P) {k : Value} : ∀ {xs ys : List Ma
     rw [hN.value_eq _ _ _ _ hs]
     simp only
     by_cases hb : b = true
-    · simp only [hb, ↓reduceDIte, Result.Ok.injEq] at h ⊢
-      subst h; rfl
+    · simp only [hb, ↓reduceDIte] at h ⊢
+      exact map_remove_norm hN h
     · simp only [hb, Bool.false_eq_true, ↓reduceDIte] at h ⊢
       rcases hr : map_remove O P fuel xs k with ws | _ | _ <;> simp only [hr, reduceCtorEq] at h
       simp only [Result.Ok.injEq] at h
@@ -353,7 +353,7 @@ theorem map_remove_mem {k : Value} : ∀ {xs ys : List MapEntry},
     rcases hs : O.value_eq P fuel x k with b | _ | _ <;> simp only [hs, reduceCtorEq] at h
     intro e he
     split at h
-    · cases h; exact List.mem_cons_of_mem _ he
+    · exact List.mem_cons_of_mem _ (map_remove_mem h e he)
     · rcases hr : map_remove O P fuel xs k with ws | _ | _ <;> simp only [hr, reduceCtorEq] at h
       simp only [Result.Ok.injEq] at h
       subst h

@@ -17,6 +17,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 namespace Inox.Joined
 
 set_option linter.unusedSectionVars false

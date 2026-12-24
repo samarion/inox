@@ -3,7 +3,7 @@ module
 
 public import Inox.InputPrint
 import all Inox.InputPrint
-import all Inox.Input
+import all Inox.Reading
 import all Logos.Sexp
 import Std.Data.String.ToNat
 import all Init.Data.String.Slice
@@ -716,41 +716,43 @@ theorem strChars_strLit (cs : List Int) (h : ∀ k ∈ cs, 0 ≤ k ∧ k < 16 ^ 
   simp only [strChars, String.toList_ofList, hL, hend, strBody_strChars cs h]
   simp [hq]; omega
 
-/-- The reading of a parameter of a lambda or a quantifier, as `readExpr` reads it. -/
-def paramF (c : Ctx) (n : Nat) : Sexp → Except String Param
+/-- The reading of a parameter of a lambda, or of a quantifier with the context that its sort is read
+with, as `readExpr` reads it. -/
+def paramF (c : Ctx) : Sexp → Except String Param
   | .expr [.atom x, sort] =>
-    match readSortTy c [] 100 sort, sort with
-    | some t, _ => pure (Param.Param x t)
-    | none, .expr (.atom "!" :: _) => .error s!"the refined parameter {x}"
-    | none, _ =>
-      if refinedIn 100 sort then .error s!"the refined parameter {x}"
-      else do pure (Param.Param x (kindTy c.elem (← kindOfSort c n sort)))
+    match paramTyOf c sort with
+    | some t => pure (Param.Param x t)
+    | none => .error s!"the sort of the parameter {x}"
   | _ => .error "a parameter"
 
 theorem read_lambda (c : Ctx) (m : Nat) (ps : List Sexp) (b : Sexp) :
     readExpr c (m + 1) (.expr [.atom "lambda", .expr ps, b]) =
-      (do let ps ← ps.mapM (paramF c m); pure (.Lambda ps (← readExpr c m b))) := rfl
+      (do let ps ← ps.mapM (paramF c); pure (.Lambda ps (← readExpr c m b))) := rfl
 
 theorem read_forall (c : Ctx) (m : Nat) (ps : List Sexp) (b : Sexp) :
     readExpr c (m + 1) (.expr [.atom "forall", .expr ps, b]) =
-      (do let ps ← ps.mapM (paramF c m); pure (.Forall ps (← readExpr c m b))) := rfl
+      (do let ps ← ps.mapM (paramF { c with pred := fun p => (readExpr c m p).toOption })
+          pure (.Forall ps (← readExpr c m b))) := rfl
 
-theorem paramF_ok (c : Ctx) (n : Nat) (x : String) (s : Sexp) (t : Ty)
-    (h : readSortTy c [] 100 s = some t) : paramF c n (.expr [.atom x, s]) = .ok (.Param x t) := by
+theorem paramF_ok (c : Ctx) (x : String) (s : Sexp) (t : Ty)
+    (h : paramTyOf c s = some t) : paramF c (.expr [.atom x, s]) = .ok (.Param x t) := by
   simp only [paramF, h]; rfl
 
-theorem read_params (N : Names) (c : Ctx) (n : Nat) : ∀ (ps : List Param) (ss : List Sexp),
-    ParamsOk N c ps → printSorteds N ps = some ss → ss.mapM (paramF c n) = .ok ps
-  | [], ss, _, hp => by simp [printSorteds] at hp; subst hp; rfl
+theorem read_params (N : Names) (c : Ctx) : ∀ (ps : List Param) (ss : List Sexp),
+    ParamsOk N c ps → printSorteds N ps = some ss → ss.mapM (paramF c) = .ok ps ∧
+      ∀ n, ss.mapM (paramF { c with pred := fun p => (readExpr c n p).toOption }) = .ok ps
+  | [], ss, _, hp => by simp [printSorteds] at hp; subst hp; exact ⟨rfl, fun _ => rfl⟩
   | .Param x t :: ps, ss, hok, hp => by
     rcases ht : printTy N t with _ | st <;> rcases hss : printSorteds N ps with _ | ss' <;>
       simp [printSorteds, printSorted, ht, hss] at hp
     subst hp
     simp only [ParamsOk] at hok
-    obtain ⟨⟨s', hs', hr⟩, hok⟩ := hok
+    obtain ⟨⟨s', hs', hr, hq⟩, hok⟩ := hok
     rw [ht] at hs'; cases hs'
-    rw [List.mapM_cons, paramF_ok c n x _ t hr, read_params N c n ps ss' hok hss]
-    rfl
+    have ih := read_params N c ps ss' hok hss
+    refine ⟨?_, fun n => ?_⟩
+    · rw [List.mapM_cons, paramF_ok c x _ t hr, ih.1]; rfl
+    · rw [List.mapM_cons, paramF_ok _ x _ t (hq n), ih.2 n]; rfl
 
 theorem read_of_sym {c : Ctx} {m : Nat} {s : Sexp} {r : Except String Expr}
     (h : readSym c (readExpr c m) s = some r) : readExpr c (m + 1) s = r := by
@@ -921,8 +923,9 @@ theorem read_bagempty (c : Ctx) (m : Nat) (t : Sexp) :
 
 theorem read_singleton (c : Ctx) (m : Nat) (e k : Sexp) :
     readExpr c (m + 1) (.expr [.atom "bag.singleton", e, k]) =
-      (do pure (.FiniteBag [.ExprPair (← readExpr c m e) (← readExpr c m k)]
-        (if c.ints then .IntegerType else elemTy c.table c.elem))) := rfl
+      match c.elem with
+      | some t => do pure (.FiniteBag [.ExprPair (← readExpr c m e) (← readExpr c m k)] t)
+      | none => .error "a bag of one element of an unknown sort" := rfl
 
 theorem read_const (c : Ctx) (m : Nat) (k v d : Sexp) :
     readExpr c (m + 1) (.expr [.expr [.atom "as", .atom "const", .expr [.atom "Array", k, v]], d]) =

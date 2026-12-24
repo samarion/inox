@@ -1,9 +1,9 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
-public import Inox.Input
+public import Inox.Reading
 public import Inox.ExprEq
-import all Inox.Input
+import all Inox.Reading
 import all Logos.Sexp
 
 @[expose] public section
@@ -570,7 +570,7 @@ def timesNest : List Expr → Expr
 
 /-- The type of the elements of a bag of one element, which the reader takes from the context, as
 Inox prints the bag without it. -/
-def bagElemTy (c : Ctx) : Ty := if c.ints then .IntegerType else elemTy c.table c.elem
+def bagElemTy (c : Ctx) : Ty := c.elem.getD .IntegerType
 
 /-- The operations of what the reader reads the unions of a bag as. -/
 def readOps (c : Ctx) : UnionOps Expr where
@@ -839,9 +839,11 @@ def UnkeyedOk (N : Names) (c : Ctx) (u : Id) (tps : List Ty) : Prop :=
 def TyArgOk (N : Names) (c : Ctx) (t : Ty) : Prop :=
   ∃ s, printTy N t = some s ∧ tyOf c s = some t
 
-/-- A type of a parameter of a lambda or a quantifier that reads back as itself. -/
+/-- A type of a parameter of a lambda or a quantifier that reads back as itself, also where the
+predicates of refinements are read as expressions, as in the parameters of quantifiers. -/
 def ParamTyOk (N : Names) (c : Ctx) (t : Ty) : Prop :=
-  ∃ s, printTy N t = some s ∧ readSortTy c [] 100 s = some t
+  ∃ s, printTy N t = some s ∧ paramTyOf c s = some t ∧
+    ∀ n, paramTyOf { c with pred := fun p => (readExpr c n p).toOption } s = some t
 
 mutual
 /-- The conditions under which the print of an expression reads back as `readBack` (see above). -/
@@ -936,7 +938,9 @@ def ExprOk (N : Names) (c : Ctx) : Expr → Prop
   | .BagUnion a b => ExprOk N c a ∧ ExprOk N c b
   -- the type of the elements of a bag that isn't of one element, which Inox prints under the
   -- sort of its empty bag, reads back
-  | .FiniteBag ps t => PairsOk N c ps ∧ (ps.length ≠ 1 → TyArgOk N c t)
+  | .FiniteBag ps t => PairsOk N c ps ∧ (ps.length ≠ 1 → TyArgOk N c t) ∧
+    -- the reader takes the type of the elements of a bag of one element from the context
+    (ps.length = 1 → c.elem ≠ none)
   | .FiniteMap ps d k v => PairsOk N c ps ∧ ExprOk N c d ∧ TyArgOk N c k ∧ TyArgOk N c v
   | .MapUpdated m k v | .MapMerge m k v => ExprOk N c m ∧ ExprOk N c k ∧ ExprOk N c v
 

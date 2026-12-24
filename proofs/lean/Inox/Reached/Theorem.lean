@@ -17,6 +17,7 @@ import all Logos.Sexp
 
 @[expose] public section
 
+
 namespace Inox.Bridge
 
 open Eo
@@ -219,8 +220,7 @@ Each takes the soundness of the logic and of the oracle, and an accepted certifi
 `r` pass their checks (the section variables below). The variants differ in what more they take
 of the program and of the solution. -/
 
-variable {G : Graph} {O : Oracle} (sound : LogosSound) (hO : O.Sound) {PW : Program}
-  (hTW : O.TypingWF PW) (hty : LogosTyping) {certificate : Logos.Sexp} {checked : Checked}
+variable {G : Graph} {O : Oracle} (sound : LogosSound) (hO : O.Sound) (hTW : O.Answered) (hty : LogosTyping) {certificate : Logos.Sexp} {checked : Checked}
   {r : TermSteps} (hAccept : accept certificate = .ok checked) {tups : List SmtEval.native_String}
   {fns : FnHints}
 include sound hO hTW hty hAccept

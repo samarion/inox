@@ -1,6 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
+public import Inox.Joined.CollDistinct
 public import Inox.Joined.ClassClo
 public import Inox.Joined.ExtTy
 import all Inox.Semantics
@@ -90,38 +91,34 @@ def ResTo (Ws : Oracle → Prop) (O : Oracle) (P : Program) (Ts : List Ty) (b c 
 
 /-- Type-checked closures of functions with first-order results that have the same results, as a leaf
 relation. -/
-def resLeaf (Ws : Oracle → Prop) (O : Oracle) (P : Program) : LeafRel where
-  rel Ts U b c := TCV O P (.FunctionType Ts U) b ∧ TCV O P (.FunctionType Ts U) c ∧ FoTy P U ∧
-    ResTo Ws O P Ts b c ∧ ResTo Ws O P Ts c b
-  syn := True
+def resLeaf (Ws : Oracle → Prop) (O : Oracle) (P : Program) : LeafRel :=
+  askLeaf (.admitted O P) P fun Ts U b c =>
+    TCV O P (.FunctionType Ts U) b ∧ TCV O P (.FunctionType Ts U) c ∧ FoTy P U ∧
+      ResTo Ws O P Ts b c ∧ ResTo Ws O P Ts c b
 
-instance : Syn (some (resLeaf Ws O P)) := ⟨fun _ h => by cases h; trivial⟩
-
-theorem trq_resLeaf {V : Oracle → Prop} {T : Ty} {a b : Value}
-    (h : TRq V P (some (resLeaf Ws O P)) T a b) : TCV O P T a ∧ TCV O P T b :=
-  trq_tcv h ⟨_, rfl, fun _ _ _ _ h => ⟨h.1, h.2.1⟩⟩
-
-theorem trlq_resLeaf {V : Oracle → Prop} {Ts : List Ty} {xs ys : List Value}
-    (h : TRLq V P (some (resLeaf Ws O P)) Ts xs ys) : TCVL O P Ts xs ∧ TCVL O P Ts ys :=
-  trlq_tcv h ⟨_, rfl, fun _ _ _ _ h => ⟨h.1, h.2.1⟩⟩
+instance [KeepsAdmitted O P] : Takes (.admitted O P) P (some (resLeaf Ws O P)) :=
+  inferInstanceAs (Takes _ P (some (askLeaf (.admitted O P) P _)))
 
 section
-variable (hW : ∀ W, Ws W → Runs W P) (hA : ∀ W, Ws W → ApplyMono W P)
-include hW hA
+variable [KeepsAdmitted O P] (hO : O.Sound) (hW : ∀ W, Ws W → Runs W P)
+  (hA : ∀ W, Ws W → ApplyMono W P)
+include hO hW hA
 
 /-- Closures with the same results give related results at related arguments. -/
 theorem resLeaf_ok {V : Oracle → Prop} (hV : ∀ W, V W → Ws W) :
     LeafOk V P (some (resLeaf Ws O P)) := by
   rintro L hL
   cases hL
-  refine ⟨trivial, ?_⟩
-  rintro Ts U b c ⟨-, hc, hU, hbc, -⟩ xs ys hxy W w n r hr
-  have hy := (trlq_resLeaf hxy).2
+  refine ⟨trivial, askLeaf_keeps fun W w =>
+    ⟨(hW W (hV W w)).rest, (hW W (hV W w)).mono, collsOk_admitted hO (hW W (hV W w)).rest⟩, ?_⟩
+  rintro Ts U b c ⟨-, hc, hU, hbc, -⟩ xs ys hxy hy W w n r hr
+  have hy := leafAsksL_ask.1 hy
   obtain ⟨N, r', hr', he⟩ := hbc W (hV W w) ys hy n r hr
   have hrun := hW W (hV W w)
   refine ⟨N, r', fun m hm => hA W (hV W w) _ _ hm _ _ _ hr', fun a ha => ?_⟩
+  have := collsOk_admitted (P := P) hO hrun.rest
   exact .perm hU (tr_valTy ha)
-    (tcv_valTy (tcv_apply (fun _ => tcv_eval hrun.rest hrun.mono _) (tcv_oracle hc) (tcvl_oracle hy) hr'))
+    (tcv_valTy (tcva_apply (fun _ => tcva_eval_at hrun.rest hrun.mono _) hc hy hr'))
     ((tr_fo ha hU).trans he)
 
 /-- Closures related with the leaf relation have the same results. -/
@@ -129,9 +126,10 @@ theorem resTo_of_trq {Ts : List Ty} {U : Ty} {f g : Value} (hU : FoTy P U)
     (h : TRq Ws P (some (resLeaf Ws O P)) (.FunctionType Ts U) f g) : ResTo Ws O P Ts f g := by
   intro W w xs hx n r hr
   have hrun := hW W w
-  have hok := resLeaf_ok (O := O) hW hA fun _ h => h
+  have hok := resLeaf_ok (O := O) hO hW hA fun _ h => h
   obtain ⟨N, r', hrr, hN⟩ := tr_apply_leaf w
-    (fun _ => tr_congr_leaf w hrun.rest hrun.mono hok _) hok h (tcvl_tr hx) r hr
+    (fun _ => tr_congr_leaf w hrun.rest hrun.mono hok _) hok h (tcvl_tr hx)
+      (leafAsksL_ask.2 hx) (leafAsksL_ask.2 hx) r hr
   exact ⟨N, r', hN N (Int.le_refl _), tr_fo hrr hU⟩
 
 theorem resLeaf_symm {V : Oracle → Prop} : LeafSymm V P (some (resLeaf Ws O P)) := by
@@ -139,20 +137,20 @@ theorem resLeaf_symm {V : Oracle → Prop} : LeafSymm V P (some (resLeaf Ws O P)
   refine trq_symm_of h fun L hL => ?_
   cases hL
   refine ⟨fun Ts U a b c hab hba ⟨hb, hc, hU, hbc, hcb⟩ => ?_, fun h => absurd trivial h⟩
-  have ha := (trq_resLeaf hab).1
+  have ha := (trq_fn_asks (fun h => ⟨h.1, h.2.1⟩) hab rfl rfl).1
   refine .comp (hs := trivial) (.comp (hs := trivial) (tcv_tr hc) ⟨hc, hb, hU, hcb, hbc⟩
     (tcv_closure hc) (tcv_closure hb)) ⟨hb, ha, hU, ?_, ?_⟩ (tcv_closure hc) (tcv_closure ha)
-  · exact resTo_of_trq hW hA hU (trq_worlds hba (by simp))
-  · exact resTo_of_trq hW hA hU (trq_worlds hab (by simp))
+  · exact resTo_of_trq hO hW hA hU (trq_worlds hba (by simp))
+  · exact resTo_of_trq hO hW hA hU (trq_worlds hab (by simp))
 
-theorem resLeaf_oks : LeafOks Ws P (some (resLeaf Ws O P)) := fun _ _ hV =>
-  ⟨resLeaf_ok hW hA hV, resLeaf_symm hW hA⟩
+theorem resLeaf_oks : LeafOks Ws (.admitted O P) P (some (resLeaf Ws O P)) :=
+  ⟨inferInstance, fun _ _ hV => ⟨resLeaf_ok hO hW hA hV, resLeaf_symm hO hW hA⟩⟩
 
 end
 
 /-- **Function values with the same results are of one class**, where the results are of a
 first-order type: at all arguments of type-checked closures, with every oracle of `World`. -/
-theorem csame_of_same (hO : O.Sound) {P' : Program} (hTW : O.TypingWF P') {Ts : List Ty} {U : Ty}
+theorem csame_of_same [KeepsAdmitted O P] (hO : O.Sound) {P' : Program} (hTW : O.TypingWF P') {Ts : List Ty} {U : Ty}
     (hU : FoTy P U) {f g : Value} (hf : SelfT O P (.FunctionType Ts U) f)
     (hg : SelfT O P (.FunctionType Ts U) g) (h1 : ResTo (World O P) O P Ts f g)
     (h2 : ResTo (World O P) O P Ts g f) : CSame O P (.FunctionType Ts U) f g := by
@@ -163,7 +161,7 @@ theorem csame_of_same (hO : O.Sound) {P' : Program} (hTW : O.TypingWF P') {Ts : 
     · exact applyMono_withAnswers hO qa
   have tf := hf.tcv
   have tg := hg.tcv
-  exact .step ⟨hf, hg, .inl (.tr _ (resLeaf_oks (O := O) hW hA)
+  exact .step ⟨hf, hg, .inl (.tr _ (resLeaf_oks (O := O) hO hW hA)
     (.comp (hs := trivial) (tcv_tr tf) ⟨tf, tg, hU, h1, h2⟩ (tcv_closure tf) (tcv_closure tg))
     (.comp (hs := trivial) (tcv_tr tg) ⟨tg, tf, hU, h2, h1⟩ (tcv_closure tg) (tcv_closure tf)))⟩
 

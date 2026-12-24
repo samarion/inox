@@ -9,6 +9,7 @@ import all Inox.Semantics
 
 @[expose] public section
 
+
 /-!
 # What has a value in the semantics has it in the evaluator of the proofs
 
@@ -287,8 +288,8 @@ is complete for `P` (`Inox.Complete.good_of_detC`). -/
 def Decides (O : Oracle) (P : Program) : Prop :=
   ∀ q, ¬ q.IsExt → Inox.Complete.OnP P q → O.answer q = true → Inox.Complete.Good O q
 
-theorem decides {O : Oracle} {PW : Program} (hO : O.Sound) (hR : O.Respects)
-    (hT : O.TypingWF PW) (P : Program) : Decides O P :=
+theorem decides {O : Oracle} (hO : O.Sound) (hR : O.Respects)
+    (hT : O.Answered) (P : Program) : Decides O P :=
   fun q hq hon ha => Inox.Complete.good_of_detC hO hR hT (hT.true_detC q hq ha) hon
 
 /-- An application of a function value with a value in the semantics has it in the evaluator of the

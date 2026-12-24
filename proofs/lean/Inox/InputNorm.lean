@@ -66,7 +66,7 @@ def normFD : FunDef → FunDef
 
 /-- The interpretation `i`, with its body rewritten by `f`. -/
 def normI : Interpretation → Interpretation
-  | .Interpretation u tps xs b => .Interpretation u tps xs (f b)
+  | .Interpretation u tps xs ts r b => .Interpretation u tps xs ts r (f b)
 
 /-- The program `P`, with the bodies of its functions and interpretations rewritten by `f`. -/
 def normP : Program → Program
