@@ -37,14 +37,18 @@ open Inox.Semantics Inox.Bags Inox.Encoded Inox.Input Inox.Joined
 def boundTy (R : InputRead) (ctx : List Param) (e : Expr) : Option Ty :=
   tcE R.ctors R.sorts [] [] (ctx.map fun | .Param x t => (x, t)) e
 
+/-- The variables of a scope with their types without refinements. -/
+def eraseCtx (ctx : List Param) : List Param := ctx.map fun | .Param x t => .Param x (erase t)
+
 /-- The lambdas of the functions, sorts, variables and constraints of the input, with the variables
-in scope. -/
+in scope and their types without refinements: the types of `CtxTyped`, and those that the encoder keeps up to
+the names of the datatype of bags. -/
 def inputLams (R : InputRead) : List LambdaEntry :=
   let vars := R.vars.map fun p => Param.Param p.1 p.2
   (R.funs.flatMap (Inox.Lams.funLams (boundTy R)) ++ R.ctors.flatMap (Inox.Lams.ctorLams (boundTy R)) ++
     Inox.Lams.tysLams (boundTy R) [] (R.vars.map Prod.snd) ++
     Inox.Lams.exprsLams (boundTy R) vars R.query ++ Inox.Lams.exprsLams (boundTy R) vars R.final).map
-      fun (ps, b, ctx) => .LambdaEntry ps b ctx
+      fun (ps, b, ctx) => .LambdaEntry ps b (eraseCtx ctx)
 
 /-- The calls in the bodies of the lambdas `Ls`. -/
 def lamCalls (R : InputRead) (Ls : List LambdaEntry) : List (Id × List Ty) :=
