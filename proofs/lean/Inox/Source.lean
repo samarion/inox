@@ -2944,20 +2944,24 @@ def codeFailHints (r : TermSteps) (hs : List (native_String × SmtType)) :
     List (native_String × SmtType) :=
   r.fns.codeFails.filterMap fun p => (hs.lookup p.2).map fun T => (p.1, boolRes T)
 
-/-- The signatures of the functions that the query, the equations of `r` and the bodies of its
-lambdas call and that no equation defines, those that apply codes and those of the failures of these applications that the
-hints name (`codeHeads`, `codeFailHints`), those that only the assumptions of a body call (in the
+/-- The functions that the query, the equations of `r` and the bodies of its
+lambdas call, those that apply codes (`codeHeads`), those that only the assumptions of a body call (in the
 equation's source), the typing symbols of the unrollings of typings (`typingHeads`), the functions
 that lift lambdas (`liftHeads`) and those of no parameters that the bodies mention as constants
 (`globalsOf`) and that give the codes of uninterpreted functions in these or in the steps (`unintHeads`)
-included.
-Nothing is known of them but which never get stuck (`TermSteps.safe`): the theorems hold whatever
-their bodies or their graphs are, among those of their types. -/
-def freeSigs (r : TermSteps) : List Sig :=
-  let hs := ((r.query.map __eo_to_smt ++ (r.equations ++ r.lambdas).flatMap fun e =>
+included, with their sorts. -/
+def freeHeads (r : TermSteps) : List (native_String × SmtType) :=
+  ((r.query.map __eo_to_smt ++ (r.equations ++ r.lambdas).flatMap fun e =>
         __eo_to_smt e.term :: (e.source.map __eo_to_smt).toList).flatMap heads ++
       r.equations.flatMap globalsOf ++ unintHeads r ++ failHeads r ++ typingHeads r ++ codeHeads r ++
         liftHeads r).eraseDups
+
+/-- The signatures of the functions of `freeHeads` that no equation defines, and those of the
+failures of the applications of codes that the hints name (`codeFailHints`).
+Nothing is known of them but which never get stuck (`TermSteps.safe`): the theorems hold whatever
+their bodies or their graphs are, among those of their types. -/
+def freeSigs (r : TermSteps) : List Sig :=
+  let hs := freeHeads r
   -- shared by the functions, as reading the bodies of all equations again for each takes long
   let S := sigsOf r.equations
   let as := fnArgs r
@@ -3011,15 +3015,11 @@ theorem sigOf_prop_eq (e : Equation) (h : (sigOf e).prop = true) :
 /-- The signatures of the functions of `r`: those that its equations define, then the others. -/
 def sigsR (r : TermSteps) : List Sig := sigsOf r.equations ++ freeSigs r
 
-/-- The sorts of the functions that no equation defines (`freeSigs`): those that the query and
-the equations apply, the functions of no parameters that the bodies mention, those of the
-failures of applications, and those that the hints name (`failHints`, `appHints`, `ordHints`),
-as the facts apply them. Their signatures may mention datatypes that no term of the equations,
-the base clauses or the query has. -/
+/-- The sorts of the functions that no equation defines (`freeSigs`): those of `freeHeads`, and those
+that the hints name (`failHints`, `appHints`, `ordHints`), as the facts apply them. Their signatures
+may mention datatypes that no term of the equations, the base clauses or the query has. -/
 def freeSorts (r : TermSteps) : List SmtType :=
-  let hs := ((r.query.map __eo_to_smt ++ (r.equations ++ r.lambdas).flatMap fun e =>
-        __eo_to_smt e.term :: (e.source.map __eo_to_smt).toList).flatMap heads ++
-      r.equations.flatMap globalsOf ++ failHeads r)
+  let hs := freeHeads r
   let names := (failHints r ++ appHints r ++ ordHints r).map (·.1)
   let hinted := if names.isEmpty then [] else
     ((r.facts.map __eo_to_smt).flatMap fun t => heads t ++ consts t).filter fun p =>
