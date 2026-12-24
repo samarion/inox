@@ -1,7 +1,7 @@
 /- Copyright 2009-2026 EPFL, Lausanne -/
 module
 
-public import Inox.Joined.TypedEvalIn
+public import Inox.Joined.InterpAgree
 import all Cpc.Logos
 import all Cpc.LogosTerm
 import all Cpc.Parser
@@ -33,6 +33,25 @@ the oracle, whose answers only ever come back as Booleans or integers here.
 namespace Inox.Joined
 
 open Inox.Semantics Inox.Bridge Inox.Classes
+
+/-- The expressions that `tcvIn_step_s` types by their own cases; the others are of scalar types. -/
+def stepForm : Expr → Bool
+  | .Variable .. | .Let .. | .IfExpr .. | .Assume .. | .PropAssume .. | .ADTSelector .. | .Tuple ..
+  | .TupleSelect .. | .Lambda .. | .Application .. | .FunctionInvocation .. | .UninterpretedCall ..
+  | .ADT .. | .FiniteSet .. | .SetAdd .. | .SetUnion .. | .SetIntersection .. | .SetDifference ..
+  | .FiniteBag .. | .BagAdd .. | .BagUnion .. | .BagIntersection .. | .BagDifference ..
+  | .FiniteMap .. | .MapApply .. | .MapUpdated .. | .MapMerge .. | .PropAnd .. | .PropOr ..
+  | .PropImplies .. | .PropNot .. | .PropEquals .. | .PropIf .. | .Forall .. | .ExtEquals ..
+  | .ExtElementOfSet .. | .ExtSubsetOf .. => true
+  | _ => false
+
+/-- Evaluation in `Pe` gives the other expressions, of scalar types, values of type-checked
+closures of `P` of their types, where it gives their parts such values. -/
+def ScalarStepIn (A : Ask) (P Pe : Program) (O : Oracle) : Prop :=
+  ∀ GT σ Γ e T tys vs n v, tcE (pCs P) (pSs P) GT σ Γ e = some T → stepForm e = false →
+    (∀ a ∈ valKids e, ∀ U w, tcE (pCs P) (pSs P) GT σ Γ a = some U →
+      eval O Pe true n (.Env tys vs) a = .Ok w → TCVA A P (erase U) w) →
+    eval O Pe true n (.Env tys vs) e = .Ok v → TCVA A P (erase T) v
 
 section
 variable {A : Ask} {P : Program} {O : Oracle}
