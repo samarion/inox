@@ -184,7 +184,7 @@ def lamsIn : Nat → Expr → List (List Param × Expr)
     | .PropAnd es | .PropOr es | .FunctionInvocation _ _ es | .ADT _ _ es
     | .UninterpretedCall _ _ es => all es
     | .Application f es => all (f :: es)
-    | e => match Inox.Lowered.kids e with
+    | e => match Inox.Lowered.collKids e with
       | some (_, es) => all es
       | none => []
 
@@ -275,7 +275,11 @@ def pairsI (I : Id → Option (List Id × Expr)) : Nat → Expr → Expr → Nam
     | .Not (.GreaterEquals a b), .LessThan a' b' => all [a, b] [a', b']
     | .Not (.LessThan a b), .GreaterEquals a' b' => all [a, b] [a', b']
     | .Not (.LessEquals a b), .GreaterThan a' b' => all [a, b] [a', b']
-    | .ExtEquals a b, .Equals a' b' => all [a, b] [a', b']
+    | .ExtEquals a b, .Equals a' b' | .ExtElementOfSet a b, .ElementOfSet a' b'
+    | .ExtSubsetOf a b, .SubsetOf a' b' => all [a, b] [a', b']
+    -- a set of elements, as a literal and as additions to the empty set
+    | .SetAdd s a, .FiniteSet es' _ => all ((flat (.SetAdd s a)).getD []).reverse es'
+    | .FiniteSet es _, .SetAdd s' a' => all es ((flat (.SetAdd s' a')).getD []).reverse
     | .PropNot a, .Not a' => pairsI I n a a'
     | .PropNot a, e' => pairsI I n (.Not a) e'
     | .PropAnd es, .And es' => all es es'
@@ -286,7 +290,7 @@ def pairsI (I : Id → Option (List Id × Expr)) : Nat → Expr → Expr → Nam
     | .PropImplies a b, .Implies a' b' => all [a, b] [a', b']
     | e, .Implies (.BooleanLiteral true) e' => pairsI I n e e'
     | e, e' =>
-      match kids e, kids e' with
+      match collKids e, collKids e' with
       | some (i, es), some (j, es') => if i == j then all es es' else {}
       | _, _ => {}
 
@@ -646,7 +650,7 @@ def hasUnintT : Nat → Expr → Bool
     | .UninterpretedCall _ (_ :: _) _ => true
     | .UninterpretedCall _ [] es | .FunctionInvocation _ _ es => es.any (hasUnintT n)
     | .Let _ a b => hasUnintT n a || hasUnintT n b
-    | e => match Inox.Lowered.kids e with
+    | e => match Inox.Lowered.collKids e with
       | some (_, es) => es.any (hasUnintT n)
       | none => false
 
@@ -662,13 +666,20 @@ def litShape : Expr → Bool
   | .Variable _ | .Not (.Variable _) | .BooleanLiteral true => true
   | _ => false
 
+/-- The disjunction `e` has `true` first. -/
+def trueFirst : Expr → Bool
+  | .Or (.BooleanLiteral true :: _) | .PropOr (.BooleanLiteral true :: _) => true
+  | _ => false
+
 /-- The names of the input that `pairs` matches with those of the query, position by position,
-and those that the bodies of the functions that they match call. -/
+those of the constraints of `trueFirst` with one another, and those that the bodies of the functions
+that they match call. -/
 def Link.found (R : InputRead) (r : TermSteps) : Names :=
   let P := r.equations.map funOf
-  let Qt := queryOf r.tuples (appIds r) r.query
+  let (Qm, Qt) := (queryOf r.tuples (appIds r) r.query).partition trueFirst
+  let (Rm, Rf) := R.final.partition trueFirst
   -- the expressions of the query that are those of the constraints, position by position
-  let Qc := if Qt.length == R.final.length then Qt else Qt.filter (!litShape ·)
+  let Qc := if Qt.length == Rf.length then Qt else Qt.filter (!litShape ·)
   -- under assumptions that are not `true`, the names of `typings`, which they may assume
   let rec under (q : Expr) : Expr → Names
     | .Assume _ (.BooleanLiteral true) => {}
@@ -680,7 +691,7 @@ def Link.found (R : InputRead) (r : TermSteps) : Names :=
   let I : Id → Option (List Id × Expr) := fun f => match lookup_fun R.funs f with
     | .Ok (.FunDef f0 _ ps _ _ b) => if f0 = f then some (ps, b) else none
     | _ => none
-  let N0 := ((R.final.zip Qc).map fun (q, q') => (pairsI I 1000 q q').app (under q q')).foldl
+  let N0 := ((Rf.zip Qc ++ Rm.zip Qm).map fun (q, q') => (pairsI I 1000 q q').app (under q q')).foldl
     Names.app {}
   funPairs R P (R.funs.length + 1) N0
 
@@ -700,7 +711,7 @@ def qParams : Nat → Expr → List (Id × Ty)
     | .PropAssume p b | .Assume p b | .PropImplies p b | .Let _ p b => qParams n p ++ qParams n b
     | .PropNot a => qParams n a
     | .PropAnd es | .PropOr es => es.flatMap (qParams n)
-    | e => match kids e with
+    | e => match collKids e with
       | some (_, es) => es.flatMap (qParams n)
       | none => []
 
@@ -751,7 +762,7 @@ def ctorInsts : Nat → Expr → List (Id × List Ty)
     | .PropImplies a b | .PropEquals a b | .PropAssume a b => ctorInsts n a ++ ctorInsts n b
     | .PropNot a | .Forall _ a => ctorInsts n a
     | .PropIf c a b => ctorInsts n c ++ ctorInsts n a ++ ctorInsts n b
-    | e => match kids e with
+    | e => match collKids e with
       | some (_, es) => es.flatMap (ctorInsts n)
       | none => []
 

@@ -728,12 +728,13 @@ theorem source_none {G : Graph} {O : Oracle} (hO : O.Sound) {Ps P : Program} {S 
     {C : Codes} {Cd : Vals} {CT : DCodes} (hC : Ctors Ps P S)
     (hs : NoOwnEq S.clSorts S.kinds Ps) (hr : C.Plain)
     (hcd : ∀ v, Cd.data v) (ha : ∀ c tps, S.absf c tps = none) (hd : ∀ f s, S.reads f s = none)
-    (hcoll : Cd.CollOk O Ps) :
+    (hcoll : Cd.CollOk O Ps)
+    (hcl : ∀ {g : Id} {v : Value}, Cd g v → ∃ ps b env, v = .ClosureV ps b env) :
     Source noGraph G O Ps P S C Cd CT where
   inl _ _ _ _ := rfl
   inv _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ := rfl
   ans _ _ _ _ _ _ _ h := by cases h
-  keeps := keepsEq_plain (K := S.cmap) hO hC.ctorInj hC.eqKinds hC.clKinds hs hC.noEq hr hcoll
+  keeps := keepsEq_plain (K := S.cmap) hO hC.ctorInj hC.eqKinds hC.clKinds hs hC.noEq hr hcoll hcl
   good _ _ _ _ := hcd _
   own _ _ _ _ := by rw [hr]
   abs _ _ _ _ _ h := by rw [ha] at h; cases h
@@ -946,9 +947,9 @@ theorem lowers_bothN {A : Asm} {N : Nat} (hO : O.Sound) (hF : Funs Gs O Ps P S) 
         TyOk O Θ env → ∀ r, A.as env p = some r →
           (asmC G O P).as env' p' = some r) :
     ∀ n : Nat, n ≤ N → BothAt Gs G O Ps P S A C Cd CT n := by
-  have hR : ∀ {e : LK}, S.clOk e = true →
+  have hR : ∀ {e : LK}, clK S.eqSorts S.clSorts e = true →
       ElRel O Ps P fun a b => VH S.kinds Cd S.cmap C e a b CT :=
-    fun h => hSrc.keeps.el (LSig.clOk_cl h)
+    fun h => hSrc.keeps.el h
   intro n
   induction n using Nat.strongRecOn with
   | _ n ihn' =>
@@ -2255,7 +2256,7 @@ theorem lowers_bothN {A : Asm} {N : Nat} (hO : O.Sound) (hF : Funs Gs O Ps P S) 
               cases w' <;> simp only [VK] at rs
               next A' xs' =>
               simp only [set_elems] at hr
-              have hc := (hR hok).contains hO ⟨hka, ra⟩ (set_vh hsw rs) hr
+              have hc := (hR (LSig.clOk_cl hok)).contains hO ⟨hka, ra⟩ (set_vh hsw rs) hr
               refine ⟨.prim rfl, _, ⟨rfl, rfl⟩, (max Bf (max Ne1 Ne2)),
                   fun hu => by have := Ue1 hu; have := Ue2 hu; omega, fun f hf => ?_⟩
               simp only [fevalA, feval_setA, e1 f (by omega), e2 f (by omega), set_elems, hc, Inox.Bridge.set_contains_fuel hO hC.noEq f fuel]
@@ -2299,7 +2300,7 @@ theorem lowers_bothN {A : Asm} {N : Nat} (hO : O.Sound) (hF : Funs Gs O Ps P S) 
                   cases wb' <;> simp only [VK] at rb
                   next B' ys' =>
                   simp only [set_elems] at hr
-                  replace hr := (hR hok).subset hO (set_vh hsa' ra) (set_vh hsb' rb) hr
+                  replace hr := (hR (LSig.clOk_cl hok)).subset hO (set_vh hsa' ra) (set_vh hsb' rb) hr
                   refine ⟨.prim rfl, _, ⟨rfl, rfl⟩, (max Bf (max Ne1 Ne2)),
                     fun hu => by have := Ue1 hu; have := Ue2 hu; omega, fun f hf => ?_⟩
                   simp only [fevalA, feval_setA, e1 f (by omega), e2 f (by omega), set_elems, Inox.Bridge.subset_fuel hO hC.noEq f fuel]
@@ -2492,7 +2493,7 @@ theorem lowers_bothN {A : Asm} {N : Nat} (hO : O.Sound) (hF : Funs Gs O Ps P S) 
                   obtain ⟨hxa, hA, hn, hcx⟩ := has_set_inv hsa'
                   simp only [set_elems] at hzs
                   obtain ⟨zs', hzs', hz⟩ :=
-                    (hR hok).filter (fuel := fuel) hO (set_vh hsa' ra) (set_vh hsb' rb) hzs
+                    (hR (LSig.clOk_cl hok)).filter (fuel := fuel) hO (set_vh hsa' ra) (set_vh hsb' rb) hzs
                   simp only [set_with]
                   refine ⟨.mset (pm_has hz) hA (set_filter_pd hn hzs)
                       (hSrc.keeps.coll.filter hO hzs hcx), .SetV A' zs', by
@@ -2541,7 +2542,7 @@ theorem lowers_bothN {A : Asm} {N : Nat} (hO : O.Sound) (hF : Funs Gs O Ps P S) 
                   obtain ⟨hxa, hA, hn, hcx⟩ := has_set_inv hsa'
                   simp only [set_elems] at hzs
                   obtain ⟨zs', hzs', hz⟩ :=
-                    (hR hok).filter (fuel := fuel) hO (set_vh hsa' ra) (set_vh hsb' rb) hzs
+                    (hR (LSig.clOk_cl hok)).filter (fuel := fuel) hO (set_vh hsa' ra) (set_vh hsb' rb) hzs
                   simp only [set_with]
                   refine ⟨.mset (pm_has hz) hA (set_filter_pd hn hzs)
                       (hSrc.keeps.coll.filter hO hzs hcx), .SetV A' zs', by

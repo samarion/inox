@@ -1586,6 +1586,9 @@ structure TermSteps where
   /-- the functions that no equation defines whose calls never get stuck: those that have bodies in
   the input that can't (`Inox.Bridge.safeB`), which the check of the link shows -/
   safe : List String := []
+  /-- what the query assumes of `true` of the sets that their typings take elements out of
+  (`assumeSplit`) -/
+  splits : List Term := []
 
 /-- The constant `d` of a clause of a `Witness` rule, `(=> s d)`, or with failures `(=> s (or (not
 (= e1 e2)) (or (and (not e1) (and (not e2) (and d true))) false)))`: whether the applications
@@ -1614,6 +1617,27 @@ def witFailDiffers (applied : List (String × Nat)) (terms : List Term) : Std.Ha
     if kind == "Witness" then
       for t in rest.take n do
         if let some i := witFailDiffer t then out := out.insert i
+    rest := rest.drop n
+  return out
+
+/-- The constant `d` of an instance `(=> s (= d (= (A a ws) (B b ws))))` that compares the
+applications of two function values at a point. -/
+def probeConst : Term → Option Nat
+  | .Apply (.Apply (.UOp .imp) _) (.Apply (.Apply (.UOp .eq) d@(.UConst _ _))
+      (.Apply (.Apply (.UOp .eq) (.Apply _ _)) (.Apply _ _))) => constNumber d
+  | _ => none
+
+/-- The constants `d` of the instances that compare two function values at a point (`probeConst`),
+which no other clause of `terms` mentions: the solver looks for the applications there, and asks
+nothing of `d`. -/
+def probes (applied : List (String × Nat)) (terms : List Term) : Std.HashSet Nat := Id.run do
+  let mut out : Std.HashSet Nat := {}
+  let mut rest := terms
+  for (kind, n) in applied do
+    if kind == "Instance" then
+      for t in rest.take n do
+        if let some i := probeConst t then
+          if (terms.filter fun t => (uconsts {} t).contains i).length == 1 then out := out.insert i
     rest := rest.drop n
   return out
 
@@ -1650,8 +1674,10 @@ def ruleSteps (applied : List (String × Nat)) (terms : List Term)
     rest := rest.drop n
   -- the constants of whether the applications of a witness differ, which the
   -- instance of its expression defines: the definition is a step rather than a fact of the source
-  -- expression, which fails where an application fails
+  -- expression, which fails where an application fails; and so are those of whether two function
+  -- values agree at a point
   let differs := witFailDiffers applied terms
+  let probes := probes applied terms
   let mut terms := terms
   let mut fresh : Array Step := #[]
   let mut facts : Array Term := #[]
@@ -1722,7 +1748,8 @@ def ruleSteps (applied : List (String × Nat)) (terms : List Term)
       for t in ts do
         match t with
         | .Apply (.Apply (.UOp .imp) g) (.Apply (.Apply (.UOp .eq) c@(.UConst i _)) rhs) =>
-          if differs.contains i && !defined.contains i && !fresh.any (·.const == c) then
+          if (differs.contains i || probes.contains i) && !defined.contains i &&
+              !fresh.any (·.const == c) then
             fresh := fresh.push (.defineGuarded c g rhs)
           else facts := facts.push t
         | _ => facts := facts.push t
@@ -2240,6 +2267,18 @@ def namedVars (checked : Checked) (fns : FnHints) (r : TermSteps) : List Term :=
       | none => false
     | _ => false
 
+/-- The clauses `(or true (= l l))` of the variables `l` of the lambdas of `r` that no base clause mentions
+and no step defines: those of the lambdas that the solver makes, which the link gives the values of
+their bodies where the input has them (`Inox.Joined.InputRead.addMade`). They hold in every model. -/
+def madeClauses (r : TermSteps) : List Term :=
+  let baseNames := addClauseNames {} r.base
+  let vars := r.lambdas.filterMap fun e => e.args.head?.filter fun l => match asConst (__eo_to_smt l) with
+    | some (s, _) => !baseNames.contains s && mentionsNone r.fresh l
+    | none => false
+  vars.eraseDups.map fun l =>
+    .Apply (.Apply (.UOp .or) (.Boolean true))
+      (.Apply (.Apply (.UOp .or) (Extend.mkEq l l)) (.Boolean false))
+
 /-- Whether the bridge compares the constant `w` with itself: it is no function value of `fns`, or
 one of a type whose function values a function of the script applies. -/
 def compared (fns : FnHints) (w : Term) : Bool :=
@@ -2247,15 +2286,17 @@ def compared (fns : FnHints) (w : Term) : Bool :=
   | some A => fns.apps.any fun p => beqFnTy A p.2
   | none => true
 
+/-- `t`, where `c` holds, marked as `markAssumes` marks assumptions. -/
+def markWith (c t : Term) : Term :=
+  .Apply (.Apply (.Apply (.UOp .ite) (.Apply (.Apply (.UOp .xor) c) (.Boolean false))) t) t
+
 /-- The clause `c`, or, where it is the call of a function of one parameter on a constant that isn't
 `compared`, such as the typing of an argument of a witness, `true` where `c` holds, marked as
 `markAssumes` marks assumptions. -/
 def assumeTyping (fns : FnHints) (c : Term) : Term :=
   match c with
   | .Apply (.UConst _ _) w@(.UConst _ _) =>
-    if compared fns w then c else
-    .Apply (.Apply (.Apply (.UOp .ite) (.Apply (.Apply (.UOp .xor) c) (.Boolean false)))
-      (.Boolean true)) (.Boolean true)
+    if compared fns w then c else markWith c (.Boolean true)
   | _ => c
 
 /-- The call in the term of a function of one parameter on `w`, such as that of the typing symbol of
@@ -2265,6 +2306,21 @@ def typingOf (w : Term) : Term → Option Term
     if a == w && (asConst (__eo_to_smt f)).isSome then some (.Apply f a)
     else (typingOf w f).or (typingOf w a)
   | _ => none
+
+/-- The element `e` and the rest `r` that a fact `(=> b (= s (set.union (set.insert e empty) r)))`
+of the typing of the set `s` takes out of it, with `s` and the empty set. -/
+def splitOf : Term → Option (Term × Term × Term × Term)
+  | .Apply (.Apply (.UOp .imp) _) (.Apply (.Apply (.UOp .eq) s)
+      (.Apply (.Apply (.UOp .set_union) (.Apply (.Apply (.UOp .set_insert) e) empty)) r)) =>
+    some (e, r, s, empty)
+  | _ => none
+
+/-- `true` where the set `s` is empty or made of the element `e` and the rest `r`: the unfolded typing
+of a set, as the source expressions assume it, but for the typings of the element and of the rest. -/
+def assumeSplit : Term × Term × Term × Term → Term := fun (e, r, s, empty) =>
+  let union := .Apply (.Apply (.UOp .set_union) (.Apply (.Apply (.UOp .set_insert) e) empty)) r
+  markWith (.Apply (.Apply (.Apply (.UOp .ite) (Extend.mkEq s empty)) (.Boolean true))
+    (markWith (Extend.mkEq s union) (.Boolean true))) (.Boolean true)
 
 /-- The source expressions among the clauses `terms` of the second parse, which come last. -/
 def expressionTerms (checked : Checked) (terms : List Term) : List Term :=
@@ -2714,6 +2770,14 @@ def termStepsOfW (checked : Checked) (terms : List Term)
       | .error _ => []
     let witTypings := (witArgs.filter (!compared fns ·)).filterMap fun w =>
       witMarked.findSome? (typingOf w)
+    -- the elements that the typings of sets take out of these and that a witness is about, such as
+    -- the function values of a set, stay variables of the query, as do the rests: the query assumes
+    -- of `true` that a set is empty or made of the two (`assumeSplit`)
+    let splits := facts.filterMap splitOf
+    let witNames := addClauseNames {} witSrcs
+    let splitEqs := if splits.any fun (e, _, _, _) => (asConst (__eo_to_smt e)).any (witNames.contains ·.1) then
+        (splits.filter fun (e, r, s, _) => [e, r, s].all (mentionsNone fresh)).map assumeSplit
+      else []
     let exprs := kept ++ (witArgs.filter (compared fns)).map (fun w => Extend.mkEq w w) ++ witTypings
     let (completeBase, completeFacts) :=
       (completeTerms.zip checked.complete).partition fun (t, _) => mentionsNone fresh t
@@ -2771,26 +2835,28 @@ def termStepsOfW (checked : Checked) (terms : List Term)
           Extend.mkEq r (.Apply (.Apply (.UOp .set_minus) s) (.Apply (.UOp .set_singleton) ch))]
       | _ => []
     -- unless the definitions already define them, or the marked readings of the source
-    -- expressions (`termSteps`) mention them: a symbol defined twice is no step, and neither is
-    -- a variable of the query
-    let markedNames : Std.HashSet SmtEval.native_String :=
-      if checked.expressions.any hasAssume then
+    -- expressions (`termSteps`) or the splits of the sets mention them: a symbol defined twice
+    -- is no step, and neither is a variable of the query
+    let markedNames : Std.HashSet SmtEval.native_String := addClauseNames
+      (if checked.expressions.any hasAssume then
         match marked0.get with
         | .ok (ms, _) => addClauseNames {} (expressionTerms checked ms)
         | .error _ => {}
-      else {}
+      else {}) splitEqs
     let splitDefs := splitDefs.filter fun d => match d with
       | .Apply (.Apply (.UOp .eq) v) _ =>
         !((asConst (__eo_to_smt v)).map (fun (n, _) => defined.contains n || markedNames.contains n)
           |>.getD false)
       | _ => true
     -- nor is one that the certificate gives for the element or the rest of a set
-    -- (`Meanings.setTyping`), of a symbol that the marked readings mention
+    -- (`Meanings.setTyping`), of a symbol that the marked readings mention, nor one of a symbol as
+    -- itself, such as that of a lambda that the solver makes (`madeClauses`)
     let defs := defs.filter fun d => match d with
       | .Apply (.Apply (.UOp .eq) v) (.Apply (.UOp .set_choose) _)
       | .Apply (.Apply (.UOp .eq) v) (.Apply (.Apply (.UOp .set_minus) _)
           (.Apply (.UOp .set_singleton) (.Apply (.UOp .set_choose) _))) =>
         !((asConst (__eo_to_smt v)).map (markedNames.contains ·.1) |>.getD false)
+      | .Apply (.Apply (.UOp .eq) a) b => a != b
       | _ => true
     -- a typing whose result a fact defines, such as that of the rest of a set, is that
     -- definition rather than true, which Logos reads its source expression as, unless the
@@ -2858,7 +2924,7 @@ def termStepsOfW (checked : Checked) (terms : List Term)
           typingCalls := defs.filter fun d => match d with
             | .Apply (.Apply (.UOp .eq) _) rhs => typingCall.is rhs
             | _ => false,
-          expressions := exprs.length, negs := negs.length,
+          expressions := exprs.length, negs := negs.length, splits := splitEqs,
           foldable := exprTerms.any fun e => !mentionsNone fresh e && !witSrcs.contains e,
           completeBase := completeBase.length,
           kinds := factKinds checked counts ruleTerms (fresh ++ fresh0) ++
@@ -2993,7 +3059,8 @@ def termSteps (checked : Checked) (tups : List SmtEval.native_String := [])
         | some (s, _) => sks.contains s
         | none => false
       let cxEqs := namedVars checked fns r
-      { r with assums, query := query ++ cxEqs, base := r.base ++ conds ++ cxEqs,
+      { r with assums, query := query ++ cxEqs ++ r.splits ++ madeClauses r,
+               base := r.base ++ conds ++ cxEqs,
                trusted := trusted.map (·.1), fns,
                fresh := r.fresh ++ witnessSteps ks skFacts,
                facts := r.facts ++ opq.map (·.1),
@@ -3075,7 +3142,8 @@ def termStepsP (p : Parsed) (tups : List SmtEval.native_String := [])
         | some (s, _) => sks.contains s
         | none => false
       let cxEqs := namedVars checked fns r
-      { r with assums, query := query ++ cxEqs, base := r.base ++ conds ++ cxEqs,
+      { r with assums, query := query ++ cxEqs ++ r.splits ++ madeClauses r,
+               base := r.base ++ conds ++ cxEqs,
                trusted := trusted.map (·.1), fns,
                fresh := r.fresh ++ witnessSteps ks skFacts,
                facts := r.facts ++ opq.map (·.1),
@@ -3174,9 +3242,15 @@ def known : List (SmtTerm × Bool) → SmtTerm → Option Bool
   | [], _ => none
   | p :: K, t => if p.1 = t then some p.2 else known K t
 
+/-- The only element of the set `t`, if it is given with one. -/
+def soleElem : SmtTerm → Option SmtTerm
+  | .set_singleton a | .set_union (.set_singleton a) (.set_empty _) => some a
+  | _ => none
+
 /-- The literals that `t` having the value `b` makes known: `t` itself, the operands of a true
 conjunction or of a false disjunction, the operand of a negation, and the opposite comparison of a
-comparison, which Inox states the negated conditions of branches with. -/
+comparison, which Inox states the negated conditions of branches with, and the equality of the
+elements where sets of one element are equal or one has a member. -/
 def lits (t : SmtTerm) (b : Bool) : List (SmtTerm × Bool) :=
   (t, b) :: match t, b with
     | .and x y, true => lits x true ++ lits y true
@@ -3190,6 +3264,8 @@ def lits (t : SmtTerm) (b : Bool) : List (SmtTerm × Bool) :=
     | .geq x y, b => [(.lt x y, !b)]
     | .leq x y, b => [(.gt x y, !b)]
     | .gt x y, b => [(.leq x y, !b)]
+    | .set_member x y, true => ((soleElem y).map fun a => (SmtTerm.eq x a, true)).toList
+    | .eq x y, true => (((soleElem x).bind fun a => (soleElem y).map (SmtTerm.eq a)).map (·, true)).toList
     | _, _ => []
 
 /-- `(or x y)`, where a Boolean operand that is a literal decides it. -/

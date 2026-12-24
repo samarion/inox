@@ -119,7 +119,7 @@ mutual
 /-- Where the input's comparison of values without function values of the kinds whose equality the
 lowering keeps gets stuck, so does the comparison of their lowerings. -/
 theorem eq_kept_stuck (hO : O.Sound) (hEF : ∀ s, E s = true → F s = true)
-    (hQ : KeepsEq O Ps P T Cd K C CT E F) :
+    (hQ : KeepsEq O Ps P T Cd K C CT E F) (hE : ElCtors E T) :
     ∀ {k : LK}, eqLKt E k = true → ∀ {fuel : Int} {a a' b b' : Value},
     VH T Cd K C k a a' CT → VH T Cd K C k b b' CT → O.value_eq Ps fuel a b = .Stuck →
       O.value_eq P fuel a' b' = .Stuck
@@ -129,7 +129,7 @@ theorem eq_kept_stuck (hO : O.Sound) (hEF : ∀ s, E s = true → F s = true)
     cases a <;> cases a' <;> try exact ha.2.elim
     cases b <;> cases b' <;> try exact hb.2.elim
     rw [hO.value_eq] at h ⊢
-    exact eqs_kept_stuck hO hEF hQ hk ha.1 hb.1 ha.2 hb.2 h
+    exact eqs_kept_stuck hO hEF hQ hE hk ha.1 hb.1 ha.2 hb.2 h
   | .int, hk, fuel, _, _, _, _, ha, hb, h | .bool, hk, fuel, _, _, _, _, ha, hb, h
   | .real, hk, fuel, _, _, _, _, ha, hb, h | .bv _ _, hk, fuel, _, _, _, _, ha, hb, h
   | .str, hk, fuel, _, _, _, _, ha, hb, h | .char, hk, fuel, _, _, _, _, ha, hb, h
@@ -138,13 +138,14 @@ theorem eq_kept_stuck (hO : O.Sound) (hEF : ∀ s, E s = true → F s = true)
   | .rm, hk, fuel, _, _, _, _, ha, hb, h | .data _, hk, fuel, _, _, _, _, ha, hb, h
   | .mset _ _, hk, fuel, _, _, _, _, ha, hb, h
   | .mmap _ _ _ _, hk, fuel, _, _, _, _, ha, hb, h => by
-    exact absurd h (hQ.ns (by exact hk) ha.1 hb.1)
+    exact absurd h (hQ.ns (elK_clK hEF (by exact hk)) (has_elK_noFn hE ha.1 (by exact hk))
+      (has_elK_noFn hE hb.1 (by exact hk)))
   | .any, hk, _, _, _, _, _, _, _, _ | .code _, hk, _, _, _, _, _, _, _, _
   | .fn _ _, hk, _, _, _, _, _, _, _, _ | .tupd _ _, hk, _, _, _, _, _, _, _, _ => by
     simp [eqLKt] at hk
 /-- `eq_kept_stuck` of each component of two tuples. -/
 theorem eqs_kept_stuck (hO : O.Sound) (hEF : ∀ s, E s = true → F s = true)
-    (hQ : KeepsEq O Ps P T Cd K C CT E F) :
+    (hQ : KeepsEq O Ps P T Cd K C CT E F) (hE : ElCtors E T) :
     ∀ {ks : List LK}, eqLKts E ks = true → ∀ {fuel : Int}
     {vs vs' ws ws' : List Value}, Has T Cd (.tuple ks) (.TupleV vs) →
       Has T Cd (.tuple ks) (.TupleV ws) → VKs K C ks vs vs' CT → VKs K C ks ws ws' CT →
@@ -163,8 +164,8 @@ theorem eqs_kept_stuck (hO : O.Sound) (hEF : ∀ s, E s = true → F s = true)
       cases b
       · simp at h
       · simp only [dite_true] at h ⊢
-        exact eqs_kept_stuck hO hEF hQ hk.2 h2 h4 hv.2 hw.2 h
-    · next hb => rw [eq_kept_stuck hO hEF hQ hk.1 ⟨h1, hv.1⟩ ⟨h3, hw.1⟩ hb]
+        exact eqs_kept_stuck hO hEF hQ hE hk.2 h2 h4 hv.2 hw.2 h
+    · next hb => rw [eq_kept_stuck hO hEF hQ hE hk.1 ⟨h1, hv.1⟩ ⟨h3, hw.1⟩ hb]
     · cases h
   | [], _, _, [], _ :: _, _, _, _, _, h, _, _ | [], _, _, [], _, [], _ :: _, _, _, _, h, _
   | _ :: _, _, _, _ :: _, [], _, _, _, _, h, _, _

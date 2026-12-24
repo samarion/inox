@@ -6,6 +6,7 @@ public import Inox.Certify.OpReadings
 public import Inox.Certify.Share
 public import Inox.Joined
 public import Inox.Joined.GenericCheck
+public import Inox.Joined.MadeLams
 public import Inox.LamInput
 public import Inox.LamExt
 public import Inox.LamSetMem
@@ -213,6 +214,8 @@ def linkedWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R 
     Option String :=
   -- the lambdas of the bodies of its functions are those that the semantics admits (`GenericBodies`)
   if !genericB R then none else
+  -- the input extended by the lambdas that the solver makes, which the query names
+  let R := R.addMade (madeLams certificate checked r)
   let L0 := Link.choose certificate checked R r
   -- the input extended by the parts of its sets and maps that the query names
   let ps := chooseParts R r L0
@@ -220,7 +223,7 @@ def linkedWhy (certificate : Logos.Sexp) (checked : Checked) (r : TermSteps) (R 
   let L0 := L0.addParts ps
   -- the input extended by the arguments where function values differ if they do, which the
   -- witnesses read
-  let ws := witDiffs R r L0
+  let ws := witDiffs R r L0 (solverVarTys certificate checked R)
   let R := R.addVarsL ws
   let L := L0.addWits ws
   -- the link of the steps as they are read, first, to give up early

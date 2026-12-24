@@ -324,13 +324,14 @@ def hasVar : Expr → Bool
   | _ => false
 
 /-- Lowers a binary operation on sets (`SetUnion`, `SetIntersection`, `SetDifference`): the first
-operand at its kind and the second as a set of the same elements, of any stored type. -/
-def setBinOp (S : LSig) (ra rb : Option (Expr × LK)) (mk : Expr → Expr → Expr) :
+operand at its kind and the second as a set of the same elements, of any stored type, where `ok` holds
+of the kind of the elements. -/
+def setBinOp (ok : LK → Bool) (ra rb : Option (Expr × LK)) (mk : Expr → Expr → Expr) :
     Option (Expr × LK) :=
   match ra, rb with
   | some (_, .mset A ea), some (_, .mset _ eb) =>
     let e := if LK.eqB ea eb then ea else ea.weak
-    if S.clOk e then bin2 ra rb (.mset A e) (.mset none e) mk (.mset A e) else none
+    if ok e then bin2 ra rb (.mset A e) (.mset none e) mk (.mset A e) else none
   | _, _ => none
 
 /-- Lowers the equality of the operands `ra` and `rb`, at the kind of either of them, where the
@@ -749,7 +750,7 @@ def lowerStep (S : LSig) (lc : List Param → Expr → Option Id)
     | _ => un1 ra .any (fun a' => .TupleSelect a' i) .any
   | .FiniteSet es T =>
     let mkSet (ek : LK) : Option (Expr × LK) :=
-      if S.clOk ek then do
+      if clK S.eqSorts S.clSorts ek then do
         let es' ← argsAt (rec Γ) es (es.map fun _ => ek)
         pure (.FiniteSet es' (lowSetTy S T), .mset (S.storedTy T) ek)
       else none
@@ -764,7 +765,7 @@ def lowerStep (S : LSig) (lc : List Param → Expr → Option Id)
     let (t', kt) ← rec Γ t
     match kt with
     | .mset A ek =>
-      if S.clOk ek then do
+      if clK S.eqSorts S.clSorts ek then do
         let a' ← atK (rec Γ a) ek
         match t with
         | .FiniteSet [] T =>
@@ -792,9 +793,9 @@ def lowerStep (S : LSig) (lc : List Param → Expr → Option Id)
       if S.clOk ek then bin2 ra rb (.mset none ek) (.mset none ek) .SubsetOf .prim
       else none
     | _ => none
-  | .SetUnion a b => setBinOp S (rec Γ a) (rec Γ b) .SetUnion
-  | .SetIntersection a b => setBinOp S (rec Γ a) (rec Γ b) .SetIntersection
-  | .SetDifference a b => setBinOp S (rec Γ a) (rec Γ b) .SetDifference
+  | .SetUnion a b => setBinOp (clK S.eqSorts S.clSorts) (rec Γ a) (rec Γ b) .SetUnion
+  | .SetIntersection a b => setBinOp S.clOk (rec Γ a) (rec Γ b) .SetIntersection
+  | .SetDifference a b => setBinOp S.clOk (rec Γ a) (rec Γ b) .SetDifference
   | .FiniteMap ps d K V =>
     match S.kindAt K, S.kindAt V, S.constOf K V with
     | some kk, some w, some g =>

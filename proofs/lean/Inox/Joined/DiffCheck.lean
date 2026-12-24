@@ -233,11 +233,11 @@ def openSubs : Nat → Expr → List Expr
   | n + 1, e => e :: match e with
     | .PropAnd es => es.flatMap (openSubs n)
     | .PropNot a | .IsConstructor a _ | .ADTSelector a _ | .TupleSelect a _ => openSubs n a
-    | .ExtEquals a b => openSubs n a ++ openSubs n b
+    | .ExtEquals a b | .ExtElementOfSet a b | .ExtSubsetOf a b => openSubs n a ++ openSubs n b
     | .Let _ a _ => openSubs n a
     | .FunctionInvocation _ _ es | .ADT _ _ es | .UninterpretedCall _ _ es => es.flatMap (openSubs n)
     | .Application f es => openSubs n f ++ es.flatMap (openSubs n)
-    | e => match kids e with
+    | e => match collKids e with
       | some (_, es) => es.flatMap (openSubs n)
       | none => []
 
@@ -297,26 +297,81 @@ theorem takeDiffs_ok (r : Inox.TermSteps) (L : Link) :
       · exact takeDiffs_ok r L Ws R ws cs
     · exact takeDiffs_ok r L Ws R ws cs
 
+theorem diffsCheckP_append : ∀ (ds es : List DiffDef) (R : InputRead),
+    diffsCheckP R (ds ++ es) = (diffsCheckP R ds && diffsCheckP (R.addVarsL ds) es)
+  | [], _, _ => by simp [diffsCheckP, InputRead.addVarsL]
+  | d :: ds, es, R => by
+    simp [diffsCheckP, InputRead.addVarsL, diffsCheckP_append ds es, Bool.and_assoc]
+
+/-- The definition of the variable `w`, which names a value of the type `T` that no function value of the
+input is applied to: an argument where a constant function of this type and itself differ if they do, so
+any value of the type. -/
+def freeDiff (w : Id) (T : Ty) : DiffDef :=
+  let f := .Lambda [.Param w T] (.IntegerLiteral 0)
+  ⟨f, f, [w], [T], .IntegerType⟩
+
+/-- The definitions (`freeDiff`) of the variables that `diffStepCheckP` takes, each in the input extended
+by those before it. -/
+def takeFree : InputRead → List (Id × Ty) → List DiffDef
+  | _, [] => []
+  | R, (w, T) :: ws =>
+    if diffStepCheckP R (freeDiff w T) then freeDiff w T :: takeFree (R.addVars [w] [T]) ws
+    else takeFree R ws
+
+theorem takeFree_ok : ∀ (ws : List (Id × Ty)) (R : InputRead), diffsCheckP R (takeFree R ws) = true
+  | [], _ => rfl
+  | (w, T) :: ws, R => by
+    unfold takeFree
+    split
+    · next h =>
+      simp only [diffsCheckP, h, Bool.true_and]
+      exact takeFree_ok ws _
+    · exact takeFree_ok ws R
+
+/-- The variables that the certificate gives a sort of the sources (its `source-symbols`), with their
+types, as Logos reads their names (`logosNames`). A variable whose type isn't read is left out. -/
+def solverVarTys (certificate : Logos.Sexp) (checked : Checked) (R : InputRead) : List (Id × Ty) :=
+  let vars := (Inox.Input.sectionOf certificate "source-symbols").filterMap fun
+    | .expr [.atom x, .atom "variable", _, _, ty] => (R.sortTy ty).map (x, ·)
+    | _ => none
+  let names := logosNames checked (vars.map (·.1)).eraseDups
+  vars.filterMap fun (x, T) => (names.lookup x).map (·, T)
+
+/-- The variables that the query of `r` assumes `true` of the typings of, or of those of their parts, and
+that the link `L` matches with none of the input, with their types, which `tys` gives: values that
+the solver only names. -/
+def freeArgs (r : Inox.TermSteps) (L : Link) (tys : List (Id × Ty)) : List (Id × Ty) :=
+  let asms := (queryOf r.tuples (appIds r) r.query).filterMap fun
+    | .Assume a (.BooleanLiteral true) => some a
+    | _ => none
+  if asms.isEmpty then [] else
+  tys.filter fun (w, _) => (L.pre w).isNone && asms.any (occurs_free w ·)
+
 /-- The definitions of the arguments of the witnesses of `r` whose definitions are steps, at the
-link `L`. -/
-def witDiffs (R : InputRead) (r : Inox.TermSteps) (L : Link) : List DiffDef :=
+link `L`, and those of the values that the solver only names (`freeArgs`), where `tys` are the types of
+variables of the query. -/
+def witDiffs (R : InputRead) (r : Inox.TermSteps) (L : Link) (tys : List (Id × Ty)) : List DiffDef :=
   if !R.extEq then [] else
   let Γ := varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query
   let Ws := (((witFsOf r (dataOf r) (sigsR r) Γ).filter (·.1.fail)).map fun w =>
       (w.2.1, Expr.Variable w.2.2.1.1, Expr.Variable w.2.2.2.1.1, w.2.2.2.2.map Prod.fst)) ++
     (witTsOf r (dataOf r) (sigsR r) Γ).map fun w => (w.app, w.a, w.b, w.ws.map Prod.fst)
-  if Ws.isEmpty then [] else takeDiffs r L R [] (sideCands R) Ws
+  let ds := if Ws.isEmpty then [] else takeDiffs r L R [] (sideCands R) Ws
+  ds ++ takeFree (R.addVarsL ds) (freeArgs r L tys)
 
-theorem witDiffs_ok (R : InputRead) (r : Inox.TermSteps) (L : Link) :
-    diffsCheckP R (witDiffs R r L) = true ∧ (witDiffs R r L = [] ∨ R.extEq = true) := by
+theorem witDiffs_ok (R : InputRead) (r : Inox.TermSteps) (L : Link) (tys : List (Id × Ty)) :
+    diffsCheckP R (witDiffs R r L tys) = true ∧ (witDiffs R r L tys = [] ∨ R.extEq = true) := by
   unfold witDiffs
   split
   · exact ⟨rfl, .inl rfl⟩
   next h =>
+  refine ⟨?_, .inr (by simpa using h)⟩
   dsimp only
+  rw [diffsCheckP_append, Bool.and_eq_true]
+  refine ⟨?_, takeFree_ok _ _⟩
   split
-  · exact ⟨rfl, .inl rfl⟩
-  · exact ⟨takeDiffs_ok _ _ _ _ _ _, .inr (by simpa using h)⟩
+  · rfl
+  · exact takeDiffs_ok _ _ _ _ _ _
 
 /-- `L` where the arguments of the definitions `ds` are the variables of the query of the same
 names, and are where the function values of the definitions differ if they do. Those that are

@@ -175,7 +175,7 @@ theorem goodOn_callsV_eq (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
   rw [eval_spine _ _ _ rfl, hl, (hcallsT n (hcalls0 n)).1 s hs hp [] vs v hvs hc]
   obtain ⟨hvT, hvM⟩ := call_eval_eq hO hty hS hP hs hbody hbty hw hcalls0 hvs hc
   rw [hvM]
-  exact eval_eq_self hS.data hvT
+  exact Inox.Bridge.eval_eq_self hS.data hvT
 
 /-- `called_of_call`, of a function that satisfies the equation of its body. -/
 theorem called_of_call_eq (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)

@@ -131,8 +131,17 @@ theorem linkedWhy_sound {certificate input : Logos.Sexp} {checked : Checked} {r 
   simp only [Bool.not_eq_true', Bool.not_eq_false] at hgen
   obtain ⟨hgb, hcl⟩ := genericB_ok (R := { R with interps := is }) hgen hfit
   simp only at h
+  suffices ∀ vs, ¬ InputSolution O { R.addMade (madeLams input checked r) with interps := is } vs from
+    fun vs hvs => this vs (inputSolution_addMade (madeLams input checked r) hvs)
+  replace hit : InputRead.InterpsTyped O { R.addMade (madeLams input checked r) with interps := is } := hit
+  replace hgb : GenericBodies
+    ({ R.addMade (madeLams input checked r) with interps := is } : InputRead).program := hgb
+  replace hcl : closedTC
+    ({ R.addMade (madeLams input checked r) with interps := is } : InputRead).program = true := hcl
+  generalize R.addMade (madeLams input checked r) = R at h hit hgb hcl ⊢
   obtain ⟨hws, hEw⟩ := witDiffs_ok (R.addParts (chooseParts R r (Link.choose input checked R r))) r
     ((Link.choose input checked R r).addParts (chooseParts R r (Link.choose input checked R r)))
+    (solverVarTys input checked _)
   refine no_solution_withParts hO hRsp hEC (L := (Link.choose input checked R r).addParts _)
     (chooseParts_ok R r _) hws hEw rfl ?_ is hit (hTW _) (hKA _ hgb hcl)
   intro is hit _ hK

@@ -1191,6 +1191,17 @@ fails and the values differ.
   where the two differ, and are any values of their types elsewhere. So the
   input doesn't have to say that the two differ: it may say so in a disjunction
   or under an assumption.
+- A value that the solver only names, which the query says nothing of but its
+  type, is such a variable of the input too (`freeArgs`): the argument where a
+  constant function and itself differ if they do, so any value of the type.
+- The solver may tell two functions that take functions apart by a lambda of its
+  own. The query names it in a clause `true ∨ l = l` (`madeClauses`), and the
+  input gets a constraint with the lambda, `true ∨ λ = λ`, that every solution
+  satisfies (`inputSolution_addMade` of
+  [`MadeLams.lean`](../Inox/Joined/MadeLams.lean)). The certificate has the
+  lambda in the template of its body (`templateLams`), and the link reads its
+  name from the two clauses. A lambda whose body compares its arguments with
+  other lambdas isn't covered: the body of a lambda can't compare functions.
 - The two function values are those of any two expressions of the input of one
   type of function values: variables, lambdas, applications, fields and calls,
   also at the arguments of earlier witnesses (`sideFrom` of
@@ -1730,7 +1741,9 @@ encoders leave them as they are (`Encodes.strLit` and the like).
   (`InputRead.addParts`), of elements of any type, function values included. The
   equations of the query that define them are checked by lowering those of the
   input (`partEqs`, `partLow`) and hold by `set_parts_query` and
-  `map_parts_query`.
+  `map_parts_query`. Where only the facts split a set, and the witness that two
+  functions differ is about an element that they take out, the query assumes the
+  split of `true` (`assumeSplit`), so that it names the element and the rest.
 - **Tuples named by a datatype.** Logos reads a tuple as the construction of a
   datatype, whose constructor `Link.td` gives. The components of a tuple with
   function values are lowered along their types there too (`Link.ctxF`,
@@ -2103,6 +2116,17 @@ any parameters and result. So the intended models know what `f` is of the applic
 - an application of the code of a lambda has the value of the body where it doesn't fail, and fails
   exactly where the body of the lambda does (`lamClauses_ok`), on the condition of `reflB`
   ([rules](rules.md#the-rules-about-lambdas-inoxruleslamrulelean-inoxcertifylambdaslean)).
+
+An application of the code of a lambda has a value where the body does, whether the lambda is one of the
+input or a function creates it and returns it. The checker finds the applications of these that have
+values (`lamValues`, [`Rules/LamValues.lean`](../Inox/Rules/LamValues.lean)). For the function `h` that
+applies codes, it needs only that direction (`LamCode.Answers`), which holds of the lambdas in the
+bodies of functions too (`failsIn_answers`,
+[`Certify/CodeValues.lean`](../Inox/Certify/CodeValues.lean)).
+
+Where Inox compares two functions that differ, it also asks whether they agree at the witness, with a
+Boolean constant that no other clause mentions: `d` in `d = (h x w = h y w)`. The reader makes it a
+definition of `d` (`probeConst`, [`Terms.lean`](../Inox/Terms.lean)), as `d` can have any value.
 
 Where the functions are partial, a quantifier skips the instances that get stuck. So an instance of
 a quantifier of the query, at any terms that hold values of the types of its variables, holds or its

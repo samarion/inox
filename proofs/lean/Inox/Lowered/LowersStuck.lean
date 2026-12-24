@@ -719,8 +719,10 @@ theorem so_contains {O : Oracle} (hO : O.Sound) {P : Program} {fuel : Int}
         exact so_contains hO hD hv fun y hy => hx y (.tail _ hy)
       · exact .ok (by simp only [hb]; rfl) trivial
 
+/-- Adding a value to a set compares it with the elements that have no closures, where it has none. -/
 theorem so_insert {O : Oracle} (hO : O.Sound) {P : Program} {fuel : Int}
-    {D : Value → Prop} (hD : ∀ {a b}, D a → D b → Ran (O.value_eq P fuel a b) fun _ => True)
+    {D : Value → Prop} (hD : ∀ {a b}, D a → D b → contains_function a = false →
+      contains_function b = false → Ran (O.value_eq P fuel a b) fun _ => True)
     {xs : List Value} {v : Value} (hx : ∀ x ∈ xs, D x) (hv : D v) :
     Ran (set_insert O P fuel xs v) fun ys => ∀ y ∈ ys, D y := by
   have hc : ∀ y ∈ v :: xs, D y := fun y hy => by
@@ -730,7 +732,10 @@ theorem so_insert {O : Oracle} (hO : O.Sound) {P : Program} {fuel : Int}
   unfold set_insert
   split
   · exact .ok rfl hc
-  · rcases so_contains hO hD hv (fun x hm => hx x (mem_without_functions.mp hm).1) with hb | ⟨b, hb, -⟩ <;> rw [hb]
+  next hn =>
+    rcases so_contains hO (D := fun x => D x ∧ contains_function x = false)
+      (fun h h' => hD h.1 h'.1 h.2 h'.2) ⟨hv, by simpa using hn⟩
+      (fun x hm => ⟨hx x (mem_without_functions.mp hm).1, (mem_without_functions.mp hm).2⟩) with hb | ⟨b, hb, -⟩ <;> rw [hb]
     · exact .inl rfl
     simp only []
     split
@@ -738,7 +743,8 @@ theorem so_insert {O : Oracle} (hO : O.Sound) {P : Program} {fuel : Int}
     · exact .ok rfl hc
 
 theorem so_insert_all {O : Oracle} (hO : O.Sound) {P : Program} {fuel : Int}
-    {D : Value → Prop} (hD : ∀ {a b}, D a → D b → Ran (O.value_eq P fuel a b) fun _ => True)
+    {D : Value → Prop} (hD : ∀ {a b}, D a → D b → contains_function a = false →
+      contains_function b = false → Ran (O.value_eq P fuel a b) fun _ => True)
     {vs xs : List Value} (hx : ∀ x ∈ xs, D x) (hv : ∀ v ∈ vs, D v) :
     Ran (set_insert_all O P fuel xs vs) fun ys => ∀ y ∈ ys, D y :=
   insert_all_D (fun _ _ => so_insert hO hD) hx hv
@@ -1058,7 +1064,13 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Gs O Ps P S) (hC : Ctor
     hAle hAl hA hAs
   have hDom : ∀ {e : LK}, elK S.eqSorts e = true → ∀ {fuel : Int} {a b : Value},
       Has S.kinds Cd e a → Has S.kinds Cd e b → Ran (O.value_eq Ps fuel a b) fun _ => True :=
-    fun hok _ _ _ ha hb => ran_of_ne (hSrc.keeps.ns hok ha hb)
+    fun hok _ _ _ ha hb => ran_of_ne (hSrc.keeps.ns (elK_clK hC.clKinds.2.1 hok)
+      (has_elK_noFn hC.eqKinds ha hok) (has_elK_noFn hC.eqKinds hb hok))
+  have hIns : ∀ {e : LK}, clK S.eqSorts S.clSorts e = true → ∀ {fuel : Int} {a b : Value},
+      Has S.kinds Cd e a → Has S.kinds Cd e b → contains_function a = false →
+        contains_function b = false → Ran (O.value_eq Ps fuel a b) fun _ => True :=
+    fun hok _ _ _ ha hb fa fb => ran_of_ne (hSrc.keeps.ns hok (has_noFn hSrc.keeps.clo ha fa)
+      (has_noFn hSrc.keeps.clo hb fb))
   intro n
   induction n using Nat.strongRecOn with
   | _ n ihn =>
@@ -1122,7 +1134,7 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Gs O Ps P S) (hC : Ctor
         split at hs
         · cases hs
         · next hr =>
-          have h' := eq_kept_stuck hO hC.eqCl hSrc.keeps (LSig.eqOk_t hk hSP) ⟨hka, ra⟩
+          have h' := eq_kept_stuck hO hC.eqCl hSrc.keeps hC.eqKinds (LSig.eqOk_t hk hSP) ⟨hka, ra⟩
             ⟨hkb, rb⟩ hr
           exact ⟨max fuel (max Ne1 Ne2), fun f hf => by
             simp only [peelK, peel, fevalA, e1 f (by omega), e2 f (by omega),
@@ -3713,7 +3725,7 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Gs O Ps P S) (hC : Ctor
         split at hs
         · cases hs
         · next hop =>
-          rcases so_insert_all hO (fuel := fuel) (hDom (LSig.clOk_el hok hSP)) (has_set_inv hka).1 (has_set_inv hkb).1 with hz | ⟨zs, hz, -⟩ <;>
+          rcases so_insert_all hO (fuel := fuel) (hIns hok) (has_set_inv hka).1 (has_set_inv hkb).1 with hz | ⟨zs, hz, -⟩ <;>
             simp only [set_elems, hz] at hop <;>
             cases hop
         · cases hs
@@ -3828,7 +3840,7 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Gs O Ps P S) (hC : Ctor
     intro Bf env env' hΓ hTy fuel hfn hst
     have hins : ∀ xs0 v, (∀ x ∈ xs0, Has S.kinds Cd e x) → Has S.kinds Cd e v →
         Ran (set_insert O Ps fuel xs0 v) fun ys => ∀ y ∈ ys, Has S.kinds Cd e y :=
-      fun xs0 v hx0 hv => so_insert hO (hDom (LSig.clOk_el hok hSP)) hx0 hv
+      fun xs0 v hx0 hv => so_insert hO (hIns hok) hx0 hv
     rcases hnp (by simpa [LSig.at] using hSP) with hv | ⟨hl, T', rfl⟩
     swap
     · -- both sets evaluate the elements in the same order
@@ -3879,7 +3891,7 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Gs O Ps P S) (hC : Ctor
   case setLet t b' es es' e ef xs ks k0 hok hs hef hx hl hlk hfr ha hb ihe iha ihb =>
     intro Bf env env' hΓ hTy fuel hfn hst
     have hsl := set_stuck_list (D := fun v => Has S.kinds Cd e v)
-      (fun xs0 v hx0 hv => so_insert hO (hDom hok) hx0 hv) hs
+      (fun xs0 v hx0 hv => so_insert hO (hIns (elK_clK hC.clKinds.2.1 hok)) hx0 hv) hs
       (fun x hx v hxv => by
         obtain ⟨hkx, xv', rx, -⟩ := (both n (hef x hx)).1 Bf env env' hΓ hTy fuel hfn v hxv
         exact hkx) hst
@@ -3911,7 +3923,7 @@ theorem lowers_stuck {A : Asm} (hO : O.Sound) (hF : Funs Gs O Ps P S) (hC : Ctor
       split at hs
       · next va hva =>
         obtain ⟨hka, va', ra, -, -, -⟩ := (both n ha).1 Bf env env' hΓ hTy fuel hfn va hva
-        rcases so_insert hO (fuel := fuel) (hDom (LSig.clOk_el hok hSP)) (has_set_inv hkt).1
+        rcases so_insert hO (fuel := fuel) (hIns hok) (has_set_inv hkt).1
           hka with hy | ⟨ys, hy, -⟩ <;>
           simp [set_elems, hy] at hs
       · next hsa =>

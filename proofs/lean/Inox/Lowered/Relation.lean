@@ -1148,11 +1148,11 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
       match collKind S Γ k (.SetAdd t a) with
       | some (.mset A e) => Sub (.mset A e) k &&
         (foldArm S Γ (fun el x x' => lowersCheck S n Γ x x' el) (.mset A e) (.SetAdd t a) (.SetAdd t' a') ||
-          (S.clOk e && lowersCheck S n Γ t t' (.mset A e) && lowersCheck S n Γ a a' e))
+          (clK S.eqSorts S.clSorts e && lowersCheck S n Γ t t' (.mset A e) && lowersCheck S n Γ a a' e))
       | _ => false
     | .SetUnion a b, .SetUnion a' b' =>
       match collKind S Γ k (.SetUnion a b) with
-      | some (.mset A e) => Sub (.mset A e) k && S.clOk e &&
+      | some (.mset A e) => Sub (.mset A e) k && clK S.eqSorts S.clSorts e &&
         lowersCheck S n Γ a a' (.mset A e) && lowersCheck S n Γ b b' (.mset A e)
       | _ => false
     | .SetIntersection a b, .SetIntersection a' b' =>
@@ -1947,7 +1947,8 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
   lowered to, in any order, with or without repetitions. Under partial functions, the elements are
   variables, which have values, or both sets evaluate them in the same order (`LitOf`). -/
   | foldSet {Γ : Id → Option (Expr × LK)} {t t' : Expr} {es es1' es' : List Expr}
-      {A : Option Ty} {e : LK} {T : Ty} (hok : S.clOk e = true) (hf : flat t = some es)
+      {A : Option Ty} {e : LK} {T : Ty} (hok : clK S.eqSorts S.clSorts e = true)
+      (hf : flat t = some es)
       (hT : flatTy t = some T) (hTo : storedAtB S.tenv A T = true)
       (h : Lowers S Γ (.Tuple es) (.Tuple es1') (.tuple (es.map fun _ => e)))
       (hf' : flat t' = some es')
@@ -1971,11 +1972,12 @@ inductive Lowers (S : LSig) : (Id → Option (Expr × LK)) → Expr → Expr →
       Lowers S Γ t (lets xs es' b') k
   /-- A set with one more element. -/
   | setAdd {Γ : Id → Option (Expr × LK)} {t t' a a' : Expr} {A : Option Ty} {e : LK}
-      (hok : S.clOk e = true) (ht : Lowers S Γ t t' (.mset A e)) (ha : Lowers S Γ a a' e) :
+      (hok : clK S.eqSorts S.clSorts e = true) (ht : Lowers S Γ t t' (.mset A e))
+      (ha : Lowers S Γ a a' e) :
       Lowers S Γ (.SetAdd t a) (.SetAdd t' a') (.mset A e)
   /-- The union of two sets. -/
   | setUnion {Γ : Id → Option (Expr × LK)} {a a' b b' : Expr} {A B : Option Ty} {e : LK}
-      (hok : S.clOk e = true) (ha : Lowers S Γ a a' (.mset A e))
+      (hok : clK S.eqSorts S.clSorts e = true) (ha : Lowers S Γ a a' (.mset A e))
       (hb : Lowers S Γ b b' (.mset B e)) :
       Lowers S Γ (.SetUnion a b) (.SetUnion a' b') (.mset A e)
   /-- The intersection of two sets. -/

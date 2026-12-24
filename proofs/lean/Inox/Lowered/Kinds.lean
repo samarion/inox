@@ -3394,6 +3394,27 @@ def kids : Expr → Option (Nat × List Expr)
   | .IntToBV _ _ a => some (32, [a])
   | _ => none
 
+/-- `kids`, and those of the operations on sets, bags and maps. -/
+def collKids : Expr → Option (Nat × List Expr)
+  | .FiniteSet es _ => some (33, es)
+  | .SetAdd s a => some (34, [s, a])
+  | .ElementOfSet a s => some (35, [a, s])
+  | .SubsetOf a b => some (36, [a, b])
+  | .SetIntersection a b => some (37, [a, b])
+  | .SetUnion a b => some (38, [a, b])
+  | .SetDifference a b => some (39, [a, b])
+  | .FiniteBag ps _ => some (40, ps.flatMap fun | .ExprPair a b => [a, b])
+  | .BagAdd s a => some (41, [s, a])
+  | .MultiplicityInBag a s => some (42, [a, s])
+  | .BagIntersection a b => some (43, [a, b])
+  | .BagUnion a b => some (44, [a, b])
+  | .BagDifference a b => some (45, [a, b])
+  | .FiniteMap ps d _ _ => some (46, d :: ps.flatMap fun | .ExprPair a b => [a, b])
+  | .MapApply m k => some (47, [m, k])
+  | .MapUpdated m k v => some (48, [m, k, v])
+  | .MapMerge a b c => some (49, [a, b, c])
+  | e => kids e
+
 /-- Whether the expression has a lambda, `n` deep. -/
 def hasLam : Nat → Expr → Bool
   | 0, _ => false
@@ -3404,7 +3425,7 @@ def hasLam : Nat → Expr → Bool
     | .IsConstructor a _ | .ADTSelector a _ | .TupleSelect a _ => hasLam n a
     | .FunctionInvocation _ _ es | .ADT _ _ es | .UninterpretedCall _ _ es => es.any (hasLam n)
     | .Application f es => hasLam n f || es.any (hasLam n)
-    | e => match kids e with
+    | e => match collKids e with
       | some (_, es) => es.any (hasLam n)
       | none => false
 
@@ -3430,7 +3451,7 @@ def findVar (x : Id) : Nat → Expr → Expr → Option Expr
     | .Plus a b, .Plus a' (.Plus b' (.FractionLiteral 0 _)) => all [a, b] [a', b']
     | .Times a b, .Times a' (.Times b' (.FractionLiteral _ _)) => all [a, b] [a', b']
     | e, e' =>
-      match kids e, kids e' with
+      match collKids e, collKids e' with
       | some (i, es), some (j, es') => if i == j then all es es' else none
       | _, _ => none
 
@@ -3728,9 +3749,10 @@ def eqLKts (E : Id → Bool) : List LK → Bool
   | k :: ks => eqLKt E k && eqLKts E ks
 end
 
-/-- The kinds of the elements of sets that `S` compares as their lowerings: those of `clK`. Under
+/-- The kinds of the elements of sets that `S` looks up as their lowerings: those of `clK`. Under
 partial functions, those that the semantics always compares, since comparing function values gets the
-input stuck and not the lowered program, which compares their codes. -/
+input stuck and not the lowered program, which compares their codes. Building a set of function
+values and joining two compares none of them, so these need `clK` only. -/
 def LSig.clOk (S : LSig) (k : LK) : Bool :=
   clK S.eqSorts S.clSorts k && (!S.isPartial || elK S.eqSorts k)
 
@@ -3815,7 +3837,7 @@ def foldArm (S : LSig) (Γ : Id → Option (Expr × LK)) (chk : LK → Expr → 
     (k : LK) (e e' : Expr) : Bool :=
   match k, flat e, flat e' with
   | .mset A el, some es, some es' =>
-    S.clOk el && (flatTy e).all (storedAtB S.tenv A) &&
+    clK S.eqSorts S.clSorts el && (flatTy e).all (storedAtB S.tenv A) &&
       ((!S.isPartial || es.all (varAt Γ el)) && foldOk (chk el) es es' || litArm (chk el) e e')
   | _, _, _ => false
 

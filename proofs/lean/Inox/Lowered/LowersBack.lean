@@ -159,10 +159,10 @@ structure BackHyps (G : Graph) (O : Oracle) (Ps P : Program) (S : LSig) (C : Cod
       TyOk O Θ env → ∀ r, asmC noGraph O Ps env ps b = some r → asmC G O P env' ps' b' = some r
   hSP : S.isPartial = true
   hSrc : Source noGraph G O Ps P S C Cd CT
-  /-- The input compares the values of the kinds of `LSig.eqSorts` without running out of fuel: the
+  /-- The input compares the values of the kinds of `LSig.clSorts` without running out of fuel: the
   equality of a quotient evaluates its equivalence, which can diverge where the lowered program
   compares representatives. -/
-  own : NoOwnEq S.eqSorts S.kinds Ps
+  own : NoOwnEq S.clSorts S.kinds Ps
   hF : Funs noGraph O Ps P S
   hC : Ctors Ps P S
   hG : ∀ f o g ks k, S.funs f o = some (g, ks, k) → G g = none
@@ -203,10 +203,10 @@ graphs of the lowered applications and uninterpreted calls only answer where the
 that the quantifiers of the assumptions of the input have a truth (`QD`). -/
 structure BackExtra (G : Graph) (O : Oracle) (Ps P : Program) (S : LSig) (C : Codes)
     (Cd : Vals) (CT : DCodes) : Prop where
-  /-- The input compares the values of the kinds of `LSig.eqSorts` without running out of fuel: the
+  /-- The input compares the values of the kinds of `LSig.clSorts` without running out of fuel: the
   equality of a quotient evaluates its equivalence, which can diverge where the lowered program
   compares representatives. -/
-  own : NoOwnEq S.eqSorts S.kinds Ps
+  own : NoOwnEq S.clSorts S.kinds Ps
   /-- The graph of the applications of function values of the code kind `g` answers only where
   the application halts (as `AppsTruth` of the link). -/
   app : ∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w →
@@ -872,7 +872,16 @@ theorem value_eq_back (hO : O.Sound) {Q : Program} (hne : ∀ c, sort_equality P
 theorem backDom (H : BackHyps G O Ps P S C Cd CT) {e : LK} (hok : elK S.eqSorts e = true)
     {fuel : Int} {a b : Value} (ha : Has S.kinds Cd e a) (hb : Has S.kinds Cd e b) :
     ∃ r, O.value_eq Ps fuel a b = .Ok r :=
-  ⟨_, (eqC2_has (E := S.eqSorts) (T := S.kinds) H.hO H.hC.eqKinds H.own hok ha hb).1 fuel⟩
+  ⟨_, (eqC2_noFn H.hO H.hC.clKinds H.own (elK_clK H.hC.clKinds.2.1 hok)
+    (has_elK_noFn H.hC.eqKinds ha hok) (has_elK_noFn H.hC.eqKinds hb hok)).1 fuel⟩
+
+/-- The input compares values of the kinds of the elements of sets that have no closures. -/
+theorem backIns (H : BackHyps G O Ps P S C Cd CT) {e : LK}
+    (hok : clK S.eqSorts S.clSorts e = true) {fuel : Int} {a b : Value} (ha : Has S.kinds Cd e a)
+    (hb : Has S.kinds Cd e b) (fa : contains_function a = false) (fb : contains_function b = false) :
+    ∃ r, O.value_eq Ps fuel a b = .Ok r :=
+  ⟨_, (eqC2_noFn H.hO H.hC.clKinds H.own hok (has_noFn H.hSrc.keeps.clo ha fa)
+    (has_noFn H.hSrc.keeps.clo hb fb)).1 fuel⟩
 
 /-- A result that isn't out of fuel, through the match of a result. -/
 theorem match_ne {α β : Type} {r : Result α} {f : α → Result β} (hf : ∀ a, f a ≠ .OutOfFuel)
@@ -1545,7 +1554,8 @@ theorem lowers_halts (H : BackHyps G O Ps P S C Cd CT) {Al : Asm} (hAl : Al.Le (
     have ub := ok_unique_monoA hO hAl hw1 eb
     subst ua ub
     have hq := value_eq_back (Q := Ps) (F := (max N0 N1)) hO H.hC.noEq hl
-      (eq_kept_oof (K := S.cmap) hO H.hC.eqCl H.hSrc.keeps H.hC.eqKinds H.own (LSig.eqOk_t hk hSP) ⟨hka, ra⟩ ⟨hkb, rb⟩)
+      (eq_kept_oof (K := S.cmap) hO H.hC.eqCl H.hSrc.keeps H.hC.eqKinds
+        (fun c s tps ks h hs => H.own c s tps ks h (H.hC.eqCl s hs)) (LSig.eqOk_t hk hSP) ⟨hka, ra⟩ ⟨hkb, rb⟩)
     revert hq; cases O.value_eq Ps (max N0 N1) va vb <;> simp)
   case andGuard a a' c' b b' ha hc hb iha ihc ihb =>
     intro Bf env env' hΓ hTy fuel hfn v' hv
@@ -3884,7 +3894,7 @@ theorem lowers_halts (H : BackHyps G O Ps P S C Cd CT) {Al : Asm} (hAl : Al.Le (
     obtain ⟨A1, xs, rfl⟩ := has_setV hka
     obtain ⟨hkb, vb', rb, -⟩ := (both _ hb).1 Bf env env' hΓ hTy _ (Int.self_le_toNat _) vb hR1
     obtain ⟨B1, ys, rfl⟩ := has_setV hkb
-    obtain ⟨zs, hz⟩ := Compared.so_insert_all hO (fuel := F) (backDom H (LSig.clOk_el hok hSP)) (has_set_inv hka).1 (has_set_inv hkb).1
+    obtain ⟨zs, hz⟩ := Compared.so_insert_all hO (fuel := F) (backIns H hok) (has_set_inv hka).1 (has_set_inv hkb).1
     simp [set_elems, hz])
   case setInter a a' b b' A B e hok ha hb iha ihb =>
     intro Bf env env' hΓ hTy fuel hfn v' hv
@@ -3972,7 +3982,7 @@ theorem lowers_halts (H : BackHyps G O Ps P S C Cd CT) {Al : Asm} (hAl : Al.Le (
     intro Bf env env' hΓ hTy fuel hfn v' hv
     have hins : ∀ (fuel : Int) xs0 v, (∀ x ∈ xs0, Has S.kinds Cd e x) → Has S.kinds Cd e v →
         ∃ ys, set_insert O Ps fuel xs0 v = .Ok ys ∧ ∀ y ∈ ys, Has S.kinds Cd e y :=
-      fun fuel xs0 v hx0 hv => Compared.so_insert hO (backDom H (LSig.clOk_el hok hSP)) hx0 hv
+      fun fuel xs0 v hx0 hv => Compared.so_insert hO (backIns H hok) hx0 hv
     rcases hnp (by simpa [LSig.at] using hSP) with hv0 | ⟨hl, T', rfl⟩
     swap
     · -- both sets evaluate the elements in the same order
@@ -4024,7 +4034,7 @@ theorem lowers_halts (H : BackHyps G O Ps P S C Cd CT) {Al : Asm} (hAl : Al.Le (
       obtain ⟨w, hw, -⟩ := hΓ x y _ hx
       exact ⟨w, by rw [fevalA]; exact hw⟩
     obtain ⟨vs, hvs⟩ := list_all_ok hok2
-    have := set_oof_list (fun xs0 v hx0 hv => Compared.so_insert hO (backDom H (LSig.clOk_el hok hSP)) hx0 hv) hs2 hD hst
+    have := set_oof_list (fun xs0 v hx0 hv => Compared.so_insert hO (backIns H hok) hx0 hv) hs2 hD hst
     rw [hvs] at this
     cases this
   case setLet t b' es es' e ef xs ks k0 hok hs hef hx hl hlk hfr ha hb ihe iha ihb =>
@@ -4035,7 +4045,7 @@ theorem lowers_halts (H : BackHyps G O Ps P S C Cd CT) {Al : Asm} (hAl : Al.Le (
     refine ⟨N, fun hst => ?_⟩
     have hR := hN N (Int.le_refl _)
     have hsl := set_oof_list (D := fun v => Has S.kinds Cd e v)
-      (fun xs0 v hx0 hv => Compared.so_insert hO (backDom H hok) hx0 hv) hs
+      (fun xs0 v hx0 hv => Compared.so_insert hO (backIns H (elK_clK H.hC.clKinds.2.1 hok)) hx0 hv) hs
       (fun x hx v hxv => by
         obtain ⟨hkx, xv', rx, -⟩ :=
           (both _ (hef x hx)).1 Bf env env' hΓ hTy N (Int.self_le_toNat _) v hxv
@@ -4066,7 +4076,7 @@ theorem lowers_halts (H : BackHyps G O Ps P S C Cd CT) {Al : Asm} (hAl : Al.Le (
     obtain ⟨hkt, tv', rt, -⟩ := (both _ ht).1 Bf env env' hΓ hTy _ (Int.self_le_toNat _) sv hR0
     obtain ⟨A1, xs, rfl⟩ := has_setV hkt
     obtain ⟨hka, va', ra, -⟩ := (both _ ha).1 Bf env env' hΓ hTy _ (Int.self_le_toNat _) va hR1
-    obtain ⟨ys, hy, -⟩ := Compared.so_insert hO (fuel := F) (backDom H (LSig.clOk_el hok hSP)) (has_set_inv hkt).1 hka
+    obtain ⟨ys, hy, -⟩ := Compared.so_insert hO (fuel := F) (backIns H hok) (has_set_inv hkt).1 hka
     simp [set_elems, hy])
   case mapApply m m' x x' A B kk w hok hm hx ihm ihx =>
     intro Bf env env' hΓ hTy fuel hfn v' hv

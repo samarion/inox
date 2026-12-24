@@ -54,6 +54,13 @@ the same operation. What this needs is that the lowering keeps the comparison of
 `eqLK`, `clK` and `elK` say of which kinds it does, and `KeepsEq`
 ([`KeepsEq.lean`](../Inox/Lowered/KeepsEq.lean)) what follows for the operations.
 
+A set may hold function values, or data that hold them. The semantics looks a value up among the
+elements when it adds it to a set, but not one that holds a closure, which it adds without a comparison
+(`set_insert`). So a literal of a set, an addition and a union are lowered at every kind of `clK`, also
+under partial functions. The operations that look elements up (membership, inclusion, intersection and
+difference) get stuck on closures, where the lowered program compares their codes. Under partial functions,
+they are lowered only where the semantics compares all the elements (`LSig.clOk`).
+
 ## The theorems
 
 - `lowers_eval` ([`LowersEval.lean`](../Inox/Lowered/LowersEval.lean)): where `e` has a value, `e'` has

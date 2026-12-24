@@ -4403,12 +4403,7 @@ def callInsts (Θ : List (Id × Ty)) : Nat → Expr → List (Id × List Ty)
     | .IsConstructor a _ => go [a]
     | .ADTSelector a _ => go [a]
     | .TupleSelect a _ => go [a]
-    | .MapApply m k => go [m, k]
-    | .MapUpdated m k v => go [m, k, v]
-    | .ElementOfSet a b => go [a, b]
-    | .SetAdd a b => go [a, b]
-    | .SetUnion a b => go [a, b]
-    | .SubsetOf a b => go [a, b]
+    | .ExtEquals a b | .ExtElementOfSet a b | .ExtSubsetOf a b => go [a, b]
     | .PropAnd es => go es
     | .PropOr es => go es
     | .PropNot a => go [a]
@@ -4416,7 +4411,7 @@ def callInsts (Θ : List (Id × Ty)) : Nat → Expr → List (Id × List Ty)
     | .PropIf a b c => go [a, b, c]
     | .PropEquals a b => go [a, b]
     | .PropAssume a b => go [a, b]
-    | e => match kids e with
+    | e => match collKids e with
       | some (_, es) => go es
       | none => []
 
@@ -4473,7 +4468,7 @@ def bindersIn (R : InputRead) : Nat → List (Id × Ty) → Expr → List (Id ×
     | .PropAnd es | .PropOr es | .FunctionInvocation _ _ es | .ADT _ _ es
     | .UninterpretedCall _ _ es => all es
     | .Application f es => all (f :: es)
-    | e => match Inox.Lowered.kids e with
+    | e => match Inox.Lowered.collKids e with
       | some (_, es) => all es
       | none => []
 

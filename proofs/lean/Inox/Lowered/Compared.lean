@@ -27,8 +27,10 @@ theorem so_contains {O : Oracle} (hO : O.Sound) {P : Program} {fuel : Int}
     ∃ b, O.set_contains P fuel xs v = .Ok b :=
   ⟨_, contains_ok hO (fun x hm => hD (hx x hm) hv)⟩
 
+/-- Adding a value to a set compares it with the elements that have no closures, where it has none. -/
 theorem so_insert {O : Oracle} (hO : O.Sound) {P : Program} {fuel : Int}
-    {D : Value → Prop} (hD : ∀ {a b}, D a → D b → ∃ r, O.value_eq P fuel a b = .Ok r)
+    {D : Value → Prop} (hD : ∀ {a b}, D a → D b → contains_function a = false →
+      contains_function b = false → ∃ r, O.value_eq P fuel a b = .Ok r)
     {xs : List Value} {v : Value} (hx : ∀ x ∈ xs, D x) (hv : D v) :
     ∃ ys, set_insert O P fuel xs v = .Ok ys ∧ ∀ y ∈ ys, D y := by
   have hc : ∀ y ∈ v :: xs, D y := fun y hy => by
@@ -38,8 +40,11 @@ theorem so_insert {O : Oracle} (hO : O.Sound) {P : Program} {fuel : Int}
   unfold set_insert
   split
   · exact ⟨_, rfl, hc⟩
-  · obtain ⟨b, hb⟩ := so_contains hO hD
-      (fun x hm => hx x (mem_without_functions.mp hm).1) hv
+  next hn =>
+    obtain ⟨b, hb⟩ := so_contains hO (D := fun x => D x ∧ contains_function x = false)
+      (fun h h' => hD h.1 h'.1 h.2 h'.2)
+      (fun x hm => ⟨hx x (mem_without_functions.mp hm).1, (mem_without_functions.mp hm).2⟩)
+      ⟨hv, by simpa using hn⟩
     rw [hb]
     simp only []
     split
@@ -47,7 +52,8 @@ theorem so_insert {O : Oracle} (hO : O.Sound) {P : Program} {fuel : Int}
     · exact ⟨_, rfl, hc⟩
 
 theorem so_insert_all {O : Oracle} (hO : O.Sound) {P : Program} {fuel : Int}
-    {D : Value → Prop} (hD : ∀ {a b}, D a → D b → ∃ r, O.value_eq P fuel a b = .Ok r) :
+    {D : Value → Prop} (hD : ∀ {a b}, D a → D b → contains_function a = false →
+      contains_function b = false → ∃ r, O.value_eq P fuel a b = .Ok r) :
     ∀ {vs xs : List Value}, (∀ x ∈ xs, D x) → (∀ v ∈ vs, D v) →
       ∃ ys, set_insert_all O P fuel xs vs = .Ok ys
   | [], xs, _, _ => ⟨xs, by simp only [set_insert_all]⟩

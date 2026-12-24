@@ -60,42 +60,6 @@ def fnKindOf (S : LSig) (Γ : Id → Option (Expr × LK)) : Expr → Expr → Op
   | .Lambda _ _, .FunctionInvocation c _ _ | .Lambda _ _, .Variable c => (S.lams c).map (·.2.2)
   | e, _ => (lower S (fun _ _ => none) 1000 Γ e).map Prod.snd
 
-/-- Whether the extensional equality of `a` and `b` is lowered to the equality of `a'` and `b'`:
-both are lowered at the same kind of function values. -/
-def extLow (S : LSig) (Γ : Id → Option (Expr × LK)) (Fk : Expr → Expr → LK → Bool) (a b a' b' : Expr) :
-    Bool :=
-  match fnKindOf S Γ a a', fnKindOf S Γ b b' with
-  | some k, some k' =>
-    Fk a a' k && Fk b b' k && LK.eqB k k'
-  | _, _ => false
-
-/-- Kinds of function values whose integers can be compared: closures of distinct functions, or
-codes of the same dispatcher. -/
-def extCompat : LK → LK → Bool
-  | .fn _ _, .fn _ _ => true
-  | k, k' => LK.eqB k k'
-
-/-- Whether the extensional equality of `a` and `b`, where it doesn't hold, is lowered to the
-equality of `a'` and `b'`: each is lowered at a kind of function values of its own. Function values
-of distinct kinds call distinct functions, so their integers differ. -/
-def extLowN (S : LSig) (Γ : Id → Option (Expr × LK)) (Fk : Expr → Expr → LK → Bool) (a b a' b' : Expr) :
-    Bool :=
-  match fnKindOf S Γ a a', fnKindOf S Γ b b' with
-  | some k, some k' =>
-    Fk a a' k && Fk b b' k' && extCompat k k'
-  | _, _ => false
-
-/-- Whether an extensional equality, or a negation of one, is lowered to an expression that has a
-Boolean value where the equality is decided, whether it holds or not: its sides are lowered to
-integers. The integer for a function value that is no code of one may tell equal function values
-apart. -/
-def eqReads (S : LSig) (Γ : Id → Option (Expr × LK)) (Fk : Expr → Expr → LK → Bool) : Expr → Expr → Bool
-  | .PropNot p, .Not p' => eqReads S Γ Fk p p'
-  | .ExtEquals a b, .Equals a' b' => match fnKindOf S Γ a a', fnKindOf S Γ b b' with
-    | some (.code g), some (.code g') => Fk a a' (.code g) && Fk b b' (.code g')
-    | _, _ => false
-  | _, _ => false
-
 /-- The kind of the elements of a set expression that is lowered from `s` to `s'`: that of its first
 element of a kind that `fnKindOf` tells, or that of the elements of the kind of a set that is no
 construction, such as a variable. -/
@@ -110,6 +74,58 @@ def extElKind (S : LSig) (Γ : Id → Option (Expr × LK)) : Expr → Expr → O
   | s, s' => match fnKindOf S Γ s s' with
     | some (.mset _ e) => some e
     | _ => none
+
+/-- The kinds at which an extensional equality of `a` and `b` may be lowered to the equality of `a'` and
+`b'`: that at which either side is lowered, and that of the sets of the elements of either. -/
+def extKinds (S : LSig) (Γ : Id → Option (Expr × LK)) (a b a' b' : Expr) : List LK :=
+  (fnKindOf S Γ a a').toList ++ (fnKindOf S Γ b b').toList ++
+    ((extElKind S Γ a a').toList ++ (extElKind S Γ b b').toList).map (.mset none)
+
+/-- Whether the extensional equality of `a` and `b` is lowered to the equality of `a'` and `b'`:
+both are lowered at the same kind. -/
+def extLow (S : LSig) (Γ : Id → Option (Expr × LK)) (Fk : Expr → Expr → LK → Bool) (a b a' b' : Expr) :
+    Bool :=
+  (extKinds S Γ a b a' b').any fun k => Fk a a' k && Fk b b' k
+
+/-- Kinds of function values whose integers can be compared: closures of distinct functions, or
+codes of the same dispatcher. -/
+def extCompat : LK → LK → Bool
+  | .fn _ _, .fn _ _ => true
+  | k, k' => LK.eqB k k'
+
+/-- Whether the extensional equality of `a` and `b`, where it doesn't hold, is lowered to the
+equality of `a'` and `b'`: both are lowered at the same kind, or each at a kind of function values of
+its own. Function values of distinct kinds call distinct functions, so their integers differ. -/
+def extLowN (S : LSig) (Γ : Id → Option (Expr × LK)) (Fk : Expr → Expr → LK → Bool) (a b a' b' : Expr) :
+    Bool :=
+  extLow S Γ Fk a b a' b' || match fnKindOf S Γ a a', fnKindOf S Γ b b' with
+    | some k, some k' => Fk a a' k && Fk b b' k' && extCompat k k'
+    | _, _ => false
+
+/-- The kinds at which an extensional equality that doesn't hold is lowered. -/
+theorem extLowN_spec {S : LSig} {Γ : Id → Option (Expr × LK)} {Fk : Expr → Expr → LK → Bool}
+    {a b a' b' : Expr} (h : extLowN S Γ Fk a b a' b' = true) :
+    ∃ k k', Fk a a' k = true ∧ Fk b b' k' = true ∧ extCompat k k' = true := by
+  unfold extLowN extLow at h
+  rcases Bool.or_eq_true_iff.mp h with h | h
+  · obtain ⟨k, -, h⟩ := List.any_eq_true.mp h
+    rw [Bool.and_eq_true] at h
+    exact ⟨k, k, h.1, h.2, by cases k <;> simp [extCompat, LK.eqB_refl]⟩
+  · split at h
+    · simp only [Bool.and_eq_true] at h
+      exact ⟨_, _, h.1.1, h.1.2, h.2⟩
+    · cases h
+
+/-- Whether an extensional equality, or a negation of one, is lowered to an expression that has a
+Boolean value where the equality is decided, whether it holds or not: its sides are lowered to
+integers. The integer for a function value that is no code of one may tell equal function values
+apart. -/
+def eqReads (S : LSig) (Γ : Id → Option (Expr × LK)) (Fk : Expr → Expr → LK → Bool) : Expr → Expr → Bool
+  | .PropNot p, .Not p' => eqReads S Γ Fk p p'
+  | .ExtEquals a b, .Equals a' b' => match fnKindOf S Γ a a', fnKindOf S Γ b b' with
+    | some (.code g), some (.code g') => Fk a a' (.code g) && Fk b b' (.code g')
+    | _, _ => false
+  | _, _ => false
 
 /-- Whether the extensional membership of `a` in `s` is lowered to that of `a'` in `s'`: at the kind
 `k` of `a`, or of the elements of `s`, `a` is lowered to `a'`, and `s` to `s'` as a set of elements of
@@ -1865,17 +1881,13 @@ theorem plow_sound : ∀ n γ env, Inv γ env →
           queryParts_and k (feval_and_all fun e he =>
             (hN m hm e he).2 (queryParts_fnEq k h1 e he) (queryParts_shape k (k := false) h2 e he))⟩⟩
       · -- an extensional equality that holds
-        unfold extLow at hq
-        split at hq
-        · next k k' hk hk' =>
-          simp only [Bool.and_eq_true] at hq
-          obtain ⟨⟨hf, hf'⟩, _⟩ := hq
-          obtain ⟨x, y, hx, hy, hxy⟩ := ftruth_extEquals hh
-          obtain ⟨x', hx', N1, h1⟩ := hL false a a' k hf x hx
-          obtain ⟨y', hy', N2, h2⟩ := hL false b b' k hf' y hy
-          exact ⟨max N1 N2, fun m hm => hEqP k x y x' y' a b a' b' m hf hf' hx' hy' hxy
-            (h1 m (le_trans (le_max_left _ _) hm)) (h2 m (le_trans (le_max_right _ _) hm))⟩
-        · cases hq
+        obtain ⟨k, -, hq⟩ := List.any_eq_true.mp hq
+        obtain ⟨hf, hf'⟩ := Bool.and_eq_true_iff.mp hq
+        obtain ⟨x, y, hx, hy, hxy⟩ := ftruth_extEquals hh
+        obtain ⟨x', hx', N1, h1⟩ := hL false a a' k hf x hx
+        obtain ⟨y', hy', N2, h2⟩ := hL false b b' k hf' y hy
+        exact ⟨max N1 N2, fun m hm => hEqP k x y x' y' a b a' b' m hf hf' hx' hy' hxy
+          (h1 m (le_trans (le_max_left _ _) hm)) (h2 m (le_trans (le_max_right _ _) hm))⟩
       · -- a negation
         rw [ftruthA] at hh
         split at hh
@@ -2109,17 +2121,12 @@ theorem plow_sound : ∀ n γ env, Inv γ env →
       · -- under an assumption, a binding or a conditional, or an equivalence
         simpa using wrapLow_sound hO hAL hB' (hBA γ env hInv) hGd hInv (fun x v γ' w => hExt γ env x v γ' w hInv) ihP' ihN' false hX hq hh
       · -- an extensional equality that doesn't hold
-        unfold extLowN at hq
-        split at hq
-        · next k k' hk hk' =>
-          simp only [Bool.and_eq_true] at hq
-          obtain ⟨⟨hf, hf'⟩, hc⟩ := hq
-          obtain ⟨x, y, hx, hy, hxy⟩ := ftruth_extEquals hh
-          obtain ⟨x', hx', N1, h1⟩ := hL true a a' k hf x hx
-          obtain ⟨y', hy', N2, h2⟩ := hL true b b' k' hf' y hy
-          exact ⟨max N1 N2, fun m hm => hEqN k k' x y x' y' a b a' b' m hf hf' hc hx' hy' hxy
-            (h1 m (le_trans (le_max_left _ _) hm)) (h2 m (le_trans (le_max_right _ _) hm))⟩
-        · cases hq
+        obtain ⟨k, k', hf, hf', hc⟩ := extLowN_spec hq
+        obtain ⟨x, y, hx, hy, hxy⟩ := ftruth_extEquals hh
+        obtain ⟨x', hx', N1, h1⟩ := hL true a a' k hf x hx
+        obtain ⟨y', hy', N2, h2⟩ := hL true b b' k' hf' y hy
+        exact ⟨max N1 N2, fun m hm => hEqN k k' x y x' y' a b a' b' m hf hf' hc hx' hy' hxy
+          (h1 m (le_trans (le_max_left _ _) hm)) (h2 m (le_trans (le_max_right _ _) hm))⟩
       · -- a negation
         rw [ftruthA] at hh
         split at hh

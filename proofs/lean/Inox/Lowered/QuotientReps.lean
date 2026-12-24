@@ -353,7 +353,7 @@ theorem repsOk_chosen (hO : O.Sound) (hQ : QuotKinds Ps T E D σ)
     obtain ⟨q, h1, h2⟩ := cmp_chosen (P := P) (k := .data s) hO hQ hS hL hcongr hne hs ha hb hx hy
     cases Inox.Quotient.veq_unique ((Inox.Quotient.veq_iff hO).2 ⟨n, h⟩) h1
     exact h2 n
-  ns {c s tps vs b n} _ hq ha hb := by
+  ns {c s tps vs b n} hq ha hb := by
     obtain ⟨f, he⟩ := Option.ne_none_iff_exists'.mp hq
     have hs : E s = true := by cases ha with | data hc _ _ => exact hQ.quot he hc
     have hex := fun {v : Value} (h : Has T Cd (.data s) v) =>

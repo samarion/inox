@@ -640,19 +640,66 @@ theorem has_foV {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals}
 def NoOwnEq (E : Id → Bool) (T : Id → List Ty → Option (Id × List LK)) (P : Program) : Prop :=
   ∀ c s tps ks, T c tps = some (s, ks) → E s = true → sort_equality P c = none
 
-theorem eqC2_has_step (hO : O.Sound) {T : Id → List Ty → Option (Id × List LK)}
-    {Cd : Vals} (hE : ElCtors E T) (hs : NoOwnEq E T P) : ∀ (n : Nat) {k : LK}
-    {a b : Value}, sizeOf a < n → sizeOf b < n → elK E k = true → Has T Cd k a → Has T Cd k b →
+/-- The same values, none of which is a function value. -/
+def Vals.noFn (Cd : Vals) : Vals := { Cd with code := fun _ _ => False }
+
+section NoFn
+variable {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals}
+
+/-- The values of the kinds of elements have no function values. -/
+theorem has_elK_noFn (hE : ElCtors E T) {k : LK} {v : Value} (h : Has T Cd k v)
+    (hk : elK E k = true) : Has T Cd.noFn k v := by
+  induction h with
+  | tupleCons _ _ ih ihr =>
+    simp only [elK, elKs, Bool.and_eq_true] at hk
+    exact .tupleCons (ih hk.1) (ihr hk.2)
+  | data hc _ hd ih => exact .data hc (ih (hE.2 _ _ _ _ hc hk)) hd
+  | mset _ hA hn hc ih => exact .mset (fun x hx => ih x hx hk) hA hn hc
+  | mmap _ _ _ hA hB hn hc ihk ihw ihd =>
+    simp only [elK, Bool.and_eq_true] at hk
+    exact .mmap (fun a b hm => ihk a b hm hk.1) (fun a b hm => ihw a b hm hk.2) (ihd hk.2) hA hB
+      hn hc
+  | prim | any | code | fn | tupd => simp [elK] at hk
+  | _ => constructor <;> assumption
+
+/-- Values without closures have no function values, where these are closures. -/
+theorem has_noFn (hcl : ∀ {g : Id} {v : Value}, Cd g v → ∃ ps b env, v = .ClosureV ps b env)
+    {k : LK} {v : Value} (h : Has T Cd k v) (hv : contains_function v = false) :
+    Has T Cd.noFn k v := by
+  have hno : ∀ {g : Id} {v : Value}, Cd g v → contains_function v = false → False :=
+    fun h hv => by obtain ⟨_, _, _, rfl⟩ := hcl h; simp [contains_function] at hv
+  induction h with
+  | tupleCons _ _ ih ihr =>
+    simp only [contains_function, any_contains_function, Bool.or_eq_false_iff] at hv ihr
+    exact .tupleCons (ih hv.1) (ihr hv.2)
+  | data hc _ hd ih => exact .data hc (ih (by simpa only [contains_function] using hv)) hd
+  | mset _ hA hn hc ih =>
+    simp only [contains_function] at hv
+    exact .mset (fun x hx => ih x hx (any_no_closure_iff.mp hv x hx)) hA hn hc
+  | mmap _ _ _ hA hB hn hc ihk ihw ihd =>
+    simp only [contains_function, Bool.or_eq_false_iff] at hv
+    have hm := any_no_closure_map_iff.mp hv.1
+    exact .mmap (fun a b h => ihk a b h (hm a b h).1) (fun a b h => ihw a b h (hm a b h).2)
+      (ihd hv.2) hA hB hn hc
+  | code h | fn h => exact (hno h hv).elim
+  | tupd _ ih => exact .tupd (ih hv)
+  | _ => constructor <;> assumption
+
+end NoFn
+
+theorem eqC2_noFn_step (hO : O.Sound) {T : Id → List Ty → Option (Id × List LK)}
+    {Cd : Vals} (hE : ClCtors E F T) (hs : NoOwnEq F T P) : ∀ (n : Nat) {k : LK}
+    {a b : Value}, sizeOf a < n → sizeOf b < n → clK E F k = true → Has T Cd.noFn k a → Has T Cd.noFn k b →
       EqC2 O P a b
   | 0, _, _, _, h, _, _, _, _ => by omega
   | n + 1, k, a, b, na, nb, hk, ha, hb => by
-    have ih : ∀ {k : LK} {a b : Value}, sizeOf a < n → sizeOf b < n → elK E k = true →
-        Has T Cd k a → Has T Cd k b → EqC2 O P a b := fun na nb hk ha hb =>
-      eqC2_has_step hO hE hs n na nb hk ha hb
+    have ih : ∀ {k : LK} {a b : Value}, sizeOf a < n → sizeOf b < n → clK E F k = true →
+        Has T Cd.noFn k a → Has T Cd.noFn k b → EqC2 O P a b := fun na nb hk ha hb =>
+      eqC2_noFn_step hO hE hs n na nb hk ha hb
     cases ha with
     | tupleNil => cases hb; exact eqC2_tuple_nil hO
     | tupleCons h hr =>
-      simp only [elK, elKs, Bool.and_eq_true] at hk
+      simp only [clK, clKs, Bool.and_eq_true] at hk
       cases hb with
       | tupleCons h' hr' =>
         simp at na nb
@@ -668,7 +715,7 @@ theorem eqC2_has_step (hO : O.Sound) {T : Id → List Ty → Option (Id × List 
         subst e
         obtain rfl := hE.1 hc hc'
         rw [hc] at hc'; cases hc'
-        exact ih (k := .tuple _) (by simp; omega) (by simp; omega) (hE.2 _ _ _ _ hc hk) h h'
+        exact ih (k := .tuple _) (by simp; omega) (by simp; omega) (hE.2.2 _ _ _ _ hc hk) h h'
     | @mset e _ _ _ h _ _ =>
       cases hb with
       | mset h' _ _ =>
@@ -677,12 +724,12 @@ theorem eqC2_has_step (hO : O.Sound) {T : Id → List Ty → Option (Id × List 
           have := List.sizeOf_lt_of_mem hx; have := List.sizeOf_lt_of_mem hy
           exact ih (k := e) (by omega) (by omega) hk (h x hx) (h' y hy)
     | @mmap k w _ _ _ _ xs d h1 h2 h3 _ _ _ =>
-      simp only [elK, Bool.and_eq_true] at hk
+      simp only [clK, Bool.and_eq_true] at hk
       cases hb with
       | @mmap _ _ _ _ _ _ ys e h1' h2' h3' _ _ _ =>
         simp at na nb
         refine eqC2_map hO (fun a b ha hb => ?_) (fun a b ha hb => ?_)
-        · have key : ∀ {a}, (a ∈ entryKeys xs ∨ a ∈ entryKeys ys) → sizeOf a < n ∧ Has T Cd k a := by
+        · have key : ∀ {a}, (a ∈ entryKeys xs ∨ a ∈ entryKeys ys) → sizeOf a < n ∧ Has T Cd.noFn k a := by
             rintro a (ha | ha)
             · obtain ⟨w, hm⟩ := entryKeys_mem ha
               have := List.sizeOf_lt_of_mem hm; simp at this
@@ -690,26 +737,34 @@ theorem eqC2_has_step (hO : O.Sound) {T : Id → List Ty → Option (Id × List 
             · obtain ⟨w, hm⟩ := entryKeys_mem ha
               have := List.sizeOf_lt_of_mem hm; simp at this
               exact ⟨by omega, h1' _ _ hm⟩
-          exact ih (key ha).1 (key hb).1 hk.1 (key ha).2 (key hb).2
-        · have va : sizeOf a < n ∧ Has T Cd w a := by
+          exact ih (key ha).1 (key hb).1 (elK_clK hE.2.1 hk.1) (key ha).2 (key hb).2
+        · have va : sizeOf a < n ∧ Has T Cd.noFn w a := by
             rcases ha with rfl | ⟨k, hm⟩
             · exact ⟨by omega, h3⟩
             · have := List.sizeOf_lt_of_mem hm; simp at this
               exact ⟨by omega, h2 _ _ hm⟩
-          have vb : sizeOf b < n ∧ Has T Cd w b := by
+          have vb : sizeOf b < n ∧ Has T Cd.noFn w b := by
             rcases hb with rfl | ⟨k, hm⟩
             · exact ⟨by omega, h3'⟩
             · have := List.sizeOf_lt_of_mem hm; simp at this
               exact ⟨by omega, h2' _ _ hm⟩
           exact ih va.1 vb.1 hk.2 va.2 vb.2
-    | prim | any | code | fn | tupd => simp [elK] at hk
+    | code h => exact h.elim
+    | prim | any | fn | tupd => simp [clK] at hk
     | _ => cases hb; constructor <;> intro n <;> rw [hO.value_eq] <;> simp [canonD]
+
+/-- The semantics compares values of a kind of `clK` without function values by their normal
+forms. -/
+theorem eqC2_noFn (hO : O.Sound) {T : Id → List Ty → Option (Id × List LK)}
+    {Cd : Vals} (hE : ClCtors E F T) (hs : NoOwnEq F T P) {k : LK} {a b : Value}
+    (hk : clK E F k = true) (ha : Has T Cd.noFn k a) (hb : Has T Cd.noFn k b) : EqC2 O P a b :=
+  eqC2_noFn_step hO hE hs (max (sizeOf a) (sizeOf b) + 1) (by omega) (by omega) hk ha hb
 
 /-- The semantics compares values of a kind of elements by their normal forms. -/
 theorem eqC2_has (hO : O.Sound) {T : Id → List Ty → Option (Id × List LK)}
     {Cd : Vals} (hE : ElCtors E T) (hs : NoOwnEq E T P) {k : LK} {a b : Value}
     (hk : elK E k = true) (ha : Has T Cd k a) (hb : Has T Cd k b) : EqC2 O P a b :=
-  eqC2_has_step hO hE hs (max (sizeOf a) (sizeOf b) + 1) (by omega) (by omega) hk ha hb
+  eqC2_noFn hO hE.cl hs (elK_clK (fun _ h => h) hk) (has_elK_noFn hE ha hk) (has_elK_noFn hE hb hk)
 
 namespace Own
 

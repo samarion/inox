@@ -32,6 +32,7 @@ public import Inox.Certify.Cover
 public import Inox.Certify.Lambdas
 public import Inox.Certify.Witnesses
 public import Inox.Certify.CodeArgs
+public import Inox.Certify.CodeValues
 public import Inox.Certify.CollWits
 public import Inox.Rules.LamDerived
 public import Inox.Rules.FailOk
@@ -1018,22 +1019,21 @@ def freeChecks (R : InputRead) (r : TermSteps) (L : Link) : Inox.Rules.ResultChe
 
 /-- The calls of the lambdas `qf`, and of `ql` at arguments of `CodeArgs`, at the arguments of the calls
 `C`, and those of `CA` that are applications which don't fail, each with a guard where it has a value,
-given that those of `J` have some where their guards hold. -/
-def callValues (R : InputRead) (r : TermSteps) (L : Link) (qf ql : List Inox.Rules.LamCode)
+given that those of `J` have some where their guards hold. The arguments may be the lambdas `qg`. -/
+def callValues (R : InputRead) (r : TermSteps) (L : Link) (qg qf ql : List Inox.Rules.LamCode)
     (C CA : List SmtTerm) (J : List (SmtTerm × SmtTerm)) : List (SmtTerm × SmtTerm) :=
   let Γ := varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query
-  let qg := qf ++ ql
   Inox.Rules.lamValues (Inox.Rules.pathsI r) (dataOf r) (sigsR r) Γ qg qf (fun _ _ => [[]]) J C ++
     ((if ql.isEmpty then [] else
       let V := linkVals R r L J
       let gs := typedAll R r L J [] (lamRefs R r L) []
       Inox.Rules.lamValues (Inox.Rules.pathsI r) (dataOf r) (sigsR r) Γ qg ql
-        (fun q us => codeArgsAt R r L V gs (lamDisp L q) (q.lamPars.map Prod.snd) us) J C) ++
+        (fun q us => codeArgsAt R r L V gs (dispOf (sigsR r) L q) (q.lamPars.map Prod.snd) us) J C) ++
     Inox.Rules.appValues (dataOf r) (sigsR r) Γ qg J CA)
 
 theorem callValues_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link)
-    (qf ql : List Inox.Rules.LamCode) (C CA : List SmtTerm) (J : List (SmtTerm × SmtTerm)) :
-    callValues { R with interps := is } r L qf ql C CA J = callValues R r L qf ql C CA J := by
+    (qg qf ql : List Inox.Rules.LamCode) (C CA : List SmtTerm) (J : List (SmtTerm × SmtTerm)) :
+    callValues { R with interps := is } r L qg qf ql C CA J = callValues R r L qg qf ql C CA J := by
   simp only [callValues, linkVals_interps, typedAll_interps, lamRefs_interps, codeArgsAt_interps]
 
 /-- The calls `J`, whose values the steps give, with those that need no step: those of `totalK`,
@@ -1041,15 +1041,15 @@ which it also adds to `K`, the applications of lambdas at the arguments of the c
 bodies have values with them (`Inox.Rules.lamValues`), also of the lambdas `ql` at arguments of
 `CodeArgs`, and the calls of `CA` that are applications
 which don't fail (`Inox.Rules.appValues`), `n` times over. -/
-def valuesIter (R : InputRead) (r : TermSteps) (L : Link) (qf ql : List Inox.Rules.LamCode)
+def valuesIter (R : InputRead) (r : TermSteps) (L : Link) (qg qf ql : List Inox.Rules.LamCode)
     (C CA : List SmtTerm) : Nat → List (SmtTerm × SmtTerm) → List (SmtTerm × SmtTerm) →
       List (SmtTerm × SmtTerm) × List (SmtTerm × SmtTerm)
   | 0, J, K => (J, K)
   | n + 1, J, K =>
     let K' := totalK R r L J
     let J' := J ++ K'
-    let B := (callValues R r L qf ql C CA J').filter fun q => !J'.contains q
-    if B.isEmpty then (J', K ++ K') else valuesIter R r L qf ql C CA n (J' ++ B) (K ++ K')
+    let B := (callValues R r L qg qf ql C CA J').filter fun q => !J'.contains q
+    if B.isEmpty then (J', K ++ K') else valuesIter R r L qg qf ql C CA n (J' ++ B) (K ++ K')
 
 /-- The calls that have values where their guards hold: those that the steps
 and the bodies of the lambdas give (`Inox.Rules.callsI`, `Inox.Rules.lamCalls`,
@@ -1057,8 +1057,10 @@ and the bodies of the lambdas give (`Inox.Rules.callsI`, `Inox.Rules.lamCalls`,
 `totalK` finds. -/
 def valuesOf (R : InputRead) (r : TermSteps) (L : Link) :
     List (SmtTerm × SmtTerm) × List (SmtTerm × SmtTerm) :=
-  let qf := (lamTab R r L).fail
-  let ql := lamFailsAt R r L
+  let qg := (lamTab R r L).fail ++ lamFailsAt R r L
+  let qf := (lamTab R r L).fail.filter (Inox.Rules.appHeadB (sigsR r)) ++ codeValuesOf true R r L
+  let ql := (lamFailsAt R r L).filter (Inox.Rules.appHeadB (sigsR r)) ++
+    (codeValuesOf false R r L).filter fun q => !qf.any fun q' => decide (q'.code = q.code)
   let J0 := Inox.Rules.lamCalls r (Inox.Rules.pathsI r) (dataOf r) (sigsR r) (lamTab R r L).run
     (Inox.Rules.callsI r)
   let C := if (qf ++ ql).isEmpty then [] else
@@ -1070,29 +1072,29 @@ def valuesOf (R : InputRead) (r : TermSteps) (L : Link) :
   let CA := if S.any (·.fail) then
     ((Inox.Rules.clauseCalls r fun c => S.any fun s => s.app &&
       decide (smtHead c = .UConst (nm s.name) (s.toDef D).ty)).map Prod.snd).eraseDups else []
-  valuesIter R r L qf ql C CA 4
+  valuesIter R r L qg qf ql C CA 4
     (J0 ++ Inox.Rules.stepCalls r (appCallIn R L D S) J0) []
 
 theorem valuesIter_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link)
-    (qf ql : List Inox.Rules.LamCode) (C CA : List SmtTerm) :
-    ∀ n J K, valuesIter { R with interps := is } r L qf ql C CA n J K =
-      valuesIter R r L qf ql C CA n J K
+    (qg qf ql : List Inox.Rules.LamCode) (C CA : List SmtTerm) :
+    ∀ n J K, valuesIter { R with interps := is } r L qg qf ql C CA n J K =
+      valuesIter R r L qg qf ql C CA n J K
   | 0, _, _ => rfl
   | n + 1, J, K => by 
-    simp only [valuesIter, totalK_interps, callValues_interps, valuesIter_interps R is r L qf ql C CA n]
+    simp only [valuesIter, totalK_interps, callValues_interps, valuesIter_interps R is r L qg qf ql C CA n]
 
 theorem valuesOf_interps (R : InputRead) (is : List Interpretation) (r : TermSteps) (L : Link) :
     valuesOf { R with interps := is } r L = valuesOf R r L := by
-  simp only [valuesOf, valuesIter_interps, lamTab_interps, lamFailsAt_interps]
+  simp only [valuesOf, valuesIter_interps, lamTab_interps, lamFailsAt_interps, codeValuesOf_interps]
   rfl
 
 /-- The calls of `valuesIter` have values where their guards hold, where those that `totalK` and
 `Inox.Rules.lamValues` add to ones that do have some. -/
-theorem inv_valuesIter {R : InputRead} {r : TermSteps} {L : Link} {qf ql : List Inox.Rules.LamCode}
+theorem inv_valuesIter {R : InputRead} {r : TermSteps} {L : Link} {qg qf ql : List Inox.Rules.LamCode}
     {C CA : List SmtTerm} {Good : List (SmtTerm × SmtTerm) → Prop}
     (hK : ∀ J, Good J → Good (J ++ totalK R r L J))
-    (hL : ∀ J, Good J → ∀ p, Good (J ++ (callValues R r L qf ql C CA J).filter p)) :
-    ∀ n J K, Good J → Good (valuesIter R r L qf ql C CA n J K).1
+    (hL : ∀ J, Good J → ∀ p, Good (J ++ (callValues R r L qg qf ql C CA J).filter p)) :
+    ∀ n J K, Good J → Good (valuesIter R r L qg qf ql C CA n J K).1
   | 0, _, _, h => h
   | n + 1, J, K, h => by
     simp only [valuesIter]
@@ -2078,6 +2080,9 @@ theorem no_input_solution_rules_at {O : Oracle} (sound : LogosSound) (hO : O.Sou
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) r M →
       model_wf M → ValsHold G O R r L M := fun M hM hw =>
     valsHold hO hty hsrc hP hTr hw hM.1.1 hEnv hM.1.2.1 htot
+  have hdck : dataCheck (dataOf r) = true := by
+    simp only [sourceCheck, Bool.and_eq_true] at hsrc
+    exact hsrc.1.1.1.1
   -- the calls of `valuesOf` have values in the intended models
   have hVal : ∀ M, Inox.Rules.Intended G O (linkProgram R r L) (dataOf r) (sigsR r)
       (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query) (Env.Env [] bs) r M →
@@ -2089,14 +2094,29 @@ theorem no_input_solution_rules_at {O : Oracle} (sound : LogosSound) (hO : O.Sou
       (fun J hJ => inv_totalK hO hRsp hTW hty hsrc (ctorInj_link hlink) hP hEB hTysG hTr hTV hM.1
         hsat hit (hVls M hM hsat.1) hJ)
       (fun J hJ p => inv_append hJ fun q hq => ?_) _ _ _ ?_
-    · obtain ⟨hLm, -, hLc⟩ := hLam M hM hsat.1
+    · obtain ⟨hLm, hLf, hLc⟩ := hLam M hM hsat.1
       have hLc : ∀ q ∈ lamFailsAt R r L, _ := fun q hq => hLc q (List.mem_filter.mp hq).1
+      have hcd : ∀ {all q}, q ∈ codeValuesOf all R r L → Inox.Rules.LamCode.Answers
+          (CodeArgs O R L all (dispOf (sigsR r) L q)) G O (linkProgram R r L) (dataOf r) (sigsR r) q M := by
+        intro all q hq
+        obtain ⟨hq, hc⟩ := List.mem_filter.mp hq
+        simp only [Bool.and_eq_true, Bool.not_eq_true'] at hc
+        have h := failsIn_answers hdck hty hsat.1 (hLf all q hq) hc.1
+        simpa only [dispOf, hc.2, Bool.false_eq_true, ↓reduceIte] using h
+      have hap : ∀ {q Q}, Inox.Rules.LamCode.FailsOn Q G O (linkProgram R r L) (dataOf r) (sigsR r) q M →
+          Inox.Rules.appHeadB (sigsR r) q = true →
+          Inox.Rules.LamCode.Answers Q G O (linkProgram R r L) (dataOf r) (sigsR r) q M :=
+        fun h ha => h.answers ha
       have hqg : ∀ q ∈ (lamTab R r L).fail ++ lamFailsAt R r L,
           ∃ Q, Inox.Rules.LamCode.FailsOn Q G O (linkProgram R r L) (dataOf r) (sigsR r) q M :=
         fun q hq => (List.mem_append.mp hq).elim (fun h => ⟨_, hLm.fails q h⟩) fun h => ⟨_, hLc q h⟩
       rcases List.mem_append.mp (List.mem_filter.mp hq).1 with hq | hq
-      · exact Inox.Rules.inv_lamValues hC hctx hJ htot hqg (Q := fun _ _ => True) hLm.fails
+      · refine Inox.Rules.inv_lamValues hC hctx hJ htot hqg (Q := fun _ _ => True) (fun q hq => ?_)
           (fun _ _ ws _ _ hv hu => .inr ⟨ws, hv, hu, trivial⟩) _ q hq
+        rcases List.mem_append.mp hq with hq | hq
+        · obtain ⟨hq, ha⟩ := List.mem_filter.mp hq
+          exact hap (hLm.fails q hq) ha
+        · exact (hcd hq).mono fun _ _ => .inl rfl
       rcases List.mem_append.mp hq with hq | hq
       swap
       · exact Inox.Rules.inv_appValues hC hctx hJ htot hqg _ q hq
@@ -2108,7 +2128,11 @@ theorem no_input_solution_rules_at {O : Oracle} (sound : LogosSound) (hO : O.Sou
         (es := []) (fun _ h => absurd h List.not_mem_nil)
         (E := []) (fun _ h => absurd h List.not_mem_nil)
       exact Inox.Rules.inv_lamValues hC hctx hJ htot hqg
-        (Q := fun q => CodeArgs O R L false (lamDisp L q)) hLc
+        (Q := fun q => CodeArgs O R L false (dispOf (sigsR r) L q)) (fun q hq => by
+          rcases List.mem_append.mp hq with hq | hq
+          · obtain ⟨hq, ha⟩ := List.mem_filter.mp hq
+            simpa only [dispOf, ha, ↓reduceIte] using hap (hLc q hq) ha
+          · exact hcd (List.mem_filter.mp hq).1)
         (fun q us ws B hB hv hu => codeArgsAt_ok hO hRsp hTW hty hsrc hP hTysG hTr hM.1 hsat.1
           (hVls M hM hsat.1 _ hJ) hgs hB hv hu) _ q hq
     exact Inox.Rules.inv_stepCalls hO hTQ hty hS_sig hP hEnv hctx
