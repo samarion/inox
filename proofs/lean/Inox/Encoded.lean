@@ -200,6 +200,11 @@ structure Sig where
   totalAt : Id → List Ty → Bool := fun _ _ => false
   /-- The kinds of the arguments of the functions that the input compares. -/
   cmpArgs : List Kind → Bool := fun _ => false
+  /-- What the kinds of the parameters of lambdas are to their types, given the types of the elements:
+  asked of the lambdas of functions with type parameters, whose instances may be compared. -/
+  lamTys : (Nat → Ty → Prop) → List Ty → List Kind → Prop := fun _ _ _ => True
+  /-- What is known of the types of the elements. -/
+  elemTys : (Nat → Ty) → Prop := fun _ => True
   /-- The functions that the predicates of refined types of quantified parameters may call,
   with their parameters and bodies, which are the same in both programs. -/
   calls : Inox.CallPred.Calls := fun _ => none
@@ -794,11 +799,11 @@ theorem argTy_resolved (hO : O.Sound) {S : Sig} {N : Names} {Q : Nat → Bool} {
 without its refinements, a type of `ArgTy`: what the comparison of functions takes of the types of
 their parameters. -/
 def ArgTyAt (S : Sig) (N : Names) (Te : Nat → Ty → Prop) (t : Ty) (k : Kind) : Prop :=
-  ∀ O : Oracle, O.Sound → ∀ T0 : Nat → Ty, (∀ i, erase (T0 i) = T0 i) → ∀ tys tys',
+  ∀ O : Oracle, O.Sound → ∀ T0 : Nat → Ty, (∀ i, erase (T0 i) = T0 i) → S.elemTys T0 → ∀ tys tys',
     TysAt O N (fun _ => false) Te T0 tys tys' → ArgTy S N (fun i T => T = T0 i) (erase (O.resolve tys t)) k
 
 theorem ArgTy.at {S : Sig} {N : Names} {Te : Nat → Ty → Prop} {t : Ty} {k : Kind} (h : ArgTy S N Te t k) :
-    ArgTyAt S N Te t k := fun _ hO _ he _ _ hT => argTy_resolved hO he hT h
+    ArgTyAt S N Te t k := fun _ hO _ he _ _ _ hT => argTy_resolved hO he hT h
 
 end
 
@@ -1147,7 +1152,8 @@ inductive Encodes (N : Names) (S : Sig) (Te : Nat → Ty → Prop) :
       (hp : param_ids ps = param_ids ps')
       (hb : Encodes N S Te cb (fun x => ((param_ids ps).zip ks ++ Γ0).lookup x) body body' k ub)
       (hps : ps' = encParams N ps) (hnb : noBagPs N ps = true)
-      (hty : S.cmpArgs ks = true → ArgTyAt S N Te (.TupleType (param_types ps)) (.tuple ks)) :
+      (hty : S.cmpArgs ks = true → ArgTyAt S N Te (.TupleType (param_types ps)) (.tuple ks))
+      (hlt : S.lamTys Te (param_types ps) ks) :
       Encodes N S Te cl Γ (.Lambda ps body) (.Lambda ps' body') (.fn ks k) u
   | app {cl : Bool} {Γ : Id → Option Kind} {u : Bool} {f f' : Expr} {es es' : List Expr} {ks : List Kind}
       {k : Kind} (hub : u = true → S.flatFns = true)
@@ -1627,6 +1633,8 @@ structure BaseCore (O : Oracle) (Ps P : Program) (N : Names) (R : Nat → Value 
   /-- Where the input may compare functions, both programs compare them by their values, or neither
   does. -/
   funEq : (∃ ks, S.cmpArgs ks = true) → (ComparesFns Ps ↔ ComparesFns P)
+  /-- The types of the elements are as the signature says. -/
+  elemTys : S.elemTys T0
 
 /-- The variables `Γ` have values that relate, at their kinds, in the environments `vars` and `vars'`. -/
 def RelEnv (O : Oracle) (P : Program) (N : Names) (R : Nat → Value → Value → Prop)
@@ -6189,7 +6197,7 @@ theorem encodes_both {w : Bool} (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (_
       · cases hsv
     · cases hv'
     · cases hv'
-  | @lambda cl Γ u cb ub hub hcb Γ0 ps ps' body body' ks k hΓ0 hfree hfree' hp _ hps hnb hty _ =>
+  | @lambda cl Γ u cb ub hub hcb Γ0 ps ps' body body' ks k hΓ0 hfree hfree' hp _ hps hnb hty _ _ =>
     intro hw
     refine ⟨?_, fun _ hp => by simp [Inox.FMono.propForm] at hp⟩
     intro env env' hT hΓ fuel hfn v hv
@@ -6209,7 +6217,7 @@ theorem encodes_both {w : Bool} (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (_
         · rw [Inox.Canon.lookup_sort_trim (hfree' p hp)]; exact e2)
     exact ⟨_, 0, fun hu => by bnd hu,
         .closure (fun h => hub (.inl h)) (fun h => hcb (.inl h)) Γ0 hp (by simpa [env_types] using hT) (by assumption) hr h1 h2 hps hnb
-          fun h => hty h _ hO _ hB.erased _ _ (by simpa [env_types] using hT.weak),
+          fun h => hty h _ hO _ hB.erased hB.elemTys _ _ (by simpa [env_types] using hT.weak),
       fun _ _ => by rw [fevalA]; rfl⟩
   | app hff hcl _ _ ihf iha =>
     intro hw

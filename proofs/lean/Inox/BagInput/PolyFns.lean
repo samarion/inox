@@ -1264,7 +1264,9 @@ structure PolyEntry (C : Coverage) (f : Id) (xs : List Id) (js : List Nat) (ks :
   funs : C.sig.sig.funs f js = some (ks, k)
   scope : entryAt C.scopes f js = some c
   noQ : anyE isQ (fun _ => false) body = false
-  noL : C.sig.cmpArgs = [] ∨ anyE isLam (fun _ => false) body = false
+  noL : (C.sig.cmpArgs = [] ∨ anyE isLam (fun _ => false) body = false) ∨
+    Encodes C.names (lamSig C xs c.types).sig (TeOf c.types) (C.sig.sig.total f js)
+      (fun x => (ps.zip ks).lookup x) body body' k (C.sig.sig.flat f js)
   types : ∀ p ∈ c.types, p.1 < top C ∧ p.2 = elemsAt C p.1 ∧ erase p.2 = p.2 ∧ okTy C p.2 = true ∧
     BagsAt C xs p.2
   qe : ∀ p ∈ c.types, polyQElem C xs p = true
@@ -1301,7 +1303,8 @@ theorem polyOk_gen (hel : elemsOk C.plain = true) (h : polyOk C = true) {f : Id}
           simp only [hjs, hl, hfs, hc, beq_self_eq_true, Bool.true_and, Bool.and_eq_true, Bool.not_eq_true',
             List.all_eq_true, decide_eq_true_eq, Bool.or_eq_true, bne_iff_ne, ne_eq, beq_iff_eq] at hd
           obtain ⟨⟨⟨⟨⟨⟨hq, hL⟩, ht⟩, hpl⟩, hk⟩, hks⟩, ho⟩ := hd
-          refine ⟨js, ks, k, c, ps, body, body', ⟨hjs, hl, hfs, hc, hq, by simpa using hL, fun p hp => ?_,
+          refine ⟨js, ks, k, c, ps, body, body', ⟨hjs, hl, hfs, hc, hq,
+            hL.imp (by simpa using ·) fun h => encodesCheck_sound h, fun p hp => ?_,
             hpl, hk, hks, ?_⟩⟩
           · obtain ⟨⟨⟨⟨hlt, he1⟩, he2⟩, hok⟩, hb⟩ := ht p hp
             rw [okTyC_eq] at hok
@@ -1817,6 +1820,7 @@ type arguments that mention type parameters doesn't keep under their substitutio
   C.sig.sig.withElems (sigOf C).elemKind (fun f tps => (C.sig.sig.funs f []).or (C.sig.sig.funsAt f tps))
     (fun f tps => C.sig.sig.total f [] || C.sig.sig.totalAt f tps) (sigOf C).quant (sigOf C).funs
     (sigOf C).flat (sigOf C).total (sigOf C).foElem (sigOf C).unint
+    (sigOf C).lamTys (sigOf C).elemTys
 
 /-- What an instance of `f` at the types `us` asks of the element `i` of its body: the type that the
 instance makes of it is of `okTy`, or the element is only passed around and `f` is of `polyPassed`, and
@@ -2088,13 +2092,15 @@ theorem instSub_fits (hel : elemsOk C.plain = true) (hpo : polyOk C = true) (hfa
 /-! ## `sigOf C` keeps the signature of the coverage -/
 
 theorem sigOf_eq : sigOf C = C.sig.sig.withElems (sigOf C).elemKind (sigOf C).funsAt (sigOf C).totalAt
-    (sigOf C).quant (sigOf C).funs (sigOf C).flat (sigOf C).total (sigOf C).foElem (sigOf C).unint :=
+    (sigOf C).quant (sigOf C).funs (sigOf C).flat (sigOf C).total (sigOf C).foElem (sigOf C).unint
+    (sigOf C).lamTys (sigOf C).elemTys :=
   rfl
 
 /-- `sigOf C` keeps the signature of the coverage. -/
 theorem sigOf_extends (hfa : C.sig.funsAt = []) :
     C.sig.sig.Extends (sigOf C).elemKind (sigOf C).funsAt (sigOf C).totalAt (sigOf C).quant
-      (sigOf C).funs (sigOf C).flat (sigOf C).total (sigOf C).foElem (sigOf C).unint where
+      (sigOf C).funs (sigOf C).flat (sigOf C).total (sigOf C).foElem (sigOf C).unint
+      (sigOf C).lamTys (sigOf C).elemTys where
   bag i k h := by
     rcases h with ⟨h | h, hf⟩
     · exact ⟨.inl h, foElem_sigOf hf⟩
@@ -2119,11 +2125,14 @@ theorem sigOf_extends (hfa : C.sig.funsAt = []) :
   total f is h := by rw [sigOf_total, h, Bool.true_or, Bool.true_or]
   fo i h := foElem_sigOf h
   unint f is x h := by rw [sigOf_unint, h, Option.some_or]
+  lam _ _ _ _ := trivial
+  tys _ _ := trivial
 
 theorem sigOfN_extends (hfa : C.sig.funsAt = []) :
     C.sig.sig.Extends (sigOf C).elemKind (fun f tps => (C.sig.sig.funs f []).or (C.sig.sig.funsAt f tps))
       (fun f tps => C.sig.sig.total f [] || C.sig.sig.totalAt f tps) (sigOf C).quant
-      (sigOf C).funs (sigOf C).flat (sigOf C).total (sigOf C).foElem (sigOf C).unint where
+      (sigOf C).funs (sigOf C).flat (sigOf C).total (sigOf C).foElem (sigOf C).unint
+      (sigOf C).lamTys (sigOf C).elemTys where
   bag := (sigOf_extends hfa).bag
   quant := (sigOf_extends hfa).quant
   quantQ := (sigOf_extends hfa).quantQ
@@ -2133,10 +2142,13 @@ theorem sigOfN_extends (hfa : C.sig.funsAt = []) :
   total := (sigOf_extends hfa).total
   fo := (sigOf_extends hfa).fo
   unint := (sigOf_extends hfa).unint
+  lam _ _ _ _ := trivial
+  tys _ _ := trivial
 
 /-- `sigOf C` extends `sigOfN C`. -/
 theorem sigOfN_up : (sigOfN C).Extends (sigOf C).elemKind (sigOf C).funsAt (sigOf C).totalAt (sigOf C).quant
-    (sigOf C).funs (sigOf C).flat (sigOf C).total (sigOf C).foElem (sigOf C).unint where
+    (sigOf C).funs (sigOf C).flat (sigOf C).total (sigOf C).foElem (sigOf C).unint
+      (sigOf C).lamTys (sigOf C).elemTys where
   bag i k h := h
   quant i _ := rfl
   quantQ i h := h
@@ -2153,9 +2165,40 @@ theorem sigOfN_up : (sigOfN C).Extends (sigOf C).elemKind (sigOf C).funsAt (sigO
   total f is h := h
   fo i h := h
   unint f is x h := h
+  lam _ _ _ _ := trivial
+  tys _ h := h
 
 theorem sigOf_grows (hfa : C.sig.funsAt = []) : C.sig.sig.Grows (sigOf C) :=
-  ⟨_, _, _, _, _, _, _, _, _, rfl, sigOf_extends hfa⟩
+  ⟨_, _, _, _, _, _, _, _, _, _, _, rfl, sigOf_extends hfa⟩
+
+/-- **The lambdas of a body whose lambdas are of `lamTyOk` keep under the substitution of an instance**: their
+kinds, and the types of the parameters of those that are compared. -/
+theorem lamTyOk_fits (hel : elemsOk C.plain = true) (xs : List Id) (us : List Ty) (Te Te' : Nat → Ty → Prop)
+    {lt : (Nat → Ty → Prop) → List Ty → List Kind → Prop}
+    (hlt : ∀ ts ks, lt Te ts ks → lamTyOk C xs ts ks = true)
+    (hlt' : ∀ ts ks, lamTyOk C xs ts ks = true → lt Te' ts ks) :
+    (instSub C xs us).FitsCmp C.names { sigOfN C with lamTys := lt } Te Te' := by
+  intro ks ts hl _
+  have h := hlt ts ks hl
+  have hk := h
+  simp only [lamTyOk, Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at hk
+  have e : ks.map (instSub C xs us).kind = ks := by rw [← KSub.kinds_eq]; exact fixedKs_kind xs us ks hk.1
+  rw [e]
+  refine ⟨hlt' ts ks h, fun hc O hO T0 _ het tys tys' _ => ?_⟩
+  have het : T0 = elemsAt C := het
+  subst het
+  obtain ⟨⟨⟨hcl, hp⟩, hpt⟩, hka⟩ := hk.2.resolve_left (by rw [show C.sig.sig.cmpArgs ks = true from hc]; simp)
+  have ek : kindsOf (K_of C) ts = ks := by
+    split at hp
+    · next l hl => rw [pkinds_kind C ts l hl, kindsEq_eq hp]
+    · cases hp
+  rw [← ek] at hka
+  have ha := argTy_resolved hO (elemsAt_erase hel) (tysAt_nil (C := C) (Q := fun _ => false) hO C.names (fun _ h => by cases h))
+    (argTys_of_kind hel ts hpt hka).1
+  rw [resolve_closed hO tys (.TupleType ts) (by simpa [closedTy] using hcl)]
+  rw [Inox.Bridge.resolve_empty hO, ek] at ha
+  simp only [erase, erase_all_erase_all] at ha ⊢
+  exact ha
 
 /-! ## The functions of the instances -/
 
@@ -2193,12 +2236,43 @@ theorem polyInst_enc (hok : C.Ok) (hpo : polyOk C = true) (hfa : C.sig.funsAt = 
   simp only [defsCheck, bodiesCheck, Bool.and_eq_true] at hD
   have hall := List.all_eq_true.1 hD.1.1 _ (entryAt_mem hP.funs)
   simp only [hP.defs, hP.scope] at hall
-  have he := Encodes.move (sigOfN_extends hfa) (encodesCheck_sound hall)
-  have hs := Encodes.subst (instSub_fits hel hpo hfa hP hf hsub) false (fun h => by cases h) (fun _ => rfl) he
-    ⟨.inr hP.noQ, hP.noL.imp (fun h ks t hc _ => by simp [CSig.sig, h] at hc) id⟩ (Γ' := fun x => (ps.zip (ks.map (instSub C xs us).kind)).lookup x)
-    (fun x => lookup_zip_ksub _ ps ks x)
-  rw [Bool.and_false] at hs
-  exact Encodes.move sigOfN_up hs
+  have hfits := instSub_fits hel hpo hfa hP hf hsub
+  have hΓ : ∀ x, (ps.zip (ks.map (instSub C xs us).kind)).lookup x =
+      ((ps.zip ks).lookup x).map (instSub C xs us).kind := fun x => lookup_zip_ksub _ ps ks x
+  rcases hP.noL with hL | hL
+  · have he := Encodes.move (sigOfN_extends hfa) (encodesCheck_sound hall)
+    have hs := Encodes.subst hfits false (fun h => by cases h) (fun _ => rfl) he
+      ⟨.inr hP.noQ, hL.imp (fun h ks t _ _ => ⟨trivial, fun hc => by simp [CSig.sig, h] at hc⟩) id⟩ hΓ
+    rw [Bool.and_false] at hs
+    exact Encodes.move sigOfN_up hs
+  · -- the lambdas of the body are of `lamTyOk`
+    have hX : (lamSig C xs c.types).sig.Extends (sigOf C).elemKind
+        (fun f tps => (C.sig.sig.funs f []).or (C.sig.sig.funsAt f tps))
+        (fun f tps => C.sig.sig.total f [] || C.sig.sig.totalAt f tps) (sigOf C).quant
+        (sigOf C).funs (sigOf C).flat (sigOf C).total (sigOf C).foElem (sigOf C).unint
+        (lamSig C xs c.types).sig.lamTys (sigOf C).elemTys :=
+      { bag := (sigOfN_extends hfa).bag, quant := (sigOfN_extends hfa).quant
+        quantQ := (sigOfN_extends hfa).quantQ, funsAt := (sigOfN_extends hfa).funsAt
+        totalAt := (sigOfN_extends hfa).totalAt, funs := (sigOfN_extends hfa).funs
+        flat := (sigOfN_extends hfa).flat, total := (sigOfN_extends hfa).total
+        fo := (sigOfN_extends hfa).fo, unint := (sigOfN_extends hfa).unint
+        lam := fun _ _ _ h => h, tys := fun _ _ => trivial }
+    have hU : Sig.Extends { sigOfN C with lamTys := (lamSig C xs c.types).sig.lamTys } (sigOf C).elemKind
+        (sigOf C).funsAt (sigOf C).totalAt (sigOf C).quant (sigOf C).funs (sigOf C).flat (sigOf C).total
+        (sigOf C).foElem (sigOf C).unint (sigOf C).lamTys (sigOf C).elemTys :=
+      { bag := sigOfN_up.bag, quant := sigOfN_up.quant, quantQ := sigOfN_up.quantQ
+        funsAt := sigOfN_up.funsAt, totalAt := sigOfN_up.totalAt, funs := sigOfN_up.funs
+        flat := sigOfN_up.flat, total := sigOfN_up.total, fo := sigOfN_up.fo, unint := sigOfN_up.unint
+        lam := fun _ _ _ _ => trivial, tys := fun _ h => h }
+    have hF : (instSub C xs us).Fits C.names { sigOfN C with lamTys := (lamSig C xs c.types).sig.lamTys }
+        (TeOf c.types) (fun j T => ∃ i, (i, T) ∈ c.types ∧ j = instBag C xs us i) :=
+      ⟨hfits.closed, hfits.te, hfits.bag, hfits.funs, hfits.total, hfits.unint, hfits.funsAt, hfits.ctors,
+        hfits.pctors, hfits.paramKind, hfits.mergeTys⟩
+    have hs := Encodes.subst hF false (fun h => by cases h) (fun _ => rfl) (Encodes.move hX hL)
+      ⟨.inr hP.noQ, .inl (lamTyOk_fits hel xs us _ _ (fun ts ks h => h _ _ rfl rfl)
+        fun ts ks h L p e _ => by cases e; exact h)⟩ hΓ
+    rw [Bool.and_false] at hs
+    exact Encodes.move hU hs
 
 mutual
 /-- A type parameter that a type of `paramsAll p` mentions is of `p`. -/

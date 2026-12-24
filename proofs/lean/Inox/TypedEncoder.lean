@@ -1179,6 +1179,8 @@ structure Fit (N : Names) (S : Sig) (Te : Nat → Ty → Prop) (K : EncCfg) (cs 
   cmp : ∀ ps, (param_types ps).all K.paramOk = true →
     S.cmpArgs (kindsOf K (erase_all (subst_types sub (param_types ps)))) = true →
     ArgTyAt S N Te (.TupleType (param_types ps)) (.tuple (kindsOf K (erase_all (subst_types sub (param_types ps)))))
+  lam : ∀ ps, (param_types ps).all K.paramOk = true →
+    S.lamTys Te (param_types ps) (kindsOf K (erase_all (subst_types sub (param_types ps))))
   closed : ∀ x t, occurs_free_type x (K.elemTy t) = false
   fresh : ∀ x e, K.fresh e = x → occurs_free x e = false
   /-- The function of merges of the encoder is that of the signature. -/
