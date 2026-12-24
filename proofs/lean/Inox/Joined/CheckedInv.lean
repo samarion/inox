@@ -85,9 +85,16 @@ theorem checked_admitted {T : Ty} {v : Value} (h : TCVA (.checked O P) P T v) : 
 theorem checkedL_admitted {Ts : List Ty} {vs : List Value} (h : TCVLA (.checked O P) P Ts vs) :
     TCVL O P Ts vs := tcvla_mono (fun _ _ h => h.1) h
 
+/-- The semantics doesn't admit every value at function types: it admits closures only. -/
+theorem admitted_not_allFn : ¬∀ Ts R f, Ask.admitted O P (.FunctionType Ts R) f := fun h => by
+  have := h [] .UnitType (.IntV 0)
+  simp only [Ask.admitted, admissible, decide_eq_true_eq, Bool.and_eq_true] at this
+  obtain ⟨w, hw, gt, -, hc⟩ := this
+  cases w <;> simp_all [equiv_value, value_checks, erase]
+
 /-- The semantics doesn't admit every value: it admits closures only. -/
-theorem admitted_not_all : ¬∀ T v, Ask.admitted O P T v := fun h => by
-  simpa [Ask.admitted, Inox.Semantics.admitted] using h (.FunctionType [] .UnitType) (.IntV 0)
+theorem admitted_not_all : ¬∀ T v, Ask.admitted O P T v := fun h =>
+  admitted_not_allFn fun _ _ _ => h _ _
 
 /-- The closures that evaluation makes are as `Ask.checked` asks where they are admitted. -/
 theorem lamsOk_checked {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ : List (Id × Ty)} {e : Expr}
@@ -95,7 +102,7 @@ theorem lamsOk_checked {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ :
   fun Δ ps b hm U hb tys vs hag hTI hbd hv =>
     let ⟨hd, hA⟩ := h Δ ps b hm U hb tys vs hag hTI hbd fun x T a hx ha =>
       checked_admitted (hv x T a hx ha)
-    ⟨.inr (hd.resolve_left admitted_not_all), hA, fun _ _ e => by cases e⟩
+    ⟨.inr (hd.resolve_left admitted_not_allFn), hA, fun _ _ e => by cases e⟩
 
 /-- `lamsOk_checked`, at a root. -/
 theorem lamsAt_checked {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ0 Γ : List (Id × Ty)}
@@ -104,7 +111,7 @@ theorem lamsAt_checked {GT : List (Callee × List Ty × List Ty × Ty)} {σ Γ0 
   fun Δ ps b hm U hb hag vs hbd hv hR =>
     let ⟨hd, hA⟩ := h Δ ps b hm U hb hag vs hbd (fun x T a hx ha =>
       checked_admitted (hv x T a hx ha)) hR
-    ⟨.inr (hd.resolve_left admitted_not_all), hA, fun _ _ e => by cases e⟩
+    ⟨.inr (hd.resolve_left admitted_not_allFn), hA, fun _ _ e => by cases e⟩
 
 instance [EvalAdmits (.admitted O P) P] : EvalAdmits (.checked O P) P where
   apply hGT hb hbd hv hag hA := lamsAt_checked (EvalAdmits.apply hGT hb hbd
