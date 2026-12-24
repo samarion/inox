@@ -903,6 +903,21 @@ def assumesBody (D : List Data) (S : List Sig) (eqs : List Equation) (K : List (
     assumesW D S (sigOf e).params (substSmt (bindParams e.params (smtArgs c'))) K ψ (bodyOf e) &&
     noBinder ψ
 
+/-- `assumesBody`, reading the types of the arguments last. -/
+def assumesBodyLate (D : List Data) (S : List Sig) (eqs : List Equation)
+    (K : List (SmtTerm × Bool)) (ψ c' : SmtTerm) : Bool :=
+  eqs.any fun e => decide (smtHead (lhsOf e) = smtHead c') &&
+    (assumesW D S (sigOf e).params (substSmt (bindParams e.params (smtArgs c'))) K ψ (bodyOf e) &&
+      (noBinder ψ && paramsB e.params (smtArgs c')))
+
+omit [FunTyping] [FunCodes] in
+@[csimp] theorem assumesBody_eq_late : @assumesBody = @assumesBodyLate := by
+  funext D S eqs K ψ c'
+  simp only [assumesBody, assumesBodyLate, Bool.and_assoc]
+  congr
+  funext e
+  rw [Bool.and_left_comm (paramsB _ _), Bool.and_comm (paramsB _ _)]
+
 /-- `φ` is `(=> g ψ)`, where `ψ` is an assumption that the evaluation of a call of `J` goes
 through, under the literals that `g` makes known, which make the guard of the call true: a
 precondition of the call, another assumption of its body, or that a divisor of it is not zero. -/

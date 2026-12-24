@@ -349,7 +349,7 @@ theorem lowerQuant_true {n : Nat} {Γ : Id → Option (Expr × LK)} {env env' : 
         split at h
         · next ps' ks hdp =>
           obtain ⟨b', hb', rfl⟩ := Option.map_eq_some_iff.mp h
-          exact hDS hnr ps g ps' ks b' (dataParams_spec hdp).1
+          exact hDS ((Bool.and_eq_true _ _).mp hnr).1 ps g ps' ks b' ((Bool.and_eq_true _ _).mp hnr).2 (dataParams_spec hdp).1
             (atK_lowers (fun _ _ h => lower_lowers n h) hb') fuel hg
         · cases h
       · cases h
@@ -460,7 +460,7 @@ theorem forall_nil_true (hO : O.Sound) (hpf : partialFns Ps = false) {fuel : Int
 
 /-- What `lowerConj` lowers a conjunct of a quantifier to is `true` where the guarded conjunct
 holds at each instance of the quantifier. -/
-theorem lowerConj_true (hO : O.Sound) (hpf : S.isPartial = false → partialFns Ps = false) (hTW : O.Answered) {n : Nat}
+theorem lowerConj_true (hO : O.Sound) (hpf : S.total = true → partialFns Ps = false) (hTW : O.Answered) {n : Nat}
     {Γ : Id → Option (Expr × LK)} {env env' : Env}
     (hCS : TruthSound Gs S Γ O Ps env G P env') (hDS : S.baseTy = true → DataTruthSound Gs S M Γ O Ps env G P env')
     (hRS : RefTruthSound Gs rf Γ O Ps env G P env') (hL : LowSound Gs S Γ O Ps env G P env')
@@ -503,7 +503,7 @@ theorem lowerConj_true (hO : O.Sound) (hpf : S.isPartial = false → partialFns 
 
 /-- `RefTruthSound` of `splitRf`: what it lowers a quantifier to holds where the quantifier does,
 given that of the quantifiers that `lowerHolds` lowers. -/
-theorem splitRf_sound (hO : O.Sound) (hpf : S.isPartial = false → partialFns Ps = false) {n : Nat} {Γ : Id → Option (Expr × LK)} {env env' : Env}
+theorem splitRf_sound (hO : O.Sound) (hpf : S.total = true → partialFns Ps = false) {n : Nat} {Γ : Id → Option (Expr × LK)} {env env' : Env}
     {hint : Expr → Option Expr} {mt : Expr → Expr → Bool}
     (hCS : TruthSound Gs S Γ O Ps env G P env') (hDS : S.baseTy = true → DataTruthSound Gs S M Γ O Ps env G P env')
     (hRS : RefTruthSound Gs rf Γ O Ps env G P env') (hL : LowSound Gs S Γ O Ps env G P env')
@@ -521,19 +521,19 @@ theorem splitRf_sound (hO : O.Sound) (hpf : S.isPartial = false → partialFns P
       have hall : ∀ r ∈ rs, ∃ g q0, lowerConj S lc M rf bl n Γ ps g q0 = some r ∧
           ftruth Gs O Ps fuel env (.Forall ps g) = .Ok true := by
         intro r hr
-        cases hp : S.isPartial with
-        | false =>
+        cases hp : S.total with
+        | true =>
           rw [hp] at hrs
           obtain ⟨bs', c, q0, hbs', hc, hlow⟩ := splitConjs_spec (C := topAnds 100 (.And es)) hrs
             (by simp) (by simp) (fun c hc => hc) r hr
           exact ⟨_, _, hlow, forall_guarded_true hO (hpf hp) hbs' hc hb⟩
-        | true =>
+        | false =>
           rw [hp] at hrs
           obtain ⟨pre, c, post, q0, he, hlow⟩ := splitConjs_all hrs r hr
           simp only [Option.toList_none, List.append_nil, List.nil_append] at he
           refine ⟨_, _, hlow, forall_prefix_true hO he (fun h0 m E v hv => ?_) hb⟩
           subst h0
-          simp only [he, hp, List.nil_append, List.head?_cons, Option.all_some, Bool.not_true,
+          simp only [he, hp, List.nil_append, List.head?_cons, Option.all_some,
             Bool.false_or, Bool.and_eq_true, Bool.or_eq_true] at hc
           rcases hc.2 with hc | hc
           · exact Inox.Simplified.boolShaped_bool m E 1000 c hc hv
@@ -560,7 +560,7 @@ theorem tenvRf_sound {rfm : LSig → (Id → Option (Expr × LK)) → List Param
 /-- `CallRefSound` of `callRc`, given that, where such a call holds, its body holds in an
 environment where the lowerings of the body are sound (`hIn`), as in the environment of the call
 (`inline_env`). -/
-theorem callRc_sound (hO : O.Sound) (hpf : S.isPartial = false → partialFns Ps = false) (hTW : O.Answered) {n : Nat}
+theorem callRc_sound (hO : O.Sound) (hpf : S.total = true → partialFns Ps = false) (hTW : O.Answered) {n : Nat}
     {Γ : Id → Option (Expr × LK)} {env env' : Env} {hint : Expr → Option Expr}
     {mt : Expr → Expr → Bool} {bl : Expr → Bool}
     {rfm : LSig → (Id → Option (Expr × LK)) → List Param → Expr → List Id → Option Expr}
@@ -586,7 +586,7 @@ theorem callRc_sound (hO : O.Sound) (hpf : S.isPartial = false → partialFns Ps
       split at h
       · next ps' ks hdp =>
         obtain ⟨b', hb', rfl⟩ := Option.map_eq_some_iff.mp h
-        exact (hDR hnr).1 qs b ps' ks b' (dataParams_spec hdp).1
+        exact (hDR ((Bool.and_eq_true _ _).mp hnr).1).1 qs b ps' ks b' ((Bool.and_eq_true _ _).mp hnr).2 (dataParams_spec hdp).1
           (atK_lowers (fun _ _ h => lower_lowers n h) hb') m hb
       · cases h
     · cases h

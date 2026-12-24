@@ -91,6 +91,27 @@ def termEq : (t u : SmtTerm) → Decidable (t = u)
       fun _ => ptrTerm b b' fun _ => termEq b b'
   | .geq a b, .geq a' b' => eqBoth (by simp) (ptrTerm a a' fun _ => termEq a a')
       fun _ => ptrTerm b b' fun _ => termEq b b'
+  | .set_union a b, .set_union a' b' => eqBoth (by simp) (ptrTerm a a' fun _ => termEq a a')
+      fun _ => ptrTerm b b' fun _ => termEq b b'
+  | .set_inter a b, .set_inter a' b' => eqBoth (by simp) (ptrTerm a a' fun _ => termEq a a')
+      fun _ => ptrTerm b b' fun _ => termEq b b'
+  | .set_minus a b, .set_minus a' b' => eqBoth (by simp) (ptrTerm a a' fun _ => termEq a a')
+      fun _ => ptrTerm b b' fun _ => termEq b b'
+  | .set_member a b, .set_member a' b' => eqBoth (by simp) (ptrTerm a a' fun _ => termEq a a')
+      fun _ => ptrTerm b b' fun _ => termEq b b'
+  | .set_subset a b, .set_subset a' b' => eqBoth (by simp) (ptrTerm a a' fun _ => termEq a a')
+      fun _ => ptrTerm b b' fun _ => termEq b b'
+  | .select a b, .select a' b' => eqBoth (by simp) (ptrTerm a a' fun _ => termEq a a')
+      fun _ => ptrTerm b b' fun _ => termEq b b'
+  | .set_singleton x, .set_singleton y => match ptrTerm x y fun _ => termEq x y with
+    | isTrue h => isTrue (by rw [h])
+    | isFalse h => isFalse fun e => h (by simpa using e)
+  | .uneg x, .uneg y => match ptrTerm x y fun _ => termEq x y with
+    | isTrue h => isTrue (by rw [h])
+    | isFalse h => isFalse fun e => h (by simpa using e)
+  | .store c a b, .store c' a' b' => eqBoth (by simp) (ptrTerm c c' fun _ => termEq c c')
+      fun _ => eqBoth (t := (a, b)) (u := (a', b')) (by simp) (ptrTerm a a' fun _ => termEq a a')
+      fun _ => ptrTerm b b' fun _ => termEq b b'
   | t, u => instDecidableEqSmtTerm t u
 
 @[csimp] theorem decEq_eq_termEq : @instDecidableEqSmtTerm = @termEq := by

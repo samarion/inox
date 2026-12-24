@@ -1516,7 +1516,7 @@ names of the parameters are those of which `Q` holds. -/
 def checkWP (Δ : Id → Option Ty) (B : List Id) : Expr → WTM Unit
   | .Forall ps b => do
     let e := Expr.Forall ps b
-    let ks ← orFail (primKs S.tenv ps (renameParams S.tenv ps (param_ids ps))) .quantifier e
+    let ks ← orFail (quantKs S ps (renameParams S.tenv ps (param_ids ps))) .quantifier e
     req (paramKindsB S ps ks) .quantifier e
     req (decide (param_ids (renameParams S.tenv ps (param_ids ps)) = param_ids ps)) .quantifier e
     req (decide (param_ids ps).Nodup) .quantifier e

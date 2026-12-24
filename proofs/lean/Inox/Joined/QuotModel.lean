@@ -1015,9 +1015,6 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
       (fun f o x hf => by obtain ⟨g, ks, k⟩ := x; exact (hfn f o g ks k (invFuns_funs hf)).1)
       (fun f o g ks k hf => (hG1 g (hIk f o g ks k hf).2).trans (hfn f o g ks k (invFuns_funs hf)).2)
       (fun h => by
-        simp only [partialFns, InputRead.program] at h
-        cases ht : R.total <;> simp [Link.sig, ht] at h ⊢)
-      (fun h => by
         simp only [partialFns, InputRead.program]
         cases ht : R.total <;> simp [Link.sig, ht] at h ⊢)
       fun _ => trivial

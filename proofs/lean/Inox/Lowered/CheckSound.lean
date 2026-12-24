@@ -812,9 +812,9 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
               exact .weaken (.ofSbv (.var hx)) hs
             · cases h
         · cases h
-      · rw [Bool.or_eq_true, Bool.or_eq_true, Bool.or_eq_true] at h
-        rcases h with ((h | h) | h) | h
-        rotate_right
+      · rw [Bool.or_eq_true, Bool.or_eq_true, Bool.or_eq_true, Bool.or_eq_true] at h
+        rcases h with (((h | h) | h) | h) | h
+        rotate_right 2
         · rw [Bool.and_eq_true] at h
           obtain ⟨-, h⟩ := h
           split at h
@@ -829,6 +829,11 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
                 exact .letSib hs (ih _ _ _ _ hy) hfg hst (ih _ _ _ _ hb)
               · cases hc
             · cases h
+          · cases h
+        · split at h
+          · simp only [Bool.and_eq_true, Bool.not_eq_true', List.any_eq_true] at h
+            obtain ⟨⟨-, hx⟩, ka, -, ha, hb⟩ := h
+            exact .letSeq hx (ih _ _ _ _ ha) (ih _ _ _ _ hb)
           · cases h
         rotate_right
         · rw [Bool.and_eq_true] at h
@@ -1341,7 +1346,7 @@ theorem lowers_sound (S : LSig) : ∀ n : Nat,
       · simp only [Bool.and_eq_true] at h
         obtain ⟨hs, h⟩ := h
         split at h
-        · next ks hks => exact .weaken (.forallQ (primKs_spec hks) (ih _ _ _ _ h)) hs
+        · next ks hks => exact .weaken (.forallQ (quantKs_spec hks).1 (quantKs_spec hks).2 (ih _ _ _ _ h)) hs
         · cases h
       · simp only [Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at h
         rcases h with h | ⟨hnp, ha⟩

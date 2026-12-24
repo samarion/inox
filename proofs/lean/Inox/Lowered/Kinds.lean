@@ -870,23 +870,6 @@ def PK.lk : PK → LK
 is known, as Inox's typing asks. -/
 def StoredAt (A : Option Ty) (A' : Ty) : Prop := ∀ T, A = some T → erase A' = T
 
-/-- `StoredAt` of the type `T` where the type parameters have the types `Θ`, as a check. -/
-def storedAtB (Θ : List (Id × Ty)) (A : Option Ty) (T : Ty) : Bool :=
-  A.isNone || optTyEq (closedErase (instTy Θ T)) A
-
-theorem storedAt_resolve {O : Oracle} (hO : O.Sound) {Θ : List (Id × Ty)}
-    {tenv : List TypeBinding}
-    (hT : ∀ a u, Θ.lookup a = some u → O.resolve tenv (.TypeParameter a) = u) {A : Option Ty}
-    {T : Ty} (h : storedAtB Θ A T = true) : StoredAt A (O.resolve tenv T) := by
-  intro U hU
-  subst hU
-  simp only [storedAtB, Option.isNone_some, Bool.false_or] at h
-  have h := optTyEq_eq h
-  unfold closedErase at h
-  split at h
-  · next hc => rw [resolve_instTy hO hT hc]; exact Option.some.inj h
-  · cases h
-
 /-- The keys of the entries of a map, as the semantics lists them. -/
 abbrev entryKeys (xs : List MapEntry) : List Value := map_keys xs
 
@@ -1790,6 +1773,28 @@ theorem resolve_tysAt {O : Oracle} (hO : O.Sound) {Θ : List (Id × Ty)} {env : 
     show O.resolve _ t :: O.resolve_all _ ts = _
     rw [resolve_tyAt hO hT h.1, resolve_tysAt hO hT h.2]
 end
+
+/-- `StoredAt` of the type `T` where the type parameters have the types `Θ`, as a check: also where
+these are type parameters of the input, which no type environment binds. -/
+def storedAtB (Θ : List (Id × Ty)) (A : Option Ty) (T : Ty) : Bool :=
+  A.isNone || optTyEq (closedErase (instTy Θ T)) A ||
+    boundTy Θ T && optTyEq (some (erase (tyAt Θ T))) A
+
+theorem storedAt_resolve {O : Oracle} (hO : O.Sound) {Θ : List (Id × Ty)}
+    {tenv : List TypeBinding}
+    (hT : ∀ a u, Θ.lookup a = some u → O.resolve tenv (.TypeParameter a) = u) {A : Option Ty}
+    {T : Ty} (h : storedAtB Θ A T = true) : StoredAt A (O.resolve tenv T) := by
+  intro U hU
+  subst hU
+  simp only [storedAtB, Option.isNone_some, Bool.false_or, Bool.or_eq_true, Bool.and_eq_true] at h
+  rcases h with h | ⟨hb, h⟩
+  · have h := optTyEq_eq h
+    unfold closedErase at h
+    split at h
+    · next hc => rw [resolve_instTy hO hT hc]; exact Option.some.inj h
+    · cases h
+  · rw [show O.resolve tenv T = tyAt Θ T from resolve_tyAt hO (env := .Env tenv []) hT hb]
+    exact Option.some.inj (optTyEq_eq h)
 
 theorem lookup_tenv_mem {α : Type} {l : List (Id × α)} {a : Id} {u : α} (h : l.lookup a = some u) :
     (a, u) ∈ l := by
@@ -3928,7 +3933,8 @@ def findVar (x : Id) : Nat → Expr → Expr → Option Expr
     | .Application f es, .Application f' es' => all (f :: es) (f' :: es')
     | .ADT _ _ es, .ADT _ _ es' => all es es'
     | .IsConstructor a _, .IsConstructor a' _ => findVar x n a a'
-    | .ADTSelector a _, .ADTSelector a' _ => findVar x n a a'
+    | .ADTSelector a _, .ADTSelector a' _ | .TupleSelect a _, .ADTSelector a' _
+    | .TupleSelect a _, .TupleSelect a' _ => findVar x n a a'
     | .Plus a b, .Plus a' (.Plus b' (.IntegerLiteral 0)) => all [a, b] [a', b']
     | .Times a b, .Times a' (.Times b' (.IntegerLiteral 1)) => all [a, b] [a', b']
     | .Plus a b, .Plus a' (.Plus b' (.FractionLiteral 0 _)) => all [a, b] [a', b']
@@ -4061,6 +4067,7 @@ end
 types in `S`. -/
 def LSig.kindAt (S : LSig) (T : Ty) : Option LK := kindOfTy S (instTy S.tenv T)
 
+mutual
 /-- The kind of the values of the expression `e` of the input, where it is apparent: the checks
 read it for operands that the kind of the result doesn't determine, and check the operands at
 it. -/
@@ -4089,12 +4096,12 @@ def kindOf (S : LSig) (Γ : Id → Option (Expr × LK)) : Expr → Option LK
   | .ADTSelector a f => match kindOf S Γ a with
     | some (.data i) => ((S.selReads f i).map (·.2)).orElse fun _ => S.fieldKinds i f
     | _ => (S.insts f).head?.bind (S.fieldKinds · f)
-  | .Tuple _ => none
+  | .Tuple es => (kindsOf S Γ es).map .tuple
   | .TupleSelect a i => match kindOf S Γ a with
     | some (.tuple ks) | some (.tupd _ ks) => nthK ks i
     | _ => none
   | .IfExpr _ a b => (kindOf S Γ a).orElse fun _ => kindOf S Γ b
-  | .Let _ _ b => kindOf S Γ b
+  | .Let x a b => kindOf S (bindCtx Γ x ((kindOf S Γ a).map (.Variable x, ·))) b
   | .Assume _ b => kindOf S Γ b
   | .FiniteSet es T => (match S.kindAt T with
     | some e => some e
@@ -4111,6 +4118,11 @@ def kindOf (S : LSig) (Γ : Id → Option (Expr × LK)) : Expr → Option LK
   | .MapUpdated m _ _ => kindOf S Γ m
   | .MapMerge _ a b => (kindOf S Γ a).orElse fun _ => kindOf S Γ b
   | _ => none
+/-- `kindOf` of each expression, where all are apparent. -/
+def kindsOf (S : LSig) (Γ : Id → Option (Expr × LK)) : List Expr → Option (List LK)
+  | [] => some []
+  | e :: es => (kindOf S Γ e).bind fun k => (kindsOf S Γ es).map (k :: ·)
+end
 
 /-- The instances that the value `a`, of which the constructor or the field `f` is read, may be
 of: its instance, where `kindOf` finds it, or any that has `f`. -/
@@ -4687,6 +4699,24 @@ theorem flat_setArgs : ∀ {t : Expr} {es : List Expr}, flat t = some es →
     simp only [List.mem_append, List.mem_cons, h3, List.not_mem_nil, or_false]
     exact Or.comm
   | .Variable _, _, h => by simp [flat] at h
+
+/-- Whether the lowering of a quantifier can be read as what the quantifier says. Under partial functions
+the instances of a quantifier that get stuck don't count, so what it is lowered to has to get stuck where
+it does, as the lowering under partial functions does (`LSig.isPartial`). Where the input has no
+quantifier, the lowering under total functions is right for partial ones too, for the values that
+expressions have. -/
+def LSig.quants (S : LSig) : Bool := S.total || S.isPartial
+
+/-- `primKs` where the lowering can read quantifiers. -/
+def quantKs (S : LSig) (ps ps' : List Param) : Option (List LK) :=
+  if S.quants then primKs S.tenv ps ps' else none
+
+theorem quantKs_spec {S : LSig} {ps ps' : List Param} {ks : List LK} (h : quantKs S ps ps' = some ks) :
+    PrimPs S.tenv ps ps' ks ∧ S.quants = true := by
+  unfold quantKs at h
+  split at h
+  · next hq => exact ⟨primKs_spec h, hq⟩
+  · cases h
 
 /-- The kind that an operand of a proposition is lowered at: any for a proposition, which its
 truth reads, and a primitive value for another expression, whose value is its truth. -/

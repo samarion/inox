@@ -4,6 +4,7 @@ module
 public import Inox.Rules.Means
 public import Inox.Reached.Steps
 public import Inox.Rules.EnablesCheck
+public import Inox.Rules.NormSound
 import all Inox.Semantics
 import all Cpc.Logos
 import all Cpc.LogosTerm
@@ -319,9 +320,83 @@ theorem inv_sem {all done : List Step} {cands : List (SmtTerm × SmtTerm)} {cyc 
 
 /-! ## The obligation of a step -/
 
+/-- What the check of the conditions of assumptions (`CondSrc`) relies on: the datatypes, the
+signatures and the variables are those read from the certificate, the expressions of the query
+evaluate, and the equations are those of the bodies of the program. -/
+structure CondOk (G : Graph) (O : Oracle) (P : Program) (D : List Data) (S : List Sig)
+    (Γ : List (Id × Ty)) (env : Env) (r : TermSteps) : Prop where
+  data : D = dataOf r
+  sigs : S = sigsR r
+  vars : Γ = varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query
+  query : ∀ q ∈ queryEv r, (∃ q', QTy D S Γ q q') ∧ ∃ n v, feval G O P n env q = .Ok v
+  bodies : ∀ e ∈ funEqs r, EqBody G O P D S e
+
+/-- The calls in the conditions of the assumptions that the evaluation of a call goes through give
+values, where the call does. -/
+theorem called_of_bodyCond [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+    (hP : ProgTy G O D S P) {s : CondSrc} (hsD : s.D = D) (hsS : s.S = S) {eqs : List Equation}
+    (hE : ∀ e ∈ eqs, EqBody G O P D S e) {M : SmtModel} (hw : model_wf M)
+    (hcalls : ∀ m, CallsOk G O P D S m M) {K : List (SmtTerm × Bool)} (hK : KSound M K)
+    {c c' : SmtTerm} (hpar : Called G O P D S M c') (h : bodyCondCalls s eqs K c c' = true) :
+    Called G O P D S M c := by
+  obtain ⟨e, he, h⟩ := List.any_eq_true.mp h
+  obtain ⟨hs, hbody, hbty, hpe, hterm, -⟩ := hE e he
+  obtain ⟨s', hs', us, vs, rfl, hus, hvs, n, v, hcall⟩ := hpar
+  simp only [hsD, hsS, lhsOf, hterm, Bool.and_eq_true, decide_eq_true_eq, smtHead_spine,
+    smtArgs_spine, smtHead, smtArgs, List.nil_append] at h
+  obtain ⟨hhead, hr, hparams⟩ := h
+  have hss : sigOf e = s' := sig_eq_of_name hS.nodup hs hs' (nm_inj (uconst_inj hhead))
+  subst hss
+  obtain ⟨hσ, _⟩ := params_of_paramsB hty hw hparams
+  obtain ⟨hw', hc0', hV'⟩ := bound_model (G := G) (O := O) (P := P) hS hs hw hvs
+  have hc' := fun m => hc0' m (hcalls m)
+  have hM' : setConsts M (bindingValues M (bindParams e.params us)) =
+      setConsts M (bindValues (ptys D (sigOf e).params) (vs.map (trV D))) := by
+    rw [bindingValues_bindParams, hpe, hus]
+  have hT : Through D S (sigOf e).params (substSmt (bindParams e.params us)) M
+      (setConsts M (bindValues (ptys D (sigOf e).params) (vs.map (trV D)))) := by
+    intro e' T' h'
+    rw [← hM']
+    exact eval_subst hσ M _ (noBinder_tr h')
+  obtain ⟨s2, hs2, us0, vs0, rfl, hus0, hvs0, hcall0⟩ :=
+    condCalled_of_call hO hty hS hP hbody hbty hvs (hcall.call hP hs hbody) hw' hc' hV' hw hT hK hr
+  exact called_of_subst hS hs hpe hs2 hus0 hvs0 hcall0
+
+/-- The calls in the conditions of the assumptions that evaluation goes through, from the query or
+from a call that gives a value, give values. -/
+theorem called_of_condReached [G.Reads] (hO : O.Sound) (hty : LogosTyping) (hS : SigOk D S)
+    (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env) {r : TermSteps}
+    (hcs : CondOk G O P D S Γ env r) {M : SmtModel} (hw : model_wf M)
+    (hcalls : ∀ m, CallsOk G O P D S m M) (hV : VarsOk D Γ env M)
+    {J : List (SmtTerm × SmtTerm)} (hJ : Inv G O P D S M J) {K : List (SmtTerm × Bool)}
+    (hK : KSound M K) {c : SmtTerm}
+    (h : condReached (condSrcOf r) (funEqs r) J K c = true) : Called G O P D S M c := by
+  simp only [condReached, Bool.or_eq_true, List.any_eq_true, Bool.and_eq_true,
+    decide_eq_true_eq] at h
+  rcases h with ⟨q, hq, h⟩ | ⟨j, hj, hk, h⟩
+  · have hv : varsOf r.tuples (fnVars r.tuples r.fns) S r.query = Γ := by
+      conv_rhs => rw [hcs.vars, ← hcs.sigs]
+    simp only [condSrcOf, List.mem_filter, ← hcs.data, ← hcs.sigs, hv] at hq h
+    obtain ⟨⟨q', hq'⟩, n, v, hv⟩ := hcs.query q hq.1
+    have hqt : HasTy D S Γ q .BooleanType := by
+      have hb := hq.2
+      simp only [Bool.and_eq_true, boolTyB] at hb
+      obtain ⟨hD, hb⟩ := hb
+      split at hb
+      · next k hk =>
+        have hk' := infer_sound hS.data (foData_of_check hD) S Γ q k hk
+        rw [of_decide_eq_true hb] at hk'
+        exact hk'
+      · cases hb
+    obtain ⟨s, hs, us, vs, hc, hus, hvs, hres⟩ := called_of_assumesCall hO hty hS hP
+      (call_ty' hO hty hS hP n) hqt hEnv hv hw (hcalls n) hV hw (fun _ _ _ => rfl) hK h
+    exact ⟨s, hs, us, vs, hc, hus, hvs, hres⟩
+  · exact called_of_bodyCond hO hty hS hP hcs.data.symm hcs.sigs.symm hcs.bodies hw hcalls hK
+      (hJ j hj (hK _ (known_mem hk))) h
+
 /-- The obligation of an `Enables` step that `enablesSemB` accepts: where a blocker holds, in a
-model of the definitions of the steps `done` where the calls and the variables agree and the targets before it
-hold where their meanings do, each call that the target guards gives a value. -/
+model of the definitions of the steps `done` where the calls and the variables agree and the targets
+before it hold where their meanings do, each call that the target guards gives a value. -/
 theorem enables_sem_obligation_of [G.Reads] (hO : O.Sound) (hTW : O.Answered) (hty : LogosTyping) (hS : SigOk D S)
     (hP : ProgTy G O D S P) {Γ : List (Id × Ty)} {env : Env} (hEnv : EnvTy D Γ env)
     {r : TermSteps} {cands : List (SmtTerm × SmtTerm)} {cyc : List SmtTerm}
@@ -330,7 +405,7 @@ theorem enables_sem_obligation_of [G.Reads] (hO : O.Sound) (hTW : O.Answered) (h
     (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
       ∃ n v, feval G O P n env q = .Ok v)
     (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G O P D S s e)
-    (halls : AllsOk G O P D S Γ env (pathsOf r).alls)
+    (halls : AllsOk G O P D S Γ env (pathsOf r).alls) (hcs : CondOk G O P D S Γ env r)
     (hnd : (targetsOf all).Nodup) (hdin : ∀ st ∈ done, st ∈ all)
     {M : SmtModel} (hA : Agrees G O P D S Γ env M)
     (hwf : model_wf M) (hdef : ∀ c rhs, Step.define c rhs ∈ done →
@@ -341,15 +416,26 @@ theorem enables_sem_obligation_of [G.Reads] (hO : O.Sound) (hTW : O.Answered) (h
   intro b hb hbv q hq hqc
   have hM := ctx_sem_of (r := r) hA hwf hdef hnd hdin hdone hbase hE halls
   have hJ := inv_sem (G := G) (O := O) (P := P) (D := D) (S := S) hdone
-  simp only [enablesSemB, enablesSemBP, enablesSemBQ, List.all_eq_true, Bool.or_eq_true, Bool.not_eq_true',
-    decide_eq_false_iff_not] at hchk
-  rcases hchk q hq with h | h
-  · exact absurd hqc h
-  · exact called_of_reachedBy hO hTW hty hS hP hEnv hM hJ
-      (kSound_under hty hM.wf
-        (kSound_append (kSound_closeK hM.close
-          ((pathsSem r cyc done).defs.length + (pathsSem r cyc done).ones.length)
-          (lits_sound _ true hbv)) hM.known)) (h b hb)
+  have hK := kSound_withNorm hM hty (kSound_under hty hM.wf
+    (kSound_append (kSound_closeK hM.close
+      ((pathsSem r cyc done).defs.length + (pathsSem r cyc done).ones.length)
+      (lits_sound _ true hbv)) hM.known))
+  have hJ' := inv_normCalls hM hty hJ
+  have hq' : q.2 ∈ (cands.filter fun q => decide (q.1 = __eo_to_smt c)).map (·.2) :=
+    List.mem_map_of_mem (List.mem_filter.mpr ⟨hq, by simpa using hqc⟩)
+  simp only [enablesSemB, enablesSemBP, enablesSemBQ, Bool.or_eq_true, List.isEmpty_iff] at hchk
+  rcases hchk with h | h
+  · rw [h] at hq'
+    cases hq'
+  · have h := List.all_eq_true.mp (List.all_eq_true.mp h b hb) q.2 hq'
+    simp only [Bool.or_eq_true, List.any_eq_true, Bool.and_eq_true, decide_eq_true_eq] at h
+    rcases h with ⟨j, hj, hjq, hk⟩ | (h | h) | h | h
+    · exact hjq ▸ hJ j hj (hK _ (known_mem hk))
+    · exact called_of_reachedBy hO hTW hty hS hP hEnv hM hJ' hK h
+    · exact (called_normCall hM hty).mp (called_of_reachedBy hO hTW hty hS hP hEnv hM hJ' hK h)
+    · exact called_of_condReached hO hty hS hP hEnv hcs hM.wf hM.calls hM.vars hJ' hK h
+    · exact (called_normCall hM hty).mp
+        (called_of_condReached hO hty hS hP hEnv hcs hM.wf hM.calls hM.vars hJ' hK h)
 
 /-- The obligation of an `Enables` step that `enablesSemB` accepts: where a blocker holds, in a
 model of the clauses before it where the calls and the variables agree and the targets before it
@@ -362,14 +448,14 @@ theorem enables_sem_obligation [G.Reads] (hO : O.Sound) (hTW : O.Answered) (hty 
     (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
       ∃ n v, feval G O P n env q = .Ok v)
     (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G O P D S s e)
-    (halls : AllsOk G O P D S Γ env (pathsOf r).alls)
+    (halls : AllsOk G O P D S Γ env (pathsOf r).alls) (hcs : CondOk G O P D S Γ env r)
     (hnd : (targetsOf all).Nodup) (hdin : ∀ st ∈ done, st ∈ all)
     {M : SmtModel} (hA : Agrees G O P D S Γ env M) {assums : List Term}
     (hsub : ∀ st ∈ done, ∀ t ∈ st.clauses, t ∈ assums) (hsat : Satisfies M assums)
     (hdone : ∀ st ∈ done, SemOnly (mixMeans G O P D S all cands cyc) st M) :
     ∀ b ∈ bs, __smtx_model_eval M (__eo_to_smt b) = SmtValue.Boolean true →
       callMeans G O P D S cands c M :=
-  enables_sem_obligation_of hO hTW hty hS hP hEnv hchk hbase hE halls hnd hdin hA hsat.1
+  enables_sem_obligation_of hO hTW hty hS hP hEnv hchk hbase hE halls hcs hnd hdin hA hsat.1
     (fun _ _ hst => hsat.2 _ (hsub _ hst _ (by simp [Step.clauses]))) hdone
 
 /-- A fact `(=> b c)` of a target of `cyc`, whose blocker `enablesSemB` accepts with all the steps,
@@ -384,7 +470,7 @@ theorem enables_fact_sem [G.Reads] (hO : O.Sound) (hTW : O.Answered) (hty : Logo
     (hbase : ∀ t ∈ baseEv r, ∃ q, HasTy D S Γ q .BooleanType ∧ __eo_to_smt t = tr D S Γ q ∧
       ∃ n v, feval G O P n env q = .Ok v)
     (hE : ∀ e ∈ funEqs r, ∃ s ∈ S, EqFor G O P D S s e)
-    (halls : AllsOk G O P D S Γ env (pathsOf r).alls)
+    (halls : AllsOk G O P D S Γ env (pathsOf r).alls) (hcs : CondOk G O P D S Γ env r)
     (hnd : (targetsOf r.fresh).Nodup)
     {M : SmtModel} (hA : Agrees G O P D S Γ env M) {assums : List Term}
     (hsub : ∀ st ∈ r.fresh, ∀ t ∈ st.clauses, t ∈ assums) (hsat : Satisfies M assums)
@@ -396,7 +482,7 @@ theorem enables_fact_sem [G.Reads] (hO : O.Sound) (hTW : O.Answered) (hty : Logo
     simp only [SemOnly, mixMeans, hcy, ↓reduceIte] at h0
     exact h0
   exact enables_fact_of_means hty hsat.1 hbool h fun hbv =>
-    enables_sem_obligation hO hTW hty hS hP hEnv hchk hbase hE halls hnd (fun st h => h) hA hsub hsat
+    enables_sem_obligation hO hTW hty hS hP hEnv hchk hbase hE halls hcs hnd (fun st h => h) hA hsub hsat
       hsem b List.mem_cons_self hbv
 
 /-! ## All the steps -/

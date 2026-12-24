@@ -926,13 +926,13 @@ theorem has_setV {T : Id → List Ty → Option (Id × List LK)} {Cd : Vals} {A 
     {e : LK} {w : Value} (h : Has T Cd (.mset A e) w) : ∃ B xs, w = .SetV B xs := by
   cases h; exact ⟨_, _, rfl⟩
 
-/-- What `lowers_stuck` needs under partial functions: where the input has partial functions,
-the signature lowers under partial functions, and the graphs of the lowered applications,
+/-- What `lowers_stuck` needs under partial functions: where the input has partial functions and
+the signature lowers under partial functions, the graphs of the lowered applications,
 the codes of the uninterpreted functions and the free functions that calls are lowered to calls
 of get stuck where the applications, the uninterpreted calls and the calls of the input do. -/
 def PartialOk (Gs G : Graph) (O : Oracle) (Ps _P : Program) (S : LSig) (C : Codes)
     (Cd : Vals) (CT : DCodes := DCodes.all) : Prop :=
-  partialFns Ps = true → S.isPartial = true ∧
+  partialFns Ps = true → S.isPartial = true →
     (∀ g ks k, S.apps g = some (ks, k) → ∀ w, Cd g w → ∀ j B,
         codesAt CT g C j = some B → B w →
       ∀ vs vs', Has S.kinds Cd (.tuple ks) (.TupleV vs) → VKs S.cmap C ks vs vs' CT →
@@ -1017,7 +1017,7 @@ theorem lowers_stuck [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
     (hBase : S.urefs ≠ [] → BaseSound Gs G O Ps P C Cd S CT)
     (hAle : A.Le (asmC Gs O Ps)) (hAl : Inox.FLocal.ALocal A)
     (hA : ∀ {Θ : List (Id × Ty)} {Γ : Id → Option (Expr × LK)} {ps ps' : List Param}
-      {ks : List LK} {b b' : Expr}, PrimPs Θ ps ps' ks →
+      {ks : List LK} {b b' : Expr}, PrimPs Θ ps ps' ks → S.quants = true →
       Lowers (S.at Θ) (forallsCtx Γ (param_ids ps) (param_ids ps') ks) b b'
         (propK b) →
       ∀ (B : Int) (env env' : Env), EnvOk G O P S.cmap C S.kinds Cd B Γ env env' CT →
@@ -2658,7 +2658,7 @@ theorem lowers_stuck [S.Selects Gs] [G.Reads] [S.Applies Gs] [G.Unfolds] {A : As
         rw [show peelK .int (signedInt a' w) = signedInt a' w from rfl]
         exact signedInt_stuck (peelK_stuck (hm f hf))⟩
     · cases hs
-  case forallQ ps ps' ks b b' hT hb ihb =>
+  case forallQ ps ps' ks b b' hT hqt hb ihb =>
     intro Bf env env' hΓ hTy fuel hfn hs
     simp only [fevalA] at hs
     cases hs

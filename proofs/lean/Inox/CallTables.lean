@@ -25,21 +25,36 @@ open Smtm
 /-- For terms, whether they are of the sort `Bool`. -/
 abbrev BoolTab := @Std.HashMap SmtTerm Bool smtBEq _
 
-/-- Whether `t` is of the sort `Bool`, from the table `m` where it has `t`. -/
-def BoolTab.isBool (m : BoolTab) (t : SmtTerm) : Bool :=
-  match m[t]? with
-  | some b => b
-  | none => decide (__smtx_typeof t = .Bool)
+/-- Whether `t` is of the sort `Bool`, from the table `m` where it has the parts of `t` that its
+connectives join. -/
+def BoolTab.isBool (m : BoolTab) : SmtTerm → Bool
+  | .and x y => BoolTab.isBool m x && BoolTab.isBool m y
+  | .not x => BoolTab.isBool m x
+  | t => match m[t]? with
+    | some b => b
+    | none => decide (__smtx_typeof t = .Bool)
 
 /-- What the table `m` says is so. -/
 def BoolTab.Ok (m : BoolTab) : Prop := ∀ (t : SmtTerm) (b : Bool), m[t]? = some b → b = decide (__smtx_typeof t = .Bool)
 
+theorem isBool_and (x y : SmtTerm) : decide (__smtx_typeof (.and x y) = .Bool) =
+    (decide (__smtx_typeof x = .Bool) && decide (__smtx_typeof y = .Bool)) := by
+  simp only [__smtx_typeof]
+  by_cases hx : __smtx_typeof x = .Bool <;> by_cases hy : __smtx_typeof y = .Bool <;>
+    simp [SmtEval.native_ite, native_Teq, hx, hy]
+
+theorem isBool_not (x : SmtTerm) : decide (__smtx_typeof (.not x) = .Bool) =
+    decide (__smtx_typeof x = .Bool) := by
+  simp only [__smtx_typeof]
+  by_cases hx : __smtx_typeof x = .Bool <;> simp [SmtEval.native_ite, native_Teq, hx]
+
 theorem BoolTab.Ok.isBool {m : BoolTab} (h : m.Ok) (t : SmtTerm) :
     m.isBool t = decide (__smtx_typeof t = .Bool) := by
-  unfold BoolTab.isBool
-  split
-  · next b hb => exact h t b hb
-  · rfl
+  fun_induction BoolTab.isBool m t with
+  | case1 x y ihx ihy => rw [ihx, ihy, isBool_and]
+  | case2 x ih => rw [ih, isBool_not]
+  | case3 t _ _ b hb => exact h t b hb
+  | case4 => rfl
 
 theorem BoolTab.Ok.insert {m : BoolTab} (h : m.Ok) {t : SmtTerm} {b : Bool}
     (hb : b = decide (__smtx_typeof t = .Bool)) : BoolTab.Ok (m.insert t b) := by
@@ -53,37 +68,18 @@ theorem BoolTab.Ok.insert {m : BoolTab} (h : m.Ok) {t : SmtTerm} {b : Bool}
     rw [← (smtBEq_iff _ _).mp he, hb]
   · exact h u v hu
 
-/-- The table `m` with the term `t` and the parts that its connectives join. -/
+/-- The table `m` with the parts that the connectives of the term `t` join. -/
 def BoolTab.add : SmtTerm → BoolTab → BoolTab
-  | .and x y, m => if m.contains (.and x y) then m else
-    let m := BoolTab.add y (BoolTab.add x m)
-    m.insert (.and x y) (m.isBool x && m.isBool y)
-  | .not x, m => if m.contains (.not x) then m else
-    let m := BoolTab.add x m
-    m.insert (.not x) (m.isBool x)
+  | .and x y, m => BoolTab.add y (BoolTab.add x m)
+  | .not x, m => BoolTab.add x m
   | t, m => if m.contains t then m else m.insert t (decide (__smtx_typeof t = .Bool))
-
-theorem isBool_and (x y : SmtTerm) : decide (__smtx_typeof (.and x y) = .Bool) =
-    (decide (__smtx_typeof x = .Bool) && decide (__smtx_typeof y = .Bool)) := by
-  simp only [__smtx_typeof]
-  by_cases hx : __smtx_typeof x = .Bool <;> by_cases hy : __smtx_typeof y = .Bool <;>
-    simp [SmtEval.native_ite, native_Teq, hx, hy]
-
-theorem isBool_not (x : SmtTerm) : decide (__smtx_typeof (.not x) = .Bool) =
-    decide (__smtx_typeof x = .Bool) := by
-  simp only [__smtx_typeof]
-  by_cases hx : __smtx_typeof x = .Bool <;> simp [SmtEval.native_ite, native_Teq, hx]
 
 theorem BoolTab.Ok.add (t : SmtTerm) (m : BoolTab) : m.Ok → (BoolTab.add t m).Ok := by
   fun_induction BoolTab.add t m with
-  | case1 | case3 | case5 => exact id
-  | case2 x y m _ m' ihx ihy =>
-    intro h
-    exact (ihy (ihx h)).insert (by rw [(ihy (ihx h)).isBool, (ihy (ihx h)).isBool, isBool_and])
-  | case4 x m _ m' ih =>
-    intro h
-    exact (ih h).insert (by rw [(ih h).isBool, isBool_not])
-  | case6 => exact fun h => h.insert rfl
+  | case1 x y m ihx ihy => exact fun h => ihy (ihx h)
+  | case2 x m ih => exact ih
+  | case3 => exact id
+  | case4 => exact fun h => h.insert rfl
 
 /-- The table of the terms `ts`. -/
 def boolTab (ts : List SmtTerm) : BoolTab := ts.foldl (fun m t => BoolTab.add t m) ∅

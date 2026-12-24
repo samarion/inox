@@ -5,6 +5,7 @@ public import Inox.Steps.Exact
 public import Inox.Steps.Table
 public import Inox.Lowered.Relation
 public import Inox.Quotient.SameBody
+public import Inox.Joined.OwnNames
 public import Inox.PrimsDistinct
 import all Inox.FEval
 import all Inox.Semantics
@@ -117,13 +118,15 @@ def bothWays (cs : List Constructor) (ss : List ADTSort) (rule : String) (Fs : L
   revCheck cs ss rule Fs t t' || Inox.Steps.Exact.exactCheck cs Fs t t'
 
 /-- `e` after the step `s`, if it holds where the facts `Fs` do. Where `part`, the step must keep
-the result both ways. -/
+the result both ways. The names of the parameters of lambdas stay those of `e` (`ownNames`). -/
 def bodyStep (cs : List Constructor) (ss : List ADTSort) (part : Bool) (Fs : List Fact)
     (s : Step) (e : Expr) : Option Expr :=
-  rewriteAt (fun Fs t => if Inox.Steps.Exact.exactCheck cs Fs t s.result ||
-      (ruleCheck cs ss s.rule Fs t s.result || Inox.Steps.stepCheck s.rule Fs t s.result) &&
-        (!part || revCheck cs ss s.rule Fs t s.result)
-    then some s.result else none) (bothWays cs ss s.rule) Fs s.pos e
+  rewriteAt (fun Fs t =>
+    let r := ownNames t s.result
+    if Inox.Steps.Exact.exactCheck cs Fs t r ||
+      (ruleCheck cs ss s.rule Fs t r || Inox.Steps.stepCheck s.rule Fs t r) &&
+        (!part || revCheck cs ss s.rule Fs t r)
+    then some r else none) (bothWays cs ss s.rule) Fs s.pos e
 
 /-- `e` after those of its steps that hold, each where those before it that hold have been taken: a
 step in the body of a lambda or of a quantifier is left out, and the ones around it are taken. -/
@@ -174,10 +177,11 @@ theorem bodyStep_keeps (hO : O.Sound) (hA : Inox.FLocal.ALocal As)
   have hex : ∀ {Fs t t'}, Inox.Steps.Exact.exactCheck cs Fs t t' = true →
       Equiv (A := As) O P Fs t t' := by
     intro Fs t t' h; rw [hP']; exact Inox.Steps.Exact.exactCheck_equiv h
-  have key : ∀ Fs t t', (if Inox.Steps.Exact.exactCheck cs Fs t s.result ||
-      (ruleCheck cs ss s.rule Fs t s.result || Inox.Steps.stepCheck s.rule Fs t s.result) &&
-        (!part || revCheck cs ss s.rule Fs t s.result)
-      then some s.result else none) = some t' →
+  have key : ∀ Fs t t', (if Inox.Steps.Exact.exactCheck cs Fs t (ownNames t s.result) ||
+      (ruleCheck cs ss s.rule Fs t (ownNames t s.result) ||
+        Inox.Steps.stepCheck s.rule Fs t (ownNames t s.result)) &&
+        (!part || revCheck cs ss s.rule Fs t (ownNames t s.result))
+      then some (ownNames t s.result) else none) = some t' →
       Refines (A := As) O P Fs t t' ∧
         (bothWays cs ss s.rule Fs t t' = true → Equiv (A := As) O P Fs t t') ∧
         (part = true → Equiv (A := As) O P Fs t t') := by

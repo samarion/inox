@@ -1076,7 +1076,13 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
               ((selTargets 30 e').any fun y' => ss.any fun s => lowersCheck S n Γ y y' (.data s)) &&
               lowersCheck S n Γ b' e' k
           | none => false
-        | _ => false)
+        | _ => false) ||
+      -- a value that the lowering inlines, in a let that evaluates it first
+      match e' with
+      | .Let x' a' e1 => S.isPartial && !occurs_free x' e1 &&
+        ((kindOf S Γ a).toList ++ [LK.int, .bool, .prim, .any]).any fun ka =>
+          lowersCheck S n Γ a a' ka && lowersCheck S n (bindCtx Γ x (some (a', ka))) b e1 k
+      | _ => false
     | .IntegerLiteral a, .IntegerLiteral b => a == b && Sub .int k
     | .BooleanLiteral a, .BooleanLiteral b => a == b && Sub .bool k
     | .FractionLiteral a b, .FractionLiteral c d => a == c && b == d && Sub .real k
@@ -1362,7 +1368,7 @@ def lowersCheck (S : LSig) : Nat → (Id → Option (Expr × LK)) → Expr → E
         | none => false
     | .Forall ps b, .Forall ps' b' =>
       Sub .any k &&
-        match primKs S.tenv ps ps' with
+        match quantKs S ps ps' with
         | some ks =>
           lowersCheck S n (forallsCtx Γ (param_ids ps) (param_ids ps') ks) b b' (propK b)
         | none => false
@@ -2042,9 +2048,10 @@ inductive LowersAt (S : LSig) : List (Id × Ty) → (Id → Option (Expr × LK))
       (hnp : S.isPartial = false) (ha : LowersAt S Θ Γ a a' k) :
       LowersAt S Θ Γ (.PropAssume p a) a' k
   /-- A universal quantifier over the integers and the Booleans: a proposition, whose body is
-  one or has a primitive value. -/
+  one or has a primitive value. Under partial functions, its instances that get stuck don't count, so
+  the lowering has to keep those that do (`LSig.isPartial`). -/
   | forallQ {Γ : Id → Option (Expr × LK)} {ps ps' : List Param} {ks : List LK} {b b' : Expr}
-      (hT : PrimPs Θ ps ps' ks)
+      (hT : PrimPs Θ ps ps' ks) (hq : S.quants = true)
       (hb : LowersAt S Θ (forallsCtx Γ (param_ids ps) (param_ids ps') ks) b b' (propK b)) :
       LowersAt S Θ Γ (.Forall ps b) (.Forall ps' b') .any
   /-- An assumption of a proposition. -/

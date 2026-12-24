@@ -296,6 +296,8 @@ def pairsI (I : Id → Option (List Id × Expr)) : Nat → Expr → Expr → Nam
       ({ ctors := [(c, c')] } : Names).app (pairsI I n a a')
     | .ADTSelector a f, .ADTSelector a' f' =>
       ({ fields := [(f, f')] } : Names).app (pairsI I n a a')
+    -- the component of a tuple whose datatype the script doesn't read back as tuples
+    | .TupleSelect a _, .ADTSelector a' _ => pairsI I n a a'
     | .Plus a b, .Plus a' (.Plus b' (.IntegerLiteral 0)) => all [a, b] [a', b']
     | .Times a b, .Times a' (.Times b' (.IntegerLiteral 1)) => all [a, b] [a', b']
     | .Forall _ b, .Forall _ b' => pairsI I n b b'
@@ -350,19 +352,21 @@ def pairs : Nat → Expr → Expr → Names := pairsI fun _ => none
 
 /-- The functions of the input with those that they are lowered to: those that the constraints
 call, and those that their bodies call, `n` calls deep: the bodies of the instance that a call of
-the function of Logos is matched with. -/
-def funPairs (R : InputRead) (P : List FunDef) : Nat → Names → Names
+the function of Logos is matched with. The bodies are matched as `simp` gives them, from the parameters
+of the function. -/
+def funPairs (R : InputRead) (P : List FunDef) (simp : List Id → Expr → Expr := fun _ b => b) :
+    Nat → Names → Names
   | 0, N => N
   | n + 1, N =>
     let more := N.funs.map fun (f, g) =>
       match lookup_fun R.funs f, lookup_fun P g with
-      | .Ok (.FunDef _ tparams _ _ _ b), .Ok (.FunDef _ _ _ _ _ b') =>
+      | .Ok (.FunDef _ tparams ps _ _ b), .Ok (.FunDef _ _ _ _ _ b') =>
         let θ := ((N.finsts.find? fun (f0, _, g0) => f0 == f && g0 == g).map (·.2.1)).getD []
-        (pairs 1000 b b').at (tparams.zip θ)
+        (pairs 1000 (simp ps b) b').at (tparams.zip θ)
       | _, _ => {}
     let N' := more.foldl Names.app N
     let φ' := N'.funs.eraseDups
-    if φ'.length == N.funs.eraseDups.length then N' else funPairs R P n N'
+    if φ'.length == N.funs.eraseDups.length then N' else funPairs R P simp n N'
 
 /-- The fields of the constructor `c` of the constructors `cs`. -/
 def fieldsOf (cs : List Constructor) (c : Id) : List Id :=
@@ -735,8 +739,9 @@ def litShape : Expr → Bool
   | _ => false
 
 /-- The names of the input that `pairs` matches with those of the query, position by position,
-and those that the bodies of the functions that they match call. -/
-def Link.found (R : InputRead) (r : TermSteps) : Names :=
+and those that the bodies of the functions that they match call, as `simp` gives these. -/
+def Link.found (R : InputRead) (r : TermSteps) (simp : List Id → Expr → Expr := fun _ b => b) :
+    Names :=
   let P := r.equations.map funOf
   let Qt := queryOf r.tuples (appIds r) r.query
   -- the expressions of the query that are those of the constraints, position by position
@@ -754,7 +759,7 @@ def Link.found (R : InputRead) (r : TermSteps) : Names :=
     | _ => none
   let N0 := ((R.final.zip Qc).map fun (q, q') => (pairsI I 1000 q q').app (under q q')).foldl
     Names.app {}
-  funPairs R P (R.funs.length + 1) N0
+  funPairs R P simp (R.funs.length + 1) N0
 
 /-- The types of datatypes of the components of a type of tuples of the input, with the
 datatypes of Logos of the components of the type of tuples `T'`, position by position. -/
@@ -1254,7 +1259,7 @@ def Link.ofNames (R : InputRead) (r : TermSteps) (N : Names) : Link :=
         s.name == g && tysEqB (s.params.map Prod.snd) [T', T']).map fun (_, g) =>
           (f, erase_all θ, g)
     | _ => none
-  let E := if eqvs.isEmpty then {} else funPairs R (r.equations.map funOf) (R.funs.length + 1)
+  let E := if eqvs.isEmpty then {} else funPairs R (r.equations.map funOf) (fun _ b => b) (R.funs.length + 1)
     { funs := eqvs.map fun (f, _, g) => (f, g), finsts := eqvs }
   let N := { N with
     funs := N.funs ++ E.funs.filter fun p => !N.funs.contains p
@@ -3406,7 +3411,7 @@ def Link.sig (L : Link) (R : InputRead) : LSig where
   abs := L.τ.map (·.1)
   tenv := Inox.Lowered.absTys (L.τ.map (·.1))
   total := R.total
-  isPartial := !R.total
+  isPartial := !R.total && R.keepStuck
   propAsm := R.propAsm
   eqSorts s := (L.eqList R).contains s
   clSorts s := (L.eqList R).contains s || (L.clList R).contains s

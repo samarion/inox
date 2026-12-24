@@ -1786,7 +1786,7 @@ theorem lowerIn_lowers : ∀ (n : Nat) {S : LSig} {X : List Id} {Γ : Id → Opt
       · next ks hks =>
         obtain ⟨b', hb', h⟩ := Option.map_eq_some_iff.mp h
         cases h
-        exact .forallQ (primKs_spec hks) (atK_lowers (fun _ _ hr => ih hr) hb')
+        exact .forallQ (quantKs_spec hks).1 (quantKs_spec hks).2 (atK_lowers (fun _ _ hr => ih hr) hb')
       · cases h
     case PropAssume =>
       by_cases hpa : S.propAsm = true

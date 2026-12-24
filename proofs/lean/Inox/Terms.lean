@@ -1408,12 +1408,28 @@ def dropMentioning : Nat → List Sexp → List Sexp → List Sexp × List Sexp
 def binderNames (bs : List Sexp) : List String :=
   bs.filterMap fun | .expr (.atom x :: _) => some x | _ => none
 
+/-- The lambdas `l` and `m` are the same up to the names of their parameters: one function lifts both
+(`liftLambdas`), as a body may have a lambda at several places, each with its own names. -/
+def sameLambda (l m : Sexp) : Bool :=
+  l == m || match l, m with
+    | .expr [.atom "lambda", .expr bs, b], .expr [.atom "lambda", .expr cs, c] =>
+      let sorts := List.map fun d : Sexp => match d with
+        | .expr (.atom _ :: ss) => ss
+        | d => [d]
+      let xs := binderNames bs
+      let ys := binderNames cs
+      sorts bs == sorts cs && xs.length == bs.length && ys.length == cs.length &&
+        ys.all (fun y => xs.contains y || !mentionsAtomS y b) &&
+        substitute (Std.HashMap.ofList (xs.zip (ys.map .atom))) [] b == c
+    | _, _ => false
+
 /-- `e` with each of its lambdas in place of the call `(inox.lam.i x…)` of a function of its
 captures `x…`, which a defining equation declares (`liftSources`): the parameters `ps` of the
 equation, with their sorts, that it mentions. The variables of `scope` are those that the enclosing
 binders bind, the innermost first: a lambda that mentions one that a `let` defines has this `let`
 around its body, as the lowering of the input has it. The state is the lambdas lifted so far, with
-the sorts of their captures: the same lambda of the same captures is the same function. There is no
+the sorts of their captures: the same lambda of the same captures is the same function, whatever the
+names of its parameters (`sameLambda`). There is no
 result where a lambda mentions another variable of `scope`, or the value of a `let` around its body
 one of its parameters, or where it is under a `match`. -/
 def liftLambdas (ps : List (String × Sexp)) (scope : List (String × Option Sexp)) :
@@ -1432,7 +1448,7 @@ def liftLambdas (ps : List (String × Sexp)) (scope : List (String × Option Sex
     let bound := scope.map Prod.fst
     let caps := ps.filter fun (p, _) => !own.contains p && !bound.contains p && mentionsAtomS p e
     let lams ← get
-    let i ← match lams.findIdx? (· == (e, caps)) with
+    let i ← match lams.findIdx? (fun l => l.2 == caps && sameLambda l.1 e) with
       | some i => pure i
       | none => do set (lams ++ [(e, caps)]); pure lams.length
     let c := Sexp.atom s!"inox.lam.{i}"
@@ -1927,7 +1943,8 @@ def addDefinitions (eqs : List Equation) (base : List Term) (fresh : List Step) 
 what it captures. -/
 def liftedCall (lams : List (Sexp × List (String × Sexp))) (σ : String → Option Sexp) (l : Sexp) :
     Option Sexp := do
-  let i ← (lams.findIdx? (·.1 == l)).or (lams.findIdx? (isLambdaUnder l 100 ·.1))
+  let i ← ((lams.findIdx? (·.1 == l)).or (lams.findIdx? (sameLambda ·.1 l))).or
+    (lams.findIdx? (isLambdaUnder l 100 ·.1))
   let (_, caps) ← lams[i]?
   let as ← caps.mapM fun (x, _) => σ x
   let f := Sexp.atom s!"inox.lam.{i}"
@@ -2827,11 +2844,20 @@ def falseElses (fresh : List Step) (facts : List Term) : List Term :=
       else none
     | _ => none
 
-/-- The steps `fresh` where the guarded definition `(=> g (= c rhs))` of a symbol `c` of
-`unreachedSyms` or of `elses` is the definition `(= c (and g rhs))`, which makes `c` false where
-the guard is, and the clauses of these guarded definitions, which are then facts. -/
-def strictDefs (fresh : List Step) (facts elses : List Term) : List Step × List Term :=
-  let syms := unreachedSyms fresh facts ++ elses
+/-- The Boolean symbols that the facts say are the same, `(= c d)` or `(=> g (= c d))`. -/
+def sameSyms (facts : List Term) : List Term :=
+  (facts.flatMap fun t =>
+    let e := match t with
+      | .Apply (.Apply (.UOp .imp) _) e => e
+      | e => e
+    match e with
+    | .Apply (.Apply (.UOp .eq) c@(.UConst _ _)) d@(.UConst _ _) => [c, d]
+    | _ => []).eraseDups.filter fun c => decide (__smtx_typeof (__eo_to_smt c) = SmtType.Bool)
+
+/-- The steps `fresh` where the guarded definition `(=> g (= c rhs))` of a symbol `c` of `syms` is the
+definition `(= c (and g rhs))`, which makes `c` false where the guard is, and the clauses of these guarded
+definitions, which are then facts. -/
+def strictDefs (fresh : List Step) (syms : List Term) : List Step × List Term :=
   (fresh.map fun st => match st with
     | .defineGuarded c g rhs => if syms.contains c then .define c (Extend.mkAnd g rhs) else st
     | st => st,
@@ -2962,9 +2988,12 @@ def termStepsOfW (checked : Checked) (terms : List Term)
   | .ok (fresh0, facts, derived, cyclic) =>
     -- the failures that the facts say are false are false where their guards are, and so are the
     -- symbols that the facts say are
-    let unreachable := ((facts.zip (factKinds checked counts ruleTerms fresh0)).filter
-      (·.2.1 == "Unreachable")).map (·.1)
-    let (fresh, strict) := strictDefs fresh0 unreachable (falseElses fresh0 facts)
+    let kinds := factKinds checked counts ruleTerms fresh0
+    let ofKind := fun (k : String) => ((facts.zip kinds).filter (·.2.1 == k)).map (·.1)
+    let unreachable := ofKind "Unreachable"
+    -- and so are those that are the failures of applications, as these fail only where a function runs
+    let (fresh, strict) := strictDefs fresh0
+      (unreachedSyms fresh0 unreachable ++ falseElses fresh0 facts ++ sameSyms (ofKind "DispatchFailure"))
     let unreached := (falseSyms facts ++ unreachedSyms fresh0 unreachable).eraseDups
     -- the counterexamples of the quantifiers that the certificate states (`Checked.skolems`): that
     -- of a quantifier of one variable, and none for one of several; the source expressions have
@@ -3976,7 +4005,8 @@ instead, and the functions that reduce many terms under the same literals are co
 (`unitLits` here, `verifyD` in `Inox/Entailed.lean`), building the table once
 for each set of literals. -/
 
-/-- A hash of the top `n` levels of a term, for the table of the literals: equal terms have equal
+/-- A hash of the top `n` levels of a term, of which a conjunction and those that it ends with, such as a
+guard, are one, for the table of the literals: equal terms have equal
 hashes, which is all `Std.HashMap` needs of it. Hashing the whole term at each of its subterms, as
 the reduction looks each of them up, would cost the square of its size. -/
 def smtHashD : Nat → SmtTerm → UInt64
@@ -3993,7 +4023,7 @@ def smtHashD : Nat → SmtTerm → UInt64
   | n + 1, .ite c a b => mixHash (mixHash (mixHash 10 (smtHashD n c)) (smtHashD n a)) (smtHashD n b)
   | n + 1, .not x => mixHash 11 (smtHashD n x)
   | n + 1, .or x y => mixHash (mixHash 12 (smtHashD n x)) (smtHashD n y)
-  | n + 1, .and x y => mixHash (mixHash 13 (smtHashD n x)) (smtHashD n y)
+  | n + 1, .and x y => mixHash (mixHash 13 (smtHashD n x)) (smtHashD (n + 1) y)
   | n + 1, .imp x y => mixHash (mixHash 14 (smtHashD n x)) (smtHashD n y)
   | n + 1, .eq x y => mixHash (mixHash 15 (smtHashD n x)) (smtHashD n y)
   | n + 1, .plus x y => mixHash (mixHash 16 (smtHashD n x)) (smtHashD n y)
@@ -4004,6 +4034,14 @@ def smtHashD : Nat → SmtTerm → UInt64
   | n + 1, .gt x y => mixHash (mixHash 21 (smtHashD n x)) (smtHashD n y)
   | n + 1, .geq x y => mixHash (mixHash 22 (smtHashD n x)) (smtHashD n y)
   | n + 1, .select x y => mixHash (mixHash 23 (smtHashD n x)) (smtHashD n y)
+  | n + 1, .store x y z => mixHash (mixHash (mixHash 24 (smtHashD n x)) (smtHashD n y)) (smtHashD n z)
+  | n + 1, .uneg x => mixHash 25 (smtHashD n x)
+  | n + 1, .set_singleton x => mixHash 26 (smtHashD n x)
+  | n + 1, .set_union x y => mixHash (mixHash 27 (smtHashD n x)) (smtHashD n y)
+  | n + 1, .set_inter x y => mixHash (mixHash 28 (smtHashD n x)) (smtHashD n y)
+  | n + 1, .set_minus x y => mixHash (mixHash 29 (smtHashD n x)) (smtHashD n y)
+  | n + 1, .set_member x y => mixHash (mixHash 30 (smtHashD n x)) (smtHashD n y)
+  | n + 1, .set_subset x y => mixHash (mixHash 31 (smtHashD n x)) (smtHashD n y)
   | _ + 1, t => hash t.ctorIdx
 
 /-- `smtHashD`, of the top 8 levels, which tell most terms apart. -/

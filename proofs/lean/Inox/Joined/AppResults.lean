@@ -144,6 +144,20 @@ def linkApps (R : InputRead) (r : TermSteps) (L : Link) (A : List AppTerm) : App
       else []
     | _, _ => []
 
+/-- `linkApps`, where `D`, `ap` and `kt` are what it reads of the query and of the link. -/
+def linkAppsOf (D : List Data) (ap : Id → Option (List LK × LK)) (kt : KindTo) (A : List AppTerm) : AppWays :=
+  fun tenv ctx y as => match ctx.find? fun u => decide (u.x = y), primTerms tenv ctx as with
+    | some u, some us => A.flatMap fun a =>
+      if a.z = u.t ∧ a.us = us.map Prod.fst ∧ kt tenv u.T u.k u.k = true then
+        match (appHead D a.s a.us.length u.k).bind ap, a.s.params.map Prod.snd,
+          appK tenv u.T (us.map Prod.snd) with
+        | some (ks, k), A0 :: As, some k' =>
+          if (tyBeq A0 u.A && Sub k .any && argKindsOk As ks (us.map Prod.snd)) = true then
+            [(a.G, a.c, k')] else []
+        | _, _, _ => []
+      else []
+    | _, _ => []
+
 /-- What `build` reads, with the applications `A` of the query, the terms `Y` that hold values of their
 types, and the predicates that have a Boolean value. -/
 def appBuild [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (V : ValSig) (Y : List (List SmtTerm × TRef))
@@ -1845,6 +1859,109 @@ refinements too. -/
 def erasedLeaf (R : InputRead) (r : TermSteps) (tys : List (Id × LK × Ty)) (ok : Ty → LK → Bool) :
     TypedTerms.Leaf := fun t =>
   ((eraseRef R t).map (typingLeaf (dataOf r) (sigsR r) tys ok)).getD []
+
+/-- `appBuild`, where the datatypes of the query are `D`. -/
+def appBuildOf [ByResults] (D : List Data) (R : InputRead) (r : TermSteps) (L : Link) (V : ValSig)
+    (Y : List (List SmtTerm × TRef)) (A : List AppTerm) : BuildSig :=
+  { linkBuild R r L V with
+    apps := linkAppsOf D (L.sig R).apps (linkKindTo R r L) A, known := Y, bools := boolT R }
+
+/-- `appStepWith`, where `D`, `ap` and `kt` are what it reads of the query and of the link. -/
+def appStepOf (D : List Data) (ap : Id → Option (List LK × LK)) (kt : KindTo) (A : List AppTerm)
+    (alts : List Ty → List LK → List SmtTerm → List (List SmtTerm × List CVar)) (t : TRef) (U : Ty)
+    (dep : Bool) : List (List SmtTerm × TRef) :=
+  A.flatMap fun a =>
+    if a.z = t.z ∧ kt t.tenv t.T t.k t.k = true then
+      match (appHead D a.s a.us.length t.k).bind ap, a.s.params.map Prod.snd with
+      | some (ks, k), A0 :: As => if tyBeq A0 t.A then
+          (alts As ks a.us).map
+            fun (G, ctx') => (a.G ++ G, ⟨t.tenv, if dep then ctx' else t.ctx, a.c, k, U, a.s.ret⟩)
+        else []
+      | _, _ => []
+    else []
+
+/-- `givenAll`, where the datatypes of the query are `D` and what `argAlts` reads is `c`. -/
+def givenAllOf (D : List Data) (c : BuildSig) (R : InputRead) (r : TermSteps) (L : Link)
+    (known : List TRef) (A : List AppTerm) (us : List (List SmtTerm × TRef)) (sc : Scan) (n : Nat) :
+    List (List SmtTerm × TRef) :=
+  if R.total then
+    let front := (givenRefs R r L).map (fun t => ([], t)) ++ us
+    let ap := (L.sig R).apps
+    let K := (L.sig R).cmap
+    let kt := linkKindTo R r L
+    close (fun t => steps D R.ctors R.sorts K sc t ++
+      (match fnParts (bareParams t.T) with
+      | none => []
+      | some (ps, U, dep) => appStepOf D ap kt A (argAlts c R.total kt known t.tenv t.ctx ps) t U dep))
+      n front front
+  else []
+
+/-- `contractAt`, where `f` is the function of the query, and `c` and `kt` are what `argAlts` reads. -/
+def contractAtOf (c : BuildSig) (kt : KindTo) (tot : Bool) (V : ValSig) (known : List TRef) (f : SmtTerm)
+    (s : Sig) (d : Contract) (θ : List Ty) (ks : List LK) (k : LK) (t : SmtTerm) :
+    List (List SmtTerm × TRef) :=
+  if spine f (smtArgs t) = t then
+    match valArgs V.vals (s.params.map Prod.snd) (smtArgs t) with
+    | none => []
+    | some N => (argAlts c tot kt known (bind_types d.tparams θ []) [] d.ps
+      (s.params.map Prod.snd) ks (smtArgs t)).map
+        fun (G, ctx') => (N ++ G, ⟨bind_types d.tparams θ [], ctx', t, k, d.U, s.ret⟩)
+  else []
+
+/-- `contractResults`, where the datatypes and the signatures of the query are `D` and `S`. -/
+def contractResultsOf [ByResults] (D : List Data) (S : List Sig) (R : InputRead) (r : TermSteps) (L : Link)
+    (V : ValSig) (Y : List (List SmtTerm × TRef)) (known : List TRef) (C : List SmtTerm) :
+    List (List SmtTerm × TRef) :=
+  if R.total then
+    let c := appBuildOf D R r L V Y []
+    let F := (L.sig R).funs
+    R.contracts.flatMap fun d =>
+    (L.callInsts d.f).flatMap fun o =>
+    let θ := o.getD []
+    match F d.f o with
+    | some (g, ks, k) =>
+      match S.find? fun s => decide (s.name = g) && !s.prop with
+      | some s => if contractOk R d θ then
+          let f := SmtTerm.UConst (nm s.name) (s.toDef D).ty
+          C.flatMap (contractAtOf c (linkKindTo R r L) R.total V known f s d θ ks k) else []
+      | none => []
+    | none => []
+  else []
+
+/-- `typedAll`, which reads the datatypes and the signatures of the query once. -/
+def typedAllOnce [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (J : List (SmtTerm × SmtTerm))
+    (B : List AppTerm) (ls : List TRef) (ws : List ArgWit) (es : List CollWit := []) (E : List SmtTerm := [])
+    (F : List SmtTerm := []) : List (List SmtTerm × TRef) :=
+  let D := dataOf r
+  let S := sigsR r
+  let A := appTermsOf D S J ++ B
+  let sc := typedScan R r L
+  let rs := aliasRefs sc.defs (typedRefs R r L ++ (openRefs R r L ++ ls))
+  let V := linkVals R r L J
+  let Y := knownRefs R r L V (ws.flatMap (fnRefs R) ++ es.flatMap (collRefs (linkBuild R r L V))) rs A
+  let us := codeRefs R r L A
+  let c := appBuildOf D R r L V Y A
+  let ap := (L.sig R).apps
+  let K := (L.sig R).cmap
+  let kt := linkKindTo R r L
+  let cs := (us ++ bareRefs R us) ++ Y ++
+    contractResultsOf D S R r L V Y rs (J.map Prod.snd ++ typedArgs r).uniqT ++
+    contractRuns R r L V Y rs J
+  let n := typedDepth sc (rs ++ cs.map Prod.snd) + A.length + E.length
+  let front := rs.map (fun t => ([], t)) ++ (cs ++ givenAllOf D c R r L rs A us sc n) ++
+    ws.flatMap (witRefs D) ++ argRefs R L A
+  let step := fun t => (steps D R.ctors R.sorts K sc t ++ (match fnParts t.T with
+    | none => []
+    | some (ps, U, dep) => appStepOf D ap kt A (argAlts c R.total kt rs t.tenv t.ctx ps) t U dep ++
+      (if ws.isEmpty then [] else
+        appStepOf D ap kt A (openAlts c R.total kt (linkSame R r L) rs ws t.tenv U false []
+          t.ctx ps) t U dep))) ++ eqSteps E t
+  let ts := close step n front front
+  if F.isEmpty then ts else
+    let ts' := close (eqPaths F) 1 ts ts
+    close step n ts' (ts'.drop ts.length)
+
+@[csimp] theorem typedAll_eq_once : @typedAll = @typedAllOnce := rfl
 
 /-- The clauses that the typings `gs` of the terms of the query give (`typedAll`): the calls of the
 typing symbols, the predicates of the refinements and the invariants of the datatypes; and those that

@@ -44,7 +44,7 @@ open Inox.Semantics Inox.Bridge Inox.Lowered Logos
 open Eo SmtEval Smtm Inox.Fresh Inox.Extend
 open Inox.TypedTerms
 open Inox.Rules (FnDef DefOk eqDef defOk_eqDef guardOf guardOf_sound defConds called_of_defConds clauseCalls
-  RespOk respFns respFns_ok)
+  RespOk respFns respFns_ok callTab defCondsT defCondsT_eq)
 
 /-- `defEq`, among the equations `es`, where `D` are the datatypes of the query: read once for all
 calls. -/
@@ -99,24 +99,25 @@ def defCalls (r : TermSteps) (V : ValSig) (J : List (SmtTerm × SmtTerm)) (Rs : 
       else none
     | none => none
 
-/-- `defCalls`, which reads the signatures of the equations once for all calls. -/
+/-- `defCalls`, which reads the signatures of the equations and the calls of `J` once for all calls. -/
 def defCallsOnce (r : TermSteps) (V : ValSig) (J : List (SmtTerm × SmtTerm)) (Rs : List Id)
     (C : List SmtTerm) : List (SmtTerm × SmtTerm) :=
   let D := dataOf r
   let S := sigsR r
   let T := defTab (funEqs r) D
+  let Tb := callTab J
   C.filterMap fun c => match defEqT T c with
     | some e =>
       if !e.answered && decide (spine (smtHead c) (smtArgs c) = c) && paramsB e.params (smtArgs c) then
         (valArgs V.vals ((sigOf e).params.map Prod.snd) (smtArgs c)).bind fun A =>
-          let G := A ++ defConds D S J Rs e (smtArgs c)
+          let G := A ++ defCondsT D S Tb Rs e (smtArgs c)
           if G.contains (.Boolean true) then none else some (guardOf G, c)
       else none
     | none => none
 
 @[csimp] theorem defCalls_eq_once : @defCalls = @defCallsOnce := by
   funext r V J Rs C
-  simp only [defCalls, defCallsOnce, defEqT_eq]
+  simp only [defCalls, defCallsOnce, defEqT_eq, defCondsT_eq]
 
 /-- The applications in the body of the function of the equations `es` that `c` calls, with its
 assumptions, at the arguments of `c`, where `D` are the datatypes of the query. -/
