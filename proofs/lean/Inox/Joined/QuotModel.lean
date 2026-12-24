@@ -1221,6 +1221,10 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
       FnVal E O R L F g' x)
     (hcon : ConstructsTyped (linkSrc E O R F) O R.program (L.ctorKinds R)
       (typedInsts R L es).contains)
+    (hTc : ∀ g, L.totalDisp R g = true → L.clsDisp R g = false)
+    (hTot : ∀ g ts u, L.totalDisp R g = true → erase (L.dTy R g) = .FunctionType ts u → ∀ w, FnVal E O R L F g w →
+      ∀ us, us.length = ts.length → (∀ p ∈ us.zip ts, ArgTyped O R.program p.2 p.1) →
+        ∃ n v, apply O R.program true n w us = .Ok v)
     {vs : List Value} (hSol : InputSolution O R vs) (hI : ∀ v ∈ vs, Within I v)
     (hfv : ∀ x T g v, R.vars.lookup x = some T → isFunArrow T = true → L.ψ.lookup x = some g →
       lookup_var (R.bindsOf vs) x = .Ok v →
@@ -1932,13 +1936,35 @@ theorem quot_model (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAd
   -- the functions that are marked so are the class functions, which never get stuck, and those that the
   -- link lowers from the input
   have hNS : ∀ s ∈ freeSigs r, s.safe = true → AnswersNS G (dataOf r) s ∨
-      G s.name = none ∧ L.absFn s.name = false ∧ L.answers s.name = false := by
+      G s.name = none ∧ L.neverStuck R s.name = false ∧ L.answers s.name = false := by
     intro s hs h
     have h := hsafe _ (freeSigs_safe hs h)
     cases hab : L.absFn s.name with
     | false =>
-      have h : L.answers s.name = false := by simpa [hab] using h
-      exact .inr ⟨hAnsN _ hab h, rfl, h⟩
+      cases htd : L.totalDisp R s.name with
+      | false =>
+        have h0 : L.neverStuck R s.name = false := by simp [Link.neverStuck, hab, htd]
+        have h : L.answers s.name = false := by simpa [h0] using h
+        exact .inr ⟨hAnsN _ hab h, h0, h⟩
+      | true =>
+      -- a dispatcher of total functions
+      have h1 := htd
+      simp only [Link.totalDisp, Bool.and_eq_true, Option.isSome_iff_exists] at h1
+      obtain ⟨⟨-, ⟨ks, k⟩, hg⟩, -⟩ := h1
+      have hcg := hTc _ htd
+      refine .inl ⟨_, (hno0 _ (hdq hg).1).trans (appsBy_app hg), fun ws _ =>
+        appBy_ns hAgr hg (fun j w hw us hus => ?_) ws⟩
+      have hdd : L.deadDisp R s.name = false := by
+        cases h : L.deadDisp R s.name with
+        | false => rfl
+        | true => exact (hdead _ j _ h hw).elim
+      obtain ⟨ts, h5, hts⟩ := (hdk hg hcg).2.2.2.1
+      obtain ⟨hl, hz, -⟩ := goodArgs hQt hKt (fun _ => .rfl) (fun _ => trivial) hS hEcs
+        (fun s hs => hcmp s (hBt s hs)) hBK (hAK hg hdd hcg) hus
+      rw [hts hdd] at h5
+      obtain ⟨n, v, hv⟩ := hTot _ _ _ htd h5 w hw.1 us hl hz
+      exact ⟨1, v, (Inox.Quotient.classGraph_applied hO hw.1.2.1).2
+        ⟨by decide, _, fapply_of_apply hO (hD ⟨w, hw.1.2.1⟩) hv⟩⟩
     | true =>
     left
     have h := hab

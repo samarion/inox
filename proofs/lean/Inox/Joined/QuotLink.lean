@@ -197,10 +197,18 @@ def quotOwn (R : InputRead) (r : TermSteps) (L : Link) (xq : LK → Bool) : List
       else []
     | _, _, _ => []
 
+/-- The Boolean variables of the query that nothing gives a value and that its model makes true: they are
+matched with no variable of the input, and the query doesn't have their negations (`negated`). The query has
+such a variable for whether a type parameter has a value. -/
+def trueVars (r : TermSteps) (L : Link) : List Id :=
+  ((coreVars r).map Prod.fst).filter fun y => L.pre y == none &&
+    ((queryVars r).lookup y matches some .BooleanType) &&
+    !negated (queryOf r.tuples (appIds r) r.query) y
+
 /-- The constraint `q'` of the query without the typings that it assumes, of its variables and of the
-applications in it, and without the premises that variables of quotients are their own classes. -/
+applications in it, without the premises that such a variable of `trueVars` is, and without the premises that variables of quotients are their own classes. -/
 def dropTyp (R : InputRead) (r : TermSteps) (L : Link) (xq : LK → Bool) (q' : Expr) : Expr :=
-  dropCalls (dataOf r) (queryVars r) (typingSyms r L) (quotOwn R r L xq) 100
+  dropCalls (dataOf r) (queryVars r) (typingSyms r L) (quotOwn R r L xq) (trueVars r L) 100
     (dropTypings (dataOf r) (queryVars r) (typingSyms r L) (quotInv L) (setPartsR r) q')
 
 /-- The variables of the query that the link matches with variables of the input, where the query unfolds
@@ -240,6 +248,11 @@ def fkQ (S : LSig) (xq : LK → Bool) (Γ : Id → Option (Expr × LK)) (a a' : 
 `holdsQ` lowers. -/
 def matched (M : List (Id × List Ty × Id)) (s : Id) : Bool := M.any (·.2.2 == s)
 
+/-- The datatypes that quantifiers of the query may be over: those of `M`, and those that the values of the
+type parameters of the input are wrapped in, whose typing is well-founded. -/
+def quantData (R : InputRead) (r : TermSteps) (L : Link) (M : List (Id × List Ty × Id)) (s : Id) : Bool :=
+  matched M s || L.τs.any (·.2 == s) && qdOf R r L s
+
 /-- Whether `M` matches each datatype of the query with one sort of the input, and the typing of its
 values is well-founded. -/
 def matchOk (R : InputRead) (r : TermSteps) (L : Link) (M : List (Id × List Ty × Id)) : Bool :=
@@ -248,16 +261,16 @@ def matchOk (R : InputRead) (r : TermSteps) (L : Link) (M : List (Id × List Ty 
 
 /-- Whether the Boolean expression `e` of the input is lowered to `e'`, which holds where `e` does
 (`holdsCheck`, without typings, witnesses or guards of quantifiers), with quantifiers over the sorts of `M`
-as ones over their datatypes. -/
-def holdsQ (R : InputRead) (L : Link) (M : List (Id × List Ty × Id)) (Γ : Id → Option (Expr × LK)) (e e' : Expr) : Bool :=
-  holdsCheck (L.sig R) (fun _ => false) noNx R.sorted (matched M) (fun _ _ _ _ => false) M Γ [] {} [] []
+and over type parameters as ones over their datatypes (`quantData`). -/
+def holdsQ (R : InputRead) (r : TermSteps) (L : Link) (M : List (Id × List Ty × Id)) (Γ : Id → Option (Expr × LK)) (e e' : Expr) : Bool :=
+  holdsCheck (L.sig R) (fun _ => false) noNx R.sorted (quantData R r L M) (fun _ _ _ _ => false) M Γ [] {} [] []
     1000 e e'
 
 /-- Whether the proposition `q` of the input is lowered to `q'` (`plowP`): its Boolean expressions as
 `holdsQ` says where they hold and as `lowersCheck` says where they don't, and its extensional
 equalities of values of the kinds of `xq` as equalities of the lowered values (`fkQ`). -/
-def quotPlow (R : InputRead) (L : Link) (xq : LK → Bool) (M : List (Id × List Ty × Id)) (q q' : Expr) : Bool :=
-  plowP (L.sig R) PCtx.plain (holdsQ R L M) (fun Γ e e' => lowersCheck (L.sig R) 1000 Γ e e' .prim)
+def quotPlow (R : InputRead) (r : TermSteps) (L : Link) (xq : LK → Bool) (M : List (Id × List Ty × Id)) (q q' : Expr) : Bool :=
+  plowP (L.sig R) PCtx.plain (holdsQ R r L M) (fun Γ e e' => lowersCheck (L.sig R) 1000 Γ e e' .prim)
     (fun _ => false) (fun _ => false) (fkQ (L.sig R) xq) (fkQ (L.sig R) xq) 1000 (L.ctx R) q q'
 
 /-- Whether the constraint `q'` of the query is one that a constraint of the input is lowered to, but
@@ -266,10 +279,10 @@ of the input may be lowered to it (`quotPlow`), where it has no equality of func
 value follows from those of its parts (`evalShape`). -/
 def firstOrderArm (R : InputRead) (r : TermSteps) (L : Link) (xq : LK → Bool) (M : List (Id × List Ty × Id))
     (q' : Expr) : Bool :=
-  solverLit r L q' || (R.final.any fun q => holdsQ R L M (L.ctx R) q
+  solverLit r L q' || (R.final.any fun q => holdsQ R r L M (L.ctx R) q
     (lamSub L (dropTyp R r L xq q'))) ||
   !hasFnEq (dataOf r) (sigsR r) (queryVars r) (dropTyp R r L xq q') && evalShape true (dropTyp R r L xq q') &&
-    R.final.any fun q => quotPlow R L xq M q (dropTyp R r L xq q')
+    R.final.any fun q => quotPlow R r L xq M q (dropTyp R r L xq q')
 
 /-- The constructors have no fields of function types. -/
 def noFnFields (cs : List Constructor) : Bool :=
@@ -872,21 +885,30 @@ theorem lamsClosed_lam [ByResults] {R : InputRead} {r : TermSteps} {L : Link} (h
     obtain ⟨h1, h2, h3, h4, h5, h6⟩ := hlf _ (Inox.Lowered.mem_of_lookup hg)
     exact ⟨lamTOk_of_lf h1, h2, fun h => absurd rfl h, h3, h4, h5, h6⟩
 
+/-- Whether the dispatcher `g` never gets stuck: functions are total, and Inox types the function values that
+it applies, so that their applications to values of the types of their parameters have results. -/
+def Link.totalDisp (L : Link) (R : InputRead) (g : Id) : Bool :=
+  R.total && ((L.sig R).apps g).isSome && L.clTyped R g
+
+/-- Whether the graph of the query answers `g` and never gets stuck: a class function (`Link.absFn`), or a
+dispatcher of `Link.totalDisp`. -/
+def Link.neverStuck (L : Link) (R : InputRead) (g : Id) : Bool := L.absFn g || L.totalDisp R g
+
 /-- `linkCheckWith` for a link that lowers no function value but variables, of an input whose variables
 are scalars, datatypes, sets, maps and functions, and which the query reads by no witness. The values are
 typed whatever the invariants of their sorts. Of the functions that no equation defines, only the class
-functions of quotients (`Link.absFn`) and those that the link lowers from the input by their bodies
+functions of quotients and the dispatchers of total functions (`Link.neverStuck`), and those that the link lowers from the input by their bodies
 (`safeFree`) may be marked to never get stuck. Its
 extensional equalities of values of the kinds of `xq` are lowered to equalities (`quotPlow`). -/
 def firstOrderCheck [ByResults] (R : InputRead) (r : TermSteps) (L : Link) (xq : LK → Bool := fun _ => false)
     (M : List (Id × List Ty × Id) := []) : Bool :=
-  linkCheckOn (coreVars r) (firstOrderArm R r L xq M) R r L L.absFn &&
+  linkCheckOn (coreVars r) (firstOrderArm R r L xq M) R r L (L.neverStuck R) &&
   setPartsOk (dataOf r) (queryVars r) (setElTy R r L) (coreSets R r L) [] (setPartsR r) && L.firstOrder && (L.wkeys R).isEmpty &&
   R.vars.all (fun p => dataVarTy R L p.2 || fnVarQ R L p && !R.loose p.2) &&
   R.vars.all (fun p => L.noFnVarTy R p.2) &&
   (typedCheckW (ownInvFn R r L) (fun _ => none) R r L &&
     L.quots.all fun Q => Q.invs.all fun (_, y, _) => matchedVar R L y) &&
-  (noAdtWits R L && (r.safe.all (fun g => L.absFn g || !L.answers g) && matchOk R r L M)) &&
+  (noAdtWits R L && (r.safe.all (fun g => L.neverStuck R g || !L.answers g) && matchOk R r L M)) &&
   ((freeSigs r).all (fun s => !s.app && !s.fail && !s.ord) && lamsClosed R r L)
 
 /-- An environment that is lowered as the one with the representatives of its values. -/
@@ -1539,7 +1561,7 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
     (hGf : ∀ s ∈ freeSigs r, G s.name = none ∨ GraphTy G (dataOf r) s)
     (hGlf : ∀ q ∈ L.lf, G q.1 ≠ none)
     (hNS : ∀ s ∈ freeSigs r, s.safe = true → AnswersNS G (dataOf r) s ∨
-      G s.name = none ∧ L.absFn s.name = false ∧ L.answers s.name = false)
+      G s.name = none ∧ L.neverStuck R s.name = false ∧ L.answers s.name = false)
     {Own : Value → Ty → Prop}
     (hOwnS : ∀ x y k v v' T0 p w A, x ∈ R.vars.map Prod.fst → L.ctx R x = some (.Variable y, k) →
       SetPart r y v' T0 p w A → Has (L.sig R).kinds Cd k v →
@@ -1630,8 +1652,11 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
   have hBI : InvsBool O R.program := invsBool_sound hO
   -- the quantifiers over the sorts of `M`
   obtain ⟨up, hUp⟩ := hUp
-  have hQW : ∀ s, matched M s = true → ∀ env v, O.WF (.has_type (linkProgram R r L) env v (.ADTType s [])) := by
+  have hQW : ∀ s, quantData R r L M s = true → ∀ env v, O.WF (.has_type (linkProgram R r L) env v (.ADTType s [])) := by
     intro s hs
+    rcases Bool.or_eq_true_iff.mp hs with hs | hs
+    swap
+    · exact qdOf_wf hO hDo rfl _ (Bool.and_eq_true_iff.mp hs).2
     obtain ⟨m, hm, he⟩ := List.any_eq_true.mp hs
     cases beq_iff_eq.mp he
     simp only [matchOk, List.all_eq_true, Bool.and_eq_true] at hmt
@@ -2083,6 +2108,26 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
       exact hInvS g x _ k u _ T0 v T h (List.mem_map_of_mem hx) hctx hh hvk hT1 hp
     · cases hy
   -- the variables of quotients are their own classes
+  -- the values of the Boolean variables that the solver assumed of its own
+  have hlv : ∀ y, (coreVars r).any (·.1 == y) = true → L.pre y = none →
+      ((queryVars r).lookup y matches some .BooleanType) = true →
+      lookup_var bs' y = .Ok (.BoolV (!negated (queryOf r.tuples (appIds r) r.query) y)) := by
+    intro y hy hpre hyb
+    have hyb : (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup y =
+        some .BooleanType := by
+      revert hyb
+      cases (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup y with
+      | none => simp
+      | some T => cases T <;> simp
+    obtain ⟨p, hp, hpy⟩ := List.any_eq_true.mp hy
+    rw [hl' y (List.mem_map.mpr ⟨p, hp, beq_iff_eq.mp hpy⟩)]
+    simp only [g, queryVal, hpre, hwk, List.lookup_nil, hyb, Option.getD_none]
+  have hTv : ∀ y ∈ trueVars r L, lookup_var bs' y = .Ok (.BoolV true) := fun y hy => by
+    obtain ⟨hy, h⟩ := List.mem_filter.mp hy
+    obtain ⟨p, hp, rfl⟩ := List.mem_map.mp hy
+    simp only [Bool.and_eq_true, beq_iff_eq, Bool.not_eq_true'] at h
+    rw [hlv _ (List.any_eq_true.mpr ⟨p, hp, by simp⟩) h.1.1 h.1.2, h.2]
+    rfl
   have hOv : ∀ (m : Int), 1 ≤ m → ∀ p ∈ quotOwn R r L xq, feval G O (linkProgram R r L) m (.Env [] bs')
       (.Equals (.Variable p.1) (.FunctionInvocation p.2 [] [.Variable p.1])) = .Ok (.BoolV true) := by
     rintro m hm ⟨y, g⟩ hp
@@ -2269,19 +2314,6 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
     simp only [firstOrderArm, Bool.or_eq_true, Bool.and_eq_true, List.any_eq_true, Bool.not_eq_true'] at h
     rcases h with (h | ⟨q, hqm, hc⟩) | ⟨⟨hfe, hes⟩, q, hqm, hp⟩
     · -- a Boolean variable that the solver assumed of its own
-      have hlv : ∀ y, (coreVars r).any (·.1 == y) = true → L.pre y = none →
-          ((queryVars r).lookup y matches some .BooleanType) = true →
-          lookup_var bs' y = .Ok (.BoolV (!negated (queryOf r.tuples (appIds r) r.query) y)) := by
-        intro y hy hpre hyb
-        have hyb : (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup y =
-            some .BooleanType := by
-          revert hyb
-          cases (varsOf r.tuples (fnVars r.tuples r.fns) (sigsR r) r.query).lookup y with
-          | none => simp
-          | some T => cases T <;> simp
-        obtain ⟨p, hp, hpy⟩ := List.any_eq_true.mp hy
-        rw [hl' y (List.mem_map.mpr ⟨p, hp, beq_iff_eq.mp hpy⟩)]
-        simp only [g, queryVal, hpre, hwk, List.lookup_nil, hyb, Option.getD_none]
       simp only [solverLit, Bool.and_eq_true] at h
       obtain ⟨hy, hlit⟩ := h
       split at hy
@@ -2349,11 +2381,11 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
       obtain ⟨M, hM⟩ := dropTypings_sound hO hDo hFd hPD hHV hbs'
         (fun g hg v m hm => typingSyms_true hsrc hg (hGt g hg) hm v) hIv hSP (B := max B 1) fun m hm =>
           dropCalls_ok hDo hPD hHV hbs' (fun g hg v m hm => typingSyms_true hsrc hg (hGt g hg) hm v)
-            (le_trans (le_max_right _ _) hm) (hOv m (le_trans (le_max_right _ _) hm)) 100 _ _ (hB2 m hm)
+            (le_trans (le_max_right _ _) hm) (hOv m (le_trans (le_max_right _ _) hm)) hTv 100 _ _ (hB2 m hm)
       exact ⟨M, .inl (Inox.FMono.ftruth_of_bool (hM M (le_refl _)))⟩
     · -- a proposition of the input, lowered as `quotPlow` says
       obtain ⟨n, hn⟩ := hsol q hqm
-      have hHold : ∀ (fuel : Int) e e', holdsQ R L M (L.ctx R) e e' = true →
+      have hHold : ∀ (fuel : Int) e e', holdsQ R r L M (L.ctx R) e e' = true →
           ftruth Gs O R.program fuel (.Env [] bs) e = .Ok true →
           ∃ B : Int, ∀ f, B ≤ f → feval G O (linkProgram R r L) f (.Env [] bs') e' = .Ok (.BoolV true) :=
         fun fuel e e' hc hn => holds_applyLams (Pc := R.sorted) (M := M) hO hTW hTQ hS hLam hKo hMo hAp hF hC hGn hIn
@@ -2379,7 +2411,7 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
         (Pq := linkProgram R r L) (D := dataOf r) (Sq := sigsR r) (Γq := queryVars r)
         (env' := .Env [] bs') (S := L.sig R) (X := PCtx.plain)
         (Inv := fun γ E => γ = L.ctx R ∧ E = .Env [] bs)
-        (H := holdsQ R L M) (HF := fun Γ e e' => lowersCheck (L.sig R) 1000 Γ e e' .prim)
+        (H := holdsQ R r L M) (HF := fun Γ e e' => lowersCheck (L.sig R) 1000 Γ e e' .prim)
         (Bl := fun _ => false) (Gd := fun _ => false)
         (FkP := fkQ (L.sig R) xq) (FkN := fkQ (L.sig R) xq)
         (RelE := fun _ k v v' => xqOk xq k = true ∧ Has (L.sig R).kinds Cd k v ∧
@@ -2429,7 +2461,7 @@ theorem firstOrder_model [ByResults] {xq : LK → Bool} {M : List (Id × List Ty
         (fun g hg v m hm => typingSyms_true hsrc hg (hGt g hg) hm v) hIv hSP
         (B := max N 1) fun m hm => dropCalls_ok hDo hPD hHV hbs'
           (fun g hg v m hm => typingSyms_true hsrc hg (hGt g hg) hm v) (le_trans (le_max_right _ _) hm)
-          (hOv m (le_trans (le_max_right _ _) hm)) 100 _ _
+          (hOv m (le_trans (le_max_right _ _) hm)) hTv 100 _ _
           ((hN m (le_trans (le_max_left _ _) hm)).2 hfe hes)
       exact ⟨M, .inl (Inox.FMono.ftruth_of_bool (hM M (le_refl _)))⟩
 end

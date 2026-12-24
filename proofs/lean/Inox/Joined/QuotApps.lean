@@ -1240,7 +1240,7 @@ theorem appsOk_by {G : Graph} (hO : O.Sound)
       G g = some (appBy (classGraph O Ps ch A F) O Ps S C Cd CT M g ks k))
     (hF : ∀ g w, Cd g w → F w) : AppsOk (classGraph O Ps ch A F) G O Ps S C Cd CT where
   ok := appsBy_apps hA hG
-  stuck := appsBy_stuck hA hG
+  stuck := appsBy_stuck hG
   sem g ks k hg w hw j B hj hB vs vs' hvs hv _ r hr :=
     appsBy_apps hA hG g ks k hg w hw j B hj hB vs vs' hvs hv 1 r
       ((Inox.Quotient.classGraph_applied hO (hF g w hw)).2 ⟨by decide, hD hr⟩)
@@ -1510,12 +1510,20 @@ theorem graphTy_apps {G : Graph}
         ⟨w, zs, n, h1, h2, H.vks_move hCD hks hus' hus h2 hu' hu ts2 ts1 hq ht.2.symm h3, h4⟩,
       fun ⟨w, zs, n, h1, h2, h3, h4⟩ =>
         ⟨w, zs, n, h1, h2, H.vks_move hCD hks hus hus' h2 hu hu' ts1 ts2 hq ht.2 h3, h4⟩⟩
+  have e' : AppStuck Gs O Ps L C Cd CT g.name ks j vs' = AppStuck Gs O Ps L C Cd CT g.name ks j ws' :=
+    propext ⟨fun ⟨w, zs, n, h1, h2, h3, h4⟩ =>
+        ⟨w, zs, n, h1, h2, H.vks_move hCD hks hus' hus h2 hu' hu ts2 ts1 hq ht.2.symm h3, h4⟩,
+      fun ⟨w, zs, n, h1, h2, h3, h4⟩ =>
+        ⟨w, zs, n, h1, h2, H.vks_move hCD hks hus hus' h2 hu hu' ts1 ts2 hq ht.2 h3, h4⟩⟩
   have e2 : appBy Gs O Ps L C Cd CT (LowTyped D nm) g.name ks k (.IntV j :: vs') =
       appBy Gs O Ps L C Cd CT (LowTyped D nm) g.name ks k (.IntV j :: ws') := by
     have e3 : AppTo Gs O Ps L C Cd CT (LowTyped D nm) g.name ks k j vs' =
         AppTo Gs O Ps L C Cd CT (LowTyped D nm) g.name ks k j ws' := by
       funext u; simp only [AppTo, e]
     simp only [appBy, e3]
+    by_cases hs : AppStuck Gs O Ps L C Cd CT g.name ks j vs'
+    · rw [ite_eq_left hs, ite_eq_left (e' ▸ hs)]
+    · rw [ite_eq_right hs, ite_eq_right (e' ▸ hs)]
   rw [h, h'] at e2
   cases e2
   rfl

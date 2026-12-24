@@ -869,6 +869,41 @@ theorem quot_model_checked (off : ¬ByResults.on) (hful : ByResults.fulls = []) 
       rcases hv.1 with h | ⟨ps', b', e', he, h, -⟩
       · simp [hψ, h] at t9
       · cases he; rw [hc] at h; cases h
+  have hTc : ∀ g, L.totalDisp R g = true → L.clsDisp R g = false := fun g htd => by
+    simp only [Link.totalDisp, Bool.and_eq_true, Option.isSome_iff_exists] at htd
+    obtain ⟨⟨hPt, p, hg⟩, -⟩ := htd
+    have h8 := t8 _ (Link.apps_disp hFO hg)
+    cases hcg : L.clsDisp R g with
+    | false => rfl
+    | true =>
+      split at h8
+      · simp [hcg, Link.lcTyped, hPt] at h8
+      · cases h8
+  -- the applications of the function values of a dispatcher of total functions have results
+  have hTot : ∀ g ts u, L.totalDisp R g = true → erase (L.dTy R g) = .FunctionType ts u →
+      ∀ w, FnVal (cmpSorts R.program) O R L (R.Answers O) g w → ∀ us, us.length = ts.length →
+        (∀ p ∈ us.zip ts, ArgTyped O R.program p.2 p.1) → ∃ n v, apply O R.program true n w us = .Ok v := by
+    intro g ts u htd he w hw us hl hz
+    have hcg := hTc g htd
+    simp only [Link.totalDisp, Bool.and_eq_true, Option.isSome_iff_exists] at htd
+    obtain ⟨⟨hPt, p, hg⟩, hcl⟩ := htd
+    have h8 := t8 _ (Link.apps_disp hFO hg)
+    have hdd : L.deadDisp R g = false := by
+      cases h : L.deadDisp R g with
+      | false => rfl
+      | true => exact (deadDisp_spec hFc0 hFn0 h hw.1 hw.2.1).elim
+    simp only [he, hdd, Bool.false_or, Bool.and_eq_true, List.all_eq_true] at h8
+    have hlcT : L.lcTyped R g = false := by simp [Link.lcTyped, hPt]
+    obtain ⟨T, hT, -, hty, -⟩ := hw.1
+    have hdT : L.dTy R g = T := by simp only [Link.dTy, hT, Option.getD_some]
+    have ht := hty hcl []
+    rw [← hdT, he] at ht
+    obtain ⟨_, _, _, -, -, -, hfr, -⟩ := (Inox.Lowered.has_type_fn hO hTW.toAnswered).mp ht
+    refine terminates_apply hO hTW.toAnswered (by simp [TotalFns, InputRead.program, hPt]) hfr
+      (hTW.detC _ _ (Inox.Quotient.det_types hTW hl fun p m => hTW.toAnswered.det hO ?_))
+    have h := h8.1 _ (List.of_mem_zip (a := p.1) m).2
+    simp only [hlcT, hPt, hcg, Bool.not_true, Bool.false_and, Bool.and_false, Bool.or_false, Bool.and_eq_true] at h
+    exact argTyped_det hO hTW hD hDi h.1 (fun v hv => stored_flat hO hv h.2) (hz p m)
   refine quot_model off hful hO hRsp hL hTW hTQ hsrc hQL hq hchk hEC hxq hft hinst hHQ (sortsCmp_cmpSorts t2) rfl
     (fun s hs => t3 s (List.contains_iff_mem.mp hs))
     (fun x hx T hT => by
@@ -879,7 +914,7 @@ theorem quot_model_checked (off : ¬ByResults.on) (hful : ByResults.fulls = []) 
     (repsTyped_chosen hO hTW hA.laws (fun h h' => hK.inj h h') hD hDi ?_) hA hdec
     hFc0 hFn0
     (fun ⟨_, h⟩ => decides hO (hR (InputRead.hasFns_of_answers h)) hTW _) hN ?_ ?_ ?_
-    (constructsTyped_flat t1 hTW hO hheld hHG ?_) hSol hI ?_ ?_ ?_ hOwnS hdflt hInvS hUp
+    (constructsTyped_flat t1 hTW hO hheld hHG ?_) hTc hTot hSol hI ?_ ?_ ?_ hOwnS hdflt hInvS hUp
   · intro s tps s' hm c fs hc hne
     obtain ⟨p, hp, he⟩ := List.mem_map.mp hm
     simp only [Prod.mk.injEq] at he
