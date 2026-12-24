@@ -439,7 +439,7 @@ theorem fn_back {plain : Ty → Prop} (hK : Keeps O Ps plain)
       obtain ⟨y, e1, hy⟩ := (Inox.QEquiv.apply_rr' hR hT.hopeful_consistentC.1 (P := Ps) (gd := true)
         (Inox.Equivalent.eqv_refl f) hvs n).ok e
       obtain ⟨m, r', e2, hr⟩ := hb0.hope _ _ hr n y e1
-      exact ⟨m, r', e2, ⟨y, hy, hr⟩, hK.apply _ _ _ _ hc ha _ _ _ e⟩
+      exact ⟨m, r', e2, ⟨y, hy, hr⟩, hK.apply _ _ _ _ hc ha _ hT.hopeful_consistentC _ _ e⟩
     · obtain ⟨⟨xs, hvs, hr⟩, ha⟩ := hv
       obtain ⟨m, r, e1⟩ := hb0.doubt _ _ hr n r' e
       obtain ⟨y, e2, -⟩ := (Inox.QEquiv.apply_rr' hR hT.doubtful_consistentC.1 (P := Ps) (gd := true)
