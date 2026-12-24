@@ -228,7 +228,7 @@ theorem funs_sigOf {O : Oracle} (hO : O.Sound) (hok : C.Ok) (hfa : AtsOk C)
       have hel : elemsOk C.plain = true := by
         unfold polyAt at h
         split at h
-        · next hc => simp only [Bool.and_eq_true] at hc; exact polyOk_elems hc.1
+        · next hc => simp only [Bool.and_eq_true] at hc; exact polyOk_elems hc.1.1
         · cases h
       obtain ⟨Tf, tparams, params, body, body', i1, i2, he, hr⟩ := polyAt_funs hO hok hfa hFs h
       exact ⟨Tf, tparams, params, body, body', i1, i2, he, resolve_exact_of (elemsAt_erase hel) hr⟩

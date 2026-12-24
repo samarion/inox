@@ -240,7 +240,7 @@ theorem programs_of_checkVars (hO : O.Sound) (hi : Re.interps = allInterps C R0 
   have hUD : UnintDecl C R0 := unintDecl_of hat hud hid
   have hfa : FitAll C R0 ∧ fitBase C R0 = true := ⟨fitAll_polyQ (by
     simp only [coverCheck, Bool.and_eq_true] at h
-    exact h.1.1.1.1.1.1.1.2) hfit hUD.gen (baggedOk_of_Q hfit hbg), fitBase_of_Q hfit⟩
+    exact h.1.1.1.1.1.1.1.2) hfit hUD.gen (baggedOk_of_Q hfit hbg) har, fitBase_of_Q hfit⟩
   have hEn := interpsEncodable_of hO h hfa hpl har hdc hUD hm hit hP fun hne =>
     callOk_of_vals hvl (.inr hne)
   have hIF := instsFit_of hO.toSoundRest hi hb hpf hef hdc hUD hEn hud (within_of_rel (interped_in hud hid hEn) hli) hif
@@ -298,7 +298,7 @@ theorem no_solution_of_checkVars (hO : O.Sound) (hR : O.Respects) (hE : O.ExtCoh
   have hUD : UnintDecl C R0 := unintDecl_of hat hud hid
   have hfa : FitAll C R0 ∧ fitBase C R0 = true := ⟨fitAll_polyQ (by
     simp only [coverCheck, Bool.and_eq_true] at h
-    exact h.1.1.1.1.1.1.1.2) hfit hUD.gen (baggedOk_of_Q hfit hbg), fitBase_of_Q hfit⟩
+    exact h.1.1.1.1.1.1.1.2) hfit hUD.gen (baggedOk_of_Q hfit hbg) har, fitBase_of_Q hfit⟩
   have hco : C.sig.unint ≠ [] → ∀ g ts, (K_of C).callOk g ts = true := fun hne =>
     callOk_of_vals hvl (.inr hne)
   have hEn := interpsEncodable_of hO h hfa hpl har hdc hUD hm hit hP hco

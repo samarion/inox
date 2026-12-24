@@ -137,18 +137,6 @@ def fixedAt (C : Coverage) (xs : List Id) (l : List (Id × List Nat × List Kind
   | some (ks, k) => fixedKs C xs ks && fixedK C xs k
   | none => false
 
-/-- What the encodings of a lambda whose kinds mention the type parameters `xs` ask of the types `ts` of its
-parameters and their kinds `ks`, where the input compares functions: `xs` isn't empty, the types have their type
-parameters among `xs`, bags of elements of the coverage where they mention `xs`, the type arguments that the
-signature gives their sorts, and the kinds `ks`. A closure then has parameters of the types that the
-substitution of its type bindings makes of `ts`, whose kinds are those that `instSub` makes of `ks`, so that
-where these are compared, `fitBase` gives them `ArgTy` from their kinds (`lamSub_fitsCmpE`). -/
-def lamArgsOk (C : Coverage) (xs : List Id) (ts : List Ty) (ks : List Kind) : Bool :=
-  !xs.isEmpty && tpsInL xs ts && bagsInL C xs ts && paramTysOk C.sig ts &&
-    match pkindsIn C [] [] ts with
-    | some l => kindsEq l ks
-    | none => false
-
 /-- The signature of the coverage in which the lambdas with the type parameters `xs` are encoded: that of its
 functions and uninterpreted functions whose kinds don't mention `xs`, and where it compares functions, the
 kinds of the parameters of lambdas don't mention `xs`, so that the kinds of the closures that are compared are
@@ -382,12 +370,6 @@ theorem argTyAt_te {S : Sig} {N : Names} {Te Te' : Nat → Ty → Prop} (hte : �
     ⟨fun i T h => hT.1 i T (hte i T h), fun i T h => hT.2.1 i T (hte i T h), hT.2.2.1,
       fun i T h hq => hT.2.2.2 i T (hte i T h) hq⟩
 
-/-- The element past the coverage of a type without the datatype of the encoder is of that type. -/
-theorem elemsAt_passCode {u : Ty} (hn : noBag C.names u = true) (he : erase u = u) :
-    elemsAt C (passCode C u) = u := by
-  have hlt : ¬ top C + 2 * tyCode u + 1 < top C := by omega
-  simp only [elemsAt, passCode, hlt, ↓reduceIte, elemCode_pass, he, hn]
-
 theorem erase_all_lamArgs {σ σ' : List Param} : ∀ xs : List Id,
     (∀ a ∈ xs, erase (subst_type σ (.TypeParameter a)) = erase (subst_type σ' (.TypeParameter a))) →
     erase_all (lamArgs σ xs) = erase_all (lamArgs σ' xs)
@@ -397,60 +379,6 @@ theorem erase_all_lamArgs {σ σ' : List Param} : ∀ xs : List Id,
       erase_all (subst_type σ' (.TypeParameter a) :: lamArgs σ' xs)
     simp only [erase_all, h a List.mem_cons_self,
       erase_all_lamArgs xs fun b hb => h b (List.mem_cons_of_mem _ hb)]
-
-theorem paramTysOk_append {S : CSig} : ∀ {a b : List Ty}, paramTysOk S a = true → paramTysOk S b = true →
-    paramTysOk S (append_types a b) = true
-  | [], _, _, hb => by simpa only [append_types] using hb
-  | t :: a, _, ha, hb => by
-    simp only [paramTysOk, append_types, Bool.and_eq_true] at ha ⊢
-    exact ⟨ha.1, paramTysOk_append ha.2 hb⟩
-
-mutual
-/-- A substitution of types with the type arguments of their sorts keeps them. -/
-theorem paramTyOk_subst {S : CSig} {s : List Param} (hs : ∀ x u, ctx_type s x = some u → paramTyOk S u = true) :
-    ∀ t : Ty, paramTyOk S t = true → paramTyOk S (subst_type s t) = true
-  | .TypeParameter x, _ => by
-    simp only [subst_type]
-    cases h : ctx_type s x with
-    | some u => exact hs x u h
-    | none => simp [paramTyOk]
-  | .TupleType ts, h => by simp only [paramTyOk, subst_type] at h ⊢; exact paramTysOk_subst hs ts h
-  | .SetType t, h => by simp only [paramTyOk, subst_type] at h ⊢; exact paramTyOk_subst hs t h
-  | .BagType t, h => by simp only [paramTyOk, subst_type] at h ⊢; exact paramTyOk_subst hs t h
-  | .RefinementType _ t _, h => by simp only [paramTyOk, subst_type] at h ⊢; exact paramTyOk_subst hs t h
-  | .MapType a b, h => by
-    simp only [paramTyOk, subst_type, Bool.and_eq_true] at h ⊢
-    exact ⟨paramTyOk_subst hs a h.1, paramTyOk_subst hs b h.2⟩
-  | .FunctionType ts t, h => by
-    simp only [paramTyOk, subst_type, Bool.and_eq_true] at h ⊢
-    exact ⟨paramTysOk_subst hs ts h.1, paramTyOk_subst hs t h.2⟩
-  | .ADTType n ts, h => by
-    simp only [paramTyOk, subst_type, Bool.and_eq_true] at h ⊢
-    refine ⟨?_, paramTysOk_subst hs ts h.2⟩
-    have hl := h.1
-    split at hl <;> simp_all [Inox.QEquiv.subst_types_length]
-  | .PiType ps t, h => by
-    simp only [paramTyOk, subst_type, Bool.and_eq_true] at h ⊢
-    exact ⟨paramPsOk_subst hs ps h.1, paramTyOk_subst hs t h.2⟩
-  | .SigmaType ps t, h => by
-    simp only [paramTyOk, subst_type, Bool.and_eq_true] at h ⊢
-    exact paramTysOk_append (paramPsOk_subst hs ps h.1)
-      (by simp only [paramTysOk, paramTyOk_subst hs t h.2, Bool.and_self])
-  | .IntegerType, _ | .BooleanType, _ | .UnitType, _ | .CharType, _ | .RealType, _ | .StringType, _
-  | .BVType _ _, _ | .FPType _ _, _ | .RoundingModeType, _ | .PropType, _ => by simp [subst_type, paramTyOk]
-theorem paramTysOk_subst {S : CSig} {s : List Param} (hs : ∀ x u, ctx_type s x = some u → paramTyOk S u = true) :
-    ∀ ts : List Ty, paramTysOk S ts = true → paramTysOk S (subst_types s ts) = true
-  | [], _ => rfl
-  | t :: ts, h => by
-    simp only [paramTysOk, subst_types, Bool.and_eq_true] at h ⊢
-    exact ⟨paramTyOk_subst hs t h.1, paramTysOk_subst hs ts h.2⟩
-theorem paramPsOk_subst {S : CSig} {s : List Param} (hs : ∀ x u, ctx_type s x = some u → paramTyOk S u = true) :
-    ∀ ps : List Param, paramPsOk S ps = true → paramTysOk S (subst_params s ps) = true
-  | [], _ => rfl
-  | .Param _ t :: ps, h => by
-    simp only [paramPsOk, subst_params, paramTysOk, Bool.and_eq_true] at h ⊢
-    exact ⟨paramTyOk_subst hs t h.1, paramPsOk_subst hs ps h.2⟩
-end
 
 /-- The types of a closure's substitution have the type arguments of their sorts. -/
 theorem paramTyOk_env {R0 : InputRead} (har : sortArityCheck C R0 = true) {O : Oracle} {tys : List TypeBinding}
