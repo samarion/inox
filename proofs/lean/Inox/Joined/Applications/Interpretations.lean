@@ -358,8 +358,8 @@ theorem guardElem_interps (R : InputRead) (is : List Interpretation) (r : TermSt
     L.guardElem { R with interps := is } r = L.guardElem R r := rfl
 
 theorem lowerConsWBy_interps (R : InputRead) (is : List Interpretation) (L : Link)
-    (rfm : LSig → (Id → Option (Expr × LK)) → List Param → Expr → List Id → Option Expr) :
-    lowerConsWBy rfm { R with interps := is } L = lowerConsWBy rfm R L := by
+    (rft rfm : LSig → (Id → Option (Expr × LK)) → List Param → Expr → List Id → Option Expr) :
+    lowerConsWBy rft rfm { R with interps := is } L = lowerConsWBy rft rfm R L := by
   funext M gs cs q'
   unfold lowerConsWBy
   simp only [sig_interps, ctx_interps]
