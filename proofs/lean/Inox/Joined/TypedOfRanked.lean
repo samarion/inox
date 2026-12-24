@@ -97,31 +97,37 @@ theorem typed_fn (hO : O.SoundRest) (hT : O.Answered) {Ts : List Ty} {U : Ty} {f
 the results of their function values have are of smaller ranks. -/
 theorem typed_of_ranked [EvalAdmits A P] (hO : O.Sound) (hT : O.Answered)
     (hC : ∀ qa, O.ConsistentC qa → CollsOk A (O.withAnswers qa) P) {ok : Nat → Ty → Prop} (hR : Ranked P ok)
-    (hadm : ∀ Ts U f, TCVA A P (.FunctionType Ts U) f → admitted O P (.FunctionType Ts U) f = true)
-    (hdata : ∀ n T v, ok n T → TCVA A P T v → A T v → (∀ Ts U, T ≠ .FunctionType Ts U) →
+    {D : Ty → Value → Prop} (hD : Descends P D)
+    (hadm : ∀ Ts U f, TCVA A P (.FunctionType Ts U) f → D (.FunctionType Ts U) f →
+      admitted O P (.FunctionType Ts U) f = true)
+    (hres : ∀ n Ts U f, ok n (.FunctionType Ts U) → TCVA A P (.FunctionType Ts U) f → D (.FunctionType Ts U) f →
+      ∀ qa, O.ConsistentC qa → ∀ vs, qa (.have_types P (.Env [] []) vs Ts) = true → ∀ fuel r,
+        apply_with O qa P true fuel f vs = .Ok r → TCVA A P U r → D U r)
+    (hdata : ∀ n T v, ok n T → TCVA A P T v → D T v → A T v → (∀ Ts U, T ≠ .FunctionType Ts U) →
       Ask.typed O P T v)
     (hargs : ∀ n Ts U, ok n (.FunctionType Ts U) → ∀ qa, O.ConsistentC qa → ∀ vs,
       qa (.have_types P (.Env [] []) vs Ts) = true → TCVLA A P Ts vs)
     (hfn : ∀ n Ts U f, ok n (.FunctionType Ts U) → TCVA A P (.FunctionType Ts U) f →
       O.DetC QEquiv.SQ (.function_terminates P (.Env [] []) f Ts) true ∧
         O.DetC QEquiv.SQ (.congruent P f) true) :
-    ∀ (n : Nat) {T : Ty} {v : Value}, ok n T → TCVA A P T v → erase T = T →
+    ∀ (n : Nat) {T : Ty} {v : Value}, ok n T → TCVA A P T v → D T v → erase T = T →
       O.DetC QEquiv.SQ (.has_type P (.Env [] []) v T) true := by
   intro n
   induction n using Nat.strongRecOn with
   | ind n ih =>
-  intro T v hk h hE
-  refine typed_of_tcva hO.toSoundRest hT (hR.parts n) (fun T v hk h ha => ?_) h hk hE
+  intro T v hk h hd hE
+  refine typed_of_tcva hO.toSoundRest hT (hR.parts n) hD (fun T v hk h hd ha => ?_) h hd hk hE
   by_cases hF : ∃ Ts U, T = .FunctionType Ts U
   · obtain ⟨Ts, U, rfl⟩ := hF
     obtain ⟨m, hm, hU⟩ := hR.fn hk
     simp only [Ask.typed]
     have hE : erase (.FunctionType Ts U) = .FunctionType Ts U := tcva_fn_erased h
-    refine typed_fn hO.toSoundRest hT hE h (hadm _ _ _ h) (fun qa hq vs hv fuel r hr => ?_)
+    refine typed_fn hO.toSoundRest hT hE h (hadm _ _ _ h hd) (fun qa hq vs hv fuel r hr => ?_)
       (hfn n _ _ _ hk h).1 (hfn n _ _ _ hk h).2
     have := hC qa hq
     simp only [erase, Ty.FunctionType.injEq] at hE
-    exact ih m hm hU (apply_with_tcv hO qa h (hargs n _ _ hk qa hq vs hv) hr) hE.2
-  · exact hdata n T v hk h ha fun Ts U e => hF ⟨Ts, U, e⟩
+    have hr' := apply_with_tcv hO qa h (hargs n _ _ hk qa hq vs hv) hr
+    exact ih m hm hU hr' (hres n _ _ _ hk h hd qa hq vs hv fuel r hr hr') hE.2
+  · exact hdata n T v hk h hd ha fun Ts U e => hF ⟨Ts, U, e⟩
 
 end Inox.Joined

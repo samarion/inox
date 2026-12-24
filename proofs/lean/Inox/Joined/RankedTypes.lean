@@ -220,10 +220,11 @@ theorem typed_of_tcad_terminates (hO : O.Sound) (hT : O.TypingWF P) (hF : HasTyF
       fun hk => by
         obtain ⟨m, hlt, hm⟩ := hR.fn hk.2
         exact ⟨m, hlt, by have := hk.1; omega, hm⟩⟩
-    (fun Ts U f h => admitted_of_tcv' hT.admitsChecked h) (fun j T v hk _ ha hN =>
+    descends_true (fun Ts U f h _ => admitted_of_tcv' hT.admitsChecked h)
+    (fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ => trivial) (fun j T v hk _ _ ha hN =>
       ask_typed_of_admitted (fun s tps e => ?_) hN ha)
     (fun j Ts U hk qa hq vs hv => hargs hk.2 vs (openAns_of hq hv))
-    (fun j Ts U f hk h => ⟨hterm j Ts U f hk.2 h, ?_⟩) n ⟨Nat.le_refl _, hm⟩ h hE
+    (fun j Ts U f hk h => ⟨hterm j Ts U f hk.2 h, ?_⟩) n ⟨Nat.le_refl _, hm⟩ h trivial hE
   · subst e; exact List.all_eq_true.mp hS _ hk.2
   · have hs := fun qa (hq : O.ConsistentC qa) b (hb : b ≠ .typed ∧ b ≠ .cmp) V (hV : (j, b, V) ∈ L) =>
       sameTy_of_ranked hO hT hF hEq hL (fun m hlt {T v} hm h hE =>
