@@ -407,7 +407,7 @@ theorem pure_lams_admitted (hG : GenericBodies P) {GT : List (Callee × List Ty 
 to are admitted, with free variables of declared types, by an oracle that admits the closures that
 check, where the interpretations of the program have pure bodies (`InterpsPure`): they are closures
 of pure lambdas, which the oracle need not list. -/
-theorem interp_lamsOk_pure {S : USig} (hO : O.SoundRest) (hD : DistinctEv O P) (hTW : O.TypingWF P)
+theorem interp_lamsOk_pure {S : USig} (hO : O.SoundRest) (hD : DistinctEv O P)
     (hG : GenericWith P S) (hIP : InterpsPure P) {GT : List (Callee × List Ty × List Ty × Ty)}
     (hGT : GTOk P GT) {q : Callee × List Ty × List Ty × Ty} (hq : q ∈ GT) {f : Id}
     (hf : q.1 = .UninterpretedFun f) {f' : Id} {us : List Ty} {qs : List Id} {pts : List Ty}
@@ -428,8 +428,8 @@ theorem interp_lamsOk_pure {S : USig} (hO : O.SoundRest) (hD : DistinctEv O P) (
   have hDF := declFree_lamIn (tysDeclared hG).1 (instResults_of hG hGT)
     (fun _ _ h => by simp [ibVarTy] at h) hm hpb hΓ
   obtain ⟨hpc, hpd⟩ := pure_lamIn hm hpb
-  exact ⟨.inr hDF, admitted_of_typingWF hTW _ _ _ _ (admissible_of_clo hD hO hGT hU tyAgree_nil hpc
-    (reads_declared_of_declared hpd) hbd hDF hval)⟩
+  exact ⟨.inr hDF, admissible_of_clo hD hO hGT hU tyAgree_nil hpc
+    (reads_declared_of_declared hpd) hbd hDF hval⟩
 
 end Pure
 

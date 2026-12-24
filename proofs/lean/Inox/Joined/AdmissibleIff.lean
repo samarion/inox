@@ -37,28 +37,44 @@ open Inox.Semantics
 
 variable {O : Oracle} {P : Program}
 
-/-- A closure that is a value of type-checked closures is one that the semantics admits. -/
-theorem admitted_of_tcv {T : Ty} {Ts : List Ty} {U : Ty} {f : Value} (hT : erase T = .FunctionType Ts U)
-    (h : TCV O P (.FunctionType Ts U) f) : admitted O P T f = true := by
-  rw [admitted_erase (u := .FunctionType Ts U) (by rw [← hT, erase_erase])]
+/-- A closure that is a value of type-checked closures is admissible. -/
+theorem admissible_of_tcv {T : Ty} {Ts : List Ty} {U : Ty} {f : Value}
+    (hT : erase T = .FunctionType Ts U) (h : TCV O P (.FunctionType Ts U) f) :
+    admissible O P (O.lambdas P) T f = true := by
+  rw [Inox.QEquiv.admissible_erase (u := .FunctionType Ts U) (by rw [← hT, erase_erase])]
   cases h with
   | base h => simp [baseV] at h
   | clo => rename_i h; exact h.out
 
-/-- A closure that is a value of type-checked closures is admissible. -/
-theorem admissible_of_tcv {T : Ty} {Ts : List Ty} {U : Ty} {f : Value}
-    (hT : erase T = .FunctionType Ts U) (h : TCV O P (.FunctionType Ts U) f) :
-    admissible O P (O.lambdas P) T f = true :=
-  admissible_of_admitted (admitted_of_tcv hT h)
+/-- An oracle that admits every closure admits the admissible ones. -/
+theorem _root_.Inox.Semantics.Oracle.TypingWF.admitsChecked (hTW : O.TypingWF P) : AdmitsChecked O P :=
+  fun _ _ _ _ h => by unfold admitted; simp [h, hTW.admits]
+
+/-- A closure that is a value of type-checked closures is one that the semantics admits, where the
+oracle admits each admissible closure. -/
+theorem admitted_of_tcv (hA : AdmitsChecked O P) {T : Ty} {Ts : List Ty} {U : Ty} {f : Value}
+    (hT : erase T = .FunctionType Ts U) (h : TCV O P (.FunctionType Ts U) f) : admitted O P T f = true := by
+  have ha := admissible_of_tcv hT h
+  cases f with
+  | ClosureV ps b e => exact hA _ _ _ _ ha
+  | _ => cases h with
+    | base h => simp [baseV] at h
+
+/-- `admitted_of_tcv` at the type of the value. -/
+theorem admitted_of_tcv' (hA : AdmitsChecked O P) {Ts : List Ty} {U : Ty} {f : Value}
+    (h : TCV O P (.FunctionType Ts U) f) : admitted O P (.FunctionType Ts U) f = true := by
+  cases h with
+  | base h => simp [baseV] at h
+  | clo => rename_i h; exact hA _ _ _ _ h.out
 
 /-- The closures that `semantics.md` admits at a type of functions are those of `TCV` at the erased
-type. -/
-theorem admitted_iff_tcv (hO : O.SoundRest) (hAd : AskChecked (.admitted O P) O P)
+type, where the oracle admits each admissible closure. -/
+theorem admitted_iff_tcv (hO : O.SoundRest) (hA : AdmitsChecked O P) (hAd : AskChecked (.admitted O P) O P)
     (hE : AskEv (.admitted O P)) {T : Ty} {Ts : List Ty} {U : Ty}
     (hT : erase T = .FunctionType Ts U) {f : Value} :
     admitted O P T f = true ↔ TCV O P (.FunctionType Ts U) f :=
   ⟨fun h => hT ▸ tcad_of_admissible hO hAd hE (admissible_of_admitted h),
-    admitted_of_tcv hT⟩
+    admitted_of_tcv hA hT⟩
 
 /-- What an admitted closure captures is admitted, if the oracle admits each closure that type
 checks. -/
@@ -73,8 +89,10 @@ theorem apply_with_admitted [EvalAdmits (.admitted O P) P] (hO : O.Sound) (hAd :
     [CollsOk (.admitted O P) (O.withAnswers qa) P] {Ts : List Ty} {U : Ty} {f : Value}
     (hf : admitted O P (.FunctionType Ts U) f = true) {xs : List Value}
     (hx : TCVLA (.admitted O P) P (erase_all Ts) xs) {n : Int} {r : Value}
-    (hr : apply_with O qa P true n f xs = .Ok r) : TCV O P (erase U) r :=
-  apply_with_tcv hO qa ((admitted_iff_tcv hO.toSoundRest hAd hE (by simp only [erase])).mp hf) hx hr
+    (hr : apply_with O qa P true n f xs = .Ok r) : TCV O P (erase U) r := by
+  have hf' : TCV O P (.FunctionType (erase_all Ts) (erase U)) f := by
+    simpa only [erase] using tcad_of_admissible hO.toSoundRest hAd hE (admissible_of_admitted hf)
+  exact apply_with_tcv hO qa hf' hx hr
 
 /-! ## Values of every type -/
 
@@ -595,8 +613,8 @@ theorem checks_of_tcv : ∀ {T : Ty} {v : Value}, TCV O P T v → erase T = T �
   | _, _, .refine h, he => absurd he (by simp only [erase]; exact erase_ne_refinement _)
   | _, _, .clo (hA := _) GT hGT σ Γ hb hbd hval hag _, he => by
     classical
-    have ha := (‹Asked (Ask.admitted O P _ _)›).out
-    have h := admissible_of_admitted ha
+    have h := (‹Asked (Ask.admitted O P _ _)›).out
+    simp only [Ask.admitted] at h
     unfold admissible at h
     obtain ⟨w, gt, hg⟩ := of_decide_eq_true h
     simp only [Bool.and_eq_true] at hg

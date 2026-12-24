@@ -277,10 +277,10 @@ theorem no_solution_of_admCheck {O : Oracle} (hO : O.Sound) (hR : O.Respects) (h
     sigsDeclB_ok hsd fun _ _ _ _ _ _ hm => encSigs_of_mem hud hm
   obtain ⟨⟨S, hAgE, hGwE⟩, hclE⟩ := genericB_with hgE hfitE
   refine no_solution_of_varsOf hO hR hE hTW h is hid hL hit
-    (varKeeps_of_check hO hTA hR hne hx (hTW _) hAgE hLs hGwE hclE hIPe hasTyOk_prim (hHE _ hGE) hpE
+    (varKeeps_of_check hO hTA hR hne hAgE hLs hGwE hclE hIPe hasTyOk_prim (hHE _ hGE) hpE
       (fun ts h1 _ h3 => by rw [← hN]; exact bagEq_of_check hbe ts h1 h3))
-    (inKeeps_of_check hO hTA hR hne (hTW _) (hLL _) hGw0 hcl0 hIP hasTyOk_prim (hH0 _ hG0) hp0)
-    (keepsAdmitted_varOracle hO hTA hR hne hx (hTW _) hAgE hLs hGwE hclE hIPe)
+    (inKeeps_of_check hO hTA hR hne (hLL _) hGw0 hcl0 hIP hasTyOk_prim (hH0 _ hG0) hp0)
+    (keepsAdmitted_varOracle hO hTA hR hne hAgE hLs hGwE hclE hIPe)
     (fun hx' => absurd hx hx')
     fun O1 h1 _ h3 h4 h5 h6 _ h8 => hno O1 h1 h4 h5 (h3 hx) h6 h8 hfitE
 

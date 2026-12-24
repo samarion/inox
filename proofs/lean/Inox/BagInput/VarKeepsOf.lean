@@ -91,19 +91,18 @@ theorem lamsListed_varOracle {S : USig}
   rw [show (varOracle O C R0 Re Ls).lambdas Re.program = Ls from encOracle_lambdas]
   exact lamsListed_of_check hS hLs ps b ctx
 
-/-- **`KeepsAdmitted` for the oracle of the encoded input**, where no type of functions is of
-`exactFns` and `lamsListedB` accepts `Ls`. -/
-theorem keepsAdmitted_varOracle {S : USig} (hx : exactFns C = []) (hTW : O.TypingWF Re.program)
+/-- **`KeepsAdmitted` for the oracle of the encoded input**, where `lamsListedB` accepts `Ls`. -/
+theorem keepsAdmitted_varOracle {S : USig}
     (hS : Re.SigAgree S)
     (hLs : lamsListedB Re Ls = true) (hG : GenericWith Re.program S) (hcl : closedTC Re.program = true)
     (hIP : InterpsPure Re.program) :
     KeepsAdmitted (varOracle O C R0 Re Ls) Re.program :=
   keepsAdmitted_lamsListed (varOracle_sound hO hTA hR hne)
-    (varOracle_typingWF hO hTA hR hne hx hTW) (lamsListed_varOracle hS hLs) hG hcl hIP
+    (encOracle_answered hO hTA hR hne) (lamsListed_varOracle hS hLs) hG hcl
 
-/-- `VarKeeps`, where no type of functions is of `exactFns`, `Ls` has the lambdas of the encoded
-input, and the encodings of the types of the coverage are of `HasTyOk`. -/
-theorem varKeeps_of_plain {S : USig} (hx : exactFns C = []) (hTW : O.TypingWF Re.program)
+/-- `VarKeeps`, where `Ls` has the lambdas of the encoded input, and the encodings of the types of
+the coverage are of `HasTyOk`. -/
+theorem varKeeps_of_plain {S : USig}
     (hS : Re.SigAgree S)
     (hLs : lamsListedB Re Ls = true) (hG : GenericWith Re.program S) (hcl : closedTC Re.program = true)
     (hIP : InterpsPure Re.program) (hF : HasTyFields Re.program)
@@ -118,7 +117,7 @@ theorem varKeeps_of_plain {S : USig} (hx : exactFns C = []) (hTW : O.TypingWF Re
         (fun s args k => (s, args, k) ∈ C.fnSorts) t k → erase t = t →
       HasTyOk (pSs Re.program) (encTy C.names ((varOracle O C R0 Re Ls).resolve tys t)) = true) :
     VarKeeps (varOracle O C R0 Re Ls) C R0 Re (fun t => HasTyOk (pSs Re.program) t = true) :=
-  have := keepsAdmitted_varOracle hO hTA hR hne hx hTW hS hLs hG hcl hIP
+  have := keepsAdmitted_varOracle (C := C) (Ls := Ls) hO hTA hR hne hS hLs hG hcl hIP
   ⟨keeps_of_admitted (varOracle_sound hO hTA hR hne) (encOracle_answered hO hTA hR hne) hF, hP⟩
 
 end
@@ -134,25 +133,25 @@ variable (hO : O.Sound) (hTA : O.Answered) (hR : O.Respects) (hne : R0.program �
 include hO hTA hR hne
 
 /-- `keeps_varOracle_in` for a predicate closed under the unfolding of the semantics. -/
-theorem keeps_varOracle_in_cl {S : USig} {Q : Ty → Prop} (hTW : O.TypingWF R0.program)
+theorem keeps_varOracle_in_cl {S : USig} {Q : Ty → Prop}
     (hLL : LamsListed O R0.program S) (hG : GenericWith R0.program S)
     (hcl : closedTC R0.program = true) (hIP : InterpsPure R0.program) (hQ : TyClosed R0.program Q) :
     Keeps (varOracle O C R0 Re Ls) R0.program Q :=
   have hV := varOracle_sound (C := C) (Ls := Ls) hO hTA hR hne
-  have hTW' := varOracle_typingWF_in (C := C) (Ls := Ls) hO hTA hR hne hTW
-  have := keepsAdmitted_lamsListed hV hTW'
+  have hTA' := encOracle_answered (P := Re.program) (N := C.names) (R := relAt O C R0 Re)
+    (E := fun _ => veq O R0.program) (T0 := elemsAt C) (S := sigOf C) (G := exactFns C) (L := Ls) hO hTA hR hne
+  have := keepsAdmitted_lamsListed hV hTA'
     (fun ps b ctx => by rw [varOracle_lambdas_in hne]; exact hLL ps b ctx) hG hcl hIP
-  keeps_of_admitted_cl hV hTW'.toAnswered hQ
+  keeps_of_admitted_cl hV hTA' hQ
 
 /-- `keepsAdmitted_varOracle` gives `Keeps` for a predicate closed under the unfolding of the
 semantics. -/
-theorem keeps_varOracle_cl {S : USig} {Q : Ty → Prop} (hx : exactFns C = [])
-    (hTW : O.TypingWF Re.program)
+theorem keeps_varOracle_cl {S : USig} {Q : Ty → Prop}
     (hS : Re.SigAgree S)
     (hLs : lamsListedB Re Ls = true) (hG : GenericWith Re.program S)
     (hcl : closedTC Re.program = true) (hIP : InterpsPure Re.program) (hQ : TyClosed Re.program Q) :
     Keeps (varOracle O C R0 Re Ls) Re.program Q :=
-  have := keepsAdmitted_varOracle hO hTA hR hne hx hTW hS hLs hG hcl hIP
+  have := keepsAdmitted_varOracle (C := C) (Ls := Ls) hO hTA hR hne hS hLs hG hcl hIP
   keeps_of_admitted_cl (varOracle_sound hO hTA hR hne) (encOracle_answered hO hTA hR hne) hQ
 
 end
