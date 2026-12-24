@@ -2279,6 +2279,8 @@ def keyedCalls (fns : List (String × Sexp)) (keyed : String → Sexp → Option
       | [.atom k, .atom _, .expr ps, _, _] =>
         if k == "define-fun" || k == "define-fun-rec" then params ps else []
       | [.atom "par", _, .expr [_, .expr ps, _, _]] => params ps
+      -- a refinement binds its variable, of its base sort, in its predicate
+      | .atom "!" :: S :: .atom ":var" :: .atom x :: _ => [(x, some (plainSort 1000 S))]
       | _ => []
     -- the call that `items` is, and its parts, but the head of a call, which isn't one alone
     let (own, parts) := match items with
@@ -2371,6 +2373,10 @@ def readPure (c : Ctx) (ty : Sexp → Option Ty) : Nat → Sexp → Option Expr
       else if let ("insert", a :: e :: e' :: es) := (f, args) then do
         (e' :: es).foldlM (fun acc x => do pure (.SetAdd acc (← readPure c ty n x)))
           (.SetAdd (← readPure c ty n a) (← readPure c ty n e))
+      -- a constant of an uninterpreted function without type arguments (`Table.unkeyed`)
+      else if let ("as", [.atom k, _]) := (f, args) then
+        if c.table.unkeyed.contains k then some (.UninterpretedCall (c.table.id k) [] [])
+        else readScalar (readPure c ty n) s
       else readScalar (readPure c ty n) s
     | .expr [.expr [.atom "as", .atom "const", .expr [.atom "Array", k, v]], d] => do
       pure (.FiniteMap [] (← readPure c ty n d) (← ty k) (← ty v))
@@ -2384,6 +2390,10 @@ def readPure (c : Ctx) (ty : Sexp → Option Ty) : Nat → Sexp → Option Expr
       if c.table.kind k == "selector" then do
         pure (.ADTSelector (← readPure c ty n e) (c.table.field k))
       else if k == "@" then do pure (.Application (← readPure c ty n e) [])
+      -- an uninterpreted function without type arguments, under the sort of its result
+      -- (`Table.unkeyed`)
+      else if c.table.unkeyed.contains k then do
+        pure (.UninterpretedCall (c.table.id k) [] [← readPure c ty n e])
       else if let .expr ts := T then
         if c.table.kind k == "constructor" then do
           pure (.ADT (c.table.id k) (← (ts.drop 1).mapM ty) [← readPure c ty n e])
@@ -2401,6 +2411,10 @@ def readPure (c : Ctx) (ty : Sexp → Option Ty) : Nat → Sexp → Option Expr
       else none
     | .expr [.expr [.atom "as", .expr [.atom "_", .atom "tuple.select", .atom i], _], e] => do
       pure (.TupleSelect (← readPure c ty n e) (i.toNat! + 1))
+    | .expr (.expr [.atom "as", .atom k, _] :: args) =>
+      if c.table.unkeyed.contains k then do
+        pure (.UninterpretedCall (c.table.id k) [] (← args.mapM (readPure c ty n)))
+      else none
     | _ => none
 
 /-- The type that a sort reads as, of integers, booleans, the type parameters `B` and those of `c`,

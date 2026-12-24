@@ -112,4 +112,44 @@ def oneSort : String := "(inox-certificate 1 (input
   | .ok (.UninterpretedCall "u!1" [] []) => true
   | _ => false
 
+/-- The function `u!1 : A → Bool` called on calls of `h!2 : A → A`, which give the sorts of their
+results: at one instance, `A!2`, both are read. -/
+def nested : String := "(inox-certificate 1 (input
+  (symbols (u!1 uninterpreted \"u!1\") (h!2 uninterpreted \"h!2\") (x!3 variable \"x$3\" \"A$2\" A!2))
+  (definitions (declare-fun (par (A!2) (u!1 (A!2) Bool))) (declare-fun (par (A!2) (h!2 (A!2) A!2))))
+  (constraint ((as u!1 Bool) ((as h!2 A!2) x!3)))))"
+
+#guard (tableOf nested).unkeyed == ["u!1", "h!2"]
+
+/-- The same calls, and also at `Int`: neither function is read. -/
+def nestedTwo : String := "(inox-certificate 1 (input
+  (symbols (u!1 uninterpreted \"u!1\") (h!2 uninterpreted \"h!2\") (x!3 variable \"x$3\" \"A$2\" A!2))
+  (definitions (declare-fun (par (A!2) (u!1 (A!2) Bool))) (declare-fun (par (A!2) (h!2 (A!2) A!2))))
+  (constraint (and ((as u!1 Bool) ((as h!2 A!2) x!3)) ((as u!1 Bool) ((as h!2 Int) 1))))))"
+
+#guard (tableOf nestedTwo).unkeyed == []
+
+/-- The function `u!1 : A → Bool` called in the predicate of a refinement, on its variable, of
+the sort `A!2`, and on the variable `x!3`, of the same sort: the predicate reads as a call of it. -/
+def refined : String := "(inox-certificate 1 (input
+  (symbols (u!1 uninterpreted \"u!1\") (x!3 variable \"x$3\" \"A$2\" A!2))
+  (definitions (declare-fun (par (A!2) (u!1 (A!2) Bool))))
+  (constraint (forall ((m!4 (! A!2 :var m!5 :restrict ((as u!1 Bool) m!5)))) ((as u!1 Bool) x!3)))))"
+
+#guard (tableOf refined).unkeyed == ["u!1"]
+#guard match Sexp.Parser.sexp!.run "(! A!2 :var m!5 :restrict ((as u!1 Bool) m!5))" with
+  | .ok s => match readSortTy ⟨tableOf refined, "Int", true, []⟩ ["A!2"] 100 s with
+    | some (.RefinementType "m!5" (.TypeParameter "A!2")
+        (.UninterpretedCall "u!1" [] [.Variable "m!5"])) => true
+    | _ => false
+  | .error _ => false
+
+/-- The same, where the predicate calls it on `1`, at `Int`: it isn't read. -/
+def refinedTwo : String := "(inox-certificate 1 (input
+  (symbols (u!1 uninterpreted \"u!1\") (x!3 variable \"x$3\" \"A$2\" A!2))
+  (definitions (declare-fun (par (A!2) (u!1 (A!2) Bool))))
+  (constraint (forall ((m!4 (! A!2 :var m!5 :restrict ((as u!1 Bool) 1)))) ((as u!1 Bool) x!3)))))"
+
+#guard (tableOf refinedTwo).unkeyed == []
+
 end Inox.InputInstances
