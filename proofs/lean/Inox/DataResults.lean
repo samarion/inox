@@ -173,117 +173,141 @@ theorem sort_same (hB : BaseCore O Ps P N R E T0 S inv bi eq b1 b2) {s : Id} {ar
 
 /-! ## The sorts -/
 
+/-- Tuples are the same at a depth where their components are, below a size. -/
+theorem tuple_sameBelow (hO : O.Sound) (hT : O.Answered) {d : Int} (hd : 0 < d) {n : Nat} {t : Ty} {ts : List Ty} {k : Kind}
+    {ks : List Kind} (h1 : SameBelow O Ps P N R E T0 S d t k n)
+    (h2 : SameBelow O Ps P N R E T0 S d (.TupleType ts) (.tuple ks) n) :
+    SameBelow O Ps P N R E T0 S d (.TupleType (t :: ts)) (.tuple (k :: ks)) n := by
+  intro a a' b b' hs hs' ha hb ta tb qa hqa
+  cases ha with
+  | tupleCons r1 r2 =>
+  cases hb with
+  | tupleCons r3 r4 =>
+  obtain ⟨v, vs, e1, hv, hvs⟩ := (tuple_cons_iff hO hT).1 ta
+  obtain ⟨w, ws, e2, hw, hws⟩ := (tuple_cons_iff hO hT).1 tb
+  cases e1
+  cases e2
+  simp at hs hs'
+  have c1 := h1 _ _ _ _ (by omega) (by omega) r1 r3 hv hw qa hqa
+  have c2 := h2 _ _ _ _ (by simp; omega) (by simp; omega) r2 r4 hvs hws qa hqa
+  rw [same_upto_tuple hd, same_upto_tuple hd] at c2
+  rw [same_upto_tuple hd, same_upto_tuple hd]
+  simp only [all_same_upto_with]
+  rw [c1, c2]
+
 section
 variable (hB : Base O Ps P N R E T0 S inv bi eq b1 b2) (hR : O.Respects)
   {plain : Ty → Prop} (hK : Keeps O P plain) (hSo : S.Ok) (hF : Funs O Ps P N T0 S)
   (htot : S.totalFns = true) (hFt : Inox.AsmConverse.ftOf P = Inox.AsmConverse.ftOf Ps)
-  (hA : S.asms = false ∨ Inox.AsmConverse.ftOf Ps = .TotalFunctions) {A : Id → Bool} (hfo : S.fo A)
+  {X G : Ty → Kind → Prop} (hA : AsmsFns S Ps fun t k => X t k ∨ G t k) {A : Id → Bool} (hfo : S.fo A)
   (hq : ∀ i, S.quant i = true → foKind A (S.elemKind i) = true)
   (hpk : S.ParamFo A)
   (hC : Inox.CallPred.Same S.calls Ps P) (hs : FnTyping.SameFns Ps P)
   {Te : Nat → Ty → Prop} (hTe : TysAt O N S.quant Te T0 [] [])
-  (he : ∀ i, S.quant i = true → ∀ gt v v', R i v v' → O.has_type Ps (.Env [] []) v (T0 i) = true →
-    ValChecks O P gt (encTy N (T0 i)) v' →
-    O.has_type P (.Env [] []) v' (encTy N (T0 i)) = true)
   (ha : ∀ ks k f f', Rel O P N R E T0 S (.fn ks k) f f' →
     FnTyping.ApplyAlike O Ps P
       (fun vs vs' => Rel O P N R E T0 S (.tuple ks) (.TupleV vs) (.TupleV vs'))
-      (Rel O P N R E T0 S k) f f') {X G : Ty → Kind → Prop} {Y D : Id → List Ty → Kind → Prop}
-  (hY : ∀ s args k, Y s args k → (∀ tys, O.resolve tys (.ADTType s args) = .ADTType s args) ∧
-    EncAlike O Ps P N R E T0 S (.ADTType s args) k ∧ SameTy O Ps P N R E T0 S (.ADTType s args) k)
-  (hp : ∀ t k, PosTy S N Te (fun A => ∀ i, Te i A → OwnedC O P N R T0 i) (fun _ => True) X Y G D t k →
+      (Rel O P N R E T0 S k) f f') {Y : Bool → Id → List Ty → Kind → Prop}
+  {D : Id → List Ty → Kind → Prop}
+  (hY : SortsAlike O Ps P N R E T0 S Y)
+  (hp : ∀ t k, PosTy S N Te (PartsC O Ps P N R T0 S Te) (fun _ => True) X Y G D t k →
     erase t = t → plain (encTy N t))
-  (hX : ∀ ts u ks k, FnsTy S N Te (fun A => ∀ i, Te i A → OwnedC O P N R T0 i) X Y
+  (hpA : ∀ t k, FnsTyAt S N Te (PartsC O Ps P N R T0 S Te) X Y false t k → erase t = t →
+    plain (encTy N t))
+  (hX : ∀ ts u ks k, FnsTy S N Te (PartsC O Ps P N R T0 S Te) X Y
       (.FunctionType ts u) (.fn ks k) → X (.FunctionType ts u) (.fn ks k) →
     (S.cmpArgs ks = true → ArgTy S N Te (.TupleType ts) (.tuple ks)) →
     erase (.FunctionType ts u) = .FunctionType ts u →
     Admits O Ps P N R E T0 S (.FunctionType ts u) (.fn ks k))
   (hadm : ∀ ts u ks k,
-    PosTy S N Te (fun A => ∀ i, Te i A → OwnedC O P N R T0 i) (argFo A · = true) X Y G D
+    PosTy S N Te (PartsC O Ps P N R T0 S Te) (argFo A · = true) X Y G D
       (.FunctionType ts u) (.fn ks k) →
     G (.FunctionType ts u) (.fn ks k) → erase (.FunctionType ts u) = .FunctionType ts u →
     AdmitsFwd O Ps P N R E T0 S (.FunctionType ts u) (.fn ks k))
-  {pred : Id → List Ty → List Id → Kind → Id → Expr → Expr → Prop}
-  (hD : DataSortsInv O Ps P S N pred
-    (PosTy S N Te (fun A => ∀ i, Te i A → OwnedC O P N R T0 i) (argFo A · = true) X Y G D) D)
+  {pred : Id → List Ty → List Id → Kind → Id → Expr → Expr → Prop} {B0 : Ty → Kind → Prop}
+  (hD : DataSortsInv O Ps P S N pred B0 D)
+  (hB0 : ∀ t k, B0 t k → PosTy S N Te (PartsC O Ps P N R T0 S Te) (argFo A · = true) X Y G D t k)
+  (hBn : ∀ t k, B0 t k → noDrops N S t = true)
+  (hDa : ∀ s args k, D s args k → tidyFrees (keptAt N S) args = true)
   (hpr : ∀ s args k, D s args k → ∀ tps, args.length = tps.length → PredsFwd O Ps P N R E T0 S
     (pred s args tps) (bind_types tps args []) (bind_types tps (encTys N args) []))
   (hI : ∀ s args k, D s args k → InvFwd O Ps P N R E T0 S s args k)
 
-theorem DataTy.pos {ok : Ty → Prop} {F : Kind → Prop} {t : Ty} {k : Kind}
-    (h : DataTy (PosTy S N Te ok F X Y G D) D t k) : PosTy S N Te ok F X Y G D t k := by
+theorem DataTy.pos {ok : Ty → Prop} {F : Kind → Prop} {B : Ty → Kind → Prop}
+    (hb : ∀ t k, B t k → PosTy S N Te ok F X Y G D t k) {t : Ty} {k : Kind}
+    (h : DataTy B D t k) : PosTy S N Te ok F X Y G D t k := by
   induction h with
-  | base h => exact h
+  | base h => exact hb _ _ h
   | sort h => exact .sort h
   | tupleCons _ _ ih ihr => exact .tupleCons ih ihr
 
-include hB hR hK hSo hF htot hFt hA hfo hq hpk hC hs hTe he ha hY hp hX
+theorem DataTy.noDrops {B : Ty → Kind → Prop} (hb : ∀ t k, B t k → noDrops N S t = true) {t : Ty} {k : Kind}
+    (h : DataTy B D t k) : noDrops N S t = true := by
+  induction h with
+  | base h => exact hb _ _ h
+  | sort _ => simp only [Inox.Encoded.noDrops]
+  | tupleCons _ _ ih ihr =>
+    simp only [Inox.Encoded.noDrops, noDropsAll] at ihr ⊢
+    simp only [ih, ihr, Bool.and_self]
 
-/-- The types of `FnsTy` correspond in both directions. -/
-theorem posTy_base {t : Ty} {k : Kind}
-    (h : FnsTy S N Te (fun A => ∀ i, Te i A → OwnedC O P N R T0 i) X Y t k) (ht : erase t = t) (hkf : argFo A k = true) :
-    EncAlike O Ps P N R E T0 S t k ∧ SameTy O Ps P N R E T0 S t k := by
-  have := fnTy_alike hB hR hK hSo hF htot hFt hA hfo hq hpk hC hs hTe he ha hY
+include hB hR hK hSo hF htot hFt hA hfo hq hpk hC hs hTe ha hY hpA hX
+
+/-- The types of `FnsTyAt` correspond in both directions. -/
+theorem posTy_base {b : Bool} {t : Ty} {k : Kind}
+    (h : FnsTyAt S N Te (PartsC O Ps P N R T0 S Te) X Y b t k) (ht : erase t = t)
+    (hkf : argFo A k = true) : (b = true → EncAlike O Ps P N R E T0 S t k) ∧ ArgAlike O Ps P N R E T0 S t k ∧
+      SameTy O Ps P N R E T0 S t k := by
+  have := fnTyAt_alike hB hR hK hSo hF htot hFt (hA.mono fun _ _ h => .inl h) hfo hq hpk hC hs hTe ha hY
     h (fun t k h' ht => by
-      rw [Inox.Bridge.resolve_empty hB.sound]; exact hp t k (.base h' trivial) ht)
+      rw [Inox.Bridge.resolve_empty hB.sound]; exact hpA t k h' ht)
     (fun ts u ks k h1 h2 h3 h4 => by rw [Inox.Bridge.resolve_empty hB.sound]; exact hX ts u ks k h1 h2 h3 h4) ht hkf
   rw [Inox.Bridge.resolve_empty hB.sound] at this
   exact this.2
 
-include hD
+include hD hB0
 
 /-- The values of the types of `PosTy` are the same where their encodings are. -/
 theorem posTy_same {t : Ty} {k : Kind}
-    (h : PosTy S N Te (fun A => ∀ i, Te i A → OwnedC O P N R T0 i) (argFo A · = true) X Y G D t k)
+    (h : PosTy S N Te (PartsC O Ps P N R T0 S Te) (argFo A · = true) X Y G D t k)
     (ht : erase t = t) : SameTy O Ps P N R E T0 S t k := by
   have hO := hB.sound
   have hT := hB.typing
-  have base := @posTy_base _ _ _ _ _ _ _ _ _ _ _ _ _ hB hR _ hK hSo hF htot hFt hA _ hfo hq hpk hC hs _ hTe he ha
-    _ _ _ _ hY hp hX
+  have base := @posTy_base _ _ _ _ _ _ _ _ _ _ _ _ _ hB hR _ hK hSo hF htot hFt _ _ hA _ hfo hq hpk hC hs _ hTe ha
+    _ hY hpA hX
   -- at a depth, from the depth below and the sorts below a size
-  have step : ∀ d : Int, 0 < d → (∀ {t k}, PosTy S N Te (fun A => ∀ i, Te i A → OwnedC O P N R T0 i)
+  have step : ∀ d : Int, 0 < d → (∀ {t k}, PosTy S N Te (PartsC O Ps P N R T0 S Te)
         (argFo A · = true) X Y G D t k → erase t = t → SameTyAt O Ps P N R E T0 S (d - 1) t k) →
       ∀ n, (∀ s args k, D s args k → SameBelow O Ps P N R E T0 S d (.ADTType s args) k n) →
-      ∀ {t k}, PosTy S N Te (fun A => ∀ i, Te i A → OwnedC O P N R T0 i) (argFo A · = true) X Y G D t k →
+      ∀ {t k}, PosTy S N Te (PartsC O Ps P N R T0 S Te) (argFo A · = true) X Y G D t k →
         erase t = t → SameBelow O Ps P N R E T0 S d t k n := by
     intro d hd low n hsort t k h ht
     induction h with
-    | base h hk => exact fun a a' b b' _ _ => (base h ht hk).2.at d a a' b b'
+    | base h hk _ => exact fun a a' b b' _ _ => (base h ht hk).2.2.at d a a' b b'
     | sort h => exact hsort _ _ _ h
-    | fn hg hts hk hu _ =>
+    | fn hg hts hk hu _ _ =>
       simp only [erase, Ty.FunctionType.injEq] at ht
-      exact fun a a' b b' _ _ => fn_sameTyAt hB hSo hF htot hR hFt hA ht.1
-        (base hts (by simp only [erase, ht.1]) hk).1 hd (low hu ht.2) a a' b b'
+      exact fun a a' b b' _ _ => fn_sameTyAt hB hSo hF htot hR hFt (hA ⟨_, _, _, .inr hg⟩) ht.1
+        (base hts (by simp only [erase, ht.1]) hk).2.1 hd (low hu ht.2) a a' b b'
+    | drop hg hts hk hu hku _ _ _ _ =>
+      simp only [erase, Ty.FunctionType.injEq] at ht
+      exact fun a a' b b' _ _ => fn_sameTyAt hB hSo hF htot hR hFt (hA ⟨_, _, _, .inr hg⟩) ht.1
+        (base hts (by simp only [erase, ht.1]) hk).2.1 hd
+        ((base hu (by simpa only [erase] using ht.2) hku).2.2.at (d - 1)) a a' b b'
     | tupleCons _ _ ih ihr =>
       simp only [erase, erase_all, Ty.TupleType.injEq, List.cons.injEq] at ht
       have h1 := ih ht.1
       have h2 := ihr (by simp only [erase, ht.2])
-      intro a a' b b' hs hs' ha hb ta tb qa hqa
-      cases ha with
-      | tupleCons r1 r2 =>
-      cases hb with
-      | tupleCons r3 r4 =>
-      obtain ⟨v, vs, e1, hv, hvs⟩ := (tuple_cons_iff hO hT).1 ta
-      obtain ⟨w, ws, e2, hw, hws⟩ := (tuple_cons_iff hO hT).1 tb
-      cases e1
-      cases e2
-      simp at hs hs'
-      have c1 := h1 _ _ _ _ (by omega) (by omega) r1 r3 hv hw qa hqa
-      have c2 := h2 _ _ _ _ (by simp; omega) (by simp; omega) r2 r4 hvs hws qa hqa
-      rw [same_upto_tuple hd, same_upto_tuple hd] at c2
-      rw [same_upto_tuple hd, same_upto_tuple hd]
-      simp only [all_same_upto_with]
-      rw [c1, c2]
-    | set _ _ ih =>
+      exact tuple_sameBelow hO hT hd h1 h2
+    | set _ _ _ ih =>
       simp only [erase, Ty.SetType.injEq] at ht
       exact fun a a' b b' hs hs' => set_sameBelow hO hT hd (ih ht) a a' b b' (Nat.lt_succ_of_lt hs)
         (Nat.lt_succ_of_lt hs')
-    | map _ _ _ _ ih ihv =>
+    | map _ _ _ _ _ _ ih ihv =>
       simp only [erase, Ty.MapType.injEq] at ht
       exact fun a a' b b' hs hs' => map_sameBelow hO hT hd (ih ht.1) (ihv ht.2) a a' b b'
         (Nat.lt_succ_of_lt hs) (Nat.lt_succ_of_lt hs')
   have all : ∀ (m : Nat) (d : Int), d ≤ m → ∀ {t k},
-      PosTy S N Te (fun A => ∀ i, Te i A → OwnedC O P N R T0 i) (argFo A · = true) X Y G D t k →
+      PosTy S N Te (PartsC O Ps P N R T0 S Te) (argFo A · = true) X Y G D t k →
         erase t = t → SameTyAt O Ps P N R E T0 S d t k := by
     intro m
     induction m with
@@ -304,51 +328,54 @@ theorem posTy_same {t : Ty} {k : Kind}
         | succ n ihn =>
           intro s args k hs
           obtain ⟨-, -, tps, hE⟩ := hD s args k hs
-          exact sort_same hB.toBaseCore hE hd (fun T k h => h.2) fun T k h => step d hd low n ihn h.1.pos h.2
+          exact sort_same hB.toBaseCore hE hd (fun T k h => h.2) fun T k h =>
+            step d hd low n ihn (h.1.pos hB0) h.2
       exact SameBelow.all fun n => step d hd low n (sorts n) h ht
   exact .of_at fun d => all d.toNat d (by omega) h ht
 
-include hadm hpr hI
+include hadm hpr hI hBn
 
 /-- What relates to a value of a type of `PosTy` and is admissible at the encoded type is of this type. -/
 theorem posTy_pair {t : Ty} {k : Kind}
-    (h : PosTy S N Te (fun A => ∀ i, Te i A → OwnedC O P N R T0 i) (argFo A · = true) X Y G D t k)
-    (ht : erase t = t) {v v' : Value} (hr : RelA O P N R E T0 S t k v v')
+    (h : PosTy S N Te (PartsC O Ps P N R T0 S Te) (argFo A · = true) X Y G D t k)
+    (ht : erase t = t) (hnd : noDrops N S t = true) {v v' : Value} (hr : RelA O P N R E T0 S t k v v')
     (hv : O.has_type Ps (.Env [] []) v t = true) : O.has_type P (.Env [] []) v' (encTy N t) = true := by
   have hO := hB.sound
   have hT := hB.typing
-  have base := @posTy_base _ _ _ _ _ _ _ _ _ _ _ _ _ hB hR _ hK hSo hF htot hFt hA _ hfo hq hpk hC hs _ hTe he ha
-    _ _ _ _ hY hp hX
-  have same := @posTy_same _ _ _ _ _ _ _ _ _ _ _ _ _ hB hR _ hK hSo hF htot hFt hA _ hfo hq hpk hC hs _ hTe he ha
-    _ _ _ _ hY hp hX _ hD
+  have base := @posTy_base _ _ _ _ _ _ _ _ _ _ _ _ _ hB hR _ hK hSo hF htot hFt _ _ hA _ hfo hq hpk hC hs _ hTe ha
+    _ hY hpA hX
+  have same := @posTy_same _ _ _ _ _ _ _ _ _ _ _ _ _ hB hR _ hK hSo hF htot hFt _ _ hA _ hfo hq hpk hC hs _ hTe ha
+    _ _ hY hpA hX _ _ hD hB0
   refine needs_induct hT (X := fun q => ∀ v t k, q = .has_type Ps (.Env [] []) v t →
-    PosTy S N Te (fun A => ∀ i, Te i A → OwnedC O P N R T0 i) (argFo A · = true) X Y G D t k → erase t = t →
+    PosTy S N Te (PartsC O Ps P N R T0 S Te) (argFo A · = true) X Y G D t k → erase t = t →
+    noDrops N S t = true →
     ∀ v', RelA O P N R E T0 S t k v v' → O.has_type P (.Env [] []) v' (encTy N t) = true) ?_
-    (hT.det hO (q := .has_type Ps (.Env [] []) v t) hv) v t k rfl h ht v' hr
-  clear h ht hr hv v v' t k
-  rintro q hd ih v t k rfl h ht v' hr
+    (hT.det hO (q := .has_type Ps (.Env [] []) v t) hv) v t k rfl h ht hnd v' hr
+  clear h ht hnd hr hv v v' t k
+  rintro q hd ih v t k rfl h ht hnd v' hr
   have hv : O.has_type Ps (.Env [] []) v t = true := hT.detC _ _ hd
   have hZ := NeedsClosed.all (O := O) (.has_type Ps (.Env [] []) v t)
   -- tuples of values whose typing the typing of `v` needs
-  have tuples : ∀ {T K}, PosTy S N Te (fun A => ∀ i, Te i A → OwnedC O P N R T0 i) (argFo A · = true) X Y G D T K →
-      erase T = T → ∀ ts ks vs vs', T = .TupleType ts → K = .tuple ks →
+  have tuples : ∀ {T K}, PosTy S N Te (PartsC O Ps P N R T0 S Te) (argFo A · = true) X Y G D T K →
+      erase T = T → noDrops N S T = true → ∀ ts ks vs vs', T = .TupleType ts → K = .tuple ks →
       NeedsAll O (.has_type Ps (.Env [] []) v t) (.have_types Ps (.Env [] []) vs ts) →
       Rel O P N R E T0 S (.tuple ks) (.TupleV vs) (.TupleV vs') →
       admissible O P (O.lambdas P) (encTy N (.TupleType ts)) (.TupleV vs') = true →
       O.has_type Ps (.Env [] []) (.TupleV vs) (.TupleType ts) = true →
       O.has_type P (.Env [] []) (.TupleV vs') (encTy N (.TupleType ts)) = true := by
-    intro T K h ht
+    intro T K h ht hnd
     induction h with
     | base h hk =>
       rintro ts ks vs vs' rfl rfl - r c tv
-      exact ((base h ht hk).1 [] []).pair _ _ ⟨r.toE, c⟩ tv
+      exact ((base h ht hk).1 rfl [] []).pair _ _ ⟨r.toE, c⟩ tv
     | sort _ => rintro ts ks vs vs' e; cases e
-    | fn _ _ _ _ _ => rintro ts ks vs vs' e; cases e
-    | set _ _ _ | map _ _ _ _ _ _ => rintro ts ks vs vs' e; cases e
+    | fn _ _ _ _ _ _ | drop _ _ _ _ _ _ _ _ _ => rintro ts ks vs vs' e; cases e
+    | set _ _ _ _ | map _ _ _ _ _ _ _ _ => rintro ts ks vs vs' e; cases e
     | tupleCons hk _ _ ihr =>
       rintro ts ks vs vs' e1 e2 hz r c tv
       cases e1
       cases e2
+      simp only [noDrops, noDropsAll, Bool.and_eq_true] at hnd
       simp only [erase, erase_all, Ty.TupleType.injEq, List.cons.injEq] at ht
       cases r with
       | tupleCons r1 r2 =>
@@ -357,63 +384,75 @@ theorem posTy_pair {t : Ty} {k : Kind}
       rw [encTy, encTys] at c ⊢
       have c := admissible_cons c
       rw [← encTy] at c
-      have g := ihr (by simp only [erase, ht.2]) _ _ _ _ rfl rfl (hz.tail (needs_tail hT)) r2 c.2 t2
+      have g := ihr (by simp only [erase, ht.2]) (by simp only [noDrops, hnd.2]) _ _ _ _ rfl rfl
+        (hz.tail (needs_tail hT)) r2 c.2 t2
       rw [encTy] at g
       exact (tuple_cons_iff hO hT).2 ⟨_, _, rfl,
-        ih _ (hz.tail (needs_head hT)) _ _ _ rfl hk ht.1 _ ⟨r1.toE, c.1⟩, g⟩
+        ih _ (hz.tail (needs_head hT)) _ _ _ rfl hk ht.1 hnd.1 _ ⟨r1.toE, c.1⟩, g⟩
   obtain ⟨⟨w, r, hE⟩, c⟩ := hr
   have cw : admissible O P (O.lambdas P) (encTy N t) w = true := by
     rw [Inox.QEquiv.admissible_ev P _ _ hE]; exact c
   cases h with
-  | base h hk => exact ((base h ht hk).1 [] []).pair _ _ ⟨⟨w, r, hE⟩, c⟩ hv
-  | fn hg hts hk hu =>
-    have ad := hadm _ _ _ _ (.fn hg hts hk hu) hg ht
+  | base h hk => exact ((base h ht hk).1 rfl [] []).pair _ _ ⟨⟨w, r, hE⟩, c⟩ hv
+  | @fn ts u ks k hg hts hk hu htd =>
+    have ad := hadm _ _ _ _ (.fn hg hts hk hu htd) hg ht
     have ht' := ht
     simp only [erase, Ty.FunctionType.injEq] at ht'
+    simp only [noDrops, Bool.and_eq_true, Bool.not_eq_true'] at hnd
+    have htu : tidyFree (keptAt N S) u = true := htd.resolve_right (by rw [hnd.1]; exact Bool.false_ne_true)
     have b := base hts (by simp only [erase, ht'.1]) hk
-    exact fn_pair hB.toBaseCore hR hK hs ha ht'.1 ht'.2 b.1
-      (congr_fwd hB hSo hF htot hR hFt hA ht'.1 b.1 b.2 (same hu ht'.2)) ad
-      hZ (fun x x' hx hr hv => ih _ hx _ _ _ rfl hu ht'.2 _ hr) .one ⟨⟨w, r, hE⟩, c⟩ hv
+    exact fn_pair hB.toBaseCore hR hK hs ha ht'.1 ht'.2 b.2.1
+      (congr_fwd hB hSo hF htot hR hFt (hA ⟨_, _, _, .inr hg⟩) ht'.1 b.2.1 b.2.2 (same hu ht'.2)) ad
+      hZ (TR := Tidy O P N (keptAt N S) u) (fun x x' hx hr _ _ => ih _ hx _ _ _ rfl hu ht'.2 hnd.2 _ hr) .one ⟨⟨w, r, hE⟩, c⟩
+      (fun _ _ _ _ _ _ => .free htu) hv
+  | drop _ _ _ _ _ _ _ _ hdd =>
+    simp only [noDrops, Bool.and_eq_true] at hnd
+    rw [hdd] at hnd
+    exact absurd hnd.1 (by decide)
   | tupleCons hk hr =>
     rw [← has_type_ev hT hE]
     obtain ⟨vs, vs', rfl, rfl⟩ := rel_tuple_inv r rfl
-    exact tuples (.tupleCons hk hr) ht _ _ _ _ rfl rfl (.one (needs_tuple hT)) r cw hv
+    exact tuples (.tupleCons hk hr) ht hnd _ _ _ _ rfl rfl (.one (needs_tuple hT)) r cw hv
   | set hk hn =>
     rw [← has_type_ev hT hE]
     simp only [erase, Ty.SetType.injEq] at ht
+    simp only [noDrops] at hnd
     rw [encTy] at cw
     refine set_rel_typed hB.toBaseCore r hv ?_
     rintro _ _ _ _ rfl rfl x hx x' hx' r -
-    exact ih _ (needs_set hT hx) _ _ _ rfl hk ht _ ⟨r.toE, admissible_set cw x' hx'⟩
+    exact ih _ (needs_set hT hx) _ _ _ rfl hk ht hnd _ ⟨r.toE, admissible_set cw x' hx'⟩
   | map hk hv' hn hn' =>
     rw [← has_type_ev hT hE]
     simp only [erase, Ty.MapType.injEq] at ht
+    simp only [noDrops, Bool.and_eq_true] at hnd
     rw [encTy] at cw
     refine map_rel_typed hB.toBaseCore r hv ?_
     rintro _ _ _ _ _ _ _ _ rfl rfl
     have c := admissible_map cw
-    exact ⟨fun r _ => ih _ (.one (needs_default hT)) _ _ _ rfl hv' ht.2 _ ⟨r.toE, c.1⟩,
+    exact ⟨fun r _ => ih _ (.one (needs_default hT)) _ _ _ rfl hv' ht.2 hnd.2 _ ⟨r.toE, c.1⟩,
       fun k w k' w' hm hm' r1 r2 _ _ =>
-        ⟨ih _ (needs_map hT hm).1 _ _ _ rfl hk ht.1 _ ⟨r1.toE, (c.2 k' w' hm').1⟩,
-          ih _ (needs_map hT hm).2 _ _ _ rfl hv' ht.2 _ ⟨r2.toE, (c.2 k' w' hm').2⟩⟩⟩
+        ⟨ih _ (needs_map hT hm).1 _ _ _ rfl hk ht.1 hnd.1 _ ⟨r1.toE, (c.2 k' w' hm').1⟩,
+          ih _ (needs_map hT hm).2 _ _ _ rfl hv' ht.2 hnd.2 _ ⟨r2.toE, (c.2 k' w' hm').2⟩⟩⟩
   | sort h =>
     rw [← has_type_ev hT hE]
     obtain ⟨hea, -, tps, hS⟩ := hD _ _ _ h
     exact sort_pair (R := R) (m := sizeOf w) hO hT .admissible
       hZ hS hea (hpr _ _ _ h tps hS.len) (hI _ _ _ h) id (fun T k h => h.2)
-      (fun T k h x x' _ hx r hx' c => ih _ hx _ _ _ rfl h.1.pos h.2 _ ⟨r.toE, c⟩) (Nat.lt_succ_self _)
+      (fun T k h x x' _ hx r hx' c => ih _ hx _ _ _ rfl (h.1.pos hB0) h.2
+        (h.1.noDrops hBn) _ ⟨r.toE, c⟩) (Nat.lt_succ_self _)
       .one r hv cw
 
+include hp hDa in
 /-- The values of the sorts of `DataSortsInv`, with fields of types of `PosTy` that these sorts are of, have
 encodings of the encoded sorts, and are the same where these are. -/
 theorem dataSorts_pos {s : Id} {args : List Ty} {k : Kind} (hd : D s args k) :
     EncPos O Ps P N R E T0 S (.ADTType s args) k ∧ SameTy O Ps P N R E T0 S (.ADTType s args) k := by
   have hO := hB.sound
   have hT := hB.typing
-  have base := @posTy_base _ _ _ _ _ _ _ _ _ _ _ _ _ hB hR _ hK hSo hF htot hFt hA _ hfo hq hpk hC hs _ hTe he ha
-    _ _ _ _ hY hp hX
-  have pair := @posTy_pair _ _ _ _ _ _ _ _ _ _ _ _ _ hB hR _ hK hSo hF htot hFt hA _ hfo hq hpk hC hs _ hTe he ha
-    _ _ _ _ hY hp hX hadm _ hD hpr hI
+  have base := @posTy_base _ _ _ _ _ _ _ _ _ _ _ _ _ hB hR _ hK hSo hF htot hFt _ _ hA _ hfo hq hpk hC hs _ hTe ha
+    _ hY hpA hX
+  have pair := @posTy_pair _ _ _ _ _ _ _ _ _ _ _ _ _ hB hR _ hK hSo hF htot hFt _ _ hA _ hfo hq hpk hC hs _ hTe ha
+    _ _ hY hpA hX hadm _ _ hD hB0 hBn hpr hI
   have hee : erase (.ADTType s args) = .ADTType s args := by simp only [erase, (hD s args k hd).1]
   have fwd : ∀ n s args k, D s args k →
       FwdBelow O Ps P N R E T0 S (.ADTType s args) (.ADTType s (encTys N args)) k n := by
@@ -426,31 +465,39 @@ theorem dataSorts_pos {s : Id} {args : List Ty} {k : Kind} (hd : D s args k) :
       refine sort_fwdBelow hO hT hE hea (hpr s args k hd tps hE.len) (hI s args k hd) (fun T k h => h.2)
         fun T k h => ?_
       obtain ⟨h0, ht⟩ := h
-      have h := DataTy.pos h0
+      have hnd := h0.noDrops hBn
+      have h := DataTy.pos hB0 h0
       clear h0
       induction h with
-      | base h hk => exact (base h ht hk).1.pos.below hT n
+      | base h hk htf => exact ((base h ht hk).1 rfl).pos htf |>.below hT n
       | sort h => rw [encTy]; exact ih _ _ _ h
-      | fn hg hts hk hu _ =>
+      | fn hg hts hk hu htd _ =>
         intro v _ hv
-        obtain ⟨w, f', q, r, c⟩ := (hadm _ _ _ _ (.fn hg hts hk hu) hg ht).fwd v (fn_parts hO hT hv).2.2.2.2
-        exact ⟨w, f', q, pair (.fn hg hts hk hu) ht ⟨r.toE, c⟩ (by rw [← has_type_ev hT q]; exact hv), r⟩
+        obtain ⟨w, f', q, r, c, -⟩ := (hadm _ _ _ _ (.fn hg hts hk hu htd) hg ht).fwd v (fn_parts hO hT hv).2.2.2.2
+        exact ⟨w, f', q, pair (.fn hg hts hk hu htd) ht hnd ⟨r.toE, c⟩ (by rw [← has_type_ev hT q]; exact hv), r⟩
+      | @drop _ _ _ _ _ _ _ _ _ _ _ _ _ hd =>
+        simp only [noDrops, hd, Bool.not_true, Bool.false_and] at hnd
+        cases hnd
       | tupleCons _ _ ih1 ih2 =>
         simp only [erase, erase_all, Ty.TupleType.injEq, List.cons.injEq] at ht
-        have h1 := ih1 ht.1
-        have h2 := ih2 (by simp only [erase, ht.2])
+        simp only [noDrops, noDropsAll, Bool.and_eq_true] at hnd
+        have h1 := ih1 ht.1 hnd.1
+        have h2 := ih2 (by simp only [erase, ht.2]) (by simp only [noDrops, hnd.2])
         simp only [encTy, encTys] at h2 ⊢
         exact tuple_fwdBelow hO hT h1 h2
-      | set _ hn ih1 =>
+      | set _ hn _ ih1 =>
         simp only [erase, Ty.SetType.injEq] at ht
-        exact fun v hs hv => set_fwdBelow hB.toBaseCore ht hn (ih1 ht) v (Nat.lt_succ_of_lt hs) hv
-      | map _ _ hn hn' ih1 ih2 =>
+        simp only [noDrops] at hnd
+        exact fun v hs hv => set_fwdBelow hB.toBaseCore ht hn (ih1 ht hnd) v (Nat.lt_succ_of_lt hs) hv
+      | map _ _ hn hn' _ _ ih1 ih2 =>
         simp only [erase, Ty.MapType.injEq] at ht
-        exact fun v hs hv => map_fwdBelow hB.toBaseCore ht.1 ht.2 hn hn' (ih1 ht.1) (ih2 ht.2) v
+        simp only [noDrops, Bool.and_eq_true] at hnd
+        exact fun v hs hv => map_fwdBelow hB.toBaseCore ht.1 ht.2 hn hn' (ih1 ht.1 hnd.1) (ih2 ht.2 hnd.2) v
           (Nat.lt_succ_of_lt hs) hv
-  exact ⟨.of_below hO hT hK hee (hp _ _ (.sort hd) hee) (fun v v' hr hv => pair (.sort hd) hee hr hv)
+  exact ⟨.of_below hO hT hK hee (hp _ _ (.sort hd) hee) (by simp only [tidyFree]; exact hDa _ _ _ hd)
+      (fun v v' hr hv => pair (.sort hd) hee (by simp only [noDrops]) hr hv)
       fun n => by rw [encTy]; exact fwd n s args k hd,
-    posTy_same hB hR hK hSo hF htot hFt hA hfo hq hpk hC hs hTe he ha hY hp hX hD (.sort hd) hee⟩
+    posTy_same hB hR hK hSo hF htot hFt hA hfo hq hpk hC hs hTe ha hY hpA hX hD hB0 (.sort hd) hee⟩
 
 end
 

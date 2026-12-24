@@ -668,7 +668,7 @@ theorem detB_cmp : ∀ {t : Ty}, simpleT t = true → cmpT E true t = true →
     simp only [simpleT, cmpT] at h h'; simpa only [detB] using detB_cmp h h'
   | .MapType t u, h, h' => by
     simp only [simpleT, cmpT, Bool.and_eq_true] at h h'
-    simp [detB, detB_cmp h.1 h'.1, detB_cmp h.2 h'.2]
+    simp [detB, detB_cmp h.1 h'.1.1, detB_cmp h.2 h'.1.2]
   | .ADTType s ts, h, h' => by
     simp only [simpleT, cmpT] at h h'; simpa [detB, dataSort, h] using h'
   | .FunctionType _ _, _, h | .PiType _ _, _, h | .PropType, _, h => by simp [cmpT] at h

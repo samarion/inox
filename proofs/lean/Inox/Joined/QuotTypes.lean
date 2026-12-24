@@ -627,7 +627,7 @@ theorem fnTyped_of_tcv {O : Oracle} {P : Program} [KeepsAdmitted O P] (hO : O.So
 
 /-- **A solution of an input with quotients gives one of the query**, where the checks of the link
 hold, under what the solver assumes of the quotients, if its function values are congruent. -/
-theorem quot_model_checked (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAdmitted O R.program] (hO : O.Sound) (hRsp : O.Respects) (hL : Inox.Extend.LogosTyping) (hTW : O.TypingWF R.program)
+theorem quot_model_checked (off : ¬ByResults.on) (hful : ByResults.fulls = []) [KeepsAdmitted O R.program] [InterpsOk O R] (hO : O.Sound) (hRsp : O.Respects) (hL : Inox.Extend.LogosTyping) (hTW : O.TypingWF R.program)
     (hTQ : O.TypingWF (linkProgram R r L)) (hsrc : sourceCheck r = true) {Q : Quots} {es : List Id}
     (hQL : L.quots = some Q) (hq : quotLinkCheck R r L Q es = true)
     {xq : LK → Bool} {M : List (Id × List Ty × Id)} (hchk : firstOrderCheck R r L xq M = true)
@@ -722,7 +722,7 @@ theorem quot_model_checked (off : ¬ByResults.on) (hful : ByResults.fulls = []) 
     have hdT : L.dTy R g = T := by simp only [Link.dTy, hT, Option.getD_some]
     rw [hdT] at he
     rw [he] at htcv
-    refine ⟨erase T, by rw [erase_erase, he], admitted_of_tcv (T := erase T) (by rw [erase_erase, he]) htcv, ?_⟩
+    refine ⟨erase T, by rw [erase_erase, he], admitted_of_tcv (noOpaque_of_typingWF hTW) (T := erase T) (by rw [erase_erase, he]) htcv, ?_⟩
     cases hlcT : L.lcTyped R g with
     | true =>
       -- a lambda of parameters of `tcvTy` and of a result of `typedTy`, where functions are partial

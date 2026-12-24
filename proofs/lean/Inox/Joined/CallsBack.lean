@@ -98,12 +98,14 @@ theorem codes_halt [ByResults] (hO : O.Sound) (hRsp : O.Respects) (hTW : O.Typin
 /-- The graph of the link answers the applications of function values and the calls of
 uninterpreted functions only where those of the input halt. -/
 theorem link_backExtra [ByResults] (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program)
-    (hL : LinkTruth O R r L G) (hAsQ : AssumesQD G O R r L) :
+    (hL : LinkTruth O R r L G) (hAsQ : AssumesQD G O R r L) (hll : L.looseLets = false) :
     BackExtra G O R.program (linkProgram R r L) ((L.accepted R r).sig R)
       (codesT O R.program (linkCd O R.program)) (CodeTy O R L)
       (linkCT O (linkCd O R.program) R L) where
   noSep := by
     rcases accepted_cases L R r with h | h <;> rw [h] <;> simp [Link.sig, Link.withRefs, hL.noQuots]
+  noLoose := by
+    rcases accepted_cases L R r with h | h <;> rw [h] <;> exact hll
   own := eqHalts_of hO (link_elKinds (L.accepted R r) R) (link_clKinds (L.accepted R r) R)
     (ownHalts_of_noOwn (link_noOwnEq (L.accepted R r) R
       (by rcases accepted_cases L R r with h | h <;> rw [h] <;> exact hL.noQuots))) codeTy_clo
@@ -185,8 +187,8 @@ theorem assumesQD_of [ByResults] (htot : R.total = false) (hp : R.propAsm = fals
 has a value, at the lowerings of values bound to the names `ids`, the call of `f` has a value in
 the input, under partial functions, which it lowers to: the converse of `def_call`. -/
 theorem def_call_back [ByResults] [G.Unfolds] [G.Reads] (hO : O.Sound) (hRsp : O.Respects) (hTW : O.TypingWF R.program)
-    (hL : LinkTruth O R r L G) (htot : R.total = false) (hAsQ : AssumesQD G O R r L)
-    {f g : Id} {ks : List LK} {k : LK} {o : Option (List Ty)}
+    (hL : LinkTruth O R r L G) (htot : R.total = false)
+    (hll : L.looseLets = false) (hAsQ : AssumesQD G O R r L) {f g : Id} {ks : List LK} {k : LK} {o : Option (List Ty)}
     (hf : (L.sig R).funs f o = some (g, ks, k)) {θ : List Ty}
     (hθ : ∀ θ', o = some θ' → TysAt [] θ θ') {ids : List Id} (hnd : ids.Nodup)
     (hidl : ids.length = ks.length) {vs ws : List Value} {bs : List Binding}
@@ -223,7 +225,7 @@ theorem def_call_back [ByResults] [G.Unfolds] [G.Reads] (hO : O.Sound) (hRsp : O
     exact ⟨v1, by simpa [env_vars] using h1, h3, w1, h4,
       fun _ _ => by rw [fevalA]; simpa [env_vars] using h2⟩
   have hpS : partialFns R.program = true := by simp [InputRead.program, partialFns, htot]
-  have H := hL.truth.back rfl hpS (link_backExtra hO hRsp hTW hL hAsQ)
+  have H := hL.truth.back rfl hpS (link_backExtra hO hRsp hTW hL hAsQ hll)
   have hl := Inox.Lowered.feval_list_vars (G := G) (O := O) (P := linkProgram R r L) (n := m)
     (env := .Env [] bs') (forall2_imp_mem (bind_lookups hnd hbs') fun x _ _ h => by
       simpa [env_vars] using h)

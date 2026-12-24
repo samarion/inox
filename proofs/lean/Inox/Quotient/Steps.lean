@@ -791,9 +791,11 @@ theorem val_bagUnion {a b : Expr} {S : Shape} (ha : Vl a (.sh (.bag S)))
 
 theorem val_mapLit {es : List ExprPair} {d : Expr} {t u : Ty} {K : Shape} {V : ST}
     (hk : ∀ k v, ExprPair.ExprPair k v ∈ es → Vl k (.sh K))
-    (hv : ∀ k v, ExprPair.ExprPair k v ∈ es → Vl v V) (hd : Vl d V) :
+    (hv : ∀ k v, ExprPair.ExprPair k v ∈ es → Vl v V) (hd : Vl d V) (ht : infKey t = true) :
     Vl (.FiniteMap es d t u) (.map K V) := by
   have hC := cmp_shape (F := D.F) hO hL K
+  have hr : ∀ tenv, infKey (O.resolve tenv t) = true := fun tenv => by
+    rw [Intended.soundRest_resolve_eq hO.toSoundRest]; exact infKey_resolveT ht
   have key : ∀ {d d' : Value}, Rl V d d' → ∀ {es : List ExprPair},
       (∀ k v, ExprPair.ExprPair k v ∈ es → Vl k (.sh K)) →
       (∀ k v, ExprPair.ExprPair k v ∈ es → Vl v V) → ∀ {acc acc' zs : List MapEntry},
@@ -839,7 +841,7 @@ theorem val_mapLit {es : List ExprPair} {d : Expr} {t u : Ty} {K : Shape} {V : S
   next x hx =>
   obtain ⟨x', e1, r1⟩ := hd x hx
   obtain ⟨zs', e, r⟩ := key r1 hk hv (.nil r1) hz
-  exact ⟨_, e.step2 e1 fun m e e' => by rw [fevalA, e]; dsimp only; rw [e'], r_map.2 r⟩
+  exact ⟨_, e.step2 e1 fun m e e' => by rw [fevalA, e]; dsimp only; rw [e'], (r_map (hr _) (hr _)).2 r⟩
 
 theorem val_mapGet {a b : Expr} {K : Shape} {V : ST} (ha : Vl a (.map K V)) (hb : Vl b (.sh K)) :
     Vl (.MapApply a b) V := by
@@ -850,7 +852,7 @@ theorem val_mapGet {a b : Expr} {K : Shape} {V : ST} (ha : Vl a (.map K V)) (hb 
   split at hv <;> try cases hv
   next k hk =>
   obtain ⟨m', h1, r0'⟩ := ha m hm
-  obtain ⟨t, u, xs, d, t', u', ys, d', rfl, rfl, r⟩ := r_map_inv r0'
+  obtain ⟨t, u, xs, d, t', u', ys, d', rfl, rfl, r, i1, i2⟩ := r_map_inv r0'
   obtain ⟨k', h2, r2⟩ := hb k hk
   have r2 := r_sh.1 r2
   have hC := cmp_shape (F := D.F) hO hL K
@@ -872,7 +874,7 @@ theorem val_mapPut {a b c : Expr} {K : Shape} {V : ST} (ha : Vl a (.map K V))
   split at hv <;> try cases hv
   next y hy =>
   obtain ⟨m', h1, r0'⟩ := ha m hm
-  obtain ⟨t, u, xs, d, t', u', ys, d', rfl, rfl, r⟩ := r_map_inv r0'
+  obtain ⟨t, u, xs, d, t', u', ys, d', rfl, rfl, r, i1, i2⟩ := r_map_inv r0'
   dsimp only at hv
   split at hv <;> cases hv
   next zs hz =>
@@ -885,7 +887,7 @@ theorem val_mapPut {a b c : Expr} {K : Shape} {V : ST} (ha : Vl a (.map K V))
   cases h3.det (fun m hm => le_map_put (ve_le hO hm)) hz
   obtain ⟨N, hN⟩ := h1.and h2
   obtain ⟨N', hN'⟩ := h5.and h4
-  refine ⟨_, ⟨max N N', fun m hm => ?_⟩, (r_map (t' := t') (u' := u')).2 (r.put hO hL r2 r3)⟩
+  refine ⟨_, ⟨max N N', fun m hm => ?_⟩, (r_map (t' := t') (u' := u') i1 i2).2 (r.put hO hL r2 r3)⟩
   obtain ⟨f1, f2⟩ := hN m (Int.le_trans (Int.le_max_left _ _) hm)
   obtain ⟨f3, f4⟩ := hN' m (Int.le_trans (Int.le_max_right _ _) hm)
   dsimp only
@@ -903,9 +905,9 @@ theorem val_mapMerge {a b c : Expr} {K : Shape} {V : ST} (ha : Vl a (.sh (.set K
   next q hq =>
   obtain ⟨t0, ks, t0', ks', rfl, h0, r0⟩ := val_setA hO hL ha hs
   obtain ⟨m', h1, r0'⟩ := hb m hm
-  obtain ⟨t, u, xs, d, t', u', ys, d', rfl, rfl, r⟩ := r_map_inv r0'
+  obtain ⟨t, u, xs, d, t', u', ys, d', rfl, rfl, r, i1, i2⟩ := r_map_inv r0'
   obtain ⟨q', h2, r2'⟩ := hc q hq
-  obtain ⟨t2, u2, xs2, d2, t2', u2', ys2, d2', rfl, rfl, r2⟩ := r_map_inv r2'
+  obtain ⟨t2, u2, xs2, d2, t2', u2', ys2, d2', rfl, rfl, r2, j1, j2⟩ := r_map_inv r2'
   dsimp only [set_elems] at hv
   split at hv <;> try cases hv
   next zs hz =>
@@ -929,7 +931,7 @@ theorem val_mapMerge {a b c : Expr} {K : Shape} {V : ST} (ha : Vl a (.sh (.set K
         | .Ok rest => map_take O P m rest ks' ys d'
         | .Stuck => .Stuck
         | .OutOfFuel => .OutOfFuel) _))
-  refine ⟨_, ⟨max N N', fun m hm => ?_⟩, (r_map (t' := t2') (u' := u2')).2 (r.merge hO hL r0 r2)⟩
+  refine ⟨_, ⟨max N N', fun m hm => ?_⟩, (r_map (t' := t2') (u' := u2') j1 j2).2 (r.merge hO hL r0 r2)⟩
   obtain ⟨f1, f2⟩ := hN m (Int.le_trans (Int.le_max_left _ _) hm)
   obtain ⟨f3, f4⟩ := hN' m (Int.le_trans (Int.le_max_right _ _) hm)
   dsimp only at f4 ⊢

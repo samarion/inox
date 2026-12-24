@@ -48,6 +48,11 @@ def kindTys (σ : Id → Id) (D : Id → List Ty) : List LK → List Ty
   | k :: ks => kindTy σ D k :: kindTys σ D ks
 end
 
+/-- The type of a kind of keys of `keyKindInf` is counted as infinite. -/
+theorem infKey_kindTy {σ : Id → Id} {D : Id → List Ty} {k : LK} (h : keyKindInf k = true) :
+    infKey (kindTy σ D k) = true := by
+  cases k <;> simp_all [keyKindInf, kindTy, infKey, erase]
+
 theorem kindTys_map {σ : Id → Id} {D : Id → List Ty} : ∀ ks : List LK,
     kindTys σ D ks = ks.map (kindTy σ D)
   | [] => rfl
@@ -151,8 +156,8 @@ theorem hasE_of_has (hQ : QuotKinds Ps T E D σ) (hK : KindTys Ps T E D σ)
   | mmap _ _ _ hA hB hn _ ihk ihw ihd =>
     simp only [repKind, Bool.and_eq_true] at hk
     simp only [setTags, Bool.and_eq_true] at ht
-    exact .map (fun x v m => ihk x v m hk.1 ht.1.2) (fun x v m => ihw x v m hk.2 ht.2)
-      (ihd hk.2 ht.2) (hA _ (optTyEq_eq ht.1.1.1.1.1)) (hB _ (optTyEq_eq ht.1.1.1.1.2)) hn
+    exact .map (fun x v m => ihk x v m hk.1.1 ht.1.2) (fun x v m => ihw x v m hk.1.2 ht.2)
+      (ihd hk.1.2 ht.2) (hA _ (optTyEq_eq ht.1.1.1.1.1)) (hB _ (optTyEq_eq ht.1.1.1.1.2)) hn
   | @data s c tps ks vs hc h hv ih =>
     replace hk : E s = true := hk
     obtain ⟨hks, hD⟩ := hQ.eqOk _ _ _ _ hc hk
@@ -257,8 +262,8 @@ theorem has_of_hasE (hQ : QuotKinds Ps T E D σ) (hK : KindTys Ps T E D σ)
     cases k <;> simp only [repKind] at hk <;> simp only [kindTy] at hA <;> cases hA
     simp only [Bool.and_eq_true] at hk
     simp only [setTags, Bool.and_eq_true] at hT
-    exact .mmap (fun x v m => ih1 x v m rfl hk.1 hT.1.2) (fun x v m => ih2 x v m rfl hk.2 hT.2)
-      (ih3 rfl hk.2 hT.2) (fun T h => by rw [optTyEq_eq hT.1.1.1.1.1] at h; cases h; exact hb)
+    exact .mmap (fun x v m => ih1 x v m rfl hk.1.1 hT.1.2) (fun x v m => ih2 x v m rfl hk.1.2 hT.2)
+      (ih3 rfl hk.1.2 hT.2) (fun T h => by rw [optTyEq_eq hT.1.1.1.1.1] at h; cases h; exact hb)
       (fun T h => by rw [optTyEq_eq hT.1.1.1.1.2] at h; cases h; exact hc) hn (hcl _)
   | @generic x i =>
     intro k hA hk _
@@ -366,7 +371,7 @@ theorem shapeT_kindTy {σ : Id → Id} {D : Id → List Ty} : ∀ {k : LK}, repK
     simp only [kindTy, kShape, shapeT]; exact congrArg Inox.Quotient.Shape.set (shapeT_kindTy (k := e) h)
   | .mmap _ _ k w, h => by
     simp only [repKind, Bool.and_eq_true] at h
-    simp only [kindTy, kShape, shapeT, shapeT_kindTy h.1, shapeT_kindTy h.2]
+    simp only [kindTy, kShape, shapeT, shapeT_kindTy h.1.1, shapeT_kindTy h.1.2]
   | .wrap _, _ => rfl
   | .prim, h | .any, h | .code _, h
   | .unit, h | .fn _ _, h | .fp _ _, h | .rm, h | .tupd _ _, h => by simp [repKind] at h
@@ -403,10 +408,11 @@ theorem hasS_of_has {C : Bool → Id → Bool} {Et : Id → Bool} {Rep' : Id →
       · exact ih hk.1
       · exact hs p hp
   | mset _ _ _ _ ih => exact fun hk => .set fun x hx => ih x hx hk
-  | mmap _ _ _ _ _ _ _ ihk ihw ihd =>
+  | mmap _ _ _ hA _ _ _ ihk ihw ihd =>
     intro hk
     simp only [repKind, Bool.and_eq_true] at hk
-    exact .map (fun x v m => ihk x v m hk.1) (fun x v m => ihw x v m hk.2) (ihd hk.2)
+    exact .map (fun x v m => ihk x v m hk.1.1) (fun x v m => ihw x v m hk.1.2) (ihd hk.1.2)
+      (infKey_storedAt hA hk.2.1)
   | @data s c tps ks vs hc h hv ih =>
     intro hk
     replace hk : E s = true := hk
