@@ -231,6 +231,47 @@ theorem has_type_interps {A' : Ask} [AdmitsCaptured A O (.Program fs cs ss is eq
     exact absurd (Oracle.DetC.classFun QEquiv.sq_equivalence hTW.rhs_sq hd
       (QEquiv.sq_equivalence.refl _) hf) (by simp)
 
+/-- A closure that `P` types at a type of functions has the same results in `P'` at the arguments of the
+erased types of its parameters, its results are of type-checked closures, and `P'` admits it. -/
+theorem appAgree_of_has_type_fn [AdmitsCaptured A O (.Program fs cs ss is eq ft)] {ts : List Ty} {U : Ty}
+    {v : Value} (h : O.has_type (.Program fs cs ss is eq ft) (.Env [] []) v (.FunctionType ts U) = true) :
+    AppAgree O A (.Program fs cs ss is eq ft) (.Program fs cs ss is' eq ft) (erase_all (Intended.resolveA [] ts)) v v ∧
+      AppTyped O A (.Program fs cs ss is eq ft) (erase_all (Intended.resolveA [] ts)) (erase (Intended.resolveT [] U)) v ∧
+      admitted O (.Program fs cs ss is' eq ft) (O.resolve [] (.FunctionType ts U)) v = true := by
+  have hO := hH.sound
+  have hw := hTW.has_type h
+  rw [(hTW.so hO).has_type _ _ _ _ hw] at h
+  cases v with
+  | ClosureV ps b cenv =>
+    simp only [Bool.and_eq_true] at h
+    obtain ⟨-, -, hadm⟩ := h
+    have htc := AdmitsCaptured.tcv (A := A) hO.toSoundRest hadm
+    simp only [env_types] at htc hadm
+    rw [Intended.soundRest_resolve_eq hO.toSoundRest, erase_resolve_fn] at htc
+    exact ⟨fun qa qa' xs r hxs => hH.apply qa qa' _ _ _ xs r htc hxs,
+      fun qa xs n r hxs hr => hH.apply_typed qa _ _ _ xs n r htc hxs hr, by rw [← hH.admitted]; exact hadm⟩
+  | _ => simp at h
+
+/-- `appAgree_of_has_type_fn` at a dependent type of functions. -/
+theorem appAgree_of_has_type_pi [AdmitsCaptured A O (.Program fs cs ss is eq ft)] {qs : List Param} {U : Ty}
+    {v : Value} (h : O.has_type (.Program fs cs ss is eq ft) (.Env [] []) v (.PiType qs U) = true) :
+    AppAgree O A (.Program fs cs ss is eq ft) (.Program fs cs ss is' eq ft) (erase_params (Intended.resolveP [] qs)) v v ∧
+      AppTyped O A (.Program fs cs ss is eq ft) (erase_params (Intended.resolveP [] qs)) (erase (Intended.resolveT [] U)) v ∧
+      admitted O (.Program fs cs ss is' eq ft) (O.resolve [] (.PiType qs U)) v = true := by
+  have hO := hH.sound
+  have hw := hTW.has_type h
+  rw [(hTW.so hO).has_type _ _ _ _ hw] at h
+  cases v with
+  | ClosureV ps b cenv =>
+    simp only [Bool.and_eq_true] at h
+    obtain ⟨-, -, hadm⟩ := h
+    have htc := AdmitsCaptured.tcv (A := A) hO.toSoundRest hadm
+    simp only [env_types] at htc hadm
+    rw [Intended.soundRest_resolve_eq hO.toSoundRest, erase_resolve_pi] at htc
+    exact ⟨fun qa qa' xs r hxs => hH.apply qa qa' _ _ _ xs r htc hxs,
+      fun qa xs n r hxs hr => hH.apply_typed qa _ _ _ xs n r htc hxs hr, by rw [← hH.admitted]; exact hadm⟩
+  | _ => simp at h
+
 end
 
 end Inox.Joined
