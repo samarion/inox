@@ -107,7 +107,7 @@ end Values
 section Ops
 variable {f : Expr → Expr} {Good : Expr → Prop} {O : Oracle} {P : Program} {fuel : Int}
 
-theorem set_insert_norm (hN : NormResp f O) {xs ys : List Value} {v : Value}
+theorem set_insert_norm (hN : NormResp f O P) {xs ys : List Value} {v : Value}
     (h : set_insert O P fuel xs v = .Ok ys) :
     set_insert O (normP f P) fuel (normVs f xs) (normV f v) = .Ok (normVs f ys) := by
   unfold set_insert at h ⊢
@@ -118,7 +118,7 @@ theorem set_insert_norm (hN : NormResp f O) {xs ys : List Value} {v : Value}
   · simp only [hc, Bool.false_eq_true, ↓reduceDIte] at h ⊢
     rcases hs : O.set_contains P fuel (without_functions xs) v with b | _ | _ <;>
       simp only [hs, reduceCtorEq] at h
-    rw [without_functions_norm, hN.set_contains _ _ _ _ _ hs]
+    rw [without_functions_norm, hN.set_contains _ _ _ _ hs]
     simp only
     by_cases hb : b = true
     · simp only [hb, ↓reduceDIte, Result.Ok.injEq] at h ⊢
@@ -138,7 +138,7 @@ theorem set_insert_mem {xs ys : List Value} {v : Value} (h : set_insert O P fuel
     · cases h
     · cases h
 
-theorem set_insert_all_norm (hN : NormResp f O) : ∀ {vs xs ys : List Value},
+theorem set_insert_all_norm (hN : NormResp f O P) : ∀ {vs xs ys : List Value},
     set_insert_all O P fuel xs vs = .Ok ys →
     set_insert_all O (normP f P) fuel (normVs f xs) (normVs f vs) = .Ok (normVs f ys)
   | [], xs, ys, h => by simp only [set_insert_all, Result.Ok.injEq] at h ⊢; subst h; rfl
@@ -163,7 +163,7 @@ theorem set_insert_all_mem : ∀ {vs xs ys : List Value}, set_insert_all O P fue
       · exact .inl List.mem_cons_self
       · exact .inr h2
 
-theorem set_filter_norm (hN : NormResp f O) (keep : Bool) {ys : List Value} :
+theorem set_filter_norm (hN : NormResp f O P) (keep : Bool) {ys : List Value} :
     ∀ {xs zs : List Value}, set_filter O P fuel xs ys keep = .Ok zs →
     set_filter O (normP f P) fuel (normVs f xs) (normVs f ys) keep = .Ok (normVs f zs)
   | [], zs, h => by simp only [set_filter, Result.Ok.injEq] at h ⊢; subst h; rfl
@@ -173,7 +173,7 @@ theorem set_filter_norm (hN : NormResp f O) (keep : Bool) {ys : List Value} :
     rcases hs : O.set_contains P fuel ys x with b | _ | _ <;> simp only [hs, reduceCtorEq] at h
     rcases hr : set_filter O P fuel xs ys keep with ws | _ | _ <;>
       simp only [hr, reduceCtorEq] at h
-    rw [hN.set_contains _ _ _ _ _ hs, set_filter_norm hN keep hr]
+    rw [hN.set_contains _ _ _ _ hs, set_filter_norm hN keep hr]
     simp only
     by_cases hb : b = keep
     · simp only [hb, ↓reduceDIte, Result.Ok.injEq] at h ⊢
@@ -199,7 +199,7 @@ theorem set_filter_mem (keep : Bool) {ys : List Value} : ∀ {xs zs : List Value
     · cases h
       exact List.mem_cons_of_mem _ (set_filter_mem keep hr z hz)
 
-theorem bag_remove_norm (hN : NormResp f O) {v : Value} : ∀ {xs ys : List BagEntry},
+theorem bag_remove_norm (hN : NormResp f O P) {v : Value} : ∀ {xs ys : List BagEntry},
     bag_remove O P fuel xs v = .Ok ys →
     bag_remove O (normP f P) fuel (normBag f xs) (normV f v) = .Ok (normBag f ys)
   | [], ys, h => by simp only [bag_remove, Result.Ok.injEq] at h ⊢; subst h; rfl
@@ -207,7 +207,7 @@ theorem bag_remove_norm (hN : NormResp f O) {v : Value} : ∀ {xs ys : List BagE
     simp only [bag_remove] at h
     simp only [normBag, bag_remove]
     rcases hs : O.value_eq P fuel x v with b | _ | _ <;> simp only [hs, reduceCtorEq] at h
-    rw [hN.value_eq _ _ _ _ _ hs]
+    rw [hN.value_eq _ _ _ _ hs]
     simp only
     by_cases hb : b = true
     · simp only [hb, ↓reduceDIte, Result.Ok.injEq] at h ⊢
@@ -235,7 +235,7 @@ theorem bag_remove_mem {v : Value} : ∀ {xs ys : List BagEntry},
       · exact List.mem_cons_self
       · exact List.mem_cons_of_mem _ (bag_remove_mem hr e he)
 
-theorem bag_set_norm (hN : NormResp f O) {xs ys : List BagEntry} {v : Value} {n : Int}
+theorem bag_set_norm (hN : NormResp f O P) {xs ys : List BagEntry} {v : Value} {n : Int}
     (h : bag_set O P fuel xs v n = .Ok ys) :
     bag_set O (normP f P) fuel (normBag f xs) (normV f v) n = .Ok (normBag f ys) := by
   unfold bag_set at h ⊢
@@ -263,7 +263,7 @@ theorem bag_set_mem {xs ys : List BagEntry} {v : Value} {n : Int}
     subst h
     exact .inr (bag_remove_mem hr e he)
 
-theorem bag_add_all_norm (hN : NormResp f O) : ∀ {xs acc ys : List BagEntry},
+theorem bag_add_all_norm (hN : NormResp f O P) : ∀ {xs acc ys : List BagEntry},
     bag_add_all O P fuel acc xs = .Ok ys →
     bag_add_all O (normP f P) fuel (normBag f acc) (normBag f xs) = .Ok (normBag f ys)
   | [], acc, ys, h => by simp only [bag_add_all, Result.Ok.injEq] at h ⊢; subst h; rfl
@@ -272,7 +272,7 @@ theorem bag_add_all_norm (hN : NormResp f O) : ∀ {xs acc ys : List BagEntry},
     simp only [normBag, bag_add_all]
     rcases hg : O.bag_get P fuel acc x with m | _ | _ <;> simp only [hg, reduceCtorEq] at h
     rcases hs : bag_set O P fuel acc x (m + n) with ws | _ | _ <;> simp only [hs, reduceCtorEq] at h
-    rw [hN.bag_get _ _ _ _ _ hg]
+    rw [hN.bag_get _ _ _ _ hg]
     simp only
     rw [bag_set_norm hN hs]
     exact bag_add_all_norm hN h
@@ -292,7 +292,7 @@ theorem bag_add_all_mem : ∀ {xs acc ys : List BagEntry}, bag_add_all O P fuel 
       · exact .inl ⟨_, List.mem_cons_self, h2⟩
       · exact .inr h2
 
-theorem bag_merge_norm (hN : NormResp f O) (op : BagOp) {ys : List BagEntry} :
+theorem bag_merge_norm (hN : NormResp f O P) (op : BagOp) {ys : List BagEntry} :
     ∀ {xs acc zs : List BagEntry}, bag_merge O P fuel op acc xs ys = .Ok zs →
     bag_merge O (normP f P) fuel op (normBag f acc) (normBag f xs) (normBag f ys) =
       .Ok (normBag f zs)
@@ -303,7 +303,7 @@ theorem bag_merge_norm (hN : NormResp f O) (op : BagOp) {ys : List BagEntry} :
     rcases hg : O.bag_get P fuel ys x with m | _ | _ <;> simp only [hg, reduceCtorEq] at h
     rcases hs : bag_set O P fuel acc x (bag_combine op n m) with ws | _ | _ <;>
       simp only [hs, reduceCtorEq] at h
-    rw [hN.bag_get _ _ _ _ _ hg]
+    rw [hN.bag_get _ _ _ _ hg]
     simp only
     rw [bag_set_norm hN hs]
     exact bag_merge_norm hN op h
@@ -325,7 +325,7 @@ theorem bag_merge_mem (op : BagOp) {ys : List BagEntry} : ∀ {xs acc zs : List 
       · exact .inl ⟨_, List.mem_cons_self, h2⟩
       · exact .inr h2
 
-theorem map_remove_norm (hN : NormResp f O) {k : Value} : ∀ {xs ys : List MapEntry},
+theorem map_remove_norm (hN : NormResp f O P) {k : Value} : ∀ {xs ys : List MapEntry},
     map_remove O P fuel xs k = .Ok ys →
     map_remove O (normP f P) fuel (normMap f xs) (normV f k) = .Ok (normMap f ys)
   | [], ys, h => by simp only [map_remove, Result.Ok.injEq] at h ⊢; subst h; rfl
@@ -333,7 +333,7 @@ theorem map_remove_norm (hN : NormResp f O) {k : Value} : ∀ {xs ys : List MapE
     simp only [map_remove] at h
     simp only [normMap, map_remove]
     rcases hs : O.value_eq P fuel x k with b | _ | _ <;> simp only [hs, reduceCtorEq] at h
-    rw [hN.value_eq _ _ _ _ _ hs]
+    rw [hN.value_eq _ _ _ _ hs]
     simp only
     by_cases hb : b = true
     · simp only [hb, ↓reduceDIte, Result.Ok.injEq] at h ⊢
@@ -361,7 +361,7 @@ theorem map_remove_mem {k : Value} : ∀ {xs ys : List MapEntry},
       · exact List.mem_cons_self
       · exact List.mem_cons_of_mem _ (map_remove_mem hr e he)
 
-theorem map_put_norm (hN : NormResp f O) {xs ys : List MapEntry} {k v : Value}
+theorem map_put_norm (hN : NormResp f O P) {xs ys : List MapEntry} {k v : Value}
     (h : map_put O P fuel xs k v = .Ok ys) :
     map_put O (normP f P) fuel (normMap f xs) (normV f k) (normV f v) = .Ok (normMap f ys) := by
   unfold map_put at h ⊢
@@ -381,7 +381,7 @@ theorem map_put_mem {xs ys : List MapEntry} {k v : Value} (h : map_put O P fuel 
   · exact .inl rfl
   · exact .inr (map_remove_mem hr e he)
 
-theorem map_without_norm (hN : NormResp f O) {ks : List Value} : ∀ {xs ys : List MapEntry},
+theorem map_without_norm (hN : NormResp f O P) {ks : List Value} : ∀ {xs ys : List MapEntry},
     map_without O P fuel xs ks = .Ok ys →
     map_without O (normP f P) fuel (normMap f xs) (normVs f ks) = .Ok (normMap f ys)
   | [], ys, h => by simp only [map_without, Result.Ok.injEq] at h ⊢; subst h; rfl
@@ -390,7 +390,7 @@ theorem map_without_norm (hN : NormResp f O) {ks : List Value} : ∀ {xs ys : Li
     simp only [normMap, map_without]
     rcases hs : O.set_contains P fuel ks k with b | _ | _ <;> simp only [hs, reduceCtorEq] at h
     rcases hr : map_without O P fuel xs ks with ws | _ | _ <;> simp only [hr, reduceCtorEq] at h
-    rw [hN.set_contains _ _ _ _ _ hs, map_without_norm hN hr]
+    rw [hN.set_contains _ _ _ _ hs, map_without_norm hN hr]
     simp only
     by_cases hb : b = true
     · simp only [hb, ↓reduceDIte, Result.Ok.injEq] at h ⊢
@@ -441,7 +441,7 @@ theorem map_get_wf (hM : MapGetIn O) {es : List MapEntry} {k d r : Value}
   · exact hd
   · exact ((wfmap_iff.mp hes) _ hk).2
 
-theorem map_take_norm (hN : NormResp f O) {xs : List MapEntry} {d : Value} :
+theorem map_take_norm (hN : NormResp f O P) {xs : List MapEntry} {d : Value} :
     ∀ {ks : List Value} {acc ys : List MapEntry}, map_take O P fuel acc ks xs d = .Ok ys →
     map_take O (normP f P) fuel (normMap f acc) (normVs f ks) (normMap f xs) (normV f d) =
       .Ok (normMap f ys)
@@ -451,7 +451,7 @@ theorem map_take_norm (hN : NormResp f O) {xs : List MapEntry} {d : Value} :
     simp only [normVs, map_take]
     rcases hg : O.map_get P fuel xs k d with v | _ | _ <;> simp only [hg, reduceCtorEq] at h
     rcases hp : map_put O P fuel acc k v with ws | _ | _ <;> simp only [hp, reduceCtorEq] at h
-    rw [hN.map_get _ _ _ _ _ _ hg]
+    rw [hN.map_get _ _ _ _ _ hg]
     simp only
     rw [map_put_norm hN hp]
     exact map_take_norm hN h
@@ -551,7 +551,7 @@ theorem sim_int {a a' : Expr} (ha : SimAt f Good As As' O P fuel a a') {env : En
   subst h
   rw [feval_intA, e1]; rfl
 
-theorem scong_Equals (hN : NormResp f O) {a a' b b' : Expr} (ha : SimAt f Good As As' O P fuel a a')
+theorem scong_Equals (hN : NormResp f O P) {a a' b b' : Expr} (ha : SimAt f Good As As' O P fuel a a')
     (hb : SimAt f Good As As' O P fuel b b') :
     SimAt f Good As As' O P fuel (.Equals a b) (.Equals a' b') := by
   intro env v he h
@@ -568,7 +568,7 @@ theorem scong_Equals (hN : NormResp f O) {a a' b b' : Expr} (ha : SimAt f Good A
   simp only
   rw [e2]
   simp only
-  rw [hN.value_eq _ _ _ _ _ hq]
+  rw [hN.value_eq _ _ _ _ hq]
   rfl
 
 theorem scong_Tuple {es es' : List Expr} (hs : SimsAt f Good As As' O P fuel es es') :
@@ -594,7 +594,7 @@ theorem scong_TupleSelect (i : Int) {a a' : Expr} (ha : SimAt f Good As As' O P 
   rw [fevalA, e]
   exact e2
 
-theorem scong_FiniteSet (hN : NormResp f O) (t : Ty) {es es' : List Expr}
+theorem scong_FiniteSet (hN : NormResp f O P) (t : Ty) {es es' : List Expr}
     (hs : SimsAt f Good As As' O P fuel es es') :
     SimAt f Good As As' O P fuel (.FiniteSet es t) (.FiniteSet es' t) := by
   intro env v he h
@@ -614,7 +614,7 @@ theorem scong_FiniteSet (hN : NormResp f O) (t : Ty) {es es' : List Expr}
     rw [show ([] : List Value) = normVs f [] from rfl, set_insert_all_norm hN hz, env_types_norm]
     rfl
 
-theorem scong_SetAdd (hN : NormResp f O) {a a' b b' : Expr} (ha : SimAt f Good As As' O P fuel a a')
+theorem scong_SetAdd (hN : NormResp f O P) {a a' b b' : Expr} (ha : SimAt f Good As As' O P fuel a a')
     (hb : SimAt f Good As As' O P fuel b b') :
     SimAt f Good As As' O P fuel (.SetAdd a b) (.SetAdd a' b') := by
   intro env v he h
@@ -637,7 +637,7 @@ theorem scong_SetAdd (hN : NormResp f O) {a a' b b' : Expr} (ha : SimAt f Good A
     rw [set_insert_norm hN hz]
     rfl
 
-theorem scong_ElementOfSet (hN : NormResp f O) {a a' b b' : Expr}
+theorem scong_ElementOfSet (hN : NormResp f O P) {a a' b b' : Expr}
     (ha : SimAt f Good As As' O P fuel a a') (hb : SimAt f Good As As' O P fuel b b') :
     SimAt f Good As As' O P fuel (.ElementOfSet a b) (.ElementOfSet a' b') := by
   intro env v he h
@@ -654,10 +654,10 @@ theorem scong_ElementOfSet (hN : NormResp f O) {a a' b b' : Expr}
   simp only
   rw [e2]
   simp only [set_elems]
-  rw [hN.set_contains _ _ _ _ _ hq]
+  rw [hN.set_contains _ _ _ _ hq]
   rfl
 
-theorem scong_SubsetOf (hN : NormResp f O) {a a' b b' : Expr} (ha : SimAt f Good As As' O P fuel a a')
+theorem scong_SubsetOf (hN : NormResp f O P) {a a' b b' : Expr} (ha : SimAt f Good As As' O P fuel a a')
     (hb : SimAt f Good As As' O P fuel b b') :
     SimAt f Good As As' O P fuel (.SubsetOf a b) (.SubsetOf a' b') := by
   intro env v he h
@@ -674,7 +674,7 @@ theorem scong_SubsetOf (hN : NormResp f O) {a a' b b' : Expr} (ha : SimAt f Good
   simp only
   rw [e2]
   simp only [set_elems]
-  rw [hN.subset _ _ _ _ _ hq]
+  rw [hN.subset _ _ _ _ hq]
   rfl
 
 /-- The operations that combine two sets into one of the elements that a list operation gives. -/
@@ -715,21 +715,21 @@ theorem scong_setop {C : Expr → Expr → Expr}
     rw [hop _ _ _ hz]
     rfl
 
-theorem scong_SetIntersection (hN : NormResp f O) {a a' b b' : Expr}
+theorem scong_SetIntersection (hN : NormResp f O P) {a a' b b' : Expr}
     (ha : SimAt f Good As As' O P fuel a a') (hb : SimAt f Good As As' O P fuel b b') :
     SimAt f Good As As' O P fuel (.SetIntersection a b) (.SetIntersection a' b') :=
   scong_setop (op := fun O Q xs ys => set_filter O Q fuel xs ys true) (fun _ _ _ _ _ => by rw [fevalA]; rfl)
     (fun _ _ _ h => set_filter_norm hN true h) (fun _ _ _ h z hz => .inl (set_filter_mem true h z hz))
     ha hb
 
-theorem scong_SetDifference (hN : NormResp f O) {a a' b b' : Expr}
+theorem scong_SetDifference (hN : NormResp f O P) {a a' b b' : Expr}
     (ha : SimAt f Good As As' O P fuel a a') (hb : SimAt f Good As As' O P fuel b b') :
     SimAt f Good As As' O P fuel (.SetDifference a b) (.SetDifference a' b') :=
   scong_setop (op := fun O Q xs ys => set_filter O Q fuel xs ys false) (fun _ _ _ _ _ => by rw [fevalA]; rfl)
     (fun _ _ _ h => set_filter_norm hN false h)
     (fun _ _ _ h z hz => .inl (set_filter_mem false h z hz)) ha hb
 
-theorem scong_SetUnion (hN : NormResp f O) {a a' b b' : Expr}
+theorem scong_SetUnion (hN : NormResp f O P) {a a' b b' : Expr}
     (ha : SimAt f Good As As' O P fuel a a') (hb : SimAt f Good As As' O P fuel b b') :
     SimAt f Good As As' O P fuel (.SetUnion a b) (.SetUnion a' b') :=
   scong_setop (op := fun O Q xs ys => set_insert_all O Q fuel xs ys)
@@ -795,7 +795,7 @@ theorem scong_ADTSelector (sel : Id) {a a' : Expr} (ha : SimAt f Good As As' O P
       obtain ⟨e2, hm⟩ := select_field_norm (f := f) h
       exact ⟨(wfvs_iff.mp w) _ hm, e2⟩
 
-theorem bag_entries_sim (hN : NormResp f O) {env : Env} (he : WFEnv Good env) :
+theorem bag_entries_sim (hN : NormResp f O P) {env : Env} (he : WFEnv Good env) :
     ∀ {es es' : List ExprPair}, SimPairs f Good As As' O P fuel es es' →
     ∀ {acc ys : List BagEntry}, WFBag Good acc →
       feval_bag_entriesA As noGraph O P fuel env acc es = .Ok ys →
@@ -831,7 +831,7 @@ theorem bag_entries_sim (hN : NormResp f O) {env : Env} (he : WFEnv Good env) :
   | [], p :: _, hs, _, _, _, _ => by cases p; simp only [SimPairs] at hs
   | p :: _, [], hs, _, _, _, _ => by cases p; simp only [SimPairs] at hs
 
-theorem scong_FiniteBag (hN : NormResp f O) (t : Ty) {es es' : List ExprPair}
+theorem scong_FiniteBag (hN : NormResp f O P) (t : Ty) {es es' : List ExprPair}
     (hs : SimPairs f Good As As' O P fuel es es') :
     SimAt f Good As As' O P fuel (.FiniteBag es t) (.FiniteBag es' t) := by
   intro env v he h
@@ -844,7 +844,7 @@ theorem scong_FiniteBag (hN : NormResp f O) (t : Ty) {es es' : List ExprPair}
   rw [fevalA, show ([] : List BagEntry) = normBag f [] from rfl, e, env_types_norm]
   rfl
 
-theorem scong_BagAdd (hN : NormResp f O) {a a' b b' : Expr} (ha : SimAt f Good As As' O P fuel a a')
+theorem scong_BagAdd (hN : NormResp f O P) {a a' b b' : Expr} (ha : SimAt f Good As As' O P fuel a a')
     (hb : SimAt f Good As As' O P fuel b b') :
     SimAt f Good As As' O P fuel (.BagAdd a b) (.BagAdd a' b') := by
   intro env v he h
@@ -866,12 +866,12 @@ theorem scong_BagAdd (hN : NormResp f O) {a a' b b' : Expr} (ha : SimAt f Good A
     simp only
     rw [e2]
     simp only [bag_entries]
-    rw [hN.bag_get _ _ _ _ _ hg]
+    rw [hN.bag_get _ _ _ _ hg]
     simp only
     rw [bag_set_norm hN hz]
     rfl
 
-theorem scong_MultiplicityInBag (hN : NormResp f O) {a a' b b' : Expr}
+theorem scong_MultiplicityInBag (hN : NormResp f O P) {a a' b b' : Expr}
     (ha : SimAt f Good As As' O P fuel a a') (hb : SimAt f Good As As' O P fuel b b') :
     SimAt f Good As As' O P fuel (.MultiplicityInBag a b) (.MultiplicityInBag a' b') := by
   intro env v he h
@@ -888,7 +888,7 @@ theorem scong_MultiplicityInBag (hN : NormResp f O) {a a' b b' : Expr}
   simp only
   rw [e2]
   simp only [bag_entries]
-  rw [hN.bag_get _ _ _ _ _ hg]
+  rw [hN.bag_get _ _ _ _ hg]
   rfl
 
 /-- The operations that combine two bags into one of the entries that a list operation gives. -/
@@ -930,7 +930,7 @@ theorem scong_bagop {C : Expr → Expr → Expr}
     rw [hop _ _ _ hz]
     rfl
 
-theorem scong_BagUnion (hN : NormResp f O) {a a' b b' : Expr}
+theorem scong_BagUnion (hN : NormResp f O P) {a a' b b' : Expr}
     (ha : SimAt f Good As As' O P fuel a a') (hb : SimAt f Good As As' O P fuel b b') :
     SimAt f Good As As' O P fuel (.BagUnion a b) (.BagUnion a' b') :=
   scong_bagop (op := fun O Q xs ys => bag_add_all O Q fuel xs ys)
@@ -948,21 +948,21 @@ theorem bag_merge_op_mem (op : BagOp) {xs ys zs : List BagEntry}
   · exact .inl h1
   · cases h1
 
-theorem scong_BagIntersection (hN : NormResp f O) {a a' b b' : Expr}
+theorem scong_BagIntersection (hN : NormResp f O P) {a a' b b' : Expr}
     (ha : SimAt f Good As As' O P fuel a a') (hb : SimAt f Good As As' O P fuel b b') :
     SimAt f Good As As' O P fuel (.BagIntersection a b) (.BagIntersection a' b') :=
   scong_bagop (op := fun O Q xs ys => bag_merge O Q fuel .IntersectionOp [] xs ys)
     (fun _ _ _ _ _ => by rw [fevalA]; rfl) (fun _ _ _ h => bag_merge_norm hN _ (acc := []) h)
     (fun _ _ _ h => bag_merge_op_mem _ h) ha hb
 
-theorem scong_BagDifference (hN : NormResp f O) {a a' b b' : Expr}
+theorem scong_BagDifference (hN : NormResp f O P) {a a' b b' : Expr}
     (ha : SimAt f Good As As' O P fuel a a') (hb : SimAt f Good As As' O P fuel b b') :
     SimAt f Good As As' O P fuel (.BagDifference a b) (.BagDifference a' b') :=
   scong_bagop (op := fun O Q xs ys => bag_merge O Q fuel .DifferenceOp [] xs ys)
     (fun _ _ _ _ _ => by rw [fevalA]; rfl) (fun _ _ _ h => bag_merge_norm hN _ (acc := []) h)
     (fun _ _ _ h => bag_merge_op_mem _ h) ha hb
 
-theorem map_entries_sim (hN : NormResp f O) {env : Env} (he : WFEnv Good env) :
+theorem map_entries_sim (hN : NormResp f O P) {env : Env} (he : WFEnv Good env) :
     ∀ {es es' : List ExprPair}, SimPairs f Good As As' O P fuel es es' →
     ∀ {acc ys : List MapEntry}, WFMap Good acc →
       feval_map_entriesA As noGraph O P fuel env acc es = .Ok ys →
@@ -998,7 +998,7 @@ theorem map_entries_sim (hN : NormResp f O) {env : Env} (he : WFEnv Good env) :
   | [], p :: _, hs, _, _, _, _ => by cases p; simp only [SimPairs] at hs
   | p :: _, [], hs, _, _, _, _ => by cases p; simp only [SimPairs] at hs
 
-theorem scong_FiniteMap (hN : NormResp f O) (kt vt : Ty) {es es' : List ExprPair} {d d' : Expr}
+theorem scong_FiniteMap (hN : NormResp f O P) (kt vt : Ty) {es es' : List ExprPair} {d d' : Expr}
     (hs : SimPairs f Good As As' O P fuel es es') (hd : SimAt f Good As As' O P fuel d d') :
     SimAt f Good As As' O P fuel (.FiniteMap es d kt vt) (.FiniteMap es' d' kt vt) := by
   intro env v he h
@@ -1016,7 +1016,7 @@ theorem scong_FiniteMap (hN : NormResp f O) (kt vt : Ty) {es es' : List ExprPair
   rw [e2, env_types_norm]
   rfl
 
-theorem scong_MapApply (hN : NormResp f O) (hM : MapGetIn O) {a a' b b' : Expr}
+theorem scong_MapApply (hN : NormResp f O P) (hM : MapGetIn O) {a a' b b' : Expr}
     (ha : SimAt f Good As As' O P fuel a a') (hb : SimAt f Good As As' O P fuel b b') :
     SimAt f Good As As' O P fuel (.MapApply a b) (.MapApply a' b') := by
   intro env v he h
@@ -1033,9 +1033,9 @@ theorem scong_MapApply (hN : NormResp f O) (hM : MapGetIn O) {a a' b b' : Expr}
   simp only
   rw [e2]
   simp only [normV]
-  exact hN.map_get _ _ _ _ _ _ h
+  exact hN.map_get _ _ _ _ _ h
 
-theorem scong_MapUpdated (hN : NormResp f O) {a a' b b' c c' : Expr}
+theorem scong_MapUpdated (hN : NormResp f O P) {a a' b b' c c' : Expr}
     (ha : SimAt f Good As As' O P fuel a a') (hb : SimAt f Good As As' O P fuel b b')
     (hc : SimAt f Good As As' O P fuel c c') :
     SimAt f Good As As' O P fuel (.MapUpdated a b c) (.MapUpdated a' b' c') := by
@@ -1065,7 +1065,7 @@ theorem scong_MapUpdated (hN : NormResp f O) {a a' b b' c c' : Expr}
     simp only [normV]
     rw [map_put_norm hN hp]
 
-theorem scong_MapMerge (hN : NormResp f O) (hM : MapGetIn O) {a a' b b' c c' : Expr}
+theorem scong_MapMerge (hN : NormResp f O P) (hM : MapGetIn O) {a a' b b' c c' : Expr}
     (ha : SimAt f Good As As' O P fuel a a') (hb : SimAt f Good As As' O P fuel b b')
     (hc : SimAt f Good As As' O P fuel c c') :
     SimAt f Good As As' O P fuel (.MapMerge a b c) (.MapMerge a' b' c') := by

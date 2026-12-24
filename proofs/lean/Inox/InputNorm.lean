@@ -315,20 +315,20 @@ theorem scong_Application {g g' : Expr} {as as' : List Expr} (hg : SimAt f Good 
 
 end
 
-/-- The oracle answers the questions about rewritten values, in the rewritten program, as it
-answers them about the values in the program: where it gives an answer about the latter, it gives
+/-- The oracle answers the questions about rewritten values, in the rewritten program `normP f P`,
+as it answers them about the values in the program `P`: where it gives an answer about the latter, it gives
 the same answer, or the rewritten value, about the former. Where `f` rewrites each expression into
 one of the same meaning, a sound oracle, whose answers follow the meaning of the values, does. -/
-structure NormResp (f : Expr → Expr) (O : Oracle) : Prop where
-  value_eq : ∀ P fuel a b r, O.value_eq P fuel a b = .Ok r →
+structure NormResp (f : Expr → Expr) (O : Oracle) (P : Program) : Prop where
+  value_eq : ∀ fuel a b r, O.value_eq P fuel a b = .Ok r →
     O.value_eq (normP f P) fuel (normV f a) (normV f b) = .Ok r
-  set_contains : ∀ P fuel xs a r, O.set_contains P fuel xs a = .Ok r →
+  set_contains : ∀ fuel xs a r, O.set_contains P fuel xs a = .Ok r →
     O.set_contains (normP f P) fuel (normVs f xs) (normV f a) = .Ok r
-  subset : ∀ P fuel xs ys r, O.subset P fuel xs ys = .Ok r →
+  subset : ∀ fuel xs ys r, O.subset P fuel xs ys = .Ok r →
     O.subset (normP f P) fuel (normVs f xs) (normVs f ys) = .Ok r
-  bag_get : ∀ P fuel es a r, O.bag_get P fuel es a = .Ok r →
+  bag_get : ∀ fuel es a r, O.bag_get P fuel es a = .Ok r →
     O.bag_get (normP f P) fuel (normBag f es) (normV f a) = .Ok r
-  map_get : ∀ P fuel es k d r, O.map_get P fuel es k d = .Ok r →
+  map_get : ∀ fuel es k d r, O.map_get P fuel es k d = .Ok r →
     O.map_get (normP f P) fuel (normMap f es) (normV f k) (normV f d) = .Ok (normV f r)
 
 end Inox.InputNorm
