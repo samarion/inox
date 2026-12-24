@@ -156,27 +156,16 @@ theorem lc_caps (hO : O.Sound) (h : lamsClosed R r L = true) {c : Id} {ps0 : Lis
         · rw [hgN] at hg'; cases hg'
       obtain ⟨rfl, -⟩ := laTy_argN hgN hT
       refine ⟨_, hT, ?_⟩
-      rcases lamKind_plain hgN hpl with hk | hk
-      · rw [hk] at hH hV
-        cases hH with | int i =>
-        cases vk_primLike_eq rfl hV
-        rw [dec_plain (O := O) (cd := linkCd O R.program) hgN (.inl ⟨hk, i, rfl⟩)]
-        have hc : CVal O R.program (erase (L.ltTy c p.1)) (.IntV i) := by
-          have : L.ltTy c p.1 = .IntegerType := by
-            have := hk; simp only [Link.sig, hgN] at this
-            revert this hpl; cases L.ltTy c p.1 <;> simp [capPlain, argK, valK]
-          rw [this]; exact val_fo (by simp [FoTy, foTy]) (.base rfl)
-        exact ⟨.step (cstep_self hc.selfT), .inl rfl⟩
-      · rw [hk] at hH hV
-        cases hH with | bool b =>
-        cases vk_primLike_eq rfl hV
-        rw [dec_plain (O := O) (cd := linkCd O R.program) hgN (.inr ⟨hk, b, rfl⟩)]
-        have hc : CVal O R.program (erase (L.ltTy c p.1)) (.BoolV b) := by
-          have : L.ltTy c p.1 = .BooleanType := by
-            have := hk; simp only [Link.sig, hgN] at this
-            revert this hpl; cases L.ltTy c p.1 <;> simp [capPlain, argK, valK]
-          rw [this]; exact val_fo (by simp [FoTy, foTy]) (.base rfl)
-        exact ⟨.step (cstep_self hc.selfT), .inl rfl⟩
+      have hk := lamKind_plain (L := L) (R := R) (c := c) hgN
+      rw [hk] at hH hV
+      rw [vk_primLike_eq (argK_plain hpl) hV]
+      rw [dec_plain (O := O) (cd := linkCd O R.program) hgN hpl (hk ▸ hH)]
+      obtain ⟨hb, hpr, -, -⟩ := has_plain hpl hH
+      have hc : CVal O R.program (erase (L.ltTy c p.1)) w := by
+        rw [capPlain_erase hpl]
+        exact val_fo (by rcases capPlain_cases hpl with he | he | he | he | ⟨wd, he⟩ <;> rw [he] <;>
+          simp [FoTy, foTy]) (.base hb)
+      exact ⟨.step (cstep_self hc.selfT), .inl hpr⟩
     · -- a function value, passed as its code
       have hkk : (L.sig R).lamKind c p.1 = .code g' := by simp only [Link.sig, hgS, hfn]
       rw [hkk] at hH hV
