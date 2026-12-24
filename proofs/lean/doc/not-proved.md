@@ -178,7 +178,12 @@ Two maps whose key type is finite are equal when they agree at every key, whatev
 defaults: `value_eq` asks `keys_cover` (`proofs/semantics.md`) whether the distinct keys of the two
 maps are all the values of the key type, counted exactly by `count_upto` (Booleans, the unit
 type, characters, rounding modes, bit-vectors of every width, floating-point numbers with one NaN,
-and tuples, sets, maps and non-recursive datatypes of these), and then compares the entries only.
+and tuples, sets, maps and non-recursive datatypes of these that don't nest too deep, see below),
+and then compares the entries only. `count_upto` unfolds the sorts one more time than the program has sorts without an invariant nor an
+equality (`unfold_count`), so that the encoder of bags, whose sorts have one, keeps the counts
+(`countsCheck_count`, `Inox/CountsEnc.lean`). A datatype whose sorts nest deeper than that, such as
+an option of an option of an option of the unit type in a program of one sort, counts as infinite,
+and its maps compare as those of infinite key types.
 Where the key type is infinite (`keysInf`, `Inox/KeysInf.lean`), maps compare as before.
 
 A certificate over a map whose keys are Booleans, bit-vectors or the unit type is refused by the

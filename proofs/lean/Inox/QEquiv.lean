@@ -354,32 +354,40 @@ theorem map_keys_ev : ∀ {xs ys : List MapEntry}, EM xs ys → EVs (map_keys xs
     simp only [map_keys, values_cons, Bool.and_eq_true]
     exact ⟨h.1.1, map_keys_ev h.2⟩
 
-theorem entry_count_ev : ∀ {xs ys : List MapEntry}, EM xs ys → entry_count xs = entry_count ys
-  | [], [], _ => rfl
-  | [], _ :: _, h => by change equiv_map _ _ = true at h; simp at h
-  | .MapEntry _ _ :: _, [], h => by change equiv_map _ _ = true at h; simp at h
-  | .MapEntry k v :: xs, .MapEntry l w :: ys, h => by
+theorem append_entries_ev : ∀ {xs xs' ys ys' : List MapEntry}, EM xs xs' → EM ys ys' →
+    EM (append_entries xs ys) (append_entries xs' ys')
+  | [], [], _, _, _, hy => by simpa [append_entries] using hy
+  | [], _ :: _, _, _, h, _ => by change equiv_map _ _ = true at h; simp at h
+  | .MapEntry _ _ :: _, [], _, _, h, _ => by change equiv_map _ _ = true at h; simp at h
+  | .MapEntry k v :: xs, .MapEntry l w :: xs', _, _, h, hy => by
     change equiv_map _ _ = true at h
     simp only [map_cons, Bool.and_eq_true] at h
-    simp only [entry_count, entry_count_ev h.2]
+    show equiv_map _ _ = true
+    simp only [append_entries, map_cons, Bool.and_eq_true]
+    exact ⟨h.1, append_entries_ev h.2 hy⟩
 
-theorem new_keys_ev (hR : O.Respects) {P : Program} {n : Int} {ks ks' : List Value}
-    (hk : EVs ks ks') : ∀ {ys ys' : List MapEntry}, EM ys ys' →
-    new_keys O P n ks ys = new_keys O P n ks' ys'
-  | [], [], _ => rfl
-  | [], _ :: _, h => by change equiv_map _ _ = true at h; simp at h
-  | .MapEntry _ _ :: _, [], h => by change equiv_map _ _ = true at h; simp at h
-  | .MapEntry k v :: ys, .MapEntry l w :: ys', h => by
+theorem distinct_keys_ev (hR : O.Respects) {P : Program} {n : Int} :
+    ∀ {es es' : List MapEntry} {acc acc' : List Value}, EVs acc acc' → EM es es' →
+      distinct_keys O P n acc es = distinct_keys O P n acc' es'
+  | [], [], _, _, _, _ => rfl
+  | [], _ :: _, _, _, _, h => by change equiv_map _ _ = true at h; simp at h
+  | .MapEntry _ _ :: _, [], _, _, _, h => by change equiv_map _ _ = true at h; simp at h
+  | .MapEntry k v :: es, .MapEntry l w :: es', acc, acc', ha, h => by
     change equiv_map _ _ = true at h
     simp only [map_cons, Bool.and_eq_true] at h
-    simp only [new_keys, set_contains_eq hR hk h.1.1, new_keys_ev hR hk h.2]
+    have ha' : EVs (k :: acc) (l :: acc') := by
+      show equiv_values _ _ = true
+      simp only [values_cons, Bool.and_eq_true]; exact ⟨h.1.1, ha⟩
+    simp only [distinct_keys, set_contains_eq hR ha h.1.1, distinct_keys_ev hR ha h.2,
+      distinct_keys_ev hR ha' h.2]
 
 /-- Whether the keys of two maps cover their type is alike on equivalent maps, whose types of
 keys are the same without their refinements. -/
 theorem keys_cover_ev (hR : O.Respects) {P : Program} {n : Int} {t t' : Ty}
     (ht : erase t = erase t') {xs xs' ys ys' : List MapEntry} (hx : EM xs xs') (hy : EM ys ys') :
     keys_cover O P n t xs ys = keys_cover O P n t' xs' ys' := by
-  simp only [keys_cover, ht, new_keys_ev hR (map_keys_ev hx) hy, entry_count_ev hx]
+  simp only [keys_cover, ht,
+    distinct_keys_ev hR (acc := []) (acc' := []) values_nil (append_entries_ev hx hy)]
 
 /-- Empty environments give no variable a value. -/
 theorem rel_nil_any (rho ps : List IdPair) : Rel rho ps [] [] := by

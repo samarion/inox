@@ -2185,32 +2185,45 @@ is finite when it has no equality of its own and isn't recursive.
         (* acc b)
         (pow-upto (* acc b) b (- e 1) c)))))
 
-(define (entry-count (xs (List MapEntry))) Int
+;; the entries `xs` followed by the entries `ys`
+(define (append-entries (xs (List MapEntry)) (ys (List MapEntry))) (List MapEntry)
   (match xs
-    ((Nil) 0)
-    ((Cons _ rest) (+ 1 (entry-count rest)))))
+    ((Nil) ys)
+    ((Cons e rest) (Cons e (append-entries rest ys)))))
 
-;; the number of entries of `ys` whose keys are not among `ks`
-(define (new-keys (P Program) (fuel Int) (ks (List Value)) (ys (List MapEntry))) (Result Int)
-  (match ys
+;; the number of different keys of the entries `es` that are not among `acc`
+(define (distinct-keys (P Program) (fuel Int) (acc (List Value)) (es (List MapEntry))) (Result Int)
+  (match es
     ((Nil) (Ok 0))
     ((Cons (MapEntry k _) rest)
-      (let! ((in (set-contains P fuel ks k))
-             (m (new-keys P fuel ks rest)))
-        (if in (Ok m) (Ok (+ m 1)))))))
+      (let! ((in (set-contains P fuel acc k)))
+        (if in
+          (distinct-keys P fuel acc rest)
+          (let! ((m (distinct-keys P fuel (Cons k acc) rest)))
+            (Ok (+ m 1))))))))
+
+;; the number of sorts of `ss` with neither an invariant nor an equality: those that count-upto
+;; unfolds, but for the sorts with an invariant, which a program that encodes another one may add
+(define (unfold-count (ss (List Sort))) Int
+  (match ss
+    ((Nil) 0)
+    ((Cons (Sort _ _ (None) (None)) rest) (+ 1 (unfold-count rest)))
+    ((Cons _ rest) (unfold-count rest))))
 
 ;; the keys of the maps of the entries `xs` and `ys` are all the values of the type `t`: it is
 ;; finite, and has no more values than they have different keys. Where it is infinite, no key is
-;; compared.
+;; compared. The sorts are unfolded one more time than there are sorts without an invariant nor an
+;; equality, so that a program which adds sorts with one counts the types of another alike; a type
+;; whose sorts nest deeper (such as an option of an option of a sort) counts as infinite.
 (define (keys-cover (P Program) (fuel Int) (t Type) (xs (List MapEntry)) (ys (List MapEntry))) (Result Bool)
   (match P
     ((Program _ cs ss _ _ _)
-      (match (count-upto ss cs (+ (sort-count ss) 1) 1 (erase t))
+      (match (count-upto ss cs (+ (unfold-count ss) 1) 1 (erase t))
         ((None) (Ok false))
         ((Some _)
-          (let! ((m (new-keys P fuel (map-keys xs) ys)))
-            (match (count-upto ss cs (+ (sort-count ss) 1) (+ (+ (entry-count xs) m) 1) (erase t))
-              ((Some c) (Ok (<= c (+ (entry-count xs) m))))
+          (let! ((n (distinct-keys P fuel (Nil) (append-entries xs ys))))
+            (match (count-upto ss cs (+ (unfold-count ss) 1) (+ n 1) (erase t))
+              ((Some c) (Ok (<= c n)))
               ((None) (Ok false)))))))))
 
 (define (map-without (P Program) (fuel Int) (xs (List MapEntry)) (ks (List Value))) (Result (List MapEntry))

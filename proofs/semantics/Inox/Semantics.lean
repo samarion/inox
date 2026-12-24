@@ -3609,57 +3609,52 @@ termination_by (k.toNat, 1, sizeOf xs)
 decreasing_by all_goals (simp_wf; first | (apply Prod.Lex.left; omega) | (apply Prod.Lex.right; apply Prod.Lex.right; simp; omega))
 end
 
-def entry_count (xs : List MapEntry) : Int :=
+def append_entries (xs : List MapEntry) (ys : List MapEntry) : List MapEntry :=
   (match xs with
   | List.nil =>
-    (0 : Int)
-  | (List.cons _ rest) =>
-    ((1 : Int) + (entry_count rest)))
+    ys
+  | (List.cons e rest) =>
+    (List.cons e (append_entries rest ys)))
 
-def new_keys (O : Oracle) (P : Program) (fuel : Int) (ks : List Value) (ys : List MapEntry) : Result Int :=
-  (match ys with
+def distinct_keys (O : Oracle) (P : Program) (fuel : Int) (acc : List Value) (es : List MapEntry) : Result Int :=
+  (match es with
   | List.nil =>
     (Result.Ok (0 : Int))
   | (List.cons (MapEntry.MapEntry k _) rest) =>
-    (match (O.set_contains P fuel ks k) with
+    (match (O.set_contains P fuel acc k) with
     | Result.Ok in_ =>
-      (match (new_keys O P fuel ks rest) with
-      | Result.Ok m =>
-        (if _h : in_ = true then
-          (Result.Ok m)
-        else
-          (Result.Ok (m + (1 : Int))))
-      | Result.Stuck => Result.Stuck
-      | Result.OutOfFuel => Result.OutOfFuel)
+      (if _h : in_ = true then
+        (distinct_keys O P fuel acc rest)
+      else
+        (match (distinct_keys O P fuel (List.cons k acc) rest) with
+        | Result.Ok m =>
+          (Result.Ok (m + (1 : Int)))
+        | Result.Stuck => Result.Stuck
+        | Result.OutOfFuel => Result.OutOfFuel))
     | Result.Stuck => Result.Stuck
     | Result.OutOfFuel => Result.OutOfFuel))
 
-def sort_count (ss : List ADTSort) : Int :=
+def unfold_count (ss : List ADTSort) : Int :=
   (match ss with
   | List.nil =>
     (0 : Int)
+  | (List.cons (ADTSort.Sort _ _ Option.none Option.none) rest) =>
+    ((1 : Int) + (unfold_count rest))
   | (List.cons _ rest) =>
-    ((1 : Int) + (sort_count rest)))
-
-def map_keys (xs : List MapEntry) : List Value :=
-  (match xs with
-  | List.nil =>
-    List.nil
-  | (List.cons (MapEntry.MapEntry k _) rest) =>
-    (List.cons k (map_keys rest)))
+    (unfold_count rest))
 
 def keys_cover (O : Oracle) (P : Program) (fuel : Int) (t : Ty) (xs : List MapEntry) (ys : List MapEntry) : Result Bool :=
   (match P with
   | (Program.Program _ cs ss _ _ _) =>
-    (match (count_upto ss cs ((sort_count ss) + (1 : Int)) (1 : Int) (erase t)) with
+    (match (count_upto ss cs ((unfold_count ss) + (1 : Int)) (1 : Int) (erase t)) with
     | Option.none =>
       (Result.Ok false)
     | (Option.some _) =>
-      (match (new_keys O P fuel (map_keys xs) ys) with
-      | Result.Ok m =>
-        (match (count_upto ss cs ((sort_count ss) + (1 : Int)) (((entry_count xs) + m) + (1 : Int)) (erase t)) with
+      (match (distinct_keys O P fuel List.nil (append_entries xs ys)) with
+      | Result.Ok n =>
+        (match (count_upto ss cs ((unfold_count ss) + (1 : Int)) (n + (1 : Int)) (erase t)) with
         | (Option.some c) =>
-          (Result.Ok (decide (c ≤ ((entry_count xs) + m))))
+          (Result.Ok (decide (c ≤ n)))
         | Option.none =>
           (Result.Ok false))
       | Result.Stuck => Result.Stuck
@@ -3938,6 +3933,13 @@ def bag_elems (xs : List BagEntry) : List Value :=
     List.nil
   | (List.cons (BagEntry.BagEntry x _) rest) =>
     (List.cons x (bag_elems rest)))
+
+def map_keys (xs : List MapEntry) : List Value :=
+  (match xs with
+  | List.nil =>
+    List.nil
+  | (List.cons (MapEntry.MapEntry k _) rest) =>
+    (List.cons k (map_keys rest)))
 
 def eq_prim (v : Value) : Bool :=
   (match v with
@@ -4313,6 +4315,13 @@ def sort_ids (ss : List ADTSort) : List Id :=
     List.nil
   | (List.cons (ADTSort.Sort s _ _ _) rest) =>
     (List.cons s (sort_ids rest)))
+
+def sort_count (ss : List ADTSort) : Int :=
+  (match ss with
+  | List.nil =>
+    (0 : Int)
+  | (List.cons _ rest) =>
+    ((1 : Int) + (sort_count rest)))
 
 def eq_sorts (cs : List Constructor) (ss : List ADTSort) (sets : Bool) : List Id :=
   (let es := (eq_sorts_iter cs ss sets ((sort_count ss) + (1 : Int)) (sort_ids ss))

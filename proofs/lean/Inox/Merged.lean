@@ -283,38 +283,35 @@ theorem same_entries_ext (hO : O.Sound) {ks0 xs ys : List MapEntry} {d e : Value
     · rfl
     · rfl
 
-theorem new_keys_ext (hO : O.Sound) {ks : List Value} :
-    ∀ {ys : List MapEntry}, (∀ y w, MapEntry.MapEntry y w ∈ ys → ∀ x ∈ ks, VE O P P' x y) →
-      new_keys O P fuel ks ys = new_keys O P' fuel ks ys
-  | [], _ => by simp only [new_keys]
-  | .MapEntry y w :: rest, h => by
-    simp only [new_keys]
-    rw [set_contains_ext hO fun x hx => h y w List.mem_cons_self x hx,
-      new_keys_ext hO fun a b ha => h a b (List.mem_cons_of_mem _ ha)]
-
-theorem mem_map_keys' : ∀ {xs : List MapEntry} {x : Value}, x ∈ map_keys xs →
-    ∃ v, MapEntry.MapEntry x v ∈ xs
-  | [], _, h => by simp [map_keys] at h
-  | .MapEntry k v :: rest, x, h => by
-    simp only [map_keys, List.mem_cons] at h
-    rcases h with rfl | h
-    · exact ⟨v, List.mem_cons_self⟩
-    · obtain ⟨w, hw⟩ := mem_map_keys' h
-      exact ⟨w, List.mem_cons_of_mem _ hw⟩
+theorem distinct_keys_ext (hO : O.Sound) :
+    ∀ {es : List MapEntry} {acc : List Value},
+      (∀ k w, MapEntry.MapEntry k w ∈ es → ∀ x, (x ∈ acc ∨ ∃ w', MapEntry.MapEntry x w' ∈ es) →
+        VE O P P' x k) →
+      distinct_keys O P fuel acc es = distinct_keys O P' fuel acc es
+  | [], _, _ => by simp only [distinct_keys]
+  | .MapEntry k w :: rest, acc, h => by
+    simp only [distinct_keys]
+    rw [set_contains_ext hO fun x hx => h k w List.mem_cons_self x (.inl hx),
+      distinct_keys_ext hO fun k' w' hk' x hx =>
+        h k' w' (List.mem_cons_of_mem _ hk') x (cmp_keys_tail hx),
+      distinct_keys_ext hO fun k' w' hk' x hx =>
+        h k' w' (List.mem_cons_of_mem _ hk') x (cmp_keys_step hx)]
 
 /-- Two programs that count the values of types alike find alike that the keys of two maps cover
 their type, where they compare the keys alike. -/
 theorem keys_cover_ext (hO : O.Sound) {fs cs ss is fe ft fs' cs' ss' is' fe' ft'}
-    (hc : ∀ c t, count_upto ss cs (sort_count ss + 1) c t = count_upto ss' cs' (sort_count ss' + 1) c t)
+    (hc : ∀ c t, count_upto ss cs (unfold_count ss + 1) c t = count_upto ss' cs' (unfold_count ss' + 1) c t)
     {t : Ty} {xs ys : List MapEntry}
-    (h : ∀ y w, MapEntry.MapEntry y w ∈ ys → ∀ x v, MapEntry.MapEntry x v ∈ xs →
-      VE O (.Program fs cs ss is fe ft) (.Program fs' cs' ss' is' fe' ft') x y) :
+    (h : ∀ k w, MapEntry.MapEntry k w ∈ append_entries xs ys → ∀ x w',
+      MapEntry.MapEntry x w' ∈ append_entries xs ys →
+      VE O (.Program fs cs ss is fe ft) (.Program fs' cs' ss' is' fe' ft') x k) :
     keys_cover O (.Program fs cs ss is fe ft) fuel t xs ys =
       keys_cover O (.Program fs' cs' ss' is' fe' ft') fuel t xs ys := by
   simp only [keys_cover, hc]
-  rw [new_keys_ext hO fun y w hy x hx => by
-    obtain ⟨v, hv⟩ := mem_map_keys' hx
-    exact h y w hy x v hv]
+  rw [distinct_keys_ext hO fun k w hk x hx => by
+    rcases hx with hx | ⟨w', hw⟩
+    · cases hx
+    · exact h k w hk x w' hw]
 
 theorem lt_of_mem_entry {x : Value} {n : Int} {xs : List BagEntry}
     (h : BagEntry.BagEntry x n ∈ xs) : sizeOf x < sizeOf xs := by
@@ -333,7 +330,7 @@ values in the same way. -/
 theorem value_eq_ext (hO : O.Sound) {fs cs ss is fs' cs' ss' is'}
     (hs : ∀ c, sort_equality (.Program fs cs ss is .NoFunctionEquality ft) c = none)
     (hs' : ∀ c, sort_equality (.Program fs' cs' ss' is' .NoFunctionEquality ft) c = none)
-    (hc : ∀ c t, count_upto ss cs (sort_count ss + 1) c t = count_upto ss' cs' (sort_count ss' + 1) c t) :
+    (hc : ∀ c t, count_upto ss cs (unfold_count ss + 1) c t = count_upto ss' cs' (unfold_count ss' + 1) c t) :
     ∀ (M : Nat) (a b : Value), max (sizeOf a) (sizeOf b) < M →
       VE O (.Program fs cs ss is .NoFunctionEquality ft)
         (.Program fs' cs' ss' is' .NoFunctionEquality ft) a b
@@ -385,7 +382,7 @@ theorem value_eq_ext (hO : O.Sound) {fs cs ss is fs' cs' ss' is'}
         · have := (lt_of_mem_key hx).2; have := (lt_of_mem_key hy).2; omega
       rw [← hv d (.inl rfl) e (.inl rfl),
         keys_cover_ext hO hc fun y w hy x v hx => ih x y (by
-          have := (lt_of_mem_key hy).1; have := (lt_of_mem_key hx).1; omega),
+          have := append_key_lt' hy; have := append_key_lt' hx; omega),
         same_entries_ext (ks0 := xs) (ks := xs) hO
           (fun k u hk x v hx => ih x k (by
             have := (lt_of_mem_key hk).1; have := (lt_of_mem_key hx).1; omega))
@@ -585,7 +582,7 @@ structure Ext (fs : List FunDef) (cs : List Constructor) (ss : List ADTSort)
   noEq : ∀ c, sort_equality (prog fs cs ss is) c = none
   noEq' : ∀ c, sort_equality (prog fs' cs' ss' is) c = none
   /-- They count the values of types alike, so they compare maps alike. -/
-  counts : ∀ c t, count_upto ss cs (sort_count ss + 1) c t = count_upto ss' cs' (sort_count ss' + 1) c t
+  counts : ∀ c t, count_upto ss cs (unfold_count ss + 1) c t = count_upto ss' cs' (unfold_count ss' + 1) c t
   bodies : ∀ f g tps ps pts r b, lookup_fun fs f = .Ok (.FunDef g tps ps pts r b) → fo b = true
   interps : ∀ f tps g us ps pts r b, lookup_interpretation is f tps = .Ok (.Interpretation g us ps pts r b) →
     fo b = true
