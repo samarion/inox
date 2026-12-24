@@ -63,7 +63,7 @@ def witValues (R : InputRead) (r : TermSteps) (L : Link) (ps : List (Sig × Sig)
       p.2.params.map Prod.snd with
     | some (ks, _), A0 :: As =>
       if tyBeq A0 w.t.A && (linkKindTo R r L [] (erase w.T) w.t.k w.t.k &&
-          argsFit R.total (linkKindTo R r L) w.ps ks As w.xs) then
+          argsFit R.total (upTyped R) (linkKindTo R r L) w.ps ks As w.xs) then
         condClause [.not w.con] (.not (callT D p.1 (w.t.z :: argTerms D w.xs)))
       else []
     | _, _ => []

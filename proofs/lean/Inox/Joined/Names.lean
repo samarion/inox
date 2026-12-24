@@ -1022,6 +1022,17 @@ def Link.ofNames (R : InputRead) (r : TermSteps) (N : Names) : Link :=
           | .Ok (.FunDef _ [] _ Ts U _), some s =>
             ((U :: Ts).zip (s.ret :: s.params.map Prod.snd)).flatMap fun (T, T') => dataPairs 100 T T'
           | _, _ => []).filter (refinedArgs ·.1) else []
+  -- and those of the parameters and the results of the function types of these variables and functions,
+  -- which the function values that the query applies take and return, where one of the same instance has
+  -- a datatype of the query
+  let μq := if N.rich then μq ++ ((R.vars.map Prod.snd ++ N.funs.eraseDups.flatMap fun (f, _) =>
+      match lookup_fun R.funs f with
+      | .Ok (.FunDef _ [] _ Ts U _) => U :: Ts
+      | _ => []).flatMap (typeDatas 100)).filterMap fun T =>
+        if refinedArgs T && !(μq.any fun p => tyEq 100 p.1 T) then
+          ((μq ++ μ0).find? fun p => sameInst p.1 T).map fun p => (T, p.2)
+        else none
+    else μq
   -- and those that the types of these parameters, and of those that the variables of the query
   -- witness, have inside
   let inQuants := ps.flatMap fun (x, T) =>

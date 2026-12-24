@@ -668,11 +668,20 @@ def fnTysIn (R : InputRead) : Nat → Ty → List Ty
           else [])
     | _ => []
 
-/-- The types that the steps of `r` may say that a function value isn't of: those of the typing symbols,
+/-- The types of the parameters of the functions of the input whose results are of refined types, at the
+type arguments of their calls, that mention no variables: a call is of the type of its result where its
+arguments are of these. -/
+def contractArgTys (R : InputRead) (L : Link) : List Ty :=
+  R.contracts.flatMap fun (d : Contract) => (L.callInsts d.f).flatMap fun o =>
+    ((param_types d.ps).map (Inox.Joined.tyAt (d.tparams.zip (o.getD [])))).filter fun T =>
+      sameClosed [] T T
+
+/-- The types that the steps of `r` may say that a function value isn't of: those of the typing symbols
+and of the parameters of functions (`contractArgTys`),
 and those in the types of the terms `ts` and in these, such as the types of the parameters of a
 function value that the query applies; each with the context of its variables, if it has some. -/
 def witTys (R : InputRead) (L : Link) (ts : List TRef) : List (List CVar × Ty) :=
-  let all := (L.tys.map fun q => ([], q.2.2)) ++
+  let all := ((L.tys.map (·.2.2) ++ contractArgTys R L).map fun T => ([], T)) ++
     (ts.filter fun t => t.tenv.isEmpty).map fun t => (t.ctx, t.T)
   let tys := (all.flatMap fun (ctx, T) => (fnTysIn R 8 T).map fun T =>
       (if sameClosed [] T T then [] else ctx, T)).filter
