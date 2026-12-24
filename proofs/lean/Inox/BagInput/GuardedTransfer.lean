@@ -861,6 +861,79 @@ theorem standInProgram_guardInterps (C : Coverage) (R0 Re : InputRead) (is : Lis
 
 /-! ### The transfer to the guarded interpretations -/
 
+theorem ibVarTy_mem : ∀ {Γ : List (Id × Ty)} {x : Id} {T : Ty}, ibVarTy Γ x = some T → (x, T) ∈ Γ
+  | [], _, _, h => by cases h
+  | (y, U) :: Γ, x, T, h => by
+    simp only [ibVarTy] at h
+    split at h
+    · cases h; subst x; exact List.mem_cons_self
+    · exact List.mem_cons_of_mem _ (ibVarTy_mem h)
+
+theorem ibVarTy_eq_lookup : ∀ (Γ : List (Id × Ty)) (x : Id), ibVarTy Γ x = Γ.lookup x
+  | [], _ => rfl
+  | (y, U) :: Γ, x => by
+    simp only [ibVarTy, List.lookup_cons]
+    by_cases h : x = y
+    · subst h; simp
+    · have : (x == y) = false := by simpa using h
+      simp [h, this, ibVarTy_eq_lookup Γ x]
+
+theorem ibVarTy_isSome_of_mem : ∀ {Γ : List (Id × Ty)} {x : Id}, x ∈ Γ.map Prod.fst → (ibVarTy Γ x).isSome = true
+  | [], _, h => by cases h
+  | (y, U) :: Γ, x, h => by
+    simp only [ibVarTy]
+    split
+    · rfl
+    · rename_i hne
+      simp only [List.map_cons, List.mem_cons] at h
+      exact ibVarTy_isSome_of_mem (h.resolve_left hne)
+
+theorem lookup_of_bind_all : ∀ {ids : List Id} {vs : List Value} {bs : List Binding},
+    bind_all ids vs = .Ok bs → ∀ z ∈ ids, ∃ v, lookup_var bs z = .Ok v
+  | [], _, _, _, z, hz => by cases hz
+  | _ :: _, [], _, h, _, _ => by simp [bind_all] at h
+  | x :: ids, v :: vs, bs, h, z, hz => by
+    rw [bind_all] at h
+    split at h
+    · rename_i bs' hbs'
+      cases h
+      by_cases hzx : z = x
+      · subst hzx; exact ⟨v, by simp [lookup_var]⟩
+      · obtain ⟨w, hw⟩ := lookup_of_bind_all hbs' z ((List.mem_cons.1 hz).resolve_left hzx)
+        exact ⟨w, by simp [lookup_var, hzx, hw]⟩
+    · cases h
+    · cases h
+
+/-- **The bindings of a solution fit the context of the declared types of the variables**, where the declared types
+are restricted (`declV_input`), at values of `A` in `P0` that values of `TCV` are. -/
+theorem ctxVA_input {A : Ask} {P0 : Program} {O : Oracle} (hO : O.Sound) {R : InputRead} [KeepsAdmitted O R.program]
+    (hTW : O.TypingWF R.program)
+    (hok : ∀ p ∈ R.vars, (hasTyFieldsB R.program && HasTyOk (pSs R.program) (R.tyOf p.1 p.2)) = true)
+    (hA : ∀ T v, TCV O R.program T v → TCVA A P0 T v) {vs : List Value} (h : InputSolution O R vs)
+    {bs : List Binding} (hbs : bind_all (R.vars.map Prod.fst) vs = .Ok bs) :
+    CtxVA A P0 (R.vars.map fun p => (p.1, R.tyOf p.1 p.2)) bs ∧
+      ∀ e, CtxBound (R.vars.map fun p => (p.1, R.tyOf p.1 p.2)) bs e := by
+  refine ⟨fun x T a hx ha => ?_, fun e x _ => ⟨fun _ => ?_, fun ⟨a, ha⟩ => ?_⟩⟩
+  · obtain ⟨p, hp, hpe⟩ := List.mem_map.1 (ibVarTy_mem hx)
+    simp only [Prod.mk.injEq] at hpe
+    obtain ⟨rfl, rfl⟩ := hpe
+    have hd : declTy R.program (R.vars.map fun p => (p.1, R.tyOf p.1 p.2)) (fun _ => none) p.1 =
+        some (R.tyOf p.1 p.2) := by
+      unfold declTy
+      rw [← ibVarTy_eq_lookup, hx]
+      simp only [hok p hp, ite_true]
+    obtain ⟨w, hw, hT⟩ := declV_input hO hTW h hbs _ _ hd
+    rw [hw] at ha; cases ha
+    exact hA _ _ hT
+  · refine lookup_of_bind_all hbs x ?_
+    have hx := ‹(ibVarTy _ x).isSome = true›
+    obtain ⟨T, hT⟩ := Option.isSome_iff_exists.1 hx
+    obtain ⟨p, hp, hpe⟩ := List.mem_map.1 (ibVarTy_mem hT)
+    simp only [Prod.mk.injEq] at hpe
+    exact List.mem_map.2 ⟨p, hp, hpe.1⟩
+  · obtain ⟨-, hx, -⟩ := bind_all_lookup hbs ha
+    exact ibVarTy_isSome_of_mem (by simpa [List.map_map] using hx)
+
 /-- **The queries of a solution stay true at the guarded interpretations** where the hypotheses of the agreement of
 truth hold (`ftruth_true_of_hyps`): the queries pass the checks of `ftruth_interps_iff` in the context `Γ`, which the
 bindings of every solution fit. This is `guardTransfer_parts`'s `hq`. -/
