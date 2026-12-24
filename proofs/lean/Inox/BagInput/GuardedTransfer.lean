@@ -6,6 +6,9 @@ public import Inox.BagInput.GuardedLinked
 public import Inox.Joined.InterpApply
 public import Inox.Joined.ClosureSwap
 public import Inox.Joined.GuardedApps
+public import Inox.Joined.TypedEvalIn
+public import Inox.Joined.TypeOfBridge
+public import Inox.Joined.TcvEquiv
 import all Inox.Semantics
 
 @[expose] public section
@@ -648,6 +651,213 @@ theorem findInterp_sig {P : Program} {GT : List (Callee × List Ty × List Ty ×
   rw [htps] at hl
   rw [hTU] at hlen hts hu
   exact ⟨f', us, ps, pts, r, body, hl, hlen, hts, hu⟩
+
+/-! ### Stand-in interpretations, which call the functions that they interpret -/
+
+/-- The interpretation `i` with fresh parameters, whose body calls the function that it interprets at the parameters:
+of the same function, type arguments and signature as `i`. A program of such interpretations accepts the tables that
+the program of `i` does (`gtOk_standIns`). -/
+def standIn : Interpretation → Interpretation
+  | .Interpretation f us ps pts r _ =>
+    .Interpretation f us (freshNames [] ps.length) pts r
+      (.UninterpretedCall f us ((freshNames [] ps.length).map .Variable))
+
+theorem interpKey_standIn (i : Interpretation) : interpKey (standIn i) = interpKey i := by
+  obtain ⟨f, us, ps, pts, r, c⟩ := i; rfl
+
+theorem lookup_interpretation_spec {f : Id} {tps : List Ty} : ∀ {is : List Interpretation} {g : Id} {us : List Ty}
+    {ps : List Id} {pts : List Ty} {r : Ty} {c : Expr},
+    lookup_interpretation is f tps = .Ok (.Interpretation g us ps pts r c) →
+      g = f ∧ us = tps ∧ Interpretation.Interpretation g us ps pts r c ∈ is
+  | [], _, _, _, _, _, _, h => by simp [lookup_interpretation] at h
+  | i :: is, g, us, ps, pts, r, c, h => by
+    obtain ⟨g', us', ps', pts', r', c'⟩ := i
+    simp only [lookup_interpretation] at h
+    by_cases hc : f = g' ∧ tps = us'
+    · simp only [hc, and_self, dite_true, Result.Ok.injEq, Interpretation.Interpretation.injEq] at h
+      obtain ⟨rfl, rfl⟩ := hc
+      obtain ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩ := h
+      exact ⟨rfl, rfl, List.mem_cons_self⟩
+    · simp only [hc, dite_false] at h
+      obtain ⟨h1, h2, h3⟩ := lookup_interpretation_spec h
+      exact ⟨h1, h2, List.mem_cons_of_mem _ h3⟩
+
+theorem lookup_interpretation_map_of {g : Interpretation → Interpretation} (hg : ∀ i, interpKey (g i) = interpKey i)
+    {f : Id} {tps : List Ty} : ∀ {is : List Interpretation} {i : Interpretation},
+      lookup_interpretation is f tps = .Ok i → lookup_interpretation (is.map g) f tps = .Ok (g i)
+  | [], _, h => by simp [lookup_interpretation] at h
+  | i0 :: is, i, h => by
+    obtain ⟨f', tps', qs, pts, r, c⟩ := i0
+    have hk := hg (.Interpretation f' tps' qs pts r c)
+    generalize e : g (.Interpretation f' tps' qs pts r c) = gi at hk
+    obtain ⟨f'', tps'', qs'', pts'', r'', c''⟩ := gi
+    simp only [interpKey, Prod.mk.injEq] at hk
+    obtain ⟨rfl, rfl⟩ := hk
+    rw [List.map_cons, e]
+    simp only [lookup_interpretation] at h ⊢
+    by_cases hc : f = f'' ∧ tps = tps''
+    · simp only [hc, and_self, dite_true, Result.Ok.injEq] at h ⊢
+      rw [← h, e]
+    · simp only [hc, dite_false] at h ⊢
+      exact lookup_interpretation_map_of hg h
+
+theorem tcL_vars {cs : List Constructor} {ss : List ADTSort} {GT : List (Callee × List Ty × List Ty × Ty)}
+    {σ Γ : List (Id × Ty)} : ∀ {ys : List Id} {Ts : List Ty}, List.Forall₂ (fun y T => ibVarTy Γ y = some T) ys Ts →
+      tcL cs ss GT σ Γ (ys.map .Variable) = some (erase_all Ts)
+  | _, _, .nil => by simp [tcL, erase_all]
+  | _, _, .cons h hs => by
+    simp only [List.map_cons, tcL, tcE, h, Option.map_some, tcL_vars hs, erase_all]
+
+theorem forall₂_ibVarTy_zip : ∀ {xs : List Id} {Ts : List Ty}, xs.Nodup → xs.length = Ts.length →
+    List.Forall₂ (fun y T => ibVarTy (xs.zip Ts) y = some T) xs Ts
+  | [], [], _, _ => .nil
+  | x :: xs, T :: Ts, hn, hl => by
+    simp only [List.nodup_cons] at hn
+    simp only [List.length_cons, Nat.add_right_cancel_iff] at hl
+    refine .cons (by simp [ibVarTy]) ?_
+    have h := forall₂_ibVarTy_zip hn.2 hl
+    have : ∀ {ys : List Id} {Us : List Ty}, (∀ y ∈ ys, y ≠ x) →
+        List.Forall₂ (fun y U => ibVarTy (xs.zip Ts) y = some U) ys Us →
+        List.Forall₂ (fun y U => ibVarTy ((x, T) :: xs.zip Ts) y = some U) ys Us := by
+      intro ys Us hy h
+      induction h with
+      | nil => exact .nil
+      | cons hab _ ih =>
+        refine .cons ?_ (ih fun y hy' => hy y (List.mem_cons_of_mem _ hy'))
+        simp only [ibVarTy, hy _ List.mem_cons_self, ite_false]
+        exact hab
+    rw [List.zip_cons_cons]
+    exact this (fun y hy e => hn.1 (e ▸ hy)) h
+  | [], _ :: _, _, h | _ :: _, [], _, h => by simp at h
+
+theorem findK_isSome {GT : List (Callee × List Ty × List Ty × Ty)} {q : Callee × List Ty × List Ty × Ty}
+    (hq : q ∈ GT) : ∃ r, findK GT q.1 (erase_all q.2.1) = some r := by
+  unfold findK
+  have : (GT.find? fun q' => q'.1 == q.1 && ebeqs (erase_all q'.2.1) (erase_all q.2.1)).isSome := by
+    rw [List.find?_isSome]
+    exact ⟨q, hq, by simp [(ebeqs_iff_l (erase_all_erase_all _)).2 rfl]⟩
+  obtain ⟨q', hq'⟩ := Option.isSome_iff_exists.1 this
+  exact ⟨_, by rw [hq']; rfl⟩
+
+/-- **The program of the stand-in interpretations accepts the tables that the program accepts**: an instance of an
+uninterpreted function finds a stand-in of the same signature, whose call types through the table. -/
+theorem gtOk_standIns {fs : List FunDef} {cs : List Constructor} {ss : List ADTSort} {is : List Interpretation}
+    {eq : FunctionEquality} {ft : FunctionTypes} {GT : List (Callee × List Ty × List Ty × Ty)}
+    (hGT : GTOk (.Program fs cs ss is eq ft) GT) : GTOk (.Program fs cs ss (is.map standIn) eq ft) GT := by
+  intro q hq
+  obtain ⟨k, tps, Ts, U⟩ := q
+  cases k with
+  | DefinedFun g => exact hGT _ hq
+  | UninterpretedFun f =>
+    obtain ⟨hd, f', us, ps, pts, r, body, hl, hlen, ⟨hts, hu⟩, -⟩ := hGT.unint hq rfl
+    obtain ⟨rfl, rfl, -⟩ := lookup_interpretation_spec hl
+    refine ⟨hd, f', erase_all tps, freshNames [] ps.length, pts, r, _,
+      lookup_interpretation_map_of interpKey_standIn hl, by rw [freshNames_length]; exact hlen, ⟨hts, hu⟩, ?_⟩
+    -- the instance that the call finds is of the same interpretation
+    obtain ⟨⟨Ts', U'⟩, hf⟩ := findK_isSome hq
+    obtain ⟨q', hq', hk', htps', hTU'⟩ := findK_some hf
+    obtain ⟨-, f'', us'', ps'', pts'', r'', body'', hl', -, ⟨hts', hu'⟩, -⟩ := hGT.unint hq' hk'
+    rw [htps'] at hl'
+    rw [hl'] at hl
+    simp only [Result.Ok.injEq, Interpretation.Interpretation.injEq] at hl
+    obtain ⟨-, -, -, rfl, rfl, -⟩ := hl
+    rw [hTU'] at hts' hu'
+    have hfi : findInterp GT f' (erase_all (List.map (esubst fun x => List.lookup x []) (erase_all tps))) =
+        some (Ts', U') := by
+      have he : (esubst fun x => List.lookup x []) = erase := funext esubst_nil0
+      rw [he, ← erase_all_eq_map_erase, erase_all_erase_all]
+      rw [erase_all_erase_all]; exact hf
+    simp only [tcE, hfi, tcL_vars (forall₂_ibVarTy_zip (freshNames_nodup [] ps.length)
+      (by rw [freshNames_length]; exact hlen))]
+    have hs : tysSame (erase_all Ts) (erase_all Ts') = true := by
+      rw [tysSame, hts, ← hts']
+      exact (ebeqs_iff_l (erase_all_erase_all _)).2 rfl
+    simp only [hs, ite_true, hu, ← hu']
+
+/-- The program of the stand-ins of the interpretations of `R`: the typing program of the evaluation in `R.program`. -/
+def standInProgram (R : InputRead) : Program :=
+  .Program R.funs R.ctors R.sorts (R.interps.map standIn)
+    (if R.extEq then .ExtensionalEquality else .NoFunctionEquality)
+    (if R.total then .TotalFunctions else .PartialFunctions)
+
+theorem ctxL_zip_params : ∀ (xs : List Id) (ts : List Ty), ctxL (zip_params xs ts) = xs.zip ts
+  | [], _ => by simp [zip_params, ctxL]
+  | _ :: _, [] => by simp [zip_params, ctxL]
+  | x :: xs, t :: ts => by
+    have := ctxL_zip_params xs ts
+    simp only [ctxL] at this ⊢
+    simp [zip_params, this]
+
+/-- **The bodies of the interpretations type check in the program of the stand-ins**, at the instances of a table that
+it accepts: the body of the interpretation that the lookup finds has, in the context of its parameters at the erased
+types of the instance, the erased type of its result, under a table that the program of the stand-ins accepts. This
+is what `interpsTypedAt_of_bodies` asks, from the typings of the interpretations (`closed_checks`), for an `A` that
+holds of every value. -/
+theorem bodies_standIn {O : Oracle} (hO : O.SoundRest) {R : InputRead} {A : Ask} (hA : ∀ T v, A T v)
+    (hid : InterpsDeclared R) (hit : InputRead.InterpsTyped O R) (hL : O.LamsPure R)
+    {GT : List (Callee × List Ty × List Ty × Ty)} (hGT : GTOk (standInProgram R) GT) {f : Id} {tps Ts : List Ty}
+    {U : Ty} (hf : findInterp GT f tps = some (Ts, U)) {f' : Id} {us : List Ty} {ps : List Id} {pts : List Ty} {r : Ty}
+    {body : Expr} (hl : lookup_interpretation (pIs R.program) f tps = .Ok (.Interpretation f' us ps pts r body)) :
+    ∃ GT', GTOk (standInProgram R) GT' ∧ ps.length = Ts.length ∧
+      tcE (pCs (standInProgram R)) (pSs (standInProgram R)) GT' [] (ps.zip (erase_all Ts)) body = some (erase U) ∧
+      LamsOk A (standInProgram R) GT' [] (ps.zip (erase_all Ts)) body := by
+  -- the signature of the instance
+  obtain ⟨f0, us0, ps0, pts0, r0, b0, hl0, hlen0, hts0, hu0⟩ := findInterp_sig hGT hf
+  have hl' : lookup_interpretation (R.interps.map standIn) f tps = .Ok (standIn _) :=
+    lookup_interpretation_map_of interpKey_standIn hl
+  have hl0' : lookup_interpretation (R.interps.map standIn) f tps = .Ok (.Interpretation f0 us0 ps0 pts0 r0 b0) := hl0
+  rw [hl'] at hl0'
+  simp only [standIn, Result.Ok.injEq, Interpretation.Interpretation.injEq] at hl0'
+  obtain ⟨-, -, rfl, rfl, rfl, -⟩ := hl0'
+  rw [freshNames_length] at hlen0
+  obtain ⟨rfl, rfl, hi⟩ := lookup_interpretation_spec hl
+  -- the declared type of the interpretation
+  obtain ⟨tparams, T, hT, htl, hpts, hr⟩ := hid _ _ _ _ _ _ hi
+  obtain ⟨hF, -, -⟩ := hit.2.2 _ tparams T hT _ ps pts r body hi htl
+  have hA' : isArrow (tyAt (tparams.zip us) T) = true := by
+    have h2 := hF.2
+    revert h2
+    cases tyAt (tparams.zip us) T <;> simp [isArrow]
+  obtain ⟨gt, hgt, -, -, hty⟩ := Inox.QEquiv.closed_checks (P := R.program) hO hL (arrow_erase hA')
+    (by rw [← interpClosure_eq]; exact hF.1)
+  rw [param_ids_interpParams] at hty
+  have hGT' : GTOk (standInProgram R) (instL gt) := gtOk_standIns (gtOk_of_instances_ok hgt)
+  refine ⟨instL gt, hGT', hlen0, ?_, fun _ _ _ _ _ _ _ _ _ _ _ _ => ⟨.inl hA, hA _ _⟩⟩
+  rw [type_of_eq _ _ _ _ _ _ _ (sizeOf body + 1) body (by omega)] at hty
+  rw [ctxL_zip_params, ← hpts, ← hts0, hu0, hr] at *
+  simpa [ctxL, standInProgram, pCs, pSs, InputRead.program] using hty
+
+/-- **The interpretations of `R` are typed in the program of their stand-ins**, at every fuel and with any answers:
+the calls of the interpretations in `R.program`, at arguments of the types of an instance of a table that the program
+of the stand-ins accepts, have results of the type of its result (`interpsTypedAt_of_bodies`, `bodies_standIn`). -/
+theorem interpsTypedAt_standIn {O : Oracle} (hO : O.Sound) {R : InputRead} (hid : InterpsDeclared R)
+    (hit : InputRead.InterpsTyped O R) (hL : O.LamsPure R)
+    (hS : ∀ qa, ScalarStepIn (.none O) (standInProgram R) R.program (O.withAnswers qa)) :
+    ∀ qa n, InterpsTypedAt (.none O) (standInProgram R) (O.withAnswers qa) R.program n := fun qa n =>
+  interpsTypedAt_of_bodies (P := standInProgram R) (Pe := R.program)
+    (Oracle.soundRest_withAnswers hO.toSoundRest qa) (by unfold AlikeBut; rfl) (hS qa)
+    (fun _ hGT _ _ _ _ hf _ _ _ _ _ _ hl =>
+      bodies_standIn hO.toSoundRest (A := .none O) (fun _ _ => trivial) hid hit hL hGT hf hl)
+    n.toNat n le_rfl
+
+theorem standIn_guardInterp (C : Coverage) (R0 Re : InputRead) (i : Interpretation) :
+    standIn (guardInterp C R0 Re i) = standIn i := by
+  obtain ⟨f, tps, qs, pts, r, c⟩ := i
+  simp only [guardInterp]
+  split
+  · split
+    · split
+      · simp only [standIn, freshNames_length]
+      · rfl
+    · rfl
+  · rfl
+
+/-- The guarded interpretations have the stand-ins of the interpretations that they guard. -/
+theorem standInProgram_guardInterps (C : Coverage) (R0 Re : InputRead) (is : List Interpretation) :
+    standInProgram { R0 with interps := guardInterps C R0 Re is } = standInProgram { R0 with interps := is } := by
+  simp only [standInProgram, guardInterps, List.map_map]
+  congr 1
+  exact List.map_congr_left fun i _ => standIn_guardInterp C R0 Re i
 
 /-! ### The transfer to the guarded interpretations -/
 
