@@ -941,6 +941,13 @@ theorem standInProgram_guardInterps (C : Coverage) (R0 Re : InputRead) (is : Lis
   congr 1
   exact List.map_congr_left fun i _ => standIn_guardInterp C R0 Re i
 
+/-- Values of type-checked closures of the guarded program are such values of the program of the stand-ins of the
+original interpretations. -/
+theorem tcva_guarded_standIn {A : Ask} {C : Coverage} {R0 Re : InputRead} {is : List Interpretation} {T : Ty}
+    {v : Value} (h : TCVA A ({ R0 with interps := guardInterps C R0 Re is } : InputRead).program T v) :
+    TCVA A (standInProgram { R0 with interps := is }) T v := by
+  rw [← standInProgram_guardInterps C R0 Re is]; exact tcva_standIn h
+
 /-! ### The transfer to the guarded interpretations -/
 
 theorem ibVarTy_mem : ∀ {Γ : List (Id × Ty)} {x : Id} {T : Ty}, ibVarTy Γ x = some T → (x, T) ∈ Γ
