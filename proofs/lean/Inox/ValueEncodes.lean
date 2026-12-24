@@ -465,7 +465,7 @@ theorem base_rel (htp : ∀ a n, Rel O P N R E T0 S (K.tparam a) (.GenericV a n)
        | exact hr
        | (simp only [Bool.and_eq_true, decide_eq_true_eq] at h
           obtain ⟨rfl, rfl⟩ := h
-          first | exact ⟨rfl, rfl, hr.2⟩ | exact ⟨rfl, rfl, fun _ _ => ⟨hr.1.2, hr.2⟩⟩))
+          first | exact ⟨rfl, rfl, hr.2⟩ | exact ⟨rfl, rfl, by simpa [fp_format] using hr.1.1, hr.1.2, hr.2⟩))
 
 theorem tuple_rel : ∀ {ts : List Ty} {xs : List Value}, ts.length = xs.length →
     (∀ p ∈ ts.zip xs, ∃ v', Rel O P N R E T0 S (kindOf K p.1) p.2 v' ∧ Q p.1 v') →

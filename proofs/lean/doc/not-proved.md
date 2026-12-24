@@ -294,3 +294,15 @@ and maps with a part of such a type, which `count_upto` doesn't count. So these 
 maps over infinite datatypes such as lists, whose keys `keysInf` counts as infinite. Lifting this
 needs `keysInf` of the program in place of `countless`, which needs the constructors where `foTy`
 is checked.
+
+In the typed relation of evaluations (`TRi`, `Inox/Joined/LamTR.lean`), maps relate by the normal
+forms of their keys only where the type of their keys passes the check of the keys of maps
+(`FoKeys`, `foKeys` of `Inox/Joined/KeyCheck.lean`): sets and maps of first-order types
+(`TRi.perm`), maps related class of keys by class (`TRi.mapS`, which also asks that the keys be
+`countless` or that both maps have the same classes of keys), and the maps that the equality
+compares part by part (`mcI`, `Inox/Joined/LamTROracle.lean`). Elsewhere maps relate entry by entry.
+
+A merge of maps (`MapMerge`) at keys that fail the key check (`clsK`, `Inox/Joined/LamTROracle.lean`)
+is open in `Inox/Joined/LamTREval/Colls.lean`: the maps it merges relate entry by entry, which needs
+a lemma relating merges entry by entry, and the check to be sharp enough that the keys the semantics
+compares by normal forms (`CmpTy`) pass it.

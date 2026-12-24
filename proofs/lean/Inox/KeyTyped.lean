@@ -124,7 +124,8 @@ private theorem mem_zip_of {α β : Type} : ∀ {xs : List α} {ys : List β} {a
 mutual
 theorem KTyF.foK {ar : Id → Option Nat} {pk : Kind} {T : Nat → Ty} :
     ∀ {k : Kind} {t : Ty}, KTyF ar pk T k t → foK k = true
-  | _, _, .elem _ | _, _, .int | _, _, .bool | _, _, .prim _ | _, _, .bag | _, _, .adt _ _ => by
+  | _, _, .elem _ | _, _, .int | _, _, .bool | _, _, .prim | _, _, .bag | _, _, .adt _ _
+  | _, _, .tparam _ => by
     simp [foKind]
   | _, _, .tuple h => by simp only [foKind]; exact KTysF.foKs h
   | _, _, .set h => by simp only [foKind]; exact KTyF.foK h
@@ -173,7 +174,7 @@ private theorem typed_tuple {ts : List Ty} {vs : List Value}
   | prim h _ => simp [ValueCount.primTy] at h
 
 omit hK hR in
-private theorem prim_typed {c : Inox.Prim.PrimC} {v : Value} (hc : primOk c = true) (h : c.has v = true)
+private theorem prim_typed {c : Inox.Prim.PrimC} {v : Value} (h : c.has v = true)
     {j m : Int} (hm : count_upto ss cs j 1 (classTy c) = some m) : ValueCount.Typed ss cs (classTy c) v := by
   cases c with
   | real => simp only [classTy, count_real] at hm; cases hm
@@ -183,10 +184,8 @@ private theorem prim_typed {c : Inox.Prim.PrimC} {v : Value} (hc : primOk c = tr
     cases v <;> simp_all [Inox.Prim.PrimC.has, prim_has_type, classTy]
   | fp e s =>
     refine .prim rfl ?_
-    simp only [primOk, fp_format, Bool.and_eq_true, decide_eq_true_eq] at hc
     cases v <;> simp only [Inox.Prim.PrimC.has, decide_eq_true_eq, Bool.false_eq_true] at h
-    obtain ⟨rfl, rfl, h⟩ := h
-    obtain ⟨⟨h1, h2⟩, h3⟩ := h hc.1 hc.2
+    obtain ⟨rfl, rfl, -, ⟨h1, h2⟩, h3⟩ := h
     simp [prim_has_type, classTy, h1, h2, h3]
 
 /-- The values of a first-order kind that the encoding relates are values of each type of the kind
@@ -222,8 +221,8 @@ theorem rel_typed {k : Kind} {v v' : Value} (h : Rel O P N R E T0 S k v v') :
         (by rw [count_tuple]; exact hfm)))
   | closure => intro t ht; cases ht
   | const => intro t ht; cases ht
-  | prim c v h => intro t ht _ j m hm; cases ht with | prim hc => exact prim_typed hc h hm
-  | other => intro t ht; cases ht
+  | prim c v h => intro t ht _ j m hm; cases ht with | prim => exact prim_typed h hm
+  | other => intro t ht _ j m hm; cases ht; rw [count_upto.eq_def] at hm; cases hm
   | app hc hr _ _ ih =>
     intro t ht he j m hm
     cases ht with
